@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { SCHEMA_VERSION } from '../src/schema-version.ts';
 import type { CharacterBundle } from '../src/types.ts';
 import type { ValidationResult } from '../src/validate.ts';
+import { registerExtensionValidator } from '../src/extensions.ts';
 import {
   BACKEND_CAPABILITIES,
   RENDER_STYLES,
@@ -144,6 +145,41 @@ test('a supported cross-media bundle passes with no issues', () => {
   const result = check(() => {}, 'classic_ink', 'strict');
   assert.deepEqual(result.issues, []);
   assert.equal(result.ok, true);
+});
+
+test('validateCapabilities returns error issues for a malformed direct bundle', () => {
+  for (const field of ['rig', 'palette', 'parts', 'actions', 'clips', 'equipment']) {
+    const bundle = baseBundle();
+    delete bundle[field];
+    const result = validateCapabilities(bundle as unknown as CharacterBundle, 'pxs-2d', style('classic_ink'));
+    assert.equal(result.ok, false, `missing ${field} is an error`);
+    assert.ok(
+      result.issues.some((issue) => issue.code === 'CAP_MALFORMED_BUNDLE' && issue.path === field),
+      `missing ${field} reports CAP_MALFORMED_BUNDLE at ${field}`,
+    );
+  }
+  const notObject = validateCapabilities(null as unknown as CharacterBundle, 'pxs-2d', style('classic_ink'));
+  assert.equal(notObject.ok, false);
+  assert.ok(notObject.issues.some((issue) => issue.code === 'CAP_MALFORMED_BUNDLE' && issue.path === ''));
+  const malformedSocket = check((bundle) => {
+    bundle.clips.idle.frames[0].sockets.hand = null;
+  }, 'classic_ink');
+  assert.equal(malformedSocket.ok, true);
+});
+
+test('required extension validity matches only its exact namespace or dotted children', () => {
+  registerExtensionValidator('pxs.shading2d.sibling', () => [
+    { code: 'EXT_SHAPE', severity: 'error', path: 'pxs.shading2d.sibling.bad', message: 'bad sibling' },
+  ]);
+  const result = check((bundle) => {
+    delete bundle.palette.extensions['pxs.shading2d'];
+    bundle.palette.extensions['pxs.shading2d.sibling'] = {};
+  }, 'sel_out_unified');
+  assert.equal(result.ok, false);
+  assert.ok(
+    codes(result).includes('CAP_MISSING_EXTENSION'),
+    'a sibling namespace error must not satisfy the required pxs.shading2d extension',
+  );
 });
 
 test('declared capabilities cover the signed channels and styles', () => {

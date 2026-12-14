@@ -140,6 +140,34 @@ test('REF_UNKNOWN rejects dangling socket, slot, part and action references', ()
   }, 'REF_UNKNOWN');
 });
 
+test('required bundle containers must be plain objects', () => {
+  for (const field of ['rig', 'palette', 'parts', 'actions', 'clips', 'equipment']) {
+    const missing = validate((bundle) => {
+      delete bundle[field];
+    });
+    assert.equal(missing.ok, false, `missing ${field} is an error`);
+    assert.ok(
+      missing.issues.some((issue) => issue.path === field && issue.severity === 'error'),
+      `missing ${field} reports an error issue at ${field}`,
+    );
+    const arrayValue = validate((bundle) => {
+      bundle[field] = [];
+    });
+    assert.equal(arrayValue.ok, false, `${field} array is an error`);
+  }
+  for (const path of ['rig.sockets', 'rig.slots', 'palette.slots']) {
+    const result = validate((bundle) => {
+      const [parent, child] = path.split('.');
+      delete bundle[parent][child];
+    });
+    assert.equal(result.ok, false, `missing ${path} is an error`);
+    assert.ok(
+      result.issues.some((issue) => issue.path === path && issue.severity === 'error'),
+      `missing ${path} reports an error issue at ${path}`,
+    );
+  }
+});
+
 test('socket parents must be declared and acyclic', () => {
   assertCode((bundle) => {
     bundle.rig.sockets.hand.parent = 'ghost';
@@ -224,6 +252,9 @@ test('ROUTE_AMBIGUOUS_OVERRIDE rejects equal-priority overrides of one logical a
 test('GRID_RECT rejects ragged grids and ragged variants', () => {
   assertCode((bundle) => {
     bundle.parts.torso.representations['pxs-2d'] = { anchor: [0, 0], grid: ['aa', 'a'] };
+  }, 'GRID_RECT');
+  assertCode((bundle) => {
+    bundle.parts.torso.representations['pxs-2d'] = { anchor: [0, 0], grid: ['AA', 42] };
   }, 'GRID_RECT');
   assertCode((bundle) => {
     bundle.parts.torso.representations['pxs-2d'] = {

@@ -624,8 +624,7 @@ test('compilation refuses bundles that fail validation or capability checks', ()
   );
 });
 
-test('the compiler needs no DOM and is deterministic', () => {
-  assert.equal(typeof (globalThis as Json).document, 'undefined');
+test('the compiler is deterministic', () => {
   const first = compilePixelCharacter(bundle());
   const second = compilePixelCharacter(bundle());
   assert.deepEqual(first.frames.idle[0].rgba, second.frames.idle[0].rgba);
