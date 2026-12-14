@@ -8,9 +8,9 @@
  * `RenderStyleDescriptor`, this module only judges whether it can run.
  */
 
-import { validateExtensions } from './extensions.ts';
+import { validateExtensionNamespace } from './extensions.ts';
 import type { ExtensionHost } from './extensions.ts';
-import type { CharacterBundle, SocketChannelTransform } from './types.ts';
+import type { CharacterBundle } from './types.ts';
 import type { Issue, ValidationMode, ValidationResult } from './validate.ts';
 
 export type BackendId = 'pxs-2d' | 'vox-3d' | (string & {});
@@ -176,22 +176,11 @@ export function validateCapabilities(
       const host = asObject(value);
       if (!host) continue;
       const extensions = asObject(host.extensions) as Record<string, unknown> | undefined;
-      const found = validateExtensions(
-        { id: typeof host.id === 'string' ? host.id : '', extensions },
-        kind,
-        mode,
-      );
-      issues.push(...found);
+      const extensionHost = { id: typeof host.id === 'string' ? host.id : '', extensions };
       for (const namespace of Object.keys(extensions ?? {})) {
-        if (
-          !found.some(
-            (issue) =>
-              issue.severity === 'error' &&
-              (issue.path === namespace || issue.path.startsWith(namespace + '.')),
-          )
-        ) {
-          valid.add(namespace);
-        }
+        const result = validateExtensionNamespace(extensionHost, kind, namespace, mode);
+        issues.push(...result.issues);
+        if (result.valid) valid.add(namespace);
       }
     }
   }
