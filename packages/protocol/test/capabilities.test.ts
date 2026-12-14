@@ -10,11 +10,7 @@ import { SCHEMA_VERSION } from '../src/schema-version.ts';
 import type { CharacterBundle } from '../src/types.ts';
 import type { ValidationResult } from '../src/validate.ts';
 import { registerExtensionValidator } from '../src/extensions.ts';
-import {
-  BACKEND_CAPABILITIES,
-  RENDER_STYLES,
-  validateCapabilities,
-} from '../src/capabilities.ts';
+import { RENDER_STYLES, validateCapabilities } from '../src/capabilities.ts';
 
 type Json = Record<string, any>;
 
