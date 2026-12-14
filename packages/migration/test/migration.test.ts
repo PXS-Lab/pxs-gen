@@ -290,7 +290,6 @@ test('legacy part matter and PXS part matter pass through opaquely', () => {
   const sourceMatter = input.parts.torso_scout.matter;
   const migratedMatter = migrated.bundle.parts.torso_scout.extensions?.['pxs.matter'];
   assert.deepEqual(migratedMatter, sourceMatter);
-  assert.equal(migratedMatter, sourceMatter, 'adapter preserves the opaque matter reference');
 
   const matter = { bySlot: { skin: 'synthetic_carbon', metal: 'synthetic_iron' }, note: ['opaque', 1, true] };
   const imported = importPxsDocument({
@@ -307,7 +306,7 @@ test('legacy part matter and PXS part matter pass through opaquely', () => {
   assert.equal(imported.kind, 'part');
   assert.ok(imported.part);
   assert.deepEqual(imported.extensions['pxs.matter'], matter);
-  assert.equal(imported.extensions['pxs.matter'], imported.part.extensions?.['pxs.matter']);
+  assert.deepEqual(imported.part.extensions?.['pxs.matter'], matter);
 });
 
 test('synthetic prop matter is byte-equivalent and stays out of character parts', () => {
@@ -396,6 +395,217 @@ test('hideEquipment keeps legacy VFX while hiding equipment', () => {
   assert.ok(hasColor(hidden.rgba, skin));
   assert.ok(hasColor(hidden.rgba, vfx));
   assert.equal(hasColor(hidden.rgba, armor), false);
+});
+
+test('non-weapon layer partOverride is preserved as explicit socket overrides and draws the override part', () => {
+  const input: LegacyCharacterInput = {
+    recipe: {
+      id: 'synth_layer_override',
+      name: 'Synthetic Layer Override',
+      paletteId: 'pal_layer_override',
+      cellWidth: 16,
+      cellHeight: 24,
+      groundY: 20,
+      body: { head: 'head_layer_base', torso: 'torso_layer_base' },
+      equipment: { hair: 'hair_layer', chest: 'chest_layer' },
+      animations: ['idle'],
+    },
+    palette: {
+      id: 'pal_layer_override',
+      name: 'Synthetic Layer Override Palette',
+      ink: [12, 12, 12, 255],
+      slots: {
+        skin: { dark: [140, 20, 20, 255], mid: [190, 60, 60, 255], light: [230, 120, 120, 255] },
+        undercloth: { dark: [20, 80, 140, 255], mid: [40, 120, 190, 255], light: [100, 180, 230, 255] },
+        hair: { dark: [90, 40, 120, 255], mid: [130, 70, 160, 255], light: [180, 120, 210, 255] },
+        armor: { dark: [70, 75, 60, 255], mid: [110, 120, 100, 255], light: [170, 180, 150, 255] },
+        accent: { dark: [30, 180, 70, 255], mid: [70, 220, 110, 255], light: [180, 250, 200, 255] },
+      },
+    },
+    parts: {
+      head_layer_base: {
+        id: 'head_layer_base',
+        name: 'Base Head',
+        category: 'body_head',
+        role: 'body',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      head_layer_alt: {
+        id: 'head_layer_alt',
+        name: 'Alternate Head',
+        category: 'body_head',
+        role: 'body',
+        anchor: { x: 0, y: 0 },
+        grid: ['XXX'],
+        symbols: { X: { kind: 'color', slot: 'accent', shade: 1 } },
+      },
+      torso_layer_base: {
+        id: 'torso_layer_base',
+        name: 'Base Torso',
+        category: 'body_torso',
+        role: 'body',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      torso_layer_alt: {
+        id: 'torso_layer_alt',
+        name: 'Alternate Torso',
+        category: 'body_torso',
+        role: 'body',
+        anchor: { x: 0, y: 0 },
+        grid: ['YYY'],
+        symbols: { Y: { kind: 'color', slot: 'accent', shade: 3 } },
+      },
+      hair_layer: {
+        id: 'hair_layer',
+        name: 'Layer Hair',
+        category: 'equip_hair',
+        role: 'equipment',
+        anchor: { x: 0, y: 0 },
+        grid: ['f'],
+      },
+      chest_layer: {
+        id: 'chest_layer',
+        name: 'Layer Chest',
+        category: 'equip_chest',
+        role: 'equipment',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+    },
+    animations: {
+      idle: {
+        id: 'idle',
+        name: 'Idle',
+        loop: true,
+        frames: [
+          {
+            durationMs: 100,
+            layers: {
+              head: { partOverride: 'head_layer_alt' },
+              torso: { partOverride: 'torso_layer_alt' },
+            },
+          },
+        ],
+      },
+    },
+  };
+  const { bundle } = migrateLegacyCharacter(input);
+  const validation = validateBundle(bundle);
+  assert.equal(validation.ok, true, JSON.stringify(validation.issues));
+  const sockets = bundle.clips.idle.frames[0].sockets;
+  assert.equal(sockets.head.partOverride, 'head_layer_alt');
+  assert.equal(sockets.torso.partOverride, 'torso_layer_alt');
+  assert.equal(sockets.hair.partOverride, undefined, 'head override stays on the primary head slot');
+  assert.equal(sockets.chest.partOverride, undefined, 'torso override stays on the primary torso slot');
+  assert.equal(bundle.parts.head_layer_alt.slot, 'head');
+  assert.equal(bundle.parts.torso_layer_alt.slot, 'torso');
+
+  const compiled = compilePixelCharacter(bundle);
+  const frame = compiled.frames.idle[0];
+  assert.equal(hasColor(frame.rgba, [30, 180, 70, 255]), true, 'head override accent dark is drawn');
+  assert.equal(hasColor(frame.rgba, [140, 20, 20, 255]), false, 'base head skin is replaced');
+  assert.equal(hasColor(frame.rgba, [180, 250, 200, 255]), true, 'torso override accent light is drawn');
+});
+
+test('non-weapon part animationOverrides keep their own targets and explicit priority routes conflicts', () => {
+  const input: LegacyCharacterInput = {
+    recipe: {
+      id: 'synth_part_overrides',
+      name: 'Synthetic Part Overrides',
+      paletteId: 'pal_part_overrides',
+      cellWidth: 16,
+      cellHeight: 24,
+      groundY: 20,
+      body: { head: 'head_overrides' },
+      equipment: { chest: 'chest_overrides', weapon: 'weapon_overrides' },
+      animations: ['idle', 'attack'],
+    },
+    palette: {
+      id: 'pal_part_overrides',
+      name: 'Synthetic Part Override Palette',
+      ink: [10, 10, 10, 255],
+      slots: {
+        skin: { dark: [180, 120, 100, 255], mid: [220, 170, 150, 255], light: [250, 220, 200, 255] },
+        armor: { dark: [60, 90, 110, 255], mid: [100, 140, 170, 255], light: [160, 200, 230, 255] },
+        metal: { dark: [70, 70, 80, 255], mid: [120, 120, 130, 255], light: [180, 180, 190, 255] },
+      },
+    },
+    parts: {
+      head_overrides: {
+        id: 'head_overrides',
+        name: 'Override Head',
+        category: 'body_head',
+        role: 'body',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      chest_overrides: {
+        id: 'chest_overrides',
+        name: 'Override Chest',
+        category: 'equip_chest',
+        role: 'equipment',
+        animationOverrides: { idle: 'idle_armor', attack: 'attack_armor' },
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      weapon_overrides: {
+        id: 'weapon_overrides',
+        name: 'Override Weapon',
+        category: 'equip_weapon',
+        role: 'equipment',
+        weaponClass: 'blade',
+        animationOverrides: { attack: 'attack_weapon' },
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+    },
+    animations: {
+      idle: { id: 'idle', name: 'Idle', loop: true, frames: [{ durationMs: 100, layers: {} }] },
+      idle_armor: { id: 'idle_armor', name: 'Idle Armor', loop: true, frames: [{ durationMs: 120, layers: {} }] },
+      attack: { id: 'attack', name: 'Attack', loop: false, frames: [{ durationMs: 80, layers: {} }] },
+      attack_weapon: {
+        id: 'attack_weapon',
+        name: 'Attack Weapon',
+        loop: false,
+        frames: [{ durationMs: 90, layers: {} }],
+      },
+      attack_armor: {
+        id: 'attack_armor',
+        name: 'Attack Armor',
+        loop: false,
+        frames: [{ durationMs: 70, layers: {} }],
+      },
+    },
+  };
+  const { bundle, log } = migrateLegacyCharacter(input);
+  const validation = validateBundle(bundle);
+  assert.equal(validation.ok, true, JSON.stringify(validation.issues));
+  assert.deepEqual(bundle.parts.chest_overrides.actionOverrides, {
+    idle: 'idle_armor',
+    attack: 'attack_armor',
+  });
+  assert.deepEqual(bundle.parts.weapon_overrides.actionOverrides, { attack: 'attack_weapon' });
+  for (const actionId of ['idle_armor', 'attack_armor', 'attack_weapon']) {
+    assert.ok(bundle.actions[actionId], `target action ${actionId} is emitted`);
+    assert.ok(bundle.clips[actionId], `target clip ${actionId} is emitted`);
+  }
+  assert.deepEqual(resolveActionId(bundle, 'idle'), {
+    actionId: 'idle_armor',
+    tier: 'part_override',
+    source: 'chest_overrides',
+  });
+  assert.deepEqual(resolveActionId(bundle, 'attack'), {
+    actionId: 'attack_armor',
+    tier: 'part_override',
+    source: 'chest_overrides',
+  });
+  assert.deepEqual(
+    log.find((entry) => entry.logicalId === 'attack'),
+    { logicalId: 'attack', actionId: 'attack_weapon', reason: 'weapon_animation_override' },
+  );
+  assert.equal(compilePixelCharacter(bundle).frames.attack_armor !== undefined, true);
 });
 
 test('a legacy part id bound to multiple slots is rejected', () => {

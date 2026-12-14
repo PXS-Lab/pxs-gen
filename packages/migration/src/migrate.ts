@@ -381,6 +381,22 @@ interface LogicalEntry {
   viaWeaponFallback: boolean;
 }
 
+/**
+ * A layer group's partOverride targets one draw slot: `legs` keeps its legacy
+ * dedicated override slot, other groups prefer the same-named primary slot and
+ * fall back to the first slot drawn for that layer group.
+ */
+function overridePlanFor(
+  layerGroup: LegacyLayerGroup,
+  slotPlans: readonly SlotPlan[],
+): SlotPlan | undefined {
+  if (layerGroup === 'legs') return slotPlans.find((plan) => plan.slot === 'legs_override');
+  return (
+    slotPlans.find((plan) => plan.slot === layerGroup && plan.layerGroup === layerGroup) ??
+    slotPlans.find((plan) => plan.layerGroup === layerGroup)
+  );
+}
+
 function buildFrameSockets(
   frame: LegacyAnimationFrame,
   slotPlans: readonly SlotPlan[],
@@ -435,12 +451,12 @@ function buildFrameSockets(
       else if (raw === null) partOverride = null;
     } else if (plan.slot === 'legs_gear') {
       if (layers.legs?.partOverride !== undefined) hidden = true;
-    } else if (plan.slot === 'weapon' || plan.slot === 'offhand') {
-      const raw = layers[plan.layerGroup]?.partOverride;
-      if (raw !== undefined) partOverride = raw;
     } else if (plan.slot === 'vfx') {
       const raw = layers.vfx?.partOverride;
       partOverride = typeof raw === 'string' ? raw : null;
+    } else if (overridePlanFor(plan.layerGroup, slotPlans)?.slot === plan.slot) {
+      const raw = layers[plan.layerGroup]?.partOverride;
+      if (raw !== undefined) partOverride = raw;
     }
 
     if (hidden) transform.hidden = true;
@@ -558,10 +574,9 @@ export function migrateLegacyCharacter(input: LegacyCharacterInput): MigrationRe
         const partId = layer.partOverride;
         requirePart(input, partId);
         overridePartIds.add(partId);
-        const slot = group === 'legs' ? 'legs_override' : group;
-        const knownSlot = slotPlans.some((plan) => plan.slot === slot);
-        if (!knownSlot) throw new Error(`Legacy override '${partId}' targets unknown layer slot '${slot}'`);
-        bindPartSlot(partId, slot);
+        const targetPlan = overridePlanFor(group, slotPlans);
+        if (!targetPlan) throw new Error(`Legacy override '${partId}' targets unknown layer slot '${group}'`);
+        bindPartSlot(partId, targetPlan.slot);
       }
     }
   }
@@ -569,10 +584,16 @@ export function migrateLegacyCharacter(input: LegacyCharacterInput): MigrationRe
   const anchorsForSlot = (plan: SlotPlan): LegacyPoint => anchors[plan.layerGroup];
   const sockets: Record<string, RigSocketDef> = {};
   const slots: Record<string, RigSlotDef> = {};
-  for (const plan of slotPlans) {
+  for (const [index, plan] of slotPlans.entries()) {
     const anchor = anchorsForSlot(plan);
     sockets[plan.socket] = { pivot: [anchor.x, -anchor.y, 0] };
-    slots[plan.slot] = { socket: plan.socket, group: plan.group };
+    slots[plan.slot] = {
+      socket: plan.socket,
+      group: plan.group,
+      // A part's own override outranks the weapon's legacy global override,
+      // and unique per-slot ranks keep multi-part conflicts deterministic.
+      actionOverridePriority: plan.slot === 'weapon' ? 0 : slotPlans.length - index,
+    };
   }
 
   const present = new Set(slotPlans.map((plan) => plan.slot));
@@ -656,6 +677,21 @@ export function migrateLegacyCharacter(input: LegacyCharacterInput): MigrationRe
   for (const entry of entries) {
     if (!uniqueSpecs.has(entry.spec.id)) uniqueSpecs.set(entry.spec.id, entry.spec);
   }
+  const usedPartIds = new Set<string>([...partSlot.keys(), ...overridePartIds]);
+  const actionOverridesByPart = new Map<string, Record<string, string>>();
+  for (const partId of [...usedPartIds].sort()) {
+    const part = requirePart(input, partId);
+    if (!part.animationOverrides) continue;
+    const filtered: Record<string, string> = {};
+    for (const [logicalId, targetId] of Object.entries(part.animationOverrides)) {
+      if (typeof targetId !== 'string') continue;
+      const targetSpec = animations[targetId];
+      if (!targetSpec) continue;
+      filtered[logicalId] = targetSpec.id;
+      if (!uniqueSpecs.has(targetSpec.id)) uniqueSpecs.set(targetSpec.id, targetSpec);
+    }
+    if (Object.keys(filtered).length > 0) actionOverridesByPart.set(partId, filtered);
+  }
   const actions: Record<string, ActionSpec> = {};
   const clips: Record<string, ClipSpec> = {};
   for (const spec of uniqueSpecs.values()) {
@@ -679,7 +715,6 @@ export function migrateLegacyCharacter(input: LegacyCharacterInput): MigrationRe
     };
   }
 
-  const usedPartIds = new Set<string>([...partSlot.keys(), ...overridePartIds]);
   const parts: Record<string, PartAsset> = {};
   for (const partId of [...usedPartIds].sort()) {
     const part = requirePart(input, partId);
@@ -706,16 +741,7 @@ export function migrateLegacyCharacter(input: LegacyCharacterInput): MigrationRe
       ...(Object.keys(variants).length > 0 ? { variants } : {}),
     };
 
-    let actionOverrides: Record<string, string> | undefined;
-    if (part.animationOverrides) {
-      const filtered: Record<string, string> = {};
-      for (const entry of entries) {
-        if (entry.viaWeaponOverride && part.animationOverrides[entry.logicalId]) {
-          filtered[entry.logicalId] = entry.spec.id;
-        }
-      }
-      if (Object.keys(filtered).length > 0) actionOverrides = filtered;
-    }
+    const actionOverrides = actionOverridesByPart.get(partId);
 
     const extensions: Record<string, unknown> = { ...(part.extensions ?? {}) };
     attachMatter(extensions, part.matter);
