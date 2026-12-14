@@ -32,6 +32,8 @@ type Json = Record<string, unknown>;
 const asObject = (value: unknown): Json | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Json) : undefined;
 
+const hasOwn = (record: Json, key: string): boolean => Object.prototype.hasOwnProperty.call(record, key);
+
 const asEntries = (value: unknown): Array<[string, unknown]> => {
   const object = asObject(value);
   return object ? Object.entries(object) : [];
@@ -345,11 +347,24 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     const clipPath = pathOf('clips', name);
     checkFields(clip, CLIP_FIELDS, clipPath, issues);
     const record = asObject(clip) ?? {};
-    for (const [index, frame] of (Array.isArray(record.frames) ? record.frames : []).entries()) {
-      checkTransforms(frame, pathOf(pathOf(clipPath, 'frames'), String(index)), issues);
+    if (!Array.isArray(record.frames) || record.frames.length === 0) {
+      add(issues, 'CLIP_SHAPE', pathOf(clipPath, 'frames'), 'clip frames must be a non-empty array');
+    } else {
+      for (const [index, frame] of record.frames.entries()) {
+        checkTransforms(frame, pathOf(pathOf(clipPath, 'frames'), String(index)), issues);
+      }
     }
     for (const [direction, frames] of asEntries(record.facingClips)) {
-      for (const [index, frame] of (Array.isArray(frames) ? frames : []).entries()) {
+      if (!Array.isArray(frames) || frames.length === 0) {
+        add(
+          issues,
+          'CLIP_SHAPE',
+          pathOf(pathOf(clipPath, 'facingClips'), direction),
+          'facing clip frames must be a non-empty array',
+        );
+        continue;
+      }
+      for (const [index, frame] of frames.entries()) {
         checkTransforms(frame, pathOf(pathOf(pathOf(clipPath, 'facingClips'), direction), String(index)), issues);
       }
     }
@@ -359,13 +374,13 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
   for (const [name, socket] of asEntries(sockets)) {
     const parent = asObject(socket)?.parent;
     const parentPath = pathOf(pathOf('rig.sockets', name), 'parent');
-    if (isString(parent) && sockets[parent] === undefined) {
+    if (isString(parent) && !hasOwn(sockets, parent)) {
       add(issues, 'REF_UNKNOWN', parentPath, `socket parent "${parent}" is not declared`);
       continue;
     }
     const seen = new Set<string>([name]);
     let current: unknown = parent;
-    while (isString(current) && sockets[current] !== undefined && !seen.has(current)) {
+    while (isString(current) && hasOwn(sockets, current) && !seen.has(current)) {
       seen.add(current);
       current = asObject(sockets[current])?.parent;
     }
@@ -375,17 +390,17 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
   }
   for (const [name, slot] of asEntries(slots)) {
     const socket = asObject(slot)?.socket;
-    if (isString(socket) && sockets[socket] === undefined) {
+    if (isString(socket) && !hasOwn(sockets, socket)) {
       add(issues, 'REF_UNKNOWN', pathOf(pathOf('rig.slots', name), 'socket'), `socket "${socket}" is not declared`);
     }
   }
   const checkClipSockets = (clipPath: string, frame: unknown): void => {
     for (const [socket, transform] of asEntries(asObject(frame)?.sockets)) {
-      if (sockets[socket] === undefined) {
+      if (!hasOwn(sockets, socket)) {
         add(issues, 'REF_UNKNOWN', pathOf(pathOf(clipPath, 'sockets'), socket), `socket "${socket}" is not declared`);
       }
       const override = asObject(transform)?.partOverride;
-      if (isString(override) && parts[override] === undefined) {
+      if (isString(override) && !hasOwn(parts, override)) {
         add(
           issues,
           'REF_UNKNOWN',
@@ -411,20 +426,20 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     const record = asObject(part) ?? {};
     const partPath = pathOf('parts', name);
     const slot = record.slot;
-    if (isString(slot) && slots[slot] === undefined) {
+    if (isString(slot) && !hasOwn(slots, slot)) {
       add(issues, 'REF_UNKNOWN', pathOf(partPath, 'slot'), `slot "${slot}" is not declared`);
     }
     for (const hidden of Array.isArray(record.hidesSlots) ? record.hidesSlots : []) {
-      if (!isString(hidden) || slots[hidden] !== undefined) continue;
+      if (!isString(hidden) || hasOwn(slots, hidden)) continue;
       add(issues, 'REF_UNKNOWN', pathOf(partPath, 'hidesSlots'), `slot "${hidden}" is not declared`);
     }
   }
   for (const [slot, partId] of asEntries(equipment)) {
     const partPath = pathOf('equipment', slot);
-    if (slots[slot] === undefined) {
+    if (!hasOwn(slots, slot)) {
       add(issues, 'REF_UNKNOWN', partPath, `slot "${slot}" is not declared`);
     }
-    if (!isString(partId) || parts[partId] === undefined) {
+    if (!isString(partId) || !hasOwn(parts, partId)) {
       add(issues, 'REF_UNKNOWN', partPath, `part "${String(partId)}" does not exist`);
       continue;
     }
@@ -434,17 +449,21 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     }
   }
   const requireAction = (value: unknown, path: string): void => {
-    if (!isString(value) || actions[value] !== undefined) return;
-    add(issues, 'REF_UNKNOWN', path, `action "${value}" is not declared`);
+    if (isString(value) && hasOwn(actions, value)) return;
+    add(issues, 'REF_UNKNOWN', path, `action "${String(value)}" is not declared`);
   };
   const requireClip = (value: unknown, path: string): void => {
-    if (!isString(value) || clips[value] !== undefined) return;
-    add(issues, 'REF_UNKNOWN', path, `clip "${value}" is not declared`);
+    if (isString(value) && hasOwn(clips, value)) return;
+    add(issues, 'REF_UNKNOWN', path, `clip "${String(value)}" is not declared`);
   };
   for (const [name, action] of asEntries(actions)) {
     const actionPath = pathOf('actions', name);
     const record = asObject(action) ?? {};
-    requireClip(record.clipId, pathOf(actionPath, 'clipId'));
+    if (!isString(record.clipId) || record.clipId.length === 0) {
+      add(issues, 'CLIP_SHAPE', pathOf(actionPath, 'clipId'), 'action clipId must be a non-empty string');
+    } else {
+      requireClip(record.clipId, pathOf(actionPath, 'clipId'));
+    }
     for (const [index, rule] of (Array.isArray(record.clipRules) ? record.clipRules : []).entries()) {
       requireClip(asObject(rule)?.clipId, pathOf(pathOf(pathOf(actionPath, 'clipRules'), String(index)), 'clipId'));
     }
@@ -457,7 +476,7 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     for (const [index, volume] of (Array.isArray(record.volumes) ? record.volumes : []).entries()) {
       const socket = asObject(volume)?.socket;
       if (socket === undefined) continue;
-      if (isString(socket) && sockets[socket] !== undefined) continue;
+      if (isString(socket) && hasOwn(sockets, socket)) continue;
       add(
         issues,
         'REF_UNKNOWN',
@@ -467,13 +486,13 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     }
   }
   for (const [logicalId, actionId] of asEntries(actionMap)) {
-    if (isString(actionId) && actions[actionId] === undefined) {
+    if (isString(actionId) && !hasOwn(actions, actionId)) {
       add(issues, 'REF_UNKNOWN', pathOf('actionMap', logicalId), `action "${actionId}" is not declared`);
     }
   }
   for (const [name, part] of asEntries(parts)) {
     for (const [logicalId, actionId] of asEntries(asObject(part)?.actionOverrides)) {
-      if (isString(actionId) && actions[actionId] === undefined) {
+      if (isString(actionId) && !hasOwn(actions, actionId)) {
         add(
           issues,
           'REF_UNKNOWN',
@@ -490,7 +509,7 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     const partPath = pathOf('parts', name);
     const overrides = asObject(record.slotColorOverrides) ?? {};
     const known = (material: unknown): boolean =>
-      isString(material) && (paletteSlots[material] !== undefined || overrides[material] !== undefined);
+      isString(material) && (hasOwn(paletteSlots, material) || hasOwn(overrides, material));
     const representations = asObject(record.representations) ?? {};
     for (const [symbol, symbolDef] of asEntries(asObject(representations['pxs-2d'])?.symbols)) {
       const material = asObject(symbolDef)?.slot;
@@ -545,14 +564,14 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
 
   // SLOT_REQUIRED
   for (const [name, slot] of asEntries(slots)) {
-    if (asObject(slot)?.required !== true || equipment[name] !== undefined) continue;
+    if (asObject(slot)?.required !== true || hasOwn(equipment, name)) continue;
     add(issues, 'SLOT_REQUIRED', pathOf('rig.slots', name), `required slot "${name}" has no equipment entry`);
   }
 
   // ROUTE_AMBIGUOUS_OVERRIDE
   const overridesByAction = new Map<string, Array<{ slot: string; priority: number }>>();
   for (const [slotName, partId] of asEntries(equipment)) {
-    if (!isString(partId)) continue;
+    if (!isString(partId) || !hasOwn(parts, partId)) continue;
     const override = asObject(asObject(parts[partId])?.actionOverrides);
     if (!override) continue;
     const priority = asObject(slots[slotName])?.actionOverridePriority;
@@ -577,12 +596,28 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     const representationPath = pathOf(pathOf(pathOf('parts', name), 'representations'), 'pxs-2d');
     const representation = asObject(asObject(asObject(part)?.representations)?.['pxs-2d']);
     checkGridRect(representation?.grid, pathOf(representationPath, 'grid'), issues);
+    const anchor = representation?.anchor;
+    if (
+      anchor !== undefined &&
+      (!Array.isArray(anchor) ||
+        anchor.length !== 2 ||
+        !anchor.every((entry) => typeof entry === 'number' && Number.isInteger(entry)))
+    ) {
+      add(issues, 'ANCHOR_SHAPE', pathOf(representationPath, 'anchor'), 'anchor must be a pair of integers');
+    }
     for (const [variant, payload] of asEntries(representation?.variants)) {
-      checkGridRect(
-        asObject(payload)?.grid,
-        pathOf(pathOf(pathOf(representationPath, 'variants'), variant), 'grid'),
-        issues,
-      );
+      const variantRecord = asObject(payload) ?? {};
+      const variantPath = pathOf(pathOf(representationPath, 'variants'), variant);
+      checkGridRect(variantRecord.grid, pathOf(variantPath, 'grid'), issues);
+      const variantAnchor = variantRecord.anchor;
+      if (
+        variantAnchor !== undefined &&
+        (!Array.isArray(variantAnchor) ||
+          variantAnchor.length !== 2 ||
+          !variantAnchor.every((entry) => typeof entry === 'number' && Number.isInteger(entry)))
+      ) {
+        add(issues, 'ANCHOR_SHAPE', pathOf(variantPath, 'anchor'), 'variant anchor must be a pair of integers');
+      }
     }
   }
 

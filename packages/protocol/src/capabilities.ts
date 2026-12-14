@@ -139,18 +139,21 @@ export function validateCapabilities(
   const clips = requireObject(root.clips, 'clips', issues);
   const equipment = requireObject(root.equipment, 'equipment', issues);
 
-  for (const [slot, partId] of Object.entries(equipment)) {
-    const part = asObject(parts[String(partId)]);
+  const checkPartRepresentation = (partId: string, context: string): void => {
+    const part = asObject(parts[partId]);
     const representation = part ? asObject(asObject(part.representations)?.[backend]) : undefined;
-    if (representation) continue;
+    if (representation) return;
     add(
       issues,
       'CAP_MISSING_REPRESENTATION',
-      `parts.${String(partId)}.representations["${String(backend)}"]`,
+      `parts.${partId}.representations["${String(backend)}"]`,
       part
-        ? `part "${String(partId)}" equipped at slot "${slot}" has no "${String(backend)}" representation`
-        : `part "${String(partId)}" equipped at slot "${slot}" does not exist`,
+        ? `part "${partId}" ${context} has no "${String(backend)}" representation`
+        : `part "${partId}" ${context} does not exist`,
     );
+  };
+  for (const [slot, partId] of Object.entries(equipment)) {
+    checkPartRepresentation(String(partId), `equipped at slot "${slot}"`);
   }
 
   const capability = BACKEND_CAPABILITIES[backend as 'pxs-2d' | 'vox-3d'];
@@ -159,6 +162,19 @@ export function validateCapabilities(
     const record = asObject(clip);
     if (!record) continue;
     const base = `clips.${clipId}`;
+    const frameLists: unknown[] = [record.frames, ...Object.values(asObject(record.facingClips) ?? {})];
+    for (const frames of frameLists) {
+      if (!Array.isArray(frames)) continue;
+      for (const frame of frames) {
+        const sockets = asObject(asObject(frame)?.sockets);
+        for (const [socket, transform] of Object.entries(sockets ?? {})) {
+          const partOverride = asObject(transform)?.partOverride;
+          if (typeof partOverride === 'string') {
+            checkPartRepresentation(partOverride, `overridden at ${base}.${socket}.partOverride`);
+          }
+        }
+      }
+    }
     checkClipChannels(record.frames, `${base}.frames`, supported, issues);
     for (const [direction, frames] of Object.entries(asObject(record.facingClips) ?? {})) {
       checkClipChannels(frames, `${base}.facingClips.${direction}`, supported, issues);
