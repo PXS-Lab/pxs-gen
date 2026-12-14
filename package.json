@@ -16,7 +16,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
+    "@types/node": "^22.20.8",
     "typescript": "^5.9.3"
   }
 }

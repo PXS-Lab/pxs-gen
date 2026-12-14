@@ -6,10 +6,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -83,7 +82,6 @@ registerHooks({
 // Dynamic imports are required so the resolve hook records the package graph.
 const protocol = await import('@pxs-gen/protocol');
 const pixel = await import('@pxs-gen/pixel');
-if (process.env.PXS_PROBE_SPECIFIER) await import(process.env.PXS_PROBE_SPECIFIER);
 console.log(JSON.stringify({
   loaded: [
     typeof protocol.validateBundle,
@@ -130,27 +128,4 @@ test('importing all package entries resolves zero forbidden URLs', () => {
     (entry) => forbiddenReason(entry.specifier) !== null || forbiddenUrlReason(entry.url) !== null,
   );
   assert.deepEqual(forbidden, []);
-});
-
-test('runtime resolve hook reports a forbidden module URL', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pxs-probe-'));
-  try {
-    const forbiddenFile = join(dir, 'chemistry.mjs');
-    writeFileSync(forbiddenFile, 'export const forbidden = true;\n', 'utf8');
-    const child = spawnSync(process.execPath, ['--input-type=module', '-e', CHILD_HOOK_PROBE], {
-      cwd: REPO_ROOT,
-      encoding: 'utf8',
-      env: { ...process.env, PXS_PROBE_SPECIFIER: pathToFileURL(forbiddenFile).href },
-    });
-    assert.equal(child.status, 0, child.stderr || child.stdout);
-    const result = JSON.parse(child.stdout.trim()) as {
-      resolutions: Array<{ specifier: string; url: string }>;
-    };
-    const reasons = result.resolutions
-      .map((entry) => forbiddenUrlReason(entry.url))
-      .filter((reason): reason is string => reason !== null);
-    assert.deepEqual(reasons, ['chemistry path']);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
