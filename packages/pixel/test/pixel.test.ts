@@ -662,6 +662,16 @@ test('compilation refuses bundles that fail validation or capability checks', ()
       error instanceof PixelCompileError && error.issues.some((issue) => issue.code === 'VISIBILITY_SHAPE'),
     'a malformed visibility predicate is refused instead of throwing a raw TypeError',
   );
+
+  const malformedPivot = bundle((value) => {
+    value.rig.sockets.root = {};
+  });
+  assert.throws(
+    () => compilePixelCharacter(malformedPivot),
+    (error: unknown) =>
+      error instanceof PixelCompileError && error.issues.some((issue) => issue.code === 'SOCKET_SHAPE'),
+    'a malformed socket pivot is refused instead of throwing a raw TypeError',
+  );
 });
 
 test('clip rules select part-tag clips without a facing option', () => {

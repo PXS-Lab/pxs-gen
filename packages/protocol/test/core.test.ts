@@ -268,6 +268,22 @@ test('required bundle containers must be plain objects', () => {
   }
 });
 
+test('SOCKET_SHAPE rejects malformed socket pivots', () => {
+  assertCode((bundle) => {
+    bundle.rig.sockets.root = {};
+  }, 'SOCKET_SHAPE');
+  assertCode((bundle) => {
+    bundle.rig.sockets.root.pivot = [0, 0];
+  }, 'SOCKET_SHAPE');
+  assertCode((bundle) => {
+    bundle.rig.sockets.root.pivot = [0, Number.NaN, 0];
+  }, 'SOCKET_SHAPE');
+  const valid = validate((bundle) => {
+    bundle.rig.sockets.root.pivot = [0, 0, 0];
+  });
+  assert.deepEqual(valid.issues, []);
+});
+
 test('socket parents must be declared and acyclic', () => {
   assertCode((bundle) => {
     bundle.rig.sockets.hand.parent = 'ghost';
@@ -283,6 +299,28 @@ test('equipment value must match the part slot', () => {
   assertCode((bundle) => {
     bundle.equipment.weapon = 'torso';
   }, 'REF_UNKNOWN');
+});
+
+test('MATERIAL_SHAPE rejects malformed palette and override baseColor values', () => {
+  assertCode((bundle) => {
+    bundle.palette.slots.armor = null;
+  }, 'MATERIAL_SHAPE');
+  assertCode((bundle) => {
+    delete bundle.palette.slots.armor.baseColor;
+  }, 'MATERIAL_SHAPE');
+  assertCode((bundle) => {
+    bundle.palette.slots.armor.baseColor = 'red';
+  }, 'MATERIAL_SHAPE');
+  assertCode((bundle) => {
+    bundle.palette.slots.armor.baseColor = [Number.NaN, 0, 0, 255];
+  }, 'MATERIAL_SHAPE');
+  assertCode((bundle) => {
+    bundle.parts.torso.slotColorOverrides = { special: { baseColor: [0, 0, 0, Number.POSITIVE_INFINITY] } };
+  }, 'MATERIAL_SHAPE');
+  const valid = validate((bundle) => {
+    bundle.parts.torso.slotColorOverrides = { special: { baseColor: [1, 2, 3, 255] } };
+  });
+  assert.deepEqual(valid.issues, []);
 });
 
 test('REF_MATERIAL rejects symbols and voxels naming an unknown material slot', () => {
@@ -668,6 +706,40 @@ test('pxs.matter accepts any JSON value', () => {
     const issues = validateExtensions({ id: 'part', extensions: { 'pxs.matter': payload } }, 'part');
     assert.deepEqual(issues, []);
   }
+});
+
+test('extension RGBA validators reject non-finite components', () => {
+  assert.ok(
+    validateExtensions(
+      { id: 'palette', extensions: { 'pxs.shading2d': { ink: [Number.NaN, 0, 0, 255] } } },
+      'palette',
+    ).some((issue) => issue.code === 'EXT_SHAPE'),
+  );
+  assert.ok(
+    validateExtensions(
+      { id: 'palette', extensions: { 'pxs.shading2d': { ink: [0, Number.POSITIVE_INFINITY, 0, 255] } } },
+      'palette',
+    ).some((issue) => issue.code === 'EXT_SHAPE'),
+  );
+  assert.ok(
+    validateExtensions(
+      {
+        id: 'palette',
+        extensions: {
+          'pxs.shading2d': {
+            slotRamps: {
+              armor: {
+                dark: [0, 0, 0, Number.NaN],
+                mid: [0, 0, 0, 255],
+                light: [0, 0, 0, 255],
+              },
+            },
+          },
+        },
+      },
+      'palette',
+    ).some((issue) => issue.code === 'EXT_SHAPE'),
+  );
 });
 
 test('built-in shape validators reject malformed payloads', () => {
