@@ -79,6 +79,23 @@ test('shared bundle hash is unchanged across Pixel and Voxel and states match sa
   assert.equal(afterVoxel, before);
 });
 
+test('sampleVoxelCharacter forwards options.facing to clip resolution', () => {
+  const bundle = cloneShared();
+  bundle.clips.greet.facingClips = {
+    w: [
+      { durationMs: 100, sockets: { arm: { pose: 'ready', translate: [0.5, 0, 0] } } },
+      { durationMs: 100, sockets: { arm: { pose: 'strike', translate: [0.75, 0, 0] } } },
+    ],
+  };
+  const sample = sampleVoxelCharacter(bundle as CharacterBundle, 'greet', 0, { facing: 'w' });
+  assert.deepEqual(sample.state, sampleClipState(bundle as CharacterBundle, 'greet', 0, 'w'));
+  assert.deepEqual(sample.state.sockets.arm?.translate, [0.5, 0, 0]);
+  assert.deepEqual(
+    sample.voxels.map(([x, y, z]) => [x, y, z]),
+    [[0, 1, 0], [0, 2, 0], [0, 4, 0], [3, 3, 0]],
+  );
+});
+
 test('two Voxel runs are deterministic and hash the sorted canonical voxels', () => {
   const first = sampleVoxelCharacter(SHARED_BUNDLE, 'greet', 100);
   const second = sampleVoxelCharacter(SHARED_BUNDLE, 'greet', 100);
@@ -227,6 +244,17 @@ test('transparentSortOrder decides the cell winner with later and unlisted-id so
 
   const unlisted = sampleVoxelCharacter(sortBundle() as CharacterBundle, 'greet', 0);
   assert.deepEqual(colorsOf(unlisted.voxels), [armor]);
+});
+
+test('transparentSortOrder mixes listed and unlisted parts deterministically', () => {
+  const armor = [80, 120, 200, 255];
+  const skin = [200, 150, 130, 255];
+
+  const unlistedArmLast = sampleVoxelCharacter(sortBundle(['body']) as CharacterBundle, 'greet', 0);
+  assert.deepEqual(colorsOf(unlistedArmLast.voxels), [skin]);
+
+  const unlistedBodyLast = sampleVoxelCharacter(sortBundle(['arm']) as CharacterBundle, 'greet', 0);
+  assert.deepEqual(colorsOf(unlistedBodyLast.voxels), [armor]);
 });
 
 function shadingBundle(shading: 'flat' | 'pbr'): any {
