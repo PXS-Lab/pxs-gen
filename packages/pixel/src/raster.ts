@@ -80,10 +80,12 @@ export function createBuffer(width: number, height: number): PixelBuffer {
 /** Rig-local position of a socket: its own pivot plus inherited parent pivots. */
 export function socketPosition(rig: RigArchetype, socketId: string): Vec3 {
   const chain: string[] = [];
+  const visited = new Set<string>();
   let current: string | undefined = socketId;
-  while (current !== undefined) {
+  while (current !== undefined && !visited.has(current)) {
     const socket: RigSocketDef | undefined = rig.sockets[current];
     if (!socket) break;
+    visited.add(current);
     chain.push(current);
     if (socket.inheritTransform === 'none') break;
     current = socket.parent;

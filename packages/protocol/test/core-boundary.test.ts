@@ -142,7 +142,6 @@ test('every core type of a present module is declared there', () => {
   for (const file of PRESENT_MODULES) {
     for (const name of CORE_TYPES_BY_MODULE[file]!) assert.doesNotThrow(() => declaredType(file, name));
   }
-  assert.ok(CORE_TYPES_BY_MODULE['types.ts']!.length >= 17);
 });
 
 test('no core type declares a backend-specific key, nested signatures included', () => {

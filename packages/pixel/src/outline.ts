@@ -137,9 +137,9 @@ export function applySelOutAo(buffer: PixelBuffer): void {
       const index = y * buffer.width + x;
       const cell = buffer.cells[index];
       if (!cell || cell.material === null || cell.noOutline) continue;
-      if (cell.material === 'vfx' || cell.shade === 0) continue;
+      if (cell.vfx || cell.shade === 0) continue;
       const above = at(buffer, x, y - 1);
-      if (!above || above.material === null || above.noOutline) continue;
+      if (!above || above.material === null || above.noOutline || above.vfx) continue;
       if (above.layerOrder <= cell.layerOrder || above.material === cell.material) continue;
       const tier = cell.shade <= 1 ? cell.deep : cell.dark;
       if (tier) updates.push({ index, cell: { ...cell, rgba: tier } });

@@ -65,8 +65,9 @@ function equippedTags(bundle: CharacterBundle): Set<string> {
 }
 
 /**
- * Most specific clip rule wins: part tags + facing, then part tags, then facing.
- * Within a tier the first rule in array order wins; otherwise `action.clipId`.
+ * Most specific clip rule wins: part tags + facing, then part tags, then facing,
+ * then an unconditional rule. Within a tier the first rule in array order wins;
+ * otherwise `action.clipId`.
  */
 export function resolveClipId(bundle: CharacterBundle, action: ActionSpec, facing: DirectionId): string {
   const tags = equippedTags(bundle);
@@ -75,8 +76,8 @@ export function resolveClipId(bundle: CharacterBundle, action: ActionSpec, facin
     const tagsMatch = rule.whenPartTags === undefined || rule.whenPartTags.some((tag) => tags.has(tag));
     const facingMatch = rule.whenFacing === undefined || rule.whenFacing === facing;
     if (!tagsMatch || !facingMatch) continue;
-    // Both conditions outrank part tags alone, which outranks facing alone.
-    const tier = rule.whenFacing === undefined ? 2 : rule.whenPartTags === undefined ? 1 : 3;
+    // Both conditions outrank part tags alone, which outranks facing alone, which outranks an unconditional catch-all.
+    const tier = (rule.whenFacing === undefined ? 0 : 1) + (rule.whenPartTags === undefined ? 0 : 2);
     if (!best || tier > best.tier) best = { rule, tier };
   }
   return best ? best.rule.clipId : action.clipId;

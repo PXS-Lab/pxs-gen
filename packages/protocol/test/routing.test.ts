@@ -118,6 +118,18 @@ test('resolveClipId picks the most specific clip rule, first in array order with
   assert.equal(resolveClipId(bundle, action as never, 'e'), 'attack_slash');
   // A part-tag rule outranks a facing-only rule even when the facing matches.
   assert.equal(resolveClipId(bundle, action as never, 'w'), 'attack');
+
+  const catchAllFirst = {
+    clipId: 'idle',
+    clipRules: [
+      { clipId: 'idle' },
+      { whenFacing: 'w' as const, clipId: 'walk' },
+      { whenPartTags: ['sword'], clipId: 'attack' },
+    ],
+  };
+  assert.equal(resolveClipId(bundle, catchAllFirst as never, 'e'), 'attack', 'a part-tags rule beats an unconditional catch-all');
+  const facingVsCatchAll = { clipId: 'idle', clipRules: [{ clipId: 'idle' }, { whenFacing: 'w' as const, clipId: 'walk' }] };
+  assert.equal(resolveClipId(bundle, facingVsCatchAll as never, 'w'), 'walk', 'a facing rule beats an unconditional catch-all');
 });
 
 test('resolveClipId falls back to action.clipId when no rule matches', () => {
