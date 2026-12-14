@@ -33,15 +33,27 @@ export interface CharacterBundle {
 - **Coordinate contract:** `CANONICAL_COORDINATE_CONTRACT` fixes the Rig-Local canonical
   space as right-handed, `+x` forward, `+y` up, origin at the feet, unit
   `reference_height`. It carries no projection parameters.
-- **Core types:** `Vec3`, `RGBA`, `DirectionId`, `CoordinateContract`, `FacingSpec`,
-  `RigSocketDef`, `RigSlotDef`, `RigArchetype`, `MaterialSlotDef`, `MaterialPalette`,
-  `PartVisibilityPredicate`, `PartAsset`, `ActionSpec`, `ClipSpec`, `ClipKeyframe`,
-  `SocketChannelTransform`, `CharacterBundle`, `RenderStyleDescriptor`, `ClipState`,
-  `ActionResolution`.
-- **Core API:** `SCHEMA_VERSION`, `SCHEMA_STATUS`, `CANONICAL_COORDINATE_CONTRACT`,
-  `validateBundle`, `ID_RE`, `BACKEND_CAPABILITIES`, `RENDER_STYLES`,
-  `validateCapabilities`, `validateExtensions`, `registerExtensionValidator`, `verdictOf`,
-  `BUILTIN_EXTENSION_NAMESPACES`, `resolveActionId`, `resolveClipId`, `sampleClipState`.
+- **Core exports by module** (every symbol exported by `@pxs-gen/protocol`):
+  - `schema-version.ts`: `SCHEMA_VERSION`, `SCHEMA_STATUS`.
+  - `types.ts` types: `Vec3`, `RGBA`, `DirectionId`, `CoordinateContract`, `FacingSpec`,
+    `RigSocketDef`, `SlotGroup`, `RigSlotDef`, `RigArchetype`, `MaterialSlotDef`,
+    `MaterialPalette`, `PartVisibilityPredicate`, `PartAsset`, `Easing`,
+    `SocketChannelTransform`, `ClipKeyframe`, `ClipSpec`, `ActionPhase`, `ActionEvent`,
+    `ActionVolumeShape`, `ActionVolume`, `ActionCombo`, `ClipRule`, `ActionSpec`,
+    `CharacterBundle`; value: `CANONICAL_COORDINATE_CONTRACT`.
+  - `validate.ts`: types `Issue`, `ValidationResult`, `ValidationMode`; value `ID_RE`;
+    function `validateBundle`.
+  - `extensions.ts`: types `ExtensionHost`, `ExtensionContext`, `ExtensionValidator`,
+    `PxsRig2DExtension`, `RenderBatch2DDef`, `PxsShading2DExtension`, `ColorRamp`,
+    `Pxs2DSymbolDef`, `Pxs2DVariant`, `Pxs2DRepresentation`, `PxsPbr3DExtension`,
+    `PxsRig3DExtension`, `ExtensionValidation`; values `BUILTIN_EXTENSION_NAMESPACES`;
+    functions `registerExtensionValidator`, `verdictOf`, `validateExtensionNamespace`,
+    `validateExtensions`.
+  - `capabilities.ts`: types `BackendId`, `ChannelId`, `BackendCapability`,
+    `RenderStyleDescriptor`; values `BACKEND_CAPABILITIES`, `RENDER_STYLES`; function
+    `validateCapabilities`.
+  - `routing.ts`: types `ClipState`, `ActionResolution`; functions `resolveActionId`,
+    `resolveClipId`, `sampleClipState`.
 
 ### Validation and routing
 
@@ -52,8 +64,10 @@ export interface CharacterBundle {
 `KEY_UNKNOWN`: backend data belongs under `representations` or `extensions`.
 
 `validateCapabilities` checks backend fitness against `BACKEND_CAPABILITIES` and
-`RENDER_STYLES`: `CAP_STYLE_BACKEND`, `CAP_MISSING_REPRESENTATION`,
-`CAP_UNSUPPORTED_CHANNEL` and `CAP_MISSING_EXTENSION`. Declared backend channels are:
+`RENDER_STYLES`: `CAP_MALFORMED_BUNDLE` (a non-object bundle or a required bundle
+container that is not an object, reported at its path), `CAP_STYLE_BACKEND`,
+`CAP_MISSING_REPRESENTATION`, `CAP_UNSUPPORTED_CHANNEL` and `CAP_MISSING_EXTENSION`.
+Declared backend channels are:
 
 | Backend | Supported channels |
 |---|---|
@@ -70,8 +84,20 @@ built from.
 
 ## Extension and representation contract
 
-Extensions live only in namespaced `extensions['pxs.*']` payloads. Validators check shape
-and never execute behavior. Built-in namespaces are:
+Extension payloads live under `extensions[namespace]` on rig, palette, part, action or
+clip hosts. A namespace may be any string matching `ID_RE`
+(`/^[a-z0-9][a-z0-9_.-]{0,63}$/`); `pxs.*` is the built-in family, and custom namespaces
+may be registered with `registerExtensionValidator`, which throws on invalid syntax or a
+duplicate namespace. Validators check shape and never execute behavior.
+
+`validateExtensionNamespace(host, kind, namespace, mode)` returns `ExtensionValidation`
+(`{ issues: Issue[]; valid: boolean }`): an absent namespace is `valid: false` with no
+issues, a present namespace without a validator is `valid: false` with a preserved
+`unknown_preserved` issue (warning in `lenient`, error in `strict`), and a registered
+validator returns its issues with `valid` true when none are errors. `validateExtensions`
+runs that check for every present namespace on the host. `verdictOf(namespace)` classifies
+a namespace as `valid_builtin`, `valid_registered` or `unknown_preserved`, and
+`BUILTIN_EXTENSION_NAMESPACES` lists the built-ins:
 
 - `pxs.rig2d` (rig): `defaultProjection` (`cellWidth`, `cellHeight`, `groundY`,
   `pixelsPerUnit`), ordered `batches` (`RenderBatch2DDef`), optional `facingMirrors`.
@@ -81,8 +107,9 @@ and never execute behavior. Built-in namespaces are:
 - `pxs.rig3d` (rig): optional `transparentSortOrder`.
 - `pxs.matter`: opaque JSON passthrough; core never reads or executes it.
 
-Unknown extension namespaces are preserved: `unknown_preserved` is a warning in `lenient`
-mode and an error in `strict` mode. Extension shape failures use `EXT_SHAPE`.
+Unknown extension namespaces are preserved rather than rejected atomically:
+`unknown_preserved` is a warning in `lenient` mode and an error in `strict` mode.
+Extension shape failures use `EXT_SHAPE`.
 
 Backend geometry lives in opaque `representations` entries:
 
