@@ -642,6 +642,27 @@ test('compilation refuses bundles that fail validation or capability checks', ()
       error instanceof PixelCompileError && error.issues.some((issue) => issue.code === 'KEYFRAME_SHAPE'),
     'a malformed keyframe is refused instead of throwing a raw TypeError',
   );
+
+  const missingFrames = bundle((value) => {
+    delete value.clips.idle.frames;
+  });
+  assert.throws(
+    () => compilePixelCharacter(missingFrames),
+    (error: unknown) =>
+      error instanceof PixelCompileError && error.issues.some((issue) => issue.code === 'CLIP_SHAPE'),
+    'a clip without frames is refused instead of throwing a raw TypeError',
+  );
+});
+
+test('fractional projection coordinates are refused before rendering', () => {
+  const fractionalGround = bundle((value) => {
+    value.rig.extensions['pxs.rig2d'].defaultProjection.groundY = 12.5;
+  });
+  assert.throws(
+    () => compilePixelCharacter(fractionalGround),
+    (error: unknown) => error instanceof PixelCompileError && error.issues.length > 0,
+    'a fractional groundY is refused instead of dropping cells',
+  );
 });
 
 test('the compiler is deterministic', () => {

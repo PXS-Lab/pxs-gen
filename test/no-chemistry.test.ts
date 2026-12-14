@@ -7,8 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -18,6 +18,17 @@ function forbiddenReason(target: string): string | null {
   if (target.startsWith('@pixel-engine/')) return 'legacy @pixel-engine specifier';
   if (/chemistry/i.test(target)) return 'chemistry path';
   if (/PixelAlchemist/i.test(target)) return 'PixelAlchemist path';
+  return null;
+}
+
+function forbiddenUrlReason(url: string): string | null {
+  if (!url.startsWith('file:')) return null;
+  const relativePath = relative(REPO_ROOT, fileURLToPath(url));
+  if (relativePath.startsWith('..')) return null;
+  const segments = relativePath.split(sep);
+  if (segments.includes('@pixel-engine')) return 'legacy @pixel-engine specifier';
+  if (segments.some((segment) => /chemistry/i.test(segment))) return 'chemistry path';
+  if (segments.some((segment) => /PixelAlchemist/i.test(segment))) return 'PixelAlchemist path';
   return null;
 }
 
@@ -116,7 +127,23 @@ test('importing all package entries resolves zero forbidden URLs', () => {
     assert.ok(resolvedSpecifiers.includes(`@pxs-gen/${name}`), `${name} package entry resolved`);
   }
   const forbidden = result.resolutions.filter(
-    (entry) => forbiddenReason(entry.specifier) !== null || forbiddenReason(entry.url) !== null,
+    (entry) => forbiddenReason(entry.specifier) !== null || forbiddenUrlReason(entry.url) !== null,
   );
   assert.deepEqual(forbidden, []);
+});
+
+test('forbidden URL matching ignores absolute checkout paths', () => {
+  assert.equal(forbiddenUrlReason('file:///tmp/PixelAlchemist/pxs-gen/packages/pixel/src/index.ts'), null);
+  assert.equal(
+    forbiddenUrlReason(pathToFileURL(resolve(REPO_ROOT, 'packages/pixel/src/index.ts')).href),
+    null,
+  );
+  assert.equal(
+    forbiddenUrlReason(pathToFileURL(resolve(REPO_ROOT, 'packages/chemistry-adapter/src/index.ts')).href),
+    'chemistry path',
+  );
+  assert.equal(
+    forbiddenUrlReason(pathToFileURL(resolve(REPO_ROOT, 'node_modules/@pixel-engine/hero/index.js')).href),
+    'legacy @pixel-engine specifier',
+  );
 });

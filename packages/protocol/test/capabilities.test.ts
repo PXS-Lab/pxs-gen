@@ -147,6 +147,22 @@ test('a supported cross-media bundle passes with no issues', () => {
   assert.equal(result.ok, true);
 });
 
+test('CAP_MISSING_REPRESENTATION rejects partOverride targets without the backend representation', () => {
+  const result = check((bundle) => {
+    bundle.parts.blade = {
+      id: 'blade',
+      name: 'Blade',
+      slot: 'weapon',
+      representations: { 'vox-3d': { voxels: [[0, 0, 0, 'armor']] } },
+    };
+    bundle.rig.slots.weapon = { socket: 'hand', group: 'gear' };
+    bundle.equipment.weapon = 'blade';
+    bundle.clips.idle.frames[0].sockets.hand = { partOverride: 'blade' };
+  }, 'classic_ink');
+  assert.equal(result.ok, false);
+  assert.equal(count(result, 'CAP_MISSING_REPRESENTATION'), 2);
+});
+
 test('CAP_MISSING_REPRESENTATION rejects null representations and unknown equipped parts', () => {
   const nullRepresentation = check((bundle) => {
     bundle.parts.torso.representations['pxs-2d'] = null;
