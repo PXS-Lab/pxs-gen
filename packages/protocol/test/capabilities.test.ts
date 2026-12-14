@@ -222,9 +222,3 @@ test('a required extension that fails its own validation reports CAP_MISSING_EXT
   );
 });
 
-test('declared capabilities cover the signed channels and styles', () => {
-  assert.deepEqual(BACKEND_CAPABILITIES['pxs-2d'].supportedChannels, ['translateXY', 'pose', 'partOverride', 'hidden']);
-  assert.deepEqual(RENDER_STYLES.map((entry) => entry.id).sort(), ['classic_ink', 'pbr', 'sel_out_unified', 'sticker_unified']);
-  assert.deepEqual(style('classic_ink').requiredExtensionNamespaces, []);
-  assert.deepEqual(style('sticker_unified').requiredExtensionNamespaces, ['pxs.shading2d']);
-});

@@ -433,6 +433,21 @@ test('ANCHOR_SHAPE and projection shapes require finite integer pixels', () => {
       'rig',
     ).length > 0,
   );
+  for (const projection of [
+    { cellWidth: 0, cellHeight: 64, groundY: 12, pixelsPerUnit: 64 },
+    { cellWidth: 64, cellHeight: 0, groundY: 12, pixelsPerUnit: 64 },
+    { cellWidth: -16, cellHeight: 64, groundY: 12, pixelsPerUnit: 64 },
+    { cellWidth: 64, cellHeight: 64, groundY: 12, pixelsPerUnit: 0 },
+    { cellWidth: 64, cellHeight: 64, groundY: 12, pixelsPerUnit: -8 },
+  ]) {
+    assert.ok(
+      validateExtensions(
+        { id: 'rig', extensions: { 'pxs.rig2d': { defaultProjection: projection, batches: [] } } },
+        'rig',
+      ).length > 0,
+      `projection ${JSON.stringify(projection)} is rejected`,
+    );
+  }
 });
 
 test('KEYFRAME_SHAPE rejects malformed keyframes', () => {
@@ -587,6 +602,21 @@ test('built-in shape validators reject malformed payloads', () => {
           'pxs.rig2d': {
             defaultProjection: { cellWidth: 64, cellHeight: 64, groundY: 50, pixelsPerUnit: 64 },
             batches: [{ id: 'body', slots: ['body'], clipRule: { targetSlot: 'legs', edge: 'top' } }],
+          },
+        },
+      },
+      'rig',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    validateExtensions(
+      {
+        id: 'rig',
+        extensions: {
+          'pxs.rig2d': {
+            defaultProjection: { cellWidth: 64, cellHeight: 64, groundY: 50, pixelsPerUnit: 0.5 },
+            batches: [],
           },
         },
       },

@@ -126,8 +126,20 @@ function requireProjection(payload: Json, issues: Issue[], namespace: string): v
       issues.push(shapeIssue(namespace, `defaultProjection.${field}`, `${field} must be a finite number`));
       continue;
     }
-    if (['cellWidth', 'cellHeight', 'groundY'].includes(field) && !Number.isInteger(value)) {
-      issues.push(shapeIssue(namespace, `defaultProjection.${field}`, `${field} must be an integer`));
+    if (field === 'cellWidth' || field === 'cellHeight') {
+      if (!Number.isInteger(value) || value <= 0) {
+        issues.push(shapeIssue(namespace, `defaultProjection.${field}`, `${field} must be a positive integer`));
+      }
+      continue;
+    }
+    if (field === 'groundY') {
+      if (!Number.isInteger(value)) {
+        issues.push(shapeIssue(namespace, `defaultProjection.${field}`, `${field} must be an integer`));
+      }
+      continue;
+    }
+    if (value <= 0) {
+      issues.push(shapeIssue(namespace, `defaultProjection.${field}`, `${field} must be positive`));
     }
   }
 }
