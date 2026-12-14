@@ -1,0 +1,154 @@
+/**
+ * Backend fitness: a bundle is compilable only for a backend and render style
+ * that can actually draw it.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { SCHEMA_VERSION } from '../src/schema-version.ts';
+import type { CharacterBundle } from '../src/types.ts';
+import type { ValidationResult } from '../src/validate.ts';
+import {
+  BACKEND_CAPABILITIES,
+  RENDER_STYLES,
+  validateCapabilities,
+} from '../src/capabilities.ts';
+
+type Json = Record<string, any>;
+
+function baseBundle(): Json {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    id: 'cap.hero',
+    rig: {
+      id: 'humanoid.standard',
+      referenceHeight: 1,
+      facing: { mode: '4dir', canonicalDirection: 'e' },
+      sockets: {
+        root: { pivot: [0, 0, 0] },
+        hand: { parent: 'root', pivot: [0.2, 0.4, 0] },
+      },
+      slots: { body: { socket: 'root', group: 'body', required: true } },
+      extensions: {
+        'pxs.rig2d': {
+          defaultProjection: { cellWidth: 64, cellHeight: 64, groundY: 50, pixelsPerUnit: 32 },
+          batches: [{ id: 'main', slots: ['body'] }],
+        },
+      },
+    },
+    palette: {
+      id: 'hero',
+      name: 'Hero',
+      slots: { armor: { baseColor: [80, 120, 200, 255] } },
+      extensions: { 'pxs.shading2d': { defaultOutlineStyle: 'classic_ink' } },
+    },
+    parts: {
+      torso: {
+        id: 'torso',
+        name: 'Torso',
+        slot: 'body',
+        representations: { 'pxs-2d': { grid: ['a'] }, 'vox-3d': { voxels: [[0, 0, 0, 'armor']] } },
+      },
+    },
+    actions: { idle: { id: 'idle', priority: 0, loop: true, clipId: 'idle' } },
+    clips: { idle: { id: 'idle', loop: true, frames: [{ durationMs: 100, sockets: { hand: { pose: 'relaxed' } } }] } },
+    equipment: { body: 'torso' },
+  };
+}
+
+const style = (id: string) => {
+  const found = RENDER_STYLES.find((entry) => entry.id === id);
+  assert.ok(found, `render style ${id} is not declared`);
+  return found;
+};
+
+function check(mutate: (bundle: Json) => void, id: string, mode?: 'lenient' | 'strict'): ValidationResult {
+  const bundle = baseBundle();
+  mutate(bundle);
+  return validateCapabilities(bundle as CharacterBundle, 'pxs-2d', style(id), mode);
+}
+
+const codes = (result: ValidationResult): string[] => result.issues.map((issue) => issue.code);
+const count = (result: ValidationResult, code: string): number => codes(result).filter((entry) => entry === code).length;
+
+test('pxs-2d rejects a frame with a non-zero rotate', () => {
+  const result = check((bundle) => {
+    bundle.clips.idle.frames[0].sockets.hand = { rotate: [0, 0.5, 0] };
+  }, 'classic_ink');
+  assert.equal(result.ok, false);
+  assert.equal(count(result, 'CAP_UNSUPPORTED_CHANNEL'), 1);
+});
+
+test('pxs-2d rejects a frame with a non-unit scale', () => {
+  const result = check((bundle) => {
+    bundle.clips.idle.frames[0].sockets.hand = { scale: [2, 2, 1] };
+  }, 'classic_ink');
+  assert.equal(result.ok, false);
+  assert.equal(count(result, 'CAP_UNSUPPORTED_CHANNEL'), 1);
+});
+
+test('pxs-2d rejects a frame with translate[2] outside zero', () => {
+  const result = check((bundle) => {
+    bundle.clips.idle.frames[0].sockets.hand = { translate: [0, 0, 0.25] };
+  }, 'classic_ink');
+  assert.equal(result.ok, false);
+  assert.equal(count(result, 'CAP_UNSUPPORTED_CHANNEL'), 1);
+});
+
+test('vox-3d accepts the rotate clip that pxs-2d refuses', () => {
+  const bundle = baseBundle();
+  bundle.clips.idle.frames[0].sockets.hand = { rotate: [0, 0.5, 0] };
+  bundle.palette.extensions['pxs.pbr'] = { defaultShading: 'pbr' };
+  const result = validateCapabilities(bundle as CharacterBundle, 'vox-3d', style('pbr'), 'strict');
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.ok, true);
+});
+
+test('a style that does not target the backend fails once', () => {
+  const bundle = baseBundle();
+  const result = validateCapabilities(bundle as CharacterBundle, 'vox-3d', style('classic_ink'), 'strict');
+  assert.equal(result.ok, false);
+  assert.equal(count(result, 'CAP_STYLE_BACKEND'), 1);
+});
+
+test('an equipped part without the backend representation fails once', () => {
+  const result = check((bundle) => {
+    delete bundle.parts.torso.representations['pxs-2d'];
+  }, 'classic_ink');
+  assert.equal(result.ok, false);
+  assert.equal(count(result, 'CAP_MISSING_REPRESENTATION'), 1);
+});
+
+test('a style whose required extension is absent fails once', () => {
+  const result = check((bundle) => {
+    delete bundle.palette.extensions['pxs.shading2d'];
+  }, 'sel_out_unified');
+  assert.equal(result.ok, false);
+  assert.equal(count(result, 'CAP_MISSING_EXTENSION'), 1);
+});
+
+test('strict mode rejects unknown extension vocabulary, lenient mode keeps it', () => {
+  const mutate = (bundle: Json) => {
+    bundle.palette.extensions['pxs.unknown'] = { anything: true };
+  };
+  const lenient = check(mutate, 'classic_ink');
+  assert.equal(lenient.ok, true);
+  assert.ok(codes(lenient).includes('unknown_preserved'));
+  const strict = check(mutate, 'classic_ink', 'strict');
+  assert.equal(strict.ok, false);
+  assert.ok(codes(strict).includes('unknown_preserved'));
+});
+
+test('a supported cross-media bundle passes with no issues', () => {
+  const result = check(() => {}, 'classic_ink', 'strict');
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.ok, true);
+});
+
+test('declared capabilities cover the signed channels and styles', () => {
+  assert.deepEqual(BACKEND_CAPABILITIES['pxs-2d'].supportedChannels, ['translateXY', 'pose', 'partOverride', 'hidden']);
+  assert.deepEqual(RENDER_STYLES.map((entry) => entry.id).sort(), ['classic_ink', 'pbr', 'sel_out_unified', 'sticker_unified']);
+  assert.deepEqual(style('classic_ink').requiredExtensionNamespaces, []);
+  assert.deepEqual(style('sticker_unified').requiredExtensionNamespaces, ['pxs.shading2d']);
+});
