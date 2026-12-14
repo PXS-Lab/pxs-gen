@@ -306,6 +306,23 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
   }
 
   // REF_UNKNOWN
+  for (const [name, socket] of asEntries(sockets)) {
+    const parent = asObject(socket)?.parent;
+    const parentPath = pathOf(pathOf('rig.sockets', name), 'parent');
+    if (isString(parent) && sockets[parent] === undefined) {
+      add(issues, 'REF_UNKNOWN', parentPath, `socket parent "${parent}" is not declared`);
+      continue;
+    }
+    const seen = new Set<string>([name]);
+    let current: unknown = parent;
+    while (isString(current) && sockets[current] !== undefined && !seen.has(current)) {
+      seen.add(current);
+      current = asObject(sockets[current])?.parent;
+    }
+    if (isString(current) && seen.has(current)) {
+      add(issues, 'SOCKET_CYCLE', parentPath, `socket parent chain cycles through "${current}"`);
+    }
+  }
   for (const [name, slot] of asEntries(slots)) {
     const socket = asObject(slot)?.socket;
     if (isString(socket) && sockets[socket] === undefined) {

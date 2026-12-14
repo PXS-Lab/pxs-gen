@@ -131,17 +131,15 @@ test('sel-out outlines from the adjacent ramp and casts AO from the cell above',
   assert.deepEqual(pixelAt(frame, 7, 13), ARMOR_OUTLINE, 'the outline samples the adjacent armor ramp');
 });
 
-test('sel-out AO keeps the legacy guards and tier selection', () => {
+test('sel-out AO keeps the legacy guards, VFX gating and tier selection', () => {
   const build = (symbol: string, edit: (value: Json) => void = () => {}): CharacterBundle =>
     bundle((value) => {
       value.palette.extensions['pxs.shading2d'].defaultOutlineStyle = 'sel_out_unified';
-      value.palette.slots.vfx = { baseColor: [10, 200, 10, 255] };
       value.rig.slots.legs.socket = 'root';
       value.parts.torso = part('torso', 'body', ['.', symbol], {
         m: { kind: 'color', slot: 'armor', shade: 2 },
         d: { kind: 'color', slot: 'armor', shade: 1 },
         o: { kind: 'color', slot: 'armor', shade: 0 },
-        v: { kind: 'color', slot: 'vfx', shade: 2 },
       });
       value.parts.legs = part('legs', 'legs', ['s']);
       value.equipment = { body: 'torso', legs: 'legs' };
@@ -150,7 +148,24 @@ test('sel-out AO keeps the legacy guards and tier selection', () => {
 
   assert.deepEqual(pixelAt(firstFrame(compilePixelCharacter(build('d'))), 8, 13), ARMOR_DEEP, 'shade 1 takes deep');
   assert.deepEqual(pixelAt(firstFrame(compilePixelCharacter(build('o'))), 8, 13), ARMOR_OUTLINE, 'shade 0 is untouched');
-  assert.deepEqual(pixelAt(firstFrame(compilePixelCharacter(build('v'))), 8, 13), [10, 200, 10, 255], 'a vfx material is untouched');
+
+  const vfxCaster = build('m', (value) => {
+    value.rig.slots.legs.group = 'vfx';
+  });
+  assert.deepEqual(
+    pixelAt(firstFrame(compilePixelCharacter(vfxCaster)), 8, 13),
+    ARMOR_BASE,
+    'a non-vfx material in a vfx slot casts no AO on cells below',
+  );
+
+  const vfxReceiver = build('m', (value) => {
+    value.rig.slots.body.group = 'vfx';
+  });
+  assert.deepEqual(
+    pixelAt(firstFrame(compilePixelCharacter(vfxReceiver)), 8, 13),
+    ARMOR_BASE,
+    'a non-vfx material in a vfx slot is not darkened from above',
+  );
 
   const noOutline = build('m', (value) => {
     value.parts.torso.representations['pxs-2d'].noOutline = true;
@@ -596,6 +611,16 @@ test('compilation refuses bundles that fail validation or capability checks', ()
     (error: unknown) =>
       error instanceof PixelCompileError && error.issues.some((issue) => issue.code === 'PIXEL_MISSING_RIG2D'),
     'a bundle without pxs.rig2d is refused',
+  );
+
+  const cyclicParents = bundle((value) => {
+    value.rig.sockets.root.parent = 'head';
+  });
+  assert.throws(
+    () => compilePixelCharacter(cyclicParents),
+    (error: unknown) =>
+      error instanceof PixelCompileError && error.issues.some((issue) => issue.code === 'SOCKET_CYCLE'),
+    'a socket parent cycle is refused instead of hanging compilation',
   );
 });
 

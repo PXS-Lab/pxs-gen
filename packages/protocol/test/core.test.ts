@@ -140,6 +140,17 @@ test('REF_UNKNOWN rejects dangling socket, slot, part and action references', ()
   }, 'REF_UNKNOWN');
 });
 
+test('socket parents must be declared and acyclic', () => {
+  assertCode((bundle) => {
+    bundle.rig.sockets.hand.parent = 'ghost';
+  }, 'REF_UNKNOWN');
+  const cyclic = validate((bundle) => {
+    bundle.rig.sockets.root.parent = 'hand';
+  });
+  assert.equal(cyclic.ok, false);
+  assert.ok(codes(cyclic).includes('SOCKET_CYCLE'), `expected SOCKET_CYCLE, got ${JSON.stringify(codes(cyclic))}`);
+});
+
 test('equipment value must match the part slot', () => {
   assertCode((bundle) => {
     bundle.equipment.weapon = 'torso';
