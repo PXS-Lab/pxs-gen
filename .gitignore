@@ -1,2 +1,6 @@
+# Morning Star harness: the process root stays local.
+# Tracked results live under .agents/ and .mstarc declares the layout.
+.mstar/
+
 # Local worktrees
 .worktrees/
