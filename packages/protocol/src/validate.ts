@@ -180,8 +180,8 @@ function checkTransforms(frame: unknown, path: string, issues: Issue[]): void {
     return;
   }
   checkFields(keyframe, KEYFRAME_FIELDS, path, issues);
-  if (typeof keyframe.durationMs !== 'number') {
-    add(issues, 'KEYFRAME_SHAPE', pathOf(path, 'durationMs'), 'keyframe durationMs must be a number');
+  if (typeof keyframe.durationMs !== 'number' || !Number.isFinite(keyframe.durationMs) || keyframe.durationMs <= 0) {
+    add(issues, 'KEYFRAME_SHAPE', pathOf(path, 'durationMs'), 'keyframe durationMs must be a positive finite number');
   }
   const sockets = asObject(keyframe.sockets);
   if (!sockets) {

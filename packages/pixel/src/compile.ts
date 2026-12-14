@@ -261,7 +261,7 @@ export function compilePixelCharacter(bundle: CharacterBundle, options: PixelCom
   const ordered: PixelFrame[] = [];
   for (const actionId of Object.keys(bundle.actions).sort()) {
     const action = bundle.actions[actionId];
-    const clipId = facing === undefined ? action.clipId : resolveClipId(bundle, action, facing);
+    const clipId = resolveClipId(bundle, action, facing);
     const clip = bundle.clips[clipId];
     if (!clip) continue;
     const keyframes = (facing !== undefined ? clip.facingClips?.[facing] : undefined) ?? clip.frames;
