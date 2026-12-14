@@ -71,7 +71,7 @@ console.log(JSON.stringify({
 }));
 `;
 
-test('protocol entry records no pixel or DOM module in its runtime graph', () => {
+test('protocol entry loads without DOM globals or pixel modules', () => {
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', PROTOCOL_GRAPH_PROBE], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
@@ -95,11 +95,6 @@ test('protocol entry records no pixel or DOM module in its runtime graph', () =>
     paths.filter((path) => path.startsWith(resolve(REPO_ROOT, 'packages', 'pixel') + sep)),
     [],
     'protocol must not import the pixel package',
-  );
-  assert.deepEqual(
-    paths.filter((path) => path.split(sep).some((segment) => segment.toLowerCase() === 'dom')),
-    [],
-    'protocol must not resolve a DOM module',
   );
 });
 

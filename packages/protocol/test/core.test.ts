@@ -218,6 +218,22 @@ test('clipRules entries require valid shape and clip references', () => {
   assert.deepEqual(valid.issues, []);
 });
 
+test('core collections reject arrays and actionMap must be a plain object', () => {
+  for (const path of ['rig.sockets', 'rig.slots', 'palette.slots', 'parts', 'actions', 'clips', 'equipment', 'actionMap']) {
+    const result = validate((bundle) => {
+      const segments = path.split('.');
+      let target = bundle;
+      for (const segment of segments.slice(0, -1)) target = target[segment];
+      target[segments[segments.length - 1]] = [];
+    });
+    assert.equal(result.ok, false, `${path} as an array is an error`);
+    assert.ok(
+      result.issues.some((issue) => issue.path === path && issue.severity === 'error'),
+      `${path} array reports an error issue at ${path}`,
+    );
+  }
+});
+
 test('required bundle containers must be plain objects', () => {
   for (const field of ['rig', 'palette', 'parts', 'actions', 'clips', 'equipment']) {
     const missing = validate((bundle) => {
