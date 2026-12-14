@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -18,6 +18,15 @@ function forbiddenReason(target: string): string | null {
   if (target.startsWith('@pixel-engine/')) return 'legacy @pixel-engine specifier';
   if (/chemistry/i.test(target)) return 'chemistry path';
   if (/PixelAlchemist/i.test(target)) return 'PixelAlchemist path';
+  return null;
+}
+
+function forbiddenUrlReason(url: string): string | null {
+  if (!url.startsWith('file:')) return null;
+  const segments = relative(REPO_ROOT, fileURLToPath(url)).split(sep);
+  if (segments.includes('@pixel-engine')) return 'legacy @pixel-engine specifier';
+  if (segments.some((segment) => /chemistry/i.test(segment))) return 'chemistry path';
+  if (segments.some((segment) => /PixelAlchemist/i.test(segment))) return 'PixelAlchemist path';
   return null;
 }
 
@@ -118,7 +127,7 @@ test('importing all package entries resolves zero forbidden URLs', () => {
     assert.ok(resolvedSpecifiers.includes(`@pxs-gen/${name}`), `${name} package entry resolved`);
   }
   const forbidden = result.resolutions.filter(
-    (entry) => forbiddenReason(entry.specifier) !== null || forbiddenReason(entry.url) !== null,
+    (entry) => forbiddenReason(entry.specifier) !== null || forbiddenUrlReason(entry.url) !== null,
   );
   assert.deepEqual(forbidden, []);
 });

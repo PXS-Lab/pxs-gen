@@ -38,8 +38,8 @@ export interface ActionResolution {
 export function resolveActionId(bundle: CharacterBundle, logicalId: string): ActionResolution | null {
   const ranking: Array<{ slot: string; partId: string; priority: number }> = [];
   for (const [slot, partId] of Object.entries(bundle.equipment)) {
-    const part = bundle.parts[partId];
-    if (!part?.actionOverrides || part.actionOverrides[logicalId] === undefined) continue;
+    const part = Object.hasOwn(bundle.parts, partId) ? bundle.parts[partId] : undefined;
+    if (!part?.actionOverrides || !Object.hasOwn(part.actionOverrides, logicalId)) continue;
     ranking.push({ slot, partId, priority: bundle.rig.slots[slot]?.actionOverridePriority ?? 0 });
   }
   // Locale-independent tie-break keeps the result identical on every host.
@@ -47,10 +47,10 @@ export function resolveActionId(bundle: CharacterBundle, logicalId: string): Act
   const winner = ranking[0];
   if (winner) return { actionId: bundle.parts[winner.partId].actionOverrides![logicalId], tier: 'part_override', source: winner.partId };
 
-  const mapped = bundle.actionMap?.[logicalId];
+  const mapped = bundle.actionMap && Object.hasOwn(bundle.actionMap, logicalId) ? bundle.actionMap[logicalId] : undefined;
   if (mapped !== undefined) return { actionId: mapped, tier: 'action_map', source: 'actionMap' };
 
-  if (bundle.actions[logicalId]) return { actionId: logicalId, tier: 'asset_actions', source: 'actions' };
+  if (Object.hasOwn(bundle.actions, logicalId)) return { actionId: logicalId, tier: 'asset_actions', source: 'actions' };
 
   return null;
 }
@@ -59,7 +59,8 @@ export function resolveActionId(bundle: CharacterBundle, logicalId: string): Act
 function equippedTags(bundle: CharacterBundle): Set<string> {
   const tags = new Set<string>();
   for (const partId of Object.values(bundle.equipment)) {
-    for (const tag of bundle.parts[partId]?.tags ?? []) tags.add(tag);
+    const part = Object.hasOwn(bundle.parts, partId) ? bundle.parts[partId] : undefined;
+    for (const tag of part?.tags ?? []) tags.add(tag);
   }
   return tags;
 }
@@ -124,10 +125,10 @@ export function sampleClipState(
   elapsedMs: number,
   facing?: DirectionId,
 ): ClipState {
-  const action = bundle.actions[actionId];
+  const action = Object.hasOwn(bundle.actions, actionId) ? bundle.actions[actionId] : undefined;
   if (!action) throw new Error(`action "${actionId}" is not declared`);
   const clipId = facing === undefined ? action.clipId : resolveClipId(bundle, action, facing);
-  const clip = bundle.clips[clipId];
+  const clip = Object.hasOwn(bundle.clips, clipId) ? bundle.clips[clipId] : undefined;
   if (!clip) throw new Error(`clip "${clipId}" is not declared`);
 
   const frames = (facing !== undefined ? clip.facingClips?.[facing] : undefined) ?? clip.frames;

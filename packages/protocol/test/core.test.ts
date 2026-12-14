@@ -353,6 +353,76 @@ test('KEY_UNKNOWN rejects cross-member interrupt fields', () => {
   assert.deepEqual(distinct.issues, []);
 });
 
+test('clip and action shape checks reject missing frames and clip ids', () => {
+  assertCode((bundle) => {
+    delete bundle.clips.attack.frames;
+  }, 'CLIP_SHAPE');
+  assertCode((bundle) => {
+    bundle.clips.attack.frames = [];
+  }, 'CLIP_SHAPE');
+  assertCode((bundle) => {
+    bundle.clips.attack.facingClips = { e: [] };
+  }, 'CLIP_SHAPE');
+  assertCode((bundle) => {
+    delete bundle.actions.attack.clipId;
+  }, 'CLIP_SHAPE');
+  assertCode((bundle) => {
+    bundle.actions.attack.clipId = 42;
+  }, 'CLIP_SHAPE');
+});
+
+test('prototype-chain names are not accepted as references', () => {
+  assertCode((bundle) => {
+    bundle.actions.attack.clipId = 'constructor';
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.rig.slots.body.socket = 'constructor';
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.parts.torso.slot = 'constructor';
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.equipment.body = 'toString';
+  }, 'REF_UNKNOWN');
+});
+
+test('ANCHOR_SHAPE and projection shapes require finite integer pixels', () => {
+  assertCode((bundle) => {
+    bundle.parts.torso.representations['pxs-2d'] = { anchor: [0.5, 0], grid: ['a'] };
+  }, 'ANCHOR_SHAPE');
+  assertCode((bundle) => {
+    bundle.parts.torso.representations['pxs-2d'] = { anchor: [0, 0], grid: ['a'], variants: { strike: { anchor: [0, 0.5], grid: ['a'] } } };
+  }, 'ANCHOR_SHAPE');
+  assert.ok(
+    validateExtensions(
+      {
+        id: 'rig',
+        extensions: {
+          'pxs.rig2d': {
+            defaultProjection: { cellWidth: 64, cellHeight: 64, groundY: 12.5, pixelsPerUnit: 64 },
+            batches: [],
+          },
+        },
+      },
+      'rig',
+    ).length > 0,
+  );
+  assert.ok(
+    validateExtensions(
+      {
+        id: 'rig',
+        extensions: {
+          'pxs.rig2d': {
+            defaultProjection: { cellWidth: 64, cellHeight: 64, groundY: Number.POSITIVE_INFINITY, pixelsPerUnit: 64 },
+            batches: [],
+          },
+        },
+      },
+      'rig',
+    ).length > 0,
+  );
+});
+
 test('KEYFRAME_SHAPE rejects malformed keyframes', () => {
   assertCode((bundle) => {
     bundle.clips.attack.frames = [null];
