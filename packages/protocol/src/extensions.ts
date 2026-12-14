@@ -221,24 +221,45 @@ export function verdictOf(namespace: string): 'valid_builtin' | 'valid_registere
   return 'unknown_preserved';
 }
 
+export interface ExtensionValidation {
+  issues: Issue[];
+  valid: boolean;
+}
+
+export function validateExtensionNamespace(
+  host: { id: string; extensions?: Record<string, unknown> },
+  kind: ExtensionHost,
+  namespace: string,
+  mode: ValidationMode = 'lenient',
+): ExtensionValidation {
+  const extensions = asObject(host.extensions) ?? {};
+  if (!Object.prototype.hasOwnProperty.call(extensions, namespace)) return { issues: [], valid: false };
+  const validator = validators.get(namespace);
+  if (!validator) {
+    return {
+      valid: false,
+      issues: [
+        {
+          code: 'unknown_preserved',
+          severity: mode === 'strict' ? 'error' : 'warning',
+          path: `${kind}.extensions["${namespace}"]`,
+          message: `extension namespace "${namespace}" is preserved but not validated`,
+        },
+      ],
+    };
+  }
+  const issues = validator(extensions[namespace], { host: kind, hostId: host.id, hostObject: host, namespace });
+  return { issues, valid: !issues.some((issue) => issue.severity === 'error') };
+}
+
 export function validateExtensions(
   host: { id: string; extensions?: Record<string, unknown> },
   kind: ExtensionHost,
   mode: ValidationMode = 'lenient',
 ): Issue[] {
   const issues: Issue[] = [];
-  for (const [namespace, payload] of Object.entries(host.extensions ?? {})) {
-    const validator = validators.get(namespace);
-    if (!validator) {
-      issues.push({
-        code: 'unknown_preserved',
-        severity: mode === 'strict' ? 'error' : 'warning',
-        path: `${kind}.extensions["${namespace}"]`,
-        message: `extension namespace "${namespace}" is preserved but not validated`,
-      });
-      continue;
-    }
-    issues.push(...validator(payload, { host: kind, hostId: host.id, hostObject: host, namespace }));
+  for (const namespace of Object.keys(asObject(host.extensions) ?? {})) {
+    issues.push(...validateExtensionNamespace(host, kind, namespace, mode).issues);
   }
   return issues;
 }

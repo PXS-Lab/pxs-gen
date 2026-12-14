@@ -167,18 +167,28 @@ test('validateCapabilities returns error issues for a malformed direct bundle', 
   assert.equal(malformedSocket.ok, true);
 });
 
-test('required extension validity matches only its exact namespace or dotted children', () => {
+test('a failing dotted sibling does not invalidate a valid required extension', () => {
   registerExtensionValidator('pxs.shading2d.sibling', () => [
     { code: 'EXT_SHAPE', severity: 'error', path: 'pxs.shading2d.sibling.bad', message: 'bad sibling' },
   ]);
   const result = check((bundle) => {
-    delete bundle.palette.extensions['pxs.shading2d'];
     bundle.palette.extensions['pxs.shading2d.sibling'] = {};
   }, 'sel_out_unified');
-  assert.equal(result.ok, false);
+  assert.ok(codes(result).includes('EXT_SHAPE'), 'the sibling failure is reported');
+  assert.ok(
+    !codes(result).includes('CAP_MISSING_EXTENSION'),
+    'the valid pxs.shading2d extension remains valid despite the sibling error',
+  );
+});
+
+test('a required extension that fails its own validation reports CAP_MISSING_EXTENSION', () => {
+  const result = check((bundle) => {
+    bundle.palette.extensions['pxs.shading2d'] = { defaultOutlineStyle: 'glow' };
+  }, 'sel_out_unified');
+  assert.ok(codes(result).includes('EXT_SHAPE'), 'the required extension failure is reported');
   assert.ok(
     codes(result).includes('CAP_MISSING_EXTENSION'),
-    'a sibling namespace error must not satisfy the required pxs.shading2d extension',
+    'an invalid pxs.shading2d extension is not accepted as valid',
   );
 });
 
