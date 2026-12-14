@@ -148,6 +148,20 @@ test('resolveClipId picks the most specific clip rule, first in array order with
   assert.equal(resolveClipId(bundle, facingVsCatchAll as never, 'w'), 'walk', 'a facing rule beats an unconditional catch-all');
 });
 
+test('resolveClipId evaluates part-tag rules when facing is omitted', () => {
+  const bundle = asBundle(() => {});
+  const action = {
+    clipId: 'idle',
+    clipRules: [
+      { whenFacing: 'w' as const, clipId: 'walk' },
+      { whenPartTags: ['sword'], clipId: 'attack' },
+    ],
+  };
+  assert.equal(resolveClipId(bundle, action as never), 'attack');
+  const facingOnly = { clipId: 'idle', clipRules: [{ whenFacing: 'w' as const, clipId: 'walk' }] };
+  assert.equal(resolveClipId(bundle, facingOnly as never), 'idle');
+});
+
 test('resolveClipId ignores malformed rules without throwing', () => {
   const bundle = asBundle(() => {});
   const malformed = {
@@ -226,6 +240,19 @@ test('sampleClipState fills default transforms and reads a missing pose as defau
   assert.equal(state.sockets.hand.partOverride, null);
   assert.deepEqual(state.sockets.hand.translate, [0, 0, 0]);
   assert.equal(state.sockets.hand.hidden, false);
+});
+
+test('sampleClipState uses part-tag clip rules when facing is omitted', () => {
+  const bundle = asBundle((mutable) => {
+    mutable.actions.walk.clipRules = [{ whenPartTags: ['sword'], clipId: 'attack' }];
+    mutable.clips.attack.frames = [{ durationMs: 100, sockets: { hand: { pose: 'strike' } } }];
+  });
+  assert.equal(sampleClipState(bundle, 'walk', 0).sockets.hand.pose, 'strike');
+  const facingRule = asBundle((mutable) => {
+    mutable.actions.walk.clipRules = [{ whenFacing: 'w', clipId: 'attack' }];
+    mutable.clips.attack.frames = [{ durationMs: 100, sockets: { hand: { pose: 'strike' } } }];
+  });
+  assert.equal(sampleClipState(facingRule, 'walk', 0).sockets.hand.pose, 'default');
 });
 
 test('sampleClipState prefers facingClips and is deep-equal across calls', () => {

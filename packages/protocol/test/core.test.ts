@@ -463,6 +463,17 @@ test('KEYFRAME_SHAPE rejects malformed keyframes', () => {
   assertCode((bundle) => {
     bundle.clips.attack.frames = [{ durationMs: 100, sockets: { hand: null } }];
   }, 'KEYFRAME_SHAPE');
+  for (const durationMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const result = validate((bundle) => {
+      bundle.clips.attack.frames = [{ durationMs, sockets: {} }];
+    });
+    assert.equal(result.ok, false, `durationMs ${String(durationMs)} is rejected`);
+    assert.ok(codes(result).includes('KEYFRAME_SHAPE'));
+  }
+  const positive = validate((bundle) => {
+    bundle.clips.attack.frames = [{ durationMs: 1, sockets: {} }];
+  });
+  assert.deepEqual(positive.issues, []);
 });
 
 test('KEY_UNKNOWN rejects backend keys on core objects', () => {
