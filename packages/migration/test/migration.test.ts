@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { compilePixelCharacter } from '@pxs-gen/pixel';
 import type { PixelCharacter } from '@pxs-gen/pixel';
 import { resolveActionId, validateBundle } from '@pxs-gen/protocol';
-import type { CharacterBundle, PxsShading2DExtension } from '@pxs-gen/protocol';
+import type { CharacterBundle, Pxs2DRepresentation, PxsShading2DExtension } from '@pxs-gen/protocol';
 
 import {
   importPxsDocument,
@@ -663,8 +663,122 @@ test('non-weapon part animationOverrides reject instead of being dropped or mask
   );
 });
 
+test('legs_override parts inherit squareBottomCorners so swapped legs keep the base outline', () => {
+  const input: LegacyCharacterInput = {
+    recipe: {
+      id: 'synth_legs_override_corners',
+      name: 'Synthetic Legs Override Corners',
+      paletteId: 'pal_legs_override_corners',
+      cellWidth: 16,
+      cellHeight: 24,
+      groundY: 20,
+      body: { legs: 'legs_base_corners' },
+      equipment: {},
+      animations: ['idle'],
+    },
+    palette: {
+      id: 'pal_legs_override_corners',
+      name: 'Synthetic Legs Override Corners Palette',
+      ink: [8, 8, 12, 255],
+      slots: {
+        skin: { dark: [180, 120, 110, 255], mid: [220, 170, 150, 255], light: [250, 215, 195, 255] },
+      },
+    },
+    parts: {
+      legs_base_corners: {
+        id: 'legs_base_corners',
+        name: 'Base Legs',
+        category: 'body_legs',
+        role: 'body',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      legs_alt_corners: {
+        id: 'legs_alt_corners',
+        name: 'Alt Legs',
+        category: 'body_legs',
+        role: 'body',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+    },
+    animations: {
+      idle: {
+        id: 'idle',
+        name: 'Idle',
+        loop: true,
+        frames: [
+          {
+            durationMs: 100,
+            layers: { legs: { partOverride: 'legs_alt_corners' } },
+          },
+        ],
+      },
+    },
+  };
+  const { bundle } = migrateLegacyCharacter(input);
+  const alt = bundle.parts.legs_alt_corners.representations['pxs-2d'] as Pxs2DRepresentation;
+  const base = bundle.parts.legs_base_corners.representations['pxs-2d'] as Pxs2DRepresentation;
+  assert.equal(alt.squareBottomCorners, true);
+  assert.equal(base.squareBottomCorners, true);
+  const frame = compilePixelCharacter(bundle).frames.idle[0];
+  assert.deepEqual(pixelAt(frame, 8, 15), [180, 120, 110, 255], 'override leg cell');
+  assert.deepEqual(pixelAt(frame, 7, 16), [8, 8, 12, 255], 'squared bottom-left corner');
+  assert.deepEqual(pixelAt(frame, 9, 16), [8, 8, 12, 255], 'squared bottom-right corner');
+});
+
+test('weapon override to a non-attack target keeps the semantic attack tag for attackOnly visibility', () => {
+  const input = structuredClone(legacyInputFor(assets, 'ember_scout'));
+  input.animations.strike_override = {
+    id: 'strike_override',
+    name: 'Strike Override',
+    loop: false,
+    frames: [{ durationMs: 90, layers: { torso: { dx: 2, dy: -2 }, weapon: { variant: 'slash' } } }],
+  };
+  input.parts.weapon_scout.animationOverrides = { attack: 'strike_override' };
+  const { bundle, log } = migrateLegacyCharacter(input);
+  assert.deepEqual(bundle.actions.strike_override.tags, ['attack']);
+  assert.deepEqual(bundle.parts.weapon_scout.actionOverrides, { attack: 'strike_override' });
+  assert.deepEqual(
+    log.find((entry) => entry.logicalId === 'attack'),
+    { logicalId: 'attack', actionId: 'strike_override', reason: 'weapon_animation_override' },
+  );
+  const compiled = compilePixelCharacter(bundle);
+  assert.equal(
+    hasColor(compiled.frames.strike_override[0].rgba, [60, 65, 75, 255]),
+    true,
+    'attackOnly weapon stays visible in its non-attack-named target action',
+  );
+  assert.deepEqual(bundle.actions.idle.tags, []);
+});
+
+test('legacy idles do not gain an attack tag from name-only similarity', () => {
+  const input = structuredClone(legacyInputFor(assets, 'ember_scout'));
+  input.animations.attacker_guard = {
+    id: 'attacker_guard',
+    name: 'Attacker Guard',
+    loop: false,
+    frames: [{ durationMs: 70, layers: {} }],
+  };
+  input.recipe.animations = [...input.recipe.animations, 'attacker_guard'];
+  const { bundle } = migrateLegacyCharacter(input);
+  assert.deepEqual(bundle.actions.attacker_guard.tags, ['attack'], 'prefixed ids retain legacy tag behavior');
+  assert.deepEqual(bundle.actions.idle.tags, []);
+});
+
+test('a missing weapon animationOverride target fails closed', () => {
+  const input = structuredClone(legacyInputFor(assets, 'ember_scout'));
+  input.parts.weapon_scout.animationOverrides = { attack: 'missing_strike' };
+  // This recipe has no other override entries, so the missing target is the
+  // first failure the adapter must surface.
+  assert.throws(
+    () => migrateLegacyCharacter(input),
+    /Legacy animation 'missing_strike' not found/,
+  );
+});
+
 test('a legacy part id bound to multiple slots is rejected', () => {
-  const input = legacyInputFor(assets, 'ember_scout');
+  const input = structuredClone(legacyInputFor(assets, 'ember_scout'));
   const shared: LegacyCharacterInput = {
     ...input,
     recipe: { ...input.recipe, equipment: { ...input.recipe.equipment, hair: 'head_scout' } },
