@@ -228,8 +228,10 @@ test('core collections reject arrays and actionMap must be a plain object', () =
     });
     assert.equal(result.ok, false, `${path} as an array is an error`);
     assert.ok(
-      result.issues.some((issue) => issue.path === path && issue.severity === 'error'),
-      `${path} array reports an error issue at ${path}`,
+      result.issues.some(
+        (issue) => issue.code === 'CONTAINER_SHAPE' && issue.path === path && issue.severity === 'error',
+      ),
+      `${path} array reports CONTAINER_SHAPE at ${path}`,
     );
   }
 });
@@ -241,8 +243,10 @@ test('required bundle containers must be plain objects', () => {
     });
     assert.equal(missing.ok, false, `missing ${field} is an error`);
     assert.ok(
-      missing.issues.some((issue) => issue.path === field && issue.severity === 'error'),
-      `missing ${field} reports an error issue at ${field}`,
+      missing.issues.some(
+        (issue) => issue.code === 'CONTAINER_SHAPE' && issue.path === field && issue.severity === 'error',
+      ),
+      `missing ${field} reports CONTAINER_SHAPE at ${field}`,
     );
     const arrayValue = validate((bundle) => {
       bundle[field] = [];
@@ -256,8 +260,10 @@ test('required bundle containers must be plain objects', () => {
     });
     assert.equal(result.ok, false, `missing ${path} is an error`);
     assert.ok(
-      result.issues.some((issue) => issue.path === path && issue.severity === 'error'),
-      `missing ${path} reports an error issue at ${path}`,
+      result.issues.some(
+        (issue) => issue.code === 'CONTAINER_SHAPE' && issue.path === path && issue.severity === 'error',
+      ),
+      `missing ${path} reports CONTAINER_SHAPE at ${path}`,
     );
   }
 });
@@ -341,6 +347,19 @@ test('ROUTE_AMBIGUOUS_OVERRIDE rejects equal-priority overrides of one logical a
     bundle.parts.blade.actionOverrides = { attack: 'attack' };
   });
   assert.deepEqual(distinct.issues, []);
+});
+
+test('container shape checks reject malformed clip rules, facing clips, grids and variants', () => {
+  const cases: Array<[string, (bundle: Json) => void]> = [
+    ['CLIP_RULE_SHAPE', (bundle) => { bundle.actions.attack.clipRules = {}; }],
+    ['CLIP_SHAPE', (bundle) => { bundle.clips.attack.facingClips = []; }],
+    ['GRID_RECT', (bundle) => { bundle.parts.torso.representations['pxs-2d'] = { grid: 'AA' }; }],
+    ['GRID_RECT', (bundle) => { bundle.parts.torso.representations['pxs-2d'] = { grid: ['AA'], variants: [] }; }],
+    ['GRID_RECT', (bundle) => { bundle.parts.torso.representations['pxs-2d'] = { grid: ['AA'], variants: { strike: [] } }; }],
+  ];
+  for (const [code, mutate] of cases) {
+    assertCode(mutate, code);
+  }
 });
 
 test('GRID_RECT rejects ragged grids and ragged variants', () => {

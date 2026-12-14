@@ -150,13 +150,17 @@ function checkId(value: unknown, path: string, issues: Issue[]): void {
 
 function requireObject(value: unknown, path: string, issues: Issue[]): Json | undefined {
   const object = asObject(value);
-  if (!object) add(issues, 'KEY_UNKNOWN', path, `${path} must be an object`);
+  if (!object) add(issues, 'CONTAINER_SHAPE', path, `${path} must be an object`);
   return object;
 }
 
 /** Ragged rows are errors and are never padded. */
 function checkGridRect(value: unknown, path: string, issues: Issue[]): void {
-  if (!Array.isArray(value)) return;
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    add(issues, 'GRID_RECT', path, 'grid must be a string array');
+    return;
+  }
   const rows: string[] = [];
   for (const row of value) {
     if (!isString(row)) {
@@ -249,7 +253,7 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
   const issues: Issue[] = [];
   const root = asObject(bundle);
   if (!root) {
-    add(issues, 'KEY_UNKNOWN', '', 'bundle must be an object');
+    add(issues, 'CONTAINER_SHAPE', '', 'bundle must be an object');
     return { ok: false, issues };
   }
 
@@ -337,6 +341,9 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     const actionPath = pathOf('actions', name);
     checkFields(action, ACTION_FIELDS, actionPath, issues);
     const record = asObject(action) ?? {};
+    if (record.clipRules !== undefined && !Array.isArray(record.clipRules)) {
+      add(issues, 'CLIP_RULE_SHAPE', pathOf(actionPath, 'clipRules'), 'clipRules must be an array');
+    }
     for (const [index, rule] of (Array.isArray(record.clipRules) ? record.clipRules : []).entries()) {
       const rulePath = pathOf(pathOf(actionPath, 'clipRules'), String(index));
       const ruleRecord = asObject(rule);
@@ -392,6 +399,9 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
       for (const [index, frame] of record.frames.entries()) {
         checkTransforms(frame, pathOf(pathOf(clipPath, 'frames'), String(index)), issues);
       }
+    }
+    if (record.facingClips !== undefined && !asObject(record.facingClips)) {
+      add(issues, 'CLIP_SHAPE', pathOf(clipPath, 'facingClips'), 'facingClips must be an object');
     }
     for (const [direction, frames] of asEntries(record.facingClips)) {
       if (!Array.isArray(frames) || frames.length === 0) {
@@ -642,9 +652,16 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     ) {
       add(issues, 'ANCHOR_SHAPE', pathOf(representationPath, 'anchor'), 'anchor must be a pair of integers');
     }
+    if (representation?.variants !== undefined && !asObject(representation.variants)) {
+      add(issues, 'GRID_RECT', pathOf(representationPath, 'variants'), 'variants must be an object');
+    }
     for (const [variant, payload] of asEntries(representation?.variants)) {
-      const variantRecord = asObject(payload) ?? {};
+      const variantRecord = asObject(payload);
       const variantPath = pathOf(pathOf(representationPath, 'variants'), variant);
+      if (!variantRecord) {
+        add(issues, 'GRID_RECT', variantPath, 'variant must be an object');
+        continue;
+      }
       checkGridRect(variantRecord.grid, pathOf(variantPath, 'grid'), issues);
       const variantAnchor = variantRecord.anchor;
       if (
