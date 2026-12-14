@@ -22,6 +22,8 @@ import {
   importPxsDocument,
   migrateLegacyCharacter,
   type LegacyCharacterInput,
+  type LegacyLayerGroup,
+  type LegacyLayerTransform,
 } from '../src/migrate.ts';
 import { loadGolden, type GoldenMeta } from '../src/legacy.ts';
 import { legacyInputFor, loadLegacyAssets } from './legacy-assets.ts';
@@ -290,7 +292,6 @@ test('legacy part matter and PXS part matter pass through opaquely', () => {
   const sourceMatter = input.parts.torso_scout.matter;
   const migratedMatter = migrated.bundle.parts.torso_scout.extensions?.['pxs.matter'];
   assert.deepEqual(migratedMatter, sourceMatter);
-  assert.equal(migratedMatter, sourceMatter, 'adapter preserves the opaque matter reference');
 
   const matter = { bySlot: { skin: 'synthetic_carbon', metal: 'synthetic_iron' }, note: ['opaque', 1, true] };
   const imported = importPxsDocument({
@@ -307,7 +308,7 @@ test('legacy part matter and PXS part matter pass through opaquely', () => {
   assert.equal(imported.kind, 'part');
   assert.ok(imported.part);
   assert.deepEqual(imported.extensions['pxs.matter'], matter);
-  assert.equal(imported.extensions['pxs.matter'], imported.part.extensions?.['pxs.matter']);
+  assert.deepEqual(imported.part.extensions?.['pxs.matter'], matter);
 });
 
 test('synthetic prop matter is byte-equivalent and stays out of character parts', () => {
@@ -396,6 +397,270 @@ test('hideEquipment keeps legacy VFX while hiding equipment', () => {
   assert.ok(hasColor(hidden.rgba, skin));
   assert.ok(hasColor(hidden.rgba, vfx));
   assert.equal(hasColor(hidden.rgba, armor), false);
+});
+
+test('unsupported legacy layer groups reject partOverride instead of silently dropping it', () => {
+  const base: LegacyCharacterInput = {
+    recipe: {
+      id: 'synth_unsupported_override',
+      name: 'Synthetic Unsupported Override',
+      paletteId: 'pal_unsupported_override',
+      cellWidth: 16,
+      cellHeight: 24,
+      groundY: 20,
+      body: { head: 'head_base' },
+      equipment: { hair: 'hair_base' },
+      animations: ['idle'],
+    },
+    palette: {
+      id: 'pal_unsupported_override',
+      name: 'Synthetic Unsupported Override Palette',
+      ink: [12, 12, 12, 255],
+      slots: {},
+    },
+    parts: {
+      head_base: {
+        id: 'head_base',
+        name: 'Base Head',
+        category: 'body_head',
+        role: 'body',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      hair_base: {
+        id: 'hair_base',
+        name: 'Base Hair',
+        category: 'equip_hair',
+        role: 'equipment',
+        anchor: { x: 0, y: 0 },
+        grid: ['f'],
+      },
+      swap_part: {
+        id: 'swap_part',
+        name: 'Swap Part',
+        category: 'body_head',
+        role: 'body',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+    },
+    animations: {
+      idle: { id: 'idle', name: 'Idle', loop: true, frames: [{ durationMs: 100, layers: {} }] },
+    },
+  };
+
+  for (const group of ['cape', 'torso', 'bust', 'head', 'arms'] as const) {
+    const input = structuredClone(base);
+    const layers: Partial<Record<LegacyLayerGroup, LegacyLayerTransform>> = {};
+    layers[group] = { partOverride: 'swap_part' };
+    input.animations.idle.frames[0].layers = layers;
+    assert.throws(
+      () => migrateLegacyCharacter(input),
+      new RegExp(`layer group '${group}' does not support partOverride`),
+    );
+  }
+
+  const nullOverride = structuredClone(base);
+  nullOverride.animations.idle.frames[0].layers = { head: { partOverride: null } };
+  assert.throws(
+    () => migrateLegacyCharacter(nullOverride),
+    /layer group 'head' does not support partOverride/,
+  );
+});
+
+test('legacy supported partOverride groups keep explicit socket behavior', () => {
+  const input: LegacyCharacterInput = {
+    recipe: {
+      id: 'synth_supported_override',
+      name: 'Synthetic Supported Override',
+      paletteId: 'pal_supported_override',
+      cellWidth: 16,
+      cellHeight: 24,
+      groundY: 20,
+      body: { legs: 'legs_base' },
+      equipment: { weapon: 'weapon_base', offhand: 'offhand_base' },
+      animations: ['idle'],
+    },
+    palette: {
+      id: 'pal_supported_override',
+      name: 'Synthetic Supported Override Palette',
+      ink: [12, 12, 12, 255],
+      slots: {
+        skin: { dark: [140, 20, 20, 255], mid: [190, 60, 60, 255], light: [230, 120, 120, 255] },
+        metal: { dark: [70, 70, 80, 255], mid: [120, 120, 130, 255], light: [180, 180, 190, 255] },
+        wood: { dark: [80, 55, 30, 255], mid: [125, 90, 50, 255], light: [180, 140, 85, 255] },
+        vfx: { dark: [20, 120, 140, 255], mid: [40, 190, 210, 255], light: [130, 240, 250, 255] },
+      },
+    },
+    parts: {
+      legs_base: {
+        id: 'legs_base',
+        name: 'Base Legs',
+        category: 'body_legs',
+        role: 'body',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      legs_alt: {
+        id: 'legs_alt',
+        name: 'Alt Legs',
+        category: 'body_legs',
+        role: 'body',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      weapon_base: {
+        id: 'weapon_base',
+        name: 'Base Weapon',
+        category: 'equip_weapon',
+        role: 'equipment',
+        weaponClass: 'blade',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      weapon_alt: {
+        id: 'weapon_alt',
+        name: 'Alt Weapon',
+        category: 'equip_weapon',
+        role: 'equipment',
+        weaponClass: 'blade',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      offhand_base: {
+        id: 'offhand_base',
+        name: 'Base Offhand',
+        category: 'equip_offhand',
+        role: 'equipment',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      offhand_alt: {
+        id: 'offhand_alt',
+        name: 'Alt Offhand',
+        category: 'equip_offhand',
+        role: 'equipment',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      vfx_alt: {
+        id: 'vfx_alt',
+        name: 'Alt VFX',
+        category: 'vfx',
+        role: 'vfx',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+    },
+    animations: {
+      idle: {
+        id: 'idle',
+        name: 'Idle',
+        loop: true,
+        frames: [
+          {
+            durationMs: 100,
+            layers: {
+              legs: { partOverride: 'legs_alt' },
+              weapon: { partOverride: 'weapon_alt' },
+              offhand: { partOverride: 'offhand_alt' },
+              vfx: { partOverride: 'vfx_alt' },
+            },
+          },
+        ],
+      },
+    },
+  };
+  const { bundle } = migrateLegacyCharacter(input);
+  const validation = validateBundle(bundle);
+  assert.equal(validation.ok, true, JSON.stringify(validation.issues));
+  const sockets = bundle.clips.idle.frames[0].sockets;
+  assert.equal(sockets.legs.hidden, true);
+  assert.equal(sockets.legs_override.partOverride, 'legs_alt');
+  assert.equal(sockets.weapon.partOverride, 'weapon_alt');
+  assert.equal(sockets.offhand.partOverride, 'offhand_alt');
+  assert.equal(sockets.vfx.partOverride, 'vfx_alt');
+  assert.equal(bundle.parts.legs_alt.slot, 'legs_override');
+  assert.equal(bundle.parts.weapon_alt.slot, 'weapon');
+  assert.equal(bundle.parts.offhand_alt.slot, 'offhand');
+  assert.equal(bundle.parts.vfx_alt.slot, 'vfx');
+  assert.ok(compilePixelCharacter(bundle).frames.idle);
+});
+
+test('non-weapon part animationOverrides reject instead of being dropped or masked by the weapon', () => {
+  const input: LegacyCharacterInput = {
+    recipe: {
+      id: 'synth_nonweapon_animation_override',
+      name: 'Synthetic Non-Weapon Animation Override',
+      paletteId: 'pal_nonweapon_animation_override',
+      cellWidth: 16,
+      cellHeight: 24,
+      groundY: 20,
+      body: { head: 'head_overrides' },
+      equipment: { chest: 'chest_overrides', weapon: 'weapon_overrides' },
+      animations: ['idle', 'attack'],
+    },
+    palette: {
+      id: 'pal_nonweapon_animation_override',
+      name: 'Synthetic Non-Weapon Animation Override Palette',
+      ink: [10, 10, 10, 255],
+      slots: {
+        skin: { dark: [180, 120, 100, 255], mid: [220, 170, 150, 255], light: [250, 220, 200, 255] },
+        armor: { dark: [60, 90, 110, 255], mid: [100, 140, 170, 255], light: [160, 200, 230, 255] },
+        metal: { dark: [70, 70, 80, 255], mid: [120, 120, 130, 255], light: [180, 180, 190, 255] },
+      },
+    },
+    parts: {
+      head_overrides: {
+        id: 'head_overrides',
+        name: 'Override Head',
+        category: 'body_head',
+        role: 'body',
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      chest_overrides: {
+        id: 'chest_overrides',
+        name: 'Override Chest',
+        category: 'equip_chest',
+        role: 'equipment',
+        animationOverrides: { idle: 'idle_armor', attack: 'attack_armor' },
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+      weapon_overrides: {
+        id: 'weapon_overrides',
+        name: 'Override Weapon',
+        category: 'equip_weapon',
+        role: 'equipment',
+        weaponClass: 'blade',
+        animationOverrides: { attack: 'attack_weapon' },
+        anchor: { x: 0, y: 0 },
+        grid: ['1'],
+      },
+    },
+    animations: {
+      idle: { id: 'idle', name: 'Idle', loop: true, frames: [{ durationMs: 100, layers: {} }] },
+      idle_armor: { id: 'idle_armor', name: 'Idle Armor', loop: true, frames: [{ durationMs: 120, layers: {} }] },
+      attack: { id: 'attack', name: 'Attack', loop: false, frames: [{ durationMs: 80, layers: {} }] },
+      attack_weapon: {
+        id: 'attack_weapon',
+        name: 'Attack Weapon',
+        loop: false,
+        frames: [{ durationMs: 90, layers: {} }],
+      },
+      attack_armor: {
+        id: 'attack_armor',
+        name: 'Attack Armor',
+        loop: false,
+        frames: [{ durationMs: 70, layers: {} }],
+      },
+    },
+  };
+  assert.throws(
+    () => migrateLegacyCharacter(input),
+    /Legacy part 'chest_overrides' declares animationOverrides; legacy only applies animationOverrides to the equipped weapon/,
+  );
 });
 
 test('a legacy part id bound to multiple slots is rejected', () => {

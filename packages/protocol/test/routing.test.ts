@@ -132,6 +132,17 @@ test('resolveClipId picks the most specific clip rule, first in array order with
   assert.equal(resolveClipId(bundle, facingVsCatchAll as never, 'w'), 'walk', 'a facing rule beats an unconditional catch-all');
 });
 
+test('resolveClipId ignores malformed rules without throwing', () => {
+  const bundle = asBundle(() => {});
+  const malformed = {
+    clipId: 'idle',
+    clipRules: [null, { clipId: '' }, { clipId: 'attack', whenPartTags: 'sword' }, { whenFacing: 'w' }],
+  };
+  assert.equal(resolveClipId(bundle, malformed as never, 'w'), 'idle');
+  const mixed = { clipId: 'idle', clipRules: [null, { whenFacing: 'w' as const, clipId: 'walk' }] };
+  assert.equal(resolveClipId(bundle, mixed as never, 'w'), 'walk');
+});
+
 test('resolveClipId falls back to action.clipId when no rule matches', () => {
   const bundle = asBundle((mutable) => {
     delete mutable.equipment.weapon;

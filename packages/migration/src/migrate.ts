@@ -381,6 +381,14 @@ interface LogicalEntry {
   viaWeaponFallback: boolean;
 }
 
+/** Legacy renderer only consumes partOverride on these layer groups. */
+const LAYER_PART_OVERRIDE_GROUPS: Readonly<Partial<Record<LegacyLayerGroup, true>>> = {
+  legs: true,
+  weapon: true,
+  offhand: true,
+  vfx: true,
+};
+
 function buildFrameSockets(
   frame: LegacyAnimationFrame,
   slotPlans: readonly SlotPlan[],
@@ -554,6 +562,11 @@ export function migrateLegacyCharacter(input: LegacyCharacterInput): MigrationRe
   for (const entry of entries) {
     for (const frame of entry.spec.frames) {
       for (const [group, layer] of Object.entries(frame.layers ?? {}) as Array<[LegacyLayerGroup, LegacyLayerTransform]>) {
+        if (layer.partOverride !== undefined && LAYER_PART_OVERRIDE_GROUPS[group] !== true) {
+          throw new Error(
+            `Legacy layer group '${group}' does not support partOverride; legacy applies it only to legs, weapon, offhand and vfx`,
+          );
+        }
         if (typeof layer.partOverride !== 'string') continue;
         const partId = layer.partOverride;
         requirePart(input, partId);
@@ -563,6 +576,17 @@ export function migrateLegacyCharacter(input: LegacyCharacterInput): MigrationRe
         if (!knownSlot) throw new Error(`Legacy override '${partId}' targets unknown layer slot '${slot}'`);
         bindPartSlot(partId, slot);
       }
+    }
+  }
+
+  const weaponOverridePartId = recipe.equipment.weapon;
+  for (const partId of new Set([...partSlot.keys(), ...overridePartIds])) {
+    const part = requirePart(input, partId);
+    if (!part.animationOverrides) continue;
+    if (partId !== weaponOverridePartId) {
+      throw new Error(
+        `Legacy part '${partId}' declares animationOverrides; legacy only applies animationOverrides to the equipped weapon`,
+      );
     }
   }
 
