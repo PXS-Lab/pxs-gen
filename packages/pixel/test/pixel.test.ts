@@ -622,6 +622,16 @@ test('compilation refuses bundles that fail validation or capability checks', ()
       error instanceof PixelCompileError && error.issues.some((issue) => issue.code === 'SOCKET_CYCLE'),
     'a socket parent cycle is refused instead of hanging compilation',
   );
+
+  const malformedRule = bundle((value) => {
+    value.actions.idle.clipRules = [null];
+  });
+  assert.throws(
+    () => compilePixelCharacter(malformedRule),
+    (error: unknown) =>
+      error instanceof PixelCompileError && error.issues.some((issue) => issue.code === 'CLIP_RULE_SHAPE'),
+    'a malformed clip rule is refused instead of crashing or dropping the action',
+  );
 });
 
 test('the compiler is deterministic', () => {

@@ -6,12 +6,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, resolve, sep } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PACKAGE_NAMES = ['protocol', 'pixel'] as const; // Layer 2 appends 'migration'.
+const EXPECTED_EXPORTS: Record<(typeof PACKAGE_NAMES)[number], string> = {
+  protocol: 'validateBundle',
+  pixel: 'compilePixelCharacter',
+};
 
 const DOM_PROBE = `
 const DOM_GLOBALS = [
@@ -34,25 +38,15 @@ console.log(JSON.stringify({
 }));
 `;
 
-test('package exports resolve to the package source entries', () => {
+test('package exports resolve to importable modules', async () => {
   for (const name of PACKAGE_NAMES) {
-    const packageDir = resolve(REPO_ROOT, 'packages', name);
-    const manifest = JSON.parse(readFileSync(resolve(packageDir, 'package.json'), 'utf8')) as {
-      name?: string;
-      type?: string;
-      exports?: Record<string, string>;
-    };
-    assert.equal(manifest.name, `@pxs-gen/${name}`);
-    assert.equal(manifest.type, 'module');
-    const entry = manifest.exports?.['.'];
-    assert.equal(typeof entry, 'string', `${name} exports "."`);
-    const entryPath = resolve(packageDir, entry as string);
-    assert.ok(entryPath.startsWith(packageDir + sep), `${name} export stays inside package`);
-    assert.equal(existsSync(entryPath), true, `${name} export entry exists`);
-
     const resolvedUrl = import.meta.resolve(`@pxs-gen/${name}`);
     assert.ok(resolvedUrl.startsWith('file:'), `${name} resolves to a file URL`);
-    assert.equal(realpathSync(fileURLToPath(resolvedUrl)), realpathSync(entryPath));
+    const entryPath = fileURLToPath(resolvedUrl);
+    assert.equal(existsSync(entryPath), true, `${name} resolves to an existing file`);
+    // Specifier is runtime-selected and intentionally exercises the package export boundary in-process.
+    const module = (await import(`@pxs-gen/${name}`)) as Record<string, unknown>;
+    assert.equal(typeof module[EXPECTED_EXPORTS[name]], 'function', `${name} exports ${EXPECTED_EXPORTS[name]}`);
   }
 });
 

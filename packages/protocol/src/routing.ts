@@ -72,12 +72,20 @@ function equippedTags(bundle: CharacterBundle): Set<string> {
 export function resolveClipId(bundle: CharacterBundle, action: ActionSpec, facing: DirectionId): string {
   const tags = equippedTags(bundle);
   let best: { rule: ClipRule; tier: number } | undefined;
-  for (const rule of action.clipRules ?? []) {
-    const tagsMatch = rule.whenPartTags === undefined || rule.whenPartTags.some((tag) => tags.has(tag));
-    const facingMatch = rule.whenFacing === undefined || rule.whenFacing === facing;
+  const rules: readonly unknown[] = Array.isArray(action.clipRules) ? action.clipRules : [];
+  for (const rawRule of rules) {
+    if (!rawRule || typeof rawRule !== 'object' || Array.isArray(rawRule)) continue;
+    const rule = rawRule as ClipRule;
+    if (typeof rule.clipId !== 'string' || rule.clipId.length === 0) continue;
+    const partTags = rule.whenPartTags as unknown;
+    if (partTags !== undefined && (!Array.isArray(partTags) || partTags.some((tag) => typeof tag !== 'string'))) continue;
+    const whenFacing = rule.whenFacing as unknown;
+    if (whenFacing !== undefined && typeof whenFacing !== 'string') continue;
+    const tagsMatch = partTags === undefined || (partTags as string[]).some((tag) => tags.has(tag));
+    const facingMatch = whenFacing === undefined || whenFacing === facing;
     if (!tagsMatch || !facingMatch) continue;
     // Both conditions outrank part tags alone, which outranks facing alone, which outranks an unconditional catch-all.
-    const tier = (rule.whenFacing === undefined ? 0 : 1) + (rule.whenPartTags === undefined ? 0 : 2);
+    const tier = (whenFacing === undefined ? 0 : 1) + (partTags === undefined ? 0 : 2);
     if (!best || tier > best.tier) best = { rule, tier };
   }
   return best ? best.rule.clipId : action.clipId;
