@@ -69,7 +69,7 @@ function assertCode(mutate: (bundle: Json) => void, code: string): void {
 
 test('schema version and coordinate contract are frozen draft values', () => {
   assert.equal(SCHEMA_VERSION, 'pxs-gen/1.0');
-  assert.equal(SCHEMA_STATUS, 'draft');
+  assert.equal(SCHEMA_STATUS, 'stable');
   assert.deepEqual({ ...CANONICAL_COORDINATE_CONTRACT }, {
     handedness: 'right',
     up: '+y',
