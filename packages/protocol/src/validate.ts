@@ -259,7 +259,7 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
   const actions = requireObject(root.actions, 'actions', issues) ?? {};
   const clips = requireObject(root.clips, 'clips', issues) ?? {};
   const equipment = requireObject(root.equipment, 'equipment', issues) ?? {};
-  const actionMap = asObject(root.actionMap) ?? {};
+  const actionMap = root.actionMap === undefined ? {} : requireObject(root.actionMap, 'actionMap', issues) ?? {};
   const sockets = rig ? requireObject(rig.sockets, 'rig.sockets', issues) ?? {} : {};
   const slots = rig ? requireObject(rig.slots, 'rig.slots', issues) ?? {} : {};
   const paletteSlots = palette ? requireObject(palette.slots, 'palette.slots', issues) ?? {} : {};
