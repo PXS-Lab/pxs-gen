@@ -1,0 +1,22 @@
+{
+  "id": "ember_scout",
+  "name": "Synthetic Ember Scout",
+  "paletteId": "pal_synthetic",
+  "cellWidth": 32,
+  "cellHeight": 32,
+  "groundY": 26,
+  "body": {
+    "head": "head_scout",
+    "torso": "torso_scout",
+    "bust": "bust_scout",
+    "arms": "arms_scout",
+    "legs": "legs_scout"
+  },
+  "equipment": {
+    "hair": "hair_scout",
+    "helmet": "helm_scout",
+    "weapon": "weapon_scout",
+    "chest": "chest_scout"
+  },
+  "animations": ["idle", "attack", "hit"]
+}

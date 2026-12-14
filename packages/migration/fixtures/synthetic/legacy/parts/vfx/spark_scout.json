@@ -1,0 +1,8 @@
+{
+  "id": "spark_scout",
+  "name": "Synthetic Scout Spark",
+  "category": "vfx",
+  "role": "vfx",
+  "anchor": { "x": 0, "y": 0 },
+  "grid": ["v"]
+}

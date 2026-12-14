@@ -1,0 +1,11 @@
+{
+  "id": "parry_recoil",
+  "name": "Synthetic Parry Recoil",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 60,
+      "layers": {}
+    }
+  ]
+}
