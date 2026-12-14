@@ -476,6 +476,49 @@ test('KEYFRAME_SHAPE rejects malformed keyframes', () => {
   assert.deepEqual(positive.issues, []);
 });
 
+test('KEYFRAME_SHAPE rejects malformed socket transform channels', () => {
+  const malformed: Array<(bundle: Json) => void> = [
+    (bundle) => {
+      bundle.clips.attack.frames[0].sockets.hand.translate = [0, Number.NaN, 0];
+    },
+    (bundle) => {
+      bundle.clips.attack.frames[0].sockets.hand.rotate = [0, 0];
+    },
+    (bundle) => {
+      bundle.clips.attack.frames[0].sockets.hand.scale = [1, '1', 1];
+    },
+    (bundle) => {
+      bundle.clips.attack.frames[0].sockets.hand.pose = 42;
+    },
+    (bundle) => {
+      bundle.clips.attack.frames[0].sockets.hand.partOverride = 42;
+    },
+    (bundle) => {
+      bundle.clips.attack.frames[0].sockets.hand.hidden = 'yes';
+    },
+  ];
+  for (const mutate of malformed) {
+    const result = validate(mutate);
+    assert.equal(result.ok, false);
+    assert.ok(
+      codes(result).includes('KEYFRAME_SHAPE') || codes(result).includes('EASING_UNSUPPORTED'),
+      `expected a transform shape error, got ${JSON.stringify(codes(result))}`,
+    );
+  }
+  const valid = validate((bundle) => {
+    bundle.clips.attack.frames[0].sockets.hand = {
+      translate: [1, 2, 3],
+      rotate: [0, 0.5, 0],
+      scale: [1, 1, 1],
+      pose: 'strike',
+      partOverride: null,
+      hidden: false,
+      easing: 'step',
+    };
+  });
+  assert.deepEqual(valid.issues, []);
+});
+
 test('KEY_UNKNOWN rejects backend keys on core objects', () => {
   assertCode((bundle) => {
     bundle.rig.anchor = [0, 0];
@@ -635,4 +678,22 @@ test('built-in shape validators reject malformed payloads', () => {
     ),
     [],
   );
+  const projection = { cellWidth: 64, cellHeight: 64, groundY: 50, pixelsPerUnit: 64 };
+  const malformedBatches: Json[] = [
+    [{ id: 'body', slots: ['body'], outlinePolicy: 'glow' }],
+    [{ id: 'body', slots: ['body'], squareBottomCorners: 'yes' }],
+    [{ id: 'body', slots: [1] }],
+    [{ id: '', slots: ['body'] }],
+    [{ id: 'body', slots: ['body'], clipRule: { targetSlot: 'legs', edge: 'left' } }],
+    [{ id: 'body', slots: ['body'], clipRule: { targetSlot: 'legs', edge: 'top', disableWhenTargetOverridden: 'no' } }],
+  ];
+  for (const batches of malformedBatches) {
+    assert.ok(
+      validateExtensions(
+        { id: 'rig', extensions: { 'pxs.rig2d': { defaultProjection: projection, batches } } },
+        'rig',
+      ).length > 0,
+      `batch ${JSON.stringify(batches)} is rejected`,
+    );
+  }
 });
