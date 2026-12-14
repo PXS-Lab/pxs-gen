@@ -1,0 +1,346 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { CANONICAL_COORDINATE_CONTRACT } from '../src/types.ts';
+import { SCHEMA_STATUS, SCHEMA_VERSION } from '../src/schema-version.ts';
+import { validateBundle } from '../src/validate.ts';
+import type { ValidationResult } from '../src/validate.ts';
+import {
+  BUILTIN_EXTENSION_NAMESPACES,
+  registerExtensionValidator,
+  validateExtensions,
+  verdictOf,
+} from '../src/extensions.ts';
+
+type Json = Record<string, any>;
+
+function baseBundle(): Json {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    id: 'test.hero',
+    rig: {
+      id: 'humanoid.standard',
+      referenceHeight: 1,
+      facing: { mode: '4dir', canonicalDirection: 'e' },
+      sockets: {
+        root: { pivot: [0, 0, 0] },
+        torso: { parent: 'root', pivot: [0, 0.45, 0] },
+        hand: { parent: 'torso', pivot: [0.2, 0.4, 0] },
+      },
+      slots: {
+        body: { socket: 'torso', group: 'body', required: true },
+        weapon: { socket: 'hand', group: 'gear', actionOverridePriority: 10 },
+      },
+    },
+    palette: {
+      id: 'hero',
+      name: 'Hero',
+      slots: { armor: { baseColor: [80, 120, 200, 255] } },
+    },
+    parts: {
+      torso: { id: 'torso', name: 'Torso', slot: 'body', representations: {} },
+      blade: { id: 'blade', name: 'Blade', slot: 'weapon', representations: {} },
+    },
+    actions: {
+      attack: { id: 'attack', priority: 10, loop: false, tags: ['attack'], clipId: 'attack' },
+    },
+    clips: {
+      attack: { id: 'attack', loop: false, frames: [{ durationMs: 100, sockets: { hand: { pose: 'strike' } } }] },
+    },
+    equipment: { body: 'torso', weapon: 'blade' },
+  };
+}
+
+function codes(result: ValidationResult): string[] {
+  return result.issues.map((issue) => issue.code);
+}
+
+function validate(mutate: (bundle: Json) => void): ValidationResult {
+  const bundle = baseBundle();
+  mutate(bundle);
+  return validateBundle(bundle as never);
+}
+
+function assertCode(mutate: (bundle: Json) => void, code: string): void {
+  const result = validate(mutate);
+  assert.equal(result.ok, false, `expected ${code}, bundle passed`);
+  assert.ok(codes(result).includes(code), `expected ${code}, got ${JSON.stringify(codes(result))}`);
+}
+
+test('schema version and coordinate contract are frozen draft values', () => {
+  assert.equal(SCHEMA_VERSION, 'pxs-gen/1.0');
+  assert.equal(SCHEMA_STATUS, 'draft');
+  assert.deepEqual({ ...CANONICAL_COORDINATE_CONTRACT }, {
+    handedness: 'right',
+    up: '+y',
+    forward: '+x',
+    origin: 'feet',
+    unit: 'reference_height',
+  });
+});
+
+test('a baseColor-only cross-media bundle validates cleanly', () => {
+  const result = validateBundle(baseBundle() as never);
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.ok, true);
+});
+
+test('ID_SYNTAX rejects an id outside ID_RE', () => {
+  assertCode((bundle) => {
+    bundle.parts.Blade2 = { id: 'Blade2', name: 'Blade', slot: 'weapon', representations: {} };
+  }, 'ID_SYNTAX');
+  assertCode((bundle) => {
+    bundle.rig.sockets['bad socket'] = { pivot: [0, 0, 0] };
+  }, 'ID_SYNTAX');
+});
+
+test('RECORD_KEY_MISMATCH requires record key === asset id', () => {
+  assertCode((bundle) => {
+    bundle.parts.torso.id = 'torso2';
+  }, 'RECORD_KEY_MISMATCH');
+  assertCode((bundle) => {
+    bundle.clips.attack.id = 'attack2';
+  }, 'RECORD_KEY_MISMATCH');
+});
+
+test('REF_UNKNOWN rejects dangling socket, slot, part and action references', () => {
+  assertCode((bundle) => {
+    bundle.rig.slots.weapon.socket = 'missing';
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.clips.attack.frames[0].sockets.ghost = { pose: 'strike' };
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.equipment.weapon = 'ghost';
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.equipment.offhand = 'torso';
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.parts.blade.hidesSlots = ['nope'];
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.actions.attack.clipId = 'ghost';
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.actionMap = { strike: 'ghost' };
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.parts.blade.actionOverrides = { attack: 'ghost' };
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.actions.attack.combo = {
+      windowStartMs: 50,
+      windowEndMs: 150,
+      branches: [{ inputTag: 'attack', nextActionId: 'ghost' }],
+    };
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.parts.torso.slot = 'ghost';
+  }, 'REF_UNKNOWN');
+});
+
+test('equipment value must match the part slot', () => {
+  assertCode((bundle) => {
+    bundle.equipment.weapon = 'torso';
+  }, 'REF_UNKNOWN');
+});
+
+test('REF_MATERIAL rejects symbols and voxels naming an unknown material slot', () => {
+  assertCode((bundle) => {
+    bundle.parts.torso.representations['pxs-2d'] = {
+      anchor: [0, 0],
+      grid: ['a'],
+      symbols: { a: { kind: 'color', slot: 'ghost' } },
+    };
+  }, 'REF_MATERIAL');
+  assertCode((bundle) => {
+    bundle.parts.torso.representations['vox-3d'] = {
+      pivot: [0, 0, 0],
+      voxelSize: 0.1,
+      voxels: [[0, 0, 0, 'ghost']],
+    };
+  }, 'REF_MATERIAL');
+  const local = validate((bundle) => {
+    bundle.parts.torso.slotColorOverrides = { special: { baseColor: [1, 2, 3, 255] } };
+    bundle.parts.torso.representations['pxs-2d'] = {
+      anchor: [0, 0],
+      grid: ['a'],
+      symbols: { a: { kind: 'color', slot: 'special' } },
+    };
+  });
+  assert.deepEqual(local.issues, []);
+});
+
+test('REF_FACING rejects directions the rig facing mode does not admit', () => {
+  assertCode((bundle) => {
+    bundle.rig.facing.mode = '2dir';
+    bundle.clips.attack.facingClips = { s: [{ durationMs: 100, sockets: {} }] };
+  }, 'REF_FACING');
+  assertCode((bundle) => {
+    bundle.rig.facing.mode = '2dir';
+    bundle.actions.attack.clipRules = [{ whenFacing: 'n', clipId: 'attack' }];
+  }, 'REF_FACING');
+  const admitted = validate((bundle) => {
+    bundle.rig.facing.mode = '2dir';
+    bundle.clips.attack.facingClips = { w: [{ durationMs: 100, sockets: {} }] };
+  });
+  assert.deepEqual(admitted.issues, []);
+});
+
+test('SLOT_REQUIRED rejects a missing required slot in equipment', () => {
+  assertCode((bundle) => {
+    delete bundle.equipment.body;
+  }, 'SLOT_REQUIRED');
+});
+
+test('ROUTE_AMBIGUOUS_OVERRIDE rejects equal-priority overrides of one logical action', () => {
+  assertCode((bundle) => {
+    bundle.rig.slots.body.actionOverridePriority = 0;
+    bundle.rig.slots.weapon.actionOverridePriority = 0;
+    bundle.parts.torso.actionOverrides = { attack: 'attack' };
+    bundle.parts.blade.actionOverrides = { attack: 'attack' };
+  }, 'ROUTE_AMBIGUOUS_OVERRIDE');
+  const distinct = validate((bundle) => {
+    bundle.rig.slots.body.actionOverridePriority = 1;
+    bundle.rig.slots.weapon.actionOverridePriority = 0;
+    bundle.parts.torso.actionOverrides = { attack: 'attack' };
+    bundle.parts.blade.actionOverrides = { attack: 'attack' };
+  });
+  assert.deepEqual(distinct.issues, []);
+});
+
+test('GRID_RECT rejects ragged grids and ragged variants', () => {
+  assertCode((bundle) => {
+    bundle.parts.torso.representations['pxs-2d'] = { anchor: [0, 0], grid: ['aa', 'a'] };
+  }, 'GRID_RECT');
+  assertCode((bundle) => {
+    bundle.parts.torso.representations['pxs-2d'] = {
+      anchor: [0, 0],
+      grid: ['aa', 'aa'],
+      variants: { strike: { grid: ['aaa', 'aa'] } },
+    };
+  }, 'GRID_RECT');
+  const even = validate((bundle) => {
+    bundle.parts.torso.representations['pxs-2d'] = {
+      anchor: [0, 0],
+      grid: ['aa', 'aa'],
+      variants: { strike: { grid: ['a', 'a'] } },
+    };
+  });
+  assert.deepEqual(even.issues, []);
+});
+
+test('KEY_UNKNOWN rejects backend keys on core objects', () => {
+  assertCode((bundle) => {
+    bundle.rig.anchor = [0, 0];
+  }, 'KEY_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.parts.blade.grid = ['a'];
+  }, 'KEY_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.rig.slots.weapon.cellWidth = 64;
+  }, 'KEY_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.clips.attack.frames[0].sockets.hand.mirror2D = true;
+  }, 'KEY_UNKNOWN');
+  const extended = validate((bundle) => {
+    bundle.rig.extensions = { 'pxs.rig2d': { defaultProjection: { cellWidth: 64, cellHeight: 64, groundY: 50, pixelsPerUnit: 64 }, batches: [] } };
+  });
+  assert.deepEqual(extended.issues, []);
+});
+
+test('EASING_UNSUPPORTED rejects everything but step', () => {
+  assertCode((bundle) => {
+    bundle.clips.attack.frames[0].sockets.hand.easing = 'linear';
+  }, 'EASING_UNSUPPORTED');
+  const step = validate((bundle) => {
+    bundle.clips.attack.frames[0].sockets.hand.easing = 'step';
+  });
+  assert.deepEqual(step.issues, []);
+});
+
+test('SCHEMA_VERSION rejects a foreign schema version', () => {
+  assertCode((bundle) => {
+    bundle.schemaVersion = 'pxs-gen/2.0';
+  }, 'SCHEMA_VERSION');
+});
+
+test('built-in extension namespaces are the five signed namespaces', () => {
+  assert.deepEqual([...BUILTIN_EXTENSION_NAMESPACES], [
+    'pxs.shading2d',
+    'pxs.rig2d',
+    'pxs.pbr',
+    'pxs.rig3d',
+    'pxs.matter',
+  ]);
+});
+
+test('unknown extension namespaces are a lenient warning and a strict error', () => {
+  const host = { id: 'hero', extensions: { 'pxs.custom': { anything: 1 } } };
+  const lenient = validateExtensions(host, 'palette', 'lenient');
+  assert.equal(lenient.length, 1);
+  assert.equal(lenient[0]!.severity, 'warning');
+  const strict = validateExtensions(host, 'palette', 'strict');
+  assert.equal(strict.length, 1);
+  assert.equal(strict[0]!.severity, 'error');
+  assert.equal(verdictOf('pxs.custom'), 'unknown_preserved');
+});
+
+test('validateBundle does not report extension namespaces', () => {
+  const result = validate((bundle) => {
+    bundle.palette.extensions = { 'pxs.custom': { anything: 1 } };
+  });
+  assert.deepEqual(result.issues, []);
+});
+
+test('duplicate and malformed extension namespaces throw', () => {
+  registerExtensionValidator('pxs.test.once', () => []);
+  assert.equal(verdictOf('pxs.test.once'), 'valid_registered');
+  assert.throws(() => registerExtensionValidator('pxs.test.once', () => []), /duplicate/);
+  assert.throws(() => registerExtensionValidator('Bad Namespace', () => []), /namespace/);
+  assert.equal(verdictOf('pxs.matter'), 'valid_builtin');
+});
+
+test('registered validator receives host context and its issues', () => {
+  registerExtensionValidator('pxs.test.ctx', (payload, ctx) =>
+    ctx.host === 'part' && ctx.hostId === 'blade' && payload === 'ok'
+      ? []
+      : [{ code: 'EXT_SHAPE', severity: 'error', path: ctx.namespace, message: 'bad' }],
+  );
+  const host = { id: 'blade', extensions: { 'pxs.test.ctx': 'ok' } };
+  assert.deepEqual(validateExtensions(host, 'part'), []);
+  assert.equal(validateExtensions({ id: 'blade', extensions: { 'pxs.test.ctx': 'no' } }, 'part').length, 1);
+});
+
+test('pxs.matter accepts any JSON value', () => {
+  for (const payload of [{ bySlot: { wood: 'oak_wood' } }, 42, 'opaque', [1, 2], null, true]) {
+    const issues = validateExtensions({ id: 'part', extensions: { 'pxs.matter': payload } }, 'part');
+    assert.deepEqual(issues, []);
+  }
+});
+
+test('built-in shape validators reject malformed payloads', () => {
+  assert.ok(validateExtensions({ id: 'rig', extensions: { 'pxs.rig2d': { batches: [] } } }, 'rig').length > 0);
+  assert.ok(
+    validateExtensions(
+      { id: 'palette', extensions: { 'pxs.shading2d': { defaultOutlineStyle: 'glow' } } },
+      'palette',
+    ).length > 0,
+  );
+  assert.deepEqual(
+    validateExtensions(
+      {
+        id: 'rig',
+        extensions: {
+          'pxs.rig2d': {
+            defaultProjection: { cellWidth: 64, cellHeight: 64, groundY: 50, pixelsPerUnit: 64 },
+            batches: [{ id: 'body', slots: ['body'], clipRule: { targetSlot: 'legs', edge: 'top' } }],
+          },
+        },
+      },
+      'rig',
+    ),
+    [],
+  );
+});
