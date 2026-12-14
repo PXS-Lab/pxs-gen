@@ -280,7 +280,28 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     checkFields(action, ACTION_FIELDS, actionPath, issues);
     const record = asObject(action) ?? {};
     for (const [index, rule] of (Array.isArray(record.clipRules) ? record.clipRules : []).entries()) {
-      checkFields(rule, CLIP_RULE_FIELDS, pathOf(pathOf(actionPath, 'clipRules'), String(index)), issues);
+      const rulePath = pathOf(pathOf(actionPath, 'clipRules'), String(index));
+      const ruleRecord = asObject(rule);
+      if (!ruleRecord) {
+        add(issues, 'CLIP_RULE_SHAPE', rulePath, 'clipRule must be an object');
+        continue;
+      }
+      checkFields(ruleRecord, CLIP_RULE_FIELDS, rulePath, issues);
+      if (
+        ruleRecord.whenPartTags !== undefined &&
+        (!Array.isArray(ruleRecord.whenPartTags) || !ruleRecord.whenPartTags.every(isString))
+      ) {
+        add(issues, 'CLIP_RULE_SHAPE', pathOf(rulePath, 'whenPartTags'), 'whenPartTags must be an array of strings');
+      }
+      if (
+        ruleRecord.whenFacing !== undefined &&
+        (!isString(ruleRecord.whenFacing) || !DIRECTIONS.includes(ruleRecord.whenFacing))
+      ) {
+        add(issues, 'CLIP_RULE_SHAPE', pathOf(rulePath, 'whenFacing'), `whenFacing must be one of ${DIRECTIONS.join(', ')}`);
+      }
+      if (!isString(ruleRecord.clipId) || ruleRecord.clipId.length === 0) {
+        add(issues, 'CLIP_RULE_SHAPE', pathOf(rulePath, 'clipId'), 'clipId must be a non-empty string');
+      }
     }
     for (const [index, phase] of (Array.isArray(record.phases) ? record.phases : []).entries()) {
       checkFields(phase, PHASE_FIELDS, pathOf(pathOf(actionPath, 'phases'), String(index)), issues);
@@ -342,9 +363,19 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     }
   }
   const checkClipSockets = (clipPath: string, frame: unknown): void => {
-    for (const [socket] of asEntries(asObject(frame)?.sockets)) {
-      if (sockets[socket] !== undefined) continue;
-      add(issues, 'REF_UNKNOWN', pathOf(pathOf(clipPath, 'sockets'), socket), `socket "${socket}" is not declared`);
+    for (const [socket, transform] of asEntries(asObject(frame)?.sockets)) {
+      if (sockets[socket] === undefined) {
+        add(issues, 'REF_UNKNOWN', pathOf(pathOf(clipPath, 'sockets'), socket), `socket "${socket}" is not declared`);
+      }
+      const override = asObject(transform)?.partOverride;
+      if (isString(override) && parts[override] === undefined) {
+        add(
+          issues,
+          'REF_UNKNOWN',
+          pathOf(pathOf(pathOf(clipPath, 'sockets'), socket), 'partOverride'),
+          `part "${override}" does not exist`,
+        );
+      }
     }
   };
   for (const [name, clip] of asEntries(clips)) {
@@ -404,6 +435,17 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
       requireAction(
         asObject(branch)?.nextActionId,
         pathOf(pathOf(pathOf(actionPath, 'combo.branches'), String(index)), 'nextActionId'),
+      );
+    }
+    for (const [index, volume] of (Array.isArray(record.volumes) ? record.volumes : []).entries()) {
+      const socket = asObject(volume)?.socket;
+      if (socket === undefined) continue;
+      if (isString(socket) && sockets[socket] !== undefined) continue;
+      add(
+        issues,
+        'REF_UNKNOWN',
+        pathOf(pathOf(pathOf(actionPath, 'volumes'), String(index)), 'socket'),
+        `socket "${String(socket)}" is not declared`,
       );
     }
   }
@@ -472,7 +514,9 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
   for (const [name, action] of asEntries(actions)) {
     for (const [index, rule] of (Array.isArray(asObject(action)?.clipRules) ? (asObject(action)?.clipRules as unknown[]) : []).entries()) {
       const direction = asObject(rule)?.whenFacing;
-      if (direction === undefined || admitted.includes(String(direction))) continue;
+      if (direction === undefined) continue;
+      if (!isString(direction) || !DIRECTIONS.includes(direction)) continue;
+      if (admitted.includes(direction)) continue;
       add(
         issues,
         'REF_FACING',
