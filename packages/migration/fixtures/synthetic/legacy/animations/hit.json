@@ -1,0 +1,11 @@
+{
+  "id": "hit",
+  "name": "Synthetic Hit",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 100,
+      "layers": {}
+    }
+  ]
+}

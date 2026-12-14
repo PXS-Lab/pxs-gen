@@ -1,0 +1,517 @@
+/**
+ * Bundle invariants.
+ *
+ * `validateBundle` reports one `Issue` per violation and never consults extensions:
+ * a core object is checked against its own declared fields, so backend data is
+ * rejected where it does not belong. Namespace payloads are the concern of
+ * `validateExtensions`.
+ */
+
+import type { CharacterBundle } from './types.ts';
+import { SCHEMA_VERSION } from './schema-version.ts';
+
+export interface Issue {
+  code: string;
+  severity: 'error' | 'warning';
+  path: string;
+  message: string;
+}
+
+export interface ValidationResult {
+  ok: boolean;
+  issues: readonly Issue[];
+}
+
+export type ValidationMode = 'lenient' | 'strict';
+
+/** Identity syntax shared by ids, record keys, socket names, slot names and namespaces. */
+export const ID_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
+
+type Json = Record<string, unknown>;
+
+const asObject = (value: unknown): Json | undefined =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Json) : undefined;
+
+const asEntries = (value: unknown): Array<[string, unknown]> => {
+  const object = asObject(value);
+  return object ? Object.entries(object) : [];
+};
+
+const isString = (value: unknown): value is string => typeof value === 'string';
+
+const pathOf = (base: string, segment: string): string => (base ? `${base}.${segment}` : segment);
+
+const DIRECTIONS: readonly string[] = ['e', 'w', 'n', 's', 'ne', 'nw', 'se', 'sw'];
+
+const DIRECTIONS_BY_MODE: Record<string, readonly string[]> = {
+  '2dir': ['e', 'w'],
+  '4dir': ['e', 'w', 'n', 's'],
+  '8dir': DIRECTIONS,
+  '3d': DIRECTIONS,
+};
+
+const BUNDLE_FIELDS = new Set([
+  'schemaVersion',
+  'id',
+  'rig',
+  'palette',
+  'parts',
+  'actions',
+  'clips',
+  'equipment',
+  'actionMap',
+]);
+const RIG_FIELDS = new Set([
+  'id',
+  'referenceHeight',
+  'facing',
+  'motionScale',
+  'sockets',
+  'slots',
+  'extensions',
+]);
+const FACING_FIELDS = new Set(['mode', 'canonicalDirection', 'fallbackMap']);
+const FALLBACK_FIELDS = new Set(['source']);
+const SOCKET_FIELDS = new Set(['parent', 'pivot', 'inheritTransform', 'inheritPose']);
+const SLOT_FIELDS = new Set(['socket', 'group', 'required', 'allowedTags', 'actionOverridePriority']);
+const PALETTE_FIELDS = new Set(['id', 'uid', 'name', 'slots', 'extensions']);
+const MATERIAL_FIELDS = new Set(['baseColor', 'tags', 'extensions']);
+const PART_FIELDS = new Set([
+  'id',
+  'uid',
+  'name',
+  'slot',
+  'tags',
+  'hidesSlots',
+  'visibility',
+  'asymmetric',
+  'actionOverrides',
+  'slotColorOverrides',
+  'representations',
+  'extensions',
+]);
+const VISIBILITY_FIELDS = new Set(['whenActionTags', 'poseIn', 'poseNotIn', 'hideWhenEquipmentHidden']);
+const ASYMMETRIC_FIELDS = new Set(['mirrorPolicy']);
+const ACTION_FIELDS = new Set([
+  'id',
+  'name',
+  'tags',
+  'priority',
+  'loop',
+  'durationMs',
+  'maxDurationMs',
+  'canInterrupt',
+  'interruptibleBy',
+  'clipId',
+  'clipRules',
+  'phases',
+  'events',
+  'volumes',
+  'combo',
+  'extensions',
+]);
+const CLIP_RULE_FIELDS = new Set(['whenPartTags', 'whenFacing', 'clipId']);
+const PHASE_FIELDS = new Set(['name', 'startMs', 'endMs']);
+const EVENT_FIELDS = new Set(['id', 'atMs', 'type', 'payload']);
+const VOLUME_FIELDS = new Set(['id', 'kind', 'startMs', 'endMs', 'socket', 'shape']);
+const SHAPE_FIELDS = new Set(['type', 'center', 'size', 'radius']);
+const COMBO_FIELDS = new Set(['windowStartMs', 'windowEndMs', 'branches']);
+const BRANCH_FIELDS = new Set(['inputTag', 'nextActionId']);
+const CLIP_FIELDS = new Set(['id', 'uid', 'name', 'loop', 'frames', 'facingClips', 'extensions']);
+const KEYFRAME_FIELDS = new Set(['durationMs', 'sockets']);
+const TRANSFORM_FIELDS = new Set(['translate', 'rotate', 'scale', 'pose', 'partOverride', 'hidden', 'easing']);
+const INTERRUPT_FIELDS = new Set(['targetTags', 'lowerPriorityOnly', 'afterMs', 'tags', 'higherPriorityOnly']);
+
+function add(issues: Issue[], code: string, path: string, message: string): void {
+  issues.push({ code, severity: 'error', path, message });
+}
+
+function checkFields(value: unknown, fields: ReadonlySet<string>, base: string, issues: Issue[]): void {
+  const object = asObject(value);
+  if (!object) return;
+  for (const key of Object.keys(object)) {
+    if (fields.has(key)) continue;
+    add(
+      issues,
+      'KEY_UNKNOWN',
+      pathOf(base, key),
+      `unknown core field "${key}"; backend data belongs under representations or extensions`,
+    );
+  }
+}
+
+function checkId(value: unknown, path: string, issues: Issue[]): void {
+  if (isString(value) && ID_RE.test(value)) return;
+  add(issues, 'ID_SYNTAX', path, `"${String(value)}" does not match ${String(ID_RE)}`);
+}
+
+/** Ragged rows are errors and are never padded. */
+function checkGridRect(value: unknown, path: string, issues: Issue[]): void {
+  if (!Array.isArray(value)) return;
+  const rows = value.filter(isString);
+  if (rows.length !== value.length) return;
+  const width = rows[0]?.length ?? 0;
+  for (const row of rows) {
+    if (row.length === width) continue;
+    add(issues, 'GRID_RECT', path, `grid rows must have equal length; found ${row.length} and ${width}`);
+    return;
+  }
+}
+
+function checkTransforms(frame: unknown, path: string, issues: Issue[]): void {
+  const keyframe = asObject(frame);
+  if (!keyframe) return;
+  checkFields(keyframe, KEYFRAME_FIELDS, path, issues);
+  for (const [socket, transform] of asEntries(keyframe.sockets)) {
+    const transformPath = pathOf(pathOf(path, 'sockets'), socket);
+    checkFields(transform, TRANSFORM_FIELDS, transformPath, issues);
+    const easing = asObject(transform)?.easing;
+    if (easing !== undefined && easing !== 'step') {
+      add(issues, 'EASING_UNSUPPORTED', pathOf(transformPath, 'easing'), `easing "${String(easing)}" is not supported`);
+    }
+  }
+}
+
+export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = 'lenient'): ValidationResult {
+  // `mode` gates the unknown-vocabulary checks signed with capabilities and extensions;
+  // this task's invariant table is error-only, so it does not change severity here.
+  void mode;
+  const issues: Issue[] = [];
+  const root = asObject(bundle);
+  if (!root) {
+    add(issues, 'KEY_UNKNOWN', '', 'bundle must be an object');
+    return { ok: false, issues };
+  }
+
+  const rig = asObject(root.rig);
+  const palette = asObject(root.palette);
+  const parts = asObject(root.parts) ?? {};
+  const actions = asObject(root.actions) ?? {};
+  const clips = asObject(root.clips) ?? {};
+  const equipment = asObject(root.equipment) ?? {};
+  const actionMap = asObject(root.actionMap) ?? {};
+  const sockets = asObject(rig?.sockets) ?? {};
+  const slots = asObject(rig?.slots) ?? {};
+  const paletteSlots = asObject(palette?.slots) ?? {};
+  const facing = asObject(rig?.facing);
+
+  // SCHEMA_VERSION
+  if (root.schemaVersion !== SCHEMA_VERSION) {
+    add(issues, 'SCHEMA_VERSION', 'schemaVersion', `expected "${SCHEMA_VERSION}"`);
+  }
+
+  // ID_SYNTAX
+  checkId(root.id, 'id', issues);
+  checkId(rig?.id, 'rig.id', issues);
+  checkId(palette?.id, 'palette.id', issues);
+  for (const [name, value] of asEntries(sockets)) {
+    checkId(name, pathOf('rig.sockets', name), issues);
+    const parent = asObject(value)?.parent;
+    if (parent !== undefined) checkId(parent, pathOf(pathOf('rig.sockets', name), 'parent'), issues);
+  }
+  for (const [name] of asEntries(slots)) checkId(name, pathOf('rig.slots', name), issues);
+  for (const [name] of asEntries(paletteSlots)) checkId(name, pathOf('palette.slots', name), issues);
+  for (const [kind, record] of [
+    ['parts', parts],
+    ['actions', actions],
+    ['clips', clips],
+  ] as const) {
+    for (const [name, value] of asEntries(record)) {
+      checkId(name, pathOf(kind, name), issues);
+      checkId(asObject(value)?.id, pathOf(pathOf(kind, name), 'id'), issues);
+    }
+  }
+  for (const [name] of asEntries(equipment)) checkId(name, pathOf('equipment', name), issues);
+  for (const [name] of asEntries(actionMap)) checkId(name, pathOf('actionMap', name), issues);
+
+  // RECORD_KEY_MISMATCH
+  for (const [kind, record] of [
+    ['parts', parts],
+    ['actions', actions],
+    ['clips', clips],
+  ] as const) {
+    for (const [name, value] of asEntries(record)) {
+      const id = asObject(value)?.id;
+      if (id === name) continue;
+      add(issues, 'RECORD_KEY_MISMATCH', pathOf(pathOf(kind, name), 'id'), `record key "${name}" !== id "${String(id)}"`);
+    }
+  }
+
+  // KEY_UNKNOWN — every core object rejects fields it does not declare.
+  checkFields(root, BUNDLE_FIELDS, '', issues);
+  checkFields(rig, RIG_FIELDS, 'rig', issues);
+  checkFields(facing, FACING_FIELDS, 'rig.facing', issues);
+  for (const [direction, fallback] of asEntries(facing?.fallbackMap)) {
+    checkFields(fallback, FALLBACK_FIELDS, pathOf('rig.facing.fallbackMap', direction), issues);
+  }
+  for (const [name, socket] of asEntries(sockets)) {
+    checkFields(socket, SOCKET_FIELDS, pathOf('rig.sockets', name), issues);
+  }
+  for (const [name, slot] of asEntries(slots)) {
+    checkFields(slot, SLOT_FIELDS, pathOf('rig.slots', name), issues);
+  }
+  checkFields(palette, PALETTE_FIELDS, 'palette', issues);
+  for (const [name, material] of asEntries(paletteSlots)) {
+    checkFields(material, MATERIAL_FIELDS, pathOf('palette.slots', name), issues);
+  }
+  for (const [name, part] of asEntries(parts)) {
+    const partPath = pathOf('parts', name);
+    checkFields(part, PART_FIELDS, partPath, issues);
+    checkFields(asObject(part)?.visibility, VISIBILITY_FIELDS, pathOf(partPath, 'visibility'), issues);
+    checkFields(asObject(part)?.asymmetric, ASYMMETRIC_FIELDS, pathOf(partPath, 'asymmetric'), issues);
+    for (const [slot, override] of asEntries(asObject(part)?.slotColorOverrides)) {
+      checkFields(override, MATERIAL_FIELDS, pathOf(pathOf(partPath, 'slotColorOverrides'), slot), issues);
+    }
+  }
+  for (const [name, action] of asEntries(actions)) {
+    const actionPath = pathOf('actions', name);
+    checkFields(action, ACTION_FIELDS, actionPath, issues);
+    const record = asObject(action) ?? {};
+    for (const [index, rule] of (Array.isArray(record.clipRules) ? record.clipRules : []).entries()) {
+      checkFields(rule, CLIP_RULE_FIELDS, pathOf(pathOf(actionPath, 'clipRules'), String(index)), issues);
+    }
+    for (const [index, phase] of (Array.isArray(record.phases) ? record.phases : []).entries()) {
+      checkFields(phase, PHASE_FIELDS, pathOf(pathOf(actionPath, 'phases'), String(index)), issues);
+    }
+    for (const [index, event] of (Array.isArray(record.events) ? record.events : []).entries()) {
+      checkFields(event, EVENT_FIELDS, pathOf(pathOf(actionPath, 'events'), String(index)), issues);
+    }
+    for (const [index, volume] of (Array.isArray(record.volumes) ? record.volumes : []).entries()) {
+      const volumePath = pathOf(pathOf(actionPath, 'volumes'), String(index));
+      checkFields(volume, VOLUME_FIELDS, volumePath, issues);
+      checkFields(asObject(volume)?.shape, SHAPE_FIELDS, pathOf(volumePath, 'shape'), issues);
+    }
+    if (record.combo !== undefined) {
+      checkFields(record.combo, COMBO_FIELDS, pathOf(actionPath, 'combo'), issues);
+      const branches = asObject(record.combo)?.branches;
+      for (const [index, branch] of (Array.isArray(branches) ? branches : []).entries()) {
+        checkFields(branch, BRANCH_FIELDS, pathOf(pathOf(actionPath, 'combo.branches'), String(index)), issues);
+      }
+    }
+    checkFields(record.canInterrupt, INTERRUPT_FIELDS, pathOf(actionPath, 'canInterrupt'), issues);
+    checkFields(record.interruptibleBy, INTERRUPT_FIELDS, pathOf(actionPath, 'interruptibleBy'), issues);
+  }
+  for (const [name, clip] of asEntries(clips)) {
+    const clipPath = pathOf('clips', name);
+    checkFields(clip, CLIP_FIELDS, clipPath, issues);
+    const record = asObject(clip) ?? {};
+    for (const [index, frame] of (Array.isArray(record.frames) ? record.frames : []).entries()) {
+      checkTransforms(frame, pathOf(pathOf(clipPath, 'frames'), String(index)), issues);
+    }
+    for (const [direction, frames] of asEntries(record.facingClips)) {
+      for (const [index, frame] of (Array.isArray(frames) ? frames : []).entries()) {
+        checkTransforms(frame, pathOf(pathOf(pathOf(clipPath, 'facingClips'), direction), String(index)), issues);
+      }
+    }
+  }
+
+  // REF_UNKNOWN
+  for (const [name, socket] of asEntries(sockets)) {
+    const parent = asObject(socket)?.parent;
+    const parentPath = pathOf(pathOf('rig.sockets', name), 'parent');
+    if (isString(parent) && sockets[parent] === undefined) {
+      add(issues, 'REF_UNKNOWN', parentPath, `socket parent "${parent}" is not declared`);
+      continue;
+    }
+    const seen = new Set<string>([name]);
+    let current: unknown = parent;
+    while (isString(current) && sockets[current] !== undefined && !seen.has(current)) {
+      seen.add(current);
+      current = asObject(sockets[current])?.parent;
+    }
+    if (isString(current) && seen.has(current)) {
+      add(issues, 'SOCKET_CYCLE', parentPath, `socket parent chain cycles through "${current}"`);
+    }
+  }
+  for (const [name, slot] of asEntries(slots)) {
+    const socket = asObject(slot)?.socket;
+    if (isString(socket) && sockets[socket] === undefined) {
+      add(issues, 'REF_UNKNOWN', pathOf(pathOf('rig.slots', name), 'socket'), `socket "${socket}" is not declared`);
+    }
+  }
+  const checkClipSockets = (clipPath: string, frame: unknown): void => {
+    for (const [socket] of asEntries(asObject(frame)?.sockets)) {
+      if (sockets[socket] !== undefined) continue;
+      add(issues, 'REF_UNKNOWN', pathOf(pathOf(clipPath, 'sockets'), socket), `socket "${socket}" is not declared`);
+    }
+  };
+  for (const [name, clip] of asEntries(clips)) {
+    const clipPath = pathOf('clips', name);
+    const record = asObject(clip) ?? {};
+    for (const [index, frame] of (Array.isArray(record.frames) ? record.frames : []).entries()) {
+      checkClipSockets(pathOf(pathOf(clipPath, 'frames'), String(index)), frame);
+    }
+    for (const [direction, frames] of asEntries(record.facingClips)) {
+      for (const [index, frame] of (Array.isArray(frames) ? frames : []).entries()) {
+        checkClipSockets(pathOf(pathOf(pathOf(clipPath, 'facingClips'), direction), String(index)), frame);
+      }
+    }
+  }
+  for (const [name, part] of asEntries(parts)) {
+    const record = asObject(part) ?? {};
+    const partPath = pathOf('parts', name);
+    const slot = record.slot;
+    if (isString(slot) && slots[slot] === undefined) {
+      add(issues, 'REF_UNKNOWN', pathOf(partPath, 'slot'), `slot "${slot}" is not declared`);
+    }
+    for (const hidden of Array.isArray(record.hidesSlots) ? record.hidesSlots : []) {
+      if (!isString(hidden) || slots[hidden] !== undefined) continue;
+      add(issues, 'REF_UNKNOWN', pathOf(partPath, 'hidesSlots'), `slot "${hidden}" is not declared`);
+    }
+  }
+  for (const [slot, partId] of asEntries(equipment)) {
+    const partPath = pathOf('equipment', slot);
+    if (slots[slot] === undefined) {
+      add(issues, 'REF_UNKNOWN', partPath, `slot "${slot}" is not declared`);
+    }
+    if (!isString(partId) || parts[partId] === undefined) {
+      add(issues, 'REF_UNKNOWN', partPath, `part "${String(partId)}" does not exist`);
+      continue;
+    }
+    const partSlot = asObject(parts[partId])?.slot;
+    if (partSlot !== slot) {
+      add(issues, 'REF_UNKNOWN', partPath, `part "${partId}" is bound to slot "${String(partSlot)}"`);
+    }
+  }
+  const requireAction = (value: unknown, path: string): void => {
+    if (!isString(value) || actions[value] !== undefined) return;
+    add(issues, 'REF_UNKNOWN', path, `action "${value}" is not declared`);
+  };
+  const requireClip = (value: unknown, path: string): void => {
+    if (!isString(value) || clips[value] !== undefined) return;
+    add(issues, 'REF_UNKNOWN', path, `clip "${value}" is not declared`);
+  };
+  for (const [name, action] of asEntries(actions)) {
+    const actionPath = pathOf('actions', name);
+    const record = asObject(action) ?? {};
+    requireClip(record.clipId, pathOf(actionPath, 'clipId'));
+    for (const [index, rule] of (Array.isArray(record.clipRules) ? record.clipRules : []).entries()) {
+      requireClip(asObject(rule)?.clipId, pathOf(pathOf(pathOf(actionPath, 'clipRules'), String(index)), 'clipId'));
+    }
+    for (const [index, branch] of (Array.isArray(asObject(record.combo)?.branches) ? (asObject(record.combo)?.branches as unknown[]) : []).entries()) {
+      requireAction(
+        asObject(branch)?.nextActionId,
+        pathOf(pathOf(pathOf(actionPath, 'combo.branches'), String(index)), 'nextActionId'),
+      );
+    }
+  }
+  for (const [logicalId, actionId] of asEntries(actionMap)) {
+    if (isString(actionId) && actions[actionId] === undefined) {
+      add(issues, 'REF_UNKNOWN', pathOf('actionMap', logicalId), `action "${actionId}" is not declared`);
+    }
+  }
+  for (const [name, part] of asEntries(parts)) {
+    for (const [logicalId, actionId] of asEntries(asObject(part)?.actionOverrides)) {
+      if (isString(actionId) && actions[actionId] === undefined) {
+        add(
+          issues,
+          'REF_UNKNOWN',
+          pathOf(pathOf(pathOf('parts', name), 'actionOverrides'), logicalId),
+          `action "${actionId}" is not declared`,
+        );
+      }
+    }
+  }
+
+  // REF_MATERIAL — symbols and voxels name a material slot on the palette or the part.
+  for (const [name, part] of asEntries(parts)) {
+    const record = asObject(part) ?? {};
+    const partPath = pathOf('parts', name);
+    const overrides = asObject(record.slotColorOverrides) ?? {};
+    const known = (material: unknown): boolean =>
+      isString(material) && (paletteSlots[material] !== undefined || overrides[material] !== undefined);
+    const representations = asObject(record.representations) ?? {};
+    for (const [symbol, symbolDef] of asEntries(asObject(representations['pxs-2d'])?.symbols)) {
+      const material = asObject(symbolDef)?.slot;
+      if (material === undefined || known(material)) continue;
+      add(
+        issues,
+        'REF_MATERIAL',
+        pathOf(pathOf(pathOf(pathOf(partPath, 'representations.pxs-2d'), 'symbols'), symbol), 'slot'),
+        `material "${String(material)}" is not declared`,
+      );
+    }
+    const voxels = asObject(representations['vox-3d'])?.voxels;
+    for (const [index, voxel] of (Array.isArray(voxels) ? voxels : []).entries()) {
+      const material = Array.isArray(voxel) ? voxel[3] : undefined;
+      if (known(material)) continue;
+      add(
+        issues,
+        'REF_MATERIAL',
+        pathOf(pathOf(pathOf(partPath, 'representations.vox-3d'), 'voxels'), String(index)),
+        `material "${String(material)}" is not declared`,
+      );
+    }
+  }
+
+  // REF_FACING — every used direction is admitted by `facing.mode`.
+  const admitted = DIRECTIONS_BY_MODE[String(facing?.mode)] ?? [];
+  for (const [name, clip] of asEntries(clips)) {
+    for (const [direction] of asEntries(asObject(clip)?.facingClips)) {
+      if (admitted.includes(direction)) continue;
+      add(
+        issues,
+        'REF_FACING',
+        pathOf(pathOf('clips', name), 'facingClips'),
+        `facing "${direction}" is not admitted by mode "${String(facing?.mode)}"`,
+      );
+    }
+  }
+  for (const [name, action] of asEntries(actions)) {
+    for (const [index, rule] of (Array.isArray(asObject(action)?.clipRules) ? (asObject(action)?.clipRules as unknown[]) : []).entries()) {
+      const direction = asObject(rule)?.whenFacing;
+      if (direction === undefined || admitted.includes(String(direction))) continue;
+      add(
+        issues,
+        'REF_FACING',
+        pathOf(pathOf(pathOf('actions', name), 'clipRules'), `${index}.whenFacing`),
+        `facing "${String(direction)}" is not admitted by mode "${String(facing?.mode)}"`,
+      );
+    }
+  }
+
+  // SLOT_REQUIRED
+  for (const [name, slot] of asEntries(slots)) {
+    if (asObject(slot)?.required !== true || equipment[name] !== undefined) continue;
+    add(issues, 'SLOT_REQUIRED', pathOf('rig.slots', name), `required slot "${name}" has no equipment entry`);
+  }
+
+  // ROUTE_AMBIGUOUS_OVERRIDE
+  const overridesByAction = new Map<string, Array<{ slot: string; priority: number }>>();
+  for (const [slotName, partId] of asEntries(equipment)) {
+    if (!isString(partId)) continue;
+    const override = asObject(asObject(parts[partId])?.actionOverrides);
+    if (!override) continue;
+    const priority = asObject(slots[slotName])?.actionOverridePriority;
+    const rank = typeof priority === 'number' ? priority : 0;
+    for (const logicalId of Object.keys(override)) {
+      const previous = overridesByAction.get(logicalId) ?? [];
+      if (previous.some((entry) => entry.priority === rank && entry.slot !== slotName)) {
+        add(
+          issues,
+          'ROUTE_AMBIGUOUS_OVERRIDE',
+          pathOf(pathOf('parts', partId), 'actionOverrides'),
+          `logical action "${logicalId}" is overridden by two slots at priority ${rank}`,
+        );
+      }
+      previous.push({ slot: slotName, priority: rank });
+      overridesByAction.set(logicalId, previous);
+    }
+  }
+
+  // GRID_RECT
+  for (const [name, part] of asEntries(parts)) {
+    const representationPath = pathOf(pathOf(pathOf('parts', name), 'representations'), 'pxs-2d');
+    const representation = asObject(asObject(asObject(part)?.representations)?.['pxs-2d']);
+    checkGridRect(representation?.grid, pathOf(representationPath, 'grid'), issues);
+    for (const [variant, payload] of asEntries(representation?.variants)) {
+      checkGridRect(
+        asObject(payload)?.grid,
+        pathOf(pathOf(pathOf(representationPath, 'variants'), variant), 'grid'),
+        issues,
+      );
+    }
+  }
+
+  return { ok: !issues.some((issue) => issue.severity === 'error'), issues };
+}

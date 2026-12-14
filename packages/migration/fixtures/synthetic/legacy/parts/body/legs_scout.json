@@ -1,0 +1,8 @@
+{
+  "id": "legs_scout",
+  "name": "Synthetic Scout Legs",
+  "category": "body_legs",
+  "role": "body",
+  "anchor": { "x": 1, "y": 0 },
+  "grid": ["11", "32"]
+}
