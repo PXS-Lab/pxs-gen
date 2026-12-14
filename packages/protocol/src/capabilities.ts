@@ -141,12 +141,15 @@ export function validateCapabilities(
 
   for (const [slot, partId] of Object.entries(equipment)) {
     const part = asObject(parts[String(partId)]);
-    if (!part || asObject(part.representations)?.[backend] !== undefined) continue;
+    const representation = part ? asObject(asObject(part.representations)?.[backend]) : undefined;
+    if (representation) continue;
     add(
       issues,
       'CAP_MISSING_REPRESENTATION',
       `parts.${String(partId)}.representations["${String(backend)}"]`,
-      `part "${String(partId)}" equipped at slot "${slot}" has no "${String(backend)}" representation`,
+      part
+        ? `part "${String(partId)}" equipped at slot "${slot}" has no "${String(backend)}" representation`
+        : `part "${String(partId)}" equipped at slot "${slot}" does not exist`,
     );
   }
 

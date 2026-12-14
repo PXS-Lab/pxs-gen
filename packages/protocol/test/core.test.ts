@@ -140,6 +140,72 @@ test('REF_UNKNOWN rejects dangling socket, slot, part and action references', ()
   }, 'REF_UNKNOWN');
 });
 
+test('REF_UNKNOWN rejects dangling partOverrides and volume sockets', () => {
+  assertCode((bundle) => {
+    bundle.clips.attack.frames[0].sockets.hand.partOverride = 'ghost';
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.clips.attack.facingClips = { e: [{ durationMs: 100, sockets: { hand: { partOverride: 'ghost' } } }] };
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.actions.attack.volumes = [
+      {
+        id: 'hit',
+        kind: 'hitbox',
+        startMs: 0,
+        endMs: 100,
+        socket: 'ghost',
+        shape: { type: 'box', center: [0, 0, 0], size: [1, 1, 1] },
+      },
+    ];
+  }, 'REF_UNKNOWN');
+  const valid = validate((bundle) => {
+    bundle.clips.attack.frames[0].sockets.hand.partOverride = 'blade';
+    bundle.actions.attack.volumes = [
+      { id: 'hit', kind: 'hitbox', startMs: 0, endMs: 100, socket: 'hand', shape: { type: 'sphere', center: [0, 0, 0], radius: 1 } },
+    ];
+  });
+  assert.deepEqual(valid.issues, []);
+});
+
+test('clipRules entries require valid shape and clip references', () => {
+  const malformed: Array<(bundle: Json) => void> = [
+    (bundle) => {
+      bundle.actions.attack.clipRules = [null];
+    },
+    (bundle) => {
+      bundle.actions.attack.clipRules = [{ whenFacing: 'e' }];
+    },
+    (bundle) => {
+      bundle.actions.attack.clipRules = [{ clipId: '' }];
+    },
+    (bundle) => {
+      bundle.actions.attack.clipRules = [{ clipId: 42 }];
+    },
+    (bundle) => {
+      bundle.actions.attack.clipRules = [{ clipId: 'attack', whenPartTags: 'attack' }];
+    },
+    (bundle) => {
+      bundle.actions.attack.clipRules = [{ clipId: 'attack', whenPartTags: [1] }];
+    },
+    (bundle) => {
+      bundle.actions.attack.clipRules = [{ clipId: 'attack', whenFacing: 'up' }];
+    },
+  ];
+  for (const mutate of malformed) {
+    const result = validate(mutate);
+    assert.equal(result.ok, false);
+    assert.ok(codes(result).includes('CLIP_RULE_SHAPE'), `expected CLIP_RULE_SHAPE, got ${JSON.stringify(codes(result))}`);
+  }
+  assertCode((bundle) => {
+    bundle.actions.attack.clipRules = [{ whenPartTags: ['attack'], whenFacing: 'e', clipId: 'ghost' }];
+  }, 'REF_UNKNOWN');
+  const valid = validate((bundle) => {
+    bundle.actions.attack.clipRules = [{ whenPartTags: ['attack'], whenFacing: 'e', clipId: 'attack' }];
+  });
+  assert.deepEqual(valid.issues, []);
+});
+
 test('required bundle containers must be plain objects', () => {
   for (const field of ['rig', 'palette', 'parts', 'actions', 'clips', 'equipment']) {
     const missing = validate((bundle) => {
@@ -273,6 +339,35 @@ test('GRID_RECT rejects ragged grids and ragged variants', () => {
   assert.deepEqual(even.issues, []);
 });
 
+test('KEY_UNKNOWN rejects cross-member interrupt fields', () => {
+  assertCode((bundle) => {
+    bundle.actions.attack.canInterrupt = { afterMs: 10 };
+  }, 'KEY_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.actions.attack.interruptibleBy = { targetTags: ['attack'] };
+  }, 'KEY_UNKNOWN');
+  const distinct = validate((bundle) => {
+    bundle.actions.attack.canInterrupt = { targetTags: ['attack'], lowerPriorityOnly: true };
+    bundle.actions.attack.interruptibleBy = { afterMs: 10, tags: ['attack'], higherPriorityOnly: true };
+  });
+  assert.deepEqual(distinct.issues, []);
+});
+
+test('KEYFRAME_SHAPE rejects malformed keyframes', () => {
+  assertCode((bundle) => {
+    bundle.clips.attack.frames = [null];
+  }, 'KEYFRAME_SHAPE');
+  assertCode((bundle) => {
+    bundle.clips.attack.frames = [{ sockets: {} }];
+  }, 'KEYFRAME_SHAPE');
+  assertCode((bundle) => {
+    bundle.clips.attack.frames = [{ durationMs: 100 }];
+  }, 'KEYFRAME_SHAPE');
+  assertCode((bundle) => {
+    bundle.clips.attack.frames = [{ durationMs: 100, sockets: { hand: null } }];
+  }, 'KEYFRAME_SHAPE');
+});
+
 test('KEY_UNKNOWN rejects backend keys on core objects', () => {
   assertCode((bundle) => {
     bundle.rig.anchor = [0, 0];
@@ -364,6 +459,38 @@ test('pxs.matter accepts any JSON value', () => {
 
 test('built-in shape validators reject malformed payloads', () => {
   assert.ok(validateExtensions({ id: 'rig', extensions: { 'pxs.rig2d': { batches: [] } } }, 'rig').length > 0);
+  assert.ok(
+    validateExtensions(
+      { id: 'rig', extensions: { 'pxs.rig2d': { defaultProjection: { cellWidth: 64, cellHeight: 64, groundY: 50, pixelsPerUnit: 64 }, batches: [], facingMirrors: [] } } },
+      'rig',
+    ).length > 0,
+  );
+  assert.ok(
+    validateExtensions(
+      {
+        id: 'rig',
+        extensions: {
+          'pxs.rig2d': {
+            defaultProjection: { cellWidth: 64, cellHeight: 64, groundY: 50, pixelsPerUnit: 64 },
+            batches: [{ id: 'body', slots: ['body'], clipRule: { targetSlot: 'legs', edge: ['top'] } }],
+          },
+        },
+      },
+      'rig',
+    ).length > 0,
+  );
+  assert.ok(
+    validateExtensions({ id: 'palette', extensions: { 'pxs.shading2d': { slotRamps: 'oops' } } }, 'palette').length > 0,
+  );
+  assert.ok(
+    validateExtensions(
+      { id: 'palette', extensions: { 'pxs.shading2d': { defaultOutlineStyle: ['classic_ink'] } } },
+      'palette',
+    ).length > 0,
+  );
+  assert.ok(
+    validateExtensions({ id: 'palette', extensions: { 'pxs.pbr': { defaultShading: ['pbr'] } } }, 'palette').length > 0,
+  );
   assert.ok(
     validateExtensions(
       { id: 'palette', extensions: { 'pxs.shading2d': { defaultOutlineStyle: 'glow' } } },
