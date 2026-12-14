@@ -120,7 +120,8 @@ const BRANCH_FIELDS = new Set(['inputTag', 'nextActionId']);
 const CLIP_FIELDS = new Set(['id', 'uid', 'name', 'loop', 'frames', 'facingClips', 'extensions']);
 const KEYFRAME_FIELDS = new Set(['durationMs', 'sockets']);
 const TRANSFORM_FIELDS = new Set(['translate', 'rotate', 'scale', 'pose', 'partOverride', 'hidden', 'easing']);
-const INTERRUPT_FIELDS = new Set(['targetTags', 'lowerPriorityOnly', 'afterMs', 'tags', 'higherPriorityOnly']);
+const CAN_INTERRUPT_FIELDS = new Set(['targetTags', 'lowerPriorityOnly']);
+const INTERRUPTIBLE_BY_FIELDS = new Set(['afterMs', 'tags', 'higherPriorityOnly']);
 
 function add(issues: Issue[], code: string, path: string, message: string): void {
   issues.push({ code, severity: 'error', path, message });
@@ -172,12 +173,28 @@ function checkGridRect(value: unknown, path: string, issues: Issue[]): void {
 
 function checkTransforms(frame: unknown, path: string, issues: Issue[]): void {
   const keyframe = asObject(frame);
-  if (!keyframe) return;
+  if (!keyframe) {
+    add(issues, 'KEYFRAME_SHAPE', path, 'keyframe must be an object');
+    return;
+  }
   checkFields(keyframe, KEYFRAME_FIELDS, path, issues);
-  for (const [socket, transform] of asEntries(keyframe.sockets)) {
+  if (typeof keyframe.durationMs !== 'number') {
+    add(issues, 'KEYFRAME_SHAPE', pathOf(path, 'durationMs'), 'keyframe durationMs must be a number');
+  }
+  const sockets = asObject(keyframe.sockets);
+  if (!sockets) {
+    add(issues, 'KEYFRAME_SHAPE', pathOf(path, 'sockets'), 'keyframe sockets must be an object');
+    return;
+  }
+  for (const [socket, transform] of Object.entries(sockets)) {
     const transformPath = pathOf(pathOf(path, 'sockets'), socket);
-    checkFields(transform, TRANSFORM_FIELDS, transformPath, issues);
-    const easing = asObject(transform)?.easing;
+    const record = asObject(transform);
+    if (!record) {
+      add(issues, 'KEYFRAME_SHAPE', transformPath, 'socket transform must be an object');
+      continue;
+    }
+    checkFields(record, TRANSFORM_FIELDS, transformPath, issues);
+    const easing = record.easing;
     if (easing !== undefined && easing !== 'step') {
       add(issues, 'EASING_UNSUPPORTED', pathOf(transformPath, 'easing'), `easing "${String(easing)}" is not supported`);
     }
@@ -321,8 +338,8 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
         checkFields(branch, BRANCH_FIELDS, pathOf(pathOf(actionPath, 'combo.branches'), String(index)), issues);
       }
     }
-    checkFields(record.canInterrupt, INTERRUPT_FIELDS, pathOf(actionPath, 'canInterrupt'), issues);
-    checkFields(record.interruptibleBy, INTERRUPT_FIELDS, pathOf(actionPath, 'interruptibleBy'), issues);
+    checkFields(record.canInterrupt, CAN_INTERRUPT_FIELDS, pathOf(actionPath, 'canInterrupt'), issues);
+    checkFields(record.interruptibleBy, INTERRUPTIBLE_BY_FIELDS, pathOf(actionPath, 'interruptibleBy'), issues);
   }
   for (const [name, clip] of asEntries(clips)) {
     const clipPath = pathOf('clips', name);

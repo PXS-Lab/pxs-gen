@@ -632,6 +632,16 @@ test('compilation refuses bundles that fail validation or capability checks', ()
       error instanceof PixelCompileError && error.issues.some((issue) => issue.code === 'CLIP_RULE_SHAPE'),
     'a malformed clip rule is refused instead of crashing or dropping the action',
   );
+
+  const malformedFrame = bundle((value) => {
+    value.clips.idle.frames = [null];
+  });
+  assert.throws(
+    () => compilePixelCharacter(malformedFrame),
+    (error: unknown) =>
+      error instanceof PixelCompileError && error.issues.some((issue) => issue.code === 'KEYFRAME_SHAPE'),
+    'a malformed keyframe is refused instead of throwing a raw TypeError',
+  );
 });
 
 test('the compiler is deterministic', () => {
