@@ -126,7 +126,19 @@ test('REF_UNKNOWN rejects dangling socket, slot, part and action references', ()
     bundle.actionMap = { strike: 'ghost' };
   }, 'REF_UNKNOWN');
   assertCode((bundle) => {
+    bundle.actionMap = { strike: 42 };
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.actionMap = { strike: '' };
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
     bundle.parts.blade.actionOverrides = { attack: 'ghost' };
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.parts.blade.actionOverrides = { attack: null };
+  }, 'REF_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.parts.blade.actionOverrides = { attack: '' };
   }, 'REF_UNKNOWN');
   assertCode((bundle) => {
     bundle.actions.attack.combo = {
