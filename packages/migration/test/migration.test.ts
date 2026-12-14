@@ -663,7 +663,7 @@ test('non-weapon part animationOverrides reject instead of being dropped or mask
   );
 });
 
-test('legs_override parts inherit squareBottomCorners so swapped legs keep the base outline', () => {
+test('legs_override parts keep legacy unsquared corners while base legs stay square', () => {
   const input: LegacyCharacterInput = {
     recipe: {
       id: 'synth_legs_override_corners',
@@ -719,15 +719,16 @@ test('legs_override parts inherit squareBottomCorners so swapped legs keep the b
   const { bundle } = migrateLegacyCharacter(input);
   const alt = bundle.parts.legs_alt_corners.representations['pxs-2d'] as Pxs2DRepresentation;
   const base = bundle.parts.legs_base_corners.representations['pxs-2d'] as Pxs2DRepresentation;
-  assert.equal(alt.squareBottomCorners, true);
+  assert.equal(alt.squareBottomCorners, undefined);
   assert.equal(base.squareBottomCorners, true);
   const frame = compilePixelCharacter(bundle).frames.idle[0];
   assert.deepEqual(pixelAt(frame, 8, 15), [180, 120, 110, 255], 'override leg cell');
-  assert.deepEqual(pixelAt(frame, 7, 16), [8, 8, 12, 255], 'squared bottom-left corner');
-  assert.deepEqual(pixelAt(frame, 9, 16), [8, 8, 12, 255], 'squared bottom-right corner');
+  assert.deepEqual(pixelAt(frame, 8, 16), [8, 8, 12, 255], 'bottom neighbour is inked');
+  assert.deepEqual(pixelAt(frame, 7, 16), [0, 0, 0, 0], 'legs override does not square the bottom-left corner');
+  assert.deepEqual(pixelAt(frame, 9, 16), [0, 0, 0, 0], 'legs override does not square the bottom-right corner');
 });
 
-test('weapon override to a non-attack target keeps the semantic attack tag for attackOnly visibility', () => {
+test('weapon override to a non-attack target hides attackOnly weapons like the legacy oracle', () => {
   const input = structuredClone(legacyInputFor(assets, 'ember_scout'));
   input.animations.strike_override = {
     id: 'strike_override',
@@ -737,7 +738,7 @@ test('weapon override to a non-attack target keeps the semantic attack tag for a
   };
   input.parts.weapon_scout.animationOverrides = { attack: 'strike_override' };
   const { bundle, log } = migrateLegacyCharacter(input);
-  assert.deepEqual(bundle.actions.strike_override.tags, ['attack']);
+  assert.deepEqual(bundle.actions.strike_override.tags, []);
   assert.deepEqual(bundle.parts.weapon_scout.actionOverrides, { attack: 'strike_override' });
   assert.deepEqual(
     log.find((entry) => entry.logicalId === 'attack'),
@@ -746,8 +747,8 @@ test('weapon override to a non-attack target keeps the semantic attack tag for a
   const compiled = compilePixelCharacter(bundle);
   assert.equal(
     hasColor(compiled.frames.strike_override[0].rgba, [60, 65, 75, 255]),
-    true,
-    'attackOnly weapon stays visible in its non-attack-named target action',
+    false,
+    'legacy hides an attackOnly weapon whose resolved target id is not attack-prefixed',
   );
   assert.deepEqual(bundle.actions.idle.tags, []);
 });

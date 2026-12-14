@@ -678,17 +678,13 @@ export function migrateLegacyCharacter(input: LegacyCharacterInput): MigrationRe
   };
 
   const uniqueSpecs = new Map<string, LegacyAnimation>();
-  const attackActionIds = new Set<string>();
   for (const entry of entries) {
     if (!uniqueSpecs.has(entry.spec.id)) uniqueSpecs.set(entry.spec.id, entry.spec);
-    // Visibility is semantic: the logical attack (and its fan-out) tags the
-    // resolved target even when a weapon override uses a custom animation id.
-    if (entry.logicalId.startsWith('attack')) attackActionIds.add(entry.spec.id);
   }
   const actions: Record<string, ActionSpec> = {};
   const clips: Record<string, ClipSpec> = {};
   for (const spec of uniqueSpecs.values()) {
-    const tags = spec.id.startsWith('attack') || attackActionIds.has(spec.id) ? ['attack'] : [];
+    const tags = spec.id.startsWith('attack') ? ['attack'] : [];
     actions[spec.id] = {
       id: spec.id,
       ...(spec.name ? { name: spec.name } : {}),
@@ -731,7 +727,7 @@ export function migrateLegacyCharacter(input: LegacyCharacterInput): MigrationRe
       symbols,
       grid: [...part.grid],
       noOutline: Boolean(part.noOutline || part.category === 'vfx'),
-      ...(slot === 'legs' || slot === 'legs_gear' || slot === 'legs_override' ? { squareBottomCorners: true } : {}),
+      ...(slot === 'legs' || slot === 'legs_gear' ? { squareBottomCorners: true } : {}),
       ...(Object.keys(variants).length > 0 ? { variants } : {}),
     };
 
