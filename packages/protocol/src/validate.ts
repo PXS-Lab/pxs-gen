@@ -486,20 +486,18 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     }
   }
   for (const [logicalId, actionId] of asEntries(actionMap)) {
-    if (isString(actionId) && !hasOwn(actions, actionId)) {
-      add(issues, 'REF_UNKNOWN', pathOf('actionMap', logicalId), `action "${actionId}" is not declared`);
-    }
+    if (isString(actionId) && actionId.length > 0 && hasOwn(actions, actionId)) continue;
+    add(issues, 'REF_UNKNOWN', pathOf('actionMap', logicalId), `action "${String(actionId)}" is not declared`);
   }
   for (const [name, part] of asEntries(parts)) {
     for (const [logicalId, actionId] of asEntries(asObject(part)?.actionOverrides)) {
-      if (isString(actionId) && !hasOwn(actions, actionId)) {
-        add(
-          issues,
-          'REF_UNKNOWN',
-          pathOf(pathOf(pathOf('parts', name), 'actionOverrides'), logicalId),
-          `action "${actionId}" is not declared`,
-        );
-      }
+      if (isString(actionId) && actionId.length > 0 && hasOwn(actions, actionId)) continue;
+      add(
+        issues,
+        'REF_UNKNOWN',
+        pathOf(pathOf(pathOf('parts', name), 'actionOverrides'), logicalId),
+        `action "${String(actionId)}" is not declared`,
+      );
     }
   }
 
