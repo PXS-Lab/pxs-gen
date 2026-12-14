@@ -339,6 +339,35 @@ test('GRID_RECT rejects ragged grids and ragged variants', () => {
   assert.deepEqual(even.issues, []);
 });
 
+test('KEY_UNKNOWN rejects cross-member interrupt fields', () => {
+  assertCode((bundle) => {
+    bundle.actions.attack.canInterrupt = { afterMs: 10 };
+  }, 'KEY_UNKNOWN');
+  assertCode((bundle) => {
+    bundle.actions.attack.interruptibleBy = { targetTags: ['attack'] };
+  }, 'KEY_UNKNOWN');
+  const distinct = validate((bundle) => {
+    bundle.actions.attack.canInterrupt = { targetTags: ['attack'], lowerPriorityOnly: true };
+    bundle.actions.attack.interruptibleBy = { afterMs: 10, tags: ['attack'], higherPriorityOnly: true };
+  });
+  assert.deepEqual(distinct.issues, []);
+});
+
+test('KEYFRAME_SHAPE rejects malformed keyframes', () => {
+  assertCode((bundle) => {
+    bundle.clips.attack.frames = [null];
+  }, 'KEYFRAME_SHAPE');
+  assertCode((bundle) => {
+    bundle.clips.attack.frames = [{ sockets: {} }];
+  }, 'KEYFRAME_SHAPE');
+  assertCode((bundle) => {
+    bundle.clips.attack.frames = [{ durationMs: 100 }];
+  }, 'KEYFRAME_SHAPE');
+  assertCode((bundle) => {
+    bundle.clips.attack.frames = [{ durationMs: 100, sockets: { hand: null } }];
+  }, 'KEYFRAME_SHAPE');
+});
+
 test('KEY_UNKNOWN rejects backend keys on core objects', () => {
   assertCode((bundle) => {
     bundle.rig.anchor = [0, 0];
@@ -430,6 +459,38 @@ test('pxs.matter accepts any JSON value', () => {
 
 test('built-in shape validators reject malformed payloads', () => {
   assert.ok(validateExtensions({ id: 'rig', extensions: { 'pxs.rig2d': { batches: [] } } }, 'rig').length > 0);
+  assert.ok(
+    validateExtensions(
+      { id: 'rig', extensions: { 'pxs.rig2d': { defaultProjection: { cellWidth: 64, cellHeight: 64, groundY: 50, pixelsPerUnit: 64 }, batches: [], facingMirrors: [] } } },
+      'rig',
+    ).length > 0,
+  );
+  assert.ok(
+    validateExtensions(
+      {
+        id: 'rig',
+        extensions: {
+          'pxs.rig2d': {
+            defaultProjection: { cellWidth: 64, cellHeight: 64, groundY: 50, pixelsPerUnit: 64 },
+            batches: [{ id: 'body', slots: ['body'], clipRule: { targetSlot: 'legs', edge: ['top'] } }],
+          },
+        },
+      },
+      'rig',
+    ).length > 0,
+  );
+  assert.ok(
+    validateExtensions({ id: 'palette', extensions: { 'pxs.shading2d': { slotRamps: 'oops' } } }, 'palette').length > 0,
+  );
+  assert.ok(
+    validateExtensions(
+      { id: 'palette', extensions: { 'pxs.shading2d': { defaultOutlineStyle: ['classic_ink'] } } },
+      'palette',
+    ).length > 0,
+  );
+  assert.ok(
+    validateExtensions({ id: 'palette', extensions: { 'pxs.pbr': { defaultShading: ['pbr'] } } }, 'palette').length > 0,
+  );
   assert.ok(
     validateExtensions(
       { id: 'palette', extensions: { 'pxs.shading2d': { defaultOutlineStyle: 'glow' } } },

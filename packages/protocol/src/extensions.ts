@@ -138,7 +138,14 @@ function requireBatches(payload: Json, issues: Issue[], namespace: string): void
       continue;
     }
     const clipRule = asObject(record.clipRule);
-    if (record.clipRule !== undefined && (!clipRule || typeof clipRule.targetSlot !== 'string' || !['top', 'bottom'].includes(String(clipRule.edge)))) {
+    if (
+      record.clipRule !== undefined &&
+      (!clipRule ||
+        typeof clipRule.targetSlot !== 'string' ||
+        clipRule.targetSlot.length === 0 ||
+        typeof clipRule.edge !== 'string' ||
+        !['top', 'bottom'].includes(clipRule.edge))
+    ) {
       issues.push(shapeIssue(namespace, `batches.${index}.clipRule`, 'clipRule requires targetSlot and an edge of top|bottom'));
     }
   }
@@ -151,6 +158,9 @@ const BUILTIN_VALIDATORS: Record<string, ExtensionValidator> = {
     if (!record) return [shapeIssue(ctx.namespace, '', 'pxs.rig2d must be an object')];
     requireProjection(record, issues, ctx.namespace);
     requireBatches(record, issues, ctx.namespace);
+    if (record.facingMirrors !== undefined && !asObject(record.facingMirrors)) {
+      issues.push(shapeIssue(ctx.namespace, 'facingMirrors', 'facingMirrors must be an object'));
+    }
     for (const [direction, mirror] of Object.entries(asObject(record.facingMirrors) ?? {})) {
       if (typeof mirror === 'boolean') continue;
       issues.push(shapeIssue(ctx.namespace, `facingMirrors.${direction}`, 'facingMirrors values must be booleans'));
@@ -164,10 +174,16 @@ const BUILTIN_VALIDATORS: Record<string, ExtensionValidator> = {
     if (record.ink !== undefined && !isRGBA(record.ink)) {
       issues.push(shapeIssue(ctx.namespace, 'ink', 'ink must be an RGBA tuple'));
     }
-    if (record.defaultOutlineStyle !== undefined && !OUTLINE_STYLES.includes(String(record.defaultOutlineStyle))) {
+    if (
+      record.defaultOutlineStyle !== undefined &&
+      (typeof record.defaultOutlineStyle !== 'string' || !OUTLINE_STYLES.includes(record.defaultOutlineStyle))
+    ) {
       issues.push(
         shapeIssue(ctx.namespace, 'defaultOutlineStyle', `defaultOutlineStyle must be one of ${OUTLINE_STYLES.join(', ')}`),
       );
+    }
+    if (record.slotRamps !== undefined && !asObject(record.slotRamps)) {
+      issues.push(shapeIssue(ctx.namespace, 'slotRamps', 'slotRamps must be an object'));
     }
     for (const [slot, ramp] of Object.entries(asObject(record.slotRamps) ?? {})) {
       const tiers = asObject(ramp) ?? {};
@@ -185,7 +201,10 @@ const BUILTIN_VALIDATORS: Record<string, ExtensionValidator> = {
     const record = asObject(payload);
     if (!record) return [shapeIssue(ctx.namespace, '', 'pxs.pbr must be an object')];
     const issues: Issue[] = [];
-    if (record.defaultShading !== undefined && !['flat', 'pbr'].includes(String(record.defaultShading))) {
+    if (
+      record.defaultShading !== undefined &&
+      (typeof record.defaultShading !== 'string' || !['flat', 'pbr'].includes(record.defaultShading))
+    ) {
       issues.push(shapeIssue(ctx.namespace, 'defaultShading', 'defaultShading must be flat or pbr'));
     }
     if (record.silhouetteOutline !== undefined && typeof record.silhouetteOutline !== 'boolean') {
