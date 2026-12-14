@@ -133,9 +133,9 @@ test('importing all package entries resolves zero forbidden URLs', () => {
 });
 
 test('runtime resolve hook reports a forbidden module URL', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pxs-chemistry-'));
+  const dir = mkdtempSync(join(tmpdir(), 'pxs-probe-'));
   try {
-    const forbiddenFile = join(dir, 'forbidden.mjs');
+    const forbiddenFile = join(dir, 'chemistry.mjs');
     writeFileSync(forbiddenFile, 'export const forbidden = true;\n', 'utf8');
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', CHILD_HOOK_PROBE], {
       cwd: REPO_ROOT,
