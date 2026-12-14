@@ -727,6 +727,8 @@ export function migrateLegacyCharacter(input: LegacyCharacterInput): MigrationRe
       symbols,
       grid: [...part.grid],
       noOutline: Boolean(part.noOutline || part.category === 'vfx'),
+      // Invariant: PixelAlchemist renderer.ts:413-415 draws legs overrides
+      // without squareBottomCorners; only base legs/legs_gear square, for parity.
       ...(slot === 'legs' || slot === 'legs_gear' ? { squareBottomCorners: true } : {}),
       ...(Object.keys(variants).length > 0 ? { variants } : {}),
     };
