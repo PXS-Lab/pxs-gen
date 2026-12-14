@@ -83,6 +83,22 @@ test('resolveActionId prefers an equipped part override, then actionMap, then th
   assert.deepEqual(asset, { actionId: 'idle', tier: 'asset_actions', source: 'actions' });
 });
 
+test('prototype-chain names are never resolved as actions, clips or overrides', () => {
+  const bundle = asBundle(() => {});
+  assert.equal(resolveActionId(bundle, 'constructor'), null);
+  assert.equal(resolveActionId(bundle, 'toString'), null);
+  const emptyMaps = asBundle((mutable) => {
+    mutable.actionMap = {};
+    mutable.parts.torso.actionOverrides = {};
+  });
+  assert.equal(resolveActionId(emptyMaps, 'constructor'), null);
+  const constructorClip = asBundle((mutable) => {
+    mutable.actions.attack.clipId = 'constructor';
+  });
+  assert.throws(() => sampleClipState(constructorClip, 'attack', 0), /clip "constructor" is not declared/);
+  assert.throws(() => sampleClipState(bundle, 'constructor', 0), /action "constructor" is not declared/);
+});
+
 test('resolveActionId returns null for an unknown logical id and ignores unequipped parts', () => {
   const bundle = asBundle((bundle) => {
     delete bundle.equipment.weapon;

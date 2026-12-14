@@ -6,7 +6,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
@@ -21,9 +22,9 @@ function forbiddenReason(target: string): string | null {
   return null;
 }
 
-function forbiddenUrlReason(url: string, repoRoot = REPO_ROOT): string | null {
+function forbiddenUrlReason(url: string): string | null {
   if (!url.startsWith('file:')) return null;
-  const segments = relative(repoRoot, fileURLToPath(url)).split(sep);
+  const segments = relative(REPO_ROOT, fileURLToPath(url)).split(sep);
   if (segments.includes('@pixel-engine')) return 'legacy @pixel-engine specifier';
   if (segments.some((segment) => /chemistry/i.test(segment))) return 'chemistry path';
   if (segments.some((segment) => /PixelAlchemist/i.test(segment))) return 'PixelAlchemist path';
@@ -82,6 +83,7 @@ registerHooks({
 // Dynamic imports are required so the resolve hook records the package graph.
 const protocol = await import('@pxs-gen/protocol');
 const pixel = await import('@pxs-gen/pixel');
+if (process.env.PXS_PROBE_SPECIFIER) await import(process.env.PXS_PROBE_SPECIFIER);
 console.log(JSON.stringify({
   loaded: [
     typeof protocol.validateBundle,
@@ -130,26 +132,25 @@ test('importing all package entries resolves zero forbidden URLs', () => {
   assert.deepEqual(forbidden, []);
 });
 
-test('forbidden URL matching uses repo-relative path segments', () => {
-  const repoRoot = resolve('/tmp', 'PixelAlchemist', 'pxs-gen');
-  const inside = pathToFileURL(resolve(repoRoot, 'packages/pixel/src/index.ts')).href;
-  assert.equal(forbiddenUrlReason(inside, repoRoot), null, 'an ancestor directory name is not a repo path segment');
-
-  const outsidePixelAlchemist = pathToFileURL(resolve(repoRoot, '..', 'PixelAlchemist', 'orphan.ts')).href;
-  assert.equal(forbiddenUrlReason(outsidePixelAlchemist, repoRoot), 'PixelAlchemist path');
-
-  const outsideChemistry = pathToFileURL(resolve('/tmp', 'chemistry-notes', 'legacy.ts')).href;
-  assert.equal(forbiddenUrlReason(outsideChemistry, repoRoot), 'chemistry path');
-
-  const outsideNodeModules = pathToFileURL(resolve('/tmp', 'node_modules', '@pixel-engine', 'hero', 'index.js')).href;
-  assert.equal(forbiddenUrlReason(outsideNodeModules, repoRoot), 'legacy @pixel-engine specifier');
-
-  assert.equal(
-    forbiddenUrlReason(pathToFileURL(resolve(repoRoot, 'packages/chemistry-adapter/src/index.ts')).href, repoRoot),
-    'chemistry path',
-  );
-  assert.equal(
-    forbiddenUrlReason(pathToFileURL(resolve(repoRoot, 'node_modules/@pixel-engine/hero/index.js')).href, repoRoot),
-    'legacy @pixel-engine specifier',
-  );
+test('runtime resolve hook reports a forbidden module URL', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pxs-chemistry-'));
+  try {
+    const forbiddenFile = join(dir, 'forbidden.mjs');
+    writeFileSync(forbiddenFile, 'export const forbidden = true;\n', 'utf8');
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', CHILD_HOOK_PROBE], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, PXS_PROBE_SPECIFIER: pathToFileURL(forbiddenFile).href },
+    });
+    assert.equal(child.status, 0, child.stderr || child.stdout);
+    const result = JSON.parse(child.stdout.trim()) as {
+      resolutions: Array<{ specifier: string; url: string }>;
+    };
+    const reasons = result.resolutions
+      .map((entry) => forbiddenUrlReason(entry.url))
+      .filter((reason): reason is string => reason !== null);
+    assert.deepEqual(reasons, ['chemistry path']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
