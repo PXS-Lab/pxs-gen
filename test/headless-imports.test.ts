@@ -11,7 +11,7 @@ import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const PACKAGE_NAMES = ['protocol', 'pixel'] as const; // Layer 2 appends 'migration'.
+const PACKAGE_NAMES = ['protocol', 'pixel', 'migration'] as const;
 
 const DOM_PROBE = `
 const DOM_GLOBALS = [

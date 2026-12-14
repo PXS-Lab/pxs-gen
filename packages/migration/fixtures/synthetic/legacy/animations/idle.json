@@ -1,0 +1,20 @@
+{
+  "id": "idle",
+  "uid": "anim_idle_uid",
+  "name": "Synthetic Idle",
+  "loop": true,
+  "frames": [
+    {
+      "durationMs": 120,
+      "layers": {
+        "torso": { "dx": 1, "dy": -1, "variant": "lean" }
+      }
+    },
+    {
+      "durationMs": 80,
+      "layers": {
+        "torso": { "hidden": true }
+      }
+    }
+  ]
+}

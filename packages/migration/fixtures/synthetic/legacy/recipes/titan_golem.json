@@ -1,0 +1,18 @@
+{
+  "id": "titan_golem",
+  "name": "Synthetic Titan Golem",
+  "paletteId": "pal_synthetic",
+  "rigProfile": "large",
+  "cellWidth": 48,
+  "cellHeight": 48,
+  "groundY": 38,
+  "body": {
+    "head": "head_scout",
+    "torso": "torso_scout",
+    "legs": "legs_scout"
+  },
+  "equipment": {
+    "chest": "chest_scout"
+  },
+  "animations": ["idle", "attack"]
+}
