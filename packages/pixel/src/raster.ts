@@ -112,7 +112,7 @@ export function projectPoint(
   const worldY = pivot[1] + (translate?.[1] ?? 0) * motionScale;
   return {
     px: Math.floor(projection.cellWidth / 2) + Math.round(worldX * projection.pixelsPerUnit),
-    py: projection.groundY - Math.round(worldY * projection.pixelsPerUnit),
+    py: Math.floor(projection.groundY) - Math.round(worldY * projection.pixelsPerUnit),
   };
 }
 

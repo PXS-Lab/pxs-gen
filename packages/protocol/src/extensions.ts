@@ -120,9 +120,15 @@ function requireProjection(payload: Json, issues: Issue[], namespace: string): v
     issues.push(shapeIssue(namespace, 'defaultProjection', 'pxs.rig2d requires defaultProjection'));
     return;
   }
-  for (const field of ['cellWidth', 'cellHeight', 'groundY', 'pixelsPerUnit']) {
-    if (typeof projection[field] === 'number') continue;
-    issues.push(shapeIssue(namespace, `defaultProjection.${field}`, `${field} must be a number`));
+  for (const field of ['cellWidth', 'cellHeight', 'groundY', 'pixelsPerUnit'] as const) {
+    const value = projection[field];
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      issues.push(shapeIssue(namespace, `defaultProjection.${field}`, `${field} must be a finite number`));
+      continue;
+    }
+    if (['cellWidth', 'cellHeight', 'groundY'].includes(field) && !Number.isInteger(value)) {
+      issues.push(shapeIssue(namespace, `defaultProjection.${field}`, `${field} must be an integer`));
+    }
   }
 }
 
