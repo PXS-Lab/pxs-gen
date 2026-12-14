@@ -32,67 +32,185 @@ const FORBIDDEN_KEYS = [
   'flipX',
 ];
 
-function baseBundle(): Json {
+/** Every core object the validator closes against unknown keys, fully populated. */
+const CORE_OBJECT_PATHS = [
+  '',
+  'rig',
+  'rig.facing',
+  'rig.facing.fallbackMap.w',
+  'rig.sockets.root',
+  'rig.slots.body',
+  'palette',
+  'palette.slots.armor',
+  'parts.torso',
+  'parts.torso.visibility',
+  'parts.torso.asymmetric',
+  'parts.torso.slotColorOverrides.special',
+  'actions.idle',
+  'actions.idle.clipRules.0',
+  'actions.idle.phases.0',
+  'actions.idle.events.0',
+  'actions.idle.volumes.0',
+  'actions.idle.volumes.0.shape',
+  'actions.idle.combo',
+  'actions.idle.combo.branches.0',
+  'actions.idle.canInterrupt',
+  'actions.idle.interruptibleBy',
+  'clips.idle',
+  'clips.idle.frames.0',
+  'clips.idle.frames.0.sockets.hand',
+  'clips.idle.facingClips.e.0',
+  'clips.idle.facingClips.e.0.sockets.hand',
+];
+
+function coreFixture(): Json {
   return {
     schemaVersion: SCHEMA_VERSION,
     id: 'boundary.hero',
     rig: {
       id: 'humanoid.standard',
       referenceHeight: 1,
-      facing: { mode: '4dir', canonicalDirection: 'e' },
-      sockets: { root: { pivot: [0, 0, 0] } },
-      slots: { body: { socket: 'root', group: 'body' } },
+      motionScale: 1,
+      facing: { mode: '4dir', canonicalDirection: 'e', fallbackMap: { w: { source: 'e' } } },
+      sockets: {
+        root: { pivot: [0, 0, 0] },
+        hand: { parent: 'root', pivot: [0.2, 0.4, 0] },
+      },
+      slots: {
+        body: { socket: 'root', group: 'body', required: true },
+        weapon: { socket: 'hand', group: 'gear', actionOverridePriority: 10 },
+      },
     },
-    palette: { id: 'hero', name: 'Hero', slots: { armor: { baseColor: [80, 120, 200, 255] } } },
-    parts: { torso: { id: 'torso', name: 'Torso', slot: 'body', representations: {} } },
-    actions: { idle: { id: 'idle', priority: 0, loop: true, clipId: 'idle' } },
-    clips: { idle: { id: 'idle', loop: true, frames: [{ durationMs: 100, sockets: {} }] } },
-    equipment: { body: 'torso' },
+    palette: {
+      id: 'hero',
+      uid: 'palette-hero',
+      name: 'Hero',
+      slots: { armor: { baseColor: [80, 120, 200, 255], tags: ['metal'] } },
+    },
+    parts: {
+      torso: {
+        id: 'torso',
+        uid: 'part-torso',
+        name: 'Torso',
+        slot: 'body',
+        tags: ['body'],
+        hidesSlots: [],
+        visibility: {
+          whenActionTags: ['idle'],
+          poseIn: ['default'],
+          poseNotIn: ['strike'],
+          hideWhenEquipmentHidden: false,
+        },
+        asymmetric: { mirrorPolicy: 'mirror' },
+        actionOverrides: {},
+        slotColorOverrides: { special: { baseColor: [1, 2, 3, 255] } },
+        representations: {
+          'pxs-2d': {
+            anchor: [0, 0],
+            grid: ['A'],
+            symbols: { A: { kind: 'color', slot: 'armor', shade: 2 } },
+          },
+        },
+      },
+      blade: { id: 'blade', name: 'Blade', slot: 'weapon', tags: ['weapon'], representations: {} },
+    },
+    actions: {
+      idle: {
+        id: 'idle',
+        name: 'Idle',
+        tags: ['idle'],
+        priority: 0,
+        loop: true,
+        durationMs: 100,
+        maxDurationMs: 200,
+        canInterrupt: { targetTags: ['idle'], lowerPriorityOnly: true },
+        interruptibleBy: { afterMs: 0, tags: ['idle'], higherPriorityOnly: false },
+        clipId: 'idle',
+        clipRules: [{ whenPartTags: ['weapon'], whenFacing: 'e', clipId: 'idle' }],
+        phases: [{ name: 'windup', startMs: 0, endMs: 50 }],
+        events: [{ id: 'ev', atMs: 10, type: 'sound', payload: {} }],
+        volumes: [
+          {
+            id: 'hit',
+            kind: 'hitbox',
+            startMs: 0,
+            endMs: 50,
+            socket: 'hand',
+            shape: { type: 'box', center: [0, 0, 0], size: [1, 1, 1] },
+          },
+        ],
+        combo: { windowStartMs: 0, windowEndMs: 100, branches: [{ inputTag: 'idle', nextActionId: 'idle' }] },
+        extensions: {},
+      },
+    },
+    clips: {
+      idle: {
+        id: 'idle',
+        uid: 'clip-idle',
+        name: 'Idle',
+        loop: true,
+        frames: [
+          {
+            durationMs: 100,
+            sockets: {
+              hand: {
+                translate: [0, 0, 0],
+                rotate: [0, 0, 0],
+                scale: [1, 1, 1],
+                pose: 'default',
+                partOverride: null,
+                hidden: false,
+                easing: 'step',
+              },
+            },
+          },
+        ],
+        facingClips: { e: [{ durationMs: 100, sockets: { hand: { pose: 'default' } } }] },
+        extensions: {},
+      },
+    },
+    equipment: { body: 'torso', weapon: 'blade' },
+    actionMap: { idle_action: 'idle' },
   };
 }
 
-function validate(edit: (bundle: Json) => void): ValidationResult {
-  const bundle = baseBundle();
-  edit(bundle);
+function objectAt(root: Json, path: string): Json {
+  let current: Json = root;
+  if (path === '') return current;
+  for (const segment of path.split('.')) {
+    const next = current[segment];
+    assert.ok(next && typeof next === 'object', `${path} resolves to an object`);
+    current = next as Json;
+  }
+  return current;
+}
+
+function validate(bundle: Json): ValidationResult {
   return validateBundle(bundle as unknown as CharacterBundle);
 }
 
-test('backend payloads are accepted only under extensions', () => {
-  const extended = validate((bundle) => {
-    bundle.rig.extensions = { 'pxs.rig2d': { cells: [], batches: [] } };
-    bundle.palette.extensions = { 'pxs.shading2d': { outline: 'ink' } };
-  });
-  assert.equal(extended.ok, true, 'backend payloads under extensions are not core fields');
+test('every fully populated core object rejects all forbidden keys', () => {
+  const baseline = validate(coreFixture());
+  assert.deepEqual(baseline.issues, [], 'the comprehensive fixture is valid before injection');
 
-  for (const key of FORBIDDEN_KEYS) {
-    const leaked = validate((bundle) => {
-      bundle.parts.torso[key] = 1;
-    });
-    assert.equal(leaked.ok, false, `${key} on a core part is rejected`);
-    assert.ok(
-      leaked.issues.some((issue) => issue.code === 'KEY_UNKNOWN' && issue.path === `parts.torso.${key}`),
-      `${key} reports KEY_UNKNOWN at parts.torso.${key}`,
-    );
+  for (const path of CORE_OBJECT_PATHS) {
+    for (const key of FORBIDDEN_KEYS) {
+      const bundle = coreFixture();
+      objectAt(bundle, path)[key] = 1;
+      const expectedPath = path === '' ? key : `${path}.${key}`;
+      const result = validate(bundle);
+      assert.ok(
+        result.issues.some((issue) => issue.code === 'KEY_UNKNOWN' && issue.path === expectedPath),
+        `${expectedPath} is rejected as KEY_UNKNOWN`,
+      );
+    }
   }
 });
 
-test('nested backend keys are rejected outside extensions', () => {
-  const rigLeak = validate((bundle) => {
-    bundle.rig.batches = [];
-  });
-  assert.ok(rigLeak.issues.some((issue) => issue.code === 'KEY_UNKNOWN' && issue.path === 'rig.batches'));
-
-  const paletteLeak = validate((bundle) => {
-    bundle.palette.slotRamps = {};
-  });
-  assert.ok(paletteLeak.issues.some((issue) => issue.code === 'KEY_UNKNOWN' && issue.path === 'palette.slotRamps'));
-
-  const clipLeak = validate((bundle) => {
-    bundle.clips.idle.frames[0].sockets.root = { mirror2D: true };
-  });
-  assert.ok(
-    clipLeak.issues.some(
-      (issue) => issue.code === 'KEY_UNKNOWN' && issue.path === 'clips.idle.frames.0.sockets.root.mirror2D',
-    ),
-  );
+test('backend payloads are accepted only under extensions', () => {
+  const bundle = coreFixture();
+  bundle.rig.extensions = { 'pxs.rig2d': { batches: [] } };
+  bundle.palette.extensions = { 'pxs.shading2d': { outline: 'ink' } };
+  const result = validate(bundle);
+  assert.equal(result.ok, true, 'backend payloads under extensions are not core fields');
 });
