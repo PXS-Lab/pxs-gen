@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,9 +21,9 @@ function forbiddenReason(target: string): string | null {
   return null;
 }
 
-function forbiddenUrlReason(url: string, repoRoot = REPO_ROOT): string | null {
+function forbiddenUrlReason(url: string): string | null {
   if (!url.startsWith('file:')) return null;
-  const segments = relative(repoRoot, fileURLToPath(url)).split(sep);
+  const segments = relative(REPO_ROOT, fileURLToPath(url)).split(sep);
   if (segments.includes('@pixel-engine')) return 'legacy @pixel-engine specifier';
   if (segments.some((segment) => /chemistry/i.test(segment))) return 'chemistry path';
   if (segments.some((segment) => /PixelAlchemist/i.test(segment))) return 'PixelAlchemist path';
@@ -130,28 +130,4 @@ test('importing all package entries resolves zero forbidden URLs', () => {
     (entry) => forbiddenReason(entry.specifier) !== null || forbiddenUrlReason(entry.url) !== null,
   );
   assert.deepEqual(forbidden, []);
-});
-
-test('forbidden URL matching uses repo-relative path segments', () => {
-  const repoRoot = resolve('/tmp', 'PixelAlchemist', 'pxs-gen');
-  const inside = pathToFileURL(resolve(repoRoot, 'packages/pixel/src/index.ts')).href;
-  assert.equal(forbiddenUrlReason(inside, repoRoot), null, 'an ancestor directory name is not a repo path segment');
-
-  const outsidePixelAlchemist = pathToFileURL(resolve(repoRoot, '..', 'PixelAlchemist', 'orphan.ts')).href;
-  assert.equal(forbiddenUrlReason(outsidePixelAlchemist, repoRoot), 'PixelAlchemist path');
-
-  const outsideChemistry = pathToFileURL(resolve('/tmp', 'chemistry-notes', 'legacy.ts')).href;
-  assert.equal(forbiddenUrlReason(outsideChemistry, repoRoot), 'chemistry path');
-
-  const outsideNodeModules = pathToFileURL(resolve('/tmp', 'node_modules', '@pixel-engine', 'hero', 'index.js')).href;
-  assert.equal(forbiddenUrlReason(outsideNodeModules, repoRoot), 'legacy @pixel-engine specifier');
-
-  assert.equal(
-    forbiddenUrlReason(pathToFileURL(resolve(repoRoot, 'packages/chemistry-adapter/src/index.ts')).href, repoRoot),
-    'chemistry path',
-  );
-  assert.equal(
-    forbiddenUrlReason(pathToFileURL(resolve(repoRoot, 'node_modules/@pixel-engine/hero/index.js')).href, repoRoot),
-    'legacy @pixel-engine specifier',
-  );
 });

@@ -719,6 +719,8 @@ test('legs_override parts keep legacy unsquared corners while base legs stay squ
   const { bundle } = migrateLegacyCharacter(input);
   const alt = bundle.parts.legs_alt_corners.representations['pxs-2d'] as Pxs2DRepresentation;
   const base = bundle.parts.legs_base_corners.representations['pxs-2d'] as Pxs2DRepresentation;
+  // Matching invariant: PixelAlchemist renderer.ts:413-415 leaves legs
+  // overrides unsquared; only base legs carry squareBottomCorners.
   assert.equal(alt.squareBottomCorners, undefined);
   assert.equal(base.squareBottomCorners, true);
   const frame = compilePixelCharacter(bundle).frames.idle[0];
