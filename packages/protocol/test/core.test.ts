@@ -519,6 +519,33 @@ test('KEYFRAME_SHAPE rejects malformed socket transform channels', () => {
   assert.deepEqual(valid.issues, []);
 });
 
+test('VISIBILITY_SHAPE rejects malformed visibility predicates', () => {
+  assertCode((bundle) => {
+    bundle.parts.torso.visibility = [];
+  }, 'VISIBILITY_SHAPE');
+  assertCode((bundle) => {
+    bundle.parts.torso.visibility = { whenActionTags: 'attack' };
+  }, 'VISIBILITY_SHAPE');
+  assertCode((bundle) => {
+    bundle.parts.torso.visibility = { poseIn: [1] };
+  }, 'VISIBILITY_SHAPE');
+  assertCode((bundle) => {
+    bundle.parts.torso.visibility = { poseNotIn: 'strike' };
+  }, 'VISIBILITY_SHAPE');
+  assertCode((bundle) => {
+    bundle.parts.torso.visibility = { hideWhenEquipmentHidden: 'yes' };
+  }, 'VISIBILITY_SHAPE');
+  const valid = validate((bundle) => {
+    bundle.parts.torso.visibility = {
+      whenActionTags: ['attack'],
+      poseIn: ['strike'],
+      poseNotIn: ['default'],
+      hideWhenEquipmentHidden: true,
+    };
+  });
+  assert.deepEqual(valid.issues, []);
+});
+
 test('KEY_UNKNOWN rejects backend keys on core objects', () => {
   assertCode((bundle) => {
     bundle.rig.anchor = [0, 0];

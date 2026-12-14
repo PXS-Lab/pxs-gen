@@ -176,6 +176,24 @@ function checkGridRect(value: unknown, path: string, issues: Issue[]): void {
 const isFiniteVec3 = (value: unknown): boolean =>
   Array.isArray(value) && value.length === 3 && value.every((entry) => typeof entry === 'number' && Number.isFinite(entry));
 
+function checkVisibility(value: unknown, path: string, issues: Issue[]): void {
+  if (value === undefined) return;
+  const predicate = asObject(value);
+  if (!predicate) {
+    add(issues, 'VISIBILITY_SHAPE', path, 'visibility must be an object');
+    return;
+  }
+  checkFields(predicate, VISIBILITY_FIELDS, path, issues);
+  for (const field of ['whenActionTags', 'poseIn', 'poseNotIn'] as const) {
+    const tags = predicate[field];
+    if (tags === undefined || (Array.isArray(tags) && tags.every(isString))) continue;
+    add(issues, 'VISIBILITY_SHAPE', pathOf(path, field), `${field} must be a string array`);
+  }
+  if (predicate.hideWhenEquipmentHidden !== undefined && typeof predicate.hideWhenEquipmentHidden !== 'boolean') {
+    add(issues, 'VISIBILITY_SHAPE', pathOf(path, 'hideWhenEquipmentHidden'), 'hideWhenEquipmentHidden must be a boolean');
+  }
+}
+
 function checkTransforms(frame: unknown, path: string, issues: Issue[]): void {
   const keyframe = asObject(frame);
   if (!keyframe) {
@@ -309,7 +327,7 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
   for (const [name, part] of asEntries(parts)) {
     const partPath = pathOf('parts', name);
     checkFields(part, PART_FIELDS, partPath, issues);
-    checkFields(asObject(part)?.visibility, VISIBILITY_FIELDS, pathOf(partPath, 'visibility'), issues);
+    checkVisibility(asObject(part)?.visibility, pathOf(partPath, 'visibility'), issues);
     checkFields(asObject(part)?.asymmetric, ASYMMETRIC_FIELDS, pathOf(partPath, 'asymmetric'), issues);
     for (const [slot, override] of asEntries(asObject(part)?.slotColorOverrides)) {
       checkFields(override, MATERIAL_FIELDS, pathOf(pathOf(partPath, 'slotColorOverrides'), slot), issues);
