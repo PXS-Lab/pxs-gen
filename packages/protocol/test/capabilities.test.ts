@@ -147,6 +147,20 @@ test('a supported cross-media bundle passes with no issues', () => {
   assert.equal(result.ok, true);
 });
 
+test('CAP_MISSING_REPRESENTATION rejects null representations and unknown equipped parts', () => {
+  const nullRepresentation = check((bundle) => {
+    bundle.parts.torso.representations['pxs-2d'] = null;
+  }, 'classic_ink');
+  assert.equal(nullRepresentation.ok, false);
+  assert.equal(count(nullRepresentation, 'CAP_MISSING_REPRESENTATION'), 1);
+
+  const unknownPart = check((bundle) => {
+    bundle.equipment.body = 'ghost';
+  }, 'classic_ink');
+  assert.equal(unknownPart.ok, false);
+  assert.equal(count(unknownPart, 'CAP_MISSING_REPRESENTATION'), 1);
+});
+
 test('validateCapabilities returns error issues for a malformed direct bundle', () => {
   for (const field of ['rig', 'palette', 'parts', 'actions', 'clips', 'equipment']) {
     const bundle = baseBundle();
