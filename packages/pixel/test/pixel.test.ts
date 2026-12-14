@@ -652,6 +652,16 @@ test('compilation refuses bundles that fail validation or capability checks', ()
       error instanceof PixelCompileError && error.issues.some((issue) => issue.code === 'CLIP_SHAPE'),
     'a clip without frames is refused instead of throwing a raw TypeError',
   );
+
+  const malformedVisibility = bundle((value) => {
+    value.parts.torso.visibility = { whenActionTags: 'attack' };
+  });
+  assert.throws(
+    () => compilePixelCharacter(malformedVisibility),
+    (error: unknown) =>
+      error instanceof PixelCompileError && error.issues.some((issue) => issue.code === 'VISIBILITY_SHAPE'),
+    'a malformed visibility predicate is refused instead of throwing a raw TypeError',
+  );
 });
 
 test('clip rules select part-tag clips without a facing option', () => {
