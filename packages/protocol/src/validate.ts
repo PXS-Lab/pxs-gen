@@ -145,11 +145,23 @@ function checkId(value: unknown, path: string, issues: Issue[]): void {
   add(issues, 'ID_SYNTAX', path, `"${String(value)}" does not match ${String(ID_RE)}`);
 }
 
+function requireObject(value: unknown, path: string, issues: Issue[]): Json | undefined {
+  const object = asObject(value);
+  if (!object) add(issues, 'KEY_UNKNOWN', path, `${path} must be an object`);
+  return object;
+}
+
 /** Ragged rows are errors and are never padded. */
 function checkGridRect(value: unknown, path: string, issues: Issue[]): void {
   if (!Array.isArray(value)) return;
-  const rows = value.filter(isString);
-  if (rows.length !== value.length) return;
+  const rows: string[] = [];
+  for (const row of value) {
+    if (!isString(row)) {
+      add(issues, 'GRID_RECT', path, 'grid rows must be strings');
+      return;
+    }
+    rows.push(row);
+  }
   const width = rows[0]?.length ?? 0;
   for (const row of rows) {
     if (row.length === width) continue;
@@ -183,16 +195,16 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     return { ok: false, issues };
   }
 
-  const rig = asObject(root.rig);
-  const palette = asObject(root.palette);
-  const parts = asObject(root.parts) ?? {};
-  const actions = asObject(root.actions) ?? {};
-  const clips = asObject(root.clips) ?? {};
-  const equipment = asObject(root.equipment) ?? {};
+  const rig = requireObject(root.rig, 'rig', issues);
+  const palette = requireObject(root.palette, 'palette', issues);
+  const parts = requireObject(root.parts, 'parts', issues) ?? {};
+  const actions = requireObject(root.actions, 'actions', issues) ?? {};
+  const clips = requireObject(root.clips, 'clips', issues) ?? {};
+  const equipment = requireObject(root.equipment, 'equipment', issues) ?? {};
   const actionMap = asObject(root.actionMap) ?? {};
-  const sockets = asObject(rig?.sockets) ?? {};
-  const slots = asObject(rig?.slots) ?? {};
-  const paletteSlots = asObject(palette?.slots) ?? {};
+  const sockets = rig ? requireObject(rig.sockets, 'rig.sockets', issues) ?? {} : {};
+  const slots = rig ? requireObject(rig.slots, 'rig.slots', issues) ?? {} : {};
+  const paletteSlots = palette ? requireObject(palette.slots, 'palette.slots', issues) ?? {} : {};
   const facing = asObject(rig?.facing);
 
   // SCHEMA_VERSION

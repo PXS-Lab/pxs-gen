@@ -55,8 +55,20 @@ export const RENDER_STYLES: readonly RenderStyleDescriptor[] = Object.freeze([
   { id: 'pbr', supportedBackends: ['vox-3d'], requiredExtensionNamespaces: ['pxs.pbr'] },
 ]);
 
+type Json = Record<string, unknown>;
+
+const asObject = (value: unknown): Json | undefined =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Json) : undefined;
+
 const add = (issues: Issue[], code: string, path: string, message: string): void => {
   issues.push({ code, severity: 'error', path, message });
+};
+
+const requireObject = (value: unknown, path: string, issues: Issue[]): Json => {
+  const object = asObject(value);
+  if (object) return object;
+  add(issues, 'CAP_MALFORMED_BUNDLE', path, `${path} must be an object`);
+  return {};
 };
 
 const isZero = (value: unknown): boolean => !Array.isArray(value) || value.every((entry) => entry === 0);
@@ -64,7 +76,7 @@ const isZero = (value: unknown): boolean => !Array.isArray(value) || value.every
 const isUnit = (value: unknown): boolean => !Array.isArray(value) || value.every((entry) => entry === 1);
 
 /** Channels a single frame transform actually uses; untouched fields cost nothing. */
-function usedChannels(transform: SocketChannelTransform): ChannelId[] {
+function usedChannels(transform: Json): ChannelId[] {
   const channels: ChannelId[] = [];
   const translate = transform.translate;
   if (Array.isArray(translate)) {
@@ -80,15 +92,17 @@ function usedChannels(transform: SocketChannelTransform): ChannelId[] {
 }
 
 function checkClipChannels(
-  frames: readonly unknown[] | undefined,
+  frames: unknown,
   base: string,
   supported: ReadonlySet<ChannelId>,
   issues: Issue[],
 ): void {
   for (const [index, frame] of (Array.isArray(frames) ? frames : []).entries()) {
-    const sockets = (frame as { sockets?: Record<string, SocketChannelTransform> } | undefined)?.sockets;
+    const sockets = asObject(asObject(frame)?.sockets);
     for (const [socket, transform] of Object.entries(sockets ?? {})) {
-      for (const channel of usedChannels(transform)) {
+      const record = asObject(transform);
+      if (!record) continue;
+      for (const channel of usedChannels(record)) {
         if (supported.has(channel)) continue;
         add(
           issues,
@@ -108,47 +122,76 @@ export function validateCapabilities(
   mode: ValidationMode = 'lenient',
 ): ValidationResult {
   const issues: Issue[] = [];
+  const root = asObject(bundle);
+  if (!root) {
+    add(issues, 'CAP_MALFORMED_BUNDLE', '', 'bundle must be an object');
+    return { ok: false, issues };
+  }
 
   if (!style.supportedBackends.includes(backend)) {
     add(issues, 'CAP_STYLE_BACKEND', 'style', `style "${style.id}" does not target backend "${String(backend)}"`);
   }
 
-  for (const [slot, partId] of Object.entries(bundle.equipment)) {
-    const part = bundle.parts[partId];
-    if (!part || part.representations?.[backend] !== undefined) continue;
+  const rig = requireObject(root.rig, 'rig', issues);
+  const palette = requireObject(root.palette, 'palette', issues);
+  const parts = requireObject(root.parts, 'parts', issues);
+  const actions = requireObject(root.actions, 'actions', issues);
+  const clips = requireObject(root.clips, 'clips', issues);
+  const equipment = requireObject(root.equipment, 'equipment', issues);
+
+  for (const [slot, partId] of Object.entries(equipment)) {
+    const part = asObject(parts[String(partId)]);
+    if (!part || asObject(part.representations)?.[backend] !== undefined) continue;
     add(
       issues,
       'CAP_MISSING_REPRESENTATION',
-      `parts.${partId}.representations["${String(backend)}"]`,
-      `part "${partId}" equipped at slot "${slot}" has no "${String(backend)}" representation`,
+      `parts.${String(partId)}.representations["${String(backend)}"]`,
+      `part "${String(partId)}" equipped at slot "${slot}" has no "${String(backend)}" representation`,
     );
   }
 
   const capability = BACKEND_CAPABILITIES[backend as 'pxs-2d' | 'vox-3d'];
   const supported = new Set<ChannelId>(capability?.supportedChannels ?? []);
-  for (const [clipId, clip] of Object.entries(bundle.clips)) {
+  for (const [clipId, clip] of Object.entries(clips)) {
+    const record = asObject(clip);
+    if (!record) continue;
     const base = `clips.${clipId}`;
-    checkClipChannels(clip.frames, `${base}.frames`, supported, issues);
-    for (const [direction, frames] of Object.entries(clip.facingClips ?? {})) {
+    checkClipChannels(record.frames, `${base}.frames`, supported, issues);
+    for (const [direction, frames] of Object.entries(asObject(record.facingClips) ?? {})) {
       checkClipChannels(frames, `${base}.facingClips.${direction}`, supported, issues);
     }
   }
 
-  const hosts: Array<[ExtensionHost, Array<{ id: string; extensions?: Record<string, unknown> }>]> = [
-    ['rig', [bundle.rig]],
-    ['palette', [bundle.palette]],
-    ['part', Object.values(bundle.parts)],
-    ['action', Object.values(bundle.actions)],
-    ['clip', Object.values(bundle.clips)],
+  const hosts: Array<[ExtensionHost, unknown[]]> = [
+    ['rig', [root.rig]],
+    ['palette', [root.palette]],
+    ['part', Object.values(parts)],
+    ['action', Object.values(actions)],
+    ['clip', Object.values(clips)],
   ];
   // A required extension must be present and shape-valid on some host.
   const valid = new Set<string>();
   for (const [kind, records] of hosts) {
-    for (const host of records) {
-      const found = validateExtensions(host, kind, mode);
+    for (const value of records) {
+      const host = asObject(value);
+      if (!host) continue;
+      const extensions = asObject(host.extensions) as Record<string, unknown> | undefined;
+      const found = validateExtensions(
+        { id: typeof host.id === 'string' ? host.id : '', extensions },
+        kind,
+        mode,
+      );
       issues.push(...found);
-      for (const namespace of Object.keys(host.extensions ?? {})) {
-        if (!found.some((issue) => issue.severity === 'error' && issue.path.startsWith(namespace))) valid.add(namespace);
+      for (const namespace of Object.keys(extensions ?? {})) {
+        if (
+          !found.some(
+            (issue) =>
+              issue.severity === 'error' &&
+              (issue.path === namespace || issue.path.startsWith(namespace + '.')),
+          )
+        ) {
+          valid.add(namespace);
+        }
       }
     }
   }
