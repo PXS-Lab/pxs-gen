@@ -173,6 +173,9 @@ function checkGridRect(value: unknown, path: string, issues: Issue[]): void {
   }
 }
 
+const isFiniteVec3 = (value: unknown): boolean =>
+  Array.isArray(value) && value.length === 3 && value.every((entry) => typeof entry === 'number' && Number.isFinite(entry));
+
 function checkTransforms(frame: unknown, path: string, issues: Issue[]): void {
   const keyframe = asObject(frame);
   if (!keyframe) {
@@ -180,8 +183,8 @@ function checkTransforms(frame: unknown, path: string, issues: Issue[]): void {
     return;
   }
   checkFields(keyframe, KEYFRAME_FIELDS, path, issues);
-  if (typeof keyframe.durationMs !== 'number') {
-    add(issues, 'KEYFRAME_SHAPE', pathOf(path, 'durationMs'), 'keyframe durationMs must be a number');
+  if (typeof keyframe.durationMs !== 'number' || !Number.isFinite(keyframe.durationMs) || keyframe.durationMs <= 0) {
+    add(issues, 'KEYFRAME_SHAPE', pathOf(path, 'durationMs'), 'keyframe durationMs must be a positive finite number');
   }
   const sockets = asObject(keyframe.sockets);
   if (!sockets) {
@@ -196,6 +199,24 @@ function checkTransforms(frame: unknown, path: string, issues: Issue[]): void {
       continue;
     }
     checkFields(record, TRANSFORM_FIELDS, transformPath, issues);
+    for (const channel of ['translate', 'rotate', 'scale'] as const) {
+      if (record[channel] === undefined || isFiniteVec3(record[channel])) continue;
+      add(
+        issues,
+        'KEYFRAME_SHAPE',
+        pathOf(transformPath, channel),
+        `${channel} must be a Vec3 of finite numbers`,
+      );
+    }
+    if (record.pose !== undefined && !isString(record.pose)) {
+      add(issues, 'KEYFRAME_SHAPE', pathOf(transformPath, 'pose'), 'pose must be a string');
+    }
+    if (record.partOverride !== undefined && record.partOverride !== null && !isString(record.partOverride)) {
+      add(issues, 'KEYFRAME_SHAPE', pathOf(transformPath, 'partOverride'), 'partOverride must be a string or null');
+    }
+    if (record.hidden !== undefined && typeof record.hidden !== 'boolean') {
+      add(issues, 'KEYFRAME_SHAPE', pathOf(transformPath, 'hidden'), 'hidden must be a boolean');
+    }
     const easing = record.easing;
     if (easing !== undefined && easing !== 'step') {
       add(issues, 'EASING_UNSUPPORTED', pathOf(transformPath, 'easing'), `easing "${String(easing)}" is not supported`);

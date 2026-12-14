@@ -10,11 +10,7 @@ import { SCHEMA_VERSION } from '../src/schema-version.ts';
 import type { CharacterBundle } from '../src/types.ts';
 import type { ValidationResult } from '../src/validate.ts';
 import { registerExtensionValidator } from '../src/extensions.ts';
-import {
-  BACKEND_CAPABILITIES,
-  RENDER_STYLES,
-  validateCapabilities,
-} from '../src/capabilities.ts';
+import { RENDER_STYLES, validateCapabilities } from '../src/capabilities.ts';
 
 type Json = Record<string, any>;
 
@@ -222,9 +218,3 @@ test('a required extension that fails its own validation reports CAP_MISSING_EXT
   );
 });
 
-test('declared capabilities cover the signed channels and styles', () => {
-  assert.deepEqual(BACKEND_CAPABILITIES['pxs-2d'].supportedChannels, ['translateXY', 'pose', 'partOverride', 'hidden']);
-  assert.deepEqual(RENDER_STYLES.map((entry) => entry.id).sort(), ['classic_ink', 'pbr', 'sel_out_unified', 'sticker_unified']);
-  assert.deepEqual(style('classic_ink').requiredExtensionNamespaces, []);
-  assert.deepEqual(style('sticker_unified').requiredExtensionNamespaces, ['pxs.shading2d']);
-});

@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { validateBundle } from '../src/validate.ts';
+import { SCHEMA_VERSION } from '../src/schema-version.ts';
 
 /**
  * The forbidden-key list is signed in specs/slice-a.md § Core and 2D boundary.
@@ -159,36 +161,49 @@ test('no core type declares a backend-specific key, nested signatures included',
   assert.deepEqual(hits, []);
 });
 
-test('extension payload types keep the backend keys out of core', () => {
-  const rig2d = propertyNames(declaredType('extensions.ts', 'PxsRig2DExtension'));
-  assert.ok(rig2d.includes('batches'));
-  assert.ok(rig2d.includes('defaultProjection'));
-  assert.ok(rig2d.includes('facingMirrors'));
-  const shading2d = propertyNames(declaredType('extensions.ts', 'PxsShading2DExtension'));
-  assert.ok(shading2d.includes('defaultOutlineStyle'));
-  assert.ok(shading2d.includes('slotRamps'));
-});
+test('extension payloads stay outside the core bundle shape', () => {
+  const result = validateBundle({
+    schemaVersion: SCHEMA_VERSION,
+    id: 'boundary.hero',
+    rig: {
+      id: 'humanoid.standard',
+      referenceHeight: 1,
+      facing: { mode: '4dir', canonicalDirection: 'e' },
+      sockets: { root: { pivot: [0, 0, 0] } },
+      slots: { body: { socket: 'root', group: 'body', required: true } },
+      extensions: { 'pxs.rig2d': { cells: [] } },
+    },
+    palette: {
+      id: 'hero',
+      name: 'Hero',
+      slots: { armor: { baseColor: [80, 120, 200, 255] } },
+      extensions: { 'pxs.shading2d': { outline: 'ink' } },
+    },
+    parts: {
+      torso: { id: 'torso', name: 'Torso', slot: 'body', representations: { 'pxs-2d': { grid: ['A'] } } },
+    },
+    actions: { idle: { id: 'idle', priority: 0, loop: true, clipId: 'idle' } },
+    clips: { idle: { id: 'idle', loop: true, frames: [{ durationMs: 100, sockets: {} }] } },
+    equipment: { body: 'torso' },
+  } as never);
+  assert.equal(result.ok, true, 'backend payloads under extensions are not core fields');
 
-test('core modules import nothing but their sibling modules', () => {
-  for (const file of ['types.ts', 'schema-version.ts', 'validate.ts', 'extensions.ts']) {
-    const source = ts.createSourceFile(file, readFileSync(SRC_DIR + file, 'utf8'), ts.ScriptTarget.ES2023, true);
-    for (const statement of source.statements) {
-      if ((ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) && statement.moduleSpecifier) {
-        assert.ok(ts.isStringLiteral(statement.moduleSpecifier), `${file} has a computed module specifier`);
-        const specifier = statement.moduleSpecifier.text;
-        assert.match(specifier, /^\.\/[\w.-]+\.ts$/, `${file} imports ${specifier}`);
-        assert.doesNotMatch(specifier, /pixel|dom|@pixel-engine/i, `${file} imports ${specifier}`);
-      }
-    }
-  }
-});
-
-test('core modules touch no DOM global and the tsconfig lib excludes DOM', () => {
-  for (const file of ['types.ts', 'schema-version.ts', 'validate.ts', 'extensions.ts']) {
-    const text = readFileSync(SRC_DIR + file, 'utf8');
-    assert.doesNotMatch(text, /\b(window|document|navigator|HTMLElement|CanvasRenderingContext2D)\b/, file);
-  }
-  const base = JSON.parse(readFileSync(fileURLToPath(new URL('../../../tsconfig.base.json', import.meta.url)), 'utf8'));
-  assert.ok(Array.isArray(base.compilerOptions.lib), 'tsconfig.base.json must pin lib');
-  for (const lib of base.compilerOptions.lib) assert.doesNotMatch(lib, /dom/i);
+  const leaked = validateBundle({
+    schemaVersion: SCHEMA_VERSION,
+    id: 'boundary.hero',
+    rig: {
+      id: 'humanoid.standard',
+      referenceHeight: 1,
+      facing: { mode: '4dir', canonicalDirection: 'e' },
+      sockets: { root: { pivot: [0, 0, 0] } },
+      slots: { body: { socket: 'root', group: 'body' } },
+    },
+    palette: { id: 'hero', name: 'Hero', slots: {} },
+    parts: { torso: { id: 'torso', name: 'Torso', slot: 'body', grid: ['A'], representations: {} } },
+    actions: {},
+    clips: {},
+    equipment: {},
+  } as never);
+  assert.equal(leaked.ok, false);
+  assert.ok(leaked.issues.some((issue) => issue.code === 'KEY_UNKNOWN' && issue.path === 'parts.torso.grid'));
 });

@@ -70,7 +70,7 @@ function equippedTags(bundle: CharacterBundle): Set<string> {
  * then an unconditional rule. Within a tier the first rule in array order wins;
  * otherwise `action.clipId`.
  */
-export function resolveClipId(bundle: CharacterBundle, action: ActionSpec, facing: DirectionId): string {
+export function resolveClipId(bundle: CharacterBundle, action: ActionSpec, facing?: DirectionId): string {
   const tags = equippedTags(bundle);
   let best: { rule: ClipRule; tier: number } | undefined;
   const rules: readonly unknown[] = Array.isArray(action.clipRules) ? action.clipRules : [];
@@ -127,7 +127,7 @@ export function sampleClipState(
 ): ClipState {
   const action = Object.hasOwn(bundle.actions, actionId) ? bundle.actions[actionId] : undefined;
   if (!action) throw new Error(`action "${actionId}" is not declared`);
-  const clipId = facing === undefined ? action.clipId : resolveClipId(bundle, action, facing);
+  const clipId = resolveClipId(bundle, action, facing);
   const clip = Object.hasOwn(bundle.clips, clipId) ? bundle.clips[clipId] : undefined;
   if (!clip) throw new Error(`clip "${clipId}" is not declared`);
 

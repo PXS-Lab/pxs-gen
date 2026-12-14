@@ -654,6 +654,28 @@ test('compilation refuses bundles that fail validation or capability checks', ()
   );
 });
 
+test('clip rules select part-tag clips without a facing option', () => {
+  const build = (clipRules: Json[]): CharacterBundle =>
+    bundle((value) => {
+      value.parts.torso.tags = ['heavy'];
+      value.actions.idle.clipRules = clipRules;
+      value.clips.walk = {
+        id: 'walk',
+        loop: true,
+        frames: [
+          { durationMs: 100, sockets: {} },
+          { durationMs: 100, sockets: {} },
+        ],
+      };
+    });
+  const partTag = compilePixelCharacter(
+    build([{ whenFacing: 'w', clipId: 'walk' }, { whenPartTags: ['heavy'], clipId: 'walk' }]),
+  );
+  assert.equal(partTag.frames.idle.length, 2, 'the part-tag rule selects the walk clip without facing');
+  const facingOnly = compilePixelCharacter(build([{ whenFacing: 'w', clipId: 'walk' }]));
+  assert.equal(facingOnly.frames.idle.length, 1, 'a facing-only rule does not match when facing is omitted');
+});
+
 test('fractional projection coordinates are refused before rendering', () => {
   const fractionalGround = bundle((value) => {
     value.rig.extensions['pxs.rig2d'].defaultProjection.groundY = 12.5;

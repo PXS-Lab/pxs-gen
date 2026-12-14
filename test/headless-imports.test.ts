@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,6 +49,59 @@ test('package exports resolve to importable modules', async () => {
     const module = (await import(`@pxs-gen/${name}`)) as Record<string, unknown>;
     assert.equal(typeof module[EXPECTED_EXPORTS[name]], 'function', `${name} exports ${EXPECTED_EXPORTS[name]}`);
   }
+});
+
+const PROTOCOL_GRAPH_PROBE = `
+import { registerHooks } from 'node:module';
+const resolutions = [];
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    const result = nextResolve(specifier, context);
+    resolutions.push(result.url);
+    return result;
+  },
+});
+const before = new Set(Object.getOwnPropertyNames(globalThis));
+// Dynamic import is the boundary under test: the protocol entry is loaded alone.
+const protocol = await import('@pxs-gen/protocol');
+const DOM_GLOBALS = ['window', 'document', 'navigator', 'HTMLElement', 'HTMLCanvasElement', 'CanvasRenderingContext2D'];
+console.log(JSON.stringify({
+  loaded: typeof protocol.validateBundle,
+  newlyDefined: DOM_GLOBALS.filter((name) => !before.has(name) && Object.prototype.hasOwnProperty.call(globalThis, name)),
+  resolutions,
+}));
+`;
+
+test('protocol entry records no pixel or DOM module in its runtime graph', () => {
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', PROTOCOL_GRAPH_PROBE], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  });
+  assert.equal(child.status, 0, child.stderr || child.stdout);
+  const result = JSON.parse(child.stdout.trim()) as {
+    loaded: string;
+    newlyDefined: string[];
+    resolutions: string[];
+  };
+  assert.equal(result.loaded, 'function');
+  assert.deepEqual(result.newlyDefined, []);
+
+  const paths = result.resolutions.map((url) => (url.startsWith('file:') ? fileURLToPath(url) : url));
+  const protocolEntry = resolve(REPO_ROOT, 'packages', 'protocol');
+  assert.ok(
+    paths.some((path) => path.startsWith(protocolEntry + sep)),
+    'the recording hook observed the protocol package graph',
+  );
+  assert.deepEqual(
+    paths.filter((path) => path.startsWith(resolve(REPO_ROOT, 'packages', 'pixel') + sep)),
+    [],
+    'protocol must not import the pixel package',
+  );
+  assert.deepEqual(
+    paths.filter((path) => path.split(sep).some((segment) => segment.toLowerCase() === 'dom')),
+    [],
+    'protocol must not resolve a DOM module',
+  );
 });
 
 test('importing protocol and pixel defines no DOM global', () => {

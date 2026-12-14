@@ -126,8 +126,20 @@ function requireProjection(payload: Json, issues: Issue[], namespace: string): v
       issues.push(shapeIssue(namespace, `defaultProjection.${field}`, `${field} must be a finite number`));
       continue;
     }
-    if (['cellWidth', 'cellHeight', 'groundY'].includes(field) && !Number.isInteger(value)) {
-      issues.push(shapeIssue(namespace, `defaultProjection.${field}`, `${field} must be an integer`));
+    if (field === 'cellWidth' || field === 'cellHeight') {
+      if (!Number.isInteger(value) || value <= 0) {
+        issues.push(shapeIssue(namespace, `defaultProjection.${field}`, `${field} must be a positive integer`));
+      }
+      continue;
+    }
+    if (field === 'groundY') {
+      if (!Number.isInteger(value)) {
+        issues.push(shapeIssue(namespace, `defaultProjection.${field}`, `${field} must be an integer`));
+      }
+      continue;
+    }
+    if (value <= 0) {
+      issues.push(shapeIssue(namespace, `defaultProjection.${field}`, `${field} must be positive`));
     }
   }
 }
@@ -139,20 +151,46 @@ function requireBatches(payload: Json, issues: Issue[], namespace: string): void
   }
   for (const [index, batch] of payload.batches.entries()) {
     const record = asObject(batch);
-    if (!record || typeof record.id !== 'string' || !Array.isArray(record.slots)) {
-      issues.push(shapeIssue(namespace, `batches.${index}`, 'batch requires a string id and a slots array'));
+    if (!record || typeof record.id !== 'string' || record.id.length === 0) {
+      issues.push(shapeIssue(namespace, `batches.${index}`, 'batch requires a non-empty string id'));
       continue;
     }
-    const clipRule = asObject(record.clipRule);
+    if (!Array.isArray(record.slots) || !record.slots.every((slot) => typeof slot === 'string')) {
+      issues.push(shapeIssue(namespace, `batches.${index}.slots`, 'batch slots must be a string array'));
+    }
     if (
-      record.clipRule !== undefined &&
-      (!clipRule ||
+      record.outlinePolicy !== undefined &&
+      (typeof record.outlinePolicy !== 'string' || !['inherit', 'separate', 'none'].includes(record.outlinePolicy))
+    ) {
+      issues.push(shapeIssue(namespace, `batches.${index}.outlinePolicy`, 'outlinePolicy must be inherit, separate or none'));
+    }
+    if (record.squareBottomCorners !== undefined && typeof record.squareBottomCorners !== 'boolean') {
+      issues.push(shapeIssue(namespace, `batches.${index}.squareBottomCorners`, 'squareBottomCorners must be a boolean'));
+    }
+    const clipRule = asObject(record.clipRule);
+    if (record.clipRule !== undefined) {
+      if (
+        !clipRule ||
         typeof clipRule.targetSlot !== 'string' ||
         clipRule.targetSlot.length === 0 ||
         typeof clipRule.edge !== 'string' ||
-        !['top', 'bottom'].includes(clipRule.edge))
-    ) {
-      issues.push(shapeIssue(namespace, `batches.${index}.clipRule`, 'clipRule requires targetSlot and an edge of top|bottom'));
+        !['top', 'bottom'].includes(clipRule.edge)
+      ) {
+        issues.push(shapeIssue(namespace, `batches.${index}.clipRule`, 'clipRule requires targetSlot and an edge of top|bottom'));
+      }
+      if (
+        clipRule &&
+        clipRule.disableWhenTargetOverridden !== undefined &&
+        typeof clipRule.disableWhenTargetOverridden !== 'boolean'
+      ) {
+        issues.push(
+          shapeIssue(
+            namespace,
+            `batches.${index}.clipRule.disableWhenTargetOverridden`,
+            'disableWhenTargetOverridden must be a boolean',
+          ),
+        );
+      }
     }
   }
 }
