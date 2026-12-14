@@ -150,13 +150,17 @@ function checkId(value: unknown, path: string, issues: Issue[]): void {
 
 function requireObject(value: unknown, path: string, issues: Issue[]): Json | undefined {
   const object = asObject(value);
-  if (!object) add(issues, 'KEY_UNKNOWN', path, `${path} must be an object`);
+  if (!object) add(issues, 'CONTAINER_SHAPE', path, `${path} must be an object`);
   return object;
 }
 
 /** Ragged rows are errors and are never padded. */
 function checkGridRect(value: unknown, path: string, issues: Issue[]): void {
-  if (!Array.isArray(value)) return;
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    add(issues, 'GRID_RECT', path, 'grid must be a string array');
+    return;
+  }
   const rows: string[] = [];
   for (const row of value) {
     if (!isString(row)) {
@@ -175,6 +179,24 @@ function checkGridRect(value: unknown, path: string, issues: Issue[]): void {
 
 const isFiniteVec3 = (value: unknown): boolean =>
   Array.isArray(value) && value.length === 3 && value.every((entry) => typeof entry === 'number' && Number.isFinite(entry));
+
+const isFiniteRGBA = (value: unknown): boolean =>
+  Array.isArray(value) && value.length === 4 && value.every((entry) => typeof entry === 'number' && Number.isFinite(entry));
+
+function checkMaterial(value: unknown, path: string, issues: Issue[], requireBaseColor: boolean): void {
+  const material = asObject(value);
+  if (!material) {
+    add(issues, 'MATERIAL_SHAPE', path, 'material must be an object');
+    return;
+  }
+  if (material.baseColor === undefined) {
+    if (requireBaseColor) add(issues, 'MATERIAL_SHAPE', pathOf(path, 'baseColor'), 'material baseColor must be an RGBA tuple');
+    return;
+  }
+  if (!isFiniteRGBA(material.baseColor)) {
+    add(issues, 'MATERIAL_SHAPE', pathOf(path, 'baseColor'), 'material baseColor must be an RGBA tuple');
+  }
+}
 
 function checkVisibility(value: unknown, path: string, issues: Issue[]): void {
   if (value === undefined) return;
@@ -249,7 +271,7 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
   const issues: Issue[] = [];
   const root = asObject(bundle);
   if (!root) {
-    add(issues, 'KEY_UNKNOWN', '', 'bundle must be an object');
+    add(issues, 'CONTAINER_SHAPE', '', 'bundle must be an object');
     return { ok: false, issues };
   }
 
@@ -315,14 +337,20 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     checkFields(fallback, FALLBACK_FIELDS, pathOf('rig.facing.fallbackMap', direction), issues);
   }
   for (const [name, socket] of asEntries(sockets)) {
-    checkFields(socket, SOCKET_FIELDS, pathOf('rig.sockets', name), issues);
+    const socketPath = pathOf('rig.sockets', name);
+    checkFields(socket, SOCKET_FIELDS, socketPath, issues);
+    if (!isFiniteVec3(asObject(socket)?.pivot)) {
+      add(issues, 'SOCKET_SHAPE', pathOf(socketPath, 'pivot'), 'socket pivot must be a Vec3 of finite numbers');
+    }
   }
   for (const [name, slot] of asEntries(slots)) {
     checkFields(slot, SLOT_FIELDS, pathOf('rig.slots', name), issues);
   }
   checkFields(palette, PALETTE_FIELDS, 'palette', issues);
   for (const [name, material] of asEntries(paletteSlots)) {
-    checkFields(material, MATERIAL_FIELDS, pathOf('palette.slots', name), issues);
+    const materialPath = pathOf('palette.slots', name);
+    checkFields(material, MATERIAL_FIELDS, materialPath, issues);
+    checkMaterial(material, materialPath, issues, true);
   }
   for (const [name, part] of asEntries(parts)) {
     const partPath = pathOf('parts', name);
@@ -330,13 +358,18 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     checkVisibility(asObject(part)?.visibility, pathOf(partPath, 'visibility'), issues);
     checkFields(asObject(part)?.asymmetric, ASYMMETRIC_FIELDS, pathOf(partPath, 'asymmetric'), issues);
     for (const [slot, override] of asEntries(asObject(part)?.slotColorOverrides)) {
-      checkFields(override, MATERIAL_FIELDS, pathOf(pathOf(partPath, 'slotColorOverrides'), slot), issues);
+      const overridePath = pathOf(pathOf(partPath, 'slotColorOverrides'), slot);
+      checkFields(override, MATERIAL_FIELDS, overridePath, issues);
+      checkMaterial(override, overridePath, issues, false);
     }
   }
   for (const [name, action] of asEntries(actions)) {
     const actionPath = pathOf('actions', name);
     checkFields(action, ACTION_FIELDS, actionPath, issues);
     const record = asObject(action) ?? {};
+    if (record.clipRules !== undefined && !Array.isArray(record.clipRules)) {
+      add(issues, 'CLIP_RULE_SHAPE', pathOf(actionPath, 'clipRules'), 'clipRules must be an array');
+    }
     for (const [index, rule] of (Array.isArray(record.clipRules) ? record.clipRules : []).entries()) {
       const rulePath = pathOf(pathOf(actionPath, 'clipRules'), String(index));
       const ruleRecord = asObject(rule);
@@ -392,6 +425,9 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
       for (const [index, frame] of record.frames.entries()) {
         checkTransforms(frame, pathOf(pathOf(clipPath, 'frames'), String(index)), issues);
       }
+    }
+    if (record.facingClips !== undefined && !asObject(record.facingClips)) {
+      add(issues, 'CLIP_SHAPE', pathOf(clipPath, 'facingClips'), 'facingClips must be an object');
     }
     for (const [direction, frames] of asEntries(record.facingClips)) {
       if (!Array.isArray(frames) || frames.length === 0) {
@@ -642,9 +678,16 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     ) {
       add(issues, 'ANCHOR_SHAPE', pathOf(representationPath, 'anchor'), 'anchor must be a pair of integers');
     }
+    if (representation?.variants !== undefined && !asObject(representation.variants)) {
+      add(issues, 'GRID_RECT', pathOf(representationPath, 'variants'), 'variants must be an object');
+    }
     for (const [variant, payload] of asEntries(representation?.variants)) {
-      const variantRecord = asObject(payload) ?? {};
+      const variantRecord = asObject(payload);
       const variantPath = pathOf(pathOf(representationPath, 'variants'), variant);
+      if (!variantRecord) {
+        add(issues, 'GRID_RECT', variantPath, 'variant must be an object');
+        continue;
+      }
       checkGridRect(variantRecord.grid, pathOf(variantPath, 'grid'), issues);
       const variantAnchor = variantRecord.anchor;
       if (

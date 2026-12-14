@@ -228,8 +228,10 @@ test('core collections reject arrays and actionMap must be a plain object', () =
     });
     assert.equal(result.ok, false, `${path} as an array is an error`);
     assert.ok(
-      result.issues.some((issue) => issue.path === path && issue.severity === 'error'),
-      `${path} array reports an error issue at ${path}`,
+      result.issues.some(
+        (issue) => issue.code === 'CONTAINER_SHAPE' && issue.path === path && issue.severity === 'error',
+      ),
+      `${path} array reports CONTAINER_SHAPE at ${path}`,
     );
   }
 });
@@ -241,8 +243,10 @@ test('required bundle containers must be plain objects', () => {
     });
     assert.equal(missing.ok, false, `missing ${field} is an error`);
     assert.ok(
-      missing.issues.some((issue) => issue.path === field && issue.severity === 'error'),
-      `missing ${field} reports an error issue at ${field}`,
+      missing.issues.some(
+        (issue) => issue.code === 'CONTAINER_SHAPE' && issue.path === field && issue.severity === 'error',
+      ),
+      `missing ${field} reports CONTAINER_SHAPE at ${field}`,
     );
     const arrayValue = validate((bundle) => {
       bundle[field] = [];
@@ -256,10 +260,28 @@ test('required bundle containers must be plain objects', () => {
     });
     assert.equal(result.ok, false, `missing ${path} is an error`);
     assert.ok(
-      result.issues.some((issue) => issue.path === path && issue.severity === 'error'),
-      `missing ${path} reports an error issue at ${path}`,
+      result.issues.some(
+        (issue) => issue.code === 'CONTAINER_SHAPE' && issue.path === path && issue.severity === 'error',
+      ),
+      `missing ${path} reports CONTAINER_SHAPE at ${path}`,
     );
   }
+});
+
+test('SOCKET_SHAPE rejects malformed socket pivots', () => {
+  assertCode((bundle) => {
+    bundle.rig.sockets.root = {};
+  }, 'SOCKET_SHAPE');
+  assertCode((bundle) => {
+    bundle.rig.sockets.root.pivot = [0, 0];
+  }, 'SOCKET_SHAPE');
+  assertCode((bundle) => {
+    bundle.rig.sockets.root.pivot = [0, Number.NaN, 0];
+  }, 'SOCKET_SHAPE');
+  const valid = validate((bundle) => {
+    bundle.rig.sockets.root.pivot = [0, 0, 0];
+  });
+  assert.deepEqual(valid.issues, []);
 });
 
 test('socket parents must be declared and acyclic', () => {
@@ -277,6 +299,28 @@ test('equipment value must match the part slot', () => {
   assertCode((bundle) => {
     bundle.equipment.weapon = 'torso';
   }, 'REF_UNKNOWN');
+});
+
+test('MATERIAL_SHAPE rejects malformed palette and override baseColor values', () => {
+  assertCode((bundle) => {
+    bundle.palette.slots.armor = null;
+  }, 'MATERIAL_SHAPE');
+  assertCode((bundle) => {
+    delete bundle.palette.slots.armor.baseColor;
+  }, 'MATERIAL_SHAPE');
+  assertCode((bundle) => {
+    bundle.palette.slots.armor.baseColor = 'red';
+  }, 'MATERIAL_SHAPE');
+  assertCode((bundle) => {
+    bundle.palette.slots.armor.baseColor = [Number.NaN, 0, 0, 255];
+  }, 'MATERIAL_SHAPE');
+  assertCode((bundle) => {
+    bundle.parts.torso.slotColorOverrides = { special: { baseColor: [0, 0, 0, Number.POSITIVE_INFINITY] } };
+  }, 'MATERIAL_SHAPE');
+  const valid = validate((bundle) => {
+    bundle.parts.torso.slotColorOverrides = { special: { baseColor: [1, 2, 3, 255] } };
+  });
+  assert.deepEqual(valid.issues, []);
 });
 
 test('REF_MATERIAL rejects symbols and voxels naming an unknown material slot', () => {
@@ -341,6 +385,19 @@ test('ROUTE_AMBIGUOUS_OVERRIDE rejects equal-priority overrides of one logical a
     bundle.parts.blade.actionOverrides = { attack: 'attack' };
   });
   assert.deepEqual(distinct.issues, []);
+});
+
+test('container shape checks reject malformed clip rules, facing clips, grids and variants', () => {
+  const cases: Array<[string, (bundle: Json) => void]> = [
+    ['CLIP_RULE_SHAPE', (bundle) => { bundle.actions.attack.clipRules = {}; }],
+    ['CLIP_SHAPE', (bundle) => { bundle.clips.attack.facingClips = []; }],
+    ['GRID_RECT', (bundle) => { bundle.parts.torso.representations['pxs-2d'] = { grid: 'AA' }; }],
+    ['GRID_RECT', (bundle) => { bundle.parts.torso.representations['pxs-2d'] = { grid: ['AA'], variants: [] }; }],
+    ['GRID_RECT', (bundle) => { bundle.parts.torso.representations['pxs-2d'] = { grid: ['AA'], variants: { strike: [] } }; }],
+  ];
+  for (const [code, mutate] of cases) {
+    assertCode(mutate, code);
+  }
 });
 
 test('GRID_RECT rejects ragged grids and ragged variants', () => {
@@ -649,6 +706,40 @@ test('pxs.matter accepts any JSON value', () => {
     const issues = validateExtensions({ id: 'part', extensions: { 'pxs.matter': payload } }, 'part');
     assert.deepEqual(issues, []);
   }
+});
+
+test('extension RGBA validators reject non-finite components', () => {
+  assert.ok(
+    validateExtensions(
+      { id: 'palette', extensions: { 'pxs.shading2d': { ink: [Number.NaN, 0, 0, 255] } } },
+      'palette',
+    ).some((issue) => issue.code === 'EXT_SHAPE'),
+  );
+  assert.ok(
+    validateExtensions(
+      { id: 'palette', extensions: { 'pxs.shading2d': { ink: [0, Number.POSITIVE_INFINITY, 0, 255] } } },
+      'palette',
+    ).some((issue) => issue.code === 'EXT_SHAPE'),
+  );
+  assert.ok(
+    validateExtensions(
+      {
+        id: 'palette',
+        extensions: {
+          'pxs.shading2d': {
+            slotRamps: {
+              armor: {
+                dark: [0, 0, 0, Number.NaN],
+                mid: [0, 0, 0, 255],
+                light: [0, 0, 0, 255],
+              },
+            },
+          },
+        },
+      },
+      'palette',
+    ).some((issue) => issue.code === 'EXT_SHAPE'),
+  );
 });
 
 test('built-in shape validators reject malformed payloads', () => {

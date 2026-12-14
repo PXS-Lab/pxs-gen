@@ -101,7 +101,7 @@ function coreFixture(): Json {
           poseNotIn: ['strike'],
           hideWhenEquipmentHidden: false,
         },
-        asymmetric: { mirrorPolicy: 'mirror' },
+        asymmetric: { mirrorPolicy: 'allow' },
         actionOverrides: {},
         slotColorOverrides: { special: { baseColor: [1, 2, 3, 255] } },
         representations: {
@@ -191,6 +191,7 @@ function validate(bundle: Json): ValidationResult {
 
 test('every fully populated core object rejects all forbidden keys', () => {
   const baseline = validate(coreFixture());
+  assert.equal(baseline.ok, true, 'the comprehensive fixture is valid before injection');
   assert.deepEqual(baseline.issues, [], 'the comprehensive fixture is valid before injection');
 
   for (const path of CORE_OBJECT_PATHS) {

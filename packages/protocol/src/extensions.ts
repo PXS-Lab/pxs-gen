@@ -105,7 +105,9 @@ const asObject = (value: unknown): Json | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Json) : undefined;
 
 const isNumberArray = (value: unknown, length: number): boolean =>
-  Array.isArray(value) && value.length === length && value.every((entry) => typeof entry === 'number');
+  Array.isArray(value) &&
+  value.length === length &&
+  value.every((entry) => typeof entry === 'number' && Number.isFinite(entry));
 
 const isRGBA = (value: unknown): boolean => isNumberArray(value, 4);
 
