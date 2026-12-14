@@ -180,6 +180,24 @@ function checkGridRect(value: unknown, path: string, issues: Issue[]): void {
 const isFiniteVec3 = (value: unknown): boolean =>
   Array.isArray(value) && value.length === 3 && value.every((entry) => typeof entry === 'number' && Number.isFinite(entry));
 
+const isFiniteRGBA = (value: unknown): boolean =>
+  Array.isArray(value) && value.length === 4 && value.every((entry) => typeof entry === 'number' && Number.isFinite(entry));
+
+function checkMaterial(value: unknown, path: string, issues: Issue[], requireBaseColor: boolean): void {
+  const material = asObject(value);
+  if (!material) {
+    add(issues, 'MATERIAL_SHAPE', path, 'material must be an object');
+    return;
+  }
+  if (material.baseColor === undefined) {
+    if (requireBaseColor) add(issues, 'MATERIAL_SHAPE', pathOf(path, 'baseColor'), 'material baseColor must be an RGBA tuple');
+    return;
+  }
+  if (!isFiniteRGBA(material.baseColor)) {
+    add(issues, 'MATERIAL_SHAPE', pathOf(path, 'baseColor'), 'material baseColor must be an RGBA tuple');
+  }
+}
+
 function checkVisibility(value: unknown, path: string, issues: Issue[]): void {
   if (value === undefined) return;
   const predicate = asObject(value);
@@ -319,14 +337,20 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     checkFields(fallback, FALLBACK_FIELDS, pathOf('rig.facing.fallbackMap', direction), issues);
   }
   for (const [name, socket] of asEntries(sockets)) {
-    checkFields(socket, SOCKET_FIELDS, pathOf('rig.sockets', name), issues);
+    const socketPath = pathOf('rig.sockets', name);
+    checkFields(socket, SOCKET_FIELDS, socketPath, issues);
+    if (!isFiniteVec3(asObject(socket)?.pivot)) {
+      add(issues, 'SOCKET_SHAPE', pathOf(socketPath, 'pivot'), 'socket pivot must be a Vec3 of finite numbers');
+    }
   }
   for (const [name, slot] of asEntries(slots)) {
     checkFields(slot, SLOT_FIELDS, pathOf('rig.slots', name), issues);
   }
   checkFields(palette, PALETTE_FIELDS, 'palette', issues);
   for (const [name, material] of asEntries(paletteSlots)) {
-    checkFields(material, MATERIAL_FIELDS, pathOf('palette.slots', name), issues);
+    const materialPath = pathOf('palette.slots', name);
+    checkFields(material, MATERIAL_FIELDS, materialPath, issues);
+    checkMaterial(material, materialPath, issues, true);
   }
   for (const [name, part] of asEntries(parts)) {
     const partPath = pathOf('parts', name);
@@ -334,7 +358,9 @@ export function validateBundle(bundle: CharacterBundle, mode: ValidationMode = '
     checkVisibility(asObject(part)?.visibility, pathOf(partPath, 'visibility'), issues);
     checkFields(asObject(part)?.asymmetric, ASYMMETRIC_FIELDS, pathOf(partPath, 'asymmetric'), issues);
     for (const [slot, override] of asEntries(asObject(part)?.slotColorOverrides)) {
-      checkFields(override, MATERIAL_FIELDS, pathOf(pathOf(partPath, 'slotColorOverrides'), slot), issues);
+      const overridePath = pathOf(pathOf(partPath, 'slotColorOverrides'), slot);
+      checkFields(override, MATERIAL_FIELDS, overridePath, issues);
+      checkMaterial(override, overridePath, issues, false);
     }
   }
   for (const [name, action] of asEntries(actions)) {
