@@ -21,10 +21,9 @@ Choose the material slots with a 60-30-10 balance and list the actions. The temp
 
 ```sh
 pxs-gen init --template starter-humanoid <dir>
-pxs-gen checkpoint --workspace <dir> --name init --dry-run
 ```
 
-Gate: both commands exit `0`; the init JSON reports `revision: 1` and a `checkpoints` entry with `id: "checkpoint-1"` and `name: "init"`, and the dry-run checkpoint output reports the same id, name, and revision without advancing it.
+Gate: the command exits `0` and its JSON reports `revision: 1` and a `checkpoints` entry with `id: "checkpoint-1"` and `name: "init"`.
 
 ## Step 3 — Parts
 

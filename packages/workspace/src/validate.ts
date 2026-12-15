@@ -129,7 +129,6 @@ export function validateWorkspaceBundle(bundle: CharacterBundle, options: { stri
     const representation = partId ? bundle.parts[partId]?.representations?.['pxs-2d'] as Pxs2DRepresentation | undefined : undefined;
     for (let row = 0; row < info.grid.length; row += 1) {
       const line = info.grid[row];
-      if (typeof line !== 'string') continue;
       for (let col = 0; col < line.length; col += 1) {
         const symbol = line[col];
         if (symbol === '.' || symbol === ' ' || representation?.symbols?.[symbol]) continue;

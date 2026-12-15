@@ -89,7 +89,6 @@ test('F16 skill workflow gates run end to end on fresh synthetic data', (t: Test
   assert.match(skill, /never hand-written/i);
   for (const command of [
     'pxs-gen init --template starter-humanoid <dir>',
-    'pxs-gen checkpoint --workspace <dir> --name init --dry-run',
     'pxs-gen validate --strict --workspace <dir>',
     'pxs-gen simulate --workspace <dir> --ticks 300 --seed 42 --strict',
     'pxs-gen render-preview --mode part_aligned --part <id> --scale 8',
@@ -112,12 +111,6 @@ test('F16 skill workflow gates run end to end on fresh synthetic data', (t: Test
   assert.equal(initialized.template, 'starter-humanoid');
   assert.equal(initialized.revision, 1);
   assert.deepEqual(initialized.checkpoints.map(({ id, name }) => ({ id, name })), [{ id: 'checkpoint-1', name: 'init' }]);
-  const initCheckpoint = runOk<{ id: string; name: string | null; revision: number }>([
-    'checkpoint', '--workspace', workspace, '--name', 'init', '--dry-run',
-  ]);
-  assert.equal(initCheckpoint.id, 'checkpoint-1');
-  assert.equal(initCheckpoint.name, 'init');
-  assert.equal(initCheckpoint.revision, 1);
 
   const part: PartAsset = {
     id: 'badge',
