@@ -38,12 +38,12 @@ export function definePxsCharacter(): boolean {
     private runtime: Runtime | null = null;
     private controller: CharacterController | null = null;
     private isConnected = false;
-    private canvasAttached = false;
     private scale = 1;
 
     constructor() {
       super();
       this.canvas.style.imageRendering = 'pixelated';
+      this.appendChild(this.canvas);
     }
 
     get bundle(): CharacterBundle | null {
@@ -51,11 +51,18 @@ export function definePxsCharacter(): boolean {
     }
 
     set bundle(value: CharacterBundle | null) {
-      this.characterBundle = value;
-      if (value) {
-        this.ensureController();
-        if (this.isConnected) this.controller?.start();
+      if (this.characterBundle === value) {
+        if (value && this.isConnected) {
+          this.ensureController();
+          this.controller?.start();
+        }
+        return;
       }
+      this.releaseController(true);
+      this.characterBundle = value;
+      if (!value || !this.isConnected) return;
+      this.ensureController();
+      this.controller?.start();
     }
 
     connectedCallback(): void {
@@ -84,13 +91,19 @@ export function definePxsCharacter(): boolean {
       else if (name === 'facing') this.runtime.request({ kind: 'facing', direction: value as DirectionId });
     }
 
+    private releaseController(clearCanvas: boolean): void {
+      this.controller?.stop();
+      this.controller = null;
+      this.runtime = null;
+      if (clearCanvas) {
+        this.context?.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        this.context = null;
+      }
+    }
+
     private ensureController(): void {
       if (this.controller || !this.characterBundle) return;
       const bundle = this.characterBundle;
-      if (!this.canvasAttached) {
-        this.appendChild(this.canvas);
-        this.canvasAttached = true;
-      }
       const runtime = new Runtime({ bundle, seed: 0, fixedDtMs: 16 });
       const bank: CompiledCharacterBank = new LiveCharacterBank(bundle, { maxEntries: 1 });
       const context = this.canvas.getContext('2d');
@@ -103,17 +116,19 @@ export function definePxsCharacter(): boolean {
       this.attributeChangedCallback('scale', null, this.getAttribute('scale'));
       const onFrame = (sample: RuntimeSample | null, frame: Parameters<typeof drawFrame>[1] | null): void => {
         void sample;
-        if (!this.context) return;
+        if (this.controller !== controller || this.context !== context) return;
+        if (!context) return;
         if (!frame) {
-          this.context.clearRect(0, 0, this.canvas.width, this.canvas.height);
+          context.clearRect(0, 0, this.canvas.width, this.canvas.height);
           return;
         }
         if (this.canvas.width !== frame.width) this.canvas.width = frame.width;
         if (this.canvas.height !== frame.height) this.canvas.height = frame.height;
         this.applyScale();
-        drawFrame(this.context, frame);
+        drawFrame(context, frame);
       };
-      this.controller = new CharacterController({ runtime, bank, onFrame });
+      const controller = new CharacterController({ runtime, bank, onFrame });
+      this.controller = controller;
     }
 
     private applyScale(): void {

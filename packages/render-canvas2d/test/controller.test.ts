@@ -9,6 +9,7 @@ import type { FrameScheduler } from '../src/controller.ts';
 class FakeRuntime {
   readonly advances: number[] = [];
   samples = 0;
+  facing: 'e' | 'w' | 'n' | 's' | null = 'e';
   sampleValue: RuntimeSample | null = {
     actionId: 'idle',
     instance: 1,
@@ -137,7 +138,7 @@ test('frame advances by timestamp delta with first delta 0 and calls onFrame', (
   assert.equal(frames.length, 1);
   assert.equal(frames[0].sample, runtime.sampleValue);
   assert.equal(frames[0].frame, bank.frameValue);
-  assert.deepEqual(bank.requests, [{ actionId: 'idle', frameIndex: 0, variant: undefined }]);
+  assert.deepEqual(bank.requests, [{ actionId: 'idle', frameIndex: 0, variant: { facing: 'e' } }]);
   assert.equal(controller.pendingFrames, 1);
   assert.equal(scheduler.requests.length, 2);
 
@@ -161,9 +162,58 @@ test('setVariant changes bank lookup without a second runtime or frame request',
 
   assert.equal(runtime.samples, 1);
   assert.equal(bank.requests.length, 1);
-  assert.deepEqual(bank.requests[0].variant, { facing: 'w' });
+  assert.deepEqual(bank.requests[0].variant, { facing: 'e' });
   assert.equal(scheduler.requests.length, 2);
   assert.equal(controller.pendingFrames, 1);
+});
+
+test('bank lookup reconciles variant.facing with runtime.facing on every frame', () => {
+  const { controller, runtime, bank, scheduler } = setup({ variant: { facing: 'w', hideEquipment: true } });
+
+  controller.start();
+  scheduler.requests[0].callback(0);
+  assert.deepEqual(bank.requests[0].variant, { facing: 'e', hideEquipment: true });
+
+  runtime.facing = 'n';
+  scheduler.requests[1].callback(16);
+  assert.deepEqual(bank.requests[1].variant, { facing: 'n', hideEquipment: true });
+
+  runtime.facing = null;
+  controller.setVariant({ hideEquipment: true });
+  scheduler.requests[2].callback(32);
+  assert.deepEqual(bank.requests[2].variant, { hideEquipment: true });
+});
+
+test('a scheduler throwing on reschedule stops cleanly and allows restart', () => {
+  let failNext = false;
+  const inner = new RecordingScheduler();
+  const scheduler: FrameScheduler = {
+    requestAnimationFrame(callback) {
+      if (failNext) throw new Error('schedule-failed');
+      return inner.requestAnimationFrame(callback);
+    },
+    cancelAnimationFrame(handle) {
+      inner.cancelAnimationFrame(handle);
+    },
+  };
+  const { controller } = setup({ scheduler });
+
+  controller.start();
+  assert.equal(controller.pendingFrames, 1);
+  failNext = true;
+  assert.throws(() => inner.requests[0].callback(10), /schedule-failed/);
+
+  assert.equal(controller.running, false);
+  assert.equal(controller.pendingFrames, 0);
+  assert.equal(inner.requests.length, 1);
+
+  failNext = false;
+  controller.start();
+  assert.equal(controller.running, true);
+  assert.equal(controller.pendingFrames, 1);
+  assert.equal(inner.requests.length, 2);
+  controller.stop();
+  assert.deepEqual(inner.cancelled, [inner.requests[1].handle]);
 });
 
 test('a throwing onFrame leaves pendingFrames at 0', () => {

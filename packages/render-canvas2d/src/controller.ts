@@ -57,6 +57,8 @@ export class CharacterController {
       this.schedule();
     } catch (error) {
       this.isRunning = false;
+      this.handle = null;
+      this.lastTimestamp = null;
       throw error;
     }
   }
@@ -82,14 +84,32 @@ export class CharacterController {
       this.lastTimestamp = timestamp;
       this.runtime.advance(previous === null ? 0 : timestamp - previous);
       const sample = this.runtime.sample();
-      const frame = sample ? this.bank.getFrame(sample.actionId, sample.clip.frameIndex, this.variant) : null;
+      // Keep bank compilation aligned with the facing runtime sampled the clip with.
+      const runtimeFacing = this.runtime.facing;
+      let variant = this.variant;
+      if (runtimeFacing !== null) {
+        variant = { ...this.variant, facing: runtimeFacing };
+      } else if (variant) {
+        const { facing: _ignored, ...rest } = variant;
+        variant = rest;
+      }
+      const frame = sample ? this.bank.getFrame(sample.actionId, sample.clip.frameIndex, variant) : null;
       this.onFrame?.(sample, frame);
     } catch (error) {
       this.isRunning = false;
       this.lastTimestamp = null;
       throw error;
     }
-    if (this.isRunning) this.schedule();
+    if (this.isRunning) {
+      try {
+        this.schedule();
+      } catch (error) {
+        this.isRunning = false;
+        this.handle = null;
+        this.lastTimestamp = null;
+        throw error;
+      }
+    }
   }
 
   private schedule(): void {
