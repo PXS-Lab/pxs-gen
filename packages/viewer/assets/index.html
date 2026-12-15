@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pxs-gen viewer</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "pxs-gen/protocol": "/vendor/protocol/src/index.js",
+        "pxs-gen/pixel": "/vendor/pixel/src/index.js",
+        "pxs-gen/runtime": "/vendor/runtime/src/index.js",
+        "pxs-gen/render-canvas2d": "/vendor/render-canvas2d/src/index.js"
+      }
+    }
+  </script>
+  <script>
+    const token = new URLSearchParams(location.hash.slice(1)).get('token');
+    if (token) sessionStorage.setItem('pxs-gen.viewer.token', token);
+    if (token) history.replaceState(null, '', location.pathname + location.search);
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Character viewer</h1>
+      <p>Read-only runtime and behavior inspection.</p>
+    </div>
+    <p class="revision">Session revision <output id="revision">0</output></p>
+  </header>
+  <main class="workbench">
+    <section id="live-stage" class="panel stage-panel" aria-labelledby="stage-title">
+      <div class="panel-heading">
+        <h2 id="stage-title">Live Stage</h2>
+        <p id="stage-status">Paused at tick 0</p>
+      </div>
+      <div class="controls">
+        <button id="play" type="button" aria-pressed="false">Play</button>
+        <button id="step" type="button">Step</button>
+        <label>Speed
+          <select id="speed">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+          </select>
+        </label>
+        <label>Facing
+          <select id="facing"></select>
+        </label>
+        <label class="check"><input id="hide-equipment" type="checkbox"> Hide equipment</label>
+        <label class="check"><input id="overlays" type="checkbox"> Overlays</label>
+      </div>
+      <div class="stage-surface">
+        <canvas id="stage" aria-label="Live character stage"></canvas>
+      </div>
+    </section>
+
+    <section id="inspect-sheet" class="panel" aria-labelledby="inspect-title">
+      <div class="panel-heading">
+        <h2 id="inspect-title">Inspect Sheet</h2>
+        <p>Every action, frame by frame.</p>
+      </div>
+      <div id="inspect-rows" class="inspect-rows"></div>
+    </section>
+
+    <section id="read-only-spec" class="panel" aria-labelledby="spec-title">
+      <div class="panel-heading">
+        <h2 id="spec-title">Read-Only Spec</h2>
+        <p>Source data and the current runtime sample.</p>
+      </div>
+      <div id="try-on" class="try-on"></div>
+      <details>
+        <summary>Bundle</summary>
+        <pre id="spec-bundle"></pre>
+      </details>
+      <details>
+        <summary>Behavior tree</summary>
+        <pre id="spec-tree"></pre>
+      </details>
+      <details>
+        <summary>Current sample</summary>
+        <pre id="spec-sample"></pre>
+      </details>
+      <details>
+        <summary>Diagnostics</summary>
+        <pre id="spec-diagnostics"></pre>
+      </details>
+    </section>
+
+    <section id="bt-sandbox" class="panel sandbox-panel" aria-labelledby="sandbox-title">
+      <div class="panel-heading">
+        <h2 id="sandbox-title">BT Live Sandbox</h2>
+        <p id="sandbox-status">No behavior tree loaded.</p>
+      </div>
+      <div class="sandbox-grid">
+        <div>
+          <h3>Tree</h3>
+          <ul id="bt-tree" class="bt-tree"></ul>
+          <h3>Sensors</h3>
+          <div id="sensor-fields" class="sensor-fields"></div>
+          <div class="pulse-controls">
+            <label>Pulse ticks
+              <input id="pulse-ticks" type="number" min="1" step="1" value="3">
+            </label>
+            <button id="pulse-hit" type="button">Pulse hit</button>
+            <button id="pulse-click" type="button">Pulse click</button>
+          </div>
+        </div>
+        <div>
+          <h3>Persistent blackboard</h3>
+          <table>
+            <thead><tr><th scope="col">Key</th><th scope="col">Value</th></tr></thead>
+            <tbody id="blackboard-persistent"></tbody>
+          </table>
+          <h3>Episode blackboard</h3>
+          <table>
+            <thead><tr><th scope="col">Key</th><th scope="col">Value</th></tr></thead>
+            <tbody id="blackboard-episode"></tbody>
+          </table>
+        </div>
+      </div>
+      <h3>Latest trace</h3>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Seq</th><th scope="col">Tick</th><th scope="col">Kind</th><th scope="col">Node</th><th scope="col">Status</th></tr></thead>
+          <tbody id="bt-trace"></tbody>
+        </table>
+      </div>
+      <h3>Runner snapshot</h3>
+      <pre id="bt-runner">Not ticked yet.</pre>
+    </section>
+  </main>
+  <p id="error" class="error" role="alert" hidden></p>
+  <script type="module" src="/assets/app.js"></script>
+</body>
+</html>
