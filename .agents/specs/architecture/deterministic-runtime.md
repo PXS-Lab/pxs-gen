@@ -30,6 +30,7 @@ Package and tooling state:
 - `scripts/build-package.ts` emits the four source trees via `tsconfig.build.json` and rewrites workspace specifiers to `pxs-gen/<name>` and relative `.ts` imports to `.js`.
 - `scripts/verify-external-consumer.ts` packs the tarball, installs it in a temporary project, runs strict `NodeNext` typechecking of all four subpaths, imports them in Node without DOM globals, and rejects forbidden graph entries.
 - Framework examples live in `examples/react` and `examples/vue` as non-workspace projects linked through `file:../..`; they are not package dependencies.
+- Optional extension packages `@pxs-gen/voxel`, `@pxs-gen/render-pixi` and `@pxs-gen/matter` remain separate workspaces outside this core package graph; see [optional-extension-packages.md](optional-extension-packages.md).
 
 ## Invariants
 
