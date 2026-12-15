@@ -16,6 +16,7 @@ interface DefineCall {
 
 interface Operation {
   kind: 'createImageData' | 'putImageData' | 'clearRect';
+  data?: Uint8ClampedArray;
 }
 
 class FakeContext {
@@ -26,8 +27,9 @@ class FakeContext {
     return { data: new Uint8ClampedArray(width * height * 4) };
   }
 
-  putImageData(): void {
-    this.operations.push({ kind: 'putImageData' });
+  putImageData(imageData: unknown): void {
+    const image = imageData as { data: Uint8ClampedArray };
+    this.operations.push({ kind: 'putImageData', data: new Uint8ClampedArray(image.data) });
   }
 
   clearRect(): void {
@@ -189,6 +191,12 @@ function operationCount(canvas: FakeCanvas, kind: Operation['kind']): number {
   return canvas.context.operations.filter((operation) => operation.kind === kind).length;
 }
 
+function lastPutBytes(canvas: FakeCanvas): Uint8ClampedArray {
+  const operation = [...canvas.context.operations].reverse().find((entry) => entry.kind === 'putImageData');
+  assert.ok(operation?.data, 'a frame was drawn');
+  return operation.data;
+}
+
 test('importing element module defines nothing', () => {
   assert.equal(defineCalls.length, 0);
   assert.equal(registered.size, 0);
@@ -284,6 +292,7 @@ test('bundle replacement stops and swaps the single loop, null clears and stops'
   pending.clear();
   const el = createElement();
   el.setAttribute('action', 'greet');
+  el.setAttribute('scale', '2');
   el.bundle = SHARED_BUNDLE;
   el.connectedCallback();
   assert.equal(pending.size, 1);
@@ -291,10 +300,13 @@ test('bundle replacement stops and swaps the single loop, null clears and stops'
   runNext(16);
   const canvas = el.children[0];
   assert.ok(operationCount(canvas, 'putImageData') > 0);
+  const originalBytes = lastPutBytes(canvas);
+  const originalCssWidth = canvas.style.width;
   const oldHandle = pending.keys().next().value;
   assert.ok(oldHandle !== undefined);
 
-  const replacement = { ...SHARED_BUNDLE, id: 'shared.hero.replacement' } as CharacterBundle;
+  const replacement = structuredClone(SHARED_BUNDLE) as CharacterBundle;
+  replacement.palette.slots.armor = { ...replacement.palette.slots.armor, baseColor: [220, 40, 40, 255] };
   el.bundle = replacement;
   assert.ok(cancelled.includes(oldHandle), 'old frame handle cancelled on bundle replacement');
   assert.equal(pending.size, 1);
@@ -304,6 +316,10 @@ test('bundle replacement stops and swaps the single loop, null clears and stops'
   runNext(16);
   runNext(32);
   assert.ok(operationCount(canvas, 'putImageData') > drawsBefore);
+  const replacementBytes = lastPutBytes(canvas);
+  assert.notDeepEqual(replacementBytes, originalBytes, 'replacement bundle draws different frame bytes');
+  assert.equal(canvas.style.width, originalCssWidth);
+  assert.equal(canvas.style.width, `${canvas.width * 2}px`);
 
   const clearsBefore = operationCount(canvas, 'clearRect');
   el.bundle = null;

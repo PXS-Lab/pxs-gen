@@ -184,10 +184,6 @@ const frameworkListenerKeys = (() => {
   return keys;
 })();
 
-function frameworkListeners(listeners: readonly ListenerRecord[]): ListenerRecord[] {
-  return listeners.filter((entry) => frameworkListenerKeys.has(`${entry.type}|${entry.capture}`));
-}
-
 function hookOwnedListeners(listeners: readonly ListenerRecord[]): ListenerRecord[] {
   return listeners.filter((entry) => !frameworkListenerKeys.has(`${entry.type}|${entry.capture}`));
 }
