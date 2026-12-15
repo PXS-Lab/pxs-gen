@@ -11,6 +11,10 @@ export interface DecodedPng {
   rgba: Uint8Array;
 }
 
+export interface DecodePngOptions {
+  maxDimension?: number;
+}
+
 function invalid(reason: string, details?: unknown): never {
   throw new WorkspaceError('PNG_INVALID', `invalid PNG: ${reason}`, details ?? { reason });
 }
@@ -66,7 +70,8 @@ export function encodePng(width: number, height: number, rgba: Uint8Array | Uint
   ]));
 }
 
-export function decodePng(bytes: Uint8Array): DecodedPng {
+export function decodePng(bytes: Uint8Array, options: DecodePngOptions = {}): DecodedPng {
+  const maxDimension = options.maxDimension ?? 256;
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (buffer.length < 8 || !buffer.subarray(0, 8).equals(SIGNATURE)) invalid('bad signature');
   let offset = 8;
@@ -98,7 +103,9 @@ export function decodePng(bytes: Uint8Array): DecodedPng {
       if (data[10] !== 0 || data[11] !== 0) invalid('unsupported compression or filter method');
       interlace = data[12];
       if (interlace !== 0) invalid('interlaced PNG is unsupported');
-      if (width < 1 || height < 1 || width > 256 || height > 256) invalid('dimensions exceed 256');
+      if (width < 1 || height < 1 || width > maxDimension || height > maxDimension) {
+        invalid(`dimensions exceed ${maxDimension}`);
+      }
     } else if (type === 'IDAT') {
       idat.push(Buffer.from(data));
     } else if (type === 'IEND') {
