@@ -235,8 +235,13 @@ export async function callTool(name: string, rawArguments: unknown): Promise<unk
       return workspace.patchPartAnchor(text(args, 'partId'), { x: number(args, 'x'), y: number(args, 'y') }, {
         ...mutationOptions(args), variant: args.variant === undefined ? undefined : text(args, 'variant'),
       });
-    case 'pxs_patch_clip':
-      return workspace.patchClip(text(args, 'clipId'), record(args.op, 'op') as unknown as ClipFrameOp, mutationOptions(args));
+    case 'pxs_patch_clip': {
+      const op = record(args.op, 'op');
+      if (typeof op.op !== 'string' || !['insert_frame', 'delete_frame', 'reorder_frame', 'set_duration'].includes(op.op)) {
+        throw new ToolError('INPUT_INVALID', 'clip operation must have a supported op');
+      }
+      return workspace.patchClip(text(args, 'clipId'), op as unknown as ClipFrameOp, mutationOptions(args));
+    }
     case 'pxs_import_png': {
       const file = text(args, 'file');
       let bytes: Uint8Array;
@@ -247,7 +252,15 @@ export async function callTool(name: string, rawArguments: unknown): Promise<unk
           path: file, cause: error instanceof Error ? error.message : String(error),
         });
       }
-      const symbols = args.symbols === undefined ? undefined : record(args.symbols, 'symbols') as Record<string, RGBA>;
+      const rawSymbols = args.symbols === undefined ? undefined : record(args.symbols, 'symbols');
+      if (rawSymbols !== undefined) {
+        for (const [symbol, rgba] of Object.entries(rawSymbols)) {
+          if (!Array.isArray(rgba) || rgba.length !== 4 || !rgba.every((channel) => Number.isInteger(channel) && channel >= 0 && channel <= 255)) {
+            throw new ToolError('INPUT_INVALID', `symbol "${symbol}" must map to four RGBA bytes`);
+          }
+        }
+      }
+      const symbols = rawSymbols as Record<string, RGBA> | undefined;
       return workspace.importPng(text(args, 'partId'), bytes, { ...mutationOptions(args), symbols });
     }
     case 'pxs_set_tree':

@@ -197,6 +197,30 @@ test('stale revisions, failed mutations and Bt errors are tool results, not JSON
   assert.notEqual(strict.isError, true);
 });
 
+test('pxs_patch_clip rejects unknown ops without changing the revision', async (t) => {
+  const root = await makeWorkspace(t);
+  const before = (await CharacterWorkspace.open(root)).readBundle();
+  const response = await call('pxs_patch_clip', { workspace: root, clipId: 'idle', op: { op: 'bogus' } });
+  assert.equal(response.isError, true);
+  const payload = JSON.parse((response.content as Array<{ text: string }>)[0].text) as { code: string };
+  assert.equal(payload.code, 'INPUT_INVALID');
+  assert.equal((await CharacterWorkspace.open(root)).revision, 1);
+  assert.deepEqual((await CharacterWorkspace.open(root)).readBundle(), before);
+});
+
+test('pxs_import_png rejects malformed symbol tables as input errors', async (t) => {
+  const root = await makeWorkspace(t);
+  const pngPath = `${root}/symbols.png`;
+  writeFileSync(pngPath, encodePng(1, 1, new Uint8Array([128, 128, 128, 255])));
+  for (const symbols of [{ A: 1 }, { A: [1, 2, 3] }]) {
+    const response = await call('pxs_import_png', { workspace: root, partId: 'torso', file: pngPath, symbols });
+    assert.equal(response.isError, true);
+    const payload = JSON.parse((response.content as Array<{ text: string }>)[0].text) as { code: string };
+    assert.equal(payload.code, 'INPUT_INVALID');
+    assert.equal((await CharacterWorkspace.open(root)).revision, 1);
+  }
+});
+
 test('dry-run mutations return plans without changing the revision', async (t) => {
   const root = await makeWorkspace(t);
   const before = (await CharacterWorkspace.open(root)).readBundle();
