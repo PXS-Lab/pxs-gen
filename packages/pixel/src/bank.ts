@@ -10,6 +10,7 @@ export interface BankVariant {
 
 export interface CompiledCharacterBank {
   readonly contentHash: string;
+  /** Compiled variant hashes: all baked variants, or a sorted snapshot of cached entries for lazy banks. */
   readonly compileHashes: readonly string[];
   getFrame(actionId: string, frameIndex: number, variant?: BankVariant): PixelFrame;
   getTimeline(actionId: string, variant?: BankVariant): ActionTimeline;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-import { resolveActionTimeline } from '@pxs-gen/protocol';
+import { resolveActionTimeline, resolveClipId } from '@pxs-gen/protocol';
 import type { CharacterBundle } from '@pxs-gen/protocol';
 import { BakedCharacterBank, BankError, compileHashOf, contentHashOf } from '../src/bank.ts';
 import { LiveCharacterBank } from '../src/live-bank.ts';
@@ -67,10 +67,12 @@ test('LiveCharacterBank evicts the least recently used entry at capacity', () =>
   bank.getFrame('greet', 0, b);
   bank.getFrame('greet', 0, c);
   assert.deepEqual(bank.stats, { hits: 0, misses: 3, evictions: 1, size: 2, maxEntries: 2 });
-  assert.deepEqual(bank.compileHashes, [
-    compileHashOf(bank.contentHash, b),
-    compileHashOf(bank.contentHash, c),
-  ]);
+  const expectedKeys = [compileHashOf(bank.contentHash, b), compileHashOf(bank.contentHash, c)].sort();
+  assert.deepEqual(bank.compileHashes, expectedKeys);
+  const beforeRead = bank.compileHashes;
+  bank.getFrame('greet', 0, c);
+  assert.deepEqual(bank.compileHashes, expectedKeys, 'reads do not change hash order');
+  assert.deepEqual(beforeRead, expectedKeys);
 
   bank.getFrame('greet', 0, a);
   assert.equal(bank.stats.evictions, 2, 'evicted A compiles again');
@@ -146,11 +148,26 @@ test('Baked and Live banks agree on frames, dimensions, sha256 and timelines acr
         live.getTimeline(actionId, variant),
         resolveActionTimeline(SLICE_C_PARITY_BUNDLE, actionId, variant.facing),
       );
-      const count = frameCount(SLICE_C_PARITY_BUNDLE, actionId, variant);
-      for (let frameIndex = 0; frameIndex < count; frameIndex += 1) {
+      const action = SLICE_C_PARITY_BUNDLE.actions[actionId];
+      const clipId = resolveClipId(SLICE_C_PARITY_BUNDLE, action, variant.facing);
+      const clip = SLICE_C_PARITY_BUNDLE.clips[clipId];
+      const keyframes = (variant.facing !== undefined ? clip.facingClips?.[variant.facing] : undefined) ?? clip.frames;
+      const compileHash = compileHashOf(contentHashOf(SLICE_C_PARITY_BUNDLE), variant);
+      const bakedVariant = SLICE_C_PARITY_BAKED.variants.find((entry) => entry.compileHash === compileHash);
+      assert.ok(bakedVariant, `baked variant ${JSON.stringify(variant)}`);
+      const bakedCount = Object.hasOwn(bakedVariant.character.frames, actionId)
+        ? bakedVariant.character.frames[actionId].length
+        : 0;
+      const liveCount = frameCount(SLICE_C_PARITY_BUNDLE, actionId, variant);
+      const labelBase = `${actionId} ${JSON.stringify(variant)}`;
+      assert.ok(keyframes.length > 0, `non-empty clip ${labelBase}`);
+      assert.ok(bakedCount > 0, `non-empty baked frames ${labelBase}`);
+      assert.equal(liveCount, bakedCount, `frame count ${labelBase}`);
+      assert.equal(bakedCount, keyframes.length, `baked keyframe count ${labelBase}`);
+      for (let frameIndex = 0; frameIndex < keyframes.length; frameIndex += 1) {
         const bakedFrame = baked.getFrame(actionId, frameIndex, variant);
         const liveFrame = live.getFrame(actionId, frameIndex, variant);
-        const label = `${actionId}[${frameIndex}] ${JSON.stringify(variant)}`;
+        const label = `${labelBase}[${frameIndex}]`;
         assert.equal(liveFrame.width, bakedFrame.width, `width ${label}`);
         assert.equal(liveFrame.height, bakedFrame.height, `height ${label}`);
         assert.equal(sha256(liveFrame.rgba), sha256(bakedFrame.rgba), `sha256 ${label}`);

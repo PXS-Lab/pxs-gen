@@ -27,8 +27,9 @@ export class LiveCharacterBank implements CompiledCharacterBank {
     return this.currentHash;
   }
 
+  // Live serves variants lazily; this is a sorted snapshot of the compiled entries, not all servable variants.
   get compileHashes(): readonly string[] {
-    return [...this.entries.keys()];
+    return [...this.entries.keys()].sort();
   }
 
   get stats(): BankStats {
