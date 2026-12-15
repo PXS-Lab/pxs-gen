@@ -50,6 +50,22 @@ function parse(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
 }
 
+function staticPixiImportReason(node: ts.Node): string | null {
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+    const specifier = node.moduleSpecifier;
+    if (specifier && ts.isStringLiteralLike(specifier) && specifier.text === 'pixi.js') return 'static import';
+  }
+  if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+    const specifier = node.moduleReference.expression;
+    if (ts.isStringLiteralLike(specifier) && specifier.text === 'pixi.js') return 'import-equals';
+  }
+  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require' && node.arguments.length > 0) {
+    const specifier = node.arguments[0];
+    if (ts.isStringLiteralLike(specifier) && specifier.text === 'pixi.js') return 'require';
+  }
+  return null;
+}
+
 function imports(file: string): Array<{ specifier: string; line: number }> {
   const source = parse(file);
   const found: Array<{ specifier: string; line: number }> = [];
@@ -97,7 +113,7 @@ test('case 3: optional manifests use private workspace metadata and dependency w
     assert.deepEqual(manifest.exports, { '.': './src/index.ts' });
     for (const dependency of Object.keys(manifest.dependencies ?? {})) assert.ok(WHITELISTS[pkg].includes(dependency), `${pkg} dependency ${dependency}`);
     if (pkg === 'voxel') {
-      for (const dependency of Object.keys(manifest.devDependencies ?? {})) assert.ok(['@types/three', '@pxs-gen/pixel', '@pxs-gen/voxel-fixture'].includes(dependency));
+      for (const dependency of Object.keys(manifest.devDependencies ?? {})) assert.ok(['@types/three', '@pxs-gen/voxel-fixture'].includes(dependency), `${pkg} devDependency ${dependency}`);
     } else {
       assert.deepEqual(manifest.devDependencies ?? {}, {});
     }
@@ -134,6 +150,22 @@ test('case 4: parsed cross-package imports obey optional isolation and reject fo
 });
 
 test('case 5: matter is core-only and Pixi is loaded only lazily from pixi-surface.ts', () => {
+  const staticForms = [
+    "import 'pixi.js';",
+    "export * from 'pixi.js';",
+    "import pixi = require('pixi.js');",
+    "require('pixi.js');",
+    "await import('pixi.js');",
+  ];
+  for (const text of staticForms) {
+    const source = ts.createSourceFile('static-form.ts', text, ts.ScriptTarget.Latest, true);
+    const reasons: string[] = [];
+    walk(source, (node) => {
+      const reason = staticPixiImportReason(node);
+      if (reason !== null) reasons.push(reason);
+    });
+    assert.deepEqual(reasons, text.startsWith('await') ? [] : [text.startsWith('export') ? 'static import' : text.startsWith('import pixi') ? 'import-equals' : text.startsWith('require') ? 'require' : 'static import']);
+  }
   for (const pkg of ['matter', 'render-pixi'] as const) {
     const dir = join(REPO_ROOT, 'packages', pkg, 'src');
   if (!existsSync(dir)) continue;
@@ -143,9 +175,7 @@ test('case 5: matter is core-only and Pixi is loaded only lazily from pixi-surfa
     for (const file of files) {
       const source = parse(file);
       walk(source, (node) => {
-        if (ts.isImportDeclaration(node) && ts.isStringLiteralLike(node.moduleSpecifier) && node.moduleSpecifier.text === 'pixi.js') {
-          assert.equal(relative(REPO_ROOT, file), 'packages/render-pixi/src/pixi-surface.ts');
-        }
+        if (pkg === 'render-pixi') assert.equal(staticPixiImportReason(node), null, `${relative(REPO_ROOT, file)} statically imports pixi.js`);
         if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length > 0 && ts.isStringLiteralLike(node.arguments[0]) && node.arguments[0].text === 'pixi.js') {
           assert.equal(relative(REPO_ROOT, file), 'packages/render-pixi/src/pixi-surface.ts');
         }
