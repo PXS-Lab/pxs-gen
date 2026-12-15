@@ -776,6 +776,36 @@ test('built-in shape validators reject malformed payloads', () => {
   assert.ok(
     validateExtensions({ id: 'palette', extensions: { 'pxs.pbr': { defaultShading: ['pbr'] } } }, 'palette').length > 0,
   );
+  for (const slotParams of [
+    'bad',
+    { armor: 'bad' },
+    { armor: { roughness: Number.NaN } },
+    { armor: { roughness: '0.5' } },
+    { armor: { metallic: Number.POSITIVE_INFINITY } },
+    { armor: { emissive: [0, 0, 0] } },
+    { armor: { emissive: 'bad' } },
+  ]) {
+    const issues = validateExtensions(
+      { id: 'palette', extensions: { 'pxs.pbr': { slotParams } } },
+      'palette',
+    );
+    assert.ok(
+      issues.some((issue) => issue.code === 'EXT_SHAPE'),
+      `expected EXT_SHAPE for slotParams ${JSON.stringify(slotParams)}`,
+    );
+  }
+  assert.deepEqual(
+    validateExtensions(
+      {
+        id: 'palette',
+        extensions: {
+          'pxs.pbr': { slotParams: { armor: { roughness: 0.5, metallic: 0.1, emissive: [10, 20, 30, 0] }, skin: {} } },
+        },
+      },
+      'palette',
+    ),
+    [],
+  );
   assert.ok(
     validateExtensions(
       { id: 'palette', extensions: { 'pxs.shading2d': { defaultOutlineStyle: 'glow' } } },
