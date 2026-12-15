@@ -36,10 +36,36 @@ class FakeContext {
   }
 }
 
+class FakeStyle {
+  private widthValue = '';
+  private heightValue = '';
+  imageRendering = '';
+  widthWrites = 0;
+  heightWrites = 0;
+
+  get width(): string {
+    return this.widthValue;
+  }
+
+  set width(value: string) {
+    this.widthValue = value;
+    this.widthWrites += 1;
+  }
+
+  get height(): string {
+    return this.heightValue;
+  }
+
+  set height(value: string) {
+    this.heightValue = value;
+    this.heightWrites += 1;
+  }
+}
+
 class FakeCanvas {
   width = 0;
   height = 0;
-  readonly style = { width: '', height: '', imageRendering: '' };
+  readonly style = new FakeStyle();
   readonly context = new FakeContext();
   returnNullContext = false;
   contextReads = 0;
@@ -278,4 +304,68 @@ test('null getContext still mounts and tears down cleanly', () => {
   assert.equal(el.controller?.running, false);
   el.bundle = null;
   assert.equal(el.controller, null);
+});
+
+test('repeated unchanged frames and same-value scale do not rewrite canvas styles', () => {
+  pending.clear();
+  const el = new ElementCtor();
+  el.setAttribute('action', 'greet');
+  el.bundle = SHARED_BUNDLE;
+  el.connectedCallback();
+  const canvas = el.children[0];
+  runNext(0);
+  runNext(16);
+  assert.equal(canvas.style.width, `${canvas.width}px`);
+  assert.equal(canvas.style.height, `${canvas.height}px`);
+  const widthWrites = canvas.style.widthWrites;
+  const heightWrites = canvas.style.heightWrites;
+  assert.equal(widthWrites, 1);
+  assert.equal(heightWrites, 1);
+
+  runNext(32);
+  runNext(48);
+  assert.equal(canvas.style.widthWrites, widthWrites);
+  assert.equal(canvas.style.heightWrites, heightWrites);
+
+  el.setAttribute('scale', '1');
+  el.attributeChangedCallback('scale', null, '1');
+  assert.equal(canvas.style.widthWrites, widthWrites);
+  assert.equal(canvas.style.heightWrites, heightWrites);
+
+  el.setAttribute('scale', '2');
+  el.attributeChangedCallback('scale', null, '2');
+  assert.equal(canvas.style.width, `${canvas.width * 2}px`);
+  assert.equal(canvas.style.widthWrites, widthWrites + 1);
+  el.disconnectedCallback();
+});
+
+test('invalid scale values throw a clear RangeError without changing styles', () => {
+  pending.clear();
+  const el = new ElementCtor();
+  el.setAttribute('action', 'greet');
+  el.bundle = SHARED_BUNDLE;
+  el.connectedCallback();
+  const canvas = el.children[0];
+  runNext(0);
+  runNext(16);
+  const initialWidth = canvas.style.width;
+  const initialHeight = canvas.style.height;
+  const widthWrites = canvas.style.widthWrites;
+
+  for (const invalid of ['abc', '0', '-1', 'Infinity', 'NaN']) {
+    assert.throws(
+      () => el.attributeChangedCallback('scale', null, invalid),
+      (error: unknown) => error instanceof RangeError && /scale/.test(error.message),
+      `expected invalid scale "${invalid}" to throw`,
+    );
+  }
+  assert.equal(canvas.style.width, initialWidth);
+  assert.equal(canvas.style.height, initialHeight);
+  assert.equal(canvas.style.widthWrites, widthWrites);
+
+  el.attributeChangedCallback('scale', null, '2');
+  assert.equal(canvas.style.width, `${canvas.width * 2}px`);
+  el.attributeChangedCallback('scale', null, null);
+  assert.equal(canvas.style.width, `${canvas.width}px`);
+  el.disconnectedCallback();
 });

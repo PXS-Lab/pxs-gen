@@ -39,6 +39,8 @@ export function definePxsCharacter(): boolean {
     private controller: CharacterController | null = null;
     private connected = false;
     private scale = 1;
+    private appliedWidth = '';
+    private appliedHeight = '';
 
     constructor() {
       super();
@@ -80,10 +82,11 @@ export function definePxsCharacter(): boolean {
     attributeChangedCallback(name: string, _oldValue: string | null, value: string | null): void {
       if (name === 'scale') {
         const parsed = value === null || value === '' ? 1 : Number(value);
-        if (Number.isFinite(parsed) && parsed > 0) {
-          this.scale = parsed;
-          this.applyScale();
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+          throw new RangeError(`scale must be a positive finite number, got "${String(value)}"`);
         }
+        this.scale = parsed;
+        this.applyScale();
         return;
       }
       if (!value || !this.runtime) return;
@@ -131,8 +134,16 @@ export function definePxsCharacter(): boolean {
 
     private applyScale(): void {
       if (this.canvas.width <= 0 || this.canvas.height <= 0) return;
-      this.canvas.style.width = String(this.canvas.width * this.scale) + 'px';
-      this.canvas.style.height = String(this.canvas.height * this.scale) + 'px';
+      const width = String(this.canvas.width * this.scale) + 'px';
+      const height = String(this.canvas.height * this.scale) + 'px';
+      if (width !== this.appliedWidth) {
+        this.appliedWidth = width;
+        this.canvas.style.width = width;
+      }
+      if (height !== this.appliedHeight) {
+        this.appliedHeight = height;
+        this.canvas.style.height = height;
+      }
     }
   }
 

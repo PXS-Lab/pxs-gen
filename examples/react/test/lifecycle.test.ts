@@ -486,3 +486,66 @@ test('React invalid action rejects setup and leaves no running controller or pen
     // React may have already unmounted the failed root.
   }
 });
+
+test('React hook applies latest callbacks without recreating the controller', () => {
+  installGetContext('ctx');
+  const container = createContainer();
+  const scheduler = new RecordingScheduler();
+  const firstEvents: string[] = [];
+  const secondEvents: string[] = [];
+  const firstCallbacks = {
+    onController: (controller: CharacterController | null) => {
+      firstEvents.push(controller ? 'set' : 'clear');
+    },
+    onRuntime: (runtime: Runtime | null) => {
+      firstEvents.push(runtime ? 'set' : 'clear');
+    },
+  };
+  const secondCallbacks = {
+    onController: (controller: CharacterController | null) => {
+      secondEvents.push(controller ? 'set' : 'clear');
+    },
+    onRuntime: (runtime: Runtime | null) => {
+      secondEvents.push(runtime ? 'set' : 'clear');
+    },
+  };
+  interface CallbackHarnessProps {
+    onController: (controller: CharacterController | null) => void;
+    onRuntime: (runtime: Runtime | null) => void;
+  }
+  function CallbackHarness(props: CallbackHarnessProps) {
+    const canvasRef = usePxsCharacter({
+      bundle: BUNDLE,
+      action: 'idle',
+      scheduler,
+      onController: props.onController,
+      onRuntime: props.onRuntime,
+    });
+    return React.createElement('canvas', { ref: canvasRef });
+  }
+  const root = createRoot(container);
+  const render = (callbacks: CallbackHarnessProps) =>
+    React.createElement(React.StrictMode, null, React.createElement(CallbackHarness, callbacks));
+
+  React.act(() => {
+    root.render(render(firstCallbacks));
+  });
+  assert.equal(scheduler.pending.size, 1);
+  const requestsAfterMount = scheduler.requests;
+  const firstEventsAfterMount = firstEvents.length;
+  assert.ok(firstEventsAfterMount >= 2, 'first callbacks observed initial creation');
+
+  React.act(() => {
+    root.render(render(secondCallbacks));
+  });
+  assert.equal(scheduler.pending.size, 1);
+  assert.equal(scheduler.requests, requestsAfterMount, 'callback update does not recreate the controller');
+  assert.equal(secondEvents.length, 0, 'new callbacks are not replayed on callback-only update');
+
+  React.act(() => {
+    root.unmount();
+  });
+  assert.equal(scheduler.pending.size, 0);
+  assert.deepEqual(secondEvents, ['clear', 'clear'], 'latest callbacks observe teardown');
+  assert.equal(firstEvents.length, firstEventsAfterMount, 'stale callbacks are not invoked after replacement');
+});

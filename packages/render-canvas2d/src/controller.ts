@@ -25,6 +25,9 @@ export class CharacterController {
   private readonly scheduler: FrameScheduler | undefined;
   private readonly onFrame: ControllerOptions['onFrame'];
   private variant: BankVariant | undefined;
+  private resolvedVariant: BankVariant | undefined;
+  private variantDirty = true;
+  private lastRuntimeFacing: string | null | undefined;
   private handle: number | null = null;
   private isRunning = false;
   private lastTimestamp: number | null = null;
@@ -47,6 +50,7 @@ export class CharacterController {
 
   setVariant(variant: BankVariant): void {
     this.variant = variant;
+    this.variantDirty = true;
   }
 
   start(): void {
@@ -86,13 +90,22 @@ export class CharacterController {
       const sample = this.runtime.sample();
       // Keep bank compilation aligned with the facing runtime sampled the clip with.
       const runtimeFacing = this.runtime.facing;
-      let variant = this.variant;
-      if (runtimeFacing !== null) {
-        variant = { ...this.variant, facing: runtimeFacing };
-      } else if (variant) {
-        const { facing: _ignored, ...rest } = variant;
-        variant = rest;
+      if (this.variantDirty || runtimeFacing !== this.lastRuntimeFacing) {
+        this.lastRuntimeFacing = runtimeFacing;
+        this.variantDirty = false;
+        if (runtimeFacing !== null) {
+          this.resolvedVariant =
+            this.variant?.facing === runtimeFacing
+              ? this.variant
+              : { ...this.variant, facing: runtimeFacing };
+        } else if (this.variant) {
+          const { facing: _ignored, ...rest } = this.variant;
+          this.resolvedVariant = rest;
+        } else {
+          this.resolvedVariant = undefined;
+        }
       }
+      const variant = this.resolvedVariant;
       const frame = sample ? this.bank.getFrame(sample.actionId, sample.clip.frameIndex, variant) : null;
       this.onFrame?.(sample, frame);
     } catch (error) {

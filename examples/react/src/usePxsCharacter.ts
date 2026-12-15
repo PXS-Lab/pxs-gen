@@ -19,7 +19,11 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): RefObject<HTML
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const runtimeRef = useRef<Runtime | null>(null);
   const actionRef = useRef(action);
+  const onControllerRef = useRef(onController);
+  const onRuntimeRef = useRef(onRuntime);
   actionRef.current = action;
+  onControllerRef.current = onController;
+  onRuntimeRef.current = onRuntime;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -39,23 +43,23 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): RefObject<HTML
       },
     });
     runtimeRef.current = runtime;
-    onController?.(controller);
-    onRuntime?.(runtime);
+    onControllerRef.current?.(controller);
+    onRuntimeRef.current?.(runtime);
     try {
       if (actionRef.current) runtime.request({ kind: 'action', action: actionRef.current });
       controller.start();
     } catch (error) {
       controller.stop();
       runtimeRef.current = null;
-      onController?.(null);
-      onRuntime?.(null);
+      onControllerRef.current?.(null);
+      onRuntimeRef.current?.(null);
       throw error;
     }
     return () => {
       controller.stop();
       runtimeRef.current = null;
-      onController?.(null);
-      onRuntime?.(null);
+      onControllerRef.current?.(null);
+      onRuntimeRef.current?.(null);
     };
   }, [bundle, scheduler]);
 
