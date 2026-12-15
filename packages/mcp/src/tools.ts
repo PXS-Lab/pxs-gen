@@ -5,8 +5,9 @@ import { canonicalStringify } from '@pxs-gen/protocol';
 import type { DirectionId, PartAsset, RGBA } from '@pxs-gen/protocol';
 import { BtError, simulateBehaviorTree } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec, WorldSensorSnapshot } from '@pxs-gen/runtime';
+import { CraftError, ImportError, type CraftTier, type ImportColorMode } from '@pxs-gen/craft';
 import { CharacterWorkspace, WorkspaceError, writeBuild } from '@pxs-gen/workspace';
-import type { ClipFrameOp, MutateOptions, PreviewOptions, RegionPatch } from '@pxs-gen/workspace';
+import type { ClipFrameOp, ConceptImportOptions, MutateOptions, PreviewOptions, RegionPatch } from '@pxs-gen/workspace';
 
 export interface Tool {
   name: string;
@@ -69,11 +70,18 @@ export const TOOLS: Tool[] = [
   tool('pxs_patch_clip', 'Insert, delete, reorder or retime a clip frame.', {
     ...mutationProperties, clipId: { type: 'string' }, op: { type: 'object' },
   }, ['clipId', 'op']),
-  tool('pxs_import_png', 'Replace a part grid from an RGBA/RGB PNG file.', {
-    ...mutationProperties, partId: { type: 'string' }, file: { type: 'string' }, symbols: { type: 'object' },
+  tool('pxs_import_png', 'Replace a part grid from an RGBA/RGB PNG file in exact or concept mode.', {
+    ...mutationProperties, partId: { type: 'string' }, file: { type: 'string' },
+    mode: { type: 'string', enum: ['exact', 'concept'], default: 'exact' },
+    targetSize: { type: 'integer', enum: [48, 72, 128, 256] },
+    allowedSlots: { type: 'array', items: { type: 'string' } },
+    colorMode: { type: 'string', enum: ['palette', 'adaptive'], default: 'adaptive' },
+    craft: { type: 'boolean', default: true },
+    symbols: { type: 'object' },
   }, ['partId', 'file']),
   tool('pxs_set_tree', 'Validate and write bt.json.', { ...mutationProperties, tree: { type: 'object' } }, ['tree']),
-  tool('pxs_validate', 'Validate the bundle and optional behavior tree.', { strict: { type: 'boolean' } }, []),
+  tool('pxs_validate', 'Validate the bundle and optional behavior tree.', { strict: { type: 'boolean' }, craft: { type: 'boolean' } }, []),
+  tool('pxs_audit_craft', 'Audit bundle craft gates deterministically.', { strict: { type: 'boolean' } }, []),
   tool('pxs_render_preview', 'Render a PNG and Spatial Manifest without changing the revision.', {
     mode: { type: 'string', enum: ['single', 'part_aligned', 'inspect'] },
     out: { type: 'string', description: 'Output PNG path; defaults to .pxs-gen/previews/<mode>-r<revision>.png' },
@@ -243,6 +251,13 @@ export async function callTool(name: string, rawArguments: unknown): Promise<unk
       return workspace.patchClip(text(args, 'clipId'), op as unknown as ClipFrameOp, mutationOptions(args));
     }
     case 'pxs_import_png': {
+      const importKeys: Record<string, true> = {
+        workspace: true, expectedRevision: true, dryRun: true, partId: true, file: true,
+        mode: true, targetSize: true, allowedSlots: true, colorMode: true, craft: true, symbols: true,
+      };
+      for (const key of Object.keys(args)) {
+        if (!Object.hasOwn(importKeys, key)) throw new ToolError('PATCH_SHAPE', `unknown pxs_import_png field "${key}"`);
+      }
       const file = text(args, 'file');
       let bytes: Uint8Array;
       try {
@@ -261,12 +276,46 @@ export async function callTool(name: string, rawArguments: unknown): Promise<unk
         }
       }
       const symbols = rawSymbols as Record<string, RGBA> | undefined;
-      return workspace.importPng(text(args, 'partId'), bytes, { ...mutationOptions(args), symbols });
+      const rawMode = args.mode === undefined ? undefined : text(args, 'mode');
+      if (rawMode !== undefined && rawMode !== 'exact' && rawMode !== 'concept') {
+        throw new ToolError('INPUT_INVALID', 'mode must be exact or concept');
+      }
+      const targetSize = optionalNumber(args, 'targetSize');
+      let allowedSlots: string[] | undefined;
+      if (args.allowedSlots !== undefined) {
+        if (!Array.isArray(args.allowedSlots) || !args.allowedSlots.every((slot) => typeof slot === 'string')) {
+          throw new ToolError('INPUT_INVALID', 'allowedSlots must be an array of strings');
+        }
+        allowedSlots = [...args.allowedSlots];
+      }
+      const rawColorMode = args.colorMode === undefined ? undefined : text(args, 'colorMode');
+      const craft = optionalBoolean(args, 'craft');
+      const conceptOnly = targetSize !== undefined || allowedSlots !== undefined || rawColorMode !== undefined || craft !== undefined;
+      const concept: ConceptImportOptions | undefined = rawMode === 'concept' || conceptOnly
+        ? {
+          targetSize: targetSize as CraftTier,
+          allowedSlots,
+          colorMode: rawColorMode as ImportColorMode | undefined,
+          craft,
+        }
+        : undefined;
+      return workspace.importPng(text(args, 'partId'), bytes, {
+        ...mutationOptions(args), symbols, mode: rawMode, concept,
+      });
     }
     case 'pxs_set_tree':
       return workspace.setTree(record(args.tree, 'tree') as unknown as BehaviorTreeSpec, mutationOptions(args));
     case 'pxs_validate':
-      return workspace.validate({ strict: optionalBoolean(args, 'strict') });
+      return workspace.validate({ strict: optionalBoolean(args, 'strict'), craft: optionalBoolean(args, 'craft') });
+    case 'pxs_audit_craft': {
+      if (optionalBoolean(args, 'strict') === true) {
+        const validation = workspace.validate({ strict: true });
+        if (!validation.ok) throw new WorkspaceError('VALIDATION_FAILED', 'workspace validation failed', { issues: validation.issues });
+      }
+      const audit = workspace.auditCraft();
+      if (!audit.passed) throw new WorkspaceError('CRAFT_GATE_FAILED', 'craft audit failed', { audit });
+      return audit;
+    }
     case 'pxs_render_preview': {
       const { options, out } = previewOptions(args, workspace.revision);
       const preview = workspace.renderPreview(options);
@@ -296,7 +345,7 @@ export async function callTool(name: string, rawArguments: unknown): Promise<unk
 }
 
 export function toolFailure(error: unknown): { code: string; message: string; details: unknown } {
-  if (error instanceof ToolError || error instanceof WorkspaceError || error instanceof BtError) {
+  if (error instanceof ToolError || error instanceof WorkspaceError || error instanceof BtError || error instanceof CraftError || error instanceof ImportError) {
     return { code: error.code, message: error.message, details: 'details' in error ? error.details ?? null : null };
   }
   return { code: 'INTERNAL_ERROR', message: error instanceof Error ? error.message : String(error), details: null };
