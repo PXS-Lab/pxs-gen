@@ -209,6 +209,40 @@ test('reuses resolved variant object across frames when facing is unchanged', ()
   assert.equal(bank.requests[4].variant, bank.requests[5].variant, 'stripped variant reused while facing stays null');
 });
 
+test('public frame cancels the pending handle and flushed callbacks do nothing after stop', () => {
+  const { controller, runtime, bank, scheduler, frames } = setup();
+  controller.start();
+  assert.equal(scheduler.requests.length, 1);
+  const firstRequest = scheduler.requests[0];
+
+  controller.frame(0);
+
+  assert.deepEqual(scheduler.cancelled, [firstRequest.handle]);
+  assert.deepEqual(runtime.advances, [0]);
+  assert.equal(frames.length, 1);
+  assert.equal(controller.pendingFrames, 1);
+  assert.equal(scheduler.requests.length, 2, 'manual frame schedules one fresh handle');
+  const secondRequest = scheduler.requests[1];
+
+  controller.stop();
+  assert.deepEqual(scheduler.cancelled, [firstRequest.handle, secondRequest.handle]);
+  assert.equal(controller.pendingFrames, 0);
+
+  const advancesBeforeFlush = runtime.advances.length;
+  const samplesBeforeFlush = runtime.samples;
+  const requestsBeforeFlush = bank.requests.length;
+  const framesBeforeFlush = frames.length;
+  firstRequest.callback(16);
+  secondRequest.callback(32);
+
+  assert.equal(runtime.advances.length, advancesBeforeFlush, 'stale callbacks do not advance runtime');
+  assert.equal(runtime.samples, samplesBeforeFlush, 'stale callbacks do not sample');
+  assert.equal(bank.requests.length, requestsBeforeFlush, 'stale callbacks do not render');
+  assert.equal(frames.length, framesBeforeFlush, 'stale callbacks do not call onFrame');
+  assert.equal(scheduler.requests.length, 2, 'stale callbacks do not reschedule');
+  assert.equal(controller.pendingFrames, 0);
+});
+
 test('a scheduler throwing on reschedule stops cleanly and allows restart', () => {
   let failNext = false;
   const inner = new RecordingScheduler();
