@@ -1,0 +1,475 @@
+import {
+  canonicalHash,
+  canonicalStringify,
+  resolveActionId,
+  resolveActionTimeline,
+  sampleActionElapsed,
+  sampleClipState,
+  validateBundle,
+} from '@pxs-gen/protocol';
+import type { ActionSpec, ActionTimeline, CharacterBundle, DirectionId } from '@pxs-gen/protocol';
+import { RuntimeError } from './index.ts';
+import type {
+  AdvanceResult,
+  Intent,
+  PluginContext,
+  PluginRegistry,
+  RuntimeEvent,
+  RuntimeOptions,
+  RuntimePlugin,
+  RuntimeSample,
+  RuntimeSnapshot,
+  StepResult,
+  Transition,
+} from './index.ts';
+import { createFixedStepClock } from './clock.ts';
+import type { FixedStepClock } from './clock.ts';
+import { createRng } from './rng.ts';
+import type { Rng } from './rng.ts';
+import { assertEquip, assertFacing, assertRouteAcyclic, assertUnequip } from './slots.ts';
+import { createPluginRegistry } from './plugins.ts';
+import { canInterrupt, comboTarget, crossedEvents, startEvents } from './actions.ts';
+import { createEventLog } from './events.ts';
+import type { EventLog } from './events.ts';
+
+interface ActionInstance {
+  instance: number;
+  timeline: ActionTimeline;
+  elapsedMs: number;
+  phase: 'active' | 'resting';
+  endEmitted: boolean;
+}
+
+interface QueuedIntent {
+  intent: Intent;
+  key: string;
+}
+
+type Rejected = { intent: Intent; reason: 'INTERRUPT_DENIED' };
+
+export class Runtime {
+  private readonly bundle: CharacterBundle;
+  private readonly fixedDtMs: number;
+  private readonly clock: FixedStepClock;
+  private readonly rng: Rng;
+  private readonly registry: PluginRegistry;
+  private readonly defaultActionId: string | undefined;
+  private readonly log: EventLog;
+  private readonly context: PluginContext;
+  private readonly queue: QueuedIntent[] = [];
+  private effectiveBundle: CharacterBundle;
+  private tick = 0;
+  private instanceCounter = 0;
+  private current: ActionInstance | null = null;
+  private facingDirection: DirectionId | null = null;
+  private inTick = false;
+  private tickEvents: RuntimeEvent[] = [];
+  private customTargets = new Map<number, string>();
+
+  constructor(options: RuntimeOptions) {
+    const validation = validateBundle(options.bundle);
+    if (!validation.ok) {
+      const first = validation.issues.find((issue) => issue.severity === 'error');
+      throw new RuntimeError('BUNDLE_INVALID', first ? `${first.code} at ${first.path}: ${first.message}` : 'bundle is invalid');
+    }
+    assertRouteAcyclic(options.bundle);
+    this.bundle = options.bundle;
+    this.clock = createFixedStepClock(options.fixedDtMs, options.maxSubsteps ?? 8);
+    this.fixedDtMs = this.clock.fixedDtMs;
+    this.registry = createPluginRegistry(options.bundle);
+    for (const plugin of options.plugins ?? []) this.registry.register(plugin);
+    this.effectiveBundle = { ...options.bundle, equipment: { ...options.bundle.equipment } };
+    this.defaultActionId = options.defaultActionId;
+    this.log = createEventLog();
+    this.rng = createRng(options.seed, () => this.inTick);
+    this.context = {
+      request: (intent: Intent) => this.request(intent),
+      random: () => this.rng.random(),
+      snapshot: () => this.snapshot(),
+    };
+  }
+
+  get plugins(): PluginRegistry {
+    return this.registry;
+  }
+
+  get facing(): DirectionId | null {
+    return this.facingDirection;
+  }
+
+  request(intent: Intent): void {
+    const raw: unknown = intent;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new RuntimeError('INTENT_SHAPE', 'intent must be an object');
+    }
+    switch (intent.kind) {
+      case 'action': {
+        const { action, inputTag, restart } = intent;
+        if (typeof action !== 'string' || action.length === 0) throw new RuntimeError('INTENT_SHAPE', 'action intent needs an action id');
+        if (inputTag !== undefined && typeof inputTag !== 'string') throw new RuntimeError('INTENT_SHAPE', 'inputTag must be a string');
+        if (restart !== undefined && typeof restart !== 'boolean') throw new RuntimeError('INTENT_SHAPE', 'restart must be a boolean');
+        if (!this.pluginForAction(action) && !resolveActionId(this.effectiveBundle, action)) {
+          throw new RuntimeError('UNKNOWN_ACTION', `action "${action}" does not resolve`);
+        }
+        const normalized: Intent = { kind: 'action', action };
+        if (inputTag !== undefined) normalized.inputTag = inputTag;
+        if (restart !== undefined) normalized.restart = restart;
+        this.enqueue(normalized);
+        return;
+      }
+      case 'equip': {
+        const { slot, part } = intent;
+        if (typeof slot !== 'string' || typeof part !== 'string') throw new RuntimeError('INTENT_SHAPE', 'equip intent needs slot and part');
+        assertEquip(this.bundleWithPluginSlots(), slot, part);
+        this.enqueue({ kind: 'equip', slot, part });
+        return;
+      }
+      case 'unequip': {
+        const { slot } = intent;
+        if (typeof slot !== 'string') throw new RuntimeError('INTENT_SHAPE', 'unequip intent needs a slot');
+        assertUnequip(this.bundleWithPluginSlots(), slot);
+        this.enqueue({ kind: 'unequip', slot });
+        return;
+      }
+      case 'facing': {
+        const { direction } = intent;
+        if (typeof direction !== 'string') throw new RuntimeError('INTENT_SHAPE', 'facing intent needs a direction');
+        assertFacing(this.bundle, direction as DirectionId);
+        this.enqueue({ kind: 'facing', direction });
+        return;
+      }
+      default:
+        throw new RuntimeError('INTENT_SHAPE', 'unknown intent kind');
+    }
+  }
+
+  equip(slot: string, part: string): void {
+    this.request({ kind: 'equip', slot, part });
+  }
+
+  unequip(slot: string): void {
+    this.request({ kind: 'unequip', slot });
+  }
+
+  setFacing(direction: DirectionId): void {
+    this.request({ kind: 'facing', direction });
+  }
+
+  step(fixedDtMs: number): StepResult {
+    if (fixedDtMs !== this.fixedDtMs) {
+      throw new RuntimeError('FIXED_DT', `step() expects fixedDtMs ${this.fixedDtMs}`);
+    }
+    this.tick += 1;
+    const tick = this.tick;
+    const simTimeMs = tick * this.fixedDtMs;
+    const batch = this.queue.splice(0, this.queue.length).map((entry) => entry.intent);
+    const transitions: Transition[] = [];
+    const rejected: Rejected[] = [];
+    this.tickEvents = [];
+    this.customTargets = new Map();
+    this.inTick = true;
+    try {
+      for (const intent of batch) this.applyIntent(intent, undefined, transitions, rejected);
+
+      const cur = this.current;
+      if (cur && cur.phase === 'active') {
+        const prev = cur.elapsedMs;
+        cur.elapsedMs = prev + this.fixedDtMs;
+        for (const event of crossedEvents(cur.timeline, prev, cur.elapsedMs)) {
+          this.emit({
+            tick,
+            simTimeMs,
+            source: 'authored',
+            type: event.type,
+            actionId: cur.timeline.actionId,
+            instance: cur.instance,
+            elapsedMs: event.atMs,
+            eventId: event.eventId,
+            ...(event.payload !== undefined ? { payload: event.payload } : {}),
+          });
+        }
+        if (cur.elapsedMs >= cur.timeline.endMs) {
+          this.emit({
+            tick,
+            simTimeMs,
+            source: 'runtime',
+            type: 'action_end',
+            actionId: cur.timeline.actionId,
+            instance: cur.instance,
+            elapsedMs: cur.timeline.durationMs,
+          });
+          cur.elapsedMs = cur.timeline.durationMs;
+          cur.phase = 'resting';
+          cur.endEmitted = true;
+          if (this.defaultActionId !== undefined) {
+            this.applyActionIntent({ kind: 'action', action: this.defaultActionId }, 'default', transitions, rejected);
+          }
+        }
+      }
+
+      const plugins = this.registry.list();
+      for (const plugin of plugins) plugin.onTick?.(this.context, { tick, simTimeMs });
+      for (const event of this.tickEvents) {
+        const targetPlugin = this.customTargets.get(event.ordinal);
+        for (const plugin of plugins) {
+          if (targetPlugin !== undefined && plugin.id !== targetPlugin) continue;
+          plugin.onEvent?.(this.context, event);
+        }
+      }
+    } finally {
+      this.inTick = false;
+      this.tickEvents = [];
+      this.customTargets = new Map();
+    }
+    return { tick, transitions, rejected };
+  }
+
+  advance(deltaMs: number): AdvanceResult {
+    return this.clock.advance(deltaMs, () => {
+      this.step(this.fixedDtMs);
+    });
+  }
+
+  sample(): RuntimeSample | null {
+    const cur = this.current;
+    if (!cur) return null;
+    const timeline = cur.timeline;
+    const sampleElapsedMs = cur.phase === 'resting' ? timeline.durationMs : sampleActionElapsed(timeline, cur.elapsedMs);
+    const clip = sampleClipState(this.effectiveBundle, timeline.actionId, sampleElapsedMs, this.facingDirection ?? undefined);
+    return {
+      actionId: timeline.actionId,
+      instance: cur.instance,
+      elapsedMs: cur.elapsedMs,
+      sampleElapsedMs,
+      phase: cur.phase,
+      clip,
+    };
+  }
+
+  snapshot(): RuntimeSnapshot {
+    const action = this.current
+      ? {
+          actionId: this.current.timeline.actionId,
+          instance: this.current.instance,
+          elapsedMs: this.current.elapsedMs,
+          phase: this.current.phase,
+        }
+      : null;
+    const equipment = { ...this.effectiveBundle.equipment };
+    const lastEventOrdinal = this.log.lastOrdinal;
+    const rngState = this.rng.state;
+    const pendingIntents = this.queue.length;
+    const stateHash = canonicalHash({
+      tick: this.tick,
+      simTimeMs: this.tick * this.fixedDtMs,
+      lastEventOrdinal,
+      action,
+      equipment,
+      facing: this.facingDirection,
+      rngState,
+      pendingIntents,
+      pending: this.queue.map((entry) => entry.key),
+    });
+    return {
+      tick: this.tick,
+      simTimeMs: this.tick * this.fixedDtMs,
+      stateHash,
+      eventHash: this.log.eventHash,
+      lastEventOrdinal,
+      action,
+      equipment,
+      facing: this.facingDirection,
+      rngState,
+      pendingIntents,
+    };
+  }
+
+  drainEvents(): RuntimeEvent[] {
+    return this.log.drain();
+  }
+
+  random(): number {
+    return this.rng.random();
+  }
+
+  private enqueue(intent: Intent): void {
+    const key = canonicalStringify(intent);
+    if (this.queue.some((entry) => entry.key === key)) return;
+    this.queue.push({ intent, key });
+  }
+
+  private pluginForAction(actionId: string): RuntimePlugin | undefined {
+    return this.registry.list().find((plugin) => plugin.vocabulary?.actions?.includes(actionId));
+  }
+
+  /** Augments the validation bundle with plugin-declared custom slots so they are addressable. */
+  private bundleWithPluginSlots(): CharacterBundle {
+    const customSlots: string[] = [];
+    for (const plugin of this.registry.list()) {
+      for (const slot of plugin.vocabulary?.slots ?? []) {
+        if (!Object.hasOwn(this.bundle.rig.slots, slot) && !customSlots.includes(slot)) customSlots.push(slot);
+      }
+    }
+    if (customSlots.length === 0) return this.bundle;
+    const socket = Object.keys(this.bundle.rig.sockets)[0] ?? 'root';
+    const slots = { ...this.bundle.rig.slots };
+    for (const slot of customSlots) slots[slot] = { socket, group: 'gear' };
+    return { ...this.bundle, rig: { ...this.bundle.rig, slots } };
+  }
+
+  private actionSpec(actionId: string): ActionSpec | undefined {
+    return Object.hasOwn(this.bundle.actions, actionId) ? this.bundle.actions[actionId] : undefined;
+  }
+
+  private emit(record: Omit<RuntimeEvent, 'ordinal'>): RuntimeEvent {
+    const event = this.log.emit(record);
+    this.tickEvents.push(event);
+    return event;
+  }
+
+  private applyIntent(
+    intent: Intent,
+    cause: 'default' | undefined,
+    transitions: Transition[],
+    rejected: Rejected[],
+  ): void {
+    if (intent.kind === 'equip') {
+      this.effectiveBundle = {
+        ...this.effectiveBundle,
+        equipment: { ...this.effectiveBundle.equipment, [intent.slot]: intent.part },
+      };
+      return;
+    }
+    if (intent.kind === 'unequip') {
+      const equipment = { ...this.effectiveBundle.equipment };
+      delete equipment[intent.slot];
+      this.effectiveBundle = { ...this.effectiveBundle, equipment };
+      return;
+    }
+    if (intent.kind === 'facing') {
+      this.facingDirection = intent.direction;
+      return;
+    }
+    this.applyActionIntent(intent, cause, transitions, rejected);
+  }
+
+  private applyActionIntent(
+    intent: { kind: 'action'; action: string; inputTag?: string; restart?: boolean },
+    causeOverride: 'default' | undefined,
+    transitions: Transition[],
+    rejected: Rejected[],
+  ): void {
+    const resolved = resolveActionId(this.effectiveBundle, intent.action);
+    if (!resolved) {
+      const owner = this.pluginForAction(intent.action);
+      if (owner) {
+        const cur = this.current;
+        const event = this.emit({
+          tick: this.tick,
+          simTimeMs: this.tick * this.fixedDtMs,
+          source: 'runtime',
+          type: 'custom_action',
+          actionId: intent.action,
+          instance: cur?.instance ?? 0,
+          elapsedMs: cur?.elapsedMs ?? 0,
+        });
+        this.customTargets.set(event.ordinal, owner.id);
+      }
+      return;
+    }
+    const actionId = resolved.actionId;
+    const cur = this.current;
+    const same = cur !== null && cur.timeline.actionId === actionId;
+    if (same && intent.restart !== true) return;
+    const nextSpec = this.actionSpec(actionId);
+    if (!nextSpec) return;
+
+    if (cur && cur.phase === 'active') {
+      const target = comboTarget(this.actionSpec(cur.timeline.actionId), cur.elapsedMs, intent.inputTag);
+      if (target !== null) {
+        const targetSpec = this.actionSpec(target);
+        if (targetSpec) {
+          this.transition(targetSpec, 'combo', transitions);
+          return;
+        }
+      }
+    }
+
+    const curSpec = cur ? this.actionSpec(cur.timeline.actionId) : undefined;
+    if (cur && !curSpec) return;
+    const interruptState = cur && curSpec ? { spec: curSpec, elapsedMs: cur.elapsedMs, resting: cur.phase === 'resting' } : null;
+    const allowed = canInterrupt(interruptState, nextSpec);
+    if (!allowed) {
+      rejected.push({ intent, reason: 'INTERRUPT_DENIED' });
+      return;
+    }
+    const cause: Transition['cause'] = causeOverride ?? (same && intent.restart === true ? 'restart' : 'request');
+    this.transition(nextSpec, cause, transitions);
+  }
+
+  private transition(next: ActionSpec, cause: Transition['cause'], transitions: Transition[]): void {
+    const prev = this.current;
+    if (prev) {
+      if (prev.phase === 'active') {
+        this.emit({
+          tick: this.tick,
+          simTimeMs: this.tick * this.fixedDtMs,
+          source: 'runtime',
+          type: 'action_interrupted',
+          actionId: prev.timeline.actionId,
+          instance: prev.instance,
+          elapsedMs: prev.elapsedMs,
+        });
+      } else if (!prev.endEmitted) {
+        this.emit({
+          tick: this.tick,
+          simTimeMs: this.tick * this.fixedDtMs,
+          source: 'runtime',
+          type: 'action_end',
+          actionId: prev.timeline.actionId,
+          instance: prev.instance,
+          elapsedMs: prev.timeline.durationMs,
+        });
+        prev.endEmitted = true;
+      }
+    }
+    this.instanceCounter += 1;
+    const timeline = resolveActionTimeline(this.effectiveBundle, next.id, this.facingDirection ?? undefined);
+    const instance: ActionInstance = {
+      instance: this.instanceCounter,
+      timeline,
+      elapsedMs: 0,
+      phase: 'active',
+      endEmitted: false,
+    };
+    this.current = instance;
+    this.emit({
+      tick: this.tick,
+      simTimeMs: this.tick * this.fixedDtMs,
+      source: 'runtime',
+      type: 'action_start',
+      actionId: timeline.actionId,
+      instance: instance.instance,
+      elapsedMs: 0,
+    });
+    for (const event of startEvents(next)) {
+      this.emit({
+        tick: this.tick,
+        simTimeMs: this.tick * this.fixedDtMs,
+        source: 'authored',
+        type: event.type,
+        actionId: timeline.actionId,
+        instance: instance.instance,
+        elapsedMs: 0,
+        eventId: event.id,
+        ...(event.payload !== undefined ? { payload: event.payload } : {}),
+      });
+    }
+    transitions.push({
+      from: prev ? prev.timeline.actionId : null,
+      to: timeline.actionId,
+      instance: instance.instance,
+      cause,
+    });
+  }
+}

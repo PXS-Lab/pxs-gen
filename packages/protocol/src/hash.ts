@@ -20,7 +20,11 @@ function stringify(value: unknown, inArray: boolean): string | undefined {
       return JSON.stringify(value.toString());
     case 'object': {
       if (Array.isArray(value)) {
-        return `[${value.map((entry) => stringify(entry, true) ?? 'null').join(',')}]`;
+        const entries: string[] = [];
+        for (let index = 0; index < value.length; index += 1) {
+          entries.push(stringify(value[index], true) ?? 'null');
+        }
+        return `[${entries.join(',')}]`;
       }
       const record = value as Record<string, unknown>;
       const keys = Object.keys(record).sort();

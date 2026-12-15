@@ -1,0 +1,605 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { SCHEMA_VERSION } from '../../protocol/src/schema-version.ts';
+import type { CharacterBundle } from '../../protocol/src/types.ts';
+import { resolveActionTimeline } from '../../protocol/src/timeline.ts';
+import { Runtime, RuntimeError } from '../src/index.ts';
+import type { Intent, PluginContext, RuntimeEvent, RuntimeOptions, RuntimePlugin, StepResult } from '../src/index.ts';
+
+type Json = Record<string, any>;
+
+const DT = 10;
+
+function makeBundle(mutate?: (bundle: Json) => void): CharacterBundle {
+  const bundle: Json = {
+    schemaVersion: SCHEMA_VERSION,
+    id: 'runtime.hero',
+    rig: {
+      id: 'humanoid.standard',
+      referenceHeight: 1,
+      facing: { mode: '4dir', canonicalDirection: 'e' },
+      sockets: { root: { pivot: [0, 0, 0] }, hand: { parent: 'root', pivot: [0.2, 0.4, 0] } },
+      slots: {
+        body: { socket: 'root', group: 'body', required: true },
+        weapon: { socket: 'hand', group: 'gear' },
+      },
+    },
+    palette: { id: 'hero', name: 'Hero', slots: { armor: { baseColor: [80, 120, 200, 255] } } },
+    parts: {
+      torso: { id: 'torso', name: 'Torso', slot: 'body', representations: {} },
+      blade: { id: 'blade', name: 'Blade', slot: 'weapon', representations: {} },
+    },
+    actions: {
+      base: { id: 'base', priority: 5, loop: true, clipId: 'idle' },
+      idle: { id: 'idle', priority: 0, loop: true, clipId: 'idle' },
+      attack: { id: 'attack', priority: 10, loop: false, clipId: 'once', durationMs: 100 },
+      heavy: { id: 'heavy', priority: 10, loop: false, clipId: 'once', durationMs: 100 },
+      block: { id: 'block', priority: 1, loop: false, clipId: 'once', durationMs: 100 },
+    },
+    clips: {
+      idle: { id: 'idle', loop: true, frames: [{ durationMs: 100, sockets: {} }] },
+      once: { id: 'once', loop: false, frames: [{ durationMs: 100, sockets: {} }] },
+      short: { id: 'short', loop: false, frames: [{ durationMs: 100, sockets: {} }] },
+      two: { id: 'two', loop: false, frames: [{ durationMs: 100, sockets: {} }, { durationMs: 100, sockets: {} }] },
+    },
+    equipment: { body: 'torso' },
+  };
+  mutate?.(bundle);
+  return bundle as CharacterBundle;
+}
+
+function createRuntime(bundle: CharacterBundle, options: Partial<RuntimeOptions> = {}): Runtime {
+  return new Runtime({ bundle, seed: 1, fixedDtMs: DT, ...options });
+}
+
+function expectCode(fn: () => void, code: string): void {
+  assert.throws(fn, (error: unknown) => error instanceof RuntimeError && error.code === code);
+}
+
+function start(rt: Runtime, action = 'base'): StepResult {
+  rt.request({ kind: 'action', action });
+  return rt.step(DT);
+}
+
+function stepTimes(rt: Runtime, count: number, dt = DT): StepResult {
+  let result: StepResult = { tick: rt.snapshot().tick, transitions: [], rejected: [] };
+  for (let i = 0; i < count; i += 1) result = rt.step(dt);
+  return result;
+}
+
+function types(events: readonly RuntimeEvent[]): string[] {
+  return events.map((event) => event.type);
+}
+
+// ---------------- F4 symmetric interrupts ----------------
+
+test('F4 each interrupt rule arm denies alone and reports INTERRUPT_DENIED', () => {
+  const cases: Array<{ name: string; mutate: (bundle: Json) => void }> = [
+    {
+      name: 'canInterrupt false',
+      mutate: (b) => { b.actions.heavy.canInterrupt = false; },
+    },
+    {
+      name: 'non-matching targetTags',
+      mutate: (b) => {
+        b.actions.base.tags = ['fire'];
+        b.actions.heavy.canInterrupt = { targetTags: ['ice'] };
+      },
+    },
+    {
+      name: 'lowerPriorityOnly',
+      mutate: (b) => {
+        b.actions.heavy.priority = 1;
+        b.actions.heavy.canInterrupt = { lowerPriorityOnly: true };
+      },
+    },
+    {
+      name: 'interruptibleBy false',
+      mutate: (b) => { b.actions.base.interruptibleBy = false; },
+    },
+    {
+      name: 'afterMs',
+      mutate: (b) => { b.actions.base.interruptibleBy = { afterMs: 50 }; },
+    },
+    {
+      name: 'non-matching tags',
+      mutate: (b) => {
+        b.actions.base.interruptibleBy = { tags: ['magic'] };
+        b.actions.heavy.tags = ['fire'];
+      },
+    },
+    {
+      name: 'higherPriorityOnly',
+      mutate: (b) => {
+        b.actions.base.interruptibleBy = { higherPriorityOnly: true };
+        b.actions.heavy.priority = 3;
+      },
+    },
+  ];
+
+  for (const { name, mutate } of cases) {
+    const rt = createRuntime(makeBundle((b) => {
+      b.actions.heavy.priority = 10;
+      b.actions.base.priority = 5;
+      mutate(b);
+    }));
+    start(rt, 'base');
+    rt.request({ kind: 'action', action: 'heavy' });
+    const result = rt.step(DT);
+    assert.equal(result.transitions.length, 0, `${name}: should not transition`);
+    assert.equal(result.rejected.length, 1, `${name}: should reject`);
+    assert.equal(result.rejected[0].reason, 'INTERRUPT_DENIED', `${name}: reason`);
+    assert.equal(result.rejected[0].intent.kind, 'action', `${name}: intent`);
+    assert.equal(rt.snapshot().action?.actionId, 'base', `${name}: current stays`);
+  }
+});
+
+test('F4 empty tag arrays do not restrict interrupts', () => {
+  const rt = createRuntime(makeBundle((b) => {
+    b.actions.base.interruptibleBy = { tags: [] };
+    b.actions.heavy.canInterrupt = { targetTags: [], lowerPriorityOnly: false };
+  }));
+  start(rt, 'base');
+  rt.request({ kind: 'action', action: 'heavy' });
+  const result = rt.step(DT);
+  assert.equal(result.rejected.length, 0);
+  assert.equal(result.transitions.length, 1);
+  assert.equal(result.transitions[0].to, 'heavy');
+});
+
+test('F4 equal priority fails both only rules', () => {
+  const lower = createRuntime(makeBundle((b) => {
+    b.actions.base.priority = 5;
+    b.actions.heavy.priority = 5;
+    b.actions.heavy.canInterrupt = { lowerPriorityOnly: true };
+  }));
+  start(lower, 'base');
+  lower.request({ kind: 'action', action: 'heavy' });
+  const lowerResult = lower.step(DT);
+  assert.equal(lowerResult.transitions.length, 0);
+  assert.equal(lowerResult.rejected.length, 1);
+
+  const higher = createRuntime(makeBundle((b) => {
+    b.actions.base.priority = 5;
+    b.actions.heavy.priority = 5;
+    b.actions.base.interruptibleBy = { higherPriorityOnly: true };
+  }));
+  start(higher, 'base');
+  higher.request({ kind: 'action', action: 'heavy' });
+  const higherResult = higher.step(DT);
+  assert.equal(higherResult.transitions.length, 0);
+  assert.equal(higherResult.rejected.length, 1);
+});
+
+test('F4 resting instance always passes the outgoing check', () => {
+  const rt = createRuntime(makeBundle((b) => {
+    b.actions.base.loop = false;
+    b.actions.base.durationMs = 20;
+    b.actions.base.interruptibleBy = false;
+  }));
+  start(rt, 'base');
+  const ending = rt.step(DT);
+  assert.equal(ending.transitions.length, 0);
+  assert.equal(rt.snapshot().action?.phase, 'resting');
+  rt.request({ kind: 'action', action: 'heavy' });
+  const result = rt.step(DT);
+  assert.equal(result.rejected.length, 0);
+  assert.equal(result.transitions.length, 1);
+  assert.equal(result.transitions[0].to, 'heavy');
+});
+
+// ---------------- F5 combo ----------------
+
+function comboBundle(restrict: boolean): CharacterBundle {
+  return makeBundle((b) => {
+    b.actionMap = { heavy: 'base' };
+    b.actions.combo = {
+      id: 'combo',
+      priority: 5,
+      loop: true,
+      clipId: 'idle',
+      canInterrupt: false,
+      interruptibleBy: false,
+      combo: { windowStartMs: 50, windowEndMs: 150, branches: [{ inputTag: 'heavy', nextActionId: 'heavy' }] },
+    };
+    if (!restrict) {
+      delete b.actions.combo.canInterrupt;
+      delete b.actions.combo.interruptibleBy;
+    }
+  });
+}
+
+test('F5 combo hits at windowStartMs, bypasses interrupts and targets branch.nextActionId without routing', () => {
+  const rt = createRuntime(comboBundle(true));
+  start(rt, 'combo');
+  stepTimes(rt, 4); // instance elapsed reaches 50
+  rt.request({ kind: 'action', action: 'base', inputTag: 'heavy' });
+  const result = rt.step(DT);
+  assert.equal(result.rejected.length, 0);
+  assert.equal(result.transitions.length, 1);
+  assert.deepEqual({ ...result.transitions[0] }, { from: 'combo', to: 'heavy', instance: 2, cause: 'combo' });
+  assert.equal(rt.snapshot().action?.actionId, 'heavy');
+});
+
+test('F5 combo input at windowEndMs falls through to intent.action', () => {
+  const rt = createRuntime(comboBundle(false));
+  start(rt, 'combo');
+  stepTimes(rt, 14); // instance elapsed reaches 150
+  assert.equal(rt.sample()?.elapsedMs, 150);
+  rt.request({ kind: 'action', action: 'base', inputTag: 'heavy' });
+  const result = rt.step(DT);
+  assert.equal(result.transitions.length, 1);
+  assert.equal(result.transitions[0].to, 'base');
+  assert.equal(result.transitions[0].cause, 'request');
+});
+
+test('F5 wrong inputTag uses intent.action', () => {
+  const rt = createRuntime(comboBundle(false));
+  start(rt, 'combo');
+  stepTimes(rt, 4);
+  rt.request({ kind: 'action', action: 'base', inputTag: 'light' });
+  const result = rt.step(DT);
+  assert.equal(result.transitions.length, 1);
+  assert.equal(result.transitions[0].to, 'base');
+  assert.equal(result.transitions[0].cause, 'request');
+});
+
+// ---------------- F6 authored events ----------------
+
+function eventBundle(): CharacterBundle {
+  return makeBundle((b) => {
+    b.actions.ev = {
+      id: 'ev',
+      priority: 5,
+      loop: false,
+      clipId: 'short',
+      durationMs: 100,
+      events: [
+        { id: 'neg', atMs: -5, type: 'neg' },
+        { id: 'zero', atMs: 0, type: 'zero' },
+        { id: 'fifteen', atMs: 15, type: 'fifteen' },
+        { id: 'twentyA', atMs: 20, type: 'twenty' },
+        { id: 'twentyB', atMs: 20, type: 'twenty' },
+        { id: 'edge', atMs: 100, type: 'edge' },
+        { id: 'late', atMs: 101, type: 'late' },
+      ],
+    };
+    b.actions.long = {
+      id: 'long',
+      priority: 5,
+      loop: true,
+      clipId: 'idle',
+      events: [{ id: 'mid', atMs: 20, type: 'mid' }],
+    };
+  });
+}
+
+test('F6 atMs = 0 and negative raw authored events fire at instance start; later events fire by (atMs, index)', () => {
+  const rt = createRuntime(eventBundle());
+  start(rt, 'ev');
+  const tick1 = rt.drainEvents();
+  assert.deepEqual(types(tick1), ['action_start', 'neg', 'zero']);
+  assert.deepEqual(tick1.slice(1).map((event) => event.eventId), ['neg', 'zero']);
+  assert.ok(tick1.slice(1).every((event) => event.source === 'authored' && event.tick === 1 && event.elapsedMs === 0));
+  assert.ok(tick1[1].ordinal < tick1[2].ordinal);
+
+  const tick2Result = rt.step(DT);
+  assert.equal(tick2Result.transitions.length, 0);
+  const tick2 = rt.drainEvents();
+  assert.deepEqual(tick2.map((event) => event.eventId), ['fifteen', 'twentyA', 'twentyB']);
+  assert.deepEqual(types(tick2), ['fifteen', 'twenty', 'twenty']);
+  assert.ok(tick2[0].ordinal < tick2[1].ordinal && tick2[1].ordinal < tick2[2].ordinal);
+});
+
+test('F6 atMs == durationMs fires before action_end and atMs > durationMs never fires', () => {
+  const rt = createRuntime(eventBundle());
+  start(rt, 'ev');
+  rt.drainEvents();
+  stepTimes(rt, 9); // elapsed 100, end tick (tick 1 already advanced to 10)
+  const events = rt.drainEvents();
+  const edgeIndex = events.findIndex((event) => event.eventId === 'edge');
+  const endIndex = events.findIndex((event) => event.type === 'action_end');
+  assert.ok(edgeIndex >= 0, 'edge event fires');
+  assert.ok(endIndex > edgeIndex, 'action_end follows edge event');
+  assert.ok(!events.some((event) => event.eventId === 'late'), 'late event never fires');
+  stepTimes(rt, 2);
+  assert.ok(!rt.drainEvents().some((event) => event.eventId === 'late'));
+});
+
+test('F6 interrupted instance emits none of its remaining events', () => {
+  const rt = createRuntime(eventBundle());
+  start(rt, 'long');
+  rt.drainEvents();
+  rt.request({ kind: 'action', action: 'base' });
+  const result = rt.step(DT);
+  assert.equal(result.transitions.length, 1);
+  const events = rt.drainEvents();
+  assert.deepEqual(types(events), ['action_interrupted', 'action_start']);
+  assert.ok(!events.some((event) => event.eventId === 'mid'));
+  stepTimes(rt, 5);
+  assert.ok(!rt.drainEvents().some((event) => event.eventId === 'mid'));
+});
+
+test('F6 restart emits fresh ordinals and no duplicate (instance, eventId)', () => {
+  const rt = createRuntime(eventBundle());
+  start(rt, 'ev');
+  const firstEvents = rt.drainEvents();
+  rt.request({ kind: 'action', action: 'ev', restart: true });
+  const result = rt.step(DT);
+  assert.equal(result.transitions.length, 1);
+  assert.equal(result.transitions[0].cause, 'restart');
+  const secondEvents = rt.drainEvents();
+  assert.deepEqual(types(secondEvents), ['action_interrupted', 'action_start', 'neg', 'zero']);
+  const all = [...firstEvents, ...secondEvents];
+  for (let i = 1; i < all.length; i += 1) {
+    assert.ok(all[i].ordinal > all[i - 1].ordinal, 'ordinals strictly increase');
+  }
+  const emittedAuthored = all.filter((event) => event.source === 'authored');
+  assert.deepEqual(emittedAuthored.map((event) => [event.instance, event.eventId]), [
+    [1, 'neg'],
+    [1, 'zero'],
+    [2, 'neg'],
+    [2, 'zero'],
+  ]);
+  const pairs = new Set(emittedAuthored.map((event) => `${event.instance}:${event.eventId}`));
+  assert.equal(pairs.size, emittedAuthored.length);
+});
+
+// ---------------- F7 reentrancy ----------------
+
+function plugin(id: string, hooks: Partial<RuntimePlugin>): RuntimePlugin {
+  return { id, ...hooks };
+}
+
+test('F7 FIFO order and sequential judgments across two transitions in one batch', () => {
+  const rt = createRuntime(makeBundle());
+  start(rt, 'base');
+  rt.request({ kind: 'action', action: 'heavy' });
+  rt.request({ kind: 'action', action: 'attack' });
+  const result = rt.step(DT);
+  assert.equal(result.transitions.length, 2);
+  assert.equal(result.transitions[0].to, 'heavy');
+  assert.equal(result.transitions[1].from, 'heavy');
+  assert.equal(result.transitions[1].to, 'attack');
+  assert.equal(rt.snapshot().action?.actionId, 'attack');
+});
+
+test('F7 callback requesting the same action twice yields one transition on the next tick', () => {
+  let requested = false;
+  const requester = plugin('requester', {
+    onTick(context: PluginContext) {
+      if (requested) return;
+      requested = true;
+      context.request({ kind: 'action', action: 'heavy' });
+      context.request({ kind: 'action', action: 'heavy' });
+    },
+  });
+  const rt = createRuntime(makeBundle(), { plugins: [requester] });
+  start(rt, 'base');
+  assert.equal(rt.snapshot().pendingIntents, 1, 'duplicate pending request coalesced');
+  const next = rt.step(DT);
+  assert.equal(next.transitions.length, 1);
+  assert.equal(next.transitions[0].to, 'heavy');
+});
+
+test('F7 callback requests land on the next tick', () => {
+  const requester = plugin('requester', {
+    onEvent(context: PluginContext, event: RuntimeEvent) {
+      if (event.type === 'action_start' && event.actionId === 'base') {
+        context.request({ kind: 'action', action: 'heavy' });
+      }
+    },
+  });
+  const rt = createRuntime(makeBundle(), { plugins: [requester] });
+  const first = start(rt, 'base');
+  assert.equal(first.transitions.length, 1);
+  assert.equal(first.transitions[0].to, 'base');
+  assert.equal(rt.snapshot().pendingIntents, 1);
+  const second = rt.step(DT);
+  assert.equal(second.transitions.length, 1);
+  assert.equal(second.transitions[0].to, 'heavy');
+});
+
+test('F7 invalid vocabulary throws at request() and never inside step; denied interrupt is rejected', () => {
+  const rt = createRuntime(makeBundle((b) => { b.actions.heavy.canInterrupt = false; }));
+  expectCode(() => rt.request({ kind: 'action', action: 'missing' }), 'UNKNOWN_ACTION');
+  expectCode(() => rt.request({ kind: 'equip', slot: 'missing', part: 'blade' }), 'UNKNOWN_SLOT');
+  expectCode(() => rt.request({ kind: 'equip', slot: 'weapon', part: 'missing' }), 'PART_SLOT_MISMATCH');
+  expectCode(() => rt.request({ kind: 'unequip', slot: 'body' }), 'SLOT_REQUIRED');
+  expectCode(() => rt.request({ kind: 'facing', direction: 'ne' }), 'FACING_NOT_ADMITTED');
+  expectCode(() => rt.request({ kind: 'nope' } as unknown as Intent), 'INTENT_SHAPE');
+  expectCode(() => rt.request({ kind: 'action', action: 42 } as unknown as Intent), 'INTENT_SHAPE');
+  expectCode(() => rt.plugins.register({ id: 'Bad Id' }), 'PLUGIN_VOCAB');
+  assert.equal(rt.snapshot().pendingIntents, 0);
+
+  start(rt, 'base');
+  rt.request({ kind: 'action', action: 'heavy' });
+  let result: StepResult | undefined;
+  assert.doesNotThrow(() => { result = rt.step(DT); });
+  assert.equal(result?.transitions.length, 0);
+  assert.equal(result?.rejected.length, 1);
+  assert.equal(result?.rejected[0].reason, 'INTERRUPT_DENIED');
+});
+
+test('F7 same action id without restart is ignored', () => {
+  const rt = createRuntime(makeBundle());
+  start(rt, 'base');
+  rt.request({ kind: 'action', action: 'base' });
+  const result = rt.step(DT);
+  assert.equal(result.transitions.length, 0);
+  assert.equal(result.rejected.length, 0);
+  assert.equal(rt.snapshot().action?.instance, 1);
+});
+
+// ---------------- duration / end ----------------
+
+test('non-looping action ends at durationMs and samples its last frame', () => {
+  const rt = createRuntime(makeBundle((b) => {
+    b.actions.once = { id: 'once', priority: 5, loop: false, clipId: 'two' };
+  }), { fixedDtMs: 100 });
+  rt.request({ kind: 'action', action: 'once' });
+  rt.step(100);
+  assert.equal(rt.snapshot().action?.phase, 'active');
+  assert.equal(rt.sample()?.clip.frameIndex, 1);
+  const ending = rt.step(100);
+  assert.equal(ending.transitions.length, 0);
+  assert.equal(rt.snapshot().action?.phase, 'resting');
+  assert.equal(rt.snapshot().action?.elapsedMs, 200);
+  const sample = rt.sample();
+  assert.equal(sample?.elapsedMs, 200);
+  assert.equal(sample?.sampleElapsedMs, 200);
+  assert.equal(sample?.clip.frameIndex, 1);
+  assert.equal(sample?.clip.elapsedMsInFrame, 100);
+  rt.step(100);
+  assert.equal(rt.snapshot().action?.elapsedMs, 200);
+});
+
+test('defaultActionId transitions in the same tick and passes the incoming check', () => {
+  const rt = createRuntime(makeBundle((b) => {
+    b.actions.attack.interruptibleBy = false;
+  }), { defaultActionId: 'idle' });
+  start(rt, 'attack');
+  stepTimes(rt, 8);
+  rt.drainEvents();
+  const result = rt.step(DT);
+  assert.equal(result.transitions.length, 1);
+  assert.deepEqual({ ...result.transitions[0] }, { from: 'attack', to: 'idle', instance: 2, cause: 'default' });
+  assert.equal(rt.snapshot().action?.actionId, 'idle');
+  assert.equal(rt.snapshot().action?.phase, 'active');
+  const events = rt.drainEvents();
+  assert.deepEqual(types(events), ['action_end', 'action_start']);
+  assert.ok(events[0].ordinal < events[1].ordinal);
+
+  const denied = createRuntime(makeBundle((b) => {
+    b.actions.idle.canInterrupt = false;
+  }), { defaultActionId: 'idle' });
+  start(denied, 'attack');
+  stepTimes(denied, 8);
+  assert.equal(denied.snapshot().action?.elapsedMs, 90);
+  const deniedResult = denied.step(DT);
+  assert.equal(deniedResult.transitions.length, 0);
+  assert.equal(deniedResult.rejected.length, 1);
+  assert.equal(deniedResult.rejected[0].reason, 'INTERRUPT_DENIED');
+  assert.equal(denied.snapshot().action?.actionId, 'attack');
+  assert.equal(denied.snapshot().action?.phase, 'resting');
+});
+
+test('looping action wraps and maxDurationMs ends a looping action', () => {
+  const wrapping = createRuntime(makeBundle(), { fixedDtMs: 100 });
+  wrapping.request({ kind: 'action', action: 'base' });
+  wrapping.step(100);
+  assert.equal(wrapping.snapshot().action?.elapsedMs, 100);
+  assert.equal(wrapping.sample()?.sampleElapsedMs, 0);
+  wrapping.step(100);
+  assert.equal(wrapping.snapshot().action?.elapsedMs, 200);
+  assert.equal(wrapping.sample()?.sampleElapsedMs, 0);
+
+  const bounded = createRuntime(makeBundle((b) => {
+    b.actions.base.maxDurationMs = 150;
+  }), { fixedDtMs: 100 });
+  bounded.request({ kind: 'action', action: 'base' });
+  bounded.step(100);
+  assert.equal(bounded.snapshot().action?.phase, 'active');
+  bounded.drainEvents();
+  bounded.step(100);
+  assert.equal(bounded.snapshot().action?.phase, 'resting');
+  assert.equal(bounded.snapshot().action?.elapsedMs, 100);
+  assert.deepEqual(types(bounded.drainEvents()), ['action_end']);
+});
+
+test('mid-instance facing change alters sample().clip but not the locked endMs', () => {
+  const rt = createRuntime(makeBundle((b) => {
+    b.actions.face = { id: 'face', priority: 5, loop: false, clipId: 'facing' };
+    b.clips.facing = {
+      id: 'facing',
+      loop: false,
+      frames: [{ durationMs: 100, sockets: {} }, { durationMs: 100, sockets: {} }],
+      facingClips: { w: [{ durationMs: 100, sockets: {} }, { durationMs: 100, sockets: {} }, { durationMs: 100, sockets: {} }] },
+    };
+  }), { fixedDtMs: 50 });
+  rt.request({ kind: 'action', action: 'face' });
+  rt.step(50);
+  const eastClip = rt.sample()?.clip;
+  assert.equal(eastClip?.frameIndex, 0);
+  rt.request({ kind: 'facing', direction: 'w' });
+  rt.step(50); // tick 2: facing changes, elapsed 100, still active
+  assert.equal(rt.facing, 'w');
+  const westClip = rt.sample()?.clip;
+  assert.notDeepEqual(westClip, eastClip);
+  assert.equal(westClip?.frameIndex, 1);
+  assert.equal(westClip?.elapsedMsInFrame, 0);
+  assert.equal(rt.snapshot().action?.phase, 'active');
+  assert.equal(rt.snapshot().action?.elapsedMs, 100);
+  rt.step(50); // tick 3: elapsed 150 < locked 200
+  assert.equal(rt.snapshot().action?.phase, 'active');
+  rt.step(50); // tick 4: reaches locked endMs 200
+  assert.equal(rt.snapshot().action?.phase, 'resting');
+  assert.equal(rt.snapshot().action?.elapsedMs, 200);
+});
+
+// ---------------- RNG ----------------
+
+test('random() inside onTick/onEvent is deterministic and reflected in stateHash', () => {
+  function drawPlugin(): RuntimePlugin {
+    return plugin('drawer', {
+      onTick(context: PluginContext) { context.random(); },
+      onEvent(context: PluginContext, event: RuntimeEvent) {
+        if (event.type === 'action_start') context.random();
+      },
+    });
+  }
+  const run = (seed: number) => {
+    const rt = createRuntime(makeBundle(), { seed, plugins: [drawPlugin()] });
+    start(rt, 'base');
+    stepTimes(rt, 2);
+    return rt.snapshot();
+  };
+  const a = run(42);
+  const b = run(42);
+  const c = run(43);
+  assert.deepEqual(a, b);
+  assert.notEqual(a.rngState, c.rngState);
+  assert.notEqual(a.stateHash, c.stateHash);
+  assert.notEqual(a.rngState, 42);
+});
+
+test('random() outside step(fixedDtMs) throws RNG_OUTSIDE_TICK', () => {
+  let captured: PluginContext | undefined;
+  const rt = createRuntime(makeBundle(), {
+    plugins: [plugin('capture', {
+      onTick(context: PluginContext) { captured = context; },
+    })],
+  });
+  expectCode(() => rt.random(), 'RNG_OUTSIDE_TICK');
+  start(rt, 'base');
+  assert.ok(captured);
+  expectCode(() => rt.random(), 'RNG_OUTSIDE_TICK');
+  expectCode(() => captured!.random(), 'RNG_OUTSIDE_TICK');
+});
+
+// ---------------- accepted Task 1 corrections ----------------
+
+test('timeline excludes NaN event timestamps and runtime start uses raw authored events', () => {
+  const bundle = makeBundle((b) => {
+    b.actions.ev = {
+      id: 'ev',
+      priority: 5,
+      loop: false,
+      clipId: 'short',
+      durationMs: 100,
+      events: [
+        { id: 'nan', atMs: Number.NaN, type: 'bad' },
+        { id: 'neg', atMs: -10, type: 'early' },
+        { id: 'ok', atMs: 5, type: 'ok' },
+      ],
+    };
+  });
+  const timeline = resolveActionTimeline(bundle, 'ev');
+  assert.deepEqual(timeline.events.map((event) => event.eventId), ['ok']);
+  const rt = createRuntime(bundle);
+  start(rt, 'ev');
+  const events = rt.drainEvents();
+  assert.deepEqual(types(events), ['action_start', 'early', 'ok']);
+  assert.ok(!events.some((event) => event.eventId === 'nan'));
+});

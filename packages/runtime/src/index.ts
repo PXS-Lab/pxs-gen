@@ -95,3 +95,8 @@ export { createFixedStepClock } from './clock.ts';
 export type { FixedStepClock, AdvanceResult } from './clock.ts';
 export { assertEquip, assertUnequip, assertFacing, assertRouteAcyclic, buildRouteDag } from './slots.ts';
 export { createPluginRegistry } from './plugins.ts';
+export { Runtime } from './runtime.ts';
+export { createEventLog } from './events.ts';
+export type { EventLog } from './events.ts';
+export { canInterrupt, comboTarget, crossedEvents, startEvents } from './actions.ts';
+export type { InterruptState } from './actions.ts';
