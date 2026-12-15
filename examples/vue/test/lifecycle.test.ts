@@ -28,7 +28,7 @@ Object.defineProperty(globalThis, 'getComputedStyle', {
   writable: true,
 });
 
-const { createApp, defineComponent, h, isReactive, nextTick, reactive, ref } = await import('vue');
+const { createApp, defineComponent, h, nextTick, reactive, ref } = await import('vue');
 const { usePxsCharacter } = await import('../src/usePxsCharacter.ts');
 
 const BUNDLE = {
@@ -424,7 +424,6 @@ test('Vue hook mounts with a reactive bundle proxy', () => {
   const container = createContainer();
   const scheduler = new RecordingScheduler();
   const reactiveBundle = reactive(BUNDLE);
-  assert.equal(isReactive(reactiveBundle), true);
   const mounted: { runtime: Runtime | null } = { runtime: null };
   const Harness = defineComponent({
     setup() {

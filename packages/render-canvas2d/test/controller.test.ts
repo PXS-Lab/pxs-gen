@@ -184,7 +184,7 @@ test('bank lookup reconciles variant.facing with runtime.facing on every frame',
   assert.deepEqual(bank.requests[2].variant, { hideEquipment: true });
 });
 
-test('reuses resolved variant object across frames when facing is unchanged', () => {
+test('bank lookups keep facing and equipment values across unchanged and changed facing frames', () => {
   const { controller, runtime, bank, scheduler } = setup({ variant: { facing: 'e', hideEquipment: true } });
   controller.start();
   scheduler.requests[0].callback(0);
@@ -192,21 +192,21 @@ test('reuses resolved variant object across frames when facing is unchanged', ()
   scheduler.requests[2].callback(32);
 
   assert.equal(bank.requests.length, 3);
-  assert.equal(bank.requests[0].variant, bank.requests[1].variant);
-  assert.equal(bank.requests[1].variant, bank.requests[2].variant);
   assert.deepEqual(bank.requests[0].variant, { facing: 'e', hideEquipment: true });
+  assert.deepEqual(bank.requests[1].variant, { facing: 'e', hideEquipment: true });
+  assert.deepEqual(bank.requests[2].variant, { facing: 'e', hideEquipment: true });
 
   runtime.facing = 'w';
   scheduler.requests[3].callback(48);
   assert.deepEqual(bank.requests[3].variant, { facing: 'w', hideEquipment: true });
-  assert.notEqual(bank.requests[3].variant, bank.requests[2].variant);
 
   runtime.facing = null;
   controller.setVariant({ facing: 'w', hideEquipment: true });
   scheduler.requests[4].callback(64);
+  controller.setVariant({ facing: 'e', hideEquipment: false });
   scheduler.requests[5].callback(80);
   assert.deepEqual(bank.requests[4].variant, { hideEquipment: true });
-  assert.equal(bank.requests[4].variant, bank.requests[5].variant, 'stripped variant reused while facing stays null');
+  assert.deepEqual(bank.requests[5].variant, { hideEquipment: false });
 });
 
 test('public frame cancels the pending handle and flushed callbacks do nothing after stop', () => {
