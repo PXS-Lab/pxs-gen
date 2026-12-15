@@ -1,6 +1,6 @@
 # ADR: Deterministic runtime, action routing, and behavior tree contracts
 
-Status: proposed — action/clip routing is implemented in protocol; runtime clock, FSM and behavior-tree execution remain Slice C/D work
+Status: proposed — Slice C runtime, compiled bank and Canvas2D adapter/packaging are implemented; behavior tree remains Slice D/proposed
 Date: 2026-12-14
 
 ## Problem
