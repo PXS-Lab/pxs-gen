@@ -58,7 +58,7 @@ export function compileHashOf(contentHash: string, variant: BankVariant = {}): s
   return canonicalHash([contentHash, variant.facing ?? null, variant.hideEquipment === true]);
 }
 
-function deepFreeze<T>(value: T): T {
+export function deepFreeze<T>(value: T): T {
   if (typeof value === 'object' && value !== null) {
     if (!Object.isFrozen(value)) Object.freeze(value);
     for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);

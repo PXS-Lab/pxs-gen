@@ -1,6 +1,6 @@
 import type { ActionTimeline, CharacterBundle } from '@pxs-gen/protocol';
 
-import { BankError, compileHashOf, contentHashOf, sampleCompiled, timelineOf } from './bank.ts';
+import { BankError, compileHashOf, contentHashOf, deepFreeze, sampleCompiled, timelineOf } from './bank.ts';
 import type { BankStats, BankVariant, CompiledCharacterBank } from './bank.ts';
 import { compilePixelCharacter, type PixelCharacter, type PixelFrame } from './compile.ts';
 
@@ -19,8 +19,8 @@ export class LiveCharacterBank implements CompiledCharacterBank {
       throw new BankError('MAX_ENTRIES', `maxEntries must be a positive integer, got ${String(maxEntries)}`);
     }
     this.maxEntries = maxEntries;
-    this.bundle = bundle;
-    this.currentHash = contentHashOf(bundle);
+    this.bundle = deepFreeze(structuredClone(bundle));
+    this.currentHash = contentHashOf(this.bundle);
   }
 
   get contentHash(): string {
@@ -43,8 +43,8 @@ export class LiveCharacterBank implements CompiledCharacterBank {
   }
 
   setBundle(bundle: CharacterBundle): void {
-    this.bundle = bundle;
-    this.currentHash = contentHashOf(bundle);
+    this.bundle = deepFreeze(structuredClone(bundle));
+    this.currentHash = contentHashOf(this.bundle);
     this.entries.clear();
   }
 
