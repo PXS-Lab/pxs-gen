@@ -42,9 +42,14 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): { canvasRef: R
     controller = activeController;
     onController?.(activeController);
     onRuntime?.(activeRuntime);
-    activeController.start();
-    const initialAction = toValue(action);
-    if (initialAction) activeRuntime.request({ kind: 'action', action: initialAction });
+    try {
+      const initialAction = toValue(action);
+      if (initialAction) activeRuntime.request({ kind: 'action', action: initialAction });
+      activeController.start();
+    } catch (error) {
+      unmountController();
+      throw error;
+    }
   }
 
   function unmountController(): void {

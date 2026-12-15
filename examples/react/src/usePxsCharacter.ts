@@ -41,8 +41,16 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): RefObject<HTML
     runtimeRef.current = runtime;
     onController?.(controller);
     onRuntime?.(runtime);
-    controller.start();
-    if (actionRef.current) runtime.request({ kind: 'action', action: actionRef.current });
+    try {
+      if (actionRef.current) runtime.request({ kind: 'action', action: actionRef.current });
+      controller.start();
+    } catch (error) {
+      controller.stop();
+      runtimeRef.current = null;
+      onController?.(null);
+      onRuntime?.(null);
+      throw error;
+    }
     return () => {
       controller.stop();
       runtimeRef.current = null;

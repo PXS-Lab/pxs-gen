@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_DIR = join(REPO_ROOT, 'dist');
@@ -218,7 +218,8 @@ console.log(JSON.stringify({
     ),
   );
   if (forbidden.length > 0) fail(`forbidden resolutions: ${JSON.stringify(forbidden)}`);
-  if (!probeResult.resolutions.every((url) => url.startsWith(`file://${join(consumerRealDir, 'node_modules', 'pxs-gen', 'dist')}/`))) {
+  const installedDistUrl = pathToFileURL(join(consumerRealDir, 'node_modules', 'pxs-gen', 'dist')).href;
+  if (!probeResult.resolutions.every((url) => url.startsWith(`${installedDistUrl}/`))) {
     fail(`resolutions escaped installed package: ${JSON.stringify(probeResult.resolutions)}`);
   }
 } finally {

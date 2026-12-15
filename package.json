@@ -36,6 +36,7 @@
     "test": "node --test test/*.test.ts packages/*/test/*.test.ts",
     "build": "node scripts/build-package.ts",
     "verify:package": "node scripts/verify-external-consumer.ts",
+    "test:examples": "npm run build && npm --prefix examples/react test && npm --prefix examples/vue test",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json",
     "freeze-report": "npm run freeze-report --workspace @pxs-gen/voxel-fixture"
   },

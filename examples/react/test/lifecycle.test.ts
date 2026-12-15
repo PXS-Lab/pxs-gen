@@ -427,3 +427,62 @@ test('F2 React bundle or scheduler change recreates runtime with the current act
   assert.equal(secondScheduler.pending.size, 0);
   assert.equal(view.runtime, null);
 });
+
+test('React invalid action rejects setup and leaves no running controller or pending frame', () => {
+  installGetContext('ctx');
+  const container = createContainer();
+  const scheduler = new RecordingScheduler();
+  const controllers: CharacterController[] = [];
+  let liveCount = 0;
+  let runtime: Runtime | null = null;
+  const onController = (controller: CharacterController | null) => {
+    if (controller) {
+      controllers.push(controller);
+      liveCount += 1;
+      return;
+    }
+    liveCount = 0;
+  };
+  const root = createRoot(container);
+  let thrown: unknown = null;
+  try {
+    React.act(() => {
+      root.render(
+        React.createElement(
+          React.StrictMode,
+          null,
+          React.createElement(Harness, {
+            bundle: BUNDLE,
+            action: 'missing',
+            scheduler,
+            onController,
+            onRuntime: (value) => {
+              runtime = value;
+            },
+          }),
+        ),
+      );
+    });
+  } catch (error) {
+    thrown = error;
+  }
+
+  assert.ok(thrown instanceof Error, 'invalid action propagates setup failure');
+  assert.ok(controllers.length >= 1, 'setup reached controller creation');
+  assert.equal(liveCount, 0, 'rollback clears the live controller');
+  assert.equal(runtime, null);
+  for (const controller of controllers) {
+    assert.equal(controller.running, false);
+    assert.equal(controller.pendingFrames, 0);
+  }
+  assert.equal(scheduler.pending.size, 0);
+  assert.equal(scheduler.requests, 0, 'action validation happens before start schedules a frame');
+
+  try {
+    React.act(() => {
+      root.unmount();
+    });
+  } catch {
+    // React may have already unmounted the failed root.
+  }
+});

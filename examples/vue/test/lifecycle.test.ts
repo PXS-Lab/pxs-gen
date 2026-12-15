@@ -363,3 +363,71 @@ test('F2 Vue bundle or scheduler change recreates runtime with the current actio
   assert.equal(secondScheduler.pending.size, 0);
   assert.equal(view.runtime, null);
 });
+
+test('Vue invalid action rejects setup and leaves no running controller or pending frame', async () => {
+  installGetContext('ctx');
+  const container = createContainer();
+  const scheduler = new RecordingScheduler();
+  const controllers: CharacterController[] = [];
+  let liveCount = 0;
+  let runtime: Runtime | null = null;
+  const errors: unknown[] = [];
+  const consoleError = console.error;
+  const consoleWarn = console.warn;
+  console.error = (...args: unknown[]) => {
+    errors.push(args);
+  };
+  console.warn = (...args: unknown[]) => {
+    errors.push(args);
+  };
+  try {
+    const Harness = defineComponent({
+      setup() {
+        const { canvasRef } = usePxsCharacter({
+          bundle: BUNDLE,
+          action: 'missing',
+          scheduler,
+          onController: (controller) => {
+            if (controller) {
+              controllers.push(controller);
+              liveCount += 1;
+              return;
+            }
+            liveCount = 0;
+          },
+          onRuntime: (value) => {
+            runtime = value;
+          },
+        });
+        return () => h('canvas', { ref: canvasRef });
+      },
+    });
+    const app = createApp(Harness);
+    let thrown: unknown = null;
+    try {
+      app.mount(container);
+      await nextTick();
+    } catch (error) {
+      thrown = error;
+    }
+    assert.ok(thrown instanceof Error, 'invalid action propagates setup failure');
+    try {
+      app.unmount();
+    } catch {
+      // Vue may have partially mounted the failed app.
+    }
+  } finally {
+    console.error = consoleError;
+    console.warn = consoleWarn;
+  }
+
+  assert.ok(controllers.length >= 1, 'setup reached controller creation');
+  assert.equal(liveCount, 0);
+  assert.equal(runtime, null);
+  for (const controller of controllers) {
+    assert.equal(controller.running, false);
+    assert.equal(controller.pendingFrames, 0);
+  }
+  assert.equal(scheduler.pending.size, 0);
+  assert.equal(scheduler.requests, 0, 'action validation happens before start schedules a frame');
+});

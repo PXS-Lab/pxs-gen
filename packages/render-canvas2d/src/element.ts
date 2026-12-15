@@ -37,7 +37,7 @@ export function definePxsCharacter(): boolean {
     private characterBundle: CharacterBundle | null = null;
     private runtime: Runtime | null = null;
     private controller: CharacterController | null = null;
-    private isConnected = false;
+    private connected = false;
     private scale = 1;
 
     constructor() {
@@ -52,28 +52,28 @@ export function definePxsCharacter(): boolean {
 
     set bundle(value: CharacterBundle | null) {
       if (this.characterBundle === value) {
-        if (value && this.isConnected) {
+        if (value && this.connected) {
           this.ensureController();
           this.controller?.start();
         }
         return;
       }
-      this.releaseController(true);
+      this.releaseController();
       this.characterBundle = value;
-      if (!value || !this.isConnected) return;
+      if (!value || !this.connected) return;
       this.ensureController();
       this.controller?.start();
     }
 
     connectedCallback(): void {
-      this.isConnected = true;
+      this.connected = true;
       if (!this.characterBundle) return;
       this.ensureController();
       this.controller?.start();
     }
 
     disconnectedCallback(): void {
-      this.isConnected = false;
+      this.connected = false;
       this.controller?.stop();
     }
 
@@ -91,14 +91,12 @@ export function definePxsCharacter(): boolean {
       else if (name === 'facing') this.runtime.request({ kind: 'facing', direction: value as DirectionId });
     }
 
-    private releaseController(clearCanvas: boolean): void {
+    private releaseController(): void {
       this.controller?.stop();
       this.controller = null;
       this.runtime = null;
-      if (clearCanvas) {
-        this.context?.clearRect(0, 0, this.canvas.width, this.canvas.height);
-        this.context = null;
-      }
+      this.context?.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      this.context = null;
     }
 
     private ensureController(): void {
