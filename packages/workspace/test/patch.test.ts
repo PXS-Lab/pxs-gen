@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
 import type { ClipKeyframe, Pxs2DRepresentation } from '@pxs-gen/protocol';
-import { CharacterWorkspace, WorkspaceError } from '../src/index.ts';
+import { CharacterWorkspace, WorkspaceError, type ClipFrameOp } from '../src/index.ts';
 import { fixtureBundle, makeWorkspace, part } from './fixtures.ts';
 
 function payload(workspace: CharacterWorkspace, id = 'torso'): Pxs2DRepresentation {
@@ -108,6 +109,20 @@ test('clip insert, delete, reorder and duration changes emit time-offset warning
       Array.isArray(error.details.issues) &&
       error.details.issues.some((issue: { code: string }) => issue.code === 'CLIP_SHAPE'),
   );
+});
+
+test('unknown clip ops reject without changing files or revision', async (t) => {
+  const { root } = await makeWorkspace(t);
+  const workspace = await CharacterWorkspace.open(root);
+  const before = workspace.readBundle();
+  const beforeBytes = await readFile(`${root}/character.json`, 'utf8');
+  await assert.rejects(
+    () => workspace.patchClip('idle', { op: 'bogus' } as unknown as ClipFrameOp),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'PATCH_SHAPE',
+  );
+  assert.equal(workspace.revision, 1);
+  assert.deepEqual(workspace.readBundle(), before);
+  assert.equal(await readFile(`${root}/character.json`, 'utf8'), beforeBytes);
 });
 
 test('facing clip operations only change the selected facing', async (t) => {

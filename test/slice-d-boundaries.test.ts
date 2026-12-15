@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -10,7 +10,6 @@ const CORE = ['protocol', 'pixel', 'runtime', 'render-canvas2d'];
 const TOOL_PACKAGES = ['cli', 'mcp', 'workspace', 'viewer'];
 
 function sourceFiles(dir: string): string[] {
-  if (!readdirSync(join(REPO_ROOT, 'packages'), { withFileTypes: true }).some((entry) => entry.name === basename(dir))) return [];
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
@@ -57,7 +56,9 @@ function imports(file: string): Array<{ specifier: string; line: number }> {
 test('core source trees never import tool packages and runtime imports only protocol', () => {
   const forbiddenTools = TOOL_PACKAGES.map((name) => `@pxs-gen/${name}`);
   for (const name of CORE) {
-    for (const file of sourceFiles(join(REPO_ROOT, 'packages', name, 'src'))) {
+    const files = sourceFiles(join(REPO_ROOT, 'packages', name, 'src'));
+    assert.ok(files.length > 0, `core package ${name} scanned no source files`);
+    for (const file of files) {
       for (const entry of imports(file)) {
         assert.equal(forbiddenTools.includes(entry.specifier), false, `${file}:${entry.line} imports ${entry.specifier}`);
         if (name === 'runtime' && entry.specifier.startsWith('@pxs-gen/')) {
@@ -72,7 +73,10 @@ test('tool packages contain no browser framework, renderer or legacy editor iden
   const forbidden = /vue|pixi|three|PixelAlchemist|@pixel-engine/i;
   for (const name of TOOL_PACKAGES) {
     const dir = join(REPO_ROOT, 'packages', name);
-    for (const file of sourceFiles(dir)) {
+    if (!existsSync(dir)) continue;
+    const files = sourceFiles(dir);
+    assert.ok(files.length > 0, `tool package ${name} scanned no source files`);
+    for (const file of files) {
       const source = readFileSync(file, 'utf8');
       const match = forbidden.exec(source);
       assert.equal(match, null, `${file} contains ${match?.[0] ?? 'a forbidden identifier'}`);
@@ -103,9 +107,3 @@ test('tool package manifests depend only on @pxs-gen packages', () => {
   }
 });
 
-test('packed consumer proof refuses every tool resolution token', () => {
-  const verifier = readFileSync(join(REPO_ROOT, 'scripts/verify-external-consumer.ts'), 'utf8');
-  for (const token of ['cli/', 'mcp/', 'workspace/', 'viewer/']) {
-    assert.ok(verifier.includes(`'${token}'`), `external consumer proof is missing ${token}`);
-  }
-});

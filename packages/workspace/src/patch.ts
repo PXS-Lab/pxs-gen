@@ -202,6 +202,7 @@ function patchClip(bundle: CharacterBundle, clipId: string, op: ClipFrameOp): Ti
       throw new WorkspaceError('PATCH_SHAPE', 'clip frame index is out of range');
     }
   };
+  const operationName: unknown = op.op;
   switch (op.op) {
     case 'insert_frame':
       requireIndex(op.index, true);
@@ -237,6 +238,8 @@ function patchClip(bundle: CharacterBundle, clipId: string, op: ClipFrameOp): Ti
       frames[op.index] = { ...frames[op.index], durationMs: op.durationMs };
       firstChanged = op.index;
       break;
+    default:
+      throw new WorkspaceError('PATCH_SHAPE', `unsupported clip op "${String(operationName)}"`);
   }
   if (facingFrames) clip.facingClips![op.facing!] = frames;
   else clip.frames = frames;
