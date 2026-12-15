@@ -37,7 +37,13 @@ export function createPluginRegistry(bundle: CharacterBundle): PluginRegistry {
   const clashesWithBundle = (kind: (typeof VOCAB_KINDS)[number], name: string): boolean => {
     if (kind === 'slots') return Object.hasOwn(bundle.rig.slots, name);
     if (kind === 'actions') {
-      return Object.hasOwn(bundle.actions, name) || (bundle.actionMap !== undefined && Object.hasOwn(bundle.actionMap, name));
+      return (
+        Object.hasOwn(bundle.actions, name) ||
+        (bundle.actionMap !== undefined && Object.hasOwn(bundle.actionMap, name)) ||
+        Object.values(bundle.parts).some(
+          (part) => part.actionOverrides !== undefined && Object.hasOwn(part.actionOverrides, name),
+        )
+      );
     }
     return styleIds.has(name);
   };
