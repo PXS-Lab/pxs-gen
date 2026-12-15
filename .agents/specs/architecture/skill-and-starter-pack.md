@@ -11,7 +11,7 @@ Strict source validation lives in `@pxs-gen/workspace` (`validateWorkspaceBundle
 - `RAGGED_ROW` (`error`) relabels each frozen `GRID_RECT` grid issue with the first mismatched row index; grids are never padded or auto-fixed, and malformed non-string grids keep their frozen `GRID_RECT` issues without additive checks.
 - `UNKNOWN_SYMBOL` (`error`) reports every non-`.`/non-space grid cell whose symbol is not declared in the representation's `symbols`, with `row`, `col`, `symbol` and a `grid[row][col]` path.
 - `POSE_DRIFT` (warning in both lenient and strict modes) compares each part variant against its base grid for `size` (row/column count mismatch), `anchor` (effective anchor differs), `bbox` (occupied-cell Jaccard overlap below 0.5 relative to the anchor) and `palette` (variant uses a symbol absent from the base grid), carrying measured `details`.
-- Unknown extension namespaces keep the frozen `unknown_preserved` behavior (lenient warning, strict error). `CharacterWorkspace.validate` also reports behavior-tree vocabulary issues when `bt.json` exists. `pxs-gen validate --strict --json` prints `{ ok, issues }` and exits 0 when clean or 3 when any error is present.
+- Unknown extension namespaces keep the frozen `unknown_preserved` behavior (lenient warning, strict error). `CharacterWorkspace.validate` also reports behavior-tree vocabulary issues when `bt.json` exists. `pxs-gen validate --strict --workspace <dir>` prints `{ ok, issues }` as canonical JSON on stdout and exits 0 when clean or 3 when any error is present.
 
 The starter pack is authored fresh under MIT:
 
