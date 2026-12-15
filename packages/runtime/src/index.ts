@@ -63,7 +63,7 @@ export interface Transition {
 export interface StepResult {
   tick: number;
   transitions: readonly Transition[];
-  rejected: readonly { intent: Intent; reason: 'INTERRUPT_DENIED' }[];
+  rejected: readonly { intent: Intent; reason: 'INTERRUPT_DENIED' | 'UNKNOWN_ACTION' }[];
 }
 
 export interface RuntimeSample {

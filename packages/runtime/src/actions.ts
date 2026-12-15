@@ -44,9 +44,9 @@ export function comboTarget(curSpec: ActionSpec | undefined, elapsedMs: number, 
   return branch ? branch.nextActionId : null;
 }
 
-/** Authored events crossed in `(prevMs, min(elapsedMs, durationMs)]`, already sorted by `(atMs, index)`. */
+/** Authored events crossed in `(prevMs, min(elapsedMs, endMs)]`, already sorted by `(atMs, index)`. */
 export function crossedEvents(timeline: ActionTimeline, prevMs: number, elapsedMs: number): readonly TimelineEvent[] {
-  const upper = Math.min(elapsedMs, timeline.durationMs);
+  const upper = Math.min(elapsedMs, timeline.endMs);
   return timeline.events.filter((event) => prevMs < event.atMs && event.atMs <= upper);
 }
 
