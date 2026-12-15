@@ -55,10 +55,11 @@ function fnv1a32(text: string): number {
 }
 
 function murmur3x8632(text: string): number {
-  const bytes: number[] = [];
+  const bytes = new Uint8Array(text.length * 2);
   for (let index = 0; index < text.length; index += 1) {
     const unit = text.charCodeAt(index);
-    bytes.push(unit & 0xff, (unit >>> 8) & 0xff);
+    bytes[index * 2] = unit & 0xff;
+    bytes[index * 2 + 1] = (unit >>> 8) & 0xff;
   }
   const length = bytes.length;
   const c1 = 0xcc9e2d51;

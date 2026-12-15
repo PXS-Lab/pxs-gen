@@ -52,7 +52,11 @@ export function createPluginRegistry(bundle: CharacterBundle): PluginRegistry {
       }
       const vocabulary = plugin.vocabulary ?? {};
       for (const kind of VOCAB_KINDS) {
-        const names = vocabulary[kind] ?? [];
+        const names = vocabulary[kind];
+        if (names === undefined) continue;
+        if (!Array.isArray(names)) {
+          throw new RuntimeError('PLUGIN_VOCAB', `${kind} vocabulary must be an array of identifiers`);
+        }
         for (const name of names) {
           if (typeof name !== 'string' || !ID_RE.test(name)) {
             throw new RuntimeError('PLUGIN_VOCAB', `${kind} vocabulary entry "${String(name)}" is not a valid identifier`);

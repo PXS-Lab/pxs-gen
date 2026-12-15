@@ -632,6 +632,47 @@ test('defaultActionId is validated at construction and plugin-declared defaults 
   expectCode(() => createRuntime(makeBundle(), { defaultActionId: 'plugin_default' }), 'UNKNOWN_ACTION');
 });
 
+test('equip routes through actionOverrides and unequip restores the fallback action', () => {
+  const rt = createRuntime(makeBundle((b) => {
+    b.parts.blade.actionOverrides = { base: 'attack' };
+  }));
+  start(rt, 'base');
+  assert.equal(rt.snapshot().action?.actionId, 'base');
+
+  rt.request({ kind: 'equip', slot: 'weapon', part: 'blade' });
+  rt.step(DT);
+  assert.deepEqual(rt.snapshot().equipment, { body: 'torso', weapon: 'blade' });
+  rt.request({ kind: 'action', action: 'base' });
+  const overridden = rt.step(DT);
+  assert.equal(overridden.transitions.length, 1);
+  assert.equal(overridden.transitions[0].to, 'attack');
+
+  rt.request({ kind: 'unequip', slot: 'weapon' });
+  rt.step(DT);
+  assert.deepEqual(rt.snapshot().equipment, { body: 'torso' });
+  rt.request({ kind: 'action', action: 'base' });
+  const fallback = rt.step(DT);
+  assert.equal(fallback.transitions.length, 1);
+  assert.equal(fallback.transitions[0].to, 'base');
+  assert.equal(rt.snapshot().action?.actionId, 'base');
+});
+
+test('plugin vocabulary values that are not arrays are rejected with PLUGIN_VOCAB', () => {
+  const rt = createRuntime(makeBundle());
+  expectCode(
+    () => rt.plugins.register({ id: 'bad_slots', vocabulary: { slots: 'aura' as unknown as string[] } }),
+    'PLUGIN_VOCAB',
+  );
+  expectCode(
+    () => rt.plugins.register({ id: 'bad_actions', vocabulary: { actions: { dash: true } as unknown as string[] } }),
+    'PLUGIN_VOCAB',
+  );
+  assert.equal(rt.plugins.has('bad_slots'), false);
+  assert.equal(rt.plugins.has('bad_actions'), false);
+  assert.doesNotThrow(() => rt.plugins.register({ id: 'good_plugin', vocabulary: { actions: ['dash'] } }));
+  assert.equal(rt.plugins.has('good_plugin'), true);
+});
+
 test('timeline excludes NaN event timestamps and runtime start uses raw authored events', () => {
   const bundle = makeBundle((b) => {
     b.actions.ev = {

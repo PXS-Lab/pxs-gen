@@ -89,14 +89,5 @@ export interface RuntimeSnapshot {
 }
 
 export type { RuntimePlugin, PluginContext, PluginRegistry } from './plugins.ts';
-export { createRng } from './rng.ts';
-export type { Rng } from './rng.ts';
-export { createFixedStepClock } from './clock.ts';
-export type { FixedStepClock, AdvanceResult } from './clock.ts';
-export { assertEquip, assertUnequip, assertFacing, assertRouteAcyclic, buildRouteDag } from './slots.ts';
-export { createPluginRegistry } from './plugins.ts';
+export type { AdvanceResult } from './clock.ts';
 export { Runtime } from './runtime.ts';
-export { createEventLog } from './events.ts';
-export type { EventLog } from './events.ts';
-export { canInterrupt, comboTarget, crossedEvents, startEvents } from './actions.ts';
-export type { InterruptState } from './actions.ts';
