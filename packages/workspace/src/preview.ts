@@ -124,7 +124,7 @@ function drawOverlays(
 ): void {
   const overlays = options.overlays ?? {};
   if (overlays.ground) line(rgba, width, height, 0, offsetY + manifest.cellMap.groundY * manifest.scale, width - 1, offsetY + manifest.cellMap.groundY * manifest.scale, MAGENTA);
-  if (overlays.center) line(rgba, width, height, offsetX + manifest.cellMap.origin.x, 0, offsetX + manifest.cellMap.origin.x, height - 1, CYAN);
+  if (overlays.center) line(rgba, width, height, offsetX + manifest.cellMap.origin.x * manifest.scale, 0, offsetX + manifest.cellMap.origin.x * manifest.scale, height - 1, CYAN);
   if (overlays.sockets) for (const point of Object.values(manifest.socketsScreenPx)) cross(rgba, width, height, offsetX + point.x, offsetY + point.y, YELLOW);
   if (overlays.anchors) for (const point of Object.values(manifest.partAnchorPx)) cross(rgba, width, height, offsetX + point.x, offsetY + point.y, RED);
   if (overlays.volumes) {

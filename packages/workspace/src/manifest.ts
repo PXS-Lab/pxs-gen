@@ -164,7 +164,10 @@ export function buildManifest(options: {
   const mirrored = rig2d.facingMirrors?.[facing] === true;
   const motionScale = bundle.rig.motionScale ?? 1;
   const projectedOrigin = projectPoint(projection, [0, 0, 0], undefined, motionScale);
-  const origin = pointToScreen({ x: projectedOrigin.px, y: projectedOrigin.py }, projection, mirrored, scale);
+  const origin = {
+    x: mirrored ? projection.cellWidth - 1 - projectedOrigin.px : projectedOrigin.px,
+    y: projectedOrigin.py,
+  };
   const socketsScreenPx: SpatialManifest['socketsScreenPx'] = {};
   for (const socketId of Object.keys(bundle.rig.sockets)) {
     const projected = projectPoint(projection, socketPosition(bundle.rig, socketId), frame.state.sockets[socketId]?.translate, motionScale);

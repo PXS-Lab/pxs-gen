@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "bin": {
-    "pxs-gen-mcp": "./src/index.ts"
+    "pxs-gen-mcp": "./src/bin.ts"
   },
   "dependencies": {
     "@pxs-gen/protocol": "0.0.0",

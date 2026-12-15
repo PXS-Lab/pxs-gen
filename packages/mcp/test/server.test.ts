@@ -18,7 +18,7 @@ import { SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
-const SERVER_BIN = resolve(REPO_ROOT, 'packages/mcp/src/index.ts');
+const SERVER_BIN = resolve(REPO_ROOT, 'packages/mcp/src/bin.ts');
 
 async function makeWorkspace(t: TestContext, bundle: CharacterBundle = fixtureBundle()): Promise<string> {
   const root = mkdtempSync(join(tmpdir(), 'pxs-gen-mcp-'));
@@ -209,6 +209,16 @@ test('dry-run mutations return plans without changing the revision', async (t) =
   assert.equal(result.result.name, 'Planned');
   assert.equal((await CharacterWorkspace.open(root)).revision, 1);
   assert.deepEqual((await CharacterWorkspace.open(root)).readBundle(), before);
+});
+
+test('importing the MCP library entry does not attach stdin listeners', () => {
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', [
+    "process.stdin.on = () => { throw new Error('stdin listener attached on import'); };",
+    "await import('./packages/mcp/src/index.ts');",
+    "process.stdout.write('ok');",
+  ].join('\n')], { cwd: REPO_ROOT, encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout, 'ok');
 });
 
 test('stdio accepts line input and writes no response for notifications or protocol failures to stderr', async (t) => {
