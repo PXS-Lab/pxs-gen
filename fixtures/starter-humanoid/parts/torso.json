@@ -1,0 +1,43 @@
+{
+  "id": "torso",
+  "name": "Starter torso",
+  "slot": "torso",
+  "representations": {
+    "pxs-2d": {
+      "anchor": [4, 4],
+      "noOutline": true,
+      "symbols": {
+        "t": { "kind": "color", "slot": "tunic" },
+        "s": { "kind": "color", "slot": "skin" },
+        "b": { "kind": "color", "slot": "belt" }
+      },
+      "grid": [
+        ".tttttt.",
+        "tttttttt",
+        "ttsssstt",
+        "tbbbbbbt",
+        ".tttttt."
+      ],
+      "variants": {
+        "breathe": {
+          "grid": [
+            ".tttttt.",
+            "tttttttt",
+            "ttsssstt",
+            "tbbbbbtt",
+            ".tttttt."
+          ]
+        },
+        "twist": {
+          "grid": [
+            ".tttttt.",
+            "ttttttt.",
+            "ttsssstt",
+            "tbbbbbbt",
+            ".tttttt."
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "schema": "pxs-gen/license-manifest/1",
+  "packId": "starter-humanoid",
+  "license": "MIT",
+  "author": "pxs-gen contributors",
+  "provenance": "fresh",
+  "attestation": "Every file in this pack was authored for the pxs-gen repository and is not derived from any third-party asset.",
+  "files": [
+    {
+      "path": "character.json",
+      "assetId": "starter-humanoid",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "2783e926ded821221bf4e00dd8872a940ffe6f2658101b66ff9f0d5f94cfb38b",
+      "notes": "Fresh rig, palette, actions, clips and equipment; parts are stored separately."
+    },
+    {
+      "path": "parts/head.json",
+      "assetId": "starter.head",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "3409a62a06a2cfafbb8fe94bc0674aec6891ad62ef3e0680ea82648c5b0178c4",
+      "notes": "Original geometric head grid with blink and look variants."
+    },
+    {
+      "path": "parts/torso.json",
+      "assetId": "starter.torso",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "354191e5e5662e529f07c6b1274ea5cb7cdd3d959576ad268ddebb45af899cfe",
+      "notes": "Original tunic torso grid with breathe and twist variants."
+    },
+    {
+      "path": "parts/arms.json",
+      "assetId": "starter.arms",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "e7a118345660ac98e4c8309f44dfd105a2c03fc6341249ffb0dcfcd5cc7ef66f",
+      "notes": "Original paired-arm grid with walk and strike variants."
+    },
+    {
+      "path": "parts/legs.json",
+      "assetId": "starter.legs",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "44969826511f993dba4845750b17c5bb9683b2c5124c6eea2d4ee12ac131597c",
+      "notes": "Original paired-leg grid with walk and strike variants."
+    },
+    {
+      "path": "bt.json",
+      "assetId": "starter.humanoid-tree",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "f298e9bddc35cb86ff918cf15cb35a25fabd3ae9ac2ca2563d7f269b32cda799",
+      "notes": "Original behavior tree that waits for the practice strike to finish."
+    }
+  ]
+}

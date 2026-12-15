@@ -1,0 +1,47 @@
+{
+  "id": "legs",
+  "name": "Starter legs",
+  "slot": "legs",
+  "representations": {
+    "pxs-2d": {
+      "anchor": [3, 3],
+      "noOutline": true,
+      "symbols": {
+        "l": { "kind": "color", "slot": "tunic" },
+        "b": { "kind": "color", "slot": "belt" }
+      },
+      "grid": [
+        "ll..ll",
+        "ll..ll",
+        "bb..bb",
+        "bb..bb"
+      ],
+      "variants": {
+        "walk_a": {
+          "grid": [
+            "ll..ll",
+            "ll....",
+            "bb..bb",
+            "bb..bb"
+          ]
+        },
+        "walk_b": {
+          "grid": [
+            "ll..ll",
+            "....ll",
+            "bb..bb",
+            "bb..bb"
+          ]
+        },
+        "strike": {
+          "grid": [
+            "ll..ll",
+            "ll..ll",
+            "bb..bb",
+            "...bbb"
+          ]
+        }
+      }
+    }
+  }
+}

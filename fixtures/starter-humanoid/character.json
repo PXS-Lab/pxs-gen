@@ -1,0 +1,298 @@
+{
+  "schemaVersion": "pxs-gen/1.0",
+  "id": "starter-humanoid",
+  "rig": {
+    "id": "starter.humanoid",
+    "referenceHeight": 1,
+    "facing": {
+      "mode": "2dir",
+      "canonicalDirection": "e"
+    },
+    "sockets": {
+      "root": {
+        "pivot": [0, 0, 0]
+      },
+      "legs": {
+        "parent": "root",
+        "pivot": [0, 0.05, 0],
+        "inheritTransform": "full"
+      },
+      "torso": {
+        "parent": "root",
+        "pivot": [0, 0.45, 0],
+        "inheritTransform": "full"
+      },
+      "head": {
+        "parent": "torso",
+        "pivot": [0, 0.45, 0],
+        "inheritTransform": "full"
+      },
+      "arms": {
+        "parent": "torso",
+        "pivot": [0, 0.15, 0],
+        "inheritTransform": "full"
+      }
+    },
+    "slots": {
+      "legs": {
+        "socket": "legs",
+        "group": "body",
+        "required": true
+      },
+      "torso": {
+        "socket": "torso",
+        "group": "body",
+        "required": true
+      },
+      "arms": {
+        "socket": "arms",
+        "group": "body",
+        "required": true
+      },
+      "head": {
+        "socket": "head",
+        "group": "body",
+        "required": true
+      }
+    },
+    "extensions": {
+      "pxs.rig2d": {
+        "defaultProjection": {
+          "cellWidth": 16,
+          "cellHeight": 16,
+          "groundY": 14,
+          "pixelsPerUnit": 8
+        },
+        "facingMirrors": {
+          "w": true
+        },
+        "batches": [
+          {
+            "id": "legs",
+            "slots": ["legs"]
+          },
+          {
+            "id": "torso",
+            "slots": ["torso"]
+          },
+          {
+            "id": "arms",
+            "slots": ["arms"]
+          },
+          {
+            "id": "head",
+            "slots": ["head"]
+          }
+        ]
+      }
+    }
+  },
+  "palette": {
+    "id": "starter.palette",
+    "name": "Starter humanoid palette",
+    "slots": {
+      "hair": {
+        "baseColor": [72, 48, 92, 255]
+      },
+      "skin": {
+        "baseColor": [222, 170, 126, 255]
+      },
+      "tunic": {
+        "baseColor": [56, 146, 160, 255]
+      },
+      "belt": {
+        "baseColor": [104, 66, 48, 255]
+      }
+    },
+    "extensions": {
+      "pxs.shading2d": {
+        "ink": [24, 28, 40, 255],
+        "defaultOutlineStyle": "classic_ink"
+      }
+    }
+  },
+  "actions": {
+    "idle": {
+      "id": "idle",
+      "name": "Idle",
+      "priority": 0,
+      "loop": true,
+      "clipId": "idle"
+    },
+    "walk": {
+      "id": "walk",
+      "name": "Walk",
+      "priority": 1,
+      "loop": true,
+      "clipId": "walk"
+    },
+    "attack": {
+      "id": "attack",
+      "name": "Practice strike",
+      "priority": 2,
+      "loop": false,
+      "clipId": "attack",
+      "events": [
+        {
+          "id": "strike",
+          "atMs": 180,
+          "type": "custom_action",
+          "payload": {
+            "kind": "practice_strike"
+          }
+        }
+      ],
+      "volumes": [
+        {
+          "id": "strike-hitbox",
+          "kind": "hitbox",
+          "startMs": 160,
+          "endMs": 280,
+          "socket": "arms",
+          "shape": {
+            "type": "box",
+            "center": [0.25, 0, 0],
+            "size": [0.4, 0.3, 0]
+          }
+        }
+      ]
+    }
+  },
+  "clips": {
+    "idle": {
+      "id": "idle",
+      "name": "Idle",
+      "loop": true,
+      "frames": [
+        {
+          "durationMs": 240,
+          "sockets": {
+            "legs": { "pose": "default" },
+            "torso": { "pose": "default" },
+            "arms": { "pose": "default" },
+            "head": { "pose": "default" }
+          }
+        },
+        {
+          "durationMs": 160,
+          "sockets": {
+            "legs": { "pose": "default" },
+            "torso": { "pose": "breathe" },
+            "arms": { "pose": "default" },
+            "head": { "pose": "blink" }
+          }
+        },
+        {
+          "durationMs": 240,
+          "sockets": {
+            "legs": { "pose": "default" },
+            "torso": { "pose": "default" },
+            "arms": { "pose": "default" },
+            "head": { "pose": "look" }
+          }
+        },
+        {
+          "durationMs": 160,
+          "sockets": {
+            "legs": { "pose": "default" },
+            "torso": { "pose": "breathe" },
+            "arms": { "pose": "default" },
+            "head": { "pose": "default" }
+          }
+        }
+      ]
+    },
+    "walk": {
+      "id": "walk",
+      "name": "Walk",
+      "loop": true,
+      "frames": [
+        {
+          "durationMs": 120,
+          "sockets": {
+            "legs": { "pose": "walk_a" },
+            "torso": { "pose": "default" },
+            "arms": { "pose": "walk_a" },
+            "head": { "pose": "default" }
+          }
+        },
+        {
+          "durationMs": 120,
+          "sockets": {
+            "legs": { "pose": "default" },
+            "torso": { "pose": "breathe" },
+            "arms": { "pose": "walk_b" },
+            "head": { "pose": "look" }
+          }
+        },
+        {
+          "durationMs": 120,
+          "sockets": {
+            "legs": { "pose": "walk_b" },
+            "torso": { "pose": "default" },
+            "arms": { "pose": "walk_a" },
+            "head": { "pose": "default" }
+          }
+        },
+        {
+          "durationMs": 120,
+          "sockets": {
+            "legs": { "pose": "default" },
+            "torso": { "pose": "breathe" },
+            "arms": { "pose": "walk_b" },
+            "head": { "pose": "blink" }
+          }
+        }
+      ]
+    },
+    "attack": {
+      "id": "attack",
+      "name": "Practice strike",
+      "loop": false,
+      "frames": [
+        {
+          "durationMs": 100,
+          "sockets": {
+            "legs": { "pose": "default" },
+            "torso": { "pose": "twist" },
+            "arms": { "pose": "default" },
+            "head": { "pose": "default" }
+          }
+        },
+        {
+          "durationMs": 80,
+          "sockets": {
+            "legs": { "pose": "strike" },
+            "torso": { "pose": "twist" },
+            "arms": { "pose": "strike" },
+            "head": { "pose": "look" }
+          }
+        },
+        {
+          "durationMs": 100,
+          "sockets": {
+            "legs": { "pose": "default" },
+            "torso": { "pose": "breathe" },
+            "arms": { "pose": "walk_a" },
+            "head": { "pose": "default" }
+          }
+        },
+        {
+          "durationMs": 180,
+          "sockets": {
+            "legs": { "pose": "default" },
+            "torso": { "pose": "default" },
+            "arms": { "pose": "default" },
+            "head": { "pose": "blink" }
+          }
+        }
+      ]
+    }
+  },
+  "equipment": {
+    "head": "head",
+    "torso": "torso",
+    "arms": "arms",
+    "legs": "legs"
+  }
+}
