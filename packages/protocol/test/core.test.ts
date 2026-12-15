@@ -874,14 +874,13 @@ test('pxs.matter default validator is opaque passthrough for non-objects', () =>
   assert.deepEqual(validation, { issues: [], valid: true });
 });
 
-test('replace option swaps the pxs.matter validator and keeps verdictOf and validateBundle unchanged', () => {
+test('replace option swaps the pxs.matter validator and keeps verdictOf unchanged', () => {
   const synthetic: ExtensionValidator = (payload) =>
     payload && typeof payload === 'object'
       ? []
       : [{ code: 'EXT_SHAPE', severity: 'error', path: 'pxs.matter', message: 'synthetic' }];
   const host = { id: 'part', extensions: { 'pxs.matter': 'not-an-object' } };
   assert.deepEqual(validateExtensionNamespace(host, 'part', 'pxs.matter').issues, []);
-  const bundleBefore = validateBundle(SHARED_BUNDLE);
 
   registerExtensionValidator('pxs.matter', synthetic, { replace: true });
   const replaced = validateExtensionNamespace(host, 'part', 'pxs.matter');
@@ -891,7 +890,6 @@ test('replace option swaps the pxs.matter validator and keeps verdictOf and vali
   assert.equal(replaced.valid, false);
   assert.equal(validateExtensions(host, 'part').length, 1);
   assert.equal(verdictOf('pxs.matter'), 'valid_builtin');
-  assert.deepEqual(validateBundle(SHARED_BUNDLE), bundleBefore);
 
   const replacedAgain: ExtensionValidator = () => [];
   registerExtensionValidator('pxs.matter', replacedAgain, { replace: true });

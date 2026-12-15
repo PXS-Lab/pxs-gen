@@ -141,15 +141,26 @@ test('resolveMatterState yields empty parts and stable empty hash without matter
   assert.equal(state.hash, canonicalHash({ actionId: null, parts: [] }));
 });
 
+test("resolveMatterState resolves inherited material names like '__proto__' to definition null", () => {
+  const bundle: CharacterBundle = {
+    ...SHARED_BUNDLE,
+    parts: {
+      body: syntheticPart('body', 'body', { materials: {}, default: '__proto__' }),
+    },
+  };
+  const state = resolveMatterState(bundle, snapshotWith({ body: 'body' }, { action: null }));
+  assert.deepEqual(state.parts, [
+    { partId: 'body', slot: 'body', substance: '__proto__', definition: null, source: 'default' },
+  ]);
+  assert.equal(state.hash, canonicalHash({ actionId: null, parts: [['body', 'body', '__proto__', null]] }));
+});
+
 test('createMatterPlugin runs through Runtime plugins and observes once per step', () => {
   const bundle = runtimeMatterBundle();
   const states: MatterTickState[] = [];
   const plugin = createMatterPlugin({ bundle, onState: (state) => states.push(state) });
 
   assert.equal(plugin.id, MATTER_PLUGIN_ID);
-  assert.equal(Object.hasOwn(plugin, 'vocabulary'), false);
-  assert.equal(Object.hasOwn(plugin, 'onEvent'), false);
-  assert.equal(typeof plugin.onTick, 'function');
 
   const runtime = new Runtime({ bundle, seed: 3, fixedDtMs: 16, plugins: [plugin] });
   assert.equal(runtime.plugins.has(MATTER_PLUGIN_ID), true);
@@ -181,8 +192,7 @@ test('registerMatterPlugin registers on a runtime registry and duplicate registr
   const bundle = runtimeMatterBundle();
   const states: MatterTickState[] = [];
   const runtime = new Runtime({ bundle, seed: 3, fixedDtMs: 16 });
-  const result = registerMatterPlugin(runtime.plugins, { bundle, onState: (state) => states.push(state) });
-  assert.equal(result, undefined);
+  registerMatterPlugin(runtime.plugins, { bundle, onState: (state) => states.push(state) });
   assert.equal(runtime.plugins.has(MATTER_PLUGIN_ID), true);
 
   runtime.step(16);

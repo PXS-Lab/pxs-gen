@@ -58,7 +58,8 @@ export function resolveMatterState(bundle: CharacterBundle, snapshot: RuntimeSna
       continue;
     }
     if (typeof selection === 'string') {
-      const material = isObject(payload.materials) ? payload.materials[selection] : undefined;
+      const materials = isObject(payload.materials) ? payload.materials : undefined;
+      const material = materials && Object.hasOwn(materials, selection) ? materials[selection] : undefined;
       parts.push({
         partId,
         slot,

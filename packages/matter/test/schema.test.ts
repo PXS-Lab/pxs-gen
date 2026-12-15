@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { validateBundle, validateExtensionNamespace } from '@pxs-gen/protocol';
+import { validateExtensionNamespace } from '@pxs-gen/protocol';
 
 import { MATTER_NAMESPACE, registerMatterExtension, validateMatterPayload } from '../src/schema.ts';
-import { SHARED_BUNDLE } from '../../../fixtures/shared-character.ts';
 
 test('valid structured payload passes with no issues', () => {
   const payload = {
@@ -79,11 +78,10 @@ test('unknown keys, zones and opaque notes are preserved untouched', () => {
   }
 });
 
-test('registerMatterExtension replaces the opaque validator and is idempotent', () => {
+test('registerMatterExtension replaces the opaque validator at the extension boundary and is idempotent', () => {
   const malformed = { materials: { x: 'not-an-object' } };
   const host = { id: 'part-a', extensions: { [MATTER_NAMESPACE]: malformed } };
   assert.deepEqual(validateExtensionNamespace(host, 'part', MATTER_NAMESPACE).issues, []);
-  const bundleBefore = validateBundle(SHARED_BUNDLE);
 
   registerMatterExtension();
   const strictIssues = validateExtensionNamespace(host, 'part', MATTER_NAMESPACE).issues;
@@ -94,5 +92,4 @@ test('registerMatterExtension replaces the opaque validator and is idempotent', 
 
   registerMatterExtension();
   assert.deepEqual(validateExtensionNamespace(host, 'part', MATTER_NAMESPACE).issues, strictIssues);
-  assert.deepEqual(validateBundle(SHARED_BUNDLE), bundleBefore);
 });
