@@ -13,7 +13,7 @@ This page describes the stable `pxs-gen/1.0` conceptual protocol, its validation
 - `PartAsset` carries structured visibility, slot hiding, action overrides, per-part color overrides and opaque backend representations. Geometry is confined to `representations['pxs-2d']` or `representations['vox-3d']`.
 - `ActionSpec` and `ClipSpec` describe semantic actions, deterministic routing and keyframes. Core contains no clock, FSM, combat values or implicit weapon naming.
 - Backend capabilities declare supported channels. `pxs-2d` rejects non-zero rotation, non-unit scale and non-zero Z translation; `vox-3d` supports full 3D affine/TRS transforms through `translate3D`, `rotateEuler` and `scale3D`.
-- One extension registry accepts any `ID_RE` namespace. Built-ins are `pxs.shading2d`, `pxs.rig2d`, `pxs.pbr`, `pxs.rig3d`, and opaque `pxs.matter`. Unknown namespaces are preserved, warned in lenient mode and rejected in strict mode.
+- One extension registry accepts any `ID_RE` namespace. Built-ins are `pxs.shading2d`, `pxs.rig2d`, `pxs.pbr`, `pxs.rig3d`, and opaque `pxs.matter`. Unknown namespaces are preserved, warned in lenient mode and rejected in strict mode. `registerExtensionValidator(namespace, validator, { replace: true })` lets a host explicitly replace a built-in or previously registered namespace validator without changing `verdictOf` or default duplicate-registration errors; `@pxs-gen/matter` uses this opt-in to register the structured `pxs.matter` validator, while core and unloaded hosts keep the opaque passthrough behavior.
 
 Public APIs and exact field shapes are documented in `docs/protocol-v1.md`; executable contracts live in `packages/protocol/src/`.
 
@@ -25,7 +25,7 @@ Public APIs and exact field shapes are documented in `docs/protocol-v1.md`; exec
 - Socket parent chains must be acyclic; keyframes, clip rules and extension payloads must have valid shapes.
 - Action resolution is deterministic: equipped part overrides by slot priority, then `actionMap`, then asset actions. Clip rules rank by criteria tier: part tags + facing, then part tags, then facing, then unconditional; within a tier the first rule in array order wins.
 - `sampleClipState` is the single source of action/clip-derived state for every backend.
-- `pxs.matter` is never interpreted by protocol, Pixel or Voxel code.
+- `pxs.matter` is never interpreted by protocol, Pixel or Voxel code; only an explicitly loaded optional package may replace the opaque validator with structured validation.
 
 ## Where it lives
 

@@ -8,3 +8,4 @@
 - [Transactional character workspace and tool adapters](architecture/character-workspace-and-tools.md)
 - [Lightweight read-only viewer](architecture/viewer.md)
 - [Tool-guarded character skill, strict validation and starter pack](architecture/skill-and-starter-pack.md)
+- [Optional extension packages: voxel, render-pixi and matter](architecture/optional-extension-packages.md)
