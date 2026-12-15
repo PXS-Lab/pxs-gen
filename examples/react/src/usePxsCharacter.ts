@@ -18,6 +18,8 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): RefObject<HTML
   const { bundle, action, scheduler, onController, onRuntime } = options;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const runtimeRef = useRef<Runtime | null>(null);
+  const actionRef = useRef(action);
+  actionRef.current = action;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -40,6 +42,7 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): RefObject<HTML
     onController?.(controller);
     onRuntime?.(runtime);
     controller.start();
+    if (actionRef.current) runtime.request({ kind: 'action', action: actionRef.current });
     return () => {
       controller.stop();
       runtimeRef.current = null;

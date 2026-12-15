@@ -7,9 +7,9 @@ import type { FrameScheduler } from 'pxs-gen/render-canvas2d';
 import { Runtime } from 'pxs-gen/runtime';
 
 export interface UsePxsCharacterOptions {
-  bundle: CharacterBundle;
+  bundle: MaybeRefOrGetter<CharacterBundle>;
   action?: MaybeRefOrGetter<string | undefined>;
-  scheduler?: FrameScheduler;
+  scheduler?: MaybeRefOrGetter<FrameScheduler | undefined>;
   onController?: (controller: CharacterController | null) => void;
   onRuntime?: (runtime: Runtime | null) => void;
 }
@@ -20,16 +20,17 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): { canvasRef: R
   let runtime: Runtime | null = null;
   let controller: CharacterController | null = null;
 
-  onMounted(() => {
+  function mountController(): void {
     const canvas = canvasRef.value;
     if (!canvas) return;
-    const activeRuntime = new Runtime({ bundle, seed: 0, fixedDtMs: 16 });
-    const bank = new LiveCharacterBank(bundle, { maxEntries: 1 });
+    const activeBundle = toValue(bundle);
+    const activeRuntime = new Runtime({ bundle: activeBundle, seed: 0, fixedDtMs: 16 });
+    const bank = new LiveCharacterBank(activeBundle, { maxEntries: 1 });
     const context = canvas.getContext('2d');
     const activeController = new CharacterController({
       runtime: activeRuntime,
       bank,
-      scheduler,
+      scheduler: toValue(scheduler),
       onFrame: (_sample, frame) => {
         if (!context || !frame) return;
         if (canvas.width !== frame.width) canvas.width = frame.width;
@@ -44,6 +45,21 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): { canvasRef: R
     activeController.start();
     const initialAction = toValue(action);
     if (initialAction) activeRuntime.request({ kind: 'action', action: initialAction });
+  }
+
+  function unmountController(): void {
+    controller?.stop();
+    controller = null;
+    runtime = null;
+    onController?.(null);
+    onRuntime?.(null);
+  }
+
+  onMounted(mountController);
+
+  watch([() => toValue(bundle), () => toValue(scheduler)], () => {
+    unmountController();
+    mountController();
   });
 
   watch(
@@ -54,13 +70,7 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): { canvasRef: R
     },
   );
 
-  onBeforeUnmount(() => {
-    controller?.stop();
-    controller = null;
-    runtime = null;
-    onController?.(null);
-    onRuntime?.(null);
-  });
+  onBeforeUnmount(unmountController);
 
   return { canvasRef };
 }

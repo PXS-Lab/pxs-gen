@@ -111,12 +111,20 @@ function installGetContext(mode: 'ctx' | 'null'): void {
   };
 }
 
-function trackListeners(target: EventTarget) {
-  const active: Array<{ type: string; listener: unknown; capture: boolean }> = [];
+interface ListenerRecord {
+  type: string;
+  listener: unknown;
+  capture: boolean;
+}
+
+function captureOf(options: unknown): boolean {
+  return typeof options === 'boolean' ? options : Boolean((options as { capture?: boolean } | undefined)?.capture);
+}
+
+function trackListeners(target: EventTarget): ListenerRecord[] {
+  const active: ListenerRecord[] = [];
   const add = target.addEventListener.bind(target);
   const remove = target.removeEventListener.bind(target);
-  const captureOf = (options: unknown): boolean =>
-    typeof options === 'boolean' ? options : Boolean((options as { capture?: boolean } | undefined)?.capture);
   target.addEventListener = ((type: string, listener: unknown, options?: unknown) => {
     active.push({ type, listener, capture: captureOf(options) });
     add(type, listener as EventListener, options as AddEventListenerOptions);
@@ -132,13 +140,46 @@ function trackListeners(target: EventTarget) {
   return active;
 }
 
+function trackCanvasListeners(): { active: ListenerRecord[]; restore: () => void } {
+  const proto = win.HTMLCanvasElement.prototype;
+  const active: ListenerRecord[] = [];
+  const originalAdd = proto.addEventListener;
+  const originalRemove = proto.removeEventListener;
+  proto.addEventListener = function (this: HTMLCanvasElement, type: string, listener: unknown, options?: unknown) {
+    active.push({ type, listener, capture: captureOf(options) });
+    return originalAdd.call(this, type, listener as EventListener, options as AddEventListenerOptions);
+  } as typeof proto.addEventListener;
+  proto.removeEventListener = function (this: HTMLCanvasElement, type: string, listener: unknown, options?: unknown) {
+    const capture = captureOf(options);
+    const index = active.findIndex(
+      (entry) => entry.type === type && entry.listener === listener && entry.capture === capture,
+    );
+    if (index >= 0) active.splice(index, 1);
+    return originalRemove.call(this, type, listener as EventListener, options as EventListenerOptions);
+  } as typeof proto.removeEventListener;
+  return {
+    active,
+    restore() {
+      proto.addEventListener = originalAdd;
+      proto.removeEventListener = originalRemove;
+    },
+  };
+}
+
 function createContainer(): HTMLElement {
   const container = win.document.createElement('div');
   win.document.body.appendChild(container);
   return container;
 }
 
-function mountHarness(container: HTMLElement, scheduler: RecordingScheduler) {
+interface MountState {
+  bundle: CharacterBundle;
+  scheduler: FrameScheduler;
+}
+
+function mountHarness(container: HTMLElement, initial: Partial<MountState> = {}) {
+  const bundle = ref<CharacterBundle>(initial.bundle ?? BUNDLE);
+  const scheduler = ref<FrameScheduler>(initial.scheduler ?? new RecordingScheduler());
   const action = ref<string | undefined>(undefined);
   const live = new Set<CharacterController>();
   let current: CharacterController | null = null;
@@ -157,10 +198,12 @@ function mountHarness(container: HTMLElement, scheduler: RecordingScheduler) {
   const onRuntime = (value: Runtime | null) => {
     runtime = value;
   };
+  const nodeListeners = trackListeners(container);
+  const canvasListeners = trackCanvasListeners();
   const Harness = defineComponent({
     setup() {
       const { canvasRef } = usePxsCharacter({
-        bundle: BUNDLE,
+        bundle,
         action,
         scheduler,
         onController,
@@ -175,6 +218,8 @@ function mountHarness(container: HTMLElement, scheduler: RecordingScheduler) {
     app,
     action,
     live,
+    nodeListeners,
+    canvasListeners,
     get runtime() {
       return runtime;
     },
@@ -182,24 +227,34 @@ function mountHarness(container: HTMLElement, scheduler: RecordingScheduler) {
       action.value = nextAction;
       await nextTick();
     },
+    async updateBundle(nextBundle: CharacterBundle) {
+      bundle.value = nextBundle;
+      await nextTick();
+    },
+    async updateScheduler(nextScheduler: FrameScheduler) {
+      scheduler.value = nextScheduler;
+      await nextTick();
+    },
     unmount() {
       app.unmount();
+      canvasListeners.restore();
     },
   };
 }
 
-test('F13 Vue mount, double mount, action update and unmount keep one controller and zero leaks', async () => {
+test('F13 Vue mount, double mount, action update and unmount keep one controller and zero hook listeners', async () => {
   installGetContext('ctx');
   const container = createContainer();
-  const listeners = trackListeners(container);
   const scheduler = new RecordingScheduler();
 
-  const first = mountHarness(container, scheduler);
+  const first = mountHarness(container, { scheduler });
   assert.equal(first.live.size, 1);
   const controller = [...first.live][0];
   assert.equal(controller.running, true);
   assert.equal(controller.pendingFrames, 1);
   assert.equal(scheduler.pending.size, 1);
+  assert.equal(first.nodeListeners.length, 0, 'hook registers no container listeners');
+  assert.equal(first.canvasListeners.active.length, 0, 'hook registers no canvas listeners');
 
   await first.update('greet');
 
@@ -217,9 +272,10 @@ test('F13 Vue mount, double mount, action update and unmount keep one controller
   assert.equal(controller.pendingFrames, 0);
   assert.equal(scheduler.pending.size, 0);
   assert.equal(first.runtime, null);
-  assert.equal(listeners.length, 0);
+  assert.equal(first.nodeListeners.length, 0);
+  assert.equal(first.canvasListeners.active.length, 0);
 
-  const second = mountHarness(container, scheduler);
+  const second = mountHarness(container, { scheduler });
   assert.equal(second.live.size, 1);
   const remounted = [...second.live][0];
   assert.equal(remounted.running, true);
@@ -232,14 +288,14 @@ test('F13 Vue mount, double mount, action update and unmount keep one controller
   assert.equal(remounted.running, false);
   assert.equal(remounted.pendingFrames, 0);
   assert.equal(scheduler.pending.size, 0);
-  assert.equal(listeners.length, 0);
+  assert.equal(second.nodeListeners.length, 0);
 });
 
 test('F13 Vue container with null 2d context still mounts and tears down', () => {
   installGetContext('null');
   const container = createContainer();
   const scheduler = new RecordingScheduler();
-  const view = mountHarness(container, scheduler);
+  const view = mountHarness(container, { scheduler });
 
   assert.equal(view.live.size, 1);
   const controller = [...view.live][0];
@@ -253,4 +309,57 @@ test('F13 Vue container with null 2d context still mounts and tears down', () =>
   assert.equal(controller.running, false);
   assert.equal(controller.pendingFrames, 0);
   assert.equal(scheduler.pending.size, 0);
+});
+
+test('F2 Vue bundle or scheduler change recreates runtime with the current action and one controller', async () => {
+  installGetContext('ctx');
+  const container = createContainer();
+  const firstScheduler = new RecordingScheduler();
+  const view = mountHarness(container, { scheduler: firstScheduler, bundle: BUNDLE });
+
+  await view.update('greet');
+
+  assert.equal(view.live.size, 1);
+  const firstController = [...view.live][0];
+  const firstRuntime = view.runtime;
+  assert.equal(firstRuntime?.snapshot().pendingIntents, 1);
+  assert.equal(firstScheduler.pending.size, 1);
+
+  await view.updateBundle({ ...BUNDLE, id: 'example.hero.alt' } as CharacterBundle);
+
+  assert.equal(view.live.size, 1);
+  const secondController = [...view.live][0];
+  assert.notEqual(secondController, firstController, 'bundle change creates a fresh controller');
+  assert.equal(firstController.running, false);
+  assert.equal(firstController.pendingFrames, 0);
+  assert.equal(secondController.running, true);
+  assert.equal(secondController.pendingFrames, 1);
+  assert.equal(firstScheduler.pending.size, 1, 'old scheduler has exactly the new controller handle');
+  const secondRuntime = view.runtime;
+  assert.notEqual(secondRuntime, firstRuntime);
+  assert.equal(secondRuntime?.snapshot().pendingIntents, 1, 'new runtime receives the unchanged action');
+
+  const secondScheduler = new RecordingScheduler();
+  await view.updateScheduler(secondScheduler);
+
+  assert.equal(view.live.size, 1);
+  const thirdController = [...view.live][0];
+  assert.notEqual(thirdController, secondController, 'scheduler change creates a fresh controller');
+  assert.equal(secondController.running, false);
+  assert.equal(secondController.pendingFrames, 0);
+  assert.equal(firstScheduler.pending.size, 0, 'old scheduler handle cancelled');
+  assert.equal(thirdController.running, true);
+  assert.equal(thirdController.pendingFrames, 1);
+  assert.equal(secondScheduler.pending.size, 1);
+  assert.equal(secondScheduler.requests, 1, 'no duplicate rAF request');
+  const thirdRuntime = view.runtime;
+  assert.notEqual(thirdRuntime, secondRuntime);
+  assert.equal(thirdRuntime?.snapshot().pendingIntents, 1, 'new runtime receives the unchanged action');
+
+  view.unmount();
+
+  assert.equal(view.live.size, 0);
+  assert.equal(thirdController.running, false);
+  assert.equal(secondScheduler.pending.size, 0);
+  assert.equal(view.runtime, null);
 });
