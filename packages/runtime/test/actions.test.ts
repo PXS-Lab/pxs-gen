@@ -580,6 +580,58 @@ test('random() outside step(fixedDtMs) throws RNG_OUTSIDE_TICK', () => {
 
 // ---------------- accepted Task 1 corrections ----------------
 
+test('custom slots are validated vocabulary only and equip still requires a frozen rig slot and matching part.slot', () => {
+  const customSlotPlugin: RuntimePlugin = {
+    id: 'custom_slot_plugin',
+    vocabulary: { slots: ['aura'], actions: ['dash'] },
+  };
+  const rt = createRuntime(makeBundle(), { plugins: [customSlotPlugin] });
+  assert.equal(rt.plugins.has('custom_slot_plugin'), true);
+  assert.deepEqual(rt.plugins.list().find((plugin) => plugin.id === 'custom_slot_plugin')?.vocabulary, {
+    slots: ['aura'],
+    actions: ['dash'],
+  });
+  expectCode(() => rt.request({ kind: 'equip', slot: 'aura', part: 'blade' }), 'UNKNOWN_SLOT');
+  expectCode(() => rt.request({ kind: 'equip', slot: 'weapon', part: 'torso' }), 'PART_SLOT_MISMATCH');
+  expectCode(() => rt.request({ kind: 'equip', slot: 'aura', part: 'torso' }), 'UNKNOWN_SLOT');
+  assert.equal(rt.snapshot().pendingIntents, 0);
+  assert.deepEqual(rt.snapshot().equipment, { body: 'torso' });
+});
+
+test('custom action emits exactly one targeted custom_action event to its declaring plugin', () => {
+  const received: Array<{ plugin: string; event: RuntimeEvent }> = [];
+  const owner: RuntimePlugin = {
+    id: 'custom_action_owner',
+    vocabulary: { actions: ['dash'] },
+    onEvent(_context, event) { received.push({ plugin: 'owner', event }); },
+  };
+  const other: RuntimePlugin = {
+    id: 'other_listener',
+    onEvent(_context, event) { received.push({ plugin: 'other', event }); },
+  };
+  const rt = createRuntime(makeBundle(), { plugins: [owner, other] });
+  rt.request({ kind: 'action', action: 'dash' });
+  const result = rt.step(DT);
+  assert.equal(result.transitions.length, 0);
+  assert.equal(result.rejected.length, 0);
+  assert.equal(rt.snapshot().action, null);
+  const customEvents = rt.drainEvents().filter((event) => event.type === 'custom_action');
+  assert.equal(customEvents.length, 1);
+  assert.equal(customEvents[0].actionId, 'dash');
+  assert.equal(customEvents[0].source, 'runtime');
+  const delivered = received.filter((entry) => entry.event.type === 'custom_action');
+  assert.deepEqual(delivered.map((entry) => entry.plugin), ['owner']);
+  assert.equal(delivered[0].event.ordinal, customEvents[0].ordinal);
+});
+
+test('defaultActionId is validated at construction and plugin-declared defaults are accepted', () => {
+  expectCode(() => createRuntime(makeBundle(), { defaultActionId: 'missing' }), 'UNKNOWN_ACTION');
+  assert.doesNotThrow(() => createRuntime(makeBundle(), { defaultActionId: 'idle' }));
+  const owner: RuntimePlugin = { id: 'default_plugin', vocabulary: { actions: ['plugin_default'] } };
+  assert.doesNotThrow(() => createRuntime(makeBundle(), { defaultActionId: 'plugin_default', plugins: [owner] }));
+  expectCode(() => createRuntime(makeBundle(), { defaultActionId: 'plugin_default' }), 'UNKNOWN_ACTION');
+});
+
 test('timeline excludes NaN event timestamps and runtime start uses raw authored events', () => {
   const bundle = makeBundle((b) => {
     b.actions.ev = {

@@ -80,6 +80,9 @@ export class Runtime {
     for (const plugin of options.plugins ?? []) this.registry.register(plugin);
     this.effectiveBundle = { ...options.bundle, equipment: { ...options.bundle.equipment } };
     this.defaultActionId = options.defaultActionId;
+    if (this.defaultActionId !== undefined && !resolveActionId(this.effectiveBundle, this.defaultActionId) && !this.pluginForAction(this.defaultActionId)) {
+      throw new RuntimeError('UNKNOWN_ACTION', `default action "${this.defaultActionId}" does not resolve`);
+    }
     this.log = createEventLog();
     this.rng = createRng(options.seed, () => this.inTick);
     this.context = {
@@ -120,14 +123,14 @@ export class Runtime {
       case 'equip': {
         const { slot, part } = intent;
         if (typeof slot !== 'string' || typeof part !== 'string') throw new RuntimeError('INTENT_SHAPE', 'equip intent needs slot and part');
-        assertEquip(this.bundleWithPluginSlots(), slot, part);
+        assertEquip(this.bundle, slot, part);
         this.enqueue({ kind: 'equip', slot, part });
         return;
       }
       case 'unequip': {
         const { slot } = intent;
         if (typeof slot !== 'string') throw new RuntimeError('INTENT_SHAPE', 'unequip intent needs a slot');
-        assertUnequip(this.bundleWithPluginSlots(), slot);
+        assertUnequip(this.bundle, slot);
         this.enqueue({ kind: 'unequip', slot });
         return;
       }
@@ -300,21 +303,6 @@ export class Runtime {
 
   private pluginForAction(actionId: string): RuntimePlugin | undefined {
     return this.registry.list().find((plugin) => plugin.vocabulary?.actions?.includes(actionId));
-  }
-
-  /** Augments the validation bundle with plugin-declared custom slots so they are addressable. */
-  private bundleWithPluginSlots(): CharacterBundle {
-    const customSlots: string[] = [];
-    for (const plugin of this.registry.list()) {
-      for (const slot of plugin.vocabulary?.slots ?? []) {
-        if (!Object.hasOwn(this.bundle.rig.slots, slot) && !customSlots.includes(slot)) customSlots.push(slot);
-      }
-    }
-    if (customSlots.length === 0) return this.bundle;
-    const socket = Object.keys(this.bundle.rig.sockets)[0] ?? 'root';
-    const slots = { ...this.bundle.rig.slots };
-    for (const slot of customSlots) slots[slot] = { socket, group: 'gear' };
-    return { ...this.bundle, rig: { ...this.bundle.rig, slots } };
   }
 
   private actionSpec(actionId: string): ActionSpec | undefined {
