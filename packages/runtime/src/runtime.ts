@@ -45,7 +45,7 @@ interface QueuedIntent {
   key: string;
 }
 
-type Rejected = { intent: Intent; reason: 'INTERRUPT_DENIED' };
+type Rejected = { intent: Intent; reason: 'INTERRUPT_DENIED' | 'UNKNOWN_ACTION' };
 
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
@@ -420,7 +420,9 @@ export class Runtime {
           elapsedMs: cur?.elapsedMs ?? 0,
         });
         this.customTargets.set(event.ordinal, owner.id);
+        return;
       }
+      rejected.push({ intent, reason: 'UNKNOWN_ACTION' });
       return;
     }
     const actionId = resolved.actionId;
@@ -436,9 +438,12 @@ export class Runtime {
         }
       }
     }
-    if (same && intent.restart !== true) return;
+    if (same && intent.restart !== true && causeOverride !== 'default') return;
     const nextSpec = this.actionSpec(actionId);
-    if (!nextSpec) return;
+    if (!nextSpec) {
+      rejected.push({ intent, reason: 'UNKNOWN_ACTION' });
+      return;
+    }
 
     const curSpec = cur ? this.actionSpec(cur.timeline.actionId) : undefined;
     if (cur && !curSpec) return;

@@ -316,6 +316,33 @@ test('F6 atMs = 0 and negative raw authored events fire at instance start; later
   assert.ok(tick2[0].ordinal < tick2[1].ordinal && tick2[1].ordinal < tick2[2].ordinal);
 });
 
+test('F6 looping action bounded by maxDurationMs never emits authored events beyond endMs', () => {
+  const rt = createRuntime(makeBundle((b) => {
+    b.actions.bounded = {
+      id: 'bounded',
+      priority: 5,
+      loop: true,
+      clipId: 'once',
+      durationMs: 1000,
+      maxDurationMs: 150,
+      events: [
+        { id: 'inside', atMs: 100, type: 'inside' },
+        { id: 'beyond', atMs: 200, type: 'beyond' },
+      ],
+    };
+  }), { fixedDtMs: 100 });
+  rt.request({ kind: 'action', action: 'bounded' });
+  rt.step(100);
+  const firstEvents = rt.drainEvents();
+  assert.deepEqual(types(firstEvents), ['action_start', 'inside']);
+  const ending = rt.step(100);
+  assert.equal(ending.transitions.length, 0);
+  const endEvents = rt.drainEvents();
+  assert.deepEqual(types(endEvents), ['action_end']);
+  assert.ok(!endEvents.some((event) => event.eventId === 'beyond'));
+  assert.equal(rt.snapshot().action?.phase, 'resting');
+});
+
 test('F6 atMs == durationMs fires before action_end and atMs > durationMs never fires', () => {
   const rt = createRuntime(eventBundle());
   start(rt, 'ev');
@@ -477,6 +504,64 @@ test('non-looping action ends at durationMs and samples its last frame', () => {
   assert.equal(sample?.clip.elapsedMsInFrame, 100);
   rt.step(100);
   assert.equal(rt.snapshot().action?.elapsedMs, 200);
+});
+
+test('queued action whose route is removed by an earlier equipment change is rejected with UNKNOWN_ACTION', () => {
+  const bundle = makeBundle((b) => {
+    delete b.actions.base;
+    b.parts.blade.actionOverrides = { base: 'attack' };
+    b.equipment.weapon = 'blade';
+  });
+  const rt = createRuntime(bundle);
+  rt.request({ kind: 'unequip', slot: 'weapon' });
+  rt.request({ kind: 'action', action: 'base' });
+  let result: StepResult | undefined;
+  assert.doesNotThrow(() => { result = rt.step(DT); });
+  assert.equal(result?.transitions.length, 0);
+  assert.equal(result?.rejected.length, 1);
+  assert.equal(result?.rejected[0].reason, 'UNKNOWN_ACTION');
+  assert.deepEqual({ ...result?.rejected[0].intent }, { kind: 'action', action: 'base' });
+  assert.equal(rt.snapshot().action, null);
+});
+
+test('defaultActionId invalidated by an equipment change is rejected with UNKNOWN_ACTION without throwing', () => {
+  const bundle = makeBundle((b) => {
+    b.parts.blade.actionOverrides = { alt: 'attack' };
+    b.equipment.weapon = 'blade';
+  });
+  const rt = createRuntime(bundle, { defaultActionId: 'alt', fixedDtMs: 100 });
+  rt.request({ kind: 'unequip', slot: 'weapon' });
+  rt.request({ kind: 'action', action: 'attack' });
+  let result: StepResult | undefined;
+  assert.doesNotThrow(() => { result = rt.step(100); });
+  assert.equal(result?.transitions.length, 1);
+  assert.equal(result?.transitions[0].to, 'attack');
+  assert.equal(result?.rejected.length, 1);
+  assert.equal(result?.rejected[0].reason, 'UNKNOWN_ACTION');
+  assert.deepEqual({ ...result?.rejected[0].intent }, { kind: 'action', action: 'alt' });
+  assert.equal(rt.snapshot().action?.actionId, 'attack');
+  assert.equal(rt.snapshot().action?.phase, 'resting');
+});
+
+test('defaultActionId equal to the ended action starts a fresh instance with cause default', () => {
+  const rt = createRuntime(makeBundle((b) => {
+    b.actions.selfdefault = { id: 'selfdefault', priority: 0, loop: true, maxDurationMs: 100, clipId: 'idle' };
+  }), { defaultActionId: 'selfdefault', fixedDtMs: 50 });
+  rt.request({ kind: 'action', action: 'selfdefault' });
+  rt.step(50); // tick 1: instance 1 starts, elapsed 50
+  assert.equal(rt.snapshot().action?.instance, 1);
+  rt.drainEvents();
+  const result = rt.step(50); // tick 2: instance 1 reaches maxDurationMs 100 and self-defaults
+  assert.equal(result.rejected.length, 0);
+  assert.equal(result.transitions.length, 1);
+  assert.deepEqual({ ...result.transitions[0] }, { from: 'selfdefault', to: 'selfdefault', instance: 2, cause: 'default' });
+  assert.equal(rt.snapshot().action?.actionId, 'selfdefault');
+  assert.equal(rt.snapshot().action?.instance, 2);
+  assert.equal(rt.snapshot().action?.phase, 'active');
+  assert.equal(rt.snapshot().action?.elapsedMs, 0);
+  const events = rt.drainEvents();
+  assert.deepEqual(types(events), ['action_end', 'action_start']);
+  assert.equal(events[1].instance, 2);
 });
 
 test('defaultActionId transitions in the same tick and passes the incoming check', () => {
