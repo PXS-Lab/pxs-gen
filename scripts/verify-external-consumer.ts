@@ -80,7 +80,7 @@ try {
   if (JSON.stringify(distEntries) !== JSON.stringify(expectedEntries)) {
     fail(`unexpected dist subpath entries: ${JSON.stringify(distEntries)}`);
   }
-  const requiredFiles = ['LICENSE', 'README.md', 'package.json'];
+  const requiredFiles = ['LICENSE', 'README.md', 'README.zh-CN.md', 'package.json'];
   const missing = requiredFiles.filter((path) => !filePaths.includes(path));
   if (missing.length > 0 || !filePaths.some((path) => path.startsWith('dist/'))) {
     fail(`tarball missing required files: ${JSON.stringify(missing)}; got ${JSON.stringify(filePaths)}`);
@@ -90,13 +90,14 @@ try {
       path !== 'package.json' &&
       path !== 'LICENSE' &&
       path !== 'README.md' &&
+      path !== 'README.zh-CN.md' &&
       !path.startsWith('dist/'),
   );
   if (unexpected.length > 0) {
     fail(`unexpected tarball files: ${JSON.stringify(unexpected)}; got ${JSON.stringify(filePaths)}`);
   }
   const tarList = run('tar', ['-tzf', tarball], workDir).trim().split('\n').sort();
-  const requiredTar = ['package/LICENSE', 'package/README.md', 'package/package.json'];
+  const requiredTar = ['package/LICENSE', 'package/README.md', 'package/README.zh-CN.md', 'package/package.json'];
   const missingTar = requiredTar.filter((path) => !tarList.includes(path));
   if (missingTar.length > 0 || !tarList.some((path) => path.startsWith('package/dist/'))) {
     fail(`tar missing required entries: ${JSON.stringify(missingTar)}; got ${JSON.stringify(tarList)}`);
@@ -106,6 +107,7 @@ try {
       path !== 'package/package.json' &&
       path !== 'package/LICENSE' &&
       path !== 'package/README.md' &&
+      path !== 'package/README.zh-CN.md' &&
       !path.startsWith('package/dist/'),
   );
   if (unexpectedTar.length > 0) fail(`unexpected tar entries: ${JSON.stringify(unexpectedTar)}`);
