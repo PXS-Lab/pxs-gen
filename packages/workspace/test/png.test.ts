@@ -143,3 +143,16 @@ test('PNG decoder refuses interlace, palette, oversize dimensions, bad CRC and u
     },
   );
 });
+
+test('PNG decoder keeps the 256 default ceiling and accepts maxDimension 4096', () => {
+  const wide = filteredPng(257, 1, 4, 0);
+  assert.throws(
+    () => decodePng(wide),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'PNG_INVALID' && error.message === 'invalid PNG: dimensions exceed 256',
+  );
+  assert.equal(decodePng(wide, { maxDimension: 4096 }).width, 257);
+
+  const huge = filteredPng(4096, 1, 4, 0);
+  assert.equal(decodePng(huge, { maxDimension: 4096 }).width, 4096);
+  assert.throws(() => decodePng(huge), { code: 'PNG_INVALID' });
+});
