@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@pxs-gen/protocol": "0.0.0",
-    "@pxs-gen/runtime": "0.0.0"
+    "@pxs-gen/runtime": "0.0.0",
+    "@pxs-gen/workspace": "0.0.0"
   },
   "scripts": {
     "test": "node --test test/*.test.ts",

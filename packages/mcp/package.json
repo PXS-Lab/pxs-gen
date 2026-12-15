@@ -1,0 +1,21 @@
+{
+  "name": "@pxs-gen/mcp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "pxs-gen-mcp": "./src/bin.ts"
+  },
+  "dependencies": {
+    "@pxs-gen/protocol": "0.0.0",
+    "@pxs-gen/runtime": "0.0.0",
+    "@pxs-gen/workspace": "0.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}
