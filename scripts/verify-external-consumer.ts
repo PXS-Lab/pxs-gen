@@ -75,6 +75,11 @@ try {
 
   // npm pack --json reports paths without the leading package/ directory.
   const filePaths = pack[0].files.map((file) => file.path).sort();
+  const distEntries = filePaths.filter((path) => /^dist\/[^/]+\/src\/index\.js$/.test(path)).sort();
+  const expectedEntries = SUBPATHS.map((name) => `dist/${name}/src/index.js`).sort();
+  if (JSON.stringify(distEntries) !== JSON.stringify(expectedEntries)) {
+    fail(`unexpected dist subpath entries: ${JSON.stringify(distEntries)}`);
+  }
   const requiredFiles = ['LICENSE', 'README.md', 'package.json'];
   const missing = requiredFiles.filter((path) => !filePaths.includes(path));
   if (missing.length > 0 || !filePaths.some((path) => path.startsWith('dist/'))) {
@@ -180,12 +185,26 @@ const renderCanvas2d = await import('pxs-gen/render-canvas2d');
 const newlyDefined = DOM_GLOBALS.filter(
   (name) => !before.has(name) && Object.prototype.hasOwnProperty.call(globalThis, name),
 );
+// Module loading boundary probe: optional subpaths must reject at runtime.
+async function rejected(specifier) {
+  try {
+    await import(specifier);
+    return false;
+  } catch {
+    return true;
+  }
+}
 let rootRejected = false;
 try {
   await import('pxs-gen');
 } catch {
   rootRejected = true;
 }
+const optionalRejected = {
+  matter: await rejected('pxs-gen/matter'),
+  voxel: await rejected('pxs-gen/voxel'),
+  'render-pixi': await rejected('pxs-gen/render-pixi'),
+};
 console.log(JSON.stringify({
   newlyDefined,
   loaded: [
@@ -196,6 +215,7 @@ console.log(JSON.stringify({
   ],
   resolutions,
   rootRejected,
+  optionalRejected,
 }));
 `;
   const probeResult = JSON.parse(run(process.execPath, ['--input-type=module', '-e', probe], consumerDir)) as {
@@ -203,17 +223,21 @@ console.log(JSON.stringify({
     loaded: string[];
     resolutions: string[];
     rootRejected: boolean;
+    optionalRejected: Record<string, boolean>;
   };
   if (JSON.stringify(probeResult.loaded) !== JSON.stringify(['function', 'function', 'function', 'function'])) {
     fail(`unexpected loaded exports: ${JSON.stringify(probeResult.loaded)}`);
   }
   if (probeResult.newlyDefined.length > 0) fail(`DOM globals defined: ${JSON.stringify(probeResult.newlyDefined)}`);
   if (!probeResult.rootRejected) fail("import('pxs-gen') did not reject");
+  for (const name of ['matter', 'voxel', 'render-pixi']) {
+    if (!probeResult.optionalRejected[name]) fail(`import('pxs-gen/${name}') did not reject`);
+  }
   if (!probeResult.resolutions.every((url) => url.startsWith('file:'))) {
     fail(`non-file resolution recorded: ${JSON.stringify(probeResult.resolutions)}`);
   }
   const forbidden = probeResult.resolutions.filter((url) =>
-    ['cli/', 'mcp/', 'workspace/', 'viewer/', 'pixi', 'three', 'migration', 'voxel-fixture', '@pxs-gen', 'packages/'].some((token) =>
+    ['cli/', 'mcp/', 'workspace/', 'viewer/', 'pixi', 'three', 'migration', 'voxel-fixture', 'matter', 'voxel', 'render-pixi', '@pxs-gen', 'packages/'].some((token) =>
       url.includes(token),
     ),
   );
