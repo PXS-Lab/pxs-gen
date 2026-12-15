@@ -20,14 +20,15 @@ import {
 const TIERS = [48, 72, 128, 256] as const;
 
 // Semantic material centres for the owner-supplied Gemini illustration (dark cloth, crimson
-// scarf/cape, skin, silver hair, teal eyes/accents); the import tags nearest slot per pixel.
-const GEMINI_SLOTS: readonly string[] = ['torso', 'cape', 'head', 'hair', 'eye'];
+// scarf/cape, skin, silver hair, teal eyes/accents, steel halberd blade/buckles); the import tags nearest slot per pixel.
+const GEMINI_SLOTS: readonly string[] = ['torso', 'cape', 'head', 'hair', 'eye', 'metal'];
 const GEMINI_CENTERS: Readonly<Record<string, RGBA>> = {
   torso: [92, 88, 102, 255],
   cape: [160, 62, 46, 255],
   head: [210, 160, 120, 255],
   hair: [190, 190, 205, 255],
   eye: [55, 170, 175, 255],
+  metal: [160, 160, 160, 255],
 };
 const GEMINI_PALETTE = makePocPalette('gemini-adaptive', 'Gemini Adaptive', Object.fromEntries(
   GEMINI_SLOTS.map((slot) => [slot, GEMINI_CENTERS[slot]]),

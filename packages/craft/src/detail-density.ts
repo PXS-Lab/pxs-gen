@@ -268,6 +268,7 @@ export function measureDetailDensity(
       || startMaterial === null
       || startMaterial === OUTLINE_MATERIAL
       || isGarmentMaterial(startMaterial)
+      || !HARDWARE_MATERIAL.test(startMaterial)
     ) {
       continue;
     }
