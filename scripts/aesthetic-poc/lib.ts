@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { canonicalStringify } from '@pxs-gen/protocol';
+import { canonicalStringify, type RGBA } from '@pxs-gen/protocol';
 import { encodePng } from '@pxs-gen/workspace';
 
 export { encodePng };
@@ -11,6 +11,72 @@ export interface RgbaImage {
   readonly width: number;
   readonly height: number;
   readonly rgba: Uint8Array | Uint8ClampedArray;
+}
+
+export interface PocPaletteSlot {
+  readonly baseColor: RGBA;
+  readonly ramp: {
+    readonly deep: RGBA;
+    readonly dark: RGBA;
+    readonly mid: RGBA;
+    readonly light: RGBA;
+    readonly highlight: RGBA;
+  };
+}
+
+export interface PocPalette {
+  readonly id: string;
+  readonly name: string;
+  readonly ink?: RGBA;
+  readonly slots: Readonly<Record<string, PocPaletteSlot>>;
+}
+
+function toLinear(channel: number): number {
+  const value = channel / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function fromLinear(value: number): number {
+  const clamped = Math.max(0, Math.min(1, value));
+  const srgb = clamped <= 0.0031308 ? clamped * 12.92 : 1.055 * clamped ** (1 / 2.4) - 0.055;
+  return Math.max(0, Math.min(255, Math.round(srgb * 255)));
+}
+
+export function lStarOf(rgba: RGBA): number {
+  const y = 0.2126729 * toLinear(rgba[0]) + 0.7151522 * toLinear(rgba[1]) + 0.072175 * toLinear(rgba[2]);
+  const epsilon = 216 / 24389;
+  const kappa = 24389 / 27;
+  return y > epsilon ? 116 * Math.cbrt(y) - 16 : kappa * y;
+}
+
+export function toneAtLStar(mid: RGBA, targetL: number): RGBA {
+  const clampedL = Math.max(4, Math.min(97, targetL));
+  const epsilon = 216 / 24389;
+  const kappa = 24389 / 27;
+  const yTarget = clampedL > kappa * epsilon ? ((clampedL + 16) / 116) ** 3 : clampedL / kappa;
+  const linear = [toLinear(mid[0]), toLinear(mid[1]), toLinear(mid[2])] as const;
+  const yMid = 0.2126729 * linear[0] + 0.7151522 * linear[1] + 0.072175 * linear[2];
+  const factor = yMid > 0 ? yTarget / yMid : 0;
+  return [fromLinear(linear[0] * factor), fromLinear(linear[1] * factor), fromLinear(linear[2] * factor), mid[3]];
+}
+
+/** Builds a five-tone ramp around a mid-tone slot centre with fixed CIELAB lightness steps. */
+export function makeRampSlot(mid: RGBA): PocPaletteSlot {
+  const l = lStarOf(mid);
+  const deep = toneAtLStar(mid, l - 26);
+  const dark = toneAtLStar(mid, l - 13);
+  const light = toneAtLStar(mid, l + 11);
+  const highlight = toneAtLStar(mid, l + 21);
+  return { baseColor: mid, ramp: { deep, dark, mid, light, highlight } };
+}
+
+export function makePocPalette(id: string, name: string, mids: Readonly<Record<string, RGBA>>, ink: RGBA = [18, 20, 30, 255]): PocPalette {
+  return {
+    id,
+    name,
+    ink,
+    slots: Object.fromEntries(Object.entries(mids).map(([slot, mid]) => [slot, makeRampSlot(mid)])),
+  };
 }
 
 export function parseCliArgs(argv: readonly string[]): Record<string, string> {
@@ -90,6 +156,7 @@ const FONT: Readonly<Record<string, readonly string[]>> = {
   '8': ['.###.', '#...#', '#...#', '.###.', '#...#', '#...#', '.###.'],
   '9': ['.###.', '#...#', '#...#', '.####', '....#', '....#', '.###.'],
   A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  B: ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
   C: ['.###.', '#...#', '#....', '#....', '#....', '#...#', '.###.'],
   O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
   P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
