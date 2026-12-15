@@ -19,11 +19,11 @@ Public APIs and exact field shapes are documented in `docs/protocol-v1.md`; exec
 
 ## Invariants
 
-- Core types and imports contain no 2D grid, pixel anchor, ramp, outline, projection or chemistry fields.
+- Core types and imports contain no 2D grid, pixel anchor, ramp, outline, projection or chemistry fields. `PartAsset.asymmetric.mirrorPolicy` is a core semantic declaration; `mirror2D` stays backend-only.
 - Record keys equal asset ids; all ids match `ID_RE`.
 - Socket, slot, material, action, clip, equipment and override references must resolve.
 - Socket parent chains must be acyclic; keyframes, clip rules and extension payloads must have valid shapes.
-- Action resolution is deterministic: equipped part overrides by slot priority, then `actionMap`, then asset actions. Clip rules rank by condition count.
+- Action resolution is deterministic: equipped part overrides by slot priority, then `actionMap`, then asset actions. Clip rules rank by criteria tier: part tags + facing, then part tags, then facing, then unconditional; within a tier the first rule in array order wins.
 - `sampleClipState` is the single source of action/clip-derived state for every backend.
 - `pxs.matter` is never interpreted by protocol, Pixel or Voxel code.
 

@@ -57,15 +57,18 @@ export interface CharacterBundle {
 
 ### Validation and routing
 
-`validateBundle` is representation-agnostic and reports: `ID_SYNTAX`,
-`RECORD_KEY_MISMATCH`, `REF_UNKNOWN`, `SOCKET_CYCLE`, `REF_MATERIAL`, `REF_FACING`,
-`SLOT_REQUIRED`, `ROUTE_AMBIGUOUS_OVERRIDE`, `GRID_RECT`, `KEY_UNKNOWN`,
-`EASING_UNSUPPORTED` and `SCHEMA_VERSION`. Unknown core fields are rejected with
-`KEY_UNKNOWN`: backend data belongs under `representations` or `extensions`.
+`validateBundle` is representation-agnostic and reports: `CONTAINER_SHAPE`,
+`ID_SYNTAX`, `RECORD_KEY_MISMATCH`, `REF_UNKNOWN`, `SOCKET_CYCLE`, `SOCKET_SHAPE`,
+`REF_MATERIAL`, `REF_FACING`, `SLOT_REQUIRED`, `MATERIAL_SHAPE`, `VISIBILITY_SHAPE`,
+`CLIP_RULE_SHAPE`, `CLIP_SHAPE`, `KEYFRAME_SHAPE`, `ANCHOR_SHAPE`,
+`ROUTE_AMBIGUOUS_OVERRIDE`, `GRID_RECT`, `KEY_UNKNOWN`, `EASING_UNSUPPORTED` and
+`SCHEMA_VERSION`. Unknown core fields are rejected with `KEY_UNKNOWN`: backend data
+belongs under `representations` or `extensions`.
 
 `validateCapabilities` checks backend fitness against `BACKEND_CAPABILITIES` and
 `RENDER_STYLES`: `CAP_MALFORMED_BUNDLE` (a non-object bundle or a required bundle
-container that is not an object, reported at its path), `CAP_STYLE_BACKEND`,
+container that is not an object, reported at its path; `validateBundle` reports the
+same shape failure as `CONTAINER_SHAPE`), `CAP_STYLE_BACKEND`,
 `CAP_MISSING_REPRESENTATION`, `CAP_UNSUPPORTED_CHANNEL` and `CAP_MISSING_EXTENSION`.
 Declared backend channels are:
 
@@ -122,9 +125,10 @@ Backend geometry lives in opaque `representations` entries:
   `transparentSortOrder` (later wins, unlisted parts by id), and applies PBR emissive only
   under `defaultShading: 'pbr'`. `silhouetteOutline` is renderer scope and ignored.
 
-Core types contain zero 2D-only fields (`grid`, `anchor`, `symbols`, `outline`, ramps,
-projection parameters, batches, clipping or mirror fields). Those keys exist only inside
-`representations['pxs-2d']` or `pxs.rig2d`/`pxs.shading2d`.
+Core types contain no 2D-only fields (`grid`, `anchor`, `symbols`, `outline`, ramps,
+projection parameters, batches, clipping or `mirror2D`). Those keys exist only inside
+`representations['pxs-2d']` or `pxs.rig2d`/`pxs.shading2d`. `PartAsset.asymmetric.mirrorPolicy`
+(`allow` | `warn` | `forbid`) is a core semantic declaration; `mirror2D` stays backend-only.
 
 ## Cross-media proof
 
