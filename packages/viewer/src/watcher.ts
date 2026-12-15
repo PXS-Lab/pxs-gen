@@ -129,11 +129,24 @@ function projectionOf(bundle: ViewerBundle): unknown {
   return rig2d?.defaultProjection ?? null;
 }
 
+function scanErrorDiagnostic(error: unknown): WorkspaceIssue {
+  const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : 'VIEWER_SCAN_FAILED';
+  return {
+    code,
+    severity: 'error',
+    path: '',
+    message: error instanceof Error ? error.message : String(error),
+  };
+}
+
 export function createReloadWatcher(options: ReloadWatcherOptions): ReloadWatcher {
   const { workspace, debounceMs, onPush } = options;
   let previousFiles: Map<string, string> | null = null;
   let revision = 0;
   let timer: NodeJS.Timeout | undefined;
+  let lastValid: ReloadSnapshot;
 
   const performScan = (): ReloadSnapshot => {
     const files = readTrackedFiles(workspace.path);
@@ -143,25 +156,38 @@ export function createReloadWatcher(options: ReloadWatcherOptions): ReloadWatche
     const tree = workspace.tree;
     const diagnostics = workspace.validate({ strict: false }).issues;
     const workspaceRevision = workspace.revision;
+    const state: ViewerState = {
+      revision: revision + 1,
+      workspaceRevision,
+      bundle,
+      tree,
+      diagnostics,
+      projection: projectionOf(bundle),
+      actions: actionsOf(bundle),
+      admittedFacings: admittedFacings(bundle),
+    };
     const push: ReloadPush = {
-      revision: ++revision,
+      revision: state.revision,
       workspaceRevision,
       changedIds: changedIds(paths),
       diagnostics,
     };
-    return {
-      push,
-      state: {
-        revision: push.revision,
-        workspaceRevision,
-        bundle,
-        tree,
-        diagnostics,
-        projection: projectionOf(bundle),
-        actions: actionsOf(bundle),
-        admittedFacings: admittedFacings(bundle),
-      },
+    const snapshot = { push, state };
+    revision = push.revision;
+    lastValid = snapshot;
+    return snapshot;
+  };
+
+  const failedSnapshot = (error: unknown): ReloadPush => {
+    const diagnostic = scanErrorDiagnostic(error);
+    const push: ReloadPush = {
+      revision: revision + 1,
+      workspaceRevision: lastValid.push.workspaceRevision,
+      changedIds: [],
+      diagnostics: [diagnostic],
     };
+    revision = push.revision;
+    return push;
   };
 
   const scheduleScan = (): void => {
@@ -169,11 +195,26 @@ export function createReloadWatcher(options: ReloadWatcherOptions): ReloadWatche
     if (timer !== undefined) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = undefined;
-      onPush(performScan());
+      let snapshot: ReloadSnapshot;
+      try {
+        snapshot = performScan();
+      } catch (error) {
+        const push = failedSnapshot(error);
+        snapshot = {
+          push,
+          state: {
+            ...lastValid.state,
+            revision: push.revision,
+            workspaceRevision: push.workspaceRevision,
+            diagnostics: push.diagnostics,
+          },
+        };
+      }
+      onPush(snapshot);
     }, debounceMs);
   };
   const watchers: FSWatcher[] = [];
-  // shortcut: some hosts miss in-place fs.watch writes; poll tracked files until those hosts deliver reliable events.
+  // shortcut: some hosts miss in-place fs.watch writes; poll tracked files every 250 ms until those hosts deliver reliable events.
   const statWatchers = new Set<string>();
   const watchedDirectories = new Set<string>();
   const watchDirectory = (directory: string): void => {
@@ -190,7 +231,7 @@ export function createReloadWatcher(options: ReloadWatcherOptions): ReloadWatche
   const watchStat = (path: string): void => {
     if (statWatchers.has(path)) return;
     statWatchers.add(path);
-    watchFile(path, { interval: 10 }, scheduleScan);
+    watchFile(path, { interval: 250 }, scheduleScan);
   };
   const syncWatchedFiles = (): void => {
     watchStat(join(workspace.path, 'character.json'));

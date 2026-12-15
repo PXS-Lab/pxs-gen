@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +13,6 @@ import { SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
 import { SHARED_BUNDLE } from '../../../fixtures/shared-character.ts';
 import { createViewerServer, type ViewerServer } from '../src/index.ts';
 
-const INDEX_HTML = '<!doctype html><title>viewer fixture</title>';
 const RUNTIME_JS = 'export const runtimeFixture = true;\n';
 
 async function fixtureFiles(): Promise<Record<string, string>> {
@@ -55,20 +53,7 @@ function auth(server: ViewerServer): Record<string, string> {
 }
 
 test('binds only 127.0.0.1 and serves the page and built vendor module', async (t) => {
-  const assetsDir = fileURLToPath(new URL('../assets/', import.meta.url));
-  const indexPath = join(assetsDir, 'index.html');
-  const hadIndex = existsSync(indexPath);
-  const previousIndex = hadIndex ? await readFile(indexPath, 'utf8') : undefined;
-  await mkdir(assetsDir, { recursive: true });
-  await writeFile(indexPath, INDEX_HTML, 'utf8');
-  t.after(async () => {
-    if (hadIndex) await writeFile(indexPath, previousIndex ?? '', 'utf8');
-    else {
-      await rm(indexPath, { force: true });
-      await rmdir(assetsDir).catch(() => undefined);
-    }
-  });
-
+  const indexHtml = await readFile(fileURLToPath(new URL('../assets/index.html', import.meta.url)), 'utf8');
   const listen = mock.method(Server.prototype, 'listen');
   t.after(() => mock.restoreAll());
   const { server } = await makeServer(t);
@@ -81,7 +66,10 @@ test('binds only 127.0.0.1 and serves the page and built vendor module', async (
   assert.equal(page.status, 200);
   assert.equal(page.headers.get('cache-control'), 'no-store');
   assert.equal(page.headers.get('access-control-allow-origin'), null);
-  assert.equal(await page.text(), INDEX_HTML);
+  const pageHtml = await page.text();
+  assert.equal(pageHtml, indexHtml);
+  assert.match(pageHtml, /id="live-stage"/);
+  assert.match(pageHtml, /"pxs-gen\/runtime"/);
 
   const runtime = await fetch(`${new URL(server.url).origin}/vendor/runtime/src/index.js`);
   assert.equal(runtime.status, 200);

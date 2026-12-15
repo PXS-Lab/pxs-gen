@@ -71,7 +71,7 @@ test('scan maps changed paths and keeps a monotonic session revision', async (t)
 });
 
 test('rapid changes within debounceMs produce one push', async (t) => {
-  const { server, root } = await makeServer(t, 40, 120);
+  const { server, root } = await makeServer(t, 40, 1000);
   const pending = poll(server, 1);
   // The loopback request must reach the long-poll handler before files change.
   await delay(20);
@@ -101,8 +101,42 @@ test('an edit outside the kernel still advances revision and reports diagnostics
   assert.ok(pushed.diagnostics.some((issue) => issue.code === 'RAGGED_ROW'));
 });
 
+test('malformed tracked JSON emits an error push and later recovers', async (t) => {
+  const { server, root } = await makeServer(t, 30, 2000);
+  const origin = new URL(server.url).origin;
+  const headers = { Authorization: `Bearer ${server.token}` };
+  const characterPath = join(root, 'character.json');
+  const recoveredCharacter = JSON.parse(await readFile(characterPath, 'utf8')) as Record<string, unknown>;
+  recoveredCharacter.id = 'shared.hero.recovered';
+
+  const failedPending = poll(server, 1);
+  await writeFile(characterPath, '{"schema":', 'utf8');
+  const failed = await failedPending;
+  assert.equal(failed.revision, 2);
+  assert.ok(failed.diagnostics.some((issue) => issue.code === 'WORKSPACE_INVALID' && issue.severity === 'error'));
+
+  const failedState = await fetch(`${origin}/api/state`, { headers });
+  assert.equal(failedState.status, 200);
+  const preserved = await failedState.json() as { revision: number; bundle: { id: string }; diagnostics: Array<{ code: string }> };
+  assert.equal(preserved.revision, 2);
+  assert.equal(preserved.bundle.id, SHARED_BUNDLE.id);
+  assert.ok(preserved.diagnostics.some((issue) => issue.code === 'WORKSPACE_INVALID'));
+
+  const recoveredPending = poll(server, failed.revision);
+  await writeFile(characterPath, JSON.stringify(recoveredCharacter), 'utf8');
+  const recovered = await recoveredPending;
+  assert.equal(recovered.revision, 3);
+  assert.deepEqual(recovered.changedIds, ['character']);
+  assert.ok(!recovered.diagnostics.some((issue) => issue.code === 'WORKSPACE_INVALID'));
+
+  const recoveredState = await fetch(`${origin}/api/state`, { headers });
+  const valid = await recoveredState.json() as { revision: number; bundle: { id: string } };
+  assert.equal(valid.revision, 3);
+  assert.equal(valid.bundle.id, 'shared.hero.recovered');
+});
+
 test('workspace staging files do not produce a reload', async (t) => {
-  const { server, root } = await makeServer(t, 20, 80);
+  const { server, root } = await makeServer(t, 20, 500);
   const pending = poll(server, 1);
   await mkdir(join(root, '.pxs-gen/tmp'), { recursive: true });
   await writeFile(join(root, '.pxs-gen/tmp/ignored.json'), '{"temporary":true}', 'utf8');
