@@ -473,14 +473,66 @@ test('F7 invalid vocabulary throws at request() and never inside step; denied in
   assert.equal(result?.rejected[0].reason, 'INTERRUPT_DENIED');
 });
 
-test('F7 same action id without restart is ignored', () => {
+test('F7 same action id without restart is ignored while active and restart starts a new instance', () => {
   const rt = createRuntime(makeBundle());
   start(rt, 'base');
   rt.request({ kind: 'action', action: 'base' });
-  const result = rt.step(DT);
-  assert.equal(result.transitions.length, 0);
-  assert.equal(result.rejected.length, 0);
+  const ignored = rt.step(DT);
+  assert.equal(ignored.transitions.length, 0);
+  assert.equal(ignored.rejected.length, 0);
   assert.equal(rt.snapshot().action?.instance, 1);
+  assert.equal(rt.snapshot().action?.phase, 'active');
+
+  rt.request({ kind: 'action', action: 'base', restart: true });
+  const restarted = rt.step(DT);
+  assert.equal(restarted.rejected.length, 0);
+  assert.equal(restarted.transitions.length, 1);
+  assert.deepEqual({ ...restarted.transitions[0] }, { from: 'base', to: 'base', instance: 2, cause: 'restart' });
+  assert.equal(rt.snapshot().action?.instance, 2);
+});
+
+test('resting one-shot action can be re-requested without restart', () => {
+  const rt = createRuntime(makeBundle());
+  start(rt, 'attack');
+  stepTimes(rt, 10); // 100 ms one-shot ends
+  assert.equal(rt.snapshot().action?.actionId, 'attack');
+  assert.equal(rt.snapshot().action?.phase, 'resting');
+  const restingInstance = rt.snapshot().action?.instance;
+  assert.equal(restingInstance, 1);
+
+  rt.request({ kind: 'action', action: 'attack' });
+  const result = rt.step(DT);
+  assert.equal(result.rejected.length, 0);
+  assert.equal(result.transitions.length, 1);
+  assert.deepEqual({ ...result.transitions[0] }, { from: 'attack', to: 'attack', instance: 2, cause: 'request' });
+  assert.equal(rt.snapshot().action?.actionId, 'attack');
+  assert.equal(rt.snapshot().action?.instance, 2);
+  assert.equal(rt.snapshot().action?.phase, 'active');
+});
+
+test('equip-then-action batch routes through the newly equipped override', () => {
+  const bundle = makeBundle((b) => {
+    delete b.actions.base;
+    b.parts.blade.actionOverrides = { base: 'attack' };
+  });
+  const rt = createRuntime(bundle);
+  assert.equal(rt.snapshot().action, null);
+  assert.doesNotThrow(() => rt.request({ kind: 'equip', slot: 'weapon', part: 'blade' }));
+  assert.doesNotThrow(() => rt.request({ kind: 'action', action: 'base' }));
+  const result = rt.step(DT);
+  assert.equal(result.rejected.length, 0);
+  assert.equal(result.transitions.length, 1);
+  assert.equal(result.transitions[0].to, 'attack');
+  assert.equal(rt.snapshot().action?.actionId, 'attack');
+  assert.deepEqual(rt.snapshot().equipment, { body: 'torso', weapon: 'blade' });
+});
+
+test('truly unknown action ids still throw UNKNOWN_ACTION synchronously at request()', () => {
+  const rt = createRuntime(makeBundle());
+  expectCode(() => rt.request({ kind: 'action', action: 'nowhere' }), 'UNKNOWN_ACTION');
+  rt.request({ kind: 'equip', slot: 'weapon', part: 'blade' });
+  expectCode(() => rt.request({ kind: 'action', action: 'nowhere' }), 'UNKNOWN_ACTION');
+  assert.equal(rt.snapshot().pendingIntents, 1);
 });
 
 // ---------------- duration / end ----------------
@@ -514,7 +566,7 @@ test('queued action whose route is removed by an earlier equipment change is rej
   });
   const rt = createRuntime(bundle);
   rt.request({ kind: 'unequip', slot: 'weapon' });
-  rt.request({ kind: 'action', action: 'base' });
+  assert.doesNotThrow(() => rt.request({ kind: 'action', action: 'base' }));
   let result: StepResult | undefined;
   assert.doesNotThrow(() => { result = rt.step(DT); });
   assert.equal(result?.transitions.length, 0);

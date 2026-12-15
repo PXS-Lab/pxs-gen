@@ -167,7 +167,7 @@ export class Runtime {
         if (typeof action !== 'string' || action.length === 0) throw new RuntimeError('INTENT_SHAPE', 'action intent needs an action id');
         if (inputTag !== undefined && typeof inputTag !== 'string') throw new RuntimeError('INTENT_SHAPE', 'inputTag must be a string');
         if (restart !== undefined && typeof restart !== 'boolean') throw new RuntimeError('INTENT_SHAPE', 'restart must be a boolean');
-        if (!this.pluginForAction(action) && !resolveActionId(this.effectiveBundle, action)) {
+        if (!this.pluginForAction(action) && !this.actionResolvableWithPendingEquipment(action)) {
           throw new RuntimeError('UNKNOWN_ACTION', `action "${action}" does not resolve`);
         }
         const normalized: Intent = { kind: 'action', action };
@@ -363,6 +363,25 @@ export class Runtime {
     return this.registry.list().find((plugin) => plugin.vocabulary?.actions?.includes(actionId));
   }
 
+  /**
+   * A queued equip/unequip can change which action routes exist before this
+   * intent is applied. Accept the id if it resolves now or at any projection
+   * through the pending equipment mutations; routes that disappear before
+   * apply are reported as step-time UNKNOWN_ACTION rejections.
+   */
+  private actionResolvableWithPendingEquipment(actionId: string): boolean {
+    if (resolveActionId(this.effectiveBundle, actionId)) return true;
+    const equipment = { ...this.effectiveBundle.equipment };
+    for (const entry of this.queue) {
+      const intent = entry.intent;
+      if (intent.kind === 'equip') equipment[intent.slot] = intent.part;
+      else if (intent.kind === 'unequip') delete equipment[intent.slot];
+      else continue;
+      if (resolveActionId({ ...this.effectiveBundle, equipment: { ...equipment } }, actionId)) return true;
+    }
+    return false;
+  }
+
   private actionSpec(actionId: string): ActionSpec | undefined {
     return Object.hasOwn(this.bundle.actions, actionId) ? this.bundle.actions[actionId] : undefined;
   }
@@ -438,7 +457,7 @@ export class Runtime {
         }
       }
     }
-    if (same && intent.restart !== true && causeOverride !== 'default') return;
+    if (same && cur?.phase === 'active' && intent.restart !== true && causeOverride !== 'default') return;
     const nextSpec = this.actionSpec(actionId);
     if (!nextSpec) {
       rejected.push({ intent, reason: 'UNKNOWN_ACTION' });
