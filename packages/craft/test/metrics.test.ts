@@ -311,3 +311,22 @@ test('rgba and grid adapters map colours to materials', () => {
     (error: unknown) => error instanceof CraftError && error.code === 'CRAFT_LUT_MISS',
   );
 });
+
+test('grid raw ink resolves against the bundle ink while explicit rgba ink stays unchanged', () => {
+  const bundle = fixtureBundle();
+  const customInk: RGBA = [12, 34, 56, 255];
+  bundle.palette.extensions = { 'pxs.shading2d': { ink: customInk } };
+  const lookup = buildShadeLookup(bundle);
+
+  const rawInk = craftFrameFromGrid(['K'], { K: { kind: 'ink' } }, lookup);
+  assert.deepEqual([...rawInk.rgba], customInk);
+  assert.deepEqual([...rawInk.material], [OUTLINE_MATERIAL]);
+  assert.deepEqual([...rawInk.shade], [0]);
+  assert.equal(auditCraft([rawInk]).frames.length, 1);
+
+  const explicitInk: RGBA = [1, 2, 3, 255];
+  const explicitLookup = new Map(lookup);
+  explicitLookup.set(pack(explicitInk), { material: OUTLINE_MATERIAL, shade: 0 });
+  const explicit = craftFrameFromGrid(['E'], { E: { kind: 'ink', rgba: explicitInk } }, explicitLookup);
+  assert.deepEqual([...explicit.rgba], explicitInk);
+});

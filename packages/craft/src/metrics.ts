@@ -674,13 +674,11 @@ export function craftFrameFromGrid(
         throw new CraftError('CRAFT_LUT_MISS', `grid symbol "${char}" is not defined`, { x, y, symbol: char });
       }
       let color: RGBA;
-      if (symbol.kind === 'ink') {
-        color = symbol.rgba ?? DEFAULT_INK;
-      } else if (symbol.rgba) {
+      if (symbol.rgba) {
         color = symbol.rgba;
       } else {
-        const targetShade = symbol.shade ?? 2;
-        const targetMaterial = targetShade === 0 ? OUTLINE_MATERIAL : symbol.slot;
+        const targetShade = symbol.kind === 'ink' ? 0 : symbol.shade ?? 2;
+        const targetMaterial = symbol.kind === 'ink' || targetShade === 0 ? OUTLINE_MATERIAL : symbol.slot;
         if (targetMaterial === undefined) {
           throw new CraftError('CRAFT_LUT_MISS', `grid symbol "${char}" has no material slot`, { x, y, symbol: char });
         }
