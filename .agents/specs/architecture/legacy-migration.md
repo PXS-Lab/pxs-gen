@@ -1,0 +1,40 @@
+# Migration: PixelAlchemist adapter and parity
+
+## Scope
+
+This page describes the legacy-format migration adapter, original synthetic regression fixtures and opt-in local PixelAlchemist parity runner. It does not grant redistribution rights to PixelAlchemist assets.
+
+## Current state
+
+`packages/migration` converts legacy recipes, palettes, parts and animations into `CharacterBundle`. Legacy implicit routing is expanded explicitly in the adapter; core and Pixel never perform weapon-name fan-out.
+
+- `attackOnly` becomes a structured visibility predicate; `hidesHair` becomes `hidesSlots`.
+- Legacy standard/large anchors, motion scaling, ordered batches, clipping and outline styles map to namespaced 2D extensions and representations.
+- Weapon `animationOverrides`, weapon-class fallback and sorted fan-out become explicit action maps, actions, clips and routing log entries.
+- Matter is copied opaquely to `extensions['pxs.matter']`. PXS props return `part: null` and never enter a character bundle.
+- Unsupported layer-group part overrides and non-weapon animation overrides fail closed instead of producing output the legacy oracle would not render.
+
+Tracked fixtures under `packages/migration/fixtures/synthetic/` are original synthetic legacy-format data. Their goldens are regression snapshots, not independent fidelity evidence.
+
+The live runner reads a local checkout only when `PIXELALCHEMIST_ROOT` is set. It skips cleanly when absent, refuses a dirty legacy tree, blocks chemistry and `node_modules` resolutions, and writes golden/report output only under gitignored `.mstar/live-parity/`.
+
+## Invariants
+
+- No PixelAlchemist asset blob, character-specific grid or copied asset file enters tracked repository content.
+- Live parity is opt-in and read-only toward PixelAlchemist.
+- Product and oracle graphs load zero chemistry modules.
+- Five required recipes plus `prop_barrel` must match decoded RGBA, dimensions, durations and action sets locally.
+- Matter passthrough is judged by structural/byte equality, not JavaScript object identity.
+- Golden hashes must not be updated to hide a behavioral mismatch.
+
+## Where it lives
+
+- Adapter: `packages/migration/src/migrate.ts`
+- Fixture loader: `packages/migration/src/legacy.ts`
+- Synthetic fixtures: `packages/migration/fixtures/synthetic/`
+- Live runner: `packages/migration/test/live-parity.ts`
+- Local reports: `.mstar/live-parity/` (gitignored)
+
+## Change obligations
+
+Changes to legacy mapping, fixture provenance, live-runner safety or parity scope must update this page, synthetic semantic tests and the local live-parity evidence in the same change. New tracked assets must be original and provenance-reviewed.
