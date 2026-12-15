@@ -1,20 +1,23 @@
-import type { CharacterBundle, DirectionId, Pxs2DSymbolDef, RGBA } from '@pxs-gen/protocol';
-import { SCHEMA_VERSION } from '@pxs-gen/protocol';
-import { compilePixelCharacter } from '@pxs-gen/pixel';
-import { CraftError, buildShadeLookup, type CraftFrame } from '@pxs-gen/craft';
+import type { Pxs2DSymbolDef, RGBA } from '@pxs-gen/protocol';
 
-import type { PocPalette, RgbaImage } from '../lib.ts';
+import type { CraftTier } from './detail-density.ts';
 
-export type { RgbaImage };
+export type { CraftTier };
 
-export type CraftTier = 48 | 72 | 128 | 256;
+export interface RgbaImage {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array | Uint8ClampedArray;
+}
+
+export type ImportColorMode = 'palette' | 'adaptive';
 
 export interface ImportConceptOptions {
   readonly targetSize: CraftTier;
   readonly allowedSlots: readonly string[];
   readonly slotCenters: Readonly<Record<string, RGBA>>;
-  readonly faceGuard?: 'none' | 'semantic';
-  readonly faceRegion?: readonly [number, number, number, number];
+  readonly colorMode?: ImportColorMode;
+  readonly smoothOrphanColorPixels?: boolean;
   readonly spurPolicy?: 'remove' | 'keep';
 }
 
@@ -29,7 +32,12 @@ export interface ImportReport {
   spurRemoved: number;
   lCornerFilled: number;
   touchesBorder: boolean;
-  faceGuard: 'none' | 'semantic';
+  colorMode: ImportColorMode;
+  clusters: number;
+  orphanCandidates: number;
+  orphanProtected: number;
+  orphanSmoothed: number;
+  postCleanLCornerFilled: number;
 }
 
 export interface ImportConceptResult {
@@ -44,7 +52,7 @@ export type ImportErrorCode =
   | 'IMPORT_INPUT_INVALID'
   | 'IMPORT_SLOT_UNDEFINED'
   | 'IMPORT_EMPTY'
-  | 'IMPORT_FACE_REGION_INVALID'
+  | 'IMPORT_SYMBOL_EXHAUSTED'
   | 'IMPORT_NORMALIZE_UNSTABLE';
 
 export class ImportError extends Error {
@@ -64,15 +72,18 @@ function fail(code: ImportErrorCode, message: string, details?: unknown): never 
 }
 
 const ID_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
-const ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const TIERS = new Set<number>([48, 72, 128, 256]);
-const DEFAULT_FACE_REGION: readonly [number, number, number, number] = [0.35, 0.08, 0.65, 0.3];
 
-export const CONCEPT_DIRECTIONS: readonly DirectionId[] = ['e', 'ne', 'n', 's', 'se', 'w', 'sw', 'nw'];
+export const SYMBOL_ALPHABET: readonly string[] = [
+  ...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+  ...Array.from({ length: 128 }, (_, index) => String.fromCharCode(0x100 + index)),
+];
 
 const EPSILON = 216 / 24389;
 const KAPPA = 24389 / 27;
 const WHITE = [0.95047, 1.0, 1.08883] as const;
+
+type Lab = readonly [number, number, number];
 
 function validateImage(image: RgbaImage): void {
   if (
@@ -88,7 +99,7 @@ function validateImage(image: RgbaImage): void {
   }
 }
 
-export function srgbToLab(rgba: RGBA): readonly [number, number, number] {
+export function srgbToLab(rgba: RGBA): Lab {
   const linear = (channel: number): number => {
     const value = channel / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -106,6 +117,28 @@ export function srgbToLab(rgba: RGBA): readonly [number, number, number] {
   return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
 }
 
+function labToRgba(lab: Lab): RGBA {
+  const fy = (lab[0] + 16) / 116;
+  const fx = lab[1] / 500 + fy;
+  const fz = fy - lab[2] / 200;
+  const inv = (value: number): number => {
+    const cube = value * value * value;
+    return cube > EPSILON ? cube : (116 * value - 16) / KAPPA;
+  };
+  const x = inv(fx) * WHITE[0];
+  const y = (lab[0] > KAPPA * EPSILON ? fy * fy * fy : lab[0] / KAPPA) * WHITE[1];
+  const z = inv(fz) * WHITE[2];
+  const r = 3.2404542 * x - 1.5371385 * y - 0.4985314 * z;
+  const g = -0.969266 * x + 1.8760108 * y + 0.041556 * z;
+  const b = 0.0556434 * x - 0.2040259 * y + 1.0572252 * z;
+  const encode = (value: number): number => {
+    const clamped = Math.max(0, Math.min(1, value));
+    const srgb = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055;
+    return Math.max(0, Math.min(255, Math.round(srgb * 255)));
+  };
+  return [encode(r), encode(g), encode(b), 255];
+}
+
 function luminanceAt(image: RgbaImage, x: number, y: number): number {
   const offset = (y * image.width + x) * 4;
   return 0.2126 * image.rgba[offset] + 0.7152 * image.rgba[offset + 1] + 0.0722 * image.rgba[offset + 2];
@@ -113,13 +146,6 @@ function luminanceAt(image: RgbaImage, x: number, y: number): number {
 
 function alphaAt(image: RgbaImage, x: number, y: number): number {
   return image.rgba[(y * image.width + x) * 4 + 3];
-}
-
-export interface DetectedPixelGrid {
-  pitch: number;
-  offset: readonly [number, number];
-  score: number;
-  snapDeviation: number;
 }
 
 function lowerMedian(values: readonly number[]): number {
@@ -153,7 +179,12 @@ function blockDeviation(image: RgbaImage, pitch: number, offsetX: number, offset
   return deviations.length === 0 ? Number.POSITIVE_INFINITY : lowerMedian(deviations);
 }
 
-export function detectPixelGrid(image: RgbaImage): DetectedPixelGrid {
+export function detectPixelGrid(image: RgbaImage): {
+  pitch: number;
+  offset: readonly [number, number];
+  score: number;
+  snapDeviation: number;
+} {
   validateImage(image);
   const { width, height } = image;
   let minAlpha = 255;
@@ -190,22 +221,22 @@ export function detectPixelGrid(image: RgbaImage): DetectedPixelGrid {
   for (let pitch = 2; pitch <= 16; pitch += 1) {
     let columnBest = -1;
     let columnOffset = 0;
-    for (let o = 0; o < pitch; o += 1) {
+    for (let offset = 0; offset < pitch; offset += 1) {
       let sum = 0;
-      for (let x = o; x < width; x += pitch) sum += columnEnergy[x];
+      for (let x = offset; x < width; x += pitch) sum += columnEnergy[x];
       if (sum > columnBest) {
         columnBest = sum;
-        columnOffset = o;
+        columnOffset = offset;
       }
     }
     let rowBest = -1;
     let rowOffset = 0;
-    for (let o = 0; o < pitch; o += 1) {
+    for (let offset = 0; offset < pitch; offset += 1) {
       let sum = 0;
-      for (let y = o; y < height; y += pitch) sum += rowEnergy[y];
+      for (let y = offset; y < height; y += pitch) sum += rowEnergy[y];
       if (sum > rowBest) {
         rowBest = sum;
-        rowOffset = o;
+        rowOffset = offset;
       }
     }
     const score = (columnBest + rowBest) / total;
@@ -351,203 +382,341 @@ function validateSlotCenters(allowedSlots: readonly string[], slotCenters: Reado
       fail('IMPORT_INPUT_INVALID', `slotCenters["${slot}"] must be an RGBA tuple`, { slot });
     }
   }
-  if (allowedSlots.length * 5 > ALPHABET.length) fail('IMPORT_INPUT_INVALID', 'too many allowedSlots for the symbol alphabet');
 }
 
-export interface QuantizeCielab5TierResult {
-  grid: string[];
-  symbols: Record<string, Pxs2DSymbolDef>;
-  slotPixelCounts: Record<string, number>;
+function deltaE76(a: Lab, b: Lab): number {
+  const dL = a[0] - b[0];
+  const da = a[1] - b[1];
+  const db = a[2] - b[2];
+  return Math.sqrt(dL * dL + da * da + db * db);
+}
+
+interface QuantizedPixel {
+  readonly lab: Lab;
+  readonly slot: string;
+  readonly shade: number;
+  readonly bucketKey: string;
+  cluster: number;
+}
+
+function clusterBucket(labs: readonly Lab[]): { centres: Lab[]; assignments: Int32Array } {
+  const count = labs.length;
+  let diameter = 0;
+  outer: for (let i = 0; i < count; i += 1) {
+    for (let j = i + 1; j < count; j += 1) {
+      const distance = deltaE76(labs[i], labs[j]);
+      if (distance > diameter) {
+        diameter = distance;
+        if (diameter > 36) break outer;
+      }
+    }
+  }
+  const k = Math.max(1, Math.min(4, Math.ceil(diameter / 12)));
+  if (k === 1) {
+    const sum: [number, number, number] = [0, 0, 0];
+    for (const lab of labs) {
+      sum[0] += lab[0];
+      sum[1] += lab[1];
+      sum[2] += lab[2];
+    }
+    const centre: Lab = [sum[0] / count, sum[1] / count, sum[2] / count];
+    return { centres: [centre], assignments: new Int32Array(count) };
+  }
+
+  let seedIndex = 0;
+  for (let index = 1; index < count; index += 1) {
+    if (labs[index][0] < labs[seedIndex][0]) seedIndex = index;
+  }
+  const centres: Lab[] = [labs[seedIndex]];
+  for (let centreIndex = 1; centreIndex < k; centreIndex += 1) {
+    let farthestIndex = 0;
+    let farthestDistance = -1;
+    for (let index = 0; index < count; index += 1) {
+      let nearest = Number.POSITIVE_INFINITY;
+      for (const centre of centres) {
+        const distance = deltaE76(labs[index], centre);
+        if (distance < nearest) nearest = distance;
+      }
+      if (nearest > farthestDistance) {
+        farthestDistance = nearest;
+        farthestIndex = index;
+      }
+    }
+    centres.push(labs[farthestIndex]);
+  }
+
+  const assignments = new Int32Array(count).fill(-1);
+  for (let iteration = 0; iteration < 8; iteration += 1) {
+    let changed = false;
+    for (let index = 0; index < count; index += 1) {
+      let best = 0;
+      let bestDistance = Number.POSITIVE_INFINITY;
+      for (let centreIndex = 0; centreIndex < centres.length; centreIndex += 1) {
+        const distance = deltaE76(labs[index], centres[centreIndex]);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = centreIndex;
+        }
+      }
+      if (assignments[index] !== best) {
+        assignments[index] = best;
+        changed = true;
+      }
+    }
+    const sums = centres.map(() => [0, 0, 0] as [number, number, number]);
+    const sizes = new Array<number>(centres.length).fill(0);
+    for (let index = 0; index < count; index += 1) {
+      const cluster = assignments[index];
+      const lab = labs[index];
+      sums[cluster][0] += lab[0];
+      sums[cluster][1] += lab[1];
+      sums[cluster][2] += lab[2];
+      sizes[cluster] += 1;
+    }
+    for (let centreIndex = 0; centreIndex < centres.length; centreIndex += 1) {
+      if (sizes[centreIndex] === 0) continue;
+      centres[centreIndex] = [
+        sums[centreIndex][0] / sizes[centreIndex],
+        sums[centreIndex][1] / sizes[centreIndex],
+        sums[centreIndex][2] / sizes[centreIndex],
+      ];
+    }
+    if (!changed) break;
+  }
+  return { centres, assignments };
 }
 
 export function quantizeCielab5Tier(
   image: RgbaImage,
-  options: Pick<ImportConceptOptions, 'allowedSlots' | 'slotCenters'>,
-): QuantizeCielab5TierResult {
+  options: Pick<ImportConceptOptions, 'allowedSlots' | 'slotCenters' | 'colorMode'>,
+): {
+  grid: string[];
+  symbols: Record<string, Pxs2DSymbolDef>;
+  slotPixelCounts: Record<string, number>;
+  clusters: number;
+} {
   validateImage(image);
   const { allowedSlots, slotCenters } = options;
   validateSlotCenters(allowedSlots, slotCenters);
+  const colorMode = options.colorMode ?? 'adaptive';
+  if (colorMode !== 'palette' && colorMode !== 'adaptive') {
+    fail('IMPORT_INPUT_INVALID', 'colorMode must be palette or adaptive', { colorMode });
+  }
   const centerLabs = allowedSlots.map((slot) => srgbToLab(slotCenters[slot]));
-  const symbols: Record<string, Pxs2DSymbolDef> = {};
-  const charBySlotShade = new Map<string, string>();
-  allowedSlots.forEach((slot, slotIndex) => {
-    for (let shade = 1; shade <= 5; shade += 1) {
-      const char = ALPHABET[slotIndex * 5 + (shade - 1)];
-      symbols[char] = { kind: 'color', slot, shade };
-      charBySlotShade.set(`${slot}\u0000${shade}`, char);
-    }
-  });
-  const slotPixelCounts: Record<string, number> = {};
-  const grid: string[] = [];
+  const pixels: Array<QuantizedPixel | null> = new Array(image.width * image.height).fill(null);
+  const buckets = new Map<string, { slot: string; shade: number; pixels: number[] }>();
+
   for (let y = 0; y < image.height; y += 1) {
-    let row = '';
     for (let x = 0; x < image.width; x += 1) {
       const base = (y * image.width + x) * 4;
       const alpha = image.rgba[base + 3];
-      if (alpha < 128) {
-        row += '.';
-        continue;
-      }
+      if (alpha < 128) continue;
       const pixel: RGBA = [image.rgba[base], image.rgba[base + 1], image.rgba[base + 2], alpha];
       const lab = srgbToLab(pixel);
       let bestIndex = 0;
       let bestDelta = Number.POSITIVE_INFINITY;
       for (let index = 0; index < allowedSlots.length; index += 1) {
-        const center = centerLabs[index];
-        const dL = lab[0] - center[0];
-        const da = lab[1] - center[1];
-        const db = lab[2] - center[2];
-        const delta = Math.sqrt(dL * dL + da * da + db * db);
+        const delta = deltaE76(lab, centerLabs[index]);
         if (
-          delta < bestDelta - 1e-9
-          || (Math.abs(delta - bestDelta) <= 1e-9 && allowedSlots[index] < allowedSlots[bestIndex])
+          delta < bestDelta - 1e-12
+          || (Math.abs(delta - bestDelta) <= 1e-12 && allowedSlots[index] < allowedSlots[bestIndex])
         ) {
           bestDelta = delta;
           bestIndex = index;
         }
       }
       const slot = allowedSlots[bestIndex];
-      const lDiff = lab[0] - centerLabs[bestIndex][0];
-      const shade = lDiff <= -25 ? 5 : lDiff <= -8 ? 1 : lDiff <= 8 ? 2 : lDiff <= 25 ? 3 : 4;
-      row += charBySlotShade.get(`${slot}\u0000${shade}`) as string;
-      slotPixelCounts[slot] = (slotPixelCounts[slot] ?? 0) + 1;
+      const dL = lab[0] - centerLabs[bestIndex][0];
+      const shade = dL <= -25 ? 5 : dL <= -8 ? 1 : dL <= 8 ? 2 : dL <= 25 ? 3 : 4;
+      const bucketKey = `${slot}\u0000${shade}`;
+      const pixelIndex = y * image.width + x;
+      pixels[pixelIndex] = { lab, slot, shade, bucketKey, cluster: 0 };
+      let bucket = buckets.get(bucketKey);
+      if (!bucket) {
+        bucket = { slot, shade, pixels: [] };
+        buckets.set(bucketKey, bucket);
+      }
+      bucket.pixels.push(pixelIndex);
+    }
+  }
+
+  const clusterRgba = new Map<string, RGBA>();
+  if (colorMode === 'adaptive') {
+    for (const [bucketKey, bucket] of buckets) {
+      const labs = bucket.pixels.map((pixelIndex) => (pixels[pixelIndex] as QuantizedPixel).lab);
+      const { centres, assignments } = clusterBucket(labs);
+      bucket.pixels.forEach((pixelIndex, position) => {
+        const cluster = assignments[position];
+        (pixels[pixelIndex] as QuantizedPixel).cluster = cluster;
+        clusterRgba.set(`${bucketKey}\u0000${cluster}`, labToRgba(centres[cluster]));
+      });
+    }
+  }
+
+  const symbols: Record<string, Pxs2DSymbolDef> = {};
+  const symbolByColourKey = new Map<string, string>();
+  const slotPixelCounts: Record<string, number> = {};
+  const grid: string[] = [];
+  const emitted = new Set<string>();
+  let nextSymbol = 0;
+  for (let y = 0; y < image.height; y += 1) {
+    let row = '';
+    for (let x = 0; x < image.width; x += 1) {
+      const pixel = pixels[y * image.width + x];
+      if (!pixel) {
+        row += '.';
+        continue;
+      }
+      const colourKey = colorMode === 'adaptive'
+        ? `${pixel.bucketKey}\u0000${pixel.cluster}`
+        : pixel.bucketKey;
+      let char = symbolByColourKey.get(colourKey);
+      if (!char) {
+        if (nextSymbol >= SYMBOL_ALPHABET.length) {
+          fail('IMPORT_SYMBOL_EXHAUSTED', `import needs more than ${SYMBOL_ALPHABET.length} symbols`);
+        }
+        char = SYMBOL_ALPHABET[nextSymbol];
+        nextSymbol += 1;
+        symbolByColourKey.set(colourKey, char);
+        if (colorMode === 'adaptive') {
+          const rgba = clusterRgba.get(colourKey);
+          if (!rgba) fail('IMPORT_SLOT_UNDEFINED', `missing adaptive cluster colour for ${pixel.slot}/${pixel.shade}`);
+          symbols[char] = { kind: 'color', slot: pixel.slot, shade: pixel.shade, rgba };
+          emitted.add(colourKey);
+        } else {
+          symbols[char] = { kind: 'color', slot: pixel.slot, shade: pixel.shade };
+          emitted.add(pixel.bucketKey);
+        }
+      }
+      row += char;
+      slotPixelCounts[pixel.slot] = (slotPixelCounts[pixel.slot] ?? 0) + 1;
     }
     grid.push(row);
   }
-  return { grid, symbols, slotPixelCounts };
+  return { grid, symbols, slotPixelCounts, clusters: emitted.size };
 }
 
-const FACE_TEMPLATE_48: readonly string[] = [
-  'klklklkldkdkdkdk',
-  'lklklklkkdkdkdkd',
-  'klklklkldkdkdkdk',
-  'lklbbbbkkbbbbdkd',
-  'klklklkldkdkdkdk',
-  'lklkeelkkdeekdkd',
-  'klkleilkdkeidkdk',
-  'lklklklkkdkdkdkd',
-  'klklklksskdkdkdk',
-  'lklklklmmdkdkdkd',
-  'klklklkldkdkdkdk',
-  'lklklklkkdkdkdkd',
-];
-
-const FACE_TEMPLATE_TOKENS: Readonly<Record<string, readonly [string, number]>> = {
-  k: ['skin', 2],
-  l: ['skin', 3],
-  d: ['skin', 1],
-  s: ['skin', 5],
-  e: ['eye', 1],
-  i: ['eye', 3],
-  b: ['eye', 5],
-  m: ['eye', 5],
-};
-
-function symbolChar(symbols: Readonly<Record<string, Pxs2DSymbolDef>>, slot: string, shade: number): string {
-  for (const [char, def] of Object.entries(symbols)) {
-    if (def.slot === slot && def.shade === shade) return char;
-  }
-  return fail('IMPORT_SLOT_UNDEFINED', `face template needs symbol ${slot}/${shade}`);
+function toneColor(base: RGBA, shade: number): RGBA {
+  const channel = (value: number): number => {
+    if (shade === 1) return Math.round(value * 0.7);
+    if (shade === 5) return Math.round(value * 0.4);
+    if (shade === 3) return Math.round(value + (255 - value) * 0.2);
+    if (shade === 4) return Math.round(value + (255 - value) * 0.4);
+    return value;
+  };
+  return [channel(base[0]), channel(base[1]), channel(base[2]), base[3]];
 }
 
-function mapFaceRegion(
-  faceRegion: readonly [number, number, number, number],
-  size: CraftTier,
-): [number, number, number, number] {
-  if (
-    !Array.isArray(faceRegion)
-    || faceRegion.length !== 4
-    || faceRegion.some((value) => typeof value !== 'number' || !Number.isFinite(value))
-  ) {
-    fail('IMPORT_FACE_REGION_INVALID', 'faceRegion must be four finite normalised numbers');
-  }
-  const [x0, y0, x1, y1] = faceRegion;
-  if (!(x0 > 0 && y0 > 0 && x1 < 1 && y1 < 1 && x0 < x1 && y0 < y1)) {
-    fail('IMPORT_FACE_REGION_INVALID', 'faceRegion must satisfy 0 < x0 < x1 < 1 and 0 < y0 < y1 < 1', { faceRegion });
-  }
-  const rx0 = Math.floor(x0 * size);
-  const ry0 = Math.floor(y0 * size);
-  const rx1 = Math.min(size - 1, Math.ceil(x1 * size) - 1);
-  const ry1 = Math.min(size - 1, Math.ceil(y1 * size) - 1);
-  if (rx0 > rx1 || ry0 > ry1) fail('IMPORT_FACE_REGION_INVALID', 'faceRegion maps to an empty pixel rect');
-  return [rx0, ry0, rx1, ry1];
-}
-
-function applySemanticFaceGuard(
+function normalizePixelCraftInternal(
   grid: readonly string[],
   symbols: Readonly<Record<string, Pxs2DSymbolDef>>,
-  options: ImportConceptOptions,
-  rect: readonly [number, number, number, number],
-): string[] {
-  const [rx0, ry0, rx1, ry1] = rect;
-  const rectWidth = rx1 - rx0 + 1;
-  const rectHeight = ry1 - ry0 + 1;
-  const rows = grid.map((row) => row.split(''));
-  const templateHeight = FACE_TEMPLATE_48.length;
-  const templateWidth = FACE_TEMPLATE_48[0].length;
-  for (let row = 0; row < rectHeight; row += 1) {
-    const templateRow = FACE_TEMPLATE_48[Math.min(templateHeight - 1, Math.floor((row * templateHeight) / rectHeight))];
-    for (let column = 0; column < rectWidth; column += 1) {
-      const token = templateRow[Math.min(templateWidth - 1, Math.floor((column * templateWidth) / rectWidth))];
-      if (token === '.') {
-        // The face region is replaced wholesale by an opaque skin patch so
-        // the template never severs the silhouette around the face.
-        rows[ry0 + row][rx0 + column] = symbolChar(symbols, 'skin', 2);
-        continue;
-      }
-      const mapping = FACE_TEMPLATE_TOKENS[token];
-      rows[ry0 + row][rx0 + column] = symbolChar(symbols, mapping[0], mapping[1]);
-    }
-  }
-  return rows.map((row) => row.join(''));
-}
-
-export interface NormalizePixelCraftOptions {
-  readonly spurPolicy: 'remove' | 'keep';
-  readonly colorOf?: (symbol: Pxs2DSymbolDef) => RGBA | undefined;
-  /** Test seam for the 8-round stability guard; production callers keep the default. */
-  readonly maxRounds?: number;
-}
-
-function symbolLStar(symbol: Pxs2DSymbolDef | undefined, options: NormalizePixelCraftOptions): number {
-  if (!symbol) return 50;
-  const rgba = options.colorOf?.(symbol) ?? symbol.rgba;
-  if (rgba) return srgbToLab(rgba)[0];
-  switch (symbol.shade) {
-    case 5:
-      return 10;
-    case 1:
-      return 25;
-    case 2:
-      return 50;
-    case 3:
-      return 72;
-    case 4:
-      return 88;
-    default:
-      return 50;
-  }
-}
-
-export function normalizePixelCraft(
-  grid: readonly string[],
-  symbols: Readonly<Record<string, Pxs2DSymbolDef>>,
-  options: NormalizePixelCraftOptions,
-): { grid: string[]; spurRemoved: number; lCornerFilled: number } {
+  options: {
+    spurPolicy: 'remove' | 'keep';
+    smoothOrphanColorPixels: boolean;
+    maxRounds?: number;
+    colorOf?: (symbol: Pxs2DSymbolDef) => RGBA | undefined;
+  },
+): {
+  grid: string[];
+  spurRemoved: number;
+  lCornerFilled: number;
+  orphanCandidates: number;
+  orphanProtected: number;
+  orphanSmoothed: number;
+  postCleanLCornerFilled: number;
+} {
   const height = grid.length;
   const width = grid.reduce((max, row) => Math.max(max, row.length), 0);
-  if (height === 0 || width === 0) return { grid: [...grid], spurRemoved: 0, lCornerFilled: 0 };
+  if (height === 0 || width === 0) {
+    return {
+      grid: [...grid],
+      spurRemoved: 0,
+      lCornerFilled: 0,
+      orphanCandidates: 0,
+      orphanProtected: 0,
+      orphanSmoothed: 0,
+      postCleanLCornerFilled: 0,
+    };
+  }
   const cells: string[] = new Array(width * height).fill('.');
   for (let y = 0; y < height; y += 1) {
     const row = grid[y] ?? '';
     for (let x = 0; x < width; x += 1) cells[y * width + x] = row[x] ?? '.';
   }
+  const isOpaqueChar = (char: string | undefined): boolean => char !== undefined && char !== '.' && char !== ' ';
   const opaque = (x: number, y: number): boolean =>
-    x >= 0 && y >= 0 && x < width && y < height && cells[y * width + x] !== '.' && cells[y * width + x] !== ' ';
+    x >= 0 && y >= 0 && x < width && y < height && isOpaqueChar(cells[y * width + x]);
+  const opaqueAt = (source: readonly string[], x: number, y: number): boolean =>
+    x >= 0 && y >= 0 && x < width && y < height && isOpaqueChar(source[y * width + x]);
   const neighborCount = (x: number, y: number): number =>
     (opaque(x - 1, y) ? 1 : 0) + (opaque(x + 1, y) ? 1 : 0) + (opaque(x, y - 1) ? 1 : 0) + (opaque(x, y + 1) ? 1 : 0);
   let spurRemoved = 0;
   let lCornerFilled = 0;
+
+  const symbolLab = (char: string): Lab => {
+    const symbol = symbols[char];
+    if (!symbol) return [50, 0, 0];
+    const rgba = symbol.rgba ?? options.colorOf?.(symbol);
+    if (rgba) return srgbToLab(rgba);
+    switch (symbol.shade) {
+      case 5:
+        return [10, 0, 0];
+      case 1:
+        return [25, 0, 0];
+      case 2:
+        return [50, 0, 0];
+      case 3:
+        return [72, 0, 0];
+      case 4:
+        return [88, 0, 0];
+      default:
+        return [50, 0, 0];
+    }
+  };
+  const labCache = new Map<string, Lab>();
+  const labOf = (char: string): Lab => {
+    let lab = labCache.get(char);
+    if (!lab) {
+      lab = symbolLab(char);
+      labCache.set(char, lab);
+    }
+    return lab;
+  };
+  const symbolFor = (char: string): Pxs2DSymbolDef | undefined => symbols[char];
+  const isMaterial = (char: string): boolean => {
+    if (!isOpaqueChar(char)) return false;
+    const symbol = symbolFor(char);
+    return symbol !== undefined && symbol.kind !== 'ink' && symbol.shade !== 0 && symbol.slot !== undefined;
+  };
+  const materialOf = (char: string): string => symbolFor(char)?.slot ?? char;
+
+  let headMinX = width;
+  let headMinY = height;
+  let headMaxX = -1;
+  let headMaxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const char = cells[y * width + x];
+      if (isMaterial(char) && materialOf(char) === 'head') {
+        if (x < headMinX) headMinX = x;
+        if (y < headMinY) headMinY = y;
+        if (x > headMaxX) headMaxX = x;
+        if (y > headMaxY) headMaxY = y;
+      }
+    }
+  }
+  let headBounds = { x0: 0, y0: 0, x1: width, y1: Math.max(1, Math.floor(height / 4)) };
+  if (headMaxX >= 0) headBounds = { x0: headMinX, y0: headMinY, x1: headMaxX + 1, y1: headMaxY + 1 };
+
+  const isProtectedOrphan = (x: number, y: number, char: string, neighbourChar: string): boolean => {
+    if (!isMaterial(char)) return false;
+    if (isMaterial(neighbourChar) && materialOf(neighbourChar) === materialOf(char)) return false;
+    const symbol = symbolFor(char) as Pxs2DSymbolDef;
+    const inHead = x >= headBounds.x0 && x < headBounds.x1 && y >= headBounds.y0 && y < headBounds.y1;
+    return deltaE76(labOf(char), labOf(neighbourChar)) > 25
+      || symbol.slot === 'vfx'
+      || ((symbol.shade === 4 || symbol.shade === 5) && inHead);
+  };
 
   const removeSpurs = (): boolean => {
     if (options.spurPolicy !== 'remove') return false;
@@ -562,18 +731,17 @@ export function normalizePixelCraft(
         else if (opaque(x, y - 1)) ny = y - 1;
         else if (opaque(x, y + 1)) ny = y + 1;
         if (neighborCount(nx, ny) < 3) continue;
+        if (isProtectedOrphan(x, y, cells[y * width + x], cells[ny * width + nx])) continue;
         cells[y * width + x] = '.';
         spurRemoved += 1;
         any = true;
-        x -= 2;
-        if (x < -1) x = -1;
       }
     }
     return any;
   };
 
-  const fillLCorners = (): boolean => {
-    let any = false;
+  const fillLCorners = (): number => {
+    let filled = 0;
     for (let y = 0; y < height - 1; y += 1) {
       for (let x = 0; x < width - 1; x += 1) {
         const a = opaque(x, y);
@@ -598,8 +766,8 @@ export function normalizePixelCraft(
         const secondCell: [number, number] = mainDiagonal ? [x + 1, y + 1] : [x, y + 1];
         const firstChar = cells[firstCell[1] * width + firstCell[0]];
         const secondChar = cells[secondCell[1] * width + secondCell[0]];
-        const firstL = symbolLStar(symbols[firstChar], options);
-        const secondL = symbolLStar(symbols[secondChar], options);
+        const firstL = symbolLab(firstChar)[0];
+        const secondL = symbolLab(secondChar)[0];
         const chosen = firstL < secondL
           ? firstChar
           : secondL < firstL
@@ -608,11 +776,10 @@ export function normalizePixelCraft(
               ? firstChar
               : secondChar;
         cells[best[1] * width + best[0]] = chosen;
-        lCornerFilled += 1;
-        any = true;
+        filled += 1;
       }
     }
-    return any;
+    return filled;
   };
 
   const hasLCorner = (): boolean => {
@@ -632,24 +799,117 @@ export function normalizePixelCraft(
   for (let round = 0; round < maxRounds; round += 1) {
     let changed = false;
     while (removeSpurs()) changed = true;
-    if (fillLCorners()) changed = true;
+    const filled = fillLCorners();
+    if (filled > 0) {
+      lCornerFilled += filled;
+      changed = true;
+    }
     if (!changed) break;
   }
-  if (hasLCorner()) fail('IMPORT_NORMALIZE_UNSTABLE', `L-corner remains after ${maxRounds} normalization rounds`);
+
+  let orphanCandidates = 0;
+  let orphanProtected = 0;
+  let orphanSmoothed = 0;
+
+  {
+    const snapshot = cells.slice();
+    const finite = [
+      [0, -1],
+      [0, 1],
+      [-1, 0],
+      [1, 0],
+    ] as const;
+    const writes: Array<[number, string]> = [];
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const char = snapshot[y * width + x];
+        if (!isMaterial(char)) continue;
+        const neighbours: Array<{ x: number; y: number; char: string; material: string }> = [];
+        let hasSameMaterial = false;
+        for (const [dx, dy] of finite) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (!opaqueAt(snapshot, nx, ny)) continue;
+          const neighbourChar = snapshot[ny * width + nx];
+          const neighbourMaterial = materialOf(neighbourChar);
+          if (isMaterial(neighbourChar) && neighbourMaterial === materialOf(char)) hasSameMaterial = true;
+          neighbours.push({ x: nx, y: ny, char: neighbourChar, material: neighbourMaterial });
+        }
+        if (hasSameMaterial) continue;
+        orphanCandidates += 1;
+        const symbol = symbolFor(char) as Pxs2DSymbolDef;
+        const inHead = x >= headBounds.x0 && x < headBounds.x1 && y >= headBounds.y0 && y < headBounds.y1;
+        const protectedByColour = neighbours.every((neighbour) => deltaE76(labOf(char), labOf(neighbour.char)) > 25);
+        const isProtected = protectedByColour
+          || symbol.slot === 'vfx'
+          || ((symbol.shade === 4 || symbol.shade === 5) && inHead);
+        if (isProtected) {
+          orphanProtected += 1;
+          continue;
+        }
+        if (!options.smoothOrphanColorPixels || neighbours.length === 0) continue;
+        const frequency = new Map<string, number>();
+        for (const neighbour of neighbours) frequency.set(neighbour.material, (frequency.get(neighbour.material) ?? 0) + 1);
+        let chosen = neighbours[0];
+        let chosenFrequency = frequency.get(chosen.material) ?? 0;
+        for (let index = 1; index < neighbours.length; index += 1) {
+          const candidate = neighbours[index];
+          const candidateFrequency = frequency.get(candidate.material) ?? 0;
+          if (
+            candidateFrequency > chosenFrequency
+            || (candidateFrequency === chosenFrequency
+              && (candidate.x < chosen.x || (candidate.x === chosen.x && candidate.y < chosen.y)))
+          ) {
+            chosen = candidate;
+            chosenFrequency = candidateFrequency;
+          }
+        }
+        if (chosen.char !== char) {
+          writes.push([y * width + x, chosen.char]);
+          orphanSmoothed += 1;
+        }
+      }
+    }
+    if (options.smoothOrphanColorPixels) {
+      for (const [index, char] of writes) cells[index] = char;
+    }
+  }
+
+  // Post-clean L-corner pass: smoothing must not leave a diagonal-only contact.
+  let postCleanLCornerFilled = 0;
+  for (let round = 0; round < maxRounds; round += 1) {
+    const filled = fillLCorners();
+    if (filled === 0) break;
+    postCleanLCornerFilled += filled;
+  }
+  if (hasLCorner()) {
+    fail('IMPORT_NORMALIZE_UNSTABLE', `L-corner remains after ${maxRounds} normalization rounds`);
+  }
+
   const output: string[] = [];
   for (let y = 0; y < height; y += 1) output.push(cells.slice(y * width, (y + 1) * width).join(''));
-  return { grid: output, spurRemoved, lCornerFilled };
+  return { grid: output, spurRemoved, lCornerFilled, orphanCandidates, orphanProtected, orphanSmoothed, postCleanLCornerFilled };
 }
 
-function toneColor(base: RGBA, shade: number): RGBA {
-  const channel = (value: number): number => {
-    if (shade === 1) return Math.round(value * 0.7);
-    if (shade === 5) return Math.round(value * 0.4);
-    if (shade === 3) return Math.round(value + (255 - value) * 0.2);
-    if (shade === 4) return Math.round(value + (255 - value) * 0.4);
-    return value;
-  };
-  return [channel(base[0]), channel(base[1]), channel(base[2]), base[3]];
+export function normalizePixelCraft(
+  grid: readonly string[],
+  symbols: Readonly<Record<string, Pxs2DSymbolDef>>,
+  options: {
+    spurPolicy: 'remove' | 'keep';
+    smoothOrphanColorPixels: boolean;
+    maxRounds?: number;
+    colorOf?: (symbol: Pxs2DSymbolDef) => RGBA | undefined;
+  },
+): {
+  grid: string[];
+  spurRemoved: number;
+  lCornerFilled: number;
+  orphanCandidates: number;
+  orphanProtected: number;
+  orphanSmoothed: number;
+  postCleanLCornerFilled: number;
+} {
+  return normalizePixelCraftInternal(grid, symbols, options);
 }
 
 export function importConceptPng(image: RgbaImage, options: ImportConceptOptions): ImportConceptResult {
@@ -657,19 +917,17 @@ export function importConceptPng(image: RgbaImage, options: ImportConceptOptions
   const targetSize = options.targetSize;
   if (!TIERS.has(targetSize)) fail('IMPORT_INPUT_INVALID', 'targetSize must be 48, 72, 128 or 256', { targetSize });
   validateSlotCenters(options.allowedSlots, options.slotCenters);
-  const faceGuard = options.faceGuard ?? 'none';
-  if (faceGuard !== 'none' && faceGuard !== 'semantic') fail('IMPORT_INPUT_INVALID', 'faceGuard must be none or semantic');
+  const colorMode = options.colorMode ?? 'adaptive';
+  if (colorMode !== 'palette' && colorMode !== 'adaptive') {
+    fail('IMPORT_INPUT_INVALID', 'colorMode must be palette or adaptive', { colorMode });
+  }
   const spurPolicy = options.spurPolicy ?? (targetSize <= 72 ? 'remove' : 'keep');
-  if (spurPolicy !== 'remove' && spurPolicy !== 'keep') fail('IMPORT_INPUT_INVALID', 'spurPolicy must be remove or keep');
-  const faceRegion = options.faceRegion ?? DEFAULT_FACE_REGION;
-  let faceRect: readonly [number, number, number, number] | null = null;
-  if (faceGuard === 'semantic') {
-    if (!options.allowedSlots.includes('skin') || !options.allowedSlots.includes('eye')) {
-      fail('IMPORT_SLOT_UNDEFINED', 'semantic faceGuard requires skin and eye in allowedSlots');
-    }
-    faceRect = mapFaceRegion(faceRegion, targetSize);
-  } else if (options.faceRegion !== undefined) {
-    mapFaceRegion(faceRegion, targetSize);
+  if (spurPolicy !== 'remove' && spurPolicy !== 'keep') {
+    fail('IMPORT_INPUT_INVALID', 'spurPolicy must be remove or keep', { spurPolicy });
+  }
+  const smoothOrphanColorPixels = options.smoothOrphanColorPixels ?? true;
+  if (typeof smoothOrphanColorPixels !== 'boolean') {
+    fail('IMPORT_INPUT_INVALID', 'smoothOrphanColorPixels must be a boolean');
   }
 
   const detected = detectPixelGrid(image);
@@ -679,19 +937,17 @@ export function importConceptPng(image: RgbaImage, options: ImportConceptOptions
   const quantized = quantizeCielab5Tier(downscaled, {
     allowedSlots: options.allowedSlots,
     slotCenters: options.slotCenters,
+    colorMode,
   });
-  let grid = quantized.grid;
-  if (faceGuard === 'semantic' && faceRect) {
-    grid = applySemanticFaceGuard(grid, quantized.symbols, options, faceRect);
-  }
   const countOpaque = (rows: readonly string[]): number => {
     let count = 0;
     for (const row of rows) for (const char of row) if (char !== '.' && char !== ' ') count += 1;
     return count;
   };
-  if (countOpaque(grid) === 0) fail('IMPORT_EMPTY', 'quantized concept has no opaque pixels');
-  const normalized = normalizePixelCraft(grid, quantized.symbols, {
+  if (countOpaque(quantized.grid) === 0) fail('IMPORT_EMPTY', 'quantized concept has no opaque pixels');
+  const normalized = normalizePixelCraftInternal(quantized.grid, quantized.symbols, {
     spurPolicy,
+    smoothOrphanColorPixels,
     colorOf: (symbol) => {
       if (symbol.rgba) return symbol.rgba;
       if (symbol.slot === undefined) return undefined;
@@ -700,7 +956,7 @@ export function importConceptPng(image: RgbaImage, options: ImportConceptOptions
       return toneColor(center, symbol.shade ?? 2);
     },
   });
-  grid = normalized.grid;
+  const grid = normalized.grid;
   const opaqueCount = countOpaque(grid);
   if (opaqueCount === 0) fail('IMPORT_EMPTY', 'normalized concept has no opaque pixels');
   const slotPixelCounts: Record<string, number> = {};
@@ -731,131 +987,12 @@ export function importConceptPng(image: RgbaImage, options: ImportConceptOptions
       spurRemoved: normalized.spurRemoved,
       lCornerFilled: normalized.lCornerFilled,
       touchesBorder,
-      faceGuard,
+      colorMode,
+      clusters: quantized.clusters,
+      orphanCandidates: normalized.orphanCandidates,
+      orphanProtected: normalized.orphanProtected,
+      orphanSmoothed: normalized.orphanSmoothed,
+      postCleanLCornerFilled: normalized.postCleanLCornerFilled,
     },
   };
-}
-
-export interface CompiledConcept {
-  readonly bundle: CharacterBundle;
-  readonly styleId: string;
-  readonly frames: Readonly<Record<DirectionId, Uint8ClampedArray>>;
-  readonly lookup: ReadonlyMap<number, { material: string; shade: number } | null>;
-}
-
-export function compileConceptResult(result: ImportConceptResult, palette: PocPalette): CompiledConcept {
-  const tier = result.width;
-  const symbols = result.symbols;
-  for (const symbol of Object.values(symbols)) {
-    if (symbol.slot !== undefined && !palette.slots[symbol.slot]) {
-      fail('IMPORT_SLOT_UNDEFINED', `palette has no slot "${symbol.slot}"`);
-    }
-  }
-  const paletteSlots = Object.fromEntries(
-    Object.entries(palette.slots).map(([slot, entry]) => [slot, { baseColor: entry.baseColor }]),
-  );
-  const shading = {
-    ink: palette.ink ?? [18, 20, 30, 255],
-    defaultOutlineStyle: 'sel_out_unified',
-    slotRamps: Object.fromEntries(Object.entries(palette.slots).map(([slot, entry]) => [slot, entry.ramp])),
-  };
-  const socket = 'concept';
-  const slot = 'concept';
-  const partId = 'concept-part';
-  const clipId = 'idle.all';
-  const bundle: CharacterBundle = {
-    schemaVersion: SCHEMA_VERSION,
-    id: 'poc-b-import',
-    rig: {
-      id: 'poc-b-import.rig',
-      referenceHeight: 1,
-      facing: { mode: '8dir', canonicalDirection: 'e' },
-      sockets: {
-        root: { pivot: [0, 0, 0] },
-        [socket]: { parent: 'root', pivot: [0, 0, 0] },
-      },
-      slots: {
-        [slot]: { socket, group: 'body' },
-      },
-      extensions: {
-        'pxs.rig2d': {
-          defaultProjection: { cellWidth: tier, cellHeight: tier, groundY: 0, pixelsPerUnit: 1 },
-          facingMirrors: { w: true, sw: true, nw: true },
-          batches: [{ id: slot, slots: [slot] }],
-        },
-      },
-    },
-    palette: {
-      id: palette.id,
-      name: palette.name,
-      slots: paletteSlots,
-      extensions: { 'pxs.shading2d': shading },
-    },
-    parts: {
-      [partId]: {
-        id: partId,
-        name: 'Concept Import',
-        slot,
-        representations: {
-          'pxs-2d': {
-            anchor: [Math.floor(tier / 2), 0],
-            symbols,
-            grid: result.grid,
-          },
-        },
-      },
-    },
-    actions: {
-      idle: {
-        id: 'idle',
-        name: 'Idle',
-        priority: 0,
-        loop: false,
-        clipId,
-        clipRules: CONCEPT_DIRECTIONS.map((direction) => ({ whenFacing: direction, clipId })),
-      },
-    },
-    clips: {
-      [clipId]: {
-        id: clipId,
-        loop: false,
-        frames: [{ durationMs: 400, sockets: { [socket]: {} } }],
-      },
-    },
-    equipment: { [slot]: partId },
-  };
-  const lookup = buildShadeLookup(bundle);
-  const frames = {} as Record<DirectionId, Uint8ClampedArray>;
-  let styleId = 'sel_out_unified';
-  for (const direction of CONCEPT_DIRECTIONS) {
-    const compiled = compilePixelCharacter(bundle, { facing: direction });
-    styleId = compiled.styleId;
-    frames[direction] = compiled.frames.idle[0].rgba;
-  }
-  return { bundle, styleId, frames, lookup };
-}
-
-export function craftFrameFromCompiled(
-  bundle: CharacterBundle,
-  width: number,
-  height: number,
-  rgba: Uint8Array | Uint8ClampedArray,
-  lookup: ReadonlyMap<number, { material: string; shade: number } | null> = buildShadeLookup(bundle),
-): CraftFrame {
-  if (rgba.length !== width * height * 4) throw new CraftError('CRAFT_INPUT_INVALID', 'rgba length does not match frame dimensions');
-  const total = width * height;
-  const material = new Array<string | null>(total).fill(null);
-  const shade = new Array<number | null>(total).fill(null);
-  for (let index = 0; index < total; index += 1) {
-    const offset = index * 4;
-    if (rgba[offset + 3] === 0) continue;
-    const key = ((rgba[offset] << 24) | (rgba[offset + 1] << 16) | (rgba[offset + 2] << 8) | rgba[offset + 3]) >>> 0;
-    const entry = lookup.get(key);
-    if (!entry) {
-      throw new CraftError('CRAFT_LUT_MISS', 'compiled pixel colour has no material/shade lookup entry', { index });
-    }
-    material[index] = entry.material;
-    shade[index] = entry.shade;
-  }
-  return { width, height, rgba, material, shade };
 }

@@ -8,7 +8,9 @@ import { TIER_DETAIL, auditCraft, craftFrameFromRgba, detectNaiveUpscale, measur
 import { decodePng } from '@pxs-gen/workspace';
 
 import { CONCEPT_PALETTE, CONCEPT_SLOTS } from './concept/author-concept.ts';
-import { CONCEPT_DIRECTIONS, compileConceptResult, craftFrameFromCompiled, importConceptPng } from './lib/concept-import.ts';
+import { importConceptPng } from '@pxs-gen/craft';
+import { applyLegacyFaceGuard } from './lib/legacy-face-48.ts';
+import { CONCEPT_DIRECTIONS, compileConceptResult, craftFrameFromCompiled } from './poc-b-concept-import.ts';
 import { composeContact, composeSheet, encodePng, parseCliArgs, sha256, writeCanonicalJson, type RgbaImage } from './lib.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -96,7 +98,14 @@ function writeRejectedConceptOutputs(researchDir: string, conceptPath: string, l
   mkdirSync(metricsDir, { recursive: true });
   const suffix = faceGuard === 'semantic' ? '-semantic' : '';
   const conceptHash = sha256(conceptBytes);
-  const imported = importConceptPng(image, { targetSize: tier, allowedSlots: CONCEPT_SLOTS, slotCenters: centers, faceGuard });
+  const importedBase = importConceptPng(image, {
+    targetSize: tier,
+    allowedSlots: CONCEPT_SLOTS,
+    slotCenters: centers,
+    colorMode: 'palette',
+    smoothOrphanColorPixels: false,
+  });
+  const imported = faceGuard === 'semantic' ? applyLegacyFaceGuard(importedBase) : importedBase;
   const compiled = compileConceptResult(imported, CONCEPT_PALETTE);
   if (compiled.styleId !== 'sel_out_unified') throw new Error(`expected sel_out_unified compiler style, got ${compiled.styleId}`);
   const craftFrames = CONCEPT_DIRECTIONS.map((direction) =>

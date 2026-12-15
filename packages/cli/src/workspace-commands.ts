@@ -8,8 +8,9 @@ import { canonicalStringify } from '@pxs-gen/protocol';
 import type { DirectionId, PartAsset, RGBA } from '@pxs-gen/protocol';
 import { BtError, RuntimeError } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
+import { CraftError, ImportError, type CraftTier } from '@pxs-gen/craft';
 import { CharacterWorkspace, WorkspaceError, writeBuild } from '@pxs-gen/workspace';
-import type { ClipFrameOp, FileChange, PreviewOptions, RegionPatch } from '@pxs-gen/workspace';
+import type { ClipFrameOp, ConceptImportOptions, FileChange, PreviewOptions, RegionPatch } from '@pxs-gen/workspace';
 
 export interface CliFailure {
   code: string;
@@ -40,9 +41,13 @@ const COMMAND_FLAGS: Record<string, { values: string[]; booleans?: string[] }> =
   'patch-part-region': { values: ['--part', '--patch', '--variant', '--bounds', '--anchor-dx', '--anchor-dy'] },
   'patch-part-anchor': { values: ['--part', '--dx', '--dy', '--variant'] },
   'patch-clip': { values: ['--clip', '--op'] },
-  'import-png': { values: ['--part', '--file', '--symbols'] },
+  'import-png': {
+    values: ['--part', '--file', '--symbols', '--mode', '--target-size', '--allowed-slots', '--color-mode'],
+    booleans: ['--no-craft'],
+  },
+  'audit-craft': { values: [], booleans: ['--strict', '--json'] },
   'set-tree': { values: ['--file'] },
-  validate: { values: [], booleans: ['--strict'] },
+  validate: { values: [], booleans: ['--strict', '--craft'] },
   'render-preview': {
     values: ['--mode', '--out', '--manifest', '--part', '--action', '--frame', '--scale', '--facing', '--overlay'],
     booleans: ['--hide-equipment'],
@@ -70,6 +75,12 @@ export function cliError(error: unknown): CliFailure {
   if (error instanceof CliError) {
     return { code: error.code, message: error.message, details: error.details, exitCode: error.exitCode };
   }
+  if (error instanceof CraftError || error instanceof ImportError) {
+    return {
+      code: error.code, message: error.message, details: error.details ?? null,
+      exitCode: error.code === 'CRAFT_GATE_FAILED' ? 3 : 2,
+    };
+  }
   if (error instanceof WorkspaceError) {
     if (error.code === 'VALIDATION_FAILED') {
       const issues = error.details && typeof error.details === 'object' && 'issues' in error.details
@@ -80,7 +91,23 @@ export function cliError(error: unknown): CliFailure {
       }
       return { code: error.code, message: error.message, details: error.details ?? null, exitCode: 3 };
     }
-    const exitCode = error.code === 'WORKSPACE_INVALID' || error.code === 'PNG_INVALID' ? 2 : 4;
+    if (error.code === 'CRAFT_GATE_FAILED') {
+      return { code: error.code, message: error.message, details: error.details ?? null, exitCode: 3 };
+    }
+    const inputErrorCodes: Record<string, true> = {
+      WORKSPACE_INVALID: true,
+      PNG_INVALID: true,
+      IMPORT_INPUT_INVALID: true,
+      IMPORT_EMPTY: true,
+      IMPORT_SLOT_UNKNOWN: true,
+      IMPORT_SLOT_UNDEFINED: true,
+      IMPORT_SYMBOL_EXHAUSTED: true,
+      IMPORT_NORMALIZE_UNSTABLE: true,
+      CRAFT_INPUT_INVALID: true,
+      CRAFT_FRAME_EMPTY: true,
+      CRAFT_LUT_MISS: true,
+    };
+    const exitCode = Object.hasOwn(inputErrorCodes, error.code) ? 2 : 4;
     return { code: error.code, message: error.message, details: error.details ?? null, exitCode };
   }
   if (error instanceof BtError) {
@@ -338,15 +365,62 @@ export async function runWorkspaceCommand(command: string, args: readonly string
       } catch (error) {
         throw new CliError('INPUT_INVALID', `cannot read PNG file "${path}"`, { path, cause: error instanceof Error ? error.message : String(error) });
       }
+      const rawMode = values.get('--mode');
+      if (rawMode !== undefined && rawMode !== 'exact' && rawMode !== 'concept') {
+        throw new CliError('INPUT_INVALID', '--mode must be exact or concept');
+      }
+      const rawTarget = values.get('--target-size');
+      let targetSize: CraftTier | undefined;
+      if (rawTarget !== undefined) {
+        const parsed = Number(rawTarget);
+        if (!Number.isSafeInteger(parsed) || ![48, 72, 128, 256].includes(parsed)) {
+          throw new CliError('INPUT_INVALID', '--target-size must be 48, 72, 128 or 256');
+        }
+        targetSize = parsed as CraftTier;
+      }
+      const rawColorMode = values.get('--color-mode');
+      if (rawColorMode !== undefined && rawColorMode !== 'palette' && rawColorMode !== 'adaptive') {
+        throw new CliError('INPUT_INVALID', '--color-mode must be palette or adaptive');
+      }
+      const allowedText = values.get('--allowed-slots');
+      const allowedSlots = allowedText === undefined ? undefined : allowedText.split(',');
+      const noCraft = booleans.has('--no-craft');
+      const conceptOnly = targetSize !== undefined || allowedSlots !== undefined || rawColorMode !== undefined || noCraft;
+      let concept: ConceptImportOptions | undefined;
+      if (rawMode === 'concept') {
+        if (targetSize === undefined) throw new CliError('INPUT_INVALID', '--target-size is required with --mode concept');
+        concept = {
+          targetSize,
+          allowedSlots,
+          colorMode: rawColorMode,
+          craft: noCraft ? false : undefined,
+        };
+      } else if (conceptOnly) {
+        throw new CliError('INPUT_INVALID', 'concept flags require --mode concept');
+      }
       return {
-        result: await workspace.importPng(required(values, '--part'), bytes, { ...options, symbols: await symbolTable(values.get('--symbols')) }),
+        result: await workspace.importPng(required(values, '--part'), bytes, {
+          ...options,
+          symbols: await symbolTable(values.get('--symbols')),
+          mode: rawMode,
+          concept,
+        }),
         exitCode: 0,
       };
+    }
+    case 'audit-craft': {
+      if (booleans.has('--strict')) {
+        const validation = workspace.validate({ strict: true });
+        if (!validation.ok) throw new WorkspaceError('VALIDATION_FAILED', 'workspace validation failed', { issues: validation.issues });
+      }
+      const audit = workspace.auditCraft();
+      if (!audit.passed) throw new WorkspaceError('CRAFT_GATE_FAILED', 'craft audit failed', { audit });
+      return { result: audit, exitCode: 0 };
     }
     case 'set-tree':
       return { result: await workspace.setTree(await readJson(required(values, '--file'), 'tree') as BehaviorTreeSpec, options), exitCode: 0 };
     case 'validate': {
-      const validation = workspace.validate({ strict: booleans.has('--strict') });
+      const validation = workspace.validate({ strict: booleans.has('--strict'), craft: booleans.has('--craft') });
       return { result: validation, exitCode: validation.ok ? 0 : 3 };
     }
     case 'render-preview':

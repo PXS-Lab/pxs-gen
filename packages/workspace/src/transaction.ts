@@ -14,7 +14,17 @@ export type WorkspaceErrorCode =
   | 'VALIDATION_FAILED'
   | 'CHECKPOINT_MISSING'
   | 'CHECKPOINT_FAILED'
-  | 'COMMIT_FAILED';
+  | 'COMMIT_FAILED'
+  | 'IMPORT_SLOT_UNKNOWN'
+  | 'IMPORT_SLOT_UNDEFINED'
+  | 'IMPORT_INPUT_INVALID'
+  | 'IMPORT_EMPTY'
+  | 'IMPORT_SYMBOL_EXHAUSTED'
+  | 'IMPORT_NORMALIZE_UNSTABLE'
+  | 'CRAFT_INPUT_INVALID'
+  | 'CRAFT_FRAME_EMPTY'
+  | 'CRAFT_LUT_MISS'
+  | 'CRAFT_GATE_FAILED';
 
 export class WorkspaceError extends Error {
   readonly code: WorkspaceErrorCode;

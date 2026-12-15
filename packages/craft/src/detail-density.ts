@@ -13,26 +13,9 @@ export interface TierDetailMinimum {
 
 export const TIER_DETAIL: Readonly<Record<CraftTier, Readonly<TierDetailMinimum>>> = {
   48: { boundaryTurns: 24, headShadePairs: 4, foldSegments: 1, hardwareBlobs: 1, stairRunLengths: 1, maxUniformBlockRatioVs48: null },
-  72: { boundaryTurns: 36, headShadePairs: 6, foldSegments: 2, hardwareBlobs: 2, stairRunLengths: 2, maxUniformBlockRatioVs48: 0.85 },
-  128: { boundaryTurns: 60, headShadePairs: 10, foldSegments: 3, hardwareBlobs: 3, stairRunLengths: 2, maxUniformBlockRatioVs48: 0.6 },
-  256: { boundaryTurns: 120, headShadePairs: 16, foldSegments: 5, hardwareBlobs: 5, stairRunLengths: 2, maxUniformBlockRatioVs48: 0.4 },
-};
-
-export interface FaceDetailMinimum {
-  readonly eyeWidth: number;
-  readonly eyeHeight: number;
-  readonly brow: number;
-  readonly nose: number;
-  readonly mouth: number;
-  readonly cheekShades: number;
-  readonly irisHighlight: number;
-}
-
-export const FACE_DETAIL: Readonly<Record<CraftTier, Readonly<FaceDetailMinimum>>> = {
-  48: { eyeWidth: 2, eyeHeight: 1, brow: 0, nose: 0, mouth: 1, cheekShades: 0, irisHighlight: 0 },
-  72: { eyeWidth: 3, eyeHeight: 2, brow: 1, nose: 0, mouth: 1, cheekShades: 0, irisHighlight: 0 },
-  128: { eyeWidth: 4, eyeHeight: 3, brow: 1, nose: 1, mouth: 1, cheekShades: 1, irisHighlight: 0 },
-  256: { eyeWidth: 6, eyeHeight: 4, brow: 1, nose: 1, mouth: 1, cheekShades: 2, irisHighlight: 1 },
+  72: { boundaryTurns: 36, headShadePairs: 6, foldSegments: 2, hardwareBlobs: 2, stairRunLengths: 2, maxUniformBlockRatioVs48: null },
+  128: { boundaryTurns: 60, headShadePairs: 10, foldSegments: 3, hardwareBlobs: 3, stairRunLengths: 2, maxUniformBlockRatioVs48: null },
+  256: { boundaryTurns: 120, headShadePairs: 16, foldSegments: 5, hardwareBlobs: 5, stairRunLengths: 2, maxUniformBlockRatioVs48: null },
 };
 
 export interface DetailDensityReport {
@@ -58,15 +41,20 @@ export interface DetailDensityOptions {
   readonly headBounds?: HeadBounds;
 }
 
-const HARDWARE_MATERIAL = /metal|iron|steel|gold|silver|trim|buckle|gem|helmet|weapon|offhand|armor|plate|hardware|gear|chest/i;
 const GARMENT_MATERIAL = /cape|cloth|fabric|legs|pants|robe|sleeve|torso|tunic|arms|dress|skirt|coat|leather|suit/i;
+const HARDWARE_MATERIAL = /metal|iron|steel|gold|silver|trim|buckle|gem|helmet|weapon|offhand|armor|plate|hardware|gear|chest/i;
+const GARMENT_SLOTS: Readonly<Record<string, true>> = {
+  cape: true,
+  legs: true,
+  legs_gear: true,
+  torso: true,
+  chest: true,
+};
 
-function isHardwareMaterial(material: string): boolean {
-  return HARDWARE_MATERIAL.test(material);
-}
-
-function isGarmentMaterial(material: string): boolean {
-  return material !== OUTLINE_MATERIAL && !isHardwareMaterial(material) && GARMENT_MATERIAL.test(material);
+function isGarmentMaterial(material: string | null): boolean {
+  if (material === null || material === OUTLINE_MATERIAL) return false;
+  if (GARMENT_SLOTS[material]) return true;
+  return !HARDWARE_MATERIAL.test(material) && GARMENT_MATERIAL.test(material);
 }
 
 function largestComponent(frame: CraftFrame): Uint8Array {
@@ -239,7 +227,7 @@ export function measureDetailDensity(
   for (let y = headBounds.y0; y < headBounds.y1 && y < height; y += 1) {
     for (let x = headBounds.x0; x < headBounds.x1 && x < width; x += 1) {
       const index = y * width + x;
-      if (!mask[index]) continue;
+      if (!mask[index] || material[index] === OUTLINE_MATERIAL) continue;
       headPairs.add(`${material[index]}\u0000${shade[index]}`);
     }
   }
@@ -273,7 +261,16 @@ export function measureDetailDensity(
   let hardwareBlobs = 0;
   const hardwareVisited = new Uint8Array(total);
   for (let start = 0; start < total; start += 1) {
-    if (!mask[start] || hardwareVisited[start] || !isHardwareMaterial(material[start] as string)) continue;
+    const startMaterial = material[start];
+    if (
+      !mask[start]
+      || hardwareVisited[start]
+      || startMaterial === null
+      || startMaterial === OUTLINE_MATERIAL
+      || isGarmentMaterial(startMaterial)
+    ) {
+      continue;
+    }
     const component: number[] = [];
     const stack = [start];
     hardwareVisited[start] = 1;
@@ -285,7 +282,7 @@ export function measureDetailDensity(
       for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]] as const) {
         if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
         const neighbour = ny * width + nx;
-        if (hardwareVisited[neighbour] || !mask[neighbour] || material[neighbour] !== material[start]) continue;
+        if (hardwareVisited[neighbour] || !mask[neighbour] || material[neighbour] !== startMaterial) continue;
         hardwareVisited[neighbour] = 1;
         stack.push(neighbour);
       }
@@ -341,10 +338,37 @@ export function measureDetailDensity(
   };
 }
 
-export function detectNaiveUpscale(high: CraftFrame, low: CraftFrame, k: number): boolean {
+export function detectNaiveUpscale(high: CraftFrame, low: CraftFrame | null, k: number): boolean {
   if (!Number.isInteger(k) || k < 1) return false;
+  if (high.rgba.length !== high.width * high.height * 4) return false;
+  if (low === null) {
+    if (high.width < k || high.height < k) return false;
+    for (let y = 0; y + k <= high.height; y += k) {
+      for (let x = 0; x + k <= high.width; x += k) {
+        const first = (y * high.width + x) * 4;
+        const r = high.rgba[first];
+        const g = high.rgba[first + 1];
+        const b = high.rgba[first + 2];
+        const a = high.rgba[first + 3];
+        for (let dy = 0; dy < k; dy += 1) {
+          for (let dx = 0; dx < k; dx += 1) {
+            const offset = ((y + dy) * high.width + (x + dx)) * 4;
+            if (
+              high.rgba[offset] !== r
+              || high.rgba[offset + 1] !== g
+              || high.rgba[offset + 2] !== b
+              || high.rgba[offset + 3] !== a
+            ) {
+              return false;
+            }
+          }
+        }
+      }
+    }
+    return true;
+  }
   if (high.width !== low.width * k || high.height !== low.height * k) return false;
-  if (high.rgba.length !== high.width * high.height * 4 || low.rgba.length !== low.width * low.height * 4) return false;
+  if (low.rgba.length !== low.width * low.height * 4) return false;
   for (let y = 0; y < low.height; y += 1) {
     for (let x = 0; x < low.width; x += 1) {
       const lowOffset = (y * low.width + x) * 4;

@@ -13,7 +13,7 @@ import { CharacterWorkspace, encodePng } from '@pxs-gen/workspace';
 
 import { handleMessage } from '../src/server.ts';
 import { TOOLS } from '../src/tools.ts';
-import { ARMOR, SKIN, fixtureBundle, workspaceFiles } from '../../workspace/test/fixtures.ts';
+import { ARMOR, SKIN, conceptBundle, fixtureBundle, syntheticConceptPng, workspaceFiles } from '../../workspace/test/fixtures.ts';
 import { SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -85,15 +85,15 @@ test('initialize, ping, notifications and JSON-RPC errors follow the stdio contr
   });
 });
 
-test('tools/list exposes thirteen workspace tools with JSON schemas', async () => {
+test('tools/list exposes fourteen workspace tools with JSON schemas', async () => {
   const response = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
   assert.ok(response && !('error' in response));
   const tools = (response as { result: { tools: typeof TOOLS } }).result.tools;
-  assert.equal(tools.length, 13);
+  assert.equal(tools.length, 14);
   assert.deepEqual(tools.map((tool) => tool.name), [
     'pxs_workspace_open', 'pxs_upsert_part', 'pxs_patch_part_region', 'pxs_patch_part_anchor',
-    'pxs_patch_clip', 'pxs_import_png', 'pxs_set_tree', 'pxs_validate', 'pxs_render_preview',
-    'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_simulate',
+    'pxs_patch_clip', 'pxs_import_png', 'pxs_set_tree', 'pxs_validate', 'pxs_audit_craft',
+    'pxs_render_preview', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_simulate',
   ]);
   for (const tool of tools) {
     assert.equal(tool.inputSchema.type, 'object');
@@ -233,6 +233,92 @@ test('dry-run mutations return plans without changing the revision', async (t) =
   assert.equal(result.result.name, 'Planned');
   assert.equal((await CharacterWorkspace.open(root)).revision, 1);
   assert.deepEqual((await CharacterWorkspace.open(root)).readBundle(), before);
+});
+
+test('pxs_import_png concept mode supports adaptive default, palette option and craft gates', async (t) => {
+  const root = await makeWorkspace(t, conceptBundle(128));
+  const pngPath = join(root, 'concept.png');
+  writeFileSync(pngPath, syntheticConceptPng());
+  const adaptive = await toolResult('pxs_import_png', {
+    workspace: root, partId: 'body', file: pngPath, mode: 'concept', targetSize: 128,
+  }) as { revision: number; result: { width: number; height: number; report: { colorMode: string }; symbols: Record<string, unknown> } };
+  assert.equal(adaptive.revision, 2);
+  assert.equal(adaptive.result.width, 128);
+  assert.equal(adaptive.result.height, 128);
+  assert.equal(adaptive.result.report.colorMode, 'adaptive');
+  assert.ok(Object.keys(adaptive.result.symbols).length > 0);
+
+  const palette = await toolResult('pxs_import_png', {
+    workspace: root, partId: 'body', file: pngPath, mode: 'concept', targetSize: 128, colorMode: 'palette',
+  }) as { revision: number; result: { report: { colorMode: string } } };
+  assert.equal(palette.revision, 3);
+  assert.equal(palette.result.report.colorMode, 'palette');
+
+  for (const extra of [{ targetSize: 128 }, { allowedSlots: ['head', 'torso'] }, { colorMode: 'palette' }, { craft: false }]) {
+    const refused = await call('pxs_import_png', { workspace: root, partId: 'body', file: pngPath, ...extra });
+    assert.equal(refused.isError, true, JSON.stringify(extra));
+    const refusedPayload = JSON.parse((refused.content as Array<{ text: string }>)[0].text) as { code: string };
+    assert.equal(refusedPayload.code, 'INPUT_INVALID', JSON.stringify(extra));
+  }
+  assert.equal((await CharacterWorkspace.open(root)).revision, 3);
+
+  const before = (await CharacterWorkspace.open(root)).readBundle();
+  const faceGuard = await call('pxs_import_png', {
+    workspace: root, partId: 'body', file: pngPath, mode: 'concept', targetSize: 128, faceGuard: 'semantic',
+  });
+  assert.equal(faceGuard.isError, true);
+  const faceGuardError = JSON.parse((faceGuard.content as Array<{ text: string }>)[0].text) as { code: string };
+  assert.equal(faceGuardError.code, 'PATCH_SHAPE');
+
+  const badSlot = await call('pxs_import_png', {
+    workspace: root, partId: 'body', file: pngPath, mode: 'concept', targetSize: 128, allowedSlots: ['nope'],
+  });
+  assert.equal(badSlot.isError, true);
+  assert.equal((JSON.parse((badSlot.content as Array<{ text: string }>)[0].text) as { code: string }).code, 'IMPORT_SLOT_UNKNOWN');
+
+  const failed = await call('pxs_import_png', {
+    workspace: root, partId: 'body', file: pngPath, mode: 'concept', targetSize: 48, colorMode: 'palette',
+  });
+  assert.equal(failed.isError, true);
+  const failedPayload = JSON.parse((failed.content as Array<{ text: string }>)[0].text) as {
+    code: string; details: { audit?: { passed?: boolean } };
+  };
+  assert.equal(failedPayload.code, 'CRAFT_GATE_FAILED');
+  assert.equal(failedPayload.details.audit?.passed, false);
+  assert.equal((await CharacterWorkspace.open(root)).revision, 3);
+  assert.deepEqual((await CharacterWorkspace.open(root)).readBundle(), before);
+});
+
+test('pxs_audit_craft and pxs_validate craft enforce gates and return audits', async (t) => {
+  const goodRoot = await makeWorkspace(t, conceptBundle(48));
+  const audit = await toolResult('pxs_audit_craft', { workspace: goodRoot, strict: true }) as {
+    schema: string; passed: boolean; actions: Record<string, { passed: boolean }>;
+  };
+  assert.equal(audit.schema, 'pxs-gen/craft-bundle-audit/1');
+  assert.equal(audit.passed, true);
+  assert.equal(audit.actions.idle.passed, true);
+
+  const goodValidation = await toolResult('pxs_validate', { workspace: goodRoot, strict: true, craft: true }) as {
+    ok: boolean; craft?: { passed: boolean };
+  };
+  assert.equal(goodValidation.ok, true);
+  assert.equal(goodValidation.craft?.passed, true);
+  assert.equal((await CharacterWorkspace.open(goodRoot)).revision, 1);
+
+  const badRoot = await makeWorkspace(t, fixtureBundle());
+  const failed = await call('pxs_audit_craft', { workspace: badRoot });
+  assert.equal(failed.isError, true);
+  const failedPayload = JSON.parse((failed.content as Array<{ text: string }>)[0].text) as {
+    code: string; details: { audit?: { passed?: boolean } };
+  };
+  assert.equal(failedPayload.code, 'CRAFT_GATE_FAILED');
+  assert.equal(failedPayload.details.audit?.passed, false);
+
+  const badValidation = await toolResult('pxs_validate', { workspace: badRoot, craft: true }) as {
+    ok: boolean; craft?: { passed: boolean };
+  };
+  assert.equal(badValidation.ok, false);
+  assert.equal(badValidation.craft?.passed, false);
 });
 
 test('importing the MCP library entry does not attach stdin listeners', () => {

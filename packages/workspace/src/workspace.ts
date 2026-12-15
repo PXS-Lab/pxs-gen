@@ -3,13 +3,14 @@ import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 
 import { canonicalStringify } from '@pxs-gen/protocol';
-import type { CharacterBundle, ClipSpec, PartAsset, RGBA } from '@pxs-gen/protocol';
+import type { CharacterBundle, ClipSpec, PartAsset, Pxs2DSymbolDef, RGBA } from '@pxs-gen/protocol';
 import { validateBehaviorTree } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
+import { auditBundleCraft, type BundleCraftAudit, type CraftThresholds, type ImportReport } from '@pxs-gen/craft';
 
 import { renderWorkspacePreview } from './preview.ts';
 import type { PreviewOptions, PreviewResult } from './manifest.ts';
-import { applyWorkspaceOperation, type RegionPatch, type TimeOffsetWarning, type WorkspaceOperation, type ClipFrameOp } from './patch.ts';
+import { applyWorkspaceOperation, type ConceptImportOptions, type RegionPatch, type TimeOffsetWarning, type WorkspaceOperation, type ClipFrameOp } from './patch.ts';
 import { commitFiles, describeChanges, pathExists, readRevision, recoverCommit, WorkspaceError, type CommitPhase, type ContentChange, type FileChange, type MutateOptions } from './transaction.ts';
 import { validateWorkspaceBundle, type WorkspaceValidation } from './validate.ts';
 
@@ -28,6 +29,19 @@ export interface DryRunResult<T> {
   warnings: TimeOffsetWarning[];
   result: T;
 }
+
+export interface ExactPngImportResult {
+  width: number;
+  height: number;
+  grid: string[];
+}
+
+export interface ConceptPngImportResult extends ExactPngImportResult {
+  symbols: Record<string, Pxs2DSymbolDef>;
+  report: ImportReport;
+}
+
+export type PngImportResult = ExactPngImportResult | ConceptPngImportResult;
 
 export interface CheckpointMeta {
   id: string;
@@ -191,14 +205,28 @@ export class CharacterWorkspace {
     return bundleFromFiles(files);
   }
 
-  validate(options: { strict?: boolean } = {}): WorkspaceValidation {
+  auditCraft(options: { thresholds?: Partial<CraftThresholds>; actions?: string[] } = {}): BundleCraftAudit {
     const bundle = this.readBundle();
-    const result = validateWorkspaceBundle(bundle, options);
+    return auditBundleCraft(
+      bundle,
+      options.thresholds,
+      options.actions === undefined ? undefined : { actions: options.actions },
+    );
+  }
+
+  validate(options: { strict?: boolean; craft?: boolean } = {}): WorkspaceValidation & { craft?: BundleCraftAudit } {
+    const bundle = this.readBundle();
+    const result: WorkspaceValidation & { craft?: BundleCraftAudit } = validateWorkspaceBundle(bundle, options);
     const tree = this.tree;
     if (tree !== null) {
       const checked = validateBehaviorTree(tree, bundle, { mode: options.strict === true ? 'strict' : 'lenient' });
       result.issues.push(...checked.issues);
       result.ok = !result.issues.some((issue) => issue.severity === 'error');
+    }
+    if (options.craft === true) {
+      const craft = auditBundleCraft(bundle);
+      result.craft = craft;
+      if (!craft.passed) result.ok = false;
     }
     return result;
   }
@@ -281,9 +309,27 @@ export class CharacterWorkspace {
   importPng(
     partId: string,
     bytes: Uint8Array,
-    options: MutateOptions & { symbols?: Record<string, RGBA> } = {},
-  ): Promise<MutationResult<{ width: number; height: number; grid: string[] }> | DryRunResult<{ width: number; height: number; grid: string[] }>> {
-    return this.mutate({ kind: 'import_png', partId, bytes, symbols: options.symbols }, options);
+    options: MutateOptions & { mode: 'concept'; concept: ConceptImportOptions; symbols?: Record<string, RGBA> },
+  ): Promise<MutationResult<ConceptPngImportResult> | DryRunResult<ConceptPngImportResult>>;
+  importPng(
+    partId: string,
+    bytes: Uint8Array,
+    options?: MutateOptions & { symbols?: Record<string, RGBA>; mode?: 'exact'; concept?: never },
+  ): Promise<MutationResult<ExactPngImportResult> | DryRunResult<ExactPngImportResult>>;
+  importPng(
+    partId: string,
+    bytes: Uint8Array,
+    options?: MutateOptions & { symbols?: Record<string, RGBA>; mode?: 'exact' | 'concept'; concept?: ConceptImportOptions },
+  ): Promise<MutationResult<PngImportResult> | DryRunResult<PngImportResult>>;
+  importPng(
+    partId: string,
+    bytes: Uint8Array,
+    options: MutateOptions & { symbols?: Record<string, RGBA>; mode?: 'exact' | 'concept'; concept?: ConceptImportOptions } = {},
+  ): Promise<MutationResult<PngImportResult> | DryRunResult<PngImportResult>> {
+    return this.mutate(
+      { kind: 'import_png', partId, bytes, symbols: options.symbols, mode: options.mode, concept: options.concept },
+      options,
+    );
   }
 
   setTree(tree: BehaviorTreeSpec, options: MutateOptions = {}): Promise<MutationResult<BehaviorTreeSpec> | DryRunResult<BehaviorTreeSpec>> {
@@ -358,7 +404,7 @@ export { decodeGridFromPng, decodePng, encodePng } from './png.ts';
 export { validateWorkspaceBundle } from './validate.ts';
 export type { WorkspaceIssue, WorkspaceValidation } from './validate.ts';
 export type { PreviewOptions, PreviewResult, Rect, SpatialManifest } from './manifest.ts';
-export type { ClipFrameOp, RegionPatch, TimeOffsetWarning, WorkspaceOperation } from './patch.ts';
+export type { ClipFrameOp, ConceptImportOptions, RegionPatch, TimeOffsetWarning, WorkspaceOperation } from './patch.ts';
 export { WorkspaceError } from './transaction.ts';
 export type { CommitPhase, FileChange, MutateOptions, WorkspaceErrorCode } from './transaction.ts';
 export { readBakedBuild, writeBuild } from './build.ts';
