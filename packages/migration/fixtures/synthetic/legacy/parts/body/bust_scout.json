@@ -1,0 +1,8 @@
+{
+  "id": "bust_scout",
+  "name": "Synthetic Scout Bust",
+  "category": "body_bust",
+  "role": "body",
+  "anchor": { "x": 0, "y": 1 },
+  "grid": ["3"]
+}

@@ -1,0 +1,13 @@
+{
+  "format": "pxs",
+  "version": 2,
+  "kind": "prop",
+  "matter": {
+    "bySlot": {
+      "wood": "synthetic_oak",
+      "hair": "synthetic_oak",
+      "metal": "synthetic_iron"
+    },
+    "note": ["opaque", 2, true]
+  }
+}

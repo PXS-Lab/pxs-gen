@@ -1,0 +1,8 @@
+{
+  "id": "pal_sticker",
+  "name": "Synthetic Sticker Palette",
+  "ink": [8, 8, 12, 255],
+  "slots": {
+    "skin": { "dark": [180, 120, 110, 255], "mid": [220, 170, 150, 255], "light": [250, 215, 195, 255] }
+  }
+}

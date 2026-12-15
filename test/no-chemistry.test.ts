@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const PACKAGE_NAMES = ['protocol', 'pixel'] as const; // Layer 2 appends 'migration'.
+const PACKAGE_NAMES = ['protocol', 'pixel', 'migration'] as const;
 
 function forbiddenReason(target: string): string | null {
   if (target.startsWith('@pixel-engine/')) return 'legacy @pixel-engine specifier';
@@ -82,10 +82,12 @@ registerHooks({
 // Dynamic imports are required so the resolve hook records the package graph.
 const protocol = await import('@pxs-gen/protocol');
 const pixel = await import('@pxs-gen/pixel');
+const migration = await import('@pxs-gen/migration');
 console.log(JSON.stringify({
   loaded: [
     typeof protocol.validateBundle,
     typeof pixel.compilePixelCharacter,
+    typeof migration.migrateLegacyCharacter,
   ],
   resolutions,
 }));
@@ -118,7 +120,7 @@ test('importing all package entries resolves zero forbidden URLs', () => {
     loaded: string[];
     resolutions: Array<{ specifier: string; url: string }>;
   };
-  assert.deepEqual(result.loaded, ['function', 'function']);
+  assert.deepEqual(result.loaded, ['function', 'function', 'function']);
 
   const resolvedSpecifiers = result.resolutions.map((entry) => entry.specifier);
   for (const name of PACKAGE_NAMES) {
