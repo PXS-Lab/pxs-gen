@@ -139,6 +139,28 @@ test('BakedCharacterBank returns compiled frames and timelines for every action,
   }
 });
 
+test('bakeCharacter deeply freezes shallow-frozen bundles', () => {
+  const source = hashBundle();
+  Object.freeze(source);
+  const baked = bakeCharacter(source, [{}]);
+  assert.ok(Object.isFrozen(baked.bundle.parts));
+  assert.ok(Object.isFrozen(baked.bundle.parts.torso));
+  assert.ok(Object.isFrozen(baked.bundle.parts.torso.representations['pxs-2d']));
+  assert.ok(Object.isFrozen(baked.bundle.palette));
+  assert.ok(Object.isFrozen(baked.bundle.palette.slots));
+  assert.ok(Object.isFrozen(baked.bundle.actions));
+  assert.ok(Object.isFrozen(baked.bundle.actions.greet));
+  assert.throws(() => {
+    baked.bundle.parts.torso.name = 'mutated';
+  }, TypeError);
+  assert.throws(() => {
+    baked.bundle.palette.slots.armor.baseColor[0] = 0;
+  }, TypeError);
+  assert.throws(() => {
+    baked.bundle.actions.greet.priority = 99;
+  }, TypeError);
+});
+
 test('BakedCharacterBank defaults an omitted variant to {}', () => {
   const bank = new BakedCharacterBank(SLICE_C_BAKED);
   assert.deepEqual(bank.getFrame('greet', 0), bank.getFrame('greet', 0, {}));
