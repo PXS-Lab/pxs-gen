@@ -67,9 +67,9 @@ function assertCode(mutate: (bundle: Json) => void, code: string): void {
   assert.ok(codes(result).includes(code), `expected ${code}, got ${JSON.stringify(codes(result))}`);
 }
 
-test('schema version and coordinate contract are frozen draft values', () => {
+test('schema version and coordinate contract are frozen stable values', () => {
   assert.equal(SCHEMA_VERSION, 'pxs-gen/1.0');
-  assert.equal(SCHEMA_STATUS, 'draft');
+  assert.equal(SCHEMA_STATUS, 'stable');
   assert.deepEqual({ ...CANONICAL_COORDINATE_CONTRACT }, {
     handedness: 'right',
     up: '+y',
@@ -775,6 +775,36 @@ test('built-in shape validators reject malformed payloads', () => {
   );
   assert.ok(
     validateExtensions({ id: 'palette', extensions: { 'pxs.pbr': { defaultShading: ['pbr'] } } }, 'palette').length > 0,
+  );
+  for (const slotParams of [
+    'bad',
+    { armor: 'bad' },
+    { armor: { roughness: Number.NaN } },
+    { armor: { roughness: '0.5' } },
+    { armor: { metallic: Number.POSITIVE_INFINITY } },
+    { armor: { emissive: [0, 0, 0] } },
+    { armor: { emissive: 'bad' } },
+  ]) {
+    const issues = validateExtensions(
+      { id: 'palette', extensions: { 'pxs.pbr': { slotParams } } },
+      'palette',
+    );
+    assert.ok(
+      issues.some((issue) => issue.code === 'EXT_SHAPE'),
+      `expected EXT_SHAPE for slotParams ${JSON.stringify(slotParams)}`,
+    );
+  }
+  assert.deepEqual(
+    validateExtensions(
+      {
+        id: 'palette',
+        extensions: {
+          'pxs.pbr': { slotParams: { armor: { roughness: 0.5, metallic: 0.1, emissive: [10, 20, 30, 0] }, skin: {} } },
+        },
+      },
+      'palette',
+    ),
+    [],
   );
   assert.ok(
     validateExtensions(

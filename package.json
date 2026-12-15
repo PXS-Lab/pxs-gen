@@ -13,7 +13,8 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.ts packages/*/test/*.test.ts",
-    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json"
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json",
+    "freeze-report": "npm run freeze-report --workspace @pxs-gen/voxel-fixture"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

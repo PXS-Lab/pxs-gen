@@ -61,6 +61,7 @@ export interface RigArchetype {
   id: string;
   referenceHeight: number;
   facing: FacingSpec;
+  /** Scales socket `translate` displacements only; defaults to 1 and is independent of `referenceHeight`. */
   motionScale?: number;
   sockets: Record<string, RigSocketDef>;
   slots: Record<string, RigSlotDef>;
