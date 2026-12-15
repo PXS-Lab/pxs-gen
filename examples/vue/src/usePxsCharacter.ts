@@ -1,4 +1,4 @@
-import { isRef, onBeforeUnmount, onMounted, ref, toValue, watch } from 'vue';
+import { isRef, onBeforeUnmount, onMounted, ref, toRaw, toValue, watch } from 'vue';
 import type { MaybeRefOrGetter, Ref } from 'vue';
 import { LiveCharacterBank } from 'pxs-gen/pixel';
 import type { CharacterBundle } from 'pxs-gen/protocol';
@@ -30,7 +30,7 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): { canvasRef: R
   function mountController(): void {
     const canvas = canvasRef.value;
     if (!canvas) return;
-    const activeBundle = toValue(bundle);
+    const activeBundle = toRaw(toValue(bundle));
     const activeRuntime = new Runtime({ bundle: activeBundle, seed: 0, fixedDtMs: 16 });
     const bank = new LiveCharacterBank(activeBundle, { maxEntries: 1 });
     const context = canvas.getContext('2d');

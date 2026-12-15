@@ -28,7 +28,7 @@ Object.defineProperty(globalThis, 'getComputedStyle', {
   writable: true,
 });
 
-const { createApp, defineComponent, h, nextTick, ref } = await import('vue');
+const { createApp, defineComponent, h, isReactive, nextTick, reactive, ref } = await import('vue');
 const { usePxsCharacter } = await import('../src/usePxsCharacter.ts');
 
 const BUNDLE = {
@@ -417,6 +417,37 @@ test('Vue hook applies latest callbacks without recreating the controller', asyn
   assert.equal(scheduler.pending.size, 0);
   assert.deepEqual(secondEvents, ['clear', 'clear'], 'latest callbacks observe teardown');
   assert.equal(firstEvents.length, firstEventsAfterMount, 'stale callbacks are not invoked after replacement');
+});
+
+test('Vue hook mounts with a reactive bundle proxy', () => {
+  installGetContext('ctx');
+  const container = createContainer();
+  const scheduler = new RecordingScheduler();
+  const reactiveBundle = reactive(BUNDLE);
+  assert.equal(isReactive(reactiveBundle), true);
+  const mounted: { runtime: Runtime | null } = { runtime: null };
+  const Harness = defineComponent({
+    setup() {
+      const { canvasRef } = usePxsCharacter({
+        bundle: reactiveBundle,
+        action: 'idle',
+        scheduler,
+        onRuntime: (value) => {
+          mounted.runtime = value;
+        },
+      });
+      return () => h('canvas', { ref: canvasRef });
+    },
+  });
+  const app = createApp(Harness);
+  app.mount(container);
+
+  assert.ok(mounted.runtime, 'controller runtime mounted with reactive bundle');
+  assert.equal(scheduler.pending.size, 1);
+  assert.equal(mounted.runtime.snapshot().pendingIntents, 1);
+
+  app.unmount();
+  assert.equal(scheduler.pending.size, 0);
 });
 
 test('Vue invalid action rejects setup and leaves no running controller or pending frame', async () => {
