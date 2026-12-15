@@ -1,0 +1,55 @@
+{
+  "id": "arms",
+  "name": "Starter arms",
+  "slot": "arms",
+  "representations": {
+    "pxs-2d": {
+      "anchor": [5, 5],
+      "noOutline": true,
+      "symbols": {
+        "t": { "kind": "color", "slot": "tunic" },
+        "s": { "kind": "color", "slot": "skin" }
+      },
+      "grid": [
+        "...s..s...",
+        ".tttttttt.",
+        ".tttttttt.",
+        ".tttttttt.",
+        "..t....t..",
+        "..s....s.."
+      ],
+      "variants": {
+        "walk_a": {
+          "grid": [
+            "...s..s...",
+            ".tttttttt.",
+            ".tttttttt.",
+            ".tttttttt.",
+            "..t....t..",
+            ".s......s."
+          ]
+        },
+        "walk_b": {
+          "grid": [
+            "...s..s...",
+            ".tttttttt.",
+            ".tttttttt.",
+            ".tttttttt.",
+            "...t....t.",
+            "..s....s.."
+          ]
+        },
+        "strike": {
+          "grid": [
+            "...s..s...",
+            ".tttttttt.",
+            ".tttttttt.",
+            "tttttttttt",
+            "..t....t..",
+            "..s....s.."
+          ]
+        }
+      }
+    }
+  }
+}
