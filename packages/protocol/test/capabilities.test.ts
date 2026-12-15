@@ -137,6 +137,25 @@ test('strict mode rejects unknown extension vocabulary, lenient mode keeps it', 
   assert.ok(codes(strict).includes('unknown_preserved'));
 });
 
+test('pxs.pbr slotParams shape failures report EXT_SHAPE and invalidate the required extension', () => {
+  const bundle = baseBundle();
+  bundle.palette.extensions['pxs.pbr'] = {
+    defaultShading: 'pbr',
+    slotParams: { armor: { roughness: Number.NaN, emissive: 'bad' } },
+  };
+  const result = validateCapabilities(bundle as CharacterBundle, 'vox-3d', style('pbr'), 'strict');
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.issues.some((issue) => issue.code === 'EXT_SHAPE' && issue.path === 'pxs.pbr.slotParams.armor.roughness'),
+    JSON.stringify(result.issues),
+  );
+  assert.ok(
+    result.issues.some((issue) => issue.code === 'EXT_SHAPE' && issue.path === 'pxs.pbr.slotParams.armor.emissive'),
+    JSON.stringify(result.issues),
+  );
+  assert.ok(result.issues.some((issue) => issue.code === 'CAP_MISSING_EXTENSION'));
+});
+
 test('a supported cross-media bundle passes with no issues', () => {
   const result = check(() => {}, 'classic_ink', 'strict');
   assert.deepEqual(result.issues, []);

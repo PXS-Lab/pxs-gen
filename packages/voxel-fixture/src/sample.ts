@@ -56,9 +56,15 @@ function assertVoxelBundle(bundle: CharacterBundle): void {
   }
 }
 
-function visibleAtPose(part: PartAsset, pose: string, actionTags: readonly string[]): boolean {
+function visibleAtPose(
+  part: PartAsset,
+  pose: string,
+  actionTags: readonly string[],
+  hideEquipment: boolean,
+): boolean {
   const predicate = part.visibility;
   if (!predicate) return true;
+  if (predicate.hideWhenEquipmentHidden === true && hideEquipment) return false;
   if (
     predicate.whenActionTags &&
     predicate.whenActionTags.length > 0 &&
@@ -96,7 +102,7 @@ export function sampleVoxelCharacter(
   bundle: CharacterBundle,
   actionId: string,
   elapsedMs: number,
-  options: { facing?: DirectionId } = {},
+  options: { facing?: DirectionId; hideEquipment?: boolean } = {},
 ): VoxelSample {
   assertVoxelBundle(bundle);
   const state = sampleClipState(bundle, actionId, elapsedMs, options.facing);
@@ -104,18 +110,24 @@ export function sampleVoxelCharacter(
   const pbr = bundle.palette.extensions?.['pxs.pbr'] as PxsPbr3DExtension | undefined;
   const rig3d = bundle.rig.extensions?.['pxs.rig3d'] as PxsRig3DExtension | undefined;
   const sortOrder = rig3d?.transparentSortOrder ?? [];
+  const hideEquipment = options.hideEquipment === true;
 
-  const equipped = new Map(Object.entries(bundle.equipment));
+  const equipped = new Map<string, string>();
+  for (const [slot, partId] of Object.entries(bundle.equipment)) {
+    if (hideEquipment && bundle.rig.slots[slot]?.group !== 'body') continue;
+    equipped.set(slot, partId);
+  }
   const hiddenSlots = new Set<string>();
   for (const partId of equipped.values()) {
     for (const hidden of bundle.parts[partId]?.hidesSlots ?? []) hiddenSlots.add(hidden);
   }
 
-  const draws: Array<{ slot: string; part: PartAsset }> = [];
+  const draws: Array<{ slot: string; part: PartAsset; pose: string }> = [];
   const poseCache = new Map<string, string>();
   for (const slot of Object.keys(bundle.rig.slots).sort()) {
-    if (hiddenSlots.has(slot)) continue;
     const slotDef = bundle.rig.slots[slot];
+    if (hideEquipment && slotDef.group !== 'body') continue;
+    if (hiddenSlots.has(slot)) continue;
     const transform = state.sockets[slotDef.socket];
     if (!transform || transform.hidden) continue;
     const override = transform.partOverride;
@@ -125,9 +137,9 @@ export function sampleVoxelCharacter(
     const part = bundle.parts[partId];
     if (!part) continue;
     const pose = socketPose(bundle, state, slotDef.socket, poseCache);
-    if (!visibleAtPose(part, pose, actionTags)) continue;
+    if (!visibleAtPose(part, pose, actionTags, hideEquipment)) continue;
     if (!part.representations['vox-3d']) continue;
-    draws.push({ slot, part });
+    draws.push({ slot, part, pose });
   }
 
   const rank = (partId: string): number => {
@@ -142,16 +154,20 @@ export function sampleVoxelCharacter(
     return left.slot < right.slot ? -1 : left.slot > right.slot ? 1 : 0;
   });
 
-  const cellColor = new Map<string, RGBA>();
-  for (const draw of draws) {
-    const slotDef = bundle.rig.slots[draw.slot];
+  const plans = draws.map((draw) => {
     const payload = draw.part.representations['vox-3d'] as Vox3DPayload;
-    const pose = socketPose(bundle, state, slotDef.socket, poseCache);
-    const variant = pose === 'default' ? undefined : payload.variants?.[pose];
+    const variant = draw.pose === 'default' ? undefined : payload.variants?.[draw.pose];
     const entries = variant?.voxels ?? payload.voxels ?? [];
     const pivot = variant?.pivot ?? payload.pivot ?? [0, 0, 0];
     const voxelSize = variant?.voxelSize ?? payload.voxelSize ?? 1;
     if (!(voxelSize > 0)) throw new Error(`voxel sample refused: invalid voxelSize on part "${draw.part.id}"`);
+    return { draw, entries, pivot, voxelSize };
+  });
+  const canonicalVoxelSize = plans.length === 0 ? 1 : plans.reduce((min, plan) => Math.min(min, plan.voxelSize), Number.POSITIVE_INFINITY);
+
+  const cellColor = new Map<string, RGBA>();
+  for (const { draw, entries, pivot, voxelSize } of plans) {
+    const slotDef = bundle.rig.slots[draw.slot];
     const world = socketTransform(bundle, state, slotDef.socket);
     for (const [vx, vy, vz, material] of entries) {
       const local: Vec3 = [
@@ -166,9 +182,9 @@ export function sampleVoxelCharacter(
         rotated[2] + world.translation[2],
       ];
       const cell: Vec3 = [
-        Math.round(point[0] / voxelSize),
-        Math.round(point[1] / voxelSize),
-        Math.round(point[2] / voxelSize),
+        Math.round(point[0] / canonicalVoxelSize),
+        Math.round(point[1] / canonicalVoxelSize),
+        Math.round(point[2] / canonicalVoxelSize),
       ];
       cellColor.set(`${cell[0]},${cell[1]},${cell[2]}`, shadedColor(bundle, draw.part, material, pbr));
     }

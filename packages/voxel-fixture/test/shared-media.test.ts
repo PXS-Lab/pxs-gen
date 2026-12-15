@@ -79,6 +79,67 @@ test('shared bundle hash is unchanged across Pixel and Voxel and states match sa
   assert.equal(afterVoxel, before);
 });
 
+test('hideEquipment skips gear slots and hideWhenEquipmentHidden parts like Pixel', () => {
+  const baseVisible = sampleVoxelCharacter(SHARED_BUNDLE, 'greet', 0);
+  const baseHidden = sampleVoxelCharacter(SHARED_BUNDLE, 'greet', 0, { hideEquipment: true });
+  assert.ok(
+    baseVisible.voxels.some(([x, y, z]) => x === 1 && y === 3 && z === 0),
+    'gear arm contributes a voxel when equipment is visible',
+  );
+  assert.ok(
+    !baseHidden.voxels.some(([x, y, z]) => x === 1 && y === 3 && z === 0),
+    'gear arm is omitted while body-group body and head remain',
+  );
+  assert.ok(colorsOf(baseHidden.voxels).some(([r, g, b]) => r === 80 && g === 120 && b === 200));
+
+  const bundle = cloneShared();
+  bundle.parts.body.visibility = { hideWhenEquipmentHidden: true };
+  const visible = sampleVoxelCharacter(bundle as CharacterBundle, 'greet', 0);
+  assert.ok(
+    colorsOf(visible.voxels).some(([r, g, b]) => r === 80 && g === 120 && b === 200),
+    'body is visible when equipment is not hidden',
+  );
+  const hidden = sampleVoxelCharacter(bundle as CharacterBundle, 'greet', 0, { hideEquipment: true });
+  assert.deepEqual(colorsOf(hidden.voxels), [[200, 150, 130, 255]]);
+  const pixel = compilePixelCharacter(bundle as CharacterBundle, { hideEquipment: true });
+  assert.deepEqual(pixel.frames.greet![0]!.state, hidden.state);
+});
+
+test('mixed per-part voxelSize quantizes onto one canonical grid and dedupes', () => {
+  const mixed = (order: string[]): any => {
+    const bundle = sortBundle(order);
+    bundle.parts.body.representations['vox-3d'] = {
+      pivot: [0, 0, 0],
+      voxelSize: 0.5,
+      voxels: [[1, 0, 0, 'armor']],
+    };
+    bundle.parts.arm.representations['vox-3d'] = {
+      pivot: [0, 0, 0],
+      voxelSize: 0.25,
+      voxels: [[2, 0, 0, 'skin']],
+    };
+    return bundle;
+  };
+  const armWins = sampleVoxelCharacter(mixed(['body', 'arm']) as CharacterBundle, 'greet', 0);
+  assert.deepEqual(armWins.voxels.map(([x, y, z]) => [x, y, z]), [[2, 0, 0]]);
+  assert.deepEqual(colorsOf(armWins.voxels), [[200, 150, 130, 255]]);
+  const bodyWins = sampleVoxelCharacter(mixed(['arm', 'body']) as CharacterBundle, 'greet', 0);
+  assert.deepEqual(bodyWins.voxels.map(([x, y, z]) => [x, y, z]), [[2, 0, 0]]);
+  assert.deepEqual(colorsOf(bodyWins.voxels), [[80, 120, 200, 255]]);
+});
+
+test('sampleVoxelCharacter refuses malformed pxs.pbr slotParams instead of emitting poisoned colors', () => {
+  const bundle = cloneShared();
+  bundle.palette.extensions['pxs.pbr'] = {
+    defaultShading: 'pbr',
+    slotParams: { armor: { emissive: 'bad' } },
+  };
+  assert.throws(
+    () => sampleVoxelCharacter(bundle as CharacterBundle, 'greet', 0),
+    /EXT_SHAPE/,
+  );
+});
+
 test('sampleVoxelCharacter forwards options.facing to clip resolution', () => {
   const bundle = cloneShared();
   bundle.clips.greet.facingClips = {

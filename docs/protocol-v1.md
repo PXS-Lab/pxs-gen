@@ -106,7 +106,8 @@ a namespace as `valid_builtin`, `valid_registered` or `unknown_preserved`, and
   `pixelsPerUnit`), ordered `batches` (`RenderBatch2DDef`), optional `facingMirrors`.
 - `pxs.shading2d` (palette): optional `ink`, `defaultOutlineStyle` and `slotRamps`.
 - `pxs.pbr` (palette): optional `defaultShading` (`flat` or `pbr`), `silhouetteOutline`
-  and per-slot `slotParams` (`roughness`, `metallic`, `emissive`).
+  and per-slot `slotParams` (`roughness` and `metallic` are finite numbers; `emissive`
+  is an RGBA tuple).
 - `pxs.rig3d` (rig): optional `transparentSortOrder`.
 - `pxs.matter`: opaque JSON passthrough; core never reads or executes it.
 
@@ -120,8 +121,9 @@ Backend geometry lives in opaque `representations` entries:
   `variants`; grids must be strictly rectangular (`GRID_RECT`).
 - `vox-3d`: `pivot`, `voxelSize`, sparse `voxels` (`[x, y, z, materialSlot]`) and
   optional `variants`. The headless sampler composes parent-local rigid socket transforms
-  with intrinsic XYZ Euler rotation, inherits poses on `inheritPose`, quantizes Rig-Local
-  positions with `round(p / voxelSize)`, resolves cell winners by
+  with intrinsic XYZ Euler rotation, inherits poses on `inheritPose`, expands local voxel
+  entries with each part's `voxelSize`, quantizes all Rig-Local positions onto one canonical
+  sample grid whose cell size is the smallest `voxelSize` across sampled parts, resolves cell winners by
   `transparentSortOrder` (later wins, unlisted parts by id), and applies PBR emissive only
   under `defaultShading: 'pbr'`. `silhouetteOutline` is renderer scope and ignored.
 

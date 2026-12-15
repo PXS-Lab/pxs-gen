@@ -256,6 +256,29 @@ const BUILTIN_VALIDATORS: Record<string, ExtensionValidator> = {
     if (record.silhouetteOutline !== undefined && typeof record.silhouetteOutline !== 'boolean') {
       issues.push(shapeIssue(ctx.namespace, 'silhouetteOutline', 'silhouetteOutline must be a boolean'));
     }
+    if (record.slotParams !== undefined) {
+      const slotParams = asObject(record.slotParams);
+      if (!slotParams) {
+        issues.push(shapeIssue(ctx.namespace, 'slotParams', 'slotParams must be an object'));
+      } else {
+        for (const [slot, rawParams] of Object.entries(slotParams)) {
+          const params = asObject(rawParams);
+          if (!params) {
+            issues.push(shapeIssue(ctx.namespace, `slotParams.${slot}`, 'slotParams entry must be an object'));
+            continue;
+          }
+          for (const field of ['roughness', 'metallic'] as const) {
+            const value = params[field];
+            if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
+              issues.push(shapeIssue(ctx.namespace, `slotParams.${slot}.${field}`, `${field} must be a finite number`));
+            }
+          }
+          if (params.emissive !== undefined && !isRGBA(params.emissive)) {
+            issues.push(shapeIssue(ctx.namespace, `slotParams.${slot}.emissive`, 'emissive must be an RGBA tuple'));
+          }
+        }
+      }
+    }
     return issues;
   },
   'pxs.rig3d': (payload, ctx) => {
