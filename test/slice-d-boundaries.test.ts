@@ -9,12 +9,12 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CORE = ['protocol', 'pixel', 'runtime', 'render-canvas2d'];
 const TOOL_PACKAGES = ['cli', 'mcp', 'workspace', 'viewer'];
 
-function sourceFiles(dir: string): string[] {
+function sourceFiles(dir: string, extensions: readonly string[] = ['.ts']): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...sourceFiles(full));
-    else if (entry.name.endsWith('.ts')) out.push(full);
+    if (entry.isDirectory()) out.push(...sourceFiles(full, extensions));
+    else if (extensions.some((extension) => entry.name.endsWith(extension))) out.push(full);
   }
   return out.sort();
 }
@@ -74,8 +74,12 @@ test('tool packages contain no browser framework, renderer or legacy editor iden
   for (const name of TOOL_PACKAGES) {
     const dir = join(REPO_ROOT, 'packages', name);
     if (!existsSync(dir)) continue;
-    const files = sourceFiles(dir);
-    assert.ok(files.length > 0, `tool package ${name} scanned no source files`);
+    const assetsDir = join(dir, 'assets');
+    const files = [
+      ...sourceFiles(join(dir, 'src')),
+      ...(existsSync(assetsDir) ? sourceFiles(assetsDir, ['.js', '.html', '.css']) : []),
+    ];
+    assert.ok(files.length > 0, `tool package ${name} scanned no production source files`);
     for (const file of files) {
       const source = readFileSync(file, 'utf8');
       const match = forbidden.exec(source);
