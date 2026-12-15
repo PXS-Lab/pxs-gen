@@ -133,6 +133,8 @@ test('case 4: parsed cross-package imports obey optional isolation and reject fo
   for (const pkg of OPTIONAL) {
     for (const specifier of inMemorySpecifiers.get(pkg) ?? []) assert.ok(forbiddenImportReason(pkg, specifier), `${pkg} must reject ${specifier}`);
   }
+  const matterFiles = sourceFiles(join(REPO_ROOT, 'packages', 'matter', 'src'));
+  assert.ok(matterFiles.length > 0, 'matter cross-import scan is non-vacuous');
   for (const pkg of OPTIONAL) {
     const dir = join(REPO_ROOT, 'packages', pkg, 'src');
   if (!existsSync(dir)) continue;

@@ -8,9 +8,11 @@ import type { ValidationResult } from '../src/validate.ts';
 import {
   BUILTIN_EXTENSION_NAMESPACES,
   registerExtensionValidator,
+  validateExtensionNamespace,
   validateExtensions,
   verdictOf,
 } from '../src/extensions.ts';
+import type { ExtensionValidator } from '../src/extensions.ts';
 
 type Json = Record<string, any>;
 
@@ -860,4 +862,57 @@ test('built-in shape validators reject malformed payloads', () => {
       `batch ${JSON.stringify(batches)} is rejected`,
     );
   }
+});
+
+test('pxs.matter default validator is opaque passthrough for non-objects', () => {
+  const validation = validateExtensionNamespace(
+    { id: 'part', extensions: { 'pxs.matter': 42 } },
+    'part',
+    'pxs.matter',
+  );
+  assert.deepEqual(validation, { issues: [], valid: true });
+});
+
+test('replace option swaps the pxs.matter validator and keeps verdictOf unchanged', () => {
+  const synthetic: ExtensionValidator = (payload) =>
+    payload && typeof payload === 'object'
+      ? []
+      : [{ code: 'EXT_SHAPE', severity: 'error', path: 'pxs.matter', message: 'synthetic' }];
+  const host = { id: 'part', extensions: { 'pxs.matter': 'not-an-object' } };
+  assert.deepEqual(validateExtensionNamespace(host, 'part', 'pxs.matter').issues, []);
+
+  registerExtensionValidator('pxs.matter', synthetic, { replace: true });
+  const replaced = validateExtensionNamespace(host, 'part', 'pxs.matter');
+  assert.deepEqual(replaced.issues, [
+    { code: 'EXT_SHAPE', severity: 'error', path: 'pxs.matter', message: 'synthetic' },
+  ]);
+  assert.equal(replaced.valid, false);
+  assert.equal(validateExtensions(host, 'part').length, 1);
+  assert.equal(verdictOf('pxs.matter'), 'valid_builtin');
+
+  const replacedAgain: ExtensionValidator = () => [];
+  registerExtensionValidator('pxs.matter', replacedAgain, { replace: true });
+  assert.deepEqual(validateExtensionNamespace(host, 'part', 'pxs.matter'), { issues: [], valid: true });
+  assert.equal(verdictOf('pxs.matter'), 'valid_builtin');
+});
+
+test('registerExtensionValidator without replace still rejects duplicates', () => {
+  registerExtensionValidator('pxs.test-synthetic', () => []);
+  assert.throws(
+    () => registerExtensionValidator('pxs.test-synthetic', () => []),
+    { message: 'duplicate extension validator for namespace "pxs.test-synthetic"' },
+  );
+  assert.throws(
+    () => registerExtensionValidator('pxs.test-synthetic', () => [], { replace: false }),
+    { message: 'duplicate extension validator for namespace "pxs.test-synthetic"' },
+  );
+});
+
+test('replace option registers an unknown namespace and still enforces ID_RE', () => {
+  registerExtensionValidator('pxs.test-synthetic-replace', () => [], { replace: true });
+  assert.equal(verdictOf('pxs.test-synthetic-replace'), 'valid_registered');
+  assert.throws(
+    () => registerExtensionValidator('Bad Namespace', () => [], { replace: true }),
+    /does not match/,
+  );
 });

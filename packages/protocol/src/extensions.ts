@@ -297,9 +297,19 @@ const BUILTIN_VALIDATORS: Record<string, ExtensionValidator> = {
 
 const validators = new Map<string, ExtensionValidator>(Object.entries(BUILTIN_VALIDATORS));
 
-export function registerExtensionValidator(namespace: string, validator: ExtensionValidator): void {
+export interface RegisterExtensionValidatorOptions {
+  replace?: boolean;
+}
+
+export function registerExtensionValidator(
+  namespace: string,
+  validator: ExtensionValidator,
+  options?: RegisterExtensionValidatorOptions,
+): void {
   if (!ID_RE.test(namespace)) throw new Error(`extension namespace "${namespace}" does not match ${String(ID_RE)}`);
-  if (validators.has(namespace)) throw new Error(`duplicate extension validator for namespace "${namespace}"`);
+  if (!options?.replace && validators.has(namespace)) {
+    throw new Error(`duplicate extension validator for namespace "${namespace}"`);
+  }
   validators.set(namespace, validator);
 }
 

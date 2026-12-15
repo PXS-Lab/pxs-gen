@@ -8,14 +8,32 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PACKAGE_NAMES = ['protocol', 'pixel', 'migration', 'runtime', 'render-canvas2d'] as const;
 
+const FORBIDDEN_SPECIFIERS: Record<string, true> = {
+  '@pxs-gen/matter': true,
+  '@pxs-gen/voxel': true,
+  '@pxs-gen/voxel-fixture': true,
+  '@pxs-gen/render-pixi': true,
+};
+const FORBIDDEN_URL_SEGMENTS: Record<string, true> = {
+  voxel: true,
+  'voxel-fixture': true,
+  'render-pixi': true,
+  matter: true,
+  three: true,
+  'pixi.js': true,
+};
+
 function forbiddenReason(target: string): string | null {
   if (target.startsWith('@pixel-engine/')) return 'legacy @pixel-engine specifier';
+  if (Object.hasOwn(FORBIDDEN_SPECIFIERS, target)) return 'optional package specifier';
+  if (target === 'three' || target.startsWith('three/')) return 'three specifier';
+  if (target === 'pixi.js' || target.startsWith('pixi.js/')) return 'pixi.js specifier';
   if (/chemistry/i.test(target)) return 'chemistry path';
   if (/PixelAlchemist/i.test(target)) return 'PixelAlchemist path';
   return null;
@@ -25,6 +43,7 @@ function forbiddenUrlReason(url: string): string | null {
   if (!url.startsWith('file:')) return null;
   const segments = relative(REPO_ROOT, fileURLToPath(url)).split(sep);
   if (segments.includes('@pixel-engine')) return 'legacy @pixel-engine specifier';
+  if (segments.some((segment) => Object.hasOwn(FORBIDDEN_URL_SEGMENTS, segment))) return 'optional package path';
   if (segments.some((segment) => /chemistry/i.test(segment))) return 'chemistry path';
   if (segments.some((segment) => /PixelAlchemist/i.test(segment))) return 'PixelAlchemist path';
   return null;
@@ -130,8 +149,40 @@ test('importing all package entries resolves zero forbidden URLs', () => {
   for (const name of PACKAGE_NAMES) {
     assert.ok(resolvedSpecifiers.includes(`@pxs-gen/${name}`), `${name} package entry resolved`);
   }
+  assert.ok(result.resolutions.length >= 5, 'child probe recorded resolutions');
   const forbidden = result.resolutions.filter(
     (entry) => forbiddenReason(entry.specifier) !== null || forbiddenUrlReason(entry.url) !== null,
   );
   assert.deepEqual(forbidden, []);
+});
+
+test('forbidden matchers are non-vacuous', () => {
+  const forbiddenSpecifiers = [
+    '@pxs-gen/matter',
+    '@pxs-gen/voxel',
+    '@pxs-gen/voxel-fixture',
+    '@pxs-gen/render-pixi',
+    'three',
+    'three/addons/controls/OrbitControls.js',
+    'pixi.js',
+    'pixi.js/advanced-renderer',
+    '@pixel-engine/core',
+    './chemistry/module.ts',
+    '/tmp/PixelAlchemist/src/index.ts',
+  ];
+  for (const specifier of forbiddenSpecifiers) {
+    assert.ok(forbiddenReason(specifier), `forbiddenReason rejects ${specifier}`);
+  }
+  const allowedSpecifiers = ['@pxs-gen/protocol', '@pxs-gen/pixel', '@pxs-gen/runtime', 'node:crypto', 'node:module'];
+  for (const specifier of allowedSpecifiers) {
+    assert.equal(forbiddenReason(specifier), null, `forbiddenReason admits ${specifier}`);
+  }
+  const forbiddenUrls = ['voxel', 'voxel-fixture', 'render-pixi', 'matter', 'three', 'pixi.js'].map((segment) =>
+    pathToFileURL(join(REPO_ROOT, 'packages', segment, 'src', 'index.ts')).href,
+  );
+  for (const url of forbiddenUrls) {
+    assert.ok(forbiddenUrlReason(url), `forbiddenUrlReason rejects ${url}`);
+  }
+  const allowedUrl = pathToFileURL(join(REPO_ROOT, 'packages', 'protocol', 'src', 'index.ts')).href;
+  assert.equal(forbiddenUrlReason(allowedUrl), null, 'forbiddenUrlReason admits core source');
 });

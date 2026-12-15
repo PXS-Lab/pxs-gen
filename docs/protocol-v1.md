@@ -48,9 +48,9 @@ export interface CharacterBundle {
   - `extensions.ts`: types `ExtensionHost`, `ExtensionContext`, `ExtensionValidator`,
     `PxsRig2DExtension`, `RenderBatch2DDef`, `PxsShading2DExtension`, `ColorRamp`,
     `Pxs2DSymbolDef`, `Pxs2DVariant`, `Pxs2DRepresentation`, `PxsPbr3DExtension`,
-    `PxsRig3DExtension`, `ExtensionValidation`; values `BUILTIN_EXTENSION_NAMESPACES`;
-    functions `registerExtensionValidator`, `verdictOf`, `validateExtensionNamespace`,
-    `validateExtensions`.
+    `PxsRig3DExtension`, `RegisterExtensionValidatorOptions`, `ExtensionValidation`;
+    values `BUILTIN_EXTENSION_NAMESPACES`; functions `registerExtensionValidator`,
+    `verdictOf`, `validateExtensionNamespace`, `validateExtensions`.
   - `capabilities.ts`: types `BackendId`, `ChannelId`, `BackendCapability`,
     `RenderStyleDescriptor`; values `BACKEND_CAPABILITIES`, `RENDER_STYLES`; function
     `validateCapabilities`.
@@ -92,8 +92,14 @@ built from.
 Extension payloads live under `extensions[namespace]` on rig, palette, part, action or
 clip hosts. A namespace may be any string matching `ID_RE`
 (`/^[a-z0-9][a-z0-9_.-]{0,63}$/`); `pxs.*` is the built-in family, and custom namespaces
-may be registered with `registerExtensionValidator`, which throws on invalid syntax or a
-duplicate namespace. Validators check shape and never execute behavior.
+may be registered with `registerExtensionValidator(namespace, validator, options?)`,
+which always enforces `ID_RE` and throws on invalid syntax. Without `options` or with
+`{ replace: false }`, an existing namespace entry throws a duplicate-namespace error.
+With `{ replace: true }`, the validator map entry for a built-in or previously
+registered namespace is overwritten (idempotently); `verdictOf`,
+`BUILTIN_EXTENSION_NAMESPACES`, `validateExtensionNamespace`, `validateExtensions`
+and `validateBundle` keep their semantics, and only the validator instance behind
+the namespace changes. Validators check shape and never execute behavior.
 
 `validateExtensionNamespace(host, kind, namespace, mode)` returns `ExtensionValidation`
 (`{ issues: Issue[]; valid: boolean }`): an absent namespace is `valid: false` with no
@@ -111,7 +117,9 @@ a namespace as `valid_builtin`, `valid_registered` or `unknown_preserved`, and
   and per-slot `slotParams` (`roughness` and `metallic` are finite numbers; `emissive`
   is an RGBA tuple).
 - `pxs.rig3d` (rig): optional `transparentSortOrder`.
-- `pxs.matter`: opaque JSON passthrough; core never reads or executes it.
+- `pxs.matter`: opaque JSON passthrough until a host explicitly replaces the validator
+  with `registerExtensionValidator('pxs.matter', validator, { replace: true })`; core
+  never reads or executes it.
 
 Unknown extension namespaces are preserved rather than rejected atomically:
 `unknown_preserved` is a warning in `lenient` mode and an error in `strict` mode.
