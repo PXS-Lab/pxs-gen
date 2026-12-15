@@ -1,5 +1,6 @@
 import { canonicalStringify } from '@pxs-gen/protocol';
 
+import { runPreview } from './preview.ts';
 import { simulateFromFiles } from './simulate.ts';
 import type { SimulateFilesOptions } from './simulate.ts';
 import { CliError, cliError, parseArgs, runWorkspaceCommand } from './workspace-commands.ts';
@@ -37,10 +38,11 @@ function parseSimulateArgs(args: readonly string[]): SimulateFilesOptions {
   };
 }
 
-export async function main(args: readonly string[] = process.argv.slice(2)): Promise<number> {
+export async function main(args: readonly string[] = process.argv.slice(2), options: { distDir?: string } = {}): Promise<number> {
   try {
     const command = args[0];
     if (command === undefined) throw usage('missing command');
+    if (command === 'preview') return await runPreview(args.slice(1), options.distDir);
     const output = command === 'simulate'
       ? { result: await simulateFromFiles(parseSimulateArgs(args.slice(1))), exitCode: 0 }
       : await runWorkspaceCommand(command, args.slice(1));
