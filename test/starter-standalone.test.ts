@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -75,15 +75,22 @@ test('F16 standalone starter mounts, draws 300 frames, and matches the headless 
   assert.match(index, /from ['"]\.\/main\.js['"]/);
   assert.doesNotMatch(index, /https?:\/\//);
 
-  if (!existsSync(join(REPO_ROOT, 'dist/runtime/src/index.js'))) {
-    const build = spawnSync('npm', ['run', 'build'], { cwd: REPO_ROOT, encoding: 'utf8' });
-    assert.equal(build.status, 0, build.stderr || build.stdout);
-  }
-
   const root = tempDir(t);
+  const packageRoot = join(root, 'package');
+  mkdirSync(packageRoot);
+  for (const file of ['package.json', 'LICENSE', 'README.md']) {
+    copyFileSync(join(REPO_ROOT, file), join(packageRoot, file));
+  }
+  const build = spawnSync(process.execPath, [join(REPO_ROOT, 'scripts/build-package.ts')], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, PXS_GEN_DIST_DIR: join(packageRoot, 'dist') },
+  });
+  assert.equal(build.status, 0, build.stderr || build.stdout);
+
   const nodeModules = join(root, 'node_modules');
   mkdirSync(nodeModules);
-  symlinkSync(REPO_ROOT, join(nodeModules, 'pxs-gen'), 'dir');
+  symlinkSync(packageRoot, join(nodeModules, 'pxs-gen'), 'dir');
   const mainPath = join(root, 'main.js');
   copyFileSync(join(EXAMPLE_DIR, 'main.js'), mainPath);
 

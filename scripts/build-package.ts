@@ -1,6 +1,6 @@
 /**
- * Emits the four publishable subpath trees to dist/ and rewrites workspace
- * specifiers and .ts relative extensions for external ESM consumption.
+ * Emits the four publishable subpath trees to dist/ (or PXS_GEN_DIST_DIR) and
+ * rewrites workspace specifiers and .ts relative extensions for external ESM consumption.
  */
 
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,7 +10,9 @@ import ts from 'typescript';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_PATH = join(REPO_ROOT, 'tsconfig.build.json');
-const DIST_DIR = join(REPO_ROOT, 'dist');
+const DIST_DIR = process.env.PXS_GEN_DIST_DIR
+  ? resolve(process.env.PXS_GEN_DIST_DIR)
+  : join(REPO_ROOT, 'dist');
 const SUBPATHS = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
 
 const parsed = ts.getParsedCommandLineOfConfigFile(CONFIG_PATH, {}, {
@@ -22,7 +24,7 @@ const parsed = ts.getParsedCommandLineOfConfigFile(CONFIG_PATH, {}, {
 if (!parsed) throw new Error(`failed to parse ${CONFIG_PATH}`);
 
 rmSync(DIST_DIR, { recursive: true, force: true });
-const program = ts.createProgram(parsed.fileNames, parsed.options);
+const program = ts.createProgram(parsed.fileNames, { ...parsed.options, outDir: DIST_DIR });
 const emitResult = program.emit();
 const diagnostics = ts.getPreEmitDiagnostics(program).concat(emitResult.diagnostics);
 if (diagnostics.length > 0 || emitResult.emitSkipped) {
