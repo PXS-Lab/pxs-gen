@@ -1,0 +1,11 @@
+{
+  "id": "weapon_scout",
+  "name": "Synthetic Scout Blade",
+  "category": "equip_weapon",
+  "role": "equipment",
+  "weaponClass": "blade",
+  "animationOverrides": { "attack": "attack_scout_override" },
+  "attackOnly": true,
+  "anchor": { "x": 0, "y": 0 },
+  "grid": ["11"]
+}

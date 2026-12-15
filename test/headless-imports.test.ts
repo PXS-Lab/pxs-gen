@@ -11,10 +11,11 @@ import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const PACKAGE_NAMES = ['protocol', 'pixel'] as const; // Layer 2 appends 'migration'.
+const PACKAGE_NAMES = ['protocol', 'pixel', 'migration'] as const;
 const EXPECTED_EXPORTS: Record<(typeof PACKAGE_NAMES)[number], string> = {
   protocol: 'validateBundle',
   pixel: 'compilePixelCharacter',
+  migration: 'migrateLegacyCharacter',
 };
 
 const DOM_PROBE = `

@@ -1,0 +1,9 @@
+{
+  "id": "helm_scout",
+  "name": "Synthetic Scout Helmet",
+  "category": "equip_helmet",
+  "role": "equipment",
+  "anchor": { "x": 1, "y": 0 },
+  "hidesHair": true,
+  "grid": ["MM"]
+}

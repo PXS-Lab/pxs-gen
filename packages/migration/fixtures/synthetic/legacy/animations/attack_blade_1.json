@@ -1,0 +1,11 @@
+{
+  "id": "attack_blade_1",
+  "name": "Synthetic Blade Strike One",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 110,
+      "layers": { "weapon": { "variant": "thrust" } }
+    }
+  ]
+}
