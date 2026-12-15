@@ -13,7 +13,6 @@ import {
   verdictOf,
 } from '../src/extensions.ts';
 import type { ExtensionValidator } from '../src/extensions.ts';
-import { SHARED_BUNDLE } from '../../../fixtures/shared-character.ts';
 
 type Json = Record<string, any>;
 
