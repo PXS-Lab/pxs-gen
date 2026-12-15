@@ -136,6 +136,27 @@ test('resolveActionTimeline sets endMs for loop with maxDurationMs and Infinity 
   assert.equal(unlimited.endMs, Infinity);
 });
 
+test('resolveActionTimeline excludes events beyond a bounded loop endMs', () => {
+  const input = bundle() as Json;
+  input.actions.bounded = {
+    id: 'bounded',
+    priority: 5,
+    loop: true,
+    clipId: 'cycle',
+    durationMs: 1000,
+    maxDurationMs: 150,
+    events: [
+      { id: 'inside', atMs: 100, type: 'inside' },
+      { id: 'edge', atMs: 150, type: 'edge' },
+      { id: 'beyond', atMs: 200, type: 'beyond' },
+    ],
+  };
+  const timeline = resolveActionTimeline(input as CharacterBundle, 'bounded');
+  assert.equal(timeline.durationMs, 1000);
+  assert.equal(timeline.endMs, 150);
+  assert.deepEqual(timeline.events.map((event) => event.eventId), ['inside', 'edge']);
+});
+
 test('resolveActionTimeline filters events to 0 <= atMs <= durationMs and orders by (atMs, index)', () => {
   const timeline = resolveActionTimeline(bundle(), 'attack');
   assert.deepEqual(
