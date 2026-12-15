@@ -23,7 +23,7 @@ The live runner reads a local checkout only when `PIXELALCHEMIST_ROOT` is set. I
 - No PixelAlchemist asset blob, character-specific grid or copied asset file enters tracked repository content.
 - Live parity is opt-in and read-only toward PixelAlchemist.
 - Product and oracle graphs load zero chemistry modules.
-- Required five-recipe plus `prop_barrel` parity is a local operator check against a PixelAlchemist checkout; the tracked synthetic fixtures only pin adapter regressions.
+- The live runner discovers all recipes by default and the operator may narrow the run with `PXS_LIVE_RECIPES`, but local acceptance must include the five required recipes — `edward_elric`, `base_boss_large`, `sticker_hero_torch`, `vera` (with weapon `weapon_vera_quicksilver_lantern`) and `knight` — plus `prop_barrel`. This is a local operator check against a PixelAlchemist checkout; the tracked synthetic fixtures only pin adapter regressions.
 - Matter passthrough is judged by structural/byte equality, not JavaScript object identity.
 - Golden hashes must not be updated to hide a behavioral mismatch.
 
