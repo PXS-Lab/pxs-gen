@@ -406,7 +406,7 @@ function syntheticVox(): Uint8Array {
   const size = chunk('SIZE', concat(u32(2), u32(1), u32(1)));
   const xyzi = chunk('XYZI', concat(u32(2), Uint8Array.of(0, 0, 0, 1, 1, 0, 0, 1)));
   const palette = new Uint8Array(1024);
-  palette.set([10, 20, 30, 255], 4);
+  palette.set([10, 20, 30, 255], 0);
   return concat(header, chunk('MAIN', new Uint8Array(), concat(size, xyzi, chunk('RGBA', palette))));
 }
 

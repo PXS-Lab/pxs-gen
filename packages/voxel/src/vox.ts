@@ -189,8 +189,9 @@ export function parseVox(bytes: Uint8Array, options: ParseVoxOptions = {}): VoxM
           invalid(`RGBA must have contentSize 1024 and childrenSize 0 at offset ${cursor}`);
         }
         const palette: RGBA[] = Array.from({ length: 256 }, () => [0, 0, 0, 0] as RGBA);
+        // Stored RGBA entries 0..254 map to palette indices 1..255; stored entry 255 is ignored.
         for (let index = 1; index < 256; index += 1) {
-          const offset = contentStart + index * 4;
+          const offset = contentStart + (index - 1) * 4;
           palette[index] = [
             bytes[offset] ?? 0,
             bytes[offset + 1] ?? 0,

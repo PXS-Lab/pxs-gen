@@ -32,9 +32,15 @@ const sizeChunk = (x: number, y: number, z: number): Uint8Array => chunk('SIZE',
 const xyziChunk = (voxels: ReadonlyArray<readonly [number, number, number, number]>): Uint8Array =>
   chunk('XYZI', concat(u32(voxels.length), ...voxels.map((voxel) => Uint8Array.of(...voxel))));
 
+const RGBA_PADDING_ENTRY: RGBA = [99, 98, 97, 96];
+
+// Official MagicaVoxel layout: color indices 1..255 live in stored RGBA entries 0..254; entry 255 is ignored.
 const paletteBytes = (palette: readonly RGBA[]): Uint8Array => {
   const out = new Uint8Array(1024);
-  palette.slice(0, 256).forEach((rgba, index) => out.set(rgba, index * 4));
+  for (let colorIndex = 1; colorIndex < 256; colorIndex += 1) {
+    out.set(palette[colorIndex] ?? [0, 0, 0, 0], (colorIndex - 1) * 4);
+  }
+  out.set(RGBA_PADDING_ENTRY, 255 * 4);
   return out;
 };
 
@@ -51,7 +57,6 @@ const voxFile = (children: Uint8Array[], trailing?: Uint8Array, version = VOX_VE
 
 const tinyPalette = (): RGBA[] =>
   fullPalette({
-    0: [99, 98, 97, 96],
     1: [10, 20, 30, 255],
     2: [40, 50, 60, 128],
   });
@@ -90,6 +95,29 @@ test('parses a synthetic VOX version 150 file and zeroes palette entry 0', () =>
   ]);
   assert.notStrictEqual(model.voxels[0]?.color, model.palette[1]);
   assert.notStrictEqual(model.voxels[1]?.color, model.palette[2]);
+  assert.ok(model.palette.every((entry) => entry.some((channel, index) => channel !== RGBA_PADDING_ENTRY[index])));
+});
+
+test('maps stored RGBA entries 0..254 to palette indices 1..255 and ignores the final stored entry', () => {
+  const stored = new Uint8Array(1024);
+  stored.set([1, 2, 3, 4], 0);
+  stored.set([251, 252, 253, 254], 254 * 4);
+  stored.set([9, 9, 9, 9], 255 * 4);
+  const bytes = voxFile([
+    sizeChunk(2, 1, 1),
+    xyziChunk([
+      [0, 0, 0, 1],
+      [1, 0, 0, 255],
+    ]),
+    chunk('RGBA', stored),
+  ]);
+  const model = parseVox(bytes);
+  assert.deepEqual(model.palette[0], [0, 0, 0, 0]);
+  assert.deepEqual(model.palette[1], [1, 2, 3, 4]);
+  assert.deepEqual(model.palette[255], [251, 252, 253, 254]);
+  assert.deepEqual(model.voxels[0]?.color, [1, 2, 3, 4]);
+  assert.deepEqual(model.voxels[1]?.color, [251, 252, 253, 254]);
+  assert.ok(model.palette.every((entry) => !(entry[0] === 9 && entry[1] === 9 && entry[2] === 9 && entry[3] === 9)));
 });
 
 test('uses fallbackPalette only when RGBA is absent', () => {
