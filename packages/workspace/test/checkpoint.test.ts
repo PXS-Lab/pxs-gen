@@ -35,6 +35,24 @@ test('checkpoint records every tracked file and undo restores it at a higher rev
   await assert.rejects(() => access(join(root, 'parts/blade.json')));
 });
 
+test('undo dry-run plans the restore without changing files or revision', async (t) => {
+  const { root } = await makeWorkspace(t);
+  const workspace = await CharacterWorkspace.open(root);
+  const checkpoint = await workspace.checkpoint('before-edit');
+  await workspace.patchPartRegion('torso', { row: 0, col: 0, rows: ['!'], boundsMode: 'strict' });
+  const before = await trackedBytes(root);
+  const revision = workspace.revision;
+
+  const restored = await workspace.undo(checkpoint.id, { dryRun: true });
+  assert.ok(restored.dryRun);
+  assert.equal(restored.revision, revision);
+  assert.equal(restored.result.restored.id, checkpoint.id);
+  assert.ok(restored.planned.some((change) => change.path === 'parts/torso.json' && change.kind === 'update'));
+  assert.equal(workspace.revision, revision);
+  assert.deepEqual(await trackedBytes(root), before);
+  assert.deepEqual(await readdir(join(root, '.pxs-gen/tmp')), []);
+});
+
 test('undo rejects an unknown checkpoint id', async (t) => {
   const { root } = await makeWorkspace(t);
   const workspace = await CharacterWorkspace.open(root);

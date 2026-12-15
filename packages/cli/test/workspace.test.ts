@@ -1,0 +1,396 @@
+import test from 'node:test';
+import type { TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import type { SpawnSyncReturns } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { canonicalStringify } from '@pxs-gen/protocol';
+import type { CharacterBundle, Pxs2DRepresentation } from '@pxs-gen/protocol';
+import type { SimulationResult } from '@pxs-gen/runtime';
+import { CharacterWorkspace, encodePng } from '@pxs-gen/workspace';
+import type { DryRunResult, SpatialManifest } from '@pxs-gen/workspace';
+
+import { SLICE_D_BUNDLE, SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
+import { fixtureBundle, part, workspaceFiles } from '../../workspace/test/fixtures.ts';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
+
+async function makeWorkspace(t: TestContext, bundle: CharacterBundle = fixtureBundle()): Promise<string> {
+  const root = mkdtempSync(join(tmpdir(), 'pxs-gen-cli-workspace-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  await CharacterWorkspace.create(root, workspaceFiles(bundle));
+  return root;
+}
+
+function runCli(args: string[]) {
+  return spawnSync(process.execPath, [CLI_BIN, ...args], { cwd: REPO_ROOT, encoding: 'utf8' });
+}
+
+function parseError(stderr: string): { code: string; message: string; details: unknown } {
+  const error = JSON.parse(stderr) as { code: string; message: string; details: unknown };
+  assert.equal(typeof error.code, 'string');
+  assert.equal(typeof error.message, 'string');
+  assert.ok(Object.hasOwn(error, 'details'));
+  return error;
+}
+
+function assertSuccess(child: SpawnSyncReturns<string>): unknown {
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stderr, '');
+  const result = JSON.parse(child.stdout) as unknown;
+  assert.equal(child.stdout, `${canonicalStringify(result)}\n`);
+  return result;
+}
+
+function writeJson(path: string, value: unknown): void {
+  writeFileSync(path, JSON.stringify(value));
+}
+
+function snapshot(root: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const path of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+    const absolute = join(root, path);
+    if (!statSync(absolute).isFile()) continue;
+    files[path] = readFileSync(absolute).toString('base64');
+  }
+  return files;
+}
+
+function workspaceArgs(root: string, command: string, flags: string[] = []): string[] {
+  return [command, '--workspace', root, ...flags];
+}
+
+test('workspace mutation commands return canonical kernel results and enforce revisions', async (t) => {
+  const root = await makeWorkspace(t);
+  const bundle = fixtureBundle();
+  const upsertFile = join(root, 'upsert.json');
+  writeJson(upsertFile, { ...bundle.parts.torso, name: 'Updated torso' });
+
+  const upsert = assertSuccess(runCli(workspaceArgs(root, 'upsert-part', [
+    '--file', upsertFile, '--expected-revision', '1',
+  ]))) as { dryRun: false; revision: number; result: { name: string } };
+  assert.equal(upsert.dryRun, false);
+  assert.equal(upsert.revision, 2);
+  assert.equal(upsert.result.name, 'Updated torso');
+
+  const stale = runCli(workspaceArgs(root, 'upsert-part', [
+    '--file', upsertFile, '--expected-revision', '1',
+  ]));
+  assert.equal(stale.status, 4, stale.stderr);
+  assert.equal(stale.stdout, '');
+  assert.equal(parseError(stale.stderr).code, 'STALE_REVISION');
+  assert.deepEqual(parseError(stale.stderr).details, { expected: 1, actual: 2 });
+
+  const patchFile = join(root, 'patch.json');
+  writeJson(patchFile, { row: 0, col: 1, rows: ['!'] });
+  const region = assertSuccess(runCli(workspaceArgs(root, 'patch-part-region', [
+    '--part', 'torso', '--patch', patchFile,
+  ]))) as { revision: number; result: { representations: Record<string, { grid: string[] }> } };
+  assert.equal(region.revision, 3);
+  assert.deepEqual(region.result.representations['pxs-2d'].grid, ['A.']);
+
+  writeJson(patchFile, { row: 0, col: 1, rows: ['AA'] });
+  const beforeBounds = snapshot(root);
+  const bounds = runCli(workspaceArgs(root, 'patch-part-region', [
+    '--part', 'torso', '--patch', patchFile,
+  ]));
+  assert.equal(bounds.status, 4, bounds.stderr);
+  assert.equal(parseError(bounds.stderr).code, 'PATCH_BOUNDS');
+  assert.deepEqual(snapshot(root), beforeBounds);
+
+  writeJson(patchFile, { row: 0, col: 1, rows: ['A', 'A'] });
+  const clipped = assertSuccess(runCli(workspaceArgs(root, 'patch-part-region', [
+    '--part', 'torso', '--patch', patchFile, '--bounds', 'clip',
+  ]))) as { revision: number; result: { representations: Record<string, { grid: string[] }> } };
+  assert.equal(clipped.revision, 4);
+  assert.deepEqual(clipped.result.representations['pxs-2d'].grid, ['AA']);
+
+  const anchor = assertSuccess(runCli(workspaceArgs(root, 'patch-part-anchor', [
+    '--part', 'torso', '--dx', '1', '--dy', '-1',
+  ]))) as { revision: number; result: { representations: Record<string, { anchor: number[] }> } };
+  assert.equal(anchor.revision, 5);
+  assert.deepEqual(anchor.result.representations['pxs-2d'].anchor, [1, -1]);
+
+  const clipFile = join(root, 'clip.json');
+  writeJson(clipFile, { op: 'set_duration', index: 0, durationMs: 150 });
+  const clip = assertSuccess(runCli(workspaceArgs(root, 'patch-clip', [
+    '--clip', 'idle', '--op', clipFile,
+  ]))) as { revision: number; warnings: Array<{ code: string; id: string; deltaMs: number }>; result: { frames: Array<{ durationMs: number }> } };
+  assert.equal(clip.revision, 6);
+  assert.equal(clip.result.frames[0].durationMs, 150);
+  assert.ok(clip.warnings.some((warning) => warning.code === 'TIME_OFFSET_CHANGED' && warning.id === 'hit' && warning.deltaMs === 50));
+
+  const treeFile = join(root, 'tree.json');
+  writeJson(treeFile, SLICE_D_TREE);
+  const tree = assertSuccess(runCli(workspaceArgs(root, 'set-tree', ['--file', treeFile]))) as { revision: number; result: { id: string } };
+  assert.equal(tree.revision, 7);
+  assert.equal(tree.result.id, SLICE_D_TREE.id);
+  assert.deepEqual(JSON.parse(readFileSync(join(root, 'bt.json'), 'utf8')), SLICE_D_TREE);
+});
+
+test('dry-run mutations and checkpoint leave every workspace file unchanged', async (t) => {
+  const root = await makeWorkspace(t);
+  const patchFile = join(root, 'patch.json');
+  writeJson(patchFile, { row: 0, col: 0, rows: ['!'] });
+  const before = snapshot(root);
+
+  const planned = assertSuccess(runCli(workspaceArgs(root, 'patch-part-region', [
+    '--part', 'torso', '--patch', patchFile, '--dry-run',
+  ]))) as DryRunResult<unknown>;
+  assert.equal(planned.dryRun, true);
+  assert.equal(planned.revision, 1);
+  assert.ok(planned.planned.length > 0);
+  assert.deepEqual(snapshot(root), before);
+
+  const checkpoint = assertSuccess(runCli(workspaceArgs(root, 'checkpoint', ['--name', 'dry', '--dry-run']))) as { id: string; name: string };
+  assert.equal(checkpoint.id, 'checkpoint-1');
+  assert.equal(checkpoint.name, 'dry');
+  assert.deepEqual(snapshot(root), before);
+
+  const undo = assertSuccess(runCli(workspaceArgs(root, 'undo', ['--dry-run']))) as DryRunResult<{ restored: { id: string } }>;
+  assert.equal(undo.dryRun, true);
+  assert.equal(undo.result.restored.id, 'checkpoint-1');
+  assert.deepEqual(snapshot(root), before);
+});
+
+test('every mutating command dry-run plans its target without writing', async (t) => {
+  const root = await makeWorkspace(t);
+  const upsertFile = join(root, 'upsert.json');
+  const patchFile = join(root, 'patch.json');
+  const clipFile = join(root, 'clip.json');
+  const treeFile = join(root, 'tree.json');
+  const png = join(root, 'part.png');
+  writeJson(upsertFile, { ...fixtureBundle().parts.torso, name: 'Dry torso' });
+  writeJson(patchFile, { row: 0, col: 0, rows: ['!'] });
+  writeJson(clipFile, { op: 'set_duration', index: 0, durationMs: 120 });
+  writeJson(treeFile, SLICE_D_TREE);
+  writeFileSync(png, encodePng(1, 1, new Uint8Array([128, 128, 128, 255])));
+  const cases = [
+    { command: 'upsert-part', flags: ['--file', upsertFile], path: 'parts/torso.json' },
+    { command: 'patch-part-region', flags: ['--part', 'torso', '--patch', patchFile], path: 'parts/torso.json' },
+    { command: 'patch-part-anchor', flags: ['--part', 'torso', '--dx', '1', '--dy', '2'], path: 'parts/torso.json' },
+    { command: 'patch-clip', flags: ['--clip', 'idle', '--op', clipFile], path: 'character.json' },
+    { command: 'import-png', flags: ['--part', 'torso', '--file', png], path: 'parts/torso.json' },
+    { command: 'set-tree', flags: ['--file', treeFile], path: 'bt.json' },
+  ];
+  for (const entry of cases) {
+    const before = snapshot(root);
+    const planned = assertSuccess(runCli(workspaceArgs(root, entry.command, [...entry.flags, '--dry-run']))) as DryRunResult<unknown>;
+    assert.equal(planned.dryRun, true, entry.command);
+    assert.equal(planned.revision, 1, entry.command);
+    assert.ok(planned.planned.some((change) => change.path === entry.path), entry.command);
+    assert.deepEqual(snapshot(root), before, entry.command);
+  }
+});
+
+test('region patches target variants and move their anchors atomically', async (t) => {
+  const bundle = fixtureBundle();
+  const representation = bundle.parts.torso.representations['pxs-2d'] as Pxs2DRepresentation;
+  representation.variants = { pose: { grid: ['AA'], anchor: [0, 0] } };
+  const root = await makeWorkspace(t, bundle);
+  const patchFile = join(root, 'patch.json');
+  writeJson(patchFile, { row: 0, col: 0, rows: ['!'] });
+  const patched = assertSuccess(runCli(workspaceArgs(root, 'patch-part-region', [
+    '--part', 'torso', '--patch', patchFile, '--variant', 'pose', '--anchor-dx', '1', '--anchor-dy', '2',
+  ]))) as { result: { representations: Record<string, { grid: string[]; variants: Record<string, { grid: string[]; anchor: number[] }> }> } };
+  assert.deepEqual(patched.result.representations['pxs-2d'].variants.pose, { grid: ['.A'], anchor: [1, 2] });
+  assert.deepEqual(patched.result.representations['pxs-2d'].grid, ['AA']);
+});
+
+test('import-png decodes symbols and reports invalid PNG input', async (t) => {
+  const root = await makeWorkspace(t);
+  const png = join(root, 'part.png');
+  writeFileSync(png, encodePng(2, 1, new Uint8Array([
+    128, 128, 128, 255,
+    0, 0, 0, 0,
+  ])));
+  const imported = assertSuccess(runCli(workspaceArgs(root, 'import-png', [
+    '--part', 'torso', '--file', png,
+  ]))) as { revision: number; result: { width: number; height: number; grid: string[] } };
+  assert.equal(imported.revision, 2);
+  assert.deepEqual(imported.result, { width: 2, height: 1, grid: ['A.'] });
+
+  const symbols = join(root, 'symbols.json');
+  writeJson(symbols, { A: [1, 2, 3, 255] });
+  writeFileSync(png, encodePng(1, 1, new Uint8Array([1, 2, 3, 255])));
+  const custom = assertSuccess(runCli(workspaceArgs(root, 'import-png', [
+    '--part', 'torso', '--file', png, '--symbols', symbols,
+  ]))) as { revision: number; result: { grid: string[] } };
+  assert.equal(custom.revision, 3);
+  assert.deepEqual(custom.result.grid, ['A']);
+
+  const invalid = join(root, 'invalid.png');
+  writeFileSync(invalid, 'not a png');
+  const failure = runCli(workspaceArgs(root, 'import-png', ['--part', 'torso', '--file', invalid]));
+  assert.equal(failure.status, 2, failure.stderr);
+  assert.equal(failure.stdout, '');
+  assert.equal(parseError(failure.stderr).code, 'PNG_INVALID');
+});
+
+test('validate prints issues and strict vocabulary failures exit 3', async (t) => {
+  const root = await makeWorkspace(t);
+  writeJson(join(root, 'bt.json'), {
+    schema: 'pxs-gen/bt/1',
+    id: 'unknown.tree',
+    root: { id: 'unknown.leaf', type: 'mystery', params: {} },
+  });
+
+  const lenient = assertSuccess(runCli(workspaceArgs(root, 'validate'))) as { ok: boolean; issues: unknown[] };
+  assert.equal(lenient.ok, true);
+  assert.ok(lenient.issues.some((issue) => (issue as { code: string }).code === 'unknown_preserved'));
+
+  const strict = runCli(workspaceArgs(root, 'validate', ['--strict']));
+  assert.equal(strict.status, 3, strict.stderr);
+  assert.equal(strict.stderr, '');
+  const validation = JSON.parse(strict.stdout) as { ok: boolean; issues: Array<{ code: string }> };
+  assert.equal(validation.ok, false);
+  assert.ok(validation.issues.some((issue) => issue.code === 'unknown_preserved'));
+  assert.equal(strict.stdout, `${canonicalStringify(validation)}\n`);
+});
+
+test('set-tree reports structural tree faults as BT_TREE_INVALID', async (t) => {
+  const root = await makeWorkspace(t);
+  const treeFile = join(root, 'tree.json');
+  writeJson(treeFile, {
+    schema: 'pxs-gen/bt/1',
+    id: 'invalid.tree',
+    root: { id: 'invalid.sequence', type: 'sequence', children: [] },
+  });
+  const failure = runCli(workspaceArgs(root, 'set-tree', ['--file', treeFile]));
+  assert.equal(failure.status, 2, failure.stderr);
+  assert.equal(failure.stdout, '');
+  assert.equal(parseError(failure.stderr).code, 'BT_TREE_INVALID');
+});
+
+test('render-preview and build write their declared artifacts', async (t) => {
+  const root = await makeWorkspace(t);
+  const png = join(root, 'preview.png');
+  const manifestFile = join(root, 'manifest.json');
+  const preview = assertSuccess(runCli(workspaceArgs(root, 'render-preview', [
+    '--mode', 'single', '--out', png, '--manifest', manifestFile,
+    '--scale', '2', '--overlay', 'ground,center',
+  ]))) as SpatialManifest;
+  assert.equal(preview.schema, 'pxs-gen/spatial-manifest/1');
+  assert.equal(preview.revision, 1);
+  assert.equal(preview.scale, 2);
+  assert.deepEqual(readFileSync(png).subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  assert.deepEqual(JSON.parse(readFileSync(manifestFile, 'utf8')), preview);
+
+  const out = join(root, 'build');
+  const build = assertSuccess(runCli(workspaceArgs(root, 'build', ['--out', out]))) as { source: string; baked: string };
+  assert.equal(build.source, join(out, 'character.source.json'));
+  assert.equal(build.baked, join(out, 'character.baked.json'));
+  assert.equal(JSON.parse(readFileSync(build.source, 'utf8')).id, fixtureBundle().id);
+  assert.equal(JSON.parse(readFileSync(build.baked, 'utf8')).schema, 'pxs-gen/baked-json/1');
+});
+
+test('render-preview and build dry-runs plan outputs without creating them', async (t) => {
+  const root = await makeWorkspace(t);
+  const png = join(root, 'dry-preview.png');
+  const manifestFile = join(root, 'dry-manifest.json');
+  const before = snapshot(root);
+  const preview = assertSuccess(runCli(workspaceArgs(root, 'render-preview', [
+    '--mode', 'single', '--out', png, '--manifest', manifestFile, '--dry-run',
+  ]))) as DryRunResult<SpatialManifest>;
+  assert.equal(preview.dryRun, true);
+  assert.ok(preview.planned.some((change) => change.path === png));
+  assert.ok(preview.planned.some((change) => change.path === manifestFile));
+  assert.equal(existsSync(png), false);
+  assert.equal(existsSync(manifestFile), false);
+  assert.deepEqual(snapshot(root), before);
+
+  const out = join(root, 'dry-build');
+  const build = assertSuccess(runCli(workspaceArgs(root, 'build', ['--out', out, '--dry-run']))) as DryRunResult<{ source: string; baked: string }>;
+  assert.equal(build.dryRun, true);
+  assert.deepEqual(build.planned.map((change) => change.path).sort(), [
+    join(out, 'character.baked.json'),
+    join(out, 'character.source.json'),
+  ]);
+  assert.equal(existsSync(out), false);
+  assert.deepEqual(snapshot(root), before);
+});
+
+test('checkpoint and undo restore a snapshot as a new revision', async (t) => {
+  const root = await makeWorkspace(t);
+  const checkpoint = assertSuccess(runCli(workspaceArgs(root, 'checkpoint', ['--name', 'before edit']))) as { id: string; revision: number };
+  assert.equal(checkpoint.id, 'checkpoint-1');
+  assert.equal(checkpoint.revision, 1);
+
+  const patchFile = join(root, 'patch.json');
+  writeJson(patchFile, { row: 0, col: 0, rows: ['!'] });
+  assertSuccess(runCli(workspaceArgs(root, 'patch-part-region', ['--part', 'torso', '--patch', patchFile])));
+  const undone = assertSuccess(runCli(workspaceArgs(root, 'undo', ['--id', checkpoint.id]))) as { revision: number; result: { restored: { id: string } } };
+  assert.equal(undone.revision, 4);
+  assert.equal(undone.result.restored.id, checkpoint.id);
+  const workspace = await CharacterWorkspace.open(root);
+  const representation = workspace.readBundle().parts.torso.representations['pxs-2d'] as Pxs2DRepresentation;
+  assert.deepEqual(representation.grid, ['AA']);
+});
+
+test('workspace errors and malformed CLI inputs use the specified JSON exits', async (t) => {
+  const root = await makeWorkspace(t);
+  const usage = runCli(['upsert-part']);
+  assert.equal(usage.status, 1, usage.stderr);
+  assert.equal(parseError(usage.stderr).code, 'USAGE');
+
+  const missing = runCli(workspaceArgs(join(root, 'missing'), 'validate'));
+  assert.equal(missing.status, 2, missing.stderr);
+  assert.equal(parseError(missing.stderr).code, 'WORKSPACE_INVALID');
+
+  const patchFile = join(root, 'patch.json');
+  writeFileSync(patchFile, '{');
+  const malformed = runCli(workspaceArgs(root, 'patch-part-region', ['--part', 'torso', '--patch', patchFile]));
+  assert.equal(malformed.status, 2, malformed.stderr);
+  assert.equal(parseError(malformed.stderr).code, 'INPUT_INVALID');
+
+  const badNumber = runCli(workspaceArgs(root, 'checkpoint', ['--expected-revision', 'nope']));
+  assert.equal(badNumber.status, 2, badNumber.stderr);
+  assert.equal(parseError(badNumber.stderr).code, 'INPUT_INVALID');
+
+  const noCheckpoint = runCli(workspaceArgs(root, 'undo', ['--id', 'checkpoint-999']));
+  assert.equal(noCheckpoint.status, 4, noCheckpoint.stderr);
+  assert.equal(parseError(noCheckpoint.stderr).code, 'CHECKPOINT_MISSING');
+
+  const badPreview = runCli(workspaceArgs(root, 'render-preview', [
+    '--mode', 'single', '--out', join(root, 'bad.png'), '--scale', '3.5',
+  ]));
+  assert.equal(badPreview.status, 4, badPreview.stderr);
+  assert.equal(parseError(badPreview.stderr).code, 'PREVIEW_INVALID');
+});
+
+test('simulate --workspace uses bt.json and repeats byte-identically', async (t) => {
+  const root = await makeWorkspace(t, SLICE_D_BUNDLE);
+  writeJson(join(root, 'bt.json'), SLICE_D_TREE);
+  const args = workspaceArgs(root, 'simulate', ['--ticks', '30', '--seed', '42']);
+  const first = runCli(args);
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(first.stderr, '');
+  const result = JSON.parse(first.stdout) as SimulationResult;
+  assert.equal(first.stdout, `${canonicalStringify(result)}\n`);
+  assert.equal(result.tickCount, 30);
+  assert.equal(result.stats.duplicateTriggers, 0);
+
+  const second = runCli(args);
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(second.stdout, first.stdout);
+
+  rmSync(join(root, 'bt.json'));
+  const missingTree = runCli(args);
+  assert.equal(missingTree.status, 2, missingTree.stderr);
+  assert.equal(parseError(missingTree.stderr).code, 'INPUT_INVALID');
+  const treeFile = join(root, 'external-tree.json');
+  writeJson(treeFile, SLICE_D_TREE);
+  const override = runCli([...args, '--tree', treeFile]);
+  assert.equal(override.status, 0, override.stderr);
+  assert.equal(override.stdout, first.stdout);
+
+  writeJson(join(root, 'bt.json'), SLICE_D_TREE);
+  const both = runCli([...args, '--bundle', join(root, 'character.json')]);
+  assert.equal(both.status, 1, both.stderr);
+  assert.equal(parseError(both.stderr).code, 'USAGE');
+});

@@ -325,7 +325,7 @@ export class CharacterWorkspace {
     }).sort((left, right) => left.revision - right.revision || left.id.localeCompare(right.id));
   }
 
-  async undo(checkpointId?: string, options: MutateOptions = {}): Promise<MutationResult<{ restored: CheckpointMeta }>> {
+  async undo(checkpointId?: string, options: MutateOptions = {}): Promise<MutationResult<{ restored: CheckpointMeta }> | DryRunResult<{ restored: CheckpointMeta }>> {
     const currentRevision = this.revision;
     checkExpected(options.expectedRevision, currentRevision);
     const checkpoints = this.listCheckpoints();
@@ -341,6 +341,10 @@ export class CharacterWorkspace {
     const changes: ContentChange[] = paths.map((path) => ({ path, content: Object.hasOwn(snapshot, path) ? snapshot[path] : null }));
     const validation = validateWorkspaceBundle(bundleFromFiles(snapshot), options);
     if (!validation.ok) throw new WorkspaceError('VALIDATION_FAILED', 'checkpoint restore failed validation', { issues: validation.issues });
+    const planned = await describeChanges(this.path, changes);
+    if (options.dryRun === true) {
+      return { dryRun: true, revision: currentRevision, planned, warnings: [], result: { restored: meta } };
+    }
     const committed = await commitFiles(this.path, currentRevision, changes, this.onCommitPhase);
     return { dryRun: false, revision: currentRevision + 1, changes: committed, warnings: [], result: { restored: meta } };
   }
