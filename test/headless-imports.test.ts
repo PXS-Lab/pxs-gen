@@ -11,11 +11,13 @@ import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const PACKAGE_NAMES = ['protocol', 'pixel', 'migration'] as const;
+const PACKAGE_NAMES = ['protocol', 'pixel', 'migration', 'runtime', 'render-canvas2d'] as const;
 const EXPECTED_EXPORTS: Record<(typeof PACKAGE_NAMES)[number], string> = {
   protocol: 'validateBundle',
   pixel: 'compilePixelCharacter',
   migration: 'migrateLegacyCharacter',
+  runtime: 'Runtime',
+  'render-canvas2d': 'drawFrame',
 };
 
 const DOM_PROBE = `
@@ -30,12 +32,19 @@ const before = new Set(Object.getOwnPropertyNames(globalThis));
 // Dynamic import is the boundary under test: globals are sampled before and after loading.
 const protocol = await import('@pxs-gen/protocol');
 const pixel = await import('@pxs-gen/pixel');
+const runtime = await import('@pxs-gen/runtime');
+const renderCanvas2d = await import('@pxs-gen/render-canvas2d');
 const newlyDefined = DOM_GLOBALS.filter(
   (name) => !before.has(name) && Object.prototype.hasOwnProperty.call(globalThis, name),
 );
 console.log(JSON.stringify({
   newlyDefined,
-  loaded: [typeof protocol.validateBundle, typeof pixel.compilePixelCharacter],
+  loaded: [
+    typeof protocol.validateBundle,
+    typeof pixel.compilePixelCharacter,
+    typeof runtime.Runtime,
+    typeof renderCanvas2d.drawFrame,
+  ],
 }));
 `;
 
@@ -99,13 +108,13 @@ test('protocol entry loads without DOM globals or pixel modules', () => {
   );
 });
 
-test('importing protocol and pixel defines no DOM global', () => {
+test('importing all package entries defines no DOM global', () => {
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', DOM_PROBE], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
   });
   assert.equal(child.status, 0, child.stderr || child.stdout);
   const result = JSON.parse(child.stdout.trim()) as { newlyDefined: string[]; loaded: string[] };
-  assert.deepEqual(result.loaded, ['function', 'function']);
+  assert.deepEqual(result.loaded, ['function', 'function', 'function', 'function']);
   assert.deepEqual(result.newlyDefined, []);
 });

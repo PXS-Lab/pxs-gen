@@ -1,0 +1,67 @@
+/**
+ * Emits the four publishable subpath trees to dist/ and rewrites workspace
+ * specifiers and .ts relative extensions for external ESM consumption.
+ */
+
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const CONFIG_PATH = join(REPO_ROOT, 'tsconfig.build.json');
+const DIST_DIR = join(REPO_ROOT, 'dist');
+const SUBPATHS = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
+
+const parsed = ts.getParsedCommandLineOfConfigFile(CONFIG_PATH, {}, {
+  ...ts.sys,
+  onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+    throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+  },
+});
+if (!parsed) throw new Error(`failed to parse ${CONFIG_PATH}`);
+
+rmSync(DIST_DIR, { recursive: true, force: true });
+const program = ts.createProgram(parsed.fileNames, parsed.options);
+const emitResult = program.emit();
+const diagnostics = ts.getPreEmitDiagnostics(program).concat(emitResult.diagnostics);
+if (diagnostics.length > 0 || emitResult.emitSkipped) {
+  const formatted = diagnostics.map((diagnostic) =>
+    ts.formatDiagnostic(diagnostic, {
+      getCurrentDirectory: () => REPO_ROOT,
+      getCanonicalFileName: (name) => name,
+      getNewLine: () => '\n',
+    }),
+  );
+  throw new Error(`package build failed:\n${formatted.join('')}${emitResult.emitSkipped ? 'emit skipped' : ''}`);
+}
+
+function emittedFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...emittedFiles(full));
+    else if (entry.name.endsWith('.js') || entry.name.endsWith('.d.ts')) out.push(full);
+  }
+  return out.sort();
+}
+
+const SPECIFIER_RE = /(['"])(@pxs-gen\/(?:protocol|pixel|runtime|render-canvas2d))(['"])/g;
+const RELATIVE_TS_RE = /(['"])(\.[^'"\n]*?)\.ts(['"])/g;
+
+for (const file of emittedFiles(DIST_DIR)) {
+  const before = readFileSync(file, 'utf8');
+  const after = before
+    .replace(SPECIFIER_RE, (_match, open: string, specifier: string, close: string) =>
+      `${open}pxs-gen/${specifier.slice('@pxs-gen/'.length)}${close}`)
+    .replace(RELATIVE_TS_RE, (_match, open: string, path: string, close: string) =>
+      `${open}${path}.js${close}`);
+  if (after !== before) writeFileSync(file, after);
+}
+
+for (const name of SUBPATHS) {
+  for (const suffix of ['index.js', 'index.d.ts']) {
+    const expected = join(DIST_DIR, name, 'src', suffix);
+    readFileSync(expected, 'utf8');
+  }
+}
