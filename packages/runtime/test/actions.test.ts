@@ -983,6 +983,18 @@ test('malformed action timing, priority, loop and event fields fail BUNDLE_INVAL
       },
     },
     {
+      name: 'inverted combo window',
+      mutate: (b) => {
+        b.actions.base.combo = { windowStartMs: 150, windowEndMs: 50, branches: [] };
+      },
+    },
+    {
+      name: 'empty combo window',
+      mutate: (b) => {
+        b.actions.base.combo = { windowStartMs: 50, windowEndMs: 50, branches: [] };
+      },
+    },
+    {
       name: 'non-string combo branch',
       mutate: (b) => {
         b.actions.base.combo = { windowStartMs: 0, windowEndMs: 100, branches: [{ inputTag: 1, nextActionId: 'attack' }] };

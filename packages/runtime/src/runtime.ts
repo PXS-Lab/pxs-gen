@@ -77,6 +77,9 @@ function invalidActionConfig(bundle: CharacterBundle): string | null {
           return `${base}.combo.${field} must be a non-negative finite number`;
         }
       }
+      if ((record.windowStartMs as number) >= (record.windowEndMs as number)) {
+        return `${base}.combo.windowStartMs must be less than windowEndMs`;
+      }
       if (!Array.isArray(record.branches)) return `${base}.combo.branches must be an array`;
       for (const [index, branch] of record.branches.entries()) {
         const branchRecord =
