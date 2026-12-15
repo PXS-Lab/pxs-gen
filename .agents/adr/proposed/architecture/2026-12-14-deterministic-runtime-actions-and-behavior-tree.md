@@ -1,6 +1,6 @@
 # ADR: Deterministic runtime, action routing, and behavior tree contracts
 
-Status: proposed — action/clip routing is implemented in protocol; runtime clock, FSM and behavior-tree execution remain Slice C/D work
+Status: proposed — Slice C runtime, compiled bank and Canvas2D adapter/packaging are implemented; behavior tree remains Slice D/proposed
 Date: 2026-12-14
 
 ## Problem
@@ -26,4 +26,4 @@ Create a zero-DOM, instance-isolated runtime with fixed-step simulation and a se
 
 ## Risks
 
-Live caches need bounds, and browser accumulators need substep caps. These risks are addressed when the runtime is implemented; this iteration freezes only the media-agnostic routing and clip-state contracts.
+Live character caches are bounded per instance by `maxEntries`, and browser frame accumulators are capped per advance call by `maxSubsteps` with leftover time preserved. Behavior-tree execution, behavior-tree fixtures and their acceptance evidence remain Slice D work.

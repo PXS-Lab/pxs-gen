@@ -8,11 +8,35 @@
   "engines": {
     "node": ">=22.18.0"
   },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    "./protocol": {
+      "types": "./dist/protocol/src/index.d.ts",
+      "import": "./dist/protocol/src/index.js"
+    },
+    "./pixel": {
+      "types": "./dist/pixel/src/index.d.ts",
+      "import": "./dist/pixel/src/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/src/index.d.ts",
+      "import": "./dist/runtime/src/index.js"
+    },
+    "./render-canvas2d": {
+      "types": "./dist/render-canvas2d/src/index.d.ts",
+      "import": "./dist/render-canvas2d/src/index.js"
+    }
+  },
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
     "test": "node --test test/*.test.ts packages/*/test/*.test.ts",
+    "build": "node scripts/build-package.ts",
+    "verify:package": "node scripts/verify-external-consumer.ts",
+    "test:examples": "npm run build && npm --prefix examples/react test && npm --prefix examples/vue test && npm --prefix examples/react run typecheck && npm --prefix examples/vue run typecheck",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json",
     "freeze-report": "npm run freeze-report --workspace @pxs-gen/voxel-fixture"
   },

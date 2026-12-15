@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const PACKAGE_NAMES = ['protocol', 'pixel', 'migration'] as const;
+const PACKAGE_NAMES = ['protocol', 'pixel', 'migration', 'runtime', 'render-canvas2d'] as const;
 
 function forbiddenReason(target: string): string | null {
   if (target.startsWith('@pixel-engine/')) return 'legacy @pixel-engine specifier';
@@ -83,11 +83,15 @@ registerHooks({
 const protocol = await import('@pxs-gen/protocol');
 const pixel = await import('@pxs-gen/pixel');
 const migration = await import('@pxs-gen/migration');
+const runtime = await import('@pxs-gen/runtime');
+const renderCanvas2d = await import('@pxs-gen/render-canvas2d');
 console.log(JSON.stringify({
   loaded: [
     typeof protocol.validateBundle,
     typeof pixel.compilePixelCharacter,
     typeof migration.migrateLegacyCharacter,
+    typeof runtime.Runtime,
+    typeof renderCanvas2d.drawFrame,
   ],
   resolutions,
 }));
@@ -120,7 +124,7 @@ test('importing all package entries resolves zero forbidden URLs', () => {
     loaded: string[];
     resolutions: Array<{ specifier: string; url: string }>;
   };
-  assert.deepEqual(result.loaded, ['function', 'function', 'function']);
+  assert.deepEqual(result.loaded, ['function', 'function', 'function', 'function', 'function']);
 
   const resolvedSpecifiers = result.resolutions.map((entry) => entry.specifier);
   for (const name of PACKAGE_NAMES) {

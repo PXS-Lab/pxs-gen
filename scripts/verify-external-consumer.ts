@@ -1,0 +1,227 @@
+/**
+ * External consumer proof for the packed pxs-gen tarball: manifest/tarball
+ * shape, strict typecheck, DOM-free Node imports, and graph boundaries.
+ */
+
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DIST_DIR = join(REPO_ROOT, 'dist');
+const SUBPATHS = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
+
+function fail(message: string): never {
+  throw new Error(message);
+}
+
+function run(command: string, args: string[], cwd: string): string {
+  const child = spawnSync(command, args, { cwd, encoding: 'utf8' });
+  if (child.status !== 0) {
+    fail(`${command} ${args.join(' ')} failed (${child.status}):\n${child.stderr}${child.stdout}`);
+  }
+  return child.stdout;
+}
+
+function emittedFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...emittedFiles(full));
+    else if (entry.name.endsWith('.js') || entry.name.endsWith('.d.ts')) out.push(full);
+  }
+  return out.sort();
+}
+
+const manifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as {
+  name?: string;
+  exports?: Record<string, unknown>;
+  dependencies?: Record<string, string>;
+  files?: string[];
+};
+if (manifest.name !== 'pxs-gen') fail(`root package name is ${String(manifest.name)}`);
+if (manifest.dependencies && Object.keys(manifest.dependencies).length > 0) fail('root manifest has dependencies');
+if (manifest.exports && Object.prototype.hasOwnProperty.call(manifest.exports, '.')) fail('root manifest exports "."');
+for (const name of SUBPATHS) {
+  const entry = manifest.exports?.[`./${name}`] as { types?: string; import?: string } | undefined;
+  if (!entry) fail(`root manifest missing ./${name} export`);
+  if (entry.types !== `./dist/${name}/src/index.d.ts` || entry.import !== `./dist/${name}/src/index.js`) {
+    fail(`unexpected ./${name} export: ${JSON.stringify(entry)}`);
+  }
+}
+if (JSON.stringify(manifest.files) !== JSON.stringify(['dist'])) fail(`unexpected files: ${JSON.stringify(manifest.files)}`);
+
+for (const file of emittedFiles(DIST_DIR)) {
+  const source = readFileSync(file, 'utf8');
+  if (source.includes('@pxs-gen/')) fail(`${file} retains an @pxs-gen/ specifier`);
+  if (/['"]\.[^'"\n]*\.ts['"]/.test(source)) fail(`${file} retains a relative .ts import`);
+}
+
+const workDir = mkdtempSync(join(tmpdir(), 'pxs-gen-consumer-'));
+try {
+  const packDir = join(workDir, 'pack');
+  const consumerDir = join(workDir, 'consumer');
+  run('mkdir', ['-p', packDir, consumerDir], workDir);
+  const consumerRealDir = realpathSync(consumerDir);
+
+  const pack = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', packDir], REPO_ROOT)) as Array<{
+    filename: string;
+    files: Array<{ path: string }>;
+  }>;
+  if (pack.length !== 1) fail(`expected one packed tarball, got ${pack.length}`);
+  const tarball = join(packDir, pack[0].filename);
+
+  // npm pack --json reports paths without the leading package/ directory.
+  const filePaths = pack[0].files.map((file) => file.path).sort();
+  const requiredFiles = ['LICENSE', 'README.md', 'package.json'];
+  const missing = requiredFiles.filter((path) => !filePaths.includes(path));
+  if (missing.length > 0 || !filePaths.some((path) => path.startsWith('dist/'))) {
+    fail(`tarball missing required files: ${JSON.stringify(missing)}; got ${JSON.stringify(filePaths)}`);
+  }
+  const unexpected = filePaths.filter(
+    (path) =>
+      path !== 'package.json' &&
+      path !== 'LICENSE' &&
+      path !== 'README.md' &&
+      !path.startsWith('dist/'),
+  );
+  if (unexpected.length > 0) {
+    fail(`unexpected tarball files: ${JSON.stringify(unexpected)}; got ${JSON.stringify(filePaths)}`);
+  }
+  const tarList = run('tar', ['-tzf', tarball], workDir).trim().split('\n').sort();
+  const requiredTar = ['package/LICENSE', 'package/README.md', 'package/package.json'];
+  const missingTar = requiredTar.filter((path) => !tarList.includes(path));
+  if (missingTar.length > 0 || !tarList.some((path) => path.startsWith('package/dist/'))) {
+    fail(`tar missing required entries: ${JSON.stringify(missingTar)}; got ${JSON.stringify(tarList)}`);
+  }
+  const unexpectedTar = tarList.filter(
+    (path) =>
+      path !== 'package/package.json' &&
+      path !== 'package/LICENSE' &&
+      path !== 'package/README.md' &&
+      !path.startsWith('package/dist/'),
+  );
+  if (unexpectedTar.length > 0) fail(`unexpected tar entries: ${JSON.stringify(unexpectedTar)}`);
+
+  writeFileSync(join(consumerDir, 'package.json'), JSON.stringify({ name: 'external-consumer', private: true, type: 'module' }));
+  run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', tarball], consumerDir);
+
+  const consumerSource = `import type { ValidationResult } from 'pxs-gen/protocol';
+import { validateBundle } from 'pxs-gen/protocol';
+import type { CompiledCharacterBank, PixelFrame } from 'pxs-gen/pixel';
+import { compilePixelCharacter } from 'pxs-gen/pixel';
+import type { RuntimeOptions, RuntimeSample } from 'pxs-gen/runtime';
+import { Runtime } from 'pxs-gen/runtime';
+import type { ControllerOptions, PixelDrawingContext } from 'pxs-gen/render-canvas2d';
+import { CharacterController, drawFrame } from 'pxs-gen/render-canvas2d';
+
+export function check(
+  bundle: RuntimeOptions['bundle'],
+  bank: CompiledCharacterBank,
+  frame: PixelFrame,
+  ctx: PixelDrawingContext,
+): void {
+  const validation: ValidationResult = validateBundle(bundle);
+  const options: RuntimeOptions = { bundle, seed: 1, fixedDtMs: 16 };
+  const runtime = new Runtime(options);
+  const controllerOptions: ControllerOptions = { runtime, bank };
+  const controller: CharacterController = new CharacterController(controllerOptions);
+  const sample: RuntimeSample | null = runtime.sample();
+  void controller;
+  void sample;
+  void compilePixelCharacter;
+  drawFrame(ctx, frame);
+}
+`;
+  writeFileSync(join(consumerDir, 'index.ts'), consumerSource);
+  writeFileSync(
+    join(consumerDir, 'tsconfig.json'),
+    JSON.stringify({
+      compilerOptions: {
+        target: 'ES2023',
+        lib: ['ES2023'],
+        module: 'NodeNext',
+        moduleResolution: 'NodeNext',
+        strict: true,
+        noEmit: true,
+        skipLibCheck: false,
+        verbatimModuleSyntax: true,
+      },
+      include: ['index.ts'],
+    }),
+  );
+  const tsc = resolve(REPO_ROOT, 'node_modules', '.bin', 'tsc');
+  run(tsc, ['-p', join(consumerDir, 'tsconfig.json')], consumerDir);
+
+  const probe = `
+import { registerHooks } from 'node:module';
+const resolutions = [];
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    const result = nextResolve(specifier, context);
+    resolutions.push(result.url);
+    return result;
+  },
+});
+const DOM_GLOBALS = [
+  'window', 'document', 'navigator', 'self', 'HTMLElement', 'HTMLCanvasElement',
+  'HTMLImageElement', 'Image', 'ImageData', 'OffscreenCanvas', 'CanvasRenderingContext2D',
+  'OffscreenCanvasRenderingContext2D', 'WebGLRenderingContext', 'requestAnimationFrame',
+  'cancelAnimationFrame', 'DOMMatrix', 'DOMParser', 'XMLSerializer', 'Event', 'CustomEvent',
+  'Node', 'Element', 'Document', 'localStorage', 'sessionStorage',
+];
+const before = new Set(Object.getOwnPropertyNames(globalThis));
+const protocol = await import('pxs-gen/protocol');
+const pixel = await import('pxs-gen/pixel');
+const runtime = await import('pxs-gen/runtime');
+const renderCanvas2d = await import('pxs-gen/render-canvas2d');
+const newlyDefined = DOM_GLOBALS.filter(
+  (name) => !before.has(name) && Object.prototype.hasOwnProperty.call(globalThis, name),
+);
+let rootRejected = false;
+try {
+  await import('pxs-gen');
+} catch {
+  rootRejected = true;
+}
+console.log(JSON.stringify({
+  newlyDefined,
+  loaded: [
+    typeof protocol.validateBundle,
+    typeof pixel.compilePixelCharacter,
+    typeof runtime.Runtime,
+    typeof renderCanvas2d.drawFrame,
+  ],
+  resolutions,
+  rootRejected,
+}));
+`;
+  const probeResult = JSON.parse(run(process.execPath, ['--input-type=module', '-e', probe], consumerDir)) as {
+    newlyDefined: string[];
+    loaded: string[];
+    resolutions: string[];
+    rootRejected: boolean;
+  };
+  if (JSON.stringify(probeResult.loaded) !== JSON.stringify(['function', 'function', 'function', 'function'])) {
+    fail(`unexpected loaded exports: ${JSON.stringify(probeResult.loaded)}`);
+  }
+  if (probeResult.newlyDefined.length > 0) fail(`DOM globals defined: ${JSON.stringify(probeResult.newlyDefined)}`);
+  if (!probeResult.rootRejected) fail("import('pxs-gen') did not reject");
+  if (!probeResult.resolutions.every((url) => url.startsWith('file:'))) {
+    fail(`non-file resolution recorded: ${JSON.stringify(probeResult.resolutions)}`);
+  }
+  const forbidden = probeResult.resolutions.filter((url) =>
+    ['cli/', 'mcp/', 'pixi', 'three', 'migration', 'voxel-fixture', '@pxs-gen', 'packages/'].some((token) =>
+      url.includes(token),
+    ),
+  );
+  if (forbidden.length > 0) fail(`forbidden resolutions: ${JSON.stringify(forbidden)}`);
+  const installedDistUrl = pathToFileURL(join(consumerRealDir, 'node_modules', 'pxs-gen', 'dist')).href;
+  if (!probeResult.resolutions.every((url) => url.startsWith(`${installedDistUrl}/`))) {
+    fail(`resolutions escaped installed package: ${JSON.stringify(probeResult.resolutions)}`);
+  }
+} finally {
+  rmSync(workDir, { recursive: true, force: true });
+}
