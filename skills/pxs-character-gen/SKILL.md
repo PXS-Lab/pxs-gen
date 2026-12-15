@@ -15,7 +15,7 @@ Run Steps 1–6 in order. A non-zero exit or an unmet output condition stops the
 
 ## Step 1 — Concept and palette
 
-Choose the material slots with a 60-30-10 balance and list the actions. The template-only rule makes `starter-humanoid` the only starting point: its rig and behavior-tree skeleton come from the template and are never hand-written. This is a design-only gate; Step 3 strict validation and Step 4 simulation reject a hand-written rig or tree skeleton that does not satisfy the template contract.
+Choose the material slots with a 60-30-10 balance and list the actions. The template-only rule makes `starter-humanoid` the only starting point: its rig and behavior-tree skeleton come from the template and are never hand-written. This is a design/process rule, not an automated validation gate. Step 3 strict validation and Step 4 simulation check grid, vocabulary, spatial structure, and behavior traces, but do not compare the rig or tree skeleton against `starter-humanoid`; a hand-written rig or tree with valid vocabulary can pass both gates.
 
 ## Step 2 — Initialize
 
