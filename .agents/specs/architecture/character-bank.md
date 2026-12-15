@@ -34,7 +34,7 @@ This page describes the implemented `CompiledCharacterBank` contract: Baked and 
 - Canonical hashing and timelines: `packages/protocol/src/hash.ts`, `packages/protocol/src/timeline.ts`
 - Fixtures: `fixtures/slice-c-bank.ts`
 - Tests: `packages/pixel/test/bank.test.ts`, `packages/pixel/test/live-bank.test.ts`, `packages/pixel/test/fixtures.ts`
-- Decision rationale: `.agents/adr/proposed/architecture/2026-12-14-deterministic-runtime-actions-and-behavior-tree.md`, `.agents/adr/implemented/architecture/2026-12-14-single-core-npm-package-and-subpath-topology.md`
+- Decision rationale: `.agents/adr/implemented/architecture/2026-12-14-deterministic-runtime-actions-and-behavior-tree.md`, `.agents/adr/implemented/architecture/2026-12-14-single-core-npm-package-and-subpath-topology.md`
 
 ## Change obligations
 
