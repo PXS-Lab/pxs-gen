@@ -70,6 +70,15 @@ export class CharacterController {
   stop(): void {
     this.isRunning = false;
     this.lastTimestamp = null;
+    this.cancelScheduled();
+  }
+
+  frame(timestamp: number): void {
+    this.cancelScheduled();
+    this.runFrame(timestamp);
+  }
+
+  private cancelScheduled(): void {
     const handle = this.handle;
     if (handle === null) return;
     this.handle = null;
@@ -81,8 +90,7 @@ export class CharacterController {
     if (typeof cancel === 'function') cancel.call(globalThis, handle);
   }
 
-  frame(timestamp: number): void {
-    this.handle = null;
+  private runFrame(timestamp: number): void {
     try {
       const previous = this.lastTimestamp;
       this.lastTimestamp = timestamp;
@@ -127,12 +135,16 @@ export class CharacterController {
 
   private schedule(): void {
     if (this.handle !== null) return;
+    let handle = 0;
     const callback = (timestamp: number): number => {
-      this.frame(timestamp);
+      if (this.handle !== handle) return 0;
+      this.handle = null;
+      this.runFrame(timestamp);
       return 0;
     };
     if (this.scheduler) {
-      this.handle = this.scheduler.requestAnimationFrame(callback);
+      handle = this.scheduler.requestAnimationFrame(callback);
+      this.handle = handle;
       return;
     }
     // Default scheduler is resolved per request so module evaluation and construction stay DOM-free.
@@ -140,6 +152,7 @@ export class CharacterController {
     if (typeof request !== 'function') {
       throw new Error('requestAnimationFrame is unavailable');
     }
-    this.handle = request.call(globalThis, callback);
+    handle = request.call(globalThis, callback);
+    this.handle = handle;
   }
 }

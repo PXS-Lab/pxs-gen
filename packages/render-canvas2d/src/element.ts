@@ -120,8 +120,6 @@ export function definePxsCharacter(): boolean {
       const bank: CompiledCharacterBank = new LiveCharacterBank(bundle, { maxEntries: 1 });
       const canvas = this.ensureCanvas();
       const context = canvas.getContext('2d');
-      this.runtime = runtime;
-      this.context = context;
       const action = this.getAttribute('action');
       if (action) runtime.request({ kind: 'action', action });
       const facing = this.getAttribute('facing');
@@ -141,6 +139,8 @@ export function definePxsCharacter(): boolean {
         drawFrame(context, frame);
       };
       const controller = new CharacterController({ runtime, bank, onFrame });
+      this.runtime = runtime;
+      this.context = context;
       this.controller = controller;
     }
 

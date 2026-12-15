@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import type { CharacterBundle } from '@pxs-gen/protocol';
 import { SHARED_BUNDLE } from '../../../fixtures/shared-character.ts';
-import type { CharacterController } from '../src/controller.ts';
 
 interface CapturedConstructor {
   observedAttributes?: string[];
@@ -17,6 +16,7 @@ interface DefineCall {
 
 interface Operation {
   kind: 'createImageData' | 'putImageData' | 'clearRect';
+  data?: Uint8ClampedArray;
 }
 
 class FakeContext {
@@ -27,8 +27,9 @@ class FakeContext {
     return { data: new Uint8ClampedArray(width * height * 4) };
   }
 
-  putImageData(): void {
-    this.operations.push({ kind: 'putImageData' });
+  putImageData(imageData: unknown): void {
+    const image = imageData as { data: Uint8ClampedArray };
+    this.operations.push({ kind: 'putImageData', data: new Uint8ClampedArray(image.data) });
   }
 
   clearRect(): void {
@@ -68,10 +69,8 @@ class FakeCanvas {
   readonly style = new FakeStyle();
   readonly context = new FakeContext();
   returnNullContext = false;
-  contextReads = 0;
 
   getContext(): FakeContext | null {
-    this.contextReads += 1;
     return this.returnNullContext ? null : this.context;
   }
 }
@@ -168,8 +167,6 @@ interface ElementInstance {
   getAttribute(name: string): string | null;
   setAttribute(name: string, value: string): void;
   children: FakeCanvas[];
-  controller: CharacterController | null;
-  runtime: unknown;
 }
 
 let ElementCtor: new () => ElementInstance;
@@ -188,6 +185,16 @@ function createElement(): ElementInstance {
   } finally {
     constructingElement = false;
   }
+}
+
+function operationCount(canvas: FakeCanvas, kind: Operation['kind']): number {
+  return canvas.context.operations.filter((operation) => operation.kind === kind).length;
+}
+
+function lastPutBytes(canvas: FakeCanvas): Uint8ClampedArray {
+  const operation = [...canvas.context.operations].reverse().find((entry) => entry.kind === 'putImageData');
+  assert.ok(operation?.data, 'a frame was drawn');
+  return operation.data;
 }
 
 test('importing element module defines nothing', () => {
@@ -218,7 +225,7 @@ function runNext(timestamp: number): void {
   next.callback(timestamp);
 }
 
-test('mount, double mount, attributes and disconnect/reconnect keep one controller and frame', () => {
+test('mount, double mount, attributes and disconnect/reconnect keep one frame loop', () => {
   pending.clear();
   const el = createElement();
   assert.equal(el.children.length, 0, 'constructor must not append children');
@@ -232,29 +239,23 @@ test('mount, double mount, attributes and disconnect/reconnect keep one controll
   assert.equal(el.children.length, 1, 'connecting appends exactly one canvas');
   assert.equal(el.children[0].style.imageRendering, 'pixelated');
   assert.equal(pending.size, 0, 'connected without bundle starts nothing');
-  assert.equal(el.controller, null);
+  assert.equal(el.children[0].context.operations.length, 0);
   el.disconnectedCallback();
 
   el.setAttribute('action', 'greet');
   el.setAttribute('facing', 'w');
   el.bundle = SHARED_BUNDLE;
   assert.equal(pending.size, 0, 'bundle set while disconnected does not start');
-  assert.equal(el.controller, null);
 
   el.connectedCallback();
-  const controller = el.controller as unknown as CharacterController;
-  assert.ok(controller);
-  assert.equal(controller.running, true);
-  assert.equal(controller.pendingFrames, 1);
   assert.equal(pending.size, 1);
+  const requestsBefore = scheduled.length;
 
   el.connectedCallback();
   el.bundle = SHARED_BUNDLE;
-  assert.equal(el.controller, controller);
-  assert.equal(controller.pendingFrames, 1);
   assert.equal(pending.size, 1);
+  assert.equal(scheduled.length, requestsBefore);
 
-  const requestsBefore = scheduled.length;
   el.setAttribute('action', 'greet');
   el.attributeChangedCallback('action', null, 'greet');
   el.attributeChangedCallback('facing', null, 'w');
@@ -265,56 +266,64 @@ test('mount, double mount, attributes and disconnect/reconnect keep one controll
 
   runNext(0);
   runNext(16);
-  assert.equal(controller.pendingFrames, 1);
   assert.equal(pending.size, 1);
-  assert.ok(el.children[0].context.operations.some((operation: Operation) => operation.kind === 'putImageData'));
-  assert.equal(el.children[0].style.width.endsWith('px'), true);
+  const canvas = el.children[0];
+  assert.ok(operationCount(canvas, 'putImageData') > 0);
+  assert.equal(canvas.style.width, `${canvas.width * 3}px`);
 
+  const activeRequest = pending.values().next().value;
+  assert.ok(activeRequest);
   el.disconnectedCallback();
-  assert.equal(controller.running, false);
-  assert.equal(controller.pendingFrames, 0);
   assert.equal(pending.size, 0);
 
+  const drawsBeforeStaleFlush = operationCount(canvas, 'putImageData');
+  activeRequest.callback(32);
+  assert.equal(operationCount(canvas, 'putImageData'), drawsBeforeStaleFlush, 'stale callback does not draw');
+  assert.equal(pending.size, 0, 'stale callback does not reschedule');
+
   el.connectedCallback();
-  assert.equal(el.controller, controller);
-  assert.equal(controller.running, true);
-  assert.equal(controller.pendingFrames, 1);
   assert.equal(pending.size, 1);
   assert.equal(el.children.length, 1);
   el.disconnectedCallback();
   assert.equal(pending.size, 0);
 });
 
-test('bundle replacement stops and swaps the single controller, null clears and stops', () => {
+test('bundle replacement stops and swaps the single loop, null clears and stops', () => {
   pending.clear();
   const el = createElement();
+  el.setAttribute('action', 'greet');
+  el.setAttribute('scale', '2');
   el.bundle = SHARED_BUNDLE;
   el.connectedCallback();
-  const firstController = el.controller;
-  const firstRuntime = el.runtime;
-  assert.ok(firstController);
   assert.equal(pending.size, 1);
   runNext(0);
+  runNext(16);
+  const canvas = el.children[0];
+  assert.ok(operationCount(canvas, 'putImageData') > 0);
+  const originalBytes = lastPutBytes(canvas);
+  const originalCssWidth = canvas.style.width;
+  const oldHandle = pending.keys().next().value;
+  assert.ok(oldHandle !== undefined);
 
-  const replacement = { ...SHARED_BUNDLE, id: 'shared.hero.replacement' } as CharacterBundle;
+  const replacement = structuredClone(SHARED_BUNDLE) as CharacterBundle;
+  replacement.palette.slots.armor = { ...replacement.palette.slots.armor, baseColor: [220, 40, 40, 255] };
   el.bundle = replacement;
-  assert.notEqual(el.controller, firstController);
-  assert.notEqual(el.runtime, firstRuntime);
-  assert.equal(firstController.running, false);
-  assert.equal(firstController.pendingFrames, 0);
-  assert.equal(el.controller?.running, true);
-  assert.equal(el.controller?.pendingFrames, 1);
+  assert.ok(cancelled.includes(oldHandle), 'old frame handle cancelled on bundle replacement');
   assert.equal(pending.size, 1);
   assert.equal(el.children.length, 1);
 
+  const drawsBefore = operationCount(canvas, 'putImageData');
   runNext(16);
-  const canvas = el.children[0];
-  const clearsBefore = canvas.context.operations.filter((operation: Operation) => operation.kind === 'clearRect').length;
+  runNext(32);
+  assert.ok(operationCount(canvas, 'putImageData') > drawsBefore);
+  const replacementBytes = lastPutBytes(canvas);
+  assert.notDeepEqual(replacementBytes, originalBytes, 'replacement bundle draws different frame bytes');
+  assert.equal(canvas.style.width, originalCssWidth);
+  assert.equal(canvas.style.width, `${canvas.width * 2}px`);
+
+  const clearsBefore = operationCount(canvas, 'clearRect');
   el.bundle = null;
-  const clearedAfter = canvas.context.operations.filter((operation: Operation) => operation.kind === 'clearRect').length;
-  assert.equal(clearedAfter, clearsBefore + 1);
-  assert.equal(el.controller, null);
-  assert.equal(el.runtime, null);
+  assert.equal(operationCount(canvas, 'clearRect'), clearsBefore + 1);
   assert.equal(pending.size, 0);
 
   const requestsAfterClear = scheduled.length;
@@ -332,19 +341,18 @@ test('null getContext still mounts and tears down cleanly', () => {
   el.connectedCallback();
   assert.equal(el.children.length, 1);
   const canvas = el.children[0];
-  assert.equal(canvas.contextReads, 1);
-  assert.equal(el.controller?.running, true);
   assert.equal(pending.size, 1);
   runNext(0);
+  runNext(16);
   assert.equal(pending.size, 1);
   assert.equal(canvas.context.operations.length, 0);
 
   el.disconnectedCallback();
   fakeDocument.returnNullContext = false;
   assert.equal(pending.size, 0);
-  assert.equal(el.controller?.running, false);
   el.bundle = null;
-  assert.equal(el.controller, null);
+  el.connectedCallback();
+  assert.equal(pending.size, 0, 'disconnected-null context leaves no frame loop');
 });
 
 test('repeated unchanged frames and same-value scale do not rewrite canvas styles', () => {
@@ -409,4 +417,63 @@ test('invalid scale values throw a clear RangeError without changing styles', ()
   el.attributeChangedCallback('scale', null, null);
   assert.equal(canvas.style.width, `${canvas.width}px`);
   el.disconnectedCallback();
+});
+
+test('invalid scale during connect leaves no partial state and recovers after correction', () => {
+  pending.clear();
+  const el = createElement();
+  el.setAttribute('action', 'greet');
+  el.setAttribute('scale', '2x');
+  el.bundle = SHARED_BUNDLE;
+
+  assert.throws(
+    () => el.connectedCallback(),
+    (error: unknown) => error instanceof RangeError && /scale/.test(error.message),
+  );
+  assert.equal(pending.size, 0);
+  const canvas = el.children[0];
+  assert.equal(canvas.context.operations.length, 0);
+
+  el.setAttribute('scale', '2');
+  el.connectedCallback();
+  assert.equal(pending.size, 1);
+  runNext(0);
+  runNext(16);
+  runNext(32);
+  assert.ok(operationCount(canvas, 'putImageData') > 0);
+  assert.equal(canvas.style.width, `${canvas.width * 2}px`);
+  el.disconnectedCallback();
+  assert.equal(pending.size, 0);
+});
+
+test('invalid facing or action during connect leaves no partial state and recovers after correction', () => {
+  for (const [attribute, invalid, valid] of [
+    ['facing', 'sideways', 'w'],
+    ['action', 'missing', 'greet'],
+  ] as const) {
+    pending.clear();
+    const el = createElement();
+    el.setAttribute('action', 'greet');
+    el.setAttribute(attribute, invalid);
+    el.bundle = SHARED_BUNDLE;
+
+    assert.throws(
+      () => el.connectedCallback(),
+      (error: unknown) => error instanceof Error,
+      `expected invalid ${attribute} to throw`,
+    );
+    assert.equal(pending.size, 0);
+    const canvas = el.children[0];
+    assert.equal(canvas.context.operations.length, 0);
+
+    el.setAttribute(attribute, valid);
+    el.connectedCallback();
+    assert.equal(pending.size, 1);
+    runNext(0);
+    runNext(16);
+    runNext(32);
+    assert.ok(operationCount(canvas, 'putImageData') > 0);
+    el.disconnectedCallback();
+    assert.equal(pending.size, 0);
+  }
 });
