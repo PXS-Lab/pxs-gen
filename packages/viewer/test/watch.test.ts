@@ -125,7 +125,7 @@ test('revision-file-only changes push the updated workspace revision', async (t)
 });
 
 test('repairing only the revision file recovers a failed scan', async (t) => {
-  const { server, root } = await makeServer(t, 20, 2000);
+  const { server, root } = await makeServer(t, 300, 2000);
   const characterPath = join(root, 'character.json');
   const revisionPath = join(root, '.pxs-gen/revision.json');
   const validRevision = await readFile(revisionPath, 'utf8');
