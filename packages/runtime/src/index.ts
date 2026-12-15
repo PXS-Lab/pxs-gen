@@ -91,3 +91,25 @@ export interface RuntimeSnapshot {
 export type { RuntimePlugin, PluginContext, PluginRegistry } from './plugins.ts';
 export type { AdvanceResult } from './clock.ts';
 export { Runtime } from './runtime.ts';
+export { simulateBehaviorTree } from './simulate.ts';
+export type { SimulationOptions, SimulationResult } from './simulate.ts';
+export { BehaviorTreeRunner, BtError, validateBehaviorTree } from './bt/index.ts';
+export type {
+  BehaviorTreeSpec,
+  Blackboard,
+  BtComposite,
+  BtDecorator,
+  BtErrorCode,
+  BtJson,
+  BtLeaf,
+  BtNode,
+  BtRunnerOptions,
+  BtRunnerSnapshot,
+  BtScalar,
+  BtStatus,
+  BtVocabularyVerdict,
+  IntentEnvelope,
+  TickOutput,
+  TraceRecord,
+  WorldSensorSnapshot,
+} from './bt/index.ts';
