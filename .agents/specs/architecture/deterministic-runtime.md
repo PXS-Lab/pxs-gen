@@ -2,7 +2,7 @@
 
 ## Scope
 
-This page describes the implemented fixed-step simulation runtime, its action/event/hash primitives, the Canvas2D renderer and lifecycle controller, and the published core package topology. Compiled character banks are described separately in [character-bank.md](character-bank.md). Behavior-tree execution remains Slice D and is not implemented here.
+This page describes the implemented fixed-step simulation runtime, its action/event/hash primitives, the Canvas2D renderer and lifecycle controller, and the published core package topology. Compiled character banks are described separately in [character-bank.md](character-bank.md); behavior-tree execution and the headless simulator are described in [behavior-tree-and-simulator.md](behavior-tree-and-simulator.md).
 
 ## Current state
 
@@ -52,7 +52,7 @@ Package and tooling state:
 - Renderer and package tests: `packages/render-canvas2d/test/`, `test/headless-imports.test.ts`, `test/no-chemistry.test.ts`, `test/package-exports.test.ts`
 - Examples: `examples/react/`, `examples/vue/`
 - Commands: `npm run typecheck`, `npm run build`, `npm run verify:package`, `npm run test:examples`, and workspace `npm test --workspace @pxs-gen/runtime` / `npm test --workspace @pxs-gen/render-canvas2d`
-- Decision rationale: `.agents/adr/proposed/architecture/2026-12-14-deterministic-runtime-actions-and-behavior-tree.md` (runtime portion), `.agents/adr/implemented/architecture/2026-12-14-single-core-npm-package-and-subpath-topology.md`
+- Decision rationale: `.agents/adr/implemented/architecture/2026-12-14-deterministic-runtime-actions-and-behavior-tree.md`, `.agents/adr/implemented/architecture/2026-12-14-single-core-npm-package-and-subpath-topology.md`
 
 ## Change obligations
 
