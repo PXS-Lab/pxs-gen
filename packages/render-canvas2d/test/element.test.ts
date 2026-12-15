@@ -76,9 +76,18 @@ class FakeCanvas {
   }
 }
 
+let constructingElement = false;
+
 class FakeHTMLElement {
   private readonly attributes = new Map<string, string>();
   readonly children: FakeCanvas[] = [];
+
+  constructor() {
+    if (constructingElement) {
+      // Mirrors the custom-element constructor contract: children cannot be added yet.
+      queuedConstructionChecks.push(this);
+    }
+  }
 
   getAttribute(name: string): string | null {
     return this.attributes.get(name) ?? null;
@@ -89,10 +98,15 @@ class FakeHTMLElement {
   }
 
   appendChild(child: FakeCanvas): unknown {
+    if (constructingElement) {
+      throw new Error('NotSupportedError: custom element constructor must not add children');
+    }
     this.children.push(child);
     return child;
   }
 }
+
+const queuedConstructionChecks: FakeHTMLElement[] = [];
 
 const defineCalls: DefineCall[] = [];
 const registered = new Map<string, unknown>();
@@ -107,9 +121,12 @@ const fakeCustomElements = {
 };
 
 const fakeDocument = {
+  returnNullContext: false,
   createElement(tagName: string): FakeCanvas {
     if (tagName !== 'canvas') throw new Error(`unexpected element ${tagName}`);
-    return new FakeCanvas();
+    const canvas = new FakeCanvas();
+    canvas.returnNullContext = fakeDocument.returnNullContext;
+    return canvas;
   },
 };
 
@@ -157,6 +174,22 @@ interface ElementInstance {
 
 let ElementCtor: new () => ElementInstance;
 
+function createElement(): ElementInstance {
+  constructingElement = true;
+  try {
+    const element = new ElementCtor();
+    const appended = queuedConstructionChecks.splice(0, queuedConstructionChecks.length);
+    for (const entry of appended) {
+      if (entry.children.length > 0) {
+        throw new Error('NotSupportedError: custom element constructor must not add children');
+      }
+    }
+    return element;
+  } finally {
+    constructingElement = false;
+  }
+}
+
 test('importing element module defines nothing', () => {
   assert.equal(defineCalls.length, 0);
   assert.equal(registered.size, 0);
@@ -187,11 +220,17 @@ function runNext(timestamp: number): void {
 
 test('mount, double mount, attributes and disconnect/reconnect keep one controller and frame', () => {
   pending.clear();
-  const el = new ElementCtor();
-  assert.equal(el.children.length, 1);
+  const el = createElement();
+  assert.equal(el.children.length, 0, 'constructor must not append children');
   assert.equal(pending.size, 0);
 
+  el.disconnectedCallback();
+  el.attributeChangedCallback('scale', null, '2');
+  assert.equal(el.children.length, 0, 'disconnect/scale before connection create no canvas');
+
   el.connectedCallback();
+  assert.equal(el.children.length, 1, 'connecting appends exactly one canvas');
+  assert.equal(el.children[0].style.imageRendering, 'pixelated');
   assert.equal(pending.size, 0, 'connected without bundle starts nothing');
   assert.equal(el.controller, null);
   el.disconnectedCallback();
@@ -248,7 +287,7 @@ test('mount, double mount, attributes and disconnect/reconnect keep one controll
 
 test('bundle replacement stops and swaps the single controller, null clears and stops', () => {
   pending.clear();
-  const el = new ElementCtor();
+  const el = createElement();
   el.bundle = SHARED_BUNDLE;
   el.connectedCallback();
   const firstController = el.controller;
@@ -285,13 +324,14 @@ test('bundle replacement stops and swaps the single controller, null clears and 
 
 test('null getContext still mounts and tears down cleanly', () => {
   pending.clear();
-  const el = new ElementCtor();
+  const el = createElement();
   el.bundle = SHARED_BUNDLE;
-  const canvas = el.children[0];
-  canvas.returnNullContext = true;
-  assert.equal(canvas.contextReads, 0, 'no controller before connection');
+  fakeDocument.returnNullContext = true;
+  assert.equal(el.children.length, 0, 'no canvas before connection');
 
   el.connectedCallback();
+  assert.equal(el.children.length, 1);
+  const canvas = el.children[0];
   assert.equal(canvas.contextReads, 1);
   assert.equal(el.controller?.running, true);
   assert.equal(pending.size, 1);
@@ -300,6 +340,7 @@ test('null getContext still mounts and tears down cleanly', () => {
   assert.equal(canvas.context.operations.length, 0);
 
   el.disconnectedCallback();
+  fakeDocument.returnNullContext = false;
   assert.equal(pending.size, 0);
   assert.equal(el.controller?.running, false);
   el.bundle = null;
@@ -308,7 +349,7 @@ test('null getContext still mounts and tears down cleanly', () => {
 
 test('repeated unchanged frames and same-value scale do not rewrite canvas styles', () => {
   pending.clear();
-  const el = new ElementCtor();
+  const el = createElement();
   el.setAttribute('action', 'greet');
   el.bundle = SHARED_BUNDLE;
   el.connectedCallback();
@@ -341,7 +382,7 @@ test('repeated unchanged frames and same-value scale do not rewrite canvas style
 
 test('invalid scale values throw a clear RangeError without changing styles', () => {
   pending.clear();
-  const el = new ElementCtor();
+  const el = createElement();
   el.setAttribute('action', 'greet');
   el.bundle = SHARED_BUNDLE;
   el.connectedCallback();

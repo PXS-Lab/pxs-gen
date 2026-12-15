@@ -364,6 +364,61 @@ test('F2 Vue bundle or scheduler change recreates runtime with the current actio
   assert.equal(view.runtime, null);
 });
 
+test('Vue hook applies latest callbacks without recreating the controller', async () => {
+  installGetContext('ctx');
+  const container = createContainer();
+  const scheduler = new RecordingScheduler();
+  const firstEvents: string[] = [];
+  const secondEvents: string[] = [];
+  const onController = ref<(controller: CharacterController | null) => void>((controller) => {
+    firstEvents.push(controller ? 'set' : 'clear');
+  });
+  const onRuntime = ref<(runtime: Runtime | null) => void>((runtime) => {
+    firstEvents.push(runtime ? 'set' : 'clear');
+  });
+  const secondCallbacks = {
+    onController: (controller: CharacterController | null) => {
+      secondEvents.push(controller ? 'set' : 'clear');
+    },
+    onRuntime: (runtime: Runtime | null) => {
+      secondEvents.push(runtime ? 'set' : 'clear');
+    },
+  };
+  const Harness = defineComponent({
+    setup() {
+      const { canvasRef } = usePxsCharacter({
+        bundle: BUNDLE,
+        action: 'idle',
+        scheduler,
+        onController,
+        onRuntime,
+      });
+      return () => h('canvas', { ref: canvasRef });
+    },
+  });
+  const app = createApp(Harness);
+  app.mount(container);
+
+  assert.equal(scheduler.pending.size, 1);
+  const requestsAfterMount = scheduler.requests;
+  const firstEventsAfterMount = firstEvents.length;
+  assert.ok(firstEventsAfterMount >= 2, 'first callbacks observed initial creation');
+
+  onController.value = secondCallbacks.onController;
+  onRuntime.value = secondCallbacks.onRuntime;
+  await nextTick();
+
+  assert.equal(scheduler.pending.size, 1);
+  assert.equal(scheduler.requests, requestsAfterMount, 'callback update does not recreate the controller');
+  assert.equal(secondEvents.length, 0, 'new callbacks are not replayed on callback-only update');
+
+  app.unmount();
+
+  assert.equal(scheduler.pending.size, 0);
+  assert.deepEqual(secondEvents, ['clear', 'clear'], 'latest callbacks observe teardown');
+  assert.equal(firstEvents.length, firstEventsAfterMount, 'stale callbacks are not invoked after replacement');
+});
+
 test('Vue invalid action rejects setup and leaves no running controller or pending frame', async () => {
   installGetContext('ctx');
   const container = createContainer();
