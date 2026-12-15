@@ -90,11 +90,27 @@ function invalidActionConfig(bundle: CharacterBundle): string | null {
         }
       }
     }
-    const interruptibleBy: unknown = action.interruptibleBy;
-    if (typeof interruptibleBy === 'object' && interruptibleBy !== null) {
-      const afterMs = (interruptibleBy as Record<string, unknown>).afterMs;
-      if (afterMs !== undefined && (!isFiniteNumber(afterMs) || afterMs < 0)) {
-        return `${base}.interruptibleBy.afterMs must be a non-negative finite number`;
+    for (const field of ['canInterrupt', 'interruptibleBy'] as const) {
+      const value: unknown = action[field];
+      if (value === undefined || typeof value === 'boolean') continue;
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return `${base}.${field} must be a boolean or object`;
+      }
+      const record = value as Record<string, unknown>;
+      const tagsField = field === 'canInterrupt' ? 'targetTags' : 'tags';
+      const tags = record[tagsField];
+      if (tags !== undefined && (!Array.isArray(tags) || tags.some((tag) => typeof tag !== 'string'))) {
+        return `${base}.${field}.${tagsField} must be an array of strings`;
+      }
+      const flagField = field === 'canInterrupt' ? 'lowerPriorityOnly' : 'higherPriorityOnly';
+      if (record[flagField] !== undefined && typeof record[flagField] !== 'boolean') {
+        return `${base}.${field}.${flagField} must be a boolean`;
+      }
+      if (field === 'interruptibleBy') {
+        const afterMs = record.afterMs;
+        if (afterMs !== undefined && (!isFiniteNumber(afterMs) || afterMs < 0)) {
+          return `${base}.${field}.afterMs must be a non-negative finite number`;
+        }
       }
     }
   }
@@ -255,9 +271,9 @@ export class Runtime {
             type: 'action_end',
             actionId: cur.timeline.actionId,
             instance: cur.instance,
-            elapsedMs: cur.timeline.durationMs,
+            elapsedMs: cur.timeline.endMs,
           });
-          cur.elapsedMs = cur.timeline.durationMs;
+          cur.elapsedMs = cur.timeline.endMs;
           cur.phase = 'resting';
           cur.endEmitted = true;
           if (this.defaultActionId !== undefined) {
@@ -293,7 +309,7 @@ export class Runtime {
     const cur = this.current;
     if (!cur) return null;
     const timeline = cur.timeline;
-    const sampleElapsedMs = cur.phase === 'resting' ? timeline.durationMs : sampleActionElapsed(timeline, cur.elapsedMs);
+    const sampleElapsedMs = cur.phase === 'resting' ? timeline.endMs : sampleActionElapsed(timeline, cur.elapsedMs);
     const clip = sampleClipState(this.effectiveBundle, timeline.actionId, sampleElapsedMs, this.facingDirection ?? undefined);
     return {
       actionId: timeline.actionId,
@@ -355,7 +371,10 @@ export class Runtime {
 
   private enqueue(intent: Intent): void {
     const key = canonicalStringify(intent);
-    if (this.queue.some((entry) => entry.key === key)) return;
+    const last = this.queue[this.queue.length - 1];
+    if (last !== undefined && last.key === key) return;
+    const existing = this.queue.findIndex((entry) => entry.key === key);
+    if (existing !== -1) this.queue.splice(existing, 1);
     this.queue.push({ intent, key });
   }
 
@@ -497,7 +516,7 @@ export class Runtime {
           type: 'action_end',
           actionId: prev.timeline.actionId,
           instance: prev.instance,
-          elapsedMs: prev.timeline.durationMs,
+          elapsedMs: prev.timeline.endMs,
         });
         prev.endEmitted = true;
       }
