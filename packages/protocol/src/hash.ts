@@ -17,7 +17,8 @@ function stringify(value: unknown, inArray: boolean): string | undefined {
     case 'symbol':
       return inArray ? 'null' : undefined;
     case 'bigint':
-      return JSON.stringify(value.toString());
+      // Unquoted decimal with an `n` suffix cannot be produced by any JSON string, number, object or array.
+      return `${value.toString()}n`;
     case 'object': {
       if (Array.isArray(value)) {
         const entries: string[] = [];

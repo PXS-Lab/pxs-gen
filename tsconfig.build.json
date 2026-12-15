@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "rootDir": "packages",
+    "outDir": "dist",
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": [
+    "packages/protocol/src/**/*.ts",
+    "packages/pixel/src/**/*.ts",
+    "packages/runtime/src/**/*.ts",
+    "packages/render-canvas2d/src/**/*.ts"
+  ]
+}

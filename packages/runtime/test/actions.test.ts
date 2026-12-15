@@ -416,6 +416,31 @@ test('F7 FIFO order and sequential judgments across two transitions in one batch
   assert.equal(rt.snapshot().action?.actionId, 'attack');
 });
 
+test('F7 non-consecutive duplicate intents are last-wins FIFO', () => {
+  const rt = createRuntime(makeBundle());
+  start(rt, 'base');
+  rt.request({ kind: 'action', action: 'heavy' });
+  rt.request({ kind: 'action', action: 'attack' });
+  rt.request({ kind: 'action', action: 'heavy' });
+  assert.equal(rt.snapshot().pendingIntents, 2);
+  const result = rt.step(DT);
+  assert.equal(result.transitions.length, 2);
+  assert.equal(result.transitions[0].to, 'attack');
+  assert.equal(result.transitions[1].to, 'heavy');
+  assert.equal(rt.snapshot().action?.actionId, 'heavy');
+
+  const equipping = createRuntime(makeBundle((b) => {
+    b.parts.blade2 = { id: 'blade2', name: 'Blade2', slot: 'weapon', representations: {} };
+    b.parts.shield = { id: 'shield', name: 'Shield', slot: 'weapon', representations: {} };
+  }));
+  equipping.request({ kind: 'equip', slot: 'weapon', part: 'blade' });
+  equipping.request({ kind: 'equip', slot: 'weapon', part: 'shield' });
+  equipping.request({ kind: 'equip', slot: 'weapon', part: 'blade' });
+  assert.equal(equipping.snapshot().pendingIntents, 2);
+  equipping.step(DT);
+  assert.deepEqual(equipping.snapshot().equipment, { body: 'torso', weapon: 'blade' });
+});
+
 test('F7 callback requesting the same action twice yields one transition on the next tick', () => {
   let requested = false;
   const requester = plugin('requester', {
@@ -665,8 +690,37 @@ test('looping action wraps and maxDurationMs ends a looping action', () => {
   bounded.drainEvents();
   bounded.step(100);
   assert.equal(bounded.snapshot().action?.phase, 'resting');
-  assert.equal(bounded.snapshot().action?.elapsedMs, 100);
-  assert.deepEqual(types(bounded.drainEvents()), ['action_end']);
+  assert.equal(bounded.snapshot().action?.elapsedMs, 150);
+  const boundedEvents = bounded.drainEvents();
+  assert.deepEqual(types(boundedEvents), ['action_end']);
+  assert.equal(boundedEvents[0].elapsedMs, 150);
+  assert.equal(bounded.sample()?.elapsedMs, 150);
+  assert.equal(bounded.sample()?.sampleElapsedMs, 150);
+});
+
+test('looping action with maxDurationMs below durationMs clamps and reports endMs on end, snapshot and sample', () => {
+  const rt = createRuntime(makeBundle((b) => {
+    b.actions.bounded = {
+      id: 'bounded',
+      priority: 5,
+      loop: true,
+      clipId: 'once',
+      durationMs: 1000,
+      maxDurationMs: 150,
+    };
+  }), { fixedDtMs: 100 });
+  rt.request({ kind: 'action', action: 'bounded' });
+  rt.step(100);
+  assert.equal(rt.snapshot().action?.phase, 'active');
+  rt.drainEvents();
+  rt.step(100);
+  const events = rt.drainEvents();
+  assert.deepEqual(types(events), ['action_end']);
+  assert.equal(events[0].elapsedMs, 150);
+  assert.equal(rt.snapshot().action?.phase, 'resting');
+  assert.equal(rt.snapshot().action?.elapsedMs, 150);
+  assert.equal(rt.sample()?.elapsedMs, 150);
+  assert.equal(rt.sample()?.sampleElapsedMs, 150);
 });
 
 test('locked action timeline participates in stateHash when live facing and elapsed match', () => {
@@ -935,6 +989,16 @@ test('malformed action timing, priority, loop and event fields fail BUNDLE_INVAL
       },
     },
     { name: 'string interruptibleBy.afterMs', mutate: (b) => { b.actions.base.interruptibleBy = { afterMs: '50' }; } },
+    { name: 'negative interruptibleBy.afterMs', mutate: (b) => { b.actions.base.interruptibleBy = { afterMs: -1 }; } },
+    { name: 'string canInterrupt.targetTags', mutate: (b) => { b.actions.base.canInterrupt = { targetTags: 'fire' }; } },
+    { name: 'non-string canInterrupt.targetTags entry', mutate: (b) => { b.actions.base.canInterrupt = { targetTags: ['fire', 1] }; } },
+    { name: 'non-boolean canInterrupt.lowerPriorityOnly', mutate: (b) => { b.actions.base.canInterrupt = { lowerPriorityOnly: 'yes' }; } },
+    { name: 'number canInterrupt', mutate: (b) => { b.actions.base.canInterrupt = 1; } },
+    { name: 'null canInterrupt', mutate: (b) => { b.actions.base.canInterrupt = null; } },
+    { name: 'string interruptibleBy.tags', mutate: (b) => { b.actions.base.interruptibleBy = { tags: 'fire' }; } },
+    { name: 'non-string interruptibleBy.tags entry', mutate: (b) => { b.actions.base.interruptibleBy = { tags: [null] }; } },
+    { name: 'non-boolean interruptibleBy.higherPriorityOnly', mutate: (b) => { b.actions.base.interruptibleBy = { higherPriorityOnly: 1 }; } },
+    { name: 'number interruptibleBy', mutate: (b) => { b.actions.base.interruptibleBy = 5; } },
   ];
   for (const { mutate } of cases) {
     expectCode(() => createRuntime(makeBundle(mutate)), 'BUNDLE_INVALID');

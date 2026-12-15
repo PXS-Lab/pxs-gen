@@ -1,6 +1,6 @@
 import type { CharacterBundle } from '@pxs-gen/protocol';
 
-import { bakeCharacter, type BankVariant } from '../packages/pixel/src/bank.ts';
+import { bakeCharacter, type BankVariant } from '@pxs-gen/pixel';
 import { SHARED_BUNDLE } from './shared-character.ts';
 
 export const SLICE_C_BANK_VARIANTS: readonly BankVariant[] = [
