@@ -67,7 +67,7 @@ function deepFreeze<T>(value: T): T {
 }
 
 export function bakeCharacter(bundle: CharacterBundle, variants: readonly BankVariant[]): BakedCharacter {
-  const frozen = deepFreeze(bundle);
+  const frozen = deepFreeze(structuredClone(bundle));
   const contentHash = contentHashOf(frozen);
   const bakedVariants: BakedVariant[] = variants.map((variant) => {
     const facing = variant.facing ?? null;

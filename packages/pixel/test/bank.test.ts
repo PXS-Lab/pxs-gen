@@ -161,6 +161,29 @@ test('bakeCharacter deeply freezes shallow-frozen bundles', () => {
   }, TypeError);
 });
 
+test('bakeCharacter deep-freezes a clone and leaves the caller bundle mutable', () => {
+  const source = hashBundle();
+  const sourceHash = contentHashOf(source);
+  const baked = bakeCharacter(source, [{}]);
+
+  assert.notEqual(baked.bundle, source);
+  assert.equal(baked.contentHash, sourceHash);
+  assert.equal(contentHashOf(baked.bundle), baked.contentHash);
+  assert.ok(Object.isFrozen(baked.bundle.parts.torso));
+  assert.ok(Object.isFrozen(baked.bundle.palette.slots.armor.baseColor));
+
+  source.parts.torso.name = 'mutated';
+  source.palette.slots.armor.baseColor[0] = 0;
+  assert.equal(source.parts.torso.name, 'mutated');
+  assert.notEqual(contentHashOf(source), sourceHash);
+  assert.equal(baked.bundle.parts.torso.name, 'torso');
+  assert.deepEqual([...baked.bundle.palette.slots.armor.baseColor], [128, 128, 128, 255]);
+  assert.equal(contentHashOf(baked.bundle), baked.contentHash);
+  assert.throws(() => {
+    baked.bundle.parts.torso.name = 'mutated';
+  }, TypeError);
+});
+
 test('BakedCharacterBank defaults an omitted variant to {}', () => {
   const bank = new BakedCharacterBank(SLICE_C_BAKED);
   assert.deepEqual(bank.getFrame('greet', 0), bank.getFrame('greet', 0, {}));
