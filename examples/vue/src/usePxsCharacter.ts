@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref, toValue, watch } from 'vue';
+import { isRef, onBeforeUnmount, onMounted, ref, toValue, watch } from 'vue';
 import type { MaybeRefOrGetter, Ref } from 'vue';
 import { LiveCharacterBank } from 'pxs-gen/pixel';
 import type { CharacterBundle } from 'pxs-gen/protocol';
@@ -10,8 +10,15 @@ export interface UsePxsCharacterOptions {
   bundle: MaybeRefOrGetter<CharacterBundle>;
   action?: MaybeRefOrGetter<string | undefined>;
   scheduler?: MaybeRefOrGetter<FrameScheduler | undefined>;
-  onController?: (controller: CharacterController | null) => void;
-  onRuntime?: (runtime: Runtime | null) => void;
+  onController?: ((controller: CharacterController | null) => void) | Ref<((controller: CharacterController | null) => void) | undefined>;
+  onRuntime?: ((runtime: Runtime | null) => void) | Ref<((runtime: Runtime | null) => void) | undefined>;
+}
+
+type CallbackOption<T> = ((value: T) => void) | Ref<((value: T) => void) | undefined> | undefined;
+
+function resolveCallback<T>(option: CallbackOption<T>): ((value: T) => void) | undefined {
+  if (!option) return undefined;
+  return isRef(option) ? option.value : option;
 }
 
 export function usePxsCharacter(options: UsePxsCharacterOptions): { canvasRef: Ref<HTMLCanvasElement | null> } {
@@ -40,8 +47,8 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): { canvasRef: R
     });
     runtime = activeRuntime;
     controller = activeController;
-    onController?.(activeController);
-    onRuntime?.(activeRuntime);
+    resolveCallback(onController)?.(activeController);
+    resolveCallback(onRuntime)?.(activeRuntime);
     try {
       const initialAction = toValue(action);
       if (initialAction) activeRuntime.request({ kind: 'action', action: initialAction });
@@ -56,8 +63,8 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): { canvasRef: R
     controller?.stop();
     controller = null;
     runtime = null;
-    onController?.(null);
-    onRuntime?.(null);
+    resolveCallback(onController)?.(null);
+    resolveCallback(onRuntime)?.(null);
   }
 
   onMounted(mountController);

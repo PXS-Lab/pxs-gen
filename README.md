@@ -3,9 +3,10 @@ A Pixel/Voxel generation protocol with toolkits
 
 ## Verification
 
-Framework lifecycle examples live under `examples/react` and `examples/vue` and consume the built package subpaths. Install each example's example-only dependencies before running the example tests:
+Framework lifecycle examples live under `examples/react` and `examples/vue` and consume the built package subpaths. Install the root dependencies first, then each example's example-only dependencies, before running the example tests:
 
 ```sh
+npm install
 npm install --prefix examples/react
 npm install --prefix examples/vue
 ```
