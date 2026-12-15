@@ -13,7 +13,7 @@ The protocol uses a flat `CharacterBundle` of representation-agnostic concepts: 
 
 One extension registry carries all backend and domain payloads: `pxs.shading2d`, `pxs.rig2d`, `pxs.pbr`, `pxs.rig3d` and opaque `pxs.matter`. Validators register by namespace; unknown namespaces are preserved in lenient mode and rejected in strict mode. Core never executes extension behavior.
 
-Capabilities make backend fitness executable: 2D rejects arbitrary rotation/scale/Z translation, while 3D accepts rigid transforms. Structured visibility replaces attackOnly; `hidesSlots` replaces hidesHair. Action and clip routing is explicit and deterministic, with legacy naming fan-out confined to the migration adapter.
+Capabilities make backend fitness executable: 2D rejects arbitrary rotation/scale/Z translation, while 3D accepts full affine/TRS transforms through `translate3D`, `rotateEuler` and `scale3D`. Structured visibility replaces attackOnly; `hidesSlots` replaces hidesHair. Action and clip routing is explicit and deterministic, with legacy naming fan-out confined to the migration adapter.
 
 The shared-media fixture proves one frozen bundle drives Pixel and headless Voxel with identical `ClipState` before the `pxs-gen/1.0` schema is marked stable.
 

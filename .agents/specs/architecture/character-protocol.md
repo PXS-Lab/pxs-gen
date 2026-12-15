@@ -12,7 +12,7 @@ This page describes the stable `pxs-gen/1.0` conceptual protocol, its validation
 - `MaterialSlotDef` carries only `baseColor`, optional tags and extensions. `MaterialPalette` is the semantic color source shared by 2D and 3D.
 - `PartAsset` carries structured visibility, slot hiding, action overrides, per-part color overrides and opaque backend representations. Geometry is confined to `representations['pxs-2d']` or `representations['vox-3d']`.
 - `ActionSpec` and `ClipSpec` describe semantic actions, deterministic routing and keyframes. Core contains no clock, FSM, combat values or implicit weapon naming.
-- Backend capabilities declare supported channels. `pxs-2d` rejects non-zero rotation, non-unit scale and non-zero Z translation; `vox-3d` supports rigid 3D transforms.
+- Backend capabilities declare supported channels. `pxs-2d` rejects non-zero rotation, non-unit scale and non-zero Z translation; `vox-3d` supports full 3D affine/TRS transforms through `translate3D`, `rotateEuler` and `scale3D`.
 - One extension registry accepts any `ID_RE` namespace. Built-ins are `pxs.shading2d`, `pxs.rig2d`, `pxs.pbr`, `pxs.rig3d`, and opaque `pxs.matter`. Unknown namespaces are preserved, warned in lenient mode and rejected in strict mode.
 
 Public APIs and exact field shapes are documented in `docs/protocol-v1.md`; executable contracts live in `packages/protocol/src/`.

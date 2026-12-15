@@ -16,7 +16,7 @@ This page describes the legacy-format migration adapter, original synthetic regr
 
 Tracked fixtures under `packages/migration/fixtures/synthetic/` are four original synthetic recipes (`ember_scout`, `titan_golem`, `sticker_sprite`, `selout_dryad`) plus one synthetic prop (`prop_crate_synthetic.pxs.json`). Their goldens are regression snapshots, not independent fidelity evidence.
 
-The live runner reads a local checkout only when `PIXELALCHEMIST_ROOT` is set. It skips cleanly when absent, discovers every recipe under `assets/recipes` by default, lets `PXS_LIVE_RECIPES` (comma-separated recipe ids) override that selection, refuses a dirty legacy tree, blocks chemistry and `node_modules` resolutions, and writes golden/report output only under gitignored `.mstar/live-parity/`.
+The live runner reads a local checkout only when `PIXELALCHEMIST_ROOT` is set. It skips cleanly when absent, discovers every recipe under `assets/recipes` by default, lets `PXS_LIVE_RECIPES` (comma-separated recipe ids) override that selection, refuses a dirty legacy tree, blocks chemistry and `node_modules` resolutions, and writes golden/report output only inside the gitignored `.mstar/` tree, defaulting to `.mstar/live-parity/` and overridable via `PXS_LIVE_OUTPUT_DIR` within `.mstar/`.
 
 ## Invariants
 
@@ -33,7 +33,7 @@ The live runner reads a local checkout only when `PIXELALCHEMIST_ROOT` is set. I
 - Fixture loader: `packages/migration/src/legacy.ts`
 - Synthetic fixtures: `packages/migration/fixtures/synthetic/`
 - Live runner: `packages/migration/test/live-parity.ts`
-- Local reports: `.mstar/live-parity/` (gitignored)
+- Local reports: `.mstar/live-parity/` by default, overridable within `.mstar/` via `PXS_LIVE_OUTPUT_DIR` (gitignored)
 
 ## Change obligations
 
