@@ -1,32 +1,15 @@
 import { existsSync, readFileSync, readdirSync, unwatchFile, watch, watchFile, type FSWatcher } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
+import { resolveClipId, type CharacterBundle } from '@pxs-gen/protocol';
 import type { CharacterWorkspace, WorkspaceIssue } from '@pxs-gen/workspace';
 
 import type { ReloadPush } from './server.ts';
 
-interface ViewerBundle {
-  rig: {
-    facing: { mode: '2dir' | '4dir' | '8dir' | '3d'; canonicalDirection: string };
-    extensions?: Record<string, unknown>;
-  };
-  equipment: Record<string, string>;
-  parts: Record<string, { tags?: string[] }>;
-  actions: Record<string, {
-    clipId: string;
-    durationMs?: number;
-    clipRules?: Array<{ clipId: string; whenPartTags?: string[]; whenFacing?: string }>;
-  }>;
-  clips: Record<string, {
-    frames: Array<{ durationMs: number }>;
-    facingClips?: Record<string, Array<{ durationMs: number }> | undefined>;
-  }>;
-}
-
 export interface ViewerState {
   revision: number;
   workspaceRevision: number;
-  bundle: ViewerBundle;
+  bundle: CharacterBundle;
   tree: unknown;
   diagnostics: WorkspaceIssue[];
   projection: unknown;
@@ -52,14 +35,24 @@ interface ReloadWatcherOptions {
 
 function readTrackedFiles(root: string): Map<string, string> {
   const files = new Map<string, string>();
-  files.set('character.json', readFileSync(join(root, 'character.json'), 'utf8'));
+  try {
+    files.set('character.json', readFileSync(join(root, 'character.json'), 'utf8'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
   let partNames: string[] = [];
   try {
     partNames = readdirSync(join(root, 'parts')).filter((name) => name.endsWith('.json')).sort();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  for (const name of partNames) files.set(`parts/${name}`, readFileSync(join(root, 'parts', name), 'utf8'));
+  for (const name of partNames) {
+    try {
+      files.set(`parts/${name}`, readFileSync(join(root, 'parts', name), 'utf8'));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
   if (existsSync(join(root, 'bt.json'))) files.set('bt.json', readFileSync(join(root, 'bt.json'), 'utf8'));
   return files;
 }
@@ -85,7 +78,7 @@ function changedIds(paths: string[]): string[] {
   return [...ids].sort();
 }
 
-function admittedFacings(bundle: ViewerBundle): string[] {
+function admittedFacings(bundle: CharacterBundle): string[] {
   switch (bundle.rig.facing.mode) {
     case '2dir': return ['e', 'w'];
     case '4dir': return ['e', 'w', 'n', 's'];
@@ -94,23 +87,7 @@ function admittedFacings(bundle: ViewerBundle): string[] {
   }
 }
 
-function resolveClipId(bundle: ViewerBundle, action: ViewerBundle['actions'][string], facing: ViewerBundle['rig']['facing']['canonicalDirection']): string {
-  const tags = new Set<string>();
-  for (const partId of Object.values(bundle.equipment)) {
-    for (const tag of bundle.parts[partId]?.tags ?? []) tags.add(tag);
-  }
-  let best: { clipId: string; tier: number } | undefined;
-  for (const rule of action.clipRules ?? []) {
-    const tagsMatch = rule.whenPartTags === undefined || rule.whenPartTags.some((tag) => tags.has(tag));
-    const facingMatch = rule.whenFacing === undefined || rule.whenFacing === facing;
-    if (!tagsMatch || !facingMatch) continue;
-    const tier = (rule.whenFacing === undefined ? 0 : 1) + (rule.whenPartTags === undefined ? 0 : 2);
-    if (best === undefined || tier > best.tier) best = { clipId: rule.clipId, tier };
-  }
-  return best?.clipId ?? action.clipId;
-}
-
-function actionsOf(bundle: ViewerBundle): Array<{ id: string; frameCount: number; durationMs: number }> {
+function actionsOf(bundle: CharacterBundle): Array<{ id: string; frameCount: number; durationMs: number }> {
   const facing = bundle.rig.facing.canonicalDirection;
   return Object.keys(bundle.actions).sort().map((id) => {
     const action = bundle.actions[id];
@@ -124,7 +101,7 @@ function actionsOf(bundle: ViewerBundle): Array<{ id: string; frameCount: number
   });
 }
 
-function projectionOf(bundle: ViewerBundle): unknown {
+function projectionOf(bundle: CharacterBundle): unknown {
   const rig2d = bundle.rig.extensions?.['pxs.rig2d'] as { defaultProjection?: unknown } | undefined;
   return rig2d?.defaultProjection ?? null;
 }
@@ -147,10 +124,12 @@ export function createReloadWatcher(options: ReloadWatcherOptions): ReloadWatche
   let revision = 0;
   let timer: NodeJS.Timeout | undefined;
   let lastValid: ReloadSnapshot;
+  let currentSnapshot: ReloadSnapshot;
 
-  const performScan = (): ReloadSnapshot => {
+  const performScan = (): ReloadSnapshot | null => {
     const files = readTrackedFiles(workspace.path);
     const paths = changedPaths(previousFiles, files);
+    if (previousFiles !== null && paths.length === 0) return null;
     previousFiles = files;
     const bundle = workspace.readBundle();
     const tree = workspace.tree;
@@ -175,6 +154,7 @@ export function createReloadWatcher(options: ReloadWatcherOptions): ReloadWatche
     const snapshot = { push, state };
     revision = push.revision;
     lastValid = snapshot;
+    currentSnapshot = snapshot;
     return snapshot;
   };
 
@@ -195,7 +175,7 @@ export function createReloadWatcher(options: ReloadWatcherOptions): ReloadWatche
     if (timer !== undefined) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = undefined;
-      let snapshot: ReloadSnapshot;
+      let snapshot: ReloadSnapshot | null;
       try {
         snapshot = performScan();
       } catch (error) {
@@ -209,8 +189,9 @@ export function createReloadWatcher(options: ReloadWatcherOptions): ReloadWatche
             diagnostics: push.diagnostics,
           },
         };
+        currentSnapshot = snapshot;
       }
-      onPush(snapshot);
+      if (snapshot !== null) onPush(snapshot);
     }, debounceMs);
   };
   const watchers: FSWatcher[] = [];
@@ -255,7 +236,7 @@ export function createReloadWatcher(options: ReloadWatcherOptions): ReloadWatche
     scan() {
       if (timer !== undefined) clearTimeout(timer);
       timer = undefined;
-      return performScan();
+      return performScan() ?? currentSnapshot;
     },
     close() {
       if (timer !== undefined) clearTimeout(timer);
