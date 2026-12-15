@@ -409,6 +409,24 @@ test('parallel terminal result cancels a staged envelope before it is requested'
   assert.equal(tick2.events.some((event) => event.type === 'action_start'), false);
 });
 
+test('fire-and-forget play_action is never bound and still emits one envelope per entry', () => {
+  const tree = treeOf('fire.bind.tree', { id: 'attack', type: 'play_action', params: { action: 'attack' } });
+  const { runner } = createRunner(tree);
+  const outputs = runTicks(runner, 3);
+  assert.deepEqual(outputs.map((output) => output.status), ['SUCCESS', 'SUCCESS', 'SUCCESS']);
+  assert.deepEqual(outputs.map((output) => output.intents.length), [1, 1, 1]);
+  assert.deepEqual(
+    outputs.map((output) => output.trace.filter((record) => record.kind === 'intent_queued').length),
+    [1, 1, 1],
+  );
+  for (const output of outputs) {
+    assert.equal(output.trace.some((record) => record.kind === 'intent_bound'), false);
+    assert.equal(output.trace.some((record) => record.kind === 'intent_resolved'), false);
+  }
+  assert.deepEqual(outputs[1].trace.map((record) => record.kind), ['intent_queued']);
+  assert.deepEqual(runner.snapshot().bound, {});
+});
+
 test('fire-and-forget play_action returns SUCCESS once per entry and cooldown is the rate limiter', () => {
   const tree = treeOf('fire.tree', {
     id: 'rate',

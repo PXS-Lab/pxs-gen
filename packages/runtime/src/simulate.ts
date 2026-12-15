@@ -62,9 +62,11 @@ export function simulateBehaviorTree(options: SimulationOptions): SimulationResu
       trace.push(record);
       if (record.kind === 'intent_queued' && record.type === 'play_action') {
         stats.playActionIntents += 1;
-        if (outstandingPlayActions.has(record.nodeId)) stats.duplicateTriggers += 1;
-        outstandingPlayActions.add(record.nodeId);
-      } else if (record.kind === 'intent_rejected' || record.kind === 'intent_resolved') {
+        if (record.waitForCompletion) {
+          if (outstandingPlayActions.has(record.nodeId)) stats.duplicateTriggers += 1;
+          outstandingPlayActions.add(record.nodeId);
+        }
+      } else if ((record.kind === 'intent_rejected' || record.kind === 'intent_resolved') && outstandingPlayActions.has(record.nodeId)) {
         outstandingPlayActions.delete(record.nodeId);
       }
       if (record.kind === 'intent_rejected') stats.rejectedIntents += 1;

@@ -1,4 +1,3 @@
-import type { CharacterBundle } from '@pxs-gen/protocol';
 import type { Issue } from '@pxs-gen/protocol';
 import type { Runtime, RuntimeEvent, StepResult, Transition } from '../index.ts';
 import type { RuntimePlugin } from '../plugins.ts';
@@ -29,10 +28,6 @@ export interface BtDecorator {
 }
 
 export type BtNode = BtLeaf | BtComposite | BtDecorator;
-
-export interface BtLeafNode extends BtLeaf {
-  params?: Record<string, BtJson>;
-}
 
 export interface BehaviorTreeSpec {
   schema: 'pxs-gen/bt/1';
@@ -144,5 +139,3 @@ export interface BtValidationResult {
   issues: Issue[];
   vocabulary: BtVocabularyVerdict[];
 }
-
-export type { CharacterBundle };

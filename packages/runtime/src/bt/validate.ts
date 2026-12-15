@@ -97,14 +97,6 @@ export function validateBehaviorTree(
   const seenIds = new Set<string>();
   let nodeCount = 0;
 
-  const checkParamsJson = (path: string, params: Json): void => {
-    for (const key of Object.keys(params)) {
-      if (params[key] === undefined) {
-        structural(`${path}.${key}`, 'param value must be JSON');
-      }
-    }
-  };
-
   const walkLeaf = (node: Json, path: string): void => {
     const type = node.type as string;
     if (node.waitForCompletion !== undefined && typeof node.waitForCompletion !== 'boolean') {
@@ -203,7 +195,6 @@ export function validateBehaviorTree(
           break;
       }
     } else {
-      checkParamsJson(`${path}.params`, params);
       for (const [key, value] of Object.entries(params)) {
         if (!isBtJson(value)) structural(`${path}.params.${key}`, 'param value must be JSON');
       }

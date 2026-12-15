@@ -264,7 +264,7 @@ export class BehaviorTreeRunner {
               nodeId: entry.envelope.nodeId,
               reason: error.code,
             });
-            if (leaf && leaf.waitForCompletion) if (leaf.waitForCompletion) leaf.resolved = 'FAILURE';
+            if (leaf && leaf.waitForCompletion) leaf.resolved = 'FAILURE';
             continue;
           }
           throw error;
@@ -294,6 +294,7 @@ export class BehaviorTreeRunner {
           if (leaf.waitForCompletion) leaf.resolved = 'FAILURE';
           continue;
         }
+        if (!leaf.waitForCompletion) continue;
         const resolvedId = resolveActionId(this.bundle, actionId)?.actionId ?? null;
         let instance: number | null = null;
         if (resolvedId !== null) {
@@ -318,7 +319,7 @@ export class BehaviorTreeRunner {
             nodeId: entry.envelope.nodeId,
             reason: 'NOT_STARTED',
           });
-          if (leaf.waitForCompletion) leaf.resolved = 'FAILURE';
+          leaf.resolved = 'FAILURE';
           continue;
         }
         leaf.bound = { intentId: entry.envelope.id, instance };

@@ -62,6 +62,27 @@ test('F1/F5 fixed ticks, seed and sensorLog replay with ordered traces and stabl
   assert.equal(first.stats.duplicateTriggers, 0);
 });
 
+test('fire-and-forget play_action emits one intent per leaf entry and reports zero duplicateTriggers', () => {
+  const result = simulateBehaviorTree({
+    ...baseOptions,
+    ticks: 4,
+    tree: {
+      schema: 'pxs-gen/bt/1',
+      id: 'fire-and-forget.simulate',
+      root: { id: 'action.greet', type: 'play_action', params: { action: 'greet' } },
+    },
+  });
+  const queued = result.trace.filter((record) => record.kind === 'intent_queued' && record.type === 'play_action');
+  assert.equal(queued.length, 4);
+  assert.deepEqual(
+    queued.map((record) => record.tick),
+    [1, 2, 3, 4],
+  );
+  assert.equal(result.stats.playActionIntents, 4);
+  assert.equal(result.stats.duplicateTriggers, 0);
+  assert.equal(result.trace.some((record) => record.kind === 'intent_bound'), false);
+});
+
 test('sensor selection uses tick index, repeats the last entry, and falls back to empty sensors', () => {
   const sensorLog: WorldSensorSnapshot[] = [
     { tick: 70, simTimeMs: 700, sensors: { value: 'first' } },
