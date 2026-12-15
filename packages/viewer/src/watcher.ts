@@ -54,6 +54,11 @@ function readTrackedFiles(root: string): Map<string, string> {
     }
   }
   if (existsSync(join(root, 'bt.json'))) files.set('bt.json', readFileSync(join(root, 'bt.json'), 'utf8'));
+  try {
+    files.set('.pxs-gen/revision.json', readFileSync(join(root, '.pxs-gen/revision.json'), 'utf8'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
   return files;
 }
 
