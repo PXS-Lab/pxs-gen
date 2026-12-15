@@ -20,15 +20,19 @@ interface GridInfo {
   variant?: string;
 }
 
+function isStringGrid(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((row) => typeof row === 'string');
+}
+
 function gridsOf(bundle: CharacterBundle): GridInfo[] {
   const grids: GridInfo[] = [];
   for (const [partId, part] of Object.entries(bundle.parts)) {
-    const representation = part.representations['pxs-2d'] as Pxs2DRepresentation | undefined;
+    const representation = part?.representations?.['pxs-2d'] as Pxs2DRepresentation | undefined;
     if (!representation) continue;
     const base = `parts.${partId}.representations["pxs-2d"]`;
-    if (representation.grid !== undefined) grids.push({ grid: representation.grid, path: `${base}.grid` });
+    if (isStringGrid(representation.grid)) grids.push({ grid: representation.grid, path: `${base}.grid` });
     for (const [variant, payload] of Object.entries(representation.variants ?? {})) {
-      grids.push({ grid: payload.grid, path: `${base}.variants.${variant}.grid`, variant });
+      if (isStringGrid(payload?.grid)) grids.push({ grid: payload.grid, path: `${base}.variants.${variant}.grid`, variant });
     }
   }
   return grids;
@@ -58,13 +62,14 @@ function usedSymbols(grid: string[]): Set<string> {
 function poseDrift(bundle: CharacterBundle): WorkspaceIssue[] {
   const issues: WorkspaceIssue[] = [];
   for (const [partId, part] of Object.entries(bundle.parts)) {
-    const representation = part.representations['pxs-2d'] as Pxs2DRepresentation | undefined;
-    if (!representation?.grid) continue;
+    const representation = part?.representations?.['pxs-2d'] as Pxs2DRepresentation | undefined;
+    if (!representation || !isStringGrid(representation.grid)) continue;
     const baseGrid = representation.grid;
     const baseAnchor: [number, number] = representation.anchor ?? [0, 0];
     const baseOccupied = occupiedCells(baseGrid, baseAnchor);
     const baseSymbols = usedSymbols(baseGrid);
     for (const [variant, payload] of Object.entries(representation.variants ?? {})) {
+      if (!isStringGrid(payload?.grid)) continue;
       const path = `parts.${partId}.representations["pxs-2d"].variants.${variant}.grid`;
       const variantAnchor = payload.anchor ?? baseAnchor;
       const add = (details: unknown, message: string): void => {
@@ -108,9 +113,9 @@ export function validateWorkspaceBundle(bundle: CharacterBundle, options: { stri
   for (const issue of issues) {
     if (issue.code !== 'GRID_RECT' || !issue.path.endsWith('.grid')) continue;
     const match = /^parts\.(.+)\.representations(?:\["pxs-2d"\]|\.pxs-2d)(?:\.variants\.(.+))?\.grid$/.exec(issue.path);
-    const representation = match ? bundle.parts[match[1]]?.representations['pxs-2d'] as Pxs2DRepresentation | undefined : undefined;
+    const representation = match ? bundle.parts[match[1]]?.representations?.['pxs-2d'] as Pxs2DRepresentation | undefined : undefined;
     const grid = match?.[2] ? representation?.variants?.[match[2]]?.grid : representation?.grid;
-    if (!grid) continue;
+    if (!isStringGrid(grid)) continue;
     const row = firstMismatchedRow(grid);
     if (row === undefined || row < 0) continue;
     issue.code = 'RAGGED_ROW';
@@ -121,10 +126,9 @@ export function validateWorkspaceBundle(bundle: CharacterBundle, options: { stri
 
   for (const info of gridsOf(bundle)) {
     const partId = /^parts\.(.+)\.representations/.exec(info.path)?.[1];
-    const representation = partId ? bundle.parts[partId]?.representations['pxs-2d'] as Pxs2DRepresentation | undefined : undefined;
+    const representation = partId ? bundle.parts[partId]?.representations?.['pxs-2d'] as Pxs2DRepresentation | undefined : undefined;
     for (let row = 0; row < info.grid.length; row += 1) {
       const line = info.grid[row];
-      if (typeof line !== 'string') continue;
       for (let col = 0; col < line.length; col += 1) {
         const symbol = line[col];
         if (symbol === '.' || symbol === ' ' || representation?.symbols?.[symbol]) continue;

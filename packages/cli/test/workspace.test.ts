@@ -234,6 +234,8 @@ test('import-png decodes symbols and reports invalid PNG input', async (t) => {
 
 test('validate prints issues and strict vocabulary failures exit 3', async (t) => {
   const root = await makeWorkspace(t);
+  const clean = assertSuccess(runCli(workspaceArgs(root, 'validate', ['--strict']))) as { ok: boolean; issues: unknown[] };
+  assert.deepEqual(clean, { ok: true, issues: [] });
   writeJson(join(root, 'bt.json'), {
     schema: 'pxs-gen/bt/1',
     id: 'unknown.tree',
@@ -248,6 +250,7 @@ test('validate prints issues and strict vocabulary failures exit 3', async (t) =
   assert.equal(strict.status, 3, strict.stderr);
   assert.equal(strict.stderr, '');
   const validation = JSON.parse(strict.stdout) as { ok: boolean; issues: Array<{ code: string }> };
+  assert.deepEqual(Object.keys(validation).sort(), ['issues', 'ok']);
   assert.equal(validation.ok, false);
   assert.ok(validation.issues.some((issue) => issue.code === 'unknown_preserved'));
   assert.equal(strict.stdout, `${canonicalStringify(validation)}\n`);

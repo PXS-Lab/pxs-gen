@@ -1,5 +1,6 @@
 import { canonicalStringify } from '@pxs-gen/protocol';
 
+import { initWorkspace } from './init.ts';
 import { runPreview } from './preview.ts';
 import { simulateFromFiles } from './simulate.ts';
 import type { SimulateFilesOptions } from './simulate.ts';
@@ -45,7 +46,9 @@ export async function main(args: readonly string[] = process.argv.slice(2), opti
     if (command === 'preview') return await runPreview(args.slice(1), options.distDir);
     const output = command === 'simulate'
       ? { result: await simulateFromFiles(parseSimulateArgs(args.slice(1))), exitCode: 0 }
-      : await runWorkspaceCommand(command, args.slice(1));
+      : command === 'init'
+        ? await initWorkspace(args.slice(1))
+        : await runWorkspaceCommand(command, args.slice(1));
     process.stdout.write(`${canonicalStringify(output.result)}\n`);
     return output.exitCode;
   } catch (error) {
