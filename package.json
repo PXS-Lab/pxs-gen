@@ -1,0 +1,22 @@
+{
+  "name": "pxs-gen",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A Pixel/Voxel generation protocol with toolkits",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.ts packages/*/test/*.test.ts",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3"
+  }
+}

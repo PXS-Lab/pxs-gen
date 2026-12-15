@@ -4,3 +4,9 @@
 
 # Local worktrees
 .worktrees/
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
