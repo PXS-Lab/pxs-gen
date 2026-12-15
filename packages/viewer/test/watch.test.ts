@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -88,6 +88,95 @@ test('rapid changes within debounceMs produce one push', async (t) => {
   assert.deepEqual(quiet.changedIds, []);
 });
 
+test('unchanged tracked content does not advance revision or push', async (t) => {
+  const { server, root } = await makeServer(t, 20, 1000);
+  const characterPath = join(root, 'character.json');
+  await updateJson(characterPath, (value) => { value.id = 'shared.hero.once'; });
+  const pushed = server.scan();
+  assert.equal(pushed.revision, 2);
+
+  await utimes(characterPath, 1, 1);
+  assert.equal(server.scan().revision, pushed.revision);
+
+  const quiet = await poll(server, pushed.revision);
+  assert.equal(quiet.revision, pushed.revision);
+  assert.deepEqual(quiet.changedIds, []);
+});
+
+test('revision-file-only changes push the updated workspace revision', async (t) => {
+  const { server, root } = await makeServer(t, 20, 1000);
+  const revisionPath = join(root, '.pxs-gen/revision.json');
+  const pending = poll(server, 1);
+  await delay(20);
+  const revision = JSON.parse(await readFile(revisionPath, 'utf8')) as { schema: string; revision: number };
+  revision.revision = 2;
+  await writeFile(revisionPath, JSON.stringify(revision), 'utf8');
+
+  const pushed = await pending;
+  assert.equal(pushed.revision, 2);
+  assert.equal(pushed.workspaceRevision, 2);
+  assert.deepEqual(pushed.changedIds, []);
+  const response = await fetch(`${new URL(server.url).origin}/api/state`, {
+    headers: { Authorization: `Bearer ${server.token}` },
+  });
+  const state = await response.json() as { revision: number; workspaceRevision: number };
+  assert.equal(state.revision, 2);
+  assert.equal(state.workspaceRevision, 2);
+});
+
+test('repairing only the revision file recovers a failed scan', async (t) => {
+  const { server, root } = await makeServer(t, 20, 2000);
+  const characterPath = join(root, 'character.json');
+  const revisionPath = join(root, '.pxs-gen/revision.json');
+  const validRevision = await readFile(revisionPath, 'utf8');
+
+  const failedPending = poll(server, 1);
+  await updateJson(characterPath, (value) => { value.id = 'shared.hero.revision-repair'; });
+  await writeFile(revisionPath, '{', 'utf8');
+  const failed = await failedPending;
+  assert.equal(failed.revision, 2);
+  assert.ok(failed.diagnostics.some((issue) => issue.code === 'WORKSPACE_INVALID'));
+
+  const recoveredPending = poll(server, failed.revision);
+  await writeFile(revisionPath, validRevision, 'utf8');
+  const recovered = await recoveredPending;
+  assert.equal(recovered.revision, 3);
+  assert.equal(recovered.workspaceRevision, 1);
+  assert.ok(!recovered.diagnostics.some((issue) => issue.code === 'WORKSPACE_INVALID'));
+  const response = await fetch(`${new URL(server.url).origin}/api/state`, {
+    headers: { Authorization: `Bearer ${server.token}` },
+  });
+  const state = await response.json() as { bundle: { id: string } };
+  assert.equal(state.bundle.id, 'shared.hero.revision-repair');
+});
+
+test('malformed clip rules are ignored by action metadata resolution', async (t) => {
+  const { server, root } = await makeServer(t, 1000, 200);
+  const characterPath = join(root, 'character.json');
+  const character = JSON.parse(await readFile(characterPath, 'utf8')) as Record<string, unknown>;
+  const actions = character.actions as Record<string, Record<string, unknown>>;
+  const cases: Array<{ name: string; clipRules: unknown }> = [
+    { name: 'null rule', clipRules: [null] },
+    { name: 'object whenPartTags', clipRules: [{ clipId: 'greet', whenPartTags: { bad: true } }] },
+    { name: 'missing clipId', clipRules: [{ whenPartTags: [] }] },
+    { name: 'empty clipId', clipRules: [{ clipId: '' }] },
+    { name: 'non-array clipRules', clipRules: { clipId: 'greet' } },
+  ];
+  let revision = 1;
+  for (const entry of cases) {
+    actions.greet.clipRules = entry.clipRules;
+    await writeFile(characterPath, JSON.stringify(character), 'utf8');
+    const pushed = server.scan();
+    assert.equal(pushed.revision, ++revision, entry.name);
+    const response = await fetch(`${new URL(server.url).origin}/api/state`, {
+      headers: { Authorization: `Bearer ${server.token}` },
+    });
+    assert.equal(response.status, 200, entry.name);
+    const state = await response.json() as { actions: Array<{ id: string; frameCount: number; durationMs: number }> };
+    assert.deepEqual(state.actions, [{ id: 'greet', frameCount: 2, durationMs: 200 }], entry.name);
+  }
+});
+
 test('an edit outside the kernel still advances revision and reports diagnostics', async (t) => {
   const { server, root } = await makeServer(t);
   await updateJson(join(root, 'parts/body.json'), (value) => {
@@ -121,6 +210,7 @@ test('malformed tracked JSON emits an error push and later recovers', async (t) 
   assert.equal(preserved.revision, 2);
   assert.equal(preserved.bundle.id, SHARED_BUNDLE.id);
   assert.ok(preserved.diagnostics.some((issue) => issue.code === 'WORKSPACE_INVALID'));
+  assert.equal(server.scan().revision, failed.revision);
 
   const recoveredPending = poll(server, failed.revision);
   await writeFile(characterPath, JSON.stringify(recoveredCharacter), 'utf8');

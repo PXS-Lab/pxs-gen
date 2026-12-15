@@ -7,6 +7,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@pxs-gen/protocol": "0.0.0",
     "@pxs-gen/workspace": "0.0.0"
   },
   "scripts": {
