@@ -245,6 +245,30 @@ test('F5 wrong inputTag uses intent.action', () => {
   assert.equal(result.transitions[0].cause, 'request');
 });
 
+test('F5 same-action combo input hits before same-action ignore', () => {
+  const rt = createRuntime(comboBundle(true));
+  start(rt, 'combo');
+  stepTimes(rt, 4);
+  rt.request({ kind: 'action', action: 'combo', inputTag: 'heavy' });
+  const result = rt.step(DT);
+  assert.equal(result.rejected.length, 0);
+  assert.equal(result.transitions.length, 1);
+  assert.deepEqual({ ...result.transitions[0] }, { from: 'combo', to: 'heavy', instance: 2, cause: 'combo' });
+  assert.equal(rt.snapshot().action?.actionId, 'heavy');
+});
+
+test('F5 same-action intent with non-matching inputTag is still ignored', () => {
+  const rt = createRuntime(comboBundle(false));
+  start(rt, 'combo');
+  stepTimes(rt, 4);
+  rt.request({ kind: 'action', action: 'combo', inputTag: 'light' });
+  const result = rt.step(DT);
+  assert.equal(result.transitions.length, 0);
+  assert.equal(result.rejected.length, 0);
+  assert.equal(rt.snapshot().action?.actionId, 'combo');
+  assert.equal(rt.snapshot().action?.instance, 1);
+});
+
 // ---------------- F6 authored events ----------------
 
 function eventBundle(): CharacterBundle {
@@ -508,6 +532,41 @@ test('looping action wraps and maxDurationMs ends a looping action', () => {
   assert.deepEqual(types(bounded.drainEvents()), ['action_end']);
 });
 
+test('locked action timeline participates in stateHash when live facing and elapsed match', () => {
+  const bundle = makeBundle((b) => {
+    b.actions.face = { id: 'face', priority: 5, loop: false, clipId: 'facing' };
+    b.clips.facing = {
+      id: 'facing',
+      loop: false,
+      frames: [{ durationMs: 100, sockets: {} }, { durationMs: 100, sockets: {} }],
+      facingClips: { w: [{ durationMs: 100, sockets: {} }, { durationMs: 100, sockets: {} }, { durationMs: 100, sockets: {} }] },
+    };
+  });
+  const rt = createRuntime(bundle, { fixedDtMs: 50 });
+  rt.request({ kind: 'facing', direction: 'e' });
+  rt.request({ kind: 'action', action: 'face' });
+  rt.step(50); // tick 1: locked to the e-facing 200 ms clip
+  rt.request({ kind: 'facing', direction: 'w' });
+  rt.step(50); // tick 2: elapsed 100, live facing w, locked timeline still 200 ms
+
+  const alreadyWest = createRuntime(bundle, { fixedDtMs: 50 });
+  alreadyWest.request({ kind: 'facing', direction: 'w' });
+  alreadyWest.request({ kind: 'action', action: 'face' });
+  alreadyWest.step(50);
+  alreadyWest.step(50); // tick 2: elapsed 100, live facing w, locked timeline 300 ms
+
+  const lockedEast = rt.snapshot();
+  const lockedWest = alreadyWest.snapshot();
+  assert.equal(lockedEast.tick, lockedWest.tick);
+  assert.equal(lockedEast.action?.elapsedMs, lockedWest.action?.elapsedMs);
+  assert.equal(lockedEast.action?.actionId, lockedWest.action?.actionId);
+  assert.equal(lockedEast.action?.instance, lockedWest.action?.instance);
+  assert.deepEqual(lockedEast.equipment, lockedWest.equipment);
+  assert.equal(lockedEast.facing, 'w');
+  assert.equal(lockedWest.facing, 'w');
+  assert.notEqual(lockedEast.stateHash, lockedWest.stateHash);
+});
+
 test('mid-instance facing change alters sample().clip but not the locked endMs', () => {
   const rt = createRuntime(makeBundle((b) => {
     b.actions.face = { id: 'face', priority: 5, loop: false, clipId: 'facing' };
@@ -674,7 +733,7 @@ test('plugin vocabulary values that are not arrays are rejected with PLUGIN_VOCA
 });
 
 test('timeline excludes NaN event timestamps and runtime start uses raw authored events', () => {
-  const bundle = makeBundle((b) => {
+  const withNaN = makeBundle((b) => {
     b.actions.ev = {
       id: 'ev',
       priority: 5,
@@ -688,11 +747,59 @@ test('timeline excludes NaN event timestamps and runtime start uses raw authored
       ],
     };
   });
-  const timeline = resolveActionTimeline(bundle, 'ev');
+  const timeline = resolveActionTimeline(withNaN, 'ev');
   assert.deepEqual(timeline.events.map((event) => event.eventId), ['ok']);
+  const bundle = makeBundle((b) => {
+    b.actions.ev = {
+      id: 'ev',
+      priority: 5,
+      loop: false,
+      clipId: 'short',
+      durationMs: 100,
+      events: [
+        { id: 'neg', atMs: -10, type: 'early' },
+        { id: 'ok', atMs: 5, type: 'ok' },
+      ],
+    };
+  });
   const rt = createRuntime(bundle);
   start(rt, 'ev');
   const events = rt.drainEvents();
   assert.deepEqual(types(events), ['action_start', 'early', 'ok']);
-  assert.ok(!events.some((event) => event.eventId === 'nan'));
+});
+
+test('malformed action timing, priority, loop and event fields fail BUNDLE_INVALID at construction', () => {
+  const cases: Array<{ name: string; mutate: (bundle: Json) => void }> = [
+    { name: 'NaN durationMs', mutate: (b) => { b.actions.attack.durationMs = Number.NaN; } },
+    { name: 'string durationMs', mutate: (b) => { b.actions.attack.durationMs = '100'; } },
+    { name: 'negative durationMs', mutate: (b) => { b.actions.attack.durationMs = -1; } },
+    { name: 'infinite maxDurationMs', mutate: (b) => { b.actions.base.maxDurationMs = Number.POSITIVE_INFINITY; } },
+    { name: 'missing loop', mutate: (b) => { delete b.actions.attack.loop; } },
+    { name: 'missing priority', mutate: (b) => { delete b.actions.attack.priority; } },
+    { name: 'string priority', mutate: (b) => { b.actions.attack.priority = '10'; } },
+    { name: 'string event atMs', mutate: (b) => { b.actions.attack.events = [{ id: 'hit', atMs: '80', type: 'hit' }]; } },
+    { name: 'NaN event atMs', mutate: (b) => { b.actions.attack.events = [{ id: 'hit', atMs: Number.NaN, type: 'hit' }]; } },
+    {
+      name: 'string combo window',
+      mutate: (b) => {
+        b.actions.base.combo = { windowStartMs: '0', windowEndMs: 100, branches: [] };
+      },
+    },
+    {
+      name: 'negative combo window',
+      mutate: (b) => {
+        b.actions.base.combo = { windowStartMs: 0, windowEndMs: -1, branches: [] };
+      },
+    },
+    {
+      name: 'non-string combo branch',
+      mutate: (b) => {
+        b.actions.base.combo = { windowStartMs: 0, windowEndMs: 100, branches: [{ inputTag: 1, nextActionId: 'attack' }] };
+      },
+    },
+    { name: 'string interruptibleBy.afterMs', mutate: (b) => { b.actions.base.interruptibleBy = { afterMs: '50' }; } },
+  ];
+  for (const { mutate } of cases) {
+    expectCode(() => createRuntime(makeBundle(mutate)), 'BUNDLE_INVALID');
+  }
 });

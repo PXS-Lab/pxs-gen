@@ -172,4 +172,12 @@ test('plugin registry validates vocabulary names, plugin ids and bundle clashes'
   mapped.actionMap = { mapped: 'idle' };
   const mappedRegistry = createPluginRegistry(mapped as CharacterBundle);
   expectCode(() => mappedRegistry.register({ id: 'clash.map', vocabulary: { actions: ['mapped'] } }), 'PLUGIN_VOCAB');
+
+  const overridden = bundle() as Json;
+  overridden.parts.blade.actionOverrides = { special: 'attack' };
+  const overrideRegistry = createPluginRegistry(overridden as CharacterBundle);
+  expectCode(
+    () => overrideRegistry.register({ id: 'clash.override', vocabulary: { actions: ['special'] } }),
+    'PLUGIN_VOCAB',
+  );
 });
