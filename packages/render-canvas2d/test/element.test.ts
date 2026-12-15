@@ -170,6 +170,7 @@ interface ElementInstance {
   children: FakeCanvas[];
   controller: CharacterController | null;
   runtime: unknown;
+  context: unknown;
 }
 
 let ElementCtor: new () => ElementInstance;
@@ -409,4 +410,76 @@ test('invalid scale values throw a clear RangeError without changing styles', ()
   el.attributeChangedCallback('scale', null, null);
   assert.equal(canvas.style.width, `${canvas.width}px`);
   el.disconnectedCallback();
+});
+
+test('invalid scale during connect leaves no partial state and recovers after correction', () => {
+  pending.clear();
+  const el = createElement();
+  el.setAttribute('action', 'greet');
+  el.setAttribute('scale', '2x');
+  el.bundle = SHARED_BUNDLE;
+
+  assert.throws(
+    () => el.connectedCallback(),
+    (error: unknown) => error instanceof RangeError && /scale/.test(error.message),
+  );
+  assert.equal(el.controller, null);
+  assert.equal(el.runtime, null);
+  assert.equal(el.context, null);
+  assert.equal(pending.size, 0);
+
+  el.setAttribute('scale', '2');
+  el.connectedCallback();
+  const controller = el.controller as CharacterController | null;
+  assert.ok(controller);
+  assert.ok(el.runtime);
+  assert.equal(controller.running, true);
+  assert.equal(controller.pendingFrames, 1);
+  assert.equal(pending.size, 1);
+  const canvas = el.children[0];
+  runNext(0);
+  runNext(16);
+  runNext(32);
+  assert.equal(canvas.style.width, `${canvas.width * 2}px`);
+  el.disconnectedCallback();
+  assert.equal(pending.size, 0);
+});
+
+test('invalid facing or action during connect leaves no partial state and recovers after correction', () => {
+  for (const [attribute, invalid, valid] of [
+    ['facing', 'sideways', 'w'],
+    ['action', 'missing', 'greet'],
+  ] as const) {
+    pending.clear();
+    const el = createElement();
+    el.setAttribute('action', 'greet');
+    el.setAttribute(attribute, invalid);
+    el.bundle = SHARED_BUNDLE;
+
+    assert.throws(
+      () => el.connectedCallback(),
+      (error: unknown) => error instanceof Error,
+      `expected invalid ${attribute} to throw`,
+    );
+    assert.equal(el.controller, null);
+    assert.equal(el.runtime, null);
+    assert.equal(el.context, null);
+    assert.equal(pending.size, 0);
+
+    el.setAttribute(attribute, valid);
+    el.connectedCallback();
+    const controller = el.controller as CharacterController | null;
+    assert.ok(controller);
+    assert.ok(el.runtime);
+    assert.equal(controller.running, true);
+    assert.equal(controller.pendingFrames, 1);
+    assert.equal(pending.size, 1);
+    const canvas = el.children[0];
+    runNext(0);
+    runNext(16);
+    runNext(32);
+    assert.ok(canvas.context.operations.some((operation: Operation) => operation.kind === 'putImageData'));
+    el.disconnectedCallback();
+    assert.equal(pending.size, 0);
+  }
 });
