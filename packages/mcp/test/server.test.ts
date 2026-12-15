@@ -1,0 +1,268 @@
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import type { SpawnSyncReturns } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { canonicalStringify } from '@pxs-gen/protocol';
+import type { CharacterBundle } from '@pxs-gen/protocol';
+import { CharacterWorkspace, encodePng } from '@pxs-gen/workspace';
+
+import { handleMessage } from '../src/server.ts';
+import { TOOLS } from '../src/tools.ts';
+import { ARMOR, SKIN, fixtureBundle, workspaceFiles } from '../../workspace/test/fixtures.ts';
+import { SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
+const SERVER_BIN = resolve(REPO_ROOT, 'packages/mcp/src/bin.ts');
+
+async function makeWorkspace(t: TestContext, bundle: CharacterBundle = fixtureBundle()): Promise<string> {
+  const root = mkdtempSync(join(tmpdir(), 'pxs-gen-mcp-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  await CharacterWorkspace.create(root, workspaceFiles(bundle));
+  return root;
+}
+
+function runCli(args: string[]): SpawnSyncReturns<string> {
+  return spawnSync(process.execPath, [CLI_BIN, ...args], { cwd: REPO_ROOT, encoding: 'utf8' });
+}
+
+function cliResult(args: string[]): unknown {
+  const child = runCli(args);
+  assert.equal(child.status, 0, child.stderr || child.stdout);
+  assert.equal(child.stderr, '');
+  const value = JSON.parse(child.stdout) as unknown;
+  assert.equal(child.stdout, `${canonicalStringify(value)}\n`);
+  return value;
+}
+
+async function call(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const response = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+  assert.ok(response && !('error' in response), JSON.stringify(response));
+  return (response as { result: Record<string, unknown> }).result;
+}
+
+async function toolResult(name: string, args: Record<string, unknown>): Promise<unknown> {
+  const result = await call(name, args);
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  const content = result.content as Array<{ type: string; text: string }>;
+  assert.equal(content.length, 1);
+  assert.equal(content[0].type, 'text');
+  const value = JSON.parse(content[0].text) as unknown;
+  assert.equal(content[0].text, canonicalStringify(value));
+  return value;
+}
+
+function writeJson(path: string, value: unknown): void {
+  writeFileSync(path, JSON.stringify(value));
+}
+
+function bakedContents(value: { source: string; baked: string }): unknown {
+  return [JSON.parse(readFileSync(value.source, 'utf8')), JSON.parse(readFileSync(value.baked, 'utf8'))];
+}
+
+test('initialize, ping, notifications and JSON-RPC errors follow the stdio contract', async () => {
+  assert.deepEqual(await handleMessage({ jsonrpc: '2.0', id: 1, method: 'initialize' }), {
+    jsonrpc: '2.0', id: 1, result: {
+      protocolVersion: '2024-11-05', capabilities: { tools: {} },
+      serverInfo: { name: 'pxs-gen', version: '0.0.0' },
+    },
+  });
+  assert.deepEqual(await handleMessage({ jsonrpc: '2.0', id: 'p', method: 'ping' }), {
+    jsonrpc: '2.0', id: 'p', result: {},
+  });
+  assert.equal(await handleMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
+  assert.equal(await handleMessage({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } }), null);
+  assert.deepEqual(await handleMessage({ jsonrpc: '2.0', id: 2, method: 'missing' }), {
+    jsonrpc: '2.0', id: 2, error: { code: -32601, message: 'Method not found' },
+  });
+  assert.deepEqual(await handleMessage({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'missing', arguments: {} } }), {
+    jsonrpc: '2.0', id: 3, error: { code: -32602, message: 'Unknown tool: missing' },
+  });
+});
+
+test('tools/list exposes thirteen workspace tools with JSON schemas', async () => {
+  const response = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  assert.ok(response && !('error' in response));
+  const tools = (response as { result: { tools: typeof TOOLS } }).result.tools;
+  assert.equal(tools.length, 13);
+  assert.deepEqual(tools.map((tool) => tool.name), [
+    'pxs_workspace_open', 'pxs_upsert_part', 'pxs_patch_part_region', 'pxs_patch_part_anchor',
+    'pxs_patch_clip', 'pxs_import_png', 'pxs_set_tree', 'pxs_validate', 'pxs_render_preview',
+    'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_simulate',
+  ]);
+  for (const tool of tools) {
+    assert.equal(tool.inputSchema.type, 'object');
+    assert.equal(tool.inputSchema.properties?.workspace.type, 'string');
+    assert.equal(tool.inputSchema.required?.includes('workspace'), true);
+    assert.ok(tool.description.length > 0);
+  }
+  assert.deepEqual(new Set(tools.map((tool) => tool.name)), new Set(TOOLS.map((tool) => tool.name)));
+});
+
+test('all thirteen tools return the CLI payload for the same workspace operation', async (t) => {
+  const root = await makeWorkspace(t);
+  const cliRoot = await makeWorkspace(t);
+  const bundle = fixtureBundle();
+  async function matches(name: string, args: Record<string, unknown>, command: string, flags: string[]): Promise<unknown> {
+    const mcp = await toolResult(name, { workspace: root, ...args });
+    const cli = cliResult([command, '--workspace', cliRoot, ...flags]);
+    assert.deepEqual(mcp, cli);
+    return mcp;
+  }
+  const partPath = join(root, 'upsert.json');
+  writeJson(partPath, { ...bundle.parts.torso, name: 'MCP torso' });
+  const patchPath = join(root, 'patch.json');
+  writeJson(patchPath, { row: 0, col: 1, rows: ['!'] });
+  const clipPath = join(root, 'clip.json');
+  writeJson(clipPath, { op: 'set_duration', index: 0, durationMs: 150 });
+  const pngPath = join(root, 'part.png');
+  writeFileSync(pngPath, encodePng(2, 1, new Uint8Array([128, 128, 128, 255, 200, 150, 130, 255])));
+  const symbolsPath = join(root, 'symbols.json');
+  const pngSymbols = { A: ARMOR, s: SKIN };
+  writeJson(symbolsPath, pngSymbols);
+  const treePath = join(root, 'tree.json');
+  writeJson(treePath, SLICE_D_TREE);
+  const sensorsPath = join(root, 'sensors.json');
+  writeJson(sensorsPath, [{ tick: 1, simTimeMs: 16, sensors: { hit: true } }]);
+
+  const opened = await toolResult('pxs_workspace_open', { workspace: root }) as {
+    revision: number; characterId: string; partIds: string[]; actionIds: string[]; clipIds: string[];
+    hasBehaviorTree: boolean; diagnostics: unknown[];
+  };
+  assert.equal(opened.revision, 1);
+  assert.equal(opened.characterId, bundle.id);
+  assert.deepEqual(opened.partIds, ['helmet', 'torso']);
+  assert.deepEqual(opened.actionIds, ['idle']);
+  assert.deepEqual(opened.clipIds, ['idle']);
+  assert.equal(opened.hasBehaviorTree, false);
+  assert.deepEqual(opened.diagnostics, []);
+  assert.deepEqual(await toolResult('pxs_validate', { workspace: root }), cliResult(['validate', '--workspace', cliRoot]));
+
+  await matches('pxs_upsert_part', { part: JSON.parse(readFileSync(partPath, 'utf8')) }, 'upsert-part', ['--file', partPath]);
+  await matches('pxs_patch_part_region', { partId: 'torso', patch: { row: 0, col: 1, rows: ['!'] } }, 'patch-part-region', ['--part', 'torso', '--patch', patchPath]);
+  await matches('pxs_patch_part_anchor', { partId: 'torso', x: 1, y: -1 }, 'patch-part-anchor', ['--part', 'torso', '--dx', '1', '--dy', '-1']);
+  await matches('pxs_patch_clip', { clipId: 'idle', op: { op: 'set_duration', index: 0, durationMs: 150 } }, 'patch-clip', ['--clip', 'idle', '--op', clipPath]);
+  await matches('pxs_import_png', { partId: 'torso', file: pngPath, symbols: pngSymbols }, 'import-png', ['--part', 'torso', '--file', pngPath, '--symbols', symbolsPath]);
+  await matches('pxs_set_tree', { tree: SLICE_D_TREE }, 'set-tree', ['--file', treePath]);
+
+  const previewPath = join(root, 'preview.png');
+  const preview = await toolResult('pxs_render_preview', { workspace: root, mode: 'single', out: previewPath, scale: 2 }) as {
+    manifest: unknown; pngPath: string;
+  };
+  assert.equal(preview.pngPath, previewPath);
+  assert.equal(existsSync(previewPath), true);
+  assert.deepEqual(preview.manifest, cliResult(['render-preview', '--workspace', cliRoot, '--mode', 'single', '--out', previewPath, '--scale', '2']));
+
+  const buildOut = join(root, 'build');
+  const built = await toolResult('pxs_build', { workspace: root, out: buildOut }) as { source: string; baked: string };
+  assert.deepEqual(bakedContents(built), bakedContents(cliResult(['build', '--workspace', cliRoot, '--out', buildOut]) as { source: string; baked: string }));
+
+  await matches('pxs_checkpoint', { name: 'before undo' }, 'checkpoint', ['--name', 'before undo']);
+  await matches('pxs_undo', {}, 'undo', []);
+  await matches('pxs_simulate', { ticks: 4, seed: 7, sensorsFile: sensorsPath }, 'simulate', ['--ticks', '4', '--seed', '7', '--sensors', sensorsPath]);
+});
+
+test('stale revisions, failed mutations and Bt errors are tool results, not JSON-RPC errors', async (t) => {
+  const root = await makeWorkspace(t);
+  const before = (await CharacterWorkspace.open(root)).readBundle();
+  const stale = await call('pxs_upsert_part', {
+    workspace: root, expectedRevision: 99, part: before.parts.torso,
+  });
+  assert.equal(stale.isError, true);
+  const stalePayload = JSON.parse((stale.content as Array<{ text: string }>)[0].text) as { code: string; details: unknown };
+  assert.equal(stalePayload.code, 'STALE_REVISION');
+  assert.deepEqual(stalePayload.details, { expected: 99, actual: 1 });
+
+  const invalid = await call('pxs_patch_part_region', {
+    workspace: root, partId: 'torso', patch: { row: 0, col: 0, rows: ['AAA'] },
+  });
+  assert.equal(invalid.isError, true);
+  assert.equal((JSON.parse((invalid.content as Array<{ text: string }>)[0].text) as { code: string }).code, 'PATCH_BOUNDS');
+  assert.deepEqual((await CharacterWorkspace.open(root)).readBundle(), before);
+
+  const invalidTree = await call('pxs_set_tree', {
+    workspace: root, tree: { schema: 'pxs-gen/bt/1', id: 'bad', root: { id: 'root', type: 'sequence', children: [] } },
+  });
+  assert.equal(invalidTree.isError, true);
+  const treePayload = JSON.parse((invalidTree.content as Array<{ text: string }>)[0].text) as { code: string; details: unknown };
+  assert.ok(['BT_TREE_INVALID', 'VALIDATION_FAILED'].includes(treePayload.code));
+  assert.ok(treePayload.details);
+
+  const strict = await call('pxs_validate', { workspace: root, strict: true });
+  assert.notEqual(strict.isError, true);
+});
+
+test('pxs_patch_clip rejects unknown ops without changing the revision', async (t) => {
+  const root = await makeWorkspace(t);
+  const before = (await CharacterWorkspace.open(root)).readBundle();
+  const response = await call('pxs_patch_clip', { workspace: root, clipId: 'idle', op: { op: 'bogus' } });
+  assert.equal(response.isError, true);
+  const payload = JSON.parse((response.content as Array<{ text: string }>)[0].text) as { code: string };
+  assert.equal(payload.code, 'INPUT_INVALID');
+  assert.equal((await CharacterWorkspace.open(root)).revision, 1);
+  assert.deepEqual((await CharacterWorkspace.open(root)).readBundle(), before);
+});
+
+test('pxs_import_png rejects malformed symbol tables as input errors', async (t) => {
+  const root = await makeWorkspace(t);
+  const pngPath = `${root}/symbols.png`;
+  writeFileSync(pngPath, encodePng(1, 1, new Uint8Array([128, 128, 128, 255])));
+  for (const symbols of [{ A: 1 }, { A: [1, 2, 3] }]) {
+    const response = await call('pxs_import_png', { workspace: root, partId: 'torso', file: pngPath, symbols });
+    assert.equal(response.isError, true);
+    const payload = JSON.parse((response.content as Array<{ text: string }>)[0].text) as { code: string };
+    assert.equal(payload.code, 'INPUT_INVALID');
+    assert.equal((await CharacterWorkspace.open(root)).revision, 1);
+  }
+});
+
+test('dry-run mutations return plans without changing the revision', async (t) => {
+  const root = await makeWorkspace(t);
+  const before = (await CharacterWorkspace.open(root)).readBundle();
+  const result = await toolResult('pxs_upsert_part', {
+    workspace: root, dryRun: true, expectedRevision: 1, part: { ...before.parts.torso, name: 'Planned' },
+  }) as { dryRun: boolean; revision: number; planned: unknown[]; result: { name: string } };
+  assert.equal(result.dryRun, true);
+  assert.equal(result.revision, 1);
+  assert.equal(result.planned.length, 1);
+  assert.equal(result.result.name, 'Planned');
+  assert.equal((await CharacterWorkspace.open(root)).revision, 1);
+  assert.deepEqual((await CharacterWorkspace.open(root)).readBundle(), before);
+});
+
+test('importing the MCP library entry does not attach stdin listeners', () => {
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', [
+    "process.stdin.on = () => { throw new Error('stdin listener attached on import'); };",
+    "await import('./packages/mcp/src/index.ts');",
+    "process.stdout.write('ok');",
+  ].join('\n')], { cwd: REPO_ROOT, encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout, 'ok');
+});
+
+test('stdio accepts line input and writes no response for notifications or protocol failures to stderr', async (t) => {
+  const root = await makeWorkspace(t);
+  const lines = [
+    '{bad json',
+    JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+    JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+    JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'pxs_workspace_open', arguments: { workspace: root } } }),
+    JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'not-an-unknown-notification' }),
+  ];
+  const child = spawnSync(process.execPath, [SERVER_BIN], {
+    cwd: REPO_ROOT, encoding: 'utf8', input: `${lines.join('\n')}\n`,
+  });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stderr, '');
+  const responses = child.stdout.trim().split('\n').map((line) => JSON.parse(line) as { id?: number; error?: { code: number } });
+  assert.equal(responses.length, 4);
+  assert.equal(responses[0].error?.code, -32700);
+  assert.equal(responses[1].id, 1);
+  assert.equal(responses[2].id, 2);
+  assert.equal(responses[3].error?.code, -32601);
+});
