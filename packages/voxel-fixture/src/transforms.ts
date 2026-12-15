@@ -2,7 +2,7 @@ import type { CharacterBundle, ClipState, Vec3 } from '@pxs-gen/protocol';
 
 type Mat3 = [Vec3, Vec3, Vec3];
 
-export interface RigidTransform {
+export interface AffineTransform {
   linear: Mat3;
   translation: Vec3;
 }
@@ -38,7 +38,7 @@ export function transformPoint(matrix: Mat3, point: Vec3): Vec3 {
   ];
 }
 
-export function composeRigid(parent: RigidTransform, local: RigidTransform): RigidTransform {
+export function composeAffine(parent: AffineTransform, local: AffineTransform): AffineTransform {
   const rotated = transformPoint(parent.linear, local.translation);
   return {
     linear: multiply3(parent.linear, local.linear),
@@ -77,13 +77,14 @@ function eulerXYZ(rotate: Vec3): Mat3 {
   return multiply3(multiply3(rx, ry), rz);
 }
 
-function localTransform(bundle: CharacterBundle, state: ClipState, socketId: string): RigidTransform {
+function localTransform(bundle: CharacterBundle, state: ClipState, socketId: string): AffineTransform {
   const socket = bundle.rig.sockets[socketId];
   const pivot: Vec3 = socket?.pivot ?? [0, 0, 0];
   const channel = state.sockets[socketId];
   const translate: Vec3 = channel?.translate ?? [0, 0, 0];
   const rotate: Vec3 = channel?.rotate ?? [0, 0, 0];
   const scale: Vec3 = channel?.scale ?? [1, 1, 1];
+  const motionScale = bundle.rig.motionScale ?? 1;
   const rotation = eulerXYZ(rotate);
   const linear: Mat3 = [
     [rotation[0][0] * scale[0], rotation[0][1] * scale[1], rotation[0][2] * scale[2]],
@@ -92,7 +93,11 @@ function localTransform(bundle: CharacterBundle, state: ClipState, socketId: str
   ];
   return {
     linear,
-    translation: [pivot[0] + translate[0], pivot[1] + translate[1], pivot[2] + translate[2]],
+    translation: [
+      pivot[0] + translate[0] * motionScale,
+      pivot[1] + translate[1] * motionScale,
+      pivot[2] + translate[2] * motionScale,
+    ],
   };
 }
 
@@ -101,9 +106,9 @@ export function socketTransform(
   bundle: CharacterBundle,
   state: ClipState,
   socketId: string,
-  cache: Map<string, RigidTransform> = new Map(),
+  cache: Map<string, AffineTransform> = new Map(),
   visiting: Set<string> = new Set(),
-): RigidTransform {
+): AffineTransform {
   const cached = cache.get(socketId);
   if (cached) return cached;
   const socket = bundle.rig.sockets[socketId];
@@ -116,36 +121,10 @@ export function socketTransform(
   const parent = socketTransform(bundle, state, socket.parent, cache, visiting);
   visiting.delete(socketId);
   const mode = socket.inheritTransform ?? 'full';
-  let world: RigidTransform;
-  if (mode === 'full') world = composeRigid(parent, local);
-  else if (mode === 'position') world = composeRigid({ linear: IDENTITY, translation: parent.translation }, local);
+  let world: AffineTransform;
+  if (mode === 'full') world = composeAffine(parent, local);
+  else if (mode === 'position') world = composeAffine({ linear: IDENTITY, translation: parent.translation }, local);
   else world = local;
   cache.set(socketId, world);
   return world;
-}
-
-/** Effective pose, inheriting the parent pose when `inheritPose` is set and the child is default. */
-export function socketPose(
-  bundle: CharacterBundle,
-  state: ClipState,
-  socketId: string,
-  cache: Map<string, string> = new Map(),
-  visiting: Set<string> = new Set(),
-): string {
-  const cached = cache.get(socketId);
-  if (cached !== undefined) return cached;
-  const socket = bundle.rig.sockets[socketId];
-  let pose = state.sockets[socketId]?.pose ?? 'default';
-  if (
-    socket?.inheritPose === true &&
-    pose === 'default' &&
-    socket.parent !== undefined &&
-    !visiting.has(socket.parent)
-  ) {
-    visiting.add(socketId);
-    pose = socketPose(bundle, state, socket.parent, cache, visiting);
-    visiting.delete(socketId);
-  }
-  cache.set(socketId, pose);
-  return pose;
 }

@@ -157,6 +157,34 @@ test('sampleVoxelCharacter forwards options.facing to clip resolution', () => {
   );
 });
 
+test('motionScale scales socket translate in Voxel and matches Pixel placement', () => {
+  const bundle = cloneShared();
+  bundle.rig.motionScale = 2;
+  bundle.rig.slots.body.required = false;
+  bundle.equipment = { arm: 'arm' };
+  bundle.rig.slots.arm.socket = 'root';
+  bundle.rig.sockets.root.pivot = [0, 0, 0];
+  bundle.parts.arm.representations['vox-3d'] = {
+    pivot: [0, 0, 0],
+    voxelSize: 0.25,
+    voxels: [[0, 0, 0, 'armor']],
+  };
+  bundle.parts.arm.representations['pxs-2d'] = {
+    anchor: [0, 0],
+    symbols: { A: { kind: 'color', slot: 'armor' } },
+    grid: ['A'],
+  };
+  bundle.clips.greet.frames = [
+    { durationMs: 100, sockets: { root: { translate: [0.25, 0, 0] } } },
+  ];
+  const sample = sampleVoxelCharacter(bundle as CharacterBundle, 'greet', 0);
+  assert.deepEqual(sample.voxels.map(([x, y, z]) => [x, y, z]), [[2, 0, 0]]);
+  const pixel = compilePixelCharacter(bundle as CharacterBundle);
+  const frame = pixel.frames.greet![0]!;
+  const offset = (12 * frame.width + 12) * 4;
+  assert.deepEqual([...frame.rgba.subarray(offset, offset + 4)], [80, 120, 200, 255]);
+});
+
 test('two Voxel runs are deterministic and hash the sorted canonical voxels', () => {
   const first = sampleVoxelCharacter(SHARED_BUNDLE, 'greet', 100);
   const second = sampleVoxelCharacter(SHARED_BUNDLE, 'greet', 100);
@@ -254,21 +282,35 @@ function poseBundle(inheritPose: boolean): any {
       strike: { voxels: [[0, 0, 0, 'armor'], [1, 0, 0, 'armor']] },
     },
   };
+  bundle.parts.arm.representations['pxs-2d'] = {
+    anchor: [0, 0],
+    symbols: { A: { kind: 'color', slot: 'armor' } },
+    grid: ['A'],
+    variants: { strike: { anchor: [0, 0], grid: ['A', 'A'] } },
+  };
   bundle.clips.greet.frames = [{ durationMs: 100, sockets: { torso: { pose: 'strike' } } }];
   return bundle;
 }
 
-test('inheritPose propagates the parent pose when the child does not set its own', () => {
-  const inherited = sampleVoxelCharacter(poseBundle(true) as CharacterBundle, 'greet', 0);
-  assert.deepEqual(
-    inherited.voxels.map(([x, y, z]) => [x, y, z]),
-    [[0, 0, 0], [1, 0, 0]],
-  );
-  const isolated = sampleVoxelCharacter(poseBundle(false) as CharacterBundle, 'greet', 0);
-  assert.deepEqual(
-    isolated.voxels.map(([x, y, z]) => [x, y, z]),
-    [[0, 0, 0]],
-  );
+test('socket pose is read from ClipState without inheritPose propagation, matching Pixel', () => {
+  for (const inheritPose of [true, false]) {
+    const bundle = poseBundle(inheritPose) as CharacterBundle;
+    const sample = sampleVoxelCharacter(bundle, 'greet', 0);
+    assert.deepEqual(sample.state, sampleClipState(bundle, 'greet', 0));
+    assert.equal(sample.state.sockets.probe?.pose, 'default');
+    assert.equal(sample.state.sockets.torso?.pose, 'strike');
+    assert.deepEqual(sample.voxels.map(([x, y, z]) => [x, y, z]), [[0, 0, 0]]);
+
+    const pixel = compilePixelCharacter(bundle);
+    const rgba = pixel.frames.greet![0]!.rgba;
+    let armorPixels = 0;
+    for (let index = 0; index < rgba.length; index += 4) {
+      if (rgba[index] === 80 && rgba[index + 1] === 120 && rgba[index + 2] === 200 && rgba[index + 3] === 255) {
+        armorPixels += 1;
+      }
+    }
+    assert.equal(armorPixels, 1, `inheritPose ${inheritPose} uses the base variant like Pixel`);
+  }
 });
 
 function sortBundle(order?: string[]): any {

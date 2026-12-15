@@ -32,7 +32,9 @@ export interface CharacterBundle {
 
 - **Coordinate contract:** `CANONICAL_COORDINATE_CONTRACT` fixes the Rig-Local canonical
   space as right-handed, `+x` forward, `+y` up, origin at the feet, unit
-  `reference_height`. It carries no projection parameters.
+  `reference_height`. `rig.motionScale` (default `1`) scales socket `translate`
+  displacements only and is independent of `referenceHeight`; the contract carries no
+  projection parameters.
 - **Core exports by module** (every symbol exported by `@pxs-gen/protocol`):
   - `schema-version.ts`: `SCHEMA_VERSION`, `SCHEMA_STATUS`.
   - `types.ts` types: `Vec3`, `RGBA`, `DirectionId`, `CoordinateContract`, `FacingSpec`,
@@ -120,10 +122,11 @@ Backend geometry lives in opaque `representations` entries:
 - `pxs-2d`: `anchor`, `symbols`, `grid`, optional `noOutline`, `squareBottomCorners` and
   `variants`; grids must be strictly rectangular (`GRID_RECT`).
 - `vox-3d`: `pivot`, `voxelSize`, sparse `voxels` (`[x, y, z, materialSlot]`) and
-  optional `variants`. The headless sampler composes parent-local rigid socket transforms
-  with intrinsic XYZ Euler rotation, inherits poses on `inheritPose`, expands local voxel
-  entries with each part's `voxelSize`, quantizes all Rig-Local positions onto one canonical
-  sample grid whose cell size is the smallest `voxelSize` across sampled parts, resolves cell winners by
+  optional `variants`. The headless sampler composes parent-local affine (TRS) socket
+  transforms with intrinsic XYZ Euler rotation, scales socket `translate` by `rig.motionScale`,
+  uses socket poses from `sampleClipState` directly, expands local voxel entries with each
+  part's `voxelSize`, quantizes all Rig-Local positions onto one canonical sample grid whose
+  cell size is the smallest `voxelSize` across sampled parts, resolves cell winners by
   `transparentSortOrder` (later wins, unlisted parts by id), and applies PBR emissive only
   under `defaultShading: 'pbr'`. `silhouetteOutline` is renderer scope and ignored.
 

@@ -18,7 +18,7 @@ import type {
   Vec3,
 } from '@pxs-gen/protocol';
 
-import { socketPose, socketTransform, transformPoint } from './transforms.ts';
+import { socketTransform, transformPoint } from './transforms.ts';
 
 export type VoxelTuple = [number, number, number, number, number, number, number];
 
@@ -123,7 +123,6 @@ export function sampleVoxelCharacter(
   }
 
   const draws: Array<{ slot: string; part: PartAsset; pose: string }> = [];
-  const poseCache = new Map<string, string>();
   for (const slot of Object.keys(bundle.rig.slots).sort()) {
     const slotDef = bundle.rig.slots[slot];
     if (hideEquipment && slotDef.group !== 'body') continue;
@@ -136,7 +135,7 @@ export function sampleVoxelCharacter(
     if (!partId) continue;
     const part = bundle.parts[partId];
     if (!part) continue;
-    const pose = socketPose(bundle, state, slotDef.socket, poseCache);
+    const pose = transform.pose ?? 'default';
     if (!visibleAtPose(part, pose, actionTags, hideEquipment)) continue;
     if (!part.representations['vox-3d']) continue;
     draws.push({ slot, part, pose });
