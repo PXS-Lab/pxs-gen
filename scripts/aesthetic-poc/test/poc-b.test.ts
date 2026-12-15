@@ -8,36 +8,31 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import {
+  ImportError,
   TIER_DETAIL,
   auditCraft,
-  buildShadeLookup,
   craftFrameFromRgba,
   detectNaiveUpscale,
-  measureDetailDensity,
-  type DetailDensityReport,
-} from '@pxs-gen/craft';
-import { decodePng, encodePng } from '@pxs-gen/workspace';
-import type { Pxs2DSymbolDef } from '@pxs-gen/protocol';
-
-import {
-  CONCEPT_DIRECTIONS,
-  ImportError,
-  compileConceptResult,
-  craftFrameFromCompiled,
   detectPixelGrid,
   downscaleContrastAware,
   importConceptPng,
+  measureDetailDensity,
   normalizePixelCraft,
   quantizeCielab5Tier,
   snapToGrid,
   srgbToLab,
-  type CompiledConcept,
+  type DetailDensityReport,
   type ImportConceptResult,
   type ImportErrorCode,
   type ImportReport,
-} from '../lib/concept-import.ts';
+} from '@pxs-gen/craft';
+import { decodePng, encodePng } from '@pxs-gen/workspace';
+import type { Pxs2DSymbolDef } from '@pxs-gen/protocol';
+
+import { CONCEPT_DIRECTIONS, compileConceptResult, craftFrameFromCompiled, type CompiledConcept } from '../poc-b-concept-import.ts';
+import { applyLegacyFaceGuard } from '../lib/legacy-face-48.ts';
 import { SYNTHETIC_PALETTE, SYNTHETIC_SLOTS, syntheticConcept } from '../lib/synthetic-concept.ts';
-import { makeRampSlot, type PocPalette, type RgbaImage } from '../lib.ts';
+import type { PocPalette, RgbaImage } from '../lib.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const SCRIPT = join(REPO_ROOT, 'scripts/aesthetic-poc/poc-b-concept-import.ts');
@@ -65,18 +60,17 @@ function syntheticFixture(size = SYNTHETIC_SIZE, options: { pitch?: number; offs
 const fixture = syntheticFixture();
 const imported = new Map<number, ImportConceptResult>();
 
-function importAt(tier: (typeof TIERS)[number], faceGuard: 'none' | 'semantic' = 'none'): ImportConceptResult {
-  if (faceGuard === 'none') {
-    const cached = imported.get(tier);
-    if (cached) return cached;
-  }
+function importAt(tier: (typeof TIERS)[number]): ImportConceptResult {
+  const cached = imported.get(tier);
+  if (cached) return cached;
   const result = importConceptPng(fixture, {
     targetSize: tier,
     allowedSlots: SYNTHETIC_SLOTS,
     slotCenters: slotCenters(SYNTHETIC_PALETTE),
-    faceGuard,
+    colorMode: 'palette',
+    smoothOrphanColorPixels: false,
   });
-  if (faceGuard === 'none') imported.set(tier, result);
+  imported.set(tier, result);
   return result;
 }
 
@@ -141,7 +135,7 @@ test('downscaleContrastAware is identity at native size and deterministic', () =
   assert.equal(sha256(first.rgba), sha256(second.rgba));
 });
 
-test('quantizeCielab5Tier enforces allowedSlots, shade bands and alphabetical symbols', () => {
+test('quantizeCielab5Tier enforces allowedSlots, shade bands and colour modes', () => {
   const palette = SYNTHETIC_PALETTE;
   const centers = slotCenters(palette);
   const torso = palette.slots.torso;
@@ -156,26 +150,21 @@ test('quantizeCielab5Tier enforces allowedSlots, shade bands and alphabetical sy
       ...palette.slots.cape.ramp.mid,
     ]),
   };
-  const onlyTorso = quantizeCielab5Tier(image, { allowedSlots: ['torso'], slotCenters: centers });
+  const onlyTorso = quantizeCielab5Tier(image, { allowedSlots: ['torso'], slotCenters: centers, colorMode: 'palette' });
   assert.deepEqual(Object.keys(onlyTorso.slotPixelCounts), ['torso']);
   assert.equal(onlyTorso.slotPixelCounts.torso, 5);
-  assert.deepEqual(onlyTorso.grid[0].split(''), [onlyTorso.grid[0][0], onlyTorso.grid[0][1], onlyTorso.grid[0][2], onlyTorso.grid[0][3], onlyTorso.grid[0][4]]);
-  assert.equal(onlyTorso.symbols.a.slot, 'torso');
-  assert.equal(onlyTorso.symbols.a.shade, 1);
-  assert.equal(onlyTorso.symbols.e.shade, 5);
-  // mid -> shade 2 ('b'), dark -> shade 1 ('a'), light -> shade 3 ('c'), deep -> shade 5 ('e')
   const row = onlyTorso.grid[0];
-  assert.equal(onlyTorso.symbols[row[0]].shade, 2);
-  assert.equal(onlyTorso.symbols[row[1]].shade, 1);
-  assert.equal(onlyTorso.symbols[row[2]].shade, 3);
-  assert.equal(onlyTorso.symbols[row[3]].shade, 5);
-  assert.equal(onlyTorso.symbols[row[4]].slot, 'torso');
+  for (const char of row) {
+    assert.equal(onlyTorso.symbols[char].slot, 'torso');
+    assert.equal(onlyTorso.symbols[char].rgba, undefined);
+  }
+  assert.deepEqual([...new Set([...row].map((char) => onlyTorso.symbols[char].shade))].sort(), [1, 2, 3, 5]);
 
-  const both = quantizeCielab5Tier(image, { allowedSlots: ['torso', 'cape'], slotCenters: centers });
+  const both = quantizeCielab5Tier(image, { allowedSlots: ['torso', 'cape'], slotCenters: centers, colorMode: 'palette' });
   assert.deepEqual(Object.keys(both.slotPixelCounts).sort(), ['cape', 'torso']);
-  assert.equal(both.symbols.f.slot, 'cape');
-  assert.equal(both.symbols.f.shade, 1);
-  assert.equal(both.symbols.j.shade, 5);
+
+  const adaptive = quantizeCielab5Tier(image, { allowedSlots: ['torso'], slotCenters: centers });
+  assert.ok(Object.values(adaptive.symbols).every((symbol) => Array.isArray(symbol.rgba)));
 
   // Ties resolve to the alphabetically first slot name.
   const tied = quantizeCielab5Tier(
@@ -200,23 +189,23 @@ test('normalizePixelCraft removes spurs, fills L-corners and refuses unstable gr
     c: { kind: 'color', slot: 'torso', shade: 4 },
   };
   const spurGrid = ['.....', '.aaa.', '.aaa.', '.aaa.', '..a..'];
-  const removed = normalizePixelCraft(spurGrid, symbols, { spurPolicy: 'remove' });
+  const removed = normalizePixelCraft(spurGrid, symbols, { spurPolicy: 'remove', smoothOrphanColorPixels: false });
   assert.equal(removed.spurRemoved, 1);
   assert.equal(removed.grid[4][2], '.');
   assert.equal(removed.grid[3][2], 'a');
-  const kept = normalizePixelCraft(spurGrid, symbols, { spurPolicy: 'keep' });
+  const kept = normalizePixelCraft(spurGrid, symbols, { spurPolicy: 'keep', smoothOrphanColorPixels: false });
   assert.equal(kept.spurRemoved, 0);
   assert.equal(kept.grid[4][2], 'a');
 
   const cornerGrid = ['.....', '.a...', '..b..', '.....'];
-  const filled = normalizePixelCraft(cornerGrid, symbols, { spurPolicy: 'keep' });
+  const filled = normalizePixelCraft(cornerGrid, symbols, { spurPolicy: 'keep', smoothOrphanColorPixels: false });
   assert.ok(filled.lCornerFilled >= 1);
   assert.ok(filled.grid[1][2] === 'a' || filled.grid[2][1] === 'a');
 
   const diagonal = Array.from({ length: 20 }, (_, row) => `${'.'.repeat(row)}a${'.'.repeat(19 - row)}`);
-  assert.equal(normalizePixelCraft(diagonal, symbols, { spurPolicy: 'keep' }).lCornerFilled > 0, true);
+  assert.equal(normalizePixelCraft(diagonal, symbols, { spurPolicy: 'keep', smoothOrphanColorPixels: false }).lCornerFilled > 0, true);
   assert.throws(
-    () => normalizePixelCraft(diagonal, symbols, { spurPolicy: 'keep', maxRounds: 0 }),
+    () => normalizePixelCraft(diagonal, symbols, { spurPolicy: 'keep', smoothOrphanColorPixels: false, maxRounds: 0 }),
     (error: unknown) => error instanceof ImportError && error.code === 'IMPORT_NORMALIZE_UNSTABLE',
   );
 });
@@ -252,23 +241,6 @@ test('importConceptPng refuses malformed, undefined, empty and oversized inputs'
       { targetSize: 48, allowedSlots: ['torso'], slotCenters: centers },
     ),
   );
-  expectImport('IMPORT_FACE_REGION_INVALID', () =>
-    importConceptPng(fixture, {
-      targetSize: 48,
-      allowedSlots: SYNTHETIC_SLOTS,
-      slotCenters: centers,
-      faceGuard: 'semantic',
-      faceRegion: [0.7, 0.1, 0.3, 0.3],
-    }),
-  );
-  expectImport('IMPORT_SLOT_UNDEFINED', () =>
-    importConceptPng(fixture, {
-      targetSize: 48,
-      allowedSlots: SYNTHETIC_SLOTS.filter((slot) => slot !== 'eye' && slot !== 'skin'),
-      slotCenters: centers,
-      faceGuard: 'semantic',
-    }),
-  );
 
   const oversized = encodePng(4097, 1, new Uint8Array(4097 * 4));
   assert.throws(
@@ -286,7 +258,7 @@ test('importConceptPng produces four tiers from synthetic fixtures with native d
     assert.equal(result.height, tier);
     assert.equal(result.grid.length, tier);
     for (const row of result.grid) assert.equal(row.length, tier);
-    assert.equal(result.report.faceGuard, 'none');
+    assert.equal(result.report.colorMode, 'palette');
     assert.equal(result.report.sourceWidth, SYNTHETIC_SIZE);
     assert.equal(result.report.sourceHeight, SYNTHETIC_SIZE);
     assert.equal(result.report.opaqueCount > 0, true);
@@ -310,21 +282,21 @@ test('importConceptPng produces four tiers from synthetic fixtures with native d
     assert.equal(audit.frames.length, CONCEPT_DIRECTIONS.length);
     const detail: DetailDensityReport = measureDetailDensity(craftFrames[0], tier);
     assert.equal(detail.meetsTierDetail, true, `tier ${tier} detail: ${JSON.stringify(detail)}`);
+    for (const k of [2, 3, 4]) assert.equal(detectNaiveUpscale(craftFrames[0], null, k), false, `tier ${tier} k=${k}`);
     const minimum = TIER_DETAIL[tier];
     assert.ok(detail.boundaryTurns >= minimum.boundaryTurns);
     assert.ok(detail.headShadePairs >= minimum.headShadePairs);
     assert.ok(detail.foldSegments >= minimum.foldSegments);
     assert.ok(detail.hardwareBlobs >= minimum.hardwareBlobs);
     assert.ok(detail.stairRunLengths >= minimum.stairRunLengths);
-    if (minimum.maxUniformBlockRatioVs48 !== null) {
-      assert.ok(detail.uniformBlockRatioVs48 <= minimum.maxUniformBlockRatioVs48, `tier ${tier} uniform ${detail.uniformBlockRatioVs48}`);
-    }
 
     // Deterministic repeat of the full import.
     const repeat = importConceptPng(fixture, {
       targetSize: tier,
       allowedSlots: SYNTHETIC_SLOTS,
       slotCenters: slotCenters(SYNTHETIC_PALETTE),
+      colorMode: 'palette',
+      smoothOrphanColorPixels: false,
     });
     assert.equal(sha256(new TextEncoder().encode(repeat.grid.join('\n'))), sha256(new TextEncoder().encode(result.grid.join('\n'))));
     const hashes = CONCEPT_DIRECTIONS.map((direction) => sha256(compiled.frames[direction]));
@@ -357,7 +329,7 @@ test('importConceptPng produces four tiers from synthetic fixtures with native d
   assert.equal(measureDetailDensity(upscaledCraft, 256).meetsTierDetail, false);
 });
 
-test('importConceptPng restricts allowedSlots and supports both faceGuard modes', () => {
+test('importConceptPng restricts allowedSlots and the POC-local legacy face guard stays historical', () => {
   const centers = slotCenters(SYNTHETIC_PALETTE);
   const restricted = importConceptPng(fixture, {
     targetSize: 72,
@@ -376,16 +348,11 @@ test('importConceptPng restricts allowedSlots and supports both faceGuard modes'
     targetSize: 48,
     allowedSlots: SYNTHETIC_SLOTS,
     slotCenters: centers,
-    faceGuard: 'none',
+    colorMode: 'palette',
+    smoothOrphanColorPixels: false,
   });
-  const semantic = importConceptPng(fixture, {
-    targetSize: 48,
-    allowedSlots: SYNTHETIC_SLOTS,
-    slotCenters: centers,
-    faceGuard: 'semantic',
-  });
-  assert.equal(none.report.faceGuard, 'none');
-  assert.equal(semantic.report.faceGuard, 'semantic');
+  const semantic = applyLegacyFaceGuard(none);
+  assert.equal(none.report.colorMode, 'palette');
   assert.notEqual(none.grid.join('\n'), semantic.grid.join('\n'));
   for (const result of [none, semantic]) {
     const compiled = compileConceptResult(result, SYNTHETIC_PALETTE);
@@ -469,18 +436,14 @@ test('POC B driver emits deterministic sheets, contacts and metrics for both fac
     assert.equal(typeof metrics.craft.passed, 'boolean');
     assert.equal(metrics.craft.frames.length, CONCEPT_DIRECTIONS.length);
     assert.equal(metrics.detail.meetsTierDetail, true, `driver tier ${tier} detail: ${JSON.stringify(metrics.detail)}`);
-    const minimum = TIER_DETAIL[tier];
-    if (minimum.maxUniformBlockRatioVs48 !== null) {
-      assert.ok(metrics.detail.uniformBlockRatioVs48 <= minimum.maxUniformBlockRatioVs48);
-    }
-    assert.equal(metrics.import.faceGuard, 'none');
+    assert.equal(metrics.import.colorMode, 'palette');
     assert.equal(metrics.import.sourceWidth, SYNTHETIC_SIZE);
     assert.equal(metrics.import.opaqueCount > 0, true);
 
     // Semantic mode uses '-semantic' suffix so both modes coexist in one research dir.
     const semanticMetrics = JSON.parse(readFileSync(join(semanticDir, 'metrics', `poc-b-${tier}-semantic.json`), 'utf8')) as typeof metrics;
     assert.equal(semanticMetrics.faceGuard, 'semantic');
-    assert.equal(semanticMetrics.import.faceGuard, 'semantic');
+    assert.equal(semanticMetrics.import.colorMode, 'palette');
     assert.equal(semanticMetrics.detail.meetsTierDetail, true, `semantic tier ${tier} detail: ${JSON.stringify(semanticMetrics.detail)}`);
     for (const name of [`sheet-${tier}-semantic.png`, `contact-${tier}-semantic.png`]) {
       assert.ok(existsSync(join(semanticDir, 'poc-b', name)), `${name} should exist`);

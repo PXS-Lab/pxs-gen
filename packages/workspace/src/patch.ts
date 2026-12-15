@@ -1,9 +1,19 @@
 import { validateBehaviorTree } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
-import type { CharacterBundle, ClipKeyframe, DirectionId, PartAsset, Pxs2DRepresentation, RGBA } from '@pxs-gen/protocol';
+import type { CharacterBundle, ClipKeyframe, DirectionId, PartAsset, Pxs2DRepresentation, Pxs2DSymbolDef, RGBA } from '@pxs-gen/protocol';
+import {
+  CraftError,
+  ImportError,
+  auditCraft,
+  buildShadeLookup,
+  craftFrameFromGrid,
+  importConceptPng,
+  type CraftTier,
+  type ImportColorMode,
+} from '@pxs-gen/craft';
 
-import { decodeGridFromPng } from './png.ts';
-import { WorkspaceError } from './transaction.ts';
+import { decodeGridFromPng, decodePng } from './png.ts';
+import { WorkspaceError, type WorkspaceErrorCode } from './transaction.ts';
 
 export interface RegionPatch {
   row: number;
@@ -20,12 +30,19 @@ export type ClipFrameOp =
   | { op: 'reorder_frame'; from: number; to: number; facing?: DirectionId }
   | { op: 'set_duration'; index: number; durationMs: number; facing?: DirectionId };
 
+export interface ConceptImportOptions {
+  targetSize: CraftTier;
+  allowedSlots?: string[];
+  colorMode?: ImportColorMode;
+  craft?: boolean;
+}
+
 export type WorkspaceOperation =
   | { kind: 'upsert_part'; part: PartAsset }
   | { kind: 'patch_part_region'; partId: string; patch: RegionPatch }
   | { kind: 'patch_part_anchor'; partId: string; delta: { x: number; y: number }; variant?: string }
   | { kind: 'patch_clip'; clipId: string; op: ClipFrameOp }
-  | { kind: 'import_png'; partId: string; bytes: Uint8Array; symbols?: Record<string, RGBA> }
+  | { kind: 'import_png'; partId: string; bytes: Uint8Array; symbols?: Record<string, RGBA>; mode?: 'exact' | 'concept'; concept?: ConceptImportOptions }
   | { kind: 'set_tree'; tree: BehaviorTreeSpec };
 
 export interface TimeOffsetWarning {
@@ -246,6 +263,82 @@ function patchClip(bundle: CharacterBundle, clipId: string, op: ClipFrameOp): Ti
   return clipWarnings(bundle, clipId, oldFrames, frames, firstChanged);
 }
 
+function rethrowImportError(error: unknown): never {
+  if (error instanceof ImportError || error instanceof CraftError) {
+    throw new WorkspaceError(error.code as WorkspaceErrorCode, error.message, error.details);
+  }
+  throw error;
+}
+
+function importConceptPngOperation(
+  bundle: CharacterBundle,
+  payload: Pxs2DRepresentation,
+  operation: Extract<WorkspaceOperation, { kind: 'import_png' }>,
+): unknown {
+  if (operation.symbols !== undefined) {
+    throw new WorkspaceError('PATCH_SHAPE', 'symbols cannot be combined with concept import mode');
+  }
+  const raw: unknown = operation.concept;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new WorkspaceError('PATCH_SHAPE', 'concept import requires a concept options object');
+  }
+  const concept = raw as Record<string, unknown>;
+  const allowedKeys: Record<string, true> = { targetSize: true, allowedSlots: true, colorMode: true, craft: true };
+  for (const key of Object.keys(concept)) {
+    if (!Object.hasOwn(allowedKeys, key)) throw new WorkspaceError('PATCH_SHAPE', `unknown concept option "${key}"`);
+  }
+  if (typeof concept.targetSize !== 'number') {
+    throw new WorkspaceError('PATCH_SHAPE', 'concept.targetSize is required');
+  }
+  const targetSize = concept.targetSize as CraftTier;
+  const paletteSlots = bundle.palette.slots ?? {};
+  let allowedSlots: string[];
+  if (concept.allowedSlots === undefined) {
+    allowedSlots = Object.keys(paletteSlots).sort();
+  } else if (!Array.isArray(concept.allowedSlots) || !concept.allowedSlots.every((slot): slot is string => typeof slot === 'string')) {
+    throw new WorkspaceError('PATCH_SHAPE', 'concept.allowedSlots must be an array of slot ids');
+  } else {
+    allowedSlots = [...concept.allowedSlots];
+  }
+  for (const slot of allowedSlots) {
+    if (!Object.hasOwn(paletteSlots, slot)) {
+      throw new WorkspaceError('IMPORT_SLOT_UNKNOWN', `palette slot "${slot}" is not declared`, { slot });
+    }
+  }
+  const colorMode = concept.colorMode === undefined ? 'adaptive' : concept.colorMode;
+  if (colorMode !== 'palette' && colorMode !== 'adaptive') {
+    throw new WorkspaceError('PATCH_SHAPE', 'concept.colorMode must be palette or adaptive');
+  }
+  const craft = concept.craft === undefined ? true : concept.craft;
+  if (typeof craft !== 'boolean') {
+    throw new WorkspaceError('PATCH_SHAPE', 'concept.craft must be a boolean');
+  }
+  const slotCenters: Record<string, RGBA> = {};
+  for (const slot of allowedSlots) slotCenters[slot] = paletteSlots[slot].baseColor;
+  const decoded = decodePng(operation.bytes, { maxDimension: 4096 });
+  let imported;
+  try {
+    imported = importConceptPng(decoded, { targetSize, allowedSlots, slotCenters, colorMode });
+  } catch (error) {
+    rethrowImportError(error);
+  }
+  payload.grid = imported.grid;
+  payload.symbols = structuredClone(imported.symbols) as Record<string, Pxs2DSymbolDef>;
+  if (craft) {
+    try {
+      const frame = craftFrameFromGrid(payload.grid, payload.symbols, buildShadeLookup(bundle));
+      const audit = auditCraft([frame]);
+      if (!audit.passed) {
+        throw new WorkspaceError('CRAFT_GATE_FAILED', 'concept import failed craft gate', { audit });
+      }
+    } catch (error) {
+      if (error instanceof WorkspaceError) throw error;
+      rethrowImportError(error);
+    }
+  }
+  return imported;
+}
+
 export function applyWorkspaceOperation(
   current: CharacterBundle,
   operation: WorkspaceOperation,
@@ -284,12 +377,23 @@ export function applyWorkspaceOperation(
       break;
     case 'import_png': {
       const { payload } = partPayload(bundle, operation.partId);
-      const defaultSymbols = Object.fromEntries(
-        Object.entries(payload.symbols ?? {}).flatMap(([symbol, definition]) => definition.rgba ? [[symbol, definition.rgba]] : []),
-      );
-      const decoded = decodeGridFromPng(operation.bytes, { symbols: operation.symbols ?? defaultSymbols });
-      payload.grid = decoded.grid;
-      result = decoded;
+      const mode = operation.mode ?? 'exact';
+      if (mode !== 'exact' && mode !== 'concept') {
+        throw new WorkspaceError('PATCH_SHAPE', 'import mode must be exact or concept');
+      }
+      if (mode === 'exact') {
+        if (operation.concept !== undefined) {
+          throw new WorkspaceError('PATCH_SHAPE', 'concept options require mode "concept"');
+        }
+        const defaultSymbols = Object.fromEntries(
+          Object.entries(payload.symbols ?? {}).flatMap(([symbol, definition]) => definition.rgba ? [[symbol, definition.rgba]] : []),
+        );
+        const decoded = decodeGridFromPng(operation.bytes, { symbols: operation.symbols ?? defaultSymbols });
+        payload.grid = decoded.grid;
+        result = decoded;
+        break;
+      }
+      result = importConceptPngOperation(bundle, payload, operation);
       break;
     }
   }

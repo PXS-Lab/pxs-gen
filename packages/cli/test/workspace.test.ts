@@ -15,7 +15,7 @@ import { CharacterWorkspace, encodePng } from '@pxs-gen/workspace';
 import type { DryRunResult, SpatialManifest } from '@pxs-gen/workspace';
 
 import { SLICE_D_BUNDLE, SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
-import { fixtureBundle, part, workspaceFiles } from '../../workspace/test/fixtures.ts';
+import { conceptBundle, fixtureBundle, part, syntheticConceptPng, workspaceFiles } from '../../workspace/test/fixtures.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
@@ -364,6 +364,107 @@ test('workspace errors and malformed CLI inputs use the specified JSON exits', a
   ]));
   assert.equal(badPreview.status, 4, badPreview.stderr);
   assert.equal(parseError(badPreview.stderr).code, 'PREVIEW_INVALID');
+});
+
+test('import-png concept mode supports adaptive default, palette option and refuses face guard', async (t) => {
+  const root = await makeWorkspace(t, conceptBundle(48));
+  const png = join(root, 'concept.png');
+  writeFileSync(png, syntheticConceptPng());
+  const adaptive = assertSuccess(runCli(workspaceArgs(root, 'import-png', [
+    '--part', 'body', '--file', png, '--mode', 'concept', '--target-size', '48',
+  ]))) as { revision: number; result: { width: number; height: number; grid: string[]; symbols: Record<string, unknown>; report: { colorMode: string } } };
+  assert.equal(adaptive.revision, 2);
+  assert.equal(adaptive.result.width, 48);
+  assert.equal(adaptive.result.height, 48);
+  assert.equal(adaptive.result.grid.length, 48);
+  assert.equal(adaptive.result.report.colorMode, 'adaptive');
+  assert.ok(Object.keys(adaptive.result.symbols).length > 0);
+
+  const palette = assertSuccess(runCli(workspaceArgs(root, 'import-png', [
+    '--part', 'body', '--file', png, '--mode', 'concept', '--target-size', '48',
+    '--color-mode', 'palette', '--no-craft',
+  ]))) as { revision: number; result: { report: { colorMode: string } } };
+  assert.equal(palette.revision, 3);
+  assert.equal(palette.result.report.colorMode, 'palette');
+
+  const invalidPng = join(root, 'invalid.png');
+  writeFileSync(invalidPng, 'not a png');
+  const before = snapshot(root);
+  const faceGuard = runCli(workspaceArgs(root, 'import-png', [
+    '--part', 'body', '--file', png, '--mode', 'concept', '--target-size', '48', '--face-guard', 'semantic',
+  ]));
+  assert.equal(faceGuard.status, 1, faceGuard.stderr);
+  assert.equal(parseError(faceGuard.stderr).code, 'USAGE');
+  assert.deepEqual(snapshot(root), before);
+
+  const badSize = runCli(workspaceArgs(root, 'import-png', [
+    '--part', 'body', '--file', png, '--mode', 'concept', '--target-size', '64',
+  ]));
+  assert.equal(badSize.status, 2, badSize.stderr);
+  assert.equal(parseError(badSize.stderr).code, 'INPUT_INVALID');
+
+  const unknownSlot = runCli(workspaceArgs(root, 'import-png', [
+    '--part', 'body', '--file', png, '--mode', 'concept', '--target-size', '48', '--allowed-slots', 'nope',
+  ]));
+  assert.equal(unknownSlot.status, 2, unknownSlot.stderr);
+  assert.equal(parseError(unknownSlot.stderr).code, 'IMPORT_SLOT_UNKNOWN');
+
+  const badPng = runCli(workspaceArgs(root, 'import-png', [
+    '--part', 'body', '--file', invalidPng, '--mode', 'concept', '--target-size', '48',
+  ]));
+  assert.equal(badPng.status, 2, badPng.stderr);
+  assert.equal(parseError(badPng.stderr).code, 'PNG_INVALID');
+  assert.deepEqual(snapshot(root), before);
+});
+
+test('import-png concept craft failure exits 3 without mutating the workspace', async (t) => {
+  const root = await makeWorkspace(t, conceptBundle(48));
+  const png = join(root, 'concept.png');
+  writeFileSync(png, syntheticConceptPng());
+  const before = snapshot(root);
+  const failure = runCli(workspaceArgs(root, 'import-png', [
+    '--part', 'body', '--file', png, '--mode', 'concept', '--target-size', '48', '--color-mode', 'palette',
+  ]));
+  assert.equal(failure.status, 3, failure.stderr);
+  assert.equal(failure.stdout, '');
+  const error = parseError(failure.stderr);
+  assert.equal(error.code, 'CRAFT_GATE_FAILED');
+  assert.equal((error.details as { audit?: { passed?: boolean } }).audit?.passed, false);
+  assert.deepEqual(snapshot(root), before);
+});
+
+test('audit-craft and validate --craft enforce craft gates with 0/3/2 exits', async (t) => {
+  const goodRoot = await makeWorkspace(t, conceptBundle(48));
+  const goodAudit = assertSuccess(runCli(workspaceArgs(goodRoot, 'audit-craft', ['--strict', '--json']))) as {
+    schema: string; passed: boolean; actions: Record<string, { passed: boolean }>;
+  };
+  assert.equal(goodAudit.schema, 'pxs-gen/craft-bundle-audit/1');
+  assert.equal(goodAudit.passed, true);
+  assert.equal(goodAudit.actions.idle.passed, true);
+
+  const badRoot = await makeWorkspace(t, fixtureBundle());
+  const badAudit = runCli(workspaceArgs(badRoot, 'audit-craft', ['--json']));
+  assert.equal(badAudit.status, 3, badAudit.stderr);
+  assert.equal(badAudit.stdout, '');
+  const badError = parseError(badAudit.stderr);
+  assert.equal(badError.code, 'CRAFT_GATE_FAILED');
+  assert.equal((badError.details as { audit?: { passed?: boolean } }).audit?.passed, false);
+
+  const missing = runCli(workspaceArgs(join(goodRoot, 'missing'), 'audit-craft'));
+  assert.equal(missing.status, 2, missing.stderr);
+  assert.equal(parseError(missing.stderr).code, 'WORKSPACE_INVALID');
+
+  const goodValidation = assertSuccess(runCli(workspaceArgs(goodRoot, 'validate', ['--strict', '--craft']))) as {
+    ok: boolean; craft?: { passed: boolean };
+  };
+  assert.equal(goodValidation.ok, true);
+  assert.equal(goodValidation.craft?.passed, true);
+
+  const badValidation = runCli(workspaceArgs(badRoot, 'validate', ['--craft']));
+  assert.equal(badValidation.status, 3, badValidation.stderr);
+  const parsed = JSON.parse(badValidation.stdout) as { ok: boolean; craft?: { passed: boolean } };
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.craft?.passed, false);
 });
 
 test('simulate --workspace uses bt.json and repeats byte-identically', async (t) => {

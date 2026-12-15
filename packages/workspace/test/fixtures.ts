@@ -5,6 +5,9 @@ import type { TestContext } from 'node:test';
 
 import { SCHEMA_VERSION } from '@pxs-gen/protocol';
 import type { CharacterBundle, PartAsset } from '@pxs-gen/protocol';
+import { importConceptPng, type CraftTier } from '@pxs-gen/craft';
+import { SYNTHETIC_PALETTE, SYNTHETIC_SLOTS, syntheticConcept } from '../../../scripts/aesthetic-poc/lib/synthetic-concept.ts';
+import { decodePng } from '../src/png.ts';
 
 export const ARMOR = [128, 128, 128, 255] as [number, number, number, number];
 export const SKIN = [200, 150, 130, 255] as [number, number, number, number];
@@ -125,5 +128,87 @@ export async function makeWorkspace(
   const files = workspaceFiles(bundle);
   await writeWorkspaceFiles(root, files);
   return { root, files };
+}
+
+export function syntheticConceptPng(size = 120): Uint8Array {
+  return syntheticConcept(size, { pitch: 1, antiAlias: true });
+}
+
+const CONCEPT_PROJECTION: Record<CraftTier, { cellWidth: number; cellHeight: number; groundY: number; pixelsPerUnit: number }> = {
+  48: { cellWidth: 48, cellHeight: 48, groundY: 44, pixelsPerUnit: 40 },
+  72: { cellWidth: 72, cellHeight: 72, groundY: 66, pixelsPerUnit: 60 },
+  128: { cellWidth: 128, cellHeight: 128, groundY: 118, pixelsPerUnit: 108 },
+  256: { cellWidth: 256, cellHeight: 256, groundY: 240, pixelsPerUnit: 224 },
+};
+
+export function conceptBundle(tier: CraftTier = 48): CharacterBundle {
+  const decoded = decodePng(syntheticConceptPng(), { maxDimension: 4096 });
+  const slotCenters = Object.fromEntries(
+    Object.entries(SYNTHETIC_PALETTE.slots).map(([name, slot]) => [name, slot.baseColor]),
+  );
+  const imported = importConceptPng(decoded, {
+    targetSize: tier,
+    allowedSlots: SYNTHETIC_SLOTS,
+    slotCenters,
+    colorMode: 'adaptive',
+  });
+  const projection = CONCEPT_PROJECTION[tier];
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    id: 'test.concept',
+    rig: {
+      id: 'test.concept.humanoid',
+      referenceHeight: 1,
+      facing: { mode: '2dir', canonicalDirection: 'e' },
+      sockets: {
+        root: { pivot: [0, 0, 0] },
+        body: { parent: 'root', pivot: [0, 0, 0] },
+      },
+      slots: { body: { socket: 'body', group: 'body' } },
+      extensions: {
+        'pxs.rig2d': {
+          defaultProjection: projection,
+          facingMirrors: { w: true },
+          batches: [{ id: 'body', slots: ['body'], outlinePolicy: 'none' }],
+        },
+      },
+    },
+    palette: {
+      id: 'test.concept.palette',
+      name: 'Concept palette',
+      slots: Object.fromEntries(
+        Object.entries(SYNTHETIC_PALETTE.slots).map(([name, slot]) => [name, { baseColor: slot.baseColor }]),
+      ),
+      extensions: { 'pxs.shading2d': { ink: SYNTHETIC_PALETTE.ink } },
+    },
+    parts: {
+      body: {
+        id: 'body',
+        name: 'body',
+        slot: 'body',
+        representations: {
+          'pxs-2d': {
+            anchor: [Math.floor(tier / 2), projection.groundY],
+            noOutline: true,
+            symbols: imported.symbols,
+            grid: imported.grid,
+          },
+        },
+      },
+    },
+    actions: {
+      idle: { id: 'idle', priority: 0, loop: true, clipId: 'idle' },
+    },
+    clips: {
+      idle: { id: 'idle', loop: true, frames: [{ durationMs: 100, sockets: {} }] },
+    },
+    equipment: { body: 'body' },
+  };
+}
+
+export function staticConceptBundle(): CharacterBundle {
+  const bundle = conceptBundle(48);
+  bundle.clips.idle.frames.push({ durationMs: 100, sockets: {} });
+  return bundle;
 }
 
