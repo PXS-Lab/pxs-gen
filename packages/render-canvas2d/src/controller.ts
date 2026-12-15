@@ -1,0 +1,112 @@
+import type { BankVariant, CompiledCharacterBank, PixelFrame } from '@pxs-gen/pixel';
+import type { Runtime, RuntimeSample } from '@pxs-gen/runtime';
+
+export interface FrameScheduler {
+  requestAnimationFrame(callback: (timestamp: number) => number): number;
+  cancelAnimationFrame(handle: number): void;
+}
+
+export interface ControllerOptions {
+  runtime: Runtime;
+  bank: CompiledCharacterBank;
+  variant?: BankVariant;
+  scheduler?: FrameScheduler;
+  onFrame?: (sample: RuntimeSample | null, frame: PixelFrame | null) => void;
+}
+
+interface GlobalFrameHooks {
+  requestAnimationFrame(callback: (timestamp: number) => number): number;
+  cancelAnimationFrame(handle: number): void;
+}
+
+export class CharacterController {
+  private readonly runtime: Runtime;
+  private readonly bank: CompiledCharacterBank;
+  private readonly scheduler: FrameScheduler | undefined;
+  private readonly onFrame: ControllerOptions['onFrame'];
+  private variant: BankVariant | undefined;
+  private handle: number | null = null;
+  private isRunning = false;
+  private lastTimestamp: number | null = null;
+
+  constructor(options: ControllerOptions) {
+    this.runtime = options.runtime;
+    this.bank = options.bank;
+    this.variant = options.variant;
+    this.scheduler = options.scheduler;
+    this.onFrame = options.onFrame;
+  }
+
+  get running(): boolean {
+    return this.isRunning;
+  }
+
+  get pendingFrames(): number {
+    return this.handle === null ? 0 : 1;
+  }
+
+  setVariant(variant: BankVariant): void {
+    this.variant = variant;
+  }
+
+  start(): void {
+    if (this.isRunning) return;
+    this.isRunning = true;
+    this.lastTimestamp = null;
+    try {
+      this.schedule();
+    } catch (error) {
+      this.isRunning = false;
+      throw error;
+    }
+  }
+
+  stop(): void {
+    this.isRunning = false;
+    this.lastTimestamp = null;
+    const handle = this.handle;
+    if (handle === null) return;
+    this.handle = null;
+    if (this.scheduler) {
+      this.scheduler.cancelAnimationFrame(handle);
+      return;
+    }
+    const cancel = (globalThis as unknown as Partial<GlobalFrameHooks>).cancelAnimationFrame;
+    if (typeof cancel === 'function') cancel.call(globalThis, handle);
+  }
+
+  frame(timestamp: number): void {
+    this.handle = null;
+    try {
+      const previous = this.lastTimestamp;
+      this.lastTimestamp = timestamp;
+      this.runtime.advance(previous === null ? 0 : timestamp - previous);
+      const sample = this.runtime.sample();
+      const frame = sample ? this.bank.getFrame(sample.actionId, sample.clip.frameIndex, this.variant) : null;
+      this.onFrame?.(sample, frame);
+    } catch (error) {
+      this.isRunning = false;
+      this.lastTimestamp = null;
+      throw error;
+    }
+    if (this.isRunning) this.schedule();
+  }
+
+  private schedule(): void {
+    if (this.handle !== null) return;
+    const callback = (timestamp: number): number => {
+      this.frame(timestamp);
+      return 0;
+    };
+    if (this.scheduler) {
+      this.handle = this.scheduler.requestAnimationFrame(callback);
+      return;
+    }
+    // Default scheduler is resolved per request so module evaluation and construction stay DOM-free.
+    const request = (globalThis as unknown as Partial<GlobalFrameHooks>).requestAnimationFrame;
+    if (typeof request !== 'function') {
+      throw new Error('requestAnimationFrame is unavailable');
+    }
+    this.handle = request.call(globalThis, callback);
+  }
+}
