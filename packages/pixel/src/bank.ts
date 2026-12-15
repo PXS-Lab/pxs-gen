@@ -93,7 +93,7 @@ export function sampleCompiled(character: PixelCharacter, actionId: string, fram
   return frames[frameIndex];
 }
 
-function timelineOf(bundle: CharacterBundle, actionId: string, variant?: BankVariant): ActionTimeline {
+export function timelineOf(bundle: CharacterBundle, actionId: string, variant?: BankVariant): ActionTimeline {
   return resolveActionTimeline(bundle, actionId, variant?.facing);
 }
 
