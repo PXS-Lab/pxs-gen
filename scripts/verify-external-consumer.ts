@@ -75,6 +75,11 @@ try {
 
   // npm pack --json reports paths without the leading package/ directory.
   const filePaths = pack[0].files.map((file) => file.path).sort();
+  const requiredFiles = ['LICENSE', 'README.md', 'package.json'];
+  const missing = requiredFiles.filter((path) => !filePaths.includes(path));
+  if (missing.length > 0 || !filePaths.some((path) => path.startsWith('dist/'))) {
+    fail(`tarball missing required files: ${JSON.stringify(missing)}; got ${JSON.stringify(filePaths)}`);
+  }
   const unexpected = filePaths.filter(
     (path) =>
       path !== 'package.json' &&
@@ -82,10 +87,15 @@ try {
       path !== 'README.md' &&
       !path.startsWith('dist/'),
   );
-  if (unexpected.length > 0 || !filePaths.some((path) => path.startsWith('dist/'))) {
+  if (unexpected.length > 0) {
     fail(`unexpected tarball files: ${JSON.stringify(unexpected)}; got ${JSON.stringify(filePaths)}`);
   }
   const tarList = run('tar', ['-tzf', tarball], workDir).trim().split('\n').sort();
+  const requiredTar = ['package/LICENSE', 'package/README.md', 'package/package.json'];
+  const missingTar = requiredTar.filter((path) => !tarList.includes(path));
+  if (missingTar.length > 0 || !tarList.some((path) => path.startsWith('package/dist/'))) {
+    fail(`tar missing required entries: ${JSON.stringify(missingTar)}; got ${JSON.stringify(tarList)}`);
+  }
   const unexpectedTar = tarList.filter(
     (path) =>
       path !== 'package/package.json' &&
