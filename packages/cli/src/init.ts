@@ -1,26 +1,13 @@
 import { existsSync, statSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
 
-import { CharacterWorkspace } from '@pxs-gen/workspace';
+import { CharacterWorkspace, WorkspaceError, readTemplate } from '@pxs-gen/workspace';
 
 import { CliError, parseArgs, type WorkspaceCommandResult } from './workspace-commands.ts';
 
-const STARTER_PACK = fileURLToPath(new URL('../../../fixtures/starter-humanoid/', import.meta.url));
-
 function usage(message: string): CliError {
-  return new CliError('USAGE', `${message}\nUsage: pxs-gen init <dir> --template starter-humanoid`, null, 1);
-}
-
-async function readStarterPack(): Promise<Record<string, string>> {
-  const files: Record<string, string> = {};
-  for (const path of await readdir(STARTER_PACK, { recursive: true, encoding: 'utf8' })) {
-    const absolute = join(STARTER_PACK, path);
-    if (!statSync(absolute).isFile()) continue;
-    files[path.split(sep).join('/')] = await readFile(absolute, 'utf8');
-  }
-  return files;
+  return new CliError('USAGE', `${message}\nUsage: pxs-gen init <dir> --template <id>`, null, 1);
 }
 
 export async function initWorkspace(args: readonly string[]): Promise<WorkspaceCommandResult> {
@@ -43,8 +30,15 @@ export async function initWorkspace(args: readonly string[]): Promise<WorkspaceC
   const { values } = parseArgs(flags, ['--template']);
   const template = values.get('--template');
   if (template === undefined) throw usage('missing required flag --template');
-  if (template !== 'starter-humanoid') {
-    throw new CliError('TEMPLATE_UNKNOWN', `unknown template "${template}"`, { template });
+
+  let files: Record<string, string>;
+  try {
+    files = await readTemplate(template);
+  } catch (error) {
+    if (error instanceof WorkspaceError && error.code === 'TEMPLATE_UNKNOWN') {
+      throw new CliError('TEMPLATE_UNKNOWN', error.message, error.details);
+    }
+    throw error;
   }
 
   const root = resolve(positional[0]);
@@ -57,7 +51,7 @@ export async function initWorkspace(args: readonly string[]): Promise<WorkspaceC
     }
   }
 
-  const workspace = await CharacterWorkspace.create(root, await readStarterPack(), { checkpointName: 'init' });
+  const workspace = await CharacterWorkspace.create(root, files, { checkpointName: 'init' });
   return {
     result: {
       path: workspace.path,
