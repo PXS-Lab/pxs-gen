@@ -17,7 +17,7 @@ function stringify(value: unknown, inArray: boolean): string | undefined {
     case 'symbol':
       return inArray ? 'null' : undefined;
     case 'bigint':
-      return JSON.stringify(value.toString());
+      return `{"$bigint":${JSON.stringify(value.toString())}}`;
     case 'object': {
       if (Array.isArray(value)) {
         const entries: string[] = [];
