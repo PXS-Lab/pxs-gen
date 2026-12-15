@@ -14,16 +14,16 @@ This page describes the legacy-format migration adapter, original synthetic regr
 - Matter is copied opaquely to `extensions['pxs.matter']`. PXS props return `part: null` and never enter a character bundle.
 - Unsupported layer-group part overrides and non-weapon animation overrides fail closed instead of producing output the legacy oracle would not render.
 
-Tracked fixtures under `packages/migration/fixtures/synthetic/` are original synthetic legacy-format data. Their goldens are regression snapshots, not independent fidelity evidence.
+Tracked fixtures under `packages/migration/fixtures/synthetic/` are four original synthetic recipes (`ember_scout`, `titan_golem`, `sticker_sprite`, `selout_dryad`) plus one synthetic prop (`prop_crate_synthetic.pxs.json`). Their goldens are regression snapshots, not independent fidelity evidence.
 
-The live runner reads a local checkout only when `PIXELALCHEMIST_ROOT` is set. It skips cleanly when absent, refuses a dirty legacy tree, blocks chemistry and `node_modules` resolutions, and writes golden/report output only under gitignored `.mstar/live-parity/`.
+The live runner reads a local checkout only when `PIXELALCHEMIST_ROOT` is set. It skips cleanly when absent, discovers every recipe under `assets/recipes` by default, lets `PXS_LIVE_RECIPES` (comma-separated recipe ids) override that selection, refuses a dirty legacy tree, blocks chemistry and `node_modules` resolutions, and writes golden/report output only under gitignored `.mstar/live-parity/`.
 
 ## Invariants
 
 - No PixelAlchemist asset blob, character-specific grid or copied asset file enters tracked repository content.
 - Live parity is opt-in and read-only toward PixelAlchemist.
 - Product and oracle graphs load zero chemistry modules.
-- Five required recipes plus `prop_barrel` must match decoded RGBA, dimensions, durations and action sets locally.
+- Required five-recipe plus `prop_barrel` parity is a local operator check against a PixelAlchemist checkout; the tracked synthetic fixtures only pin adapter regressions.
 - Matter passthrough is judged by structural/byte equality, not JavaScript object identity.
 - Golden hashes must not be updated to hide a behavioral mismatch.
 
