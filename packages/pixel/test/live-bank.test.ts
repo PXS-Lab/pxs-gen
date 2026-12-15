@@ -217,3 +217,41 @@ test('facing e and w change compileHash and flip pixel columns while {} differs 
   assert.ok(differingPixels > 0, 'facing w mirrors the east pixel columns');
 });
 
+test('LiveCharacterBank owns a frozen clone of its input bundle', () => {
+  const source = structuredClone(SHARED_BUNDLE) as unknown as Record<string, any>;
+  const sourceHash = contentHashOf(source as unknown as CharacterBundle);
+  const bank = new LiveCharacterBank(source as unknown as CharacterBundle, { maxEntries: 2 });
+
+  const expectedFrame = compilePixelCharacter(SHARED_BUNDLE).frames.greet[0];
+  const expectedTimeline = resolveActionTimeline(SHARED_BUNDLE, 'greet');
+  const frameBefore = bank.getFrame('greet', 0);
+  const timelineBefore = bank.getTimeline('greet');
+  assert.equal(bank.contentHash, sourceHash);
+  assert.equal(sha256(frameBefore.rgba), sha256(expectedFrame.rgba));
+
+  // Caller can still mutate its own bundle; the bank snapshot is unaffected.
+  source.palette.slots.armor.baseColor[0] = 7;
+  source.parts.body.name = 'changed';
+  source.actions.greet.durationMs = 999;
+  source.clips.greet.frames[0].durationMs = 1;
+  assert.notEqual(contentHashOf(source as unknown as CharacterBundle), sourceHash);
+  assert.equal(bank.contentHash, sourceHash);
+  assert.deepEqual(bank.getFrame('greet', 0).rgba, frameBefore.rgba);
+  assert.deepEqual(bank.getTimeline('greet'), timelineBefore);
+  assert.deepEqual(bank.getTimeline('greet'), expectedTimeline);
+  assert.equal(bank.stats.hits, 1, 'frame reads keep using the frozen snapshot');
+
+  // setBundle also owns a frozen clone of its input.
+  const next = structuredClone(SHARED_BUNDLE) as unknown as Record<string, any>;
+  const nextHash = contentHashOf(next as unknown as CharacterBundle);
+  bank.setBundle(next as unknown as CharacterBundle);
+  next.parts.body.name = 'changed-again';
+  next.palette.slots.armor.baseColor[0] = 9;
+  next.actions.greet.durationMs = 123;
+  next.clips.greet.frames[0].durationMs = 5;
+  assert.equal(bank.contentHash, nextHash);
+  assert.notEqual(contentHashOf(next as unknown as CharacterBundle), nextHash);
+  assert.deepEqual(bank.getFrame('greet', 0).rgba, frameBefore.rgba);
+  assert.deepEqual(bank.getTimeline('greet'), timelineBefore);
+});
+

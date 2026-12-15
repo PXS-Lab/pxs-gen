@@ -41,9 +41,10 @@ export function resolveActionTimeline(bundle: CharacterBundle, actionId: string,
 
   const events: TimelineEvent[] = [];
   const authored = Array.isArray(action.events) ? action.events : [];
+  const eventUpperMs = Math.min(durationMs, endMs);
   for (let index = 0; index < authored.length; index += 1) {
     const event = authored[index];
-    if (!(event.atMs >= 0 && event.atMs <= durationMs)) continue;
+    if (!(event.atMs >= 0 && event.atMs <= eventUpperMs)) continue;
     const entry: TimelineEvent = { index, eventId: event.id, atMs: event.atMs, type: event.type };
     if (event.payload !== undefined) entry.payload = event.payload;
     events.push(entry);

@@ -316,6 +316,26 @@ test('F6 atMs = 0 and negative raw authored events fire at instance start; later
   assert.ok(tick2[0].ordinal < tick2[1].ordinal && tick2[1].ordinal < tick2[2].ordinal);
 });
 
+test('bounded looping timeline excludes events beyond endMs', () => {
+  const bundle = makeBundle((b) => {
+    b.actions.bounded = {
+      id: 'bounded',
+      priority: 5,
+      loop: true,
+      clipId: 'once',
+      durationMs: 1000,
+      maxDurationMs: 150,
+      events: [
+        { id: 'inside', atMs: 100, type: 'inside' },
+        { id: 'beyond', atMs: 200, type: 'beyond' },
+      ],
+    };
+  });
+  const timeline = resolveActionTimeline(bundle, 'bounded');
+  assert.equal(timeline.endMs, 150);
+  assert.deepEqual(timeline.events.map((event) => event.eventId), ['inside']);
+});
+
 test('F6 looping action bounded by maxDurationMs never emits authored events beyond endMs', () => {
   const rt = createRuntime(makeBundle((b) => {
     b.actions.bounded = {
