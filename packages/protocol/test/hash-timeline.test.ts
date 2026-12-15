@@ -69,11 +69,26 @@ test('canonicalStringify sorts keys at every record level and normalizes values'
   assert.equal(canonicalStringify({ z: [{ b: 2, a: 1 }], a: { y: true, x: null } }), '{"a":{"x":null,"y":true},"z":[{"a":1,"b":2}]}');
 });
 
+test('canonicalStringify tags BigInt values so they cannot collide with strings', () => {
+  assert.equal(canonicalStringify(5n), '{"$bigint":"5"}');
+  assert.equal(canonicalStringify({ amount: 5n }), '{"amount":{"$bigint":"5"}}');
+  assert.equal(canonicalStringify([5n, -2n]), '[{"$bigint":"5"},{"$bigint":"-2"}]');
+  assert.notEqual(canonicalStringify(5n), canonicalStringify('5'));
+  assert.notEqual(canonicalHash(5n), canonicalHash('5'));
+  assert.equal(canonicalStringify(5n), canonicalStringify(5n));
+  assert.equal(canonicalHash(5n), canonicalHash(5n));
+  // Existing string and number behavior is unchanged.
+  assert.equal(canonicalStringify('5'), '"5"');
+  assert.equal(canonicalStringify(5), '5');
+  assert.equal(canonicalStringify({ $bigint: '5' }), '{"$bigint":"5"}');
+});
+
 test('canonicalHash matches pinned known vectors', () => {
   assert.equal(canonicalHash('hello'), 'df47ee8bcc9094f0');
   assert.equal(canonicalHash({ b: 1, a: [2, undefined, () => 1, NaN], c: { d: -0, e: undefined } }), '6c2021952e03f9c8');
   assert.equal(canonicalHash({ z: [{ b: 2, a: 1 }], a: { y: true, x: null } }), '83f7ebcca58bacf6');
   assert.equal(canonicalHash({ 'é': 1, z: 2, a: 3 }), '1c03b231a3e044f6');
+  assert.equal(canonicalHash(5n), '8a965ed756774cfa');
 });
 
 test('canonicalHash is equal under key reordering at every record level', () => {
