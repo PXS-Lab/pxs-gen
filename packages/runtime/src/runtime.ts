@@ -47,6 +47,60 @@ interface QueuedIntent {
 
 type Rejected = { intent: Intent; reason: 'INTERRUPT_DENIED' };
 
+const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+function invalidActionConfig(bundle: CharacterBundle): string | null {
+  for (const [actionId, action] of Object.entries(bundle.actions)) {
+    const base = `actions.${actionId}`;
+    if (!isFiniteNumber(action.priority)) return `${base}.priority must be a finite number`;
+    if (typeof action.loop !== 'boolean') return `${base}.loop must be a boolean`;
+    for (const field of ['durationMs', 'maxDurationMs'] as const) {
+      const value: unknown = action[field];
+      if (value !== undefined && (!isFiniteNumber(value) || value < 0)) {
+        return `${base}.${field} must be a non-negative finite number`;
+      }
+    }
+    if (action.events !== undefined) {
+      if (!Array.isArray(action.events)) return `${base}.events must be an array`;
+      for (const [index, event] of action.events.entries()) {
+        if (typeof event !== 'object' || event === null || !isFiniteNumber(event.atMs)) {
+          return `${base}.events.${index}.atMs must be a finite number`;
+        }
+      }
+    }
+    if (action.combo !== undefined) {
+      const combo: unknown = action.combo;
+      if (typeof combo !== 'object' || combo === null) return `${base}.combo must be an object`;
+      const record = combo as Record<string, unknown>;
+      for (const field of ['windowStartMs', 'windowEndMs'] as const) {
+        if (!isFiniteNumber(record[field]) || (record[field] as number) < 0) {
+          return `${base}.combo.${field} must be a non-negative finite number`;
+        }
+      }
+      if (!Array.isArray(record.branches)) return `${base}.combo.branches must be an array`;
+      for (const [index, branch] of record.branches.entries()) {
+        const branchRecord =
+          typeof branch === 'object' && branch !== null ? (branch as Record<string, unknown>) : undefined;
+        if (
+          !branchRecord ||
+          typeof branchRecord.inputTag !== 'string' ||
+          typeof branchRecord.nextActionId !== 'string'
+        ) {
+          return `${base}.combo.branches.${index} must have string inputTag and nextActionId`;
+        }
+      }
+    }
+    const interruptibleBy: unknown = action.interruptibleBy;
+    if (typeof interruptibleBy === 'object' && interruptibleBy !== null) {
+      const afterMs = (interruptibleBy as Record<string, unknown>).afterMs;
+      if (afterMs !== undefined && (!isFiniteNumber(afterMs) || afterMs < 0)) {
+        return `${base}.interruptibleBy.afterMs must be a non-negative finite number`;
+      }
+    }
+  }
+  return null;
+}
+
 export class Runtime {
   private readonly bundle: CharacterBundle;
   private readonly fixedDtMs: number;
@@ -72,6 +126,8 @@ export class Runtime {
       const first = validation.issues.find((issue) => issue.severity === 'error');
       throw new RuntimeError('BUNDLE_INVALID', first ? `${first.code} at ${first.path}: ${first.message}` : 'bundle is invalid');
     }
+    const invalid = invalidActionConfig(options.bundle);
+    if (invalid) throw new RuntimeError('BUNDLE_INVALID', invalid);
     assertRouteAcyclic(options.bundle);
     this.bundle = options.bundle;
     this.clock = createFixedStepClock(options.fixedDtMs, options.maxSubsteps ?? 8);
@@ -262,11 +318,13 @@ export class Runtime {
     const lastEventOrdinal = this.log.lastOrdinal;
     const rngState = this.rng.state;
     const pendingIntents = this.queue.length;
+    const timeline = this.current ? this.current.timeline : null;
     const stateHash = canonicalHash({
       tick: this.tick,
       simTimeMs: this.tick * this.fixedDtMs,
       lastEventOrdinal,
       action,
+      timeline,
       equipment,
       facing: this.facingDirection,
       rngState,
@@ -368,10 +426,6 @@ export class Runtime {
     const actionId = resolved.actionId;
     const cur = this.current;
     const same = cur !== null && cur.timeline.actionId === actionId;
-    if (same && intent.restart !== true) return;
-    const nextSpec = this.actionSpec(actionId);
-    if (!nextSpec) return;
-
     if (cur && cur.phase === 'active') {
       const target = comboTarget(this.actionSpec(cur.timeline.actionId), cur.elapsedMs, intent.inputTag);
       if (target !== null) {
@@ -382,6 +436,9 @@ export class Runtime {
         }
       }
     }
+    if (same && intent.restart !== true) return;
+    const nextSpec = this.actionSpec(actionId);
+    if (!nextSpec) return;
 
     const curSpec = cur ? this.actionSpec(cur.timeline.actionId) : undefined;
     if (cur && !curSpec) return;
