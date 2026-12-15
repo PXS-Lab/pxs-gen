@@ -254,6 +254,14 @@ test('pxs_import_png concept mode supports adaptive default, palette option and 
   assert.equal(palette.revision, 3);
   assert.equal(palette.result.report.colorMode, 'palette');
 
+  for (const extra of [{ targetSize: 128 }, { allowedSlots: ['head', 'torso'] }, { colorMode: 'palette' }, { craft: false }]) {
+    const refused = await call('pxs_import_png', { workspace: root, partId: 'body', file: pngPath, ...extra });
+    assert.equal(refused.isError, true, JSON.stringify(extra));
+    const refusedPayload = JSON.parse((refused.content as Array<{ text: string }>)[0].text) as { code: string };
+    assert.equal(refusedPayload.code, 'INPUT_INVALID', JSON.stringify(extra));
+  }
+  assert.equal((await CharacterWorkspace.open(root)).revision, 3);
+
   const before = (await CharacterWorkspace.open(root)).readBundle();
   const faceGuard = await call('pxs_import_png', {
     workspace: root, partId: 'body', file: pngPath, mode: 'concept', targetSize: 128, faceGuard: 'semantic',

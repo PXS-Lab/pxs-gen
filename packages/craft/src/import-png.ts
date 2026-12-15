@@ -653,27 +653,6 @@ function normalizePixelCraftInternal(
   let spurRemoved = 0;
   let lCornerFilled = 0;
 
-  const removeSpurs = (): boolean => {
-    if (options.spurPolicy !== 'remove') return false;
-    let any = false;
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        if (!opaque(x, y) || neighborCount(x, y) !== 1) continue;
-        let nx = x;
-        let ny = y;
-        if (opaque(x - 1, y)) nx = x - 1;
-        else if (opaque(x + 1, y)) nx = x + 1;
-        else if (opaque(x, y - 1)) ny = y - 1;
-        else if (opaque(x, y + 1)) ny = y + 1;
-        if (neighborCount(nx, ny) < 3) continue;
-        cells[y * width + x] = '.';
-        spurRemoved += 1;
-        any = true;
-      }
-    }
-    return any;
-  };
-
   const symbolLab = (char: string): Lab => {
     const symbol = symbols[char];
     if (!symbol) return [50, 0, 0];
@@ -693,6 +672,72 @@ function normalizePixelCraftInternal(
       default:
         return [50, 0, 0];
     }
+  };
+  const labCache = new Map<string, Lab>();
+  const labOf = (char: string): Lab => {
+    let lab = labCache.get(char);
+    if (!lab) {
+      lab = symbolLab(char);
+      labCache.set(char, lab);
+    }
+    return lab;
+  };
+  const symbolFor = (char: string): Pxs2DSymbolDef | undefined => symbols[char];
+  const isMaterial = (char: string): boolean => {
+    if (!isOpaqueChar(char)) return false;
+    const symbol = symbolFor(char);
+    return symbol !== undefined && symbol.kind !== 'ink' && symbol.shade !== 0 && symbol.slot !== undefined;
+  };
+  const materialOf = (char: string): string => symbolFor(char)?.slot ?? char;
+
+  let headMinX = width;
+  let headMinY = height;
+  let headMaxX = -1;
+  let headMaxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const char = cells[y * width + x];
+      if (isMaterial(char) && materialOf(char) === 'head') {
+        if (x < headMinX) headMinX = x;
+        if (y < headMinY) headMinY = y;
+        if (x > headMaxX) headMaxX = x;
+        if (y > headMaxY) headMaxY = y;
+      }
+    }
+  }
+  let headBounds = { x0: 0, y0: 0, x1: width, y1: Math.max(1, Math.floor(height / 4)) };
+  if (headMaxX >= 0) headBounds = { x0: headMinX, y0: headMinY, x1: headMaxX + 1, y1: headMaxY + 1 };
+
+  const isProtectedOrphan = (x: number, y: number, char: string, neighbourChar: string): boolean => {
+    if (!isMaterial(char)) return false;
+    if (isMaterial(neighbourChar) && materialOf(neighbourChar) === materialOf(char)) return false;
+    const symbol = symbolFor(char) as Pxs2DSymbolDef;
+    const inHead = x >= headBounds.x0 && x < headBounds.x1 && y >= headBounds.y0 && y < headBounds.y1;
+    return deltaE76(labOf(char), labOf(neighbourChar)) > 25
+      || symbol.slot === 'vfx'
+      || ((symbol.shade === 4 || symbol.shade === 5) && inHead);
+  };
+
+  const removeSpurs = (): boolean => {
+    if (options.spurPolicy !== 'remove') return false;
+    let any = false;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (!opaque(x, y) || neighborCount(x, y) !== 1) continue;
+        let nx = x;
+        let ny = y;
+        if (opaque(x - 1, y)) nx = x - 1;
+        else if (opaque(x + 1, y)) nx = x + 1;
+        else if (opaque(x, y - 1)) ny = y - 1;
+        else if (opaque(x, y + 1)) ny = y + 1;
+        if (neighborCount(nx, ny) < 3) continue;
+        if (isProtectedOrphan(x, y, cells[y * width + x], cells[ny * width + nx])) continue;
+        cells[y * width + x] = '.';
+        spurRemoved += 1;
+        any = true;
+      }
+    }
+    return any;
   };
 
   const fillLCorners = (): number => {
@@ -768,41 +813,6 @@ function normalizePixelCraftInternal(
 
   {
     const snapshot = cells.slice();
-    const labCache = new Map<string, Lab>();
-    const labOf = (char: string): Lab => {
-      let lab = labCache.get(char);
-      if (!lab) {
-        lab = symbolLab(char);
-        labCache.set(char, lab);
-      }
-      return lab;
-    };
-    const symbolFor = (char: string): Pxs2DSymbolDef | undefined => symbols[char];
-    const isMaterial = (char: string): boolean => {
-      if (!isOpaqueChar(char)) return false;
-      const symbol = symbolFor(char);
-      return symbol !== undefined && symbol.kind !== 'ink' && symbol.shade !== 0 && symbol.slot !== undefined;
-    };
-    const materialOf = (char: string): string => symbolFor(char)?.slot ?? char;
-
-    let headBounds = { x0: 0, y0: 0, x1: width, y1: Math.max(1, Math.floor(height / 4)) };
-    let headMinX = width;
-    let headMinY = height;
-    let headMaxX = -1;
-    let headMaxY = -1;
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const char = snapshot[y * width + x];
-        if (isMaterial(char) && materialOf(char) === 'head') {
-          if (x < headMinX) headMinX = x;
-          if (y < headMinY) headMinY = y;
-          if (x > headMaxX) headMaxX = x;
-          if (y > headMaxY) headMaxY = y;
-        }
-      }
-    }
-    if (headMaxX >= 0) headBounds = { x0: headMinX, y0: headMinY, x1: headMaxX + 1, y1: headMaxY + 1 };
-
     const finite = [
       [0, -1],
       [0, 1],

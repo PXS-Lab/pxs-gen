@@ -292,6 +292,24 @@ test('normalizePixelCraft removes spurs, fills L-corners and refuses unstable gr
   assert.ok(resolved.lCornerFilled > 0);
 });
 
+test('spur removal skips a protected 1-px catchlight with one opaque neighbour', () => {
+  const symbols: Record<string, Pxs2DSymbolDef> = {
+    a: { kind: 'color', slot: 'torso', shade: 2, rgba: [100, 100, 100, 255] },
+    b: { kind: 'color', slot: 'eye', shade: 4, rgba: [240, 240, 240, 255] },
+  };
+  const grid = [
+    '.....',
+    '.aaa.',
+    '.aaa.',
+    '.aaa.',
+    '..b..',
+  ];
+  const result = normalizePixelCraft(grid, symbols, { spurPolicy: 'remove', smoothOrphanColorPixels: true });
+  assert.equal(result.spurRemoved, 0);
+  assert.equal(result.grid[4][2], 'b');
+  assert.equal(result.orphanProtected, 1);
+});
+
 test('protected orphan rules protect eyes/vfx/highlights and smooth low-contrast orphans', () => {
   const symbols: Record<string, Pxs2DSymbolDef> = {
     a: { kind: 'color', slot: 'torso', shade: 2, rgba: [100, 100, 100, 255] },

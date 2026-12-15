@@ -291,7 +291,10 @@ export async function callTool(name: string, rawArguments: unknown): Promise<unk
       const rawColorMode = args.colorMode === undefined ? undefined : text(args, 'colorMode');
       const craft = optionalBoolean(args, 'craft');
       const conceptOnly = targetSize !== undefined || allowedSlots !== undefined || rawColorMode !== undefined || craft !== undefined;
-      const concept: ConceptImportOptions | undefined = rawMode === 'concept' || conceptOnly
+      if (rawMode !== 'concept' && conceptOnly) {
+        throw new ToolError('INPUT_INVALID', 'concept fields require mode "concept"');
+      }
+      const concept: ConceptImportOptions | undefined = rawMode === 'concept'
         ? {
           targetSize: targetSize as CraftTier,
           allowedSlots,
