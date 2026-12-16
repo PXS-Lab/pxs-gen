@@ -564,7 +564,7 @@ async function start() {
   const initial = await loadState();
   store.apply(pushOf(initial));
   await reloadQueue;
-  void poll().catch((error: unknown) => showError(error));
+  void poll().catch((error) => showError(error));
 }
 
-start().catch((error: unknown) => showError(error));
+start().catch((error) => showError(error));
