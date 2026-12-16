@@ -1053,8 +1053,7 @@ export function exportBundleAseprite(
   // Palette: every slot ramp shade, the ink entry, then adaptive explicit-rgba symbols.
   const paletteEntries: AsepritePaletteEntry[] = [];
   const shippedSlots = new Set<string>();
-  for (const slot of slots) shippedSlots.add(bundle.palette.slots[slot] ? slot : slot);
-  for (const key of Object.keys(bundle.palette.slots).sort()) shippedSlots.add(key);
+  for (const key of Object.keys(bundle.palette.slots)) shippedSlots.add(key);
   for (const slot of [...shippedSlots].sort()) {
     const equippedId = bundle.equipment[slot];
     const part = equippedId !== undefined ? bundle.parts[equippedId] : undefined;
@@ -1448,7 +1447,7 @@ export function importAsepriteParts(
       fail('ASEPRITE_MAPPING', `tag "${tag.name}" has malformed pxs.events metadata`);
     }
     const partial: Partial<ActionSpec> = { id: actionId };
-    if (Array.isArray(eventsValue)) partial.events = structuredClone(eventsValue) as ActionEvent[];
+    if (Array.isArray(eventsValue) && eventsValue.length > 0) partial.events = structuredClone(eventsValue) as ActionEvent[];
     actions.push(partial);
 
     for (let k = 0; k < count; k += 1) {
