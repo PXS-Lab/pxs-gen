@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 import test from 'node:test';
 
-import type { RGBA, Pxs2DRepresentation } from '@pxs-gen/protocol';
-import { compilePixelCharacter } from '@pxs-gen/pixel';
+import type { RGBA } from '@pxs-gen/protocol';
 import { CharacterWorkspace, decodeGridFromPng, decodePng, encodePng, WorkspaceError } from '../src/index.ts';
-import { conceptBundle, makeWorkspace, syntheticConceptPng } from './fixtures.ts';
+import { makeWorkspace } from './fixtures.ts';
 
 const SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -86,19 +85,43 @@ test('RGBA encode/decode and grid import round-trip a synthetic image', () => {
   );
 });
 
-test('import_png replaces the base grid through the workspace mutation gate', async (t) => {
+test('import_png maps exact palette colors into v2 ramp symbols through the mutation gate', async (t) => {
   const { root } = await makeWorkspace(t);
   const workspace = await CharacterWorkspace.open(root);
   const png = encodePng(2, 1, new Uint8Array([
     128, 128, 128, 255,
-    200, 150, 130, 255,
+    0, 0, 0, 0,
   ]));
-  const result = await workspace.importPng('torso', png);
+  const result = await workspace.importPng('helmet', png);
   assert.equal(result.dryRun, false);
   assert.equal(result.revision, 2);
-  assert.deepEqual(result.result.grid, ['As']);
-  const representation = workspace.readBundle().parts.torso.representations['pxs-2d'] as { grid: string[] };
-  assert.deepEqual(representation.grid, ['As']);
+  assert.equal('warnings' in result, false);
+  assert.deepEqual(result.result, { width: 2, height: 1, grid: ['1.'] });
+  assert.deepEqual(workspace.readBundle().parts.helmet?.raster.default.grid, ['1.']);
+});
+
+test('import_png rejects invalid PNG bytes and unmapped colors without mutation', async (t) => {
+  const { root } = await makeWorkspace(t);
+  const workspace = await CharacterWorkspace.open(root);
+  const before = workspace.readBundle();
+  await assert.rejects(
+    () => workspace.importPng('helmet', encodePng(1, 1, new Uint8Array([9, 8, 7, 255]))),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'IMPORT_INPUT_INVALID',
+  );
+  await assert.rejects(
+    () => workspace.importPng('helmet', encodePng(1, 1, new Uint8Array([1, 2, 3, 4]))),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'IMPORT_INPUT_INVALID',
+  );
+  await assert.rejects(
+    () => workspace.importPng('helmet', new Uint8Array([1, 2])),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'PNG_INVALID',
+  );
+  await assert.rejects(
+    () => workspace.upsertPart({ id: 'chest', slot: 'chest', raster: { default: { grid: ['1'], anchor: [0, 0] } } }, { expectedRevision: 9 }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'STALE_REVISION',
+  );
+  assert.equal(workspace.revision, 1);
+  assert.deepEqual(workspace.readBundle(), before);
 });
 for (let filter = 0; filter <= 5; filter += 1) {
   test(`PNG decoder accepts scanline filter ${filter}`, () => {
@@ -143,127 +166,6 @@ test('PNG decoder refuses interlace, palette, oversize dimensions, bad CRC and u
       return true;
     },
   );
-});
-
-test('import_png concept mode defaults to adaptive and imports every tier', async (t) => {
-  const png = syntheticConceptPng();
-  for (const tier of [48, 72, 128, 256] as const) {
-    const { root } = await makeWorkspace(t, conceptBundle(tier));
-    const workspace = await CharacterWorkspace.open(root);
-    const result = await workspace.importPng('body', png, { mode: 'concept', concept: { targetSize: tier } });
-    assert.equal(result.dryRun, false);
-    assert.equal(result.revision, 2);
-    assert.equal(result.result.width, tier);
-    assert.equal(result.result.height, tier);
-    assert.equal(result.result.grid.length, tier);
-    for (const row of result.result.grid) assert.equal(row.length, tier);
-    assert.equal(result.result.report.colorMode, 'adaptive');
-    assert.ok(Object.keys(result.result.symbols).length > 0);
-    const payload = workspace.readBundle().parts.body.representations['pxs-2d'] as Pxs2DRepresentation;
-    assert.deepEqual(payload.grid, result.result.grid);
-    assert.deepEqual(payload.symbols, result.result.symbols);
-  }
-});
-
-test('import_png concept mode honours colorMode palette and allowedSlots', async (t) => {
-  const png = syntheticConceptPng();
-  const { root } = await makeWorkspace(t, conceptBundle(128));
-  const workspace = await CharacterWorkspace.open(root);
-  const result = await workspace.importPng('body', png, {
-    mode: 'concept',
-    concept: { targetSize: 128, colorMode: 'palette', allowedSlots: ['torso', 'skin'] },
-  });
-  assert.equal(result.result.report.colorMode, 'palette');
-  assert.ok(Object.values(result.result.symbols).every((symbol) => symbol.rgba === undefined));
-  assert.ok(Object.values(result.result.symbols).every((symbol) => ['torso', 'skin'].includes(symbol.slot ?? '')));
-
-  const allowed = await workspace.importPng('body', png, {
-    mode: 'concept',
-    concept: { targetSize: 48, colorMode: 'palette', allowedSlots: ['torso', 'skin'], craft: false },
-  });
-  assert.equal(allowed.result.report.colorMode, 'palette');
-});
-
-test('import_png concept mode rejects shape conflicts, unknown slots and empty images without mutation', async (t) => {
-  const { root } = await makeWorkspace(t, conceptBundle(48));
-  const workspace = await CharacterWorkspace.open(root);
-  const before = workspace.readBundle();
-  const png = syntheticConceptPng();
-  for (const options of [
-    { symbols: { A: [1, 2, 3, 255] as RGBA }, concept: { targetSize: 48 as const } },
-    { mode: 'concept' as const },
-    { mode: 'concept' as const, concept: { targetSize: 48 as const, faceGuard: 'semantic' } as never },
-    { mode: 'concept' as const, concept: { targetSize: 48 as const, mystery: true } as never },
-    { mode: 'concept' as const, concept: { targetSize: 48 as const, colorMode: 'neon' } as never },
-  ]) {
-    await assert.rejects(
-      () => workspace.importPng('body', png, options),
-      (error: unknown) => error instanceof WorkspaceError && error.code === 'PATCH_SHAPE',
-    );
-  }
-  await assert.rejects(
-    () => workspace.importPng('body', png, { mode: 'concept', concept: { targetSize: 48, allowedSlots: ['nope'] } }),
-    (error: unknown) => error instanceof WorkspaceError && error.code === 'IMPORT_SLOT_UNKNOWN',
-  );
-  await assert.rejects(
-    () => workspace.importPng('body', png, { symbols: { A: [1, 2, 3, 255] }, concept: { targetSize: 48 } }),
-    (error: unknown) => error instanceof WorkspaceError && error.code === 'PATCH_SHAPE',
-  );
-  await assert.rejects(
-    () => workspace.importPng('body', png, { mode: 'concept', concept: { targetSize: 64 as never } }),
-    (error: unknown) => error instanceof WorkspaceError && error.code === 'IMPORT_INPUT_INVALID',
-  );
-  await assert.rejects(
-    () => workspace.importPng('body', encodePng(8, 8, new Uint8Array(8 * 8 * 4)), { mode: 'concept', concept: { targetSize: 48 } }),
-    (error: unknown) => error instanceof WorkspaceError && error.code === 'IMPORT_EMPTY',
-  );
-  assert.equal(workspace.revision, 1);
-  assert.deepEqual(workspace.readBundle(), before);
-});
-
-test('import_png concept craft failure throws CRAFT_GATE_FAILED with zero mutation', async (t) => {
-  const { root } = await makeWorkspace(t, conceptBundle(48));
-  const workspace = await CharacterWorkspace.open(root);
-  const before = workspace.readBundle();
-  await assert.rejects(
-    () => workspace.importPng('body', syntheticConceptPng(), {
-      mode: 'concept', concept: { targetSize: 48, colorMode: 'palette' },
-    }),
-    (error: unknown) => {
-      assert.ok(error instanceof WorkspaceError);
-      assert.equal(error.code, 'CRAFT_GATE_FAILED');
-      const details = error.details as { audit?: { passed?: boolean } };
-      assert.equal(details.audit?.passed, false);
-      return true;
-    },
-  );
-  assert.equal(workspace.revision, 1);
-  assert.deepEqual(workspace.readBundle(), before);
-});
-
-test('palette concept import supports runtime recoloring and equipment swaps', async (t) => {
-  const { root } = await makeWorkspace(t, conceptBundle(128));
-  const workspace = await CharacterWorkspace.open(root);
-  await workspace.importPng('body', syntheticConceptPng(), {
-    mode: 'concept', concept: { targetSize: 128, colorMode: 'palette' },
-  });
-  const bundle = workspace.readBundle();
-  const original = compilePixelCharacter(bundle).frames.idle[0].rgba;
-  const recoloredBundle = structuredClone(bundle);
-  recoloredBundle.palette.slots.torso.baseColor = [20, 220, 90, 255];
-  const recolored = compilePixelCharacter(recoloredBundle).frames.idle[0].rgba;
-  assert.notDeepEqual([...recolored], [...original]);
-
-  const swappedBundle = structuredClone(bundle);
-  const alt = structuredClone(swappedBundle.parts.body);
-  alt.id = 'alt';
-  alt.name = 'alt';
-  const altPayload = alt.representations['pxs-2d'] as Pxs2DRepresentation;
-  altPayload.symbols = Object.fromEntries(Object.entries(altPayload.symbols ?? {}).map(([symbol, def]) => [symbol, { ...def, rgba: [1, 2, 3, 255] as RGBA }]));
-  swappedBundle.parts.alt = alt;
-  swappedBundle.equipment.body = 'alt';
-  const swapped = compilePixelCharacter(swappedBundle).frames.idle[0].rgba;
-  assert.notDeepEqual([...swapped], [...original]);
 });
 
 test('PNG decoder keeps the 256 default ceiling and accepts maxDimension 4096', () => {
