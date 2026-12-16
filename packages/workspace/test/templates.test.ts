@@ -28,7 +28,7 @@ test('resolveTemplate returns the registry entry and refuses unknown ids with TE
   const starter = resolveTemplate('starter-humanoid');
   assert.equal(starter.title, 'Starter humanoid');
   assert.equal(starter.path, '../../../fixtures/starter-humanoid/');
-  for (const id of ['unknown', '', 'pro-vanguard-48', 'pro-vanguard-256']) {
+  for (const id of ['unknown', '', 'legacy-template-48', 'legacy-template-256']) {
     assert.throws(
       () => resolveTemplate(id),
       (error: unknown) => error instanceof WorkspaceError

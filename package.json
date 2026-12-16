@@ -62,8 +62,7 @@
     "release:publish": "node scripts/publish-release.ts",
     "release:bootstrap": "node scripts/publish-release.ts --bootstrap",
     "test:examples": "npm run build && npm --prefix examples/react test && npm --prefix examples/vue test && npm --prefix examples/react run typecheck && npm --prefix examples/vue run typecheck",
-    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json",
-    "freeze-report": "npm run freeze-report --workspace @pxs-gen/voxel-fixture"
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

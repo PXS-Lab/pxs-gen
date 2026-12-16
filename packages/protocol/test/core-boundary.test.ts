@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const SRC_DIR = fileURLToPath(new URL('../src/', import.meta.url));
-const VOXEL_SRC_DIR = fileURLToPath(new URL('../../voxel-fixture/src/', import.meta.url));
 const DOM_OR_CANVAS_GLOBALS = new Set([
   'window', 'document', 'navigator', 'self', 'HTMLElement', 'HTMLCanvasElement',
   'HTMLImageElement', 'Image', 'ImageData', 'OffscreenCanvas',
@@ -58,11 +57,9 @@ function identifiers(source: ts.SourceFile): string[] {
   return names;
 }
 
-test('core and voxel source import no Pixel, DOM, canvas or @pixel-engine module', () => {
-  assert.ok(existsSync(VOXEL_SRC_DIR), 'packages/voxel-fixture/src exists');
-  const files = [...sourceFilesUnder(SRC_DIR), ...sourceFilesUnder(VOXEL_SRC_DIR)];
-  const voxelFiles = files.filter((file) => file.startsWith(VOXEL_SRC_DIR));
-  assert.ok(voxelFiles.length > 0, 'packages/voxel-fixture/src has source files');
+test('core source imports no Pixel, DOM, canvas or @pixel-engine module', () => {
+  const files = sourceFilesUnder(SRC_DIR);
+  assert.ok(files.length > 0, 'packages/protocol/src has source files');
   for (const file of files) {
     const source = parseSource(file);
     for (const specifier of moduleSpecifiers(source)) {

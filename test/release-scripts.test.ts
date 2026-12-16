@@ -123,7 +123,7 @@ test('publish-release --dry-run runs cleanly when built packages exist', () => {
   assert.equal(output.dryRun, true);
   assert.deepEqual(
     output.results.map((entry) => entry.name),
-    ['pxs-gen', '@pxs-gen/cli', '@pxs-gen/mcp', '@pxs-gen/voxel', '@pxs-gen/render-pixi', '@pxs-gen/matter'],
+    ['pxs-gen', '@pxs-gen/cli', '@pxs-gen/mcp'],
   );
 });
 
@@ -155,14 +155,14 @@ test('publish-release --only rejects unknown selectors and selects exact valid s
 
   const validSubset = spawnSync(
     process.execPath,
-    ['scripts/publish-release.ts', '--only', 'cli,@pxs-gen/matter', '--dry-run'],
+    ['scripts/publish-release.ts', '--only', 'cli,@pxs-gen/mcp', '--dry-run'],
     { cwd: REPO_ROOT, encoding: 'utf8', env },
   );
   assert.equal(validSubset.status, 0, validSubset.stderr || validSubset.stdout);
   const output = JSON.parse(validSubset.stdout) as { results: Array<{ name: string }> };
   assert.deepEqual(
     output.results.map((entry) => entry.name),
-    ['@pxs-gen/cli', '@pxs-gen/matter'],
+    ['@pxs-gen/cli', '@pxs-gen/mcp'],
   );
 });
 

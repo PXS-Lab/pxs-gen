@@ -1,5 +1,5 @@
 /**
- * Stages publishable companion packages (cli, mcp, voxel, render-pixi, matter)
+ * Stages publishable companion packages (cli, mcp)
  * under dist-packages/<id>/ (or PXS_GEN_PACKAGES_DIR) with compiled ESM, .d.ts
  * declarations, rewritten module specifiers, bundled internal assets/templates,
  * and lockstep package manifests linked to the root pxs-gen version.
@@ -75,9 +75,9 @@ interface CompanionBuildSpec {
 const COMPANION_SPECS: readonly CompanionBuildSpec[] = [
   {
     id: 'cli',
-    sourceTrees: ['craft', 'bakery', 'workspace', 'viewer', 'cli'],
+    sourceTrees: ['workspace', 'viewer', 'cli'],
     rootDir: join(REPO_ROOT, 'packages'),
-    bundledPackages: new Set(['craft', 'bakery', 'workspace', 'viewer', 'cli']),
+    bundledPackages: new Set(['workspace', 'viewer', 'cli']),
     bin: { 'pxs-gen': './dist/cli/src/bin.js' },
     exportsTarget: './dist/cli/src/index',
     files: ['dist', 'templates'],
@@ -85,17 +85,17 @@ const COMPANION_SPECS: readonly CompanionBuildSpec[] = [
     copyTemplates: true,
     readmeBody: () => `# @pxs-gen/cli
 
-Command-line studio, craft auditor, live browser previewer, and bundle builder for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
+Command-line studio, live browser previewer, and bundle builder for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
 
 ## Quick Start
 
 \`\`\`bash
 # Run directly with npx
-npx -y @pxs-gen/cli init ./my-hero --template pro-vanguard-128
+npx -y @pxs-gen/cli init ./my-hero --template starter-humanoid
 
 # Or install globally
 npm install -g @pxs-gen/cli
-pxs-gen validate ./my-hero --strict --craft
+pxs-gen validate ./my-hero --strict
 pxs-gen simulate ./my-hero --ticks 120 --seed 42 --strict
 pxs-gen preview ./my-hero
 pxs-gen build ./my-hero --out ./dist/my-hero
@@ -106,15 +106,15 @@ See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for f
   },
   {
     id: 'mcp',
-    sourceTrees: ['craft', 'bakery', 'workspace', 'mcp'],
+    sourceTrees: ['workspace', 'mcp'],
     rootDir: join(REPO_ROOT, 'packages'),
-    bundledPackages: new Set(['craft', 'bakery', 'workspace', 'mcp']),
+    bundledPackages: new Set(['workspace', 'mcp']),
     bin: { 'pxs-gen-mcp': './dist/mcp/src/bin.js' },
     exportsTarget: './dist/mcp/src/index',
     files: ['dist'],
     readmeBody: () => `# @pxs-gen/mcp
 
-Model Context Protocol (MCP) stdio server exposing 18 character authoring, validation, simulation, preview rendering, and build tools for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
+Model Context Protocol (MCP) stdio server exposing seven character authoring, validation, preview rendering, and build tools for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
 
 ## Configure in an MCP Client
 
@@ -130,87 +130,6 @@ Model Context Protocol (MCP) stdio server exposing 18 character authoring, valid
 \`\`\`
 
 Or install globally and run \`pxs-gen-mcp\`. See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for the complete tool reference.
-`,
-  },
-  {
-    id: 'voxel',
-    sourceTrees: ['voxel'],
-    rootDir: join(REPO_ROOT, 'packages', 'voxel', 'src'),
-    bundledPackages: new Set(),
-    exportsTarget: './dist/index',
-    files: ['dist'],
-    peerDependencies: { three: '>=0.170.0' },
-    readmeBody: () => `# @pxs-gen/voxel
-
-MagicaVoxel \`.vox\` parser, character voxel importer, and Three.js scene adapter for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
-
-## Install
-
-\`\`\`bash
-npm install pxs-gen @pxs-gen/voxel three
-\`\`\`
-
-## Usage
-
-\`\`\`ts
-import { importVoxAsPart, createVoxelScene } from '@pxs-gen/voxel';
-\`\`\`
-
-See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for full API details.
-`,
-  },
-  {
-    id: 'render-pixi',
-    sourceTrees: ['render-pixi'],
-    rootDir: join(REPO_ROOT, 'packages', 'render-pixi', 'src'),
-    bundledPackages: new Set(),
-    exportsTarget: './dist/index',
-    files: ['dist'],
-    peerDependencies: { 'pixi.js': '^8.0.0' },
-    peerDependenciesMeta: { 'pixi.js': { optional: true } },
-    readmeBody: () => `# @pxs-gen/render-pixi
-
-PixiJS v8 character renderer adapter for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
-
-## Install
-
-\`\`\`bash
-npm install pxs-gen @pxs-gen/render-pixi pixi.js
-\`\`\`
-
-## Usage
-
-\`\`\`ts
-import { createPixiCanvasSurface, mountPixiCharacter } from '@pxs-gen/render-pixi';
-\`\`\`
-
-See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for full API details.
-`,
-  },
-  {
-    id: 'matter',
-    sourceTrees: ['matter'],
-    rootDir: join(REPO_ROOT, 'packages', 'matter', 'src'),
-    bundledPackages: new Set(),
-    exportsTarget: './dist/index',
-    files: ['dist'],
-    readmeBody: () => `# @pxs-gen/matter
-
-Optional \`pxs.matter\` extension validator and deterministic runtime plugin for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
-
-## Install
-
-\`\`\`bash
-npm install pxs-gen @pxs-gen/matter
-\`\`\`
-
-## Usage
-
-\`\`\`ts
-import { registerMatterExtension, registerMatterPlugin } from '@pxs-gen/matter';
-\`\`\`
-
-See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for full API details.
 `,
   },
 ];
@@ -409,12 +328,6 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
       join(templatesDir, 'starter-humanoid'),
       { recursive: true },
     );
-    for (const tier of [48, 72, 128, 256]) {
-      const id = `pro-vanguard-${tier}`;
-      cpSync(join(REPO_ROOT, 'fixtures', 'templates', id), join(templatesDir, id), {
-        recursive: true,
-      });
-    }
   }
 
   const manifest: Record<string, unknown> = {

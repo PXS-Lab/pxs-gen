@@ -8,7 +8,7 @@ export const REPO_HOMEPAGE = 'https://github.com/PXS-Lab/pxs-gen#readme';
 export const REPO_BUGS = 'https://github.com/PXS-Lab/pxs-gen/issues';
 export const MIN_OIDC_NPM_VERSION = '11.5.1';
 
-export type PublicPackageId = 'pxs-gen' | 'cli' | 'mcp' | 'voxel' | 'render-pixi' | 'matter';
+export type PublicPackageId = 'pxs-gen' | 'cli' | 'mcp';
 export type CompanionPackageId = Exclude<PublicPackageId, 'pxs-gen'>;
 
 export interface PublicPackageMeta {
@@ -27,7 +27,7 @@ export const PUBLIC_PACKAGES: readonly PublicPackageMeta[] = [
     id: 'pxs-gen',
     name: 'pxs-gen',
     dir: '.',
-    description: 'Concept-first character protocol, pixel compiler, deterministic behavior-tree runtime, and Canvas 2D renderer',
+    description: 'Concept-first character protocol, pixel compiler, deterministic runtime, and Canvas 2D renderer',
     isRoot: true,
   },
   {
@@ -35,7 +35,7 @@ export const PUBLIC_PACKAGES: readonly PublicPackageMeta[] = [
     name: '@pxs-gen/cli',
     dir: 'dist-packages/cli',
     repositoryDirectory: 'packages/cli',
-    description: 'Command-line authoring, concept import, craft audit, preview viewer, and build tool for pxs-gen',
+    description: 'Command-line authoring, preview viewer, and build tool for pxs-gen',
     isRoot: false,
   },
   {
@@ -43,31 +43,7 @@ export const PUBLIC_PACKAGES: readonly PublicPackageMeta[] = [
     name: '@pxs-gen/mcp',
     dir: 'dist-packages/mcp',
     repositoryDirectory: 'packages/mcp',
-    description: 'Model Context Protocol (MCP) stdio server exposing 18 character authoring and verification tools',
-    isRoot: false,
-  },
-  {
-    id: 'voxel',
-    name: '@pxs-gen/voxel',
-    dir: 'dist-packages/voxel',
-    repositoryDirectory: 'packages/voxel',
-    description: 'MagicaVoxel .vox importer and Three.js voxel scene adapter for pxs-gen characters',
-    isRoot: false,
-  },
-  {
-    id: 'render-pixi',
-    name: '@pxs-gen/render-pixi',
-    dir: 'dist-packages/render-pixi',
-    repositoryDirectory: 'packages/render-pixi',
-    description: 'PixiJS v8 character renderer adapter for pxs-gen',
-    isRoot: false,
-  },
-  {
-    id: 'matter',
-    name: '@pxs-gen/matter',
-    dir: 'dist-packages/matter',
-    repositoryDirectory: 'packages/matter',
-    description: 'Optional pxs.matter extension validator and deterministic runtime plugin for pxs-gen',
+    description: 'Model Context Protocol (MCP) stdio server exposing seven character authoring and verification tools',
     isRoot: false,
   },
 ] as const;
@@ -77,11 +53,8 @@ export const INTERNAL_PACKAGES: readonly string[] = [
   'pixel',
   'runtime',
   'render-canvas2d',
-  'craft',
-  'bakery',
   'workspace',
   'viewer',
-  'voxel-fixture',
 ] as const;
 
 export interface ParsedSemver {
