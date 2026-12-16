@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-import { loadRegistries, validateSkillDocument } from './verify-slice-f-skill.ts';
+import { loadRegistries, validateSkillDocument } from './verify-skill-showcase.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');

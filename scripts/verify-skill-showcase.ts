@@ -602,12 +602,12 @@ export async function main(): Promise<void> {
   const examples = [];
   for (const spec of EXAMPLES) {
     const { id, tier, timingMs, ...rest } = await verifyExample(spec);
-    const sheet = blind.sheets.find((entry) => entry.sheet === `slice-f-${id}.png`);
+    const sheet = blind.sheets.find((entry) => entry.sheet === `showcase-${id}.png`);
     examples.push({ id, tier, timingMs, blindMean: sheet?.mean ?? null, ...rest });
   }
   const report = {
     schema: 'pxs-gen/showcase-report/1',
-    generatedBy: 'scripts/verify-slice-f-skill.ts',
+    generatedBy: 'scripts/verify-skill-showcase.ts',
     skill: {
       path: 'skills/pxs-character-gen/SKILL.md',
       sha256: sha256(skillText),

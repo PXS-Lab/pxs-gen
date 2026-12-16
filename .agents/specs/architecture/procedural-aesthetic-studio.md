@@ -1,8 +1,8 @@
-# Architecture: Slice F — Tri-Source Procedural Pixel/Voxel Aesthetic Studio
+# Architecture: Tri-Source Procedural Pixel/Voxel Aesthetic Studio
 
 ## Scope
 
-Promoted from iteration `iter-5` package spec `.mstar/iterations/iter-5/specs/slice-f.md`. Describes the multi-tier (`48×48`, `72×72`, `128×128`, `256×256`) aesthetic/parametric authoring stack: craft metrics and concept import (`@pxs-gen/craft`), multi-tier flagship layered template archetypes, structural under-drawing bakery (`@pxs-gen/bakery`), procedural secondary motion / VFX / event metadata, MIT-native `.aseprite` round-trip bridge, and the refreshed `skills/pxs-character-gen` + showcase pipeline. Core `pxs-gen/{protocol,pixel,runtime,render-canvas2d}` subpaths remain zero-DOM, zero third-party runtime dependencies, deterministic, and unchanged in contract.
+Describes the multi-tier (`48×48`, `72×72`, `128×128`, `256×256`) aesthetic/parametric authoring stack: craft metrics and concept import (`@pxs-gen/craft`), multi-tier flagship layered template archetypes, structural under-drawing bakery (`@pxs-gen/bakery`), procedural secondary motion / VFX / event metadata, MIT-native `.aseprite` round-trip bridge, and the refreshed `skills/pxs-character-gen` + showcase pipeline. Core `pxs-gen/{protocol,pixel,runtime,render-canvas2d}` subpaths remain zero-DOM, zero third-party runtime dependencies, deterministic, and unchanged in contract.
 
 ## Current state
 
@@ -13,7 +13,7 @@ Promoted from iteration `iter-5` package spec `.mstar/iterations/iter-5/specs/sl
 - **Structural under-drawing bakery (`@pxs-gen/bakery`, D18/D20/D24)**: deterministic parametric semantic-voxel/SDF rig + 4-direction (`e,n,w,s`) orthographic pose rasterizer and `vox-3d` multi-pose emission; cel-shaded 5-band synthetic shading with speckle-free clusters; `bakeCharacter(spec)` composes a semantic bundle (`vox-3d@<action>.<frameIndex>` extension, 13-slot projection). `composeProceduralMotion(spec, rig)` / `MotionSpec` / `MotionPatch` add secondary-motion lag (`secondaryLagFrames`, per-part `lagOffset`), exact integer arcs (`ARC_TABLE` anticipation/strike/follow-through `dx/dy`), `translate`/`clips`, and preserve `pose` variants and `vox-3d` keys (`MOTION_INPUT_INVALID` on malformed input). `slashArc` creates the `vfx`-slot slash-arc parts; `buildEvents` emits deterministic `hitstop-<actionId>` / `shake-<actionId>` `custom_action` events. Bakery is a structural drafting base, not the hero pixel renderer.
 - **Motion/VFX workspace/CLI/MCP**: workspace operations `patch_action_events`, `compose_motion`/`patch_clip_rules`/`replace_frames`, CLI `compose-motion`, MCP `pxs_compose_motion`; `TIME_OFFSET_CHANGED` warnings when frame duration changes; VFX visibility tags validated against target action tags.
 - **MIT-native `.aseprite` bridge (`@pxs-gen/craft` + workspace/CLI/MCP)**: binary reader/writer for header, frames, layers, cels (0 raw / 1 linked / 2 zlib with bounded inflate), palette, tags, User Data; unknown chunks skipped; canonical raw-cel ordering; deterministic bytes; semantic mapping `bundle ↔ aseprite` preserving grid anchors, actions, tags, frame durations and palette across 48/72/128/256 for templates, baked multi-pose rigs and adaptive concept parts; refusals `ASEPRITE_INVALID` / `ASEPRITE_UNSUPPORTED` / `ASEPRITE_MAPPING` without workspace revision/file change. CLI `export-aseprite` / `import-aseprite`, MCP `pxs_export_aseprite` / `pxs_import_aseprite` (18 tools total); mirrored facing anchors/pixels canonicalized, slot overrides distinguished from palette base, per-frame `partOverride` preserved, new palette slots applied.
-- **Skill & showcase**: `skills/pxs-character-gen/SKILL.md` rewritten around six-pillar grammar, flagship-ordered workflow (templates → adaptive concept import → motion/VFX → `.aseprite` → bakery structural under-drawing), 48/72/128/256 tier guidance and mandatory craft gates; `scripts/verify-slice-f-skill.ts` deterministically runs documented commands and checks example gates; four MIT example workspaces under `examples/characters/` (`ember-knight-48` from `concept-ember-knight-1024.png`, `moss-ranger-72` adaptive from `concept-moss-ranger-1024.png`, `astral-mage-128` from `concept-astral-mage-1024.png`, `lantern-warden-256` flagship adaptive from `concept-gemini-1024.png`); seven Git LFS showcase PNGs in `docs/assets/`; README/README.zh-CN showcase + command refresh.
+- **Skill & showcase**: `skills/pxs-character-gen/SKILL.md` rewritten around six-pillar grammar, flagship-ordered workflow (templates → adaptive concept import → motion/VFX → `.aseprite` → bakery structural under-drawing), 48/72/128/256 tier guidance and mandatory craft gates; `scripts/verify-skill-showcase.ts` deterministically runs documented commands and checks example gates; four MIT example workspaces under `examples/characters/` (`ember-knight-48` from `concept-ember-knight-1024.png`, `moss-ranger-72` adaptive from `concept-moss-ranger-1024.png`, `astral-mage-128` from `concept-astral-mage-1024.png`, `lantern-warden-256` flagship adaptive from `concept-gemini-1024.png`); seven Git LFS showcase PNGs in `docs/assets/`; README/README.zh-CN showcase + command refresh.
 
 ## Key decisions
 
@@ -22,7 +22,7 @@ Promoted from iteration `iter-5` package spec `.mstar/iterations/iter-5/specs/sl
 - **D21**: Git LFS is only for binary PNG/VOX; template JSON stays plain Git (compacted 74.4 MB → 7.88 MB; bit-identical compiled frames).
 - **D23**: Template scaling ratios evaluated against normative 48 `TIER_DETAIL` table minimums; measured ratios recorded as evidence only (bounded metrics saturate).
 - **D24**: AC-2 VFX craft gates apply to base+slashArc VFX composition; secondary-lag silhouette L-corners tracked in I-000041.
-- **D25 (Checkpoint 2)**: Owner visual approval of revised showcase assets and blind rating 4.51 PASS; merge hold released for `slice-f-skill-showcase`.
+- **D25 (Checkpoint 2)**: Owner visual approval of revised showcase assets and blind rating 4.51 PASS; merge hold released for showcase deliverables.
 
 ## Invariants
 
@@ -34,10 +34,9 @@ Promoted from iteration `iter-5` package spec `.mstar/iterations/iter-5/specs/sl
 
 ## Verification
 
-- `node --test packages/craft/test/*.test.ts`, `packages/bakery/test/*.test.ts`, `packages/workspace/test/pro-templates-{48,72,128,256}.test.ts`, `packages/cli/test/workspace.test.ts`, `packages/mcp/test/server.test.ts`, `test/headless-imports.test.ts`, `test/package-exports.test.ts`, `test/slice-f-boundaries.test.ts`, `scripts/verify-slice-f-skill.test.ts`, `packages/cli/test/skill-workflow.test.ts`; `npm run typecheck` (scoped per layer; full CI suite not run locally in iteration).
-- Showcase verification: `node scripts/verify-slice-f-skill.ts` twice byte-identical; independent verifier blind rating recorded at `.mstar/projects/_default/research/aesthetic-poc/checkpoint2/blind-rating.md`.
+- `node --test packages/craft/test/*.test.ts`, `packages/bakery/test/*.test.ts`, `packages/workspace/test/pro-templates-{48,72,128,256}.test.ts`, `packages/cli/test/workspace.test.ts`, `packages/mcp/test/server.test.ts`, `test/headless-imports.test.ts`, `test/package-exports.test.ts`, `test/studio-boundaries.test.ts`, `scripts/verify-skill-showcase.test.ts`, `packages/cli/test/skill-workflow.test.ts`; `npm run typecheck` (scoped per layer; full CI suite not run locally in iteration).
+- Showcase verification: `node scripts/verify-skill-showcase.ts` twice byte-identical; independent verifier blind rating recorded at `.mstar/projects/_default/research/aesthetic-poc/checkpoint2/blind-rating.md`.
 
 ## Related records
 
-- Source iteration package: `.mstar/iterations/iter-5/specs/slice-f.md` (local process artifact; promoted here at iteration-close).
 - Decision record: `.agents/adr/implemented/architecture/2026-12-16-tri-source-procedural-pixel-voxel-studio.md`.

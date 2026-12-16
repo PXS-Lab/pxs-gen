@@ -13,7 +13,7 @@ import {
 import { compilePixelCharacter } from '../src/index.ts';
 import { baseBundle, type Json } from './fixtures.ts';
 import { SHARED_BUNDLE } from '../../../fixtures/shared-character.ts';
-import { SLICE_C_BANK_VARIANTS, SLICE_C_BAKED } from '../../../fixtures/slice-c-bank.ts';
+import { BANK_VARIANTS, BAKED_CHARACTER } from '../../../fixtures/character-bank.ts';
 
 function hashBundle(edit: (value: Json) => void = () => {}): CharacterBundle {
   const value = baseBundle();
@@ -95,12 +95,12 @@ test('compileHashOf distinguishes facing and hideEquipment and normalizes omitte
 });
 
 test('fixture bakes SHARED_BUNDLE variants through bakeCharacter', () => {
-  assert.equal(SLICE_C_BAKED.schema, 'pxs-gen/baked/1');
-  assert.equal(SLICE_C_BAKED.contentHash, contentHashOf(SHARED_BUNDLE));
-  assert.ok(Object.isFrozen(SLICE_C_BAKED.bundle));
+  assert.equal(BAKED_CHARACTER.schema, 'pxs-gen/baked/1');
+  assert.equal(BAKED_CHARACTER.contentHash, contentHashOf(SHARED_BUNDLE));
+  assert.ok(Object.isFrozen(BAKED_CHARACTER.bundle));
   assert.deepEqual(
-    SLICE_C_BAKED.variants.map((variant) => ({ facing: variant.facing, hideEquipment: variant.hideEquipment, compileHash: variant.compileHash })),
-    SLICE_C_BANK_VARIANTS.map((variant) => ({
+    BAKED_CHARACTER.variants.map((variant) => ({ facing: variant.facing, hideEquipment: variant.hideEquipment, compileHash: variant.compileHash })),
+    BANK_VARIANTS.map((variant) => ({
       facing: variant.facing ?? null,
       hideEquipment: variant.hideEquipment === true,
       compileHash: compileHashOf(contentHashOf(SHARED_BUNDLE), variant),
@@ -109,14 +109,14 @@ test('fixture bakes SHARED_BUNDLE variants through bakeCharacter', () => {
 });
 
 test('BakedCharacterBank returns compiled frames and timelines for every action, frame and variant', () => {
-  const bank = new BakedCharacterBank(SLICE_C_BAKED);
-  assert.equal(bank.contentHash, SLICE_C_BAKED.contentHash);
+  const bank = new BakedCharacterBank(BAKED_CHARACTER);
+  assert.equal(bank.contentHash, BAKED_CHARACTER.contentHash);
   assert.deepEqual(
     bank.compileHashes,
-    SLICE_C_BANK_VARIANTS.map((variant) => compileHashOf(bank.contentHash, variant)),
+    BANK_VARIANTS.map((variant) => compileHashOf(bank.contentHash, variant)),
   );
 
-  for (const variant of SLICE_C_BANK_VARIANTS) {
+  for (const variant of BANK_VARIANTS) {
     const expected = compilePixelCharacter(SHARED_BUNDLE, variant);
     for (const actionId of Object.keys(SHARED_BUNDLE.actions)) {
       assert.deepEqual(
@@ -185,13 +185,13 @@ test('bakeCharacter deep-freezes a clone and leaves the caller bundle mutable', 
 });
 
 test('BakedCharacterBank defaults an omitted variant to {}', () => {
-  const bank = new BakedCharacterBank(SLICE_C_BAKED);
+  const bank = new BakedCharacterBank(BAKED_CHARACTER);
   assert.deepEqual(bank.getFrame('greet', 0), bank.getFrame('greet', 0, {}));
   assert.deepEqual(bank.getTimeline('greet'), bank.getTimeline('greet', {}));
 });
 
 test('BakedCharacterBank reads stored data without recompiling', () => {
-  const variant = SLICE_C_BAKED.variants[0];
+  const variant = BAKED_CHARACTER.variants[0];
   const stored = {
     ...variant.character,
     frames: {
@@ -209,7 +209,7 @@ test('BakedCharacterBank reads stored data without recompiling', () => {
     },
   };
   const baked = {
-    ...SLICE_C_BAKED,
+    ...BAKED_CHARACTER,
     variants: [{ ...variant, character: stored }],
   };
   const bank = new BakedCharacterBank(baked);
@@ -218,7 +218,7 @@ test('BakedCharacterBank reads stored data without recompiling', () => {
 });
 
 test('BakedCharacterBank reports missing variants and frames', () => {
-  const bank = new BakedCharacterBank(SLICE_C_BAKED);
+  const bank = new BakedCharacterBank(BAKED_CHARACTER);
   const actionId = Object.keys(SHARED_BUNDLE.actions)[0];
   const frameCount = compilePixelCharacter(SHARED_BUNDLE).frames[actionId].length;
 
@@ -236,14 +236,14 @@ test('BakedCharacterBank reports missing variants and frames', () => {
 
 test('BakedCharacterBank rejects tampered content or variant hashes', () => {
   assertBankError(
-    () => new BakedCharacterBank({ ...SLICE_C_BAKED, contentHash: '0000000000000000' }),
+    () => new BakedCharacterBank({ ...BAKED_CHARACTER, contentHash: '0000000000000000' }),
     'BAKED_MISMATCH',
   );
-  const tamperedVariants = SLICE_C_BAKED.variants.map((variant, index) =>
+  const tamperedVariants = BAKED_CHARACTER.variants.map((variant, index) =>
     index === 0 ? { ...variant, compileHash: '0000000000000000' } : variant,
   );
   assertBankError(
-    () => new BakedCharacterBank({ ...SLICE_C_BAKED, variants: tamperedVariants }),
+    () => new BakedCharacterBank({ ...BAKED_CHARACTER, variants: tamperedVariants }),
     'BAKED_MISMATCH',
   );
   const mismatchedBundle = hashBundle();

@@ -3,14 +3,14 @@ import type { CharacterBundle } from '@pxs-gen/protocol';
 import { bakeCharacter, type BankVariant } from '@pxs-gen/pixel';
 import { SHARED_BUNDLE } from './shared-character.ts';
 
-export const SLICE_C_BANK_VARIANTS: readonly BankVariant[] = [
+export const BANK_VARIANTS: readonly BankVariant[] = [
   {},
   { facing: 'e' },
   { facing: 'w' },
   { hideEquipment: true },
 ];
 
-export const SLICE_C_BAKED = bakeCharacter(SHARED_BUNDLE, SLICE_C_BANK_VARIANTS);
+export const BAKED_CHARACTER = bakeCharacter(SHARED_BUNDLE, BANK_VARIANTS);
 
 /** Clone of SHARED_BUNDLE with mirroring, an asymmetric part and a second action. */
 function buildParityBundle(): CharacterBundle {
@@ -48,5 +48,5 @@ function buildParityBundle(): CharacterBundle {
   return source as unknown as CharacterBundle;
 }
 
-export const SLICE_C_PARITY_BUNDLE = buildParityBundle();
-export const SLICE_C_PARITY_BAKED = bakeCharacter(SLICE_C_PARITY_BUNDLE, SLICE_C_BANK_VARIANTS);
+export const PARITY_BUNDLE = buildParityBundle();
+export const PARITY_BAKED = bakeCharacter(PARITY_BUNDLE, BANK_VARIANTS);

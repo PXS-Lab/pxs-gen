@@ -42,7 +42,7 @@ A workspace directory has this layout:
 - CLI: `packages/cli/src/` (`cli.ts`, `bin.ts`, `workspace-commands.ts`, `simulate.ts`, `preview.ts`, `init.ts`)
 - MCP: `packages/mcp/src/` (`index.ts`, `bin.ts`, `server.ts`, `tools.ts`)
 - Additive protocol-adjacent placement export: `packages/pixel/src/index.ts` (`projectPoint`, `socketPosition`)
-- Tests: `packages/workspace/test/*.test.ts`, `packages/cli/test/*.test.ts`, `packages/mcp/test/server.test.ts`, `test/slice-d-boundaries.test.ts`
+- Tests: `packages/workspace/test/*.test.ts`, `packages/cli/test/*.test.ts`, `packages/mcp/test/server.test.ts`, `test/tooling-boundaries.test.ts`
 - Decision rationale: `.agents/adr/implemented/architecture/2026-12-14-agent-control-plane-lightweight-viewer-and-skill-gates.md`
 
 ## Change obligations

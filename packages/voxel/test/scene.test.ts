@@ -9,7 +9,7 @@ import { Matrix4, MeshStandardMaterial, Vector3 } from 'three';
 import type { InstancedMesh } from 'three';
 
 import { SHARED_BUNDLE } from '../../../fixtures/shared-character.ts';
-import { SLICE_D_BUNDLE, SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
+import { SIMULATOR_BUNDLE, SIMULATOR_TREE } from '../../../fixtures/behavior-tree.ts';
 import {
   VOX_VERSION,
   createVoxelScene,
@@ -455,12 +455,12 @@ test('createVoxelScene never mutates its bundle', () => {
 });
 
 test('updateFromRuntime tracks BehaviorTreeRunner samples and preserves runtime hashes', () => {
-  const runtime = new Runtime({ bundle: SLICE_D_BUNDLE, seed: 7, fixedDtMs: 16 });
-  const runner = new BehaviorTreeRunner({ runtime, tree: SLICE_D_TREE, seed: 7, fixedDtMs: 16 });
-  const controlRuntime = new Runtime({ bundle: SLICE_D_BUNDLE, seed: 7, fixedDtMs: 16 });
-  const controlRunner = new BehaviorTreeRunner({ runtime: controlRuntime, tree: SLICE_D_TREE, seed: 7, fixedDtMs: 16 });
-  const scene = createVoxelScene({ bundle: SLICE_D_BUNDLE });
-  const beforeHash = canonicalHash(SLICE_D_BUNDLE);
+  const runtime = new Runtime({ bundle: SIMULATOR_BUNDLE, seed: 7, fixedDtMs: 16 });
+  const runner = new BehaviorTreeRunner({ runtime, tree: SIMULATOR_TREE, seed: 7, fixedDtMs: 16 });
+  const controlRuntime = new Runtime({ bundle: SIMULATOR_BUNDLE, seed: 7, fixedDtMs: 16 });
+  const controlRunner = new BehaviorTreeRunner({ runtime: controlRuntime, tree: SIMULATOR_TREE, seed: 7, fixedDtMs: 16 });
+  const scene = createVoxelScene({ bundle: SIMULATOR_BUNDLE });
+  const beforeHash = canonicalHash(SIMULATOR_BUNDLE);
   const events: RuntimeEvent[] = [];
   let appliedSamples = 0;
   let actionStarts = 0;
@@ -477,7 +477,7 @@ test('updateFromRuntime tracks BehaviorTreeRunner samples and preserves runtime 
     } else {
       assert.deepEqual(
         applied,
-        sampleVoxelCharacter(SLICE_D_BUNDLE, sample.actionId, sample.sampleElapsedMs, { state: sample.clip }),
+        sampleVoxelCharacter(SIMULATOR_BUNDLE, sample.actionId, sample.sampleElapsedMs, { state: sample.clip }),
       );
       appliedSamples += 1;
     }
@@ -492,11 +492,11 @@ test('updateFromRuntime tracks BehaviorTreeRunner samples and preserves runtime 
   assert.ok(actionStarts > 0);
   assert.equal(new Set(starts.map((event) => event.instance)).size, actionStarts);
   assert.ok(appliedSamples > 0);
-  assert.equal(canonicalHash(SLICE_D_BUNDLE), beforeHash);
+  assert.equal(canonicalHash(SIMULATOR_BUNDLE), beforeHash);
   scene.dispose();
 
-  const directRuntime = new Runtime({ bundle: SLICE_D_BUNDLE, seed: 7, fixedDtMs: 16 });
-  const directScene = createVoxelScene({ bundle: SLICE_D_BUNDLE });
+  const directRuntime = new Runtime({ bundle: SIMULATOR_BUNDLE, seed: 7, fixedDtMs: 16 });
+  const directScene = createVoxelScene({ bundle: SIMULATOR_BUNDLE });
   directRuntime.request({ kind: 'action', action: 'greet' });
   const directEvents: RuntimeEvent[] = [];
   for (let tick = 1; tick <= 40; tick += 1) {

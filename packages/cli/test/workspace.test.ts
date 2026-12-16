@@ -15,7 +15,7 @@ import type { SimulationResult } from '@pxs-gen/runtime';
 import { CharacterWorkspace, encodePng, readTemplate } from '@pxs-gen/workspace';
 import type { DryRunResult, SpatialManifest } from '@pxs-gen/workspace';
 
-import { SLICE_D_BUNDLE, SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
+import { SIMULATOR_BUNDLE, SIMULATOR_TREE } from '../../../fixtures/behavior-tree.ts';
 import { conceptBundle, fixtureBundle, part, syntheticConceptPng, workspaceFiles } from '../../workspace/test/fixtures.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -127,11 +127,11 @@ test('workspace mutation commands return canonical kernel results and enforce re
   assert.ok(clip.warnings.some((warning) => warning.code === 'TIME_OFFSET_CHANGED' && warning.id === 'hit' && warning.deltaMs === 50));
 
   const treeFile = join(root, 'tree.json');
-  writeJson(treeFile, SLICE_D_TREE);
+  writeJson(treeFile, SIMULATOR_TREE);
   const tree = assertSuccess(runCli(workspaceArgs(root, 'set-tree', ['--file', treeFile]))) as { revision: number; result: { id: string } };
   assert.equal(tree.revision, 7);
-  assert.equal(tree.result.id, SLICE_D_TREE.id);
-  assert.deepEqual(JSON.parse(readFileSync(join(root, 'bt.json'), 'utf8')), SLICE_D_TREE);
+  assert.equal(tree.result.id, SIMULATOR_TREE.id);
+  assert.deepEqual(JSON.parse(readFileSync(join(root, 'bt.json'), 'utf8')), SIMULATOR_TREE);
 });
 
 test('patch-clip accepts replace_frames and forwards it unchanged', async (t) => {
@@ -181,7 +181,7 @@ test('every mutating command dry-run plans its target without writing', async (t
   writeJson(upsertFile, { ...fixtureBundle().parts.torso, name: 'Dry torso' });
   writeJson(patchFile, { row: 0, col: 0, rows: ['!'] });
   writeJson(clipFile, { op: 'set_duration', index: 0, durationMs: 120 });
-  writeJson(treeFile, SLICE_D_TREE);
+  writeJson(treeFile, SIMULATOR_TREE);
   writeFileSync(png, encodePng(1, 1, new Uint8Array([128, 128, 128, 255])));
   const aseFile = join(root, 'dry.aseprite');
   assertSuccess(runCli(workspaceArgs(root, 'export-aseprite', ['--out', aseFile, '--action', 'idle'])));
@@ -550,8 +550,8 @@ test('audit-craft and validate --craft enforce craft gates with 0/3/2 exits', as
 });
 
 test('simulate --workspace uses bt.json and repeats byte-identically', async (t) => {
-  const root = await makeWorkspace(t, SLICE_D_BUNDLE);
-  writeJson(join(root, 'bt.json'), SLICE_D_TREE);
+  const root = await makeWorkspace(t, SIMULATOR_BUNDLE);
+  writeJson(join(root, 'bt.json'), SIMULATOR_TREE);
   const args = workspaceArgs(root, 'simulate', ['--ticks', '30', '--seed', '42']);
   const first = runCli(args);
   assert.equal(first.status, 0, first.stderr);
@@ -570,12 +570,12 @@ test('simulate --workspace uses bt.json and repeats byte-identically', async (t)
   assert.equal(missingTree.status, 2, missingTree.stderr);
   assert.equal(parseError(missingTree.stderr).code, 'INPUT_INVALID');
   const treeFile = join(root, 'external-tree.json');
-  writeJson(treeFile, SLICE_D_TREE);
+  writeJson(treeFile, SIMULATOR_TREE);
   const override = runCli([...args, '--tree', treeFile]);
   assert.equal(override.status, 0, override.stderr);
   assert.equal(override.stdout, first.stdout);
 
-  writeJson(join(root, 'bt.json'), SLICE_D_TREE);
+  writeJson(join(root, 'bt.json'), SIMULATOR_TREE);
   const both = runCli([...args, '--bundle', join(root, 'character.json')]);
   assert.equal(both.status, 1, both.stderr);
   assert.equal(parseError(both.stderr).code, 'USAGE');

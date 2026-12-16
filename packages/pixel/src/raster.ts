@@ -1,7 +1,7 @@
 /**
  * Grid rasterization: turns a part's `pxs-2d` representation into placed cells.
  *
- * Placement follows `specs/slice-a.md` § Compiler input mapping: the slot's
+ * Placement follows the character protocol compiler input mapping: the slot's
  * socket pivot plus the frame translate (scaled by `rig.motionScale`) is
  * projected to a pixel, and the part's `anchor` cell lands on that pixel.
  */

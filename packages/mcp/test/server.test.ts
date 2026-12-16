@@ -15,7 +15,7 @@ import { CharacterWorkspace, encodePng, readTemplate } from '@pxs-gen/workspace'
 import { handleMessage } from '../src/server.ts';
 import { TOOLS } from '../src/tools.ts';
 import { ARMOR, SKIN, conceptBundle, fixtureBundle, syntheticConceptPng, workspaceFiles } from '../../workspace/test/fixtures.ts';
-import { SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
+import { SIMULATOR_TREE } from '../../../fixtures/behavior-tree.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
@@ -128,7 +128,7 @@ test('all thirteen tools return the CLI payload for the same workspace operation
   const pngSymbols = { A: ARMOR, s: SKIN };
   writeJson(symbolsPath, pngSymbols);
   const treePath = join(root, 'tree.json');
-  writeJson(treePath, SLICE_D_TREE);
+  writeJson(treePath, SIMULATOR_TREE);
   const sensorsPath = join(root, 'sensors.json');
   writeJson(sensorsPath, [{ tick: 1, simTimeMs: 16, sensors: { hit: true } }]);
 
@@ -150,7 +150,7 @@ test('all thirteen tools return the CLI payload for the same workspace operation
   await matches('pxs_patch_part_anchor', { partId: 'torso', x: 1, y: -1 }, 'patch-part-anchor', ['--part', 'torso', '--dx', '1', '--dy', '-1']);
   await matches('pxs_patch_clip', { clipId: 'idle', op: { op: 'set_duration', index: 0, durationMs: 150 } }, 'patch-clip', ['--clip', 'idle', '--op', clipPath]);
   await matches('pxs_import_png', { partId: 'torso', file: pngPath, symbols: pngSymbols }, 'import-png', ['--part', 'torso', '--file', pngPath, '--symbols', symbolsPath]);
-  await matches('pxs_set_tree', { tree: SLICE_D_TREE }, 'set-tree', ['--file', treePath]);
+  await matches('pxs_set_tree', { tree: SIMULATOR_TREE }, 'set-tree', ['--file', treePath]);
 
   const previewPath = join(root, 'preview.png');
   const preview = await toolResult('pxs_render_preview', { workspace: root, mode: 'single', out: previewPath, scale: 2 }) as {

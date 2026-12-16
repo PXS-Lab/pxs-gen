@@ -2,11 +2,11 @@ import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
 
 import { SHARED_BUNDLE } from './shared-character.ts';
 
-export const SLICE_D_BUNDLE = SHARED_BUNDLE;
+export const SIMULATOR_BUNDLE = SHARED_BUNDLE;
 
-export const SLICE_D_TREE: BehaviorTreeSpec = {
+export const SIMULATOR_TREE: BehaviorTreeSpec = {
   schema: 'pxs-gen/bt/1',
-  id: 'slice-d.simulator',
+  id: 'simulator.default',
   root: {
     id: 'root.sequence',
     type: 'sequence',
@@ -20,7 +20,7 @@ export const SLICE_D_TREE: BehaviorTreeSpec = {
       {
         id: 'emit.done',
         type: 'emit',
-        params: { event: 'action_end', payload: { source: 'slice-d' } },
+        params: { event: 'action_end', payload: { source: 'simulator' } },
       },
     ],
   },

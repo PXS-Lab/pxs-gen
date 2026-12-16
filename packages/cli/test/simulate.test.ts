@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { canonicalStringify } from '@pxs-gen/protocol';
 import type { SimulationResult, TraceRecord } from '@pxs-gen/runtime';
 
-import { SLICE_D_BUNDLE, SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
+import { SIMULATOR_BUNDLE, SIMULATOR_TREE } from '../../../fixtures/behavior-tree.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
@@ -20,8 +20,8 @@ function makeFiles(t: TestContext): { bundle: string; tree: string } {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bundle = join(dir, 'bundle.json');
   const tree = join(dir, 'tree.json');
-  writeFileSync(bundle, JSON.stringify(SLICE_D_BUNDLE));
-  writeFileSync(tree, JSON.stringify(SLICE_D_TREE));
+  writeFileSync(bundle, JSON.stringify(SIMULATOR_BUNDLE));
+  writeFileSync(tree, JSON.stringify(SIMULATOR_TREE));
   return { bundle, tree };
 }
 

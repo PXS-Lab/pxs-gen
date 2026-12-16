@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { BtError, simulateBehaviorTree } from '@pxs-gen/runtime';
 import type { SimulationOptions, TraceRecord, WorldSensorSnapshot } from '@pxs-gen/runtime';
 
-import { SLICE_D_BUNDLE, SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
+import { SIMULATOR_BUNDLE, SIMULATOR_TREE } from '../../../fixtures/behavior-tree.ts';
 
 const baseOptions: SimulationOptions = {
-  bundle: SLICE_D_BUNDLE,
-  tree: SLICE_D_TREE,
+  bundle: SIMULATOR_BUNDLE,
+  tree: SIMULATOR_TREE,
   ticks: 30,
   seed: 42,
 };

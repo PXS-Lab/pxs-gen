@@ -15,7 +15,7 @@ import {
 } from '../src/index.ts';
 import type { MatterPartState, MatterSubstanceDef, MatterTickState } from '../src/index.ts';
 import { SHARED_BUNDLE } from '../../../fixtures/shared-character.ts';
-import { SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
+import { SIMULATOR_TREE } from '../../../fixtures/behavior-tree.ts';
 
 function snapshotWith(equipment: Record<string, string>, patch: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
   return {
@@ -215,7 +215,7 @@ test('registerMatterPlugin registers on a runtime registry and duplicate registr
   );
 });
 
-test('matter plugin keeps per-tick hashes and final state/event hashes equal to plugin-less runtime under SLICE_D_TREE', () => {
+test('matter plugin keeps per-tick hashes and final state/event hashes equal to plugin-less runtime under SIMULATOR_TREE', () => {
   const bundle = runtimeMatterBundle();
   const bundleHashBefore = canonicalHash(bundle);
   const ticks = 12;
@@ -230,7 +230,7 @@ test('matter plugin keeps per-tick hashes and final state/event hashes equal to 
       fixedDtMs,
       ...(plugin ? { plugins: [plugin] } : {}),
     });
-    const runner = new BehaviorTreeRunner({ runtime, tree: SLICE_D_TREE, seed: 3, fixedDtMs });
+    const runner = new BehaviorTreeRunner({ runtime, tree: SIMULATOR_TREE, seed: 3, fixedDtMs });
     const stateHashes: string[] = [];
     const eventHashes: string[] = [];
     const matterHashes: string[] = [];

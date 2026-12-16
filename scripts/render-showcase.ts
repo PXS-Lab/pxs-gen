@@ -162,7 +162,7 @@ function resolveConceptPath(name: string): string {
 }
 
 function renderPreviews(scaleFor: (tier: Tier) => number): Map<string, RgbaImage> {
-  const tempRoot = mkdtempSync(join(tmpdir(), 'pxs-slice-f-showcase-'));
+  const tempRoot = mkdtempSync(join(tmpdir(), 'pxs-showcase-'));
   const previews = new Map<string, RgbaImage>();
   try {
     for (const example of EXAMPLES) {
@@ -304,7 +304,7 @@ function main(): void {
   mkdirSync(outDir, { recursive: true });
 
   // Render each portrait at its own integer nearest-neighbour scale (~512 px).
-  const tempRoot = mkdtempSync(join(tmpdir(), 'pxs-slice-f-portraits-'));
+  const tempRoot = mkdtempSync(join(tmpdir(), 'pxs-showcase-portraits-'));
   try {
     for (const example of EXAMPLES) {
       const workspace = join(tempRoot, example.id);
