@@ -29,8 +29,8 @@ interface RgbaImage {
 
 const EXAMPLES: ReadonlyArray<{ id: string; tier: Tier }> = [
   { id: 'ember-knight-48', tier: 48 },
-  { id: 'ember-knight-128', tier: 128 },
   { id: 'moss-ranger-72', tier: 72 },
+  { id: 'ember-knight-128', tier: 128 },
   { id: 'lantern-warden-256', tier: 256 },
 ];
 

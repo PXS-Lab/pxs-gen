@@ -40,10 +40,10 @@ Slice F 示例覆盖全部四个原生档位（`48`、`72`、`128`、`256`），
 | 预览 | 证明的能力 |
 |---|---|
 | ![四档自适应概念导入](./docs/assets/slice-f-concept-import-tiers.png) | **旗舰：四档自适应概念导入** —— 以 `--mode concept --color-mode adaptive` 从 `concept-gemini-1024.png` 原生导入 `48/72/128/256` 四个档位；每档都通过 `audit-craft` 门禁、`meetsTierDetail` 与非朴素放大检查。 |
-| ![Slice F 展示接触表](./docs/assets/slice-f-showcase-sheet.png) | **1024×512 接触表** —— 四个示例角色横跨四个档位，使用最近邻放大：`ember-knight-48`、`ember-knight-128`、`moss-ranger-72`、`lantern-warden-256`。 |
-| ![Ember Knight 48×48](./docs/assets/slice-f-ember-knight-48.png) | **Ember Knight 48×48** —— 派生自 `pro-vanguard-48` 模板，带作者手调色相偏移色阶与五阶调色板。 |
-| ![Ember Knight 128×128](./docs/assets/slice-f-ember-knight-128.png) | **Ember Knight 128×128** —— 同一原型由 `pro-vanguard-128` 原生重建，并非从 48 px 放大。 |
-| ![Moss Ranger 72×72](./docs/assets/slice-f-moss-ranger-72.png) | **Moss Ranger 72×72** —— 从 `concept-six-pillar-1024.png` 自适应概念导入。 |
+| ![Slice F 展示接触表](./docs/assets/slice-f-showcase-sheet.png) | **1024×512 接触表** —— 四个示例角色按档位升序 `48 | 72 | 128 | 256` 排列并使用最近邻放大：`ember-knight-48`、`moss-ranger-72`、`ember-knight-128`、`lantern-warden-256`。 |
+| ![Ember Knight 48×48](./docs/assets/slice-f-ember-knight-48.png) | **Ember Knight 48×48** —— 派生自 `pro-vanguard-48` 模板，运行时套用 Ember Knight 绯红-金-炭黑语义调色板与暖琥珀宝石。 |
+| ![Ember Knight 128×128](./docs/assets/slice-f-ember-knight-128.png) | **Ember Knight 128×128** —— 同一原型由 `pro-vanguard-128` 原生重建并套用同一绯红-金-炭黑语义调色板，并非从 48 px 放大。 |
+| ![Moss Ranger 72×72](./docs/assets/slice-f-moss-ranger-72.png) | **Moss Ranger 72×72** —— 从业主提供的 `concept-moss-ranger-1024.png` 自适应概念导入，并带哑光琥珀斗篷扣徽记。 |
 | ![Lantern Warden 256×256](./docs/assets/slice-f-lantern-warden-256.png) | **Lantern Warden 256×256（旗舰示例）** —— 从 `concept-gemini-1024.png` 自适应概念导入；旗舰工作区位于 `examples/slice-f/characters/lantern-warden-256/`。 |
 | ![128 档烘焙结构底稿表](./docs/assets/slice-f-bakery-under-drawing.png) | **128 档 `bake-character` 结构底稿表** —— 8 个方向 × `idle`/`attack`/`slash` 帧，`cel.specklePct <= 1`；是结构起草底稿，不是最终成品像素。 |
 

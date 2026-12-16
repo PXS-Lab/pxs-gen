@@ -40,10 +40,10 @@ The Slice F examples cover all four native tiers (`48`, `72`, `128`, `256`) with
 | Preview | What it proves |
 |---|---|
 | ![Four-tier adaptive concept import](./docs/assets/slice-f-concept-import-tiers.png) | **Flagship: four-tier adaptive concept import** — `48/72/128/256` native tiers imported from `concept-gemini-1024.png` with `--mode concept --color-mode adaptive`; every tier passes the `audit-craft` gates, `meetsTierDetail`, and non-naive-upscale checks. |
-| ![Slice F showcase contact sheet](./docs/assets/slice-f-showcase-sheet.png) | **1024×512 contact sheet** — the four example characters across all four tiers at nearest-neighbour zoom: `ember-knight-48`, `ember-knight-128`, `moss-ranger-72`, `lantern-warden-256`. |
-| ![Ember Knight at 48×48](./docs/assets/slice-f-ember-knight-48.png) | **Ember Knight at 48×48** — template-derived from `pro-vanguard-48` with authored hue-shifted ramps and a five-tone palette. |
-| ![Ember Knight at 128×128](./docs/assets/slice-f-ember-knight-128.png) | **Ember Knight at 128×128** — the same archetype rebuilt natively from `pro-vanguard-128`, not enlarged from the 48 px sheet. |
-| ![Moss Ranger at 72×72](./docs/assets/slice-f-moss-ranger-72.png) | **Moss Ranger at 72×72** — adaptive concept import from `concept-six-pillar-1024.png`. |
+| ![Slice F showcase contact sheet](./docs/assets/slice-f-showcase-sheet.png) | **1024×512 contact sheet** — the four example characters in ascending tier order `48 | 72 | 128 | 256` at nearest-neighbour zoom: `ember-knight-48`, `moss-ranger-72`, `ember-knight-128`, `lantern-warden-256`. |
+| ![Ember Knight at 48×48](./docs/assets/slice-f-ember-knight-48.png) | **Ember Knight at 48×48** — template-derived from `pro-vanguard-48` with the runtime-applied Ember Knight crimson-gold/charcoal semantic palette and warm amber gem. |
+| ![Ember Knight at 128×128](./docs/assets/slice-f-ember-knight-128.png) | **Ember Knight at 128×128** — the same archetype rebuilt natively from `pro-vanguard-128` with the same crimson-gold/charcoal semantic palette, not enlarged from the 48 px sheet. |
+| ![Moss Ranger at 72×72](./docs/assets/slice-f-moss-ranger-72.png) | **Moss Ranger at 72×72** — adaptive concept import from the owner-supplied `concept-moss-ranger-1024.png` with a muted amber cloak-clasp emblem. |
 | ![Lantern Warden at 256×256](./docs/assets/slice-f-lantern-warden-256.png) | **Lantern Warden at 256×256 (flagship example)** — adaptive concept import from `concept-gemini-1024.png`; flagship workspace under `examples/slice-f/characters/lantern-warden-256/`. |
 | ![128-tier bakery structural under-drawing sheet](./docs/assets/slice-f-bakery-under-drawing.png) | **128-tier `bake-character` under-drawing sheet** — 8 directions × `idle`/`attack`/`slash` frames with `cel.specklePct <= 1`; a structural drafting base, not finished hero pixels. |
 

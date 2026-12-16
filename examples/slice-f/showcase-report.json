@@ -1,5 +1,5 @@
 {
-  "schema": "pxs-gen/slice-f-showcase-report/1",
+  "schema": "pxs-gen/showcase-report/1",
   "generatedBy": "scripts/verify-slice-f-skill.ts",
   "skill": {
     "path": "skills/pxs-character-gen/SKILL.md",
@@ -176,15 +176,17 @@
     {
       "id": "ember-knight-48",
       "tier": 48,
+      "timingMs": 305.95624999999995,
+      "blindMean": null,
       "source": {
         "kind": "template",
         "template": "pro-vanguard-48",
         "directorySha256": "42c93f5a6a70752ae0b3d5e45bf0c1efe0d79cb71bc63dc4958baa4fbf9713b4"
       },
       "files": {
-        "LICENSE-MANIFEST.json": "9c980e97d0edcadfca832268981668945b91a0b9da0ef43a0a701bc2b17b9f33",
+        "LICENSE-MANIFEST.json": "8dcc9c511f50af75c20b17cfbd978c62c20c094ace2ee401501bcf16ea2f6a26",
         "bt.json": "1ca0822d714582f66ddb2c13f39be7fb0370838b1d6214557b2b0cd8bbf4ad14",
-        "character.json": "582449d21bbb09a56f2583bea56d095a623a5d1777898473cfe51f9275488c8f",
+        "character.json": "cc74bfbf15adfd31aa713ce9de482fa747707470e9cc0f43a6be91677c3a1c8f",
         "parts/arms.json": "05d19cb30b3eb025b9147c31c1bdeff6c98d3f1f641f2cdf98ac6208beccf775",
         "parts/arms_gear.json": "59d30d0ed944ba6d40c83ba9605e0f3807158886f81b11fd1c119da167993886",
         "parts/cape.json": "a18f006e236d7086792be603afabe329315fe7cd9bce1bc25d016ade97b12d87",
@@ -200,9 +202,9 @@
         "parts/weapon.json": "1d9f4b91bf4024680b5d18bf311c00d39a879e4c60948d826873f9eb5d6be5fe",
         "rig.spec.json": "4c21868f378e6d62686ea83ee49d1ae0d03c4613e14b6809ba480312387b368b"
       },
-      "bundleHash": "fcf79a850a89ed7d9ff09a0e33f3b7613e0178005e3205bc23f78e3782eb1385",
+      "bundleHash": "e08755299ed646a7ce685052a250af806c54b261ea1a7a2769dc0cfcdf412703",
       "license": {
-        "manifestSha256": "9c980e97d0edcadfca832268981668945b91a0b9da0ef43a0a701bc2b17b9f33",
+        "manifestSha256": "8dcc9c511f50af75c20b17cfbd978c62c20c094ace2ee401501bcf16ea2f6a26",
         "files": 16,
         "license": "MIT",
         "provenance": "fresh"
@@ -677,21 +679,22 @@
         "mode": "inspect",
         "width": 192,
         "height": 144,
-        "pngSha256": "7130a8f771ba0ffc76ae3a7c345b262e750b534d28a9c7b4553f942b39fe3399",
+        "pngSha256": "3d91ae9fa4f3f8e347656f1b6afd1cb7ce9882ccf8bb72e88d4c4f2a85dc9c97",
         "manifestSha256": "aed8fc56e22d8b2e1edd1a8256ba4b2ab95fa077424ddb68c30bc99ff7e2b21d"
       },
       "build": {
-        "character.source.json": "fcf79a850a89ed7d9ff09a0e33f3b7613e0178005e3205bc23f78e3782eb1385",
-        "character.baked.json": "f565b1abe77e16127b236e91a6bf3b0cb06308d86183ee0645864dc3c4bb3247"
+        "character.source.json": "e08755299ed646a7ce685052a250af806c54b261ea1a7a2769dc0cfcdf412703",
+        "character.baked.json": "5fc70a4d960dad86d7fedd4a7271741e5157415492bdea2861eaaff454769c1e"
       },
       "aseprite": {
         "action": "idle",
-        "sha256": "bdb6b52d2f0630db13720c443fe49f46b8c7da8bef3bf6eda3eff651085f7011"
+        "sha256": "fc81ec07f7634ad39e88211931c3a6b563a1ef8bf17303ef2703a618e2b02691"
       },
       "bake": {
         "specSha256": "4c21868f378e6d62686ea83ee49d1ae0d03c4613e14b6809ba480312387b368b",
         "hash": "b25872b60f4079cfd71f7c3d15ab2321bcde240792197ea860abc9ce99eddf1e",
         "craftPassed": true,
+        "timingMs": 305.95624999999995,
         "celFrames": 12,
         "celSpeckleMax": 0,
         "under5000ms": true
@@ -700,15 +703,17 @@
     {
       "id": "ember-knight-128",
       "tier": 128,
+      "timingMs": 4069.025042,
+      "blindMean": null,
       "source": {
         "kind": "template",
         "template": "pro-vanguard-128",
         "directorySha256": "644616a30bd4df24039dc100c0d08808a252fac56ff7df132820286683c567ca"
       },
       "files": {
-        "LICENSE-MANIFEST.json": "b1bf5014d3a68a6b16506299c46621c5d76aa557177e4cc056c9407cd22f3005",
+        "LICENSE-MANIFEST.json": "9ae2a06345b61245b08d01d691764173ca0fc02963806c44d7efb4fd206238a0",
         "bt.json": "7c4ede8dfdd1ddcfe61494424bd42119da5205161413a27cc6a7c32278b35e19",
-        "character.json": "f57d0b5f1a52a605e20bd144bcb989e96f8bb5e9ec6e55002576ecc2c9af01bb",
+        "character.json": "5e146c90f6a4a1ded0fb4bc8d1d99b1596935795093f349b288e74e1e1360baa",
         "parts/arms.json": "29e8eb91f7b3ae8a7465e292d725eb6ad4454428bb10816011b084a7d3c2bfff",
         "parts/arms_gear.json": "3662198164a5607553d70cbda78cacb5542b3ee0acb650785d60a9586e36ed33",
         "parts/cape.json": "e3a56af09bfe4d19d274640a5dab3354a2ee3e4dbf5258e0d754ebf88e94cbbc",
@@ -724,9 +729,9 @@
         "parts/weapon.json": "aca908e3c0c90d03ebaf9e96202defc8c3ce1fd8c14f2ed9753dbdeb0ec5bcc2",
         "rig.spec.json": "e7840e81d3234447255414eed531d0e463abb2217f9b539aac09a47ee6797ed6"
       },
-      "bundleHash": "f90bad5b5f606b34c7a1705d111cfb8130ad780e3fa0cb3b77fd1e9ce73bff95",
+      "bundleHash": "bf8c4c6af7404385c18dcc245e042cbe45bb1dc89492d4185b3fc81c2df32373",
       "license": {
-        "manifestSha256": "b1bf5014d3a68a6b16506299c46621c5d76aa557177e4cc056c9407cd22f3005",
+        "manifestSha256": "9ae2a06345b61245b08d01d691764173ca0fc02963806c44d7efb4fd206238a0",
         "files": 16,
         "license": "MIT",
         "provenance": "fresh"
@@ -846,7 +851,7 @@
             "foldSegments": 17,
             "hardwareBlobs": 50,
             "stairRunLengths": 80,
-            "uniformBlockRatioVs48": 0.4078509647371923,
+            "uniformBlockRatioVs48": 0.4085163007318696,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -862,7 +867,7 @@
             "foldSegments": 15,
             "hardwareBlobs": 44,
             "stairRunLengths": 84,
-            "uniformBlockRatioVs48": 0.39848589125946315,
+            "uniformBlockRatioVs48": 0.3991741225051617,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -878,7 +883,7 @@
             "foldSegments": 10,
             "hardwareBlobs": 45,
             "stairRunLengths": 79,
-            "uniformBlockRatioVs48": 0.4038325053229241,
+            "uniformBlockRatioVs48": 0.40454222853087296,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -894,7 +899,7 @@
             "foldSegments": 11,
             "hardwareBlobs": 48,
             "stairRunLengths": 79,
-            "uniformBlockRatioVs48": 0.39436619718309857,
+            "uniformBlockRatioVs48": 0.3950368879946345,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -926,7 +931,7 @@
             "foldSegments": 13,
             "hardwareBlobs": 48,
             "stairRunLengths": 85,
-            "uniformBlockRatioVs48": 0.39946559786239144,
+            "uniformBlockRatioVs48": 0.4001336005344021,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -1006,7 +1011,7 @@
             "foldSegments": 17,
             "hardwareBlobs": 46,
             "stairRunLengths": 83,
-            "uniformBlockRatioVs48": 0.40090380890897354,
+            "uniformBlockRatioVs48": 0.40154938670109747,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -1018,11 +1023,11 @@
             "frame": 2,
             "meetsTierDetail": true,
             "boundaryTurns": 408,
-            "headShadePairs": 32,
+            "headShadePairs": 31,
             "foldSegments": 17,
             "hardwareBlobs": 47,
             "stairRunLengths": 82,
-            "uniformBlockRatioVs48": 0.39278815196394073,
+            "uniformBlockRatioVs48": 0.3934320669671603,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -1038,7 +1043,7 @@
             "foldSegments": 17,
             "hardwareBlobs": 48,
             "stairRunLengths": 85,
-            "uniformBlockRatioVs48": 0.39935064935064934,
+            "uniformBlockRatioVs48": 0.4,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -1070,7 +1075,7 @@
             "foldSegments": 15,
             "hardwareBlobs": 52,
             "stairRunLengths": 85,
-            "uniformBlockRatioVs48": 0.3920157068062827,
+            "uniformBlockRatioVs48": 0.39267015706806285,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -1086,7 +1091,7 @@
             "foldSegments": 11,
             "hardwareBlobs": 46,
             "stairRunLengths": 86,
-            "uniformBlockRatioVs48": 0.4135593220338983,
+            "uniformBlockRatioVs48": 0.41423728813559324,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -1102,7 +1107,7 @@
             "foldSegments": 11,
             "hardwareBlobs": 43,
             "stairRunLengths": 82,
-            "uniformBlockRatioVs48": 0.41414141414141414,
+            "uniformBlockRatioVs48": 0.4148629148629149,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -1182,7 +1187,7 @@
             "foldSegments": 15,
             "hardwareBlobs": 50,
             "stairRunLengths": 78,
-            "uniformBlockRatioVs48": 0.41078561917443407,
+            "uniformBlockRatioVs48": 0.41145139813581894,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -1198,7 +1203,7 @@
             "foldSegments": 12,
             "hardwareBlobs": 46,
             "stairRunLengths": 84,
-            "uniformBlockRatioVs48": 0.3978494623655914,
+            "uniformBlockRatioVs48": 0.3984819734345351,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -1294,7 +1299,7 @@
             "foldSegments": 15,
             "hardwareBlobs": 45,
             "stairRunLengths": 86,
-            "uniformBlockRatioVs48": 0.3905635648754915,
+            "uniformBlockRatioVs48": 0.39121887287024903,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -1358,7 +1363,7 @@
             "foldSegments": 11,
             "hardwareBlobs": 49,
             "stairRunLengths": 86,
-            "uniformBlockRatioVs48": 0.3926460932370322,
+            "uniformBlockRatioVs48": 0.3933026920551543,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -1618,21 +1623,22 @@
         "mode": "inspect",
         "width": 1024,
         "height": 768,
-        "pngSha256": "fbf8af37a4b3a4147e9c8323c88ca20753bcd76e9b8a9ee9b6ec4ba6e8ef39cd",
+        "pngSha256": "0f155601f89de164467e439eb59c93088d6073460582ad07ce70e90b450586b9",
         "manifestSha256": "7d949c1c994b6db1397c9aeb357678fc93460d6b55af86a1fbb4c66a71167dc2"
       },
       "build": {
-        "character.source.json": "f90bad5b5f606b34c7a1705d111cfb8130ad780e3fa0cb3b77fd1e9ce73bff95",
-        "character.baked.json": "0b163d7029c267d5d3a53784130aeeb4fbdbc3dd3b049aa5446a44901c51120f"
+        "character.source.json": "bf8c4c6af7404385c18dcc245e042cbe45bb1dc89492d4185b3fc81c2df32373",
+        "character.baked.json": "a5254b9425a1206564957f6e50602cdb013b551451631ecd1c8cfa9f947f4e89"
       },
       "aseprite": {
         "action": "idle",
-        "sha256": "d0f8e2ba6df756beaac9422055169e3358129919687867155701524d1af751ec"
+        "sha256": "369c5045aef09421a5642fa763b98652f3da1380b3d10337d5a5b13bd4ff7638"
       },
       "bake": {
         "specSha256": "e7840e81d3234447255414eed531d0e463abb2217f9b539aac09a47ee6797ed6",
         "hash": "e3e19d93faa7f78932542db8bcc57010d96c3781abc636a085acccf0d3d5de4a",
         "craftPassed": true,
+        "timingMs": 4069.025042,
         "celFrames": 36,
         "celSpeckleMax": 0,
         "under5000ms": true
@@ -1641,24 +1647,26 @@
     {
       "id": "moss-ranger-72",
       "tier": 72,
+      "timingMs": 1117.22,
+      "blindMean": null,
       "source": {
         "kind": "concept",
-        "file": "concept-six-pillar-1024.png",
-        "sha256": "8a2683fbcc9756c87181aea7302c03ac760871e656c5f23ca1494fc5c02486ed",
+        "file": "concept-moss-ranger-1024.png",
+        "sha256": "1d6d2d26ded9bf8286cf5be11dfbb47d4b92e7e5a561f962e994a2b049308651",
         "width": 1024,
         "height": 1024,
         "colorMode": "adaptive"
       },
       "files": {
-        "LICENSE-MANIFEST.json": "6ca988a46edf26e1884192bd057bc5bf3e26d73a37672c6bce46329b07a6db60",
+        "LICENSE-MANIFEST.json": "20c13e751c2c655158c1b2ecc1ecb148be48fd4249d8738a6fe5078b16a3b387",
         "bt.json": "526a4ca69f6aee357043d6e0db33cdb7ae57410deb0495cbc084c94a57e91c03",
-        "character.json": "ed25a7328c072490bd3e4e1bfc6e474c2685a6af36302524008bb1bad5220d8c",
-        "parts/body.json": "bf1f89c6fba0e1edd295579e34153f067856943d3e6609e11b9e9567247a1eae",
-        "parts/emblem.json": "af4f667e191d5aff9d5579333fcaf494e421a2d319def6e9555f153f6584f674"
+        "character.json": "60b419df3a30c78d1fbac03f1c151c58b9c596fe073dd1df934ec5f41f4499bd",
+        "parts/body.json": "5d82c9bb43a678a4ccb19aef064af12ee43961ae1d1bfc08a2a1bc138920afff",
+        "parts/emblem.json": "cb2397df9e3bf25773ed277a87f6f05a62fef3e859c76bf7419814ed0abe3798"
       },
-      "bundleHash": "149240e3bfcc3e834872e5675dfc24cd16e479ecca95bb43d37b1dd58d578757",
+      "bundleHash": "944675ba5e5b637e0706da9b050c51dca1f6d9be25cabc5e4b1627057803ef40",
       "license": {
-        "manifestSha256": "6ca988a46edf26e1884192bd057bc5bf3e26d73a37672c6bce46329b07a6db60",
+        "manifestSha256": "20c13e751c2c655158c1b2ecc1ecb148be48fd4249d8738a6fe5078b16a3b387",
         "files": 4,
         "license": "MIT",
         "provenance": "fresh"
@@ -1688,8 +1696,8 @@
             "worst": {
               "outer2pxPct": 0,
               "lCornerDoubles": 0,
-              "orphanColorPct": 1.73,
-              "flatBlobPct": 2,
+              "orphanColorPct": 1.83,
+              "flatBlobPct": 2.04,
               "minShadesPerPrimary": 3
             }
           }
@@ -1702,12 +1710,12 @@
             "action": "idle",
             "frame": 0,
             "meetsTierDetail": true,
-            "boundaryTurns": 136,
-            "headShadePairs": 18,
-            "foldSegments": 7,
-            "hardwareBlobs": 29,
-            "stairRunLengths": 45,
-            "uniformBlockRatioVs48": 0.11824324324324324,
+            "boundaryTurns": 182,
+            "headShadePairs": 21,
+            "foldSegments": 5,
+            "hardwareBlobs": 4,
+            "stairRunLengths": 38,
+            "uniformBlockRatioVs48": 0.215,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -1751,17 +1759,17 @@
             },
             "emblem": {
               "anchor": [
-                2,
-                2
+                4,
+                18
               ],
               "cell": [
-                34,
-                34
+                32,
+                18
               ],
               "socket": "emblem",
               "expectedCell": [
-                34,
-                34
+                32,
+                18
               ],
               "bboxInsideFrame": true
             }
@@ -1775,22 +1783,24 @@
         "mode": "inspect",
         "width": 72,
         "height": 72,
-        "pngSha256": "921075596a830f2690890511fc2694b1f144375e851ee9bb4b95652d7135403b",
-        "manifestSha256": "c9c4d563dca95b62a1419306a3930f6bdc45adb4b34e6e7733794c014ad4b3d9"
+        "pngSha256": "a55b74c5a16b63ed3e15a2ef673ba99056c579642b747dd339ca24b6f12ee238",
+        "manifestSha256": "51df27f76cec4c25a8a4658ed54afb490e57461d4be137c68749a68896f69d7e"
       },
       "build": {
-        "character.source.json": "149240e3bfcc3e834872e5675dfc24cd16e479ecca95bb43d37b1dd58d578757",
-        "character.baked.json": "988779b330fc1eaf892e54e6141405f0979aa82f285e13d590fb3cc4ae1f46d4"
+        "character.source.json": "944675ba5e5b637e0706da9b050c51dca1f6d9be25cabc5e4b1627057803ef40",
+        "character.baked.json": "e59e6465c056659c26a77f43f3b62c7730591983f52b1764d5ab9e04a0f2a561"
       },
       "aseprite": {
         "action": "idle",
-        "sha256": "7a9148a11ebf05de842e6f40edf3e898484243f3337e3c30743b2e986a731011"
+        "sha256": "1e30f84c8cae0574cc28b95de04de64d641ae3ca2dffd467d79d3d7f199feaf9"
       },
       "bake": null
     },
     {
       "id": "lantern-warden-256",
       "tier": 256,
+      "timingMs": 1460.94,
+      "blindMean": null,
       "source": {
         "kind": "concept",
         "file": "concept-gemini-1024.png",
@@ -1800,15 +1810,15 @@
         "colorMode": "adaptive"
       },
       "files": {
-        "LICENSE-MANIFEST.json": "eed44f836e5f73e7a55129f60e3e376612994a62ecd9c60e2327d48449aff736",
+        "LICENSE-MANIFEST.json": "fd2e5b199a0f41ec0ebdcd665b5ad001b0c9fb3abe6d09b98ebcfc1c298eb36b",
         "bt.json": "1bec6890c8d03e6ba14184e976182a9f17c8624b28ac1b86b6f7128ccf7e755e",
-        "character.json": "85e0cbe2eb57c1657c450472d515028da509a5b5fb25808f6dc0d447de6eff06",
+        "character.json": "bd0cc3d62c8d58d8c2ee487b999b5ce20e914ea84eae01d809e633fd6fa7d36a",
         "parts/body.json": "00cb404e000e7c2e560da6aa2f6c341496c4c1453db7193eb0ecb7b52b26ec75",
-        "parts/emblem.json": "af4f667e191d5aff9d5579333fcaf494e421a2d319def6e9555f153f6584f674"
+        "parts/emblem.json": "3d4dccbdb70585c6df0045960625ef4838799cec4c4db67ebe62e4304539f0ad"
       },
-      "bundleHash": "fa8c43d6842c17ad6a276417e2f0753abdb2e3c9925f6d8d5bddedb97f40ed7c",
+      "bundleHash": "2a185e9520dc1487ecff62c439972648096e5903d058359c38cb08ae95c832b0",
       "license": {
-        "manifestSha256": "eed44f836e5f73e7a55129f60e3e376612994a62ecd9c60e2327d48449aff736",
+        "manifestSha256": "fd2e5b199a0f41ec0ebdcd665b5ad001b0c9fb3abe6d09b98ebcfc1c298eb36b",
         "files": 4,
         "license": "MIT",
         "provenance": "fresh"
@@ -1838,8 +1848,8 @@
             "worst": {
               "outer2pxPct": 0,
               "lCornerDoubles": 0,
-              "orphanColorPct": 0.68,
-              "flatBlobPct": 5.37,
+              "orphanColorPct": 0.69,
+              "flatBlobPct": 5.45,
               "minShadesPerPrimary": 3
             }
           }
@@ -1857,7 +1867,7 @@
             "foldSegments": 44,
             "hardwareBlobs": 59,
             "stairRunLengths": 122,
-            "uniformBlockRatioVs48": 0.3061397917994476,
+            "uniformBlockRatioVs48": 0.30698958997238157,
             "naiveUpscale": {
               "2": false,
               "3": false,
@@ -1901,17 +1911,17 @@
             },
             "emblem": {
               "anchor": [
-                2,
-                2
+                -10,
+                -8
               ],
               "cell": [
-                126,
-                126
+                138,
+                136
               ],
               "socket": "emblem",
               "expectedCell": [
-                126,
-                126
+                138,
+                136
               ],
               "bboxInsideFrame": true
             }
@@ -1925,22 +1935,28 @@
         "mode": "inspect",
         "width": 256,
         "height": 256,
-        "pngSha256": "e3ddbc8a4ced8ec9af35184a015e5b80c227f43682020ba61eb77e21a1a82730",
-        "manifestSha256": "11503460e9ea8c5e5542920058430bd7a93d5dc94ce550498bab057f3426db19"
+        "pngSha256": "4a33ce23ec01b820f3042c63a7a507a4d058ba77deb13932f071b313192e108f",
+        "manifestSha256": "5e3ae3ca2f1441d2b1bcf178e05a2521bea9aa9b12ccf38771e72af697d3702c"
       },
       "build": {
-        "character.source.json": "fa8c43d6842c17ad6a276417e2f0753abdb2e3c9925f6d8d5bddedb97f40ed7c",
-        "character.baked.json": "be121c83555013c78017f35fb49ea2f62d39b4b089ec3807df2ea0dd3daabab6"
+        "character.source.json": "2a185e9520dc1487ecff62c439972648096e5903d058359c38cb08ae95c832b0",
+        "character.baked.json": "4e6c88713df8134fed49853ff910af2367a97af6f548025fddb097e50218b1d5"
       },
       "aseprite": {
         "action": "idle",
-        "sha256": "d80feafa82e341c16578dca32d4d3cd5654c766f91719129d746d9d8b7b705b6"
+        "sha256": "1493284d27244912982f44a1aeef78c062187fc23896916e727baa9fb06aa31f"
       },
       "bake": null
     }
   ],
   "blindRating": {
-    "status": "pending-owner-verifier",
-    "note": "No implementer scores; independent owner/verifier rating is recorded at Checkpoint 2."
+    "source": "checkpoint2/blind-rating.md",
+    "status": "pending-independent-verifier",
+    "rater": null,
+    "date": null,
+    "overallMean": null,
+    "gate": "pending",
+    "sheets": [],
+    "note": "Checkpoint 2 assets await fresh independent verifier blind rating; no scores recorded or fabricated."
   }
 }

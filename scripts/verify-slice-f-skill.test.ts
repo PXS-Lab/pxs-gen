@@ -68,18 +68,38 @@ test('showcase report and MIT manifests match example files and carry no fabrica
   const report = JSON.parse(readFileSync(REPORT_PATH, 'utf8')) as {
     schema: string;
     skill: { sha256: string };
-    examples: Array<{ id: string; tier: number; files: Record<string, string>; license: { manifestSha256: string } }>;
-    blindRating: { status: string; scores?: unknown };
+    examples: Array<{
+      id: string; tier: number; timingMs: number; blindMean: number | null;
+      files: Record<string, string>; license: { manifestSha256: string };
+      bake: { timingMs: number; under5000ms: boolean } | null;
+    }>;
+    blindRating: {
+      source: string; status: string; rater: string | null; date: string | null;
+      overallMean: number | null; gate: string; sheets: unknown[]; scores?: unknown;
+    };
   };
-  assert.equal(report.schema, 'pxs-gen/slice-f-showcase-report/1');
+  assert.equal(report.schema, 'pxs-gen/showcase-report/1');
   assert.equal(report.skill.sha256, createHash('sha256').update(readFileSync(SKILL_PATH)).digest('hex'));
   assert.deepEqual(report.examples.map(({ id }) => id).sort(), [...EXAMPLES].sort());
-  assert.equal(report.blindRating.status, 'pending-owner-verifier');
+  assert.equal(report.blindRating.source, 'checkpoint2/blind-rating.md');
+  assert.equal(report.blindRating.status, 'pending-independent-verifier');
+  assert.equal(report.blindRating.rater, null);
+  assert.equal(report.blindRating.overallMean, null);
+  assert.equal(report.blindRating.gate, 'pending');
+  assert.deepEqual(report.blindRating.sheets, []);
   assert.equal('scores' in report.blindRating, false);
 
   for (const example of report.examples) {
     const root = join(REPO_ROOT, 'examples/slice-f/characters', example.id);
     assert.equal(example.tier, EXAMPLE_TIERS[example.id]);
+    assert.equal(typeof example.timingMs, 'number');
+    assert.ok(Number.isFinite(example.timingMs) && example.timingMs > 0 && example.timingMs < 5000, `${example.id} timingMs ${String(example.timingMs)}`);
+    assert.equal(example.blindMean, null);
+    if (example.bake !== null) {
+      assert.equal(typeof example.bake.timingMs, 'number');
+      assert.equal(example.timingMs, example.bake.timingMs);
+      assert.equal(example.bake.under5000ms, true);
+    }
     const actualFiles = listFiles(root);
     assert.deepEqual(Object.keys(example.files).sort(), actualFiles);
     for (const [relative, hash] of Object.entries(example.files)) {
