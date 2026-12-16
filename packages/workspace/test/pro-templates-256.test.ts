@@ -286,21 +286,24 @@ test('rig declares the 13-slot order, anatomy, tier projection and authored hue-
   }
 });
 
-test('part grids stay full-canvas, rectilinear, anchor-stable and outline-free', async (t) => {
+test('part grids stay compacted-canvas, rectilinear, anchor-stable and outline-free', async (t) => {
   const { pack } = await loadPack(t);
   for (const slot of SLOT_ORDER) {
     const part = pack.parts[slot];
     const payload = part.representations['pxs-2d'] as Pxs2DRepresentation;
     assert.equal(payload.noOutline === true, false, slot);
     assert.ok(Array.isArray(payload.anchor) && payload.anchor.every(Number.isInteger), slot);
-    assert.ok(payload.grid && payload.grid.length === TIER && payload.grid.every((row) => row.length === TIER), `${slot} base grid must be ${TIER}x${TIER}`);
+    const rows = payload.grid?.length ?? 0;
+    const cols = payload.grid?.[0]?.length ?? 0;
+    assert.ok(rows > 0 && rows <= TIER && cols > 0 && cols <= TIER, `${slot} compacted grid must fit ${TIER}x${TIER}`);
+    assert.ok(payload.grid && payload.grid.every((row) => row.length === cols), `${slot} base grid must be rectilinear`);
+    assert.ok(payload.grid.every((row) => row[0] === '.' && row[cols - 1] === '.'), `${slot} needs horizontal outline padding`);
+    assert.ok(payload.grid[0] === '.'.repeat(cols) && payload.grid[rows - 1] === '.'.repeat(cols), `${slot} needs vertical outline padding`);
     for (const [pose, variant] of Object.entries(payload.variants ?? {})) {
-      assert.equal(variant.grid.length, TIER, `${slot}.${pose}`);
-      assert.ok(variant.grid.every((row) => row.length === TIER), `${slot}.${pose}`);
+      assert.equal(variant.grid.length, rows, `${slot}.${pose}`);
+      assert.ok(variant.grid.every((row) => row.length === cols), `${slot}.${pose}`);
       assert.equal(variant.anchor === undefined || JSON.stringify(variant.anchor) === JSON.stringify(payload.anchor), true, `${slot}.${pose} anchor drift`);
     }
-    assert.ok(payload.anchor[0] >= 0 && payload.anchor[0] < TIER, slot);
-    assert.ok(payload.anchor[1] >= 0 && payload.anchor[1] < TIER, slot);
     for (const [symbol, def] of Object.entries(payload.symbols ?? {})) {
       assert.equal(symbol === '.' || symbol === ' ', false, slot);
       assert.notEqual(def.kind, 'ink', `${slot}.${symbol}`);
