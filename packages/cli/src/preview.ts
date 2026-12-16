@@ -1,19 +1,27 @@
 import { once } from 'node:events';
 
-import { createViewerServer, type ViewerServer } from '@pxs-gen/viewer';
-
 import { CliError } from './workspace-commands.ts';
 
-const USAGE = 'Usage: pxs-gen preview <workspace> [--port <n>]';
+const USAGE = 'Usage: pxs-gen preview [--port <n>] [--dist <dir>]';
+
+interface PreviewServer {
+  url: string;
+  close(): Promise<void>;
+}
+
+interface PreviewViewerModule {
+  createViewerServer(options?: { host?: '127.0.0.1'; port?: number; distDir?: string }): Promise<PreviewServer>;
+}
 
 function usage(message: string): CliError {
   return new CliError('USAGE', `${message}\n${USAGE}`, null, 1);
 }
 
-function parsePreviewArgs(args: readonly string[]): { workspace: string; port: number } {
-  let workspace: string | undefined;
+function parsePreviewArgs(args: readonly string[]): { port: number; distDir?: string } {
   let port = 4173;
+  let distDir: string | undefined;
   let seenPort = false;
+  let seenDist = false;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === '--port') {
@@ -26,21 +34,32 @@ function parsePreviewArgs(args: readonly string[]): { workspace: string; port: n
       index += 1;
       continue;
     }
+    if (argument === '--dist') {
+      if (seenDist) throw usage('duplicate flag --dist');
+      seenDist = true;
+      const rawDist = args[index + 1];
+      if (rawDist === undefined || rawDist.startsWith('--')) throw usage('missing value for --dist');
+      distDir = rawDist;
+      index += 1;
+      continue;
+    }
     if (argument.startsWith('--')) throw usage(`unknown flag "${argument}"`);
-    if (workspace !== undefined) throw usage('preview accepts exactly one workspace');
-    workspace = argument;
+    throw usage('preview accepts no positional arguments');
   }
-  if (workspace === undefined) throw usage('missing workspace');
-  return { workspace, port };
+  return { port, ...(distDir === undefined ? {} : { distDir }) };
 }
 
-export async function runPreview(args: readonly string[], distDir?: string): Promise<number> {
-  const { workspace, port } = parsePreviewArgs(args);
-  let server: ViewerServer;
+export async function runPreview(args: readonly string[], optionDistDir?: string): Promise<number> {
+  const { port, distDir } = parsePreviewArgs(args);
+  const resolvedDistDir = distDir ?? optionDistDir;
+  // The static Viewer server contract lands with the Viewer migration; load it lazily so other CLI commands stay independent.
+  const viewerSpecifier = '@pxs-gen/viewer';
+  const { createViewerServer } = await import(viewerSpecifier) as PreviewViewerModule;
+  let server: PreviewServer;
   try {
-    server = await createViewerServer({ workspace, port, ...(distDir === undefined ? {} : { distDir }) });
+    server = await createViewerServer({ port, ...(resolvedDistDir === undefined ? {} : { distDir: resolvedDistDir }) });
   } catch (error) {
-    if (error instanceof Error && (error as Error & { code?: string }).code === 'VIEWER_DIST_MISSING') {
+    if (error instanceof Error && 'code' in error && error.code === 'VIEWER_DIST_MISSING') {
       throw new CliError('VIEWER_DIST_MISSING', error.message);
     }
     throw error;
