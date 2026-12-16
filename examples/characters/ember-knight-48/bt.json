@@ -1,1 +1,0 @@
-{"id":"ember-knight-48-tree","root":{"children":[{"id":"action.idle","params":{"action":"idle"},"type":"play_action","waitForCompletion":true},{"id":"wait.rest","params":{"durationMs":320},"type":"wait"}],"id":"root.sequence","type":"sequence"},"schema":"pxs-gen/bt/1"}
