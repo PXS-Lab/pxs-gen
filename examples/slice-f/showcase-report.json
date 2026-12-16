@@ -176,7 +176,7 @@
     {
       "id": "ember-knight-48",
       "tier": 48,
-      "timingMs": 305.95624999999995,
+      "timingMs": 271.91729199999986,
       "blindMean": 3.8,
       "source": {
         "kind": "template",
@@ -694,7 +694,7 @@
         "specSha256": "4c21868f378e6d62686ea83ee49d1ae0d03c4613e14b6809ba480312387b368b",
         "hash": "b25872b60f4079cfd71f7c3d15ab2321bcde240792197ea860abc9ce99eddf1e",
         "craftPassed": true,
-        "timingMs": 305.95624999999995,
+        "timingMs": 271.91729199999986,
         "celFrames": 12,
         "celSpeckleMax": 0,
         "under5000ms": true
@@ -703,7 +703,7 @@
     {
       "id": "ember-knight-128",
       "tier": 128,
-      "timingMs": 4069.025042,
+      "timingMs": 3713.9510839999994,
       "blindMean": 3.8,
       "source": {
         "kind": "template",
@@ -1638,7 +1638,7 @@
         "specSha256": "e7840e81d3234447255414eed531d0e463abb2217f9b539aac09a47ee6797ed6",
         "hash": "e3e19d93faa7f78932542db8bcc57010d96c3781abc636a085acccf0d3d5de4a",
         "craftPassed": true,
-        "timingMs": 4069.025042,
+        "timingMs": 3713.9510839999994,
         "celFrames": 36,
         "celSpeckleMax": 0,
         "under5000ms": true
@@ -1647,7 +1647,7 @@
     {
       "id": "moss-ranger-72",
       "tier": 72,
-      "timingMs": 1117.22,
+      "timingMs": 1074.66,
       "blindMean": 4.8,
       "source": {
         "kind": "concept",
@@ -1658,15 +1658,15 @@
         "colorMode": "adaptive"
       },
       "files": {
-        "LICENSE-MANIFEST.json": "20c13e751c2c655158c1b2ecc1ecb148be48fd4249d8738a6fe5078b16a3b387",
+        "LICENSE-MANIFEST.json": "61fb91e14f0d74078c5b87579ef0ac3df920ac566adc70d52b75b3a05a196053",
         "bt.json": "526a4ca69f6aee357043d6e0db33cdb7ae57410deb0495cbc084c94a57e91c03",
         "character.json": "60b419df3a30c78d1fbac03f1c151c58b9c596fe073dd1df934ec5f41f4499bd",
-        "parts/body.json": "5d82c9bb43a678a4ccb19aef064af12ee43961ae1d1bfc08a2a1bc138920afff",
+        "parts/body.json": "ed9a02c01df46299f0baeffd78d1820eaf660888f4e877535ffd636622dcd26f",
         "parts/emblem.json": "cb2397df9e3bf25773ed277a87f6f05a62fef3e859c76bf7419814ed0abe3798"
       },
       "bundleHash": "944675ba5e5b637e0706da9b050c51dca1f6d9be25cabc5e4b1627057803ef40",
       "license": {
-        "manifestSha256": "20c13e751c2c655158c1b2ecc1ecb148be48fd4249d8738a6fe5078b16a3b387",
+        "manifestSha256": "61fb91e14f0d74078c5b87579ef0ac3df920ac566adc70d52b75b3a05a196053",
         "files": 4,
         "license": "MIT",
         "provenance": "fresh"
@@ -1799,7 +1799,7 @@
     {
       "id": "lantern-warden-256",
       "tier": 256,
-      "timingMs": 1460.94,
+      "timingMs": 1408.07,
       "blindMean": 4.8,
       "source": {
         "kind": "concept",
@@ -1810,15 +1810,15 @@
         "colorMode": "adaptive"
       },
       "files": {
-        "LICENSE-MANIFEST.json": "fd2e5b199a0f41ec0ebdcd665b5ad001b0c9fb3abe6d09b98ebcfc1c298eb36b",
+        "LICENSE-MANIFEST.json": "7861875e60ae7a0765357096c5e29a414bca15c276e4dd951aafe13466e280f3",
         "bt.json": "1bec6890c8d03e6ba14184e976182a9f17c8624b28ac1b86b6f7128ccf7e755e",
         "character.json": "bd0cc3d62c8d58d8c2ee487b999b5ce20e914ea84eae01d809e633fd6fa7d36a",
-        "parts/body.json": "00cb404e000e7c2e560da6aa2f6c341496c4c1453db7193eb0ecb7b52b26ec75",
+        "parts/body.json": "9daca7275322889c76eb3542e0804e89b9e6f86a6a12be00dfe48d96d8602753",
         "parts/emblem.json": "3d4dccbdb70585c6df0045960625ef4838799cec4c4db67ebe62e4304539f0ad"
       },
       "bundleHash": "2a185e9520dc1487ecff62c439972648096e5903d058359c38cb08ae95c832b0",
       "license": {
-        "manifestSha256": "fd2e5b199a0f41ec0ebdcd665b5ad001b0c9fb3abe6d09b98ebcfc1c298eb36b",
+        "manifestSha256": "7861875e60ae7a0765357096c5e29a414bca15c276e4dd951aafe13466e280f3",
         "files": 4,
         "license": "MIT",
         "provenance": "fresh"

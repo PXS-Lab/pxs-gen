@@ -19,6 +19,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');
 const SKILL_PATH = join(REPO_ROOT, 'skills/pxs-character-gen/SKILL.md');
 const REPORT_PATH = join(REPO_ROOT, 'examples/slice-f/showcase-report.json');
+const TRACKED_BLIND_RATING_PATH = join(REPO_ROOT, 'examples/slice-f/blind-rating.md');
 const EXAMPLES_ROOT = join(REPO_ROOT, 'examples/slice-f/characters');
 
 interface ExampleSpec {
@@ -235,17 +236,12 @@ function resolveBlindRatingPath(): string | undefined {
     join(REPO_ROOT, '.mstar/projects/_default/research/aesthetic-poc/checkpoint2/blind-rating.md'),
     join(REPO_ROOT, '..', '..', 'pxs-gen', '.mstar/projects/_default/research/aesthetic-poc/checkpoint2/blind-rating.md'),
     join(REPO_ROOT, '..', 'pxs-gen', '.mstar/projects/_default/research/aesthetic-poc/checkpoint2/blind-rating.md'),
+    TRACKED_BLIND_RATING_PATH,
   ].filter((entry): entry is string => entry !== undefined);
   return candidates.find((candidate) => existsSync(candidate));
 }
 
-function parseBlindRating(): BlindRatingRecord {
-  const pending: BlindRatingRecord = {
-    status: 'pending-independent-verifier', rater: null, date: null, overallMean: null, gate: 'pending', sheets: [],
-  };
-  const path = resolveBlindRatingPath();
-  if (!path) return pending;
-  const text = readFileSync(path, 'utf8');
+export function parseBlindRatingText(text: string): BlindRatingRecord | null {
   const rater = /^\s*-\s*Rater:\s*(.+?)\s*$/m.exec(text)?.[1] ?? null;
   const date = /^\s*-\s*Date:\s*(.+?)\s*$/m.exec(text)?.[1] ?? null;
   const overallMatch = /Overall mean:\s*\*?\*?\s*([0-9]+(?:\.[0-9]+)?)/.exec(text);
@@ -262,12 +258,36 @@ function parseBlindRating(): BlindRatingRecord {
     if (!sheet || !cells[8] || !Number.isFinite(mean)) continue;
     sheets.push({ sheet, tier: cells[2], mean, notes: cells[9] });
   }
-  if (overallMean === null || sheets.length === 0) return pending;
+  if (overallMean === null || sheets.length === 0) return null;
   return {
     status: 'rated', rater, date, overallMean,
     gate: gatePass ? 'pass' : gateFail ? 'fail' : 'pending',
     sheets,
   };
+}
+
+function loadBlindRating(): BlindRatingRecord {
+  const pending: BlindRatingRecord = {
+    status: 'pending-independent-verifier', rater: null, date: null, overallMean: null, gate: 'pending', sheets: [],
+  };
+  const path = resolveBlindRatingPath();
+  if (path) {
+    const parsed = parseBlindRatingText(readFileSync(path, 'utf8'));
+    if (parsed) return parsed;
+  }
+  try {
+    const existing = JSON.parse(readFileSync(REPORT_PATH, 'utf8')) as { blindRating?: Partial<BlindRatingRecord> };
+    const block = existing.blindRating;
+    if (block?.status === 'rated' && typeof block.overallMean === 'number' && Array.isArray(block.sheets) && block.sheets.length > 0) {
+      return {
+        status: 'rated', rater: block.rater ?? null, date: block.date ?? null,
+        overallMean: block.overallMean, gate: block.gate ?? 'pending', sheets: block.sheets,
+      };
+    }
+  } catch {
+    // No prior report: fall through to pending.
+  }
+  return pending;
 }
 
 function findRampPart(bundle: CharacterBundle): { slot: string; partId: string; materialSlot: string } {
@@ -375,24 +395,7 @@ function runtimeChecks(bundle: CharacterBundle, manifest: {
   };
 }
 
-// shortcut: reuse previously recorded wall-clock timingMs so double-run reports stay byte-identical; set PXS_REFRESH_TIMING=1 to re-measure.
-function recordedTimings(): Map<string, number> {
-  const recorded = new Map<string, number>();
-  if (process.env.PXS_REFRESH_TIMING === '1') return recorded;
-  try {
-    const previous = JSON.parse(readFileSync(REPORT_PATH, 'utf8')) as { examples?: Array<{ id?: unknown; timingMs?: unknown }> };
-    for (const example of previous.examples ?? []) {
-      if (typeof example.id === 'string' && typeof example.timingMs === 'number' && Number.isFinite(example.timingMs)) {
-        recorded.set(example.id, example.timingMs);
-      }
-    }
-  } catch {
-    // First run: measure and record timings.
-  }
-  return recorded;
-}
-
-async function verifyExample(spec: ExampleSpec, priorTimingMs?: number) {
+async function verifyExample(spec: ExampleSpec) {
   const startedAt = performance.now();
   const exampleDir = join(EXAMPLES_ROOT, spec.id);
   const files = Object.fromEntries(listExampleFiles(exampleDir).map((path) => [path, sha256(readFileSync(join(exampleDir, path)))]));
@@ -531,7 +534,7 @@ async function verifyExample(spec: ExampleSpec, priorTimingMs?: number) {
       if (baked.cel.length === 0 || baked.cel.some((cel) => cel.specklePct > 1)) throw new Error(`${spec.id}: cel speckle ${speckleMax} > 1`);
       bake = {
         specSha256: sha256(specRaw), hash: baked.hash, craftPassed: baked.craft.passed,
-        timingMs: priorTimingMs ?? baked.timingMs, celFrames: baked.cel.length, celSpeckleMax: speckleMax, under5000ms: true,
+        timingMs: baked.timingMs, celFrames: baked.cel.length, celSpeckleMax: speckleMax, under5000ms: true,
       };
     }
 
@@ -539,7 +542,7 @@ async function verifyExample(spec: ExampleSpec, priorTimingMs?: number) {
     return {
       id: spec.id,
       tier: spec.tier,
-      timingMs: bakeTimingMs ?? priorTimingMs ?? Math.round((performance.now() - startedAt) * 100) / 100,
+      timingMs: bakeTimingMs ?? Math.round((performance.now() - startedAt) * 100) / 100,
       source,
       files,
       bundleHash: sha256(canonicalStringify(bundle)),
@@ -575,16 +578,41 @@ async function verifyExample(spec: ExampleSpec, priorTimingMs?: number) {
   }
 }
 
+interface ReportExampleShape {
+  readonly timingMs?: number;
+  readonly bake?: Record<string, unknown> | null;
+  readonly [key: string]: unknown;
+}
+
+interface ShowcaseReportShape {
+  readonly examples?: readonly ReportExampleShape[];
+  readonly [key: string]: unknown;
+}
+
+export function normalizedReportDigest(report: ShowcaseReportShape): string {
+  const normalized = {
+    ...report,
+    examples: (report.examples ?? []).map((example) => {
+      const { timingMs: _timingMs, ...rest } = example;
+      if (rest.bake !== null && typeof rest.bake === 'object') {
+        const { timingMs: _bakeTimingMs, ...bake } = rest.bake;
+        return { ...rest, bake };
+      }
+      return rest;
+    }),
+  };
+  return sha256(canonicalStringify(normalized));
+}
+
 export async function main(): Promise<void> {
   const registries = loadRegistries(REPO_ROOT);
   const skillText = readFileSync(SKILL_PATH, 'utf8');
   const skill = validateSkillDocument(skillText, registries);
   if (!skill.ok) throw new Error(`SKILL.md validation failed:\n${skill.failures.join('\n')}`);
-  const blind = parseBlindRating();
-  const recorded = recordedTimings();
+  const blind = loadBlindRating();
   const examples = [];
   for (const spec of EXAMPLES) {
-    const { id, tier, timingMs, ...rest } = await verifyExample(spec, recorded.get(spec.id));
+    const { id, tier, timingMs, ...rest } = await verifyExample(spec);
     const sheet = blind.sheets.find((entry) => entry.sheet === `slice-f-${id}.png`);
     examples.push({ id, tier, timingMs, blindMean: sheet?.mean ?? null, ...rest });
   }
@@ -619,6 +647,7 @@ export async function main(): Promise<void> {
     ok: true,
     report: 'examples/slice-f/showcase-report.json',
     reportSha256: sha256(reportText),
+    normalizedReportSha256: normalizedReportDigest(report),
     skillSha256: report.skill.sha256,
     examples: examples.map((example) => ({
       id: example.id,

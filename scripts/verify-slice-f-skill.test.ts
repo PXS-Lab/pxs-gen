@@ -5,11 +5,12 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-import { loadRegistries, validateSkillDocument } from './verify-slice-f-skill.ts';
+import { loadRegistries, normalizedReportDigest, parseBlindRatingText, validateSkillDocument } from './verify-slice-f-skill.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SKILL_PATH = join(REPO_ROOT, 'skills/pxs-character-gen/SKILL.md');
 const REPORT_PATH = join(REPO_ROOT, 'examples/slice-f/showcase-report.json');
+const TRACKED_BLIND_RATING_PATH = join(REPO_ROOT, 'examples/slice-f/blind-rating.md');
 const EXAMPLES = ['ember-knight-48', 'ember-knight-128', 'moss-ranger-72', 'lantern-warden-256'];
 const EXAMPLE_TIERS: Record<string, number> = {
   'ember-knight-48': 48,
@@ -83,27 +84,27 @@ test('showcase report and MIT manifests match example files and carry no fabrica
   assert.equal(report.schema, 'pxs-gen/showcase-report/1');
   assert.equal(report.skill.sha256, createHash('sha256').update(readFileSync(SKILL_PATH)).digest('hex'));
   assert.deepEqual(report.examples.map(({ id }) => id).sort(), [...EXAMPLES].sort());
+  assert.ok(existsSync(TRACKED_BLIND_RATING_PATH), 'tracked blind-rating source exists');
+  const trackedBlind = parseBlindRatingText(readFileSync(TRACKED_BLIND_RATING_PATH, 'utf8'));
+  assert.ok(trackedBlind, 'tracked blind-rating source parses as rated');
+  assert.equal(trackedBlind.status, 'rated');
+  assert.equal(trackedBlind.overallMean, 4.51);
+  assert.equal(trackedBlind.gate, 'pass');
+  assert.equal(trackedBlind.sheets.length, 7);
   assert.equal(report.blindRating.source, 'checkpoint2/blind-rating.md');
-  assert.equal(report.blindRating.status, 'rated');
-  assert.equal(report.blindRating.rater, 'fresh independent verifier seat (read-only, no prior design/implementation contribution)');
-  assert.equal(report.blindRating.date, '2026-12-16');
-  assert.equal(report.blindRating.overallMean, 4.51);
-  assert.equal(report.blindRating.gate, 'pass');
-  assert.deepEqual(
-    Object.fromEntries(report.blindRating.sheets.map((entry) => [entry.sheet, entry.mean])),
-    {
-      'slice-f-ember-knight-48.png': 3.8,
-      'slice-f-ember-knight-128.png': 3.8,
-      'slice-f-moss-ranger-72.png': 4.8,
-      'slice-f-lantern-warden-256.png': 4.8,
-      'slice-f-showcase-sheet.png': 4.8,
-      'slice-f-concept-import-tiers.png': 4.8,
-      'slice-f-bakery-under-drawing.png': 5.0,
-    },
-  );
+  assert.equal(report.blindRating.status, trackedBlind.status);
+  assert.equal(report.blindRating.rater, trackedBlind.rater);
+  assert.equal(report.blindRating.date, trackedBlind.date);
+  assert.equal(report.blindRating.overallMean, trackedBlind.overallMean);
+  assert.equal(report.blindRating.gate, trackedBlind.gate);
+  assert.deepEqual(report.blindRating.sheets, trackedBlind.sheets);
   assert.equal('scores' in report.blindRating, false);
+  const trackedMeans = Object.fromEntries(trackedBlind.sheets.map((entry) => [entry.sheet, entry.mean]));
   const expectedBlindMean: Record<string, number> = {
-    'ember-knight-48': 3.8, 'ember-knight-128': 3.8, 'moss-ranger-72': 4.8, 'lantern-warden-256': 4.8,
+    'ember-knight-48': trackedMeans['slice-f-ember-knight-48.png'],
+    'ember-knight-128': trackedMeans['slice-f-ember-knight-128.png'],
+    'moss-ranger-72': trackedMeans['slice-f-moss-ranger-72.png'],
+    'lantern-warden-256': trackedMeans['slice-f-lantern-warden-256.png'],
   };
 
   for (const example of report.examples) {
@@ -141,4 +142,15 @@ test('showcase report and MIT manifests match example files and carry no fabrica
       assert.equal(createHash('sha256').update(readFileSync(join(root, entry.path))).digest('hex'), entry.sha256, `${example.id}/${entry.path}`);
     }
   }
+
+  const baseline = normalizedReportDigest(report);
+  const retimed = structuredClone(report);
+  for (const example of retimed.examples) {
+    example.timingMs += 123.45;
+    if (example.bake !== null) example.bake.timingMs += 67.89;
+  }
+  assert.equal(normalizedReportDigest(retimed), baseline, 'normalized digest ignores wall-clock timing fields');
+  const mutated = structuredClone(report);
+  mutated.examples[0].files = { ...mutated.examples[0].files, mutated: '0'.repeat(64) };
+  assert.notEqual(normalizedReportDigest(mutated), baseline, 'normalized digest still covers deterministic file hashes');
 });
