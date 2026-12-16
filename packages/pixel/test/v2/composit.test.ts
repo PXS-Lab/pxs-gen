@@ -217,9 +217,22 @@ test('pass 3 legs_gear merges into the leg silhouette outline without an interna
   });
   const rgba = compileV2Character(input).frames.idle[0].rgba;
   assert.deepEqual(pixel(rgba, 30, 41), CLOTH0, 'gear removes the body outline seam between the legs');
+  assert.deepEqual(pixel(rgba, 31, 41), BODY_PRIMARY, 'torso ownership is preserved where the gear outline merges');
   assert.deepEqual(pixel(rgba, 25, 45), CLOTH0, 'gear cell outside the leg silhouette visible');
   assert.deepEqual(pixel(rgba, 26, 45), BODY_PRIMARY, 'leg cell remains material, no separate gear outline seam');
   assert.deepEqual(pixel(rgba, 24, 45), INK, 'merged leg+gear outline around the gear cell');
+});
+
+test('legs_gear merged outline replaces an earlier cape pixel at the outline cell', () => {
+  const input = baseBundle((bundle) => {
+    addPart(bundle, 'cape', 'cape_a', singleCellAt('cape', 24, 45));
+    equip(bundle, 'cape', 'cape_a');
+    addPart(bundle, 'legs_gear', 'greaves', singleCellAt('legs_gear', 25, 45));
+    equip(bundle, 'legs_gear', 'greaves');
+  });
+  const rgba = compileV2Character(input).frames.idle[0].rgba;
+  assert.deepEqual(pixel(rgba, 25, 45), CLOTH0, 'legs_gear solid cell visible');
+  assert.deepEqual(pixel(rgba, 24, 45), INK, 'merged generated outline replaces pass-1 cape ownership');
 });
 
 test('pass 4 chest draws over the body and pass 5 vfx sits behind later combat passes', () => {

@@ -6,6 +6,7 @@ import {
   BODY_SLOTS,
   EQUIPMENT_SLOTS,
   HUMANOID_64_BASE,
+  SLOT_ANCHORS,
   type BodySlot,
   type CharacterSlot,
   type JointId,
@@ -124,6 +125,29 @@ function transform(point: readonly [number, number], dx: number, dy: number): re
   return [point[0] + dx, point[1] + dy];
 }
 
+function frozenBaseBodyAlpha(dx: number, dy: number): Map<string, Set<number>> {
+  const map = new Map<string, Set<number>>();
+  for (const slot of BODY_SLOTS) {
+    const { grid, anchor } = BASE.bodyParts[slot].raster.default;
+    const slotAnchor = SLOT_ANCHORS[slot];
+    const originX = 32 + slotAnchor[0] + dx;
+    const originY = 50 + slotAnchor[1] + dy;
+    const set = new Set<number>();
+    for (let row = 0; row < grid.length; row += 1) {
+      const line = grid[row];
+      for (let col = 0; col < line.length; col += 1) {
+        const symbol = line[col];
+        if (symbol === '.' || symbol === ' ') continue;
+        const x = originX + col - anchor[0];
+        const y = originY + row - anchor[1];
+        if (inBounds(x, y)) set.add(pointKey(x, y));
+      }
+    }
+    map.set(slot, set);
+  }
+  return map;
+}
+
 function compareDiagnostics(a: StructuralDiagnostic, b: StructuralDiagnostic): number {
   if (a.severity !== b.severity) return a.severity === 'error' ? -1 : 1;
   if (a.code !== b.code) return a.code < b.code ? -1 : 1;
@@ -185,17 +209,7 @@ export function computeFrameDiagnostics(input: V2FrameDiagnosticInput): Structur
     });
   }
 
-  const bodyAlpha = new Map<string, Set<number>>();
-  for (const cell of placed) {
-    if (!(BODY_SLOTS as readonly string[]).includes(cell.slot) || !inBounds(cell.x, cell.y)) continue;
-    let set = bodyAlpha.get(cell.slot);
-    if (!set) {
-      set = new Set<number>();
-      bodyAlpha.set(cell.slot, set);
-    }
-    set.add(pointKey(cell.x, cell.y));
-  }
-
+  const baseBodyAlpha = frozenBaseBodyAlpha(dx, dy);
   const equipmentCells = placed.filter((cell) =>
     cell.slot === 'vfx' || (EQUIPMENT_SLOTS as readonly string[]).includes(cell.slot));
   for (const joint of PROTECTED_JOINTS) {
@@ -217,7 +231,7 @@ export function computeFrameDiagnostics(input: V2FrameDiagnosticInput): Structur
         });
       } else if (rule.conditional.includes(layer)) {
         const bodySlot = layer as CharacterSlot;
-        const covered = bodyAlpha.get(bodySlot)?.has(key) ?? false;
+        const covered = baseBodyAlpha.get(bodySlot)?.has(key) ?? false;
         if (!covered) {
           push('LAYER_CLIPPING', 'error', `/base/protectedJoints/${joint}`, {
             joint,

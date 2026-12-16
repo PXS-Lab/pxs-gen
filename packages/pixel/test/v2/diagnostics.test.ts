@@ -285,6 +285,45 @@ test('LAYER_CLIPPING rejects forbidden equipment/VFX over protected joints and a
   assert.deepEqual(allowed, []);
 });
 
+test('conditional LAYER_CLIPPING ignores added torso-override alpha at a protected hip point', () => {
+  // Torso override gains alpha at hip_l (30,42); frozen base torso has none there.
+  const torsoOverride = withProbe((bundle) => {
+    const grid = [...HUMANOID_64_BASE.bodyParts.torso.raster.default.grid];
+    grid.push('....1.......');
+    bundle.palette.slotRamps.torso = 'cloth';
+    bundle.parts.torso = {
+      id: 'torso-override',
+      slot: 'torso',
+      raster: { default: { grid, anchor: [6, 7] } },
+    };
+    addPart(bundle, 'chest', 'plate', cellAt('chest', 30, 42));
+    equip(bundle, 'chest', 'plate');
+  });
+  const chestClipping = diagnosticsFor(compileV2Character(torsoOverride), 'probe')
+    .filter((entry) => entry.code === 'LAYER_CLIPPING' && entry.details.joint === 'hip_l');
+  assert.ok(chestClipping.some((entry) =>
+    entry.details.slot === 'chest' && entry.details.rule === 'conditional'),
+  'chest over hip_l is clipped because frozen base torso alpha is absent there');
+});
+
+test('conditional LAYER_CLIPPING ignores reduced arms-override alpha at a protected shoulder point', () => {
+  // Smaller arms override loses alpha at shoulder_l (29,32); frozen base arms has alpha there.
+  const smallerArms = withProbe((bundle) => {
+    const grid = Array.from({ length: 9 }, (_, row) => row === 4 ? '.....1.....' : '...........');
+    bundle.palette.slotRamps.arms = 'cloth';
+    bundle.parts.arms = {
+      id: 'arms-override',
+      slot: 'arms',
+      raster: { default: { grid, anchor: [5, 8] } },
+    };
+    addPart(bundle, 'arms_gear', 'bracers', cellAt('arms_gear', 29, 32));
+    equip(bundle, 'arms_gear', 'bracers');
+  });
+  const armsClipping = diagnosticsFor(compileV2Character(smallerArms), 'probe')
+    .filter((entry) => entry.code === 'LAYER_CLIPPING' && entry.details.joint === 'shoulder_l');
+  assert.deepEqual(armsClipping, [], 'arms_gear over shoulder_l is allowed by frozen base arms alpha');
+});
+
 test('LAYER_CLIPPING forbids VFX, weapon and offhand on protected points', () => {
   for (const slot of ['offhand', 'weapon', 'vfx'] as const) {
     const input = withProbe((bundle) => {

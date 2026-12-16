@@ -299,7 +299,10 @@ export function composeV2Frame(
           }
           finalBuffer.cells[index] = next;
           owner[index] = sourceSlot;
-        } else if (!current || current.generated) {
+        } else {
+          const currentProtected = current && !current.generated
+            && (owner[index] === 'torso' || owner[index] === 'bust');
+          if (currentProtected) continue;
           finalBuffer.cells[index] = next;
           owner[index] = '__outline__';
         }
