@@ -102,7 +102,7 @@ pxs-gen render --workspace ./my-hero --mode single --out ./preview.png
 pxs-gen build --workspace ./my-hero --out ./dist/my-hero
 pxs-gen checkpoint --workspace ./my-hero --name before-edit
 pxs-gen undo --workspace ./my-hero --id checkpoint-1
-pxs-gen preview --port 4173 --dist ./dist
+pxs-gen preview --port 4173
 \`\`\`
 
 See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for full command reference and workflows.

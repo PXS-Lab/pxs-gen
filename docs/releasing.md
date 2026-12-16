@@ -19,7 +19,7 @@
 These remain `"private": true` in `packages/*` and are compiled directly into the public distributions above—never published separately:
 
 - **Compiled into `pxs-gen`**: `@pxs-gen/protocol`, `@pxs-gen/pixel`, `@pxs-gen/runtime`, `@pxs-gen/render-canvas2d`
-- **Compiled into `@pxs-gen/cli`**: `@pxs-gen/workspace`, `@pxs-gen/viewer` (static Viewer assets only)
+- **Compiled into `@pxs-gen/cli`**: `@pxs-gen/workspace`, `@pxs-gen/viewer` (static browser previewer: Viewer server + assets)
 - **Compiled into `@pxs-gen/mcp`**: `@pxs-gen/workspace`
 
 ---

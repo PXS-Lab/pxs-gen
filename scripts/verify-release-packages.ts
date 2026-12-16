@@ -20,7 +20,7 @@ import {
 } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
@@ -41,6 +41,22 @@ const MCP_TOOLS = [
 const CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview'] as const;
 const VIEWER_ASSETS = ['app.js', 'index.html', 'sandbox.js', 'store.js', 'styles.css'] as const;
 const V2_ASSETS_DIR = 'dist/protocol/src/v2-assets';
+const PACKAGES_DIR_OVERRIDE = process.env.PXS_GEN_PACKAGES_DIR;
+const PACKAGES_OUT_ROOT = PACKAGES_DIR_OVERRIDE ? resolve(PACKAGES_DIR_OVERRIDE) : join(REPO_ROOT, 'dist-packages');
+if (PACKAGES_DIR_OVERRIDE) {
+  const repoRelative = relative(PACKAGES_OUT_ROOT, REPO_ROOT);
+  const containsRepo = repoRelative === ''
+    || (repoRelative !== '..' && !repoRelative.startsWith(`..${sep}`) && !isAbsolute(repoRelative));
+  if (
+    PACKAGES_OUT_ROOT === parse(PACKAGES_OUT_ROOT).root ||
+    containsRepo ||
+    basename(PACKAGES_OUT_ROOT) !== 'dist-packages'
+  ) {
+    throw new Error(
+      `unsafe PXS_GEN_PACKAGES_DIR "${PACKAGES_OUT_ROOT}": choose a directory named "dist-packages" that is not the filesystem root, repository root, or an ancestor of the repository`,
+    );
+  }
+}
 
 function fail(message: string): never {
   throw new Error(message);
@@ -176,9 +192,9 @@ function requestPreviewPath(port: number, path: string): Promise<{ status: numbe
   });
 }
 
-function verifyStaticViewer(cliBin: string, consumerDir: string): Promise<void> {
+function verifyStaticViewer(cliBin: string, consumerDir: string, previewArgs: readonly string[]): Promise<void> {
   return new Promise((resolvePreview, rejectPreview) => {
-    const child = spawn(cliBin, ['preview', '--port', '0'], {
+    const child = spawn(cliBin, previewArgs, {
       cwd: consumerDir,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -246,7 +262,7 @@ async function main(): Promise<void> {
   assertCleanSpecifiers(join(REPO_ROOT, 'dist'));
   for (const pkg of PUBLIC_PACKAGES) {
     if (pkg.isRoot) continue;
-    const stageDir = join(REPO_ROOT, pkg.dir);
+    const stageDir = join(PACKAGES_OUT_ROOT, pkg.id);
     const pkgDist = join(stageDir, 'dist');
     if (!existsSync(pkgDist)) {
       fail(`missing staged build for ${pkg.name} at ${pkgDist}; run "npm run build:packages" first`);
@@ -274,19 +290,44 @@ async function main(): Promise<void> {
   if (JSON.stringify(viewerSourceAssets) !== JSON.stringify([...VIEWER_ASSETS].sort())) {
     fail(`unexpected Viewer assets: ${JSON.stringify(viewerSourceAssets)}`);
   }
-  const stagedViewerAssets = readdirSync(join(REPO_ROOT, 'dist-packages', 'cli', 'dist', 'viewer', 'assets')).sort();
+  const stagedCliViewerDir = join(PACKAGES_OUT_ROOT, 'cli', 'dist', 'viewer');
+  const stagedViewerAssets = readdirSync(join(stagedCliViewerDir, 'assets')).sort();
   if (JSON.stringify(stagedViewerAssets) !== JSON.stringify(viewerSourceAssets)) {
     fail(`staged CLI Viewer assets mismatch: ${JSON.stringify(stagedViewerAssets)}`);
   }
+  for (const viewerModule of ['index.js', 'server.js', 'security.js']) {
+    if (!existsSync(join(stagedCliViewerDir, 'src', viewerModule))) {
+      fail(`staged CLI Viewer missing server module ${viewerModule}`);
+    }
+  }
 
-  const cliReadme = readFileSync(join(REPO_ROOT, 'dist-packages', 'cli', 'README.md'), 'utf8');
+  const cliReadme = readFileSync(join(PACKAGES_OUT_ROOT, 'cli', 'README.md'), 'utf8');
   for (const command of CLI_COMMANDS) {
     if (!cliReadme.includes(`pxs-gen ${command}`)) fail(`generated CLI readme missing pxs-gen ${command}`);
   }
   if (/--(?:strict|seed)|behavior-tree/i.test(cliReadme)) {
     fail('generated CLI readme retains stale command claims');
   }
-  const mcpReadme = readFileSync(join(REPO_ROOT, 'dist-packages', 'mcp', 'README.md'), 'utf8');
+  const previewLine = cliReadme.split('\n').map((line) => line.trim()).find((line) => line.startsWith('pxs-gen preview'));
+  if (!previewLine) fail('generated CLI readme missing preview example');
+  const previewTokens = previewLine.split(/\s+/);
+  if (previewTokens[0] !== 'pxs-gen' || previewTokens[1] !== 'preview') {
+    fail(`generated CLI readme preview example malformed: ${previewLine}`);
+  }
+  if (previewTokens.includes('--dist')) {
+    fail('generated CLI readme preview example must use the default installed runtime dist');
+  }
+  for (const token of previewTokens.slice(2)) {
+    if (!/^(?:--port|\d+)$/.test(token)) fail(`generated CLI readme preview uses unsupported token: ${token}`);
+  }
+  const previewArgs = previewTokens.slice(1);
+  const portIndex = previewArgs.indexOf('--port');
+  if (portIndex !== -1) {
+    if (portIndex + 1 >= previewArgs.length) fail('generated CLI readme preview --port is missing a value');
+    previewArgs[portIndex + 1] = '0';
+  }
+
+  const mcpReadme = readFileSync(join(PACKAGES_OUT_ROOT, 'mcp', 'README.md'), 'utf8');
   if (!/seven/i.test(mcpReadme)) fail('generated MCP readme must describe seven tools');
   for (const toolName of MCP_TOOLS) {
     if (!mcpReadme.includes(toolName)) fail(`generated MCP readme missing ${toolName}`);
@@ -303,7 +344,7 @@ async function main(): Promise<void> {
 
     const tarballs: Array<{ name: string; version: string; path: string; size: number }> = [];
     for (const pkg of PUBLIC_PACKAGES) {
-      const pkgDir = resolve(REPO_ROOT, pkg.dir);
+      const pkgDir = pkg.isRoot ? resolve(REPO_ROOT, pkg.dir) : join(PACKAGES_OUT_ROOT, pkg.id);
       const packOut = JSON.parse(
         run('npm', ['pack', '--json', '--pack-destination', packDir], pkgDir),
       ) as Array<{ filename: string; name: string; version: string; size: number }>;
@@ -344,12 +385,25 @@ async function main(): Promise<void> {
         fail(`@pxs-gen/cli tarball missing static Viewer asset ${asset}`);
       }
     }
-    for (const required of ['package/dist/cli/src/index.js', 'package/templates/starter-humanoid/character.json']) {
+    for (const required of [
+      'package/dist/cli/src/index.js',
+      'package/dist/viewer/src/index.js',
+      'package/dist/viewer/src/server.js',
+      'package/dist/viewer/src/security.js',
+      'package/templates/starter-humanoid/character.json',
+    ]) {
       if (!cliTarList.includes(required)) fail(`@pxs-gen/cli tarball missing ${required}`);
     }
     const cliTarballReadme = run('tar', ['-xOf', cliTarball.path, 'package/README.md'], workDir);
     for (const command of CLI_COMMANDS) {
       if (!cliTarballReadme.includes(`pxs-gen ${command}`)) fail(`packed CLI readme missing pxs-gen ${command}`);
+    }
+    const packedPreviewLine = cliTarballReadme
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line.startsWith('pxs-gen preview'));
+    if (!packedPreviewLine || packedPreviewLine.includes('--dist')) {
+      fail('packed CLI readme preview example must use the default installed runtime dist');
     }
 
     const mcpTarList = run('tar', ['-tzf', mcpTarball.path], workDir).trim().split('\n');
@@ -446,7 +500,7 @@ async function main(): Promise<void> {
     if (undone.revision !== 3 || undone.result?.restored?.id !== 'checkpoint-1') {
       fail(`installed CLI undo failed: ${JSON.stringify(undone)}`);
     }
-    await verifyStaticViewer(cliBin, consumerDir);
+    await verifyStaticViewer(cliBin, consumerDir, previewArgs);
 
     // 2. MCP binary stdio JSON-RPC smoke with exactly seven v2 tools.
     const mcpBin = join(consumerNodeModules, '.bin', 'pxs-gen-mcp');
@@ -636,6 +690,7 @@ export async function verifyTypes(
       `${JSON.stringify({
         ok: true,
         version: rootManifest.version,
+        stagingRoot: PACKAGES_OUT_ROOT,
         packages: tarballs.map(({ name, version, size }) => ({ name, version, size })),
         provenance,
         mcpTools: MCP_TOOLS,

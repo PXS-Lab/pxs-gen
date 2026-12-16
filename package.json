@@ -52,7 +52,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test test/*.test.ts packages/*/test/*.test.ts",
+    "test": "node --test \"test/**/*.test.ts\" \"packages/*/test/**/*.test.ts\"",
     "build": "node scripts/build-package.ts",
     "build:packages": "node scripts/build-release-packages.ts",
     "verify:package": "node scripts/verify-external-consumer.ts",
