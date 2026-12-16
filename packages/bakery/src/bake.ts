@@ -1406,6 +1406,7 @@ export function repairProjectionCraft(
             cleanShade[cell] = newShade;
             movedCells.add(cell);
           }
+          regionStart[bestId] = start + minArea;
           regionLen[bestId] = (regionLen[bestId] as number) - minArea;
           slotShadeMask[slot] = mask | (1 << newShade);
         }

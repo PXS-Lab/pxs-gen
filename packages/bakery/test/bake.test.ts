@@ -516,6 +516,60 @@ test('craft repair leaves no shade region below celMinBandArea when carving near
   assert.ok((leftover.cel.bandsPerSlot.torso ?? 0) >= 3);
 });
 
+test('third-band restore advances the carve cursor so a second attempt carves a new slice', () => {
+  const tier = 72 as const;
+  const minArea = celMinBandArea(tier);
+  const chars = ['.', 'a', 'b', 'c', 'd', 'e'];
+  const torsoRows = Array.from({ length: tier }, () => new Array<string>(tier).fill('.'));
+  const capeRows = Array.from({ length: tier }, () => new Array<string>(tier).fill('.'));
+  // Torso: a 22-cell single shade after tiny 1-cell shades are merge-cleaned into it.
+  const torsoX = 4;
+  const torsoLength = 3 * minArea + 4;
+  for (let offset = 0; offset < torsoLength - 2; offset += 1) torsoRows[8]![torsoX + offset] = chars[2] as string;
+  torsoRows[8]![torsoX + torsoLength - 2] = chars[3] as string;
+  torsoRows[8]![torsoX + torsoLength - 1] = chars[4] as string;
+  // Another slot keeps the torso primary threshold and blob gate from firing before cleanup.
+  for (const [rowIndex, shade] of [[12, 1], [14, 2], [16, 3]] as const) {
+    for (let offset = 0; offset < 20; offset += 1) capeRows[rowIndex]![4 + offset] = chars[shade] as string;
+  }
+  const projection: FrameProjection = {
+    slots: new Map([
+      ['torso', { grid: torsoRows.map((row) => row.join('')), anchor: [0, 0] }],
+      ['cape', { grid: capeRows.map((row) => row.join('')), anchor: [0, 0] }],
+    ]),
+    cel: { tier, specklePct: 0, bandsPerSlot: {} },
+    rawMask: new Uint8Array(tier * tier),
+  };
+  repairProjectionCraft(
+    new Set([projection]),
+    ['torso', 'cape'],
+    new Map([['torso', [0, 0]], ['cape', [0, 0]]]),
+    tier,
+  );
+  const row = projection.slots.get('torso')?.grid[8] ?? '';
+  const shades = new Set<string>();
+  let current = '.';
+  let runLength = 0;
+  for (let x = torsoX; x < torsoX + torsoLength; x += 1) {
+    const ch = row[x] ?? '.';
+    if (ch === '.') continue;
+    shades.add(ch);
+    if (ch === current) {
+      runLength += 1;
+      continue;
+    }
+    if (current !== '.') {
+      assert.ok(runLength >= minArea, `shade ${current} run ${runLength} < ${minArea}`);
+    }
+    current = ch;
+    runLength = 1;
+  }
+  if (current !== '.') assert.ok(runLength >= minArea, `shade ${current} run ${runLength} < ${minArea}`);
+  assert.equal(shades.size, 3, `expected 3 distinct shades, got ${[...shades].join('')}`);
+  assert.equal(projection.cel.bandsPerSlot.torso, 3);
+  assert.ok(projection.cel.specklePct <= 1, `specklePct ${projection.cel.specklePct}`);
+});
+
 test('BakeResult.cel reports post-repair emitted grids', () => {
   const cases: ReadonlyArray<readonly [BakeRigSpec['tier'], BakeRigSpec['facing'], readonly BakeActionId[]]> = [
     [48, '4dir', ['idle', 'attack']],
