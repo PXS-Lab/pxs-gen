@@ -115,30 +115,31 @@ try {
   writeFileSync(join(consumerDir, 'package.json'), JSON.stringify({ name: 'external-consumer', private: true, type: 'module' }));
   run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', tarball], consumerDir);
 
-  const consumerSource = `import type { ValidationResult } from 'pxs-gen/protocol';
-import { validateBundle } from 'pxs-gen/protocol';
-import type { CompiledCharacterBank, PixelFrame } from 'pxs-gen/pixel';
-import { compilePixelCharacter } from 'pxs-gen/pixel';
-import type { RuntimeOptions, RuntimeSample } from 'pxs-gen/runtime';
-import { Runtime } from 'pxs-gen/runtime';
+  const consumerSource = `import type { V2Bundle, V2ValidationResult } from 'pxs-gen/protocol';
+import { validateV2Bundle } from 'pxs-gen/protocol';
+import type { V2Character, V2CompileOptions, V2Frame } from 'pxs-gen/pixel';
+import { compileV2Character } from 'pxs-gen/pixel';
+import type { V2PlaybackSample, V2Runtime } from 'pxs-gen/runtime';
+import { createV2Playback } from 'pxs-gen/runtime';
 import type { ControllerOptions, PixelDrawingContext } from 'pxs-gen/render-canvas2d';
 import { CharacterController, drawFrame } from 'pxs-gen/render-canvas2d';
 
 export function check(
-  bundle: RuntimeOptions['bundle'],
-  bank: CompiledCharacterBank,
-  frame: PixelFrame,
+  bundle: V2Bundle,
+  frame: V2Frame,
   ctx: PixelDrawingContext,
 ): void {
-  const validation: ValidationResult = validateBundle(bundle);
-  const options: RuntimeOptions = { bundle, seed: 1, fixedDtMs: 16 };
-  const runtime = new Runtime(options);
-  const controllerOptions: ControllerOptions = { runtime, bank };
+  const validation: V2ValidationResult = validateV2Bundle(bundle);
+  const options: V2CompileOptions = { facing: 'e' };
+  const character: V2Character = compileV2Character(bundle, options);
+  const runtime: V2Runtime = createV2Playback(character);
+  runtime.play(runtime.actionIds[0]!);
+  const sample: V2PlaybackSample = runtime.step(16);
+  const controllerOptions: ControllerOptions = { character };
   const controller: CharacterController = new CharacterController(controllerOptions);
-  const sample: RuntimeSample | null = runtime.sample();
-  void controller;
+  void validation;
   void sample;
-  void compilePixelCharacter;
+  void controller;
   drawFrame(ctx, frame);
 }
 `;
@@ -210,9 +211,9 @@ const optionalRejected = {
 console.log(JSON.stringify({
   newlyDefined,
   loaded: [
-    typeof protocol.validateBundle,
-    typeof pixel.compilePixelCharacter,
-    typeof runtime.Runtime,
+    typeof protocol.validateV2Bundle,
+    typeof pixel.compileV2Character,
+    typeof runtime.createV2Playback,
     typeof renderCanvas2d.drawFrame,
   ],
   resolutions,

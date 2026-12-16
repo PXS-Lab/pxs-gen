@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
@@ -11,7 +11,7 @@ import type { TestContext } from 'node:test';
 import { PRESET_ACTION_IDS, validateV2Bundle } from '@pxs-gen/protocol';
 import type { V2Bundle } from '@pxs-gen/protocol';
 import { compileV2Character } from '@pxs-gen/pixel';
-import type { V2Character } from '@pxs-gen/pixel';
+import type { V2Character, V2Frame } from '@pxs-gen/pixel';
 import { createV2Playback } from '@pxs-gen/runtime';
 import type { V2PlaybackSample } from '@pxs-gen/runtime';
 
@@ -213,7 +213,7 @@ test('F16 standalone starter mounts, draws 64x64 frames deterministically and ma
   const expectedCharacter = compileV2Character(bundle);
   const expectedPlayback = createV2Playback(expectedCharacter);
   expectedPlayback.play('idle');
-  const expectedFrames = [];
+  const expectedFrames: V2Frame[] = [];
   let expectedLastSample: V2PlaybackSample | null = null;
   for (let tick = 0; tick < 300; tick += 1) {
     const sample = expectedPlayback.step(tick === 0 ? 0 : 16);
@@ -297,5 +297,3 @@ test('F16 standalone starter mounts, draws 64x64 frames deterministically and ma
   assert.equal(scriptOutput.elapsedMs, expectedLastSample!.elapsedMs);
   assert.equal(scriptOutput.finished, expectedLastSample!.finished);
 });
-
-void relative;
