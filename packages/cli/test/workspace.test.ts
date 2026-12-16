@@ -134,6 +134,18 @@ test('workspace mutation commands return canonical kernel results and enforce re
   assert.deepEqual(JSON.parse(readFileSync(join(root, 'bt.json'), 'utf8')), SLICE_D_TREE);
 });
 
+test('patch-clip accepts replace_frames and forwards it unchanged', async (t) => {
+  const root = await makeWorkspace(t);
+  const opFile = join(root, 'clip.json');
+  const frames = [{ durationMs: 150, sockets: {} }, { durationMs: 80, sockets: {} }, { durationMs: 100, sockets: {} }];
+  writeJson(opFile, { op: 'replace_frames', frames });
+  const result = assertSuccess(runCli(workspaceArgs(root, 'patch-clip', [
+    '--clip', 'idle', '--op', opFile,
+  ]))) as { revision: number; result: { frames: Array<{ durationMs: number }> } };
+  assert.equal(result.revision, 2);
+  assert.deepEqual(result.result.frames.map((frame) => frame.durationMs), [150, 80, 100]);
+});
+
 test('dry-run mutations and checkpoint leave every workspace file unchanged', async (t) => {
   const root = await makeWorkspace(t);
   const patchFile = join(root, 'patch.json');
@@ -597,7 +609,7 @@ test('compose-motion applies VFX, pose-preserving clip frames and events with dr
   assert.deepEqual(snapshot(root), before);
 
   const unknownSpec = join(specDir, 'unknown-motion.json');
-  writeJson(unknownSpec, { ...spec, actionId: 'missing', events: [] });
+  writeJson(unknownSpec, { ...spec, actionId: 'missing', events: [], vfx: undefined });
   const unknown = runCli(workspaceArgs(root, 'compose-motion', ['--spec', unknownSpec]));
   assert.equal(unknown.status, 4, unknown.stderr);
   assert.equal(parseError(unknown.stderr).code, 'PATCH_SHAPE');

@@ -277,12 +277,23 @@ test('composeProceduralMotion refuses malformed specs and rigs with MOTION_INPUT
     ['vfx too few variants', { ...slashFixture, vfx: { ...slashFixture.vfx, variants: ['f0'] } }],
     ['vfx variant names', { ...slashFixture, vfx: { ...slashFixture.vfx, variants: ['g0', 'f1'] } }],
     ['vfx socket collision', { ...slashFixture, vfx: { ...slashFixture.vfx, socket: 'torso' } }],
+    ['vfx unsupported action', { ...slashFixture, actionId: 'attack', clipId: 'attack-motion' }],
+    ['vfx unsupported roll arc', { ...slashFixture, actionId: 'roll', arc: 'roll', clipId: 'roll-motion' }],
     ['bad ppu', attackFixture, { pixelsPerUnit: 0 }],
     ['bad motionScale', attackFixture, { pixelsPerUnit: 40, motionScale: 0 }],
   ];
   for (const [label, spec, rig] of cases) {
     expectMotionInvalid(() => composeProceduralMotion(spec as MotionSpec, rig ?? ppu));
   }
+});
+
+test('composeProceduralMotion tags VFX visibility from the supported action slug', () => {
+  const patch = composeProceduralMotion(
+    { ...slashFixture, actionId: 'dash', clipId: 'dash-motion', events: [] },
+    { pixelsPerUnit: 40 },
+  );
+  assert.deepEqual(patch.visibility, { vfx_slash: { whenActionTags: ['dash'] } });
+  assert.deepEqual(patch.vfxPart?.visibility, { whenActionTags: ['dash'] });
 });
 
 test('slashArc draws deterministic quarter-arc grids across tiers', () => {

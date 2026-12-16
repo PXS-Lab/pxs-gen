@@ -578,6 +578,8 @@ test('re-compose drops stale motion state and compose refuses foreign id collisi
   assert.ok(clip.frames[2]?.sockets.torso?.translate, 'primary motion remains composed');
   assert.equal(clip.frames[2]?.sockets.torso?.pose, initial.clips.slash?.frames[2]?.sockets.torso?.pose);
   assert.notEqual(clip.frames[2]?.sockets.vfx?.pose, 'f0');
+  assert.deepEqual(bundle.actions.slash.events, [], 'stale composed events are cleared when recomposed with no events');
+  assert.deepEqual(second.result, { actionId: 'slash', clipId: 'slash-motion', frameCount: 5, eventIds: [] });
   assert.equal(validateBundle(bundle, 'strict').ok, true, JSON.stringify(validateBundle(bundle, 'strict').issues.slice(0, 4)));
 
   const third = await workspace.patchComposeMotion('slash', patch);
@@ -586,5 +588,6 @@ test('re-compose drops stale motion state and compose refuses foreign id collisi
   assert.equal(recomposed.equipment.vfx, 'vfx_slash', 'owning the generated clip/part allows recompose');
   assert.equal(recomposed.parts.vfx_slash?.slot, 'vfx');
   assert.equal(recomposed.clips['slash-motion']?.frames[2]?.sockets.vfx?.pose, 'f0');
+  assert.deepEqual(recomposed.actions.slash.events?.map((event) => event.id), ['hitstop-slash', 'shake-slash']);
   assert.equal(validateBundle(recomposed, 'strict').ok, true);
 });

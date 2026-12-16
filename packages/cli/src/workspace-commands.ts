@@ -231,7 +231,7 @@ async function clipOperation(path: string): Promise<ClipFrameOp> {
     throw new CliError('INPUT_INVALID', 'clip operation must contain an object');
   }
   const operation = value as Record<string, unknown>;
-  if (!['insert_frame', 'delete_frame', 'reorder_frame', 'set_duration'].includes(String(operation.op))) {
+  if (!['insert_frame', 'delete_frame', 'reorder_frame', 'set_duration', 'replace_frames'].includes(String(operation.op))) {
     throw new CliError('INPUT_INVALID', 'clip operation must have a supported op');
   }
   // Frame contents and indices are validated by the workspace mutation gate.

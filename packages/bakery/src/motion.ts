@@ -150,9 +150,6 @@ function phaseOffsets(arc: MotionArc, frameCount: number): Offset[] {
   return offsets;
 }
 
-function arcTagFor(actionId: string, arc: MotionArc): string {
-  return arc === 'dash' || actionId === 'dash' ? 'dash' : 'slash';
-}
 
 function validateSpec(value: unknown): ValidatedSpec {
   if (!isRecord(value)) motionInvalid('motion spec must be an object');
@@ -198,6 +195,9 @@ function validateSpec(value: unknown): ValidatedSpec {
   const rawVfx = value['vfx'];
   if (rawVfx !== undefined) {
     if (!isRecord(rawVfx)) motionInvalid('vfx must be an object');
+    if (actionId !== 'slash' && actionId !== 'dash') {
+      motionInvalid('vfx requires actionId "slash" or "dash" so its visibility tag matches the target action');
+    }
     const partId = rawVfx['partId'];
     const socket = rawVfx['socket'];
     if (!isId(partId)) motionInvalid('vfx.partId must match ID_RE');
@@ -364,12 +364,12 @@ export function composeProceduralMotion(
     return { durationMs: validated.frameMs, sockets };
   });
 
-  const tag = arcTagFor(validated.actionId, validated.arc);
+  const tag = validated.actionId === 'dash' ? 'dash' : 'slash';
   const visibility: Record<string, PartVisibilityPredicate> = {};
   let vfxPart: PartAsset | undefined;
   if (validated.vfx) {
     visibility[validated.vfx.partId] = { whenActionTags: [tag] };
-    vfxPart = buildVfxPart(tier, validated.vfx.partId, validated.vfx.variants, tag === 'dash' ? 'dash' : 'slash');
+    vfxPart = buildVfxPart(tier, validated.vfx.partId, validated.vfx.variants, tag);
   }
 
   const clip: ClipSpec = {

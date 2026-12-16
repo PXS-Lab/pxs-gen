@@ -512,7 +512,7 @@ function applyComposeMotionOperation(
   action.clipRules = structuredClone(clipRules);
 
   const events = validateEvents(patch.events);
-  if (events.length > 0) action.events = structuredClone(events);
+  action.events = structuredClone(events);
 
   if (patch.visibility !== undefined && (typeof patch.visibility !== 'object' || patch.visibility === null || Array.isArray(patch.visibility))) {
     throw new WorkspaceError('PATCH_SHAPE', 'visibility must be an object');
