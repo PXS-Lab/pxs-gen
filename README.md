@@ -38,9 +38,15 @@ Multi-resolution characters authored across `48×48`, `72×72`, `128×128`, and 
   <img src="./docs/assets/showcase-tiers.png" alt="Multi-resolution character gallery across 48x48, 72x72, 128x128, and 256x256 tiers" width="100%" />
 </p>
 
-| [Ember Knight (`48×48`)](./examples/characters/ember-knight-48/) | [Moss Ranger (`72×72`)](./examples/characters/moss-ranger-72/) | [Astral Mage (`128×128`)](./examples/characters/astral-mage-128/) | [Lantern Warden (`256×256`)](./examples/characters/lantern-warden-256/) |
+| [Ember Knight (`48×48 · Walk`)](./examples/characters/ember-knight-48/) | [Moss Ranger (`72×72 · Walk`)](./examples/characters/moss-ranger-72/) | [Astral Mage (`128×128 · Walk`)](./examples/characters/astral-mage-128/) | [Lantern Warden (`256×256 · Walk`)](./examples/characters/lantern-warden-256/) |
 | :---: | :---: | :---: | :---: |
-| <img src="./docs/assets/showcase-ember-knight-48.png" alt="Ember Knight 48x48" width="180" /> | <img src="./docs/assets/showcase-moss-ranger-72.png" alt="Moss Ranger 72x72" width="180" /> | <img src="./docs/assets/showcase-astral-mage-128.png" alt="Astral Mage 128x128" width="180" /> | <img src="./docs/assets/showcase-lantern-warden-256.png" alt="Lantern Warden 256x256" width="180" /> |
+| <img src="./docs/assets/showcase-ember-knight-48-walk.gif" alt="Ember Knight 48x48 walk cycle" width="180" /> | <img src="./docs/assets/showcase-moss-ranger-72-walk.gif" alt="Moss Ranger 72x72 walk cycle" width="180" /> | <img src="./docs/assets/showcase-astral-mage-128-walk.gif" alt="Astral Mage 128x128 walk cycle" width="180" /> | <img src="./docs/assets/showcase-lantern-warden-256-walk.gif" alt="Lantern Warden 256x256 walk cycle" width="180" /> |
+
+Full `48×48` action set (`idle`, `walk`, `attack`, `slash`, `dash`, `roll`) compiled from a single [`ember-knight-48`](./examples/characters/ember-knight-48/) bundle:
+
+<p align="center">
+  <img src="./docs/assets/showcase-ember-knight-48-actions.gif" alt="Ember Knight 48x48 full action set: idle, walk, attack, slash, dash, and roll" width="100%" />
+</p>
 
 Adaptive concept-art import scales a single illustration across all four canvas tiers while preserving crisp silhouettes and semantic color slots:
 
