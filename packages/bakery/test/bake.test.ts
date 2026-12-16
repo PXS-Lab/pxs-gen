@@ -20,10 +20,12 @@ import {
   validateBakeSpec,
   type BakeActionId,
   type BakeJoint,
+  type BakePose,
   type BakeRigSpec,
   type BakeResult,
   type BakeryErrorCode,
 } from '../src/index.ts';
+import { enforceCraftGate } from '../src/bake.ts';
 import { celMinBandArea, celShadeFrame, checkCelSpeckleGate } from '../src/cel.ts';
 
 const fixture = JSON.parse(
@@ -353,6 +355,41 @@ test('every tier bakes natively sized, meets tier detail, resists upscale detect
   assert.equal(first.hash, second.hash);
   assert.equal(first.hash.length, 64);
   assert.deepEqual(bakeToBundle(spec48), first.bundle);
+});
+
+test('enforceCraftGate rejects a non-sequence frame craft failure even when motion passes', () => {
+  const actionAudit = {
+    schema: 'pxs-gen/craft-audit/1',
+    passed: false,
+    thresholds: {},
+    frames: [],
+    sequence: { frameCount: 2, deltas: [5], nonStaticFrameDelta: null, gate: 'skipped' },
+    worst: { outer2pxPct: 0, lCornerDoubles: 0, orphanColorPct: 0, flatBlobPct: 0, minShadesPerPrimary: 3 },
+    failures: [{
+      code: 'CRAFT_OUTER_2PX',
+      gate: 'outer2px',
+      frameIndex: 0,
+      metric: 'outer2pxPct',
+      value: 9,
+      threshold: 5,
+      operator: '<=',
+      message: 'outer2pxPct 9 exceeds max 5',
+    }],
+  };
+  const audit = {
+    schema: 'pxs-gen/craft-bundle-audit/1',
+    passed: false,
+    actions: { idle: actionAudit },
+  };
+  const actionPoses = new Map<BakeActionId, readonly BakePose[]>([
+    ['idle', [{ ...POSE_LIBRARY.idle[0] }, { ...POSE_LIBRARY.idle[2] }]],
+  ]);
+  const gated = enforceCraftGate(audit as unknown as Parameters<typeof enforceCraftGate>[0], actionPoses);
+  assert.equal(gated.passed, false);
+  assert.equal(gated.actions.idle?.passed, false);
+  assert.equal(gated.actions.idle?.sequence.gate, 'pass');
+  assert.equal(gated.actions.idle?.failures.length, 1);
+  assert.equal(gated.actions.idle?.failures[0]?.gate, 'outer2px');
 });
 
 test('clean cel bands report zero grain and crafted single-pixel band frames throw BAKE_CEL_SPECKLE', () => {

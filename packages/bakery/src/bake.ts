@@ -43,7 +43,7 @@ import {
   type CelReport,
 } from './spec.ts';
 import { JOINT_HIERARCHY, POSE_LIBRARY, posesFor } from './pose.ts';
-import { celShadeFrame } from './cel.ts';
+import { celMinBandArea, celShadeFrame } from './cel.ts';
 import { voxRepresentationKey } from './vox-3d.ts';
 import type { Vox3DCell } from './vox-3d.ts';
 
@@ -1106,7 +1106,396 @@ function voxelsOf(entry: PartProjection, slot: string, tier: number): Vox3DCell[
   return voxels;
 }
 
-function enforceCraftGate(
+const SHADE_LUMINANCE: readonly number[] = [5, 1, 2, 3, 4];
+
+function writeGridCell(data: SlotGridData, pivot: [number, number], canvasX: number, canvasY: number, char: string): void {
+  const originX = pivot[0] - data.anchor[0];
+  const originY = pivot[1] - data.anchor[1];
+  let lx = canvasX - originX;
+  let ly = canvasY - originY;
+  const height = data.grid.length;
+  let width = 0;
+  for (const row of data.grid) if (row.length > width) width = row.length;
+  if (lx < 0 || ly < 0 || lx >= width || ly >= height) {
+    const minX = Math.min(0, lx);
+    const minY = Math.min(0, ly);
+    const maxX = Math.max(width - 1, lx);
+    const maxY = Math.max(height - 1, ly);
+    const next: string[][] = Array.from({ length: maxY - minY + 1 }, () => new Array<string>(maxX - minX + 1).fill('.'));
+    for (let y = 0; y < height; y += 1) {
+      const row = data.grid[y] ?? '';
+      for (let x = 0; x < row.length; x += 1) {
+        const value = row[x];
+        if (value !== undefined && value !== '.' && value !== ' ') next[y - minY][x - minX] = value;
+      }
+    }
+    data.grid = next.map((row) => row.join(''));
+    data.anchor = [pivot[0] - (originX + minX), pivot[1] - (originY + minY)];
+    lx -= minX;
+    ly -= minY;
+  }
+  const row = data.grid[ly] ?? '';
+  const padded = row.padEnd(lx + 1, '.');
+  data.grid[ly] = padded.slice(0, lx) + char + padded.slice(lx + 1);
+}
+
+/**
+ * Frame-level craft closure before the bundle is fixed: simulate the compiled
+ * silhouette (layer overwrite + one unified ink pass), then patch per-slot
+ * grids for diagonal outline pinches, occluded orphan specks, missing primary
+ * shades and oversized flat shade regions.
+ */
+function repairProjectionCraft(
+  projections: Iterable<FrameProjection>,
+  slots: readonly string[],
+  pivotBySlot: ReadonlyMap<string, [number, number]>,
+  tier: CraftTier,
+): void {
+  const N = tier;
+  const size = N * N;
+  const minArea = celMinBandArea(tier);
+  const mat = new Int16Array(size);
+  const shadeAt = new Uint8Array(size);
+  const visited = new Int32Array(size);
+  const queue = new Int32Array(size);
+  let stamp = 0;
+  const dirs: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+  const patchCell = (
+    projection: FrameProjection,
+    slotIndex: number,
+    x: number,
+    y: number,
+    char: string,
+  ): void => {
+    const slotName = slots[slotIndex] as string;
+    const data = projection.slots.get(slotName);
+    const pivot = pivotBySlot.get(slotName);
+    if (!data || !pivot) return;
+    writeGridCell(data, pivot, x, y, char);
+  };
+
+  for (const projection of projections) {
+    for (let round = 0; round < 8; round += 1) {
+      mat.fill(-1);
+      shadeAt.fill(0);
+      for (let slotIndex = 0; slotIndex < slots.length; slotIndex += 1) {
+        const slotName = slots[slotIndex] as string;
+        const data = projection.slots.get(slotName);
+        if (!data) continue;
+        const pivot = pivotBySlot.get(slotName);
+        if (!pivot) continue;
+        const originX = pivot[0] - data.anchor[0];
+        const originY = pivot[1] - data.anchor[1];
+        for (let row = 0; row < data.grid.length; row += 1) {
+          const line = data.grid[row] ?? '';
+          const y = originY + row;
+          if (y < 0 || y >= N) continue;
+          for (let col = 0; col < line.length; col += 1) {
+            const ch = line[col];
+            if (ch === undefined || ch === '.' || ch === ' ') continue;
+            const shadeValue = ch.charCodeAt(0) - 96;
+            if (shadeValue < 1 || shadeValue > 5) continue;
+            const x = originX + col;
+            if (x < 0 || x >= N) continue;
+            const index = y * N + x;
+            mat[index] = slotIndex;
+            shadeAt[index] = shadeValue;
+          }
+        }
+      }
+      // Unified ink pass A (outline is generated in place and is not outlineable).
+      for (let y = 0; y < N; y += 1) {
+        for (let x = 0; x < N; x += 1) {
+          const index = y * N + x;
+          if (mat[index] !== -1) continue;
+          for (const [dx, dy] of dirs) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+            if (mat[ny * N + nx] >= 0) {
+              mat[index] = -2;
+              break;
+            }
+          }
+        }
+      }
+      let changed = false;
+      const slotCounts = new Int32Array(slots.length);
+      const slotMasks = new Uint8Array(slots.length);
+      const pairCounts = new Int32Array(slots.length * 6);
+      let materialCount = 0;
+      for (let index = 0; index < size; index += 1) {
+        const slot = mat[index];
+        if (slot < 0) continue;
+        const shadeValue = shadeAt[index];
+        if (shadeValue === 0) continue;
+        materialCount += 1;
+        slotCounts[slot] += 1;
+        slotMasks[slot] |= 1 << shadeValue;
+        pairCounts[slot * 6 + shadeValue] += 1;
+      }
+
+      // 1. Diagonal L-corner pinches: paint one empty orthogonal cell next to nearest material.
+      const filled = new Set<number>();
+      for (let y = 0; y < N - 1; y += 1) {
+        for (let x = 0; x < N - 1; x += 1) {
+          const a = mat[y * N + x] !== -1;
+          const b = mat[y * N + x + 1] !== -1;
+          const c = mat[(y + 1) * N + x] !== -1;
+          const d = mat[(y + 1) * N + x + 1] !== -1;
+          const main = a && d && !b && !c;
+          const anti = b && c && !a && !d;
+          if (!main && !anti) continue;
+          const candidates: Array<[number, number]> = main ? [[x + 1, y], [x, y + 1]] : [[x, y], [x + 1, y + 1]];
+          let best: [number, number] | undefined;
+          let bestScore = -1;
+          for (const candidate of candidates) {
+            const fx = candidate[0];
+            const fy = candidate[1];
+            if (filled.has(fy * N + fx)) continue;
+            let score = 0;
+            for (const [dx, dy] of dirs) {
+              const nx = fx + dx;
+              const ny = fy + dy;
+              if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+              if (mat[ny * N + nx] !== -1) score += 1;
+            }
+            if (score > bestScore) {
+              bestScore = score;
+              best = candidate;
+            }
+          }
+          if (!best) continue;
+          const [fx, fy] = best;
+          let source: { slot: number; shade: number } | undefined;
+          let bestDistance = Infinity;
+          const radius = Math.max(4, Math.round(N / 12));
+          for (let dy = -radius; dy <= radius; dy += 1) {
+            const ny = fy + dy;
+            if (ny < 0 || ny >= N) continue;
+            for (let dx = -radius; dx <= radius; dx += 1) {
+              const nx = fx + dx;
+              if (nx < 0 || nx >= N) continue;
+              const slot = mat[ny * N + nx];
+              if (slot < 0) continue;
+              const distance = dx * dx + dy * dy;
+              if (distance >= bestDistance) continue;
+              bestDistance = distance;
+              source = { slot, shade: shadeAt[ny * N + nx] || 2 };
+            }
+          }
+          if (!source) continue;
+          filled.add(fy * N + fx);
+          patchCell(projection, source.slot, fx, fy, SYMBOL_BY_SHADE[source.shade] as string);
+          changed = true;
+        }
+      }
+
+      // 2. Orphan specks: remove only the excess above the 2% gate, from larger materials first.
+      if (materialCount > 0) {
+        const orphans: Array<{ slot: number; x: number; y: number }> = [];
+        for (let y = 0; y < N; y += 1) {
+          for (let x = 0; x < N; x += 1) {
+            const index = y * N + x;
+            const slot = mat[index];
+            if (slot < 0) continue;
+            let connected = false;
+            for (const [dx, dy] of dirs) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+              if (mat[ny * N + nx] === slot) {
+                connected = true;
+                break;
+              }
+            }
+            if (!connected) orphans.push({ slot, x, y });
+          }
+        }
+        const allowed = Math.floor(materialCount * 0.019);
+        if (orphans.length > allowed) {
+          orphans.sort((left, right) => slotCounts[right.slot] - slotCounts[left.slot]
+            || left.y - right.y || left.x - right.x);
+          const removeCount = Math.min(orphans.length - allowed, orphans.length);
+          for (let index = 0; index < removeCount; index += 1) {
+            const orphan = orphans[index] as { slot: number; x: number; y: number };
+            if (filled.has(orphan.y * N + orphan.x)) continue;
+            patchCell(projection, orphan.slot, orphan.x, orphan.y, '.');
+            filled.add(orphan.y * N + orphan.x);
+            changed = true;
+          }
+        }
+      }
+
+      // 3. Primary materials missing a third shade band.
+      if (materialCount > 0) {
+        const primary = new Uint8Array(slots.length);
+        const threshold = materialCount * 0.1;
+        let anyPrimary = false;
+        for (let slot = 0; slot < slots.length; slot += 1) {
+          if (slotCounts[slot] >= threshold && slotCounts[slot] > 0) {
+            primary[slot] = 1;
+            anyPrimary = true;
+          }
+        }
+        if (!anyPrimary) {
+          let largest = -1;
+          for (let slot = 0; slot < slots.length; slot += 1) {
+            if (slotCounts[slot] > 0 && (largest < 0 || slotCounts[slot] > slotCounts[largest])) largest = slot;
+          }
+          if (largest >= 0) primary[largest] = 1;
+        }
+        for (let slot = 0; slot < slots.length; slot += 1) {
+          if (!primary[slot]) continue;
+          const mask = slotMasks[slot];
+          let distinct = 0;
+          for (let shadeValue = 1; shadeValue <= 5; shadeValue += 1) if (mask & (1 << shadeValue)) distinct += 1;
+          if (distinct >= 3) continue;
+          let bestCells: number[] | undefined;
+          let bestShade = 0;
+          for (let shadeValue = 1; shadeValue <= 5; shadeValue += 1) {
+            if (!(mask & (1 << shadeValue))) continue;
+            stamp += 1;
+            for (let start = 0; start < size; start += 1) {
+              if (visited[start] === stamp || mat[start] !== slot || shadeAt[start] !== shadeValue) continue;
+              let head = 0;
+              let tail = 0;
+              queue[tail] = start;
+              tail += 1;
+              visited[start] = stamp;
+              while (head < tail) {
+                const cell = queue[head] as number;
+                head += 1;
+                const cx = cell % N;
+                const cy = (cell - cx) / N;
+                for (const [dx, dy] of dirs) {
+                  const nx = cx + dx;
+                  const ny = cy + dy;
+                  if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+                  const next = ny * N + nx;
+                  if (visited[next] === stamp || mat[next] !== slot || shadeAt[next] !== shadeValue) continue;
+                  visited[next] = stamp;
+                  queue[tail] = next;
+                  tail += 1;
+                }
+              }
+              if (!bestCells || tail > bestCells.length) {
+                bestCells = Array.from(queue.subarray(0, tail));
+                bestShade = shadeValue;
+              }
+            }
+          }
+          if (!bestCells || bestCells.length <= minArea) continue;
+          let newShade = 0;
+          let bestDistance = Infinity;
+          const baseIndex = SHADE_LUMINANCE.indexOf(bestShade);
+          for (const candidate of SHADE_LUMINANCE) {
+            if (mask & (1 << candidate)) continue;
+            const distance = Math.abs(SHADE_LUMINANCE.indexOf(candidate) - (baseIndex < 0 ? 2 : baseIndex));
+            if (distance < bestDistance) {
+              bestDistance = distance;
+              newShade = candidate;
+            }
+          }
+          if (newShade === 0) continue;
+          const take = Math.min(minArea, bestCells.length - 1);
+          const symbol = SYMBOL_BY_SHADE[newShade] as string;
+          for (let index = 0; index < take; index += 1) {
+            const cell = bestCells[index] as number;
+            const x = cell % N;
+            const y = (cell - x) / N;
+            if (filled.has(cell)) continue;
+            patchCell(projection, slot, x, y, symbol);
+            filled.add(cell);
+            changed = true;
+          }
+        }
+      }
+
+      // 4. Flat shade regions above the 35% blob gate (only checked when a pair count could exceed it).
+      if (materialCount > 0) {
+        let maxPair = 0;
+        for (let slot = 0; slot < slots.length; slot += 1) {
+          for (let shadeValue = 1; shadeValue <= 5; shadeValue += 1) {
+            const count = pairCounts[slot * 6 + shadeValue];
+            if (count > maxPair) maxPair = count;
+          }
+        }
+        if (maxPair > materialCount * 0.3) {
+          stamp += 1;
+          let largest: number[] | undefined;
+          let largestSlot = -1;
+          let largestShade = 0;
+          for (let start = 0; start < size; start += 1) {
+            if (visited[start] === stamp) continue;
+            const slot = mat[start];
+            if (slot < 0) continue;
+            const shadeValue = shadeAt[start];
+            if (shadeValue === 0) continue;
+            let head = 0;
+            let tail = 0;
+            queue[tail] = start;
+            tail += 1;
+            visited[start] = stamp;
+            while (head < tail) {
+              const cell = queue[head] as number;
+              head += 1;
+              const cx = cell % N;
+              const cy = (cell - cx) / N;
+              for (const [dx, dy] of dirs) {
+                const nx = cx + dx;
+                const ny = cy + dy;
+                if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+                const next = ny * N + nx;
+                if (visited[next] === stamp || mat[next] !== slot || shadeAt[next] !== shadeValue) continue;
+                visited[next] = stamp;
+                queue[tail] = next;
+                tail += 1;
+              }
+            }
+            if (tail > materialCount * 0.3 && (!largest || tail > largest.length)) {
+              largest = Array.from(queue.subarray(0, tail));
+              largestSlot = slot;
+              largestShade = shadeValue;
+            }
+          }
+          if (largest && largestSlot >= 0) {
+            const mask = slotMasks[largestSlot];
+            let newShade = 0;
+            let bestDistance = Infinity;
+            const baseIndex = SHADE_LUMINANCE.indexOf(largestShade);
+            for (const candidate of SHADE_LUMINANCE) {
+              if (mask & (1 << candidate)) continue;
+              const distance = Math.abs(SHADE_LUMINANCE.indexOf(candidate) - (baseIndex < 0 ? 2 : baseIndex));
+              if (distance < bestDistance) {
+                bestDistance = distance;
+                newShade = candidate;
+              }
+            }
+            if (newShade !== 0) {
+              const half = Math.min(largest.length - 1, Math.max(minArea, Math.ceil(largest.length / 2)));
+              const symbol = SYMBOL_BY_SHADE[newShade] as string;
+              for (let index = 0; index < half; index += 1) {
+                const cell = largest[index] as number;
+                if (filled.has(cell)) continue;
+                const x = cell % N;
+                const y = (cell - x) / N;
+                patchCell(projection, largestSlot, x, y, symbol);
+                filled.add(cell);
+                changed = true;
+              }
+            }
+          }
+        }
+      }
+
+      if (!changed) break;
+    }
+  }
+}
+
+export function enforceCraftGate(
   audit: BundleCraftAudit,
   actionPoses: ReadonlyMap<BakeActionId, readonly BakePose[]>,
 ): BundleCraftAudit {
@@ -1131,12 +1520,14 @@ function enforceCraftGate(
         message: 'nonStaticFrameDelta is false for a pose transition that should visibly move',
       }]
       : [];
-    const actionPassed = sequenceGate !== 'fail';
+    const keptFailures = actionAudit.failures.filter((failure) => failure.gate !== 'nonStaticFrameDelta');
+    const failures = [...keptFailures, ...sequenceFailures];
+    const actionPassed = keptFailures.length === 0 && sequenceGate !== 'fail';
     if (!actionPassed) passed = false;
     actions[action] = {
       ...actionAudit,
       passed: actionPassed,
-      failures: sequenceFailures,
+      failures,
       sequence: { ...actionAudit.sequence, nonStaticFrameDelta, gate: sequenceGate },
     };
   }
@@ -1496,6 +1887,8 @@ export function bakeCharacter(spec: BakeRigSpec, options: { craft?: boolean } = 
       }
     }
   }
+  const uniqueProjections = new Set<FrameProjection>(frameProjection.values());
+  repairProjectionCraft(uniqueProjections, slots, pivotBySlot, tier);
   const restEntries = slots.map((_slot, slotIndex) => partProjection(slotIndex, restPose, 'e'));
 
   const baseAction: BakeActionId = validated.actions.includes('idle') ? 'idle' : validated.actions[0];

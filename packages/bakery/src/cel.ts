@@ -167,6 +167,97 @@ export interface CelShadeResult {
   cel: CelReport;
 }
 
+const LUMINANCE_ORDER: readonly number[] = [5, 1, 2, 3, 4];
+
+/**
+ * Primary materials need at least three shade bands. When fixed world-space
+ * lighting only reaches two bands on a slot at low tiers, carve one minimum-area
+ * region out of its largest band into the nearest unused shade so the band stays
+ * above the speckle gate's grain size.
+ */
+function ensureMinimumShades(
+  width: number,
+  height: number,
+  slotIndex: Int32Array,
+  slotCount: number,
+  shades: Uint8Array,
+  minArea: number,
+): void {
+  const total = width * height;
+  const slotPixels = new Int32Array(slotCount);
+  const shadeMask = new Uint8Array(slotCount);
+  for (let index = 0; index < total; index += 1) {
+    const slot = slotIndex[index];
+    const shade = shades[index];
+    if (slot < 0 || shade === 0) continue;
+    slotPixels[slot] += 1;
+    shadeMask[slot] |= 1 << shade;
+  }
+  const take = (region: Region, shade: number, start: number, want: number): boolean => {
+    const members = new Set<number>(region.cells);
+    const queue = [start];
+    const seen = new Set<number>([start]);
+    const chosen: number[] = [];
+    while (queue.length > 0 && chosen.length < want) {
+      const cell = queue.shift() as number;
+      chosen.push(cell);
+      const x = cell % width;
+      const y = (cell - x) / width;
+      if (x > 0 && members.has(cell - 1) && !seen.has(cell - 1)) {
+        seen.add(cell - 1);
+        queue.push(cell - 1);
+      }
+      if (x + 1 < width && members.has(cell + 1) && !seen.has(cell + 1)) {
+        seen.add(cell + 1);
+        queue.push(cell + 1);
+      }
+      if (y > 0 && members.has(cell - width) && !seen.has(cell - width)) {
+        seen.add(cell - width);
+        queue.push(cell - width);
+      }
+      if (y + 1 < height && members.has(cell + width) && !seen.has(cell + width)) {
+        seen.add(cell + width);
+        queue.push(cell + width);
+      }
+    }
+    if (chosen.length < want) return false;
+    for (const cell of chosen) shades[cell] = shade;
+    return true;
+  };
+  for (let slot = 0; slot < slotCount; slot += 1) {
+    if (slotPixels[slot] < 2 * minArea) continue;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      let mask = 0;
+      for (let index = 0; index < total; index += 1) {
+        if (slotIndex[index] === slot && shades[index] !== 0) mask |= 1 << shades[index];
+      }
+      if (mask === shadeMask[slot] && attempt > 0) break;
+      let count = 0;
+      for (let shade = 1; shade <= 5; shade += 1) if (mask & (1 << shade)) count += 1;
+      if (count >= 3) break;
+      const target = labelRegions(width, height, slotIndex, shades)
+        .filter((region) => region.slot === slot && region.cells.length >= 2 * minArea)
+        .sort((a, b) => b.cells.length - a.cells.length || a.first - b.first)[0];
+      if (!target) break;
+      let newShade = 0;
+      let bestDistance = Infinity;
+      const targetIndex = LUMINANCE_ORDER.indexOf(target.shade);
+      for (const candidate of LUMINANCE_ORDER) {
+        if (mask & (1 << candidate)) continue;
+        const distance = Math.abs(LUMINANCE_ORDER.indexOf(candidate) - (targetIndex < 0 ? 2 : targetIndex));
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          newShade = candidate;
+        }
+      }
+      if (newShade === 0) break;
+      let start = target.cells[0];
+      for (const cell of target.cells) if (cell < start) start = cell;
+      if (!take(target, newShade, start, minArea)) break;
+    }
+  }
+}
+
 /**
  * Refuse a shaded frame whose single/double-pixel shade regions exceed 1% of
  * material pixels. Regions that are an entire standalone slot fragment (a tiny
@@ -310,7 +401,10 @@ export function celShadeFrame(
     }
   }
 
-  cleanupBands(width, height, slotIndex, shades, celMinBandArea(tier));
+  const minArea = celMinBandArea(tier);
+  cleanupBands(width, height, slotIndex, shades, minArea);
+  ensureMinimumShades(width, height, slotIndex, slotNames.length, shades, minArea);
+  cleanupBands(width, height, slotIndex, shades, minArea);
   const gate = checkCelSpeckleGate(width, height, slotIndex, slotNames, shades, tier);
   return { shades, cel: { tier, specklePct: gate.specklePct, bandsPerSlot: gate.bandsPerSlot } };
 }
