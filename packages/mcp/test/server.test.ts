@@ -1,5 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -85,15 +86,16 @@ test('initialize, ping, notifications and JSON-RPC errors follow the stdio contr
   });
 });
 
-test('tools/list exposes fifteen workspace tools with JSON schemas', async () => {
+test('tools/list exposes seventeen workspace tools with JSON schemas', async () => {
   const response = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
   assert.ok(response && !('error' in response));
   const tools = (response as { result: { tools: typeof TOOLS } }).result.tools;
-  assert.equal(tools.length, 15);
+  assert.equal(tools.length, 17);
   assert.deepEqual(tools.map((tool) => tool.name), [
     'pxs_workspace_open', 'pxs_upsert_part', 'pxs_patch_part_region', 'pxs_patch_part_anchor',
-    'pxs_patch_clip', 'pxs_import_png', 'pxs_bake_character', 'pxs_set_tree', 'pxs_validate', 'pxs_audit_craft',
-    'pxs_render_preview', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_simulate',
+    'pxs_patch_clip', 'pxs_import_png', 'pxs_export_aseprite', 'pxs_import_aseprite', 'pxs_bake_character',
+    'pxs_set_tree', 'pxs_validate', 'pxs_audit_craft', 'pxs_render_preview', 'pxs_build', 'pxs_checkpoint',
+    'pxs_undo', 'pxs_simulate',
   ]);
   for (const tool of tools) {
     assert.equal(tool.inputSchema.type, 'object');
@@ -165,6 +167,81 @@ test('all thirteen tools return the CLI payload for the same workspace operation
   await matches('pxs_checkpoint', { name: 'before undo' }, 'checkpoint', ['--name', 'before undo']);
   await matches('pxs_undo', {}, 'undo', []);
   await matches('pxs_simulate', { ticks: 4, seed: 7, sensorsFile: sensorsPath }, 'simulate', ['--ticks', '4', '--seed', '7', '--sensors', sensorsPath]);
+});
+
+test('pxs_export_aseprite and pxs_import_aseprite match CLI payloads and refuse bad inputs atomically', async (t) => {
+  const bundle = conceptBundle(48);
+  const root = await makeWorkspace(t, bundle);
+  const cliRoot = await makeWorkspace(t, bundle);
+  const out = join(root, 'idle.aseprite');
+  const cliOut = join(cliRoot, 'idle.aseprite');
+  const exported = await toolResult('pxs_export_aseprite', { workspace: root, out, actionId: 'idle' }) as {
+    bytes: string; sha256: string;
+  };
+  const cliExported = cliResult(['export-aseprite', '--workspace', cliRoot, '--out', cliOut, '--action', 'idle']);
+  assert.deepEqual(exported, cliExported);
+  const bytes = readFileSync(out);
+  assert.equal(exported.bytes, bytes.toString('base64'));
+  assert.equal(exported.sha256, createHash('sha256').update(bytes).digest('hex'));
+  assert.deepEqual(readFileSync(cliOut), bytes);
+  const repeatOut = join(root, 'repeat.aseprite');
+  const repeated = await toolResult('pxs_export_aseprite', { workspace: root, out: repeatOut, actionId: 'idle' }) as {
+    bytes: string; sha256: string;
+  };
+  assert.deepEqual(repeated, exported);
+  assert.equal((await CharacterWorkspace.open(root)).revision, 1);
+
+  const patch = await toolResult('pxs_patch_part_region', {
+    workspace: root, partId: 'body', patch: { row: 0, col: 0, rows: ['!'] },
+  }) as { revision: number };
+  assert.equal(patch.revision, 2);
+  const dry = await toolResult('pxs_import_aseprite', {
+    workspace: root, file: out, dryRun: true, expectedRevision: 2,
+  }) as { dryRun: boolean; revision: number; planned: Array<{ path: string }> };
+  assert.equal(dry.dryRun, true);
+  assert.equal(dry.revision, 2);
+  assert.ok(dry.planned.some((change) => change.path === 'character.json'));
+  assert.equal((await CharacterWorkspace.open(root)).revision, 2);
+
+  await toolResult('pxs_patch_part_region', {
+    workspace: cliRoot, partId: 'body', patch: { row: 0, col: 0, rows: ['!'] },
+  });
+  const imported = await toolResult('pxs_import_aseprite', {
+    workspace: root, file: out, expectedRevision: 2,
+  }) as { revision: number; result: { warnings: string[] } };
+  const cliImported = cliResult(['import-aseprite', '--workspace', cliRoot, '--file', cliOut]);
+  assert.equal(imported.revision, 3);
+  assert.deepEqual(imported.result.warnings, []);
+  assert.deepEqual(imported, cliImported);
+  const restored = (await CharacterWorkspace.open(root)).readBundle();
+  assert.deepEqual(restored.parts, bundle.parts);
+  assert.deepEqual(restored.clips, bundle.clips);
+  assert.deepEqual(restored.actions, bundle.actions);
+  assert.deepEqual(restored.palette.slots, bundle.palette.slots);
+
+  const errorCode = (response: Record<string, unknown>): string => {
+    const content = response.content as Array<{ text: string }>;
+    const payload = JSON.parse(content[0].text) as { code: string };
+    return payload.code;
+  };
+  const stale = await call('pxs_import_aseprite', { workspace: root, file: out, expectedRevision: 1 });
+  assert.equal(stale.isError, true);
+  assert.equal(errorCode(stale), 'STALE_REVISION');
+
+  const badFile = join(root, 'bad.aseprite');
+  writeFileSync(badFile, 'not an aseprite file');
+  const beforeBad = (await CharacterWorkspace.open(root)).readBundle();
+  const invalid = await call('pxs_import_aseprite', { workspace: root, file: badFile });
+  assert.equal(invalid.isError, true);
+  assert.equal(errorCode(invalid), 'ASEPRITE_INVALID');
+  assert.equal((await CharacterWorkspace.open(root)).revision, 3);
+  assert.deepEqual((await CharacterWorkspace.open(root)).readBundle(), beforeBad);
+
+  const missingAction = await call('pxs_export_aseprite', { workspace: root, out: join(root, 'missing.aseprite'), actionId: 'missing' });
+  assert.equal(missingAction.isError, true);
+  assert.equal(errorCode(missingAction), 'ASEPRITE_MAPPING');
+  assert.equal(existsSync(join(root, 'missing.aseprite')), false);
+  assert.equal((await CharacterWorkspace.open(root)).revision, 3);
 });
 
 test('stale revisions, failed mutations and Bt errors are tool results, not JSON-RPC errors', async (t) => {
