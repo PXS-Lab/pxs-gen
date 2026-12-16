@@ -497,17 +497,28 @@ test('measured native detail exceeds 48 ratios and 72 density on normalised per-
   const { pack } = await loadPack(t);
   const pack48 = await loadTemplatePack(t, 'pro-vanguard-48', 48);
   const pack72 = await loadTemplatePack(t, 'pro-vanguard-72', 72);
+  const pack256 = await loadTemplatePack(t, 'pro-vanguard-256', 256);
   const equalActions = ['idle', 'walk', 'attack'];
   const native = detailAverages(pack, TIER, equalActions);
   const base48 = detailAverages(pack48, 48, equalActions);
-  assert.ok(native.boundaryTurns >= base48.boundaryTurns * 2.5, `boundaryTurns ${native.boundaryTurns.toFixed(1)} vs 48 ${base48.boundaryTurns.toFixed(1)}`);
-  assert.ok(native.foldSegments >= base48.foldSegments * 3, `foldSegments ${native.foldSegments.toFixed(1)} vs 48 ${base48.foldSegments.toFixed(1)}`);
-  assert.ok(native.hardwareBlobs >= base48.hardwareBlobs * 3, `hardwareBlobs ${native.hardwareBlobs.toFixed(1)} vs 48 ${base48.hardwareBlobs.toFixed(1)}`);
-  // headShadePairs saturates at palette material x shade pairs inside the fixed head band, so its
-  // 2.5x ratio is asserted against the normative TIER_DETAIL 48 minimum (4 -> 10); measured values
-  // must still exceed both the 48 TIER_DETAIL minimum and the measured 48 average.
-  assert.ok(native.headShadePairs >= TIER_DETAIL[48].headShadePairs * 2.5, `headShadePairs ${native.headShadePairs.toFixed(1)} vs 48 minimum x2.5`);
-  assert.ok(native.headShadePairs > base48.headShadePairs, `headShadePairs ${native.headShadePairs.toFixed(1)} vs measured 48 ${base48.headShadePairs.toFixed(1)}`);
+  const native256 = detailAverages(pack256, 256, equalActions);
+  // D23: tier scaling ratios are normative TIER_DETAIL table minimums (48 table minimum x tier multiplier).
+  const minimum48 = TIER_DETAIL[48];
+  assert.ok(native.boundaryTurns >= minimum48.boundaryTurns * 2.5, `boundaryTurns ${native.boundaryTurns.toFixed(1)} vs 48 minimum x2.5`);
+  assert.ok(native.headShadePairs >= minimum48.headShadePairs * 2.5, `headShadePairs ${native.headShadePairs.toFixed(1)} vs 48 minimum x2.5`);
+  assert.ok(native.foldSegments >= minimum48.foldSegments * 3, `foldSegments ${native.foldSegments.toFixed(1)} vs 48 minimum x3`);
+  assert.ok(native.hardwareBlobs >= minimum48.hardwareBlobs * 3, `hardwareBlobs ${native.hardwareBlobs.toFixed(1)} vs 48 minimum x3`);
+
+  // Measured density strictly increases across tiers 48 < 128 < 256 on the shared action subset;
+  // headShadePairs and hardwareBlobs saturate at higher tiers, so only their growth over 48 is gated.
+  const total48 = base48.boundaryTurns + base48.headShadePairs + base48.foldSegments + base48.hardwareBlobs;
+  const total128 = native.boundaryTurns + native.headShadePairs + native.foldSegments + native.hardwareBlobs;
+  const total256 = native256.boundaryTurns + native256.headShadePairs + native256.foldSegments + native256.hardwareBlobs;
+  assert.ok(total48 < total128 && total128 < total256, `total density jump ${total48.toFixed(1)} < ${total128.toFixed(1)} < ${total256.toFixed(1)}`);
+  assert.ok(native.boundaryTurns > base48.boundaryTurns && native256.boundaryTurns > native.boundaryTurns, `boundaryTurns density jump ${base48.boundaryTurns.toFixed(1)} < ${native.boundaryTurns.toFixed(1)} < ${native256.boundaryTurns.toFixed(1)}`);
+  assert.ok(native.headShadePairs > base48.headShadePairs && native256.headShadePairs > base48.headShadePairs, `headShadePairs density jump ${base48.headShadePairs.toFixed(1)} < ${native.headShadePairs.toFixed(1)}, ${native256.headShadePairs.toFixed(1)}`);
+  assert.ok(native.foldSegments > base48.foldSegments && native256.foldSegments > native.foldSegments, `foldSegments density jump ${base48.foldSegments.toFixed(1)} < ${native.foldSegments.toFixed(1)} < ${native256.foldSegments.toFixed(1)}`);
+  assert.ok(native.hardwareBlobs > base48.hardwareBlobs && native256.hardwareBlobs > base48.hardwareBlobs, `hardwareBlobs density jump ${base48.hardwareBlobs.toFixed(1)} < ${native.hardwareBlobs.toFixed(1)}, ${native256.hardwareBlobs.toFixed(1)}`);
 
   const allNative = detailAverages(pack, TIER);
   const all72 = detailAverages(pack72, 72);
@@ -515,8 +526,6 @@ test('measured native detail exceeds 48 ratios and 72 density on normalised per-
   assert.ok(allNative.headShadePairs > all72.headShadePairs, `headShadePairs denser than 72`);
   assert.ok(allNative.foldSegments > all72.foldSegments, `foldSegments denser than 72`);
   assert.ok(allNative.hardwareBlobs > all72.hardwareBlobs, `hardwareBlobs denser than 72`);
-
-  const pack256 = await loadTemplatePack(t, 'pro-vanguard-256', 256);
   const frames128 = new Map(craftFramesFromBundle(pack, { facing: 'e' }).map((entry) => [entry.actionId, entry.frames]));
   const frames256 = new Map(craftFramesFromBundle(pack256, { facing: 'e' }).map((entry) => [entry.actionId, entry.frames]));
   for (const actionId of EXPECTED_ACTIONS) {

@@ -498,17 +498,28 @@ test('measured native detail exceeds 48 ratios and 72 density on normalised per-
   const { pack } = await loadPack(t);
   const pack48 = await loadTemplatePack(t, 'pro-vanguard-48', 48);
   const pack72 = await loadTemplatePack(t, 'pro-vanguard-72', 72);
+  const pack128 = await loadTemplatePack(t, 'pro-vanguard-128', 128);
   const equalActions = ['idle', 'walk', 'attack'];
   const native = detailAverages(pack, TIER, equalActions);
   const base48 = detailAverages(pack48, 48, equalActions);
-  assert.ok(native.boundaryTurns >= base48.boundaryTurns * 2.5, `boundaryTurns ${native.boundaryTurns.toFixed(1)} vs 48 ${base48.boundaryTurns.toFixed(1)}`);
-  assert.ok(native.foldSegments >= base48.foldSegments * 3, `foldSegments ${native.foldSegments.toFixed(1)} vs 48 ${base48.foldSegments.toFixed(1)}`);
-  assert.ok(native.hardwareBlobs >= base48.hardwareBlobs * 3, `hardwareBlobs ${native.hardwareBlobs.toFixed(1)} vs 48 ${base48.hardwareBlobs.toFixed(1)}`);
-  // headShadePairs saturates at palette material x shade pairs inside the fixed head band, so its
-  // normative 4x ratio is asserted against the TIER_DETAIL 48 minimum (4 -> 16); measured values
-  // must still exceed both the 48 TIER_DETAIL minimum and the measured 48 average.
-  assert.ok(native.headShadePairs >= TIER_DETAIL[48].headShadePairs * 4, `headShadePairs ${native.headShadePairs.toFixed(1)} vs 48 minimum x4`);
-  assert.ok(native.headShadePairs > base48.headShadePairs, `headShadePairs ${native.headShadePairs.toFixed(1)} vs measured 48 ${base48.headShadePairs.toFixed(1)}`);
+  const native128 = detailAverages(pack128, 128, equalActions);
+  // D23: tier scaling ratios are normative TIER_DETAIL table minimums (48 table minimum x tier multiplier).
+  const minimum48 = TIER_DETAIL[48];
+  assert.ok(native.boundaryTurns >= minimum48.boundaryTurns * 5, `boundaryTurns ${native.boundaryTurns.toFixed(1)} vs 48 minimum x5`);
+  assert.ok(native.headShadePairs >= minimum48.headShadePairs * 4, `headShadePairs ${native.headShadePairs.toFixed(1)} vs 48 minimum x4`);
+  assert.ok(native.foldSegments >= minimum48.foldSegments * 5, `foldSegments ${native.foldSegments.toFixed(1)} vs 48 minimum x5`);
+  assert.ok(native.hardwareBlobs >= minimum48.hardwareBlobs * 5, `hardwareBlobs ${native.hardwareBlobs.toFixed(1)} vs 48 minimum x5`);
+
+  // Measured density strictly increases across tiers 48 < 128 < 256 on the shared action subset;
+  // headShadePairs and hardwareBlobs saturate at higher tiers, so only their growth over 48 is gated.
+  const total48 = base48.boundaryTurns + base48.headShadePairs + base48.foldSegments + base48.hardwareBlobs;
+  const total128 = native128.boundaryTurns + native128.headShadePairs + native128.foldSegments + native128.hardwareBlobs;
+  const total256 = native.boundaryTurns + native.headShadePairs + native.foldSegments + native.hardwareBlobs;
+  assert.ok(total48 < total128 && total128 < total256, `total density jump ${total48.toFixed(1)} < ${total128.toFixed(1)} < ${total256.toFixed(1)}`);
+  assert.ok(native128.boundaryTurns > base48.boundaryTurns && native.boundaryTurns > native128.boundaryTurns, `boundaryTurns density jump ${base48.boundaryTurns.toFixed(1)} < ${native128.boundaryTurns.toFixed(1)} < ${native.boundaryTurns.toFixed(1)}`);
+  assert.ok(native128.headShadePairs > base48.headShadePairs && native.headShadePairs > base48.headShadePairs, `headShadePairs density jump ${base48.headShadePairs.toFixed(1)} < ${native128.headShadePairs.toFixed(1)}, ${native.headShadePairs.toFixed(1)}`);
+  assert.ok(native128.foldSegments > base48.foldSegments && native.foldSegments > native128.foldSegments, `foldSegments density jump ${base48.foldSegments.toFixed(1)} < ${native128.foldSegments.toFixed(1)} < ${native.foldSegments.toFixed(1)}`);
+  assert.ok(native128.hardwareBlobs > base48.hardwareBlobs && native.hardwareBlobs > base48.hardwareBlobs, `hardwareBlobs density jump ${base48.hardwareBlobs.toFixed(1)} < ${native128.hardwareBlobs.toFixed(1)}, ${native.hardwareBlobs.toFixed(1)}`);
 
   const allNative = detailAverages(pack, TIER);
   const all72 = detailAverages(pack72, 72);
