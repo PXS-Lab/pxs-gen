@@ -8,7 +8,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { simulateBehaviorTree } from '@pxs-gen/runtime';
-import { CharacterWorkspace, writeBuild } from '../src/index.ts';
+import { CharacterWorkspace, readTemplate, writeBuild } from '../src/index.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PACK_ROOT = join(REPO_ROOT, 'fixtures/starter-humanoid');
@@ -54,11 +54,7 @@ async function listFiles(root: string, relative = ''): Promise<string[]> {
 }
 
 async function packFiles(): Promise<Record<string, string>> {
-  const files: Record<string, string> = {};
-  for (const path of await listFiles(PACK_ROOT)) {
-    if (path === 'LICENSE-MANIFEST.json') continue;
-    files[path] = await readFile(join(PACK_ROOT, path), 'utf8');
-  }
+  const { 'LICENSE-MANIFEST.json': _manifest, ...files } = await readTemplate('starter-humanoid');
   return files;
 }
 

@@ -24,7 +24,8 @@ export type WorkspaceErrorCode =
   | 'CRAFT_INPUT_INVALID'
   | 'CRAFT_FRAME_EMPTY'
   | 'CRAFT_LUT_MISS'
-  | 'CRAFT_GATE_FAILED';
+  | 'CRAFT_GATE_FAILED'
+  | 'TEMPLATE_UNKNOWN';
 
 export class WorkspaceError extends Error {
   readonly code: WorkspaceErrorCode;
