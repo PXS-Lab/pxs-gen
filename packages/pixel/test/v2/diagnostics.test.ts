@@ -149,15 +149,15 @@ function diagnosticsFor(character: V2Character, actionId: string): StructuralDia
 test('diagnoseV2Character returns the compiled diagnostics without mutating frames', () => {
   const character = compileV2Character(baseBundle());
   const before = new Map<string, Uint8ClampedArray>();
-  for (const [actionId, frames] of Object.entries(character.frames)) {
-    frames.forEach((frame, index) => {
+  for (const [actionId, entry] of Object.entries(character.frames)) {
+    entry.frames.forEach((frame, index) => {
       before.set(`${actionId}/${index}`, new Uint8ClampedArray(frame.rgba));
     });
   }
   const diagnosed = diagnoseV2Character(character);
   assert.deepEqual(diagnosed, character.diagnostics);
-  for (const [actionId, frames] of Object.entries(character.frames)) {
-    frames.forEach((frame, index) => {
+  for (const [actionId, entry] of Object.entries(character.frames)) {
+    entry.frames.forEach((frame, index) => {
       assert.deepEqual(frame.rgba, before.get(`${actionId}/${index}`), `${actionId}/${index} unchanged`);
     });
   }
@@ -376,7 +376,7 @@ test('EMPTY_FRAME reports when composition leaves no non-transparent pixel', () 
   assert.equal(emptyFrame.length, 1);
   assert.equal(emptyFrame[0].severity, 'error');
   assert.equal(emptyFrame[0].frameIndex, 0);
-  const frame = character.frames.probe[0];
+  const frame = character.frames.probe.frames[0];
   assert.ok(frame.rgba.every((value) => value === 0));
 });
 
@@ -509,7 +509,7 @@ test('compileV2Bundle validation carries shape issues and resolution warnings to
   assert.equal(valid.validation.ok, true);
   assert.ok(valid.validation.issues.length > 0);
   assert.ok(valid.validation.issues.every((issue) => issue.severity === 'warning'));
-  assert.equal(valid.character.frames.probe[0].requestedPose, 'thrust');
+  assert.equal(valid.character.frames.probe.frames[0].requestedPose, 'thrust');
 
   assert.throws(
     () => compileV2Bundle(baseBundle((bundle) => { bundle.base = 'other'; })),

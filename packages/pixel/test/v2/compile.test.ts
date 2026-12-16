@@ -161,7 +161,7 @@ test('compileV2Character compiles 64x64 fixed canvas, groundY and all 28 presets
 
   for (const id of PRESET_ACTION_IDS) {
     const action = ACTION_LIBRARY[id];
-    const frames = character.frames[id];
+    const frames = character.frames[id].frames;
     assert.equal(frames.length, action.frames.length, `${id} frame count`);
     frames.forEach((frame, index) => {
       const descriptor = action.frames[index];
@@ -182,9 +182,31 @@ test('compileV2Character compiles 64x64 fixed canvas, groundY and all 28 presets
   assert.equal(Object.keys(character.frames).length, 28);
 });
 
+test('frames entries carry authoritative per-action loop metadata for presets and extensions', () => {
+  const input = baseBundle((bundle) => {
+    bundle.actionExtensions = [
+      extension({ id: 'looping_ext', loop: true }),
+      extension({ id: 'oneshot_ext', loop: false }),
+    ];
+  });
+  const character = compileV2Character(input);
+  for (const id of PRESET_ACTION_IDS) {
+    const entry = character.frames[id];
+    assert.deepEqual(Object.keys(entry).sort(), ['frames', 'loop'], `${id} entry shape`);
+    assert.equal(entry.loop, ACTION_LIBRARY[id].loop, `${id} preset loop from ACTION_LIBRARY`);
+    assert.equal(entry.frames.length, ACTION_LIBRARY[id].frames.length);
+    assert.equal(entry.frames[0].actionId, id);
+  }
+  assert.deepEqual(Object.keys(character.frames.looping_ext).sort(), ['frames', 'loop']);
+  assert.equal(character.frames.looping_ext.loop, true, 'extension loop:true preserved');
+  assert.equal(character.frames.looping_ext.frames[0].actionId, 'looping_ext');
+  assert.equal(character.frames.oneshot_ext.loop, false, 'extension loop:false preserved');
+  assert.equal(character.frames.oneshot_ext.frames[0].actionId, 'oneshot_ext');
+});
+
 test('all 28 presets apply their exact per-frame dx/dy offsets to the fixed base silhouette', () => {
   const character = compileV2Character(baseBundle());
-  const base = character.frames.idle[0].rgba;
+  const base = character.frames.idle.frames[0].rgba;
   for (const id of PRESET_ACTION_IDS) {
     ACTION_LIBRARY[id].frames.forEach((descriptor, index) => {
       const dx = descriptor.dx ?? 0;
@@ -204,7 +226,7 @@ test('all 28 presets apply their exact per-frame dx/dy offsets to the fixed base
           expected[to + 3] = base[from + 3];
         }
       }
-      assert.deepEqual(character.frames[id][index].rgba, expected, `${id}/${index} offset ${dx},${dy}`);
+      assert.deepEqual(character.frames[id].frames[index].rgba, expected, `${id}/${index} offset ${dx},${dy}`);
     });
   }
 });
@@ -218,7 +240,7 @@ test('compileV2Character is deterministic and contentHash hashes normalized cano
   const second = compileV2Character(input);
   assert.equal(first.contentHash, second.contentHash);
   for (const id of PRESET_ACTION_IDS) {
-    assert.deepEqual(first.frames[id][0].rgba, second.frames[id][0].rgba);
+    assert.deepEqual(first.frames[id].frames[0].rgba, second.frames[id].frames[0].rgba);
   }
 
   const normalized = compileV2Character({
@@ -277,13 +299,13 @@ test('compilation does not mutate or share mutable input state across calls', ()
   const before = JSON.stringify(input);
   const first = compileV2Character(input);
   assert.equal(JSON.stringify(input), before);
-  const snapshot = Array.from(first.frames.idle[0].rgba);
+  const snapshot = Array.from(first.frames.idle.frames[0].rgba);
   const mutable = input as unknown as MutableBundle;
   mutable.palette.ramps.cloth[0] = '#ffffff';
   mutable.parts.cape.raster.default.grid = ['.'];
   const second = compileV2Character(input);
-  assert.notDeepEqual(Array.from(second.frames.idle[0].rgba), snapshot);
-  assert.deepEqual(Array.from(first.frames.idle[0].rgba), snapshot);
+  assert.notDeepEqual(Array.from(second.frames.idle.frames[0].rgba), snapshot);
+  assert.deepEqual(Array.from(first.frames.idle.frames[0].rgba), snapshot);
 });
 
 test('facing w mirrors every completed frame horizontally about x=31.5 and frame flip mirrors too', () => {
@@ -298,8 +320,8 @@ test('facing w mirrors every completed frame horizontally about x=31.5 and frame
   const east = compileV2Character(input);
   const west = compileV2Character(input, { facing: 'w' });
   for (const id of Object.keys(east.frames)) {
-    east.frames[id].forEach((frame, index) => {
-      const mirrored = west.frames[id][index].rgba;
+    east.frames[id].frames.forEach((frame, index) => {
+      const mirrored = west.frames[id].frames[index].rgba;
       for (let y = 0; y < 64; y += 1) {
         for (let x = 0; x < 64; x += 1) {
           const a = (y * 64 + x) * 4;
@@ -314,8 +336,8 @@ test('facing w mirrors every completed frame horizontally about x=31.5 and frame
     });
   }
   // frame.flip mirrors on its own; facing w plus flip double-mirrors back to the east plain frame.
-  assert.deepEqual(east.frames.flipped[0].rgba, west.frames.plain[0].rgba);
-  assert.deepEqual(west.frames.flipped[0].rgba, east.frames.plain[0].rgba);
+  assert.deepEqual(east.frames.flipped.frames[0].rgba, west.frames.plain.frames[0].rgba);
+  assert.deepEqual(west.frames.flipped.frames[0].rgba, east.frames.plain.frames[0].rgba);
 });
 
 test('hideEquipment drops equipment and VFX but keeps supplied base body overrides', () => {
@@ -329,9 +351,9 @@ test('hideEquipment drops equipment and VFX but keeps supplied base body overrid
   });
   const full = compileV2Character(input);
   const hidden = compileV2Character(input, { hideEquipment: true });
-  const frame = full.frames.idle[0];
+  const frame = full.frames.idle.frames[0];
   assert.equal(frame.rgba[(38 * 64 + 38) * 4 + 3], 255, 'cape cell visible with equipment');
-  const hiddenFrame = hidden.frames.idle[0];
+  const hiddenFrame = hidden.frames.idle.frames[0];
   assert.equal(alphaAt(hiddenFrame.rgba, 38, 38), 0, 'cape absent');
   assert.equal(alphaAt(hiddenFrame.rgba, 40, 36), 0, 'vfx absent');
   const headIndex = (28 * 64 + 29) * 4;
@@ -350,21 +372,21 @@ test('attackOnly weapon is omitted for non-attack presets and drawn for combat a
   });
   const character = compileV2Character(input);
   const sample = (id: string, frameIndex = 0) => {
-    const rgba = character.frames[id][frameIndex].rgba;
+    const rgba = character.frames[id].frames[frameIndex].rgba;
     const offset = (41 * 64 + 40) * 4;
     return Array.from(rgba.slice(offset, offset + 4)).join(',');
   };
   assert.equal(sample('idle'), '0,0,0,0', 'non-attack preset hides attackOnly weapon');
   // attack preset frame 0 (windup, dx=2) moves the cell to x=42.
   const attackOffset = (41 * 64 + 42) * 4;
-  const attackPixels = character.frames.attack[0].rgba;
+  const attackPixels = character.frames.attack.frames[0].rgba;
   assert.deepEqual(
     Array.from(attackPixels.slice(attackOffset, attackOffset + 4)),
     hexToRgba('#112233'),
     'attack preset draws weapon at its frame offset',
   );
   assert.deepEqual(
-    Array.from(character.frames.attack_dual[0].rgba.slice((41 * 64 + 42) * 4, (41 * 64 + 42) * 4 + 4)),
+    Array.from(character.frames.attack_dual.frames[0].rgba.slice((41 * 64 + 42) * 4, (41 * 64 + 42) * 4 + 4)),
     hexToRgba('#112233'),
   );
   assert.equal(sample('custom_attack'), '17,34,51,255', 'extensions are attack actions');
@@ -392,21 +414,21 @@ test('extensions compile after presets sorted lexicographically and honor frame 
     Object.keys(character.frames),
     [...PRESET_ACTION_IDS, 'a_ext', 'z_ext'],
   );
-  assert.equal(character.frames.z_ext.length, 2);
-  assert.equal(character.frames.z_ext[0].durationMs, 120);
-  assert.equal(character.frames.z_ext[1].durationMs, 180);
+  assert.equal(character.frames.z_ext.frames.length, 2);
+  assert.equal(character.frames.z_ext.frames[0].durationMs, 120);
+  assert.equal(character.frames.z_ext.frames[1].durationMs, 180);
   const movedIndex = (40 * 64 + 41) * 4;
   assert.deepEqual(
-    Array.from(character.frames.z_ext[0].rgba.slice(movedIndex, movedIndex + 4)),
+    Array.from(character.frames.z_ext.frames[0].rgba.slice(movedIndex, movedIndex + 4)),
     hexToRgba('#112233'),
     'dx=1, dy=-1 moves the weapon cell from (40,41) to (41,40)',
   );
   const baseIndex = (41 * 64 + 40) * 4;
   assert.deepEqual(
-    Array.from(character.frames.z_ext[1].rgba.slice(baseIndex, baseIndex + 4)),
+    Array.from(character.frames.z_ext.frames[1].rgba.slice(baseIndex, baseIndex + 4)),
     hexToRgba('#112233'),
   );
-  const aFrame = character.frames.a_ext[0].rgba;
+  const aFrame = character.frames.a_ext.frames[0].rgba;
   let alphaCount = 0;
   for (let offset = 3; offset < aFrame.length; offset += 4) {
     if (aFrame[offset] !== 0) alphaCount += 1;
@@ -432,7 +454,7 @@ test('extension layer array order never reorders passes or changes output', () =
   });
   const forward = compileV2Character(build(['cape', 'weapon', 'legs', 'torso']));
   const reversed = compileV2Character(build(['torso', 'legs', 'weapon', 'cape']));
-  assert.deepEqual(forward.frames.ordered[0].rgba, reversed.frames.ordered[0].rgba);
+  assert.deepEqual(forward.frames.ordered.frames[0].rgba, reversed.frames.ordered.frames[0].rgba);
 });
 
 test('per-part pose fallback drives resolvedPose, poseCoverage and POSE_MISSING warnings from part rasters', () => {
@@ -453,7 +475,7 @@ test('per-part pose fallback drives resolvedPose, poseCoverage and POSE_MISSING 
     })];
   });
   const { character, validation } = compileV2Bundle(input);
-  const frame = character.frames.thrust_ext[0];
+  const frame = character.frames.thrust_ext.frames[0];
   assert.equal(frame.requestedPose, 'thrust');
   assert.equal(frame.resolvedPose, 'thrust', 'supplied body part carries an exact thrust raster');
   assert.equal(validation.ok, true);
@@ -549,7 +571,7 @@ test('frozen base joints and default ramps are intact and drive compiled base pi
   assert.equal(Object.isFrozen(HUMANOID_64_BASE.defaultRamps), true);
   assert.equal(Object.isFrozen(HUMANOID_64_BASE.defaultRamps.body_primary), true);
   const character = compileV2Character(baseBundle());
-  const rgba = character.frames.idle[0].rgba;
+  const rgba = character.frames.idle.frames[0].rgba;
   const at = (x: number, y: number) => {
     const index = (y * 64 + x) * 4;
     return [rgba[index], rgba[index + 1], rgba[index + 2], rgba[index + 3]];

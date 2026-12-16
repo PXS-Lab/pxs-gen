@@ -71,7 +71,7 @@ export interface V2Character {
   actionLib: typeof ACTION_LIB_VERSION;
   canvas: 64;
   groundY: 50;
-  frames: Readonly<Record<string, readonly V2Frame[]>>;
+  frames: Readonly<Record<string, V2ActionFrames>>;
   diagnostics: readonly StructuralDiagnostic[];
   poseCoverage: Readonly<Record<string, readonly PoseCoverage[]>>;
 }
@@ -246,7 +246,7 @@ export function compileV2Bundle(
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   actionIds.push(...extensionIds);
 
-  const framesRecord: Record<string, readonly V2Frame[]> = {};
+  const framesRecord: Record<string, V2ActionFrames> = {};
   const coverageRecord: Record<string, readonly PoseCoverage[]> = {};
   const diagnosticInputs: V2FrameDiagnosticInput[] = [];
 
@@ -367,7 +367,7 @@ export function compileV2Bundle(
       });
     });
 
-    framesRecord[actionId] = actionFrames;
+    framesRecord[actionId] = { frames: actionFrames, loop: action.loop };
     coverageRecord[actionId] = [...coverage.values()].map((entry) => ({
       requested: entry.requested,
       resolved: entry.resolved,
