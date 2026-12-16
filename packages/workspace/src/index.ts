@@ -8,3 +8,5 @@ export type { ClipFrameOp, ConceptImportOptions, RegionPatch, TimeOffsetWarning,
 export type { PreviewOptions, PreviewResult, Rect, SpatialManifest } from './manifest.ts';
 export { validateWorkspaceBundle } from './validate.ts';
 export type { WorkspaceIssue, WorkspaceValidation } from './validate.ts';
+export { TEMPLATE_IDS, listTemplates, readTemplate, resolveTemplate } from './templates.ts';
+export type { TemplateInfo, TemplateTier } from './templates.ts';

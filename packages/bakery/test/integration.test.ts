@@ -158,7 +158,13 @@ test('palette/equipment swaps preserve anchors and strict simulation', () => {
 test('every tier meets detail minimums and resists naive upscale detection', () => {
   const frames = new Map<string, CraftFrame>();
   const sums = new Map<string, { boundaryTurns: number; headShadePairs: number; foldSegments: number; hardwareBlobs: number; frames: number }>();
-  const measure = (tier: BakeRigSpec['tier'], facing: BakeRigSpec['facing'], actions: readonly BakeActionId[], directions: readonly DirectionId[]) => {
+  const measure = (
+    tier: BakeRigSpec['tier'],
+    facing: BakeRigSpec['facing'],
+    actions: readonly BakeActionId[],
+    directions: readonly DirectionId[],
+    sumKey = `${tier}:${facing}`,
+  ) => {
     const result = baked(tier, facing, actions);
     const dirs = facing === '8dir' ? ['e', 'ne', 'n', 's', 'se', 'w', 'sw', 'nw'] as const : ['e', 'n', 's', 'w'] as const;
     for (const report of result.cel) assert.ok(report.tier === tier && report.specklePct <= 1, `speckle ${report.specklePct}`);
@@ -184,7 +190,7 @@ test('every tier meets detail minimums and resists naive upscale detection', () 
         }
       }
     }
-    sums.set(`${tier}:${facing}`, totals);
+    sums.set(sumKey, totals);
     const compiled = craftFramesFromBundle(result.bundle, { actions: ['idle'], facing: 'e' });
     const canonical = compiled[0]?.frames[0];
     assert.ok(canonical, `tier ${tier} canonical frame`);
@@ -192,7 +198,8 @@ test('every tier meets detail minimums and resists naive upscale detection', () 
     assert.equal(canonicalReport.meetsTierDetail, true, `tier ${tier} detail ${JSON.stringify(canonicalReport)}`);
   };
   measure(48, '8dir', ['idle', 'walk', 'attack'], ['e', 'ne', 'n', 's', 'se', 'w', 'sw', 'nw']);
-  measure(128, '8dir', [...BAKE_ACTIONS], ['e', 'ne', 'n', 's', 'se', 'w', 'sw', 'nw']);
+  measure(128, '8dir', [...BAKE_ACTIONS], ['e', 'ne', 'n', 's', 'se', 'w', 'sw', 'nw'], '128-all:8dir');
+  measure(128, '8dir', ['idle', 'walk', 'attack'], ['e', 'ne', 'n', 's', 'se', 'w', 'sw', 'nw']);
   measure(48, '4dir', ['idle', 'attack'], ['e', 'n', 's', 'w']);
   measure(256, '4dir', ['idle', 'attack'], ['e', 'n', 's', 'w']);
   const s48 = sums.get('48:8dir');
@@ -200,12 +207,12 @@ test('every tier meets detail minimums and resists naive upscale detection', () 
   const s48small = sums.get('48:4dir');
   const s256 = sums.get('256:4dir');
   assert.ok(s48 && s128 && s48small && s256);
-  // Measured totals (not TIER_DETAIL constants): 128 (all actions, 8dir) vs 48 (allowed actions, 8dir)
+  // Measured totals on equal action subsets, so action-list size cannot satisfy thresholds.
   assert.ok(s128.boundaryTurns >= s48.boundaryTurns * 2.5, `128 boundaryTurns ${s128.boundaryTurns} vs 48 ${s48.boundaryTurns}`);
   assert.ok(s128.headShadePairs >= s48.headShadePairs * 2.5, `128 headShadePairs ${s128.headShadePairs} vs 48 ${s48.headShadePairs}`);
   assert.ok(s128.foldSegments >= s48.foldSegments * 3, `128 foldSegments ${s128.foldSegments} vs 48 ${s48.foldSegments}`);
   assert.ok(s128.hardwareBlobs >= s48.hardwareBlobs * 3, `128 hardwareBlobs ${s128.hardwareBlobs} vs 48 ${s48.hardwareBlobs}`);
-  // Measured totals: 256 vs 48 on the same 4dir idle/attack subset
+  // Measured totals: 256 vs 48 on the same 4dir idle/attack subset.
   assert.ok(s256.boundaryTurns >= s48small.boundaryTurns * 2.5, `256 boundaryTurns ${s256.boundaryTurns} vs 48 ${s48small.boundaryTurns}`);
   assert.ok(s256.headShadePairs >= s48small.headShadePairs * 2.5, `256 headShadePairs ${s256.headShadePairs} vs 48 ${s48small.headShadePairs}`);
   assert.ok(s256.foldSegments >= s48small.foldSegments * 3, `256 foldSegments ${s256.foldSegments} vs 48 ${s48small.foldSegments}`);

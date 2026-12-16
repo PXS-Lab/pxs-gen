@@ -498,3 +498,25 @@ test('simulate --workspace uses bt.json and repeats byte-identically', async (t)
   assert.equal(both.status, 1, both.stderr);
   assert.equal(parseError(both.stderr).code, 'USAGE');
 });
+
+test('init accepts registry templates and refuses unknown ids with TEMPLATE_UNKNOWN', (t) => {
+  const parent = mkdtempSync(join(tmpdir(), 'pxs-gen-cli-init-'));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const root = join(parent, 'workspace');
+  const child = runCli(['init', '--template', 'starter-humanoid', root]);
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stderr, '');
+  const output = JSON.parse(child.stdout) as { template: string; revision: number; checkpoints: Array<{ name: string | null; revision: number; files: string[] }> };
+  assert.equal(output.template, 'starter-humanoid');
+  assert.equal(output.revision, 1);
+  assert.deepEqual(output.checkpoints.map(({ name, revision }) => ({ name, revision })), [{ name: 'init', revision: 1 }]);
+  assert.ok(output.checkpoints[0].files.includes('character.json'));
+  assert.ok(output.checkpoints[0].files.includes('bt.json'));
+
+  const unknownRoot = join(parent, 'unknown');
+  const unknown = runCli(['init', '--template', 'unknown', unknownRoot]);
+  assert.equal(unknown.status, 2, unknown.stderr);
+  assert.equal(unknown.stdout, '');
+  assert.equal(parseError(unknown.stderr).code, 'TEMPLATE_UNKNOWN');
+  assert.equal(existsSync(unknownRoot), false);
+});
