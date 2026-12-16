@@ -6,11 +6,11 @@ import { canonicalStringify } from '@pxs-gen/protocol';
 import type { ActionEvent, ActionSpec, CharacterBundle, ClipRule, ClipSpec, PartAsset, Pxs2DSymbolDef, RGBA } from '@pxs-gen/protocol';
 import { validateBehaviorTree } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
-import { auditBundleCraft, type BundleCraftAudit, type CraftThresholds, type ImportReport } from '@pxs-gen/craft';
+import { auditBundleCraft, type AsepriteImport, type BundleCraftAudit, type CraftThresholds, type ImportReport } from '@pxs-gen/craft';
 
 import { renderWorkspacePreview } from './preview.ts';
 import type { PreviewOptions, PreviewResult } from './manifest.ts';
-import { applyWorkspaceOperation, type ComposeMotionPatch, type ConceptImportOptions, type RegionPatch, type TimeOffsetWarning, type WorkspaceOperation, type ClipFrameOp } from './patch.ts';
+import { applyWorkspaceOperation, type AppliedOperation, type ComposeMotionPatch, type ConceptImportOptions, type RegionPatch, type TimeOffsetWarning, type WorkspaceOperation, type ClipFrameOp } from './patch.ts';
 import { commitFiles, describeChanges, pathExists, readRevision, recoverCommit, WorkspaceError, type CommitPhase, type ContentChange, type FileChange, type MutateOptions } from './transaction.ts';
 import { validateWorkspaceBundle, type WorkspaceValidation } from './validate.ts';
 
@@ -246,7 +246,8 @@ export class CharacterWorkspace {
     return files;
   }
 
-  private operationChanges(operation: WorkspaceOperation, bundle: CharacterBundle, previous?: CharacterBundle): ContentChange[] {
+  private operationChanges(operation: WorkspaceOperation, applied: AppliedOperation, previous?: CharacterBundle): ContentChange[] {
+    const bundle = applied.bundle;
     switch (operation.kind) {
       case 'upsert_part':
         return [{ path: `parts/${operation.part.id}.json`, content: canonicalStringify(bundle.parts[operation.part.id]) }];
@@ -276,6 +277,14 @@ export class CharacterWorkspace {
         }
         return changes;
       }
+      case 'import_aseprite': {
+        const { parts: _parts, ...character } = bundle;
+        const imported = applied.result as AsepriteImport;
+        return [
+          { path: 'character.json', content: canonicalStringify(character) },
+          ...imported.parts.map((part) => ({ path: `parts/${part.id}.json`, content: canonicalStringify(bundle.parts[part.id]) })),
+        ];
+      }
       case 'set_tree':
         return [{ path: 'bt.json', content: canonicalStringify(operation.tree) }];
     }
@@ -288,7 +297,7 @@ export class CharacterWorkspace {
     const applied = applyWorkspaceOperation(before, operation, options);
     const validation = validateWorkspaceBundle(applied.bundle, options);
     if (!validation.ok) throw new WorkspaceError('VALIDATION_FAILED', 'workspace mutation failed validation', { issues: validation.issues });
-    const contentChanges = this.operationChanges(operation, applied.bundle, before);
+    const contentChanges = this.operationChanges(operation, applied, before);
     const planned = await describeChanges(this.path, contentChanges);
     if (options.dryRun === true) {
       return { dryRun: true, revision: currentRevision, planned, warnings: applied.warnings, result: applied.result as T };
@@ -373,6 +382,13 @@ export class CharacterWorkspace {
       { kind: 'import_png', partId, bytes, symbols: options.symbols, mode: options.mode, concept: options.concept },
       options,
     );
+  }
+
+  importAseprite(
+    bytes: Uint8Array,
+    options: MutateOptions & { mode?: 'append' | 'replace' } = {},
+  ): Promise<MutationResult<AsepriteImport> | DryRunResult<AsepriteImport>> {
+    return this.mutate({ kind: 'import_aseprite', bytes, mode: options.mode }, options);
   }
 
   setTree(tree: BehaviorTreeSpec, options: MutateOptions = {}): Promise<MutationResult<BehaviorTreeSpec> | DryRunResult<BehaviorTreeSpec>> {

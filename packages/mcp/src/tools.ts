@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 
@@ -6,7 +7,7 @@ import type { DirectionId, PartAsset, RGBA } from '@pxs-gen/protocol';
 import { BtError, simulateBehaviorTree } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec, WorldSensorSnapshot } from '@pxs-gen/runtime';
 import { BakeryError, bakeCharacter, bakeWorkspaceFiles, composeProceduralMotion, validateBakeSpec, type MotionSpec } from '@pxs-gen/bakery';
-import { CraftError, ImportError, type CraftTier, type ImportColorMode } from '@pxs-gen/craft';
+import { AsepriteError, CraftError, ImportError, exportBundleAseprite, type CraftTier, type ImportColorMode } from '@pxs-gen/craft';
 import { CharacterWorkspace, WorkspaceError, writeBuild } from '@pxs-gen/workspace';
 import type { ClipFrameOp, ConceptImportOptions, MutateOptions, PreviewOptions, RegionPatch } from '@pxs-gen/workspace';
 
@@ -33,6 +34,7 @@ class ToolError extends Error {
 }
 
 const workspaceProperty = { type: 'string', description: 'Absolute workspace directory path' };
+const DIRECTIONS: readonly DirectionId[] = ['e', 'w', 'n', 's', 'ne', 'nw', 'se', 'sw'];
 const mutationProperties = {
   expectedRevision: { type: 'integer', description: 'Revision that must still be current' },
   dryRun: { type: 'boolean', description: 'Compute the mutation without writing files' },
@@ -80,6 +82,12 @@ export const TOOLS: Tool[] = [
     craft: { type: 'boolean', default: true },
     symbols: { type: 'object' },
   }, ['partId', 'file']),
+  tool('pxs_export_aseprite', 'Export one action clip as a deterministic .aseprite file and return its bytes and sha256.', {
+    out: { type: 'string' }, actionId: { type: 'string' }, facing: { type: 'string', enum: ['e', 'w', 'n', 's', 'ne', 'nw', 'se', 'sw'] },
+  }, ['out', 'actionId']),
+  tool('pxs_import_aseprite', 'Import a .aseprite file into the workspace parts, clips, actions and palette.', {
+    ...mutationProperties, file: { type: 'string' }, mode: { type: 'string', enum: ['append', 'replace'], default: 'replace' },
+  }, ['file']),
   tool('pxs_bake_character', 'Bake a parametric structural under-drawing/multi-pose rig into a new workspace (not finished hero pixels).', {
     spec: { type: 'object' },
     facing: { type: 'string', enum: ['4dir', '8dir'] },
@@ -284,6 +292,45 @@ export async function callTool(name: string, rawArguments: unknown): Promise<unk
       }
       return workspace.patchClip(text(args, 'clipId'), op as unknown as ClipFrameOp, mutationOptions(args));
     }
+    case 'pxs_export_aseprite': {
+      for (const key of Object.keys(args)) {
+        if (!['workspace', 'out', 'actionId', 'facing'].includes(key)) {
+          throw new ToolError('PATCH_SHAPE', `unknown pxs_export_aseprite field "${key}"`);
+        }
+      }
+      const out = text(args, 'out');
+      const actionId = text(args, 'actionId');
+      const facingText = args.facing === undefined ? undefined : text(args, 'facing');
+      if (facingText !== undefined && !DIRECTIONS.includes(facingText as DirectionId)) {
+        throw new ToolError('INPUT_INVALID', `unknown facing "${facingText}"`);
+      }
+      const bytes = exportBundleAseprite(workspace.readBundle(), { actionId, facing: facingText as DirectionId | undefined });
+      const absoluteOut = isAbsolute(out) ? out : join(workspace.path, out);
+      await mkdir(dirname(absoluteOut), { recursive: true });
+      await writeFile(absoluteOut, bytes);
+      return { bytes: Buffer.from(bytes).toString('base64'), sha256: createHash('sha256').update(bytes).digest('hex') };
+    }
+    case 'pxs_import_aseprite': {
+      for (const key of Object.keys(args)) {
+        if (!['workspace', 'expectedRevision', 'dryRun', 'file', 'mode'].includes(key)) {
+          throw new ToolError('PATCH_SHAPE', `unknown pxs_import_aseprite field "${key}"`);
+        }
+      }
+      const file = text(args, 'file');
+      let bytes: Uint8Array;
+      try {
+        bytes = await readFile(file);
+      } catch (error) {
+        throw new ToolError('INPUT_INVALID', `cannot read Aseprite file "${file}"`, {
+          file, cause: error instanceof Error ? error.message : String(error),
+        });
+      }
+      const mode = args.mode === undefined ? 'replace' : text(args, 'mode');
+      if (mode !== 'append' && mode !== 'replace') {
+        throw new ToolError('INPUT_INVALID', 'mode must be append or replace');
+      }
+      return workspace.importAseprite(bytes, { ...mutationOptions(args), mode });
+    }
     case 'pxs_import_png': {
       const importKeys: Record<string, true> = {
         workspace: true, expectedRevision: true, dryRun: true, partId: true, file: true,
@@ -400,7 +447,7 @@ export async function callTool(name: string, rawArguments: unknown): Promise<unk
 }
 
 export function toolFailure(error: unknown): { code: string; message: string; details: unknown } {
-  if (error instanceof ToolError || error instanceof WorkspaceError || error instanceof BtError || error instanceof BakeryError || error instanceof CraftError || error instanceof ImportError) {
+  if (error instanceof ToolError || error instanceof WorkspaceError || error instanceof BtError || error instanceof BakeryError || error instanceof AsepriteError || error instanceof CraftError || error instanceof ImportError) {
     return { code: error.code, message: error.message, details: 'details' in error ? error.details ?? null : null };
   }
   return { code: 'INTERNAL_ERROR', message: error instanceof Error ? error.message : String(error), details: null };

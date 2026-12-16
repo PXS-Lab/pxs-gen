@@ -22,7 +22,10 @@ import {
   auditCraft,
   buildShadeLookup,
   craftFrameFromGrid,
+  importAsepriteParts,
   importConceptPng,
+  parseAseprite,
+  type AsepriteImport,
   type CraftTier,
   type ImportColorMode,
 } from '@pxs-gen/craft';
@@ -70,6 +73,7 @@ export type WorkspaceOperation =
   | { kind: 'patch_clip_rules'; actionId: string; clipRules: ClipRule[] }
   | { kind: 'patch_compose_motion'; actionId: string; patch: ComposeMotionPatch }
   | { kind: 'import_png'; partId: string; bytes: Uint8Array; symbols?: Record<string, RGBA>; mode?: 'exact' | 'concept'; concept?: ConceptImportOptions }
+  | { kind: 'import_aseprite'; bytes: Uint8Array; mode?: 'append' | 'replace' }
   | { kind: 'set_tree'; tree: BehaviorTreeSpec };
 
 function requireAction(bundle: CharacterBundle, actionId: unknown): ActionSpec {
@@ -624,6 +628,28 @@ function importConceptPngOperation(
   return imported;
 }
 
+function importAsepriteOperation(
+  bundle: CharacterBundle,
+  operation: Extract<WorkspaceOperation, { kind: 'import_aseprite' }>,
+): AsepriteImport {
+  const mode = operation.mode ?? 'replace';
+  if (mode !== 'append' && mode !== 'replace') {
+    throw new WorkspaceError('PATCH_SHAPE', 'aseprite import mode must be append or replace');
+  }
+  const imported = importAsepriteParts(parseAseprite(operation.bytes), { base: bundle, mode });
+  for (const part of imported.parts) bundle.parts[part.id] = part;
+  for (const clip of imported.clips) bundle.clips[clip.id] = clip;
+  for (const action of imported.actions) {
+    if (action.id === undefined) continue;
+    bundle.actions[action.id] = { ...(bundle.actions[action.id] ?? { id: action.id, priority: 0 }), ...action };
+  }
+  for (const [slot, definition] of Object.entries(imported.paletteSlots)) {
+    const existing = bundle.palette.slots[slot];
+    bundle.palette.slots[slot] = { ...(existing ?? {}), baseColor: definition.baseColor };
+  }
+  return imported;
+}
+
 export function applyWorkspaceOperation(
   current: CharacterBundle,
   operation: WorkspaceOperation,
@@ -693,6 +719,9 @@ export function applyWorkspaceOperation(
       result = importConceptPngOperation(bundle, payload, operation);
       break;
     }
+    case 'import_aseprite':
+      result = importAsepriteOperation(bundle, operation);
+      break;
   }
   return { bundle, warnings, result };
 }

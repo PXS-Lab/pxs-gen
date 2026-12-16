@@ -1,6 +1,7 @@
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -170,12 +171,15 @@ test('every mutating command dry-run plans its target without writing', async (t
   writeJson(clipFile, { op: 'set_duration', index: 0, durationMs: 120 });
   writeJson(treeFile, SLICE_D_TREE);
   writeFileSync(png, encodePng(1, 1, new Uint8Array([128, 128, 128, 255])));
+  const aseFile = join(root, 'dry.aseprite');
+  assertSuccess(runCli(workspaceArgs(root, 'export-aseprite', ['--out', aseFile, '--action', 'idle'])));
   const cases = [
     { command: 'upsert-part', flags: ['--file', upsertFile], path: 'parts/torso.json' },
     { command: 'patch-part-region', flags: ['--part', 'torso', '--patch', patchFile], path: 'parts/torso.json' },
     { command: 'patch-part-anchor', flags: ['--part', 'torso', '--dx', '1', '--dy', '2'], path: 'parts/torso.json' },
     { command: 'patch-clip', flags: ['--clip', 'idle', '--op', clipFile], path: 'character.json' },
     { command: 'import-png', flags: ['--part', 'torso', '--file', png], path: 'parts/torso.json' },
+    { command: 'import-aseprite', flags: ['--file', aseFile], path: 'character.json' },
     { command: 'set-tree', flags: ['--file', treeFile], path: 'bt.json' },
   ];
   for (const entry of cases) {
@@ -200,6 +204,72 @@ test('region patches target variants and move their anchors atomically', async (
   ]))) as { result: { representations: Record<string, { grid: string[]; variants: Record<string, { grid: string[]; anchor: number[] }> }> } };
   assert.deepEqual(patched.result.representations['pxs-2d'].variants.pose, { grid: ['.A'], anchor: [1, 2] });
   assert.deepEqual(patched.result.representations['pxs-2d'].grid, ['AA']);
+});
+
+test('export-aseprite and import-aseprite round-trip workspace semantics deterministically', async (t) => {
+  const bundle = conceptBundle(48);
+  const root = await makeWorkspace(t, bundle);
+  const out = join(root, 'idle.aseprite');
+  const exported = assertSuccess(runCli(workspaceArgs(root, 'export-aseprite', [
+    '--out', out, '--action', 'idle',
+  ]))) as { bytes: string; sha256: string };
+  const bytes = readFileSync(out);
+  assert.equal(exported.bytes, bytes.toString('base64'));
+  assert.equal(exported.sha256, createHash('sha256').update(bytes).digest('hex'));
+  const outRepeat = join(root, 'idle-repeat.aseprite');
+  const repeated = assertSuccess(runCli(workspaceArgs(root, 'export-aseprite', [
+    '--out', outRepeat, '--action', 'idle',
+  ]))) as { bytes: string; sha256: string };
+  assert.deepEqual(repeated, exported);
+  assert.deepEqual(readFileSync(outRepeat), bytes);
+  assert.equal((await CharacterWorkspace.open(root)).revision, 1);
+
+  const patchFile = join(root, 'patch.json');
+  writeJson(patchFile, { row: 0, col: 0, rows: ['!'] });
+  assertSuccess(runCli(workspaceArgs(root, 'patch-part-region', ['--part', 'body', '--patch', patchFile])));
+  const imported = assertSuccess(runCli(workspaceArgs(root, 'import-aseprite', ['--file', out]))) as {
+    revision: number;
+    result: { warnings: string[] };
+  };
+  assert.equal(imported.revision, 3);
+  assert.deepEqual(imported.result.warnings, []);
+  const restored = (await CharacterWorkspace.open(root)).readBundle();
+  assert.deepEqual(restored.parts, bundle.parts);
+  assert.deepEqual(restored.clips, bundle.clips);
+  assert.deepEqual(restored.actions, bundle.actions);
+  assert.deepEqual(restored.palette.slots, bundle.palette.slots);
+
+  const appended = assertSuccess(runCli(workspaceArgs(root, 'import-aseprite', ['--file', out, '--mode', 'append']))) as { revision: number };
+  assert.equal(appended.revision, 4);
+
+  const dry = snapshot(root);
+  const planned = assertSuccess(runCli(workspaceArgs(root, 'import-aseprite', ['--file', out, '--dry-run']))) as DryRunResult<unknown>;
+  assert.equal(planned.dryRun, true);
+  assert.equal(planned.revision, 4);
+  assert.ok(planned.planned.some((change) => change.path === 'character.json'));
+  assert.deepEqual(snapshot(root), dry);
+
+  const badFile = join(root, 'bad.aseprite');
+  writeFileSync(badFile, 'not an aseprite file');
+  const beforeFailure = snapshot(root);
+  const invalid = runCli(workspaceArgs(root, 'import-aseprite', ['--file', badFile]));
+  assert.equal(invalid.status, 2, invalid.stderr);
+  assert.equal(invalid.stdout, '');
+  assert.equal(parseError(invalid.stderr).code, 'ASEPRITE_INVALID');
+  assert.deepEqual(snapshot(root), beforeFailure);
+  assert.equal((await CharacterWorkspace.open(root)).revision, 4);
+
+  const mapping = runCli(workspaceArgs(root, 'export-aseprite', [
+    '--out', join(root, 'missing.aseprite'), '--action', 'missing',
+  ]));
+  assert.equal(mapping.status, 2, mapping.stderr);
+  assert.equal(parseError(mapping.stderr).code, 'ASEPRITE_MAPPING');
+  assert.equal(existsSync(join(root, 'missing.aseprite')), false);
+  assert.equal((await CharacterWorkspace.open(root)).revision, 4);
+
+  const badMode = runCli(workspaceArgs(root, 'import-aseprite', ['--file', out, '--mode', 'merge']));
+  assert.equal(badMode.status, 2, badMode.stderr);
+  assert.equal(parseError(badMode.stderr).code, 'INPUT_INVALID');
 });
 
 test('import-png decodes symbols and reports invalid PNG input', async (t) => {
