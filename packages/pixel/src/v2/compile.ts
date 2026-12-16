@@ -222,10 +222,10 @@ export function compileV2Bundle(
   const shape = validateV2Bundle(input);
   if (!shape.ok) throw new V2ValidationError(shape.issues);
 
-  const resolved = resolveV2Bundle(input);
-  const bundle = resolved.bundle;
   const facing: 'e' | 'w' = options.facing === 'w' ? 'w' : 'e';
   const hideEquipment = options.hideEquipment === true;
+  const resolved = resolveV2Bundle(input, ACTION_LIBRARY, { hideEquipment });
+  const bundle = resolved.bundle;
   const contentHash = canonicalHash(hashInput(bundle, facing, hideEquipment));
   const parts = effectiveParts(bundle);
   const extLayers = extensionLayers(bundle);
@@ -242,7 +242,6 @@ export function compileV2Bundle(
   const framesRecord: Record<string, V2ActionFrames> = {};
   const coverageRecord: Record<string, readonly PoseCoverage[]> = {};
   const diagnosticInputs: V2FrameDiagnosticInput[] = [];
-  const visibleSources = new Set<string>();
 
   for (const actionId of actionIds) {
     const action = resolved.actions[actionId];
@@ -310,7 +309,6 @@ export function compileV2Bundle(
           resolved: used,
           source,
         });
-        visibleSources.add(entry.sourcePath);
         const key = `${frame.pose}\u0000${used}\u0000${source}`;
         let bucket = coverage.get(key);
         if (!bucket) {
@@ -371,9 +369,7 @@ export function compileV2Bundle(
     }));
   }
 
-  const visibleWarnings = resolved.warnings.filter((issue) =>
-    [...visibleSources].some((source) => issue.path.startsWith(`${source}/`)));
-  const issues = sortIssues([...shape.issues, ...visibleWarnings]);
+  const issues = sortIssues([...shape.issues, ...resolved.warnings]);
   const validation: V2ValidationResult = {
     ok: issues.every((issue) => issue.severity !== 'error'),
     issues,

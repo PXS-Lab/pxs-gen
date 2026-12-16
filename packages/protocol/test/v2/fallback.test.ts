@@ -607,6 +607,74 @@ test('helmet hidesSlots hair occlusion filters hidden hair fallback participants
   ));
 });
 
+test('resolveV2Bundle hides helmet-occluded hair by default and applies hideEquipment participant visibility', () => {
+  const raster = { default: { grid: ['1'], anchor: [0, 0] } };
+  const bundle = minimalBundle();
+  bundle.palette = {
+    ramps: { steel: ['#111111', '#222222'] },
+    slotRamps: { head: 'steel', helmet: 'steel', hair: 'steel', chest: 'steel' },
+    vfxRamps: { vfx_sprint_wind: 'steel' },
+    outline: 'classic_ink',
+    ink: '#000000',
+  };
+  bundle.parts = {
+    head: {
+      id: 'custom-head',
+      slot: 'head',
+      raster: { default: structuredClone(HUMANOID_64_BASE.bodyParts.head.raster.default) },
+    },
+    helmet: { id: 'helm', slot: 'helmet', hidesSlots: ['hair'], raster },
+    hair: { id: 'locks', slot: 'hair', raster },
+    chest: { id: 'plate', slot: 'chest', raster },
+  };
+  bundle.equipment = { helmet: 'helm', hair: 'locks', chest: 'plate' };
+  bundle.vfxParts = {
+    wind: { id: 'wind', slot: 'vfx', vfxId: 'vfx_sprint_wind', raster },
+  };
+  bundle.vfx = { vfx_sprint_wind: 'wind' };
+  bundle.actionExtensions = [extension({
+    id: 'probe',
+    frames: [{ pose: 'thrust', durationMs: 100 }],
+  })];
+
+  const defaultResolved = resolveV2Bundle(bundle as unknown as V2Bundle, simpleLibrary());
+  const defaultPaths = defaultResolved.warnings.map((warning) => warning.path);
+  assert.equal(
+    defaultPaths.some((path) => path.startsWith('/parts/hair/')),
+    false,
+    'helmet hidesSlots hair occlusion suppresses hair warnings with equipment visible',
+  );
+  for (const path of [
+    '/parts/chest/raster/poses/thrust',
+    '/parts/helmet/raster/poses/thrust',
+    '/parts/head/raster/poses/thrust',
+    '/vfxParts/wind/raster/poses/thrust',
+  ]) {
+    assert.ok(defaultPaths.includes(path), `default resolution warns for ${path}`);
+  }
+  assert.ok(defaultPaths.some((path) => path.startsWith('/base/bodyParts/')));
+
+  const visibleHairBundle = structuredClone(bundle);
+  visibleHairBundle.equipment = { hair: 'locks', chest: 'plate' };
+  const visibleHair = resolveV2Bundle(visibleHairBundle as unknown as V2Bundle, simpleLibrary());
+  assert.ok(
+    visibleHair.warnings.some((warning) => warning.path === '/parts/hair/raster/poses/thrust'),
+    'visible hair warnings remain when no helmet occludes them',
+  );
+
+  const hidden = resolveV2Bundle(bundle as unknown as V2Bundle, simpleLibrary(), { hideEquipment: true });
+  const hiddenPaths = hidden.warnings.map((warning) => warning.path);
+  for (const prefix of ['/parts/chest/', '/parts/helmet/', '/parts/hair/', '/vfxParts/wind/']) {
+    assert.equal(
+      hiddenPaths.some((path) => path.startsWith(prefix)),
+      false,
+      `hideEquipment resolution suppresses hidden participant warnings ${prefix}`,
+    );
+  }
+  assert.ok(hiddenPaths.includes('/parts/head/raster/poses/thrust'), 'visible body override warning remains');
+  assert.ok(hiddenPaths.some((path) => path.startsWith('/base/bodyParts/')), 'visible base body warnings remain');
+});
+
 test('library iteration follows PRESET_ACTION_IDS rather than object insertion order', () => {
   const source = cloneLibrary();
   const reversed = {} as Record<PresetActionId, PresetAction>;
