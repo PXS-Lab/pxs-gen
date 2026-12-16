@@ -324,7 +324,7 @@ function main(): void {
       }
       const bytes = readFileSync(out);
       decodePng(new Uint8Array(bytes), { maxDimension: 4096 });
-      writeFileSync(join(outDir, `slice-f-${example.id}.png`), bytes);
+      writeFileSync(join(outDir, `showcase-${example.id}.png`), bytes);
     }
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
@@ -332,18 +332,18 @@ function main(): void {
 
   const sheetPreviews = renderPreviews((tier) => Math.floor(SHEET_CELL / tier));
   const showcase = composeShowcaseSheet(sheetPreviews);
-  writeFileSync(join(outDir, 'slice-f-showcase-sheet.png'), encodePng(showcase.width, showcase.height, showcase.rgba));
+  writeFileSync(join(outDir, 'showcase-tiers.png'), encodePng(showcase.width, showcase.height, showcase.rgba));
 
   const tiers = renderConceptImportTiers();
-  writeFileSync(join(outDir, 'slice-f-concept-import-tiers.png'), encodePng(tiers.canvas.width, tiers.canvas.height, tiers.canvas.rgba));
+  writeFileSync(join(outDir, 'showcase-concept-import.png'), encodePng(tiers.canvas.width, tiers.canvas.height, tiers.canvas.rgba));
 
-  const bakery = renderBakerySheet(join(outDir, 'slice-f-bakery-under-drawing.png'));
+  const bakery = renderBakerySheet(join(outDir, 'showcase-bakery-rig.png'));
 
   const written = [
-    ...EXAMPLES.map((example) => `slice-f-${example.id}.png`),
-    'slice-f-showcase-sheet.png',
-    'slice-f-concept-import-tiers.png',
-    'slice-f-bakery-under-drawing.png',
+    ...EXAMPLES.map((example) => `showcase-${example.id}.png`),
+    'showcase-tiers.png',
+    'showcase-concept-import.png',
+    'showcase-bakery-rig.png',
   ].map((name) => {
     const path = join(outDir, name);
     return { name, ...pngDimension(path), sha256: sha256(new Uint8Array(readFileSync(path))) };
