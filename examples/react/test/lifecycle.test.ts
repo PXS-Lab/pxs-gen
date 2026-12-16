@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { SCHEMA_VERSION } from 'pxs-gen/protocol';
-import type { CharacterBundle } from 'pxs-gen/protocol';
+import type { V2Bundle } from 'pxs-gen/protocol';
+import { compileV2Character } from 'pxs-gen/pixel';
+import type { V2Character } from 'pxs-gen/pixel';
 import type { CharacterController, FrameScheduler } from 'pxs-gen/render-canvas2d';
-import type { Runtime } from 'pxs-gen/runtime';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>');
 const win = dom.window;
@@ -34,47 +34,25 @@ const { createRoot } = await import('react-dom/client');
 const { usePxsCharacter } = await import('../src/usePxsCharacter.ts');
 
 const BUNDLE = {
-  schemaVersion: SCHEMA_VERSION,
+  schemaVersion: 'pxs-gen/2.0',
   id: 'example.hero',
-  rig: {
-    id: 'humanoid.standard',
-    referenceHeight: 1,
-    facing: { mode: '2dir', canonicalDirection: 'e' },
-    sockets: { root: { pivot: [0, 0, 0] } },
-    slots: { body: { socket: 'root', group: 'body' } },
-    extensions: {
-      'pxs.rig2d': {
-        defaultProjection: { cellWidth: 16, cellHeight: 16, groundY: 12, pixelsPerUnit: 8 },
-        batches: [{ id: 'body', slots: ['body'] }],
-      },
-    },
-  },
+  base: 'humanoid-64',
+  actionLib: '1.0.0',
   palette: {
-    id: 'hero',
-    name: 'Hero',
-    slots: { armor: { baseColor: [80, 120, 200, 255] } },
-    extensions: { 'pxs.shading2d': { ink: [20, 20, 20, 255] } },
+    ramps: { armor: ['#5078c8', '#2f4e8a'] },
+    slotRamps: { helmet: 'armor' },
+    outline: 'classic_ink',
+    ink: '#141414',
   },
   parts: {
-    body: {
-      id: 'body',
-      name: 'Body',
-      slot: 'body',
-      representations: {
-        'pxs-2d': { anchor: [0, 0], symbols: { A: { kind: 'color', slot: 'armor' } }, grid: ['A'] },
-      },
+    helmet: {
+      id: 'example-helmet',
+      slot: 'helmet',
+      raster: { default: { grid: ['11'], anchor: [0, 0] } },
     },
   },
-  actions: {
-    idle: { id: 'idle', priority: 0, loop: true, clipId: 'idle' },
-    greet: { id: 'greet', priority: 1, loop: false, clipId: 'greet' },
-  },
-  clips: {
-    idle: { id: 'idle', loop: true, frames: [{ durationMs: 100, sockets: {} }] },
-    greet: { id: 'greet', loop: false, frames: [{ durationMs: 100, sockets: {} }] },
-  },
-  equipment: { body: 'body' },
-} satisfies CharacterBundle;
+  equipment: { helmet: 'example-helmet' },
+} satisfies V2Bundle;
 
 class RecordingScheduler implements FrameScheduler {
   private nextHandle = 1;
@@ -94,9 +72,28 @@ class RecordingScheduler implements FrameScheduler {
     this.cancelled.push(handle);
     this.pending.delete(handle);
   }
+
+  runNext(timestamp: number): void {
+    const first = this.pending.entries().next();
+    assert.ok(!first.done, 'a frame is scheduled');
+    const [handle, callback] = first.value;
+    this.pending.delete(handle);
+    callback(timestamp);
+  }
 }
 
+interface DrawCall {
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  data: Uint8ClampedArray;
+}
+
+let drawLog: DrawCall[] = [];
+
 function installGetContext(mode: 'ctx' | 'null'): void {
+  drawLog = [];
   const prototype = win.HTMLCanvasElement.prototype as unknown as {
     getContext: (contextId: string) => unknown;
   };
@@ -105,9 +102,18 @@ function installGetContext(mode: 'ctx' | 'null'): void {
     if (mode === 'null') return null;
     return {
       createImageData(width: number, height: number) {
-        return { data: new Uint8ClampedArray(width * height * 4) };
+        return { width, height, data: new Uint8ClampedArray(width * height * 4) };
       },
-      putImageData() {},
+      putImageData(image: unknown, x: number, y: number) {
+        const current = image as { width: number; height: number; data: Uint8ClampedArray };
+        drawLog.push({
+          width: current.width,
+          height: current.height,
+          x,
+          y,
+          data: new Uint8ClampedArray(current.data),
+        });
+      },
       clearRect() {},
     };
   };
@@ -189,11 +195,11 @@ function hookOwnedListeners(listeners: readonly ListenerRecord[]): ListenerRecor
 }
 
 interface HarnessProps {
-  bundle: CharacterBundle;
+  bundle: V2Bundle;
   action?: string;
   scheduler: FrameScheduler;
   onController: (controller: CharacterController | null) => void;
-  onRuntime: (runtime: Runtime | null) => void;
+  onCharacter: (character: V2Character | null) => void;
 }
 
 function Harness(props: HarnessProps) {
@@ -202,13 +208,13 @@ function Harness(props: HarnessProps) {
     action: props.action,
     scheduler: props.scheduler,
     onController: props.onController,
-    onRuntime: props.onRuntime,
+    onCharacter: props.onCharacter,
   });
   return React.createElement('canvas', { ref: canvasRef });
 }
 
 interface RootState {
-  bundle: CharacterBundle;
+  bundle: V2Bundle;
   action?: string;
   scheduler: FrameScheduler;
 }
@@ -221,7 +227,7 @@ function renderRoot(container: HTMLElement, initial: Partial<RootState> = {}) {
   };
   const live = new Set<CharacterController>();
   let current: CharacterController | null = null;
-  let runtime: Runtime | null = null;
+  let character: V2Character | null = null;
   const onController = (controller: CharacterController | null) => {
     if (controller) {
       current = controller;
@@ -233,8 +239,8 @@ function renderRoot(container: HTMLElement, initial: Partial<RootState> = {}) {
       current = null;
     }
   };
-  const onRuntime = (value: Runtime | null) => {
-    runtime = value;
+  const onCharacter = (value: V2Character | null) => {
+    character = value;
   };
   const mountNode = win.document.createElement('div');
   container.appendChild(mountNode);
@@ -250,7 +256,7 @@ function renderRoot(container: HTMLElement, initial: Partial<RootState> = {}) {
         action: state.action,
         scheduler: state.scheduler,
         onController,
-        onRuntime,
+        onCharacter,
       }),
     );
   React.act(() => {
@@ -265,8 +271,8 @@ function renderRoot(container: HTMLElement, initial: Partial<RootState> = {}) {
     get scheduler() {
       return state.scheduler as RecordingScheduler;
     },
-    get runtime() {
-      return runtime;
+    get character() {
+      return character;
     },
     update(nextAction?: string) {
       state.action = nextAction;
@@ -274,7 +280,7 @@ function renderRoot(container: HTMLElement, initial: Partial<RootState> = {}) {
         root.render(element());
       });
     },
-    updateBundle(nextBundle: CharacterBundle) {
+    updateBundle(nextBundle: V2Bundle) {
       state.bundle = nextBundle;
       React.act(() => {
         root.render(element());
@@ -314,15 +320,15 @@ test('F13 React StrictMode mount, action update and unmount keep one controller 
   assert.equal(view.canvasListeners.active.length, 0, 'hook registers no canvas listeners');
   assert.equal(hookOwnedListeners(view.nodeListeners).length, 0, 'hook registers no root listeners');
   const requestsBeforeUpdate = view.scheduler.requests;
+  assert.equal(view.character?.baseId, 'humanoid-64');
 
-  view.update('greet');
+  view.update('walk');
 
   assert.equal(view.live.size, 1);
   assert.equal([...view.live][0], controller, 'same controller survives an action update');
   assert.equal(controller.pendingFrames, 1);
   assert.equal(view.scheduler.pending.size, 1);
   assert.equal(view.scheduler.requests, requestsBeforeUpdate);
-  assert.equal(view.runtime?.snapshot().pendingIntents, 1);
   assert.equal(hookOwnedListeners(view.nodeListeners).length, 0);
   assert.equal(view.canvasListeners.active.length, 0);
 
@@ -333,7 +339,7 @@ test('F13 React StrictMode mount, action update and unmount keep one controller 
   assert.equal(controller.pendingFrames, 0);
   assert.equal(view.scheduler.pending.size, 0);
   assert.ok(view.scheduler.cancelled.length >= 1);
-  assert.equal(view.runtime, null);
+  assert.equal(view.character, null);
   assert.equal(hookOwnedListeners(view.nodeListeners).length, 0, 'hook-owned listeners removed on unmount');
   assert.equal(view.canvasListeners.active.length, 0, 'canvas has no surviving listeners');
 });
@@ -362,15 +368,16 @@ test('F2 React bundle or scheduler change recreates runtime with the current act
   installGetContext('ctx');
   const container = createContainer();
   const firstScheduler = new RecordingScheduler();
-  const view = renderRoot(container, { action: 'greet', scheduler: firstScheduler });
+  const view = renderRoot(container, { action: 'walk', scheduler: firstScheduler });
 
   assert.equal(view.live.size, 1);
   const firstController = [...view.live][0];
-  const firstRuntime = view.runtime;
-  assert.equal(firstRuntime?.snapshot().pendingIntents, 1);
+  const firstCharacter = view.character;
+  assert.equal(firstCharacter?.baseId, 'humanoid-64');
   assert.equal(firstScheduler.pending.size, 1);
 
-  view.updateBundle({ ...BUNDLE, id: 'example.hero.alt' } as CharacterBundle);
+  const altBundle = { ...BUNDLE, id: 'example.hero.alt' } satisfies V2Bundle;
+  view.updateBundle(altBundle);
 
   assert.equal(view.live.size, 1);
   const secondController = [...view.live][0];
@@ -380,9 +387,11 @@ test('F2 React bundle or scheduler change recreates runtime with the current act
   assert.equal(secondController.running, true);
   assert.equal(secondController.pendingFrames, 1);
   assert.equal(firstScheduler.pending.size, 1, 'old scheduler has exactly the new controller handle');
-  const secondRuntime = view.runtime;
-  assert.notEqual(secondRuntime, firstRuntime);
-  assert.equal(secondRuntime?.snapshot().pendingIntents, 1, 'new runtime receives the unchanged action');
+  const secondCharacter = view.character;
+  assert.notEqual(secondCharacter, firstCharacter);
+  assert.equal(secondCharacter?.contentHash, compileV2Character(altBundle).contentHash);
+  firstScheduler.runNext(0);
+  assert.deepEqual(drawLog.at(-1)?.data, compileV2Character(altBundle).frames.walk.frames[0]!.rgba);
 
   const secondScheduler = new RecordingScheduler();
   view.updateScheduler(secondScheduler);
@@ -397,16 +406,17 @@ test('F2 React bundle or scheduler change recreates runtime with the current act
   assert.equal(thirdController.pendingFrames, 1);
   assert.equal(secondScheduler.pending.size, 1);
   assert.equal(secondScheduler.requests, 1, 'no duplicate rAF request');
-  const thirdRuntime = view.runtime;
-  assert.notEqual(thirdRuntime, secondRuntime);
-  assert.equal(thirdRuntime?.snapshot().pendingIntents, 1, 'new runtime receives the unchanged action');
+  const thirdCharacter = view.character;
+  assert.notEqual(thirdCharacter, secondCharacter);
+  secondScheduler.runNext(0);
+  assert.deepEqual(drawLog.at(-1)?.data, compileV2Character(altBundle).frames.walk.frames[0]!.rgba);
 
   view.unmount();
 
   assert.equal(view.live.size, 0);
   assert.equal(thirdController.running, false);
   assert.equal(secondScheduler.pending.size, 0);
-  assert.equal(view.runtime, null);
+  assert.equal(view.character, null);
 });
 
 test('React invalid action rejects setup and leaves no running controller or pending frame', () => {
@@ -415,7 +425,7 @@ test('React invalid action rejects setup and leaves no running controller or pen
   const scheduler = new RecordingScheduler();
   const controllers: CharacterController[] = [];
   let liveCount = 0;
-  let runtime: Runtime | null = null;
+  let character: V2Character | null = null;
   const onController = (controller: CharacterController | null) => {
     if (controller) {
       controllers.push(controller);
@@ -437,8 +447,8 @@ test('React invalid action rejects setup and leaves no running controller or pen
             action: 'missing',
             scheduler,
             onController,
-            onRuntime: (value) => {
-              runtime = value;
+            onCharacter: (value) => {
+              character = value;
             },
           }),
         ),
@@ -451,7 +461,7 @@ test('React invalid action rejects setup and leaves no running controller or pen
   assert.ok(thrown instanceof Error, 'invalid action propagates setup failure');
   assert.ok(controllers.length >= 1, 'setup reached controller creation');
   assert.equal(liveCount, 0, 'rollback clears the live controller');
-  assert.equal(runtime, null);
+  assert.equal(character, null);
   for (const controller of controllers) {
     assert.equal(controller.running, false);
     assert.equal(controller.pendingFrames, 0);
@@ -478,21 +488,21 @@ test('React hook applies latest callbacks without recreating the controller', ()
     onController: (controller: CharacterController | null) => {
       firstEvents.push(controller ? 'set' : 'clear');
     },
-    onRuntime: (runtime: Runtime | null) => {
-      firstEvents.push(runtime ? 'set' : 'clear');
+    onCharacter: (character: V2Character | null) => {
+      firstEvents.push(character ? 'set' : 'clear');
     },
   };
   const secondCallbacks = {
     onController: (controller: CharacterController | null) => {
       secondEvents.push(controller ? 'set' : 'clear');
     },
-    onRuntime: (runtime: Runtime | null) => {
-      secondEvents.push(runtime ? 'set' : 'clear');
+    onCharacter: (character: V2Character | null) => {
+      secondEvents.push(character ? 'set' : 'clear');
     },
   };
   interface CallbackHarnessProps {
     onController: (controller: CharacterController | null) => void;
-    onRuntime: (runtime: Runtime | null) => void;
+    onCharacter: (character: V2Character | null) => void;
   }
   function CallbackHarness(props: CallbackHarnessProps) {
     const canvasRef = usePxsCharacter({
@@ -500,7 +510,7 @@ test('React hook applies latest callbacks without recreating the controller', ()
       action: 'idle',
       scheduler,
       onController: props.onController,
-      onRuntime: props.onRuntime,
+      onCharacter: props.onCharacter,
     });
     return React.createElement('canvas', { ref: canvasRef });
   }
@@ -529,4 +539,34 @@ test('React hook applies latest callbacks without recreating the controller', ()
   assert.equal(scheduler.pending.size, 0);
   assert.deepEqual(secondEvents, ['clear', 'clear'], 'latest callbacks observe teardown');
   assert.equal(firstEvents.length, firstEventsAfterMount, 'stale callbacks are not invoked after replacement');
+});
+
+test('React hook draws only 64x64 frames through the public Canvas2D renderer', () => {
+  installGetContext('ctx');
+  const container = createContainer();
+  const scheduler = new RecordingScheduler();
+  const view = renderRoot(container, { action: 'walk', scheduler });
+  const canvas = view.mountNode.querySelector('canvas');
+  assert.ok(canvas);
+  const compiled = compileV2Character(BUNDLE);
+
+  scheduler.runNext(0);
+
+  assert.equal(canvas.width, 64);
+  assert.equal(canvas.height, 64);
+  assert.equal(drawLog.length, 1);
+  assert.equal(drawLog[0]!.width, 64);
+  assert.equal(drawLog[0]!.height, 64);
+  assert.equal(drawLog[0]!.x, 0);
+  assert.equal(drawLog[0]!.y, 0);
+  assert.deepEqual(drawLog[0]!.data, compiled.frames.walk.frames[0]!.rgba);
+
+  scheduler.runNext(120);
+
+  assert.equal(drawLog.length, 2);
+  assert.equal(drawLog[1]!.width, 64);
+  assert.equal(drawLog[1]!.height, 64);
+  assert.deepEqual(drawLog[1]!.data, compiled.frames.walk.frames[1]!.rgba);
+
+  view.unmount();
 });

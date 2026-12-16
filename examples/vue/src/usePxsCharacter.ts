@@ -1,17 +1,17 @@
 import { isRef, onBeforeUnmount, onMounted, ref, toRaw, toValue, watch } from 'vue';
 import type { MaybeRefOrGetter, Ref } from 'vue';
-import { LiveCharacterBank } from 'pxs-gen/pixel';
-import type { CharacterBundle } from 'pxs-gen/protocol';
+import { compileV2Character } from 'pxs-gen/pixel';
+import type { V2Character } from 'pxs-gen/pixel';
+import type { V2Bundle } from 'pxs-gen/protocol';
 import { CharacterController, drawFrame } from 'pxs-gen/render-canvas2d';
 import type { FrameScheduler } from 'pxs-gen/render-canvas2d';
-import { Runtime } from 'pxs-gen/runtime';
 
 export interface UsePxsCharacterOptions {
-  bundle: MaybeRefOrGetter<CharacterBundle>;
+  bundle: MaybeRefOrGetter<V2Bundle>;
   action?: MaybeRefOrGetter<string | undefined>;
   scheduler?: MaybeRefOrGetter<FrameScheduler | undefined>;
   onController?: ((controller: CharacterController | null) => void) | Ref<((controller: CharacterController | null) => void) | undefined>;
-  onRuntime?: ((runtime: Runtime | null) => void) | Ref<((runtime: Runtime | null) => void) | undefined>;
+  onCharacter?: ((character: V2Character | null) => void) | Ref<((character: V2Character | null) => void) | undefined>;
 }
 
 type CallbackOption<T> = ((value: T) => void) | Ref<((value: T) => void) | undefined> | undefined;
@@ -22,36 +22,34 @@ function resolveCallback<T>(option: CallbackOption<T>): ((value: T) => void) | u
 }
 
 export function usePxsCharacter(options: UsePxsCharacterOptions): { canvasRef: Ref<HTMLCanvasElement | null> } {
-  const { bundle, action, scheduler, onController, onRuntime } = options;
+  const { bundle, action, scheduler, onController, onCharacter } = options;
   const canvasRef = ref<HTMLCanvasElement | null>(null);
-  let runtime: Runtime | null = null;
+  let character: V2Character | null = null;
   let controller: CharacterController | null = null;
 
   function mountController(): void {
     const canvas = canvasRef.value;
     if (!canvas) return;
     const activeBundle = toRaw(toValue(bundle));
-    const activeRuntime = new Runtime({ bundle: activeBundle, seed: 0, fixedDtMs: 16 });
-    const bank = new LiveCharacterBank(activeBundle, { maxEntries: 1 });
+    const activeCharacter = compileV2Character(activeBundle);
     const context = canvas.getContext('2d');
     const activeController = new CharacterController({
-      runtime: activeRuntime,
-      bank,
+      character: activeCharacter,
       scheduler: toValue(scheduler),
       onFrame: (_sample, frame) => {
-        if (!context || !frame) return;
+        if (!frame) return;
         if (canvas.width !== frame.width) canvas.width = frame.width;
         if (canvas.height !== frame.height) canvas.height = frame.height;
-        drawFrame(context, frame);
+        if (context) drawFrame(context, frame);
       },
     });
-    runtime = activeRuntime;
+    character = activeCharacter;
     controller = activeController;
     resolveCallback(onController)?.(activeController);
-    resolveCallback(onRuntime)?.(activeRuntime);
+    resolveCallback(onCharacter)?.(activeCharacter);
     try {
       const initialAction = toValue(action);
-      if (initialAction) activeRuntime.request({ kind: 'action', action: initialAction });
+      if (initialAction) activeController.setAction(initialAction);
       activeController.start();
     } catch (error) {
       unmountController();
@@ -62,9 +60,9 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): { canvasRef: R
   function unmountController(): void {
     controller?.stop();
     controller = null;
-    runtime = null;
+    character = null;
     resolveCallback(onController)?.(null);
-    resolveCallback(onRuntime)?.(null);
+    resolveCallback(onCharacter)?.(null);
   }
 
   onMounted(mountController);
@@ -77,8 +75,8 @@ export function usePxsCharacter(options: UsePxsCharacterOptions): { canvasRef: R
   watch(
     () => toValue(action),
     (nextAction) => {
-      if (!nextAction || !runtime) return;
-      runtime.request({ kind: 'action', action: nextAction });
+      if (!nextAction || !controller) return;
+      controller.setAction(nextAction);
     },
   );
 
