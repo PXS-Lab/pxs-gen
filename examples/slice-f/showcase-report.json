@@ -1,0 +1,1946 @@
+{
+  "schema": "pxs-gen/slice-f-showcase-report/1",
+  "generatedBy": "scripts/verify-slice-f-skill.ts",
+  "skill": {
+    "path": "skills/pxs-character-gen/SKILL.md",
+    "sha256": "a778ae0a5d1b20b591ae66a5b7e95ef48d6c6fd7f276d97ce6e9e2653f635ca4",
+    "documentedCommands": [
+      {
+        "command": "audit-craft",
+        "flags": [
+          "--json",
+          "--strict",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "bake-character",
+        "flags": [
+          "--facing",
+          "--no-craft",
+          "--out",
+          "--spec"
+        ]
+      },
+      {
+        "command": "build",
+        "flags": [
+          "--out",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "checkpoint",
+        "flags": [
+          "--name",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "compose-motion",
+        "flags": [
+          "--dry-run",
+          "--spec",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "export-aseprite",
+        "flags": [
+          "--action",
+          "--facing",
+          "--out",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "import-aseprite",
+        "flags": [
+          "--file",
+          "--mode",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "import-png",
+        "flags": [
+          "--allowed-slots",
+          "--color-mode",
+          "--file",
+          "--mode",
+          "--part",
+          "--target-size",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "init",
+        "flags": [
+          "--template"
+        ]
+      },
+      {
+        "command": "patch-clip",
+        "flags": [
+          "--clip",
+          "--op",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "patch-part-anchor",
+        "flags": [
+          "--dx",
+          "--dy",
+          "--part",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "patch-part-region",
+        "flags": [
+          "--part",
+          "--patch",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "preview",
+        "flags": []
+      },
+      {
+        "command": "render-preview",
+        "flags": [
+          "--manifest",
+          "--mode",
+          "--out",
+          "--part",
+          "--scale",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "set-tree",
+        "flags": [
+          "--file",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "simulate",
+        "flags": [
+          "--seed",
+          "--strict",
+          "--ticks",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "upsert-part",
+        "flags": [
+          "--file",
+          "--workspace"
+        ]
+      },
+      {
+        "command": "validate",
+        "flags": [
+          "--craft",
+          "--strict",
+          "--workspace"
+        ]
+      }
+    ],
+    "documentedMcpTools": [
+      "pxs_audit_craft",
+      "pxs_bake_character",
+      "pxs_build",
+      "pxs_checkpoint",
+      "pxs_compose_motion",
+      "pxs_export_aseprite",
+      "pxs_import_aseprite",
+      "pxs_import_png",
+      "pxs_patch_clip",
+      "pxs_patch_part_anchor",
+      "pxs_patch_part_region",
+      "pxs_render_preview",
+      "pxs_set_tree",
+      "pxs_simulate",
+      "pxs_upsert_part",
+      "pxs_validate",
+      "pxs_workspace_open"
+    ],
+    "retiredWording": []
+  },
+  "examples": [
+    {
+      "id": "ember-knight-48",
+      "tier": 48,
+      "source": {
+        "kind": "template",
+        "template": "pro-vanguard-48",
+        "directorySha256": "42c93f5a6a70752ae0b3d5e45bf0c1efe0d79cb71bc63dc4958baa4fbf9713b4"
+      },
+      "files": {
+        "LICENSE-MANIFEST.json": "9c980e97d0edcadfca832268981668945b91a0b9da0ef43a0a701bc2b17b9f33",
+        "bt.json": "1ca0822d714582f66ddb2c13f39be7fb0370838b1d6214557b2b0cd8bbf4ad14",
+        "character.json": "582449d21bbb09a56f2583bea56d095a623a5d1777898473cfe51f9275488c8f",
+        "parts/arms.json": "05d19cb30b3eb025b9147c31c1bdeff6c98d3f1f641f2cdf98ac6208beccf775",
+        "parts/arms_gear.json": "59d30d0ed944ba6d40c83ba9605e0f3807158886f81b11fd1c119da167993886",
+        "parts/cape.json": "a18f006e236d7086792be603afabe329315fe7cd9bce1bc25d016ade97b12d87",
+        "parts/chest.json": "29a8abca7f273b9b1522ae14885e197106c067ef82f9324644bb0cdc85331648",
+        "parts/hair.json": "2bd9dee6b49411c17039405077de69a4523be7d48e92eb307bbcb442e8b2bc74",
+        "parts/head.json": "5c4f55f07e102fde7e03e7b0913c1b4a20485a48b410eab8dc60c86895d1fc7f",
+        "parts/helmet.json": "20a6eb4f512847879a2dfa6c0d70f09ef102738b0644bcc5840e3eab69561bc5",
+        "parts/legs.json": "b7eac3b2415f90c1808c16ef4bcfad51451eaa245ddc9ebe18eba2fcee48ca42",
+        "parts/legs_gear.json": "37922824b90674167b0eb1869717cd43fab19501337d3807e04aa74b49dee73a",
+        "parts/offhand.json": "9a9669d0d36f2a267d4528858758ca7508b64989904b80100b8948b0ef02100f",
+        "parts/torso.json": "1a330726fc61f32bf427729d984be8a56d9399651a15e3f8139438bbb4321da4",
+        "parts/vfx.json": "cc1647eed92fde2378eb1ae5c6c90934e9ef6a4e16536b67dbc4949138aedfd8",
+        "parts/weapon.json": "1d9f4b91bf4024680b5d18bf311c00d39a879e4c60948d826873f9eb5d6be5fe",
+        "rig.spec.json": "4c21868f378e6d62686ea83ee49d1ae0d03c4613e14b6809ba480312387b368b"
+      },
+      "bundleHash": "fcf79a850a89ed7d9ff09a0e33f3b7613e0178005e3205bc23f78e3782eb1385",
+      "license": {
+        "manifestSha256": "9c980e97d0edcadfca832268981668945b91a0b9da0ef43a0a701bc2b17b9f33",
+        "files": 16,
+        "license": "MIT",
+        "provenance": "fresh"
+      },
+      "validation": {
+        "strict": true,
+        "craft": true,
+        "ok": true,
+        "craftPassed": true,
+        "issues": 77,
+        "errors": 0
+      },
+      "simulation": {
+        "ticks": 300,
+        "seed": 42,
+        "eventHash": "a945e609328c627c",
+        "duplicateTriggers": 0,
+        "rejectedIntents": 0,
+        "playActionIntents": 7
+      },
+      "craft": {
+        "passed": true,
+        "actions": {
+          "attack": {
+            "passed": true,
+            "sequenceGate": "pass",
+            "worst": {
+              "outer2pxPct": 0,
+              "lCornerDoubles": 0,
+              "orphanColorPct": 0.96,
+              "flatBlobPct": 6.47,
+              "minShadesPerPrimary": 4
+            }
+          },
+          "idle": {
+            "passed": true,
+            "sequenceGate": "pass",
+            "worst": {
+              "outer2pxPct": 0,
+              "lCornerDoubles": 0,
+              "orphanColorPct": 0.96,
+              "flatBlobPct": 6.51,
+              "minShadesPerPrimary": 5
+            }
+          },
+          "walk": {
+            "passed": true,
+            "sequenceGate": "pass",
+            "worst": {
+              "outer2pxPct": 0,
+              "lCornerDoubles": 0,
+              "orphanColorPct": 0.81,
+              "flatBlobPct": 6.47,
+              "minShadesPerPrimary": 5
+            }
+          }
+        }
+      },
+      "detail": {
+        "tier": 48,
+        "frames": [
+          {
+            "action": "attack",
+            "frame": 0,
+            "meetsTierDetail": true,
+            "boundaryTurns": 140,
+            "headShadePairs": 22,
+            "foldSegments": 4,
+            "hardwareBlobs": 10,
+            "stairRunLengths": 34,
+            "uniformBlockRatioVs48": 1,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "attack",
+            "frame": 1,
+            "meetsTierDetail": true,
+            "boundaryTurns": 148,
+            "headShadePairs": 19,
+            "foldSegments": 5,
+            "hardwareBlobs": 8,
+            "stairRunLengths": 36,
+            "uniformBlockRatioVs48": 1,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "attack",
+            "frame": 2,
+            "meetsTierDetail": true,
+            "boundaryTurns": 142,
+            "headShadePairs": 16,
+            "foldSegments": 5,
+            "hardwareBlobs": 7,
+            "stairRunLengths": 33,
+            "uniformBlockRatioVs48": 1,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "attack",
+            "frame": 3,
+            "meetsTierDetail": true,
+            "boundaryTurns": 160,
+            "headShadePairs": 22,
+            "foldSegments": 4,
+            "hardwareBlobs": 7,
+            "stairRunLengths": 36,
+            "uniformBlockRatioVs48": 1,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "idle",
+            "frame": 0,
+            "meetsTierDetail": true,
+            "boundaryTurns": 160,
+            "headShadePairs": 22,
+            "foldSegments": 4,
+            "hardwareBlobs": 7,
+            "stairRunLengths": 36,
+            "uniformBlockRatioVs48": 1,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "idle",
+            "frame": 1,
+            "meetsTierDetail": true,
+            "boundaryTurns": 162,
+            "headShadePairs": 23,
+            "foldSegments": 3,
+            "hardwareBlobs": 7,
+            "stairRunLengths": 38,
+            "uniformBlockRatioVs48": 1,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "idle",
+            "frame": 2,
+            "meetsTierDetail": true,
+            "boundaryTurns": 160,
+            "headShadePairs": 22,
+            "foldSegments": 4,
+            "hardwareBlobs": 7,
+            "stairRunLengths": 36,
+            "uniformBlockRatioVs48": 1,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "idle",
+            "frame": 3,
+            "meetsTierDetail": true,
+            "boundaryTurns": 156,
+            "headShadePairs": 18,
+            "foldSegments": 3,
+            "hardwareBlobs": 7,
+            "stairRunLengths": 35,
+            "uniformBlockRatioVs48": 1,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "walk",
+            "frame": 0,
+            "meetsTierDetail": true,
+            "boundaryTurns": 158,
+            "headShadePairs": 23,
+            "foldSegments": 3,
+            "hardwareBlobs": 9,
+            "stairRunLengths": 38,
+            "uniformBlockRatioVs48": 1,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "walk",
+            "frame": 1,
+            "meetsTierDetail": true,
+            "boundaryTurns": 146,
+            "headShadePairs": 22,
+            "foldSegments": 2,
+            "hardwareBlobs": 7,
+            "stairRunLengths": 33,
+            "uniformBlockRatioVs48": 1,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "walk",
+            "frame": 2,
+            "meetsTierDetail": true,
+            "boundaryTurns": 150,
+            "headShadePairs": 23,
+            "foldSegments": 3,
+            "hardwareBlobs": 7,
+            "stairRunLengths": 35,
+            "uniformBlockRatioVs48": 1,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "walk",
+            "frame": 3,
+            "meetsTierDetail": true,
+            "boundaryTurns": 146,
+            "headShadePairs": 22,
+            "foldSegments": 2,
+            "hardwareBlobs": 7,
+            "stairRunLengths": 33,
+            "uniformBlockRatioVs48": 1,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          }
+        ]
+      },
+      "runtime": {
+        "recolor": {
+          "slot": "arms",
+          "partId": "arms",
+          "changed": true,
+          "anchorsStable": true
+        },
+        "equipment": {
+          "slot": "arms",
+          "basePart": "arms",
+          "altPart": "arms_alt",
+          "changed": true,
+          "strictValid": true,
+          "anchorStable": true
+        },
+        "anchors": {
+          "parts": {
+            "arms": {
+              "anchor": [
+                15,
+                -1
+              ],
+              "cell": [
+                9,
+                18
+              ],
+              "socket": "arms",
+              "expectedCell": [
+                9,
+                18
+              ],
+              "bboxInsideFrame": true
+            },
+            "arms_gear": {
+              "anchor": [
+                11,
+                0
+              ],
+              "cell": [
+                13,
+                17
+              ],
+              "socket": "arms_gear",
+              "expectedCell": [
+                13,
+                17
+              ],
+              "bboxInsideFrame": true
+            },
+            "cape": {
+              "anchor": [
+                17,
+                8
+              ],
+              "cell": [
+                7,
+                18
+              ],
+              "socket": "cape",
+              "expectedCell": [
+                7,
+                18
+              ],
+              "bboxInsideFrame": true
+            },
+            "chest": {
+              "anchor": [
+                7,
+                4
+              ],
+              "cell": [
+                17,
+                17
+              ],
+              "socket": "chest",
+              "expectedCell": [
+                17,
+                17
+              ],
+              "bboxInsideFrame": true
+            },
+            "hair": {
+              "anchor": [
+                17,
+                11
+              ],
+              "cell": [
+                7,
+                4
+              ],
+              "socket": "hair",
+              "expectedCell": [
+                7,
+                4
+              ],
+              "bboxInsideFrame": true
+            },
+            "head": {
+              "anchor": [
+                9,
+                8
+              ],
+              "cell": [
+                15,
+                7
+              ],
+              "socket": "head",
+              "expectedCell": [
+                15,
+                7
+              ],
+              "bboxInsideFrame": true
+            },
+            "helmet": {
+              "anchor": [
+                13,
+                12
+              ],
+              "cell": [
+                11,
+                3
+              ],
+              "socket": "helmet",
+              "expectedCell": [
+                11,
+                3
+              ],
+              "bboxInsideFrame": true
+            },
+            "legs": {
+              "anchor": [
+                12,
+                15
+              ],
+              "cell": [
+                12,
+                29
+              ],
+              "socket": "legs",
+              "expectedCell": [
+                12,
+                29
+              ],
+              "bboxInsideFrame": true
+            },
+            "legs_gear": {
+              "anchor": [
+                11,
+                11
+              ],
+              "cell": [
+                13,
+                33
+              ],
+              "socket": "legs_gear",
+              "expectedCell": [
+                13,
+                33
+              ],
+              "bboxInsideFrame": true
+            },
+            "offhand": {
+              "anchor": [
+                21,
+                2
+              ],
+              "cell": [
+                3,
+                22
+              ],
+              "socket": "offhand",
+              "expectedCell": [
+                3,
+                22
+              ],
+              "bboxInsideFrame": true
+            },
+            "torso": {
+              "anchor": [
+                10,
+                8
+              ],
+              "cell": [
+                14,
+                18
+              ],
+              "socket": "torso",
+              "expectedCell": [
+                14,
+                18
+              ],
+              "bboxInsideFrame": true
+            },
+            "weapon": {
+              "anchor": [
+                -2,
+                13
+              ],
+              "cell": [
+                26,
+                4
+              ],
+              "socket": "weapon",
+              "expectedCell": [
+                26,
+                4
+              ],
+              "bboxInsideFrame": true
+            }
+          },
+          "volumes": 3,
+          "manifestVolumeRects": 0,
+          "bboxInsideFrame": true
+        }
+      },
+      "preview": {
+        "mode": "inspect",
+        "width": 192,
+        "height": 144,
+        "pngSha256": "7130a8f771ba0ffc76ae3a7c345b262e750b534d28a9c7b4553f942b39fe3399",
+        "manifestSha256": "aed8fc56e22d8b2e1edd1a8256ba4b2ab95fa077424ddb68c30bc99ff7e2b21d"
+      },
+      "build": {
+        "character.source.json": "fcf79a850a89ed7d9ff09a0e33f3b7613e0178005e3205bc23f78e3782eb1385",
+        "character.baked.json": "f565b1abe77e16127b236e91a6bf3b0cb06308d86183ee0645864dc3c4bb3247"
+      },
+      "aseprite": {
+        "action": "idle",
+        "sha256": "bdb6b52d2f0630db13720c443fe49f46b8c7da8bef3bf6eda3eff651085f7011"
+      },
+      "bake": {
+        "specSha256": "4c21868f378e6d62686ea83ee49d1ae0d03c4613e14b6809ba480312387b368b",
+        "hash": "b25872b60f4079cfd71f7c3d15ab2321bcde240792197ea860abc9ce99eddf1e",
+        "craftPassed": true,
+        "celFrames": 12,
+        "celSpeckleMax": 0,
+        "under5000ms": true
+      }
+    },
+    {
+      "id": "ember-knight-128",
+      "tier": 128,
+      "source": {
+        "kind": "template",
+        "template": "pro-vanguard-128",
+        "directorySha256": "644616a30bd4df24039dc100c0d08808a252fac56ff7df132820286683c567ca"
+      },
+      "files": {
+        "LICENSE-MANIFEST.json": "b1bf5014d3a68a6b16506299c46621c5d76aa557177e4cc056c9407cd22f3005",
+        "bt.json": "7c4ede8dfdd1ddcfe61494424bd42119da5205161413a27cc6a7c32278b35e19",
+        "character.json": "f57d0b5f1a52a605e20bd144bcb989e96f8bb5e9ec6e55002576ecc2c9af01bb",
+        "parts/arms.json": "29e8eb91f7b3ae8a7465e292d725eb6ad4454428bb10816011b084a7d3c2bfff",
+        "parts/arms_gear.json": "3662198164a5607553d70cbda78cacb5542b3ee0acb650785d60a9586e36ed33",
+        "parts/cape.json": "e3a56af09bfe4d19d274640a5dab3354a2ee3e4dbf5258e0d754ebf88e94cbbc",
+        "parts/chest.json": "eb1fbb71ad2bd40b585b8a0a0bc93fc17b5d15fae14eafbb8223b51a30d7b8e4",
+        "parts/hair.json": "a0630c41fc08879e0935a45c475b22866186c8728aa00c3b280927a017b206bb",
+        "parts/head.json": "5d6cb629b81e21b8a4ea7d810d510d5567a20a20573bb86db19ac45070350b2f",
+        "parts/helmet.json": "906adc910056d9217bd10ef10db65349bf77782c0d68232209dc32974934588a",
+        "parts/legs.json": "04e4abfd10de508afee442f486ba5a83b06d1234814dd52ebe02f891857b3f1a",
+        "parts/legs_gear.json": "efa8f65744bfe6120f26f3d3593c0db8951c945e0bc85fc0dd07bb7ca7b204dc",
+        "parts/offhand.json": "1faf152d5fdc236698022c9d48b4eaa9f16ab82d75fefa1ad9f471a61c12f35c",
+        "parts/torso.json": "5f5058b5e088fedebacbf430985475d0ad99a467ce7659ca50da570e8cdb615c",
+        "parts/vfx.json": "1ec84a6517137ba9d131471c9e31c14dc08be6721e7bbbe013d8c36f3f89451d",
+        "parts/weapon.json": "aca908e3c0c90d03ebaf9e96202defc8c3ce1fd8c14f2ed9753dbdeb0ec5bcc2",
+        "rig.spec.json": "e7840e81d3234447255414eed531d0e463abb2217f9b539aac09a47ee6797ed6"
+      },
+      "bundleHash": "f90bad5b5f606b34c7a1705d111cfb8130ad780e3fa0cb3b77fd1e9ce73bff95",
+      "license": {
+        "manifestSha256": "b1bf5014d3a68a6b16506299c46621c5d76aa557177e4cc056c9407cd22f3005",
+        "files": 16,
+        "license": "MIT",
+        "provenance": "fresh"
+      },
+      "validation": {
+        "strict": true,
+        "craft": true,
+        "ok": true,
+        "craftPassed": true,
+        "issues": 152,
+        "errors": 0
+      },
+      "simulation": {
+        "ticks": 300,
+        "seed": 42,
+        "eventHash": "3f81926f9341beb5",
+        "duplicateTriggers": 0,
+        "rejectedIntents": 0,
+        "playActionIntents": 8
+      },
+      "craft": {
+        "passed": true,
+        "actions": {
+          "attack": {
+            "passed": true,
+            "sequenceGate": "pass",
+            "worst": {
+              "outer2pxPct": 0,
+              "lCornerDoubles": 0,
+              "orphanColorPct": 0.83,
+              "flatBlobPct": 6.2,
+              "minShadesPerPrimary": 5
+            }
+          },
+          "dash": {
+            "passed": true,
+            "sequenceGate": "pass",
+            "worst": {
+              "outer2pxPct": 0,
+              "lCornerDoubles": 0,
+              "orphanColorPct": 0.66,
+              "flatBlobPct": 6.14,
+              "minShadesPerPrimary": 5
+            }
+          },
+          "idle": {
+            "passed": true,
+            "sequenceGate": "pass",
+            "worst": {
+              "outer2pxPct": 0,
+              "lCornerDoubles": 0,
+              "orphanColorPct": 0.65,
+              "flatBlobPct": 6.05,
+              "minShadesPerPrimary": 5
+            }
+          },
+          "roll": {
+            "passed": true,
+            "sequenceGate": "pass",
+            "worst": {
+              "outer2pxPct": 0,
+              "lCornerDoubles": 0,
+              "orphanColorPct": 0.69,
+              "flatBlobPct": 6.34,
+              "minShadesPerPrimary": 5
+            }
+          },
+          "slash": {
+            "passed": true,
+            "sequenceGate": "pass",
+            "worst": {
+              "outer2pxPct": 0,
+              "lCornerDoubles": 0,
+              "orphanColorPct": 0.83,
+              "flatBlobPct": 6.4,
+              "minShadesPerPrimary": 5
+            }
+          },
+          "walk": {
+            "passed": true,
+            "sequenceGate": "pass",
+            "worst": {
+              "outer2pxPct": 0,
+              "lCornerDoubles": 0,
+              "orphanColorPct": 0.71,
+              "flatBlobPct": 6.03,
+              "minShadesPerPrimary": 5
+            }
+          }
+        }
+      },
+      "detail": {
+        "tier": 128,
+        "frames": [
+          {
+            "action": "attack",
+            "frame": 0,
+            "meetsTierDetail": true,
+            "boundaryTurns": 368,
+            "headShadePairs": 27,
+            "foldSegments": 18,
+            "hardwareBlobs": 46,
+            "stairRunLengths": 73,
+            "uniformBlockRatioVs48": 0.42154255319148937,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "attack",
+            "frame": 1,
+            "meetsTierDetail": true,
+            "boundaryTurns": 360,
+            "headShadePairs": 28,
+            "foldSegments": 17,
+            "hardwareBlobs": 50,
+            "stairRunLengths": 80,
+            "uniformBlockRatioVs48": 0.4078509647371923,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "attack",
+            "frame": 2,
+            "meetsTierDetail": true,
+            "boundaryTurns": 380,
+            "headShadePairs": 24,
+            "foldSegments": 15,
+            "hardwareBlobs": 44,
+            "stairRunLengths": 84,
+            "uniformBlockRatioVs48": 0.39848589125946315,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "attack",
+            "frame": 3,
+            "meetsTierDetail": true,
+            "boundaryTurns": 382,
+            "headShadePairs": 23,
+            "foldSegments": 10,
+            "hardwareBlobs": 45,
+            "stairRunLengths": 79,
+            "uniformBlockRatioVs48": 0.4038325053229241,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "attack",
+            "frame": 4,
+            "meetsTierDetail": true,
+            "boundaryTurns": 382,
+            "headShadePairs": 27,
+            "foldSegments": 11,
+            "hardwareBlobs": 48,
+            "stairRunLengths": 79,
+            "uniformBlockRatioVs48": 0.39436619718309857,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "attack",
+            "frame": 5,
+            "meetsTierDetail": true,
+            "boundaryTurns": 380,
+            "headShadePairs": 27,
+            "foldSegments": 17,
+            "hardwareBlobs": 52,
+            "stairRunLengths": 82,
+            "uniformBlockRatioVs48": 0.4098893949251789,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "dash",
+            "frame": 0,
+            "meetsTierDetail": true,
+            "boundaryTurns": 360,
+            "headShadePairs": 26,
+            "foldSegments": 13,
+            "hardwareBlobs": 48,
+            "stairRunLengths": 85,
+            "uniformBlockRatioVs48": 0.39946559786239144,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "dash",
+            "frame": 1,
+            "meetsTierDetail": true,
+            "boundaryTurns": 340,
+            "headShadePairs": 26,
+            "foldSegments": 10,
+            "hardwareBlobs": 44,
+            "stairRunLengths": 88,
+            "uniformBlockRatioVs48": 0.41923318667504716,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "dash",
+            "frame": 2,
+            "meetsTierDetail": true,
+            "boundaryTurns": 338,
+            "headShadePairs": 28,
+            "foldSegments": 11,
+            "hardwareBlobs": 46,
+            "stairRunLengths": 79,
+            "uniformBlockRatioVs48": 0.40923268870867124,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "dash",
+            "frame": 3,
+            "meetsTierDetail": true,
+            "boundaryTurns": 362,
+            "headShadePairs": 26,
+            "foldSegments": 12,
+            "hardwareBlobs": 45,
+            "stairRunLengths": 86,
+            "uniformBlockRatioVs48": 0.3960811756473058,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "idle",
+            "frame": 0,
+            "meetsTierDetail": true,
+            "boundaryTurns": 380,
+            "headShadePairs": 27,
+            "foldSegments": 17,
+            "hardwareBlobs": 52,
+            "stairRunLengths": 82,
+            "uniformBlockRatioVs48": 0.4098893949251789,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "idle",
+            "frame": 1,
+            "meetsTierDetail": true,
+            "boundaryTurns": 404,
+            "headShadePairs": 29,
+            "foldSegments": 17,
+            "hardwareBlobs": 46,
+            "stairRunLengths": 83,
+            "uniformBlockRatioVs48": 0.40090380890897354,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "idle",
+            "frame": 2,
+            "meetsTierDetail": true,
+            "boundaryTurns": 408,
+            "headShadePairs": 32,
+            "foldSegments": 17,
+            "hardwareBlobs": 47,
+            "stairRunLengths": 82,
+            "uniformBlockRatioVs48": 0.39278815196394073,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "idle",
+            "frame": 3,
+            "meetsTierDetail": true,
+            "boundaryTurns": 390,
+            "headShadePairs": 28,
+            "foldSegments": 17,
+            "hardwareBlobs": 48,
+            "stairRunLengths": 85,
+            "uniformBlockRatioVs48": 0.39935064935064934,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "idle",
+            "frame": 4,
+            "meetsTierDetail": true,
+            "boundaryTurns": 370,
+            "headShadePairs": 26,
+            "foldSegments": 13,
+            "hardwareBlobs": 45,
+            "stairRunLengths": 84,
+            "uniformBlockRatioVs48": 0.40172642762284194,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "idle",
+            "frame": 5,
+            "meetsTierDetail": true,
+            "boundaryTurns": 378,
+            "headShadePairs": 27,
+            "foldSegments": 15,
+            "hardwareBlobs": 52,
+            "stairRunLengths": 85,
+            "uniformBlockRatioVs48": 0.3920157068062827,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "roll",
+            "frame": 0,
+            "meetsTierDetail": true,
+            "boundaryTurns": 362,
+            "headShadePairs": 23,
+            "foldSegments": 11,
+            "hardwareBlobs": 46,
+            "stairRunLengths": 86,
+            "uniformBlockRatioVs48": 0.4135593220338983,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "roll",
+            "frame": 1,
+            "meetsTierDetail": true,
+            "boundaryTurns": 354,
+            "headShadePairs": 18,
+            "foldSegments": 11,
+            "hardwareBlobs": 43,
+            "stairRunLengths": 82,
+            "uniformBlockRatioVs48": 0.41414141414141414,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "roll",
+            "frame": 2,
+            "meetsTierDetail": true,
+            "boundaryTurns": 340,
+            "headShadePairs": 16,
+            "foldSegments": 7,
+            "hardwareBlobs": 44,
+            "stairRunLengths": 87,
+            "uniformBlockRatioVs48": 0.4047093451066961,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "roll",
+            "frame": 3,
+            "meetsTierDetail": true,
+            "boundaryTurns": 324,
+            "headShadePairs": 18,
+            "foldSegments": 8,
+            "hardwareBlobs": 46,
+            "stairRunLengths": 82,
+            "uniformBlockRatioVs48": 0.3963768115942029,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "roll",
+            "frame": 4,
+            "meetsTierDetail": true,
+            "boundaryTurns": 372,
+            "headShadePairs": 26,
+            "foldSegments": 13,
+            "hardwareBlobs": 49,
+            "stairRunLengths": 85,
+            "uniformBlockRatioVs48": 0.38764426340801084,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "roll",
+            "frame": 5,
+            "meetsTierDetail": true,
+            "boundaryTurns": 380,
+            "headShadePairs": 27,
+            "foldSegments": 17,
+            "hardwareBlobs": 52,
+            "stairRunLengths": 82,
+            "uniformBlockRatioVs48": 0.4098893949251789,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "slash",
+            "frame": 0,
+            "meetsTierDetail": true,
+            "boundaryTurns": 358,
+            "headShadePairs": 28,
+            "foldSegments": 15,
+            "hardwareBlobs": 50,
+            "stairRunLengths": 78,
+            "uniformBlockRatioVs48": 0.41078561917443407,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "slash",
+            "frame": 1,
+            "meetsTierDetail": true,
+            "boundaryTurns": 460,
+            "headShadePairs": 27,
+            "foldSegments": 12,
+            "hardwareBlobs": 46,
+            "stairRunLengths": 84,
+            "uniformBlockRatioVs48": 0.3978494623655914,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "slash",
+            "frame": 2,
+            "meetsTierDetail": true,
+            "boundaryTurns": 464,
+            "headShadePairs": 26,
+            "foldSegments": 11,
+            "hardwareBlobs": 44,
+            "stairRunLengths": 79,
+            "uniformBlockRatioVs48": 0.4139715394566624,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "slash",
+            "frame": 3,
+            "meetsTierDetail": true,
+            "boundaryTurns": 372,
+            "headShadePairs": 23,
+            "foldSegments": 12,
+            "hardwareBlobs": 43,
+            "stairRunLengths": 90,
+            "uniformBlockRatioVs48": 0.4137686302342087,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "slash",
+            "frame": 4,
+            "meetsTierDetail": true,
+            "boundaryTurns": 388,
+            "headShadePairs": 27,
+            "foldSegments": 12,
+            "hardwareBlobs": 46,
+            "stairRunLengths": 81,
+            "uniformBlockRatioVs48": 0.38922558922558925,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "slash",
+            "frame": 5,
+            "meetsTierDetail": true,
+            "boundaryTurns": 380,
+            "headShadePairs": 27,
+            "foldSegments": 17,
+            "hardwareBlobs": 52,
+            "stairRunLengths": 82,
+            "uniformBlockRatioVs48": 0.4098893949251789,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "walk",
+            "frame": 0,
+            "meetsTierDetail": true,
+            "boundaryTurns": 392,
+            "headShadePairs": 28,
+            "foldSegments": 13,
+            "hardwareBlobs": 47,
+            "stairRunLengths": 82,
+            "uniformBlockRatioVs48": 0.4027686222808174,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "walk",
+            "frame": 1,
+            "meetsTierDetail": true,
+            "boundaryTurns": 368,
+            "headShadePairs": 27,
+            "foldSegments": 15,
+            "hardwareBlobs": 45,
+            "stairRunLengths": 86,
+            "uniformBlockRatioVs48": 0.3905635648754915,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "walk",
+            "frame": 2,
+            "meetsTierDetail": true,
+            "boundaryTurns": 412,
+            "headShadePairs": 28,
+            "foldSegments": 18,
+            "hardwareBlobs": 47,
+            "stairRunLengths": 80,
+            "uniformBlockRatioVs48": 0.39883268482490275,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "walk",
+            "frame": 3,
+            "meetsTierDetail": true,
+            "boundaryTurns": 374,
+            "headShadePairs": 27,
+            "foldSegments": 13,
+            "hardwareBlobs": 45,
+            "stairRunLengths": 84,
+            "uniformBlockRatioVs48": 0.39696169088507266,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "walk",
+            "frame": 4,
+            "meetsTierDetail": true,
+            "boundaryTurns": 386,
+            "headShadePairs": 28,
+            "foldSegments": 12,
+            "hardwareBlobs": 51,
+            "stairRunLengths": 85,
+            "uniformBlockRatioVs48": 0.420844327176781,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "walk",
+            "frame": 5,
+            "meetsTierDetail": true,
+            "boundaryTurns": 364,
+            "headShadePairs": 27,
+            "foldSegments": 11,
+            "hardwareBlobs": 49,
+            "stairRunLengths": 86,
+            "uniformBlockRatioVs48": 0.3926460932370322,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "walk",
+            "frame": 6,
+            "meetsTierDetail": true,
+            "boundaryTurns": 386,
+            "headShadePairs": 28,
+            "foldSegments": 19,
+            "hardwareBlobs": 51,
+            "stairRunLengths": 78,
+            "uniformBlockRatioVs48": 0.41931302657161373,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          },
+          {
+            "action": "walk",
+            "frame": 7,
+            "meetsTierDetail": true,
+            "boundaryTurns": 376,
+            "headShadePairs": 27,
+            "foldSegments": 13,
+            "hardwareBlobs": 47,
+            "stairRunLengths": 84,
+            "uniformBlockRatioVs48": 0.40368178829717294,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          }
+        ]
+      },
+      "runtime": {
+        "recolor": {
+          "slot": "arms",
+          "partId": "arms",
+          "changed": true,
+          "anchorsStable": true
+        },
+        "equipment": {
+          "slot": "arms",
+          "basePart": "arms",
+          "altPart": "arms_alt",
+          "changed": true,
+          "strictValid": true,
+          "anchorStable": true
+        },
+        "anchors": {
+          "parts": {
+            "arms": {
+              "anchor": [
+                40,
+                -3
+              ],
+              "cell": [
+                24,
+                49
+              ],
+              "socket": "arms",
+              "expectedCell": [
+                24,
+                49
+              ],
+              "bboxInsideFrame": true
+            },
+            "arms_gear": {
+              "anchor": [
+                28,
+                -2
+              ],
+              "cell": [
+                36,
+                48
+              ],
+              "socket": "arms_gear",
+              "expectedCell": [
+                36,
+                48
+              ],
+              "bboxInsideFrame": true
+            },
+            "cape": {
+              "anchor": [
+                48,
+                20
+              ],
+              "cell": [
+                16,
+                49
+              ],
+              "socket": "cape",
+              "expectedCell": [
+                16,
+                49
+              ],
+              "bboxInsideFrame": true
+            },
+            "chest": {
+              "anchor": [
+                19,
+                8
+              ],
+              "cell": [
+                45,
+                47
+              ],
+              "socket": "chest",
+              "expectedCell": [
+                45,
+                47
+              ],
+              "bboxInsideFrame": true
+            },
+            "hair": {
+              "anchor": [
+                45,
+                28
+              ],
+              "cell": [
+                19,
+                12
+              ],
+              "socket": "hair",
+              "expectedCell": [
+                19,
+                12
+              ],
+              "bboxInsideFrame": true
+            },
+            "head": {
+              "anchor": [
+                23,
+                21
+              ],
+              "cell": [
+                41,
+                19
+              ],
+              "socket": "head",
+              "expectedCell": [
+                41,
+                19
+              ],
+              "bboxInsideFrame": true
+            },
+            "helmet": {
+              "anchor": [
+                34,
+                32
+              ],
+              "cell": [
+                30,
+                8
+              ],
+              "socket": "helmet",
+              "expectedCell": [
+                30,
+                8
+              ],
+              "bboxInsideFrame": true
+            },
+            "legs": {
+              "anchor": [
+                34,
+                38
+              ],
+              "cell": [
+                30,
+                80
+              ],
+              "socket": "legs",
+              "expectedCell": [
+                30,
+                80
+              ],
+              "bboxInsideFrame": true
+            },
+            "legs_gear": {
+              "anchor": [
+                29,
+                28
+              ],
+              "cell": [
+                35,
+                90
+              ],
+              "socket": "legs_gear",
+              "expectedCell": [
+                35,
+                90
+              ],
+              "bboxInsideFrame": true
+            },
+            "offhand": {
+              "anchor": [
+                54,
+                4
+              ],
+              "cell": [
+                10,
+                60
+              ],
+              "socket": "offhand",
+              "expectedCell": [
+                10,
+                60
+              ],
+              "bboxInsideFrame": true
+            },
+            "torso": {
+              "anchor": [
+                26,
+                19
+              ],
+              "cell": [
+                38,
+                50
+              ],
+              "socket": "torso",
+              "expectedCell": [
+                38,
+                50
+              ],
+              "bboxInsideFrame": true
+            },
+            "weapon": {
+              "anchor": [
+                -6,
+                35
+              ],
+              "cell": [
+                70,
+                11
+              ],
+              "socket": "weapon",
+              "expectedCell": [
+                70,
+                11
+              ],
+              "bboxInsideFrame": true
+            }
+          },
+          "volumes": 6,
+          "manifestVolumeRects": 0,
+          "bboxInsideFrame": true
+        }
+      },
+      "preview": {
+        "mode": "inspect",
+        "width": 1024,
+        "height": 768,
+        "pngSha256": "fbf8af37a4b3a4147e9c8323c88ca20753bcd76e9b8a9ee9b6ec4ba6e8ef39cd",
+        "manifestSha256": "7d949c1c994b6db1397c9aeb357678fc93460d6b55af86a1fbb4c66a71167dc2"
+      },
+      "build": {
+        "character.source.json": "f90bad5b5f606b34c7a1705d111cfb8130ad780e3fa0cb3b77fd1e9ce73bff95",
+        "character.baked.json": "0b163d7029c267d5d3a53784130aeeb4fbdbc3dd3b049aa5446a44901c51120f"
+      },
+      "aseprite": {
+        "action": "idle",
+        "sha256": "d0f8e2ba6df756beaac9422055169e3358129919687867155701524d1af751ec"
+      },
+      "bake": {
+        "specSha256": "e7840e81d3234447255414eed531d0e463abb2217f9b539aac09a47ee6797ed6",
+        "hash": "e3e19d93faa7f78932542db8bcc57010d96c3781abc636a085acccf0d3d5de4a",
+        "craftPassed": true,
+        "celFrames": 36,
+        "celSpeckleMax": 0,
+        "under5000ms": true
+      }
+    },
+    {
+      "id": "moss-ranger-72",
+      "tier": 72,
+      "source": {
+        "kind": "concept",
+        "file": "concept-six-pillar-1024.png",
+        "sha256": "8a2683fbcc9756c87181aea7302c03ac760871e656c5f23ca1494fc5c02486ed",
+        "width": 1024,
+        "height": 1024,
+        "colorMode": "adaptive"
+      },
+      "files": {
+        "LICENSE-MANIFEST.json": "6ca988a46edf26e1884192bd057bc5bf3e26d73a37672c6bce46329b07a6db60",
+        "bt.json": "526a4ca69f6aee357043d6e0db33cdb7ae57410deb0495cbc084c94a57e91c03",
+        "character.json": "ed25a7328c072490bd3e4e1bfc6e474c2685a6af36302524008bb1bad5220d8c",
+        "parts/body.json": "bf1f89c6fba0e1edd295579e34153f067856943d3e6609e11b9e9567247a1eae",
+        "parts/emblem.json": "af4f667e191d5aff9d5579333fcaf494e421a2d319def6e9555f153f6584f674"
+      },
+      "bundleHash": "149240e3bfcc3e834872e5675dfc24cd16e479ecca95bb43d37b1dd58d578757",
+      "license": {
+        "manifestSha256": "6ca988a46edf26e1884192bd057bc5bf3e26d73a37672c6bce46329b07a6db60",
+        "files": 4,
+        "license": "MIT",
+        "provenance": "fresh"
+      },
+      "validation": {
+        "strict": true,
+        "craft": true,
+        "ok": true,
+        "craftPassed": true,
+        "issues": 0,
+        "errors": 0
+      },
+      "simulation": {
+        "ticks": 300,
+        "seed": 42,
+        "eventHash": "6497238e0676b72a",
+        "duplicateTriggers": 0,
+        "rejectedIntents": 0,
+        "playActionIntents": 7
+      },
+      "craft": {
+        "passed": true,
+        "actions": {
+          "idle": {
+            "passed": true,
+            "sequenceGate": "skipped",
+            "worst": {
+              "outer2pxPct": 0,
+              "lCornerDoubles": 0,
+              "orphanColorPct": 1.73,
+              "flatBlobPct": 2,
+              "minShadesPerPrimary": 3
+            }
+          }
+        }
+      },
+      "detail": {
+        "tier": 72,
+        "frames": [
+          {
+            "action": "idle",
+            "frame": 0,
+            "meetsTierDetail": true,
+            "boundaryTurns": 136,
+            "headShadePairs": 18,
+            "foldSegments": 7,
+            "hardwareBlobs": 29,
+            "stairRunLengths": 45,
+            "uniformBlockRatioVs48": 0.11824324324324324,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          }
+        ]
+      },
+      "runtime": {
+        "recolor": {
+          "slot": "trim",
+          "partId": "emblem",
+          "changed": true,
+          "anchorsStable": true
+        },
+        "equipment": {
+          "slot": "emblem",
+          "basePart": "emblem",
+          "altPart": "emblem_alt",
+          "changed": true,
+          "strictValid": true,
+          "anchorStable": true
+        },
+        "anchors": {
+          "parts": {
+            "body": {
+              "anchor": [
+                36,
+                66
+              ],
+              "cell": [
+                0,
+                0
+              ],
+              "socket": "body",
+              "expectedCell": [
+                0,
+                0
+              ],
+              "bboxInsideFrame": true
+            },
+            "emblem": {
+              "anchor": [
+                2,
+                2
+              ],
+              "cell": [
+                34,
+                34
+              ],
+              "socket": "emblem",
+              "expectedCell": [
+                34,
+                34
+              ],
+              "bboxInsideFrame": true
+            }
+          },
+          "volumes": 1,
+          "manifestVolumeRects": 1,
+          "bboxInsideFrame": true
+        }
+      },
+      "preview": {
+        "mode": "inspect",
+        "width": 72,
+        "height": 72,
+        "pngSha256": "921075596a830f2690890511fc2694b1f144375e851ee9bb4b95652d7135403b",
+        "manifestSha256": "c9c4d563dca95b62a1419306a3930f6bdc45adb4b34e6e7733794c014ad4b3d9"
+      },
+      "build": {
+        "character.source.json": "149240e3bfcc3e834872e5675dfc24cd16e479ecca95bb43d37b1dd58d578757",
+        "character.baked.json": "988779b330fc1eaf892e54e6141405f0979aa82f285e13d590fb3cc4ae1f46d4"
+      },
+      "aseprite": {
+        "action": "idle",
+        "sha256": "7a9148a11ebf05de842e6f40edf3e898484243f3337e3c30743b2e986a731011"
+      },
+      "bake": null
+    },
+    {
+      "id": "lantern-warden-256",
+      "tier": 256,
+      "source": {
+        "kind": "concept",
+        "file": "concept-gemini-1024.png",
+        "sha256": "5c1ed44eb816e3f824582bb5c28ee61ca98c792b50c6f4e5421f32b67d1d90ba",
+        "width": 1024,
+        "height": 1024,
+        "colorMode": "adaptive"
+      },
+      "files": {
+        "LICENSE-MANIFEST.json": "eed44f836e5f73e7a55129f60e3e376612994a62ecd9c60e2327d48449aff736",
+        "bt.json": "1bec6890c8d03e6ba14184e976182a9f17c8624b28ac1b86b6f7128ccf7e755e",
+        "character.json": "85e0cbe2eb57c1657c450472d515028da509a5b5fb25808f6dc0d447de6eff06",
+        "parts/body.json": "00cb404e000e7c2e560da6aa2f6c341496c4c1453db7193eb0ecb7b52b26ec75",
+        "parts/emblem.json": "af4f667e191d5aff9d5579333fcaf494e421a2d319def6e9555f153f6584f674"
+      },
+      "bundleHash": "fa8c43d6842c17ad6a276417e2f0753abdb2e3c9925f6d8d5bddedb97f40ed7c",
+      "license": {
+        "manifestSha256": "eed44f836e5f73e7a55129f60e3e376612994a62ecd9c60e2327d48449aff736",
+        "files": 4,
+        "license": "MIT",
+        "provenance": "fresh"
+      },
+      "validation": {
+        "strict": true,
+        "craft": true,
+        "ok": true,
+        "craftPassed": true,
+        "issues": 0,
+        "errors": 0
+      },
+      "simulation": {
+        "ticks": 300,
+        "seed": 42,
+        "eventHash": "6497238e0676b72a",
+        "duplicateTriggers": 0,
+        "rejectedIntents": 0,
+        "playActionIntents": 7
+      },
+      "craft": {
+        "passed": true,
+        "actions": {
+          "idle": {
+            "passed": true,
+            "sequenceGate": "skipped",
+            "worst": {
+              "outer2pxPct": 0,
+              "lCornerDoubles": 0,
+              "orphanColorPct": 0.68,
+              "flatBlobPct": 5.37,
+              "minShadesPerPrimary": 3
+            }
+          }
+        }
+      },
+      "detail": {
+        "tier": 256,
+        "frames": [
+          {
+            "action": "idle",
+            "frame": 0,
+            "meetsTierDetail": true,
+            "boundaryTurns": 1276,
+            "headShadePairs": 19,
+            "foldSegments": 44,
+            "hardwareBlobs": 59,
+            "stairRunLengths": 122,
+            "uniformBlockRatioVs48": 0.3061397917994476,
+            "naiveUpscale": {
+              "2": false,
+              "3": false,
+              "4": false
+            }
+          }
+        ]
+      },
+      "runtime": {
+        "recolor": {
+          "slot": "trim",
+          "partId": "emblem",
+          "changed": true,
+          "anchorsStable": true
+        },
+        "equipment": {
+          "slot": "emblem",
+          "basePart": "emblem",
+          "altPart": "emblem_alt",
+          "changed": true,
+          "strictValid": true,
+          "anchorStable": true
+        },
+        "anchors": {
+          "parts": {
+            "body": {
+              "anchor": [
+                128,
+                240
+              ],
+              "cell": [
+                0,
+                0
+              ],
+              "socket": "body",
+              "expectedCell": [
+                0,
+                0
+              ],
+              "bboxInsideFrame": true
+            },
+            "emblem": {
+              "anchor": [
+                2,
+                2
+              ],
+              "cell": [
+                126,
+                126
+              ],
+              "socket": "emblem",
+              "expectedCell": [
+                126,
+                126
+              ],
+              "bboxInsideFrame": true
+            }
+          },
+          "volumes": 1,
+          "manifestVolumeRects": 1,
+          "bboxInsideFrame": true
+        }
+      },
+      "preview": {
+        "mode": "inspect",
+        "width": 256,
+        "height": 256,
+        "pngSha256": "e3ddbc8a4ced8ec9af35184a015e5b80c227f43682020ba61eb77e21a1a82730",
+        "manifestSha256": "11503460e9ea8c5e5542920058430bd7a93d5dc94ce550498bab057f3426db19"
+      },
+      "build": {
+        "character.source.json": "fa8c43d6842c17ad6a276417e2f0753abdb2e3c9925f6d8d5bddedb97f40ed7c",
+        "character.baked.json": "be121c83555013c78017f35fb49ea2f62d39b4b089ec3807df2ea0dd3daabab6"
+      },
+      "aseprite": {
+        "action": "idle",
+        "sha256": "d80feafa82e341c16578dca32d4d3cd5654c766f91719129d746d9d8b7b705b6"
+      },
+      "bake": null
+    }
+  ],
+  "blindRating": {
+    "status": "pending-owner-verifier",
+    "note": "No implementer scores; independent owner/verifier rating is recorded at Checkpoint 2."
+  }
+}
