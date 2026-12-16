@@ -691,6 +691,43 @@ function validatePartRecord(
   return meta;
 }
 
+function validateImplicitBodyRasters(
+  palette: PaletteContext,
+  partsRecord: JsonRecord | null,
+  issues: V2Issue[],
+): void {
+  for (const slot of BODY_SLOTS) {
+    if (partsRecord && hasOwn(partsRecord, slot)) continue;
+    const rampName = palette.slotRampNames.get(slot);
+    if (rampName === undefined) continue;
+    const ramp = palette.effectiveRamps.get(rampName);
+    if (!ramp) continue;
+    const basePart = HUMANOID_64_BASE.bodyParts[slot];
+    const rasters: unknown[] = [basePart.raster.default];
+    if (basePart.raster.poses) rasters.push(...Object.values(basePart.raster.poses));
+    let maxSymbol = 0;
+    for (const raster of rasters) {
+      if (!isRecord(raster) || !Array.isArray(raster.grid)) continue;
+      for (const row of raster.grid) {
+        if (typeof row !== 'string') continue;
+        for (const symbol of row) {
+          if (symbol >= '1' && symbol <= '8') {
+            maxSymbol = Math.max(maxSymbol, Number(symbol));
+          }
+        }
+      }
+    }
+    if (maxSymbol > ramp.length) {
+      issue(
+        issues,
+        'V2_PALETTE_INVALID',
+        pointer('/palette/slotRamps', slot),
+        `Ramp "${rampName}" has ${ramp.length} color(s) but frozen base raster for "${slot}" uses symbol "${maxSymbol}"`,
+      );
+    }
+  }
+}
+
 function validateExtensionsArray(
   value: unknown,
   path: string,
@@ -840,6 +877,8 @@ function validateBundleInner(input: unknown, issues: V2Issue[]): void {
       }
     }
   }
+
+  validateImplicitBodyRasters(palette, partsRecord, issues);
 
   let vfxPartsRecord: JsonRecord | null = null;
   const vfxIdParts = new Map<string, string>();

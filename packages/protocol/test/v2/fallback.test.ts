@@ -533,6 +533,80 @@ test('injected library defects fail V2_ACTION_INVALID at /actions', () => {
   assert.deepEqual(cloneLibrary(), ACTION_LIBRARY);
 });
 
+test('preset VFX eligibility filters fallback participants without hiding rendered warnings', () => {
+  const bundle = minimalBundle();
+  bundle.palette = {
+    ramps: { ember: ['#ffffff'] },
+    slotRamps: {},
+    vfxRamps: { vfx_skid_dust: 'ember' },
+    outline: 'classic_ink',
+    ink: '#000000',
+  };
+  bundle.vfxParts = {
+    dust: {
+      id: 'dust',
+      slot: 'vfx',
+      vfxId: 'vfx_skid_dust',
+      raster: { default: { grid: ['1'], anchor: [0, 0] } },
+    },
+  };
+  bundle.vfx = { vfx_skid_dust: 'dust' };
+
+  const resolved = resolveV2Bundle(bundle as unknown as V2Bundle);
+  const dustWarnings = resolved.warnings.filter((warning) =>
+    warning.path.startsWith('/vfxParts/dust/'));
+  assert.deepEqual(dustWarnings.map((warning) => warning.path), [
+    '/vfxParts/dust/raster/poses/pass_b',
+    '/vfxParts/dust/raster/poses/walk_a',
+  ]);
+  assert.equal(
+    resolved.warnings.some((warning) => warning.path === '/vfxParts/dust/raster/poses/thrust'),
+    false,
+  );
+  assert.equal(dustWarnings.every((warning) => warning.code === 'V2_POSE_MISSING'), true);
+
+  const withExtension = { ...bundle, actionExtensions: [extension()] };
+  const extensionResolved = resolveV2Bundle(withExtension as unknown as V2Bundle);
+  assert.ok(extensionResolved.warnings.some(
+    (warning) => warning.path === '/vfxParts/dust/raster/poses/thrust',
+  ));
+});
+
+test('helmet hidesSlots hair occlusion filters hidden hair fallback participants', () => {
+  const raster = { default: { grid: ['1'], anchor: [0, 0] } };
+  const bundle = minimalBundle();
+  bundle.palette = {
+    ramps: { steel: ['#111111'] },
+    slotRamps: { helmet: 'steel', hair: 'steel' },
+    outline: 'classic_ink',
+    ink: '#000000',
+  };
+  bundle.parts = {
+    helmet: {
+      id: 'helm',
+      slot: 'helmet',
+      hidesSlots: ['hair'],
+      raster,
+    },
+    hair: { id: 'locks', slot: 'hair', raster },
+  };
+  bundle.equipment = { helmet: 'helm', hair: 'locks' };
+
+  const hidden = resolveV2Bundle(bundle as unknown as V2Bundle);
+  assert.equal(
+    hidden.warnings.some((warning) => warning.path.startsWith('/parts/hair/')),
+    false,
+  );
+  assert.ok(hidden.warnings.some(
+    (warning) => warning.path === '/parts/helmet/raster/poses/thrust',
+  ));
+
+  const exposed = resolveV2Bundle({ ...bundle, equipment: { hair: 'locks' } } as unknown as V2Bundle);
+  assert.ok(exposed.warnings.some(
+    (warning) => warning.path === '/parts/hair/raster/poses/thrust',
+  ));
+});
+
 test('library iteration follows PRESET_ACTION_IDS rather than object insertion order', () => {
   const source = cloneLibrary();
   const reversed = {} as Record<PresetActionId, PresetAction>;

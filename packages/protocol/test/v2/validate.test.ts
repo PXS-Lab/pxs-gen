@@ -442,6 +442,56 @@ test('bundle validation is total for malformed roots, cycles and non-finite numb
   expectIssue(nonFiniteExtension, 'V2_FRAME_INVALID', '/actionExtensions/0/frames/0/durationMs');
 });
 
+test('implicit frozen body rasters validate capacity against rebound slot ramps', () => {
+  const bundleWithHeadRamp = (rampName: string, colors: string[]): Record<string, unknown> => {
+    const bundle = validBundle();
+    bundle.parts = {};
+    bundle.equipment = {};
+    bundle.palette = {
+      ramps: { [rampName]: colors },
+      slotRamps: { head: rampName },
+      outline: 'classic_ink',
+      ink: '#000000',
+    };
+    return bundle;
+  };
+
+  expectIssue(
+    bundleWithHeadRamp('mono', ['#112233']),
+    'V2_PALETTE_INVALID',
+    '/palette/slotRamps/head',
+  );
+  expectValid(bundleWithHeadRamp('duo', ['#112233', '#445566']));
+
+  const torsoMono = validBundle();
+  torsoMono.parts = {};
+  torsoMono.equipment = {};
+  torsoMono.palette = {
+    ramps: { mono: ['#112233'] },
+    slotRamps: { torso: 'mono' },
+    outline: 'classic_ink',
+    ink: '#000000',
+  };
+  expectValid(torsoMono);
+
+  const explicitHead = validBundle();
+  explicitHead.palette = {
+    ramps: { mono: ['#112233'] },
+    slotRamps: { head: 'mono' },
+    outline: 'classic_ink',
+    ink: '#000000',
+  };
+  explicitHead.parts = {
+    head: {
+      id: 'head',
+      slot: 'head',
+      raster: { default: { grid: ['1'], anchor: [0, 0] } },
+    },
+  };
+  explicitHead.equipment = {};
+  expectValid(explicitHead);
+});
+
 test('validation reporting is sorted by severity, path, code and message', () => {
   const bundle = validBundle();
   bundle.rig = {};

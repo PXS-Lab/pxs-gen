@@ -286,6 +286,7 @@ function resolveAction(
     preset: boolean;
     layers: readonly LayerGroup[];
     isAttack: boolean;
+    eligibleVfx: ReadonlySet<string> | null;
   },
   parts: readonly EffectivePart[],
   baseAvailability: Record<string, unknown>,
@@ -293,6 +294,9 @@ function resolveAction(
   warnings: V2Issue[],
 ): ResolvedAction {
   const selectedLayers = new Set<string>(action.layers);
+  const helmet = parts.find((effective) => effective.slot === 'helmet');
+  const hideHair = selectedLayers.has('head') &&
+    helmet?.part.hidesSlots?.includes('hair') === true;
   const frames: ResolvedFrame[] = action.frames.map((frame) => {
     const summary = resolvePose(frame.pose, baseAvailability);
     const summaryUsed = summary?.used ?? 'default';
@@ -306,6 +310,11 @@ function resolveAction(
     for (const effective of parts) {
       if (!selectedLayers.has(SLOT_LAYER[effective.slot])) continue;
       if (effective.part.attackOnly === true && !action.isAttack) continue;
+      if (action.eligibleVfx !== null && effective.slot === 'vfx') {
+        const vfxId = effective.part.vfxId;
+        if (!vfxId || !action.eligibleVfx.has(vfxId)) continue;
+      }
+      if (effective.slot === 'hair' && hideHair) continue;
       const resolution = resolvePose(frame.pose, partAvailability(effective.part.raster));
       if (!resolution) {
         throw new V2ValidationError([
@@ -375,6 +384,7 @@ export function resolveV2Bundle(
         preset: true,
         layers: [...LAYER_GROUPS],
         isAttack: preset.tags.includes('attack'),
+        eligibleVfx: new Set<string>(preset.vfx),
       },
       parts,
       baseAvailability,
@@ -395,6 +405,7 @@ export function resolveV2Bundle(
         preset: false,
         layers: extension.layers ? [...extension.layers] : [...LAYER_GROUPS],
         isAttack: true,
+        eligibleVfx: null,
       },
       parts,
       baseAvailability,
