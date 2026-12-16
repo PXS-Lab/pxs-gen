@@ -8,23 +8,13 @@ export type WorkspaceErrorCode =
   | 'PATCH_SHAPE'
   | 'PATCH_BOUNDS'
   | 'PART_MISSING'
-  | 'CLIP_MISSING'
   | 'PNG_INVALID'
   | 'PREVIEW_INVALID'
   | 'VALIDATION_FAILED'
   | 'CHECKPOINT_MISSING'
   | 'CHECKPOINT_FAILED'
   | 'COMMIT_FAILED'
-  | 'IMPORT_SLOT_UNKNOWN'
-  | 'IMPORT_SLOT_UNDEFINED'
   | 'IMPORT_INPUT_INVALID'
-  | 'IMPORT_EMPTY'
-  | 'IMPORT_SYMBOL_EXHAUSTED'
-  | 'IMPORT_NORMALIZE_UNSTABLE'
-  | 'CRAFT_INPUT_INVALID'
-  | 'CRAFT_FRAME_EMPTY'
-  | 'CRAFT_LUT_MISS'
-  | 'CRAFT_GATE_FAILED'
   | 'TEMPLATE_UNKNOWN';
 
 export class WorkspaceError extends Error {
@@ -44,7 +34,6 @@ export type CommitPhase = 'writeTemp' | 'backup' | 'renameData' | 'renameRevisio
 export interface MutateOptions {
   expectedRevision?: number;
   dryRun?: boolean;
-  strict?: boolean;
 }
 
 export interface FileChange {
