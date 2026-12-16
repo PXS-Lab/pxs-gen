@@ -242,6 +242,7 @@ export function compileV2Bundle(
   const framesRecord: Record<string, V2ActionFrames> = {};
   const coverageRecord: Record<string, readonly PoseCoverage[]> = {};
   const diagnosticInputs: V2FrameDiagnosticInput[] = [];
+  const visibleSources = new Set<string>();
 
   for (const actionId of actionIds) {
     const action = resolved.actions[actionId];
@@ -309,6 +310,7 @@ export function compileV2Bundle(
           resolved: used,
           source,
         });
+        visibleSources.add(entry.sourcePath);
         const key = `${frame.pose}\u0000${used}\u0000${source}`;
         let bucket = coverage.get(key);
         if (!bucket) {
@@ -369,7 +371,9 @@ export function compileV2Bundle(
     }));
   }
 
-  const issues = sortIssues([...shape.issues, ...resolved.warnings]);
+  const visibleWarnings = resolved.warnings.filter((issue) =>
+    [...visibleSources].some((source) => issue.path.startsWith(`${source}/`)));
+  const issues = sortIssues([...shape.issues, ...visibleWarnings]);
   const validation: V2ValidationResult = {
     ok: issues.every((issue) => issue.severity !== 'error'),
     issues,

@@ -45,6 +45,37 @@ function visibilityBundle(): V2Bundle {
   };
 }
 
+function nonFirstActionVisibilityBundle(): V2Bundle {
+  const base = fixtureBundle();
+  return {
+    ...base,
+    palette: {
+      ...base.palette,
+      slotRamps: { ...base.palette.slotRamps, weapon: 'armor' },
+      vfxRamps: { vfx_sprint_wind: 'armor' },
+    },
+    parts: {
+      ...base.parts,
+      weapon: {
+        id: 'weapon',
+        slot: 'weapon',
+        attackOnly: true,
+        raster: { default: { grid: ['1'], anchor: [0, 0] } },
+      },
+    },
+    equipment: { ...base.equipment, weapon: 'weapon' },
+    vfxParts: {
+      sprint: {
+        id: 'sprint',
+        slot: 'vfx',
+        vfxId: 'vfx_sprint_wind',
+        raster: { default: { grid: ['1'], anchor: [0, 0] } },
+      },
+    },
+    vfx: { vfx_sprint_wind: 'sprint' },
+  };
+}
+
 function pixelAt(rgba: Uint8Array, width: number, x: number, y: number): number[] {
   const offset = (y * width + x) * 4;
   return [...rgba.slice(offset, offset + 4)];
@@ -199,6 +230,36 @@ test('manifest and partId apply compiler visibility for hidesSlots, attackOnly a
   assert.throws(
     () => workspace.renderPreview({ mode: 'single', actionId: 'attack', partId: 'weapon', hideEquipment: true }),
     (error: unknown) => error instanceof WorkspaceError && error.code === 'PREVIEW_INVALID',
+  );
+});
+
+test('inspect partId accepts parts visible in any rendered action while single stays action-specific', async (t) => {
+  const { root } = await makeWorkspace(t, nonFirstActionVisibilityBundle());
+  const workspace = await CharacterWorkspace.open(root);
+
+  assert.throws(
+    () => workspace.renderPreview({ mode: 'single', actionId: 'idle', partId: 'sprint', scale: 1 }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'PREVIEW_INVALID',
+    'sprint VFX is ineligible for idle single preview',
+  );
+  assert.throws(
+    () => workspace.renderPreview({ mode: 'single', actionId: 'attack', partId: 'sprint', scale: 1 }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'PREVIEW_INVALID',
+    'sprint VFX is ineligible for attack single preview',
+  );
+  const walkSprint = workspace.renderPreview({ mode: 'single', actionId: 'walk', partId: 'sprint', scale: 1 });
+  assert.deepEqual(Object.keys(walkSprint.manifest.partAnchorPx), ['sprint']);
+
+  const inspectSprint = workspace.renderPreview({ mode: 'inspect', partId: 'sprint', scale: 1 });
+  assert.equal(inspectSprint.manifest.mode, 'inspect');
+  assert.throws(
+    () => workspace.renderPreview({ mode: 'inspect', partId: 'missing', scale: 1 }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'PREVIEW_INVALID',
+  );
+  assert.throws(
+    () => workspace.renderPreview({ mode: 'inspect', partId: 'weapon', hideEquipment: true, scale: 1 }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'PREVIEW_INVALID',
+    'hidden equipment is not part of the inspect visibility union',
   );
 });
 

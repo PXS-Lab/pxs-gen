@@ -364,6 +364,57 @@ test('hideEquipment drops equipment and VFX but keeps supplied base body overrid
   );
 });
 
+test('hideEquipment filters pose warnings through scene visibility while keeping visible body warnings', () => {
+  const input = baseBundle((bundle) => {
+    const head = structuredClone(HUMANOID_64_BASE.bodyParts.head.raster.default);
+    bundle.palette.slotRamps.head = 'cloth';
+    bundle.parts.head = { id: 'custom-head', slot: 'head', raster: { default: head } };
+    addPart(bundle, 'chest', 'plate', singleCellAt('chest', 32, 40));
+    equip(bundle, 'chest', 'plate');
+    addPart(bundle, 'helmet', 'helm', singleCellAt('helmet', 32, 30), { hidesSlots: ['hair'] });
+    equip(bundle, 'helmet', 'helm');
+    addPart(bundle, 'hair', 'locks', singleCellAt('hair', 32, 30));
+    equip(bundle, 'hair', 'locks');
+    addPart(bundle, 'weapon', 'blade', singleCellAt('weapon', 40, 41), { attackOnly: true });
+    equip(bundle, 'weapon', 'blade');
+    addPart(bundle, 'vfx', 'wind', singleCellAt('vfx', 40, 36), { vfxId: 'vfx_sprint_wind' });
+    bundle.actionExtensions = [extension({
+      id: 'probe',
+      frames: [{ pose: 'thrust', durationMs: 100 }],
+    })];
+  });
+
+  const posePaths = (result: V2ValidationResult): string[] =>
+    result.issues
+      .filter((issue) => issue.code === 'V2_POSE_MISSING' && issue.severity === 'warning')
+      .map((issue) => issue.path);
+
+  const full = compileV2Bundle(input);
+  const fullPaths = posePaths(full.validation);
+  assert.ok(fullPaths.includes('/parts/chest/raster/poses/thrust'), 'visible equipment warning present');
+  assert.ok(fullPaths.includes('/parts/helmet/raster/poses/thrust'), 'visible helmet warning present');
+  assert.ok(fullPaths.some((path) => path.startsWith('/parts/weapon/')), 'attackOnly weapon warning present in attack actions');
+  assert.ok(fullPaths.some((path) => path.startsWith('/vfxParts/wind/')), 'eligible VFX warning present');
+  assert.equal(
+    fullPaths.some((path) => path.startsWith('/parts/hair/')),
+    false,
+    'helmet hidesSlots hair occlusion suppresses hair warnings',
+  );
+  assert.ok(fullPaths.includes('/parts/head/raster/poses/thrust'), 'visible body override warning present');
+
+  const hidden = compileV2Bundle(input, { hideEquipment: true });
+  const hiddenPaths = posePaths(hidden.validation);
+  for (const prefix of ['/parts/chest/', '/parts/helmet/', '/parts/weapon/', '/vfxParts/wind/', '/parts/hair/']) {
+    assert.equal(
+      hiddenPaths.some((path) => path.startsWith(prefix)),
+      false,
+      `hideEquipment suppresses hidden part warning ${prefix}`,
+    );
+  }
+  assert.ok(hiddenPaths.includes('/parts/head/raster/poses/thrust'), 'visible body override warning remains');
+  assert.ok(hiddenPaths.some((path) => path.startsWith('/base/bodyParts/')), 'visible base body warnings remain');
+});
+
 test('attackOnly weapon is omitted for non-attack presets and drawn for combat and extension actions', () => {
   const input = baseBundle((bundle) => {
     addPart(bundle, 'weapon', 'blade', singleCellAt('weapon', 40, 41), { attackOnly: true });

@@ -155,8 +155,13 @@ export function renderWorkspacePreview(bundle: V2Bundle, revision: number, optio
   }
 
   const actionIds = Object.keys(character.frames).sort();
-  if (options.partId !== undefined && !visibleParts(bundle, { actionId: actionIds[0], hideEquipment }).some((entry) => entry.part.id === options.partId)) {
-    invalid(`part "${options.partId}" is not visible for action "${actionIds[0]}"`);
+  const requestedPartId = options.partId;
+  if (
+    requestedPartId !== undefined &&
+    !actionIds.some((id) =>
+      visibleParts(bundle, { actionId: id, hideEquipment }).some((entry) => entry.part.id === requestedPartId))
+  ) {
+    invalid(`part "${requestedPartId}" is not visible in any rendered action`);
   }
   const maxFrames = Math.max(...actionIds.map((id) => character.frames[id].frames.length));
   const width = maxFrames * 64 * scale;
