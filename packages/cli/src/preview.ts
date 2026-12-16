@@ -9,10 +9,6 @@ interface PreviewServer {
   close(): Promise<void>;
 }
 
-interface PreviewViewerModule {
-  createViewerServer(options?: { host?: '127.0.0.1'; port?: number; distDir?: string }): Promise<PreviewServer>;
-}
-
 function usage(message: string): CliError {
   return new CliError('USAGE', `${message}\n${USAGE}`, null, 1);
 }
@@ -52,9 +48,8 @@ function parsePreviewArgs(args: readonly string[]): { port: number; distDir?: st
 export async function runPreview(args: readonly string[], optionDistDir?: string): Promise<number> {
   const { port, distDir } = parsePreviewArgs(args);
   const resolvedDistDir = distDir ?? optionDistDir;
-  // The static Viewer server contract lands with the Viewer migration; load it lazily so other CLI commands stay independent.
-  const viewerSpecifier = '@pxs-gen/viewer';
-  const { createViewerServer } = await import(viewerSpecifier) as PreviewViewerModule;
+  // Load the Viewer lazily so other CLI commands stay independent.
+  const { createViewerServer } = await import('@pxs-gen/viewer');
   let server: PreviewServer;
   try {
     server = await createViewerServer({ port, ...(resolvedDistDir === undefined ? {} : { distDir: resolvedDistDir }) });
