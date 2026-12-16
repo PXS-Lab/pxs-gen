@@ -210,3 +210,107 @@ test('release-publish workflow checks out and verifies merged PR commit SHA on m
   assert.match(workflow, /git rev-parse HEAD/);
   assert.match(workflow, /git merge-base --is-ancestor/);
 });
+
+test('release workflows, verification scripts and release metadata match the three-package v2 topology', () => {
+  const ci = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const releaseCut = readFileSync(join(REPO_ROOT, '.github/workflows/release-cut.yml'), 'utf8');
+  const releasePublish = readFileSync(join(REPO_ROOT, '.github/workflows/release-publish.yml'), 'utf8');
+  const staleWorkflowPatterns = [
+    /bakery/i,
+    /freeze-report/i,
+    /verify-skill-showcase/i,
+    /six[- ]package/i,
+    /all 6 packages/i,
+    /\b6 (?:release )?packages\b/i,
+    /@pxs-gen\/(?:voxel|render-pixi|matter)\b/i,
+    /pro-vanguard/i,
+  ];
+  for (const [name, text] of [['ci.yml', ci], ['release-cut.yml', releaseCut], ['release-publish.yml', releasePublish]] as const) {
+    for (const pattern of staleWorkflowPatterns) {
+      assert.doesNotMatch(text, pattern, `${name} retains stale release topology ${pattern}`);
+    }
+  }
+  assert.match(ci, /["']--test["']/);
+  assert.match(ci, /test\/\*\.test\.ts/);
+  assert.match(ci, /packages\/\*\/test\/\*\.test\.ts/);
+  assert.match(ci, /npm run verify:package/);
+  assert.match(ci, /npm run verify:release-packages/);
+  assert.match(ci, /npm run test:examples/);
+  assert.match(ci, /3 release package tarballs/i);
+  assert.match(releaseCut, /3 packages/i);
+  assert.match(releasePublish, /3 packages/i);
+  for (const name of ['pxs-gen', '@pxs-gen/cli', '@pxs-gen/mcp']) {
+    assert.ok(releaseCut.includes(`\`${name}\``), `release-cut lists ${name}`);
+  }
+
+  const verifyRelease = readFileSync(join(REPO_ROOT, 'scripts/verify-release-packages.ts'), 'utf8');
+  const verifyExternal = readFileSync(join(REPO_ROOT, 'scripts/verify-external-consumer.ts'), 'utf8');
+  const staleProbePatterns = [
+    /@pxs-gen\/(?:voxel|render-pixi|matter)\b/i,
+    /\b(?:voxel|voxel-fixture|bakery|render-pixi|matter|pro-vanguard)\b/i,
+    /validateBundle|LiveCharacterBank|character\.baked|--craft|--strict|18 tools/i,
+  ];
+  for (const [name, text] of [['verify-release-packages.ts', verifyRelease], ['verify-external-consumer.ts', verifyExternal]] as const) {
+    for (const pattern of staleProbePatterns) {
+      assert.doesNotMatch(text, pattern, `${name} retains stale probe ${pattern}`);
+    }
+  }
+  for (const api of ['validateV2Bundle', 'compileV2Character', 'createV2Playback', 'drawFrame']) {
+    assert.ok(verifyRelease.includes(api), `verify-release-packages probes ${api}`);
+  }
+  for (const tool of ['pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview']) {
+    assert.ok(verifyRelease.includes(tool), `verify-release-packages expects ${tool}`);
+  }
+  assert.match(verifyRelease, /v2-assets/);
+  assert.match(verifyRelease, /provenance/i);
+
+  const releasing = readFileSync(join(REPO_ROOT, 'docs/releasing.md'), 'utf8');
+  for (const pattern of [
+    /multi-tier/i,
+    /@pxs-gen\/(?:voxel|render-pixi|matter|craft|bakery|voxel-fixture)\b/i,
+    /18 (?:character )?tools/i,
+    /\b6 (?:lockstep|packages)\b/i,
+    /\b9 internal\b/i,
+  ]) {
+    assert.doesNotMatch(releasing, pattern, `docs/releasing.md retains stale claim ${pattern}`);
+  }
+  assert.match(releasing, /3 lockstep-versioned public packages/i);
+  assert.match(releasing, /6 internal workspace modules/i);
+  assert.match(releasing, /@pxs-gen\/cli/);
+  assert.match(releasing, /@pxs-gen\/mcp/);
+
+  const rootManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as {
+    description?: string;
+    keywords?: string[];
+  };
+  assert.doesNotMatch(rootManifest.description ?? '', /voxel/i);
+  assert.equal(rootManifest.keywords?.includes('voxel'), false);
+  assert.equal(rootManifest.keywords?.includes('behavior-tree'), false);
+
+  const buildRelease = readFileSync(join(REPO_ROOT, 'scripts/build-release-packages.ts'), 'utf8');
+  for (const pattern of [/--strict/, /--seed/, /--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i, /18 tools/i]) {
+    assert.doesNotMatch(buildRelease, pattern, `release bundle builder retains stale CLI claim ${pattern}`);
+  }
+  for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview']) {
+    assert.ok(buildRelease.includes(`pxs-gen ${command}`), `release bundle readme documents pxs-gen ${command}`);
+  }
+});
+
+test('generated companion readmes describe only shipped v2 commands and seven MCP tools', () => {
+  const cliReadmePath = join(REPO_ROOT, 'dist-packages/cli/README.md');
+  const mcpReadmePath = join(REPO_ROOT, 'dist-packages/mcp/README.md');
+  assert.equal(existsSync(cliReadmePath), true, 'run npm run build:packages before running release tests');
+  assert.equal(existsSync(mcpReadmePath), true, 'run npm run build:packages before running release tests');
+  const cliReadme = readFileSync(cliReadmePath, 'utf8');
+  for (const pattern of [/--strict/, /--seed/, /--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i]) {
+    assert.doesNotMatch(cliReadme, pattern, `generated CLI readme retains stale claim ${pattern}`);
+  }
+  for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview']) {
+    assert.ok(cliReadme.includes(`pxs-gen ${command}`), `generated CLI readme documents pxs-gen ${command}`);
+  }
+  const mcpReadme = readFileSync(mcpReadmePath, 'utf8');
+  assert.match(mcpReadme, /seven/i);
+  for (const tool of ['pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview']) {
+    assert.ok(mcpReadme.includes(tool), `generated MCP readme documents ${tool}`);
+  }
+});

@@ -121,7 +121,7 @@ jobs:
         env:
           OUTPUT: /tmp/release-pr-notes.md
 
-      - name: Build and verify all 6 packages
+      - name: Build and verify all 3 packages
         run: |
           if [[ -e git-cliff ]]; then
             echo "::error::Unexpected git-cliff/ artifact directory in workspace"
@@ -146,15 +146,12 @@ jobs:
           body: |
             ## Release `${{ steps.ver.outputs.tag }}`
 
-            Merging this PR into `main` will automatically trigger `.github/workflows/release-publish.yml` to publish all 6 packages to npm via Trusted Publishing (OIDC) under the `${{ steps.ver.outputs.dist_tag }}` dist-tag and create GitHub Release `${{ steps.ver.outputs.tag }}`.
+            Merging this PR into `main` will automatically trigger `.github/workflows/release-publish.yml` to publish all 3 packages to npm via Trusted Publishing (OIDC) under the `${{ steps.ver.outputs.dist_tag }}` dist-tag and create GitHub Release `${{ steps.ver.outputs.tag }}`.
 
             ### Packages to publish (`${{ steps.ver.outputs.version }}`)
             - `pxs-gen`
             - `@pxs-gen/cli`
             - `@pxs-gen/mcp`
-            - `@pxs-gen/voxel`
-            - `@pxs-gen/render-pixi`
-            - `@pxs-gen/matter`
 
             ### Changelog Preview
             ${{ steps.notes.outputs.content }}
