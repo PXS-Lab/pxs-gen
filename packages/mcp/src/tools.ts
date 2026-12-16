@@ -5,6 +5,7 @@ import { canonicalStringify } from '@pxs-gen/protocol';
 import type { DirectionId, PartAsset, RGBA } from '@pxs-gen/protocol';
 import { BtError, simulateBehaviorTree } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec, WorldSensorSnapshot } from '@pxs-gen/runtime';
+import { BakeryError, bakeCharacter, bakeWorkspaceFiles, validateBakeSpec } from '@pxs-gen/bakery';
 import { CraftError, ImportError, type CraftTier, type ImportColorMode } from '@pxs-gen/craft';
 import { CharacterWorkspace, WorkspaceError, writeBuild } from '@pxs-gen/workspace';
 import type { ClipFrameOp, ConceptImportOptions, MutateOptions, PreviewOptions, RegionPatch } from '@pxs-gen/workspace';
@@ -79,6 +80,11 @@ export const TOOLS: Tool[] = [
     craft: { type: 'boolean', default: true },
     symbols: { type: 'object' },
   }, ['partId', 'file']),
+  tool('pxs_bake_character', 'Bake a parametric structural under-drawing/multi-pose rig into a new workspace (not finished hero pixels).', {
+    spec: { type: 'object' },
+    facing: { type: 'string', enum: ['4dir', '8dir'] },
+    craft: { type: 'boolean', default: true },
+  }, ['spec']),
   tool('pxs_set_tree', 'Validate and write bt.json.', { ...mutationProperties, tree: { type: 'object' } }, ['tree']),
   tool('pxs_validate', 'Validate the bundle and optional behavior tree.', { strict: { type: 'boolean' }, craft: { type: 'boolean' } }, []),
   tool('pxs_audit_craft', 'Audit bundle craft gates deterministically.', { strict: { type: 'boolean' } }, []),
@@ -204,12 +210,37 @@ function previewOptions(args: Record<string, unknown>, revision: number): { opti
   return { options, out: args.out === undefined ? join('.pxs-gen', 'previews', `${mode}-r${String(revision)}.png`) : text(args, 'out') };
 }
 
+async function bakeCharacterTool(args: Record<string, unknown>, workspacePath: string): Promise<unknown> {
+  for (const key of Object.keys(args)) {
+    if (key !== 'workspace' && key !== 'spec' && key !== 'facing' && key !== 'craft') {
+      throw new ToolError('PATCH_SHAPE', `unknown pxs_bake_character field "${key}"`);
+    }
+  }
+  const rawSpec = record(args.spec, 'spec');
+  const facing = args.facing === undefined ? undefined : text(args, 'facing');
+  if (facing !== undefined && facing !== '4dir' && facing !== '8dir') {
+    throw new ToolError('BAKE_INPUT_INVALID', 'facing must be 4dir or 8dir');
+  }
+  const craft = optionalBoolean(args, 'craft') ?? true;
+  const spec = validateBakeSpec({ ...rawSpec, ...(facing === undefined ? {} : { facing }) });
+  const baked = bakeCharacter(spec, { craft });
+  const workspace = await CharacterWorkspace.create(workspacePath, bakeWorkspaceFiles(baked, spec));
+  return {
+    revision: workspace.revision,
+    hash: baked.hash,
+    timingMs: baked.timingMs,
+    craft: baked.craft,
+    cel: baked.cel,
+  };
+}
+
 export async function callTool(name: string, rawArguments: unknown): Promise<unknown> {
   const definition = TOOLS.find((entry) => entry.name === name);
   if (definition === undefined) throw new ToolError('METHOD_NOT_FOUND', `Unknown tool: ${name}`);
   const args = record(rawArguments, `${name} arguments`);
   const workspacePath = text(args, 'workspace');
   if (!isAbsolute(workspacePath)) throw new ToolError('INPUT_INVALID', 'workspace must be an absolute path');
+  if (name === 'pxs_bake_character') return bakeCharacterTool(args, workspacePath);
   const workspace = await CharacterWorkspace.open(workspacePath);
 
   switch (name) {
@@ -348,7 +379,7 @@ export async function callTool(name: string, rawArguments: unknown): Promise<unk
 }
 
 export function toolFailure(error: unknown): { code: string; message: string; details: unknown } {
-  if (error instanceof ToolError || error instanceof WorkspaceError || error instanceof BtError || error instanceof CraftError || error instanceof ImportError) {
+  if (error instanceof ToolError || error instanceof WorkspaceError || error instanceof BtError || error instanceof BakeryError || error instanceof CraftError || error instanceof ImportError) {
     return { code: error.code, message: error.message, details: 'details' in error ? error.details ?? null : null };
   }
   return { code: 'INTERNAL_ERROR', message: error instanceof Error ? error.message : String(error), details: null };

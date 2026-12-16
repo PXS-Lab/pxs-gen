@@ -401,10 +401,29 @@ interface QuantizedPixel {
 
 function clusterBucket(labs: readonly Lab[]): { centres: Lab[]; assignments: Int32Array } {
   const count = labs.length;
+  // Collapse identical Lab values so flat buckets run k-means on distinct colours, not pixels.
+  const uniqueLabs: Lab[] = [];
+  const weights: number[] = [];
+  const uniqueIndexByKey = new Map<string, number>();
+  const uniqueOfPixel = new Int32Array(count);
+  for (let index = 0; index < count; index += 1) {
+    const lab = labs[index];
+    const key = `${lab[0]}\u0000${lab[1]}\u0000${lab[2]}`;
+    let unique = uniqueIndexByKey.get(key);
+    if (unique === undefined) {
+      unique = uniqueLabs.length;
+      uniqueIndexByKey.set(key, unique);
+      uniqueLabs.push(lab);
+      weights.push(0);
+    }
+    weights[unique] += 1;
+    uniqueOfPixel[index] = unique;
+  }
+  const uniqueCount = uniqueLabs.length;
   let diameter = 0;
-  outer: for (let i = 0; i < count; i += 1) {
-    for (let j = i + 1; j < count; j += 1) {
-      const distance = deltaE76(labs[i], labs[j]);
+  outer: for (let i = 0; i < uniqueCount; i += 1) {
+    for (let j = i + 1; j < uniqueCount; j += 1) {
+      const distance = deltaE76(uniqueLabs[i], uniqueLabs[j]);
       if (distance > diameter) {
         diameter = distance;
         if (diameter > 36) break outer;
@@ -424,17 +443,17 @@ function clusterBucket(labs: readonly Lab[]): { centres: Lab[]; assignments: Int
   }
 
   let seedIndex = 0;
-  for (let index = 1; index < count; index += 1) {
-    if (labs[index][0] < labs[seedIndex][0]) seedIndex = index;
+  for (let index = 1; index < uniqueCount; index += 1) {
+    if (uniqueLabs[index][0] < uniqueLabs[seedIndex][0]) seedIndex = index;
   }
-  const centres: Lab[] = [labs[seedIndex]];
+  const centres: Lab[] = [uniqueLabs[seedIndex]];
   for (let centreIndex = 1; centreIndex < k; centreIndex += 1) {
     let farthestIndex = 0;
     let farthestDistance = -1;
-    for (let index = 0; index < count; index += 1) {
+    for (let index = 0; index < uniqueCount; index += 1) {
       let nearest = Number.POSITIVE_INFINITY;
       for (const centre of centres) {
-        const distance = deltaE76(labs[index], centre);
+        const distance = deltaE76(uniqueLabs[index], centre);
         if (distance < nearest) nearest = distance;
       }
       if (nearest > farthestDistance) {
@@ -442,36 +461,37 @@ function clusterBucket(labs: readonly Lab[]): { centres: Lab[]; assignments: Int
         farthestIndex = index;
       }
     }
-    centres.push(labs[farthestIndex]);
+    centres.push(uniqueLabs[farthestIndex]);
   }
 
-  const assignments = new Int32Array(count).fill(-1);
+  const uniqueAssignments = new Int32Array(uniqueCount).fill(-1);
   for (let iteration = 0; iteration < 8; iteration += 1) {
     let changed = false;
-    for (let index = 0; index < count; index += 1) {
+    for (let index = 0; index < uniqueCount; index += 1) {
       let best = 0;
       let bestDistance = Number.POSITIVE_INFINITY;
       for (let centreIndex = 0; centreIndex < centres.length; centreIndex += 1) {
-        const distance = deltaE76(labs[index], centres[centreIndex]);
+        const distance = deltaE76(uniqueLabs[index], centres[centreIndex]);
         if (distance < bestDistance) {
           bestDistance = distance;
           best = centreIndex;
         }
       }
-      if (assignments[index] !== best) {
-        assignments[index] = best;
+      if (uniqueAssignments[index] !== best) {
+        uniqueAssignments[index] = best;
         changed = true;
       }
     }
     const sums = centres.map(() => [0, 0, 0] as [number, number, number]);
     const sizes = new Array<number>(centres.length).fill(0);
-    for (let index = 0; index < count; index += 1) {
-      const cluster = assignments[index];
-      const lab = labs[index];
-      sums[cluster][0] += lab[0];
-      sums[cluster][1] += lab[1];
-      sums[cluster][2] += lab[2];
-      sizes[cluster] += 1;
+    for (let index = 0; index < uniqueCount; index += 1) {
+      const cluster = uniqueAssignments[index];
+      const lab = uniqueLabs[index];
+      const weight = weights[index];
+      sums[cluster][0] += lab[0] * weight;
+      sums[cluster][1] += lab[1] * weight;
+      sums[cluster][2] += lab[2] * weight;
+      sizes[cluster] += weight;
     }
     for (let centreIndex = 0; centreIndex < centres.length; centreIndex += 1) {
       if (sizes[centreIndex] === 0) continue;
@@ -482,6 +502,10 @@ function clusterBucket(labs: readonly Lab[]): { centres: Lab[]; assignments: Int
       ];
     }
     if (!changed) break;
+  }
+  const assignments = new Int32Array(count);
+  for (let index = 0; index < count; index += 1) {
+    assignments[index] = uniqueAssignments[uniqueOfPixel[index]];
   }
   return { centres, assignments };
 }

@@ -9,7 +9,7 @@ import { CliError, cliError, parseArgs, runWorkspaceCommand } from './workspace-
 const SIMULATE_FLAGS = [
   '--bundle', '--tree', '--workspace', '--ticks', '--seed', '--fixed-dt', '--sensors',
 ];
-const USAGE = 'Usage: pxs-gen simulate --bundle <file> --tree <file> --ticks <n> --seed <n> [--fixed-dt <ms>] [--sensors <file>] [--strict]\n       pxs-gen simulate --workspace <dir> --ticks <n> --seed <n> [--tree <file>] [--fixed-dt <ms>] [--sensors <file>] [--strict]';
+const USAGE = 'Usage: pxs-gen simulate --bundle <file> --tree <file> --ticks <n> --seed <n> [--fixed-dt <ms>] [--sensors <file>] [--strict]\n       pxs-gen simulate --workspace <dir> --ticks <n> --seed <n> [--tree <file>] [--fixed-dt <ms>] [--sensors <file>] [--strict]\n       pxs-gen bake-character --spec <rig.spec.json> --out <dir> [--facing 4dir|8dir] [--no-craft]\n         Bake a parametric structural under-drawing/multi-pose rig, not finished hero pixels.';
 
 function usage(message: string): CliError {
   return new CliError('USAGE', `${message}\n${USAGE}`, null, 1);
@@ -43,6 +43,10 @@ export async function main(args: readonly string[] = process.argv.slice(2), opti
   try {
     const command = args[0];
     if (command === undefined) throw usage('missing command');
+    if (command === 'bake-character' && args.slice(1).includes('--help')) {
+      process.stdout.write(`${USAGE}\n`);
+      return 0;
+    }
     if (command === 'preview') return await runPreview(args.slice(1), options.distDir);
     const output = command === 'simulate'
       ? { result: await simulateFromFiles(parseSimulateArgs(args.slice(1))), exitCode: 0 }

@@ -85,14 +85,14 @@ test('initialize, ping, notifications and JSON-RPC errors follow the stdio contr
   });
 });
 
-test('tools/list exposes fourteen workspace tools with JSON schemas', async () => {
+test('tools/list exposes fifteen workspace tools with JSON schemas', async () => {
   const response = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
   assert.ok(response && !('error' in response));
   const tools = (response as { result: { tools: typeof TOOLS } }).result.tools;
-  assert.equal(tools.length, 14);
+  assert.equal(tools.length, 15);
   assert.deepEqual(tools.map((tool) => tool.name), [
     'pxs_workspace_open', 'pxs_upsert_part', 'pxs_patch_part_region', 'pxs_patch_part_anchor',
-    'pxs_patch_clip', 'pxs_import_png', 'pxs_set_tree', 'pxs_validate', 'pxs_audit_craft',
+    'pxs_patch_clip', 'pxs_import_png', 'pxs_bake_character', 'pxs_set_tree', 'pxs_validate', 'pxs_audit_craft',
     'pxs_render_preview', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_simulate',
   ]);
   for (const tool of tools) {

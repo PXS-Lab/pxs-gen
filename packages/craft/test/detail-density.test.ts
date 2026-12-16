@@ -258,6 +258,28 @@ test('a 2x upscale presented as tier 256 fails native density', () => {
   assert.ok(report.headShadePairs < TIER_DETAIL[256].headShadePairs);
 });
 
+test('hardwareBlobs counts only HARDWARE_MATERIAL clusters and keeps garment-slot override', () => {
+  const frame = emptyFrame(48);
+  for (let y = 8; y < 40; y += 1) {
+    for (let x = 8; x < 40; x += 1) paint(frame, x, y, 'cloth', 2);
+  }
+  for (const [material, x, y, size] of [
+    ['skin', 12, 12, 2],
+    ['hair', 20, 12, 3],
+    ['eye', 30, 12, 2],
+    ['chest', 12, 24, 2],
+  ] as const) {
+    for (let dy = 0; dy < size; dy += 1) {
+      for (let dx = 0; dx < size; dx += 1) paint(frame, x + dx, y + dy, material, 2);
+    }
+  }
+  assert.equal(measureDetailDensity(frame, 48).hardwareBlobs, 0);
+  for (let dy = 0; dy < 2; dy += 1) {
+    for (let dx = 0; dx < 2; dx += 1) paint(frame, 22 + dx, 26 + dy, 'metal', 3);
+  }
+  assert.equal(measureDetailDensity(frame, 48).hardwareBlobs, 1);
+});
+
 test('invalid tiers and empty frames are refused', () => {
   const frame = syntheticDetailFrame(48);
   assert.throws(

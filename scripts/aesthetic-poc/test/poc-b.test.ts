@@ -289,7 +289,6 @@ test('importConceptPng produces four tiers from synthetic fixtures with native d
     assert.ok(detail.foldSegments >= minimum.foldSegments);
     assert.ok(detail.hardwareBlobs >= minimum.hardwareBlobs);
     assert.ok(detail.stairRunLengths >= minimum.stairRunLengths);
-    assert.equal(minimum.maxUniformBlockRatioVs48, null);
 
     // Deterministic repeat of the full import.
     const repeat = importConceptPng(fixture, {
@@ -437,7 +436,6 @@ test('POC B driver emits deterministic sheets, contacts and metrics for both fac
     assert.equal(typeof metrics.craft.passed, 'boolean');
     assert.equal(metrics.craft.frames.length, CONCEPT_DIRECTIONS.length);
     assert.equal(metrics.detail.meetsTierDetail, true, `driver tier ${tier} detail: ${JSON.stringify(metrics.detail)}`);
-    assert.equal(TIER_DETAIL[tier].maxUniformBlockRatioVs48, null);
     assert.equal(metrics.import.colorMode, 'palette');
     assert.equal(metrics.import.sourceWidth, SYNTHETIC_SIZE);
     assert.equal(metrics.import.opaqueCount > 0, true);

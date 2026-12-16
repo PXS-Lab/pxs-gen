@@ -267,6 +267,25 @@ test('palette collapses tones in one bucket while adaptive keeps deterministic C
   assert.equal(clamped.clusters, 4);
 });
 
+test('adaptive quantize bounds clustering to distinct colours on a large flat image', () => {
+  const width = 256;
+  const height = 256;
+  const centers = { torso: rgbaOf(128, 128, 128, 255) };
+  const image = imageOf(width, height, [0, 153, 0, 255]);
+  for (let y = 0; y < 8; y += 1) {
+    for (let x = 0; x < 8; x += 1) setPixel(image, x, y, [0, 153, 51, 255]);
+  }
+  const started = performance.now();
+  const result = quantizeCielab5Tier(image, { allowedSlots: ['torso'], slotCenters: centers, colorMode: 'adaptive' });
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 1500, `flat 256x256 adaptive took ${elapsed}ms`);
+  assert.equal(result.grid.length, height);
+  assert.equal(result.slotPixelCounts.torso, width * height);
+  assert.equal(Object.values(result.symbols).every((symbol) => symbol.slot === 'torso'), true);
+  const repeat = quantizeCielab5Tier(image, { allowedSlots: ['torso'], slotCenters: centers, colorMode: 'adaptive' });
+  assert.deepEqual(result, repeat);
+});
+
 test('normalizePixelCraft removes spurs, fills L-corners and refuses unstable grids', () => {
   const symbols: Record<string, Pxs2DSymbolDef> = {
     a: { kind: 'color', slot: 'torso', shade: 1 },
