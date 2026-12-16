@@ -78,7 +78,7 @@ node packages/cli/src/bin.ts import-aseprite --workspace ./my-character --file .
 
 The `docs/assets/slice-f-*.png` assets are regenerated from the example workspaces and concept sources with `node scripts/render-slice-f-showcase.ts`. A skill-flag or threshold change must keep those showcase checks and `node scripts/verify-slice-f-skill.ts` green.
 
-Both scripts need the owner-supplied concept sources `concept-gemini-1024.png` and `concept-moss-ranger-1024.png`, which are not tracked in the repository. In a clean checkout, point `PXS_CONCEPT_DIR` at the directory containing them (for example `PXS_CONCEPT_DIR=../concept-sources node scripts/verify-slice-f-skill.ts`); without it they fail with `concept source "..." was not found; set PXS_CONCEPT_DIR`.
+`node scripts/render-slice-f-showcase.ts` needs the owner-supplied `concept-gemini-1024.png`, while `node scripts/verify-slice-f-skill.ts` needs both `concept-gemini-1024.png` and `concept-moss-ranger-1024.png`. These sources are not tracked in the repository. In a clean checkout, point `PXS_CONCEPT_DIR` at the directory containing them (for example `PXS_CONCEPT_DIR=../concept-sources node scripts/verify-slice-f-skill.ts`); without it the scripts fail with `concept source "..." was not found; set PXS_CONCEPT_DIR`.
 
 ## Tutorial — Quick Start
 

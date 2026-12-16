@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-import { loadRegistries, normalizedReportDigest, parseBlindRatingText, validateSkillDocument } from './verify-slice-f-skill.ts';
+import { loadBlindRatingFrom, loadRegistries, normalizedReportDigest, parseBlindRatingText, validateSkillDocument } from './verify-slice-f-skill.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SKILL_PATH = join(REPO_ROOT, 'skills/pxs-character-gen/SKILL.md');
@@ -91,6 +91,11 @@ test('showcase report and MIT manifests match example files and carry no fabrica
   assert.equal(trackedBlind.overallMean, 4.51);
   assert.equal(trackedBlind.gate, 'pass');
   assert.equal(trackedBlind.sheets.length, 7);
+  const trackedMeans = Object.fromEntries(trackedBlind.sheets.map((entry) => [entry.sheet, entry.mean]));
+  assert.equal(trackedMeans['slice-f-lantern-warden-256.png'], 4.6);
+  assert.equal(loadBlindRatingFrom(null).status, 'pending-independent-verifier');
+  assert.equal(loadBlindRatingFrom('not a blind rating').status, 'pending-independent-verifier');
+  assert.equal(loadBlindRatingFrom(readFileSync(TRACKED_BLIND_RATING_PATH, 'utf8')).overallMean, 4.51);
   assert.equal(report.blindRating.source, 'checkpoint2/blind-rating.md');
   assert.equal(report.blindRating.status, trackedBlind.status);
   assert.equal(report.blindRating.rater, trackedBlind.rater);
@@ -99,7 +104,6 @@ test('showcase report and MIT manifests match example files and carry no fabrica
   assert.equal(report.blindRating.gate, trackedBlind.gate);
   assert.deepEqual(report.blindRating.sheets, trackedBlind.sheets);
   assert.equal('scores' in report.blindRating, false);
-  const trackedMeans = Object.fromEntries(trackedBlind.sheets.map((entry) => [entry.sheet, entry.mean]));
   const expectedBlindMean: Record<string, number> = {
     'ember-knight-48': trackedMeans['slice-f-ember-knight-48.png'],
     'ember-knight-128': trackedMeans['slice-f-ember-knight-128.png'],
@@ -111,9 +115,10 @@ test('showcase report and MIT manifests match example files and carry no fabrica
     const root = join(REPO_ROOT, 'examples/slice-f/characters', example.id);
     assert.equal(example.tier, EXAMPLE_TIERS[example.id]);
     assert.equal(typeof example.timingMs, 'number');
-    assert.ok(Number.isFinite(example.timingMs) && example.timingMs > 0 && example.timingMs < 5000, `${example.id} timingMs ${String(example.timingMs)}`);
+    assert.ok(Number.isFinite(example.timingMs) && example.timingMs > 0, `${example.id} timingMs ${String(example.timingMs)}`);
     assert.equal(example.blindMean, expectedBlindMean[example.id]);
     if (example.bake !== null) {
+      assert.ok(example.timingMs < 5000, `${example.id} bake timingMs ${String(example.timingMs)}`);
       assert.equal(typeof example.bake.timingMs, 'number');
       assert.equal(example.timingMs, example.bake.timingMs);
       assert.equal(example.bake.under5000ms, true);

@@ -78,7 +78,7 @@ node packages/cli/src/bin.ts import-aseprite --workspace ./my-character --file .
 
 `docs/assets/slice-f-*.png` 资源由 `node scripts/render-slice-f-showcase.ts` 从示例工作区与概念源重新生成。修改 skill 参数或门禁时，必须保持这些展示检查与 `node scripts/verify-slice-f-skill.ts` 通过。
 
-这两个脚本需要仓库未跟踪的业主提供概念源 `concept-gemini-1024.png` 与 `concept-moss-ranger-1024.png`。在干净检出中，请用 `PXS_CONCEPT_DIR=<dir>` 指向它们所在目录（例如 `PXS_CONCEPT_DIR=../concept-sources node scripts/verify-slice-f-skill.ts`）；否则脚本会失败并提示 `concept source "..." was not found; set PXS_CONCEPT_DIR`。
+`node scripts/render-slice-f-showcase.ts` 需要业主提供的 `concept-gemini-1024.png`，而 `node scripts/verify-slice-f-skill.ts` 需要 `concept-gemini-1024.png` 与 `concept-moss-ranger-1024.png` 两者。这些概念源未跟踪在仓库中。在干净检出中，请用 `PXS_CONCEPT_DIR=<dir>` 指向它们所在目录（例如 `PXS_CONCEPT_DIR=../concept-sources node scripts/verify-slice-f-skill.ts`）；否则脚本会失败并提示 `concept source "..." was not found; set PXS_CONCEPT_DIR`。
 
 ## 教程 —— 快速上手
 

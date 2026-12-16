@@ -266,28 +266,17 @@ export function parseBlindRatingText(text: string): BlindRatingRecord | null {
   };
 }
 
-function loadBlindRating(): BlindRatingRecord {
+export function loadBlindRatingFrom(text: string | null): BlindRatingRecord {
   const pending: BlindRatingRecord = {
     status: 'pending-independent-verifier', rater: null, date: null, overallMean: null, gate: 'pending', sheets: [],
   };
+  if (text === null) return pending;
+  return parseBlindRatingText(text) ?? pending;
+}
+
+function loadBlindRating(): BlindRatingRecord {
   const path = resolveBlindRatingPath();
-  if (path) {
-    const parsed = parseBlindRatingText(readFileSync(path, 'utf8'));
-    if (parsed) return parsed;
-  }
-  try {
-    const existing = JSON.parse(readFileSync(REPORT_PATH, 'utf8')) as { blindRating?: Partial<BlindRatingRecord> };
-    const block = existing.blindRating;
-    if (block?.status === 'rated' && typeof block.overallMean === 'number' && Array.isArray(block.sheets) && block.sheets.length > 0) {
-      return {
-        status: 'rated', rater: block.rater ?? null, date: block.date ?? null,
-        overallMean: block.overallMean, gate: block.gate ?? 'pending', sheets: block.sheets,
-      };
-    }
-  } catch {
-    // No prior report: fall through to pending.
-  }
-  return pending;
+  return loadBlindRatingFrom(path ? readFileSync(path, 'utf8') : null);
 }
 
 function findRampPart(bundle: CharacterBundle): { slot: string; partId: string; materialSlot: string } {

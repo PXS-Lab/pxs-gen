@@ -176,7 +176,7 @@
     {
       "id": "ember-knight-48",
       "tier": 48,
-      "timingMs": 271.91729199999986,
+      "timingMs": 275.52250000000004,
       "blindMean": 3.8,
       "source": {
         "kind": "template",
@@ -694,7 +694,7 @@
         "specSha256": "4c21868f378e6d62686ea83ee49d1ae0d03c4613e14b6809ba480312387b368b",
         "hash": "b25872b60f4079cfd71f7c3d15ab2321bcde240792197ea860abc9ce99eddf1e",
         "craftPassed": true,
-        "timingMs": 271.91729199999986,
+        "timingMs": 275.52250000000004,
         "celFrames": 12,
         "celSpeckleMax": 0,
         "under5000ms": true
@@ -703,7 +703,7 @@
     {
       "id": "ember-knight-128",
       "tier": 128,
-      "timingMs": 3713.9510839999994,
+      "timingMs": 3734.909042,
       "blindMean": 3.8,
       "source": {
         "kind": "template",
@@ -1638,7 +1638,7 @@
         "specSha256": "e7840e81d3234447255414eed531d0e463abb2217f9b539aac09a47ee6797ed6",
         "hash": "e3e19d93faa7f78932542db8bcc57010d96c3781abc636a085acccf0d3d5de4a",
         "craftPassed": true,
-        "timingMs": 3713.9510839999994,
+        "timingMs": 3734.909042,
         "celFrames": 36,
         "celSpeckleMax": 0,
         "under5000ms": true
@@ -1647,7 +1647,7 @@
     {
       "id": "moss-ranger-72",
       "tier": 72,
-      "timingMs": 1074.66,
+      "timingMs": 1056.5,
       "blindMean": 4.8,
       "source": {
         "kind": "concept",
@@ -1799,8 +1799,8 @@
     {
       "id": "lantern-warden-256",
       "tier": 256,
-      "timingMs": 1408.07,
-      "blindMean": 4.8,
+      "timingMs": 1397.23,
+      "blindMean": 4.6,
       "source": {
         "kind": "concept",
         "file": "concept-gemini-1024.png",
@@ -1978,7 +1978,7 @@
       {
         "sheet": "slice-f-lantern-warden-256.png",
         "tier": "256",
-        "mean": 4.8,
+        "mean": 4.6,
         "notes": "Excellent silhouette, facial readability and restrained shading. Accessory detail is rich, though bronze accents slightly compete with the clothing hierarchy."
       },
       {
