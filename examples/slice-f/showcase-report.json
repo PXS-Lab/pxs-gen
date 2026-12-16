@@ -177,7 +177,7 @@
       "id": "ember-knight-48",
       "tier": 48,
       "timingMs": 305.95624999999995,
-      "blindMean": null,
+      "blindMean": 3.8,
       "source": {
         "kind": "template",
         "template": "pro-vanguard-48",
@@ -704,7 +704,7 @@
       "id": "ember-knight-128",
       "tier": 128,
       "timingMs": 4069.025042,
-      "blindMean": null,
+      "blindMean": 3.8,
       "source": {
         "kind": "template",
         "template": "pro-vanguard-128",
@@ -1648,7 +1648,7 @@
       "id": "moss-ranger-72",
       "tier": 72,
       "timingMs": 1117.22,
-      "blindMean": null,
+      "blindMean": 4.8,
       "source": {
         "kind": "concept",
         "file": "concept-moss-ranger-1024.png",
@@ -1800,7 +1800,7 @@
       "id": "lantern-warden-256",
       "tier": 256,
       "timingMs": 1460.94,
-      "blindMean": null,
+      "blindMean": 4.8,
       "source": {
         "kind": "concept",
         "file": "concept-gemini-1024.png",
@@ -1951,12 +1951,55 @@
   ],
   "blindRating": {
     "source": "checkpoint2/blind-rating.md",
-    "status": "pending-independent-verifier",
-    "rater": null,
-    "date": null,
-    "overallMean": null,
-    "gate": "pending",
-    "sheets": [],
-    "note": "Checkpoint 2 assets await fresh independent verifier blind rating; no scores recorded or fabricated."
+    "status": "rated",
+    "rater": "fresh independent verifier seat (read-only, no prior design/implementation contribution)",
+    "date": "2026-12-16",
+    "overallMean": 4.51,
+    "gate": "pass",
+    "sheets": [
+      {
+        "sheet": "slice-f-ember-knight-48.png",
+        "tier": "48",
+        "mean": 3.8,
+        "notes": "Shield, sword and plume read clearly; crimson/gold/charcoal remain distinct. Face is only a few pixels, so expression is limited but not broken."
+      },
+      {
+        "sheet": "slice-f-ember-knight-128.png",
+        "tier": "128",
+        "mean": 3.8,
+        "notes": "Strong readable pose and clean material grouping; metal, cloth and leather separate without plastic banding. Facial features remain unusually sparse."
+      },
+      {
+        "sheet": "slice-f-moss-ranger-72.png",
+        "tier": "72",
+        "mean": 4.8,
+        "notes": "Immediate silhouette, controlled cel shading and coherent green/leather palette. Face reads well for 72 px; ready to ship."
+      },
+      {
+        "sheet": "slice-f-lantern-warden-256.png",
+        "tier": "256",
+        "mean": 4.8,
+        "notes": "Excellent silhouette, facial readability and restrained shading. Accessory detail is rich, though bronze accents slightly compete with the clothing hierarchy."
+      },
+      {
+        "sheet": "slice-f-showcase-sheet.png",
+        "tier": "48/72/128/256",
+        "mean": 4.8,
+        "notes": "Clear ascending-size presentation with consistent backgrounds and labels. Characters remain visually distinct across tiers."
+      },
+      {
+        "sheet": "slice-f-concept-import-tiers.png",
+        "tier": "48/72/128/256",
+        "mean": 4.8,
+        "notes": "Strong evidence of tier adaptation; the 72 px figure is notably cohesive. Scale changes preserve identity without muddy shading."
+      },
+      {
+        "sheet": "slice-f-bakery-under-drawing.png",
+        "tier": "128 under-drawing",
+        "mean": 5,
+        "notes": "Rated as a drafting base: repeated turnarounds are structurally consistent, anatomy and equipment placement are legible, and cel bands are clean with minimal stray clusters."
+      }
+    ],
+    "note": "Populated only from the recorded Checkpoint 2 independent verifier blind-rating.md."
   }
 }

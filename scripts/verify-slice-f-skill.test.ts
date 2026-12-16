@@ -75,26 +75,43 @@ test('showcase report and MIT manifests match example files and carry no fabrica
     }>;
     blindRating: {
       source: string; status: string; rater: string | null; date: string | null;
-      overallMean: number | null; gate: string; sheets: unknown[]; scores?: unknown;
+      overallMean: number | null; gate: string;
+      sheets: Array<{ sheet: string; tier: string; mean: number; notes: string }>;
+      scores?: unknown;
     };
   };
   assert.equal(report.schema, 'pxs-gen/showcase-report/1');
   assert.equal(report.skill.sha256, createHash('sha256').update(readFileSync(SKILL_PATH)).digest('hex'));
   assert.deepEqual(report.examples.map(({ id }) => id).sort(), [...EXAMPLES].sort());
   assert.equal(report.blindRating.source, 'checkpoint2/blind-rating.md');
-  assert.equal(report.blindRating.status, 'pending-independent-verifier');
-  assert.equal(report.blindRating.rater, null);
-  assert.equal(report.blindRating.overallMean, null);
-  assert.equal(report.blindRating.gate, 'pending');
-  assert.deepEqual(report.blindRating.sheets, []);
+  assert.equal(report.blindRating.status, 'rated');
+  assert.equal(report.blindRating.rater, 'fresh independent verifier seat (read-only, no prior design/implementation contribution)');
+  assert.equal(report.blindRating.date, '2026-12-16');
+  assert.equal(report.blindRating.overallMean, 4.51);
+  assert.equal(report.blindRating.gate, 'pass');
+  assert.deepEqual(
+    Object.fromEntries(report.blindRating.sheets.map((entry) => [entry.sheet, entry.mean])),
+    {
+      'slice-f-ember-knight-48.png': 3.8,
+      'slice-f-ember-knight-128.png': 3.8,
+      'slice-f-moss-ranger-72.png': 4.8,
+      'slice-f-lantern-warden-256.png': 4.8,
+      'slice-f-showcase-sheet.png': 4.8,
+      'slice-f-concept-import-tiers.png': 4.8,
+      'slice-f-bakery-under-drawing.png': 5.0,
+    },
+  );
   assert.equal('scores' in report.blindRating, false);
+  const expectedBlindMean: Record<string, number> = {
+    'ember-knight-48': 3.8, 'ember-knight-128': 3.8, 'moss-ranger-72': 4.8, 'lantern-warden-256': 4.8,
+  };
 
   for (const example of report.examples) {
     const root = join(REPO_ROOT, 'examples/slice-f/characters', example.id);
     assert.equal(example.tier, EXAMPLE_TIERS[example.id]);
     assert.equal(typeof example.timingMs, 'number');
     assert.ok(Number.isFinite(example.timingMs) && example.timingMs > 0 && example.timingMs < 5000, `${example.id} timingMs ${String(example.timingMs)}`);
-    assert.equal(example.blindMean, null);
+    assert.equal(example.blindMean, expectedBlindMean[example.id]);
     if (example.bake !== null) {
       assert.equal(typeof example.bake.timingMs, 'number');
       assert.equal(example.timingMs, example.bake.timingMs);
