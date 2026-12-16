@@ -1,0 +1,195 @@
+import { PRESET_ACTION_IDS } from '@pxs-gen/protocol';
+
+// The static import map resolves pxs-gen/* in the page; Node tests resolve the workspace packages.
+const pixelCore = await import('@pxs-gen/pixel').catch(() => import('pxs-gen/pixel'));
+const runtimeCore = await import('@pxs-gen/runtime').catch(() => import('pxs-gen/runtime'));
+const renderCore = await import('@pxs-gen/render-canvas2d').catch(() => import('pxs-gen/render-canvas2d'));
+const { compileV2Bundle } = pixelCore;
+const { createV2Playback } = runtimeCore;
+const { CharacterController, drawFrame } = renderCore;
+
+export const DECK_SPEEDS = Object.freeze([0.25, 0.5, 1, 2]);
+
+function compareStrings(left, right) {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}
+
+function createManualScheduler() {
+  let nextHandle = 1;
+  const pending = new Map();
+  return {
+    scheduler: {
+      requestAnimationFrame(callback) {
+        const handle = nextHandle;
+        nextHandle += 1;
+        pending.set(handle, callback);
+        return handle;
+      },
+      cancelAnimationFrame(handle) {
+        pending.delete(handle);
+      },
+    },
+    tick(timestamp) {
+      const callbacks = [...pending.values()];
+      pending.clear();
+      for (const callback of callbacks) callback(timestamp);
+    },
+  };
+}
+
+export function createDeck(bundle, options = {}) {
+  const { character } = compileV2Bundle(bundle);
+  const presetIds = Object.freeze([...PRESET_ACTION_IDS]);
+  const extensions = Array.isArray(bundle.actionExtensions) ? bundle.actionExtensions : [];
+  const extensionIds = Object.freeze(extensions.map((entry) => entry.id).sort(compareStrings));
+  const expectedOrder = [...presetIds, ...extensionIds];
+  const runtimeOrder = createV2Playback(character).actionIds;
+  if (
+    runtimeOrder.length !== expectedOrder.length
+    || runtimeOrder.some((actionId, index) => actionId !== expectedOrder[index])
+  ) {
+    throw new Error('Compiled actions do not match the deck preset and extension ids');
+  }
+  const actionIds = Object.freeze([...runtimeOrder]);
+  const state = {
+    presetIds,
+    extensionIds,
+    selectedActionId: actionIds[0],
+    playing: false,
+    speed: 1,
+    frameIndex: 0,
+  };
+
+  const fallback = options.scheduler === undefined
+    && typeof globalThis.requestAnimationFrame !== 'function'
+    ? createManualScheduler()
+    : null;
+  const scheduler = options.scheduler ?? fallback?.scheduler;
+  let controller = null;
+  let currentSample = null;
+  let currentFrame = null;
+  let enabled = false;
+  let emitFrame = false;
+
+  function handleFrame(sample, frame) {
+    currentSample = sample;
+    currentFrame = frame;
+    state.frameIndex = sample.frameIndex;
+    state.selectedActionId = sample.actionId;
+    if (emitFrame) options.onFrame?.(sample, frame);
+  }
+
+  function createController(actionId, emit) {
+    controller?.stop();
+    controller = new CharacterController({
+      character,
+      scheduler,
+      speed: state.speed,
+      onFrame: handleFrame,
+    });
+    const initial = actionIds.includes('idle') ? 'idle' : actionIds[0];
+    if (actionId !== undefined && actionId !== initial) controller.setAction(actionId);
+    emitFrame = emit === true;
+    controller.frame(0);
+    emitFrame = false;
+  }
+
+  createController(undefined, false);
+
+  function selectAction(actionId) {
+    if (!actionIds.includes(actionId)) throw new Error(`Unknown action: ${actionId}`);
+    const wasPlaying = state.playing;
+    state.selectedActionId = actionId;
+    state.frameIndex = 0;
+    createController(actionId, true);
+    if (wasPlaying) controller.start();
+  }
+
+  function restart() {
+    selectAction(state.selectedActionId);
+  }
+
+  function pause() {
+    state.playing = false;
+    controller?.stop();
+  }
+
+  function play() {
+    if (state.playing) return;
+    if (currentSample?.finished === true) createController(state.selectedActionId, true);
+    state.playing = true;
+    try {
+      controller.start();
+    } catch (error) {
+      state.playing = false;
+      throw error;
+    }
+  }
+
+  function step() {
+    if (!controller) createController(state.selectedActionId, false);
+    state.playing = false;
+    controller.stop();
+    emitFrame = false;
+    controller.frame(0);
+    if (currentSample?.finished !== true) {
+      const sample = currentSample;
+      const frames = character.frames[state.selectedActionId].frames;
+      const frame = frames[sample.frameIndex];
+      let startMs = 0;
+      for (let index = 0; index < sample.frameIndex; index += 1) {
+        startMs += frames[index].durationMs;
+      }
+      const remainingMs = startMs + frame.durationMs - sample.elapsedMs;
+      if (remainingMs > 0) controller.frame(remainingMs / state.speed);
+    }
+    emitFrame = true;
+    options.onFrame?.(currentSample, currentFrame);
+    return currentSample;
+  }
+
+  function setSpeed(speed) {
+    if (!DECK_SPEEDS.includes(speed)) throw new RangeError(`Unsupported speed: ${speed}`);
+    state.speed = speed;
+    controller?.setSpeed(speed);
+  }
+
+  function draw(context) {
+    if (!currentFrame) throw new Error('No frame is available to draw');
+    drawFrame(context, currentFrame);
+    const first = !enabled;
+    enabled = true;
+    if (first) options.onEnable?.();
+    return currentFrame;
+  }
+
+  return {
+    state,
+    character,
+    actionIds,
+    get enabled() {
+      return enabled;
+    },
+    get currentFrame() {
+      return currentFrame;
+    },
+    get currentSample() {
+      return currentSample;
+    },
+    get frameCount() {
+      return character.frames[state.selectedActionId]?.frames.length ?? 0;
+    },
+    selectAction,
+    play,
+    pause,
+    step,
+    restart,
+    setSpeed,
+    draw,
+    tick(timestamp) {
+      fallback?.tick(timestamp);
+    },
+  };
+}
