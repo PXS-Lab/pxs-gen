@@ -30,10 +30,10 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - name: Checkout main
+      - name: Checkout target ref
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || 'main' }}
           fetch-depth: 0
 
       - name: Set up Node.js
@@ -42,7 +42,7 @@ jobs:
           node-version: '24'
           cache: npm
 
-      - name: Read release version and validate branch match
+      - name: Read release version and validate merged commit
         id: meta
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -58,7 +58,12 @@ jobs:
             fi
             head_sha=$(git rev-parse HEAD)
             if [[ -z "$PR_MERGE_SHA" || "$head_sha" != "$PR_MERGE_SHA" ]]; then
-              echo "::error::Checked-out main HEAD '$head_sha' does not match merged release PR commit '$PR_MERGE_SHA'"
+              echo "::error::Checked-out HEAD '$head_sha' does not match merged release PR commit '$PR_MERGE_SHA'"
+              exit 1
+            fi
+            git fetch --no-tags origin main
+            if ! git merge-base --is-ancestor "$head_sha" origin/main; then
+              echo "::error::Merged release PR commit '$head_sha' is not an ancestor of origin/main"
               exit 1
             fi
           fi
