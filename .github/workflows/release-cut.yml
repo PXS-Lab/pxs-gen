@@ -70,11 +70,14 @@ jobs:
           INPUT_PREID: ${{ inputs.preid }}
           CLIFF_VERSION: ${{ steps.cliff-bump.outputs.content }}
         run: |
-          args=(scripts/release-version.ts --bump "$INPUT_BUMP" --preid "${INPUT_PREID:-alpha}" --apply --json)
-          if [[ -n "$INPUT_VERSION" ]]; then
-            args+=(--version "$INPUT_VERSION")
-          elif [[ -n "$CLIFF_VERSION" ]]; then
-            args+=(--cliff-version "$CLIFF_VERSION")
+          trimmed_version=$(printf '%s' "$INPUT_VERSION" | xargs)
+          trimmed_preid=$(printf '%s' "$INPUT_PREID" | xargs)
+          trimmed_cliff=$(printf '%s' "$CLIFF_VERSION" | xargs)
+          args=(scripts/release-version.ts --bump "$INPUT_BUMP" --preid "${trimmed_preid:-alpha}" --apply --json)
+          if [[ -n "$trimmed_version" ]]; then
+            args+=(--version "$trimmed_version")
+          elif [[ -n "$trimmed_cliff" ]]; then
+            args+=(--cliff-version "$trimmed_cliff")
           fi
           info=$(node "${args[@]}")
           echo "$info"

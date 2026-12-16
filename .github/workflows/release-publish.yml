@@ -47,12 +47,20 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           version=$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version)')
           tag="v$version"
-          if [[ "$EVENT_NAME" == "pull_request" && "$PR_HEAD_REF" != "release/$tag" ]]; then
-            echo "::error::Merged branch '$PR_HEAD_REF' does not match expected 'release/$tag' for package.json version $version"
-            exit 1
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            if [[ "$PR_HEAD_REF" != "release/$tag" ]]; then
+              echo "::error::Merged branch '$PR_HEAD_REF' does not match expected 'release/$tag' for package.json version $version"
+              exit 1
+            fi
+            head_sha=$(git rev-parse HEAD)
+            if [[ -z "$PR_MERGE_SHA" || "$head_sha" != "$PR_MERGE_SHA" ]]; then
+              echo "::error::Checked-out main HEAD '$head_sha' does not match merged release PR commit '$PR_MERGE_SHA'"
+              exit 1
+            fi
           fi
           if git rev-parse "$tag" >/dev/null 2>&1; then
             cliff_args="--tag $tag --current --strip header"
