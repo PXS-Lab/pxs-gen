@@ -1,14 +1,53 @@
+import { BODY_SLOTS, EQUIPMENT_SLOTS } from '@pxs-gen/protocol';
+import {
+  COMPARE_MODES,
+  buildWhiteboxCharacter,
+  comparisonCanvasSize,
+  drawComparison,
+} from './compare.js';
 import { DECK_SPEEDS, createDeck } from './deck.js';
+import {
+  buildDiagnosticsModel,
+  buildGuideGeometry,
+  buildGuideModel,
+  buildOverflowModel,
+} from './guides.js';
 import { buildQaReport, runAutoCycle } from './qa.js';
+import { setSlotEnabled } from './slots.js';
 
 const STAGE_SIZE = 64;
 const STAGE_SCALE = 4;
+const COMPARE_LABELS = { off: 'Off', 'onion-skin': 'Onion-skin', 'side-by-side': 'Side-by-side' };
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+function checkboxControl(labelText, slot) {
+  const label = element('label', 'check');
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = true;
+  input.disabled = true;
+  if (slot !== undefined) input.dataset.slot = slot;
+  label.append(input, document.createTextNode(labelText));
+  return { label, input };
+}
+
+function createTable(headers) {
+  const wrap = element('div', 'table-scroll');
+  const table = document.createElement('table');
+  const head = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  for (const header of headers) headRow.append(element('th', undefined, header));
+  head.append(headRow);
+  const body = document.createElement('tbody');
+  table.append(head, body);
+  wrap.append(table);
+  return { wrap, body };
 }
 
 export function mountViewerApp(root, input, options = {}) {
@@ -37,20 +76,78 @@ export function mountViewerApp(root, input, options = {}) {
   }
   speedSelect.value = '1';
   speedLabel.append(speedSelect);
+  const compareLabel = element('label', undefined, 'Whitebox');
+  const compareSelect = document.createElement('select');
+  for (const [value, label] of [['off', COMPARE_LABELS.off], ...COMPARE_MODES.map((mode) => [mode, COMPARE_LABELS[mode]])]) {
+    const choice = document.createElement('option');
+    choice.value = value;
+    choice.textContent = label;
+    compareSelect.append(choice);
+  }
+  compareSelect.value = 'off';
+  compareLabel.append(compareSelect);
   const cycleButton = element('button', undefined, 'Run auto-cycle');
   cycleButton.type = 'button';
-  controls.append(playButton, stepButton, restartButton, speedLabel, cycleButton);
+  controls.append(playButton, stepButton, restartButton, speedLabel, compareLabel, cycleButton);
+
+  const guideControls = element('div', 'guide-controls');
+  const gridControl = checkboxControl('Grid');
+  const guideControl = checkboxControl('Body guide');
+  const overflowControl = checkboxControl('Overflow');
+  guideControls.append(gridControl.label, guideControl.label, overflowControl.label);
+
+  const slotControls = element('div', 'slot-controls');
+  const slotEntries = [];
+  const addSlotGroup = (title, slots) => {
+    const group = element('div', 'slot-group');
+    group.append(element('h3', undefined, title));
+    for (const slot of slots) {
+      const control = checkboxControl(slot === 'vfx' ? 'VFX' : slot, slot);
+      slotEntries.push({ slot, input: control.input });
+      group.append(control.label);
+    }
+    slotControls.append(group);
+  };
+  addSlotGroup('Body slots', BODY_SLOTS);
+  addSlotGroup('Equipment slots', EQUIPMENT_SLOTS);
+  addSlotGroup('VFX', ['vfx']);
 
   const layout = element('div', 'deck-layout');
   const stageWrap = element('div', 'stage-surface deck-stage-wrap');
+  const stageFrame = element('div', 'stage-frame');
   const canvas = document.createElement('canvas');
   canvas.className = 'deck-stage';
-  canvas.width = STAGE_SIZE;
-  canvas.height = STAGE_SIZE;
-  canvas.style.width = `${STAGE_SIZE * STAGE_SCALE}px`;
-  canvas.style.height = `${STAGE_SIZE * STAGE_SCALE}px`;
-  stageWrap.append(canvas);
   const context = canvas.getContext('2d');
+  stageFrame.append(canvas);
+
+  const guideGeometry = buildGuideGeometry(buildGuideModel());
+  const overlay = element('div', 'stage-overlay');
+  overlay.setAttribute('aria-hidden', 'true');
+  overlay.style.width = `${STAGE_SIZE * STAGE_SCALE}px`;
+  overlay.style.height = `${STAGE_SIZE * STAGE_SCALE}px`;
+  const gridLayer = element('div', 'guide-grid');
+  for (const line of guideGeometry.grid.vertical) {
+    const node = element('span', `guide-line vertical${line.strong ? ' strong' : ''}`);
+    node.style.left = `${line.position * STAGE_SCALE}px`;
+    gridLayer.append(node);
+  }
+  for (const line of guideGeometry.grid.horizontal) {
+    const node = element('span', `guide-line horizontal${line.strong ? ' strong' : ''}`);
+    node.style.top = `${line.position * STAGE_SCALE}px`;
+    gridLayer.append(node);
+  }
+  const bodyGuideLayer = element('div', 'guide-body');
+  bodyGuideLayer.style.left = `${guideGeometry.bodyGuide.x * STAGE_SCALE}px`;
+  bodyGuideLayer.style.top = `${guideGeometry.bodyGuide.y * STAGE_SCALE}px`;
+  bodyGuideLayer.style.width = `${guideGeometry.bodyGuide.width * STAGE_SCALE}px`;
+  bodyGuideLayer.style.height = `${guideGeometry.bodyGuide.height * STAGE_SCALE}px`;
+  const overflowLayer = element('div', 'overflow-outlines');
+  overlay.append(gridLayer, bodyGuideLayer, overflowLayer);
+  stageFrame.append(overlay);
+  const overflowBadge = element('p', 'overflow-badge', '');
+  overflowBadge.hidden = true;
+  stageFrame.append(overflowBadge);
+  stageWrap.append(stageFrame);
   const actionList = element('div', 'deck-actions');
   layout.append(stageWrap, actionList);
 
@@ -60,16 +157,61 @@ export function mountViewerApp(root, input, options = {}) {
   errorBox.hidden = true;
   const qaSummary = element('p', 'deck-status', 'QA not run.');
   const qaList = element('div', 'qa-report');
-  panel.append(heading, controls, layout, status, errorBox, qaSummary, qaList);
+
+  const diagnosticsPanel = element('section', 'diagnostics-panel');
+  diagnosticsPanel.append(element('h3', undefined, 'Diagnostics'));
+  const diagnosticsError = element('p', 'diagnostics-error', '');
+  diagnosticsError.setAttribute('role', 'alert');
+  diagnosticsError.hidden = true;
+  const diagnosticsTable = createTable(['Code', 'Action', 'Frame', 'JSON Pointer']);
+  diagnosticsPanel.append(diagnosticsError, diagnosticsTable.wrap);
+  diagnosticsPanel.append(element('h3', undefined, 'Pose coverage'));
+  const poseTable = createTable(['Action', 'Requested', 'Resolved', 'Source', 'Parts']);
+  diagnosticsPanel.append(poseTable.wrap);
+
+  panel.append(
+    heading,
+    controls,
+    guideControls,
+    slotControls,
+    layout,
+    status,
+    errorBox,
+    qaSummary,
+    qaList,
+    diagnosticsPanel,
+  );
   root.append(panel);
 
-  const controlNodes = [playButton, stepButton, restartButton, speedSelect, cycleButton];
+  const controlNodes = [
+    playButton,
+    stepButton,
+    restartButton,
+    speedSelect,
+    cycleButton,
+    compareSelect,
+    gridControl.input,
+    guideControl.input,
+    overflowControl.input,
+  ];
   let deck = null;
+  let whitebox = null;
+  let slotState = null;
   let report = null;
   let actionButtons = [];
 
+  function setCanvasSize(width, height) {
+    canvas.width = width;
+    canvas.height = height;
+    canvas.style.width = `${width * STAGE_SCALE}px`;
+    canvas.style.height = `${height * STAGE_SCALE}px`;
+    stageFrame.style.width = `${width * STAGE_SCALE}px`;
+    stageFrame.style.height = `${height * STAGE_SCALE}px`;
+  }
+
   function setDisabled(disabled) {
     for (const node of controlNodes) node.disabled = disabled;
+    for (const entry of slotEntries) entry.input.disabled = disabled;
     for (const button of actionButtons) button.disabled = disabled;
   }
 
@@ -81,6 +223,12 @@ export function mountViewerApp(root, input, options = {}) {
   function clearError() {
     errorBox.hidden = true;
     errorBox.textContent = '';
+  }
+
+  function syncSlotControls() {
+    for (const entry of slotEntries) {
+      entry.input.checked = !(slotState?.disabled.has(entry.slot) ?? false);
+    }
   }
 
   function syncControls() {
@@ -103,9 +251,110 @@ export function mountViewerApp(root, input, options = {}) {
     }
   }
 
+  function renderOverlays() {
+    gridLayer.hidden = !gridControl.input.checked;
+    bodyGuideLayer.hidden = !guideControl.input.checked;
+    overflowLayer.hidden = !overflowControl.input.checked;
+    overflowLayer.replaceChildren();
+    if (!deck || !overflowControl.input.checked) {
+      overflowBadge.hidden = true;
+      return;
+    }
+    const model = buildOverflowModel(deck.character, {
+      actionId: deck.state.selectedActionId,
+      frameIndex: deck.state.frameIndex,
+    });
+    if (!model.overflow) {
+      overflowBadge.hidden = true;
+      return;
+    }
+    for (const rect of model.outline) {
+      const node = element('span', 'overflow-outline');
+      node.style.left = `${rect.x * STAGE_SCALE}px`;
+      node.style.top = `${rect.y * STAGE_SCALE}px`;
+      node.style.width = `${rect.width * STAGE_SCALE}px`;
+      node.style.height = `${rect.height * STAGE_SCALE}px`;
+      overflowLayer.append(node);
+    }
+    overflowBadge.textContent = model.badge ? model.badge.text : '';
+    overflowBadge.hidden = !model.badge;
+  }
+
+  function renderDiagnostics() {
+    diagnosticsTable.body.replaceChildren();
+    poseTable.body.replaceChildren();
+    if (!deck) {
+      diagnosticsError.hidden = true;
+      diagnosticsError.textContent = '';
+      return;
+    }
+    const model = buildDiagnosticsModel(deck.character);
+    const current = buildDiagnosticsModel(deck.character, {
+      actionId: deck.state.selectedActionId,
+      frameIndex: deck.state.frameIndex,
+    });
+    diagnosticsError.hidden = !current.errorBanner;
+    diagnosticsError.textContent = current.errorBanner ? current.errorBanner.text : '';
+    if (model.rows.length === 0) {
+      const row = document.createElement('tr');
+      const cell = element('td', undefined, 'No diagnostics.');
+      cell.colSpan = 4;
+      row.append(cell);
+      diagnosticsTable.body.append(row);
+    } else {
+      for (const entry of model.rows) {
+        const row = document.createElement('tr');
+        row.append(
+          element('td', undefined, entry.code),
+          element('td', undefined, entry.actionId),
+          element('td', undefined, String(entry.frameIndex)),
+          element('td', undefined, entry.path),
+        );
+        diagnosticsTable.body.append(row);
+      }
+    }
+    for (const entry of model.poseCoverage) {
+      if (entry.coverage.length === 0) {
+        const row = document.createElement('tr');
+        row.append(
+          element('td', undefined, entry.actionId),
+          element('td', undefined, '—'),
+          element('td', undefined, '—'),
+          element('td', undefined, '—'),
+          element('td', undefined, ''),
+        );
+        poseTable.body.append(row);
+        continue;
+      }
+      for (const coverage of entry.coverage) {
+        const row = document.createElement('tr');
+        row.append(
+          element('td', undefined, entry.actionId),
+          element('td', undefined, coverage.requested),
+          element('td', undefined, coverage.resolved),
+          element('td', undefined, coverage.source),
+          element('td', undefined, coverage.partIds.join(', ')),
+        );
+        poseTable.body.append(row);
+      }
+    }
+  }
+
   function drawCurrentFrame() {
     if (!deck || !context) return;
-    deck.draw(context);
+    const mode = compareSelect.value;
+    const frame = deck.currentFrame;
+    const baseFrame = mode !== 'off' && whitebox && frame
+      ? whitebox.frames[deck.state.selectedActionId]?.frames[deck.state.frameIndex] ?? null
+      : null;
+    if (mode !== 'off' && baseFrame) {
+      if (!deck.enabled) deck.draw(context);
+      drawComparison(context, { mode, currentFrame: frame, baseFrame });
+    } else {
+      deck.draw(context);
+    }
+    renderOverlays();
+    renderDiagnostics();
   }
 
   function renderQa() {
@@ -156,31 +405,78 @@ export function mountViewerApp(root, input, options = {}) {
     }
   }
 
+  function deckOptions() {
+    return {
+      ...options,
+      onFrame: () => {
+        if (!deck) return;
+        drawCurrentFrame();
+        syncControls();
+      },
+    };
+  }
+
   function load(nextInput) {
     const bundle = nextInput?.bundle ?? nextInput;
     let nextDeck;
+    let nextWhitebox;
+    let nextSlotState;
     try {
-      nextDeck = createDeck(bundle, {
-        ...options,
-        onFrame: () => {
-          if (!deck) return;
-          drawCurrentFrame();
-          syncControls();
-        },
-      });
+      nextDeck = createDeck(bundle, deckOptions());
+      nextWhitebox = buildWhiteboxCharacter(bundle);
+      nextSlotState = { source: bundle, derived: bundle, disabled: new Set() };
     } catch (error) {
       showError(error);
       throw error;
     }
     deck?.pause();
     deck = nextDeck;
+    whitebox = nextWhitebox;
+    slotState = nextSlotState;
     report = buildQaReport(deck.character);
+    compareSelect.value = 'off';
+    setCanvasSize(STAGE_SIZE, STAGE_SIZE);
     clearError();
     renderActions();
     renderQa();
+    syncSlotControls();
     drawCurrentFrame();
     syncControls();
     return deck;
+  }
+
+  function applySlotToggle(slot, enabled) {
+    if (!slotState) return;
+    let nextState;
+    let nextDeck;
+    let nextWhitebox;
+    try {
+      nextState = setSlotEnabled(slotState, slot, enabled);
+      nextDeck = createDeck(nextState.derived, deckOptions());
+      nextWhitebox = buildWhiteboxCharacter(nextState.derived);
+    } catch (error) {
+      syncSlotControls();
+      showError(error);
+      return;
+    }
+    const previousAction = deck?.state.selectedActionId;
+    deck?.pause();
+    slotState = nextState;
+    deck = nextDeck;
+    whitebox = nextWhitebox;
+    report = buildQaReport(deck.character);
+    try {
+      if (previousAction && deck.actionIds.includes(previousAction)) {
+        deck.selectAction(previousAction);
+      }
+      clearError();
+    } catch (error) {
+      showError(error);
+    }
+    renderQa();
+    drawCurrentFrame();
+    syncSlotControls();
+    syncControls();
   }
 
   playButton.addEventListener('click', () => {
@@ -224,6 +520,26 @@ export function mountViewerApp(root, input, options = {}) {
       showError(error);
     }
   });
+  compareSelect.addEventListener('change', () => {
+    if (!deck) return;
+    try {
+      clearError();
+      const size = compareSelect.value === 'off'
+        ? { width: STAGE_SIZE, height: STAGE_SIZE }
+        : comparisonCanvasSize(compareSelect.value);
+      setCanvasSize(size.width, size.height);
+      drawCurrentFrame();
+      syncControls();
+    } catch (error) {
+      showError(error);
+    }
+  });
+  for (const control of [gridControl.input, guideControl.input, overflowControl.input]) {
+    control.addEventListener('change', () => renderOverlays());
+  }
+  for (const entry of slotEntries) {
+    entry.input.addEventListener('change', () => applySlotToggle(entry.slot, entry.input.checked));
+  }
   cycleButton.addEventListener('click', () => {
     if (!deck || !report) return;
     try {
@@ -236,6 +552,7 @@ export function mountViewerApp(root, input, options = {}) {
     }
   });
 
+  setCanvasSize(STAGE_SIZE, STAGE_SIZE);
   syncControls();
   if (input) load(input);
   return {
@@ -243,5 +560,7 @@ export function mountViewerApp(root, input, options = {}) {
     load,
     getDeck: () => deck,
     getReport: () => report,
+    getSlotState: () => slotState,
+    getWhitebox: () => whitebox,
   };
 }
