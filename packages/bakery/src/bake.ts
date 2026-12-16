@@ -44,7 +44,7 @@ import {
 } from './spec.ts';
 import { JOINT_HIERARCHY, POSE_LIBRARY, posesFor } from './pose.ts';
 import { celShadeFrame } from './cel.ts';
-import { recordVoxProjectionProof, voxRepresentationKey } from './vox-3d.ts';
+import { voxRepresentationKey } from './vox-3d.ts';
 import type { Vox3DCell } from './vox-3d.ts';
 
 const SYMBOLS = ['a', 'b', 'c', 'd', 'e'] as const;
@@ -1035,7 +1035,7 @@ function buildWorldShapes(
   });
 }
 
-function headBoundsForFrame(
+export function headBoundsForFrame(
   bundle: CharacterBundle,
   action: string,
   frameIndex: number,
@@ -1047,9 +1047,8 @@ function headBoundsForFrame(
     | { variants?: Record<string, { anchor?: readonly [number, number]; grid: readonly string[] }> }
     | undefined;
   const variant = payload?.variants?.[`${action}.${String(frameIndex)}@${direction}`];
-  if (!variant || variant.grid.length === 0) return undefined;
   const rig2d = bundle.rig.extensions?.['pxs.rig2d'] as
-    | { defaultProjection?: { cellWidth: number; groundY: number; pixelsPerUnit: number } }
+    | { defaultProjection?: { cellWidth: number; cellHeight?: number; groundY: number; pixelsPerUnit: number } }
     | undefined;
   const projection = rig2d?.defaultProjection;
   if (!projection) return undefined;
@@ -1057,13 +1056,20 @@ function headBoundsForFrame(
   const pivot = bundle.rig.sockets[socketName]?.pivot ?? [0, 0, 0];
   const pivotPx = Math.floor(projection.cellWidth / 2) + Math.round(pivot[0] * projection.pixelsPerUnit);
   const pivotPy = projection.groundY - Math.round(pivot[1] * projection.pixelsPerUnit);
+  const margin = Math.round(projection.cellWidth * 0.2);
+  if (!variant || variant.grid.length === 0) {
+    return {
+      x0: Math.max(0, pivotPx - margin),
+      y0: Math.max(0, pivotPy - margin),
+      x1: Math.min(projection.cellWidth, pivotPx + margin),
+      y1: Math.min(projection.cellHeight ?? projection.cellWidth, pivotPy + margin),
+    };
+  }
   const anchor = variant.anchor ?? [0, 0];
   const x0 = pivotPx - anchor[0];
   const y0 = pivotPy - anchor[1];
-  // The head slot's own grid is a tight crop of visible head pixels; the
-  // helmet and hair share that region, so widen by the tier-scaled margin the
-  // §3.4.2 head bounding box expects around the head part.
-  const margin = Math.round(projection.cellWidth * 0.2);
+  // The head slot's own grid is a tight crop of visible head pixels; widen it
+  // by the tier-scaled margin the §3.4.2 head bounding box expects.
   return {
     x0: Math.max(0, x0 - margin),
     y0: Math.max(0, y0 - margin),
@@ -1100,7 +1106,44 @@ function voxelsOf(entry: PartProjection, slot: string, tier: number): Vox3DCell[
   return voxels;
 }
 
-export function bakeCharacter(spec: BakeRigSpec): BakeResult {
+function enforceCraftGate(
+  audit: BundleCraftAudit,
+  actionPoses: ReadonlyMap<BakeActionId, readonly BakePose[]>,
+): BundleCraftAudit {
+  const actions: Record<string, BundleCraftAudit['actions'][string]> = {};
+  let passed = true;
+  for (const [action, actionAudit] of Object.entries(audit.actions)) {
+    const poses = actionPoses.get(action as BakeActionId);
+    const deltas = actionAudit.sequence.deltas;
+    const expectedDuplicate = deltas.map((delta, index) => delta === 0
+      && poses !== undefined
+      && canonicalStringify(poses[index] ?? {}) === canonicalStringify(poses[index + 1] ?? {}));
+    const nonStaticFrameDelta = actionAudit.sequence.frameCount < 2
+      ? null
+      : deltas.every((delta, index) => delta > 0 || expectedDuplicate[index]);
+    const sequenceGate = actionAudit.sequence.frameCount < 2
+      ? 'skipped'
+      : nonStaticFrameDelta ? 'pass' : 'fail';
+    const sequenceFailures = sequenceGate === 'fail'
+      ? [{
+        code: 'CRAFT_STATIC_FRAMES' as const, gate: 'nonStaticFrameDelta' as const, frameIndex: null,
+        metric: 'nonStaticFrameDelta', value: false, threshold: true, operator: '==' as const,
+        message: 'nonStaticFrameDelta is false for a pose transition that should visibly move',
+      }]
+      : [];
+    const actionPassed = sequenceGate !== 'fail';
+    if (!actionPassed) passed = false;
+    actions[action] = {
+      ...actionAudit,
+      passed: actionPassed,
+      failures: sequenceFailures,
+      sequence: { ...actionAudit.sequence, nonStaticFrameDelta, gate: sequenceGate },
+    };
+  }
+  return { schema: audit.schema, passed, actions };
+}
+
+export function bakeCharacter(spec: BakeRigSpec, options: { craft?: boolean } = {}): BakeResult {
   const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const validated = validateBakeSpec(spec);
   const tier = validated.tier;
@@ -1284,7 +1327,7 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
 
   const partProjection = (slotIndex: number, pose: Readonly<Record<BakeJoint, BakeJointTransform>>, direction: DirectionId): PartProjection => {
     const partId = validated.equipment[slots[slotIndex] as string] as string;
-    const key = `${partId} ${slotKeysOf(pose)[slotIndex] as string} ${direction}`;
+    const key = `${partId}\u0000${slotKeysOf(pose)[slotIndex] as string}\u0000${direction}`;
     const cached = partCache.get(key);
     if (cached) return cached;
     const computed = rasterizeSlot(slotIndex, wsFor(direction, pose), direction === 'e');
@@ -1635,9 +1678,8 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
 
   const hash = sha256Hex(canonicalStringify(bundle));
 
-  // §3.5 gates the native-density minimum on the canonical under-drawing pose.
-  // Non-canonical action frames are reported by the integration harness; the
-  // remaining roll/frame gaps are recorded in the Task 2 report.
+  // §3.5 gates the native-density minimum on the canonical under-drawing pose;
+  // remaining per-frame detail gaps are recorded in the QC fix report.
   const detail: DetailDensityReport[] = [];
   const canonicalGroups = craftFramesFromBundle(bundle, { actions: [baseAction], facing: 'e' });
   const canonicalFrame = canonicalGroups[0]?.frames[0] as CraftFrame | undefined;
@@ -1656,13 +1698,15 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
 
   let craft: BundleCraftAudit;
   try {
-    craft = auditBundleCraft(bundle);
+    craft = enforceCraftGate(auditBundleCraft(bundle), actionPoses);
   } catch (error) {
     if (error instanceof BakeryError) throw error;
     throw new BakeryError('BAKE_CRAFT_FAILED', 'craft compilation failed', error);
   }
-  // Structural under-drawings are a drafting base, not finished hero sprites: the
-  // craft audit is reported as-is (repeated rest poses legitimately have zero frame delta).
+
+  if (options.craft !== false && !craft.passed) {
+    throw new BakeryError('BAKE_CRAFT_FAILED', 'baked bundle failed craft audit', { audit: craft });
+  }
 
   const cel: CelReport[] = [];
   for (const action of validated.actions) {
@@ -1684,22 +1728,9 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
     cel,
     craft,
   };
-  const rawMasks = new Map<string, Uint8Array>();
-  for (const action of validated.actions) {
-    const count = actionFrameCounts.get(action) as number;
-    for (let frameIndex = 0; frameIndex < count; frameIndex += 1) {
-      for (const direction of admitted) {
-        const source = sourceDirection(direction);
-        const frame = frameProjection.get(`${action}.${frameIndex}@${source}`);
-        if (frame) rawMasks.set(`${action}.${frameIndex}@${source}`, frame.rawMask);
-      }
-    }
-  }
-  recordVoxProjectionProof(result, tier, rawMasks);
-
   return result;
 }
 
-export function bakeToBundle(spec: BakeRigSpec): CharacterBundle {
-  return bakeCharacter(spec).bundle;
+export function bakeToBundle(spec: BakeRigSpec, options: { craft?: boolean } = {}): CharacterBundle {
+  return bakeCharacter(spec, options).bundle;
 }

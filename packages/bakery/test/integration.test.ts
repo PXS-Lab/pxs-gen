@@ -20,6 +20,7 @@ import {
   assertVoxProjectionCorrespondence,
   bakeCharacter,
   bakeToBundle,
+  headBoundsForFrame,
   validateBakeSpec,
   type BakeActionId,
   type BakeResult,
@@ -155,36 +156,73 @@ test('palette/equipment swaps preserve anchors and strict simulation', () => {
 });
 
 test('every tier meets detail minimums and resists naive upscale detection', () => {
-  assert.deepEqual(TIER_DETAIL[128], {
-    boundaryTurns: 60, headShadePairs: 10, foldSegments: 3, hardwareBlobs: 3, stairRunLengths: 2, maxUniformBlockRatioVs48: null,
-  });
-  assert.ok(TIER_DETAIL[128].boundaryTurns >= Math.floor(TIER_DETAIL[48].boundaryTurns * 2.5));
-  assert.ok(TIER_DETAIL[256].boundaryTurns >= TIER_DETAIL[48].boundaryTurns * 5);
-  assert.ok(TIER_DETAIL[256].headShadePairs >= TIER_DETAIL[48].headShadePairs * 4);
-
-  const frames = new Map<number, CraftFrame>();
-  for (const tier of [48, 72, 128, 256] as const) {
-    const result = tier <= 72
-      ? baked(tier, '8dir', tier === 48 ? ['idle', 'walk', 'attack'] : [...BAKE_ACTIONS])
-      : baked(tier, '4dir', ['idle']);
+  const frames = new Map<string, CraftFrame>();
+  const sums = new Map<string, { boundaryTurns: number; headShadePairs: number; foldSegments: number; hardwareBlobs: number; frames: number }>();
+  const measure = (tier: BakeRigSpec['tier'], facing: BakeRigSpec['facing'], actions: readonly BakeActionId[], directions: readonly DirectionId[]) => {
+    const result = baked(tier, facing, actions);
+    const dirs = facing === '8dir' ? ['e', 'ne', 'n', 's', 'se', 'w', 'sw', 'nw'] as const : ['e', 'n', 's', 'w'] as const;
     for (const report of result.cel) assert.ok(report.tier === tier && report.specklePct <= 1, `speckle ${report.specklePct}`);
+    const totals = { boundaryTurns: 0, headShadePairs: 0, foldSegments: 0, hardwareBlobs: 0, frames: 0 };
+    for (const direction of dirs) {
+      assert.ok(directions.includes(direction as (typeof directions)[number]));
+      const groups = craftFramesFromBundle(result.bundle, { actions, facing: direction });
+      const byAction = new Map(groups.map((group) => [group.actionId, group.frames]));
+      for (const action of actions) {
+        const actionFrames = byAction.get(action) ?? [];
+        for (let frameIndex = 0; frameIndex < actionFrames.length; frameIndex += 1) {
+          const frame = actionFrames[frameIndex] as CraftFrame;
+          frames.set(`${tier}:${action}.${String(frameIndex)}@${direction}`, frame);
+          for (const k of [2, 3, 4]) assert.equal(detectNaiveUpscale(frame, null, k), false, `tier ${tier} ${action}.${frameIndex}@${direction} looks like ${k}x upscale`);
+          const source = direction === 'w' ? 'e' : direction === 'sw' ? 'se' : direction === 'nw' ? 'ne' : direction;
+          const report = measureDetailDensity(frame, tier, { headBounds: headBoundsForFrame(result.bundle, action, frameIndex, source) });
+          assert.equal(report.tier, tier);
+          totals.boundaryTurns += report.boundaryTurns;
+          totals.headShadePairs += report.headShadePairs;
+          totals.foldSegments += report.foldSegments;
+          totals.hardwareBlobs += report.hardwareBlobs;
+          totals.frames += 1;
+        }
+      }
+    }
+    sums.set(`${tier}:${facing}`, totals);
     const compiled = craftFramesFromBundle(result.bundle, { actions: ['idle'], facing: 'e' });
-    const frame = compiled[0]?.frames[0];
-    assert.ok(frame, `tier ${tier} canonical frame`);
-    frames.set(tier, frame);
-    const report = measureDetailDensity(frame, tier);
-    assert.equal(report.tier, tier);
-    assert.equal(report.meetsTierDetail, true, `tier ${tier} detail ${JSON.stringify(report)}`);
-    for (const k of [2, 3, 4]) {
-      assert.equal(detectNaiveUpscale(frame, null, k), false, `tier ${tier} looks like ${k}x upscale`);
+    const canonical = compiled[0]?.frames[0];
+    assert.ok(canonical, `tier ${tier} canonical frame`);
+    const canonicalReport = measureDetailDensity(canonical, tier);
+    assert.equal(canonicalReport.meetsTierDetail, true, `tier ${tier} detail ${JSON.stringify(canonicalReport)}`);
+  };
+  measure(48, '8dir', ['idle', 'walk', 'attack'], ['e', 'ne', 'n', 's', 'se', 'w', 'sw', 'nw']);
+  measure(128, '8dir', [...BAKE_ACTIONS], ['e', 'ne', 'n', 's', 'se', 'w', 'sw', 'nw']);
+  measure(48, '4dir', ['idle', 'attack'], ['e', 'n', 's', 'w']);
+  measure(256, '4dir', ['idle', 'attack'], ['e', 'n', 's', 'w']);
+  const s48 = sums.get('48:8dir');
+  const s128 = sums.get('128:8dir');
+  const s48small = sums.get('48:4dir');
+  const s256 = sums.get('256:4dir');
+  assert.ok(s48 && s128 && s48small && s256);
+  // Measured totals (not TIER_DETAIL constants): 128 (all actions, 8dir) vs 48 (allowed actions, 8dir)
+  assert.ok(s128.boundaryTurns >= s48.boundaryTurns * 2.5, `128 boundaryTurns ${s128.boundaryTurns} vs 48 ${s48.boundaryTurns}`);
+  assert.ok(s128.headShadePairs >= s48.headShadePairs * 2.5, `128 headShadePairs ${s128.headShadePairs} vs 48 ${s48.headShadePairs}`);
+  assert.ok(s128.foldSegments >= s48.foldSegments * 3, `128 foldSegments ${s128.foldSegments} vs 48 ${s48.foldSegments}`);
+  assert.ok(s128.hardwareBlobs >= s48.hardwareBlobs * 3, `128 hardwareBlobs ${s128.hardwareBlobs} vs 48 ${s48.hardwareBlobs}`);
+  // Measured totals: 256 vs 48 on the same 4dir idle/attack subset
+  assert.ok(s256.boundaryTurns >= s48small.boundaryTurns * 2.5, `256 boundaryTurns ${s256.boundaryTurns} vs 48 ${s48small.boundaryTurns}`);
+  assert.ok(s256.headShadePairs >= s48small.headShadePairs * 2.5, `256 headShadePairs ${s256.headShadePairs} vs 48 ${s48small.headShadePairs}`);
+  assert.ok(s256.foldSegments >= s48small.foldSegments * 3, `256 foldSegments ${s256.foldSegments} vs 48 ${s48small.foldSegments}`);
+  assert.ok(s256.hardwareBlobs >= s48small.hardwareBlobs * 3, `256 hardwareBlobs ${s256.hardwareBlobs} vs 48 ${s48small.hardwareBlobs}`);
+  for (const action of ['idle', 'attack'] as const) {
+    for (const direction of ['e', 'n', 's', 'w'] as const) {
+      for (let i = 0; i < 6; i += 1) {
+        const high = frames.get(`256:${action}.${i}@${direction}`);
+        const low = frames.get(`128:${action}.${i}@${direction}`);
+        if (!high || !low) continue;
+        assert.equal(detectNaiveUpscale(high, low, 2), false, `256 reproduces 128 exactly for ${action}.${i}@${direction}`);
+        const upscaled = upscaleFrame(low, 2);
+        assert.equal(detectNaiveUpscale(upscaled, low, 2), true, '2x upscale falsifier must trip with low frame');
+        assert.equal(detectNaiveUpscale(upscaled, null, 2), true, '2x upscale falsifier must trip standalone');
+      }
     }
   }
-  const low128 = frames.get(128);
-  const high256 = frames.get(256);
-  assert.ok(low128 && high256);
-  assert.equal(detectNaiveUpscale(high256, low128, 2), false);
-  assert.equal(detectNaiveUpscale(upscaleFrame(low128, 2), low128, 2), true);
-  assert.equal(detectNaiveUpscale(upscaleFrame(low128, 2), null, 2), true);
   assert.equal(TIER_PROJECTION[48].cellWidth, 48);
 });
 

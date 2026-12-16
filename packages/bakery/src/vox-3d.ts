@@ -100,44 +100,65 @@ function frameVoxels(bundle: CharacterBundle, action: string, frameIndex: number
   return { tier, cells };
 }
 
-interface VoxProjectionProof {
-  readonly tier: number;
-  readonly masks: ReadonlyMap<string, Uint8Array>;
-}
-
-const proofs = new WeakMap<BakeResult, VoxProjectionProof>();
-
-/** Registers the baker's raw visible-cell masks (pre-normalisation) for one result. */
-export function recordVoxProjectionProof(result: BakeResult, tier: number, masks: ReadonlyMap<string, Uint8Array>): void {
-  proofs.set(result, { tier, masks });
+function visibleMaskFromBundle(
+  bundle: CharacterBundle,
+  action: string,
+  frameIndex: number,
+  direction: DirectionId,
+  tier: number,
+): Uint8Array {
+  const projection = TIER_PROJECTION[tier as 48 | 72 | 128 | 256];
+  const width = projection?.cellWidth ?? tier;
+  const height = projection?.cellHeight ?? tier;
+  const half = Math.floor(width / 2);
+  const mask = new Uint8Array(width * height);
+  for (const part of Object.values(bundle.parts)) {
+    const payload = part.representations?.['pxs-2d'] as {
+      variants?: Record<string, { anchor?: readonly [number, number]; grid: readonly string[] }>;
+    } | undefined;
+    const variant = payload?.variants?.[`${action}.${String(frameIndex)}@${direction}`];
+    if (!variant || variant.grid.length === 0) continue;
+    const socketName = bundle.rig.slots[part.slot]?.socket ?? part.slot;
+    const pivot = bundle.rig.sockets[socketName]?.pivot ?? [0, 0, 0];
+    const anchor = variant.anchor ?? [0, 0];
+    const startX = half + Math.round(pivot[0] * (projection?.pixelsPerUnit ?? tier)) - anchor[0];
+    const startY = (projection?.groundY ?? height) - Math.round(pivot[1] * (projection?.pixelsPerUnit ?? tier)) - anchor[1];
+    for (let y = 0; y < variant.grid.length; y += 1) {
+      const row = variant.grid[y] as string;
+      const py = startY + y;
+      if (py < 0 || py >= height) continue;
+      for (let x = 0; x < row.length; x += 1) {
+        const ch = row[x];
+        if (ch === '.' || ch === ' ') continue;
+        const px = startX + x;
+        if (px < 0 || px >= width) continue;
+        mask[py * width + px] = 1;
+      }
+    }
+  }
+  return mask;
 }
 
 /**
- * 2D/3D correspondence proof (§3.5.4): for every admitted direction and action
- * frame, the projected `vox-3d` cells of that frame equal the raw visible
- * material cells the 2D baker produced before craft normalisation. Mirrored
- * facings reuse their unique render exactly as the 2D compiler does.
+ * 2D/3D correspondence proof (§3.5.4), derived only from the serialized bundle
+ * so it holds for fresh and JSON-reloaded results: for every unique render
+ * direction (w/sw/nw are the facing mirrors of e/se/ne) and action frame, the
+ * projected vox-3d cells are compared with the 2D bundle grids. Mirrored
+ * facings reuse their source render exactly as the 2D compiler does.
  */
 export function assertVoxProjectionCorrespondence(result: BakeResult): void {
-  const proof = proofs.get(result);
-  if (!proof) {
-    throw new BakeryError('BAKE_CRAFT_FAILED', 'no baked vox-3d projection proof is registered for this result');
-  }
   const bundle = result.bundle;
-  const tierProjection = TIER_PROJECTION[proof.tier as 48 | 72 | 128 | 256];
-  const width = tierProjection?.cellWidth ?? proof.tier;
-  const height = tierProjection?.cellHeight ?? proof.tier;
+  const admitted = admittedDirections(bundle);
+  const directions = admitted.filter((direction) => mirrorOf(direction, bundle) === undefined);
   const cellsCache = new Map<string, { tier: number; cells: Vox3DCell[] }>();
   const projectionCache = new Map<string, Map<number, ProjectionCell>>();
-  for (const direction of admittedDirections(bundle)) {
-    const renderDirection = mirrorOf(direction, bundle) ?? direction;
+  for (const direction of directions) {
+    const projection0 = TIER_PROJECTION[48];
+    const baseWidth = projection0.cellWidth;
+    const baseHeight = projection0.cellHeight;
     for (const action of Object.keys(bundle.actions)) {
-      const frames = bundle.clips[`${action}.${renderDirection}`]?.frames ?? [];
+      const frames = bundle.clips[`${action}.${direction}`]?.frames ?? [];
       for (let frameIndex = 0; frameIndex < frames.length; frameIndex += 1) {
-        const mask = proof.masks.get(`${action}.${String(frameIndex)}@${renderDirection}`);
-        if (!mask) {
-          throw new BakeryError('BAKE_CRAFT_FAILED', `vox-3d projection proof is missing for ${action}.${String(frameIndex)}@${direction}`);
-        }
         const frameKey = `${action}.${String(frameIndex)}`;
         let frameCells = cellsCache.get(frameKey);
         if (!frameCells) {
@@ -146,21 +167,23 @@ export function assertVoxProjectionCorrespondence(result: BakeResult): void {
         }
         const { tier, cells } = frameCells;
         if (tier === 0 || cells.length === 0) {
-          throw new BakeryError('BAKE_CRAFT_FAILED', `vox-3d is missing for ${action}.${String(frameIndex)}`);
+          throw new BakeryError('BAKE_CRAFT_FAILED', `vox-3d is missing for ${frameKey}`);
         }
-        const projectionKey = `${frameKey}@${renderDirection}`;
+        const projectionKey = `${frameKey}@${direction}`;
         let projected = projectionCache.get(projectionKey);
         if (!projected) {
-          projected = projectVoxels(cells, renderDirection, tier);
+          projected = projectVoxels(cells, direction, tier);
           projectionCache.set(projectionKey, projected);
         }
+        const width = TIER_PROJECTION[tier as 48 | 72 | 128 | 256]?.cellWidth ?? baseWidth;
+        const height = TIER_PROJECTION[tier as 48 | 72 | 128 | 256]?.cellHeight ?? baseHeight;
         const projectedPixels = new Set<number>();
         for (const cell of projected.values()) projectedPixels.add(cell.y * width + cell.x);
+        const mask = visibleMaskFromBundle(bundle, action, frameIndex, direction, tier);
         const visiblePixels = new Set<number>();
         for (let index = 0; index < mask.length; index += 1) if (mask[index] === 1) visiblePixels.add(index);
-        // A rotated canonical voxel lattice is quantised onto the same pixel
-        // grid as the re-rasterised shapes; allow the resulting 1-px silhouette
-        // fringe but refuse any larger disagreement.
+        // Kept tolerance: normalized 2D grids drop tier<=72 spurs / fill L-corners
+        // and 45-degree rotated canonical voxels quantise with a 1-px fringe.
         const fringe = (from: ReadonlySet<number>, to: ReadonlySet<number>): number[] => {
           const unmatched: number[] = [];
           for (const pixel of from) {

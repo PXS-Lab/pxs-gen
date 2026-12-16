@@ -341,17 +341,16 @@ export async function runWorkspaceCommand(command: string, args: readonly string
   if (command === 'bake-character') {
     const raw = await readJson(required(values, '--spec'), 'rig spec');
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-      throw new CliError('INPUT_INVALID', 'rig spec must contain an object');
+      throw new BakeryError('BAKE_INPUT_INVALID', 'rig spec must contain an object');
     }
     const facing = values.get('--facing');
     if (facing !== undefined && facing !== '4dir' && facing !== '8dir') {
-      throw new CliError('INPUT_INVALID', '--facing must be 4dir or 8dir');
+      throw new BakeryError('BAKE_INPUT_INVALID', '--facing must be 4dir or 8dir');
     }
     const specInput = { ...(raw as Record<string, unknown>), ...(facing === undefined ? {} : { facing }) };
     const spec = validateBakeSpec(specInput);
-    const baked = bakeCharacter(spec);
+    const baked = bakeCharacter(spec, { craft: !booleans.has('--no-craft') });
     const workspace = await CharacterWorkspace.create(required(values, '--out'), bakeWorkspaceFiles(baked, spec));
-    void booleans;
     return {
       result: {
         revision: workspace.revision,

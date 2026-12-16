@@ -10,15 +10,13 @@ const ENTRY = resolve(REPO_ROOT, 'packages/bakery/src/index.ts');
 
 const PROBE = `
 import { readFileSync } from 'node:fs';
-import { performance } from 'node:perf_hooks';
 const { BAKE_ACTIONS, bakeCharacter } = await import(${JSON.stringify(ENTRY)});
 const fixture = JSON.parse(readFileSync(${JSON.stringify(FIXTURE)}, 'utf8'));
 const spec = { ...fixture, tier: 128, facing: '8dir', actions: [...BAKE_ACTIONS] };
 const timings = [];
 for (let run = 0; run < 3; run += 1) {
-  const started = performance.now();
   const result = bakeCharacter(spec);
-  timings.push(Math.min(result.timingMs, performance.now() - started));
+  timings.push(result.timingMs);
 }
 console.log(JSON.stringify({ timings }));
 `;

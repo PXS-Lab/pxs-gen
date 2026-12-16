@@ -219,13 +219,11 @@ async function bakeCharacterTool(args: Record<string, unknown>, workspacePath: s
   const rawSpec = record(args.spec, 'spec');
   const facing = args.facing === undefined ? undefined : text(args, 'facing');
   if (facing !== undefined && facing !== '4dir' && facing !== '8dir') {
-    throw new ToolError('INPUT_INVALID', 'facing must be 4dir or 8dir');
+    throw new ToolError('BAKE_INPUT_INVALID', 'facing must be 4dir or 8dir');
   }
-  // `craft` is accepted for parity with the CLI; the structural bake always
-  // reports its craft audit and enforces the cel/detail gates.
-  optionalBoolean(args, 'craft');
+  const craft = optionalBoolean(args, 'craft') ?? true;
   const spec = validateBakeSpec({ ...rawSpec, ...(facing === undefined ? {} : { facing }) });
-  const baked = bakeCharacter(spec);
+  const baked = bakeCharacter(spec, { craft });
   const workspace = await CharacterWorkspace.create(workspacePath, bakeWorkspaceFiles(baked, spec));
   return {
     revision: workspace.revision,

@@ -21,7 +21,7 @@ export type {
   FaceDetailMinimum,
 } from './spec.ts';
 export { JOINT_HIERARCHY, POSE_LIBRARY, posesFor } from './pose.ts';
-export { bakeCharacter, bakeToBundle } from './bake.ts';
+export { bakeCharacter, bakeToBundle, headBoundsForFrame } from './bake.ts';
 export {
   assertVoxProjectionCorrespondence,
   bakeWorkspaceFiles,

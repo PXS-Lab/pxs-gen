@@ -302,6 +302,19 @@ test('attack rest, windup and strike silhouettes differ', () => {
   assert.ok(silhouetteDistance(windup, strike) > 0, 'windup and strike silhouettes must differ');
 });
 
+test('slash rest, windup and strike silhouettes differ', () => {
+  const result = cachedBake(72, '8dir');
+  const compiled = compilePixelCharacter(result.bundle, { facing: 'e' });
+  const frames = compiled.frames.slash;
+  assert.ok(frames.length >= 5);
+  const rest = opaqueMask(frames[0].rgba, frames[0].width);
+  const windup = opaqueMask(frames[1].rgba, frames[1].width);
+  const strike = opaqueMask(frames[2].rgba, frames[2].width);
+  assert.ok(silhouetteDistance(rest, windup) > 0, 'rest and windup silhouettes must differ');
+  assert.ok(silhouetteDistance(rest, strike) > 0, 'rest and strike silhouettes must differ');
+  assert.ok(silhouetteDistance(windup, strike) > 0, 'windup and strike silhouettes must differ');
+});
+
 test('every tier bakes natively sized, meets tier detail, resists upscale detection and is deterministic', () => {
   for (const tier of [48, 72, 128, 256] as const) {
     const result = tier === 72 ? cachedBake(72, '8dir') : cachedBake(tier, '4dir', tier === 48 ? ['idle', 'attack'] : ['idle']);
