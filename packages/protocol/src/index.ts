@@ -6,3 +6,4 @@ export * from './capabilities.ts';
 export * from './routing.ts';
 export * from './hash.ts';
 export * from './timeline.ts';
+export * from './v2/index.ts';

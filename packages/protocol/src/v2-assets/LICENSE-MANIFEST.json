@@ -1,0 +1,17 @@
+{
+  "schema": "pxs-gen/license-manifest/1",
+  "files": {
+    "humanoid-64.json": {
+      "sourceKind": "original",
+      "author": "PXS Lab contributors",
+      "license": "MIT",
+      "sha256": "b8168283465da204a77a10bc8b9d937aa880abe0368a6fbe2517055131292264"
+    },
+    "action-lib.json": {
+      "sourceKind": "original",
+      "author": "PXS Lab contributors",
+      "license": "MIT",
+      "sha256": "e2ffef095f11330d7a439043b8e0c52919d19f4ab132613a3669a8d4ab4f875e"
+    }
+  }
+}
