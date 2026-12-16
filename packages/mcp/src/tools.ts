@@ -287,7 +287,7 @@ export async function callTool(name: string, rawArguments: unknown): Promise<unk
       });
     case 'pxs_patch_clip': {
       const op = record(args.op, 'op');
-      if (typeof op.op !== 'string' || !['insert_frame', 'delete_frame', 'reorder_frame', 'set_duration'].includes(op.op)) {
+      if (typeof op.op !== 'string' || !['insert_frame', 'delete_frame', 'reorder_frame', 'set_duration', 'replace_frames'].includes(op.op)) {
         throw new ToolError('INPUT_INVALID', 'clip operation must have a supported op');
       }
       return workspace.patchClip(text(args, 'clipId'), op as unknown as ClipFrameOp, mutationOptions(args));

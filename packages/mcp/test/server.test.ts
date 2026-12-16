@@ -337,6 +337,21 @@ test('pxs_compose_motion composes slash VFX/events like CLI and refuses invalid 
   assert.deepEqual(bundle.actions.slash.events?.map((event) => event.id), ['hitstop-slash', 'shake-slash']);
 });
 
+test('pxs_patch_clip accepts replace_frames like the CLI', async (t) => {
+  const root = await makeWorkspace(t);
+  const cliRoot = await makeWorkspace(t);
+  const frames = [{ durationMs: 150, sockets: {} }, { durationMs: 80, sockets: {} }, { durationMs: 100, sockets: {} }];
+  const opPath = join(root, 'clip.json');
+  writeJson(opPath, { op: 'replace_frames', frames });
+  const mcp = await toolResult('pxs_patch_clip', { workspace: root, clipId: 'idle', op: { op: 'replace_frames', frames } }) as {
+    revision: number; result: { frames: Array<{ durationMs: number }> };
+  };
+  const cli = cliResult(['patch-clip', '--workspace', cliRoot, '--clip', 'idle', '--op', opPath]);
+  assert.deepEqual(mcp, cli);
+  assert.equal(mcp.revision, 2);
+  assert.deepEqual(mcp.result.frames.map((frame) => frame.durationMs), [150, 80, 100]);
+});
+
 test('pxs_patch_clip rejects unknown ops without changing the revision', async (t) => {
   const root = await makeWorkspace(t);
   const before = (await CharacterWorkspace.open(root)).readBundle();
