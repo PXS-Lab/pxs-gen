@@ -37,24 +37,15 @@ Multi-resolution characters authored across `48×48`, `72×72`, `128×128`, and 
   <img src="./docs/assets/showcase-tiers.png" alt="Multi-resolution character gallery across 48x48, 72x72, 128x128, and 256x256 tiers" width="100%" />
 </p>
 
-| Ember Knight (`48×48`) | Moss Ranger (`72×72`) | Ember Knight (`128×128`) | Lantern Warden (`256×256`) |
+| Ember Knight (`48×48`) | Moss Ranger (`72×72`) | Astral Mage (`128×128`) | Lantern Warden (`256×256`) |
 | :---: | :---: | :---: | :---: |
-| <img src="./docs/assets/showcase-ember-knight-48.png" alt="Ember Knight 48x48" width="180" /> | <img src="./docs/assets/showcase-moss-ranger-72.png" alt="Moss Ranger 72x72" width="180" /> | <img src="./docs/assets/showcase-ember-knight-128.png" alt="Ember Knight 128x128" width="180" /> | <img src="./docs/assets/showcase-lantern-warden-256.png" alt="Lantern Warden 256x256" width="180" /> |
+| <img src="./docs/assets/showcase-ember-knight-48.png" alt="Ember Knight 48x48" width="180" /> | <img src="./docs/assets/showcase-moss-ranger-72.png" alt="Moss Ranger 72x72" width="180" /> | <img src="./docs/assets/showcase-astral-mage-128.png" alt="Astral Mage 128x128" width="180" /> | <img src="./docs/assets/showcase-lantern-warden-256.png" alt="Lantern Warden 256x256" width="180" /> |
 
 Adaptive concept-art import scales a single illustration across all four canvas tiers while preserving crisp silhouettes and semantic color slots:
 
 <p align="center">
   <img src="./docs/assets/showcase-concept-import.png" alt="Adaptive concept-art import across 48, 72, 128, and 256 pixel tiers" width="100%" />
 </p>
-
-<details>
-<summary>Inspect multi-direction procedural rig and action sheet</summary>
-
-<p align="center">
-  <img src="./docs/assets/showcase-bakery-rig.png" alt="Multi-direction procedural rig and action contact sheet" width="100%" />
-</p>
-
-</details>
 
 ---
 
