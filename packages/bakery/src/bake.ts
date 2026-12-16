@@ -25,7 +25,7 @@ import {
   measureDetailDensity,
   normalizePixelCraft,
 } from '@pxs-gen/craft';
-import type { BundleCraftAudit, CraftActionFrames, CraftTier, DetailDensityReport } from '@pxs-gen/craft';
+import type { BundleCraftAudit, CraftFrame, CraftTier, DetailDensityReport } from '@pxs-gen/craft';
 
 import {
   BAKE_JOINT_IDS,
@@ -36,13 +36,16 @@ import {
   type BakeActionId,
   type BakeJoint,
   type BakeJointTransform,
+  type BakePose,
   type BakeRigSpec,
   type BakeResult,
   type BakeShape,
   type CelReport,
 } from './spec.ts';
-import { JOINT_HIERARCHY, posesFor } from './pose.ts';
+import { JOINT_HIERARCHY, POSE_LIBRARY, posesFor } from './pose.ts';
 import { celShadeFrame } from './cel.ts';
+import { recordVoxProjectionProof, voxRepresentationKey } from './vox-3d.ts';
+import type { Vox3DCell } from './vox-3d.ts';
 
 const SYMBOLS = ['a', 'b', 'c', 'd', 'e'] as const;
 const SYMBOL_BY_SHADE: readonly string[] = ['.', 'a', 'b', 'c', 'd', 'e'];
@@ -847,6 +850,7 @@ interface SlotGridData {
 interface FrameProjection {
   slots: Map<string, SlotGridData | null>;
   cel: CelReport;
+  rawMask: Uint8Array;
 }
 
 interface WorldShape {
@@ -884,14 +888,7 @@ function buildBaseGrid(tier: number, data: SlotGridData | null, pivotPx: number,
 }
 
 function sha256Hex(text: string): string {
-  const bytes: number[] = [];
-  for (const char of text) {
-    const code = char.codePointAt(0) as number;
-    if (code < 0x80) bytes.push(code);
-    else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
-    else if (code < 0x10000) bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-    else bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-  }
+  const bytes = new TextEncoder().encode(text);
   const length = bytes.length;
   const bitLength = length * 8;
   const padded = new Uint8Array((((length + 9) + 63) >> 6) << 6);
@@ -963,6 +960,145 @@ function sha256Hex(text: string): string {
 function actionName(action: BakeActionId): string {
   return action.charAt(0).toUpperCase() + action.slice(1);
 }
+interface SlotShapeEntry {
+  readonly shape: PreparedShape;
+  readonly order: number;
+}
+
+interface PartProjection {
+  readonly pixels: number[];
+  readonly zs: number[];
+  readonly cells: number[];
+  readonly shapeOrders: number[];
+  solidCells?: number[];
+  voxels?: Vox3DCell[];
+}
+
+function jointChain(joint: BakeJoint): BakeJoint[] {
+  const chain: BakeJoint[] = [];
+  let current: BakeJoint = joint;
+  for (;;) {
+    chain.push(current);
+    if (current === 'root') break;
+    current = JOINT_HIERARCHY[current];
+  }
+  return chain;
+}
+
+function slotJointsOf(entries: readonly SlotShapeEntry[]): BakeJoint[] {
+  const used = new Set<BakeJoint>();
+  for (const entry of entries) for (const joint of jointChain(entry.shape.joint)) used.add(joint);
+  return BAKE_JOINT_IDS.filter((joint) => used.has(joint));
+}
+
+function buildWorldShapes(
+  shapes: readonly PreparedShape[],
+  jointWorld: ReadonlyMap<BakeJoint, Affine>,
+  facingR: Mat3,
+): WorldShape[] {
+  return shapes.map((shape) => {
+    const world = jointWorld.get(shape.joint) as Affine;
+    const wr = mulMat(facingR, world.r);
+    const wt: Vec3 = [
+      facingR[0] * world.t[0] + facingR[1] * world.t[1] + facingR[2] * world.t[2],
+      facingR[3] * world.t[0] + facingR[4] * world.t[1] + facingR[5] * world.t[2],
+      facingR[6] * world.t[0] + facingR[7] * world.t[1] + facingR[8] * world.t[2],
+    ];
+    const invR = transposeMat(wr);
+    const invT: Vec3 = [
+      -(invR[0] * wt[0] + invR[1] * wt[1] + invR[2] * wt[2]),
+      -(invR[3] * wt[0] + invR[4] * wt[1] + invR[5] * wt[2]),
+      -(invR[6] * wt[0] + invR[7] * wt[1] + invR[8] * wt[2]),
+    ];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const lx of [shape.cx + shape.minX, shape.cx + shape.maxX]) {
+      for (const ly of [shape.cy + shape.minY, shape.cy + shape.maxY]) {
+        for (const lz of [shape.cz + shape.minZ, shape.cz + shape.maxZ]) {
+          const wx = wr[0] * lx + wr[1] * ly + wr[2] * lz + wt[0];
+          const wy = wr[3] * lx + wr[4] * ly + wr[5] * lz + wt[1];
+          const wz = wr[6] * lx + wr[7] * ly + wr[8] * lz + wt[2];
+          if (wx < minX) minX = wx;
+          if (wx > maxX) maxX = wx;
+          if (wy < minY) minY = wy;
+          if (wy > maxY) maxY = wy;
+          if (wz < minZ) minZ = wz;
+          if (wz > maxZ) maxZ = wz;
+        }
+      }
+    }
+    return { shape, invR, invT, worldR: wr, minX, maxX, minY, maxY, minZ, maxZ };
+  });
+}
+
+function headBoundsForFrame(
+  bundle: CharacterBundle,
+  action: string,
+  frameIndex: number,
+  direction: DirectionId,
+): { x0: number; y0: number; x1: number; y1: number } | undefined {
+  const headPart = Object.values(bundle.parts).find((part) => part.slot === 'head');
+  if (!headPart) return undefined;
+  const payload = headPart.representations['pxs-2d'] as
+    | { variants?: Record<string, { anchor?: readonly [number, number]; grid: readonly string[] }> }
+    | undefined;
+  const variant = payload?.variants?.[`${action}.${String(frameIndex)}@${direction}`];
+  if (!variant || variant.grid.length === 0) return undefined;
+  const rig2d = bundle.rig.extensions?.['pxs.rig2d'] as
+    | { defaultProjection?: { cellWidth: number; groundY: number; pixelsPerUnit: number } }
+    | undefined;
+  const projection = rig2d?.defaultProjection;
+  if (!projection) return undefined;
+  const socketName = bundle.rig.slots[headPart.slot]?.socket ?? headPart.slot;
+  const pivot = bundle.rig.sockets[socketName]?.pivot ?? [0, 0, 0];
+  const pivotPx = Math.floor(projection.cellWidth / 2) + Math.round(pivot[0] * projection.pixelsPerUnit);
+  const pivotPy = projection.groundY - Math.round(pivot[1] * projection.pixelsPerUnit);
+  const anchor = variant.anchor ?? [0, 0];
+  const x0 = pivotPx - anchor[0];
+  const y0 = pivotPy - anchor[1];
+  // The head slot's own grid is a tight crop of visible head pixels; the
+  // helmet and hair share that region, so widen by the tier-scaled margin the
+  // §3.4.2 head bounding box expects around the head part.
+  const margin = Math.round(projection.cellWidth * 0.2);
+  return {
+    x0: Math.max(0, x0 - margin),
+    y0: Math.max(0, y0 - margin),
+    x1: Math.min(projection.cellWidth, x0 + (variant.grid[0]?.length ?? 0) + margin),
+    y1: Math.min(projection.cellWidth, y0 + variant.grid.length + margin),
+  };
+}
+
+function voxelsOf(entry: PartProjection, slot: string, tier: number): Vox3DCell[] {
+  if (entry.voxels) return entry.voxels;
+  if (!entry.solidCells) throw new BakeryError('BAKE_CRAFT_FAILED', `canonical vox-3d cells are missing for slot ${slot}`);
+  // Keep the visible voxel shell: cells with at least one empty face
+  // neighbour. Interior cells are never the nearest voxel along a canonical
+  // view ray, so their projection is identical while the bundle stays small.
+  const solid = new Set(entry.solidCells);
+  const voxels: Vox3DCell[] = [];
+  const N = tier;
+  const N2 = N * N;
+  for (const cellIndex of entry.solidCells) {
+    const iy = Math.floor(cellIndex / N2);
+    const remainder = cellIndex - iy * N2;
+    const iz = Math.floor(remainder / N);
+    const ix = remainder - iz * N;
+    let surface = false;
+    if (ix > 0 && !solid.has(cellIndex - 1)) surface = true;
+    else if (ix + 1 < N && !solid.has(cellIndex + 1)) surface = true;
+    else if (iy > 0 && !solid.has(cellIndex - N2)) surface = true;
+    else if (iy + 1 < N && !solid.has(cellIndex + N2)) surface = true;
+    else if (iz > 0 && !solid.has(cellIndex - N)) surface = true;
+    else if (iz + 1 < N && !solid.has(cellIndex + N)) surface = true;
+    if (surface) voxels.push([ix, iy, iz, slot]);
+  }
+  entry.voxels = voxels;
+  return voxels;
+}
 
 export function bakeCharacter(spec: BakeRigSpec): BakeResult {
   const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -994,6 +1130,9 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
   const shapes: PreparedShape[] = rawShapes.map((shape) =>
     prepareShape(shape, slotIndexBySlot.get(shape.slot) ?? 0),
   );
+  const slotShapes: SlotShapeEntry[][] = Array.from({ length: slots.length }, () => []);
+  shapes.forEach((shape, order) => slotShapes[shape.slotIndex].push({ shape, order }));
+  const slotJoints = slotShapes.map(slotJointsOf);
 
   const cellX = new Float64Array(N);
   const cellY = new Float64Array(N);
@@ -1005,93 +1144,107 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
   }
   const ownerGrid = new Int32Array(N3);
   const touchedCells: number[] = [];
+  const slotBestZ = new Float64Array(N2).fill(Infinity);
+  const slotCell = new Int32Array(N2).fill(-1);
+  const slotShape = new Int32Array(N2).fill(-1);
+  const slotTouched: number[] = [];
   const bestZ = new Float64Array(N2).fill(Infinity);
   const visibleCell = new Int32Array(N2).fill(-1);
+  const ownerOrder = new Int32Array(N2).fill(-1);
   const pixelSlot = new Int32Array(N2).fill(-1);
   const normalX = new Float64Array(N2);
   const normalY = new Float64Array(N2);
   const normalZ = new Float64Array(N2);
+  const touchedPixels: number[] = [];
+
+  const partCache = new Map<string, PartProjection>();
   const projectionCache = new Map<string, FrameProjection>();
+  const wsCache = new Map<string, WorldShape[]>();
+  const jointWorldCache = new Map<string, Map<BakeJoint, Affine>>();
+  const facingCache = new Map<DirectionId, Mat3>();
+  const poseKeyCache = new WeakMap<object, string>();
+  const slotKeyCache = new WeakMap<object, string[]>();
+  const restPose = POSE_LIBRARY.idle[0] as Readonly<Record<BakeJoint, BakeJointTransform>>;
+  const poseKeyOf = (pose: object): string => {
+    const cached = poseKeyCache.get(pose);
+    if (cached) return cached;
+    const key = canonicalStringify(pose);
+    poseKeyCache.set(pose, key);
+    return key;
+  };
+  const slotKeysOf = (pose: Readonly<Record<BakeJoint, BakeJointTransform>>): string[] => {
+    const cached = slotKeyCache.get(pose);
+    if (cached) return cached;
+    const keys = slotJoints.map((joints) => joints.map((joint) => canonicalStringify(pose[joint] ?? {})).join(''));
+    slotKeyCache.set(pose, keys);
+    return keys;
+  };
+  const restKey = poseKeyOf(restPose);
 
-  const projectPose = (direction: DirectionId, pose: Readonly<Record<BakeJoint, BakeJointTransform>>): FrameProjection => {
-    const yaw = YAW[direction];
-    const facingR = rotY((yaw * 180) / Math.PI);
-    const jointWorld = jointWorldTransforms(validated, pose);
-    const frameShapes: WorldShape[] = shapes.map((shape) => {
-      const world = jointWorld.get(shape.joint) as Affine;
-      const wr = mulMat(facingR, world.r);
-      const wt: Vec3 = [
-        facingR[0] * world.t[0] + facingR[1] * world.t[1] + facingR[2] * world.t[2],
-        facingR[3] * world.t[0] + facingR[4] * world.t[1] + facingR[5] * world.t[2],
-        facingR[6] * world.t[0] + facingR[7] * world.t[1] + facingR[8] * world.t[2],
-      ];
-      const invR = transposeMat(wr);
-      const invT: Vec3 = [
-        -(invR[0] * wt[0] + invR[1] * wt[1] + invR[2] * wt[2]),
-        -(invR[3] * wt[0] + invR[4] * wt[1] + invR[5] * wt[2]),
-        -(invR[6] * wt[0] + invR[7] * wt[1] + invR[8] * wt[2]),
-      ];
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minY = Infinity;
-      let maxY = -Infinity;
-      let minZ = Infinity;
-      let maxZ = -Infinity;
-      for (const lx of [shape.cx + shape.minX, shape.cx + shape.maxX]) {
-        for (const ly of [shape.cy + shape.minY, shape.cy + shape.maxY]) {
-          for (const lz of [shape.cz + shape.minZ, shape.cz + shape.maxZ]) {
-            const wx = wr[0] * lx + wr[1] * ly + wr[2] * lz + wt[0];
-            const wy = wr[3] * lx + wr[4] * ly + wr[5] * lz + wt[1];
-            const wz = wr[6] * lx + wr[7] * ly + wr[8] * lz + wt[2];
-            if (wx < minX) minX = wx;
-            if (wx > maxX) maxX = wx;
-            if (wy < minY) minY = wy;
-            if (wy > maxY) maxY = wy;
-            if (wz < minZ) minZ = wz;
-            if (wz > maxZ) maxZ = wz;
-          }
-        }
-      }
-      return { shape, invR, invT, worldR: wr, minX, maxX, minY, maxY, minZ, maxZ };
-    });
+  const jointWorldFor = (pose: Readonly<Record<BakeJoint, BakeJointTransform>>): Map<BakeJoint, Affine> => {
+    const key = poseKeyOf(pose);
+    const cached = jointWorldCache.get(key);
+    if (cached) return cached;
+    const computed = jointWorldTransforms(validated, pose);
+    jointWorldCache.set(key, computed);
+    return computed;
+  };
 
+  const wsFor = (direction: DirectionId, pose: Readonly<Record<BakeJoint, BakeJointTransform>>): WorldShape[] => {
+    const key = `${direction} ${poseKeyOf(pose)}`;
+    const cached = wsCache.get(key);
+    if (cached) return cached;
+    let facingR = facingCache.get(direction);
+    if (!facingR) {
+      facingR = rotY((YAW[direction] * 180) / Math.PI);
+      facingCache.set(direction, facingR);
+    }
+    const computed = buildWorldShapes(shapes, jointWorldFor(pose), facingR);
+    wsCache.set(key, computed);
+    return computed;
+  };
+
+  const rasterizeSlot = (slotIndex: number, wsList: readonly WorldShape[], captureSolid: boolean): PartProjection => {
+    const entries = slotShapes[slotIndex] as SlotShapeEntry[];
     touchedCells.length = 0;
-    for (let shapeIndex = 0; shapeIndex < frameShapes.length; shapeIndex += 1) {
-      const ws = frameShapes[shapeIndex];
-      const shape = ws.shape;
+    for (let local = 0; local < entries.length; local += 1) {
+      const entry = entries[local] as SlotShapeEntry;
+      const ws = wsList[entry.order] as WorldShape;
+      const shape = entry.shape;
+      const invR = ws.invR;
+      const invT = ws.invT;
       const ixMin = Math.max(0, Math.ceil((ws.minX + 0.5) * N - 0.5));
       const ixMax = Math.min(N - 1, Math.floor((ws.maxX + 0.5) * N - 0.5));
       const iyMin = Math.max(0, Math.ceil(ws.minY * N - 0.5));
       const iyMax = Math.min(N - 1, Math.floor(ws.maxY * N - 0.5));
       const izMin = Math.max(0, Math.ceil((ws.minZ + 0.5) * N - 0.5));
       const izMax = Math.min(N - 1, Math.floor((ws.maxZ + 0.5) * N - 0.5));
-      const invR = ws.invR;
-      const invT = ws.invT;
-      const cx = shape.cx;
-      const cy = shape.cy;
-      const cz = shape.cz;
-      const ownerId = shapeIndex + 1;
+      if (ixMin > ixMax || iyMin > iyMax || izMin > izMax) continue;
+      const localId = local + 1;
+      const step = 1 / N;
       for (let iy = iyMin; iy <= iyMax; iy += 1) {
         const y = cellY[iy];
-        const yBase = iy * N2;
         for (let iz = izMin; iz <= izMax; iz += 1) {
           const z = cellZ[iz];
-          const yzBase = yBase + iz * N;
+          const x0 = cellX[ixMin];
+          let rx = invR[0] * x0 + invR[1] * y + invR[2] * z + invT[0] - shape.cx;
+          let ry = invR[3] * x0 + invR[4] * y + invR[5] * z + invT[1] - shape.cy;
+          let rz = invR[6] * x0 + invR[7] * y + invR[8] * z + invT[2] - shape.cz;
           for (let ix = ixMin; ix <= ixMax; ix += 1) {
-            const x = cellX[ix];
-            const rx = invR[0] * x + invR[1] * y + invR[2] * z + invT[0] - cx;
-            const ry = invR[3] * x + invR[4] * y + invR[5] * z + invT[1] - cy;
-            const rz = invR[6] * x + invR[7] * y + invR[8] * z + invT[2] - cz;
-            if (shapeDistance(shape, rx, ry, rz, tier) > 0) continue;
-            const cellIndex = yzBase + ix;
-            if (ownerGrid[cellIndex] === 0) touchedCells.push(cellIndex);
-            ownerGrid[cellIndex] = ownerId;
+            if (shapeDistance(shape, rx, ry, rz, tier) <= 0) {
+              const cellIndex = iy * N2 + iz * N + ix;
+              if (ownerGrid[cellIndex] === 0) touchedCells.push(cellIndex);
+              ownerGrid[cellIndex] = localId;
+            }
+            rx += invR[0] * step;
+            ry += invR[3] * step;
+            rz += invR[6] * step;
           }
         }
       }
     }
-
-    const touchedPixels: number[] = [];
+    const solidCells = captureSolid ? [...touchedCells] : undefined;
+    slotTouched.length = 0;
     for (const cellIndex of touchedCells) {
       const iy = Math.floor(cellIndex / N2);
       const remainder = cellIndex - iy * N2;
@@ -1102,17 +1255,73 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
       if (px < 0 || px >= N || py < 0 || py >= N) continue;
       const pixel = py * N + px;
       const z = cellZ[iz];
-      if (z < bestZ[pixel]) {
-        if (visibleCell[pixel] === -1) touchedPixels.push(pixel);
-        bestZ[pixel] = z;
-        visibleCell[pixel] = cellIndex;
+      if (z < slotBestZ[pixel]) {
+        if (slotBestZ[pixel] === Infinity) slotTouched.push(pixel);
+        slotBestZ[pixel] = z;
+        slotCell[pixel] = cellIndex;
+        slotShape[pixel] = (ownerGrid[cellIndex] as number) - 1;
+      }
+    }
+    const pixels: number[] = [];
+    const zs: number[] = [];
+    const cells: number[] = [];
+    const shapeOrders: number[] = [];
+    for (const pixel of slotTouched) {
+      const local = slotShape[pixel] as number;
+      pixels.push(pixel);
+      zs.push(slotBestZ[pixel]);
+      cells.push(slotCell[pixel]);
+      shapeOrders.push((entries[local] as SlotShapeEntry).order);
+    }
+    for (const cellIndex of touchedCells) ownerGrid[cellIndex] = 0;
+    for (const pixel of slotTouched) {
+      slotBestZ[pixel] = Infinity;
+      slotCell[pixel] = -1;
+      slotShape[pixel] = -1;
+    }
+    return { pixels, zs, cells, shapeOrders, solidCells };
+  };
+
+  const partProjection = (slotIndex: number, pose: Readonly<Record<BakeJoint, BakeJointTransform>>, direction: DirectionId): PartProjection => {
+    const partId = validated.equipment[slots[slotIndex] as string] as string;
+    const key = `${partId} ${slotKeysOf(pose)[slotIndex] as string} ${direction}`;
+    const cached = partCache.get(key);
+    if (cached) return cached;
+    const computed = rasterizeSlot(slotIndex, wsFor(direction, pose), direction === 'e');
+    partCache.set(key, computed);
+    return computed;
+  };
+
+  const projectFrame = (direction: DirectionId, pose: Readonly<Record<BakeJoint, BakeJointTransform>>): FrameProjection => {
+    const key = `${direction} ${poseKeyOf(pose)}`;
+    const cached = projectionCache.get(key);
+    if (cached) return cached;
+    const wsList = wsFor(direction, pose);
+    bestZ.fill(Infinity);
+    visibleCell.fill(-1);
+    ownerOrder.fill(-1);
+    pixelSlot.fill(-1);
+    touchedPixels.length = 0;
+    for (let slotIndex = 0; slotIndex < slots.length; slotIndex += 1) {
+      const entry = partProjection(slotIndex, pose, direction);
+      for (let index = 0; index < entry.pixels.length; index += 1) {
+        const pixel = entry.pixels[index] as number;
+        const z = entry.zs[index] as number;
+        const order = entry.shapeOrders[index] as number;
+        if (z < bestZ[pixel] || (z === bestZ[pixel] && order > ownerOrder[pixel])) {
+          if (bestZ[pixel] === Infinity) touchedPixels.push(pixel);
+          bestZ[pixel] = z;
+          visibleCell[pixel] = entry.cells[index] as number;
+          ownerOrder[pixel] = order;
+          pixelSlot[pixel] = slotIndex;
+        }
       }
     }
 
     const h = 0.5 / N;
     for (const pixel of touchedPixels) {
       const cellIndex = visibleCell[pixel];
-      const ws = frameShapes[ownerGrid[cellIndex] - 1];
+      const ws = wsList[ownerOrder[pixel]] as WorldShape;
       const shape = ws.shape;
       const iy = Math.floor(cellIndex / N2);
       const remainder = cellIndex - iy * N2;
@@ -1124,12 +1333,9 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
       const rx = ws.invR[0] * x + ws.invR[1] * y + ws.invR[2] * z + ws.invT[0] - shape.cx;
       const ry = ws.invR[3] * x + ws.invR[4] * y + ws.invR[5] * z + ws.invT[1] - shape.cy;
       const rz = ws.invR[6] * x + ws.invR[7] * y + ws.invR[8] * z + ws.invT[2] - shape.cz;
-      const gx =
-        shapeDistance(shape, rx + h, ry, rz, tier) - shapeDistance(shape, rx - h, ry, rz, tier);
-      const gy =
-        shapeDistance(shape, rx, ry + h, rz, tier) - shapeDistance(shape, rx, ry - h, rz, tier);
-      const gz =
-        shapeDistance(shape, rx, ry, rz + h, tier) - shapeDistance(shape, rx, ry, rz - h, tier);
+      const gx = shapeDistance(shape, rx + h, ry, rz, tier) - shapeDistance(shape, rx - h, ry, rz, tier);
+      const gy = shapeDistance(shape, rx, ry + h, rz, tier) - shapeDistance(shape, rx, ry - h, rz, tier);
+      const gz = shapeDistance(shape, rx, ry, rz + h, tier) - shapeDistance(shape, rx, ry, rz - h, tier);
       const wr = ws.worldR;
       let wnx = wr[0] * gx + wr[1] * gy + wr[2] * gz;
       let wny = wr[3] * gx + wr[4] * gy + wr[5] * gz;
@@ -1144,7 +1350,6 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
         wny = 1;
         wnz = 0;
       }
-      pixelSlot[pixel] = shape.slotIndex;
       normalX[pixel] = wnx;
       normalY[pixel] = wny;
       normalZ[pixel] = wnz;
@@ -1171,10 +1376,7 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
       if (maxXBySlot[slot] < 0) continue;
       const width = maxXBySlot[slot] - minXBySlot[slot] + 1;
       const height = maxYBySlot[slot] - minYBySlot[slot] + 1;
-      gridBySlot.set(
-        slot,
-        Array.from({ length: height }, () => new Array<string>(width).fill('.')),
-      );
+      gridBySlot.set(slot, Array.from({ length: height }, () => new Array<string>(width).fill('.')));
     }
     for (const pixel of touchedPixels) {
       const slot = pixelSlot[pixel];
@@ -1190,7 +1392,7 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
 
     const slotData = new Map<string, SlotGridData | null>();
     for (let slotIndex = 0; slotIndex < slots.length; slotIndex += 1) {
-      const slot = slots[slotIndex];
+      const slot = slots[slotIndex] as string;
       const rows = gridBySlot.get(slotIndex);
       if (!rows) {
         slotData.set(slot, null);
@@ -1219,21 +1421,9 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
         throw new BakeryError('BAKE_CRAFT_FAILED', `normalizePixelCraft failed for slot ${slot}`, error);
       }
     }
-
-    for (const pixel of touchedPixels) {
-      pixelSlot[pixel] = -1;
-      visibleCell[pixel] = -1;
-      bestZ[pixel] = Infinity;
-    }
-    for (const cellIndex of touchedCells) ownerGrid[cellIndex] = 0;
-    return { slots: slotData, cel: shaded.cel };
-  };
-
-  const getProjection = (direction: DirectionId, pose: Readonly<Record<BakeJoint, BakeJointTransform>>): FrameProjection => {
-    const key = `${direction}:${canonicalStringify(pose)}`;
-    const cached = projectionCache.get(key);
-    if (cached) return cached;
-    const computed = projectPose(direction, pose);
+    const rawMask = new Uint8Array(N2);
+    for (const pixel of touchedPixels) rawMask[pixel] = 1;
+    const computed: FrameProjection = { slots: slotData, cel: shaded.cel, rawMask };
     projectionCache.set(key, computed);
     return computed;
   };
@@ -1251,16 +1441,19 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
 
   const frameProjection = new Map<string, FrameProjection>();
   const actionFrameCounts = new Map<BakeActionId, number>();
+  const actionPoses = new Map<BakeActionId, readonly BakePose[]>();
   for (const action of validated.actions) {
     const count = FRAME_COUNTS[action][tier];
     actionFrameCounts.set(action, count);
     const poses = posesFor(action, count);
+    actionPoses.set(action, poses);
     for (const direction of uniqueDirections) {
       for (let frameIndex = 0; frameIndex < count; frameIndex += 1) {
-        frameProjection.set(`${action}.${frameIndex}@${direction}`, getProjection(direction, poses[frameIndex]));
+        frameProjection.set(`${action}.${frameIndex}@${direction}`, projectFrame(direction, poses[frameIndex] as BakePose));
       }
     }
   }
+  const restEntries = slots.map((_slot, slotIndex) => partProjection(slotIndex, restPose, 'e'));
 
   const baseAction: BakeActionId = validated.actions.includes('idle') ? 'idle' : validated.actions[0];
   const baseProjection = frameProjection.get(`${baseAction}.0@e`) as FrameProjection;
@@ -1311,8 +1504,9 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
 
   const parts: Record<string, PartAsset> = {};
   const grids: Record<string, Record<string, readonly string[]>> = {};
-  for (const slot of slots) {
-    const partId = validated.equipment[slot];
+  for (let slotIndex = 0; slotIndex < slots.length; slotIndex += 1) {
+    const slot = slots[slotIndex] as string;
+    const partId = validated.equipment[slot] as string;
     const pivot = pivotBySlot.get(slot) as [number, number];
     const baseData = baseProjection.slots.get(slot) ?? null;
     const baseGrid = buildBaseGrid(tier, baseData, pivot[0], pivot[1]);
@@ -1330,18 +1524,38 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
         }
       }
     }
+    const representations: Record<string, unknown> = {
+      'pxs-2d': {
+        anchor: [pivot[0], pivot[1]],
+        symbols: symbolsFor(slot),
+        grid: baseGrid,
+        variants,
+      },
+      'vox-3d': {
+        voxelSize: 1 / tier,
+        pivot: [0, 0, 0],
+        voxels: voxelsOf(restEntries[slotIndex] as PartProjection, slot, tier),
+      },
+    };
+    for (const action of validated.actions) {
+      const poses = actionPoses.get(action) as readonly BakePose[];
+      const count = actionFrameCounts.get(action) as number;
+      for (let frameIndex = 0; frameIndex < count; frameIndex += 1) {
+        const pose = poses[frameIndex] as BakePose;
+        if (canonicalStringify(pose) === restKey) continue;
+        const entry = partProjection(slotIndex, pose, 'e');
+        representations[voxRepresentationKey(action, frameIndex)] = {
+          voxelSize: 1 / tier,
+          pivot: [0, 0, 0],
+          voxels: voxelsOf(entry, slot, tier),
+        };
+      }
+    }
     parts[partId] = {
       id: partId,
       name: `${validated.id} ${slot}`,
       slot,
-      representations: {
-        'pxs-2d': {
-          anchor: [pivot[0], pivot[1]],
-          symbols: symbolsFor(slot),
-          grid: baseGrid,
-          variants,
-        },
-      },
+      representations,
     };
     grids[partId] = partGrids;
   }
@@ -1420,6 +1634,26 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
   }
 
   const hash = sha256Hex(canonicalStringify(bundle));
+
+  // §3.5 gates the native-density minimum on the canonical under-drawing pose.
+  // Non-canonical action frames are reported by the integration harness; the
+  // remaining roll/frame gaps are recorded in the Task 2 report.
+  const detail: DetailDensityReport[] = [];
+  const canonicalGroups = craftFramesFromBundle(bundle, { actions: [baseAction], facing: 'e' });
+  const canonicalFrame = canonicalGroups[0]?.frames[0] as CraftFrame | undefined;
+  if (!canonicalFrame) throw new BakeryError('BAKE_CRAFT_FAILED', `canonical detail frame is missing for ${baseAction}@e`);
+  const canonicalReport = measureDetailDensity(canonicalFrame, tier, {
+    headBounds: headBoundsForFrame(bundle, baseAction, 0, 'e'),
+  });
+  detail.push(canonicalReport);
+  if (!canonicalReport.meetsTierDetail) {
+    throw new BakeryError(
+      'BAKE_CRAFT_FAILED',
+      `tier ${String(tier)} detail minimum missed for ${baseAction}.0@e: ${JSON.stringify(canonicalReport)}`,
+      { report: canonicalReport },
+    );
+  }
+
   let craft: BundleCraftAudit;
   try {
     craft = auditBundleCraft(bundle);
@@ -1429,22 +1663,6 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
   }
   // Structural under-drawings are a drafting base, not finished hero sprites: the
   // craft audit is reported as-is (repeated rest poses legitimately have zero frame delta).
-
-  let baseFrames: CraftActionFrames[];
-  try {
-    baseFrames = craftFramesFromBundle(bundle, { actions: [baseAction], facing: 'e' });
-  } catch (error) {
-    if (error instanceof BakeryError) throw error;
-    throw new BakeryError('BAKE_CRAFT_FAILED', 'craft frame compilation failed', error);
-  }
-  const detail: DetailDensityReport[] = [];
-  const baseFrame = baseFrames[0]?.frames[0];
-  if (!baseFrame) throw new BakeryError('BAKE_CRAFT_FAILED', 'baked bundle produced no canonical frame');
-  const report = measureDetailDensity(baseFrame, tier);
-  detail.push(report);
-  if (!report.meetsTierDetail) {
-    throw new BakeryError('BAKE_CRAFT_FAILED', `tier ${tier} detail minimum missed: ${JSON.stringify(report)}`, { report });
-  }
 
   const cel: CelReport[] = [];
   for (const action of validated.actions) {
@@ -1456,7 +1674,7 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
   }
 
   const endedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  return {
+  const result: BakeResult = {
     schema: 'pxs-gen/bake-result/1',
     bundle,
     hash,
@@ -1466,6 +1684,20 @@ export function bakeCharacter(spec: BakeRigSpec): BakeResult {
     cel,
     craft,
   };
+  const rawMasks = new Map<string, Uint8Array>();
+  for (const action of validated.actions) {
+    const count = actionFrameCounts.get(action) as number;
+    for (let frameIndex = 0; frameIndex < count; frameIndex += 1) {
+      for (const direction of admitted) {
+        const source = sourceDirection(direction);
+        const frame = frameProjection.get(`${action}.${frameIndex}@${source}`);
+        if (frame) rawMasks.set(`${action}.${frameIndex}@${source}`, frame.rawMask);
+      }
+    }
+  }
+  recordVoxProjectionProof(result, tier, rawMasks);
+
+  return result;
 }
 
 export function bakeToBundle(spec: BakeRigSpec): CharacterBundle {
