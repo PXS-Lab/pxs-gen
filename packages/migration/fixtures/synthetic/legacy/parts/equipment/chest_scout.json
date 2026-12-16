@@ -1,8 +1,0 @@
-{
-  "id": "chest_scout",
-  "name": "Synthetic Scout Chest",
-  "category": "equip_chest",
-  "role": "equipment",
-  "anchor": { "x": 0, "y": 0 },
-  "grid": ["11"]
-}

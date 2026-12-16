@@ -1,9 +1,0 @@
-{
-  "id": "hair_scout",
-  "uid": "part_hair_scout_uid",
-  "name": "Synthetic Scout Hair",
-  "category": "equip_hair",
-  "role": "equipment",
-  "anchor": { "x": 0, "y": 0 },
-  "grid": ["fff"]
-}
