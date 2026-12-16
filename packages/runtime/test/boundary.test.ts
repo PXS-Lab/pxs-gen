@@ -63,7 +63,7 @@ test('runtime resolves only @pxs-gen/protocol and stays free of DOM/host globals
     };
     const mod = await import(${JSON.stringify(ENTRY)});
     const playback = mod.createV2Playback({
-      frames: { idle: [{ actionId: 'idle', frameIndex: 0, durationMs: 100 }] },
+      frames: { idle: { frames: [{ actionId: 'idle', frameIndex: 0, durationMs: 100 }], loop: true } },
     });
     playback.play('idle');
     const sample = playback.step(10);
