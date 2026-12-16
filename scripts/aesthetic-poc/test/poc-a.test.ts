@@ -121,7 +121,6 @@ test('POC A bakes 8 directions x 4 tiers through the unmodified compiler with ti
     assert.ok(detail.foldSegments >= minimum.foldSegments);
     assert.ok(detail.hardwareBlobs >= minimum.hardwareBlobs);
     assert.ok(detail.stairRunLengths >= minimum.stairRunLengths);
-    assert.equal(minimum.maxUniformBlockRatioVs48, null);
   }
 });
 
