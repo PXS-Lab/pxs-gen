@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { CharacterWorkspace } from '@pxs-gen/workspace';
 
-import { SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
+import { SIMULATOR_TREE } from '../../../fixtures/behavior-tree.ts';
 import { SHARED_BUNDLE } from '../../../fixtures/shared-character.ts';
 import { createViewerServer, type ViewerServer } from '../src/index.ts';
 
@@ -19,7 +19,7 @@ async function fixtureFiles(): Promise<Record<string, string>> {
   const { parts, ...character } = SHARED_BUNDLE;
   const files: Record<string, string> = { 'character.json': JSON.stringify(character) };
   for (const id of Object.keys(parts).sort()) files[`parts/${id}.json`] = JSON.stringify(parts[id]);
-  files['bt.json'] = JSON.stringify(SLICE_D_TREE);
+  files['bt.json'] = JSON.stringify(SIMULATOR_TREE);
   return files;
 }
 
@@ -96,7 +96,7 @@ test('/api/state returns the kernel snapshot and viewer metadata', async (t) => 
   assert.equal(state.revision, 1);
   assert.equal(state.workspaceRevision, 1);
   assert.equal(state.bundle.id, SHARED_BUNDLE.id);
-  assert.equal(state.tree?.id, SLICE_D_TREE.id);
+  assert.equal(state.tree?.id, SIMULATOR_TREE.id);
   assert.ok(state.diagnostics.some((issue) => issue.code === 'POSE_DRIFT'));
   assert.equal(state.projection.cellWidth, 16);
   assert.deepEqual(state.actions, [{ id: 'greet', frameCount: 2, durationMs: 200 }]);

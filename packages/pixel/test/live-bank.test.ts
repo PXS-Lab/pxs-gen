@@ -9,10 +9,10 @@ import { LiveCharacterBank } from '../src/live-bank.ts';
 import { compilePixelCharacter } from '../src/index.ts';
 import { SHARED_BUNDLE } from '../../../fixtures/shared-character.ts';
 import {
-  SLICE_C_BANK_VARIANTS,
-  SLICE_C_PARITY_BAKED,
-  SLICE_C_PARITY_BUNDLE,
-} from '../../../fixtures/slice-c-bank.ts';
+  BANK_VARIANTS,
+  PARITY_BAKED,
+  PARITY_BUNDLE,
+} from '../../../fixtures/character-bank.ts';
 
 function assertBankError(fn: () => unknown, code: string): void {
   assert.throws(fn, (error: unknown) => error instanceof BankError && error.code === code);
@@ -22,7 +22,7 @@ function sha256(rgba: Uint8ClampedArray): string {
   return createHash('sha256').update(Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength)).digest('hex');
 }
 
-function frameCount(bundle: CharacterBundle, actionId: string, variant: (typeof SLICE_C_BANK_VARIANTS)[number]): number {
+function frameCount(bundle: CharacterBundle, actionId: string, variant: (typeof BANK_VARIANTS)[number]): number {
   return compilePixelCharacter(bundle, variant).frames[actionId].length;
 }
 
@@ -93,8 +93,8 @@ test('LiveCharacterBank setBundle clears the LRU and recomputes contentHash', ()
   const before = bank.getFrame('greet', 0);
   assert.equal(bank.stats.size, 1);
 
-  bank.setBundle(SLICE_C_PARITY_BUNDLE);
-  assert.equal(bank.contentHash, contentHashOf(SLICE_C_PARITY_BUNDLE));
+  bank.setBundle(PARITY_BUNDLE);
+  assert.equal(bank.contentHash, contentHashOf(PARITY_BUNDLE));
   assert.notEqual(bank.contentHash, contentHashOf(SHARED_BUNDLE));
   assert.deepEqual(bank.stats, { hits: 0, misses: 1, evictions: 0, size: 0, maxEntries: 2 });
   assert.deepEqual(bank.compileHashes, []);
@@ -102,7 +102,7 @@ test('LiveCharacterBank setBundle clears the LRU and recomputes contentHash', ()
   const after = bank.getFrame('greet', 0);
   assert.equal(bank.stats.misses, 2);
   assert.equal(bank.stats.size, 1);
-  assert.deepEqual(after.rgba, compilePixelCharacter(SLICE_C_PARITY_BUNDLE).frames.greet[0].rgba);
+  assert.deepEqual(after.rgba, compilePixelCharacter(PARITY_BUNDLE).frames.greet[0].rgba);
   assert.notEqual(sha256(after.rgba), sha256(before.rgba), 'a bundle change recompiles with the new content');
 });
 
@@ -134,11 +134,11 @@ test('LiveCharacterBank reports missing actions and frames', () => {
 });
 
 test('Baked and Live banks agree on frames, dimensions, sha256 and timelines across the full matrix', () => {
-  const baked = new BakedCharacterBank(SLICE_C_PARITY_BAKED);
-  const live = new LiveCharacterBank(SLICE_C_PARITY_BUNDLE, { maxEntries: SLICE_C_BANK_VARIANTS.length });
+  const baked = new BakedCharacterBank(PARITY_BAKED);
+  const live = new LiveCharacterBank(PARITY_BUNDLE, { maxEntries: BANK_VARIANTS.length });
 
-  for (const variant of SLICE_C_BANK_VARIANTS) {
-    for (const actionId of Object.keys(SLICE_C_PARITY_BUNDLE.actions)) {
+  for (const variant of BANK_VARIANTS) {
+    for (const actionId of Object.keys(PARITY_BUNDLE.actions)) {
       assert.deepEqual(
         live.getTimeline(actionId, variant),
         baked.getTimeline(actionId, variant),
@@ -146,19 +146,19 @@ test('Baked and Live banks agree on frames, dimensions, sha256 and timelines acr
       );
       assert.deepEqual(
         live.getTimeline(actionId, variant),
-        resolveActionTimeline(SLICE_C_PARITY_BUNDLE, actionId, variant.facing),
+        resolveActionTimeline(PARITY_BUNDLE, actionId, variant.facing),
       );
-      const action = SLICE_C_PARITY_BUNDLE.actions[actionId];
-      const clipId = resolveClipId(SLICE_C_PARITY_BUNDLE, action, variant.facing);
-      const clip = SLICE_C_PARITY_BUNDLE.clips[clipId];
+      const action = PARITY_BUNDLE.actions[actionId];
+      const clipId = resolveClipId(PARITY_BUNDLE, action, variant.facing);
+      const clip = PARITY_BUNDLE.clips[clipId];
       const keyframes = (variant.facing !== undefined ? clip.facingClips?.[variant.facing] : undefined) ?? clip.frames;
-      const compileHash = compileHashOf(contentHashOf(SLICE_C_PARITY_BUNDLE), variant);
-      const bakedVariant = SLICE_C_PARITY_BAKED.variants.find((entry) => entry.compileHash === compileHash);
+      const compileHash = compileHashOf(contentHashOf(PARITY_BUNDLE), variant);
+      const bakedVariant = PARITY_BAKED.variants.find((entry) => entry.compileHash === compileHash);
       assert.ok(bakedVariant, `baked variant ${JSON.stringify(variant)}`);
       const bakedCount = Object.hasOwn(bakedVariant.character.frames, actionId)
         ? bakedVariant.character.frames[actionId].length
         : 0;
-      const liveCount = frameCount(SLICE_C_PARITY_BUNDLE, actionId, variant);
+      const liveCount = frameCount(PARITY_BUNDLE, actionId, variant);
       const labelBase = `${actionId} ${JSON.stringify(variant)}`;
       assert.ok(keyframes.length > 0, `non-empty clip ${labelBase}`);
       assert.ok(bakedCount > 0, `non-empty baked frames ${labelBase}`);
@@ -177,8 +177,8 @@ test('Baked and Live banks agree on frames, dimensions, sha256 and timelines acr
 });
 
 test('facing e and w change compileHash and flip pixel columns while {} differs from e', () => {
-  const bundle = SLICE_C_PARITY_BUNDLE;
-  const baked = new BakedCharacterBank(SLICE_C_PARITY_BAKED);
+  const bundle = PARITY_BUNDLE;
+  const baked = new BakedCharacterBank(PARITY_BAKED);
   const live = new LiveCharacterBank(bundle, { maxEntries: 4 });
 
   const omitted = compileHashOf(contentHashOf(bundle), {});

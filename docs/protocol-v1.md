@@ -158,7 +158,7 @@ projection parameters, batches, clipping or `mirror2D`). Those keys exist only i
 ## Explicit exclusions
 
 This frozen contract excludes runtime/gameplay systems, a real renderer or Three.js, UI,
-`.vox` ingestion, chemistry implementation, Slice C/D/E work, and any PixelAlchemist writes.
+`.vox` ingestion, and chemistry implementations.
 The voxel fixture is test/tooling proof only, not a public renderer package. Breaking the
 frozen public core or extension contract requires a new schema version rather than an
 in-place change to `pxs-gen/1.0`.

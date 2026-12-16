@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Runtime } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
 
-import { SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
+import { SIMULATOR_TREE } from '../../../fixtures/behavior-tree.ts';
 import { SHARED_BUNDLE } from '../../../fixtures/shared-character.ts';
 // @ts-expect-error Browser modules are intentionally plain JavaScript.
 import { createRevisionStore } from '../assets/store.js';
@@ -61,7 +61,7 @@ test('F13 revision store applies only strictly newer pushes', () => {
 });
 
 test('F14 layoutTree lists every node in evaluation order', () => {
-  assert.deepEqual(layoutTree(SLICE_D_TREE).map((node: { id: string }) => node.id), [
+  assert.deepEqual(layoutTree(SIMULATOR_TREE).map((node: { id: string }) => node.id), [
     'root.sequence',
     'action.greet',
     'emit.done',
@@ -70,7 +70,7 @@ test('F14 layoutTree lists every node in evaluation order', () => {
 
 test('F14 sandbox driver shares the runtime and exposes runner state', () => {
   const runtime = new Runtime({ bundle: SHARED_BUNDLE, seed: 7, fixedDtMs: 16 });
-  const driver = createSandboxDriver({ runtime, tree: SLICE_D_TREE, seed: 7, fixedDtMs: 16 });
+  const driver = createSandboxDriver({ runtime, tree: SIMULATOR_TREE, seed: 7, fixedDtMs: 16 });
   const output = driver.tick();
   assert.ok(output.activeNodeIds.includes('action.greet'));
   assert.deepEqual(output.blackboard, { persistent: {}, episode: {} });
@@ -82,7 +82,7 @@ test('F14 sandbox driver shares the runtime and exposes runner state', () => {
 test('F14 pulse holds a numeric sensor for the requested ticks', () => {
   const tree: BehaviorTreeSpec = {
     schema: 'pxs-gen/bt/1',
-    id: 'slice-d.pulse',
+    id: 'sandbox.pulse',
     root: {
       id: 'root.parallel',
       type: 'parallel',

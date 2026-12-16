@@ -109,7 +109,7 @@ export interface PartAsset {
   extensions?: Record<string, unknown>;
 }
 
-/** Interpolation arrives with the Slice C runtime; `step` is the only supported value. */
+/** `step` is the only currently supported interpolation mode. */
 export type Easing = 'step' | (string & {});
 
 export interface SocketChannelTransform {

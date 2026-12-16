@@ -14,11 +14,11 @@ import { Runtime, type RuntimeSample } from '@pxs-gen/runtime';
 import { mountPixiCharacter } from '../src/adapter.ts';
 import { SHARED_BUNDLE } from '../../../fixtures/shared-character.ts';
 import {
-  SLICE_C_BAKED,
-  SLICE_C_BANK_VARIANTS,
-  SLICE_C_PARITY_BAKED,
-  SLICE_C_PARITY_BUNDLE,
-} from '../../../fixtures/slice-c-bank.ts';
+  BAKED_CHARACTER,
+  BANK_VARIANTS,
+  PARITY_BAKED,
+  PARITY_BUNDLE,
+} from '../../../fixtures/character-bank.ts';
 import { RecordingScheduler, RecordingSurface } from './fakes.ts';
 
 class SpyBank implements CompiledCharacterBank {
@@ -96,8 +96,8 @@ function renderFrame(
 }
 
 const cases = [
-  { name: 'shared bundle', bundle: SHARED_BUNDLE, baked: SLICE_C_BAKED, maxEntries: 4 },
-  { name: 'parity bundle', bundle: SLICE_C_PARITY_BUNDLE, baked: SLICE_C_PARITY_BAKED, maxEntries: 8 },
+  { name: 'shared bundle', bundle: SHARED_BUNDLE, baked: BAKED_CHARACTER, maxEntries: 4 },
+  { name: 'parity bundle', bundle: PARITY_BUNDLE, baked: PARITY_BAKED, maxEntries: 8 },
 ] as const;
 
 for (const fixture of cases) {
@@ -106,7 +106,7 @@ for (const fixture of cases) {
     const liveBank = new SpyBank(new LiveCharacterBank(fixture.bundle, { maxEntries: fixture.maxEntries }));
 
     for (const actionId of Object.keys(fixture.bundle.actions)) {
-      for (const variant of SLICE_C_BANK_VARIANTS) {
+      for (const variant of BANK_VARIANTS) {
         assert.deepEqual(liveBank.getTimeline(actionId, variant), bakedBank.getTimeline(actionId, variant));
         const timeline = bakedBank.getTimeline(actionId, variant);
         const clip = fixture.bundle.clips[timeline.clipId];

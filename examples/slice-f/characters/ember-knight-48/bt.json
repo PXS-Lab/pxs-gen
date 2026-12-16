@@ -1,1 +1,0 @@
-{"schema":"pxs-gen/bt/1","id":"ember.knight-tree","root":{"id":"root.sequence","type":"sequence","children":[{"id":"action.attack","type":"play_action","params":{"action":"attack"},"waitForCompletion":true},{"id":"wait.recover","type":"wait","params":{"durationMs":320}}]}}

@@ -6,14 +6,14 @@ import { Runtime } from '@pxs-gen/runtime';
 
 import { mountPixiCharacter } from '../src/adapter.ts';
 import { SHARED_BUNDLE } from '../../../fixtures/shared-character.ts';
-import { SLICE_C_BAKED } from '../../../fixtures/slice-c-bank.ts';
+import { BAKED_CHARACTER } from '../../../fixtures/character-bank.ts';
 import { RecordingScheduler, RecordingSurface } from './fakes.ts';
 
 function setup(options: { onFrame?: (sample: unknown, frame: unknown) => void; surface?: RecordingSurface } = {}) {
   const runtime = new Runtime({ bundle: SHARED_BUNDLE, seed: 0, fixedDtMs: 16 });
   runtime.request({ kind: 'action', action: 'greet' });
   runtime.step(16);
-  const bank = new BakedCharacterBank(SLICE_C_BAKED);
+  const bank = new BakedCharacterBank(BAKED_CHARACTER);
   const scheduler = new RecordingScheduler();
   const surface = options.surface ?? new RecordingSurface();
   const adapter = mountPixiCharacter({ runtime, bank, surface, scheduler, onFrame: options.onFrame });
@@ -64,7 +64,7 @@ test('a null runtime sample invokes onFrame without uploading', () => {
   const calls: Array<{ sample: unknown; frame: unknown }> = [];
   const adapter = mountPixiCharacter({
     runtime,
-    bank: new BakedCharacterBank(SLICE_C_BAKED),
+    bank: new BakedCharacterBank(BAKED_CHARACTER),
     surface,
     scheduler,
     onFrame: (sample, frame) => calls.push({ sample, frame }),
@@ -95,7 +95,7 @@ test('update changes the variant without touching runtime state or the pending h
 
   adapter.step(32);
   const sample = runtime.sample();
-  const expected = new BakedCharacterBank(SLICE_C_BAKED).getFrame(sample!.actionId, sample!.clip.frameIndex, {
+  const expected = new BakedCharacterBank(BAKED_CHARACTER).getFrame(sample!.actionId, sample!.clip.frameIndex, {
     hideEquipment: true,
   });
   assert.equal(surface.uploads.at(-1), expected);
@@ -187,7 +187,7 @@ test('mount without a scheduler fails cleanly when requestAnimationFrame is unav
   const runtime = new Runtime({ bundle: SHARED_BUNDLE, seed: 0, fixedDtMs: 16 });
   const adapter = mountPixiCharacter({
     runtime,
-    bank: new BakedCharacterBank(SLICE_C_BAKED),
+    bank: new BakedCharacterBank(BAKED_CHARACTER),
     surface: new RecordingSurface(),
   });
 

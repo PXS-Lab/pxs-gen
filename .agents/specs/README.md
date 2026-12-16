@@ -8,3 +8,4 @@
 - [Lightweight read-only viewer](architecture/viewer.md)
 - [Tool-guarded character skill, strict validation and starter pack](architecture/skill-and-starter-pack.md)
 - [Optional extension packages: voxel, render-pixi and matter](architecture/optional-extension-packages.md)
+- [Procedural aesthetic studio: craft, templates, bakery and Aseprite](architecture/procedural-aesthetic-studio.md)

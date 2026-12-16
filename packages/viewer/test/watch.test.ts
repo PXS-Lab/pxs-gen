@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { CharacterWorkspace } from '@pxs-gen/workspace';
 
-import { SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
+import { SIMULATOR_TREE } from '../../../fixtures/behavior-tree.ts';
 import { SHARED_BUNDLE } from '../../../fixtures/shared-character.ts';
 import { createViewerServer, type ReloadPush, type ViewerServer } from '../src/index.ts';
 
@@ -27,7 +27,7 @@ async function makeServer(t: TestContext, debounceMs = 30, longPollMs = 200): Pr
   const { parts, ...character } = SHARED_BUNDLE;
   const files: Record<string, string> = { 'character.json': JSON.stringify(character) };
   for (const id of Object.keys(parts).sort()) files[`parts/${id}.json`] = JSON.stringify(parts[id]);
-  files['bt.json'] = JSON.stringify(SLICE_D_TREE);
+  files['bt.json'] = JSON.stringify(SIMULATOR_TREE);
   const workspace = await CharacterWorkspace.create(root, files);
   await mkdir(join(distDir, 'runtime/src'), { recursive: true });
   await writeFile(join(distDir, 'runtime/src/index.js'), 'export {};\n', 'utf8');
@@ -64,7 +64,7 @@ test('scan maps changed paths and keeps a monotonic session revision', async (t)
   assert.equal(part.revision, 3);
   assert.deepEqual(part.changedIds, ['part:body']);
 
-  await updateJson(join(root, 'bt.json'), (value) => { value.id = 'slice-d.changed'; });
+  await updateJson(join(root, 'bt.json'), (value) => { value.id = 'watch.changed'; });
   const tree = server.scan();
   assert.equal(tree.revision, 4);
   assert.deepEqual(tree.changedIds, ['bt']);

@@ -30,7 +30,7 @@ This page describes `BehaviorTreeRunner`, its scoped `Blackboard`, vocabulary va
 - Types, validation, blackboard, nodes and runner: `packages/runtime/src/bt/` (`types.ts`, `validate.ts`, `blackboard.ts`, `nodes.ts`, `runner.ts`, `index.ts`)
 - Simulator: `packages/runtime/src/simulate.ts`
 - Minimal CLI command: `packages/cli/src/cli.ts`, `packages/cli/src/simulate.ts`, `packages/cli/src/bin.ts`
-- Tests: `packages/runtime/test/bt-runner.test.ts`, `bt-blackboard.test.ts`, `bt-vocabulary.test.ts`, `simulate.test.ts`, `packages/cli/test/simulate.test.ts`, `fixtures/slice-d-bt.ts`
+- Tests: `packages/runtime/test/bt-runner.test.ts`, `bt-blackboard.test.ts`, `bt-vocabulary.test.ts`, `simulate.test.ts`, `packages/cli/test/simulate.test.ts`, `fixtures/behavior-tree.ts`
 - Decision rationale: `.agents/adr/implemented/architecture/2026-12-14-deterministic-runtime-actions-and-behavior-tree.md`
 
 ## Change obligations

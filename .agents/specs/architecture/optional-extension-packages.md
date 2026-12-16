@@ -52,8 +52,8 @@ Public surface (re-exported from `packages/matter/src/index.ts`):
 
 - `test/no-chemistry.test.ts` scans core sources (`protocol`, `pixel`, `runtime`, `render-canvas2d`) for legacy/chemistry/PixelAlchemist and optional-package/`three`/`pixi.js` specifiers, rejects forbidden URL path segments, runs a four-entry child process resolution probe asserting no forbidden resolutions, and includes a non-vacuity matcher check.
 - `scripts/verify-external-consumer.ts` (run by `test/package-exports.test.ts`) asserts the packed tarball contains only `package.json`, `LICENSE`, `README.md` and `dist/**` with exactly the four core `dist/<subpath>/src/index.js` entries, no forbidden resolutions (including `matter`, `voxel`, `render-pixi`), rejects optional subpath imports (`pxs-gen/matter`, `pxs-gen/voxel`, `pxs-gen/render-pixi`) and `import('pxs-gen')`, and loads the four core entries without DOM globals.
-- `test/slice-e-boundaries.test.ts` covers root manifest exports/dependencies/devDependencies/workspaces, `tsconfig.build.json` include, optional manifest metadata and dependency whitelists, parsed cross-package import isolation (including no optional package importing another, matter core-only imports, no PixelAlchemist/chemistry content), and absence of static `pixi.js` imports in `packages/render-pixi/src` with non-vacuity checks.
-- `test/slice-d-boundaries.test.ts` remains unchanged and continues to guard core/tool-package boundaries.
+- `test/extension-boundaries.test.ts` covers root manifest exports/dependencies/devDependencies/workspaces, `tsconfig.build.json` include, optional manifest metadata and dependency whitelists, parsed cross-package import isolation (including no optional package importing another, matter core-only imports, no PixelAlchemist/chemistry content), and absence of static `pixi.js` imports in `packages/render-pixi/src` with non-vacuity checks.
+- `test/tooling-boundaries.test.ts` remains unchanged and continues to guard core/tool-package boundaries.
 
 ## Invariants
 
@@ -69,7 +69,7 @@ Public surface (re-exported from `packages/matter/src/index.ts`):
 - Pixi adapter: `packages/render-pixi/src/` (`adapter.ts`, `pixi-surface.ts`, `index.ts`), tests `packages/render-pixi/test/` (`adapter`, `parity`, `pixi-surface`, `ssr-import`, `fakes`).
 - Matter: `packages/matter/src/` (`schema.ts`, `plugin.ts`, `index.ts`), tests `packages/matter/test/` (`schema`, `plugin`).
 - Protocol additive capability: `packages/protocol/src/extensions.ts`, `packages/protocol/test/core.test.ts`, `docs/protocol-v1.md`.
-- Isolation proofs: `test/no-chemistry.test.ts`, `test/package-exports.test.ts`, `scripts/verify-external-consumer.ts`, `test/slice-e-boundaries.test.ts`.
+- Isolation proofs: `test/no-chemistry.test.ts`, `test/package-exports.test.ts`, `scripts/verify-external-consumer.ts`, `test/extension-boundaries.test.ts`.
 - Decision rationale: `.agents/adr/implemented/architecture/2026-12-14-conceptual-character-protocol-and-extensions.md`, `.agents/adr/implemented/architecture/2026-12-14-single-core-npm-package-and-subpath-topology.md`, `.agents/adr/implemented/architecture/2026-12-14-vertical-slice-delivery-and-early-voxel-proof.md`.
 - Commands: `npm run typecheck`, `npm run build`, `npm run verify:package`, per-package scoped `node --test` commands, and the root boundary tests listed above.
 
