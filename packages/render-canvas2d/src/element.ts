@@ -1,8 +1,5 @@
-import type { CharacterBundle, DirectionId } from '@pxs-gen/protocol';
-import { LiveCharacterBank } from '@pxs-gen/pixel';
-import type { CompiledCharacterBank } from '@pxs-gen/pixel';
-import { Runtime } from '@pxs-gen/runtime';
-import type { RuntimeSample } from '@pxs-gen/runtime';
+import type { V2Character, V2Frame } from '@pxs-gen/pixel';
+import type { V2PlaybackSample } from '@pxs-gen/runtime';
 import { CharacterController } from './controller.ts';
 import { drawFrame } from './renderer.ts';
 import type { PixelDrawingContext } from './renderer.ts';
@@ -30,12 +27,11 @@ export function definePxsCharacter(): boolean {
   const Base = dom.HTMLElement;
 
   class PxsCharacterElement extends Base {
-    static readonly observedAttributes = ['action', 'facing', 'scale'];
+    static readonly observedAttributes = ['action', 'scale'];
 
     private canvas: CanvasLike | null = null;
     private context: PixelDrawingContext | null = null;
-    private characterBundle: CharacterBundle | null = null;
-    private runtime: Runtime | null = null;
+    private characterValue: V2Character | null = null;
     private controller: CharacterController | null = null;
     private connected = false;
     private scale = 1;
@@ -46,12 +42,12 @@ export function definePxsCharacter(): boolean {
       super();
     }
 
-    get bundle(): CharacterBundle | null {
-      return this.characterBundle;
+    get character(): V2Character | null {
+      return this.characterValue;
     }
 
-    set bundle(value: CharacterBundle | null) {
-      if (this.characterBundle === value) {
+    set character(value: V2Character | null) {
+      if (this.characterValue === value) {
         if (value && this.connected) {
           this.ensureController();
           this.controller?.start();
@@ -59,7 +55,7 @@ export function definePxsCharacter(): boolean {
         return;
       }
       this.releaseController();
-      this.characterBundle = value;
+      this.characterValue = value;
       if (!value || !this.connected) return;
       this.ensureController();
       this.controller?.start();
@@ -68,7 +64,7 @@ export function definePxsCharacter(): boolean {
     connectedCallback(): void {
       this.connected = true;
       this.ensureCanvas();
-      if (!this.characterBundle) return;
+      if (!this.characterValue) return;
       this.ensureController();
       this.controller?.start();
     }
@@ -88,15 +84,13 @@ export function definePxsCharacter(): boolean {
         this.applyScale();
         return;
       }
-      if (!value || !this.runtime) return;
-      if (name === 'action') this.runtime.request({ kind: 'action', action: value });
-      else if (name === 'facing') this.runtime.request({ kind: 'facing', direction: value as DirectionId });
+      if (!value || !this.controller) return;
+      if (name === 'action') this.controller.setAction(value);
     }
 
     private releaseController(): void {
       this.controller?.stop();
       this.controller = null;
-      this.runtime = null;
       if (this.context && this.canvas) {
         this.context.clearRect(0, 0, this.canvas.width, this.canvas.height);
       }
@@ -114,19 +108,12 @@ export function definePxsCharacter(): boolean {
     }
 
     private ensureController(): void {
-      if (this.controller || !this.characterBundle) return;
-      const bundle = this.characterBundle;
-      const runtime = new Runtime({ bundle, seed: 0, fixedDtMs: 16 });
-      const bank: CompiledCharacterBank = new LiveCharacterBank(bundle, { maxEntries: 1 });
+      if (this.controller || !this.characterValue) return;
+      const character = this.characterValue;
       const canvas = this.ensureCanvas();
       const context = canvas.getContext('2d');
-      const action = this.getAttribute('action');
-      if (action) runtime.request({ kind: 'action', action });
-      const facing = this.getAttribute('facing');
-      if (facing) runtime.request({ kind: 'facing', direction: facing as DirectionId });
       this.attributeChangedCallback('scale', null, this.getAttribute('scale'));
-      const onFrame = (sample: RuntimeSample | null, frame: Parameters<typeof drawFrame>[1] | null): void => {
-        void sample;
+      const onFrame = (_sample: V2PlaybackSample, frame: V2Frame | null): void => {
         if (this.controller !== controller || this.context !== context) return;
         if (!context) return;
         if (!frame) {
@@ -138,8 +125,9 @@ export function definePxsCharacter(): boolean {
         this.applyScale();
         drawFrame(context, frame);
       };
-      const controller = new CharacterController({ runtime, bank, onFrame });
-      this.runtime = runtime;
+      const controller = new CharacterController({ character, onFrame });
+      const action = this.getAttribute('action');
+      if (action) controller.setAction(action);
       this.context = context;
       this.controller = controller;
     }

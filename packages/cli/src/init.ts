@@ -10,7 +10,10 @@ function usage(message: string): CliError {
   return new CliError('USAGE', `${message}\nUsage: pxs-gen init <dir> --template <id>`, null, 1);
 }
 
-export async function initWorkspace(args: readonly string[]): Promise<WorkspaceCommandResult> {
+export async function initWorkspace(
+  args: readonly string[],
+  loadTemplate: (id: string) => Promise<Record<string, string>> = readTemplate,
+): Promise<WorkspaceCommandResult> {
   const positional: string[] = [];
   const flags: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -33,7 +36,7 @@ export async function initWorkspace(args: readonly string[]): Promise<WorkspaceC
 
   let files: Record<string, string>;
   try {
-    files = await readTemplate(template);
+    files = await loadTemplate(template);
   } catch (error) {
     if (error instanceof WorkspaceError && error.code === 'TEMPLATE_UNKNOWN') {
       throw new CliError('TEMPLATE_UNKNOWN', error.message, error.details);
@@ -51,7 +54,12 @@ export async function initWorkspace(args: readonly string[]): Promise<WorkspaceC
     }
   }
 
-  const workspace = await CharacterWorkspace.create(root, files, { checkpointName: 'init' });
+  const character = files['character.json'];
+  const workspace = await CharacterWorkspace.create(
+    root,
+    character === undefined ? {} : { 'character.json': character },
+    { checkpointName: 'init' },
+  );
   return {
     result: {
       path: workspace.path,

@@ -1,6 +1,7 @@
 /**
  * Packed-artifact proof: `npm run build` + `scripts/verify-external-consumer.ts`
- * must install the tarball into a temp consumer without workspace aliases.
+ * must install the tarball into a temp consumer without workspace aliases and
+ * verify v2 provenance, four subpaths, and DOM-free imports.
  */
 
 import test from 'node:test';

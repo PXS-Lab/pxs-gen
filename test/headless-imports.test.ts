@@ -13,9 +13,9 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PACKAGE_NAMES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
 const EXPECTED_EXPORTS: Record<(typeof PACKAGE_NAMES)[number], string> = {
-  protocol: 'validateBundle',
-  pixel: 'compilePixelCharacter',
-  runtime: 'Runtime',
+  protocol: 'validateV2Bundle',
+  pixel: 'compileV2Character',
+  runtime: 'createV2Playback',
   'render-canvas2d': 'drawFrame',
 };
 
@@ -39,9 +39,9 @@ const newlyDefined = DOM_GLOBALS.filter(
 console.log(JSON.stringify({
   newlyDefined,
   loaded: [
-    typeof protocol.validateBundle,
-    typeof pixel.compilePixelCharacter,
-    typeof runtime.Runtime,
+    typeof protocol.validateV2Bundle,
+    typeof pixel.compileV2Character,
+    typeof runtime.createV2Playback,
     typeof renderCanvas2d.drawFrame,
   ],
 }));
@@ -74,7 +74,7 @@ const before = new Set(Object.getOwnPropertyNames(globalThis));
 const protocol = await import('@pxs-gen/protocol');
 const DOM_GLOBALS = ['window', 'document', 'navigator', 'HTMLElement', 'HTMLCanvasElement', 'CanvasRenderingContext2D'];
 console.log(JSON.stringify({
-  loaded: typeof protocol.validateBundle,
+  loaded: typeof protocol.validateV2Bundle,
   newlyDefined: DOM_GLOBALS.filter((name) => !before.has(name) && Object.prototype.hasOwnProperty.call(globalThis, name)),
   resolutions,
 }));

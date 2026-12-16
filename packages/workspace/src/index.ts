@@ -1,12 +1,13 @@
 export { CharacterWorkspace } from './workspace.ts';
-export type { CheckpointMeta, ConceptPngImportResult, DryRunResult, ExactPngImportResult, MutationResult, PngImportResult } from './workspace.ts';
+export type { CheckpointMeta, DryRunResult, MutationResult } from './workspace.ts';
 export { decodeGridFromPng, decodePng, encodePng } from './png.ts';
-export { readBakedBuild, writeBuild } from './build.ts';
+export { readBuild, writeBuild } from './build.ts';
+export type { BuildAction, BuildArtifact, BuildFrame, BuildOutputs } from './build.ts';
 export { WorkspaceError } from './transaction.ts';
 export type { CommitPhase, FileChange, MutateOptions, WorkspaceErrorCode } from './transaction.ts';
-export type { ClipFrameOp, ConceptImportOptions, RegionPatch, TimeOffsetWarning, WorkspaceOperation } from './patch.ts';
+export type { ExactPngImportResult, RegionPatch, WorkspaceOperation } from './patch.ts';
 export type { PreviewOptions, PreviewResult, Rect, SpatialManifest } from './manifest.ts';
 export { validateWorkspaceBundle } from './validate.ts';
 export type { WorkspaceIssue, WorkspaceValidation } from './validate.ts';
 export { TEMPLATE_IDS, listTemplates, readTemplate, resolveTemplate } from './templates.ts';
-export type { TemplateInfo, TemplateTier } from './templates.ts';
+export type { TemplateInfo } from './templates.ts';

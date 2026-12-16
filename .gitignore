@@ -11,5 +11,3 @@ node_modules/
 # Build output
 dist/
 dist-packages/
-!examples/characters/*/dist/
-!examples/characters/*/dist/character.source.json

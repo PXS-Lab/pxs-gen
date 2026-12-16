@@ -4,6 +4,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -43,7 +44,10 @@ const manifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'
 };
 if (manifest.name !== 'pxs-gen') fail(`root package name is ${String(manifest.name)}`);
 if (manifest.dependencies && Object.keys(manifest.dependencies).length > 0) fail('root manifest has dependencies');
-if (manifest.exports && Object.prototype.hasOwnProperty.call(manifest.exports, '.')) fail('root manifest exports "."');
+const expectedExportKeys = SUBPATHS.map((name) => `./${name}`).sort();
+if (JSON.stringify(Object.keys(manifest.exports ?? {}).sort()) !== JSON.stringify(expectedExportKeys)) {
+  fail(`root manifest exports must be exactly four subpaths: ${JSON.stringify(manifest.exports)}`);
+}
 for (const name of SUBPATHS) {
   const entry = manifest.exports?.[`./${name}`] as { types?: string; import?: string } | undefined;
   if (!entry) fail(`root manifest missing ./${name} export`);
@@ -112,33 +116,70 @@ try {
   );
   if (unexpectedTar.length > 0) fail(`unexpected tar entries: ${JSON.stringify(unexpectedTar)}`);
 
+  const provenanceDir = 'dist/protocol/src/v2-assets';
+  const provenanceManifestPath = `${provenanceDir}/LICENSE-MANIFEST.json`;
+  if (!filePaths.includes(provenanceManifestPath)) {
+    fail(`tarball missing protocol provenance manifest ${provenanceManifestPath}`);
+  }
+  const provenanceManifest = JSON.parse(
+    run('tar', ['-xOf', tarball, `package/${provenanceManifestPath}`], workDir),
+  ) as {
+    schema?: string;
+    files?: Record<string, { sourceKind?: string; author?: string; license?: string; sha256?: string }>;
+  };
+  if (provenanceManifest.schema !== 'pxs-gen/license-manifest/1') {
+    fail(`unexpected provenance schema: ${String(provenanceManifest.schema)}`);
+  }
+  const provenanceEntries = Object.entries(provenanceManifest.files ?? {});
+  if (provenanceEntries.length === 0) fail('provenance manifest lists no files');
+  const expectedProvenanceFiles = [
+    provenanceManifestPath,
+    ...provenanceEntries.map(([name]) => `${provenanceDir}/${name}`),
+  ].sort();
+  const actualProvenanceFiles = filePaths.filter((path) => path.startsWith(`${provenanceDir}/`)).sort();
+  if (JSON.stringify(actualProvenanceFiles) !== JSON.stringify(expectedProvenanceFiles)) {
+    fail(`protocol provenance files mismatch: ${JSON.stringify(actualProvenanceFiles)}`);
+  }
+  for (const [name, meta] of provenanceEntries) {
+    if (!/^[a-z0-9][a-z0-9.-]*\.json$/.test(name)) fail(`invalid provenance asset name "${name}"`);
+    if (meta.sourceKind !== 'original' || meta.license !== 'MIT' || !meta.author) {
+      fail(`provenance metadata incomplete for ${name}: ${JSON.stringify(meta)}`);
+    }
+    const content = run('tar', ['-xOf', tarball, `package/${provenanceDir}/${name}`], workDir);
+    const digest = createHash('sha256').update(content, 'utf8').digest('hex');
+    if (digest !== meta.sha256) {
+      fail(`provenance hash mismatch for ${name}: ${digest} !== ${String(meta.sha256)}`);
+    }
+  }
+
   writeFileSync(join(consumerDir, 'package.json'), JSON.stringify({ name: 'external-consumer', private: true, type: 'module' }));
   run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', tarball], consumerDir);
 
-  const consumerSource = `import type { ValidationResult } from 'pxs-gen/protocol';
-import { validateBundle } from 'pxs-gen/protocol';
-import type { CompiledCharacterBank, PixelFrame } from 'pxs-gen/pixel';
-import { compilePixelCharacter } from 'pxs-gen/pixel';
-import type { RuntimeOptions, RuntimeSample } from 'pxs-gen/runtime';
-import { Runtime } from 'pxs-gen/runtime';
+  const consumerSource = `import type { V2Bundle, V2ValidationResult } from 'pxs-gen/protocol';
+import { validateV2Bundle } from 'pxs-gen/protocol';
+import type { V2Character, V2CompileOptions, V2Frame } from 'pxs-gen/pixel';
+import { compileV2Character } from 'pxs-gen/pixel';
+import type { V2PlaybackSample, V2Runtime } from 'pxs-gen/runtime';
+import { createV2Playback } from 'pxs-gen/runtime';
 import type { ControllerOptions, PixelDrawingContext } from 'pxs-gen/render-canvas2d';
 import { CharacterController, drawFrame } from 'pxs-gen/render-canvas2d';
 
 export function check(
-  bundle: RuntimeOptions['bundle'],
-  bank: CompiledCharacterBank,
-  frame: PixelFrame,
+  bundle: V2Bundle,
+  frame: V2Frame,
   ctx: PixelDrawingContext,
 ): void {
-  const validation: ValidationResult = validateBundle(bundle);
-  const options: RuntimeOptions = { bundle, seed: 1, fixedDtMs: 16 };
-  const runtime = new Runtime(options);
-  const controllerOptions: ControllerOptions = { runtime, bank };
+  const validation: V2ValidationResult = validateV2Bundle(bundle);
+  const options: V2CompileOptions = { facing: 'e' };
+  const character: V2Character = compileV2Character(bundle, options);
+  const runtime: V2Runtime = createV2Playback(character);
+  runtime.play(runtime.actionIds[0]!);
+  const sample: V2PlaybackSample = runtime.step(16);
+  const controllerOptions: ControllerOptions = { character };
   const controller: CharacterController = new CharacterController(controllerOptions);
-  const sample: RuntimeSample | null = runtime.sample();
-  void controller;
+  void validation;
   void sample;
-  void compilePixelCharacter;
+  void controller;
   drawFrame(ctx, frame);
 }
 `;
@@ -187,7 +228,7 @@ const renderCanvas2d = await import('pxs-gen/render-canvas2d');
 const newlyDefined = DOM_GLOBALS.filter(
   (name) => !before.has(name) && Object.prototype.hasOwnProperty.call(globalThis, name),
 );
-// Module loading boundary probe: optional subpaths must reject at runtime.
+// Module loading boundary probe: only the four root subpaths are exported.
 async function rejected(specifier) {
   try {
     await import(specifier);
@@ -202,22 +243,23 @@ try {
 } catch {
   rootRejected = true;
 }
-const optionalRejected = {
-  matter: await rejected('pxs-gen/matter'),
-  voxel: await rejected('pxs-gen/voxel'),
-  'render-pixi': await rejected('pxs-gen/render-pixi'),
+const disallowedRejected = {
+  cli: await rejected('pxs-gen/cli'),
+  mcp: await rejected('pxs-gen/mcp'),
+  workspace: await rejected('pxs-gen/workspace'),
+  viewer: await rejected('pxs-gen/viewer'),
 };
 console.log(JSON.stringify({
   newlyDefined,
   loaded: [
-    typeof protocol.validateBundle,
-    typeof pixel.compilePixelCharacter,
-    typeof runtime.Runtime,
+    typeof protocol.validateV2Bundle,
+    typeof pixel.compileV2Character,
+    typeof runtime.createV2Playback,
     typeof renderCanvas2d.drawFrame,
   ],
   resolutions,
   rootRejected,
-  optionalRejected,
+  disallowedRejected,
 }));
 `;
   const probeResult = JSON.parse(run(process.execPath, ['--input-type=module', '-e', probe], consumerDir)) as {
@@ -225,21 +267,21 @@ console.log(JSON.stringify({
     loaded: string[];
     resolutions: string[];
     rootRejected: boolean;
-    optionalRejected: Record<string, boolean>;
+    disallowedRejected: Record<string, boolean>;
   };
   if (JSON.stringify(probeResult.loaded) !== JSON.stringify(['function', 'function', 'function', 'function'])) {
     fail(`unexpected loaded exports: ${JSON.stringify(probeResult.loaded)}`);
   }
   if (probeResult.newlyDefined.length > 0) fail(`DOM globals defined: ${JSON.stringify(probeResult.newlyDefined)}`);
   if (!probeResult.rootRejected) fail("import('pxs-gen') did not reject");
-  for (const name of ['matter', 'voxel', 'render-pixi']) {
-    if (!probeResult.optionalRejected[name]) fail(`import('pxs-gen/${name}') did not reject`);
+  for (const name of ['cli', 'mcp', 'workspace', 'viewer']) {
+    if (!probeResult.disallowedRejected[name]) fail(`import('pxs-gen/${name}') did not reject`);
   }
   if (!probeResult.resolutions.every((url) => url.startsWith('file:'))) {
     fail(`non-file resolution recorded: ${JSON.stringify(probeResult.resolutions)}`);
   }
   const forbidden = probeResult.resolutions.filter((url) =>
-    ['cli/', 'mcp/', 'workspace/', 'viewer/', 'pixi', 'three', 'voxel-fixture', 'matter', 'voxel', 'render-pixi', '@pxs-gen', 'packages/'].some((token) =>
+    ['cli/', 'mcp/', 'workspace/', 'viewer/', '@pxs-gen', 'packages/'].some((token) =>
       url.includes(token),
     ),
   );

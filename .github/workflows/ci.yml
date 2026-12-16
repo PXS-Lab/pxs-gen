@@ -45,23 +45,15 @@ jobs:
           node --input-type=module -e '
             import { globSync } from "node:fs";
             import { spawnSync } from "node:child_process";
-            const files = [...globSync("test/*.test.ts"), ...globSync("packages/*/test/*.test.ts")]
-              .filter((f) => f !== "packages/bakery/test/timing.test.ts")
-              .sort();
+            const files = [...globSync("test/**/*.test.ts"), ...globSync("packages/*/test/**/*.test.ts")].sort();
             const res = spawnSync(process.execPath, ["--test", "--test-concurrency=2", ...files], { stdio: "inherit" });
             process.exit(res.status ?? 1);
           '
 
-      - name: Run isolated bakery timing test
-        run: node --test packages/bakery/test/timing.test.ts
-
-      - name: Verify skill and character examples
-        run: node --test scripts/verify-skill-showcase.test.ts
-
       - name: Verify core external consumer tarball
         run: npm run verify:package
 
-      - name: Verify all 6 release package tarballs
+      - name: Verify all 3 release package tarballs
         run: npm run verify:release-packages
 
       - name: Test framework examples (React and Vue)
@@ -69,6 +61,3 @@ jobs:
           npm --prefix examples/react ci
           npm --prefix examples/vue ci
           npm run test:examples
-
-      - name: Verify voxel freeze report
-        run: npm run freeze-report

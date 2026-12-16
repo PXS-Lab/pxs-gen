@@ -9,11 +9,13 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { canonicalStringify } from '@pxs-gen/protocol';
-import { CharacterWorkspace } from '@pxs-gen/workspace';
+import { CharacterWorkspace, WorkspaceError } from '@pxs-gen/workspace';
+
+import { fixtureBundle } from '../../workspace/test/fixtures.ts';
+import { initWorkspace } from '../src/init.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
-const PACK_ROOT = resolve(REPO_ROOT, 'fixtures/starter-humanoid');
 
 function runCli(args: string[]): SpawnSyncReturns<string> {
   return spawnSync(process.execPath, [CLI_BIN, ...args], { cwd: REPO_ROOT, encoding: 'utf8' });
@@ -33,49 +35,76 @@ function tempDir(t: TestContext): string {
   return root;
 }
 
-test('init --template starter-humanoid creates a revision 1 workspace with an init checkpoint', async (t: TestContext) => {
+test('init filters template files down to character.json and creates an init checkpoint', async (t: TestContext) => {
   const root = join(tempDir(t), 'workspace');
-  const child = runCli(['init', '--template', 'starter-humanoid', root]);
-  assert.equal(child.status, 0, child.stderr);
-  assert.equal(child.stderr, '');
-  const output = JSON.parse(child.stdout) as { path: string; template: string; revision: number; checkpoints: Array<{ id: string; name: string | null; revision: number; files: string[] }> };
-  assert.equal(child.stdout, `${canonicalStringify(output)}\n`);
-  assert.equal(output.path, root);
-  assert.equal(output.template, 'starter-humanoid');
-  assert.equal(output.revision, 1);
-  assert.equal(output.checkpoints.length, 1);
-  assert.equal(output.checkpoints[0].id, 'checkpoint-1');
-  assert.equal(output.checkpoints[0].name, 'init');
-  assert.equal(output.checkpoints[0].revision, 1);
-  assert.ok(output.checkpoints[0].files.includes('character.json'));
-  assert.ok(output.checkpoints[0].files.includes('bt.json'));
+  const files: Record<string, string> = {
+    'character.json': canonicalStringify(fixtureBundle()),
+    'LICENSE-MANIFEST.json': JSON.stringify({ schema: 'pxs-gen/license-manifest/1', license: 'MIT' }),
+    'parts/head.json': JSON.stringify({ id: 'head' }),
+    'bt.json': JSON.stringify({ schema: 'pxs-gen/bt/1' }),
+  };
+  const output = await initWorkspace([root, '--template', 'starter-humanoid'], async () => files);
+  assert.equal(output.exitCode, 0);
+  assert.deepEqual(output.result, {
+    path: root,
+    template: 'starter-humanoid',
+    revision: 1,
+    checkpoints: [{ id: 'checkpoint-1', name: 'init', revision: 1, files: ['character.json'] }],
+  });
+  assert.deepEqual(readdirSync(root).filter((name) => name !== '.pxs-gen').sort(), ['character.json']);
+  assert.equal(existsSync(join(root, 'LICENSE-MANIFEST.json')), false);
+  assert.equal(existsSync(join(root, 'parts')), false);
+  assert.equal(existsSync(join(root, 'bt.json')), false);
+  assert.equal(readFileSync(join(root, 'character.json'), 'utf8'), canonicalStringify(fixtureBundle()));
 
   const workspace = await CharacterWorkspace.open(root);
   assert.equal(workspace.revision, 1);
-  assert.deepEqual(workspace.listCheckpoints().map(({ id, name }) => ({ id, name })), [{ id: 'checkpoint-1', name: 'init' }]);
-  assert.equal(workspace.validate({ strict: true }).ok, true);
-  assert.deepEqual(readdirSync(join(root, 'parts')).sort(), ['arms.json', 'head.json', 'legs.json', 'torso.json']);
-  assert.equal(readFileSync(join(root, 'LICENSE-MANIFEST.json'), 'utf8'), readFileSync(join(PACK_ROOT, 'LICENSE-MANIFEST.json'), 'utf8'));
+  assert.equal(workspace.validate().ok, true);
+  assert.deepEqual(workspace.listCheckpoints(), [{ id: 'checkpoint-1', name: 'init', revision: 1, files: ['character.json'] }]);
+  const snapshot = JSON.parse(readFileSync(join(root, '.pxs-gen/checkpoints/checkpoint-1.json'), 'utf8')) as {
+    files: Record<string, string>;
+  };
+  assert.deepEqual(Object.keys(snapshot.files), ['character.json']);
 });
 
-test('init refuses a non-empty directory without changing it', (t: TestContext) => {
+test('init rejects templates without character.json before creating the directory', async (t: TestContext) => {
+  const root = join(tempDir(t), 'workspace');
+  await assert.rejects(
+    () => initWorkspace([root, '--template', 'starter-humanoid'], async () => ({
+      'LICENSE-MANIFEST.json': '{}',
+      'parts/head.json': '{}',
+    })),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'WORKSPACE_INVALID',
+  );
+  assert.equal(existsSync(root), false);
+});
+
+test('init CLI reports TEMPLATE_UNKNOWN and refuses non-empty directories without writing', (t: TestContext) => {
+  const parent = tempDir(t);
+  const unknownRoot = join(parent, 'unknown');
+  const unknown = runCli(['init', '--template', 'unknown', unknownRoot]);
+  assert.equal(unknown.status, 2, unknown.stderr);
+  assert.equal(unknown.stdout, '');
+  assert.equal(parseError(unknown.stderr).code, 'TEMPLATE_UNKNOWN');
+  assert.equal(existsSync(unknownRoot), false);
+
   const root = tempDir(t);
   const sentinel = join(root, 'keep.txt');
   writeFileSync(sentinel, 'keep me');
-  const child = runCli(['init', root, '--template', 'starter-humanoid']);
-  assert.equal(child.status, 2, child.stderr);
-  assert.equal(child.stdout, '');
-  assert.equal(parseError(child.stderr).code, 'INIT_DIR_NOT_EMPTY');
+  const nonEmpty = runCli(['init', root, '--template', 'starter-humanoid']);
+  assert.equal(nonEmpty.status, 2, nonEmpty.stderr);
+  assert.equal(nonEmpty.stdout, '');
+  assert.equal(parseError(nonEmpty.stderr).code, 'INIT_DIR_NOT_EMPTY');
   assert.equal(readFileSync(sentinel, 'utf8'), 'keep me');
   assert.equal(existsSync(join(root, 'character.json')), false);
   assert.deepEqual(readdirSync(root), ['keep.txt']);
-});
 
-test('init refuses an unknown template without creating the directory', (t: TestContext) => {
-  const root = join(tempDir(t), 'workspace');
-  const child = runCli(['init', '--template', 'unknown', root]);
-  assert.equal(child.status, 2, child.stderr);
-  assert.equal(child.stdout, '');
-  assert.equal(parseError(child.stderr).code, 'TEMPLATE_UNKNOWN');
-  assert.equal(existsSync(root), false);
+  const missingTemplate = runCli(['init', join(parent, 'missing-template')]);
+  assert.equal(missingTemplate.status, 1, missingTemplate.stderr);
+  assert.equal(missingTemplate.stdout, '');
+  assert.equal(parseError(missingTemplate.stderr).code, 'USAGE');
+
+  const missingDir = runCli(['init', '--template', 'starter-humanoid']);
+  assert.equal(missingDir.status, 1, missingDir.stderr);
+  assert.equal(parseError(missingDir.stderr).code, 'USAGE');
 });

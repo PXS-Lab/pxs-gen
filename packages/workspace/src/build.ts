@@ -1,136 +1,212 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { canonicalStringify } from '@pxs-gen/protocol';
-import type { CharacterBundle, DirectionId } from '@pxs-gen/protocol';
-import { bakeCharacter } from '@pxs-gen/pixel';
-import type { BakedCharacter, BakedVariant, PixelCharacter, PixelFrame } from '@pxs-gen/pixel';
+import { canonicalStringify, type V2Bundle } from '@pxs-gen/protocol';
+import { compileV2Character, diagnoseV2Character } from '@pxs-gen/pixel';
+import type { StructuralDiagnostic, V2Character } from '@pxs-gen/pixel';
 
 import { WorkspaceError } from './transaction.ts';
 
-interface BundleSource {
-  readBundle(): CharacterBundle;
+export interface BundleSource {
+  readBundle(): V2Bundle;
 }
 
-function admittedFacings(bundle: CharacterBundle): DirectionId[] {
-  switch (bundle.rig.facing.mode) {
-    case '2dir': return ['e', 'w'];
-    case '4dir': return ['e', 'w', 'n', 's'];
-    case '8dir':
-    case '3d': return ['e', 'w', 'n', 's', 'ne', 'nw', 'se', 'sw'];
-  }
+export interface BuildFrame {
+  actionId: string;
+  frameIndex: number;
+  width: 64;
+  height: 64;
+  durationMs: number;
+  requestedPose: string;
+  resolvedPose: string;
+  rgba: string;
 }
 
-function encodeRgba(rgba: Uint8Array | Uint8ClampedArray): string {
+export interface BuildAction {
+  loop: boolean;
+  frames: BuildFrame[];
+}
+
+export interface BuildArtifact {
+  schema: 'pxs-gen/build/2.0';
+  baseId: string;
+  actionLib: string;
+  contentHash: string;
+  canvas: 64;
+  groundY: 50;
+  facing: 'e' | 'w';
+  hideEquipment: boolean;
+  frames: Record<string, BuildAction>;
+  diagnostics: readonly StructuralDiagnostic[];
+}
+
+export interface BuildOutputs {
+  source: string;
+  build: string;
+}
+
+function encodeRgba(rgba: Uint8ClampedArray | Uint8Array): string {
   return Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength).toString('base64');
 }
 
-function decodeRgba(value: unknown): Uint8ClampedArray {
-  if (typeof value !== 'string') throw new Error('rgba must be a base64 string');
-  return new Uint8ClampedArray(Buffer.from(value, 'base64'));
-}
-
-function serializeCharacter(character: PixelCharacter): unknown {
-  return {
-    ...character,
-    atlas: { ...character.atlas, rgba: encodeRgba(character.atlas.rgba) },
-    frames: Object.fromEntries(Object.entries(character.frames).map(([actionId, frames]) => [
-      actionId,
-      frames.map((frame) => ({ ...frame, rgba: encodeRgba(frame.rgba) })),
-    ])),
-  };
-}
-
-function deserializeCharacter(value: unknown): PixelCharacter {
-  if (typeof value !== 'object' || value === null) throw new Error('character must be an object');
-  const record = value as Record<string, unknown>;
-  if (typeof record.styleId !== 'string' || typeof record.atlas !== 'object' || record.atlas === null || typeof record.frames !== 'object' || record.frames === null) {
-    throw new Error('compiled character is malformed');
-  }
-  const atlas = record.atlas as Record<string, unknown>;
-  if (!Number.isInteger(atlas.width) || !Number.isInteger(atlas.height)) throw new Error('atlas dimensions are malformed');
-  const frames: Record<string, PixelFrame[]> = {};
-  for (const [actionId, entries] of Object.entries(record.frames)) {
-    if (!Array.isArray(entries)) throw new Error('frames must be arrays');
-    frames[actionId] = entries.map((entry) => {
-      if (typeof entry !== 'object' || entry === null) throw new Error('frame must be an object');
-      const frame = entry as Record<string, unknown>;
-      if (
-        typeof frame.actionId !== 'string' ||
-        !Number.isInteger(frame.frameIndex) ||
-        !Number.isInteger(frame.width) ||
-        !Number.isInteger(frame.height) ||
-        !Number.isFinite(frame.durationMs)
-      ) throw new Error('frame metadata is malformed');
-      return {
+function serializeCharacter(
+  character: V2Character,
+  facing: 'e' | 'w',
+  hideEquipment: boolean,
+): BuildArtifact {
+  const frames: Record<string, BuildAction> = {};
+  for (const [actionId, entry] of Object.entries(character.frames)) {
+    frames[actionId] = {
+      loop: entry.loop,
+      frames: entry.frames.map((frame) => ({
         actionId: frame.actionId,
-        frameIndex: frame.frameIndex as number,
-        width: frame.width as number,
-        height: frame.height as number,
-        durationMs: frame.durationMs as number,
-        rgba: decodeRgba(frame.rgba),
-        state: frame.state as PixelFrame['state'],
-      };
-    });
+        frameIndex: frame.frameIndex,
+        width: frame.width,
+        height: frame.height,
+        durationMs: frame.durationMs,
+        requestedPose: frame.requestedPose,
+        resolvedPose: frame.resolvedPose,
+        rgba: encodeRgba(frame.rgba),
+      })),
+    };
   }
   return {
-    atlas: { width: atlas.width as number, height: atlas.height as number, rgba: decodeRgba(atlas.rgba) },
+    schema: 'pxs-gen/build/2.0',
+    baseId: character.baseId,
+    actionLib: character.actionLib,
+    contentHash: character.contentHash,
+    canvas: character.canvas,
+    groundY: character.groundY,
+    facing,
+    hideEquipment,
     frames,
-    styleId: record.styleId,
+    diagnostics: diagnoseV2Character(character),
   };
 }
 
-export async function writeBuild(workspace: BundleSource, outDir: string): Promise<{ source: string; baked: string }> {
+export async function writeBuild(workspace: BundleSource, outDir: string): Promise<BuildOutputs> {
   const bundle = workspace.readBundle();
-  const baked = bakeCharacter(bundle, [{}, ...admittedFacings(bundle).map((facing) => ({ facing }))]);
-  const source = join(outDir, 'character.source.json');
-  const bakedPath = join(outDir, 'character.baked.json');
+  const facing: 'e' | 'w' = 'e';
+  const hideEquipment = false;
+  const character = compileV2Character(bundle, { facing, hideEquipment });
+  const artifact = serializeCharacter(character, facing, hideEquipment);
+  const source = join(outDir, 'character.json');
+  const buildPath = join(outDir, 'character.build.json');
   await mkdir(outDir, { recursive: true });
   await writeFile(source, canonicalStringify(bundle), 'utf8');
-  await writeFile(bakedPath, canonicalStringify({
-    schema: 'pxs-gen/baked-json/1',
-    baked: {
-      ...baked,
-      variants: baked.variants.map((variant: BakedVariant) => ({ ...variant, character: serializeCharacter(variant.character) })),
-    },
-  }), 'utf8');
-  return { source, baked: bakedPath };
+  await writeFile(buildPath, canonicalStringify(artifact), 'utf8');
+  return { source, build: buildPath };
 }
 
-export async function readBakedBuild(path: string): Promise<BakedCharacter> {
+const POSE_SET: Readonly<Record<string, true>> = {
+  default: true,
+  idle_a: true,
+  idle_b: true,
+  walk_a: true,
+  pass_a: true,
+  walk_b: true,
+  pass_b: true,
+  windup: true,
+  strike: true,
+  follow: true,
+  thrust: true,
+  guard_low: true,
+  upward: true,
+  back_swing: true,
+};
+const DIAGNOSTIC_CODES: Readonly<Record<string, true>> = {
+  EDGE_OVERFLOW: true,
+  ANCHOR_DRIFT: true,
+  LAYER_CLIPPING: true,
+  DETACHED_LIMB: true,
+  POSE_MISSING: true,
+  EMPTY_FRAME: true,
+};
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isValidRgbaBase64(value: string): boolean {
+  if (value.length % 4 !== 0) return false;
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return false;
+  const bytes = Buffer.from(value, 'base64');
+  return bytes.length === 64 * 64 * 4;
+}
+
+export async function readBuild(path: string): Promise<BuildArtifact> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(await readFile(path, 'utf8'));
   } catch (error) {
-    throw new WorkspaceError('WORKSPACE_INVALID', `cannot read baked build "${path}"`, error);
+    throw new WorkspaceError('WORKSPACE_INVALID', `cannot read build "${path}"`, error);
   }
   try {
-    if (typeof parsed !== 'object' || parsed === null) throw new Error('build must be an object');
-    const envelope = parsed as Record<string, unknown>;
-    if (envelope.schema !== 'pxs-gen/baked-json/1') throw new Error('unsupported baked JSON schema');
-    const baked = envelope.baked;
-    if (typeof baked !== 'object' || baked === null) throw new Error('missing baked character');
-    const record = baked as Record<string, unknown>;
-    if (record.schema !== 'pxs-gen/baked/1' || typeof record.contentHash !== 'string' || typeof record.bundle !== 'object' || record.bundle === null || !Array.isArray(record.variants)) {
-      throw new Error('baked character is malformed');
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('build must be an object');
+    const record = parsed as Record<string, unknown>;
+    if (record.schema !== 'pxs-gen/build/2.0') throw new Error('unsupported build schema');
+    if (typeof record.baseId !== 'string' || typeof record.actionLib !== 'string' || typeof record.contentHash !== 'string') {
+      throw new Error('build metadata is malformed');
     }
-    return {
-      schema: 'pxs-gen/baked/1',
-      contentHash: record.contentHash,
-      bundle: record.bundle as CharacterBundle,
-      variants: record.variants.map((entry) => {
-        if (typeof entry !== 'object' || entry === null) throw new Error('variant must be an object');
-        const variant = entry as Record<string, unknown>;
-        if (typeof variant.compileHash !== 'string' || typeof variant.hideEquipment !== 'boolean') throw new Error('variant metadata is malformed');
-        return {
-          facing: (variant.facing ?? null) as DirectionId | null,
-          hideEquipment: variant.hideEquipment,
-          compileHash: variant.compileHash,
-          character: deserializeCharacter(variant.character),
-        };
-      }),
-    };
+    if (record.canvas !== 64 || record.groundY !== 50) throw new Error('build canvas metadata is malformed');
+    if (record.facing !== 'e' && record.facing !== 'w') throw new Error('build facing is malformed');
+    if (typeof record.hideEquipment !== 'boolean') throw new Error('build flags are malformed');
+    if (typeof record.frames !== 'object' || record.frames === null || Array.isArray(record.frames)) {
+      throw new Error('build frames are malformed');
+    }
+    const frames = record.frames as Record<string, unknown>;
+    for (const [actionId, entry] of Object.entries(frames)) {
+      if (!isPlainRecord(entry)) throw new Error(`action "${actionId}" is malformed`);
+      const action = entry;
+      if (typeof action.loop !== 'boolean' || !Array.isArray(action.frames)) throw new Error(`action "${actionId}" is malformed`);
+      if (action.frames.length === 0 || action.frames.length > 256) throw new Error(`action "${actionId}" frames are malformed`);
+      for (let index = 0; index < action.frames.length; index += 1) {
+        const frame = action.frames[index];
+        if (!isPlainRecord(frame)) throw new Error(`action "${actionId}" frame is malformed`);
+        if (
+          frame.actionId !== actionId ||
+          frame.frameIndex !== index ||
+          frame.width !== 64 ||
+          frame.height !== 64 ||
+          !Number.isSafeInteger(frame.durationMs) ||
+          (frame.durationMs as number) < 1 ||
+          (frame.durationMs as number) > 1000 ||
+          typeof frame.requestedPose !== 'string' ||
+          POSE_SET[frame.requestedPose] !== true ||
+          typeof frame.resolvedPose !== 'string' ||
+          POSE_SET[frame.resolvedPose] !== true ||
+          typeof frame.rgba !== 'string' ||
+          !isValidRgbaBase64(frame.rgba)
+        ) {
+          throw new Error(`action "${actionId}" frame ${String(index)} is malformed`);
+        }
+      }
+    }
+    if (!Array.isArray(record.diagnostics)) throw new Error('build diagnostics are malformed');
+    for (let index = 0; index < record.diagnostics.length; index += 1) {
+      const entry = record.diagnostics[index];
+      if (!isPlainRecord(entry)) throw new Error(`diagnostic ${String(index)} is malformed`);
+      const diagnosticActionId = entry.actionId;
+      const diagnosticFrameIndex = entry.frameIndex;
+      if (
+        typeof entry.code !== 'string' ||
+        DIAGNOSTIC_CODES[entry.code] !== true ||
+        (entry.severity !== 'error' && entry.severity !== 'warning') ||
+        typeof diagnosticActionId !== 'string' ||
+        !Number.isSafeInteger(diagnosticFrameIndex) ||
+        (diagnosticFrameIndex as number) < 0 ||
+        typeof entry.path !== 'string' ||
+        !isPlainRecord(entry.details)
+      ) {
+        throw new Error(`diagnostic ${String(index)} is malformed`);
+      }
+      const action = frames[diagnosticActionId];
+      if (!isPlainRecord(action) || !Array.isArray(action.frames) || (diagnosticFrameIndex as number) >= action.frames.length) {
+        throw new Error(`diagnostic ${String(index)} references an unknown frame`);
+      }
+    }
+    return record as unknown as BuildArtifact;
   } catch (error) {
-    throw new WorkspaceError('WORKSPACE_INVALID', `invalid baked build "${path}"`, error);
+    throw new WorkspaceError('WORKSPACE_INVALID', `invalid build "${path}"`, error);
   }
 }

@@ -1,24 +1,40 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 
-import { canonicalStringify } from '@pxs-gen/protocol';
-import type { ActionEvent, ActionSpec, CharacterBundle, ClipRule, ClipSpec, PartAsset, Pxs2DSymbolDef, RGBA } from '@pxs-gen/protocol';
-import { validateBehaviorTree } from '@pxs-gen/runtime';
-import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
-import { auditBundleCraft, type AsepriteImport, type BundleCraftAudit, type CraftThresholds, type ImportReport } from '@pxs-gen/craft';
+import { canonicalStringify, type V2Bundle, type V2Part } from '@pxs-gen/protocol';
 
 import { renderWorkspacePreview } from './preview.ts';
 import type { PreviewOptions, PreviewResult } from './manifest.ts';
-import { applyWorkspaceOperation, type AppliedOperation, type ComposeMotionPatch, type ConceptImportOptions, type RegionPatch, type TimeOffsetWarning, type WorkspaceOperation, type ClipFrameOp } from './patch.ts';
-import { commitFiles, describeChanges, pathExists, readRevision, recoverCommit, WorkspaceError, type CommitPhase, type ContentChange, type FileChange, type MutateOptions } from './transaction.ts';
+import {
+  applyWorkspaceOperation,
+  type AppliedOperation,
+  type ExactPngImportResult,
+  type RegionPatch,
+  type WorkspaceOperation,
+} from './patch.ts';
+import {
+  assertCheckpointId,
+  assertTrackedWorkspaceFile,
+  checkpointIdFromFileName,
+  checkpointMetadataPath,
+  commitFiles,
+  describeChanges,
+  pathExists,
+  readRevision,
+  recoverCommit,
+  WorkspaceError,
+  type CommitPhase,
+  type ContentChange,
+  type FileChange,
+  type MutateOptions,
+} from './transaction.ts';
 import { validateWorkspaceBundle, type WorkspaceValidation } from './validate.ts';
 
 export interface MutationResult<T> {
   dryRun: false;
   revision: number;
   changes: FileChange[];
-  warnings: TimeOffsetWarning[];
   result: T;
 }
 
@@ -26,22 +42,8 @@ export interface DryRunResult<T> {
   dryRun: true;
   revision: number;
   planned: FileChange[];
-  warnings: TimeOffsetWarning[];
   result: T;
 }
-
-export interface ExactPngImportResult {
-  width: number;
-  height: number;
-  grid: string[];
-}
-
-export interface ConceptPngImportResult extends ExactPngImportResult {
-  symbols: Record<string, Pxs2DSymbolDef>;
-  report: ImportReport;
-}
-
-export type PngImportResult = ExactPngImportResult | ConceptPngImportResult;
 
 export interface CheckpointMeta {
   id: string;
@@ -66,28 +68,70 @@ function parseJson(text: string, label: string): unknown {
   }
 }
 
-function assertSafePath(path: string): void {
-  if (!path || isAbsolute(path) || path.includes('\\') || path.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) {
-    throw new WorkspaceError('WORKSPACE_INVALID', `unsafe workspace path "${path}"`);
+function parseBundle(text: string, label = 'character.json'): V2Bundle {
+  const value = parseJson(text, label);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} must contain an object`);
   }
+  return value as V2Bundle;
 }
 
-function bundleFromFiles(files: Record<string, string>): CharacterBundle {
-  const character = parseJson(files['character.json'] ?? '', 'character.json');
-  if (typeof character !== 'object' || character === null || Array.isArray(character)) {
-    throw new WorkspaceError('WORKSPACE_INVALID', 'character.json must contain an object');
+function bundleFromFiles(files: Record<string, string>): V2Bundle {
+  const content = files['character.json'];
+  if (content === undefined) throw new WorkspaceError('WORKSPACE_INVALID', 'character.json is required');
+  return parseBundle(content);
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function validateCheckpointFile(value: unknown, label: string, fileName: string): CheckpointFile {
+  if (!isPlainRecord(value)) throw new WorkspaceError('WORKSPACE_INVALID', `${label} is malformed`);
+  const id = value.id;
+  assertCheckpointId(id, `${label} id`);
+  if (fileName !== `${id}.json`) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} id does not match its file name`, { id, fileName });
   }
-  const parts: Record<string, PartAsset> = {};
-  for (const path of Object.keys(files).sort()) {
-    const match = /^parts\/([^/]+)\.json$/.exec(path);
-    if (!match) continue;
-    const value = parseJson(files[path], path);
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-      throw new WorkspaceError('WORKSPACE_INVALID', `${path} must contain an object`);
+  const revision = value.revision;
+  if (!Number.isSafeInteger(revision) || (revision as number) < 1) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} revision is malformed`, { id, revision });
+  }
+  if (id !== `checkpoint-${String(revision)}`) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} id does not match its revision`, { id, revision });
+  }
+  const name = value.name;
+  if (name !== null && typeof name !== 'string') {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} name is malformed`, { id });
+  }
+  const files = value.files;
+  if (!isPlainRecord(files)) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} files are malformed`, { id });
+  }
+  const normalized: Record<string, string> = {};
+  for (const key of Object.keys(files)) {
+    assertTrackedWorkspaceFile(key, `${label} files key`);
+    const content = files[key];
+    if (typeof content !== 'string') {
+      throw new WorkspaceError('WORKSPACE_INVALID', `${label} file content is malformed`, { id, key });
     }
-    parts[match[1]] = value as PartAsset;
+    normalized[key] = content;
   }
-  return { ...(character as Record<string, unknown>), parts } as unknown as CharacterBundle;
+  if (!Object.hasOwn(normalized, 'character.json')) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} snapshot must include character.json`, { id });
+  }
+  return { id, name, revision: revision as number, files: normalized };
+}
+
+async function prepareCheckpointMetadata(
+  root: string,
+  checkpoint: CheckpointFile,
+): Promise<{ tempPath: string; finalPath: string }> {
+  const finalPath = join(root, checkpointMetadataPath(checkpoint.id));
+  await mkdir(dirname(finalPath), { recursive: true });
+  const tempPath = `${finalPath}.tmp`;
+  await writeFile(tempPath, canonicalStringify(checkpoint), 'utf8');
+  return { tempPath, finalPath };
 }
 
 function revisionSync(root: string): number {
@@ -145,11 +189,19 @@ export class CharacterWorkspace {
     return new CharacterWorkspace(root, options);
   }
 
+  // Workspaces are a fixed single-file set: only character.json is tracked. Template license/provenance files are not workspace files.
   static async create(
     path: string,
     files: Record<string, string>,
     options: { checkpointName?: string } = {},
   ): Promise<CharacterWorkspace> {
+    const unsupported = Object.keys(files).filter((key) => key !== 'character.json').sort();
+    if (unsupported.length > 0) {
+      throw new WorkspaceError('WORKSPACE_INVALID', 'workspace create accepts only character.json', { unsupported });
+    }
+    if (!Object.hasOwn(files, 'character.json')) {
+      throw new WorkspaceError('WORKSPACE_INVALID', 'workspace create requires character.json');
+    }
     const root = resolve(path);
     if (existsSync(root)) {
       let entries: string[];
@@ -162,7 +214,6 @@ export class CharacterWorkspace {
     } else {
       await mkdir(root, { recursive: true });
     }
-    for (const filePath of Object.keys(files)) assertSafePath(filePath);
     const bundle = bundleFromFiles(files);
     const validation = validateWorkspaceBundle(bundle);
     if (!validation.ok) throw new WorkspaceError('VALIDATION_FAILED', 'initial workspace bundle is invalid', { issues: validation.issues });
@@ -171,13 +222,17 @@ export class CharacterWorkspace {
       id: 'checkpoint-1',
       name,
       revision: 1,
-      files: Object.fromEntries(Object.entries(files).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)),
+      files: { 'character.json': files['character.json'] },
     };
-    const changes: ContentChange[] = [
-      ...Object.entries(files).map(([filePath, content]) => ({ path: filePath, content })),
-      { path: '.pxs-gen/checkpoints/checkpoint-1.json', content: canonicalStringify(checkpoint) },
-    ];
-    await commitFiles(root, 0, changes);
+    validateCheckpointFile(checkpoint, 'initial checkpoint', 'checkpoint-1.json');
+    const prepared = await prepareCheckpointMetadata(root, checkpoint);
+    try {
+      await commitFiles(root, 0, [{ path: 'character.json', content: files['character.json'] }]);
+      await rename(prepared.tempPath, prepared.finalPath);
+    } catch (error) {
+      await rm(prepared.tempPath, { force: true });
+      throw error;
+    }
     return CharacterWorkspace.open(root);
   }
 
@@ -185,128 +240,41 @@ export class CharacterWorkspace {
     return revisionSync(this.path);
   }
 
-  get tree(): BehaviorTreeSpec | null {
-    const path = join(this.path, 'bt.json');
-    if (!existsSync(path)) return null;
-    return parseJson(readFileSync(path, 'utf8'), 'bt.json') as BehaviorTreeSpec;
+  readBundle(): V2Bundle {
+    return parseBundle(readFileSync(join(this.path, 'character.json'), 'utf8'));
   }
 
-  readBundle(): CharacterBundle {
-    const files: Record<string, string> = {
-      'character.json': readFileSync(join(this.path, 'character.json'), 'utf8'),
-    };
-    let names: string[] = [];
-    try {
-      names = readdirSync(join(this.path, 'parts')).filter((name) => name.endsWith('.json')).sort();
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
-    for (const name of names) files[`parts/${name}`] = readFileSync(join(this.path, 'parts', name), 'utf8');
-    return bundleFromFiles(files);
-  }
-
-  auditCraft(options: { thresholds?: Partial<CraftThresholds>; actions?: string[] } = {}): BundleCraftAudit {
-    const bundle = this.readBundle();
-    return auditBundleCraft(
-      bundle,
-      options.thresholds,
-      options.actions === undefined ? undefined : { actions: options.actions },
-    );
-  }
-
-  validate(options: { strict?: boolean; craft?: boolean } = {}): WorkspaceValidation & { craft?: BundleCraftAudit } {
-    const bundle = this.readBundle();
-    const result: WorkspaceValidation & { craft?: BundleCraftAudit } = validateWorkspaceBundle(bundle, options);
-    const tree = this.tree;
-    if (tree !== null) {
-      const checked = validateBehaviorTree(tree, bundle, { mode: options.strict === true ? 'strict' : 'lenient' });
-      result.issues.push(...checked.issues);
-      result.ok = !result.issues.some((issue) => issue.severity === 'error');
-    }
-    if (options.craft === true) {
-      const craft = auditBundleCraft(bundle);
-      result.craft = craft;
-      if (!craft.passed) result.ok = false;
-    }
-    return result;
+  validate(): WorkspaceValidation {
+    return validateWorkspaceBundle(this.readBundle());
   }
 
   private async trackedFiles(): Promise<Record<string, string>> {
-    const files: Record<string, string> = {
+    return {
       'character.json': await readFile(join(this.path, 'character.json'), 'utf8'),
     };
-    let names: string[] = [];
-    try {
-      names = (await readdir(join(this.path, 'parts'))).filter((name) => name.endsWith('.json')).sort();
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
-    for (const name of names) files[`parts/${name}`] = await readFile(join(this.path, 'parts', name), 'utf8');
-    if (await pathExists(join(this.path, 'bt.json'))) files['bt.json'] = await readFile(join(this.path, 'bt.json'), 'utf8');
-    return files;
   }
 
-  private operationChanges(operation: WorkspaceOperation, applied: AppliedOperation, previous?: CharacterBundle): ContentChange[] {
-    const bundle = applied.bundle;
-    switch (operation.kind) {
-      case 'upsert_part':
-        return [{ path: `parts/${operation.part.id}.json`, content: canonicalStringify(bundle.parts[operation.part.id]) }];
-      case 'patch_part_region':
-      case 'patch_part_anchor':
-      case 'import_png':
-        return [{ path: `parts/${operation.partId}.json`, content: canonicalStringify(bundle.parts[operation.partId]) }];
-      case 'patch_clip':
-      case 'patch_action_events':
-      case 'patch_clip_rules': {
-        const { parts: _parts, ...character } = bundle;
-        return [{ path: 'character.json', content: canonicalStringify(character) }];
-      }
-      case 'patch_compose_motion': {
-        const { parts: _parts, ...character } = bundle;
-        const changes: ContentChange[] = [{ path: 'character.json', content: canonicalStringify(character) }];
-        const partIds = new Set<string>();
-        if (operation.patch.vfxPart) partIds.add(operation.patch.vfxPart.id);
-        for (const partId of Object.keys(operation.patch.visibility ?? {})) {
-          if (Object.hasOwn(bundle.parts, partId) && operation.patch.vfxPart?.id !== partId) partIds.add(partId);
-        }
-        for (const partId of [...partIds].sort()) {
-          changes.push({ path: `parts/${partId}.json`, content: canonicalStringify(bundle.parts[partId]) });
-        }
-        for (const partId of Object.keys(previous?.parts ?? {}).sort()) {
-          if (!Object.hasOwn(bundle.parts, partId)) changes.push({ path: `parts/${partId}.json`, content: null });
-        }
-        return changes;
-      }
-      case 'import_aseprite': {
-        const { parts: _parts, ...character } = bundle;
-        const imported = applied.result as AsepriteImport;
-        return [
-          { path: 'character.json', content: canonicalStringify(character) },
-          ...imported.parts.map((part) => ({ path: `parts/${part.id}.json`, content: canonicalStringify(bundle.parts[part.id]) })),
-        ];
-      }
-      case 'set_tree':
-        return [{ path: 'bt.json', content: canonicalStringify(operation.tree) }];
-    }
+  private operationChanges(applied: AppliedOperation): ContentChange[] {
+    return [{ path: 'character.json', content: canonicalStringify(applied.bundle) }];
   }
 
   async mutate<T>(operation: WorkspaceOperation, options: MutateOptions = {}): Promise<MutationResult<T> | DryRunResult<T>> {
     const currentRevision = this.revision;
     checkExpected(options.expectedRevision, currentRevision);
     const before = this.readBundle();
-    const applied = applyWorkspaceOperation(before, operation, options);
-    const validation = validateWorkspaceBundle(applied.bundle, options);
+    const applied = applyWorkspaceOperation(before, operation);
+    const validation = validateWorkspaceBundle(applied.bundle);
     if (!validation.ok) throw new WorkspaceError('VALIDATION_FAILED', 'workspace mutation failed validation', { issues: validation.issues });
-    const contentChanges = this.operationChanges(operation, applied, before);
+    const contentChanges = this.operationChanges(applied);
     const planned = await describeChanges(this.path, contentChanges);
     if (options.dryRun === true) {
-      return { dryRun: true, revision: currentRevision, planned, warnings: applied.warnings, result: applied.result as T };
+      return { dryRun: true, revision: currentRevision, planned, result: applied.result as T };
     }
     const changes = await commitFiles(this.path, currentRevision, contentChanges, this.onCommitPhase);
-    return { dryRun: false, revision: currentRevision + 1, changes, warnings: applied.warnings, result: applied.result as T };
+    return { dryRun: false, revision: currentRevision + 1, changes, result: applied.result as T };
   }
 
-  upsertPart(part: PartAsset, options: MutateOptions = {}): Promise<MutationResult<PartAsset> | DryRunResult<PartAsset>> {
+  upsertPart(part: V2Part, options: MutateOptions = {}): Promise<MutationResult<V2Part> | DryRunResult<V2Part>> {
     return this.mutate({ kind: 'upsert_part', part }, options);
   }
 
@@ -314,85 +282,29 @@ export class CharacterWorkspace {
     partId: string,
     patch: RegionPatch,
     options: MutateOptions = {},
-  ): Promise<MutationResult<PartAsset> | DryRunResult<PartAsset>> {
+  ): Promise<MutationResult<V2Part> | DryRunResult<V2Part>> {
     return this.mutate({ kind: 'patch_part_region', partId, patch }, options);
   }
 
   patchPartAnchor(
     partId: string,
     delta: { x: number; y: number },
-    options: MutateOptions & { variant?: string } = {},
-  ): Promise<MutationResult<PartAsset> | DryRunResult<PartAsset>> {
+    options: MutateOptions & { variant?: RegionPatch['variant'] } = {},
+  ): Promise<MutationResult<V2Part> | DryRunResult<V2Part>> {
     return this.mutate({ kind: 'patch_part_anchor', partId, delta, variant: options.variant }, options);
   }
 
-  patchClip(
-    clipId: string,
-    op: ClipFrameOp,
-    options: MutateOptions = {},
-  ): Promise<MutationResult<ClipSpec> | DryRunResult<ClipSpec>> {
-    return this.mutate({ kind: 'patch_clip', clipId, op }, options);
-  }
-
-  patchActionEvents(
-    actionId: string,
-    events: ActionEvent[],
-    options: MutateOptions = {},
-  ): Promise<MutationResult<ActionSpec> | DryRunResult<ActionSpec>> {
-    return this.mutate({ kind: 'patch_action_events', actionId, events }, options);
-  }
-
-  patchClipRules(
-    actionId: string,
-    clipRules: ClipRule[],
-    options: MutateOptions = {},
-  ): Promise<MutationResult<ActionSpec> | DryRunResult<ActionSpec>> {
-    return this.mutate({ kind: 'patch_clip_rules', actionId, clipRules }, options);
-  }
-
-  patchComposeMotion(
-    actionId: string,
-    patch: ComposeMotionPatch,
-    options: MutateOptions = {},
-  ): Promise<MutationResult<{ actionId: string; clipId: string; frameCount: number; eventIds: string[]; vfxPartId?: string }> | DryRunResult<{ actionId: string; clipId: string; frameCount: number; eventIds: string[]; vfxPartId?: string }>> {
-    return this.mutate({ kind: 'patch_compose_motion', actionId, patch }, options);
-  }
-
   importPng(
     partId: string,
     bytes: Uint8Array,
-    options: MutateOptions & { mode: 'concept'; concept: ConceptImportOptions; symbols?: Record<string, RGBA> },
-  ): Promise<MutationResult<ConceptPngImportResult> | DryRunResult<ConceptPngImportResult>>;
-  importPng(
-    partId: string,
-    bytes: Uint8Array,
-    options?: MutateOptions & { symbols?: Record<string, RGBA>; mode?: 'exact'; concept?: never },
-  ): Promise<MutationResult<ExactPngImportResult> | DryRunResult<ExactPngImportResult>>;
-  importPng(
-    partId: string,
-    bytes: Uint8Array,
-    options?: MutateOptions & { symbols?: Record<string, RGBA>; mode?: 'exact' | 'concept'; concept?: ConceptImportOptions },
-  ): Promise<MutationResult<PngImportResult> | DryRunResult<PngImportResult>>;
-  importPng(
-    partId: string,
-    bytes: Uint8Array,
-    options: MutateOptions & { symbols?: Record<string, RGBA>; mode?: 'exact' | 'concept'; concept?: ConceptImportOptions } = {},
-  ): Promise<MutationResult<PngImportResult> | DryRunResult<PngImportResult>> {
-    return this.mutate(
-      { kind: 'import_png', partId, bytes, symbols: options.symbols, mode: options.mode, concept: options.concept },
-      options,
-    );
-  }
-
-  importAseprite(
-    bytes: Uint8Array,
-    options: MutateOptions & { mode?: 'append' | 'replace' } = {},
-  ): Promise<MutationResult<AsepriteImport> | DryRunResult<AsepriteImport>> {
-    return this.mutate({ kind: 'import_aseprite', bytes, mode: options.mode }, options);
-  }
-
-  setTree(tree: BehaviorTreeSpec, options: MutateOptions = {}): Promise<MutationResult<BehaviorTreeSpec> | DryRunResult<BehaviorTreeSpec>> {
-    return this.mutate({ kind: 'set_tree', tree }, options);
+    options: MutateOptions = {},
+  ): Promise<MutationResult<ExactPngImportResult> | DryRunResult<ExactPngImportResult>> {
+    for (const key of Object.keys(options)) {
+      if (key !== 'expectedRevision' && key !== 'dryRun') {
+        throw new WorkspaceError('PATCH_SHAPE', `unsupported importPng option "${key}"`);
+      }
+    }
+    return this.mutate({ kind: 'import_png', partId, bytes }, options);
   }
 
   async checkpoint(name?: string, options: MutateOptions = {}): Promise<CheckpointMeta> {
@@ -406,9 +318,16 @@ export class CharacterWorkspace {
       files: Object.keys(files).sort(),
     };
     const checkpoint: CheckpointFile = { ...meta, files };
-    const content = canonicalStringify(checkpoint);
+    validateCheckpointFile(checkpoint, 'checkpoint', `${meta.id}.json`);
     if (options.dryRun === true) return meta;
-    await commitFiles(this.path, currentRevision, [{ path: `.pxs-gen/checkpoints/${meta.id}.json`, content }], this.onCommitPhase);
+    const prepared = await prepareCheckpointMetadata(this.path, checkpoint);
+    try {
+      await commitFiles(this.path, currentRevision, [], this.onCommitPhase);
+      await rename(prepared.tempPath, prepared.finalPath);
+    } catch (error) {
+      await rm(prepared.tempPath, { force: true });
+      throw error;
+    }
     return meta;
   }
 
@@ -416,54 +335,43 @@ export class CharacterWorkspace {
     const root = join(this.path, '.pxs-gen/checkpoints');
     if (!existsSync(root)) return [];
     return readdirSync(root).filter((name) => name.endsWith('.json')).sort().map((name) => {
-      const value = parseJson(readFileSync(join(root, name), 'utf8'), `checkpoint ${name}`) as Record<string, unknown>;
-      if (
-        typeof value.id !== 'string' ||
-        typeof value.revision !== 'number' ||
-        typeof value.files !== 'object' ||
-        value.files === null ||
-        Array.isArray(value.files)
-      ) {
-        throw new WorkspaceError('WORKSPACE_INVALID', `checkpoint ${name} is malformed`);
-      }
-      return { id: value.id, name: typeof value.name === 'string' ? value.name : null, revision: value.revision, files: Object.keys(value.files).sort() };
+      const id = checkpointIdFromFileName(name);
+      const value = parseJson(readFileSync(join(root, name), 'utf8'), `checkpoint ${name}`);
+      const checkpoint = validateCheckpointFile(value, `checkpoint ${name}`, name);
+      return {
+        id: checkpoint.id,
+        name: checkpoint.name,
+        revision: checkpoint.revision,
+        files: Object.keys(checkpoint.files).sort(),
+      };
     }).sort((left, right) => left.revision - right.revision || left.id.localeCompare(right.id));
   }
 
   async undo(checkpointId?: string, options: MutateOptions = {}): Promise<MutationResult<{ restored: CheckpointMeta }> | DryRunResult<{ restored: CheckpointMeta }>> {
     const currentRevision = this.revision;
     checkExpected(options.expectedRevision, currentRevision);
+    if (checkpointId !== undefined) assertCheckpointId(checkpointId, 'checkpoint id');
     const checkpoints = this.listCheckpoints();
     const meta = checkpointId === undefined ? checkpoints[checkpoints.length - 1] : checkpoints.find((entry) => entry.id === checkpointId);
     if (!meta) throw new WorkspaceError('CHECKPOINT_MISSING', `checkpoint "${checkpointId ?? 'latest'}" is not declared`);
-    const checkpoint = parseJson(await readFile(join(this.path, '.pxs-gen/checkpoints', `${meta.id}.json`), 'utf8'), meta.id) as CheckpointFile;
-    if (typeof checkpoint.files !== 'object' || checkpoint.files === null || Array.isArray(checkpoint.files)) {
-      throw new WorkspaceError('CHECKPOINT_MISSING', `checkpoint "${meta.id}" has no file snapshot`);
-    }
+    const checkpointPath = checkpointMetadataPath(meta.id);
+    const rawCheckpoint = parseJson(await readFile(join(this.path, checkpointPath), 'utf8'), meta.id);
+    const checkpoint = validateCheckpointFile(rawCheckpoint, `checkpoint ${meta.id}`, `${meta.id}.json`);
     const snapshot = checkpoint.files;
     const current = await this.trackedFiles();
     const paths = [...new Set([...Object.keys(snapshot), ...Object.keys(current)])].sort();
     const changes: ContentChange[] = paths.map((path) => ({ path, content: Object.hasOwn(snapshot, path) ? snapshot[path] : null }));
-    const validation = validateWorkspaceBundle(bundleFromFiles(snapshot), options);
+    const validation = validateWorkspaceBundle(bundleFromFiles(snapshot));
     if (!validation.ok) throw new WorkspaceError('VALIDATION_FAILED', 'checkpoint restore failed validation', { issues: validation.issues });
     const planned = await describeChanges(this.path, changes);
     if (options.dryRun === true) {
-      return { dryRun: true, revision: currentRevision, planned, warnings: [], result: { restored: meta } };
+      return { dryRun: true, revision: currentRevision, planned, result: { restored: meta } };
     }
     const committed = await commitFiles(this.path, currentRevision, changes, this.onCommitPhase);
-    return { dryRun: false, revision: currentRevision + 1, changes: committed, warnings: [], result: { restored: meta } };
+    return { dryRun: false, revision: currentRevision + 1, changes: committed, result: { restored: meta } };
   }
 
   renderPreview(options: PreviewOptions): PreviewResult {
     return renderWorkspacePreview(this.readBundle(), this.revision, options);
   }
 }
-
-export { decodeGridFromPng, decodePng, encodePng } from './png.ts';
-export { validateWorkspaceBundle } from './validate.ts';
-export type { WorkspaceIssue, WorkspaceValidation } from './validate.ts';
-export type { PreviewOptions, PreviewResult, Rect, SpatialManifest } from './manifest.ts';
-export type { ClipFrameOp, ConceptImportOptions, RegionPatch, TimeOffsetWarning, WorkspaceOperation } from './patch.ts';
-export { WorkspaceError } from './transaction.ts';
-export type { CommitPhase, FileChange, MutateOptions, WorkspaceErrorCode } from './transaction.ts';
-export { readBakedBuild, writeBuild } from './build.ts';

@@ -1,4 +1,4 @@
-import type { PixelFrame } from '@pxs-gen/pixel';
+import type { V2Frame } from '@pxs-gen/pixel';
 
 export interface PixelDrawingContext {
   createImageData(width: number, height: number): { data: Uint8ClampedArray };
@@ -8,7 +8,7 @@ export interface PixelDrawingContext {
 
 export function drawFrame(
   ctx: PixelDrawingContext,
-  frame: PixelFrame,
+  frame: V2Frame,
   options: { x?: number; y?: number } = {},
 ): void {
   const image = ctx.createImageData(frame.width, frame.height);

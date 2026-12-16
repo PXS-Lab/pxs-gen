@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import type { TestContext } from 'node:test';
 
 import {
   INTERNAL_PACKAGES,
@@ -123,7 +125,7 @@ test('publish-release --dry-run runs cleanly when built packages exist', () => {
   assert.equal(output.dryRun, true);
   assert.deepEqual(
     output.results.map((entry) => entry.name),
-    ['pxs-gen', '@pxs-gen/cli', '@pxs-gen/mcp', '@pxs-gen/voxel', '@pxs-gen/render-pixi', '@pxs-gen/matter'],
+    ['pxs-gen', '@pxs-gen/cli', '@pxs-gen/mcp'],
   );
 });
 
@@ -155,14 +157,14 @@ test('publish-release --only rejects unknown selectors and selects exact valid s
 
   const validSubset = spawnSync(
     process.execPath,
-    ['scripts/publish-release.ts', '--only', 'cli,@pxs-gen/matter', '--dry-run'],
+    ['scripts/publish-release.ts', '--only', 'cli,@pxs-gen/mcp', '--dry-run'],
     { cwd: REPO_ROOT, encoding: 'utf8', env },
   );
   assert.equal(validSubset.status, 0, validSubset.stderr || validSubset.stdout);
   const output = JSON.parse(validSubset.stdout) as { results: Array<{ name: string }> };
   assert.deepEqual(
     output.results.map((entry) => entry.name),
-    ['@pxs-gen/cli', '@pxs-gen/matter'],
+    ['@pxs-gen/cli', '@pxs-gen/mcp'],
   );
 });
 
@@ -209,4 +211,209 @@ test('release-publish workflow checks out and verifies merged PR commit SHA on m
   assert.match(workflow, /github\.event\.pull_request\.merge_commit_sha/);
   assert.match(workflow, /git rev-parse HEAD/);
   assert.match(workflow, /git merge-base --is-ancestor/);
+});
+
+test('release workflows, verification scripts and release metadata match the three-package v2 topology', () => {
+  const ci = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const releaseCut = readFileSync(join(REPO_ROOT, '.github/workflows/release-cut.yml'), 'utf8');
+  const releasePublish = readFileSync(join(REPO_ROOT, '.github/workflows/release-publish.yml'), 'utf8');
+  const staleWorkflowPatterns = [
+    /bakery/i,
+    /freeze-report/i,
+    /verify-skill-showcase/i,
+    /six[- ]package/i,
+    /all 6 packages/i,
+    /\b6 (?:release )?packages\b/i,
+    /@pxs-gen\/(?:voxel|render-pixi|matter)\b/i,
+    /pro-vanguard/i,
+  ];
+  for (const [name, text] of [['ci.yml', ci], ['release-cut.yml', releaseCut], ['release-publish.yml', releasePublish]] as const) {
+    for (const pattern of staleWorkflowPatterns) {
+      assert.doesNotMatch(text, pattern, `${name} retains stale release topology ${pattern}`);
+    }
+  }
+  assert.match(ci, /["']--test["']/);
+  assert.match(ci, /globSync\("test\/\*\*\/\*\.test\.ts"\)/);
+  assert.match(ci, /globSync\("packages\/\*\/test\/\*\*\/\*\.test\.ts"\)/);
+  assert.doesNotMatch(ci, /globSync\("(?:test|packages\/\*\/test)\/\*\.test\.ts"\)/);
+  assert.match(ci, /npm run verify:package/);
+  assert.match(ci, /npm run verify:release-packages/);
+  assert.match(ci, /npm run test:examples/);
+  assert.match(ci, /3 release package tarballs/i);
+  assert.match(releaseCut, /3 packages/i);
+  assert.match(releasePublish, /3 packages/i);
+  for (const name of ['pxs-gen', '@pxs-gen/cli', '@pxs-gen/mcp']) {
+    assert.ok(releaseCut.includes(`\`${name}\``), `release-cut lists ${name}`);
+  }
+
+  const verifyRelease = readFileSync(join(REPO_ROOT, 'scripts/verify-release-packages.ts'), 'utf8');
+  const verifyExternal = readFileSync(join(REPO_ROOT, 'scripts/verify-external-consumer.ts'), 'utf8');
+  const staleProbePatterns = [
+    /@pxs-gen\/(?:voxel|render-pixi|matter)\b/i,
+    /\b(?:voxel|voxel-fixture|bakery|render-pixi|matter|pro-vanguard)\b/i,
+    /validateBundle|LiveCharacterBank|character\.baked|--craft|--strict|18 tools/i,
+  ];
+  for (const [name, text] of [['verify-release-packages.ts', verifyRelease], ['verify-external-consumer.ts', verifyExternal]] as const) {
+    for (const pattern of staleProbePatterns) {
+      assert.doesNotMatch(text, pattern, `${name} retains stale probe ${pattern}`);
+    }
+  }
+  for (const api of ['validateV2Bundle', 'compileV2Character', 'createV2Playback', 'drawFrame']) {
+    assert.ok(verifyRelease.includes(api), `verify-release-packages probes ${api}`);
+  }
+  for (const tool of ['pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview']) {
+    assert.ok(verifyRelease.includes(tool), `verify-release-packages expects ${tool}`);
+  }
+  assert.match(verifyRelease, /v2-assets/);
+  assert.match(verifyRelease, /provenance/i);
+
+  const releasing = readFileSync(join(REPO_ROOT, 'docs/releasing.md'), 'utf8');
+  for (const pattern of [
+    /multi-tier/i,
+    /@pxs-gen\/(?:voxel|render-pixi|matter|craft|bakery|voxel-fixture)\b/i,
+    /18 (?:character )?tools/i,
+    /\b6 (?:lockstep|packages)\b/i,
+    /\b9 internal\b/i,
+  ]) {
+    assert.doesNotMatch(releasing, pattern, `docs/releasing.md retains stale claim ${pattern}`);
+  }
+  assert.match(releasing, /3 lockstep-versioned public packages/i);
+  assert.match(releasing, /6 internal workspace modules/i);
+  assert.match(releasing, /@pxs-gen\/cli/);
+  assert.match(releasing, /@pxs-gen\/mcp/);
+  assert.doesNotMatch(releasing, /static Viewer assets only/i);
+  assert.match(releasing, /Viewer server \+ assets/i);
+
+  const rootManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as {
+    description?: string;
+    keywords?: string[];
+  };
+  assert.doesNotMatch(rootManifest.description ?? '', /voxel/i);
+  assert.equal(rootManifest.keywords?.includes('voxel'), false);
+  assert.equal(rootManifest.keywords?.includes('behavior-tree'), false);
+
+  const buildRelease = readFileSync(join(REPO_ROOT, 'scripts/build-release-packages.ts'), 'utf8');
+  for (const pattern of [/--strict/, /--seed/, /--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i, /18 tools/i]) {
+    assert.doesNotMatch(buildRelease, pattern, `release bundle builder retains stale CLI claim ${pattern}`);
+  }
+  assert.doesNotMatch(buildRelease, /pxs-gen preview[^\n]*--dist/);
+  for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview']) {
+    assert.ok(buildRelease.includes(`pxs-gen ${command}`), `release bundle readme documents pxs-gen ${command}`);
+  }
+});
+
+test('test discovery recursively includes all eight nested v2 suites', () => {
+  const nestedSuites = [
+    'packages/pixel/test/v2/compile.test.ts',
+    'packages/pixel/test/v2/composit.test.ts',
+    'packages/pixel/test/v2/diagnostics.test.ts',
+    'packages/protocol/test/v2/extensions.test.ts',
+    'packages/protocol/test/v2/fallback.test.ts',
+    'packages/protocol/test/v2/library-data.test.ts',
+    'packages/protocol/test/v2/types.test.ts',
+    'packages/protocol/test/v2/validate.test.ts',
+  ];
+  assert.deepEqual(globSync('packages/*/test/v2/*.test.ts').sort(), nestedSuites, 'actual nested v2 suites');
+  assert.equal(nestedSuites.length, 8);
+
+  const ci = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const ciPatterns = [...ci.matchAll(/globSync\("([^"]+\.test\.ts)"\)/g)].map((match) => match[1]!);
+  assert.ok(ciPatterns.length >= 2, 'CI discovery patterns found');
+  const ciSelected = ciPatterns.flatMap((pattern) => globSync(pattern));
+  assert.ok(ciSelected.includes('test/release-scripts.test.ts'), 'CI selects root tests');
+  for (const suite of nestedSuites) {
+    assert.ok(ciSelected.includes(suite), `CI discovery selects ${suite}`);
+  }
+
+  const rootManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as {
+    scripts?: Record<string, string>;
+  };
+  const rootScript = rootManifest.scripts?.test ?? '';
+  const rootPatterns = [...rootScript.matchAll(/["']([^"']+\.test\.ts)["']/g)].map((match) => match[1]!);
+  assert.ok(rootPatterns.length >= 2, 'root test script patterns found');
+  const rootSelected = rootPatterns.flatMap((pattern) => globSync(pattern));
+  assert.ok(rootSelected.includes('test/release-scripts.test.ts'), 'root test script selects root tests');
+  for (const suite of nestedSuites) {
+    assert.ok(rootSelected.includes(suite), `root test script selects ${suite}`);
+  }
+
+  for (const pkg of ['protocol', 'pixel'] as const) {
+    const pkgDir = join(REPO_ROOT, 'packages', pkg);
+    const manifest = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')) as {
+      scripts?: Record<string, string>;
+    };
+    const script = manifest.scripts?.test ?? '';
+    const patterns = [...script.matchAll(/["']([^"']+\.test\.ts)["']/g)].map((match) => match[1]!);
+    assert.ok(patterns.length >= 1, `${pkg} test script patterns found`);
+    const selected = patterns.flatMap((pattern) => globSync(pattern, { cwd: pkgDir }));
+    assert.ok(selected.length > 0, `${pkg} test script selects tests`);
+    for (const suite of nestedSuites.filter((entry) => entry.startsWith(`packages/${pkg}/`))) {
+      const relativeSuite = `test/v2/${suite.split('/').pop()!}`;
+      assert.ok(selected.includes(relativeSuite), `${pkg} test script selects ${relativeSuite}`);
+    }
+  }
+});
+
+test('generated companion readmes describe only shipped v2 commands and seven MCP tools', () => {
+  const cliReadmePath = join(REPO_ROOT, 'dist-packages/cli/README.md');
+  const mcpReadmePath = join(REPO_ROOT, 'dist-packages/mcp/README.md');
+  assert.equal(existsSync(cliReadmePath), true, 'run npm run build:packages before running release tests');
+  assert.equal(existsSync(mcpReadmePath), true, 'run npm run build:packages before running release tests');
+  const cliReadme = readFileSync(cliReadmePath, 'utf8');
+  for (const pattern of [/--strict/, /--seed/, /--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i]) {
+    assert.doesNotMatch(cliReadme, pattern, `generated CLI readme retains stale claim ${pattern}`);
+  }
+  for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview']) {
+    assert.ok(cliReadme.includes(`pxs-gen ${command}`), `generated CLI readme documents pxs-gen ${command}`);
+  }
+  const previewLine = cliReadme.split('\n').map((line) => line.trim()).find((line) => line.startsWith('pxs-gen preview'));
+  assert.ok(previewLine, 'generated CLI readme documents preview');
+  const previewTokens = previewLine.split(/\s+/);
+  assert.deepEqual(previewTokens.slice(0, 2), ['pxs-gen', 'preview']);
+  assert.equal(previewTokens.includes('--dist'), false, 'preview example must use the default installed runtime dist');
+  for (const token of previewTokens.slice(2)) {
+    assert.match(token, /^(?:--port|\d+)$/, `preview example uses only static server flags: ${token}`);
+  }
+  assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/src/server.js')), true);
+  assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/src/security.js')), true);
+  assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/assets/index.html')), true);
+  const mcpReadme = readFileSync(mcpReadmePath, 'utf8');
+  assert.match(mcpReadme, /seven/i);
+  for (const tool of ['pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview']) {
+    assert.ok(mcpReadme.includes(tool), `generated MCP readme documents ${tool}`);
+  }
+});
+
+test('release verification honors PXS_GEN_PACKAGES_DIR staging override', (t: TestContext) => {
+  const ready = existsSync(join(REPO_ROOT, 'dist/protocol/src/index.js'));
+  assert.equal(ready, true, 'run npm run build before running release tests');
+  const tempRoot = mkdtempSync(join(tmpdir(), 'pxs-gen-packages-override-'));
+  t.after(() => rmSync(tempRoot, { recursive: true, force: true }));
+  const stageRoot = join(tempRoot, 'dist-packages');
+  mkdirSync(stageRoot, { recursive: true });
+  const env = {
+    ...process.env,
+    PXS_GEN_PACKAGES_DIR: stageRoot,
+    npm_config_cache: process.env.npm_config_cache ?? '/tmp/pxs-npm-cache',
+  };
+
+  const build = spawnSync(process.execPath, ['scripts/build-release-packages.ts'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    env,
+  });
+  assert.equal(build.status, 0, build.stderr || build.stdout);
+
+  const verify = spawnSync(process.execPath, ['scripts/verify-release-packages.ts'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    env,
+  });
+  assert.equal(verify.status, 0, verify.stderr || verify.stdout);
+  const output = JSON.parse(verify.stdout) as {
+    stagingRoot: string;
+    packages: Array<{ name: string }>;
+  };
+  assert.equal(output.stagingRoot, resolve(stageRoot));
+  assert.equal(output.packages.length, 3);
 });

@@ -1,5 +1,7 @@
-import type { BankVariant, CompiledCharacterBank, PixelFrame } from '@pxs-gen/pixel';
-import type { Runtime, RuntimeSample } from '@pxs-gen/runtime';
+import type { V2Character } from '@pxs-gen/pixel';
+import { createV2Playback } from '@pxs-gen/runtime';
+import type { V2PlaybackSample, V2Runtime } from '@pxs-gen/runtime';
+import type { V2Frame } from '@pxs-gen/pixel';
 
 export interface FrameScheduler {
   requestAnimationFrame(callback: (timestamp: number) => number): number;
@@ -7,11 +9,10 @@ export interface FrameScheduler {
 }
 
 export interface ControllerOptions {
-  runtime: Runtime;
-  bank: CompiledCharacterBank;
-  variant?: BankVariant;
+  character: V2Character;
   scheduler?: FrameScheduler;
-  onFrame?: (sample: RuntimeSample | null, frame: PixelFrame | null) => void;
+  onFrame?: (sample: V2PlaybackSample, frame: V2Frame | null) => void;
+  speed?: 0.25 | 0.5 | 1 | 2;
 }
 
 interface GlobalFrameHooks {
@@ -20,24 +21,24 @@ interface GlobalFrameHooks {
 }
 
 export class CharacterController {
-  private readonly runtime: Runtime;
-  private readonly bank: CompiledCharacterBank;
+  private readonly character: V2Character;
+  private readonly playback: V2Runtime;
   private readonly scheduler: FrameScheduler | undefined;
   private readonly onFrame: ControllerOptions['onFrame'];
-  private variant: BankVariant | undefined;
-  private resolvedVariant: BankVariant | undefined;
-  private variantDirty = true;
-  private lastRuntimeFacing: string | null | undefined;
   private handle: number | null = null;
   private isRunning = false;
   private lastTimestamp: number | null = null;
 
   constructor(options: ControllerOptions) {
-    this.runtime = options.runtime;
-    this.bank = options.bank;
-    this.variant = options.variant;
+    this.character = options.character;
+    this.playback = createV2Playback(options.character);
     this.scheduler = options.scheduler;
     this.onFrame = options.onFrame;
+    if (options.speed !== undefined) this.playback.setSpeed(options.speed);
+    const initial = this.playback.actionIds.includes('idle')
+      ? 'idle'
+      : this.playback.actionIds[0];
+    if (initial !== undefined) this.playback.play(initial);
   }
 
   get running(): boolean {
@@ -48,9 +49,12 @@ export class CharacterController {
     return this.handle === null ? 0 : 1;
   }
 
-  setVariant(variant: BankVariant): void {
-    this.variant = variant;
-    this.variantDirty = true;
+  setAction(actionId: string): void {
+    this.playback.play(actionId);
+  }
+
+  setSpeed(speed: 0.25 | 0.5 | 1 | 2): void {
+    this.playback.setSpeed(speed);
   }
 
   start(): void {
@@ -94,27 +98,8 @@ export class CharacterController {
     try {
       const previous = this.lastTimestamp;
       this.lastTimestamp = timestamp;
-      this.runtime.advance(previous === null ? 0 : timestamp - previous);
-      const sample = this.runtime.sample();
-      // Keep bank compilation aligned with the facing runtime sampled the clip with.
-      const runtimeFacing = this.runtime.facing;
-      if (this.variantDirty || runtimeFacing !== this.lastRuntimeFacing) {
-        this.lastRuntimeFacing = runtimeFacing;
-        this.variantDirty = false;
-        if (runtimeFacing !== null) {
-          this.resolvedVariant =
-            this.variant?.facing === runtimeFacing
-              ? this.variant
-              : { ...this.variant, facing: runtimeFacing };
-        } else if (this.variant) {
-          const { facing: _ignored, ...rest } = this.variant;
-          this.resolvedVariant = rest;
-        } else {
-          this.resolvedVariant = undefined;
-        }
-      }
-      const variant = this.resolvedVariant;
-      const frame = sample ? this.bank.getFrame(sample.actionId, sample.clip.frameIndex, variant) : null;
+      const sample = this.playback.step(previous === null ? 0 : timestamp - previous);
+      const frame = this.character.frames[sample.actionId]?.frames[sample.frameIndex] ?? null;
       this.onFrame?.(sample, frame);
     } catch (error) {
       this.isRunning = false;

@@ -105,9 +105,9 @@ const runtime = await import('@pxs-gen/runtime');
 const renderCanvas2d = await import('@pxs-gen/render-canvas2d');
 console.log(JSON.stringify({
   loaded: [
-    typeof protocol.validateBundle,
-    typeof pixel.compilePixelCharacter,
-    typeof runtime.Runtime,
+    typeof protocol.validateV2Bundle,
+    typeof pixel.compileV2Character,
+    typeof runtime.createV2Playback,
     typeof renderCanvas2d.drawFrame,
   ],
   resolutions,

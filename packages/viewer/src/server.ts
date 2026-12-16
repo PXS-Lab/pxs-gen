@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -6,38 +5,18 @@ import type { AddressInfo } from 'node:net';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CharacterWorkspace, type WorkspaceIssue } from '@pxs-gen/workspace';
-
 import { isAllowedRequest } from './security.ts';
-import { createReloadWatcher, type ReloadSnapshot } from './watcher.ts';
 
-export interface ReloadPush {
-  revision: number;
-  workspaceRevision: number;
-  changedIds: string[];
-  diagnostics: WorkspaceIssue[];
-}
-
-export interface ViewerOptions {
-  workspace: string | CharacterWorkspace;
+export interface ViewerServerOptions {
+  host?: '127.0.0.1';
   port?: number;
   distDir?: string;
-  debounceMs?: number;
-  longPollMs?: number;
 }
 
 export interface ViewerServer {
   url: string;
-  token: string;
   port: number;
   close(): Promise<void>;
-  scan(): ReloadPush;
-}
-
-interface PollWaiter {
-  sinceRevision: number;
-  response: ServerResponse;
-  timer: NodeJS.Timeout;
 }
 
 const VENDOR_SUBPATHS: Record<string, true> = {
@@ -87,7 +66,7 @@ function safeFile(base: string, path: string): string | null {
   } catch {
     return null;
   }
-  if (decoded.includes('\\') || decoded.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) return null;
+  if (decoded.includes('\\') || decoded.includes('\0') || decoded.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) return null;
   const target = resolve(base, decoded);
   const fromBase = relative(base, target);
   if (fromBase === '..' || fromBase.startsWith(`..${sep}`) || isAbsolute(fromBase)) return null;
@@ -112,12 +91,12 @@ async function serveStatic(response: ServerResponse, pathname: string, head: boo
   if (pathname === '/') file = join(ASSETS_DIR, 'index.html');
   else if (pathname.startsWith('/assets/')) file = safeFile(ASSETS_DIR, pathname.slice('/assets/'.length));
   else {
-    const match = /^\/vendor\/([^/]+)\/src\/(.+)$/.exec(pathname);
+    const match = /^\/vendor\/([^/]+)\/(.+)$/.exec(pathname);
     if (match === null || VENDOR_SUBPATHS[match[1]] !== true) {
       sendJson(response, 404, { code: 'VIEWER_NOT_FOUND' });
       return;
     }
-    file = safeFile(join(distDir, match[1], 'src'), match[2]);
+    file = safeFile(join(distDir, match[1]), match[2]);
   }
   if (file === null) {
     sendJson(response, 404, { code: 'VIEWER_NOT_FOUND' });
@@ -150,49 +129,17 @@ function requestHeaders(request: IncomingMessage): Record<string, string | undef
   return headers;
 }
 
-export async function createViewerServer(options: ViewerOptions): Promise<ViewerServer> {
+export async function createViewerServer(options: ViewerServerOptions = {}): Promise<ViewerServer> {
+  const requestedHost: string = options.host ?? '127.0.0.1';
+  if (requestedHost !== '127.0.0.1') {
+    throw viewerError('VIEWER_HOST_INVALID', 'viewer host must be 127.0.0.1');
+  }
   const distDir = resolve(options.distDir ?? resolveDefaultDistDir());
   if (!existsSync(join(distDir, 'runtime/src/index.js'))) {
     throw viewerError('VIEWER_DIST_MISSING', `viewer build is missing ${join(distDir, 'runtime/src/index.js')}`);
   }
-
-  const workspace = typeof options.workspace === 'string'
-    ? await CharacterWorkspace.open(options.workspace)
-    : options.workspace;
-  const token = randomBytes(32).toString('base64url');
   const requestedPort = options.port ?? 4173;
-  const debounceMs = options.debounceMs ?? 150;
-  const longPollMs = options.longPollMs ?? 25_000;
-  const waiters = new Set<PollWaiter>();
-  let current: ReloadSnapshot;
   let closePromise: Promise<void> | undefined;
-
-  const finishWaiter = (waiter: PollWaiter): void => {
-    clearTimeout(waiter.timer);
-    waiters.delete(waiter);
-  };
-  const timeoutPush = (): ReloadPush => ({ ...current.push, changedIds: [] });
-  const flushWaiters = (): void => {
-    for (const waiter of [...waiters]) {
-      if (current.push.revision <= waiter.sinceRevision) continue;
-      finishWaiter(waiter);
-      sendJson(waiter.response, 200, current.push);
-    }
-  };
-  const watcher = createReloadWatcher({
-    workspace,
-    debounceMs,
-    onPush(snapshot) {
-      current = snapshot;
-      flushWaiters();
-    },
-  });
-  try {
-    current = watcher.scan();
-  } catch (error) {
-    watcher.close();
-    throw error;
-  }
 
   const server = createServer((request, response) => {
     void handleRequest(request, response).catch((error: unknown) => {
@@ -207,83 +154,38 @@ export async function createViewerServer(options: ViewerOptions): Promise<Viewer
       method: request.method ?? '',
       url: request.url ?? '/',
       headers: requestHeaders(request),
-    }, { port: (server.address() as AddressInfo | null)?.port ?? requestedPort, token });
+    }, { port: (server.address() as AddressInfo | null)?.port ?? requestedPort });
     if (!gate.ok) {
       sendJson(response, gate.status, { code: gate.code });
       return;
     }
+    const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+    await serveStatic(response, pathname, request.method === 'HEAD', distDir);
+  }
 
-    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-    if (gate.route === 'static') {
-      await serveStatic(response, url.pathname, request.method === 'HEAD', distDir);
-      return;
-    }
-    if (url.pathname === '/api/state') {
-      sendJson(response, 200, current.state);
-      return;
-    }
-
-    const rawSince = url.searchParams.get('sinceRevision');
-    const parsedSince = rawSince === null ? 0 : Number(rawSince);
-    const sinceRevision = Number.isSafeInteger(parsedSince) && parsedSince >= 0 ? parsedSince : 0;
-    if (current.push.revision > sinceRevision) {
-      sendJson(response, 200, current.push);
-      return;
-    }
-
-    const waiter: PollWaiter = {
-      sinceRevision,
-      response,
-      timer: setTimeout(() => {
-        if (!waiters.delete(waiter)) return;
-        sendJson(response, 200, timeoutPush());
-      }, longPollMs),
+  await new Promise<void>((resolveListen, rejectListen) => {
+    const onError = (error: Error): void => {
+      server.off('listening', onListening);
+      rejectListen(error);
     };
-    waiters.add(waiter);
-    response.once('close', () => finishWaiter(waiter));
-  }
-
-  try {
-    await new Promise<void>((resolveListen, rejectListen) => {
-      const onError = (error: Error): void => {
-        server.off('listening', onListening);
-        rejectListen(error);
-      };
-      const onListening = (): void => {
-        server.off('error', onError);
-        resolveListen();
-      };
-      server.once('error', onError);
-      server.once('listening', onListening);
-      server.listen(requestedPort, '127.0.0.1');
-    });
-  } catch (error) {
-    watcher.close();
-    throw error;
-  }
+    const onListening = (): void => {
+      server.off('error', onError);
+      resolveListen();
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(requestedPort, '127.0.0.1');
+  });
 
   const port = (server.address() as AddressInfo).port;
   return {
-    url: `http://127.0.0.1:${port}/#token=${token}`,
-    token,
+    url: `http://127.0.0.1:${port}/`,
     port,
-    scan() {
-      current = watcher.scan();
-      flushWaiters();
-      return current.push;
-    },
     close() {
-      closePromise ??= (async () => {
-        watcher.close();
-        for (const waiter of [...waiters]) {
-          finishWaiter(waiter);
-          sendJson(waiter.response, 200, timeoutPush());
-        }
-        await new Promise<void>((resolveClose, rejectClose) => {
-          server.close((error) => error === undefined ? resolveClose() : rejectClose(error));
-          server.closeIdleConnections();
-        });
-      })();
+      closePromise ??= new Promise<void>((resolveClose, rejectClose) => {
+        server.close((error) => error === undefined ? resolveClose() : rejectClose(error));
+        server.closeIdleConnections();
+      });
       return closePromise;
     },
   };
