@@ -1,5 +1,4 @@
-import { ACTION_LIBRARY } from '@pxs-gen/protocol';
-import type { PresetActionId } from '@pxs-gen/protocol';
+import type { PoseVariant } from '@pxs-gen/protocol';
 
 export interface V2PlaybackSample {
   actionId: string;
@@ -17,16 +16,59 @@ export interface V2Runtime {
   setSpeed(speed: 0.25 | 0.5 | 1 | 2): void;
 }
 
-interface PlaybackFrame {
-  readonly frameIndex: number;
-  readonly durationMs: number;
+// Mirrors the accepted pixel V2Character contract; runtime may import only @pxs-gen/protocol.
+type StructuralDiagnosticCode =
+  | 'EDGE_OVERFLOW'
+  | 'ANCHOR_DRIFT'
+  | 'LAYER_CLIPPING'
+  | 'DETACHED_LIMB'
+  | 'POSE_MISSING'
+  | 'EMPTY_FRAME';
+
+interface StructuralDiagnostic {
+  code: StructuralDiagnosticCode;
+  severity: 'error' | 'warning';
+  actionId: string;
+  frameIndex: number;
+  path: string;
+  details: Readonly<Record<string, unknown>>;
 }
 
-interface PlaybackCharacter {
-  readonly frames: Readonly<Record<string, readonly PlaybackFrame[]>>;
+interface PoseCoverage {
+  requested: PoseVariant;
+  resolved: PoseVariant;
+  source: 'exact' | 'part' | 'base' | 'library';
+  partIds: readonly string[];
 }
 
-export function createV2Playback(character: PlaybackCharacter): V2Runtime {
+interface V2Frame {
+  actionId: string;
+  frameIndex: number;
+  width: 64;
+  height: 64;
+  durationMs: number;
+  requestedPose: PoseVariant;
+  resolvedPose: PoseVariant;
+  rgba: Uint8ClampedArray;
+}
+
+interface V2ActionFrames {
+  frames: readonly V2Frame[];
+  loop: boolean;
+}
+
+interface V2Character {
+  contentHash: string;
+  baseId: 'humanoid-64';
+  actionLib: '1.0.0';
+  canvas: 64;
+  groundY: 50;
+  frames: Readonly<Record<string, V2ActionFrames>>;
+  diagnostics: readonly StructuralDiagnostic[];
+  poseCoverage: Readonly<Record<string, readonly PoseCoverage[]>>;
+}
+
+export function createV2Playback(character: V2Character): V2Runtime {
   const actionIds = Object.freeze(Object.keys(character.frames));
   let speed: 0.25 | 0.5 | 1 | 2 = 1;
   let actionId: string | null = null;
@@ -34,10 +76,10 @@ export function createV2Playback(character: PlaybackCharacter): V2Runtime {
   let finished = false;
 
   function play(nextActionId: string): void {
-    const frames = Object.hasOwn(character.frames, nextActionId)
+    const entry = Object.hasOwn(character.frames, nextActionId)
       ? character.frames[nextActionId]
       : undefined;
-    if (!frames || frames.length === 0) {
+    if (!entry || entry.frames.length === 0) {
       throw new Error(`Unknown action: ${nextActionId}`);
     }
     if (actionId === nextActionId && !finished) return;
@@ -60,16 +102,13 @@ export function createV2Playback(character: PlaybackCharacter): V2Runtime {
     if (actionId === null) {
       throw new Error('No action is playing');
     }
-    const frames = character.frames[actionId]!;
+    const entry = character.frames[actionId]!;
+    const frames = entry.frames;
     let totalMs = 0;
     for (const frame of frames) totalMs += frame.durationMs;
     const rawElapsedMs = elapsedMs + dtMs * speed;
 
-    // V2Character stores frames only; preset loop flags come from the frozen action library.
-    const preset = Object.hasOwn(ACTION_LIBRARY, actionId)
-      ? ACTION_LIBRARY[actionId as PresetActionId]
-      : undefined;
-    if (preset?.loop === true) {
+    if (entry.loop) {
       elapsedMs = totalMs > 0 ? ((rawElapsedMs % totalMs) + totalMs) % totalMs : 0;
       finished = false;
     } else if (rawElapsedMs >= totalMs) {

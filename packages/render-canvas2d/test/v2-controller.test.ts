@@ -31,8 +31,10 @@ const character: V2Character = {
   canvas: 64,
   groundY: 50,
   frames: {
-    idle: [makeFrame('idle', 0, 100, 1), makeFrame('idle', 1, 100, 11)],
-    jump: [makeFrame('jump', 0, 100, 21), makeFrame('jump', 1, 100, 31)],
+    idle: { loop: true, frames: [makeFrame('idle', 0, 100, 1), makeFrame('idle', 1, 100, 11)] },
+    jump: { loop: false, frames: [makeFrame('jump', 0, 100, 21), makeFrame('jump', 1, 100, 31)] },
+    ext_spin: { loop: true, frames: [makeFrame('ext_spin', 0, 75, 41), makeFrame('ext_spin', 1, 75, 51)] },
+    ext_once: { loop: false, frames: [makeFrame('ext_once', 0, 80, 61), makeFrame('ext_once', 1, 120, 71)] },
   },
   diagnostics: [],
   poseCoverage: {},
@@ -124,7 +126,7 @@ function setup(options: { speed?: 0.25 | 0.5 | 1 | 2; onFrame?: FrameHandler } =
 
 test('drawFrame writes V2Frame bytes through createImageData and putImageData at the requested offset', () => {
   const ctx = new RecordingContext();
-  const frame = character.frames.idle[0]!;
+  const frame = character.frames.idle.frames[0]!;
   const before = Uint8ClampedArray.from(frame.rgba);
 
   drawFrame(ctx, frame, { x: 5, y: 7 });
@@ -165,7 +167,7 @@ test('CharacterController starts no loop before start and defaults to the first 
     elapsedMs: 0,
     finished: false,
   });
-  assert.equal(events[0]!.frame, character.frames.idle[0]);
+  assert.equal(events[0]!.frame, character.frames.idle.frames[0]);
 });
 
 test('CharacterController keeps one scheduled frame, advances by timestamp delta and stops cleanly', () => {
@@ -198,7 +200,7 @@ test('CharacterController keeps one scheduled frame, advances by timestamp delta
     elapsedMs: 100,
     finished: false,
   });
-  assert.equal(events[2]!.frame, character.frames.idle[1]);
+  assert.equal(events[2]!.frame, character.frames.idle.frames[1]);
 
   const stale = [...scheduler.pending.entries()][0]!;
   controller.stop();
@@ -245,6 +247,82 @@ test('CharacterController setAction switches actions and setSpeed delegates with
   scheduler.runNext(500);
   assert.deepEqual(events[5]!.sample, {
     actionId: 'jump',
+    frameIndex: 1,
+    frameCount: 2,
+    elapsedMs: 200,
+    finished: true,
+  });
+  controller.stop();
+});
+
+test('CharacterController wraps extension loop:true actions through scheduled frames', () => {
+  const { controller, scheduler, events } = setup();
+  controller.setAction('ext_spin');
+  controller.start();
+
+  scheduler.runNext(0);
+  assert.deepEqual(events[0]!.sample, {
+    actionId: 'ext_spin',
+    frameIndex: 0,
+    frameCount: 2,
+    elapsedMs: 0,
+    finished: false,
+  });
+  scheduler.runNext(100);
+  assert.deepEqual(events[1]!.sample, {
+    actionId: 'ext_spin',
+    frameIndex: 1,
+    frameCount: 2,
+    elapsedMs: 100,
+    finished: false,
+  });
+  assert.equal(events[1]!.frame, character.frames.ext_spin.frames[1]);
+  scheduler.runNext(200);
+  assert.deepEqual(events[2]!.sample, {
+    actionId: 'ext_spin',
+    frameIndex: 0,
+    frameCount: 2,
+    elapsedMs: 50,
+    finished: false,
+  });
+  assert.equal(events[2]!.frame, character.frames.ext_spin.frames[0]);
+  controller.stop();
+});
+
+test('CharacterController clamps and finishes extension loop:false actions through scheduled frames', () => {
+  const { controller, scheduler, events } = setup();
+  controller.setAction('ext_once');
+  controller.start();
+
+  scheduler.runNext(0);
+  assert.deepEqual(events[0]!.sample, {
+    actionId: 'ext_once',
+    frameIndex: 0,
+    frameCount: 2,
+    elapsedMs: 0,
+    finished: false,
+  });
+  scheduler.runNext(80);
+  assert.deepEqual(events[1]!.sample, {
+    actionId: 'ext_once',
+    frameIndex: 1,
+    frameCount: 2,
+    elapsedMs: 80,
+    finished: false,
+  });
+  assert.equal(events[1]!.frame, character.frames.ext_once.frames[1]);
+  scheduler.runNext(280);
+  assert.deepEqual(events[2]!.sample, {
+    actionId: 'ext_once',
+    frameIndex: 1,
+    frameCount: 2,
+    elapsedMs: 200,
+    finished: true,
+  });
+  assert.equal(events[2]!.frame, character.frames.ext_once.frames[1]);
+  scheduler.runNext(380);
+  assert.deepEqual(events[3]!.sample, {
+    actionId: 'ext_once',
     frameIndex: 1,
     frameCount: 2,
     elapsedMs: 200,
@@ -427,21 +505,21 @@ test('definePxsCharacter renders V2Character through the controller and drawFram
   assert.equal(canvas.context.operations.length, 2);
   assert.deepEqual(canvas.context.operations[0], { kind: 'createImageData', width: 64, height: 64 });
   assert.equal(canvas.context.operations[1]!.kind, 'putImageData');
-  assert.deepEqual(canvas.context.operations[1]!.data, character.frames.idle[0]!.rgba);
+  assert.deepEqual(canvas.context.operations[1]!.data, character.frames.idle.frames[0]!.rgba);
 
   runNext(100);
   const put = canvas.context.operations[3]!;
   assert.equal(put.kind, 'putImageData');
-  assert.deepEqual(put.data, character.frames.idle[1]!.rgba);
+  assert.deepEqual(put.data, character.frames.idle.frames[1]!.rgba);
 
   el.setAttribute('action', 'jump');
   el.attributeChangedCallback('action', null, 'jump');
   runNext(150);
-  assert.deepEqual(canvas.context.operations[5]!.data, character.frames.jump[0]!.rgba);
+  assert.deepEqual(canvas.context.operations[5]!.data, character.frames.jump.frames[0]!.rgba);
 
   assert.throws(() => el.attributeChangedCallback('action', null, 'missing'), /missing/);
   runNext(175);
-  assert.deepEqual(canvas.context.operations[7]!.data, character.frames.jump[0]!.rgba);
+  assert.deepEqual(canvas.context.operations[7]!.data, character.frames.jump.frames[0]!.rgba);
 
   const stale = [...pending.entries()][0]!;
   el.disconnectedCallback();

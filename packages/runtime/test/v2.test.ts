@@ -3,24 +3,42 @@ import assert from 'node:assert/strict';
 
 import { createV2Playback } from '../src/index.ts';
 
-function frames(actionId: string, durations: readonly number[]) {
-  return durations.map((durationMs, frameIndex) => ({ actionId, frameIndex, durationMs }));
+function makeFrames(actionId: string, durations: readonly number[]) {
+  return durations.map((durationMs, frameIndex) => ({
+    actionId,
+    frameIndex,
+    width: 64 as const,
+    height: 64 as const,
+    durationMs,
+    requestedPose: 'default' as const,
+    resolvedPose: 'default' as const,
+    rgba: new Uint8ClampedArray(64 * 64 * 4),
+  }));
 }
 
 function character() {
   return {
+    contentHash: 'runtime-v2-test',
+    baseId: 'humanoid-64' as const,
+    actionLib: '1.0.0' as const,
+    canvas: 64 as const,
+    groundY: 50 as const,
     frames: {
-      idle: frames('idle', [500, 500]),
-      jump: frames('jump', [100, 120, 160, 120]),
-      hit: frames('hit', [70, 90, 180]),
+      idle: { loop: true, frames: makeFrames('idle', [500, 500]) },
+      jump: { loop: false, frames: makeFrames('jump', [100, 120, 160, 120]) },
+      hit: { loop: false, frames: makeFrames('hit', [70, 90, 180]) },
+      ext_spin: { loop: true, frames: makeFrames('ext_spin', [80, 120]) },
+      ext_once: { loop: false, frames: makeFrames('ext_once', [70, 90, 180]) },
     },
+    diagnostics: [],
+    poseCoverage: {},
   };
 }
 
 test('createV2Playback exposes the exact v2 runtime surface and actionIds', () => {
   const playback = createV2Playback(character());
   assert.deepEqual(Object.keys(playback).sort(), ['actionIds', 'play', 'setSpeed', 'step', 'stop']);
-  assert.deepEqual(playback.actionIds, ['idle', 'jump', 'hit']);
+  assert.deepEqual(playback.actionIds, ['idle', 'jump', 'hit', 'ext_spin', 'ext_once']);
 });
 
 test('step samples deterministic frame boundaries for non-looping actions and clamps at the last frame', () => {
@@ -83,6 +101,71 @@ test('looping actions wrap elapsed time modulo total duration and never finish',
     elapsedMs: 500,
     finished: false,
   });
+});
+
+test('extension loop:true entries wrap elapsed time modulo total duration and never finish', () => {
+  const playback = createV2Playback(character());
+  playback.play('ext_spin');
+
+  assert.deepEqual(playback.step(0), {
+    actionId: 'ext_spin',
+    frameIndex: 0,
+    frameCount: 2,
+    elapsedMs: 0,
+    finished: false,
+  });
+  assert.equal(playback.step(79).frameIndex, 0);
+  assert.deepEqual(playback.step(1), {
+    actionId: 'ext_spin',
+    frameIndex: 1,
+    frameCount: 2,
+    elapsedMs: 80,
+    finished: false,
+  });
+  assert.deepEqual(playback.step(120), {
+    actionId: 'ext_spin',
+    frameIndex: 0,
+    frameCount: 2,
+    elapsedMs: 0,
+    finished: false,
+  });
+  assert.deepEqual(playback.step(280), {
+    actionId: 'ext_spin',
+    frameIndex: 1,
+    frameCount: 2,
+    elapsedMs: 80,
+    finished: false,
+  });
+});
+
+test('extension loop:false entries clamp at the last frame and finish', () => {
+  const playback = createV2Playback(character());
+  playback.play('ext_once');
+
+  assert.equal(playback.step(69).frameIndex, 0);
+  assert.deepEqual(playback.step(1), {
+    actionId: 'ext_once',
+    frameIndex: 1,
+    frameCount: 3,
+    elapsedMs: 70,
+    finished: false,
+  });
+  assert.deepEqual(playback.step(100), {
+    actionId: 'ext_once',
+    frameIndex: 2,
+    frameCount: 3,
+    elapsedMs: 170,
+    finished: false,
+  });
+  const finished = playback.step(1000);
+  assert.deepEqual(finished, {
+    actionId: 'ext_once',
+    frameIndex: 2,
+    frameCount: 3,
+    elapsedMs: 340,
+    finished: true,
+  });
+  assert.deepEqual(playback.step(50), finished);
 });
 
 test('speed scales each step without altering accumulated elapsed time', () => {

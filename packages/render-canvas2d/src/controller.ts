@@ -97,7 +97,7 @@ export class CharacterController {
       const previous = this.lastTimestamp;
       this.lastTimestamp = timestamp;
       const sample = this.playback.step(previous === null ? 0 : timestamp - previous);
-      const frame = this.character.frames[sample.actionId]?.[sample.frameIndex] ?? null;
+      const frame = this.character.frames[sample.actionId]?.frames[sample.frameIndex] ?? null;
       this.onFrame?.(sample, frame);
     } catch (error) {
       this.isRunning = false;
