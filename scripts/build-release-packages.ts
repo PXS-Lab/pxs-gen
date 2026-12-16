@@ -85,9 +85,9 @@ const COMPANION_SPECS: readonly CompanionBuildSpec[] = [
     copyTemplates: true,
     readmeBody: () => `# @pxs-gen/cli
 
-Command-line studio, live browser previewer, and bundle builder for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
+Command-line workspace tools, simulation, and static browser previewer for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
 
-## Quick Start
+## Commands
 
 \`\`\`bash
 # Run directly with npx
@@ -95,10 +95,14 @@ npx -y @pxs-gen/cli init ./my-hero --template starter-humanoid
 
 # Or install globally
 npm install -g @pxs-gen/cli
-pxs-gen validate ./my-hero --strict
-pxs-gen simulate ./my-hero --ticks 120 --seed 42 --strict
-pxs-gen preview ./my-hero
-pxs-gen build ./my-hero --out ./dist/my-hero
+pxs-gen init ./my-hero --template starter-humanoid
+pxs-gen validate --workspace ./my-hero
+pxs-gen simulate --workspace ./my-hero --ticks 120 --action idle
+pxs-gen render --workspace ./my-hero --mode single --out ./preview.png
+pxs-gen build --workspace ./my-hero --out ./dist/my-hero
+pxs-gen checkpoint --workspace ./my-hero --name before-edit
+pxs-gen undo --workspace ./my-hero --id checkpoint-1
+pxs-gen preview --port 4173 --dist ./dist
 \`\`\`
 
 See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for full command reference and workflows.
@@ -114,7 +118,15 @@ See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for f
     files: ['dist'],
     readmeBody: () => `# @pxs-gen/mcp
 
-Model Context Protocol (MCP) stdio server exposing seven character authoring, validation, preview rendering, and build tools for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
+Model Context Protocol (MCP) stdio server exposing seven character authoring tools for [pxs-gen](https://github.com/PXS-Lab/pxs-gen):
+
+- \`pxs_init\`
+- \`pxs_validate\`
+- \`pxs_render\`
+- \`pxs_build\`
+- \`pxs_checkpoint\`
+- \`pxs_undo\`
+- \`pxs_preview\`
 
 ## Configure in an MCP Client
 

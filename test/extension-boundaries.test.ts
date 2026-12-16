@@ -56,6 +56,16 @@ test('case 1: root manifest keeps removed packages out of the core graph', () =>
   assert.deepEqual(manifest.dependencies ?? {}, {});
   for (const dependency of ['three', 'pixi.js', '@types/three']) assert.equal(manifest.devDependencies?.[dependency], undefined);
   assert.deepEqual(manifest.workspaces, ['packages/*']);
+  for (const name of CORE) {
+    const coreManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'packages', name, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    for (const dependency of Object.keys({ ...coreManifest.dependencies, ...coreManifest.devDependencies })) {
+      assert.ok(dependency.startsWith('@pxs-gen/'), `${name} depends on third-party ${dependency}`);
+    }
+    assert.deepEqual(coreManifest.devDependencies ?? {}, {}, `${name} declares zero dev dependencies`);
+  }
 });
 
 test('case 2: core build includes exactly the four core source trees', () => {

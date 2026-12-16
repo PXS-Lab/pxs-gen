@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +11,7 @@ import type { TestContext } from 'node:test';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BUILD_SCRIPT = resolve(REPO_ROOT, 'scripts/build-package.ts');
 const SUBPATHS = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
+const V2_ASSETS = resolve(REPO_ROOT, 'packages/protocol/src/v2-assets');
 
 function tempDir(t: TestContext): string {
   const root = mkdtempSync(join(tmpdir(), 'pxs-gen-build-package-'));
@@ -60,5 +62,35 @@ test('build package emits all subpaths into a safe temporary dist override', (t:
   for (const subpath of SUBPATHS) {
     assert.ok(existsSync(join(distDir, subpath, 'src/index.js')), `${subpath}/index.js missing`);
     assert.ok(existsSync(join(distDir, subpath, 'src/index.d.ts')), `${subpath}/index.d.ts missing`);
+  }
+});
+
+test('build package copies protocol v2-assets provenance into dist with matching hashes', (t: TestContext) => {
+  const tempRoot = tempDir(t);
+  const distDir = join(tempRoot, 'dist');
+  mkdirSync(distDir);
+  const child = runBuild(distDir);
+  assert.equal(child.signal, null, child.stderr || child.stdout);
+  assert.equal(child.status, 0, child.stderr || child.stdout);
+
+  const outDir = join(distDir, 'protocol', 'src', 'v2-assets');
+  assert.equal(existsSync(outDir), true, 'protocol v2-assets provenance is emitted into dist');
+  assert.deepEqual(readdirSync(outDir).sort(), readdirSync(V2_ASSETS).sort(), 'all v2-assets files are copied');
+
+  const manifest = JSON.parse(readFileSync(join(outDir, 'LICENSE-MANIFEST.json'), 'utf8')) as {
+    schema: string;
+    files: Record<string, { sourceKind: string; author: string; license: string; sha256: string }>;
+  };
+  assert.equal(manifest.schema, 'pxs-gen/license-manifest/1');
+  const entries = Object.entries(manifest.files);
+  assert.ok(entries.length >= 2, 'provenance manifest covers base and action assets');
+  for (const [name, meta] of entries) {
+    assert.equal(meta.sourceKind, 'original', `${name} sourceKind`);
+    assert.equal(meta.license, 'MIT', `${name} license`);
+    assert.ok(meta.author.length > 0, `${name} author`);
+    const copied = createHash('sha256').update(readFileSync(join(outDir, name))).digest('hex');
+    const original = createHash('sha256').update(readFileSync(join(V2_ASSETS, name))).digest('hex');
+    assert.equal(copied, original, `${name} copied hash matches source`);
+    assert.equal(meta.sha256, copied, `${name} manifest hash matches copied bytes`);
   }
 });

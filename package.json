@@ -2,7 +2,7 @@
   "name": "pxs-gen",
   "version": "0.1.0-alpha.1",
   "type": "module",
-  "description": "A Pixel/Voxel generation protocol with toolkits",
+  "description": "A 64x64 v2 pixel character protocol, compiler, runtime, and Canvas 2D renderer with CLI and MCP toolkits",
   "license": "MIT",
   "homepage": "https://github.com/PXS-Lab/pxs-gen#readme",
   "bugs": {
@@ -14,11 +14,9 @@
   },
   "keywords": [
     "pixel-art",
-    "voxel",
     "character",
     "sprite",
     "animation",
-    "behavior-tree",
     "canvas2d",
     "mcp",
     "pxs-gen"
