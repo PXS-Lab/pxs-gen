@@ -94,6 +94,8 @@ jobs:
           config: cliff.toml
           args: ${{ steps.meta.outputs.cliff_args }}
           github_token: ${{ github.token }}
+        env:
+          OUTPUT: /tmp/release-notes.md
 
       - name: Write release notes file
         env:

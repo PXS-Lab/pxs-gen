@@ -61,6 +61,8 @@ jobs:
           config: cliff.toml
           args: --bumped-version --unreleased
           github_token: ${{ github.token }}
+        env:
+          OUTPUT: /tmp/cliff-bumped-version.txt
 
       - name: Compute and apply lockstep version
         id: ver
@@ -106,6 +108,8 @@ jobs:
           config: cliff.toml
           args: ${{ steps.ver.outputs.changelog_args }}
           github_token: ${{ github.token }}
+        env:
+          OUTPUT: CHANGELOG.md
 
       - name: Generate single-release notes for PR body
         id: notes
@@ -114,9 +118,15 @@ jobs:
           config: cliff.toml
           args: --tag ${{ steps.ver.outputs.tag }} --unreleased --strip header
           github_token: ${{ github.token }}
+        env:
+          OUTPUT: /tmp/release-pr-notes.md
 
       - name: Build and verify all 6 packages
         run: |
+          if [[ -e git-cliff ]]; then
+            echo "::error::Unexpected git-cliff/ artifact directory in workspace"
+            exit 1
+          fi
           npm run typecheck
           npm run build
           npm run build:packages
