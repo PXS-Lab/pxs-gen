@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import { CharacterWorkspace, WorkspaceError, type CommitPhase } from '../src/index.ts';
-import { makeWorkspace, part } from './fixtures.ts';
+import { fixtureBundle, makeWorkspace, part, workspaceFiles } from './fixtures.ts';
 
 async function trackedBytes(root: string): Promise<Record<string, string>> {
   return {
@@ -85,16 +86,30 @@ test('open cleans a journal at the committed revision without rolling back', asy
   assert.deepEqual(await readdir(join(root, '.pxs-gen/tmp')), []);
 });
 
-test('undo after a failed commit restores the prior checkpoint state', async (t) => {
-  const { root } = await makeWorkspace(t);
-  const workspace = await CharacterWorkspace.open(root, {
-    onCommitPhase: (phase) => {
-      if (phase === 'renameData') throw new Error('injected');
-    },
-  });
-  await assert.rejects(() => workspace.patchPartAnchor('hair', { x: 0, y: 1 }), {
-    code: 'COMMIT_FAILED',
-  });
-  assert.deepEqual(workspace.readBundle().parts.hair?.raster.default.anchor, [0, 0]);
-  await assert.rejects(() => access(join(root, 'bt.json')));
+test('create, checkpoint and undo keep one fixed character.json file set', async (t) => {
+  const parent = await mkdtemp(join(tmpdir(), 'pxs-workspace-file-set-'));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const root = join(parent, 'ws');
+  const workspace = await CharacterWorkspace.create(root, workspaceFiles(fixtureBundle()), { checkpointName: 'init' });
+  assert.deepEqual(workspace.listCheckpoints().map((entry) => entry.files), [['character.json']]);
+  assert.deepEqual((await readdir(root)).filter((name) => name !== '.pxs-gen').sort(), ['character.json']);
+
+  await workspace.patchPartRegion('helmet', { row: 0, col: 0, rows: ['!'], boundsMode: 'strict' });
+  const before = await trackedBytes(root);
+  const mid = await workspace.checkpoint('before-edit');
+  assert.equal(mid.id, 'checkpoint-2');
+  assert.deepEqual(mid.files, ['character.json']);
+  await workspace.upsertPart(part('chest', 'chest', ['1']));
+  assert.deepEqual((await readdir(root)).filter((name) => name !== '.pxs-gen').sort(), ['character.json']);
+  const revision = workspace.revision;
+
+  const restored = await workspace.undo(mid.id);
+  assert.equal(restored.dryRun, false);
+  assert.equal(restored.revision, revision + 1);
+  assert.equal(restored.result.restored.id, mid.id);
+  assert.deepEqual(await trackedBytes(root), before);
+  assert.deepEqual((await readdir(root)).filter((name) => name !== '.pxs-gen').sort(), ['character.json']);
+  assert.deepEqual(workspace.readBundle().parts.helmet?.raster.default.grid, ['.1']);
+  assert.equal(workspace.readBundle().parts.chest, undefined);
+  assert.deepEqual(workspace.listCheckpoints().map((entry) => entry.files), [['character.json'], ['character.json']]);
 });

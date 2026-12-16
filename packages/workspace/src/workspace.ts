@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { canonicalStringify, type V2Bundle, type V2Part } from '@pxs-gen/protocol';
 
@@ -72,12 +72,6 @@ function parseBundle(text: string, label = 'character.json'): V2Bundle {
   return value as V2Bundle;
 }
 
-function assertSafePath(path: string): void {
-  if (!path || isAbsolute(path) || path.includes('\\') || path.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) {
-    throw new WorkspaceError('WORKSPACE_INVALID', `unsafe workspace path "${path}"`);
-  }
-}
-
 function bundleFromFiles(files: Record<string, string>): V2Bundle {
   const content = files['character.json'];
   if (content === undefined) throw new WorkspaceError('WORKSPACE_INVALID', 'character.json is required');
@@ -139,11 +133,19 @@ export class CharacterWorkspace {
     return new CharacterWorkspace(root, options);
   }
 
+  // Workspaces are a fixed single-file set: only character.json is tracked. Template license/provenance files are not workspace files.
   static async create(
     path: string,
     files: Record<string, string>,
     options: { checkpointName?: string } = {},
   ): Promise<CharacterWorkspace> {
+    const unsupported = Object.keys(files).filter((key) => key !== 'character.json').sort();
+    if (unsupported.length > 0) {
+      throw new WorkspaceError('WORKSPACE_INVALID', 'workspace create accepts only character.json', { unsupported });
+    }
+    if (!Object.hasOwn(files, 'character.json')) {
+      throw new WorkspaceError('WORKSPACE_INVALID', 'workspace create requires character.json');
+    }
     const root = resolve(path);
     if (existsSync(root)) {
       let entries: string[];
@@ -156,7 +158,6 @@ export class CharacterWorkspace {
     } else {
       await mkdir(root, { recursive: true });
     }
-    for (const filePath of Object.keys(files)) assertSafePath(filePath);
     const bundle = bundleFromFiles(files);
     const validation = validateWorkspaceBundle(bundle);
     if (!validation.ok) throw new WorkspaceError('VALIDATION_FAILED', 'initial workspace bundle is invalid', { issues: validation.issues });
@@ -165,10 +166,10 @@ export class CharacterWorkspace {
       id: 'checkpoint-1',
       name,
       revision: 1,
-      files: Object.fromEntries(Object.entries(files).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)),
+      files: { 'character.json': files['character.json'] },
     };
     const changes: ContentChange[] = [
-      ...Object.entries(files).map(([filePath, content]) => ({ path: filePath, content })),
+      { path: 'character.json', content: files['character.json'] },
       { path: '.pxs-gen/checkpoints/checkpoint-1.json', content: canonicalStringify(checkpoint) },
     ];
     await commitFiles(root, 0, changes);

@@ -1,13 +1,17 @@
 import {
+  ACTION_LIBRARY,
   BODY_SLOTS,
   EQUIPMENT_SLOTS,
   GENERIC_VFX_IDS,
-  HUMANOID_64_BASE,
+  LAYER_GROUPS,
   SLOT_ANCHORS,
   resolvePose,
   resolveV2Bundle,
   type CharacterSlot,
+  type LayerGroup,
   type PoseVariant,
+  type PresetActionId,
+  type ResolvedBundle,
   type V2Bundle,
   type V2Part,
 } from '@pxs-gen/protocol';
@@ -58,6 +62,29 @@ export interface PreviewResult {
   manifest: SpatialManifest;
 }
 
+interface PartEntry {
+  slot: CharacterSlot | 'vfx';
+  part: V2Part;
+}
+
+// Mirrors the compiler's slot-to-layer mapping for the supplied parts reported by manifests.
+const SLOT_LAYER: Readonly<Record<CharacterSlot | 'vfx', LayerGroup>> = {
+  head: 'head',
+  torso: 'torso',
+  bust: 'bust',
+  arms: 'arms',
+  legs: 'legs',
+  hair: 'head',
+  helmet: 'head',
+  chest: 'torso',
+  arms_gear: 'arms',
+  legs_gear: 'legs',
+  cape: 'cape',
+  weapon: 'weapon',
+  offhand: 'offhand',
+  vfx: 'vfx',
+};
+
 export function occupiedRect(width: number, height: number, rgba: Uint8Array | Uint8ClampedArray): Rect | null {
   let x0 = width;
   let y0 = height;
@@ -75,8 +102,8 @@ export function occupiedRect(width: number, height: number, rgba: Uint8Array | U
   return x1 > x0 && y1 > y0 ? { x0, y0, x1, y1 } : null;
 }
 
-export function effectiveParts(bundle: V2Bundle, hideEquipment: boolean): Array<{ slot: CharacterSlot | 'vfx'; part: V2Part }> {
-  const parts: Array<{ slot: CharacterSlot | 'vfx'; part: V2Part }> = [];
+function suppliedEffectiveParts(bundle: V2Bundle, hideEquipment: boolean): PartEntry[] {
+  const parts: PartEntry[] = [];
   for (const slot of BODY_SLOTS) {
     const supplied = bundle.parts[slot];
     if (supplied) parts.push({ slot, part: supplied });
@@ -95,6 +122,47 @@ export function effectiveParts(bundle: V2Bundle, hideEquipment: boolean): Array<
     }
   }
   return parts;
+}
+
+function visiblePartsResolved(
+  bundle: V2Bundle,
+  resolved: ResolvedBundle,
+  actionId: string,
+  hideEquipment: boolean,
+): PartEntry[] {
+  const action = resolved.actions[actionId];
+  if (!action) return [];
+  const isPreset = action.preset;
+  const preset = isPreset ? ACTION_LIBRARY[actionId as PresetActionId] : undefined;
+  const selectedLayers = new Set<LayerGroup>(
+    isPreset
+      ? LAYER_GROUPS
+      : (bundle.actionExtensions?.find((extension) => extension.id === actionId)?.layers ?? LAYER_GROUPS),
+  );
+  const isAttack = isPreset ? (preset?.tags.includes('attack') ?? false) : true;
+  const eligibleVfx = isPreset ? new Set<string>(preset?.vfx ?? []) : null;
+  const helmetEntry = suppliedEffectiveParts(bundle, false).find((entry) => entry.slot === 'helmet');
+  const hideHair = !hideEquipment
+    && selectedLayers.has('head')
+    && helmetEntry?.part.hidesSlots?.includes('hair') === true;
+  return suppliedEffectiveParts(bundle, hideEquipment).filter(({ slot, part }) => {
+    if (!selectedLayers.has(SLOT_LAYER[slot])) return false;
+    if (hideEquipment && !(BODY_SLOTS as readonly string[]).includes(slot)) return false;
+    if (part.attackOnly === true && !isAttack) return false;
+    if (slot === 'vfx' && eligibleVfx !== null) {
+      if (!part.vfxId || !eligibleVfx.has(part.vfxId)) return false;
+    }
+    if (slot === 'hair' && hideHair) return false;
+    return true;
+  });
+}
+
+export function visibleParts(
+  bundle: V2Bundle,
+  options: { actionId: string; hideEquipment: boolean },
+): PartEntry[] {
+  const resolved = resolveV2Bundle(bundle);
+  return visiblePartsResolved(bundle, resolved, options.actionId, options.hideEquipment);
 }
 
 export function mirrorCellX(x: number): number {
@@ -121,14 +189,16 @@ export function buildManifest(options: {
   const { bundle, revision, mode, scale, width, height, actionId, frameIndex, facing, frameRgba, hideEquipment, partId } = options;
   const resolved = resolveV2Bundle(bundle);
   const action = resolved.actions[actionId];
+  if (!action) throw new Error(`action "${actionId}" is not resolved`);
   const resolvedFrame = action.frames[frameIndex];
+  if (!resolvedFrame) throw new Error(`frame ${String(frameIndex)} is out of range for action "${actionId}"`);
   const dx = resolvedFrame.dx ?? 0;
   const dy = resolvedFrame.dy ?? 0;
   const mirrored = options.mirrored ?? ((facing === 'w') !== (resolvedFrame.flip === true));
 
   const partAnchorPx: SpatialManifest['partAnchorPx'] = {};
   const parts: Record<string, Rect> = {};
-  for (const { slot, part } of effectiveParts(bundle, hideEquipment)) {
+  for (const { slot, part } of visiblePartsResolved(bundle, resolved, actionId, hideEquipment)) {
     if (partId !== undefined && part.id !== partId) continue;
     const slotAnchor = SLOT_ANCHORS[slot];
     const availability: Record<string, unknown> = { default: true };

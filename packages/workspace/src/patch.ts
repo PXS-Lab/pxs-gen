@@ -99,9 +99,10 @@ function patchRegion(bundle: MutableBundle, operation: Extract<WorkspaceOperatio
     !Array.isArray(patch.rows) ||
     patch.rows.length === 0 ||
     !patch.rows.every((row) => typeof row === 'string') ||
+    patch.rows[0].length === 0 ||
     !patch.rows.every((row) => row.length === patch.rows[0].length)
   ) {
-    throw new WorkspaceError('PATCH_SHAPE', 'patch rows must be a non-empty array of equal-length strings');
+    throw new WorkspaceError('PATCH_SHAPE', 'patch rows must be a non-empty array of non-empty equal-length strings');
   }
   if (patch.boundsMode !== 'strict' && patch.boundsMode !== 'truncate') {
     throw new WorkspaceError('PATCH_SHAPE', 'boundsMode must be strict or truncate');

@@ -1,7 +1,7 @@
 import { compileV2Character } from '@pxs-gen/pixel';
 import { V2ValidationError, type RGBA, type V2Bundle } from '@pxs-gen/protocol';
 
-import { buildManifest, effectiveParts, type PreviewOptions, type PreviewResult } from './manifest.ts';
+import { buildManifest, visibleParts, type PreviewOptions, type PreviewResult } from './manifest.ts';
 import { encodePng } from './png.ts';
 import { WorkspaceError } from './transaction.ts';
 
@@ -116,9 +116,6 @@ export function renderWorkspacePreview(bundle: V2Bundle, revision: number, optio
   const facing = options.facing ?? 'e';
   if (facing !== 'e' && facing !== 'w') invalid('unknown facing');
   const hideEquipment = options.hideEquipment === true;
-  if (options.partId !== undefined && !effectiveParts(bundle, hideEquipment).some((entry) => entry.part.id === options.partId)) {
-    invalid(`part "${options.partId}" is not declared`);
-  }
   const character = compile(bundle, facing, hideEquipment);
   const actionId = options.actionId ?? 'idle';
   if (!Object.hasOwn(character.frames, actionId)) invalid('unknown or missing action');
@@ -128,6 +125,9 @@ export function renderWorkspacePreview(bundle: V2Bundle, revision: number, optio
     const frameIndex = options.frameIndex ?? 0;
     if (!Number.isSafeInteger(frameIndex) || frameIndex < 0 || frameIndex >= actionFrames.length) {
       invalid(`frame ${String(frameIndex)} is out of range for action "${actionId}"`);
+    }
+    if (options.partId !== undefined && !visibleParts(bundle, { actionId, hideEquipment }).some((entry) => entry.part.id === options.partId)) {
+      invalid(`part "${options.partId}" is not visible for action "${actionId}"`);
     }
     const frame = actionFrames[frameIndex];
     const width = frame.width * scale;
@@ -155,6 +155,9 @@ export function renderWorkspacePreview(bundle: V2Bundle, revision: number, optio
   }
 
   const actionIds = Object.keys(character.frames).sort();
+  if (options.partId !== undefined && !visibleParts(bundle, { actionId: actionIds[0], hideEquipment }).some((entry) => entry.part.id === options.partId)) {
+    invalid(`part "${options.partId}" is not visible for action "${actionIds[0]}"`);
+  }
   const maxFrames = Math.max(...actionIds.map((id) => character.frames[id].frames.length));
   const width = maxFrames * 64 * scale;
   const height = actionIds.length * 64 * scale;

@@ -1,9 +1,49 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { V2Bundle } from '@pxs-gen/protocol';
 import { compileV2Character } from '@pxs-gen/pixel';
 import { CharacterWorkspace, WorkspaceError, decodePng } from '../src/index.ts';
 import { fixtureBundle, makeWorkspace } from './fixtures.ts';
+
+function visibilityBundle(): V2Bundle {
+  const base = fixtureBundle();
+  return {
+    ...base,
+    palette: {
+      ...base.palette,
+      slotRamps: { ...base.palette.slotRamps, weapon: 'armor' },
+      vfxRamps: { vfx_slash_arc: 'armor' },
+    },
+    parts: {
+      ...base.parts,
+      helmet: { ...base.parts.helmet!, hidesSlots: ['hair'] },
+      weapon: {
+        id: 'weapon',
+        slot: 'weapon',
+        attackOnly: true,
+        raster: { default: { grid: ['1'], anchor: [0, 0] } },
+      },
+    },
+    equipment: { ...base.equipment, hair: 'hair', weapon: 'weapon' },
+    vfxParts: {
+      slash: {
+        id: 'slash',
+        slot: 'vfx',
+        vfxId: 'vfx_slash_arc',
+        raster: { default: { grid: ['1'], anchor: [0, 0] } },
+      },
+    },
+    vfx: { vfx_slash_arc: 'slash' },
+    actionExtensions: [{
+      schemaVersion: 'pxs-action-ext/2.0',
+      id: 'wave',
+      name: 'Wave',
+      loop: false,
+      frames: [{ pose: 'default', durationMs: 100 }],
+    }],
+  };
+}
 
 function pixelAt(rgba: Uint8Array, width: number, x: number, y: number): number[] {
   const offset = (y * width + x) * 4;
@@ -119,6 +159,47 @@ test('inspect lays out sorted actions and frame columns and reports cell origins
   const decoded = decodePng(preview.png, { maxDimension: 4096 });
   assert.equal(decoded.width, preview.width);
   assert.equal(decoded.height, preview.height);
+});
+
+test('manifest and partId apply compiler visibility for hidesSlots, attackOnly and VFX eligibility', async (t) => {
+  const { root } = await makeWorkspace(t, visibilityBundle());
+  const workspace = await CharacterWorkspace.open(root);
+
+  const idle = workspace.renderPreview({ mode: 'single', actionId: 'idle', scale: 1 });
+  assert.deepEqual(Object.keys(idle.manifest.partAnchorPx), ['helmet']);
+  assert.deepEqual(Object.keys(idle.manifest.occupiedBBoxPx.parts), ['helmet']);
+  for (const hidden of ['hair', 'weapon', 'slash']) {
+    assert.throws(
+      () => workspace.renderPreview({ mode: 'single', actionId: 'idle', partId: hidden }),
+      (error: unknown) => error instanceof WorkspaceError && error.code === 'PREVIEW_INVALID',
+      hidden,
+    );
+  }
+  const helmetOnly = workspace.renderPreview({ mode: 'single', actionId: 'idle', partId: 'helmet', scale: 1 });
+  assert.deepEqual(Object.keys(helmetOnly.manifest.partAnchorPx), ['helmet']);
+
+  const attack = workspace.renderPreview({ mode: 'single', actionId: 'attack', scale: 1 });
+  assert.deepEqual(Object.keys(attack.manifest.partAnchorPx).sort(), ['helmet', 'slash', 'weapon']);
+  assert.deepEqual(Object.keys(attack.manifest.occupiedBBoxPx.parts).sort(), ['helmet', 'slash', 'weapon']);
+  for (const shown of ['weapon', 'slash']) {
+    const filtered = workspace.renderPreview({ mode: 'single', actionId: 'attack', partId: shown, scale: 1 });
+    assert.deepEqual(Object.keys(filtered.manifest.partAnchorPx), [shown]);
+  }
+  assert.throws(
+    () => workspace.renderPreview({ mode: 'single', actionId: 'attack', partId: 'hair' }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'PREVIEW_INVALID',
+  );
+
+  const extension = workspace.renderPreview({ mode: 'single', actionId: 'wave', scale: 1 });
+  assert.deepEqual(Object.keys(extension.manifest.partAnchorPx).sort(), ['helmet', 'slash', 'weapon']);
+
+  const hiddenEquipment = workspace.renderPreview({ mode: 'single', actionId: 'attack', hideEquipment: true, scale: 1 });
+  assert.deepEqual(hiddenEquipment.manifest.partAnchorPx, {});
+  assert.deepEqual(hiddenEquipment.manifest.occupiedBBoxPx.parts, {});
+  assert.throws(
+    () => workspace.renderPreview({ mode: 'single', actionId: 'attack', partId: 'weapon', hideEquipment: true }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'PREVIEW_INVALID',
+  );
 });
 
 test('preview refuses bad scale, removed modes, unknown targets and out-of-range frames', async (t) => {

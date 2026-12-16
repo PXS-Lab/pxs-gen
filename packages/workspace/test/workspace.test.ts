@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import { canonicalStringify } from '@pxs-gen/protocol';
-import { CharacterWorkspace, WorkspaceError, type CommitPhase } from '../src/index.ts';
+import { CharacterWorkspace, WorkspaceError, readBuild, writeBuild, type CommitPhase } from '../src/index.ts';
 import { fixtureBundle, makeWorkspace, part, workspaceFiles } from './fixtures.ts';
 
 async function snapshot(root: string): Promise<Record<string, string>> {
@@ -112,6 +113,80 @@ test('create rejects an invalid v2 bundle with validation issues and no workspac
     },
   );
   assert.deepEqual(await readdir(root), []);
+});
+
+test('create rejects any key other than character.json before writing', async (t) => {
+  const parent = await mkdtemp(join(tmpdir(), 'pxs-workspace-create-extra-'));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const root = join(parent, 'ws');
+  const files = {
+    ...workspaceFiles(fixtureBundle()),
+    'LICENSE-MANIFEST.json': JSON.stringify({ schema: 'pxs-gen/license-manifest/1' }),
+  };
+  await assert.rejects(
+    () => CharacterWorkspace.create(root, files, { checkpointName: 'init' }),
+    (error: unknown) => {
+      assert.ok(error instanceof WorkspaceError);
+      assert.equal(error.code, 'WORKSPACE_INVALID');
+      assert.deepEqual(error.details, { unsupported: ['LICENSE-MANIFEST.json'] });
+      return true;
+    },
+  );
+  assert.equal(existsSync(root), false);
+});
+
+test('zero-width patch rows reject without revision or byte change', async (t) => {
+  const { root } = await makeWorkspace(t);
+  const workspace = await CharacterWorkspace.open(root);
+  const before = await snapshot(root);
+  await assert.rejects(
+    () => workspace.patchPartRegion('helmet', {
+      row: 0,
+      col: 0,
+      rows: [''],
+      boundsMode: 'strict',
+      anchorDelta: { x: 1, y: 0 },
+    }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'PATCH_SHAPE',
+  );
+  assert.equal(workspace.revision, 1);
+  assert.deepEqual(await snapshot(root), before);
+});
+
+test('readBuild rejects malformed durations, rgba payloads, frame identity and diagnostics', async (t) => {
+  const { root } = await makeWorkspace(t);
+  const workspace = await CharacterWorkspace.open(root);
+  const paths = await writeBuild(workspace, join(root, 'build'));
+  const valid = await readBuild(paths.build);
+  assert.equal(valid.schema, 'pxs-gen/build/2.0');
+  const base = JSON.parse(await readFile(paths.build, 'utf8')) as {
+    frames: Record<string, { frames: Array<Record<string, unknown>> }>;
+    diagnostics: unknown[];
+  };
+  const cases: Array<[string, (artifact: typeof base) => void]> = [
+    ['zero duration', (artifact) => { artifact.frames.idle.frames[0].durationMs = 0; }],
+    ['fractional duration', (artifact) => { artifact.frames.idle.frames[0].durationMs = 1.5; }],
+    ['short rgba', (artifact) => { artifact.frames.idle.frames[0].rgba = Buffer.alloc(10).toString('base64'); }],
+    ['non-base64 rgba', (artifact) => { artifact.frames.idle.frames[0].rgba = '***'; }],
+    ['actionId mismatch', (artifact) => { artifact.frames.idle.frames[0].actionId = 'walk'; }],
+    ['frameIndex mismatch', (artifact) => { artifact.frames.idle.frames[0].frameIndex = 1; }],
+    ['unknown pose', (artifact) => { artifact.frames.idle.frames[0].requestedPose = 'bogus'; }],
+    ['unknown diagnostic code', (artifact) => {
+      artifact.diagnostics = [{ code: 'BOGUS', severity: 'error', actionId: 'idle', frameIndex: 0, path: '/x', details: {} }];
+    }],
+    ['null diagnostic', (artifact) => { artifact.diagnostics = [null]; }],
+  ];
+  for (const [name, mutate] of cases) {
+    const artifact = structuredClone(base);
+    mutate(artifact);
+    const path = join(root, `bad-build-${name.replaceAll(' ', '-')}.json`);
+    await writeFile(path, JSON.stringify(artifact), 'utf8');
+    await assert.rejects(
+      () => readBuild(path),
+      (error: unknown) => error instanceof WorkspaceError && error.code === 'WORKSPACE_INVALID',
+      name,
+    );
+  }
 });
 
 test('removed legacy feature methods are absent from CharacterWorkspace', () => {

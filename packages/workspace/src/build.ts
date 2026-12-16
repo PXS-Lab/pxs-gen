@@ -98,6 +98,42 @@ export async function writeBuild(workspace: BundleSource, outDir: string): Promi
   return { source, build: buildPath };
 }
 
+const POSE_SET: Readonly<Record<string, true>> = {
+  default: true,
+  idle_a: true,
+  idle_b: true,
+  walk_a: true,
+  pass_a: true,
+  walk_b: true,
+  pass_b: true,
+  windup: true,
+  strike: true,
+  follow: true,
+  thrust: true,
+  guard_low: true,
+  upward: true,
+  back_swing: true,
+};
+const DIAGNOSTIC_CODES: Readonly<Record<string, true>> = {
+  EDGE_OVERFLOW: true,
+  ANCHOR_DRIFT: true,
+  LAYER_CLIPPING: true,
+  DETACHED_LIMB: true,
+  POSE_MISSING: true,
+  EMPTY_FRAME: true,
+};
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isValidRgbaBase64(value: string): boolean {
+  if (value.length % 4 !== 0) return false;
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return false;
+  const bytes = Buffer.from(value, 'base64');
+  return bytes.length === 64 * 64 * 4;
+}
+
 export async function readBuild(path: string): Promise<BuildArtifact> {
   let parsed: unknown;
   try {
@@ -118,28 +154,57 @@ export async function readBuild(path: string): Promise<BuildArtifact> {
     if (typeof record.frames !== 'object' || record.frames === null || Array.isArray(record.frames)) {
       throw new Error('build frames are malformed');
     }
-    for (const [actionId, entry] of Object.entries(record.frames as Record<string, unknown>)) {
-      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) throw new Error(`action "${actionId}" is malformed`);
-      const action = entry as Record<string, unknown>;
+    const frames = record.frames as Record<string, unknown>;
+    for (const [actionId, entry] of Object.entries(frames)) {
+      if (!isPlainRecord(entry)) throw new Error(`action "${actionId}" is malformed`);
+      const action = entry;
       if (typeof action.loop !== 'boolean' || !Array.isArray(action.frames)) throw new Error(`action "${actionId}" is malformed`);
-      for (const frame of action.frames) {
-        if (typeof frame !== 'object' || frame === null || Array.isArray(frame)) throw new Error(`action "${actionId}" frame is malformed`);
-        const value = frame as Record<string, unknown>;
+      if (action.frames.length === 0 || action.frames.length > 256) throw new Error(`action "${actionId}" frames are malformed`);
+      for (let index = 0; index < action.frames.length; index += 1) {
+        const frame = action.frames[index];
+        if (!isPlainRecord(frame)) throw new Error(`action "${actionId}" frame is malformed`);
         if (
-          typeof value.actionId !== 'string' ||
-          !Number.isInteger(value.frameIndex) ||
-          value.width !== 64 ||
-          value.height !== 64 ||
-          typeof value.durationMs !== 'number' ||
-          typeof value.requestedPose !== 'string' ||
-          typeof value.resolvedPose !== 'string' ||
-          typeof value.rgba !== 'string'
+          frame.actionId !== actionId ||
+          frame.frameIndex !== index ||
+          frame.width !== 64 ||
+          frame.height !== 64 ||
+          !Number.isSafeInteger(frame.durationMs) ||
+          (frame.durationMs as number) < 1 ||
+          (frame.durationMs as number) > 1000 ||
+          typeof frame.requestedPose !== 'string' ||
+          POSE_SET[frame.requestedPose] !== true ||
+          typeof frame.resolvedPose !== 'string' ||
+          POSE_SET[frame.resolvedPose] !== true ||
+          typeof frame.rgba !== 'string' ||
+          !isValidRgbaBase64(frame.rgba)
         ) {
-          throw new Error(`action "${actionId}" frame is malformed`);
+          throw new Error(`action "${actionId}" frame ${String(index)} is malformed`);
         }
       }
     }
     if (!Array.isArray(record.diagnostics)) throw new Error('build diagnostics are malformed');
+    for (let index = 0; index < record.diagnostics.length; index += 1) {
+      const entry = record.diagnostics[index];
+      if (!isPlainRecord(entry)) throw new Error(`diagnostic ${String(index)} is malformed`);
+      const diagnosticActionId = entry.actionId;
+      const diagnosticFrameIndex = entry.frameIndex;
+      if (
+        typeof entry.code !== 'string' ||
+        DIAGNOSTIC_CODES[entry.code] !== true ||
+        (entry.severity !== 'error' && entry.severity !== 'warning') ||
+        typeof diagnosticActionId !== 'string' ||
+        !Number.isSafeInteger(diagnosticFrameIndex) ||
+        (diagnosticFrameIndex as number) < 0 ||
+        typeof entry.path !== 'string' ||
+        !isPlainRecord(entry.details)
+      ) {
+        throw new Error(`diagnostic ${String(index)} is malformed`);
+      }
+      const action = frames[diagnosticActionId];
+      if (!isPlainRecord(action) || !Array.isArray(action.frames) || (diagnosticFrameIndex as number) >= action.frames.length) {
+        throw new Error(`diagnostic ${String(index)} references an unknown frame`);
+      }
+    }
     return record as unknown as BuildArtifact;
   } catch (error) {
     throw new WorkspaceError('WORKSPACE_INVALID', `invalid build "${path}"`, error);
