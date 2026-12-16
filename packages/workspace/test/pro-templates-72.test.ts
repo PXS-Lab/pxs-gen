@@ -8,7 +8,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { canonicalStringify, validateBundle } from '@pxs-gen/protocol';
-import type { CharacterBundle, Pxs2DRepresentation, RGBA } from '@pxs-gen/protocol';
+import type { CharacterBundle, DirectionId, Pxs2DRepresentation, RGBA } from '@pxs-gen/protocol';
 import { compilePixelCharacter } from '@pxs-gen/pixel';
 import {
   TIER_DETAIL,
@@ -328,6 +328,33 @@ test('action matrix, strike VFX lifecycle and behaviour tree match the 72 tier',
       const shouldShow = EXPECTED_MATRIX[actionId].vfxStrikeFrames.includes(index);
       assert.equal(frame.material.includes('vfx'), shouldShow, `${actionId}.${index} vfx pixels`);
     }
+  }
+});
+
+test('slash VFX sweeps on the weapon side and mirrors for west-facing directions', async (t) => {
+  const { pack } = await loadPack(t);
+  const centroidX = (direction: DirectionId): number => {
+    const slash = craftFramesFromBundle(pack, { actions: ['slash'], facing: direction })[0];
+    assert.ok(slash, direction);
+    let sum = 0;
+    let count = 0;
+    for (const [index, material] of slash.frames[1].material.entries()) {
+      if (material !== 'vfx') continue;
+      sum += index % TIER;
+      count += 1;
+    }
+    assert.ok(count > 0, `${direction} renders slash VFX`);
+    return sum / count;
+  };
+  const east = centroidX('e');
+  assert.ok(east > TIER / 2, `east arc on right: ${east}`);
+  for (const direction of ['ne', 'n', 's', 'se'] as DirectionId[]) {
+    assert.ok(centroidX(direction) > TIER / 2, `${direction} arc on right`);
+  }
+  for (const direction of ['w', 'sw', 'nw'] as DirectionId[]) {
+    const west = centroidX(direction);
+    assert.ok(west < TIER / 2, `${direction} arc on left: ${west}`);
+    assert.ok(Math.abs(east + west - (TIER - 1)) < 0.01, `${direction} arc is a horizontal mirror of east`);
   }
 });
 

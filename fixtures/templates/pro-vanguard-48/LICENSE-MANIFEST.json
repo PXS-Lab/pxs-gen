@@ -11,7 +11,7 @@
       "assetId": "pro-vanguard-48",
       "source": "fresh",
       "license": "MIT",
-      "sha256": "1743d1c83ac976b81a4b2f9abdd2d3f6ed5a6084fd7edb7e54ae92f231795d7d",
+      "sha256": "1c09b55a3622be4c37092abf5dab29af4c6d1079aa0547716c5a5d66e5f39952",
       "notes": "Fresh 13-slot, 8-direction semantic vanguard rig, palette with authored hue-shifted ramps, actions and clips."
     },
     {
@@ -19,7 +19,7 @@
       "assetId": "pro-vanguard-48.cape",
       "source": "fresh",
       "license": "MIT",
-      "sha256": "512e8142ce9b039aa1626cdcaa782c4f50035492cd8af6462a41c87de21b5a23",
+      "sha256": "958fc9711a14535f8428a66c9dcff138c2be21015786c71578356b048d742886",
       "notes": "Original natively authored 48x48 cape pixel layer with pose variants."
     },
     {
@@ -27,7 +27,7 @@
       "assetId": "pro-vanguard-48.legs",
       "source": "fresh",
       "license": "MIT",
-      "sha256": "2538d831559b15d3eae384c10f4a43e392271d0aad4c929f6a925c430c0aa73a",
+      "sha256": "47ca15a60e0bfe10e0ceb4b09728f7a4c9bd9cae7decce6ae5ef087d9fdb502a",
       "notes": "Original natively authored 48x48 legs pixel layer with pose variants."
     },
     {
@@ -35,7 +35,7 @@
       "assetId": "pro-vanguard-48.legs_gear",
       "source": "fresh",
       "license": "MIT",
-      "sha256": "81c6d9266902358b13b9f79c4b5cc740818e5197d6f99a0b0e62ea85d7be3f68",
+      "sha256": "1bc2d5060a63f244677f2a3c8df153cbef972aa0ffe04c532d197cd82a7ec1c4",
       "notes": "Original natively authored 48x48 legs_gear pixel layer with pose variants."
     },
     {
@@ -67,7 +67,7 @@
       "assetId": "pro-vanguard-48.weapon",
       "source": "fresh",
       "license": "MIT",
-      "sha256": "be0ec65205d47874fa7efe9fa31b572e85c9ccf467ffd3cd317c7b70e544c59e",
+      "sha256": "413ec7c57069e56d01b97a8390f30bb5c1c78b6e16b765ba5675131c5078c697",
       "notes": "Original natively authored 48x48 weapon pixel layer with pose variants."
     },
     {
@@ -91,7 +91,7 @@
       "assetId": "pro-vanguard-48.head",
       "source": "fresh",
       "license": "MIT",
-      "sha256": "8d7684de341e0e9b04afbacda2239e5a71fcd355781f8b374fd16dec15bdcd23",
+      "sha256": "6e99b22905e14fd2dad2aae2105b56d93918ce4416adcc8f1ffe7a82e1842704",
       "notes": "Original natively authored 48x48 head pixel layer with pose variants."
     },
     {
@@ -99,7 +99,7 @@
       "assetId": "pro-vanguard-48.hair",
       "source": "fresh",
       "license": "MIT",
-      "sha256": "2df4eec9be72e28c866117fc0757a15299efe2a437093997ffcfff845e89dd3d",
+      "sha256": "7782deb88257a495e14fd63c910905f5a764784fc6fb81df69ea4b2093b326b7",
       "notes": "Original natively authored 48x48 hair pixel layer with pose variants."
     },
     {
@@ -107,7 +107,7 @@
       "assetId": "pro-vanguard-48.helmet",
       "source": "fresh",
       "license": "MIT",
-      "sha256": "fb3fd64b3da5376833fe64c580c42121ab9d602d133e4f6dca1c99b46cd8a227",
+      "sha256": "cb4ab5b08e159beee210967533bc0fd2789d2115ea5a3f66148d029378c29dfd",
       "notes": "Original natively authored 48x48 helmet pixel layer with pose variants."
     },
     {
