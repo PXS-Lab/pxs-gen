@@ -256,6 +256,7 @@ interface PreparedShape {
   minorRadius: number;
   profileU: readonly number[];
   profileV: readonly number[];
+  profileRadius: number;
   depth: number;
   garment: boolean;
   relief: boolean;
@@ -296,6 +297,7 @@ function prepareShape(shape: BakeShape, slotIndex: number): PreparedShape {
     minorRadius: 0,
     profileU: [],
     profileV: [],
+    profileRadius: 0,
     depth: 0,
     garment: GARMENT_RE.test(shape.slot) && !HARDWARE_RE.test(shape.slot),
     relief: (GARMENT_RE.test(shape.slot) && !HARDWARE_RE.test(shape.slot)) || /^(chest|offhand|helmet|weapon)$/.test(shape.slot),
@@ -398,6 +400,13 @@ function prepareShape(shape: BakeShape, slotIndex: number): PreparedShape {
       prepared.depth = shape.depth;
       prepared.profileU = shape.profile.map((point) => point[0]);
       prepared.profileV = shape.profile.map((point) => point[1]);
+      let profileRadius = 0;
+      for (let index = 0; index < prepared.profileU.length; index += 1) {
+        const u = prepared.profileU[index] as number;
+        const v = prepared.profileV[index] as number;
+        profileRadius = Math.max(profileRadius, Math.sqrt(u * u + v * v));
+      }
+      prepared.profileRadius = profileRadius;
       let minU = Infinity;
       let maxU = -Infinity;
       let minV = Infinity;
@@ -473,14 +482,14 @@ function shapeDistance(shape: PreparedShape, lx: number, ly: number, lz: number,
       const ox = Math.max(qx, 0);
       const oy = Math.max(qy, 0);
       const oz = Math.max(qz, 0);
-      distance = Math.hypot(ox, oy, oz) + Math.min(Math.max(qx, qy, qz), 0);
+      distance = Math.sqrt(ox * ox + oy * oy + oz * oz) + Math.min(Math.max(qx, qy, qz), 0);
       break;
     }
     case 'ellipsoid': {
       const x = lx / shape.rx;
       const y = ly / shape.ry;
       const z = lz / shape.rz;
-      const k0 = Math.hypot(x, y, z);
+      const k0 = Math.sqrt(x * x + y * y + z * z);
       if (k0 === 0) {
         distance = -Math.min(shape.rx, shape.ry, shape.rz);
         break;
@@ -488,7 +497,7 @@ function shapeDistance(shape: PreparedShape, lx: number, ly: number, lz: number,
       const x2 = lx / (shape.rx * shape.rx);
       const y2 = ly / (shape.ry * shape.ry);
       const z2 = lz / (shape.rz * shape.rz);
-      const k1 = Math.hypot(x2, y2, z2);
+      const k1 = Math.sqrt(x2 * x2 + y2 * y2 + z2 * z2);
       distance = k1 === 0 ? -Math.min(shape.rx, shape.ry, shape.rz) : (k0 * (k0 - 1)) / k1;
       break;
     }
@@ -501,24 +510,27 @@ function shapeDistance(shape: PreparedShape, lx: number, ly: number, lz: number,
       const baz = shape.bz - shape.az;
       const lengthSq = bax * bax + bay * bay + baz * baz;
       const h = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, (pax * bax + pay * bay + paz * baz) / lengthSq));
-      distance = Math.hypot(pax - bax * h, pay - bay * h, paz - baz * h) - shape.radius;
+      const dx = pax - bax * h;
+      const dy = pay - bay * h;
+      const dz = paz - baz * h;
+      distance = Math.sqrt(dx * dx + dy * dy + dz * dz) - shape.radius;
       break;
     }
     case 'torus': {
       let q: number;
       let theta: number;
       if (shape.axis === 'y') {
-        q = Math.hypot(lx, lz) - shape.majorRadius;
+        q = Math.sqrt(lx * lx + lz * lz) - shape.majorRadius;
         theta = Math.atan2(lz, lx);
-        distance = Math.hypot(q, ly) - shape.minorRadius;
+        distance = Math.sqrt(q * q + ly * ly) - shape.minorRadius;
       } else if (shape.axis === 'x') {
-        q = Math.hypot(ly, lz) - shape.majorRadius;
+        q = Math.sqrt(ly * ly + lz * lz) - shape.majorRadius;
         theta = Math.atan2(lz, ly);
-        distance = Math.hypot(q, lx) - shape.minorRadius;
+        distance = Math.sqrt(q * q + lx * lx) - shape.minorRadius;
       } else {
-        q = Math.hypot(lx, ly) - shape.majorRadius;
+        q = Math.sqrt(lx * lx + ly * ly) - shape.majorRadius;
         theta = Math.atan2(ly, lx);
-        distance = Math.hypot(q, lz) - shape.minorRadius;
+        distance = Math.sqrt(q * q + lz * lz) - shape.minorRadius;
       }
       const segments = TIER_DETAIL[tier].boundaryTurns / 4;
       distance -= ((0.25 * shape.majorRadius) / segments) * Math.sin(segments * theta);
@@ -543,10 +555,7 @@ function shapeDistance(shape: PreparedShape, lx: number, ly: number, lz: number,
       }
       let plane = polygonSignedDistance(u, v, shape.profileU, shape.profileV);
       const segments = TIER_DETAIL[tier].boundaryTurns / 4;
-      let profileRadius = 0;
-      for (let index = 0; index < shape.profileU.length; index += 1) {
-        profileRadius = Math.max(profileRadius, Math.hypot(shape.profileU[index], shape.profileV[index]));
-      }
+      const profileRadius = shape.profileRadius;
       if (profileRadius > 0) {
         const phi = Math.atan2(v, u);
         plane -= ((0.25 * profileRadius) / segments) * Math.sin(segments * phi);
@@ -1162,6 +1171,15 @@ export function repairProjectionCraft(
   const cleanShade = new Uint8Array(size);
   const regionOf = new Int32Array(size);
   const regionQueue = new Int32Array(size);
+  const cellOrder = new Int32Array(size);
+  const regionSlot = new Int32Array(size);
+  const regionShade = new Uint8Array(size);
+  const regionStart = new Int32Array(size);
+  const regionLen = new Int32Array(size);
+  const regionParent = new Int32Array(size);
+  const regionArea = new Int32Array(size);
+  const slotMaterial = new Int32Array(slots.length);
+  const slotShadeMask = new Int32Array(slots.length);
   const movedCells = new Set<number>();
   let stamp = 0;
   const dirs: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -1181,7 +1199,8 @@ export function repairProjectionCraft(
   };
 
   // Merge any sub-minArea shade region left by repair into its largest
-  // same-slot neighbour, then report cel statistics from the repaired grids.
+  // same-slot neighbour, restore a third band on primary slots if cleanup
+  // collapsed one, then report cel statistics from the repaired grids.
   const finalizeProjection = (projection: FrameProjection): void => {
     cleanSlot.fill(-1);
     cleanShade.fill(0);
@@ -1211,16 +1230,34 @@ export function repairProjectionCraft(
       }
     }
     movedCells.clear();
-    for (let pass = 0; pass < size; pass += 1) {
+    let regionCount = 0;
+    const findRegion = (id: number): number => {
+      let root = id;
+      while (regionParent[root] !== root) root = regionParent[root] as number;
+      let current = id;
+      while (regionParent[current] !== current) {
+        const next = regionParent[current] as number;
+        regionParent[current] = root;
+        current = next;
+      }
+      return root;
+    };
+    const relabel = (): void => {
       regionOf.fill(-1);
-      const regions: Array<{ slot: number; shade: number; cells: number[] }> = [];
+      regionCount = 0;
+      let orderCount = 0;
       for (let start = 0; start < size; start += 1) {
         if (regionOf[start] !== -1) continue;
         const slot = cleanSlot[start] as number;
         if (slot < 0) continue;
         const shade = cleanShade[start] as number;
         if (shade === 0) continue;
-        const id = regions.length;
+        const id = regionCount;
+        regionCount += 1;
+        regionSlot[id] = slot;
+        regionShade[id] = shade;
+        regionStart[id] = orderCount;
+        regionParent[id] = id;
         let head = 0;
         let tail = 0;
         regionQueue[tail] = start;
@@ -1229,6 +1266,8 @@ export function repairProjectionCraft(
         while (head < tail) {
           const cell = regionQueue[head] as number;
           head += 1;
+          cellOrder[orderCount] = cell;
+          orderCount += 1;
           const cx = cell % N;
           const cy = (cell - cx) / N;
           for (const [dx, dy] of dirs) {
@@ -1242,14 +1281,23 @@ export function repairProjectionCraft(
             tail += 1;
           }
         }
-        regions.push({ slot, shade, cells: Array.from(regionQueue.subarray(0, tail)) });
+        regionLen[id] = orderCount - (regionStart[id] as number);
+        regionArea[id] = regionLen[id] as number;
       }
+    };
+    for (let pass = 0; pass < size; pass += 1) {
+      relabel();
       let merged = false;
-      for (const region of regions) {
-        if (region.cells.length >= minArea) continue;
-        let targetShade = 0;
-        let targetArea = 0;
-        for (const cell of region.cells) {
+      for (let id = 0; id < regionCount; id += 1) {
+        if (findRegion(id) !== id) continue;
+        if ((regionArea[id] as number) >= minArea) continue;
+        const slot = regionSlot[id] as number;
+        let bestRoot = -1;
+        let bestArea = 0;
+        const start = regionStart[id] as number;
+        const length = regionLen[id] as number;
+        for (let offset = 0; offset < length; offset += 1) {
+          const cell = cellOrder[start + offset] as number;
           const cx = cell % N;
           const cy = (cell - cx) / N;
           for (const [dx, dy] of dirs) {
@@ -1257,24 +1305,111 @@ export function repairProjectionCraft(
             const ny = cy + dy;
             if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
             const next = ny * N + nx;
-            const nextShade = cleanShade[next] as number;
-            if (cleanSlot[next] !== region.slot || nextShade === 0 || nextShade === region.shade) continue;
-            const neighbor = regions[regionOf[next] as number];
-            if (neighbor && neighbor.cells.length > targetArea) {
-              targetArea = neighbor.cells.length;
-              targetShade = nextShade;
+            const neighborId = regionOf[next] as number;
+            if (neighborId < 0) continue;
+            const neighborRoot = findRegion(neighborId);
+            if (neighborRoot === id || regionSlot[neighborRoot] !== slot) continue;
+            if ((regionArea[neighborRoot] as number) > bestArea) {
+              bestArea = regionArea[neighborRoot] as number;
+              bestRoot = neighborRoot;
             }
           }
         }
-        if (targetShade === 0) continue;
-        for (const cell of region.cells) {
-          cleanShade[cell] = targetShade;
-          movedCells.add(cell);
-        }
+        if (bestRoot < 0) continue;
+        regionParent[id] = bestRoot;
+        regionArea[bestRoot] = (regionArea[bestRoot] as number) + (regionArea[id] as number);
         merged = true;
-        break;
       }
       if (!merged) break;
+      for (let id = 0; id < regionCount; id += 1) {
+        const root = findRegion(id);
+        if (root === id) continue;
+        const shade = regionShade[root] as number;
+        const start = regionStart[id] as number;
+        const length = regionLen[id] as number;
+        for (let offset = 0; offset < length; offset += 1) {
+          const cell = cellOrder[start + offset] as number;
+          if (cleanShade[cell] !== shade) {
+            cleanShade[cell] = shade;
+            movedCells.add(cell);
+          }
+        }
+      }
+    }
+    relabel();
+    slotMaterial.fill(0);
+    slotShadeMask.fill(0);
+    let materialCount = 0;
+    for (let index = 0; index < size; index += 1) {
+      const slot = cleanSlot[index] as number;
+      if (slot < 0) continue;
+      const shade = cleanShade[index] as number;
+      if (shade === 0) continue;
+      materialCount += 1;
+      slotMaterial[slot] = (slotMaterial[slot] as number) + 1;
+      slotShadeMask[slot] = (slotShadeMask[slot] as number) | (1 << shade);
+    }
+    if (materialCount > 0) {
+      const primary = new Uint8Array(slots.length);
+      const threshold = materialCount * 0.1;
+      let anyPrimary = false;
+      for (let slot = 0; slot < slots.length; slot += 1) {
+        if ((slotMaterial[slot] as number) >= threshold && (slotMaterial[slot] as number) > 0) {
+          primary[slot] = 1;
+          anyPrimary = true;
+        }
+      }
+      if (!anyPrimary) {
+        let largestSlot = -1;
+        for (let slot = 0; slot < slots.length; slot += 1) {
+          if ((slotMaterial[slot] as number) > 0
+            && (largestSlot < 0 || (slotMaterial[slot] as number) > (slotMaterial[largestSlot] as number))) {
+            largestSlot = slot;
+          }
+        }
+        if (largestSlot >= 0) primary[largestSlot] = 1;
+      }
+      for (let slot = 0; slot < slots.length; slot += 1) {
+        if (!primary[slot]) continue;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          let distinct = 0;
+          for (let shadeValue = 1; shadeValue <= 5; shadeValue += 1) {
+            if ((slotShadeMask[slot] as number) & (1 << shadeValue)) distinct += 1;
+          }
+          if (distinct >= 3) break;
+          let bestId = -1;
+          let bestLen = 0;
+          for (let id = 0; id < regionCount; id += 1) {
+            if (regionSlot[id] !== slot) continue;
+            const len = regionLen[id] as number;
+            if (len < 2 * minArea || len <= bestLen) continue;
+            bestLen = len;
+            bestId = id;
+          }
+          if (bestId < 0) break;
+          let newShade = 0;
+          let bestDistance = Infinity;
+          const baseIndex = SHADE_LUMINANCE.indexOf(regionShade[bestId] as number);
+          const mask = slotShadeMask[slot] as number;
+          for (const candidate of SHADE_LUMINANCE) {
+            if (mask & (1 << candidate)) continue;
+            const distance = Math.abs(SHADE_LUMINANCE.indexOf(candidate) - (baseIndex < 0 ? 2 : baseIndex));
+            if (distance < bestDistance) {
+              bestDistance = distance;
+              newShade = candidate;
+            }
+          }
+          if (newShade === 0) break;
+          const start = regionStart[bestId] as number;
+          for (let offset = 0; offset < minArea; offset += 1) {
+            const cell = cellOrder[start + offset] as number;
+            cleanShade[cell] = newShade;
+            movedCells.add(cell);
+          }
+          regionLen[bestId] = (regionLen[bestId] as number) - minArea;
+          slotShadeMask[slot] = mask | (1 << newShade);
+        }
+      }
     }
     for (const cell of movedCells) {
       const slot = cleanSlot[cell] as number;

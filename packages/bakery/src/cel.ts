@@ -272,11 +272,14 @@ export function checkCelSpeckleGate(
   tier: CraftTier,
 ): { specklePct: number; bandsPerSlot: Record<string, number> } {
   const total = width * height;
+  const slotCount = slotNames.length;
   const compOf = new Int32Array(total).fill(-1);
   const compSizes: number[] = [];
+  const totalPixels = new Int32Array(slotCount);
+  const bandMask = new Int32Array(slotCount);
   for (let start = 0; start < total; start += 1) {
-    if (slotIndex[start] < 0 || compOf[start] !== -1) continue;
     const slot = slotIndex[start];
+    if (slot < 0 || compOf[start] !== -1) continue;
     const id = compSizes.length;
     const stack = [start];
     compOf[start] = id;
@@ -284,6 +287,8 @@ export function checkCelSpeckleGate(
     while (stack.length > 0) {
       const cell = stack.pop() as number;
       size += 1;
+      totalPixels[slot] += 1;
+      bandMask[slot] |= 1 << shades[cell];
       const x = cell % width;
       const y = (cell - x) / width;
       if (x > 0 && compOf[cell - 1] === -1 && slotIndex[cell - 1] === slot) {
@@ -306,35 +311,91 @@ export function checkCelSpeckleGate(
     compSizes.push(size);
   }
 
-  const totalPixels = new Int32Array(slotNames.length);
-  const specklePixels = new Int32Array(slotNames.length);
-  const bands = slotNames.map(() => new Set<number>());
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const index = y * width + x;
-      const slot = slotIndex[index];
-      if (slot < 0) continue;
-      totalPixels[slot] += 1;
-      bands[slot].add(shades[index]);
+  const specklePixels = new Int32Array(slotCount);
+  const sameNeighbors = (x: number, y: number, slot: number, shade: number, skip: number): number => {
+    let count = 0;
+    if (x > 0) {
+      const next = y * width + x - 1;
+      if (next !== skip && slotIndex[next] === slot && shades[next] === shade) count += 1;
     }
-  }
-  const regions = labelRegions(width, height, slotIndex, shades);
-  for (const region of regions) {
-    if (region.cells.length > 2) continue;
-    const sample = region.cells[0];
-    const slot = slotIndex[sample];
+    if (x + 1 < width) {
+      const next = y * width + x + 1;
+      if (next !== skip && slotIndex[next] === slot && shades[next] === shade) count += 1;
+    }
+    if (y > 0) {
+      const next = (y - 1) * width + x;
+      if (next !== skip && slotIndex[next] === slot && shades[next] === shade) count += 1;
+    }
+    if (y + 1 < height) {
+      const next = (y + 1) * width + x;
+      if (next !== skip && slotIndex[next] === slot && shades[next] === shade) count += 1;
+    }
+    return count;
+  };
+  for (let index = 0; index < total; index += 1) {
+    const slot = slotIndex[index];
     if (slot < 0) continue;
-    if (compSizes[compOf[sample]] <= 2) continue;
-    specklePixels[slot] += region.cells.length;
+    const shade = shades[index];
+    if (shade === 0) continue;
+    const x = index % width;
+    const y = (index - x) / width;
+    let regionSize = 0;
+    let onlyNeighbor = -1;
+    let neighbors = 0;
+    if (x > 0) {
+      const next = index - 1;
+      if (slotIndex[next] === slot && shades[next] === shade) {
+        neighbors += 1;
+        onlyNeighbor = next;
+      }
+    }
+    if (x + 1 < width) {
+      const next = index + 1;
+      if (slotIndex[next] === slot && shades[next] === shade) {
+        neighbors += 1;
+        onlyNeighbor = next;
+      }
+    }
+    if (y > 0) {
+      const next = index - width;
+      if (slotIndex[next] === slot && shades[next] === shade) {
+        neighbors += 1;
+        onlyNeighbor = next;
+      }
+    }
+    if (y + 1 < height) {
+      const next = index + width;
+      if (slotIndex[next] === slot && shades[next] === shade) {
+        neighbors += 1;
+        onlyNeighbor = next;
+      }
+    }
+    if (neighbors === 0) {
+      regionSize = 1;
+    } else if (neighbors === 1 && index < onlyNeighbor) {
+      const nx = onlyNeighbor % width;
+      const ny = (onlyNeighbor - nx) / width;
+      if (sameNeighbors(nx, ny, slot, shade, index) !== 0) continue;
+      regionSize = 2;
+    } else {
+      continue;
+    }
+    const component = compOf[index];
+    if (component < 0 || (compSizes[component] as number) <= 2) continue;
+    specklePixels[slot] += regionSize;
   }
   const bandsPerSlot: Record<string, number> = {};
   let materialPixels = 0;
-  for (let slot = 0; slot < slotNames.length; slot += 1) {
-    bandsPerSlot[slotNames[slot]] = totalPixels[slot] === 0 ? 0 : bands[slot].size;
+  for (let slot = 0; slot < slotCount; slot += 1) {
+    let bands = 0;
+    for (let shade = 0; shade <= 5; shade += 1) {
+      if ((bandMask[slot] as number) & (1 << shade)) bands += 1;
+    }
+    bandsPerSlot[slotNames[slot]] = totalPixels[slot] === 0 ? 0 : bands;
     materialPixels += totalPixels[slot];
   }
   let specklePct = 0;
-  for (let slot = 0; slot < slotNames.length; slot += 1) {
+  for (let slot = 0; slot < slotCount; slot += 1) {
     if (totalPixels[slot] === 0 || materialPixels === 0) continue;
     const pct = Math.floor((10000 * specklePixels[slot]) / materialPixels + 0.5) / 100;
     if (pct > specklePct) specklePct = pct;
