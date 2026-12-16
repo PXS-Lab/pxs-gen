@@ -86,7 +86,8 @@ export type BakeryErrorCode =
   | 'BAKE_ACTION_UNKNOWN'
   | 'BAKE_SLOT_UNDEFINED'
   | 'BAKE_CRAFT_FAILED'
-  | 'BAKE_CEL_SPECKLE';
+  | 'BAKE_CEL_SPECKLE'
+  | 'MOTION_INPUT_INVALID';
 
 export class BakeryError extends Error {
   readonly code: BakeryErrorCode;

@@ -23,6 +23,13 @@ export type {
 export { JOINT_HIERARCHY, POSE_LIBRARY, posesFor } from './pose.ts';
 export { bakeCharacter, bakeToBundle, headBoundsForFrame } from './bake.ts';
 export {
+  ARC_TABLE,
+  MOTION_INPUT_INVALID,
+  composeProceduralMotion,
+  slashArc,
+} from './motion.ts';
+export type { MotionArc, MotionPatch, MotionSpec } from './motion.ts';
+export {
   assertVoxProjectionCorrespondence,
   bakeWorkspaceFiles,
   projectVoxels,

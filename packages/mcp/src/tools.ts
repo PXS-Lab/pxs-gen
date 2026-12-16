@@ -6,7 +6,7 @@ import { canonicalStringify } from '@pxs-gen/protocol';
 import type { DirectionId, PartAsset, RGBA } from '@pxs-gen/protocol';
 import { BtError, simulateBehaviorTree } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec, WorldSensorSnapshot } from '@pxs-gen/runtime';
-import { BakeryError, bakeCharacter, bakeWorkspaceFiles, validateBakeSpec } from '@pxs-gen/bakery';
+import { BakeryError, bakeCharacter, bakeWorkspaceFiles, composeProceduralMotion, validateBakeSpec, type MotionSpec } from '@pxs-gen/bakery';
 import { AsepriteError, CraftError, ImportError, exportBundleAseprite, type CraftTier, type ImportColorMode } from '@pxs-gen/craft';
 import { CharacterWorkspace, WorkspaceError, writeBuild } from '@pxs-gen/workspace';
 import type { ClipFrameOp, ConceptImportOptions, MutateOptions, PreviewOptions, RegionPatch } from '@pxs-gen/workspace';
@@ -92,6 +92,9 @@ export const TOOLS: Tool[] = [
     spec: { type: 'object' },
     facing: { type: 'string', enum: ['4dir', '8dir'] },
     craft: { type: 'boolean', default: true },
+  }, ['spec']),
+  tool('pxs_compose_motion', 'Compose procedural motion arcs, slash-arc VFX and hitstop/shake event metadata into an action.', {
+    ...mutationProperties, spec: { type: 'object' },
   }, ['spec']),
   tool('pxs_set_tree', 'Validate and write bt.json.', { ...mutationProperties, tree: { type: 'object' } }, ['tree']),
   tool('pxs_validate', 'Validate the bundle and optional behavior tree.', { strict: { type: 'boolean' }, craft: { type: 'boolean' } }, []),
@@ -284,7 +287,7 @@ export async function callTool(name: string, rawArguments: unknown): Promise<unk
       });
     case 'pxs_patch_clip': {
       const op = record(args.op, 'op');
-      if (typeof op.op !== 'string' || !['insert_frame', 'delete_frame', 'reorder_frame', 'set_duration'].includes(op.op)) {
+      if (typeof op.op !== 'string' || !['insert_frame', 'delete_frame', 'reorder_frame', 'set_duration', 'replace_frames'].includes(op.op)) {
         throw new ToolError('INPUT_INVALID', 'clip operation must have a supported op');
       }
       return workspace.patchClip(text(args, 'clipId'), op as unknown as ClipFrameOp, mutationOptions(args));
@@ -383,6 +386,24 @@ export async function callTool(name: string, rawArguments: unknown): Promise<unk
       return workspace.importPng(text(args, 'partId'), bytes, {
         ...mutationOptions(args), symbols, mode: rawMode, concept,
       });
+    }
+    case 'pxs_compose_motion': {
+      for (const key of Object.keys(args)) {
+        if (key !== 'workspace' && key !== 'spec' && key !== 'expectedRevision' && key !== 'dryRun') {
+          throw new ToolError('PATCH_SHAPE', `unknown pxs_compose_motion field "${key}"`);
+        }
+      }
+      const rawSpec = record(args.spec, 'spec');
+      const bundle = workspace.readBundle();
+      const projection = (bundle.rig.extensions?.['pxs.rig2d'] as {
+        defaultProjection?: { pixelsPerUnit?: number };
+      } | undefined)?.defaultProjection;
+      const pixelsPerUnit = projection?.pixelsPerUnit;
+      const patch = composeProceduralMotion(rawSpec as unknown as MotionSpec, {
+        pixelsPerUnit: typeof pixelsPerUnit === 'number' ? pixelsPerUnit : Number.NaN,
+        motionScale: bundle.rig.motionScale,
+      });
+      return workspace.patchComposeMotion(rawSpec.actionId as string, patch, mutationOptions(args));
     }
     case 'pxs_set_tree':
       return workspace.setTree(record(args.tree, 'tree') as unknown as BehaviorTreeSpec, mutationOptions(args));
