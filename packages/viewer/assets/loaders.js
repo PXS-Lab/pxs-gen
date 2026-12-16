@@ -14,6 +14,26 @@ const EXTENSION_SCHEMA = 'pxs-action-ext/2.0';
 const ROOT_ENTRY_NAMES = new Set(['character.json', 'bundle.json']);
 const NUMBER_RE = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 
+let crcTable = null;
+
+function computeCrc32(bytes) {
+  if (crcTable === null) {
+    crcTable = new Uint32Array(256);
+    for (let value = 0; value < 256; value += 1) {
+      let current = value;
+      for (let bit = 0; bit < 8; bit += 1) {
+        current = (current & 1) !== 0 ? (0xedb88320 ^ (current >>> 1)) : (current >>> 1);
+      }
+      crcTable[value] = current >>> 0;
+    }
+  }
+  let crc = 0xffffffff;
+  for (let index = 0; index < bytes.byteLength; index += 1) {
+    crc = crcTable[(crc ^ bytes[index]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 function fail(code, path, message) {
   throw new V2ValidationError([{ code, severity: 'error', path, message }], message);
 }
@@ -336,6 +356,10 @@ async function parseExtensionEntries(entries, labelPrefix = '') {
 }
 
 async function loadFolderWithDropped(folderEntries, plainEntries) {
+  const plainZip = plainEntries.find((entry) => entry.path.toLowerCase().endsWith('.zip'));
+  if (plainZip) {
+    fail('V2_FIELD_FORBIDDEN', '/', `ZIP "${plainZip.path}" cannot be combined with a folder input`);
+  }
   const rootMatches = folderEntries.filter((entry) =>
     !entry.path.includes('/') && ROOT_ENTRY_NAMES.has(entry.path));
   const rootNames = new Set(rootMatches.map((entry) => entry.path));
@@ -474,6 +498,13 @@ async function readZipParts(file) {
     if ((flags & 0x0001) !== 0 || (flags & 0x0040) !== 0 || (flags & 0x2000) !== 0) {
       fail('V2_FIELD_FORBIDDEN', '/', `Encrypted ZIP entry "${entryName}" is not allowed`);
     }
+    if (method !== 0 && method !== 8) {
+      fail(
+        'V2_RASTER_INVALID',
+        '/',
+        `Unsupported ZIP compression method ${method} for entry "${entryName}"`,
+      );
+    }
     const unixMode = (externalAttributes >>> 16) & 0xffff;
     if ((unixMode & 0o170000) === 0o120000) {
       fail('V2_FIELD_FORBIDDEN', '/', `Symlink ZIP entry "${entryName}" is not allowed`);
@@ -556,6 +587,13 @@ async function readZipParts(file) {
 
   let totalExpanded = 0;
   const inflate = async (entry) => {
+    if (entry.method !== 0 && entry.method !== 8) {
+      fail(
+        'V2_RASTER_INVALID',
+        '/',
+        `Unsupported ZIP compression method ${entry.method} for entry "${entry.name}"`,
+      );
+    }
     if (entry.directory) return null;
     if (entry.method === 0) {
       if (entry.compressedSize !== entry.uncompressedSize) {
@@ -565,14 +603,11 @@ async function readZipParts(file) {
       if (totalExpanded > MAX_ZIP_EXPANDED) {
         fail('V2_LIMIT_EXCEEDED', '/', `ZIP entry "${entry.name}" exceeds the 64 MiB total expanded limit`);
       }
-      return bytes.subarray(entry.dataStart, entry.dataEnd);
-    }
-    if (entry.method !== 8) {
-      fail(
-        'V2_RASTER_INVALID',
-        '/',
-        `Unsupported ZIP compression method ${entry.method} for entry "${entry.name}"`,
-      );
+      const payload = bytes.subarray(entry.dataStart, entry.dataEnd);
+      if (computeCrc32(payload) !== (entry.crc >>> 0)) {
+        fail('V2_RASTER_INVALID', '/', `ZIP entry "${entry.name}" failed CRC32 verification`);
+      }
+      return payload;
     }
     const source = new ReadableStream({
       start(controller) {
@@ -617,14 +652,21 @@ async function readZipParts(file) {
       );
     }
     totalExpanded += produced;
-    if (chunks.length === 1) return chunks[0];
-    const output = new Uint8Array(produced);
-    let offset = 0;
-    for (const chunk of chunks) {
-      output.set(chunk, offset);
-      offset += chunk.byteLength;
+    let payload;
+    if (chunks.length === 1) {
+      payload = chunks[0];
+    } else {
+      payload = new Uint8Array(produced);
+      let offset = 0;
+      for (const chunk of chunks) {
+        payload.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
     }
-    return output;
+    if (computeCrc32(payload) !== (entry.crc >>> 0)) {
+      fail('V2_RASTER_INVALID', '/', `ZIP entry "${entry.name}" failed CRC32 verification`);
+    }
+    return payload;
   };
 
   const contents = new Map();

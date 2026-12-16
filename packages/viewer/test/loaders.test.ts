@@ -248,6 +248,27 @@ test('folder normalization accepts one root entry, ignores auxiliary files and r
   );
 });
 
+test('folder input rejects a co-dropped ZIP character while allowing extension JSON', async () => {
+  await expectIssue(
+    loadViewerFiles([
+      relativeFile('drop', 'character.json', baseBundle()),
+      zipFile([
+        { name: 'bundle.json', data: JSON.stringify(baseBundle({ id: 'other' })) },
+      ], 'other.zip'),
+    ]),
+    'V2_FIELD_FORBIDDEN',
+    '/',
+  );
+  const mixed = await loadViewerFiles([
+    relativeFile('drop', 'character.json', baseBundle()),
+    jsonFile('extra.json', extension('folder_side_ext')),
+  ]);
+  assert.deepEqual(
+    mixed.bundle.actionExtensions.map((entry: { id: string }) => entry.id),
+    ['folder_side_ext'],
+  );
+});
+
 test('extension merge order is embedded, dropped filename order, then sorted extensions/*.json', async () => {
   const files = [
     relativeFile('drop', 'character.json', baseBundle({
@@ -523,6 +544,48 @@ test('ZIP malformed, truncated, unsupported compression and invalid UTF-8 map to
       name: 'character.json',
       data: JSON.stringify(baseBundle()),
       compressedSize: 10_000,
+    }])),
+    'V2_RASTER_INVALID',
+    '/',
+    /character\.json/,
+  );
+});
+
+test('ZIP validates compression method for directory entries too', async () => {
+  await expectIssue(
+    loadViewerZip(zipFile([
+      { name: 'character.json', data: JSON.stringify(baseBundle()), method: 8 },
+      { name: 'extensions/', data: '', method: 12 },
+    ])),
+    'V2_RASTER_INVALID',
+    '/',
+    /extensions\//,
+  );
+});
+
+test('ZIP verifies CRC32 on stored payloads and final deflated bytes', async () => {
+  const storedZip = Buffer.from(makeZip([{
+    name: 'character.json',
+    data: JSON.stringify(baseBundle()),
+  }]));
+  const idStart = storedZip.indexOf(Buffer.from('"id":"hero"'));
+  assert.ok(idStart > 0);
+  const corrupted = Buffer.from(storedZip);
+  corrupted[idStart + 9] = '0'.charCodeAt(0);
+  await expectIssue(
+    loadViewerZip(new File([corrupted], 'bad-crc-stored.zip')),
+    'V2_RASTER_INVALID',
+    '/',
+    /character\.json/,
+  );
+
+  const wrongCrc = crc32(Buffer.from(JSON.stringify(baseBundle({ id: 'other' }))));
+  await expectIssue(
+    loadViewerZip(zipFile([{
+      name: 'character.json',
+      data: JSON.stringify(baseBundle()),
+      method: 8,
+      crc: wrongCrc,
     }])),
     'V2_RASTER_INVALID',
     '/',
