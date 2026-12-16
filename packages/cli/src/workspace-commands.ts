@@ -9,7 +9,7 @@ import type { DirectionId, PartAsset, RGBA } from '@pxs-gen/protocol';
 import { BtError, RuntimeError } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
 import { BakeryError, bakeCharacter, bakeWorkspaceFiles, validateBakeSpec } from '@pxs-gen/bakery';
-import { CraftError, ImportError, type CraftTier } from '@pxs-gen/craft';
+import { AsepriteError, CraftError, ImportError, exportBundleAseprite, type CraftTier } from '@pxs-gen/craft';
 import { CharacterWorkspace, WorkspaceError, writeBuild } from '@pxs-gen/workspace';
 import type { ClipFrameOp, ConceptImportOptions, FileChange, PreviewOptions, RegionPatch } from '@pxs-gen/workspace';
 
@@ -46,6 +46,8 @@ const COMMAND_FLAGS: Record<string, { values: string[]; booleans?: string[] }> =
     values: ['--part', '--file', '--symbols', '--mode', '--target-size', '--allowed-slots', '--color-mode'],
     booleans: ['--no-craft'],
   },
+  'export-aseprite': { values: ['--out', '--action', '--facing'] },
+  'import-aseprite': { values: ['--file', '--mode'] },
   'audit-craft': { values: [], booleans: ['--strict', '--json'] },
   'bake-character': { values: ['--spec', '--out', '--facing'], booleans: ['--no-craft'] },
   'set-tree': { values: ['--file'] },
@@ -82,6 +84,9 @@ export function cliError(error: unknown): CliFailure {
       code: error.code, message: error.message, details: error.details ?? null,
       exitCode: error.code === 'BAKE_CRAFT_FAILED' || error.code === 'BAKE_CEL_SPECKLE' ? 3 : 2,
     };
+  }
+  if (error instanceof AsepriteError) {
+    return { code: error.code, message: error.message, details: error.details ?? null, exitCode: 2 };
   }
   if (error instanceof CraftError || error instanceof ImportError) {
     return {
@@ -439,6 +444,34 @@ export async function runWorkspaceCommand(command: string, args: readonly string
         }),
         exitCode: 0,
       };
+    }
+    case 'export-aseprite': {
+      const out = required(values, '--out');
+      const actionId = required(values, '--action');
+      const rawFacing = values.get('--facing');
+      const facing = rawFacing === undefined ? undefined : direction(rawFacing);
+      const bytes = exportBundleAseprite(workspace.readBundle(), { actionId, facing });
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      if (dryRun) return dryRunOutputs(workspace, [{ path: out, content: bytes }], { sha256 });
+      await mkdir(dirname(out), { recursive: true });
+      await writeFile(out, bytes);
+      return { result: { bytes: Buffer.from(bytes).toString('base64'), sha256 }, exitCode: 0 };
+    }
+    case 'import-aseprite': {
+      const file = required(values, '--file');
+      let bytes: Uint8Array;
+      try {
+        bytes = await readFile(file);
+      } catch (error) {
+        throw new CliError('INPUT_INVALID', `cannot read Aseprite file "${file}"`, {
+          file, cause: error instanceof Error ? error.message : String(error),
+        });
+      }
+      const mode = values.get('--mode') ?? 'replace';
+      if (mode !== 'append' && mode !== 'replace') {
+        throw new CliError('INPUT_INVALID', '--mode must be append or replace');
+      }
+      return { result: await workspace.importAseprite(bytes, { ...options, mode }), exitCode: 0 };
     }
     case 'audit-craft': {
       if (booleans.has('--strict')) {

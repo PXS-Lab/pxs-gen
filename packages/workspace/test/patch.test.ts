@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
+import { encodeAseprite } from '@pxs-gen/craft';
 import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
 import type { ClipKeyframe, Pxs2DRepresentation } from '@pxs-gen/protocol';
 import { CharacterWorkspace, WorkspaceError, type ClipFrameOp } from '../src/index.ts';
@@ -123,6 +124,34 @@ test('unknown clip ops reject without changing files or revision', async (t) => 
   assert.equal(workspace.revision, 1);
   assert.deepEqual(workspace.readBundle(), before);
   assert.equal(await readFile(`${root}/character.json`, 'utf8'), beforeBytes);
+});
+
+test('import_aseprite adds new palette slots and keeps existing slot fields', async (t) => {
+  const bundle = fixtureBundle();
+  bundle.palette.slots.armor.tags = ['metal'];
+  const { root } = await makeWorkspace(t, bundle);
+  const workspace = await CharacterWorkspace.open(root);
+  const bytes = encodeAseprite({
+    width: 4,
+    height: 4,
+    layers: [{
+      name: 'body',
+      opacity: 255,
+      blendMode: 0,
+      visible: true,
+      userData: { 'pxs.anchor': [0, 0], 'pxs.socket': 'root', 'pxs.part': 'torso' },
+    }],
+    frames: [{ durationMs: 100, cels: [] }],
+    tags: [],
+    palette: [
+      { index: 0, rgba: [1, 2, 3, 255], name: 'armor.2' },
+      { index: 1, rgba: [4, 5, 6, 255], name: 'newslot.2' },
+    ],
+  });
+  await workspace.importAseprite(bytes);
+  const read = workspace.readBundle();
+  assert.deepEqual(read.palette.slots.armor, { baseColor: [1, 2, 3, 255], tags: ['metal'] });
+  assert.deepEqual(read.palette.slots.newslot, { baseColor: [4, 5, 6, 255] });
 });
 
 test('facing clip operations only change the selected facing', async (t) => {
