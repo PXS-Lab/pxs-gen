@@ -1,0 +1,316 @@
+import type { CraftTier } from '@pxs-gen/craft';
+import { SHADE_BANDS, BakeryError } from './spec.ts';
+import type { CelReport } from './spec.ts';
+
+const LIGHT = (() => {
+  const length = Math.hypot(-0.45, 0.75, -0.5);
+  return [-0.45 / length, 0.75 / length, -0.5 / length] as const;
+})();
+
+export function celMinBandArea(tier: CraftTier): number {
+  return Math.max(2, Math.round(tier / 12));
+}
+
+interface Region {
+  slot: number;
+  shade: number;
+  cells: number[];
+  first: number;
+  neighbors: Map<number, number>;
+}
+
+function quantizeShade(t: number): number {
+  if (t >= SHADE_BANDS[3]) return 4;
+  if (t >= SHADE_BANDS[2]) return 3;
+  if (t >= SHADE_BANDS[1]) return 2;
+  if (t >= SHADE_BANDS[0]) return 1;
+  return 5;
+}
+
+function labelRegions(width: number, height: number, slotIndex: Int32Array, shades: Uint8Array) {
+  const total = width * height;
+  const regionOf = new Int32Array(total).fill(-1);
+  const regions: Region[] = [];
+  for (let start = 0; start < total; start += 1) {
+    if (shades[start] === 0 || regionOf[start] !== -1) continue;
+    const slot = slotIndex[start];
+    const shade = shades[start];
+    const id = regions.length;
+    const cells: number[] = [];
+    const stack = [start];
+    regionOf[start] = id;
+    let first = start;
+    while (stack.length > 0) {
+      const cell = stack.pop() as number;
+      cells.push(cell);
+      if (cell < first) first = cell;
+      const x = cell % width;
+      const y = (cell - x) / width;
+      if (x > 0) {
+        const next = cell - 1;
+        if (regionOf[next] === -1 && shades[next] === shade && slotIndex[next] === slot) {
+          regionOf[next] = id;
+          stack.push(next);
+        }
+      }
+      if (x + 1 < width) {
+        const next = cell + 1;
+        if (regionOf[next] === -1 && shades[next] === shade && slotIndex[next] === slot) {
+          regionOf[next] = id;
+          stack.push(next);
+        }
+      }
+      if (y > 0) {
+        const next = cell - width;
+        if (regionOf[next] === -1 && shades[next] === shade && slotIndex[next] === slot) {
+          regionOf[next] = id;
+          stack.push(next);
+        }
+      }
+      if (y + 1 < height) {
+        const next = cell + width;
+        if (regionOf[next] === -1 && shades[next] === shade && slotIndex[next] === slot) {
+          regionOf[next] = id;
+          stack.push(next);
+        }
+      }
+    }
+    regions.push({ slot, shade, cells, first, neighbors: new Map() });
+  }
+  const addBoundary = (a: number, b: number): void => {
+    if (regions[a].slot !== regions[b].slot) return;
+    regions[a].neighbors.set(b, (regions[a].neighbors.get(b) ?? 0) + 1);
+    regions[b].neighbors.set(a, (regions[b].neighbors.get(a) ?? 0) + 1);
+  };
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      const id = regionOf[index];
+      if (id < 0) continue;
+      if (x + 1 < width) {
+        const other = regionOf[index + 1];
+        if (other >= 0 && other !== id) addBoundary(id, other);
+      }
+      if (y + 1 < height) {
+        const other = regionOf[index + width];
+        if (other >= 0 && other !== id) addBoundary(id, other);
+      }
+    }
+  }
+  return regions;
+}
+
+function cleanupBands(width: number, height: number, slotIndex: Int32Array, shades: Uint8Array, minArea: number): void {
+  for (let round = 0; round < 4; round += 1) {
+    const regions = labelRegions(width, height, slotIndex, shades);
+    if (regions.length === 0) return;
+    const alive: boolean[] = regions.map(() => true);
+    const mergedInto = new Int32Array(regions.length).fill(-1);
+    const areas = regions.map((region) => region.cells.length);
+    const regionShades = regions.map((region) => region.shade);
+    const order = regions
+      .map((_region, id) => id)
+      .filter((id) => areas[id] < minArea)
+      .sort((a, b) => regions[a].first - regions[b].first);
+    let mergedAny = false;
+    for (const id of order) {
+      if (!alive[id] || areas[id] >= minArea) continue;
+      let best = -1;
+      let bestCount = 0;
+      let bestDist = Infinity;
+      let bestX = Infinity;
+      let bestY = Infinity;
+      for (const [neighbor, count] of regions[id].neighbors) {
+        if (!alive[neighbor] || count <= 0) continue;
+        const x = regions[neighbor].first % width;
+        const y = Math.floor(regions[neighbor].first / width);
+        const dist = Math.abs(regionShades[neighbor] - 2);
+        if (
+          count > bestCount
+          || (count === bestCount
+            && (dist < bestDist || (dist === bestDist && (x < bestX || (x === bestX && y < bestY)))))
+        ) {
+          best = neighbor;
+          bestCount = count;
+          bestDist = dist;
+          bestX = x;
+          bestY = y;
+        }
+      }
+      if (best < 0) continue;
+      alive[id] = false;
+      mergedInto[id] = best;
+      areas[best] += areas[id];
+      for (const [neighbor, count] of Array.from(regions[id].neighbors.entries())) {
+        regions[neighbor].neighbors.delete(id);
+        if (neighbor === best || !alive[neighbor]) continue;
+        regions[neighbor].neighbors.set(best, (regions[neighbor].neighbors.get(best) ?? 0) + count);
+        regions[best].neighbors.set(neighbor, (regions[best].neighbors.get(neighbor) ?? 0) + count);
+      }
+      regions[best].neighbors.delete(id);
+      regions[id].neighbors.clear();
+      mergedAny = true;
+    }
+    if (!mergedAny) return;
+    for (let id = 0; id < regions.length; id += 1) {
+      if (alive[id]) continue;
+      let root = id;
+      while (mergedInto[root] >= 0) root = mergedInto[root];
+      const shade = regionShades[root];
+      for (const cell of regions[id].cells) shades[cell] = shade;
+    }
+  }
+}
+
+export interface CelShadeResult {
+  shades: Uint8Array;
+  cel: CelReport;
+}
+
+/**
+ * Refuse a shaded frame whose single/double-pixel shade regions exceed 1% of
+ * material pixels. Regions that are an entire standalone slot fragment (a tiny
+ * eye or strap) are detail, not grain, and are not counted.
+ */
+export function checkCelSpeckleGate(
+  width: number,
+  height: number,
+  slotIndex: Int32Array,
+  slotNames: readonly string[],
+  shades: Uint8Array,
+  tier: CraftTier,
+): { specklePct: number; bandsPerSlot: Record<string, number> } {
+  const total = width * height;
+  const compOf = new Int32Array(total).fill(-1);
+  const compSizes: number[] = [];
+  for (let start = 0; start < total; start += 1) {
+    if (slotIndex[start] < 0 || compOf[start] !== -1) continue;
+    const slot = slotIndex[start];
+    const id = compSizes.length;
+    const stack = [start];
+    compOf[start] = id;
+    let size = 0;
+    while (stack.length > 0) {
+      const cell = stack.pop() as number;
+      size += 1;
+      const x = cell % width;
+      const y = (cell - x) / width;
+      if (x > 0 && compOf[cell - 1] === -1 && slotIndex[cell - 1] === slot) {
+        compOf[cell - 1] = id;
+        stack.push(cell - 1);
+      }
+      if (x + 1 < width && compOf[cell + 1] === -1 && slotIndex[cell + 1] === slot) {
+        compOf[cell + 1] = id;
+        stack.push(cell + 1);
+      }
+      if (y > 0 && compOf[cell - width] === -1 && slotIndex[cell - width] === slot) {
+        compOf[cell - width] = id;
+        stack.push(cell - width);
+      }
+      if (y + 1 < height && compOf[cell + width] === -1 && slotIndex[cell + width] === slot) {
+        compOf[cell + width] = id;
+        stack.push(cell + width);
+      }
+    }
+    compSizes.push(size);
+  }
+
+  const totalPixels = new Int32Array(slotNames.length);
+  const specklePixels = new Int32Array(slotNames.length);
+  const bands = slotNames.map(() => new Set<number>());
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      const slot = slotIndex[index];
+      if (slot < 0) continue;
+      totalPixels[slot] += 1;
+      bands[slot].add(shades[index]);
+    }
+  }
+  const regions = labelRegions(width, height, slotIndex, shades);
+  for (const region of regions) {
+    if (region.cells.length > 2) continue;
+    const sample = region.cells[0];
+    const slot = slotIndex[sample];
+    if (slot < 0) continue;
+    if (compSizes[compOf[sample]] <= 2) continue;
+    specklePixels[slot] += region.cells.length;
+  }
+  const bandsPerSlot: Record<string, number> = {};
+  let materialPixels = 0;
+  for (let slot = 0; slot < slotNames.length; slot += 1) {
+    bandsPerSlot[slotNames[slot]] = totalPixels[slot] === 0 ? 0 : bands[slot].size;
+    materialPixels += totalPixels[slot];
+  }
+  let specklePct = 0;
+  for (let slot = 0; slot < slotNames.length; slot += 1) {
+    if (totalPixels[slot] === 0 || materialPixels === 0) continue;
+    const pct = Math.floor((10000 * specklePixels[slot]) / materialPixels + 0.5) / 100;
+    if (pct > specklePct) specklePct = pct;
+  }
+  if (specklePct > 1) {
+    throw new BakeryError('BAKE_CEL_SPECKLE', `cel specklePct ${specklePct} exceeds 1`, { tier, specklePct });
+  }
+  return { specklePct, bandsPerSlot };
+}
+
+/**
+ * Screen-space cel shading: smooth normals within a slot, quantise by SHADE_BANDS,
+ * merge small shade regions, then refuse frames that still carry speckle grain.
+ */
+export function celShadeFrame(
+  width: number,
+  height: number,
+  slotIndex: Int32Array,
+  slotNames: readonly string[],
+  nx: Float64Array,
+  ny: Float64Array,
+  nz: Float64Array,
+  tier: CraftTier,
+): CelShadeResult {
+  const total = width * height;
+  const shades = new Uint8Array(total);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      const slot = slotIndex[index];
+      if (slot < 0) continue;
+      let mx = 0;
+      let my = 0;
+      let mz = 0;
+      let count = 0;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= height) continue;
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= width) continue;
+          const neighbour = yy * width + xx;
+          if (slotIndex[neighbour] !== slot) continue;
+          const weight = dx === 0 && dy === 0 ? 2 : 1;
+          mx += nx[neighbour] * weight;
+          my += ny[neighbour] * weight;
+          mz += nz[neighbour] * weight;
+          count += 1;
+        }
+      }
+      let vx = nx[index];
+      let vy = ny[index];
+      let vz = nz[index];
+      if (count >= 5) {
+        const length = Math.hypot(mx, my, mz);
+        if (length > 1e-9) {
+          vx = mx / length;
+          vy = my / length;
+          vz = mz / length;
+        }
+      }
+      const t = Math.max(0, vx * LIGHT[0] + vy * LIGHT[1] + vz * LIGHT[2]);
+      shades[index] = quantizeShade(t);
+    }
+  }
+
+  cleanupBands(width, height, slotIndex, shades, celMinBandArea(tier));
+  const gate = checkCelSpeckleGate(width, height, slotIndex, slotNames, shades, tier);
+  return { shades, cel: { tier, specklePct: gate.specklePct, bandsPerSlot: gate.bandsPerSlot } };
+}
