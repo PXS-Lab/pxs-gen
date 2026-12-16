@@ -76,6 +76,43 @@ function nonFirstActionVisibilityBundle(): V2Bundle {
   };
 }
 
+function inspectSheetBundle(): V2Bundle {
+  const base = fixtureBundle();
+  return {
+    ...base,
+    equipment: { ...base.equipment, hair: 'hair' },
+    actionExtensions: [{
+      schemaVersion: 'pxs-action-ext/2.0',
+      id: 'a_ext',
+      name: 'A ext',
+      loop: false,
+      frames: [
+        { pose: 'windup', durationMs: 100, dx: 2, dy: 1, flip: true },
+        { pose: 'default', durationMs: 100, dx: -1, dy: 0 },
+      ],
+    }],
+  };
+}
+
+function opaqueBounds(width: number, height: number, rgba: Uint8Array | Uint8ClampedArray): {
+  x0: number; y0: number; x1: number; y1: number;
+} | null {
+  let x0 = width;
+  let y0 = height;
+  let x1 = 0;
+  let y1 = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (rgba[(y * width + x) * 4 + 3] === 0) continue;
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x + 1);
+      y1 = Math.max(y1, y + 1);
+    }
+  }
+  return x1 > x0 && y1 > y0 ? { x0, y0, x1, y1 } : null;
+}
+
 function pixelAt(rgba: Uint8Array, width: number, x: number, y: number): number[] {
   const offset = (y * width + x) * 4;
   return [...rgba.slice(offset, offset + 4)];
@@ -190,6 +227,119 @@ test('inspect lays out sorted actions and frame columns and reports cell origins
   const decoded = decodePng(preview.png, { maxDimension: 4096 });
   assert.equal(decoded.width, preview.width);
   assert.equal(decoded.height, preview.height);
+});
+
+test('inspect manifest describes the full sheet and matches rendered occupied bounds', async (t) => {
+  const { root } = await makeWorkspace(t);
+  const workspace = await CharacterWorkspace.open(root);
+  const preview = workspace.renderPreview({ mode: 'inspect', scale: 1, facing: 'e' });
+  const compiled = compileV2Character(fixtureBundle(), { facing: 'e' });
+  const actionIds = Object.keys(compiled.frames).sort();
+
+  assert.equal(preview.manifest.actionId, null);
+  assert.equal(preview.manifest.frameIndex, null);
+  assert.equal(preview.manifest.elapsedMs, null);
+  assert.equal(preview.manifest.mirrored, false);
+  assert.deepEqual(Object.keys(preview.manifest.frames), actionIds);
+  for (let row = 0; row < actionIds.length; row += 1) {
+    const actionId = actionIds[row];
+    assert.deepEqual(
+      preview.manifest.frames[actionId],
+      compiled.frames[actionId].frames.map((_, frameIndex) => ({ x: frameIndex * 64, y: row * 64 })),
+    );
+  }
+
+  const decoded = decodePng(preview.png, { maxDimension: 4096 });
+  assert.deepEqual(preview.manifest.occupiedBBoxPx.frame, opaqueBounds(decoded.width, decoded.height, decoded.rgba));
+  assert.ok(preview.manifest.occupiedBBoxPx.frame);
+  assert.ok(preview.manifest.occupiedBBoxPx.frame.y1 > 64, 'sheet bbox spans multiple action rows');
+  assert.ok(preview.manifest.occupiedBBoxPx.parts.helmet);
+  assert.ok(preview.manifest.occupiedBBoxPx.parts.helmet.y1 > 64, 'part bbox spans rendered sheet rows');
+});
+
+test('inspect manifest part union covers later-action VFX with sheet-wide anchor and bbox', async (t) => {
+  const { root } = await makeWorkspace(t, nonFirstActionVisibilityBundle());
+  const workspace = await CharacterWorkspace.open(root);
+  const compiled = compileV2Character(nonFirstActionVisibilityBundle(), { facing: 'e' });
+  const inspectAll = workspace.renderPreview({ mode: 'inspect', scale: 1, facing: 'e' });
+  const actionIds = Object.keys(compiled.frames).sort();
+
+  assert.deepEqual(Object.keys(inspectAll.manifest.partAnchorPx).sort(), ['helmet', 'sprint', 'weapon']);
+  assert.deepEqual(Object.keys(inspectAll.manifest.occupiedBBoxPx.parts).sort(), ['helmet', 'sprint', 'weapon']);
+
+  const inspectSprint = workspace.renderPreview({ mode: 'inspect', scale: 1, facing: 'e', partId: 'sprint' });
+  assert.deepEqual(Object.keys(inspectSprint.manifest.partAnchorPx), ['sprint']);
+  assert.deepEqual(Object.keys(inspectSprint.manifest.occupiedBBoxPx.parts), ['sprint']);
+
+  let expectedAnchor: { x: number; y: number; cell: [number, number] } | null = null;
+  let expectedBBox: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  for (const actionId of ['run', 'walk'] as const) {
+    const row = actionIds.indexOf(actionId);
+    assert.ok(row >= 0, `${actionId} row exists`);
+    const frameCount = compiled.frames[actionId].frames.length;
+    for (let frameIndex = 0; frameIndex < frameCount; frameIndex += 1) {
+      const single = workspace.renderPreview({
+        mode: 'single', actionId, frameIndex, scale: 1, facing: 'e', partId: 'sprint',
+      });
+      const anchor = single.manifest.partAnchorPx.sprint;
+      const cellX = frameIndex * 64;
+      const cellY = row * 64;
+      if (expectedAnchor === null) {
+        expectedAnchor = {
+          x: anchor.x + cellX,
+          y: anchor.y + cellY,
+          cell: [anchor.cell[0] + cellX, anchor.cell[1] + cellY],
+        };
+      }
+      const rect = single.manifest.occupiedBBoxPx.parts.sprint;
+      const shifted = {
+        x0: rect.x0 + cellX,
+        y0: rect.y0 + cellY,
+        x1: rect.x1 + cellX,
+        y1: rect.y1 + cellY,
+      };
+      expectedBBox = expectedBBox === null
+        ? shifted
+        : {
+          x0: Math.min(expectedBBox.x0, shifted.x0),
+          y0: Math.min(expectedBBox.y0, shifted.y0),
+          x1: Math.max(expectedBBox.x1, shifted.x1),
+          y1: Math.max(expectedBBox.y1, shifted.y1),
+        };
+    }
+  }
+  assert.ok(expectedAnchor);
+  assert.ok(expectedBBox);
+  assert.deepEqual(inspectSprint.manifest.partAnchorPx.sprint, expectedAnchor);
+  assert.deepEqual(inspectSprint.manifest.occupiedBBoxPx.parts.sprint, expectedBBox);
+  assert.ok(inspectSprint.manifest.partAnchorPx.sprint.cell[1] > 0, 'later-action anchor uses its sheet row');
+});
+
+test('inspect manifest cell pose, mirroring and anchor match per-frame single placement', async (t) => {
+  const { root } = await makeWorkspace(t, inspectSheetBundle());
+  const workspace = await CharacterWorkspace.open(root);
+  const inspect = workspace.renderPreview({ mode: 'inspect', scale: 1, facing: 'e' });
+  const actionIds = Object.keys(inspect.manifest.frames);
+  assert.equal(actionIds[0], 'a_ext');
+  assert.equal(inspect.manifest.mirrored, null);
+  assert.equal(inspect.manifest.actionId, null);
+  assert.equal(inspect.manifest.frameIndex, null);
+  assert.equal(inspect.manifest.elapsedMs, null);
+  assert.deepEqual(inspect.manifest.frames.a_ext, [{ x: 0, y: 0 }, { x: 64, y: 0 }]);
+
+  const singleExt0 = workspace.renderPreview({ mode: 'single', actionId: 'a_ext', frameIndex: 0, scale: 1, facing: 'e' });
+  assert.deepEqual(inspect.manifest.partAnchorPx.hair, singleExt0.manifest.partAnchorPx.hair);
+
+  const singleExt1 = workspace.renderPreview({ mode: 'single', actionId: 'a_ext', frameIndex: 1, scale: 1, facing: 'e' });
+  const shiftedHair = singleExt1.manifest.occupiedBBoxPx.parts.hair;
+  const hairBBox = inspect.manifest.occupiedBBoxPx.parts.hair;
+  assert.ok(hairBBox.x0 <= shiftedHair.x0 + 64 && hairBBox.y0 <= shiftedHair.y0);
+  assert.ok(hairBBox.x1 >= shiftedHair.x1 + 64 && hairBBox.y1 >= shiftedHair.y1);
+
+  const westInspect = workspace.renderPreview({ mode: 'inspect', scale: 1, facing: 'w' });
+  const singleWestExt0 = workspace.renderPreview({ mode: 'single', actionId: 'a_ext', frameIndex: 0, scale: 1, facing: 'w' });
+  assert.deepEqual(westInspect.manifest.partAnchorPx.hair, singleWestExt0.manifest.partAnchorPx.hair);
+  assert.equal(westInspect.manifest.mirrored, null);
 });
 
 test('manifest and partId apply compiler visibility for hidesSlots, attackOnly and VFX eligibility', async (t) => {
