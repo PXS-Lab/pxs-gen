@@ -38,15 +38,9 @@
   <img src="./docs/assets/showcase-tiers.png" alt="48x48、72x72、128x128 与 256x256 多分辨率角色总览" width="100%" />
 </p>
 
-| [Ember Knight (`48×48 · 行走`)](./examples/characters/ember-knight-48/) | [Moss Ranger (`72×72 · 行走`)](./examples/characters/moss-ranger-72/) | [Astral Mage (`128×128 · 行走`)](./examples/characters/astral-mage-128/) | [Lantern Warden (`256×256 · 行走`)](./examples/characters/lantern-warden-256/) |
+| [Ember Knight (`48×48 · 待机`)](./examples/characters/ember-knight-48/) | [Moss Ranger (`72×72 · 待机`)](./examples/characters/moss-ranger-72/) | [Astral Mage (`128×128 · 待机`)](./examples/characters/astral-mage-128/) | [Lantern Warden (`256×256 · 待机`)](./examples/characters/lantern-warden-256/) |
 | :---: | :---: | :---: | :---: |
-| <img src="./docs/assets/showcase-ember-knight-48-walk.gif" alt="Ember Knight 48x48 行走动画" width="180" /> | <img src="./docs/assets/showcase-moss-ranger-72-walk.gif" alt="Moss Ranger 72x72 行走动画" width="180" /> | <img src="./docs/assets/showcase-astral-mage-128-walk.gif" alt="Astral Mage 128x128 行走动画" width="180" /> | <img src="./docs/assets/showcase-lantern-warden-256-walk.gif" alt="Lantern Warden 256x256 行走动画" width="180" /> |
-
-单个 [`ember-knight-48`](./examples/characters/ember-knight-48/) 角色包编译输出的 `48×48` 全套动作演示（`idle` / `walk` / `attack` / `slash` / `dash` / `roll`）：
-
-<p align="center">
-  <img src="./docs/assets/showcase-ember-knight-48-actions.gif" alt="Ember Knight 48x48 全套动作：idle、walk、attack、slash、dash、roll" width="100%" />
-</p>
+| <img src="./docs/assets/showcase-ember-knight-48-idle.gif" alt="Ember Knight 48x48 待机动画" width="180" /> | <img src="./docs/assets/showcase-moss-ranger-72-idle.gif" alt="Moss Ranger 72x72 待机动画" width="180" /> | <img src="./docs/assets/showcase-astral-mage-128-idle.gif" alt="Astral Mage 128x128 待机动画" width="180" /> | <img src="./docs/assets/showcase-lantern-warden-256-idle.gif" alt="Lantern Warden 256x256 待机动画" width="180" /> |
 
 自适应概念图导入可将单张高分辨率原画按目标画布档位转换为轮廓干净、语义色槽清晰的多规格角色资产：
 
