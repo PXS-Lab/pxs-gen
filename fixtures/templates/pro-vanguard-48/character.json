@@ -1,0 +1,1790 @@
+{
+  "schemaVersion": "pxs-gen/1.0",
+  "id": "pro-vanguard-48",
+  "rig": {
+    "id": "pro.vanguard",
+    "referenceHeight": 1,
+    "facing": {
+      "mode": "8dir",
+      "canonicalDirection": "e"
+    },
+    "sockets": {
+      "root": {
+        "pivot": [
+          0,
+          0,
+          0
+        ]
+      },
+      "cape": {
+        "parent": "root",
+        "pivot": [
+          0,
+          0.45,
+          0
+        ],
+        "inheritTransform": "full"
+      },
+      "legs": {
+        "parent": "root",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "inheritTransform": "full"
+      },
+      "legs_gear": {
+        "pivot": [
+          0,
+          0,
+          0
+        ]
+      },
+      "torso": {
+        "parent": "root",
+        "pivot": [
+          0,
+          0.45,
+          0
+        ],
+        "inheritTransform": "full"
+      },
+      "chest": {
+        "parent": "torso",
+        "pivot": [
+          0,
+          0.13,
+          0
+        ],
+        "inheritTransform": "full"
+      },
+      "vfx": {
+        "parent": "weapon",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "inheritTransform": "full"
+      },
+      "weapon": {
+        "parent": "arms",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "inheritTransform": "full"
+      },
+      "arms": {
+        "parent": "torso",
+        "pivot": [
+          0,
+          0.22,
+          0
+        ],
+        "inheritTransform": "full"
+      },
+      "arms_gear": {
+        "parent": "arms",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "inheritTransform": "full"
+      },
+      "head": {
+        "parent": "torso",
+        "pivot": [
+          0,
+          0.27,
+          0
+        ],
+        "inheritTransform": "full"
+      },
+      "hair": {
+        "parent": "head",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "inheritTransform": "full"
+      },
+      "helmet": {
+        "parent": "head",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "inheritTransform": "full"
+      },
+      "offhand": {
+        "parent": "torso",
+        "pivot": [
+          0,
+          0.05,
+          0
+        ],
+        "inheritTransform": "full"
+      }
+    },
+    "slots": {
+      "cape": {
+        "socket": "cape",
+        "group": "accessory",
+        "required": false
+      },
+      "legs": {
+        "socket": "legs",
+        "group": "body",
+        "required": true
+      },
+      "legs_gear": {
+        "socket": "legs_gear",
+        "group": "gear",
+        "required": false
+      },
+      "torso": {
+        "socket": "torso",
+        "group": "body",
+        "required": true
+      },
+      "chest": {
+        "socket": "chest",
+        "group": "gear",
+        "required": false
+      },
+      "vfx": {
+        "socket": "vfx",
+        "group": "vfx",
+        "required": false
+      },
+      "weapon": {
+        "socket": "weapon",
+        "group": "gear",
+        "required": false
+      },
+      "arms": {
+        "socket": "arms",
+        "group": "body",
+        "required": true
+      },
+      "arms_gear": {
+        "socket": "arms_gear",
+        "group": "gear",
+        "required": false
+      },
+      "head": {
+        "socket": "head",
+        "group": "body",
+        "required": true
+      },
+      "hair": {
+        "socket": "hair",
+        "group": "body",
+        "required": true
+      },
+      "helmet": {
+        "socket": "helmet",
+        "group": "gear",
+        "required": false
+      },
+      "offhand": {
+        "socket": "offhand",
+        "group": "gear",
+        "required": false
+      }
+    },
+    "extensions": {
+      "pxs.rig2d": {
+        "defaultProjection": {
+          "cellWidth": 48,
+          "cellHeight": 48,
+          "groundY": 44,
+          "pixelsPerUnit": 40
+        },
+        "facingMirrors": {
+          "w": true,
+          "sw": true,
+          "nw": true
+        },
+        "batches": [
+          {
+            "id": "cape",
+            "slots": [
+              "cape"
+            ]
+          },
+          {
+            "id": "legs",
+            "slots": [
+              "legs"
+            ]
+          },
+          {
+            "id": "legs_gear",
+            "slots": [
+              "legs_gear"
+            ]
+          },
+          {
+            "id": "torso",
+            "slots": [
+              "torso"
+            ]
+          },
+          {
+            "id": "chest",
+            "slots": [
+              "chest"
+            ]
+          },
+          {
+            "id": "vfx",
+            "slots": [
+              "vfx"
+            ]
+          },
+          {
+            "id": "weapon",
+            "slots": [
+              "weapon"
+            ]
+          },
+          {
+            "id": "arms",
+            "slots": [
+              "arms"
+            ]
+          },
+          {
+            "id": "arms_gear",
+            "slots": [
+              "arms_gear"
+            ]
+          },
+          {
+            "id": "head",
+            "slots": [
+              "head"
+            ]
+          },
+          {
+            "id": "hair",
+            "slots": [
+              "hair"
+            ]
+          },
+          {
+            "id": "helmet",
+            "slots": [
+              "helmet"
+            ]
+          },
+          {
+            "id": "offhand",
+            "slots": [
+              "offhand"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "palette": {
+    "id": "pro.vanguard.palette",
+    "name": "Vanguard template palette",
+    "slots": {
+      "cape": {
+        "baseColor": [
+          166,
+          46,
+          68,
+          255
+        ]
+      },
+      "legs": {
+        "baseColor": [
+          64,
+          68,
+          112,
+          255
+        ]
+      },
+      "legs_gear": {
+        "baseColor": [
+          102,
+          126,
+          150,
+          255
+        ]
+      },
+      "torso": {
+        "baseColor": [
+          46,
+          102,
+          162,
+          255
+        ]
+      },
+      "chest": {
+        "baseColor": [
+          130,
+          148,
+          170,
+          255
+        ]
+      },
+      "vfx": {
+        "baseColor": [
+          98,
+          224,
+          252,
+          255
+        ]
+      },
+      "weapon": {
+        "baseColor": [
+          154,
+          168,
+          186,
+          255
+        ]
+      },
+      "arms": {
+        "baseColor": [
+          52,
+          128,
+          138,
+          255
+        ]
+      },
+      "arms_gear": {
+        "baseColor": [
+          188,
+          146,
+          70,
+          255
+        ]
+      },
+      "head": {
+        "baseColor": [
+          212,
+          154,
+          118,
+          255
+        ]
+      },
+      "hair": {
+        "baseColor": [
+          128,
+          74,
+          48,
+          255
+        ]
+      },
+      "helmet": {
+        "baseColor": [
+          182,
+          142,
+          74,
+          255
+        ]
+      },
+      "offhand": {
+        "baseColor": [
+          78,
+          76,
+          150,
+          255
+        ]
+      },
+      "skin": {
+        "baseColor": [
+          226,
+          170,
+          134,
+          255
+        ]
+      },
+      "eye": {
+        "baseColor": [
+          40,
+          50,
+          84,
+          255
+        ]
+      },
+      "leather": {
+        "baseColor": [
+          104,
+          70,
+          50,
+          255
+        ]
+      },
+      "trim": {
+        "baseColor": [
+          222,
+          180,
+          78,
+          255
+        ]
+      },
+      "buckle": {
+        "baseColor": [
+          190,
+          128,
+          64,
+          255
+        ]
+      },
+      "gem": {
+        "baseColor": [
+          64,
+          204,
+          156,
+          255
+        ]
+      },
+      "white": {
+        "baseColor": [
+          236,
+          236,
+          226,
+          255
+        ]
+      }
+    },
+    "extensions": {
+      "pxs.shading2d": {
+        "ink": [
+          18,
+          20,
+          30,
+          255
+        ],
+        "defaultOutlineStyle": "sel_out_unified",
+        "slotRamps": {
+          "cape": {
+            "deep": [
+              59,
+              23,
+              40,
+              255
+            ],
+            "dark": [
+              110,
+              43,
+              69,
+              255
+            ],
+            "mid": [
+              166,
+              46,
+              68,
+              255
+            ],
+            "light": [
+              194,
+              97,
+              99,
+              255
+            ],
+            "highlight": [
+              215,
+              164,
+              152,
+              255
+            ]
+          },
+          "legs": {
+            "deep": [
+              24,
+              29,
+              37,
+              255
+            ],
+            "dark": [
+              46,
+              53,
+              71,
+              255
+            ],
+            "mid": [
+              64,
+              68,
+              112,
+              255
+            ],
+            "light": [
+              101,
+              96,
+              148,
+              255
+            ],
+            "highlight": [
+              160,
+              150,
+              187,
+              255
+            ]
+          },
+          "legs_gear": {
+            "deep": [
+              29,
+              37,
+              39,
+              255
+            ],
+            "dark": [
+              59,
+              73,
+              79,
+              255
+            ],
+            "mid": [
+              102,
+              126,
+              150,
+              255
+            ],
+            "light": [
+              147,
+              156,
+              175,
+              255
+            ],
+            "highlight": [
+              196,
+              198,
+              212,
+              255
+            ]
+          },
+          "torso": {
+            "deep": [
+              17,
+              38,
+              44,
+              255
+            ],
+            "dark": [
+              35,
+              71,
+              88,
+              255
+            ],
+            "mid": [
+              46,
+              102,
+              162,
+              255
+            ],
+            "light": [
+              101,
+              131,
+              194,
+              255
+            ],
+            "highlight": [
+              167,
+              173,
+              220,
+              255
+            ]
+          },
+          "chest": {
+            "deep": [
+              30,
+              39,
+              42,
+              255
+            ],
+            "dark": [
+              61,
+              75,
+              82,
+              255
+            ],
+            "mid": [
+              130,
+              148,
+              170,
+              255
+            ],
+            "light": [
+              161,
+              168,
+              186,
+              255
+            ],
+            "highlight": [
+              208,
+              209,
+              220,
+              255
+            ]
+          },
+          "vfx": {
+            "deep": [
+              19,
+              134,
+              120,
+              255
+            ],
+            "dark": [
+              29,
+              205,
+              202,
+              255
+            ],
+            "mid": [
+              98,
+              224,
+              252,
+              255
+            ],
+            "light": [
+              166,
+              216,
+              242,
+              255
+            ],
+            "highlight": [
+              219,
+              233,
+              250,
+              255
+            ]
+          },
+          "weapon": {
+            "deep": [
+              35,
+              44,
+              47,
+              255
+            ],
+            "dark": [
+              65,
+              80,
+              88,
+              255
+            ],
+            "mid": [
+              154,
+              168,
+              186,
+              255
+            ],
+            "light": [
+              173,
+              179,
+              194,
+              255
+            ],
+            "highlight": [
+              215,
+              216,
+              227,
+              255
+            ]
+          },
+          "arms": {
+            "deep": [
+              20,
+              41,
+              37,
+              255
+            ],
+            "dark": [
+              40,
+              83,
+              79,
+              255
+            ],
+            "mid": [
+              52,
+              128,
+              138,
+              255
+            ],
+            "light": [
+              110,
+              164,
+              186,
+              255
+            ],
+            "highlight": [
+              171,
+              195,
+              216,
+              255
+            ]
+          },
+          "arms_gear": {
+            "deep": [
+              56,
+              36,
+              26,
+              255
+            ],
+            "dark": [
+              104,
+              73,
+              49,
+              255
+            ],
+            "mid": [
+              188,
+              146,
+              70,
+              255
+            ],
+            "light": [
+              206,
+              196,
+              151,
+              255
+            ],
+            "highlight": [
+              232,
+              232,
+              206,
+              255
+            ]
+          },
+          "head": {
+            "deep": [
+              65,
+              30,
+              27,
+              255
+            ],
+            "dark": [
+              122,
+              64,
+              51,
+              255
+            ],
+            "mid": [
+              212,
+              154,
+              118,
+              255
+            ],
+            "light": [
+              213,
+              186,
+              155,
+              255
+            ],
+            "highlight": [
+              237,
+              231,
+              212,
+              255
+            ]
+          },
+          "hair": {
+            "deep": [
+              37,
+              15,
+              14,
+              255
+            ],
+            "dark": [
+              83,
+              45,
+              40,
+              255
+            ],
+            "mid": [
+              128,
+              74,
+              48,
+              255
+            ],
+            "light": [
+              183,
+              142,
+              103,
+              255
+            ],
+            "highlight": [
+              212,
+              198,
+              165,
+              255
+            ]
+          },
+          "helmet": {
+            "deep": [
+              51,
+              34,
+              26,
+              255
+            ],
+            "dark": [
+              98,
+              70,
+              49,
+              255
+            ],
+            "mid": [
+              182,
+              142,
+              74,
+              255
+            ],
+            "light": [
+              200,
+              189,
+              146,
+              255
+            ],
+            "highlight": [
+              229,
+              229,
+              204,
+              255
+            ]
+          },
+          "offhand": {
+            "deep": [
+              23,
+              27,
+              38,
+              255
+            ],
+            "dark": [
+              47,
+              53,
+              80,
+              255
+            ],
+            "mid": [
+              78,
+              76,
+              150,
+              255
+            ],
+            "light": [
+              134,
+              124,
+              177,
+              255
+            ],
+            "highlight": [
+              190,
+              178,
+              209,
+              255
+            ]
+          },
+          "skin": {
+            "deep": [
+              75,
+              31,
+              27,
+              255
+            ],
+            "dark": [
+              136,
+              65,
+              48,
+              255
+            ],
+            "mid": [
+              226,
+              170,
+              134,
+              255
+            ],
+            "light": [
+              224,
+              200,
+              168,
+              255
+            ],
+            "highlight": [
+              243,
+              238,
+              221,
+              255
+            ]
+          },
+          "eye": {
+            "deep": [
+              10,
+              16,
+              21,
+              255
+            ],
+            "dark": [
+              22,
+              29,
+              39,
+              255
+            ],
+            "mid": [
+              40,
+              50,
+              84,
+              255
+            ],
+            "light": [
+              66,
+              69,
+              117,
+              255
+            ],
+            "highlight": [
+              120,
+              112,
+              174,
+              255
+            ]
+          },
+          "leather": {
+            "deep": [
+              32,
+              20,
+              19,
+              255
+            ],
+            "dark": [
+              68,
+              44,
+              39,
+              255
+            ],
+            "mid": [
+              104,
+              70,
+              50,
+              255
+            ],
+            "light": [
+              162,
+              130,
+              93,
+              255
+            ],
+            "highlight": [
+              196,
+              184,
+              151,
+              255
+            ]
+          },
+          "trim": {
+            "deep": [
+              70,
+              41,
+              21,
+              255
+            ],
+            "dark": [
+              129,
+              85,
+              39,
+              255
+            ],
+            "mid": [
+              222,
+              180,
+              78,
+              255
+            ],
+            "light": [
+              222,
+              212,
+              145,
+              255
+            ],
+            "highlight": [
+              238,
+              241,
+              208,
+              255
+            ]
+          },
+          "buckle": {
+            "deep": [
+              57,
+              32,
+              25,
+              255
+            ],
+            "dark": [
+              106,
+              65,
+              47,
+              255
+            ],
+            "mid": [
+              190,
+              128,
+              64,
+              255
+            ],
+            "light": [
+              205,
+              184,
+              142,
+              255
+            ],
+            "highlight": [
+              230,
+              226,
+              198,
+              255
+            ]
+          },
+          "gem": {
+            "deep": [
+              20,
+              52,
+              31,
+              255
+            ],
+            "dark": [
+              42,
+              111,
+              74,
+              255
+            ],
+            "mid": [
+              64,
+              204,
+              156,
+              255
+            ],
+            "light": [
+              137,
+              210,
+              197,
+              255
+            ],
+            "highlight": [
+              196,
+              232,
+              233,
+              255
+            ]
+          },
+          "white": {
+            "deep": [
+              107,
+              98,
+              77,
+              255
+            ],
+            "dark": [
+              153,
+              145,
+              112,
+              255
+            ],
+            "mid": [
+              236,
+              236,
+              226,
+              255
+            ],
+            "light": [
+              223,
+              225,
+              213,
+              255
+            ],
+            "highlight": [
+              235,
+              238,
+              230,
+              255
+            ]
+          }
+        }
+      }
+    }
+  },
+  "actions": {
+    "idle": {
+      "id": "idle",
+      "name": "Idle",
+      "priority": 0,
+      "loop": true,
+      "clipId": "idle",
+      "volumes": [
+        {
+          "id": "idle-hurtbox",
+          "kind": "hurtbox",
+          "startMs": 0,
+          "endMs": 800,
+          "socket": "torso",
+          "shape": {
+            "type": "box",
+            "center": [
+              0,
+              0.45,
+              0
+            ],
+            "size": [
+              0.42,
+              0.9,
+              0.4
+            ]
+          }
+        }
+      ]
+    },
+    "walk": {
+      "id": "walk",
+      "name": "Walk",
+      "priority": 1,
+      "loop": true,
+      "clipId": "walk",
+      "tags": [
+        "locomotion"
+      ],
+      "volumes": [
+        {
+          "id": "walk-hurtbox",
+          "kind": "hurtbox",
+          "startMs": 0,
+          "endMs": 480,
+          "socket": "torso",
+          "shape": {
+            "type": "box",
+            "center": [
+              0,
+              0.45,
+              0
+            ],
+            "size": [
+              0.42,
+              0.9,
+              0.4
+            ]
+          }
+        }
+      ]
+    },
+    "attack": {
+      "id": "attack",
+      "name": "Vanguard attack",
+      "priority": 2,
+      "loop": false,
+      "clipId": "attack",
+      "tags": [
+        "strike"
+      ],
+      "events": [
+        {
+          "id": "hitstop-attack",
+          "atMs": 100,
+          "type": "custom_action",
+          "payload": {
+            "kind": "hitstop",
+            "durationMs": 60,
+            "scale": 0.08
+          }
+        }
+      ],
+      "volumes": [
+        {
+          "id": "attack-hitbox",
+          "kind": "hitbox",
+          "startMs": 100,
+          "endMs": 250,
+          "socket": "weapon",
+          "shape": {
+            "type": "box",
+            "center": [
+              0.35,
+              0.1,
+              0
+            ],
+            "size": [
+              0.6,
+              0.4,
+              0.2
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "clips": {
+    "idle": {
+      "id": "idle",
+      "name": "Idle",
+      "loop": true,
+      "frames": [
+        {
+          "durationMs": 200,
+          "sockets": {
+            "cape": {
+              "pose": "idle_rest"
+            },
+            "legs": {
+              "pose": "idle_rest"
+            },
+            "legs_gear": {
+              "pose": "idle_rest"
+            },
+            "torso": {
+              "pose": "idle_rest"
+            },
+            "chest": {
+              "pose": "idle_rest"
+            },
+            "vfx": {
+              "hidden": true
+            },
+            "weapon": {
+              "pose": "idle_rest"
+            },
+            "arms": {
+              "pose": "idle_rest"
+            },
+            "arms_gear": {
+              "pose": "idle_rest"
+            },
+            "head": {
+              "pose": "idle_rest"
+            },
+            "hair": {
+              "pose": "idle_rest"
+            },
+            "helmet": {
+              "pose": "idle_rest"
+            },
+            "offhand": {
+              "pose": "idle_rest"
+            }
+          }
+        },
+        {
+          "durationMs": 200,
+          "sockets": {
+            "cape": {
+              "pose": "idle_breath"
+            },
+            "legs": {
+              "pose": "idle_breath"
+            },
+            "legs_gear": {
+              "pose": "idle_breath"
+            },
+            "torso": {
+              "pose": "idle_breath"
+            },
+            "chest": {
+              "pose": "idle_breath"
+            },
+            "vfx": {
+              "hidden": true
+            },
+            "weapon": {
+              "pose": "idle_breath"
+            },
+            "arms": {
+              "pose": "idle_breath"
+            },
+            "arms_gear": {
+              "pose": "idle_breath"
+            },
+            "head": {
+              "pose": "idle_breath"
+            },
+            "hair": {
+              "pose": "idle_breath"
+            },
+            "helmet": {
+              "pose": "idle_breath"
+            },
+            "offhand": {
+              "pose": "idle_breath"
+            }
+          }
+        },
+        {
+          "durationMs": 200,
+          "sockets": {
+            "cape": {
+              "pose": "idle_rest"
+            },
+            "legs": {
+              "pose": "idle_rest"
+            },
+            "legs_gear": {
+              "pose": "idle_rest"
+            },
+            "torso": {
+              "pose": "idle_rest"
+            },
+            "chest": {
+              "pose": "idle_rest"
+            },
+            "vfx": {
+              "hidden": true
+            },
+            "weapon": {
+              "pose": "idle_rest"
+            },
+            "arms": {
+              "pose": "idle_rest"
+            },
+            "arms_gear": {
+              "pose": "idle_rest"
+            },
+            "head": {
+              "pose": "idle_rest"
+            },
+            "hair": {
+              "pose": "idle_rest"
+            },
+            "helmet": {
+              "pose": "idle_rest"
+            },
+            "offhand": {
+              "pose": "idle_rest"
+            }
+          }
+        },
+        {
+          "durationMs": 200,
+          "sockets": {
+            "cape": {
+              "pose": "idle_exhale"
+            },
+            "legs": {
+              "pose": "idle_exhale"
+            },
+            "legs_gear": {
+              "pose": "idle_exhale"
+            },
+            "torso": {
+              "pose": "idle_exhale"
+            },
+            "chest": {
+              "pose": "idle_exhale"
+            },
+            "vfx": {
+              "hidden": true
+            },
+            "weapon": {
+              "pose": "idle_exhale"
+            },
+            "arms": {
+              "pose": "idle_exhale"
+            },
+            "arms_gear": {
+              "pose": "idle_exhale"
+            },
+            "head": {
+              "pose": "idle_exhale"
+            },
+            "hair": {
+              "pose": "idle_exhale"
+            },
+            "helmet": {
+              "pose": "idle_exhale"
+            },
+            "offhand": {
+              "pose": "idle_exhale"
+            }
+          }
+        }
+      ]
+    },
+    "walk": {
+      "id": "walk",
+      "name": "Walk",
+      "loop": true,
+      "frames": [
+        {
+          "durationMs": 120,
+          "sockets": {
+            "cape": {
+              "pose": "walk_step_r"
+            },
+            "legs": {
+              "pose": "walk_step_r"
+            },
+            "legs_gear": {
+              "pose": "walk_step_r"
+            },
+            "torso": {
+              "pose": "walk_step_r"
+            },
+            "chest": {
+              "pose": "walk_step_r"
+            },
+            "vfx": {
+              "hidden": true
+            },
+            "weapon": {
+              "pose": "walk_step_r"
+            },
+            "arms": {
+              "pose": "walk_step_r"
+            },
+            "arms_gear": {
+              "pose": "walk_step_r"
+            },
+            "head": {
+              "pose": "walk_step_r"
+            },
+            "hair": {
+              "pose": "walk_step_r"
+            },
+            "helmet": {
+              "pose": "walk_step_r"
+            },
+            "offhand": {
+              "pose": "walk_step_r"
+            }
+          }
+        },
+        {
+          "durationMs": 120,
+          "sockets": {
+            "cape": {
+              "pose": "walk_pass_a"
+            },
+            "legs": {
+              "pose": "walk_pass_a"
+            },
+            "legs_gear": {
+              "pose": "walk_pass_a"
+            },
+            "torso": {
+              "pose": "walk_pass_a"
+            },
+            "chest": {
+              "pose": "walk_pass_a"
+            },
+            "vfx": {
+              "hidden": true
+            },
+            "weapon": {
+              "pose": "walk_pass_a"
+            },
+            "arms": {
+              "pose": "walk_pass_a"
+            },
+            "arms_gear": {
+              "pose": "walk_pass_a"
+            },
+            "head": {
+              "pose": "walk_pass_a"
+            },
+            "hair": {
+              "pose": "walk_pass_a"
+            },
+            "helmet": {
+              "pose": "walk_pass_a"
+            },
+            "offhand": {
+              "pose": "walk_pass_a"
+            }
+          }
+        },
+        {
+          "durationMs": 120,
+          "sockets": {
+            "cape": {
+              "pose": "walk_step_l"
+            },
+            "legs": {
+              "pose": "walk_step_l"
+            },
+            "legs_gear": {
+              "pose": "walk_step_l"
+            },
+            "torso": {
+              "pose": "walk_step_l"
+            },
+            "chest": {
+              "pose": "walk_step_l"
+            },
+            "vfx": {
+              "hidden": true
+            },
+            "weapon": {
+              "pose": "walk_step_l"
+            },
+            "arms": {
+              "pose": "walk_step_l"
+            },
+            "arms_gear": {
+              "pose": "walk_step_l"
+            },
+            "head": {
+              "pose": "walk_step_l"
+            },
+            "hair": {
+              "pose": "walk_step_l"
+            },
+            "helmet": {
+              "pose": "walk_step_l"
+            },
+            "offhand": {
+              "pose": "walk_step_l"
+            }
+          }
+        },
+        {
+          "durationMs": 120,
+          "sockets": {
+            "cape": {
+              "pose": "walk_pass_a"
+            },
+            "legs": {
+              "pose": "walk_pass_a"
+            },
+            "legs_gear": {
+              "pose": "walk_pass_a"
+            },
+            "torso": {
+              "pose": "walk_pass_a"
+            },
+            "chest": {
+              "pose": "walk_pass_a"
+            },
+            "vfx": {
+              "hidden": true
+            },
+            "weapon": {
+              "pose": "walk_pass_a"
+            },
+            "arms": {
+              "pose": "walk_pass_a"
+            },
+            "arms_gear": {
+              "pose": "walk_pass_a"
+            },
+            "head": {
+              "pose": "walk_pass_a"
+            },
+            "hair": {
+              "pose": "walk_pass_a"
+            },
+            "helmet": {
+              "pose": "walk_pass_a"
+            },
+            "offhand": {
+              "pose": "walk_pass_a"
+            }
+          }
+        }
+      ]
+    },
+    "attack": {
+      "id": "attack",
+      "name": "Vanguard attack",
+      "loop": false,
+      "frames": [
+        {
+          "durationMs": 100,
+          "sockets": {
+            "cape": {
+              "pose": "attack_windup"
+            },
+            "legs": {
+              "pose": "attack_windup"
+            },
+            "legs_gear": {
+              "pose": "attack_windup"
+            },
+            "torso": {
+              "pose": "attack_windup"
+            },
+            "chest": {
+              "pose": "attack_windup"
+            },
+            "vfx": {
+              "hidden": true
+            },
+            "weapon": {
+              "pose": "attack_windup"
+            },
+            "arms": {
+              "pose": "attack_windup"
+            },
+            "arms_gear": {
+              "pose": "attack_windup"
+            },
+            "head": {
+              "pose": "attack_windup"
+            },
+            "hair": {
+              "pose": "attack_windup"
+            },
+            "helmet": {
+              "pose": "attack_windup"
+            },
+            "offhand": {
+              "pose": "attack_windup"
+            }
+          }
+        },
+        {
+          "durationMs": 100,
+          "sockets": {
+            "cape": {
+              "pose": "attack_strike"
+            },
+            "legs": {
+              "pose": "attack_strike"
+            },
+            "legs_gear": {
+              "pose": "attack_strike"
+            },
+            "torso": {
+              "pose": "attack_strike"
+            },
+            "chest": {
+              "pose": "attack_strike"
+            },
+            "vfx": {
+              "hidden": true
+            },
+            "weapon": {
+              "pose": "attack_strike"
+            },
+            "arms": {
+              "pose": "attack_strike"
+            },
+            "arms_gear": {
+              "pose": "attack_strike"
+            },
+            "head": {
+              "pose": "attack_strike"
+            },
+            "hair": {
+              "pose": "attack_strike"
+            },
+            "helmet": {
+              "pose": "attack_strike"
+            },
+            "offhand": {
+              "pose": "attack_strike"
+            }
+          }
+        },
+        {
+          "durationMs": 100,
+          "sockets": {
+            "cape": {
+              "pose": "attack_follow"
+            },
+            "legs": {
+              "pose": "attack_follow"
+            },
+            "legs_gear": {
+              "pose": "attack_follow"
+            },
+            "torso": {
+              "pose": "attack_follow"
+            },
+            "chest": {
+              "pose": "attack_follow"
+            },
+            "vfx": {
+              "hidden": true
+            },
+            "weapon": {
+              "pose": "attack_follow"
+            },
+            "arms": {
+              "pose": "attack_follow"
+            },
+            "arms_gear": {
+              "pose": "attack_follow"
+            },
+            "head": {
+              "pose": "attack_follow"
+            },
+            "hair": {
+              "pose": "attack_follow"
+            },
+            "helmet": {
+              "pose": "attack_follow"
+            },
+            "offhand": {
+              "pose": "attack_follow"
+            }
+          }
+        },
+        {
+          "durationMs": 100,
+          "sockets": {
+            "cape": {
+              "pose": "idle_rest"
+            },
+            "legs": {
+              "pose": "idle_rest"
+            },
+            "legs_gear": {
+              "pose": "idle_rest"
+            },
+            "torso": {
+              "pose": "idle_rest"
+            },
+            "chest": {
+              "pose": "idle_rest"
+            },
+            "vfx": {
+              "hidden": true
+            },
+            "weapon": {
+              "pose": "idle_rest"
+            },
+            "arms": {
+              "pose": "idle_rest"
+            },
+            "arms_gear": {
+              "pose": "idle_rest"
+            },
+            "head": {
+              "pose": "idle_rest"
+            },
+            "hair": {
+              "pose": "idle_rest"
+            },
+            "helmet": {
+              "pose": "idle_rest"
+            },
+            "offhand": {
+              "pose": "idle_rest"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "equipment": {
+    "cape": "cape",
+    "legs": "legs",
+    "legs_gear": "legs_gear",
+    "torso": "torso",
+    "chest": "chest",
+    "vfx": "vfx",
+    "weapon": "weapon",
+    "arms": "arms",
+    "arms_gear": "arms_gear",
+    "head": "head",
+    "hair": "hair",
+    "helmet": "helmet",
+    "offhand": "offhand"
+  }
+}

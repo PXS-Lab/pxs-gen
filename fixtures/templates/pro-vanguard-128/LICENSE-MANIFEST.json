@@ -1,0 +1,138 @@
+{
+  "schema": "pxs-gen/license-manifest/1",
+  "packId": "pro-vanguard-128",
+  "license": "MIT",
+  "author": "pxs-gen contributors",
+  "provenance": "fresh",
+  "attestation": "Every file in this pack was authored for the pxs-gen repository and is not derived from any third-party asset.",
+  "files": [
+    {
+      "path": "character.json",
+      "assetId": "pro-vanguard-128",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "ae0357821bba0cb83b1496b968319699d8ce2e14cde481b9e3fa6a0c1076753b",
+      "notes": "Fresh 13-slot, 8-direction semantic vanguard rig, palette with authored hue-shifted ramps, actions and clips."
+    },
+    {
+      "path": "parts/cape.json",
+      "assetId": "pro-vanguard-128.cape",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "a3876860bcb4e13220d42c4bb80df9c58f43ce3803845d58c3321b6c7ed4636c",
+      "notes": "Original natively authored 128x128 cape pixel layer with pose variants."
+    },
+    {
+      "path": "parts/legs.json",
+      "assetId": "pro-vanguard-128.legs",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "b57033dce35b6fe274772159a106698584a4ef13696d9730f71d456df693e671",
+      "notes": "Original natively authored 128x128 legs pixel layer with pose variants."
+    },
+    {
+      "path": "parts/legs_gear.json",
+      "assetId": "pro-vanguard-128.legs_gear",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "a5669b818df87d28468df149d54285792355c40307fb03c0f948bfbaffba430f",
+      "notes": "Original natively authored 128x128 legs_gear pixel layer with pose variants."
+    },
+    {
+      "path": "parts/torso.json",
+      "assetId": "pro-vanguard-128.torso",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "c3c22918aa58199009e84ce94c3d02ed8eac9c412b737f4361c84a658299fa4a",
+      "notes": "Original natively authored 128x128 torso pixel layer with pose variants."
+    },
+    {
+      "path": "parts/chest.json",
+      "assetId": "pro-vanguard-128.chest",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "599d4a7fc6d3048cd99ba34e8c1cb2eaf47f519e4ba5fb3353fd30270c220aa9",
+      "notes": "Original natively authored 128x128 chest pixel layer with pose variants."
+    },
+    {
+      "path": "parts/vfx.json",
+      "assetId": "pro-vanguard-128.vfx",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "1020430c815e20bc7d007f4f6071fe3fa0ed796eacceba7f4addf9e4fa5e2897",
+      "notes": "Original natively authored 128x128 vfx pixel layer with pose variants."
+    },
+    {
+      "path": "parts/weapon.json",
+      "assetId": "pro-vanguard-128.weapon",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "91f0936ea572063510e12545c07996651e56429451bc4340af6c7eca4e7c57b5",
+      "notes": "Original natively authored 128x128 weapon pixel layer with pose variants."
+    },
+    {
+      "path": "parts/arms.json",
+      "assetId": "pro-vanguard-128.arms",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "bc9a9edb98ce5591bbd1ec8018f516c8a7d7d33ec3cf233aaa5eaf3feb5d5b29",
+      "notes": "Original natively authored 128x128 arms pixel layer with pose variants."
+    },
+    {
+      "path": "parts/arms_gear.json",
+      "assetId": "pro-vanguard-128.arms_gear",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "9af469f982f2d09551647c08b7dd368f1c069e1545503eb703ebf57ed197c5cb",
+      "notes": "Original natively authored 128x128 arms_gear pixel layer with pose variants."
+    },
+    {
+      "path": "parts/head.json",
+      "assetId": "pro-vanguard-128.head",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "3f528c3b94125dbcc7d0c9a9e9ab633715316cfdaf9d5e6b778a9526074ff52b",
+      "notes": "Original natively authored 128x128 head pixel layer with pose variants."
+    },
+    {
+      "path": "parts/hair.json",
+      "assetId": "pro-vanguard-128.hair",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "55525872a8190c8d0e5915cf3260f3ba37d3c22547b184ae8368dd25a7b27e38",
+      "notes": "Original natively authored 128x128 hair pixel layer with pose variants."
+    },
+    {
+      "path": "parts/helmet.json",
+      "assetId": "pro-vanguard-128.helmet",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "b383536ae0a4da195120b9add935622711fb53fbdc3ab316f579bdbb5ac5fc78",
+      "notes": "Original natively authored 128x128 helmet pixel layer with pose variants."
+    },
+    {
+      "path": "parts/offhand.json",
+      "assetId": "pro-vanguard-128.offhand",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "76f28c05746e664cf55ec9c37df4d591c94372f37f7e596551d6cc742b564c89",
+      "notes": "Original natively authored 128x128 offhand pixel layer with pose variants."
+    },
+    {
+      "path": "bt.json",
+      "assetId": "pro-vanguard-128.tree",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "1e8eb4d7bd6174fdb1742fe96fe5c7a01f0ef6709a8d0ba95e22f45b24f73acc",
+      "notes": "Original vanguard behavior tree for sequential attack and slash actions."
+    },
+    {
+      "path": "rig.spec.json",
+      "assetId": "pro-vanguard-128.rig-spec",
+      "source": "fresh",
+      "license": "MIT",
+      "sha256": "393096bef636d95702d93226d39b374d0630de0e1a73092d02567d4c0acdc9f2",
+      "notes": "Parametric structural under-drawing rig used to draft the layered archetype."
+    }
+  ]
+}
