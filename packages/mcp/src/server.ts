@@ -1,7 +1,26 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 
 import { TOOLS, callTool, toolFailure, toolText } from './tools.ts';
+
+function resolveServerVersion(): string {
+  for (const relativePath of ['../package.json', '../../../package.json']) {
+    try {
+      const candidate = new URL(relativePath, import.meta.url);
+      if (!existsSync(candidate)) continue;
+      const manifest = JSON.parse(readFileSync(candidate, 'utf8')) as { name?: unknown; version?: unknown };
+      if (manifest.name === '@pxs-gen/mcp' && typeof manifest.version === 'string' && manifest.version.length > 0) {
+        return manifest.version;
+      }
+    } catch {
+      // Ignore unreadable candidates and fall back to default.
+    }
+  }
+  return '0.0.0';
+}
+
+const SERVER_VERSION = resolveServerVersion();
 
 export interface JsonRpcResponse {
   jsonrpc: '2.0';
@@ -42,7 +61,7 @@ export async function handleMessage(value: unknown): Promise<JsonRpcResponse | n
       jsonrpc: '2.0', id,
       result: {
         protocolVersion: '2024-11-05', capabilities: { tools: {} },
-        serverInfo: { name: 'pxs-gen', version: '0.0.0' },
+        serverInfo: { name: 'pxs-gen', version: SERVER_VERSION },
       },
     };
   }

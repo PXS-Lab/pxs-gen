@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +38,11 @@ export function resolveTemplate(id: string): TemplateInfo {
 
 export async function readTemplate(id: string): Promise<Record<string, string>> {
   const template = resolveTemplate(id);
-  const root = fileURLToPath(new URL(template.path, import.meta.url));
+  // Published @pxs-gen/cli ships compiled templates under <pkg>/templates/<id>/.
+  const packagedRoot = fileURLToPath(new URL(`../../../templates/${template.id}/`, import.meta.url));
+  const root = existsSync(packagedRoot)
+    ? packagedRoot
+    : fileURLToPath(new URL(template.path, import.meta.url));
   const files: Record<string, string> = {};
   for (const path of await readdir(root, { recursive: true, encoding: 'utf8' })) {
     const absolute = join(root, path);

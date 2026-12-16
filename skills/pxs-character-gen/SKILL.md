@@ -7,7 +7,7 @@ description: Use when creating, generating, or editing a pxs-gen character works
 
 ## Load Order
 
-Load for a request that creates, generates, or edits a character workspace or pixel or voxel bundle. Read Steps 1–6 before changing character files; unrelated image generation and protocol-only edits use their own contracts. In this repository the CLI entry point is `node packages/cli/src/bin.ts`; an installed workspace exposes the same commands as `pxs-gen`. MCP clients use the `pxs_*` tools listed in each step.
+Load for a request that creates, generates, or edits a character workspace or pixel or voxel bundle. Read Steps 1–6 before changing character files; unrelated image generation and protocol-only edits use their own contracts. Outside this repository, invoke the CLI via `npx -y @pxs-gen/cli` (or install globally with `npm install -g @pxs-gen/cli` to run `pxs-gen`), and configure MCP with `npx -y @pxs-gen/mcp`; inside a repository checkout, run `node packages/cli/src/bin.ts`. MCP clients use the `pxs_*` tools listed in each step.
 
 ## Workflow
 

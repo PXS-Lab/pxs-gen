@@ -1,0 +1,127 @@
+name: Publish Release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build, verify, and run npm publish --dry-run without tagging or releasing
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish packages to npm (OIDC) and create GitHub Release
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'release/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Read release version and validate branch match
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          version=$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version)')
+          tag="v$version"
+          if [[ "$EVENT_NAME" == "pull_request" && "$PR_HEAD_REF" != "release/$tag" ]]; then
+            echo "::error::Merged branch '$PR_HEAD_REF' does not match expected 'release/$tag' for package.json version $version"
+            exit 1
+          fi
+          if git rev-parse "$tag" >/dev/null 2>&1; then
+            cliff_args="--tag $tag --current --strip header"
+          else
+            cliff_args="--tag $tag --unreleased --strip header"
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "cliff_args=$cliff_args"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install, build, and verify all 6 packages
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+          npm run build:packages
+          npm run verify:package
+          npm run verify:release-packages
+
+      - name: Generate release notes with git-cliff
+        id: notes
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: ${{ steps.meta.outputs.cliff_args }}
+          github_token: ${{ github.token }}
+
+      - name: Write release notes file
+        env:
+          NOTES_CONTENT: ${{ steps.notes.outputs.content }}
+        run: |
+          printf '%s\n' "$NOTES_CONTENT" > /tmp/release-notes.md
+
+      - name: Publish packages to npm via Trusted Publishing (OIDC)
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [[ "$DRY_RUN" == "true" ]]; then
+            node scripts/publish-release.ts --dry-run
+          else
+            node scripts/publish-release.ts
+          fi
+
+      - name: Create git tag and GitHub Release
+        if: ${{ inputs.dry_run != true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+            git tag -a "$TAG" -m "Release $TAG"
+            git push origin "$TAG"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "GitHub Release $TAG already exists; skipping creation."
+          else
+            extra_flags=()
+            if [[ "$VERSION" == *-* ]]; then
+              extra_flags+=(--prerelease)
+            fi
+            gh release create "$TAG" \
+              --title "$TAG" \
+              --notes-file /tmp/release-notes.md \
+              "${extra_flags[@]}"
+          fi
