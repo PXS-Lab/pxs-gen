@@ -239,7 +239,7 @@ console.log(JSON.stringify({
     fail(`non-file resolution recorded: ${JSON.stringify(probeResult.resolutions)}`);
   }
   const forbidden = probeResult.resolutions.filter((url) =>
-    ['cli/', 'mcp/', 'workspace/', 'viewer/', 'pixi', 'three', 'migration', 'voxel-fixture', 'matter', 'voxel', 'render-pixi', '@pxs-gen', 'packages/'].some((token) =>
+    ['cli/', 'mcp/', 'workspace/', 'viewer/', 'pixi', 'three', 'voxel-fixture', 'matter', 'voxel', 'render-pixi', '@pxs-gen', 'packages/'].some((token) =>
       url.includes(token),
     ),
   );

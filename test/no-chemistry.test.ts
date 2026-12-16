@@ -1,6 +1,6 @@
 /**
  * Zero-chemistry product graph checks: static import scan over all package
- * sources plus a child Node process importing the three package entries.
+ * sources plus a child Node process importing the four core package entries.
  */
 
 import test from 'node:test';
@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const PACKAGE_NAMES = ['protocol', 'pixel', 'migration', 'runtime', 'render-canvas2d'] as const;
+const PACKAGE_NAMES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
 
 const FORBIDDEN_SPECIFIERS: Record<string, true> = {
   '@pxs-gen/matter': true,
@@ -101,14 +101,12 @@ registerHooks({
 // Dynamic imports are required so the resolve hook records the package graph.
 const protocol = await import('@pxs-gen/protocol');
 const pixel = await import('@pxs-gen/pixel');
-const migration = await import('@pxs-gen/migration');
 const runtime = await import('@pxs-gen/runtime');
 const renderCanvas2d = await import('@pxs-gen/render-canvas2d');
 console.log(JSON.stringify({
   loaded: [
     typeof protocol.validateBundle,
     typeof pixel.compilePixelCharacter,
-    typeof migration.migrateLegacyCharacter,
     typeof runtime.Runtime,
     typeof renderCanvas2d.drawFrame,
   ],
@@ -143,13 +141,13 @@ test('importing all package entries resolves zero forbidden URLs', () => {
     loaded: string[];
     resolutions: Array<{ specifier: string; url: string }>;
   };
-  assert.deepEqual(result.loaded, ['function', 'function', 'function', 'function', 'function']);
+  assert.deepEqual(result.loaded, ['function', 'function', 'function', 'function']);
 
   const resolvedSpecifiers = result.resolutions.map((entry) => entry.specifier);
   for (const name of PACKAGE_NAMES) {
     assert.ok(resolvedSpecifiers.includes(`@pxs-gen/${name}`), `${name} package entry resolved`);
   }
-  assert.ok(result.resolutions.length >= 5, 'child probe recorded resolutions');
+  assert.ok(result.resolutions.length >= 4, 'child probe recorded resolutions');
   const forbidden = result.resolutions.filter(
     (entry) => forbiddenReason(entry.specifier) !== null || forbiddenUrlReason(entry.url) !== null,
   );

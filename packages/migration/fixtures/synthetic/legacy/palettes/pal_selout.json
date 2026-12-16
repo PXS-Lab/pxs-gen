@@ -1,9 +1,0 @@
-{
-  "id": "pal_selout",
-  "name": "Synthetic Sel-Out Palette",
-  "ink": [10, 10, 10, 255],
-  "stylePreset": "sunlit_craft",
-  "slots": {
-    "skin": { "dark": [200, 100, 50, 255], "mid": [240, 180, 120, 255], "light": [255, 230, 200, 255] }
-  }
-}

@@ -1,8 +1,0 @@
-{
-  "id": "head_sticker",
-  "name": "Synthetic Sticker Head",
-  "category": "body_head",
-  "role": "body",
-  "anchor": { "x": 1, "y": 1 },
-  "grid": ["11", "22"]
-}

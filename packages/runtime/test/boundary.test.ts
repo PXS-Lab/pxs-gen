@@ -112,7 +112,7 @@ test('runtime resolves only @pxs-gen/protocol and stays free of DOM/host globals
   }
   assert.ok(runtimeModules.some((url) => url.includes('/packages/runtime/src/')));
   // No browser/package dependency may be part of the resolved graph.
-  for (const fragment of ['/packages/pixel/', '/packages/migration/', '/packages/voxel-fixture/', '/packages/render-canvas2d/']) {
+  for (const fragment of ['/packages/pixel/', '/packages/voxel-fixture/', '/packages/render-canvas2d/']) {
     assert.ok(!parsed.modules.some((url) => url.includes(fragment)), `runtime resolves forbidden package fragment ${fragment}`);
   }
 });

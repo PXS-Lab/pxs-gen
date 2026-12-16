@@ -40,7 +40,7 @@ Package and tooling state:
 - `packages/runtime/src` imports only `@pxs-gen/protocol`; the renderer imports protocol, pixel and runtime; dependency direction is protocol ← runtime, protocol ← pixel, and protocol + pixel + runtime ← render-canvas2d.
 - Equality of `(stateHash, eventHash)` at equal `tick` defines deterministic replay; pending queue contents and ordered keys are part of `stateHash`.
 - Validation errors for static input throw before a tick; only time-dependent interrupt and apply-time action resolution outcomes are reported in `StepResult.rejected`.
-- Published `dist/` artifacts contain no `@pxs-gen/` specifiers, no `.ts` import extensions, and no CLI, MCP, Pixi, Three, migration or voxel-fixture graph entries; `import('pxs-gen')` fails.
+- Published `dist/` artifacts contain no `@pxs-gen/` specifiers, no `.ts` import extensions, and no CLI, MCP, Pixi, Three or voxel-fixture graph entries; `import('pxs-gen')` fails.
 - The element registration path uses no ResizeObserver or IntersectionObserver.
 
 ## Where it lives

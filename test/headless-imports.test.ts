@@ -11,11 +11,10 @@ import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const PACKAGE_NAMES = ['protocol', 'pixel', 'migration', 'runtime', 'render-canvas2d'] as const;
+const PACKAGE_NAMES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
 const EXPECTED_EXPORTS: Record<(typeof PACKAGE_NAMES)[number], string> = {
   protocol: 'validateBundle',
   pixel: 'compilePixelCharacter',
-  migration: 'migrateLegacyCharacter',
   runtime: 'Runtime',
   'render-canvas2d': 'drawFrame',
 };
@@ -32,7 +31,6 @@ const before = new Set(Object.getOwnPropertyNames(globalThis));
 // Dynamic import is the boundary under test: globals are sampled before and after loading.
 const protocol = await import('@pxs-gen/protocol');
 const pixel = await import('@pxs-gen/pixel');
-const migration = await import('@pxs-gen/migration');
 const runtime = await import('@pxs-gen/runtime');
 const renderCanvas2d = await import('@pxs-gen/render-canvas2d');
 const newlyDefined = DOM_GLOBALS.filter(
@@ -43,7 +41,6 @@ console.log(JSON.stringify({
   loaded: [
     typeof protocol.validateBundle,
     typeof pixel.compilePixelCharacter,
-    typeof migration.migrateLegacyCharacter,
     typeof runtime.Runtime,
     typeof renderCanvas2d.drawFrame,
   ],
@@ -117,6 +114,6 @@ test('importing all package entries defines no DOM global', () => {
   });
   assert.equal(child.status, 0, child.stderr || child.stdout);
   const result = JSON.parse(child.stdout.trim()) as { newlyDefined: string[]; loaded: string[] };
-  assert.deepEqual(result.loaded, ['function', 'function', 'function', 'function', 'function']);
+  assert.deepEqual(result.loaded, ['function', 'function', 'function', 'function']);
   assert.deepEqual(result.newlyDefined, []);
 });

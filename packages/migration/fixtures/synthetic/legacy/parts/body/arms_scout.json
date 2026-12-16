@@ -1,8 +1,0 @@
-{
-  "id": "arms_scout",
-  "name": "Synthetic Scout Arms",
-  "category": "body_arms",
-  "role": "body",
-  "anchor": { "x": 0, "y": 0 },
-  "grid": ["12"]
-}
