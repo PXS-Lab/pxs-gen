@@ -2,15 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const ENTRY = pathToFileURL(join(ROOT, 'packages/render-canvas2d/src/index.ts')).href;
 
 test('F14 @pxs-gen/render-canvas2d imports in Node with DOM globals absent', () => {
   // Dynamic import in a fresh process measures globals before and after loading the entry.
   const script = `
     const before = new Set(Object.keys(globalThis));
-    const mod = await import('@pxs-gen/render-canvas2d');
+    const mod = await import(${JSON.stringify(ENTRY)});
     const added = Object.keys(globalThis).filter((key) => !before.has(key));
     console.log(JSON.stringify({
       drawFrame: typeof mod.drawFrame,
