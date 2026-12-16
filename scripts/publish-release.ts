@@ -45,8 +45,9 @@ function parseArgs(argv: readonly string[]): PublishOptions {
       opts.tag = val.trim();
     } else if (arg === '--only') {
       const val = argv[++i];
-      if (!val || val.trim().length === 0) throw new Error('--only requires a comma-separated package list');
-      opts.only = new Set(val.split(',').map((item) => item.trim()).filter(Boolean));
+      const selectors = val ? val.split(',').map((item) => item.trim()).filter(Boolean) : [];
+      if (selectors.length === 0) throw new Error('--only requires a comma-separated package list');
+      opts.only = new Set(selectors);
     } else {
       throw new Error(`unknown flag "${arg}"`);
     }
@@ -125,6 +126,14 @@ if (!isValidSemver(version) || version === '0.0.0') {
 }
 if (rootManifest.private === true) {
   throw new Error('root package.json must not set "private": true for publishing');
+}
+
+if (opts.only) {
+  const knownSelectors = new Set(PUBLIC_PACKAGES.flatMap((pkg) => [pkg.id, pkg.name]));
+  const unknownSelectors = [...opts.only].filter((selector) => !knownSelectors.has(selector));
+  if (unknownSelectors.length > 0) {
+    throw new Error(`unknown --only package selector(s): ${unknownSelectors.join(', ')}`);
+  }
 }
 
 const targets = opts.only

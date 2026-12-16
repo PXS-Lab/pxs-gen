@@ -47,14 +47,16 @@ function parseCliArgs(argv: readonly string[]): CliOptions {
       opts.bump = val as CliOptions['bump'];
     } else if (arg === '--version') {
       const val = argv[++i];
-      if (val && val.trim().length > 0) opts.explicitVersion = val.trim();
+      if (!val || val.trim().length === 0) throw new Error('--version requires a value');
+      opts.explicitVersion = val.trim();
     } else if (arg === '--preid') {
       const val = argv[++i];
       if (!val || val.trim().length === 0) throw new Error('--preid requires a value');
       opts.preid = val.trim();
     } else if (arg === '--cliff-version') {
       const val = argv[++i];
-      if (val && val.trim().length > 0) opts.cliffVersion = val.trim();
+      if (!val || val.trim().length === 0) throw new Error('--cliff-version requires a value');
+      opts.cliffVersion = val.trim();
     } else {
       throw new Error(`unknown flag "${arg}"`);
     }

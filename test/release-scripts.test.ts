@@ -126,3 +126,82 @@ test('publish-release --dry-run runs cleanly when built packages exist', () => {
     ['pxs-gen', '@pxs-gen/cli', '@pxs-gen/mcp', '@pxs-gen/voxel', '@pxs-gen/render-pixi', '@pxs-gen/matter'],
   );
 });
+
+test('publish-release --only rejects unknown selectors and selects exact valid subsets', () => {
+  const ready = existsSync(join(REPO_ROOT, 'dist/protocol/src/index.js')) &&
+    existsSync(join(REPO_ROOT, 'dist-packages/cli/package.json'));
+  assert.equal(ready, true, 'run npm run build && npm run build:packages before running release tests');
+
+  const env = {
+    ...process.env,
+    npm_config_cache: process.env.npm_config_cache ?? '/tmp/pxs-npm-cache',
+  };
+
+  const mixedUnknown = spawnSync(
+    process.execPath,
+    ['scripts/publish-release.ts', '--only', 'cli,@pxs-gen/nonexistent', '--dry-run'],
+    { cwd: REPO_ROOT, encoding: 'utf8', env },
+  );
+  assert.notEqual(mixedUnknown.status, 0);
+  assert.match(mixedUnknown.stderr, /unknown --only package selector\(s\): @pxs-gen\/nonexistent/);
+
+  const emptySelectors = spawnSync(
+    process.execPath,
+    ['scripts/publish-release.ts', '--only', ' , ', '--dry-run'],
+    { cwd: REPO_ROOT, encoding: 'utf8', env },
+  );
+  assert.notEqual(emptySelectors.status, 0);
+  assert.match(emptySelectors.stderr, /--only requires a comma-separated package list/);
+
+  const validSubset = spawnSync(
+    process.execPath,
+    ['scripts/publish-release.ts', '--only', 'cli,@pxs-gen/matter', '--dry-run'],
+    { cwd: REPO_ROOT, encoding: 'utf8', env },
+  );
+  assert.equal(validSubset.status, 0, validSubset.stderr || validSubset.stdout);
+  const output = JSON.parse(validSubset.stdout) as { results: Array<{ name: string }> };
+  assert.deepEqual(
+    output.results.map((entry) => entry.name),
+    ['@pxs-gen/cli', '@pxs-gen/matter'],
+  );
+});
+
+test('release-version rejects missing or empty --version and --cliff-version values', () => {
+  for (const args of [
+    ['--version'],
+    ['--version', '   '],
+    ['--cliff-version'],
+    ['--cliff-version', '  '],
+  ]) {
+    const child = spawnSync(process.execPath, ['scripts/release-version.ts', ...args], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    assert.notEqual(child.status, 0, `expected failure for ${args.join(' ')}`);
+    assert.match(child.stderr, /requires a value/);
+  }
+
+  const dryPrerelease = spawnSync(
+    process.execPath,
+    ['scripts/release-version.ts', '--bump', 'prerelease', '--preid', 'alpha', '--json'],
+    { cwd: REPO_ROOT, encoding: 'utf8' },
+  );
+  assert.equal(dryPrerelease.status, 0, dryPrerelease.stderr || dryPrerelease.stdout);
+  const parsed = JSON.parse(dryPrerelease.stdout) as {
+    previous: string;
+    version: string;
+    tag: string;
+    applied: boolean;
+  };
+  assert.equal(parsed.previous, '0.1.0-alpha.0');
+  assert.equal(parsed.version, '0.1.0-alpha.1');
+  assert.equal(parsed.tag, 'v0.1.0-alpha.1');
+  assert.equal(parsed.applied, false);
+});
+
+test('release-publish workflow validates merged commit SHA against checked-out main HEAD', () => {
+  const workflow = readFileSync(join(REPO_ROOT, '.github/workflows/release-publish.yml'), 'utf8');
+  assert.match(workflow, /PR_MERGE_SHA:\s*\$\{\{\s*github\.event\.pull_request\.merge_commit_sha\s*\}\}/);
+  assert.match(workflow, /git rev-parse HEAD/);
+  assert.match(workflow, /"\$head_sha"\s*!=\s*"\$PR_MERGE_SHA"/);
+});
