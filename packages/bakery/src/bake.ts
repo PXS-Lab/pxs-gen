@@ -43,7 +43,7 @@ import {
   type CelReport,
 } from './spec.ts';
 import { JOINT_HIERARCHY, POSE_LIBRARY, posesFor } from './pose.ts';
-import { celMinBandArea, celShadeFrame } from './cel.ts';
+import { celMinBandArea, celShadeFrame, checkCelSpeckleGate } from './cel.ts';
 import { voxRepresentationKey } from './vox-3d.ts';
 import type { Vox3DCell } from './vox-3d.ts';
 
@@ -842,12 +842,12 @@ function symbolsFor(slot: string): Record<string, Pxs2DSymbolDef> {
   return symbols;
 }
 
-interface SlotGridData {
+export interface SlotGridData {
   grid: string[];
   anchor: [number, number];
 }
 
-interface FrameProjection {
+export interface FrameProjection {
   slots: Map<string, SlotGridData | null>;
   cel: CelReport;
   rawMask: Uint8Array;
@@ -1145,7 +1145,7 @@ function writeGridCell(data: SlotGridData, pivot: [number, number], canvasX: num
  * grids for diagonal outline pinches, occluded orphan specks, missing primary
  * shades and oversized flat shade regions.
  */
-function repairProjectionCraft(
+export function repairProjectionCraft(
   projections: Iterable<FrameProjection>,
   slots: readonly string[],
   pivotBySlot: ReadonlyMap<string, [number, number]>,
@@ -1158,6 +1158,11 @@ function repairProjectionCraft(
   const shadeAt = new Uint8Array(size);
   const visited = new Int32Array(size);
   const queue = new Int32Array(size);
+  const cleanSlot = new Int32Array(size);
+  const cleanShade = new Uint8Array(size);
+  const regionOf = new Int32Array(size);
+  const regionQueue = new Int32Array(size);
+  const movedCells = new Set<number>();
   let stamp = 0;
   const dirs: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
@@ -1173,6 +1178,111 @@ function repairProjectionCraft(
     const pivot = pivotBySlot.get(slotName);
     if (!data || !pivot) return;
     writeGridCell(data, pivot, x, y, char);
+  };
+
+  // Merge any sub-minArea shade region left by repair into its largest
+  // same-slot neighbour, then report cel statistics from the repaired grids.
+  const finalizeProjection = (projection: FrameProjection): void => {
+    cleanSlot.fill(-1);
+    cleanShade.fill(0);
+    for (let slotIndex = 0; slotIndex < slots.length; slotIndex += 1) {
+      const slotName = slots[slotIndex] as string;
+      const data = projection.slots.get(slotName);
+      if (!data) continue;
+      const pivot = pivotBySlot.get(slotName);
+      if (!pivot) continue;
+      const originX = pivot[0] - data.anchor[0];
+      const originY = pivot[1] - data.anchor[1];
+      for (let row = 0; row < data.grid.length; row += 1) {
+        const line = data.grid[row] ?? '';
+        const y = originY + row;
+        if (y < 0 || y >= N) continue;
+        for (let col = 0; col < line.length; col += 1) {
+          const ch = line[col];
+          if (ch === undefined || ch === '.' || ch === ' ') continue;
+          const shadeValue = ch.charCodeAt(0) - 96;
+          if (shadeValue < 1 || shadeValue > 5) continue;
+          const x = originX + col;
+          if (x < 0 || x >= N) continue;
+          const index = y * N + x;
+          cleanSlot[index] = slotIndex;
+          cleanShade[index] = shadeValue;
+        }
+      }
+    }
+    movedCells.clear();
+    for (let pass = 0; pass < size; pass += 1) {
+      regionOf.fill(-1);
+      const regions: Array<{ slot: number; shade: number; cells: number[] }> = [];
+      for (let start = 0; start < size; start += 1) {
+        if (regionOf[start] !== -1) continue;
+        const slot = cleanSlot[start] as number;
+        if (slot < 0) continue;
+        const shade = cleanShade[start] as number;
+        if (shade === 0) continue;
+        const id = regions.length;
+        let head = 0;
+        let tail = 0;
+        regionQueue[tail] = start;
+        tail += 1;
+        regionOf[start] = id;
+        while (head < tail) {
+          const cell = regionQueue[head] as number;
+          head += 1;
+          const cx = cell % N;
+          const cy = (cell - cx) / N;
+          for (const [dx, dy] of dirs) {
+            const nx = cx + dx;
+            const ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+            const next = ny * N + nx;
+            if (regionOf[next] !== -1 || cleanSlot[next] !== slot || cleanShade[next] !== shade) continue;
+            regionOf[next] = id;
+            regionQueue[tail] = next;
+            tail += 1;
+          }
+        }
+        regions.push({ slot, shade, cells: Array.from(regionQueue.subarray(0, tail)) });
+      }
+      let merged = false;
+      for (const region of regions) {
+        if (region.cells.length >= minArea) continue;
+        let targetShade = 0;
+        let targetArea = 0;
+        for (const cell of region.cells) {
+          const cx = cell % N;
+          const cy = (cell - cx) / N;
+          for (const [dx, dy] of dirs) {
+            const nx = cx + dx;
+            const ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+            const next = ny * N + nx;
+            const nextShade = cleanShade[next] as number;
+            if (cleanSlot[next] !== region.slot || nextShade === 0 || nextShade === region.shade) continue;
+            const neighbor = regions[regionOf[next] as number];
+            if (neighbor && neighbor.cells.length > targetArea) {
+              targetArea = neighbor.cells.length;
+              targetShade = nextShade;
+            }
+          }
+        }
+        if (targetShade === 0) continue;
+        for (const cell of region.cells) {
+          cleanShade[cell] = targetShade;
+          movedCells.add(cell);
+        }
+        merged = true;
+        break;
+      }
+      if (!merged) break;
+    }
+    for (const cell of movedCells) {
+      const slot = cleanSlot[cell] as number;
+      const char = SYMBOL_BY_SHADE[cleanShade[cell] as number] as string;
+      patchCell(projection, slot, cell % N, Math.floor(cell / N), char);
+    }
+    const gate = checkCelSpeckleGate(N, N, cleanSlot, slots, cleanShade, tier);
+    projection.cel = { tier, specklePct: gate.specklePct, bandsPerSlot: gate.bandsPerSlot };
   };
 
   for (const projection of projections) {
@@ -1386,7 +1496,7 @@ function repairProjectionCraft(
               }
             }
           }
-          if (!bestCells || bestCells.length <= minArea) continue;
+          if (!bestCells || bestCells.length < 2 * minArea) continue;
           let newShade = 0;
           let bestDistance = Infinity;
           const baseIndex = SHADE_LUMINANCE.indexOf(bestShade);
@@ -1399,7 +1509,7 @@ function repairProjectionCraft(
             }
           }
           if (newShade === 0) continue;
-          const take = Math.min(minArea, bestCells.length - 1);
+          const take = Math.min(minArea, bestCells.length - minArea);
           const symbol = SYMBOL_BY_SHADE[newShade] as string;
           for (let index = 0; index < take; index += 1) {
             const cell = bestCells[index] as number;
@@ -1460,7 +1570,7 @@ function repairProjectionCraft(
               largestShade = shadeValue;
             }
           }
-          if (largest && largestSlot >= 0) {
+          if (largest && largestSlot >= 0 && largest.length >= 2 * minArea) {
             const mask = slotMasks[largestSlot];
             let newShade = 0;
             let bestDistance = Infinity;
@@ -1474,7 +1584,7 @@ function repairProjectionCraft(
               }
             }
             if (newShade !== 0) {
-              const half = Math.min(largest.length - 1, Math.max(minArea, Math.ceil(largest.length / 2)));
+              const half = Math.min(largest.length - minArea, Math.max(minArea, Math.ceil(largest.length / 2)));
               const symbol = SYMBOL_BY_SHADE[newShade] as string;
               for (let index = 0; index < half; index += 1) {
                 const cell = largest[index] as number;
@@ -1492,6 +1602,7 @@ function repairProjectionCraft(
 
       if (!changed) break;
     }
+    finalizeProjection(projection);
   }
 }
 
