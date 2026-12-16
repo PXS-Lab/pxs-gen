@@ -360,7 +360,7 @@ function importAsepriteOperation(
   }
   for (const [slot, definition] of Object.entries(imported.paletteSlots)) {
     const existing = bundle.palette.slots[slot];
-    if (existing) bundle.palette.slots[slot] = { ...existing, baseColor: definition.baseColor };
+    bundle.palette.slots[slot] = { ...(existing ?? {}), baseColor: definition.baseColor };
   }
   return imported;
 }

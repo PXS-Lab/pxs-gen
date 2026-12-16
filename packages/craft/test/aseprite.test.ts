@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { deflateSync } from 'node:zlib';
 
 import { SCHEMA_VERSION } from '@pxs-gen/protocol';
 import type { ActionEvent, CharacterBundle, RGBA } from '@pxs-gen/protocol';
@@ -422,6 +423,43 @@ test('importAsepriteParts round-trips parts, adaptive symbols, palette, clips an
   assert.deepEqual(imported.paletteSlots.head.baseColor, [200, 150, 100, 255]);
 });
 
+test('mirrored facing round-trips canonical pixels and anchor without corrupting x', () => {
+  const bundle = sampleBundle();
+  const rig2d = bundle.rig.extensions?.['pxs.rig2d'] as { facingMirrors?: Record<string, boolean> };
+  rig2d.facingMirrors = { w: true };
+  const bytes = exportBundleAseprite(bundle, { actionId: 'idle', facing: 'w' });
+  const doc = parseAseprite(bytes);
+  const torsoCel = doc.frames[0].cels.find((cel) => cel.layerIndex === 0);
+  assert.ok(torsoCel);
+  assert.equal(torsoCel.x, 16 - 6 - 2);
+  assert.deepEqual([...torsoCel.pixels.slice(0, 4)], [192, 192, 179, 255]);
+  assert.deepEqual([...torsoCel.pixels.slice(4, 8)], [100, 120, 140, 255]);
+  assert.deepEqual([...torsoCel.pixels.slice(8, 12)], [9, 8, 7, 255]);
+  assert.deepEqual([...torsoCel.pixels.slice(12, 16)], [0, 0, 0, 0]);
+  const imported = importAsepriteParts(doc, { base: bundle, mode: 'replace' });
+  const torso = imported.parts.find((part) => part.id === 'torso');
+  assert.ok(torso);
+  const payload = torso.representations['pxs-2d'] as { anchor: [number, number]; grid: string[] };
+  assert.deepEqual(payload.anchor, [2, 3]);
+  assert.deepEqual(payload.grid, ['ab', '.c']);
+  const head = imported.parts.find((part) => part.id === 'head');
+  assert.ok(head);
+  assert.deepEqual((head.representations['pxs-2d'] as { grid: string[] }).grid, ['de']);
+});
+
+test('palette export keeps slot baseColor independent of part slotColorOverrides', () => {
+  const bundle = sampleBundle();
+  bundle.parts.torso.slotColorOverrides = { torso: { baseColor: [255, 0, 0, 255] } };
+  const doc = parseAseprite(exportBundleAseprite(bundle, { actionId: 'idle' }));
+  const torsoMid = doc.palette.find((entry) => entry.name === 'torso.2');
+  assert.deepEqual(torsoMid?.rgba, [100, 120, 140, 255]);
+  const torsoCel = doc.frames[0].cels.find((cel) => cel.layerIndex === 0);
+  assert.ok(torsoCel);
+  assert.deepEqual([...torsoCel.pixels.slice(0, 4)], [255, 0, 0, 255], 'override still colors exported pixels');
+  const imported = importAsepriteParts(doc, { base: bundle, mode: 'replace' });
+  assert.deepEqual(imported.paletteSlots.torso.baseColor, [100, 120, 140, 255]);
+});
+
 test('export/import preserves per-pose variants keyed <action>.<frame>@<direction>', () => {
   const bundle = sampleBundle();
   const torso = bundle.parts.torso;
@@ -531,6 +569,44 @@ test('refuses invalid, unsupported and mapping failures with exact codes', () =>
       width: 4,
       height: 4,
       frames: [{ cels: [zlibCelChunk({ layerIndex: 0, x: 0, y: 0, width: 1, height: 1, pixels: solidPixels(1, 1, [1, 2, 3, 255]), compressed: Uint8Array.of(1, 2, 3) })] }],
+    })),
+  );
+  // INVALID: zlib bomb exceeds declared cel size (maxOutputLength bounds inflation).
+  expectCode('ASEPRITE_INVALID', () =>
+    parseAseprite(buildAseprite({
+      width: 4,
+      height: 4,
+      frames: [{
+        cels: [zlibCelChunk({
+          layerIndex: 0,
+          x: 0,
+          y: 0,
+          width: 1,
+          height: 1,
+          pixels: solidPixels(1, 1, [1, 2, 3, 255]),
+          compressed: deflateSync(new Uint8Array(1024 * 1024)),
+        })],
+      }],
+    })),
+  );
+  // INVALID: unreasonable canvas dimensions are rejected before inflation.
+  expectCode('ASEPRITE_INVALID', () => parseAseprite(buildAseprite({ width: 65535, height: 65535 })));
+  // INVALID: unreasonable cel dimensions are rejected before inflation.
+  expectCode('ASEPRITE_INVALID', () =>
+    parseAseprite(buildAseprite({
+      width: 64,
+      height: 64,
+      frames: [{
+        cels: [zlibCelChunk({
+          layerIndex: 0,
+          x: 0,
+          y: 0,
+          width: 60000,
+          height: 60000,
+          pixels: solidPixels(1, 1, [1, 2, 3, 255]),
+          compressed: deflateSync(new Uint8Array(1)),
+        })],
+      }],
     })),
   );
   // INVALID: invalid UTF-8 in user data.

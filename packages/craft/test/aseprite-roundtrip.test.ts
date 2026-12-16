@@ -167,6 +167,46 @@ test('baked multi-pose rigs with per-pose variant grids round-trip across 48/72/
   }
 });
 
+test('mirrored facing clips round-trip canonical anchor and pixels for w/sw/nw', () => {
+  const bundle = loadTemplate('pro-vanguard-48');
+  const rig2d = bundle.rig.extensions?.['pxs.rig2d'] as { facingMirrors?: Partial<Record<DirectionId, boolean>> } | undefined;
+  assert.equal(rig2d?.facingMirrors?.w, true, 'template declares mirrored facing');
+  for (const facing of ['w', 'sw', 'nw'] as const) {
+    assertRoundTrip(bundle, 'idle', facing);
+  }
+});
+
+test('per-frame partOverride pixels and relationship round-trip to the override part', () => {
+  const bundle = conceptBundle(48);
+  const basePayload = bundle.parts.body.representations['pxs-2d'] as Pxs2DRepresentation;
+  const altPayload = structuredClone(basePayload);
+  altPayload.grid = [...(basePayload.grid ?? [])].reverse();
+  bundle.parts.body_alt = {
+    ...structuredClone(bundle.parts.body),
+    id: 'body_alt',
+    name: 'body_alt',
+    representations: { 'pxs-2d': altPayload },
+  };
+  bundle.clips.idle.frames = [
+    { durationMs: 100, sockets: {} },
+    { durationMs: 100, sockets: { body: { partOverride: 'body_alt' } } },
+  ];
+
+  assertRoundTrip(bundle, 'idle');
+
+  const doc = parseAseprite(exportBundleAseprite(bundle, { actionId: 'idle' }));
+  assert.equal(doc.layers.length, 2, 'equipped and override parts use distinct layers');
+  const imported = importAsepriteParts(doc, { base: bundle, mode: 'replace' });
+  const body = imported.parts.find((part) => part.id === 'body');
+  const alt = imported.parts.find((part) => part.id === 'body_alt');
+  assert.ok(body && alt);
+  assert.deepEqual((body.representations['pxs-2d'] as Pxs2DRepresentation).grid, basePayload.grid);
+  assert.deepEqual((alt.representations['pxs-2d'] as Pxs2DRepresentation).grid, altPayload.grid);
+  assert.deepEqual((alt.representations['pxs-2d'] as Pxs2DRepresentation).anchor, altPayload.anchor);
+  const clip = imported.clips.find((entry) => entry.id === 'idle');
+  assert.equal(clip?.frames[1].sockets?.body?.partOverride, 'body_alt');
+});
+
 test('adaptive concept-imported bundles keep explicit rgba symbols across 48/72/128/256', () => {
   for (const tier of [48, 72, 128, 256] as const) {
     const bundle = conceptBundle(tier);

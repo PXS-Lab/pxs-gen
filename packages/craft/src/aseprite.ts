@@ -111,6 +111,8 @@ const CHUNK_LAYER = 0x2004;
 const CHUNK_CEL = 0x2005;
 const CHUNK_TAGS = 0x2018;
 const CHUNK_USER_DATA = 0x2038;
+const MAX_IMAGE_DIMENSION = 16384;
+const MAX_IMAGE_PIXELS = 4096 * 4096;
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
 
@@ -303,6 +305,9 @@ function parseCelChunk(data: Uint8Array): PendingCel {
   const width = u16le(data, pos);
   const height = u16le(data, pos + 2);
   pos += 4;
+  if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION || width * height > MAX_IMAGE_PIXELS) {
+    fail('ASEPRITE_INVALID', `cel dimensions ${width}x${height} exceed supported bounds`);
+  }
   const byteLength = width * height * 4;
   let pixels: Uint8Array;
   if (celType === 0) {
@@ -311,7 +316,7 @@ function parseCelChunk(data: Uint8Array): PendingCel {
   } else {
     let inflated: Uint8Array;
     try {
-      inflated = new Uint8Array(inflateSync(data.subarray(pos)));
+      inflated = new Uint8Array(inflateSync(data.subarray(pos), { maxOutputLength: byteLength > 0 ? byteLength : 1 }));
     } catch {
       return fail('ASEPRITE_INVALID', 'zlib cel inflate failed');
     }
@@ -339,6 +344,9 @@ export function parseAseprite(bytes: Uint8Array): AsepriteDocument {
   const flags = u32le(bytes, 14);
   if (flags !== 0) fail('ASEPRITE_UNSUPPORTED', `unsupported header flags 0x${flags.toString(16)}`);
   if (width === 0 || height === 0) fail('ASEPRITE_INVALID', 'canvas dimensions must be positive');
+  if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION || width * height > MAX_IMAGE_PIXELS) {
+    fail('ASEPRITE_INVALID', `canvas dimensions ${width}x${height} exceed supported bounds`);
+  }
 
   const layers: AsepriteLayer[] = [];
   const frames: Array<{ durationMs: number; cels: PendingCel[] }> = [];
@@ -980,11 +988,16 @@ export function exportBundleAseprite(
     }
   }
 
-  const layers: AsepriteLayer[] = slots.map((slot) => {
+  const layerKey = (slot: string, partId: string): string => `${slot}\0${partId}`;
+  const layers: AsepriteLayer[] = [];
+  const layerIndexBySlotPart = new Map<string, number>();
+  for (const slot of slots) {
     const slotDef = bundle.rig.slots[slot];
-    const equipped = hideEquipment && slotDef.group !== 'body' ? undefined : bundle.equipment[slot];
-    const part = equipped !== undefined ? bundle.parts[equipped] : undefined;
-    return {
+    const equippedId = hideEquipment && slotDef.group !== 'body' ? undefined : bundle.equipment[slot];
+    const part = equippedId !== undefined ? bundle.parts[equippedId] : undefined;
+    const partId = equippedId ?? slot;
+    layerIndexBySlotPart.set(layerKey(slot, partId), layers.length);
+    layers.push({
       name: slot,
       opacity: 255,
       blendMode: 0,
@@ -992,10 +1005,10 @@ export function exportBundleAseprite(
       userData: {
         'pxs.anchor': layerAnchor(part),
         'pxs.socket': slotDef.socket,
-        'pxs.part': equipped ?? slot,
+        'pxs.part': partId,
       },
-    };
-  });
+    });
+  }
 
   const equipped = new Map<string, string>();
   for (const [slot, partId] of Object.entries(bundle.equipment)) {
@@ -1010,7 +1023,7 @@ export function exportBundleAseprite(
   const frames: AsepriteFrame[] = clipFrames.map((frameDef) => {
     const cels: AsepriteCel[] = [];
     const transforms = frameDef.sockets ?? {};
-    slots.forEach((slot, layerIndex) => {
+    slots.forEach((slot) => {
       if (hiddenSlots.has(slot)) return;
       const slotDef = bundle.rig.slots[slot];
       const transform = transforms[slotDef.socket];
@@ -1038,6 +1051,24 @@ export function exportBundleAseprite(
       }
       const cropped = cropCel(pixels, bitmap.width, bitmap.height, x, y, width, height);
       if (!cropped) return;
+      const key = layerKey(slot, partId);
+      let layerIndex = layerIndexBySlotPart.get(key);
+      if (layerIndex === undefined) {
+        layerIndex = layers.length;
+        layerIndexBySlotPart.set(key, layerIndex);
+        layers.push({
+          name: `${slot}.${partId}`,
+          opacity: 255,
+          blendMode: 0,
+          visible: true,
+          userData: {
+            'pxs.anchor': layerAnchor(part),
+            'pxs.socket': slotDef.socket,
+            'pxs.part': partId,
+            'pxs.slot': slot,
+          },
+        });
+      }
       cels.push({
         layerIndex,
         x: cropped.x,
@@ -1055,9 +1086,7 @@ export function exportBundleAseprite(
   const shippedSlots = new Set<string>();
   for (const key of Object.keys(bundle.palette.slots)) shippedSlots.add(key);
   for (const slot of [...shippedSlots].sort()) {
-    const equippedId = bundle.equipment[slot];
-    const part = equippedId !== undefined ? bundle.parts[equippedId] : undefined;
-    const ramp = rampForPart(bundle.palette, part, slot);
+    const ramp = rampForPart(bundle.palette, undefined, slot);
     for (let shade = 0; shade <= 5; shade += 1) {
       paletteEntries.push({ index: paletteEntries.length, rgba: shadeOf(ramp, shade), name: `${slot}.${shade}` });
     }
@@ -1305,7 +1334,11 @@ export function importAsepriteParts(
     if (partMeta !== undefined && typeof partMeta !== 'string') {
       fail('ASEPRITE_MAPPING', `layer "${layer.name}" has malformed pxs.part metadata`);
     }
-    const slot = layer.name;
+    const slotMeta = metaObject?.['pxs.slot'];
+    if (slotMeta !== undefined && typeof slotMeta !== 'string') {
+      fail('ASEPRITE_MAPPING', `layer "${layer.name}" has malformed pxs.slot metadata`);
+    }
+    const slot = (slotMeta as string | undefined) ?? layer.name;
     const socket = (socketMeta as string | undefined) ?? base.rig.slots[slot]?.socket ?? slot;
     const equippedId = Object.entries(base.equipment).find(([entrySlot]) => entrySlot === slot)?.[1];
     const partId = (partMeta as string | undefined) ?? equippedId ?? slot;
@@ -1362,8 +1395,14 @@ export function importAsepriteParts(
         if (mirrors && facing !== undefined) variantKey = `${actionId}.${frameOffset}@${facing}`;
         else variantKey = pose;
       }
+      let celX = cel.x;
+      let pixels = cel.pixels;
+      if (mirrors) {
+        celX = doc.width - cel.x - cel.width;
+        pixels = mirrorBitmap(cel.pixels, cel.width, cel.height);
+      }
       const grid = bitmapToGrid(
-        cel.pixels,
+        pixels,
         cel.width,
         cel.height,
         state.slot,
@@ -1377,7 +1416,7 @@ export function importAsepriteParts(
       if (state.hadMetadata && projection) {
         const pivot = socketPosition(base.rig, state.socket);
         const projected = projectPoint(projection, pivot, transform?.translate, motionScale);
-        anchor = [projected.px - cel.x, projected.py - cel.y];
+        anchor = [projected.px - celX, projected.py - cel.y];
       } else if (!state.hadMetadata) {
         anchor = [0, 0];
       }
