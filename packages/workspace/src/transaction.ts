@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { access, copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 
 export type WorkspaceErrorCode =
   | 'WORKSPACE_INVALID'
@@ -61,6 +61,110 @@ interface CommitJournal {
 
 const PHASES: readonly CommitPhase[] = ['writeTemp', 'backup', 'renameData', 'renameRevision', 'cleanup'];
 
+export const TRACKED_WORKSPACE_FILES = Object.freeze(['character.json'] as const);
+
+const CHECKPOINT_ID_RE = /^checkpoint-[1-9]\d*$/;
+const CHECKPOINT_FILE_RE = /^(checkpoint-[1-9]\d*)\.json$/;
+const TEMP_BASENAME_RE = /^[1-9]\d*-(?:0|[1-9]\d*)\.new$/;
+const BACKUP_BASENAME_RE = /^[1-9]\d*-(?:0|[1-9]\d*)\.old$/;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function unsafeRelativePathReason(path: unknown): string | null {
+  if (typeof path !== 'string') return 'path must be a string';
+  if (path.length === 0) return 'path is empty';
+  if (path.includes('\0')) return 'path contains NUL';
+  if (path.includes('\\')) return 'path contains a backslash';
+  if (isAbsolute(path) || path.startsWith('/') || /^[A-Za-z]:/.test(path)) return 'path is absolute';
+  const segments = path.split('/');
+  if (segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..')) {
+    return 'path contains an empty, dot or dotdot segment';
+  }
+  return null;
+}
+
+export function assertSafeRelativePath(path: unknown, label = 'path'): asserts path is string {
+  const reason = unsafeRelativePathReason(path);
+  if (reason !== null) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} is invalid: ${reason}`, { label, path });
+  }
+}
+
+export function assertCheckpointId(id: unknown, label = 'checkpoint id'): asserts id is string {
+  if (typeof id !== 'string' || !CHECKPOINT_ID_RE.test(id)) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} is invalid`, { checkpointId: id });
+  }
+}
+
+export function isCheckpointId(value: unknown): value is string {
+  return typeof value === 'string' && CHECKPOINT_ID_RE.test(value);
+}
+
+export function checkpointIdFromFileName(fileName: string): string {
+  const match = CHECKPOINT_FILE_RE.exec(fileName);
+  if (!match) throw new WorkspaceError('WORKSPACE_INVALID', 'checkpoint file name is invalid', { fileName });
+  return match[1];
+}
+
+export function checkpointMetadataPath(id: string): string {
+  assertCheckpointId(id, 'checkpoint id');
+  return `.pxs-gen/checkpoints/${id}.json`;
+}
+
+export function assertTrackedWorkspaceFile(path: unknown, label = 'workspace file'): asserts path is string {
+  assertSafeRelativePath(path, label);
+  if (!(TRACKED_WORKSPACE_FILES as readonly string[]).includes(path)) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} is not a tracked workspace file`, { label, path });
+  }
+}
+
+function assertWorkspaceChangePath(path: unknown, label: string): asserts path is string {
+  assertTrackedWorkspaceFile(path, label);
+}
+
+function assertSafeBasename(value: unknown, pattern: RegExp, label: string): asserts value is string {
+  if (typeof value !== 'string' || !pattern.test(value)) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} is invalid`, { label, value });
+  }
+}
+
+function validateCommitJournal(input: unknown): CommitJournal {
+  if (!isPlainRecord(input)) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'workspace commit journal is malformed', { reason: 'journal must be an object' });
+  }
+  const revision = input.revision;
+  const files = input.files;
+  if (!Number.isSafeInteger(revision) || (revision as number) < 1) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'workspace commit journal is malformed', { reason: 'invalid journal revision' });
+  }
+  if (!Array.isArray(files)) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'workspace commit journal is malformed', { reason: 'journal files must be an array' });
+  }
+  const seen = new Set<string>();
+  const entries: JournalEntry[] = files.map((entry, index) => {
+    if (!isPlainRecord(entry)) {
+      throw new WorkspaceError('WORKSPACE_INVALID', 'workspace commit journal is malformed', { index, reason: 'journal entry must be an object' });
+    }
+    const path = entry.path;
+    assertWorkspaceChangePath(path, `journal.files[${String(index)}].path`);
+    if (seen.has(path)) {
+      throw new WorkspaceError('WORKSPACE_INVALID', 'workspace commit journal is malformed', { index, path, reason: 'duplicate journal path' });
+    }
+    seen.add(path);
+    const temp = entry.temp;
+    assertSafeBasename(temp, TEMP_BASENAME_RE, `journal.files[${String(index)}].temp`);
+    const backup = entry.backup;
+    assertSafeBasename(backup, BACKUP_BASENAME_RE, `journal.files[${String(index)}].backup`);
+    if (typeof entry.existed !== 'boolean') {
+      throw new WorkspaceError('WORKSPACE_INVALID', 'workspace commit journal is malformed', { index, path, reason: 'journal existed flag must be a boolean' });
+    }
+    return { path, temp, backup, existed: entry.existed };
+  });
+  return { revision: revision as number, files: entries };
+}
+
 export function sha256(content: string | Uint8Array): string {
   return createHash('sha256').update(content).digest('hex');
 }
@@ -97,17 +201,18 @@ async function readJournal(root: string): Promise<CommitJournal | null> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
+  let parsed: unknown;
   try {
-    const journal = JSON.parse(text) as CommitJournal;
-    if (!Number.isSafeInteger(journal.revision) || !Array.isArray(journal.files)) throw new Error('invalid journal');
-    return journal;
+    parsed = JSON.parse(text) as unknown;
   } catch (error) {
     throw new WorkspaceError('WORKSPACE_INVALID', 'workspace commit journal is malformed', error);
   }
+  return validateCommitJournal(parsed);
 }
 
 async function restoreJournal(root: string, journal: CommitJournal): Promise<void> {
-  for (const entry of journal.files) {
+  const validated = validateCommitJournal(journal);
+  for (const entry of validated.files) {
     const target = join(root, entry.path);
     if (entry.existed) {
       const backup = join(root, '.pxs-gen/tmp', entry.backup);
@@ -157,6 +262,7 @@ export async function commitFiles(
   changes: readonly ContentChange[],
   onCommitPhase?: (phase: CommitPhase, index: number) => void,
 ): Promise<FileChange[]> {
+  for (const change of changes) assertWorkspaceChangePath(change.path, 'change path');
   const ordered = [...changes].sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
   const newRevision = currentRevision + 1;
   const revisionPath = join(root, '.pxs-gen/revision.json');
@@ -246,6 +352,7 @@ export async function commitFiles(
 }
 
 export function describeChanges(root: string, changes: readonly ContentChange[]): Promise<FileChange[]> {
+  for (const change of changes) assertWorkspaceChangePath(change.path, 'change path');
   return Promise.all(changes.map(async (change) => ({
     path: change.path,
     kind: change.content === null ? 'delete' : await pathExists(join(root, change.path)) ? 'update' : 'create',

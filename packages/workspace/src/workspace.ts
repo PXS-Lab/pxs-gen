@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 
 import { canonicalStringify, type V2Bundle, type V2Part } from '@pxs-gen/protocol';
 
@@ -14,6 +14,10 @@ import {
   type WorkspaceOperation,
 } from './patch.ts';
 import {
+  assertCheckpointId,
+  assertTrackedWorkspaceFile,
+  checkpointIdFromFileName,
+  checkpointMetadataPath,
   commitFiles,
   describeChanges,
   pathExists,
@@ -76,6 +80,58 @@ function bundleFromFiles(files: Record<string, string>): V2Bundle {
   const content = files['character.json'];
   if (content === undefined) throw new WorkspaceError('WORKSPACE_INVALID', 'character.json is required');
   return parseBundle(content);
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function validateCheckpointFile(value: unknown, label: string, fileName: string): CheckpointFile {
+  if (!isPlainRecord(value)) throw new WorkspaceError('WORKSPACE_INVALID', `${label} is malformed`);
+  const id = value.id;
+  assertCheckpointId(id, `${label} id`);
+  if (fileName !== `${id}.json`) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} id does not match its file name`, { id, fileName });
+  }
+  const revision = value.revision;
+  if (!Number.isSafeInteger(revision) || (revision as number) < 1) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} revision is malformed`, { id, revision });
+  }
+  if (id !== `checkpoint-${String(revision)}`) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} id does not match its revision`, { id, revision });
+  }
+  const name = value.name;
+  if (name !== null && typeof name !== 'string') {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} name is malformed`, { id });
+  }
+  const files = value.files;
+  if (!isPlainRecord(files)) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} files are malformed`, { id });
+  }
+  const normalized: Record<string, string> = {};
+  for (const key of Object.keys(files)) {
+    assertTrackedWorkspaceFile(key, `${label} files key`);
+    const content = files[key];
+    if (typeof content !== 'string') {
+      throw new WorkspaceError('WORKSPACE_INVALID', `${label} file content is malformed`, { id, key });
+    }
+    normalized[key] = content;
+  }
+  if (!Object.hasOwn(normalized, 'character.json')) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `${label} snapshot must include character.json`, { id });
+  }
+  return { id, name, revision: revision as number, files: normalized };
+}
+
+async function prepareCheckpointMetadata(
+  root: string,
+  checkpoint: CheckpointFile,
+): Promise<{ tempPath: string; finalPath: string }> {
+  const finalPath = join(root, checkpointMetadataPath(checkpoint.id));
+  await mkdir(dirname(finalPath), { recursive: true });
+  const tempPath = `${finalPath}.tmp`;
+  await writeFile(tempPath, canonicalStringify(checkpoint), 'utf8');
+  return { tempPath, finalPath };
 }
 
 function revisionSync(root: string): number {
@@ -168,11 +224,15 @@ export class CharacterWorkspace {
       revision: 1,
       files: { 'character.json': files['character.json'] },
     };
-    const changes: ContentChange[] = [
-      { path: 'character.json', content: files['character.json'] },
-      { path: '.pxs-gen/checkpoints/checkpoint-1.json', content: canonicalStringify(checkpoint) },
-    ];
-    await commitFiles(root, 0, changes);
+    validateCheckpointFile(checkpoint, 'initial checkpoint', 'checkpoint-1.json');
+    const prepared = await prepareCheckpointMetadata(root, checkpoint);
+    try {
+      await commitFiles(root, 0, [{ path: 'character.json', content: files['character.json'] }]);
+      await rename(prepared.tempPath, prepared.finalPath);
+    } catch (error) {
+      await rm(prepared.tempPath, { force: true });
+      throw error;
+    }
     return CharacterWorkspace.open(root);
   }
 
@@ -258,9 +318,16 @@ export class CharacterWorkspace {
       files: Object.keys(files).sort(),
     };
     const checkpoint: CheckpointFile = { ...meta, files };
-    const content = canonicalStringify(checkpoint);
+    validateCheckpointFile(checkpoint, 'checkpoint', `${meta.id}.json`);
     if (options.dryRun === true) return meta;
-    await commitFiles(this.path, currentRevision, [{ path: `.pxs-gen/checkpoints/${meta.id}.json`, content }], this.onCommitPhase);
+    const prepared = await prepareCheckpointMetadata(this.path, checkpoint);
+    try {
+      await commitFiles(this.path, currentRevision, [], this.onCommitPhase);
+      await rename(prepared.tempPath, prepared.finalPath);
+    } catch (error) {
+      await rm(prepared.tempPath, { force: true });
+      throw error;
+    }
     return meta;
   }
 
@@ -268,30 +335,28 @@ export class CharacterWorkspace {
     const root = join(this.path, '.pxs-gen/checkpoints');
     if (!existsSync(root)) return [];
     return readdirSync(root).filter((name) => name.endsWith('.json')).sort().map((name) => {
-      const value = parseJson(readFileSync(join(root, name), 'utf8'), `checkpoint ${name}`) as Record<string, unknown>;
-      if (
-        typeof value.id !== 'string' ||
-        typeof value.revision !== 'number' ||
-        typeof value.files !== 'object' ||
-        value.files === null ||
-        Array.isArray(value.files)
-      ) {
-        throw new WorkspaceError('WORKSPACE_INVALID', `checkpoint ${name} is malformed`);
-      }
-      return { id: value.id, name: typeof value.name === 'string' ? value.name : null, revision: value.revision, files: Object.keys(value.files).sort() };
+      const id = checkpointIdFromFileName(name);
+      const value = parseJson(readFileSync(join(root, name), 'utf8'), `checkpoint ${name}`);
+      const checkpoint = validateCheckpointFile(value, `checkpoint ${name}`, name);
+      return {
+        id: checkpoint.id,
+        name: checkpoint.name,
+        revision: checkpoint.revision,
+        files: Object.keys(checkpoint.files).sort(),
+      };
     }).sort((left, right) => left.revision - right.revision || left.id.localeCompare(right.id));
   }
 
   async undo(checkpointId?: string, options: MutateOptions = {}): Promise<MutationResult<{ restored: CheckpointMeta }> | DryRunResult<{ restored: CheckpointMeta }>> {
     const currentRevision = this.revision;
     checkExpected(options.expectedRevision, currentRevision);
+    if (checkpointId !== undefined) assertCheckpointId(checkpointId, 'checkpoint id');
     const checkpoints = this.listCheckpoints();
     const meta = checkpointId === undefined ? checkpoints[checkpoints.length - 1] : checkpoints.find((entry) => entry.id === checkpointId);
     if (!meta) throw new WorkspaceError('CHECKPOINT_MISSING', `checkpoint "${checkpointId ?? 'latest'}" is not declared`);
-    const checkpoint = parseJson(await readFile(join(this.path, '.pxs-gen/checkpoints', `${meta.id}.json`), 'utf8'), meta.id) as CheckpointFile;
-    if (typeof checkpoint.files !== 'object' || checkpoint.files === null || Array.isArray(checkpoint.files)) {
-      throw new WorkspaceError('CHECKPOINT_MISSING', `checkpoint "${meta.id}" has no file snapshot`);
-    }
+    const checkpointPath = checkpointMetadataPath(meta.id);
+    const rawCheckpoint = parseJson(await readFile(join(this.path, checkpointPath), 'utf8'), meta.id);
+    const checkpoint = validateCheckpointFile(rawCheckpoint, `checkpoint ${meta.id}`, `${meta.id}.json`);
     const snapshot = checkpoint.files;
     const current = await this.trackedFiles();
     const paths = [...new Set([...Object.keys(snapshot), ...Object.keys(current)])].sort();
