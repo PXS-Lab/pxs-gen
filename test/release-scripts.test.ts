@@ -181,6 +181,11 @@ test('release-version rejects missing or empty --version and --cliff-version val
     assert.match(child.stderr, /requires a value/);
   }
 
+  const rootManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as {
+    version: string;
+  };
+  const expectedVersion = bumpSemver(rootManifest.version, 'prerelease', 'alpha');
+
   const dryPrerelease = spawnSync(
     process.execPath,
     ['scripts/release-version.ts', '--bump', 'prerelease', '--preid', 'alpha', '--json'],
@@ -193,15 +198,15 @@ test('release-version rejects missing or empty --version and --cliff-version val
     tag: string;
     applied: boolean;
   };
-  assert.equal(parsed.previous, '0.1.0-alpha.0');
-  assert.equal(parsed.version, '0.1.0-alpha.1');
-  assert.equal(parsed.tag, 'v0.1.0-alpha.1');
+  assert.equal(parsed.previous, rootManifest.version);
+  assert.equal(parsed.version, expectedVersion);
+  assert.equal(parsed.tag, `v${expectedVersion}`);
   assert.equal(parsed.applied, false);
 });
 
-test('release-publish workflow validates merged commit SHA against checked-out main HEAD', () => {
+test('release-publish workflow checks out and verifies merged PR commit SHA on main', () => {
   const workflow = readFileSync(join(REPO_ROOT, '.github/workflows/release-publish.yml'), 'utf8');
-  assert.match(workflow, /PR_MERGE_SHA:\s*\$\{\{\s*github\.event\.pull_request\.merge_commit_sha\s*\}\}/);
+  assert.match(workflow, /github\.event\.pull_request\.merge_commit_sha/);
   assert.match(workflow, /git rev-parse HEAD/);
-  assert.match(workflow, /"\$head_sha"\s*!=\s*"\$PR_MERGE_SHA"/);
+  assert.match(workflow, /git merge-base --is-ancestor/);
 });
