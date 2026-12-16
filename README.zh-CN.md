@@ -38,9 +38,9 @@
   <img src="./docs/assets/showcase-tiers.png" alt="48x48、72x72、128x128 与 256x256 多分辨率角色总览" width="100%" />
 </p>
 
-| [Ember Knight (`48×48`)](./examples/characters/ember-knight-48/) | [Moss Ranger (`72×72`)](./examples/characters/moss-ranger-72/) | [Astral Mage (`128×128`)](./examples/characters/astral-mage-128/) | [Lantern Warden (`256×256`)](./examples/characters/lantern-warden-256/) |
+| [Ember Knight (`48×48 · 待机`)](./examples/characters/ember-knight-48/) | [Moss Ranger (`72×72 · 待机`)](./examples/characters/moss-ranger-72/) | [Astral Mage (`128×128 · 待机`)](./examples/characters/astral-mage-128/) | [Lantern Warden (`256×256 · 待机`)](./examples/characters/lantern-warden-256/) |
 | :---: | :---: | :---: | :---: |
-| <img src="./docs/assets/showcase-ember-knight-48.png" alt="Ember Knight 48x48" width="180" /> | <img src="./docs/assets/showcase-moss-ranger-72.png" alt="Moss Ranger 72x72" width="180" /> | <img src="./docs/assets/showcase-astral-mage-128.png" alt="Astral Mage 128x128" width="180" /> | <img src="./docs/assets/showcase-lantern-warden-256.png" alt="Lantern Warden 256x256" width="180" /> |
+| <img src="./docs/assets/showcase-ember-knight-48-idle.gif" alt="Ember Knight 48x48 待机动画" width="180" /> | <img src="./docs/assets/showcase-moss-ranger-72-idle.gif" alt="Moss Ranger 72x72 待机动画" width="180" /> | <img src="./docs/assets/showcase-astral-mage-128-idle.gif" alt="Astral Mage 128x128 待机动画" width="180" /> | <img src="./docs/assets/showcase-lantern-warden-256-idle.gif" alt="Lantern Warden 256x256 待机动画" width="180" /> |
 
 自适应概念图导入可将单张高分辨率原画按目标画布档位转换为轮廓干净、语义色槽清晰的多规格角色资产：
 
