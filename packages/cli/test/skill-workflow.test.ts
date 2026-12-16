@@ -81,22 +81,30 @@ test('F16 skill workflow gates run end to end on fresh synthetic data', (t: Test
   assert.ok(frontmatter, 'SKILL.md needs frontmatter');
   assert.match(frontmatter, /^name: pxs-character-gen$/m);
   const description = /^description:\s*(.+)$/m.exec(frontmatter)?.[1] ?? '';
-  for (const trigger of ['creat', 'generat', 'edit', 'starter-humanoid', 'character workspace', 'pixel', 'voxel']) {
+  for (const trigger of ['creat', 'generat', 'edit', 'character workspace', 'pixel', 'voxel', 'template', 'concept-imported']) {
     assert.ok(description.toLowerCase().includes(trigger), `description missing trigger ${trigger}`);
   }
   for (let step = 1; step <= 6; step += 1) assert.match(skill, new RegExp(`^## Step ${step}\\b`, 'm'));
-  assert.match(skill, /template-only/i);
-  assert.match(skill, /never hand-written/i);
+  assert.match(skill, /60-30-10/);
+  assert.match(skill, /pro-vanguard-48[\s\S]*pro-vanguard-72[\s\S]*pro-vanguard-128[\s\S]*pro-vanguard-256/);
+  assert.match(skill, /--mode concept[\s\S]{0,200}--color-mode adaptive/);
+  assert.match(skill, /starter-humanoid[^\n]*legacy 16×16 template/i);
+  assert.doesNotMatch(skill, /--face-guard|template-only|never hand-written/i);
   for (const command of [
-    'pxs-gen init --template starter-humanoid <dir>',
-    'pxs-gen validate --strict --workspace <dir>',
+    'pxs-gen init <dir> --template pro-vanguard-<48|72|128|256>',
+    'pxs-gen import-png --workspace <dir> --part <part-id> --file <concept.png> --mode concept --target-size <48|72|128|256> --color-mode adaptive',
+    'pxs-gen bake-character --spec <rig.spec.json> --out <dir>',
+    'pxs-gen compose-motion --workspace <dir> --spec <motion.json>',
+    'pxs-gen validate --workspace <dir> --strict --craft',
     'pxs-gen simulate --workspace <dir> --ticks 300 --seed 42 --strict',
+    'pxs-gen audit-craft --workspace <dir> --strict --json',
     'pxs-gen render-preview --mode part_aligned --part <id> --scale 8',
     'pxs-gen render-preview --mode inspect',
-    'pxs-gen checkpoint --name aligned',
-    'pxs-gen build --out <dir>/dist',
+    'pxs-gen checkpoint --name aligned --workspace <dir>',
+    'pxs-gen build --out <dir>/dist --workspace <dir>',
+    'pxs-gen export-aseprite --workspace <dir> --out <file.aseprite> --action <id>',
+    'pxs-gen import-aseprite --workspace <dir> --file <file.aseprite>',
     'node --test test/starter-standalone.test.ts',
-    'pxs-gen preview <dir>',
   ]) assert.ok(skill.includes(command), `SKILL.md missing gate command: ${command}`);
 
   const root = tempDir(t);
