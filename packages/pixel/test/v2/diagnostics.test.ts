@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  ACTION_LIBRARY,
   ACTION_LIB_VERSION,
   BASE_ID,
   HUMANOID_64_BASE,
@@ -232,6 +233,45 @@ test('ANCHOR_DRIFT triggers at >=2px axis drift and allows a 1px difference', ()
   assert.equal(drift[0].details.slot, 'torso');
   assert.deepEqual(drift[0].details.baseAnchor, [6, 7]);
   assert.deepEqual(drift[0].details.anchor, [8, 7]);
+});
+
+test('ANCHOR_DRIFT attributes drift only to frames selecting the drifted pose raster', () => {
+  const input = baseBundle((bundle) => {
+    const baseRaster = structuredClone(HUMANOID_64_BASE.bodyParts.torso.raster.default);
+    bundle.palette.slotRamps.torso = 'cloth';
+    bundle.parts.torso = {
+      id: 'pose-drift-torso',
+      slot: 'torso',
+      raster: {
+        default: { grid: [...baseRaster.grid], anchor: [6, 7] },
+        poses: {
+          thrust: { grid: [...baseRaster.grid], anchor: [8, 7] },
+        },
+      },
+    };
+  });
+  const character = compileV2Character(input);
+
+  const idleDrift = character.diagnostics.filter((entry) =>
+    entry.actionId === 'idle' && entry.code === 'ANCHOR_DRIFT');
+  assert.deepEqual(idleDrift, [], 'unused thrust pose anchor does not taint idle');
+
+  const thrustIndex = ACTION_LIBRARY.attack_bow.frames.findIndex((frame) => frame.pose === 'thrust');
+  assert.ok(thrustIndex >= 0);
+  const bowDrift = character.diagnostics.filter((entry) =>
+    entry.actionId === 'attack_bow' && entry.code === 'ANCHOR_DRIFT');
+  assert.deepEqual(bowDrift.map((entry) => entry.frameIndex), [thrustIndex]);
+  assert.equal(bowDrift[0]!.details.slot, 'torso');
+  assert.deepEqual(bowDrift[0]!.details.anchor, [8, 7]);
+  assert.deepEqual(bowDrift[0]!.details.baseAnchor, [6, 7]);
+
+  const bowFrames = ACTION_LIBRARY.attack_bow.frames;
+  for (const [frameIndex] of bowFrames.entries()) {
+    if (frameIndex === thrustIndex) continue;
+    const found = character.diagnostics.some((entry) =>
+      entry.actionId === 'attack_bow' && entry.code === 'ANCHOR_DRIFT' && entry.frameIndex === frameIndex);
+    assert.equal(found, false, `attack_bow frame ${frameIndex} does not report anchor drift`);
+  }
 });
 
 test('ANCHOR_DRIFT ignores action dx/dy because offsets apply to the composed frame', () => {

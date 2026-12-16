@@ -38,7 +38,24 @@ function character() {
 test('createV2Playback exposes the exact v2 runtime surface and actionIds', () => {
   const playback = createV2Playback(character());
   assert.deepEqual(Object.keys(playback).sort(), ['actionIds', 'play', 'setSpeed', 'step', 'stop']);
-  assert.deepEqual(playback.actionIds, ['idle', 'jump', 'hit', 'ext_spin', 'ext_once']);
+  assert.deepEqual(playback.actionIds, ['idle', 'jump', 'hit', 'ext_once', 'ext_spin']);
+});
+
+test('createV2Playback orders PRESET_ACTION_IDS first then lexicographic extras even for numeric keys', () => {
+  const base = character();
+  const numeric = {
+    ...base,
+    frames: {
+      ...base.frames,
+      '10': { loop: false, frames: makeFrames('10', [100]) },
+      '2': { loop: false, frames: makeFrames('2', [100]) },
+    },
+  };
+  const playback = createV2Playback(numeric);
+  assert.deepEqual(
+    playback.actionIds,
+    ['idle', 'jump', 'hit', '10', '2', 'ext_once', 'ext_spin'],
+  );
 });
 
 test('step samples deterministic frame boundaries for non-looping actions and clamps at the last frame', () => {

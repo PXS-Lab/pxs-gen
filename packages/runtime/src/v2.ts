@@ -1,4 +1,4 @@
-import type { PoseVariant } from '@pxs-gen/protocol';
+import { PRESET_ACTION_IDS, type PoseVariant } from '@pxs-gen/protocol';
 
 export interface V2PlaybackSample {
   actionId: string;
@@ -69,7 +69,12 @@ interface V2Character {
 }
 
 export function createV2Playback(character: V2Character): V2Runtime {
-  const actionIds = Object.freeze(Object.keys(character.frames));
+  const present = Object.keys(character.frames);
+  const presetIds = PRESET_ACTION_IDS.filter((id) => Object.hasOwn(character.frames, id));
+  const extraIds = present
+    .filter((id) => !(PRESET_ACTION_IDS as readonly string[]).includes(id))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const actionIds = Object.freeze([...presetIds, ...extraIds]);
   let speed: 0.25 | 0.5 | 1 | 2 = 1;
   let actionId: string | null = null;
   let elapsedMs = 0;

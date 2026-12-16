@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { compileV2Character } from '@pxs-gen/pixel';
 import type { V2Character, V2Frame } from '@pxs-gen/pixel';
+import { ACTION_LIB_VERSION, BASE_ID, PRESET_ACTION_IDS, type V2Bundle } from '@pxs-gen/protocol';
+import { createV2Playback } from '@pxs-gen/runtime';
 import type { V2PlaybackSample } from '@pxs-gen/runtime';
 import { CharacterController, definePxsCharacter, drawFrame } from '../src/index.ts';
 import type { FrameScheduler, PixelDrawingContext } from '../src/index.ts';
@@ -329,6 +332,65 @@ test('CharacterController clamps and finishes extension loop:false actions throu
     finished: true,
   });
   controller.stop();
+});
+
+test('compiled numeric extension ids keep idle first in playback and controller defaults', () => {
+  const bundle = {
+    schemaVersion: 'pxs-gen/2.0',
+    id: 'numeric-ext',
+    base: BASE_ID,
+    actionLib: ACTION_LIB_VERSION,
+    palette: {
+      ramps: {},
+      slotRamps: {},
+      outline: 'classic_ink',
+      ink: '#000000',
+    },
+    parts: {},
+    equipment: {},
+    actionExtensions: [
+      {
+        schemaVersion: 'pxs-action-ext/2.0',
+        id: '10',
+        name: 'Ten',
+        loop: false,
+        frames: [{ pose: 'default', durationMs: 100 }],
+      },
+      {
+        schemaVersion: 'pxs-action-ext/2.0',
+        id: '2',
+        name: 'Two',
+        loop: true,
+        frames: [{ pose: 'default', durationMs: 120 }],
+      },
+    ],
+  } as unknown as V2Bundle;
+  const compiled = compileV2Character(bundle);
+  const playback = createV2Playback(compiled);
+  assert.deepEqual([...playback.actionIds.slice(0, PRESET_ACTION_IDS.length)], [...PRESET_ACTION_IDS]);
+  assert.deepEqual([...playback.actionIds.slice(PRESET_ACTION_IDS.length)], ['10', '2']);
+  assert.equal(playback.actionIds[0], 'idle');
+
+  const scheduler = new RecordingScheduler();
+  const events: Array<{ sample: V2PlaybackSample; frame: V2Frame | null }> = [];
+  const controller = new CharacterController({
+    character: compiled,
+    scheduler,
+    onFrame: (sample, frame) => events.push({ sample, frame }),
+  });
+  controller.frame(0);
+  assert.equal(events[0]!.sample.actionId, 'idle');
+  assert.equal(events[0]!.sample.frameIndex, 0);
+  assert.equal(events[0]!.frame, compiled.frames.idle.frames[0]);
+
+  controller.setAction('10');
+  controller.frame(100);
+  assert.equal(events[1]!.sample.actionId, '10');
+  assert.equal(events[1]!.sample.frameIndex, 0);
+  controller.setAction('2');
+  controller.frame(200);
+  assert.equal(events[2]!.sample.actionId, '2');
+  assert.equal(events[2]!.sample.frameIndex, 0);
 });
 
 test('CharacterController rejects unknown actions without clearing the active sample', () => {

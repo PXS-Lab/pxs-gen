@@ -193,21 +193,14 @@ function anchorDriftsFor(scene: readonly V2ScenePart[]): V2AnchorDrift[] {
     if (!(BODY_SLOTS as readonly string[]).includes(part.slot) || part.isBase) continue;
     if (seen.has(part.slot)) continue;
     const baseAnchor = HUMANOID_64_BASE.bodyParts[part.slot as BodySlot].raster.default.anchor;
-    const anchors: Array<readonly [number, number]> = [part.part.raster.default.anchor];
-    if (part.part.raster.poses) {
-      for (const raster of Object.values(part.part.raster.poses)) {
-        if (raster) anchors.push(raster.anchor);
-      }
-    }
-    const drifted = anchors.find((anchor) =>
-      Math.abs(anchor[0] - baseAnchor[0]) >= 2 || Math.abs(anchor[1] - baseAnchor[1]) >= 2);
-    if (!drifted) continue;
+    const anchor = part.raster.anchor;
+    if (Math.abs(anchor[0] - baseAnchor[0]) < 2 && Math.abs(anchor[1] - baseAnchor[1]) < 2) continue;
     seen.add(part.slot);
     drifts.push({
       slot: part.slot as BodySlot,
       partId: part.part.id,
       sourcePath: part.sourcePath,
-      anchor: [drifted[0], drifted[1]],
+      anchor: [anchor[0], anchor[1]],
       baseAnchor: [baseAnchor[0], baseAnchor[1]],
     });
   }

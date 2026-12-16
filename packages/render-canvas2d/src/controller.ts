@@ -35,7 +35,9 @@ export class CharacterController {
     this.scheduler = options.scheduler;
     this.onFrame = options.onFrame;
     if (options.speed !== undefined) this.playback.setSpeed(options.speed);
-    const initial = this.playback.actionIds[0];
+    const initial = this.playback.actionIds.includes('idle')
+      ? 'idle'
+      : this.playback.actionIds[0];
     if (initial !== undefined) this.playback.play(initial);
   }
 
