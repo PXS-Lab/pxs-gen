@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml"><img src="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="./docs/protocol-v1.md"><img src="https://img.shields.io/badge/protocol-pxs--gen%2F1.0-0ea5e9.svg" alt="Protocol: pxs-gen/1.0" /></a>
   <a href="./package.json"><img src="https://img.shields.io/badge/TypeScript-ESM-3178c6.svg" alt="TypeScript ESM" /></a>
@@ -97,27 +98,27 @@ definePxsCharacter();
 
 ### 使用 CLI 创建你的第一个角色
 
-在本仓库本地开发时，可通过 `node packages/cli/src/bin.ts` 调用 CLI（全局安装 `@pxs-gen/cli` 后可直接运行 `pxs-gen`）：
+可直接通过 `npx -y @pxs-gen/cli` 运行，或全局安装（`npm install -g @pxs-gen/cli`）后直接调用 `pxs-gen`：
 
 ```bash
 # 1. 基于旗舰原型模板初始化角色工作区
-node packages/cli/src/bin.ts init ./my-hero --template pro-vanguard-128
+npx -y @pxs-gen/cli init ./my-hero --template pro-vanguard-128
 
 # 2. 校验协议结构与像素工艺规范
-node packages/cli/src/bin.ts validate ./my-hero --strict --craft
+npx -y @pxs-gen/cli validate ./my-hero --strict --craft
 
 # 3. 带固定随机种子模拟行为树运行
-node packages/cli/src/bin.ts simulate ./my-hero --ticks 120 --seed 42 --strict
+npx -y @pxs-gen/cli simulate ./my-hero --ticks 120 --seed 42 --strict
 
 # 4. 导出预览拼图或启动本地实时浏览器预览器
-node packages/cli/src/bin.ts render-preview ./my-hero --out ./my-hero-preview.png
-node packages/cli/src/bin.ts preview ./my-hero
+npx -y @pxs-gen/cli render-preview ./my-hero --out ./my-hero-preview.png
+npx -y @pxs-gen/cli preview ./my-hero
 
 # 5. 构建可分发的角色包与运行时产物
-node packages/cli/src/bin.ts build ./my-hero --out ./dist/my-hero
+npx -y @pxs-gen/cli build ./my-hero --out ./dist/my-hero
 ```
 
-`init --template` 支持内置模板：`pro-vanguard-48`、`pro-vanguard-72`、`pro-vanguard-128`、`pro-vanguard-256` 与 `starter-humanoid`。
+若在仓库本地源码中开发，可将 `npx -y @pxs-gen/cli` 替换为 `node packages/cli/src/bin.ts`。`init --template` 支持内置模板：`pro-vanguard-48`、`pro-vanguard-72`、`pro-vanguard-128`、`pro-vanguard-256` 与 `starter-humanoid`。
 
 ---
 
@@ -148,20 +149,20 @@ npx skills update
 
 ### 配置 MCP 服务
 
-`@pxs-gen/mcp` 通过 `stdio` 提供 18 个结构化创作、质检与构建工具。将其加入你的 MCP 客户端配置中：
+`@pxs-gen/mcp` 通过 `stdio` 提供 18 个结构化创作、质检与构建工具。使用 `npx` 即可直接接入 MCP 客户端（无需克隆本地仓库）：
 
 ```json
 {
   "mcpServers": {
     "pxs-gen": {
-      "command": "node",
-      "args": ["/path/to/pxs-gen/packages/mcp/src/bin.ts"]
+      "command": "npx",
+      "args": ["-y", "@pxs-gen/mcp"]
     }
   }
 }
 ```
 
-若作为独立包安装，可将 `"command"` 设为 `"pxs-gen-mcp"` 并留空 `"args"`。
+若全局安装（`npm install -g @pxs-gen/mcp`），可将 `"command"` 设为 `"pxs-gen-mcp"` 并留空 `"args"`；若在本地源码仓库开发，可设 `"command": "node"` 与 `"args": ["/path/to/pxs-gen/packages/mcp/src/bin.ts"]`。
 
 | 类别 | 工具列表 |
 | :--- | :--- |
@@ -270,24 +271,26 @@ flowchart LR
 
 ### 生态包一览
 
-| 包名 | 职责 |
-| :--- | :--- |
-| `pxs-gen` | 聚合导出 `protocol`、`pixel`、`runtime` 与 `render-canvas2d` 的根入口包 |
-| `@pxs-gen/protocol` | 核心 `pxs-gen/1.0` 协议定义与校验器 |
-| `@pxs-gen/pixel` | 语义调色板解析、帧烘焙与编译帧银行 |
-| `@pxs-gen/runtime` | 确定性角色仿真引擎与行为树执行器 |
-| `@pxs-gen/render-canvas2d` | Canvas 2D 控制器与 `<pxs-character>` Web Component |
-| `@pxs-gen/craft` | 像素工艺度量、轮廓检查与自适应概念图量化 |
-| `@pxs-gen/bakery` | 多朝向程序化解剖结构、运动合成与特效烘焙 |
-| `@pxs-gen/workspace` | 有状态角色工作区、局部修补 API 与快照历史管理 |
-| `@pxs-gen/cli` | 命令行创作、校验、预览与构建工具 |
-| `@pxs-gen/mcp` | 暴露 18 个角色创作与质检工具的 MCP 服务 |
-| `@pxs-gen/viewer` | 基于本地 HTTP/WebSocket 的交互式预览与检查界面 |
-| `@pxs-gen/voxel` | MagicaVoxel `.vox` 解析器、导入器与 Three.js 场景渲染器 |
-| `@pxs-gen/render-pixi` | PixiJS v8 角色渲染适配器 |
-| `@pxs-gen/matter` | 面向领域材质与玩法逻辑的可选扩展桥接层 |
+#### 公开发布的 npm 包（6 个）
 
-延伸阅读：[协议规范 v1](./docs/protocol-v1.md)
+| 包名 | 面向群体 | 职责 |
+| :--- | :--- | :--- |
+| `pxs-gen` | 应用与游戏开发者 | 零外部依赖 ESM 核心包，聚合导出 `protocol`、`pixel`、`runtime` 与 `render-canvas2d` |
+| `@pxs-gen/cli` | 创作者与 CI 流程 | 命令行创作工具（`pxs-gen`）、内置原型模板与本地浏览器实时预览器 |
+| `@pxs-gen/mcp` | AI 编码 Agent | 轻量级 `stdio` MCP 服务（`pxs-gen-mcp`），暴露 18 个角色创作与校验工具 |
+| `@pxs-gen/voxel` | Three.js / 体素用户 | MagicaVoxel `.vox` 解析器、导入器与 Three.js 场景渲染适配器（peer: `three`） |
+| `@pxs-gen/render-pixi` | PixiJS 游戏开发者 | PixiJS v8 角色渲染适配器（可选 peer: `pixi.js`） |
+| `@pxs-gen/matter` | 玩法扩展作者 | 面向 `pxs.matter` 的可选校验器与确定性运行时扩展插件 |
+
+#### 仓库内部模块（9 个，保持 Private）
+
+以下模块仅保留在 monorepo 内部维护与单测，构建时直接打包进上述公共发行包中，不单独对外发布：
+
+- **核心层（编译进 `pxs-gen`）**：`@pxs-gen/protocol`、`@pxs-gen/pixel`、`@pxs-gen/runtime`、`@pxs-gen/render-canvas2d`
+- **工具层（编译进 `@pxs-gen/cli` / `@pxs-gen/mcp`）**：`@pxs-gen/craft`、`@pxs-gen/bakery`、`@pxs-gen/workspace`、`@pxs-gen/viewer`（仅 CLI 包含）
+- **测试基准**：`@pxs-gen/voxel-fixture`
+
+延伸阅读：[协议规范 v1](./docs/protocol-v1.md) · [发布与 npm OIDC 指南](./docs/releasing.md)
 
 ---
 
@@ -297,9 +300,11 @@ flowchart LR
 npm install
 npm run typecheck
 npm run build
+npm run build:packages
 npm test
 npm run test:examples
 npm run verify:package
+npm run verify:release-packages
 npm run freeze-report
 ```
 

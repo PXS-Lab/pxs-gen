@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml"><img src="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="./docs/protocol-v1.md"><img src="https://img.shields.io/badge/protocol-pxs--gen%2F1.0-0ea5e9.svg" alt="Protocol: pxs-gen/1.0" /></a>
   <a href="./package.json"><img src="https://img.shields.io/badge/TypeScript-ESM-3178c6.svg" alt="TypeScript ESM" /></a>
@@ -97,27 +98,27 @@ Framework integrations are available in [examples/react/](./examples/react/) and
 
 ### Author Your First Character with the CLI
 
-When working inside a clone of this repository, invoke the workspace CLI with `node packages/cli/src/bin.ts` (or `pxs-gen` if installed globally):
+Run the CLI directly with `npx -y @pxs-gen/cli`, or install it globally (`npm install -g @pxs-gen/cli`) to invoke `pxs-gen`:
 
 ```bash
 # 1. Scaffold a character workspace from a flagship archetype template
-node packages/cli/src/bin.ts init ./my-hero --template pro-vanguard-128
+npx -y @pxs-gen/cli init ./my-hero --template pro-vanguard-128
 
 # 2. Validate schema invariants and pixel craft quality
-node packages/cli/src/bin.ts validate ./my-hero --strict --craft
+npx -y @pxs-gen/cli validate ./my-hero --strict --craft
 
 # 3. Simulate the behavior tree deterministically
-node packages/cli/src/bin.ts simulate ./my-hero --ticks 120 --seed 42 --strict
+npx -y @pxs-gen/cli simulate ./my-hero --ticks 120 --seed 42 --strict
 
 # 4. Render a contact sheet preview or launch the live browser inspector
-node packages/cli/src/bin.ts render-preview ./my-hero --out ./my-hero-preview.png
-node packages/cli/src/bin.ts preview ./my-hero
+npx -y @pxs-gen/cli render-preview ./my-hero --out ./my-hero-preview.png
+npx -y @pxs-gen/cli preview ./my-hero
 
 # 5. Build the distributable character bundle and runtime assets
-node packages/cli/src/bin.ts build ./my-hero --out ./dist/my-hero
+npx -y @pxs-gen/cli build ./my-hero --out ./dist/my-hero
 ```
 
-Available built-in templates for `init --template`: `pro-vanguard-48`, `pro-vanguard-72`, `pro-vanguard-128`, `pro-vanguard-256`, and `starter-humanoid`.
+When developing inside a clone of this repository, substitute `node packages/cli/src/bin.ts` for `npx -y @pxs-gen/cli`. Available built-in templates for `init --template`: `pro-vanguard-48`, `pro-vanguard-72`, `pro-vanguard-128`, `pro-vanguard-256`, and `starter-humanoid`.
 
 ---
 
@@ -148,20 +149,20 @@ Read the full skill workflow in [skills/pxs-character-gen/SKILL.md](./skills/pxs
 
 ### Configure the MCP Server
 
-`@pxs-gen/mcp` exposes 18 structured authoring, inspection, and verification tools over `stdio`. Add it to your MCP client configuration:
+`@pxs-gen/mcp` exposes 18 structured authoring, inspection, and verification tools over `stdio`. Add it to your MCP client configuration using `npx` (no local clone required):
 
 ```json
 {
   "mcpServers": {
     "pxs-gen": {
-      "command": "node",
-      "args": ["/path/to/pxs-gen/packages/mcp/src/bin.ts"]
+      "command": "npx",
+      "args": ["-y", "@pxs-gen/mcp"]
     }
   }
 }
 ```
 
-When installed as a standalone package, set `"command": "pxs-gen-mcp"` with empty `"args"`.
+If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-mcp"` with `"args": []`; inside a local repo checkout, use `"command": "node"` with `"args": ["/path/to/pxs-gen/packages/mcp/src/bin.ts"]`.
 
 | Category | Tools |
 | :--- | :--- |
@@ -270,24 +271,26 @@ flowchart LR
 
 ### Package Ecosystem
 
-| Package | Role |
-| :--- | :--- |
-| `pxs-gen` | Root umbrella package exporting protocol, pixel, runtime, and Canvas 2D subpaths |
-| `@pxs-gen/protocol` | Core `pxs-gen/1.0` schema definitions and validation |
-| `@pxs-gen/pixel` | Semantic palette resolution, baking, and compiled frame banks |
-| `@pxs-gen/runtime` | Deterministic character simulation and behavior-tree engine |
-| `@pxs-gen/render-canvas2d` | Canvas 2D controller and `<pxs-character>` Web Component |
-| `@pxs-gen/craft` | Pixel quality metrics, outline checks, and adaptive concept quantization |
-| `@pxs-gen/bakery` | Procedural multi-direction anatomy, motion composition, and VFX baking |
-| `@pxs-gen/workspace` | Stateful character workspace, patch API, and snapshot history |
-| `@pxs-gen/cli` | Command-line authoring, validation, preview, and build tool |
-| `@pxs-gen/mcp` | Model Context Protocol server exposing 18 character authoring tools |
-| `@pxs-gen/viewer` | Interactive local HTTP/WebSocket preview and inspection UI |
-| `@pxs-gen/voxel` | MagicaVoxel `.vox` parser, importer, and Three.js scene renderer |
-| `@pxs-gen/render-pixi` | PixiJS v8 character renderer adapter |
-| `@pxs-gen/matter` | Optional extension bridge for domain materials and gameplay hooks |
+#### Published npm Packages (6)
 
-Further reading: [Protocol Specification v1](./docs/protocol-v1.md)
+| Package | Target Audience | Role |
+| :--- | :--- | :--- |
+| `pxs-gen` | App & game developers | Zero-dependency ESM package exporting `protocol`, `pixel`, `runtime`, and `render-canvas2d` |
+| `@pxs-gen/cli` | Creators & CI workflows | Command-line studio (`pxs-gen`), bundled archetype templates, and live browser previewer |
+| `@pxs-gen/mcp` | AI coding agents | Lightweight `stdio` MCP server (`pxs-gen-mcp`) exposing 18 character authoring & audit tools |
+| `@pxs-gen/voxel` | Three.js / voxel users | MagicaVoxel `.vox` parser, importer, and Three.js scene renderer (`three` peer dep) |
+| `@pxs-gen/render-pixi` | PixiJS games | PixiJS v8 character renderer adapter (`pixi.js` optional peer dep) |
+| `@pxs-gen/matter` | Gameplay extension authors | Optional `pxs.matter` validator and deterministic runtime plugin |
+
+#### Internal Workspace Modules (9, Private)
+
+These modules remain private inside the monorepo and are bundled directly into the published packages above:
+
+- **Core (`pxs-gen`)**: `@pxs-gen/protocol`, `@pxs-gen/pixel`, `@pxs-gen/runtime`, `@pxs-gen/render-canvas2d`
+- **Tooling (`@pxs-gen/cli`, `@pxs-gen/mcp`)**: `@pxs-gen/craft`, `@pxs-gen/bakery`, `@pxs-gen/workspace`, `@pxs-gen/viewer` (CLI only)
+- **Fixtures**: `@pxs-gen/voxel-fixture`
+
+Further reading: [Protocol Specification v1](./docs/protocol-v1.md) · [Releasing & npm OIDC Guide](./docs/releasing.md)
 
 ---
 
@@ -297,9 +300,11 @@ Further reading: [Protocol Specification v1](./docs/protocol-v1.md)
 npm install
 npm run typecheck
 npm run build
+npm run build:packages
 npm test
 npm run test:examples
 npm run verify:package
+npm run verify:release-packages
 npm run freeze-report
 ```
 

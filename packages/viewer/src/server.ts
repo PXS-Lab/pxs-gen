@@ -47,7 +47,23 @@ const VENDOR_SUBPATHS: Record<string, true> = {
   'render-canvas2d': true,
 };
 const ASSETS_DIR = fileURLToPath(new URL('../assets/', import.meta.url));
-const DEFAULT_DIST_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../../dist');
+const MONOREPO_DIST_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../../dist');
+
+function resolveDefaultDistDir(): string {
+  if (existsSync(join(MONOREPO_DIST_DIR, 'runtime/src/index.js'))) {
+    return MONOREPO_DIST_DIR;
+  }
+  try {
+    const runtimeEntry = fileURLToPath(import.meta.resolve('pxs-gen/runtime'));
+    const packageDist = resolve(dirname(runtimeEntry), '../..');
+    if (existsSync(join(packageDist, 'runtime/src/index.js'))) {
+      return packageDist;
+    }
+  } catch {
+    // Fall through to MONOREPO_DIST_DIR so callers see VIEWER_DIST_MISSING.
+  }
+  return MONOREPO_DIST_DIR;
+}
 
 function viewerError(code: string, message: string): Error & { code: string } {
   return Object.assign(new Error(message), { code });
@@ -135,7 +151,7 @@ function requestHeaders(request: IncomingMessage): Record<string, string | undef
 }
 
 export async function createViewerServer(options: ViewerOptions): Promise<ViewerServer> {
-  const distDir = resolve(options.distDir ?? DEFAULT_DIST_DIR);
+  const distDir = resolve(options.distDir ?? resolveDefaultDistDir());
   if (!existsSync(join(distDir, 'runtime/src/index.js'))) {
     throw viewerError('VIEWER_DIST_MISSING', `viewer build is missing ${join(distDir, 'runtime/src/index.js')}`);
   }

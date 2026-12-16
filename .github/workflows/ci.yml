@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Build, test, and verify packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck workspace
+        run: npm run typecheck
+
+      - name: Build core and companion packages
+        run: |
+          npm run build
+          npm run build:packages
+
+      - name: Run unit tests
+        run: |
+          node --input-type=module -e '
+            import { globSync } from "node:fs";
+            import { spawnSync } from "node:child_process";
+            const files = [...globSync("test/*.test.ts"), ...globSync("packages/*/test/*.test.ts")]
+              .filter((f) => f !== "packages/bakery/test/timing.test.ts")
+              .sort();
+            const res = spawnSync(process.execPath, ["--test", "--test-concurrency=2", ...files], { stdio: "inherit" });
+            process.exit(res.status ?? 1);
+          '
+
+      - name: Run isolated bakery timing test
+        run: node --test packages/bakery/test/timing.test.ts
+
+      - name: Verify skill and character examples
+        run: node --test scripts/verify-skill-showcase.test.ts
+
+      - name: Verify core external consumer tarball
+        run: npm run verify:package
+
+      - name: Verify all 6 release package tarballs
+        run: npm run verify:release-packages
+
+      - name: Test framework examples (React and Vue)
+        run: |
+          npm --prefix examples/react ci
+          npm --prefix examples/vue ci
+          npm run test:examples
+
+      - name: Verify voxel freeze report
+        run: npm run freeze-report
