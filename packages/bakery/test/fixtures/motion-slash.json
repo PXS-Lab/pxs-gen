@@ -1,0 +1,23 @@
+{
+  "schema": "pxs-gen/motion-spec/1",
+  "actionId": "slash",
+  "clipId": "slash-motion",
+  "arc": "anticipate_strike_follow",
+  "frameCount": 5,
+  "frameMs": 96,
+  "primarySocket": "torso",
+  "secondary": [
+    { "socket": "cape", "lagFrames": 1, "sag": [0, 0] },
+    { "socket": "hair", "lagFrames": 2, "sag": [0, 1] }
+  ],
+  "vfx": {
+    "partId": "vfx_slash",
+    "socket": "vfx",
+    "strikeFrames": [2, 3],
+    "variants": ["f0", "f1"]
+  },
+  "events": [
+    { "id": "hitstop-slash", "atFrame": 2, "kind": "hitstop", "durationMs": 60, "scale": 0 },
+    { "id": "shake-slash", "atFrame": 2, "kind": "camera_shake", "durationMs": 160, "amplitude": 0.25, "frequencyHz": 30 }
+  ]
+}
