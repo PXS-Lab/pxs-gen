@@ -20,7 +20,7 @@ import {
   slashArc,
   type MotionSpec,
 } from '../src/index.ts';
-import { buildVfxPart, slashArc as vfxSlashArc, vfxFrameTransform } from '../src/vfx.ts';
+import { buildVfxPart, vfxFrameTransform } from '../src/vfx.ts';
 
 const attackFixture = JSON.parse(
   readFileSync(new URL('./fixtures/motion-attack.json', import.meta.url), 'utf8'),
@@ -171,7 +171,6 @@ function btRun(bundle: CharacterBundle, tree: BehaviorTreeSpec) {
 }
 
 test('vfx.ts builds vfx-slot slashArc parts with tag visibility and strike-only pose frames', () => {
-  assert.deepEqual(vfxSlashArc, slashArc);
   for (const { tier } of TIERS) {
     const slashPart = buildVfxPart(tier, 'vfx_slash', ['f0', 'f1'], 'slash');
     assert.equal(slashPart.id, 'vfx_slash');
@@ -497,4 +496,95 @@ test('BehaviorTreeRunner drains one ordered hitstop/shake pair per action occurr
   assert.equal(first.eventHash, second.eventHash);
   assert.equal(first.traceHash, second.traceHash);
   assert.equal(canonicalHash(authored), canonicalHash(authoredCustom(second.events)));
+});
+
+test('patch_compose_motion surfaces TIME_OFFSET_CHANGED when composed durations move events and volumes', async (t) => {
+  const files = await loadTemplate(72);
+  const baseBundle = templateBundle('pro-vanguard-72', files);
+  const workspace = await workspaceFromBundle(t, baseBundle);
+  const initial = workspace.readBundle();
+  const baseClip = initial.clips[initial.actions.attack.clipId];
+  assert.ok(baseClip);
+  assert.deepEqual(baseClip.frames.map((frame) => frame.durationMs), [80, 80, 80, 80, 80]);
+  const patch = composeProceduralMotion(attackFixture, rigOf(initial));
+  assert.equal(patch.clip.frames.length, 4);
+  assert.deepEqual(patch.clip.frames.map((frame) => frame.durationMs), [100, 100, 100, 100]);
+
+  const applied = await workspace.patchComposeMotion('attack', patch);
+  assert.equal(applied.revision, 2);
+  const warnings = applied.warnings as Array<{
+    code: string; actionId: string; clipId: string; target: string; id: string; frameIndex: number; atMs: number; deltaMs: number;
+  }>;
+  assert.deepEqual(warnings, [
+    { code: 'TIME_OFFSET_CHANGED', actionId: 'attack', clipId: 'attack-motion', target: 'event', id: 'hitstop-attack', frameIndex: 2, atMs: 200, deltaMs: 40 },
+    { code: 'TIME_OFFSET_CHANGED', actionId: 'attack', clipId: 'attack-motion', target: 'event', id: 'shake-attack', frameIndex: 2, atMs: 200, deltaMs: 40 },
+    // attack-hitbox stays authored at 80..230ms while frame 1 now starts at 100ms (+20) and frame 2 at 200ms (+40).
+    { code: 'TIME_OFFSET_CHANGED', actionId: 'attack', clipId: 'attack-motion', target: 'volume', id: 'attack-hitbox', frameIndex: 1, atMs: 80, deltaMs: 20 },
+    { code: 'TIME_OFFSET_CHANGED', actionId: 'attack', clipId: 'attack-motion', target: 'volume', id: 'attack-hitbox', frameIndex: 2, atMs: 230, deltaMs: 40 },
+  ]);
+  const bundle = workspace.readBundle();
+  assert.deepEqual(bundle.clips['attack-motion']?.frames.map((frame) => frame.durationMs), [100, 100, 100, 100]);
+  assert.deepEqual(bundle.actions.attack.volumes, initial.actions.attack.volumes, 'volume times are not rewritten by compose');
+  assert.deepEqual(bundle.actions.attack.events?.map((event) => event.atMs), [200, 200]);
+});
+
+test('re-compose drops stale motion state and compose refuses foreign id collisions', async (t) => {
+  const files = await loadTemplate(72);
+  const baseBundle = templateBundle('pro-vanguard-72', files);
+  const workspace = await workspaceFromBundle(t, baseBundle);
+  const initial = workspace.readBundle();
+  const rig = rigOf(initial);
+
+  const foreignClipPatch = composeProceduralMotion({ ...slashFixture, clipId: 'idle' }, rig);
+  await assert.rejects(
+    () => workspace.patchComposeMotion('slash', foreignClipPatch),
+    (error: unknown) => error instanceof Error && 'code' in error && error.code === 'PATCH_SHAPE',
+  );
+  assert.equal(workspace.revision, 1);
+  assert.deepEqual(workspace.readBundle(), initial, 'a refused clip collision leaves the workspace unchanged');
+
+  const foreignPartPatch = composeProceduralMotion(
+    { ...slashFixture, vfx: { ...slashFixture.vfx!, partId: 'vfx' } },
+    rig,
+  );
+  await assert.rejects(
+    () => workspace.patchComposeMotion('slash', foreignPartPatch),
+    (error: unknown) => error instanceof Error && 'code' in error && error.code === 'PATCH_SHAPE',
+  );
+  assert.equal(workspace.revision, 1);
+  assert.equal(workspace.readBundle().parts.vfx.name, initial.parts.vfx.name, 'existing template part is untouched');
+
+  const patch = composeProceduralMotion(slashFixture, rig);
+  const first = await workspace.patchComposeMotion('slash', patch);
+  assert.equal(first.revision, 2);
+  const composed = workspace.readBundle();
+  assert.equal(composed.equipment.vfx, 'vfx_slash');
+  assert.equal(composed.clips['slash-motion']?.frames[2]?.sockets.vfx?.pose, 'f0');
+  assert.ok(composed.clips['slash-motion']?.frames[2]?.sockets.cape?.translate);
+
+  const { vfx: _dropped, ...slashWithoutVfx } = slashFixture;
+  const reduced: MotionSpec = { ...slashWithoutVfx, secondary: [], events: [] };
+  const reducedPatch = composeProceduralMotion(reduced, rig);
+  const second = await workspace.patchComposeMotion('slash', reducedPatch);
+  assert.equal(second.revision, 3);
+  const bundle = workspace.readBundle();
+  assert.equal(bundle.parts.vfx_slash, undefined, 'stale generated VFX part is removed');
+  assert.equal(bundle.equipment.vfx, 'vfx', 'equipment falls back to the slot base part');
+  const clip = bundle.clips['slash-motion'];
+  assert.ok(clip);
+  assert.deepEqual(clip.frames[2]?.sockets.vfx, initial.clips.slash?.frames[2]?.sockets.vfx, 'stale composed VFX pose reverts to the base clip pose');
+  assert.equal(clip.frames[2]?.sockets.cape?.translate, undefined, 'stale secondary lag translate is cleared');
+  assert.equal(clip.frames[2]?.sockets.hair?.translate, undefined);
+  assert.ok(clip.frames[2]?.sockets.torso?.translate, 'primary motion remains composed');
+  assert.equal(clip.frames[2]?.sockets.torso?.pose, initial.clips.slash?.frames[2]?.sockets.torso?.pose);
+  assert.notEqual(clip.frames[2]?.sockets.vfx?.pose, 'f0');
+  assert.equal(validateBundle(bundle, 'strict').ok, true, JSON.stringify(validateBundle(bundle, 'strict').issues.slice(0, 4)));
+
+  const third = await workspace.patchComposeMotion('slash', patch);
+  assert.equal(third.revision, 4);
+  const recomposed = workspace.readBundle();
+  assert.equal(recomposed.equipment.vfx, 'vfx_slash', 'owning the generated clip/part allows recompose');
+  assert.equal(recomposed.parts.vfx_slash?.slot, 'vfx');
+  assert.equal(recomposed.clips['slash-motion']?.frames[2]?.sockets.vfx?.pose, 'f0');
+  assert.equal(validateBundle(recomposed, 'strict').ok, true);
 });

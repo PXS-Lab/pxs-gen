@@ -246,7 +246,7 @@ export class CharacterWorkspace {
     return files;
   }
 
-  private operationChanges(operation: WorkspaceOperation, bundle: CharacterBundle): ContentChange[] {
+  private operationChanges(operation: WorkspaceOperation, bundle: CharacterBundle, previous?: CharacterBundle): ContentChange[] {
     switch (operation.kind) {
       case 'upsert_part':
         return [{ path: `parts/${operation.part.id}.json`, content: canonicalStringify(bundle.parts[operation.part.id]) }];
@@ -271,6 +271,9 @@ export class CharacterWorkspace {
         for (const partId of [...partIds].sort()) {
           changes.push({ path: `parts/${partId}.json`, content: canonicalStringify(bundle.parts[partId]) });
         }
+        for (const partId of Object.keys(previous?.parts ?? {}).sort()) {
+          if (!Object.hasOwn(bundle.parts, partId)) changes.push({ path: `parts/${partId}.json`, content: null });
+        }
         return changes;
       }
       case 'set_tree':
@@ -281,10 +284,11 @@ export class CharacterWorkspace {
   async mutate<T>(operation: WorkspaceOperation, options: MutateOptions = {}): Promise<MutationResult<T> | DryRunResult<T>> {
     const currentRevision = this.revision;
     checkExpected(options.expectedRevision, currentRevision);
-    const applied = applyWorkspaceOperation(this.readBundle(), operation, options);
+    const before = this.readBundle();
+    const applied = applyWorkspaceOperation(before, operation, options);
     const validation = validateWorkspaceBundle(applied.bundle, options);
     if (!validation.ok) throw new WorkspaceError('VALIDATION_FAILED', 'workspace mutation failed validation', { issues: validation.issues });
-    const contentChanges = this.operationChanges(operation, applied.bundle);
+    const contentChanges = this.operationChanges(operation, applied.bundle, before);
     const planned = await describeChanges(this.path, contentChanges);
     if (options.dryRun === true) {
       return { dryRun: true, revision: currentRevision, planned, warnings: applied.warnings, result: applied.result as T };

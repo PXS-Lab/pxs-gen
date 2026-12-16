@@ -533,11 +533,23 @@ test('compose-motion applies VFX, pose-preserving clip frames and events with dr
   assert.equal(parseError(unknown.stderr).code, 'PATCH_SHAPE');
   assert.deepEqual(snapshot(root), before);
 
+  const changedSpecPath = join(specDir, 'changed-motion.json');
+  writeJson(changedSpecPath, { ...spec, frameMs: 100 });
   const applied = assertSuccess(runCli(workspaceArgs(root, 'compose-motion', [
-    '--spec', specPath, '--expected-revision', '1',
-  ]))) as { dryRun: false; revision: number; result: { actionId: string; clipId: string; frameCount: number; eventIds: string[]; vfxPartId: string } };
+    '--spec', changedSpecPath, '--expected-revision', '1',
+  ]))) as {
+    dryRun: false;
+    revision: number;
+    warnings: Array<{ code: string; target: string; id: string; atMs: number; deltaMs: number }>;
+    result: { actionId: string; clipId: string; frameCount: number; eventIds: string[]; vfxPartId: string };
+  };
   assert.equal(applied.dryRun, false);
   assert.equal(applied.revision, 2);
+  assert.ok(
+    applied.warnings.some((warning) => warning.code === 'TIME_OFFSET_CHANGED'
+      && warning.target === 'volume' && warning.id === 'slash-hitbox' && warning.atMs === 96 && warning.deltaMs === 4),
+    `slash-hitbox offset warning is surfaced: ${JSON.stringify(applied.warnings)}`,
+  );
   assert.deepEqual(applied.result, {
     actionId: 'slash',
     clipId: 'slash-motion',

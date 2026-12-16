@@ -206,6 +206,11 @@ test('pxs_compose_motion composes slash VFX/events like CLI and refuses invalid 
   await CharacterWorkspace.create(cliRoot, await readTemplate('pro-vanguard-72'));
   const specPath = resolve(REPO_ROOT, 'packages/bakery/test/fixtures/motion-slash.json');
   const spec = JSON.parse(readFileSync(specPath, 'utf8')) as Record<string, unknown>;
+  spec.frameMs = 100;
+  const specDir = mkdtempSync(join(tmpdir(), 'pxs-gen-mcp-motion-spec-'));
+  t.after(() => rmSync(specDir, { recursive: true, force: true }));
+  const changedSpecPath = join(specDir, 'changed-motion.json');
+  writeJson(changedSpecPath, spec);
 
   const dry = await toolResult('pxs_compose_motion', {
     workspace: root, spec, expectedRevision: 1, dryRun: true,
@@ -228,9 +233,16 @@ test('pxs_compose_motion composes slash VFX/events like CLI and refuses invalid 
   assert.equal((await CharacterWorkspace.open(root)).revision, 1);
 
   const mcp = await toolResult('pxs_compose_motion', { workspace: root, spec }) as {
-    revision: number; result: { actionId: string; clipId: string; frameCount: number; eventIds: string[]; vfxPartId: string };
+    revision: number;
+    warnings: Array<{ code: string; target: string; id: string; atMs: number; deltaMs: number }>;
+    result: { actionId: string; clipId: string; frameCount: number; eventIds: string[]; vfxPartId: string };
   };
   assert.equal(mcp.revision, 2);
+  assert.ok(
+    mcp.warnings.some((warning) => warning.code === 'TIME_OFFSET_CHANGED'
+      && warning.target === 'volume' && warning.id === 'slash-hitbox' && warning.atMs === 96 && warning.deltaMs === 4),
+    `MCP surfaces the volume offset warning: ${JSON.stringify(mcp.warnings)}`,
+  );
   assert.deepEqual(mcp.result, {
     actionId: 'slash',
     clipId: 'slash-motion',
@@ -238,7 +250,7 @@ test('pxs_compose_motion composes slash VFX/events like CLI and refuses invalid 
     eventIds: ['hitstop-slash', 'shake-slash'],
     vfxPartId: 'vfx_slash',
   });
-  const cli = cliResult(['compose-motion', '--workspace', cliRoot, '--spec', specPath]);
+  const cli = cliResult(['compose-motion', '--workspace', cliRoot, '--spec', changedSpecPath]);
   assert.deepEqual(mcp, cli);
   const bundle = (await CharacterWorkspace.open(root)).readBundle();
   assert.equal(bundle.equipment.vfx, 'vfx_slash');
