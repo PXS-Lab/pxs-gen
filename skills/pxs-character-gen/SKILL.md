@@ -109,7 +109,7 @@ pxs-gen export-aseprite --workspace <dir> --out <file.aseprite> --action <id> [-
 pxs-gen import-aseprite --workspace <dir> --file <file.aseprite> [--mode append|replace]
 ```
 
-`build` writes `character.source.json` and `character.baked.json`; MCP `pxs_build { workspace, out }`. `export-aseprite` writes one deterministic `.aseprite` clip with layers, tags, palette entries, and event metadata; MCP `pxs_export_aseprite { workspace, out, actionId, facing? }`. `import-aseprite` applies layers/tags/events back into the workspace; MCP `pxs_import_aseprite { workspace, file, mode?, expectedRevision?, dryRun? }`. Emit the host integration with an import map plus `Runtime`, `CharacterController`, and `drawFrame`; `examples/starter-humanoid/` is the runnable host reference and `examples/slice-f/characters/` carries the tier-spanning refreshed examples. In this repository run `node --test test/starter-standalone.test.ts` for the standalone proof; elsewhere keep `pxs-gen preview <dir>` running and confirm its tokenized `/api/state` answers `200`.
+`build` writes `character.source.json` and `character.baked.json`; MCP `pxs_build { workspace, out }`. `export-aseprite` writes one deterministic `.aseprite` clip with layers, tags, palette entries, and event metadata; MCP `pxs_export_aseprite { workspace, out, actionId, facing? }`. `import-aseprite` applies layers/tags/events back into the workspace; MCP `pxs_import_aseprite { workspace, file, mode?, expectedRevision?, dryRun? }`. Emit the host integration with an import map plus `Runtime`, `CharacterController`, and `drawFrame`; `examples/starter-humanoid/` is the runnable host reference and `examples/characters/` carries the tier-spanning character workspaces and compiled bundles. In this repository run `node --test test/starter-standalone.test.ts` for the standalone proof; elsewhere keep `pxs-gen preview <dir>` running and confirm its tokenized `/api/state` answers `200`.
 
 ## Decision Rules
 
@@ -117,7 +117,7 @@ Use the six pillars and 60-30-10 in Step 1, pick `48`/`72`/`128`/`256` natively 
 
 ## Evidence
 
-Retain each gate command's exit code and the JSON, manifest, PNG, checkpoint, `.aseprite` hash, or build output that satisfies its completion condition. Example workspaces live under `examples/slice-f/characters/` and their evidence is recorded in `examples/slice-f/showcase-report.json`.
+Retain each gate command's exit code and the JSON, manifest, PNG, checkpoint, `.aseprite` hash, or build output that satisfies its completion condition. Example workspaces and compiled bundles live under `examples/characters/`.
 
 ## References
 

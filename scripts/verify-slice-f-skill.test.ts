@@ -1,23 +1,23 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-import { loadBlindRatingFrom, loadRegistries, normalizedReportDigest, parseBlindRatingText, validateSkillDocument } from './verify-slice-f-skill.ts';
+import { loadRegistries, validateSkillDocument } from './verify-slice-f-skill.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');
 const SKILL_PATH = join(REPO_ROOT, 'skills/pxs-character-gen/SKILL.md');
-const REPORT_PATH = join(REPO_ROOT, 'examples/slice-f/showcase-report.json');
-const TRACKED_BLIND_RATING_PATH = join(REPO_ROOT, 'examples/slice-f/blind-rating.md');
-const EXAMPLES = ['ember-knight-48', 'ember-knight-128', 'moss-ranger-72', 'lantern-warden-256'];
-const EXAMPLE_TIERS: Record<string, number> = {
-  'ember-knight-48': 48,
-  'ember-knight-128': 128,
-  'moss-ranger-72': 72,
-  'lantern-warden-256': 256,
-};
+const EXAMPLES_ROOT = join(REPO_ROOT, 'examples/characters');
+const EXAMPLES = ['ember-knight-48', 'moss-ranger-72', 'astral-mage-128', 'lantern-warden-256'] as const;
+
+function sha256(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
 
 function listFiles(root: string, relative = ''): string[] {
   const out: string[] = [];
@@ -28,6 +28,16 @@ function listFiles(root: string, relative = ''): string[] {
     else if (entry.isFile()) out.push(path);
   }
   return out.sort();
+}
+
+function runCli<T>(args: readonly string[]): T {
+  const child = spawnSync(process.execPath, [CLI_BIN, ...args], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  assert.equal(child.status, 0, child.stderr || child.stdout);
+  return JSON.parse(child.stdout) as T;
 }
 
 test('SKILL.md documents only existing CLI commands/flags and MCP tools and removes retired wording', () => {
@@ -64,71 +74,17 @@ test('skill validator rejects retired wording, unknown commands, unknown flags a
   }
 });
 
-test('showcase report and MIT manifests match example files and carry no fabricated rating', () => {
-  assert.ok(existsSync(REPORT_PATH), 'showcase-report.json exists');
-  const report = JSON.parse(readFileSync(REPORT_PATH, 'utf8')) as {
-    schema: string;
-    skill: { sha256: string };
-    examples: Array<{
-      id: string; tier: number; timingMs: number; blindMean: number | null;
-      files: Record<string, string>; license: { manifestSha256: string };
-      bake: { timingMs: number; under5000ms: boolean } | null;
-    }>;
-    blindRating: {
-      source: string; status: string; rater: string | null; date: string | null;
-      overallMean: number | null; gate: string;
-      sheets: Array<{ sheet: string; tier: string; mean: number; notes: string }>;
-      scores?: unknown;
-    };
-  };
-  assert.equal(report.schema, 'pxs-gen/showcase-report/1');
-  assert.equal(report.skill.sha256, createHash('sha256').update(readFileSync(SKILL_PATH)).digest('hex'));
-  assert.deepEqual(report.examples.map(({ id }) => id).sort(), [...EXAMPLES].sort());
-  assert.ok(existsSync(TRACKED_BLIND_RATING_PATH), 'tracked blind-rating source exists');
-  const trackedBlind = parseBlindRatingText(readFileSync(TRACKED_BLIND_RATING_PATH, 'utf8'));
-  assert.ok(trackedBlind, 'tracked blind-rating source parses as rated');
-  assert.equal(trackedBlind.status, 'rated');
-  assert.equal(trackedBlind.overallMean, 4.51);
-  assert.equal(trackedBlind.gate, 'pass');
-  assert.equal(trackedBlind.sheets.length, 7);
-  const trackedMeans = Object.fromEntries(trackedBlind.sheets.map((entry) => [entry.sheet, entry.mean]));
-  assert.equal(trackedMeans['slice-f-lantern-warden-256.png'], 4.6);
-  assert.equal(loadBlindRatingFrom(null).status, 'pending-independent-verifier');
-  assert.equal(loadBlindRatingFrom('not a blind rating').status, 'pending-independent-verifier');
-  assert.equal(loadBlindRatingFrom(readFileSync(TRACKED_BLIND_RATING_PATH, 'utf8')).overallMean, 4.51);
-  assert.equal(report.blindRating.source, 'checkpoint2/blind-rating.md');
-  assert.equal(report.blindRating.status, trackedBlind.status);
-  assert.equal(report.blindRating.rater, trackedBlind.rater);
-  assert.equal(report.blindRating.date, trackedBlind.date);
-  assert.equal(report.blindRating.overallMean, trackedBlind.overallMean);
-  assert.equal(report.blindRating.gate, trackedBlind.gate);
-  assert.deepEqual(report.blindRating.sheets, trackedBlind.sheets);
-  assert.equal('scores' in report.blindRating, false);
-  const expectedBlindMean: Record<string, number> = {
-    'ember-knight-48': trackedMeans['slice-f-ember-knight-48.png'],
-    'ember-knight-128': trackedMeans['slice-f-ember-knight-128.png'],
-    'moss-ranger-72': trackedMeans['slice-f-moss-ranger-72.png'],
-    'lantern-warden-256': trackedMeans['slice-f-lantern-warden-256.png'],
-  };
+test('showcase character workspaces carry matching MIT manifests, valid bundles, and deterministic build output', () => {
+  for (const id of EXAMPLES) {
+    const exampleDir = join(EXAMPLES_ROOT, id);
+    assert.ok(existsSync(join(exampleDir, 'character.json')), `${id}/character.json exists`);
+    assert.ok(existsSync(join(exampleDir, 'bt.json')), `${id}/bt.json exists`);
+    assert.ok(existsSync(join(exampleDir, 'parts/body.json')), `${id}/parts/body.json exists`);
+    assert.ok(existsSync(join(exampleDir, 'parts/emblem.json')), `${id}/parts/emblem.json exists`);
+    const committedBundlePath = join(exampleDir, 'dist/character.source.json');
+    assert.ok(existsSync(committedBundlePath), `${id}/dist/character.source.json exists`);
 
-  for (const example of report.examples) {
-    const root = join(REPO_ROOT, 'examples/slice-f/characters', example.id);
-    assert.equal(example.tier, EXAMPLE_TIERS[example.id]);
-    assert.equal(typeof example.timingMs, 'number');
-    assert.ok(Number.isFinite(example.timingMs) && example.timingMs > 0, `${example.id} timingMs ${String(example.timingMs)}`);
-    assert.equal(example.blindMean, expectedBlindMean[example.id]);
-    if (example.bake !== null) {
-      assert.ok(example.timingMs < 5000, `${example.id} bake timingMs ${String(example.timingMs)}`);
-      assert.equal(typeof example.bake.timingMs, 'number');
-      assert.equal(example.timingMs, example.bake.timingMs);
-      assert.equal(example.bake.under5000ms, true);
-    }
-    const actualFiles = listFiles(root);
-    assert.deepEqual(Object.keys(example.files).sort(), actualFiles);
-    for (const [relative, hash] of Object.entries(example.files)) {
-      assert.equal(createHash('sha256').update(readFileSync(join(root, relative))).digest('hex'), hash, `${example.id}/${relative}`);
-    }
-    const manifest = JSON.parse(readFileSync(join(root, 'LICENSE-MANIFEST.json'), 'utf8')) as {
+    const manifest = JSON.parse(readFileSync(join(exampleDir, 'LICENSE-MANIFEST.json'), 'utf8')) as {
       schema: string;
       packId: string;
       license: string;
@@ -136,26 +92,46 @@ test('showcase report and MIT manifests match example files and carry no fabrica
       files: Array<{ path: string; source: string; license: string; sha256: string }>;
     };
     assert.equal(manifest.schema, 'pxs-gen/license-manifest/1');
-    assert.equal(manifest.packId, example.id);
+    assert.equal(manifest.packId, id);
     assert.equal(manifest.license, 'MIT');
     assert.equal(manifest.provenance, 'fresh');
-    assert.equal(createHash('sha256').update(readFileSync(join(root, 'LICENSE-MANIFEST.json'))).digest('hex'), example.license.manifestSha256);
-    assert.deepEqual(manifest.files.map(({ path }) => path).sort(), actualFiles.filter((path) => path !== 'LICENSE-MANIFEST.json'));
+    const actualFiles = listFiles(exampleDir).filter((path) => path !== 'LICENSE-MANIFEST.json');
+    assert.deepEqual(manifest.files.map(({ path }) => path).sort(), actualFiles, `${id} manifest file list matches disk`);
     for (const entry of manifest.files) {
       assert.equal(entry.source, 'fresh');
       assert.equal(entry.license, 'MIT');
-      assert.equal(createHash('sha256').update(readFileSync(join(root, entry.path))).digest('hex'), entry.sha256, `${example.id}/${entry.path}`);
+      assert.equal(sha256(readFileSync(join(exampleDir, entry.path))), entry.sha256, `${id}/${entry.path} sha256 matches`);
+    }
+
+    const tempRoot = mkdtempSync(join(tmpdir(), `pxs-example-check-${id}-`));
+    try {
+      const workspaceCopy = join(tempRoot, 'workspace');
+      cpSync(exampleDir, workspaceCopy, {
+        recursive: true,
+        filter: (src) => !src.split('/').includes('.pxs-gen'),
+      });
+      const validated = runCli<{ ok: boolean; craft?: { passed: boolean } }>([
+        'validate', '--workspace', workspaceCopy, '--strict', '--craft',
+      ]);
+      assert.equal(validated.ok, true, `${id} strict validate ok`);
+      assert.equal(validated.craft?.passed, true, `${id} craft audit passed`);
+
+      const simulated = runCli<{ tickCount: number; stats: { rejectedIntents: number; duplicateTriggers: number } }>([
+        'simulate', '--workspace', workspaceCopy, '--ticks', '60', '--seed', '42', '--strict',
+      ]);
+      assert.equal(simulated.tickCount, 60);
+      assert.equal(simulated.stats.rejectedIntents, 0);
+      assert.equal(simulated.stats.duplicateTriggers, 0);
+
+      const buildOut = join(tempRoot, 'build-out');
+      runCli(['build', '--workspace', workspaceCopy, '--out', buildOut]);
+      assert.equal(
+        sha256(readFileSync(join(buildOut, 'character.source.json'))),
+        sha256(readFileSync(committedBundlePath)),
+        `${id}/dist/character.source.json matches build output byte-for-byte`,
+      );
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
     }
   }
-
-  const baseline = normalizedReportDigest(report);
-  const retimed = structuredClone(report);
-  for (const example of retimed.examples) {
-    example.timingMs += 123.45;
-    if (example.bake !== null) example.bake.timingMs += 67.89;
-  }
-  assert.equal(normalizedReportDigest(retimed), baseline, 'normalized digest ignores wall-clock timing fields');
-  const mutated = structuredClone(report);
-  mutated.examples[0].files = { ...mutated.examples[0].files, mutated: '0'.repeat(64) };
-  assert.notEqual(normalizedReportDigest(mutated), baseline, 'normalized digest still covers deterministic file hashes');
 });

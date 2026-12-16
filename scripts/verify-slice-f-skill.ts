@@ -18,9 +18,9 @@ import { TOOLS } from '../packages/mcp/src/tools.ts';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');
 const SKILL_PATH = join(REPO_ROOT, 'skills/pxs-character-gen/SKILL.md');
-const REPORT_PATH = join(REPO_ROOT, 'examples/slice-f/showcase-report.json');
-const TRACKED_BLIND_RATING_PATH = join(REPO_ROOT, 'examples/slice-f/blind-rating.md');
-const EXAMPLES_ROOT = join(REPO_ROOT, 'examples/slice-f/characters');
+const REPORT_PATH = join(REPO_ROOT, '.mstar/projects/_default/research/aesthetic-poc/checkpoint2/showcase-report.json');
+const TRACKED_BLIND_RATING_PATH = join(REPO_ROOT, '.mstar/projects/_default/research/aesthetic-poc/checkpoint2/blind-rating.md');
+const EXAMPLES_ROOT = join(REPO_ROOT, 'examples/characters');
 
 interface ExampleSpec {
   readonly id: string;
@@ -30,9 +30,9 @@ interface ExampleSpec {
 }
 
 const EXAMPLES: readonly ExampleSpec[] = [
-  { id: 'ember-knight-48', tier: 48, sourceKind: 'template', sourceName: 'pro-vanguard-48' },
-  { id: 'ember-knight-128', tier: 128, sourceKind: 'template', sourceName: 'pro-vanguard-128' },
+  { id: 'ember-knight-48', tier: 48, sourceKind: 'concept', sourceName: 'concept-ember-knight-1024.png' },
   { id: 'moss-ranger-72', tier: 72, sourceKind: 'concept', sourceName: 'concept-moss-ranger-1024.png' },
+  { id: 'astral-mage-128', tier: 128, sourceKind: 'concept', sourceName: 'concept-astral-mage-1024.png' },
   { id: 'lantern-warden-256', tier: 256, sourceKind: 'concept', sourceName: 'concept-gemini-1024.png' },
 ];
 
@@ -634,7 +634,7 @@ export async function main(): Promise<void> {
   writeFileSync(REPORT_PATH, reportText);
   process.stdout.write(`${canonicalStringify({
     ok: true,
-    report: 'examples/slice-f/showcase-report.json',
+    report: '.mstar/projects/_default/research/aesthetic-poc/checkpoint2/showcase-report.json',
     reportSha256: sha256(reportText),
     normalizedReportSha256: normalizedReportDigest(report),
     skillSha256: report.skill.sha256,

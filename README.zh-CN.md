@@ -37,7 +37,7 @@
   <img src="./docs/assets/showcase-tiers.png" alt="48x48、72x72、128x128 与 256x256 多分辨率角色总览" width="100%" />
 </p>
 
-| Ember Knight (`48×48`) | Moss Ranger (`72×72`) | Astral Mage (`128×128`) | Lantern Warden (`256×256`) |
+| [Ember Knight (`48×48`)](./examples/characters/ember-knight-48/) | [Moss Ranger (`72×72`)](./examples/characters/moss-ranger-72/) | [Astral Mage (`128×128`)](./examples/characters/astral-mage-128/) | [Lantern Warden (`256×256`)](./examples/characters/lantern-warden-256/) |
 | :---: | :---: | :---: | :---: |
 | <img src="./docs/assets/showcase-ember-knight-48.png" alt="Ember Knight 48x48" width="180" /> | <img src="./docs/assets/showcase-moss-ranger-72.png" alt="Moss Ranger 72x72" width="180" /> | <img src="./docs/assets/showcase-astral-mage-128.png" alt="Astral Mage 128x128" width="180" /> | <img src="./docs/assets/showcase-lantern-warden-256.png" alt="Lantern Warden 256x256" width="180" /> |
 
@@ -93,7 +93,7 @@ controller.start();
 definePxsCharacter();
 ```
 
-如需在前端框架中使用，可参考 [examples/react/](./examples/react/) 与 [examples/vue/](./examples/vue/)，基础角色包示例见 [examples/starter-humanoid/](./examples/starter-humanoid/)。
+如需在前端框架中使用，可参考 [examples/react/](./examples/react/) 与 [examples/vue/](./examples/vue/)；完整展示角色的工作区与预构建 JSON 产物（`dist/character.source.json`）位于 [examples/characters/](./examples/characters/)，基础运行示例见 [examples/starter-humanoid/](./examples/starter-humanoid/)。
 
 ### 使用 CLI 创建你的第一个角色
 

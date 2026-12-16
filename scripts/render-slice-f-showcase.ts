@@ -16,7 +16,7 @@ import { compileConceptResult } from './aesthetic-poc/poc-b-concept-import.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');
-const EXAMPLES_ROOT = join(REPO_ROOT, 'examples/slice-f/characters');
+const EXAMPLES_ROOT = join(REPO_ROOT, 'examples/characters');
 const TIERS = [48, 72, 128, 256] as const;
 
 type Tier = (typeof TIERS)[number];
@@ -30,14 +30,14 @@ interface RgbaImage {
 const EXAMPLES: ReadonlyArray<{ id: string; tier: Tier }> = [
   { id: 'ember-knight-48', tier: 48 },
   { id: 'moss-ranger-72', tier: 72 },
-  { id: 'ember-knight-128', tier: 128 },
+  { id: 'astral-mage-128', tier: 128 },
   { id: 'lantern-warden-256', tier: 256 },
 ];
 
 const PORTRAIT_SCALES: Readonly<Record<string, number>> = {
   'ember-knight-48': 10,
-  'ember-knight-128': 4,
   'moss-ranger-72': 7,
+  'astral-mage-128': 4,
   'lantern-warden-256': 2,
 };
 
@@ -266,7 +266,7 @@ function renderConceptImportTiers(): { canvas: RgbaImage; evidence: Array<Record
 }
 
 function renderBakerySheet(outPath: string): { width: number; height: number; speckleMax: number; timingMs: number } {
-  const specPath = join(EXAMPLES_ROOT, 'ember-knight-128/rig.spec.json');
+  const specPath = join(REPO_ROOT, 'fixtures/templates/pro-vanguard-128/rig.spec.json');
   const raw = JSON.parse(readFileSync(specPath, 'utf8')) as BakeRigSpec;
   const spec = validateBakeSpec({ ...raw, tier: 128, facing: '8dir', actions: ['idle', 'attack', 'slash'] });
   const baked = bakeCharacter(spec);
