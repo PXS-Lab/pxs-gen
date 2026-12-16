@@ -6,17 +6,14 @@ import type {
   ClipSpec,
   PartAsset,
   PartVisibilityPredicate,
-  Pxs2DRepresentation,
-  Pxs2DSymbolDef,
-  RGBA,
   SocketChannelTransform,
   Vec3,
 } from '@pxs-gen/protocol';
 
 import { BakeryError, TIER_PROJECTION } from './spec.ts';
-import type { BakeryErrorCode } from './spec.ts';
+import { buildVfxPart, MOTION_INPUT_INVALID, vfxFrameTransform } from './vfx.ts';
 
-export const MOTION_INPUT_INVALID = 'MOTION_INPUT_INVALID' as const;
+export { MOTION_INPUT_INVALID, slashArc } from './vfx.ts';
 
 export type MotionArc = 'anticipate_strike_follow' | 'idle_breath' | 'walk_cycle' | 'roll' | 'dash';
 
@@ -106,8 +103,6 @@ interface ValidatedSpec {
   events: ValidatedEvent[];
 }
 
-const VFX_BODY: RGBA = [190, 235, 255, 255];
-const VFX_HIGHLIGHT: RGBA = [255, 255, 255, 255];
 const TIER_PPUS: ReadonlyArray<readonly [CraftTier, number]> = Object.freeze(
   (Object.entries(TIER_PROJECTION) as Array<[string, { readonly pixelsPerUnit: number }]>)
     .map(([tier, projection]) => [Number(tier) as CraftTier, projection.pixelsPerUnit] as const)
@@ -115,7 +110,7 @@ const TIER_PPUS: ReadonlyArray<readonly [CraftTier, number]> = Object.freeze(
 );
 
 function motionInvalid(message: string, details?: unknown): never {
-  throw new BakeryError(MOTION_INPUT_INVALID as BakeryErrorCode, message, details);
+  throw new BakeryError(MOTION_INPUT_INVALID, message, details);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -128,10 +123,6 @@ function isFiniteNumber(value: unknown): value is number {
 
 function isId(value: unknown): value is string {
   return typeof value === 'string' && ID_RE.test(value);
-}
-
-function isCraftTier(value: unknown): value is CraftTier {
-  return value === 48 || value === 72 || value === 128 || value === 256;
 }
 
 function tierForPixelsPerUnit(pixelsPerUnit: number): CraftTier {
@@ -318,81 +309,6 @@ function translateOf(offset: Offset, unit: number, pixelsPerUnit: number, motion
   ];
 }
 
-function slashRadius(tier: CraftTier): number {
-  return Math.round(0.35 * tier);
-}
-
-export function slashArc(
-  tier: CraftTier,
-  variantIndex: number,
-  variantCount: number,
-): { grid: string[]; symbols: Record<string, Pxs2DSymbolDef> } {
-  if (!isCraftTier(tier)) motionInvalid(`tier ${String(tier)} is not a supported craft tier`);
-  if (!Number.isInteger(variantCount) || variantCount < 1) {
-    motionInvalid('variantCount must be a positive integer');
-  }
-  if (!Number.isInteger(variantIndex) || variantIndex < 0 || variantIndex >= variantCount) {
-    motionInvalid('variantIndex must be an integer within [0, variantCount)');
-  }
-  const radius = slashRadius(tier);
-  const side = radius * 2 + 1;
-  const a0 = (variantIndex * (Math.PI / 2)) / variantCount;
-  const a1 = ((variantIndex + 1) * (Math.PI / 2)) / variantCount;
-  const highlight = tier === 128 || tier === 256;
-  const grid: string[] = [];
-  for (let row = 0; row < side; row += 1) {
-    let line = '';
-    for (let col = 0; col < side; col += 1) {
-      const dx = col - radius;
-      const dy = radius - row;
-      if (dx < 0 || dy < 0) {
-        line += '.';
-        continue;
-      }
-      const dist = Math.hypot(dx, dy);
-      if (dist > radius + 1e-9 || dist <= radius - 2 - 1e-9) {
-        line += '.';
-        continue;
-      }
-      const angle = Math.atan2(dy, dx);
-      if (angle < a0 - 1e-9 || angle > a1 + 1e-9) {
-        line += '.';
-        continue;
-      }
-      const leading = highlight && dist * Math.sin(Math.max(0, a1 - angle)) <= 1 + 1e-9;
-      line += leading ? '^' : '=';
-    }
-    grid.push(line);
-  }
-  const symbols: Record<string, Pxs2DSymbolDef> = {
-    '=': { kind: 'color', slot: 'vfx', shade: 2, rgba: [...VFX_BODY] as RGBA },
-  };
-  if (highlight) symbols['^'] = { kind: 'color', slot: 'vfx', shade: 4, rgba: [...VFX_HIGHLIGHT] as RGBA };
-  return { grid, symbols };
-}
-
-function buildVfxPart(spec: ValidatedSpec, tier: CraftTier, tag: string): PartAsset {
-  const vfx = spec.vfx as NonNullable<ValidatedSpec['vfx']>;
-  const radius = slashRadius(tier);
-  const first = slashArc(tier, 0, vfx.variants.length);
-  const variants: NonNullable<Pxs2DRepresentation['variants']> = {};
-  for (const [index, name] of vfx.variants.entries()) {
-    variants[name] = { grid: index === 0 ? first.grid : slashArc(tier, index, vfx.variants.length).grid };
-  }
-  const payload: Pxs2DRepresentation = {
-    anchor: [radius, radius],
-    symbols: first.symbols,
-    grid: first.grid,
-    variants,
-  };
-  return {
-    id: vfx.partId,
-    name: `Procedural slash arc (${vfx.partId})`,
-    slot: 'vfx',
-    visibility: { whenActionTags: [tag] },
-    representations: { 'pxs-2d': payload },
-  };
-}
 
 function buildEvents(spec: ValidatedSpec): ActionEvent[] {
   return spec.events.map((event) => {
@@ -443,10 +359,7 @@ export function composeProceduralMotion(
       sockets[entry.socket] = { translate: translateOf(combined, unit, pixelsPerUnit, motionScale) };
     }
     if (validated.vfx) {
-      const strikeOrder = validated.vfx.strikeFrames.indexOf(frameIndex);
-      sockets[validated.vfx.socket] = strikeOrder >= 0
-        ? { pose: validated.vfx.variants[strikeOrder] as string }
-        : { hidden: true };
+      sockets[validated.vfx.socket] = vfxFrameTransform(frameIndex, validated.vfx.strikeFrames, validated.vfx.variants);
     }
     return { durationMs: validated.frameMs, sockets };
   });
@@ -456,7 +369,7 @@ export function composeProceduralMotion(
   let vfxPart: PartAsset | undefined;
   if (validated.vfx) {
     visibility[validated.vfx.partId] = { whenActionTags: [tag] };
-    vfxPart = buildVfxPart(validated, tier, tag);
+    vfxPart = buildVfxPart(tier, validated.vfx.partId, validated.vfx.variants, tag === 'dash' ? 'dash' : 'slash');
   }
 
   const clip: ClipSpec = {

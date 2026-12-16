@@ -8,7 +8,7 @@ import { canonicalStringify } from '@pxs-gen/protocol';
 import type { DirectionId, PartAsset, RGBA } from '@pxs-gen/protocol';
 import { BtError, RuntimeError } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
-import { BakeryError, bakeCharacter, bakeWorkspaceFiles, validateBakeSpec } from '@pxs-gen/bakery';
+import { BakeryError, bakeCharacter, bakeWorkspaceFiles, composeProceduralMotion, validateBakeSpec, type MotionSpec } from '@pxs-gen/bakery';
 import { CraftError, ImportError, type CraftTier } from '@pxs-gen/craft';
 import { CharacterWorkspace, WorkspaceError, writeBuild } from '@pxs-gen/workspace';
 import type { ClipFrameOp, ConceptImportOptions, FileChange, PreviewOptions, RegionPatch } from '@pxs-gen/workspace';
@@ -48,6 +48,7 @@ const COMMAND_FLAGS: Record<string, { values: string[]; booleans?: string[] }> =
   },
   'audit-craft': { values: [], booleans: ['--strict', '--json'] },
   'bake-character': { values: ['--spec', '--out', '--facing'], booleans: ['--no-craft'] },
+  'compose-motion': { values: ['--spec'] },
   'set-tree': { values: ['--file'] },
   validate: { values: [], booleans: ['--strict', '--craft'] },
   'render-preview': {
@@ -448,6 +449,22 @@ export async function runWorkspaceCommand(command: string, args: readonly string
       const audit = workspace.auditCraft();
       if (!audit.passed) throw new WorkspaceError('CRAFT_GATE_FAILED', 'craft audit failed', { audit });
       return { result: audit, exitCode: 0 };
+    }
+    case 'compose-motion': {
+      const raw = await readJson(required(values, '--spec'), 'motion spec');
+      const bundle = workspace.readBundle();
+      const projection = (bundle.rig.extensions?.['pxs.rig2d'] as {
+        defaultProjection?: { pixelsPerUnit?: number };
+      } | undefined)?.defaultProjection;
+      const pixelsPerUnit = projection?.pixelsPerUnit;
+      const patch = composeProceduralMotion(raw as MotionSpec, {
+        pixelsPerUnit: typeof pixelsPerUnit === 'number' ? pixelsPerUnit : Number.NaN,
+        motionScale: bundle.rig.motionScale,
+      });
+      return {
+        result: await workspace.patchComposeMotion((raw as MotionSpec).actionId, patch, options),
+        exitCode: 0,
+      };
     }
     case 'set-tree':
       return { result: await workspace.setTree(await readJson(required(values, '--file'), 'tree') as BehaviorTreeSpec, options), exitCode: 0 };

@@ -3,14 +3,14 @@ import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 
 import { canonicalStringify } from '@pxs-gen/protocol';
-import type { CharacterBundle, ClipSpec, PartAsset, Pxs2DSymbolDef, RGBA } from '@pxs-gen/protocol';
+import type { ActionEvent, ActionSpec, CharacterBundle, ClipRule, ClipSpec, PartAsset, Pxs2DSymbolDef, RGBA } from '@pxs-gen/protocol';
 import { validateBehaviorTree } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
 import { auditBundleCraft, type BundleCraftAudit, type CraftThresholds, type ImportReport } from '@pxs-gen/craft';
 
 import { renderWorkspacePreview } from './preview.ts';
 import type { PreviewOptions, PreviewResult } from './manifest.ts';
-import { applyWorkspaceOperation, type ConceptImportOptions, type RegionPatch, type TimeOffsetWarning, type WorkspaceOperation, type ClipFrameOp } from './patch.ts';
+import { applyWorkspaceOperation, type ComposeMotionPatch, type ConceptImportOptions, type RegionPatch, type TimeOffsetWarning, type WorkspaceOperation, type ClipFrameOp } from './patch.ts';
 import { commitFiles, describeChanges, pathExists, readRevision, recoverCommit, WorkspaceError, type CommitPhase, type ContentChange, type FileChange, type MutateOptions } from './transaction.ts';
 import { validateWorkspaceBundle, type WorkspaceValidation } from './validate.ts';
 
@@ -254,9 +254,24 @@ export class CharacterWorkspace {
       case 'patch_part_anchor':
       case 'import_png':
         return [{ path: `parts/${operation.partId}.json`, content: canonicalStringify(bundle.parts[operation.partId]) }];
-      case 'patch_clip': {
+      case 'patch_clip':
+      case 'patch_action_events':
+      case 'patch_clip_rules': {
         const { parts: _parts, ...character } = bundle;
         return [{ path: 'character.json', content: canonicalStringify(character) }];
+      }
+      case 'patch_compose_motion': {
+        const { parts: _parts, ...character } = bundle;
+        const changes: ContentChange[] = [{ path: 'character.json', content: canonicalStringify(character) }];
+        const partIds = new Set<string>();
+        if (operation.patch.vfxPart) partIds.add(operation.patch.vfxPart.id);
+        for (const partId of Object.keys(operation.patch.visibility ?? {})) {
+          if (Object.hasOwn(bundle.parts, partId) && operation.patch.vfxPart?.id !== partId) partIds.add(partId);
+        }
+        for (const partId of [...partIds].sort()) {
+          changes.push({ path: `parts/${partId}.json`, content: canonicalStringify(bundle.parts[partId]) });
+        }
+        return changes;
       }
       case 'set_tree':
         return [{ path: 'bt.json', content: canonicalStringify(operation.tree) }];
@@ -304,6 +319,30 @@ export class CharacterWorkspace {
     options: MutateOptions = {},
   ): Promise<MutationResult<ClipSpec> | DryRunResult<ClipSpec>> {
     return this.mutate({ kind: 'patch_clip', clipId, op }, options);
+  }
+
+  patchActionEvents(
+    actionId: string,
+    events: ActionEvent[],
+    options: MutateOptions = {},
+  ): Promise<MutationResult<ActionSpec> | DryRunResult<ActionSpec>> {
+    return this.mutate({ kind: 'patch_action_events', actionId, events }, options);
+  }
+
+  patchClipRules(
+    actionId: string,
+    clipRules: ClipRule[],
+    options: MutateOptions = {},
+  ): Promise<MutationResult<ActionSpec> | DryRunResult<ActionSpec>> {
+    return this.mutate({ kind: 'patch_clip_rules', actionId, clipRules }, options);
+  }
+
+  patchComposeMotion(
+    actionId: string,
+    patch: ComposeMotionPatch,
+    options: MutateOptions = {},
+  ): Promise<MutationResult<{ actionId: string; clipId: string; frameCount: number; eventIds: string[]; vfxPartId?: string }> | DryRunResult<{ actionId: string; clipId: string; frameCount: number; eventIds: string[]; vfxPartId?: string }>> {
+    return this.mutate({ kind: 'patch_compose_motion', actionId, patch }, options);
   }
 
   importPng(

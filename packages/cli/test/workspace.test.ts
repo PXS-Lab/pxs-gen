@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { canonicalStringify } from '@pxs-gen/protocol';
 import type { CharacterBundle, Pxs2DRepresentation } from '@pxs-gen/protocol';
 import type { SimulationResult } from '@pxs-gen/runtime';
-import { CharacterWorkspace, encodePng } from '@pxs-gen/workspace';
+import { CharacterWorkspace, encodePng, readTemplate } from '@pxs-gen/workspace';
 import type { DryRunResult, SpatialManifest } from '@pxs-gen/workspace';
 
 import { SLICE_D_BUNDLE, SLICE_D_TREE } from '../../../fixtures/slice-d-bt.ts';
@@ -497,6 +497,74 @@ test('simulate --workspace uses bt.json and repeats byte-identically', async (t)
   const both = runCli([...args, '--bundle', join(root, 'character.json')]);
   assert.equal(both.status, 1, both.stderr);
   assert.equal(parseError(both.stderr).code, 'USAGE');
+});
+
+test('compose-motion applies VFX, pose-preserving clip frames and events with dry-run and refusals', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'pxs-gen-cli-motion-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  await CharacterWorkspace.create(root, await readTemplate('pro-vanguard-72'));
+  const originalSlashFrames = (await CharacterWorkspace.open(root)).readBundle().clips.slash?.frames ?? [];
+  assert.ok(originalSlashFrames.length > 0);
+  const specDir = mkdtempSync(join(tmpdir(), 'pxs-gen-cli-motion-spec-'));
+  t.after(() => rmSync(specDir, { recursive: true, force: true }));
+  const specPath = resolve(REPO_ROOT, 'packages/bakery/test/fixtures/motion-slash.json');
+  const spec = JSON.parse(readFileSync(specPath, 'utf8')) as Record<string, unknown>;
+  const before = snapshot(root);
+
+  const dry = assertSuccess(runCli(workspaceArgs(root, 'compose-motion', ['--spec', specPath, '--dry-run']))) as DryRunResult<unknown>;
+  assert.equal(dry.dryRun, true);
+  assert.equal(dry.revision, 1);
+  assert.ok(dry.planned.some((change) => change.path === 'character.json'));
+  assert.ok(dry.planned.some((change) => change.path === 'parts/vfx_slash.json'));
+  assert.deepEqual(snapshot(root), before);
+
+  const badSpec = join(specDir, 'bad-motion.json');
+  writeJson(badSpec, { ...spec, frameCount: 0 });
+  const bad = runCli(workspaceArgs(root, 'compose-motion', ['--spec', badSpec]));
+  assert.equal(bad.status, 2, bad.stderr);
+  assert.equal(bad.stdout, '');
+  assert.equal(parseError(bad.stderr).code, 'MOTION_INPUT_INVALID');
+  assert.deepEqual(snapshot(root), before);
+
+  const unknownSpec = join(specDir, 'unknown-motion.json');
+  writeJson(unknownSpec, { ...spec, actionId: 'missing', events: [] });
+  const unknown = runCli(workspaceArgs(root, 'compose-motion', ['--spec', unknownSpec]));
+  assert.equal(unknown.status, 4, unknown.stderr);
+  assert.equal(parseError(unknown.stderr).code, 'PATCH_SHAPE');
+  assert.deepEqual(snapshot(root), before);
+
+  const applied = assertSuccess(runCli(workspaceArgs(root, 'compose-motion', [
+    '--spec', specPath, '--expected-revision', '1',
+  ]))) as { dryRun: false; revision: number; result: { actionId: string; clipId: string; frameCount: number; eventIds: string[]; vfxPartId: string } };
+  assert.equal(applied.dryRun, false);
+  assert.equal(applied.revision, 2);
+  assert.deepEqual(applied.result, {
+    actionId: 'slash',
+    clipId: 'slash-motion',
+    frameCount: 5,
+    eventIds: ['hitstop-slash', 'shake-slash'],
+    vfxPartId: 'vfx_slash',
+  });
+
+  const bundle = (await CharacterWorkspace.open(root)).readBundle();
+  const clip = bundle.clips['slash-motion'];
+  assert.ok(clip);
+  assert.deepEqual(bundle.actions.slash.clipRules, [{ clipId: 'slash-motion' }]);
+  assert.deepEqual(bundle.actions.slash.events?.map((event) => event.id), ['hitstop-slash', 'shake-slash']);
+  assert.equal(bundle.equipment.vfx, 'vfx_slash');
+  assert.equal(bundle.parts.vfx_slash.slot, 'vfx');
+  assert.deepEqual(bundle.parts.vfx_slash.visibility, { whenActionTags: ['slash'] });
+  assert.equal(clip.frames[0]?.sockets.vfx?.hidden, true);
+  assert.equal(clip.frames[2]?.sockets.vfx?.pose, 'f0');
+  assert.equal(clip.frames[2]?.sockets.vfx?.hidden, undefined);
+  assert.equal(clip.frames[3]?.sockets.vfx?.pose, 'f1');
+  assert.equal(clip.frames[4]?.sockets.vfx?.hidden, true);
+  assert.equal(clip.frames[0]?.sockets.torso?.pose, originalSlashFrames[0]?.sockets.torso?.pose);
+  assert.equal(clip.frames[0]?.sockets.cape?.pose, originalSlashFrames[0]?.sockets.cape?.pose);
+  assert.equal(clip.frames[0]?.sockets.hair?.pose, originalSlashFrames[0]?.sockets.hair?.pose);
+  assert.ok(clip.frames[0]?.sockets.torso?.translate, 'motion translate is composed on the preserved pose socket');
+  const validation = (await CharacterWorkspace.open(root)).validate({ strict: true });
+  assert.equal(validation.ok, true, JSON.stringify(validation.issues.slice(0, 3)));
 });
 
 test('init accepts registry templates and refuses unknown ids with TEMPLATE_UNKNOWN', (t) => {

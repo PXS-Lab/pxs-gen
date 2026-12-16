@@ -1,6 +1,20 @@
 import { validateBehaviorTree } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
-import type { CharacterBundle, ClipKeyframe, DirectionId, PartAsset, Pxs2DRepresentation, Pxs2DSymbolDef, RGBA } from '@pxs-gen/protocol';
+import type {
+  ActionEvent,
+  ActionSpec,
+  CharacterBundle,
+  ClipKeyframe,
+  ClipRule,
+  ClipSpec,
+  DirectionId,
+  PartAsset,
+  PartVisibilityPredicate,
+  Pxs2DRepresentation,
+  Pxs2DSymbolDef,
+  RGBA,
+  SocketChannelTransform,
+} from '@pxs-gen/protocol';
 import {
   CraftError,
   ImportError,
@@ -28,7 +42,16 @@ export type ClipFrameOp =
   | { op: 'insert_frame'; index: number; frame: ClipKeyframe; facing?: DirectionId }
   | { op: 'delete_frame'; index: number; facing?: DirectionId }
   | { op: 'reorder_frame'; from: number; to: number; facing?: DirectionId }
-  | { op: 'set_duration'; index: number; durationMs: number; facing?: DirectionId };
+  | { op: 'set_duration'; index: number; durationMs: number; facing?: DirectionId }
+  | { op: 'replace_frames'; frames: ClipKeyframe[]; facing?: DirectionId };
+
+export interface ComposeMotionPatch {
+  clip: ClipSpec;
+  clipRules: ClipRule[];
+  events: ActionEvent[];
+  visibility?: Readonly<Record<string, PartVisibilityPredicate>>;
+  vfxPart?: PartAsset;
+}
 
 export interface ConceptImportOptions {
   targetSize: CraftTier;
@@ -42,8 +65,89 @@ export type WorkspaceOperation =
   | { kind: 'patch_part_region'; partId: string; patch: RegionPatch }
   | { kind: 'patch_part_anchor'; partId: string; delta: { x: number; y: number }; variant?: string }
   | { kind: 'patch_clip'; clipId: string; op: ClipFrameOp }
+  | { kind: 'patch_action_events'; actionId: string; events: ActionEvent[] }
+  | { kind: 'patch_clip_rules'; actionId: string; clipRules: ClipRule[] }
+  | { kind: 'patch_compose_motion'; actionId: string; patch: ComposeMotionPatch }
   | { kind: 'import_png'; partId: string; bytes: Uint8Array; symbols?: Record<string, RGBA>; mode?: 'exact' | 'concept'; concept?: ConceptImportOptions }
   | { kind: 'set_tree'; tree: BehaviorTreeSpec };
+
+function requireAction(bundle: CharacterBundle, actionId: unknown): ActionSpec {
+  if (typeof actionId !== 'string' || !Object.hasOwn(bundle.actions, actionId)) {
+    throw new WorkspaceError('PATCH_SHAPE', `action "${String(actionId)}" is not declared`);
+  }
+  return bundle.actions[actionId] as ActionSpec;
+}
+
+function validateEvents(events: unknown): ActionEvent[] {
+  if (!Array.isArray(events)) throw new WorkspaceError('PATCH_SHAPE', 'events must be an array');
+  for (const event of events as unknown[]) {
+    if (typeof event !== 'object' || event === null || Array.isArray(event)) {
+      throw new WorkspaceError('PATCH_SHAPE', 'events entries must be objects');
+    }
+  }
+  return events as ActionEvent[];
+}
+
+function validateClipRules(clipRules: unknown): ClipRule[] {
+  if (!Array.isArray(clipRules)) throw new WorkspaceError('PATCH_SHAPE', 'clipRules must be an array');
+  for (const rule of clipRules as unknown[]) {
+    if (typeof rule !== 'object' || rule === null || Array.isArray(rule)) {
+      throw new WorkspaceError('PATCH_SHAPE', 'clipRules entries must be objects');
+    }
+  }
+  return clipRules as ClipRule[];
+}
+
+function mergeSocketTransform(base: SocketChannelTransform | undefined, incoming: SocketChannelTransform): SocketChannelTransform {
+  const merged: SocketChannelTransform = { ...(base ? structuredClone(base) : {}), ...structuredClone(incoming) };
+  if (incoming.pose !== undefined) delete merged.hidden;
+  if (incoming.hidden === true) delete merged.pose;
+  return merged;
+}
+
+function mergeClipFrames(baseFrames: readonly ClipKeyframe[] | undefined, frames: readonly ClipKeyframe[]): ClipKeyframe[] {
+  if (!Array.isArray(frames) || frames.length === 0) {
+    throw new WorkspaceError('PATCH_SHAPE', 'replace_frames requires a non-empty frames array');
+  }
+  return frames.map((rawFrame, index) => {
+    const frame = rawFrame as unknown;
+    if (typeof frame !== 'object' || frame === null || Array.isArray(frame)) {
+      throw new WorkspaceError('PATCH_SHAPE', `frames[${String(index)}] must be an object`);
+    }
+    if (!('durationMs' in frame)) {
+      throw new WorkspaceError('PATCH_SHAPE', `frames[${String(index)}].durationMs must be positive and finite`);
+    }
+    const durationMs = frame.durationMs;
+    if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs <= 0) {
+      throw new WorkspaceError('PATCH_SHAPE', `frames[${String(index)}].durationMs must be positive and finite`);
+    }
+    if (!('sockets' in frame)) {
+      throw new WorkspaceError('PATCH_SHAPE', `frames[${String(index)}].sockets must be an object`);
+    }
+    const rawSockets = frame.sockets;
+    if (typeof rawSockets !== 'object' || rawSockets === null || Array.isArray(rawSockets)) {
+      throw new WorkspaceError('PATCH_SHAPE', `frames[${String(index)}].sockets must be an object`);
+    }
+    for (const [socket, transform] of Object.entries(rawSockets)) {
+      if (typeof transform !== 'object' || transform === null || Array.isArray(transform)) {
+        throw new WorkspaceError('PATCH_SHAPE', `frames[${String(index)}].sockets.${socket} must be an object`);
+      }
+    }
+    const base = baseFrames && baseFrames.length > 0
+      ? baseFrames[Math.min(index, baseFrames.length - 1)]
+      : undefined;
+    const sockets: Record<string, SocketChannelTransform> = {};
+    for (const [socket, transform] of Object.entries(base?.sockets ?? {})) {
+      sockets[socket] = structuredClone(transform);
+    }
+    for (const [socket, transform] of Object.entries(rawSockets)) {
+      // Shape is validated above; the merge only reads channel fields.
+      const incoming = transform as SocketChannelTransform;
+      sockets[socket] = mergeSocketTransform(sockets[socket], incoming);
+    }
+    return { durationMs, sockets };
+  });
+}
 
 export interface TimeOffsetWarning {
   code: 'TIME_OFFSET_CHANGED';
@@ -255,12 +359,103 @@ function patchClip(bundle: CharacterBundle, clipId: string, op: ClipFrameOp): Ti
       frames[op.index] = { ...frames[op.index], durationMs: op.durationMs };
       firstChanged = op.index;
       break;
+    case 'replace_frames': {
+      const replaced = mergeClipFrames(oldFrames, op.frames);
+      frames.splice(0, frames.length, ...replaced);
+      firstChanged = 0;
+      break;
+    }
     default:
       throw new WorkspaceError('PATCH_SHAPE', `unsupported clip op "${String(operationName)}"`);
   }
   if (facingFrames) clip.facingClips![op.facing!] = frames;
   else clip.frames = frames;
   return clipWarnings(bundle, clipId, oldFrames, frames, firstChanged);
+}
+
+function applyActionEventsOperation(
+  bundle: CharacterBundle,
+  operation: Extract<WorkspaceOperation, { kind: 'patch_action_events' }>,
+): ActionSpec {
+  const action = requireAction(bundle, operation.actionId);
+  action.events = structuredClone(validateEvents(operation.events));
+  return action;
+}
+
+function applyClipRulesOperation(
+  bundle: CharacterBundle,
+  operation: Extract<WorkspaceOperation, { kind: 'patch_clip_rules' }>,
+): ActionSpec {
+  const action = requireAction(bundle, operation.actionId);
+  const clipRules = validateClipRules(operation.clipRules);
+  for (const rule of clipRules) {
+    if (!Object.hasOwn(bundle.clips, rule.clipId)) {
+      throw new WorkspaceError('CLIP_MISSING', `clip "${rule.clipId}" is not declared`);
+    }
+  }
+  action.clipRules = structuredClone(clipRules);
+  return action;
+}
+
+function applyComposeMotionOperation(
+  bundle: CharacterBundle,
+  operation: Extract<WorkspaceOperation, { kind: 'patch_compose_motion' }>,
+): unknown {
+  const action = requireAction(bundle, operation.actionId);
+  const patch = operation.patch;
+  const clip = patch?.clip;
+  if (typeof clip !== 'object' || clip === null || typeof clip.id !== 'string' || clip.id.length === 0 || typeof clip.loop !== 'boolean') {
+    throw new WorkspaceError('PATCH_SHAPE', 'compose motion requires a clip with id and loop');
+  }
+  const existingClip = Object.hasOwn(bundle.clips, clip.id) ? bundle.clips[clip.id] : undefined;
+  const baseFrames = (existingClip ?? bundle.clips[action.clipId])?.frames;
+  const frames = mergeClipFrames(baseFrames, clip.frames);
+  const storedClip: ClipSpec = {
+    ...(existingClip ? structuredClone(existingClip) : {}),
+    id: clip.id,
+    loop: clip.loop,
+    frames,
+  };
+  bundle.clips[clip.id] = storedClip;
+
+  const clipRules = validateClipRules(patch.clipRules);
+  for (const rule of clipRules) {
+    if (!Object.hasOwn(bundle.clips, rule.clipId)) {
+      throw new WorkspaceError('CLIP_MISSING', `clip "${rule.clipId}" is not declared`);
+    }
+  }
+  action.clipRules = structuredClone(clipRules);
+
+  const events = validateEvents(patch.events);
+  if (events.length > 0) action.events = structuredClone(events);
+
+  if (patch.visibility !== undefined && (typeof patch.visibility !== 'object' || patch.visibility === null || Array.isArray(patch.visibility))) {
+    throw new WorkspaceError('PATCH_SHAPE', 'visibility must be an object');
+  }
+  if (patch.vfxPart !== undefined) {
+    if (typeof patch.vfxPart !== 'object' || patch.vfxPart === null || typeof patch.vfxPart.id !== 'string' || typeof patch.vfxPart.slot !== 'string') {
+      throw new WorkspaceError('PATCH_SHAPE', 'vfxPart requires id and slot');
+    }
+    const part = structuredClone(patch.vfxPart);
+    const predicate = patch.visibility?.[part.id];
+    if (predicate !== undefined) part.visibility = structuredClone(predicate);
+    bundle.parts[part.id] = part;
+    if (Object.hasOwn(bundle.rig.slots, part.slot)) bundle.equipment[part.slot] = part.id;
+  }
+  if (patch.visibility !== undefined) {
+    for (const [partId, predicate] of Object.entries(patch.visibility)) {
+      if (patch.vfxPart?.id === partId) continue;
+      if (Object.hasOwn(bundle.parts, partId)) bundle.parts[partId].visibility = structuredClone(predicate);
+    }
+  }
+
+  return {
+    actionId: action.id,
+    clipId: storedClip.id,
+    frameCount: frames.length,
+    eventIds: (action.events ?? []).map((event) => event.id),
+    ...(patch.vfxPart ? { vfxPartId: patch.vfxPart.id } : {}),
+  };
 }
 
 function rethrowImportError(error: unknown): never {
@@ -374,6 +569,15 @@ export function applyWorkspaceOperation(
     case 'patch_clip':
       warnings = patchClip(bundle, operation.clipId, operation.op);
       result = bundle.clips[operation.clipId];
+      break;
+    case 'patch_action_events':
+      result = applyActionEventsOperation(bundle, operation);
+      break;
+    case 'patch_clip_rules':
+      result = applyClipRulesOperation(bundle, operation);
+      break;
+    case 'patch_compose_motion':
+      result = applyComposeMotionOperation(bundle, operation);
       break;
     case 'import_png': {
       const { payload } = partPayload(bundle, operation.partId);

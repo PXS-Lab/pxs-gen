@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { canonicalStringify } from '@pxs-gen/protocol';
 import type { CharacterBundle } from '@pxs-gen/protocol';
-import { CharacterWorkspace, encodePng } from '@pxs-gen/workspace';
+import { CharacterWorkspace, encodePng, readTemplate } from '@pxs-gen/workspace';
 
 import { handleMessage } from '../src/server.ts';
 import { TOOLS } from '../src/tools.ts';
@@ -85,15 +85,15 @@ test('initialize, ping, notifications and JSON-RPC errors follow the stdio contr
   });
 });
 
-test('tools/list exposes fifteen workspace tools with JSON schemas', async () => {
+test('tools/list exposes sixteen workspace tools with JSON schemas', async () => {
   const response = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
   assert.ok(response && !('error' in response));
   const tools = (response as { result: { tools: typeof TOOLS } }).result.tools;
-  assert.equal(tools.length, 15);
+  assert.equal(tools.length, 16);
   assert.deepEqual(tools.map((tool) => tool.name), [
     'pxs_workspace_open', 'pxs_upsert_part', 'pxs_patch_part_region', 'pxs_patch_part_anchor',
-    'pxs_patch_clip', 'pxs_import_png', 'pxs_bake_character', 'pxs_set_tree', 'pxs_validate', 'pxs_audit_craft',
-    'pxs_render_preview', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_simulate',
+    'pxs_patch_clip', 'pxs_import_png', 'pxs_bake_character', 'pxs_compose_motion', 'pxs_set_tree',
+    'pxs_validate', 'pxs_audit_craft', 'pxs_render_preview', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_simulate',
   ]);
   for (const tool of tools) {
     assert.equal(tool.inputSchema.type, 'object');
@@ -195,6 +195,57 @@ test('stale revisions, failed mutations and Bt errors are tool results, not JSON
 
   const strict = await call('pxs_validate', { workspace: root, strict: true });
   assert.notEqual(strict.isError, true);
+});
+
+test('pxs_compose_motion composes slash VFX/events like CLI and refuses invalid specs', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'pxs-gen-mcp-motion-'));
+  const cliRoot = mkdtempSync(join(tmpdir(), 'pxs-gen-cli-motion-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => rmSync(cliRoot, { recursive: true, force: true }));
+  await CharacterWorkspace.create(root, await readTemplate('pro-vanguard-72'));
+  await CharacterWorkspace.create(cliRoot, await readTemplate('pro-vanguard-72'));
+  const specPath = resolve(REPO_ROOT, 'packages/bakery/test/fixtures/motion-slash.json');
+  const spec = JSON.parse(readFileSync(specPath, 'utf8')) as Record<string, unknown>;
+
+  const dry = await toolResult('pxs_compose_motion', {
+    workspace: root, spec, expectedRevision: 1, dryRun: true,
+  }) as { dryRun: boolean; revision: number; planned: unknown[]; result: unknown };
+  assert.equal(dry.dryRun, true);
+  assert.equal(dry.revision, 1);
+  assert.ok(dry.planned.some((change) => (change as { path: string }).path === 'parts/vfx_slash.json'));
+  assert.equal((await CharacterWorkspace.open(root)).revision, 1);
+
+  const invalid = await call('pxs_compose_motion', { workspace: root, spec: { ...spec, frameCount: 0 } });
+  assert.equal(invalid.isError, true);
+  const invalidPayload = JSON.parse((invalid.content as Array<{ text: string }>)[0].text) as { code: string };
+  assert.equal(invalidPayload.code, 'MOTION_INPUT_INVALID');
+  assert.equal((await CharacterWorkspace.open(root)).revision, 1);
+
+  const stale = await call('pxs_compose_motion', { workspace: root, spec, expectedRevision: 99 });
+  assert.equal(stale.isError, true);
+  const stalePayload = JSON.parse((stale.content as Array<{ text: string }>)[0].text) as { code: string };
+  assert.equal(stalePayload.code, 'STALE_REVISION');
+  assert.equal((await CharacterWorkspace.open(root)).revision, 1);
+
+  const mcp = await toolResult('pxs_compose_motion', { workspace: root, spec }) as {
+    revision: number; result: { actionId: string; clipId: string; frameCount: number; eventIds: string[]; vfxPartId: string };
+  };
+  assert.equal(mcp.revision, 2);
+  assert.deepEqual(mcp.result, {
+    actionId: 'slash',
+    clipId: 'slash-motion',
+    frameCount: 5,
+    eventIds: ['hitstop-slash', 'shake-slash'],
+    vfxPartId: 'vfx_slash',
+  });
+  const cli = cliResult(['compose-motion', '--workspace', cliRoot, '--spec', specPath]);
+  assert.deepEqual(mcp, cli);
+  const bundle = (await CharacterWorkspace.open(root)).readBundle();
+  assert.equal(bundle.equipment.vfx, 'vfx_slash');
+  assert.deepEqual(bundle.parts.vfx_slash.visibility, { whenActionTags: ['slash'] });
+  assert.equal(bundle.clips['slash-motion']?.frames[2]?.sockets.vfx?.pose, 'f0');
+  assert.equal(bundle.clips['slash-motion']?.frames[0]?.sockets.vfx?.hidden, true);
+  assert.deepEqual(bundle.actions.slash.events?.map((event) => event.id), ['hitstop-slash', 'shake-slash']);
 });
 
 test('pxs_patch_clip rejects unknown ops without changing the revision', async (t) => {
