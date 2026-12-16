@@ -22,4 +22,11 @@ export type {
 } from './spec.ts';
 export { JOINT_HIERARCHY, POSE_LIBRARY, posesFor } from './pose.ts';
 export { bakeCharacter, bakeToBundle } from './bake.ts';
+export {
+  assertVoxProjectionCorrespondence,
+  bakeWorkspaceFiles,
+  projectVoxels,
+  voxRepresentationKey,
+} from './vox-3d.ts';
+export type { Vox3DCell, Vox3DPayload, Vox3DRepresentation } from './vox-3d.ts';
 export type { DetailDensityReport } from '@pxs-gen/craft';

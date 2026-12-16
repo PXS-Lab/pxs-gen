@@ -8,6 +8,7 @@ import { canonicalStringify } from '@pxs-gen/protocol';
 import type { DirectionId, PartAsset, RGBA } from '@pxs-gen/protocol';
 import { BtError, RuntimeError } from '@pxs-gen/runtime';
 import type { BehaviorTreeSpec } from '@pxs-gen/runtime';
+import { BakeryError, bakeCharacter, bakeWorkspaceFiles, validateBakeSpec } from '@pxs-gen/bakery';
 import { CraftError, ImportError, type CraftTier } from '@pxs-gen/craft';
 import { CharacterWorkspace, WorkspaceError, writeBuild } from '@pxs-gen/workspace';
 import type { ClipFrameOp, ConceptImportOptions, FileChange, PreviewOptions, RegionPatch } from '@pxs-gen/workspace';
@@ -46,6 +47,7 @@ const COMMAND_FLAGS: Record<string, { values: string[]; booleans?: string[] }> =
     booleans: ['--no-craft'],
   },
   'audit-craft': { values: [], booleans: ['--strict', '--json'] },
+  'bake-character': { values: ['--spec', '--out', '--facing'], booleans: ['--no-craft'] },
   'set-tree': { values: ['--file'] },
   validate: { values: [], booleans: ['--strict', '--craft'] },
   'render-preview': {
@@ -74,6 +76,12 @@ export class CliError extends Error {
 export function cliError(error: unknown): CliFailure {
   if (error instanceof CliError) {
     return { code: error.code, message: error.message, details: error.details, exitCode: error.exitCode };
+  }
+  if (error instanceof BakeryError) {
+    return {
+      code: error.code, message: error.message, details: error.details ?? null,
+      exitCode: error.code === 'BAKE_CRAFT_FAILED' || error.code === 'BAKE_CEL_SPECKLE' ? 3 : 2,
+    };
   }
   if (error instanceof CraftError || error instanceof ImportError) {
     return {
@@ -330,6 +338,31 @@ export async function runWorkspaceCommand(command: string, args: readonly string
   if (flags === undefined) throw new CliError('USAGE', `unknown command "${command}"`, null, 1);
   const parsed = parseArgs(args, [...COMMON_VALUES, ...flags.values], ['--dry-run', ...(flags.booleans ?? [])]);
   const { values, booleans } = parsed;
+  if (command === 'bake-character') {
+    const raw = await readJson(required(values, '--spec'), 'rig spec');
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      throw new CliError('INPUT_INVALID', 'rig spec must contain an object');
+    }
+    const facing = values.get('--facing');
+    if (facing !== undefined && facing !== '4dir' && facing !== '8dir') {
+      throw new CliError('INPUT_INVALID', '--facing must be 4dir or 8dir');
+    }
+    const specInput = { ...(raw as Record<string, unknown>), ...(facing === undefined ? {} : { facing }) };
+    const spec = validateBakeSpec(specInput);
+    const baked = bakeCharacter(spec);
+    const workspace = await CharacterWorkspace.create(required(values, '--out'), bakeWorkspaceFiles(baked, spec));
+    void booleans;
+    return {
+      result: {
+        revision: workspace.revision,
+        hash: baked.hash,
+        timingMs: baked.timingMs,
+        craft: baked.craft,
+        cel: baked.cel,
+      },
+      exitCode: 0,
+    };
+  }
   const workspacePath = required(values, '--workspace');
   const expectedRevision = numberFlag(values, '--expected-revision', true);
   const dryRun = booleans.has('--dry-run');
