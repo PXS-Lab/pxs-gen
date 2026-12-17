@@ -42,6 +42,11 @@ related_components:
 - Classify mixed JSON uploads by schema before enforcing per-category limits. Eight pending extensions plus one character bundle is valid and must not be counted as nine extensions.
 - Treat build output paths as an allowlisted trust boundary before `rmSync`: reject symlinked, nested, coincident or source-containing output roots for both core and Viewer builds. Release verification must compare actual bytes and permit only the fixed browser import-map specifiers, not skip the whole asset tree.
 - Make playback notifications explicit across scheduled versus priming ticks. A controller that samples frame zero without notifying may appear to play while never redrawing; behavioral tests must assert the rendered frame/label, not only internal counters.
+- Allocate checkpoint ids from the committed snapshot revision, not the pre-commit current revision. A direct JSON edit does not bump the workspace revision, so deriving the id from the current revision makes the first user checkpoint overwrite the `checkpoint-1` init snapshot; commit the checkpoint revision first and reject an existing metadata target.
+- Separate preview from writable workspace open. A read-only preview must require no `.pxs-gen` state, must not create metadata or recover a pending journal, and should expose a narrower helper returning preview data rather than a writable workspace object. Report pending recovery instead of performing it.
+- Derive release package descriptions and keywords from each package's source manifest during staging, and assert the staged and tarball manifests against the published fields. Hand-maintained release SSOT drifts from refreshed package metadata even when source tests pass.
+- When comparing blind visual distinctness, flatten every sheet to one fixed neutral palette (luminance quantization; transparent pixels remain transparent) and obtain fresh scores for the new packet. Archiving old packets/reviews separately prevents stale color-based scores from being reused.
+- Make documentation verification executable and LFS-aware. Extract and validate fenced bundle examples with the shipped validator, compute documented render dimensions from the implementation, check generated package READMEs against canonical examples, and compare committed asset provenance through pointer OIDs while decoding freshly rendered temporary outputs.
 
 ## Why This Works
 
@@ -52,7 +57,10 @@ The expensive failures in this convergence were integration mismatches rather th
 - Adding new preset or extension actions.
 - Changing palette/ramp binding, pose fallback or diagnostic rules.
 - Migrating character storage, checkpoint or undo code.
+- Writing authoring previews, checkpoint/undo flows or docs verification scripts.
+- Staging publishable package metadata or validating blind visual evidence.
 - Releasing core libraries through CLI/MCP/Viewer bundles.
+- Building neutral-palette blind packets or LFS-backed showcase assets.
 
 ## Examples
 
