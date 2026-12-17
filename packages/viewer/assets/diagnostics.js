@@ -112,6 +112,6 @@ export function publishViewerDiagnostics(doc, report) {
 
 export function viewerErrorMessage(error, kind) {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  if (kind === 'extension' || /extension/i.test(message)) return EXTENSION_ERROR;
-  return CHARACTER_ERROR;
+  const resolved = kind ?? (/extension/i.test(message) ? 'extension' : 'character');
+  return resolved === 'extension' ? EXTENSION_ERROR : CHARACTER_ERROR;
 }

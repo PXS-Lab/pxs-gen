@@ -172,6 +172,7 @@ test('buildViewerDiagnostics counts overflow errors, broken actions and pose war
   });
   const errorDiagnostics = overflowCharacter.diagnostics.filter((entry) => entry.severity === 'error');
   const overflowDiagnostics = overflowCharacter.diagnostics.filter((entry) => entry.code === 'EDGE_OVERFLOW');
+  assert.equal(overflow.source, 'zip');
   assert.equal(overflow.errorCount, errorDiagnostics.length);
   assert.equal(overflow.overflowCount, overflowDiagnostics.length);
   assert.equal(overflow.errorCount > 0, true);
@@ -251,6 +252,10 @@ test('viewerErrorMessage returns plain language without protocol codes, pointers
   assert.doesNotMatch(characterMessage, /V2_|POSE_MISSING|\/parts|Error|\n\s+at /);
   assert.equal(viewerErrorMessage(error, 'extension'), EXTENSION_ERROR);
   assert.equal(
+    viewerErrorMessage(new Error('extension path rejected in character'), 'character'),
+    CHARACTER_ERROR,
+  );
+  assert.equal(
     viewerErrorMessage(new Error('V2_FIELD_MISSING /actionLib: extension failed'), 'extension'),
     EXTENSION_ERROR,
   );
@@ -258,6 +263,7 @@ test('viewerErrorMessage returns plain language without protocol codes, pointers
   assert.equal(extensionMessage, EXTENSION_ERROR);
   assert.doesNotMatch(extensionMessage, /V2_|POSE_MISSING|\/parts|Error|\n\s+at /);
   assert.equal(viewerErrorMessage(null), CHARACTER_ERROR);
+  assert.equal(viewerErrorMessage(new Error('V2_FIELD_MISSING /actionLib'), 'extension'), EXTENSION_ERROR);
 });
 
 test('diagnostics module stays browser-only with no network, storage or direct pixel writes', async () => {

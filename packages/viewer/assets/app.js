@@ -408,6 +408,8 @@ export function mountViewerApp(root, input, options = {}) {
     if (!nextSlotState) return;
     const previousAction = deck?.state.selectedActionId;
     const wasPlaying = deck?.state.playing ?? false;
+    const previousZoom = deck?.state.zoom ?? DEFAULT_ZOOM;
+    const previousSpeed = deck?.state.speed ?? 1;
     const started = clock ? clock() : null;
     const bundle = nextSlotState.derived;
     const nextDeck = createDeck(bundle, {
@@ -415,6 +417,8 @@ export function mountViewerApp(root, input, options = {}) {
       facing: facingSelect.value,
       hideEquipment,
     });
+    nextDeck.setZoom(previousZoom);
+    nextDeck.setSpeed(previousSpeed);
     const nextWhitebox = buildWhiteboxCharacter(bundle, { facing: facingSelect.value });
     const elapsed = elapsedSince(started);
     deck?.pause();
@@ -431,6 +435,7 @@ export function mountViewerApp(root, input, options = {}) {
       suppressFrameRender = false;
     }
     publishDiagnostics(bundle, elapsed);
+    setStageSize();
     drawCurrentFrame();
     syncControls();
   }
@@ -633,6 +638,7 @@ export function startViewer(doc = document) {
   let currentInput = null;
   let currentSource = null;
   let pendingExtensionFiles = [];
+  let queuedExtensionFiles = [];
   let failureKind = 'character';
   let toastTimer = null;
 
@@ -701,14 +707,17 @@ export function startViewer(doc = document) {
     };
     app.load(nextInput, { source: currentSource, loadMs: elapsedSince(started) });
     currentInput = nextInput;
+    if (currentSource === 'showcase') {
+      queuedExtensionFiles = sortViewerFiles([...queuedExtensionFiles, ...sorted]);
+    }
     renderLoaded();
   };
 
-  const applyCharacter = async (files, source) => {
+  const applyCharacter = async (files, sourceHint) => {
     const sorted = sortViewerFiles(files);
-    const combined = pendingExtensionFiles.length > 0
-      ? sortViewerFiles([...sorted, ...pendingExtensionFiles])
-      : sorted;
+    const queued = sortViewerFiles([...pendingExtensionFiles, ...queuedExtensionFiles]);
+    const combined = queued.length > 0 ? sortViewerFiles([...sorted, ...queued]) : sorted;
+    const source = sourceForFiles(combined, sourceHint);
     const started = clock ? clock() : null;
     const input = combined.length === 1 && (combined[0].name || '').toLowerCase().endsWith('.zip')
       ? await loadViewerZip(combined[0])
@@ -717,6 +726,7 @@ export function startViewer(doc = document) {
     currentInput = input;
     currentSource = source;
     pendingExtensionFiles = [];
+    queuedExtensionFiles = [];
     showcaseSelect.value = '';
     renderLoaded();
   };
@@ -737,12 +747,14 @@ export function startViewer(doc = document) {
   };
 
   const sourceForFiles = (files, hint) => {
-    if (hint) return hint;
+    if (hint === 'folder') return 'folder';
     if (files.some((file) =>
       typeof file.webkitRelativePath === 'string' && file.webkitRelativePath.length > 0)) {
       return 'folder';
     }
-    if (files.length === 1 && (files[0].name || '').toLowerCase().endsWith('.zip')) return 'zip';
+    const zipCount = files.filter((file) =>
+      (file.name || '').toLowerCase().endsWith('.zip')).length;
+    if (zipCount === 1) return 'zip';
     return 'file';
   };
 
@@ -758,14 +770,13 @@ export function startViewer(doc = document) {
         else characterFiles.push(file);
       }
       if (characterFiles.length > 0) {
-        const combined = [...characterFiles, ...extensionFiles];
-        await applyCharacter(combined, sourceForFiles(combined, sourceHint));
+        await applyCharacter([...characterFiles, ...extensionFiles], sourceHint);
         return;
       }
       await applyExtensions(extensionFiles);
       return;
     }
-    await applyCharacter(list, sourceForFiles(list, sourceHint));
+    await applyCharacter(list, sourceHint);
   };
 
   const run = async (action) => {
@@ -823,6 +834,7 @@ export function startViewer(doc = document) {
     } catch (error) {
       statusOutput.textContent = currentInput ? 'Loaded' : 'Ready';
       showToast(viewerErrorMessage(error, 'character'));
+      syncShowcaseSelection();
       renderLoaded();
     }
   };

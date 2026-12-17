@@ -207,6 +207,10 @@ interface ViewerDiagnosticsSnapshot {
   extensions?: string[];
   actionCount?: number;
   frameCount?: number;
+  errorCount?: number;
+  warningCount?: number;
+  poseMissingCount?: number;
+  overflowCount?: number;
   perAction?: Record<string, { frameCount: number }>;
 }
 
@@ -221,8 +225,10 @@ interface ViewerPageState {
   playPressed: string | null;
   playLabel: string | null;
   zoom: string | null;
+  speed: string | null;
   facing: string | null;
   compare: string | null;
+  whitebox: boolean;
 }
 
 interface SlotProbe {
@@ -266,10 +272,22 @@ const PAGE_STATE_EXPRESSION = `(() => {
     playPressed: document.getElementById('deck-play')?.getAttribute('aria-pressed') ?? null,
     playLabel: document.getElementById('deck-play')?.textContent ?? null,
     zoom: document.getElementById('zoom-select')?.value ?? null,
+    speed: document.getElementById('deck-speed')?.value ?? null,
     facing: document.getElementById('facing-select')?.value ?? null,
     compare: document.getElementById('compare-select')?.value ?? null,
+    whitebox: document.getElementById('whitebox-toggle')?.checked === true,
   };
 })()`;
+
+async function setWhiteboxChecked(cdp: MeasurementCdp, checked: boolean): Promise<void> {
+  await evaluate<boolean>(cdp, `(() => {
+    const input = document.getElementById('whitebox-toggle');
+    if (!input) throw new Error('missing #whitebox-toggle');
+    input.checked = ${checked ? 'true' : 'false'};
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+}
 
 async function evaluate<T>(cdp: MeasurementCdp, expression: string): Promise<T> {
   const response = await cdp.send('Runtime.evaluate', {
@@ -515,7 +533,14 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
     check(overlays.grid && overlays.ground && overlays.body, 'all three guides must be visible');
     await captureScreenshot(cdp, outDir, 'ui-guides.png', captured);
 
-    // 7. Toggle one present and one absent slot.
+    // 7. Toggle one present slot and drive the Whitebox checkbox; rebuilds keep zoom, speed and stage geometry.
+    await setSelectValue(cdp, 'deck-speed', '2');
+    state = await readState();
+    stage = await readStage(cdp);
+    check(state.zoom === '8', `zoom must be 8 before slot toggle, got ${state.zoom}`);
+    check(state.speed === '2', `speed must be 2 before slot toggle, got ${state.speed}`);
+    check(state.deckStatus?.endsWith('· 2x') === true, `status must report 2x, got ${state.deckStatus}`);
+    check(stage.width === 1024 && stage.height === 512, `stage must be 1024x512 before slot toggle, got ${stage.width}x${stage.height}`);
     const slotsInfo = await evaluate<SlotProbe>(cdp, `(() => {
       const inputs = [...document.querySelectorAll('#slot-list input[type="checkbox"]')];
       const present = inputs.find((input) => !input.disabled) ?? null;
@@ -555,7 +580,50 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
       slotsInfo.absentTitle === SLOT_ABSENT_TITLE,
       `absent slot title must be "${SLOT_ABSENT_TITLE}", got ${String(slotsInfo.absentTitle)}`,
     );
+    state = await readState();
+    stage = await readStage(cdp);
+    check(state.zoom === '8', `slot toggle must preserve zoom 8, got ${state.zoom}`);
+    check(state.speed === '2', `slot toggle must preserve speed 2, got ${state.speed}`);
+    check(state.deckStatus?.endsWith('· 2x') === true, `slot toggle status must report 2x, got ${state.deckStatus}`);
+    check(stage.width === 1024 && stage.height === 512, `slot toggle must preserve 1024x512 stage, got ${stage.width}x${stage.height}`);
+
+    const slotListView = await evaluate<{ top: number; bottom: number; viewport: number }>(cdp, `(() => {
+      const list = document.getElementById('slot-list');
+      if (!list) throw new Error('missing #slot-list');
+      list.scrollIntoView({ block: 'center', inline: 'nearest' });
+      const rect = list.getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom, viewport: window.innerHeight };
+    })()`);
+    check(
+      slotListView.top >= 0 && slotListView.bottom <= slotListView.viewport,
+      `slot list must be inside the viewport, got ${slotListView.top}..${slotListView.bottom} of ${slotListView.viewport}`,
+    );
     await captureScreenshot(cdp, outDir, 'ui-slots.png', captured);
+    await evaluate<boolean>(cdp, '(() => { window.scrollTo(0, 0); return true; })()');
+
+    await setWhiteboxChecked(cdp, true);
+    const whiteboxOn = await readState();
+    check(whiteboxOn.whitebox === true, 'Whitebox checkbox must be checked after toggle');
+    check(
+      whiteboxOn.report !== null && whiteboxOn.report.contentHash !== slotAfter.afterHash,
+      'Whitebox toggle must recompile and republish diagnostics',
+    );
+    check(whiteboxOn.zoom === '8', `Whitebox toggle must preserve zoom 8, got ${whiteboxOn.zoom}`);
+    check(whiteboxOn.speed === '2', `Whitebox toggle must preserve speed 2, got ${whiteboxOn.speed}`);
+    check(whiteboxOn.deckStatus?.endsWith('· 2x') === true, `Whitebox status must report 2x, got ${whiteboxOn.deckStatus}`);
+    stage = await readStage(cdp);
+    check(stage.width === 1024 && stage.height === 512, `Whitebox toggle must preserve 1024x512 stage, got ${stage.width}x${stage.height}`);
+
+    await setWhiteboxChecked(cdp, false);
+    const whiteboxOff = await readState();
+    check(whiteboxOff.whitebox === false, 'Whitebox checkbox must clear after toggle off');
+    check(
+      whiteboxOff.report !== null && whiteboxOff.report.contentHash === slotAfter.afterHash,
+      'Whitebox toggle off must restore the slot-toggled character',
+    );
+    check(whiteboxOff.zoom === '8' && whiteboxOff.speed === '2', `Whitebox off must preserve zoom/speed, got ${whiteboxOff.zoom}/${whiteboxOff.speed}`);
+    stage = await readStage(cdp);
+    check(stage.width === 1024 && stage.height === 512, `Whitebox off must preserve 1024x512 stage, got ${stage.width}x${stage.height}`);
 
     // 8. Invalid JSON drop shows the character toast and preserves state.
     const beforeInvalid = await readState();
@@ -678,6 +746,23 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
         captured.push(name);
       }
     }
+
+    // 12. Reload the clean Whitebox showcase before the final machine-diagnostics snapshot.
+    await setSelectValue(cdp, 'showcase-select', showcaseIds[0]!);
+    const finalState = await waitState(
+      (candidate) => candidate.report !== null
+        && candidate.report.bundleId === showcaseIds[0]
+        && candidate.report.source === 'showcase'
+        && candidate.bundleId === showcaseIds[0]
+        && candidate.status === 'Loaded',
+      'final clean showcase reload',
+    );
+    check(finalState.report?.actionCount === 28, `final showcase must expose 28 actions, got ${finalState.report?.actionCount}`);
+    check(finalState.report?.errorCount === 0, `final showcase must have 0 errors, got ${finalState.report?.errorCount}`);
+    check(finalState.report?.warningCount === 0, `final showcase must have 0 warnings, got ${finalState.report?.warningCount}`);
+    check(finalState.report?.poseMissingCount === 0, `final showcase must have 0 pose warnings, got ${finalState.report?.poseMissingCount}`);
+    check(finalState.report?.overflowCount === 0, `final showcase must have 0 overflow errors, got ${finalState.report?.overflowCount}`);
+    check((finalState.report?.extensions ?? []).length === 0, 'final showcase must have no extensions');
   } catch (error) {
     scenarioFailures.push(error instanceof Error ? error.message : String(error));
   }

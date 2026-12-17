@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { crc32 } from 'node:zlib';
 
 import {
   ACTION_LIB_VERSION,
@@ -93,6 +94,52 @@ function extension(
 
 function jsonFile(name: string, value: unknown): File {
   return new File([JSON.stringify(value)], name, { type: 'application/json' });
+}
+
+function relativeFile(root: string, path: string, value: unknown): File {
+  const file = jsonFile(path.split('/').pop()!, value);
+  Object.defineProperty(file, 'webkitRelativePath', { value: `${root}/${path}` });
+  return file;
+}
+
+function storedZip(entries: Array<[string, string]>, name = 'character-bundle.zip'): File {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const [entryName, text] of entries) {
+    const raw = Buffer.from(text, 'utf8');
+    const nameBytes = Buffer.from(entryName, 'utf8');
+    const checksum = crc32(raw) >>> 0;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0, 8);
+    local.writeUInt32LE(checksum, 14);
+    local.writeUInt32LE(raw.length, 18);
+    local.writeUInt32LE(raw.length, 22);
+    local.writeUInt16LE(nameBytes.length, 26);
+    locals.push(local, nameBytes, raw);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(checksum, 16);
+    central.writeUInt32LE(raw.length, 20);
+    central.writeUInt32LE(raw.length, 24);
+    central.writeUInt16LE(nameBytes.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centrals.push(central, nameBytes);
+    offset += local.length + nameBytes.length + raw.length;
+  }
+  const centralBytes = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralBytes.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  const bytes = new Uint8Array(Buffer.concat([...locals, centralBytes, eocd]));
+  return new File([bytes], name, { type: 'application/zip' });
 }
 
 class RecordingScheduler {
@@ -547,6 +594,64 @@ test('showcase switcher loads entries with source showcase and keeps diagnostics
   });
 });
 
+test('slot and Whitebox rebuilds preserve zoom, speed and stage geometry', async () => {
+  const { documentStub } = createViewerDocument();
+  await withDocument(documentStub, () => {
+    const root = new FakeElement('div');
+    const app = mountViewerApp(root, comparisonLikeBundle());
+    const canvas = findAll(root, (node) => node.tagName === 'CANVAS')[0]!;
+    const zoom = byId(root, 'zoom-select');
+    const speed = byId(root, 'deck-speed');
+    const compare = byId(root, 'compare-select');
+    const groundBox = byId(root, 'guide-ground');
+    const groundLayer = findAll(root, (node) => node.className.includes('guide-ground-line'))[0]!;
+    zoom.value = '8';
+    zoom.dispatch('change');
+    speed.value = '2';
+    speed.dispatch('change');
+    compare.value = 'side-by-side';
+    compare.dispatch('change');
+    groundBox.checked = true;
+    groundBox.dispatch('change');
+    assert.equal(canvas.width, 1024);
+    assert.equal(canvas.height, 512);
+    assert.equal(groundLayer.style.top, `${GROUND_Y * 8}px`);
+
+    const head = byId(root, 'slot-head');
+    head.checked = false;
+    head.dispatch('change');
+    const afterSlot = app.getDeck();
+    assert.notEqual(afterSlot, null);
+    assert.equal(afterSlot!.state.zoom, 8);
+    assert.equal(afterSlot!.state.speed, 2);
+    assert.equal(zoom.value, '8');
+    assert.equal(speed.value, '2');
+    assert.equal(canvas.width, 1024);
+    assert.equal(canvas.height, 512);
+    assert.equal(groundLayer.style.top, `${GROUND_Y * 8}px`);
+
+    const whitebox = byId(root, 'whitebox-toggle');
+    whitebox.checked = true;
+    whitebox.dispatch('change');
+    const afterWhitebox = app.getDeck();
+    assert.notEqual(afterWhitebox, afterSlot);
+    assert.equal(afterWhitebox!.state.zoom, 8);
+    assert.equal(afterWhitebox!.state.speed, 2);
+    assert.equal(
+      afterWhitebox!.character.contentHash,
+      compileV2Bundle(app.getSlotState().derived, { hideEquipment: true }).character.contentHash,
+    );
+    assert.equal(zoom.value, '8');
+    assert.equal(speed.value, '2');
+    assert.equal(canvas.width, 1024);
+    assert.equal(canvas.height, 512);
+    assert.equal(groundLayer.style.top, `${GROUND_Y * 8}px`);
+    assert.equal(groundLayer.hidden, false);
+    whitebox.checked = false;
+    whitebox.dispatch('change');
+  });
+});
+
 test('mountViewerApp renders studio controls for grouped deck, zoom, facing, compare and guides', async () => {
   const { documentStub } = createViewerDocument();
   await withDocument(documentStub, () => {
@@ -907,6 +1012,131 @@ test('native folder plus ZIP drop is rejected atomically after item access expir
       node.dataset.actionId === 'keep_ext').length, 1);
     const text = visibleText(elements.get('viewer-root')!);
     assert.doesNotMatch(text, /V2_[A-Z_]+|POSE_MISSING|JSON Pointer|stack trace/i);
+  });
+});
+
+test('extensions selected on the showcase are applied once to the first user character and survive rejection', async () => {
+  const { elements, documentStub } = createViewerDocument();
+  const view = documentStub.defaultView;
+  await withDocument(documentStub, async () => {
+    const app = startViewer();
+    const status = elements.get('status')!;
+    const extensionInput = elements.get('extension-input')!;
+    const fileInput = elements.get('file-input')!;
+    app.getDeck()!.pause();
+
+    extensionInput.files = [jsonFile('pre-wave.json', extension('pre_ext'))];
+    extensionInput.dispatch('change');
+    await waitForStatus(status);
+    assert.equal(status.textContent, 'Loaded');
+    assert.equal(elements.get('bundle-id')!.textContent, 'humanoid-64');
+    assert.equal(elements.get('extension-ids')!.textContent, 'pre_ext');
+    assert.equal(elements.get('pending-extensions')!.textContent, 'none');
+
+    status.textContent = '';
+    extensionInput.files = [jsonFile('bad-pre.json', { schemaVersion: 'pxs-gen/2.0', id: 'bad' })];
+    extensionInput.dispatch('change');
+    await waitForStatus(status);
+    assert.equal(status.textContent, 'Loaded');
+    assert.equal(elements.get('toast')!.textContent, EXTENSION_ERROR);
+    assert.equal(elements.get('extension-ids')!.textContent, 'pre_ext');
+
+    status.textContent = '';
+    fileInput.files = [new File(['{"id":'], 'broken.json', { type: 'application/json' })];
+    fileInput.dispatch('change');
+    await waitForStatus(status);
+    assert.equal(status.textContent, 'Loaded');
+    assert.equal(elements.get('bundle-id')!.textContent, 'humanoid-64');
+    assert.equal(elements.get('toast')!.textContent, CHARACTER_ERROR);
+
+    status.textContent = '';
+    fileInput.files = [jsonFile('hero.json', baseBundle())];
+    fileInput.dispatch('change');
+    await waitForStatus(status);
+    assert.equal(status.textContent, 'Loaded');
+    assert.equal(elements.get('bundle-id')!.textContent, 'hero');
+    assert.equal(elements.get('extension-ids')!.textContent, 'pre_ext');
+    assert.equal(elements.get('pending-extensions')!.textContent, 'none');
+    const deck = app.getDeck()!;
+    assert.equal(deck.actionIds.length, PRESET_ACTION_IDS.length + 1);
+    assert.equal(deck.state.extensionIds.includes('pre_ext'), true);
+    const report = view.__PXS_VIEWER_DIAGNOSTICS__ as Record<string, unknown>;
+    assert.equal(report.bundleId, 'hero');
+    assert.equal(report.source, 'file');
+    assert.deepEqual(report.extensions, ['pre_ext']);
+    assert.equal(report.actionCount, 29);
+    assert.equal(
+      elements.get('pxs-viewer-diagnostics')!.textContent,
+      canonicalStringify(report),
+    );
+
+    status.textContent = '';
+    fileInput.files = [jsonFile('hero2.json', baseBundle((value) => {
+      value.id = 'hero2';
+    }))];
+    fileInput.dispatch('change');
+    await waitForStatus(status);
+    assert.equal(status.textContent, 'Loaded');
+    assert.equal(elements.get('bundle-id')!.textContent, 'hero2');
+    assert.equal(elements.get('extension-ids')!.textContent, 'none');
+    assert.equal(app.getDeck()!.actionIds.length, PRESET_ACTION_IDS.length);
+    const secondReport = view.__PXS_VIEWER_DIAGNOSTICS__ as Record<string, unknown>;
+    assert.deepEqual(secondReport.extensions, []);
+  });
+});
+
+test('character ZIP via picker or drop publishes source zip while folder input stays folder', async () => {
+  const { elements, documentStub } = createViewerDocument();
+  const view = documentStub.defaultView;
+  await withDocument(documentStub, async () => {
+    const app = startViewer();
+    const status = elements.get('status')!;
+    const fileInput = elements.get('file-input')!;
+    const folderInput = elements.get('folder-input')!;
+    const dropZone = elements.get('drop-zone')!;
+    app.getDeck()!.pause();
+
+    const zip = storedZip([['character.json', JSON.stringify(baseBundle())]]);
+    fileInput.files = [zip];
+    fileInput.dispatch('change');
+    await waitForStatus(status);
+    assert.equal(status.textContent, 'Loaded');
+    assert.equal(elements.get('bundle-id')!.textContent, 'hero');
+    const pickerReport = view.__PXS_VIEWER_DIAGNOSTICS__ as Record<string, unknown>;
+    assert.equal(pickerReport.source, 'zip');
+    const pickerScript = JSON.parse(
+      elements.get('pxs-viewer-diagnostics')!.textContent,
+    ) as Record<string, unknown>;
+    assert.equal(pickerScript.source, 'zip');
+    assert.equal(pickerScript.source, pickerReport.source);
+
+    status.textContent = '';
+    const { transfer } = expiringTransfer([{ file: zip }]);
+    dropZone.dispatch('drop', { dataTransfer: transfer });
+    await waitForStatus(status);
+    assert.equal(status.textContent, 'Loaded');
+    assert.equal(elements.get('bundle-id')!.textContent, 'hero');
+    const dropReport = view.__PXS_VIEWER_DIAGNOSTICS__ as Record<string, unknown>;
+    assert.equal(dropReport.source, 'zip');
+    const dropScript = JSON.parse(
+      elements.get('pxs-viewer-diagnostics')!.textContent,
+    ) as Record<string, unknown>;
+    assert.equal(dropScript.source, 'zip');
+    assert.equal(dropScript.source, dropReport.source);
+
+    status.textContent = '';
+    folderInput.files = [relativeFile('drop', 'character.json', baseBundle())];
+    folderInput.dispatch('change');
+    await waitForStatus(status);
+    assert.equal(status.textContent, 'Loaded');
+    assert.equal(elements.get('bundle-id')!.textContent, 'hero');
+    const folderReport = view.__PXS_VIEWER_DIAGNOSTICS__ as Record<string, unknown>;
+    assert.equal(folderReport.source, 'folder');
+    const folderScript = JSON.parse(
+      elements.get('pxs-viewer-diagnostics')!.textContent,
+    ) as Record<string, unknown>;
+    assert.equal(folderScript.source, 'folder');
+    app.getDeck()!.pause();
   });
 });
 
