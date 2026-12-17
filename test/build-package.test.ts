@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,36 +29,178 @@ function tempDir(t: TestContext): string {
   return root;
 }
 
-function runBuild(distDir: string, viewerDistDir?: string) {
-  return spawnSync(process.execPath, [BUILD_SCRIPT], {
-    cwd: REPO_ROOT,
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      PXS_GEN_DIST_DIR: distDir,
-      ...(viewerDistDir === undefined ? {} : { PXS_GEN_VIEWER_DIST_DIR: viewerDistDir }),
-    },
-  });
+function runBuild(
+  distDir: string | undefined,
+  viewerDistDir?: string,
+  cwd = REPO_ROOT,
+  script = BUILD_SCRIPT,
+) {
+  const env = { ...process.env };
+  delete env.PXS_GEN_DIST_DIR;
+  delete env.PXS_GEN_VIEWER_DIST_DIR;
+  if (distDir !== undefined) env.PXS_GEN_DIST_DIR = distDir;
+  if (viewerDistDir !== undefined) env.PXS_GEN_VIEWER_DIST_DIR = viewerDistDir;
+  return spawnSync(process.execPath, [script], { cwd, encoding: 'utf8', env });
 }
 
-test('build package rejects unsafe dist override targets without deleting them', (t: TestContext) => {
-  const tempRoot = tempDir(t);
-  const sentinel = join(tempRoot, 'sentinel.txt');
-  writeFileSync(sentinel, 'keep');
+function fakeCheckout(t: TestContext): { root: string; container: string } {
+  const container = tempDir(t);
+  // The checkout is itself named "dist" so rejection cannot rely on the basename alone.
+  const root = join(container, 'dist');
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  copyFileSync(BUILD_SCRIPT, join(root, 'scripts', 'build-package.ts'));
+  symlinkSync(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+  for (const file of ['tsconfig.base.json', 'tsconfig.build.json']) {
+    copyFileSync(join(REPO_ROOT, file), join(root, file));
+  }
+  for (const subpath of SUBPATHS) {
+    const srcDir = join(root, 'packages', subpath, 'src');
+    mkdirSync(srcDir, { recursive: true });
+    writeFileSync(join(srcDir, 'index.ts'), `export const ${subpath.replace(/-/g, '_')} = 1;\n`);
+  }
+  mkdirSync(join(root, 'packages/protocol/src/v2-assets'), { recursive: true });
+  writeFileSync(
+    join(root, 'packages/protocol/src/v2-assets/LICENSE-MANIFEST.json'),
+    '{"schema":"pxs-gen/license-manifest/1","files":{}}\n',
+  );
+  mkdirSync(join(root, 'packages/viewer/assets'), { recursive: true });
+  writeFileSync(join(root, 'packages/viewer/assets/index.html'), '<!doctype html><title>viewer</title>\n');
+  writeFileSync(join(root, 'packages/viewer/assets/app.js'), 'export const app = true;\n');
+  mkdirSync(join(root, 'packages/viewer/src'), { recursive: true });
+  writeFileSync(join(root, 'packages/viewer/src/index.ts'), 'export const viewerSentinel = "keep";\n');
+  writeFileSync(join(root, 'package.json'), '{"name":"fake-checkout","private":true,"type":"module"}\n');
+  return { root, container };
+}
 
+function runFakeBuild(root: string, distDir: string, viewerDistDir?: string) {
+  return runBuild(distDir, viewerDistDir, root, join(root, 'scripts', 'build-package.ts'));
+}
+
+interface Sentinel {
+  path: string;
+  bytes: Buffer;
+}
+
+function sentinel(path: string): Sentinel {
+  return { path, bytes: readFileSync(path) };
+}
+
+function assertSentinelsIntact(sentinels: Sentinel[], label: string): void {
+  for (const entry of sentinels) {
+    assert.equal(existsSync(entry.path), true, `${label}: sentinel was deleted: ${entry.path}`);
+    assert.deepEqual(readFileSync(entry.path), entry.bytes, `${label}: sentinel changed: ${entry.path}`);
+  }
+}
+
+test('build package rejects unsafe core dist targets on an isolated checkout without deleting source sentinels', (t: TestContext) => {
   const cases = [
-    { name: 'repository root', value: REPO_ROOT, sentinel: join(REPO_ROOT, 'package.json') },
-    { name: 'relative repository root', value: '.', sentinel: join(REPO_ROOT, 'package.json') },
-    { name: 'ancestor temp directory', value: tempRoot, sentinel },
-    { name: 'filesystem root', value: parse(tempRoot).root, sentinel: null },
+    { name: 'checkout root', value: (root: string) => root },
+    { name: 'relative checkout root', value: () => '.' },
+    { name: 'ancestor of checkout', value: (_root: string, container: string) => container },
+    { name: 'filesystem root', value: (root: string) => parse(root).root },
+    { name: 'in-repo source dist path', value: (root: string) => join(root, 'packages/protocol/src/dist') },
+    { name: 'viewer source package root', value: (root: string) => join(root, 'packages/viewer') },
   ];
 
   for (const entry of cases) {
-    const child = runBuild(entry.value);
+    const { root, container } = fakeCheckout(t);
+    const nestedSourceDist = join(root, 'packages/protocol/src/dist');
+    mkdirSync(nestedSourceDist, { recursive: true });
+    writeFileSync(join(nestedSourceDist, 'sentinel.txt'), 'nested source dist keep');
+    const sentinels = [
+      sentinel(join(root, 'package.json')),
+      sentinel(join(root, 'packages/protocol/src/index.ts')),
+      sentinel(join(root, 'packages/viewer/src/index.ts')),
+      sentinel(join(nestedSourceDist, 'sentinel.txt')),
+    ];
+
+    const child = runFakeBuild(root, entry.value(root, container));
     assert.equal(child.signal, null, `${entry.name}: ${child.stderr || child.stdout}`);
     assert.equal(child.status, 1, `${entry.name}: ${child.stderr || child.stdout}`);
-    assert.match(child.stderr, /unsafe PXS_GEN_DIST_DIR/);
-    if (entry.sentinel) assert.ok(existsSync(entry.sentinel), `${entry.name}: sentinel was deleted`);
+    assert.match(child.stderr, /unsafe PXS_GEN_DIST_DIR/, `${entry.name}: ${child.stderr}`);
+    assertSentinelsIntact(sentinels, entry.name);
+  }
+});
+
+test('build package rejects unsafe viewer dist targets before touching core or source sentinels', (t: TestContext) => {
+  const cases = [
+    { name: 'checkout root', value: (root: string) => root },
+    { name: 'relative checkout root', value: () => '.' },
+    { name: 'viewer source package root', value: () => 'packages/viewer' },
+    { name: 'in-repo viewer source dist path', value: (root: string) => join(root, 'packages/viewer/assets/dist') },
+  ];
+
+  for (const entry of cases) {
+    const { root, container } = fakeCheckout(t);
+    const coreDist = join(container, 'build', 'dist');
+    mkdirSync(coreDist, { recursive: true });
+    const coreSentinel = join(coreDist, 'core-sentinel.txt');
+    writeFileSync(coreSentinel, 'core sentinel bytes');
+    const viewerSourceDist = join(root, 'packages/viewer/assets/dist');
+    mkdirSync(viewerSourceDist, { recursive: true });
+    writeFileSync(join(viewerSourceDist, 'sentinel.txt'), 'viewer source dist keep');
+    const sentinels = [
+      sentinel(coreSentinel),
+      sentinel(join(root, 'package.json')),
+      sentinel(join(root, 'packages/protocol/src/index.ts')),
+      sentinel(join(root, 'packages/viewer/src/index.ts')),
+      sentinel(join(viewerSourceDist, 'sentinel.txt')),
+    ];
+
+    const child = runFakeBuild(root, coreDist, entry.value(root));
+    assert.equal(child.signal, null, `${entry.name}: ${child.stderr || child.stdout}`);
+    assert.equal(child.status, 1, `${entry.name}: ${child.stderr || child.stdout}`);
+    assert.match(child.stderr, /unsafe PXS_GEN_VIEWER_DIST_DIR/, `${entry.name}: ${child.stderr}`);
+    assertSentinelsIntact(sentinels, entry.name);
+  }
+});
+
+test('build package rejects coincident or nested core and viewer output roots before cleanup', (t: TestContext) => {
+  const cases = [
+    {
+      name: 'coincident disposable outputs',
+      core: (_root: string, container: string) => join(container, 'out', 'dist'),
+      viewer: (_root: string, container: string) => join(container, 'out', 'dist'),
+      marker: (_root: string, container: string) => join(container, 'out', 'dist', 'sentinel.txt'),
+    },
+    {
+      name: 'viewer nested inside core',
+      core: (_root: string, container: string) => join(container, 'out', 'dist'),
+      viewer: (_root: string, container: string) => join(container, 'out', 'dist', 'nested', 'dist'),
+      marker: (_root: string, container: string) => join(container, 'out', 'dist', 'sentinel.txt'),
+    },
+    {
+      name: 'core nested inside viewer',
+      core: (_root: string, container: string) => join(container, 'out', 'dist', 'nested', 'dist'),
+      viewer: (_root: string, container: string) => join(container, 'out', 'dist'),
+      marker: (_root: string, container: string) => join(container, 'out', 'dist', 'sentinel.txt'),
+    },
+    {
+      name: 'coincident approved viewer output',
+      core: (root: string) => join(root, 'packages/viewer/dist'),
+      viewer: (root: string) => join(root, 'packages/viewer/dist'),
+      marker: (root: string) => join(root, 'packages/viewer/dist', 'sentinel.txt'),
+    },
+  ];
+
+  for (const entry of cases) {
+    const { root, container } = fakeCheckout(t);
+    const marker = entry.marker(root, container);
+    mkdirSync(dirname(marker), { recursive: true });
+    writeFileSync(marker, 'overlap sentinel bytes');
+    const sentinels = [
+      sentinel(marker),
+      sentinel(join(root, 'package.json')),
+      sentinel(join(root, 'packages/viewer/src/index.ts')),
+    ];
+
+    const child = runFakeBuild(root, entry.core(root, container), entry.viewer(root, container));
+    assert.equal(child.signal, null, `${entry.name}: ${child.stderr || child.stdout}`);
+    assert.equal(child.status, 1, `${entry.name}: ${child.stderr || child.stdout}`);
+    assert.match(child.stderr, /must not coincide or be nested/, `${entry.name}: ${child.stderr}`);
+    assert.match(child.stderr, /PXS_GEN_DIST_DIR/, `${entry.name}: ${child.stderr}`);
+    assert.match(child.stderr, /PXS_GEN_VIEWER_DIST_DIR/, `${entry.name}: ${child.stderr}`);
+    assertSentinelsIntact(sentinels, entry.name);
   }
 });
 

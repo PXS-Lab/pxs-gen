@@ -3,26 +3,75 @@
  * rewrites workspace specifiers and .ts relative extensions for external ESM consumption.
  */
 
-import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const CONFIG_PATH = join(REPO_ROOT, 'tsconfig.build.json');
-const DIST_DIR_OVERRIDE = process.env.PXS_GEN_DIST_DIR;
-const DIST_DIR = DIST_DIR_OVERRIDE
-  ? resolve(DIST_DIR_OVERRIDE)
-  : join(REPO_ROOT, 'dist');
-if (DIST_DIR_OVERRIDE) {
-  const repoRelative = relative(DIST_DIR, REPO_ROOT);
-  const containsRepo = repoRelative === ''
-    || (repoRelative !== '..' && !repoRelative.startsWith(`..${sep}`) && !isAbsolute(repoRelative));
-  if (DIST_DIR === parse(DIST_DIR).root || containsRepo || basename(DIST_DIR) !== 'dist') {
+const APPROVED_REPO_OUTPUTS = new Set([
+  join(REPO_ROOT, 'dist'),
+  join(REPO_ROOT, 'packages', 'viewer', 'dist'),
+]);
+
+function canonicalPath(path: string): string {
+  let existing = path;
+  const suffix: string[] = [];
+  while (!existsSync(existing)) {
+    const parent = dirname(existing);
+    if (parent === existing) return path;
+    suffix.unshift(basename(existing));
+    existing = parent;
+  }
+  return join(realpathSync(existing), ...suffix);
+}
+
+function isWithin(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+function validateOutputDir(envName: string, dir: string): void {
+  if (
+    dir === parse(dir).root ||
+    isWithin(dir, REPO_ROOT) ||
+    basename(dir) !== 'dist' ||
+    (isWithin(REPO_ROOT, dir) && !APPROVED_REPO_OUTPUTS.has(dir))
+  ) {
     throw new Error(
-      `unsafe PXS_GEN_DIST_DIR "${DIST_DIR}": choose a directory named "dist" that is not the filesystem root, repository root, or an ancestor of the repository`,
+      `unsafe ${envName} "${dir}": choose a disposable directory named "dist" outside repository sources`,
     );
   }
+}
+
+const DIST_DIR_OVERRIDE = process.env.PXS_GEN_DIST_DIR;
+const DIST_DIR = canonicalPath(
+  DIST_DIR_OVERRIDE ? resolve(DIST_DIR_OVERRIDE) : join(REPO_ROOT, 'dist'),
+);
+validateOutputDir('PXS_GEN_DIST_DIR', DIST_DIR);
+
+const VIEWER_ASSETS_DIR = join(REPO_ROOT, 'packages', 'viewer', 'assets');
+const VIEWER_DIST_OVERRIDE = process.env.PXS_GEN_VIEWER_DIST_DIR;
+const BUILD_VIEWER_DIST = !DIST_DIR_OVERRIDE || Boolean(VIEWER_DIST_OVERRIDE);
+const VIEWER_DIST_DIR = canonicalPath(
+  VIEWER_DIST_OVERRIDE ? resolve(VIEWER_DIST_OVERRIDE) : join(REPO_ROOT, 'packages', 'viewer', 'dist'),
+);
+validateOutputDir('PXS_GEN_VIEWER_DIST_DIR', VIEWER_DIST_DIR);
+if (isWithin(DIST_DIR, VIEWER_DIST_DIR) || isWithin(VIEWER_DIST_DIR, DIST_DIR)) {
+  throw new Error(
+    `unsafe build output roots: PXS_GEN_DIST_DIR "${DIST_DIR}" and PXS_GEN_VIEWER_DIST_DIR "${VIEWER_DIST_DIR}" must not coincide or be nested`,
+  );
 }
 const SUBPATHS = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
 
@@ -85,20 +134,15 @@ cpSync(
   { recursive: true },
 );
 
-const VIEWER_ASSETS_DIR = join(REPO_ROOT, 'packages', 'viewer', 'assets');
-const VIEWER_DIST_OVERRIDE = process.env.PXS_GEN_VIEWER_DIST_DIR;
-if (!DIST_DIR_OVERRIDE || VIEWER_DIST_OVERRIDE) {
-  const viewerDistDir = VIEWER_DIST_OVERRIDE
-    ? resolve(VIEWER_DIST_OVERRIDE)
-    : join(REPO_ROOT, 'packages', 'viewer', 'dist');
-  rmSync(viewerDistDir, { recursive: true, force: true });
-  mkdirSync(viewerDistDir, { recursive: true });
-  cpSync(VIEWER_ASSETS_DIR, join(viewerDistDir, 'assets'), {
+if (BUILD_VIEWER_DIST) {
+  rmSync(VIEWER_DIST_DIR, { recursive: true, force: true });
+  mkdirSync(VIEWER_DIST_DIR, { recursive: true });
+  cpSync(VIEWER_ASSETS_DIR, join(VIEWER_DIST_DIR, 'assets'), {
     recursive: true,
     filter: (source) => !source.endsWith('.d.ts'),
   });
-  copyFileSync(join(VIEWER_ASSETS_DIR, 'index.html'), join(viewerDistDir, 'index.html'));
+  copyFileSync(join(VIEWER_ASSETS_DIR, 'index.html'), join(VIEWER_DIST_DIR, 'index.html'));
   for (const name of SUBPATHS) {
-    cpSync(join(DIST_DIR, name), join(viewerDistDir, 'vendor', name), { recursive: true });
+    cpSync(join(DIST_DIR, name), join(VIEWER_DIST_DIR, 'vendor', name), { recursive: true });
   }
 }
