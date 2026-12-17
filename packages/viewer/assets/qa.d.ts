@@ -1,5 +1,5 @@
 import type { V2Character } from '@pxs-gen/pixel';
-import type { Deck } from './deck.js';
+import type { DeckState } from './deck.js';
 
 export interface QaDiagnostic {
   code: string;
@@ -29,4 +29,4 @@ export interface QaReport {
   checkedFrames: number;
 }
 export function buildQaReport(character: V2Character): QaReport;
-export function runAutoCycle(deck: Deck, report: QaReport): QaReport;
+export function runAutoCycle(deck: DeckState, report: QaReport): void;

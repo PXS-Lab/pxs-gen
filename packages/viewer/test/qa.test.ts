@@ -12,7 +12,7 @@ import {
 } from '@pxs-gen/protocol';
 import { compileV2Bundle } from '@pxs-gen/pixel';
 
-import { createDeck } from '../assets/deck.js';
+import { createDeck, type DeckState } from '../assets/deck.js';
 import { buildQaReport, runAutoCycle } from '../assets/qa.js';
 
 const CLOTH = ['#112233', '#445566', '#778899'];
@@ -146,7 +146,7 @@ test('runAutoCycle visits every action and frame from zero and completes the cle
   });
   const report: QaReport = buildQaReport(deck.character);
 
-  runAutoCycle(deck, report);
+  runAutoCycle(deck.state, report);
 
   const expected = report.actions.flatMap((row) =>
     Array.from({ length: row.frameCount }, (_, frameIndex) => `${row.id}:${frameIndex}`));
@@ -241,7 +241,7 @@ test('auto-cycle stops an error row at first error and leaves remaining frames u
   assert.equal(row.diagnostics.some((entry) =>
     entry.code === 'EDGE_OVERFLOW' && entry.severity === 'error' && entry.frameIndex === 1), true);
 
-  runAutoCycle(deck, report);
+  runAutoCycle(deck.state, report);
 
   const after = report.actions.find((entry) => entry.id === 'edge_ext');
   assert.ok(after, 'broken row is retained');
@@ -259,4 +259,33 @@ test('auto-cycle stops an error row at first error and leaves remaining frames u
   assert.ok(idle);
   assert.equal(idle.checkedFrames, idle.frameCount);
   assert.equal(idle.broken, false);
+});
+
+test('documented state-based auto-cycle works on a frozen DeckState with readonly id arrays', () => {
+  const bundle = baseBundle((value) => {
+    value.actionExtensions = [
+      extension('state_ext', {
+        frames: [
+          { pose: 'default', durationMs: 80 },
+          { pose: 'default', durationMs: 80 },
+        ],
+      }),
+    ];
+  });
+  const deck = createDeck(bundle);
+  const state: DeckState = deck.state;
+  assert.equal(Object.isFrozen(state.presetIds), true);
+  assert.equal(Object.isFrozen(state.extensionIds), true);
+  const readonlyCheck = (value: DeckState): void => {
+    // @ts-expect-error frozen preset ids reject element mutation
+    value.presetIds[0] = value.presetIds[0]!;
+    // @ts-expect-error frozen extension ids reject element mutation
+    value.extensionIds.push('mutated');
+  };
+  assert.equal(typeof readonlyCheck, 'function');
+
+  const report = buildQaReport(deck.character);
+  runAutoCycle(state, report);
+  assert.equal(report.checkedFrames, report.actions.reduce((sum, row) => sum + row.frameCount, 0));
+  assert.equal(report.ok, true);
 });

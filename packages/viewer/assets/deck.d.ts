@@ -6,8 +6,8 @@ import type { FrameScheduler, PixelDrawingContext } from '@pxs-gen/render-canvas
 export type DeckSpeed = 0.25 | 0.5 | 1 | 2;
 export const DECK_SPEEDS: readonly DeckSpeed[];
 export interface DeckState {
-  presetIds: PresetActionId[];
-  extensionIds: string[];
+  presetIds: readonly PresetActionId[];
+  extensionIds: readonly string[];
   selectedActionId: string;
   playing: boolean;
   speed: DeckSpeed;
@@ -22,7 +22,7 @@ export interface DeckOptions {
 export interface Deck {
   readonly state: DeckState;
   readonly character: V2Character;
-  readonly actionIds: string[];
+  readonly actionIds: readonly string[];
   readonly enabled: boolean;
   readonly currentFrame: V2Frame;
   readonly currentSample: V2PlaybackSample;

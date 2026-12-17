@@ -9,6 +9,7 @@ const { createV2Playback } = runtimeCore;
 const { CharacterController, drawFrame } = renderCore;
 
 export const DECK_SPEEDS = Object.freeze([0.25, 0.5, 1, 2]);
+const DECK_INTERNAL = Symbol.for('pxs-gen.viewer.deck');
 
 function compareStrings(left, right) {
   if (left < right) return -1;
@@ -93,7 +94,7 @@ export function createDeck(bundle, options = {}) {
     if (actionId !== undefined && actionId !== initial) controller.setAction(actionId);
     emitFrame = emit === true;
     controller.frame(0);
-    emitFrame = false;
+    emitFrame = true;
   }
 
   createController(undefined, false);
@@ -164,6 +165,18 @@ export function createDeck(bundle, options = {}) {
     if (first) options.onEnable?.();
     return currentFrame;
   }
+
+  Object.defineProperty(state, DECK_INTERNAL, {
+    value: {
+      character,
+      get state() {
+        return state;
+      },
+      selectAction,
+      step,
+      pause,
+    },
+  });
 
   return {
     state,
