@@ -16,7 +16,12 @@ export type WorkspaceErrorCode =
   | 'COMMIT_FAILED'
   | 'RECOVERY_REQUIRED'
   | 'IMPORT_INPUT_INVALID'
-  | 'TEMPLATE_UNKNOWN';
+  | 'TEMPLATE_UNKNOWN'
+  | 'GIF_PALETTE_EXCEEDED'
+  | 'EXTENSION_INVALID'
+  | 'ACTION_UNKNOWN'
+  | 'EXPORT_OUT_NOT_EMPTY'
+  | 'ZIP_TOO_LARGE';
 
 export class WorkspaceError extends Error {
   readonly code: WorkspaceErrorCode;

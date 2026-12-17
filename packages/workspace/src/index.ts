@@ -1,8 +1,20 @@
 export { CharacterWorkspace, previewWorkspaceReadOnly } from './workspace.ts';
 export type { CheckpointMeta, DryRunResult, MutationResult } from './workspace.ts';
 export { decodeGridFromPng, decodePng, encodePng } from './png.ts';
+export { encodeGif } from './gif.ts';
+export type { GifFrame, GifOptions } from './gif.ts';
 export { readBuild, writeBuild } from './build.ts';
 export type { BuildAction, BuildArtifact, BuildFrame, BuildOutputs } from './build.ts';
+export { encodeZip } from './zip.ts';
+export { exportCharacter } from './export.ts';
+export type {
+  ExportFile,
+  ExportFormat,
+  ExportManifest,
+  ExportOptions,
+  ExportResult,
+  ExportSource,
+} from './export.ts';
 export { WorkspaceError } from './transaction.ts';
 export type { CommitPhase, FileChange, MutateOptions, WorkspaceErrorCode } from './transaction.ts';
 export type { ExactPngImportResult, RegionPatch, WorkspaceOperation } from './patch.ts';

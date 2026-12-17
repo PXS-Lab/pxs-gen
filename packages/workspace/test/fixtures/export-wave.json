@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "pxs-action-ext/2.0",
+  "id": "wave",
+  "name": "Hand Wave",
+  "loop": false,
+  "layers": ["head", "torso", "arms"],
+  "frames": [
+    {
+      "durationMs": 120,
+      "layers": {
+        "head": { "dy": 0 },
+        "torso": { "dy": 0 },
+        "arms": { "dx": 0, "dy": 0, "variant": "guard_low" }
+      }
+    },
+    {
+      "durationMs": 180,
+      "layers": {
+        "head": { "dx": 1, "dy": -1 },
+        "torso": { "dx": 1, "dy": -1 },
+        "arms": { "dx": 1, "dy": -1, "variant": "upward" }
+      }
+    },
+    {
+      "durationMs": 125,
+      "layers": {
+        "head": { "dy": -1 },
+        "arms": { "dy": -2, "variant": "follow" }
+      }
+    },
+    {
+      "durationMs": 300,
+      "layers": {
+        "head": { "dx": -1 },
+        "torso": { "dx": -1 },
+        "arms": { "dx": -1, "variant": "default" }
+      }
+    }
+  ]
+}

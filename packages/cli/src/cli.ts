@@ -5,6 +5,7 @@ import { canonicalStringify, type V2Bundle } from '@pxs-gen/protocol';
 import { createV2Playback, type V2PlaybackSample } from '@pxs-gen/runtime';
 import { CharacterWorkspace, validateWorkspaceBundle } from '@pxs-gen/workspace';
 
+import { parseExportArgs, runExport } from './export.ts';
 import { initWorkspace } from './init.ts';
 import { simulatePlayback } from './simulate.ts';
 import type { SimulateSpeed } from './simulate.ts';
@@ -22,6 +23,7 @@ const USAGE = [
   '       pxs-gen preview [--port <n>] [--dist <dir>]',
   '       pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]',
   '       pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25|0.5|1|2] [--facing e|w] [--hide-equipment]',
+  '       pxs-gen export <dir|bundle.json> --out <dir> [...]',
 ].join('\n');
 
 interface SimulateCommonOptions {
@@ -203,6 +205,9 @@ export async function main(args: readonly string[] = process.argv.slice(2), opti
         ? await simulateBundle(request.source.path, request.options)
         : await simulateWorkspace(request.source.path, request.options);
       output = { result, exitCode: 0 };
+    } else if (command === 'export') {
+      const result = await runExport(parseExportArgs(args.slice(1)));
+      output = { result: result.manifest, exitCode: 0 };
     } else if (command === 'init') {
       output = await initWorkspace(args.slice(1));
     } else {
