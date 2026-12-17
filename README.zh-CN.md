@@ -180,7 +180,7 @@ npx skills update
 | `pxs_build` | `workspace`、`out` | 输出规范 `character.json` 与 `character.build.json`。 |
 | `pxs_checkpoint` | `workspace`、`message` | 将 `character.json` 保存为命名快照。 |
 | `pxs_undo` | `workspace`、可选 `checkpointId` | 以新版本恢复最近或指定快照。 |
-| `pxs_preview` | `workspace`、可选 `action`、可选 `frame` | 只读返回帧 PNG（base64）与 manifest。仅读取 `character.json`，不会创建 `.pxs-gen`；存在待恢复提交日志时返回 `RECOVERY_REQUIRED`，不会执行恢复。 |
+| `pxs_preview` | `workspace`、可选 `action`、可选 `frame` | 只读返回帧 PNG（base64）与 manifest，不写入文件。仅含 `character.json` 的独立目录按 revision 1 预览且不会创建 `.pxs-gen`；若存在 `.pxs-gen` 则读取 revision 元数据并检查待恢复提交日志，存在时返回 `RECOVERY_REQUIRED`，不会执行恢复。 |
 
 ---
 
@@ -193,7 +193,7 @@ npx skills update
 3. `validate ./my-hero [--strict]` 校验协议约束并输出 `{ ok, issues }`；退出码 `3` 表示校验错误。
 4. `render ./my-hero --action <id> --frame <n> --out <png>` 输出一帧逻辑 64×64 画面；默认 scale 4 时 PNG 为 256×256 像素，并打印 `pxs-gen/spatial-manifest/2.0` manifest。
 5. `build ./my-hero --out ./my-hero-dist` 输出规范 `character.json` 与 `character.build.json`（`pxs-gen/build/2.0`）。
-6. `checkpoint` 按新版本号生成 `checkpoint-<newRevision>` 快照（`init` 后首次显式快照为 `checkpoint-2`/revision 2），不会覆盖已有快照；`undo` 以新版本恢复最近或指定快照。
+6. `checkpoint` 按新版本号生成 `checkpoint-<newRevision>` 快照（`init` 后首次显式快照为 `checkpoint-2`/revision 2），不会覆盖已有快照；CLI `undo` 仅恢复 latest checkpoint 并以新版本提交（按 checkpointId 恢复请用 MCP `pxs_undo { workspace, checkpointId }` 或 `@pxs-gen/workspace` 的 `CharacterWorkspace.undo(id)`）。
 7. `simulate` 运行确定性播放（`--bundle` 或 `--workspace`、`--ticks`，可选 `--action`、`--dt`、`--speed`、`--facing`、`--hide-equipment`、`--seed`、`--strict`）。
 8. `preview` 在回环地址提供静态 Viewer。
 
@@ -281,7 +281,7 @@ pxs-gen preview --port 4173
 | `render` | `pxs-gen render <dir> --action <id> --frame <n> --out <file>` | 输出单帧逻辑 64×64 画面 PNG；默认 scale 4（256×256 像素），并打印 Spatial Manifest 2.0。 |
 | `build` | `pxs-gen build <dir> --out <dir>` | 输出规范 `character.json` 与 `character.build.json`（`pxs-gen/build/2.0`）。 |
 | `checkpoint` | `pxs-gen checkpoint <dir> --message <text>` | 以匹配新版本号的 `checkpoint-<newRevision>` 保存 `character.json`（`init` 后为 `checkpoint-2`/revision 2）；不会覆盖已有快照。 |
-| `undo` | `pxs-gen undo <dir>` | 以新版本恢复最近快照。 |
+| `undo` | `pxs-gen undo <dir>` | 仅以新版本恢复 latest checkpoint；CLI 不接受 checkpoint id（按 ID 恢复请使用 MCP `pxs_undo` 或 `CharacterWorkspace.undo(id)`）。 |
 | `simulate` | `pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]` 或 `pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25\|0.5\|1\|2] [--facing e\|w] [--hide-equipment] [--strict]` | 打印确定性播放采样与过渡事件。 |
 | `preview` | `pxs-gen preview [--port <n>] [--dist <dir>]` | 在回环地址提供静态 Viewer（不接受位置参数工作区）。 |
 

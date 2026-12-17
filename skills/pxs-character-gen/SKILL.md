@@ -68,7 +68,7 @@ pxs-gen checkpoint <dir> --message aligned
 pxs-gen undo <dir>
 ```
 
-Gates: `checkpoint` exits 0 with a new id `checkpoint-<newRevision>` matching the newly bumped revision (after `init` at revision 1 / `checkpoint-1`, the first explicit checkpoint is `checkpoint-2`/revision 2; existing checkpoints are never overwritten); `undo` restores the latest checkpoint snapshot at a new revision with exit 0 without modifying checkpoint metadata.
+Gates: `checkpoint` exits 0 with a new id `checkpoint-<newRevision>` matching the newly bumped revision (after `init` at revision 1 / `checkpoint-1`, the first explicit checkpoint is `checkpoint-2`/revision 2; existing checkpoints are never overwritten); CLI `undo` restores only the latest checkpoint snapshot at a new revision with exit 0 without modifying checkpoint metadata (restore a named checkpoint with MCP `pxs_undo { workspace, checkpointId }` or `CharacterWorkspace.undo(id)`; the CLI has no checkpoint-id selector).
 
 ### Step 7 — Simulate deterministic playback
 
@@ -109,7 +109,7 @@ MCP exposes exactly seven tools: `pxs_init`, `pxs_validate`, `pxs_render`, `pxs_
 - `pxs_build { workspace, out }`.
 - `pxs_checkpoint { workspace, message }`.
 - `pxs_undo { workspace, checkpointId? }`.
-- `pxs_preview { workspace, action?, frame? }` — read-only PNG base64 and manifest; reads only `character.json` and does not create `.pxs-gen`; a pending commit journal returns `RECOVERY_REQUIRED` instead of recovering.
+- `pxs_preview { workspace, action?, frame? }` — read-only PNG base64 and manifest; writes no files. A standalone directory containing only `character.json` previews at revision 1 and does not create `.pxs-gen`; when `.pxs-gen` exists it reads revision metadata and checks the pending commit journal, returning `RECOVERY_REQUIRED` without recovering if a journal is pending.
 
 ## CLI Surface
 

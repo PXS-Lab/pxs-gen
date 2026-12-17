@@ -228,6 +228,24 @@ test('blind proof validation checks mean, pairs, packet hash and doc contract cl
     'skills/pxs-character-gen/SKILL.md': docs['skills/pxs-character-gen/SKILL.md'].replaceAll('RECOVERY_REQUIRED', 'RECOVERY'),
   };
   assert.ok(verifyDocContractClaims(stalePreview).some((issue) => issue.includes('RECOVERY_REQUIRED')));
+  const staleUndo = {
+    ...docs,
+    'docs/protocol-v2.md': docs['docs/protocol-v2.md'].replace(
+      'restores only the latest checkpoint',
+      'restores the latest or named checkpoint',
+    ),
+  };
+  assert.ok(verifyDocContractClaims(staleUndo).some((issue) => issue.includes('CLI undo command can select')));
+  const staleUndoSelector = {
+    ...docs,
+    'README.md': docs['README.md'].replace('pxs-gen undo <dir>', 'pxs-gen undo <dir> --id checkpoint-1'),
+  };
+  assert.ok(verifyDocContractClaims(staleUndoSelector).some((issue) => issue.includes('checkpoint id selector')));
+  const stalePreviewReads = {
+    ...docs,
+    'docs/protocol-v2.md': `${docs['docs/protocol-v2.md']}\n\`pxs_preview\` reads only \`character.json\`.\n`,
+  };
+  assert.ok(verifyDocContractClaims(stalePreviewReads).some((issue) => issue.includes('reads only character.json')));
 });
 
 test('missing links and tampered provenance are reported', (t: TestContext) => {

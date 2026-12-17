@@ -180,7 +180,7 @@ If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-
 | `pxs_build` | `workspace`, `out` | Write canonical `character.json` and `character.build.json`. |
 | `pxs_checkpoint` | `workspace`, `message` | Snapshot `character.json` as a named checkpoint. |
 | `pxs_undo` | `workspace`, optional `checkpointId` | Restore the latest or named checkpoint as a new revision. |
-| `pxs_preview` | `workspace`, optional `action`, optional `frame` | Read-only frame PNG (base64) + manifest. Reads only `character.json` and does not create `.pxs-gen`; a pending commit journal returns `RECOVERY_REQUIRED` instead of recovering. |
+| `pxs_preview` | `workspace`, optional `action`, optional `frame` | Read-only frame PNG (base64) + manifest; writes no files. A standalone directory containing only `character.json` previews at revision 1 and does not create `.pxs-gen`; when `.pxs-gen` exists it reads revision metadata and checks the pending commit journal, returning `RECOVERY_REQUIRED` without recovering if a journal is pending. |
 
 ---
 
@@ -193,7 +193,7 @@ If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-
 3. `validate ./my-hero [--strict]` checks protocol invariants and prints `{ ok, issues }`; exit code `3` means validation errors.
 4. `render ./my-hero --action <id> --frame <n> --out <png>` writes one deterministic logical 64×64 frame as a 256×256 PNG at the default scale 4 and prints its `pxs-gen/spatial-manifest/2.0` manifest.
 5. `build ./my-hero --out ./my-hero-dist` writes canonical `character.json` and `character.build.json` (`pxs-gen/build/2.0`).
-6. `checkpoint` snapshots tracked `character.json` under a new id `checkpoint-<newRevision>` matching the bumped revision (after init, the first explicit checkpoint is `checkpoint-2`/revision 2; existing checkpoints are never overwritten); `undo` restores the latest or named checkpoint as a new revision.
+6. `checkpoint` snapshots tracked `character.json` under a new id `checkpoint-<newRevision>` matching the bumped revision (after init, the first explicit checkpoint is `checkpoint-2`/revision 2; existing checkpoints are never overwritten); CLI `undo` restores only the latest checkpoint as a new revision (restore a named checkpoint with MCP `pxs_undo { workspace, checkpointId }` or `@pxs-gen/workspace` `CharacterWorkspace.undo(id)`).
 7. `simulate` runs deterministic playback (`--bundle` or `--workspace`, `--ticks`, optional `--action`, `--dt`, `--speed`, `--facing`, `--hide-equipment`, `--seed`, `--strict`).
 8. `preview` serves the static Viewer on loopback.
 
@@ -281,7 +281,7 @@ pxs-gen preview --port 4173
 | `render` | `pxs-gen render <dir> --action <id> --frame <n> --out <file>` | Write one logical 64×64 frame PNG at the default scale 4 (256×256 pixels) and print Spatial Manifest 2.0. |
 | `build` | `pxs-gen build <dir> --out <dir>` | Write canonical `character.json` and `character.build.json` (`pxs-gen/build/2.0`). |
 | `checkpoint` | `pxs-gen checkpoint <dir> --message <text>` | Snapshot `character.json` under `checkpoint-<newRevision>` matching the bumped revision (after init: `checkpoint-2`/revision 2); existing checkpoints are never overwritten. |
-| `undo` | `pxs-gen undo <dir>` | Restore the latest checkpoint as a new revision. |
+| `undo` | `pxs-gen undo <dir>` | Restore only the latest checkpoint as a new revision; the CLI has no checkpoint-id selector (use MCP `pxs_undo` or `CharacterWorkspace.undo(id)` for a named checkpoint). |
 | `simulate` | `pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]` or `pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25\|0.5\|1\|2] [--facing e\|w] [--hide-equipment] [--strict]` | Print deterministic playback samples and transition events. |
 | `preview` | `pxs-gen preview [--port <n>] [--dist <dir>]` | Serve the static Viewer on loopback (no positional workspace argument). |
 

@@ -382,19 +382,26 @@ export function verifyDocContractClaims(docs: Record<string, string>): string[] 
     ['docs/protocol-v2.md', protocol, [
       'frames: {}', 'partAnchorPx', 'occupiedBBoxPx', 'inspect', 'per-frame cell origins',
       'checkpoint-<newRevision>', 'checkpoint-1', 'checkpoint-2', 'never overwritten',
+      'restores only the latest checkpoint', 'pxs_undo { workspace, checkpointId }', 'CharacterWorkspace.undo(id)',
       'does not create `.pxs-gen`', 'RECOVERY_REQUIRED', 'pending commit journal',
+      'writes no files', 'reads revision metadata', 'revision 1',
     ]],
     ['README.md', docs['README.md'] ?? '', [
       'checkpoint-<newRevision>', 'checkpoint-1', 'checkpoint-2', 'never overwritten',
+      'only the latest checkpoint', 'pxs_undo { workspace, checkpointId }', 'CharacterWorkspace.undo(id)',
       'does not create `.pxs-gen`', 'RECOVERY_REQUIRED',
+      'writes no files', 'reads revision metadata', 'revision 1',
     ]],
     ['README.zh-CN.md', docs['README.zh-CN.md'] ?? '', [
       'checkpoint-<newRevision>', 'checkpoint-1', 'checkpoint-2', '不会覆盖',
-      '不会创建 `.pxs-gen`', 'RECOVERY_REQUIRED',
+      'CLI `undo` 仅恢复', 'pxs_undo { workspace, checkpointId }', 'CharacterWorkspace.undo(id)',
+      '不会创建 `.pxs-gen`', 'RECOVERY_REQUIRED', '不写入文件', 'revision 元数据', 'revision 1',
     ]],
     ['skills/pxs-character-gen/SKILL.md', docs['skills/pxs-character-gen/SKILL.md'] ?? '', [
       'checkpoint-<newRevision>', 'checkpoint-1', 'checkpoint-2', 'never overwritten',
+      'only the latest checkpoint', 'pxs_undo { workspace, checkpointId }', 'CharacterWorkspace.undo(id)',
       'does not create `.pxs-gen`', 'RECOVERY_REQUIRED',
+      'writes no files', 'reads revision metadata', 'revision 1',
     ]],
   ];
   for (const [rel, text, tokens] of checks) {
@@ -404,6 +411,16 @@ export function verifyDocContractClaims(docs: Record<string, string>): string[] 
   }
   if (/`frames`: per slot\/frame placed/.test(protocol)) {
     issues.push('docs/protocol-v2.md retains stale single-mode frames geometry description');
+  }
+  const allDocs = Object.values(docs).join('\n');
+  if (/`undo`:?\s+restores\s+the\s+latest\s+or\s+named/i.test(allDocs) || /CLI\s+`undo`[^\n]*(?:latest or named|最近或指定)/i.test(allDocs)) {
+    issues.push('docs imply the CLI undo command can select a named checkpoint by id');
+  }
+  if (/pxs-gen\s+undo[^\n]*(?:--id|checkpointId)\b/i.test(allDocs)) {
+    issues.push('docs imply pxs-gen undo accepts a checkpoint id selector');
+  }
+  if (/reads only `character\.json`|仅读取 `character\.json`/i.test(allDocs)) {
+    issues.push('docs must not claim pxs_preview reads only character.json; describe revision metadata and pending journal checks');
   }
   return issues;
 }
