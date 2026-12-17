@@ -2,39 +2,41 @@
 
 ## Scope
 
-This page describes the stable `pxs-gen/1.0` conceptual protocol, its validation and routing contracts, and the boundary between core concepts and backend payloads. Runtime execution, behavior trees, rendering and gameplay are outside this page.
+This page describes the `pxs-gen/2.0` character protocol, its validation and pose-resolution contracts, and the boundary between core types and tooling payloads. Runtime execution, compilation, rendering and tooling are outside this page.
 
 ## Current state
 
-`CharacterBundle` is the flat compiler input: `schemaVersion`, `id`, `rig`, `palette`, `parts`, `actions`, `clips`, `equipment`, and optional `actionMap`.
+A `V2Bundle` is the canonical `pxs-gen/2.0` input:
 
-- `RigArchetype` declares canonical Rig-Local sockets, slots and facing. The coordinate contract is right-handed, `+y` up, `+x` forward, feet origin, normalized to reference height.
-- `MaterialSlotDef` carries only `baseColor`, optional tags and extensions. `MaterialPalette` is the semantic color source shared by 2D and 3D.
-- `PartAsset` carries structured visibility, slot hiding, action overrides, per-part color overrides and opaque backend representations. Geometry is confined to `representations['pxs-2d']` or `representations['vox-3d']`.
-- `ActionSpec` and `ClipSpec` describe semantic actions, deterministic routing and keyframes. Core contains no clock, FSM, combat values or implicit weapon naming.
-- Backend capabilities declare supported channels. `pxs-2d` rejects non-zero rotation, non-unit scale and non-zero Z translation; `vox-3d` supports full 3D affine/TRS transforms through `translate3D`, `rotateEuler` and `scale3D`.
-- One extension registry accepts any `ID_RE` namespace. Built-ins are `pxs.shading2d`, `pxs.rig2d`, `pxs.pbr`, `pxs.rig3d`, and opaque `pxs.matter`. Unknown namespaces are preserved, warned in lenient mode and rejected in strict mode. `registerExtensionValidator(namespace, validator, { replace: true })` lets a host explicitly replace a built-in or previously registered namespace validator without changing `verdictOf` or default duplicate-registration errors; `@pxs-gen/matter` uses this opt-in to register the structured `pxs.matter` validator, while core and unloaded hosts keep the opaque passthrough behavior.
+- Top-level fields: `schemaVersion: 'pxs-gen/2.0'`, `id`, `base: 'humanoid-64'`, `actionLib: '1.0.0'`, `palette`, `parts`, optional `vfxParts`, `vfx`, and `actionExtensions`.
+- `V2Palette` carries `ramps` (named color ramps), `slotRamps` (slot-to-ramp references), optional `vfxRamps`, `outline` (`classic_ink` or `sel_out_unified`) and `ink`.
+- `V2Part` carries `id`, `slot` (body or equipment slot, or `vfx`), `raster { default, poses? }` with grid and anchor per pose, plus optional `hidesSlots`, `attackOnly` and `vfxId`.
+- `HUMANOID_64_BASE` fixes the 64×64 canvas, `groundY: 50`, body slots, equipment slots, layer groups, pose variants, anchors, protected joints and default ramps. `ACTION_LIBRARY` defines the `1.0.0` preset actions (`PRESET_ACTION_IDS`); `GENERIC_VFX_IDS` defines generic VFX ids.
+- `ActionExtension` uses `schemaVersion: 'pxs-action-ext/2.0'` with `id`, `name`, `loop`, `frames` and optional `layers`.
 
-Public APIs and exact field shapes are documented in `docs/protocol-v1.md`; executable contracts live in `packages/protocol/src/`.
+Public functions:
+
+- `validateV2Bundle(input)` returns `{ ok, issues }` with `V2Issue { code, severity, path, message }` using stable `V2_*` codes (`V2_SCHEMA_REQUIRED`, `V2_SCHEMA_UNSUPPORTED`, `V2_BASE_UNKNOWN`, `V2_ACTIONLIB_UNSUPPORTED`, `V2_FIELD_FORBIDDEN`, `V2_FIELD_MISSING`, `V2_ID_INVALID`, `V2_LIMIT_EXCEEDED`, `V2_SLOT_UNKNOWN`, `V2_PART_SLOT_MISMATCH`, `V2_PART_UNRESOLVED`, `V2_PART_DUPLICATE`, `V2_RASTER_INVALID`, `V2_ANCHOR_INVALID`, `V2_PALETTE_INVALID`, `V2_HIDE_INVALID`, `V2_VFX_UNKNOWN`, `V2_POSE_UNKNOWN`, `V2_ACTION_DUPLICATE`, `V2_ACTION_INVALID`, `V2_FRAME_INVALID`, `V2_LAYER_UNKNOWN`, `V2_POSE_MISSING`). `V2ValidationError` wraps error issues.
+- `resolveV2Bundle(input)` validates and resolves bundles into actions, frames, parts and fallback choices; `resolvePose` resolves a requested pose through exact, part, base and library fallbacks.
+- `validateActionExtension` validates custom action extensions against preset/extension ids.
+- `canonicalHash` and `canonicalStringify` provide deterministic hashing/serialization; `V2_SCHEMA_VERSION` and `V2_ACTION_EXTENSION_SCHEMA_VERSION` export the schema strings.
 
 ## Invariants
 
-- Core types and imports contain no 2D grid, pixel anchor, ramp, outline, projection or chemistry fields. `PartAsset.asymmetric.mirrorPolicy` is a core semantic declaration; `mirror2D` stays backend-only.
-- Record keys equal asset ids; all ids match `ID_RE`.
-- Socket, slot, material, action, clip, equipment and override references must resolve.
-- Socket parent chains must be acyclic; keyframes, clip rules and extension payloads must have valid shapes.
-- Action resolution is deterministic: equipped part overrides by slot priority, then `actionMap`, then asset actions. Clip rules rank by criteria tier: part tags + facing, then part tags, then facing, then unconditional; within a tier the first rule in array order wins.
-- `sampleClipState` is the single source of action/clip-derived state for every backend.
-- `pxs.matter` is never interpreted by protocol, Pixel or Voxel code; only an explicitly loaded optional package may replace the opaque validator with structured validation.
+- Schema, validation codes and resolution precedence remain stable and deterministic; equal input yields equal issues, resolution and hashes.
+- Core protocol types and imports contain no DOM, filesystem, runtime, renderer or tool-package dependencies.
+- Core types stay backend-agnostic: palette, raster, slots, equipment, VFX and action data are plain JSON values validated at the boundary.
+- `resolveV2Bundle` never mutates its input and rejects invalid bundles with structured issues.
 
 ## Where it lives
 
-- Core implementation: `packages/protocol/src/`
-- Public API reference: `docs/protocol-v1.md`
-- Shared-media fixture: `fixtures/shared-character.ts`
-- Headless Voxel proof: `packages/voxel-fixture/`
+- Types and constants: `packages/protocol/src/v2/types.ts`, `packages/protocol/src/v2/constants.ts`, `packages/protocol/src/v2/base.ts`, `packages/protocol/src/v2/actions.ts`
+- Validation and resolution: `packages/protocol/src/v2/validate.ts`, `packages/protocol/src/v2/extensions.ts`, `packages/protocol/src/v2/fallback.ts`
+- Public exports and helpers: `packages/protocol/src/index.ts`, `packages/protocol/src/hash.ts`, `packages/protocol/src/schema-version.ts`
+- Provenance assets: `packages/protocol/src/v2-assets/`
+- Tests: `packages/protocol/test/core-boundary.test.ts`, `packages/protocol/test/hash.test.ts`, `packages/protocol/test/public-surface.test.ts`, `packages/protocol/test/v2/*.test.ts`
 - Decision rationale: `.agents/adr/implemented/architecture/2026-12-14-conceptual-character-protocol-and-extensions.md`
 
 ## Change obligations
 
-A change to core fields, validation codes, routing, capabilities, extension namespaces or schema status must update `docs/protocol-v1.md`, the protocol tests, the shared-media fixture and this page in the same change. A change that alters the core/backend boundary requires a new or updated ADR.
+A change to schema fields, validation codes, resolution precedence, constants or action-library behavior must update the protocol tests, this page and the ADR in the same change.
