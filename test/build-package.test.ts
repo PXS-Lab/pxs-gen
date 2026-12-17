@@ -155,6 +155,118 @@ test('build package rejects unsafe viewer dist targets before touching core or s
   }
 });
 
+test('build package rejects symlinked output roots before cleanup and preserves external dist sentinels', (t: TestContext) => {
+  const cases: Array<{
+    name: string;
+    setup: (root: string, container: string) => {
+      distOverride?: string;
+      viewerOverride?: string;
+      error: RegExp;
+      sentinels: Sentinel[];
+    };
+  }> = [
+    {
+      name: 'default dist symlink',
+      setup: (root: string, container: string) => {
+        const external = join(container, 'external-core', 'dist');
+        mkdirSync(external, { recursive: true });
+        writeFileSync(join(external, 'sentinel.txt'), 'external core dist keep');
+        symlinkSync(external, join(root, 'dist'), 'dir');
+        return {
+          error: /unsafe PXS_GEN_DIST_DIR ".*": output directory must not be a symlink/,
+          sentinels: [
+            sentinel(join(external, 'sentinel.txt')),
+            sentinel(join(root, 'package.json')),
+            sentinel(join(root, 'packages/protocol/src/index.ts')),
+          ],
+        };
+      },
+    },
+    {
+      name: 'default packages/viewer/dist symlink',
+      setup: (root: string, container: string) => {
+        const external = join(container, 'external-viewer', 'dist');
+        mkdirSync(external, { recursive: true });
+        writeFileSync(join(external, 'sentinel.txt'), 'external viewer dist keep');
+        const defaultCore = join(root, 'dist');
+        mkdirSync(defaultCore, { recursive: true });
+        writeFileSync(join(defaultCore, 'core-sentinel.txt'), 'default core dist keep');
+        symlinkSync(external, join(root, 'packages/viewer/dist'), 'dir');
+        return {
+          error: /unsafe PXS_GEN_VIEWER_DIST_DIR ".*": output directory must not be a symlink/,
+          sentinels: [
+            sentinel(join(external, 'sentinel.txt')),
+            sentinel(join(defaultCore, 'core-sentinel.txt')),
+            sentinel(join(root, 'package.json')),
+            sentinel(join(root, 'packages/protocol/src/index.ts')),
+            sentinel(join(root, 'packages/viewer/src/index.ts')),
+          ],
+        };
+      },
+    },
+    {
+      name: 'core override symlink',
+      setup: (root: string, container: string) => {
+        const external = join(container, 'external-override-core', 'dist');
+        mkdirSync(external, { recursive: true });
+        writeFileSync(join(external, 'sentinel.txt'), 'override core dist keep');
+        const linked = join(container, 'linked-core', 'dist');
+        mkdirSync(dirname(linked), { recursive: true });
+        symlinkSync(external, linked, 'dir');
+        return {
+          distOverride: linked,
+          error: /unsafe PXS_GEN_DIST_DIR ".*": output directory must not be a symlink/,
+          sentinels: [
+            sentinel(join(external, 'sentinel.txt')),
+            sentinel(join(root, 'package.json')),
+            sentinel(join(root, 'packages/protocol/src/index.ts')),
+          ],
+        };
+      },
+    },
+    {
+      name: 'viewer override symlink',
+      setup: (root: string, container: string) => {
+        const external = join(container, 'external-override-viewer', 'dist');
+        mkdirSync(external, { recursive: true });
+        writeFileSync(join(external, 'sentinel.txt'), 'override viewer dist keep');
+        const coreDist = join(container, 'build', 'dist');
+        mkdirSync(coreDist, { recursive: true });
+        writeFileSync(join(coreDist, 'core-sentinel.txt'), 'core dist keep');
+        const linked = join(container, 'linked-viewer', 'dist');
+        mkdirSync(dirname(linked), { recursive: true });
+        symlinkSync(external, linked, 'dir');
+        return {
+          distOverride: coreDist,
+          viewerOverride: linked,
+          error: /unsafe PXS_GEN_VIEWER_DIST_DIR ".*": output directory must not be a symlink/,
+          sentinels: [
+            sentinel(join(external, 'sentinel.txt')),
+            sentinel(join(coreDist, 'core-sentinel.txt')),
+            sentinel(join(root, 'package.json')),
+            sentinel(join(root, 'packages/viewer/src/index.ts')),
+          ],
+        };
+      },
+    },
+  ];
+
+  for (const entry of cases) {
+    const { root, container } = fakeCheckout(t);
+    const configured = entry.setup(root, container);
+    const child = runBuild(
+      configured.distOverride,
+      configured.viewerOverride,
+      root,
+      join(root, 'scripts', 'build-package.ts'),
+    );
+    assert.equal(child.signal, null, `${entry.name}: ${child.stderr || child.stdout}`);
+    assert.equal(child.status, 1, `${entry.name}: ${child.stderr || child.stdout}`);
+    assert.match(child.stderr, configured.error, `${entry.name}: ${child.stderr}`);
+    assertSentinelsIntact(configured.sentinels, entry.name);
+  }
+});
+
 test('build package rejects coincident or nested core and viewer output roots before cleanup', (t: TestContext) => {
   const cases = [
     {

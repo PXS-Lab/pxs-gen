@@ -7,6 +7,7 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -37,6 +38,21 @@ function canonicalPath(path: string): string {
   return join(realpathSync(existing), ...suffix);
 }
 
+function isSymlink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+    ) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 function isWithin(parent: string, child: string): boolean {
   const rel = relative(parent, child);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
@@ -55,19 +71,32 @@ function validateOutputDir(envName: string, dir: string): void {
   }
 }
 
+function resolveOutputDir(envName: string, override: string | undefined, defaultDir: string): string {
+  const requested = override ? resolve(override) : defaultDir;
+  if (isSymlink(requested)) {
+    throw new Error(`unsafe ${envName} "${requested}": output directory must not be a symlink`);
+  }
+  const dir = canonicalPath(requested);
+  if (!override && dir !== requested) {
+    throw new Error(
+      `unsafe ${envName} "${requested}": default output directory must not be redirected by a symlink`,
+    );
+  }
+  validateOutputDir(envName, dir);
+  return dir;
+}
+
 const DIST_DIR_OVERRIDE = process.env.PXS_GEN_DIST_DIR;
-const DIST_DIR = canonicalPath(
-  DIST_DIR_OVERRIDE ? resolve(DIST_DIR_OVERRIDE) : join(REPO_ROOT, 'dist'),
-);
-validateOutputDir('PXS_GEN_DIST_DIR', DIST_DIR);
+const DIST_DIR = resolveOutputDir('PXS_GEN_DIST_DIR', DIST_DIR_OVERRIDE, join(REPO_ROOT, 'dist'));
 
 const VIEWER_ASSETS_DIR = join(REPO_ROOT, 'packages', 'viewer', 'assets');
 const VIEWER_DIST_OVERRIDE = process.env.PXS_GEN_VIEWER_DIST_DIR;
 const BUILD_VIEWER_DIST = !DIST_DIR_OVERRIDE || Boolean(VIEWER_DIST_OVERRIDE);
-const VIEWER_DIST_DIR = canonicalPath(
-  VIEWER_DIST_OVERRIDE ? resolve(VIEWER_DIST_OVERRIDE) : join(REPO_ROOT, 'packages', 'viewer', 'dist'),
+const VIEWER_DIST_DIR = resolveOutputDir(
+  'PXS_GEN_VIEWER_DIST_DIR',
+  VIEWER_DIST_OVERRIDE,
+  join(REPO_ROOT, 'packages', 'viewer', 'dist'),
 );
-validateOutputDir('PXS_GEN_VIEWER_DIST_DIR', VIEWER_DIST_DIR);
 if (isWithin(DIST_DIR, VIEWER_DIST_DIR) || isWithin(VIEWER_DIST_DIR, DIST_DIR)) {
   throw new Error(
     `unsafe build output roots: PXS_GEN_DIST_DIR "${DIST_DIR}" and PXS_GEN_VIEWER_DIST_DIR "${VIEWER_DIST_DIR}" must not coincide or be nested`,
