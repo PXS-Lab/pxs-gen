@@ -29,8 +29,8 @@ export interface ImportOptions {
   background: GuideBackground;
   ramp: 3 | 6;
   characterId: string;
-  parts: readonly Partial<Record<CharacterSlot, Uint8Array>>[];
-  poses: readonly Partial<Record<CharacterSlot, Partial<Record<PoseVariant, Uint8Array>>>>[];
+  parts: Readonly<Partial<Record<CharacterSlot, Uint8Array>>>;
+  poses: Readonly<Partial<Record<CharacterSlot, Partial<Record<PoseVariant, Uint8Array>>>>>;
   rampNames: Readonly<Partial<Record<CharacterSlot, string>>>;
 }
 
@@ -93,6 +93,16 @@ const CHARACTER_SLOTS_BY_NAME: Readonly<Record<string, true>> = Object.fromEntri
 const POSES_BY_NAME: Readonly<Record<string, true>> = Object.fromEntries(
   POSE_VARIANTS.map((variant) => [variant, true]),
 );
+const SLOT_PRIORITY: readonly EquipmentSlot[] = [
+  'helmet',
+  'hair',
+  'chest',
+  'arms_gear',
+  'legs_gear',
+  'weapon',
+  'offhand',
+  'cape',
+];
 
 interface ColorEntry {
   packed: number;
@@ -253,19 +263,32 @@ function loadQuantized(bytes: Uint8Array, key: Rgb | null): QuantizedImage {
       if (scale === 1) {
         value = classify(tx, ty);
       } else {
+        let foreground = 0;
+        let background = 0;
+        let topLeft = -1;
         const counts = new Map<number, number>();
         for (let oy = 0; oy < scale; oy += 1) {
           for (let ox = 0; ox < scale; ox += 1) {
             const sample = classify(tx * scale + ox, ty * scale + oy);
+            if (oy === 0 && ox === 0) topLeft = sample;
+            if (sample === -1) {
+              background += 1;
+              continue;
+            }
+            foreground += 1;
             counts.set(sample, (counts.get(sample) ?? 0) + 1);
           }
         }
+        const foregroundWins = foreground > background
+          || (foreground === background && topLeft !== -1);
         value = -1;
-        let bestCount = 0;
-        for (const [candidate, count] of counts) {
-          if (count > bestCount) {
-            bestCount = count;
-            value = candidate;
+        if (foregroundWins) {
+          let bestCount = 0;
+          for (const [candidate, count] of counts) {
+            if (count > bestCount) {
+              bestCount = count;
+              value = candidate;
+            }
           }
         }
       }
@@ -341,12 +364,15 @@ function findShift(mask: Uint8Array, target: Uint8Array, targetCount: number): {
     || left[1] - right[1]
     || left[0] - right[0]);
 
+  let sourceForeground = 0;
+  for (let index = 0; index < PIXELS; index += 1) {
+    if (mask[index] !== 0) sourceForeground += 1;
+  }
   let bestDx = 0;
   let bestDy = 0;
   let bestIou = -1;
   for (const [dx, dy] of offsets) {
     let intersection = 0;
-    let foreground = 0;
     for (let y = 0; y < CANVAS; y += 1) {
       const sy = y - dy;
       if (sy < 0 || sy >= CANVAS) continue;
@@ -354,11 +380,10 @@ function findShift(mask: Uint8Array, target: Uint8Array, targetCount: number): {
         const sx = x - dx;
         if (sx < 0 || sx >= CANVAS) continue;
         if (mask[sy * CANVAS + sx] === 0) continue;
-        foreground += 1;
         if (target[y * CANVAS + x] !== 0) intersection += 1;
       }
     }
-    const union = foreground + targetCount - intersection;
+    const union = sourceForeground + targetCount - intersection;
     const iou = union === 0 ? 0 : intersection / union;
     if (iou > bestIou) {
       bestIou = iou;
@@ -370,31 +395,75 @@ function findShift(mask: Uint8Array, target: Uint8Array, targetCount: number): {
   return { dx: bestDx, dy: bestDy };
 }
 
-function shiftRaster(image: QuantizedImage, dx: number, dy: number): QuantizedImage {
-  if (dx === 0 && dy === 0) return image;
+function shiftRaster(image: QuantizedImage, dx: number, dy: number): { image: QuantizedImage; offCanvas: number } {
+  if (dx === 0 && dy === 0) return { image, offCanvas: 0 };
   const mask = new Uint8Array(PIXELS);
   const rgb = new Uint8Array(PIXELS * 3);
-  for (let y = 0; y < CANVAS; y += 1) {
-    const sy = y - dy;
-    if (sy < 0 || sy >= CANVAS) continue;
-    for (let x = 0; x < CANVAS; x += 1) {
-      const sx = x - dx;
-      if (sx < 0 || sx >= CANVAS) continue;
-      if (image.mask[sy * CANVAS + sx] === 0) continue;
-      const target = y * CANVAS + x;
+  let offCanvas = 0;
+  for (let sy = 0; sy < CANVAS; sy += 1) {
+    for (let sx = 0; sx < CANVAS; sx += 1) {
       const source = sy * CANVAS + sx;
+      if (image.mask[source] === 0) continue;
+      const x = sx + dx;
+      const y = sy + dy;
+      if (x < 0 || x >= CANVAS || y < 0 || y >= CANVAS) {
+        offCanvas += 1;
+        continue;
+      }
+      const target = y * CANVAS + x;
       mask[target] = 1;
       rgb[target * 3] = image.rgb[source * 3]!;
       rgb[target * 3 + 1] = image.rgb[source * 3 + 1]!;
       rgb[target * 3 + 2] = image.rgb[source * 3 + 2]!;
     }
   }
-  return { mask, rgb };
+  return { image: { mask, rgb }, offCanvas };
 }
 
-function cropToRegion(mask: Uint8Array, region: SlotRegion, anchor: readonly [number, number]): Crop {
+function resolveOwnership(rasters: ReadonlyMap<EquipmentSlot, QuantizedImage>): Map<EquipmentSlot, Uint8Array> {
+  const owner = new Int8Array(PIXELS).fill(-1);
+  for (let priority = 0; priority < SLOT_PRIORITY.length; priority += 1) {
+    const slot = SLOT_PRIORITY[priority]!;
+    const raster = rasters.get(slot);
+    if (raster === undefined) continue;
+    const region = SLOT_REGIONS[slot];
+    for (let y = region.y0; y <= region.y1; y += 1) {
+      for (let x = region.x0; x <= region.x1; x += 1) {
+        const index = y * CANVAS + x;
+        if (raster.mask[index] !== 0 && owner[index] === -1) owner[index] = priority;
+      }
+    }
+  }
+  const owned = new Map<EquipmentSlot, Uint8Array>();
+  for (const [slot, raster] of rasters) {
+    const priority = SLOT_PRIORITY.indexOf(slot);
+    const region = SLOT_REGIONS[slot];
+    const mask = new Uint8Array(raster.mask);
+    for (const [otherSlot, otherRaster] of rasters) {
+      if (SLOT_PRIORITY.indexOf(otherSlot) >= priority) continue;
+      const otherRegion = SLOT_REGIONS[otherSlot];
+      for (let y = Math.max(region.y0, otherRegion.y0); y <= Math.min(region.y1, otherRegion.y1); y += 1) {
+        for (let x = Math.max(region.x0, otherRegion.x0); x <= Math.min(region.x1, otherRegion.x1); x += 1) {
+          const index = y * CANVAS + x;
+          if (mask[index] === 0 || otherRaster.mask[index] === 0) continue;
+          const pixelOwner = owner[index]!;
+          if (pixelOwner !== -1 && pixelOwner !== priority) mask[index] = 0;
+        }
+      }
+    }
+    owned.set(slot, mask);
+  }
+  return owned;
+}
+
+function cropToRegion(
+  mask: Uint8Array,
+  region: SlotRegion,
+  anchor: readonly [number, number],
+  offCanvas = 0,
+): Crop {
   const kept = new Uint8Array(PIXELS);
-  let overflow = 0;
+  let overflow = offCanvas;
   let x0 = CANVAS;
   let y0 = CANVAS;
   let x1 = -1;
@@ -443,7 +512,11 @@ function distinctColorCount(crop: Crop, rgb: Uint8Array): number {
   return seen.size;
 }
 
-function mapRamp(crop: Crop, rgb: Uint8Array, rampSize: 3 | 6): MappedRamp | null {
+function selectRampColors(
+  crop: Crop,
+  rgb: Uint8Array,
+  rampSize: 3 | 6,
+): { picked: Rgb[]; colors: number } | null {
   const colors = new Map<number, Rgb>();
   const lumas = new Set<number>();
   for (let y = crop.y0; y <= crop.y1; y += 1) {
@@ -468,7 +541,13 @@ function mapRamp(crop: Crop, rgb: Uint8Array, rampSize: 3 | 6): MappedRamp | nul
   for (let step = 1; step < picked.length; step += 1) {
     if (picked[step]!.luma <= picked[step - 1]!.luma) return null;
   }
-  const pickedColors = picked.map((entry) => entry.color);
+  return { picked: picked.map((entry) => entry.color), colors: colors.size };
+}
+
+function mapRamp(crop: Crop, rgb: Uint8Array, rampSize: 3 | 6): MappedRamp | null {
+  const selection = selectRampColors(crop, rgb, rampSize);
+  if (selection === null) return null;
+  const pickedColors = selection.picked;
   const ramp = pickedColors.map(toHex) as unknown as ColorRamp;
   const grid: string[] = [];
   for (let y = crop.y0; y <= crop.y1; y += 1) {
@@ -499,7 +578,7 @@ function mapRamp(crop: Crop, rgb: Uint8Array, rampSize: 3 | 6): MappedRamp | nul
     }
     grid.push(row);
   }
-  return { ramp, picked: pickedColors, grid, colors: colors.size };
+  return { ramp, picked: pickedColors, grid, colors: selection.colors };
 }
 
 function mapPoseGrid(crop: Crop, rgb: Uint8Array, picked: readonly Rgb[]): string[] {
@@ -564,34 +643,55 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
   }
 
   const defaultImages = new Map<CharacterSlot, Uint8Array>();
-  for (const record of options.parts) {
-    for (const [rawSlot, bytes] of Object.entries(record)) {
-      if (bytes === undefined) continue;
-      defaultImages.set(assertCharacterSlot(rawSlot), bytes);
-    }
+  for (const [rawSlot, bytes] of Object.entries(options.parts)) {
+    if (bytes === undefined) continue;
+    defaultImages.set(assertCharacterSlot(rawSlot), bytes);
   }
   const poseImages = new Map<CharacterSlot, Map<PoseVariant, Uint8Array>>();
-  for (const record of options.poses) {
-    for (const [rawSlot, variants] of Object.entries(record)) {
-      if (variants === undefined) continue;
-      const slot = assertCharacterSlot(rawSlot);
-      let slotVariants = poseImages.get(slot);
-      if (!slotVariants) {
-        slotVariants = new Map();
-        poseImages.set(slot, slotVariants);
+  for (const [rawSlot, variants] of Object.entries(options.poses)) {
+    if (variants === undefined) continue;
+    const slot = assertCharacterSlot(rawSlot);
+    let slotVariants = poseImages.get(slot);
+    if (!slotVariants) {
+      slotVariants = new Map();
+      poseImages.set(slot, slotVariants);
+    }
+    for (const [rawVariant, bytes] of Object.entries(variants)) {
+      if (bytes === undefined) continue;
+      if (!Object.hasOwn(POSES_BY_NAME, rawVariant) || rawVariant === 'default') {
+        throw new WorkspaceError('IMPORT_INPUT_INVALID', `unknown pose variant "${rawVariant}"`, {
+          slot,
+          variant: rawVariant,
+          allowed: POSE_VARIANTS.filter((variant) => variant !== 'default'),
+        });
       }
-      for (const [rawVariant, bytes] of Object.entries(variants)) {
-        if (bytes === undefined) continue;
-        if (!Object.hasOwn(POSES_BY_NAME, rawVariant) || rawVariant === 'default') {
-          throw new WorkspaceError('IMPORT_INPUT_INVALID', `unknown pose variant "${rawVariant}"`, {
-            slot,
-            variant: rawVariant,
-            allowed: POSE_VARIANTS.filter((variant) => variant !== 'default'),
-          });
-        }
-        slotVariants.set(rawVariant as PoseVariant, bytes);
+      slotVariants.set(rawVariant as PoseVariant, bytes);
+    }
+  }
+
+  const chosenRampNames = new Map<EquipmentSlot, string>();
+  for (const slot of EQUIPMENT_SLOTS) {
+    if (!defaultImages.has(slot)) continue;
+    const name = options.rampNames[slot] ?? `${slot}_${options.characterId}`;
+    assertRampName(name);
+    for (const [otherSlot, otherName] of chosenRampNames) {
+      if (otherName === name) {
+        throw new WorkspaceError(
+          'IMPORT_INPUT_INVALID',
+          `ramp name "${name}" for slot "${slot}" collides with imported slot "${otherSlot}"`,
+          { slot, rampName: name, conflictSlot: otherSlot },
+        );
       }
     }
+    for (const [rawOther, existingName] of Object.entries(base.palette.slotRamps)) {
+      if (rawOther === slot || existingName !== name) continue;
+      throw new WorkspaceError(
+        'IMPORT_INPUT_INVALID',
+        `ramp name "${name}" for slot "${slot}" is already used by slot "${rawOther}"`,
+        { slot, rampName: name, conflictSlot: rawOther },
+      );
+    }
+    chosenRampNames.set(slot, name);
   }
 
   const diagnostics: ImportDiagnostic[] = [];
@@ -605,31 +705,61 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
   bundle.id = options.characterId;
   let emittedSlots = 0;
 
-  for (const slot of CHARACTER_SLOTS) {
+  for (const slot of BODY_SLOTS) {
     const hasDefault = defaultImages.has(slot);
     const poseMap = poseImages.get(slot);
     const hasPoses = poseMap !== undefined && poseMap.size > 0;
     if (!hasDefault && !hasPoses) continue;
+    report({
+      code: 'SLOT_NOT_ALLOWED',
+      slot,
+      message: `body slot "${slot}" cannot be imported; only equipment slots are allowed`,
+    });
+  }
 
-    if ((BODY_SLOTS as readonly string[]).includes(slot)) {
-      report({
-        code: 'SLOT_NOT_ALLOWED',
-        slot,
-        message: `body slot "${slot}" cannot be imported; only equipment slots are allowed`,
-      });
-      continue;
-    }
-    const equipmentSlot = slot as EquipmentSlot;
+  const alignedDefaults = new Map<EquipmentSlot, {
+    shift: { dx: number; dy: number };
+    raster: QuantizedImage;
+    offCanvas: number;
+  }>();
+  for (const slot of EQUIPMENT_SLOTS) {
+    const bytes = defaultImages.get(slot);
+    if (bytes === undefined) continue;
+    const region = SLOT_REGIONS[slot];
+    const regionTarget = regionMask(region);
+    const loaded = loadQuantized(bytes, key);
+    const shift = findShift(loaded.mask, regionTarget.mask, regionTarget.count);
+    const shifted = shiftRaster(loaded, shift.dx, shift.dy);
+    alignedDefaults.set(slot, { shift, raster: shifted.image, offCanvas: shifted.offCanvas });
+  }
+  const alignedRasters = new Map<EquipmentSlot, QuantizedImage>();
+  for (const [slot, entry] of alignedDefaults) alignedRasters.set(slot, entry.raster);
+  const ownedMasks = resolveOwnership(alignedRasters);
+
+  for (const equipmentSlot of EQUIPMENT_SLOTS) {
+    const hasDefault = defaultImages.has(equipmentSlot);
+    const poseMap = poseImages.get(equipmentSlot);
+    const hasPoses = poseMap !== undefined && poseMap.size > 0;
+    if (!hasDefault && !hasPoses) continue;
     const errorsBeforeSlot = errorCount;
 
-    const defaultBytes = defaultImages.get(slot);
+    const defaultBytes = defaultImages.get(equipmentSlot);
     if (defaultBytes === undefined) {
       report({
         code: 'IMPORT_EMPTY',
-        slot,
-        message: `slot "${slot}" requires a default PNG in --parts`,
+        slot: equipmentSlot,
+        message: `slot "${equipmentSlot}" requires a default PNG in --parts`,
       });
       continue;
+    }
+    const aligned = alignedDefaults.get(equipmentSlot)!;
+    if (aligned.shift.dx !== 0 || aligned.shift.dy !== 0) {
+      report({
+        code: 'IMPORT_DRIFT',
+        slot: equipmentSlot,
+        message: `slot "${equipmentSlot}" aligned by (${String(aligned.shift.dx)}, ${String(aligned.shift.dy)})`,
+        details: { dx: aligned.shift.dx, dy: aligned.shift.dy },
+      });
     }
 
     const region = SLOT_REGIONS[equipmentSlot];
@@ -637,32 +767,26 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
       32 + SLOT_ANCHORS[equipmentSlot][0],
       GROUND_Y + SLOT_ANCHORS[equipmentSlot][1],
     ] as const;
-    const regionTarget = regionMask(region);
-    const defaultLoaded = loadQuantized(defaultBytes, key);
-    const defaultShift = findShift(defaultLoaded.mask, regionTarget.mask, regionTarget.count);
-    if (defaultShift.dx !== 0 || defaultShift.dy !== 0) {
-      report({
-        code: 'IMPORT_DRIFT',
-        slot,
-        message: `slot "${slot}" aligned by (${String(defaultShift.dx)}, ${String(defaultShift.dy)})`,
-        details: { dx: defaultShift.dx, dy: defaultShift.dy },
-      });
-    }
-    const defaultRaster = shiftRaster(defaultLoaded, defaultShift.dx, defaultShift.dy);
-    const defaultCrop = cropToRegion(defaultRaster.mask, region, slotAnchor);
+    const defaultRaster = aligned.raster;
+    const defaultCrop = cropToRegion(
+      ownedMasks.get(equipmentSlot)!,
+      region,
+      slotAnchor,
+      aligned.offCanvas,
+    );
     if (defaultCrop.overflow > 0) {
       report({
         code: 'IMPORT_OVERFLOW',
-        slot,
-        message: `slot "${slot}" dropped ${String(defaultCrop.overflow)} foreground pixel(s) outside its region`,
+        slot: equipmentSlot,
+        message: `slot "${equipmentSlot}" dropped ${String(defaultCrop.overflow)} foreground pixel(s) outside its region`,
         details: { count: defaultCrop.overflow },
       });
     }
     if (defaultCrop.empty) {
       report({
         code: 'IMPORT_EMPTY',
-        slot,
-        message: `slot "${slot}" has no foreground pixels inside its region`,
+        slot: equipmentSlot,
+        message: `slot "${equipmentSlot}" has no foreground pixels inside its region`,
       });
       continue;
     }
@@ -670,8 +794,8 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
     if (mapped === null) {
       report({
         code: 'IMPORT_UNMAPPED',
-        slot,
-        message: `slot "${slot}" has fewer than ${String(options.ramp)} distinct-luma colors for a ${String(options.ramp)}-tone ramp`,
+        slot: equipmentSlot,
+        message: `slot "${equipmentSlot}" has fewer than ${String(options.ramp)} distinct-luma colors for a ${String(options.ramp)}-tone ramp`,
       });
       continue;
     }
@@ -681,8 +805,8 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
     if (missing.length > 0) {
       report({
         code: 'POSE_COVERAGE_REQUIRED',
-        slot,
-        message: `slot "${slot}" is missing required pose variant(s): ${missing.join(', ')}`,
+        slot: equipmentSlot,
+        message: `slot "${equipmentSlot}" is missing required pose variant(s): ${missing.join(', ')}`,
         details: { missing },
       });
       continue;
@@ -719,26 +843,36 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
       if (shift.dx !== 0 || shift.dy !== 0) {
         report({
           code: 'IMPORT_DRIFT',
-          slot,
-          message: `slot "${slot}" pose "${variant}" aligned by (${String(shift.dx)}, ${String(shift.dy)})`,
+          slot: equipmentSlot,
+          message: `slot "${equipmentSlot}" pose "${variant}" aligned by (${String(shift.dx)}, ${String(shift.dy)})`,
           details: { dx: shift.dx, dy: shift.dy },
         });
       }
-      const raster = shiftRaster(loaded, shift.dx, shift.dy);
-      const crop = cropToRegion(raster.mask, region, slotAnchor);
+      const shifted = shiftRaster(loaded, shift.dx, shift.dy);
+      const raster = shifted.image;
+      const crop = cropToRegion(raster.mask, region, slotAnchor, shifted.offCanvas);
       if (crop.overflow > 0) {
         report({
           code: 'IMPORT_OVERFLOW',
-          slot,
-          message: `slot "${slot}" pose "${variant}" dropped ${String(crop.overflow)} foreground pixel(s) outside its region`,
+          slot: equipmentSlot,
+          message: `slot "${equipmentSlot}" pose "${variant}" dropped ${String(crop.overflow)} foreground pixel(s) outside its region`,
           details: { count: crop.overflow },
         });
       }
       if (crop.empty) {
         report({
           code: 'IMPORT_EMPTY',
-          slot,
-          message: `slot "${slot}" pose "${variant}" has no foreground pixels inside its region`,
+          slot: equipmentSlot,
+          message: `slot "${equipmentSlot}" pose "${variant}" has no foreground pixels inside its region`,
+        });
+        continue;
+      }
+      if (selectRampColors(crop, raster.rgb, options.ramp) === null) {
+        report({
+          code: 'IMPORT_UNMAPPED',
+          slot: equipmentSlot,
+          message: `slot "${equipmentSlot}" pose "${variant}" has fewer than ${String(options.ramp)} distinct-luma colors for a ${String(options.ramp)}-tone ramp`,
+          details: { pose: variant },
         });
         continue;
       }
@@ -762,8 +896,7 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
     }
     if (errorCount !== errorsBeforeSlot) continue;
 
-    const rampName = options.rampNames[equipmentSlot] ?? `${equipmentSlot}_${options.characterId}`;
-    assertRampName(rampName);
+    const rampName = chosenRampNames.get(equipmentSlot)!;
     const part: V2Part = {
       id: partId,
       slot: equipmentSlot,

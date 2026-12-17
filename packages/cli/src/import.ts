@@ -1,12 +1,13 @@
-import { readFileSync } from 'node:fs';
+import { realpathSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import {
   BODY_SLOTS,
   EQUIPMENT_SLOTS,
   POSE_VARIANTS,
   canonicalStringify,
+  validateV2Bundle,
   type CharacterSlot,
   type PoseVariant,
   type V2Bundle,
@@ -194,16 +195,63 @@ function readPng(path: string): Uint8Array {
   }
 }
 
+function canonicalPath(path: string): string {
+  const absolute = resolve(path);
+  try {
+    return realpathSync(absolute);
+  } catch {
+    try {
+      return join(realpathSync(dirname(absolute)), basename(absolute));
+    } catch {
+      return absolute;
+    }
+  }
+}
+
+function assertOutNotBase(inputPath: string, outPath: string): void {
+  let same = canonicalPath(inputPath) === canonicalPath(outPath);
+  if (!same) {
+    try {
+      const input = statSync(inputPath);
+      const out = statSync(outPath);
+      same = input.dev === out.dev && input.ino === out.ino;
+    } catch {
+      same = false;
+    }
+  }
+  if (!same) return;
+  throw new CliError(
+    'INPUT_INVALID',
+    '--out must not resolve to the input character.json; use --write for in-place updates',
+    { out: outPath, input: inputPath },
+    2,
+  );
+}
+
+function validateBaseShape(base: V2Bundle, path: string): void {
+  const validation = validateV2Bundle(base);
+  if (validation.ok) return;
+  throw new WorkspaceError('WORKSPACE_INVALID', `base bundle "${path}" failed shape validation`, {
+    path,
+    issues: validation.issues,
+  });
+}
+
 export async function runImport(request: ImportRequest): Promise<WorkspaceCommandResult> {
   let workspace: CharacterWorkspace | undefined;
-  let base: V2Bundle;
-  if (request.target.endsWith('.json')) {
-    base = readBundleFile(request.target, 'IMPORT_INPUT_INVALID');
-  } else if (request.write) {
+  const inputPath = request.target.endsWith('.json')
+    ? request.target
+    : join(request.target, 'character.json');
+  if (request.out !== undefined) assertOutNotBase(inputPath, request.out);
+
+  let base = readBundleFile(
+    inputPath,
+    request.target.endsWith('.json') ? 'IMPORT_INPUT_INVALID' : 'WORKSPACE_INVALID',
+  );
+  validateBaseShape(base, inputPath);
+  if (request.write) {
     workspace = await CharacterWorkspace.open(request.target);
     base = workspace.readBundle();
-  } else {
-    base = readBundleFile(join(request.target, 'character.json'), 'WORKSPACE_INVALID');
   }
 
   const partsRecord: Partial<Record<CharacterSlot, Uint8Array>> = {};
@@ -219,8 +267,8 @@ export async function runImport(request: ImportRequest): Promise<WorkspaceComman
     background: request.background,
     ramp: request.ramp,
     characterId: request.id ?? `${base.id}-variant`,
-    parts: [partsRecord],
-    poses: [posesRecord],
+    parts: partsRecord,
+    poses: posesRecord,
     rampNames: request.rampNames,
   });
 

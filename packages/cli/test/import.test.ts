@@ -3,10 +3,12 @@ import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,20 +18,24 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { canonicalStringify, type V2Bundle } from '@pxs-gen/protocol';
-import { CharacterWorkspace, decodePng } from '@pxs-gen/workspace';
+import {
+  CharacterWorkspace,
+  convertPngToParts,
+  decodePng,
+  encodePng,
+} from '@pxs-gen/workspace';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
 const STARTER_DIR = resolve(REPO_ROOT, 'fixtures/starter-humanoid');
 const HAIR_PNG = resolve(REPO_ROOT, 'packages/workspace/test/fixtures/import/hair-64.png');
-// Each example supplies one head-layer default-only slot; torso layers cannot pass
-// the protected-joint gate when a full-character render is cropped into them.
+const PROTECTED_JOINTS = [[29, 32], [35, 32], [30, 42], [34, 42]] as const;
 const ROUND_TRIP_SLOTS: Readonly<Record<string, readonly string[]>> = {
-  knight: ['helmet'],
-  mage: ['hair'],
-  rogue: ['hair'],
-  engineer: ['helmet'],
-  archer: ['hair'],
+  knight: ['helmet', 'chest'],
+  mage: ['hair', 'chest'],
+  rogue: ['hair', 'chest'],
+  engineer: ['helmet', 'chest'],
+  archer: ['hair', 'chest'],
 };
 
 function runCli(args: string[]): SpawnSyncReturns<string> {
@@ -54,8 +60,61 @@ function parseError(stderr: string): { code: string; message: string; details: u
   return error;
 }
 
+function clearCanvasPixels(
+  bytes: Uint8Array,
+  pixels: readonly (readonly [number, number])[],
+): Uint8Array {
+  const decoded = decodePng(bytes);
+  const rgba = new Uint8Array(decoded.rgba);
+  const scale = decoded.width / 64;
+  for (const [cx, cy] of pixels) {
+    for (let oy = 0; oy < scale; oy += 1) {
+      for (let ox = 0; ox < scale; ox += 1) {
+        const at = ((cy * scale + oy) * decoded.width + cx * scale + ox) * 4;
+        rgba[at + 3] = 0;
+      }
+    }
+  }
+  return encodePng(decoded.width, decoded.height, rgba);
+}
+
+// Full-character renders fill the chest region, so clearing protected-joint
+// pixels changes the ±2 alignment. Iterate cleared source pixels against the
+// reported chest shift until the set is stable for the final drift.
+function touchUpChest(
+  renderPng: Uint8Array,
+  base: V2Bundle,
+): { png: Uint8Array; cleared: readonly (readonly [number, number])[] } {
+  const cleared = new Map<string, readonly [number, number]>();
+  for (let iteration = 0; iteration < 25; iteration += 1) {
+    const touched = clearCanvasPixels(renderPng, [...cleared.values()]);
+    const probe = convertPngToParts(base, {
+      background: 'transparent',
+      ramp: 3,
+      characterId: 'touch-up-probe',
+      parts: { chest: touched },
+      poses: {},
+      rampNames: {},
+    });
+    const drift = probe.diagnostics.find((diagnostic) =>
+      diagnostic.code === 'IMPORT_DRIFT' && diagnostic.slot === 'chest');
+    const details = (drift?.details ?? { dx: 0, dy: 0 }) as { dx: number; dy: number };
+    let added = false;
+    for (const [jx, jy] of PROTECTED_JOINTS) {
+      const x = jx - details.dx;
+      const y = jy - details.dy;
+      const key = `${String(x)},${String(y)}`;
+      if (cleared.has(key)) continue;
+      cleared.set(key, [x, y]);
+      added = true;
+    }
+    if (!added) return { png: touched, cleared: [...cleared.values()] };
+  }
+  throw new Error('chest protected-joint touch-up did not stabilize');
+}
+
 for (const [name, slots] of Object.entries(ROUND_TRIP_SLOTS)) {
-  test(`round trip ${name}: render idle frame 0 -> import -> validate --strict -> qa-fidelity --strict`, (t: TestContext) => {
+  test(`round trip ${name}: render idle frame 0 -> chest failure -> touch-up -> import -> validate --strict -> qa-fidelity --strict`, (t: TestContext) => {
     const root = tempDir(t);
     const sourceDir = join(root, 'source');
     mkdirSync(sourceDir, { recursive: true });
@@ -69,12 +128,42 @@ for (const [name, slots] of Object.entries(ROUND_TRIP_SLOTS)) {
       '--action', 'idle', '--frame', '0', '--out', renderPath,
     ]);
     assert.equal(render.status, 0, render.stderr);
-    const decoded = decodePng(readFileSync(renderPath));
+    const renderBytes = readFileSync(renderPath);
+    const decoded = decodePng(renderBytes);
     assert.equal(decoded.width, 256);
     assert.equal(decoded.height, 256);
 
+    // Without protected-joint touch-up, the supplied chest slot fails strict compilation.
+    const rawOutPath = join(root, `${name}-raw.json`);
+    const rawParts = slots.map((slot) => `${slot}=${renderPath}`).join(',');
+    const rawImported = runCli([
+      'import', STARTER_DIR,
+      '--parts', rawParts,
+      '--id', `${name}-variant`,
+      '--out', rawOutPath,
+    ]);
+    assert.equal(rawImported.status, 0, rawImported.stderr);
+    const rawFresh = join(root, 'raw-workspace');
+    mkdirSync(rawFresh, { recursive: true });
+    writeFileSync(join(rawFresh, 'character.json'), readFileSync(rawOutPath));
+    const rawValidated = runCli(['validate', rawFresh, '--strict']);
+    assert.equal(rawValidated.status, 3, rawValidated.stderr || rawValidated.stdout);
+    const rawIssues = JSON.parse(rawValidated.stdout) as {
+      ok: boolean;
+      issues: Array<{ code: string }>;
+    };
+    assert.equal(rawIssues.ok, false);
+    assert.ok(rawIssues.issues.some((issue) => issue.code === 'LAYER_CLIPPING'));
+
+    const base = JSON.parse(readFileSync(join(STARTER_DIR, 'character.json'), 'utf8')) as V2Bundle;
+    const touchUp = touchUpChest(renderBytes, base);
+    assert.ok(touchUp.cleared.length > 0);
+    const chestPath = join(root, `${name}-chest.png`);
+    writeFileSync(chestPath, touchUp.png);
+
     const outPath = join(root, `${name}-variant.json`);
-    const parts = slots.map((slot) => `${slot}=${renderPath}`).join(',');
+    const parts = slots.map((slot) =>
+      `${slot}=${slot === 'chest' ? chestPath : renderPath}`).join(',');
     const imported = runCli([
       'import', STARTER_DIR,
       '--parts', parts,
@@ -239,4 +328,129 @@ test('usage, input and not-ok exit codes follow the CLI contract', (t: TestConte
   const writeJsonBase = runCli(['import', basePath, '--parts', `hair=${HAIR_PNG}`, '--write']);
   assert.equal(writeJsonBase.status, 2);
   assert.equal(parseError(writeJsonBase.stderr).code, 'IMPORT_INPUT_INVALID');
+});
+
+test('ramp name collisions are rejected and a slot own exclusive ramp can be replaced', (t: TestContext) => {
+  const root = tempDir(t);
+  const outPath = join(root, 'named.json');
+  const collision = runCli([
+    'import', STARTER_DIR,
+    '--parts', `hair=${HAIR_PNG}`,
+    '--name-ramp', 'hair=skin',
+    '--out', outPath,
+  ]);
+  assert.equal(collision.status, 2);
+  assert.equal(parseError(collision.stderr).code, 'IMPORT_INPUT_INVALID');
+  assert.equal(existsSync(outPath), false);
+
+  const safe = runCli([
+    'import', STARTER_DIR,
+    '--parts', `hair=${HAIR_PNG}`,
+    '--name-ramp', 'hair=hair',
+    '--out', outPath,
+  ]);
+  assert.equal(safe.status, 0, safe.stderr);
+  const payload = parseStdout(safe);
+  assert.equal(payload.ok, true);
+  const bundle = JSON.parse(readFileSync(outPath, 'utf8')) as V2Bundle;
+  assert.equal(bundle.palette.slotRamps.hair, 'hair');
+  assert.equal(bundle.palette.ramps.hair?.length, 3);
+});
+
+test('malformed base fails WORKSPACE_INVALID exit 2 without writing anything', (t: TestContext) => {
+  const root = tempDir(t);
+  const malformed = canonicalStringify({
+    id: 'demo',
+    palette: { ramps: {}, slotRamps: {} },
+    parts: {},
+    equipment: {},
+  });
+  const baseDir = join(root, 'malformed');
+  mkdirSync(baseDir, { recursive: true });
+  const basePath = join(baseDir, 'character.json');
+  writeFileSync(basePath, malformed);
+  const outPath = join(root, 'malformed-out.json');
+
+  const dry = runCli(['import', baseDir, '--parts', `hair=${HAIR_PNG}`]);
+  assert.equal(dry.status, 2);
+  assert.equal(parseError(dry.stderr).code, 'WORKSPACE_INVALID');
+
+  const out = runCli(['import', baseDir, '--parts', `hair=${HAIR_PNG}`, '--out', outPath]);
+  assert.equal(out.status, 2);
+  assert.equal(parseError(out.stderr).code, 'WORKSPACE_INVALID');
+  assert.equal(existsSync(outPath), false);
+
+  const jsonPath = join(root, 'malformed.json');
+  writeFileSync(jsonPath, malformed);
+  const jsonDry = runCli(['import', jsonPath, '--parts', `hair=${HAIR_PNG}`]);
+  assert.equal(jsonDry.status, 2);
+  assert.equal(parseError(jsonDry.stderr).code, 'WORKSPACE_INVALID');
+
+  const write = runCli(['import', baseDir, '--parts', `hair=${HAIR_PNG}`, '--write']);
+  assert.equal(write.status, 2);
+  assert.equal(parseError(write.stderr).code, 'WORKSPACE_INVALID');
+  assert.equal(readFileSync(basePath, 'utf8'), malformed);
+  assert.equal(existsSync(join(baseDir, '.pxs-gen')), false);
+});
+
+test('--out aliasing the input character.json is refused with INPUT_INVALID', async (t: TestContext) => {
+  const root = tempDir(t);
+  const workspaceDir = join(root, 'workspace');
+  assert.equal(runCli(['init', workspaceDir]).status, 0);
+  const characterPath = join(workspaceDir, 'character.json');
+  const beforeRaw = readFileSync(characterPath, 'utf8');
+  const workspace = await CharacterWorkspace.open(workspaceDir);
+  const beforeRevision = workspace.revision;
+  const beforeCheckpoints = workspace.listCheckpoints();
+
+  const direct = runCli([
+    'import', workspaceDir,
+    '--parts', `hair=${HAIR_PNG}`,
+    '--out', characterPath,
+  ]);
+  assert.equal(direct.status, 2);
+  assert.equal(parseError(direct.stderr).code, 'INPUT_INVALID');
+
+  const normalized = runCli([
+    'import', workspaceDir,
+    '--parts', `hair=${HAIR_PNG}`,
+    '--out', join(workspaceDir, 'nested', '..', 'character.json'),
+  ]);
+  assert.equal(normalized.status, 2);
+  assert.equal(parseError(normalized.stderr).code, 'INPUT_INVALID');
+
+  const linkPath = join(root, 'character-link.json');
+  symlinkSync(characterPath, linkPath);
+  const linked = runCli([
+    'import', workspaceDir,
+    '--parts', `hair=${HAIR_PNG}`,
+    '--out', linkPath,
+  ]);
+  assert.equal(linked.status, 2);
+  assert.equal(parseError(linked.stderr).code, 'INPUT_INVALID');
+
+  const hardLinkPath = join(root, 'character-hardlink.json');
+  linkSync(characterPath, hardLinkPath);
+  const hardLinked = runCli([
+    'import', workspaceDir,
+    '--parts', `hair=${HAIR_PNG}`,
+    '--out', hardLinkPath,
+  ]);
+  assert.equal(hardLinked.status, 2);
+  assert.equal(parseError(hardLinked.stderr).code, 'INPUT_INVALID');
+
+  const jsonBase = join(root, 'base.json');
+  writeFileSync(jsonBase, beforeRaw);
+  const jsonAlias = runCli([
+    'import', jsonBase,
+    '--parts', `hair=${HAIR_PNG}`,
+    '--out', join(root, '.', 'base.json'),
+  ]);
+  assert.equal(jsonAlias.status, 2);
+  assert.equal(parseError(jsonAlias.stderr).code, 'INPUT_INVALID');
+
+  assert.equal(readFileSync(characterPath, 'utf8'), beforeRaw);
+  const after = await CharacterWorkspace.open(workspaceDir);
+  assert.equal(after.revision, beforeRevision);
+  assert.deepEqual(after.listCheckpoints(), beforeCheckpoints);
 });

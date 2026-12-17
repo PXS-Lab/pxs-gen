@@ -14,6 +14,7 @@ import {
 
 import {
   SLOT_REGIONS,
+  WorkspaceError,
   convertPngToParts,
   decodePng,
   encodePng,
@@ -39,8 +40,8 @@ function options(overrides: Partial<ImportOptions> = {}): ImportOptions {
     background: 'transparent',
     ramp: 3,
     characterId: 'hero-1',
-    parts: [],
-    poses: [],
+    parts: {},
+    poses: {},
     rampNames: {},
     ...overrides,
   };
@@ -124,8 +125,8 @@ function assertStrictImport(result: ImportResult): V2Bundle {
 }
 
 test('256 px input downscales to the same result as its 64 px reference', () => {
-  const small = convertPngToParts(starterBundle(), options({ parts: [{ hair: fixture('hair-64.png') }] }));
-  const large = convertPngToParts(starterBundle(), options({ parts: [{ hair: fixture('hair-256.png') }] }));
+  const small = convertPngToParts(starterBundle(), options({ parts: { hair: fixture('hair-64.png') } }));
+  const large = convertPngToParts(starterBundle(), options({ parts: { hair: fixture('hair-256.png') } }));
   assert.deepEqual(large, small);
   assert.equal(small.ok, true);
   assert.deepEqual(small.diagnostics, []);
@@ -136,11 +137,11 @@ test('256 px input downscales to the same result as its 64 px reference', () => 
 test('key background --bg #ff00ff matches the transparent result', () => {
   const keyed = convertPngToParts(
     starterBundle(),
-    options({ background: '#ff00ff', parts: [{ chest: fixture('chest-key.png') }] }),
+    options({ background: '#ff00ff', parts: { chest: fixture('chest-key.png') } }),
   );
   const transparent = convertPngToParts(
     starterBundle(),
-    options({ background: 'transparent', parts: [{ chest: transparentChest() }] }),
+    options({ background: 'transparent', parts: { chest: transparentChest() } }),
   );
   assert.deepEqual(keyed, transparent);
   assert.equal(keyed.ok, true);
@@ -148,10 +149,10 @@ test('key background --bg #ff00ff matches the transparent result', () => {
 });
 
 test('a 2 px shifted input reports IMPORT_DRIFT { dx, dy } and lands on the same grid', () => {
-  const plain = convertPngToParts(starterBundle(), options({ parts: [{ hair: fixture('hair-64.png') }] }));
+  const plain = convertPngToParts(starterBundle(), options({ parts: { hair: fixture('hair-64.png') } }));
   const shifted = convertPngToParts(
     starterBundle(),
-    options({ parts: [{ hair: shiftImage(fixture('hair-64.png'), -2, 0) }] }),
+    options({ parts: { hair: shiftImage(fixture('hair-64.png'), -2, 0) } }),
   );
   assert.equal(shifted.ok, true);
   const drift = single(shifted, 'IMPORT_DRIFT');
@@ -169,11 +170,11 @@ test('pixels outside the region count as IMPORT_OVERFLOW and are dropped', () =>
   paint(rgba, 64, { x0: 30, x1: 33, y0: 43, y1: 46 }, ['#bd6b6b']);
   const overflow = convertPngToParts(
     starterBundle(),
-    options({ parts: [{ chest: encodePng(64, 64, rgba) }] }),
+    options({ parts: { chest: encodePng(64, 64, rgba) } }),
   );
   const clean = convertPngToParts(
     starterBundle(),
-    options({ parts: [{ chest: transparentChest() }] }),
+    options({ parts: { chest: transparentChest() } }),
   );
   assert.equal(overflow.ok, true);
   const diagnostic = single(overflow, 'IMPORT_OVERFLOW');
@@ -190,7 +191,7 @@ test('a two-color input with --ramp 6 reports IMPORT_UNMAPPED', () => {
   paint(rgba, 64, { x0: 21, x1: 30, y0: 19, y1: 28 }, ['#111111', '#dddddd']);
   const result = convertPngToParts(
     starterBundle(),
-    options({ ramp: 6, parts: [{ hair: encodePng(64, 64, rgba) }] }),
+    options({ ramp: 6, parts: { hair: encodePng(64, 64, rgba) } }),
   );
   assert.equal(result.ok, false);
   const diagnostic = single(result, 'IMPORT_UNMAPPED');
@@ -201,7 +202,7 @@ test('a two-color input with --ramp 6 reports IMPORT_UNMAPPED', () => {
 });
 
 test('hair with only default is ok and the emitted bundle passes strict validation', () => {
-  const result = convertPngToParts(starterBundle(), options({ parts: [{ hair: fixture('hair-64.png') }] }));
+  const result = convertPngToParts(starterBundle(), options({ parts: { hair: fixture('hair-64.png') } }));
   assert.equal(result.ok, true);
   assert.deepEqual(result.diagnostics, []);
   assert.ok(result.bundle !== null);
@@ -239,7 +240,7 @@ test('a six-tone ramp maps six luma-ordered colors to symbols 1..6', () => {
   }
   const result = convertPngToParts(
     starterBundle(),
-    options({ ramp: 6, parts: [{ hair: encodePng(64, 64, rgba) }] }),
+    options({ ramp: 6, parts: { hair: encodePng(64, 64, rgba) } }),
   );
   assert.equal(result.ok, true);
   assert.equal(result.bundle!.palette.ramps['hair_hero-1']!.length, 6);
@@ -267,7 +268,7 @@ test('downscale majority vote breaks ties by the top-left sample', () => {
   }
   const result = convertPngToParts(
     starterBundle(),
-    options({ parts: [{ hair: encodePng(128, 128, source) }] }),
+    options({ parts: { hair: encodePng(128, 128, source) } }),
   );
   assert.equal(result.ok, true);
   assert.deepEqual(result.parts[0], {
@@ -284,7 +285,7 @@ test('cape without walk_a/walk_b reports POSE_COVERAGE_REQUIRED', () => {
   paint(rgba, 64, { ...SLOT_REGIONS.cape }, ['#221133', '#553377', '#9977bb']);
   const result = convertPngToParts(
     starterBundle(),
-    options({ parts: [{ cape: encodePng(64, 64, rgba) }] }),
+    options({ parts: { cape: encodePng(64, 64, rgba) } }),
   );
   assert.equal(result.ok, false);
   const diagnostic = single(result, 'POSE_COVERAGE_REQUIRED');
@@ -302,8 +303,8 @@ test('weapon with every required pose emits all eight poses without deriving any
   const result = convertPngToParts(
     starterBundle(),
     options({
-      parts: [{ weapon: fixture('weapon-default.png') }],
-      poses: [{ weapon: poses }],
+      parts: { weapon: fixture('weapon-default.png') },
+      poses: { weapon: poses },
     }),
   );
   assert.equal(result.ok, true);
@@ -329,8 +330,8 @@ test('weapon with every required pose passes strict validation with an in-grid a
   const result = convertPngToParts(
     starterBundle(),
     options({
-      parts: [{ weapon: paintedPatch(patch, colors) }],
-      poses: [{ weapon: poses }],
+      parts: { weapon: paintedPatch(patch, colors) },
+      poses: { weapon: poses },
     }),
   );
   const bundle = assertStrictImport(result);
@@ -351,8 +352,8 @@ test('offhand with every required pose passes strict validation with an in-grid 
   const result = convertPngToParts(
     starterBundle(),
     options({
-      parts: [{ offhand: paintedPatch(patch, colors) }],
-      poses: [{ offhand: poses }],
+      parts: { offhand: paintedPatch(patch, colors) },
+      poses: { offhand: poses },
     }),
   );
   const bundle = assertStrictImport(result);
@@ -373,8 +374,8 @@ test('cape with every required pose passes strict validation with an in-grid anc
   const result = convertPngToParts(
     starterBundle(),
     options({
-      parts: [{ cape: paintedPatch(patch, colors) }],
-      poses: [{ cape: poses }],
+      parts: { cape: paintedPatch(patch, colors) },
+      poses: { cape: poses },
     }),
   );
   const bundle = assertStrictImport(result);
@@ -388,7 +389,7 @@ test('cape with every required pose passes strict validation with an in-grid anc
 test('head in --parts reports SLOT_NOT_ALLOWED and ok === false', () => {
   const result = convertPngToParts(
     starterBundle(),
-    options({ parts: [{ head: fixture('head.png') }] }),
+    options({ parts: { head: fixture('head.png') } }),
   );
   assert.equal(result.ok, false);
   const diagnostic = single(result, 'SLOT_NOT_ALLOWED');
@@ -405,7 +406,7 @@ test('output bundle keeps base, actionLib, schemaVersion and every body slot byt
     base,
     options({
       characterId: 'delta-hero',
-      parts: [{ chest: transparentChest() }],
+      parts: { chest: transparentChest() },
       rampNames: { chest: 'chest_delta' },
     }),
   );
@@ -433,15 +434,227 @@ test('output bundle keeps base, actionLib, schemaVersion and every body slot byt
 test('two runs return deep-equal results', () => {
   const first = convertPngToParts(
     starterBundle(),
-    options({ parts: [{ hair: fixture('hair-64.png'), chest: transparentChest() }] }),
+    options({ parts: { hair: fixture('hair-64.png'), chest: transparentChest() } }),
   );
   const second = convertPngToParts(
     starterBundle(),
-    options({ parts: [{ hair: fixture('hair-64.png'), chest: transparentChest() }] }),
+    options({ parts: { hair: fixture('hair-64.png'), chest: transparentChest() } }),
   );
   assert.deepEqual(second, first);
   assert.equal(canonicalStringify(second.bundle!), canonicalStringify(first.bundle!));
   assert.equal(first.ok, true);
   assert.deepEqual(validateWorkspaceBundle(first.bundle!, { strict: true }), { ok: true, issues: [] });
   assert.deepEqual(EQUIPMENT_SLOTS.slice(0, 2), ['hair', 'helmet']);
+});
+
+test('overlapping slot pixels follow step-4 priority across supplied aligned masks', () => {
+  const colors = ['#101010', '#808080', '#f0f0f0'];
+  const hairRgba = blank();
+  paint(hairRgba, 64, { x0: 30, x1: 32, y0: 25, y1: 25 }, colors, 0);
+  paint(hairRgba, 64, { x0: 30, x1: 32, y0: 34, y1: 34 }, colors, 1);
+  const chestRgba = blank();
+  paint(chestRgba, 64, { x0: 30, x1: 32, y0: 34, y1: 34 }, colors, 1);
+  paint(chestRgba, 64, { x0: 30, x1: 32, y0: 41, y1: 41 }, colors, 2);
+  const result = convertPngToParts(
+    starterBundle(),
+    options({
+      parts: {
+        hair: encodePng(64, 64, hairRgba),
+        chest: encodePng(64, 64, chestRgba),
+      },
+    }),
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.diagnostics, []);
+  const hair = result.bundle!.parts.hair!.raster.default;
+  assert.equal(hair.grid.length, 11);
+  assert.ok(hair.grid.every((row) => row.length === 3));
+  assert.ok(/^[0-9]{3}$/.test(hair.grid[0]!), 'hair-exclusive row kept');
+  assert.ok(/^[0-9]{3}$/.test(hair.grid[9]!), 'shared row owned by hair');
+  assert.equal(hair.grid[10], '...');
+  const chest = result.bundle!.parts.chest!.raster.default;
+  assert.equal(chest.grid.length, 2);
+  assert.ok(chest.grid.every((row) => row.length === 3));
+  assert.equal(chest.grid[0], '...');
+  assert.ok(/^[0-9]{3}$/.test(chest.grid[1]!), 'chest-exclusive row kept');
+  assert.equal(chest.grid.filter((row) => /^[0-9]{3}$/.test(row)).length, 1);
+});
+
+test('a lower-priority slot with only shared pixels reports IMPORT_EMPTY', () => {
+  const shared = paintedPatch(
+    { x0: 30, x1: 32, y0: 34, y1: 34 },
+    ['#101010', '#808080', '#f0f0f0'],
+  );
+  const result = convertPngToParts(
+    starterBundle(),
+    options({ parts: { hair: shared, chest: shared } }),
+  );
+  assert.equal(result.ok, false);
+  const empty = single(result, 'IMPORT_EMPTY');
+  assert.ok(empty);
+  assert.equal(empty.slot, 'chest');
+  assert.equal(result.parts.some((part) => part.slot === 'hair'), true);
+  assert.equal(result.parts.some((part) => part.slot === 'chest'), false);
+  assert.equal(result.bundle, null);
+});
+
+test('downscale votes foreground-vs-background first, then the winning foreground color with top-left ties', () => {
+  const width = 192;
+  const source = new Uint8Array(width * width * 4);
+  const colors = ['#101010', '#808080', '#f0f0f0'];
+  const setSample = (x: number, y: number, ox: number, oy: number, hex: string | null): void => {
+    if (hex === null) return;
+    const at = ((y * 3 + oy) * width + (x * 3 + ox)) * 4;
+    source[at] = Number.parseInt(hex.slice(1, 3), 16);
+    source[at + 1] = Number.parseInt(hex.slice(3, 5), 16);
+    source[at + 2] = Number.parseInt(hex.slice(5, 7), 16);
+    source[at + 3] = 255;
+  };
+  for (let ox = 0; ox < 3; ox += 1) {
+    for (let oy = 0; oy < 3; oy += 1) {
+      setSample(25, 25, ox, oy, colors[0]!);
+      setSample(26, 25, ox, oy, colors[1]!);
+      setSample(27, 25, ox, oy, colors[2]!);
+    }
+  }
+  // 5 foreground vs 4 background; foreground colors tie 2:2 with the top-left color first.
+  const block: Array<Array<string | null>> = [
+    [colors[0]!, colors[1]!, null],
+    [colors[0]!, colors[1]!, null],
+    [colors[2]!, null, null],
+  ];
+  for (let oy = 0; oy < 3; oy += 1) {
+    for (let ox = 0; ox < 3; ox += 1) setSample(28, 25, ox, oy, block[oy]![ox]!);
+  }
+  const result = convertPngToParts(
+    starterBundle(),
+    options({ parts: { hair: encodePng(width, width, source) } }),
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.parts[0], {
+    slot: 'hair', partId: 'hair-hero-1', pose: 'default', width: 8, height: 11, anchor: [7, 10], colors: 3,
+  });
+  assert.deepEqual(
+    result.bundle!.parts.hair!.raster.default.grid,
+    ['1231....', ...Array.from({ length: 10 }, () => '........')],
+  );
+});
+
+test('alignment counts full source foreground and reports off-canvas shifted pixels as overflow', () => {
+  const colors = ['#101010', '#808080', '#f0f0f0'];
+  const cleanRgba = blank();
+  paint(cleanRgba, 64, { x0: 25, x1: 27, y0: 25, y1: 25 }, colors);
+  const clean = convertPngToParts(
+    starterBundle(),
+    options({ parts: { hair: encodePng(64, 64, cleanRgba) } }),
+  );
+  const strayRgba = new Uint8Array(cleanRgba);
+  const strayAt = (25 * 64 + 0) * 4;
+  strayRgba[strayAt] = 0xf0;
+  strayRgba[strayAt + 1] = 0xf0;
+  strayRgba[strayAt + 2] = 0xf0;
+  strayRgba[strayAt + 3] = 255;
+  const strayed = convertPngToParts(
+    starterBundle(),
+    options({ parts: { hair: encodePng(64, 64, strayRgba) } }),
+  );
+  assert.equal(strayed.ok, true);
+  assert.equal(single(strayed, 'IMPORT_DRIFT'), undefined);
+  assert.deepEqual(single(strayed, 'IMPORT_OVERFLOW')?.details, { count: 1 });
+  assert.deepEqual(
+    strayed.bundle!.parts.hair!.raster.default.grid,
+    clean.bundle!.parts.hair!.raster.default.grid,
+  );
+
+  const clippedRgba = blank();
+  paint(clippedRgba, 64, { x0: 20, x1: 22, y0: 25, y1: 25 }, colors);
+  const edgeAt = (25 * 64 + 63) * 4;
+  clippedRgba[edgeAt] = 0xf0;
+  clippedRgba[edgeAt + 1] = 0xf0;
+  clippedRgba[edgeAt + 2] = 0xf0;
+  clippedRgba[edgeAt + 3] = 255;
+  const clipped = convertPngToParts(
+    starterBundle(),
+    options({ parts: { hair: encodePng(64, 64, clippedRgba) } }),
+  );
+  assert.equal(clipped.ok, true);
+  assert.deepEqual(single(clipped, 'IMPORT_DRIFT')?.details, { dx: 1, dy: 0 });
+  assert.deepEqual(single(clipped, 'IMPORT_OVERFLOW')?.details, { count: 1 });
+  assert.deepEqual(
+    clipped.bundle!.parts.hair!.raster.default.grid,
+    ['123.........', ...Array.from({ length: 10 }, () => '............')],
+  );
+});
+
+test('pose images pass distinct-luma eligibility and failure reports IMPORT_UNMAPPED with the pose', () => {
+  const colors = ['#221133', '#553377', '#9977bb'];
+  const patch = { x0: 14, x1: 18, y0: 30, y1: 34 };
+  const result = convertPngToParts(
+    starterBundle(),
+    options({
+      parts: { cape: paintedPatch(patch, colors) },
+      poses: {
+        cape: {
+          walk_a: paintedPatch(patch, ['#221133', '#9977bb']),
+          walk_b: paintedPatch(patch, colors, 1),
+        },
+      },
+    }),
+  );
+  assert.equal(result.ok, false);
+  const diagnostic = single(result, 'IMPORT_UNMAPPED');
+  assert.ok(diagnostic);
+  assert.equal(diagnostic.slot, 'cape');
+  assert.deepEqual(diagnostic.details, { pose: 'walk_a' });
+  assert.equal(result.bundle, null);
+  assert.deepEqual(result.parts, []);
+});
+
+test('ramp name collisions with another slot ramp are rejected', () => {
+  const hair = paintedPatch(
+    { x0: 25, x1: 27, y0: 23, y1: 25 },
+    ['#101010', '#808080', '#f0f0f0'],
+  );
+  const chest = paintedPatch(
+    { x0: 30, x1: 32, y0: 34, y1: 36 },
+    ['#301010', '#a04040', '#f0d0d0'],
+  );
+  assert.throws(
+    () => convertPngToParts(
+      starterBundle(),
+      options({ parts: { hair, chest }, rampNames: { hair: 'shared', chest: 'shared' } }),
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof WorkspaceError);
+      assert.equal(error.code, 'IMPORT_INPUT_INVALID');
+      assert.match(error.message, /collides with imported slot/);
+      return true;
+    },
+  );
+  assert.throws(
+    () => convertPngToParts(
+      starterBundle(),
+      options({ parts: { chest }, rampNames: { chest: 'hair' } }),
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof WorkspaceError);
+      assert.equal(error.code, 'IMPORT_INPUT_INVALID');
+      assert.match(error.message, /already used by slot "hair"/);
+      return true;
+    },
+  );
+});
+
+test('replacing a slot own exclusive ramp is allowed', () => {
+  const bundle = starterBundle();
+  assert.equal(bundle.palette.slotRamps.hair, 'hair');
+  const result = convertPngToParts(
+    bundle,
+    options({ parts: { hair: fixture('hair-64.png') }, rampNames: { hair: 'hair' } }),
+  );
+  assert.equal(result.ok, true);
+  assert.ok(result.bundle !== null);
+  assert.equal(result.bundle.palette.slotRamps.hair, 'hair');
+  assert.equal(result.bundle.palette.ramps.hair!.length, 3);
+  assert.equal(result.bundle.palette.slotRamps.torso, 'tunic');
 });
