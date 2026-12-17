@@ -98,6 +98,7 @@ interface RenderCell extends V2PlacedCell {
   readonly rgba: RGBA;
   readonly material: string | null;
   readonly tier: RampTier;
+  readonly outlineable: boolean;
   readonly outline: RGBA | null;
   readonly deep: RGBA | null;
   readonly dark: RGBA | null;
@@ -258,6 +259,7 @@ function placePart(scene: V2ScenePart, palette: PaletteArt): RenderCell[] {
         fallbackSource: scene.fallbackSource,
         noOutline,
         rgba,
+        outlineable,
         material,
         tier,
         outline,
@@ -276,7 +278,7 @@ function toCell(cell: RenderCell, layerOrder: number, squareBottomCorners: boole
     material: cell.material,
     tier: cell.tier,
     layerOrder,
-    outlineable: !cell.noOutline,
+    outlineable: cell.outlineable,
     noOutline: cell.noOutline,
     vfx: cell.vfx,
     squareBottomCorners,

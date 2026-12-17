@@ -218,37 +218,47 @@ test('explicit-only per-layer pose resolution warns only on non-default variants
     'supplied head override is never checked by default-preset layers',
   );
 
+  (bundle.palette as { slotRamps: Record<string, string> }).slotRamps.bust = 'steel';
+  bundle.parts = { ...(bundle.parts as Record<string, unknown>), bust: { id: 'bust', slot: 'bust', raster } };
   bundle.actionExtensions = [
     extension({
       frames: [
-        { durationMs: 100, layers: { head: { variant: 'walk_a' } } },
-        { durationMs: 100, layers: { head: { variant: 'default' } } },
+        { durationMs: 100, layers: { bust: { variant: 'follow' } } },
+        { durationMs: 100, layers: { bust: { variant: 'default' } } },
       ],
     }),
   ];
   const resolved = resolveV2Bundle(bundle as unknown as V2Bundle);
-  const headWarnings = resolved.warnings.filter((warning) => warning.path.startsWith('/parts/head/'));
-  assert.deepEqual(headWarnings.map((warning) => warning.path), ['/parts/head/raster/poses/walk_a']);
-  assert.deepEqual(headWarnings[0].details, {
-    slot: 'head',
-    partId: 'head',
-    requested: 'walk_a',
+  const followWarning = resolved.warnings.find((warning) => warning.path === '/parts/bust/raster/poses/follow');
+  assert.ok(followWarning);
+  assert.deepEqual(followWarning.details, {
+    slot: 'bust',
+    partId: 'bust',
+    requested: 'follow',
     resolved: 'default',
     source: 'part',
   });
   assert.deepEqual(resolved.actions.custom_ext.poseCoverage, [{
-    requested: 'walk_a',
+    requested: 'follow',
     resolved: 'default',
     source: 'part',
-    partIds: ['head'],
+    partIds: ['bust'],
   }]);
   assert.ok(resolved.poseFallbacks.some(
-    (entry) => entry.requested === 'walk_a' && entry.used === 'default' && entry.source === 'part',
+    (entry) => entry.requested === 'follow' && entry.used === 'default' && entry.source === 'part',
   ));
 });
 
 test('pose coverage entries are sorted by requested pose, resolved pose and source', () => {
   const bundle = minimalBundle();
+  const raster = { default: { grid: ['1'], anchor: [0, 0] } };
+  bundle.palette = {
+    ramps: { steel: ['#111111', '#222222', '#333333'] },
+    slotRamps: { bust: 'steel' },
+    outline: 'classic_ink',
+    ink: '#000000',
+  };
+  bundle.parts = { bust: { id: 'bust', slot: 'bust', raster } };
   bundle.actionExtensions = [extension({
     frames: [
       {
@@ -258,27 +268,24 @@ test('pose coverage entries are sorted by requested pose, resolved pose and sour
           legs: { variant: 'walk_a' },
         },
       },
-      { durationMs: 100, layers: { head: { variant: 'walk_b' } } },
+      { durationMs: 100, layers: { bust: { variant: 'follow' } } },
     ],
   })];
   const resolved = resolveV2Bundle(bundle as unknown as V2Bundle);
   assert.deepEqual(resolved.actions.custom_ext.poseCoverage, [
     { requested: 'walk_a', resolved: 'walk_a', source: 'exact', partIds: ['legs'] },
-    { requested: 'walk_b', resolved: 'default', source: 'base', partIds: ['head'] },
     { requested: 'strike', resolved: 'strike', source: 'exact', partIds: ['arms'] },
+    { requested: 'follow', resolved: 'default', source: 'part', partIds: ['bust'] },
   ]);
-  assert.deepEqual(
-    resolved.warnings.map((warning) => warning.path),
-    ['/base/bodyParts/head/raster/poses/walk_b'],
-  );
-  assert.equal(resolved.warnings[0].details?.source, 'base');
+  assert.ok(resolved.warnings.some((warning) =>
+    warning.path === '/parts/bust/raster/poses/follow' && warning.details?.source === 'part'));
 });
 
 test('hidden layers suppress placement, pose checks and warnings', () => {
   const bundle = minimalBundle();
   bundle.actionExtensions = [extension({
     frames: [
-      { durationMs: 100, layers: { head: { variant: 'walk_a', hidden: true } } },
+      { durationMs: 100, layers: { arms: { variant: 'strike', hidden: true } } },
       { durationMs: 100, layers: { legs: { variant: 'walk_a', hidden: true } } },
     ],
   })];
@@ -374,7 +381,7 @@ test('attackOnly weapon parts render only for attack actions with a non-default 
   ));
 });
 
-test('helmet hidesHair removes hair from the head layer unless hideEquipment is set', () => {
+test('helmet hidesHair head layer resolves default frames and rejects explicit head variants', () => {
   const raster = { default: { grid: ['1'], anchor: [0, 0] } };
   const bundle = minimalBundle();
   bundle.palette = {
@@ -390,27 +397,26 @@ test('helmet hidesHair removes hair from the head layer unless hideEquipment is 
   bundle.equipment = { helmet: 'helm', hair: 'locks' };
   bundle.actionExtensions = [extension({
     layers: ['head'],
-    frames: [{ durationMs: 100, layers: { head: { variant: 'walk_a' } } }],
+    frames: [{ durationMs: 100, layers: { head: {} } }],
   })];
   const resolved = resolveV2Bundle(bundle as unknown as V2Bundle);
-  const paths = resolved.warnings.map((warning) => warning.path);
-  assert.ok(paths.includes('/parts/helmet/raster/poses/walk_a'));
-  assert.ok(paths.some((path) => path.startsWith('/base/bodyParts/head/')));
-  assert.equal(paths.some((path) => path.startsWith('/parts/hair/')), false);
+  assert.deepEqual(resolved.warnings, []);
+  assert.deepEqual(resolved.actions.custom_ext.poseCoverage, []);
 
-  const exposedBundle = JSON.parse(JSON.stringify(bundle)) as Record<string, unknown>;
-  ((exposedBundle.parts as Record<string, Record<string, unknown>>).helmet).hidesHair = false;
-  exposedBundle.actionExtensions = [extension({
-    id: 'custom_hair',
+  const hidden = resolveV2Bundle(bundle as unknown as V2Bundle, ACTION_LIBRARY, { hideEquipment: true });
+  assert.deepEqual(hidden.warnings, []);
+
+  const invalid = minimalBundle();
+  invalid.actionExtensions = [extension({
     layers: ['head'],
     frames: [{ durationMs: 100, layers: { head: { variant: 'walk_a' } } }],
   })];
-  const exposed = resolveV2Bundle(exposedBundle as unknown as V2Bundle);
-  assert.ok(exposed.warnings.some((warning) => warning.path === '/parts/hair/raster/poses/walk_a'));
-
-  const hidden = resolveV2Bundle(bundle as unknown as V2Bundle, ACTION_LIBRARY, { hideEquipment: true });
-  assert.equal(hidden.warnings.some((warning) => warning.path.startsWith('/parts/hair/')), false);
-  assert.equal(hidden.warnings.some((warning) => warning.path.startsWith('/parts/helmet/')), false);
+  assert.throws(
+    () => resolveV2Bundle(invalid as unknown as V2Bundle),
+    (error: unknown) => error instanceof V2ValidationError &&
+      error.issues.some((issue) => issue.code === 'V2_ACTION_INVALID' &&
+        issue.path === '/actionExtensions/0/frames/0/layers/head/variant'),
+  );
 });
 
 test('VFX layer resolves bundle vfxParts first, then GENERIC_VFX_LIBRARY, with noOutline fallback', () => {
@@ -572,6 +578,30 @@ test('library invariants L1-L6 reject injected defects', () => {
         frames: [{ durationMs: 10, layers: { head: { flip: true } as unknown as ActionFrame['layers']['head'] } }],
       };
     }],
+    ['retired frame flip field', (library) => {
+      library.idle = {
+        ...library.idle,
+        frames: [{ durationMs: 10, layers: {}, flip: true } as unknown as ActionFrame],
+      };
+    }],
+    ['non-vfx partOverride null', (library) => {
+      library.idle = {
+        ...library.idle,
+        frames: [{
+          durationMs: 10,
+          layers: { torso: { partOverride: null } as unknown as ActionFrame['layers']['torso'] },
+        }],
+      };
+    }],
+    ['non-vfx partOverride string', (library) => {
+      library.idle = {
+        ...library.idle,
+        frames: [{
+          durationMs: 10,
+          layers: { head: { partOverride: 'vfx_slash_arc' } as unknown as ActionFrame['layers']['head'] },
+        }],
+      };
+    }],
     ['invalid vfx id', (library) => {
       library.idle = { ...library.idle, vfx: ['vfx_missing' as never] };
     }],
@@ -658,6 +688,43 @@ test('library invariants L1-L6 reject injected defects', () => {
   assert.doesNotThrow(() => resolveV2Bundle(baseBundle, runLibrary));
 
   assert.deepEqual(cloneLibrary(), ACTION_LIBRARY);
+});
+
+test('injected preset libraries reject retired frame fields and non-vfx partOverride', () => {
+  const baseBundle = minimalBundle() as unknown as V2Bundle;
+  const withFrame = (frame: Record<string, unknown>) => {
+    const library = cloneLibrary();
+    library.idle = { ...library.idle, frames: [frame as unknown as ActionFrame] };
+    return library;
+  };
+  assertThrowsActionInvalid(
+    () => resolveV2Bundle(baseBundle, withFrame({ durationMs: 100, layers: {}, flip: true })),
+    'frame flip',
+  );
+  assertThrowsActionInvalid(
+    () => resolveV2Bundle(baseBundle, withFrame({ durationMs: 100, layers: { torso: { partOverride: null } } })),
+    'non-vfx partOverride null',
+  );
+  assertThrowsActionInvalid(
+    () => resolveV2Bundle(baseBundle, withFrame({ durationMs: 100, layers: { head: { partOverride: 'vfx_slash_arc' } } })),
+    'non-vfx partOverride string',
+  );
+});
+
+test('extension frames enforce the layer variant whitelist during resolution', () => {
+  const bundle = minimalBundle();
+  bundle.actionExtensions = [extension({
+    frames: [{ durationMs: 100, layers: { head: { variant: 'thrust' } } }],
+  })];
+  assert.throws(
+    () => resolveV2Bundle(bundle as unknown as V2Bundle),
+    (error: unknown) => {
+      assert.ok(error instanceof V2ValidationError);
+      assert.ok(error.issues.some((entry) =>
+        entry.code === 'V2_ACTION_INVALID' && entry.path === '/actionExtensions/0/frames/0/layers/head/variant'));
+      return true;
+    },
+  );
 });
 
 test('library iteration follows PRESET_ACTION_IDS rather than object insertion order', () => {

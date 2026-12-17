@@ -252,6 +252,47 @@ test('extension with more than nine layer keys is rejected', () => {
   );
 });
 
+test('extension frame layer variants enforce the preset whitelist', () => {
+  const withVariant = (layer: string, variant: unknown) => {
+    const ext = validExtension();
+    delete ext.layers;
+    (ext.frames as Record<string, unknown>[])[0] = { durationMs: 100, layers: { [layer]: { variant } } };
+    return validateActionExtension(ext);
+  };
+  for (const [layer, variant] of [
+    ['head', 'thrust'],
+    ['head', 'default'],
+    ['torso', 'walk_a'],
+    ['torso', 'default'],
+    ['legs', 'windup'],
+    ['arms', 'pass_a'],
+    ['bust', 'windup'],
+  ] as const) {
+    const result = withVariant(layer, variant);
+    assert.equal(result.ok, false, `${layer}.${variant}`);
+    assert.ok(
+      result.issues.some((issue) => issue.code === 'V2_ACTION_INVALID' && issue.path === `/frames/0/layers/${layer}/variant`),
+      `${layer}.${variant}: ${JSON.stringify(result.issues)}`,
+    );
+  }
+  const allowed: Array<[string, readonly string[]]> = [
+    ['legs', ['default', 'walk_a', 'pass_a', 'walk_b', 'pass_b', 'strike']],
+    ['arms', ['default', 'walk_a', 'walk_b', 'windup', 'strike', 'follow', 'thrust', 'guard_low', 'upward']],
+    ['bust', ['default', 'follow', 'walk_a', 'walk_b', 'strike']],
+    ['cape', ['default', 'back_swing', 'thrust']],
+    ['weapon', ['back_swing']],
+    ['vfx', ['back_swing']],
+  ];
+  for (const [layer, variants] of allowed) {
+    for (const variant of variants) {
+      const result = withVariant(layer, variant);
+      assert.equal(result.ok, true, `${layer}.${variant}: ${JSON.stringify(result.issues)}`);
+    }
+  }
+  const unknown = withVariant('legs', 'hover');
+  assert.ok(unknown.issues.some((issue) => issue.code === 'V2_POSE_UNKNOWN' && issue.path === '/frames/0/layers/legs/variant'));
+});
+
 test('extension validation is total for malformed roots, cycles and non-finite values', () => {
   const cyclic: Record<string, unknown> = validExtension();
   cyclic.self = cyclic;

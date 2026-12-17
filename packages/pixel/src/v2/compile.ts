@@ -374,8 +374,7 @@ export function compileV2Bundle(
         durationMs: resolvedFrame.durationMs,
         rgba: composed.rgba,
       });
-      const hiddenLayers = LAYER_GROUPS.filter((layer) =>
-        layers[layer].hidden || !selectedLayers.has(layer));
+      const hiddenLayers = LAYER_GROUPS.filter((layer) => layers[layer].hidden);
       diagnosticInputs.push({
         actionId,
         frameIndex,

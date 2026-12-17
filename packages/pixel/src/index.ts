@@ -15,3 +15,5 @@ export type {
 export { composeV2Frame } from './v2/composit.ts';
 export type { PoseCoverage, StructuralDiagnostic } from './v2/diagnostics.ts';
 export { diagnoseV2Character } from './v2/diagnostics.ts';
+export type { ResolvedRamp } from './ramp.ts';
+export { resolveColorRamp } from './ramp.ts';

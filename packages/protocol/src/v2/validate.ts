@@ -19,6 +19,7 @@ import type {
   CharacterSlot,
   GenericVfxId,
   Humanoid64Base,
+  LayerGroup,
 } from './types.ts';
 
 export interface V2Issue {
@@ -92,7 +93,19 @@ const LETTER_MATERIALS: Readonly<Record<string, string>> = {
   v: 'vfx', V: 'vfx',
   b: 'beta', B: 'beta',
 };
-const TRANSFORM_KEYS = new Set(['dx', 'dy', 'variant', 'hidden', 'partOverride']);
+export const FRAME_KEYS = new Set(['durationMs', 'layers']);
+export const TRANSFORM_KEYS = new Set(['dx', 'dy', 'variant', 'hidden', 'partOverride']);
+export const LAYER_VARIANT_WHITELIST: Readonly<Record<LayerGroup, readonly string[]>> = {
+  head: ['default'],
+  torso: ['default'],
+  legs: ['default', 'walk_a', 'pass_a', 'walk_b', 'pass_b', 'strike'],
+  arms: ['default', 'walk_a', 'walk_b', 'windup', 'strike', 'follow', 'thrust', 'guard_low', 'upward'],
+  bust: ['default', 'follow', 'walk_a', 'walk_b', 'strike'],
+  cape: POSE_VARIANTS,
+  offhand: POSE_VARIANTS,
+  weapon: POSE_VARIANTS,
+  vfx: POSE_VARIANTS,
+};
 const JOINT_IDS = [
   'neck', 'shoulder_l', 'shoulder_r', 'elbow_l', 'elbow_r',
   'hip_l', 'hip_r', 'knee_l', 'knee_r',
@@ -533,7 +546,6 @@ function validatePoseRaster(
             validRows = false;
             break;
           }
-          if (material === 'vfx' && containingSlot === 'vfx') continue;
           if (!palette.declaredMaterials.has(material)) {
             issue(
               issues,
@@ -813,6 +825,20 @@ function validateLayerTransform(
         pointer(path, 'variant'),
         'variant must be one of the 14 closed PoseVariant values',
       );
+    } else if (layer === 'head' || layer === 'torso') {
+      issue(
+        issues,
+        'V2_ACTION_INVALID',
+        pointer(path, 'variant'),
+        `Layer "${layer}" must not declare variant`,
+      );
+    } else if (!LAYER_VARIANT_WHITELIST[layer as LayerGroup].includes(value.variant)) {
+      issue(
+        issues,
+        'V2_ACTION_INVALID',
+        pointer(path, 'variant'),
+        `Layer "${layer}" variant "${value.variant}" is outside the layer whitelist`,
+      );
     }
   }
   if (hasOwn(value, 'hidden') && typeof value.hidden !== 'boolean') {
@@ -865,7 +891,7 @@ function validateFramesArray(
       issue(issues, 'V2_FRAME_INVALID', framePath, 'Frame must be an object');
       return;
     }
-    checkObjectKeys(issues, frame, new Set(['durationMs', 'layers']), framePath);
+    checkObjectKeys(issues, frame, FRAME_KEYS, framePath);
     if (
       !Number.isInteger(frame.durationMs) ||
       (frame.durationMs as number) < 1 ||

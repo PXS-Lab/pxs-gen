@@ -53,7 +53,7 @@ const NORMATIVE_TABLE: readonly TableRow[] = [
   { id: 'attack_heavy', loop: false, frames: 4, vfx: ['vfx_heavy_smash'] },
   { id: 'attack_heavy_1', loop: false, frames: 4, vfx: ['vfx_heavy_smash'] },
   { id: 'attack_heavy_2', loop: false, frames: 4, vfx: ['vfx_heavy_smash'] },
-  { id: 'attack_heavy_spin', loop: false, frames: 5, vfx: ['vfx_slash_arc', 'vfx_slash_after'] },
+  { id: 'attack_heavy_spin', loop: false, frames: 5, vfx: ['vfx_slash_arc', 'vfx_slash_after', 'vfx_heavy_smash'] },
   { id: 'attack_bow', loop: false, frames: 4, vfx: ['vfx_arrow_shot'] },
   { id: 'attack_bow_1', loop: false, frames: 4, vfx: ['vfx_arrow_shot'] },
   { id: 'attack_bow_2', loop: false, frames: 4, vfx: ['vfx_arrow_shot'] },
@@ -341,6 +341,17 @@ test('ACTION_LIBRARY choreography follows the §5.2 per-layer contract', () => {
     assert.ok(overrides(id).includes('vfx_heavy_smash'));
   }
   assert.deepEqual(variants('attack_heavy_spin', 'weapon'), ['windup', 'strike', 'follow', 'strike', undefined]);
+  const spinStrikeIndices = frames('attack_heavy_spin')
+    .map((frame, index) => (variantOf(frame, 'weapon') === 'strike' ? index : -1))
+    .filter((index) => index >= 0);
+  assert.deepEqual(spinStrikeIndices, [1, 3]);
+  assert.ok(overrides('attack_heavy_spin').includes('vfx_heavy_smash'));
+  for (const index of spinStrikeIndices) {
+    const frame = frames('attack_heavy_spin')[index];
+    assert.equal(layersOf(frame).torso?.dy, 1, `attack_heavy_spin strike ${index} dy +1`);
+    assert.ok(frame.durationMs >= 80 && frame.durationMs <= 120);
+    assert.equal(overrides('attack_heavy_spin')[index], 'vfx_heavy_smash', `attack_heavy_spin strike ${index} vfx`);
+  }
 
   for (const id of ['attack_bow', 'attack_bow_1', 'attack_bow_2', 'attack_bow_3'] as const) {
     assert.ok(['guard_low', 'windup', 'upward'].includes(variants(id, 'arms')[0]!));

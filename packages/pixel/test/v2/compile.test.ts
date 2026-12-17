@@ -308,6 +308,12 @@ test('helmet hidesHair removes hair before the head pass', () => {
 
 test('explicit-only pose fallback drives poseCoverage and POSE_MISSING warnings', () => {
   const input = baseBundle((bundle) => {
+    bundle.palette.slotRamps.bust = 'cloth';
+    bundle.parts.bust = {
+      id: 'bust-cell',
+      slot: 'bust',
+      raster: { default: structuredClone(HUMANOID_64_BASE.bodyParts.bust.raster.default) },
+    };
     bundle.actionExtensions = [
       extension({
         id: 'pose_probe',
@@ -315,7 +321,7 @@ test('explicit-only pose fallback drives poseCoverage and POSE_MISSING warnings'
           durationMs: 100,
           layers: {
             legs: { variant: 'walk_a' },
-            bust: { variant: 'thrust' },
+            bust: { variant: 'follow' },
           },
         }],
       }),
@@ -323,9 +329,9 @@ test('explicit-only pose fallback drives poseCoverage and POSE_MISSING warnings'
   });
   const { character, validation } = compileV2Bundle(input);
   const warnings = validation.issues.filter((issue) => issue.code === 'V2_POSE_MISSING');
-  assert.ok(warnings.some((issue) => issue.path === '/base/bodyParts/bust/raster/poses/thrust'));
+  assert.ok(warnings.some((issue) => issue.path === '/parts/bust/raster/poses/follow'));
   assert.equal(
-    warnings.some((issue) => issue.path === '/base/bodyParts/legs/raster/poses/walk_a'),
+    warnings.some((issue) => issue.path.startsWith('/base/bodyParts/legs/')),
     false,
     'exact walk_a needs no warning',
   );
@@ -333,7 +339,7 @@ test('explicit-only pose fallback drives poseCoverage and POSE_MISSING warnings'
   assert.ok(coverage.some((entry) =>
     entry.requested === 'walk_a' && entry.resolved === 'walk_a' && entry.source === 'exact'));
   assert.ok(coverage.some((entry) =>
-    entry.requested === 'thrust' && entry.resolved === 'strike' && entry.source === 'base'));
+    entry.requested === 'follow' && entry.resolved === 'default' && entry.source === 'part'));
   assert.ok(character.diagnostics.some((entry) =>
     entry.actionId === 'pose_probe' && entry.code === 'POSE_MISSING' && entry.details.slot === 'bust'));
 });

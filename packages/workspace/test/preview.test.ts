@@ -102,7 +102,7 @@ function inspectSheetBundle(): V2Bundle {
             bust: { dx: 2, dy: 1 },
             legs: { dx: 2, dy: 1 },
             arms: { dx: 2, dy: 1 },
-            head: { dx: 2, dy: 1, variant: 'windup' },
+            head: { dx: 2, dy: 1 },
             cape: { dx: 2, dy: 1 },
             weapon: { dx: 2, dy: 1 },
             offhand: { dx: 2, dy: 1 },

@@ -396,6 +396,7 @@ test('part raster rectangularity, anchors and slot limits are enforced', () => {
 test('VFX parts require noOutline true, allow fallback ramps and validate mapping', () => {
   const vfxBundle = (overrides: (part: Record<string, unknown>, bundle: Record<string, unknown>) => void = () => {}): Record<string, unknown> => {
     const bundle = validBundle();
+    (bundle.palette as Record<string, unknown>).materials = { vfx: 'steel' };
     bundle.vfxParts = {
       spark: {
         id: 'spark',
@@ -410,6 +411,17 @@ test('VFX parts require noOutline true, allow fallback ramps and validate mappin
     return bundle;
   };
   expectValid(vfxBundle());
+
+  const letterWithoutMaterial = vfxBundle((part, bundle) => {
+    part.raster = { default: { grid: ['vV1'], anchor: [0, 0] } };
+    delete (bundle.palette as Record<string, unknown>).materials;
+  });
+  expectIssue(letterWithoutMaterial, 'V2_PALETTE_INVALID', '/palette/materials/vfx');
+  const digitsWithoutMaterial = vfxBundle((part, bundle) => {
+    part.raster = { default: { grid: ['1#'], anchor: [0, 0] } };
+    delete (bundle.palette as Record<string, unknown>).materials;
+  });
+  expectValid(digitsWithoutMaterial);
 
   const missingNoOutline = vfxBundle((part) => { delete part.noOutline; });
   expectIssue(missingNoOutline, 'V2_RASTER_INVALID', '/vfxParts/spark/noOutline');
@@ -517,6 +529,16 @@ test('embedded action extensions report prefixed paths, duplicates and limits', 
     },
   ];
   expectIssue(duplicate, 'V2_ACTION_DUPLICATE', '/actionExtensions/1/id');
+
+  const invalidVariant: Record<string, unknown> = validBundle();
+  invalidVariant.actionExtensions = [{
+    schemaVersion: 'pxs-action-ext/2.0',
+    id: 'custom_head_variant',
+    name: 'Custom Head Variant',
+    loop: false,
+    frames: [{ durationMs: 100, layers: { head: { variant: 'thrust' } } }],
+  }];
+  expectIssue(invalidVariant, 'V2_ACTION_INVALID', '/actionExtensions/0/frames/0/layers/head/variant');
 
   const presetCollision: Record<string, unknown> = validBundle();
   presetCollision.actionExtensions = [{

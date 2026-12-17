@@ -162,9 +162,11 @@ test('runAutoCycle visits every action and frame from zero and completes the cle
 
 test('missing-pose seed is reported as warning diagnostics with fallback pose coverage', () => {
   const bundle = baseBundle((value) => {
+    addPart(value, 'cape', 'cape-default', { grid: ['1'], anchor: [0, 0] });
+    value.equipment.cape = 'cape-default';
     value.actionExtensions = [
       extension('thrust_ext', {
-        frames: [{ durationMs: 100, layers: { head: { variant: 'thrust' } } }],
+        frames: [{ durationMs: 100, layers: { cape: { variant: 'thrust' } } }],
       }),
     ];
   });
@@ -177,7 +179,7 @@ test('missing-pose seed is reported as warning diagnostics with fallback pose co
   assert.ok(warning, 'missing pose warning is recorded for frame 0');
   assert.equal(warning.severity, 'warning');
   assert.equal(report.poseCoverage.thrust_ext?.some((entry) =>
-    entry.requested === 'thrust' && entry.resolved === 'default' && entry.source === 'base'), true);
+    entry.requested === 'thrust' && entry.resolved === 'default' && entry.source === 'part'), true);
   assert.equal(row.broken, false);
   assert.equal(report.ok, true);
 });

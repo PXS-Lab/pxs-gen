@@ -12,12 +12,12 @@ import {
 } from '@pxs-gen/protocol';
 import {
   composeV2Frame,
+  resolveColorRamp,
   type V2LayerTransform,
   type V2LayerTransforms,
   type V2ScenePart,
 } from '../../src/index.ts';
 import { applySelOutAo } from '../../src/outline.ts';
-import { resolveColorRamp } from '../../src/ramp.ts';
 import { createBuffer, type Cell } from '../../src/raster.ts';
 
 const SLOT_LAYER: Readonly<Record<string, LayerGroup>> = {
@@ -399,4 +399,105 @@ test('per-layer dx/dy, hidden layers and partOverride gate scene parts', () => {
     PALETTE,
   );
   assert.deepEqual(pixel(withOverride.rgba, 40, 36), hex('#5b21b6'));
+});
+
+test('ink # cells never seed outlines or receive AO in either style', () => {
+  const inkPart = makePart('cape', 'ink', singleCellAt('cape', 40, 36, '#'));
+  for (const outline of ['classic_ink', 'sel_out_unified'] as const) {
+    const frame = composeV2Frame(
+      [scenePart('cape', inkPart)],
+      layers(),
+      { ...PALETTE, outline },
+    );
+    assert.deepEqual(pixel(frame.rgba, 40, 36), hex('#000000'), `${outline} ink center`);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      assert.deepEqual(
+        pixel(frame.rgba, 40 + dx, 36 + dy),
+        [0, 0, 0, 0],
+        `${outline} neighbour ${dx},${dy} stays transparent`,
+      );
+    }
+  }
+
+  const cloth = resolveColorRamp(CLOTH, [0, 0, 0, 255]);
+  const skin = resolveColorRamp(SKIN, [0, 0, 0, 255]);
+  const inkCell: Cell = {
+    rgba: [0, 0, 0, 255],
+    material: null,
+    tier: 'outline',
+    layerOrder: 7,
+    outlineable: false,
+    noOutline: false,
+    vfx: false,
+    squareBottomCorners: false,
+    deep: null,
+    dark: null,
+    outline: null,
+    generated: false,
+  };
+  const upper: Cell = {
+    rgba: skin.dark,
+    material: 'skin',
+    tier: 'dark',
+    layerOrder: 10,
+    outlineable: true,
+    noOutline: false,
+    vfx: false,
+    squareBottomCorners: false,
+    deep: skin.deep,
+    dark: skin.dark,
+    outline: skin.outline,
+    generated: false,
+  };
+  const lowerCloth: Cell = {
+    rgba: cloth.dark,
+    material: 'cloth',
+    tier: 'dark',
+    layerOrder: 1,
+    outlineable: true,
+    noOutline: false,
+    vfx: false,
+    squareBottomCorners: false,
+    deep: cloth.deep,
+    dark: cloth.dark,
+    outline: cloth.outline,
+    generated: false,
+  };
+  const buffer = createBuffer(64, 64);
+  buffer.cells[39 * 64 + 32] = { ...upper };
+  buffer.cells[40 * 64 + 32] = { ...inkCell };
+  buffer.cells[29 * 64 + 32] = { ...inkCell, layerOrder: 10 };
+  buffer.cells[30 * 64 + 32] = { ...lowerCloth };
+  applySelOutAo(buffer);
+  assert.deepEqual([...buffer.cells[40 * 64 + 32]!.rgba], [0, 0, 0, 255], 'ink cell does not receive AO');
+  assert.deepEqual([...buffer.cells[30 * 64 + 32]!.rgba], [...cloth.dark], 'ink cell does not cast AO');
+});
+
+test('VFX letters render from palette.materials.vfx while digits use vfxRamps fallback', () => {
+  const letterPart = makePart('vfx', 'letter', singleCellAt('vfx', 40, 36, 'v'), {
+    noOutline: true,
+    vfxId: 'vfx_slash_arc',
+  });
+  const withMaterial: V2Palette = {
+    ...PALETTE,
+    materials: { ...PALETTE.materials, vfx: 'metal' },
+  };
+  const letterFrame = composeV2Frame(
+    [scenePart('vfx', letterPart)],
+    layers({ vfx: { partOverride: 'vfx_slash_arc' } }),
+    withMaterial,
+  );
+  assert.deepEqual(pixel(letterFrame.rgba, 40, 36), hex(METAL[0]), 'letter v uses declared vfx material');
+
+  const digitPart = makePart('vfx', 'digit', singleCellAt('vfx', 40, 36, '1'), {
+    noOutline: true,
+    vfxId: 'vfx_slash_arc',
+  });
+  const withVfxRamp: V2Palette = { ...PALETTE, vfxRamps: { vfx_slash_arc: 'metal' } };
+  const digitFrame = composeV2Frame(
+    [scenePart('vfx', digitPart)],
+    layers({ vfx: { partOverride: 'vfx_slash_arc' } }),
+    withVfxRamp,
+  );
+  assert.deepEqual(pixel(digitFrame.rgba, 40, 36), hex(METAL[0]), 'digit uses vfxRamps without materials.vfx');
 });

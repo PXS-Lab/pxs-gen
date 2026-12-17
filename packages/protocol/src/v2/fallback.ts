@@ -32,6 +32,9 @@ import type {
   V2Part,
 } from './types.ts';
 import {
+  FRAME_KEYS,
+  LAYER_VARIANT_WHITELIST,
+  TRANSFORM_KEYS,
   V2ValidationError,
   sortV2Issues,
   validateV2Bundle,
@@ -117,18 +120,6 @@ const SLOT_LAYER: Readonly<Record<CharacterSlot | 'vfx', LayerGroup>> = {
 };
 
 const ID_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
-const TRANSFORM_KEYS = new Set(['dx', 'dy', 'variant', 'hidden', 'partOverride']);
-const LAYER_VARIANT_WHITELIST: Readonly<Record<LayerGroup, ReadonlySet<string>>> = {
-  head: new Set(['default']),
-  torso: new Set(['default']),
-  legs: new Set(['default', 'walk_a', 'pass_a', 'walk_b', 'pass_b', 'strike']),
-  arms: new Set(['default', 'walk_a', 'walk_b', 'windup', 'strike', 'follow', 'thrust', 'guard_low', 'upward']),
-  bust: new Set(['default', 'follow', 'walk_a', 'walk_b', 'strike']),
-  cape: new Set(POSE_VARIANTS),
-  offhand: new Set(POSE_VARIANTS),
-  weapon: new Set(POSE_VARIANTS),
-  vfx: new Set(POSE_VARIANTS),
-};
 
 function hasOwn(record: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, key);
@@ -275,6 +266,11 @@ function validateLibrary(
         invalidLibrary(`Preset action "${presetId}" contains a non-object frame`);
       }
       const entry = frame as Record<string, unknown>;
+      for (const key of Object.keys(entry)) {
+        if (!FRAME_KEYS.has(key)) {
+          invalidLibrary(`Preset action "${presetId}" frame ${frameIndex} has forbidden field "${key}"`);
+        }
+      }
       if (!Number.isInteger(entry.durationMs) || (entry.durationMs as number) < 1 ||
         (entry.durationMs as number) > 1000) {
         invalidLibrary(`Preset action "${presetId}" frame ${frameIndex} contains an invalid duration`);
@@ -317,17 +313,17 @@ function validateLibrary(
           if (layer === 'head' || layer === 'torso') {
             invalidLibrary(`Preset action "${presetId}" frame ${frameIndex} layer "${layer}" must not declare variant`);
           }
-          if (!LAYER_VARIANT_WHITELIST[layer as LayerGroup].has(t.variant as string)) {
+          if (!LAYER_VARIANT_WHITELIST[layer as LayerGroup].includes(t.variant as string)) {
             invalidLibrary(
               `Preset action "${presetId}" frame ${frameIndex} layer "${layer}" variant "${t.variant as string}" is outside the layer whitelist`,
             );
           }
         }
-        if (hasOwn(t, 'partOverride') && t.partOverride !== null) {
+        if (hasOwn(t, 'partOverride')) {
           if (layer !== 'vfx') {
             invalidLibrary(`Preset action "${presetId}" frame ${frameIndex} partOverride is only legal on vfx`);
           }
-          if (typeof t.partOverride !== 'string' || !ID_RE.test(t.partOverride)) {
+          if (t.partOverride !== null && (typeof t.partOverride !== 'string' || !ID_RE.test(t.partOverride))) {
             invalidLibrary(`Preset action "${presetId}" frame ${frameIndex} vfx.partOverride is invalid`);
           }
         }

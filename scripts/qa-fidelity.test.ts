@@ -56,15 +56,26 @@ function twoFrameBundle(): V2Bundle {
 }
 
 function missingPoseBundle(): V2Bundle {
-  const bundle = twoFrameBundle();
-  bundle.actionExtensions = [{
-    schemaVersion: 'pxs-action-ext/2.0',
-    id: 'missing_pose',
-    name: 'Missing pose',
-    loop: false,
-    frames: [{ durationMs: 100, layers: { head: { variant: 'thrust' } } }],
-  }];
-  return bundle;
+  const base = twoFrameBundle();
+  return {
+    ...base,
+    palette: { ...base.palette, slotRamps: { cape: 'cloth' } },
+    parts: {
+      cape: {
+        id: 'cape_probe',
+        slot: 'cape',
+        raster: { default: { grid: ['1'], anchor: [0, 0] } },
+      },
+    },
+    equipment: { cape: 'cape_probe' },
+    actionExtensions: [{
+      schemaVersion: 'pxs-action-ext/2.0',
+      id: 'missing_pose',
+      name: 'Missing pose',
+      loop: false,
+      frames: [{ durationMs: 100, layers: { cape: { variant: 'idle_a' } } }],
+    }],
+  };
 }
 
 test('summarize reports distinct frame hashes and per-action code counts', () => {
@@ -148,6 +159,23 @@ test('strict mode exits 1 on POSE_MISSING and 2 on usage or input errors', (t: T
   assert.equal(runCli(['--bundle', 'whitebox', '--facing', 'n']).status, 2);
   assert.equal(runCli(['--bundle', 'whitebox', '--sheets', 'idle']).status, 2);
   assert.equal(runCli(['--bundle', 'whitebox', '--out', join(dir, 'out'), '--sheets', 'nope']).status, 2);
+});
+
+test('extension layer variant outside the whitelist is rejected as an input error', (t: TestContext) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pxs-gen-qa-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bundle = twoFrameBundle();
+  bundle.actionExtensions = [{
+    schemaVersion: 'pxs-action-ext/2.0',
+    id: 'invalid_variant',
+    name: 'Invalid variant',
+    loop: false,
+    frames: [{ durationMs: 100, layers: { head: { variant: 'thrust' } } }],
+  }];
+  const bundlePath = join(dir, 'invalid-variant.json');
+  writeFileSync(bundlePath, JSON.stringify(bundle), 'utf8');
+  const result = runCli(['--bundle', bundlePath]);
+  assert.equal(result.status, 2, String(result.stderr));
 });
 
 test('contact sheets and GIFs are written with deterministic PNG and GIF bytes', (t: TestContext) => {

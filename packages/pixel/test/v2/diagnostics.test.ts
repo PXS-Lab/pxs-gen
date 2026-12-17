@@ -369,6 +369,20 @@ test('hidden-body frames suppress DETACHED_LIMB while visible detached limbs sti
   assert.deepEqual(baseDetached, []);
 });
 
+test('out-of-extension-scope layers are not treated as hidden by DETACHED_LIMB', () => {
+  const scoped = baseBundle((bundle) => {
+    bundle.actionExtensions = [extension({
+      id: 'head_scope',
+      layers: ['head'],
+      frames: [{ durationMs: 100, layers: { head: { dy: -6 } } }],
+    })];
+  });
+  const detached = diagnosticsFor(compileV2Character(scoped), 'head_scope')
+    .filter((entry) => entry.code === 'DETACHED_LIMB');
+  assert.ok(detached.length >= 1);
+  assert.equal(detached[0].severity, 'error');
+});
+
 test('EMPTY_FRAME reports when composition leaves no non-transparent pixel', () => {
   const empty = baseBundle((bundle) => {
     bundle.actionExtensions = [extension({
@@ -388,14 +402,16 @@ test('EMPTY_FRAME reports when composition leaves no non-transparent pixel', () 
 
 test('POSE_MISSING is a warning for explicit non-exact fallback and absent for exact coverage', () => {
   const fallback = compileV2Character(withProbe(
-    () => {},
-    { legs: { variant: 'thrust' } },
+    (bundle) => {
+      addPart(bundle, 'legs', 'legs-default', structuredClone(HUMANOID_64_BASE.bodyParts.legs.raster.default));
+    },
+    { legs: { variant: 'walk_a' } },
   ));
   const warnings = diagnosticsFor(fallback, 'probe').filter((entry) => entry.code === 'POSE_MISSING');
   assert.ok(warnings.length >= 1);
   assert.ok(warnings.every((entry) => entry.severity === 'warning'));
-  assert.ok(warnings.every((entry) => entry.details.requested === 'thrust'));
-  assert.ok(warnings.some((entry) => entry.details.resolved === 'strike'));
+  assert.ok(warnings.every((entry) => entry.details.requested === 'walk_a'));
+  assert.ok(warnings.some((entry) => entry.details.resolved === 'default'));
   assert.ok(warnings.every((entry) => entry.details.source !== 'exact'));
 
   const exact = compileV2Character(withProbe(
@@ -487,11 +503,13 @@ function compileBundleWithEmpty(): V2Bundle {
 }
 
 function compileBundleWithPoseMissing(): V2Bundle {
-  return withProbe(() => {}, { legs: { variant: 'thrust' } });
+  return withProbe((bundle) => {
+    addPart(bundle, 'legs', 'legs-default', structuredClone(HUMANOID_64_BASE.bodyParts.legs.raster.default));
+  }, { legs: { variant: 'walk_a' } });
 }
 
 test('compileV2Bundle validation carries shape issues and resolution warnings together', () => {
-  const valid = compileV2Bundle(withProbe(() => {}, { legs: { variant: 'thrust' } }));
+  const valid = compileV2Bundle(compileBundleWithPoseMissing());
   assert.equal(valid.validation.ok, true);
   assert.ok(valid.validation.issues.length > 0);
   assert.ok(valid.validation.issues.every((issue) => issue.severity === 'warning'));

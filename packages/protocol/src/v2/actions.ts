@@ -791,7 +791,7 @@ const DATA = {
     "name": "Attack Heavy Spin",
     "loop": false,
     "tags": ["attack"],
-    "vfx": ["vfx_slash_arc","vfx_slash_after"],
+    "vfx": ["vfx_slash_arc","vfx_slash_after","vfx_heavy_smash"],
     "frames": [
       {
         "durationMs": 200,
@@ -800,13 +800,13 @@ const DATA = {
       {
         "durationMs": 100,
         "layers": {
-          "torso": {"dx":1},
-          "head": {"dx":1},
-          "arms": {"dx":1,"variant":"strike"},
-          "bust": {"dx":1,"variant":"strike"},
-          "legs": {"dx":1,"variant":"strike"},
-          "weapon": {"dx":1,"variant":"strike"},
-          "vfx": {"partOverride":"vfx_slash_arc"}
+          "torso": {"dx":1,"dy":1},
+          "head": {"dx":1,"dy":1},
+          "arms": {"dx":1,"dy":1,"variant":"strike"},
+          "bust": {"dx":1,"dy":1,"variant":"strike"},
+          "legs": {"dx":1,"dy":1,"variant":"strike"},
+          "weapon": {"dx":1,"dy":1,"variant":"strike"},
+          "vfx": {"partOverride":"vfx_heavy_smash"}
         }
       },
       {
@@ -824,13 +824,13 @@ const DATA = {
       {
         "durationMs": 100,
         "layers": {
-          "torso": {"dx":1},
-          "head": {"dx":1},
-          "arms": {"dx":1,"variant":"strike"},
-          "bust": {"dx":1,"variant":"strike"},
-          "legs": {"dx":1,"variant":"strike"},
-          "weapon": {"dx":1,"variant":"strike"},
-          "vfx": {"partOverride":"vfx_slash_arc"}
+          "torso": {"dx":1,"dy":1},
+          "head": {"dx":1,"dy":1},
+          "arms": {"dx":1,"dy":1,"variant":"strike"},
+          "bust": {"dx":1,"dy":1,"variant":"strike"},
+          "legs": {"dx":1,"dy":1,"variant":"strike"},
+          "weapon": {"dx":1,"dy":1,"variant":"strike"},
+          "vfx": {"partOverride":"vfx_heavy_smash"}
         }
       },
       {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
