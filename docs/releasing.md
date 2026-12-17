@@ -1,6 +1,6 @@
 # Releasing & npm Trusted Publishing (OIDC)
 
-`pxs-gen` publishes **3 lockstep-versioned public packages** from one monorepo while keeping **6 internal workspace modules** private and out of the public npm registry.
+`pxs-gen` publishes **3 lockstep-versioned public packages** from one monorepo while keeping **6 internal workspace modules** private and out of the public npm registry. The published packages are Pixel-only 64×64 `pxs-gen/2.0`; the accepted static Viewer ships as `@pxs-gen/cli` Viewer server + assets rather than a separate package.
 
 ---
 
@@ -11,7 +11,7 @@
 | Package | Audience | Purpose | Install / Invocation |
 | :--- | :--- | :--- | :--- |
 | `pxs-gen` | App & game developers | Zero-dependency ESM + `.d.ts` core (`./protocol`, `./pixel`, `./runtime`, `./render-canvas2d`) with `dist/protocol/src/v2-assets/**` provenance | `npm install pxs-gen` |
-| `@pxs-gen/cli` | Creators, agents, CI | CLI workspace commands (`init`, `validate`, `simulate`, `render`, `build`, `checkpoint`, `undo`), starter-humanoid template, and static browser previewer (`preview`) | `npx -y @pxs-gen/cli` / `npm install -g @pxs-gen/cli` |
+| `@pxs-gen/cli` | Creators, agents, CI | CLI workspace commands (`init`, `validate`, `render`, `build`, `checkpoint`, `undo`, `simulate`, `preview`), built-in `humanoid-64` template (staging the `starter-humanoid` bundle), and the static loopback browser Viewer server + assets (`preview`) | `npx -y @pxs-gen/cli` / `npm install -g @pxs-gen/cli` |
 | `@pxs-gen/mcp` | AI coding agents | Lightweight `stdio` MCP server (`pxs-gen-mcp` binary) exposing seven character tools (`pxs_init`, `pxs_validate`, `pxs_render`, `pxs_build`, `pxs_checkpoint`, `pxs_undo`, `pxs_preview`) | `npx -y @pxs-gen/mcp` |
 
 ### Internal Workspace Modules (6, Private)
@@ -19,7 +19,7 @@
 These remain `"private": true` in `packages/*` and are compiled directly into the public distributions above—never published separately:
 
 - **Compiled into `pxs-gen`**: `@pxs-gen/protocol`, `@pxs-gen/pixel`, `@pxs-gen/runtime`, `@pxs-gen/render-canvas2d`
-- **Compiled into `@pxs-gen/cli`**: `@pxs-gen/workspace`, `@pxs-gen/viewer` (static browser previewer: Viewer server + assets)
+- **Compiled into `@pxs-gen/cli`**: `@pxs-gen/workspace`, `@pxs-gen/viewer` (static browser previewer: Viewer server + assets; the CLI stages `packages/viewer/dist` and the `humanoid-64` template under `templates/starter-humanoid/`)
 - **Compiled into `@pxs-gen/mcp`**: `@pxs-gen/workspace`
 
 ---

@@ -130,7 +130,27 @@ interface RootManifest {
   version: string;
   license?: string;
   engines?: Record<string, string>;
+}
+
+interface CompanionManifest {
+  description?: string;
   keywords?: string[];
+}
+
+function loadCompanionManifest(id: CompanionPackageId): Required<CompanionManifest> {
+  const manifestPath = join(REPO_ROOT, 'packages', id, 'package.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as CompanionManifest;
+  if (typeof manifest.description !== 'string' || manifest.description.length === 0) {
+    throw new Error(`${manifestPath} must declare a non-empty description`);
+  }
+  if (
+    !Array.isArray(manifest.keywords) ||
+    manifest.keywords.length === 0 ||
+    manifest.keywords.some((keyword) => typeof keyword !== 'string' || keyword.length === 0)
+  ) {
+    throw new Error(`${manifestPath} must declare non-empty string keywords`);
+  }
+  return { description: manifest.description, keywords: manifest.keywords };
 }
 
 interface CompanionBuildSpec {
@@ -161,23 +181,23 @@ const COMPANION_SPECS: readonly CompanionBuildSpec[] = [
     copyTemplates: true,
     readmeBody: () => `# @pxs-gen/cli
 
-Command-line workspace tools, simulation, and static browser previewer for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
+Command-line workspace tools, deterministic simulation, and the static browser Viewer for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
 
 ## Commands
 
 \`\`\`bash
 # Run directly with npx
-npx -y @pxs-gen/cli init ./my-hero --template starter-humanoid
+npx -y @pxs-gen/cli init ./my-hero --template humanoid-64
 
 # Or install globally
 npm install -g @pxs-gen/cli
-pxs-gen init ./my-hero --template starter-humanoid
-pxs-gen validate --workspace ./my-hero
+pxs-gen init ./my-hero --template humanoid-64
+pxs-gen validate ./my-hero
 pxs-gen simulate --workspace ./my-hero --ticks 120 --action idle
-pxs-gen render --workspace ./my-hero --mode single --out ./preview.png
-pxs-gen build --workspace ./my-hero --out ./dist/my-hero
-pxs-gen checkpoint --workspace ./my-hero --name before-edit
-pxs-gen undo --workspace ./my-hero --id checkpoint-1
+pxs-gen render ./my-hero --action idle --frame 0 --out ./preview.png
+pxs-gen build ./my-hero --out ./dist/my-hero
+pxs-gen checkpoint ./my-hero --message before-edit
+pxs-gen undo ./my-hero
 pxs-gen preview --port 4173
 \`\`\`
 
@@ -363,6 +383,7 @@ function loadCompilerOptions(rootDir: string, outDir: string): ts.CompilerOption
 function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManifest): void {
   const meta = PUBLIC_PACKAGES.find((entry) => entry.id === spec.id);
   if (!meta) throw new Error(`missing PUBLIC_PACKAGES metadata for "${spec.id}"`);
+  const companionManifest = loadCompanionManifest(spec.id);
 
   const stageDir = join(OUT_ROOT, spec.id);
   const distDir = join(stageDir, 'dist');
@@ -418,7 +439,7 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
     name: meta.name,
     version: rootManifest.version,
     type: 'module',
-    description: meta.description,
+    description: companionManifest.description,
     license: rootManifest.license ?? 'MIT',
     homepage: REPO_HOMEPAGE,
     bugs: { url: REPO_BUGS },
@@ -427,7 +448,7 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
       url: REPO_URL,
       ...(meta.repositoryDirectory ? { directory: meta.repositoryDirectory } : {}),
     },
-    keywords: rootManifest.keywords ?? ['pxs-gen'],
+    keywords: companionManifest.keywords,
     engines: rootManifest.engines ?? { node: '>=22.18.0' },
     publishConfig: { access: 'public' },
     files: [...spec.files],

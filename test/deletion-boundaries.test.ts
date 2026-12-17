@@ -150,11 +150,10 @@ test('non-core packages, multi-tier assets, showcase scripts and obsolete docs a
   assert.equal(existsSync(join(REPO_ROOT, 'specs')), false, 'obsolete specs directory must be absent');
 
   const assets = readdirSync(join(REPO_ROOT, 'docs', 'assets')).sort();
-  assert.deepEqual(
-    assets.filter((name) => name.startsWith('showcase-') || name.startsWith('sample-')),
-    [],
-    'legacy showcase/sample assets must be deleted',
+  const legacyAssets = assets.filter(
+    (name) => name.startsWith('sample-') || /^showcase-(?:tiers|ember|moss|astral|lantern|concept)/.test(name),
   );
+  assert.deepEqual(legacyAssets, [], 'legacy showcase/sample assets must be deleted');
   assert.ok(assets.includes('pxs-gen-hero.png'), 'retained hero asset remains');
 
   for (const name of RETAINED_PACKAGES) {

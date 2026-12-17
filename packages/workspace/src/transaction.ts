@@ -14,6 +14,7 @@ export type WorkspaceErrorCode =
   | 'CHECKPOINT_MISSING'
   | 'CHECKPOINT_FAILED'
   | 'COMMIT_FAILED'
+  | 'RECOVERY_REQUIRED'
   | 'IMPORT_INPUT_INVALID'
   | 'TEMPLATE_UNKNOWN';
 
@@ -222,6 +223,10 @@ async function restoreJournal(root: string, journal: CommitJournal): Promise<voi
       await rm(target, { force: true });
     }
   }
+}
+
+export async function hasPendingCommit(root: string): Promise<boolean> {
+  return (await readJournal(root)) !== null;
 }
 
 export async function recoverCommit(root: string): Promise<void> {

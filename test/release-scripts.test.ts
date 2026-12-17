@@ -29,6 +29,7 @@ import {
   parseSemver,
 } from '../scripts/release-packages.ts';
 import { resolveNextVersion } from '../scripts/release-version.ts';
+import { CANONICAL_CLI_EXAMPLES } from '../scripts/verify-v2-docs.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -47,6 +48,15 @@ function isolatedReleaseRepo(t: TestContext): string {
   mkdirSync(join(root, 'packages', 'viewer'), { recursive: true });
   cpSync(join(REPO_ROOT, 'packages/viewer/assets'), join(root, 'packages/viewer/assets'), { recursive: true });
   cpSync(join(REPO_ROOT, 'packages/viewer/dist'), join(root, 'packages/viewer/dist'), { recursive: true });
+  for (const pkg of ['workspace', 'viewer', 'cli', 'mcp'] as const) {
+    mkdirSync(join(root, 'packages', pkg), { recursive: true });
+    copyFileSync(join(REPO_ROOT, 'packages', pkg, 'package.json'), join(root, 'packages', pkg, 'package.json'));
+    if (existsSync(join(REPO_ROOT, 'packages', pkg, 'src'))) {
+      cpSync(join(REPO_ROOT, 'packages', pkg, 'src'), join(root, 'packages', pkg, 'src'), { recursive: true });
+    }
+  }
+  cpSync(join(REPO_ROOT, 'fixtures/starter-humanoid'), join(root, 'fixtures/starter-humanoid'), { recursive: true });
+  copyFileSync(join(REPO_ROOT, 'LICENSE'), join(root, 'LICENSE'));
   return root;
 }
 
@@ -293,7 +303,7 @@ test('release workflows, verification scripts and release metadata match the thr
   const staleProbePatterns = [
     /@pxs-gen\/(?:voxel|render-pixi|matter)\b/i,
     /\b(?:voxel|voxel-fixture|bakery|render-pixi|matter|pro-vanguard)\b/i,
-    /validateBundle|LiveCharacterBank|character\.baked|--craft|--strict|18 tools/i,
+    /validateBundle|LiveCharacterBank|character\.baked|--craft|18 tools/i,
   ];
   for (const [name, text] of [['verify-release-packages.ts', verifyRelease], ['verify-external-consumer.ts', verifyExternal]] as const) {
     for (const pattern of staleProbePatterns) {
@@ -331,16 +341,53 @@ test('release workflows, verification scripts and release metadata match the thr
     keywords?: string[];
   };
   assert.doesNotMatch(rootManifest.description ?? '', /voxel/i);
+  assert.match(rootManifest.description ?? '', /\b64x64\b/);
+  assert.match(rootManifest.description ?? '', /2\.0/);
+  assert.match(rootManifest.description ?? '', /pixel/i);
   assert.equal(rootManifest.keywords?.includes('voxel'), false);
   assert.equal(rootManifest.keywords?.includes('behavior-tree'), false);
+  for (const keyword of ['pixel-art', 'pixel-character', '64x64', 'pxs-gen']) {
+    assert.equal(rootManifest.keywords?.includes(keyword), true, `root keywords include ${keyword}`);
+  }
+  for (const companion of ['cli', 'mcp'] as const) {
+    const companionManifest = JSON.parse(
+      readFileSync(join(REPO_ROOT, 'packages', companion, 'package.json'), 'utf8'),
+    ) as { description?: string; keywords?: string[]; exports?: Record<string, unknown> };
+    assert.match(companionManifest.description ?? '', /\b64x64\b/, `${companion} description states 64x64`);
+    assert.match(companionManifest.description ?? '', /2\.0/, `${companion} description states 2.0`);
+    assert.equal(companionManifest.keywords?.includes('pxs-gen'), true, `${companion} keywords include pxs-gen`);
+    assert.equal(companionManifest.keywords?.includes('pixel-art'), true, `${companion} keywords include pixel-art`);
+    assert.ok(companionManifest.exports && Object.hasOwn(companionManifest.exports, '.'), `${companion} exports root`);
+  }
 
   const buildRelease = readFileSync(join(REPO_ROOT, 'scripts/build-release-packages.ts'), 'utf8');
-  for (const pattern of [/--strict/, /--seed/, /--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i, /18 tools/i]) {
+  for (const pattern of [/--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i, /18 tools/i]) {
     assert.doesNotMatch(buildRelease, pattern, `release bundle builder retains stale CLI claim ${pattern}`);
   }
   assert.doesNotMatch(buildRelease, /pxs-gen preview[^\n]*--dist/);
   for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview']) {
     assert.ok(buildRelease.includes(`pxs-gen ${command}`), `release bundle readme documents pxs-gen ${command}`);
+  }
+  const staleCliPatterns = [
+    /init[^\n]*--template\s+starter-humanoid/,
+    /(?:validate|render|build|checkpoint|undo)[^\n]*--workspace/,
+    /\bcheckpoint\b[^\n]*--name\b/,
+    /\bundo\b[^\n]*--id\b/,
+    /--(?:mode|manifest|expected-revision|scale|part)\b/,
+  ];
+  const cliDocSurfaces: Array<[string, string]> = [
+    ['scripts/build-release-packages.ts', buildRelease],
+    ['README.md', readFileSync(join(REPO_ROOT, 'README.md'), 'utf8')],
+    ['README.zh-CN.md', readFileSync(join(REPO_ROOT, 'README.zh-CN.md'), 'utf8')],
+    ['docs/protocol-v2.md', readFileSync(join(REPO_ROOT, 'docs/protocol-v2.md'), 'utf8')],
+  ];
+  for (const [name, text] of cliDocSurfaces) {
+    for (const example of CANONICAL_CLI_EXAMPLES) {
+      assert.ok(text.includes(example), `${name} includes canonical CLI example: ${example}`);
+    }
+    for (const pattern of staleCliPatterns) {
+      assert.doesNotMatch(text, pattern, `${name} retains stale CLI syntax ${pattern}`);
+    }
   }
 });
 
@@ -369,7 +416,15 @@ test('test discovery recursively includes all eight nested v2 suites and example
     assert.ok(ciSelected.includes(suite), `CI discovery selects ${suite}`);
   }
   const scriptSuites = globSync('scripts/*.test.ts').sort();
-  assert.deepEqual(scriptSuites, ['scripts/generate-v2-library.test.ts'], 'actual retained script suites');
+  assert.deepEqual(
+    scriptSuites,
+    [
+      'scripts/generate-v2-library.test.ts',
+      'scripts/render-v2-showcase.test.ts',
+      'scripts/verify-v2-docs.test.ts',
+    ],
+    'actual retained script suites',
+  );
   for (const suite of scriptSuites) {
     assert.ok(ciSelected.includes(suite), `CI discovery selects ${suite}`);
   }
@@ -428,11 +483,30 @@ test('generated companion readmes describe only shipped v2 commands and seven MC
   assert.equal(existsSync(cliReadmePath), true, 'run npm run build:packages before running release tests');
   assert.equal(existsSync(mcpReadmePath), true, 'run npm run build:packages before running release tests');
   const cliReadme = readFileSync(cliReadmePath, 'utf8');
-  for (const pattern of [/--strict/, /--seed/, /--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i]) {
+  for (const pattern of [/--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i]) {
     assert.doesNotMatch(cliReadme, pattern, `generated CLI readme retains stale claim ${pattern}`);
   }
   for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview']) {
     assert.ok(cliReadme.includes(`pxs-gen ${command}`), `generated CLI readme documents pxs-gen ${command}`);
+  }
+  const generatedCliExamples = cliReadme
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('pxs-gen '));
+  assert.deepEqual(generatedCliExamples, [...CANONICAL_CLI_EXAMPLES], 'generated CLI readme emits exactly the canonical shipped commands');
+  const rootReadme = readFileSync(join(REPO_ROOT, 'README.md'), 'utf8');
+  for (const example of CANONICAL_CLI_EXAMPLES) {
+    assert.ok(rootReadme.includes(example), `root README matches generated CLI example: ${example}`);
+  }
+  for (const pattern of [
+    /init[^\n]*--template\s+starter-humanoid/,
+    /(?:validate|render|build|checkpoint|undo)[^\n]*--workspace/,
+    /\bcheckpoint\b[^\n]*--name\b/,
+    /\bundo\b[^\n]*--id\b/,
+    /--(?:mode|manifest|expected-revision|scale|part)\b/,
+  ]) {
+    assert.doesNotMatch(cliReadme, pattern, `generated CLI readme retains stale CLI syntax ${pattern}`);
+    assert.doesNotMatch(rootReadme, pattern, `root README retains stale CLI syntax ${pattern}`);
   }
   const previewLine = cliReadme.split('\n').map((line) => line.trim()).find((line) => line.startsWith('pxs-gen preview'));
   assert.ok(previewLine, 'generated CLI readme documents preview');
@@ -578,6 +652,65 @@ test('release verification and package staging reject stale Viewer dist relative
     assert.notEqual(result.status, 0, `${entry.name}: ${result.stderr || result.stdout}`);
     assert.match(result.stderr, entry.error, `${entry.name}: ${result.stderr}`);
   }
+});
+
+test('package staging carries exact companion source descriptions and keywords', (t: TestContext) => {
+  const root = isolatedReleaseRepo(t);
+  const cliSourcePath = join(root, 'packages/cli/package.json');
+  const cliSource = JSON.parse(readText(cliSourcePath)) as { description?: string; keywords?: string[] };
+  cliSource.description = 'Source-driven CLI staging description';
+  cliSource.keywords = ['source-driven-cli', 'pxs-gen'];
+  writeFileSync(cliSourcePath, `${JSON.stringify(cliSource, null, 2)}\n`);
+  const outRoot = join(root, 'out', 'dist-packages');
+  const build = spawnSync(process.execPath, ['scripts/build-release-packages.ts'], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, PXS_GEN_PACKAGES_DIR: outRoot },
+  });
+  assert.equal(build.status, 0, build.stderr || build.stdout);
+  const staged = JSON.parse(readFileSync(join(outRoot, 'cli', 'package.json'), 'utf8')) as {
+    description?: string;
+    keywords?: string[];
+  };
+  assert.equal(staged.description, cliSource.description);
+  assert.deepEqual(staged.keywords, cliSource.keywords);
+});
+
+test('staged CLI and MCP manifests carry exact source descriptions and package-specific keywords', () => {
+  for (const companion of ['cli', 'mcp'] as const) {
+    const source = JSON.parse(
+      readFileSync(join(REPO_ROOT, 'packages', companion, 'package.json'), 'utf8'),
+    ) as { description?: string; keywords?: string[] };
+    const stagedPath = join(REPO_ROOT, 'dist-packages', companion, 'package.json');
+    assert.equal(existsSync(stagedPath), true, 'run npm run build:packages before running release tests');
+    const staged = JSON.parse(readFileSync(stagedPath, 'utf8')) as { description?: string; keywords?: string[] };
+    assert.equal(staged.description, source.description, `${companion} staged description matches source`);
+    assert.deepEqual(staged.keywords, source.keywords, `${companion} staged keywords match source`);
+  }
+});
+
+test('release verification rejects stale staged package metadata', (t: TestContext) => {
+  assert.equal(
+    existsSync(join(REPO_ROOT, 'dist-packages/cli/package.json')),
+    true,
+    'run npm run build:packages before running release tests',
+  );
+  const tempRoot = mkdtempSync(join(tmpdir(), 'pxs-gen-release-meta-'));
+  t.after(() => rmSync(tempRoot, { recursive: true, force: true }));
+  const stageRoot = join(tempRoot, 'dist-packages');
+  cpSync(join(REPO_ROOT, 'dist-packages'), stageRoot, { recursive: true });
+  const manifestPath = join(stageRoot, 'cli/package.json');
+  const manifest = JSON.parse(readText(manifestPath)) as { description?: string; keywords?: string[] };
+  manifest.description = 'Command-line authoring, preview viewer, and build tool for pxs-gen';
+  manifest.keywords = ['pixel-art', 'voxel', 'pxs-gen'];
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  const verify = spawnSync(process.execPath, ['scripts/verify-release-packages.ts'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, PXS_GEN_PACKAGES_DIR: stageRoot },
+  });
+  assert.notEqual(verify.status, 0, verify.stderr || verify.stdout);
+  assert.match(verify.stderr, /staged @pxs-gen\/cli manifest description does not match source/);
 });
 
 test('release verification honors PXS_GEN_PACKAGES_DIR staging override', (t: TestContext) => {

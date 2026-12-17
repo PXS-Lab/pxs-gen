@@ -142,11 +142,22 @@ test('simulate honors action, dt, speed, facing and hide-equipment options', asy
   assert.deepEqual(result.transitions, expected.transitions);
 });
 
-test('simulate rejects removed behavior-tree, sensor, seed and legacy bundle flags as USAGE', async (t) => {
+test('simulate accepts bundle, seed and strict while rejecting removed behavior-tree and sensor flags as USAGE', async (t) => {
   const root = await makeWorkspace(t);
+  const bundlePath = join(root, 'bundle.json');
+  writeFileSync(bundlePath, canonicalStringify(fixtureBundle()), 'utf8');
+  const accepted = runCli(['simulate', '--bundle', bundlePath, '--ticks', '2', '--seed', '42', '--strict']);
+  assert.equal(accepted.status, 0, accepted.stderr || accepted.stdout);
+  assert.equal(accepted.stderr, '');
+  const fromBundle = JSON.parse(accepted.stdout) as SimulateOutput;
+  assert.equal(fromBundle.ticks, 2);
+  assert.equal(fromBundle.samples.length, 2);
+  const fromWorkspace = runCli(['simulate', '--workspace', root, '--ticks', '2']);
+  assert.equal(fromWorkspace.status, 0, fromWorkspace.stderr);
+  assert.equal(fromWorkspace.stdout, accepted.stdout);
+
   for (const removed of [
-    ['--seed', '42'], ['--tree', 'tree.json'], ['--sensors', 'sensors.json'],
-    ['--bundle', 'bundle.json'], ['--strict'], ['--fixed-dt', '16'],
+    ['--tree', 'tree.json'], ['--sensors', 'sensors.json'], ['--fixed-dt', '16'],
   ]) {
     const child = runCli(['simulate', '--workspace', root, '--ticks', '1', ...removed]);
     assert.equal(child.status, 1, `${removed.join(' ')}: ${child.stderr}`);

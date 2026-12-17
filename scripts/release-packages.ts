@@ -17,7 +17,6 @@ export interface PublicPackageMeta {
   /** Relative path from repository root to the directory passed to `npm pack` / `npm publish`. */
   readonly dir: string;
   readonly repositoryDirectory?: string;
-  readonly description: string;
   readonly isRoot: boolean;
 }
 
@@ -27,7 +26,6 @@ export const PUBLIC_PACKAGES: readonly PublicPackageMeta[] = [
     id: 'pxs-gen',
     name: 'pxs-gen',
     dir: '.',
-    description: 'Concept-first character protocol, pixel compiler, deterministic runtime, and Canvas 2D renderer',
     isRoot: true,
   },
   {
@@ -35,7 +33,6 @@ export const PUBLIC_PACKAGES: readonly PublicPackageMeta[] = [
     name: '@pxs-gen/cli',
     dir: 'dist-packages/cli',
     repositoryDirectory: 'packages/cli',
-    description: 'Command-line authoring, preview viewer, and build tool for pxs-gen',
     isRoot: false,
   },
   {
@@ -43,7 +40,6 @@ export const PUBLIC_PACKAGES: readonly PublicPackageMeta[] = [
     name: '@pxs-gen/mcp',
     dir: 'dist-packages/mcp',
     repositoryDirectory: 'packages/mcp',
-    description: 'Model Context Protocol (MCP) stdio server exposing seven character authoring and verification tools',
     isRoot: false,
   },
 ] as const;

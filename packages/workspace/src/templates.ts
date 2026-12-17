@@ -12,8 +12,13 @@ export interface TemplateInfo {
 }
 
 const TEMPLATES: readonly TemplateInfo[] = [
-  { id: 'starter-humanoid', title: 'Starter humanoid', path: '../../../fixtures/starter-humanoid/' },
+  { id: 'humanoid-64', title: 'Starter humanoid', path: '../../../fixtures/starter-humanoid/' },
 ];
+
+// Published packages stage the starter fixture under templates/starter-humanoid/.
+const PACKAGED_DIRECTORIES: Readonly<Record<string, string>> = {
+  'humanoid-64': 'starter-humanoid',
+};
 
 export const TEMPLATE_IDS: readonly string[] = TEMPLATES.map(({ id }) => id);
 
@@ -29,8 +34,9 @@ export function resolveTemplate(id: string): TemplateInfo {
 
 export async function readTemplate(id: string): Promise<Record<string, string>> {
   const template = resolveTemplate(id);
-  // Published @pxs-gen/cli ships compiled templates under <pkg>/templates/<id>/.
-  const packagedRoot = fileURLToPath(new URL(`../../../templates/${template.id}/`, import.meta.url));
+  // Published @pxs-gen/cli ships compiled templates under <pkg>/templates/<dir>/.
+  const packagedDir = PACKAGED_DIRECTORIES[template.id] ?? template.id;
+  const packagedRoot = fileURLToPath(new URL(`../../../templates/${packagedDir}/`, import.meta.url));
   const root = existsSync(packagedRoot)
     ? packagedRoot
     : fileURLToPath(new URL(template.path, import.meta.url));
