@@ -56,6 +56,10 @@ export function cliError(error: unknown): CliFailure {
       PNG_INVALID: true,
       IMPORT_INPUT_INVALID: true,
       TEMPLATE_UNKNOWN: true,
+      EXTENSION_INVALID: true,
+      ACTION_UNKNOWN: true,
+      EXPORT_OUT_NOT_EMPTY: true,
+      GIF_PALETTE_EXCEEDED: true,
     };
     return {
       code: error.code,
