@@ -413,6 +413,8 @@ export async function exportCharacter(source: ExportSource, options: ExportOptio
   });
 
   const formats = new Set(options.formats);
+  // Metadata formats reference the sheet image; include the sheet when png is not explicitly selected.
+  if (formats.has('aseprite') || formats.has('texturepacker') || formats.has('godot')) formats.add('png');
   const outputs: PendingFile[] = [];
 
   if (formats.has('png')) {

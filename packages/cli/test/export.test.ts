@@ -147,6 +147,34 @@ test('--extension adds extension actions in export order after preset actions', 
   ]);
 });
 
+test('metadata-only formats include the sheet PNG automatically while manifest-only omits it', async (t: TestContext) => {
+  const root = await makeWorkspace(t);
+  const metadataOut = join(tempDir(t), 'metadata');
+  const metadata = assertSuccess(runCli([
+    'export', root, '--out', metadataOut, '--formats', 'aseprite', '--actions', 'idle',
+  ]));
+  assert.deepEqual(metadata.sheet, {
+    file: 'test-hero-idle.png',
+    layout: 'strip',
+    width: metadata.actions[0]!.frames.length * 64,
+    height: 64,
+  });
+  assert.equal(metadata.files.some((file) => file.path === 'test-hero-idle.png'), true);
+  assert.equal(existsSync(join(metadataOut, 'test-hero-idle.png')), true);
+  const aseprite = JSON.parse(readFileSync(join(metadataOut, 'test-hero.aseprite.json'), 'utf8')) as {
+    meta: { image: string };
+  };
+  assert.equal(aseprite.meta.image, 'test-hero-idle.png');
+
+  const manifestOut = join(tempDir(t), 'manifest');
+  const manifestOnly = assertSuccess(runCli([
+    'export', root, '--out', manifestOut, '--formats', 'manifest', '--actions', 'idle',
+  ]));
+  assert.equal(manifestOnly.sheet, null);
+  assert.deepEqual(manifestOnly.files, []);
+  assert.equal(existsSync(join(manifestOut, 'test-hero-idle.png')), false);
+});
+
 test('export usage errors exit 1 with canonical JSON stderr', async (t: TestContext) => {
   const root = await makeWorkspace(t);
   const out = join(tempDir(t), 'out');

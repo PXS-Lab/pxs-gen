@@ -246,7 +246,7 @@ pxs-gen export ./my-hero --out ./dist/my-hero-zip --formats zip,manifest
 | `manifest` | `<bundleId>.export.json` | 规范 `pxs-gen/export-manifest/1` manifest，含 `files[].sha256`。 |
 | `zip` | `<bundleId>.zip` | 可选项，不在默认格式中：适配 Viewer 的 ZIP，包含 `character.json`、扩展 JSON 与可选 `export/manifest.json`。 |
 
-导出确定性：相同输入与选项产生 byte-identical 文件。可将同一导出分别写入两个空目录并对比 manifest 中的 `files[].sha256`。Viewer drop 验证时，先用 `--formats zip,manifest`（或在格式列表包含 `zip`）导出，再将 `<bundleId>.zip` 或包含 `character.json` 的源工作区目录拖入 Viewer 舞台；仅含 PNG 的导出目录不是角色输入。读取 `window.__PXS_VIEWER_DIAGNOSTICS__`（`pxs-gen/viewer-diagnostics/1`）确认 `bundleId`、`contentHash` 与零错误计数。
+导出确定性：相同输入与选项产生 byte-identical 文件。可将同一导出分别写入两个空目录并对比 manifest 中的 `files[].sha256`。元数据格式 `aseprite`、`texturepacker` 与 `godot` 会引用精灵表 PNG，因此只请求其中任一格式而未选择 `png` 时会自动包含 PNG 精灵表（列入 `files`，且 manifest 的 `sheet` 非空）；`manifest`、`gif`、`frames` 与 `zip` 仍可不选 `png` 单独导出。Viewer drop 验证时，先用 `--formats zip,manifest`（或在格式列表包含 `zip`）导出，再将 `<bundleId>.zip` 或包含 `character.json` 的源工作区目录拖入 Viewer 舞台；仅含 PNG 的导出目录不是角色输入。读取 `window.__PXS_VIEWER_DIAGNOSTICS__`（`pxs-gen/viewer-diagnostics/1`）确认 `bundleId`、`contentHash` 与零错误计数。
 
 ---
 

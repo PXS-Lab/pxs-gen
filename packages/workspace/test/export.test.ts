@@ -502,7 +502,13 @@ test('GIF delays follow durationMs and non-looping extensions write loop count 1
   );
   assert.deepEqual(waveResult.manifest.options.actions, ['idle', 'wave']);
   assert.deepEqual(waveResult.manifest.options.extensions, ['wave']);
-  assert.equal(waveResult.manifest.sheet, null);
+  assert.deepEqual(waveResult.manifest.sheet, {
+    file: 'starter-humanoid.png',
+    layout: 'grid',
+    width: 4 * 64,
+    height: 2 * 64,
+  });
+  assert.equal(waveResult.files.some((file) => file.path === 'starter-humanoid.png'), true);
   assert.deepEqual(
     waveResult.manifest.actions.map((action) => [action.id, action.source, action.loop]),
     [['idle', 'preset', true], ['wave', 'extension', false]],
@@ -519,6 +525,43 @@ test('GIF delays follow durationMs and non-looping extensions write loop count 1
   assert.ok(godot.includes('"name": &"wave"'));
   assert.ok(godot.includes('"duration": 120.0'));
   assert.ok(godot.includes('[gd_resource type="SpriteFrames" load_steps=10 format=3]'));
+});
+
+test('metadata-only formats include the PNG sheet automatically while manifest-only stays sheetless', async (t) => {
+  const root = await tempRoot(t);
+  const sheetFile = 'starter-humanoid-idle.png';
+  for (const format of ['aseprite', 'texturepacker', 'godot'] as const) {
+    const out = join(root, format);
+    const result = await exportCharacter(
+      { kind: 'bundle', path: STARTER_BUNDLE },
+      options(out, { formats: [format] }),
+    );
+    const metaFile = format === 'aseprite'
+      ? 'starter-humanoid.aseprite.json'
+      : format === 'texturepacker'
+        ? 'starter-humanoid.texturepacker.json'
+        : 'starter-humanoid.godot.tres';
+    const expectedFiles = [metaFile, sheetFile].sort(compareStrings);
+    assert.deepEqual(result.files.map((file) => file.path), expectedFiles, format);
+    assert.deepEqual(await listFiles(out), expectedFiles, format);
+    assert.deepEqual(result.manifest.sheet, { file: sheetFile, layout: 'strip', width: 4 * 64, height: 64 }, format);
+    if (format === 'godot') {
+      const godot = await readFile(join(out, metaFile), 'utf8');
+      assert.ok(godot.includes(`path="res://${sheetFile}"`), format);
+    } else {
+      const document = JSON.parse(await readFile(join(out, metaFile), 'utf8')) as { meta: { image: string } };
+      assert.equal(document.meta.image, sheetFile, format);
+    }
+  }
+
+  const manifestOut = join(root, 'manifest');
+  const manifestOnly = await exportCharacter(
+    { kind: 'bundle', path: STARTER_BUNDLE },
+    options(manifestOut, { formats: ['manifest'] }),
+  );
+  assert.equal(manifestOnly.manifest.sheet, null);
+  assert.deepEqual(manifestOnly.files, []);
+  assert.deepEqual(await listFiles(manifestOut), ['starter-humanoid.export.json']);
 });
 
 test('per-frame PNG sequence writes zero-padded action directories and rejects unknown actions', async (t) => {

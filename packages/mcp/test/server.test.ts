@@ -548,6 +548,24 @@ test('pxs_export returns the export manifest on a fresh workspace and reports un
   });
   assert.equal(relativeExtension.code, 'INPUT_INVALID');
   assert.equal(existsSync(join(root, 'relative-export')), false);
+
+  const metadataOut = join(root, 'metadata-export');
+  const metadataManifest = await toolResult('pxs_export', {
+    workspace: root, out: metadataOut, formats: 'godot', actions: 'idle',
+  }) as { sheet: { file: string } | null; files: Array<{ path: string }> };
+  assert.equal(metadataManifest.sheet?.file, 'test-hero-idle.png');
+  assert.equal(metadataManifest.files.some((file) => file.path === 'test-hero-idle.png'), true);
+  assert.ok(readFileSync(join(metadataOut, 'test-hero-idle.png')).length > 0);
+  assert.ok(
+    readFileSync(join(metadataOut, 'test-hero.godot.tres'), 'utf8').includes('path="res://test-hero-idle.png"'),
+  );
+
+  const manifestOut = join(root, 'manifest-export');
+  const manifestOnly = await toolResult('pxs_export', {
+    workspace: root, out: manifestOut, formats: 'manifest', actions: 'idle',
+  }) as { sheet: { file: string } | null; files: Array<{ path: string }> };
+  assert.equal(manifestOnly.sheet, null);
+  assert.equal(manifestOnly.files.length, 0);
 });
 
 test('CLI and MCP pxs_export produce identical manifests and byte-identical files', async (t) => {

@@ -369,12 +369,34 @@ test('release workflows, verification scripts and release metadata match the thr
     assert.ok(buildRelease.includes(`pxs-gen ${command}`), `release bundle readme documents pxs-gen ${command}`);
   }
   const staleCliPatterns = [
-    /init[^\n]*--template\s+starter-humanoid/,
-    /(?:validate|render|build|checkpoint|undo)[^\n]*--workspace/,
+    /\binit\b[^\n]*--template\s+starter-humanoid\b/,
+    /\b(?:validate|render|build|checkpoint|undo)[^\n]*--workspace\b/,
     /\bcheckpoint\b[^\n]*--name\b/,
     /\bundo\b[^\n]*--id\b/,
-    /--(?:mode|manifest|expected-revision|scale|part)\b/,
+    /^(?![^\n]*\bpxs-gen export\b)[^\n]*--(?:mode|manifest|expected-revision|scale|part)\b/m,
+    /\bpxs-gen export\b[^\n]*--(?:mode|manifest|expected-revision|part)\b/,
   ];
+  for (const pattern of staleCliPatterns) {
+    pattern.lastIndex = 0;
+    assert.doesNotMatch(
+      'pxs-gen export ./my-hero --out ./dist/my-hero-export --scale 2',
+      pattern,
+      `export --scale stays allowed: ${pattern}`,
+    );
+  }
+  for (const sample of [
+    'pxs-gen render ./my-hero --scale 2',
+    'pxs-gen export ./my-hero --out ./dist/my-hero-export --mode inspect',
+    'pxs-gen export ./my-hero --out ./dist/my-hero-export --manifest ./m.json',
+  ]) {
+    assert.ok(
+      staleCliPatterns.some((pattern) => {
+        pattern.lastIndex = 0;
+        return pattern.test(sample);
+      }),
+      `stale sample rejected: ${sample}`,
+    );
+  }
   const cliDocSurfaces: Array<[string, string]> = [
     ['scripts/build-release-packages.ts', buildRelease],
     ['README.md', readFileSync(join(REPO_ROOT, 'README.md'), 'utf8')],

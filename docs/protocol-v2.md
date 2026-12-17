@@ -445,7 +445,7 @@ Exit codes: `0` success; `1` usage error; `2` malformed input/workspace; `3` val
 
 ## Export formats
 
-`pxs-gen export` (CLI) and `pxs_export` (MCP) write deterministic outputs under `<out>/` for the selected actions. A positional ending in `.json` is read as a bundle file without touching `.pxs-gen`; any other positional is opened as a workspace. Extension actions merge after presets in sorted id order, and every file is produced through one pure pipeline. ZIP is optional and is only written when `zip` is included (for example `--formats zip,manifest`); MCP `extensions` entries must be absolute file paths.
+`pxs-gen export` (CLI) and `pxs_export` (MCP) write deterministic outputs under `<out>/` for the selected actions. A positional ending in `.json` is read as a bundle file without touching `.pxs-gen`; any other positional is opened as a workspace. Extension actions merge after presets in sorted id order, and every file is produced through one pure pipeline. ZIP is optional and is only written when `zip` is included (for example `--formats zip,manifest`); MCP `extensions` entries must be absolute file paths. Metadata formats (`aseprite`, `texturepacker`, `godot`) reference the sheet image, so requesting any of them without `png` automatically includes the PNG spritesheet; `manifest`, `gif`, `frames` and `zip` may still be requested without `png`.
 
 1. **PNG spritesheet** (`png`): one action produces a strip `<bundleId>-<action>.png` (`1 x frames`); two or more actions produce a grid `<bundleId>.png` (rows = actions in export order, columns = frame index, ragged cells empty background). Cells are `64 * scale` pixels separated by `padding` pixels, and `encodePng` writes RGBA8.
 2. **Animated GIF** (`gif`): one `<bundleId>-<action>.gif` per action, `(64*scale) x (64*scale)`, frames scaled by nearest-neighbor integer replication, `delayMs = frame.durationMs`, `loop` is `infinite` when the action loops, otherwise `once`; `transparent` when the background is `transparent` (index `0` reserved, graphic control packed byte `0x09` = transparent + disposal `2` so old-position pixels clear), with literal background pixels otherwise.
@@ -476,7 +476,7 @@ Exit codes: `0` success; `1` usage error; `2` malformed input/workspace; `3` val
   "files": [ { "path": "idle/000.png", "bytes": 123, "sha256": "<hex>" } ] }
 ```
 
-   `options.actions` is the effective action id list (after filtering); `options.extensions` lists file-extension ids only; `files` covers every written file except the manifest itself and the ZIP, sorted by `path`; `sheet` is `null` when `png` is not exported; `source` is `preset` or `extension`.
+   `options.actions` is the effective action id list (after filtering); `options.extensions` lists file-extension ids only; `files` covers every written file except the manifest itself and the ZIP, sorted by `path`; `sheet` is `null` when `png` is not exported (requesting `aseprite`, `texturepacker` or `godot` includes the PNG sheet automatically, so `sheet` is then non-null and the sheet appears in `files`); `source` is `preset` or `extension`.
 
 7. **Godot `SpriteFrames`** (`godot`): `<bundleId>.godot.tres`, UTF-8, LF newlines, `load_steps = 1 + frameCount + 1`:
 

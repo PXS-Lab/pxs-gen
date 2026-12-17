@@ -27,6 +27,8 @@ MCP equivalent: `pxs_export { workspace, out, formats?, actions?, scale?, paddin
 
 ## Formats
 
+Metadata formats `aseprite`, `texturepacker` and `godot` reference the sheet PNG in their `meta.image` / `ext_resource` fields, so requesting any of them without `png` automatically includes the PNG spritesheet (listed in `files`, with a non-null manifest `sheet`). `manifest`, `gif`, `frames` and `zip` can still be requested without `png`.
+
 - `png` — `pxs-gen export ./my-hero --out ./dist/my-hero-export --formats png` writes one action as a strip `<bundleId>-<action>.png` or two or more actions as a grid `<bundleId>.png`; each cell is `64 * scale` pixels, `padding` pixels separate cells, and the background fills transparent pixels.
 - `gif` — `pxs-gen export ./my-hero --out ./dist/my-hero-export --formats gif` writes one `<bundleId>-<action>.gif` per action with `delayMs = frame.durationMs`, looping when the action loops.
 - `frames` — `pxs-gen export ./my-hero --out ./dist/my-hero-export --formats frames` writes `<action>/000.png`, `<action>/001.png`, ... zero-padded to 3 digits.
