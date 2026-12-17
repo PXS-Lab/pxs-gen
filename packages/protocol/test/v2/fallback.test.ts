@@ -201,14 +201,14 @@ test('explicit-only per-layer pose resolution warns only on non-default variants
   const presetResolved = resolveV2Bundle(bundle as unknown as V2Bundle);
   const capeWarnings = presetResolved.warnings.filter((warning) => warning.path.startsWith('/parts/cape/'));
   assert.deepEqual(capeWarnings.map((warning) => warning.path), [
-    '/parts/cape/raster/poses/idle_a',
-    '/parts/cape/raster/poses/idle_b',
+    '/parts/cape/raster/poses/walk_a',
+    '/parts/cape/raster/poses/walk_b',
   ]);
   assert.ok(capeWarnings.every((warning) => warning.code === 'V2_POSE_MISSING' && warning.severity === 'warning'));
   assert.deepEqual(capeWarnings[0].details, {
     slot: 'cape',
     partId: 'cape',
-    requested: 'idle_a',
+    requested: 'walk_a',
     resolved: 'default',
     source: 'part',
   });

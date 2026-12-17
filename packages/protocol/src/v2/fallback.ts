@@ -354,8 +354,8 @@ function validateLibrary(
       }
     });
 
-    // Spec §2.6 L3: every preset except run needs a legs recovery frame.
-    if (presetId !== 'run' && !legsRecovery) {
+    // Spec §2.6 L3: every preset except run (and walk per fix wave 3) needs a legs recovery frame.
+    if (presetId !== 'run' && presetId !== 'walk' && !legsRecovery) {
       invalidLibrary(`Preset action "${presetId}" is missing a legs recovery frame`);
     }
     // Spec §2.6 L5: every attack action requests a non-default weapon variant.

@@ -64,10 +64,10 @@ const NORMATIVE_TABLE: readonly TableRow[] = [
 ];
 
 const GRID_HASHES: Readonly<Record<BodySlot, string>> = {
-  head: '3b5a8c37e750cd8df4a07c34acbf70d1e617e326c97f71e93ff1708bec86eb32',
-  torso: '2b925b05195153d38e132f57ce603cfbd176978ede5b7ccc4a3ab82ffb814877',
-  bust: 'e8004766fe99a81649bd8db342f40b2945454b1769e90d85f36f49b6165b7bfb',
-  arms: '3cb723d89810b06ef4c66b27b97f6accaf4ff4f6b95e62cc5b65a67ad17038b7',
+  head: 'b9a0a911f54e58a91931adae04cee1dc7b7646703c1348848e3950bcd424942b',
+  torso: '8a49cbe32cbee4004844fdb4194a1dc3d941541f232d126ca9bfc91b6b452625',
+  bust: 'f225f71056877555f1a6cd86b85a132f294dd24283bd86266303f0468b2fbd0f',
+  arms: '6add977266b58480dcf8543b856881caa3ed3d17a9b13e5886394a50ed873f8a',
   legs: '0671f29a5fa1315f6999d0997569699c8b62f022e53797b65075fea220ec5b60',
 };
 
@@ -207,7 +207,7 @@ test('ACTION_LIBRARY matches all 28 normative per-layer action descriptors', () 
         return legs !== undefined && (legs.variant === undefined || legs.variant === 'default');
       }))
       .map((row) => row.id),
-    ['run'],
+    ['walk', 'run'],
   );
   assertDeepFrozen(ACTION_LIBRARY);
 });
@@ -222,20 +222,25 @@ test('ACTION_LIBRARY choreography follows the §5.2 per-layer contract', () => {
   assert.deepEqual(frames('idle').map((frame) => layersOf(frame).torso?.dy ?? 0), [0, 1, 0, 1]);
   assert.deepEqual(frames('idle').map((frame) => layersOf(frame).head?.dy ?? 0), [0, 1, 0, 1]);
   assert.deepEqual(frames('idle').map((frame) => layersOf(frame).arms?.dy ?? 0), [0, 1, 0, 1]);
-  assert.deepEqual(variants('idle', 'weapon'), ['idle_a', 'idle_b', 'idle_a', 'idle_b']);
-  assert.deepEqual(variants('idle', 'cape'), ['idle_a', 'idle_b', 'idle_a', 'idle_b']);
+  assert.deepEqual(variants('idle', 'weapon'), ['walk_a', 'walk_b', 'walk_a', 'walk_b']);
+  assert.deepEqual(variants('idle', 'cape'), ['walk_a', 'walk_b', 'walk_a', 'walk_b']);
   assert.ok(frames('idle').every((frame) => variantOf(frame, 'legs') === undefined));
 
-  assert.deepEqual(variants('walk', 'legs'), ['walk_a', undefined, 'walk_b', undefined]);
+  assert.deepEqual(variants('walk', 'legs'), ['walk_a', 'pass_a', 'walk_b', 'pass_b']);
   assert.deepEqual(variants('walk', 'arms'), ['walk_a', undefined, 'walk_b', undefined]);
   assert.deepEqual(variants('walk', 'bust'), ['walk_a', undefined, 'walk_b', undefined]);
-  assert.equal(layersOf(frames('walk')[1]).cape?.dy, 1);
-  assert.equal(layersOf(frames('walk')[3]).cape?.dy, 1);
+  for (const index of [1, 3]) {
+    for (const layer of ['torso', 'head', 'arms', 'weapon', 'offhand', 'cape']) {
+      assert.equal(layersOf(frames('walk')[index])[layer]?.dy, -1, `walk frame ${index} ${layer} bounce`);
+    }
+  }
 
   assert.ok(frames('run').every((frame) => {
     const layers = layersOf(frame);
-    return ['torso', 'head', 'arms', 'legs'].every((layer) => layers[layer]?.dx === 1);
+    return ['torso', 'head', 'arms', 'bust'].every((layer) => layers[layer]?.dx === 2)
+      && layers.legs?.dx === 2;
   }));
+  assert.deepEqual(frames('run').map((frame) => layersOf(frame).torso?.dy ?? 0), [0, -1, 0, -1]);
   assert.deepEqual(variants('run', 'legs'), ['pass_a', 'walk_b', 'pass_b', 'walk_a']);
   assert.deepEqual(overrides('run'), ['vfx_sprint_legs', 'vfx_sprint_wind', 'vfx_sprint_legs', 'vfx_sprint_wind']);
 
@@ -302,7 +307,10 @@ test('ACTION_LIBRARY choreography follows the §5.2 per-layer contract', () => {
   assert.equal(variantOf(frames('hit')[1], 'bust'), 'follow');
 
   assert.deepEqual(frames('death').map((frame) => layersOf(frame).torso?.dy ?? 0), [0, 2, 4, 6]);
-  assert.equal(variantOf(frames('death')[3], 'legs'), 'strike');
+  assert.deepEqual(frames('death').map((frame) => layersOf(frame).torso?.dx ?? 0), [-2, -3, -3, -5]);
+  assert.equal(layersOf(frames('death')[3]).legs?.hidden, true);
+  assert.equal(layersOf(frames('death')[3]).head?.dx, -6);
+  assert.equal(layersOf(frames('death')[3]).head?.dy, 7);
   assert.equal(variantOf(frames('death')[3], 'arms'), 'guard_low');
   assert.ok(frames('death').every((frame) => {
     const weapon = layersOf(frame).weapon;
@@ -424,7 +432,7 @@ test('ACTION_LIBRARY satisfies L2-L6 invariants and all 14 generic VFX are decla
         used.add(override as string);
       }
     }
-    if (id !== 'run') assert.equal(legsRecovery, true, `${id} legs recovery frame`);
+    if (id !== 'run' && id !== 'walk') assert.equal(legsRecovery, true, `${id} legs recovery frame`);
     if (action.tags.includes('attack')) {
       assert.equal(attackWeaponVariant, true, `${id} attack weapon variant`);
     }
@@ -481,7 +489,7 @@ test('HUMANOID_64_BASE stores faithful v2 grids, anchors, poses and hashes', () 
     body_shadow: ['#1f2937', '#4b5563', '#7c8a9c'],
     body_skin: ['#9c6b4d', '#d1a07a', '#f2d3b6'],
     body_skin_shadow: ['#7d503b', '#b98362', '#dcb08f'],
-    vfx: ['#5b21b6', '#a855f7', '#f0abfc'],
+    vfx: ['#6f9fb5', '#bfe7f5', '#f4fbff'],
   });
   assert.deepEqual(HUMANOID_64_BASE.defaultSlotRamps, {
     head: 'body_skin',

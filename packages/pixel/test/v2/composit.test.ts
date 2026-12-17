@@ -181,7 +181,7 @@ test('the frozen ten passes all write their slot cells in order', () => {
   const frame = composeV2Frame(scene, layers({ vfx: { partOverride: 'vfx_slash_arc' } }), PALETTE);
   for (const [slot, x, y] of targets) {
     const ramp = PALETTE.slotRamps[slot as keyof typeof PALETTE.slotRamps] ?? 'vfx';
-    const colors = PALETTE.ramps[ramp] ?? ['#5b21b6', '#a855f7', '#f0abfc'];
+    const colors = PALETTE.ramps[ramp] ?? ['#6f9fb5', '#bfe7f5', '#f4fbff'];
     assert.deepEqual(
       pixel(frame.rgba, x, y),
       hex(colors[0]),
@@ -235,7 +235,7 @@ test('VFX and other noOutline cells never seed an outline or receive AO', () => 
     layers({ vfx: { partOverride: 'vfx_slash_arc' } }),
     PALETTE,
   );
-  assert.deepEqual(pixel(vfxFrame.rgba, 40, 36), hex('#5b21b6'));
+  assert.deepEqual(pixel(vfxFrame.rgba, 40, 36), hex('#6f9fb5'));
   assert.deepEqual(pixel(vfxFrame.rgba, 39, 36), [0, 0, 0, 0], 'no outline left of VFX');
   assert.deepEqual(pixel(vfxFrame.rgba, 40, 35), [0, 0, 0, 0], 'no outline above VFX');
 
@@ -398,7 +398,7 @@ test('per-layer dx/dy, hidden layers and partOverride gate scene parts', () => {
     layers({ vfx: { partOverride: 'vfx_slash_arc' } }),
     PALETTE,
   );
-  assert.deepEqual(pixel(withOverride.rgba, 40, 36), hex('#5b21b6'));
+  assert.deepEqual(pixel(withOverride.rgba, 40, 36), hex('#6f9fb5'));
 });
 
 test('ink # cells never seed outlines or receive AO in either style', () => {

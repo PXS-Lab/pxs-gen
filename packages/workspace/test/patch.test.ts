@@ -166,7 +166,7 @@ test('import_png resolves a VFX part through the base vfx ramp fallback when no 
   bundle.vfx = { vfx_slash_arc: 'probe' };
   const { root } = await makeWorkspace(t, bundle);
   const workspace = await CharacterWorkspace.open(root);
-  const result = await workspace.importPng('probe', encodePng(1, 1, Uint8Array.from([0xa8, 0x55, 0xf7, 255])));
+  const result = await workspace.importPng('probe', encodePng(1, 1, Uint8Array.from([0xbf, 0xe7, 0xf5, 255])));
   assert.deepEqual(result.result, { width: 1, height: 1, grid: ['2'] });
 });
 

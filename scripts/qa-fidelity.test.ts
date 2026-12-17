@@ -141,6 +141,7 @@ test('whitebox report is clean and deterministic across runs', (t: TestContext) 
     assert.ok((bundle.perAction[presetId]?.uniqueFrameHashes ?? 0) >= 2, `${presetId} unique hashes`);
     assert.equal(bundle.perAction[presetId]?.errors, 0, `${presetId} errors`);
   }
+  assert.equal(bundle.perAction.walk?.uniqueFrameHashes, 4, 'walk cycle has four distinct frames');
 });
 
 test('strict mode exits 1 on POSE_MISSING and 2 on usage or input errors', (t: TestContext) => {

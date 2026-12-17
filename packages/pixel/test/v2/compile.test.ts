@@ -271,7 +271,7 @@ test('VFX renders only for a non-empty partOverride', () => {
   const character = compileV2Character(input);
   const target: [number, number] = [48, 31];
   assert.deepEqual(pixel(character.frames.vfx_probe.frames[0].rgba, ...target), [0, 0, 0, 0]);
-  assert.deepEqual(pixel(character.frames.vfx_probe.frames[1].rgba, ...target), hexToRgba('#5b21b6'));
+  assert.deepEqual(pixel(character.frames.vfx_probe.frames[1].rgba, ...target), hexToRgba('#6f9fb5'));
 });
 
 test('attackOnly weapon is omitted for non-attack presets and drawn when the weapon variant is non-default', () => {
