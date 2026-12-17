@@ -67,6 +67,11 @@ export interface ViewerDiagnosticsReport {
   equal: boolean;
 }
 
+export interface RequestedCharacterExpectation {
+  bundleId: string;
+  extensions: readonly string[];
+}
+
 export interface GateInput {
   consoleNetwork: ConsoleNetworkReport;
   diagnostics: ViewerDiagnosticsReport | null;
@@ -74,6 +79,7 @@ export interface GateInput {
   captured: string[];
   expected: readonly string[];
   scenarioFailures?: readonly string[];
+  requestedCharacter?: RequestedCharacterExpectation | null;
 }
 
 export interface GateResult {
@@ -161,6 +167,39 @@ export function expectedScreenshots(showcaseIds: readonly string[], showcaseOnly
   ];
 }
 
+function sameIdList(actual: readonly string[], expected: readonly string[]): boolean {
+  return actual.length === expected.length && actual.every((id, index) => id === expected[index]);
+}
+
+function requestedSnapshotFailures(
+  report: ViewerDiagnosticsSnapshot | null,
+  expectation: RequestedCharacterExpectation,
+): string[] {
+  if (report === null) return ['requested character snapshot missing'];
+  const failures: string[] = [];
+  if (report.bundleId !== expectation.bundleId) {
+    failures.push(`requested character bundleId must be ${expectation.bundleId}, got ${String(report.bundleId)}`);
+  }
+  if (report.errorCount !== 0) {
+    failures.push(`requested character errorCount must be 0, got ${String(report.errorCount)}`);
+  }
+  if (report.poseMissingCount !== 0) {
+    failures.push(`requested character poseMissingCount must be 0, got ${String(report.poseMissingCount)}`);
+  }
+  if (report.overflowCount !== 0) {
+    failures.push(`requested character overflowCount must be 0, got ${String(report.overflowCount)}`);
+  }
+  const extensions = report.extensions ?? [];
+  if (!sameIdList(extensions, expectation.extensions)) {
+    failures.push(`requested character extensions must be [${expectation.extensions.join(', ')}], got [${extensions.join(', ')}]`);
+  }
+  return failures;
+}
+
+export function qaViewerExitCode(result: GateResult): number {
+  return result.ok ? 0 : 1;
+}
+
 export function evaluateGates(input: GateInput): GateResult {
   const failures: string[] = [];
   const { consoleErrors, pageErrors, httpErrors } = input.consoleNetwork;
@@ -169,10 +208,17 @@ export function evaluateGates(input: GateInput): GateResult {
   if (httpErrors.length > 0) failures.push(`httpErrors: ${httpErrors.length}`);
   if (input.diagnostics === null) {
     failures.push('diagnostics report missing');
+    if (input.requestedCharacter) failures.push('requested character snapshot missing');
   } else {
     if (!input.diagnostics.equal) failures.push('diagnostics window and script content differ');
     if (input.diagnostics.window === null) failures.push('diagnostics window object is missing');
     if (typeof input.diagnostics.script !== 'string') failures.push('diagnostics hidden script is missing');
+    if (input.requestedCharacter) {
+      for (const failure of requestedSnapshotFailures(
+        input.diagnostics.window as ViewerDiagnosticsSnapshot | null,
+        input.requestedCharacter,
+      )) failures.push(failure);
+    }
   }
   if (!Number.isFinite(input.scrollHeight) || input.scrollHeight <= 0 || input.scrollHeight > MAX_SCROLL_HEIGHT) {
     failures.push(`scrollHeight ${input.scrollHeight} exceeds ${MAX_SCROLL_HEIGHT}`);
@@ -460,6 +506,7 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
   });
 
   let snapshot: DiagnosticsSnapshot = { window: null, script: null, scrollHeight: 0 };
+  let requestedCharacter: RequestedCharacterExpectation | null = null;
 
   try {
     await cdp.send('Page.enable');
@@ -674,8 +721,17 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
     await captureScreenshot(cdp, outDir, 'ui-toast-invalid.png', captured);
 
     // 9. Load a character plus a pxs-action-ext/2.0 extension through the file inputs.
-    const starter = JSON.parse(readFileSync(characterFixture, 'utf8')) as { id?: unknown };
+    const starter = JSON.parse(readFileSync(characterFixture, 'utf8')) as {
+      id?: unknown;
+      actionExtensions?: unknown;
+    };
     const characterId = typeof starter.id === 'string' ? starter.id : 'starter-humanoid';
+    const embeddedExtensions = Array.isArray(starter.actionExtensions)
+      ? starter.actionExtensions.flatMap((entry) => {
+          const id = (entry as { id?: unknown } | null)?.id;
+          return typeof id === 'string' ? [id] : [];
+        })
+      : [];
     const extension = JSON.parse(readFileSync(extensionFixture, 'utf8')) as { id?: unknown; frames?: unknown };
     const extensionId = typeof extension.id === 'string' ? extension.id : 'wave';
     const extensionFrameCount = Array.isArray(extension.frames) ? extension.frames.length : 4;
@@ -689,9 +745,17 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
       `load character ${characterId}`,
     );
     check(
-      (loadedCharacter.report?.extensions ?? []).length === 0,
-      'freshly loaded character must have no extensions',
+      sameIdList(loadedCharacter.report?.extensions ?? [], embeddedExtensions),
+      `freshly loaded character must have extensions [${embeddedExtensions.join(', ')}], got [${(loadedCharacter.report?.extensions ?? []).join(', ')}]`,
     );
+    if (options.character !== null && options.extension === null) {
+      for (const failure of requestedSnapshotFailures(loadedCharacter.report, {
+        bundleId: characterId,
+        extensions: embeddedExtensions,
+      })) {
+        scenarioFailures.push(failure);
+      }
+    }
     await setInputFiles(cdp, '#extension-input', [extensionFixture]);
     const withExtension = await waitState(
       (candidate) => candidate.report !== null
@@ -786,15 +850,35 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
 
     // 12. Leave the final machine-diagnostics snapshot on the requested character or the clean showcase.
     if (options.character !== null || options.extension !== null) {
-      await waitState(
-        (candidate) => candidate.report !== null
-          && candidate.report.bundleId === characterId
-          && candidate.bundleId === characterId
-          && candidate.status === 'Loaded'
-          && (candidate.report.extensions ?? []).includes(extensionId)
-          && (candidate.extensionIds ?? '').includes(extensionId),
-        'final requested character reload',
-      );
+      if (options.extension === null) {
+        await evaluate<boolean>(cdp, `(() => {
+          const input = document.getElementById('file-input');
+          if (input) input.value = '';
+          return true;
+        })()`);
+        await setInputFiles(cdp, '#file-input', [characterFixture]);
+        await waitState(
+          (candidate) => candidate.report !== null
+            && candidate.report.bundleId === characterId
+            && candidate.bundleId === characterId
+            && candidate.report.source === 'file'
+            && candidate.status === 'Loaded'
+            && sameIdList(candidate.report.extensions ?? [], embeddedExtensions),
+          'final requested character reload',
+        );
+        requestedCharacter = { bundleId: characterId, extensions: embeddedExtensions };
+      } else {
+        await waitState(
+          (candidate) => candidate.report !== null
+            && candidate.report.bundleId === characterId
+            && candidate.bundleId === characterId
+            && candidate.status === 'Loaded'
+            && (candidate.report.extensions ?? []).includes(extensionId)
+            && (candidate.extensionIds ?? '').includes(extensionId),
+          'final requested character reload',
+        );
+        requestedCharacter = { bundleId: characterId, extensions: [...embeddedExtensions, extensionId] };
+      }
     } else {
       await setSelectValue(cdp, 'showcase-select', showcaseIds[0]!);
       const finalState = await waitState(
@@ -856,6 +940,7 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
     captured,
     expected: expectedScreenshots(showcaseIds, options.showcaseOnly),
     scenarioFailures,
+    requestedCharacter,
   });
   process.stdout.write(`${JSON.stringify({
     ok: gate.ok,
@@ -863,7 +948,7 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
     scrollHeight: snapshot.scrollHeight,
     captured,
   }, null, 2)}\n`);
-  return gate.ok ? 0 : 1;
+  return qaViewerExitCode(gate);
 }
 
 export async function runQaViewer(argv: readonly string[]): Promise<number> {

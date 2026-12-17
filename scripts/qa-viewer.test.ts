@@ -14,6 +14,7 @@ import {
   evaluateGates,
   expectedScreenshots,
   parseQaViewerArgs,
+  qaViewerExitCode,
   type GateInput,
 } from './qa-viewer.ts';
 import { SHOWCASE_SOURCES } from './generate-viewer-showcase.ts';
@@ -237,6 +238,103 @@ test('qa-viewer gates pass only with clean console/network, matching diagnostics
   const exact = passingGateInput();
   exact.scrollHeight = 2000;
   assert.equal(evaluateGates(exact).ok, true);
+});
+
+test('qa-viewer custom character gate requires matching identity, zero counters, equal diagnostics and expected extensions', () => {
+  const customInput = (): GateFixture => {
+    const input = passingGateInput();
+    input.diagnostics = {
+      window: {
+        schema: 'pxs-gen/viewer-diagnostics/1',
+        bundleId: 'trial-hero',
+        errorCount: 0,
+        poseMissingCount: 0,
+        overflowCount: 0,
+        extensions: [],
+      },
+      script: '{}',
+      equal: true,
+    };
+    input.requestedCharacter = { bundleId: 'trial-hero', extensions: [] };
+    return input;
+  };
+
+  const clean = evaluateGates(customInput());
+  assert.deepEqual(clean, { ok: true, failures: [] });
+  assert.equal(qaViewerExitCode(clean), 0);
+
+  const failingCases: Array<{ name: string; patch: (window: Record<string, unknown>, input: GateFixture) => void; pattern: RegExp }> = [
+    { name: 'errorCount', patch: (window) => { window.errorCount = 8; }, pattern: /errorCount/ },
+    { name: 'poseMissingCount', patch: (window) => { window.poseMissingCount = 2; }, pattern: /poseMissingCount/ },
+    { name: 'overflowCount', patch: (window) => { window.overflowCount = 1; }, pattern: /overflowCount/ },
+    { name: 'bundleId', patch: (window) => { window.bundleId = 'other'; }, pattern: /bundleId/ },
+    { name: 'default wave fixture', patch: (window) => { window.extensions = ['wave']; }, pattern: /extensions/ },
+    {
+      name: 'equal',
+      patch: (_window, input) => {
+        if (input.diagnostics) input.diagnostics = { ...input.diagnostics, equal: false };
+      },
+      pattern: /diagnostics/,
+    },
+  ];
+  for (const entry of failingCases) {
+    const input = customInput();
+    entry.patch(input.diagnostics!.window as Record<string, unknown>, input);
+    const result = evaluateGates(input);
+    assert.equal(result.ok, false, entry.name);
+    assert.equal(qaViewerExitCode(result), 1, entry.name);
+    assert.ok(result.failures.some((failure) => entry.pattern.test(failure)), `${entry.name}: ${result.failures.join('; ')}`);
+  }
+
+  const explicitExtension = customInput();
+  explicitExtension.requestedCharacter = { bundleId: 'trial-hero', extensions: ['wave'] };
+  explicitExtension.diagnostics = {
+    ...explicitExtension.diagnostics!,
+    window: {
+      schema: 'pxs-gen/viewer-diagnostics/1',
+      bundleId: 'trial-hero',
+      errorCount: 0,
+      poseMissingCount: 0,
+      overflowCount: 0,
+      extensions: ['wave'],
+    },
+  };
+  assert.deepEqual(evaluateGates(explicitExtension), { ok: true, failures: [] });
+  assert.equal(qaViewerExitCode(evaluateGates(explicitExtension)), 0);
+
+  const missingExtension = customInput();
+  missingExtension.requestedCharacter = { bundleId: 'trial-hero', extensions: ['wave'] };
+  const missingResult = evaluateGates(missingExtension);
+  assert.equal(missingResult.ok, false);
+  assert.ok(missingResult.failures.some((failure) => /extensions/.test(failure)));
+
+  const failingExplicit = customInput();
+  failingExplicit.requestedCharacter = { bundleId: 'trial-hero', extensions: ['wave'] };
+  failingExplicit.diagnostics = {
+    ...failingExplicit.diagnostics!,
+    window: {
+      schema: 'pxs-gen/viewer-diagnostics/1',
+      bundleId: 'trial-hero',
+      errorCount: 3,
+      poseMissingCount: 0,
+      overflowCount: 0,
+      extensions: ['wave'],
+    },
+  };
+  const failingExplicitResult = evaluateGates(failingExplicit);
+  assert.equal(failingExplicitResult.ok, false);
+  assert.ok(failingExplicitResult.failures.some((failure) => /errorCount/.test(failure)));
+});
+
+test('qa-viewer no-flag showcase gate remains independent of requested-character counters', () => {
+  const input = passingGateInput();
+  input.diagnostics = {
+    window: { schema: 'pxs-gen/viewer-diagnostics/1', errorCount: 8, poseMissingCount: 2, overflowCount: 3 },
+    script: '{}',
+    equal: true,
+  };
+  assert.equal(input.requestedCharacter, undefined);
+  assert.deepEqual(evaluateGates(input), { ok: true, failures: [] });
 });
 
 test('qa-viewer CLI reports usage errors with exit 2 without launching a browser', () => {

@@ -65,6 +65,13 @@ const GRID_COLOR: Color = [136, 146, 160, 255];
 const GROUND_COLOR: Color = [255, 45, 85, 255];
 const BODY_GUIDE_COLOR: Color = [0, 229, 255, 255];
 const ANCHOR_COLOR: Color = [255, 230, 0, 255];
+const LEGEND_ROW_HEIGHT = 8;
+const LEGEND_LEFT_PAD = 1;
+const LEGEND_RIGHT_PAD = 1;
+const LEGEND_SWATCH_WIDTH = 4;
+const LEGEND_SWATCH_HEIGHT = 5;
+const LEGEND_SWATCH_GAP = 2;
+const LEGEND_TEXT_COLUMNS = Math.max(...EQUIPMENT_SLOTS.map((slot) => slot.length)) * 6;
 
 /** Minimal built-in 5x7 pixel font covering the eight slot ids. */
 const FONT_5X7: Readonly<Record<string, readonly string[]>> = {
@@ -145,7 +152,7 @@ function drawLabel(
   originX: number,
   originY: number,
   color: Color,
-  clip: { x0: number; y0: number; x1: number; y1: number },
+  scale = 1,
 ): void {
   let cursorX = originX;
   for (const char of text) {
@@ -155,14 +162,42 @@ function drawLabel(
         const line = glyph[row]!;
         for (let column = 0; column < line.length; column += 1) {
           if (line[column] !== '#') continue;
-          const x = cursorX + column;
-          const y = originY + row;
-          if (x < clip.x0 || x > clip.x1 || y < clip.y0 || y > clip.y1) continue;
-          setPixel(rgba, width, height, x, y, color);
+          for (let dy = 0; dy < scale; dy += 1) {
+            for (let dx = 0; dx < scale; dx += 1) {
+              setPixel(rgba, width, height, cursorX + column * scale + dx, originY + row * scale + dy, color);
+            }
+          }
         }
       }
     }
-    cursorX += 6;
+    cursorX += 6 * scale;
+  }
+}
+
+function legendWidth(scale: number): number {
+  return (LEGEND_LEFT_PAD + LEGEND_SWATCH_WIDTH + LEGEND_SWATCH_GAP + LEGEND_TEXT_COLUMNS + LEGEND_RIGHT_PAD) * scale;
+}
+
+function drawSlotLegend(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  mapSize: number,
+  scale: number,
+): void {
+  for (let index = 0; index < EQUIPMENT_SLOTS.length; index += 1) {
+    const slot = EQUIPMENT_SLOTS[index]!;
+    const color = SLOT_COLORS[slot];
+    const rowY = index * LEGEND_ROW_HEIGHT * scale;
+    const swatchX = mapSize + LEGEND_LEFT_PAD * scale;
+    const swatchY = rowY + scale;
+    for (let dy = 0; dy < LEGEND_SWATCH_HEIGHT * scale; dy += 1) {
+      for (let dx = 0; dx < LEGEND_SWATCH_WIDTH * scale; dx += 1) {
+        setPixel(rgba, width, height, swatchX + dx, swatchY + dy, color);
+      }
+    }
+    const textX = mapSize + (LEGEND_LEFT_PAD + LEGEND_SWATCH_WIDTH + LEGEND_SWATCH_GAP) * scale;
+    drawLabel(rgba, width, height, slot, textX, rowY, color, scale);
   }
 }
 
@@ -171,9 +206,10 @@ function renderWhitebox(
   background: Color,
   scale: number,
   dim: boolean,
+  canvasWidth = 64 * scale,
+  canvasHeight = 64 * scale,
 ): Uint8Array {
-  const size = 64 * scale;
-  const rgba = new Uint8Array(size * size * 4);
+  const rgba = new Uint8Array(canvasWidth * canvasHeight * 4);
   if (background[3] !== 0) {
     for (let offset = 0; offset < rgba.length; offset += 4) {
       rgba[offset] = background[0];
@@ -191,7 +227,7 @@ function renderWhitebox(
       const b = dim ? source[at + 2]! >> 1 : source[at + 2]!;
       for (let dy = 0; dy < scale; dy += 1) {
         for (let dx = 0; dx < scale; dx += 1) {
-          const targetAt = ((y * scale + dy) * size + x * scale + dx) * 4;
+          const targetAt = ((y * scale + dy) * canvasWidth + x * scale + dx) * 4;
           rgba[targetAt] = r;
           rgba[targetAt + 1] = g;
           rgba[targetAt + 2] = b;
@@ -282,7 +318,7 @@ function buildCharacterPrompt(): PromptTemplate {
     '',
     '- One 64x64 PNG per slot, or one 64x64 sheet containing the whole character.',
     '- Every supplied slot respects the slot regions table, palette rules and pose-variant matrix.',
-    '- Convert with `pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json` and verify with `pxs-gen validate ./my-hero --strict`.',
+    '- Convert with `pxs-gen import ./my-hero --parts hair=./hair.png --out ./trial/character.json`, then validate the converted output with `pxs-gen validate ./trial --strict`.',
   ];
   return {
     schema: 'pxs-gen/prompt-template/1',
@@ -301,7 +337,8 @@ export function buildCharacterGuide(options: { background: GuideBackground; scal
   const whiteboxFrame = compileV2Character(createHumanoid64WhiteboxBundle()).frames['idle']!.frames[0]!;
   const whiteboxRgba = renderWhitebox(whiteboxFrame.rgba, background, scale, false);
 
-  const regionsRgba = renderWhitebox(whiteboxFrame.rgba, background, scale, true);
+  const regionsWidth = size + legendWidth(scale);
+  const regionsRgba = renderWhitebox(whiteboxFrame.rgba, background, scale, true, regionsWidth, size);
   for (const slot of EQUIPMENT_SLOTS) {
     const region = SLOT_REGIONS[slot];
     const color = SLOT_COLORS[slot];
@@ -309,16 +346,11 @@ export function buildCharacterGuide(options: { background: GuideBackground; scal
     const top = region.y0 * scale;
     const right = (region.x1 + 1) * scale - 1;
     const bottom = (region.y1 + 1) * scale - 1;
-    drawRectOutline(regionsRgba, size, size, left, top, right, bottom, color);
-    drawLabel(regionsRgba, size, size, slot, left + 1, top + 1, color, {
-      x0: left + 1,
-      y0: top + 1,
-      x1: right - 1,
-      y1: bottom - 1,
-    });
+    drawRectOutline(regionsRgba, regionsWidth, size, left, top, right, bottom, color);
     const [cx, cy] = anchorCenter(SLOT_ANCHORS[slot], scale);
-    drawCross(regionsRgba, size, size, cx, cy, Math.max(1, Math.floor(scale / 2)), color);
+    drawCross(regionsRgba, regionsWidth, size, cx, cy, Math.max(1, Math.floor(scale / 2)), color);
   }
+  drawSlotLegend(regionsRgba, regionsWidth, size, size, scale);
 
   const gridRgba = renderWhitebox(whiteboxFrame.rgba, background, scale, false);
   if (scale > 1) {
@@ -353,7 +385,7 @@ export function buildCharacterGuide(options: { background: GuideBackground; scal
   return {
     images: [
       toGuideImage('character-whitebox.png', size, size, whiteboxRgba),
-      toGuideImage('character-slot-regions.png', size, size, regionsRgba),
+      toGuideImage('character-slot-regions.png', regionsWidth, size, regionsRgba),
       toGuideImage('character-anchor-grid.png', size, size, gridRgba),
     ],
     prompt: buildCharacterPrompt(),

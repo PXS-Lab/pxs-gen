@@ -26,8 +26,11 @@ const DELETED_PACKAGES = [
   'voxel-fixture',
 ] as const;
 const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
-// Raised in iter-8 CP2 for the spec-required guide and PNG import modules.
-const LOC_CEILING = 12_668;
+// Plan-owner approved CP2 revision (compass D28): 11,882 -> 12,668 (+786 for the required
+// guides/png-import/slot-regions modules). QC1 fix round A added +181 for the import boundary
+// hardening in png-import.ts, and fix round B added +32 for the unclipped guide legend and
+// prompt checklist correction, giving the final measured 12,881.
+const LOC_CEILING = 12_881;
 
 const DELETED_PATHS = [
   ...DELETED_PACKAGES.map((name) => `packages/${name}`),

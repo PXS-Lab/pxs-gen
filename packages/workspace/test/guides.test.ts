@@ -53,12 +53,17 @@ test('character guide emits three deterministic 64*scale PNGs with matching RGBA
     ['character-whitebox.png', 'character-slot-regions.png', 'character-anchor-grid.png'],
   );
   for (const image of guide.images) {
-    assert.equal(image.width, 128);
-    assert.equal(image.height, 128);
-    assert.equal(image.rgba.length, 128 * 128 * 4);
+    if (image.name === 'character-slot-regions.png') {
+      assert.ok(image.width > 128, 'slot-regions sheet extends beside the map for the legend');
+      assert.equal(image.height, 128);
+    } else {
+      assert.equal(image.width, 128);
+      assert.equal(image.height, 128);
+    }
+    assert.equal(image.rgba.length, image.width * image.height * 4);
     const decoded = decodePng(image.png);
-    assert.equal(decoded.width, 128);
-    assert.equal(decoded.height, 128);
+    assert.equal(decoded.width, image.width);
+    assert.equal(decoded.height, image.height);
     assert.deepEqual(decoded.rgba, image.rgba);
   }
 
@@ -68,13 +73,15 @@ test('character guide emits three deterministic 64*scale PNGs with matching RGBA
 
   const scaleOne = buildCharacterGuide({ background: 'transparent', scale: 1 });
   for (const image of scaleOne.images) {
-    assert.equal(image.width, 64);
     assert.equal(image.height, 64);
+    if (image.name === 'character-slot-regions.png') assert.ok(image.width > 64);
+    else assert.equal(image.width, 64);
   }
   const defaultScale = buildCharacterGuide({ background: 'transparent' });
   for (const image of defaultScale.images) {
-    assert.equal(image.width, 256);
     assert.equal(image.height, 256);
+    if (image.name === 'character-slot-regions.png') assert.ok(image.width > 256);
+    else assert.equal(image.width, 256);
   }
 });
 
@@ -108,6 +115,54 @@ test('slot-regions image outlines every SLOT_REGIONS rectangle in a distinct col
     colors.set(slot, key);
   }
   assert.deepEqual(Object.keys(SLOT_REGIONS).sort(), [...EQUIPMENT_SLOTS].sort());
+});
+
+test('slot-regions legend renders every slot id unclipped and legible at scale 1 and 2', () => {
+  const countsByScale: Array<Map<EquipmentSlot, number>> = [];
+  for (const scale of [1, 2]) {
+    const guide = buildCharacterGuide({ background: 'transparent', scale });
+    const regions = imageByName(guide, 'character-slot-regions.png');
+    const mapSize = 64 * scale;
+    assert.equal(regions.height, mapSize);
+    assert.ok(regions.width > mapSize, `legend sits beside the map at scale ${scale}`);
+    const counts = new Map<EquipmentSlot, number>();
+    for (const slot of EQUIPMENT_SLOTS) {
+      const region = SLOT_REGIONS[slot];
+      const outlineColor = pixel(regions, region.x0 * scale, region.y0 * scale).join(',');
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      let count = 0;
+      for (let y = 0; y < regions.height; y += 1) {
+        for (let x = mapSize; x < regions.width; x += 1) {
+          if (pixel(regions, x, y).join(',') !== outlineColor) continue;
+          count += 1;
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x);
+          minY = Math.min(minY, y);
+          maxY = Math.max(maxY, y);
+        }
+      }
+      assert.ok(count > 0, `${slot} legend swatch and label are drawn at scale ${scale}`);
+      assert.ok(minX >= mapSize && maxX < regions.width - 1, `${slot} legend label is not clipped at the right edge at scale ${scale}`);
+      assert.ok(minY >= 0 && maxY < regions.height - 1, `${slot} legend label is not clipped at the bottom edge at scale ${scale}`);
+      assert.ok(
+        maxX - minX + 1 >= (slot.length * 6 - 6) * scale,
+        `${slot} legend label keeps its full width at scale ${scale}`,
+      );
+      assert.ok(maxY - minY + 1 >= 6 * scale, `${slot} legend label keeps its full glyph height at scale ${scale}`);
+      counts.set(slot, count);
+    }
+    countsByScale.push(counts);
+  }
+  for (const slot of EQUIPMENT_SLOTS) {
+    assert.equal(
+      countsByScale[1]!.get(slot),
+      countsByScale[0]!.get(slot)! * 4,
+      `${slot} legend pixels scale uniformly from scale 1 to 2 without clipping`,
+    );
+  }
 });
 
 test('anchor-grid image draws the groundY line at row 50*scale and the regions/grid images carry overlays', () => {
@@ -178,6 +233,12 @@ test('character guide prompt has the fixed section order, slot table, pose matri
     assert.ok(text.includes(token), `prompt includes ${token}`);
   }
   assert.match(text, /`?default`? only/i);
+  const checklist = text.slice(text.indexOf('## Output checklist'));
+  const importIndex = checklist.indexOf('pxs-gen import ./my-hero --parts hair=./hair.png --out ./trial/character.json');
+  const validateIndex = checklist.indexOf('pxs-gen validate ./trial --strict');
+  assert.ok(importIndex >= 0, 'checklist writes the converted bundle to ./trial/character.json');
+  assert.ok(validateIndex > importIndex, 'checklist validates ./trial --strict after import');
+  assert.equal(checklist.includes('pxs-gen validate ./my-hero --strict'), false, 'checklist must validate converted output, not the source workspace');
 
   const lowered = text.toLowerCase();
   for (const word of PROVIDER_WORDS) {
