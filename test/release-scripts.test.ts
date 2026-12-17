@@ -400,7 +400,7 @@ test('release workflows, verification scripts and release metadata match the thr
     assert.doesNotMatch(buildRelease, pattern, `release bundle builder retains stale CLI claim ${pattern}`);
   }
   assert.doesNotMatch(buildRelease, /pxs-gen preview[^\n]*--dist/);
-  for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export']) {
+  for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export', 'guide', 'import']) {
     assert.ok(buildRelease.includes(`pxs-gen ${command}`), `release bundle readme documents pxs-gen ${command}`);
   }
   assertStaleCliGuardSamples();
@@ -516,7 +516,7 @@ test('generated companion readmes describe only shipped v2 commands and eight MC
   for (const pattern of [/--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i]) {
     assert.doesNotMatch(cliReadme, pattern, `generated CLI readme retains stale claim ${pattern}`);
   }
-  for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export']) {
+  for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export', 'guide', 'import']) {
     assert.ok(cliReadme.includes(`pxs-gen ${command}`), `generated CLI readme documents pxs-gen ${command}`);
   }
   const generatedCliExamples = cliReadme

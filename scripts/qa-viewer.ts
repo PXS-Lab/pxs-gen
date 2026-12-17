@@ -17,7 +17,7 @@ import type { MeasurementCdp } from '../packages/viewer/scripts/measure-drop.mjs
 import { SHOWCASE_SOURCES } from './generate-viewer-showcase.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const USAGE = 'Usage: node scripts/qa-viewer.ts --dist <dir> --out <dir> [--chrome <path>] [--port <n>] [--showcase-only]';
+const USAGE = 'Usage: node scripts/qa-viewer.ts --dist <dir> --out <dir> [--chrome <path>] [--port <n>] [--showcase-only] [--character <file>] [--extension <file>]';
 const VIEWPORT = { width: 1400, height: 900, deviceScaleFactor: 1 } as const;
 const MAX_SCROLL_HEIGHT = 2000;
 const CHARACTER_FIXTURE = join(REPO_ROOT, 'fixtures', 'starter-humanoid', 'character.json');
@@ -46,6 +46,8 @@ export interface QaViewerOptions {
   chrome: string | null;
   port: number;
   showcaseOnly: boolean;
+  character: string | null;
+  extension: string | null;
 }
 
 export interface ScenarioStep {
@@ -85,6 +87,8 @@ export function parseQaViewerArgs(argv: readonly string[]): QaViewerOptions {
   let chrome: string | null = null;
   let port = 0;
   let showcaseOnly = false;
+  let character: string | null = null;
+  let extension: string | null = null;
   const seen = new Set<string>();
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index]!;
@@ -94,7 +98,7 @@ export function parseQaViewerArgs(argv: readonly string[]): QaViewerOptions {
       showcaseOnly = true;
       continue;
     }
-    if (!['--dist', '--out', '--chrome', '--port'].includes(flag)) {
+    if (!['--dist', '--out', '--chrome', '--port', '--character', '--extension'].includes(flag)) {
       if (flag.startsWith('--')) throw new UsageError(`unknown option "${flag}"\n${USAGE}`);
       throw new UsageError(`unexpected argument "${flag}"\n${USAGE}`);
     }
@@ -106,6 +110,8 @@ export function parseQaViewerArgs(argv: readonly string[]): QaViewerOptions {
     if (flag === '--dist') dist = resolve(process.cwd(), value);
     else if (flag === '--out') out = resolve(process.cwd(), value);
     else if (flag === '--chrome') chrome = resolve(process.cwd(), value);
+    else if (flag === '--character') character = resolve(process.cwd(), value);
+    else if (flag === '--extension') extension = resolve(process.cwd(), value);
     else {
       const parsed = Number(value);
       if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
@@ -116,7 +122,7 @@ export function parseQaViewerArgs(argv: readonly string[]): QaViewerOptions {
   }
   if (dist === null) throw new UsageError(`missing required --dist\n${USAGE}`);
   if (out === null) throw new UsageError(`missing required --out\n${USAGE}`);
-  return { dist, out, chrome, port, showcaseOnly };
+  return { dist, out, chrome, port, showcaseOnly, character, extension };
 }
 
 export function buildScenarioPlan(showcaseIds: readonly string[], showcaseOnly = false): ScenarioStep[] {
@@ -422,6 +428,8 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
   const scenarioFailures: string[] = [];
   const showcaseIds = options.showcaseOnly ? SHOWCASE_ONLY_IDS : SHOWCASE_SOURCES.map((entry) => entry.id);
   const outDir = options.out;
+  const characterFixture = options.character ?? CHARACTER_FIXTURE;
+  const extensionFixture = options.extension ?? WAVE_FIXTURE;
 
   const check = (condition: boolean, message: string): void => {
     if (!condition) scenarioFailures.push(message);
@@ -665,10 +673,13 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
     );
     await captureScreenshot(cdp, outDir, 'ui-toast-invalid.png', captured);
 
-    // 9. Load a character plus wave.json through the file inputs.
-    const starter = JSON.parse(readFileSync(CHARACTER_FIXTURE, 'utf8')) as { id?: unknown };
+    // 9. Load a character plus a pxs-action-ext/2.0 extension through the file inputs.
+    const starter = JSON.parse(readFileSync(characterFixture, 'utf8')) as { id?: unknown };
     const characterId = typeof starter.id === 'string' ? starter.id : 'starter-humanoid';
-    await setInputFiles(cdp, '#file-input', [CHARACTER_FIXTURE]);
+    const extension = JSON.parse(readFileSync(extensionFixture, 'utf8')) as { id?: unknown; frames?: unknown };
+    const extensionId = typeof extension.id === 'string' ? extension.id : 'wave';
+    const extensionFrameCount = Array.isArray(extension.frames) ? extension.frames.length : 4;
+    await setInputFiles(cdp, '#file-input', [characterFixture]);
     const loadedCharacter = await waitState(
       (candidate) => candidate.report !== null
         && candidate.report.bundleId === characterId
@@ -681,29 +692,32 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
       (loadedCharacter.report?.extensions ?? []).length === 0,
       'freshly loaded character must have no extensions',
     );
-    await setInputFiles(cdp, '#extension-input', [WAVE_FIXTURE]);
+    await setInputFiles(cdp, '#extension-input', [extensionFixture]);
     const withExtension = await waitState(
       (candidate) => candidate.report !== null
         && candidate.report.bundleId === characterId
         && candidate.bundleId === characterId
         && candidate.status === 'Loaded'
-        && (candidate.report.extensions ?? []).includes('wave')
-        && (candidate.extensionIds ?? '').includes('wave'),
-      'attach wave.json extension',
+        && (candidate.report.extensions ?? []).includes(extensionId)
+        && (candidate.extensionIds ?? '').includes(extensionId),
+      `attach ${extensionId} extension`,
     );
     check(
       withExtension.report?.actionCount === 29,
-      `character with wave extension must expose 29 actions, got ${withExtension.report?.actionCount}`,
+      `character with ${extensionId} extension must expose 29 actions, got ${withExtension.report?.actionCount}`,
     );
     check(
-      withExtension.report?.perAction?.wave?.frameCount === 4,
-      'wave extension must expose 4 frames',
+      withExtension.report?.perAction?.[extensionId]?.frameCount === extensionFrameCount,
+      `${extensionId} extension must expose ${extensionFrameCount} frames`,
     );
-    const waveDom = await evaluate<{ button: boolean; count: number }>(cdp, `(() => ({
-      button: document.querySelector('[data-action-id="wave"]') !== null,
-      count: window.__PXS_VIEWER_DIAGNOSTICS__?.actionCount ?? 0,
-    }))()`);
-    check(waveDom.button && waveDom.count === 29, 'wave action button and count must be rendered');
+    const extensionDom = await evaluate<{ button: boolean; count: number }>(cdp, `(() => {
+      const id = ${JSON.stringify(extensionId)};
+      return {
+        button: document.querySelector('[data-action-id="' + id + '"]') !== null,
+        count: window.__PXS_VIEWER_DIAGNOSTICS__?.actionCount ?? 0,
+      };
+    })()`);
+    check(extensionDom.button && extensionDom.count === 29, `${extensionId} action button and count must be rendered`);
 
     // 10. Drop bad-ext.json: extension toast, current character unchanged.
     const beforeBad = await readState();
@@ -721,8 +735,8 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
       (badState.report?.extensions ?? []).join(',') === (beforeBad.report?.extensions ?? []).join(','),
       'bad extension must not change diagnostics extensions',
     );
-    const waveStill = await evaluate<boolean>(cdp, "document.querySelector('[data-action-id=\"wave\"]') !== null");
-    check(waveStill, 'wave action must remain after a rejected extension drop');
+    const extensionStill = await evaluate<boolean>(cdp, `document.querySelector('[data-action-id="' + ${JSON.stringify(extensionId)} + '"]') !== null`);
+    check(extensionStill, `${extensionId} action must remain after a rejected extension drop`);
 
     // 11. Action frame strips at 8x for idle, walk and attack_sword_1.
     await setSelectValue(cdp, 'compare-select', 'off');
@@ -770,22 +784,34 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
       }
     }
 
-    // 12. Reload the clean Whitebox showcase before the final machine-diagnostics snapshot.
-    await setSelectValue(cdp, 'showcase-select', showcaseIds[0]!);
-    const finalState = await waitState(
-      (candidate) => candidate.report !== null
-        && candidate.report.bundleId === showcaseIds[0]
-        && candidate.report.source === 'showcase'
-        && candidate.bundleId === showcaseIds[0]
-        && candidate.status === 'Loaded',
-      'final clean showcase reload',
-    );
-    check(finalState.report?.actionCount === 28, `final showcase must expose 28 actions, got ${finalState.report?.actionCount}`);
-    check(finalState.report?.errorCount === 0, `final showcase must have 0 errors, got ${finalState.report?.errorCount}`);
-    check(finalState.report?.warningCount === 0, `final showcase must have 0 warnings, got ${finalState.report?.warningCount}`);
-    check(finalState.report?.poseMissingCount === 0, `final showcase must have 0 pose warnings, got ${finalState.report?.poseMissingCount}`);
-    check(finalState.report?.overflowCount === 0, `final showcase must have 0 overflow errors, got ${finalState.report?.overflowCount}`);
-    check((finalState.report?.extensions ?? []).length === 0, 'final showcase must have no extensions');
+    // 12. Leave the final machine-diagnostics snapshot on the requested character or the clean showcase.
+    if (options.character !== null || options.extension !== null) {
+      await waitState(
+        (candidate) => candidate.report !== null
+          && candidate.report.bundleId === characterId
+          && candidate.bundleId === characterId
+          && candidate.status === 'Loaded'
+          && (candidate.report.extensions ?? []).includes(extensionId)
+          && (candidate.extensionIds ?? '').includes(extensionId),
+        'final requested character reload',
+      );
+    } else {
+      await setSelectValue(cdp, 'showcase-select', showcaseIds[0]!);
+      const finalState = await waitState(
+        (candidate) => candidate.report !== null
+          && candidate.report.bundleId === showcaseIds[0]
+          && candidate.report.source === 'showcase'
+          && candidate.bundleId === showcaseIds[0]
+          && candidate.status === 'Loaded',
+        'final clean showcase reload',
+      );
+      check(finalState.report?.actionCount === 28, `final showcase must expose 28 actions, got ${finalState.report?.actionCount}`);
+      check(finalState.report?.errorCount === 0, `final showcase must have 0 errors, got ${finalState.report?.errorCount}`);
+      check(finalState.report?.warningCount === 0, `final showcase must have 0 warnings, got ${finalState.report?.warningCount}`);
+      check(finalState.report?.poseMissingCount === 0, `final showcase must have 0 pose warnings, got ${finalState.report?.poseMissingCount}`);
+      check(finalState.report?.overflowCount === 0, `final showcase must have 0 overflow errors, got ${finalState.report?.overflowCount}`);
+      check((finalState.report?.extensions ?? []).length === 0, 'final showcase must have no extensions');
+    }
     }
   } catch (error) {
     scenarioFailures.push(error instanceof Error ? error.message : String(error));

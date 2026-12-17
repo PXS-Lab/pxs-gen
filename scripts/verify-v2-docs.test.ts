@@ -31,7 +31,7 @@ test('verify-v2-docs passes against refreshed docs, metadata, and assets', () =>
   assert.deepEqual(result.issues, []);
   assert.equal(result.ok, true);
   assert.ok(result.checks >= 30, `expected broad checks, ran ${result.checks}`);
-  assert.equal(CANONICAL_CLI_EXAMPLES.length, 9);
+  assert.equal(CANONICAL_CLI_EXAMPLES.length, 11);
   const docs = ['README.md', 'README.zh-CN.md', 'docs/protocol-v2.md', 'skills/pxs-character-gen/SKILL.md', 'skills/pxs-character-export/SKILL.md'];
   for (const rel of docs) {
     const text = readFileSync(join(REPO_ROOT, rel), 'utf8');
@@ -72,6 +72,8 @@ test('removed-term and link scanners catch stale claims while accepting shipped 
     'starter-humanoid and examples/characters/knight/character.json',
     'pxs-gen preview --port 4173 --dist ./dist',
     'pxs-gen export ./my-hero --out ./dist/my-hero-export',
+    'pxs-gen guide --out ./guides',
+    'pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json',
     'pxs_init pxs_validate pxs_render pxs_build pxs_checkpoint pxs_undo pxs_preview pxs_export',
   ].join('\n');
   assert.deepEqual(findRemovedDocTerms(clean), []);

@@ -7,7 +7,7 @@ import test from 'node:test';
 import { findStaleCliSyntax } from '../../../scripts/verify-v2-docs.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const SHIPPED_COMMANDS = ['build', 'checkpoint', 'export', 'init', 'preview', 'render', 'simulate', 'undo', 'validate'];
+const SHIPPED_COMMANDS = ['build', 'checkpoint', 'export', 'guide', 'import', 'init', 'preview', 'render', 'simulate', 'undo', 'validate'];
 const SHIPPED_TOOLS = [
   'pxs_build',
   'pxs_checkpoint',
@@ -24,7 +24,8 @@ const SKILLS = [
     required: [
       'starter-humanoid', 'knight', 'mage', 'rogue', 'engineer', 'archer',
       'humanoid-64', 'pxs-gen/2.0', 'actionLib', '2.0.0', 'REQUIRED_LAYER_POSES',
-      '__PXS_VIEWER_DIAGNOSTICS__', 'qa-fidelity',
+      '__PXS_VIEWER_DIAGNOSTICS__', 'qa-fidelity', 'guide', 'import',
+      'pxs-gen/prompt-template/1', 'SLOT_REGIONS',
     ],
   },
   {

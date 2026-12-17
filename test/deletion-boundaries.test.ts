@@ -26,7 +26,8 @@ const DELETED_PACKAGES = [
   'voxel-fixture',
 ] as const;
 const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
-const LOC_CEILING = 11_882;
+// Raised in iter-8 CP2 for the spec-required guide and PNG import modules.
+const LOC_CEILING = 12_668;
 
 const DELETED_PATHS = [
   ...DELETED_PACKAGES.map((name) => `packages/${name}`),
@@ -78,7 +79,7 @@ const DOC_SURFACES = [
 const REMOVED_DOC_PATTERN =
   /pro-vanguard|docs\/protocol-v1\.md|ember-knight|moss-ranger|astral-mage|lantern-warden|fixtures\/(?:templates|character-bank|behavior-tree)|packages\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|@pxs-gen\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|showcase-(?:tiers|ember|moss|astral|lantern|concept)|\b(?:upsert-part|patch-part-region|patch-part-anchor|patch-clip|import-png|set-tree|compose-motion|bake-character|audit-craft|render-preview|export-aseprite|import-aseprite)\b|\bpxs_(?:workspace_open|upsert_part|patch_part_region|patch_part_anchor|patch_clip|import_png|set_tree|compose_motion|bake_character|audit_craft|simulate|render_preview|export_aseprite|import_aseprite)\b|pxs-gen\/1\.0|\b18 (?:MCP )?tools\b|\b(?:behavior tree|BehaviorTree|BakedCharacterBank|validateBundle|freeze-report)\b/i;
 
-const SHIPPED_CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export'] as const;
+const SHIPPED_CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export', 'guide', 'import'] as const;
 
 function walkFiles(path: string): string[] {
   if (!existsSync(path)) return [];

@@ -46,16 +46,22 @@ test('qa-viewer args parse defaults and reject usage errors', () => {
   assert.equal(options.chrome, null);
   assert.equal(options.port, 0);
   assert.equal(options.showcaseOnly, false);
+  assert.equal(options.character, null);
+  assert.equal(options.extension, null);
 
   const custom = parseQaViewerArgs([
     '--dist', 'dist',
     '--out', 'out',
     '--chrome', '/bin/chrome',
     '--port', '4321',
+    '--character', 'fixtures/starter-humanoid/character.json',
+    '--extension', 'packages/viewer/test/fixtures/wave.json',
   ]);
   assert.equal(custom.chrome, resolve(process.cwd(), '/bin/chrome'));
   assert.equal(custom.port, 4321);
   assert.equal(custom.showcaseOnly, false);
+  assert.equal(custom.character, resolve(process.cwd(), 'fixtures/starter-humanoid/character.json'));
+  assert.equal(custom.extension, resolve(process.cwd(), 'packages/viewer/test/fixtures/wave.json'));
 
   const showcaseOnly = parseQaViewerArgs(['--dist', 'dist', '--out', 'out', '--showcase-only']);
   assert.equal(showcaseOnly.showcaseOnly, true);
@@ -67,6 +73,10 @@ test('qa-viewer args parse defaults and reject usage errors', () => {
     ['--dist', 'dist', '--out'],
     ['--dist', 'dist', '--out', 'out', '--unknown'],
     ['--dist', 'dist', '--out', 'out', '--dist', 'other'],
+    ['--dist', 'dist', '--out', 'out', '--character'],
+    ['--dist', 'dist', '--out', 'out', '--extension'],
+    ['--dist', 'dist', '--out', 'out', '--character', 'a.json', '--character', 'b.json'],
+    ['--dist', 'dist', '--out', 'out', '--extension', 'a.json', '--extension', 'b.json'],
     ['--dist', 'dist', '--out', 'out', '--showcase-only', '--showcase-only'],
     ['--dist', 'dist', '--out', 'out', '--port', '-1'],
     ['--dist', 'dist', '--out', 'out', '--port', '70000'],
@@ -230,7 +240,7 @@ test('qa-viewer gates pass only with clean console/network, matching diagnostics
 });
 
 test('qa-viewer CLI reports usage errors with exit 2 without launching a browser', () => {
-  for (const args of [[], ['--dist', 'dist'], ['--unknown'], ['--showcase-only']]) {
+  for (const args of [[], ['--dist', 'dist'], ['--unknown'], ['--dist', 'dist', '--out', 'out', '--unknown'], ['--showcase-only']]) {
     const child = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: REPO_ROOT, encoding: 'utf8' });
     assert.equal(child.status, 2, `${args.join(' ')}: ${child.stderr}`);
     assert.match(child.stderr, /qa-viewer:/);
