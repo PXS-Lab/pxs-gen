@@ -381,6 +381,7 @@ test('hideEquipment drops equipment and VFX but keeps supplied body overrides', 
       raster: { default: singleCellAt('head', 50, 20) },
     };
     bundle.actionExtensions = [
+      extension({ id: 'plain', frames: [{ durationMs: 100, layers: {} }] }),
       extension({
         id: 'vfx_frame',
         frames: [{ durationMs: 100, layers: { vfx: { partOverride: 'vfx_slash_arc' } } }],
@@ -389,10 +390,10 @@ test('hideEquipment drops equipment and VFX but keeps supplied body overrides', 
   });
   const full = compileV2Character(input);
   const hidden = compileV2Character(input, { hideEquipment: true });
-  assert.deepEqual(pixel(full.frames.idle.frames[0].rgba, 50, 30), hexToRgba('#112233'));
-  assert.deepEqual(pixel(hidden.frames.idle.frames[0].rgba, 50, 30), [0, 0, 0, 0]);
+  assert.deepEqual(pixel(full.frames.plain.frames[0].rgba, 50, 30), hexToRgba('#112233'));
+  assert.deepEqual(pixel(hidden.frames.plain.frames[0].rgba, 50, 30), [0, 0, 0, 0]);
   assert.deepEqual(pixel(hidden.frames.vfx_frame.frames[0].rgba, 48, 31), [0, 0, 0, 0]);
-  assert.deepEqual(pixel(hidden.frames.idle.frames[0].rgba, 50, 20), hexToRgba('#112233'));
+  assert.deepEqual(pixel(hidden.frames.plain.frames[0].rgba, 50, 20), hexToRgba('#112233'));
 });
 
 test('compileV2Character is deterministic and contentHash hashes normalized bundle fields plus options', () => {
