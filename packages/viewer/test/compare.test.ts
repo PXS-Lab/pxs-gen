@@ -19,7 +19,6 @@ import {
   drawComparison,
 } from '../assets/compare.js';
 import { mountViewerApp } from '../assets/app.js';
-import { buildOverflowModel } from '../assets/guides.js';
 
 const CLOTH: [string, string, string] = ['#112233', '#445566', '#778899'];
 const SIZE = 64;
@@ -503,13 +502,6 @@ test('comparison modes expose fixed canvas geometry and reject unknown modes', (
 });
 
 test('side-by-side overflow outlines stay clipped to the current frame off the whitebox', () => {
-  const bundle = comparisonBundle();
-  const full = compileV2Bundle(bundle).character;
-  const overflow = buildOverflowModel(full, { actionId: 'ext_slash', frameIndex: 0 });
-  assert.ok(overflow.overflow);
-  assert.ok(overflow.outline.some((rect) => rect.x === 64), 'seed has right-edge overflow');
-  assert.deepEqual(comparisonOverflowOutlines('side-by-side', overflow.outline), []);
-
   const rightEdge = [{ x: 64, y: 41, width: 1, height: 1 }];
   assert.deepEqual(comparisonOverflowOutlines('side-by-side', rightEdge), []);
   assert.deepEqual(comparisonOverflowOutlines('side-by-side', [
@@ -521,6 +513,14 @@ test('side-by-side overflow outlines stay clipped to the current frame off the w
     [{ x: 63, y: 20, width: 1, height: 1 }],
   );
   assert.deepEqual(comparisonOverflowOutlines('onion-skin', rightEdge), rightEdge);
+});
+
+test('buildWhiteboxCharacter forwards facing to compile while keeping equipment hidden', () => {
+  const bundle = comparisonBundle();
+  assert.equal(
+    buildWhiteboxCharacter(bundle, { facing: 'w' }).contentHash,
+    compileV2Bundle(bundle, { hideEquipment: true, facing: 'w' }).character.contentHash,
+  );
 });
 
 test('slot toggle renders once after state commit with no duplicate selectAction redraw', () => {

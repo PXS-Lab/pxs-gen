@@ -9,6 +9,39 @@ const { createV2Playback } = runtimeCore;
 const { CharacterController, drawFrame } = renderCore;
 
 export const DECK_SPEEDS = Object.freeze([0.25, 0.5, 1, 2]);
+export const DECK_ZOOMS = Object.freeze([4, 6, 8]);
+export const DECK_GROUPS = Object.freeze([
+  Object.freeze({
+    label: 'Locomotion',
+    actionIds: Object.freeze(['idle', 'walk', 'run', 'walk_exhausted', 'skid', 'jump', 'fall', 'roll']),
+  }),
+  Object.freeze({
+    label: 'Combat',
+    actionIds: Object.freeze([
+      'attack',
+      'attack_unarmed',
+      'attack_sword_1',
+      'attack_sword_2',
+      'attack_sword_3',
+      'attack_heavy',
+      'attack_heavy_1',
+      'attack_heavy_2',
+      'attack_heavy_spin',
+      'attack_bow',
+      'attack_bow_1',
+      'attack_bow_2',
+      'attack_bow_3',
+      'attack_staff',
+      'attack_polearm',
+      'attack_dual',
+    ]),
+  }),
+  Object.freeze({
+    label: 'Reactions',
+    actionIds: Object.freeze(['guard', 'parry_recoil', 'hit', 'death']),
+  }),
+  Object.freeze({ label: 'Extensions', actionIds: Object.freeze([]) }),
+]);
 const DECK_INTERNAL = Symbol.for('pxs-gen.viewer.deck');
 
 function compareStrings(left, right) {
@@ -40,20 +73,31 @@ function createManualScheduler() {
   };
 }
 
+function compileDeckCharacter(bundle, options, facing) {
+  return compileV2Bundle(bundle, {
+    facing,
+    hideEquipment: options.hideEquipment === true,
+  }).character;
+}
+
 export function createDeck(bundle, options = {}) {
-  const { character } = compileV2Bundle(bundle);
+  const initialFacing = options.facing === 'w' ? 'w' : 'e';
+  let character = compileDeckCharacter(bundle, options, initialFacing);
   const presetIds = Object.freeze([...PRESET_ACTION_IDS]);
   const extensions = Array.isArray(bundle.actionExtensions) ? bundle.actionExtensions : [];
   const extensionIds = Object.freeze(extensions.map((entry) => entry.id).sort(compareStrings));
   const expectedOrder = [...presetIds, ...extensionIds];
-  const runtimeOrder = createV2Playback(character).actionIds;
-  if (
-    runtimeOrder.length !== expectedOrder.length
-    || runtimeOrder.some((actionId, index) => actionId !== expectedOrder[index])
-  ) {
-    throw new Error('Compiled actions do not match the deck preset and extension ids');
-  }
-  const actionIds = Object.freeze([...runtimeOrder]);
+  const checkOrder = (candidate) => {
+    const runtimeOrder = createV2Playback(candidate).actionIds;
+    if (
+      runtimeOrder.length !== expectedOrder.length
+      || runtimeOrder.some((actionId, index) => actionId !== expectedOrder[index])
+    ) {
+      throw new Error('Compiled actions do not match the deck preset and extension ids');
+    }
+    return runtimeOrder;
+  };
+  const actionIds = Object.freeze([...checkOrder(character)]);
   const state = {
     presetIds,
     extensionIds,
@@ -61,7 +105,14 @@ export function createDeck(bundle, options = {}) {
     playing: false,
     speed: 1,
     frameIndex: 0,
+    zoom: 4,
+    facing: initialFacing,
   };
+  const groups = Object.freeze(DECK_GROUPS.map((group) => (
+    group.label === 'Extensions'
+      ? Object.freeze({ label: group.label, actionIds: extensionIds })
+      : group
+  )));
 
   const fallback = options.scheduler === undefined
     && typeof globalThis.requestAnimationFrame !== 'function'
@@ -157,6 +208,25 @@ export function createDeck(bundle, options = {}) {
     controller?.setSpeed(speed);
   }
 
+  function setZoom(zoom) {
+    if (!DECK_ZOOMS.includes(zoom)) throw new RangeError(`Unsupported zoom: ${zoom}`);
+    state.zoom = zoom;
+  }
+
+  function setFacing(facing) {
+    if (facing !== 'e' && facing !== 'w') throw new RangeError(`Unsupported facing: ${facing}`);
+    if (facing === state.facing) return;
+    const nextCharacter = compileDeckCharacter(bundle, options, facing);
+    checkOrder(nextCharacter);
+    character = nextCharacter;
+    state.facing = facing;
+    state.frameIndex = 0;
+    const actionId = state.selectedActionId;
+    const wasPlaying = state.playing;
+    createController(actionId, true);
+    if (wasPlaying) controller.start();
+  }
+
   function draw(context) {
     if (!currentFrame) throw new Error('No frame is available to draw');
     drawFrame(context, currentFrame);
@@ -168,7 +238,9 @@ export function createDeck(bundle, options = {}) {
 
   Object.defineProperty(state, DECK_INTERNAL, {
     value: {
-      character,
+      get character() {
+        return character;
+      },
       get state() {
         return state;
       },
@@ -180,7 +252,10 @@ export function createDeck(bundle, options = {}) {
 
   return {
     state,
-    character,
+    groups,
+    get character() {
+      return character;
+    },
     actionIds,
     get enabled() {
       return enabled;
@@ -200,6 +275,8 @@ export function createDeck(bundle, options = {}) {
     step,
     restart,
     setSpeed,
+    setZoom,
+    setFacing,
     draw,
     tick(timestamp) {
       fallback?.tick(timestamp);

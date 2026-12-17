@@ -6,19 +6,27 @@ import test from 'node:test';
 import {
   ACTION_LIB_VERSION,
   BASE_ID,
+  GROUND_Y,
   PRESET_ACTION_IDS,
+  canonicalStringify,
   type ActionExtension,
+  type PoseRaster,
   type V2Bundle,
 } from '@pxs-gen/protocol';
+import { compileV2Bundle } from '@pxs-gen/pixel';
 
 import { mountViewerApp, startViewer } from '../assets/app.js';
 
 const CLOTH: [string, string, string] = ['#112233', '#445566', '#778899'];
+const CHARACTER_ERROR = "That file isn't a pxs-gen/2.0 character. Drop a character JSON, folder or ZIP.";
+const EXTENSION_ERROR = "That extension couldn't be loaded. The current character is unchanged.";
 
 interface MutablePart {
   id: string;
   slot: string;
-  raster: { default: { grid: string[]; anchor: [number, number] } };
+  raster: { default: PoseRaster };
+  vfxId?: string;
+  noOutline?: boolean;
 }
 
 interface MutableBundle {
@@ -29,11 +37,14 @@ interface MutableBundle {
   palette: {
     ramps: Record<string, string[]>;
     slotRamps: Record<string, string>;
+    vfxRamps?: Record<string, string>;
     outline: string;
     ink: string;
   };
   parts: Record<string, MutablePart>;
+  vfxParts?: Record<string, MutablePart>;
   equipment: Record<string, string>;
+  vfx?: Record<string, string>;
   actionExtensions: ActionExtension[];
 }
 
@@ -57,13 +68,13 @@ function baseBundle(edit: (bundle: MutableBundle) => void = () => {}): V2Bundle 
   return bundle as unknown as V2Bundle;
 }
 
-function addHeadPart(bundle: MutableBundle): void {
-  bundle.parts.head = {
-    id: 'head',
-    slot: 'head',
-    raster: { default: { grid: ['1'], anchor: [0, 0] } },
+function addPart(bundle: MutableBundle, slot: string, id: string, grid: string[] = ['1']): void {
+  bundle.parts[slot] = {
+    id,
+    slot,
+    raster: { default: { grid, anchor: [0, 0] } },
   };
-  bundle.palette.slotRamps.head = 'cloth';
+  bundle.palette.slotRamps[slot] = 'cloth';
 }
 
 function extension(
@@ -165,6 +176,7 @@ class FakeElement {
   colSpan = 0;
   id = '';
   type = '';
+  title = '';
   files: File[] | null = null;
   context: RecordingContext | null = null;
 
@@ -178,6 +190,7 @@ class FakeElement {
 
   setAttribute(name: string, value: string): void {
     this.attributes.set(name, value);
+    if (name === 'id') this.id = value;
   }
 
   append(...nodes: FakeElement[]): void {
@@ -222,9 +235,20 @@ function findAll(
   return result;
 }
 
+function byId(root: FakeElement, id: string): FakeElement {
+  const found = findAll(root, (node) => node.id === id)[0];
+  assert.ok(found, `#${id} exists`);
+  return found;
+}
+
+function visibleText(node: FakeElement): string {
+  return findAll(node, () => true).map((element) => element.textContent).join('\n');
+}
+
 function createViewerDocument(): {
   elements: Map<string, FakeElement>;
   documentStub: {
+    defaultView: Record<string, unknown>;
     createElement(tag: string): FakeElement;
     createTextNode(text: string): { textContent: string };
     getElementById(id: string): FakeElement | null;
@@ -240,13 +264,20 @@ function createViewerDocument(): {
     'bundle-id',
     'extension-ids',
     'pending-extensions',
-    'error',
-    'diagnostics',
     'viewer-root',
+    'showcase-select',
+    'toast',
+    'pxs-viewer-diagnostics',
   ]) {
-    elements.set(id, new FakeElement(id.endsWith('input') ? 'input' : 'div'));
+    let tag = 'div';
+    if (id.endsWith('input')) tag = 'input';
+    else if (id === 'showcase-select') tag = 'select';
+    else if (id === 'pxs-viewer-diagnostics') tag = 'script';
+    elements.set(id, new FakeElement(tag));
   }
+  const view: Record<string, unknown> = {};
   const documentStub = {
+    defaultView: view,
     createElement(tag: string): FakeElement {
       return new FakeElement(tag);
     },
@@ -276,7 +307,7 @@ async function withDocument<T>(
 
 async function waitForStatus(status: FakeElement): Promise<void> {
   for (let attempt = 0; attempt < 500; attempt += 1) {
-    if (status.textContent === 'Loaded' || status.textContent === 'Rejected') return;
+    if (status.textContent === 'Loaded') return;
     await new Promise<void>((resolve) => {
       setImmediate(resolve);
     });
@@ -361,7 +392,36 @@ function expiringTransfer(specs: ExpiringItemSpec[]): {
   };
 }
 
-test('index.html stays free of legacy token, workspace, storage and BehaviorTree markers', async () => {
+function comparisonLikeBundle(): V2Bundle {
+  return baseBundle((bundle) => {
+    addPart(bundle, 'head', 'delta-head', ['12']);
+    const row = new Array<string>(27).fill('.');
+    row[20] = '1';
+    row[26] = '1';
+    addPart(bundle, 'weapon', 'wide-blade', [row.join('')]);
+    bundle.equipment.weapon = 'wide-blade';
+    bundle.vfxParts = {
+      spark: {
+        id: 'spark',
+        slot: 'vfx',
+        vfxId: 'vfx_slash_arc',
+        noOutline: true,
+        raster: { default: { grid: ['1'], anchor: [0, 0] } },
+      },
+    };
+    bundle.palette.vfxRamps = { vfx_slash_arc: 'cloth' };
+    bundle.vfx = { vfx_slash_arc: 'spark' };
+    bundle.actionExtensions = [extension('wave_ext', {
+      loop: true,
+      frames: [
+        { durationMs: 100, layers: { torso: { dx: 0 } } },
+        { durationMs: 100, layers: { torso: { dx: 1 } } },
+      ],
+    })];
+  });
+}
+
+test('index.html carries favicon, static topbar shell, toast and trailing hidden diagnostics script', async () => {
   const html = await readFile(new URL('../assets/index.html', import.meta.url), 'utf8');
   assert.ok(html.length > 0, 'source scanned');
   assert.doesNotMatch(html, /\btoken\b|\/api\/|sessionStorage|localStorage|Authorization/i);
@@ -369,29 +429,283 @@ test('index.html stays free of legacy token, workspace, storage and BehaviorTree
   assert.doesNotMatch(html, /workspace/i);
   assert.equal(existsSync(new URL('../assets/sandbox.js', import.meta.url)), false);
   assert.equal(existsSync(new URL('../assets/store.js', import.meta.url)), false);
+  assert.match(html, /<link rel="icon" href="data:,">/);
+  for (const id of [
+    'drop-zone', 'file-input', 'folder-input', 'extension-input', 'status',
+    'bundle-id', 'extension-ids', 'pending-extensions', 'showcase-select',
+    'viewer-root', 'toast', 'pxs-viewer-diagnostics',
+  ]) {
+    assert.match(html, new RegExp(`id="${id}"`), `#${id} in shell`);
+  }
+  assert.match(html, /id="toast"[^>]*role="status"[^>]*aria-live="polite"/);
+  assert.match(html, /<script id="pxs-viewer-diagnostics" type="application\/json">[\s\S]*<\/script>\s*<\/body>/);
+  assert.doesNotMatch(html, /id="error"|id="diagnostics"|<details|Run auto-cycle|pose coverage|JSON Pointer/i);
+  assert.equal(existsSync(new URL('../assets/qa.js', import.meta.url)), false);
+  assert.equal(existsSync(new URL('../assets/qa.d.ts', import.meta.url)), false);
 });
 
-test('app.js stays browser-only with no node builtins, network, storage or direct pixel writes', async () => {
+test('viewer modules stay browser-only with no node builtins, network, storage or direct pixel writes', async () => {
+  for (const file of ['app.js', 'diagnostics.js', 'measure.js']) {
+    const source = await readFile(new URL(`../assets/${file}`, import.meta.url), 'utf8');
+    assert.ok(source.length > 0, `${file} scanned`);
+    assert.doesNotMatch(source, /\bfrom\s+['"]node:|\brequire\(|\bimport\s*\(\s*['"]node:/);
+    assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|\/api\//);
+    assert.doesNotMatch(source, /sessionStorage|localStorage|Authorization/);
+  }
   const app = await readFile(new URL('../assets/app.js', import.meta.url), 'utf8');
-  assert.ok(app.length > 0, 'source scanned');
-  assert.doesNotMatch(app, /\bfrom\s+['"]node:|\brequire\(|\bimport\s*\(\s*['"]node:/);
-  assert.doesNotMatch(app, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|\/api\//);
-  assert.doesNotMatch(app, /sessionStorage|localStorage|Authorization/);
   assert.doesNotMatch(app, /\b(putImageData|createImageData|getImageData|fillRect)\b/);
 });
 
-test('measure.js stays browser-only with no legacy API or network calls', async () => {
-  const source = await readFile(new URL('../assets/measure.js', import.meta.url), 'utf8');
-  assert.ok(source.length > 0, 'source scanned');
-  assert.doesNotMatch(source, /\bfrom\s+['"]node:|\brequire\(|\bimport\s*\(\s*['"]node:/);
-  assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|\/api\//);
-  assert.doesNotMatch(source, /sessionStorage|localStorage|Authorization/);
+test('startViewer auto-loads Whitebox showcase, auto-plays idle and publishes diagnostics in both channels', async () => {
+  const { elements, documentStub } = createViewerDocument();
+  const view = documentStub.defaultView;
+  await withDocument(documentStub, () => {
+    const app = startViewer();
+    const status = elements.get('status')!;
+    const deck = app.getDeck();
+    assert.ok(deck);
+    assert.equal(status.textContent, 'Loaded');
+    assert.equal(elements.get('bundle-id')!.textContent, 'humanoid-64');
+    assert.equal(elements.get('extension-ids')!.textContent, 'none');
+    assert.equal(elements.get('pending-extensions')!.textContent, 'none');
+    assert.equal(deck.state.selectedActionId, 'idle');
+    assert.equal(deck.state.playing, true);
+    assert.equal(deck.state.facing, 'e');
+    assert.equal(deck.state.zoom, 4);
+
+    const select = elements.get('showcase-select')!;
+    assert.equal(select.children.length, 7);
+    assert.deepEqual(
+      select.children.map((option) => option.value),
+      ['humanoid-64', 'starter-humanoid', 'knight', 'mage', 'rogue', 'engineer', 'archer'],
+    );
+    assert.deepEqual(
+      select.children.map((option) => option.textContent),
+      ['Whitebox', 'Starter', 'Knight', 'Mage', 'Rogue', 'Engineer', 'Archer'],
+    );
+    assert.equal(select.value, 'humanoid-64');
+
+    const report = view.__PXS_VIEWER_DIAGNOSTICS__ as Record<string, unknown>;
+    assert.ok(report);
+    assert.deepEqual(Object.keys(report).sort(), [
+      'actionCount', 'actionLib', 'brokenActions', 'bundleId', 'contentHash',
+      'errorCount', 'extensions', 'frameCount', 'loadMs', 'overflowCount',
+      'perAction', 'poseMissingCount', 'schema', 'source', 'warningCount',
+    ].sort());
+    assert.equal(report.schema, 'pxs-gen/viewer-diagnostics/1');
+    assert.equal(report.bundleId, 'humanoid-64');
+    assert.equal(report.source, 'showcase');
+    assert.equal(report.actionCount, 28);
+    assert.equal(report.errorCount, 0);
+    assert.equal(report.warningCount, 0);
+    assert.equal(report.poseMissingCount, 0);
+    assert.equal(report.overflowCount, 0);
+    assert.equal(typeof report.loadMs, 'number');
+    assert.equal(Object.isFrozen(report), true);
+    assert.equal(
+      elements.get('pxs-viewer-diagnostics')!.textContent,
+      canonicalStringify(report),
+    );
+    const text = visibleText(elements.get('viewer-root')!);
+    assert.doesNotMatch(text, /V2_[A-Z_]+|POSE_MISSING|JSON Pointer|stack trace/i);
+    deck.pause();
+  });
 });
+
+test('showcase switcher loads entries with source showcase and keeps diagnostics in sync', async () => {
+  const { elements, documentStub } = createViewerDocument();
+  const view = documentStub.defaultView;
+  await withDocument(documentStub, () => {
+    const app = startViewer();
+    const deck = app.getDeck();
+    assert.ok(deck);
+    const initialHash = deck.character.contentHash;
+    const select = elements.get('showcase-select')!;
+    for (const [index, id] of ['starter-humanoid', 'knight', 'mage', 'rogue', 'engineer', 'archer'].entries()) {
+      select.value = id;
+      select.dispatch('change');
+      assert.equal(elements.get('status')!.textContent, 'Loaded');
+      assert.equal(elements.get('bundle-id')!.textContent, id);
+      const report = view.__PXS_VIEWER_DIAGNOSTICS__ as Record<string, unknown>;
+      assert.equal(report.bundleId, id);
+      assert.equal(report.source, 'showcase');
+      if (index === 0) assert.notEqual(app.getDeck()!.character.contentHash, initialHash);
+      assert.equal(
+        elements.get('pxs-viewer-diagnostics')!.textContent,
+        canonicalStringify(report),
+      );
+      app.getDeck()!.pause();
+    }
+  });
+});
+
+test('mountViewerApp renders studio controls for grouped deck, zoom, facing, compare and guides', async () => {
+  const { documentStub } = createViewerDocument();
+  await withDocument(documentStub, () => {
+    const bundle = comparisonLikeBundle();
+    const root = new FakeElement('div');
+    const app = mountViewerApp(root, bundle);
+    const deck = app.getDeck();
+    assert.equal(deck.enabled, true);
+    const canvas = findAll(root, (node) => node.tagName === 'CANVAS')[0]!;
+    const headings = findAll(root, (node) => node.tagName === 'H3').map((node) => node.textContent);
+    for (const label of ['Locomotion', 'Combat', 'Reactions', 'Extensions']) {
+      assert.equal(headings.includes(label), true, `${label} heading exists`);
+    }
+    const actionButtons = findAll(root, (node) => typeof node.dataset.actionId === 'string');
+    assert.equal(actionButtons.length, PRESET_ACTION_IDS.length + 1);
+    const idleButton = byIdText(root, 'button', 'idle');
+    assert.equal(idleButton.attributes.get('aria-pressed'), 'true');
+    const waveButton = findAll(root, (node) => node.dataset.actionId === 'wave_ext')[0]!;
+    waveButton.dispatch('click');
+    assert.equal(deck.state.selectedActionId, 'wave_ext');
+    assert.equal(waveButton.attributes.get('aria-pressed'), 'true');
+    assert.equal(idleButton.attributes.get('aria-pressed'), 'false');
+
+    const play = byId(root, 'deck-play');
+    assert.equal(play.textContent, 'Play');
+    play.dispatch('click');
+    assert.equal(deck.state.playing, true);
+    assert.equal(play.textContent, 'Pause');
+    play.dispatch('click');
+    assert.equal(deck.state.playing, false);
+    deck.pause();
+    assert.ok(byId(root, 'deck-step'));
+    assert.ok(byId(root, 'deck-restart'));
+    const speed = byId(root, 'deck-speed');
+    assert.deepEqual(speed.children.map((option) => option.value), ['0.25', '0.5', '1', '2']);
+    speed.value = '2';
+    speed.dispatch('change');
+    assert.equal(deck.state.speed, 2);
+
+    const zoom = byId(root, 'zoom-select');
+    assert.deepEqual(zoom.children.map((option) => option.value), ['4', '6', '8']);
+    assert.deepEqual(zoom.children.map((option) => option.textContent), ['4x', '6x', '8x']);
+    assert.equal(canvas.style.width, '256px');
+    zoom.value = '8';
+    zoom.dispatch('change');
+    assert.equal(deck.state.zoom, 8);
+    assert.equal(canvas.style.width, '512px');
+    assert.equal(canvas.style.height, '512px');
+
+    const facing = byId(root, 'facing-select');
+    assert.deepEqual(facing.children.map((option) => option.value), ['e', 'w']);
+    assert.deepEqual(facing.children.map((option) => option.textContent), ['Right', 'Left']);
+    facing.value = 'w';
+    facing.dispatch('change');
+    assert.equal(deck.state.facing, 'w');
+    const expectedLeft = compileV2Bundle(bundle, { facing: 'w' }).character.frames.wave_ext!.frames[0]!;
+    assert.deepEqual(deck.character.frames.wave_ext!.frames[0]!.rgba, expectedLeft.rgba);
+    assert.equal(
+      app.getWhitebox().contentHash,
+      compileV2Bundle(bundle, { hideEquipment: true, facing: 'w' }).character.contentHash,
+    );
+    facing.value = 'e';
+    facing.dispatch('change');
+    assert.equal(deck.state.facing, 'e');
+
+    const compare = byId(root, 'compare-select');
+    assert.deepEqual(compare.children.map((option) => option.value), ['off', 'onion-skin', 'side-by-side']);
+    compare.value = 'side-by-side';
+    compare.dispatch('change');
+    assert.equal(canvas.width, 128);
+    assert.equal(canvas.height, 64);
+    assert.equal(canvas.style.width, '1024px');
+    compare.value = 'onion-skin';
+    compare.dispatch('change');
+    assert.equal(canvas.width, 64);
+    assert.equal(canvas.height, 64);
+    compare.value = 'off';
+    compare.dispatch('change');
+
+    const gridBox = byId(root, 'guide-grid');
+    const groundBox = byId(root, 'guide-ground');
+    const bodyBox = byId(root, 'guide-body');
+    const gridLayer = findAll(root, (node) => node.className.includes('guide-grid-lines'))[0]!;
+    const groundLayer = findAll(root, (node) => node.className.includes('guide-ground-line'))[0]!;
+    const bodyLayer = findAll(root, (node) => node.className.includes('guide-body-box'))[0]!;
+    assert.equal(gridLayer.hidden, true);
+    assert.equal(groundLayer.hidden, true);
+    assert.equal(bodyLayer.hidden, true);
+    groundBox.checked = true;
+    groundBox.dispatch('change');
+    assert.equal(groundLayer.hidden, false);
+    assert.equal(groundLayer.style.top, `${GROUND_Y * 8}px`);
+    gridBox.checked = true;
+    gridBox.dispatch('change');
+    assert.equal(gridLayer.hidden, false);
+    assert.equal(gridLayer.children.length, 128);
+    assert.equal(gridLayer.children.filter((line) => line.className.includes('strong')).length, 16);
+    bodyBox.checked = true;
+    bodyBox.dispatch('change');
+    assert.equal(bodyLayer.hidden, false);
+    assert.equal(bodyLayer.style.left, `${16 * 8}px`);
+    assert.equal(bodyLayer.style.top, `${18 * 8}px`);
+    assert.equal(bodyLayer.style.width, `${32 * 8}px`);
+
+    const text = visibleText(root);
+    assert.doesNotMatch(text, /V2_[A-Z_]+|POSE_MISSING|JSON Pointer|stack trace/i);
+  });
+});
+
+test('slot list disables absent slots, toggles present slots and Whitebox hideEquipment', async () => {
+  const { documentStub } = createViewerDocument();
+  const view = documentStub.defaultView;
+  await withDocument(documentStub, () => {
+    const bundle = comparisonLikeBundle();
+    const root = new FakeElement('div');
+    const app = mountViewerApp(root, bundle);
+    const slotList = byId(root, 'slot-list');
+    const slotInputs = new Map(
+      findAll(slotList, (node) => node.tagName === 'INPUT' && typeof node.dataset.slot === 'string')
+        .map((input) => [input.dataset.slot, input]),
+    );
+    assert.equal(slotInputs.size, 14);
+    for (const present of ['head', 'weapon', 'vfx']) {
+      assert.equal(slotInputs.get(present)!.disabled, false, `${present} enabled`);
+      assert.equal(slotInputs.get(present)!.checked, true, `${present} checked`);
+    }
+    for (const absent of ['torso', 'bust', 'arms', 'legs', 'helmet', 'chest', 'arms_gear', 'legs_gear', 'hair', 'cape', 'offhand']) {
+      const input = slotInputs.get(absent)!;
+      assert.equal(input.disabled, true, `${absent} disabled`);
+      assert.equal(input.checked, false, `${absent} unchecked`);
+      assert.equal(input.title, 'Not present on this character');
+    }
+
+    const beforeHash = app.getDiagnostics()!.contentHash;
+    const head = slotInputs.get('head')!;
+    head.checked = false;
+    head.dispatch('change');
+    assert.equal(app.getSlotState().disabled.has('head'), true);
+    assert.notEqual(app.getDiagnostics()!.contentHash, beforeHash);
+    assert.equal(
+      view.__PXS_VIEWER_DIAGNOSTICS__,
+      app.getDiagnostics(),
+    );
+
+    const whitebox = byId(root, 'whitebox-toggle');
+    whitebox.checked = true;
+    whitebox.dispatch('change');
+    assert.equal(
+      app.getDeck().character.contentHash,
+      compileV2Bundle(app.getSlotState().derived, { hideEquipment: true }).character.contentHash,
+    );
+    assert.equal(app.getDiagnostics()!.bundleId, 'hero');
+    whitebox.checked = false;
+    whitebox.dispatch('change');
+  });
+});
+
+function byIdText(root: FakeElement, tag: string, text: string): FakeElement {
+  const found = findAll(root, (node) => node.tagName === tag.toUpperCase() && node.textContent === text)[0];
+  assert.ok(found, `${tag} with text ${text} exists`);
+  return found;
+}
 
 test('Play without Step redraws scheduled frames and labels; restart and selection during playback redraw', async () => {
   const scheduler = new RecordingScheduler();
   const bundle = baseBundle((value) => {
-    addHeadPart(value);
+    addPart(value, 'head', 'head');
     value.actionExtensions = [
       extension('probe_ext', {
         loop: true,
@@ -417,10 +731,8 @@ test('Play without Step redraws scheduled frames and labels; restart and selecti
     const canvas = findAll(root, (node) => node.tagName === 'CANVAS')[0]!;
     const context = canvas.context!;
     const status = findAll(root, (node) => node.className === 'deck-status')[0]!;
-    const playButton = findAll(root, (node) =>
-      node.tagName === 'BUTTON' && node.textContent === 'Play')[0]!;
-    const restartButton = findAll(root, (node) =>
-      node.tagName === 'BUTTON' && node.textContent === 'Restart')[0]!;
+    const playButton = byId(root, 'deck-play');
+    const restartButton = byId(root, 'deck-restart');
     const actionButton = (actionId: string): FakeElement => {
       const button = findAll(root, (node) => node.dataset.actionId === actionId)[0];
       assert.ok(button, `action button ${actionId} exists`);
@@ -493,13 +805,39 @@ test('native drop captures every item before awaits: character plus extension lo
     await waitForStatus(status);
 
     assert.equal(status.textContent, 'Loaded');
-    assert.equal(elements.get('error')!.hidden, true);
     assert.equal(elements.get('bundle-id')!.textContent, 'hero');
     assert.equal(elements.get('extension-ids')!.textContent, 'extra_ext');
     assert.equal(elements.get('pending-extensions')!.textContent, 'none');
+    assert.equal(elements.get('toast')!.textContent, '');
     const deck = app.getDeck();
     assert.ok(deck);
     assert.equal(deck.actionIds.includes('extra_ext'), true);
+    deck.pause();
+  });
+});
+
+test('invalid drop shows plain-language toast and preserves the previous character', async () => {
+  const { elements, documentStub } = createViewerDocument();
+  await withDocument(documentStub, async () => {
+    const app = startViewer();
+    const status = elements.get('status')!;
+    const fileInput = elements.get('file-input')!;
+    const previousDeck = app.getDeck();
+    assert.ok(previousDeck);
+    previousDeck.pause();
+    const previousBundle = elements.get('bundle-id')!.textContent;
+
+    fileInput.files = [new File(['{"id":'], 'broken.json', { type: 'application/json' })];
+    fileInput.dispatch('change');
+    await waitForStatus(status);
+
+    assert.equal(status.textContent, 'Loaded');
+    assert.equal(elements.get('bundle-id')!.textContent, previousBundle);
+    assert.equal(app.getDeck(), previousDeck);
+    assert.equal(elements.get('toast')!.hidden, false);
+    assert.equal(elements.get('toast')!.textContent, CHARACTER_ERROR);
+    const text = visibleText(elements.get('viewer-root')!);
+    assert.doesNotMatch(text, /V2_[A-Z_]+|POSE_MISSING|JSON Pointer|stack trace/i);
   });
 });
 
@@ -519,6 +857,7 @@ test('native folder plus ZIP drop is rejected atomically after item access expir
     assert.equal(status.textContent, 'Loaded');
     const previousDeck = app.getDeck();
     assert.ok(previousDeck);
+    previousDeck.pause();
     assert.equal(previousDeck.actionIds.length, 29);
     const previousBundle = elements.get('bundle-id')!.textContent;
     const previousExtensions = elements.get('extension-ids')!.textContent;
@@ -541,43 +880,38 @@ test('native folder plus ZIP drop is rejected atomically after item access expir
     dropZone.dispatch('drop', { dataTransfer: transfer });
     await waitForStatus(status);
 
-    assert.equal(status.textContent, 'Rejected');
-    assert.equal(elements.get('error')!.hidden, false);
-    assert.match(elements.get('error')!.textContent, /V2_FIELD_FORBIDDEN/);
+    assert.equal(status.textContent, 'Loaded');
     assert.equal(elements.get('bundle-id')!.textContent, previousBundle);
     assert.equal(elements.get('extension-ids')!.textContent, previousExtensions);
     assert.equal(elements.get('pending-extensions')!.textContent, 'none');
+    assert.equal(elements.get('toast')!.textContent, CHARACTER_ERROR);
     const preservedDeck = app.getDeck();
     assert.equal(preservedDeck, previousDeck);
     assert.ok(preservedDeck);
     assert.equal(preservedDeck.actionIds.length, 29);
     assert.equal(findAll(elements.get('viewer-root')!, (node) =>
       node.dataset.actionId === 'keep_ext').length, 1);
+    const text = visibleText(elements.get('viewer-root')!);
+    assert.doesNotMatch(text, /V2_[A-Z_]+|POSE_MISSING|JSON Pointer|stack trace/i);
   });
 });
 
-test('eight pending extensions plus character JSON load 36 actions; a ninth extension rejects and preserves state', async () => {
+test('eight extensions attach to the loaded showcase; a ninth rejects with toast and preserves state', async () => {
   const { elements, documentStub } = createViewerDocument();
+  const view = documentStub.defaultView;
   await withDocument(documentStub, async () => {
     const app = startViewer();
     const status = elements.get('status')!;
     const extensionInput = elements.get('extension-input')!;
-    const fileInput = elements.get('file-input')!;
+    assert.equal(elements.get('bundle-id')!.textContent, 'humanoid-64');
+    app.getDeck()!.pause();
 
     extensionInput.files = Array.from({ length: 8 }, (_, index) =>
       jsonFile(`ext-${index}.json`, extension(`ext_${index}`)));
     extensionInput.dispatch('change');
     await waitForStatus(status);
     assert.equal(status.textContent, 'Loaded');
-    assert.equal(elements.get('bundle-id')!.textContent, 'none');
-    assert.equal(elements.get('pending-extensions')!.textContent,
-      Array.from({ length: 8 }, (_, index) => `ext-${index}.json`).join(', '));
-
-    fileInput.files = [jsonFile('hero.json', baseBundle())];
-    fileInput.dispatch('change');
-    await waitForStatus(status);
-    assert.equal(status.textContent, 'Loaded');
-    assert.equal(elements.get('bundle-id')!.textContent, 'hero');
+    assert.equal(elements.get('bundle-id')!.textContent, 'humanoid-64');
     assert.equal(elements.get('pending-extensions')!.textContent, 'none');
     assert.equal(elements.get('extension-ids')!.textContent,
       Array.from({ length: 8 }, (_, index) => `ext_${index}`).join(', '));
@@ -589,18 +923,18 @@ test('eight pending extensions plus character JSON load 36 actions; a ninth exte
     assert.equal(deck.actionIds.length, PRESET_ACTION_IDS.length + 8);
     assert.equal(findAll(elements.get('viewer-root')!, (node) =>
       node.className === 'deck-action').length, 36);
-    const report = app.getReport();
-    assert.ok(report);
-    assert.equal(report.actions.length, 36);
+    const report = view.__PXS_VIEWER_DIAGNOSTICS__ as Record<string, unknown>;
+    assert.equal(report.actionCount, 36);
+    assert.equal((report.extensions as string[]).length, 8);
+    assert.equal(report.source, 'showcase');
 
     status.textContent = '';
     extensionInput.files = [jsonFile('ext-9.json', extension('ext_9'))];
     extensionInput.dispatch('change');
     await waitForStatus(status);
-    assert.equal(status.textContent, 'Rejected');
-    assert.equal(elements.get('error')!.hidden, false);
-    assert.match(elements.get('error')!.textContent, /V2_LIMIT_EXCEEDED/);
-    assert.equal(elements.get('bundle-id')!.textContent, 'hero');
+    assert.equal(status.textContent, 'Loaded');
+    assert.equal(elements.get('toast')!.textContent, EXTENSION_ERROR);
+    assert.equal(elements.get('bundle-id')!.textContent, 'humanoid-64');
     assert.equal(elements.get('extension-ids')!.textContent,
       Array.from({ length: 8 }, (_, index) => `ext_${index}`).join(', '));
     assert.equal(elements.get('pending-extensions')!.textContent, 'none');
@@ -611,5 +945,7 @@ test('eight pending extensions plus character JSON load 36 actions; a ninth exte
     assert.equal(preservedDeck.state.extensionIds.includes('ext_9'), false);
     assert.equal(findAll(elements.get('viewer-root')!, (node) =>
       node.className === 'deck-action').length, 36);
+    assert.equal(findAll(elements.get('viewer-root')!, (node) =>
+      node.textContent.includes('V2_LIMIT_EXCEEDED')).length, 0);
   });
 });
