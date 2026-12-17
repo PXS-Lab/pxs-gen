@@ -1,7 +1,7 @@
 /**
  * Deterministic pxs-gen/2.0 showcase renderer.
  *
- * Compiles the five verified archetype bundles with compileV2Character, renders
+ * Compiles the six verified character bundles with compileV2Character, renders
  * frames through the core drawFrame contract, and emits PNG/GIF assets plus a
  * provenance manifest with hashes. No external services or third-party bytes.
  */
@@ -19,10 +19,12 @@ import type { PixelDrawingContext } from '../packages/render-canvas2d/src/render
 import { encodePng } from '../packages/workspace/src/png.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const ARCHETYPES = ['knight', 'mage', 'rogue', 'engineer', 'archer'] as const;
+export const SHOWCASE_CHARACTERS = [
+  'starter-humanoid', 'knight', 'mage', 'rogue', 'engineer', 'archer',
+] as const;
 const SCALE = 4;
 const TILE = 64 * SCALE;
-const HERO_WIDTH = TILE * ARCHETYPES.length;
+const HERO_WIDTH = TILE * SHOWCASE_CHARACTERS.length;
 const HERO_HEIGHT = 320;
 const HERO_TOP = 32;
 const GIF_DELAY_MS = 200;
@@ -49,7 +51,7 @@ export interface ShowcaseGifAsset extends ShowcaseAsset {
   scale: number;
 }
 
-export interface ShowcaseArchetype {
+export interface ShowcaseCharacter {
   id: string;
   bundle: string;
   bundleSha256: string;
@@ -63,7 +65,7 @@ export interface ShowcaseProvenance {
   sourceKind: 'original';
   license: 'MIT';
   author: 'PXS Lab contributors';
-  archetypes: ShowcaseArchetype[];
+  characters: ShowcaseCharacter[];
   hero: ShowcaseAsset & { scale: number };
 }
 
@@ -327,7 +329,7 @@ export function encodeGif(
   return Uint8Array.from(bytes);
 }
 
-interface RenderedArchetype {
+interface RenderedCharacter {
   id: string;
   bundle: V2Bundle;
   frames: V2Frame[];
@@ -335,7 +337,7 @@ interface RenderedArchetype {
   gifBytes: Uint8Array;
 }
 
-function renderArchetype(id: string, bundlePath: string): RenderedArchetype {
+function renderCharacter(id: string, bundlePath: string): RenderedCharacter {
   const bundle = JSON.parse(readFileSync(bundlePath, 'utf8')) as V2Bundle;
   const character = compileV2Character(bundle);
   const frames = [...character.frames.idle!.frames];
@@ -352,29 +354,33 @@ function writeFile(path: string, bytes: Uint8Array | string): void {
 function renderSingleBundle(bundlePath: string, outDir: string): void {
   const absoluteBundle = resolve(bundlePath);
   const bundle = JSON.parse(readFileSync(absoluteBundle, 'utf8')) as V2Bundle;
-  const rendered = renderArchetype(bundle.id, absoluteBundle);
+  const rendered = renderCharacter(bundle.id, absoluteBundle);
   writeFile(join(outDir, `showcase-${bundle.id}.png`), rendered.pngBytes);
   writeFile(join(outDir, `showcase-${bundle.id}-idle.gif`), rendered.gifBytes);
 }
 
-function renderAllArchetypes(outDir: string): ShowcaseProvenance {
-  const rendered: RenderedArchetype[] = [];
+function renderAllCharacters(outDir: string): ShowcaseProvenance {
+  const rendered: RenderedCharacter[] = [];
   const bundleHashes = new Map<string, string>();
-  for (const id of ARCHETYPES) {
-    const relativeBundle = `examples/characters/${id}/character.json`;
+  for (const id of SHOWCASE_CHARACTERS) {
+    const relativeBundle = id === 'starter-humanoid'
+      ? 'fixtures/starter-humanoid/character.json'
+      : `examples/characters/${id}/character.json`;
     const absoluteBundle = join(REPO_ROOT, relativeBundle);
     bundleHashes.set(id, sha256(readFileSync(absoluteBundle)));
-    rendered.push(renderArchetype(id, absoluteBundle));
+    rendered.push(renderCharacter(id, absoluteBundle));
   }
 
-  const archetypes: ShowcaseArchetype[] = rendered.map((entry) => {
+  const characters: ShowcaseCharacter[] = rendered.map((entry) => {
     const pngPath = `docs/assets/showcase-${entry.id}.png`;
     const gifPath = `docs/assets/showcase-${entry.id}-idle.gif`;
     writeFile(join(outDir, `showcase-${entry.id}.png`), entry.pngBytes);
     writeFile(join(outDir, `showcase-${entry.id}-idle.gif`), entry.gifBytes);
     return {
       id: entry.id,
-      bundle: `examples/characters/${entry.id}/character.json`,
+      bundle: entry.id === 'starter-humanoid'
+        ? 'fixtures/starter-humanoid/character.json'
+        : `examples/characters/${entry.id}/character.json`,
       bundleSha256: bundleHashes.get(entry.id)!,
       png: {
         path: pngPath,
@@ -410,7 +416,7 @@ function renderAllArchetypes(outDir: string): ShowcaseProvenance {
     sourceKind: 'original',
     license: 'MIT',
     author: 'PXS Lab contributors',
-    archetypes,
+    characters,
     hero: {
       path: 'docs/assets/pxs-gen-hero.png',
       sha256: sha256(heroBytes),
@@ -444,8 +450,8 @@ function main(argv: readonly string[]): number {
   if (all && bundle !== undefined) throw new Error('use either --all or --bundle');
   if (!all && bundle === undefined) throw new Error('pass --all or --bundle <character.json>');
   if (all) {
-    const provenance = renderAllArchetypes(out);
-    process.stdout.write(`${JSON.stringify({ ok: true, outDir: out, archetypes: provenance.archetypes.length })}\n`);
+    const provenance = renderAllCharacters(out);
+    process.stdout.write(`${JSON.stringify({ ok: true, outDir: out, characters: provenance.characters.length })}\n`);
   } else {
     renderSingleBundle(bundle!, out);
     process.stdout.write(`${JSON.stringify({ ok: true, outDir: out, bundle })}\n`);

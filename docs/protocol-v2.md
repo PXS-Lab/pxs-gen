@@ -1,6 +1,6 @@
 # pxs-gen/2.0 Protocol and Public Contract
 
-This guide documents the shipped `pxs-gen/2.0` public contract: fixed 64×64 pixel characters on the immutable `humanoid-64` base, the locked `2.0.0` action library, delta-only bundles, typed action extensions, deterministic compilation, playback, rendering, the eight-command CLI, the seven-tool MCP server, and the static browser Viewer.
+This guide documents the shipped `pxs-gen/2.0` public contract: fixed 64×64 pixel characters on the immutable `humanoid-64` base, the locked `2.0.0` action library (`humanoid-64-actions@2.0.0`), 3-tone and 6-tone color ramps, semantic material symbols and part flags, per-layer action frames, the deterministic 10-pass compositor, typed action extensions, deterministic playback and rendering, the eight-command CLI, the seven-tool MCP server, the static browser Viewer studio with machine diagnostics, and the fidelity QA scripts.
 
 The 2.0 contract is Pixel-only and fixed-size. Character bundles contain inline raster data and palette references; they never define rig geometry, sockets, anchors, default actions or clip arrays.
 
@@ -14,15 +14,17 @@ The 2.0 contract is Pixel-only and fixed-size. Character bundles contain inline 
 | Action extension schema | `pxs-action-ext/2.0` |
 | Canvas | fixed `64×64` RGBA |
 | Ground line | `groundY = 50` |
-| Base | immutable `humanoid-64` (version `1`) |
+| Base | immutable `humanoid-64` (version `2`) |
 | Action library | locked `actionLib: "2.0.0"` (`humanoid-64-actions@2.0.0`) |
 | Body guide | 32×32 at origin `[16, 18]` |
 | Standing height | 24 px |
 | Preset actions | 28 (`PRESET_ACTION_IDS`) |
+| Generic VFX ids | 14 (`GENERIC_VFX_IDS`) |
+| Compositor passes | 10 (`COMPOSITOR_PASSES`) |
 | Build artifact schema | `pxs-gen/build/2.0` |
 | Spatial manifest schema | `pxs-gen/spatial-manifest/2.0` |
 
-Constants are exported from `pxs-gen/protocol`: `V2_SCHEMA_VERSION`, `V2_ACTION_EXTENSION_SCHEMA_VERSION`, `CANVAS_SIZE`, `GROUND_Y`, `BASE_ID`, `ACTION_LIB_VERSION`, `ACTION_LIB_ID`, `BODY_GUIDE_SIZE`, `BODY_GUIDE_ORIGIN`, `BODY_SLOTS`, `EQUIPMENT_SLOTS`, `LAYER_GROUPS`, `POSE_VARIANTS`, `PRESET_ACTION_IDS`, `GENERIC_VFX_IDS`, `SLOT_ANCHORS`, `COMPOSITOR_PASSES`, `HUMANOID_64_BASE`, `ACTION_LIBRARY`.
+Constants and derived tables are exported from `pxs-gen/protocol`: `V2_SCHEMA_VERSION`, `V2_ACTION_EXTENSION_SCHEMA_VERSION`, `CANVAS_SIZE`, `GROUND_Y`, `BASE_ID`, `ACTION_LIB_VERSION`, `ACTION_LIB_ID`, `BODY_GUIDE_SIZE`, `BODY_GUIDE_ORIGIN`, `STANDING_HEIGHT`, `BODY_SLOTS`, `EQUIPMENT_SLOTS`, `LAYER_GROUPS`, `POSE_VARIANTS`, `PRESET_ACTION_IDS`, `GENERIC_VFX_IDS`, `SLOT_ANCHORS`, `COMPOSITOR_PASSES`, `HUMANOID_64_BASE`, `ACTION_LIBRARY`, `GENERIC_VFX_LIBRARY`, `REQUIRED_LAYER_POSES`, `createHumanoid64WhiteboxBundle` and `hashBytes`.
 
 ---
 
@@ -41,6 +43,7 @@ A character is one self-contained `character.json`:
       "skin": ["#9c6d47", "#bb8a60", "#d9a679"],
       "primary": ["#1c2430", "#39465a", "#5c6b7d"]
     },
+    "materials": { "metal": "primary" },
     "slotRamps": { "head": "skin", "torso": "primary", "legs": "primary", "helmet": "primary" },
     "outline": "classic_ink",
     "ink": "#181c28"
@@ -50,8 +53,10 @@ A character is one self-contained `character.json`:
       "id": "knight-helm",
       "slot": "helmet",
       "raster": {
-        "default": { "grid": ["..3333..", ".311113."], "anchor": [4, 1] }
-      }
+        "default": { "grid": ["..1111..", ".123321."], "anchor": [4, 1] }
+      },
+      "hidesHair": true,
+      "symbols": { "2": "metal" }
     }
   },
   "equipment": { "helmet": "knight-helm" }
@@ -63,33 +68,35 @@ A character is one self-contained `character.json`:
 Closed field set: `schemaVersion`, `id`, `base`, `actionLib`, `palette`, `parts`, `equipment`, and optional `vfxParts`, `vfx`, `actionExtensions`. Unknown fields are rejected with `V2_FIELD_FORBIDDEN`.
 
 - `id` must match `^[a-z0-9][a-z0-9_.-]{0,63}$`.
-- `schemaVersion` must equal `pxs-gen/2.0`; `base` must equal `humanoid-64`; `actionLib` must equal `2.0.0`.
+- `schemaVersion` must equal `pxs-gen/2.0`; `base` must equal `humanoid-64`; `actionLib` must equal `2.0.0`. Any other `actionLib` value, including the retired `1.0.0`, is rejected with `V2_ACTIONLIB_UNSUPPORTED`.
 - Delta semantics: omitted body slots (`parts`), equipment parts, pose rasters and VFX fall back to the immutable `humanoid-64` base and the locked action library. Equipment is rendered only when `parts[slot]` has the same `id` referenced by `equipment[slot]`.
+- The 2.0 frame contract is a clean cutover: there is no flat frame shape (`pose`/`dx`/`dy`/`flip` at frame level), no `hidesSlots`, and no 1-, 2-, 4-, 5-, 7- or 8-color ramp.
 - The bundle must be acyclic JSON objects/arrays. The Viewer input loaders reject duplicate JSON keys; CLI/MCP and programmatic callers parse bundle JSON with standard `JSON.parse` semantics.
 
-### Palette
+### Palette, ramps and materials
 
-`palette` requires `ramps`, `slotRamps`, `outline`, `ink`; optional `vfxRamps`.
+`palette` requires `ramps`, `slotRamps`, `outline`, `ink`; optional `materials`, `vfxRamps`.
 
-- `ramps`: at most 16 user ramps with id matching `^[a-z0-9][a-z0-9_.-]{0,63}$`. Reserved base ramp names `body_primary`, `body_shadow`, `body_skin`, `body_skin_shadow` cannot be replaced. Each ramp holds 1–8 colors in `#rrggbb` form (no alpha).
+- `ramps`: at most 16 user ramps with id matching `^[a-z0-9][a-z0-9_.-]{0,63}$`. Reserved base ramp names `body_primary`, `body_shadow`, `body_skin`, `body_skin_shadow`, `vfx` cannot be replaced. Each ramp is a tuple of exactly three or six `#rrggbb` colors (no alpha): length 3 is `[dark, mid, light]`; length 6 is `[outline, deep, dark, mid, light, highlight]`. Authored colors must have strictly increasing luma (`dark < mid < light`) or the ramp is rejected with `V2_PALETTE_INVALID`. Missing tones of a 3-tuple are derived deterministically from `dark`, `light` and `palette.ink`; 6-tuples are taken verbatim.
+- `materials`: maps every non-primary material used by letter symbols to a ramp name. Allowed material names are `skin`, `hair`, `metal`, `wood`, `cloth`, `under`, `trim`, `accent`, `gem`, `glow`, `vfx` and `beta`; at most 12 entries. `primary` is implicit (the part slot's `slotRamps` entry, or the base `defaultSlotRamps` for omitted body slots) and declaring `materials.primary` is `V2_FIELD_FORBIDDEN`. A letter symbol used without a declared material name is `V2_PALETTE_INVALID`.
 - `slotRamps`: maps character slots (`head`, `torso`, `bust`, `arms`, `legs` and equipment slots) to a ramp name from `ramps` or the base default ramps.
-- `vfxRamps`: maps a `GENERIC_VFX_IDS` entry to a ramp name; required for every supplied VFX part.
+- `vfxRamps`: optional map from a `GENERIC_VFX_IDS` entry to a ramp name. A VFX part's primary material resolves in order: `palette.vfxRamps[vfxId]` → `palette.materials.vfx` → the base `defaultRamps.vfx`.
 - `outline`: `classic_ink` or `sel_out_unified`.
-- `ink`: outline color in `#rrggbb` form.
+- `ink`: ink/outline color in `#rrggbb` form.
 
 ### Slots, layers, anchors
 
 Body slots (5): `head`, `torso`, `bust`, `arms`, `legs`.
 
-Equipment slots (8): `hair`, `helmet`, `chest`, `arms_gear`, `legs_gear`, `cape`, `weapon`, `offhand`. VFX parts use the `vfx` slot.
+Equipment slots (8): `hair`, `helmet`, `chest`, `arms_gear`, `legs_gear`, `cape`, `weapon`, `offhand`. Generic VFX use the `vfx` slot.
 
 Layer groups (9): `cape`, `legs`, `torso`, `bust`, `head`, `arms`, `offhand`, `weapon`, `vfx`.
 
-Compositor passes (10, back to front): `cape`, `body_merged`, `legs_gear`, `chest`, `vfx`, `weapon`, `arms_merged`, `head_hair_merged`, `helmet`, `offhand`.
+Compositor passes (10, fixed execution order): `cape`, `body_merged`, `legs_gear`, `chest`, `vfx`, `weapon`, `arms_merged`, `head_hair_merged`, `helmet`, `offhand`.
 
 Frozen slot anchors (`SLOT_ANCHORS`, relative to the canvas center/ground): `cape [0,-12]`, `legs [0,-5]`, `torso [0,-10]`, `bust [0,-10]`, `arms [0,-10]`, `head [0,-15]`, `hair [0,-15]`, `helmet [0,-15]`, `chest [0,-10]`, `arms_gear [0,-10]`, `legs_gear [0,-5]`, `offhand [-6,-9]`, `weapon [6,-9]`, `vfx [6,-11]`.
 
-### Poses and fallback
+### Poses, variant matrix and explicit-only fallback
 
 Closed `PoseVariant` vocabulary (14): `default`, `idle_a`, `idle_b`, `walk_a`, `pass_a`, `walk_b`, `pass_b`, `windup`, `strike`, `follow`, `thrust`, `guard_low`, `upward`, `back_swing`.
 
@@ -112,24 +119,64 @@ Deterministic fallback chains:
 | `upward` | `upward` → `windup` → `default` |
 | `back_swing` | `back_swing` → `follow` → `default` |
 
-Each part raster has a required `default` pose raster and optional `poses` entries limited to the 14 pose ids. Unsupplied poses fall back within the part, then to the base part, then to the locked action library.
+Each part raster has a required `default` pose raster and optional `poses` entries limited to the 14 pose ids. Variant resolution is explicit-only: when a layer transform requests `variant !== 'default'`, each part of that layer resolves through the fallback chain, and a non-exact outcome emits one `V2_POSE_MISSING` warning. When `variant` is absent or `'default'`, the part uses `raster.default` and is never pose-checked, so no warning is emitted. `V2_POSE_MISSING` has no other producer.
+
+`REQUIRED_LAYER_POSES` is derived once from `ACTION_LIBRARY` and is the single variant matrix for authoring: for each layer, the sorted distinct non-`default` variants requested on non-hidden frames. The layer variant whitelist keeps reachability at zero `POSE_MISSING`: `head` and `torso` never request a variant (so `hair`, `helmet` and `chest` need only `default`); `legs` is limited to `walk_a`, `pass_a`, `walk_b`, `pass_b`, `strike`; `arms` to `walk_a`, `walk_b`, `windup`, `strike`, `follow`, `thrust`, `guard_low`, `upward`; `bust` to `follow`, `walk_a`, `walk_b`, `strike`; `cape`, `offhand`, `weapon` and `vfx` may use any of the 14. Every supplied part must provide `raster.poses` for every member of `REQUIRED_LAYER_POSES[SLOT_LAYER[slot]]`; no broadcast-default substitute is implied.
 
 ---
 
-## 3. Parts and Rasters
+## 3. Parts, Rasters and Multi-Material Symbols
 
-A supplied part record allows only `id`, `slot`, `raster`, and optional `hidesSlots`, `attackOnly`, `vfxId`.
+A supplied part record allows only `id`, `slot`, `raster`, and optional `hidesHair`, `noOutline`, `attackOnly`, `vfxId`, `symbols`.
 
 - `id`: `^[a-z0-9][a-z0-9_.-]{0,63}$`, unique across all character and VFX parts.
 - `slot`: must equal the containing key (`parts` key or `vfxParts` key slot `vfx`).
 - `raster`: `{ default: PoseRaster, poses?: Partial<Record<PoseVariant, PoseRaster>> }`; each `PoseRaster` is `{ grid: string[], anchor: [x, y] }`.
-- `grid` is a rectangular array of strings using `.` or space for transparent pixels and digits `1`–`8` for palette ramp indices. Each symbol must not exceed the mapped ramp length.
+- Grids are rectangular arrays of strings using the closed 33-character symbol alphabet below. Each part may mix materials through letter symbols and `part.symbols` digit bindings; any character outside the alphabet is `V2_RASTER_INVALID`.
 - Grid width/height limit: 32 px for most slots; 64 px for `vfx`, `cape`, `weapon` and `offhand` (and never above the 64×64 canvas).
 - `anchor`: two integers with `0 <= x < grid width` and `0 <= y < grid height`.
-- Every supplied part slot requires `palette.slotRamps[slot]` (or `palette.vfxRamps[vfxId]` for VFX).
-- `hidesSlots` is allowed only on `helmet`; the only supported entry is `"hair"`.
-- `attackOnly` is a boolean allowed only on `weapon`; attack-only parts render only in attack-tagged preset actions and in custom action extensions.
-- `vfxId` is required on VFX parts and forbidden elsewhere; it must be one of the 14 generic VFX ids: `vfx_slash_after`, `vfx_slash_arc`, `vfx_heavy_smash`, `vfx_arrow_shot`, `vfx_cast_charge`, `vfx_cast_burst`, `vfx_punch_burst`, `vfx_lance_thrust`, `vfx_dual_cross`, `vfx_sprint_legs`, `vfx_sprint_wind`, `vfx_roll_ball`, `vfx_skid_dust`, `vfx_exhaust_sweat`.
+- Every supplied part slot requires `palette.slotRamps[slot]` (or the VFX primary ramp resolution for `vfx`).
+
+### Symbol vocabulary (33 characters)
+
+| Symbol | Meaning |
+| :--- | :--- |
+| `.` and space | Transparent |
+| `#` | Palette `ink`; never an outline source and never an AO target |
+| `1` `2` `3` `4` `5` `6` | The part's primary material at tones `dark`, `mid`, `light`, `highlight`, `deep`, `outline` in that order |
+| `s` / `S` | `skin` dark / light |
+| `h` / `H` | `hair` dark / light |
+| `m` / `M` | `metal` dark / light |
+| `w` / `W` | `wood` dark / light |
+| `c` / `C` | `cloth` dark / light |
+| `u` / `U` | `under` dark / light |
+| `t` / `T` | `trim` dark / light |
+| `a` / `A` | `accent` dark / light |
+| `g` / `G` | `gem` dark / light |
+| `o` / `O` | `glow` dark / light |
+| `v` / `V` | `vfx` dark / light |
+| `b` / `B` | `beta` (secondary material) dark / light |
+
+Lowercase letters select the material's `dark` tone and uppercase letters its `light` tone. A non-primary material's `mid` tone is reached by binding a digit to it with `part.symbols` (for example `"2": "skin"`).
+
+### `part.symbols` and material bindings
+
+- `part.symbols` rebinds digits `1`..`6` to another material for that part only; each value must be a declared material name or `'primary'`. Unknown keys or undeclared materials are `V2_RASTER_INVALID`.
+- Letter symbols are never rebound; a part that needs a different material for a letter changes the letter.
+- `primary` is implicit per slot (`palette.slotRamps[slot]`), never declared in `palette.materials`.
+
+### Part flags and merge rules
+
+| Flag | Declared on | Meaning | Merge rule |
+| :--- | :--- | :--- | :--- |
+| `hidesHair` | Helmet parts only (`V2_HIDE_INVALID` elsewhere) | Removes the `hair` part from the `head` layer | Replaces the retired `hidesSlots` field; no bundle-level override |
+| `noOutline` | Any part; must be `true` on every `vfx` part (`V2_RASTER_INVALID`) | Cells neither generate outline nor receive AO | Part-level only |
+| `attackOnly` | `weapon` parts only (`V2_FIELD_FORBIDDEN` elsewhere) | Rendered only when `isAttack && weaponVariant !== 'default'`; `isAttack` is preset tag `attack` or any extension | Part-level only |
+| `squareBottomCorners` | Not a schema field | Compositor sets it on `legs` (pass 2) and `legs_gear` (pass 3) | Fixed by the pass table |
+
+Merge rules: a bundle part fully replaces the base part of the same slot (raster, poses and flags); base body parts come from `HUMANOID_64_BASE.bodyParts`; a `vfxParts[id]` entry overrides the built-in `GENERIC_VFX_LIBRARY[id]` of the same id and must itself be `noOutline: true`.
+
+`vfxId` is required on VFX parts and forbidden elsewhere; it must be one of the 14 generic VFX ids: `vfx_slash_after`, `vfx_slash_arc`, `vfx_heavy_smash`, `vfx_arrow_shot`, `vfx_cast_charge`, `vfx_cast_burst`, `vfx_punch_burst`, `vfx_lance_thrust`, `vfx_dual_cross`, `vfx_sprint_legs`, `vfx_sprint_wind`, `vfx_roll_ball`, `vfx_skid_dust`, `vfx_exhaust_sweat`.
 
 Maps and limits:
 
@@ -143,7 +190,50 @@ Maps and limits:
 
 ## 4. Preset Action Library (28 Actions)
 
-`ACTION_LIBRARY` on `actionLib: "2.0.0"` exposes 28 immutable preset actions. Each action defines `id`, `name`, `loop`, `tags`, `vfx`, and ordered frames `{ durationMs, layers }`, where `layers` maps layer groups to transforms `{ dx?, dy?, variant?, hidden?, partOverride? }`.
+`ACTION_LIBRARY` on `actionLib: "2.0.0"` exposes 28 immutable preset actions. Each action defines `id`, `name`, `loop`, `tags`, `vfx` and ordered frames `{ durationMs, layers }`, where `layers` maps layer groups to transforms `{ dx?, dy?, variant?, hidden?, partOverride? }`. Frame-level `pose`, `dx`, `dy` and `flip` are removed: whole-body motion is expressed by giving each body layer its own `dx`/`dy`, and facing is decided only by `compileV2Character` / `compileV2Bundle` options `{ facing: 'e' | 'w', hideEquipment?: boolean }`.
+
+### Per-layer resolution (normative order)
+
+For each action, frame and layer group `g` with transform `t = frame.layers[g]`:
+
+1. **Hidden**: if `t?.hidden === true`, no part of `g` is placed for this frame and no pose check or warning is produced.
+2. **Transform**: `dx = t?.dx ?? 0`, `dy = t?.dy ?? 0`, `variant = t?.variant ?? 'default'`. Bust inheritance: when `g === 'bust'` and `t` is absent, `dx`/`dy` come from `layers.torso`; `variant`, `hidden` and `partOverride` are never inherited.
+3. **Parts of the layer**: effective parts in `BODY_SLOTS → EQUIPMENT_SLOTS → GENERIC_VFX_IDS` order whose `SLOT_LAYER[slot] === g` (`head`/`hair`/`helmet → head`; `torso`/`chest → torso`; `arms`/`arms_gear → arms`; `legs`/`legs_gear → legs`). `hideEquipment` drops every non-body part, including VFX.
+4. **Pose resolution (explicit-only)**: when `variant !== 'default'`, each part resolves through `resolvePose(variant, partAvailability(part.raster))` with the fallback chains above. A non-exact result emits one `V2_POSE_MISSING` warning at `<sourcePath>/raster/poses/<variant>` with `{ slot, partId, requested, resolved, source }` where `source` is `'exact'` when used equals requested, `'part'` for bundle parts or `'base'` for base parts. `default` uses `raster.default` and is never checked.
+5. **Flags**: `attackOnly` parts are skipped unless `isAttack && weaponVariant !== 'default'`. A helmet part with `hidesHair: true` removes the `hair` part from the `head` layer unless `hideEquipment`.
+6. **VFX override**: the `vfx` layer renders only when `t.partOverride` is a non-empty string. Resolution order is `bundle.vfxParts[override]` (bundle-supplied or bundle override) → `GENERIC_VFX_LIBRARY[override]`; neither present is `V2_PART_UNRESOLVED` at `/frames/<i>/layers/vfx/partOverride`. A preset `partOverride` that is not a `GENERIC_VFX_IDS` member or not listed in that action's `vfx` array is `V2_ACTION_INVALID`. The resolved VFX part uses `SLOT_ANCHORS.vfx`, the `vfx` layer transform and its own raster/poses, and follows rule 4.
+7. **Pose coverage**: `V2Character.poseCoverage[actionId]` lists only rule-4 outcomes (`requested`, `resolved`, `source`, `partIds`), sorted by `POSE_VARIANTS` index, then resolved index, then source.
+
+### Library invariants (`validateLibrary`)
+
+Violations throw `V2ValidationError` with code `V2_ACTION_INVALID`. L1: exactly the 28 preset ids in order, each action has 1..256 frames. L2: layer variant whitelist (`head`/`torso` none; `legs` subset `walk_a, pass_a, walk_b, pass_b, strike`; `arms` subset `walk_a, walk_b, windup, strike, follow, thrust, guard_low, upward`; `bust` subset `follow, walk_a, walk_b, strike`; `cape`, `offhand`, `weapon`, `vfx` any of 14). L3: every preset except `run` and `walk` has a recovery frame whose `legs` transform declares no variant or `'default'`. L4: `vfx.partOverride` must be listed in the action's `vfx` array and every one of the 14 generic VFX ids is declared and used at least once across the 28 presets. L5: every `attack` action requests a non-`default` `weapon.variant` on at least one frame. L6: `canonicalStringify(frames)` is unique per preset id.
+
+### Choreography contract summary
+
+| Group | Actions | Loop | Frames | Required choreography |
+| :--- | :--- | :--- | ---: | :--- |
+| Locomotion | `idle` | yes | 4 | Breathing bob: `torso/head/arms dy` 0/+1 alternating; `legs default`. |
+| | `walk` | yes | 4 | Bouncy cycle `walk_a/default/walk_b/default` legs and `walk_a/walk_b` arms/bust; `cape dy` +1 on passing frames. |
+| | `run` | yes | 4 | Forward lean body layers `dx +1`; `pass_a, walk_b, pass_b, walk_a` legs; `vfx.partOverride` alternates `vfx_sprint_legs`/`vfx_sprint_wind`. |
+| | `walk_exhausted` | yes | 4 | `dy +1` droop; slow 160–200 ms frames; `vfx_exhaust_sweat` on the last two frames. |
+| | `skid` | yes | 3 | Lean back `dx -2`; `pass_b/default/walk_a` legs; `vfx_skid_dust` on frames 1–2. |
+| | `jump` | no | 4 | Crouch (`dy +1`) → rise (`dy -6`, `arms upward`) → apex (`dy -6`, `arms upward`, `cape dy -1`) → land (`dy 0`, `legs strike`). |
+| | `fall` | no | 2 | `dy +4`, `arms upward`, `cape dy -1`. |
+| | `roll` | no | 6 | Body layers `hidden` on frames 2–5; `vfx_roll_ball` with `vfx.variant` `walk_a/pass_a/walk_b/pass_b`; `dy +2`; frames 1 and 6 crouch (`dy +1`, `arms guard_low`). |
+| Reactions | `guard` | yes | 2 | `arms guard_low`; `weapon dx -1 dy -1`; `offhand dx +2`; `legs default`. |
+| | `parry_recoil` | no | 3 | `dx -1` knockback; `weapon back_swing → follow → default`; `arms guard_low → default`. |
+| | `hit` | no | 3 | `dx +2` knockback; `arms guard_low` on frame 1; `bust follow`. |
+| | `death` | no | 4 | Progressive sink `dy 0, +2, +4, +6`; `legs strike` and `arms guard_low` on the last frame; `helmet`/`weapon` keep `default`. |
+| Combat | `attack`, `attack_unarmed` | no | 4 | `arms windup → strike → follow → default`; `legs strike` on the strike frame; `attack_unarmed` uses `vfx_punch_burst`. |
+| | `attack_sword_1/2/3` | no | 4–5 | `weapon back_swing|windup → strike|thrust → follow|thrust → default`; `attack_sword_3` opens with `arms upward` and `dy -2`. |
+| | `attack_heavy*` | no | 4–5 | Slow windup 160–220 ms; `dy +1` on impact; `attack_heavy_spin` strikes twice (`strike, follow, strike`). |
+| | `attack_bow*` | no | 4–5 | Draw `arms guard_low|windup` → release `arms thrust` → `follow`; `weapon thrust`; `vfx_arrow_shot` on the release frame. |
+| | `attack_staff`, `attack_polearm` | no | 4 | `arms windup → thrust → follow → default`; `weapon thrust` with `dx +3` on the thrust frame. |
+| | `attack_dual` | no | 5 | Alternating `weapon strike/follow` with `offhand strike` on frame 3; `vfx_dual_cross`. |
+
+Frame timing stays inside `1..1000` ms; contact frames are the shortest and windups/recoveries the longest.
+
+### Preset action table
 
 | # | Id | Name | Loop | Frames | VFX |
 |---:|---|---|---|---:|---|
@@ -176,7 +266,7 @@ Maps and limits:
 | 27 | `attack_polearm` | Attack Polearm | no | 4 | `vfx_lance_thrust` |
 | 28 | `attack_dual` | Attack Dual | no | 5 | `vfx_dual_cross`, `vfx_slash_after` |
 
-VFX parts attached through `vfxParts`/`vfx` render only for the preset actions whose `vfx` list names that generic VFX id. Custom action extensions render every mapped VFX part they reference through their `layers` selection.
+All 28 actions total 110 frames. Generic VFX render only when a frame's `vfx` transform supplies a `partOverride` that resolves to a bundle `vfxParts` entry or the built-in `GENERIC_VFX_LIBRARY`; see the resolution rule above.
 
 ---
 
@@ -189,10 +279,10 @@ Bundles may attach up to 8 custom actions in `actionExtensions`. Each extension 
 - `name`: string; `loop`: boolean.
 - `frames`: non-empty array of at most 256 frames. Each frame allows only `durationMs` and `layers`:
   - `durationMs`: integer 1–1000.
-  - `layers`: object mapping layer groups to transforms `{ dx?, dy?, variant?, hidden?, partOverride? }`; `dx` is an integer -20..9, `dy` is an integer -6..10, `variant` is one of the 14 closed pose variants, and `partOverride` is legal only on the `vfx` layer.
-- `layers`: optional array of distinct `LayerGroup` values; defaults to all 9 layer groups in compositor order.
+  - `layers`: object mapping layer groups to transforms `{ dx?, dy?, variant?, hidden?, partOverride? }`; `dx` is an integer -20..9, `dy` is an integer -6..10, `variant` is one of the 14 closed pose variants, `hidden` is boolean and `partOverride` is legal only on the `vfx` layer with the id pattern `^[a-z0-9][a-z0-9_.-]{0,63}$`. Unknown transform keys are `V2_FIELD_FORBIDDEN`; unknown layers are `V2_LAYER_UNKNOWN`.
+- `layers` (extension scope): optional array of distinct `LayerGroup` values; defaults to all 9 layer groups in compositor order. A frame transform on a layer outside this scope is `V2_LAYER_UNKNOWN`.
 
-Extensions are validated by `validateActionExtension` and also when compiled/loaded; compiled action ordering is the 28 presets in constant order followed by extension ids sorted lexicographically.
+Extensions are validated by `validateActionExtension` and also when compiled/loaded; compiled action ordering is the 28 presets in constant order followed by extension ids sorted lexicographically. Extension frames use the same per-layer transform shape and explicit-only pose resolution as presets; the flat frame shape is rejected.
 
 ---
 
@@ -202,22 +292,26 @@ Extensions are validated by `validateActionExtension` and also when compiled/loa
 
 `V2_SCHEMA_REQUIRED`, `V2_SCHEMA_UNSUPPORTED`, `V2_BASE_UNKNOWN`, `V2_ACTIONLIB_UNSUPPORTED`, `V2_FIELD_FORBIDDEN`, `V2_FIELD_MISSING`, `V2_ID_INVALID`, `V2_LIMIT_EXCEEDED`, `V2_SLOT_UNKNOWN`, `V2_PART_SLOT_MISMATCH`, `V2_PART_UNRESOLVED`, `V2_PART_DUPLICATE`, `V2_RASTER_INVALID`, `V2_ANCHOR_INVALID`, `V2_PALETTE_INVALID`, `V2_HIDE_INVALID`, `V2_VFX_UNKNOWN`, `V2_POSE_UNKNOWN`, `V2_ACTION_DUPLICATE`, `V2_ACTION_INVALID`, `V2_FRAME_INVALID`, `V2_LAYER_UNKNOWN`, `V2_POSE_MISSING`.
 
+Key 2.0 validation rules: `actionLib` other than `2.0.0` is `V2_ACTIONLIB_UNSUPPORTED` at `/actionLib`; `durationMs` outside integer 1..1000 is `V2_FRAME_INVALID`; unknown or more than 9 layer keys is `V2_LAYER_UNKNOWN`; unknown transform keys are `V2_FIELD_FORBIDDEN`; out-of-range `dx`/`dy` or non-boolean `hidden` is `V2_FRAME_INVALID`; `partOverride` off the `vfx` layer is `V2_FRAME_INVALID` and a malformed id is `V2_ID_INVALID`; extension frame transforms outside the extension `layers` scope are `V2_LAYER_UNKNOWN`; `hidesHair` only on helmets/boolean is `V2_HIDE_INVALID`; `noOutline` missing/false on a `vfx` part is `V2_RASTER_INVALID`; `part.symbols` keys outside `1..6`, undeclared materials, symbols outside the 33-character alphabet or undeclared letter materials are `V2_RASTER_INVALID`/`V2_PALETTE_INVALID`; `materials.primary`, more than 12 materials, reserved ramp names or malformed ramp tuples/luma are `V2_FIELD_FORBIDDEN`/`V2_LIMIT_EXCEEDED`/`V2_PALETTE_INVALID`; preset `vfx.partOverride` not a `GENERIC_VFX_IDS` member or absent from that action's `vfx` list is `V2_ACTION_INVALID`.
+
 `compileV2Bundle(bundle, options)` / `compileV2Character(bundle, options)` throw `V2ValidationError` when shape validation fails. Options are `{ facing?: 'e' | 'w', hideEquipment?: boolean }`. Compilation is deterministic and derives `contentHash` from the canonicalized bundle (with empty `vfxParts`/`vfx`/`actionExtensions` normalized), `facing` and `hideEquipment`.
 
-`V2Character` exposes `contentHash`, `baseId`, `actionLib`, `canvas: 64`, `groundY: 50`, `frames` (per action `{ loop, frames }`), `diagnostics` and `poseCoverage`. Each `V2Frame` is `{ actionId, frameIndex, width: 64, height: 64, durationMs, rgba }`.
+`V2Character` exposes `contentHash`, `baseId`, `actionLib`, `canvas: 64`, `groundY: 50`, `frames` (per action `{ loop, frames }`), `diagnostics` and `poseCoverage`. Each `V2Frame` is `{ actionId, frameIndex, width: 64, height: 64, durationMs, rgba }`; per-frame pose summary fields (`requestedPose`, `resolvedPose`) are removed because poses resolve per layer. `BuildFrame` drops the same fields. `PoseCoverage` entries list only explicit non-`default` variant outcomes, sorted by requested pose index, resolved pose index then source.
+
+The compositor uses the fixed 10-pass order `cape → body_merged → legs_gear → chest → vfx → weapon → arms_merged → head_hair_merged → helmet → offhand`. Each pass rasterizes into an isolated 64×64 layer, runs `inkSilhouette` on that pass only, then blits in pass order; later passes overwrite earlier cells including outline pixels. `body_merged` clips torso/bust cells below `legsTopY` and flags `legs` with `squareBottomCorners`; `legs_gear` is skipped when `legs` is hidden or absent; `vfx` skips the outline pass and `noOutline` cells never seed outline or receive AO; `attackOnly` weapons render only when `isAttack && weaponVariant !== 'default'`; `hidesHair` omits the hair part; `facing === 'w'` mirrors the final frame once after all passes and AO. `classic_ink` outlines in `palette.ink`; `sel_out_unified` uses the adjacent material's outline tone with fallback `palette.ink` and applies inner AO once on the final buffer.
 
 Structural diagnostic codes (`StructuralDiagnostic` `{ code, severity, actionId, frameIndex, path, details }`):
 
 | Code | Severity | Meaning |
 | :--- | :--- | :--- |
-| `POSE_MISSING` | warning | A part resolved a requested pose through fallback instead of an exact raster. |
-| `ANCHOR_DRIFT` | error | A supplied body part default anchor differs by at least 2 px from the frozen base anchor. |
-| `EDGE_OVERFLOW` | error | A composed raster cell falls outside the 64×64 canvas. |
-| `LAYER_CLIPPING` | error | An equipment/VFX cell overlaps a protected joint (`shoulder_l`, `shoulder_r`, `hip_l`, `hip_r`) on a forbidden layer (`cape`, `weapon`, `offhand`, `vfx`) or on a conditional layer (`torso`, `arms`, `legs`) where the matching body slot does not cover that point. |
-| `DETACHED_LIMB` | error | A joint endpoint of the frozen joint adjacency graph lacks opaque pixels/neighbors, or connected joints are unreachable in the composed alpha. |
+| `POSE_MISSING` | warning | A part resolved an explicitly requested non-`default` variant through fallback instead of an exact raster. `V2_POSE_MISSING` is emitted only by explicit-variant resolution; `default` layers are never checked and no other code path emits it. |
+| `ANCHOR_DRIFT` | error | A supplied body part default anchor differs by at least 2 px from the frozen base default anchor. |
+| `EDGE_OVERFLOW` | error | A placed cell falls outside the 64×64 canvas (including cells recorded in `placed` but not written). |
+| `LAYER_CLIPPING` | error | An equipment or VFX cell overlaps a protected joint (`shoulder_l`, `shoulder_r`, `hip_l`, `hip_r`) on a forbidden layer (`cape`, `weapon`, `offhand`, `vfx`) or on a conditional layer (`torso`, `arms`, `legs`) where the matching body slot does not cover that point. Protected-joint checks ignore `vfx` cells. |
+| `DETACHED_LIMB` | error | A joint endpoint of the frozen joint adjacency graph lacks opaque pixels/neighbors, or connected joints are unreachable in the composed alpha; adjacency checks are skipped on frames whose body core layers are intentionally hidden or absent (for example `roll` body-hidden frames). |
 | `EMPTY_FRAME` | error | A compiled frame contains no opaque pixels. |
 
-`validateWorkspaceBundle(bundle, { strict })` runs shape validation and, with `strict: true`, adds compiled structural errors (excluding warnings).
+Diagnostic translation uses the torso layer offset of the frame. `validateWorkspaceBundle(bundle, { strict })` runs shape validation and, with `strict: true`, adds compiled structural errors (excluding warnings).
 
 ---
 
@@ -228,10 +322,10 @@ Structural diagnostic codes (`StructuralDiagnostic` `{ code, severity, actionId,
 `writeBuild(workspace, outDir)` writes canonical `character.json` and `character.build.json`:
 
 - `schema: "pxs-gen/build/2.0"`, `baseId`, `actionLib`, `contentHash`, `canvas: 64`, `groundY: 50`, `facing`, `hideEquipment`.
-- `frames`: map of action id to `{ loop, frames }`; each frame stores `actionId`, `frameIndex`, `width: 64`, `height: 64`, `durationMs`, and base64 RGBA bytes.
+- `frames`: map of action id to `{ loop, frames }`; each frame stores `actionId`, `frameIndex`, `width: 64`, `height: 64`, `durationMs` and base64 RGBA bytes — the per-frame `requestedPose`/`resolvedPose` fields are gone.
 - `diagnostics`: full structural diagnostics array.
 
-`readBuild(path)` verifies the artifact shape, diagnostic codes and 64×64 base64 frame payloads.
+`readBuild(path)` verifies the artifact shape, diagnostic codes and 64×64 base64 frame payloads; it validates the pose-field-free frame shape.
 
 ### Spatial manifest (`pxs-gen/spatial-manifest/2.0`)
 
@@ -278,8 +372,8 @@ The four core packages are DOM-free at import time and have zero third-party run
 
 | Subpath | Exports |
 | :--- | :--- |
-| `pxs-gen/protocol` | `validateV2Bundle`, `validateActionExtension`, `resolvePose`, `resolveV2Bundle`, `HUMANOID_64_BASE`, `ACTION_LIBRARY`, protocol constants/types, `canonicalStringify`, `canonicalHash`, schema-version constants |
-| `pxs-gen/pixel` | `compileV2Bundle`, `compileV2Character`, `diagnoseV2Character`, `V2Character`, `V2Frame`, `V2ActionFrames`, `V2CompileOptions`, `StructuralDiagnostic`, `PoseCoverage` |
+| `pxs-gen/protocol` | `validateV2Bundle`, `validateActionExtension`, `resolvePose`, `resolveV2Bundle`, `HUMANOID_64_BASE`, `ACTION_LIBRARY`, `GENERIC_VFX_LIBRARY`, `REQUIRED_LAYER_POSES`, `createHumanoid64WhiteboxBundle`, `hashBytes`, protocol constants/types, `canonicalStringify`, `canonicalHash`, schema-version constants |
+| `pxs-gen/pixel` | `compileV2Bundle`, `compileV2Character`, `composeV2Frame`, `diagnoseV2Character`, `resolveColorRamp`, `V2Character`, `V2Frame`, `V2ActionFrames`, `V2CompileOptions`, `V2LayerTransform`, `V2LayerTransforms`, `V2ScenePart`, `ComposedFrame`, `StructuralDiagnostic`, `PoseCoverage` |
 | `pxs-gen/runtime` | `createV2Playback`, `V2Runtime`, `V2PlaybackSample` |
 | `pxs-gen/render-canvas2d` | `drawFrame`, `drawFrameComposite`, `CharacterController`, `definePxsCharacter`, `PixelDrawingContext`, `ControllerOptions`, `FrameScheduler` |
 
@@ -347,42 +441,67 @@ Exit codes: `0` success; `1` usage error; `2` malformed input/workspace; `3` val
 
 ## 12. Viewer Contract
 
-`pxs-gen preview [--port <n>] [--dist <dir>]` serves the static Viewer from the CLI package. The server binds loopback only, serves only static GET/HEAD files (`/`, `/assets/*`, `/vendor/{protocol,pixel,runtime,render-canvas2d}/*`), rejects cross-site origins/hosts, and exposes no workspace, upload or token API. Character data stays in the browser.
+`pxs-gen preview [--port <n>] [--dist <dir>]` serves the static Viewer from the CLI package. The server binds loopback only, serves only static GET/HEAD files (`/`, `/assets/*`, `/vendor/{protocol,pixel,runtime,render-canvas2d}/*`, and `/favicon.ico` answered `204 No Content`), rejects cross-site origins/hosts, and exposes no workspace, upload or token API. Character data stays in the browser.
 
-### Drop and CLI workflow
+### Built-in showcase and drop workflow
 
-1. Start `pxs-gen preview` and open the printed loopback URL.
-2. Drop or choose a character input:
-   - a `pxs-gen/2.0` JSON file (`character.json`/`bundle.json` or any `.json` file containing the bundle),
+1. Start `pxs-gen preview` and open the printed loopback URL. The Viewer loads `SHOWCASE_ENTRIES[0]` (`humanoid-64`, label `Whitebox`) with `source: 'showcase'`, plays `idle` immediately and reports `#status` `Loaded`.
+2. Use the Showcase switcher to load any built-in entry the same way: `humanoid-64` (Whitebox), `starter-humanoid` (Starter), `knight`, `mage`, `rogue`, `engineer` and `archer`. Pending extensions stay attached.
+3. Drop or choose a character input to replace the showcase entry (`source: 'file' | 'folder' | 'zip'`):
+   - a `pxs-gen/2.0` JSON file (`character.json`/`bundle.json` or any `.json` bundle),
    - a folder containing `character.json` or `bundle.json`, or
    - a ZIP archive with `character.json` or `bundle.json` at its root (16 MiB compressed and 64 MiB expanded limits; duplicate root bundle files are rejected).
-3. Optionally add action extension JSON files (`pxs-action-ext/2.0`), up to 8 per load; extensions can be queued before loading the character or merged after.
-4. Invalid bundles/extensions show validation errors and diagnostics in the page; files are never uploaded.
+4. Optionally add `pxs-action-ext/2.0` action extension JSON files, up to 8 per load; extensions can be queued before loading the character or merged after. Invalid character or extension drops show a plain-language toast for 4 seconds (`That file isn't a pxs-gen/2.0 character. Drop a character JSON, folder or ZIP.` / `That extension couldn't be loaded. The current character is unchanged.`), keep the previous character loaded, and route details only to the diagnostics channel. Files are never uploaded.
 
-### Viewer controls and diagnostics
+### Viewer controls
 
-- Action Deck: all 28 presets in constant order plus validated extension actions sorted by id.
-- Play/Pause, Step, Restart, speed selector (`0.25x`, `0.5x`, `1x`, `2x`).
-- Whitebox comparison selector: `Off`, `onion-skin` (half-alpha base composite), `side-by-side` (two 64×64 frames).
-- Guides: `Grid`, `Body guide` (32×32 at `[16,18]`), and `Overflow` (marks out-of-canvas cells with a persistent badge).
-- Slot try-on toggles for body slots (5), equipment slots (8), and VFX (1) — 14 toggles total; toggling recompiles the displayed character.
-- `Run auto-cycle` executes every action frame in the deck and fills the QA report (`ok`, per-action frame checks and broken flags).
-- Diagnostics table lists every structural diagnostic with code, action, frame and JSON Pointer; Pose coverage lists requested/resolved poses, fallback source and part ids.
+- **Stage** — one 64×64 stage canvas scaled by zoom with `image-rendering: pixelated`; Zoom selector `4x`, `6x`, `8x`; Facing selector `Right` (`e`) and `Left` (`w`, mirrored recompile).
+- **Action Deck** — grouped under `Locomotion`, `Combat`, `Reactions` and `Extensions` (non-preset ids sorted); all 28 presets in constant order plus validated extension actions. Selected actions set `aria-pressed`; Play/Pause toggle, Step, Restart and Speed `0.25x`, `0.5x`, `1x`, `2x`.
+- **Whitebox compare** — `Off`, `Onion-skin` (`onion-skin`, half-alpha base composite), `Side-by-side` (`side-by-side`, two 64×64 frames).
+- **Guides** — `Grid` (8 px strong lines), `Ground` (horizontal line at `y = 50`), `Body` (32×32 body guide at `[16, 18]`).
+- **Slot try-on** — one checkbox per body slot (5), equipment slot (8) and `vfx` (1), 14 toggles total, plus a `Whitebox` toggle for `hideEquipment`; a slot not supplied by the loaded bundle renders `disabled` with `title="Not present on this character"`; toggling recompiles the displayed character.
+- **No table walls** — the human UI does not display `V2_*` codes, `POSE_MISSING`, JSON Pointers, stack traces, pose-coverage tables, an overflow guide, or a QA panel; machine details live in the diagnostics channel below.
+
+### Machine diagnostics channel
+
+Both channels are republished after every load, extension attach and slot toggle and contain identical canonical JSON:
+
+- `window.__PXS_VIEWER_DIAGNOSTICS__` is a deep-frozen object.
+- The hidden `<script id="pxs-viewer-diagnostics" type="application/json">` last body child's text is `canonicalStringify(report)`.
+
+The report schema is `pxs-gen/viewer-diagnostics/1` with fields `schema`, `bundleId`, `contentHash`, `actionLib`, `source` (`showcase | file | folder | zip | null`), `extensions`, `actionCount` (compiled presets plus extensions), `frameCount`, `brokenActions`, `errorCount`, `warningCount`, `poseMissingCount`, `overflowCount`, `loadMs`, and `perAction` mapping each action id to `{ frameCount, uniqueFrameHashes, errors, warnings, codes }`. `uniqueFrameHashes` counts distinct `hashBytes(frame.rgba)` hashes; counts and `codes` follow the fidelity QA report below.
+
+### Fidelity QA scripts
+
+- `node scripts/qa-fidelity.ts --bundle <whitebox | file.json | dir> [--bundle ...] [--facing e|w] [--out <dir>] [--json <file>] [--sheets id,id,...] [--gifs id,id,...] [--strict]` compiles one or more bundles (including the `whitebox` alias backed by `createHumanoid64WhiteboxBundle()`) and emits a canonical `pxs-gen/qa/1` report with per-bundle `contentHash`, `actionLib`, `actionCount`, `frameCount`, `brokenActions`, `errorCount`, `warningCount`, `poseMissingCount`, `overflowCount` and `perAction` counts. With `--out`, it writes deterministic `contact-sheet-<bundleId>-<action>.png` and `<bundleId>-<action>.gif` files for `--sheets`/`--gifs`. `--strict` exits `1` when any bundle has errors, `POSE_MISSING`, overflow or fewer than 2 unique frame hashes on any of the 28 preset actions; usage/input errors exit `2`; otherwise exit `0`.
+- `node scripts/qa-viewer.ts --dist packages/viewer/dist --out <dir> [--chrome <path>] [--port <n>]` starts the loopback static server and drives a headless Chrome session through the showcase switcher, zoom, facing, compare, guides, slot toggle, invalid-drop toast, extension load and bad-extension toast scenarios. It writes `console-network.json` (`consoleErrors`, `pageErrors`, `httpErrors`), `viewer-diagnostics.json` (`window`, `script`, `equal` comparing both channels), UI screenshots and action-frame captures, and exits `0` only when console/page/network errors are empty, diagnostics channels are equal and the page stays within the scroll-height gate.
 
 ---
 
 ## 13. Verified Example Bundles
 
-Five original MIT-licensed archetype delta bundles ship in `examples/characters/`:
+Six original MIT-licensed delta bundles ship with `actionLib: "2.0.0"`: the starter fixture and five example characters.
 
-| Archetype | Bundle | Showcase |
+| Character | Bundle | Showcase |
 | :--- | :--- | :--- |
+| Starter | `fixtures/starter-humanoid/character.json` | `docs/assets/showcase-starter-humanoid.png`, `docs/assets/showcase-starter-humanoid-idle.gif` |
 | Knight | `examples/characters/knight/character.json` | `docs/assets/showcase-knight.png`, `docs/assets/showcase-knight-idle.gif` |
 | Mage | `examples/characters/mage/character.json` | `docs/assets/showcase-mage.png`, `docs/assets/showcase-mage-idle.gif` |
 | Rogue | `examples/characters/rogue/character.json` | `docs/assets/showcase-rogue.png`, `docs/assets/showcase-rogue-idle.gif` |
 | Engineer | `examples/characters/engineer/character.json` | `docs/assets/showcase-engineer.png`, `docs/assets/showcase-engineer-idle.gif` |
 | Archer | `examples/characters/archer/character.json` | `docs/assets/showcase-archer.png`, `docs/assets/showcase-archer-idle.gif` |
 
-Each bundle validates with `actionLib: "2.0.0"`, compiles all 28 preset actions deterministically, carries its own `LICENSE-MANIFEST.json`, and was verified in the accepted Viewer with `0/28` structural breaks, zero overflow frames, first-drop pass, and independent neutral-palette blind distinctness mean `4.9/5` (10/10 pairwise scores at least 4, minimum pair 4). Showcase images are regenerated deterministically from these bundles with `compileV2Character` + `drawFrame`; see `docs/assets/showcase-provenance.json` for bundle and asset SHA-256 hashes.
+All six bundles were checked with the batch fidelity gate (`node scripts/qa-fidelity.ts --strict` over the six `--bundle` paths) against `pxs-gen/qa/1`:
+
+| Character | Content hash | Actions | Frames | Errors | Warnings | POSE_MISSING | Overflow | Min unique frame hashes |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Starter | `1699de43194a3311` | 28 | 110 | 0 | 0 | 0 | 0 | 2 |
+| Knight | `acfb858419f8b9b9` | 28 | 110 | 0 | 0 | 0 | 0 | 2 |
+| Mage | `4f001270c5d2552c` | 28 | 110 | 0 | 0 | 0 | 0 | 2 |
+| Rogue | `3878332bf2923a6b` | 28 | 110 | 0 | 0 | 0 | 0 | 2 |
+| Engineer | `27825a85f2fc4f06` | 28 | 110 | 0 | 0 | 0 | 0 | 2 |
+| Archer | `7c7fe7efe0ac05cc` | 28 | 110 | 0 | 0 | 0 | 0 | 2 |
+
+Each bundle provides all five body parts, per-part pose rasters matching `REQUIRED_LAYER_POSES`, 3-tone or 6-tone ramps with declared `materials` and symbol bindings, its own `LICENSE-MANIFEST.json` (`pxs-gen/license-manifest/1`, `sourceKind: "original"`, `license: "MIT"`, SHA-256 of `character.json`; the starter keeps its `source: "fresh"` wording), and compiles all 28 preset actions deterministically with pairwise-distinct idle frame 0 hashes across the six bundles (asserted by `examples/characters/archetypes.test.ts`). Showcase images are regenerated deterministically from these bundles with `compileV2Character` + `drawFrame` by `node scripts/render-v2-showcase.ts --all --out docs/assets`; the six-character hero is `1536×320`, and `docs/assets/showcase-provenance.json` records `characters[]` bundle/PNG/GIF paths, SHA-256 hashes, frame counts, canvas dimensions and the hero digest.
 
 Related guides: [README](../README.md), [Releasing](./releasing.md), [Agent Skill](../skills/pxs-character-gen/SKILL.md).
