@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "pxs-action-ext/2.0",
+  "id": "wave",
+  "name": "Wave",
+  "loop": true,
+  "layers": ["head", "torso", "arms", "weapon", "offhand"],
+  "frames": [
+    {
+      "durationMs": 120,
+      "layers": {
+        "torso": { "dy": 0 },
+        "head": { "dy": 0 },
+        "arms": { "dy": 0, "variant": "windup" },
+        "weapon": { "dy": 0, "variant": "windup" }
+      }
+    },
+    {
+      "durationMs": 120,
+      "layers": {
+        "torso": { "dx": 1, "dy": -1 },
+        "head": { "dx": 1, "dy": -1 },
+        "arms": { "dx": 1, "dy": -1, "variant": "upward" },
+        "weapon": { "dx": 1, "dy": -1, "variant": "upward" },
+        "offhand": { "dx": 1, "dy": -1, "variant": "guard_low" }
+      }
+    },
+    {
+      "durationMs": 120,
+      "layers": {
+        "torso": { "dx": 0, "dy": 0 },
+        "head": { "dx": 0, "dy": 0 },
+        "arms": { "dx": 0, "dy": 0, "variant": "follow" },
+        "weapon": { "dx": 0, "dy": 0, "variant": "follow" }
+      }
+    },
+    {
+      "durationMs": 120,
+      "layers": {
+        "torso": { "dx": -1, "dy": 0 },
+        "head": { "dx": -1, "dy": 0 },
+        "arms": { "dx": -1, "dy": 0, "variant": "default" },
+        "weapon": { "dx": -1, "dy": 0, "variant": "default" },
+        "offhand": { "dx": -1, "dy": 0, "variant": "default" }
+      }
+    }
+  ]
+}

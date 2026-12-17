@@ -145,6 +145,14 @@ class RecordingContext {
     this.operations.push({ kind: 'clearRect' });
   }
 
+  drawImage(image: { context?: RecordingContext | null }): void {
+    const rendered = image?.context?.operations.filter((operation) => operation.kind === 'putImageData').at(-1);
+    this.operations.push({
+      kind: 'putImageData',
+      data: rendered?.data ? Uint8ClampedArray.from(rendered.data) : new Uint8ClampedArray(0),
+    });
+  }
+
   reset(): void {
     this.operations.length = 0;
   }
@@ -582,11 +590,15 @@ test('mountViewerApp renders studio controls for grouped deck, zoom, facing, com
     assert.deepEqual(zoom.children.map((option) => option.value), ['4', '6', '8']);
     assert.deepEqual(zoom.children.map((option) => option.textContent), ['4x', '6x', '8x']);
     assert.equal(canvas.style.width, '256px');
+    assert.equal(canvas.width, 256);
+    assert.equal(canvas.height, 256);
     zoom.value = '8';
     zoom.dispatch('change');
     assert.equal(deck.state.zoom, 8);
     assert.equal(canvas.style.width, '512px');
     assert.equal(canvas.style.height, '512px');
+    assert.equal(canvas.width, 512);
+    assert.equal(canvas.height, 512);
 
     const facing = byId(root, 'facing-select');
     assert.deepEqual(facing.children.map((option) => option.value), ['e', 'w']);
@@ -608,15 +620,17 @@ test('mountViewerApp renders studio controls for grouped deck, zoom, facing, com
     assert.deepEqual(compare.children.map((option) => option.value), ['off', 'onion-skin', 'side-by-side']);
     compare.value = 'side-by-side';
     compare.dispatch('change');
-    assert.equal(canvas.width, 128);
-    assert.equal(canvas.height, 64);
+    assert.equal(canvas.width, 1024);
+    assert.equal(canvas.height, 512);
     assert.equal(canvas.style.width, '1024px');
     compare.value = 'onion-skin';
     compare.dispatch('change');
-    assert.equal(canvas.width, 64);
-    assert.equal(canvas.height, 64);
+    assert.equal(canvas.width, 512);
+    assert.equal(canvas.height, 512);
     compare.value = 'off';
     compare.dispatch('change');
+    assert.equal(canvas.width, 512);
+    assert.equal(canvas.height, 512);
 
     const gridBox = byId(root, 'guide-grid');
     const groundBox = byId(root, 'guide-ground');

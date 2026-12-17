@@ -1,0 +1,773 @@
+/**
+ * Headless Viewer proof and gate script for pxs-gen/2.0.
+ *
+ * Starts the static viewer server on loopback, drives the real page over CDP
+ * through the §7.7 scenarios, and writes screenshots plus machine diagnostics.
+ */
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { canonicalStringify } from '../packages/protocol/src/index.ts';
+import { createViewerServer } from '../packages/viewer/src/index.ts';
+import { withMeasurementSession } from '../packages/viewer/scripts/measure-drop.mjs';
+import type { MeasurementCdp } from '../packages/viewer/scripts/measure-drop.mjs';
+import { SHOWCASE_SOURCES } from './generate-viewer-showcase.ts';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const USAGE = 'Usage: node scripts/qa-viewer.ts --dist <dir> --out <dir> [--chrome <path>] [--port <n>]';
+const VIEWPORT = { width: 1400, height: 900, deviceScaleFactor: 1 } as const;
+const MAX_SCROLL_HEIGHT = 2000;
+const CHARACTER_FIXTURE = join(REPO_ROOT, 'fixtures', 'starter-humanoid', 'character.json');
+const WAVE_FIXTURE = join(REPO_ROOT, 'packages', 'viewer', 'test', 'fixtures', 'wave.json');
+const BAD_EXT_FIXTURE = join(REPO_ROOT, 'packages', 'viewer', 'test', 'fixtures', 'bad-ext.json');
+const CHARACTER_ERROR_MESSAGE = "That file isn't a pxs-gen/2.0 character. Drop a character JSON, folder or ZIP.";
+const EXTENSION_ERROR_MESSAGE = "That extension couldn't be loaded. The current character is unchanged.";
+const SLOT_ABSENT_TITLE = 'Not present on this character';
+
+export const ACTION_FRAME_IDS = ['idle', 'walk', 'attack_sword_1'] as const;
+
+export class UsageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UsageError';
+  }
+}
+
+export interface QaViewerOptions {
+  dist: string;
+  out: string;
+  chrome: string | null;
+  port: number;
+}
+
+export interface ScenarioStep {
+  id: string;
+  description: string;
+}
+
+export interface ConsoleNetworkReport {
+  consoleErrors: string[];
+  pageErrors: string[];
+  httpErrors: string[];
+}
+
+export interface ViewerDiagnosticsReport {
+  window: unknown;
+  script: string | null;
+  equal: boolean;
+}
+
+export interface GateInput {
+  consoleNetwork: ConsoleNetworkReport;
+  diagnostics: ViewerDiagnosticsReport | null;
+  scrollHeight: number;
+  captured: string[];
+  expected: readonly string[];
+  scenarioFailures?: readonly string[];
+}
+
+export interface GateResult {
+  ok: boolean;
+  failures: string[];
+}
+
+export function parseQaViewerArgs(argv: readonly string[]): QaViewerOptions {
+  let dist: string | null = null;
+  let out: string | null = null;
+  let chrome: string | null = null;
+  let port = 0;
+  const seen = new Set<string>();
+  for (let index = 0; index < argv.length; index += 1) {
+    const flag = argv[index]!;
+    if (!['--dist', '--out', '--chrome', '--port'].includes(flag)) {
+      if (flag.startsWith('--')) throw new UsageError(`unknown option "${flag}"\n${USAGE}`);
+      throw new UsageError(`unexpected argument "${flag}"\n${USAGE}`);
+    }
+    if (seen.has(flag)) throw new UsageError(`duplicate flag ${flag}\n${USAGE}`);
+    seen.add(flag);
+    const value = argv[index + 1];
+    if (value === undefined || value.startsWith('--')) throw new UsageError(`missing value for ${flag}\n${USAGE}`);
+    index += 1;
+    if (flag === '--dist') dist = resolve(process.cwd(), value);
+    else if (flag === '--out') out = resolve(process.cwd(), value);
+    else if (flag === '--chrome') chrome = resolve(process.cwd(), value);
+    else {
+      const parsed = Number(value);
+      if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+        throw new UsageError(`--port must be an integer from 0 to 65535\n${USAGE}`);
+      }
+      port = parsed;
+    }
+  }
+  if (dist === null) throw new UsageError(`missing required --dist\n${USAGE}`);
+  if (out === null) throw new UsageError(`missing required --out\n${USAGE}`);
+  return { dist, out, chrome, port };
+}
+
+export function buildScenarioPlan(showcaseIds: readonly string[]): ScenarioStep[] {
+  return [
+    { id: 'initial', description: 'initial showcase load (humanoid-64 idle playing)' },
+    ...showcaseIds.map((id) => ({ id: `showcase-${id}`, description: `switch showcase to ${id}` })),
+    { id: 'zoom-6', description: 'zoom 6x' },
+    { id: 'zoom-8', description: 'zoom 8x' },
+    { id: 'facing-left', description: 'facing Left' },
+    { id: 'compare-onion', description: 'compare Onion-skin' },
+    { id: 'compare-side', description: 'compare Side-by-side' },
+    { id: 'guides', description: 'guides on' },
+    { id: 'slots', description: 'toggle one present and one absent slot' },
+    { id: 'toast-invalid', description: 'drop invalid JSON (toast)' },
+    { id: 'extensions', description: 'load wave.json + a character' },
+    { id: 'toast-bad-extension', description: 'drop bad-ext.json (toast, character unchanged)' },
+  ];
+}
+
+export function expectedScreenshots(showcaseIds: readonly string[]): string[] {
+  return [
+    'ui-initial.png',
+    ...showcaseIds.map((id) => `ui-showcase-${id}.png`),
+    'ui-controls.png',
+    'ui-compare-onion.png',
+    'ui-compare-side.png',
+    'ui-guides.png',
+    'ui-slots.png',
+    'ui-toast-invalid.png',
+    ...ACTION_FRAME_IDS.map((id) => `action-frames-${id}.png`),
+  ];
+}
+
+export function evaluateGates(input: GateInput): GateResult {
+  const failures: string[] = [];
+  const { consoleErrors, pageErrors, httpErrors } = input.consoleNetwork;
+  if (consoleErrors.length > 0) failures.push(`consoleErrors: ${consoleErrors.length}`);
+  if (pageErrors.length > 0) failures.push(`pageErrors: ${pageErrors.length}`);
+  if (httpErrors.length > 0) failures.push(`httpErrors: ${httpErrors.length}`);
+  if (input.diagnostics === null) {
+    failures.push('diagnostics report missing');
+  } else {
+    if (!input.diagnostics.equal) failures.push('diagnostics window and script content differ');
+    if (input.diagnostics.window === null) failures.push('diagnostics window object is missing');
+    if (typeof input.diagnostics.script !== 'string') failures.push('diagnostics hidden script is missing');
+  }
+  if (!Number.isFinite(input.scrollHeight) || input.scrollHeight <= 0 || input.scrollHeight > MAX_SCROLL_HEIGHT) {
+    failures.push(`scrollHeight ${input.scrollHeight} exceeds ${MAX_SCROLL_HEIGHT}`);
+  }
+  const captured = new Set(input.captured);
+  for (const name of input.expected) {
+    if (!captured.has(name)) failures.push(`missing screenshot: ${name}`);
+  }
+  for (const failure of input.scenarioFailures ?? []) failures.push(failure);
+  return { ok: failures.length === 0, failures };
+}
+
+interface EvaluateResponse {
+  result?: { value?: unknown };
+  exceptionDetails?: { text?: string; exception?: { description?: string } };
+}
+
+interface ScreenshotResponse {
+  data?: string;
+}
+
+interface DocumentResponse {
+  root?: { nodeId?: number };
+}
+
+interface QueryResponse {
+  nodeId?: number;
+}
+
+interface ConsoleApiEvent {
+  type?: string;
+  args?: Array<{ value?: unknown; description?: string }>;
+}
+
+interface ExceptionThrownEvent {
+  exceptionDetails?: { text?: string; exception?: { description?: string } };
+}
+
+interface ResponseReceivedEvent {
+  response?: { url?: string; status?: number };
+}
+
+interface StageGeometry {
+  width: number;
+  height: number;
+  styleWidth: string;
+  styleHeight: string;
+}
+
+interface ViewerDiagnosticsSnapshot {
+  schema?: string;
+  bundleId?: string | null;
+  contentHash?: string | null;
+  source?: string | null;
+  extensions?: string[];
+  actionCount?: number;
+  frameCount?: number;
+  perAction?: Record<string, { frameCount: number }>;
+}
+
+interface ViewerPageState {
+  report: ViewerDiagnosticsSnapshot | null;
+  bundleId: string | null;
+  status: string | null;
+  extensionIds: string | null;
+  pendingExtensions: string | null;
+  toast: string | null;
+  playPressed: string | null;
+  playLabel: string | null;
+  zoom: string | null;
+  facing: string | null;
+  compare: string | null;
+}
+
+interface SlotProbe {
+  present: string | null;
+  absent: string | null;
+  absentDisabled: boolean;
+  absentTitle: string | null;
+  beforeHash: string | null;
+}
+
+interface SlotAfterProbe {
+  checked: boolean | null;
+  afterHash: string | null;
+  toast: string | null;
+}
+
+interface ActionFrameProbe {
+  frameCount: number;
+  width: number;
+  height: number;
+  dataUrl: string;
+}
+
+interface DiagnosticsSnapshot {
+  window: ViewerDiagnosticsSnapshot | null;
+  script: string | null;
+  scrollHeight: number;
+}
+
+const PAGE_STATE_EXPRESSION = `(() => {
+  const report = window.__PXS_VIEWER_DIAGNOSTICS__ ?? null;
+  const toast = document.getElementById('toast');
+  return {
+    report,
+    bundleId: document.getElementById('bundle-id')?.textContent ?? null,
+    status: document.getElementById('status')?.textContent ?? null,
+    extensionIds: document.getElementById('extension-ids')?.textContent ?? null,
+    pendingExtensions: document.getElementById('pending-extensions')?.textContent ?? null,
+    toast: toast && !toast.hidden ? toast.textContent ?? null : null,
+    playPressed: document.getElementById('deck-play')?.getAttribute('aria-pressed') ?? null,
+    playLabel: document.getElementById('deck-play')?.textContent ?? null,
+    zoom: document.getElementById('zoom-select')?.value ?? null,
+    facing: document.getElementById('facing-select')?.value ?? null,
+    compare: document.getElementById('compare-select')?.value ?? null,
+  };
+})()`;
+
+async function evaluate<T>(cdp: MeasurementCdp, expression: string): Promise<T> {
+  const response = await cdp.send('Runtime.evaluate', {
+    expression,
+    awaitPromise: true,
+    returnByValue: true,
+  }) as EvaluateResponse;
+  if (response.exceptionDetails) {
+    const description = response.exceptionDetails.exception?.description
+      ?? response.exceptionDetails.text
+      ?? 'unknown evaluation error';
+    throw new Error(`page evaluation failed: ${description}`);
+  }
+  return response.result?.value as T;
+}
+
+async function waitFor<T>(
+  cdp: MeasurementCdp,
+  expression: string,
+  predicate: (value: T) => boolean,
+  description: string,
+  timeoutMs = 10_000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  let last: T | undefined;
+  while (Date.now() < deadline) {
+    last = await evaluate<T>(cdp, expression);
+    if (predicate(last)) return last;
+    await delay(50);
+  }
+  throw new Error(`timed out waiting for ${description}: ${JSON.stringify(last)}`);
+}
+
+function consoleErrorText(event: ConsoleApiEvent): string {
+  const args = event.args ?? [];
+  const text = args.map((arg) => {
+    if (typeof arg.value === 'string') return arg.value;
+    if (arg.value !== undefined) return JSON.stringify(arg.value);
+    return arg.description ?? '';
+  }).join(' ').trim();
+  return text.length > 0 ? text : 'console.error';
+}
+
+async function captureScreenshot(
+  cdp: MeasurementCdp,
+  outDir: string,
+  name: string,
+  captured: string[],
+): Promise<void> {
+  const response = await cdp.send('Page.captureScreenshot', { format: 'png' }) as ScreenshotResponse;
+  if (typeof response.data !== 'string' || response.data.length === 0) {
+    throw new Error(`empty screenshot: ${name}`);
+  }
+  writeFileSync(join(outDir, name), Buffer.from(response.data, 'base64'));
+  captured.push(name);
+}
+
+async function setSelectValue(cdp: MeasurementCdp, id: string, value: string): Promise<void> {
+  await evaluate<boolean>(cdp, `(() => {
+    const select = document.getElementById(${JSON.stringify(id)});
+    if (!select) throw new Error('missing #' + ${JSON.stringify(id)});
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+}
+
+async function setInputFiles(cdp: MeasurementCdp, selector: string, files: readonly string[]): Promise<void> {
+  const documentNode = await cdp.send('DOM.getDocument', { depth: 1 }) as DocumentResponse;
+  const rootNodeId = documentNode.root?.nodeId;
+  if (typeof rootNodeId !== 'number') throw new Error(`cannot resolve document root for ${selector}`);
+  const queried = await cdp.send('DOM.querySelector', { nodeId: rootNodeId, selector }) as QueryResponse;
+  if (typeof queried.nodeId !== 'number' || queried.nodeId === 0) {
+    throw new Error(`viewer page is missing ${selector}`);
+  }
+  await cdp.send('DOM.setFileInputFiles', { nodeId: queried.nodeId, files: [...files] });
+}
+
+async function dropFilesInPage(
+  cdp: MeasurementCdp,
+  files: readonly { name: string; text: string }[],
+): Promise<void> {
+  const payload = JSON.stringify(files);
+  await evaluate<boolean>(cdp, `(() => {
+    const files = ${payload};
+    const transfer = new DataTransfer();
+    for (const file of files) {
+      transfer.items.add(new File([file.text], file.name, { type: 'application/json' }));
+    }
+    const zone = document.getElementById('drop-zone');
+    if (!zone) throw new Error('missing #drop-zone');
+    zone.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    return true;
+  })()`);
+}
+
+async function readStage(cdp: MeasurementCdp): Promise<StageGeometry> {
+  return evaluate<StageGeometry>(cdp, `(() => {
+    const canvas = document.querySelector('canvas.deck-stage');
+    if (!canvas) return { width: 0, height: 0, styleWidth: '', styleHeight: '' };
+    return {
+      width: canvas.width,
+      height: canvas.height,
+      styleWidth: canvas.style.width,
+      styleHeight: canvas.style.height,
+    };
+  })()`);
+}
+
+async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaViewerOptions): Promise<number> {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const httpErrors: string[] = [];
+  const captured: string[] = [];
+  const scenarioFailures: string[] = [];
+  const showcaseIds = SHOWCASE_SOURCES.map((entry) => entry.id);
+  const outDir = options.out;
+
+  const check = (condition: boolean, message: string): void => {
+    if (!condition) scenarioFailures.push(message);
+  };
+  const readState = (): Promise<ViewerPageState> => evaluate<ViewerPageState>(cdp, PAGE_STATE_EXPRESSION);
+  const waitState = (
+    predicate: (state: ViewerPageState) => boolean,
+    description: string,
+  ): Promise<ViewerPageState> => waitFor(cdp, PAGE_STATE_EXPRESSION, predicate, description);
+
+  cdp.on('Runtime.consoleAPICalled', (params) => {
+    const event = params as ConsoleApiEvent;
+    if (event.type !== 'error') return;
+    consoleErrors.push(consoleErrorText(event));
+  });
+  cdp.on('Runtime.exceptionThrown', (params) => {
+    const event = params as ExceptionThrownEvent;
+    pageErrors.push(
+      event.exceptionDetails?.exception?.description
+        ?? event.exceptionDetails?.text
+        ?? 'uncaught page exception',
+    );
+  });
+  cdp.on('Network.responseReceived', (params) => {
+    const event = params as ResponseReceivedEvent;
+    const status = event.response?.status ?? 0;
+    if (status >= 400) httpErrors.push(`${status} ${event.response?.url ?? 'unknown'}`);
+  });
+
+  let snapshot: DiagnosticsSnapshot = { window: null, script: null, scrollHeight: 0 };
+
+  try {
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('Network.enable');
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: VIEWPORT.width,
+      height: VIEWPORT.height,
+      deviceScaleFactor: VIEWPORT.deviceScaleFactor,
+      mobile: false,
+    });
+    const loaded = cdp.once('Page.loadEventFired');
+    await cdp.send('Page.navigate', { url: serverUrl });
+    await loaded;
+
+    // 1. Initial load: auto-loaded humanoid-64 with idle playing.
+    const initial = await waitState(
+      (state) => state.report !== null
+        && state.report.bundleId === 'humanoid-64'
+        && state.report.source === 'showcase'
+        && state.bundleId === 'humanoid-64'
+        && state.status === 'Loaded',
+      'initial showcase load',
+    );
+    check(initial.report?.schema === 'pxs-gen/viewer-diagnostics/1', 'initial diagnostics schema mismatch');
+    check(initial.status?.startsWith('idle · ') === true, `initial action must be idle, got ${initial.status}`);
+    check(initial.playPressed === 'true' && initial.playLabel === 'Pause', 'initial idle must be auto-playing');
+    const initialStage = await readStage(cdp);
+    check(initialStage.width === 256 && initialStage.height === 256, `initial stage must be 256x256, got ${initialStage.width}x${initialStage.height}`);
+    const faviconStatus = await evaluate<number>(cdp, "fetch('/favicon.ico').then((response) => response.status)");
+    check(faviconStatus === 204, `GET /favicon.ico must return 204, got ${faviconStatus}`);
+    await captureScreenshot(cdp, outDir, 'ui-initial.png', captured);
+
+    // 2. Switch through every SHOWCASE_ENTRIES entry.
+    for (const entry of SHOWCASE_SOURCES) {
+      await setSelectValue(cdp, 'showcase-select', entry.id);
+      const state = await waitState(
+        (candidate) => candidate.report !== null
+          && candidate.report.bundleId === entry.id
+          && candidate.bundleId === entry.id
+          && candidate.status === 'Loaded',
+        `showcase ${entry.id}`,
+      );
+      check(state.report?.source === 'showcase', `showcase ${entry.id} must report source showcase`);
+      await captureScreenshot(cdp, outDir, `ui-showcase-${entry.id}.png`, captured);
+    }
+
+    // 3. Zoom 6x and 8x changes the canvas backing size only.
+    await setSelectValue(cdp, 'zoom-select', '6');
+    let state = await readState();
+    let stage = await readStage(cdp);
+    check(state.zoom === '6', `zoom select must read 6, got ${state.zoom}`);
+    check(stage.width === 384 && stage.height === 384, `6x stage must be 384x384, got ${stage.width}x${stage.height}`);
+    await setSelectValue(cdp, 'zoom-select', '8');
+    state = await readState();
+    stage = await readStage(cdp);
+    check(state.zoom === '8', `zoom select must read 8, got ${state.zoom}`);
+    check(stage.width === 512 && stage.height === 512, `8x stage must be 512x512, got ${stage.width}x${stage.height}`);
+
+    // 4. Facing Left.
+    await setSelectValue(cdp, 'facing-select', 'w');
+    state = await waitState((candidate) => candidate.facing === 'w' && candidate.status === 'Loaded', 'facing Left');
+    check(state.report !== null, 'facing change must keep diagnostics published');
+    await captureScreenshot(cdp, outDir, 'ui-controls.png', captured);
+
+    // 5. Compare Onion-skin and Side-by-side.
+    await setSelectValue(cdp, 'compare-select', 'onion-skin');
+    state = await readState();
+    stage = await readStage(cdp);
+    check(state.compare === 'onion-skin', 'compare select must read onion-skin');
+    check(stage.width === 512 && stage.height === 512, `onion-skin stage must be 512x512, got ${stage.width}x${stage.height}`);
+    await captureScreenshot(cdp, outDir, 'ui-compare-onion.png', captured);
+
+    await setSelectValue(cdp, 'compare-select', 'side-by-side');
+    state = await readState();
+    stage = await readStage(cdp);
+    check(state.compare === 'side-by-side', 'compare select must read side-by-side');
+    check(stage.width === 1024 && stage.height === 512, `side-by-side stage must be 1024x512, got ${stage.width}x${stage.height}`);
+    await captureScreenshot(cdp, outDir, 'ui-compare-side.png', captured);
+
+    // 6. Guides on.
+    await evaluate<boolean>(cdp, `(() => {
+      for (const id of ['guide-grid', 'guide-ground', 'guide-body']) {
+        const input = document.getElementById(id);
+        if (!input) throw new Error('missing #' + id);
+        input.checked = true;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return true;
+    })()`);
+    const overlays = await evaluate<{ grid: boolean; ground: boolean; body: boolean }>(cdp, `(() => ({
+      grid: document.querySelector('.guide-grid-lines')?.hidden === false,
+      ground: document.querySelector('.guide-ground-line')?.hidden === false,
+      body: document.querySelector('.guide-body-box')?.hidden === false,
+    }))()`);
+    check(overlays.grid && overlays.ground && overlays.body, 'all three guides must be visible');
+    await captureScreenshot(cdp, outDir, 'ui-guides.png', captured);
+
+    // 7. Toggle one present and one absent slot.
+    const slotsInfo = await evaluate<SlotProbe>(cdp, `(() => {
+      const inputs = [...document.querySelectorAll('#slot-list input[type="checkbox"]')];
+      const present = inputs.find((input) => !input.disabled) ?? null;
+      const absent = inputs.find((input) => input.disabled) ?? null;
+      const beforeHash = window.__PXS_VIEWER_DIAGNOSTICS__?.contentHash ?? null;
+      if (present) {
+        present.checked = !present.checked;
+        present.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return {
+        present: present ? present.dataset.slot ?? null : null,
+        absent: absent ? absent.dataset.slot ?? null : null,
+        absentDisabled: absent ? absent.disabled : false,
+        absentTitle: absent ? absent.title : null,
+        beforeHash,
+      };
+    })()`);
+    const slotAfter = await evaluate<SlotAfterProbe>(cdp, `(() => {
+      const inputs = [...document.querySelectorAll('#slot-list input[type="checkbox"]')];
+      const present = inputs.find((input) => input.dataset.slot === ${JSON.stringify(slotsInfo.present)});
+      const report = window.__PXS_VIEWER_DIAGNOSTICS__ ?? null;
+      const toast = document.getElementById('toast');
+      return {
+        checked: present ? present.checked : null,
+        afterHash: report?.contentHash ?? null,
+        toast: toast && !toast.hidden ? toast.textContent : null,
+      };
+    })()`);
+    check(slotsInfo.present !== null, 'one present slot checkbox must be enabled');
+    check(slotAfter.checked === false, 'present slot checkbox must toggle off');
+    check(
+      slotAfter.afterHash !== null && slotAfter.afterHash !== slotsInfo.beforeHash,
+      'slot toggle must republish diagnostics',
+    );
+    check(slotsInfo.absent !== null && slotsInfo.absentDisabled, 'one absent slot checkbox must be disabled');
+    check(
+      slotsInfo.absentTitle === SLOT_ABSENT_TITLE,
+      `absent slot title must be "${SLOT_ABSENT_TITLE}", got ${String(slotsInfo.absentTitle)}`,
+    );
+    await captureScreenshot(cdp, outDir, 'ui-slots.png', captured);
+
+    // 8. Invalid JSON drop shows the character toast and preserves state.
+    const beforeInvalid = await readState();
+    await dropFilesInPage(cdp, [{
+      name: 'broken.json',
+      text: '{"schemaVersion":"pxs-gen/2.0","id":',
+    }]);
+    const invalidState = await waitState(
+      (candidate) => candidate.toast === CHARACTER_ERROR_MESSAGE,
+      'invalid drop toast',
+    );
+    check(invalidState.bundleId === beforeInvalid.bundleId, 'invalid drop must preserve the loaded bundle');
+    check(
+      invalidState.report?.contentHash === beforeInvalid.report?.contentHash,
+      'invalid drop must preserve the compiled character',
+    );
+    await captureScreenshot(cdp, outDir, 'ui-toast-invalid.png', captured);
+
+    // 9. Load a character plus wave.json through the file inputs.
+    const starter = JSON.parse(readFileSync(CHARACTER_FIXTURE, 'utf8')) as { id?: unknown };
+    const characterId = typeof starter.id === 'string' ? starter.id : 'starter-humanoid';
+    await setInputFiles(cdp, '#file-input', [CHARACTER_FIXTURE]);
+    const loadedCharacter = await waitState(
+      (candidate) => candidate.report !== null
+        && candidate.report.bundleId === characterId
+        && candidate.bundleId === characterId
+        && candidate.report.source === 'file'
+        && candidate.status === 'Loaded',
+      `load character ${characterId}`,
+    );
+    check(
+      (loadedCharacter.report?.extensions ?? []).length === 0,
+      'freshly loaded character must have no extensions',
+    );
+    await setInputFiles(cdp, '#extension-input', [WAVE_FIXTURE]);
+    const withExtension = await waitState(
+      (candidate) => candidate.report !== null
+        && candidate.report.bundleId === characterId
+        && candidate.bundleId === characterId
+        && candidate.status === 'Loaded'
+        && (candidate.report.extensions ?? []).includes('wave')
+        && (candidate.extensionIds ?? '').includes('wave'),
+      'attach wave.json extension',
+    );
+    check(
+      withExtension.report?.actionCount === 29,
+      `character with wave extension must expose 29 actions, got ${withExtension.report?.actionCount}`,
+    );
+    check(
+      withExtension.report?.perAction?.wave?.frameCount === 4,
+      'wave extension must expose 4 frames',
+    );
+    const waveDom = await evaluate<{ button: boolean; count: number }>(cdp, `(() => ({
+      button: document.querySelector('[data-action-id="wave"]') !== null,
+      count: window.__PXS_VIEWER_DIAGNOSTICS__?.actionCount ?? 0,
+    }))()`);
+    check(waveDom.button && waveDom.count === 29, 'wave action button and count must be rendered');
+
+    // 10. Drop bad-ext.json: extension toast, current character unchanged.
+    const beforeBad = await readState();
+    await dropFilesInPage(cdp, [{ name: 'bad-ext.json', text: readFileSync(BAD_EXT_FIXTURE, 'utf8') }]);
+    const badState = await waitState(
+      (candidate) => candidate.toast === EXTENSION_ERROR_MESSAGE,
+      'bad extension toast',
+    );
+    check(badState.bundleId === beforeBad.bundleId, 'bad extension must not change the loaded bundle');
+    check(
+      badState.extensionIds === beforeBad.extensionIds,
+      'bad extension must not change listed extension ids',
+    );
+    check(
+      (badState.report?.extensions ?? []).join(',') === (beforeBad.report?.extensions ?? []).join(','),
+      'bad extension must not change diagnostics extensions',
+    );
+    const waveStill = await evaluate<boolean>(cdp, "document.querySelector('[data-action-id=\"wave\"]') !== null");
+    check(waveStill, 'wave action must remain after a rejected extension drop');
+
+    // 11. Action frame strips at 8x for idle, walk and attack_sword_1.
+    await setSelectValue(cdp, 'compare-select', 'off');
+    await setSelectValue(cdp, 'facing-select', 'e');
+    await setSelectValue(cdp, 'zoom-select', '8');
+    stage = await readStage(cdp);
+    check(stage.width === 512 && stage.height === 512, `action frame stage must be 512x512, got ${stage.width}x${stage.height}`);
+    for (const actionId of ACTION_FRAME_IDS) {
+      const probe = await evaluate<ActionFrameProbe>(cdp, `(() => {
+        const actionId = ${JSON.stringify(actionId)};
+        const report = window.__PXS_VIEWER_DIAGNOSTICS__;
+        const frameCount = report?.perAction?.[actionId]?.frameCount ?? 0;
+        const button = document.querySelector('[data-action-id="' + actionId + '"]');
+        const canvas = document.querySelector('canvas.deck-stage');
+        if (!button || !canvas) throw new Error('missing action button or stage canvas for ' + actionId);
+        const play = document.getElementById('deck-play');
+        if (play && play.getAttribute('aria-pressed') === 'true') play.click();
+        button.click();
+        const restart = document.getElementById('deck-restart');
+        if (restart) restart.click();
+        if (canvas.width !== 512 || canvas.height !== 512) {
+          throw new Error('stage must be 512x512 at 8x, got ' + canvas.width + 'x' + canvas.height);
+        }
+        const tile = 512;
+        const strip = document.createElement('canvas');
+        strip.width = tile * frameCount;
+        strip.height = tile;
+        const stripContext = strip.getContext('2d');
+        if (!stripContext) throw new Error('missing 2d context');
+        stripContext.imageSmoothingEnabled = false;
+        const step = document.getElementById('deck-step');
+        for (let index = 0; index < frameCount; index += 1) {
+          stripContext.drawImage(canvas, 0, 0, canvas.width, canvas.height, index * tile, 0, tile, tile);
+          if (index < frameCount - 1 && step) step.click();
+        }
+        return { frameCount, width: strip.width, height: strip.height, dataUrl: strip.toDataURL('image/png') };
+      })()`);
+      check(probe.frameCount > 0, `action ${actionId} must have at least one frame`);
+      const prefix = 'data:image/png;base64,';
+      check(probe.dataUrl.startsWith(prefix), `action ${actionId} strip must be a PNG data URL`);
+      if (probe.frameCount > 0 && probe.dataUrl.startsWith(prefix)) {
+        const name = `action-frames-${actionId}.png`;
+        writeFileSync(join(outDir, name), Buffer.from(probe.dataUrl.slice(prefix.length), 'base64'));
+        captured.push(name);
+      }
+    }
+  } catch (error) {
+    scenarioFailures.push(error instanceof Error ? error.message : String(error));
+  }
+
+  try {
+    snapshot = await evaluate<DiagnosticsSnapshot>(cdp, `(() => {
+      const win = window.__PXS_VIEWER_DIAGNOSTICS__ ?? null;
+      const script = document.getElementById('pxs-viewer-diagnostics');
+      return {
+        window: win,
+        script: script ? script.textContent : null,
+        scrollHeight: document.documentElement.scrollHeight,
+      };
+    })()`);
+  } catch (error) {
+    scenarioFailures.push(`diagnostics snapshot failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  let equal = false;
+  if (snapshot.window !== null && typeof snapshot.script === 'string') {
+    try {
+      equal = canonicalStringify(snapshot.window) === snapshot.script;
+    } catch {
+      equal = false;
+    }
+  }
+  const consoleNetwork: ConsoleNetworkReport = { consoleErrors, pageErrors, httpErrors };
+  const diagnostics: ViewerDiagnosticsReport = {
+    window: snapshot.window,
+    script: snapshot.script,
+    equal,
+  };
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, 'console-network.json'), `${JSON.stringify(consoleNetwork, null, 2)}\n`);
+  writeFileSync(join(outDir, 'viewer-diagnostics.json'), `${JSON.stringify(diagnostics, null, 2)}\n`);
+
+  const gate = evaluateGates({
+    consoleNetwork,
+    diagnostics,
+    scrollHeight: snapshot.scrollHeight,
+    captured,
+    expected: expectedScreenshots(showcaseIds),
+    scenarioFailures,
+  });
+  process.stdout.write(`${JSON.stringify({
+    ok: gate.ok,
+    failures: gate.failures,
+    scrollHeight: snapshot.scrollHeight,
+    captured,
+  }, null, 2)}\n`);
+  return gate.ok ? 0 : 1;
+}
+
+export async function runQaViewer(argv: readonly string[]): Promise<number> {
+  let options: QaViewerOptions;
+  try {
+    options = parseQaViewerArgs(argv);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      process.stderr.write(`qa-viewer: ${error.message}\n`);
+      return 2;
+    }
+    throw error;
+  }
+  if (options.chrome !== null && !existsSync(options.chrome)) {
+    process.stderr.write(`qa-viewer: chrome binary not found: ${options.chrome}\n`);
+    return 2;
+  }
+  mkdirSync(options.out, { recursive: true });
+  const previousChrome = process.env.PXS_CHROME_PATH;
+  if (options.chrome !== null) process.env.PXS_CHROME_PATH = options.chrome;
+  let exitCode = 1;
+  try {
+    await withMeasurementSession({
+      distDir: options.dist,
+      createServer: (serverOptions) => createViewerServer({ ...serverOptions, port: options.port }),
+    }, async ({ server, cdp }) => {
+      exitCode = await runScenarios(cdp, server.url, options);
+    });
+  } catch (error) {
+    process.stderr.write(`qa-viewer: ${error instanceof Error ? error.message : String(error)}\n`);
+    exitCode = 1;
+  } finally {
+    if (options.chrome !== null) {
+      if (previousChrome === undefined) delete process.env.PXS_CHROME_PATH;
+      else process.env.PXS_CHROME_PATH = previousChrome;
+    }
+  }
+  return exitCode;
+}
+
+const invokedPath = process.argv[1] ? resolve(process.argv[1]) : '';
+if (invokedPath !== '' && import.meta.url === pathToFileURL(invokedPath).href) {
+  process.exitCode = await runQaViewer(process.argv.slice(2));
+}

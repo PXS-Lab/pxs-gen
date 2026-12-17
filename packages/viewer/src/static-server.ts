@@ -28,7 +28,7 @@ export interface ViewerSecurityContext {
 }
 
 export type ViewerRequestGate =
-  | { ok: true; route: 'static' }
+  | { ok: true; route: 'static' | 'favicon' }
   | { ok: false; status: 403 | 404 | 405; code: 'VIEWER_HOST' | 'VIEWER_ORIGIN' | 'VIEWER_NOT_FOUND' | 'VIEWER_METHOD' };
 
 const VENDOR_SUBPATHS: Record<string, true> = {
@@ -61,6 +61,7 @@ function isSafePathname(pathname: string): boolean {
 
 function isKnownPath(pathname: string): boolean {
   return pathname === '/'
+    || pathname === '/favicon.ico'
     || pathname.startsWith('/assets/')
     || /^\/vendor\/(?:protocol|pixel|runtime|render-canvas2d)\//.test(pathname);
 }
@@ -86,7 +87,7 @@ export function isAllowedRequest(request: ViewerRequest, context: ViewerSecurity
     return { ok: false, status: 405, code: 'VIEWER_METHOD' };
   }
 
-  return { ok: true, route: 'static' };
+  return { ok: true, route: pathname === '/favicon.ico' ? 'favicon' : 'static' };
 }
 
 interface StaticLayout {
@@ -177,6 +178,11 @@ function resolveLayout(distDir: string): StaticLayout {
 }
 
 async function serveStatic(response: ServerResponse, pathname: string, head: boolean, layout: StaticLayout): Promise<void> {
+  if (pathname === '/favicon.ico') {
+    response.writeHead(204, { 'Cache-Control': 'no-store' });
+    response.end();
+    return;
+  }
   let file: string | null;
   if (pathname === '/') file = layout.indexFile;
   else if (pathname.startsWith('/assets/')) file = safeFile(layout.assetsDir, pathname.slice('/assets/'.length));

@@ -132,6 +132,8 @@ export function mountViewerApp(root, input, options = {}) {
   const canvas = document.createElement('canvas');
   canvas.className = 'deck-stage';
   const context = canvas.getContext('2d');
+  const stageCanvas = document.createElement('canvas');
+  const stageContext = stageCanvas.getContext('2d');
 
   const overlay = element('div', 'stage-overlay');
   overlay.setAttribute('aria-hidden', 'true');
@@ -231,8 +233,10 @@ export function mountViewerApp(root, input, options = {}) {
       ? { width: STAGE_SIZE, height: STAGE_SIZE }
       : comparisonCanvasSize(mode);
     const zoom = deck?.state.zoom ?? DEFAULT_ZOOM;
-    canvas.width = size.width;
-    canvas.height = size.height;
+    if (stageCanvas.width !== size.width) stageCanvas.width = size.width;
+    if (stageCanvas.height !== size.height) stageCanvas.height = size.height;
+    if (canvas.width !== size.width * zoom) canvas.width = size.width * zoom;
+    if (canvas.height !== size.height * zoom) canvas.height = size.height * zoom;
     canvas.style.width = `${size.width * zoom}px`;
     canvas.style.height = `${size.height * zoom}px`;
     stageFrame.style.width = `${size.width * zoom}px`;
@@ -294,18 +298,21 @@ export function mountViewerApp(root, input, options = {}) {
   }
 
   function drawCurrentFrame() {
-    if (!deck || !context) return;
+    if (!deck || !context || !stageContext) return;
     const mode = compareSelect.value;
     const frame = deck.currentFrame;
     const baseFrame = mode !== 'off' && whitebox && frame
       ? whitebox.frames[deck.state.selectedActionId]?.frames[deck.state.frameIndex] ?? null
       : null;
     if (mode !== 'off' && baseFrame) {
-      if (!deck.enabled) deck.draw(context);
-      drawComparison(context, { mode, currentFrame: frame, baseFrame });
+      if (!deck.enabled) deck.draw(stageContext);
+      drawComparison(stageContext, { mode, currentFrame: frame, baseFrame });
     } else {
-      deck.draw(context);
+      deck.draw(stageContext);
     }
+    context.imageSmoothingEnabled = false;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(stageCanvas, 0, 0, canvas.width, canvas.height);
     renderOverlays();
   }
 
