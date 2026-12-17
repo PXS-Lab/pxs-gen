@@ -1,570 +1,804 @@
-import { resolveClipId } from 'pxs-gen/protocol';
-import { LiveCharacterBank, compilePixelCharacter, projectPoint, socketPosition } from 'pxs-gen/pixel';
-import { CharacterController, drawFrame } from 'pxs-gen/render-canvas2d';
-import { Runtime } from 'pxs-gen/runtime';
+import {
+  BODY_SLOTS,
+  EQUIPMENT_SLOTS,
+  V2ValidationError,
+  validateV2Bundle,
+} from '@pxs-gen/protocol';
+import {
+  COMPARE_MODES,
+  buildWhiteboxCharacter,
+  comparisonCanvasSize,
+  comparisonOverflowOutlines,
+  drawComparison,
+} from './compare.js';
+import { DECK_SPEEDS, createDeck } from './deck.js';
+import {
+  buildDiagnosticsModel,
+  buildGuideGeometry,
+  buildGuideModel,
+  buildOverflowModel,
+} from './guides.js';
+import { loadViewerExtensions, loadViewerFiles, loadViewerZip } from './loaders.js';
+import { buildQaReport, runAutoCycle } from './qa.js';
+import { setSlotEnabled } from './slots.js';
 
-import { createSandboxDriver, layoutTree } from './sandbox.js';
-import { createRevisionStore } from './store.js';
-
-const TOKEN_KEY = 'pxs-gen.viewer.token';
-const FIXED_DT_MS = 16;
+const STAGE_SIZE = 64;
 const STAGE_SCALE = 4;
-const byId = (id) => document.getElementById(id);
-const canvas = byId('stage');
-const context = canvas.getContext('2d');
-const playButton = byId('play');
-const stepButton = byId('step');
-const speedSelect = byId('speed');
-const facingSelect = byId('facing');
-const hideEquipmentInput = byId('hide-equipment');
-const overlaysInput = byId('overlays');
-const stageStatus = byId('stage-status');
-const inspectRows = byId('inspect-rows');
-const tryOnControls = byId('try-on');
-const specBundle = byId('spec-bundle');
-const specTree = byId('spec-tree');
-const specSample = byId('spec-sample');
-const specDiagnostics = byId('spec-diagnostics');
-const btTree = byId('bt-tree');
-const btTrace = byId('bt-trace');
-const btRunner = byId('bt-runner');
-const persistentRows = byId('blackboard-persistent');
-const episodeRows = byId('blackboard-episode');
-const sensorFields = byId('sensor-fields');
-const pulseTicks = byId('pulse-ticks');
-const pulseHit = byId('pulse-hit');
-const pulseClick = byId('pulse-click');
-const sandboxStatus = byId('sandbox-status');
-const errorBox = byId('error');
-const revisionOutput = byId('revision');
-const controlIds = ['play', 'step', 'speed', 'facing', 'hide-equipment', 'overlays'];
-for (const id of controlIds) byId(id).disabled = true;
+const COMPARE_LABELS = { off: 'Off', 'onion-skin': 'Onion-skin', 'side-by-side': 'Side-by-side' };
 
-const token = sessionStorage.getItem(TOKEN_KEY);
-const lifetime = new AbortController();
-let sourceBundle = null;
-let sourceTree = null;
-let effectiveBundle = null;
-let stateProjection = null;
-let diagnostics = [];
-let admittedFacings = [];
-let currentFacing = null;
-let firstActionId = null;
-let runtime = null;
-let driver = null;
-let bank = null;
-let controller = null;
-let treeRows = [];
-let tryOn = {};
-let playing = false;
-let speed = 1;
-let hideEquipment = false;
-let showOverlays = false;
-let pendingSteps = 0;
-let treePendingMs = 0;
-let simulationTick = 0;
-let lastSpecTick = -1;
-let loadedRevision = 0;
-let reloadQueue = Promise.resolve();
-
-function showError(error) {
-  if (lifetime.signal.aborted) return;
-  errorBox.hidden = false;
-  errorBox.textContent = error instanceof Error ? error.message : String(error);
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
 }
 
-async function api(path) {
-  if (!token) throw new Error('Open the tokenized preview URL printed by pxs-gen preview.');
-  const response = await fetch(path, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: 'no-store',
-    signal: lifetime.signal,
-  });
-  if (!response.ok) throw new Error(`${path} failed with HTTP ${response.status}.`);
-  return response.json();
+function checkboxControl(labelText, slot) {
+  const label = element('label', 'check');
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = true;
+  input.disabled = true;
+  if (slot !== undefined) input.dataset.slot = slot;
+  label.append(input, document.createTextNode(labelText));
+  return { label, input };
 }
 
-function setControlsEnabled(enabled) {
-  for (const id of controlIds) byId(id).disabled = !enabled;
+function createTable(headers) {
+  const wrap = element('div', 'table-scroll');
+  const table = document.createElement('table');
+  const head = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  for (const header of headers) headRow.append(element('th', undefined, header));
+  head.append(headRow);
+  const body = document.createElement('tbody');
+  table.append(head, body);
+  wrap.append(table);
+  return { wrap, body };
 }
 
-function setPlaying(value) {
-  playing = value;
-  playButton.textContent = playing ? 'Pause' : 'Play';
-  playButton.setAttribute('aria-pressed', String(playing));
-  if (!controller) return;
-  if (playing) controller.start();
-  else controller.stop();
-}
+export function mountViewerApp(root, input, options = {}) {
+  if (!root) throw new Error('A mount root is required');
+  const panel = element('section', 'panel deck-panel');
+  panel.setAttribute('aria-labelledby', 'deck-title');
+  const heading = element('div', 'panel-heading');
+  heading.append(element('h2', undefined, 'Action Deck'), element('p', undefined, '28 presets plus validated extensions.'));
+  heading.firstElementChild.id = 'deck-title';
 
-function stepOnce() {
-  if (!controller) return;
-  setPlaying(false);
-  pendingSteps = 1;
-  controller.frame(0);
-}
-
-const stageRuntime = {
-  advance(deltaMs) {
-    if (driver) {
-      let steps = pendingSteps;
-      pendingSteps = 0;
-      if (steps === 0) {
-        treePendingMs += deltaMs * speed;
-        steps = Math.min(8, Math.floor(treePendingMs / FIXED_DT_MS));
-        treePendingMs -= steps * FIXED_DT_MS;
-      }
-      let output = null;
-      for (let index = 0; index < steps; index += 1) {
-        simulationTick += 1;
-        output = driver.tick();
-      }
-      if (output) renderSandbox(output);
-      return;
-    }
-    const manualSteps = pendingSteps;
-    pendingSteps = 0;
-    if (manualSteps > 0) {
-      for (let index = 0; index < manualSteps; index += 1) runtime.advance(FIXED_DT_MS);
-      simulationTick += manualSteps;
-      return;
-    }
-    simulationTick += runtime.advance(deltaMs * speed).ticks;
-  },
-  sample() {
-    return runtime.sample();
-  },
-  get facing() {
-    return runtime.facing;
-  },
-};
-
-function updateSample(sample) {
-  stageStatus.textContent = `${playing ? 'Playing' : 'Paused'} at tick ${simulationTick}`;
-  if (simulationTick === lastSpecTick) return;
-  lastSpecTick = simulationTick;
-  specSample.textContent = JSON.stringify(sample, null, 2);
-}
-
-function onFrame(sample, frame) {
-  if (!context) return;
-  const facing = runtime.facing ?? currentFacing;
-  let displayFrame = frame;
-  if (!displayFrame && !sample && firstActionId && bank) {
-    displayFrame = bank.getFrame(firstActionId, 0, { facing, hideEquipment });
+  const controls = element('div', 'controls deck-controls');
+  const playButton = element('button', undefined, 'Play');
+  playButton.type = 'button';
+  playButton.setAttribute('aria-pressed', 'false');
+  const stepButton = element('button', undefined, 'Step');
+  stepButton.type = 'button';
+  const restartButton = element('button', undefined, 'Restart');
+  restartButton.type = 'button';
+  const speedLabel = element('label', undefined, 'Speed');
+  const speedSelect = document.createElement('select');
+  for (const speed of DECK_SPEEDS) {
+    const choice = document.createElement('option');
+    choice.value = String(speed);
+    choice.textContent = `${speed}x`;
+    speedSelect.append(choice);
   }
-  if (!displayFrame) {
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    updateSample(sample);
-    return;
+  speedSelect.value = '1';
+  speedLabel.append(speedSelect);
+  const compareLabel = element('label', undefined, 'Whitebox');
+  const compareSelect = document.createElement('select');
+  for (const [value, label] of [['off', COMPARE_LABELS.off], ...COMPARE_MODES.map((mode) => [mode, COMPARE_LABELS[mode]])]) {
+    const choice = document.createElement('option');
+    choice.value = value;
+    choice.textContent = label;
+    compareSelect.append(choice);
   }
-  if (canvas.width !== displayFrame.width) canvas.width = displayFrame.width;
-  if (canvas.height !== displayFrame.height) canvas.height = displayFrame.height;
-  context.imageSmoothingEnabled = false;
-  canvas.style.width = `${displayFrame.width * STAGE_SCALE}px`;
-  canvas.style.height = `${displayFrame.height * STAGE_SCALE}px`;
-  drawFrame(context, displayFrame);
-  if (showOverlays) drawOverlays(displayFrame, facing);
-  updateSample(sample);
-}
+  compareSelect.value = 'off';
+  compareLabel.append(compareSelect);
+  const cycleButton = element('button', undefined, 'Run auto-cycle');
+  cycleButton.type = 'button';
+  controls.append(playButton, stepButton, restartButton, speedLabel, compareLabel, cycleButton);
 
-function drawOverlays(frame, facing) {
-  const projection = stateProjection ?? sourceBundle.rig.extensions?.['pxs.rig2d']?.defaultProjection;
-  if (!projection) return;
-  const rig = sourceBundle.rig;
-  const motionScale = rig.motionScale ?? 1;
-  const mirrored = rig.extensions?.['pxs.rig2d']?.facingMirrors?.[facing] === true;
-  const mirrorX = (value) => mirrored ? projection.cellWidth - 1 - value : value;
-  const socketPoint = (socketId) => projectPoint(
-    projection,
-    socketPosition(rig, socketId),
-    frame.state.sockets[socketId]?.translate,
-    motionScale,
+  const guideControls = element('div', 'guide-controls');
+  const gridControl = checkboxControl('Grid');
+  const guideControl = checkboxControl('Body guide');
+  const overflowControl = checkboxControl('Overflow');
+  guideControls.append(gridControl.label, guideControl.label, overflowControl.label);
+
+  const slotControls = element('div', 'slot-controls');
+  const slotEntries = [];
+  const addSlotGroup = (title, slots) => {
+    const group = element('div', 'slot-group');
+    group.append(element('h3', undefined, title));
+    for (const slot of slots) {
+      const control = checkboxControl(slot === 'vfx' ? 'VFX' : slot, slot);
+      slotEntries.push({ slot, input: control.input });
+      group.append(control.label);
+    }
+    slotControls.append(group);
+  };
+  addSlotGroup('Body slots', BODY_SLOTS);
+  addSlotGroup('Equipment slots', EQUIPMENT_SLOTS);
+  addSlotGroup('VFX', ['vfx']);
+
+  const layout = element('div', 'deck-layout');
+  const stageWrap = element('div', 'stage-surface deck-stage-wrap');
+  const stageFrame = element('div', 'stage-frame');
+  const canvas = document.createElement('canvas');
+  canvas.className = 'deck-stage';
+  const context = canvas.getContext('2d');
+  stageFrame.append(canvas);
+
+  const guideGeometry = buildGuideGeometry(buildGuideModel());
+  const overlay = element('div', 'stage-overlay');
+  overlay.setAttribute('aria-hidden', 'true');
+  overlay.style.width = `${STAGE_SIZE * STAGE_SCALE}px`;
+  overlay.style.height = `${STAGE_SIZE * STAGE_SCALE}px`;
+  const gridLayer = element('div', 'guide-grid');
+  for (const line of guideGeometry.grid.vertical) {
+    const node = element('span', `guide-line vertical${line.strong ? ' strong' : ''}`);
+    node.style.left = `${line.position * STAGE_SCALE}px`;
+    gridLayer.append(node);
+  }
+  for (const line of guideGeometry.grid.horizontal) {
+    const node = element('span', `guide-line horizontal${line.strong ? ' strong' : ''}`);
+    node.style.top = `${line.position * STAGE_SCALE}px`;
+    gridLayer.append(node);
+  }
+  const bodyGuideLayer = element('div', 'guide-body');
+  bodyGuideLayer.style.left = `${guideGeometry.bodyGuide.x * STAGE_SCALE}px`;
+  bodyGuideLayer.style.top = `${guideGeometry.bodyGuide.y * STAGE_SCALE}px`;
+  bodyGuideLayer.style.width = `${guideGeometry.bodyGuide.width * STAGE_SCALE}px`;
+  bodyGuideLayer.style.height = `${guideGeometry.bodyGuide.height * STAGE_SCALE}px`;
+  const overflowLayer = element('div', 'overflow-outlines');
+  overlay.append(gridLayer, bodyGuideLayer, overflowLayer);
+  stageFrame.append(overlay);
+  const overflowBadge = element('p', 'overflow-badge', '');
+  overflowBadge.hidden = true;
+  stageFrame.append(overflowBadge);
+  stageWrap.append(stageFrame);
+  const actionList = element('div', 'deck-actions');
+  layout.append(stageWrap, actionList);
+
+  const status = element('p', 'deck-status', 'Load a character bundle to enable the deck.');
+  const errorBox = element('p', 'error', '');
+  errorBox.setAttribute('role', 'alert');
+  errorBox.hidden = true;
+  const qaSummary = element('p', 'deck-status', 'QA not run.');
+  const qaList = element('div', 'qa-report');
+
+  const diagnosticsPanel = element('section', 'diagnostics-panel');
+  diagnosticsPanel.append(element('h3', undefined, 'Diagnostics'));
+  const diagnosticsError = element('p', 'diagnostics-error', '');
+  diagnosticsError.setAttribute('role', 'alert');
+  diagnosticsError.hidden = true;
+  const diagnosticsTable = createTable(['Code', 'Action', 'Frame', 'JSON Pointer']);
+  diagnosticsPanel.append(diagnosticsError, diagnosticsTable.wrap);
+  diagnosticsPanel.append(element('h3', undefined, 'Pose coverage'));
+  const poseTable = createTable(['Action', 'Requested', 'Resolved', 'Source', 'Parts']);
+  diagnosticsPanel.append(poseTable.wrap);
+
+  panel.append(
+    heading,
+    controls,
+    guideControls,
+    slotControls,
+    layout,
+    status,
+    errorBox,
+    qaSummary,
+    qaList,
+    diagnosticsPanel,
   );
-  const cross = (point, color) => {
-    const x = Math.round(mirrorX(point.px));
-    const y = Math.round(point.py);
-    context.strokeStyle = color;
-    context.beginPath();
-    context.moveTo(x - 1.5, y + 0.5);
-    context.lineTo(x + 1.5, y + 0.5);
-    context.moveTo(x + 0.5, y - 1.5);
-    context.lineTo(x + 0.5, y + 1.5);
-    context.stroke();
-  };
+  root.append(panel);
 
-  context.save();
-  context.lineWidth = 1;
-  context.strokeStyle = '#ff00ff';
-  context.beginPath();
-  context.moveTo(0, Math.floor(projection.groundY) + 0.5);
-  context.lineTo(canvas.width, Math.floor(projection.groundY) + 0.5);
-  context.stroke();
-  context.strokeStyle = '#00ffff';
-  const centerX = Math.round(mirrorX(Math.floor(projection.cellWidth / 2)));
-  context.beginPath();
-  context.moveTo(centerX + 0.5, 0);
-  context.lineTo(centerX + 0.5, canvas.height);
-  context.stroke();
+  const controlNodes = [
+    playButton,
+    stepButton,
+    restartButton,
+    speedSelect,
+    cycleButton,
+    compareSelect,
+    gridControl.input,
+    guideControl.input,
+    overflowControl.input,
+  ];
+  let deck = null;
+  let whitebox = null;
+  let slotState = null;
+  let report = null;
+  let actionButtons = [];
+  let suppressFrameRender = false;
 
-  for (const socketId of Object.keys(rig.sockets).sort()) cross(socketPoint(socketId), '#ffff00');
-  if (!hideEquipment) {
-    for (const [slot, partId] of Object.entries(effectiveBundle.equipment).sort()) {
-      const slotDef = rig.slots[slot];
-      const part = effectiveBundle.parts[partId];
-      if (!slotDef || !part?.representations?.['pxs-2d']) continue;
-      cross(socketPoint(slotDef.socket), '#ff0000');
+  function setCanvasSize(width, height) {
+    canvas.width = width;
+    canvas.height = height;
+    canvas.style.width = `${width * STAGE_SCALE}px`;
+    canvas.style.height = `${height * STAGE_SCALE}px`;
+    stageFrame.style.width = `${width * STAGE_SCALE}px`;
+    stageFrame.style.height = `${height * STAGE_SCALE}px`;
+  }
+
+  function setDisabled(disabled) {
+    for (const node of controlNodes) node.disabled = disabled;
+    for (const entry of slotEntries) entry.input.disabled = disabled;
+    for (const button of actionButtons) button.disabled = disabled;
+  }
+
+  function showError(error) {
+    errorBox.hidden = false;
+    errorBox.textContent = error instanceof Error ? error.message : String(error);
+  }
+
+  function clearError() {
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+  }
+
+  function syncSlotControls() {
+    for (const entry of slotEntries) {
+      entry.input.checked = !(slotState?.disabled.has(entry.slot) ?? false);
     }
   }
 
-  const action = effectiveBundle.actions[frame.actionId];
-  if (!action) {
-    context.restore();
-    return;
-  }
-  const clip = effectiveBundle.clips[resolveClipId(effectiveBundle, action, facing)];
-  const clipFrames = clip?.facingClips?.[facing] ?? clip?.frames ?? [];
-  let elapsedMs = 0;
-  for (let index = 0; index < frame.state.frameIndex; index += 1) elapsedMs += clipFrames[index]?.durationMs ?? 0;
-  for (const volume of action.volumes ?? []) {
-    if (elapsedMs < volume.startMs || elapsedMs >= volume.endMs) continue;
-    const center = projectPoint(
-      projection,
-      volume.shape.center,
-      volume.socket ? frame.state.sockets[volume.socket]?.translate : undefined,
-      motionScale,
-    );
-    const halfX = volume.shape.type === 'box'
-      ? volume.shape.size[0] * projection.pixelsPerUnit / 2
-      : volume.shape.radius * projection.pixelsPerUnit;
-    const halfY = volume.shape.type === 'box'
-      ? volume.shape.size[1] * projection.pixelsPerUnit / 2
-      : volume.shape.radius * projection.pixelsPerUnit;
-    let x0 = center.px - halfX;
-    let x1 = center.px + halfX;
-    if (mirrored) [x0, x1] = [projection.cellWidth - x1, projection.cellWidth - x0];
-    const y0 = center.py - halfY;
-    const y1 = center.py + halfY;
-    context.strokeStyle = volume.kind === 'hitbox' ? '#ff0000' : volume.kind === 'hurtbox' ? '#0080ff' : '#ff00ff';
-    context.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.max(1, Math.round(x1 - x0)), Math.max(1, Math.round(y1 - y0)));
-  }
-  context.restore();
-}
-
-function renderInspect() {
-  inspectRows.replaceChildren();
-  if (!effectiveBundle) return;
-  const compiled = compilePixelCharacter(effectiveBundle, { facing: currentFacing, hideEquipment });
-  for (const actionId of Object.keys(effectiveBundle.actions).sort()) {
-    const frames = compiled.frames[actionId] ?? [];
-    const frameWidth = Math.max(1, ...frames.map((frame) => frame.width));
-    const frameHeight = Math.max(1, ...frames.map((frame) => frame.height));
-    const row = document.createElement('div');
-    row.className = 'inspect-row';
-    const label = document.createElement('div');
-    label.className = 'inspect-label';
-    const name = document.createElement('span');
-    name.textContent = actionId;
-    const meta = document.createElement('span');
-    meta.textContent = `${frames.length} frames, ${frames.reduce((total, frame) => total + frame.durationMs, 0)} ms`;
-    label.append(name, meta);
-    const scroll = document.createElement('div');
-    scroll.className = 'inspect-scroll';
-    const sheet = document.createElement('canvas');
-    sheet.width = frameWidth * frames.length;
-    sheet.height = frameHeight;
-    const sheetContext = sheet.getContext('2d');
-    if (sheetContext) {
-      sheetContext.imageSmoothingEnabled = false;
-      frames.forEach((frame, index) => drawFrame(sheetContext, frame, {
-        x: index * frameWidth + Math.floor((frameWidth - frame.width) / 2),
-        y: Math.floor((frameHeight - frame.height) / 2),
-      }));
+  function syncControls() {
+    if (!deck) {
+      setDisabled(true);
+      playButton.textContent = 'Play';
+      playButton.setAttribute('aria-pressed', 'false');
+      return;
     }
-    scroll.append(sheet);
-    row.append(label, scroll);
-    inspectRows.append(row);
-  }
-}
-
-function bundleWithTryOn() {
-  const bundle = structuredClone(sourceBundle);
-  for (const [slot, partId] of Object.entries(tryOn)) {
-    if (bundle.parts[partId]?.slot === slot) bundle.equipment[slot] = partId;
-  }
-  return bundle;
-}
-
-function applyTryOn() {
-  effectiveBundle = bundleWithTryOn();
-  bank.setBundle(effectiveBundle);
-  renderInspect();
-  controller.setVariant({ facing: currentFacing, hideEquipment });
-  if (!playing) controller.frame(0);
-}
-
-function renderTryOn() {
-  tryOnControls.replaceChildren();
-  for (const slot of Object.keys(sourceBundle.rig.slots).sort()) {
-    const label = document.createElement('label');
-    label.textContent = slot;
-    const select = document.createElement('select');
-    const parts = Object.values(sourceBundle.parts)
-      .filter((part) => part.slot === slot && part.representations?.['pxs-2d'])
-      .sort((left, right) => left.id.localeCompare(right.id));
-    for (const part of parts) {
-      const option = document.createElement('option');
-      option.value = part.id;
-      option.textContent = part.name ? `${part.id} — ${part.name}` : part.id;
-      select.append(option);
+    const interactive = deck.enabled;
+    setDisabled(!interactive);
+    playButton.textContent = deck.state.playing ? 'Pause' : 'Play';
+    playButton.setAttribute('aria-pressed', String(deck.state.playing));
+    speedSelect.value = String(deck.state.speed);
+    status.textContent = interactive
+      ? `${deck.state.selectedActionId} · frame ${deck.state.frameIndex + 1}/${deck.frameCount} · ${deck.state.speed}x`
+      : 'Waiting for the first drawn frame.';
+    for (const button of actionButtons) {
+      button.setAttribute('aria-pressed', String(button.dataset.actionId === deck.state.selectedActionId));
     }
-    select.value = effectiveBundle.equipment[slot] ?? '';
-    select.disabled = parts.length === 0;
-    select.addEventListener('change', () => {
-      tryOn[slot] = select.value;
-      try {
-        applyTryOn();
-      } catch (error) {
-        showError(error);
-      }
+  }
+
+  function renderOverlays() {
+    gridLayer.hidden = !gridControl.input.checked;
+    bodyGuideLayer.hidden = !guideControl.input.checked;
+    overflowLayer.hidden = !overflowControl.input.checked;
+    overflowLayer.replaceChildren();
+    if (!deck || !overflowControl.input.checked) {
+      overflowBadge.hidden = true;
+      return;
+    }
+    const model = buildOverflowModel(deck.character, {
+      actionId: deck.state.selectedActionId,
+      frameIndex: deck.state.frameIndex,
     });
-    label.append(select);
-    tryOnControls.append(label);
-  }
-}
-
-function renderFacingOptions() {
-  facingSelect.replaceChildren();
-  for (const facing of admittedFacings) {
-    const option = document.createElement('option');
-    option.value = facing;
-    option.textContent = facing;
-    facingSelect.append(option);
-  }
-  facingSelect.value = currentFacing;
-}
-
-function renderSpec() {
-  specBundle.textContent = JSON.stringify(sourceBundle, null, 2);
-  specTree.textContent = JSON.stringify(sourceTree, null, 2) ?? 'null';
-  specDiagnostics.textContent = JSON.stringify(diagnostics, null, 2);
-}
-
-function renderTree() {
-  btTree.replaceChildren();
-  treeRows = [];
-  if (!sourceTree) return;
-  for (const node of layoutTree(sourceTree)) {
-    const item = document.createElement('li');
-    item.dataset.nodeId = node.id;
-    item.style.paddingLeft = `${0.45 + node.depth * 0.9}rem`;
-    item.textContent = `${node.id} (${node.type})`;
-    btTree.append(item);
-    treeRows.push(item);
-  }
-}
-
-function sensorKeys(node, keys = new Set()) {
-  if (node.type === 'check' && (node.params?.from === undefined || node.params.from === 'sensor') && typeof node.params?.key === 'string') {
-    keys.add(node.params.key);
-  }
-  for (const child of node.children ?? []) sensorKeys(child, keys);
-  if (node.child) sensorKeys(node.child, keys);
-  return keys;
-}
-
-function renderSensors() {
-  sensorFields.replaceChildren();
-  const keys = sourceTree ? [...sensorKeys(sourceTree.root)].sort() : [];
-  for (const key of new Set([...keys, 'hit', 'click'])) {
-    const label = document.createElement('label');
-    label.textContent = key;
-    const input = document.createElement('input');
-    input.type = 'number';
-    input.step = 'any';
-    input.value = '0';
-    input.disabled = !driver;
-    input.addEventListener('input', () => driver?.setSensor(key, Number(input.value)));
-    label.append(input);
-    sensorFields.append(label);
-  }
-  pulseTicks.disabled = !driver;
-  pulseHit.disabled = !driver;
-  pulseClick.disabled = !driver;
-}
-
-function renderBlackboard(tbody, values) {
-  tbody.replaceChildren();
-  const entries = Object.entries(values).sort(([left], [right]) => left.localeCompare(right));
-  if (entries.length === 0) {
-    const row = document.createElement('tr');
-    const cell = document.createElement('td');
-    cell.colSpan = 2;
-    cell.textContent = 'empty';
-    row.append(cell);
-    tbody.append(row);
-    return;
-  }
-  for (const [key, value] of entries) {
-    const row = document.createElement('tr');
-    const keyCell = document.createElement('td');
-    keyCell.textContent = key;
-    const valueCell = document.createElement('td');
-    valueCell.textContent = JSON.stringify(value);
-    row.append(keyCell, valueCell);
-    tbody.append(row);
-  }
-}
-
-function renderSandbox(output) {
-  const active = new Set(output?.activeNodeIds ?? []);
-  for (const row of treeRows) row.classList.toggle('active', active.has(row.dataset.nodeId));
-  renderBlackboard(persistentRows, output?.blackboard.persistent ?? {});
-  renderBlackboard(episodeRows, output?.blackboard.episode ?? {});
-  btTrace.replaceChildren();
-  btRunner.textContent = 'Not ticked yet.';
-  if (!sourceTree) {
-    sandboxStatus.textContent = 'No behavior tree loaded.';
-    return;
-  }
-  if (!output) return;
-  sandboxStatus.textContent = `${sourceTree.id}: ${output.status} at tick ${output.runner.tick}`;
-  btRunner.textContent = JSON.stringify(output.runner, null, 2);
-  for (const record of output.lastTrace) {
-    const row = document.createElement('tr');
-    const values = [
-      record.seq,
-      record.tick,
-      record.kind,
-      record.nodeId ?? record.intentId ?? record.event ?? '',
-      record.status ?? record.reason ?? record.type ?? '',
-    ];
-    for (const value of values) {
-      const cell = document.createElement('td');
-      cell.textContent = String(value);
-      row.append(cell);
+    if (!model.overflow) {
+      overflowBadge.hidden = true;
+      return;
     }
-    btTrace.append(row);
+    for (const rect of comparisonOverflowOutlines(compareSelect.value, model.outline)) {
+      const node = element('span', 'overflow-outline');
+      node.style.left = `${rect.x * STAGE_SCALE}px`;
+      node.style.top = `${rect.y * STAGE_SCALE}px`;
+      node.style.width = `${rect.width * STAGE_SCALE}px`;
+      node.style.height = `${rect.height * STAGE_SCALE}px`;
+      overflowLayer.append(node);
+    }
+    overflowBadge.textContent = model.badge ? model.badge.text : '';
+    overflowBadge.hidden = !model.badge;
   }
-}
 
-async function loadState() {
-  const next = await api('/api/state');
-  controller?.stop();
-  sourceBundle = next.bundle;
-  sourceTree = next.tree;
-  stateProjection = next.projection;
-  diagnostics = next.diagnostics;
-  admittedFacings = next.admittedFacings;
-  const canonicalFacing = sourceBundle.rig.facing.canonicalDirection;
-  if (!admittedFacings.includes(currentFacing)) {
-    currentFacing = admittedFacings.includes(canonicalFacing) ? canonicalFacing : admittedFacings[0] ?? canonicalFacing;
+  function renderDiagnostics() {
+    diagnosticsTable.body.replaceChildren();
+    poseTable.body.replaceChildren();
+    if (!deck) {
+      diagnosticsError.hidden = true;
+      diagnosticsError.textContent = '';
+      return;
+    }
+    const model = buildDiagnosticsModel(deck.character);
+    const current = buildDiagnosticsModel(deck.character, {
+      actionId: deck.state.selectedActionId,
+      frameIndex: deck.state.frameIndex,
+    });
+    diagnosticsError.hidden = !current.errorBanner;
+    diagnosticsError.textContent = current.errorBanner ? current.errorBanner.text : '';
+    if (model.rows.length === 0) {
+      const row = document.createElement('tr');
+      const cell = element('td', undefined, 'No diagnostics.');
+      cell.colSpan = 4;
+      row.append(cell);
+      diagnosticsTable.body.append(row);
+    } else {
+      for (const entry of model.rows) {
+        const row = document.createElement('tr');
+        row.append(
+          element('td', undefined, entry.code),
+          element('td', undefined, entry.actionId),
+          element('td', undefined, String(entry.frameIndex)),
+          element('td', undefined, entry.path),
+        );
+        diagnosticsTable.body.append(row);
+      }
+    }
+    for (const entry of model.poseCoverage) {
+      if (entry.coverage.length === 0) {
+        const row = document.createElement('tr');
+        row.append(
+          element('td', undefined, entry.actionId),
+          element('td', undefined, '—'),
+          element('td', undefined, '—'),
+          element('td', undefined, '—'),
+          element('td', undefined, ''),
+        );
+        poseTable.body.append(row);
+        continue;
+      }
+      for (const coverage of entry.coverage) {
+        const row = document.createElement('tr');
+        row.append(
+          element('td', undefined, entry.actionId),
+          element('td', undefined, coverage.requested),
+          element('td', undefined, coverage.resolved),
+          element('td', undefined, coverage.source),
+          element('td', undefined, coverage.partIds.join(', ')),
+        );
+        poseTable.body.append(row);
+      }
+    }
   }
-  for (const [slot, partId] of Object.entries(tryOn)) {
-    if (sourceBundle.parts[partId]?.slot !== slot) delete tryOn[slot];
+
+  function drawCurrentFrame() {
+    if (!deck || !context) return;
+    const mode = compareSelect.value;
+    const frame = deck.currentFrame;
+    const baseFrame = mode !== 'off' && whitebox && frame
+      ? whitebox.frames[deck.state.selectedActionId]?.frames[deck.state.frameIndex] ?? null
+      : null;
+    if (mode !== 'off' && baseFrame) {
+      if (!deck.enabled) deck.draw(context);
+      drawComparison(context, { mode, currentFrame: frame, baseFrame });
+    } else {
+      deck.draw(context);
+    }
+    renderOverlays();
+    renderDiagnostics();
   }
-  effectiveBundle = bundleWithTryOn();
-  firstActionId = Object.keys(sourceBundle.actions).sort()[0] ?? null;
-  runtime = new Runtime({
-    bundle: sourceBundle,
-    seed: 0,
-    fixedDtMs: FIXED_DT_MS,
-    defaultActionId: sourceTree ? undefined : firstActionId ?? undefined,
+
+  function renderQa() {
+    qaList.replaceChildren();
+    if (!report) return;
+    qaSummary.textContent = `QA ${report.ok ? 'clean' : 'failed'} · checked ${report.checkedFrames} frames`;
+    for (const row of report.actions) {
+      const item = element('div', `qa-row${row.broken ? ' broken' : ''}`);
+      const title = `${row.id} · ${row.checkedFrames}/${row.frameCount} checked${row.broken ? ' · broken' : ''}`;
+      item.append(element('strong', undefined, title));
+      if (row.diagnostics.length > 0) {
+        const detail = row.diagnostics
+          .map((entry) => `${entry.severity} ${entry.code} frame ${entry.frameIndex} ${entry.path}`)
+          .join('\n');
+        item.append(element('pre', undefined, detail));
+      }
+      qaList.append(item);
+    }
+  }
+
+  function renderActions() {
+    actionList.replaceChildren();
+    actionButtons = [];
+    if (!deck) return;
+    const sections = [
+      ['Presets', deck.state.presetIds],
+      ['Extensions', deck.state.extensionIds],
+    ];
+    for (const [label, ids] of sections) {
+      actionList.append(element('h3', undefined, label));
+      for (const actionId of ids) {
+        const button = element('button', 'deck-action', actionId);
+        button.type = 'button';
+        button.dataset.actionId = actionId;
+        button.disabled = true;
+        button.addEventListener('click', () => {
+          try {
+            clearError();
+            deck.selectAction(actionId);
+            syncControls();
+          } catch (error) {
+            showError(error);
+          }
+        });
+        actionList.append(button);
+        actionButtons.push(button);
+      }
+    }
+  }
+
+  function deckOptions() {
+    return {
+      ...options,
+      onFrame: () => {
+        if (!deck || suppressFrameRender) return;
+        drawCurrentFrame();
+        syncControls();
+      },
+    };
+  }
+
+  function load(nextInput) {
+    const bundle = nextInput?.bundle ?? nextInput;
+    let nextDeck;
+    let nextWhitebox;
+    let nextSlotState;
+    try {
+      nextDeck = createDeck(bundle, deckOptions());
+      nextWhitebox = buildWhiteboxCharacter(bundle);
+      nextSlotState = { source: bundle, derived: bundle, disabled: new Set() };
+    } catch (error) {
+      showError(error);
+      throw error;
+    }
+    deck?.pause();
+    deck = nextDeck;
+    whitebox = nextWhitebox;
+    slotState = nextSlotState;
+    report = buildQaReport(deck.character);
+    compareSelect.value = 'off';
+    setCanvasSize(STAGE_SIZE, STAGE_SIZE);
+    clearError();
+    renderActions();
+    renderQa();
+    syncSlotControls();
+    options.onPhase?.('compiled');
+    drawCurrentFrame();
+    options.onPhase?.('drawn');
+    syncControls();
+    options.onPhase?.('enabled');
+    return deck;
+  }
+
+  function applySlotToggle(slot, enabled) {
+    if (!slotState) return;
+    let nextState;
+    let nextDeck;
+    let nextWhitebox;
+    try {
+      nextState = setSlotEnabled(slotState, slot, enabled);
+      nextDeck = createDeck(nextState.derived, deckOptions());
+      nextWhitebox = buildWhiteboxCharacter(nextState.derived);
+    } catch (error) {
+      syncSlotControls();
+      showError(error);
+      return;
+    }
+    const previousAction = deck?.state.selectedActionId;
+    deck?.pause();
+    slotState = nextState;
+    deck = nextDeck;
+    whitebox = nextWhitebox;
+    report = buildQaReport(deck.character);
+    suppressFrameRender = true;
+    try {
+      if (previousAction && deck.actionIds.includes(previousAction)) {
+        deck.selectAction(previousAction);
+      }
+      clearError();
+    } catch (error) {
+      showError(error);
+    } finally {
+      suppressFrameRender = false;
+    }
+    renderQa();
+    drawCurrentFrame();
+    syncSlotControls();
+    syncControls();
+  }
+
+  playButton.addEventListener('click', () => {
+    if (!deck) return;
+    try {
+      clearError();
+      if (deck.state.playing) deck.pause();
+      else deck.play();
+      syncControls();
+    } catch (error) {
+      showError(error);
+    }
   });
-  driver = sourceTree ? createSandboxDriver({ runtime, tree: sourceTree, seed: 0, fixedDtMs: FIXED_DT_MS }) : null;
-  bank ??= new LiveCharacterBank(sourceBundle, { maxEntries: 8 });
-  bank.setBundle(effectiveBundle);
-  treePendingMs = 0;
-  pendingSteps = 0;
-  simulationTick = 0;
-  lastSpecTick = -1;
-  renderFacingOptions();
-  renderTryOn();
-  renderInspect();
-  renderSpec();
-  renderTree();
-  renderSensors();
-  renderSandbox(null);
-  if (!controller) controller = new CharacterController({ runtime: stageRuntime, bank, onFrame });
-  controller.setVariant({ facing: currentFacing, hideEquipment });
-  runtime.request({ kind: 'facing', direction: currentFacing });
-  controller.frame(0);
-  loadedRevision = next.revision;
-  revisionOutput.textContent = String(next.revision);
-  setControlsEnabled(true);
-  if (playing) controller.start();
-  return next;
-}
+  stepButton.addEventListener('click', () => {
+    if (!deck) return;
+    try {
+      clearError();
+      deck.step();
+      syncControls();
+    } catch (error) {
+      showError(error);
+    }
+  });
+  restartButton.addEventListener('click', () => {
+    if (!deck) return;
+    try {
+      clearError();
+      deck.restart();
+      syncControls();
+    } catch (error) {
+      showError(error);
+    }
+  });
+  speedSelect.addEventListener('change', () => {
+    if (!deck) return;
+    try {
+      clearError();
+      deck.setSpeed(Number(speedSelect.value));
+      syncControls();
+    } catch (error) {
+      showError(error);
+    }
+  });
+  compareSelect.addEventListener('change', () => {
+    if (!deck) return;
+    try {
+      clearError();
+      const size = compareSelect.value === 'off'
+        ? { width: STAGE_SIZE, height: STAGE_SIZE }
+        : comparisonCanvasSize(compareSelect.value);
+      setCanvasSize(size.width, size.height);
+      drawCurrentFrame();
+      syncControls();
+    } catch (error) {
+      showError(error);
+    }
+  });
+  for (const control of [gridControl.input, guideControl.input, overflowControl.input]) {
+    control.addEventListener('change', () => renderOverlays());
+  }
+  for (const entry of slotEntries) {
+    entry.input.addEventListener('change', () => applySlotToggle(entry.slot, entry.input.checked));
+  }
+  cycleButton.addEventListener('click', () => {
+    if (!deck || !report) return;
+    try {
+      clearError();
+      runAutoCycle(deck.state, report);
+      renderQa();
+      syncControls();
+    } catch (error) {
+      showError(error);
+    }
+  });
 
-function pushOf(state) {
+  setCanvasSize(STAGE_SIZE, STAGE_SIZE);
+  syncControls();
+  if (input) load(input);
   return {
-    revision: state.revision,
-    workspaceRevision: state.workspaceRevision,
-    changedIds: [],
-    diagnostics: state.diagnostics,
+    element: panel,
+    load,
+    getDeck: () => deck,
+    getReport: () => report,
+    getSlotState: () => slotState,
+    getWhitebox: () => whitebox,
   };
 }
 
-const store = createRevisionStore((push) => {
-  if (push.revision <= loadedRevision) return;
-  reloadQueue = reloadQueue.then(async () => {
-    if (loadedRevision >= push.revision) return;
-    const next = await loadState();
-    store.apply(pushOf(next));
+function sortViewerFiles(files) {
+  return [...files].sort((a, b) => {
+    const left = a.webkitRelativePath || a.name || '';
+    const right = b.webkitRelativePath || b.name || '';
+    if (left < right) return -1;
+    if (left > right) return 1;
+    return 0;
   });
-});
-
-async function poll() {
-  while (!lifetime.signal.aborted) {
-    const push = await api(`/api/events?sinceRevision=${store.revision}`);
-    store.apply(push);
-    await reloadQueue;
-  }
 }
 
-playButton.addEventListener('click', () => setPlaying(!playing));
-stepButton.addEventListener('click', stepOnce);
-speedSelect.addEventListener('change', () => { speed = Number(speedSelect.value); });
-facingSelect.addEventListener('change', () => {
-  currentFacing = facingSelect.value;
-  if (!runtime) return;
-  runtime.request({ kind: 'facing', direction: currentFacing });
-  controller.setVariant({ facing: currentFacing, hideEquipment });
-  renderInspect();
-  if (!playing) stepOnce();
-});
-hideEquipmentInput.addEventListener('change', () => {
-  hideEquipment = hideEquipmentInput.checked;
-  if (!controller) return;
-  controller.setVariant({ facing: currentFacing, hideEquipment });
-  renderInspect();
-  if (!playing) controller.frame(0);
-});
-overlaysInput.addEventListener('change', () => {
-  showOverlays = overlaysInput.checked;
-  if (!playing) controller?.frame(0);
-});
+function formatViewerError(error) {
+  if (error && Array.isArray(error.issues) && error.issues.length > 0) {
+    return error.issues.map((issue) => `${issue.code} ${issue.path}: ${issue.message}`).join('\n');
+  }
+  return error instanceof Error ? error.message : String(error);
+}
 
-function pulseSensor(key) {
-  const ticks = Number(pulseTicks.value);
-  if (!Number.isInteger(ticks) || ticks < 1) {
-    showError(new Error('Pulse ticks must be a positive integer.'));
+async function walkDroppedEntry(entry, path, collected) {
+  if (entry.isFile) {
+    const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+    if (path) {
+      try {
+        Object.defineProperty(file, 'webkitRelativePath', { value: path });
+      } catch {
+        collected.push(file);
+        return;
+      }
+    }
+    collected.push(file);
     return;
   }
-  driver?.pulse(key, ticks);
-}
-pulseHit.addEventListener('click', () => pulseSensor('hit'));
-pulseClick.addEventListener('click', () => pulseSensor('click'));
-window.addEventListener('pagehide', () => {
-  controller?.stop();
-  lifetime.abort();
-});
-
-async function start() {
-  const initial = await loadState();
-  store.apply(pushOf(initial));
-  await reloadQueue;
-  void poll().catch((error) => showError(error));
+  if (!entry.isDirectory) return;
+  const reader = entry.createReader();
+  while (true) {
+    const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+    if (batch.length === 0) break;
+    for (const child of batch) {
+      await walkDroppedEntry(child, path ? `${path}/${child.name}` : child.name, collected);
+    }
+  }
 }
 
-start().catch((error) => showError(error));
+async function collectDroppedFiles(transfer) {
+  const items = transfer && transfer.items ? Array.from(transfer.items) : [];
+  const captured = [];
+  for (const item of items) {
+    const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
+    if (entry) {
+      captured.push({ entry });
+    } else {
+      const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
+      if (file) captured.push({ file });
+    }
+  }
+  const fallbackFiles = captured.length === 0 && transfer && transfer.files
+    ? Array.from(transfer.files)
+    : [];
+  const collected = [];
+  for (const item of captured) {
+    if (item.file) {
+      collected.push(item.file);
+    } else {
+      await walkDroppedEntry(item.entry, item.entry.isDirectory ? item.entry.name : '', collected);
+    }
+  }
+  return captured.length === 0 ? fallbackFiles : collected;
+}
+
+export function startViewer(doc = document) {
+  const byId = (id) => doc.getElementById(id);
+  const dropZone = byId('drop-zone');
+  const fileInput = byId('file-input');
+  const folderInput = byId('folder-input');
+  const extensionInput = byId('extension-input');
+  const statusOutput = byId('status');
+  const bundleOutput = byId('bundle-id');
+  const extensionOutput = byId('extension-ids');
+  const pendingOutput = byId('pending-extensions');
+  const errorBox = byId('error');
+  const diagnosticsOutput = byId('diagnostics');
+  const appRoot = byId('viewer-root');
+  if (!appRoot) throw new Error('Missing viewer root');
+  const app = mountViewerApp(appRoot, null);
+
+  let currentInput = null;
+  let pendingExtensionFiles = [];
+
+  const renderLoaded = () => {
+    bundleOutput.textContent = currentInput ? currentInput.bundle.id : 'none';
+    extensionOutput.textContent = currentInput
+      ? (currentInput.bundle.actionExtensions || []).map((entry) => entry.id).join(', ') || 'none'
+      : 'none';
+    pendingOutput.textContent = pendingExtensionFiles.map((file) => file.name).join(', ') || 'none';
+    const issues = currentInput ? currentInput.diagnostics : [];
+    diagnosticsOutput.textContent = issues.length > 0
+      ? issues.map((issue) => `${issue.code} ${issue.path}: ${issue.message}`).join('\n')
+      : 'none';
+  };
+
+  const applyExtensions = async (files) => {
+    const sorted = sortViewerFiles(files);
+    if (!currentInput) {
+      const retained = sortViewerFiles([...pendingExtensionFiles, ...sorted]);
+      await loadViewerExtensions(retained);
+      pendingExtensionFiles = retained;
+      renderLoaded();
+      return;
+    }
+    const patch = await loadViewerExtensions(sorted);
+    const combined = [
+      ...(currentInput.bundle.actionExtensions || []),
+      ...patch.bundlePatch.actionExtensions,
+    ];
+    const candidate = { ...currentInput.bundle, actionExtensions: combined };
+    const result = validateV2Bundle(candidate);
+    if (!result.ok) throw new V2ValidationError(result.issues);
+    const nextInput = {
+      bundle: candidate,
+      diagnostics: [...currentInput.diagnostics, ...patch.diagnostics],
+    };
+    app.load(nextInput);
+    currentInput = nextInput;
+    renderLoaded();
+  };
+
+  const applyCharacter = async (files) => {
+    const sorted = sortViewerFiles(files);
+    const combined = pendingExtensionFiles.length > 0
+      ? sortViewerFiles([...sorted, ...pendingExtensionFiles])
+      : sorted;
+    const input = combined.length === 1 && (combined[0].name || '').toLowerCase().endsWith('.zip')
+      ? await loadViewerZip(combined[0])
+      : await loadViewerFiles(combined);
+    app.load(input);
+    currentInput = input;
+    pendingExtensionFiles = [];
+    renderLoaded();
+  };
+
+  const isPlainJsonFiles = (files) => files.length > 0 && files.every((file) =>
+    !file.webkitRelativePath && (file.name || '').toLowerCase().endsWith('.json'));
+
+  const isExtensionJsonFile = async (file) => {
+    try {
+      const value = JSON.parse(await file.text());
+      return value !== null
+        && typeof value === 'object'
+        && !Array.isArray(value)
+        && value.schemaVersion === 'pxs-action-ext/2.0';
+    } catch {
+      return false;
+    }
+  };
+
+  const routeFiles = async (files) => {
+    const list = Array.from(files || []);
+    if (list.length === 0) return;
+    if (isPlainJsonFiles(list)) {
+      const extensionFiles = [];
+      const characterFiles = [];
+      for (const file of list) {
+        if (await isExtensionJsonFile(file)) extensionFiles.push(file);
+        else characterFiles.push(file);
+      }
+      if (characterFiles.length > 0) {
+        await applyCharacter([...characterFiles, ...extensionFiles]);
+        return;
+      }
+      await applyExtensions(extensionFiles);
+      return;
+    }
+    await applyCharacter(list);
+  };
+
+  const run = async (action) => {
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    statusOutput.textContent = 'Loading';
+    try {
+      await action();
+      statusOutput.textContent = 'Loaded';
+    } catch (error) {
+      statusOutput.textContent = 'Rejected';
+      errorBox.hidden = false;
+      errorBox.textContent = formatViewerError(error);
+      renderLoaded();
+    }
+  };
+
+  fileInput.addEventListener('change', () => {
+    const files = Array.from(fileInput.files || []);
+    fileInput.value = '';
+    void run(() => routeFiles(files));
+  });
+  folderInput.addEventListener('change', () => {
+    const files = Array.from(folderInput.files || []);
+    folderInput.value = '';
+    void run(() => routeFiles(files));
+  });
+  extensionInput.addEventListener('change', () => {
+    const files = Array.from(extensionInput.files || []);
+    extensionInput.value = '';
+    void run(() => applyExtensions(files));
+  });
+  dropZone.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    dropZone.classList.add('drag-over');
+  });
+  dropZone.addEventListener('dragleave', () => {
+    dropZone.classList.remove('drag-over');
+  });
+  dropZone.addEventListener('drop', (event) => {
+    event.preventDefault();
+    dropZone.classList.remove('drag-over');
+    void run(async () => {
+      const files = await collectDroppedFiles(event.dataTransfer);
+      await routeFiles(files);
+    });
+  });
+
+  renderLoaded();
+  return app;
+}
