@@ -203,7 +203,7 @@ for (const id of ARCHETYPES) {
     }
   });
 
-  test(`${id}: compiles all 28 actions deterministically with legacy equipment clipping only`, () => {
+  test(`${id}: compiles all 28 actions deterministically with zero diagnostics`, () => {
     const { bundle } = loadArchetype(id);
     const first = compileV2Bundle(bundle);
     assert.equal(first.validation.ok, true);
@@ -227,12 +227,21 @@ for (const id of ARCHETYPES) {
       }
     }
 
-    // Remaining legacy archetypes keep CP1's mechanical migration until their CP3 re-authoring;
-    // authored bundles are asserted zero-diagnostic in the fidelity tests below.
-    const errors = character.diagnostics.filter((entry) => entry.severity === 'error');
-    assert.ok(errors.every((entry) => entry.code === 'LAYER_CLIPPING'), `${id} legacy errors are clipping only`);
-    const overflowFrames = character.diagnostics.filter((entry) => entry.code === 'EDGE_OVERFLOW').length;
-    assert.equal(overflowFrames, 0, `${id} overflow frames`);
+    assert.deepEqual(
+      character.diagnostics.filter((entry) => entry.severity === 'error'),
+      [],
+      `${id} zero error diagnostics`,
+    );
+    assert.equal(
+      character.diagnostics.filter((entry) => entry.code === 'POSE_MISSING').length,
+      0,
+      `${id} zero POSE_MISSING warnings`,
+    );
+    assert.equal(
+      character.diagnostics.filter((entry) => entry.code === 'EDGE_OVERFLOW').length,
+      0,
+      `${id} overflow frames`,
+    );
 
     const second = compileV2Bundle(bundle).character;
     assert.equal(second.contentHash, character.contentHash, `${id} contentHash deterministic`);
@@ -327,6 +336,9 @@ const AUTHORED_BUNDLES = [
   { id: 'starter-humanoid', dir: resolve(ARCHETYPE_ROOT, '../../fixtures/starter-humanoid') },
   { id: 'knight', dir: join(ARCHETYPE_ROOT, 'knight') },
   { id: 'mage', dir: join(ARCHETYPE_ROOT, 'mage') },
+  { id: 'rogue', dir: join(ARCHETYPE_ROOT, 'rogue') },
+  { id: 'engineer', dir: join(ARCHETYPE_ROOT, 'engineer') },
+  { id: 'archer', dir: join(ARCHETYPE_ROOT, 'archer') },
 ] as const;
 
 const LETTER_MATERIALS: Readonly<Record<string, string>> = {
@@ -336,7 +348,7 @@ const LETTER_MATERIALS: Readonly<Record<string, string>> = {
   o: 'glow', O: 'glow', v: 'vfx', V: 'vfx', b: 'beta', B: 'beta',
 };
 
-test('authored starter/knight/mage inherit humanoid-64 body, 6-tone semantic palettes and pose variants', () => {
+test('all six authored bundles inherit humanoid-64 body, 6-tone semantic palettes and pose variants', () => {
   for (const { id, dir } of AUTHORED_BUNDLES) {
     const raw = readFileSync(join(dir, 'character.json'));
     const manifest = JSON.parse(readFileSync(join(dir, 'LICENSE-MANIFEST.json'), 'utf8')) as Manifest;
@@ -399,6 +411,16 @@ test('authored starter/knight/mage inherit humanoid-64 body, 6-tone semantic pal
       assert.ok(bundle.parts.hair, 'mage supplies hair');
       assert.equal(bundle.parts.helmet, undefined, 'mage has no helmet');
     }
+    if (id === 'rogue' || id === 'archer') {
+      assert.ok(bundle.parts.hair, `${id} supplies hair`);
+      assert.equal(bundle.parts.helmet, undefined, `${id} has no helmet`);
+      assert.ok(bundle.parts.cape, `${id} supplies cape`);
+    }
+    if (id === 'engineer') {
+      assert.equal(bundle.parts.helmet?.hidesHair, true, 'engineer helmet hides hair');
+      assert.equal(bundle.parts.hair, undefined, 'engineer has no hair part');
+      assert.equal(bundle.parts.cape, undefined, 'engineer has no cape part');
+    }
     if (id === 'starter-humanoid') {
       assert.ok(bundle.parts.hair, 'starter supplies hair');
       assert.equal(bundle.parts.helmet, undefined, 'starter has no helmet');
@@ -409,7 +431,7 @@ test('authored starter/knight/mage inherit humanoid-64 body, 6-tone semantic pal
   }
 });
 
-test('authored starter/knight/mage compile with zero diagnostics and >=2 unique frame hashes per action', () => {
+test('all six authored bundles compile with zero diagnostics and >=2 unique frame hashes per action', () => {
   for (const { id, dir } of AUTHORED_BUNDLES) {
     const bundle = JSON.parse(readFileSync(join(dir, 'character.json'), 'utf8')) as V2Bundle;
     const character = compileV2Bundle(bundle).character;
@@ -430,4 +452,16 @@ test('authored starter/knight/mage compile with zero diagnostics and >=2 unique 
       assert.ok(hashes.size >= 2, `${id}/${actionId} uniqueFrameHashes ${hashes.size} >= 2`);
     }
   }
+});
+
+test('all six authored bundles have pairwise-distinct idle frame 0 hashes', () => {
+  const hashes = new Map<string, string>();
+  for (const { id, dir } of AUTHORED_BUNDLES) {
+    const bundle = JSON.parse(readFileSync(join(dir, 'character.json'), 'utf8')) as V2Bundle;
+    const character = compileV2Bundle(bundle).character;
+    hashes.set(id, hashBytes(character.frames.idle.frames[0]!.rgba));
+  }
+  const values = [...hashes.values()];
+  assert.equal(new Set(values).size, AUTHORED_BUNDLES.length, 'idle frame 0 hashes are pairwise distinct');
+  for (const value of values) assert.match(value, /^[0-9a-f]{16}$/);
 });
