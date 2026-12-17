@@ -1,4 +1,4 @@
-export { CharacterWorkspace } from './workspace.ts';
+export { CharacterWorkspace, previewWorkspaceReadOnly } from './workspace.ts';
 export type { CheckpointMeta, DryRunResult, MutationResult } from './workspace.ts';
 export { decodeGridFromPng, decodePng, encodePng } from './png.ts';
 export { readBuild, writeBuild } from './build.ts';

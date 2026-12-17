@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { canonicalStringify } from '@pxs-gen/protocol';
-import { CharacterWorkspace, WorkspaceError, readBuild, writeBuild, type CommitPhase } from '../src/index.ts';
+import { CharacterWorkspace, WorkspaceError, previewWorkspaceReadOnly, readBuild, writeBuild, type CommitPhase } from '../src/index.ts';
 import { fixtureBundle, makeWorkspace, part, workspaceFiles } from './fixtures.ts';
 
 async function snapshot(root: string): Promise<Record<string, string>> {
@@ -95,6 +95,17 @@ test('create writes canonical files, revision 1 and the init checkpoint through 
   assert.deepEqual(workspace.listCheckpoints().map((entry) => [entry.id, entry.name, entry.revision]), [
     ['checkpoint-1', 'init', 1],
   ]);
+});
+
+test('previewWorkspaceReadOnly returns only preview data and leaves a standalone directory unchanged', async (t) => {
+  const { root, files } = await makeWorkspace(t);
+  const before = await readdir(root, { recursive: true, encoding: 'utf8' });
+  const result = await previewWorkspaceReadOnly(root, { mode: 'single', actionId: 'idle', frameIndex: 0 });
+  assert.deepEqual(Object.keys(result).sort(), ['height', 'manifest', 'png', 'width']);
+  assert.equal(typeof (result as unknown as Record<string, unknown>).mutate, 'undefined');
+  assert.equal(typeof (result as unknown as Record<string, unknown>).checkpoint, 'undefined');
+  assert.equal(await readFile(join(root, 'character.json'), 'utf8'), files['character.json']);
+  assert.deepEqual(await readdir(root, { recursive: true, encoding: 'utf8' }), before);
 });
 
 test('init survives a direct edit and every checkpoint allocates the committed revision', async (t) => {

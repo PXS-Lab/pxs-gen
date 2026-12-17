@@ -63,7 +63,6 @@ interface CheckpointFile extends Omit<CheckpointMeta, 'files'> {
 
 interface OpenOptions {
   onCommitPhase?: (phase: CommitPhase, index: number) => void;
-  revision?: number;
 }
 
 function parseJson(text: string, label: string): unknown {
@@ -176,12 +175,10 @@ function checkExpected(expected: number | undefined, actual: number): void {
 export class CharacterWorkspace {
   readonly path: string;
   private readonly onCommitPhase?: (phase: CommitPhase, index: number) => void;
-  private readonly readOnlyRevision?: number;
 
   private constructor(path: string, options: OpenOptions = {}) {
     this.path = path;
     this.onCommitPhase = options.onCommitPhase;
-    this.readOnlyRevision = options.revision;
   }
 
   static async open(path: string, options: OpenOptions = {}): Promise<CharacterWorkspace> {
@@ -199,17 +196,6 @@ export class CharacterWorkspace {
     }
     await mkdir(join(root, '.pxs-gen/tmp'), { recursive: true });
     return new CharacterWorkspace(root, options);
-  }
-
-  static async openReadOnly(path: string): Promise<CharacterWorkspace> {
-    const root = resolve(path);
-    await readCharacterObject(root);
-    const revisionPath = join(root, '.pxs-gen/revision.json');
-    const revision = (await pathExists(revisionPath)) ? await readRevision(root) : 1;
-    if (await hasPendingCommit(root)) {
-      throw new WorkspaceError('RECOVERY_REQUIRED', 'workspace has a pending commit journal; reopen the workspace to recover before previewing');
-    }
-    return new CharacterWorkspace(root, { revision });
   }
 
   // Workspaces are a fixed single-file set: only character.json is tracked. Template license/provenance files are not workspace files.
@@ -261,7 +247,7 @@ export class CharacterWorkspace {
   }
 
   get revision(): number {
-    return this.readOnlyRevision ?? revisionSync(this.path);
+    return revisionSync(this.path);
   }
 
   readBundle(): V2Bundle {
@@ -402,4 +388,15 @@ export class CharacterWorkspace {
   renderPreview(options: PreviewOptions): PreviewResult {
     return renderWorkspacePreview(this.readBundle(), this.revision, options);
   }
+}
+
+export async function previewWorkspaceReadOnly(path: string, options: PreviewOptions): Promise<PreviewResult> {
+  const root = resolve(path);
+  await readCharacterObject(root);
+  const revisionPath = join(root, '.pxs-gen/revision.json');
+  const revision = (await pathExists(revisionPath)) ? await readRevision(root) : 1;
+  if (await hasPendingCommit(root)) {
+    throw new WorkspaceError('RECOVERY_REQUIRED', 'workspace has a pending commit journal; reopen the workspace to recover before previewing');
+  }
+  return renderWorkspacePreview(parseBundle(readFileSync(join(root, 'character.json'), 'utf8')), revision, options);
 }

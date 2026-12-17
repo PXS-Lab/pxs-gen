@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 
 import { canonicalStringify } from '@pxs-gen/protocol';
-import { CharacterWorkspace, WorkspaceError, readTemplate, writeBuild } from '@pxs-gen/workspace';
+import { CharacterWorkspace, WorkspaceError, previewWorkspaceReadOnly, readTemplate, writeBuild } from '@pxs-gen/workspace';
 
 const DEFAULT_TEMPLATE = 'humanoid-64';
 
@@ -143,10 +143,9 @@ export async function callTool(
   if (!isAbsolute(workspacePath)) throw new ToolError('INPUT_INVALID', 'workspace must be an absolute path');
   if (name === 'pxs_init') return initWorkspaceTool(args, workspacePath, dependencies);
   if (name === 'pxs_preview') {
-    const workspace = await CharacterWorkspace.openReadOnly(workspacePath);
     const actionId = args.action === undefined ? 'idle' : text(args, 'action');
     const frame = frameIndex(args, 0);
-    const preview = workspace.renderPreview({ mode: 'single', actionId, frameIndex: frame });
+    const preview = await previewWorkspaceReadOnly(workspacePath, { mode: 'single', actionId, frameIndex: frame });
     return {
       width: preview.width,
       height: preview.height,
