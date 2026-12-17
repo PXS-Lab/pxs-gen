@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { validateActionExtension, validateV2Bundle } from '../packages/protocol/src/index.ts';
 import {
   ACTION_FRAME_IDS,
+  SHOWCASE_ONLY_IDS,
   UsageError,
   buildScenarioPlan,
   evaluateGates,
@@ -44,6 +45,7 @@ test('qa-viewer args parse defaults and reject usage errors', () => {
   assert.equal(options.out, resolve(process.cwd(), 'proof'));
   assert.equal(options.chrome, null);
   assert.equal(options.port, 0);
+  assert.equal(options.showcaseOnly, false);
 
   const custom = parseQaViewerArgs([
     '--dist', 'dist',
@@ -53,6 +55,10 @@ test('qa-viewer args parse defaults and reject usage errors', () => {
   ]);
   assert.equal(custom.chrome, resolve(process.cwd(), '/bin/chrome'));
   assert.equal(custom.port, 4321);
+  assert.equal(custom.showcaseOnly, false);
+
+  const showcaseOnly = parseQaViewerArgs(['--dist', 'dist', '--out', 'out', '--showcase-only']);
+  assert.equal(showcaseOnly.showcaseOnly, true);
 
   for (const args of [
     [],
@@ -61,6 +67,7 @@ test('qa-viewer args parse defaults and reject usage errors', () => {
     ['--dist', 'dist', '--out'],
     ['--dist', 'dist', '--out', 'out', '--unknown'],
     ['--dist', 'dist', '--out', 'out', '--dist', 'other'],
+    ['--dist', 'dist', '--out', 'out', '--showcase-only', '--showcase-only'],
     ['--dist', 'dist', '--out', 'out', '--port', '-1'],
     ['--dist', 'dist', '--out', 'out', '--port', '70000'],
     ['--dist', 'dist', '--out', 'out', '--port', '1.5'],
@@ -106,6 +113,22 @@ test('qa-viewer scenario plan and screenshots follow the §7.7 order', () => {
     'action-frames-walk.png',
     'action-frames-attack_sword_1.png',
   ]);
+
+  assert.deepEqual(SHOWCASE_ONLY_IDS, [
+    'starter-humanoid', 'knight', 'mage', 'rogue', 'engineer', 'archer',
+  ]);
+  assert.deepEqual(buildScenarioPlan(SHOWCASE_ONLY_IDS, true), [
+    { id: 'initial', description: 'initial showcase load (humanoid-64 idle playing)' },
+    ...SHOWCASE_ONLY_IDS.map((id) => ({ id: `showcase-${id}`, description: `switch showcase to ${id}` })),
+  ]);
+  assert.deepEqual(expectedScreenshots(SHOWCASE_ONLY_IDS, true), [
+    'ui-starter-humanoid.png',
+    'ui-knight.png',
+    'ui-mage.png',
+    'ui-rogue.png',
+    'ui-engineer.png',
+    'ui-archer.png',
+  ]);
 });
 
 test('tracked viewer fixtures: wave.json is a valid per-layer extension, bad-ext.json is rejected', () => {
@@ -142,6 +165,10 @@ test('tracked viewer fixtures: wave.json is a valid per-layer extension, bad-ext
 test('qa-viewer gates pass only with clean console/network, matching diagnostics, layout and screenshots', () => {
   const passing = evaluateGates(passingGateInput());
   assert.deepEqual(passing, { ok: true, failures: [] });
+
+  const showcaseOnlyExpected = expectedScreenshots(SHOWCASE_ONLY_IDS, true);
+  assert.equal(showcaseOnlyExpected.length, 6);
+  assert.equal(evaluateGates({ ...passingGateInput(), captured: showcaseOnlyExpected, expected: showcaseOnlyExpected }).ok, true);
 
   const cases: Array<{ name: string; patch: (input: ReturnType<typeof passingGateInput>) => void; pattern: RegExp }> = [
     {
@@ -203,7 +230,7 @@ test('qa-viewer gates pass only with clean console/network, matching diagnostics
 });
 
 test('qa-viewer CLI reports usage errors with exit 2 without launching a browser', () => {
-  for (const args of [[], ['--dist', 'dist'], ['--unknown']]) {
+  for (const args of [[], ['--dist', 'dist'], ['--unknown'], ['--showcase-only']]) {
     const child = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: REPO_ROOT, encoding: 'utf8' });
     assert.equal(child.status, 2, `${args.join(' ')}: ${child.stderr}`);
     assert.match(child.stderr, /qa-viewer:/);

@@ -69,6 +69,17 @@ test('Skill documents only the shipped delta-only 2.0 commands, tools, closed vo
   assert.match(text, /Viewer/);
   assert.match(text, /drop/i);
   assert.match(text, /ActionExtension|actionExtensions/);
+  assert.match(text, /3-tone/);
+  assert.match(text, /6-tone ramps/);
+  assert.match(text, /materials/);
+  assert.match(text, /symbols/);
+  assert.match(text, /REQUIRED_LAYER_POSES/);
+  assert.match(text, /qa-fidelity/);
+  assert.match(text, /__PXS_VIEWER_DIAGNOSTICS__/);
+  for (const character of ['starter-humanoid', 'knight', 'mage', 'rogue', 'engineer', 'archer']) {
+    assert.ok(text.includes(character), `Skill documents ${character}`);
+  }
+  assert.doesNotMatch(text, /4\.9\s*\/\s*5|10\s*\/\s*10|neutral-palette|\bblind\b|auto-cycle/i);
 
   const documentedCommands = [...new Set([...text.matchAll(/pxs-gen ([a-z][a-z-]*)/g)].map((match) => match[1]!))].sort();
   assert.deepEqual(documentedCommands, SHIPPED_COMMANDS);

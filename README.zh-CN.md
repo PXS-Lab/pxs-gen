@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./docs/assets/pxs-gen-hero.png" alt="pxs-gen — 基于 pxs-gen/2.0 像素角色协议的五种已验证 64x64 角色原型" width="100%" />
+  <img src="./docs/assets/pxs-gen-hero.png" alt="pxs-gen — 基于 pxs-gen/2.0 像素角色协议的六种已验证 64x64 角色" width="100%" />
 </p>
 
 <h1 align="center">pxs-gen</h1>
@@ -23,20 +23,20 @@
 
 **pxs-gen** 将固定 64×64 像素角色描述为不可变 `humanoid-64` 基础模型上的可移植 `pxs-gen/2.0` 增量角色包，编译为确定性帧数据，并在浏览器中以零运行时依赖方式驱动或渲染。
 
-- **协议（`pxs-gen/2.0`）**：固定 64×64 画布与 `groundY = 50`，增量角色包，封闭的身体/装备/VFX 插槽、9 个图层组、14 种姿态变体、强类型 `pxs-action-ext/2.0` 动作扩展，以及锁定的 28 个动作 `2.0.0` 动作库。
-- **编译器（`pxs-gen/pixel`）**：`compileV2Character` / `compileV2Bundle` 生成确定性 RGBA 帧与结构诊断（`EDGE_OVERFLOW`、`ANCHOR_DRIFT`、`LAYER_CLIPPING`、`DETACHED_LIMB`、`POSE_MISSING`、`EMPTY_FRAME`）。
+- **协议（`pxs-gen/2.0`）**：固定 64×64 画布与 `groundY = 50`，增量角色包，3 色或 6 色色阶、语义材质符号与部件标记、逐图层动作帧、封闭的身体/装备/VFX 插槽、9 个图层组、14 种姿态变体、14 个通用 VFX id、强类型 `pxs-action-ext/2.0` 动作扩展，以及锁定的 28 个动作 `2.0.0` 动作库。
+- **编译器（`pxs-gen/pixel`）**：`compileV2Character` / `compileV2Bundle` 通过确定性的 10 遍合成器解析逐图层变换并生成不含帧级姿态字段的 RGBA 帧，同时输出结构诊断（`EDGE_OVERFLOW`、`ANCHOR_DRIFT`、`LAYER_CLIPPING`、`DETACHED_LIMB`、`POSE_MISSING`、`EMPTY_FRAME`；`POSE_MISSING` 仅在显式请求非默认姿态时触发）。
 - **运行时与渲染器**：`createV2Playback` 提供确定性动作播放；`drawFrame`、`drawFrameComposite`、`CharacterController` 与 `<pxs-character>` 将角色渲染到 Canvas 2D，可用于浏览器、React 与 Vue。
-- **创作工具**：`pxs-gen` CLI（恰好 8 个命令）、`@pxs-gen/mcp` 的 `stdio` 服务（恰好 7 个工具），以及支持拖放加载、28 动作牌组、白盒对比与结构诊断的本地静态 Viewer。
-- **已验证原型**：Knight、Mage、Rogue、Engineer 与 Archer 是 [`examples/characters/`](./examples/characters/) 中原创 MIT 授权增量角色包，全部验证为 `0/28` 结构断裂、零溢出帧，独立 neutral-palette 盲评（blind）辨识度均值 `4.9/5`。
+- **创作工具**：`pxs-gen` CLI（恰好 8 个命令）、`@pxs-gen/mcp` 的 `stdio` 服务（恰好 7 个工具），以及支持展示切换、拖放加载、缩放/朝向控制、分组 28 动作牌组、白盒对比、辅助线、插槽试穿与机器诊断通道的本地静态 Viewer 工作台。
+- **已验证角色**：Starter（`starter-humanoid`）以及 Knight、Mage、Rogue、Engineer 与 Archer 都是原创 MIT 授权增量角色包；全部通过 `node scripts/qa-fidelity.ts --bundle <dir> --strict` 验证：每个角色 28 个动作、110 帧，0 错误、0 `POSE_MISSING`、0 溢出，且每个预设动作至少 2 个不同帧哈希。
 
 ## 展示
 
-所有展示图均由五个已验证角色包通过 `compileV2Character` + `drawFrame` 确定性生成。点击角色查看待机 GIF；哈希与角色包来源记录见 [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json)。
+所有展示图均由六个已验证角色包通过 `compileV2Character` + `drawFrame` 确定性生成。点击角色查看待机 GIF；六联主视觉尺寸为 `1536×320`，`characters[]` 哈希与角色包来源记录见 [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json)。
 
-| Knight | Mage | Rogue | Engineer | Archer |
-| :---: | :---: | :---: | :---: | :---: |
-| [![Knight](./docs/assets/showcase-knight.png)](./docs/assets/showcase-knight-idle.gif) | [![Mage](./docs/assets/showcase-mage.png)](./docs/assets/showcase-mage-idle.gif) | [![Rogue](./docs/assets/showcase-rogue.png)](./docs/assets/showcase-rogue-idle.gif) | [![Engineer](./docs/assets/showcase-engineer.png)](./docs/assets/showcase-engineer-idle.gif) | [![Archer](./docs/assets/showcase-archer.png)](./docs/assets/showcase-archer-idle.gif) |
-| [待机 GIF](./docs/assets/showcase-knight-idle.gif) | [待机 GIF](./docs/assets/showcase-mage-idle.gif) | [待机 GIF](./docs/assets/showcase-rogue-idle.gif) | [待机 GIF](./docs/assets/showcase-engineer-idle.gif) | [待机 GIF](./docs/assets/showcase-archer-idle.gif) |
+| Starter | Knight | Mage | Rogue | Engineer | Archer |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| [![Starter](./docs/assets/showcase-starter-humanoid.png)](./docs/assets/showcase-starter-humanoid-idle.gif) | [![Knight](./docs/assets/showcase-knight.png)](./docs/assets/showcase-knight-idle.gif) | [![Mage](./docs/assets/showcase-mage.png)](./docs/assets/showcase-mage-idle.gif) | [![Rogue](./docs/assets/showcase-rogue.png)](./docs/assets/showcase-rogue-idle.gif) | [![Engineer](./docs/assets/showcase-engineer.png)](./docs/assets/showcase-engineer-idle.gif) | [![Archer](./docs/assets/showcase-archer.png)](./docs/assets/showcase-archer-idle.gif) |
+| [待机 GIF](./docs/assets/showcase-starter-humanoid-idle.gif) | [待机 GIF](./docs/assets/showcase-knight-idle.gif) | [待机 GIF](./docs/assets/showcase-mage-idle.gif) | [待机 GIF](./docs/assets/showcase-rogue-idle.gif) | [待机 GIF](./docs/assets/showcase-engineer-idle.gif) | [待机 GIF](./docs/assets/showcase-archer-idle.gif) |
 
 ---
 
@@ -189,7 +189,7 @@ npx skills update
 ### 创作流程
 
 1. `init ./my-hero` 创建 `character.json` 与 revision 1 的初始快照 `checkpoint-1`（名称 `init`）。
-2. 编辑 `pxs-gen/2.0` 增量角色包（`palette`、`parts`、`equipment`，可选 `vfxParts`/`vfx`/`actionExtensions`），或使用内部 `@pxs-gen/workspace` 内核类 `CharacterWorkspace`（`upsertPart`、`patchPartRegion`、`patchPartAnchor`、`importPng`、`checkpoint`、`undo`、`renderPreview`、`validate`）。
+2. 编辑 `pxs-gen/2.0` 增量角色包（`palette` 色阶/材质/`slotRamps`、`parts` 栅格/符号/标记、`equipment`，可选 `vfxParts`/`vfx`/`actionExtensions`），或使用内部 `@pxs-gen/workspace` 内核类 `CharacterWorkspace`（`upsertPart`、`patchPartRegion`、`patchPartAnchor`、`importPng`、`checkpoint`、`undo`、`renderPreview`、`validate`）。所需姿态变体由 `REQUIRED_LAYER_POSES` 给出；使用 `node scripts/qa-fidelity.ts --bundle <dir> --strict` 自检角色包。
 3. `validate ./my-hero [--strict]` 校验协议约束并输出 `{ ok, issues }`；退出码 `3` 表示校验错误。
 4. `render ./my-hero --action <id> --frame <n> --out <png>` 输出一帧逻辑 64×64 画面；默认 scale 4 时 PNG 为 256×256 像素，并打印 `pxs-gen/spatial-manifest/2.0` manifest。
 5. `build ./my-hero --out ./my-hero-dist` 输出规范 `character.json` 与 `character.build.json`（`pxs-gen/build/2.0`）。
@@ -203,33 +203,32 @@ npx skills update
 
 工作流：
 
-1. 打开打印出的回环地址。
-2. 拖放（drop）或选择角色输入：`pxs-gen/2.0` JSON 文件（`character.json` / `bundle.json` 或其他 `.json` 角色包）、包含角色包的文件夹，或根目录含 `character.json` / `bundle.json` 的 ZIP 压缩包（压缩后 16 MiB、展开后 64 MiB 上限）。
-3. 可选添加 `pxs-action-ext/2.0` 动作扩展 JSON 文件（每次加载最多 8 个），可在加载角色前排队或加载后合并。
+1. 打开打印出的回环地址。Viewer 自动加载内置 `Whitebox`（`humanoid-64`）展示条目、播放 `idle` 并显示 `Loaded`；Showcase 切换器以相同的 `source: 'showcase'` 路径加载 Whitebox、Starter、Knight、Mage、Rogue、Engineer 与 Archer。
+2. 拖放（drop）或选择角色输入：`pxs-gen/2.0` JSON 文件（`character.json` / `bundle.json` 或其他 `.json` 角色包）、包含角色包的文件夹，或根目录含 `character.json` / `bundle.json` 的 ZIP 压缩包（压缩后 16 MiB、展开后 64 MiB 上限）。加载的文件/文件夹/ZIP 会替换当前展示条目。
+3. 可选添加 `pxs-action-ext/2.0` 动作扩展 JSON 文件（每次加载最多 8 个），可在加载角色前排队或加载后合并。无效角色或扩展拖放会显示 4 秒纯语言提示条，保留当前角色，并将详情仅写入诊断通道。
 4. 检视与迭代：
-   - **Action Deck**：按常量顺序列出全部 28 个预设动作，以及按 id 排序的已校验扩展动作。
+   - **舞台与视图**：缩放 `4x`、`6x`、`8x`；朝向 `Right`（`e`）/ `Left`（`w`）；Whitebox 对比 `Off`、`Onion-skin`（`onion-skin`，半透明基础合成）与 `Side-by-side`（`side-by-side`，两帧 64×64 并排）；辅助线 `Grid`（8 px 强线）、`Ground`（`y = 50`）与 `Body`（32×32，原点 `[16, 18]`）。
+   - **Action Deck**：按 `Locomotion`、`Combat`、`Reactions` 与 `Extensions` 分组；按常量顺序列出全部 28 个预设动作，以及按 id 排序的已校验扩展动作。
    - **播放**：Play/Pause、Step、Restart，速度 `0.25x`、`0.5x`、`1x`、`2x`。
-   - **Whitebox 对比**：`Off`、`onion-skin`（半透明基础合成）与 `side-by-side`（两帧 64×64 并排）。
-   - **辅助线**：`Grid`、`Body guide`（32×32，原点 `[16, 18]`）与 `Overflow`（越界单元描边与常驻标记）。
-   - **插槽试穿**：5 个身体插槽、8 个装备插槽与 VFX 共 14 个开关；切换后重新编译显示角色。
-   - **QA**：`Run auto-cycle` 逐帧检查全部动作并填写 QA 报告。
-   - **诊断与姿态覆盖**：结构诊断（含 JSON Pointer）及各动作请求/解析姿态与回退来源。
+   - **插槽试穿**：5 个身体插槽、8 个装备插槽与 VFX 共 14 个开关，外加控制 `hideEquipment` 的 `Whitebox` 开关；当前角色包未提供的插槽禁用并附 `title="Not present on this character"`。
+   - **机器诊断**：人类界面不显示表格墙或 QA 面板。每次加载、附加扩展与切换插槽后，Viewer 将深冻结的 `pxs-gen/viewer-diagnostics/1` 报告发布到 `window.__PXS_VIEWER_DIAGNOSTICS__`，并在隐藏的 `<script id="pxs-viewer-diagnostics" type="application/json">` 元素中写入相同的规范 JSON 文本。确定性保真门禁使用 `node scripts/qa-fidelity.ts --bundle <dir> --strict`，无头 Viewer 证明使用 `node scripts/qa-viewer.ts --dist packages/viewer/dist --out <dir>`。
 
 ---
 
-## 已验证原型
+## 已验证角色
 
-五个原创、MIT 授权的增量角色包作为创作示例位于 [`examples/characters/`](./examples/characters/)，每个角色包都包含完整内联栅格与自己的 `LICENSE-MANIFEST.json`：
+六个原创、MIT 授权的 `pxs-gen/2.0` 增量角色包作为创作参考：内置 Starter 夹具位于 [`fixtures/starter-humanoid/`](./fixtures/starter-humanoid/)，五个示例位于 [`examples/characters/`](./examples/characters/)。每个角色包都包含完整内联栅格、3 色或 6 色色阶、声明的材质与符号绑定、覆盖 `REQUIRED_LAYER_POSES` 的分部件姿态，以及自己的 `LICENSE-MANIFEST.json`：
 
-| 原型 | 角色包 | 轮廓特征 |
+| 角色 | 角色包 | 轮廓特征 |
 | :--- | :--- | :--- |
+| Starter | [`fixtures/starter-humanoid/character.json`](./fixtures/starter-humanoid/character.json) | 原创初始人形，配简洁束腰外衣与装备。 |
 | Knight | [`examples/characters/knight/character.json`](./examples/characters/knight/character.json) | 封闭头盔、板甲、披风、长剑与盾牌。 |
 | Mage | [`examples/characters/mage/character.json`](./examples/characters/mage/character.json) | 长发、长袍、法杖与魔典。 |
 | Rogue | [`examples/characters/rogue/character.json`](./examples/characters/rogue/character.json) | 兜帽状发型、轻装、短披风与双刃。 |
 | Engineer | [`examples/characters/engineer/character.json`](./examples/characters/engineer/character.json) | 宽大装备、锤子与扳手。 |
 | Archer | [`examples/characters/archer/character.json`](./examples/characters/archer/character.json) | 后掠发型、轻装、短披风、弓与箭袋。 |
 
-在已验收 Viewer 中的验证结果：每个原型均编译全部 28 个预设动作，记录 `0/28` 断裂动作、零 `EDGE_OVERFLOW` 帧、首次拖放通过，独立 neutral-palette 盲评（blind）辨识度均值 `4.9/5`（10/10 配对至少 4 分，最低 4 分）。展示 PNG/GIF 与 SHA-256 来源记录见 [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json)。
+使用 `node scripts/qa-fidelity.ts --strict` 对六个角色包执行批量验证（`pxs-gen/qa/1`）：每个角色包均编译 28 个预设动作与 110 帧，0 错误、0 警告、0 `POSE_MISSING`、0 `EDGE_OVERFLOW`，且每个预设动作至少 2 个不同帧哈希；`examples/characters/archetypes.test.ts` 同时断言六个角色包 `hashBytes` 的待机帧 0 哈希两两不同以及清单哈希。展示 PNG/GIF、六联主视觉与 `characters[]` SHA-256 来源记录见 [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json)；Viewer 无头证明脚本为 `scripts/qa-viewer.ts`。
 
 ---
 

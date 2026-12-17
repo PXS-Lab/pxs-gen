@@ -17,7 +17,7 @@ import type { MeasurementCdp } from '../packages/viewer/scripts/measure-drop.mjs
 import { SHOWCASE_SOURCES } from './generate-viewer-showcase.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const USAGE = 'Usage: node scripts/qa-viewer.ts --dist <dir> --out <dir> [--chrome <path>] [--port <n>]';
+const USAGE = 'Usage: node scripts/qa-viewer.ts --dist <dir> --out <dir> [--chrome <path>] [--port <n>] [--showcase-only]';
 const VIEWPORT = { width: 1400, height: 900, deviceScaleFactor: 1 } as const;
 const MAX_SCROLL_HEIGHT = 2000;
 const CHARACTER_FIXTURE = join(REPO_ROOT, 'fixtures', 'starter-humanoid', 'character.json');
@@ -28,6 +28,10 @@ const EXTENSION_ERROR_MESSAGE = "That extension couldn't be loaded. The current 
 const SLOT_ABSENT_TITLE = 'Not present on this character';
 
 export const ACTION_FRAME_IDS = ['idle', 'walk', 'attack_sword_1'] as const;
+/** The six non-Whitebox showcase entries captured by --showcase-only. */
+export const SHOWCASE_ONLY_IDS: readonly string[] = SHOWCASE_SOURCES
+  .filter((entry) => entry.path !== null)
+  .map((entry) => entry.id);
 
 export class UsageError extends Error {
   constructor(message: string) {
@@ -41,6 +45,7 @@ export interface QaViewerOptions {
   out: string;
   chrome: string | null;
   port: number;
+  showcaseOnly: boolean;
 }
 
 export interface ScenarioStep {
@@ -79,9 +84,16 @@ export function parseQaViewerArgs(argv: readonly string[]): QaViewerOptions {
   let out: string | null = null;
   let chrome: string | null = null;
   let port = 0;
+  let showcaseOnly = false;
   const seen = new Set<string>();
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index]!;
+    if (flag === '--showcase-only') {
+      if (seen.has(flag)) throw new UsageError(`duplicate flag ${flag}\n${USAGE}`);
+      seen.add(flag);
+      showcaseOnly = true;
+      continue;
+    }
     if (!['--dist', '--out', '--chrome', '--port'].includes(flag)) {
       if (flag.startsWith('--')) throw new UsageError(`unknown option "${flag}"\n${USAGE}`);
       throw new UsageError(`unexpected argument "${flag}"\n${USAGE}`);
@@ -104,13 +116,17 @@ export function parseQaViewerArgs(argv: readonly string[]): QaViewerOptions {
   }
   if (dist === null) throw new UsageError(`missing required --dist\n${USAGE}`);
   if (out === null) throw new UsageError(`missing required --out\n${USAGE}`);
-  return { dist, out, chrome, port };
+  return { dist, out, chrome, port, showcaseOnly };
 }
 
-export function buildScenarioPlan(showcaseIds: readonly string[]): ScenarioStep[] {
-  return [
+export function buildScenarioPlan(showcaseIds: readonly string[], showcaseOnly = false): ScenarioStep[] {
+  const switcher: ScenarioStep[] = [
     { id: 'initial', description: 'initial showcase load (humanoid-64 idle playing)' },
     ...showcaseIds.map((id) => ({ id: `showcase-${id}`, description: `switch showcase to ${id}` })),
+  ];
+  if (showcaseOnly) return switcher;
+  return [
+    ...switcher,
     { id: 'zoom-6', description: 'zoom 6x' },
     { id: 'zoom-8', description: 'zoom 8x' },
     { id: 'facing-left', description: 'facing Left' },
@@ -124,7 +140,8 @@ export function buildScenarioPlan(showcaseIds: readonly string[]): ScenarioStep[
   ];
 }
 
-export function expectedScreenshots(showcaseIds: readonly string[]): string[] {
+export function expectedScreenshots(showcaseIds: readonly string[], showcaseOnly = false): string[] {
+  if (showcaseOnly) return showcaseIds.map((id) => `ui-${id}.png`);
   return [
     'ui-initial.png',
     ...showcaseIds.map((id) => `ui-showcase-${id}.png`),
@@ -403,7 +420,7 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
   const httpErrors: string[] = [];
   const captured: string[] = [];
   const scenarioFailures: string[] = [];
-  const showcaseIds = SHOWCASE_SOURCES.map((entry) => entry.id);
+  const showcaseIds = options.showcaseOnly ? SHOWCASE_ONLY_IDS : SHOWCASE_SOURCES.map((entry) => entry.id);
   const outDir = options.out;
 
   const check = (condition: boolean, message: string): void => {
@@ -466,10 +483,13 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
     check(initialStage.width === 256 && initialStage.height === 256, `initial stage must be 256x256, got ${initialStage.width}x${initialStage.height}`);
     const faviconStatus = await evaluate<number>(cdp, "fetch('/favicon.ico').then((response) => response.status)");
     check(faviconStatus === 204, `GET /favicon.ico must return 204, got ${faviconStatus}`);
-    await captureScreenshot(cdp, outDir, 'ui-initial.png', captured);
+    if (!options.showcaseOnly) await captureScreenshot(cdp, outDir, 'ui-initial.png', captured);
 
-    // 2. Switch through every SHOWCASE_ENTRIES entry.
-    for (const entry of SHOWCASE_SOURCES) {
+    // 2. Switch through every SHOWCASE_ENTRIES entry (six non-Whitebox entries in showcase-only mode).
+    const showcaseEntries = options.showcaseOnly
+      ? SHOWCASE_SOURCES.filter((entry) => entry.path !== null)
+      : SHOWCASE_SOURCES;
+    for (const entry of showcaseEntries) {
       await setSelectValue(cdp, 'showcase-select', entry.id);
       const state = await waitState(
         (candidate) => candidate.report !== null
@@ -479,8 +499,11 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
         `showcase ${entry.id}`,
       );
       check(state.report?.source === 'showcase', `showcase ${entry.id} must report source showcase`);
-      await captureScreenshot(cdp, outDir, `ui-showcase-${entry.id}.png`, captured);
+      const screenshot = options.showcaseOnly ? `ui-${entry.id}.png` : `ui-showcase-${entry.id}.png`;
+      await captureScreenshot(cdp, outDir, screenshot, captured);
     }
+
+    if (!options.showcaseOnly) {
 
     // 3. Zoom 6x and 8x changes the canvas backing size only.
     await setSelectValue(cdp, 'zoom-select', '6');
@@ -763,6 +786,7 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
     check(finalState.report?.poseMissingCount === 0, `final showcase must have 0 pose warnings, got ${finalState.report?.poseMissingCount}`);
     check(finalState.report?.overflowCount === 0, `final showcase must have 0 overflow errors, got ${finalState.report?.overflowCount}`);
     check((finalState.report?.extensions ?? []).length === 0, 'final showcase must have no extensions');
+    }
   } catch (error) {
     scenarioFailures.push(error instanceof Error ? error.message : String(error));
   }
@@ -804,7 +828,7 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
     diagnostics,
     scrollHeight: snapshot.scrollHeight,
     captured,
-    expected: expectedScreenshots(showcaseIds),
+    expected: expectedScreenshots(showcaseIds, options.showcaseOnly),
     scenarioFailures,
   });
   process.stdout.write(`${JSON.stringify({

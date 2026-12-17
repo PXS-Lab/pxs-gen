@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./docs/assets/pxs-gen-hero.png" alt="pxs-gen — five verified 64x64 archetypes on the pxs-gen/2.0 pixel character protocol" width="100%" />
+  <img src="./docs/assets/pxs-gen-hero.png" alt="pxs-gen — six verified 64x64 characters on the pxs-gen/2.0 pixel character protocol" width="100%" />
 </p>
 
 <h1 align="center">pxs-gen</h1>
@@ -23,20 +23,20 @@
 
 **pxs-gen** describes a fixed 64×64 pixel character as a portable `pxs-gen/2.0` delta bundle on the immutable `humanoid-64` base, compiles it into deterministic frames, and drives or renders it in the browser with zero runtime dependencies.
 
-- **Protocol (`pxs-gen/2.0`)** — fixed 64×64 canvas, `groundY = 50`, delta-only bundles, closed body/equipment/VFX slots, 9 layer groups, 14 pose variants, typed `pxs-action-ext/2.0` action extensions and the locked 28-action `2.0.0` library.
-- **Compiler (`pxs-gen/pixel`)** — `compileV2Character` / `compileV2Bundle` produce deterministic RGBA frames plus structural diagnostics (`EDGE_OVERFLOW`, `ANCHOR_DRIFT`, `LAYER_CLIPPING`, `DETACHED_LIMB`, `POSE_MISSING`, `EMPTY_FRAME`).
+- **Protocol (`pxs-gen/2.0`)** — fixed 64×64 canvas, `groundY = 50`, delta-only bundles, 3-tone or 6-tone color ramps, semantic material symbols and part flags, per-layer action frames, closed body/equipment/VFX slots, 9 layer groups, 14 pose variants, 14 generic VFX ids, typed `pxs-action-ext/2.0` action extensions and the locked 28-action `2.0.0` library.
+- **Compiler (`pxs-gen/pixel`)** — `compileV2Character` / `compileV2Bundle` resolve per-layer transforms through the deterministic 10-pass compositor and produce RGBA frames without per-frame pose fields, plus structural diagnostics (`EDGE_OVERFLOW`, `ANCHOR_DRIFT`, `LAYER_CLIPPING`, `DETACHED_LIMB`, `POSE_MISSING`, `EMPTY_FRAME`; `POSE_MISSING` is explicit-only).
 - **Runtime & renderer** — `createV2Playback` drives deterministic playback; `drawFrame`, `drawFrameComposite`, `CharacterController` and `<pxs-character>` render to Canvas 2D in browsers, React and Vue.
-- **Authoring tools** — the `pxs-gen` CLI (exactly 8 commands), the `@pxs-gen/mcp` stdio server (exactly 7 tools) and a static local Viewer with drag-and-drop loading, a 28-action deck, whitebox comparison and structural diagnostics.
-- **Verified archetypes** — Knight, Mage, Rogue, Engineer and Archer are original MIT-licensed delta bundles in [`examples/characters/`](./examples/characters/), all verified at `0/28` structural breaks with zero overflow frames and independent neutral-palette blind distinctness mean `4.9/5`.
+- **Authoring tools** — the `pxs-gen` CLI (exactly 8 commands), the `@pxs-gen/mcp` stdio server (exactly 7 tools) and a static local Viewer studio with showcase switching, drag-and-drop loading, zoom/facing controls, a grouped 28-action deck, whitebox comparison, guides, slot try-on and a machine diagnostics channel.
+- **Verified characters** — Starter (`starter-humanoid`) plus Knight, Mage, Rogue, Engineer and Archer are original MIT-licensed delta bundles, all verified with `node scripts/qa-fidelity.ts --bundle <dir> --strict`: 28 actions and 110 frames each, 0 errors, 0 `POSE_MISSING`, 0 overflow, and at least 2 unique frame hashes per preset action.
 
 ## Showcase
 
-All showcase images are generated deterministically from the five verified bundles with `compileV2Character` + `drawFrame`. Click a portrait for its idle GIF; hashes and bundle provenance live in [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json).
+All showcase images are generated deterministically from the six verified bundles with `compileV2Character` + `drawFrame`. Click a portrait for its idle GIF; the six-tile hero is `1536×320`, and `characters[]` hashes and bundle provenance live in [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json).
 
-| Knight | Mage | Rogue | Engineer | Archer |
-| :---: | :---: | :---: | :---: | :---: |
-| [![Knight](./docs/assets/showcase-knight.png)](./docs/assets/showcase-knight-idle.gif) | [![Mage](./docs/assets/showcase-mage.png)](./docs/assets/showcase-mage-idle.gif) | [![Rogue](./docs/assets/showcase-rogue.png)](./docs/assets/showcase-rogue-idle.gif) | [![Engineer](./docs/assets/showcase-engineer.png)](./docs/assets/showcase-engineer-idle.gif) | [![Archer](./docs/assets/showcase-archer.png)](./docs/assets/showcase-archer-idle.gif) |
-| [idle GIF](./docs/assets/showcase-knight-idle.gif) | [idle GIF](./docs/assets/showcase-mage-idle.gif) | [idle GIF](./docs/assets/showcase-rogue-idle.gif) | [idle GIF](./docs/assets/showcase-engineer-idle.gif) | [idle GIF](./docs/assets/showcase-archer-idle.gif) |
+| Starter | Knight | Mage | Rogue | Engineer | Archer |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| [![Starter](./docs/assets/showcase-starter-humanoid.png)](./docs/assets/showcase-starter-humanoid-idle.gif) | [![Knight](./docs/assets/showcase-knight.png)](./docs/assets/showcase-knight-idle.gif) | [![Mage](./docs/assets/showcase-mage.png)](./docs/assets/showcase-mage-idle.gif) | [![Rogue](./docs/assets/showcase-rogue.png)](./docs/assets/showcase-rogue-idle.gif) | [![Engineer](./docs/assets/showcase-engineer.png)](./docs/assets/showcase-engineer-idle.gif) | [![Archer](./docs/assets/showcase-archer.png)](./docs/assets/showcase-archer-idle.gif) |
+| [idle GIF](./docs/assets/showcase-starter-humanoid-idle.gif) | [idle GIF](./docs/assets/showcase-knight-idle.gif) | [idle GIF](./docs/assets/showcase-mage-idle.gif) | [idle GIF](./docs/assets/showcase-rogue-idle.gif) | [idle GIF](./docs/assets/showcase-engineer-idle.gif) | [idle GIF](./docs/assets/showcase-archer-idle.gif) |
 
 ---
 
@@ -189,7 +189,7 @@ If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-
 ### Authoring Workflow
 
 1. `init ./my-hero` creates `character.json` and the initial `checkpoint-1` snapshot at revision 1 (`init`).
-2. Edit the `pxs-gen/2.0` delta bundle (`palette`, `parts`, `equipment`, optional `vfxParts`/`vfx`/`actionExtensions`), or use the internal `@pxs-gen/workspace` kernel class `CharacterWorkspace` (`upsertPart`, `patchPartRegion`, `patchPartAnchor`, `importPng`, `checkpoint`, `undo`, `renderPreview`, `validate`).
+2. Edit the `pxs-gen/2.0` delta bundle (`palette` ramps/materials/slotRamps, `parts` rasters/symbols/flags, `equipment`, optional `vfxParts`/`vfx`/`actionExtensions`), or use the internal `@pxs-gen/workspace` kernel class `CharacterWorkspace` (`upsertPart`, `patchPartRegion`, `patchPartAnchor`, `importPng`, `checkpoint`, `undo`, `renderPreview`, `validate`). Required pose variants come from `REQUIRED_LAYER_POSES`; check a bundle with `node scripts/qa-fidelity.ts --bundle <dir> --strict`.
 3. `validate ./my-hero [--strict]` checks protocol invariants and prints `{ ok, issues }`; exit code `3` means validation errors.
 4. `render ./my-hero --action <id> --frame <n> --out <png>` writes one deterministic logical 64×64 frame as a 256×256 PNG at the default scale 4 and prints its `pxs-gen/spatial-manifest/2.0` manifest.
 5. `build ./my-hero --out ./my-hero-dist` writes canonical `character.json` and `character.build.json` (`pxs-gen/build/2.0`).
@@ -203,33 +203,32 @@ If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-
 
 Workflow:
 
-1. Open the printed URL.
-2. Drop or choose a character JSON (`character.json` / `bundle.json` or another `.json` bundle), a folder containing the bundle, or a ZIP archive with `character.json` / `bundle.json` at its root (16 MiB compressed and 64 MiB expanded limits).
-3. Optionally add `pxs-action-ext/2.0` action extension JSON files (up to 8 per load), before or after loading the character.
+1. Open the printed URL. The Viewer auto-loads the built-in `Whitebox` (`humanoid-64`) showcase entry, plays `idle` and reports `Loaded`; the Showcase switcher loads Whitebox, Starter, Knight, Mage, Rogue, Engineer and Archer with the same `source: 'showcase'` path.
+2. Drop or choose a character JSON (`character.json` / `bundle.json` or another `.json` bundle), a folder containing the bundle, or a ZIP archive with `character.json` / `bundle.json` at its root (16 MiB compressed and 64 MiB expanded limits). A loaded file/folder/ZIP replaces the showcase entry.
+3. Optionally add `pxs-action-ext/2.0` action extension JSON files (up to 8 per load), before or after loading the character. Invalid character or extension drops show a plain-language toast for 4 seconds, keep the previous character loaded, and report details only in the diagnostics channel.
 4. Inspect and iterate:
-   - **Action Deck** — all 28 preset actions in constant order plus validated extension actions sorted by id.
+   - **Stage and view** — Zoom `4x`, `6x`, `8x`; Facing `Right` (`e`) / `Left` (`w`); Whitebox compare `Off`, `Onion-skin` (`onion-skin`, half-alpha base composite) and `Side-by-side` (`side-by-side`, two 64×64 frames); Guides `Grid` (8 px strong lines), `Ground` (`y = 50`) and `Body` (32×32 at `[16, 18]`).
+   - **Action Deck** — grouped under `Locomotion`, `Combat`, `Reactions` and `Extensions`; all 28 preset actions in constant order plus validated extension actions sorted by id.
    - **Playback** — Play/Pause, Step, Restart and speeds `0.25x`, `0.5x`, `1x`, `2x`.
-   - **Whitebox** — `Off`, `onion-skin` (half-alpha base composite) and `side-by-side` (two 64×64 frames).
-   - **Guides** — `Grid`, `Body guide` (32×32 at `[16, 18]`) and `Overflow` outline/badge for out-of-canvas cells.
-   - **Slot try-on** — toggles for 5 body slots, 8 equipment slots and VFX (14 toggles total).
-   - **QA** — `Run auto-cycle` checks every frame of every action and fills the QA report.
-   - **Diagnostics & pose coverage** — structural diagnostics with JSON Pointers and per-action requested/resolved pose fallback sources.
+   - **Slot try-on** — toggles for 5 body slots, 8 equipment slots and VFX (14 toggles total) plus a `Whitebox` toggle for `hideEquipment`; slots absent from the loaded bundle are disabled with `title="Not present on this character"`.
+   - **Machine diagnostics** — no table walls or QA panel in the human UI. The Viewer publishes a deep-frozen `pxs-gen/viewer-diagnostics/1` report to `window.__PXS_VIEWER_DIAGNOSTICS__` and an identical canonical JSON string in the hidden `<script id="pxs-viewer-diagnostics" type="application/json">` element after each load, extension attach and slot toggle. Use `node scripts/qa-fidelity.ts --bundle <dir> --strict` for deterministic fidelity gates and `node scripts/qa-viewer.ts --dist packages/viewer/dist --out <dir>` for the headless Viewer proof.
 
 ---
 
-## Verified Archetypes
+## Verified Characters
 
-Five original, MIT-licensed delta bundles ship as authoring examples in [`examples/characters/`](./examples/characters/). Each bundle has complete inline rasters and its own `LICENSE-MANIFEST.json`:
+Six original, MIT-licensed `pxs-gen/2.0` delta bundles ship as authoring references: the built-in Starter fixture in [`fixtures/starter-humanoid/`](./fixtures/starter-humanoid/) and five examples in [`examples/characters/`](./examples/characters/). Each bundle has complete inline rasters, 3-tone or 6-tone ramps, declared materials/symbol bindings, per-part poses covering `REQUIRED_LAYER_POSES`, and its own `LICENSE-MANIFEST.json`:
 
-| Archetype | Bundle | Silhouette focus |
+| Character | Bundle | Silhouette focus |
 | :--- | :--- | :--- |
+| Starter | [`fixtures/starter-humanoid/character.json`](./fixtures/starter-humanoid/character.json) | Original starter humanoid with simple tunic and gear. |
 | Knight | [`examples/characters/knight/character.json`](./examples/characters/knight/character.json) | Closed helm, plate, cape, sword and shield. |
 | Mage | [`examples/characters/mage/character.json`](./examples/characters/mage/character.json) | Long hair, robe, staff and tome. |
 | Rogue | [`examples/characters/rogue/character.json`](./examples/characters/rogue/character.json) | Hood-like hair, light gear, short cape and dual blades. |
 | Engineer | [`examples/characters/engineer/character.json`](./examples/characters/engineer/character.json) | Broad gear, hammer and wrench. |
 | Archer | [`examples/characters/archer/character.json`](./examples/characters/archer/character.json) | Swept hair, light gear, short cape, bow and quiver. |
 
-Verified against the accepted Viewer: every archetype compiles all 28 preset actions, records `0/28` broken actions, zero `EDGE_OVERFLOW` frames, passes first-drop loading, and scored independent neutral-palette blind distinctness mean `4.9/5` (10/10 pairs at least 4, minimum pair 4). Showcase PNG/GIF assets and SHA-256 provenance are in [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json).
+Verified with `node scripts/qa-fidelity.ts --strict` over all six bundles (`pxs-gen/qa/1`): every bundle compiles 28 preset actions and 110 frames with 0 errors, 0 warnings, 0 `POSE_MISSING`, 0 `EDGE_OVERFLOW`, and at least 2 unique frame hashes on every preset action; `examples/characters/archetypes.test.ts` also asserts pairwise-distinct `hashBytes` idle frame 0 hashes and manifest hashes. Showcase PNG/GIF assets, the six-tile hero and `characters[]` SHA-256 provenance live in [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json); the Viewer headless proof is `scripts/qa-viewer.ts`.
 
 ---
 
