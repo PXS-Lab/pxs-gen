@@ -37,6 +37,11 @@ related_components:
 - Validate implicit data as well as supplied data. When a body slot ramp is rebound without a replacement part, check the frozen base raster's symbol capacity against the effective ramp before compilation.
 - Treat workspace journal and checkpoint metadata as untrusted input. Validate tracked paths, checkpoint ids, filenames and backup basenames before any read, write, rename or delete. A fixed single-file workspace should accept only `character.json` as a tracked snapshot path.
 - Keep core packages DOM-free and dependency-free. Put Node/browser adapters at the edges, and prove release topology with installed tarballs rather than workspace aliases.
+- Do not use `putImageData` plus `globalAlpha` for overlay compositing: `putImageData` ignores canvas compositing state. Keep frame blending in a core compositor (`drawFrameComposite`) that returns a deterministic RGBA result and performs one pixel write, so Viewer code owns layout only.
+- Capture browser drop payloads synchronously before any `await`. `DataTransferItem` handles expire after the synchronous drop handler; walking the first item asynchronously otherwise silently loses later items in the same batch.
+- Classify mixed JSON uploads by schema before enforcing per-category limits. Eight pending extensions plus one character bundle is valid and must not be counted as nine extensions.
+- Treat build output paths as an allowlisted trust boundary before `rmSync`: reject symlinked, nested, coincident or source-containing output roots for both core and Viewer builds. Release verification must compare actual bytes and permit only the fixed browser import-map specifiers, not skip the whole asset tree.
+- Make playback notifications explicit across scheduled versus priming ticks. A controller that samples frame zero without notifying may appear to play while never redrawing; behavioral tests must assert the rendered frame/label, not only internal counters.
 
 ## Why This Works
 
