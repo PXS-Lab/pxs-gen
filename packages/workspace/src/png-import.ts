@@ -1,0 +1,785 @@
+/**
+ * Deterministic reference PNG import: downscale, median-cut quantize, align,
+ * crop to the slot region, map to a 3/6-tone ramp and emit equipment parts.
+ */
+
+import {
+  BODY_SLOTS,
+  EQUIPMENT_SLOTS,
+  GROUND_Y,
+  POSE_VARIANTS,
+  REQUIRED_LAYER_POSES,
+  SLOT_ANCHORS,
+  type CharacterSlot,
+  type ColorRamp,
+  type EquipmentSlot,
+  type LayerGroup,
+  type PoseRaster,
+  type PoseVariant,
+  type V2Bundle,
+  type V2Part,
+} from '@pxs-gen/protocol';
+
+import type { GuideBackground } from './guides.ts';
+import { decodePng } from './png.ts';
+import { SLOT_REGIONS, type SlotRegion } from './slot-regions.ts';
+import { WorkspaceError } from './transaction.ts';
+
+export interface ImportOptions {
+  background: GuideBackground;
+  ramp: 3 | 6;
+  characterId: string;
+  parts: readonly Partial<Record<CharacterSlot, Uint8Array>>[];
+  poses: readonly Partial<Record<CharacterSlot, Partial<Record<PoseVariant, Uint8Array>>>>[];
+  rampNames: Readonly<Partial<Record<CharacterSlot, string>>>;
+}
+
+export interface ImportDiagnostic {
+  code:
+    | 'IMPORT_DRIFT'
+    | 'IMPORT_OVERFLOW'
+    | 'IMPORT_EMPTY'
+    | 'IMPORT_UNMAPPED'
+    | 'POSE_COVERAGE_REQUIRED'
+    | 'SLOT_NOT_ALLOWED';
+  slot: string;
+  message: string;
+  details?: unknown;
+}
+
+export interface ImportResult {
+  ok: boolean;
+  diagnostics: readonly ImportDiagnostic[];
+  bundle: V2Bundle | null;
+  parts: readonly {
+    slot: CharacterSlot;
+    partId: string;
+    pose: PoseVariant;
+    width: number;
+    height: number;
+    anchor: [number, number];
+    colors: number;
+  }[];
+}
+
+type Rgb = readonly [number, number, number];
+
+const CANVAS = 64;
+const PIXELS = CANVAS * CANVAS;
+const MAX_PALETTE = 16;
+const KEY_DISTANCE_SQ = 48 * 48;
+const ID_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
+const RESERVED_RAMPS: Readonly<Record<string, true>> = {
+  body_primary: true,
+  body_shadow: true,
+  body_skin: true,
+  body_skin_shadow: true,
+  vfx: true,
+};
+const SLOT_LAYER: Readonly<Record<EquipmentSlot, LayerGroup>> = {
+  hair: 'head',
+  helmet: 'head',
+  chest: 'torso',
+  arms_gear: 'arms',
+  legs_gear: 'legs',
+  cape: 'cape',
+  weapon: 'weapon',
+  offhand: 'offhand',
+};
+const CHARACTER_SLOTS: readonly CharacterSlot[] = [...BODY_SLOTS, ...EQUIPMENT_SLOTS];
+const CHARACTER_SLOTS_BY_NAME: Readonly<Record<string, true>> = Object.fromEntries(
+  CHARACTER_SLOTS.map((slot) => [slot, true]),
+);
+const POSES_BY_NAME: Readonly<Record<string, true>> = Object.fromEntries(
+  POSE_VARIANTS.map((variant) => [variant, true]),
+);
+
+interface ColorEntry {
+  packed: number;
+  r: number;
+  g: number;
+  b: number;
+  count: number;
+}
+
+interface QuantizedImage {
+  mask: Uint8Array;
+  rgb: Uint8Array;
+}
+
+interface Crop {
+  kept: Uint8Array;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  width: number;
+  height: number;
+  overflow: number;
+  empty: boolean;
+}
+
+interface MappedRamp {
+  ramp: ColorRamp;
+  picked: Rgb[];
+  grid: string[];
+  colors: number;
+}
+
+function parseKey(background: GuideBackground): Rgb | null {
+  if (background === 'transparent') return null;
+  if (!/^#[0-9a-fA-F]{6}$/.test(background)) {
+    throw new WorkspaceError('IMPORT_INPUT_INVALID', 'import background must be "transparent" or "#rrggbb"', { background });
+  }
+  return [
+    Number.parseInt(background.slice(1, 3), 16),
+    Number.parseInt(background.slice(3, 5), 16),
+    Number.parseInt(background.slice(5, 7), 16),
+  ];
+}
+
+function medianCut(entries: readonly ColorEntry[]): Rgb[] {
+  if (entries.length === 0) return [];
+  let boxes: ColorEntry[][] = [entries.slice()];
+  const channelRange = (box: readonly ColorEntry[]): { channel: 'r' | 'g' | 'b'; range: number } => {
+    let minR = 255;
+    let maxR = 0;
+    let minG = 255;
+    let maxG = 0;
+    let minB = 255;
+    let maxB = 0;
+    for (const entry of box) {
+      if (entry.r < minR) minR = entry.r;
+      if (entry.r > maxR) maxR = entry.r;
+      if (entry.g < minG) minG = entry.g;
+      if (entry.g > maxG) maxG = entry.g;
+      if (entry.b < minB) minB = entry.b;
+      if (entry.b > maxB) maxB = entry.b;
+    }
+    const ranges = [maxR - minR, maxG - minG, maxB - minB] as const;
+    if (ranges[0] >= ranges[1] && ranges[0] >= ranges[2]) return { channel: 'r', range: ranges[0] };
+    if (ranges[1] >= ranges[2]) return { channel: 'g', range: ranges[1] };
+    return { channel: 'b', range: ranges[2] };
+  };
+
+  while (boxes.length < MAX_PALETTE) {
+    let bestIndex = -1;
+    let bestRange = 0;
+    let bestTotal = -1;
+    for (let index = 0; index < boxes.length; index += 1) {
+      const box = boxes[index]!;
+      if (box.length < 2) continue;
+      const { range } = channelRange(box);
+      if (range === 0) continue;
+      let total = 0;
+      for (const entry of box) total += entry.count;
+      if (range > bestRange || (range === bestRange && total > bestTotal)) {
+        bestIndex = index;
+        bestRange = range;
+        bestTotal = total;
+      }
+    }
+    if (bestIndex < 0) break;
+    const box = boxes[bestIndex]!;
+    const { channel } = channelRange(box);
+    const sorted = [...box].sort((left, right) =>
+      left[channel] - right[channel] || left.packed - right.packed || left.count - right.count);
+    let cumulative = 0;
+    let split = sorted.length - 1;
+    for (let index = 0; index < sorted.length - 1; index += 1) {
+      cumulative += sorted[index]!.count;
+      if (cumulative * 2 >= bestTotal) {
+        split = index + 1;
+        break;
+      }
+    }
+    boxes.splice(bestIndex, 1, sorted.slice(0, split), sorted.slice(split));
+  }
+
+  const palette: Rgb[] = [];
+  const seen = new Set<number>();
+  for (const box of boxes) {
+    let total = 0;
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    for (const entry of box) {
+      total += entry.count;
+      sumR += entry.r * entry.count;
+      sumG += entry.g * entry.count;
+      sumB += entry.b * entry.count;
+    }
+    const r = Math.round(sumR / total);
+    const g = Math.round(sumG / total);
+    const b = Math.round(sumB / total);
+    const packed = (r << 16) | (g << 8) | b;
+    if (seen.has(packed)) continue;
+    seen.add(packed);
+    palette.push([r, g, b]);
+  }
+  return palette;
+}
+
+function loadQuantized(bytes: Uint8Array, key: Rgb | null): QuantizedImage {
+  const decoded = decodePng(bytes);
+  const { width, height, rgba } = decoded;
+  if (width !== height || width < CANVAS || width > 256 || width % CANVAS !== 0) {
+    throw new WorkspaceError(
+      'PNG_INVALID',
+      `import PNG must be square and exactly 64/128/192/256 px, got ${String(width)}x${String(height)}`,
+      { width, height },
+    );
+  }
+  const scale = width / CANVAS;
+  const mask = new Uint8Array(PIXELS);
+  const rawRgb = new Uint8Array(PIXELS * 3);
+
+  const classify = (x: number, y: number): number => {
+    const at = (y * width + x) * 4;
+    const r = rgba[at]!;
+    const g = rgba[at + 1]!;
+    const b = rgba[at + 2]!;
+    const a = rgba[at + 3]!;
+    if (key === null) return a < 128 ? -1 : (r << 16) | (g << 8) | b;
+    const dr = r - key[0];
+    const dg = g - key[1];
+    const db = b - key[2];
+    return dr * dr + dg * dg + db * db <= KEY_DISTANCE_SQ ? -1 : (r << 16) | (g << 8) | b;
+  };
+
+  for (let ty = 0; ty < CANVAS; ty += 1) {
+    for (let tx = 0; tx < CANVAS; tx += 1) {
+      let value: number;
+      if (scale === 1) {
+        value = classify(tx, ty);
+      } else {
+        const counts = new Map<number, number>();
+        for (let oy = 0; oy < scale; oy += 1) {
+          for (let ox = 0; ox < scale; ox += 1) {
+            const sample = classify(tx * scale + ox, ty * scale + oy);
+            counts.set(sample, (counts.get(sample) ?? 0) + 1);
+          }
+        }
+        value = -1;
+        let bestCount = 0;
+        for (const [candidate, count] of counts) {
+          if (count > bestCount) {
+            bestCount = count;
+            value = candidate;
+          }
+        }
+      }
+      if (value === -1) continue;
+      const index = ty * CANVAS + tx;
+      mask[index] = 1;
+      rawRgb[index * 3] = (value >> 16) & 0xff;
+      rawRgb[index * 3 + 1] = (value >> 8) & 0xff;
+      rawRgb[index * 3 + 2] = value & 0xff;
+    }
+  }
+
+  const entries = new Map<number, ColorEntry>();
+  for (let index = 0; index < PIXELS; index += 1) {
+    if (mask[index] === 0) continue;
+    const r = rawRgb[index * 3]!;
+    const g = rawRgb[index * 3 + 1]!;
+    const b = rawRgb[index * 3 + 2]!;
+    const packed = (r << 16) | (g << 8) | b;
+    const existing = entries.get(packed);
+    if (existing) existing.count += 1;
+    else entries.set(packed, { packed, r, g, b, count: 1 });
+  }
+  const palette = medianCut([...entries.values()]);
+  const nearest = new Map<number, number>();
+  for (const entry of entries.values()) {
+    let bestIndex = 0;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (let index = 0; index < palette.length; index += 1) {
+      const color = palette[index]!;
+      const dr = entry.r - color[0];
+      const dg = entry.g - color[1];
+      const db = entry.b - color[2];
+      const distance = dr * dr + dg * dg + db * db;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestIndex = index;
+      }
+    }
+    nearest.set(entry.packed, bestIndex);
+  }
+  const quantized = new Uint8Array(PIXELS * 3);
+  for (let index = 0; index < PIXELS; index += 1) {
+    if (mask[index] === 0) continue;
+    const packed = (rawRgb[index * 3]! << 16) | (rawRgb[index * 3 + 1]! << 8) | rawRgb[index * 3 + 2]!;
+    const color = palette[nearest.get(packed) ?? 0]!;
+    quantized[index * 3] = color[0];
+    quantized[index * 3 + 1] = color[1];
+    quantized[index * 3 + 2] = color[2];
+  }
+  return { mask, rgb: quantized };
+}
+
+function regionMask(region: SlotRegion): { mask: Uint8Array; count: number } {
+  const mask = new Uint8Array(PIXELS);
+  let count = 0;
+  for (let y = region.y0; y <= region.y1; y += 1) {
+    for (let x = region.x0; x <= region.x1; x += 1) {
+      mask[y * CANVAS + x] = 1;
+      count += 1;
+    }
+  }
+  return { mask, count };
+}
+
+function findShift(mask: Uint8Array, target: Uint8Array, targetCount: number): { dx: number; dy: number } {
+  const offsets: Array<readonly [number, number]> = [];
+  for (let dx = -2; dx <= 2; dx += 1) {
+    for (let dy = -2; dy <= 2; dy += 1) offsets.push([dx, dy]);
+  }
+  offsets.sort((left, right) =>
+    (Math.abs(left[0]) + Math.abs(left[1])) - (Math.abs(right[0]) + Math.abs(right[1]))
+    || left[1] - right[1]
+    || left[0] - right[0]);
+
+  let bestDx = 0;
+  let bestDy = 0;
+  let bestIou = -1;
+  for (const [dx, dy] of offsets) {
+    let intersection = 0;
+    let foreground = 0;
+    for (let y = 0; y < CANVAS; y += 1) {
+      const sy = y - dy;
+      if (sy < 0 || sy >= CANVAS) continue;
+      for (let x = 0; x < CANVAS; x += 1) {
+        const sx = x - dx;
+        if (sx < 0 || sx >= CANVAS) continue;
+        if (mask[sy * CANVAS + sx] === 0) continue;
+        foreground += 1;
+        if (target[y * CANVAS + x] !== 0) intersection += 1;
+      }
+    }
+    const union = foreground + targetCount - intersection;
+    const iou = union === 0 ? 0 : intersection / union;
+    if (iou > bestIou) {
+      bestIou = iou;
+      bestDx = dx;
+      bestDy = dy;
+      if (iou === 1) break;
+    }
+  }
+  return { dx: bestDx, dy: bestDy };
+}
+
+function shiftRaster(image: QuantizedImage, dx: number, dy: number): QuantizedImage {
+  if (dx === 0 && dy === 0) return image;
+  const mask = new Uint8Array(PIXELS);
+  const rgb = new Uint8Array(PIXELS * 3);
+  for (let y = 0; y < CANVAS; y += 1) {
+    const sy = y - dy;
+    if (sy < 0 || sy >= CANVAS) continue;
+    for (let x = 0; x < CANVAS; x += 1) {
+      const sx = x - dx;
+      if (sx < 0 || sx >= CANVAS) continue;
+      if (image.mask[sy * CANVAS + sx] === 0) continue;
+      const target = y * CANVAS + x;
+      const source = sy * CANVAS + sx;
+      mask[target] = 1;
+      rgb[target * 3] = image.rgb[source * 3]!;
+      rgb[target * 3 + 1] = image.rgb[source * 3 + 1]!;
+      rgb[target * 3 + 2] = image.rgb[source * 3 + 2]!;
+    }
+  }
+  return { mask, rgb };
+}
+
+function cropToRegion(mask: Uint8Array, region: SlotRegion): Crop {
+  const kept = new Uint8Array(PIXELS);
+  let overflow = 0;
+  let x0 = CANVAS;
+  let y0 = CANVAS;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < CANVAS; y += 1) {
+    for (let x = 0; x < CANVAS; x += 1) {
+      if (mask[y * CANVAS + x] === 0) continue;
+      if (x < region.x0 || x > region.x1 || y < region.y0 || y > region.y1) {
+        overflow += 1;
+        continue;
+      }
+      kept[y * CANVAS + x] = 1;
+      if (x < x0) x0 = x;
+      if (y < y0) y0 = y;
+      if (x > x1) x1 = x;
+      if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < 0) {
+    return { kept, x0: 0, y0: 0, x1: 0, y1: 0, width: 0, height: 0, overflow, empty: true };
+  }
+  return { kept, x0, y0, x1, y1, width: x1 - x0 + 1, height: y1 - y0 + 1, overflow, empty: false };
+}
+
+function toHex(color: Rgb): string {
+  return `#${color.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function lumaOf(color: Rgb): number {
+  return 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2];
+}
+
+function distinctColorCount(crop: Crop, rgb: Uint8Array): number {
+  const seen = new Set<number>();
+  for (let y = crop.y0; y <= crop.y1; y += 1) {
+    for (let x = crop.x0; x <= crop.x1; x += 1) {
+      const index = y * CANVAS + x;
+      if (crop.kept[index] === 0) continue;
+      seen.add((rgb[index * 3]! << 16) | (rgb[index * 3 + 1]! << 8) | rgb[index * 3 + 2]!);
+    }
+  }
+  return seen.size;
+}
+
+function mapRamp(crop: Crop, rgb: Uint8Array, rampSize: 3 | 6): MappedRamp | null {
+  const colors = new Map<number, Rgb>();
+  const lumas = new Set<number>();
+  for (let y = crop.y0; y <= crop.y1; y += 1) {
+    for (let x = crop.x0; x <= crop.x1; x += 1) {
+      const index = y * CANVAS + x;
+      if (crop.kept[index] === 0) continue;
+      const color: Rgb = [rgb[index * 3]!, rgb[index * 3 + 1]!, rgb[index * 3 + 2]!];
+      const packed = (color[0] << 16) | (color[1] << 8) | color[2];
+      colors.set(packed, color);
+      lumas.add(lumaOf(color));
+    }
+  }
+  if (colors.size < rampSize || lumas.size < rampSize) return null;
+  const sorted = [...colors.entries()]
+    .map(([packed, color]) => ({ packed, color, luma: lumaOf(color) }))
+    .sort((left, right) => left.luma - right.luma || left.packed - right.packed);
+  const picked: Array<{ color: Rgb; luma: number }> = [];
+  for (let step = 0; step < rampSize; step += 1) {
+    const index = Math.round((step * (sorted.length - 1)) / (rampSize - 1));
+    picked.push(sorted[index]!);
+  }
+  for (let step = 1; step < picked.length; step += 1) {
+    if (picked[step]!.luma <= picked[step - 1]!.luma) return null;
+  }
+  const pickedColors = picked.map((entry) => entry.color);
+  const ramp = pickedColors.map(toHex) as unknown as ColorRamp;
+  const grid: string[] = [];
+  for (let y = crop.y0; y <= crop.y1; y += 1) {
+    let row = '';
+    for (let x = crop.x0; x <= crop.x1; x += 1) {
+      const index = y * CANVAS + x;
+      if (crop.kept[index] === 0) {
+        row += '.';
+        continue;
+      }
+      const r = rgb[index * 3]!;
+      const g = rgb[index * 3 + 1]!;
+      const b = rgb[index * 3 + 2]!;
+      let bestIndex = 0;
+      let bestDistance = Number.POSITIVE_INFINITY;
+      for (let step = 0; step < pickedColors.length; step += 1) {
+        const color = pickedColors[step]!;
+        const dr = r - color[0];
+        const dg = g - color[1];
+        const db = b - color[2];
+        const distance = dr * dr + dg * dg + db * db;
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestIndex = step;
+        }
+      }
+      row += String(bestIndex + 1);
+    }
+    grid.push(row);
+  }
+  return { ramp, picked: pickedColors, grid, colors: colors.size };
+}
+
+function mapPoseGrid(crop: Crop, rgb: Uint8Array, picked: readonly Rgb[]): string[] {
+  const grid: string[] = [];
+  for (let y = crop.y0; y <= crop.y1; y += 1) {
+    let row = '';
+    for (let x = crop.x0; x <= crop.x1; x += 1) {
+      const index = y * CANVAS + x;
+      if (crop.kept[index] === 0) {
+        row += '.';
+        continue;
+      }
+      const r = rgb[index * 3]!;
+      const g = rgb[index * 3 + 1]!;
+      const b = rgb[index * 3 + 2]!;
+      let bestIndex = 0;
+      let bestDistance = Number.POSITIVE_INFINITY;
+      for (let step = 0; step < picked.length; step += 1) {
+        const color = picked[step]!;
+        const dr = r - color[0];
+        const dg = g - color[1];
+        const db = b - color[2];
+        const distance = dr * dr + dg * dg + db * db;
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestIndex = step;
+        }
+      }
+      row += String(bestIndex + 1);
+    }
+    grid.push(row);
+  }
+  return grid;
+}
+
+function assertCharacterSlot(rawSlot: string): CharacterSlot {
+  if (!Object.hasOwn(CHARACTER_SLOTS_BY_NAME, rawSlot)) {
+    throw new WorkspaceError('IMPORT_INPUT_INVALID', `unknown character slot "${rawSlot}"`, {
+      slot: rawSlot,
+      allowed: CHARACTER_SLOTS,
+    });
+  }
+  return rawSlot as CharacterSlot;
+}
+
+function assertRampName(name: string): void {
+  if (!ID_RE.test(name) || Object.hasOwn(RESERVED_RAMPS, name)) {
+    throw new WorkspaceError('IMPORT_INPUT_INVALID', `invalid ramp name "${name}"`, { rampName: name });
+  }
+}
+
+/** Convert supplied reference PNGs into delta-only equipment parts on a copy of the base bundle. */
+export function convertPngToParts(base: V2Bundle, options: ImportOptions): ImportResult {
+  const key = parseKey(options.background);
+  if (options.ramp !== 3 && options.ramp !== 6) {
+    throw new WorkspaceError('IMPORT_INPUT_INVALID', 'import ramp must be 3 or 6', { ramp: options.ramp });
+  }
+  if (!ID_RE.test(options.characterId)) {
+    throw new WorkspaceError('IMPORT_INPUT_INVALID', `invalid character id "${options.characterId}"`, {
+      characterId: options.characterId,
+    });
+  }
+
+  const defaultImages = new Map<CharacterSlot, Uint8Array>();
+  for (const record of options.parts) {
+    for (const [rawSlot, bytes] of Object.entries(record)) {
+      if (bytes === undefined) continue;
+      defaultImages.set(assertCharacterSlot(rawSlot), bytes);
+    }
+  }
+  const poseImages = new Map<CharacterSlot, Map<PoseVariant, Uint8Array>>();
+  for (const record of options.poses) {
+    for (const [rawSlot, variants] of Object.entries(record)) {
+      if (variants === undefined) continue;
+      const slot = assertCharacterSlot(rawSlot);
+      let slotVariants = poseImages.get(slot);
+      if (!slotVariants) {
+        slotVariants = new Map();
+        poseImages.set(slot, slotVariants);
+      }
+      for (const [rawVariant, bytes] of Object.entries(variants)) {
+        if (bytes === undefined) continue;
+        if (!Object.hasOwn(POSES_BY_NAME, rawVariant) || rawVariant === 'default') {
+          throw new WorkspaceError('IMPORT_INPUT_INVALID', `unknown pose variant "${rawVariant}"`, {
+            slot,
+            variant: rawVariant,
+            allowed: POSE_VARIANTS.filter((variant) => variant !== 'default'),
+          });
+        }
+        slotVariants.set(rawVariant as PoseVariant, bytes);
+      }
+    }
+  }
+
+  const diagnostics: ImportDiagnostic[] = [];
+  let errorCount = 0;
+  const report = (diagnostic: ImportDiagnostic): void => {
+    diagnostics.push(diagnostic);
+    if (diagnostic.code !== 'IMPORT_DRIFT' && diagnostic.code !== 'IMPORT_OVERFLOW') errorCount += 1;
+  };
+  const partInfos: ImportResult['parts'][number][] = [];
+  const bundle = structuredClone(base);
+  bundle.id = options.characterId;
+  let emittedSlots = 0;
+
+  for (const slot of CHARACTER_SLOTS) {
+    const hasDefault = defaultImages.has(slot);
+    const poseMap = poseImages.get(slot);
+    const hasPoses = poseMap !== undefined && poseMap.size > 0;
+    if (!hasDefault && !hasPoses) continue;
+
+    if ((BODY_SLOTS as readonly string[]).includes(slot)) {
+      report({
+        code: 'SLOT_NOT_ALLOWED',
+        slot,
+        message: `body slot "${slot}" cannot be imported; only equipment slots are allowed`,
+      });
+      continue;
+    }
+    const equipmentSlot = slot as EquipmentSlot;
+    const errorsBeforeSlot = errorCount;
+
+    const defaultBytes = defaultImages.get(slot);
+    if (defaultBytes === undefined) {
+      report({
+        code: 'IMPORT_EMPTY',
+        slot,
+        message: `slot "${slot}" requires a default PNG in --parts`,
+      });
+      continue;
+    }
+
+    const region = SLOT_REGIONS[equipmentSlot];
+    const regionTarget = regionMask(region);
+    const defaultLoaded = loadQuantized(defaultBytes, key);
+    const defaultShift = findShift(defaultLoaded.mask, regionTarget.mask, regionTarget.count);
+    if (defaultShift.dx !== 0 || defaultShift.dy !== 0) {
+      report({
+        code: 'IMPORT_DRIFT',
+        slot,
+        message: `slot "${slot}" aligned by (${String(defaultShift.dx)}, ${String(defaultShift.dy)})`,
+        details: { dx: defaultShift.dx, dy: defaultShift.dy },
+      });
+    }
+    const defaultRaster = shiftRaster(defaultLoaded, defaultShift.dx, defaultShift.dy);
+    const defaultCrop = cropToRegion(defaultRaster.mask, region);
+    if (defaultCrop.overflow > 0) {
+      report({
+        code: 'IMPORT_OVERFLOW',
+        slot,
+        message: `slot "${slot}" dropped ${String(defaultCrop.overflow)} foreground pixel(s) outside its region`,
+        details: { count: defaultCrop.overflow },
+      });
+    }
+    if (defaultCrop.empty) {
+      report({
+        code: 'IMPORT_EMPTY',
+        slot,
+        message: `slot "${slot}" has no foreground pixels inside its region`,
+      });
+      continue;
+    }
+    const mapped = mapRamp(defaultCrop, defaultRaster.rgb, options.ramp);
+    if (mapped === null) {
+      report({
+        code: 'IMPORT_UNMAPPED',
+        slot,
+        message: `slot "${slot}" has fewer than ${String(options.ramp)} distinct-luma colors for a ${String(options.ramp)}-tone ramp`,
+      });
+      continue;
+    }
+
+    const required = REQUIRED_LAYER_POSES[SLOT_LAYER[equipmentSlot]];
+    const missing = required.filter((variant) => poseMap?.get(variant) === undefined);
+    if (missing.length > 0) {
+      report({
+        code: 'POSE_COVERAGE_REQUIRED',
+        slot,
+        message: `slot "${slot}" is missing required pose variant(s): ${missing.join(', ')}`,
+        details: { missing },
+      });
+      continue;
+    }
+
+    let defaultKeptCount = 0;
+    for (let index = 0; index < PIXELS; index += 1) defaultKeptCount += defaultCrop.kept[index]!;
+    const slotAnchor = [
+      32 + SLOT_ANCHORS[equipmentSlot][0] - defaultCrop.x0,
+      GROUND_Y + SLOT_ANCHORS[equipmentSlot][1] - defaultCrop.y0,
+    ] as [number, number];
+    const partId = `${equipmentSlot}-${options.characterId}`;
+    if (!ID_RE.test(partId)) {
+      throw new WorkspaceError('IMPORT_INPUT_INVALID', `invalid part id "${partId}"`, { partId });
+    }
+    const slotParts: ImportResult['parts'][number][] = [{
+      slot: equipmentSlot,
+      partId,
+      pose: 'default',
+      width: defaultCrop.width,
+      height: defaultCrop.height,
+      anchor: [slotAnchor[0], slotAnchor[1]],
+      colors: mapped.colors,
+    }];
+    const rasterPoses: Partial<Record<PoseVariant, PoseRaster>> = {};
+    const defaultRasterPose: PoseRaster = { grid: mapped.grid, anchor: [slotAnchor[0], slotAnchor[1]] };
+
+    for (const variant of POSE_VARIANTS) {
+      if (variant === 'default') continue;
+      const poseBytes = poseMap?.get(variant);
+      if (poseBytes === undefined) continue;
+      const loaded = loadQuantized(poseBytes, key);
+      const shift = findShift(loaded.mask, defaultCrop.kept, defaultKeptCount);
+      if (shift.dx !== 0 || shift.dy !== 0) {
+        report({
+          code: 'IMPORT_DRIFT',
+          slot,
+          message: `slot "${slot}" pose "${variant}" aligned by (${String(shift.dx)}, ${String(shift.dy)})`,
+          details: { dx: shift.dx, dy: shift.dy },
+        });
+      }
+      const raster = shiftRaster(loaded, shift.dx, shift.dy);
+      const crop = cropToRegion(raster.mask, region);
+      if (crop.overflow > 0) {
+        report({
+          code: 'IMPORT_OVERFLOW',
+          slot,
+          message: `slot "${slot}" pose "${variant}" dropped ${String(crop.overflow)} foreground pixel(s) outside its region`,
+          details: { count: crop.overflow },
+        });
+      }
+      if (crop.empty) {
+        report({
+          code: 'IMPORT_EMPTY',
+          slot,
+          message: `slot "${slot}" pose "${variant}" has no foreground pixels inside its region`,
+        });
+        continue;
+      }
+      const anchor = [
+        32 + SLOT_ANCHORS[equipmentSlot][0] - crop.x0,
+        GROUND_Y + SLOT_ANCHORS[equipmentSlot][1] - crop.y0,
+      ] as [number, number];
+      rasterPoses[variant] = {
+        grid: mapPoseGrid(crop, raster.rgb, mapped.picked),
+        anchor: [anchor[0], anchor[1]],
+      };
+      slotParts.push({
+        slot: equipmentSlot,
+        partId,
+        pose: variant,
+        width: crop.width,
+        height: crop.height,
+        anchor: [anchor[0], anchor[1]],
+        colors: distinctColorCount(crop, raster.rgb),
+      });
+    }
+    if (errorCount !== errorsBeforeSlot) continue;
+
+    const rampName = options.rampNames[equipmentSlot] ?? `${equipmentSlot}_${options.characterId}`;
+    assertRampName(rampName);
+    const part: V2Part = {
+      id: partId,
+      slot: equipmentSlot,
+      raster: {
+        default: defaultRasterPose,
+        ...(Object.keys(rasterPoses).length > 0 ? { poses: rasterPoses } : {}),
+      },
+    };
+    bundle.parts = { ...bundle.parts, [equipmentSlot]: part };
+    bundle.equipment = { ...bundle.equipment, [equipmentSlot]: partId };
+    bundle.palette = {
+      ...bundle.palette,
+      ramps: { ...bundle.palette.ramps, [rampName]: mapped.ramp },
+      slotRamps: { ...bundle.palette.slotRamps, [equipmentSlot]: rampName },
+    };
+    partInfos.push(...slotParts);
+    emittedSlots += 1;
+  }
+
+  const ok = errorCount === 0 && emittedSlots > 0;
+  return {
+    ok,
+    diagnostics,
+    bundle: ok ? bundle : null,
+    parts: partInfos,
+  };
+}

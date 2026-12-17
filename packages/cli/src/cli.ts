@@ -7,6 +7,7 @@ import { CharacterWorkspace, validateWorkspaceBundle } from '@pxs-gen/workspace'
 
 import { parseExportArgs, runExport } from './export.ts';
 import { parseGuideArgs, runGuide } from './guide.ts';
+import { parseImportArgs, runImport } from './import.ts';
 import { initWorkspace } from './init.ts';
 import { simulatePlayback } from './simulate.ts';
 import type { SimulateSpeed } from './simulate.ts';
@@ -26,6 +27,8 @@ const USAGE = [
   '       pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25|0.5|1|2] [--facing e|w] [--hide-equipment]',
   '       pxs-gen export <dir|bundle.json> --out <dir> [...]',
   '       pxs-gen guide --subject character --out <dir> [--bg transparent|#rrggbb] [--scale 1..8]',
+  '       pxs-gen import <dir|bundle.json> --parts <slot>=<png>[,...] [--poses <slot>:<variant>=<png>[,...]] [--id <character-id>]',
+  '              [--ramp 3|6] [--bg transparent|#rrggbb] [--name-ramp <slot>=<name>[,...]] [--out <file>] [--write]',
 ].join('\n');
 
 interface SimulateCommonOptions {
@@ -213,6 +216,8 @@ export async function main(args: readonly string[] = process.argv.slice(2), opti
     } else if (command === 'guide') {
       const result = await runGuide(parseGuideArgs(args.slice(1)));
       output = { result, exitCode: 0 };
+    } else if (command === 'import') {
+      output = await runImport(parseImportArgs(args.slice(1)));
     } else if (command === 'init') {
       output = await initWorkspace(args.slice(1));
     } else {
