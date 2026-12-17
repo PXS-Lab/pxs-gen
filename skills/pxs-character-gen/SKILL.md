@@ -13,10 +13,14 @@ Use this skill for a `pxs-gen/2.0` delta-only character workflow on the locked `
 
 A character is one self-contained `<dir>/character.json`:
 
-- Fixed schema `pxs-gen/2.0`, immutable base `humanoid-64`, locked `actionLib: "2.0.0"`, 64x64 canvas and `groundY = 50`.
-- Closed slots: body `head`, `torso`, `bust`, `arms`, `legs`; equipment `hair`, `helmet`, `chest`, `arms_gear`, `legs_gear`, `cape`, `weapon`, `offhand`; plus `vfx`.
-- Closed `PoseVariant` vocabulary: `default`, `idle_a`, `idle_b`, `walk_a`, `pass_a`, `walk_b`, `pass_b`, `windup`, `strike`, `follow`, `thrust`, `guard_low`, `upward`, `back_swing`.
-- Locked 28 preset actions on `actionLib: "2.0.0"`; custom actions attach only through typed `actionExtensions` (`pxs-action-ext/2.0`). Never add rig geometry, sockets, anchors, default actions or clip arrays to a bundle.
+- Fixed schema `pxs-gen/2.0`, immutable base `humanoid-64` (version 2), locked `actionLib: "2.0.0"`, 64x64 canvas and `groundY = 50`.
+- Palette ramps are 3-tone or 6-tone `#rrggbb` tuples: `[dark, mid, light]` or `[outline, deep, dark, mid, light, highlight]`, with authored luma strictly increasing `dark < mid < light`. `palette.materials` maps every non-primary letter material to a ramp, and `palette.slotRamps` maps every supplied slot to a ramp; `materials.primary` is forbidden, and the reserved base ramp names (`body_primary`, `body_shadow`, `body_skin`, `body_skin_shadow`, `vfx`) cannot be replaced.
+- Rasters use the closed 33-character symbol alphabet: `.` and space transparent, `#` ink, digits `1`..`6` for the part's primary material (`dark`, `mid`, `light`, `highlight`, `deep`, `outline`), and letters `s/S` skin, `h/H` hair, `m/M` metal, `w/W` wood, `c/C` cloth, `u/U` under, `t/T` trim, `a/A` accent, `g/G` gem, `o/O` glow, `v/V` vfx, `b/B` beta (lowercase dark, uppercase light). Bind digits per part to another declared material or `'primary'` with `part.symbols`; letters are never rebound.
+- Part flags: `hidesHair` on helmet parts only, `noOutline` (required `true` on every `vfx` part), `attackOnly` on `weapon` parts only. `hidesSlots` and the flat frame fields `pose`/`dx`/`dy`/`flip` are retired.
+- Closed slots: body `head`, `torso`, `bust`, `arms`, `legs`; equipment `hair`, `helmet`, `chest`, `arms_gear`, `legs_gear`, `cape`, `weapon`, `offhand`; plus `vfx`. Closed `PoseVariant` vocabulary: `default`, `idle_a`, `idle_b`, `walk_a`, `pass_a`, `walk_b`, `pass_b`, `windup`, `strike`, `follow`, `thrust`, `guard_low`, `upward`, `back_swing`.
+- Per-layer action frames: each frame is `{ durationMs, layers }` where `layers` maps layer groups to `{ dx?, dy?, variant?, hidden?, partOverride? }`; `partOverride` is legal only on the `vfx` layer. Whole-body motion comes from each body layer's `dx`/`dy`; facing is chosen only by compile options `{ facing: 'e' | 'w', hideEquipment?: boolean }`.
+- Locked 28 preset actions on `actionLib: "2.0.0"` total 110 frames and expose 14 generic VFX ids; custom actions attach only through typed `actionExtensions` (`pxs-action-ext/2.0`, optional extension `layers` scope). Never add rig geometry, sockets, anchors, default actions or clip arrays to a bundle.
+- Variant matrix: every supplied part must provide `raster.poses` for every member of `REQUIRED_LAYER_POSES[SLOT_LAYER[slot]]`. Concretely `head`, `torso`, `hair`, `helmet`, `chest` need only `default`; `bust` needs `follow, walk_a, walk_b, strike`; `legs`, `legs_gear` need `pass_a, pass_b, strike, walk_a, walk_b`; `arms`, `arms_gear` need `follow, guard_low, strike, thrust, upward, walk_a, walk_b, windup`; `cape` needs `walk_a, walk_b`; `weapon` needs `back_swing, follow, strike, thrust, upward, walk_a, walk_b, windup`; `offhand` needs `follow, strike, windup` (these equipment sets are exactly the non-`default` variants `REQUIRED_LAYER_POSES` derives from the shipped library). Do not use broadcast-default substitutes. Pose fallback applies only when a layer explicitly requests a non-`default` variant: a non-exact outcome emits a `POSE_MISSING` warning, while `default` layers are never pose-checked.
 - Delta-only authoring: keep inline raster grids and palette ramps that differ from the starter bundle. Omitted body parts, equipment slots, pose rasters and VFX fall back to the immutable `humanoid-64` base and generic action library.
 
 ## Workflow
@@ -35,7 +39,7 @@ Gate: exit 0 and JSON with `revision: 1`, `template: "humanoid-64"`, and checkpo
 
 ### Step 2 — Author the delta bundle
 
-Edit `<dir>/character.json` directly, or use the `@pxs-gen/workspace` kernel API (`upsertPart`, `patchPartRegion`, `patchPartAnchor`) which keeps transaction and validation gates. Keep `schemaVersion: "pxs-gen/2.0"`, `base: "humanoid-64"`, `actionLib: "2.0.0"`, closed slot and pose ids, palette references and inline raster shapes. Equipment slots require `palette.slotRamps[slot]` and a matching `equipment[slot]` part id.
+Edit `<dir>/character.json` directly, or use the `@pxs-gen/workspace` kernel API (`upsertPart`, `patchPartRegion`, `patchPartAnchor`) which keeps transaction and validation gates. Keep `schemaVersion: "pxs-gen/2.0"`, `base: "humanoid-64"`, `actionLib: "2.0.0"`, closed slot and pose ids, palette references and inline raster shapes. Author 3-tone or 6-tone ramps, declared `materials`, `part.symbols` bindings, part flags and per-part poses matching `REQUIRED_LAYER_POSES`. Equipment slots require `palette.slotRamps[slot]` and a matching `equipment[slot]` part id.
 
 ### Step 3 — Validate
 
@@ -43,7 +47,15 @@ Edit `<dir>/character.json` directly, or use the `@pxs-gen/workspace` kernel API
 pxs-gen validate <dir> [--strict]
 ```
 
-Gate: exit 0 and JSON `{ "ok": true, "issues": [] }`. Shape failures return exit 3 with stable `V2_*` issue codes and JSON Pointers; `--strict` additionally compiles all actions and reports 2.0 structural errors (`EDGE_OVERFLOW`, `ANCHOR_DRIFT`, `LAYER_CLIPPING`, `DETACHED_LIMB`, `EMPTY_FRAME`). Exit 2 means unreadable or malformed input.
+Gate: exit 0 and JSON `{ "ok": true, "issues": [] }`. Shape failures return exit 3 with stable `V2_*` issue codes and JSON Pointers; `--strict` additionally compiles all actions and reports 2.0 structural errors (`EDGE_OVERFLOW`, `ANCHOR_DRIFT`, `LAYER_CLIPPING`, `DETACHED_LIMB`, `EMPTY_FRAME`) and warnings. Exit 2 means unreadable or malformed input.
+
+Run the deterministic fidelity self-check before rendering or previewing (inside a repository checkout; outside a checkout use `pxs-gen validate <dir> --strict` for schema and structural checks):
+
+```sh
+node scripts/qa-fidelity.ts --bundle <dir> --strict
+```
+
+Gate: exit 0 with a `pxs-gen/qa/1` report whose bundle entry has `errorCount: 0`, `poseMissingCount: 0`, `overflowCount: 0` and `uniqueFrameHashes >= 2` on all 28 preset actions. The report lists per-action frame counts, unique frame hashes, error/warning counts and diagnostic `codes`; `--out <dir> --sheets <ids> --gifs <ids>` writes deterministic contact-sheet PNG/GIF proofs.
 
 ### Step 4 — Render one action frame
 
@@ -59,7 +71,7 @@ Gate: exit 0, PNG written to `--out`, and stdout is a `pxs-gen/spatial-manifest/
 pxs-gen build <dir> --out <dir>/dist
 ```
 
-Gate: exit 0, `<out>/character.json` is canonical source and `<out>/character.build.json` is a `pxs-gen/build/2.0` artifact compiled through `compileV2Character`. Repeat builds are byte-identical.
+Gate: exit 0, `<out>/character.json` is canonical source and `<out>/character.build.json` is a `pxs-gen/build/2.0` artifact compiled through `compileV2Character`. Repeat builds are byte-identical. Frames carry no per-frame pose summary fields; poses resolve per layer.
 
 ### Step 6 — Checkpoint and undo
 
@@ -85,19 +97,27 @@ Gates: exit 0 with `samples.length === ticks`; repeating the same command yields
 pxs-gen preview [--port 4173] [--dist <dir>]
 ```
 
-Gate: exit 0 prints the loopback static Viewer URL (`http://127.0.0.1:<port>/`) and shuts down cleanly on interrupt. Open the Viewer page, drop `<dir>/dist/character.json` (or a bundle folder or ZIP with `character.json`/`bundle.json` at its root) plus optional `pxs-action-ext/2.0` JSON files directly onto the stage. Use the 28-preset Action Deck (Play/Pause, Step, Restart, speeds `0.25x`/`0.5x`/`1x`/`2x`), whitebox `onion-skin`/`side-by-side` comparison, Grid/Body guide/Overflow indicators, 14 slot try-on toggles, `Run auto-cycle` QA, and the diagnostics/pose-coverage tables. The Viewer is client-side, keeps files in the browser, and has no workspace or token API.
+Gate: exit 0 prints the loopback static Viewer URL (`http://127.0.0.1:<port>/`) and shuts down cleanly on interrupt. Open the Viewer page; it auto-loads the `Whitebox` (`humanoid-64`) showcase entry, plays `idle` and reports `Loaded`. The Showcase switcher loads Whitebox, Starter, Knight, Mage, Rogue, Engineer and Archer through the same showcase path. Drop `<dir>/dist/character.json` (or a bundle folder or ZIP with `character.json`/`bundle.json` at its root) plus optional `pxs-action-ext/2.0` JSON files directly onto the stage; a file/folder/ZIP replaces the showcase entry, and invalid character or extension drops keep the previous character loaded while showing a plain-language toast.
 
-### Verified Archetypes
+Review controls and diagnostics in the Viewer studio:
 
-Five original MIT-licensed `pxs-gen/2.0` delta bundles ship as ready references and can be validated directly or dropped into the Viewer:
+- **Stage and view** — Zoom `4x`, `6x`, `8x`; Facing `Right` (`e`) / `Left` (`w`, mirrored recompile); Whitebox compare `Off`, `Onion-skin` and `Side-by-side`; Guides `Grid`, `Ground` (`y = 50`) and `Body` (32×32 at `[16, 18]`).
+- **Action Deck** — grouped under `Locomotion`, `Combat`, `Reactions` and `Extensions`; all 28 presets in constant order plus validated extension actions sorted by id; Play/Pause, Step, Restart and speeds `0.25x`/`0.5x`/`1x`/`2x`.
+- **Slot try-on** — one checkbox per body slot (5), equipment slot (8) and `vfx` (1), 14 toggles total, plus a `Whitebox` toggle for `hideEquipment`; slots absent from the loaded bundle are disabled with `title="Not present on this character"`.
+- **Viewer diagnostics** — after every load, extension attach and slot toggle, read `window.__PXS_VIEWER_DIAGNOSTICS__` (deep-frozen `pxs-gen/viewer-diagnostics/1`) and confirm the hidden `<script id="pxs-viewer-diagnostics" type="application/json">` last body child contains the identical canonical JSON. Fields: `bundleId`, `contentHash`, `actionLib`, `source`, `extensions`, `actionCount`, `frameCount`, `brokenActions`, `errorCount`, `warningCount`, `poseMissingCount`, `overflowCount`, `loadMs`, and per-action `frameCount`, `uniqueFrameHashes`, `errors`, `warnings`, `codes`. The human UI shows no `V2_*` codes, JSON Pointers or stack traces; details stay in this machine channel. For the headless proof run `node scripts/qa-viewer.ts --dist packages/viewer/dist --out <dir>`. The Viewer is client-side, keeps files in the browser, and has no workspace or token API.
 
+### Verified Characters
+
+Six original MIT-licensed `pxs-gen/2.0` delta bundles ship as ready references and can be validated directly or dropped into the Viewer:
+
+- `fixtures/starter-humanoid/character.json` (`starter-humanoid`)
 - `examples/characters/knight/character.json`
 - `examples/characters/mage/character.json`
 - `examples/characters/rogue/character.json`
 - `examples/characters/engineer/character.json`
 - `examples/characters/archer/character.json`
 
-Each bundle compiles all 28 preset actions, validates clean, carries its own `LICENSE-MANIFEST.json`, and is verified in the accepted Viewer at `0/28` structural breaks, zero overflow frames, first-drop pass, and independent neutral-palette blind distinctness mean `4.9/5` (10/10 pairs at least 4, minimum pair 4). Showcase PNG/GIF assets and SHA-256 provenance are recorded in `docs/assets/showcase-provenance.json`; regenerate them with `node scripts/render-v2-showcase.ts --all --out docs/assets` and verify docs with `node scripts/verify-v2-docs.ts`.
+Each bundle compiles all 28 preset actions and 110 frames with 0 errors, 0 `POSE_MISSING`, 0 overflow and at least 2 unique frame hashes per preset action under `node scripts/qa-fidelity.ts --strict`, carries its own `LICENSE-MANIFEST.json`, and has pairwise-distinct idle frame 0 `hashBytes` hashes across the six (asserted by `examples/characters/archetypes.test.ts`). Showcase PNG/GIF assets, the six-tile hero and `characters[]` SHA-256 provenance are recorded in `docs/assets/showcase-provenance.json`; regenerate them with `node scripts/render-v2-showcase.ts --all --out docs/assets` and verify docs with `node scripts/verify-v2-docs.ts`.
 
 ## MCP Surface
 
@@ -117,7 +137,7 @@ The CLI exposes exactly eight commands: `init`, `validate`, `render`, `build`, `
 
 ## Evidence
 
-Retain each gate command's exit code and its JSON, PNG, Spatial Manifest, build outputs, checkpoint id, simulation samples or Viewer URL. The executable workflow test in `packages/cli/test/skill-workflow.test.ts` runs the documented CLI gates against a fresh workspace.
+Retain each gate command's exit code and its JSON, PNG, Spatial Manifest, build outputs, checkpoint id, simulation samples, fidelity QA report (`pxs-gen/qa/1`) or Viewer diagnostics JSON (`pxs-gen/viewer-diagnostics/1`) and URL. The executable workflow test in `packages/cli/test/skill-workflow.test.ts` runs the documented CLI gates against a fresh workspace.
 
 ## References
 

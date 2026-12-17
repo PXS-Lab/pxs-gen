@@ -11,7 +11,7 @@
       "assetId": "starter-humanoid",
       "source": "fresh",
       "license": "MIT",
-      "sha256": "4bf36d52e7ae0e570a82a85d4fc3973bc83c84b8538b940b2c83893f7b42017b",
+      "sha256": "59890e2e56064e931713d9de83faaa238b12aa4c527e79755f5accfc4831610e",
       "notes": "Fresh self-contained pxs-gen/2.0 bundle with inline 64x64 rasters, palette, equipment and preset actions."
     }
   ]

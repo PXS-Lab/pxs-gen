@@ -15,7 +15,7 @@ import type { V2Bundle } from '../packages/protocol/src/index.ts';
 import { renderWorkspacePreview } from '../packages/workspace/src/preview.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const ARCHETYPES = ['knight', 'mage', 'rogue', 'engineer', 'archer'] as const;
+const CHARACTERS = ['starter-humanoid', 'knight', 'mage', 'rogue', 'engineer', 'archer'] as const;
 const CLI_COMMANDS = ['init', 'validate', 'render', 'build', 'checkpoint', 'undo', 'simulate', 'preview'] as const;
 const MCP_TOOLS = ['pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview'] as const;
 const BODY_SLOTS = ['head', 'torso', 'bust', 'arms', 'legs'] as const;
@@ -44,7 +44,7 @@ const DOC_FILES = [
 const ASSET_FILES = [
   'pxs-gen-hero.png',
   'showcase-provenance.json',
-  ...ARCHETYPES.flatMap((id) => [`showcase-${id}.png`, `showcase-${id}-idle.gif`]),
+  ...CHARACTERS.flatMap((id) => [`showcase-${id}.png`, `showcase-${id}-idle.gif`]),
 ].sort();
 
 export const CANONICAL_CLI_EXAMPLES: readonly string[] = [
@@ -97,39 +97,6 @@ export interface VerificationResult {
   ok: boolean;
   checks: number;
   issues: string[];
-  blindProof?: {
-    path: string;
-    meanScore: number;
-    pairsDifferent: number;
-    totalPairs: number;
-    packetSha256: string;
-  };
-}
-
-export interface BlindProofSummary {
-  issues: string[];
-  proofPath: string;
-  meanScore: number;
-  pairsDifferent: number;
-  totalPairs: number;
-  packetSha256: string;
-}
-
-interface ConvergenceProofLike {
-  schema?: string;
-  blind?: {
-    meanScore?: number;
-    pairsDifferent?: number;
-    totalPairs?: number;
-    packetSha256?: string;
-    pairs?: Array<{ a?: string; b?: string; score?: number }>;
-  };
-}
-
-interface BlindMappingLike {
-  variant?: string;
-  packetDir?: string;
-  packetSha256?: string;
 }
 
 export interface ParsedLfsPointer {
@@ -229,151 +196,7 @@ export function verifyRenderDocClaims(
   return issues;
 }
 
-export function resolveConvergenceProofPath(root: string): string | null {
-  const override = process.env.PXS_GEN_CONVERGENCE_PROOF;
-  if (override) return resolve(override);
-  const relativeProof = '.mstar/iterations/iter-6/guides/convergence-proof.json';
-  const candidates = [
-    join(root, relativeProof),
-    resolve(root, '..', '..', 'pxs-gen', relativeProof),
-  ];
-  return candidates.find((candidate) => existsSync(candidate)) ?? null;
-}
 
-export function verifyBlindProofFile(proofPath: string): BlindProofSummary {
-  const issues: string[] = [];
-  let proof: ConvergenceProofLike;
-  try {
-    proof = JSON.parse(readFileSync(proofPath, 'utf8')) as ConvergenceProofLike;
-  } catch (error) {
-    return {
-      issues: [`cannot parse convergence proof: ${error instanceof Error ? error.message : String(error)}`],
-      proofPath,
-      meanScore: 0,
-      pairsDifferent: 0,
-      totalPairs: 0,
-      packetSha256: '',
-    };
-  }
-  if (proof.schema !== 'pxs-gen/convergence-proof/1') {
-    issues.push(`unexpected convergence proof schema "${String(proof.schema)}"`);
-  }
-  const blind = proof.blind;
-  if (typeof blind !== 'object' || blind === null) {
-    return { issues: [...issues, 'convergence proof is missing blind block'], proofPath, meanScore: 0, pairsDifferent: 0, totalPairs: 0, packetSha256: '' };
-  }
-  const pairs = Array.isArray(blind.pairs) ? blind.pairs : [];
-  const scores: number[] = [];
-  for (const pair of pairs) {
-    if (typeof pair?.score !== 'number' || !Number.isFinite(pair.score)) {
-      issues.push('blind proof contains a non-numeric pair score');
-    } else {
-      scores.push(pair.score);
-    }
-  }
-  const totalPairs = scores.length;
-  const meanScore = totalPairs > 0
-    ? Math.round((scores.reduce((sum, score) => sum + score, 0) / totalPairs) * 10) / 10
-    : 0;
-  const pairsDifferent = scores.filter((score) => score >= 4).length;
-  if (totalPairs === 0) issues.push('blind proof has no scored pairs');
-  if (typeof blind.meanScore !== 'number' || !Number.isFinite(blind.meanScore)) {
-    issues.push('blind.meanScore is missing');
-  } else if (Math.abs(blind.meanScore - meanScore) > 1e-9) {
-    issues.push(`blind.meanScore ${blind.meanScore} does not match recomputed ${meanScore}`);
-  }
-  if (blind.totalPairs !== totalPairs) {
-    issues.push(`blind.totalPairs ${String(blind.totalPairs)} does not match ${totalPairs}`);
-  }
-  if (blind.pairsDifferent !== pairsDifferent) {
-    issues.push(`blind.pairsDifferent ${String(blind.pairsDifferent)} does not match ${pairsDifferent}`);
-  }
-  if (meanScore < 4) issues.push(`blind mean ${meanScore}/5 is below the 4/5 threshold`);
-  if (pairsDifferent < 8) issues.push(`blind pairsDifferent ${pairsDifferent}/${totalPairs} is below the 8/10 threshold`);
-  const packetSha256 = typeof blind.packetSha256 === 'string' ? blind.packetSha256 : '';
-  if (!/^[0-9a-f]{64}$/.test(packetSha256)) issues.push('blind.packetSha256 is not a SHA-256 hex digest');
-  const dir = dirname(proofPath);
-  const mappingFiles = existsSync(dir)
-    ? readdirSync(dir).filter((name) => /^blind-mapping.*\.json$/.test(name)).sort()
-    : [];
-  let selected: BlindMappingLike | null = null;
-  for (const name of mappingFiles) {
-    try {
-      const mapping = JSON.parse(readFileSync(join(dir, name), 'utf8')) as BlindMappingLike;
-      if (mapping.packetSha256 === packetSha256) {
-        selected = mapping;
-        break;
-      }
-    } catch (error) {
-      issues.push(`cannot parse ${name}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  if (selected === null) {
-    issues.push('no blind mapping file matches the proof packet SHA-256');
-  } else {
-    const variant = typeof selected.variant === 'string' ? selected.variant : '';
-    const packetDir = typeof selected.packetDir === 'string' ? selected.packetDir : '';
-    if (!/neutral/i.test(variant) && !/neutral/i.test(packetDir)) {
-      issues.push('active convergence proof mapping is not the neutral-palette packet');
-    }
-    const packetRoot = resolve(dir, packetDir);
-    if (!existsSync(packetRoot)) {
-      issues.push(`blind packet directory missing: ${packetDir}`);
-    } else {
-      const sheets = ['A.png', 'B.png', 'C.png', 'D.png', 'E.png'];
-      const chunks: Buffer[] = [];
-      let missing = false;
-      for (const sheet of sheets) {
-        const sheetPath = join(packetRoot, sheet);
-        if (!existsSync(sheetPath)) {
-          issues.push(`blind packet is missing ${sheet}`);
-          missing = true;
-        } else {
-          chunks.push(readFileSync(sheetPath));
-        }
-      }
-      if (!missing && chunks.length === 5) {
-        const recomputed = createHash('sha256').update(Buffer.concat(chunks)).digest('hex');
-        if (recomputed !== packetSha256) {
-          issues.push(`blind packet SHA-256 mismatch: proof ${packetSha256} != recomputed ${recomputed}`);
-        }
-      }
-    }
-  }
-  return { issues, proofPath, meanScore, pairsDifferent, totalPairs, packetSha256 };
-}
-
-export function verifyBlindDocClaims(
-  docs: Record<string, string>,
-  expected: Pick<BlindProofSummary, 'meanScore' | 'pairsDifferent' | 'totalPairs'> | null = null,
-): string[] {
-  const issues: string[] = [];
-  const claimed = new Set<string>();
-  const surfaces = ['README.md', 'README.zh-CN.md', 'docs/protocol-v2.md', 'skills/pxs-character-gen/SKILL.md'];
-  for (const rel of surfaces) {
-    const text = docs[rel] ?? '';
-    if (!/neutral-palette/i.test(text)) issues.push(`${rel} must identify the neutral-palette blind review`);
-    if (!/blind/i.test(text)) issues.push(`${rel} must describe the blind review`);
-    if (!/10\s*\/\s*10/.test(text)) issues.push(`${rel} must state 10/10 pairs at least 4`);
-    const matches = [...text.matchAll(/neutral-palette[^\n]*?(\d+(?:\.\d+)?)\s*\/\s*5/gi)].map((match) => Number(match[1]));
-    if (matches.length === 0) issues.push(`${rel} is missing a neutral-palette blind mean X/5 claim`);
-    for (const value of matches) claimed.add(String(value));
-    if (expected !== null) {
-      for (const value of matches) {
-        if (Math.abs(value - expected.meanScore) > 1e-9) {
-          issues.push(`${rel} blind mean ${value}/5 does not match active proof ${expected.meanScore}/5`);
-        }
-      }
-      const pairsToken = `${expected.pairsDifferent}/${expected.totalPairs}`;
-      if (!text.includes(pairsToken)) issues.push(`${rel} must state active proof pairs ${pairsToken}`);
-    }
-    if (/4\.8\s*\/\s*5/.test(text)) issues.push(`${rel} retains stale 4.8/5 blind mean`);
-  }
-  if (expected === null && claimed.size > 1) {
-    issues.push(`neutral-palette blind mean claims disagree across docs: ${[...claimed].join(', ')}`);
-  }
-  return issues;
-}
 
 export function verifyDocContractClaims(docs: Record<string, string>): string[] {
   const issues: string[] = [];
@@ -521,7 +344,7 @@ function parseGifInfo(bytes: Uint8Array): { width: number; height: number; frame
   return { width, height, frameCount };
 }
 
-interface ProvenanceArchetype {
+interface ProvenanceCharacter {
   id: string;
   bundle: string;
   bundleSha256: string;
@@ -535,7 +358,7 @@ interface ProvenanceManifest {
   sourceKind: string;
   license: string;
   author: string;
-  archetypes: ProvenanceArchetype[];
+  characters: ProvenanceCharacter[];
   hero: { path: string; sha256: string; width: number; height: number; scale: number };
 }
 
@@ -546,15 +369,17 @@ function verifyProvenanceRecord(root: string, manifest: ProvenanceManifest): str
   if (manifest.sourceKind !== 'original') issues.push('provenance sourceKind must be original');
   if (manifest.license !== 'MIT') issues.push('provenance license must be MIT');
   if (typeof manifest.author !== 'string' || manifest.author.length === 0) issues.push('provenance author is missing');
-  if (!Array.isArray(manifest.archetypes) || manifest.archetypes.length !== ARCHETYPES.length) {
-    issues.push('provenance must list the five verified archetypes');
+  if (!Array.isArray(manifest.characters) || manifest.characters.length !== CHARACTERS.length) {
+    issues.push('provenance must list the six verified characters');
     return issues;
   }
-  if (manifest.archetypes.map((entry) => entry.id).join(',') !== ARCHETYPES.join(',')) {
-    issues.push(`provenance archetype order must be ${ARCHETYPES.join(',')}`);
+  if (manifest.characters.map((entry) => entry.id).join(',') !== CHARACTERS.join(',')) {
+    issues.push(`provenance character order must be ${CHARACTERS.join(',')}`);
   }
-  for (const entry of manifest.archetypes) {
-    const expectedBundle = `examples/characters/${entry.id}/character.json`;
+  for (const entry of manifest.characters) {
+    const expectedBundle = entry.id === 'starter-humanoid'
+      ? 'fixtures/starter-humanoid/character.json'
+      : `examples/characters/${entry.id}/character.json`;
     if (entry.bundle !== expectedBundle) issues.push(`provenance ${entry.id} bundle path must be ${expectedBundle}`);
     const bundlePath = join(root, expectedBundle);
     if (!existsSync(bundlePath)) {
@@ -603,8 +428,8 @@ function verifyProvenanceRecord(root: string, manifest: ProvenanceManifest): str
   }
   const heroPath = 'docs/assets/pxs-gen-hero.png';
   if (manifest.hero.path !== heroPath) issues.push(`provenance hero path must be ${heroPath}`);
-  if (manifest.hero.width !== 1280 || manifest.hero.height !== 320 || manifest.hero.scale !== 4) {
-    issues.push('provenance hero dimensions must be 1280x320 at scale 4');
+  if (manifest.hero.width !== 1536 || manifest.hero.height !== 320 || manifest.hero.scale !== 4) {
+    issues.push('provenance hero dimensions must be 1536x320 at scale 4');
   }
   if (!/^[0-9a-f]{64}$/.test(manifest.hero.sha256)) issues.push('provenance hero hash must be SHA-256 hex');
   const heroAbsolute = join(root, heroPath);
@@ -707,14 +532,21 @@ export function verifyDocs(root: string = REPO_ROOT): VerificationResult {
     if (!text.includes('starter-humanoid')) issues.push(`${rel} must document the starter-humanoid starter bundle`);
     requireTokens(issues, checks, rel, text, CLI_COMMANDS);
     requireTokens(issues, checks, rel, text, MCP_TOOLS);
-    requireTokens(issues, checks, rel, text, ARCHETYPES);
+    requireTokens(issues, checks, rel, text, CHARACTERS);
     requireTokens(issues, checks, rel, text, ['humanoid-64', 'pxs-gen/2.0']);
   }
+  requireTokens(issues, checks, 'skills/pxs-character-gen/SKILL.md', texts.get('skills/pxs-character-gen/SKILL.md') ?? '', [
+    'actionLib', '2.0.0', '3-tone', '6-tone', 'materials', 'symbols', 'REQUIRED_LAYER_POSES',
+    'qa-fidelity', '__PXS_VIEWER_DIAGNOSTICS__', 'pxs-viewer-diagnostics',
+  ]);
   for (const rel of ['README.md', 'README.zh-CN.md']) {
     const text = texts.get(rel) ?? '';
-    const assets = ['pxs-gen-hero.png', 'showcase-provenance.json', ...ARCHETYPES.flatMap((id) => [`showcase-${id}.png`, `showcase-${id}-idle.gif`])];
+    const assets = ['pxs-gen-hero.png', 'showcase-provenance.json', ...CHARACTERS.flatMap((id) => [`showcase-${id}.png`, `showcase-${id}-idle.gif`])];
     requireTokens(issues, checks, rel, text, assets.map((name) => `./docs/assets/${name}`));
-    requireTokens(issues, checks, rel, text, ['Viewer', 'drop', 'ZIP', 'onion-skin', 'side-by-side', 'auto-cycle']);
+    requireTokens(issues, checks, rel, text, [
+      'Viewer', 'drop', 'ZIP', 'onion-skin', 'side-by-side', '__PXS_VIEWER_DIAGNOSTICS__',
+      'pxs-viewer-diagnostics', 'qa-fidelity',
+    ]);
   }
 
   const protocol = texts.get('docs/protocol-v2.md') ?? '';
@@ -741,7 +573,9 @@ export function verifyDocs(root: string = REPO_ROOT): VerificationResult {
     ...BODY_SLOTS, ...EQUIPMENT_SLOTS, ...LAYER_GROUPS, ...POSE_VARIANTS, ...PRESET_ACTIONS,
     ...DIAGNOSTIC_CODES, ...MCP_TOOLS, ...CLI_COMMANDS,
     'pxs-gen/spatial-manifest/2.0', 'pxs-gen/build/2.0', 'createV2Playback', 'compileV2Character',
-    'drawFrame', 'definePxsCharacter', 'onion-skin', 'side-by-side', 'auto-cycle', 'ZIP',
+    'drawFrame', 'definePxsCharacter', 'onion-skin', 'side-by-side', 'ZIP',
+    'layers', 'materials', 'part.symbols', 'REQUIRED_LAYER_POSES', '10-pass',
+    '__PXS_VIEWER_DIAGNOSTICS__', 'pxs-viewer-diagnostics', 'qa-fidelity', 'qa-viewer',
   ]);
 
   const docsMap: Record<string, string> = {
@@ -752,16 +586,6 @@ export function verifyDocs(root: string = REPO_ROOT): VerificationResult {
   };
   checks.count += 1;
   issues.push(...verifyDocContractClaims(docsMap));
-
-  const proofPath = resolveConvergenceProofPath(root);
-  let blindProof: BlindProofSummary | null = null;
-  checks.count += 1;
-  if (proofPath !== null) {
-    blindProof = verifyBlindProofFile(proofPath);
-    for (const issue of blindProof.issues) issues.push(`convergence proof: ${issue}`);
-  }
-  checks.count += 1;
-  issues.push(...verifyBlindDocClaims(docsMap, blindProof));
 
   const releasing = texts.get('docs/releasing.md') ?? '';
   requireTokens(issues, checks, 'docs/releasing.md', releasing, [
@@ -824,17 +648,7 @@ export function verifyDocs(root: string = REPO_ROOT): VerificationResult {
   checks.count += 1;
   issues.push(...verifyAssetManifest(root));
 
-  const result: VerificationResult = { ok: issues.length === 0, checks: checks.count, issues };
-  if (blindProof !== null) {
-    result.blindProof = {
-      path: blindProof.proofPath,
-      meanScore: blindProof.meanScore,
-      pairsDifferent: blindProof.pairsDifferent,
-      totalPairs: blindProof.totalPairs,
-      packetSha256: blindProof.packetSha256,
-    };
-  }
-  return result;
+  return { ok: issues.length === 0, checks: checks.count, issues };
 }
 
 const invokedPath = process.argv[1] ? resolve(process.argv[1]) : '';

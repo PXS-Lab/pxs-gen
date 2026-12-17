@@ -16,9 +16,9 @@ import { parseLfsPointer } from './verify-v2-docs.ts';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(REPO_ROOT, 'scripts', 'render-v2-showcase.ts');
 const ASSETS = join(REPO_ROOT, 'docs', 'assets');
-const ARCHETYPES = ['knight', 'mage', 'rogue', 'engineer', 'archer'] as const;
+const CHARACTERS = ['starter-humanoid', 'knight', 'mage', 'rogue', 'engineer', 'archer'] as const;
 const SHOWCASE_SIZE = 256;
-const HERO_WIDTH = SHOWCASE_SIZE * ARCHETYPES.length;
+const HERO_WIDTH = SHOWCASE_SIZE * CHARACTERS.length;
 const HERO_HEIGHT = 320;
 
 interface DecodedGif {
@@ -176,7 +176,7 @@ function decodeGif(bytes: Uint8Array): DecodedGif {
   return { width, height, frames };
 }
 
-test('renders hero and five showcase PNG/GIF sets deterministically from verified bundles', (t: TestContext) => {
+test('renders hero and six showcase PNG/GIF sets deterministically from verified bundles', (t: TestContext) => {
   const first = mkdtempSync(join(tmpdir(), 'pxs-gen-showcase-a-'));
   const second = mkdtempSync(join(tmpdir(), 'pxs-gen-showcase-b-'));
   t.after(() => {
@@ -189,7 +189,7 @@ test('renders hero and five showcase PNG/GIF sets deterministically from verifie
   const expectedFiles = [
     'pxs-gen-hero.png',
     'showcase-provenance.json',
-    ...ARCHETYPES.flatMap((id) => [`showcase-${id}.png`, `showcase-${id}-idle.gif`]),
+    ...CHARACTERS.flatMap((id) => [`showcase-${id}.png`, `showcase-${id}-idle.gif`]),
   ].sort();
 
   for (const file of expectedFiles) {
@@ -206,7 +206,7 @@ test('renders hero and five showcase PNG/GIF sets deterministically from verifie
     renderer: string;
     sourceKind: string;
     license: string;
-    archetypes: Array<{
+    characters: Array<{
       id: string;
       bundle: string;
       bundleSha256: string;
@@ -219,7 +219,8 @@ test('renders hero and five showcase PNG/GIF sets deterministically from verifie
   assert.equal(manifest.renderer, 'scripts/render-v2-showcase.ts');
   assert.equal(manifest.sourceKind, 'original');
   assert.equal(manifest.license, 'MIT');
-  assert.deepEqual(manifest.archetypes.map((entry) => entry.id), [...ARCHETYPES]);
+  assert.equal('archetypes' in manifest, false);
+  assert.deepEqual(manifest.characters.map((entry) => entry.id), [...CHARACTERS]);
   assert.equal(manifest.hero.path, 'docs/assets/pxs-gen-hero.png');
   assert.equal(manifest.hero.width, HERO_WIDTH);
   assert.equal(manifest.hero.height, HERO_HEIGHT);
@@ -238,10 +239,13 @@ test('renders hero and five showcase PNG/GIF sets deterministically from verifie
     assert.equal(hero.rgba[index], 255, 'hero pixels are opaque');
   }
 
-  for (const entry of manifest.archetypes) {
-    const bundlePath = join(REPO_ROOT, 'examples', 'characters', entry.id, 'character.json');
+  for (const entry of manifest.characters) {
+    const relativeBundle = entry.id === 'starter-humanoid'
+      ? 'fixtures/starter-humanoid/character.json'
+      : `examples/characters/${entry.id}/character.json`;
+    const bundlePath = join(REPO_ROOT, relativeBundle);
     const bundleBytes = readFileSync(bundlePath);
-    assert.equal(entry.bundle, `examples/characters/${entry.id}/character.json`);
+    assert.equal(entry.bundle, relativeBundle);
     assert.equal(entry.bundleSha256, sha256(bundleBytes));
     assert.equal(entry.bundleSha256, sha256(readFileSync(join(REPO_ROOT, entry.bundle))));
     const character = compileV2Character(JSON.parse(bundleBytes.toString('utf8')) as V2Bundle);
@@ -295,22 +299,22 @@ test('renders hero and five showcase PNG/GIF sets deterministically from verifie
   }
 });
 
-test('single-bundle mode renders only the requested archetype', (t: TestContext) => {
+test('single-bundle mode renders only the requested character', (t: TestContext) => {
   const out = mkdtempSync(join(tmpdir(), 'pxs-gen-showcase-single-'));
   t.after(() => rmSync(out, { recursive: true, force: true }));
-  runRender(['--bundle', 'examples/characters/rogue/character.json', '--out', out]);
-  assert.equal(existsSync(join(out, 'showcase-rogue.png')), true);
-  assert.equal(existsSync(join(out, 'showcase-rogue-idle.gif')), true);
+  runRender(['--bundle', 'fixtures/starter-humanoid/character.json', '--out', out]);
+  assert.equal(existsSync(join(out, 'showcase-starter-humanoid.png')), true);
+  assert.equal(existsSync(join(out, 'showcase-starter-humanoid-idle.gif')), true);
   assert.equal(existsSync(join(out, 'pxs-gen-hero.png')), false);
   assert.equal(existsSync(join(out, 'showcase-provenance.json')), false);
-  const pngBytes = readFileSync(join(out, 'showcase-rogue.png'));
+  const pngBytes = readFileSync(join(out, 'showcase-starter-humanoid.png'));
   assert.equal(
     sha256(pngBytes),
-    committedDigest(join(ASSETS, 'showcase-rogue.png'), pngBytes, 'showcase-rogue.png'),
+    committedDigest(join(ASSETS, 'showcase-starter-humanoid.png'), pngBytes, 'showcase-starter-humanoid.png'),
   );
-  const gifBytes = readFileSync(join(out, 'showcase-rogue-idle.gif'));
+  const gifBytes = readFileSync(join(out, 'showcase-starter-humanoid-idle.gif'));
   assert.equal(
     sha256(gifBytes),
-    committedDigest(join(ASSETS, 'showcase-rogue-idle.gif'), gifBytes, 'showcase-rogue-idle.gif'),
+    committedDigest(join(ASSETS, 'showcase-starter-humanoid-idle.gif'), gifBytes, 'showcase-starter-humanoid-idle.gif'),
   );
 });

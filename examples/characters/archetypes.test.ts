@@ -11,9 +11,12 @@ import {
   BASE_ID,
   BODY_SLOTS,
   EQUIPMENT_SLOTS,
+  HUMANOID_64_BASE,
   POSE_VARIANTS,
   PRESET_ACTION_IDS,
+  REQUIRED_LAYER_POSES,
   SLOT_ANCHORS,
+  hashBytes,
   validateV2Bundle,
   type CharacterSlot,
   type PoseRaster,
@@ -200,7 +203,7 @@ for (const id of ARCHETYPES) {
     }
   });
 
-  test(`${id}: compiles all 28 actions deterministically with legacy equipment clipping only`, () => {
+  test(`${id}: compiles all 28 actions deterministically with zero diagnostics`, () => {
     const { bundle } = loadArchetype(id);
     const first = compileV2Bundle(bundle);
     assert.equal(first.validation.ok, true);
@@ -224,12 +227,21 @@ for (const id of ARCHETYPES) {
       }
     }
 
-    // Legacy equipment art migrated mechanically in CP1 still overlaps protected joints;
-    // CP3 re-authors the six bundles to clear these diagnostics.
-    const errors = character.diagnostics.filter((entry) => entry.severity === 'error');
-    assert.ok(errors.every((entry) => entry.code === 'LAYER_CLIPPING'), `${id} legacy errors are clipping only`);
-    const overflowFrames = character.diagnostics.filter((entry) => entry.code === 'EDGE_OVERFLOW').length;
-    assert.equal(overflowFrames, 0, `${id} overflow frames`);
+    assert.deepEqual(
+      character.diagnostics.filter((entry) => entry.severity === 'error'),
+      [],
+      `${id} zero error diagnostics`,
+    );
+    assert.equal(
+      character.diagnostics.filter((entry) => entry.code === 'POSE_MISSING').length,
+      0,
+      `${id} zero POSE_MISSING warnings`,
+    );
+    assert.equal(
+      character.diagnostics.filter((entry) => entry.code === 'EDGE_OVERFLOW').length,
+      0,
+      `${id} overflow frames`,
+    );
 
     const second = compileV2Bundle(bundle).character;
     assert.equal(second.contentHash, character.contentHash, `${id} contentHash deterministic`);
@@ -312,4 +324,144 @@ test('five archetypes compile to pairwise-distinct idle silhouettes and palettes
       );
     }
   }
+});
+
+const SLOT_LAYER = {
+  head: 'head', torso: 'torso', bust: 'bust', arms: 'arms', legs: 'legs',
+  hair: 'head', helmet: 'head', chest: 'torso', arms_gear: 'arms', legs_gear: 'legs',
+  cape: 'cape', weapon: 'weapon', offhand: 'offhand',
+} as const;
+
+const AUTHORED_BUNDLES = [
+  { id: 'starter-humanoid', dir: resolve(ARCHETYPE_ROOT, '../../fixtures/starter-humanoid') },
+  { id: 'knight', dir: join(ARCHETYPE_ROOT, 'knight') },
+  { id: 'mage', dir: join(ARCHETYPE_ROOT, 'mage') },
+  { id: 'rogue', dir: join(ARCHETYPE_ROOT, 'rogue') },
+  { id: 'engineer', dir: join(ARCHETYPE_ROOT, 'engineer') },
+  { id: 'archer', dir: join(ARCHETYPE_ROOT, 'archer') },
+] as const;
+
+const LETTER_MATERIALS: Readonly<Record<string, string>> = {
+  s: 'skin', S: 'skin', h: 'hair', H: 'hair', m: 'metal', M: 'metal',
+  w: 'wood', W: 'wood', c: 'cloth', C: 'cloth', u: 'under', U: 'under',
+  t: 'trim', T: 'trim', a: 'accent', A: 'accent', g: 'gem', G: 'gem',
+  o: 'glow', O: 'glow', v: 'vfx', V: 'vfx', b: 'beta', B: 'beta',
+};
+
+test('all six authored bundles inherit humanoid-64 body, 6-tone semantic palettes and pose variants', () => {
+  for (const { id, dir } of AUTHORED_BUNDLES) {
+    const raw = readFileSync(join(dir, 'character.json'));
+    const manifest = JSON.parse(readFileSync(join(dir, 'LICENSE-MANIFEST.json'), 'utf8')) as Manifest;
+    const bundle = JSON.parse(raw.toString('utf8')) as V2Bundle;
+    assert.equal(bundle.id, id);
+    assert.equal(bundle.actionLib, ACTION_LIB_VERSION);
+    assert.deepEqual(manifest.files.map((entry) => entry.path), ['character.json']);
+    assert.equal(manifest.license, 'MIT');
+    assert.equal(manifest.files[0]!.license, 'MIT');
+    assert.equal(manifest.files[0]!.sha256, createHash('sha256').update(raw).digest('hex'), `${id} manifest sha256`);
+    assert.deepEqual(validateV2Bundle(bundle), { ok: true, issues: [] });
+
+    for (const [name, ramp] of Object.entries(bundle.palette.ramps)) {
+      assert.equal(ramp.length, 6, `${id} ramp ${name} is 6-tone`);
+    }
+
+    const usedLetters = new Set<string>();
+    for (const [slot, part] of Object.entries(bundle.parts)) {
+      assert.ok(part, `${id} part ${slot}`);
+      const body = HUMANOID_64_BASE.bodyParts[slot as keyof typeof HUMANOID_64_BASE.bodyParts];
+      if (body) {
+        assert.deepEqual(part.raster.default, body.raster.default, `${id} inherits base ${slot} default`);
+        assert.deepEqual(part.raster.poses ?? {}, body.raster.poses ?? {}, `${id} inherits base ${slot} poses`);
+      }
+      const layer = SLOT_LAYER[slot as keyof typeof SLOT_LAYER];
+      for (const pose of REQUIRED_LAYER_POSES[layer]) {
+        assert.ok(part.raster.poses?.[pose], `${id}/${slot} supplies required pose ${pose}`);
+      }
+      if (layer === 'head' || layer === 'torso') {
+        assert.equal(part.raster.poses, undefined, `${id}/${slot} default-only pose raster`);
+      }
+      const rasters: PoseRaster[] = [
+        part.raster.default,
+        ...Object.values(part.raster.poses ?? {}).filter((entry): entry is PoseRaster => entry !== undefined),
+      ];
+      for (const raster of rasters) {
+        for (const row of raster.grid) {
+          for (const symbol of row) {
+            const material = LETTER_MATERIALS[symbol];
+            if (material !== undefined) usedLetters.add(material);
+          }
+        }
+      }
+    }
+    for (const material of usedLetters) {
+      assert.ok(
+        bundle.palette.materials && Object.hasOwn(bundle.palette.materials, material),
+        `${id} declares palette.materials.${material}`,
+      );
+    }
+
+    if (id === 'knight') {
+      assert.equal(bundle.parts.helmet?.hidesHair, true, 'knight helmet hides hair');
+      assert.equal(bundle.parts.hair, undefined, 'knight has no hair part');
+      for (const slot of ['helmet', 'chest', 'arms_gear', 'legs_gear', 'cape', 'weapon', 'offhand'] as const) {
+        assert.ok(bundle.parts[slot], `knight supplies ${slot}`);
+      }
+    }
+    if (id === 'mage') {
+      assert.ok(bundle.parts.hair, 'mage supplies hair');
+      assert.equal(bundle.parts.helmet, undefined, 'mage has no helmet');
+    }
+    if (id === 'rogue' || id === 'archer') {
+      assert.ok(bundle.parts.hair, `${id} supplies hair`);
+      assert.equal(bundle.parts.helmet, undefined, `${id} has no helmet`);
+      assert.ok(bundle.parts.cape, `${id} supplies cape`);
+    }
+    if (id === 'engineer') {
+      assert.equal(bundle.parts.helmet?.hidesHair, true, 'engineer helmet hides hair');
+      assert.equal(bundle.parts.hair, undefined, 'engineer has no hair part');
+      assert.equal(bundle.parts.cape, undefined, 'engineer has no cape part');
+    }
+    if (id === 'starter-humanoid') {
+      assert.ok(bundle.parts.hair, 'starter supplies hair');
+      assert.equal(bundle.parts.helmet, undefined, 'starter has no helmet');
+    }
+    for (const part of Object.values(bundle.parts)) {
+      assert.equal(part?.attackOnly, undefined, `${id} has no attackOnly weapon`);
+    }
+  }
+});
+
+test('all six authored bundles compile with zero diagnostics and >=2 unique frame hashes per action', () => {
+  for (const { id, dir } of AUTHORED_BUNDLES) {
+    const bundle = JSON.parse(readFileSync(join(dir, 'character.json'), 'utf8')) as V2Bundle;
+    const character = compileV2Bundle(bundle).character;
+    assert.deepEqual(
+      character.diagnostics.filter((entry) => entry.severity === 'error'),
+      [],
+      `${id} zero error diagnostics`,
+    );
+    assert.equal(
+      character.diagnostics.filter((entry) => entry.code === 'POSE_MISSING').length,
+      0,
+      `${id} zero POSE_MISSING warnings`,
+    );
+    for (const actionId of PRESET_ACTION_IDS) {
+      const hashes = new Set(
+        character.frames[actionId].frames.map((frame) => hashBytes(frame.rgba)),
+      );
+      assert.ok(hashes.size >= 2, `${id}/${actionId} uniqueFrameHashes ${hashes.size} >= 2`);
+    }
+  }
+});
+
+test('all six authored bundles have pairwise-distinct idle frame 0 hashes', () => {
+  const hashes = new Map<string, string>();
+  for (const { id, dir } of AUTHORED_BUNDLES) {
+    const bundle = JSON.parse(readFileSync(join(dir, 'character.json'), 'utf8')) as V2Bundle;
+    const character = compileV2Bundle(bundle).character;
+    hashes.set(id, hashBytes(character.frames.idle.frames[0]!.rgba));
+  }
+  const values = [...hashes.values()];
+  assert.equal(new Set(values).size, AUTHORED_BUNDLES.length, 'idle frame 0 hashes are pairwise distinct');
+  for (const value of values) assert.match(value, /^[0-9a-f]{16}$/);
 });
