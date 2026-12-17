@@ -17,7 +17,10 @@ export type WorkspaceErrorCode =
   | 'RECOVERY_REQUIRED'
   | 'IMPORT_INPUT_INVALID'
   | 'TEMPLATE_UNKNOWN'
-  | 'GIF_PALETTE_EXCEEDED';
+  | 'GIF_PALETTE_EXCEEDED'
+  | 'EXTENSION_INVALID'
+  | 'ACTION_UNKNOWN'
+  | 'EXPORT_OUT_NOT_EMPTY';
 
 export class WorkspaceError extends Error {
   readonly code: WorkspaceErrorCode;
