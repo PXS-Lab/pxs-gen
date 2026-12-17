@@ -340,11 +340,11 @@ test('README, Skill and affected specs reference only retained templates, comman
     assert.ok(REMOVED_DOC_PATTERN.test(sample), `removed-doc matcher catches ${sample}`);
   }
   for (const sample of [
-    'examples/characters/knight-64/',
-    'examples/characters/mage-64/',
-    'examples/characters/rogue-64/',
-    'examples/characters/engineer-64/',
-    'examples/characters/archer-64/',
+    'examples/characters/knight/',
+    'examples/characters/mage/',
+    'examples/characters/rogue/',
+    'examples/characters/engineer/',
+    'examples/characters/archer/',
   ]) {
     assert.equal(REMOVED_DOC_PATTERN.test(sample), false, `new archetype path ${sample} is not rejected`);
   }
