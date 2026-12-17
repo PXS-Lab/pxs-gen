@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "MCP stdio server exposing seven authoring tools for pxs-gen/2.0 64x64 pixel characters",
+  "description": "MCP stdio server exposing eight authoring tools for pxs-gen/2.0 64x64 pixel characters",
   "keywords": [
     "pixel-art",
     "pixel-character",

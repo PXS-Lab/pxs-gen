@@ -26,7 +26,7 @@
 - **协议（`pxs-gen/2.0`）**：固定 64×64 画布与 `groundY = 50`，增量角色包，3 色或 6 色色阶、语义材质符号与部件标记、逐图层动作帧、封闭的身体/装备/VFX 插槽、9 个图层组、14 种姿态变体、14 个通用 VFX id、强类型 `pxs-action-ext/2.0` 动作扩展，以及锁定的 28 个动作 `2.0.0` 动作库。
 - **编译器（`pxs-gen/pixel`）**：`compileV2Character` / `compileV2Bundle` 通过确定性的 10 遍合成器解析逐图层变换并生成不含帧级姿态字段的 RGBA 帧，同时输出结构诊断（`EDGE_OVERFLOW`、`ANCHOR_DRIFT`、`LAYER_CLIPPING`、`DETACHED_LIMB`、`POSE_MISSING`、`EMPTY_FRAME`；`POSE_MISSING` 仅在显式请求非默认姿态时触发）。
 - **运行时与渲染器**：`createV2Playback` 提供确定性动作播放；`drawFrame`、`drawFrameComposite`、`CharacterController` 与 `<pxs-character>` 将角色渲染到 Canvas 2D，可用于浏览器、React 与 Vue。
-- **创作工具**：`pxs-gen` CLI（恰好 8 个命令）、`@pxs-gen/mcp` 的 `stdio` 服务（恰好 7 个工具），以及支持展示切换、拖放加载、缩放/朝向控制、分组 28 动作牌组、白盒对比、辅助线、插槽试穿与机器诊断通道的本地静态 Viewer 工作台。
+- **创作工具**：`pxs-gen` CLI（恰好 9 个命令）、`@pxs-gen/mcp` 的 `stdio` 服务（恰好 8 个工具），以及支持展示切换、拖放加载、缩放/朝向控制、分组 28 动作牌组、白盒对比、辅助线、插槽试穿与机器诊断通道的本地静态 Viewer 工作台。
 - **已验证角色**：Starter（`starter-humanoid`）以及 Knight、Mage、Rogue、Engineer 与 Archer 都是原创 MIT 授权增量角色包；全部通过 `node scripts/qa-fidelity.ts --bundle <dir> --strict` 验证：每个角色 28 个动作、110 帧，0 错误、0 `POSE_MISSING`、0 溢出，且每个预设动作至少 2 个不同帧哈希。
 
 ## 展示
@@ -128,6 +128,9 @@ npx -y @pxs-gen/cli simulate --bundle ./my-hero-dist/character.json --ticks 120 
 
 # 7. 启动静态回环 Viewer
 npx -y @pxs-gen/cli preview --port 4173
+
+# 8. 导出确定性精灵表、GIF、JSON 与适配 Viewer 的 ZIP
+npx -y @pxs-gen/cli export ./my-hero --out ./dist/my-hero-export
 ```
 
 在仓库本地源码中开发时，可将 `npx -y @pxs-gen/cli` 替换为 `node packages/cli/src/bin.ts`。`humanoid-64` 是 `init --template` 唯一内置模板，生成带有原创初始栅格的 `starter-humanoid` 角色包。
@@ -136,28 +139,31 @@ npx -y @pxs-gen/cli preview --port 4173
 
 ## AI Agent 技能与 MCP 服务
 
-### 安装 Agent Skill
+### Skills
 
-通过 [skills.sh](https://skills.sh/docs) CLI 安装 `pxs-character-gen`，让编码 Agent 能够创作、校验、渲染、构建、模拟与预览 `pxs-gen/2.0` 角色：
+`pxs-gen/2.0` 提供两个 Agent Skill，可通过 [skills.sh](https://skills.sh/docs) CLI 安装：
+
+- `pxs-character-gen`：创作、校验、渲染、构建、模拟与预览 `pxs-gen/2.0` 角色，详见 [skills/pxs-character-gen/SKILL.md](./skills/pxs-character-gen/SKILL.md)。
+- `pxs-character-export`：将工作区或角色包导出为精灵表、GIF、逐帧序列、Aseprite/TexturePacker JSON、Godot SpriteFrames、manifest 与适配 Viewer 的 ZIP，详见 [skills/pxs-character-export/SKILL.md](./skills/pxs-character-export/SKILL.md)。
 
 ```bash
 npx skills add PXS-Lab/pxs-gen --skill pxs-character-gen
+npx skills add PXS-Lab/pxs-gen --skill pxs-character-export
 
 # 全局安装到当前用户
 npx skills add -g PXS-Lab/pxs-gen --skill pxs-character-gen
+npx skills add -g PXS-Lab/pxs-gen --skill pxs-character-export
 
 # 定向安装到指定 Agent 环境（例如 claude-code）
-npx skills add PXS-Lab/pxs-gen --skill pxs-character-gen -a claude-code
+npx skills add PXS-Lab/pxs-gen --skill pxs-character-export -a claude-code
 
 # 更新已安装技能
 npx skills update
 ```
 
-完整工作流见 [skills/pxs-character-gen/SKILL.md](./skills/pxs-character-gen/SKILL.md)。
-
 ### 配置 MCP 服务
 
-`@pxs-gen/mcp` 通过 `stdio` 暴露恰好 7 个结构化角色工具：
+`@pxs-gen/mcp` 通过 `stdio` 暴露恰好 8 个结构化角色工具：
 
 ```json
 {
@@ -181,6 +187,7 @@ npx skills update
 | `pxs_checkpoint` | `workspace`、`message` | 将 `character.json` 保存为命名快照。 |
 | `pxs_undo` | `workspace`、可选 `checkpointId` | 以新版本恢复最近或指定快照。 |
 | `pxs_preview` | `workspace`、可选 `action`、可选 `frame` | 只读返回帧 PNG（base64）与 manifest，不写入文件。仅含 `character.json` 的独立目录按 revision 1 预览且不会创建 `.pxs-gen`；若存在 `.pxs-gen` 则读取 revision 元数据并检查待恢复提交日志，存在时返回 `RECOVERY_REQUIRED`，不会执行恢复。 |
+| `pxs_export` | `workspace`、`out`，可选 `formats`、`actions`、`scale`（1\|2\|4）、`padding`（0..16）、`facing`（e\|w）、`hideEquipment`、`background`（`transparent` 或 `#rrggbb`）、`extensions` | 将确定性导出文件写入 `out` 并返回 `pxs-gen/export-manifest/1` manifest。 |
 
 ---
 
@@ -196,6 +203,7 @@ npx skills update
 6. `checkpoint` 按新版本号生成 `checkpoint-<newRevision>` 快照（`init` 后首次显式快照为 `checkpoint-2`/revision 2），不会覆盖已有快照；CLI `undo` 仅恢复 latest checkpoint 并以新版本提交（按 checkpointId 恢复请用 MCP `pxs_undo { workspace, checkpointId }` 或 `@pxs-gen/workspace` 的 `CharacterWorkspace.undo(id)`）。
 7. `simulate` 运行确定性播放（`--bundle` 或 `--workspace`、`--ticks`，可选 `--action`、`--dt`、`--speed`、`--facing`、`--hide-equipment`、`--seed`、`--strict`）。
 8. `preview` 在回环地址提供静态 Viewer。
+9. `export ./my-hero --out ./dist/my-hero-export` 输出 PNG 条带/网格、动画 GIF、逐帧序列、Aseprite/TexturePacker JSON、Godot `SpriteFrames`、`pxs-gen/export-manifest/1` manifest 与适配 Viewer 的 ZIP。
 
 ### 静态 Viewer
 
@@ -212,6 +220,29 @@ npx skills update
    - **播放**：Play/Pause、Step、Restart，速度 `0.25x`、`0.5x`、`1x`、`2x`。
    - **插槽试穿**：5 个身体插槽、8 个装备插槽与 VFX 共 14 个开关，外加控制 `hideEquipment` 的 `Whitebox` 开关；当前角色包未提供的插槽禁用并附 `title="Not present on this character"`。
    - **机器诊断**：人类界面不显示表格墙或 QA 面板。每次加载、附加扩展与切换插槽后，Viewer 将深冻结的 `pxs-gen/viewer-diagnostics/1` 报告发布到 `window.__PXS_VIEWER_DIAGNOSTICS__`，并在隐藏的 `<script id="pxs-viewer-diagnostics" type="application/json">` 元素中写入相同的规范 JSON 文本。确定性保真门禁使用 `node scripts/qa-fidelity.ts --bundle <dir> --strict`，无头 Viewer 证明使用 `node scripts/qa-viewer.ts --dist packages/viewer/dist --out <dir>`。
+
+---
+
+## 导出（Export）
+
+`pxs-gen export <dir|bundle.json> --out <dir>`（或 MCP `pxs_export`）为选定动作写出确定性导出文件。以 `.json` 结尾的位置参数会只读读取角色包文件，其他位置参数会打开工作区。默认导出 `png,gif,frames,aseprite,texturepacker,godot,manifest`，scale 为 1、padding 为 0、朝向 `e`、透明背景且不附加扩展；`--out` 必须不存在或为空目录。
+
+```bash
+pxs-gen export ./my-hero --out ./dist/my-hero-export
+```
+
+| 格式 | 输出 | 说明 |
+| :--- | :--- | :--- |
+| `png` | `<bundleId>-<action>.png` 或 `<bundleId>.png` | 单个动作为条带，两个及以上动作组成网格，单元格之间保留 `padding` 像素。 |
+| `gif` | `<bundleId>-<action>.gif` | 按帧 `durationMs` 与循环标记生成动画 GIF。 |
+| `frames` | `<action>/000.png`、`001.png` 等 | 补零到 3 位的逐帧 PNG 序列。 |
+| `aseprite` | `<bundleId>.aseprite.json` | 含 `frames` 与 `meta.frameTags` 的 Aseprite JSON hash。 |
+| `texturepacker` | `<bundleId>.texturepacker.json` | 含 `animations` 的 TexturePacker/Phaser JSON。 |
+| `godot` | `<bundleId>.godot.tres` | 含 `AtlasTexture` 子资源的 Godot 4 `SpriteFrames`。 |
+| `manifest` | `<bundleId>.export.json` | 规范 `pxs-gen/export-manifest/1` manifest，含 `files[].sha256`。 |
+| `zip` | `<bundleId>.zip` | 适配 Viewer 的 ZIP，包含 `character.json`、扩展 JSON 与可选 `export/manifest.json`。 |
+
+导出确定性：相同输入与选项产生 byte-identical 文件。可将同一导出分别写入两个空目录并对比 manifest 中的 `files[].sha256`。Viewer drop 验证时，将 `<bundleId>.zip`（或包含 `character.json` 与 `<bundleId>.png` 的工作区导出目录）拖入 Viewer 舞台，并读取 `window.__PXS_VIEWER_DIAGNOSTICS__`（`pxs-gen/viewer-diagnostics/1`）确认 `bundleId`、`contentHash` 与零错误计数。
 
 ---
 
@@ -242,11 +273,11 @@ flowchart LR
   Pixel --> Render["pxs-gen/render-canvas2d\n(drawFrame · CharacterController)"]
   Runtime --> Render
   Workspace["@pxs-gen/workspace\n(快照 · 渲染 · 构建)"] --> Pixel
-  CLI["@pxs-gen/cli（8 个命令）"] --> Workspace
+  CLI["@pxs-gen/cli（9 个命令）"] --> Workspace
   CLI --> Viewer["@pxs-gen/viewer\n(静态 Viewer)"]
   Viewer --> Protocol
   Viewer --> Render
-  MCP["@pxs-gen/mcp（7 个工具）"] --> Workspace
+  MCP["@pxs-gen/mcp（8 个工具）"] --> Workspace
 ```
 
 ### 核心包导出（`pxs-gen`）
@@ -260,7 +291,7 @@ flowchart LR
 
 ### CLI 命令参考
 
-CLI 恰好暴露 8 个命令。执行 `npm install -g @pxs-gen/cli`（或使用 `npx -y @pxs-gen/cli`）后，标准调用示例如下：
+CLI 恰好暴露 9 个命令。执行 `npm install -g @pxs-gen/cli`（或使用 `npx -y @pxs-gen/cli`）后，标准调用示例如下：
 
 ```bash
 pxs-gen init ./my-hero --template humanoid-64
@@ -271,6 +302,7 @@ pxs-gen build ./my-hero --out ./dist/my-hero
 pxs-gen checkpoint ./my-hero --message before-edit
 pxs-gen undo ./my-hero
 pxs-gen preview --port 4173
+pxs-gen export ./my-hero --out ./dist/my-hero-export
 ```
 
 | 命令 | 用法 | 行为 |
@@ -283,6 +315,7 @@ pxs-gen preview --port 4173
 | `undo` | `pxs-gen undo <dir>` | 仅以新版本恢复 latest checkpoint；CLI 不接受 checkpoint id（按 ID 恢复请使用 MCP `pxs_undo` 或 `CharacterWorkspace.undo(id)`）。 |
 | `simulate` | `pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]` 或 `pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25\|0.5\|1\|2] [--facing e\|w] [--hide-equipment] [--strict]` | 打印确定性播放采样与过渡事件。 |
 | `preview` | `pxs-gen preview [--port <n>] [--dist <dir>]` | 在回环地址提供静态 Viewer（不接受位置参数工作区）。 |
+| `export` | `pxs-gen export <dir\|bundle.json> --out <dir> [--formats <list>] [--actions <list>] [--padding 0..16] [--facing e\|w] [--hide-equipment] [--bg transparent\|#rrggbb] [--extension <list>]` | 将确定性 PNG/GIF/逐帧/Aseprite/TexturePacker/Godot/manifest/ZIP 导出写入不存在或为空的 `--out` 目录，并打印 `pxs-gen/export-manifest/1` manifest；scale 取 `1`、`2` 或 `4`。 |
 
 ### 生态包一览
 
@@ -291,12 +324,12 @@ pxs-gen preview --port 4173
 | 包名 | 面向群体 | 职责 |
 | :--- | :--- | :--- |
 | `pxs-gen` | 应用与游戏开发者 | 零依赖 ESM 核心包，导出 `protocol`、`pixel`、`runtime` 与 `render-canvas2d`。 |
-| `@pxs-gen/cli` | 创作者、Agent、CI | `pxs-gen` CLI（8 个命令）、暂存 `starter-humanoid` 的 `humanoid-64` 模板，以及静态 Viewer 服务与资源。 |
-| `@pxs-gen/mcp` | AI 编码 Agent | `pxs-gen-mcp` `stdio` 服务，暴露 7 个角色工具。 |
+| `@pxs-gen/cli` | 创作者、Agent、CI | `pxs-gen` CLI（9 个命令）、暂存 `starter-humanoid` 的 `humanoid-64` 模板，以及静态 Viewer 服务与资源。 |
+| `@pxs-gen/mcp` | AI 编码 Agent | `pxs-gen-mcp` `stdio` 服务，暴露 8 个角色工具。 |
 
 六个私有内部模块编译进上述发行包：`@pxs-gen/protocol`、`@pxs-gen/pixel`、`@pxs-gen/runtime`、`@pxs-gen/render-canvas2d` 编入 `pxs-gen`；`@pxs-gen/workspace` 与 `@pxs-gen/viewer` 编入 `@pxs-gen/cli`；`@pxs-gen/workspace` 编入 `@pxs-gen/mcp`。
 
-延伸阅读：[协议 v2 契约](./docs/protocol-v2.md) · [发布与 npm OIDC 指南](./docs/releasing.md) · [Agent Skill](./skills/pxs-character-gen/SKILL.md)
+延伸阅读：[协议 v2 契约](./docs/protocol-v2.md) · [发布与 npm OIDC 指南](./docs/releasing.md) · [创作 Skill](./skills/pxs-character-gen/SKILL.md) · [导出 Skill](./skills/pxs-character-export/SKILL.md)
 
 ---
 

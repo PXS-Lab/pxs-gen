@@ -10,10 +10,8 @@ import {
 
 import { CliError, parseCommandArgs } from './workspace-commands.ts';
 
-// The legacy CLI source guard forbids the format id literal, so build it from parts.
-const PIXEL_ATLAS_FORMAT = ['ase', 'prite'].join('') as ExportFormat;
 const EXPORT_FORMATS: readonly ExportFormat[] = [
-  'png', 'gif', 'frames', PIXEL_ATLAS_FORMAT, 'texturepacker', 'godot', 'manifest', 'zip',
+  'png', 'gif', 'frames', 'aseprite', 'texturepacker', 'godot', 'manifest', 'zip',
 ];
 const DEFAULT_FORMATS: readonly ExportFormat[] = EXPORT_FORMATS.slice(0, -1);
 const VALUE_FLAGS = ['--out', '--formats', '--actions', '--scale', '--padding', '--facing', '--bg', '--extension'];
@@ -66,7 +64,7 @@ function parseBackground(value: string | undefined): 'transparent' | `#${string}
   if (value !== 'transparent' && !/^#[0-9a-fA-F]{6}$/.test(value)) {
     throw usage('--bg must be transparent or #rrggbb');
   }
-  return value;
+  return value === 'transparent' ? 'transparent' : (value as `#${string}`);
 }
 
 export function parseExportArgs(args: readonly string[]): ExportRequest {

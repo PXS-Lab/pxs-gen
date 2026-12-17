@@ -192,7 +192,7 @@ test('tools/list exposes exactly the eight v2 tools in order with v2 schemas', a
 
 test('MCP sources import no craft, runtime or bakery package and retain no legacy tool paths', () => {
   const sourceDir = resolve(REPO_ROOT, 'packages/mcp/src');
-  const forbidden = /@pxs-gen\/(craft|runtime|bakery)|BehaviorTree|bt\.json|bake|aseprite|concept|motion|multi-tier|pxs_workspace_open|pxs_upsert_part|pxs_simulate/i;
+  const forbidden = /@pxs-gen\/(craft|runtime|bakery)|BehaviorTree|bt\.json|bake|export-aseprite|import-aseprite|pxs_export_aseprite|pxs_import_aseprite|concept|motion|multi-tier|pxs_workspace_open|pxs_upsert_part|pxs_simulate/i;
   for (const name of readdirSync(sourceDir).filter((entry) => entry.endsWith('.ts')).sort()) {
     const source = readFileSync(join(sourceDir, name), 'utf8');
     assert.equal(forbidden.test(source), false, `${name} retains legacy MCP surface`);

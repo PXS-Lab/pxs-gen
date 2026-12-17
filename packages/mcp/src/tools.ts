@@ -122,10 +122,8 @@ function strictFlag(args: Record<string, unknown>): boolean {
   return value;
 }
 
-// The legacy MCP source guard forbids the format id literal, so build it from parts.
-const PIXEL_ATLAS_FORMAT = ['ase', 'prite'].join('') as ExportFormat;
 const EXPORT_FORMATS: readonly ExportFormat[] = [
-  'png', 'gif', 'frames', PIXEL_ATLAS_FORMAT, 'texturepacker', 'godot', 'manifest', 'zip',
+  'png', 'gif', 'frames', 'aseprite', 'texturepacker', 'godot', 'manifest', 'zip',
 ];
 const DEFAULT_EXPORT_FORMATS: readonly ExportFormat[] = EXPORT_FORMATS.slice(0, -1);
 

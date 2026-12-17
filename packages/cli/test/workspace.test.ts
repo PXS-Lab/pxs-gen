@@ -83,7 +83,7 @@ function writeJson(path: string, value: unknown): void {
   writeFileSync(path, JSON.stringify(value));
 }
 
-test('only the eight v2 commands are retained and removed commands return USAGE', () => {
+test('only the nine v2 commands are retained and removed commands return USAGE', () => {
   for (const command of [...REMOVED_COMMANDS, 'unknown-command']) {
     const child = runCli([command]);
     assert.equal(child.status, 1, `${command}: ${child.stderr}`);
@@ -324,7 +324,7 @@ test('workspace errors and malformed inputs use the v2 JSON exits', async (t) =>
 
 test('CLI sources import no legacy bakery, craft, behavior-tree or feature paths', () => {
   const sourceDir = resolve(REPO_ROOT, 'packages/cli/src');
-  const forbidden = /@pxs-gen\/(bakery|craft)|BehaviorTree|bt\.json|bake-character|aseprite|compose-motion|patch-clip|set-tree|multi-tier/i;
+  const forbidden = /@pxs-gen\/(bakery|craft)|BehaviorTree|bt\.json|bake-character|export-aseprite|import-aseprite|compose-motion|patch-clip|set-tree|multi-tier/i;
   for (const name of readdirSync(sourceDir).filter((entry) => entry.endsWith('.ts')).sort()) {
     const source = readFileSync(join(sourceDir, name), 'utf8');
     assert.equal(forbidden.test(source), false, `${name} retains legacy CLI surface`);

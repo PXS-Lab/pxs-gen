@@ -31,7 +31,8 @@ test('verify-v2-docs passes against refreshed docs, metadata, and assets', () =>
   assert.deepEqual(result.issues, []);
   assert.equal(result.ok, true);
   assert.ok(result.checks >= 30, `expected broad checks, ran ${result.checks}`);
-  const docs = ['README.md', 'README.zh-CN.md', 'docs/protocol-v2.md', 'skills/pxs-character-gen/SKILL.md'];
+  assert.equal(CANONICAL_CLI_EXAMPLES.length, 9);
+  const docs = ['README.md', 'README.zh-CN.md', 'docs/protocol-v2.md', 'skills/pxs-character-gen/SKILL.md', 'skills/pxs-character-export/SKILL.md'];
   for (const rel of docs) {
     const text = readFileSync(join(REPO_ROOT, rel), 'utf8');
     assert.doesNotMatch(text, /4\.9\s*\/\s*5|10\s*\/\s*10|neutral-palette/i, `${rel} drops retired blind claims`);
@@ -70,7 +71,8 @@ test('removed-term and link scanners catch stale claims while accepting shipped 
     'pxs-gen simulate --workspace ./my-hero --ticks 120 --action idle',
     'starter-humanoid and examples/characters/knight/character.json',
     'pxs-gen preview --port 4173 --dist ./dist',
-    'pxs_init pxs_validate pxs_render pxs_build pxs_checkpoint pxs_undo pxs_preview',
+    'pxs-gen export ./my-hero --out ./dist/my-hero-export',
+    'pxs_init pxs_validate pxs_render pxs_build pxs_checkpoint pxs_undo pxs_preview pxs_export',
   ].join('\n');
   assert.deepEqual(findRemovedDocTerms(clean), []);
 
@@ -111,6 +113,9 @@ test('generated CLI readme verification rejects stale syntax and accepts canonic
   assert.ok(staleIssues.some((issue) => issue.includes('canonical shipped commands')), staleIssues.join('\n'));
   assert.ok(findStaleCliSyntax('pxs-gen validate --workspace ./my-hero').length > 0);
   assert.ok(findStaleCliSyntax('pxs-gen preview --port 4173').length === 0);
+  assert.deepEqual(findStaleCliSyntax('pxs-gen export ./x --out ./y --scale 2'), []);
+  assert.ok(findStaleCliSyntax('pxs-gen export ./x --out ./y --mode inspect').length > 0);
+  assert.ok(findStaleCliSyntax('pxs-gen render ./x --scale 2').length > 0);
 
   writeFileSync(path, ['# @pxs-gen/cli', '```bash', ...CANONICAL_CLI_EXAMPLES, '```'].join('\n'));
   assert.deepEqual(verifyGeneratedCliReadme(root), []);

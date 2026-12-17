@@ -121,7 +121,7 @@ Each bundle compiles all 28 preset actions and 110 frames with 0 errors, 0 `POSE
 
 ## MCP Surface
 
-MCP exposes exactly seven tools: `pxs_init`, `pxs_validate`, `pxs_render`, `pxs_build`, `pxs_checkpoint`, `pxs_undo`, `pxs_preview`.
+MCP exposes exactly eight tools: `pxs_init`, `pxs_validate`, `pxs_render`, `pxs_build`, `pxs_checkpoint`, `pxs_undo`, `pxs_preview`, `pxs_export`.
 
 - `pxs_init { workspace, template? }` — defaults to `humanoid-64`.
 - `pxs_validate { workspace, strict? }`.
@@ -133,7 +133,11 @@ MCP exposes exactly seven tools: `pxs_init`, `pxs_validate`, `pxs_render`, `pxs_
 
 ## CLI Surface
 
-The CLI exposes exactly eight commands: `init`, `validate`, `render`, `build`, `checkpoint`, `undo`, `simulate`, `preview`. Removed commands and flags return usage errors; never present them as available.
+The CLI exposes exactly nine commands: `init`, `validate`, `render`, `build`, `checkpoint`, `undo`, `simulate`, `preview`, `export`. Removed commands and flags return usage errors; never present them as available.
+
+## Export
+
+Export sprite sheets, GIFs, frame sequences, Aseprite/TexturePacker JSON, Godot SpriteFrames, manifests and Viewer-ready ZIP archives with `pxs-gen export` or MCP `pxs_export`; see [pxs-character-export](../pxs-character-export/SKILL.md).
 
 ## Evidence
 
