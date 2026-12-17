@@ -39,7 +39,18 @@ const MCP_TOOLS = [
   'pxs_preview',
 ] as const;
 const CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview'] as const;
-const VIEWER_ASSETS = ['app.js', 'index.html', 'sandbox.js', 'store.js', 'styles.css'] as const;
+const VIEWER_ASSETS = [
+  'app.js',
+  'compare.js',
+  'deck.js',
+  'guides.js',
+  'index.html',
+  'loaders.js',
+  'measure.js',
+  'qa.js',
+  'slots.js',
+  'styles.css',
+] as const;
 const V2_ASSETS_DIR = 'dist/protocol/src/v2-assets';
 const PACKAGES_DIR_OVERRIDE = process.env.PXS_GEN_PACKAGES_DIR;
 const PACKAGES_OUT_ROOT = PACKAGES_DIR_OVERRIDE ? resolve(PACKAGES_DIR_OVERRIDE) : join(REPO_ROOT, 'dist-packages');
@@ -85,8 +96,9 @@ function collectEmittedFiles(dir: string): string[] {
   return out.sort();
 }
 
-function assertCleanSpecifiers(distDir: string): void {
+function assertCleanSpecifiers(distDir: string, skip?: (file: string) => boolean): void {
   for (const file of collectEmittedFiles(distDir)) {
+    if (skip?.(file)) continue;
     const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
     const visit = (node: ts.Node): void => {
       let specifier: string | null = null;
@@ -267,7 +279,11 @@ async function main(): Promise<void> {
     if (!existsSync(pkgDist)) {
       fail(`missing staged build for ${pkg.name} at ${pkgDist}; run "npm run build:packages" first`);
     }
-    assertCleanSpecifiers(pkgDist);
+    assertCleanSpecifiers(pkgDist, (file) => {
+      if (pkg.id !== 'cli') return false;
+      const relative = file.slice(pkgDist.length + 1).split(sep).join('/');
+      return relative.startsWith('viewer/assets/');
+    });
     const manifest = JSON.parse(readFileSync(join(stageDir, 'package.json'), 'utf8')) as {
       name?: string;
       dependencies?: Record<string, string>;
@@ -286,7 +302,9 @@ async function main(): Promise<void> {
     }
   }
 
-  const viewerSourceAssets = readdirSync(join(REPO_ROOT, 'packages', 'viewer', 'assets')).sort();
+  const viewerSourceAssets = readdirSync(join(REPO_ROOT, 'packages', 'viewer', 'assets'))
+    .filter((name) => !name.endsWith('.d.ts'))
+    .sort();
   if (JSON.stringify(viewerSourceAssets) !== JSON.stringify([...VIEWER_ASSETS].sort())) {
     fail(`unexpected Viewer assets: ${JSON.stringify(viewerSourceAssets)}`);
   }
@@ -295,9 +313,17 @@ async function main(): Promise<void> {
   if (JSON.stringify(stagedViewerAssets) !== JSON.stringify(viewerSourceAssets)) {
     fail(`staged CLI Viewer assets mismatch: ${JSON.stringify(stagedViewerAssets)}`);
   }
-  for (const viewerModule of ['index.js', 'server.js', 'security.js']) {
+  if (!existsSync(join(stagedCliViewerDir, 'index.html'))) {
+    fail('staged CLI Viewer missing copied static index.html');
+  }
+  for (const viewerModule of ['index.js', 'server.js', 'static-server.js']) {
     if (!existsSync(join(stagedCliViewerDir, 'src', viewerModule))) {
       fail(`staged CLI Viewer missing server module ${viewerModule}`);
+    }
+  }
+  for (const vendor of CORE_SUBPATHS) {
+    if (!existsSync(join(stagedCliViewerDir, 'vendor', vendor, 'src', 'index.js'))) {
+      fail(`staged CLI Viewer missing static vendor asset ${vendor}`);
     }
   }
 
@@ -387,9 +413,14 @@ async function main(): Promise<void> {
     }
     for (const required of [
       'package/dist/cli/src/index.js',
+      'package/dist/viewer/index.html',
       'package/dist/viewer/src/index.js',
       'package/dist/viewer/src/server.js',
-      'package/dist/viewer/src/security.js',
+      'package/dist/viewer/src/static-server.js',
+      'package/dist/viewer/vendor/protocol/src/index.js',
+      'package/dist/viewer/vendor/pixel/src/index.js',
+      'package/dist/viewer/vendor/runtime/src/index.js',
+      'package/dist/viewer/vendor/render-canvas2d/src/index.js',
       'package/templates/starter-humanoid/character.json',
     ]) {
       if (!cliTarList.includes(required)) fail(`@pxs-gen/cli tarball missing ${required}`);

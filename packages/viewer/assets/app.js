@@ -1,4 +1,9 @@
-import { BODY_SLOTS, EQUIPMENT_SLOTS } from '@pxs-gen/protocol';
+import {
+  BODY_SLOTS,
+  EQUIPMENT_SLOTS,
+  V2ValidationError,
+  validateV2Bundle,
+} from '@pxs-gen/protocol';
 import {
   COMPARE_MODES,
   buildWhiteboxCharacter,
@@ -13,6 +18,7 @@ import {
   buildGuideModel,
   buildOverflowModel,
 } from './guides.js';
+import { loadViewerExtensions, loadViewerFiles, loadViewerZip } from './loaders.js';
 import { buildQaReport, runAutoCycle } from './qa.js';
 import { setSlotEnabled } from './slots.js';
 
@@ -442,8 +448,11 @@ export function mountViewerApp(root, input, options = {}) {
     renderActions();
     renderQa();
     syncSlotControls();
+    options.onPhase?.('compiled');
     drawCurrentFrame();
+    options.onPhase?.('drawn');
     syncControls();
+    options.onPhase?.('enabled');
     return deck;
   }
 
@@ -568,4 +577,209 @@ export function mountViewerApp(root, input, options = {}) {
     getSlotState: () => slotState,
     getWhitebox: () => whitebox,
   };
+}
+
+function sortViewerFiles(files) {
+  return [...files].sort((a, b) => {
+    const left = a.webkitRelativePath || a.name || '';
+    const right = b.webkitRelativePath || b.name || '';
+    if (left < right) return -1;
+    if (left > right) return 1;
+    return 0;
+  });
+}
+
+function formatViewerError(error) {
+  if (error && Array.isArray(error.issues) && error.issues.length > 0) {
+    return error.issues.map((issue) => `${issue.code} ${issue.path}: ${issue.message}`).join('\n');
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function walkDroppedEntry(entry, path, collected) {
+  if (entry.isFile) {
+    const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+    if (path) {
+      try {
+        Object.defineProperty(file, 'webkitRelativePath', { value: path });
+      } catch {
+        collected.push(file);
+        return;
+      }
+    }
+    collected.push(file);
+    return;
+  }
+  if (!entry.isDirectory) return;
+  const reader = entry.createReader();
+  while (true) {
+    const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+    if (batch.length === 0) break;
+    for (const child of batch) {
+      await walkDroppedEntry(child, path ? `${path}/${child.name}` : child.name, collected);
+    }
+  }
+}
+
+async function collectDroppedFiles(transfer) {
+  const items = transfer && transfer.items ? Array.from(transfer.items) : [];
+  const collected = [];
+  let sawEntry = false;
+  for (const item of items) {
+    const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
+    if (entry) {
+      sawEntry = true;
+      await walkDroppedEntry(entry, entry.isDirectory ? entry.name : '', collected);
+    } else {
+      const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
+      if (file) collected.push(file);
+    }
+  }
+  if (!sawEntry && collected.length === 0 && transfer && transfer.files) {
+    return Array.from(transfer.files);
+  }
+  return collected;
+}
+
+export function startViewer(doc = document) {
+  const byId = (id) => doc.getElementById(id);
+  const dropZone = byId('drop-zone');
+  const fileInput = byId('file-input');
+  const folderInput = byId('folder-input');
+  const extensionInput = byId('extension-input');
+  const statusOutput = byId('status');
+  const bundleOutput = byId('bundle-id');
+  const extensionOutput = byId('extension-ids');
+  const pendingOutput = byId('pending-extensions');
+  const errorBox = byId('error');
+  const diagnosticsOutput = byId('diagnostics');
+  const appRoot = byId('viewer-root');
+  if (!appRoot) throw new Error('Missing viewer root');
+  const app = mountViewerApp(appRoot, null);
+
+  let currentInput = null;
+  let pendingExtensionFiles = [];
+
+  const renderLoaded = () => {
+    bundleOutput.textContent = currentInput ? currentInput.bundle.id : 'none';
+    extensionOutput.textContent = currentInput
+      ? (currentInput.bundle.actionExtensions || []).map((entry) => entry.id).join(', ') || 'none'
+      : 'none';
+    pendingOutput.textContent = pendingExtensionFiles.map((file) => file.name).join(', ') || 'none';
+    const issues = currentInput ? currentInput.diagnostics : [];
+    diagnosticsOutput.textContent = issues.length > 0
+      ? issues.map((issue) => `${issue.code} ${issue.path}: ${issue.message}`).join('\n')
+      : 'none';
+  };
+
+  const applyExtensions = async (files) => {
+    const sorted = sortViewerFiles(files);
+    if (!currentInput) {
+      const retained = sortViewerFiles([...pendingExtensionFiles, ...sorted]);
+      await loadViewerExtensions(retained);
+      pendingExtensionFiles = retained;
+      renderLoaded();
+      return;
+    }
+    const patch = await loadViewerExtensions(sorted);
+    const combined = [
+      ...(currentInput.bundle.actionExtensions || []),
+      ...patch.bundlePatch.actionExtensions,
+    ];
+    const candidate = { ...currentInput.bundle, actionExtensions: combined };
+    const result = validateV2Bundle(candidate);
+    if (!result.ok) throw new V2ValidationError(result.issues);
+    const nextInput = {
+      bundle: candidate,
+      diagnostics: [...currentInput.diagnostics, ...patch.diagnostics],
+    };
+    app.load(nextInput);
+    currentInput = nextInput;
+    renderLoaded();
+  };
+
+  const applyCharacter = async (files) => {
+    const sorted = sortViewerFiles(files);
+    const combined = pendingExtensionFiles.length > 0
+      ? sortViewerFiles([...sorted, ...pendingExtensionFiles])
+      : sorted;
+    const input = combined.length === 1 && (combined[0].name || '').toLowerCase().endsWith('.zip')
+      ? await loadViewerZip(combined[0])
+      : await loadViewerFiles(combined);
+    app.load(input);
+    currentInput = input;
+    pendingExtensionFiles = [];
+    renderLoaded();
+  };
+
+  const isPlainJsonFiles = (files) => files.length > 0 && files.every((file) =>
+    !file.webkitRelativePath && (file.name || '').toLowerCase().endsWith('.json'));
+
+  const isCharacterCandidateError = (error) => error && Array.isArray(error.issues)
+    && error.issues.some((issue) =>
+      (issue.code === 'V2_SCHEMA_REQUIRED' || issue.code === 'V2_SCHEMA_UNSUPPORTED')
+      && issue.path === '/schemaVersion');
+
+  const routeFiles = async (files) => {
+    const list = Array.from(files || []);
+    if (list.length === 0) return;
+    if (isPlainJsonFiles(list)) {
+      try {
+        await applyExtensions(list);
+        return;
+      } catch (error) {
+        if (!isCharacterCandidateError(error)) throw error;
+      }
+    }
+    await applyCharacter(list);
+  };
+
+  const run = async (action) => {
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    statusOutput.textContent = 'Loading';
+    try {
+      await action();
+      statusOutput.textContent = 'Loaded';
+    } catch (error) {
+      statusOutput.textContent = 'Rejected';
+      errorBox.hidden = false;
+      errorBox.textContent = formatViewerError(error);
+      renderLoaded();
+    }
+  };
+
+  fileInput.addEventListener('change', () => {
+    const files = Array.from(fileInput.files || []);
+    fileInput.value = '';
+    void run(() => routeFiles(files));
+  });
+  folderInput.addEventListener('change', () => {
+    const files = Array.from(folderInput.files || []);
+    folderInput.value = '';
+    void run(() => routeFiles(files));
+  });
+  extensionInput.addEventListener('change', () => {
+    const files = Array.from(extensionInput.files || []);
+    extensionInput.value = '';
+    void run(() => applyExtensions(files));
+  });
+  dropZone.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    dropZone.classList.add('drag-over');
+  });
+  dropZone.addEventListener('dragleave', () => {
+    dropZone.classList.remove('drag-over');
+  });
+  dropZone.addEventListener('drop', (event) => {
+    event.preventDefault();
+    dropZone.classList.remove('drag-over');
+    void run(async () => {
+      const files = await collectDroppedFiles(event.dataTransfer);
+      await routeFiles(files);
+    });
+  });
+
+  renderLoaded();
+  return app;
 }

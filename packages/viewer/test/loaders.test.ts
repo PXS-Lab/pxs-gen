@@ -188,7 +188,7 @@ test('malformed JSON, invalid UTF-8 and core-invalid bundles reject with diagnos
     'V2_ACTIONLIB_UNSUPPORTED',
     '/actionLib',
   );
-  const missingActionLib = baseBundle();
+  const missingActionLib: Record<string, unknown> = baseBundle();
   delete missingActionLib.actionLib;
   await expectIssue(
     loadViewerFile(jsonFile('missing.json', missingActionLib)),
@@ -615,14 +615,17 @@ test('loaders stay browser-only and index.html wires drop and file inputs', asyn
   assert.doesNotMatch(loaders, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|\/api\//);
   assert.doesNotMatch(loaders, /sessionStorage|localStorage|Authorization/);
 
-  const html = await readFile(new URL('../assets/index.html', import.meta.url), 'utf8');
+  const [html, app] = await Promise.all([
+    readFile(new URL('../assets/index.html', import.meta.url), 'utf8'),
+    readFile(new URL('../assets/app.js', import.meta.url), 'utf8'),
+  ]);
   assert.doesNotMatch(html, /\btoken\b|\/api\//i);
-  assert.doesNotMatch(html, /\/assets\/app\.js/);
   assert.match(html, /type="file"/);
   assert.match(html, /webkitdirectory/);
-  assert.match(html, /loadViewerFiles/);
-  assert.match(html, /loadViewerZip/);
-  assert.match(html, /loadViewerExtensions/);
-  assert.match(html, /addEventListener\(['"]drop['"]/);
-  assert.match(html, /addEventListener\(['"]change['"]/);
+  assert.match(html, /import\s*\{\s*startViewer\s*\}\s*from\s*['"]\.\/assets\/app\.js['"]/);
+  assert.match(app, /loadViewerFiles/);
+  assert.match(app, /loadViewerZip/);
+  assert.match(app, /loadViewerExtensions/);
+  assert.match(app, /addEventListener\(['"]drop['"]/);
+  assert.match(app, /addEventListener\(['"]change['"]/);
 });

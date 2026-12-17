@@ -1,0 +1,19 @@
+{
+  "schema": "pxs-gen/license-manifest/1",
+  "packId": "rogue",
+  "license": "MIT",
+  "author": "PXS Lab contributors",
+  "provenance": "original",
+  "attestation": "Every file in this pack was authored for the pxs-gen repository and is not derived from any third-party asset.",
+  "files": [
+    {
+      "path": "character.json",
+      "assetId": "rogue",
+      "sourceKind": "original",
+      "author": "PXS Lab contributors",
+      "license": "MIT",
+      "sha256": "7aad7a38d564e69bb69c7ab94ebec021c4921701da7ab6183b395351cfe37431",
+      "notes": "Original self-contained pxs-gen/2.0 delta bundle with inline 64x64 rasters, palette, equipment and locked preset actions."
+    }
+  ]
+}

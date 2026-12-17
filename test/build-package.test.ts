@@ -19,11 +19,15 @@ function tempDir(t: TestContext): string {
   return root;
 }
 
-function runBuild(distDir: string) {
+function runBuild(distDir: string, viewerDistDir?: string) {
   return spawnSync(process.execPath, [BUILD_SCRIPT], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
-    env: { ...process.env, PXS_GEN_DIST_DIR: distDir },
+    env: {
+      ...process.env,
+      PXS_GEN_DIST_DIR: distDir,
+      ...(viewerDistDir === undefined ? {} : { PXS_GEN_VIEWER_DIST_DIR: viewerDistDir }),
+    },
   });
 }
 
@@ -63,6 +67,27 @@ test('build package emits all subpaths into a safe temporary dist override', (t:
     assert.ok(existsSync(join(distDir, subpath, 'src/index.js')), `${subpath}/index.js missing`);
     assert.ok(existsSync(join(distDir, subpath, 'src/index.d.ts')), `${subpath}/index.d.ts missing`);
   }
+});
+
+test('build package emits a copied viewer static distribution from the same core build', (t: TestContext) => {
+  const tempRoot = tempDir(t);
+  const distDir = join(tempRoot, 'dist');
+  const viewerDistDir = join(tempRoot, 'packages', 'viewer', 'dist');
+  const child = runBuild(distDir, viewerDistDir);
+  assert.equal(child.signal, null, child.stderr || child.stdout);
+  assert.equal(child.status, 0, child.stderr || child.stdout);
+
+  assert.equal(existsSync(join(viewerDistDir, 'index.html')), true);
+  assert.equal(existsSync(join(viewerDistDir, 'assets/app.js')), true);
+  assert.equal(existsSync(join(viewerDistDir, 'assets/measure.js')), true);
+  assert.equal(existsSync(join(viewerDistDir, 'assets/index.d.ts')), false);
+  for (const subpath of SUBPATHS) {
+    const emitted = readFileSync(join(distDir, subpath, 'src/index.js'), 'utf8');
+    const copied = readFileSync(join(viewerDistDir, 'vendor', subpath, 'src/index.js'), 'utf8');
+    assert.equal(copied, emitted, `${subpath} vendor bytes match core build`);
+  }
+  const index = readFileSync(join(viewerDistDir, 'index.html'), 'utf8');
+  assert.match(index, /\.\/vendor\/protocol\/src\/index\.js/);
 });
 
 test('build package copies protocol v2-assets provenance into dist with matching hashes', (t: TestContext) => {

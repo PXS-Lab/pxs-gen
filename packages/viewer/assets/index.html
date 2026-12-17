@@ -3,16 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>pxs-gen viewer</title>
-  <link rel="stylesheet" href="/assets/styles.css">
+  <title>pxs-gen Character viewer</title>
+  <link rel="stylesheet" href="./assets/styles.css">
   <script type="importmap">
     {
       "imports": {
-        "pxs-gen/protocol": "/vendor/protocol/src/index.js",
-        "pxs-gen/pixel": "/vendor/pixel/src/index.js",
-        "pxs-gen/runtime": "/vendor/runtime/src/index.js",
-        "pxs-gen/render-canvas2d": "/vendor/render-canvas2d/src/index.js",
-        "@pxs-gen/protocol": "/vendor/protocol/src/index.js"
+        "pxs-gen/protocol": "./vendor/protocol/src/index.js",
+        "pxs-gen/pixel": "./vendor/pixel/src/index.js",
+        "pxs-gen/runtime": "./vendor/runtime/src/index.js",
+        "pxs-gen/render-canvas2d": "./vendor/render-canvas2d/src/index.js",
+        "@pxs-gen/protocol": "./vendor/protocol/src/index.js",
+        "@pxs-gen/pixel": "./vendor/pixel/src/index.js",
+        "@pxs-gen/runtime": "./vendor/runtime/src/index.js",
+        "@pxs-gen/render-canvas2d": "./vendor/render-canvas2d/src/index.js"
       }
     }
   </script>
@@ -20,7 +23,7 @@
 <body>
   <header class="topbar">
     <div>
-      <h1>Character loader</h1>
+      <h1>Character viewer</h1>
       <p>Drop a character JSON, folder, or ZIP with optional action extensions.</p>
     </div>
     <p class="revision">Status <output id="status">Ready</output></p>
@@ -58,209 +61,10 @@
       </details>
     </section>
   </main>
+  <div id="viewer-root" class="workbench"></div>
   <script type="module">
-    import { V2ValidationError, validateV2Bundle } from '@pxs-gen/protocol';
-    import {
-      loadViewerExtensions,
-      loadViewerFiles,
-      loadViewerZip,
-    } from './loaders.js';
-
-    const byId = (id) => document.getElementById(id);
-    const dropZone = byId('drop-zone');
-    const fileInput = byId('file-input');
-    const folderInput = byId('folder-input');
-    const extensionInput = byId('extension-input');
-    const statusOutput = byId('status');
-    const bundleOutput = byId('bundle-id');
-    const extensionOutput = byId('extension-ids');
-    const pendingOutput = byId('pending-extensions');
-    const errorBox = byId('error');
-    const diagnosticsOutput = byId('diagnostics');
-
-    let viewerInput = null;
-    let pendingExtensionFiles = [];
-    let diagnostics = [];
-
-    const sortFiles = (files) => [...files].sort((a, b) => {
-      const left = a.webkitRelativePath || a.name || '';
-      const right = b.webkitRelativePath || b.name || '';
-      if (left < right) return -1;
-      if (left > right) return 1;
-      return 0;
-    });
-
-    const formatError = (error) => {
-      if (error && Array.isArray(error.issues) && error.issues.length > 0) {
-        return error.issues.map((issue) => `${issue.code} ${issue.path}: ${issue.message}`).join('\n');
-      }
-      return error instanceof Error ? error.message : String(error);
-    };
-
-    const render = () => {
-      bundleOutput.textContent = viewerInput ? viewerInput.bundle.id : 'none';
-      extensionOutput.textContent = viewerInput
-        ? (viewerInput.bundle.actionExtensions || []).map((entry) => entry.id).join(', ') || 'none'
-        : 'none';
-      pendingOutput.textContent = pendingExtensionFiles.map((file) => file.name).join(', ') || 'none';
-      diagnosticsOutput.textContent = diagnostics.length > 0
-        ? diagnostics.map((issue) => `${issue.code} ${issue.path}: ${issue.message}`).join('\n')
-        : 'none';
-    };
-
-    const applyExtensions = async (files) => {
-      const sorted = sortFiles(files);
-      if (!viewerInput) {
-        const retained = sortFiles([...pendingExtensionFiles, ...sorted]);
-        await loadViewerExtensions(retained);
-        pendingExtensionFiles = retained;
-        render();
-        return;
-      }
-      const patch = await loadViewerExtensions(sorted);
-      const combined = [
-        ...(viewerInput.bundle.actionExtensions || []),
-        ...patch.bundlePatch.actionExtensions,
-      ];
-      const candidate = { ...viewerInput.bundle, actionExtensions: combined };
-      const result = validateV2Bundle(candidate);
-      if (!result.ok) throw new V2ValidationError(result.issues);
-      viewerInput = {
-        bundle: candidate,
-        diagnostics: [...viewerInput.diagnostics, ...patch.diagnostics],
-      };
-      diagnostics = viewerInput.diagnostics;
-      render();
-    };
-
-    const applyCharacter = async (files) => {
-      const sorted = sortFiles(files);
-      const combined = pendingExtensionFiles.length > 0
-        ? sortFiles([...sorted, ...pendingExtensionFiles])
-        : sorted;
-      const input = combined.length === 1 && (combined[0].name || '').toLowerCase().endsWith('.zip')
-        ? await loadViewerZip(combined[0])
-        : await loadViewerFiles(combined);
-      viewerInput = input;
-      diagnostics = input.diagnostics;
-      pendingExtensionFiles = [];
-      render();
-    };
-
-    const isPlainJsonFiles = (files) => files.length > 0 && files.every((file) =>
-      !file.webkitRelativePath && (file.name || '').toLowerCase().endsWith('.json'));
-
-    const isCharacterCandidateError = (error) => error && Array.isArray(error.issues)
-      && error.issues.some((issue) =>
-        (issue.code === 'V2_SCHEMA_REQUIRED' || issue.code === 'V2_SCHEMA_UNSUPPORTED')
-        && issue.path === '/schemaVersion');
-
-    const routeFiles = async (files) => {
-      const list = Array.from(files || []);
-      if (list.length === 0) return;
-      if (isPlainJsonFiles(list)) {
-        try {
-          await applyExtensions(list);
-          return;
-        } catch (error) {
-          if (!isCharacterCandidateError(error)) throw error;
-        }
-      }
-      await applyCharacter(list);
-    };
-
-    const run = async (action) => {
-      errorBox.hidden = true;
-      errorBox.textContent = '';
-      statusOutput.textContent = 'Loading';
-      try {
-        await action();
-        statusOutput.textContent = 'Loaded';
-      } catch (error) {
-        statusOutput.textContent = 'Rejected';
-        errorBox.hidden = false;
-        errorBox.textContent = formatError(error);
-        render();
-      }
-    };
-
-    const walkEntry = async (entry, path, collected) => {
-      if (entry.isFile) {
-        const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-        if (path) {
-          try {
-            Object.defineProperty(file, 'webkitRelativePath', { value: path });
-          } catch {
-            collected.push(file);
-            return;
-          }
-        }
-        collected.push(file);
-        return;
-      }
-      if (!entry.isDirectory) return;
-      const reader = entry.createReader();
-      while (true) {
-        const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
-        if (batch.length === 0) break;
-        for (const child of batch) {
-          await walkEntry(child, path ? `${path}/${child.name}` : child.name, collected);
-        }
-      }
-    };
-
-    const droppedFiles = async (transfer) => {
-      const items = transfer && transfer.items ? Array.from(transfer.items) : [];
-      const collected = [];
-      let sawEntry = false;
-      for (const item of items) {
-        const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
-        if (entry) {
-          sawEntry = true;
-          await walkEntry(entry, entry.isDirectory ? entry.name : '', collected);
-        } else {
-          const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
-          if (file) collected.push(file);
-        }
-      }
-      if (!sawEntry && collected.length === 0 && transfer && transfer.files) {
-        return Array.from(transfer.files);
-      }
-      return collected;
-    };
-
-    fileInput.addEventListener('change', () => {
-      const files = Array.from(fileInput.files || []);
-      fileInput.value = '';
-      void run(() => routeFiles(files));
-    });
-    folderInput.addEventListener('change', () => {
-      const files = Array.from(folderInput.files || []);
-      folderInput.value = '';
-      void run(() => routeFiles(files));
-    });
-    extensionInput.addEventListener('change', () => {
-      const files = Array.from(extensionInput.files || []);
-      extensionInput.value = '';
-      void run(() => applyExtensions(files));
-    });
-    dropZone.addEventListener('dragover', (event) => {
-      event.preventDefault();
-      dropZone.classList.add('drag-over');
-    });
-    dropZone.addEventListener('dragleave', () => {
-      dropZone.classList.remove('drag-over');
-    });
-    dropZone.addEventListener('drop', (event) => {
-      event.preventDefault();
-      dropZone.classList.remove('drag-over');
-      void run(async () => {
-        const files = await droppedFiles(event.dataTransfer);
-        await routeFiles(files);
-      });
-    });
-
-    render();
+    import { startViewer } from './assets/app.js';
+    startViewer();
   </script>
 </body>
 </html>

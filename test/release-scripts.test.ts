@@ -391,8 +391,10 @@ test('generated companion readmes describe only shipped v2 commands and seven MC
     assert.match(token, /^(?:--port|\d+)$/, `preview example uses only static server flags: ${token}`);
   }
   assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/src/server.js')), true);
-  assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/src/security.js')), true);
+  assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/src/static-server.js')), true);
   assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/assets/index.html')), true);
+  assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/index.html')), true);
+  assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/vendor/runtime/src/index.js')), true);
   const mcpReadme = readFileSync(mcpReadmePath, 'utf8');
   assert.match(mcpReadme, /seven/i);
   for (const tool of ['pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview']) {

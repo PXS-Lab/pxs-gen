@@ -9,6 +9,7 @@ import {
   chmodSync,
   copyFileSync,
   cpSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -325,11 +326,11 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
   }
 
   if (spec.copyViewerAssets) {
-    cpSync(
-      join(REPO_ROOT, 'packages', 'viewer', 'assets'),
-      join(distDir, 'viewer', 'assets'),
-      { recursive: true },
-    );
+    const viewerDistDir = join(REPO_ROOT, 'packages', 'viewer', 'dist');
+    if (!existsSync(join(viewerDistDir, 'vendor', 'runtime', 'src', 'index.js'))) {
+      throw new Error(`viewer static distribution is missing at ${viewerDistDir}; run "npm run build" first`);
+    }
+    cpSync(viewerDistDir, join(distDir, 'viewer'), { recursive: true });
   }
 
   if (spec.copyTemplates) {

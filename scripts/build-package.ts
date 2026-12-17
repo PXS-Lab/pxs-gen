@@ -3,7 +3,7 @@
  * rewrites workspace specifiers and .ts relative extensions for external ESM consumption.
  */
 
-import { cpSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -84,3 +84,21 @@ cpSync(
   join(DIST_DIR, 'protocol', 'src', 'v2-assets'),
   { recursive: true },
 );
+
+const VIEWER_ASSETS_DIR = join(REPO_ROOT, 'packages', 'viewer', 'assets');
+const VIEWER_DIST_OVERRIDE = process.env.PXS_GEN_VIEWER_DIST_DIR;
+if (!DIST_DIR_OVERRIDE || VIEWER_DIST_OVERRIDE) {
+  const viewerDistDir = VIEWER_DIST_OVERRIDE
+    ? resolve(VIEWER_DIST_OVERRIDE)
+    : join(REPO_ROOT, 'packages', 'viewer', 'dist');
+  rmSync(viewerDistDir, { recursive: true, force: true });
+  mkdirSync(viewerDistDir, { recursive: true });
+  cpSync(VIEWER_ASSETS_DIR, join(viewerDistDir, 'assets'), {
+    recursive: true,
+    filter: (source) => !source.endsWith('.d.ts'),
+  });
+  copyFileSync(join(VIEWER_ASSETS_DIR, 'index.html'), join(viewerDistDir, 'index.html'));
+  for (const name of SUBPATHS) {
+    cpSync(join(DIST_DIR, name), join(viewerDistDir, 'vendor', name), { recursive: true });
+  }
+}
