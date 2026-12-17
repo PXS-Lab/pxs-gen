@@ -10,9 +10,10 @@ const ENTRY = fileURLToPath(new URL('../src/index.ts', import.meta.url));
 const SRC_DIR = fileURLToPath(new URL('../src/', import.meta.url));
 
 const V2_EXPORTS = [
-  'PoseCoverage', 'StructuralDiagnostic', 'V2ActionFrames', 'V2Character',
-  'V2CompileOptions', 'V2Frame', 'compileV2Bundle', 'compileV2Character',
-  'diagnoseV2Character',
+  'ComposedFrame', 'PoseCoverage', 'StructuralDiagnostic', 'V2ActionFrames',
+  'V2Character', 'V2CompileOptions', 'V2Frame', 'V2LayerTransform',
+  'V2LayerTransforms', 'V2ScenePart', 'compileV2Bundle', 'compileV2Character',
+  'composeV2Frame', 'diagnoseV2Character',
 ];
 
 const LEGACY_EXPORTS = [
@@ -66,7 +67,7 @@ test('legacy pixel modules are deleted and only v2 helpers remain', () => {
 
 test('pixel entry exposes v2 runtime values', () => {
   const runtime = entry as Record<string, unknown>;
-  for (const name of ['compileV2Bundle', 'compileV2Character', 'diagnoseV2Character']) {
+  for (const name of ['compileV2Bundle', 'compileV2Character', 'composeV2Frame', 'diagnoseV2Character']) {
     assert.equal(typeof runtime[name], 'function', `${name} is exported`);
   }
   for (const legacy of ['compilePixelCharacter', 'BakedCharacterBank', 'LiveCharacterBank', 'bakeCharacter']) {

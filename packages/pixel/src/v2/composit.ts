@@ -1,9 +1,10 @@
 /**
  * Fixed 10-pass 64x64 pxs-gen/2.0 compositor.
  *
- * Placement is always [32,50] + SLOT_ANCHORS[slot] + action[dx,dy] +
- * (cell - partAnchor). Pass order is frozen data in COMPOSITOR_PASSES and
- * outlines reuse the legacy raster/outline helpers.
+ * Every pass rasterizes into an isolated buffer, runs the silhouette outline
+ * on that buffer only, then blits it onto the final frame in the frozen
+ * `COMPOSITOR_PASSES` order. Placement is integer-only:
+ * `[32,50] + SLOT_ANCHORS[slot] + part(dx,dy) + (cell - partAnchor)`.
  */
 
 import {
@@ -11,25 +12,37 @@ import {
   HUMANOID_64_BASE,
   SLOT_ANCHORS,
   type CharacterSlot,
+  type ColorRamp,
   type GenericVfxId,
   type LayerGroup,
+  type PaletteMaterial,
   type PoseRaster,
   type PoseVariant,
   type RGBA,
+  type RampTier,
   type V2Palette,
   type V2Part,
 } from '@pxs-gen/protocol';
 
 import { applySelOutAo, createFrameRgba, inkSilhouette, writeBuffer } from '../outline.ts';
 import { createBuffer, type Cell, type PixelBuffer } from '../raster.ts';
-import { resolveRamp } from '../ramp.ts';
+import { resolveColorRamp, type ResolvedRamp } from '../ramp.ts';
 
 export const CANVAS = 64;
 const ORIGIN_X = 32;
 const ORIGIN_Y = 50;
-const PELVIS_Y = HUMANOID_64_BASE.joints.hip_l[1];
 
 export type V2FallbackSource = 'exact' | 'part' | 'base' | 'library';
+
+export interface V2LayerTransform {
+  dx: number;
+  dy: number;
+  variant: PoseVariant;
+  hidden: boolean;
+  partOverride: string | null;
+}
+
+export type V2LayerTransforms = Readonly<Record<LayerGroup, V2LayerTransform>>;
 
 export interface V2ScenePart {
   slot: CharacterSlot | 'vfx';
@@ -37,10 +50,13 @@ export interface V2ScenePart {
   layer: LayerGroup;
   isBase: boolean;
   raster: PoseRaster;
+  dx: number;
+  dy: number;
   requestedPose: PoseVariant;
   resolvedPose: PoseVariant;
   fallbackSource: V2FallbackSource;
   sourcePath: string;
+  noOutline: boolean;
 }
 
 export interface V2PlacedCell {
@@ -54,6 +70,7 @@ export interface V2PlacedCell {
   requestedPose: PoseVariant;
   resolvedPose: PoseVariant;
   fallbackSource: V2FallbackSource;
+  noOutline: boolean;
 }
 
 export interface ComposedFrame {
@@ -63,29 +80,53 @@ export interface ComposedFrame {
 }
 
 interface RampArt {
-  readonly colors: readonly RGBA[];
-  readonly outline: RGBA;
-  readonly deep: RGBA;
-  readonly dark: RGBA;
-}
-
-interface RenderCell extends V2PlacedCell {
-  readonly rgba: RGBA;
-  readonly material: string;
-  readonly outline: RGBA;
-  readonly deep: RGBA;
-  readonly dark: RGBA;
-  readonly vfx: boolean;
+  readonly name: string;
+  readonly ramp: ResolvedRamp;
 }
 
 interface PaletteArt {
-  readonly ramps: Readonly<Record<string, readonly string[]>>;
+  readonly ramps: Readonly<Record<string, ColorRamp>>;
   readonly slotRamps: Readonly<Record<string, string>>;
   readonly vfxRampNames: Readonly<Partial<Record<GenericVfxId, string>>>;
+  readonly materials: Readonly<Record<string, string>>;
   readonly ink: RGBA;
   readonly outline: V2Palette['outline'];
   readonly art: Map<string, RampArt>;
 }
+
+interface RenderCell extends V2PlacedCell {
+  readonly rgba: RGBA;
+  readonly material: string | null;
+  readonly tier: RampTier;
+  readonly outline: RGBA | null;
+  readonly deep: RGBA | null;
+  readonly dark: RGBA | null;
+  readonly vfx: boolean;
+}
+
+const DIGIT_TIER = {
+  '1': 'dark',
+  '2': 'mid',
+  '3': 'light',
+  '4': 'highlight',
+  '5': 'deep',
+  '6': 'outline',
+} as const satisfies Readonly<Record<string, RampTier>>;
+
+const LETTER_MATERIAL: Readonly<Record<string, PaletteMaterial>> = {
+  s: 'skin', S: 'skin',
+  h: 'hair', H: 'hair',
+  m: 'metal', M: 'metal',
+  w: 'wood', W: 'wood',
+  c: 'cloth', C: 'cloth',
+  u: 'under', U: 'under',
+  t: 'trim', T: 'trim',
+  a: 'accent', A: 'accent',
+  g: 'gem', G: 'gem',
+  o: 'glow', O: 'glow',
+  v: 'vfx', V: 'vfx',
+  b: 'beta', B: 'beta',
+};
 
 function hexToRgba(hex: string): RGBA {
   return [
@@ -97,57 +138,113 @@ function hexToRgba(hex: string): RGBA {
 }
 
 function buildPaletteArt(palette: V2Palette): PaletteArt {
+  const materials: Record<string, string> = {};
+  for (const [name, rampName] of Object.entries(palette.materials ?? {})) {
+    if (typeof rampName === 'string') materials[name] = rampName;
+  }
+  const vfxRampNames: Partial<Record<GenericVfxId, string>> = { ...(palette.vfxRamps ?? {}) };
   return {
     ramps: { ...HUMANOID_64_BASE.defaultRamps, ...palette.ramps },
     slotRamps: { ...HUMANOID_64_BASE.defaultSlotRamps, ...palette.slotRamps },
-    vfxRampNames: palette.vfxRamps ?? {},
+    vfxRampNames,
+    materials,
     ink: hexToRgba(palette.ink),
     outline: palette.outline,
     art: new Map(),
   };
 }
 
-function rampArtFor(slot: CharacterSlot | 'vfx', part: V2Part, palette: PaletteArt): { name: string; art: RampArt } {
-  const name = slot === 'vfx'
-    ? palette.vfxRampNames[part.vfxId as GenericVfxId]
-    : palette.slotRamps[slot];
-  if (typeof name !== 'string') {
-    throw new Error(`v2 compositor: slot "${slot}" has no ramp binding`);
-  }
+function rampArt(name: string, palette: PaletteArt): RampArt {
   const cached = palette.art.get(name);
-  if (cached) return { name, art: cached };
+  if (cached) return cached;
   const colors = palette.ramps[name];
-  if (!colors || colors.length === 0) {
-    throw new Error(`v2 compositor: unknown ramp "${name}"`);
-  }
-  const rgba = colors.map(hexToRgba);
-  const derived = resolveRamp(rgba[0], undefined, palette.ink);
-  const art: RampArt = {
-    colors: rgba,
-    outline: derived.outline,
-    deep: derived.deep,
-    dark: derived.dark,
-  };
+  if (!colors) throw new Error(`v2 compositor: unknown ramp "${name}"`);
+  const art: RampArt = { name, ramp: resolveColorRamp(colors, palette.ink) };
   palette.art.set(name, art);
-  return { name, art };
+  return art;
 }
 
-function placePart(scene: V2ScenePart, dx: number, dy: number, palette: PaletteArt): RenderCell[] {
-  const { name, art } = rampArtFor(scene.slot, scene.part, palette);
+function primaryRampName(scene: V2ScenePart, palette: PaletteArt): string {
+  if (scene.slot === 'vfx') {
+    const vfxId = scene.part.vfxId;
+    const byVfx = vfxId ? palette.vfxRampNames[vfxId] : undefined;
+    return byVfx ?? palette.materials.vfx ?? 'vfx';
+  }
+  const name = palette.slotRamps[scene.slot];
+  if (typeof name !== 'string') {
+    throw new Error(`v2 compositor: slot "${scene.slot}" has no ramp binding`);
+  }
+  return name;
+}
+
+function materialRampName(
+  material: PaletteMaterial,
+  scene: V2ScenePart,
+  palette: PaletteArt,
+): string {
+  if (material === 'primary') return primaryRampName(scene, palette);
+  if (material === 'vfx' && scene.slot === 'vfx') return palette.materials.vfx ?? 'vfx';
+  const name = palette.materials[material];
+  if (typeof name !== 'string') {
+    throw new Error(`v2 compositor: material "${material}" has no ramp binding`);
+  }
+  return name;
+}
+
+function placePart(scene: V2ScenePart, palette: PaletteArt): RenderCell[] {
   const slotAnchor = SLOT_ANCHORS[scene.slot];
-  const originX = ORIGIN_X + slotAnchor[0] + dx;
-  const originY = ORIGIN_Y + slotAnchor[1] + dy;
+  const originX = ORIGIN_X + slotAnchor[0] + scene.dx;
+  const originY = ORIGIN_Y + slotAnchor[1] + scene.dy;
   const { grid, anchor } = scene.raster;
   const cells: RenderCell[] = [];
+
   for (let row = 0; row < grid.length; row += 1) {
     const line = grid[row];
     for (let col = 0; col < line.length; col += 1) {
       const symbol = line[col];
       if (symbol === '.' || symbol === ' ') continue;
-      const color = art.colors[Number(symbol) - 1];
-      if (!color) {
-        throw new Error(`v2 compositor: symbol "${symbol}" has no color in ramp "${name}"`);
+
+      let rgba: RGBA;
+      let material: string | null;
+      let tier: RampTier;
+      let outline: RGBA | null;
+      let deep: RGBA | null;
+      let dark: RGBA | null;
+      let outlineable: boolean;
+      const vfx = scene.slot === 'vfx';
+      const noOutline = vfx ? true : scene.noOutline;
+
+      if (symbol === '#') {
+        rgba = palette.ink;
+        material = null;
+        tier = 'outline';
+        outline = null;
+        deep = null;
+        dark = null;
+        outlineable = false;
+      } else {
+        const digitTier = (DIGIT_TIER as Readonly<Record<string, RampTier | undefined>>)[symbol];
+        let art: RampArt;
+        if (digitTier) {
+          const rebound = scene.part.symbols?.[symbol as '1' | '2' | '3' | '4' | '5' | '6'];
+          art = rampArt(materialRampName(rebound ?? 'primary', scene, palette), palette);
+          tier = digitTier;
+        } else {
+          const letterMaterial = LETTER_MATERIAL[symbol];
+          if (!letterMaterial) {
+            throw new Error(`v2 compositor: invalid raster symbol "${symbol}"`);
+          }
+          art = rampArt(materialRampName(letterMaterial, scene, palette), palette);
+          tier = symbol === symbol.toLowerCase() ? 'dark' : 'light';
+        }
+        rgba = art.ramp[tier];
+        material = art.name;
+        outline = art.ramp.outline;
+        deep = art.ramp.deep;
+        dark = art.ramp.dark;
+        outlineable = !noOutline;
       }
+
       cells.push({
         x: originX + col - anchor[0],
         y: originY + row - anchor[1],
@@ -159,18 +256,16 @@ function placePart(scene: V2ScenePart, dx: number, dy: number, palette: PaletteA
         requestedPose: scene.requestedPose,
         resolvedPose: scene.resolvedPose,
         fallbackSource: scene.fallbackSource,
-        rgba: color,
-        material: name,
-        outline: art.outline,
-        deep: art.deep,
-        dark: art.dark,
-        vfx: scene.slot === 'vfx',
+        noOutline,
+        rgba,
+        material,
+        tier,
+        outline,
+        deep,
+        dark,
+        vfx,
       });
     }
-  }
-  if (scene.slot === 'torso' || scene.slot === 'bust') {
-    const pelvisLine = PELVIS_Y + dy;
-    return cells.filter((cell) => cell.y <= pelvisLine);
   }
   return cells;
 }
@@ -179,10 +274,10 @@ function toCell(cell: RenderCell, layerOrder: number, squareBottomCorners: boole
   return {
     rgba: cell.rgba,
     material: cell.material,
-    shade: 2,
+    tier: cell.tier,
     layerOrder,
-    outlineable: true,
-    noOutline: false,
+    outlineable: !cell.noOutline,
+    noOutline: cell.noOutline,
     vfx: cell.vfx,
     squareBottomCorners,
     deep: cell.deep,
@@ -192,131 +287,149 @@ function toCell(cell: RenderCell, layerOrder: number, squareBottomCorners: boole
   };
 }
 
-function renderGroup(
+function renderPass(
   cells: readonly RenderCell[],
-  squares: ReadonlySet<RenderCell>,
+  squareSlots: ReadonlySet<string>,
+  layerOrder: number,
   outline: V2Palette['outline'],
   ink: RGBA,
-  layerOrder: number,
+  skipOutline: boolean,
+  placed: V2PlacedCell[],
 ): PixelBuffer {
   const buffer = createBuffer(CANVAS, CANVAS);
   for (const cell of cells) {
+    placed.push({
+      x: cell.x,
+      y: cell.y,
+      slot: cell.slot,
+      partId: cell.partId,
+      layer: cell.layer,
+      isBase: cell.isBase,
+      sourcePath: cell.sourcePath,
+      requestedPose: cell.requestedPose,
+      resolvedPose: cell.resolvedPose,
+      fallbackSource: cell.fallbackSource,
+      noOutline: cell.noOutline,
+    });
     if (cell.x < 0 || cell.y < 0 || cell.x >= CANVAS || cell.y >= CANVAS) continue;
-    buffer.cells[cell.y * CANVAS + cell.x] = toCell(cell, layerOrder, squares.has(cell));
+    buffer.cells[cell.y * CANVAS + cell.x] = toCell(
+      cell,
+      layerOrder,
+      squareSlots.has(cell.slot),
+    );
   }
-  if (cells.length > 0) {
-    inkSilhouette(buffer, outline === 'sel_out_unified' ? 'sel_out_unified' : 'sticker_unified', ink);
-  }
+  if (!skipOutline) inkSilhouette(buffer, outline, ink);
   return buffer;
 }
 
-const PASS_SLOTS: Readonly<Record<string, readonly string[]>> = {
-  cape: ['cape'],
-  body_merged: ['legs', 'torso', 'bust'],
-  legs_gear: ['legs_gear'],
-  chest: ['chest'],
-  vfx: ['vfx'],
-  weapon: ['weapon'],
-  arms_merged: ['arms', 'arms_gear'],
-  head_hair_merged: ['head', 'hair'],
-  helmet: ['helmet'],
-  offhand: ['offhand'],
-};
+function blit(target: PixelBuffer, source: PixelBuffer): void {
+  for (let index = 0; index < target.cells.length; index += 1) {
+    const cell = source.cells[index];
+    if (cell) target.cells[index] = cell;
+  }
+}
 
 export function composeV2Frame(
   sceneParts: readonly V2ScenePart[],
+  layers: V2LayerTransforms,
   palette: V2Palette,
-  dx: number,
-  dy: number,
 ): ComposedFrame {
   const paletteArt = buildPaletteArt(palette);
   const bySlot = new Map<string, RenderCell[]>();
   const placed: V2PlacedCell[] = [];
+
+  const hideHair = sceneParts.some((scene) =>
+    scene.slot === 'helmet'
+    && scene.part.hidesHair === true
+    && !layers.head.hidden);
+  const vfxOverride = layers.vfx.partOverride;
+
   for (const scene of sceneParts) {
-    const cells = placePart(scene, dx, dy, paletteArt);
-    const existing = bySlot.get(scene.slot);
-    if (existing) existing.push(...cells);
+    if (layers[scene.layer].hidden) continue;
+    if (scene.slot === 'hair' && hideHair) continue;
+    if (scene.slot === 'weapon' && scene.part.attackOnly === true && layers.weapon.variant === 'default') continue;
+    if (scene.slot === 'vfx' && (typeof vfxOverride !== 'string' || vfxOverride.length === 0)) continue;
+
+    const cells = placePart(scene, paletteArt);
+    const bucket = bySlot.get(scene.slot);
+    if (bucket) bucket.push(...cells);
     else bySlot.set(scene.slot, cells);
-    for (const cell of cells) {
-      placed.push({
-        x: cell.x,
-        y: cell.y,
-        slot: cell.slot,
-        partId: cell.partId,
-        layer: cell.layer,
-        isBase: cell.isBase,
-        sourcePath: cell.sourcePath,
-        requestedPose: cell.requestedPose,
-        resolvedPose: cell.resolvedPose,
-        fallbackSource: cell.fallbackSource,
-      });
-    }
   }
 
-  const finalBuffer = createBuffer(CANVAS, CANVAS);
-  const owner: Array<string | null> = new Array<string | null>(CANVAS * CANVAS).fill(null);
+  const legsScene = sceneParts.find((scene) =>
+    scene.slot === 'legs' && !layers.legs.hidden);
+  const hasLegsPart = legsScene !== undefined;
+  const legsTopY = legsScene
+    ? ORIGIN_Y + SLOT_ANCHORS.legs[1] + layers.legs.dy - legsScene.raster.anchor[1]
+    : null;
 
-  const blitGroup = (group: PixelBuffer, cells: readonly RenderCell[]): void => {
-    const cellOwner = new Map<number, string>();
-    for (const cell of cells) {
-      if (cell.x < 0 || cell.y < 0 || cell.x >= CANVAS || cell.y >= CANVAS) continue;
-      cellOwner.set(cell.y * CANVAS + cell.x, cell.slot);
-    }
-    for (let index = 0; index < finalBuffer.cells.length; index += 1) {
-      const next = group.cells[index];
-      if (!next) continue;
-      finalBuffer.cells[index] = next;
-      owner[index] = next.generated ? '__outline__' : (cellOwner.get(index) ?? null);
-    }
-  };
+  const torsoCells = legsTopY === null
+    ? bySlot.get('torso') ?? []
+    : (bySlot.get('torso') ?? []).filter((cell) => cell.y <= legsTopY);
+  const bustCells = legsTopY === null
+    ? bySlot.get('bust') ?? []
+    : (bySlot.get('bust') ?? []).filter((cell) => cell.y <= legsTopY);
+  const legCells = bySlot.get('legs') ?? [];
+
+  const finalBuffer = createBuffer(CANVAS, CANVAS);
 
   for (const pass of COMPOSITOR_PASSES) {
     const layerOrder = COMPOSITOR_PASSES.indexOf(pass);
-    if (pass === 'legs_gear') {
-      const gearCells = bySlot.get('legs_gear') ?? [];
-      if (gearCells.length === 0) continue;
-      const legCells = bySlot.get('legs') ?? [];
-      const squares = new Set<RenderCell>([...legCells, ...gearCells]);
-      const temp = renderGroup([...legCells, ...gearCells], squares, palette.outline, paletteArt.ink, layerOrder);
-      const tempOwner = new Map<number, string>();
-      for (const cell of legCells) {
-        if (cell.x < 0 || cell.y < 0 || cell.x >= CANVAS || cell.y >= CANVAS) continue;
-        tempOwner.set(cell.y * CANVAS + cell.x, 'legs');
-      }
-      for (const cell of gearCells) {
-        if (cell.x < 0 || cell.y < 0 || cell.x >= CANVAS || cell.y >= CANVAS) continue;
-        tempOwner.set(cell.y * CANVAS + cell.x, 'legs_gear');
-      }
-      for (let index = 0; index < temp.cells.length; index += 1) {
-        const next = temp.cells[index];
-        if (!next) continue;
-        const current = finalBuffer.cells[index];
-        if (!next.generated) {
-          const sourceSlot = tempOwner.get(index) ?? 'legs_gear';
-          if (sourceSlot === 'legs' && current && !current.generated
-            && (owner[index] === 'torso' || owner[index] === 'bust')) {
-            continue;
-          }
-          finalBuffer.cells[index] = next;
-          owner[index] = sourceSlot;
-        } else {
-          const currentProtected = current && !current.generated
-            && (owner[index] === 'torso' || owner[index] === 'bust');
-          if (currentProtected) continue;
-          finalBuffer.cells[index] = next;
-          owner[index] = '__outline__';
-        }
-      }
-      continue;
+    let cells: RenderCell[] = [];
+    const squareSlots = new Set<string>();
+    let skipOutline = false;
+
+    switch (pass) {
+      case 'cape':
+        cells = bySlot.get('cape') ?? [];
+        break;
+      case 'body_merged':
+        cells = [...torsoCells, ...bustCells, ...legCells];
+        squareSlots.add('legs');
+        break;
+      case 'legs_gear':
+        if (layers.legs.hidden || !hasLegsPart) break;
+        cells = bySlot.get('legs_gear') ?? [];
+        squareSlots.add('legs_gear');
+        break;
+      case 'chest':
+        cells = bySlot.get('chest') ?? [];
+        break;
+      case 'vfx':
+        cells = bySlot.get('vfx') ?? [];
+        skipOutline = true;
+        break;
+      case 'weapon':
+        cells = bySlot.get('weapon') ?? [];
+        break;
+      case 'arms_merged':
+        cells = [...(bySlot.get('arms') ?? []), ...(bySlot.get('arms_gear') ?? [])];
+        break;
+      case 'head_hair_merged':
+        cells = [
+          ...(bySlot.get('head') ?? []),
+          ...(hideHair ? [] : bySlot.get('hair') ?? []),
+        ];
+        break;
+      case 'helmet':
+        cells = bySlot.get('helmet') ?? [];
+        break;
+      case 'offhand':
+        cells = bySlot.get('offhand') ?? [];
+        break;
     }
 
-    const slots = PASS_SLOTS[pass] ?? [];
-    const cells: RenderCell[] = [];
-    for (const slot of slots) cells.push(...(bySlot.get(slot) ?? []));
     if (cells.length === 0) continue;
-    const squares = new Set<RenderCell>(pass === 'body_merged' ? cells : []);
-    const group = renderGroup(cells, squares, palette.outline, paletteArt.ink, layerOrder);
-    blitGroup(group, cells);
+    const group = renderPass(
+      cells,
+      squareSlots,
+      layerOrder,
+      palette.outline,
+      paletteArt.ink,
+      skipOutline,
+      placed,
+    );
+    blit(finalBuffer, group);
   }
 
   if (palette.outline === 'sel_out_unified') applySelOutAo(finalBuffer);

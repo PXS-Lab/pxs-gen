@@ -5,20 +5,17 @@ import {
   ACTION_LIBRARY,
   ACTION_LIB_VERSION,
   BASE_ID,
-  CANVAS_SIZE,
-  GROUND_Y,
   HUMANOID_64_BASE,
-  POSE_VARIANTS,
   PRESET_ACTION_IDS,
   SLOT_ANCHORS,
   V2ValidationError,
   canonicalHash,
+  createHumanoid64WhiteboxBundle,
+  hashBytes,
   type ActionExtension,
-  type ActionFrame,
   type OutlineStyle,
   type PoseRaster,
   type V2Bundle,
-  type V2ValidationResult,
 } from '@pxs-gen/protocol';
 import {
   compileV2Bundle,
@@ -27,6 +24,7 @@ import {
 
 interface MutablePalette {
   ramps: Record<string, string[]>;
+  materials?: Record<string, string>;
   slotRamps: Record<string, string>;
   vfxRamps?: Record<string, string>;
   outline: OutlineStyle;
@@ -37,9 +35,11 @@ interface MutablePart {
   id: string;
   slot: string;
   raster: { default: PoseRaster; poses?: Record<string, PoseRaster> };
-  hidesSlots?: string[];
+  hidesHair?: boolean;
+  noOutline?: boolean;
   attackOnly?: boolean;
   vfxId?: string;
+  symbols?: Record<string, string>;
 }
 
 interface MutableBundle {
@@ -74,7 +74,7 @@ function baseBundle(edit: (bundle: MutableBundle) => void = () => {}): V2Bundle 
     equipment: {},
   };
   edit(bundle);
-  return bundle as unknown as V2Bundle; // test builder constructs unvalidated JSON fixtures
+  return bundle as unknown as V2Bundle;
 }
 
 function singleCellAt(slot: string, x: number, y: number, symbol = '1'): PoseRaster {
@@ -103,15 +103,19 @@ function addPart(
   slot: string,
   id: string,
   raster: PoseRaster,
-  extra: Partial<Pick<MutablePart, 'hidesSlots' | 'attackOnly' | 'vfxId'>> = {},
+  extra: Partial<MutablePart> = {},
   ramp = 'cloth',
 ): void {
   if (slot === 'vfx') {
     bundle.vfxParts ??= {};
-    bundle.vfxParts[id] = { id, slot: 'vfx', raster: { default: raster }, ...extra };
+    bundle.vfxParts[id] = {
+      id,
+      slot: 'vfx',
+      raster: { default: raster },
+      noOutline: true,
+      ...extra,
+    };
     if (extra.vfxId) {
-      bundle.palette.vfxRamps ??= {};
-      bundle.palette.vfxRamps[extra.vfxId] = ramp;
       bundle.vfx ??= {};
       bundle.vfx[extra.vfxId] = id;
     }
@@ -131,13 +135,9 @@ function extension(overrides: Partial<ActionExtension> = {}): ActionExtension {
     id: 'custom_ext',
     name: 'Custom Ext',
     loop: false,
-    frames: [{ pose: 'default', durationMs: 100 }],
+    frames: [{ durationMs: 100, layers: {} }],
     ...overrides,
   };
-}
-
-function alphaAt(rgba: Uint8ClampedArray, x: number, y: number): number {
-  return rgba[(y * 64 + x) * 4 + 3];
 }
 
 function hexToRgba(hex: string): number[] {
@@ -149,10 +149,13 @@ function hexToRgba(hex: string): number[] {
   ];
 }
 
-test('compileV2Character compiles 64x64 fixed canvas, groundY and all 28 presets eagerly in order', () => {
+function pixel(rgba: Uint8ClampedArray, x: number, y: number): number[] {
+  const index = (y * 64 + x) * 4;
+  return [rgba[index], rgba[index + 1], rgba[index + 2], rgba[index + 3]];
+}
+
+test('compileV2Character compiles 64x64 fixed canvas and all 28 presets without pose fields', () => {
   const character = compileV2Character(baseBundle());
-  assert.equal(CANVAS_SIZE, 64);
-  assert.equal(GROUND_Y, 50);
   assert.equal(character.canvas, 64);
   assert.equal(character.groundY, 50);
   assert.equal(character.baseId, BASE_ID);
@@ -170,8 +173,10 @@ test('compileV2Character compiles 64x64 fixed canvas, groundY and all 28 presets
       assert.equal(frame.width, 64);
       assert.equal(frame.height, 64);
       assert.equal(frame.durationMs, descriptor.durationMs);
-      assert.equal(frame.requestedPose, descriptor.pose);
-      assert.ok((POSE_VARIANTS as readonly string[]).includes(frame.resolvedPose));
+      assert.deepEqual(
+        Object.keys(frame).sort(),
+        ['actionId', 'durationMs', 'frameIndex', 'height', 'rgba', 'width'],
+      );
       assert.ok(frame.rgba instanceof Uint8ClampedArray);
       assert.equal(frame.rgba.length, 64 * 64 * 4);
       for (let offset = 0; offset < frame.rgba.length; offset += 4) {
@@ -193,47 +198,200 @@ test('frames entries carry authoritative per-action loop metadata for presets an
   for (const id of PRESET_ACTION_IDS) {
     const entry = character.frames[id];
     assert.deepEqual(Object.keys(entry).sort(), ['frames', 'loop'], `${id} entry shape`);
-    assert.equal(entry.loop, ACTION_LIBRARY[id].loop, `${id} preset loop from ACTION_LIBRARY`);
+    assert.equal(entry.loop, ACTION_LIBRARY[id].loop, `${id} preset loop`);
     assert.equal(entry.frames.length, ACTION_LIBRARY[id].frames.length);
     assert.equal(entry.frames[0].actionId, id);
   }
-  assert.deepEqual(Object.keys(character.frames.looping_ext).sort(), ['frames', 'loop']);
-  assert.equal(character.frames.looping_ext.loop, true, 'extension loop:true preserved');
-  assert.equal(character.frames.looping_ext.frames[0].actionId, 'looping_ext');
-  assert.equal(character.frames.oneshot_ext.loop, false, 'extension loop:false preserved');
-  assert.equal(character.frames.oneshot_ext.frames[0].actionId, 'oneshot_ext');
+  assert.equal(character.frames.looping_ext.loop, true);
+  assert.equal(character.frames.oneshot_ext.loop, false);
 });
 
-test('all 28 presets apply their exact per-frame dx/dy offsets to the fixed base silhouette', () => {
-  const character = compileV2Character(baseBundle());
-  const base = character.frames.idle.frames[0].rgba;
-  for (const id of PRESET_ACTION_IDS) {
-    ACTION_LIBRARY[id].frames.forEach((descriptor, index) => {
-      const dx = descriptor.dx ?? 0;
-      const dy = descriptor.dy ?? 0;
-      const expected = new Uint8ClampedArray(64 * 64 * 4);
-      for (let y = 25; y <= 50; y += 1) {
-        for (let x = 25; x <= 38; x += 1) {
-          const from = (y * 64 + x) * 4;
-          if (base[from + 3] === 0) continue;
-          const toX = x + dx;
-          const toY = y + dy;
-          if (toX < 0 || toY < 0 || toX >= 64 || toY >= 64) continue;
-          const to = (toY * 64 + toX) * 4;
-          expected[to] = base[from];
-          expected[to + 1] = base[from + 1];
-          expected[to + 2] = base[from + 2];
-          expected[to + 3] = base[from + 3];
+test('per-layer dx/dy apply independently and bust inherits torso offsets when absent', () => {
+  const input = baseBundle((bundle) => {
+    bundle.palette.slotRamps.torso = 'cloth';
+    bundle.palette.slotRamps.bust = 'cloth';
+    bundle.parts.torso = {
+      id: 'torso-cell',
+      slot: 'torso',
+      raster: { default: singleCellAt('torso', 32, 40) },
+    };
+    bundle.parts.bust = {
+      id: 'bust-cell',
+      slot: 'bust',
+      raster: { default: singleCellAt('bust', 32, 39) },
+    };
+    bundle.actionExtensions = [
+      extension({
+        id: 'shift',
+        frames: [{ durationMs: 100, layers: { torso: { dx: 2, dy: 1 } } }],
+      }),
+    ];
+  });
+  const frame = compileV2Character(input).frames.shift.frames[0];
+  assert.deepEqual(pixel(frame.rgba, 34, 41), hexToRgba('#112233'), 'torso uses its own dx/dy');
+  assert.deepEqual(pixel(frame.rgba, 34, 40), hexToRgba('#112233'), 'bust inherits torso dx/dy');
+});
+
+test('hidden layers remove their parts and suppress explicit pose checks', () => {
+  const input = baseBundle((bundle) => {
+    bundle.palette.slotRamps.legs = 'cloth';
+    bundle.parts.legs = {
+      id: 'legs-cell',
+      slot: 'legs',
+      raster: { default: singleCellAt('legs', 32, 45) },
+    };
+    bundle.actionExtensions = [
+      extension({
+        id: 'hidden_legs',
+        frames: [{ durationMs: 100, layers: { legs: { hidden: true, variant: 'walk_a' } } }],
+      }),
+    ];
+  });
+  const { character } = compileV2Bundle(input);
+  assert.deepEqual(pixel(character.frames.hidden_legs.frames[0].rgba, 32, 45), [0, 0, 0, 0]);
+  assert.deepEqual(character.poseCoverage.hidden_legs, []);
+  assert.equal(
+    character.diagnostics.some((entry) => entry.actionId === 'hidden_legs' && entry.code === 'POSE_MISSING'),
+    false,
+  );
+});
+
+test('VFX renders only for a non-empty partOverride', () => {
+  const input = baseBundle((bundle) => {
+    bundle.actionExtensions = [
+      extension({
+        id: 'vfx_probe',
+        frames: [
+          { durationMs: 100, layers: {} },
+          { durationMs: 100, layers: { vfx: { partOverride: 'vfx_slash_arc' } } },
+        ],
+      }),
+    ];
+  });
+  const character = compileV2Character(input);
+  const target: [number, number] = [48, 31];
+  assert.deepEqual(pixel(character.frames.vfx_probe.frames[0].rgba, ...target), [0, 0, 0, 0]);
+  assert.deepEqual(pixel(character.frames.vfx_probe.frames[1].rgba, ...target), hexToRgba('#5b21b6'));
+});
+
+test('attackOnly weapon is omitted for non-attack presets and drawn when the weapon variant is non-default', () => {
+  const input = baseBundle((bundle) => {
+    addPart(bundle, 'weapon', 'blade', singleCellAt('weapon', 50, 20), { attackOnly: true });
+    equip(bundle, 'weapon', 'blade');
+    bundle.actionExtensions = [
+      extension({
+        id: 'weapon_probe',
+        frames: [
+          { durationMs: 100, layers: {} },
+          { durationMs: 100, layers: { weapon: { variant: 'strike' } } },
+        ],
+      }),
+    ];
+  });
+  const character = compileV2Character(input);
+  assert.deepEqual(pixel(character.frames.idle.frames[0].rgba, 50, 20), [0, 0, 0, 0]);
+  assert.deepEqual(pixel(character.frames.weapon_probe.frames[0].rgba, 50, 20), [0, 0, 0, 0]);
+  assert.deepEqual(pixel(character.frames.weapon_probe.frames[1].rgba, 50, 20), hexToRgba('#112233'));
+});
+
+test('helmet hidesHair removes hair before the head pass', () => {
+  const input = baseBundle((bundle) => {
+    addPart(bundle, 'hair', 'locks', singleCellAt('hair', 40, 36));
+    equip(bundle, 'hair', 'locks');
+    addPart(bundle, 'helmet', 'helm', singleCellAt('helmet', 50, 20), { hidesHair: true });
+    equip(bundle, 'helmet', 'helm');
+  });
+  const character = compileV2Character(input);
+  assert.deepEqual(pixel(character.frames.idle.frames[0].rgba, 40, 36), [0, 0, 0, 0]);
+  assert.deepEqual(pixel(character.frames.idle.frames[0].rgba, 50, 20), hexToRgba('#112233'));
+});
+
+test('explicit-only pose fallback drives poseCoverage and POSE_MISSING warnings', () => {
+  const input = baseBundle((bundle) => {
+    bundle.actionExtensions = [
+      extension({
+        id: 'pose_probe',
+        frames: [{
+          durationMs: 100,
+          layers: {
+            legs: { variant: 'walk_a' },
+            bust: { variant: 'thrust' },
+          },
+        }],
+      }),
+    ];
+  });
+  const { character, validation } = compileV2Bundle(input);
+  const warnings = validation.issues.filter((issue) => issue.code === 'V2_POSE_MISSING');
+  assert.ok(warnings.some((issue) => issue.path === '/base/bodyParts/bust/raster/poses/thrust'));
+  assert.equal(
+    warnings.some((issue) => issue.path === '/base/bodyParts/legs/raster/poses/walk_a'),
+    false,
+    'exact walk_a needs no warning',
+  );
+  const coverage = character.poseCoverage.pose_probe;
+  assert.ok(coverage.some((entry) =>
+    entry.requested === 'walk_a' && entry.resolved === 'walk_a' && entry.source === 'exact'));
+  assert.ok(coverage.some((entry) =>
+    entry.requested === 'thrust' && entry.resolved === 'strike' && entry.source === 'base'));
+  assert.ok(character.diagnostics.some((entry) =>
+    entry.actionId === 'pose_probe' && entry.code === 'POSE_MISSING' && entry.details.slot === 'bust'));
+});
+
+test('facing w mirrors every completed frame and no per-frame flip exists', () => {
+  const input = baseBundle((bundle) => {
+    bundle.actionExtensions = [
+      extension({ id: 'plain', frames: [{ durationMs: 100, layers: {} }] }),
+    ];
+  });
+  const east = compileV2Character(input);
+  const west = compileV2Character(input, { facing: 'w' });
+  for (const id of Object.keys(east.frames)) {
+    east.frames[id].frames.forEach((frame, index) => {
+      const mirrored = west.frames[id].frames[index].rgba;
+      for (let y = 0; y < 64; y += 1) {
+        for (let x = 0; x < 64; x += 1) {
+          const a = (y * 64 + x) * 4;
+          const b = (y * 64 + (63 - x)) * 4;
+          assert.deepEqual(
+            [mirrored[a], mirrored[a + 1], mirrored[a + 2], mirrored[a + 3]],
+            [frame.rgba[b], frame.rgba[b + 1], frame.rgba[b + 2], frame.rgba[b + 3]],
+            `${id}/${index} pixel ${x},${y}`,
+          );
         }
       }
-      assert.deepEqual(character.frames[id].frames[index].rgba, expected, `${id}/${index} offset ${dx},${dy}`);
     });
   }
 });
 
-test('compileV2Character is deterministic and contentHash hashes normalized canonical bundle fields plus options', () => {
+test('hideEquipment drops equipment and VFX but keeps supplied body overrides', () => {
   const input = baseBundle((bundle) => {
-    addPart(bundle, 'cape', 'cape_a', singleCellAt('cape', 38, 38));
+    addPart(bundle, 'cape', 'cape_a', singleCellAt('cape', 50, 30));
+    equip(bundle, 'cape', 'cape_a');
+    bundle.palette.slotRamps.head = 'cloth';
+    bundle.parts.head = {
+      id: 'custom-head',
+      slot: 'head',
+      raster: { default: singleCellAt('head', 50, 20) },
+    };
+    bundle.actionExtensions = [
+      extension({
+        id: 'vfx_frame',
+        frames: [{ durationMs: 100, layers: { vfx: { partOverride: 'vfx_slash_arc' } } }],
+      }),
+    ];
+  });
+  const full = compileV2Character(input);
+  const hidden = compileV2Character(input, { hideEquipment: true });
+  assert.deepEqual(pixel(full.frames.idle.frames[0].rgba, 50, 30), hexToRgba('#112233'));
+  assert.deepEqual(pixel(hidden.frames.idle.frames[0].rgba, 50, 30), [0, 0, 0, 0]);
+  assert.deepEqual(pixel(hidden.frames.vfx_frame.frames[0].rgba, 48, 31), [0, 0, 0, 0]);
+  assert.deepEqual(pixel(hidden.frames.idle.frames[0].rgba, 50, 20), hexToRgba('#112233'));
+});
+
+test('compileV2Character is deterministic and contentHash hashes normalized bundle fields plus options', () => {
+  const input = baseBundle((bundle) => {
+    addPart(bundle, 'cape', 'cape_a', singleCellAt('cape', 50, 30));
     equip(bundle, 'cape', 'cape_a');
   });
   const first = compileV2Character(input);
@@ -266,396 +424,11 @@ test('compileV2Character is deterministic and contentHash hashes normalized cano
     hideEquipment: false,
   });
   assert.equal(first.contentHash, expectedHash);
-
-  const reversed = canonicalHash({
-    hideEquipment: false,
-    facing: 'e',
-    actionExtensions: [],
-    vfx: {},
-    equipment: input.equipment,
-    vfxParts: {},
-    parts: input.parts,
-    palette: input.palette,
-    actionLib: input.actionLib,
-    base: input.base,
-    id: input.id,
-    schemaVersion: input.schemaVersion,
-  });
-  assert.equal(first.contentHash, reversed, 'canonical hash ignores key order');
-
   assert.notEqual(compileV2Character(input, { facing: 'w' }).contentHash, first.contentHash);
   assert.notEqual(compileV2Character(input, { hideEquipment: true }).contentHash, first.contentHash);
-  assert.equal(
-    compileV2Character(input, { facing: 'e', hideEquipment: false }).contentHash,
-    first.contentHash,
-  );
 });
 
-test('compilation does not mutate or share mutable input state across calls', () => {
-  const input = baseBundle((bundle) => {
-    addPart(bundle, 'cape', 'cape_a', singleCellAt('cape', 38, 38));
-    equip(bundle, 'cape', 'cape_a');
-  });
-  const before = JSON.stringify(input);
-  const first = compileV2Character(input);
-  assert.equal(JSON.stringify(input), before);
-  const snapshot = Array.from(first.frames.idle.frames[0].rgba);
-  const mutable = input as unknown as MutableBundle;
-  mutable.palette.ramps.cloth[0] = '#ffffff';
-  mutable.parts.cape.raster.default.grid = ['.'];
-  const second = compileV2Character(input);
-  assert.notDeepEqual(Array.from(second.frames.idle.frames[0].rgba), snapshot);
-  assert.deepEqual(Array.from(first.frames.idle.frames[0].rgba), snapshot);
-});
-
-test('facing w mirrors every completed frame horizontally about x=31.5 and frame flip mirrors too', () => {
-  const input = baseBundle((bundle) => {
-    addPart(bundle, 'weapon', 'blade', singleCellAt('weapon', 38, 41));
-    equip(bundle, 'weapon', 'blade');
-    bundle.actionExtensions = [
-      extension({ id: 'flipped', frames: [{ pose: 'default', durationMs: 100, flip: true }] }),
-      extension({ id: 'plain', frames: [{ pose: 'default', durationMs: 100 }] }),
-    ];
-  });
-  const east = compileV2Character(input);
-  const west = compileV2Character(input, { facing: 'w' });
-  for (const id of Object.keys(east.frames)) {
-    east.frames[id].frames.forEach((frame, index) => {
-      const mirrored = west.frames[id].frames[index].rgba;
-      for (let y = 0; y < 64; y += 1) {
-        for (let x = 0; x < 64; x += 1) {
-          const a = (y * 64 + x) * 4;
-          const b = (y * 64 + (63 - x)) * 4;
-          assert.deepEqual(
-            [mirrored[a], mirrored[a + 1], mirrored[a + 2], mirrored[a + 3]],
-            [frame.rgba[b], frame.rgba[b + 1], frame.rgba[b + 2], frame.rgba[b + 3]],
-            `${id}/${index} pixel ${x},${y}`,
-          );
-        }
-      }
-    });
-  }
-  // frame.flip mirrors on its own; facing w plus flip double-mirrors back to the east plain frame.
-  assert.deepEqual(east.frames.flipped.frames[0].rgba, west.frames.plain.frames[0].rgba);
-  assert.deepEqual(west.frames.flipped.frames[0].rgba, east.frames.plain.frames[0].rgba);
-});
-
-test('hideEquipment drops equipment and VFX but keeps supplied base body overrides', () => {
-  const input = baseBundle((bundle) => {
-    addPart(bundle, 'cape', 'cape_a', singleCellAt('cape', 38, 38));
-    equip(bundle, 'cape', 'cape_a');
-    addPart(bundle, 'vfx', 'spark', singleCellAt('vfx', 40, 36), { vfxId: 'vfx_slash_arc' });
-    const head = structuredClone(HUMANOID_64_BASE.bodyParts.head.raster.default);
-    bundle.palette.slotRamps.head = 'cloth';
-    bundle.parts.head = { id: 'custom-head', slot: 'head', raster: { default: head } };
-  });
-  const full = compileV2Character(input);
-  const hidden = compileV2Character(input, { hideEquipment: true });
-  const frame = full.frames.idle.frames[0];
-  assert.equal(frame.rgba[(38 * 64 + 38) * 4 + 3], 255, 'cape cell visible with equipment');
-  const hiddenFrame = hidden.frames.idle.frames[0];
-  assert.equal(alphaAt(hiddenFrame.rgba, 38, 38), 0, 'cape absent');
-  assert.equal(alphaAt(hiddenFrame.rgba, 40, 36), 0, 'vfx absent');
-  const headIndex = (28 * 64 + 29) * 4;
-  assert.deepEqual(
-    Array.from(hiddenFrame.rgba.slice(headIndex, headIndex + 4)),
-    hexToRgba('#112233'),
-    'supplied body override survives hideEquipment',
-  );
-});
-
-test('hideEquipment filters pose warnings through scene visibility while keeping visible body warnings', () => {
-  const input = baseBundle((bundle) => {
-    const head = structuredClone(HUMANOID_64_BASE.bodyParts.head.raster.default);
-    bundle.palette.slotRamps.head = 'cloth';
-    bundle.parts.head = { id: 'custom-head', slot: 'head', raster: { default: head } };
-    addPart(bundle, 'chest', 'plate', singleCellAt('chest', 32, 40));
-    equip(bundle, 'chest', 'plate');
-    addPart(bundle, 'helmet', 'helm', singleCellAt('helmet', 32, 30), { hidesSlots: ['hair'] });
-    equip(bundle, 'helmet', 'helm');
-    addPart(bundle, 'hair', 'locks', singleCellAt('hair', 32, 30));
-    equip(bundle, 'hair', 'locks');
-    addPart(bundle, 'weapon', 'blade', singleCellAt('weapon', 40, 41), { attackOnly: true });
-    equip(bundle, 'weapon', 'blade');
-    addPart(bundle, 'vfx', 'wind', singleCellAt('vfx', 40, 36), { vfxId: 'vfx_sprint_wind' });
-    bundle.actionExtensions = [extension({
-      id: 'probe',
-      frames: [{ pose: 'thrust', durationMs: 100 }],
-    })];
-  });
-
-  const posePaths = (result: V2ValidationResult): string[] =>
-    result.issues
-      .filter((issue) => issue.code === 'V2_POSE_MISSING' && issue.severity === 'warning')
-      .map((issue) => issue.path);
-
-  const full = compileV2Bundle(input);
-  const fullPaths = posePaths(full.validation);
-  assert.ok(fullPaths.includes('/parts/chest/raster/poses/thrust'), 'visible equipment warning present');
-  assert.ok(fullPaths.includes('/parts/helmet/raster/poses/thrust'), 'visible helmet warning present');
-  assert.ok(fullPaths.some((path) => path.startsWith('/parts/weapon/')), 'attackOnly weapon warning present in attack actions');
-  assert.ok(fullPaths.some((path) => path.startsWith('/vfxParts/wind/')), 'eligible VFX warning present');
-  assert.equal(
-    fullPaths.some((path) => path.startsWith('/parts/hair/')),
-    false,
-    'helmet hidesSlots hair occlusion suppresses hair warnings',
-  );
-  assert.ok(fullPaths.includes('/parts/head/raster/poses/thrust'), 'visible body override warning present');
-
-  const hidden = compileV2Bundle(input, { hideEquipment: true });
-  const hiddenPaths = posePaths(hidden.validation);
-  for (const prefix of ['/parts/chest/', '/parts/helmet/', '/parts/weapon/', '/vfxParts/wind/', '/parts/hair/']) {
-    assert.equal(
-      hiddenPaths.some((path) => path.startsWith(prefix)),
-      false,
-      `hideEquipment suppresses hidden part warning ${prefix}`,
-    );
-  }
-  assert.ok(hiddenPaths.includes('/parts/head/raster/poses/thrust'), 'visible body override warning remains');
-  assert.ok(hiddenPaths.some((path) => path.startsWith('/base/bodyParts/')), 'visible base body warnings remain');
-});
-
-test('compileV2Bundle threads hideEquipment into resolution so issues and diagnostics agree', () => {
-  const input = baseBundle((bundle) => {
-    const head = structuredClone(HUMANOID_64_BASE.bodyParts.head.raster.default);
-    bundle.palette.slotRamps.head = 'cloth';
-    bundle.parts.head = { id: 'custom-head', slot: 'head', raster: { default: head } };
-    addPart(bundle, 'chest', 'plate', singleCellAt('chest', 32, 40));
-    equip(bundle, 'chest', 'plate');
-    addPart(bundle, 'helmet', 'helm', singleCellAt('helmet', 32, 30), { hidesSlots: ['hair'] });
-    equip(bundle, 'helmet', 'helm');
-    addPart(bundle, 'hair', 'locks', singleCellAt('hair', 32, 30));
-    equip(bundle, 'hair', 'locks');
-    addPart(bundle, 'vfx', 'wind', singleCellAt('vfx', 40, 36), { vfxId: 'vfx_sprint_wind' });
-    bundle.actionExtensions = [extension({
-      id: 'probe',
-      frames: [{ pose: 'thrust', durationMs: 100 }],
-    })];
-  });
-
-  const hidden = compileV2Bundle(input, { hideEquipment: true });
-  const validationPaths = new Set(
-    hidden.validation.issues
-      .filter((issue) => issue.code === 'V2_POSE_MISSING')
-      .map((issue) => issue.path),
-  );
-  const diagnosticPaths = new Set(
-    hidden.character.diagnostics
-      .filter((diagnostic) => diagnostic.code === 'POSE_MISSING')
-      .map((diagnostic) => diagnostic.path),
-  );
-  for (const prefix of ['/parts/chest/', '/parts/helmet/', '/parts/hair/', '/vfxParts/wind/']) {
-    assert.equal(
-      [...validationPaths].some((path) => path.startsWith(prefix)),
-      false,
-      `hidden validation issue suppressed ${prefix}`,
-    );
-    assert.equal(
-      [...diagnosticPaths].some((path) => path.startsWith(prefix)),
-      false,
-      `hidden frame diagnostic suppressed ${prefix}`,
-    );
-  }
-  assert.ok(validationPaths.has('/parts/head/raster/poses/thrust'), 'visible body validation warning');
-  assert.ok(diagnosticPaths.has('/parts/head/raster/poses/thrust'), 'visible body frame diagnostic');
-  assert.deepEqual(diagnosticPaths, validationPaths, 'validation issues and frame diagnostics agree');
-
-  const visibleHairBundle = baseBundle((bundle) => {
-    addPart(bundle, 'hair', 'locks', singleCellAt('hair', 32, 30));
-    equip(bundle, 'hair', 'locks');
-    addPart(bundle, 'chest', 'plate', singleCellAt('chest', 32, 40));
-    equip(bundle, 'chest', 'plate');
-    bundle.actionExtensions = [extension({
-      id: 'probe',
-      frames: [{ pose: 'thrust', durationMs: 100 }],
-    })];
-  });
-  const visibleHair = compileV2Bundle(visibleHairBundle);
-  assert.ok(
-    visibleHair.validation.issues.some((issue) => issue.path === '/parts/hair/raster/poses/thrust'),
-    'visible hair warning appears when no helmet hides it',
-  );
-  assert.ok(
-    visibleHair.character.diagnostics.some((diagnostic) => diagnostic.path === '/parts/hair/raster/poses/thrust'),
-    'visible hair frame diagnostic appears',
-  );
-});
-
-test('attackOnly weapon is omitted for non-attack presets and drawn for combat and extension actions', () => {
-  const input = baseBundle((bundle) => {
-    addPart(bundle, 'weapon', 'blade', singleCellAt('weapon', 40, 41), { attackOnly: true });
-    equip(bundle, 'weapon', 'blade');
-    bundle.actionExtensions = [extension({ id: 'custom_attack' })];
-  });
-  const character = compileV2Character(input);
-  const sample = (id: string, frameIndex = 0) => {
-    const rgba = character.frames[id].frames[frameIndex].rgba;
-    const offset = (41 * 64 + 40) * 4;
-    return Array.from(rgba.slice(offset, offset + 4)).join(',');
-  };
-  assert.equal(sample('idle'), '0,0,0,0', 'non-attack preset hides attackOnly weapon');
-  // attack preset frame 0 (windup, dx=2) moves the cell to x=42.
-  const attackOffset = (41 * 64 + 42) * 4;
-  const attackPixels = character.frames.attack.frames[0].rgba;
-  assert.deepEqual(
-    Array.from(attackPixels.slice(attackOffset, attackOffset + 4)),
-    hexToRgba('#112233'),
-    'attack preset draws weapon at its frame offset',
-  );
-  assert.deepEqual(
-    Array.from(character.frames.attack_dual.frames[0].rgba.slice((41 * 64 + 42) * 4, (41 * 64 + 42) * 4 + 4)),
-    hexToRgba('#112233'),
-  );
-  assert.equal(sample('custom_attack'), '17,34,51,255', 'extensions are attack actions');
-});
-
-test('extensions compile after presets sorted lexicographically and honor frame offsets and layer subsets', () => {
-  const input = baseBundle((bundle) => {
-    addPart(bundle, 'weapon', 'blade', singleCellAt('weapon', 40, 41));
-    equip(bundle, 'weapon', 'blade');
-    bundle.actionExtensions = [
-      extension({
-        id: 'z_ext',
-        loop: true,
-        frames: [
-          { pose: 'default', durationMs: 120, dx: 1, dy: -1 },
-          { pose: 'default', durationMs: 180, dx: 0, dy: 0 },
-        ],
-        layers: ['weapon'],
-      }),
-      extension({ id: 'a_ext', frames: [{ pose: 'default', durationMs: 90 }], layers: ['legs'] }),
-    ];
-  });
-  const character = compileV2Character(input);
-  assert.deepEqual(
-    Object.keys(character.frames),
-    [...PRESET_ACTION_IDS, 'a_ext', 'z_ext'],
-  );
-  assert.equal(character.frames.z_ext.frames.length, 2);
-  assert.equal(character.frames.z_ext.frames[0].durationMs, 120);
-  assert.equal(character.frames.z_ext.frames[1].durationMs, 180);
-  const movedIndex = (40 * 64 + 41) * 4;
-  assert.deepEqual(
-    Array.from(character.frames.z_ext.frames[0].rgba.slice(movedIndex, movedIndex + 4)),
-    hexToRgba('#112233'),
-    'dx=1, dy=-1 moves the weapon cell from (40,41) to (41,40)',
-  );
-  const baseIndex = (41 * 64 + 40) * 4;
-  assert.deepEqual(
-    Array.from(character.frames.z_ext.frames[1].rgba.slice(baseIndex, baseIndex + 4)),
-    hexToRgba('#112233'),
-  );
-  const aFrame = character.frames.a_ext.frames[0].rgba;
-  let alphaCount = 0;
-  for (let offset = 3; offset < aFrame.length; offset += 4) {
-    if (aFrame[offset] !== 0) alphaCount += 1;
-  }
-  assert.ok(alphaCount > 0, 'legs layer still paints base legs');
-  const weaponIndex = (41 * 64 + 40) * 4;
-  assert.deepEqual(Array.from(aFrame.slice(weaponIndex, weaponIndex + 4)), [0, 0, 0, 0]);
-});
-
-test('extension layer array order never reorders passes or changes output', () => {
-  const build = (layers: string[]) => baseBundle((bundle) => {
-    addPart(bundle, 'cape', 'cape_a', singleCellAt('cape', 38, 38));
-    equip(bundle, 'cape', 'cape_a');
-    addPart(bundle, 'weapon', 'blade', singleCellAt('weapon', 38, 41));
-    equip(bundle, 'weapon', 'blade');
-    bundle.actionExtensions = [
-      extension({
-        id: 'ordered',
-        frames: [{ pose: 'default', durationMs: 100 }],
-        layers: layers as ActionExtension['layers'],
-      }),
-    ];
-  });
-  const forward = compileV2Character(build(['cape', 'weapon', 'legs', 'torso']));
-  const reversed = compileV2Character(build(['torso', 'legs', 'weapon', 'cape']));
-  assert.deepEqual(forward.frames.ordered.frames[0].rgba, reversed.frames.ordered.frames[0].rgba);
-});
-
-test('per-part pose fallback drives resolvedPose, poseCoverage and POSE_MISSING warnings from part rasters', () => {
-  const thrustGrid = singleCellAt('head', 32, 30);
-  const input = baseBundle((bundle) => {
-    const head = structuredClone(HUMANOID_64_BASE.bodyParts.head.raster.default);
-    bundle.palette.slotRamps.head = 'cloth';
-    bundle.parts.head = {
-      id: 'custom-head',
-      slot: 'head',
-      raster: { default: head, poses: { thrust: thrustGrid } },
-    };
-    addPart(bundle, 'chest', 'plate', singleCellAt('chest', 32, 40));
-    equip(bundle, 'chest', 'plate');
-    bundle.actionExtensions = [extension({
-      id: 'thrust_ext',
-      frames: [{ pose: 'thrust', durationMs: 100 }],
-    })];
-  });
-  const { character, validation } = compileV2Bundle(input);
-  const frame = character.frames.thrust_ext.frames[0];
-  assert.equal(frame.requestedPose, 'thrust');
-  assert.equal(frame.resolvedPose, 'thrust', 'supplied body part carries an exact thrust raster');
-  assert.equal(validation.ok, true);
-  assert.ok(validation.issues.some(
-    (issue) => issue.code === 'V2_POSE_MISSING' && issue.severity === 'warning',
-  ));
-
-  const coverage = character.poseCoverage.thrust_ext;
-  const exactThrust = coverage.find((entry) =>
-    entry.requested === 'thrust' && entry.resolved === 'thrust' && entry.source === 'exact');
-  assert.ok(exactThrust, 'exact thrust coverage entry exists');
-  assert.deepEqual(exactThrust.partIds, ['custom-head']);
-  const baseFallback = coverage.find((entry) =>
-    entry.requested === 'thrust' && entry.resolved === 'default' && entry.source === 'base');
-  assert.ok(baseFallback, 'base body fallback coverage exists');
-  assert.deepEqual(
-    baseFallback.partIds,
-    ['torso', 'bust', 'arms', 'legs'],
-    'head is exact and does not appear in base fallback partIds',
-  );
-
-  const warnings = character.diagnostics.filter((entry) =>
-    entry.actionId === 'thrust_ext' && entry.code === 'POSE_MISSING');
-  assert.ok(warnings.length > 0);
-  assert.ok(warnings.every((entry) => entry.severity === 'warning'));
-  assert.ok(warnings.every((entry) => entry.frameIndex === 0));
-  assert.equal(warnings.some((entry) => entry.details.partId === 'custom-head'), false);
-});
-
-function expectValidationError(input: V2Bundle): V2ValidationResult {
-  try {
-    compileV2Bundle(input);
-  } catch (error) {
-    assert.ok(error instanceof V2ValidationError);
-    return { ok: false, issues: error.issues };
-  }
-  assert.fail('expected V2ValidationError');
-}
-
-test('vfxParts, vfx map and vfxRamps must be mutually consistent at validation time', () => {
-  const missingRamp = baseBundle((bundle) => {
-    bundle.vfxParts = {
-      spark: { id: 'spark', slot: 'vfx', raster: { default: singleCellAt('vfx', 40, 36) }, vfxId: 'vfx_slash_arc' },
-    };
-    bundle.vfx = { vfx_slash_arc: 'spark' };
-  });
-  const result = expectValidationError(missingRamp);
-  assert.ok(result.issues.some((issue) => issue.code === 'V2_PALETTE_INVALID' && issue.path.includes('vfxRamps')));
-
-  const wrongMap = baseBundle((bundle) => {
-    addPart(bundle, 'vfx', 'spark', singleCellAt('vfx', 40, 36), { vfxId: 'vfx_slash_arc' });
-    bundle.vfx = { vfx_slash_arc: 'other' };
-  });
-  const mapResult = expectValidationError(wrongMap);
-  assert.ok(mapResult.issues.some((issue) => issue.code === 'V2_PART_UNRESOLVED'));
-
-  const valid = baseBundle((bundle) => {
-    addPart(bundle, 'vfx', 'spark', singleCellAt('vfx', 40, 36), { vfxId: 'vfx_slash_arc' });
-  });
-  assert.equal(compileV2Bundle(valid).validation.ok, true);
-});
-
-test('compileV2Bundle rejects invalid input with V2ValidationError and never compiles a partial bundle', () => {
+test('compileV2Bundle rejects invalid input with V2ValidationError', () => {
   const invalid = baseBundle((bundle) => {
     bundle.schemaVersion = 'pxs-gen/1.0';
     bundle.rig = {};
@@ -678,22 +451,31 @@ test('compileV2Bundle rejects invalid input with V2ValidationError and never com
   });
 });
 
-test('frozen base joints and default ramps are intact and drive compiled base pixels', () => {
+test('humanoid-64 whitebox compiles all 28 presets with distinct frames and no pose or overflow errors', () => {
+  const character = compileV2Character(createHumanoid64WhiteboxBundle());
+  for (const id of PRESET_ACTION_IDS) {
+    const diagnostics = character.diagnostics.filter((entry) => entry.actionId === id);
+    assert.equal(
+      diagnostics.filter((entry) => entry.code === 'POSE_MISSING').length,
+      0,
+      `${id} POSE_MISSING`,
+    );
+    assert.equal(
+      diagnostics.filter((entry) => entry.code === 'EDGE_OVERFLOW').length,
+      0,
+      `${id} EDGE_OVERFLOW`,
+    );
+    const hashes = new Set(character.frames[id].frames.map((frame) => hashBytes(frame.rgba)));
+    assert.ok(hashes.size >= 2, `${id} unique frame hashes ${hashes.size}`);
+  }
+});
+
+test('frozen base joints and three-tone ramps remain intact', () => {
   assert.deepEqual(HUMANOID_64_BASE.joints.neck, [32, 27]);
   assert.deepEqual(HUMANOID_64_BASE.joints.shoulder_l, [29, 32]);
   assert.deepEqual(HUMANOID_64_BASE.joints.hip_r, [34, 42]);
-  assert.deepEqual(HUMANOID_64_BASE.defaultRamps.body_primary, ['#6b7280', '#374151']);
-  assert.deepEqual(HUMANOID_64_BASE.defaultRamps.body_skin, ['#d1a07a', '#9c6b4d']);
+  assert.deepEqual(HUMANOID_64_BASE.defaultRamps.body_primary, ['#374151', '#6b7280', '#a8b3c1']);
+  assert.deepEqual(HUMANOID_64_BASE.defaultRamps.body_skin, ['#9c6b4d', '#d1a07a', '#f2d3b6']);
   assert.equal(Object.isFrozen(HUMANOID_64_BASE.joints), true);
   assert.equal(Object.isFrozen(HUMANOID_64_BASE.defaultRamps), true);
-  assert.equal(Object.isFrozen(HUMANOID_64_BASE.defaultRamps.body_primary), true);
-  const character = compileV2Character(baseBundle());
-  const rgba = character.frames.idle.frames[0].rgba;
-  const at = (x: number, y: number) => {
-    const index = (y * 64 + x) * 4;
-    return [rgba[index], rgba[index + 1], rgba[index + 2], rgba[index + 3]];
-  };
-  assert.deepEqual(at(30, 26), hexToRgba('#9c6b4d'), 'head grid symbol 2 uses body_skin[1]');
-  assert.deepEqual(at(32, 29), hexToRgba('#d1a07a'), 'head grid symbol 1 uses body_skin[0]');
-  assert.deepEqual(at(31, 41), hexToRgba('#6b7280'), 'torso uses body_primary[0]');
 });

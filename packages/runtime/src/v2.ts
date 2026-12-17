@@ -1,4 +1,4 @@
-import { PRESET_ACTION_IDS, type PoseVariant } from '@pxs-gen/protocol';
+import { PRESET_ACTION_IDS } from '@pxs-gen/protocol';
 
 export interface V2PlaybackSample {
   actionId: string;
@@ -47,8 +47,6 @@ interface V2Frame {
   width: 64;
   height: 64;
   durationMs: number;
-  requestedPose: PoseVariant;
-  resolvedPose: PoseVariant;
   rgba: Uint8ClampedArray;
 }
 
@@ -60,7 +58,7 @@ interface V2ActionFrames {
 interface V2Character {
   contentHash: string;
   baseId: 'humanoid-64';
-  actionLib: '1.0.0';
+  actionLib: '2.0.0';
   canvas: 64;
   groundY: 50;
   frames: Readonly<Record<string, V2ActionFrames>>;

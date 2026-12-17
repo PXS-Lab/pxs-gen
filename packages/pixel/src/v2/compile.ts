@@ -1,6 +1,6 @@
 /**
- * pxs-gen/2.0 compiler: validate, resolve, compose the fixed 64x64 frames and
- * derive structural diagnostics from base metadata and composed alpha.
+ * pxs-gen/2.0 compiler: validate, resolve per-layer frames, compose the fixed
+ * 64x64 frames and derive structural diagnostics from base metadata and alpha.
  */
 
 import {
@@ -9,7 +9,7 @@ import {
   BASE_ID,
   BODY_SLOTS,
   EQUIPMENT_SLOTS,
-  GENERIC_VFX_IDS,
+  GENERIC_VFX_LIBRARY,
   HUMANOID_64_BASE,
   LAYER_GROUPS,
   PRESET_ACTION_IDS,
@@ -20,6 +20,7 @@ import {
   validateV2Bundle,
   type BodySlot,
   type CharacterSlot,
+  type GenericVfxId,
   type LayerGroup,
   type PoseRaster,
   type PoseVariant,
@@ -55,8 +56,6 @@ export interface V2Frame {
   width: 64;
   height: 64;
   durationMs: number;
-  requestedPose: PoseVariant;
-  resolvedPose: PoseVariant;
   rgba: Uint8ClampedArray;
 }
 
@@ -94,13 +93,13 @@ const SLOT_LAYER: Readonly<Record<CharacterSlot | 'vfx', LayerGroup>> = {
 };
 
 interface EffectivePart {
-  slot: CharacterSlot | 'vfx';
+  slot: CharacterSlot;
   part: V2Part;
   isBase: boolean;
   sourcePath: string;
 }
 
-function effectiveParts(bundle: V2Bundle): EffectivePart[] {
+function effectiveParts(bundle: V2Bundle, hideEquipment: boolean): EffectivePart[] {
   const parts: EffectivePart[] = [];
   for (const slot of BODY_SLOTS) {
     const supplied = bundle.parts[slot];
@@ -115,19 +114,11 @@ function effectiveParts(bundle: V2Bundle): EffectivePart[] {
       });
     }
   }
-  for (const slot of EQUIPMENT_SLOTS) {
-    const supplied = bundle.parts[slot];
-    if (supplied && bundle.equipment[slot] === supplied.id) {
-      parts.push({ slot, part: supplied, isBase: false, sourcePath: `/parts/${slot}` });
-    }
-  }
-  if (bundle.vfxParts && bundle.vfx) {
-    for (const vfxId of GENERIC_VFX_IDS) {
-      const partId = bundle.vfx[vfxId];
-      if (!partId) continue;
-      const part = bundle.vfxParts[partId];
-      if (part) {
-        parts.push({ slot: 'vfx', part, isBase: false, sourcePath: `/vfxParts/${partId}` });
+  if (!hideEquipment) {
+    for (const slot of EQUIPMENT_SLOTS) {
+      const supplied = bundle.parts[slot];
+      if (supplied && bundle.equipment[slot] === supplied.id) {
+        parts.push({ slot, part: supplied, isBase: false, sourcePath: `/parts/${slot}` });
       }
     }
   }
@@ -170,7 +161,7 @@ function hashInput(
   };
 }
 
-function rasterAvailable(part: V2Part): Record<string, unknown> {
+function poseAvailability(part: V2Part): Record<string, unknown> {
   const available: Record<string, unknown> = { default: part.raster.default };
   if (part.raster.poses) {
     for (const pose of Object.keys(part.raster.poses)) {
@@ -193,7 +184,7 @@ function anchorDriftsFor(scene: readonly V2ScenePart[]): V2AnchorDrift[] {
     if (!(BODY_SLOTS as readonly string[]).includes(part.slot) || part.isBase) continue;
     if (seen.has(part.slot)) continue;
     const baseAnchor = HUMANOID_64_BASE.bodyParts[part.slot as BodySlot].raster.default.anchor;
-    const anchor = part.raster.anchor;
+    const anchor = part.part.raster.default.anchor;
     if (Math.abs(anchor[0] - baseAnchor[0]) < 2 && Math.abs(anchor[1] - baseAnchor[1]) < 2) continue;
     seen.add(part.slot);
     drifts.push({
@@ -227,7 +218,7 @@ export function compileV2Bundle(
   const resolved = resolveV2Bundle(input, ACTION_LIBRARY, { hideEquipment });
   const bundle = resolved.bundle;
   const contentHash = canonicalHash(hashInput(bundle, facing, hideEquipment));
-  const parts = effectiveParts(bundle);
+  const parts = effectiveParts(bundle, hideEquipment);
   const extLayers = extensionLayers(bundle);
 
   const actionIds: string[] = [];
@@ -244,115 +235,150 @@ export function compileV2Bundle(
   const diagnosticInputs: V2FrameDiagnosticInput[] = [];
 
   for (const actionId of actionIds) {
-    const action = resolved.actions[actionId];
-    const isPreset = action.preset;
+    const resolvedAction = resolved.actions[actionId];
+    const isPreset = resolvedAction.preset;
     const preset = isPreset ? ACTION_LIBRARY[actionId as PresetActionId] : undefined;
     const selectedLayers = new Set<LayerGroup>(
       isPreset ? LAYER_GROUPS : (extLayers.get(actionId) ?? LAYER_GROUPS),
     );
     const isAttack = isPreset ? (preset?.tags.includes('attack') ?? false) : true;
-    const eligibleVfx = isPreset ? new Set<string>(preset?.vfx ?? []) : null;
-
-    const coverage = new Map<string, { requested: PoseVariant; resolved: PoseVariant; source: V2FallbackSource; partIds: string[] }>();
+    const helmetEntry = parts.find((entry) => entry.slot === 'helmet');
+    const hideHair = helmetEntry?.part.hidesHair === true;
     const actionFrames: V2Frame[] = [];
 
-    const helmetEntry = parts.find((entry) => entry.slot === 'helmet');
-    const hideHair = !hideEquipment && selectedLayers.has('head')
-      && helmetEntry?.part.hidesSlots?.includes('hair') === true;
-
-    action.frames.forEach((frame, frameIndex) => {
-      const dx = frame.dx ?? 0;
-      const dy = frame.dy ?? 0;
+    resolvedAction.frames.forEach((resolvedFrame, frameIndex) => {
+      const layers = resolvedFrame.resolvedLayers;
       const scene: V2ScenePart[] = [];
       const outcomes: V2PartOutcome[] = [];
+      const weaponVariant = layers.weapon.variant;
 
-      for (const entry of parts) {
-        const layer = SLOT_LAYER[entry.slot];
+      for (const layer of LAYER_GROUPS) {
         if (!selectedLayers.has(layer)) continue;
-        if (hideEquipment && !(BODY_SLOTS as readonly string[]).includes(entry.slot)) continue;
-        if (entry.part.attackOnly === true && !isAttack) continue;
-        if (entry.slot === 'vfx' && eligibleVfx !== null) {
-          const vfxId = entry.part.vfxId;
-          if (!vfxId || !eligibleVfx.has(vfxId)) continue;
-        }
-        if (entry.slot === 'hair' && hideHair) continue;
+        const state = layers[layer];
+        if (state.hidden) continue;
 
-        const resolution = resolvePose(frame.pose, rasterAvailable(entry.part));
-        if (!resolution) {
-          throw new V2ValidationError([{
-            code: 'V2_FIELD_MISSING',
-            severity: 'error',
-            path: `${entry.sourcePath}/raster/default`,
-            message: `Part "${entry.part.id}" has no default raster for pose "${frame.pose}"`,
-          }]);
-        }
-        const used = resolution.used;
-        const source: V2FallbackSource = used === frame.pose
-          ? 'exact'
-          : entry.isBase ? 'base' : 'part';
-        scene.push({
-          slot: entry.slot,
-          part: entry.part,
-          layer,
-          isBase: entry.isBase,
-          raster: resolvedRaster(entry.part, used),
-          requestedPose: frame.pose,
-          resolvedPose: used,
-          fallbackSource: source,
-          sourcePath: entry.sourcePath,
-        });
-        outcomes.push({
-          slot: entry.slot,
-          partId: entry.part.id,
-          sourcePath: entry.sourcePath,
-          requested: frame.pose,
-          resolved: used,
-          source,
-        });
-        const key = `${frame.pose}\u0000${used}\u0000${source}`;
-        let bucket = coverage.get(key);
-        if (!bucket) {
-          bucket = { requested: frame.pose, resolved: used, source, partIds: [] };
-          coverage.set(key, bucket);
-        }
-        if (!bucket.partIds.includes(entry.part.id)) bucket.partIds.push(entry.part.id);
-      }
-
-      const unionAvailability: Record<string, unknown> = {};
-      for (const part of scene) {
-        unionAvailability.default = true;
-        if (part.part.raster.poses) {
-          for (const pose of Object.keys(part.part.raster.poses)) {
-            if (part.part.raster.poses[pose as PoseVariant] !== undefined) unionAvailability[pose] = true;
+        if (layer === 'vfx') {
+          if (hideEquipment) continue;
+          const override = state.partOverride;
+          if (typeof override !== 'string' || override.length === 0) continue;
+          const supplied = bundle.vfxParts?.[override];
+          const part = supplied ?? GENERIC_VFX_LIBRARY[override as GenericVfxId];
+          if (!part) {
+            throw new V2ValidationError([{
+              code: 'V2_PART_UNRESOLVED',
+              severity: 'error',
+              path: `/frames/${frameIndex}/layers/vfx/partOverride`,
+              message: `VFX override "${override}" does not resolve to a bundle vfxPart or GENERIC_VFX_LIBRARY entry`,
+            }]);
           }
+          const isBase = supplied === undefined;
+          const sourcePath = isBase ? `/vfxLibrary/${override}` : `/vfxParts/${override}`;
+          const pose = state.variant;
+          const resolution = pose === 'default'
+            ? { used: 'default' as PoseVariant }
+            : resolvePose(pose, poseAvailability(part));
+          if (!resolution) {
+            throw new V2ValidationError([{
+              code: 'V2_FIELD_MISSING',
+              severity: 'error',
+              path: `${sourcePath}/raster/default`,
+              message: `Part "${part.id}" has no default raster for pose "${pose}"`,
+            }]);
+          }
+          const used = resolution.used;
+          const source: V2FallbackSource = used === pose ? 'exact' : isBase ? 'base' : 'part';
+          if (pose !== 'default') {
+            outcomes.push({
+              slot: 'vfx',
+              partId: part.id,
+              sourcePath,
+              requested: pose,
+              resolved: used,
+              source,
+            });
+          }
+          scene.push({
+            slot: 'vfx',
+            part,
+            layer: 'vfx',
+            isBase,
+            raster: resolvedRaster(part, used),
+            dx: state.dx,
+            dy: state.dy,
+            requestedPose: pose,
+            resolvedPose: used,
+            fallbackSource: source,
+            sourcePath,
+            noOutline: part.noOutline === true,
+          });
+          continue;
+        }
+
+        for (const entry of parts) {
+          if (SLOT_LAYER[entry.slot] !== layer) continue;
+          if (entry.slot === 'hair' && hideHair) continue;
+          if (entry.part.attackOnly === true && !(isAttack && weaponVariant !== 'default')) continue;
+
+          const pose = state.variant;
+          const resolution = pose === 'default'
+            ? { used: 'default' as PoseVariant }
+            : resolvePose(pose, poseAvailability(entry.part));
+          if (!resolution) {
+            throw new V2ValidationError([{
+              code: 'V2_FIELD_MISSING',
+              severity: 'error',
+              path: `${entry.sourcePath}/raster/default`,
+              message: `Part "${entry.part.id}" has no default raster for pose "${pose}"`,
+            }]);
+          }
+          const used = resolution.used;
+          const source: V2FallbackSource = used === pose ? 'exact' : entry.isBase ? 'base' : 'part';
+          if (pose !== 'default') {
+            outcomes.push({
+              slot: entry.slot,
+              partId: entry.part.id,
+              sourcePath: entry.sourcePath,
+              requested: pose,
+              resolved: used,
+              source,
+            });
+          }
+          scene.push({
+            slot: entry.slot,
+            part: entry.part,
+            layer,
+            isBase: entry.isBase,
+            raster: resolvedRaster(entry.part, used),
+            dx: state.dx,
+            dy: state.dy,
+            requestedPose: pose,
+            resolvedPose: used,
+            fallbackSource: source,
+            sourcePath: entry.sourcePath,
+            noOutline: entry.part.noOutline === true,
+          });
         }
       }
-      const summary = resolvePose(frame.pose, unionAvailability);
-      const resolvedPose: PoseVariant = summary?.used ?? 'default';
 
-      const composed = composeV2Frame(scene, bundle.palette, dx, dy);
+      const composed = composeV2Frame(scene, layers, bundle.palette);
       const alpha = new Uint8Array(64 * 64);
       for (let index = 0; index < composed.buffer.cells.length; index += 1) {
         if (composed.buffer.cells[index]) alpha[index] = 1;
       }
-      if ((facing === 'w') !== (frame.flip === true)) {
-        mirrorFrame(composed.rgba, 64, 64);
-      }
+      if (facing === 'w') mirrorFrame(composed.rgba, 64, 64);
       actionFrames.push({
         actionId,
         frameIndex,
         width: 64,
         height: 64,
-        durationMs: frame.durationMs,
-        requestedPose: frame.pose,
-        resolvedPose,
+        durationMs: resolvedFrame.durationMs,
         rgba: composed.rgba,
       });
       diagnosticInputs.push({
         actionId,
         frameIndex,
-        dx,
-        dy,
+        dx: layers.torso.dx,
+        dy: layers.torso.dy,
         placed: composed.placed,
         alpha,
         outcomes,
@@ -360,13 +386,8 @@ export function compileV2Bundle(
       });
     });
 
-    framesRecord[actionId] = { frames: actionFrames, loop: action.loop };
-    coverageRecord[actionId] = [...coverage.values()].map((entry) => ({
-      requested: entry.requested,
-      resolved: entry.resolved,
-      source: entry.source,
-      partIds: [...entry.partIds],
-    }));
+    framesRecord[actionId] = { frames: actionFrames, loop: resolvedAction.loop };
+    coverageRecord[actionId] = resolvedAction.poseCoverage;
   }
 
   const issues = sortIssues([...shape.issues, ...resolved.warnings]);

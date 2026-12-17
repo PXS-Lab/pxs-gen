@@ -1,31 +1,20 @@
 /**
  * Deterministic 2D ramps for the 2.0 compositor.
  *
- * `resolveRamp` derives the outline/deep/dark tiers from a base colour plus
- * the palette ink. The derivation keeps the legacy six-tier ramp math so
- * accepted 2.0 output bytes stay identical: `deep` is a per-channel multiply
- * of `dark` toward `ink`, `outline` mixes `deep` with `ink`, and `highlight`
- * lifts `light` toward the legacy highlight target.
+ * A 3-tuple is `[dark, mid, light]`; the deep, outline and highlight tiers are
+ * derived with the legacy integer-quantized mixes. A 6-tuple is
+ * `[outline, deep, dark, mid, light, highlight]` and is taken verbatim.
  */
 
-import type { RGBA } from '@pxs-gen/protocol';
+import type { ColorRamp, RGBA } from '@pxs-gen/protocol';
 
 export interface ResolvedRamp {
   outline: RGBA;
+  deep: RGBA;
   dark: RGBA;
   mid: RGBA;
   light: RGBA;
   highlight: RGBA;
-  deep: RGBA;
-}
-
-interface AuthoredRamp {
-  dark: RGBA;
-  mid: RGBA;
-  light: RGBA;
-  outline?: RGBA;
-  deep?: RGBA;
-  highlight?: RGBA;
 }
 
 /** Legacy highlight target per channel. */
@@ -38,11 +27,16 @@ const OUTLINE_INK = 0.56;
 /** `highlight` per-channel lift toward the highlight target. */
 const HIGHLIGHT_LIFT = [0.42, 0.36, 0.24] as const;
 
-/** Fallback tones for a base color with no authored ramp. */
-const FALLBACK_DARK = 0.4;
-const FALLBACK_LIGHT = 0.3;
-
 const quantize = (value: number): number => Math.max(0, Math.min(255, Math.round(value)));
+
+function hexToRgba(hex: string): RGBA {
+  return [
+    Number.parseInt(hex.slice(1, 3), 16),
+    Number.parseInt(hex.slice(3, 5), 16),
+    Number.parseInt(hex.slice(5, 7), 16),
+    255,
+  ];
+}
 
 /** Straight per-channel mix; alpha is preserved from `from`. */
 function mix(from: RGBA, to: RGBA, ratio: number): RGBA {
@@ -72,12 +66,18 @@ function deepTone(dark: RGBA, ink: RGBA): RGBA {
   ];
 }
 
-export function resolveRamp(base: RGBA, authored: AuthoredRamp | undefined, ink: RGBA): ResolvedRamp {
-  const dark = authored?.dark ?? mix(base, ink, FALLBACK_DARK);
-  const mid = authored?.mid ?? base;
-  const light = authored?.light ?? mix(base, HIGHLIGHT_TARGET, FALLBACK_LIGHT);
-  const deep = authored?.deep ?? deepTone(dark, ink);
-  const outline = authored?.outline ?? mix(deep, ink, OUTLINE_INK);
-  const highlight = authored?.highlight ?? mixChannels(light, HIGHLIGHT_TARGET, HIGHLIGHT_LIFT);
-  return { dark, mid, light, outline, deep, highlight };
+export function resolveColorRamp(ramp: ColorRamp, ink: RGBA): ResolvedRamp {
+  if (ramp.length === 6) {
+    const [outline, deep, dark, mid, light, highlight] = ramp.map(hexToRgba) as [
+      RGBA, RGBA, RGBA, RGBA, RGBA, RGBA,
+    ];
+    return { outline, deep, dark, mid, light, highlight };
+  }
+  const dark = hexToRgba(ramp[0]);
+  const mid = hexToRgba(ramp[1]);
+  const light = hexToRgba(ramp[2]);
+  const deep = deepTone(dark, ink);
+  const outline = mix(deep, ink, OUTLINE_INK);
+  const highlight = mixChannels(light, HIGHLIGHT_TARGET, HIGHLIGHT_LIFT);
+  return { outline, deep, dark, mid, light, highlight };
 }
