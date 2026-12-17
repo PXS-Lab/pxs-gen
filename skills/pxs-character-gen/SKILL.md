@@ -85,7 +85,19 @@ Gates: exit 0 with `samples.length === ticks`; repeating the same command yields
 pxs-gen preview [--port 4173] [--dist <dir>]
 ```
 
-Gate: exit 0 prints the loopback static Viewer URL (`http://127.0.0.1:<port>/`) and shuts down cleanly on interrupt. Open the Viewer page, drop `<dir>/dist/character.json` (or a bundle folder or ZIP) plus optional `ActionExtension` JSON directly onto the stage, and inspect all 28 actions in the deck, the naked-whitebox onion-skin/side-by-side comparison, the grid/body guide/overflow indicator and slot try-on toggles. The Viewer is client-side and has no workspace or token API.
+Gate: exit 0 prints the loopback static Viewer URL (`http://127.0.0.1:<port>/`) and shuts down cleanly on interrupt. Open the Viewer page, drop `<dir>/dist/character.json` (or a bundle folder or ZIP with `character.json`/`bundle.json` at its root) plus optional `pxs-action-ext/2.0` JSON files directly onto the stage. Use the 28-preset Action Deck (Play/Pause, Step, Restart, speeds `0.25x`/`0.5x`/`1x`/`2x`), whitebox `onion-skin`/`side-by-side` comparison, Grid/Body guide/Overflow indicators, 14 slot try-on toggles, `Run auto-cycle` QA, and the diagnostics/pose-coverage tables. The Viewer is client-side, keeps files in the browser, and has no workspace or token API.
+
+### Verified Archetypes
+
+Five original MIT-licensed `pxs-gen/2.0` delta bundles ship as ready references and can be validated directly or dropped into the Viewer:
+
+- `examples/characters/knight/character.json`
+- `examples/characters/mage/character.json`
+- `examples/characters/rogue/character.json`
+- `examples/characters/engineer/character.json`
+- `examples/characters/archer/character.json`
+
+Each bundle compiles all 28 preset actions, validates clean, carries its own `LICENSE-MANIFEST.json`, and is verified in the accepted Viewer at `0/28` structural breaks, zero overflow frames, first-drop pass, and independent blind distinctness mean `4.8/5` (10/10 pairs at least 4). Showcase PNG/GIF assets and SHA-256 provenance are recorded in `docs/assets/showcase-provenance.json`; regenerate them with `node scripts/render-v2-showcase.ts --all --out docs/assets` and verify docs with `node scripts/verify-v2-docs.ts`.
 
 ## MCP Surface
 
@@ -111,4 +123,5 @@ Retain each gate command's exit code and its JSON, PNG, Spatial Manifest, build 
 
 - Starter fixture and bundle: `fixtures/starter-humanoid/`
 - Standalone Viewer integration: `examples/starter-humanoid/`, `examples/react/`, `examples/vue/`
+- Protocol v2 contract: [docs/protocol-v2.md](../../docs/protocol-v2.md)
 - Release topology: [docs/releasing.md](../../docs/releasing.md)

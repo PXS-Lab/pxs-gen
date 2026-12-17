@@ -1,0 +1,136 @@
+{
+  "schema": "pxs-gen/showcase-provenance/1",
+  "renderer": "scripts/render-v2-showcase.ts",
+  "sourceKind": "original",
+  "license": "MIT",
+  "author": "PXS Lab contributors",
+  "archetypes": [
+    {
+      "id": "knight",
+      "bundle": "examples/characters/knight/character.json",
+      "bundleSha256": "fcc444697afdfa238d664c85eebecb8041dc6823cc8a5bce89cb225179798234",
+      "png": {
+        "path": "docs/assets/showcase-knight.png",
+        "sha256": "f4951b13dda742ee2f0577dee3b9e144566dd30382543bc3c980940071e10298",
+        "width": 256,
+        "height": 256,
+        "action": "idle",
+        "frame": 0,
+        "scale": 4
+      },
+      "gif": {
+        "path": "docs/assets/showcase-knight-idle.gif",
+        "sha256": "cf4fb4d50fedcd2c0e17945f21aba9bdabfc2dca0a5a674332121831f9836d23",
+        "width": 256,
+        "height": 256,
+        "action": "idle",
+        "frameCount": 2,
+        "delayMs": 200,
+        "scale": 4
+      }
+    },
+    {
+      "id": "mage",
+      "bundle": "examples/characters/mage/character.json",
+      "bundleSha256": "9147fe5be4390cfb5dd388ff705f1e4783adb3951885dbeb979a1a35fc20ca95",
+      "png": {
+        "path": "docs/assets/showcase-mage.png",
+        "sha256": "828bdad42a85fcab884001cddc04fec7b7e6d2fe9d53175b1a4a1f6a35969d6b",
+        "width": 256,
+        "height": 256,
+        "action": "idle",
+        "frame": 0,
+        "scale": 4
+      },
+      "gif": {
+        "path": "docs/assets/showcase-mage-idle.gif",
+        "sha256": "3d953c079d5b01c45e9347ad78e45a5e5c5bcdc1eeb629579d099ac5409d0bb0",
+        "width": 256,
+        "height": 256,
+        "action": "idle",
+        "frameCount": 2,
+        "delayMs": 200,
+        "scale": 4
+      }
+    },
+    {
+      "id": "rogue",
+      "bundle": "examples/characters/rogue/character.json",
+      "bundleSha256": "7aad7a38d564e69bb69c7ab94ebec021c4921701da7ab6183b395351cfe37431",
+      "png": {
+        "path": "docs/assets/showcase-rogue.png",
+        "sha256": "30198ed96f8080d21a21f24749f5ca4628a183bb8c25e49773d8c95f8f750ae5",
+        "width": 256,
+        "height": 256,
+        "action": "idle",
+        "frame": 0,
+        "scale": 4
+      },
+      "gif": {
+        "path": "docs/assets/showcase-rogue-idle.gif",
+        "sha256": "504701a8e92faca4fbd0461a2f6362ea92e8a243e5591a03deb2daad2b96b8b6",
+        "width": 256,
+        "height": 256,
+        "action": "idle",
+        "frameCount": 2,
+        "delayMs": 200,
+        "scale": 4
+      }
+    },
+    {
+      "id": "engineer",
+      "bundle": "examples/characters/engineer/character.json",
+      "bundleSha256": "e150d3b9f27935314a46257ff556367680e82ca10d740a29f052e73fd3dc7528",
+      "png": {
+        "path": "docs/assets/showcase-engineer.png",
+        "sha256": "3d30a7cf8f7cdf3cd592fc67858a8342120900c959e97051dc573c1eb057af9f",
+        "width": 256,
+        "height": 256,
+        "action": "idle",
+        "frame": 0,
+        "scale": 4
+      },
+      "gif": {
+        "path": "docs/assets/showcase-engineer-idle.gif",
+        "sha256": "513f1eaab0fc994d60aee2559416192ebcc5f9c3e9d6ee47b0ad03823a05c233",
+        "width": 256,
+        "height": 256,
+        "action": "idle",
+        "frameCount": 2,
+        "delayMs": 200,
+        "scale": 4
+      }
+    },
+    {
+      "id": "archer",
+      "bundle": "examples/characters/archer/character.json",
+      "bundleSha256": "81eae485eddf44918b73e0c4dfc268a6d5348fd160e44654e883d4f385dff87a",
+      "png": {
+        "path": "docs/assets/showcase-archer.png",
+        "sha256": "cf1a49660353d1ee8d0d052242436be1fd7ff6f7fd8328baec22efc7bfbe7fe5",
+        "width": 256,
+        "height": 256,
+        "action": "idle",
+        "frame": 0,
+        "scale": 4
+      },
+      "gif": {
+        "path": "docs/assets/showcase-archer-idle.gif",
+        "sha256": "34b299bea02cc9d6b1f6b877718c16b18b5b082a2e6d22388bcbce10e2353701",
+        "width": 256,
+        "height": 256,
+        "action": "idle",
+        "frameCount": 2,
+        "delayMs": 200,
+        "scale": 4
+      }
+    }
+  ],
+  "hero": {
+    "path": "docs/assets/pxs-gen-hero.png",
+    "sha256": "17a19d604a48037e6b7723dba9ad09ca8b29210354933cdf9d2827b512e8d9e4",
+    "width": 1280,
+    "height": 320,
+    "scale": 4
+  }
+}

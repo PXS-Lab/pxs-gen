@@ -331,8 +331,24 @@ test('release workflows, verification scripts and release metadata match the thr
     keywords?: string[];
   };
   assert.doesNotMatch(rootManifest.description ?? '', /voxel/i);
+  assert.match(rootManifest.description ?? '', /\b64x64\b/);
+  assert.match(rootManifest.description ?? '', /2\.0/);
+  assert.match(rootManifest.description ?? '', /pixel/i);
   assert.equal(rootManifest.keywords?.includes('voxel'), false);
   assert.equal(rootManifest.keywords?.includes('behavior-tree'), false);
+  for (const keyword of ['pixel-art', 'pixel-character', '64x64', 'pxs-gen']) {
+    assert.equal(rootManifest.keywords?.includes(keyword), true, `root keywords include ${keyword}`);
+  }
+  for (const companion of ['cli', 'mcp'] as const) {
+    const companionManifest = JSON.parse(
+      readFileSync(join(REPO_ROOT, 'packages', companion, 'package.json'), 'utf8'),
+    ) as { description?: string; keywords?: string[]; exports?: Record<string, unknown> };
+    assert.match(companionManifest.description ?? '', /\b64x64\b/, `${companion} description states 64x64`);
+    assert.match(companionManifest.description ?? '', /2\.0/, `${companion} description states 2.0`);
+    assert.equal(companionManifest.keywords?.includes('pxs-gen'), true, `${companion} keywords include pxs-gen`);
+    assert.equal(companionManifest.keywords?.includes('pixel-art'), true, `${companion} keywords include pixel-art`);
+    assert.ok(companionManifest.exports && Object.hasOwn(companionManifest.exports, '.'), `${companion} exports root`);
+  }
 
   const buildRelease = readFileSync(join(REPO_ROOT, 'scripts/build-release-packages.ts'), 'utf8');
   for (const pattern of [/--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i, /18 tools/i]) {
@@ -369,7 +385,15 @@ test('test discovery recursively includes all eight nested v2 suites and example
     assert.ok(ciSelected.includes(suite), `CI discovery selects ${suite}`);
   }
   const scriptSuites = globSync('scripts/*.test.ts').sort();
-  assert.deepEqual(scriptSuites, ['scripts/generate-v2-library.test.ts'], 'actual retained script suites');
+  assert.deepEqual(
+    scriptSuites,
+    [
+      'scripts/generate-v2-library.test.ts',
+      'scripts/render-v2-showcase.test.ts',
+      'scripts/verify-v2-docs.test.ts',
+    ],
+    'actual retained script suites',
+  );
   for (const suite of scriptSuites) {
     assert.ok(ciSelected.includes(suite), `CI discovery selects ${suite}`);
   }
