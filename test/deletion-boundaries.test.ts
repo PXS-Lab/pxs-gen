@@ -63,6 +63,7 @@ const DOC_SURFACES = [
   'README.md',
   'README.zh-CN.md',
   'skills/pxs-character-gen/SKILL.md',
+  'skills/pxs-character-export/SKILL.md',
   '.agents/specs/README.md',
   '.agents/specs/architecture/skill-and-starter-pack.md',
   '.agents/specs/architecture/behavior-tree-and-simulator.md',
@@ -77,7 +78,7 @@ const DOC_SURFACES = [
 const REMOVED_DOC_PATTERN =
   /pro-vanguard|docs\/protocol-v1\.md|ember-knight|moss-ranger|astral-mage|lantern-warden|fixtures\/(?:templates|character-bank|behavior-tree)|packages\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|@pxs-gen\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|showcase-(?:tiers|ember|moss|astral|lantern|concept)|\b(?:upsert-part|patch-part-region|patch-part-anchor|patch-clip|import-png|set-tree|compose-motion|bake-character|audit-craft|render-preview|export-aseprite|import-aseprite)\b|\bpxs_(?:workspace_open|upsert_part|patch_part_region|patch_part_anchor|patch_clip|import_png|set_tree|compose_motion|bake_character|audit_craft|simulate|render_preview|export_aseprite|import_aseprite)\b|pxs-gen\/1\.0|\b18 (?:MCP )?tools\b|\b(?:behavior tree|BehaviorTree|BakedCharacterBank|validateBundle|freeze-report)\b/i;
 
-const SHIPPED_CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview'] as const;
+const SHIPPED_CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export'] as const;
 
 function walkFiles(path: string): string[] {
   if (!existsSync(path)) return [];
@@ -351,7 +352,7 @@ test('README, Skill and affected specs reference only retained templates, comman
     const match = REMOVED_DOC_PATTERN.exec(text);
     assert.equal(match, null, `${rel} retains removed template/fixture/protocol guidance "${match?.[0] ?? ''}"`);
   }
-  for (const rel of ['README.md', 'README.zh-CN.md', 'skills/pxs-character-gen/SKILL.md'] as const) {
+  for (const rel of ['README.md', 'README.zh-CN.md', 'skills/pxs-character-gen/SKILL.md', 'skills/pxs-character-export/SKILL.md'] as const) {
     const text = files.find((entry) => entry.rel === rel)?.text ?? '';
     assert.match(text, /starter-humanoid/, `${rel} documents the sole built-in template`);
     for (const command of SHIPPED_CLI_COMMANDS) {

@@ -1,7 +1,7 @@
 /**
  * Packs and installs all three publishable packages (pxs-gen + @pxs-gen/{cli,mcp})
  * into an isolated temporary consumer directory and verifies protocol provenance,
- * CLI v2 commands, static Viewer, MCP seven-tool stdio server, DOM-free core imports,
+ * CLI v2 commands, static Viewer, MCP eight-tool stdio server, DOM-free core imports,
  * companion bundle shape, and strict NodeNext types.
  */
 
@@ -37,8 +37,9 @@ const MCP_TOOLS = [
   'pxs_checkpoint',
   'pxs_undo',
   'pxs_preview',
+  'pxs_export',
 ] as const;
-const CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview'] as const;
+const CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export'] as const;
 const VIEWER_ASSETS = [
   'app.js',
   'compare.js',
@@ -503,7 +504,7 @@ async function main(): Promise<void> {
   }
 
   const mcpReadme = readFileSync(join(PACKAGES_OUT_ROOT, 'mcp', 'README.md'), 'utf8');
-  if (!/seven/i.test(mcpReadme)) fail('generated MCP readme must describe seven tools');
+  if (!/eight/i.test(mcpReadme)) fail('generated MCP readme must describe eight tools');
   for (const toolName of MCP_TOOLS) {
     if (!mcpReadme.includes(toolName)) fail(`generated MCP readme missing ${toolName}`);
   }
@@ -716,9 +717,21 @@ async function main(): Promise<void> {
     if (undone.revision !== 3 || undone.result?.restored?.id !== 'checkpoint-2') {
       fail(`installed CLI undo failed: ${JSON.stringify(undone)}`);
     }
+    const cliExport = JSON.parse(
+      run(cliBin, ['export', heroDir, '--out', join(workDir, 'cli-export'), '--formats', 'png,manifest,zip'], consumerDir),
+    ) as { schema?: string; files?: Array<{ path?: string; sha256?: string }> };
+    if (cliExport.schema !== 'pxs-gen/export-manifest/1' || !Array.isArray(cliExport.files) || cliExport.files.length === 0) {
+      fail(`installed CLI export manifest invalid: ${JSON.stringify(cliExport)}`);
+    }
+    const cliExportRepeat = JSON.parse(
+      run(cliBin, ['export', heroDir, '--out', join(workDir, 'cli-export-repeat'), '--formats', 'png,manifest,zip'], consumerDir),
+    ) as { files?: Array<{ path?: string; sha256?: string }> };
+    if (JSON.stringify(cliExportRepeat.files) !== JSON.stringify(cliExport.files)) {
+      fail('installed CLI export repeat run produced different files[].sha256');
+    }
     await verifyStaticViewer(cliBin, consumerDir, previewArgs);
 
-    // 2. MCP binary stdio JSON-RPC smoke with exactly seven v2 tools.
+    // 2. MCP binary stdio JSON-RPC smoke with exactly eight v2 tools.
     const mcpBin = join(consumerNodeModules, '.bin', 'pxs-gen-mcp');
     const mcpRequests = [
       { jsonrpc: '2.0', id: 1, method: 'initialize' },
@@ -728,6 +741,15 @@ async function main(): Promise<void> {
         id: 3,
         method: 'tools/call',
         params: { name: 'pxs_validate', arguments: { workspace: heroDir } },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: {
+          name: 'pxs_export',
+          arguments: { workspace: heroDir, out: join(workDir, 'mcp-export'), formats: 'png,manifest' },
+        },
       },
     ]
       .map((request) => JSON.stringify(request))
@@ -751,7 +773,7 @@ async function main(): Promise<void> {
       ? toolsResp.tools.map((tool) => tool.name)
       : [];
     if (JSON.stringify(toolNames) !== JSON.stringify(MCP_TOOLS)) {
-      fail(`installed MCP tools/list expected seven v2 tools, got ${JSON.stringify(toolNames)}`);
+      fail(`installed MCP tools/list expected eight v2 tools, got ${JSON.stringify(toolNames)}`);
     }
     const validateToolResp = mcpResponses.find((response) => response.id === 3)?.result as
       | { content?: Array<{ text?: string }> }
@@ -759,6 +781,16 @@ async function main(): Promise<void> {
     const validateToolPayload = JSON.parse(validateToolResp?.content?.[0]?.text ?? '{}') as { ok?: boolean };
     if (validateToolPayload.ok !== true) {
       fail(`installed MCP pxs_validate failed: ${JSON.stringify(validateToolPayload)}`);
+    }
+    const exportToolResp = mcpResponses.find((response) => response.id === 4)?.result as
+      | { isError?: boolean; content?: Array<{ text?: string }> }
+      | undefined;
+    if (!exportToolResp || exportToolResp.isError === true) {
+      fail(`installed MCP pxs_export failed: ${JSON.stringify(exportToolResp)}`);
+    }
+    const exportToolPayload = JSON.parse(exportToolResp.content?.[0]?.text ?? '{}') as { schema?: string };
+    if (exportToolPayload.schema !== 'pxs-gen/export-manifest/1') {
+      fail(`installed MCP pxs_export manifest invalid: ${JSON.stringify(exportToolPayload)}`);
     }
 
     // 3. SSR-safe Node import probe inside the consumer: four subpaths, zero DOM globals.

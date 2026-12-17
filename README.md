@@ -26,7 +26,7 @@
 - **Protocol (`pxs-gen/2.0`)** — fixed 64×64 canvas, `groundY = 50`, delta-only bundles, 3-tone or 6-tone color ramps, semantic material symbols and part flags, per-layer action frames, closed body/equipment/VFX slots, 9 layer groups, 14 pose variants, 14 generic VFX ids, typed `pxs-action-ext/2.0` action extensions and the locked 28-action `2.0.0` library.
 - **Compiler (`pxs-gen/pixel`)** — `compileV2Character` / `compileV2Bundle` resolve per-layer transforms through the deterministic 10-pass compositor and produce RGBA frames without per-frame pose fields, plus structural diagnostics (`EDGE_OVERFLOW`, `ANCHOR_DRIFT`, `LAYER_CLIPPING`, `DETACHED_LIMB`, `POSE_MISSING`, `EMPTY_FRAME`; `POSE_MISSING` is explicit-only).
 - **Runtime & renderer** — `createV2Playback` drives deterministic playback; `drawFrame`, `drawFrameComposite`, `CharacterController` and `<pxs-character>` render to Canvas 2D in browsers, React and Vue.
-- **Authoring tools** — the `pxs-gen` CLI (exactly 8 commands), the `@pxs-gen/mcp` stdio server (exactly 7 tools) and a static local Viewer studio with showcase switching, drag-and-drop loading, zoom/facing controls, a grouped 28-action deck, whitebox comparison, guides, slot try-on and a machine diagnostics channel.
+- **Authoring tools** — the `pxs-gen` CLI (exactly 9 commands), the `@pxs-gen/mcp` stdio server (exactly 8 tools) and a static local Viewer studio with showcase switching, drag-and-drop loading, zoom/facing controls, a grouped 28-action deck, whitebox comparison, guides, slot try-on and a machine diagnostics channel.
 - **Verified characters** — Starter (`starter-humanoid`) plus Knight, Mage, Rogue, Engineer and Archer are original MIT-licensed delta bundles, all verified with `node scripts/qa-fidelity.ts --bundle <dir> --strict`: 28 actions and 110 frames each, 0 errors, 0 `POSE_MISSING`, 0 overflow, and at least 2 unique frame hashes per preset action.
 
 ## Showcase
@@ -128,6 +128,12 @@ npx -y @pxs-gen/cli simulate --bundle ./my-hero-dist/character.json --ticks 120 
 
 # 7. Start the static loopback Viewer
 npx -y @pxs-gen/cli preview --port 4173
+
+# 8. Export deterministic sprite sheets, GIFs and JSON (ZIP is optional)
+npx -y @pxs-gen/cli export ./my-hero --out ./dist/my-hero-export
+
+# Include the Viewer-ready ZIP explicitly with --formats zip,manifest
+npx -y @pxs-gen/cli export ./my-hero --out ./dist/my-hero-zip --formats zip,manifest
 ```
 
 Inside a repository checkout, substitute `node packages/cli/src/bin.ts` for `npx -y @pxs-gen/cli`. `humanoid-64` is the only built-in template for `init --template`; it produces the `starter-humanoid` bundle with original starter rasters.
@@ -136,28 +142,31 @@ Inside a repository checkout, substitute `node packages/cli/src/bin.ts` for `npx
 
 ## AI Agent Skill & MCP Server
 
-### Install the Agent Skill
+### Skills
 
-Install `pxs-character-gen` with the [skills.sh](https://skills.sh/docs) CLI so a coding agent can author, validate, render, build, simulate and preview `pxs-gen/2.0` characters:
+Two Agent Skills ship for `pxs-gen/2.0`; install them with the [skills.sh](https://skills.sh/docs) CLI:
+
+- `pxs-character-gen` — author, validate, render, build, simulate and preview `pxs-gen/2.0` characters: [skills/pxs-character-gen/SKILL.md](./skills/pxs-character-gen/SKILL.md).
+- `pxs-character-export` — export workspaces or bundles to sprite sheets, GIFs, frame sequences, Aseprite/TexturePacker JSON, Godot SpriteFrames, manifests and Viewer-ready ZIP archives: [skills/pxs-character-export/SKILL.md](./skills/pxs-character-export/SKILL.md).
 
 ```bash
 npx skills add PXS-Lab/pxs-gen --skill pxs-character-gen
+npx skills add PXS-Lab/pxs-gen --skill pxs-character-export
 
 # Global install for the current user
 npx skills add -g PXS-Lab/pxs-gen --skill pxs-character-gen
+npx skills add -g PXS-Lab/pxs-gen --skill pxs-character-export
 
 # Target a specific agent environment (for example claude-code)
-npx skills add PXS-Lab/pxs-gen --skill pxs-character-gen -a claude-code
+npx skills add PXS-Lab/pxs-gen --skill pxs-character-export -a claude-code
 
 # Update installed skills
 npx skills update
 ```
 
-Read the full workflow in [skills/pxs-character-gen/SKILL.md](./skills/pxs-character-gen/SKILL.md).
-
 ### Configure the MCP Server
 
-`@pxs-gen/mcp` exposes exactly 7 structured character tools over `stdio`:
+`@pxs-gen/mcp` exposes exactly 8 structured character tools over `stdio`:
 
 ```json
 {
@@ -181,6 +190,7 @@ If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-
 | `pxs_checkpoint` | `workspace`, `message` | Snapshot `character.json` as a named checkpoint. |
 | `pxs_undo` | `workspace`, optional `checkpointId` | Restore the latest or named checkpoint as a new revision. |
 | `pxs_preview` | `workspace`, optional `action`, optional `frame` | Read-only frame PNG (base64) + manifest; writes no files. A standalone directory containing only `character.json` previews at revision 1 and does not create `.pxs-gen`; when `.pxs-gen` exists it reads revision metadata and checks the pending commit journal, returning `RECOVERY_REQUIRED` without recovering if a journal is pending. |
+| `pxs_export` | `workspace`, `out`, optional `formats`, `actions`, `scale` (1\|2\|4), `padding` (0..16), `facing` (e\|w), `hideEquipment`, `background` (`transparent` or `#rrggbb`), `extensions` | Write deterministic export outputs to `out` and return the `pxs-gen/export-manifest/1` manifest. |
 
 ---
 
@@ -196,6 +206,7 @@ If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-
 6. `checkpoint` snapshots tracked `character.json` under a new id `checkpoint-<newRevision>` matching the bumped revision (after init, the first explicit checkpoint is `checkpoint-2`/revision 2; existing checkpoints are never overwritten); CLI `undo` restores only the latest checkpoint as a new revision (restore a named checkpoint with MCP `pxs_undo { workspace, checkpointId }` or `@pxs-gen/workspace` `CharacterWorkspace.undo(id)`).
 7. `simulate` runs deterministic playback (`--bundle` or `--workspace`, `--ticks`, optional `--action`, `--dt`, `--speed`, `--facing`, `--hide-equipment`, `--seed`, `--strict`).
 8. `preview` serves the static Viewer on loopback.
+9. `export ./my-hero --out ./dist/my-hero-export` writes PNG strips/grids, animated GIFs, frame sequences, Aseprite/TexturePacker JSON, Godot `SpriteFrames` and a `pxs-gen/export-manifest/1` manifest; ZIP is optional and is written only when `zip` is included (for example `--formats zip,manifest`).
 
 ### The Static Viewer
 
@@ -212,6 +223,30 @@ Workflow:
    - **Playback** — Play/Pause, Step, Restart and speeds `0.25x`, `0.5x`, `1x`, `2x`.
    - **Slot try-on** — toggles for 5 body slots, 8 equipment slots and VFX (14 toggles total) plus a `Whitebox` toggle for `hideEquipment`; slots absent from the loaded bundle are disabled with `title="Not present on this character"`.
    - **Machine diagnostics** — no table walls or QA panel in the human UI. The Viewer publishes a deep-frozen `pxs-gen/viewer-diagnostics/1` report to `window.__PXS_VIEWER_DIAGNOSTICS__` and an identical canonical JSON string in the hidden `<script id="pxs-viewer-diagnostics" type="application/json">` element after each load, extension attach and slot toggle. Use `node scripts/qa-fidelity.ts --bundle <dir> --strict` for deterministic fidelity gates and `node scripts/qa-viewer.ts --dist packages/viewer/dist --out <dir>` for the headless Viewer proof.
+
+---
+
+## Export
+
+`pxs-gen export <dir|bundle.json> --out <dir>` (or MCP `pxs_export`) writes deterministic outputs for the selected actions. A positional ending in `.json` reads a bundle file read-only; any other positional opens a workspace. Defaults emit `png,gif,frames,aseprite,texturepacker,godot,manifest` with scale 1, padding 0, facing `e`, transparent background and no extensions; `--out` must be absent or empty. ZIP is optional and not in the defaults: request it with `--formats zip,manifest` or include `zip` in the format list.
+
+```bash
+pxs-gen export ./my-hero --out ./dist/my-hero-export
+pxs-gen export ./my-hero --out ./dist/my-hero-zip --formats zip,manifest
+```
+
+| Format | Output | Notes |
+| :--- | :--- | :--- |
+| `png` | `<bundleId>-<action>.png` or `<bundleId>.png` | One action is a strip; two or more actions form a grid with `padding` pixels between cells. |
+| `gif` | `<bundleId>-<action>.gif` | Animated GIF per action using each frame's `durationMs` and loop flag. |
+| `frames` | `<action>/000.png`, `001.png`, ... | Per-frame PNG sequence zero-padded to 3 digits. |
+| `aseprite` | `<bundleId>.aseprite.json` | Aseprite JSON hash with `frames` and `meta.frameTags`. |
+| `texturepacker` | `<bundleId>.texturepacker.json` | TexturePacker/Phaser JSON with `animations`. |
+| `godot` | `<bundleId>.godot.tres` | Godot 4 `SpriteFrames` resource with `AtlasTexture` sub-resources. |
+| `manifest` | `<bundleId>.export.json` | Canonical `pxs-gen/export-manifest/1` manifest listing `files[].sha256`. |
+| `zip` | `<bundleId>.zip` | Optional, not in the default formats: Viewer-ready ZIP with `character.json`, extension JSON and optional `export/manifest.json`. |
+
+Export determinism: identical inputs and options produce byte-identical files. Repeat the export into two empty directories and compare `files[].sha256` from both manifests. Metadata formats `aseprite`, `texturepacker` and `godot` reference the sheet PNG, so requesting any of them without `png` automatically includes the PNG spritesheet (listed in `files`, with a non-null manifest `sheet`); `manifest`, `gif`, `frames` and `zip` can still be requested without `png`. For the Viewer drop check, export a ZIP with `--formats zip,manifest` (or include `zip` in the format list) and drop `<bundleId>.zip`, or drop a source workspace directory containing `character.json`, onto the Viewer stage; a PNG-only export directory is not a character input. Read `window.__PXS_VIEWER_DIAGNOSTICS__` (`pxs-gen/viewer-diagnostics/1`) for `bundleId`, `contentHash` and zero error counts.
 
 ---
 
@@ -242,11 +277,11 @@ flowchart LR
   Pixel --> Render["pxs-gen/render-canvas2d\n(drawFrame · CharacterController)"]
   Runtime --> Render
   Workspace["@pxs-gen/workspace\n(checkpoints · render · build)"] --> Pixel
-  CLI["@pxs-gen/cli (8 commands)"] --> Workspace
+  CLI["@pxs-gen/cli (9 commands)"] --> Workspace
   CLI --> Viewer["@pxs-gen/viewer\n(static Viewer)"]
   Viewer --> Protocol
   Viewer --> Render
-  MCP["@pxs-gen/mcp (7 tools)"] --> Workspace
+  MCP["@pxs-gen/mcp (8 tools)"] --> Workspace
 ```
 
 ### Core Package Exports (`pxs-gen`)
@@ -260,7 +295,7 @@ flowchart LR
 
 ### CLI Reference
 
-The CLI exposes exactly 8 commands. After `npm install -g @pxs-gen/cli` (or `npx -y @pxs-gen/cli`), the canonical invocation examples are:
+The CLI exposes exactly 9 commands. After `npm install -g @pxs-gen/cli` (or `npx -y @pxs-gen/cli`), the canonical invocation examples are:
 
 ```bash
 pxs-gen init ./my-hero --template humanoid-64
@@ -271,6 +306,7 @@ pxs-gen build ./my-hero --out ./dist/my-hero
 pxs-gen checkpoint ./my-hero --message before-edit
 pxs-gen undo ./my-hero
 pxs-gen preview --port 4173
+pxs-gen export ./my-hero --out ./dist/my-hero-export
 ```
 
 | Command | Usage | Behavior |
@@ -283,6 +319,7 @@ pxs-gen preview --port 4173
 | `undo` | `pxs-gen undo <dir>` | Restore only the latest checkpoint as a new revision; the CLI has no checkpoint-id selector (use MCP `pxs_undo` or `CharacterWorkspace.undo(id)` for a named checkpoint). |
 | `simulate` | `pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]` or `pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25\|0.5\|1\|2] [--facing e\|w] [--hide-equipment] [--strict]` | Print deterministic playback samples and transition events. |
 | `preview` | `pxs-gen preview [--port <n>] [--dist <dir>]` | Serve the static Viewer on loopback (no positional workspace argument). |
+| `export` | `pxs-gen export <dir\|bundle.json> --out <dir> [--formats <list>] [--actions <list>] [--padding 0..16] [--facing e\|w] [--hide-equipment] [--bg transparent\|#rrggbb] [--extension <list>]` | Write deterministic PNG/GIF/frame/Aseprite/TexturePacker/Godot/manifest/ZIP exports into an empty or absent `--out` directory and print the `pxs-gen/export-manifest/1` manifest; scale is `1`, `2` or `4`. |
 
 ### Package Ecosystem
 
@@ -291,12 +328,12 @@ Three lockstep-versioned packages are published from this repository:
 | Package | Audience | Role |
 | :--- | :--- | :--- |
 | `pxs-gen` | App and game developers | Zero-dependency ESM core exporting `protocol`, `pixel`, `runtime` and `render-canvas2d`. |
-| `@pxs-gen/cli` | Creators, agents, CI | `pxs-gen` CLI (8 commands), `humanoid-64` template staging `starter-humanoid`, and static Viewer server + assets. |
-| `@pxs-gen/mcp` | AI coding agents | `pxs-gen-mcp` stdio server exposing 7 character tools. |
+| `@pxs-gen/cli` | Creators, agents, CI | `pxs-gen` CLI (9 commands), `humanoid-64` template staging `starter-humanoid`, and static Viewer server + assets. |
+| `@pxs-gen/mcp` | AI coding agents | `pxs-gen-mcp` stdio server exposing 8 character tools. |
 
 Six private internal workspace modules compile into those distributions: `@pxs-gen/protocol`, `@pxs-gen/pixel`, `@pxs-gen/runtime`, `@pxs-gen/render-canvas2d` into `pxs-gen`; `@pxs-gen/workspace` and `@pxs-gen/viewer` into `@pxs-gen/cli`; `@pxs-gen/workspace` into `@pxs-gen/mcp`.
 
-Further reading: [Protocol v2 contract](./docs/protocol-v2.md) · [Releasing & npm OIDC guide](./docs/releasing.md) · [Agent Skill](./skills/pxs-character-gen/SKILL.md)
+Further reading: [Protocol v2 contract](./docs/protocol-v2.md) · [Releasing & npm OIDC guide](./docs/releasing.md) · [Authoring Skill](./skills/pxs-character-gen/SKILL.md) · [Export Skill](./skills/pxs-character-export/SKILL.md)
 
 ---
 

@@ -33,6 +33,41 @@ import { CANONICAL_CLI_EXAMPLES } from '../scripts/verify-v2-docs.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
+const STALE_CLI_PATTERNS = [
+  /\binit\b[^\n]*--template\s+starter-humanoid\b/,
+  /\b(?:validate|render|build|checkpoint|undo)[^\n]*--workspace\b/,
+  /\bcheckpoint\b[^\n]*--name\b/,
+  /\bundo\b[^\n]*--id\b/,
+  /^(?![^\n]*\bpxs-gen export\b)[^\n]*--(?:mode|manifest|expected-revision|scale|part)\b/m,
+  /\bpxs-gen export\b[^\n]*--(?:mode|manifest|expected-revision|part)\b/,
+] as const;
+
+function assertStaleCliGuardSamples(): void {
+  for (const pattern of STALE_CLI_PATTERNS) {
+    assert.doesNotMatch(
+      'pxs-gen export ./my-hero --out ./dist/my-hero-export --scale 2',
+      pattern,
+      `export --scale stays allowed: ${pattern}`,
+    );
+  }
+  for (const sample of [
+    'pxs-gen render ./my-hero --scale 2',
+    'pxs-gen export ./my-hero --out ./dist/my-hero-export --mode inspect',
+    'pxs-gen export ./my-hero --out ./dist/my-hero-export --manifest ./m.json',
+  ]) {
+    assert.ok(
+      STALE_CLI_PATTERNS.some((pattern) => pattern.test(sample)),
+      `stale sample rejected: ${sample}`,
+    );
+  }
+}
+
+function assertNoStaleCliSyntax(text: string, label: string): void {
+  for (const pattern of STALE_CLI_PATTERNS) {
+    assert.doesNotMatch(text, pattern, `${label} retains stale CLI syntax ${pattern}`);
+  }
+}
+
 function isolatedReleaseRepo(t: TestContext): string {
   const root = mkdtempSync(join(tmpdir(), 'pxs-gen-release-repo-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -313,7 +348,7 @@ test('release workflows, verification scripts and release metadata match the thr
   for (const api of ['validateV2Bundle', 'compileV2Character', 'createV2Playback', 'drawFrame']) {
     assert.ok(verifyRelease.includes(api), `verify-release-packages probes ${api}`);
   }
-  for (const tool of ['pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview']) {
+  for (const tool of ['pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview', 'pxs_export']) {
     assert.ok(verifyRelease.includes(tool), `verify-release-packages expects ${tool}`);
   }
   assert.match(verifyRelease, /v2-assets/);
@@ -365,16 +400,10 @@ test('release workflows, verification scripts and release metadata match the thr
     assert.doesNotMatch(buildRelease, pattern, `release bundle builder retains stale CLI claim ${pattern}`);
   }
   assert.doesNotMatch(buildRelease, /pxs-gen preview[^\n]*--dist/);
-  for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview']) {
+  for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export']) {
     assert.ok(buildRelease.includes(`pxs-gen ${command}`), `release bundle readme documents pxs-gen ${command}`);
   }
-  const staleCliPatterns = [
-    /init[^\n]*--template\s+starter-humanoid/,
-    /(?:validate|render|build|checkpoint|undo)[^\n]*--workspace/,
-    /\bcheckpoint\b[^\n]*--name\b/,
-    /\bundo\b[^\n]*--id\b/,
-    /--(?:mode|manifest|expected-revision|scale|part)\b/,
-  ];
+  assertStaleCliGuardSamples();
   const cliDocSurfaces: Array<[string, string]> = [
     ['scripts/build-release-packages.ts', buildRelease],
     ['README.md', readFileSync(join(REPO_ROOT, 'README.md'), 'utf8')],
@@ -385,9 +414,7 @@ test('release workflows, verification scripts and release metadata match the thr
     for (const example of CANONICAL_CLI_EXAMPLES) {
       assert.ok(text.includes(example), `${name} includes canonical CLI example: ${example}`);
     }
-    for (const pattern of staleCliPatterns) {
-      assert.doesNotMatch(text, pattern, `${name} retains stale CLI syntax ${pattern}`);
-    }
+    assertNoStaleCliSyntax(text, name);
   }
 });
 
@@ -480,7 +507,7 @@ test('test discovery recursively includes all eight nested v2 suites and example
   }
 });
 
-test('generated companion readmes describe only shipped v2 commands and seven MCP tools', () => {
+test('generated companion readmes describe only shipped v2 commands and eight MCP tools', () => {
   const cliReadmePath = join(REPO_ROOT, 'dist-packages/cli/README.md');
   const mcpReadmePath = join(REPO_ROOT, 'dist-packages/mcp/README.md');
   assert.equal(existsSync(cliReadmePath), true, 'run npm run build:packages before running release tests');
@@ -489,7 +516,7 @@ test('generated companion readmes describe only shipped v2 commands and seven MC
   for (const pattern of [/--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i]) {
     assert.doesNotMatch(cliReadme, pattern, `generated CLI readme retains stale claim ${pattern}`);
   }
-  for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview']) {
+  for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export']) {
     assert.ok(cliReadme.includes(`pxs-gen ${command}`), `generated CLI readme documents pxs-gen ${command}`);
   }
   const generatedCliExamples = cliReadme
@@ -501,16 +528,9 @@ test('generated companion readmes describe only shipped v2 commands and seven MC
   for (const example of CANONICAL_CLI_EXAMPLES) {
     assert.ok(rootReadme.includes(example), `root README matches generated CLI example: ${example}`);
   }
-  for (const pattern of [
-    /init[^\n]*--template\s+starter-humanoid/,
-    /(?:validate|render|build|checkpoint|undo)[^\n]*--workspace/,
-    /\bcheckpoint\b[^\n]*--name\b/,
-    /\bundo\b[^\n]*--id\b/,
-    /--(?:mode|manifest|expected-revision|scale|part)\b/,
-  ]) {
-    assert.doesNotMatch(cliReadme, pattern, `generated CLI readme retains stale CLI syntax ${pattern}`);
-    assert.doesNotMatch(rootReadme, pattern, `root README retains stale CLI syntax ${pattern}`);
-  }
+  assertStaleCliGuardSamples();
+  assertNoStaleCliSyntax(cliReadme, 'generated CLI readme');
+  assertNoStaleCliSyntax(rootReadme, 'root README');
   const previewLine = cliReadme.split('\n').map((line) => line.trim()).find((line) => line.startsWith('pxs-gen preview'));
   assert.ok(previewLine, 'generated CLI readme documents preview');
   const previewTokens = previewLine.split(/\s+/);
@@ -525,8 +545,8 @@ test('generated companion readmes describe only shipped v2 commands and seven MC
   assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/index.html')), true);
   assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/vendor/runtime/src/index.js')), true);
   const mcpReadme = readFileSync(mcpReadmePath, 'utf8');
-  assert.match(mcpReadme, /seven/i);
-  for (const tool of ['pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview']) {
+  assert.match(mcpReadme, /eight/i);
+  for (const tool of ['pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview', 'pxs_export']) {
     assert.ok(mcpReadme.includes(tool), `generated MCP readme documents ${tool}`);
   }
 });

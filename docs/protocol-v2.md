@@ -1,6 +1,6 @@
 # pxs-gen/2.0 Protocol and Public Contract
 
-This guide documents the shipped `pxs-gen/2.0` public contract: fixed 64×64 pixel characters on the immutable `humanoid-64` base, the locked `2.0.0` action library (`humanoid-64-actions@2.0.0`), 3-tone and 6-tone color ramps, semantic material symbols and part flags, per-layer action frames, the deterministic 10-pass compositor, typed action extensions, deterministic playback and rendering, the eight-command CLI, the seven-tool MCP server, the static browser Viewer studio with machine diagnostics, and the fidelity QA scripts.
+This guide documents the shipped `pxs-gen/2.0` public contract: fixed 64×64 pixel characters on the immutable `humanoid-64` base, the locked `2.0.0` action library (`humanoid-64-actions@2.0.0`), 3-tone and 6-tone color ramps, semantic material symbols and part flags, per-layer action frames, the deterministic 10-pass compositor, typed action extensions, deterministic playback and rendering, the nine-command CLI, the eight-tool MCP server, the static browser Viewer studio with machine diagnostics, and the fidelity QA scripts.
 
 The 2.0 contract is Pixel-only and fixed-size. Character bundles contain inline raster data and palette references; they never define rig geometry, sockets, anchors, default actions or clip arrays.
 
@@ -379,7 +379,7 @@ The four core packages are DOM-free at import time and have zero third-party run
 
 ---
 
-## 10. CLI Contract (8 Commands)
+## 10. CLI Contract (9 Commands)
 
 Run `pxs-gen <command>` (or `node packages/cli/src/bin.ts <command>` in a checkout):
 
@@ -393,6 +393,7 @@ pxs-gen undo <dir>
 pxs-gen preview [--port <n>] [--dist <dir>]
 pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]
 pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25|0.5|1|2] [--facing e|w] [--hide-equipment] [--strict]
+pxs-gen export <dir|bundle.json> --out <dir> [--formats <list>] [--actions <list>] [--padding 0..16] [--facing e|w] [--hide-equipment] [--bg transparent|#rrggbb] [--extension <list>]
 ```
 
 - `init`: creates a workspace in an empty/new directory from the single built-in template `humanoid-64` (bundle id `starter-humanoid`) with initial `checkpoint-1` named `init` at revision 1. Unknown templates return `TEMPLATE_UNKNOWN`; non-empty directories return `INIT_DIR_NOT_EMPTY`.
@@ -403,6 +404,7 @@ pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--sp
 - `undo`: restores only the latest checkpoint as a new revision without modifying checkpoint metadata, and prints the mutation result. The CLI `undo <dir>` command accepts no checkpoint id; to restore a named checkpoint use MCP `pxs_undo { workspace, checkpointId }` or `CharacterWorkspace.undo(id)` through `@pxs-gen/workspace`.
 - `simulate`: requires exactly one of `--bundle <file>` or `--workspace <dir>` and positive `--ticks`; prints `{ characterId, contentHash, actionId, ticks, dtMs, speed, facing, samples, transitions }`. `--dt` defaults to 16 ms, `--speed` to `1`, `--facing` to `e`, `--action` to `idle`. `--seed` accepts a finite number; playback is deterministic and consumes no randomness. `--strict` validates with compiler diagnostics before simulating.
 - `preview`: serves the static Viewer page on loopback (`http://127.0.0.1:<port>/`, default port 4173) and shuts down cleanly on SIGINT/SIGTERM. `--dist` overrides the built vendor directory.
+- `export`: writes deterministic PNG spritesheets, GIFs, frame sequences, Aseprite/TexturePacker JSON, a Godot `SpriteFrames` scene and a `pxs-gen/export-manifest/1` manifest based on the selected formats, plus a Viewer-ready ZIP when `zip` is included (optional, not in the defaults); scale accepts `1`, `2` or `4`, padding `0..16`, facing `e|w`, background `transparent` or `#rrggbb`. Stdout is `canonicalStringify(manifest)` plus newline; the output directory must be empty or absent.
 
 Canonical example invocations after `npm install -g @pxs-gen/cli` (or `npx -y @pxs-gen/cli`):
 
@@ -415,15 +417,16 @@ pxs-gen build ./my-hero --out ./dist/my-hero
 pxs-gen checkpoint ./my-hero --message before-edit
 pxs-gen undo ./my-hero
 pxs-gen preview --port 4173
+pxs-gen export ./my-hero --out ./dist/my-hero-export
 ```
 
 Exit codes: `0` success; `1` usage error; `2` malformed input/workspace; `3` validation failure; `4` other workspace errors. Unknown commands or flags return a usage error.
 
 ---
 
-## 11. MCP Contract (7 Tools)
+## 11. MCP Contract (8 Tools)
 
-`@pxs-gen/mcp` exposes exactly seven tools over stdio JSON-RPC. Every tool requires an absolute `workspace` path and rejects unknown fields.
+`@pxs-gen/mcp` exposes exactly eight tools over stdio JSON-RPC. Every tool requires an absolute `workspace` path and rejects unknown fields.
 
 | Tool | Arguments | Behavior |
 | :--- | :--- | :--- |
@@ -434,8 +437,73 @@ Exit codes: `0` success; `1` usage error; `2` malformed input/workspace; `3` val
 | `pxs_checkpoint` | `workspace`, `message` | Snapshot `character.json`; returns checkpoint metadata. |
 | `pxs_undo` | `workspace`, optional `checkpointId` | Restore latest or named checkpoint as a new revision. |
 | `pxs_preview` | `workspace`, optional `action` (default `idle`), optional `frame` (default `0`) | Read-only frame preview; writes no files. A standalone directory containing only `character.json` previews at revision 1 and does not create `.pxs-gen`; otherwise it reads revision metadata, checks the pending commit journal, and returns `{ width, height, manifest, pngBase64 }`; a pending commit journal returns `RECOVERY_REQUIRED` without recovering. |
+| `pxs_export` | `workspace`, `out`, optional `formats`, `actions`, `scale` (`1|2|4`), `padding` (`0..16`), `facing` (`e|w`), `hideEquipment`, `background` (`transparent|#rrggbb`), `extensions` (comma-separated absolute paths) | Write the selected deterministic export outputs to `out` and return the `pxs-gen/export-manifest/1` manifest. |
 
 `pxs_preview` is strictly read-only: it writes no files and operates on a directory containing `character.json` (with or without existing `.pxs-gen` state). For a standalone directory containing only `character.json`, it uses revision 1 and does not create `.pxs-gen`; when `.pxs-gen/revision.json` exists, it reads revision metadata (and reports that revision) and checks the pending commit journal. If a pending commit journal exists it fails with `RECOVERY_REQUIRED` and leaves the journal untouched without recovering; open the workspace with a mutating CLI/MCP workspace command (for example `pxs-gen validate` or `pxs_validate`) to recover. `pxs_preview` does not start a web server; the static browser Viewer is launched only with `pxs-gen preview`.
+
+---
+
+## Export formats
+
+`pxs-gen export` (CLI) and `pxs_export` (MCP) write deterministic outputs under `<out>/` for the selected actions. A positional ending in `.json` is read as a bundle file without touching `.pxs-gen`; any other positional is opened as a workspace. Extension actions merge after presets in sorted id order, and every file is produced through one pure pipeline. ZIP is optional and is only written when `zip` is included (for example `--formats zip,manifest`); MCP `extensions` entries must be absolute file paths. Metadata formats (`aseprite`, `texturepacker`, `godot`) reference the sheet image, so requesting any of them without `png` automatically includes the PNG spritesheet; `manifest`, `gif`, `frames` and `zip` may still be requested without `png`.
+
+1. **PNG spritesheet** (`png`): one action produces a strip `<bundleId>-<action>.png` (`1 x frames`); two or more actions produce a grid `<bundleId>.png` (rows = actions in export order, columns = frame index, ragged cells empty background). Cells are `64 * scale` pixels separated by `padding` pixels, and `encodePng` writes RGBA8.
+2. **Animated GIF** (`gif`): one `<bundleId>-<action>.gif` per action, `(64*scale) x (64*scale)`, frames scaled by nearest-neighbor integer replication, `delayMs = frame.durationMs`, `loop` is `infinite` when the action loops, otherwise `once`; `transparent` when the background is `transparent` (index `0` reserved, graphic control packed byte `0x09` = transparent + disposal `2` so old-position pixels clear), with literal background pixels otherwise.
+3. **Per-frame PNG sequence** (`frames`): `<out>/<action>/<index>.png` with `index` zero-padded to 3 digits (`000`, `001`, ...), each `(64*scale)` square with the same background rule.
+4. **Aseprite JSON** (`aseprite`): `<bundleId>.aseprite.json`, hash format:
+
+```json
+{ "frames": { "<action>/<index>.png": { "frame": { "x": 0, "y": 0, "w": 64, "h": 64 },
+    "rotated": false, "trimmed": false, "spriteSourceSize": { "x": 0, "y": 0, "w": 64, "h": 64 },
+    "sourceSize": { "w": 64, "h": 64 }, "duration": 140 } },
+  "meta": { "image": "<sheet file name>", "format": "RGBA8888", "size": { "w": 256, "h": 64 },
+    "scale": "1", "frameTags": [ { "name": "<action>", "from": 0, "to": 3, "direction": "forward", "repeat": "infinite" } ] } }
+```
+
+   Frame keys follow the per-frame file paths; `frame` rectangles are pixel rectangles in the sheet image in sheet coordinates (scaled); `from`/`to` are zero-based indices into the actual written `frames` list in export order (cumulative frame count, so ragged empty grid cells never consume an index); `repeat` is `infinite` when the action loops, otherwise `1`. Frames are listed in export order.
+
+5. **TexturePacker/Phaser JSON** (`texturepacker`): `<bundleId>.texturepacker.json` = the Aseprite document plus `"animations": { "<action>": ["<action>/000.png", ...] }` and without `frameTags`; `meta.image`, `meta.size`, `meta.scale` identical.
+6. **`pxs-gen/export-manifest/1`** (`manifest`): `<bundleId>.export.json`, written with `canonicalStringify`:
+
+```json
+{ "schema": "pxs-gen/export-manifest/1", "bundleId": "knight", "contentHash": "<compile contentHash>",
+  "base": "humanoid-64", "actionLib": "2.0.0", "canvas": 64, "groundY": 50,
+  "options": { "facing": "e", "hideEquipment": false, "scale": 1, "padding": 0, "background": "transparent",
+    "actions": ["idle"], "extensions": [] },
+  "sheet": { "file": "knight-idle.png", "layout": "strip", "width": 256, "height": 64 },
+  "actions": [ { "id": "idle", "source": "preset", "loop": true,
+    "frames": [ { "index": 0, "file": "idle/000.png", "durationMs": 300, "rect": { "x": 0, "y": 0, "w": 64, "h": 64 } } ] } ],
+  "files": [ { "path": "idle/000.png", "bytes": 123, "sha256": "<hex>" } ] }
+```
+
+   `options.actions` is the effective action id list (after filtering); `options.extensions` lists file-extension ids only; `files` covers every written file except the manifest itself and the ZIP, sorted by `path`; `sheet` is `null` when `png` is not exported (requesting `aseprite`, `texturepacker` or `godot` includes the PNG sheet automatically, so `sheet` is then non-null and the sheet appears in `files`); `source` is `preset` or `extension`.
+
+7. **Godot `SpriteFrames`** (`godot`): `<bundleId>.godot.tres`, UTF-8, LF newlines, `load_steps = 1 + frameCount + 1`:
+
+```text
+[gd_resource type="SpriteFrames" load_steps=6 format=3]
+
+[ext_resource type="Texture2D" path="res://knight.png" id="1_sheet"]
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_idle_0"]
+atlas = ExtResource("1_sheet")
+region = Rect2(0, 0, 64, 64)
+
+[resource]
+animations = [{
+"frames": [{
+"duration": 300.0,
+"texture": SubResource("AtlasTexture_idle_0")
+}],
+"loop": true,
+"name": &"idle",
+"speed": 1000.0
+}]
+```
+
+   One `sub_resource` per frame in export order (`AtlasTexture_<action>_<index>`), `region` = the sheet rectangle, `duration` = `durationMs` written with one decimal, `speed` fixed `1000.0` so a frame lasts exactly `durationMs` milliseconds, `loop` from the action. `format = 3` (Godot 4).
+
+8. **Viewer-ready ZIP** (`zip`): `<bundleId>.zip`, entries in this fixed order: `character.json` (the canonical source bundle, without file extensions), `extensions/<id>.json` for each file extension (canonical JSON, id-sorted), `export/manifest.json` (the manifest bytes, only when `manifest` is also exported). No directory entries. Writer: `packages/workspace/src/zip.ts` `encodeZip(entries: readonly { name: string; data: Uint8Array }[]): Uint8Array` — method `0` (stored), version needed `20`, general purpose flags `0`, DOS date/time `0x0021`/`0x0000` (1980-01-01 00:00:00), CRC-32 and sizes in both headers, no extra fields, no comments, ASCII names. The writer computes the full archive size including entry names, headers and EOCD before allocating or returning; archives exceeding `16 MiB` compressed or `64 MiB` expanded (the Viewer loader limits) throw `WorkspaceError('ZIP_TOO_LARGE', ...)` and no file is written. Viewer drop takes this ZIP or a source workspace directory containing `character.json` (a PNG-only export directory is not a character input).
 
 ---
 
