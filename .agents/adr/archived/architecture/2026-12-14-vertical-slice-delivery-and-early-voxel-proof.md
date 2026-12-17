@@ -2,6 +2,8 @@
 
 Status: implemented — Slices A and B are complete; later slices remain gated on this frozen schema
 Date: 2026-12-14
+Archived: 2026-12-17 — superseded by pixel-only fixed 64x64 humanoid convergence
+Superseded-by: .agents/adr/implemented/architecture/2026-12-17-pixel-only-fixed-64x64-humanoid-convergence.md
 
 ## Problem
 

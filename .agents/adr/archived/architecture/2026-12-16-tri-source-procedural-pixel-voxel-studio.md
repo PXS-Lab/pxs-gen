@@ -2,6 +2,8 @@
 
 Status: implemented — craft/import, multi-tier flagship templates, structural bakery, motion/VFX, aseprite bridge and skill/showcase shipped across iter-5 layers s1–s7
 Date: 2026-12-16
+Archived: 2026-12-17 — superseded by pixel-only fixed 64x64 humanoid convergence
+Superseded-by: .agents/adr/implemented/architecture/2026-12-17-pixel-only-fixed-64x64-humanoid-convergence.md
 
 ## Problem
 
