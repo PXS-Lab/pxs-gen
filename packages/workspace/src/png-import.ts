@@ -392,7 +392,7 @@ function shiftRaster(image: QuantizedImage, dx: number, dy: number): QuantizedIm
   return { mask, rgb };
 }
 
-function cropToRegion(mask: Uint8Array, region: SlotRegion): Crop {
+function cropToRegion(mask: Uint8Array, region: SlotRegion, anchor: readonly [number, number]): Crop {
   const kept = new Uint8Array(PIXELS);
   let overflow = 0;
   let x0 = CANVAS;
@@ -416,6 +416,10 @@ function cropToRegion(mask: Uint8Array, region: SlotRegion): Crop {
   if (x1 < 0) {
     return { kept, x0: 0, y0: 0, x1: 0, y1: 0, width: 0, height: 0, overflow, empty: true };
   }
+  if (anchor[0] < x0) x0 = anchor[0];
+  if (anchor[0] > x1) x1 = anchor[0];
+  if (anchor[1] < y0) y0 = anchor[1];
+  if (anchor[1] > y1) y1 = anchor[1];
   return { kept, x0, y0, x1, y1, width: x1 - x0 + 1, height: y1 - y0 + 1, overflow, empty: false };
 }
 
@@ -629,6 +633,10 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
     }
 
     const region = SLOT_REGIONS[equipmentSlot];
+    const slotAnchor = [
+      32 + SLOT_ANCHORS[equipmentSlot][0],
+      GROUND_Y + SLOT_ANCHORS[equipmentSlot][1],
+    ] as const;
     const regionTarget = regionMask(region);
     const defaultLoaded = loadQuantized(defaultBytes, key);
     const defaultShift = findShift(defaultLoaded.mask, regionTarget.mask, regionTarget.count);
@@ -641,7 +649,7 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
       });
     }
     const defaultRaster = shiftRaster(defaultLoaded, defaultShift.dx, defaultShift.dy);
-    const defaultCrop = cropToRegion(defaultRaster.mask, region);
+    const defaultCrop = cropToRegion(defaultRaster.mask, region, slotAnchor);
     if (defaultCrop.overflow > 0) {
       report({
         code: 'IMPORT_OVERFLOW',
@@ -682,9 +690,9 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
 
     let defaultKeptCount = 0;
     for (let index = 0; index < PIXELS; index += 1) defaultKeptCount += defaultCrop.kept[index]!;
-    const slotAnchor = [
-      32 + SLOT_ANCHORS[equipmentSlot][0] - defaultCrop.x0,
-      GROUND_Y + SLOT_ANCHORS[equipmentSlot][1] - defaultCrop.y0,
+    const anchor = [
+      slotAnchor[0] - defaultCrop.x0,
+      slotAnchor[1] - defaultCrop.y0,
     ] as [number, number];
     const partId = `${equipmentSlot}-${options.characterId}`;
     if (!ID_RE.test(partId)) {
@@ -696,11 +704,11 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
       pose: 'default',
       width: defaultCrop.width,
       height: defaultCrop.height,
-      anchor: [slotAnchor[0], slotAnchor[1]],
+      anchor: [anchor[0], anchor[1]],
       colors: mapped.colors,
     }];
     const rasterPoses: Partial<Record<PoseVariant, PoseRaster>> = {};
-    const defaultRasterPose: PoseRaster = { grid: mapped.grid, anchor: [slotAnchor[0], slotAnchor[1]] };
+    const defaultRasterPose: PoseRaster = { grid: mapped.grid, anchor: [anchor[0], anchor[1]] };
 
     for (const variant of POSE_VARIANTS) {
       if (variant === 'default') continue;
@@ -717,7 +725,7 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
         });
       }
       const raster = shiftRaster(loaded, shift.dx, shift.dy);
-      const crop = cropToRegion(raster.mask, region);
+      const crop = cropToRegion(raster.mask, region, slotAnchor);
       if (crop.overflow > 0) {
         report({
           code: 'IMPORT_OVERFLOW',
@@ -734,13 +742,13 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
         });
         continue;
       }
-      const anchor = [
-        32 + SLOT_ANCHORS[equipmentSlot][0] - crop.x0,
-        GROUND_Y + SLOT_ANCHORS[equipmentSlot][1] - crop.y0,
+      const poseAnchor = [
+        slotAnchor[0] - crop.x0,
+        slotAnchor[1] - crop.y0,
       ] as [number, number];
       rasterPoses[variant] = {
         grid: mapPoseGrid(crop, raster.rgb, mapped.picked),
-        anchor: [anchor[0], anchor[1]],
+        anchor: [poseAnchor[0], poseAnchor[1]],
       };
       slotParts.push({
         slot: equipmentSlot,
@@ -748,7 +756,7 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
         pose: variant,
         width: crop.width,
         height: crop.height,
-        anchor: [anchor[0], anchor[1]],
+        anchor: [poseAnchor[0], poseAnchor[1]],
         colors: distinctColorCount(crop, raster.rgb),
       });
     }

@@ -95,8 +95,32 @@ function transparentChest(): Uint8Array {
   return encodePng(64, 64, rgba);
 }
 
+function paintedPatch(
+  region: { x0: number; x1: number; y0: number; y1: number },
+  colors: readonly string[],
+  phase = 0,
+): Uint8Array {
+  const rgba = blank();
+  paint(rgba, 64, region, colors, phase);
+  return encodePng(64, 64, rgba);
+}
+
 function single(result: ImportResult, code: string) {
   return result.diagnostics.find((diagnostic) => diagnostic.code === code);
+}
+
+function assertStrictImport(result: ImportResult): V2Bundle {
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.diagnostics, []);
+  assert.ok(result.bundle !== null);
+  const validation = validateWorkspaceBundle(result.bundle, { strict: true });
+  assert.equal(validation.issues.some((issue) => issue.code === 'V2_ANCHOR_INVALID'), false);
+  assert.deepEqual(validation, { ok: true, issues: [] });
+  for (const part of result.parts) {
+    assert.ok(part.anchor[0] >= 0 && part.anchor[0] < part.width, `${part.slot}/${part.pose} anchor x in grid`);
+    assert.ok(part.anchor[1] >= 0 && part.anchor[1] < part.height, `${part.slot}/${part.pose} anchor y in grid`);
+  }
+  return result.bundle;
 }
 
 test('256 px input downscales to the same result as its 64 px reference', () => {
@@ -219,7 +243,10 @@ test('a six-tone ramp maps six luma-ordered colors to symbols 1..6', () => {
   );
   assert.equal(result.ok, true);
   assert.equal(result.bundle!.palette.ramps['hair_hero-1']!.length, 6);
-  assert.deepEqual(result.bundle!.parts.hair!.raster.default.grid, ['123456']);
+  assert.deepEqual(
+    result.bundle!.parts.hair!.raster.default.grid,
+    ['123456......', ...Array.from({ length: 10 }, () => '............')],
+  );
 });
 
 test('downscale majority vote breaks ties by the top-left sample', () => {
@@ -244,9 +271,12 @@ test('downscale majority vote breaks ties by the top-left sample', () => {
   );
   assert.equal(result.ok, true);
   assert.deepEqual(result.parts[0], {
-    slot: 'hair', partId: 'hair-hero-1', pose: 'default', width: 3, height: 1, anchor: [7, 10], colors: 3,
+    slot: 'hair', partId: 'hair-hero-1', pose: 'default', width: 8, height: 11, anchor: [7, 10], colors: 3,
   });
-  assert.deepEqual(result.bundle!.parts.hair!.raster.default.grid, ['123']);
+  assert.deepEqual(
+    result.bundle!.parts.hair!.raster.default.grid,
+    ['123.....', ...Array.from({ length: 10 }, () => '........')],
+  );
 });
 
 test('cape without walk_a/walk_b reports POSE_COVERAGE_REQUIRED', () => {
@@ -287,6 +317,72 @@ test('weapon with every required pose emits all eight poses without deriving any
   for (const variant of required) {
     assert.ok(result.parts.some((entry) => entry.pose === variant && entry.slot === 'weapon'));
   }
+});
+
+test('weapon with every required pose passes strict validation with an in-grid anchor', () => {
+  const required = REQUIRED_LAYER_POSES.weapon;
+  const colors = ['#303030', '#909090', '#e0e0e0'];
+  const patch = { x0: 44, x1: 48, y0: 24, y1: 28 };
+  const poses = Object.fromEntries(
+    required.map((variant, index) => [variant, paintedPatch(patch, colors, index)]),
+  );
+  const result = convertPngToParts(
+    starterBundle(),
+    options({
+      parts: [{ weapon: paintedPatch(patch, colors) }],
+      poses: [{ weapon: poses }],
+    }),
+  );
+  const bundle = assertStrictImport(result);
+  const part = bundle.parts.weapon!;
+  assert.equal(part.raster.default.grid.length, 18);
+  assert.ok(part.raster.default.grid.every((row) => row.length === 11));
+  assert.deepEqual(part.raster.default.anchor, [0, 17]);
+  assert.deepEqual(Object.keys(part.raster.poses ?? {}).sort(), [...required].sort());
+});
+
+test('offhand with every required pose passes strict validation with an in-grid anchor', () => {
+  const required = REQUIRED_LAYER_POSES.offhand;
+  const colors = ['#202020', '#707070', '#c0c0c0'];
+  const patch = { x0: 8, x1: 12, y0: 30, y1: 34 };
+  const poses = Object.fromEntries(
+    required.map((variant, index) => [variant, paintedPatch(patch, colors, index)]),
+  );
+  const result = convertPngToParts(
+    starterBundle(),
+    options({
+      parts: [{ offhand: paintedPatch(patch, colors) }],
+      poses: [{ offhand: poses }],
+    }),
+  );
+  const bundle = assertStrictImport(result);
+  const part = bundle.parts.offhand!;
+  assert.equal(part.raster.default.grid.length, 12);
+  assert.ok(part.raster.default.grid.every((row) => row.length === 19));
+  assert.deepEqual(part.raster.default.anchor, [18, 11]);
+  assert.deepEqual(Object.keys(part.raster.poses ?? {}).sort(), [...required].sort());
+});
+
+test('cape with every required pose passes strict validation with an in-grid anchor', () => {
+  const required = REQUIRED_LAYER_POSES.cape;
+  const colors = ['#221133', '#553377', '#9977bb'];
+  const patch = { x0: 14, x1: 18, y0: 30, y1: 34 };
+  const poses = Object.fromEntries(
+    required.map((variant, index) => [variant, paintedPatch(patch, colors, index)]),
+  );
+  const result = convertPngToParts(
+    starterBundle(),
+    options({
+      parts: [{ cape: paintedPatch(patch, colors) }],
+      poses: [{ cape: poses }],
+    }),
+  );
+  const bundle = assertStrictImport(result);
+  const part = bundle.parts.cape!;
+  assert.equal(part.raster.default.grid.length, 9);
+  assert.ok(part.raster.default.grid.every((row) => row.length === 19));
+  assert.deepEqual(part.raster.default.anchor, [18, 8]);
+  assert.deepEqual(Object.keys(part.raster.poses ?? {}).sort(), [...required].sort());
 });
 
 test('head in --parts reports SLOT_NOT_ALLOWED and ok === false', () => {
