@@ -153,6 +153,10 @@ function upsertPart(bundle: MutableBundle, part: V2Part): void {
   if (copy.slot === 'vfx') {
     bundle.vfxParts = bundle.vfxParts ?? {};
     bundle.vfxParts[copy.id] = copy;
+    if (copy.vfxId) {
+      bundle.vfx = bundle.vfx ?? {};
+      bundle.vfx[copy.vfxId] = copy.id;
+    }
     return;
   }
   bundle.parts[copy.slot] = copy;

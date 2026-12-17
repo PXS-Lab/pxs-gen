@@ -4,35 +4,33 @@ import { resolve } from 'node:path';
 
 import { CharacterWorkspace, WorkspaceError, readTemplate } from '@pxs-gen/workspace';
 
-import { CliError, parseArgs, type WorkspaceCommandResult } from './workspace-commands.ts';
+import {
+  CliError,
+  parseCommandArgs,
+  type ParsedCommandArgs,
+  type WorkspaceCommandResult,
+} from './workspace-commands.ts';
+
+const DEFAULT_TEMPLATE = 'humanoid-64';
+const USAGE = 'Usage: pxs-gen init <dir> [--template humanoid-64]';
 
 function usage(message: string): CliError {
-  return new CliError('USAGE', `${message}\nUsage: pxs-gen init <dir> --template <id>`, null, 1);
+  return new CliError('USAGE', `${message}\n${USAGE}`, null, 1);
 }
 
 export async function initWorkspace(
   args: readonly string[],
   loadTemplate: (id: string) => Promise<Record<string, string>> = readTemplate,
 ): Promise<WorkspaceCommandResult> {
-  const positional: string[] = [];
-  const flags: string[] = [];
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (arg === '--template') {
-      flags.push(arg);
-      const value = args[index + 1];
-      if (value !== undefined) flags.push(value);
-      index += 1;
-    } else if (arg.startsWith('--')) {
-      flags.push(arg);
-    } else {
-      positional.push(arg);
-    }
+  let parsed: ParsedCommandArgs;
+  try {
+    parsed = parseCommandArgs(args, { values: ['--template'] });
+  } catch (error) {
+    if (error instanceof CliError && error.code === 'USAGE') throw usage(error.message);
+    throw error;
   }
-  if (positional.length !== 1) throw usage('init requires exactly one directory');
-  const { values } = parseArgs(flags, ['--template']);
-  const template = values.get('--template');
-  if (template === undefined) throw usage('missing required flag --template');
+  if (parsed.positionals.length !== 1) throw usage('init requires exactly one directory');
+  const template = parsed.values.get('--template') ?? DEFAULT_TEMPLATE;
 
   let files: Record<string, string>;
   try {
@@ -44,7 +42,7 @@ export async function initWorkspace(
     throw error;
   }
 
-  const root = resolve(positional[0]);
+  const root = resolve(parsed.positionals[0]!);
   if (existsSync(root)) {
     if (!statSync(root).isDirectory()) {
       throw new CliError('WORKSPACE_INVALID', `workspace path "${root}" is not a directory`, { path: root });

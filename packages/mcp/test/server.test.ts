@@ -6,8 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { canonicalStringify } from '@pxs-gen/protocol';
-import type { V2Bundle } from '@pxs-gen/protocol';
+import { canonicalStringify, type V2Bundle } from '@pxs-gen/protocol';
 import { CharacterWorkspace, readBuild } from '@pxs-gen/workspace';
 import type { BuildOutputs, WorkspaceValidation } from '@pxs-gen/workspace';
 
@@ -25,6 +24,23 @@ const REMOVED_TOOLS = [
 ];
 
 type ToolProperty = { type?: string; enum?: string[]; description?: string; additionalProperties?: boolean; properties?: Record<string, ToolProperty>; required?: string[] };
+
+function overflowBundle(): V2Bundle {
+  const bundle = fixtureBundle();
+  return {
+    ...bundle,
+    palette: {
+      ...bundle.palette,
+      ramps: { ...bundle.palette.ramps, blade: ['#aabbcc'] },
+      slotRamps: { ...bundle.palette.slotRamps, weapon: 'blade' },
+    },
+    parts: {
+      ...bundle.parts,
+      weapon: part('blade', 'weapon', Array.from({ length: 64 }, () => '1'.repeat(64)), [0, 0]),
+    },
+    equipment: { ...bundle.equipment, weapon: 'blade' },
+  };
+}
 
 async function makeWorkspace(t: TestContext, bundle: V2Bundle = fixtureBundle()): Promise<string> {
   const root = mkdtempSync(join(tmpdir(), 'pxs-gen-mcp-'));
@@ -44,7 +60,9 @@ function writeJson(path: string, value: unknown): void {
 async function call(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const response = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
   assert.ok(response && !('error' in response), JSON.stringify(response));
-  return (response as { result: Record<string, unknown> }).result;
+  const result: unknown = (response as { result: unknown }).result;
+  assert.ok(typeof result === 'object' && result !== null && !Array.isArray(result));
+  return result as Record<string, unknown>;
 }
 
 async function toolResult(name: string, args: Record<string, unknown>): Promise<unknown> {
@@ -52,9 +70,9 @@ async function toolResult(name: string, args: Record<string, unknown>): Promise<
   assert.notEqual(result.isError, true, JSON.stringify(result));
   const content = result.content as Array<{ type: string; text: string }>;
   assert.equal(content.length, 1);
-  assert.equal(content[0].type, 'text');
-  const value = JSON.parse(content[0].text) as unknown;
-  assert.equal(content[0].text, canonicalStringify(value));
+  assert.equal(content[0]!.type, 'text');
+  const value: unknown = JSON.parse(content[0]!.text);
+  assert.equal(content[0]!.text, canonicalStringify(value));
   return value;
 }
 
@@ -63,7 +81,7 @@ async function toolError(name: string, args: Record<string, unknown>): Promise<{
   assert.equal(result.isError, true, JSON.stringify(result));
   const content = result.content as Array<{ type: string; text: string }>;
   assert.equal(content.length, 1);
-  const payload = JSON.parse(content[0].text) as { code: string; message: string; details: unknown };
+  const payload = JSON.parse(content[0]!.text) as { code: string; message: string; details: unknown };
   assert.equal(typeof payload.code, 'string');
   assert.equal(typeof payload.message, 'string');
   assert.ok(Object.hasOwn(payload, 'details'));
@@ -118,38 +136,35 @@ test('tools/list exposes exactly the seven v2 tools in order with v2 schemas', a
   }
 
   const [init, validate, render, build, checkpoint, undo, preview] = tools;
-  assert.deepEqual(init.inputSchema.required, ['workspace', 'template']);
+  assert.deepEqual(Object.keys(propertiesOf(init)).sort(), ['template', 'workspace']);
+  assert.deepEqual(init.inputSchema.required, ['workspace']);
   assert.equal(propertiesOf(init).template.type, 'string');
 
-  assert.deepEqual(Object.keys(propertiesOf(validate)).sort(), ['workspace']);
+  assert.deepEqual(Object.keys(propertiesOf(validate)).sort(), ['strict', 'workspace']);
   assert.deepEqual(validate.inputSchema.required, ['workspace']);
-  assert.equal(Object.hasOwn(propertiesOf(validate), 'strict'), false);
+  assert.equal(propertiesOf(validate).strict.type, 'boolean');
   assert.equal(Object.hasOwn(propertiesOf(validate), 'craft'), false);
 
-  assert.deepEqual(render.inputSchema.required, ['workspace', 'mode']);
-  assert.deepEqual(propertiesOf(render).mode.enum, ['single', 'inspect']);
-  assert.deepEqual(propertiesOf(render).facing.enum, ['e', 'w']);
-  assert.deepEqual(Object.keys(propertiesOf(render)).sort(), [
-    'actionId', 'facing', 'frameIndex', 'hideEquipment', 'mode', 'out', 'overlays', 'partId', 'scale', 'workspace',
-  ]);
-  assert.equal(propertiesOf(render).overlays?.additionalProperties, false);
-  assert.deepEqual(Object.keys(propertiesOf(render).overlays?.properties ?? {}).sort(), ['anchors', 'center', 'ground']);
+  assert.deepEqual(Object.keys(propertiesOf(render)).sort(), ['action', 'frame', 'out', 'workspace']);
+  assert.deepEqual(render.inputSchema.required, ['workspace', 'action', 'frame', 'out']);
+  assert.equal(propertiesOf(render).action.type, 'string');
+  assert.equal(propertiesOf(render).frame.type, 'integer');
   assert.equal(propertiesOf(render).out.type, 'string');
 
-  assert.deepEqual(build.inputSchema.required, ['workspace', 'out']);
   assert.deepEqual(Object.keys(propertiesOf(build)).sort(), ['out', 'workspace']);
+  assert.deepEqual(build.inputSchema.required, ['workspace', 'out']);
 
-  assert.deepEqual(Object.keys(propertiesOf(checkpoint)).sort(), ['dryRun', 'expectedRevision', 'name', 'workspace']);
-  assert.deepEqual(Object.keys(propertiesOf(undo)).sort(), ['checkpointId', 'dryRun', 'expectedRevision', 'workspace']);
+  assert.deepEqual(Object.keys(propertiesOf(checkpoint)).sort(), ['message', 'workspace']);
+  assert.deepEqual(checkpoint.inputSchema.required, ['workspace', 'message']);
+  assert.equal(propertiesOf(checkpoint).message.type, 'string');
 
-  assert.deepEqual(preview.inputSchema.required, ['workspace', 'mode']);
-  assert.deepEqual(propertiesOf(preview).mode.enum, ['single', 'inspect']);
-  assert.deepEqual(propertiesOf(preview).facing.enum, ['e', 'w']);
-  assert.deepEqual(Object.keys(propertiesOf(preview)).sort(), [
-    'actionId', 'facing', 'frameIndex', 'hideEquipment', 'mode', 'overlays', 'partId', 'scale', 'workspace',
-  ]);
-  assert.equal(propertiesOf(preview).overlays?.additionalProperties, false);
-  assert.deepEqual(Object.keys(propertiesOf(preview).overlays?.properties ?? {}).sort(), ['anchors', 'center', 'ground']);
+  assert.deepEqual(Object.keys(propertiesOf(undo)).sort(), ['checkpointId', 'workspace']);
+  assert.deepEqual(undo.inputSchema.required, ['workspace']);
+
+  assert.deepEqual(Object.keys(propertiesOf(preview)).sort(), ['action', 'frame', 'workspace']);
+  assert.deepEqual(preview.inputSchema.required, ['workspace']);
+  assert.equal(propertiesOf(preview).action.type, 'string');
+  assert.equal(propertiesOf(preview).frame.type, 'integer');
 });
 
 test('MCP sources import no craft, runtime or bakery package and retain no legacy tool paths', () => {
@@ -161,33 +176,41 @@ test('MCP sources import no craft, runtime or bakery package and retain no legac
   }
 });
 
-test('pxs_init filters templates to character.json and creates an init checkpoint', async (t) => {
+test('pxs_init defaults to humanoid-64 and creates an init checkpoint from character.json only', async (t) => {
   const root = join(mkdtempSync(join(tmpdir(), 'pxs-gen-mcp-init-')), 'workspace');
   t.after(() => rmSync(dirname(root), { recursive: true, force: true }));
   const template = {
     'character.json': canonicalStringify(fixtureBundle()),
     'LICENSE-MANIFEST.json': JSON.stringify({ schema: 'pxs-gen/license-manifest/1', license: 'MIT' }),
     'parts/head.json': '{}',
-    'bt.json': '{}',
   };
   const result = await callTool(
     'pxs_init',
-    { workspace: root, template: 'starter-humanoid' },
-    { readTemplate: async () => template },
+    { workspace: root },
+    { readTemplate: async (id) => {
+      assert.equal(id, 'humanoid-64');
+      return template;
+    } },
   ) as Record<string, unknown>;
   assert.deepEqual(result, {
     path: root,
-    template: 'starter-humanoid',
+    template: 'humanoid-64',
     revision: 1,
     checkpoints: [{ id: 'checkpoint-1', name: 'init', revision: 1, files: ['character.json'] }],
   });
   assert.deepEqual(readdirSync(root).filter((name) => name !== '.pxs-gen').sort(), ['character.json']);
   assert.equal(existsSync(join(root, 'LICENSE-MANIFEST.json')), false);
   assert.equal(existsSync(join(root, 'parts')), false);
-  assert.equal(existsSync(join(root, 'bt.json')), false);
   const workspace = await CharacterWorkspace.open(root);
-  assert.equal(workspace.validate().ok, true);
+  assert.deepEqual(workspace.validate({ strict: true }), { ok: true, issues: [] });
   assert.deepEqual(workspace.listCheckpoints().map((entry) => entry.files), [['character.json']]);
+
+  const explicitRoot = join(dirname(root), 'explicit');
+  await callTool(
+    'pxs_init',
+    { workspace: explicitRoot, template: 'humanoid-64' },
+    { readTemplate: async () => template },
+  );
 
   const unknownRoot = join(dirname(root), 'unknown');
   const unknown = await toolError('pxs_init', { workspace: unknownRoot, template: 'unknown' });
@@ -195,15 +218,14 @@ test('pxs_init filters templates to character.json and creates an init checkpoin
   assert.equal(existsSync(unknownRoot), false);
 });
 
-test('pxs_validate returns v2 workspace validation without removed options', async (t) => {
+test('pxs_validate returns v2 shape validation and optional strict compilation diagnostics', async (t) => {
   const root = await makeWorkspace(t);
   const expected = (await CharacterWorkspace.open(root)).validate();
   const clean = await toolResult('pxs_validate', { workspace: root }) as WorkspaceValidation;
   assert.deepEqual(clean, expected);
   assert.deepEqual(clean, { ok: true, issues: [] });
+  assert.deepEqual(await toolResult('pxs_validate', { workspace: root, strict: true }), { ok: true, issues: [] });
 
-  const strict = await toolError('pxs_validate', { workspace: root, strict: true });
-  assert.equal(strict.code, 'PATCH_SHAPE');
   const craft = await toolError('pxs_validate', { workspace: root, craft: true });
   assert.equal(craft.code, 'PATCH_SHAPE');
 
@@ -211,80 +233,80 @@ test('pxs_validate returns v2 workspace validation without removed options', asy
   const invalid = await toolResult('pxs_validate', { workspace: root }) as WorkspaceValidation;
   assert.equal(invalid.ok, false);
   assert.ok(invalid.issues.some((issue) => issue.code === 'V2_FIELD_FORBIDDEN' && issue.path === '/clips'));
+
+  const overflowRoot = await makeWorkspace(t, overflowBundle());
+  assert.deepEqual(await toolResult('pxs_validate', { workspace: overflowRoot }), { ok: true, issues: [] });
+  const strict = await toolResult('pxs_validate', { workspace: overflowRoot, strict: true }) as WorkspaceValidation;
+  assert.equal(strict.ok, false);
+  assert.ok(strict.issues.some((issue) => issue.code === 'EDGE_OVERFLOW' && issue.severity === 'error'));
 });
 
-test('pxs_render writes deterministic single and inspect previews matching workspace.renderPreview', async (t) => {
+test('pxs_render writes a deterministic action frame matching workspace.renderPreview', async (t) => {
   const root = await makeWorkspace(t);
   const workspace = await CharacterWorkspace.open(root);
-  const out = join(root, 'render-single.png');
-  const options = { mode: 'single' as const, scale: 2, facing: 'w' as const, overlays: { ground: true, center: true, anchors: true } };
-  const expected = workspace.renderPreview(options);
+  const expected = workspace.renderPreview({ mode: 'single', actionId: 'idle', frameIndex: 0 });
+  const out = join(root, 'render-idle-0.png');
   const rendered = await toolResult('pxs_render', {
-    workspace: root, mode: 'single', out, scale: 2, facing: 'w', overlays: { ground: true, center: true, anchors: true },
+    workspace: root, action: 'idle', frame: 0, out,
   }) as { manifest: unknown; pngPath: string };
   assert.equal(rendered.pngPath, out);
   assert.deepEqual(rendered.manifest, expected.manifest);
   assert.deepEqual(readFileSync(out), Buffer.from(expected.png));
 
-  const defaultOut = join(root, '.pxs-gen/previews/inspect-r1.png');
-  const inspectExpected = workspace.renderPreview({ mode: 'inspect', facing: 'e' });
-  const inspected = await toolResult('pxs_render', { workspace: root, mode: 'inspect' }) as { manifest: unknown; pngPath: string };
-  assert.equal(inspected.pngPath, defaultOut);
-  assert.deepEqual(inspected.manifest, inspectExpected.manifest);
-  assert.deepEqual(readFileSync(defaultOut), Buffer.from(inspectExpected.png));
-
-  const partExpected = workspace.renderPreview({ mode: 'single', partId: 'helmet' });
-  const partOut = join(root, 'render-part.png');
-  const partRendered = await toolResult('pxs_render', { workspace: root, mode: 'single', partId: 'helmet', out: partOut }) as { manifest: unknown };
-  assert.deepEqual(partRendered.manifest, partExpected.manifest);
+  const frameOneExpected = workspace.renderPreview({ mode: 'single', actionId: 'idle', frameIndex: 1 });
+  const frameOneOut = join(root, 'render-idle-1.png');
+  const frameOne = await toolResult('pxs_render', {
+    workspace: root, action: 'idle', frame: 1, out: frameOneOut,
+  }) as { manifest: unknown };
+  assert.deepEqual(frameOne.manifest, frameOneExpected.manifest);
+  assert.deepEqual(readFileSync(frameOneOut), Buffer.from(frameOneExpected.png));
 
   for (const args of [
-    { workspace: root, mode: 'part_aligned' },
-    { workspace: root, mode: 'single', facing: 'n' },
-    { workspace: root, mode: 'single', overlays: { sockets: true } },
+    { workspace: root, action: 'idle', frame: 0, out: join(root, 'x.png'), mode: 'single' },
   ]) {
     const error = await toolError('pxs_render', args);
+    assert.equal(error.code, 'PATCH_SHAPE');
+  }
+  for (const frame of [-1, 0.5]) {
+    const error = await toolError('pxs_render', { workspace: root, action: 'idle', frame, out: join(root, 'bad.png') });
     assert.equal(error.code, 'INPUT_INVALID');
   }
-  const unknownPart = await toolError('pxs_render', { workspace: root, mode: 'single', partId: 'missing', out: join(root, 'missing.png') });
-  assert.equal(unknownPart.code, 'PREVIEW_INVALID');
+  const unknownAction = await toolError('pxs_render', { workspace: root, action: 'missing', frame: 0, out: join(root, 'missing.png') });
+  assert.equal(unknownAction.code, 'PREVIEW_INVALID');
+  const missingOut = await toolError('pxs_render', { workspace: root, action: 'idle', frame: 0 });
+  assert.equal(missingOut.code, 'INPUT_INVALID');
 });
 
-test('pxs_preview returns a deterministic read-only preview matching workspace.renderPreview', async (t) => {
+test('pxs_preview returns a deterministic read-only preview without writing files', async (t) => {
   const root = await makeWorkspace(t);
   const workspace = await CharacterWorkspace.open(root);
   const before = readdirSync(root, { recursive: true, encoding: 'utf8' }).sort();
-  const options = { mode: 'single' as const, scale: 2, facing: 'w' as const, overlays: { anchors: true } };
-  const expected = workspace.renderPreview(options);
-  const first = await toolResult('pxs_preview', {
-    workspace: root, mode: 'single', scale: 2, facing: 'w', overlays: { anchors: true },
-  }) as { width: number; height: number; manifest: unknown; pngBase64: string };
+  const expected = workspace.renderPreview({ mode: 'single', actionId: 'idle', frameIndex: 0 });
+  const first = await toolResult('pxs_preview', { workspace: root }) as {
+    width: number; height: number; manifest: unknown; pngBase64: string;
+  };
   assert.equal(first.width, expected.width);
   assert.equal(first.height, expected.height);
   assert.deepEqual(first.manifest, expected.manifest);
   assert.equal(first.pngBase64, Buffer.from(expected.png).toString('base64'));
-  const second = await toolResult('pxs_preview', {
-    workspace: root, mode: 'single', scale: 2, facing: 'w', overlays: { anchors: true },
-  });
-  assert.deepEqual(second, first);
+  assert.deepEqual(await toolResult('pxs_preview', { workspace: root }), first);
   assert.deepEqual(readdirSync(root, { recursive: true, encoding: 'utf8' }).sort(), before);
 
-  const inspectExpected = workspace.renderPreview({ mode: 'inspect' });
-  const inspected = await toolResult('pxs_preview', { workspace: root, mode: 'inspect' }) as {
+  const frameOneExpected = workspace.renderPreview({ mode: 'single', actionId: 'walk', frameIndex: 1 });
+  const frameOne = await toolResult('pxs_preview', { workspace: root, action: 'walk', frame: 1 }) as {
     width: number; height: number; manifest: unknown; pngBase64: string;
   };
-  assert.equal(inspected.width, inspectExpected.width);
-  assert.equal(inspected.height, inspectExpected.height);
-  assert.deepEqual(inspected.manifest, inspectExpected.manifest);
-  assert.equal(inspected.pngBase64, Buffer.from(inspectExpected.png).toString('base64'));
+  assert.equal(frameOne.width, frameOneExpected.width);
+  assert.equal(frameOne.height, frameOneExpected.height);
+  assert.deepEqual(frameOne.manifest, frameOneExpected.manifest);
+  assert.equal(frameOne.pngBase64, Buffer.from(frameOneExpected.png).toString('base64'));
 
-  for (const args of [
-    { workspace: root, mode: 'part_aligned' },
-    { workspace: root, mode: 'single', facing: 's' },
-  ]) {
-    const error = await toolError('pxs_preview', args);
-    assert.equal(error.code, 'INPUT_INVALID');
-  }
+  const legacyMode = await toolError('pxs_preview', { workspace: root, mode: 'inspect' });
+  assert.equal(legacyMode.code, 'PATCH_SHAPE');
+  const badFrame = await toolError('pxs_preview', { workspace: root, frame: -1 });
+  assert.equal(badFrame.code, 'INPUT_INVALID');
+  const unknownAction = await toolError('pxs_preview', { workspace: root, action: 'missing' });
+  assert.equal(unknownAction.code, 'PREVIEW_INVALID');
 });
 
 test('pxs_build writes deterministic v2 BuildOutputs files', async (t) => {
@@ -311,34 +333,23 @@ test('pxs_build writes deterministic v2 BuildOutputs files', async (t) => {
   assert.equal(missingOut.code, 'INPUT_INVALID');
 });
 
-test('pxs_checkpoint and pxs_undo return v2 checkpoint payloads and enforce revisions', async (t) => {
+test('pxs_checkpoint and pxs_undo snapshot and restore character.json at new revisions', async (t) => {
   const root = await makeWorkspace(t);
-  const checkpoint = await toolResult('pxs_checkpoint', { workspace: root, name: 'before-edit' }) as {
+  const missingMessage = await toolError('pxs_checkpoint', { workspace: root });
+  assert.equal(missingMessage.code, 'INPUT_INVALID');
+
+  const checkpoint = await toolResult('pxs_checkpoint', { workspace: root, message: 'before-edit' }) as {
     id: string; name: string | null; revision: number; files: string[];
   };
   assert.deepEqual(checkpoint, { id: 'checkpoint-1', name: 'before-edit', revision: 1, files: ['character.json'] });
   const workspace = await CharacterWorkspace.open(root);
   assert.equal(workspace.revision, 2);
 
-  const dry = await toolResult('pxs_checkpoint', {
-    workspace: root, name: 'dry', dryRun: true, expectedRevision: 2,
-  }) as { id: string; name: string | null; revision: number; files: string[] };
-  assert.deepEqual(dry, { id: 'checkpoint-2', name: 'dry', revision: 2, files: ['character.json'] });
-  assert.equal((await CharacterWorkspace.open(root)).revision, 2);
-
-  const stale = await toolError('pxs_checkpoint', { workspace: root, expectedRevision: 1 });
-  assert.equal(stale.code, 'STALE_REVISION');
-
   await workspace.upsertPart(part('chest', 'chest', ['1']));
   assert.equal((await CharacterWorkspace.open(root)).revision, 3);
-  const dryUndo = await toolResult('pxs_undo', { workspace: root, dryRun: true }) as {
-    dryRun: boolean; revision: number; result: { restored: { id: string } };
-  };
-  assert.equal(dryUndo.dryRun, true);
-  assert.equal(dryUndo.revision, 3);
-  assert.ok(dryUndo.result.restored.id);
+  assert.ok((await CharacterWorkspace.open(root)).readBundle().parts.chest);
 
-  const undone = await toolResult('pxs_undo', { workspace: root, checkpointId: 'checkpoint-1' }) as {
+  const undone = await toolResult('pxs_undo', { workspace: root }) as {
     dryRun: boolean; revision: number; result: { restored: { id: string } };
   };
   assert.equal(undone.dryRun, false);
@@ -358,7 +369,7 @@ test('tool errors return JSON payloads and removed tools fail with METHOD_NOT_FO
   const missing = await toolError('pxs_validate', { workspace: join(root, 'missing') });
   assert.equal(missing.code, 'WORKSPACE_INVALID');
 
-  const unknownField = await toolError('pxs_render', { workspace: root, mode: 'single', bogus: true });
+  const unknownField = await toolError('pxs_render', { workspace: root, action: 'idle', frame: 0, out: join(root, 'x.png'), bogus: true });
   assert.equal(unknownField.code, 'PATCH_SHAPE');
 
   for (const removed of REMOVED_TOOLS) {
@@ -396,39 +407,39 @@ test('stdio accepts line input and returns errors as protocol responses without 
   assert.equal(child.stderr, '');
   const responses = child.stdout.trim().split('\n').map((line) => JSON.parse(line) as { id?: number; error?: { code: number; message?: string }; result?: { content?: Array<{ text: string }> } });
   assert.equal(responses.length, 5);
-  assert.equal(responses[0].error?.code, -32700);
-  assert.equal(responses[1].id, 1);
-  assert.equal(responses[2].id, 2);
-  const validation = JSON.parse(responses[2].result?.content?.[0]?.text ?? 'null') as WorkspaceValidation;
+  assert.equal(responses[0]?.error?.code, -32700);
+  assert.equal(responses[1]?.id, 1);
+  assert.equal(responses[2]?.id, 2);
+  const validation = JSON.parse(responses[2]?.result?.content?.[0]?.text ?? 'null') as WorkspaceValidation;
   assert.deepEqual(validation, { ok: true, issues: [] });
-  assert.equal(responses[3].error?.code, -32601);
-  assert.equal(responses[4].error?.code, -32602);
-  assert.equal(responses[4].error?.message, 'Unknown tool: pxs_simulate');
+  assert.equal(responses[3]?.error?.code, -32601);
+  assert.equal(responses[4]?.error?.code, -32602);
+  assert.equal(responses[4]?.error?.message, 'Unknown tool: pxs_simulate');
 });
 
-test('CLI and MCP remain consistent for the shared retained v2 surface', async (t) => {
+test('CLI and MCP remain consistent for the shared seven-tool authoring surface', async (t) => {
   const root = await makeWorkspace(t);
   const cliRoot = await makeWorkspace(t);
-  const cliValidate = runCli(['validate', '--workspace', cliRoot]);
+  const cliValidate = runCli(['validate', cliRoot, '--strict']);
   assert.equal(cliValidate.status, 0, cliValidate.stderr);
-  assert.deepEqual(await toolResult('pxs_validate', { workspace: root }), JSON.parse(cliValidate.stdout));
+  assert.deepEqual(await toolResult('pxs_validate', { workspace: root, strict: true }), JSON.parse(cliValidate.stdout));
 
   const mcpRender = await toolResult('pxs_render', {
-    workspace: root, mode: 'single', out: join(root, 'compare.png'), scale: 2,
+    workspace: root, action: 'idle', frame: 0, out: join(root, 'compare.png'),
   }) as { manifest: unknown };
-  const cliRender = runCli(['render', '--workspace', cliRoot, '--mode', 'single', '--out', join(cliRoot, 'compare.png'), '--scale', '2']);
+  const cliRender = runCli(['render', cliRoot, '--action', 'idle', '--frame', '0', '--out', join(cliRoot, 'compare.png')]);
   assert.equal(cliRender.status, 0, cliRender.stderr);
   assert.deepEqual(mcpRender.manifest, JSON.parse(cliRender.stdout));
 
   const mcpBuild = await toolResult('pxs_build', { workspace: root, out: join(root, 'out') }) as { source: string; build: string };
-  const cliBuild = runCli(['build', '--workspace', cliRoot, '--out', join(cliRoot, 'out')]);
+  const cliBuild = runCli(['build', cliRoot, '--out', join(cliRoot, 'out')]);
   assert.equal(cliBuild.status, 0, cliBuild.stderr);
   const cliPaths = JSON.parse(cliBuild.stdout) as { source: string; build: string };
   assert.equal(readFileSync(mcpBuild.source, 'utf8'), readFileSync(cliPaths.source, 'utf8'));
   assert.equal(readFileSync(mcpBuild.build, 'utf8'), readFileSync(cliPaths.build, 'utf8'));
 
-  const mcpCheckpoint = await toolResult('pxs_checkpoint', { workspace: root, name: 'aligned' });
-  const cliCheckpoint = runCli(['checkpoint', '--workspace', cliRoot, '--name', 'aligned']);
+  const mcpCheckpoint = await toolResult('pxs_checkpoint', { workspace: root, message: 'aligned' });
+  const cliCheckpoint = runCli(['checkpoint', cliRoot, '--message', 'aligned']);
   assert.equal(cliCheckpoint.status, 0, cliCheckpoint.stderr);
   assert.deepEqual(mcpCheckpoint, JSON.parse(cliCheckpoint.stdout));
 });

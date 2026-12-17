@@ -3,7 +3,8 @@ import { dirname, isAbsolute, join } from 'node:path';
 
 import { canonicalStringify } from '@pxs-gen/protocol';
 import { CharacterWorkspace, WorkspaceError, readTemplate, writeBuild } from '@pxs-gen/workspace';
-import type { MutateOptions, PreviewOptions } from '@pxs-gen/workspace';
+
+const DEFAULT_TEMPLATE = 'humanoid-64';
 
 export interface Tool {
   name: string;
@@ -32,28 +33,6 @@ class ToolError extends Error {
 }
 
 const workspaceProperty = { type: 'string', description: 'Absolute workspace directory path' };
-const mutationProperties = {
-  expectedRevision: { type: 'integer', description: 'Revision that must still be current' },
-  dryRun: { type: 'boolean', description: 'Compute the mutation without writing files' },
-};
-const previewProperties = {
-  mode: { type: 'string', enum: ['single', 'inspect'] },
-  partId: { type: 'string' },
-  actionId: { type: 'string' },
-  frameIndex: { type: 'integer' },
-  scale: { type: 'number' },
-  facing: { type: 'string', enum: ['e', 'w'] },
-  hideEquipment: { type: 'boolean' },
-  overlays: {
-    type: 'object',
-    properties: {
-      ground: { type: 'boolean' },
-      center: { type: 'boolean' },
-      anchors: { type: 'boolean' },
-    },
-    additionalProperties: false,
-  },
-};
 
 function tool(name: string, description: string, properties: Record<string, unknown>, required: string[]): Tool {
   return {
@@ -68,26 +47,30 @@ function tool(name: string, description: string, properties: Record<string, unkn
 }
 
 export const TOOLS: Tool[] = [
-  tool('pxs_init', 'Create a workspace from a built-in template, filtering template files to character.json.', {
-    template: { type: 'string', description: 'Built-in template id' },
-  }, ['template']),
-  tool('pxs_validate', 'Validate the workspace v2 character bundle.', {}, []),
-  tool('pxs_render', 'Render a deterministic PNG preview and spatial manifest without changing the revision.', {
-    ...previewProperties,
+  tool('pxs_init', 'Create a workspace from the built-in humanoid-64 starter template using only character.json.', {
+    template: { type: 'string', description: 'Built-in template id (default: humanoid-64)' },
+  }, []),
+  tool('pxs_validate', 'Validate the pxs-gen/2.0 character bundle; strict runs the compiler diagnostic gate.', {
+    strict: { type: 'boolean', description: 'Report compiled 2.0 structural errors as a failed validation' },
+  }, []),
+  tool('pxs_render', 'Render one deterministic 64x64 action frame to a PNG file with its Spatial Manifest 2.0.', {
+    action: { type: 'string', description: 'Action id from the locked action library or an extension' },
+    frame: { type: 'integer', description: 'Zero-based frame index in the action' },
     out: { type: 'string', description: 'Output PNG path relative to the workspace or absolute' },
-  }, ['mode']),
-  tool('pxs_build', 'Write canonical source character.json and a deterministic v2 build artifact.', {
+  }, ['action', 'frame', 'out']),
+  tool('pxs_build', 'Write canonical source character.json and a deterministic pxs-gen/build/2.0 artifact.', {
     out: { type: 'string', description: 'Output directory for character.json and character.build.json' },
   }, ['out']),
-  tool('pxs_checkpoint', 'Snapshot tracked workspace files as a checkpoint.', {
-    ...mutationProperties,
-    name: { type: 'string' },
-  }, []),
+  tool('pxs_checkpoint', 'Snapshot the workspace character.json as a named checkpoint.', {
+    message: { type: 'string', description: 'Checkpoint message' },
+  }, ['message']),
   tool('pxs_undo', 'Restore the latest or a named checkpoint as a new revision.', {
-    ...mutationProperties,
-    checkpointId: { type: 'string' },
+    checkpointId: { type: 'string', description: 'Checkpoint id; defaults to the latest checkpoint' },
   }, []),
-  tool('pxs_preview', 'Compute a deterministic read-only preview PNG and spatial manifest.', previewProperties, ['mode']),
+  tool('pxs_preview', 'Compute a deterministic read-only frame preview PNG and Spatial Manifest 2.0 without writing files.', {
+    action: { type: 'string', description: 'Action id (default: idle)' },
+    frame: { type: 'integer', description: 'Zero-based frame index (default: 0)' },
+  }, []),
 ];
 
 function record(value: unknown, label: string): Record<string, unknown> {
@@ -103,61 +86,20 @@ function text(args: Record<string, unknown>, key: string): string {
   return value;
 }
 
-function optionalNumber(args: Record<string, unknown>, key: string): number | undefined {
-  const value = args[key];
-  if (value === undefined) return undefined;
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new ToolError('INPUT_INVALID', `${key} must be a finite number`);
+function frameIndex(args: Record<string, unknown>, fallback?: number): number {
+  const value = args.frame;
+  if (value === undefined && fallback !== undefined) return fallback;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new ToolError('INPUT_INVALID', 'frame must be a non-negative safe integer');
+  }
   return value;
 }
 
-function optionalBoolean(args: Record<string, unknown>, key: string): boolean | undefined {
-  const value = args[key];
-  if (value === undefined) return undefined;
-  if (typeof value !== 'boolean') throw new ToolError('INPUT_INVALID', `${key} must be a boolean`);
+function strictFlag(args: Record<string, unknown>): boolean {
+  const value = args.strict;
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean') throw new ToolError('INPUT_INVALID', 'strict must be a boolean');
   return value;
-}
-
-function mutationOptions(args: Record<string, unknown>): MutateOptions {
-  const expectedRevision = optionalNumber(args, 'expectedRevision');
-  if (expectedRevision !== undefined && !Number.isSafeInteger(expectedRevision)) {
-    throw new ToolError('INPUT_INVALID', 'expectedRevision must be a safe integer');
-  }
-  return { expectedRevision, dryRun: optionalBoolean(args, 'dryRun') };
-}
-
-function previewOptions(args: Record<string, unknown>, revision: number): { options: PreviewOptions; out: string } {
-  const mode = text(args, 'mode');
-  if (mode !== 'single' && mode !== 'inspect') {
-    throw new ToolError('INPUT_INVALID', 'mode must be single or inspect');
-  }
-  const rawFacing = args.facing === undefined ? undefined : text(args, 'facing');
-  if (rawFacing !== undefined && rawFacing !== 'e' && rawFacing !== 'w') {
-    throw new ToolError('INPUT_INVALID', 'facing must be e or w');
-  }
-  const rawOverlays = args.overlays === undefined ? undefined : record(args.overlays, 'overlays');
-  if (rawOverlays !== undefined) {
-    for (const key of Object.keys(rawOverlays)) {
-      if (key !== 'ground' && key !== 'center' && key !== 'anchors') {
-        throw new ToolError('INPUT_INVALID', `unknown overlay "${key}"`);
-      }
-    }
-  }
-  const options: PreviewOptions = {
-    mode,
-    partId: args.partId === undefined ? undefined : text(args, 'partId'),
-    actionId: args.actionId === undefined ? undefined : text(args, 'actionId'),
-    frameIndex: optionalNumber(args, 'frameIndex'),
-    scale: optionalNumber(args, 'scale'),
-    facing: rawFacing,
-    hideEquipment: optionalBoolean(args, 'hideEquipment'),
-    overlays: rawOverlays === undefined ? undefined : {
-      ground: optionalBoolean(rawOverlays, 'ground'),
-      center: optionalBoolean(rawOverlays, 'center'),
-      anchors: optionalBoolean(rawOverlays, 'anchors'),
-    },
-  };
-  const out = args.out === undefined ? join('.pxs-gen', 'previews', `${mode}-r${revision}.png`) : text(args, 'out');
-  return { options, out };
 }
 
 async function initWorkspaceTool(
@@ -165,7 +107,7 @@ async function initWorkspaceTool(
   workspacePath: string,
   dependencies: ToolDependencies,
 ): Promise<unknown> {
-  const template = text(args, 'template');
+  const template = args.template === undefined ? DEFAULT_TEMPLATE : text(args, 'template');
   const files = await (dependencies.readTemplate ?? readTemplate)(template);
   const character = files['character.json'];
   const workspace = await CharacterWorkspace.create(
@@ -204,18 +146,21 @@ export async function callTool(
 
   switch (name) {
     case 'pxs_validate':
-      return workspace.validate();
+      return workspace.validate({ strict: strictFlag(args) });
     case 'pxs_render': {
-      const { options, out } = previewOptions(args, workspace.revision);
-      const preview = workspace.renderPreview(options);
+      const actionId = text(args, 'action');
+      const frame = frameIndex(args);
+      const out = text(args, 'out');
+      const preview = workspace.renderPreview({ mode: 'single', actionId, frameIndex: frame });
       const absoluteOut = isAbsolute(out) ? out : join(workspace.path, out);
       await mkdir(dirname(absoluteOut), { recursive: true });
       await writeFile(absoluteOut, preview.png);
       return { manifest: preview.manifest, pngPath: absoluteOut };
     }
     case 'pxs_preview': {
-      const { options } = previewOptions(args, workspace.revision);
-      const preview = workspace.renderPreview(options);
+      const actionId = args.action === undefined ? 'idle' : text(args, 'action');
+      const frame = frameIndex(args, 0);
+      const preview = workspace.renderPreview({ mode: 'single', actionId, frameIndex: frame });
       return {
         width: preview.width,
         height: preview.height,
@@ -226,9 +171,9 @@ export async function callTool(
     case 'pxs_build':
       return writeBuild(workspace, text(args, 'out'));
     case 'pxs_checkpoint':
-      return workspace.checkpoint(args.name === undefined ? undefined : text(args, 'name'), mutationOptions(args));
+      return workspace.checkpoint(text(args, 'message'));
     case 'pxs_undo':
-      return workspace.undo(args.checkpointId === undefined ? undefined : text(args, 'checkpointId'), mutationOptions(args));
+      return workspace.undo(args.checkpointId === undefined ? undefined : text(args, 'checkpointId'));
     default:
       throw new ToolError('METHOD_NOT_FOUND', `Unknown tool: ${name}`);
   }

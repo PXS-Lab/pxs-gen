@@ -29,7 +29,11 @@ import {
   type FileChange,
   type MutateOptions,
 } from './transaction.ts';
-import { validateWorkspaceBundle, type WorkspaceValidation } from './validate.ts';
+import {
+  validateWorkspaceBundle,
+  type WorkspaceValidation,
+  type WorkspaceValidationOptions,
+} from './validate.ts';
 
 export interface MutationResult<T> {
   dryRun: false;
@@ -217,17 +221,18 @@ export class CharacterWorkspace {
     const bundle = bundleFromFiles(files);
     const validation = validateWorkspaceBundle(bundle);
     if (!validation.ok) throw new WorkspaceError('VALIDATION_FAILED', 'initial workspace bundle is invalid', { issues: validation.issues });
+    const content = canonicalStringify(bundle);
     const name = options.checkpointName ?? null;
     const checkpoint: CheckpointFile = {
       id: 'checkpoint-1',
       name,
       revision: 1,
-      files: { 'character.json': files['character.json'] },
+      files: { 'character.json': content },
     };
     validateCheckpointFile(checkpoint, 'initial checkpoint', 'checkpoint-1.json');
     const prepared = await prepareCheckpointMetadata(root, checkpoint);
     try {
-      await commitFiles(root, 0, [{ path: 'character.json', content: files['character.json'] }]);
+      await commitFiles(root, 0, [{ path: 'character.json', content }]);
       await rename(prepared.tempPath, prepared.finalPath);
     } catch (error) {
       await rm(prepared.tempPath, { force: true });
@@ -244,8 +249,8 @@ export class CharacterWorkspace {
     return parseBundle(readFileSync(join(this.path, 'character.json'), 'utf8'));
   }
 
-  validate(): WorkspaceValidation {
-    return validateWorkspaceBundle(this.readBundle());
+  validate(options: WorkspaceValidationOptions = {}): WorkspaceValidation {
+    return validateWorkspaceBundle(this.readBundle(), options);
   }
 
   private async trackedFiles(): Promise<Record<string, string>> {

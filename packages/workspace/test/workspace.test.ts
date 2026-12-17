@@ -83,7 +83,7 @@ test('dryRun returns planned changes without touching files, staging or revision
   assert.deepEqual(await readdir(join(root, '.pxs-gen/tmp')), []);
 });
 
-test('create writes files, revision 1 and the init checkpoint through one commit', async (t) => {
+test('create writes canonical files, revision 1 and the init checkpoint through one commit', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'pxs-workspace-create-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = await CharacterWorkspace.create(root, workspaceFiles(fixtureBundle()), { checkpointName: 'init' });
@@ -95,6 +95,16 @@ test('create writes files, revision 1 and the init checkpoint through one commit
   assert.deepEqual(workspace.listCheckpoints().map((entry) => [entry.id, entry.name, entry.revision]), [
     ['checkpoint-1', 'init', 1],
   ]);
+});
+
+test('create canonicalizes a pretty-printed character.json before committing', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-workspace-create-pretty-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const pretty = `${JSON.stringify(fixtureBundle(), null, 2)}\n`;
+  const workspace = await CharacterWorkspace.create(root, { 'character.json': pretty }, { checkpointName: 'init' });
+  const stored = await readFile(join(root, 'character.json'), 'utf8');
+  assert.equal(stored, canonicalStringify(fixtureBundle()));
+  assert.equal(workspace.readBundle().id, 'test-hero');
 });
 
 test('create rejects an invalid v2 bundle with validation issues and no workspace files', async (t) => {
@@ -164,13 +174,13 @@ test('readBuild rejects malformed durations, rgba payloads, frame identity and d
     diagnostics: unknown[];
   };
   const cases: Array<[string, (artifact: typeof base) => void]> = [
-    ['zero duration', (artifact) => { artifact.frames.idle.frames[0].durationMs = 0; }],
-    ['fractional duration', (artifact) => { artifact.frames.idle.frames[0].durationMs = 1.5; }],
-    ['short rgba', (artifact) => { artifact.frames.idle.frames[0].rgba = Buffer.alloc(10).toString('base64'); }],
-    ['non-base64 rgba', (artifact) => { artifact.frames.idle.frames[0].rgba = '***'; }],
-    ['actionId mismatch', (artifact) => { artifact.frames.idle.frames[0].actionId = 'walk'; }],
-    ['frameIndex mismatch', (artifact) => { artifact.frames.idle.frames[0].frameIndex = 1; }],
-    ['unknown pose', (artifact) => { artifact.frames.idle.frames[0].requestedPose = 'bogus'; }],
+    ['zero duration', (artifact) => { artifact.frames.idle!.frames[0]!.durationMs = 0; }],
+    ['fractional duration', (artifact) => { artifact.frames.idle!.frames[0]!.durationMs = 1.5; }],
+    ['short rgba', (artifact) => { artifact.frames.idle!.frames[0]!.rgba = Buffer.alloc(10).toString('base64'); }],
+    ['non-base64 rgba', (artifact) => { artifact.frames.idle!.frames[0]!.rgba = '***'; }],
+    ['actionId mismatch', (artifact) => { artifact.frames.idle!.frames[0]!.actionId = 'walk'; }],
+    ['frameIndex mismatch', (artifact) => { artifact.frames.idle!.frames[0]!.frameIndex = 1; }],
+    ['unknown pose', (artifact) => { artifact.frames.idle!.frames[0]!.requestedPose = 'bogus'; }],
     ['unknown diagnostic code', (artifact) => {
       artifact.diagnostics = [{ code: 'BOGUS', severity: 'error', actionId: 'idle', frameIndex: 0, path: '/x', details: {} }];
     }],
