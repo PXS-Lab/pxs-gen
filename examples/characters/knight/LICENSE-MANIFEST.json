@@ -9,7 +9,7 @@
     {
       "path": "character.json",
       "assetId": "knight",
-      "sourceKind": "original",
+      "source": "original",
       "author": "PXS Lab contributors",
       "license": "MIT",
       "sha256": "fcc444697afdfa238d664c85eebecb8041dc6823cc8a5bce89cb225179798234",

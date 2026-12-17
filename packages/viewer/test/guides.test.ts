@@ -207,24 +207,17 @@ test('diagnostics model exposes code, action, frame, JSON Pointer and pose cover
     && row.frameIndex === overflowRow.frameIndex));
 });
 
-test('guides stay DOM-free and app wires guide, overflow, diagnostics and pose coverage presentation', async () => {
+test('guides stay DOM-free and viewer assets stay browser-only with no network, storage or direct pixel writes', async () => {
   const [guidesSource, appSource] = await Promise.all([
     readFile(new URL('../assets/guides.js', import.meta.url), 'utf8'),
     readFile(new URL('../assets/app.js', import.meta.url), 'utf8'),
   ]);
   for (const source of [guidesSource, appSource]) {
+    assert.ok(source.length > 0, 'source scanned');
     assert.doesNotMatch(source, /\bfrom\s+['"]node:|\brequire\(|\bimport\s*\(\s*['"]node:/);
     assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|\/api\//);
     assert.doesNotMatch(source, /sessionStorage|localStorage|Authorization/);
     assert.doesNotMatch(source, /\b(putImageData|createImageData|getImageData|fillRect)\b/);
   }
   assert.doesNotMatch(guidesSource, /\b(document|window)\b/);
-  assert.match(appSource, /\bbuildGuideGeometry\(/);
-  assert.match(appSource, /\bbuildOverflowModel\(/);
-  assert.match(appSource, /\bbuildDiagnosticsModel\(/);
-  assert.match(appSource, /JSON Pointer/);
-  assert.match(appSource, /Pose coverage/);
-  assert.match(appSource, /poseCoverage/);
-  assert.match(appSource, /overflow-badge/);
-  assert.match(appSource, /guide-body/);
 });

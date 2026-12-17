@@ -9,7 +9,7 @@
     {
       "path": "character.json",
       "assetId": "archer",
-      "sourceKind": "original",
+      "source": "original",
       "author": "PXS Lab contributors",
       "license": "MIT",
       "sha256": "81eae485eddf44918b73e0c4dfc268a6d5348fd160e44654e883d4f385dff87a",

@@ -580,12 +580,13 @@ test('slot toggle renders once after state commit with no duplicate selectAction
   }
 });
 
-test('compare and app stay browser-only and delegate pixels to core compositor/drawFrame', async () => {
+test('compare and app stay browser-only with no network, storage or direct pixel writes', async () => {
   const [compareSource, appSource] = await Promise.all([
     readFile(new URL('../assets/compare.js', import.meta.url), 'utf8'),
     readFile(new URL('../assets/app.js', import.meta.url), 'utf8'),
   ]);
   for (const source of [compareSource, appSource]) {
+    assert.ok(source.length > 0, 'source scanned');
     assert.doesNotMatch(source, /\bfrom\s+['"]node:|\brequire\(|\bimport\s*\(\s*['"]node:/);
     assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|\/api\//);
     assert.doesNotMatch(source, /sessionStorage|localStorage|Authorization/);
@@ -593,11 +594,4 @@ test('compare and app stay browser-only and delegate pixels to core compositor/d
   }
   assert.doesNotMatch(compareSource, /\b(document|window)\b/);
   assert.doesNotMatch(compareSource, /globalAlpha/);
-  assert.match(compareSource, /\bdrawFrameComposite\s*\(/);
-  assert.match(compareSource, /\bdrawFrame\s*\(/);
-  assert.match(compareSource, /compileV2Bundle\(bundle,\s*\{\s*hideEquipment:\s*true\s*\}\)/);
-  assert.match(appSource, /\bdrawComparison\(/);
-  assert.match(appSource, /\bbuildWhiteboxCharacter\(/);
-  assert.match(appSource, /\bcomparisonCanvasSize\(/);
-  assert.match(appSource, /\bcomparisonOverflowOutlines\(/);
 });

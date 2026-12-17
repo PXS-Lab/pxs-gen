@@ -9,7 +9,7 @@
     {
       "path": "character.json",
       "assetId": "mage",
-      "sourceKind": "original",
+      "source": "original",
       "author": "PXS Lab contributors",
       "license": "MIT",
       "sha256": "9147fe5be4390cfb5dd388ff705f1e4783adb3951885dbeb979a1a35fc20ca95",
