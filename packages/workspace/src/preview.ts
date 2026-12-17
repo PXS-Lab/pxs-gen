@@ -1,7 +1,14 @@
 import { compileV2Character } from '@pxs-gen/pixel';
 import { V2ValidationError, type RGBA, type V2Bundle } from '@pxs-gen/protocol';
 
-import { buildManifest, visibleParts, type PreviewOptions, type PreviewResult } from './manifest.ts';
+import {
+  buildInspectManifest,
+  buildManifest,
+  occupiedRect,
+  visibleParts,
+  type PreviewOptions,
+  type PreviewResult,
+} from './manifest.ts';
 import { encodePng } from './png.ts';
 import { WorkspaceError } from './transaction.ts';
 
@@ -155,8 +162,13 @@ export function renderWorkspacePreview(bundle: V2Bundle, revision: number, optio
   }
 
   const actionIds = Object.keys(character.frames).sort();
-  if (options.partId !== undefined && !visibleParts(bundle, { actionId: actionIds[0], hideEquipment }).some((entry) => entry.part.id === options.partId)) {
-    invalid(`part "${options.partId}" is not visible for action "${actionIds[0]}"`);
+  const requestedPartId = options.partId;
+  if (
+    requestedPartId !== undefined &&
+    !actionIds.some((id) =>
+      visibleParts(bundle, { actionId: id, hideEquipment }).some((entry) => entry.part.id === requestedPartId))
+  ) {
+    invalid(`part "${requestedPartId}" is not visible in any rendered action`);
   }
   const maxFrames = Math.max(...actionIds.map((id) => character.frames[id].frames.length));
   const width = maxFrames * 64 * scale;
@@ -166,6 +178,10 @@ export function renderWorkspacePreview(bundle: V2Bundle, revision: number, optio
   }
   const rgba = new Uint8Array(width * height * 4);
   const inspectFrames: Record<string, Array<{ x: number; y: number }>> = {};
+  let sheetX0 = Number.POSITIVE_INFINITY;
+  let sheetY0 = Number.POSITIVE_INFINITY;
+  let sheetX1 = Number.NEGATIVE_INFINITY;
+  let sheetY1 = Number.NEGATIVE_INFINITY;
   for (let row = 0; row < actionIds.length; row += 1) {
     const id = actionIds[row];
     inspectFrames[id] = [];
@@ -174,26 +190,32 @@ export function renderWorkspacePreview(bundle: V2Bundle, revision: number, optio
       const cellX = frameIndex * 64;
       const cellY = row * 64;
       inspectFrames[id].push({ x: cellX, y: cellY });
-      const scaled = scaleFrame(frames[frameIndex].rgba, 64, scale);
+      const frameRgba = frames[frameIndex].rgba;
+      const restored = occupiedRect(64, 64, frameRgba);
+      if (restored !== null) {
+        sheetX0 = Math.min(sheetX0, cellX + restored.x0);
+        sheetY0 = Math.min(sheetY0, cellY + restored.y0);
+        sheetX1 = Math.max(sheetX1, cellX + restored.x1);
+        sheetY1 = Math.max(sheetY1, cellY + restored.y1);
+      }
+      const scaled = scaleFrame(frameRgba, 64, scale);
       blurScaled(rgba, width, scaled, scale, cellX * scale, cellY * scale);
     }
   }
-  const first = character.frames[actionIds[0]].frames[0];
-  const manifest = buildManifest({
+  const sheetOccupied = Number.isFinite(sheetX0)
+    ? { x0: sheetX0, y0: sheetY0, x1: sheetX1, y1: sheetY1 }
+    : null;
+  const manifest = buildInspectManifest({
     bundle,
     revision,
-    mode: 'inspect',
     scale,
     width,
     height,
-    actionId: actionIds[0],
-    frameIndex: 0,
     facing,
-    frameRgba: first.rgba,
     hideEquipment,
     ...(options.partId === undefined ? {} : { partId: options.partId }),
     frames: inspectFrames,
-    elapsedMs: 0,
+    occupied: sheetOccupied,
   });
   drawOverlays(rgba, width, height, manifest, options);
   return { png: encodePng(width, height, rgba), width, height, manifest };

@@ -292,10 +292,11 @@ function resolveAction(
   baseAvailability: Record<string, unknown>,
   poseFallbackMap: Map<string, PoseFallback>,
   warnings: V2Issue[],
+  hideEquipment: boolean,
 ): ResolvedAction {
   const selectedLayers = new Set<string>(action.layers);
   const helmet = parts.find((effective) => effective.slot === 'helmet');
-  const hideHair = selectedLayers.has('head') &&
+  const hideHair = !hideEquipment && selectedLayers.has('head') &&
     helmet?.part.hidesSlots?.includes('hair') === true;
   const frames: ResolvedFrame[] = action.frames.map((frame) => {
     const summary = resolvePose(frame.pose, baseAvailability);
@@ -309,6 +310,7 @@ function resolveAction(
     );
     for (const effective of parts) {
       if (!selectedLayers.has(SLOT_LAYER[effective.slot])) continue;
+      if (hideEquipment && !(BODY_SLOTS as readonly string[]).includes(effective.slot)) continue;
       if (effective.part.attackOnly === true && !action.isAttack) continue;
       if (action.eligibleVfx !== null && effective.slot === 'vfx') {
         const vfxId = effective.part.vfxId;
@@ -359,6 +361,7 @@ function resolveAction(
 export function resolveV2Bundle(
   input: V2Bundle,
   library: Readonly<Record<PresetActionId, PresetAction>> = DEFAULT_ACTION_LIBRARY,
+  options: { readonly hideEquipment?: boolean } = {},
 ): ResolvedBundle {
   const validation = validateV2Bundle(input);
   if (!validation.ok) throw new V2ValidationError(validation.issues);
@@ -367,6 +370,7 @@ export function resolveV2Bundle(
   const bundle = deepFreeze(cloneJson(input));
   const base = HUMANOID_64_BASE;
   const parts = effectiveParts(bundle, base);
+  const hideEquipment = options.hideEquipment === true;
   const baseAvailability = baseBodyAvailabilities(base);
   const poseFallbackMap = new Map<string, PoseFallback>();
   const warnings: V2Issue[] = [];
@@ -390,6 +394,7 @@ export function resolveV2Bundle(
       baseAvailability,
       poseFallbackMap,
       warnings,
+      hideEquipment,
     );
   }
 
@@ -411,6 +416,7 @@ export function resolveV2Bundle(
       baseAvailability,
       poseFallbackMap,
       warnings,
+      hideEquipment,
     );
   }
 

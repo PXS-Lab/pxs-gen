@@ -45,7 +45,7 @@ jobs:
           node --input-type=module -e '
             import { globSync } from "node:fs";
             import { spawnSync } from "node:child_process";
-            const files = [...globSync("test/**/*.test.ts"), ...globSync("packages/*/test/**/*.test.ts")].sort();
+            const files = [...globSync("test/**/*.test.ts"), ...globSync("packages/*/test/**/*.test.ts"), ...globSync("scripts/*.test.ts")].sort();
             const res = spawnSync(process.execPath, ["--test", "--test-concurrency=2", ...files], { stdio: "inherit" });
             process.exit(res.status ?? 1);
           '

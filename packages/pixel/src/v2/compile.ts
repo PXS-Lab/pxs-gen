@@ -222,10 +222,10 @@ export function compileV2Bundle(
   const shape = validateV2Bundle(input);
   if (!shape.ok) throw new V2ValidationError(shape.issues);
 
-  const resolved = resolveV2Bundle(input);
-  const bundle = resolved.bundle;
   const facing: 'e' | 'w' = options.facing === 'w' ? 'w' : 'e';
   const hideEquipment = options.hideEquipment === true;
+  const resolved = resolveV2Bundle(input, ACTION_LIBRARY, { hideEquipment });
+  const bundle = resolved.bundle;
   const contentHash = canonicalHash(hashInput(bundle, facing, hideEquipment));
   const parts = effectiveParts(bundle);
   const extLayers = extensionLayers(bundle);

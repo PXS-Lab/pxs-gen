@@ -1,17 +1,17 @@
 <p align="center">
-  <img src="./docs/assets/pxs-gen-hero.png" alt="pxs-gen — 面向概念驱动的角色协议、多分辨率创作工作室与 TypeScript 运行时" width="100%" />
+  <img src="./docs/assets/pxs-gen-hero.png" alt="pxs-gen — 64x64 像素角色协议、编译器、运行时与 Canvas 2D 渲染器" width="100%" />
 </p>
 
 <h1 align="center">pxs-gen</h1>
 
 <p align="center">
-  <strong>面向概念驱动的角色协议、多分辨率像素/体素创作工作室，以及零外部依赖的 TypeScript 运行时。</strong>
+  <strong>面向 64×64 角色的像素角色协议、编译器、确定性播放运行时与零外部依赖 Canvas 2D 渲染器。</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml"><img src="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
-  <a href="./docs/protocol-v1.md"><img src="https://img.shields.io/badge/protocol-pxs--gen%2F1.0-0ea5e9.svg" alt="Protocol: pxs-gen/1.0" /></a>
+  <img src="https://img.shields.io/badge/protocol-pxs--gen%2F2.0-0ea5e9.svg" alt="Protocol: pxs-gen/2.0" />
   <a href="./package.json"><img src="https://img.shields.io/badge/TypeScript-ESM-3178c6.svg" alt="TypeScript ESM" /></a>
 </p>
 
@@ -21,32 +21,12 @@
 
 ---
 
-**pxs-gen** 将**“角色是什么”**（部件、插槽、朝向、动作与行为树）与**“角色如何创作和渲染”**（多档位像素、概念图转换、MagicaVoxel 体素、Canvas 2D、PixiJS 或 Three.js）彻底解耦。
+**pxs-gen** 将 64×64 像素角色描述为可移植的 `pxs-gen/2.0` 角色包，编译为确定性帧数据，并在浏览器中以零运行时依赖的方式驱动或渲染。
 
-- **概念驱动协议（`pxs-gen/1.0`）**：以语义化调色板、装备插槽、多方向朝向与时间轴动作定义模块化角色，而非硬编码精灵表坐标。
-- **多分辨率创作工作室**：支持 `48×48`、`72×72`、`128×128` 与 `256×256` 四档规格，覆盖程序化原型模板、概念原画 PNG 自适应导入、Aseprite 往返编辑及 `.vox` 体素导入。
-- **零外部依赖运行时**：将角色资产编译为确定性运行时银行与带随机种子的行为树实例，可无缝嵌入浏览器、游戏循环、React、Vue、PixiJS 与 Three.js。
-- **Agent 原生工作流**：通过可安装的 Agent Skill、CLI、18 个 MCP 工具以及实时浏览器预览器，由 AI 协同或脚本自动化完成角色生成与打磨。
-
----
-
-## 效果展示
-
-覆盖 `48×48`、`72×72`、`128×128` 与 `256×256` 多分辨率档位的角色生成效果：
-
-<p align="center">
-  <img src="./docs/assets/showcase-tiers.png" alt="48x48、72x72、128x128 与 256x256 多分辨率角色总览" width="100%" />
-</p>
-
-| [Ember Knight (`48×48 · 待机`)](./examples/characters/ember-knight-48/) | [Moss Ranger (`72×72 · 待机`)](./examples/characters/moss-ranger-72/) | [Astral Mage (`128×128 · 待机`)](./examples/characters/astral-mage-128/) | [Lantern Warden (`256×256 · 待机`)](./examples/characters/lantern-warden-256/) |
-| :---: | :---: | :---: | :---: |
-| <img src="./docs/assets/showcase-ember-knight-48-idle.gif" alt="Ember Knight 48x48 待机动画" width="180" /> | <img src="./docs/assets/showcase-moss-ranger-72-idle.gif" alt="Moss Ranger 72x72 待机动画" width="180" /> | <img src="./docs/assets/showcase-astral-mage-128-idle.gif" alt="Astral Mage 128x128 待机动画" width="180" /> | <img src="./docs/assets/showcase-lantern-warden-256-idle.gif" alt="Lantern Warden 256x256 待机动画" width="180" /> |
-
-自适应概念图导入可将单张高分辨率原画按目标画布档位转换为轮廓干净、语义色槽清晰的多规格角色资产：
-
-<p align="center">
-  <img src="./docs/assets/showcase-concept-import.png" alt="单张概念图自适应导入 48、72、128 与 256 四档画布效果" width="100%" />
-</p>
+- **协议（`pxs-gen/2.0`）**：固定 `humanoid-64` 基础模型、`1.0.0` 预设动作库、语义化调色板色阶、栅格部件、装备插槽、VFX 部件与动作扩展。
+- **编译器（`pxs-gen/pixel`）**：`compileV2Character` / `compileV2Bundle` 校验并合成确定性 64×64 RGBA 帧，同时输出结构诊断。
+- **运行时与渲染器**：`createV2Playback` 提供确定性动作播放；`drawFrame`、`CharacterController` 与 `<pxs-character>` 将角色渲染到 Canvas 2D，可用于浏览器、React 与 Vue。
+- **Agent 原生工作流**：通过 `pxs-gen` CLI（8 个命令）、7 个 MCP 工具与只读浏览器预览器创作、校验、渲染、构建、回退快照和预览角色。
 
 ---
 
@@ -55,70 +35,79 @@
 ### 环境要求
 
 - **Node.js 与 npm**：请参考 [package.json](./package.json) 中的 `engines.node` 版本要求。
-- **Git LFS**（可选，克隆本仓库拉取展示图片时使用）：执行 `git lfs pull`。
 
 ### 在 TypeScript 中运行角色
 
-安装核心运行时包：
+安装核心包：
 
 ```bash
 npm install pxs-gen
 ```
 
-加载角色包、初始化离线烘焙银行、驱动确定性行为树运行时并渲染到 Canvas 2D：
+校验 `pxs-gen/2.0` 角色包、编译并绘制到 Canvas 2D：
 
 ```ts
-import { validateBundle, type CharacterBundle } from 'pxs-gen/protocol';
-import { BakedCharacterBank } from 'pxs-gen/pixel';
-import { Runtime } from 'pxs-gen/runtime';
-import { CharacterController, definePxsCharacter } from 'pxs-gen/render-canvas2d';
+import { validateV2Bundle, type V2Bundle } from 'pxs-gen/protocol';
+import { compileV2Character } from 'pxs-gen/pixel';
+import { CharacterController, drawFrame } from 'pxs-gen/render-canvas2d';
 
-// 1. 依据 pxs-gen/1.0 协议校验角色包
-const bundle: CharacterBundle = await fetch('./character.json').then((r) => r.json());
-const check = validateBundle(bundle);
+// 1. 依据 pxs-gen/2.0 协议校验角色包
+const bundle: V2Bundle = await fetch('./character.json').then((r) => r.json());
+const check = validateV2Bundle(bundle);
 if (!check.ok) {
-  throw new Error(check.errors.map((e) => e.message).join('; '));
+  throw new Error(check.issues.map((issue) => `${issue.path}: ${issue.message}`).join('; '));
 }
 
-// 2. 初始化角色银行与确定性运行时
-const bank = new BakedCharacterBank(bundle);
-const runtime = new Runtime({ bundle, bank, seed: 42 });
+// 2. 编译确定性 64x64 帧
+const character = compileV2Character(bundle);
 
-// 3. 绑定 Canvas 2D 控制器或注册 <pxs-character> Web Component
+// 3. 驱动 Canvas 2D 控制器
 const canvas = document.querySelector('canvas')!;
-const controller = new CharacterController(canvas, runtime);
+const context = canvas.getContext('2d')!;
+const controller = new CharacterController({
+  character,
+  onFrame(_sample, frame) {
+    if (!frame) return;
+    canvas.width = frame.width;
+    canvas.height = frame.height;
+    drawFrame(context, frame);
+  },
+});
+controller.setAction('idle');
 controller.start();
-
-// 也可以直接使用无框架依赖的自定义元素：
-// <pxs-character action="idle" facing="s" scale="4"></pxs-character>
-definePxsCharacter();
 ```
 
-如需在前端框架中使用，可参考 [examples/react/](./examples/react/) 与 [examples/vue/](./examples/vue/)；完整展示角色的工作区与预构建 JSON 产物（`dist/character.source.json`）位于 [examples/characters/](./examples/characters/)，基础运行示例见 [examples/starter-humanoid/](./examples/starter-humanoid/)。
+前端框架集成见 [examples/react/](./examples/react/) 与 [examples/vue/](./examples/vue/)，最小宿主示例见 [examples/starter-humanoid/](./examples/starter-humanoid/)，内置 `starter-humanoid` 角色测试夹具见 [fixtures/starter-humanoid/](./fixtures/starter-humanoid/)。
 
 ### 使用 CLI 创建你的第一个角色
 
 可直接通过 `npx -y @pxs-gen/cli` 运行，或全局安装（`npm install -g @pxs-gen/cli`）后直接调用 `pxs-gen`：
 
 ```bash
-# 1. 基于旗舰原型模板初始化角色工作区
-npx -y @pxs-gen/cli init ./my-hero --template pro-vanguard-128
+# 1. 基于 starter-humanoid 模板初始化工作区
+npx -y @pxs-gen/cli init --template starter-humanoid ./my-hero
 
-# 2. 校验协议结构与像素工艺规范
-npx -y @pxs-gen/cli validate ./my-hero --strict --craft
+# 2. 校验 pxs-gen/2.0 角色包
+npx -y @pxs-gen/cli validate --workspace ./my-hero
 
-# 3. 带固定随机种子模拟行为树运行
-npx -y @pxs-gen/cli simulate ./my-hero --ticks 120 --seed 42 --strict
+# 3. 模拟确定性动作播放
+npx -y @pxs-gen/cli simulate --workspace ./my-hero --action idle --ticks 120
 
-# 4. 导出预览拼图或启动本地实时浏览器预览器
-npx -y @pxs-gen/cli render-preview ./my-hero --out ./my-hero-preview.png
-npx -y @pxs-gen/cli preview ./my-hero
+# 4. 导出预览 PNG（使用 --mode inspect 可导出检视拼图）
+npx -y @pxs-gen/cli render --workspace ./my-hero --mode single --out ./my-hero-preview.png --scale 4
 
-# 5. 构建可分发的角色包与运行时产物
-npx -y @pxs-gen/cli build ./my-hero --out ./dist/my-hero
+# 5. 构建规范角色包与 v2 构建产物
+npx -y @pxs-gen/cli build --workspace ./my-hero --out ./dist/my-hero
+
+# 6. 保存快照并在需要时回退
+npx -y @pxs-gen/cli checkpoint --workspace ./my-hero --name aligned
+npx -y @pxs-gen/cli undo --workspace ./my-hero --id checkpoint-1
+
+# 7. 启动只读浏览器预览器
+npx -y @pxs-gen/cli preview --port 4173
 ```
 
-若在仓库本地源码中开发，可将 `npx -y @pxs-gen/cli` 替换为 `node packages/cli/src/bin.ts`。`init --template` 支持内置模板：`pro-vanguard-48`、`pro-vanguard-72`、`pro-vanguard-128`、`pro-vanguard-256` 与 `starter-humanoid`。
+若在仓库本地源码中开发，可将 `npx -y @pxs-gen/cli` 替换为 `node packages/cli/src/bin.ts`。`init --template` 仅支持内置模板 `starter-humanoid`。
 
 ---
 
@@ -126,7 +115,7 @@ npx -y @pxs-gen/cli build ./my-hero --out ./dist/my-hero
 
 ### 安装 Agent Skill
 
-通过 [skills.sh](https://skills.sh/docs) CLI 一键安装 `pxs-character-gen` 技能，让你的编码 Agent 具备按规范生成、导入、质检与构建角色的能力：
+通过 [skills.sh](https://skills.sh/docs) CLI 安装 `pxs-character-gen` 技能，让编码 Agent 能够创作、校验、渲染与构建 `pxs-gen/2.0` 角色：
 
 ```bash
 npx skills add PXS-Lab/pxs-gen --skill pxs-character-gen
@@ -149,7 +138,7 @@ npx skills update
 
 ### 配置 MCP 服务
 
-`@pxs-gen/mcp` 通过 `stdio` 提供 18 个结构化创作、质检与构建工具。使用 `npx` 即可直接接入 MCP 客户端（无需克隆本地仓库）：
+`@pxs-gen/mcp` 通过 `stdio` 提供 7 个结构化角色工具。使用 `npx` 即可直接接入 MCP 客户端（无需克隆本地仓库）：
 
 ```json
 {
@@ -166,59 +155,30 @@ npx skills update
 
 | 类别 | 工具列表 |
 | :--- | :--- |
-| **工作区与历史回溯** | `pxs_workspace_open`、`pxs_checkpoint`、`pxs_undo` |
-| **部件与动作编排** | `pxs_upsert_part`、`pxs_patch_part_region`、`pxs_patch_part_anchor`、`pxs_patch_clip`、`pxs_compose_motion`、`pxs_bake_character`、`pxs_set_tree` |
-| **导入与导出** | `pxs_import_png`、`pxs_export_aseprite`、`pxs_import_aseprite` |
-| **校验、预览与构建** | `pxs_validate`、`pxs_audit_craft`、`pxs_simulate`、`pxs_render_preview`、`pxs_build` |
+| **工作区** | `pxs_init`、`pxs_validate` |
+| **预览与构建** | `pxs_render`、`pxs_preview`、`pxs_build` |
+| **历史回溯** | `pxs_checkpoint`、`pxs_undo` |
 
 ---
 
 ## 使用指南
 
-### 导入概念原画或精确像素图（`import-png`）
+### 创作流程
 
-支持将精确像素图或高分辨率概念原画转换为语义化角色部件：
+1. `init --template starter-humanoid <dir>` 创建 `character.json` 及初始快照 `checkpoint-1`（名称 `init`）。
+2. 编辑 `pxs-gen/2.0` 角色包（`palette`、`parts`、`equipment`，可选 `vfxParts` / `actionExtensions`），或使用 `@pxs-gen/workspace` 内核 API（`upsertPart`、`patchPartRegion`、`patchPartAnchor`、`importPng`）。
+3. `validate --workspace <dir>` 校验协议约束并输出 `{ ok, issues }`。
+4. `simulate --workspace <dir> --ticks <n>` 执行确定性播放并输出 `samples` 与 `transitions`。
+5. `render --workspace <dir> --mode single|inspect --out <png>` 导出预览 PNG 与可选 Spatial Manifest v2（`--manifest <json>`）。
+6. `build --workspace <dir> --out <dir>` 输出规范 `character.json` 与 `character.build.json`。
+7. `checkpoint` / `undo` 以新版本号保存或恢复 `character.json` 快照。
+8. `preview` 在回环地址提供只读浏览器预览器（`http://127.0.0.1:<port>/`）。
 
-```bash
-# 将高分辨率概念原画自适应转换为 72x72 像素部件
-node packages/cli/src/bin.ts import-png ./my-hero \
-  --file ./concept.png \
-  --mode concept \
-  --target-size 72 \
-  --color-mode adaptive \
-  --allowed-slots head,torso,legs,cape
+### 在浏览器中渲染
 
-# 导入已对齐画布规格的精确像素图
-node packages/cli/src/bin.ts import-png ./my-hero \
-  --file ./sprite.png \
-  --mode exact
-```
-
-编辑部件后，可执行 `audit-craft --strict --json` 检查轮廓整洁度、调色板约束与目标档位细节密度。
-
-### 合成程序化动作与 Aseprite 往返协作
-
-可直接使用内置程序化动作合成与烘焙，也可导出到 Aseprite 手绘精修后导回：
-
-```bash
-# 合成多方向程序化动作曲线并烘焙帧数据
-node packages/cli/src/bin.ts compose-motion ./my-hero
-node packages/cli/src/bin.ts bake-character ./my-hero
-
-# 导出为 Aseprite JSON/图层，外部精修后再导回工作区
-node packages/cli/src/bin.ts export-aseprite ./my-hero --out ./my-hero.aseprite.json
-node packages/cli/src/bin.ts import-aseprite ./my-hero --file ./my-hero.aseprite.json
-```
-
-### 实时浏览器预览器
-
-执行 `preview` 会启动带鉴权的本地交互式预览服务（`http://127.0.0.1:<port>/#token=<token>`），支持工作区热重载、逐帧步进、部件显隐开关与多朝向检视。
-
-### 3D 体素、PixiJS 渲染与领域扩展
-
-- **3D 体素（`@pxs-gen/voxel`）**：解析 MagicaVoxel `.vox` 文件（`parseVox`）、将体素导入为角色部件（`importVoxAsPart`）、采样 3D 帧（`sampleVoxelCharacter`），以及创建 Three.js 场景（`createVoxelScene`）。
-- **PixiJS（`@pxs-gen/render-pixi`）**：通过 `createPixiCanvasSurface` 与 `mountPixiCharacter` 将角色挂载到 PixiJS v8 舞台。
-- **扩展机制（`@pxs-gen/matter`）**：在核心协议之外挂载材质、元素或玩法扩展逻辑，提供 `registerMatterExtension`、`createMatterPlugin` 与 `registerMatterPlugin`。
+- **基础宿主**：[examples/starter-humanoid/](./examples/starter-humanoid/) 通过 import map 加载 `pxs-gen/protocol`、`pxs-gen/pixel`、`pxs-gen/runtime`、`pxs-gen/render-canvas2d` 与 `dist/character.json`，并使用 `mountStarter` 挂载角色。
+- **React 与 Vue**：[examples/react/](./examples/react/) 与 [examples/vue/](./examples/vue/) 提供基于 `compileV2Character` 与 `CharacterController` 的 `usePxsCharacter`。
+- **只读预览器**：`pxs-gen preview [--port <n>] [--dist <dir>]` 仅在回环地址提供 `@pxs-gen/viewer` 静态资源与四个核心子路径构建产物。
 
 ---
 
@@ -226,71 +186,60 @@ node packages/cli/src/bin.ts import-aseprite ./my-hero --file ./my-hero.aseprite
 
 ```mermaid
 flowchart LR
-  Input["模板 / 概念图 PNG / Aseprite / VOX"] --> Studio["@pxs-gen/workspace\n(@pxs-gen/craft + @pxs-gen/bakery)"]
-  Studio -->|"校验与构建"| Bundle["pxs-gen/1.0 角色包"]
-  Bundle --> Pixel["pxs-gen/pixel\n(实时与烘焙银行)"]
-  Bundle --> Runtime["pxs-gen/runtime\n(行为树与时间轴)"]
-  Pixel --> Canvas2D["pxs-gen/render-canvas2d\n(<pxs-character>)"]
-  Pixel --> Pixi["@pxs-gen/render-pixi\n(PixiJS v8)"]
-  Bundle --> Voxel["@pxs-gen/voxel\n(Three.js / .vox)"]
-  Runtime --> Ext["@pxs-gen/matter\n(领域扩展)"]
+  Input["starter-humanoid / pxs-gen/2.0 角色包"] --> Workspace["@pxs-gen/workspace\n(校验 · 预览 · 构建 · 快照)"]
+  Workspace --> Protocol["pxs-gen/protocol\n(pxs-gen/2.0 schema)"]
+  Protocol --> Pixel["pxs-gen/pixel\n(compileV2Character)"]
+  Pixel --> Runtime["pxs-gen/runtime\n(createV2Playback)"]
+  Pixel --> Render["pxs-gen/render-canvas2d\n(drawFrame · CharacterController)"]
+  Runtime --> Render
+  CLI["@pxs-gen/cli\n(8 个命令)"] --> Workspace
+  CLI --> Viewer["@pxs-gen/viewer\n(静态预览服务)"]
+  MCP["@pxs-gen/mcp\n(7 个工具)"] --> Workspace
 ```
 
 ### 核心导出子路径（`pxs-gen`）
 
 | 子路径 | 主要导出 | 用途 |
 | :--- | :--- | :--- |
-| `pxs-gen/protocol` | `validateBundle`、`CharacterBundle` | 协议类型定义、结构约束与校验 |
-| `pxs-gen/pixel` | `LiveCharacterBank`、`BakedCharacterBank`、`CompiledCharacterBank`、`bakeCharacter`、`compileHashOf` | 语义调色板解析、帧烘焙与确定性哈希 |
-| `pxs-gen/runtime` | `Runtime`、`BehaviorTreeRunner` | 带随机种子的确定性仿真循环、动作剪辑与行为树执行 |
-| `pxs-gen/render-canvas2d` | `CharacterController`、`drawFrame`、`definePxsCharacter` | Canvas 2D 渲染器及 `<pxs-character>` 自定义元素（支持 `action`、`facing`、`scale` 属性） |
+| `pxs-gen/protocol` | `validateV2Bundle`、`resolveV2Bundle`、`V2Bundle`、`HUMANOID_64_BASE`、`ACTION_LIBRARY` | `pxs-gen/2.0` 类型定义、常量、校验与姿态解析 |
+| `pxs-gen/pixel` | `compileV2Bundle`、`compileV2Character`、`diagnoseV2Character` | 确定性 64×64 帧编译器与结构诊断 |
+| `pxs-gen/runtime` | `createV2Playback` | 确定性动作播放循环与采样 |
+| `pxs-gen/render-canvas2d` | `CharacterController`、`drawFrame`、`drawFrameComposite`、`definePxsCharacter` | Canvas 2D 渲染器、控制器及 `<pxs-character>` 自定义元素 |
 
 ### CLI 命令参考
 
+所有工作区命令均支持 `--workspace <dir>` 与可选 `--expected-revision <n>`；标注 `--dry-run` 的命令支持预览而不写入。
+
 | 命令 | 说明 |
 | :--- | :--- |
-| `init` | 基于 `pro-vanguard-{48,72,128,256}` 或 `starter-humanoid` 创建角色工作区 |
-| `import-png` | 将精确像素图（`--mode exact`）或概念原画（`--mode concept`）导入部件插槽 |
-| `upsert-part` | 新增或替换命名角色部件定义 |
-| `patch-part-region` | 局部修补指定部件区域内的像素单元 |
-| `patch-part-anchor` | 更新部件的轴心与挂接锚点坐标 |
-| `patch-clip` | 编辑动作剪辑的帧序、位移、时长或特效标签 |
-| `compose-motion` | 生成跨朝向、跨动作的程序化运动曲线 |
-| `bake-character` | 将程序化/实时部件烘焙为编译期角色帧银行 |
-| `set-tree` | 替换或更新角色行为树 |
-| `validate` | 校验协议合规性（`--strict`）与像素工艺质量（`--craft`） |
-| `audit-craft` | 执行像素工艺诊断检查（`--strict`、`--json`） |
-| `simulate` | 运行带固定种子的行为树仿真测试（`--ticks`、`--seed`、`--strict`） |
-| `render-preview` | 导出静态 PNG 预览总览图 |
-| `preview` | 启动本地交互式浏览器预览器 |
-| `build` | 编译并输出生产环境角色包与运行时产物 |
-| `export-aseprite` | 导出角色图层与标签为 Aseprite JSON |
-| `import-aseprite` | 将编辑后的 Aseprite JSON 导回工作区 |
-| `checkpoint` | 保存命名工作区快照以便回退 |
-| `undo` | 将工作区恢复到上一个快照 |
+| `init` | 基于内置 `starter-humanoid` 模板创建角色工作区（`--template starter-humanoid`，位置参数 `<dir>`） |
+| `validate` | 校验 `pxs-gen/2.0` 工作区角色包；通过退出 0，校验错误退出 3 |
+| `simulate` | 运行确定性动作播放（`--ticks <n>`、`--action <id>`、`--dt <ms>`、`--speed 0.25\|0.5\|1\|2`、`--facing e\|w`、`--hide-equipment`） |
+| `render` | 导出预览 PNG（`--mode single\|inspect`、`--out <png>`，可选 `--manifest <json>`、`--scale`、`--facing`、`--action`、`--frame`、`--part`、`--overlay ground,center,anchors`、`--hide-equipment`、`--dry-run`） |
+| `build` | 输出规范 `character.json` 与 `character.build.json`（`--out <dir>`、`--dry-run`） |
+| `checkpoint` | 保存工作区文件快照（`--name <name>`、`--dry-run`） |
+| `undo` | 以新版本号恢复最近或指定快照（`--id <checkpoint-id>`、`--dry-run`） |
+| `preview` | 启动静态回环预览服务（`--port <n>`、`--dist <dir>`；不接受位置参数工作区） |
 
 ### 生态包一览
 
-#### 公开发布的 npm 包（6 个）
+#### 公开发布的 npm 包（3 个）
 
 | 包名 | 面向群体 | 职责 |
 | :--- | :--- | :--- |
-| `pxs-gen` | 应用与游戏开发者 | 零外部依赖 ESM 核心包，聚合导出 `protocol`、`pixel`、`runtime` 与 `render-canvas2d` |
-| `@pxs-gen/cli` | 创作者与 CI 流程 | 命令行创作工具（`pxs-gen`）、内置原型模板与本地浏览器实时预览器 |
-| `@pxs-gen/mcp` | AI 编码 Agent | 轻量级 `stdio` MCP 服务（`pxs-gen-mcp`），暴露 18 个角色创作与校验工具 |
-| `@pxs-gen/voxel` | Three.js / 体素用户 | MagicaVoxel `.vox` 解析器、导入器与 Three.js 场景渲染适配器（peer: `three`） |
-| `@pxs-gen/render-pixi` | PixiJS 游戏开发者 | PixiJS v8 角色渲染适配器（可选 peer: `pixi.js`） |
-| `@pxs-gen/matter` | 玩法扩展作者 | 面向 `pxs.matter` 的可选校验器与确定性运行时扩展插件 |
+| `pxs-gen` | 应用与游戏开发者 | 零外部依赖 ESM 核心包，导出 `protocol`、`pixel`、`runtime` 与 `render-canvas2d` |
+| `@pxs-gen/cli` | 创作者与 CI 流程 | 命令行工作区工具（`pxs-gen`）、`starter-humanoid` 模板与静态预览器 |
+| `@pxs-gen/mcp` | AI 编码 Agent | 轻量级 `stdio` MCP 服务（`pxs-gen-mcp`），暴露 7 个角色工具 |
 
-#### 仓库内部模块（9 个，保持 Private）
+#### 仓库内部模块（6 个，保持 Private）
 
 以下模块仅保留在 monorepo 内部维护与单测，构建时直接打包进上述公共发行包中，不单独对外发布：
 
 - **核心层（编译进 `pxs-gen`）**：`@pxs-gen/protocol`、`@pxs-gen/pixel`、`@pxs-gen/runtime`、`@pxs-gen/render-canvas2d`
-- **工具层（编译进 `@pxs-gen/cli` / `@pxs-gen/mcp`）**：`@pxs-gen/craft`、`@pxs-gen/bakery`、`@pxs-gen/workspace`、`@pxs-gen/viewer`（仅 CLI 包含）
-- **测试基准**：`@pxs-gen/voxel-fixture`
+- **CLI 层（编译进 `@pxs-gen/cli`）**：`@pxs-gen/workspace`、`@pxs-gen/viewer`（Viewer 服务与静态资源）
+- **MCP 层（编译进 `@pxs-gen/mcp`）**：`@pxs-gen/workspace`
 
-延伸阅读：[协议规范 v1](./docs/protocol-v1.md) · [发布与 npm OIDC 指南](./docs/releasing.md)
+延伸阅读：[发布与 npm OIDC 指南](./docs/releasing.md)
 
 ---
 
@@ -305,7 +254,6 @@ npm test
 npm run test:examples
 npm run verify:package
 npm run verify:release-packages
-npm run freeze-report
 ```
 
 ## 开源协议

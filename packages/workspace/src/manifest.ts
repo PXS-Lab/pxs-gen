@@ -12,6 +12,7 @@ import {
   type PoseVariant,
   type PresetActionId,
   type ResolvedBundle,
+  type ResolvedFrame,
   type V2Bundle,
   type V2Part,
 } from '@pxs-gen/protocol';
@@ -49,7 +50,7 @@ export interface SpatialManifest {
   frameIndex: number | null;
   elapsedMs: number | null;
   facing: 'e' | 'w';
-  mirrored: boolean;
+  mirrored: boolean | null;
   frames: Record<string, Array<{ x: number; y: number }>>;
   partAnchorPx: Record<string, { x: number; y: number; cell: [number, number] }>;
   occupiedBBoxPx: { frame: Rect | null; parts: Record<string, Rect> };
@@ -169,6 +170,71 @@ export function mirrorCellX(x: number): number {
   return 63 - x;
 }
 
+interface PartGeometry {
+  anchor: { x: number; y: number; cell: [number, number] };
+  rect: Rect;
+}
+
+function partGeometryForCell(
+  slot: CharacterSlot | 'vfx',
+  part: V2Part,
+  resolvedFrame: ResolvedFrame,
+  mirrored: boolean,
+  scale: number,
+  cellX: number,
+  cellY: number,
+): PartGeometry | null {
+  const slotAnchor = SLOT_ANCHORS[slot];
+  const dx = resolvedFrame.dx ?? 0;
+  const dy = resolvedFrame.dy ?? 0;
+  const availability: Record<string, unknown> = { default: true };
+  for (const pose of Object.keys(part.raster.poses ?? {})) availability[pose] = true;
+  const used = resolvePose(resolvedFrame.pose, availability)?.used ?? 'default';
+  const raster = used === 'default'
+    ? part.raster.default
+    : part.raster.poses?.[used as PoseVariant] ?? part.raster.default;
+  const localX = 32 + slotAnchor[0] + dx - raster.anchor[0];
+  const localY = 50 + slotAnchor[1] + dy - raster.anchor[1];
+  let minCol = Number.POSITIVE_INFINITY;
+  let minRow = Number.POSITIVE_INFINITY;
+  let maxCol = Number.NEGATIVE_INFINITY;
+  let maxRow = Number.NEGATIVE_INFINITY;
+  for (let row = 0; row < raster.grid.length; row += 1) {
+    for (let col = 0; col < raster.grid[row].length; col += 1) {
+      const symbol = raster.grid[row][col];
+      if (symbol === '.' || symbol === ' ') continue;
+      minCol = Math.min(minCol, col);
+      minRow = Math.min(minRow, row);
+      maxCol = Math.max(maxCol, col + 1);
+      maxRow = Math.max(maxRow, row + 1);
+    }
+  }
+  if (!Number.isFinite(minCol)) return null;
+  const anchorCellX = (mirrored ? mirrorCellX(localX) : localX) + cellX;
+  const anchorCellY = localY + cellY;
+  let x0 = localX + minCol;
+  let x1 = localX + maxCol;
+  if (mirrored) {
+    const mirroredX0 = 64 - x1;
+    const mirroredX1 = 64 - x0;
+    x0 = mirroredX0;
+    x1 = mirroredX1;
+  }
+  return {
+    anchor: {
+      x: anchorCellX * scale,
+      y: anchorCellY * scale,
+      cell: [anchorCellX, anchorCellY],
+    },
+    rect: {
+      x0: (cellX + x0) * scale,
+      y0: (cellY + localY + minRow) * scale,
+      x1: (cellX + x1) * scale,
+      y1: (cellY + localY + maxRow) * scale,
+    },
+  };
+}
+
 export function buildManifest(options: {
   bundle: V2Bundle;
   revision: number;
@@ -182,9 +248,7 @@ export function buildManifest(options: {
   frameRgba: Uint8Array | Uint8ClampedArray;
   hideEquipment: boolean;
   partId?: string;
-  frames?: Record<string, Array<{ x: number; y: number }>>;
   elapsedMs?: number;
-  mirrored?: boolean;
 }): SpatialManifest {
   const { bundle, revision, mode, scale, width, height, actionId, frameIndex, facing, frameRgba, hideEquipment, partId } = options;
   const resolved = resolveV2Bundle(bundle);
@@ -192,59 +256,16 @@ export function buildManifest(options: {
   if (!action) throw new Error(`action "${actionId}" is not resolved`);
   const resolvedFrame = action.frames[frameIndex];
   if (!resolvedFrame) throw new Error(`frame ${String(frameIndex)} is out of range for action "${actionId}"`);
-  const dx = resolvedFrame.dx ?? 0;
-  const dy = resolvedFrame.dy ?? 0;
-  const mirrored = options.mirrored ?? ((facing === 'w') !== (resolvedFrame.flip === true));
+  const mirrored = (facing === 'w') !== (resolvedFrame.flip === true);
 
   const partAnchorPx: SpatialManifest['partAnchorPx'] = {};
   const parts: Record<string, Rect> = {};
   for (const { slot, part } of visiblePartsResolved(bundle, resolved, actionId, hideEquipment)) {
     if (partId !== undefined && part.id !== partId) continue;
-    const slotAnchor = SLOT_ANCHORS[slot];
-    const availability: Record<string, unknown> = { default: true };
-    for (const pose of Object.keys(part.raster.poses ?? {})) availability[pose] = true;
-    const used = resolvePose(resolvedFrame.pose, availability)?.used ?? 'default';
-    const raster = used === 'default'
-      ? part.raster.default
-      : part.raster.poses?.[used as PoseVariant] ?? part.raster.default;
-    const localX = 32 + slotAnchor[0] + dx - raster.anchor[0];
-    const localY = 50 + slotAnchor[1] + dy - raster.anchor[1];
-    let minCol = Number.POSITIVE_INFINITY;
-    let minRow = Number.POSITIVE_INFINITY;
-    let maxCol = Number.NEGATIVE_INFINITY;
-    let maxRow = Number.NEGATIVE_INFINITY;
-    for (let row = 0; row < raster.grid.length; row += 1) {
-      for (let col = 0; col < raster.grid[row].length; col += 1) {
-        const symbol = raster.grid[row][col];
-        if (symbol === '.' || symbol === ' ') continue;
-        minCol = Math.min(minCol, col);
-        minRow = Math.min(minRow, row);
-        maxCol = Math.max(maxCol, col + 1);
-        maxRow = Math.max(maxRow, row + 1);
-      }
-    }
-    if (!Number.isFinite(minCol)) continue;
-    const anchorCellX = mirrored ? mirrorCellX(localX) : localX;
-    const anchorCellY = localY;
-    partAnchorPx[part.id] = {
-      x: anchorCellX * scale,
-      y: anchorCellY * scale,
-      cell: [anchorCellX, anchorCellY],
-    };
-    let x0 = localX + minCol;
-    let x1 = localX + maxCol;
-    if (mirrored) {
-      const mirroredX0 = 64 - x1;
-      const mirroredX1 = 64 - x0;
-      x0 = mirroredX0;
-      x1 = mirroredX1;
-    }
-    parts[part.id] = {
-      x0: x0 * scale,
-      y0: (localY + minRow) * scale,
-      x1: x1 * scale,
-      y1: (localY + maxRow) * scale,
-    };
+    const geometry = partGeometryForCell(slot, part, resolvedFrame, mirrored, scale, 0, 0);
+    if (geometry === null) continue;
+    partAnchorPx[part.id] = geometry.anchor;
+    parts[part.id] = geometry.rect;
   }
 
   const occupied = occupiedRect(64, 64, frameRgba);
@@ -264,7 +285,7 @@ export function buildManifest(options: {
     elapsedMs: options.elapsedMs ?? null,
     facing,
     mirrored,
-    frames: options.frames ?? {},
+    frames: {},
     partAnchorPx,
     occupiedBBoxPx: {
       frame: occupied === null ? null : {
@@ -272,6 +293,99 @@ export function buildManifest(options: {
         y0: occupied.y0 * scale,
         x1: occupied.x1 * scale,
         y1: occupied.y1 * scale,
+      },
+      parts,
+    },
+  };
+}
+
+export function buildInspectManifest(options: {
+  bundle: V2Bundle;
+  revision: number;
+  scale: number;
+  width: number;
+  height: number;
+  facing: 'e' | 'w';
+  hideEquipment: boolean;
+  partId?: string;
+  frames: Record<string, Array<{ x: number; y: number }>>;
+  occupied: Rect | null;
+}): SpatialManifest {
+  const resolved = resolveV2Bundle(options.bundle, ACTION_LIBRARY, { hideEquipment: options.hideEquipment });
+  const actionIds = Object.keys(options.frames).sort();
+  const partAnchorPx: SpatialManifest['partAnchorPx'] = {};
+  const parts: Record<string, Rect> = {};
+  let sheetMirrored: boolean | null = null;
+  let mirroredKnown = false;
+  let mirroredMixed = false;
+
+  for (const actionId of actionIds) {
+    const action = resolved.actions[actionId];
+    if (!action) continue;
+    const origins = options.frames[actionId];
+    const visible = visiblePartsResolved(options.bundle, resolved, actionId, options.hideEquipment)
+      .filter(({ part }) => options.partId === undefined || part.id === options.partId);
+    for (let frameIndex = 0; frameIndex < origins.length; frameIndex += 1) {
+      const resolvedFrame = action.frames[frameIndex];
+      const origin = origins[frameIndex];
+      if (!resolvedFrame || !origin) continue;
+      const mirrored = (options.facing === 'w') !== (resolvedFrame.flip === true);
+      if (!mirroredKnown) {
+        sheetMirrored = mirrored;
+        mirroredKnown = true;
+      } else if (sheetMirrored !== mirrored) {
+        mirroredMixed = true;
+      }
+      for (const { slot, part } of visible) {
+        const geometry = partGeometryForCell(
+          slot,
+          part,
+          resolvedFrame,
+          mirrored,
+          options.scale,
+          origin.x,
+          origin.y,
+        );
+        if (geometry === null) continue;
+        if (!Object.hasOwn(partAnchorPx, part.id)) partAnchorPx[part.id] = geometry.anchor;
+        const existing = parts[part.id];
+        parts[part.id] = existing === undefined
+          ? geometry.rect
+          : {
+            x0: Math.min(existing.x0, geometry.rect.x0),
+            y0: Math.min(existing.y0, geometry.rect.y0),
+            x1: Math.max(existing.x1, geometry.rect.x1),
+            y1: Math.max(existing.y1, geometry.rect.y1),
+          };
+      }
+    }
+  }
+
+  const occupied = options.occupied;
+  return {
+    schema: 'pxs-gen/spatial-manifest/2.0',
+    revision: options.revision,
+    mode: 'inspect',
+    scale: options.scale,
+    width: options.width,
+    height: options.height,
+    canvas: 64,
+    groundY: 50,
+    cellWidth: 64,
+    cellHeight: 64,
+    actionId: null,
+    frameIndex: null,
+    elapsedMs: null,
+    facing: options.facing,
+    mirrored: mirroredMixed ? null : sheetMirrored,
+    frames: options.frames,
+    partAnchorPx,
+    occupiedBBoxPx: {
+      frame: occupied === null ? null : {
+        x0: occupied.x0 * options.scale,
+        y0: occupied.y0 * options.scale,
+        x1: occupied.x1 * options.scale,
+        y1: occupied.y1 * options.scale,
       },
       parts,
     },
