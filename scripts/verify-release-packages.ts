@@ -706,13 +706,13 @@ async function main(): Promise<void> {
     const checkpoint = JSON.parse(
       run(cliBin, ['checkpoint', heroDir, '--message', 'release-check'], consumerDir),
     ) as { id?: string; name?: string; revision?: number };
-    if (checkpoint.id !== 'checkpoint-1' || checkpoint.name !== 'release-check' || checkpoint.revision !== 1) {
+    if (checkpoint.id !== 'checkpoint-2' || checkpoint.name !== 'release-check' || checkpoint.revision !== 2) {
       fail(`installed CLI checkpoint failed: ${JSON.stringify(checkpoint)}`);
     }
     const undone = JSON.parse(
       run(cliBin, ['undo', heroDir], consumerDir),
     ) as { revision?: number; result?: { restored?: { id?: string } } };
-    if (undone.revision !== 3 || undone.result?.restored?.id !== 'checkpoint-1') {
+    if (undone.revision !== 3 || undone.result?.restored?.id !== 'checkpoint-2') {
       fail(`installed CLI undo failed: ${JSON.stringify(undone)}`);
     }
     await verifyStaticViewer(cliBin, consumerDir, previewArgs);

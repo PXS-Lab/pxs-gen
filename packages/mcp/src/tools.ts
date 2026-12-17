@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 
 import { canonicalStringify } from '@pxs-gen/protocol';
-import { CharacterWorkspace, WorkspaceError, readTemplate, writeBuild } from '@pxs-gen/workspace';
+import { CharacterWorkspace, WorkspaceError, previewWorkspaceReadOnly, readTemplate, writeBuild } from '@pxs-gen/workspace';
 
 const DEFAULT_TEMPLATE = 'humanoid-64';
 
@@ -142,6 +142,17 @@ export async function callTool(
   const workspacePath = text(args, 'workspace');
   if (!isAbsolute(workspacePath)) throw new ToolError('INPUT_INVALID', 'workspace must be an absolute path');
   if (name === 'pxs_init') return initWorkspaceTool(args, workspacePath, dependencies);
+  if (name === 'pxs_preview') {
+    const actionId = args.action === undefined ? 'idle' : text(args, 'action');
+    const frame = frameIndex(args, 0);
+    const preview = await previewWorkspaceReadOnly(workspacePath, { mode: 'single', actionId, frameIndex: frame });
+    return {
+      width: preview.width,
+      height: preview.height,
+      manifest: preview.manifest,
+      pngBase64: Buffer.from(preview.png).toString('base64'),
+    };
+  }
   const workspace = await CharacterWorkspace.open(workspacePath);
 
   switch (name) {
@@ -156,17 +167,6 @@ export async function callTool(
       await mkdir(dirname(absoluteOut), { recursive: true });
       await writeFile(absoluteOut, preview.png);
       return { manifest: preview.manifest, pngPath: absoluteOut };
-    }
-    case 'pxs_preview': {
-      const actionId = args.action === undefined ? 'idle' : text(args, 'action');
-      const frame = frameIndex(args, 0);
-      const preview = workspace.renderPreview({ mode: 'single', actionId, frameIndex: frame });
-      return {
-        width: preview.width,
-        height: preview.height,
-        manifest: preview.manifest,
-        pngBase64: Buffer.from(preview.png).toString('base64'),
-      };
     }
     case 'pxs_build':
       return writeBuild(workspace, text(args, 'out'));

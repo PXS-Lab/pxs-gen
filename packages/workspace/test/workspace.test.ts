@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { canonicalStringify } from '@pxs-gen/protocol';
-import { CharacterWorkspace, WorkspaceError, readBuild, writeBuild, type CommitPhase } from '../src/index.ts';
+import { CharacterWorkspace, WorkspaceError, previewWorkspaceReadOnly, readBuild, writeBuild, type CommitPhase } from '../src/index.ts';
 import { fixtureBundle, makeWorkspace, part, workspaceFiles } from './fixtures.ts';
 
 async function snapshot(root: string): Promise<Record<string, string>> {
@@ -95,6 +95,63 @@ test('create writes canonical files, revision 1 and the init checkpoint through 
   assert.deepEqual(workspace.listCheckpoints().map((entry) => [entry.id, entry.name, entry.revision]), [
     ['checkpoint-1', 'init', 1],
   ]);
+});
+
+test('previewWorkspaceReadOnly returns only preview data and leaves a standalone directory unchanged', async (t) => {
+  const { root, files } = await makeWorkspace(t);
+  const before = await readdir(root, { recursive: true, encoding: 'utf8' });
+  const result = await previewWorkspaceReadOnly(root, { mode: 'single', actionId: 'idle', frameIndex: 0 });
+  assert.deepEqual(Object.keys(result).sort(), ['height', 'manifest', 'png', 'width']);
+  assert.equal(typeof (result as unknown as Record<string, unknown>).mutate, 'undefined');
+  assert.equal(typeof (result as unknown as Record<string, unknown>).checkpoint, 'undefined');
+  assert.equal(await readFile(join(root, 'character.json'), 'utf8'), files['character.json']);
+  assert.deepEqual(await readdir(root, { recursive: true, encoding: 'utf8' }), before);
+});
+
+test('init survives a direct edit and every checkpoint allocates the committed revision', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-workspace-checkpoint-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const starter = canonicalStringify(fixtureBundle());
+  const workspace = await CharacterWorkspace.create(root, { 'character.json': starter }, { checkpointName: 'init' });
+  const edited = canonicalStringify({
+    ...fixtureBundle(),
+    parts: { ...fixtureBundle().parts, chest: part('starter-chest', 'chest', ['1']) },
+    equipment: { ...fixtureBundle().equipment, chest: 'starter-chest' },
+  });
+  await writeFile(join(root, 'character.json'), edited, 'utf8');
+
+  const first = await workspace.checkpoint('edited');
+  assert.deepEqual(first, { id: 'checkpoint-2', name: 'edited', revision: 2, files: ['character.json'] });
+  const checkpoint1 = await readFile(join(root, '.pxs-gen/checkpoints/checkpoint-1.json'), 'utf8');
+  const checkpoint2 = await readFile(join(root, '.pxs-gen/checkpoints/checkpoint-2.json'), 'utf8');
+  assert.equal(JSON.parse(checkpoint1).files['character.json'], starter);
+  assert.equal(JSON.parse(checkpoint2).files['character.json'], edited);
+  assert.deepEqual(workspace.listCheckpoints().map((entry) => [entry.id, entry.name, entry.revision]), [
+    ['checkpoint-1', 'init', 1],
+    ['checkpoint-2', 'edited', 2],
+  ]);
+
+  await workspace.patchPartAnchor('hair', { x: 0, y: 1 });
+  const latest = await workspace.undo();
+  assert.equal(latest.dryRun, false);
+  if (latest.dryRun) return;
+  assert.deepEqual(latest.result.restored.id, 'checkpoint-2');
+  assert.equal(latest.revision, 4);
+  assert.equal(workspace.readBundle().parts.chest?.id, 'starter-chest');
+  assert.deepEqual(workspace.readBundle().parts.hair?.raster.default.anchor, [0, 0]);
+
+  const initial = await workspace.undo('checkpoint-1');
+  assert.equal(initial.dryRun, false);
+  if (initial.dryRun) return;
+  assert.equal(initial.revision, 5);
+  assert.equal(await readFile(join(root, 'character.json'), 'utf8'), starter);
+  assert.equal(workspace.readBundle().parts.chest, undefined);
+
+  const further = await workspace.checkpoint('after-restore');
+  assert.deepEqual(further, { id: 'checkpoint-6', name: 'after-restore', revision: 6, files: ['character.json'] });
+  assert.equal(await readFile(join(root, '.pxs-gen/checkpoints/checkpoint-1.json'), 'utf8'), checkpoint1);
+  assert.equal(await readFile(join(root, '.pxs-gen/checkpoints/checkpoint-2.json'), 'utf8'), checkpoint2);
+  assert.deepEqual(workspace.listCheckpoints().map((entry) => entry.id), ['checkpoint-1', 'checkpoint-2', 'checkpoint-6']);
 });
 
 test('create canonicalizes a pretty-printed character.json before committing', async (t) => {
