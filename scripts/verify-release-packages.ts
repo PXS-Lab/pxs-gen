@@ -39,7 +39,28 @@ const MCP_TOOLS = [
   'pxs_preview',
 ] as const;
 const CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview'] as const;
-const VIEWER_ASSETS = ['app.js', 'index.html', 'sandbox.js', 'store.js', 'styles.css'] as const;
+const VIEWER_ASSETS = [
+  'app.js',
+  'compare.js',
+  'deck.js',
+  'guides.js',
+  'index.html',
+  'loaders.js',
+  'measure.js',
+  'qa.js',
+  'slots.js',
+  'styles.css',
+] as const;
+const MAPPED_BROWSER_SPECIFIERS: Record<string, true> = {
+  'pxs-gen/protocol': true,
+  'pxs-gen/pixel': true,
+  'pxs-gen/runtime': true,
+  'pxs-gen/render-canvas2d': true,
+  '@pxs-gen/protocol': true,
+  '@pxs-gen/pixel': true,
+  '@pxs-gen/runtime': true,
+  '@pxs-gen/render-canvas2d': true,
+};
 const V2_ASSETS_DIR = 'dist/protocol/src/v2-assets';
 const PACKAGES_DIR_OVERRIDE = process.env.PXS_GEN_PACKAGES_DIR;
 const PACKAGES_OUT_ROOT = PACKAGES_DIR_OVERRIDE ? resolve(PACKAGES_DIR_OVERRIDE) : join(REPO_ROOT, 'dist-packages');
@@ -75,6 +96,11 @@ function run(command: string, args: readonly string[], cwd: string, input?: stri
   return child.stdout;
 }
 
+function isWithin(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
 function collectEmittedFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -85,8 +111,9 @@ function collectEmittedFiles(dir: string): string[] {
   return out.sort();
 }
 
-function assertCleanSpecifiers(distDir: string): void {
+function assertCleanSpecifiers(distDir: string, browserRoots: readonly string[] = []): void {
   for (const file of collectEmittedFiles(distDir)) {
+    const browserRoot = browserRoots.find((root) => isWithin(root, file));
     const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
     const visit = (node: ts.Node): void => {
       let specifier: string | null = null;
@@ -113,16 +140,101 @@ function assertCleanSpecifiers(distDir: string): void {
         specifier = node.argument.literal.text;
       }
       if (specifier !== null) {
-        if (specifier.startsWith('@pxs-gen/')) {
-          fail(`${file} retains workspace specifier "${specifier}"`);
-        }
-        if (/^\.[^'"\n]*\.ts$/.test(specifier)) {
-          fail(`${file} retains relative .ts specifier "${specifier}"`);
+        if (browserRoot) {
+          if (specifier.startsWith('.')) {
+            if (/^\.[^'"\n]*\.ts$/.test(specifier)) {
+              fail(`${file} retains relative .ts specifier "${specifier}"`);
+            }
+            if (!isWithin(browserRoot, resolve(dirname(file), specifier))) {
+              fail(`${file} relative browser specifier escapes ${browserRoot}: "${specifier}"`);
+            }
+          } else if (MAPPED_BROWSER_SPECIFIERS[specifier] !== true) {
+            fail(`${file} uses unmapped browser specifier "${specifier}"`);
+          }
+        } else {
+          if (specifier.startsWith('@pxs-gen/')) {
+            fail(`${file} retains workspace specifier "${specifier}"`);
+          }
+          if (/^\.[^'"\n]*\.ts$/.test(specifier)) {
+            fail(`${file} retains relative .ts specifier "${specifier}"`);
+          }
         }
       }
       ts.forEachChild(node, visit);
     };
     visit(source);
+  }
+}
+
+function relativeFiles(root: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string, prefix: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(join(dir, entry.name), rel);
+      else out.push(rel);
+    }
+  };
+  walk(root, '');
+  return out.sort();
+}
+
+function fileHash(path: string): string {
+  return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+function assertTreeMatches(
+  label: string,
+  actualRoot: string,
+  expectedRoot: string,
+  filterExpected: (rel: string) => boolean = () => true,
+): void {
+  for (const root of [actualRoot, expectedRoot]) {
+    if (!existsSync(root)) fail(`${label}: missing directory ${root}`);
+  }
+  const actualFiles = relativeFiles(actualRoot);
+  const expectedFiles = relativeFiles(expectedRoot).filter(filterExpected);
+  if (JSON.stringify(actualFiles) !== JSON.stringify(expectedFiles)) {
+    fail(`${label} file set differs: ${JSON.stringify(actualFiles)} != ${JSON.stringify(expectedFiles)}`);
+  }
+  for (const rel of expectedFiles) {
+    const actualDigest = fileHash(join(actualRoot, rel));
+    const expectedDigest = fileHash(join(expectedRoot, rel));
+    if (actualDigest !== expectedDigest) {
+      fail(`${label} bytes differ for ${rel}: ${actualDigest} !== ${expectedDigest}`);
+    }
+  }
+}
+
+function assertBrowserImportMap(htmlPath: string): void {
+  const match = /<script\s+type="importmap">\s*([\s\S]*?)\s*<\/script>/.exec(readFileSync(htmlPath, 'utf8'));
+  if (!match) fail(`${htmlPath} missing importmap`);
+  const importMap = JSON.parse(match[1]!) as { imports?: Record<string, unknown> };
+  const imports = importMap.imports ?? {};
+  const keys = Object.keys(imports).sort();
+  const expectedKeys = Object.keys(MAPPED_BROWSER_SPECIFIERS).sort();
+  if (JSON.stringify(keys) !== JSON.stringify(expectedKeys)) {
+    fail(`${htmlPath} importmap keys ${JSON.stringify(keys)} != mapped core subpaths`);
+  }
+  for (const name of CORE_SUBPATHS) {
+    const expectedValue = `./vendor/${name}/src/index.js`;
+    for (const prefix of ['pxs-gen', '@pxs-gen']) {
+      const specifier = `${prefix}/${name}`;
+      if (imports[specifier] !== expectedValue) {
+        fail(`${htmlPath} importmap ${specifier} must map to ${expectedValue}`);
+      }
+    }
+  }
+}
+
+function assertFileMatches(label: string, actualFile: string, expectedFile: string): void {
+  for (const file of [actualFile, expectedFile]) {
+    if (!existsSync(file)) fail(`${label}: missing file ${file}`);
+  }
+  const actualDigest = fileHash(actualFile);
+  const expectedDigest = fileHash(expectedFile);
+  if (actualDigest !== expectedDigest) {
+    fail(`${label} bytes differ: ${actualDigest} !== ${expectedDigest}`);
   }
 }
 
@@ -259,7 +371,13 @@ async function main(): Promise<void> {
     version: string;
   };
 
+  const viewerAssetsDir = join(REPO_ROOT, 'packages', 'viewer', 'assets');
+  const viewerDistDir = join(REPO_ROOT, 'packages', 'viewer', 'dist');
   assertCleanSpecifiers(join(REPO_ROOT, 'dist'));
+  if (!existsSync(viewerDistDir)) {
+    fail(`missing Viewer static distribution at ${viewerDistDir}; run "npm run build" first`);
+  }
+  assertCleanSpecifiers(viewerDistDir, [join(viewerDistDir, 'assets'), join(viewerDistDir, 'vendor')]);
   for (const pkg of PUBLIC_PACKAGES) {
     if (pkg.isRoot) continue;
     const stageDir = join(PACKAGES_OUT_ROOT, pkg.id);
@@ -267,7 +385,10 @@ async function main(): Promise<void> {
     if (!existsSync(pkgDist)) {
       fail(`missing staged build for ${pkg.name} at ${pkgDist}; run "npm run build:packages" first`);
     }
-    assertCleanSpecifiers(pkgDist);
+    assertCleanSpecifiers(
+      pkgDist,
+      pkg.id === 'cli' ? [join(pkgDist, 'viewer', 'assets'), join(pkgDist, 'viewer', 'vendor')] : [],
+    );
     const manifest = JSON.parse(readFileSync(join(stageDir, 'package.json'), 'utf8')) as {
       name?: string;
       dependencies?: Record<string, string>;
@@ -286,16 +407,58 @@ async function main(): Promise<void> {
     }
   }
 
-  const viewerSourceAssets = readdirSync(join(REPO_ROOT, 'packages', 'viewer', 'assets')).sort();
+  const viewerSourceAssets = readdirSync(viewerAssetsDir)
+    .filter((name) => !name.endsWith('.d.ts'))
+    .sort();
   if (JSON.stringify(viewerSourceAssets) !== JSON.stringify([...VIEWER_ASSETS].sort())) {
     fail(`unexpected Viewer assets: ${JSON.stringify(viewerSourceAssets)}`);
   }
-  const stagedCliViewerDir = join(PACKAGES_OUT_ROOT, 'cli', 'dist', 'viewer');
-  const stagedViewerAssets = readdirSync(join(stagedCliViewerDir, 'assets')).sort();
-  if (JSON.stringify(stagedViewerAssets) !== JSON.stringify(viewerSourceAssets)) {
-    fail(`staged CLI Viewer assets mismatch: ${JSON.stringify(stagedViewerAssets)}`);
+  assertTreeMatches(
+    'Viewer dist assets vs source',
+    join(viewerDistDir, 'assets'),
+    viewerAssetsDir,
+    (rel) => !rel.endsWith('.d.ts'),
+  );
+  assertFileMatches(
+    'Viewer dist index.html vs source',
+    join(viewerDistDir, 'index.html'),
+    join(viewerAssetsDir, 'index.html'),
+  );
+  assertBrowserImportMap(join(viewerDistDir, 'index.html'));
+  const viewerVendorDir = join(viewerDistDir, 'vendor');
+  if (!existsSync(viewerVendorDir)) fail(`missing Viewer dist vendor at ${viewerVendorDir}`);
+  const viewerVendorEntries = readdirSync(viewerVendorDir, { withFileTypes: true });
+  const viewerVendorRoots = viewerVendorEntries.map((entry) => entry.name).sort();
+  if (JSON.stringify(viewerVendorRoots) !== JSON.stringify([...CORE_SUBPATHS].sort())) {
+    fail(`Viewer dist vendor roots ${JSON.stringify(viewerVendorRoots)} != four core subpaths`);
   }
-  for (const viewerModule of ['index.js', 'server.js', 'security.js']) {
+  if (viewerVendorEntries.some((entry) => !entry.isDirectory())) {
+    fail('Viewer dist vendor contains non-directory entries');
+  }
+  for (const vendor of CORE_SUBPATHS) {
+    assertTreeMatches(
+      `Viewer dist vendor/${vendor} vs core dist`,
+      join(viewerVendorDir, vendor),
+      join(REPO_ROOT, 'dist', vendor),
+    );
+  }
+  const stagedCliViewerDir = join(PACKAGES_OUT_ROOT, 'cli', 'dist', 'viewer');
+  assertTreeMatches(
+    'staged CLI Viewer assets',
+    join(stagedCliViewerDir, 'assets'),
+    join(viewerDistDir, 'assets'),
+  );
+  assertFileMatches(
+    'staged CLI Viewer index.html',
+    join(stagedCliViewerDir, 'index.html'),
+    join(viewerDistDir, 'index.html'),
+  );
+  assertTreeMatches(
+    'staged CLI Viewer vendor',
+    join(stagedCliViewerDir, 'vendor'),
+    join(viewerDistDir, 'vendor'),
+  );
+  for (const viewerModule of ['index.js', 'server.js', 'static-server.js']) {
     if (!existsSync(join(stagedCliViewerDir, 'src', viewerModule))) {
       fail(`staged CLI Viewer missing server module ${viewerModule}`);
     }
@@ -387,13 +550,37 @@ async function main(): Promise<void> {
     }
     for (const required of [
       'package/dist/cli/src/index.js',
+      'package/dist/viewer/index.html',
       'package/dist/viewer/src/index.js',
       'package/dist/viewer/src/server.js',
-      'package/dist/viewer/src/security.js',
+      'package/dist/viewer/src/static-server.js',
+      'package/dist/viewer/vendor/protocol/src/index.js',
+      'package/dist/viewer/vendor/pixel/src/index.js',
+      'package/dist/viewer/vendor/runtime/src/index.js',
+      'package/dist/viewer/vendor/render-canvas2d/src/index.js',
       'package/templates/starter-humanoid/character.json',
     ]) {
       if (!cliTarList.includes(required)) fail(`@pxs-gen/cli tarball missing ${required}`);
     }
+    const cliExtractDir = join(workDir, 'cli-tarball');
+    mkdirSync(cliExtractDir, { recursive: true });
+    run('tar', ['-xzf', cliTarball.path, '-C', cliExtractDir], workDir);
+    const tarballViewerDir = join(cliExtractDir, 'package', 'dist', 'viewer');
+    assertTreeMatches(
+      'tarball CLI Viewer assets vs staged',
+      join(tarballViewerDir, 'assets'),
+      join(stagedCliViewerDir, 'assets'),
+    );
+    assertFileMatches(
+      'tarball CLI Viewer index.html vs staged',
+      join(tarballViewerDir, 'index.html'),
+      join(stagedCliViewerDir, 'index.html'),
+    );
+    assertTreeMatches(
+      'tarball CLI Viewer vendor vs staged',
+      join(tarballViewerDir, 'vendor'),
+      join(stagedCliViewerDir, 'vendor'),
+    );
     const cliTarballReadme = run('tar', ['-xOf', cliTarball.path, 'package/README.md'], workDir);
     for (const command of CLI_COMMANDS) {
       if (!cliTarballReadme.includes(`pxs-gen ${command}`)) fail(`packed CLI readme missing pxs-gen ${command}`);
