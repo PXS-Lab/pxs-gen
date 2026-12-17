@@ -21,7 +21,7 @@ import {
 import { mountViewerApp } from '../assets/app.js';
 import { buildOverflowModel } from '../assets/guides.js';
 
-const CLOTH = ['#112233', '#445566', '#778899'];
+const CLOTH: [string, string, string] = ['#112233', '#445566', '#778899'];
 const SIZE = 64;
 
 interface MutablePart {
@@ -29,6 +29,7 @@ interface MutablePart {
   slot: string;
   raster: { default: PoseRaster };
   vfxId?: string;
+  noOutline?: boolean;
 }
 
 interface MutableBundle {
@@ -82,7 +83,7 @@ function extension(id: string): ActionExtension {
     id,
     name: `Extension ${id}`,
     loop: false,
-    frames: [{ pose: 'default', durationMs: 100 }],
+    frames: [{ durationMs: 100, layers: {} }],
   };
 }
 
@@ -90,7 +91,7 @@ function comparisonBundle(): V2Bundle {
   return baseBundle((bundle) => {
     addPart(bundle, 'head', 'delta-head', { grid: ['1111'], anchor: [0, 0] });
     const row = new Array<string>(27).fill('.');
-    row[0] = '1';
+    row[20] = '1';
     row[26] = '1';
     addPart(bundle, 'weapon', 'wide-blade', { grid: [row.join('')], anchor: [0, 0] });
     bundle.equipment.weapon = 'wide-blade';
@@ -99,6 +100,7 @@ function comparisonBundle(): V2Bundle {
         id: 'spark',
         slot: 'vfx',
         vfxId: 'vfx_slash_arc',
+        noOutline: true,
         raster: { default: { grid: ['1'], anchor: [0, 0] } },
       },
     };
@@ -219,8 +221,6 @@ interface TestFrame {
   width: 64;
   height: 64;
   durationMs: number;
-  requestedPose: 'default';
-  resolvedPose: 'default';
   rgba: Uint8ClampedArray;
 }
 
@@ -249,8 +249,6 @@ function makeFrame(edit: (rgba: Uint8ClampedArray) => void): TestFrame {
     width: 64,
     height: 64,
     durationMs: 100,
-    requestedPose: 'default',
-    resolvedPose: 'default',
     rgba,
   };
 }

@@ -12,10 +12,10 @@ const sharedBundle: V2Bundle = {
   schemaVersion: 'pxs-gen/2.0',
   id: 'shared.hero',
   base: 'humanoid-64',
-  actionLib: '1.0.0',
+  actionLib: '2.0.0',
   palette: {
     ramps: {
-      armor: ['#5078c8', '#2f4e8a'],
+      armor: ['#2f4e8a', '#4063a9', '#5078c8'],
     },
     slotRamps: {
       helmet: 'armor',
@@ -29,7 +29,7 @@ const sharedBundle: V2Bundle = {
       slot: 'helmet',
       raster: {
         default: {
-          grid: ['1111', '.11.'],
+          grid: ['3333', '.33.'],
           anchor: [1, 0],
         },
       },

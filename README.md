@@ -23,7 +23,7 @@
 
 **pxs-gen** describes a fixed 64×64 pixel character as a portable `pxs-gen/2.0` delta bundle on the immutable `humanoid-64` base, compiles it into deterministic frames, and drives or renders it in the browser with zero runtime dependencies.
 
-- **Protocol (`pxs-gen/2.0`)** — fixed 64×64 canvas, `groundY = 50`, delta-only bundles, closed body/equipment/VFX slots, 9 layer groups, 14 pose variants, typed `pxs-action-ext/2.0` action extensions and the locked 28-action `1.0.0` library.
+- **Protocol (`pxs-gen/2.0`)** — fixed 64×64 canvas, `groundY = 50`, delta-only bundles, closed body/equipment/VFX slots, 9 layer groups, 14 pose variants, typed `pxs-action-ext/2.0` action extensions and the locked 28-action `2.0.0` library.
 - **Compiler (`pxs-gen/pixel`)** — `compileV2Character` / `compileV2Bundle` produce deterministic RGBA frames plus structural diagnostics (`EDGE_OVERFLOW`, `ANCHOR_DRIFT`, `LAYER_CLIPPING`, `DETACHED_LIMB`, `POSE_MISSING`, `EMPTY_FRAME`).
 - **Runtime & renderer** — `createV2Playback` drives deterministic playback; `drawFrame`, `drawFrameComposite`, `CharacterController` and `<pxs-character>` render to Canvas 2D in browsers, React and Vue.
 - **Authoring tools** — the `pxs-gen` CLI (exactly 8 commands), the `@pxs-gen/mcp` stdio server (exactly 7 tools) and a static local Viewer with drag-and-drop loading, a 28-action deck, whitebox comparison and structural diagnostics.

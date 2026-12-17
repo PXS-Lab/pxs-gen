@@ -17,7 +17,7 @@ function visibilityBundle(): V2Bundle {
     },
     parts: {
       ...base.parts,
-      helmet: { ...base.parts.helmet!, hidesSlots: ['hair'] },
+      helmet: { ...base.parts.helmet!, hidesHair: true },
       weapon: {
         id: 'weapon',
         slot: 'weapon',
@@ -27,20 +27,27 @@ function visibilityBundle(): V2Bundle {
     },
     equipment: { ...base.equipment, hair: 'hair', weapon: 'weapon' },
     vfxParts: {
-      slash: {
-        id: 'slash',
+      vfx_slash_arc: {
+        id: 'vfx_slash_arc',
         slot: 'vfx',
         vfxId: 'vfx_slash_arc',
+        noOutline: true,
         raster: { default: { grid: ['1'], anchor: [0, 0] } },
       },
     },
-    vfx: { vfx_slash_arc: 'slash' },
+    vfx: { vfx_slash_arc: 'vfx_slash_arc' },
     actionExtensions: [{
       schemaVersion: 'pxs-action-ext/2.0',
       id: 'wave',
       name: 'Wave',
       loop: false,
-      frames: [{ pose: 'default', durationMs: 100 }],
+      frames: [{
+        durationMs: 100,
+        layers: {
+          weapon: { variant: 'strike' },
+          vfx: { partOverride: 'vfx_slash_arc' },
+        },
+      }],
     }],
   };
 }
@@ -65,14 +72,15 @@ function nonFirstActionVisibilityBundle(): V2Bundle {
     },
     equipment: { ...base.equipment, weapon: 'weapon' },
     vfxParts: {
-      sprint: {
-        id: 'sprint',
+      vfx_sprint_wind: {
+        id: 'vfx_sprint_wind',
         slot: 'vfx',
         vfxId: 'vfx_sprint_wind',
+        noOutline: true,
         raster: { default: { grid: ['1'], anchor: [0, 0] } },
       },
     },
-    vfx: { vfx_sprint_wind: 'sprint' },
+    vfx: { vfx_sprint_wind: 'vfx_sprint_wind' },
   };
 }
 
@@ -87,8 +95,34 @@ function inspectSheetBundle(): V2Bundle {
       name: 'A ext',
       loop: false,
       frames: [
-        { pose: 'windup', durationMs: 100, dx: 2, dy: 1, flip: true },
-        { pose: 'default', durationMs: 100, dx: -1, dy: 0 },
+        {
+          durationMs: 100,
+          layers: {
+            torso: { dx: 2, dy: 1 },
+            bust: { dx: 2, dy: 1 },
+            legs: { dx: 2, dy: 1 },
+            arms: { dx: 2, dy: 1 },
+            head: { dx: 2, dy: 1, variant: 'windup' },
+            cape: { dx: 2, dy: 1 },
+            weapon: { dx: 2, dy: 1 },
+            offhand: { dx: 2, dy: 1 },
+            vfx: { dx: 2, dy: 1 },
+          },
+        },
+        {
+          durationMs: 100,
+          layers: {
+            torso: { dx: -1, dy: 0 },
+            bust: { dx: -1, dy: 0 },
+            legs: { dx: -1, dy: 0 },
+            arms: { dx: -1, dy: 0 },
+            head: { dx: -1, dy: 0 },
+            cape: { dx: -1, dy: 0 },
+            weapon: { dx: -1, dy: 0 },
+            offhand: { dx: -1, dy: 0 },
+            vfx: { dx: -1, dy: 0 },
+          },
+        },
       ],
     }],
   };
@@ -171,7 +205,11 @@ test('single preview honors facing, frameIndex, actionId, partId and hideEquipme
   assert.equal(facingW.manifest.mirrored, true);
   assert.equal(facingW.manifest.actionId, 'walk');
   assert.equal(facingW.manifest.frameIndex, 2);
-  assert.equal(facingW.manifest.elapsedMs, 120 + 120);
+  assert.equal(
+    facingW.manifest.elapsedMs,
+    compileV2Character(bundle, { facing: 'w', hideEquipment: true }).frames.walk.frames
+      .slice(0, 2).reduce((sum, entry) => sum + entry.durationMs, 0),
+  );
   const decoded = decodePng(facingW.png);
   assert.deepEqual([...decoded.rgba], [...expected.rgba]);
   assert.equal(facingW.manifest.partAnchorPx.helmet, undefined);
@@ -218,10 +256,10 @@ test('inspect lays out sorted actions and frame columns and reports cell origins
   assert.equal(preview.height, actionIds.length * 64);
   assert.deepEqual(Object.keys(preview.manifest.frames), actionIds);
   const idleRow = actionIds.indexOf('idle');
-  assert.deepEqual(preview.manifest.frames.idle, [
-    { x: 0, y: idleRow * 64 },
-    { x: 64, y: idleRow * 64 },
-  ]);
+  assert.deepEqual(
+    preview.manifest.frames.idle,
+    compiled.frames.idle.frames.map((_, frameIndex) => ({ x: frameIndex * 64, y: idleRow * 64 })),
+  );
   assert.equal(preview.manifest.cellWidth, 64);
   assert.equal(preview.manifest.cellHeight, 64);
   const decoded = decodePng(preview.png, { maxDimension: 4096 });
@@ -264,24 +302,25 @@ test('inspect manifest part union covers later-action VFX with sheet-wide anchor
   const inspectAll = workspace.renderPreview({ mode: 'inspect', scale: 1, facing: 'e' });
   const actionIds = Object.keys(compiled.frames).sort();
 
-  assert.deepEqual(Object.keys(inspectAll.manifest.partAnchorPx).sort(), ['helmet', 'sprint', 'weapon']);
-  assert.deepEqual(Object.keys(inspectAll.manifest.occupiedBBoxPx.parts).sort(), ['helmet', 'sprint', 'weapon']);
+  assert.deepEqual(Object.keys(inspectAll.manifest.partAnchorPx).sort(), ['helmet', 'vfx_sprint_wind', 'weapon']);
+  assert.deepEqual(Object.keys(inspectAll.manifest.occupiedBBoxPx.parts).sort(), ['helmet', 'vfx_sprint_wind', 'weapon']);
 
-  const inspectSprint = workspace.renderPreview({ mode: 'inspect', scale: 1, facing: 'e', partId: 'sprint' });
-  assert.deepEqual(Object.keys(inspectSprint.manifest.partAnchorPx), ['sprint']);
-  assert.deepEqual(Object.keys(inspectSprint.manifest.occupiedBBoxPx.parts), ['sprint']);
+  const inspectSprint = workspace.renderPreview({ mode: 'inspect', scale: 1, facing: 'e', partId: 'vfx_sprint_wind' });
+  assert.deepEqual(Object.keys(inspectSprint.manifest.partAnchorPx), ['vfx_sprint_wind']);
+  assert.deepEqual(Object.keys(inspectSprint.manifest.occupiedBBoxPx.parts), ['vfx_sprint_wind']);
 
   let expectedAnchor: { x: number; y: number; cell: [number, number] } | null = null;
   let expectedBBox: { x0: number; y0: number; x1: number; y1: number } | null = null;
-  for (const actionId of ['run', 'walk'] as const) {
+  for (const actionId of ['run'] as const) {
     const row = actionIds.indexOf(actionId);
     assert.ok(row >= 0, `${actionId} row exists`);
     const frameCount = compiled.frames[actionId].frames.length;
     for (let frameIndex = 0; frameIndex < frameCount; frameIndex += 1) {
       const single = workspace.renderPreview({
-        mode: 'single', actionId, frameIndex, scale: 1, facing: 'e', partId: 'sprint',
+        mode: 'single', actionId, frameIndex, scale: 1, facing: 'e', partId: 'vfx_sprint_wind',
       });
-      const anchor = single.manifest.partAnchorPx.sprint;
+      const anchor = single.manifest.partAnchorPx.vfx_sprint_wind;
+      if (anchor === undefined) continue;
       const cellX = frameIndex * 64;
       const cellY = row * 64;
       if (expectedAnchor === null) {
@@ -291,7 +330,7 @@ test('inspect manifest part union covers later-action VFX with sheet-wide anchor
           cell: [anchor.cell[0] + cellX, anchor.cell[1] + cellY],
         };
       }
-      const rect = single.manifest.occupiedBBoxPx.parts.sprint;
+      const rect = single.manifest.occupiedBBoxPx.parts.vfx_sprint_wind;
       const shifted = {
         x0: rect.x0 + cellX,
         y0: rect.y0 + cellY,
@@ -310,9 +349,9 @@ test('inspect manifest part union covers later-action VFX with sheet-wide anchor
   }
   assert.ok(expectedAnchor);
   assert.ok(expectedBBox);
-  assert.deepEqual(inspectSprint.manifest.partAnchorPx.sprint, expectedAnchor);
-  assert.deepEqual(inspectSprint.manifest.occupiedBBoxPx.parts.sprint, expectedBBox);
-  assert.ok(inspectSprint.manifest.partAnchorPx.sprint.cell[1] > 0, 'later-action anchor uses its sheet row');
+  assert.deepEqual(inspectSprint.manifest.partAnchorPx.vfx_sprint_wind, expectedAnchor);
+  assert.deepEqual(inspectSprint.manifest.occupiedBBoxPx.parts.vfx_sprint_wind, expectedBBox);
+  assert.ok(inspectSprint.manifest.partAnchorPx.vfx_sprint_wind.cell[1] > 0, 'later-action anchor uses its sheet row');
 });
 
 test('inspect manifest cell pose, mirroring and anchor match per-frame single placement', async (t) => {
@@ -321,7 +360,7 @@ test('inspect manifest cell pose, mirroring and anchor match per-frame single pl
   const inspect = workspace.renderPreview({ mode: 'inspect', scale: 1, facing: 'e' });
   const actionIds = Object.keys(inspect.manifest.frames);
   assert.equal(actionIds[0], 'a_ext');
-  assert.equal(inspect.manifest.mirrored, null);
+  assert.equal(inspect.manifest.mirrored, false);
   assert.equal(inspect.manifest.actionId, null);
   assert.equal(inspect.manifest.frameIndex, null);
   assert.equal(inspect.manifest.elapsedMs, null);
@@ -339,10 +378,10 @@ test('inspect manifest cell pose, mirroring and anchor match per-frame single pl
   const westInspect = workspace.renderPreview({ mode: 'inspect', scale: 1, facing: 'w' });
   const singleWestExt0 = workspace.renderPreview({ mode: 'single', actionId: 'a_ext', frameIndex: 0, scale: 1, facing: 'w' });
   assert.deepEqual(westInspect.manifest.partAnchorPx.hair, singleWestExt0.manifest.partAnchorPx.hair);
-  assert.equal(westInspect.manifest.mirrored, null);
+  assert.equal(westInspect.manifest.mirrored, true);
 });
 
-test('manifest and partId apply compiler visibility for hidesSlots, attackOnly and VFX eligibility', async (t) => {
+test('manifest and partId apply compiler visibility for hidesHair, attackOnly and VFX overrides', async (t) => {
   const { root } = await makeWorkspace(t, visibilityBundle());
   const workspace = await CharacterWorkspace.open(root);
 
@@ -359,11 +398,11 @@ test('manifest and partId apply compiler visibility for hidesSlots, attackOnly a
   const helmetOnly = workspace.renderPreview({ mode: 'single', actionId: 'idle', partId: 'helmet', scale: 1 });
   assert.deepEqual(Object.keys(helmetOnly.manifest.partAnchorPx), ['helmet']);
 
-  const attack = workspace.renderPreview({ mode: 'single', actionId: 'attack', scale: 1 });
-  assert.deepEqual(Object.keys(attack.manifest.partAnchorPx).sort(), ['helmet', 'slash', 'weapon']);
-  assert.deepEqual(Object.keys(attack.manifest.occupiedBBoxPx.parts).sort(), ['helmet', 'slash', 'weapon']);
-  for (const shown of ['weapon', 'slash']) {
-    const filtered = workspace.renderPreview({ mode: 'single', actionId: 'attack', partId: shown, scale: 1 });
+  const attack = workspace.renderPreview({ mode: 'single', actionId: 'attack', frameIndex: 1, scale: 1 });
+  assert.deepEqual(Object.keys(attack.manifest.partAnchorPx).sort(), ['helmet', 'vfx_slash_arc', 'weapon']);
+  assert.deepEqual(Object.keys(attack.manifest.occupiedBBoxPx.parts).sort(), ['helmet', 'vfx_slash_arc', 'weapon']);
+  for (const shown of ['weapon', 'vfx_slash_arc']) {
+    const filtered = workspace.renderPreview({ mode: 'single', actionId: 'attack', frameIndex: 1, partId: shown, scale: 1 });
     assert.deepEqual(Object.keys(filtered.manifest.partAnchorPx), [shown]);
   }
   assert.throws(
@@ -372,9 +411,9 @@ test('manifest and partId apply compiler visibility for hidesSlots, attackOnly a
   );
 
   const extension = workspace.renderPreview({ mode: 'single', actionId: 'wave', scale: 1 });
-  assert.deepEqual(Object.keys(extension.manifest.partAnchorPx).sort(), ['helmet', 'slash', 'weapon']);
+  assert.deepEqual(Object.keys(extension.manifest.partAnchorPx).sort(), ['helmet', 'vfx_slash_arc', 'weapon']);
 
-  const hiddenEquipment = workspace.renderPreview({ mode: 'single', actionId: 'attack', hideEquipment: true, scale: 1 });
+  const hiddenEquipment = workspace.renderPreview({ mode: 'single', actionId: 'attack', frameIndex: 1, hideEquipment: true, scale: 1 });
   assert.deepEqual(hiddenEquipment.manifest.partAnchorPx, {});
   assert.deepEqual(hiddenEquipment.manifest.occupiedBBoxPx.parts, {});
   assert.throws(
@@ -388,19 +427,19 @@ test('inspect partId accepts parts visible in any rendered action while single s
   const workspace = await CharacterWorkspace.open(root);
 
   assert.throws(
-    () => workspace.renderPreview({ mode: 'single', actionId: 'idle', partId: 'sprint', scale: 1 }),
+    () => workspace.renderPreview({ mode: 'single', actionId: 'idle', partId: 'vfx_sprint_wind', scale: 1 }),
     (error: unknown) => error instanceof WorkspaceError && error.code === 'PREVIEW_INVALID',
     'sprint VFX is ineligible for idle single preview',
   );
   assert.throws(
-    () => workspace.renderPreview({ mode: 'single', actionId: 'attack', partId: 'sprint', scale: 1 }),
+    () => workspace.renderPreview({ mode: 'single', actionId: 'walk', partId: 'vfx_sprint_wind', scale: 1 }),
     (error: unknown) => error instanceof WorkspaceError && error.code === 'PREVIEW_INVALID',
-    'sprint VFX is ineligible for attack single preview',
+    'sprint VFX is not overridden by walk frames',
   );
-  const walkSprint = workspace.renderPreview({ mode: 'single', actionId: 'walk', partId: 'sprint', scale: 1 });
-  assert.deepEqual(Object.keys(walkSprint.manifest.partAnchorPx), ['sprint']);
+  const runSprint = workspace.renderPreview({ mode: 'single', actionId: 'run', frameIndex: 1, partId: 'vfx_sprint_wind', scale: 1 });
+  assert.deepEqual(Object.keys(runSprint.manifest.partAnchorPx), ['vfx_sprint_wind']);
 
-  const inspectSprint = workspace.renderPreview({ mode: 'inspect', partId: 'sprint', scale: 1 });
+  const inspectSprint = workspace.renderPreview({ mode: 'inspect', partId: 'vfx_sprint_wind', scale: 1 });
   assert.equal(inspectSprint.manifest.mode, 'inspect');
   assert.throws(
     () => workspace.renderPreview({ mode: 'inspect', partId: 'missing', scale: 1 }),

@@ -1,4 +1,4 @@
-import { BODY_SLOTS, HUMANOID_64_BASE, type BodySlot, type CharacterSlot, type GenericVfxId, type PoseVariant, type RGBA, type V2Bundle, type V2Part } from '@pxs-gen/protocol';
+import { BODY_SLOTS, HUMANOID_64_BASE, type BodySlot, type CharacterSlot, type GenericVfxId, type PaletteMaterial, type PoseVariant, type RGBA, type V2Bundle, type V2Part } from '@pxs-gen/protocol';
 
 import { decodePng } from './png.ts';
 import { WorkspaceError } from './transaction.ts';
@@ -36,9 +36,11 @@ interface MutablePart {
     default: MutableRaster;
     poses?: Record<string, MutableRaster>;
   };
-  hidesSlots?: readonly CharacterSlot[];
+  hidesHair?: boolean;
+  noOutline?: boolean;
   attackOnly?: boolean;
   vfxId?: GenericVfxId;
+  symbols?: Readonly<Partial<Record<'1' | '2' | '3' | '4' | '5' | '6', PaletteMaterial>>>;
 }
 
 interface MutablePalette {
@@ -170,6 +172,22 @@ function upsertPart(bundle: MutableBundle, part: V2Part): void {
   }
 }
 
+/** Digit symbols 1..6 map to tiers dark, mid, light, highlight, deep, outline. */
+function tierColors(ramp: readonly string[]): Array<{ symbol: string; color: string }> {
+  if (ramp.length === 6) {
+    const [outline, deep, dark, mid, light, highlight] = ramp as [string, string, string, string, string, string];
+    return [
+      { symbol: '1', color: dark },
+      { symbol: '2', color: mid },
+      { symbol: '3', color: light },
+      { symbol: '4', color: highlight },
+      { symbol: '5', color: deep },
+      { symbol: '6', color: outline },
+    ];
+  }
+  return ramp.map((color, index) => ({ symbol: String(index + 1), color }));
+}
+
 function rampFor(part: MutablePart, palette: MutablePalette): readonly string[] {
   let rampName: string | undefined;
   if (part.slot === 'vfx') {
@@ -188,7 +206,7 @@ function importPng(bundle: MutableBundle, operation: Extract<WorkspaceOperation,
   const part = findPart(bundle, operation.partId);
   const ramp = rampFor(part, bundle.palette);
   const symbols = new Map<string, string>();
-  ramp.forEach((color, index) => symbols.set(color.toLowerCase(), String(index + 1)));
+  for (const { symbol, color } of tierColors(ramp)) symbols.set(color.toLowerCase(), symbol);
   const decoded = decodePng(operation.bytes);
   const grid: string[] = [];
   for (let y = 0; y < decoded.height; y += 1) {

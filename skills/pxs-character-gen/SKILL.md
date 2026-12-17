@@ -7,16 +7,16 @@ description: Use when creating, editing or validating a pxs-gen/2.0 delta-only 6
 
 ## Load Order
 
-Use this skill for a `pxs-gen/2.0` delta-only character workflow on the locked `humanoid-64` base and `actionLib: "1.0.0"`. Outside this repository run the CLI with `npx -y @pxs-gen/cli` (or install globally and run `pxs-gen`) and configure MCP with `npx -y @pxs-gen/mcp`; inside a repository checkout run `node packages/cli/src/bin.ts`.
+Use this skill for a `pxs-gen/2.0` delta-only character workflow on the locked `humanoid-64` base and `actionLib: "2.0.0"`. Outside this repository run the CLI with `npx -y @pxs-gen/cli` (or install globally and run `pxs-gen`) and configure MCP with `npx -y @pxs-gen/mcp`; inside a repository checkout run `node packages/cli/src/bin.ts`.
 
 ## Bundle Contract
 
 A character is one self-contained `<dir>/character.json`:
 
-- Fixed schema `pxs-gen/2.0`, immutable base `humanoid-64`, locked `actionLib: "1.0.0"`, 64x64 canvas and `groundY = 50`.
+- Fixed schema `pxs-gen/2.0`, immutable base `humanoid-64`, locked `actionLib: "2.0.0"`, 64x64 canvas and `groundY = 50`.
 - Closed slots: body `head`, `torso`, `bust`, `arms`, `legs`; equipment `hair`, `helmet`, `chest`, `arms_gear`, `legs_gear`, `cape`, `weapon`, `offhand`; plus `vfx`.
 - Closed `PoseVariant` vocabulary: `default`, `idle_a`, `idle_b`, `walk_a`, `pass_a`, `walk_b`, `pass_b`, `windup`, `strike`, `follow`, `thrust`, `guard_low`, `upward`, `back_swing`.
-- Locked 28 preset actions on `actionLib: "1.0.0"`; custom actions attach only through typed `actionExtensions` (`pxs-action-ext/2.0`). Never add rig geometry, sockets, anchors, default actions or clip arrays to a bundle.
+- Locked 28 preset actions on `actionLib: "2.0.0"`; custom actions attach only through typed `actionExtensions` (`pxs-action-ext/2.0`). Never add rig geometry, sockets, anchors, default actions or clip arrays to a bundle.
 - Delta-only authoring: keep inline raster grids and palette ramps that differ from the starter bundle. Omitted body parts, equipment slots, pose rasters and VFX fall back to the immutable `humanoid-64` base and generic action library.
 
 ## Workflow
@@ -35,7 +35,7 @@ Gate: exit 0 and JSON with `revision: 1`, `template: "humanoid-64"`, and checkpo
 
 ### Step 2 — Author the delta bundle
 
-Edit `<dir>/character.json` directly, or use the `@pxs-gen/workspace` kernel API (`upsertPart`, `patchPartRegion`, `patchPartAnchor`) which keeps transaction and validation gates. Keep `schemaVersion: "pxs-gen/2.0"`, `base: "humanoid-64"`, `actionLib: "1.0.0"`, closed slot and pose ids, palette references and inline raster shapes. Equipment slots require `palette.slotRamps[slot]` and a matching `equipment[slot]` part id.
+Edit `<dir>/character.json` directly, or use the `@pxs-gen/workspace` kernel API (`upsertPart`, `patchPartRegion`, `patchPartAnchor`) which keeps transaction and validation gates. Keep `schemaVersion: "pxs-gen/2.0"`, `base: "humanoid-64"`, `actionLib: "2.0.0"`, closed slot and pose ids, palette references and inline raster shapes. Equipment slots require `palette.slotRamps[slot]` and a matching `equipment[slot]` part id.
 
 ### Step 3 — Validate
 

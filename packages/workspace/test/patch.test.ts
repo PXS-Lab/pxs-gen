@@ -107,7 +107,7 @@ test('patch rejects unknown parts, variants and legacy options without mutation'
 
 test('upserting a VFX part maps the generic VFX id to the part and keeps the delta valid', async (t) => {
   const bundle = fixtureBundle();
-  bundle.palette.ramps = { ...bundle.palette.ramps, effect: ['#ffaa00'] };
+  bundle.palette.ramps = { ...bundle.palette.ramps, effect: ['#ffaa00', '#ffcc66', '#ffeeaa'] };
   bundle.palette.vfxRamps = { vfx_slash_after: 'effect' };
   const { root } = await makeWorkspace(t, bundle);
   const workspace = await CharacterWorkspace.open(root);
@@ -115,6 +115,7 @@ test('upserting a VFX part maps the generic VFX id to the part and keeps the del
     id: 'slash-arc',
     slot: 'vfx',
     vfxId: 'vfx_slash_after',
+    noOutline: true,
     raster: { default: { grid: ['1'], anchor: [0, 0] } },
   });
   const next = workspace.readBundle();
@@ -125,7 +126,7 @@ test('upserting a VFX part maps the generic VFX id to the part and keeps the del
 
 test('rebinding a VFX part to another generic VFX id drops the stale mapping', async (t) => {
   const bundle = fixtureBundle();
-  bundle.palette.ramps = { ...bundle.palette.ramps, effect: ['#ffaa00'] };
+  bundle.palette.ramps = { ...bundle.palette.ramps, effect: ['#ffaa00', '#ffcc66', '#ffeeaa'] };
   bundle.palette.vfxRamps = { vfx_slash_after: 'effect', vfx_slash_arc: 'effect' };
   const { root } = await makeWorkspace(t, bundle);
   const workspace = await CharacterWorkspace.open(root);
@@ -133,12 +134,14 @@ test('rebinding a VFX part to another generic VFX id drops the stale mapping', a
     id: 'slash-arc',
     slot: 'vfx',
     vfxId: 'vfx_slash_after',
+    noOutline: true,
     raster: { default: { grid: ['1'], anchor: [0, 0] } },
   });
   await workspace.upsertPart({
     id: 'slash-arc',
     slot: 'vfx',
     vfxId: 'vfx_slash_arc',
+    noOutline: true,
     raster: { default: { grid: ['1'], anchor: [0, 0] } },
   });
   const next = workspace.readBundle();

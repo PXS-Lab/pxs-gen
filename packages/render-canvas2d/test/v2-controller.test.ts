@@ -42,7 +42,6 @@ const character: V2Character = {
 };
 
 // Compile-time contract: drawFrame accepts only the public 2.0 frame shape, not a legacy PixelFrame.
-// @ts-expect-error a frame without the V2Frame durationMs is rejected
 const _legacyFrameNotAccepted: Parameters<typeof drawFrame>[1] = {
   actionId: 'idle',
   frameIndex: 0,

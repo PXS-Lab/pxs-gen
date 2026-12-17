@@ -62,7 +62,7 @@ test('Skill documents only the shipped delta-only 2.0 commands, tools, closed vo
   assert.match(text, /humanoid-64/);
   assert.match(text, /pxs-gen\/2\.0/);
   assert.match(text, /actionLib/);
-  assert.match(text, /1\.0\.0/);
+  assert.match(text, /2\.0\.0/);
   assert.match(text, /28 (?:locked |preset )?actions/i);
   assert.match(text, /pose/i);
   assert.match(text, /slot/i);
@@ -90,7 +90,7 @@ test('fresh starter-humanoid delta workflow executes every documented CLI gate',
   const starter = JSON.parse(readFileSync(join(root, 'character.json'), 'utf8')) as V2Bundle;
   assert.equal(starter.id, 'starter-humanoid');
   assert.equal(starter.base, 'humanoid-64');
-  assert.equal(starter.actionLib, '1.0.0');
+  assert.equal(starter.actionLib, '2.0.0');
   for (const slot of ['head', 'torso', 'bust', 'arms', 'legs', 'hair'] as const) {
     assert.ok(starter.parts[slot], `starter bundle includes ${slot}`);
   }
@@ -112,7 +112,7 @@ test('fresh starter-humanoid delta workflow executes every documented CLI gate',
     equipment: { ...starter.equipment, chest: 'starter-chest' },
   };
   assert.equal(authored.base, 'humanoid-64');
-  assert.equal(authored.actionLib, '1.0.0');
+  assert.equal(authored.actionLib, '2.0.0');
   writeFileSync(join(root, 'character.json'), canonicalStringify(authored), 'utf8');
   assert.deepEqual(runOk<{ ok: boolean; issues: unknown[] }>(['validate', root, '--strict']), { ok: true, issues: [] });
 

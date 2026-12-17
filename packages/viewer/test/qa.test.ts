@@ -15,7 +15,7 @@ import { compileV2Bundle } from '@pxs-gen/pixel';
 import { createDeck, type DeckState } from '../assets/deck.js';
 import { buildQaReport, runAutoCycle } from '../assets/qa.js';
 
-const CLOTH = ['#112233', '#445566', '#778899'];
+const CLOTH: [string, string, string] = ['#112233', '#445566', '#778899'];
 
 interface QaDiagnostic {
   code: string;
@@ -92,7 +92,7 @@ function extension(
     id,
     name: `Extension ${id}`,
     loop: false,
-    frames: [{ pose: 'default', durationMs: 100 }],
+    frames: [{ durationMs: 100, layers: {} }],
     ...overrides,
   };
 }
@@ -132,8 +132,8 @@ test('runAutoCycle visits every action and frame from zero and completes the cle
       extension('zeta_ext'),
       extension('alpha_ext', {
         frames: [
-          { pose: 'default', durationMs: 90 },
-          { pose: 'default', durationMs: 90 },
+          { durationMs: 90, layers: {} },
+          { durationMs: 90, layers: {} },
         ],
       }),
     ];
@@ -164,7 +164,7 @@ test('missing-pose seed is reported as warning diagnostics with fallback pose co
   const bundle = baseBundle((value) => {
     value.actionExtensions = [
       extension('thrust_ext', {
-        frames: [{ pose: 'thrust', durationMs: 100 }],
+        frames: [{ durationMs: 100, layers: { head: { variant: 'thrust' } } }],
       }),
     ];
   });
@@ -198,9 +198,8 @@ test('overflow and detached body seeds are detected as error diagnostics', () =>
   assert.equal(overflowRow.checkedFrames, 0);
 
   const detachedBundle = baseBundle((value) => {
-    value.actionExtensions = [
-      extension('detached_ext', { layers: ['head'] }),
-    ];
+    addPart(value, 'head', 'tiny-head', { grid: ['1'], anchor: [0, 0] });
+    value.actionExtensions = [extension('detached_ext')];
   });
   const detachedReport: QaReport = buildQaReport(compileV2Bundle(detachedBundle).character);
   const detachedRow = detachedReport.actions.find((row) => row.id === 'detached_ext');
@@ -216,9 +215,9 @@ test('overflow and detached body seeds are detected as error diagnostics', () =>
 
 test('auto-cycle stops an error row at first error and leaves remaining frames unchecked', () => {
   const frames: ActionFrame[] = [
-    { pose: 'default', durationMs: 100, dx: 0 },
-    { pose: 'default', durationMs: 100, dx: 1 },
-    { pose: 'default', durationMs: 100, dx: 0 },
+    { durationMs: 100, layers: { weapon: { dx: 0, variant: 'strike' } } },
+    { durationMs: 100, layers: { weapon: { dx: 1, variant: 'strike' } } },
+    { durationMs: 100, layers: { weapon: { dx: 0, variant: 'strike' } } },
   ];
   const bundle = baseBundle((value) => {
     const row = new Array<string>(26).fill('.');
@@ -266,8 +265,8 @@ test('documented state-based auto-cycle works on a frozen DeckState with readonl
     value.actionExtensions = [
       extension('state_ext', {
         frames: [
-          { pose: 'default', durationMs: 80 },
-          { pose: 'default', durationMs: 80 },
+          { durationMs: 80, layers: {} },
+          { durationMs: 80, layers: {} },
         ],
       }),
     ];

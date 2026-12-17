@@ -1,4 +1,4 @@
-import { PRESET_ACTION_IDS } from '@pxs-gen/protocol';
+import { PRESET_ACTION_IDS, type PoseVariant } from '@pxs-gen/protocol';
 
 export interface V2PlaybackSample {
   actionId: string;

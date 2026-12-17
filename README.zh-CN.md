@@ -23,7 +23,7 @@
 
 **pxs-gen** 将固定 64×64 像素角色描述为不可变 `humanoid-64` 基础模型上的可移植 `pxs-gen/2.0` 增量角色包，编译为确定性帧数据，并在浏览器中以零运行时依赖方式驱动或渲染。
 
-- **协议（`pxs-gen/2.0`）**：固定 64×64 画布与 `groundY = 50`，增量角色包，封闭的身体/装备/VFX 插槽、9 个图层组、14 种姿态变体、强类型 `pxs-action-ext/2.0` 动作扩展，以及锁定的 28 个动作 `1.0.0` 动作库。
+- **协议（`pxs-gen/2.0`）**：固定 64×64 画布与 `groundY = 50`，增量角色包，封闭的身体/装备/VFX 插槽、9 个图层组、14 种姿态变体、强类型 `pxs-action-ext/2.0` 动作扩展，以及锁定的 28 个动作 `2.0.0` 动作库。
 - **编译器（`pxs-gen/pixel`）**：`compileV2Character` / `compileV2Bundle` 生成确定性 RGBA 帧与结构诊断（`EDGE_OVERFLOW`、`ANCHOR_DRIFT`、`LAYER_CLIPPING`、`DETACHED_LIMB`、`POSE_MISSING`、`EMPTY_FRAME`）。
 - **运行时与渲染器**：`createV2Playback` 提供确定性动作播放；`drawFrame`、`drawFrameComposite`、`CharacterController` 与 `<pxs-character>` 将角色渲染到 Canvas 2D，可用于浏览器、React 与 Vue。
 - **创作工具**：`pxs-gen` CLI（恰好 8 个命令）、`@pxs-gen/mcp` 的 `stdio` 服务（恰好 7 个工具），以及支持拖放加载、28 动作牌组、白盒对比与结构诊断的本地静态 Viewer。
