@@ -29,6 +29,13 @@ export type JointId = 'neck' | 'shoulder_l' | 'shoulder_r' | 'elbow_l' | 'elbow_
   'hip_l' | 'hip_r' | 'knee_l' | 'knee_r';
 export type GenericVfxId = typeof GENERIC_VFX_IDS[number];
 
+export type RampTier = 'outline' | 'deep' | 'dark' | 'mid' | 'light' | 'highlight';
+/** Length 3 = [dark, mid, light]; length 6 = [outline, deep, dark, mid, light, highlight]. */
+export type ColorRamp = readonly [string, string, string]
+  | readonly [string, string, string, string, string, string];
+export type PaletteMaterial = 'primary' | 'skin' | 'hair' | 'metal' | 'wood' | 'cloth'
+  | 'under' | 'trim' | 'accent' | 'gem' | 'glow' | 'vfx' | 'beta';
+
 export interface PoseRaster {
   grid: readonly string[];
   anchor: Point2;
@@ -43,13 +50,16 @@ export interface V2Part {
   id: string;
   slot: CharacterSlot | 'vfx';
   raster: PartRaster;
-  hidesSlots?: readonly CharacterSlot[];
+  hidesHair?: boolean;
+  noOutline?: boolean;
   attackOnly?: boolean;
   vfxId?: GenericVfxId;
+  symbols?: Readonly<Partial<Record<'1' | '2' | '3' | '4' | '5' | '6', PaletteMaterial>>>;
 }
 
 export interface V2Palette {
-  ramps: Readonly<Record<string, readonly string[]>>;
+  ramps: Readonly<Record<string, ColorRamp>>;
+  materials?: Readonly<Partial<Record<Exclude<PaletteMaterial, 'primary'>, string>>>;
   slotRamps: Readonly<Partial<Record<CharacterSlot, string>>>;
   vfxRamps?: Readonly<Partial<Record<GenericVfxId, string>>>;
   outline: OutlineStyle;
@@ -69,12 +79,17 @@ export interface V2Bundle {
   actionExtensions?: readonly ActionExtension[];
 }
 
-export interface ActionFrame {
-  pose: PoseVariant;
-  durationMs: number;
+export type LayerTransform = Readonly<{
   dx?: number;
   dy?: number;
-  flip?: boolean;
+  variant?: PoseVariant;
+  hidden?: boolean;
+  partOverride?: string | null;
+}>;
+
+export interface ActionFrame {
+  durationMs: number;
+  layers: Readonly<Partial<Record<LayerGroup, LayerTransform>>>;
 }
 
 export interface ActionExtension {
@@ -88,7 +103,7 @@ export interface ActionExtension {
 
 export interface Humanoid64Base {
   id: typeof BASE_ID;
-  version: 1;
+  version: 2;
   canvas: 64;
   groundY: 50;
   bodyParts: Readonly<Record<BodySlot, V2Part>>;
@@ -103,8 +118,8 @@ export interface Humanoid64Base {
   joints: Readonly<Record<JointId, Point2>>;
   jointAdjacency: readonly (readonly [JointId, JointId])[];
   defaultRamps: Readonly<Record<
-    'body_primary' | 'body_shadow' | 'body_skin' | 'body_skin_shadow',
-    readonly string[]
+    'body_primary' | 'body_shadow' | 'body_skin' | 'body_skin_shadow' | 'vfx',
+    ColorRamp
   >>;
   defaultSlotRamps: Readonly<Record<BodySlot, string>>;
 }

@@ -2,12 +2,12 @@
  * Minimal rasterized cell buffer shared by the 2.0 compositor.
  */
 
-import type { RGBA } from '@pxs-gen/protocol';
+import type { RGBA, RampTier } from '@pxs-gen/protocol';
 
 export interface Cell {
   rgba: RGBA;
   material: string | null;
-  shade: number;
+  tier: RampTier;
   layerOrder: number;
   outlineable: boolean;
   noOutline: boolean;

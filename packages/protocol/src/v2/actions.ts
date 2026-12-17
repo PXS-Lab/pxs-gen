@@ -11,7 +11,56 @@ const DATA = {
     "loop": true,
     "tags": [],
     "vfx": [],
-    "frames": [{"pose":"default","durationMs":500,"dx":0,"dy":0},{"pose":"idle_a","durationMs":500,"dx":0,"dy":0}]
+    "frames": [
+      {
+        "durationMs": 300,
+        "layers": {
+          "torso": {"dy":0},
+          "head": {"dy":0},
+          "arms": {"dy":0},
+          "bust": {"dy":0},
+          "legs": {},
+          "weapon": {"variant":"walk_a"},
+          "cape": {"variant":"walk_a"}
+        }
+      },
+      {
+        "durationMs": 180,
+        "layers": {
+          "torso": {"dy":1},
+          "head": {"dy":1},
+          "arms": {"dy":1},
+          "bust": {"dy":1},
+          "legs": {},
+          "weapon": {"variant":"walk_b"},
+          "cape": {"variant":"walk_b"}
+        }
+      },
+      {
+        "durationMs": 300,
+        "layers": {
+          "torso": {"dy":0},
+          "head": {"dy":0},
+          "arms": {"dy":0},
+          "bust": {"dy":0},
+          "legs": {},
+          "weapon": {"variant":"walk_a"},
+          "cape": {"variant":"walk_a"}
+        }
+      },
+      {
+        "durationMs": 180,
+        "layers": {
+          "torso": {"dy":1},
+          "head": {"dy":1},
+          "arms": {"dy":1},
+          "bust": {"dy":1},
+          "legs": {},
+          "weapon": {"variant":"walk_b"},
+          "cape": {"variant":"walk_b"}
+        }
+      }
+    ]
   },
   "walk": {
     "id": "walk",
@@ -20,10 +69,50 @@ const DATA = {
     "tags": [],
     "vfx": ["vfx_sprint_legs","vfx_sprint_wind"],
     "frames": [
-      {"pose":"walk_a","durationMs":120,"dx":0,"dy":0},
-      {"pose":"default","durationMs":120,"dx":0,"dy":0},
-      {"pose":"walk_b","durationMs":120,"dx":0,"dy":0},
-      {"pose":"default","durationMs":120,"dx":0,"dy":0}
+      {
+        "durationMs": 140,
+        "layers": {
+          "torso": {"dy":0},
+          "head": {"dy":0},
+          "arms": {"variant":"walk_a"},
+          "bust": {"variant":"walk_a"},
+          "legs": {"variant":"walk_a"}
+        }
+      },
+      {
+        "durationMs": 120,
+        "layers": {
+          "torso": {"dy":-1},
+          "head": {"dy":-1},
+          "arms": {"dy":-1},
+          "legs": {"variant":"pass_a"},
+          "weapon": {"dy":-1},
+          "offhand": {"dy":-1},
+          "cape": {"dy":-1}
+        }
+      },
+      {
+        "durationMs": 140,
+        "layers": {
+          "torso": {"dy":0},
+          "head": {"dy":0},
+          "arms": {"variant":"walk_b"},
+          "bust": {"variant":"walk_b"},
+          "legs": {"variant":"walk_b"}
+        }
+      },
+      {
+        "durationMs": 120,
+        "layers": {
+          "torso": {"dy":-1},
+          "head": {"dy":-1},
+          "arms": {"dy":-1},
+          "legs": {"variant":"pass_b"},
+          "weapon": {"dy":-1},
+          "offhand": {"dy":-1},
+          "cape": {"dy":-1}
+        }
+      }
     ]
   },
   "run": {
@@ -33,10 +122,56 @@ const DATA = {
     "tags": [],
     "vfx": ["vfx_sprint_legs","vfx_sprint_wind"],
     "frames": [
-      {"pose":"walk_b","durationMs":90,"dx":1,"dy":-1},
-      {"pose":"pass_b","durationMs":90,"dx":1,"dy":-1},
-      {"pose":"walk_a","durationMs":90,"dx":1,"dy":-1},
-      {"pose":"pass_a","durationMs":90,"dx":1,"dy":-1}
+      {
+        "durationMs": 90,
+        "layers": {
+          "torso": {"dx":2,"dy":0},
+          "head": {"dx":2,"dy":0},
+          "arms": {"dx":2,"dy":0,"variant":"walk_a"},
+          "bust": {"dx":2,"dy":0},
+          "legs": {"dx":2,"variant":"pass_a"},
+          "vfx": {"partOverride":"vfx_sprint_legs"}
+        }
+      },
+      {
+        "durationMs": 90,
+        "layers": {
+          "torso": {"dx":2,"dy":-1},
+          "head": {"dx":2,"dy":-1},
+          "arms": {"dx":2,"dy":-1,"variant":"walk_b"},
+          "bust": {"dx":2,"dy":-1},
+          "legs": {"dx":2,"variant":"walk_b"},
+          "weapon": {"dx":2,"dy":-1},
+          "offhand": {"dx":2,"dy":-1},
+          "cape": {"dx":2,"dy":-1},
+          "vfx": {"partOverride":"vfx_sprint_wind"}
+        }
+      },
+      {
+        "durationMs": 90,
+        "layers": {
+          "torso": {"dx":2,"dy":0},
+          "head": {"dx":2,"dy":0},
+          "arms": {"dx":2,"dy":0,"variant":"walk_a"},
+          "bust": {"dx":2,"dy":0},
+          "legs": {"dx":2,"variant":"pass_b"},
+          "vfx": {"partOverride":"vfx_sprint_legs"}
+        }
+      },
+      {
+        "durationMs": 90,
+        "layers": {
+          "torso": {"dx":2,"dy":-1},
+          "head": {"dx":2,"dy":-1},
+          "arms": {"dx":2,"dy":-1,"variant":"walk_b"},
+          "bust": {"dx":2,"dy":-1},
+          "legs": {"dx":2,"variant":"walk_a"},
+          "weapon": {"dx":2,"dy":-1},
+          "offhand": {"dx":2,"dy":-1},
+          "cape": {"dx":2,"dy":-1},
+          "vfx": {"partOverride":"vfx_sprint_wind"}
+        }
+      }
     ]
   },
   "walk_exhausted": {
@@ -46,10 +181,39 @@ const DATA = {
     "tags": [],
     "vfx": ["vfx_exhaust_sweat"],
     "frames": [
-      {"pose":"walk_a","durationMs":160,"dx":0,"dy":1},
-      {"pose":"default","durationMs":160,"dx":0,"dy":1},
-      {"pose":"walk_b","durationMs":180,"dx":0,"dy":1},
-      {"pose":"default","durationMs":200,"dx":0,"dy":1}
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dy":1},
+          "head": {"dy":1},
+          "arms": {"dy":1,"variant":"walk_a"},
+          "bust": {"dy":1,"variant":"walk_a"},
+          "legs": {"dy":1,"variant":"walk_a"}
+        }
+      },
+      {"durationMs":180,"layers":{"torso":{"dy":1},"head":{"dy":1},"arms":{"dy":1},"bust":{"dy":1},"legs":{"dy":1}}},
+      {
+        "durationMs": 180,
+        "layers": {
+          "torso": {"dy":1},
+          "head": {"dy":1},
+          "arms": {"dy":1,"variant":"walk_b"},
+          "bust": {"dy":1,"variant":"walk_b"},
+          "legs": {"dy":1,"variant":"walk_b"},
+          "vfx": {"partOverride":"vfx_exhaust_sweat"}
+        }
+      },
+      {
+        "durationMs": 200,
+        "layers": {
+          "torso": {"dy":1},
+          "head": {"dy":1},
+          "arms": {"dy":1},
+          "bust": {"dy":1},
+          "legs": {"dy":1},
+          "vfx": {"partOverride":"vfx_exhaust_sweat"}
+        }
+      }
     ]
   },
   "skid": {
@@ -59,9 +223,32 @@ const DATA = {
     "tags": [],
     "vfx": ["vfx_skid_dust"],
     "frames": [
-      {"pose":"pass_b","durationMs":100,"dx":-2,"dy":0},
-      {"pose":"default","durationMs":120,"dx":-2,"dy":0},
-      {"pose":"walk_a","durationMs":140,"dx":-2,"dy":0}
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-2},
+          "bust": {"dx":-2},
+          "legs": {"dx":-2,"variant":"pass_b"},
+          "vfx": {"partOverride":"vfx_skid_dust"}
+        }
+      },
+      {
+        "durationMs": 120,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-2},
+          "bust": {"dx":-2},
+          "legs": {"dx":-2},
+          "vfx": {"partOverride":"vfx_skid_dust"}
+        }
+      },
+      {
+        "durationMs": 140,
+        "layers": {"torso":{"dx":-2},"head":{"dx":-2},"arms":{"dx":-2},"bust":{"dx":-2},"legs":{"dx":-2,"variant":"walk_a"}}
+      }
     ]
   },
   "jump": {
@@ -71,10 +258,26 @@ const DATA = {
     "tags": [],
     "vfx": [],
     "frames": [
-      {"pose":"default","durationMs":100,"dx":0,"dy":-6},
-      {"pose":"upward","durationMs":120,"dx":0,"dy":-6},
-      {"pose":"follow","durationMs":160,"dx":0,"dy":-6},
-      {"pose":"default","durationMs":120,"dx":0,"dy":-6}
+      {"durationMs":140,"layers":{"torso":{"dy":1},"head":{"dy":1},"arms":{"dy":1},"bust":{"dy":1},"legs":{"dy":1}}},
+      {
+        "durationMs": 100,
+        "layers": {"torso":{"dy":-6},"head":{"dy":-6},"arms":{"dy":-6,"variant":"upward"},"bust":{"dy":-6},"legs":{"dy":-6}}
+      },
+      {
+        "durationMs": 120,
+        "layers": {
+          "torso": {"dy":-6},
+          "head": {"dy":-6},
+          "arms": {"dy":-6,"variant":"upward"},
+          "bust": {"dy":-6},
+          "legs": {"dy":-6},
+          "cape": {"dy":-1}
+        }
+      },
+      {
+        "durationMs": 160,
+        "layers": {"torso":{"dy":0},"head":{"dy":0},"arms":{"dy":0},"bust":{"dy":0},"legs":{"dy":0,"variant":"strike"}}
+      }
     ]
   },
   "fall": {
@@ -83,7 +286,30 @@ const DATA = {
     "loop": false,
     "tags": [],
     "vfx": [],
-    "frames": [{"pose":"follow","durationMs":180,"dx":0,"dy":4},{"pose":"default","durationMs":200,"dx":0,"dy":4}]
+    "frames": [
+      {
+        "durationMs": 180,
+        "layers": {
+          "torso": {"dy":4},
+          "head": {"dy":4},
+          "arms": {"dy":4,"variant":"upward"},
+          "bust": {"dy":4},
+          "legs": {"dy":4},
+          "cape": {"dy":-1}
+        }
+      },
+      {
+        "durationMs": 200,
+        "layers": {
+          "torso": {"dy":4},
+          "head": {"dy":4},
+          "arms": {"dy":4,"variant":"upward"},
+          "bust": {"dy":4},
+          "legs": {"dy":4,"variant":"pass_a"},
+          "cape": {"dy":-1}
+        }
+      }
+    ]
   },
   "roll": {
     "id": "roll",
@@ -92,10 +318,58 @@ const DATA = {
     "tags": [],
     "vfx": ["vfx_roll_ball"],
     "frames": [
-      {"pose":"pass_a","durationMs":80,"dx":-4,"dy":2},
-      {"pose":"default","durationMs":80,"dx":-4,"dy":2},
-      {"pose":"pass_b","durationMs":80,"dx":-4,"dy":2},
-      {"pose":"default","durationMs":100,"dx":-4,"dy":2}
+      {
+        "durationMs": 120,
+        "layers": {"torso":{"dy":1},"head":{"dy":1},"arms":{"dy":1,"variant":"guard_low"},"bust":{"dy":1},"legs":{"dy":1}}
+      },
+      {
+        "durationMs": 90,
+        "layers": {
+          "torso": {"dy":2,"hidden":true},
+          "head": {"dy":2,"hidden":true},
+          "arms": {"dy":2,"hidden":true},
+          "bust": {"dy":2,"hidden":true},
+          "legs": {"dy":2,"hidden":true},
+          "vfx": {"dy":2,"variant":"walk_a","partOverride":"vfx_roll_ball"}
+        }
+      },
+      {
+        "durationMs": 90,
+        "layers": {
+          "torso": {"dy":2,"hidden":true},
+          "head": {"dy":2,"hidden":true},
+          "arms": {"dy":2,"hidden":true},
+          "bust": {"dy":2,"hidden":true},
+          "legs": {"dy":2,"hidden":true},
+          "vfx": {"dy":2,"variant":"pass_a","partOverride":"vfx_roll_ball"}
+        }
+      },
+      {
+        "durationMs": 90,
+        "layers": {
+          "torso": {"dy":2,"hidden":true},
+          "head": {"dy":2,"hidden":true},
+          "arms": {"dy":2,"hidden":true},
+          "bust": {"dy":2,"hidden":true},
+          "legs": {"dy":2,"hidden":true},
+          "vfx": {"dy":2,"variant":"walk_b","partOverride":"vfx_roll_ball"}
+        }
+      },
+      {
+        "durationMs": 90,
+        "layers": {
+          "torso": {"dy":2,"hidden":true},
+          "head": {"dy":2,"hidden":true},
+          "arms": {"dy":2,"hidden":true},
+          "bust": {"dy":2,"hidden":true},
+          "legs": {"dy":2,"hidden":true},
+          "vfx": {"dy":2,"variant":"pass_b","partOverride":"vfx_roll_ball"}
+        }
+      },
+      {
+        "durationMs": 160,
+        "layers": {"torso":{"dy":1},"head":{"dy":1},"arms":{"dy":1,"variant":"guard_low"},"bust":{"dy":1},"legs":{"dy":1}}
+      }
     ]
   },
   "guard": {
@@ -104,7 +378,32 @@ const DATA = {
     "loop": true,
     "tags": [],
     "vfx": [],
-    "frames": [{"pose":"guard_low","durationMs":300,"dx":0,"dy":0},{"pose":"default","durationMs":100,"dx":0,"dy":0}]
+    "frames": [
+      {
+        "durationMs": 300,
+        "layers": {
+          "torso": {"dy":0},
+          "head": {"dy":0},
+          "arms": {"variant":"guard_low"},
+          "bust": {},
+          "legs": {},
+          "weapon": {"dx":-1,"dy":-1},
+          "offhand": {"dx":2}
+        }
+      },
+      {
+        "durationMs": 120,
+        "layers": {
+          "torso": {"dy":1},
+          "head": {"dy":1},
+          "arms": {"dy":1,"variant":"guard_low"},
+          "bust": {"dy":1},
+          "legs": {},
+          "weapon": {"dx":-1,"dy":-1},
+          "offhand": {"dx":2}
+        }
+      }
+    ]
   },
   "parry_recoil": {
     "id": "parry_recoil",
@@ -113,9 +412,32 @@ const DATA = {
     "tags": [],
     "vfx": [],
     "frames": [
-      {"pose":"back_swing","durationMs":80,"dx":-1,"dy":0},
-      {"pose":"follow","durationMs":100,"dx":-1,"dy":0},
-      {"pose":"default","durationMs":160,"dx":-1,"dy":0}
+      {
+        "durationMs": 80,
+        "layers": {
+          "torso": {"dx":-1},
+          "head": {"dx":-1},
+          "arms": {"dx":-1,"variant":"guard_low"},
+          "bust": {"dx":-1},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-1,"variant":"back_swing"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":-1},
+          "head": {"dx":-1},
+          "arms": {"dx":-1},
+          "bust": {"dx":-1},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-1,"variant":"follow"}
+        }
+      },
+      {
+        "durationMs": 160,
+        "layers": {"torso":{"dx":-1},"head":{"dx":-1},"arms":{"dx":-1},"bust":{"dx":-1},"legs":{"dx":-1},"weapon":{"dx":-1}}
+      }
     ]
   },
   "hit": {
@@ -125,9 +447,21 @@ const DATA = {
     "tags": [],
     "vfx": [],
     "frames": [
-      {"pose":"default","durationMs":70,"dx":2,"dy":0},
-      {"pose":"follow","durationMs":90,"dx":2,"dy":0},
-      {"pose":"default","durationMs":180,"dx":2,"dy":0}
+      {
+        "durationMs": 80,
+        "layers": {
+          "torso": {"dx":2},
+          "head": {"dx":2},
+          "arms": {"dx":2,"variant":"guard_low"},
+          "bust": {"dx":2,"variant":"follow"},
+          "legs": {"dx":2}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {"torso":{"dx":2},"head":{"dx":2},"arms":{"dx":2},"bust":{"dx":2,"variant":"follow"},"legs":{"dx":2}}
+      },
+      {"durationMs":180,"layers":{"torso":{"dx":2},"head":{"dx":2},"arms":{"dx":2},"bust":{"dx":2},"legs":{"dx":2}}}
     ]
   },
   "death": {
@@ -137,9 +471,43 @@ const DATA = {
     "tags": [],
     "vfx": [],
     "frames": [
-      {"pose":"default","durationMs":100,"dx":0,"dy":6},
-      {"pose":"follow","durationMs":120,"dx":0,"dy":6},
-      {"pose":"default","durationMs":300,"dx":0,"dy":6}
+      {
+        "durationMs": 150,
+        "layers": {"torso":{"dx":-2},"head":{"dx":-2},"arms":{"dx":-2},"bust":{"dx":-2},"legs":{"dx":-2},"weapon":{"dx":-2}}
+      },
+      {
+        "durationMs": 180,
+        "layers": {
+          "torso": {"dx":-3,"dy":2},
+          "head": {"dx":-3,"dy":2},
+          "arms": {"dx":-3,"dy":2},
+          "bust": {"dx":-3,"dy":2},
+          "legs": {"dx":-3,"dy":2},
+          "weapon": {"dx":-3,"dy":2}
+        }
+      },
+      {
+        "durationMs": 220,
+        "layers": {
+          "torso": {"dx":-3,"dy":4},
+          "head": {"dx":-4,"dy":4},
+          "arms": {"dx":-3,"dy":4},
+          "bust": {"dx":-3,"dy":4},
+          "legs": {"dx":-3,"dy":4},
+          "weapon": {"dx":-3,"dy":4}
+        }
+      },
+      {
+        "durationMs": 300,
+        "layers": {
+          "torso": {"dx":-5,"dy":6},
+          "head": {"dx":-6,"dy":7},
+          "arms": {"dx":-4,"dy":6,"variant":"guard_low"},
+          "bust": {"dx":-5,"dy":6},
+          "legs": {"hidden":true},
+          "weapon": {"dx":-4,"dy":6}
+        }
+      }
     ]
   },
   "attack": {
@@ -149,10 +517,42 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_slash_arc","vfx_slash_after"],
     "frames": [
-      {"pose":"windup","durationMs":120,"dx":2,"dy":0},
-      {"pose":"strike","durationMs":100,"dx":2,"dy":0},
-      {"pose":"follow","durationMs":140,"dx":2,"dy":0},
-      {"pose":"default","durationMs":180,"dx":2,"dy":0}
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-3,"variant":"windup"},
+          "bust": {"dx":-2},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-4,"variant":"back_swing"}
+        }
+      },
+      {
+        "durationMs": 90,
+        "layers": {
+          "torso": {"dx":4,"dy":-1},
+          "head": {"dx":4,"dy":-1},
+          "arms": {"dx":5,"dy":-1,"variant":"strike"},
+          "bust": {"dx":4,"dy":-1,"variant":"strike"},
+          "legs": {"dx":4,"variant":"strike"},
+          "weapon": {"dx":7,"dy":-1,"variant":"strike"},
+          "vfx": {"partOverride":"vfx_slash_arc"}
+        }
+      },
+      {
+        "durationMs": 140,
+        "layers": {
+          "torso": {"dx":3},
+          "head": {"dx":3},
+          "arms": {"dx":3,"variant":"follow"},
+          "bust": {"dx":3},
+          "legs": {"dx":3},
+          "weapon": {"dx":4,"variant":"follow"},
+          "vfx": {"partOverride":"vfx_slash_after"}
+        }
+      },
+      {"durationMs":180,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_unarmed": {
@@ -162,10 +562,41 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_punch_burst"],
     "frames": [
-      {"pose":"windup","durationMs":100,"dx":2,"dy":0},
-      {"pose":"strike","durationMs":90,"dx":2,"dy":0},
-      {"pose":"follow","durationMs":120,"dx":2,"dy":0},
-      {"pose":"default","durationMs":160,"dx":2,"dy":0}
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-3,"variant":"windup"},
+          "bust": {"dx":-2},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-4,"variant":"back_swing"}
+        }
+      },
+      {
+        "durationMs": 80,
+        "layers": {
+          "torso": {"dx":4,"dy":-1},
+          "head": {"dx":4,"dy":-1},
+          "arms": {"dx":5,"dy":-1,"variant":"strike"},
+          "bust": {"dx":4,"dy":-1,"variant":"strike"},
+          "legs": {"dx":4,"variant":"strike"},
+          "weapon": {"dx":7,"dy":-1,"variant":"strike"},
+          "vfx": {"partOverride":"vfx_punch_burst"}
+        }
+      },
+      {
+        "durationMs": 140,
+        "layers": {
+          "torso": {"dx":3},
+          "head": {"dx":3},
+          "arms": {"dx":3,"variant":"follow"},
+          "bust": {"dx":3},
+          "legs": {"dx":3},
+          "weapon": {"dx":4,"variant":"follow"}
+        }
+      },
+      {"durationMs":160,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_sword_1": {
@@ -175,10 +606,42 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_slash_arc","vfx_slash_after"],
     "frames": [
-      {"pose":"back_swing","durationMs":140,"dx":2,"dy":0},
-      {"pose":"strike","durationMs":100,"dx":2,"dy":0},
-      {"pose":"follow","durationMs":160,"dx":2,"dy":0},
-      {"pose":"default","durationMs":200,"dx":2,"dy":0}
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-3,"variant":"windup"},
+          "bust": {"dx":-2},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-4,"variant":"back_swing"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":4,"dy":-1},
+          "head": {"dx":4,"dy":-1},
+          "arms": {"dx":5,"dy":-1,"variant":"strike"},
+          "bust": {"dx":4,"dy":-1,"variant":"strike"},
+          "legs": {"dx":4,"variant":"strike"},
+          "weapon": {"dx":7,"dy":-1,"variant":"strike"},
+          "vfx": {"partOverride":"vfx_slash_arc"}
+        }
+      },
+      {
+        "durationMs": 140,
+        "layers": {
+          "torso": {"dx":3},
+          "head": {"dx":3},
+          "arms": {"dx":3,"variant":"follow"},
+          "bust": {"dx":3},
+          "legs": {"dx":3},
+          "weapon": {"dx":4,"variant":"follow"},
+          "vfx": {"partOverride":"vfx_slash_after"}
+        }
+      },
+      {"durationMs":200,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_sword_2": {
@@ -188,11 +651,46 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_lance_thrust","vfx_slash_after"],
     "frames": [
-      {"pose":"windup","durationMs":100,"dx":3,"dy":0},
-      {"pose":"strike","durationMs":90,"dx":3,"dy":0},
-      {"pose":"thrust","durationMs":120,"dx":3,"dy":0},
-      {"pose":"follow","durationMs":160,"dx":3,"dy":0},
-      {"pose":"default","durationMs":180,"dx":3,"dy":0}
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-3,"variant":"windup"},
+          "bust": {"dx":-2},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-4,"variant":"windup"}
+        }
+      },
+      {
+        "durationMs": 90,
+        "layers": {
+          "torso": {"dx":4,"dy":-1},
+          "head": {"dx":4,"dy":-1},
+          "arms": {"dx":5,"dy":-1,"variant":"thrust"},
+          "bust": {"dx":4,"dy":-1,"variant":"strike"},
+          "legs": {"dx":4,"variant":"strike"},
+          "weapon": {"dx":7,"dy":-1,"variant":"thrust"},
+          "vfx": {"partOverride":"vfx_lance_thrust"}
+        }
+      },
+      {
+        "durationMs": 110,
+        "layers": {
+          "torso": {"dx":3},
+          "head": {"dx":3},
+          "arms": {"dx":3,"variant":"follow"},
+          "bust": {"dx":3},
+          "legs": {"dx":3},
+          "weapon": {"dx":4,"variant":"thrust"},
+          "vfx": {"partOverride":"vfx_slash_after"}
+        }
+      },
+      {
+        "durationMs": 140,
+        "layers": {"torso":{},"head":{},"arms":{"variant":"follow"},"bust":{},"legs":{},"weapon":{"dx":2,"variant":"follow"}}
+      },
+      {"durationMs":180,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_sword_3": {
@@ -202,10 +700,42 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_slash_arc","vfx_slash_after"],
     "frames": [
-      {"pose":"upward","durationMs":120,"dx":1,"dy":-2},
-      {"pose":"strike","durationMs":140,"dx":1,"dy":-2},
-      {"pose":"follow","durationMs":120,"dx":1,"dy":-2},
-      {"pose":"default","durationMs":200,"dx":1,"dy":-2}
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":-1,"dy":-2},
+          "head": {"dx":-1,"dy":-2},
+          "arms": {"dx":-2,"dy":-2,"variant":"upward"},
+          "bust": {"dx":-1,"dy":-2},
+          "legs": {"dx":-1,"dy":-2},
+          "weapon": {"dx":-3,"dy":-2,"variant":"windup"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":4,"dy":-1},
+          "head": {"dx":4,"dy":-1},
+          "arms": {"dx":5,"dy":-1,"variant":"strike"},
+          "bust": {"dx":4,"dy":-1,"variant":"strike"},
+          "legs": {"dx":4,"variant":"strike"},
+          "weapon": {"dx":7,"dy":-1,"variant":"strike"},
+          "vfx": {"partOverride":"vfx_slash_arc"}
+        }
+      },
+      {
+        "durationMs": 140,
+        "layers": {
+          "torso": {"dx":3},
+          "head": {"dx":3},
+          "arms": {"dx":3,"variant":"follow"},
+          "bust": {"dx":3},
+          "legs": {"dx":3},
+          "weapon": {"dx":4,"variant":"follow"},
+          "vfx": {"partOverride":"vfx_slash_after"}
+        }
+      },
+      {"durationMs":200,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_heavy": {
@@ -215,10 +745,41 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_heavy_smash"],
     "frames": [
-      {"pose":"windup","durationMs":220,"dx":2,"dy":1},
-      {"pose":"strike","durationMs":180,"dx":2,"dy":1},
-      {"pose":"follow","durationMs":240,"dx":2,"dy":1},
-      {"pose":"default","durationMs":300,"dx":2,"dy":1}
+      {
+        "durationMs": 220,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-3,"variant":"windup"},
+          "bust": {"dx":-2},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-4,"variant":"windup"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":4,"dy":1},
+          "head": {"dx":4,"dy":1},
+          "arms": {"dx":5,"dy":1,"variant":"strike"},
+          "bust": {"dx":4,"dy":1,"variant":"strike"},
+          "legs": {"dx":4,"dy":1,"variant":"strike"},
+          "weapon": {"dx":7,"dy":1,"variant":"strike"},
+          "vfx": {"partOverride":"vfx_heavy_smash"}
+        }
+      },
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":3,"dy":1},
+          "head": {"dx":3,"dy":1},
+          "arms": {"dx":4,"dy":1,"variant":"follow"},
+          "bust": {"dx":3,"dy":1},
+          "legs": {"dx":3,"dy":1},
+          "weapon": {"dx":5,"dy":1,"variant":"follow"}
+        }
+      },
+      {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_heavy_1": {
@@ -228,10 +789,41 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_heavy_smash"],
     "frames": [
-      {"pose":"back_swing","durationMs":180,"dx":2,"dy":0},
-      {"pose":"strike","durationMs":160,"dx":2,"dy":0},
-      {"pose":"follow","durationMs":200,"dx":2,"dy":0},
-      {"pose":"default","durationMs":280,"dx":2,"dy":0}
+      {
+        "durationMs": 180,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-3,"variant":"windup"},
+          "bust": {"dx":-2},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-4,"variant":"back_swing"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":4,"dy":1},
+          "head": {"dx":4,"dy":1},
+          "arms": {"dx":5,"dy":1,"variant":"strike"},
+          "bust": {"dx":4,"dy":1,"variant":"strike"},
+          "legs": {"dx":4,"dy":1,"variant":"strike"},
+          "weapon": {"dx":7,"dy":1,"variant":"strike"},
+          "vfx": {"partOverride":"vfx_heavy_smash"}
+        }
+      },
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":3,"dy":1},
+          "head": {"dx":3,"dy":1},
+          "arms": {"dx":4,"dy":1,"variant":"follow"},
+          "bust": {"dx":3,"dy":1},
+          "legs": {"dx":3,"dy":1},
+          "weapon": {"dx":5,"dy":1,"variant":"follow"}
+        }
+      },
+      {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_heavy_2": {
@@ -241,10 +833,41 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_heavy_smash"],
     "frames": [
-      {"pose":"upward","durationMs":160,"dx":1,"dy":-2},
-      {"pose":"strike","durationMs":200,"dx":1,"dy":-2},
-      {"pose":"follow","durationMs":180,"dx":1,"dy":-2},
-      {"pose":"default","durationMs":300,"dx":1,"dy":-2}
+      {
+        "durationMs": 200,
+        "layers": {
+          "torso": {"dx":-2,"dy":-2},
+          "head": {"dx":-2,"dy":-2},
+          "arms": {"dx":-3,"dy":-2,"variant":"upward"},
+          "bust": {"dx":-2,"dy":-2},
+          "legs": {"dx":-1,"dy":-2},
+          "weapon": {"dx":-4,"dy":-2,"variant":"upward"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":4,"dy":1},
+          "head": {"dx":4,"dy":1},
+          "arms": {"dx":5,"dy":1,"variant":"strike"},
+          "bust": {"dx":4,"dy":1,"variant":"strike"},
+          "legs": {"dx":4,"dy":1,"variant":"strike"},
+          "weapon": {"dx":7,"dy":1,"variant":"strike"},
+          "vfx": {"partOverride":"vfx_heavy_smash"}
+        }
+      },
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":3,"dy":1},
+          "head": {"dx":3,"dy":1},
+          "arms": {"dx":4,"dy":1,"variant":"follow"},
+          "bust": {"dx":3,"dy":1},
+          "legs": {"dx":3,"dy":1},
+          "weapon": {"dx":5,"dy":1,"variant":"follow"}
+        }
+      },
+      {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_heavy_spin": {
@@ -252,13 +875,56 @@ const DATA = {
     "name": "Attack Heavy Spin",
     "loop": false,
     "tags": ["attack"],
-    "vfx": ["vfx_slash_arc","vfx_slash_after"],
+    "vfx": ["vfx_slash_arc","vfx_slash_after","vfx_heavy_smash"],
     "frames": [
-      {"pose":"windup","durationMs":120,"dx":2,"dy":0},
-      {"pose":"strike","durationMs":120,"dx":2,"dy":0},
-      {"pose":"follow","durationMs":120,"dx":2,"dy":0},
-      {"pose":"strike","durationMs":120,"dx":2,"dy":0},
-      {"pose":"default","durationMs":240,"dx":2,"dy":0}
+      {
+        "durationMs": 200,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-3,"variant":"windup"},
+          "bust": {"dx":-2},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-4,"variant":"windup"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":4,"dy":1},
+          "head": {"dx":4,"dy":1},
+          "arms": {"dx":5,"dy":1,"variant":"strike"},
+          "bust": {"dx":4,"dy":1,"variant":"strike"},
+          "legs": {"dx":4,"dy":1,"variant":"strike"},
+          "weapon": {"dx":7,"dy":1,"variant":"strike"},
+          "vfx": {"partOverride":"vfx_heavy_smash"}
+        }
+      },
+      {
+        "durationMs": 110,
+        "layers": {
+          "torso": {"dx":3},
+          "head": {"dx":3},
+          "arms": {"dx":3,"variant":"follow"},
+          "bust": {"dx":3},
+          "legs": {"dx":3},
+          "weapon": {"dx":4,"variant":"follow"},
+          "vfx": {"partOverride":"vfx_slash_after"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":4,"dy":1},
+          "head": {"dx":4,"dy":1},
+          "arms": {"dx":5,"dy":1,"variant":"strike"},
+          "bust": {"dx":4,"dy":1,"variant":"strike"},
+          "legs": {"dx":4,"dy":1,"variant":"strike"},
+          "weapon": {"dx":7,"dy":1,"variant":"strike"},
+          "vfx": {"partOverride":"vfx_heavy_smash"}
+        }
+      },
+      {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_bow": {
@@ -268,10 +934,41 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_arrow_shot"],
     "frames": [
-      {"pose":"guard_low","durationMs":200,"dx":1,"dy":0},
-      {"pose":"thrust","durationMs":120,"dx":1,"dy":0},
-      {"pose":"follow","durationMs":180,"dx":1,"dy":0},
-      {"pose":"default","durationMs":240,"dx":1,"dy":0}
+      {
+        "durationMs": 200,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-3,"variant":"guard_low"},
+          "bust": {"dx":-2},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-4,"variant":"windup"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":3,"dy":-1},
+          "head": {"dx":3,"dy":-1},
+          "arms": {"dx":4,"dy":-1,"variant":"thrust"},
+          "bust": {"dx":3,"dy":-1,"variant":"strike"},
+          "legs": {"dx":3},
+          "weapon": {"dx":6,"dy":-1,"variant":"thrust"},
+          "vfx": {"partOverride":"vfx_arrow_shot"}
+        }
+      },
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":2},
+          "head": {"dx":2},
+          "arms": {"dx":2,"variant":"follow"},
+          "bust": {"dx":2},
+          "legs": {"dx":2},
+          "weapon": {"dx":3,"variant":"thrust"}
+        }
+      },
+      {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_bow_1": {
@@ -281,10 +978,41 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_arrow_shot"],
     "frames": [
-      {"pose":"windup","durationMs":100,"dx":1,"dy":0},
-      {"pose":"thrust","durationMs":100,"dx":1,"dy":0},
-      {"pose":"follow","durationMs":160,"dx":1,"dy":0},
-      {"pose":"default","durationMs":220,"dx":1,"dy":0}
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-3,"variant":"windup"},
+          "bust": {"dx":-2},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-4,"variant":"windup"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":3,"dy":-1},
+          "head": {"dx":3,"dy":-1},
+          "arms": {"dx":4,"dy":-1,"variant":"thrust"},
+          "bust": {"dx":3,"dy":-1,"variant":"strike"},
+          "legs": {"dx":3},
+          "weapon": {"dx":6,"dy":-1,"variant":"thrust"},
+          "vfx": {"partOverride":"vfx_arrow_shot"}
+        }
+      },
+      {
+        "durationMs": 140,
+        "layers": {
+          "torso": {"dx":2},
+          "head": {"dx":2},
+          "arms": {"dx":2,"variant":"follow"},
+          "bust": {"dx":2},
+          "legs": {"dx":2},
+          "weapon": {"dx":3,"variant":"thrust"}
+        }
+      },
+      {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_bow_2": {
@@ -294,10 +1022,41 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_arrow_shot"],
     "frames": [
-      {"pose":"guard_low","durationMs":160,"dx":1,"dy":0},
-      {"pose":"thrust","durationMs":120,"dx":1,"dy":0},
-      {"pose":"follow","durationMs":140,"dx":1,"dy":0},
-      {"pose":"default","durationMs":240,"dx":1,"dy":0}
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":-2,"dy":-1},
+          "head": {"dx":-2,"dy":-1},
+          "arms": {"dx":-3,"dy":-1,"variant":"guard_low"},
+          "bust": {"dx":-2,"dy":-1},
+          "legs": {"dx":-1,"dy":-1},
+          "weapon": {"dx":-4,"dy":-1,"variant":"windup"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":3,"dy":-1},
+          "head": {"dx":3,"dy":-1},
+          "arms": {"dx":4,"dy":-1,"variant":"thrust"},
+          "bust": {"dx":3,"dy":-1,"variant":"strike"},
+          "legs": {"dx":3},
+          "weapon": {"dx":6,"dy":-1,"variant":"thrust"},
+          "vfx": {"partOverride":"vfx_arrow_shot"}
+        }
+      },
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":2},
+          "head": {"dx":2},
+          "arms": {"dx":2,"variant":"follow"},
+          "bust": {"dx":2},
+          "legs": {"dx":2},
+          "weapon": {"dx":3,"variant":"thrust"}
+        }
+      },
+      {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_bow_3": {
@@ -307,10 +1066,41 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_arrow_shot"],
     "frames": [
-      {"pose":"upward","durationMs":140,"dx":1,"dy":-2},
-      {"pose":"thrust","durationMs":160,"dx":1,"dy":-2},
-      {"pose":"follow","durationMs":180,"dx":1,"dy":-2},
-      {"pose":"default","durationMs":260,"dx":1,"dy":-2}
+      {
+        "durationMs": 180,
+        "layers": {
+          "torso": {"dx":-2,"dy":-2},
+          "head": {"dx":-2,"dy":-2},
+          "arms": {"dx":-3,"dy":-2,"variant":"windup"},
+          "bust": {"dx":-2,"dy":-2},
+          "legs": {"dx":-1,"dy":-2},
+          "weapon": {"dx":-4,"dy":-2,"variant":"windup"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":3,"dy":-1},
+          "head": {"dx":3,"dy":-1},
+          "arms": {"dx":4,"dy":-1,"variant":"thrust"},
+          "bust": {"dx":3,"dy":-1,"variant":"strike"},
+          "legs": {"dx":3},
+          "weapon": {"dx":6,"dy":-1,"variant":"thrust"},
+          "vfx": {"partOverride":"vfx_arrow_shot"}
+        }
+      },
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":2,"dy":-1},
+          "head": {"dx":2,"dy":-1},
+          "arms": {"dx":2,"dy":-1,"variant":"follow"},
+          "bust": {"dx":2,"dy":-1},
+          "legs": {"dx":2,"dy":-1},
+          "weapon": {"dx":3,"dy":-1,"variant":"thrust"}
+        }
+      },
+      {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_staff": {
@@ -320,10 +1110,42 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_cast_charge","vfx_cast_burst"],
     "frames": [
-      {"pose":"windup","durationMs":180,"dx":2,"dy":0},
-      {"pose":"thrust","durationMs":140,"dx":2,"dy":0},
-      {"pose":"follow","durationMs":200,"dx":2,"dy":0},
-      {"pose":"default","durationMs":260,"dx":2,"dy":0}
+      {
+        "durationMs": 180,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-3,"variant":"windup"},
+          "bust": {"dx":-2},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-4,"variant":"windup"},
+          "vfx": {"partOverride":"vfx_cast_charge"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":4,"dy":-1},
+          "head": {"dx":4,"dy":-1},
+          "arms": {"dx":5,"dy":-1,"variant":"thrust"},
+          "bust": {"dx":4,"dy":-1,"variant":"strike"},
+          "legs": {"dx":4,"variant":"strike"},
+          "weapon": {"dx":3,"dy":-1,"variant":"thrust"},
+          "vfx": {"partOverride":"vfx_cast_burst"}
+        }
+      },
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":3},
+          "head": {"dx":3},
+          "arms": {"dx":3,"variant":"follow"},
+          "bust": {"dx":3},
+          "legs": {"dx":3},
+          "weapon": {"dx":3,"variant":"follow"}
+        }
+      },
+      {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_polearm": {
@@ -333,10 +1155,41 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_lance_thrust"],
     "frames": [
-      {"pose":"windup","durationMs":160,"dx":3,"dy":0},
-      {"pose":"thrust","durationMs":120,"dx":3,"dy":0},
-      {"pose":"follow","durationMs":180,"dx":3,"dy":0},
-      {"pose":"default","durationMs":260,"dx":3,"dy":0}
+      {
+        "durationMs": 180,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-3,"variant":"windup"},
+          "bust": {"dx":-2},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-4,"variant":"windup"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":4,"dy":-1},
+          "head": {"dx":4,"dy":-1},
+          "arms": {"dx":5,"dy":-1,"variant":"thrust"},
+          "bust": {"dx":4,"dy":-1,"variant":"strike"},
+          "legs": {"dx":4,"variant":"strike"},
+          "weapon": {"dx":3,"dy":-1,"variant":"thrust"},
+          "vfx": {"partOverride":"vfx_lance_thrust"}
+        }
+      },
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":3},
+          "head": {"dx":3},
+          "arms": {"dx":3,"variant":"follow"},
+          "bust": {"dx":3},
+          "legs": {"dx":3},
+          "weapon": {"dx":3,"variant":"follow"}
+        }
+      },
+      {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
     ]
   },
   "attack_dual": {
@@ -346,11 +1199,57 @@ const DATA = {
     "tags": ["attack"],
     "vfx": ["vfx_dual_cross","vfx_slash_after"],
     "frames": [
-      {"pose":"back_swing","durationMs":100,"dx":2,"dy":0},
-      {"pose":"strike","durationMs":80,"dx":2,"dy":0},
-      {"pose":"follow","durationMs":80,"dx":2,"dy":0},
-      {"pose":"strike","durationMs":80,"dx":2,"dy":0},
-      {"pose":"default","durationMs":200,"dx":2,"dy":0}
+      {
+        "durationMs": 160,
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-3,"variant":"windup"},
+          "bust": {"dx":-2},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-4,"variant":"windup"},
+          "offhand": {"dx":-4,"variant":"windup"}
+        }
+      },
+      {
+        "durationMs": 90,
+        "layers": {
+          "torso": {"dx":4,"dy":-1},
+          "head": {"dx":4,"dy":-1},
+          "arms": {"dx":5,"dy":-1,"variant":"strike"},
+          "bust": {"dx":4,"dy":-1,"variant":"strike"},
+          "legs": {"dx":4,"variant":"strike"},
+          "weapon": {"dx":7,"dy":-1,"variant":"strike"},
+          "offhand": {"dx":5,"dy":-1,"variant":"windup"},
+          "vfx": {"partOverride":"vfx_dual_cross"}
+        }
+      },
+      {
+        "durationMs": 100,
+        "layers": {
+          "torso": {"dx":3},
+          "head": {"dx":3},
+          "arms": {"dx":3,"variant":"follow"},
+          "bust": {"dx":3},
+          "legs": {"dx":3},
+          "weapon": {"dx":4,"variant":"follow"},
+          "offhand": {"dx":4,"variant":"strike"},
+          "vfx": {"partOverride":"vfx_slash_after"}
+        }
+      },
+      {
+        "durationMs": 90,
+        "layers": {
+          "torso": {"dx":4,"dy":-1},
+          "head": {"dx":4,"dy":-1},
+          "arms": {"dx":5,"dy":-1,"variant":"strike"},
+          "bust": {"dx":4,"dy":-1,"variant":"strike"},
+          "legs": {"dx":4,"variant":"strike"},
+          "weapon": {"dx":7,"dy":-1,"variant":"strike"},
+          "offhand": {"dx":5,"dy":-1,"variant":"follow"}
+        }
+      },
+      {"durationMs":200,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{},"offhand":{}}}
     ]
   }
 } as const;

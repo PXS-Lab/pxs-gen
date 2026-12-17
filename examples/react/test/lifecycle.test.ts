@@ -37,9 +37,9 @@ const BUNDLE = {
   schemaVersion: 'pxs-gen/2.0',
   id: 'example.hero',
   base: 'humanoid-64',
-  actionLib: '1.0.0',
+  actionLib: '2.0.0',
   palette: {
-    ramps: { armor: ['#5078c8', '#2f4e8a'] },
+    ramps: { armor: ['#2f4e8a', '#4063a9', '#5078c8'] },
     slotRamps: { helmet: 'armor' },
     outline: 'classic_ink',
     ink: '#141414',
@@ -48,7 +48,7 @@ const BUNDLE = {
     helmet: {
       id: 'example-helmet',
       slot: 'helmet',
-      raster: { default: { grid: ['11'], anchor: [0, 0] } },
+      raster: { default: { grid: ['33'], anchor: [0, 0] } },
     },
   },
   equipment: { helmet: 'example-helmet' },
@@ -561,7 +561,7 @@ test('React hook draws only 64x64 frames through the public Canvas2D renderer', 
   assert.equal(drawLog[0]!.y, 0);
   assert.deepEqual(drawLog[0]!.data, compiled.frames.walk.frames[0]!.rgba);
 
-  scheduler.runNext(120);
+  scheduler.runNext(compiled.frames.walk.frames[0]!.durationMs);
 
   assert.equal(drawLog.length, 2);
   assert.equal(drawLog[1]!.width, 64);

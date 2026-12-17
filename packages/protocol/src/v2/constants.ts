@@ -10,8 +10,8 @@ export const GROUND_Y = 50 as const;
 export const BODY_GUIDE_SIZE = 32 as const;
 export const BODY_GUIDE_ORIGIN = Object.freeze([16, 18] as const);
 export const BASE_ID = 'humanoid-64' as const;
-export const ACTION_LIB_VERSION = '1.0.0' as const;
-export const ACTION_LIB_ID = 'humanoid-64-actions@1.0.0' as const;
+export const ACTION_LIB_VERSION = '2.0.0' as const;
+export const ACTION_LIB_ID = 'humanoid-64-actions@2.0.0' as const;
 export const STANDING_HEIGHT = 24 as const;
 
 export const BODY_SLOTS = Object.freeze([

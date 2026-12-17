@@ -20,7 +20,7 @@ test('build writes canonical source JSON and a deterministic v2 build compiled a
   const restored = await readBuild(paths.build);
   assert.equal(restored.schema, 'pxs-gen/build/2.0');
   assert.equal(restored.baseId, 'humanoid-64');
-  assert.equal(restored.actionLib, '1.0.0');
+  assert.equal(restored.actionLib, '2.0.0');
   assert.equal(restored.canvas, 64);
   assert.equal(restored.groundY, 50);
   assert.equal(restored.facing, 'e');
@@ -38,8 +38,8 @@ test('build writes canonical source JSON and a deterministic v2 build compiled a
       assert.equal(stored.width, 64);
       assert.equal(stored.height, 64);
       assert.equal(stored.durationMs, frame.durationMs);
-      assert.equal(stored.requestedPose, frame.requestedPose);
-      assert.equal(stored.resolvedPose, frame.resolvedPose);
+      assert.equal('requestedPose' in stored, false);
+      assert.equal('resolvedPose' in stored, false);
       assert.equal(Buffer.from(stored.rgba, 'base64').length, 64 * 64 * 4);
       assert.deepEqual(
         [...Buffer.from(stored.rgba, 'base64')],

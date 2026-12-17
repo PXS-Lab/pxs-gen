@@ -1,6 +1,6 @@
 # pxs-gen/2.0 Protocol and Public Contract
 
-This guide documents the shipped `pxs-gen/2.0` public contract: fixed 64×64 pixel characters on the immutable `humanoid-64` base, the locked `1.0.0` action library, delta-only bundles, typed action extensions, deterministic compilation, playback, rendering, the eight-command CLI, the seven-tool MCP server, and the static browser Viewer.
+This guide documents the shipped `pxs-gen/2.0` public contract: fixed 64×64 pixel characters on the immutable `humanoid-64` base, the locked `2.0.0` action library, delta-only bundles, typed action extensions, deterministic compilation, playback, rendering, the eight-command CLI, the seven-tool MCP server, and the static browser Viewer.
 
 The 2.0 contract is Pixel-only and fixed-size. Character bundles contain inline raster data and palette references; they never define rig geometry, sockets, anchors, default actions or clip arrays.
 
@@ -15,7 +15,7 @@ The 2.0 contract is Pixel-only and fixed-size. Character bundles contain inline 
 | Canvas | fixed `64×64` RGBA |
 | Ground line | `groundY = 50` |
 | Base | immutable `humanoid-64` (version `1`) |
-| Action library | locked `actionLib: "1.0.0"` (`humanoid-64-actions@1.0.0`) |
+| Action library | locked `actionLib: "2.0.0"` (`humanoid-64-actions@2.0.0`) |
 | Body guide | 32×32 at origin `[16, 18]` |
 | Standing height | 24 px |
 | Preset actions | 28 (`PRESET_ACTION_IDS`) |
@@ -35,11 +35,11 @@ A character is one self-contained `character.json`:
   "schemaVersion": "pxs-gen/2.0",
   "id": "knight",
   "base": "humanoid-64",
-  "actionLib": "1.0.0",
+  "actionLib": "2.0.0",
   "palette": {
     "ramps": {
-      "skin": ["#d9a679", "#9c6d47"],
-      "primary": ["#5c6b7d", "#39465a", "#1c2430"]
+      "skin": ["#9c6d47", "#bb8a60", "#d9a679"],
+      "primary": ["#1c2430", "#39465a", "#5c6b7d"]
     },
     "slotRamps": { "head": "skin", "torso": "primary", "legs": "primary", "helmet": "primary" },
     "outline": "classic_ink",
@@ -50,7 +50,7 @@ A character is one self-contained `character.json`:
       "id": "knight-helm",
       "slot": "helmet",
       "raster": {
-        "default": { "grid": ["..1111..", ".122221."], "anchor": [4, 1] }
+        "default": { "grid": ["..3333..", ".311113."], "anchor": [4, 1] }
       }
     }
   },
@@ -63,7 +63,7 @@ A character is one self-contained `character.json`:
 Closed field set: `schemaVersion`, `id`, `base`, `actionLib`, `palette`, `parts`, `equipment`, and optional `vfxParts`, `vfx`, `actionExtensions`. Unknown fields are rejected with `V2_FIELD_FORBIDDEN`.
 
 - `id` must match `^[a-z0-9][a-z0-9_.-]{0,63}$`.
-- `schemaVersion` must equal `pxs-gen/2.0`; `base` must equal `humanoid-64`; `actionLib` must equal `1.0.0`.
+- `schemaVersion` must equal `pxs-gen/2.0`; `base` must equal `humanoid-64`; `actionLib` must equal `2.0.0`.
 - Delta semantics: omitted body slots (`parts`), equipment parts, pose rasters and VFX fall back to the immutable `humanoid-64` base and the locked action library. Equipment is rendered only when `parts[slot]` has the same `id` referenced by `equipment[slot]`.
 - The bundle must be acyclic JSON objects/arrays. The Viewer input loaders reject duplicate JSON keys; CLI/MCP and programmatic callers parse bundle JSON with standard `JSON.parse` semantics.
 
@@ -143,22 +143,22 @@ Maps and limits:
 
 ## 4. Preset Action Library (28 Actions)
 
-`ACTION_LIBRARY` on `actionLib: "1.0.0"` exposes 28 immutable preset actions. Each action defines `id`, `name`, `loop`, `tags`, `vfx`, and ordered frames `{ pose, durationMs, dx?, dy?, flip? }`.
+`ACTION_LIBRARY` on `actionLib: "2.0.0"` exposes 28 immutable preset actions. Each action defines `id`, `name`, `loop`, `tags`, `vfx`, and ordered frames `{ durationMs, layers }`, where `layers` maps layer groups to transforms `{ dx?, dy?, variant?, hidden?, partOverride? }`.
 
 | # | Id | Name | Loop | Frames | VFX |
 |---:|---|---|---|---:|---|
-| 1 | `idle` | Idle | yes | 2 | — |
+| 1 | `idle` | Idle | yes | 4 | — |
 | 2 | `walk` | Walk | yes | 4 | `vfx_sprint_legs`, `vfx_sprint_wind` |
 | 3 | `run` | Run | yes | 4 | `vfx_sprint_legs`, `vfx_sprint_wind` |
 | 4 | `walk_exhausted` | Walk Exhausted | yes | 4 | `vfx_exhaust_sweat` |
 | 5 | `skid` | Skid | yes | 3 | `vfx_skid_dust` |
 | 6 | `jump` | Jump | no | 4 | — |
 | 7 | `fall` | Fall | no | 2 | — |
-| 8 | `roll` | Roll | no | 4 | `vfx_roll_ball` |
+| 8 | `roll` | Roll | no | 6 | `vfx_roll_ball` |
 | 9 | `guard` | Guard | yes | 2 | — |
 | 10 | `parry_recoil` | Parry Recoil | no | 3 | — |
 | 11 | `hit` | Hit | no | 3 | — |
-| 12 | `death` | Death | no | 3 | — |
+| 12 | `death` | Death | no | 4 | — |
 | 13 | `attack` | Attack | no | 4 | `vfx_slash_arc`, `vfx_slash_after` |
 | 14 | `attack_unarmed` | Attack Unarmed | no | 4 | `vfx_punch_burst` |
 | 15 | `attack_sword_1` | Attack Sword 1 | no | 4 | `vfx_slash_arc`, `vfx_slash_after` |
@@ -167,7 +167,7 @@ Maps and limits:
 | 18 | `attack_heavy` | Attack Heavy | no | 4 | `vfx_heavy_smash` |
 | 19 | `attack_heavy_1` | Attack Heavy 1 | no | 4 | `vfx_heavy_smash` |
 | 20 | `attack_heavy_2` | Attack Heavy 2 | no | 4 | `vfx_heavy_smash` |
-| 21 | `attack_heavy_spin` | Attack Heavy Spin | no | 5 | `vfx_slash_arc`, `vfx_slash_after` |
+| 21 | `attack_heavy_spin` | Attack Heavy Spin | no | 5 | `vfx_slash_arc`, `vfx_slash_after`, `vfx_heavy_smash` |
 | 22 | `attack_bow` | Attack Bow | no | 4 | `vfx_arrow_shot` |
 | 23 | `attack_bow_1` | Attack Bow 1 | no | 4 | `vfx_arrow_shot` |
 | 24 | `attack_bow_2` | Attack Bow 2 | no | 4 | `vfx_arrow_shot` |
@@ -187,11 +187,9 @@ Bundles may attach up to 8 custom actions in `actionExtensions`. Each extension 
 - `schemaVersion`: `pxs-action-ext/2.0`.
 - `id`: same id pattern; must not duplicate a preset id or an earlier extension id (`V2_ACTION_DUPLICATE`).
 - `name`: string; `loop`: boolean.
-- `frames`: non-empty array of at most 256 frames. Each frame allows only `pose`, `durationMs`, `dx`, `dy`, `flip`:
-  - `pose`: one of the 14 closed pose variants.
+- `frames`: non-empty array of at most 256 frames. Each frame allows only `durationMs` and `layers`:
   - `durationMs`: integer 1–1000.
-  - `dx`: optional integer -20..9; `dy`: optional integer -6..10.
-  - `flip`: optional boolean (combined with compile `facing`).
+  - `layers`: object mapping layer groups to transforms `{ dx?, dy?, variant?, hidden?, partOverride? }`; `dx` is an integer -20..9, `dy` is an integer -6..10, `variant` is one of the 14 closed pose variants, and `partOverride` is legal only on the `vfx` layer.
 - `layers`: optional array of distinct `LayerGroup` values; defaults to all 9 layer groups in compositor order.
 
 Extensions are validated by `validateActionExtension` and also when compiled/loaded; compiled action ordering is the 28 presets in constant order followed by extension ids sorted lexicographically.
@@ -206,7 +204,7 @@ Extensions are validated by `validateActionExtension` and also when compiled/loa
 
 `compileV2Bundle(bundle, options)` / `compileV2Character(bundle, options)` throw `V2ValidationError` when shape validation fails. Options are `{ facing?: 'e' | 'w', hideEquipment?: boolean }`. Compilation is deterministic and derives `contentHash` from the canonicalized bundle (with empty `vfxParts`/`vfx`/`actionExtensions` normalized), `facing` and `hideEquipment`.
 
-`V2Character` exposes `contentHash`, `baseId`, `actionLib`, `canvas: 64`, `groundY: 50`, `frames` (per action `{ loop, frames }`), `diagnostics` and `poseCoverage`. Each `V2Frame` is `{ actionId, frameIndex, width: 64, height: 64, durationMs, requestedPose, resolvedPose, rgba }`.
+`V2Character` exposes `contentHash`, `baseId`, `actionLib`, `canvas: 64`, `groundY: 50`, `frames` (per action `{ loop, frames }`), `diagnostics` and `poseCoverage`. Each `V2Frame` is `{ actionId, frameIndex, width: 64, height: 64, durationMs, rgba }`.
 
 Structural diagnostic codes (`StructuralDiagnostic` `{ code, severity, actionId, frameIndex, path, details }`):
 
@@ -230,10 +228,10 @@ Structural diagnostic codes (`StructuralDiagnostic` `{ code, severity, actionId,
 `writeBuild(workspace, outDir)` writes canonical `character.json` and `character.build.json`:
 
 - `schema: "pxs-gen/build/2.0"`, `baseId`, `actionLib`, `contentHash`, `canvas: 64`, `groundY: 50`, `facing`, `hideEquipment`.
-- `frames`: map of action id to `{ loop, frames }`; each frame stores `actionId`, `frameIndex`, `width: 64`, `height: 64`, `durationMs`, `requestedPose`, `resolvedPose`, and base64 RGBA bytes.
+- `frames`: map of action id to `{ loop, frames }`; each frame stores `actionId`, `frameIndex`, `width: 64`, `height: 64`, `durationMs`, and base64 RGBA bytes.
 - `diagnostics`: full structural diagnostics array.
 
-`readBuild(path)` verifies the artifact shape, pose ids, diagnostic codes and 64×64 base64 frame payloads.
+`readBuild(path)` verifies the artifact shape, diagnostic codes and 64×64 base64 frame payloads.
 
 ### Spatial manifest (`pxs-gen/spatial-manifest/2.0`)
 
@@ -385,6 +383,6 @@ Five original MIT-licensed archetype delta bundles ship in `examples/characters/
 | Engineer | `examples/characters/engineer/character.json` | `docs/assets/showcase-engineer.png`, `docs/assets/showcase-engineer-idle.gif` |
 | Archer | `examples/characters/archer/character.json` | `docs/assets/showcase-archer.png`, `docs/assets/showcase-archer-idle.gif` |
 
-Each bundle validates with `actionLib: "1.0.0"`, compiles all 28 preset actions deterministically, carries its own `LICENSE-MANIFEST.json`, and was verified in the accepted Viewer with `0/28` structural breaks, zero overflow frames, first-drop pass, and independent neutral-palette blind distinctness mean `4.9/5` (10/10 pairwise scores at least 4, minimum pair 4). Showcase images are regenerated deterministically from these bundles with `compileV2Character` + `drawFrame`; see `docs/assets/showcase-provenance.json` for bundle and asset SHA-256 hashes.
+Each bundle validates with `actionLib: "2.0.0"`, compiles all 28 preset actions deterministically, carries its own `LICENSE-MANIFEST.json`, and was verified in the accepted Viewer with `0/28` structural breaks, zero overflow frames, first-drop pass, and independent neutral-palette blind distinctness mean `4.9/5` (10/10 pairwise scores at least 4, minimum pair 4). Showcase images are regenerated deterministically from these bundles with `compileV2Character` + `drawFrame`; see `docs/assets/showcase-provenance.json` for bundle and asset SHA-256 hashes.
 
 Related guides: [README](../README.md), [Releasing](./releasing.md), [Agent Skill](../skills/pxs-character-gen/SKILL.md).

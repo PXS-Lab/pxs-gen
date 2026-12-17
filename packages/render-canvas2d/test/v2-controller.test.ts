@@ -21,8 +21,6 @@ function makeFrame(actionId: string, frameIndex: number, durationMs: number, mar
     width: 64,
     height: 64,
     durationMs,
-    requestedPose: 'default',
-    resolvedPose: 'default',
     rgba,
   };
 }
@@ -30,7 +28,7 @@ function makeFrame(actionId: string, frameIndex: number, durationMs: number, mar
 const character: V2Character = {
   contentHash: 'v2-controller-test',
   baseId: 'humanoid-64',
-  actionLib: '1.0.0',
+  actionLib: '2.0.0',
   canvas: 64,
   groundY: 50,
   frames: {
@@ -43,8 +41,7 @@ const character: V2Character = {
   poseCoverage: {},
 };
 
-// Compile-time contract: drawFrame accepts only the public 2.0 frame shape, not a legacy PixelFrame.
-// @ts-expect-error a frame without V2Frame requestedPose/resolvedPose is rejected
+// Compile-time contract: drawFrame accepts the public 2.0 V2Frame shape with durationMs.
 const _legacyFrameNotAccepted: Parameters<typeof drawFrame>[1] = {
   actionId: 'idle',
   frameIndex: 0,
@@ -354,14 +351,14 @@ test('compiled numeric extension ids keep idle first in playback and controller 
         id: '10',
         name: 'Ten',
         loop: false,
-        frames: [{ pose: 'default', durationMs: 100 }],
+        frames: [{ durationMs: 100, layers: {} }],
       },
       {
         schemaVersion: 'pxs-action-ext/2.0',
         id: '2',
         name: 'Two',
         loop: true,
-        frames: [{ pose: 'default', durationMs: 120 }],
+        frames: [{ durationMs: 120, layers: {} }],
       },
     ],
   } as unknown as V2Bundle;

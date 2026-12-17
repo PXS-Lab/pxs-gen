@@ -51,7 +51,7 @@ test('readTemplate reads the complete self-contained starter bundle from humanoi
   assert.equal(bundle.schemaVersion, 'pxs-gen/2.0');
   assert.equal(bundle.id, 'starter-humanoid');
   assert.equal(bundle.base, 'humanoid-64');
-  assert.equal(bundle.actionLib, '1.0.0');
+  assert.equal(bundle.actionLib, '2.0.0');
   for (const slot of ['head', 'torso', 'bust', 'arms', 'legs', 'hair'] as const) {
     assert.ok(bundle.parts[slot], `starter bundle includes ${slot} raster`);
   }

@@ -12,14 +12,19 @@ import {
   COMPOSITOR_PASSES,
   EQUIPMENT_SLOTS,
   GENERIC_VFX_IDS,
+  GENERIC_VFX_LIBRARY,
   GROUND_Y,
   LAYER_GROUPS,
   POSE_VARIANTS,
   PRESET_ACTION_IDS,
+  REQUIRED_LAYER_POSES,
   SLOT_ANCHORS,
   STANDING_HEIGHT,
   V2_ACTION_EXTENSION_SCHEMA_VERSION,
   V2_SCHEMA_VERSION,
+  createHumanoid64WhiteboxBundle,
+  hashBytes,
+  validateV2Bundle,
 } from '../../src/index.ts';
 import type {
   ActionExtension,
@@ -27,18 +32,22 @@ import type {
   ActionFrame,
   BodySlot,
   CharacterSlot,
+  ColorRamp,
   EquipmentSlot,
   GenericVfxId,
   Humanoid64Base,
   JointId,
   LayerGroup,
+  LayerTransform,
   OutlineStyle,
+  PaletteMaterial,
   PartRaster,
   Point2,
   PoseRaster,
   PoseVariant,
   PresetAction,
   PresetActionId,
+  RampTier,
   V2Bundle,
   V2Palette,
   V2Part,
@@ -63,8 +72,8 @@ test('v2 constants match the locked fixed-canvas vocabulary', () => {
   assert.equal(BODY_GUIDE_SIZE, 32);
   assert.deepEqual(BODY_GUIDE_ORIGIN, [16, 18]);
   assert.equal(BASE_ID, 'humanoid-64');
-  assert.equal(ACTION_LIB_VERSION, '1.0.0');
-  assert.equal(ACTION_LIB_ID, 'humanoid-64-actions@1.0.0');
+  assert.equal(ACTION_LIB_VERSION, '2.0.0');
+  assert.equal(ACTION_LIB_ID, 'humanoid-64-actions@2.0.0');
   assert.equal(STANDING_HEIGHT, 24);
   assert.equal(V2_SCHEMA_VERSION, 'pxs-gen/2.0');
   assert.equal(V2_ACTION_EXTENSION_SCHEMA_VERSION, 'pxs-action-ext/2.0');
@@ -137,6 +146,8 @@ test('v2 vocabulary constants are recursively frozen', () => {
   assertDeepFrozen(SLOT_ANCHORS, 'SLOT_ANCHORS');
   assertDeepFrozen(COMPOSITOR_PASSES, 'COMPOSITOR_PASSES');
   assertDeepFrozen(BODY_GUIDE_ORIGIN, 'BODY_GUIDE_ORIGIN');
+  assertDeepFrozen(REQUIRED_LAYER_POSES, 'REQUIRED_LAYER_POSES');
+  assertDeepFrozen(GENERIC_VFX_LIBRARY, 'GENERIC_VFX_LIBRARY');
 });
 
 test('normative v2 type declarations are exported with closed shapes', () => {
@@ -152,25 +163,39 @@ test('normative v2 type declarations are exported with closed shapes', () => {
   const point: Point2 = [32, 50];
   const joint: JointId = 'knee_r';
   const vfxId: GenericVfxId = 'vfx_slash_arc';
+  const tier: RampTier = 'highlight';
+  const material: PaletteMaterial = 'skin';
+  const ramp3: ColorRamp = ['#112233', '#334455', '#556677'];
+  const ramp6: ColorRamp = ['#000000', '#111111', '#222222', '#333333', '#444444', '#555555'];
 
-  const raster: PoseRaster = { grid: ['1'], anchor: [0, 0] };
+  const raster: PoseRaster = { grid: ['1#'], anchor: [0, 0] };
   const partRaster: PartRaster = { default: raster, poses: { [pose]: raster } };
   const part: V2Part = {
     id: 'test-part',
     slot: characterSlot,
     raster: partRaster,
-    hidesSlots: [equipmentSlot],
+    hidesHair: false,
+    noOutline: false,
     attackOnly: false,
     vfxId,
+    symbols: { '2': material },
   };
   const palette: V2Palette = {
-    ramps: { steel: ['#112233'] },
+    ramps: { steel: ramp3, deep_steel: ramp6 },
+    materials: { skin: 'steel' },
     slotRamps: { head: 'steel' },
     vfxRamps: { [vfxId]: 'steel' },
     outline,
     ink: '#101010',
   };
-  const frame: ActionFrame = { pose, durationMs: 100, dx: 0, dy: 0, flip: false };
+  const transform: LayerTransform = {
+    dx: 1,
+    dy: -1,
+    variant: pose,
+    hidden: false,
+    partOverride: null,
+  };
+  const frame: ActionFrame = { durationMs: 100, layers: { cape: transform, head: { variant: 'default' } } };
   const extension: ActionExtension = {
     schemaVersion: extensionSchema,
     id: 'custom',
@@ -199,7 +224,7 @@ test('normative v2 type declarations are exported with closed shapes', () => {
   };
   const base: Humanoid64Base = {
     id: BASE_ID,
-    version: 1,
+    version: 2,
     canvas: 64,
     groundY: 50,
     bodyParts: {
@@ -246,10 +271,11 @@ test('normative v2 type declarations are exported with closed shapes', () => {
       ['neck', 'hip_r'],
     ],
     defaultRamps: {
-      body_primary: ['#6b7280', '#374151'],
-      body_shadow: ['#4b5563', '#1f2937'],
-      body_skin: ['#d1a07a', '#9c6b4d'],
-      body_skin_shadow: ['#b98362', '#7d503b'],
+      body_primary: ramp3,
+      body_shadow: ramp3,
+      body_skin: ramp3,
+      body_skin_shadow: ramp3,
+      vfx: ramp3,
     },
     defaultSlotRamps: {
       head: 'body_skin',
@@ -264,4 +290,43 @@ test('normative v2 type declarations are exported with closed shapes', () => {
   assert.deepEqual(base.joints.neck, [point[0], 27]);
   assert.equal(equipmentSlot, 'weapon');
   assert.equal(joint, 'knee_r');
+  assert.equal(tier, 'highlight');
+  assert.equal(ramp3.length, 3);
+  assert.equal(ramp6.length, 6);
+});
+
+test('hashBytes implements FNV-1a 64-bit over raw bytes as lowercase 16-hex', () => {
+  assert.equal(hashBytes(new Uint8Array()), 'cbf29ce484222325');
+  const hello = new TextEncoder().encode('hello');
+  // FNV-1a 64-bit reference vector for "hello".
+  assert.equal(hashBytes(hello), 'a430d84680aabd0b');
+  assert.equal(hashBytes(new Uint8ClampedArray(hello)), hashBytes(hello));
+  assert.equal(hashBytes(new Uint8Array([0, 1, 2, 255])), hashBytes(new Uint8Array([0, 1, 2, 255])));
+  assert.notEqual(hashBytes(new Uint8Array([0, 1, 2, 255])), hashBytes(new Uint8Array([0, 1, 2, 254])));
+  assert.match(hashBytes(new Uint8Array([1, 2, 3, 4])), /^[0-9a-f]{16}$/);
+});
+
+test('whitebox bundle factory returns the frozen humanoid-64 QA bundle', () => {
+  const bundle = createHumanoid64WhiteboxBundle();
+  assert.equal(bundle.schemaVersion, 'pxs-gen/2.0');
+  assert.equal(bundle.id, 'humanoid-64');
+  assert.equal(bundle.base, 'humanoid-64');
+  assert.equal(bundle.actionLib, '2.0.0');
+  assert.deepEqual(bundle.parts, {});
+  assert.deepEqual(bundle.equipment, {});
+  assert.equal(bundle.vfxParts, undefined);
+  assert.equal(bundle.palette.outline, 'classic_ink');
+  assert.equal(bundle.palette.ink, '#1c1a22');
+  assert.deepEqual(bundle.palette.ramps, {});
+  assert.deepEqual(bundle.palette.slotRamps, {});
+  assertDeepFrozen(bundle, 'whitebox');
+  const result = validateV2Bundle(bundle);
+  assert.equal(result.ok, true, JSON.stringify(result.issues));
+});
+
+test('whitebox factory returns independent clones', () => {
+  const left = createHumanoid64WhiteboxBundle();
+  const right = createHumanoid64WhiteboxBundle();
+  assert.notEqual(left, right);
+  assert.deepEqual(left, right);
 });

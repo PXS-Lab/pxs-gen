@@ -17,8 +17,6 @@ export interface BuildFrame {
   width: 64;
   height: 64;
   durationMs: number;
-  requestedPose: string;
-  resolvedPose: string;
   rgba: string;
 }
 
@@ -64,8 +62,6 @@ function serializeCharacter(
         width: frame.width,
         height: frame.height,
         durationMs: frame.durationMs,
-        requestedPose: frame.requestedPose,
-        resolvedPose: frame.resolvedPose,
         rgba: encodeRgba(frame.rgba),
       })),
     };
@@ -98,22 +94,6 @@ export async function writeBuild(workspace: BundleSource, outDir: string): Promi
   return { source, build: buildPath };
 }
 
-const POSE_SET: Readonly<Record<string, true>> = {
-  default: true,
-  idle_a: true,
-  idle_b: true,
-  walk_a: true,
-  pass_a: true,
-  walk_b: true,
-  pass_b: true,
-  windup: true,
-  strike: true,
-  follow: true,
-  thrust: true,
-  guard_low: true,
-  upward: true,
-  back_swing: true,
-};
 const DIAGNOSTIC_CODES: Readonly<Record<string, true>> = {
   EDGE_OVERFLOW: true,
   ANCHOR_DRIFT: true,
@@ -171,10 +151,6 @@ export async function readBuild(path: string): Promise<BuildArtifact> {
           !Number.isSafeInteger(frame.durationMs) ||
           (frame.durationMs as number) < 1 ||
           (frame.durationMs as number) > 1000 ||
-          typeof frame.requestedPose !== 'string' ||
-          POSE_SET[frame.requestedPose] !== true ||
-          typeof frame.resolvedPose !== 'string' ||
-          POSE_SET[frame.resolvedPose] !== true ||
           typeof frame.rgba !== 'string' ||
           !isValidRgbaBase64(frame.rgba)
         ) {

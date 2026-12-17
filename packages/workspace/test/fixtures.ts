@@ -22,11 +22,11 @@ export function fixtureBundle(): V2Bundle {
     schemaVersion: 'pxs-gen/2.0',
     id: 'test-hero',
     base: 'humanoid-64',
-    actionLib: '1.0.0',
+    actionLib: '2.0.0',
     palette: {
       ramps: {
-        armor: ['#808080'],
-        skin: ['#c89682'],
+        armor: ['#808080', '#a0a0a0', '#c0c0c0'],
+        skin: ['#8a5a48', '#c89682', '#e0b09a'],
       },
       slotRamps: {
         helmet: 'armor',
