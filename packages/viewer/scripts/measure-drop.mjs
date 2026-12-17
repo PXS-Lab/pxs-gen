@@ -142,9 +142,8 @@ async function connectCdp(wsUrl) {
       else entry.resolve(message.result);
       return;
     }
-    const listeners = events.get(message.method) ?? [];
-    events.delete(message.method);
-    for (const listener of listeners) listener(message.params);
+    const listeners = events.get(message.method);
+    if (listeners) for (const listener of [...listeners]) listener(message.params);
   });
   function send(method, params = {}) {
     const id = nextId;
@@ -154,18 +153,32 @@ async function connectCdp(wsUrl) {
       socket.send(JSON.stringify({ id, method, params }));
     });
   }
+  function on(method, listener) {
+    const list = events.get(method) ?? [];
+    list.push(listener);
+    events.set(method, list);
+    return () => {
+      const current = events.get(method);
+      if (!current) return;
+      const index = current.indexOf(listener);
+      if (index !== -1) current.splice(index, 1);
+    };
+  }
   function once(method, timeoutMs = 20_000) {
     return new Promise((resolveEvent, rejectEvent) => {
-      const timer = setTimeout(() => rejectEvent(new Error(`timed out waiting for ${method}`)), timeoutMs);
-      const list = events.get(method) ?? [];
-      list.push((params) => {
+      let off = () => {};
+      const timer = setTimeout(() => {
+        off();
+        rejectEvent(new Error(`timed out waiting for ${method}`));
+      }, timeoutMs);
+      off = on(method, (params) => {
         clearTimeout(timer);
+        off();
         resolveEvent(params);
       });
-      events.set(method, list);
     });
   }
-  return { send, once, close: () => socket.close() };
+  return { send, once, on, close: () => socket.close() };
 }
 
 function validateSample(sample) {

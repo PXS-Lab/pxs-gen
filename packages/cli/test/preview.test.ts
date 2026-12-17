@@ -189,6 +189,9 @@ test('preview CLI prints the static URL and closes cleanly on SIGTERM', { timeou
   assert.equal(page.status, 200);
   const api = await fetch(new URL('/api/state', url));
   assert.equal(api.status, 404);
+  const favicon = await fetch(new URL('/favicon.ico', url));
+  assert.equal(favicon.status, 204);
+  assert.equal(await favicon.text(), '');
 
   child.kill('SIGTERM');
   const [code] = await once(child, 'exit');

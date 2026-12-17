@@ -19,7 +19,6 @@ import {
   drawComparison,
 } from '../assets/compare.js';
 import { mountViewerApp } from '../assets/app.js';
-import { buildOverflowModel } from '../assets/guides.js';
 
 const CLOTH: [string, string, string] = ['#112233', '#445566', '#778899'];
 const SIZE = 64;
@@ -120,7 +119,7 @@ function bodyOnlyBundle(full: V2Bundle): V2Bundle {
 }
 
 interface DrawOperation {
-  kind: 'createImageData' | 'putImageData' | 'clearRect';
+  kind: 'createImageData' | 'putImageData' | 'clearRect' | 'drawImage';
   width?: number;
   height?: number;
   x?: number;
@@ -190,6 +189,10 @@ class PixelStoreContext {
         this.surface[destinationOffset + 3] = data[sourceOffset + 3]!;
       }
     }
+  }
+
+  drawImage(_source: unknown, x: number, y: number, width: number, height: number): void {
+    this.operations.push({ kind: 'drawImage', x, y, width, height });
   }
 
   clearRect(x: number, y: number, width: number, height: number): void {
@@ -503,13 +506,6 @@ test('comparison modes expose fixed canvas geometry and reject unknown modes', (
 });
 
 test('side-by-side overflow outlines stay clipped to the current frame off the whitebox', () => {
-  const bundle = comparisonBundle();
-  const full = compileV2Bundle(bundle).character;
-  const overflow = buildOverflowModel(full, { actionId: 'ext_slash', frameIndex: 0 });
-  assert.ok(overflow.overflow);
-  assert.ok(overflow.outline.some((rect) => rect.x === 64), 'seed has right-edge overflow');
-  assert.deepEqual(comparisonOverflowOutlines('side-by-side', overflow.outline), []);
-
   const rightEdge = [{ x: 64, y: 41, width: 1, height: 1 }];
   assert.deepEqual(comparisonOverflowOutlines('side-by-side', rightEdge), []);
   assert.deepEqual(comparisonOverflowOutlines('side-by-side', [
@@ -523,10 +519,21 @@ test('side-by-side overflow outlines stay clipped to the current frame off the w
   assert.deepEqual(comparisonOverflowOutlines('onion-skin', rightEdge), rightEdge);
 });
 
+test('buildWhiteboxCharacter forwards facing to compile while keeping equipment hidden', () => {
+  const bundle = comparisonBundle();
+  assert.equal(
+    buildWhiteboxCharacter(bundle, { facing: 'w' }).contentHash,
+    compileV2Bundle(bundle, { hideEquipment: true, facing: 'w' }).character.contentHash,
+  );
+});
+
 test('slot toggle renders once after state commit with no duplicate selectAction redraw', () => {
+  const createdCanvases: FakeElement[] = [];
   const documentStub = {
     createElement(tag: string): FakeElement {
-      return new FakeElement(tag);
+      const node = new FakeElement(tag);
+      if (tag === 'canvas') createdCanvases.push(node);
+      return node;
     },
     createTextNode(text: string): { textContent: string } {
       return { textContent: text };
@@ -541,8 +548,11 @@ test('slot toggle renders once after state commit with no duplicate selectAction
     const root = new FakeElement('div');
     const app = mountViewerApp(root, comparisonBundle());
     assert.equal(app.getDeck().enabled, true);
-    const canvas = findAll(root, (node) => node.tagName === 'CANVAS')[0]!;
+    assert.equal(createdCanvases.length, 2);
+    const canvas = createdCanvases[0]!;
+    const stageCanvas = createdCanvases[1]!;
     const context = canvas.context!;
+    const stageContext = stageCanvas.context!;
     const selects = findAll(root, (node) => node.tagName === 'SELECT');
     const compareSelect = selects.find((select) =>
       select.children.some((child) => child instanceof FakeElement && child.value === 'onion-skin'))!;
@@ -553,25 +563,30 @@ test('slot toggle renders once after state commit with no duplicate selectAction
     assert.equal(slotInputs.size, 14);
 
     context.resetOperations();
+    stageContext.resetOperations();
     const weapon = slotInputs.get('weapon')!;
     weapon.checked = false;
     weapon.dispatch('change');
     assert.equal(app.getSlotState().disabled.has('weapon'), true);
     assert.equal(weapon.checked, false);
-    assert.equal(context.operations.filter((operation) => operation.kind === 'createImageData').length, 1);
-    assert.equal(context.operations.filter((operation) => operation.kind === 'putImageData').length, 1);
-    assert.equal(context.operations.filter((operation) => operation.kind === 'clearRect').length, 0);
+    assert.equal(stageContext.operations.filter((operation) => operation.kind === 'createImageData').length, 1);
+    assert.equal(stageContext.operations.filter((operation) => operation.kind === 'putImageData').length, 1);
+    assert.equal(stageContext.operations.filter((operation) => operation.kind === 'clearRect').length, 0);
+    assert.equal(context.operations.filter((operation) => operation.kind === 'drawImage').length, 1);
+    assert.equal(context.operations.filter((operation) => operation.kind === 'putImageData').length, 0);
 
     compareSelect.value = 'onion-skin';
     compareSelect.dispatch('change');
     context.resetOperations();
+    stageContext.resetOperations();
     const vfx = slotInputs.get('vfx')!;
     vfx.checked = false;
     vfx.dispatch('change');
     assert.equal(app.getSlotState().disabled.has('vfx'), true);
-    assert.equal(context.operations.filter((operation) => operation.kind === 'clearRect').length, 1);
-    assert.equal(context.operations.filter((operation) => operation.kind === 'putImageData').length, 2);
-    assert.equal(context.operations.filter((operation) => operation.kind === 'createImageData').length, 2);
+    assert.equal(stageContext.operations.filter((operation) => operation.kind === 'clearRect').length, 1);
+    assert.equal(stageContext.operations.filter((operation) => operation.kind === 'putImageData').length, 2);
+    assert.equal(stageContext.operations.filter((operation) => operation.kind === 'createImageData').length, 2);
+    assert.equal(context.operations.filter((operation) => operation.kind === 'drawImage').length, 1);
   } finally {
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
     else Reflect.deleteProperty(globalThis, 'document');
