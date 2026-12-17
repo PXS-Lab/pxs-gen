@@ -10,6 +10,10 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { validateV2Bundle } from '../packages/protocol/src/index.ts';
+import type { V2Bundle } from '../packages/protocol/src/index.ts';
+import { renderWorkspacePreview } from '../packages/workspace/src/preview.ts';
+
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ARCHETYPES = ['knight', 'mage', 'rogue', 'engineer', 'archer'] as const;
 const CLI_COMMANDS = ['init', 'validate', 'render', 'build', 'checkpoint', 'undo', 'simulate', 'preview'] as const;
@@ -147,6 +151,47 @@ export function verifyGeneratedCliReadme(root: string): string[] {
     .filter((line) => line.startsWith('pxs-gen '));
   if (JSON.stringify(commands) !== JSON.stringify(CANONICAL_CLI_EXAMPLES)) {
     issues.push(`dist-packages/cli/README.md CLI examples must equal the ${CANONICAL_CLI_EXAMPLES.length} canonical shipped commands`);
+  }
+  return issues;
+}
+
+export function extractProtocolJsonExample(docText: string): string | null {
+  const match = /```json\r?\n([\s\S]*?)```/.exec(docText);
+  return match === null ? null : (match[1] ?? '');
+}
+
+export function verifyProtocolExampleText(jsonText: string): string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch (error) {
+    return [`protocol JSON example is malformed JSON: ${error instanceof Error ? error.message : String(error)}`];
+  }
+  const result = validateV2Bundle(parsed);
+  return result.issues.map((issue) => `protocol JSON example invalid: ${issue.code} ${issue.path}: ${issue.message}`);
+}
+
+export function shippedRenderDimensions(): { width: number; height: number; scale: number } {
+  const bundle = JSON.parse(
+    readFileSync(join(REPO_ROOT, 'fixtures', 'starter-humanoid', 'character.json'), 'utf8'),
+  ) as V2Bundle;
+  const preview = renderWorkspacePreview(bundle, 1, { mode: 'single', actionId: 'idle', frameIndex: 0 });
+  return { width: preview.width, height: preview.height, scale: preview.manifest.scale };
+}
+
+export function verifyRenderDocClaims(
+  text: string,
+  actual: { width: number; height: number; scale: number },
+): string[] {
+  const issues: string[] = [];
+  if (!text.includes(`${actual.width}×${actual.height}`)) {
+    issues.push(`missing render PNG dimensions ${actual.width}×${actual.height}`);
+  }
+  if (!text.includes(`scale ${actual.scale}`)) {
+    issues.push(`missing default render scale ${actual.scale}`);
+  }
+  if (/64×64\s+PNG/.test(text)) {
+    issues.push('claims render writes a 64×64 PNG instead of the scaled output');
   }
   return issues;
 }
@@ -444,6 +489,24 @@ export function verifyDocs(root: string = REPO_ROOT): VerificationResult {
   }
 
   const protocol = texts.get('docs/protocol-v2.md') ?? '';
+  checks.count += 1;
+  const protocolExample = extractProtocolJsonExample(protocol);
+  if (protocolExample === null) {
+    issues.push('docs/protocol-v2.md is missing a fenced JSON bundle example');
+  } else {
+    checks.count += 1;
+    for (const issue of verifyProtocolExampleText(protocolExample)) {
+      issues.push(`docs/protocol-v2.md ${issue}`);
+    }
+  }
+  const actualRender = shippedRenderDimensions();
+  checks.count += 1;
+  for (const rel of ['README.md', 'README.zh-CN.md', 'docs/protocol-v2.md'] as const) {
+    checks.count += 1;
+    for (const issue of verifyRenderDocClaims(texts.get(rel) ?? '', actualRender)) {
+      issues.push(`${rel} ${issue}`);
+    }
+  }
   requireTokens(issues, checks, 'docs/protocol-v2.md', protocol, [
     'pxs-gen/2.0', 'pxs-action-ext/2.0', 'humanoid-64', '1.0.0', '64×64', '28', 'delta',
     ...BODY_SLOTS, ...EQUIPMENT_SLOTS, ...LAYER_GROUPS, ...POSE_VARIANTS, ...PRESET_ACTIONS,

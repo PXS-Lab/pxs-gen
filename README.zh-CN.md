@@ -191,7 +191,7 @@ npx skills update
 1. `init ./my-hero` 创建 `character.json` 与初始快照 `checkpoint-1`（名称 `init`）。
 2. 编辑 `pxs-gen/2.0` 增量角色包（`palette`、`parts`、`equipment`，可选 `vfxParts`/`vfx`/`actionExtensions`），或使用内部 `@pxs-gen/workspace` 内核类 `CharacterWorkspace`（`upsertPart`、`patchPartRegion`、`patchPartAnchor`、`importPng`、`checkpoint`、`undo`、`renderPreview`、`validate`）。
 3. `validate ./my-hero [--strict]` 校验协议约束并输出 `{ ok, issues }`；退出码 `3` 表示校验错误。
-4. `render ./my-hero --action <id> --frame <n> --out <png>` 输出一帧确定性 64×64 图像并打印 `pxs-gen/spatial-manifest/2.0` manifest。
+4. `render ./my-hero --action <id> --frame <n> --out <png>` 输出一帧逻辑 64×64 画面；默认 scale 4 时 PNG 为 256×256 像素，并打印 `pxs-gen/spatial-manifest/2.0` manifest。
 5. `build ./my-hero --out ./my-hero-dist` 输出规范 `character.json` 与 `character.build.json`（`pxs-gen/build/2.0`）。
 6. `checkpoint` 与 `undo` 以新版本号保存或恢复 `character.json`。
 7. `simulate` 运行确定性播放（`--bundle` 或 `--workspace`、`--ticks`，可选 `--action`、`--dt`、`--speed`、`--facing`、`--hide-equipment`、`--seed`、`--strict`）。
@@ -278,7 +278,7 @@ pxs-gen preview --port 4173
 | :--- | :--- | :--- |
 | `init` | `pxs-gen init <dir> [--template humanoid-64]` | 基于 `humanoid-64` 创建工作区（角色包 `starter-humanoid`），生成初始快照 `init`。 |
 | `validate` | `pxs-gen validate <dir> [--strict]` | 校验角色包；通过退出 `0`，错误退出 `3`。`--strict` 编译并报告结构错误。 |
-| `render` | `pxs-gen render <dir> --action <id> --frame <n> --out <file>` | 输出单帧 64×64 PNG 并打印 Spatial Manifest 2.0。 |
+| `render` | `pxs-gen render <dir> --action <id> --frame <n> --out <file>` | 输出单帧逻辑 64×64 画面 PNG；默认 scale 4（256×256 像素），并打印 Spatial Manifest 2.0。 |
 | `build` | `pxs-gen build <dir> --out <dir>` | 输出规范 `character.json` 与 `character.build.json`（`pxs-gen/build/2.0`）。 |
 | `checkpoint` | `pxs-gen checkpoint <dir> --message <text>` | 以新快照 id 保存 `character.json`。 |
 | `undo` | `pxs-gen undo <dir>` | 以新版本恢复最近快照。 |

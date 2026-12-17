@@ -191,7 +191,7 @@ If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-
 1. `init ./my-hero` creates `character.json` and the `checkpoint-1` snapshot (`init`).
 2. Edit the `pxs-gen/2.0` delta bundle (`palette`, `parts`, `equipment`, optional `vfxParts`/`vfx`/`actionExtensions`), or use the internal `@pxs-gen/workspace` kernel class `CharacterWorkspace` (`upsertPart`, `patchPartRegion`, `patchPartAnchor`, `importPng`, `checkpoint`, `undo`, `renderPreview`, `validate`).
 3. `validate ./my-hero [--strict]` checks protocol invariants and prints `{ ok, issues }`; exit code `3` means validation errors.
-4. `render ./my-hero --action <id> --frame <n> --out <png>` writes one deterministic 64×64 frame and prints its `pxs-gen/spatial-manifest/2.0` manifest.
+4. `render ./my-hero --action <id> --frame <n> --out <png>` writes one deterministic logical 64×64 frame as a 256×256 PNG at the default scale 4 and prints its `pxs-gen/spatial-manifest/2.0` manifest.
 5. `build ./my-hero --out ./my-hero-dist` writes canonical `character.json` and `character.build.json` (`pxs-gen/build/2.0`).
 6. `checkpoint` and `undo` snapshot and restore `character.json` as new revisions.
 7. `simulate` runs deterministic playback (`--bundle` or `--workspace`, `--ticks`, optional `--action`, `--dt`, `--speed`, `--facing`, `--hide-equipment`, `--seed`, `--strict`).
@@ -278,7 +278,7 @@ pxs-gen preview --port 4173
 | :--- | :--- | :--- |
 | `init` | `pxs-gen init <dir> [--template humanoid-64]` | Create a workspace from `humanoid-64` (bundle `starter-humanoid`) with initial checkpoint `init`. |
 | `validate` | `pxs-gen validate <dir> [--strict]` | Validate the bundle; exit `0` clean, `3` on errors. `--strict` compiles and reports structural errors. |
-| `render` | `pxs-gen render <dir> --action <id> --frame <n> --out <file>` | Write one 64×64 PNG and print Spatial Manifest 2.0. |
+| `render` | `pxs-gen render <dir> --action <id> --frame <n> --out <file>` | Write one logical 64×64 frame PNG at the default scale 4 (256×256 pixels) and print Spatial Manifest 2.0. |
 | `build` | `pxs-gen build <dir> --out <dir>` | Write canonical `character.json` and `character.build.json` (`pxs-gen/build/2.0`). |
 | `checkpoint` | `pxs-gen checkpoint <dir> --message <text>` | Snapshot `character.json` under a new checkpoint id. |
 | `undo` | `pxs-gen undo <dir>` | Restore the latest checkpoint as a new revision. |

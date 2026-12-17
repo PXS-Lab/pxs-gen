@@ -41,7 +41,7 @@ A character is one self-contained `character.json`:
       "skin": ["#d9a679", "#9c6d47"],
       "primary": ["#5c6b7d", "#39465a", "#1c2430"]
     },
-    "slotRamps": { "head": "skin", "torso": "primary", "legs": "primary" },
+    "slotRamps": { "head": "skin", "torso": "primary", "legs": "primary", "helmet": "primary" },
     "outline": "classic_ink",
     "ink": "#181c28"
   },
@@ -50,7 +50,7 @@ A character is one self-contained `character.json`:
       "id": "knight-helm",
       "slot": "helmet",
       "raster": {
-        "default": { "grid": ["..1111..", ".122221."], "anchor": [4, 2] }
+        "default": { "grid": ["..1111..", ".122221."], "anchor": [4, 1] }
       }
     }
   },
@@ -65,7 +65,7 @@ Closed field set: `schemaVersion`, `id`, `base`, `actionLib`, `palette`, `parts`
 - `id` must match `^[a-z0-9][a-z0-9_.-]{0,63}$`.
 - `schemaVersion` must equal `pxs-gen/2.0`; `base` must equal `humanoid-64`; `actionLib` must equal `1.0.0`.
 - Delta semantics: omitted body slots (`parts`), equipment parts, pose rasters and VFX fall back to the immutable `humanoid-64` base and the locked action library. Equipment is rendered only when `parts[slot]` has the same `id` referenced by `equipment[slot]`.
-- The bundle must be acyclic JSON objects/arrays; duplicate JSON keys are rejected by Viewer input loaders and module loaders.
+- The bundle must be acyclic JSON objects/arrays. The Viewer input loaders reject duplicate JSON keys; CLI/MCP and programmatic callers parse bundle JSON with standard `JSON.parse` semantics.
 
 ### Palette
 
@@ -237,7 +237,7 @@ Structural diagnostic codes (`StructuralDiagnostic` `{ code, severity, actionId,
 
 ### Spatial manifest (`pxs-gen/spatial-manifest/2.0`)
 
-`renderPreview` and CLI/MCP render return a manifest alongside the PNG:
+`renderPreview` and CLI/MCP render return a manifest alongside the PNG. Each compiled frame is a logical 64×64 canvas; `mode: "single"` defaults to `scale: 4`, so the output PNG and manifest report `width: 256`, `height: 256` at default CLI/MCP settings (scale 4).
 
 - `schema: "pxs-gen/spatial-manifest/2.0"`, `revision`, `mode: "single"`, `scale`, `width`, `height`, `canvas: 64`, `groundY: 50`, `cellWidth`, `cellHeight`.
 - `actionId`, `frameIndex`, `elapsedMs`, `facing`, `mirrored`.
@@ -295,7 +295,7 @@ pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--sp
 
 - `init`: creates a workspace in an empty/new directory from the single built-in template `humanoid-64` (bundle id `starter-humanoid`) with initial `checkpoint-1` named `init`. Unknown templates return `TEMPLATE_UNKNOWN`; non-empty directories return `INIT_DIR_NOT_EMPTY`.
 - `validate`: prints `{ ok, issues }`; exit 0 when clean, 3 on validation errors. `--strict` also reports compiled structural errors.
-- `render`: renders one deterministic 64×64 action frame to `--out` PNG and prints the `pxs-gen/spatial-manifest/2.0` manifest JSON.
+- `render`: renders one deterministic logical 64×64 action frame to `--out` PNG at the default scale 4 (256×256 pixels; the workspace `renderPreview` API accepts other scale values) and prints the `pxs-gen/spatial-manifest/2.0` manifest JSON.
 - `build`: writes canonical `character.json` and `character.build.json` to `--out`.
 - `checkpoint`: snapshots tracked `character.json` with `--message` and prints checkpoint metadata `{ id, name, revision, files }`.
 - `undo`: restores the latest checkpoint as a new revision and prints the mutation result.

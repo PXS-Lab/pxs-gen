@@ -11,6 +11,7 @@ import type { TestContext } from 'node:test';
 import { compileV2Character } from '../packages/pixel/src/index.ts';
 import type { V2Bundle } from '../packages/protocol/src/index.ts';
 import { decodePng } from '../packages/workspace/src/png.ts';
+import { parseLfsPointer } from './verify-v2-docs.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(REPO_ROOT, 'scripts', 'render-v2-showcase.ts');
@@ -34,6 +35,16 @@ function runRender(args: string[]): string {
   const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: REPO_ROOT, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   return result.stdout;
+}
+
+function committedDigest(path: string, freshBytes: Uint8Array, label: string): string {
+  const bytes = readFileSync(path);
+  const pointer = parseLfsPointer(bytes.toString('utf8'));
+  if (pointer) {
+    assert.equal(pointer.size, freshBytes.length, `${label} LFS pointer size matches fresh render`);
+    return pointer.oid;
+  }
+  return sha256(bytes);
 }
 
 function decodeGif(bytes: Uint8Array): DecodedGif {
@@ -184,9 +195,10 @@ test('renders hero and five showcase PNG/GIF sets deterministically from verifie
   for (const file of expectedFiles) {
     const a = readFileSync(join(first, file));
     const b = readFileSync(join(second, file));
-    assert.equal(sha256(a), sha256(b), `${file} renders deterministically`);
+    const freshHash = sha256(a);
+    assert.equal(sha256(b), freshHash, `${file} renders deterministically`);
     assert.equal(existsSync(join(ASSETS, file)), true, `committed docs/assets/${file} exists`);
-    assert.equal(sha256(a), sha256(readFileSync(join(ASSETS, file))), `${file} matches committed asset`);
+    assert.equal(committedDigest(join(ASSETS, file), a, file), freshHash, `${file} matches committed asset`);
   }
 
   const manifest = JSON.parse(readFileSync(join(ASSETS, 'showcase-provenance.json'), 'utf8')) as {
@@ -212,9 +224,14 @@ test('renders hero and five showcase PNG/GIF sets deterministically from verifie
   assert.equal(manifest.hero.width, HERO_WIDTH);
   assert.equal(manifest.hero.height, HERO_HEIGHT);
   assert.equal(manifest.hero.scale, 4);
-  assert.equal(manifest.hero.sha256, sha256(readFileSync(join(ASSETS, 'pxs-gen-hero.png'))));
+  const freshHeroBytes = readFileSync(join(first, 'pxs-gen-hero.png'));
+  assert.equal(manifest.hero.sha256, sha256(freshHeroBytes));
+  assert.equal(
+    committedDigest(join(ASSETS, 'pxs-gen-hero.png'), freshHeroBytes, 'pxs-gen-hero.png'),
+    manifest.hero.sha256,
+  );
 
-  const hero = decodePng(readFileSync(join(ASSETS, 'pxs-gen-hero.png')), { maxDimension: HERO_WIDTH });
+  const hero = decodePng(freshHeroBytes, { maxDimension: HERO_WIDTH });
   assert.equal(hero.width, HERO_WIDTH);
   assert.equal(hero.height, HERO_HEIGHT);
   for (let index = 3; index < hero.rgba.length; index += 4) {
@@ -236,8 +253,12 @@ test('renders hero and five showcase PNG/GIF sets deterministically from verifie
     assert.equal(entry.png.width, SHOWCASE_SIZE);
     assert.equal(entry.png.height, SHOWCASE_SIZE);
     assert.equal(entry.png.scale, 4);
-    const pngBytes = readFileSync(join(ASSETS, `showcase-${entry.id}.png`));
+    const pngBytes = readFileSync(join(first, `showcase-${entry.id}.png`));
     assert.equal(entry.png.sha256, sha256(pngBytes));
+    assert.equal(
+      committedDigest(join(ASSETS, `showcase-${entry.id}.png`), pngBytes, `showcase-${entry.id}.png`),
+      entry.png.sha256,
+    );
     const png = decodePng(pngBytes);
     assert.equal(png.width, SHOWCASE_SIZE);
     assert.equal(png.height, SHOWCASE_SIZE);
@@ -252,8 +273,12 @@ test('renders hero and five showcase PNG/GIF sets deterministically from verifie
     assert.equal(entry.gif.width, SHOWCASE_SIZE);
     assert.equal(entry.gif.height, SHOWCASE_SIZE);
     assert.equal(entry.gif.scale, 4);
-    const gifBytes = readFileSync(join(ASSETS, `showcase-${entry.id}-idle.gif`));
+    const gifBytes = readFileSync(join(first, `showcase-${entry.id}-idle.gif`));
     assert.equal(entry.gif.sha256, sha256(gifBytes));
+    assert.equal(
+      committedDigest(join(ASSETS, `showcase-${entry.id}-idle.gif`), gifBytes, `showcase-${entry.id}-idle.gif`),
+      entry.gif.sha256,
+    );
     const gif = decodeGif(gifBytes);
     assert.equal(gif.width, SHOWCASE_SIZE);
     assert.equal(gif.height, SHOWCASE_SIZE);
@@ -278,12 +303,14 @@ test('single-bundle mode renders only the requested archetype', (t: TestContext)
   assert.equal(existsSync(join(out, 'showcase-rogue-idle.gif')), true);
   assert.equal(existsSync(join(out, 'pxs-gen-hero.png')), false);
   assert.equal(existsSync(join(out, 'showcase-provenance.json')), false);
+  const pngBytes = readFileSync(join(out, 'showcase-rogue.png'));
   assert.equal(
-    sha256(readFileSync(join(out, 'showcase-rogue.png'))),
-    sha256(readFileSync(join(ASSETS, 'showcase-rogue.png'))),
+    sha256(pngBytes),
+    committedDigest(join(ASSETS, 'showcase-rogue.png'), pngBytes, 'showcase-rogue.png'),
   );
+  const gifBytes = readFileSync(join(out, 'showcase-rogue-idle.gif'));
   assert.equal(
-    sha256(readFileSync(join(out, 'showcase-rogue-idle.gif'))),
-    sha256(readFileSync(join(ASSETS, 'showcase-rogue-idle.gif'))),
+    sha256(gifBytes),
+    committedDigest(join(ASSETS, 'showcase-rogue-idle.gif'), gifBytes, 'showcase-rogue-idle.gif'),
   );
 });

@@ -7,15 +7,20 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 
+import { readFileSync } from 'node:fs';
 import {
   CANONICAL_CLI_EXAMPLES,
   extractMarkdownLinks,
+  extractProtocolJsonExample,
   findRemovedDocTerms,
   findStaleCliSyntax,
+  shippedRenderDimensions,
   verifyAssetManifest,
   verifyDocLinks,
   verifyDocs,
   verifyGeneratedCliReadme,
+  verifyProtocolExampleText,
+  verifyRenderDocClaims,
 } from './verify-v2-docs.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -96,6 +101,37 @@ test('generated CLI readme verification rejects stale syntax and accepts canonic
 
   writeFileSync(path, ['# @pxs-gen/cli', '```bash', ...CANONICAL_CLI_EXAMPLES, '```'].join('\n'));
   assert.deepEqual(verifyGeneratedCliReadme(root), []);
+});
+
+test('protocol JSON example parses and validates, and render dimension claims match shipped output', () => {
+  const protocolDoc = readFileSync(join(REPO_ROOT, 'docs', 'protocol-v2.md'), 'utf8');
+  const exampleText = extractProtocolJsonExample(protocolDoc);
+  assert.ok(exampleText, 'protocol doc contains a fenced JSON example');
+  assert.deepEqual(verifyProtocolExampleText(exampleText), []);
+
+  const example = JSON.parse(exampleText) as {
+    palette: { slotRamps: Record<string, string> };
+    parts: { helmet: { raster: { default: { anchor: [number, number] } } } };
+  };
+  assert.ok(exampleText.includes('"helmet": "primary"'), 'example maps helmet slot ramp');
+  const outOfBounds = structuredClone(example);
+  outOfBounds.parts.helmet.raster.default.anchor = [4, 2];
+  const outOfBoundsIssues = verifyProtocolExampleText(JSON.stringify(outOfBounds));
+  assert.ok(outOfBoundsIssues.some((issue) => issue.includes('V2_ANCHOR_INVALID')), outOfBoundsIssues.join('\n'));
+  const missingRamp = structuredClone(example);
+  delete missingRamp.palette.slotRamps.helmet;
+  const missingRampIssues = verifyProtocolExampleText(JSON.stringify(missingRamp));
+  assert.ok(missingRampIssues.some((issue) => issue.includes('V2_PALETTE_INVALID')), missingRampIssues.join('\n'));
+  assert.ok(verifyProtocolExampleText('{ not json').some((issue) => issue.includes('malformed JSON')));
+
+  const actual = shippedRenderDimensions();
+  assert.deepEqual(actual, { width: 256, height: 256, scale: 4 });
+  for (const rel of ['README.md', 'README.zh-CN.md', 'docs/protocol-v2.md']) {
+    const doc = readFileSync(join(REPO_ROOT, rel), 'utf8');
+    assert.deepEqual(verifyRenderDocClaims(doc, actual), [], `${rel} render dimensions match shipped output`);
+  }
+  assert.ok(verifyRenderDocClaims('Write one 64×64 PNG', actual).length > 0);
+  assert.ok(verifyRenderDocClaims('Outputs 256×256 at scale 4', actual).length === 0);
 });
 
 test('missing links and tampered provenance are reported', (t: TestContext) => {
