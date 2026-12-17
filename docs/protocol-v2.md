@@ -212,24 +212,24 @@ Violations throw `V2ValidationError` with code `V2_ACTION_INVALID`. L1: exactly 
 
 | Group | Actions | Loop | Frames | Required choreography |
 | :--- | :--- | :--- | ---: | :--- |
-| Locomotion | `idle` | yes | 4 | Breathing bob: `torso/head/arms dy` 0/+1 alternating; `legs default`. |
-| | `walk` | yes | 4 | Bouncy cycle `walk_a/default/walk_b/default` legs and `walk_a/walk_b` arms/bust; `cape dy` +1 on passing frames. |
-| | `run` | yes | 4 | Forward lean body layers `dx +1`; `pass_a, walk_b, pass_b, walk_a` legs; `vfx.partOverride` alternates `vfx_sprint_legs`/`vfx_sprint_wind`. |
-| | `walk_exhausted` | yes | 4 | `dy +1` droop; slow 160–200 ms frames; `vfx_exhaust_sweat` on the last two frames. |
-| | `skid` | yes | 3 | Lean back `dx -2`; `pass_b/default/walk_a` legs; `vfx_skid_dust` on frames 1–2. |
-| | `jump` | no | 4 | Crouch (`dy +1`) → rise (`dy -6`, `arms upward`) → apex (`dy -6`, `arms upward`, `cape dy -1`) → land (`dy 0`, `legs strike`). |
-| | `fall` | no | 2 | `dy +4`, `arms upward`, `cape dy -1`. |
-| | `roll` | no | 6 | Body layers `hidden` on frames 2–5; `vfx_roll_ball` with `vfx.variant` `walk_a/pass_a/walk_b/pass_b`; `dy +2`; frames 1 and 6 crouch (`dy +1`, `arms guard_low`). |
-| Reactions | `guard` | yes | 2 | `arms guard_low`; `weapon dx -1 dy -1`; `offhand dx +2`; `legs default`. |
+| Locomotion | `idle` | yes | 4 | Breathing bob: `torso/head/arms/bust/offhand dy` 0/+1 alternating; `weapon`/`cape` `walk_b` (`dy -1`) ↔ `walk_a` (`dy +1`); `legs default`. |
+| | `walk` | yes | 4 | Bouncy cycle `L walk_a → pass_a → walk_b → pass_b`; frames 0/2 `A`/`bust walk_a/walk_b`; frames 1/3 body layers (`torso/head/arms/cape/weapon/offhand`) `dy -1` (absolute, including `cape dy -1`). |
+| | `run` | yes | 4 | Forward lean: all layers `dx +2` (absolute); `L pass_a, walk_b, pass_b, walk_a`; frames 1/3 `dy -1`; `vfx.partOverride` alternates `vfx_sprint_legs`/`vfx_sprint_wind`. |
+| | `walk_exhausted` | yes | 4 | `dy +1` droop; slow 160–200 ms frames; `A`/`bust walk_a` (frame 0) / `walk_b` (frame 2); `vfx_exhaust_sweat` on frames 2–3. |
+| | `skid` | yes | 3 | Lean back all layers `dx -2`; `L pass_b/default/walk_a`; `vfx_skid_dust` on frames 0–1. |
+| | `jump` | no | 4 | Crouch (`dy +1`) → rise (`dy -6`, `arms upward`) → apex (`dy -6`, `arms upward`, `cape dy -6` absolute = relative 0 to torso) → land (`dy 0`, `legs strike`). |
+| | `fall` | no | 2 | `dy +4`, `arms upward`; `cape dy +3` absolute (relative `-1` to torso). |
+| | `roll` | no | 6 | Body layers `hidden` on frames 1–4; `vfx_roll_ball` with `vfx.variant` `walk_a/pass_a/walk_b/pass_b`; `dy +2` on frames 1–4; frames 0 and 5 crouch (`dy +1`, `arms guard_low`). |
+| Reactions | `guard` | yes | 2 | `arms guard_low`; `weapon dx -1 dy -1`; `offhand dx +2`; frame 1 body bob `dy +1`; `legs default`. |
 | | `parry_recoil` | no | 3 | `dx -1` knockback; `weapon back_swing → follow → default`; `arms guard_low → default`. |
-| | `hit` | no | 3 | `dx +2` knockback; `arms guard_low` on frame 1; `bust follow`. |
-| | `death` | no | 4 | Progressive sink `dy 0, +2, +4, +6`; `legs strike` and `arms guard_low` on the last frame; `helmet`/`weapon` keep `default`. |
-| Combat | `attack`, `attack_unarmed` | no | 4 | `arms windup → strike → follow → default`; `legs strike` on the strike frame; `attack_unarmed` uses `vfx_punch_burst`. |
+| | `hit` | no | 3 | `dx +2` knockback; `arms guard_low` on frame 0; `bust follow` on frames 0–1. |
+| | `death` | no | 4 | Progressive sink `dy 0, +2, +4, +6` (frames drift `dx -2, -3, -3, -5`); last frame `legs hidden` and `arms guard_low`; `helmet`/`weapon` keep `default`. |
+| Combat | `attack`, `attack_unarmed` | no | 4 | `arms windup → strike → follow → default`; `legs strike` on the strike frame; `weapon back_swing → strike → follow → default`; `attack_unarmed` uses `vfx_punch_burst`. |
 | | `attack_sword_1/2/3` | no | 4–5 | `weapon back_swing|windup → strike|thrust → follow|thrust → default`; `attack_sword_3` opens with `arms upward` and `dy -2`. |
 | | `attack_heavy*` | no | 4–5 | Slow windup 160–220 ms; `dy +1` on impact; `attack_heavy_spin` strikes twice (`strike, follow, strike`). |
-| | `attack_bow*` | no | 4–5 | Draw `arms guard_low|windup` → release `arms thrust` → `follow`; `weapon thrust`; `vfx_arrow_shot` on the release frame. |
-| | `attack_staff`, `attack_polearm` | no | 4 | `arms windup → thrust → follow → default`; `weapon thrust` with `dx +3` on the thrust frame. |
-| | `attack_dual` | no | 5 | Alternating `weapon strike/follow` with `offhand strike` on frame 3; `vfx_dual_cross`. |
+| | `attack_bow*` | no | 4 | Draw `arms guard_low|windup` → release `arms thrust` → `follow`; `weapon windup → thrust → thrust → default`; `vfx_arrow_shot` on the release frame. |
+| | `attack_staff`, `attack_polearm` | no | 4 | `arms windup → thrust → follow → default`; `weapon windup → thrust → follow`, `dx +3` on the thrust frame. |
+| | `attack_dual` | no | 5 | `weapon windup → strike → follow → strike → default`; `offhand windup → windup → strike → follow → default`; `vfx_dual_cross`. |
 
 Frame timing stays inside `1..1000` ms; contact frames are the shortest and windups/recoveries the longest.
 
@@ -474,7 +474,7 @@ The report schema is `pxs-gen/viewer-diagnostics/1` with fields `schema`, `bundl
 ### Fidelity QA scripts
 
 - `node scripts/qa-fidelity.ts --bundle <whitebox | file.json | dir> [--bundle ...] [--facing e|w] [--out <dir>] [--json <file>] [--sheets id,id,...] [--gifs id,id,...] [--strict]` compiles one or more bundles (including the `whitebox` alias backed by `createHumanoid64WhiteboxBundle()`) and emits a canonical `pxs-gen/qa/1` report with per-bundle `contentHash`, `actionLib`, `actionCount`, `frameCount`, `brokenActions`, `errorCount`, `warningCount`, `poseMissingCount`, `overflowCount` and `perAction` counts. With `--out`, it writes deterministic `contact-sheet-<bundleId>-<action>.png` and `<bundleId>-<action>.gif` files for `--sheets`/`--gifs`. `--strict` exits `1` when any bundle has errors, `POSE_MISSING`, overflow or fewer than 2 unique frame hashes on any of the 28 preset actions; usage/input errors exit `2`; otherwise exit `0`.
-- `node scripts/qa-viewer.ts --dist packages/viewer/dist --out <dir> [--chrome <path>] [--port <n>]` starts the loopback static server and drives a headless Chrome session through the showcase switcher, zoom, facing, compare, guides, slot toggle, invalid-drop toast, extension load and bad-extension toast scenarios. It writes `console-network.json` (`consoleErrors`, `pageErrors`, `httpErrors`), `viewer-diagnostics.json` (`window`, `script`, `equal` comparing both channels), UI screenshots and action-frame captures, and exits `0` only when console/page/network errors are empty, diagnostics channels are equal and the page stays within the scroll-height gate.
+- `node scripts/qa-viewer.ts --dist packages/viewer/dist --out <dir> [--chrome <path>] [--port <n>] [--showcase-only]` starts the loopback static server and drives a headless Chrome session through the showcase switcher, zoom, facing, compare, guides, slot toggle, invalid-drop toast, extension load and bad-extension toast scenarios. It writes `console-network.json` (`consoleErrors`, `pageErrors`, `httpErrors`), `viewer-diagnostics.json` (`window`, `script`, `equal` comparing both channels), UI screenshots and action-frame captures, and exits `0` only when console/page/network errors are empty, diagnostics channels are equal and the page stays within the scroll-height gate. Optional `--showcase-only` runs only the showcase-switcher scenarios over the six non-Whitebox entries, writes `ui-<bundleId>.png` screenshots instead of the full UI/action-frame set, and records the diagnostics report of the final switched entry.
 
 ---
 
