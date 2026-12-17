@@ -214,9 +214,9 @@ Violations throw `V2ValidationError` with code `V2_ACTION_INVALID`. L1: exactly 
 | :--- | :--- | :--- | ---: | :--- |
 | Locomotion | `idle` | yes | 4 | Breathing bob: `torso/head/arms/bust/offhand dy` 0/+1 alternating; `weapon`/`cape` `walk_b` (`dy -1`) ↔ `walk_a` (`dy +1`); `legs default`. |
 | | `walk` | yes | 4 | Bouncy cycle `L walk_a → pass_a → walk_b → pass_b`; frames 0/2 `A`/`bust walk_a/walk_b`; frames 1/3 body layers (`torso/head/arms/cape/weapon/offhand`) `dy -1` (absolute, including `cape dy -1`). |
-| | `run` | yes | 4 | Forward lean: all layers `dx +2` (absolute); `L pass_a, walk_b, pass_b, walk_a`; frames 1/3 `dy -1`; `vfx.partOverride` alternates `vfx_sprint_legs`/`vfx_sprint_wind`. |
+| | `run` | yes | 4 | Forward lean: body/equipment layers `dx +2` (absolute); `L pass_a, walk_b, pass_b, walk_a`; frames 1/3 `dy -1`; `vfx` has only `partOverride`, alternating `vfx_sprint_legs`/`vfx_sprint_wind` (no `dx`). |
 | | `walk_exhausted` | yes | 4 | `dy +1` droop; slow 160–200 ms frames; `A`/`bust walk_a` (frame 0) / `walk_b` (frame 2); `vfx_exhaust_sweat` on frames 2–3. |
-| | `skid` | yes | 3 | Lean back all layers `dx -2`; `L pass_b/default/walk_a`; `vfx_skid_dust` on frames 0–1. |
+| | `skid` | yes | 3 | Lean back body/equipment layers `dx -2`; `L pass_b/default/walk_a`; `vfx` has only `partOverride` (`vfx_skid_dust` on frames 0–1, absent on frame 2) with no `dx`. |
 | | `jump` | no | 4 | Crouch (`dy +1`) → rise (`dy -6`, `arms upward`) → apex (`dy -6`, `arms upward`, `cape dy -6` absolute = relative 0 to torso) → land (`dy 0`, `legs strike`). |
 | | `fall` | no | 2 | `dy +4`, `arms upward`; `cape dy +3` absolute (relative `-1` to torso). |
 | | `roll` | no | 6 | Body layers `hidden` on frames 1–4; `vfx_roll_ball` with `vfx.variant` `walk_a/pass_a/walk_b/pass_b`; `dy +2` on frames 1–4; frames 0 and 5 crouch (`dy +1`, `arms guard_low`). |
