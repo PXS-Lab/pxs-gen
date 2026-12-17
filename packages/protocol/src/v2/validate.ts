@@ -16,11 +16,9 @@ import {
 } from './constants.ts';
 import { HUMANOID_64_BASE } from './base.ts';
 import type {
-  BodySlot,
   CharacterSlot,
   GenericVfxId,
   Humanoid64Base,
-  PoseVariant,
 } from './types.ts';
 
 export interface V2Issue {
@@ -28,6 +26,7 @@ export interface V2Issue {
   severity: 'error' | 'warning';
   path: string;
   message: string;
+  details?: Readonly<Record<string, unknown>>;
 }
 
 export type V2IssueCode =
@@ -65,7 +64,6 @@ type JsonRecord = Record<string, unknown>;
 
 const ID_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
-const VALID_SYMBOL_RE = /^[. 1-8]$/;
 
 const BODY_SET = new Set<string>(BODY_SLOTS);
 const EQUIPMENT_SET = new Set<string>(EQUIPMENT_SLOTS);
@@ -73,9 +71,28 @@ const CHARACTER_SET = new Set<string>([...BODY_SLOTS, ...EQUIPMENT_SLOTS]);
 const LAYER_SET = new Set<string>(LAYER_GROUPS);
 const POSE_SET = new Set<string>(POSE_VARIANTS);
 const VFX_SET = new Set<string>(GENERIC_VFX_IDS);
+const DIGIT_SET = new Set<string>(['1', '2', '3', '4', '5', '6']);
 const RESERVED_RAMP_SET = new Set<string>([
-  'body_primary', 'body_shadow', 'body_skin', 'body_skin_shadow',
+  'body_primary', 'body_shadow', 'body_skin', 'body_skin_shadow', 'vfx',
 ]);
+const MATERIAL_NAMES = new Set<string>([
+  'skin', 'hair', 'metal', 'wood', 'cloth', 'under', 'trim', 'accent', 'gem', 'glow', 'vfx', 'beta',
+]);
+const LETTER_MATERIALS: Readonly<Record<string, string>> = {
+  s: 'skin', S: 'skin',
+  h: 'hair', H: 'hair',
+  m: 'metal', M: 'metal',
+  w: 'wood', W: 'wood',
+  c: 'cloth', C: 'cloth',
+  u: 'under', U: 'under',
+  t: 'trim', T: 'trim',
+  a: 'accent', A: 'accent',
+  g: 'gem', G: 'gem',
+  o: 'glow', O: 'glow',
+  v: 'vfx', V: 'vfx',
+  b: 'beta', B: 'beta',
+};
+const TRANSFORM_KEYS = new Set(['dx', 'dy', 'variant', 'hidden', 'partOverride']);
 const JOINT_IDS = [
   'neck', 'shoulder_l', 'shoulder_r', 'elbow_l', 'elbow_r',
   'hip_l', 'hip_r', 'knee_l', 'knee_r',
@@ -172,10 +189,23 @@ function requireField(
   return false;
 }
 
+function luma(hex: string): number {
+  const r = Number.parseInt(hex.slice(1, 3), 16);
+  const g = Number.parseInt(hex.slice(3, 5), 16);
+  const b = Number.parseInt(hex.slice(5, 7), 16);
+  return (299 * r + 587 * g + 114 * b) / 1000;
+}
+
+function validRampTuple(ramp: unknown): ramp is readonly string[] {
+  return Array.isArray(ramp) &&
+    (ramp.length === 3 || ramp.length === 6) &&
+    ramp.every((color) => typeof color === 'string' && HEX_RE.test(color));
+}
+
 function baseIntegrityIssue(): V2Issue | null {
   try {
     const base = HUMANOID_64_BASE;
-    const rampNames = ['body_primary', 'body_shadow', 'body_skin', 'body_skin_shadow'] as const;
+    const rampNames = ['body_primary', 'body_shadow', 'body_skin', 'body_skin_shadow', 'vfx'] as const;
     const protectedNames = ['shoulder_l', 'shoulder_r', 'hip_l', 'hip_r'] as const;
     const bodyPartsOk = BODY_SLOTS.every((slot) => {
       const part = base.bodyParts[slot];
@@ -189,8 +219,8 @@ function baseIntegrityIssue(): V2Issue | null {
     });
     const rampsOk = rampNames.every((name) => {
       const ramp = base.defaultRamps[name];
-      return Array.isArray(ramp) && ramp.length > 0 &&
-        ramp.every((color) => typeof color === 'string');
+      return validRampTuple(ramp) &&
+        luma(ramp[0]) < luma(ramp[1]) && luma(ramp[1]) < luma(ramp[2]);
     });
     const slotRampsOk = BODY_SLOTS.every((slot) => {
       const rampName = base.defaultSlotRamps[slot];
@@ -212,7 +242,7 @@ function baseIntegrityIssue(): V2Issue | null {
           (JOINT_IDS as readonly string[]).includes(joint)));
     const valid =
       base.id === BASE_ID &&
-      base.version === 1 &&
+      base.version === 2 &&
       base.canvas === CANVAS_SIZE &&
       base.groundY === GROUND_Y &&
       bodyPartsOk &&
@@ -240,6 +270,20 @@ interface PaletteContext {
   readonly effectiveRamps: Map<string, readonly string[]>;
   readonly slotRampNames: Map<string, string>;
   readonly vfxRampNames: Map<string, string>;
+  readonly declaredMaterials: Set<string>;
+}
+
+function emptyPaletteContext(): PaletteContext {
+  const effectiveRamps = new Map<string, readonly string[]>();
+  for (const [name, ramp] of Object.entries(HUMANOID_64_BASE.defaultRamps)) {
+    effectiveRamps.set(name, ramp);
+  }
+  return {
+    effectiveRamps,
+    slotRampNames: new Map(),
+    vfxRampNames: new Map(),
+    declaredMaterials: new Set(),
+  };
 }
 
 function validatePalette(
@@ -247,14 +291,7 @@ function validatePalette(
   path: string,
   issues: V2Issue[],
 ): PaletteContext {
-  const context: PaletteContext = {
-    effectiveRamps: new Map(),
-    slotRampNames: new Map(),
-    vfxRampNames: new Map(),
-  };
-  for (const [name, ramp] of Object.entries(HUMANOID_64_BASE.defaultRamps)) {
-    context.effectiveRamps.set(name, ramp);
-  }
+  const context = emptyPaletteContext();
   if (!isRecord(value)) {
     issue(issues, 'V2_PALETTE_INVALID', path, 'palette must be an object');
     return context;
@@ -262,7 +299,7 @@ function validatePalette(
   checkObjectKeys(
     issues,
     value,
-    new Set(['ramps', 'slotRamps', 'vfxRamps', 'outline', 'ink']),
+    new Set(['ramps', 'materials', 'slotRamps', 'vfxRamps', 'outline', 'ink']),
     path,
   );
 
@@ -286,26 +323,73 @@ function validatePalette(
         }
         const ramp = ramps[name];
         if (!Array.isArray(ramp)) {
-          issue(issues, 'V2_PALETTE_INVALID', rampPath, 'Ramp must be an array of colors');
+          issue(issues, 'V2_PALETTE_INVALID', rampPath, 'Ramp must be an array of 3 or 6 colors');
           continue;
         }
-        if (ramp.length === 0) {
-          issue(issues, 'V2_PALETTE_INVALID', rampPath, 'Ramp must contain at least one color');
-        } else if (ramp.length > 8) {
-          issue(issues, 'V2_LIMIT_EXCEEDED', rampPath, 'A ramp may contain at most 8 colors');
+        if (ramp.length !== 3 && ramp.length !== 6) {
+          issue(issues, 'V2_PALETTE_INVALID', rampPath, 'Ramp must contain exactly 3 or 6 colors');
         }
+        let colorsValid = true;
         ramp.forEach((color, index) => {
           if (typeof color !== 'string' || !HEX_RE.test(color)) {
+            colorsValid = false;
             issue(
               issues,
               'V2_PALETTE_INVALID',
-              pointer(rampPath, index),
-              'Color must be exactly #rrggbb with no alpha',
+              rampPath,
+              `Color at index ${index} must be exactly #rrggbb with no alpha`,
             );
           }
         });
+        if (colorsValid && (ramp.length === 3 || ramp.length === 6)) {
+          const colors = ramp as readonly string[];
+          const dark = colors.length === 3 ? colors[0] : colors[2];
+          const mid = colors.length === 3 ? colors[1] : colors[3];
+          const light = colors.length === 3 ? colors[2] : colors[4];
+          if (!(luma(dark) < luma(mid) && luma(mid) < luma(light))) {
+            issue(
+              issues,
+              'V2_PALETTE_INVALID',
+              rampPath,
+              'Ramp luma must strictly increase dark < mid < light',
+            );
+          }
+        }
         if (ID_RE.test(name) && !RESERVED_RAMP_SET.has(name) && ramp.length > 0) {
           context.effectiveRamps.set(name, ramp as readonly string[]);
+        }
+      }
+    }
+  }
+
+  if (hasOwn(value, 'materials')) {
+    const materials = value.materials;
+    const materialsPath = pointer(path, 'materials');
+    if (!isRecord(materials)) {
+      issue(issues, 'V2_PALETTE_INVALID', materialsPath, 'palette.materials must be an object');
+    } else {
+      const names = Object.keys(materials);
+      if (names.length > 12) {
+        issue(issues, 'V2_LIMIT_EXCEEDED', materialsPath, 'At most 12 palette materials are allowed');
+      }
+      for (const name of names) {
+        const entryPath = pointer(materialsPath, name);
+        if (name === 'primary') {
+          issue(issues, 'V2_FIELD_FORBIDDEN', entryPath, 'palette.materials.primary cannot be declared');
+          continue;
+        }
+        if (!MATERIAL_NAMES.has(name)) {
+          issue(issues, 'V2_PALETTE_INVALID', entryPath, `Unknown palette material "${name}"`);
+          continue;
+        }
+        const rampName = materials[name];
+        if (typeof rampName !== 'string') {
+          issue(issues, 'V2_PALETTE_INVALID', entryPath, 'Material ramp name must be a string');
+          continue;
+        }
+        context.declaredMaterials.add(name);
+        if (!context.effectiveRamps.has(rampName)) {
+          issue(issues, 'V2_PALETTE_INVALID', entryPath, `Unknown ramp "${rampName}"`);
         }
       }
     }
@@ -390,7 +474,8 @@ function validatePoseRaster(
   value: unknown,
   path: string,
   limit: number,
-  ramp: readonly string[] | undefined,
+  containingSlot: CharacterSlot | 'vfx',
+  palette: PaletteContext,
   issues: V2Issue[],
 ): void {
   if (!isRecord(value)) {
@@ -436,7 +521,9 @@ function validatePoseRaster(
         }
         for (let column = 0; column < row.length; column += 1) {
           const symbol = row[column];
-          if (!VALID_SYMBOL_RE.test(symbol)) {
+          if (symbol === '.' || symbol === ' ' || symbol === '#' || DIGIT_SET.has(symbol)) continue;
+          const material = LETTER_MATERIALS[symbol];
+          if (material === undefined) {
             issue(
               issues,
               'V2_RASTER_INVALID',
@@ -446,18 +533,14 @@ function validatePoseRaster(
             validRows = false;
             break;
           }
-          if (symbol !== '.' && symbol !== ' ' && ramp) {
-            const index = Number(symbol);
-            if (index > ramp.length) {
-              issue(
-                issues,
-                'V2_PALETTE_INVALID',
-                rowPath,
-                `Symbol "${symbol}" at column ${column} exceeds ramp length ${ramp.length}`,
-              );
-              validRows = false;
-              break;
-            }
+          if (material === 'vfx' && containingSlot === 'vfx') continue;
+          if (!palette.declaredMaterials.has(material)) {
+            issue(
+              issues,
+              'V2_PALETTE_INVALID',
+              `/palette/materials/${material}`,
+              `Letter symbol "${symbol}" requires palette.materials.${material}`,
+            );
           }
         }
       });
@@ -520,39 +603,20 @@ function validatePartRaster(
   checkObjectKeys(issues, value, new Set(['default', 'poses']), path);
   const limit = containingSlot === 'vfx' || containingSlot === 'cape' ||
     containingSlot === 'weapon' || containingSlot === 'offhand' ? 64 : 32;
-  let ramp: readonly string[] | undefined;
-  if (containingSlot === 'vfx') {
-    if (vfxId === undefined) {
-      issue(issues, 'V2_VFX_UNKNOWN', path, 'VFX part requires a valid vfxId');
-    } else {
-      const rampName = palette.vfxRampNames.get(vfxId);
-      if (rampName === undefined) {
-        issue(
-          issues,
-          'V2_PALETTE_INVALID',
-          `/palette/vfxRamps/${vfxId}`,
-          `VFX part requires palette.vfxRamps["${vfxId}"]`,
-        );
-      } else {
-        ramp = palette.effectiveRamps.get(rampName);
-      }
-    }
-  } else {
-    const rampName = palette.slotRampNames.get(containingSlot);
-    if (rampName === undefined) {
-      issue(
-        issues,
-        'V2_PALETTE_INVALID',
-        `/palette/slotRamps/${containingSlot}`,
-        `Supplied part slot "${containingSlot}" requires palette.slotRamps["${containingSlot}"]`,
-      );
-    } else {
-      ramp = palette.effectiveRamps.get(rampName);
-    }
+  if (containingSlot !== 'vfx' && !palette.slotRampNames.has(containingSlot)) {
+    issue(
+      issues,
+      'V2_PALETTE_INVALID',
+      `/palette/slotRamps/${containingSlot}`,
+      `Supplied part slot "${containingSlot}" requires palette.slotRamps["${containingSlot}"]`,
+    );
+  }
+  if (containingSlot === 'vfx' && vfxId === undefined) {
+    issue(issues, 'V2_VFX_UNKNOWN', path, 'VFX part requires a valid vfxId');
   }
 
   if (requireField(issues, value, 'default', path)) {
-    validatePoseRaster(value.default, pointer(path, 'default'), limit, ramp, issues);
+    validatePoseRaster(value.default, pointer(path, 'default'), limit, containingSlot, palette, issues);
   }
   if (hasOwn(value, 'poses')) {
     const poses = value.poses;
@@ -566,7 +630,7 @@ function validatePartRaster(
           issue(issues, 'V2_POSE_UNKNOWN', posePath, `Unknown pose variant "${pose}"`);
           continue;
         }
-        validatePoseRaster(raster, posePath, limit, ramp, issues);
+        validatePoseRaster(raster, posePath, limit, containingSlot, palette, issues);
       }
     }
   }
@@ -593,7 +657,7 @@ function validatePartRecord(
   checkObjectKeys(
     issues,
     value,
-    new Set(['id', 'slot', 'raster', 'hidesSlots', 'attackOnly', 'vfxId']),
+    new Set(['id', 'slot', 'raster', 'hidesHair', 'noOutline', 'attackOnly', 'vfxId', 'symbols']),
     path,
   );
 
@@ -626,26 +690,28 @@ function validatePartRecord(
     }
   }
 
-  if (hasOwn(value, 'hidesSlots')) {
-    const hidesPath = pointer(path, 'hidesSlots');
-    const hides = value.hidesSlots;
-    if (!Array.isArray(hides) || containingSlot !== 'helmet') {
-      issue(issues, 'V2_HIDE_INVALID', hidesPath, 'hidesSlots is only valid on helmet parts');
-    } else {
-      const seen = new Set<string>();
-      hides.forEach((slot, index) => {
-        const itemPath = pointer(hidesPath, index);
-        if (typeof slot !== 'string' || !CHARACTER_SET.has(slot)) {
-          issue(issues, 'V2_HIDE_INVALID', itemPath, 'hidesSlots entries must be known character slots');
-        } else if (slot !== 'hair') {
-          issue(issues, 'V2_HIDE_INVALID', itemPath, 'helmet.hidesSlots only supports "hair"');
-        } else if (seen.has(slot)) {
-          issue(issues, 'V2_HIDE_INVALID', itemPath, `Duplicate hidesSlots entry "${slot}"`);
-        } else {
-          seen.add(slot);
-        }
-      });
+  if (hasOwn(value, 'hidesHair')) {
+    if (containingSlot !== 'helmet' || typeof value.hidesHair !== 'boolean') {
+      issue(
+        issues,
+        'V2_HIDE_INVALID',
+        pointer(path, 'hidesHair'),
+        'hidesHair is only valid as a boolean on helmet parts',
+      );
     }
+  }
+
+  if (containingSlot === 'vfx') {
+    if (value.noOutline !== true) {
+      issue(
+        issues,
+        'V2_RASTER_INVALID',
+        pointer(path, 'noOutline'),
+        'VFX parts must declare noOutline: true',
+      );
+    }
+  } else if (hasOwn(value, 'noOutline') && typeof value.noOutline !== 'boolean') {
+    issue(issues, 'V2_RASTER_INVALID', pointer(path, 'noOutline'), 'noOutline must be a boolean');
   }
 
   if (hasOwn(value, 'attackOnly')) {
@@ -678,6 +744,33 @@ function validatePartRecord(
     );
   }
 
+  if (hasOwn(value, 'symbols')) {
+    const symbolPath = `${path}/raster/symbols`;
+    const symbols = value.symbols;
+    if (!isRecord(symbols)) {
+      issue(issues, 'V2_RASTER_INVALID', symbolPath, 'part.symbols must be an object');
+    } else {
+      for (const [digit, material] of Object.entries(symbols)) {
+        const entryPath = pointer(symbolPath, digit);
+        if (!DIGIT_SET.has(digit)) {
+          issue(issues, 'V2_RASTER_INVALID', entryPath, `Symbol "${digit}" must be one of 1..6`);
+          continue;
+        }
+        if (
+          typeof material !== 'string' ||
+          (material !== 'primary' && !palette.declaredMaterials.has(material))
+        ) {
+          issue(
+            issues,
+            'V2_RASTER_INVALID',
+            entryPath,
+            'part.symbols values must be "primary" or a declared palette material',
+          );
+        }
+      }
+    }
+  }
+
   if (requireField(issues, value, 'raster', path)) {
     validatePartRaster(
       value.raster,
@@ -691,41 +784,127 @@ function validatePartRecord(
   return meta;
 }
 
-function validateImplicitBodyRasters(
-  palette: PaletteContext,
-  partsRecord: JsonRecord | null,
+function validateLayerTransform(
+  value: unknown,
+  path: string,
+  layer: string,
   issues: V2Issue[],
 ): void {
-  for (const slot of BODY_SLOTS) {
-    if (partsRecord && hasOwn(partsRecord, slot)) continue;
-    const rampName = palette.slotRampNames.get(slot);
-    if (rampName === undefined) continue;
-    const ramp = palette.effectiveRamps.get(rampName);
-    if (!ramp) continue;
-    const basePart = HUMANOID_64_BASE.bodyParts[slot];
-    const rasters: unknown[] = [basePart.raster.default];
-    if (basePart.raster.poses) rasters.push(...Object.values(basePart.raster.poses));
-    let maxSymbol = 0;
-    for (const raster of rasters) {
-      if (!isRecord(raster) || !Array.isArray(raster.grid)) continue;
-      for (const row of raster.grid) {
-        if (typeof row !== 'string') continue;
-        for (const symbol of row) {
-          if (symbol >= '1' && symbol <= '8') {
-            maxSymbol = Math.max(maxSymbol, Number(symbol));
-          }
-        }
-      }
+  if (!isRecord(value)) {
+    issue(issues, 'V2_FRAME_INVALID', path, 'Layer transform must be an object');
+    return;
+  }
+  checkObjectKeys(issues, value, TRANSFORM_KEYS, path);
+  if (hasOwn(value, 'dx')) {
+    if (!Number.isInteger(value.dx) || (value.dx as number) < -20 || (value.dx as number) > 9) {
+      issue(issues, 'V2_FRAME_INVALID', pointer(path, 'dx'), 'dx must be an integer in -20..9');
     }
-    if (maxSymbol > ramp.length) {
+  }
+  if (hasOwn(value, 'dy')) {
+    if (!Number.isInteger(value.dy) || (value.dy as number) < -6 || (value.dy as number) > 10) {
+      issue(issues, 'V2_FRAME_INVALID', pointer(path, 'dy'), 'dy must be an integer in -6..10');
+    }
+  }
+  if (hasOwn(value, 'variant')) {
+    if (typeof value.variant !== 'string' || !POSE_SET.has(value.variant)) {
       issue(
         issues,
-        'V2_PALETTE_INVALID',
-        pointer('/palette/slotRamps', slot),
-        `Ramp "${rampName}" has ${ramp.length} color(s) but frozen base raster for "${slot}" uses symbol "${maxSymbol}"`,
+        'V2_POSE_UNKNOWN',
+        pointer(path, 'variant'),
+        'variant must be one of the 14 closed PoseVariant values',
       );
     }
   }
+  if (hasOwn(value, 'hidden') && typeof value.hidden !== 'boolean') {
+    issue(issues, 'V2_FRAME_INVALID', pointer(path, 'hidden'), 'hidden must be a boolean');
+  }
+  if (hasOwn(value, 'partOverride')) {
+    if (layer !== 'vfx') {
+      issue(
+        issues,
+        'V2_FRAME_INVALID',
+        pointer(path, 'partOverride'),
+        'partOverride is only legal on the vfx layer',
+      );
+    } else if (value.partOverride !== null) {
+      if (typeof value.partOverride !== 'string') {
+        issue(
+          issues,
+          'V2_FRAME_INVALID',
+          pointer(path, 'partOverride'),
+          'partOverride must be a string or null',
+        );
+      } else if (!ID_RE.test(value.partOverride)) {
+        issue(
+          issues,
+          'V2_ID_INVALID',
+          pointer(path, 'partOverride'),
+          'partOverride must match ^[a-z0-9][a-z0-9_.-]{0,63}$',
+        );
+      }
+    }
+  }
+}
+
+function validateFramesArray(
+  frames: unknown,
+  framesPath: string,
+  scope: ReadonlySet<string> | null,
+  issues: V2Issue[],
+): void {
+  if (!Array.isArray(frames) || frames.length === 0) {
+    issue(issues, 'V2_ACTION_INVALID', framesPath, 'frames must be a non-empty array');
+    return;
+  }
+  if (frames.length > 256) {
+    issue(issues, 'V2_LIMIT_EXCEEDED', framesPath, 'At most 256 frames are allowed');
+  }
+  frames.forEach((frame, index) => {
+    const framePath = pointer(framesPath, index);
+    if (!isRecord(frame)) {
+      issue(issues, 'V2_FRAME_INVALID', framePath, 'Frame must be an object');
+      return;
+    }
+    checkObjectKeys(issues, frame, new Set(['durationMs', 'layers']), framePath);
+    if (
+      !Number.isInteger(frame.durationMs) ||
+      (frame.durationMs as number) < 1 ||
+      (frame.durationMs as number) > 1000
+    ) {
+      issue(
+        issues,
+        'V2_FRAME_INVALID',
+        pointer(framePath, 'durationMs'),
+        'durationMs must be an integer in 1..1000',
+      );
+    }
+    const layersPath = pointer(framePath, 'layers');
+    if (!isRecord(frame.layers)) {
+      issue(issues, 'V2_LAYER_UNKNOWN', layersPath, 'layers must be an object');
+      return;
+    }
+    const keys = Object.keys(frame.layers);
+    if (keys.length > LAYER_GROUPS.length) {
+      issue(issues, 'V2_LAYER_UNKNOWN', layersPath, 'layers may contain at most 9 layer groups');
+    }
+    for (const layer of keys) {
+      if (!LAYER_SET.has(layer)) {
+        issue(issues, 'V2_LAYER_UNKNOWN', layersPath, `Unknown layer group "${layer}"`);
+        continue;
+      }
+      const layerPath = pointer(layersPath, layer);
+      if (scope && !scope.has(layer)) {
+        issue(
+          issues,
+          'V2_LAYER_UNKNOWN',
+          layerPath,
+          `Layer "${layer}" is outside the extension layers scope`,
+        );
+        continue;
+      }
+      validateLayerTransform(frame.layers[layer], layerPath, layer, issues);
+    }
+  });
 }
 
 function validateExtensionsArray(
@@ -820,17 +999,9 @@ function validateBundleInner(input: unknown, issues: V2Issue[]): void {
   const baseIssue = baseIntegrityIssue();
   if (baseIssue) issues.push(baseIssue);
 
-  let palette: PaletteContext = {
-    effectiveRamps: new Map(),
-    slotRampNames: new Map(),
-    vfxRampNames: new Map(),
-  };
+  let palette = emptyPaletteContext();
   if (requireField(issues, input, 'palette', rootPath)) {
     palette = validatePalette(input.palette, '/palette', issues);
-  } else {
-    for (const [name, ramp] of Object.entries(HUMANOID_64_BASE.defaultRamps)) {
-      palette.effectiveRamps.set(name, ramp);
-    }
   }
 
   const partIds = new Map<string, string>();
@@ -877,8 +1048,6 @@ function validateBundleInner(input: unknown, issues: V2Issue[]): void {
       }
     }
   }
-
-  validateImplicitBodyRasters(palette, partsRecord, issues);
 
   let vfxPartsRecord: JsonRecord | null = null;
   const vfxIdParts = new Map<string, string>();
@@ -983,7 +1152,7 @@ function validateBundleInner(input: unknown, issues: V2Issue[]): void {
   }
 
   for (const [partId, vfxId] of vfxPartMeta) {
-    if (!vfxMapRecord || vfxMapRecord[vfxId] !== partId) {
+    if (!vfxPartsRecord || !vfxMapRecord || vfxMapRecord[vfxId] !== partId) {
       issue(
         issues,
         'V2_PART_UNRESOLVED',
@@ -1076,80 +1245,7 @@ function validateExtensionInner(
     }
   }
 
-  if (requireField(issues, input, 'frames', '')) {
-    const frames = input.frames;
-    if (!Array.isArray(frames) || frames.length === 0) {
-      issue(issues, 'V2_ACTION_INVALID', '/frames', 'frames must be a non-empty array');
-    } else {
-      if (frames.length > 256) {
-        issue(issues, 'V2_LIMIT_EXCEEDED', '/frames', 'At most 256 frames are allowed');
-      }
-      frames.forEach((frame, index) => {
-        const framePath = pointer('/frames', index);
-        if (!isRecord(frame)) {
-          issue(issues, 'V2_FRAME_INVALID', framePath, 'Frame must be an object');
-          return;
-        }
-        checkObjectKeys(
-          issues,
-          frame,
-          new Set(['pose', 'durationMs', 'dx', 'dy', 'flip']),
-          framePath,
-        );
-        if (!hasOwn(frame, 'pose')) {
-          issue(issues, 'V2_FIELD_MISSING', pointer(framePath, 'pose'), 'Required field "pose" is missing');
-        } else if (typeof frame.pose !== 'string' || !POSE_SET.has(frame.pose)) {
-          issue(
-            issues,
-            'V2_POSE_UNKNOWN',
-            pointer(framePath, 'pose'),
-            'pose must be one of the 14 closed PoseVariant values',
-          );
-        }
-        if (!hasOwn(frame, 'durationMs')) {
-          issue(
-            issues,
-            'V2_FIELD_MISSING',
-            pointer(framePath, 'durationMs'),
-            'Required field "durationMs" is missing',
-          );
-        } else if (
-          !Number.isInteger(frame.durationMs) ||
-          (frame.durationMs as number) < 1 ||
-          (frame.durationMs as number) > 1000
-        ) {
-          issue(
-            issues,
-            'V2_FRAME_INVALID',
-            pointer(framePath, 'durationMs'),
-            'durationMs must be an integer in 1..1000',
-          );
-        }
-        if (hasOwn(frame, 'dx')) {
-          if (
-            !Number.isInteger(frame.dx) ||
-            (frame.dx as number) < -20 ||
-            (frame.dx as number) > 9
-          ) {
-            issue(issues, 'V2_FRAME_INVALID', pointer(framePath, 'dx'), 'dx must be an integer in -20..9');
-          }
-        }
-        if (hasOwn(frame, 'dy')) {
-          if (
-            !Number.isInteger(frame.dy) ||
-            (frame.dy as number) < -6 ||
-            (frame.dy as number) > 10
-          ) {
-            issue(issues, 'V2_FRAME_INVALID', pointer(framePath, 'dy'), 'dy must be an integer in -6..10');
-          }
-        }
-        if (hasOwn(frame, 'flip') && typeof frame.flip !== 'boolean') {
-          issue(issues, 'V2_FRAME_INVALID', pointer(framePath, 'flip'), 'flip must be a boolean');
-        }
-      });
-    }
-  }
-
+  let scope: ReadonlySet<string> | null = null;
   if (hasOwn(input, 'layers')) {
     const layers = input.layers;
     if (!Array.isArray(layers)) {
@@ -1166,7 +1262,14 @@ function validateExtensionInner(
           seen.add(layer);
         }
       });
+      scope = seen;
     }
+  }
+
+  if (!hasOwn(input, 'frames')) {
+    issue(issues, 'V2_FIELD_MISSING', '/frames', 'Required field "frames" is missing');
+  } else {
+    validateFramesArray(input.frames, '/frames', scope, issues);
   }
 }
 

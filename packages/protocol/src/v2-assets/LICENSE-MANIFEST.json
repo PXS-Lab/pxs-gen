@@ -5,13 +5,19 @@
       "sourceKind": "original",
       "author": "PXS Lab contributors",
       "license": "MIT",
-      "sha256": "b8168283465da204a77a10bc8b9d937aa880abe0368a6fbe2517055131292264"
+      "sha256": "d7f6bd72b951cb02e34f25fa1bd1538dbdfbafb6915d085142e5e7c9e7920cdb"
     },
     "action-lib.json": {
       "sourceKind": "original",
       "author": "PXS Lab contributors",
       "license": "MIT",
-      "sha256": "e2ffef095f11330d7a439043b8e0c52919d19f4ab132613a3669a8d4ab4f875e"
+      "sha256": "74a784854ba1d9e8e4930f606396e77f08017bd2f6f2f6c1e3ee4da7f6ac3537"
+    },
+    "vfx-lib.json": {
+      "sourceKind": "original",
+      "author": "PXS Lab contributors",
+      "license": "MIT",
+      "sha256": "3c967a0ac9f5bad2d8bdf54520290ce93c48bb5f36d61d61eeb5c63e46a9e6a6"
     }
   }
 }
