@@ -43,11 +43,12 @@ const VIEWER_ASSETS = [
   'app.js',
   'compare.js',
   'deck.js',
+  'diagnostics.js',
   'guides.js',
   'index.html',
   'loaders.js',
   'measure.js',
-  'qa.js',
+  'showcase.js',
   'slots.js',
   'styles.css',
 ] as const;
@@ -346,7 +347,7 @@ function verifyStaticViewer(cliBin: string, consumerDir: string, previewArgs: re
         try {
           const port = Number(new URL(firstLine).port);
           const page = await requestPreviewPath(port, '/');
-          if (page.status !== 200 || !page.body.includes('Character viewer')) {
+          if (page.status !== 200 || !page.body.includes('pxs-gen Viewer')) {
             fail(`static viewer / returned ${page.status}`);
           }
           const app = await requestPreviewPath(port, '/assets/app.js');
