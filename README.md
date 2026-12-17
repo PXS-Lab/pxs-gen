@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="./docs/assets/pxs-gen-hero.png" alt="pxs-gen — 64x64 pixel character protocol, compiler, runtime and Canvas 2D renderer" width="100%" />
+  <img src="./docs/assets/pxs-gen-hero.png" alt="pxs-gen — five verified 64x64 archetypes on the pxs-gen/2.0 pixel character protocol" width="100%" />
 </p>
 
 <h1 align="center">pxs-gen</h1>
 
 <p align="center">
-  <strong>Pixel character protocol, compiler, deterministic playback runtime, and zero-dependency Canvas 2D renderer for 64×64 characters.</strong>
+  <strong>Pixel-only 64×64 character protocol, deterministic compiler, playback runtime, zero-dependency Canvas 2D renderer, CLI, MCP server and static Viewer.</strong>
 </p>
 
 <p align="center">
@@ -21,12 +21,22 @@
 
 ---
 
-**pxs-gen** describes a 64×64 pixel character as a portable `pxs-gen/2.0` bundle, compiles it to deterministic frames, and drives or renders it in the browser with zero runtime dependencies.
+**pxs-gen** describes a fixed 64×64 pixel character as a portable `pxs-gen/2.0` delta bundle on the immutable `humanoid-64` base, compiles it into deterministic frames, and drives or renders it in the browser with zero runtime dependencies.
 
-- **Protocol (`pxs-gen/2.0`)**: Fixed `humanoid-64` base, `1.0.0` preset action library, semantic palette ramps, raster parts, equipment slots, VFX parts, and action extensions.
-- **Compiler (`pxs-gen/pixel`)**: `compileV2Character` / `compileV2Bundle` validate and compose deterministic 64×64 RGBA frames with structural diagnostics.
-- **Runtime & Renderer**: `createV2Playback` drives deterministic action playback; `drawFrame`, `CharacterController`, and `<pxs-character>` render it to Canvas 2D across browsers, React, and Vue.
-- **Agent-Native Workflow**: Create, validate, render, build, checkpoint, undo, and preview characters with the `pxs-gen` CLI (8 commands), 7 MCP tools, and a static browser previewer.
+- **Protocol (`pxs-gen/2.0`)** — fixed 64×64 canvas, `groundY = 50`, delta-only bundles, closed body/equipment/VFX slots, 9 layer groups, 14 pose variants, typed `pxs-action-ext/2.0` action extensions and the locked 28-action `1.0.0` library.
+- **Compiler (`pxs-gen/pixel`)** — `compileV2Character` / `compileV2Bundle` produce deterministic RGBA frames plus structural diagnostics (`EDGE_OVERFLOW`, `ANCHOR_DRIFT`, `LAYER_CLIPPING`, `DETACHED_LIMB`, `POSE_MISSING`, `EMPTY_FRAME`).
+- **Runtime & renderer** — `createV2Playback` drives deterministic playback; `drawFrame`, `drawFrameComposite`, `CharacterController` and `<pxs-character>` render to Canvas 2D in browsers, React and Vue.
+- **Authoring tools** — the `pxs-gen` CLI (exactly 8 commands), the `@pxs-gen/mcp` stdio server (exactly 7 tools) and a static local Viewer with drag-and-drop loading, a 28-action deck, whitebox comparison and structural diagnostics.
+- **Verified archetypes** — Knight, Mage, Rogue, Engineer and Archer are original MIT-licensed delta bundles in [`examples/characters/`](./examples/characters/), all verified at `0/28` structural breaks with zero overflow frames and independent neutral-palette blind distinctness mean `4.9/5`.
+
+## Showcase
+
+All showcase images are generated deterministically from the five verified bundles with `compileV2Character` + `drawFrame`. Click a portrait for its idle GIF; hashes and bundle provenance live in [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json).
+
+| Knight | Mage | Rogue | Engineer | Archer |
+| :---: | :---: | :---: | :---: | :---: |
+| [![Knight](./docs/assets/showcase-knight.png)](./docs/assets/showcase-knight-idle.gif) | [![Mage](./docs/assets/showcase-mage.png)](./docs/assets/showcase-mage-idle.gif) | [![Rogue](./docs/assets/showcase-rogue.png)](./docs/assets/showcase-rogue-idle.gif) | [![Engineer](./docs/assets/showcase-engineer.png)](./docs/assets/showcase-engineer-idle.gif) | [![Archer](./docs/assets/showcase-archer.png)](./docs/assets/showcase-archer-idle.gif) |
+| [idle GIF](./docs/assets/showcase-knight-idle.gif) | [idle GIF](./docs/assets/showcase-mage-idle.gif) | [idle GIF](./docs/assets/showcase-rogue-idle.gif) | [idle GIF](./docs/assets/showcase-engineer-idle.gif) | [idle GIF](./docs/assets/showcase-archer-idle.gif) |
 
 ---
 
@@ -34,7 +44,7 @@
 
 ### Prerequisites
 
-- **Node.js & npm**: Check the `engines.node` requirement in [package.json](./package.json).
+- **Node.js** — `engines.node` in [package.json](./package.json) (`>=22.18.0`). All core packages are ESM and have no third-party runtime dependencies.
 
 ### Run a Character in TypeScript
 
@@ -44,15 +54,15 @@ Install the core package:
 npm install pxs-gen
 ```
 
-Validate a `pxs-gen/2.0` bundle, compile it, and draw it to Canvas 2D:
+Validate a `pxs-gen/2.0` bundle, compile it and draw it to Canvas 2D:
 
 ```ts
 import { validateV2Bundle, type V2Bundle } from 'pxs-gen/protocol';
 import { compileV2Character } from 'pxs-gen/pixel';
 import { CharacterController, drawFrame } from 'pxs-gen/render-canvas2d';
 
-// 1. Validate a character bundle against pxs-gen/2.0
-const bundle: V2Bundle = await fetch('./character.json').then((r) => r.json());
+// 1. Validate against pxs-gen/2.0
+const bundle = (await fetch('./character.json').then((r) => r.json())) as V2Bundle;
 const check = validateV2Bundle(bundle);
 if (!check.ok) {
   throw new Error(check.issues.map((issue) => `${issue.path}: ${issue.message}`).join('; '));
@@ -77,37 +87,50 @@ controller.setAction('idle');
 controller.start();
 ```
 
-Framework integrations are available in [examples/react/](./examples/react/) and [examples/vue/](./examples/vue/), and the minimal host example lives in [examples/starter-humanoid/](./examples/starter-humanoid/). The built-in `starter-humanoid` character fixture lives in [fixtures/starter-humanoid/](./fixtures/starter-humanoid/).
+Headless playback uses the same compiled character:
 
-### Author Your First Character with the CLI
+```ts
+import { compileV2Character } from 'pxs-gen/pixel';
+import { createV2Playback } from 'pxs-gen/runtime';
 
-Run the CLI directly with `npx -y @pxs-gen/cli`, or install it globally (`npm install -g @pxs-gen/cli`) to invoke `pxs-gen`:
+const character = compileV2Character(bundle);
+const runtime = createV2Playback(character);
+runtime.play('idle');
+const sample = runtime.step(16);
+console.log(sample.actionId, sample.frameIndex, sample.frameCount);
+```
+
+Framework integrations live in [examples/react/](./examples/react/) and [examples/vue/](./examples/vue/); the standalone host lives in [examples/starter-humanoid/](./examples/starter-humanoid/). The built-in `starter-humanoid` fixture is in [fixtures/starter-humanoid/](./fixtures/starter-humanoid/).
+
+### Author a Character with the CLI
+
+Run the CLI with `npx -y @pxs-gen/cli` or install it globally (`npm install -g @pxs-gen/cli`) and call `pxs-gen`:
 
 ```bash
-# 1. Initialize a workspace from the starter-humanoid template
-npx -y @pxs-gen/cli init --template starter-humanoid ./my-hero
+# 1. Create a workspace from the built-in humanoid-64 template (bundle id: starter-humanoid)
+npx -y @pxs-gen/cli init ./my-hero
 
 # 2. Validate the pxs-gen/2.0 bundle
-npx -y @pxs-gen/cli validate --workspace ./my-hero
+npx -y @pxs-gen/cli validate ./my-hero
 
-# 3. Simulate deterministic action playback
-npx -y @pxs-gen/cli simulate --workspace ./my-hero --action idle --ticks 120
+# 3. Render one action frame to PNG and print its Spatial Manifest 2.0
+npx -y @pxs-gen/cli render ./my-hero --action idle --frame 0 --out ./my-hero-idle.png
 
-# 4. Render a preview PNG (or --mode inspect for a contact sheet)
-npx -y @pxs-gen/cli render --workspace ./my-hero --mode single --out ./my-hero-preview.png --scale 4
+# 4. Build canonical source and the pxs-gen/build/2.0 artifact
+npx -y @pxs-gen/cli build ./my-hero --out ./my-hero-dist
 
-# 5. Build the canonical bundle and v2 build artifact
-npx -y @pxs-gen/cli build --workspace ./my-hero --out ./dist/my-hero
+# 5. Save a named checkpoint and restore the latest checkpoint
+npx -y @pxs-gen/cli checkpoint ./my-hero --message aligned
+npx -y @pxs-gen/cli undo ./my-hero
 
-# 6. Save a checkpoint and restore it if needed
-npx -y @pxs-gen/cli checkpoint --workspace ./my-hero --name aligned
-npx -y @pxs-gen/cli undo --workspace ./my-hero --id checkpoint-1
+# 6. Simulate deterministic playback from the built bundle
+npx -y @pxs-gen/cli simulate --bundle ./my-hero-dist/character.json --ticks 120 --seed 42 --strict
 
-# 7. Launch the static browser previewer
+# 7. Start the static loopback Viewer
 npx -y @pxs-gen/cli preview --port 4173
 ```
 
-When developing inside a clone of this repository, substitute `node packages/cli/src/bin.ts` for `npx -y @pxs-gen/cli`. The only built-in template for `init --template` is `starter-humanoid`.
+Inside a repository checkout, substitute `node packages/cli/src/bin.ts` for `npx -y @pxs-gen/cli`. `humanoid-64` is the only built-in template for `init --template`; it produces the `starter-humanoid` bundle with original starter rasters.
 
 ---
 
@@ -115,30 +138,26 @@ When developing inside a clone of this repository, substitute `node packages/cli
 
 ### Install the Agent Skill
 
-Install `pxs-character-gen` via the [skills.sh](https://skills.sh/docs) CLI so your coding agent can author, validate, render, and build `pxs-gen/2.0` characters:
+Install `pxs-character-gen` with the [skills.sh](https://skills.sh/docs) CLI so a coding agent can author, validate, render, build, simulate and preview `pxs-gen/2.0` characters:
 
 ```bash
 npx skills add PXS-Lab/pxs-gen --skill pxs-character-gen
-```
 
-Common options:
-
-```bash
-# Install globally for your user profile
+# Global install for the current user
 npx skills add -g PXS-Lab/pxs-gen --skill pxs-character-gen
 
-# Target a specific agent environment (e.g., claude-code)
+# Target a specific agent environment (for example claude-code)
 npx skills add PXS-Lab/pxs-gen --skill pxs-character-gen -a claude-code
 
-# Update installed skills to the latest version
+# Update installed skills
 npx skills update
 ```
 
-Read the full skill workflow in [skills/pxs-character-gen/SKILL.md](./skills/pxs-character-gen/SKILL.md).
+Read the full workflow in [skills/pxs-character-gen/SKILL.md](./skills/pxs-character-gen/SKILL.md).
 
 ### Configure the MCP Server
 
-`@pxs-gen/mcp` exposes 7 structured character tools over `stdio`. Add it to your MCP client configuration using `npx` (no local clone required):
+`@pxs-gen/mcp` exposes exactly 7 structured character tools over `stdio`:
 
 ```json
 {
@@ -151,95 +170,134 @@ Read the full skill workflow in [skills/pxs-character-gen/SKILL.md](./skills/pxs
 }
 ```
 
-If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-mcp"` with `"args": []`; inside a local repo checkout, use `"command": "node"` with `"args": ["/path/to/pxs-gen/packages/mcp/src/bin.ts"]`.
+If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-mcp"` with `"args": []`; in a local checkout use `"command": "node"` with `"args": ["/path/to/pxs-gen/packages/mcp/src/bin.ts"]`. Every tool requires an absolute `workspace` path.
 
-| Category | Tools |
-| :--- | :--- |
-| **Workspace** | `pxs_init`, `pxs_validate` |
-| **Preview & Build** | `pxs_render`, `pxs_preview`, `pxs_build` |
-| **History** | `pxs_checkpoint`, `pxs_undo` |
+| Tool | Arguments | Purpose |
+| :--- | :--- | :--- |
+| `pxs_init` | `workspace`, optional `template` (`humanoid-64`) | Create a workspace with initial checkpoint `init`. |
+| `pxs_validate` | `workspace`, optional `strict` boolean | Validate the bundle; `strict` adds compiled structural errors. |
+| `pxs_render` | `workspace`, `action`, `frame`, `out` | Render one frame PNG and return its Spatial Manifest 2.0. |
+| `pxs_build` | `workspace`, `out` | Write canonical `character.json` and `character.build.json`. |
+| `pxs_checkpoint` | `workspace`, `message` | Snapshot `character.json` as a named checkpoint. |
+| `pxs_undo` | `workspace`, optional `checkpointId` | Restore the latest or named checkpoint as a new revision. |
+| `pxs_preview` | `workspace`, optional `action`, optional `frame` | Read-only frame PNG (base64) + manifest; writes no files. A standalone directory containing only `character.json` previews at revision 1 and does not create `.pxs-gen`; when `.pxs-gen` exists it reads revision metadata and checks the pending commit journal, returning `RECOVERY_REQUIRED` without recovering if a journal is pending. |
 
 ---
 
-## Workflows & Guides
+## Viewer and Authoring Workflow
 
 ### Authoring Workflow
 
-1. `init --template starter-humanoid <dir>` creates `character.json` plus the initial `checkpoint-1` (`init`).
-2. Edit the `pxs-gen/2.0` bundle (`palette`, `parts`, `equipment`, optional `vfxParts`/`actionExtensions`), or use the `@pxs-gen/workspace` kernel API (`upsertPart`, `patchPartRegion`, `patchPartAnchor`, `importPng`).
-3. `validate --workspace <dir>` checks protocol invariants and prints `{ ok, issues }`.
-4. `simulate --workspace <dir> --ticks <n>` runs deterministic playback and reports `samples` and `transitions`.
-5. `render --workspace <dir> --mode single|inspect --out <png>` writes a preview PNG and optional Spatial Manifest v2 (`--manifest <json>`).
-6. `build --workspace <dir> --out <dir>` writes canonical `character.json` and `character.build.json`.
-7. `checkpoint` / `undo` snapshot and restore `character.json` at a new revision.
-8. `preview` serves the read-only browser previewer on loopback (`http://127.0.0.1:<port>/`).
+1. `init ./my-hero` creates `character.json` and the initial `checkpoint-1` snapshot at revision 1 (`init`).
+2. Edit the `pxs-gen/2.0` delta bundle (`palette`, `parts`, `equipment`, optional `vfxParts`/`vfx`/`actionExtensions`), or use the internal `@pxs-gen/workspace` kernel class `CharacterWorkspace` (`upsertPart`, `patchPartRegion`, `patchPartAnchor`, `importPng`, `checkpoint`, `undo`, `renderPreview`, `validate`).
+3. `validate ./my-hero [--strict]` checks protocol invariants and prints `{ ok, issues }`; exit code `3` means validation errors.
+4. `render ./my-hero --action <id> --frame <n> --out <png>` writes one deterministic logical 64×64 frame as a 256×256 PNG at the default scale 4 and prints its `pxs-gen/spatial-manifest/2.0` manifest.
+5. `build ./my-hero --out ./my-hero-dist` writes canonical `character.json` and `character.build.json` (`pxs-gen/build/2.0`).
+6. `checkpoint` snapshots tracked `character.json` under a new id `checkpoint-<newRevision>` matching the bumped revision (after init, the first explicit checkpoint is `checkpoint-2`/revision 2; existing checkpoints are never overwritten); CLI `undo` restores only the latest checkpoint as a new revision (restore a named checkpoint with MCP `pxs_undo { workspace, checkpointId }` or `@pxs-gen/workspace` `CharacterWorkspace.undo(id)`).
+7. `simulate` runs deterministic playback (`--bundle` or `--workspace`, `--ticks`, optional `--action`, `--dt`, `--speed`, `--facing`, `--hide-equipment`, `--seed`, `--strict`).
+8. `preview` serves the static Viewer on loopback.
 
-### Render in the Browser
+### The Static Viewer
 
-- **Starter host**: [examples/starter-humanoid/](./examples/starter-humanoid/) loads `dist/character.json` through an import map for `pxs-gen/protocol`, `pxs-gen/pixel`, `pxs-gen/runtime`, and `pxs-gen/render-canvas2d`, and mounts the character with `mountStarter`.
-- **React & Vue**: [examples/react/](./examples/react/) and [examples/vue/](./examples/vue/) expose `usePxsCharacter` over `compileV2Character` and `CharacterController`.
-- **Static previewer**: `pxs-gen preview [--port <n>] [--dist <dir>]` serves `@pxs-gen/viewer` assets and the four built core subpaths from loopback only.
+`pxs-gen preview [--port <n>] [--dist <dir>]` prints the loopback URL (`http://127.0.0.1:<port>/`, default port `4173`) and serves the static Viewer from the CLI package. The server accepts only GET/HEAD on loopback origins and exposes no workspace, upload or token API — character files stay in the browser.
+
+Workflow:
+
+1. Open the printed URL.
+2. Drop or choose a character JSON (`character.json` / `bundle.json` or another `.json` bundle), a folder containing the bundle, or a ZIP archive with `character.json` / `bundle.json` at its root (16 MiB compressed and 64 MiB expanded limits).
+3. Optionally add `pxs-action-ext/2.0` action extension JSON files (up to 8 per load), before or after loading the character.
+4. Inspect and iterate:
+   - **Action Deck** — all 28 preset actions in constant order plus validated extension actions sorted by id.
+   - **Playback** — Play/Pause, Step, Restart and speeds `0.25x`, `0.5x`, `1x`, `2x`.
+   - **Whitebox** — `Off`, `onion-skin` (half-alpha base composite) and `side-by-side` (two 64×64 frames).
+   - **Guides** — `Grid`, `Body guide` (32×32 at `[16, 18]`) and `Overflow` outline/badge for out-of-canvas cells.
+   - **Slot try-on** — toggles for 5 body slots, 8 equipment slots and VFX (14 toggles total).
+   - **QA** — `Run auto-cycle` checks every frame of every action and fills the QA report.
+   - **Diagnostics & pose coverage** — structural diagnostics with JSON Pointers and per-action requested/resolved pose fallback sources.
 
 ---
 
-## Architecture & Reference
+## Verified Archetypes
+
+Five original, MIT-licensed delta bundles ship as authoring examples in [`examples/characters/`](./examples/characters/). Each bundle has complete inline rasters and its own `LICENSE-MANIFEST.json`:
+
+| Archetype | Bundle | Silhouette focus |
+| :--- | :--- | :--- |
+| Knight | [`examples/characters/knight/character.json`](./examples/characters/knight/character.json) | Closed helm, plate, cape, sword and shield. |
+| Mage | [`examples/characters/mage/character.json`](./examples/characters/mage/character.json) | Long hair, robe, staff and tome. |
+| Rogue | [`examples/characters/rogue/character.json`](./examples/characters/rogue/character.json) | Hood-like hair, light gear, short cape and dual blades. |
+| Engineer | [`examples/characters/engineer/character.json`](./examples/characters/engineer/character.json) | Broad gear, hammer and wrench. |
+| Archer | [`examples/characters/archer/character.json`](./examples/characters/archer/character.json) | Swept hair, light gear, short cape, bow and quiver. |
+
+Verified against the accepted Viewer: every archetype compiles all 28 preset actions, records `0/28` broken actions, zero `EDGE_OVERFLOW` frames, passes first-drop loading, and scored independent neutral-palette blind distinctness mean `4.9/5` (10/10 pairs at least 4, minimum pair 4). Showcase PNG/GIF assets and SHA-256 provenance are in [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json).
+
+---
+
+## Architecture and Reference
 
 ```mermaid
 flowchart LR
-  Input["starter-humanoid / pxs-gen/2.0 bundle"] --> Workspace["@pxs-gen/workspace\n(validate · preview · build · checkpoints)"]
-  Workspace --> Protocol["pxs-gen/protocol\n(pxs-gen/2.0 schema)"]
+  Bundle["pxs-gen/2.0 bundle"] --> Protocol["pxs-gen/protocol\n(validate · resolve)"]
   Protocol --> Pixel["pxs-gen/pixel\n(compileV2Character)"]
   Pixel --> Runtime["pxs-gen/runtime\n(createV2Playback)"]
   Pixel --> Render["pxs-gen/render-canvas2d\n(drawFrame · CharacterController)"]
   Runtime --> Render
-  CLI["@pxs-gen/cli\n(8 commands)"] --> Workspace
-  CLI --> Viewer["@pxs-gen/viewer\n(static preview server)"]
-  MCP["@pxs-gen/mcp\n(7 tools)"] --> Workspace
+  Workspace["@pxs-gen/workspace\n(checkpoints · render · build)"] --> Pixel
+  CLI["@pxs-gen/cli (8 commands)"] --> Workspace
+  CLI --> Viewer["@pxs-gen/viewer\n(static Viewer)"]
+  Viewer --> Protocol
+  Viewer --> Render
+  MCP["@pxs-gen/mcp (7 tools)"] --> Workspace
 ```
 
 ### Core Package Exports (`pxs-gen`)
 
-| Subpath | Key Exports | Purpose |
+| Subpath | Key exports | Purpose |
 | :--- | :--- | :--- |
-| `pxs-gen/protocol` | `validateV2Bundle`, `resolveV2Bundle`, `V2Bundle`, `HUMANOID_64_BASE`, `ACTION_LIBRARY` | `pxs-gen/2.0` schema types, constants, validation and pose resolution |
+| `pxs-gen/protocol` | `validateV2Bundle`, `validateActionExtension`, `resolveV2Bundle`, `V2Bundle`, `HUMANOID_64_BASE`, `ACTION_LIBRARY`, protocol constants | `pxs-gen/2.0` types, constants, validation and pose resolution |
 | `pxs-gen/pixel` | `compileV2Bundle`, `compileV2Character`, `diagnoseV2Character` | Deterministic 64×64 frame compiler and structural diagnostics |
-| `pxs-gen/runtime` | `createV2Playback` | Deterministic action playback loop and samples |
-| `pxs-gen/render-canvas2d` | `CharacterController`, `drawFrame`, `drawFrameComposite`, `definePxsCharacter` | Canvas 2D renderer, controller, and `<pxs-character>` custom element |
+| `pxs-gen/runtime` | `createV2Playback` | Deterministic action playback and samples |
+| `pxs-gen/render-canvas2d` | `drawFrame`, `drawFrameComposite`, `CharacterController`, `definePxsCharacter` | Zero-DOM Canvas 2D renderer, controller and `<pxs-character>` element |
 
 ### CLI Reference
 
-All workspace commands accept `--workspace <dir>` and optional `--expected-revision <n>`; commands marked `--dry-run` support it.
+The CLI exposes exactly 8 commands. After `npm install -g @pxs-gen/cli` (or `npx -y @pxs-gen/cli`), the canonical invocation examples are:
 
-| Command | Description |
-| :--- | :--- |
-| `init` | Create a workspace from the built-in `starter-humanoid` template (`--template starter-humanoid`, positional `<dir>`) |
-| `validate` | Validate the `pxs-gen/2.0` workspace bundle; exits 0 when clean, 3 on validation errors |
-| `simulate` | Run deterministic action playback (`--ticks <n>`, `--action <id>`, `--dt <ms>`, `--speed 0.25\|0.5\|1\|2`, `--facing e\|w`, `--hide-equipment`) |
-| `render` | Render a preview PNG (`--mode single\|inspect`, `--out <png>`, optional `--manifest <json>`, `--scale`, `--facing`, `--action`, `--frame`, `--part`, `--overlay ground,center,anchors`, `--hide-equipment`, `--dry-run`) |
-| `build` | Write canonical `character.json` and `character.build.json` (`--out <dir>`, `--dry-run`) |
-| `checkpoint` | Snapshot tracked workspace files (`--name <name>`, `--dry-run`) |
-| `undo` | Restore the latest or named checkpoint as a new revision (`--id <checkpoint-id>`, `--dry-run`) |
-| `preview` | Start the static loopback preview server (`--port <n>`, `--dist <dir>`; no positional workspace argument) |
+```bash
+pxs-gen init ./my-hero --template humanoid-64
+pxs-gen validate ./my-hero
+pxs-gen simulate --workspace ./my-hero --ticks 120 --action idle
+pxs-gen render ./my-hero --action idle --frame 0 --out ./preview.png
+pxs-gen build ./my-hero --out ./dist/my-hero
+pxs-gen checkpoint ./my-hero --message before-edit
+pxs-gen undo ./my-hero
+pxs-gen preview --port 4173
+```
+
+| Command | Usage | Behavior |
+| :--- | :--- | :--- |
+| `init` | `pxs-gen init <dir> [--template humanoid-64]` | Create a workspace from `humanoid-64` (bundle `starter-humanoid`) with initial `checkpoint-1` (`init`) at revision 1. |
+| `validate` | `pxs-gen validate <dir> [--strict]` | Validate the bundle; exit `0` clean, `3` on errors. `--strict` compiles and reports structural errors. |
+| `render` | `pxs-gen render <dir> --action <id> --frame <n> --out <file>` | Write one logical 64×64 frame PNG at the default scale 4 (256×256 pixels) and print Spatial Manifest 2.0. |
+| `build` | `pxs-gen build <dir> --out <dir>` | Write canonical `character.json` and `character.build.json` (`pxs-gen/build/2.0`). |
+| `checkpoint` | `pxs-gen checkpoint <dir> --message <text>` | Snapshot `character.json` under `checkpoint-<newRevision>` matching the bumped revision (after init: `checkpoint-2`/revision 2); existing checkpoints are never overwritten. |
+| `undo` | `pxs-gen undo <dir>` | Restore only the latest checkpoint as a new revision; the CLI has no checkpoint-id selector (use MCP `pxs_undo` or `CharacterWorkspace.undo(id)` for a named checkpoint). |
+| `simulate` | `pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]` or `pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25\|0.5\|1\|2] [--facing e\|w] [--hide-equipment] [--strict]` | Print deterministic playback samples and transition events. |
+| `preview` | `pxs-gen preview [--port <n>] [--dist <dir>]` | Serve the static Viewer on loopback (no positional workspace argument). |
 
 ### Package Ecosystem
 
-#### Published npm Packages (3)
+Three lockstep-versioned packages are published from this repository:
 
-| Package | Target Audience | Role |
+| Package | Audience | Role |
 | :--- | :--- | :--- |
-| `pxs-gen` | App & game developers | Zero-dependency ESM package exporting `protocol`, `pixel`, `runtime`, and `render-canvas2d` |
-| `@pxs-gen/cli` | Creators & CI workflows | Command-line workspace tools (`pxs-gen`), `starter-humanoid` template, and static previewer |
-| `@pxs-gen/mcp` | AI coding agents | Lightweight `stdio` MCP server (`pxs-gen-mcp`) exposing 7 character tools |
+| `pxs-gen` | App and game developers | Zero-dependency ESM core exporting `protocol`, `pixel`, `runtime` and `render-canvas2d`. |
+| `@pxs-gen/cli` | Creators, agents, CI | `pxs-gen` CLI (8 commands), `humanoid-64` template staging `starter-humanoid`, and static Viewer server + assets. |
+| `@pxs-gen/mcp` | AI coding agents | `pxs-gen-mcp` stdio server exposing 7 character tools. |
 
-#### Internal Workspace Modules (6, Private)
+Six private internal workspace modules compile into those distributions: `@pxs-gen/protocol`, `@pxs-gen/pixel`, `@pxs-gen/runtime`, `@pxs-gen/render-canvas2d` into `pxs-gen`; `@pxs-gen/workspace` and `@pxs-gen/viewer` into `@pxs-gen/cli`; `@pxs-gen/workspace` into `@pxs-gen/mcp`.
 
-These modules remain private inside the monorepo and are compiled directly into the published packages above:
-
-- **Core (`pxs-gen`)**: `@pxs-gen/protocol`, `@pxs-gen/pixel`, `@pxs-gen/runtime`, `@pxs-gen/render-canvas2d`
-- **CLI (`@pxs-gen/cli`)**: `@pxs-gen/workspace`, `@pxs-gen/viewer` (Viewer server + assets)
-- **MCP (`@pxs-gen/mcp`)**: `@pxs-gen/workspace`
-
-Further reading: [Releasing & npm OIDC Guide](./docs/releasing.md)
+Further reading: [Protocol v2 contract](./docs/protocol-v2.md) · [Releasing & npm OIDC guide](./docs/releasing.md) · [Agent Skill](./skills/pxs-character-gen/SKILL.md)
 
 ---
 
@@ -254,6 +312,8 @@ npm test
 npm run test:examples
 npm run verify:package
 npm run verify:release-packages
+node scripts/render-v2-showcase.ts --all --out docs/assets
+node scripts/verify-v2-docs.ts
 ```
 
 ## License

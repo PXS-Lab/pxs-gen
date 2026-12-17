@@ -44,7 +44,7 @@ const FORBIDDEN_EQUIPMENT: Readonly<Record<Archetype, readonly string[]>> = {
 interface ManifestEntry {
   path: string;
   sha256: string;
-  source: string;
+  sourceKind: string;
   author: string;
   license: string;
 }
@@ -192,7 +192,8 @@ for (const id of ARCHETYPES) {
     assert.match(manifest.attestation, /authored for the pxs-gen repository/);
     assert.deepEqual(manifest.files.map((entry) => entry.path), ['character.json']);
     for (const entry of manifest.files) {
-      assert.equal(entry.source, 'original', `${id} source`);
+      assert.equal(entry.sourceKind, 'original', `${id} sourceKind`);
+      assert.equal(Object.hasOwn(entry, 'source'), false, `${id} entry omits legacy source key`);
       assert.equal(entry.license, 'MIT', `${id} entry license`);
       assert.ok(typeof entry.author === 'string' && entry.author.length > 0, `${id} author`);
       assert.equal(entry.sha256, createHash('sha256').update(loaded.raw).digest('hex'), `${id} bundle sha256`);

@@ -18,7 +18,7 @@ test('checkpoint records every tracked file and undo restores it at a higher rev
   const workspace = await CharacterWorkspace.open(root);
   const before = await trackedBytes(root);
   const checkpoint = await workspace.checkpoint('before-edit');
-  assert.equal(checkpoint.id, 'checkpoint-1');
+  assert.equal(checkpoint.id, 'checkpoint-2');
   assert.deepEqual(checkpoint.files, ['character.json']);
   assert.equal(workspace.revision, 2);
 
@@ -289,7 +289,7 @@ test('create, checkpoint and undo keep one fixed character.json file set', async
   await workspace.patchPartRegion('helmet', { row: 0, col: 0, rows: ['!'], boundsMode: 'strict' });
   const before = await trackedBytes(root);
   const mid = await workspace.checkpoint('before-edit');
-  assert.equal(mid.id, 'checkpoint-2');
+  assert.equal(mid.id, 'checkpoint-3');
   assert.deepEqual(mid.files, ['character.json']);
   await workspace.upsertPart(part('chest', 'chest', ['1']));
   assert.deepEqual((await readdir(root)).filter((name) => name !== '.pxs-gen').sort(), ['character.json']);

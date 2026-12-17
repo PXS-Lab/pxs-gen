@@ -105,6 +105,49 @@ test('patch rejects unknown parts, variants and legacy options without mutation'
   assert.deepEqual(workspace.readBundle(), before);
 });
 
+test('upserting a VFX part maps the generic VFX id to the part and keeps the delta valid', async (t) => {
+  const bundle = fixtureBundle();
+  bundle.palette.ramps = { ...bundle.palette.ramps, effect: ['#ffaa00'] };
+  bundle.palette.vfxRamps = { vfx_slash_after: 'effect' };
+  const { root } = await makeWorkspace(t, bundle);
+  const workspace = await CharacterWorkspace.open(root);
+  await workspace.upsertPart({
+    id: 'slash-arc',
+    slot: 'vfx',
+    vfxId: 'vfx_slash_after',
+    raster: { default: { grid: ['1'], anchor: [0, 0] } },
+  });
+  const next = workspace.readBundle();
+  assert.equal(next.vfx?.vfx_slash_after, 'slash-arc');
+  assert.equal(next.vfxParts?.['slash-arc']?.id, 'slash-arc');
+  assert.equal(workspace.validate().ok, true);
+});
+
+test('rebinding a VFX part to another generic VFX id drops the stale mapping', async (t) => {
+  const bundle = fixtureBundle();
+  bundle.palette.ramps = { ...bundle.palette.ramps, effect: ['#ffaa00'] };
+  bundle.palette.vfxRamps = { vfx_slash_after: 'effect', vfx_slash_arc: 'effect' };
+  const { root } = await makeWorkspace(t, bundle);
+  const workspace = await CharacterWorkspace.open(root);
+  await workspace.upsertPart({
+    id: 'slash-arc',
+    slot: 'vfx',
+    vfxId: 'vfx_slash_after',
+    raster: { default: { grid: ['1'], anchor: [0, 0] } },
+  });
+  await workspace.upsertPart({
+    id: 'slash-arc',
+    slot: 'vfx',
+    vfxId: 'vfx_slash_arc',
+    raster: { default: { grid: ['1'], anchor: [0, 0] } },
+  });
+  const next = workspace.readBundle();
+  assert.deepEqual(next.vfx, { vfx_slash_arc: 'slash-arc' });
+  assert.equal(Object.hasOwn(next.vfx ?? {}, 'vfx_slash_after'), false);
+  assert.equal(next.vfxParts?.['slash-arc']?.vfxId, 'vfx_slash_arc');
+  assert.equal(workspace.validate().ok, true);
+});
+
 test('upserting an equipment part without a slot ramp fails validation and leaves files untouched', async (t) => {
   const bundle = fixtureBundle();
   delete (bundle.palette.slotRamps as Record<string, string>).chest;

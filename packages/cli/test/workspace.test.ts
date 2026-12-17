@@ -3,7 +3,7 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { canonicalStringify } from '@pxs-gen/protocol';
 import type { V2Bundle } from '@pxs-gen/protocol';
 import { CharacterWorkspace, readBuild } from '@pxs-gen/workspace';
-import type { BuildOutputs, DryRunResult, MutationResult, SpatialManifest, WorkspaceValidation } from '@pxs-gen/workspace';
+import type { WorkspaceValidation } from '@pxs-gen/workspace';
 
 import { fixtureBundle, part, workspaceFiles } from '../../workspace/test/fixtures.ts';
 
@@ -22,11 +22,41 @@ const REMOVED_COMMANDS = [
   'export-aseprite', 'import-aseprite', 'audit-craft', 'compose-motion', 'set-tree', 'render-preview',
 ];
 
+interface CheckpointPayload {
+  id: string;
+  name: string | null;
+  revision: number;
+  files: string[];
+}
+
+interface MutationPayload {
+  dryRun: boolean;
+  revision: number;
+  result: { restored: { id: string } };
+}
+
 async function makeWorkspace(t: TestContext, bundle: V2Bundle = fixtureBundle()): Promise<string> {
   const root = mkdtempSync(join(tmpdir(), 'pxs-gen-cli-workspace-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   await CharacterWorkspace.create(root, workspaceFiles(bundle));
   return root;
+}
+
+function overflowBundle(): V2Bundle {
+  const bundle = fixtureBundle();
+  return {
+    ...bundle,
+    palette: {
+      ...bundle.palette,
+      ramps: { ...bundle.palette.ramps, blade: ['#aabbcc'] },
+      slotRamps: { ...bundle.palette.slotRamps, weapon: 'blade' },
+    },
+    parts: {
+      ...bundle.parts,
+      weapon: part('blade', 'weapon', Array.from({ length: 64 }, () => '1'.repeat(64)), [0, 0]),
+    },
+    equipment: { ...bundle.equipment, weapon: 'blade' },
+  };
 }
 
 function runCli(args: string[]): SpawnSyncReturns<string> {
@@ -44,27 +74,13 @@ function parseError(stderr: string): { code: string; message: string; details: u
 function assertSuccess(child: SpawnSyncReturns<string>): unknown {
   assert.equal(child.status, 0, child.stderr || child.stdout);
   assert.equal(child.stderr, '');
-  const result = JSON.parse(child.stdout) as unknown;
+  const result: unknown = JSON.parse(child.stdout);
   assert.equal(child.stdout, `${canonicalStringify(result)}\n`);
   return result;
 }
 
 function writeJson(path: string, value: unknown): void {
   writeFileSync(path, JSON.stringify(value));
-}
-
-function snapshot(root: string): Record<string, string> {
-  const files: Record<string, string> = {};
-  for (const path of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
-    const absolute = join(root, path);
-    if (!statSync(absolute).isFile()) continue;
-    files[path] = readFileSync(absolute).toString('base64');
-  }
-  return files;
-}
-
-function workspaceArgs(root: string, command: string, flags: string[] = []): string[] {
-  return [command, '--workspace', root, ...flags];
 }
 
 test('only the eight v2 commands are retained and removed commands return USAGE', () => {
@@ -80,108 +96,92 @@ test('only the eight v2 commands are retained and removed commands return USAGE'
   assert.equal(parseError(removedHelp.stderr).code, 'USAGE');
 });
 
-test('validate reports v2 validation results and rejects removed options', async (t) => {
+test('validate reports v2 shape diagnostics and strict compilation diagnostics', async (t) => {
   const root = await makeWorkspace(t);
-  const clean = assertSuccess(runCli(workspaceArgs(root, 'validate'))) as WorkspaceValidation;
+  const clean = assertSuccess(runCli(['validate', root])) as WorkspaceValidation;
   assert.deepEqual(clean, { ok: true, issues: [] });
+  const strictClean = assertSuccess(runCli(['validate', root, '--strict'])) as WorkspaceValidation;
+  assert.deepEqual(strictClean, { ok: true, issues: [] });
 
   writeJson(join(root, 'character.json'), { ...fixtureBundle(), clips: {} });
-  const invalid = runCli(workspaceArgs(root, 'validate'));
+  const invalid = runCli(['validate', root]);
   assert.equal(invalid.status, 3, invalid.stderr);
   assert.equal(invalid.stderr, '');
-  assert.equal(invalid.stdout, `${canonicalStringify(JSON.parse(invalid.stdout))}\n`);
   const validation = JSON.parse(invalid.stdout) as WorkspaceValidation;
   assert.equal(validation.ok, false);
   assert.ok(validation.issues.some((issue) => issue.code === 'V2_FIELD_FORBIDDEN' && issue.path === '/clips'));
 
-  for (const flag of ['--strict', '--craft']) {
-    const removed = runCli(workspaceArgs(root, 'validate', [flag]));
-    assert.equal(removed.status, 1, `${flag}: ${removed.stderr}`);
+  const overflowRoot = await makeWorkspace(t, overflowBundle());
+  const shapeOnly = assertSuccess(runCli(['validate', overflowRoot])) as WorkspaceValidation;
+  assert.deepEqual(shapeOnly, { ok: true, issues: [] });
+  const strictOverflow = runCli(['validate', overflowRoot, '--strict']);
+  assert.equal(strictOverflow.status, 3, strictOverflow.stderr);
+  assert.equal(strictOverflow.stderr, '');
+  const strictValidation = JSON.parse(strictOverflow.stdout) as WorkspaceValidation;
+  assert.equal(strictValidation.ok, false);
+  assert.ok(strictValidation.issues.some((issue) => issue.code === 'EDGE_OVERFLOW' && issue.severity === 'error'));
+
+  for (const flags of [['--craft'], ['--workspace', root], ['--json'], ['--strict', '--strict']]) {
+    const removed = runCli(['validate', root, ...flags]);
+    assert.equal(removed.status, 1, `${flags.join(' ')}: ${removed.stderr}`);
     assert.equal(removed.stdout, '');
-    assert.equal(parseError(removed.stderr).code, 'USAGE', flag);
+    assert.equal(parseError(removed.stderr).code, 'USAGE', flags.join(' '));
   }
 });
 
-test('render writes deterministic single and inspect PNG manifests through renderPreview', async (t) => {
+test('render writes a deterministic action frame PNG and Spatial Manifest 2.0', async (t) => {
   const root = await makeWorkspace(t);
   const workspace = await CharacterWorkspace.open(root);
-  const png = join(root, 'preview.png');
-  const manifestFile = join(root, 'manifest.json');
-  const options = { mode: 'single' as const, scale: 2, facing: 'w' as const, overlays: { ground: true, center: true, anchors: true } };
-  const expected = workspace.renderPreview(options);
-  const preview = assertSuccess(runCli(workspaceArgs(root, 'render', [
-    '--mode', 'single', '--out', png, '--manifest', manifestFile,
-    '--scale', '2', '--facing', 'w', '--overlay', 'ground,center,anchors',
-  ]))) as SpatialManifest;
-  assert.deepEqual(preview, expected.manifest);
-  assert.equal(preview.schema, 'pxs-gen/spatial-manifest/2.0');
-  assert.equal(preview.mode, 'single');
-  assert.equal(preview.facing, 'w');
-  assert.equal(preview.mirrored, true);
-  assert.equal(preview.width, 128);
-  assert.equal(preview.height, 128);
-  assert.equal(readFileSync(manifestFile, 'utf8'), canonicalStringify(preview));
-  assert.deepEqual(readFileSync(png), Buffer.from(expected.png));
+  const expected = workspace.renderPreview({ mode: 'single', actionId: 'idle', frameIndex: 0 });
+  const out = join(root, 'previews', 'idle-0.png');
+  const manifest = assertSuccess(runCli([
+    'render', root, '--action', 'idle', '--frame', '0', '--out', out,
+  ])) as { schema: string; actionId: string; frameIndex: number };
+  assert.deepEqual(manifest, expected.manifest);
+  assert.equal(manifest.schema, 'pxs-gen/spatial-manifest/2.0');
+  assert.equal(manifest.actionId, 'idle');
+  assert.equal(manifest.frameIndex, 0);
+  assert.deepEqual(readFileSync(out), Buffer.from(expected.png));
 
-  const inspectPng = join(root, 'inspect.png');
-  const inspectExpected = workspace.renderPreview({ mode: 'inspect' });
-  const inspected = assertSuccess(runCli(workspaceArgs(root, 'render', [
-    '--mode', 'inspect', '--out', inspectPng,
-  ]))) as SpatialManifest;
-  assert.deepEqual(inspected, inspectExpected.manifest);
-  assert.equal(inspected.mode, 'inspect');
-  assert.equal(inspected.schema, 'pxs-gen/spatial-manifest/2.0');
-  assert.deepEqual(readFileSync(inspectPng), Buffer.from(inspectExpected.png));
-
-  const partPng = join(root, 'helmet.png');
-  const partExpected = workspace.renderPreview({ mode: 'single', partId: 'helmet' });
-  const partManifest = assertSuccess(runCli(workspaceArgs(root, 'render', [
-    '--mode', 'single', '--part', 'helmet', '--out', partPng,
-  ]))) as SpatialManifest;
-  assert.deepEqual(partManifest, partExpected.manifest);
-  assert.ok(partManifest.partAnchorPx.helmet);
-});
-
-test('render dry-run plans outputs without writing and rejects legacy modes or facings', async (t) => {
-  const root = await makeWorkspace(t);
-  const before = snapshot(root);
-  const png = join(root, 'dry.png');
-  const manifestFile = join(root, 'dry.json');
-  const planned = assertSuccess(runCli(workspaceArgs(root, 'render', [
-    '--mode', 'single', '--out', png, '--manifest', manifestFile, '--dry-run',
-  ]))) as DryRunResult<SpatialManifest>;
-  assert.equal(planned.dryRun, true);
-  assert.equal(planned.revision, 1);
-  assert.deepEqual(planned.planned.map((change) => change.path), [manifestFile, png]);
-  assert.equal(planned.result.schema, 'pxs-gen/spatial-manifest/2.0');
-  assert.equal(existsSync(png), false);
-  assert.equal(existsSync(manifestFile), false);
-  assert.deepEqual(snapshot(root), before);
+  const secondOut = join(root, 'previews', 'idle-0-again.png');
+  const second = assertSuccess(runCli([
+    'render', root, '--action', 'idle', '--frame', '0', '--out', secondOut,
+  ]));
+  assert.deepEqual(second, manifest);
+  assert.deepEqual(readFileSync(secondOut), readFileSync(out));
 
   for (const flags of [
-    ['--mode', 'part_aligned', '--out', join(root, 'legacy.png')],
-    ['--mode', 'single', '--facing', 'n', '--out', join(root, 'north.png')],
-    ['--mode', 'single', '--overlay', 'sockets', '--out', join(root, 'sockets.png')],
+    ['--mode', 'single'], ['--part', 'helmet'], ['--scale', '2'], ['--facing', 'w'],
+    ['--manifest', join(root, 'm.json')], ['--dry-run'], ['--workspace', root],
   ]) {
-    const child = runCli(workspaceArgs(root, 'render', flags));
-    assert.equal(child.status, 2, `${flags.join(' ')}: ${child.stderr}`);
+    const child = runCli(['render', root, '--action', 'idle', '--frame', '0', '--out', join(root, 'x.png'), ...flags]);
+    assert.equal(child.status, 1, `${flags.join(' ')}: ${child.stderr}`);
     assert.equal(child.stdout, '');
-    assert.equal(parseError(child.stderr).code, 'INPUT_INVALID', flags.join(' '));
+    assert.equal(parseError(child.stderr).code, 'USAGE', flags.join(' '));
   }
 
-  const badScale = runCli(workspaceArgs(root, 'render', [
-    '--mode', 'single', '--out', join(root, 'bad.png'), '--scale', '3.5',
-  ]));
-  assert.equal(badScale.status, 4, badScale.stderr);
-  assert.equal(badScale.stdout, '');
-  assert.equal(parseError(badScale.stderr).code, 'PREVIEW_INVALID');
+  for (const frame of ['-1', '1.5']) {
+    const invalidFrame = runCli(['render', root, '--action', 'idle', '--frame', frame, '--out', join(root, 'bad.png')]);
+    assert.equal(invalidFrame.status, 2, `${frame}: ${invalidFrame.stderr}`);
+    assert.equal(invalidFrame.stdout, '');
+    assert.equal(parseError(invalidFrame.stderr).code, 'INPUT_INVALID', frame);
+  }
+
+  const unknownAction = runCli(['render', root, '--action', 'missing', '--frame', '0', '--out', join(root, 'missing.png')]);
+  assert.equal(unknownAction.status, 4, unknownAction.stderr);
+  assert.equal(unknownAction.stdout, '');
+  assert.equal(parseError(unknownAction.stderr).code, 'PREVIEW_INVALID');
+
+  const missingAction = runCli(['render', root, '--frame', '0', '--out', join(root, 'missing-flag.png')]);
+  assert.equal(missingAction.status, 1, missingAction.stderr);
+  assert.equal(parseError(missingAction.stderr).code, 'USAGE');
 });
 
 test('build writes deterministic canonical source and v2 build artifacts', async (t) => {
   const root = await makeWorkspace(t);
   const workspace = await CharacterWorkspace.open(root);
   const out = join(root, 'build');
-  const built = assertSuccess(runCli(workspaceArgs(root, 'build', ['--out', out]))) as BuildOutputs;
+  const built = assertSuccess(runCli(['build', root, '--out', out])) as { source: string; build: string };
   assert.deepEqual(built, {
     source: join(out, 'character.json'),
     build: join(out, 'character.build.json'),
@@ -194,75 +194,118 @@ test('build writes deterministic canonical source and v2 build artifacts', async
   assert.equal(artifact.groundY, 50);
 
   const secondOut = join(root, 'build-again');
-  const second = assertSuccess(runCli(workspaceArgs(root, 'build', ['--out', secondOut]))) as BuildOutputs;
+  const second = assertSuccess(runCli(['build', root, '--out', secondOut])) as { source: string; build: string };
   assert.equal(readFileSync(built.source, 'utf8'), readFileSync(second.source, 'utf8'));
   assert.equal(readFileSync(built.build, 'utf8'), readFileSync(second.build, 'utf8'));
 
-  const dryOut = join(root, 'dry-build');
-  const before = snapshot(root);
-  const dry = assertSuccess(runCli(workspaceArgs(root, 'build', ['--out', dryOut, '--dry-run']))) as DryRunResult<BuildOutputs>;
-  assert.equal(dry.dryRun, true);
-  assert.equal(dry.revision, 1);
-  assert.deepEqual(dry.planned.map((change) => change.path), [
-    join(dryOut, 'character.build.json'),
-    join(dryOut, 'character.json'),
-  ]);
-  assert.deepEqual(dry.result, {
-    source: join(dryOut, 'character.json'),
-    build: join(dryOut, 'character.build.json'),
-  });
-  assert.equal(existsSync(dryOut), false);
-  assert.deepEqual(snapshot(root), before);
+  const missingOut = runCli(['build', root]);
+  assert.equal(missingOut.status, 1, missingOut.stderr);
+  assert.equal(parseError(missingOut.stderr).code, 'USAGE');
+
+  for (const flags of [['--workspace', root], ['--dry-run']]) {
+    const removed = runCli(['build', root, '--out', join(root, 'removed'), ...flags]);
+    assert.equal(removed.status, 1, `${flags.join(' ')}: ${removed.stderr}`);
+    assert.equal(removed.stdout, '');
+    assert.equal(parseError(removed.stderr).code, 'USAGE');
+  }
 });
 
 test('checkpoint and undo restore character.json snapshots at a new revision', async (t) => {
   const root = await makeWorkspace(t);
   const original = readFileSync(join(root, 'character.json'), 'utf8');
-  const checkpoint = assertSuccess(runCli(workspaceArgs(root, 'checkpoint', ['--name', 'before-edit']))) as {
-    id: string; name: string | null; revision: number; files: string[];
-  };
-  assert.deepEqual(checkpoint, { id: 'checkpoint-1', name: 'before-edit', revision: 1, files: ['character.json'] });
+  const checkpoint = assertSuccess(runCli([
+    'checkpoint', root, '--message', 'before-edit',
+  ])) as CheckpointPayload;
+  assert.deepEqual(checkpoint, { id: 'checkpoint-2', name: 'before-edit', revision: 2, files: ['character.json'] });
   const workspace = await CharacterWorkspace.open(root);
   assert.equal(workspace.revision, 2);
-
-  const dry = assertSuccess(runCli(workspaceArgs(root, 'checkpoint', ['--name', 'dry', '--dry-run']))) as {
-    id: string; name: string | null; revision: number; files: string[];
-  };
-  assert.deepEqual(dry, { id: 'checkpoint-2', name: 'dry', revision: 2, files: ['character.json'] });
-  assert.equal((await CharacterWorkspace.open(root)).revision, 2);
 
   await workspace.upsertPart(part('chest', 'chest', ['1']));
   assert.equal((await CharacterWorkspace.open(root)).revision, 3);
   assert.ok((await CharacterWorkspace.open(root)).readBundle().parts.chest);
 
-  const stale = runCli(workspaceArgs(root, 'checkpoint', ['--expected-revision', '1']));
-  assert.equal(stale.status, 4, stale.stderr);
-  assert.equal(stale.stdout, '');
-  assert.equal(parseError(stale.stderr).code, 'STALE_REVISION');
-
-  const dryUndo = assertSuccess(runCli(workspaceArgs(root, 'undo', ['--dry-run']))) as DryRunResult<{ restored: { id: string } }>;
-  assert.equal(dryUndo.dryRun, true);
-  assert.equal(dryUndo.revision, 3);
-  assert.ok(dryUndo.result.restored.id);
-
-  const undone = assertSuccess(runCli(workspaceArgs(root, 'undo', ['--id', 'checkpoint-1']))) as MutationResult<{ restored: { id: string } }>;
+  const undone = assertSuccess(runCli(['undo', root])) as MutationPayload;
   assert.equal(undone.dryRun, false);
   assert.equal(undone.revision, 4);
-  assert.equal(undone.result.restored.id, 'checkpoint-1');
+  assert.equal(undone.result.restored.id, 'checkpoint-2');
   assert.equal(readFileSync(join(root, 'character.json'), 'utf8'), original);
   assert.equal((await CharacterWorkspace.open(root)).readBundle().parts.chest, undefined);
+
+  const missingMessage = runCli(['checkpoint', root]);
+  assert.equal(missingMessage.status, 1, missingMessage.stderr);
+  assert.equal(parseError(missingMessage.stderr).code, 'USAGE');
+
+  for (const flags of [['--name', 'x'], ['--dry-run'], ['--expected-revision', '1']]) {
+    const removed = runCli(['checkpoint', root, '--message', 'x', ...flags]);
+    assert.equal(removed.status, 1, `${flags.join(' ')}: ${removed.stderr}`);
+    assert.equal(removed.stdout, '');
+    assert.equal(parseError(removed.stderr).code, 'USAGE');
+  }
+
+  const removedUndoFlag = runCli(['undo', root, '--id', 'checkpoint-1']);
+  assert.equal(removedUndoFlag.status, 1, removedUndoFlag.stderr);
+  assert.equal(removedUndoFlag.stdout, '');
+  assert.equal(parseError(removedUndoFlag.stderr).code, 'USAGE');
+
+  const rawRoot = mkdtempSync(join(tmpdir(), 'pxs-gen-cli-no-checkpoint-'));
+  t.after(() => rmSync(rawRoot, { recursive: true, force: true }));
+  writeJson(join(rawRoot, 'character.json'), fixtureBundle());
+  const noCheckpoint = runCli(['undo', rawRoot]);
+  assert.equal(noCheckpoint.status, 4, noCheckpoint.stderr);
+  assert.equal(noCheckpoint.stdout, '');
+  assert.equal(parseError(noCheckpoint.stderr).code, 'CHECKPOINT_MISSING');
+});
+
+test('simulate accepts bundle file, seed and strict gates while keeping the workspace form compatible', async (t) => {
+  const root = await makeWorkspace(t);
+  const bundlePath = join(root, 'bundle.json');
+  writeJson(bundlePath, fixtureBundle());
+  const fromBundle = assertSuccess(runCli([
+    'simulate', '--bundle', bundlePath, '--ticks', '4', '--seed', '42', '--strict',
+  ])) as { ticks: number; samples: unknown[] };
+  const fromWorkspace = assertSuccess(runCli([
+    'simulate', '--workspace', root, '--ticks', '4',
+  ])) as { ticks: number; samples: unknown[] };
+  assert.equal(fromBundle.ticks, 4);
+  assert.equal(fromBundle.samples.length, 4);
+  assert.deepEqual(fromBundle, fromWorkspace);
+
+  for (const args of [
+    ['--ticks', '4'],
+    ['--bundle', bundlePath, '--workspace', root, '--ticks', '4'],
+    ['--workspace', root, '--ticks', '4', '--tree', 'tree.json'],
+    ['--workspace', root, '--ticks', '4', '--sensors', 'sensors.json'],
+    ['--workspace', root, '--ticks', '4', '--fixed-dt', '16'],
+  ]) {
+    const child = runCli(['simulate', ...args]);
+    assert.equal(child.status, 1, `${args.join(' ')}: ${child.stderr}`);
+    assert.equal(child.stdout, '');
+    assert.equal(parseError(child.stderr).code, 'USAGE', args.join(' '));
+  }
+
+  const overflowPath = join(root, 'overflow.json');
+  writeJson(overflowPath, overflowBundle());
+  const strictFailure = runCli(['simulate', '--bundle', overflowPath, '--ticks', '1', '--strict']);
+  assert.equal(strictFailure.status, 3, strictFailure.stderr);
+  assert.equal(strictFailure.stdout, '');
+  assert.equal(parseError(strictFailure.stderr).code, 'VALIDATION_FAILED');
+
+  const missingBundle = runCli(['simulate', '--bundle', join(root, 'missing.json'), '--ticks', '1']);
+  assert.equal(missingBundle.status, 2, missingBundle.stderr);
+  assert.equal(missingBundle.stdout, '');
+  assert.equal(parseError(missingBundle.stderr).code, 'INPUT_INVALID');
 });
 
 test('workspace errors and malformed inputs use the v2 JSON exits', async (t) => {
   const root = await makeWorkspace(t);
-  const missing = runCli(workspaceArgs(join(root, 'missing'), 'validate'));
+  const missing = runCli(['validate', join(root, 'missing')]);
   assert.equal(missing.status, 2, missing.stderr);
   assert.equal(parseError(missing.stderr).code, 'WORKSPACE_INVALID');
 
   const malformedRoot = mkdtempSync(join(tmpdir(), 'pxs-gen-cli-bad-'));
   t.after(() => rmSync(malformedRoot, { recursive: true, force: true }));
   writeFileSync(join(malformedRoot, 'character.json'), '{');
-  const malformed = runCli(workspaceArgs(malformedRoot, 'validate'));
+  const malformed = runCli(['validate', malformedRoot]);
   assert.equal(malformed.status, 2, malformed.stderr);
   assert.equal(parseError(malformed.stderr).code, 'WORKSPACE_INVALID');
 
@@ -270,22 +313,13 @@ test('workspace errors and malformed inputs use the v2 JSON exits', async (t) =>
   assert.equal(noCommand.status, 1, noCommand.stderr);
   assert.equal(parseError(noCommand.stderr).code, 'USAGE');
 
-  const unknownFlag = runCli(workspaceArgs(root, 'render', ['--mode', 'single', '--out', join(root, 'x.png'), '--strict']));
+  const extraPositional = runCli(['validate', root, join(root, 'extra')]);
+  assert.equal(extraPositional.status, 1, extraPositional.stderr);
+  assert.equal(parseError(extraPositional.stderr).code, 'USAGE');
+
+  const unknownFlag = runCli(['render', root, '--action', 'idle', '--frame', '0', '--out', join(root, 'x.png'), '--strict']);
   assert.equal(unknownFlag.status, 1, unknownFlag.stderr);
   assert.equal(parseError(unknownFlag.stderr).code, 'USAGE');
-
-  const missingOut = runCli(workspaceArgs(root, 'build'));
-  assert.equal(missingOut.status, 1, missingOut.stderr);
-  assert.equal(parseError(missingOut.stderr).code, 'USAGE');
-
-  const badNumber = runCli(workspaceArgs(root, 'checkpoint', ['--expected-revision', 'nope']));
-  assert.equal(badNumber.status, 2, badNumber.stderr);
-  assert.equal(parseError(badNumber.stderr).code, 'INPUT_INVALID');
-
-  const noCheckpoint = runCli(workspaceArgs(root, 'undo', ['--id', 'checkpoint-999']));
-  assert.equal(noCheckpoint.status, 4, noCheckpoint.stderr);
-  assert.equal(noCheckpoint.stdout, '');
-  assert.equal(parseError(noCheckpoint.stderr).code, 'CHECKPOINT_MISSING');
 });
 
 test('CLI sources import no legacy bakery, craft, behavior-tree or feature paths', () => {
@@ -296,4 +330,3 @@ test('CLI sources import no legacy bakery, craft, behavior-tree or feature paths
     assert.equal(forbidden.test(source), false, `${name} retains legacy CLI surface`);
   }
 });
-
