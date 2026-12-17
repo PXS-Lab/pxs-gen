@@ -59,6 +59,26 @@ const RETAINED_SURFACES = [
 const REMOVED_IDENTIFIER_PATTERN =
   /@pxs-gen\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|\b(?:voxel|voxel-fixture|bakery|craft|matter|pixi|pixi\.js)\b|pro-vanguard|aesthetic-poc|render-showcase|verify-skill-showcase|vox-3d|pxs\.pbr|pxs\.rig3d|pxs\.matter|multi-tier|\b(?:from\s+|import\()\s*['"](?:three|pixi\.js)(?:\/|['"])/i;
 
+const DOC_SURFACES = [
+  'README.md',
+  'README.zh-CN.md',
+  'skills/pxs-character-gen/SKILL.md',
+  '.agents/specs/README.md',
+  '.agents/specs/architecture/skill-and-starter-pack.md',
+  '.agents/specs/architecture/behavior-tree-and-simulator.md',
+  '.agents/specs/architecture/character-bank.md',
+  '.agents/specs/architecture/character-protocol.md',
+  '.agents/specs/architecture/viewer.md',
+  '.agents/specs/architecture/character-workspace-and-tools.md',
+  '.agents/specs/architecture/procedural-aesthetic-studio.md',
+  '.agents/specs/architecture/optional-extension-packages.md',
+] as const;
+
+const REMOVED_DOC_PATTERN =
+  /pro-vanguard|docs\/protocol-v1\.md|examples\/characters\/|ember-knight|moss-ranger|astral-mage|lantern-warden|fixtures\/(?:templates|character-bank|behavior-tree)|packages\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|@pxs-gen\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|showcase-(?:tiers|ember|moss|astral|lantern|concept)|\b(?:upsert-part|patch-part-region|patch-part-anchor|patch-clip|import-png|set-tree|compose-motion|bake-character|audit-craft|render-preview|export-aseprite|import-aseprite)\b|\bpxs_(?:workspace_open|upsert_part|patch_part_region|patch_part_anchor|patch_clip|import_png|set_tree|compose_motion|bake_character|audit_craft|simulate|render_preview|export_aseprite|import_aseprite)\b|pxs-gen\/1\.0|\b18 (?:MCP )?tools\b|\b(?:behavior tree|BehaviorTree|BakedCharacterBank|validateBundle|freeze-report)\b/i;
+
+const SHIPPED_CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview'] as const;
+
 function walkFiles(path: string): string[] {
   if (!existsSync(path)) return [];
   if (statSync(path).isFile()) return [path];
@@ -299,4 +319,36 @@ test('retained packages/*/src TypeScript LOC stays within the convergence ceilin
   const total = files.reduce((sum, file) => sum + lineCount(file), 0);
   assert.ok(total > 0, 'retained source LOC measurement is non-vacuous');
   assert.ok(total <= LOC_CEILING, `packages/*/src LOC ${total} exceeds ${LOC_CEILING}`);
+});
+
+test('README, Skill and affected specs reference only retained templates, commands and links', () => {
+  const files = DOC_SURFACES.map((rel) => ({ rel, text: readFileSync(join(REPO_ROOT, rel), 'utf8') }));
+  assert.ok(files.length > 0, 'documentation surfaces were scanned');
+  assert.ok(files.every(({ text }) => text.length > 0), 'documentation surfaces are non-empty');
+  for (const sample of [
+    'pro-vanguard-128',
+    'docs/protocol-v1.md',
+    'examples/characters/ember-knight-48',
+    'fixtures/character-bank.ts',
+    'bake-character',
+    'pxs_bake_character',
+    'pxs-gen/1.0',
+  ]) {
+    assert.ok(REMOVED_DOC_PATTERN.test(sample), `removed-doc matcher catches ${sample}`);
+  }
+  for (const { rel, text } of files) {
+    const match = REMOVED_DOC_PATTERN.exec(text);
+    assert.equal(match, null, `${rel} retains removed template/fixture/protocol guidance "${match?.[0] ?? ''}"`);
+  }
+  for (const rel of ['README.md', 'README.zh-CN.md', 'skills/pxs-character-gen/SKILL.md'] as const) {
+    const text = files.find((entry) => entry.rel === rel)?.text ?? '';
+    assert.match(text, /starter-humanoid/, `${rel} documents the sole built-in template`);
+    for (const command of SHIPPED_CLI_COMMANDS) {
+      assert.match(
+        text,
+        new RegExp('(?:^|[\\s`|])' + command + '(?:[\\s`|]|$)', 'm'),
+        `${rel} documents shipped command ${command}`,
+      );
+    }
+  }
 });
