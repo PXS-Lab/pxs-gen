@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  globSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +31,28 @@ import {
 import { resolveNextVersion } from '../scripts/release-version.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+function isolatedReleaseRepo(t: TestContext): string {
+  const root = mkdtempSync(join(tmpdir(), 'pxs-gen-release-repo-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  for (const script of ['verify-release-packages.ts', 'build-release-packages.ts', 'release-packages.ts']) {
+    copyFileSync(join(REPO_ROOT, 'scripts', script), join(root, 'scripts', script));
+  }
+  copyFileSync(join(REPO_ROOT, 'package.json'), join(root, 'package.json'));
+  copyFileSync(join(REPO_ROOT, 'tsconfig.base.json'), join(root, 'tsconfig.base.json'));
+  symlinkSync(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+  cpSync(join(REPO_ROOT, 'dist'), join(root, 'dist'), { recursive: true });
+  cpSync(join(REPO_ROOT, 'dist-packages'), join(root, 'dist-packages'), { recursive: true });
+  mkdirSync(join(root, 'packages', 'viewer'), { recursive: true });
+  cpSync(join(REPO_ROOT, 'packages/viewer/assets'), join(root, 'packages/viewer/assets'), { recursive: true });
+  cpSync(join(REPO_ROOT, 'packages/viewer/dist'), join(root, 'packages/viewer/dist'), { recursive: true });
+  return root;
+}
+
+function readText(path: string): string {
+  return readFileSync(path, 'utf8');
+}
 
 test('public and internal package lists cover every package directory cleanly without overlap', () => {
   assert.equal(PUBLIC_PACKAGES[0]?.name, 'pxs-gen');
@@ -310,7 +344,9 @@ test('release workflows, verification scripts and release metadata match the thr
   }
 });
 
-test('test discovery recursively includes all eight nested v2 suites', () => {
+test('test discovery recursively includes all eight nested v2 suites and example archetype suite', () => {
+  const exampleSuites = globSync('examples/characters/**/*.test.ts').sort();
+  assert.deepEqual(exampleSuites, ['examples/characters/archetypes.test.ts'], 'actual example suites');
   const nestedSuites = [
     'packages/pixel/test/v2/compile.test.ts',
     'packages/pixel/test/v2/composit.test.ts',
@@ -337,6 +373,9 @@ test('test discovery recursively includes all eight nested v2 suites', () => {
   for (const suite of scriptSuites) {
     assert.ok(ciSelected.includes(suite), `CI discovery selects ${suite}`);
   }
+  for (const suite of exampleSuites) {
+    assert.ok(ciSelected.includes(suite), `CI discovery selects ${suite}`);
+  }
 
   const rootManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as {
     scripts?: Record<string, string>;
@@ -351,6 +390,19 @@ test('test discovery recursively includes all eight nested v2 suites', () => {
   }
   for (const suite of scriptSuites) {
     assert.ok(rootSelected.includes(suite), `root test script selects ${suite}`);
+  }
+  for (const suite of exampleSuites) {
+    assert.ok(rootSelected.includes(suite), `root test script selects ${suite}`);
+  }
+
+  const rootTsconfig = JSON.parse(readFileSync(join(REPO_ROOT, 'tsconfig.json'), 'utf8')) as {
+    include?: string[];
+  };
+  const rootTypecheckPatterns = rootTsconfig.include ?? [];
+  assert.ok(rootTypecheckPatterns.length >= 2, 'root tsconfig include patterns found');
+  const rootTypechecked = rootTypecheckPatterns.flatMap((pattern) => globSync(pattern));
+  for (const suite of exampleSuites) {
+    assert.ok(rootTypechecked.includes(suite), `root typecheck includes ${suite}`);
   }
 
   for (const pkg of ['protocol', 'pixel'] as const) {
@@ -391,12 +443,140 @@ test('generated companion readmes describe only shipped v2 commands and seven MC
     assert.match(token, /^(?:--port|\d+)$/, `preview example uses only static server flags: ${token}`);
   }
   assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/src/server.js')), true);
-  assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/src/security.js')), true);
+  assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/src/static-server.js')), true);
   assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/assets/index.html')), true);
+  assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/index.html')), true);
+  assert.equal(existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/vendor/runtime/src/index.js')), true);
   const mcpReadme = readFileSync(mcpReadmePath, 'utf8');
   assert.match(mcpReadme, /seven/i);
   for (const tool of ['pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview']) {
     assert.ok(mcpReadme.includes(tool), `generated MCP readme documents ${tool}`);
+  }
+});
+
+test('release verification rejects unmapped browser specifiers and stale staged Viewer bytes', (t: TestContext) => {
+  assert.equal(
+    existsSync(join(REPO_ROOT, 'dist/protocol/src/index.js')),
+    true,
+    'run npm run build before running release tests',
+  );
+  assert.equal(
+    existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/assets/app.js')),
+    true,
+    'run npm run build:packages before running release tests',
+  );
+  const stagedRoot = join(REPO_ROOT, 'dist-packages');
+  const cases = [
+    {
+      name: 'unmapped @pxs-gen browser specifier',
+      mutate: (stageRoot: string): void => {
+        const file = join(stageRoot, 'cli/dist/viewer/assets/app.js');
+        writeFileSync(file, `import '@pxs-gen/workspace';\n${readText(file)}`);
+      },
+      error: /unmapped browser specifier "@pxs-gen\/workspace"/,
+    },
+    {
+      name: 'unmapped pxs-gen browser specifier',
+      mutate: (stageRoot: string): void => {
+        const file = join(stageRoot, 'cli/dist/viewer/assets/deck.js');
+        writeFileSync(file, `import 'pxs-gen/viewer';\n${readText(file)}`);
+      },
+      error: /unmapped browser specifier "pxs-gen\/viewer"/,
+    },
+    {
+      name: 'staged asset bytes',
+      mutate: (stageRoot: string): void => {
+        const file = join(stageRoot, 'cli/dist/viewer/assets/app.js');
+        writeFileSync(file, `${readText(file)}\n// stale staged asset\n`);
+      },
+      error: /staged CLI Viewer assets bytes differ for app\.js/,
+    },
+    {
+      name: 'staged vendor bytes',
+      mutate: (stageRoot: string): void => {
+        const file = join(stageRoot, 'cli/dist/viewer/vendor/protocol/src/index.js');
+        writeFileSync(file, `${readText(file)}\n// stale staged vendor\n`);
+      },
+      error: /staged CLI Viewer vendor bytes differ for protocol\/src\/index\.js/,
+    },
+  ];
+
+  for (const entry of cases) {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'pxs-gen-release-freshness-'));
+    t.after(() => rmSync(tempRoot, { recursive: true, force: true }));
+    const stageRoot = join(tempRoot, 'dist-packages');
+    cpSync(stagedRoot, stageRoot, { recursive: true });
+    entry.mutate(stageRoot);
+    const verify = spawnSync(process.execPath, ['scripts/verify-release-packages.ts'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, PXS_GEN_PACKAGES_DIR: stageRoot },
+    });
+    assert.notEqual(verify.status, 0, `${entry.name}: ${verify.stderr || verify.stdout}`);
+    assert.match(verify.stderr, entry.error, `${entry.name}: ${verify.stderr}`);
+  }
+});
+
+test('release verification and package staging reject stale Viewer dist relative to source and core output', (t: TestContext) => {
+  assert.equal(
+    existsSync(join(REPO_ROOT, 'dist-packages/cli/dist/viewer/assets/app.js')),
+    true,
+    'run npm run build && npm run build:packages before running release tests',
+  );
+  const cases = [
+    {
+      name: 'verify stale Viewer dist asset',
+      script: 'verify-release-packages.ts',
+      mutate: (root: string): void => {
+        const file = join(root, 'packages/viewer/dist/assets/app.js');
+        writeFileSync(file, `${readText(file)}\n// stale viewer dist asset\n`);
+      },
+      error: /Viewer dist assets vs source bytes differ for app\.js/,
+    },
+    {
+      name: 'verify source asset newer than Viewer dist',
+      script: 'verify-release-packages.ts',
+      mutate: (root: string): void => {
+        const file = join(root, 'packages/viewer/assets/app.js');
+        writeFileSync(file, `${readText(file)}\n// newer source asset\n`);
+      },
+      error: /Viewer dist assets vs source bytes differ for app\.js/,
+    },
+    {
+      name: 'verify core output newer than Viewer dist vendor',
+      script: 'verify-release-packages.ts',
+      mutate: (root: string): void => {
+        const file = join(root, 'dist/protocol/src/index.js');
+        writeFileSync(file, `${readText(file)}\n// newer core output\n`);
+      },
+      error: /Viewer dist vendor\/protocol vs core dist bytes differ for src\/index\.js/,
+    },
+    {
+      name: 'build:packages stale Viewer dist asset',
+      script: 'build-release-packages.ts',
+      mutate: (root: string): void => {
+        const file = join(root, 'packages/viewer/dist/assets/app.js');
+        writeFileSync(file, `${readText(file)}\n// stale viewer dist asset\n`);
+      },
+      error: /Viewer dist assets vs source bytes differ for app\.js/,
+    },
+  ];
+
+  for (const entry of cases) {
+    const root = isolatedReleaseRepo(t);
+    entry.mutate(root);
+    const result = spawnSync(process.execPath, [`scripts/${entry.script}`], {
+      cwd: root,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        ...(entry.script === 'build-release-packages.ts'
+          ? { PXS_GEN_PACKAGES_DIR: join(root, 'out', 'dist-packages') }
+          : {}),
+      },
+    });
+    assert.notEqual(result.status, 0, `${entry.name}: ${result.stderr || result.stdout}`);
+    assert.match(result.stderr, entry.error, `${entry.name}: ${result.stderr}`);
   }
 });
 

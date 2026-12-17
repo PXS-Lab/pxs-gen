@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
-import { isAllowedRequest } from '../src/index.ts';
+import { createViewerServer, isAllowedRequest, type ViewerServer } from '../src/index.ts';
 
+const VENDORS = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
 const context = { port: 4173 };
 
 function request(
@@ -19,7 +24,7 @@ test('Host allowlist rejects foreign hosts for every static route', () => {
     status: 403,
     code: 'VIEWER_HOST',
   });
-  assert.deepEqual(isAllowedRequest(request('GET', '/assets/app.js', { host: `127.0.0.1:9999` }), context), {
+  assert.deepEqual(isAllowedRequest(request('GET', '/assets/app.js', { host: '127.0.0.1:9999' }), context), {
     ok: false,
     status: 403,
     code: 'VIEWER_HOST',
@@ -112,4 +117,51 @@ test('gate results carry no token or API state', () => {
   const allowed = isAllowedRequest(request(), context);
   assert.deepEqual(Object.keys(allowed).sort(), ['ok', 'route']);
   assert.equal(JSON.stringify(allowed).includes('token'), false);
+});
+
+function rawRequest(port: number, path: string, method = 'GET'): Promise<{ status: number; body: string }> {
+  return new Promise((resolveRequest, rejectRequest) => {
+    const req = httpRequest({ host: '127.0.0.1', port, path, method }, (response) => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk: string) => { body += chunk; });
+      response.on('end', () => resolveRequest({ status: response.statusCode ?? 0, body }));
+    });
+    req.on('error', rejectRequest);
+    req.end();
+  });
+}
+
+test('copied static distribution layout serves index, assets and vendor without /api', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-viewer-dist-layout-'));
+  const distDir = join(root, 'dist');
+  let server: ViewerServer | undefined;
+  t.after(async () => {
+    await server?.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  await mkdir(join(distDir, 'assets'), { recursive: true });
+  await writeFile(join(distDir, 'index.html'), '<title>Character viewer</title>\n', 'utf8');
+  await writeFile(join(distDir, 'assets/app.js'), 'export const app = true;\n', 'utf8');
+  for (const vendor of VENDORS) {
+    await mkdir(join(distDir, 'vendor', vendor, 'src'), { recursive: true });
+    await writeFile(join(distDir, 'vendor', vendor, 'src/index.js'), `export const vendor = '${vendor}';\n`, 'utf8');
+  }
+  server = await createViewerServer({ distDir, port: 0 });
+
+  const index = await rawRequest(server.port, '/');
+  assert.equal(index.status, 200);
+  assert.equal(index.body, '<title>Character viewer</title>\n');
+  const app = await rawRequest(server.port, '/assets/app.js');
+  assert.equal(app.status, 200);
+  assert.equal(app.body, 'export const app = true;\n');
+  for (const vendor of VENDORS) {
+    const response = await rawRequest(server.port, `/vendor/${vendor}/src/index.js`);
+    assert.equal(response.status, 200, vendor);
+    assert.equal(response.body, `export const vendor = '${vendor}';\n`);
+  }
+  for (const path of ['/api/state', '/api/events', '/assets/../index.html', '/vendor/runtime/../../secret.txt']) {
+    const response = await rawRequest(server.port, path);
+    assert.equal(response.status, 404, path);
+  }
 });

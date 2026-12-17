@@ -1,0 +1,19 @@
+{
+  "schema": "pxs-gen/license-manifest/1",
+  "packId": "engineer",
+  "license": "MIT",
+  "author": "PXS Lab contributors",
+  "provenance": "original",
+  "attestation": "Every file in this pack was authored for the pxs-gen repository and is not derived from any third-party asset.",
+  "files": [
+    {
+      "path": "character.json",
+      "assetId": "engineer",
+      "source": "original",
+      "author": "PXS Lab contributors",
+      "license": "MIT",
+      "sha256": "e150d3b9f27935314a46257ff556367680e82ca10d740a29f052e73fd3dc7528",
+      "notes": "Original self-contained pxs-gen/2.0 delta bundle with inline 64x64 rasters, palette, equipment and locked preset actions."
+    }
+  ]
+}

@@ -1,3 +1,8 @@
-export { createViewerServer } from './server.ts';
-export type { ViewerServer, ViewerServerOptions } from './server.ts';
-export { isAllowedRequest } from './security.ts';
+export { createViewerServer, isAllowedRequest } from './static-server.ts';
+export type {
+  ViewerRequest,
+  ViewerRequestGate,
+  ViewerSecurityContext,
+  ViewerServer,
+  ViewerServerOptions,
+} from './static-server.ts';
