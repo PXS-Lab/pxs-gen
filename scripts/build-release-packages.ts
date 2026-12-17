@@ -31,6 +31,8 @@ import {
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE_TSCONFIG_PATH = join(REPO_ROOT, 'tsconfig.base.json');
 const CORE_SUBPATHS = new Set(['protocol', 'pixel', 'runtime', 'render-canvas2d']);
+const VIEWER_ASSETS_DIR = join(REPO_ROOT, 'packages', 'viewer', 'assets');
+const VIEWER_DIST_DIR = join(REPO_ROOT, 'packages', 'viewer', 'dist');
 
 const OUT_DIR_OVERRIDE = process.env.PXS_GEN_PACKAGES_DIR;
 const OUT_ROOT = OUT_DIR_OVERRIDE ? resolve(OUT_DIR_OVERRIDE) : join(REPO_ROOT, 'dist-packages');
@@ -50,6 +52,79 @@ if (OUT_DIR_OVERRIDE) {
     );
   }
 }
+
+function relativeFiles(root: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string, prefix: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(join(dir, entry.name), rel);
+      else out.push(rel);
+    }
+  };
+  walk(root, '');
+  return out.sort();
+}
+
+function assertFreshViewerDist(): void {
+  if (!existsSync(VIEWER_DIST_DIR)) {
+    throw new Error(`viewer static distribution is missing at ${VIEWER_DIST_DIR}; run "npm run build" first`);
+  }
+  const compareTree = (
+    label: string,
+    actualRoot: string,
+    expectedRoot: string,
+    filterExpected: (rel: string) => boolean = () => true,
+  ): void => {
+    for (const root of [actualRoot, expectedRoot]) {
+      if (!existsSync(root)) {
+        throw new Error(`${label}: missing directory ${root}; run "npm run build" first`);
+      }
+    }
+    const actualFiles = relativeFiles(actualRoot);
+    const expectedFiles = relativeFiles(expectedRoot).filter(filterExpected);
+    if (JSON.stringify(actualFiles) !== JSON.stringify(expectedFiles)) {
+      throw new Error(`${label} file set differs; run "npm run build" first`);
+    }
+    for (const rel of expectedFiles) {
+      if (!readFileSync(join(actualRoot, rel)).equals(readFileSync(join(expectedRoot, rel)))) {
+        throw new Error(`${label} bytes differ for ${rel}; run "npm run build" first`);
+      }
+    }
+  };
+  compareTree(
+    'Viewer dist assets vs source',
+    join(VIEWER_DIST_DIR, 'assets'),
+    VIEWER_ASSETS_DIR,
+    (rel) => !rel.endsWith('.d.ts'),
+  );
+  const actualIndex = join(VIEWER_DIST_DIR, 'index.html');
+  const sourceIndex = join(VIEWER_ASSETS_DIR, 'index.html');
+  if (!existsSync(actualIndex) || !readFileSync(actualIndex).equals(readFileSync(sourceIndex))) {
+    throw new Error('Viewer dist index.html bytes differ from source; run "npm run build" first');
+  }
+  const viewerVendorDir = join(VIEWER_DIST_DIR, 'vendor');
+  if (!existsSync(viewerVendorDir)) {
+    throw new Error(`missing Viewer dist vendor at ${viewerVendorDir}; run "npm run build" first`);
+  }
+  const vendorEntries = readdirSync(viewerVendorDir, { withFileTypes: true });
+  const vendorRoots = vendorEntries.map((entry) => entry.name).sort();
+  if (
+    JSON.stringify(vendorRoots) !== JSON.stringify([...CORE_SUBPATHS].sort()) ||
+    vendorEntries.some((entry) => !entry.isDirectory())
+  ) {
+    throw new Error(`Viewer dist vendor roots ${JSON.stringify(vendorRoots)} != four core subpaths; run "npm run build" first`);
+  }
+  for (const name of CORE_SUBPATHS) {
+    compareTree(
+      `Viewer dist vendor/${name} vs core dist`,
+      join(viewerVendorDir, name),
+      join(REPO_ROOT, 'dist', name),
+    );
+  }
+}
+
+assertFreshViewerDist();
 
 interface RootManifest {
   version: string;
@@ -326,11 +401,7 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
   }
 
   if (spec.copyViewerAssets) {
-    const viewerDistDir = join(REPO_ROOT, 'packages', 'viewer', 'dist');
-    if (!existsSync(join(viewerDistDir, 'vendor', 'runtime', 'src', 'index.js'))) {
-      throw new Error(`viewer static distribution is missing at ${viewerDistDir}; run "npm run build" first`);
-    }
-    cpSync(viewerDistDir, join(distDir, 'viewer'), { recursive: true });
+    cpSync(VIEWER_DIST_DIR, join(distDir, 'viewer'), { recursive: true });
   }
 
   if (spec.copyTemplates) {
