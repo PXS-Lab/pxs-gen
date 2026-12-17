@@ -1,3 +1,8 @@
+import { WorkspaceError } from './transaction.ts';
+
+const MAX_ZIP_COMPRESSED = 16 * 1024 * 1024;
+const MAX_ZIP_EXPANDED = 64 * 1024 * 1024;
+
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let index = 0; index < 256; index += 1) {
@@ -24,6 +29,21 @@ const DOS_DATE = 0x0021;
 const VERSION = 20;
 
 export function encodeZip(entries: readonly { name: string; data: Uint8Array }[]): Uint8Array {
+  let expandedBytes = 0;
+  let compressedBytes = 22; // EOCD
+  for (const entry of entries) {
+    const nameLength = Buffer.byteLength(entry.name, 'ascii');
+    expandedBytes += entry.data.byteLength;
+    compressedBytes += 30 + nameLength + entry.data.byteLength + 46 + nameLength;
+  }
+  if (compressedBytes > MAX_ZIP_COMPRESSED || expandedBytes > MAX_ZIP_EXPANDED) {
+    throw new WorkspaceError('ZIP_TOO_LARGE', 'ZIP archive exceeds the Viewer size limits', {
+      compressedBytes,
+      expandedBytes,
+      maxCompressedBytes: MAX_ZIP_COMPRESSED,
+      maxExpandedBytes: MAX_ZIP_EXPANDED,
+    });
+  }
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
   let localOffset = 0;

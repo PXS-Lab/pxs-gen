@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -306,6 +307,48 @@ test('strip sheet geometry applies scale, padding and literal background', async
   });
 });
 
+test('Aseprite frameTags index actual written frames for unequal action lengths', async (t) => {
+  const root = await tempRoot(t);
+  const out = join(root, 'out');
+  await exportCharacter(
+    { kind: 'bundle', path: STARTER_BUNDLE },
+    options(out, { formats: ['aseprite'], actions: ['fall', 'wave'], extensions: [WAVE_EXTENSION] }),
+  );
+  const aseprite = JSON.parse(await readFile(join(out, 'starter-humanoid.aseprite.json'), 'utf8'));
+  const frameKeys = Object.keys(aseprite.frames);
+  const tags = aseprite.meta.frameTags as Array<{ name: string; from: number; to: number }>;
+  assert.deepEqual(tags.map(({ name, from, to }) => [name, from, to]), [
+    ['fall', 0, 1],
+    ['wave', 2, 5],
+  ]);
+  assert.equal(tags.at(-1)!.to, frameKeys.length - 1);
+  for (const tag of tags) {
+    assert.deepEqual(
+      frameKeys.slice(tag.from, tag.to + 1),
+      Array.from({ length: tag.to - tag.from + 1 }, (_, index) => `${tag.name}/${String(index).padStart(3, '0')}.png`),
+    );
+  }
+});
+
+test('malformed inline actionExtensions fail validation before extension extraction and write no files', async (t) => {
+  const root = await tempRoot(t);
+  const bundlePath = join(root, 'malformed-inline.json');
+  await writeFile(
+    bundlePath,
+    canonicalStringify({ ...(await readBundle(STARTER_BUNDLE)), actionExtensions: [null] }),
+    'utf8',
+  );
+  const out = join(root, 'out');
+  const error = await expectWorkspaceError(
+    exportCharacter({ kind: 'bundle', path: bundlePath }, options(out, { formats: ['manifest'] })),
+    'VALIDATION_FAILED',
+  );
+  const details = error.details;
+  assert.ok(typeof details === 'object' && details !== null && 'issues' in details);
+  assert.ok(Array.isArray(details.issues) && details.issues.length > 0);
+  assert.equal(existsSync(out), false);
+});
+
 test('multiple actions produce a grid in preset order with atlas, TexturePacker and Godot outputs', async (t) => {
   const root = await tempRoot(t);
   const out = join(root, 'out');
@@ -446,7 +489,7 @@ test('GIF delays follow durationMs and non-looping extensions write loop count 1
   assert.equal(idleGif.height, 64);
   assert.equal(idleGif.loopCount, 0);
   assert.deepEqual(idleGif.delays, [30, 18, 30, 18]);
-  assert.ok(idleGif.packedList.every((packed) => packed === 0x05));
+  assert.ok(idleGif.packedList.every((packed) => packed === 0x09));
 
   const outWave = join(root, 'wave');
   const waveResult = await exportCharacter(

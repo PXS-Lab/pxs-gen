@@ -129,8 +129,11 @@ npx -y @pxs-gen/cli simulate --bundle ./my-hero-dist/character.json --ticks 120 
 # 7. 启动静态回环 Viewer
 npx -y @pxs-gen/cli preview --port 4173
 
-# 8. 导出确定性精灵表、GIF、JSON 与适配 Viewer 的 ZIP
+# 8. 导出确定性精灵表、GIF 与 JSON（ZIP 为可选项）
 npx -y @pxs-gen/cli export ./my-hero --out ./dist/my-hero-export
+
+# 如需适配 Viewer 的 ZIP，请用 --formats zip,manifest 显式包含 zip
+npx -y @pxs-gen/cli export ./my-hero --out ./dist/my-hero-zip --formats zip,manifest
 ```
 
 在仓库本地源码中开发时，可将 `npx -y @pxs-gen/cli` 替换为 `node packages/cli/src/bin.ts`。`humanoid-64` 是 `init --template` 唯一内置模板，生成带有原创初始栅格的 `starter-humanoid` 角色包。
@@ -203,7 +206,7 @@ npx skills update
 6. `checkpoint` 按新版本号生成 `checkpoint-<newRevision>` 快照（`init` 后首次显式快照为 `checkpoint-2`/revision 2），不会覆盖已有快照；CLI `undo` 仅恢复 latest checkpoint 并以新版本提交（按 checkpointId 恢复请用 MCP `pxs_undo { workspace, checkpointId }` 或 `@pxs-gen/workspace` 的 `CharacterWorkspace.undo(id)`）。
 7. `simulate` 运行确定性播放（`--bundle` 或 `--workspace`、`--ticks`，可选 `--action`、`--dt`、`--speed`、`--facing`、`--hide-equipment`、`--seed`、`--strict`）。
 8. `preview` 在回环地址提供静态 Viewer。
-9. `export ./my-hero --out ./dist/my-hero-export` 输出 PNG 条带/网格、动画 GIF、逐帧序列、Aseprite/TexturePacker JSON、Godot `SpriteFrames`、`pxs-gen/export-manifest/1` manifest 与适配 Viewer 的 ZIP。
+9. `export ./my-hero --out ./dist/my-hero-export` 输出 PNG 条带/网格、动画 GIF、逐帧序列、Aseprite/TexturePacker JSON、Godot `SpriteFrames` 与 `pxs-gen/export-manifest/1` manifest；ZIP 为可选项，仅在格式列表包含 `zip`（例如 `--formats zip,manifest`）时写出。
 
 ### 静态 Viewer
 
@@ -225,10 +228,11 @@ npx skills update
 
 ## 导出（Export）
 
-`pxs-gen export <dir|bundle.json> --out <dir>`（或 MCP `pxs_export`）为选定动作写出确定性导出文件。以 `.json` 结尾的位置参数会只读读取角色包文件，其他位置参数会打开工作区。默认导出 `png,gif,frames,aseprite,texturepacker,godot,manifest`，scale 为 1、padding 为 0、朝向 `e`、透明背景且不附加扩展；`--out` 必须不存在或为空目录。
+`pxs-gen export <dir|bundle.json> --out <dir>`（或 MCP `pxs_export`）为选定动作写出确定性导出文件。以 `.json` 结尾的位置参数会只读读取角色包文件，其他位置参数会打开工作区。默认导出 `png,gif,frames,aseprite,texturepacker,godot,manifest`，scale 为 1、padding 为 0、朝向 `e`、透明背景且不附加扩展；`--out` 必须不存在或为空目录。ZIP 为可选项且不在默认格式中：请使用 `--formats zip,manifest` 或在格式列表中包含 `zip`。
 
 ```bash
 pxs-gen export ./my-hero --out ./dist/my-hero-export
+pxs-gen export ./my-hero --out ./dist/my-hero-zip --formats zip,manifest
 ```
 
 | 格式 | 输出 | 说明 |
@@ -240,9 +244,9 @@ pxs-gen export ./my-hero --out ./dist/my-hero-export
 | `texturepacker` | `<bundleId>.texturepacker.json` | 含 `animations` 的 TexturePacker/Phaser JSON。 |
 | `godot` | `<bundleId>.godot.tres` | 含 `AtlasTexture` 子资源的 Godot 4 `SpriteFrames`。 |
 | `manifest` | `<bundleId>.export.json` | 规范 `pxs-gen/export-manifest/1` manifest，含 `files[].sha256`。 |
-| `zip` | `<bundleId>.zip` | 适配 Viewer 的 ZIP，包含 `character.json`、扩展 JSON 与可选 `export/manifest.json`。 |
+| `zip` | `<bundleId>.zip` | 可选项，不在默认格式中：适配 Viewer 的 ZIP，包含 `character.json`、扩展 JSON 与可选 `export/manifest.json`。 |
 
-导出确定性：相同输入与选项产生 byte-identical 文件。可将同一导出分别写入两个空目录并对比 manifest 中的 `files[].sha256`。Viewer drop 验证时，将 `<bundleId>.zip`（或包含 `character.json` 与 `<bundleId>.png` 的工作区导出目录）拖入 Viewer 舞台，并读取 `window.__PXS_VIEWER_DIAGNOSTICS__`（`pxs-gen/viewer-diagnostics/1`）确认 `bundleId`、`contentHash` 与零错误计数。
+导出确定性：相同输入与选项产生 byte-identical 文件。可将同一导出分别写入两个空目录并对比 manifest 中的 `files[].sha256`。Viewer drop 验证时，先用 `--formats zip,manifest`（或在格式列表包含 `zip`）导出，再将 `<bundleId>.zip` 或包含 `character.json` 的源工作区目录拖入 Viewer 舞台；仅含 PNG 的导出目录不是角色输入。读取 `window.__PXS_VIEWER_DIAGNOSTICS__`（`pxs-gen/viewer-diagnostics/1`）确认 `bundleId`、`contentHash` 与零错误计数。
 
 ---
 

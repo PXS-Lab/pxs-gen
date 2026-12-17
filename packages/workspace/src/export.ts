@@ -7,6 +7,7 @@ import {
   V2ValidationError,
   canonicalStringify,
   validateActionExtension,
+  validateV2Bundle,
   type ActionExtension,
   type V2Bundle,
 } from '@pxs-gen/protocol';
@@ -346,11 +347,11 @@ export async function exportCharacter(source: ExportSource, options: ExportOptio
   await assertEmptyDirectory(options.out);
 
   const bundle = await loadSource(source);
-  const rawInline = bundle.actionExtensions;
-  if (rawInline !== undefined && !Array.isArray(rawInline)) {
-    compileCharacter(bundle, options.facing, options.hideEquipment);
+  const validation = validateV2Bundle(bundle);
+  if (!validation.ok) {
+    throw new WorkspaceError('VALIDATION_FAILED', 'character bundle failed validation', { issues: validation.issues });
   }
-  const inlineExtensions: readonly ActionExtension[] = Array.isArray(rawInline) ? rawInline : [];
+  const inlineExtensions: readonly ActionExtension[] = bundle.actionExtensions ?? [];
   const fileExtensions = await loadFileExtensions(options.extensions, inlineExtensions);
   const mergedBundle: V2Bundle = fileExtensions.length > 0
     ? { ...bundle, actionExtensions: [...inlineExtensions, ...fileExtensions] }
@@ -451,6 +452,18 @@ export async function exportCharacter(source: ExportSource, options: ExportOptio
 
   const framesDoc = buildAsepriteFrames(actions, cell);
   if (formats.has('aseprite')) {
+    let frameCursor = 0;
+    const frameTags = actions.map((action) => {
+      const from = frameCursor;
+      frameCursor += action.frames.length;
+      return {
+        name: action.id,
+        from,
+        to: frameCursor - 1,
+        direction: 'forward',
+        repeat: action.loop ? 'infinite' : '1',
+      };
+    });
     const document = {
       frames: framesDoc,
       meta: {
@@ -458,13 +471,7 @@ export async function exportCharacter(source: ExportSource, options: ExportOptio
         format: 'RGBA8888',
         size: { w: sheetWidth, h: sheetHeight },
         scale: String(options.scale),
-        frameTags: actions.map((action) => ({
-          name: action.id,
-          from: action.row * maxFrames,
-          to: action.row * maxFrames + action.frames.length - 1,
-          direction: 'forward',
-          repeat: action.loop ? 'infinite' : '1',
-        })),
+        frameTags,
       },
     };
     outputs.push({ path: `${bundle.id}.aseprite.json`, data: UTF8.encode(JSON.stringify(document)) });

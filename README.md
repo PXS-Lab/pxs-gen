@@ -129,8 +129,11 @@ npx -y @pxs-gen/cli simulate --bundle ./my-hero-dist/character.json --ticks 120 
 # 7. Start the static loopback Viewer
 npx -y @pxs-gen/cli preview --port 4173
 
-# 8. Export deterministic sprite sheets, GIFs, JSON and a Viewer-ready ZIP
+# 8. Export deterministic sprite sheets, GIFs and JSON (ZIP is optional)
 npx -y @pxs-gen/cli export ./my-hero --out ./dist/my-hero-export
+
+# Include the Viewer-ready ZIP explicitly with --formats zip,manifest
+npx -y @pxs-gen/cli export ./my-hero --out ./dist/my-hero-zip --formats zip,manifest
 ```
 
 Inside a repository checkout, substitute `node packages/cli/src/bin.ts` for `npx -y @pxs-gen/cli`. `humanoid-64` is the only built-in template for `init --template`; it produces the `starter-humanoid` bundle with original starter rasters.
@@ -203,7 +206,7 @@ If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-
 6. `checkpoint` snapshots tracked `character.json` under a new id `checkpoint-<newRevision>` matching the bumped revision (after init, the first explicit checkpoint is `checkpoint-2`/revision 2; existing checkpoints are never overwritten); CLI `undo` restores only the latest checkpoint as a new revision (restore a named checkpoint with MCP `pxs_undo { workspace, checkpointId }` or `@pxs-gen/workspace` `CharacterWorkspace.undo(id)`).
 7. `simulate` runs deterministic playback (`--bundle` or `--workspace`, `--ticks`, optional `--action`, `--dt`, `--speed`, `--facing`, `--hide-equipment`, `--seed`, `--strict`).
 8. `preview` serves the static Viewer on loopback.
-9. `export ./my-hero --out ./dist/my-hero-export` writes PNG strips/grids, animated GIFs, frame sequences, Aseprite/TexturePacker JSON, Godot `SpriteFrames`, a `pxs-gen/export-manifest/1` manifest and a Viewer-ready ZIP.
+9. `export ./my-hero --out ./dist/my-hero-export` writes PNG strips/grids, animated GIFs, frame sequences, Aseprite/TexturePacker JSON, Godot `SpriteFrames` and a `pxs-gen/export-manifest/1` manifest; ZIP is optional and is written only when `zip` is included (for example `--formats zip,manifest`).
 
 ### The Static Viewer
 
@@ -225,10 +228,11 @@ Workflow:
 
 ## Export
 
-`pxs-gen export <dir|bundle.json> --out <dir>` (or MCP `pxs_export`) writes deterministic outputs for the selected actions. A positional ending in `.json` reads a bundle file read-only; any other positional opens a workspace. Defaults emit `png,gif,frames,aseprite,texturepacker,godot,manifest` with scale 1, padding 0, facing `e`, transparent background and no extensions; `--out` must be absent or empty.
+`pxs-gen export <dir|bundle.json> --out <dir>` (or MCP `pxs_export`) writes deterministic outputs for the selected actions. A positional ending in `.json` reads a bundle file read-only; any other positional opens a workspace. Defaults emit `png,gif,frames,aseprite,texturepacker,godot,manifest` with scale 1, padding 0, facing `e`, transparent background and no extensions; `--out` must be absent or empty. ZIP is optional and not in the defaults: request it with `--formats zip,manifest` or include `zip` in the format list.
 
 ```bash
 pxs-gen export ./my-hero --out ./dist/my-hero-export
+pxs-gen export ./my-hero --out ./dist/my-hero-zip --formats zip,manifest
 ```
 
 | Format | Output | Notes |
@@ -240,9 +244,9 @@ pxs-gen export ./my-hero --out ./dist/my-hero-export
 | `texturepacker` | `<bundleId>.texturepacker.json` | TexturePacker/Phaser JSON with `animations`. |
 | `godot` | `<bundleId>.godot.tres` | Godot 4 `SpriteFrames` resource with `AtlasTexture` sub-resources. |
 | `manifest` | `<bundleId>.export.json` | Canonical `pxs-gen/export-manifest/1` manifest listing `files[].sha256`. |
-| `zip` | `<bundleId>.zip` | Viewer-ready ZIP with `character.json`, extension JSON and optional `export/manifest.json`. |
+| `zip` | `<bundleId>.zip` | Optional, not in the default formats: Viewer-ready ZIP with `character.json`, extension JSON and optional `export/manifest.json`. |
 
-Export determinism: identical inputs and options produce byte-identical files. Repeat the export into two empty directories and compare `files[].sha256` from both manifests. For the Viewer drop check, drop `<bundleId>.zip` (or a workspace output directory with `character.json` and `<bundleId>.png`) onto the Viewer stage and read `window.__PXS_VIEWER_DIAGNOSTICS__` (`pxs-gen/viewer-diagnostics/1`) for `bundleId`, `contentHash` and zero error counts.
+Export determinism: identical inputs and options produce byte-identical files. Repeat the export into two empty directories and compare `files[].sha256` from both manifests. For the Viewer drop check, export a ZIP with `--formats zip,manifest` (or include `zip` in the format list) and drop `<bundleId>.zip`, or drop a source workspace directory containing `character.json`, onto the Viewer stage; a PNG-only export directory is not a character input. Read `window.__PXS_VIEWER_DIAGNOSTICS__` (`pxs-gen/viewer-diagnostics/1`) for `bundleId`, `contentHash` and zero error counts.
 
 ---
 

@@ -211,7 +211,7 @@ test("loop: 'once' writes loop count 1", () => {
   assert.equal(parsed.frames[0]!.packed, 0x04);
 });
 
-test('transparent: true writes packed byte 0x05 and decodes transparent pixels to index 0', () => {
+test('transparent: true writes packed byte 0x09 and decodes transparent pixels to index 0', () => {
   const rgba = rgbaFrame(2, 2, [
     COLORS.red,
     [9, 8, 7, 0],
@@ -220,7 +220,9 @@ test('transparent: true writes packed byte 0x05 and decodes transparent pixels t
   ]);
   const bytes = encodeGif([{ rgba, delayMs: 100 }], 2, 2, { transparent: true });
   const parsed = parseGif(bytes);
-  assert.equal(parsed.frames[0]!.packed, 0x05);
+  assert.equal(parsed.frames[0]!.packed, 0x09);
+  assert.equal(parsed.frames[0]!.packed & 0x01, 0x01, 'transparent flag is set');
+  assert.equal((parsed.frames[0]!.packed >> 2) & 0x07, 2, 'disposal is restore to background');
   assert.deepEqual(parsed.frames[0]!.indices, [1, 0, 2, 0]);
   assert.equal(parsed.palette[0], 0x000000);
   assert.equal(parsed.palette[1], 0xff0000);
@@ -257,4 +259,42 @@ test('delayMs 4 yields the 1 cs minimum delay', () => {
   const bytes = encodeGif([{ rgba: rgbaFrame(1, 1, [COLORS.red]), delayMs: 4 }], 1, 1);
   const parsed = parseGif(bytes);
   assert.equal(parsed.frames[0]!.delayCs, 1);
+});
+
+test('transparent frames use disposal 2 so old-position pixels clear between frames', () => {
+  const first = rgbaFrame(2, 1, [COLORS.red, [9, 8, 7, 0]]);
+  const second = rgbaFrame(2, 1, [[1, 2, 3, 0], COLORS.red]);
+  const parsed = parseGif(encodeGif(
+    [{ rgba: first, delayMs: 100 }, { rgba: second, delayMs: 100 }],
+    2,
+    1,
+    { transparent: true },
+  ));
+  assert.deepEqual(parsed.frames.map((frame) => frame.packed), [0x09, 0x09]);
+  assert.deepEqual(parsed.frames[0]!.indices, [1, 0]);
+  assert.deepEqual(parsed.frames[1]!.indices, [0, 1]);
+  let canvas: Array<number | null> = [null, null];
+  const snapshots: Array<Array<number | null>> = [];
+  for (const frame of parsed.frames) {
+    frame.indices.forEach((index, pixel) => {
+      canvas[pixel] = index === 0 ? null : parsed.palette[index]!;
+    });
+    snapshots.push([...canvas]);
+    if (((frame.packed >> 2) & 0x07) === 2) canvas = canvas.map(() => null);
+  }
+  assert.deepEqual(snapshots, [[0xff0000, null], [null, 0xff0000]]);
+});
+
+test('default options ignore alpha-0 pixels in the palette and map them to index 0', () => {
+  const pixels: Pixel[] = [];
+  for (let index = 0; index < 256; index += 1) {
+    pixels.push([index, (index * 7) % 256, 255 - index, 255]);
+  }
+  for (let index = 0; index < 16; index += 1) pixels.push([12, 34, 56, 0]);
+  const frame = rgbaFrame(17, 16, pixels);
+  const parsed = parseGif(encodeGif([{ rgba: frame, delayMs: 100 }], 17, 16));
+  assert.equal(parsed.palette.length, 256);
+  assert.equal(parsed.palette.includes(0x0c2238), false);
+  assert.equal(parsed.palette[0], 0x0000ff);
+  assert.deepEqual(parsed.frames[0]!.indices.slice(256), new Array(16).fill(0));
 });

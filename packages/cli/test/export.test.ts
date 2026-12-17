@@ -190,6 +190,40 @@ test('export input errors exit 2 for unknown actions, unknown formats and non-em
   assert.deepEqual(readdirSync(occupied), ['existing.txt']);
 });
 
+test('export exits 3 with issues for malformed inline actionExtensions and writes no files', (t: TestContext) => {
+  const root = tempDir(t);
+  const malformed = join(root, 'malformed-inline.json');
+  writeFileSync(malformed, canonicalStringify({ ...fixtureBundle(), actionExtensions: [null] }));
+  const out = join(root, 'out');
+  const child = runCli(['export', malformed, '--out', out, '--formats', 'manifest']);
+  assert.equal(child.status, 3, child.stderr);
+  assert.equal(child.stdout, '');
+  const error = parseError(child.stderr);
+  assert.equal(error.code, 'VALIDATION_FAILED');
+  const details = error.details;
+  assert.ok(typeof details === 'object' && details !== null && 'issues' in details);
+  assert.ok(Array.isArray(details.issues) && details.issues.length > 0);
+  assert.equal(existsSync(out), false);
+});
+
+test('export rejects ZIP archives above the size limit with exit 2 and writes no files', (t: TestContext) => {
+  const root = tempDir(t);
+  const huge = join(root, 'huge-extension-name.json');
+  const wave = JSON.parse(readFileSync(WAVE_EXTENSION, 'utf8')) as Record<string, unknown>;
+  const bundle = {
+    ...fixtureBundle(),
+    actionExtensions: [{ ...wave, name: 'a'.repeat(16 * 1024 * 1024) }],
+  };
+  writeFileSync(huge, canonicalStringify(bundle));
+  const out = join(root, 'out');
+  const child = runCli(['export', huge, '--out', out, '--formats', 'zip']);
+  assert.equal(child.status, 2, child.stderr);
+  assert.equal(child.stdout, '');
+  const error = parseError(child.stderr);
+  assert.equal(error.code, 'ZIP_TOO_LARGE');
+  assert.equal(existsSync(out), false);
+});
+
 test('export exits 3 for an invalid bundle', (t: TestContext) => {
   const root = tempDir(t);
   const broken = join(root, 'broken.json');

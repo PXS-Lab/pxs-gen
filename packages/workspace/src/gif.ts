@@ -86,7 +86,7 @@ export function encodeGif(
     const indices = new Uint8Array(width * height);
     for (let pixel = 0; pixel < width * height; pixel += 1) {
       const at = pixel * 4;
-      if (transparent && frame.rgba[at + 3] === 0) {
+      if (frame.rgba[at + 3] === 0) {
         indices[pixel] = 0;
         continue;
       }
@@ -129,7 +129,8 @@ export function encodeGif(
     0x21, 0xff, 0x0b, ...Buffer.from('NETSCAPE2.0', 'ascii'),
     0x03, 0x01, loopCount & 0xff, (loopCount >> 8) & 0xff, 0x00,
   );
-  const graphicPacked = transparent ? 0x05 : 0x04;
+  // Transparent frames use disposal 2 (restore to background) so prior pixels clear.
+  const graphicPacked = transparent ? 0x09 : 0x04;
   for (let frameIndex = 0; frameIndex < indexedFrames.length; frameIndex += 1) {
     const indices = indexedFrames[frameIndex]!;
     const delayCs = Math.max(1, Math.round(frames[frameIndex]!.delayMs / 10));

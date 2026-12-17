@@ -60,6 +60,7 @@ export function cliError(error: unknown): CliFailure {
       ACTION_UNKNOWN: true,
       EXPORT_OUT_NOT_EMPTY: true,
       GIF_PALETTE_EXCEEDED: true,
+      ZIP_TOO_LARGE: true,
     };
     return {
       code: error.code,

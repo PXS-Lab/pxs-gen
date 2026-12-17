@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 
 import { canonicalStringify } from '@pxs-gen/protocol';
 import {
@@ -192,7 +192,14 @@ function exportOptions(args: Record<string, unknown>): ExportOptions {
     facing,
     hideEquipment,
     background,
-    extensions: args.extensions === undefined ? [] : stringList(args.extensions, 'extensions').map((path) => resolve(path)),
+    extensions: args.extensions === undefined
+      ? []
+      : stringList(args.extensions, 'extensions').map((path) => {
+        if (!isAbsolute(path)) {
+          throw new ToolError('INPUT_INVALID', `extension path must be absolute: "${path}"`);
+        }
+        return path;
+      }),
   };
 }
 

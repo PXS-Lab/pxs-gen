@@ -17,6 +17,7 @@ import { fixtureBundle, part, workspaceFiles } from '../../workspace/test/fixtur
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
 const SERVER_BIN = resolve(REPO_ROOT, 'packages/mcp/src/bin.ts');
+const WAVE_EXTENSION = resolve(REPO_ROOT, 'packages/workspace/test/fixtures/export-wave.json');
 const REMOVED_TOOLS = [
   'pxs_workspace_open', 'pxs_upsert_part', 'pxs_patch_part_region', 'pxs_patch_part_anchor', 'pxs_patch_clip',
   'pxs_import_png', 'pxs_export_aseprite', 'pxs_import_aseprite', 'pxs_bake_character', 'pxs_compose_motion',
@@ -541,6 +542,12 @@ test('pxs_export returns the export manifest on a fresh workspace and reports un
 
   const unknown = await toolError('pxs_export', { workspace: root, out: join(root, 'bad-export'), formats: 'png,bmp' });
   assert.equal(unknown.code, 'INPUT_INVALID');
+
+  const relativeExtension = await toolError('pxs_export', {
+    workspace: root, out: join(root, 'relative-export'), extensions: 'wave.json',
+  });
+  assert.equal(relativeExtension.code, 'INPUT_INVALID');
+  assert.equal(existsSync(join(root, 'relative-export')), false);
 });
 
 test('CLI and MCP pxs_export produce identical manifests and byte-identical files', async (t) => {
@@ -558,11 +565,13 @@ test('CLI and MCP pxs_export produce identical manifests and byte-identical file
     facing: 'w',
     hideEquipment: true,
     background: '#202020',
+    extensions: WAVE_EXTENSION,
   });
   const cli = runCli([
     'export', cliRoot, '--out', cliOut,
     '--formats', 'png,gif,frames,aseprite,texturepacker,godot,manifest,zip',
     '--actions', 'idle,walk', '--scale', '2', '--padding', '1', '--facing', 'w', '--hide-equipment', '--bg', '#202020',
+    '--extension', WAVE_EXTENSION,
   ]);
   assert.equal(cli.status, 0, cli.stderr);
   assert.deepEqual(mcpManifest, JSON.parse(cli.stdout));

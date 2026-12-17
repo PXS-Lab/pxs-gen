@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { crc32 } from 'node:zlib';
 
-import { encodeZip } from '../src/index.ts';
+import { WorkspaceError, encodeZip } from '../src/index.ts';
 
 interface ZipEntryInput {
   name: string;
@@ -115,4 +115,23 @@ test('encodeZip rejects nothing on repeated calls and returns identical bytes', 
   const second = encodeZip(input);
   assert.deepEqual(first, second);
   parseZip(first, input);
+});
+
+test('encodeZip enforces the 16 MiB archive limit on the exact byte boundary', () => {
+  const maxCompressed = 16 * 1024 * 1024;
+  const overhead = 22 + 30 + 46 + 2 * 'a'.length;
+  const atLimit = encodeZip([{ name: 'a', data: new Uint8Array(maxCompressed - overhead) }]);
+  assert.equal(atLimit.byteLength, maxCompressed);
+  let thrown: unknown;
+  assert.throws(
+    () => encodeZip([{ name: 'a', data: new Uint8Array(maxCompressed - overhead + 1) }]),
+    (error: unknown) => {
+      thrown = error;
+      return error instanceof WorkspaceError && error.code === 'ZIP_TOO_LARGE';
+    },
+  );
+  assert.ok(thrown instanceof WorkspaceError);
+  const details = thrown.details;
+  assert.ok(typeof details === 'object' && details !== null && 'compressedBytes' in details);
+  assert.equal(details.compressedBytes, maxCompressed + 1);
 });

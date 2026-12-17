@@ -21,7 +21,7 @@ Use this skill after a character bundle validates on the immutable `humanoid-64`
 pxs-gen export ./my-hero --out ./dist/my-hero-export [--formats <list>] [--actions <list>] [--scale 1|2|4] [--padding 0..16] [--facing e|w] [--hide-equipment] [--bg transparent|#rrggbb] [--extension <list>]
 ```
 
-Defaults: `--formats png,gif,frames,aseprite,texturepacker,godot,manifest` (no `zip`), all actions, scale `1`, padding `0`, facing `e`, `transparent` background and no extensions. `--out` must be absent or an empty directory. Stdout is `canonicalStringify(manifest)` followed by a newline; errors go to stderr as `canonicalStringify({ code, message, details })`.
+Defaults: `--formats png,gif,frames,aseprite,texturepacker,godot,manifest` (no `zip`), all actions, scale `1`, padding `0`, facing `e`, `transparent` background and no extensions. ZIP is optional: request it with `--formats zip,manifest` or include `zip` in the format list. `--out` must be absent or an empty directory. Stdout is `canonicalStringify(manifest)` followed by a newline; errors go to stderr as `canonicalStringify({ code, message, details })`.
 
 MCP equivalent: `pxs_export { workspace, out, formats?, actions?, scale?, padding?, facing?, hideEquipment?, background?, extensions? }` returns the `pxs-gen/export-manifest/1` manifest object with the same defaults as the CLI.
 
@@ -34,7 +34,7 @@ MCP equivalent: `pxs_export { workspace, out, formats?, actions?, scale?, paddin
 - `texturepacker` — `pxs-gen export ./my-hero --out ./dist/my-hero-export --formats texturepacker` writes `<bundleId>.texturepacker.json` (TexturePacker/Phaser JSON with `animations` and no `frameTags`).
 - `godot` — `pxs-gen export ./my-hero --out ./dist/my-hero-export --formats godot` writes `<bundleId>.godot.tres` (Godot 4 `SpriteFrames` with `AtlasTexture` sub-resources and `speed = 1000.0`).
 - `manifest` — `pxs-gen export ./my-hero --out ./dist/my-hero-export --formats manifest` writes `<bundleId>.export.json` in canonical form (`pxs-gen/export-manifest/1`), including `files[]` with `path`, `bytes` and `sha256`.
-- `zip` — `pxs-gen export ./my-hero --out ./dist/my-hero-export --formats zip` writes the Viewer-ready `<bundleId>.zip` with `character.json`, optional `extensions/<id>.json` sorted by id, and `export/manifest.json` when `manifest` is also exported.
+- `zip` — `pxs-gen export ./my-hero --out ./dist/my-hero-export --formats zip` writes the optional (not in the defaults) Viewer-ready `<bundleId>.zip` with `character.json`, optional `extensions/<id>.json` sorted by id, and `export/manifest.json` when `manifest` is also exported. Use `--formats zip,manifest` to also include the manifest.
 
 ## Determinism
 
@@ -42,16 +42,17 @@ Every format is written through one pure pipeline, so identical inputs and optio
 
 ## Viewer drop check
 
-Start `pxs-gen preview` and open the printed loopback URL. Drop the Viewer-ready `<bundleId>.zip` (or a workspace output directory that produced `<bundleId>.png`) onto the Viewer stage; the showcase entry is replaced and the previous character stays loaded on invalid drops. Read `window.__PXS_VIEWER_DIAGNOSTICS__` (`pxs-gen/viewer-diagnostics/1`) and confirm `bundleId`, `contentHash`, `errorCount: 0`, `poseMissingCount: 0`, `overflowCount: 0`, and the identical hidden `<script id="pxs-viewer-diagnostics" type="application/json">` payload.
+Start `pxs-gen preview` and open the printed loopback URL. ZIP is optional: export it with `--formats zip,manifest` (or include `zip` in the format list). Drop the Viewer-ready `<bundleId>.zip` or a source workspace directory containing `character.json` onto the Viewer stage; a PNG-only export directory is not a character input. The showcase entry is replaced and the previous character stays loaded on invalid drops. Read `window.__PXS_VIEWER_DIAGNOSTICS__` (`pxs-gen/viewer-diagnostics/1`) and confirm `bundleId`, `contentHash`, `errorCount: 0`, `poseMissingCount: 0`, `overflowCount: 0`, and the identical hidden `<script id="pxs-viewer-diagnostics" type="application/json">` payload.
 
 ## Troubleshooting
 
 - Exit `0`: export succeeded and the manifest was printed.
 - Exit `1` (`USAGE`): duplicate or unknown flag, empty list, missing `--out`, missing positional, invalid scale, padding or background, or an invalid extension list.
-- Exit `2` input errors: `INPUT_INVALID`, `WORKSPACE_INVALID`, `PNG_INVALID`, `GIF_PALETTE_EXCEEDED`, `EXTENSION_INVALID`, `ACTION_UNKNOWN`, `EXPORT_OUT_NOT_EMPTY`, plus `INTERNAL_ERROR` for unexpected failures. MCP reports the same `{ code, message, details }` with `isError: true`.
+- Exit `2` input errors: `INPUT_INVALID`, `WORKSPACE_INVALID`, `PNG_INVALID`, `GIF_PALETTE_EXCEEDED`, `EXTENSION_INVALID`, `ACTION_UNKNOWN`, `EXPORT_OUT_NOT_EMPTY`, `ZIP_TOO_LARGE`, plus `INTERNAL_ERROR` for unexpected failures. MCP reports the same `{ code, message, details }` with `isError: true`.
   - `GIF_PALETTE_EXCEEDED`: the GIF palette limit was reached; reduce the palette or export another format.
   - `EXTENSION_INVALID`: the extension file is not `pxs-action-ext/2.0`, has a colliding id, or exceeds 8 extensions.
   - `EXPORT_OUT_NOT_EMPTY`: choose an absent or empty `--out` directory; existing files are never overwritten.
+  - `ZIP_TOO_LARGE`: the ZIP archive would exceed 16 MiB compressed or 64 MiB expanded; no files are written — export fewer formats or omit `zip`.
 - Exit `3` (`VALIDATION_FAILED`): the bundle or merged extensions failed validation or compilation; run `pxs-gen validate <dir> --strict` and fix the reported issues.
 - Exit `4`: any other `WorkspaceError`; read the stderr payload for `code`, `message` and `details`.
 
