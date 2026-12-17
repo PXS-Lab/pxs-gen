@@ -389,11 +389,22 @@ async function main(): Promise<void> {
       pkgDist,
       pkg.id === 'cli' ? [join(pkgDist, 'viewer', 'assets'), join(pkgDist, 'viewer', 'vendor')] : [],
     );
+    const sourceManifest = JSON.parse(
+      readFileSync(join(REPO_ROOT, 'packages', pkg.id, 'package.json'), 'utf8'),
+    ) as { description?: string; keywords?: string[] };
     const manifest = JSON.parse(readFileSync(join(stageDir, 'package.json'), 'utf8')) as {
       name?: string;
+      description?: string;
+      keywords?: string[];
       dependencies?: Record<string, string>;
     };
     if (manifest.name !== pkg.name) fail(`staged package name ${String(manifest.name)} != ${pkg.name}`);
+    if (manifest.description !== sourceManifest.description) {
+      fail(`staged ${pkg.name} manifest description does not match source`);
+    }
+    if (JSON.stringify(manifest.keywords) !== JSON.stringify(sourceManifest.keywords)) {
+      fail(`staged ${pkg.name} manifest keywords do not match source`);
+    }
     if (JSON.stringify(Object.keys(manifest.dependencies ?? {})) !== JSON.stringify(['pxs-gen'])) {
       fail(`${pkg.name} must depend only on pxs-gen: ${JSON.stringify(manifest.dependencies)}`);
     }
@@ -525,6 +536,23 @@ async function main(): Promise<void> {
     }
     const tgzFiles = readdirSync(packDir).filter((name) => name.endsWith('.tgz'));
     if (tgzFiles.length !== 3) fail(`expected exactly three tarballs in pack dir, got ${tgzFiles.length}`);
+
+    for (const tarball of tarballs) {
+      const pkg = PUBLIC_PACKAGES.find((entry) => entry.name === tarball.name);
+      if (!pkg) fail(`unexpected tarball package name ${tarball.name}`);
+      const sourceManifest = JSON.parse(
+        readFileSync(pkg.isRoot ? join(REPO_ROOT, 'package.json') : join(REPO_ROOT, 'packages', pkg.id, 'package.json'), 'utf8'),
+      ) as { description?: string; keywords?: string[] };
+      const packedManifest = JSON.parse(
+        run('tar', ['-xOf', tarball.path, 'package/package.json'], workDir),
+      ) as { description?: string; keywords?: string[] };
+      if (packedManifest.description !== sourceManifest.description) {
+        fail(`tarball ${pkg.name} manifest description does not match source`);
+      }
+      if (JSON.stringify(packedManifest.keywords) !== JSON.stringify(sourceManifest.keywords)) {
+        fail(`tarball ${pkg.name} manifest keywords do not match source`);
+      }
+    }
 
     const rootTarball = tarballs.find((tarball) => tarball.name === 'pxs-gen');
     const cliTarball = tarballs.find((tarball) => tarball.name === '@pxs-gen/cli');

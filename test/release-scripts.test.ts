@@ -48,6 +48,15 @@ function isolatedReleaseRepo(t: TestContext): string {
   mkdirSync(join(root, 'packages', 'viewer'), { recursive: true });
   cpSync(join(REPO_ROOT, 'packages/viewer/assets'), join(root, 'packages/viewer/assets'), { recursive: true });
   cpSync(join(REPO_ROOT, 'packages/viewer/dist'), join(root, 'packages/viewer/dist'), { recursive: true });
+  for (const pkg of ['workspace', 'viewer', 'cli', 'mcp'] as const) {
+    mkdirSync(join(root, 'packages', pkg), { recursive: true });
+    copyFileSync(join(REPO_ROOT, 'packages', pkg, 'package.json'), join(root, 'packages', pkg, 'package.json'));
+    if (existsSync(join(REPO_ROOT, 'packages', pkg, 'src'))) {
+      cpSync(join(REPO_ROOT, 'packages', pkg, 'src'), join(root, 'packages', pkg, 'src'), { recursive: true });
+    }
+  }
+  cpSync(join(REPO_ROOT, 'fixtures/starter-humanoid'), join(root, 'fixtures/starter-humanoid'), { recursive: true });
+  copyFileSync(join(REPO_ROOT, 'LICENSE'), join(root, 'LICENSE'));
   return root;
 }
 
@@ -643,6 +652,65 @@ test('release verification and package staging reject stale Viewer dist relative
     assert.notEqual(result.status, 0, `${entry.name}: ${result.stderr || result.stdout}`);
     assert.match(result.stderr, entry.error, `${entry.name}: ${result.stderr}`);
   }
+});
+
+test('package staging carries exact companion source descriptions and keywords', (t: TestContext) => {
+  const root = isolatedReleaseRepo(t);
+  const cliSourcePath = join(root, 'packages/cli/package.json');
+  const cliSource = JSON.parse(readText(cliSourcePath)) as { description?: string; keywords?: string[] };
+  cliSource.description = 'Source-driven CLI staging description';
+  cliSource.keywords = ['source-driven-cli', 'pxs-gen'];
+  writeFileSync(cliSourcePath, `${JSON.stringify(cliSource, null, 2)}\n`);
+  const outRoot = join(root, 'out', 'dist-packages');
+  const build = spawnSync(process.execPath, ['scripts/build-release-packages.ts'], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, PXS_GEN_PACKAGES_DIR: outRoot },
+  });
+  assert.equal(build.status, 0, build.stderr || build.stdout);
+  const staged = JSON.parse(readFileSync(join(outRoot, 'cli', 'package.json'), 'utf8')) as {
+    description?: string;
+    keywords?: string[];
+  };
+  assert.equal(staged.description, cliSource.description);
+  assert.deepEqual(staged.keywords, cliSource.keywords);
+});
+
+test('staged CLI and MCP manifests carry exact source descriptions and package-specific keywords', () => {
+  for (const companion of ['cli', 'mcp'] as const) {
+    const source = JSON.parse(
+      readFileSync(join(REPO_ROOT, 'packages', companion, 'package.json'), 'utf8'),
+    ) as { description?: string; keywords?: string[] };
+    const stagedPath = join(REPO_ROOT, 'dist-packages', companion, 'package.json');
+    assert.equal(existsSync(stagedPath), true, 'run npm run build:packages before running release tests');
+    const staged = JSON.parse(readFileSync(stagedPath, 'utf8')) as { description?: string; keywords?: string[] };
+    assert.equal(staged.description, source.description, `${companion} staged description matches source`);
+    assert.deepEqual(staged.keywords, source.keywords, `${companion} staged keywords match source`);
+  }
+});
+
+test('release verification rejects stale staged package metadata', (t: TestContext) => {
+  assert.equal(
+    existsSync(join(REPO_ROOT, 'dist-packages/cli/package.json')),
+    true,
+    'run npm run build:packages before running release tests',
+  );
+  const tempRoot = mkdtempSync(join(tmpdir(), 'pxs-gen-release-meta-'));
+  t.after(() => rmSync(tempRoot, { recursive: true, force: true }));
+  const stageRoot = join(tempRoot, 'dist-packages');
+  cpSync(join(REPO_ROOT, 'dist-packages'), stageRoot, { recursive: true });
+  const manifestPath = join(stageRoot, 'cli/package.json');
+  const manifest = JSON.parse(readText(manifestPath)) as { description?: string; keywords?: string[] };
+  manifest.description = 'Command-line authoring, preview viewer, and build tool for pxs-gen';
+  manifest.keywords = ['pixel-art', 'voxel', 'pxs-gen'];
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  const verify = spawnSync(process.execPath, ['scripts/verify-release-packages.ts'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, PXS_GEN_PACKAGES_DIR: stageRoot },
+  });
+  assert.notEqual(verify.status, 0, verify.stderr || verify.stdout);
+  assert.match(verify.stderr, /staged @pxs-gen\/cli manifest description does not match source/);
 });
 
 test('release verification honors PXS_GEN_PACKAGES_DIR staging override', (t: TestContext) => {

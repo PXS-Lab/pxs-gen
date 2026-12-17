@@ -130,7 +130,27 @@ interface RootManifest {
   version: string;
   license?: string;
   engines?: Record<string, string>;
+}
+
+interface CompanionManifest {
+  description?: string;
   keywords?: string[];
+}
+
+function loadCompanionManifest(id: CompanionPackageId): Required<CompanionManifest> {
+  const manifestPath = join(REPO_ROOT, 'packages', id, 'package.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as CompanionManifest;
+  if (typeof manifest.description !== 'string' || manifest.description.length === 0) {
+    throw new Error(`${manifestPath} must declare a non-empty description`);
+  }
+  if (
+    !Array.isArray(manifest.keywords) ||
+    manifest.keywords.length === 0 ||
+    manifest.keywords.some((keyword) => typeof keyword !== 'string' || keyword.length === 0)
+  ) {
+    throw new Error(`${manifestPath} must declare non-empty string keywords`);
+  }
+  return { description: manifest.description, keywords: manifest.keywords };
 }
 
 interface CompanionBuildSpec {
@@ -363,6 +383,7 @@ function loadCompilerOptions(rootDir: string, outDir: string): ts.CompilerOption
 function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManifest): void {
   const meta = PUBLIC_PACKAGES.find((entry) => entry.id === spec.id);
   if (!meta) throw new Error(`missing PUBLIC_PACKAGES metadata for "${spec.id}"`);
+  const companionManifest = loadCompanionManifest(spec.id);
 
   const stageDir = join(OUT_ROOT, spec.id);
   const distDir = join(stageDir, 'dist');
@@ -418,7 +439,7 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
     name: meta.name,
     version: rootManifest.version,
     type: 'module',
-    description: meta.description,
+    description: companionManifest.description,
     license: rootManifest.license ?? 'MIT',
     homepage: REPO_HOMEPAGE,
     bugs: { url: REPO_BUGS },
@@ -427,7 +448,7 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
       url: REPO_URL,
       ...(meta.repositoryDirectory ? { directory: meta.repositoryDirectory } : {}),
     },
-    keywords: rootManifest.keywords ?? ['pxs-gen'],
+    keywords: companionManifest.keywords,
     engines: rootManifest.engines ?? { node: '>=22.18.0' },
     publishConfig: { access: 'public' },
     files: [...spec.files],
