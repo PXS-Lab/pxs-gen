@@ -147,6 +147,14 @@ test('publish-release --only rejects unknown selectors and selects exact valid s
   assert.notEqual(mixedUnknown.status, 0);
   assert.match(mixedUnknown.stderr, /unknown --only package selector\(s\): @pxs-gen\/nonexistent/);
 
+  const removedPackage = spawnSync(
+    process.execPath,
+    ['scripts/publish-release.ts', '--only', 'cli,@pxs-gen/matter', '--dry-run'],
+    { cwd: REPO_ROOT, encoding: 'utf8', env },
+  );
+  assert.notEqual(removedPackage.status, 0);
+  assert.match(removedPackage.stderr, /unknown --only package selector\(s\): @pxs-gen\/matter/);
+
   const emptySelectors = spawnSync(
     process.execPath,
     ['scripts/publish-release.ts', '--only', ' , ', '--dry-run'],
@@ -324,6 +332,11 @@ test('test discovery recursively includes all eight nested v2 suites', () => {
   for (const suite of nestedSuites) {
     assert.ok(ciSelected.includes(suite), `CI discovery selects ${suite}`);
   }
+  const scriptSuites = globSync('scripts/*.test.ts').sort();
+  assert.deepEqual(scriptSuites, ['scripts/generate-v2-library.test.ts'], 'actual retained script suites');
+  for (const suite of scriptSuites) {
+    assert.ok(ciSelected.includes(suite), `CI discovery selects ${suite}`);
+  }
 
   const rootManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as {
     scripts?: Record<string, string>;
@@ -334,6 +347,9 @@ test('test discovery recursively includes all eight nested v2 suites', () => {
   const rootSelected = rootPatterns.flatMap((pattern) => globSync(pattern));
   assert.ok(rootSelected.includes('test/release-scripts.test.ts'), 'root test script selects root tests');
   for (const suite of nestedSuites) {
+    assert.ok(rootSelected.includes(suite), `root test script selects ${suite}`);
+  }
+  for (const suite of scriptSuites) {
     assert.ok(rootSelected.includes(suite), `root test script selects ${suite}`);
   }
 
