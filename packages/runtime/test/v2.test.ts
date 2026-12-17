@@ -10,8 +10,6 @@ function makeFrames(actionId: string, durations: readonly number[]) {
     width: 64 as const,
     height: 64 as const,
     durationMs,
-    requestedPose: 'default' as const,
-    resolvedPose: 'default' as const,
     rgba: new Uint8ClampedArray(64 * 64 * 4),
   }));
 }
@@ -20,7 +18,7 @@ function character() {
   return {
     contentHash: 'runtime-v2-test',
     baseId: 'humanoid-64' as const,
-    actionLib: '1.0.0' as const,
+    actionLib: '2.0.0' as const,
     canvas: 64 as const,
     groundY: 50 as const,
     frames: {

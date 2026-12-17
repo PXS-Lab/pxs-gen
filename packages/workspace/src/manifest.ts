@@ -114,15 +114,36 @@ function suppliedEffectiveParts(bundle: V2Bundle, hideEquipment: boolean): PartE
       const supplied = bundle.parts[slot];
       if (supplied && bundle.equipment[slot] === supplied.id) parts.push({ slot, part: supplied });
     }
-    if (bundle.vfxParts && bundle.vfx) {
-      for (const vfxId of GENERIC_VFX_IDS) {
-        const partId = bundle.vfx[vfxId];
-        const part = partId ? bundle.vfxParts[partId] : undefined;
+    if (bundle.vfxParts) {
+      for (const key of Object.keys(bundle.vfxParts).sort()) {
+        const part = bundle.vfxParts[key];
         if (part) parts.push({ slot: 'vfx', part });
       }
     }
   }
   return parts;
+}
+
+function actionFlags(
+  bundle: V2Bundle,
+  resolved: ResolvedBundle,
+  actionId: string,
+  hideEquipment: boolean,
+): { selectedLayers: ReadonlySet<LayerGroup>; hideHair: boolean; isAttack: boolean } {
+  const action = resolved.actions[actionId];
+  const isPreset = action.preset;
+  const preset = isPreset ? ACTION_LIBRARY[actionId as PresetActionId] : undefined;
+  const selectedLayers = new Set<LayerGroup>(
+    isPreset
+      ? LAYER_GROUPS
+      : (bundle.actionExtensions?.find((extension) => extension.id === actionId)?.layers ?? LAYER_GROUPS),
+  );
+  const helmetEntry = suppliedEffectiveParts(bundle, false).find((entry) => entry.slot === 'helmet');
+  const hideHair = !hideEquipment
+    && selectedLayers.has('head')
+    && helmetEntry?.part.hidesHair === true;
+  const isAttack = isPreset ? (preset?.tags.includes('attack') ?? false) : true;
+  return { selectedLayers, hideHair, isAttack };
 }
 
 function visiblePartsResolved(
@@ -133,27 +154,20 @@ function visiblePartsResolved(
 ): PartEntry[] {
   const action = resolved.actions[actionId];
   if (!action) return [];
-  const isPreset = action.preset;
-  const preset = isPreset ? ACTION_LIBRARY[actionId as PresetActionId] : undefined;
-  const selectedLayers = new Set<LayerGroup>(
-    isPreset
-      ? LAYER_GROUPS
-      : (bundle.actionExtensions?.find((extension) => extension.id === actionId)?.layers ?? LAYER_GROUPS),
-  );
-  const isAttack = isPreset ? (preset?.tags.includes('attack') ?? false) : true;
-  const eligibleVfx = isPreset ? new Set<string>(preset?.vfx ?? []) : null;
-  const helmetEntry = suppliedEffectiveParts(bundle, false).find((entry) => entry.slot === 'helmet');
-  const hideHair = !hideEquipment
-    && selectedLayers.has('head')
-    && helmetEntry?.part.hidesSlots?.includes('hair') === true;
+  const { selectedLayers, hideHair, isAttack } = actionFlags(bundle, resolved, actionId, hideEquipment);
+  const weaponAttack = isAttack
+    && action.frames.some((frame) => frame.resolvedLayers.weapon.variant !== 'default');
   return suppliedEffectiveParts(bundle, hideEquipment).filter(({ slot, part }) => {
     if (!selectedLayers.has(SLOT_LAYER[slot])) return false;
     if (hideEquipment && !(BODY_SLOTS as readonly string[]).includes(slot)) return false;
-    if (part.attackOnly === true && !isAttack) return false;
-    if (slot === 'vfx' && eligibleVfx !== null) {
-      if (!part.vfxId || !eligibleVfx.has(part.vfxId)) return false;
-    }
+    if (part.attackOnly === true && !weaponAttack) return false;
     if (slot === 'hair' && hideHair) return false;
+    if (slot === 'vfx') {
+      return action.frames.some((frame) => {
+        const state = frame.resolvedLayers.vfx;
+        return !state.hidden && state.partOverride === part.id;
+      });
+    }
     return true;
   });
 }
@@ -179,17 +193,30 @@ function partGeometryForCell(
   slot: CharacterSlot | 'vfx',
   part: V2Part,
   resolvedFrame: ResolvedFrame,
+  flags: { hideHair: boolean; isAttack: boolean },
   mirrored: boolean,
   scale: number,
   cellX: number,
   cellY: number,
 ): PartGeometry | null {
+  const layer = SLOT_LAYER[slot];
+  const state = resolvedFrame.resolvedLayers[layer];
+  if (state.hidden) return null;
+  if (slot === 'vfx') {
+    if (state.partOverride !== part.id) return null;
+  } else {
+    if (slot === 'hair' && flags.hideHair) return null;
+    if (
+      part.attackOnly === true &&
+      !(flags.isAttack && resolvedFrame.resolvedLayers.weapon.variant !== 'default')
+    ) return null;
+  }
   const slotAnchor = SLOT_ANCHORS[slot];
-  const dx = resolvedFrame.dx ?? 0;
-  const dy = resolvedFrame.dy ?? 0;
+  const dx = state.dx;
+  const dy = state.dy;
   const availability: Record<string, unknown> = { default: true };
   for (const pose of Object.keys(part.raster.poses ?? {})) availability[pose] = true;
-  const used = resolvePose(resolvedFrame.pose, availability)?.used ?? 'default';
+  const used = state.variant === 'default' ? 'default' : (resolvePose(state.variant, availability)?.used ?? 'default');
   const raster = used === 'default'
     ? part.raster.default
     : part.raster.poses?.[used as PoseVariant] ?? part.raster.default;
@@ -256,13 +283,14 @@ export function buildManifest(options: {
   if (!action) throw new Error(`action "${actionId}" is not resolved`);
   const resolvedFrame = action.frames[frameIndex];
   if (!resolvedFrame) throw new Error(`frame ${String(frameIndex)} is out of range for action "${actionId}"`);
-  const mirrored = (facing === 'w') !== (resolvedFrame.flip === true);
+  const mirrored = facing === 'w';
+  const flags = actionFlags(bundle, resolved, actionId, hideEquipment);
 
   const partAnchorPx: SpatialManifest['partAnchorPx'] = {};
   const parts: Record<string, Rect> = {};
   for (const { slot, part } of visiblePartsResolved(bundle, resolved, actionId, hideEquipment)) {
     if (partId !== undefined && part.id !== partId) continue;
-    const geometry = partGeometryForCell(slot, part, resolvedFrame, mirrored, scale, 0, 0);
+    const geometry = partGeometryForCell(slot, part, resolvedFrame, flags, mirrored, scale, 0, 0);
     if (geometry === null) continue;
     partAnchorPx[part.id] = geometry.anchor;
     parts[part.id] = geometry.rect;
@@ -315,33 +343,26 @@ export function buildInspectManifest(options: {
   const actionIds = Object.keys(options.frames).sort();
   const partAnchorPx: SpatialManifest['partAnchorPx'] = {};
   const parts: Record<string, Rect> = {};
-  let sheetMirrored: boolean | null = null;
-  let mirroredKnown = false;
-  let mirroredMixed = false;
+  const sheetMirrored: boolean = options.facing === 'w';
 
   for (const actionId of actionIds) {
     const action = resolved.actions[actionId];
     if (!action) continue;
     const origins = options.frames[actionId];
+    const flags = actionFlags(options.bundle, resolved, actionId, options.hideEquipment);
     const visible = visiblePartsResolved(options.bundle, resolved, actionId, options.hideEquipment)
       .filter(({ part }) => options.partId === undefined || part.id === options.partId);
     for (let frameIndex = 0; frameIndex < origins.length; frameIndex += 1) {
       const resolvedFrame = action.frames[frameIndex];
       const origin = origins[frameIndex];
       if (!resolvedFrame || !origin) continue;
-      const mirrored = (options.facing === 'w') !== (resolvedFrame.flip === true);
-      if (!mirroredKnown) {
-        sheetMirrored = mirrored;
-        mirroredKnown = true;
-      } else if (sheetMirrored !== mirrored) {
-        mirroredMixed = true;
-      }
       for (const { slot, part } of visible) {
         const geometry = partGeometryForCell(
           slot,
           part,
           resolvedFrame,
-          mirrored,
+          flags,
+          sheetMirrored,
           options.scale,
           origin.x,
           origin.y,
@@ -377,7 +398,7 @@ export function buildInspectManifest(options: {
     frameIndex: null,
     elapsedMs: null,
     facing: options.facing,
-    mirrored: mirroredMixed ? null : sheetMirrored,
+    mirrored: sheetMirrored,
     frames: options.frames,
     partAnchorPx,
     occupiedBBoxPx: {

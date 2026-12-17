@@ -13,7 +13,7 @@ import {
 } from '@pxs-gen/protocol';
 import { DECK_SPEEDS, createDeck } from '../assets/deck.js';
 
-const CLOTH = ['#112233', '#445566', '#778899'];
+const CLOTH: [string, string, string] = ['#112233', '#445566', '#778899'];
 
 function baseBundle(extensionList: ActionExtension[] = []): V2Bundle {
   return {
@@ -42,7 +42,7 @@ function extension(
     id,
     name: `Extension ${id}`,
     loop: false,
-    frames: [{ pose: 'default', durationMs: 100 }],
+    frames: [{ durationMs: 100, layers: {} }],
     ...overrides,
   };
 }
@@ -222,9 +222,9 @@ test('deck enables only after the first drawFrame and delegates pixels to drawFr
 
 test('play, pause, single-step and restart are deterministic through CharacterController', () => {
   const rawFrames: ActionFrame[] = [
-    { pose: 'default', durationMs: 100 },
-    { pose: 'default', durationMs: 100 },
-    { pose: 'default', durationMs: 100 },
+    { durationMs: 100, layers: {} },
+    { durationMs: 100, layers: {} },
+    { durationMs: 100, layers: {} },
   ];
   const bundle = baseBundle([extension('probe', { frames: rawFrames })]);
   const scheduler = new RecordingScheduler();
@@ -283,9 +283,9 @@ test('play, pause, single-step and restart are deterministic through CharacterCo
 
 test('scheduled playback ticks notify onFrame without a prior step, including restart and selection', () => {
   const frames: ActionFrame[] = [
-    { pose: 'default', durationMs: 100 },
-    { pose: 'default', durationMs: 100 },
-    { pose: 'default', durationMs: 100 },
+    { durationMs: 100, layers: {} },
+    { durationMs: 100, layers: {} },
+    { durationMs: 100, layers: {} },
   ];
   const bundle = baseBundle([
     extension('probe', { frames, loop: true }),
@@ -336,10 +336,10 @@ test('scheduled playback ticks notify onFrame without a prior step, including re
 
 test('four playback speeds scale elapsed deterministically and unsupported speeds reject', () => {
   const rawFrames: ActionFrame[] = [
-    { pose: 'default', durationMs: 100 },
-    { pose: 'default', durationMs: 100 },
-    { pose: 'default', durationMs: 100 },
-    { pose: 'default', durationMs: 100 },
+    { durationMs: 100, layers: {} },
+    { durationMs: 100, layers: {} },
+    { durationMs: 100, layers: {} },
+    { durationMs: 100, layers: {} },
   ];
   const bundle = baseBundle([extension('speed_ext', { loop: true, frames: rawFrames })]);
 

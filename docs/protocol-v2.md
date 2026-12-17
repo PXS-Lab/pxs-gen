@@ -35,11 +35,11 @@ A character is one self-contained `character.json`:
   "schemaVersion": "pxs-gen/2.0",
   "id": "knight",
   "base": "humanoid-64",
-  "actionLib": "1.0.0",
+  "actionLib": "2.0.0",
   "palette": {
     "ramps": {
-      "skin": ["#d9a679", "#9c6d47"],
-      "primary": ["#5c6b7d", "#39465a", "#1c2430"]
+      "skin": ["#9c6d47", "#bb8a60", "#d9a679"],
+      "primary": ["#1c2430", "#39465a", "#5c6b7d"]
     },
     "slotRamps": { "head": "skin", "torso": "primary", "legs": "primary", "helmet": "primary" },
     "outline": "classic_ink",
@@ -50,7 +50,7 @@ A character is one self-contained `character.json`:
       "id": "knight-helm",
       "slot": "helmet",
       "raster": {
-        "default": { "grid": ["..1111..", ".122221."], "anchor": [4, 1] }
+        "default": { "grid": ["..3333..", ".311113."], "anchor": [4, 1] }
       }
     }
   },
@@ -143,7 +143,7 @@ Maps and limits:
 
 ## 4. Preset Action Library (28 Actions)
 
-`ACTION_LIBRARY` on `actionLib: "1.0.0"` exposes 28 immutable preset actions. Each action defines `id`, `name`, `loop`, `tags`, `vfx`, and ordered frames `{ pose, durationMs, dx?, dy?, flip? }`.
+`ACTION_LIBRARY` on `actionLib: "2.0.0"` exposes 28 immutable preset actions. Each action defines `id`, `name`, `loop`, `tags`, `vfx`, and ordered frames `{ durationMs, layers }`, where `layers` maps layer groups to transforms `{ dx?, dy?, variant?, hidden?, partOverride? }`.
 
 | # | Id | Name | Loop | Frames | VFX |
 |---:|---|---|---|---:|---|
@@ -187,11 +187,9 @@ Bundles may attach up to 8 custom actions in `actionExtensions`. Each extension 
 - `schemaVersion`: `pxs-action-ext/2.0`.
 - `id`: same id pattern; must not duplicate a preset id or an earlier extension id (`V2_ACTION_DUPLICATE`).
 - `name`: string; `loop`: boolean.
-- `frames`: non-empty array of at most 256 frames. Each frame allows only `pose`, `durationMs`, `dx`, `dy`, `flip`:
-  - `pose`: one of the 14 closed pose variants.
+- `frames`: non-empty array of at most 256 frames. Each frame allows only `durationMs` and `layers`:
   - `durationMs`: integer 1–1000.
-  - `dx`: optional integer -20..9; `dy`: optional integer -6..10.
-  - `flip`: optional boolean (combined with compile `facing`).
+  - `layers`: object mapping layer groups to transforms `{ dx?, dy?, variant?, hidden?, partOverride? }`; `dx` is an integer -20..9, `dy` is an integer -6..10, `variant` is one of the 14 closed pose variants, and `partOverride` is legal only on the `vfx` layer.
 - `layers`: optional array of distinct `LayerGroup` values; defaults to all 9 layer groups in compositor order.
 
 Extensions are validated by `validateActionExtension` and also when compiled/loaded; compiled action ordering is the 28 presets in constant order followed by extension ids sorted lexicographically.
@@ -206,7 +204,7 @@ Extensions are validated by `validateActionExtension` and also when compiled/loa
 
 `compileV2Bundle(bundle, options)` / `compileV2Character(bundle, options)` throw `V2ValidationError` when shape validation fails. Options are `{ facing?: 'e' | 'w', hideEquipment?: boolean }`. Compilation is deterministic and derives `contentHash` from the canonicalized bundle (with empty `vfxParts`/`vfx`/`actionExtensions` normalized), `facing` and `hideEquipment`.
 
-`V2Character` exposes `contentHash`, `baseId`, `actionLib`, `canvas: 64`, `groundY: 50`, `frames` (per action `{ loop, frames }`), `diagnostics` and `poseCoverage`. Each `V2Frame` is `{ actionId, frameIndex, width: 64, height: 64, durationMs, requestedPose, resolvedPose, rgba }`.
+`V2Character` exposes `contentHash`, `baseId`, `actionLib`, `canvas: 64`, `groundY: 50`, `frames` (per action `{ loop, frames }`), `diagnostics` and `poseCoverage`. Each `V2Frame` is `{ actionId, frameIndex, width: 64, height: 64, durationMs, rgba }`.
 
 Structural diagnostic codes (`StructuralDiagnostic` `{ code, severity, actionId, frameIndex, path, details }`):
 
@@ -230,10 +228,10 @@ Structural diagnostic codes (`StructuralDiagnostic` `{ code, severity, actionId,
 `writeBuild(workspace, outDir)` writes canonical `character.json` and `character.build.json`:
 
 - `schema: "pxs-gen/build/2.0"`, `baseId`, `actionLib`, `contentHash`, `canvas: 64`, `groundY: 50`, `facing`, `hideEquipment`.
-- `frames`: map of action id to `{ loop, frames }`; each frame stores `actionId`, `frameIndex`, `width: 64`, `height: 64`, `durationMs`, `requestedPose`, `resolvedPose`, and base64 RGBA bytes.
+- `frames`: map of action id to `{ loop, frames }`; each frame stores `actionId`, `frameIndex`, `width: 64`, `height: 64`, `durationMs`, and base64 RGBA bytes.
 - `diagnostics`: full structural diagnostics array.
 
-`readBuild(path)` verifies the artifact shape, pose ids, diagnostic codes and 64×64 base64 frame payloads.
+`readBuild(path)` verifies the artifact shape, diagnostic codes and 64×64 base64 frame payloads.
 
 ### Spatial manifest (`pxs-gen/spatial-manifest/2.0`)
 

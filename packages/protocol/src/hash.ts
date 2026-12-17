@@ -109,3 +109,17 @@ export function canonicalHash(value: unknown): string {
   const text = canonicalStringify(value);
   return `${fnv1a32(text).toString(16).padStart(8, '0')}${murmur3x8632(text).toString(16).padStart(8, '0')}`;
 }
+
+const FNV64_OFFSET = 0xcbf29ce484222325n;
+const FNV64_PRIME = 0x100000001b3n;
+const FNV64_MASK = 0xffffffffffffffffn;
+
+/** FNV-1a 64-bit over raw bytes, lowercase 16-hex. */
+export function hashBytes(bytes: Uint8Array | Uint8ClampedArray): string {
+  let hash = FNV64_OFFSET;
+  for (let index = 0; index < bytes.length; index += 1) {
+    hash ^= BigInt(bytes[index]);
+    hash = (hash * FNV64_PRIME) & FNV64_MASK;
+  }
+  return hash.toString(16).padStart(16, '0');
+}

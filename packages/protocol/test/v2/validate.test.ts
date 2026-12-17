@@ -15,7 +15,7 @@ function validBundle(): Record<string, unknown> {
     base: BASE_ID,
     actionLib: ACTION_LIB_VERSION,
     palette: {
-      ramps: { steel: ['#111111', '#222222'] },
+      ramps: { steel: ['#111111', '#222222', '#333333'] },
       slotRamps: { chest: 'steel' },
       outline: 'sel_out_unified',
       ink: '#111122',
@@ -62,7 +62,7 @@ test('minimal valid 2.0 bundle passes shape validation', () => {
     id: 'custom_jab',
     name: 'Custom Jab',
     loop: false,
-    frames: [{ pose: 'strike', durationMs: 90 }],
+    frames: [{ durationMs: 90, layers: { arms: { variant: 'strike' } } }],
   }];
   expectValid(withExtension);
 });
@@ -75,7 +75,7 @@ test('bundle schema, base and action library gates use stable codes and pointers
   expectIssue({ ...validBundle(), schemaVersion: 'pxs-gen/1.0' }, 'V2_SCHEMA_UNSUPPORTED', '/schemaVersion');
   expectIssue({ ...validBundle(), schemaVersion: 2 }, 'V2_SCHEMA_UNSUPPORTED', '/schemaVersion');
   expectIssue({ ...validBundle(), base: 'humanoid-48' }, 'V2_BASE_UNKNOWN', '/base');
-  expectIssue({ ...validBundle(), actionLib: '2.0.0' }, 'V2_ACTIONLIB_UNSUPPORTED', '/actionLib');
+  expectIssue({ ...validBundle(), actionLib: '1.0.0' }, 'V2_ACTIONLIB_UNSUPPORTED', '/actionLib');
   expectIssue({ ...validBundle(), id: 'Hero' }, 'V2_ID_INVALID', '/id');
   expectIssue({ ...validBundle(), id: 'a'.repeat(65) }, 'V2_ID_INVALID', '/id');
 
@@ -106,10 +106,87 @@ test('root and nested forbidden override fields are rejected at JSON Pointers', 
   expectIssue(rasterField, 'V2_FIELD_FORBIDDEN', '/parts/chest/raster/default/symbols');
 });
 
-test('palette ramps, slot bindings, outline and ink are strictly validated', () => {
+test('palette ramps enforce 3/6 tuples, hex colors and strictly increasing luma', () => {
+  const validSix = validBundle();
+  (validSix.palette as Record<string, unknown>).ramps = {
+    steel: ['#000000', '#111111', '#222222', '#333333', '#444444', '#555555'],
+  };
+  expectValid(validSix);
+
+  for (const ramp of [
+    ['#111111', '#222222'],
+    ['#111111', '#222222', '#333333', '#444444'],
+    ['#111111', '#222222', '#333333', '#444444', '#555555'],
+    ['#111111', '#222222', '#333333', '#444444', '#555555', '#666666', '#777777'],
+    [],
+  ]) {
+    const bundle = validBundle();
+    (bundle.palette as Record<string, unknown>).ramps = { steel: ramp };
+    expectIssue(bundle, 'V2_PALETTE_INVALID', '/palette/ramps/steel');
+  }
+
   const reserved = validBundle();
-  (reserved.palette as Record<string, unknown>).ramps = { body_primary: ['#000000'] };
+  (reserved.palette as Record<string, unknown>).ramps = { body_primary: ['#111111', '#222222', '#333333'] };
   expectIssue(reserved, 'V2_PALETTE_INVALID', '/palette/ramps/body_primary');
+
+  const reservedVfx = validBundle();
+  (reservedVfx.palette as Record<string, unknown>).ramps = { vfx: ['#111111', '#222222', '#333333'] };
+  expectIssue(reservedVfx, 'V2_PALETTE_INVALID', '/palette/ramps/vfx');
+
+  const badColor = validBundle();
+  (badColor.palette as Record<string, unknown>).ramps = { steel: ['#12345', '#222222', 'red'] };
+  expectIssue(badColor, 'V2_PALETTE_INVALID', '/palette/ramps/steel');
+
+  const flatLuma = validBundle();
+  (flatLuma.palette as Record<string, unknown>).ramps = { steel: ['#111111', '#111111', '#333333'] };
+  expectIssue(flatLuma, 'V2_PALETTE_INVALID', '/palette/ramps/steel');
+
+  const decreasingLuma = validBundle();
+  (decreasingLuma.palette as Record<string, unknown>).ramps = { steel: ['#333333', '#222222', '#111111'] };
+  expectIssue(decreasingLuma, 'V2_PALETTE_INVALID', '/palette/ramps/steel');
+
+  const badSixLuma = validBundle();
+  (badSixLuma.palette as Record<string, unknown>).ramps = {
+    steel: ['#000000', '#111111', '#333333', '#333333', '#444444', '#555555'],
+  };
+  expectIssue(badSixLuma, 'V2_PALETTE_INVALID', '/palette/ramps/steel');
+
+  const badRampName = validBundle();
+  (badRampName.palette as Record<string, unknown>).ramps = { Bad: ['#111111', '#222222', '#333333'] };
+  expectIssue(badRampName, 'V2_ID_INVALID', '/palette/ramps/Bad');
+
+  const tooManyRamps = validBundle();
+  const ramps: Record<string, string[]> = {};
+  for (let index = 0; index < 17; index += 1) ramps[`r${index}`] = ['#111111', '#222222', '#333333'];
+  (tooManyRamps.palette as Record<string, unknown>).ramps = ramps;
+  (tooManyRamps.palette as Record<string, unknown>).slotRamps = { chest: 'r0' };
+  expectIssue(tooManyRamps, 'V2_LIMIT_EXCEEDED', '/palette/ramps');
+});
+
+test('palette materials and slot bindings are strictly validated', () => {
+  const primary = validBundle();
+  (primary.palette as Record<string, unknown>).materials = { primary: 'steel' };
+  expectIssue(primary, 'V2_FIELD_FORBIDDEN', '/palette/materials/primary');
+
+  const unknownMaterial = validBundle();
+  (unknownMaterial.palette as Record<string, unknown>).materials = { scales: 'steel' };
+  expectIssue(unknownMaterial, 'V2_PALETTE_INVALID', '/palette/materials/scales');
+
+  const unknownMaterialRamp = validBundle();
+  (unknownMaterialRamp.palette as Record<string, unknown>).materials = { skin: 'missing' };
+  expectIssue(unknownMaterialRamp, 'V2_PALETTE_INVALID', '/palette/materials/skin');
+
+  const tooManyMaterials = validBundle();
+  (tooManyMaterials.palette as Record<string, unknown>).materials = {
+    skin: 'steel', hair: 'steel', metal: 'steel', wood: 'steel', cloth: 'steel',
+    under: 'steel', trim: 'steel', accent: 'steel', gem: 'steel', glow: 'steel',
+    vfx: 'steel', beta: 'steel', extra: 'steel',
+  };
+  expectIssue(tooManyMaterials, 'V2_LIMIT_EXCEEDED', '/palette/materials');
+
+  const validMaterials = validBundle();
+  (validMaterials.palette as Record<string, unknown>).materials = { skin: 'steel' };
+  expectValid(validMaterials);
 
   const unknownRamp = validBundle();
   (unknownRamp.palette as Record<string, unknown>).slotRamps = { chest: 'missing' };
@@ -123,32 +200,6 @@ test('palette ramps, slot bindings, outline and ink are strictly validated', () 
   (unknownSlot.palette as Record<string, unknown>).slotRamps = { chest: 'steel', hat: 'steel' };
   expectIssue(unknownSlot, 'V2_SLOT_UNKNOWN', '/palette/slotRamps/hat');
 
-  const badRampName = validBundle();
-  (badRampName.palette as Record<string, unknown>).ramps = { Bad: ['#ffffff'] };
-  expectIssue(badRampName, 'V2_ID_INVALID', '/palette/ramps/Bad');
-
-  const tooManyColors = validBundle();
-  (tooManyColors.palette as Record<string, unknown>).ramps = {
-    steel: ['#000000', '#111111', '#222222', '#333333', '#444444', '#555555', '#666666', '#777777', '#888888'],
-  };
-  expectIssue(tooManyColors, 'V2_LIMIT_EXCEEDED', '/palette/ramps/steel');
-
-  const emptyRamp = validBundle();
-  (emptyRamp.palette as Record<string, unknown>).ramps = { steel: [] };
-  expectIssue(emptyRamp, 'V2_PALETTE_INVALID', '/palette/ramps/steel');
-
-  const badColor = validBundle();
-  (badColor.palette as Record<string, unknown>).ramps = { steel: ['#12345', 'red'] };
-  expectIssue(badColor, 'V2_PALETTE_INVALID', '/palette/ramps/steel/0');
-  expectIssue(badColor, 'V2_PALETTE_INVALID', '/palette/ramps/steel/1');
-
-  const tooManyRamps = validBundle();
-  const ramps: Record<string, string[]> = {};
-  for (let index = 0; index < 17; index += 1) ramps[`r${index}`] = ['#000000'];
-  (tooManyRamps.palette as Record<string, unknown>).ramps = ramps;
-  (tooManyRamps.palette as Record<string, unknown>).slotRamps = { chest: 'r0' };
-  expectIssue(tooManyRamps, 'V2_LIMIT_EXCEEDED', '/palette/ramps');
-
   expectIssue(
     { ...validBundle(), palette: { ...(validBundle().palette as object), outline: 'sticker_unified' } },
     'V2_PALETTE_INVALID',
@@ -159,6 +210,114 @@ test('palette ramps, slot bindings, outline and ink are strictly validated', () 
     'V2_PALETTE_INVALID',
     '/palette/ink',
   );
+});
+
+test('semantic symbol alphabet, letter materials and per-part symbol rebinding', () => {
+  const withGrid = (grid: string[], extra?: (bundle: Record<string, unknown>) => void): Record<string, unknown> => {
+    const bundle = validBundle();
+    const raster = (bundle.parts as Record<string, Record<string, Record<string, Record<string, unknown>>>>).chest.raster.default;
+    raster.grid = grid;
+    raster.anchor = [0, 0];
+    extra?.(bundle);
+    return bundle;
+  };
+
+  expectValid(withGrid(['123456']));
+  expectValid(withGrid(['#1 .']));
+  expectIssue(withGrid(['8']), 'V2_RASTER_INVALID', '/parts/chest/raster/default/grid/0');
+  expectIssue(withGrid(['Z']), 'V2_RASTER_INVALID', '/parts/chest/raster/default/grid/0');
+  expectIssue(withGrid(['s']), 'V2_PALETTE_INVALID', '/palette/materials/skin');
+
+  const withSkinMaterial = (grid: string[], extra?: (bundle: Record<string, unknown>) => void): Record<string, unknown> => {
+    const bundle = withGrid(grid, extra);
+    (bundle.palette as Record<string, unknown>).materials = { skin: 'steel' };
+    return bundle;
+  };
+  expectValid(withSkinMaterial(['sS1']));
+  expectValid(withSkinMaterial(['s.'], (bundle) => {
+    const chest = (bundle.parts as Record<string, Record<string, unknown>>).chest;
+    chest.symbols = { '2': 'skin' };
+  }));
+  expectValid(withGrid(['1'], (bundle) => {
+    const chest = (bundle.parts as Record<string, Record<string, unknown>>).chest;
+    chest.symbols = { '2': 'primary' };
+  }));
+
+  const badSymbolKey = withGrid(['1'], (bundle) => {
+    const chest = (bundle.parts as Record<string, Record<string, unknown>>).chest;
+    chest.symbols = { '7': 'primary' };
+  });
+  expectIssue(badSymbolKey, 'V2_RASTER_INVALID', '/parts/chest/raster/symbols/7');
+
+  const badSymbolValue = withGrid(['1'], (bundle) => {
+    const chest = (bundle.parts as Record<string, Record<string, unknown>>).chest;
+    chest.symbols = { '2': 'metal' };
+  });
+  expectIssue(badSymbolValue, 'V2_RASTER_INVALID', '/parts/chest/raster/symbols/2');
+
+  const badSymbolValueType = withGrid(['1'], (bundle) => {
+    const chest = (bundle.parts as Record<string, Record<string, unknown>>).chest;
+    chest.symbols = { '2': 4 };
+  });
+  expectIssue(badSymbolValueType, 'V2_RASTER_INVALID', '/parts/chest/raster/symbols/2');
+});
+
+test('part flags hidesHair, noOutline and attackOnly are validated per slot', () => {
+  const helmetBundle = (hidesHair: unknown): Record<string, unknown> => {
+    const bundle = validBundle();
+    (bundle.palette as Record<string, unknown>).slotRamps = { chest: 'steel', helmet: 'steel' };
+    bundle.parts = {
+      chest: (bundle.parts as Record<string, unknown>).chest,
+      helmet: {
+        id: 'helm',
+        slot: 'helmet',
+        hidesHair,
+        raster: { default: { grid: ['1'], anchor: [0, 0] } },
+      },
+    };
+    bundle.equipment = { chest: 'chest-plate', helmet: 'helm' };
+    return bundle;
+  };
+  expectValid(helmetBundle(true));
+  expectValid(helmetBundle(false));
+  expectIssue(helmetBundle('yes'), 'V2_HIDE_INVALID', '/parts/helmet/hidesHair');
+
+  const hidesOnChest = validBundle();
+  ((hidesOnChest.parts as Record<string, Record<string, unknown>>).chest).hidesHair = true;
+  expectIssue(hidesOnChest, 'V2_HIDE_INVALID', '/parts/chest/hidesHair');
+
+  const legacyHides = validBundle();
+  ((legacyHides.parts as Record<string, Record<string, unknown>>).chest).hidesSlots = ['hair'];
+  expectIssue(legacyHides, 'V2_FIELD_FORBIDDEN', '/parts/chest/hidesSlots');
+
+  const badOutline = validBundle();
+  ((badOutline.parts as Record<string, Record<string, unknown>>).chest).noOutline = 'yes';
+  expectIssue(badOutline, 'V2_RASTER_INVALID', '/parts/chest/noOutline');
+  const goodOutline = validBundle();
+  ((goodOutline.parts as Record<string, Record<string, unknown>>).chest).noOutline = true;
+  expectValid(goodOutline);
+
+  const attackOnChest = validBundle();
+  ((attackOnChest.parts as Record<string, Record<string, unknown>>).chest).attackOnly = true;
+  expectIssue(attackOnChest, 'V2_FIELD_FORBIDDEN', '/parts/chest/attackOnly');
+
+  const weaponBundle = (attackOnly: unknown): Record<string, unknown> => {
+    const bundle = validBundle();
+    (bundle.palette as Record<string, unknown>).slotRamps = { chest: 'steel', weapon: 'steel' };
+    bundle.parts = {
+      chest: (bundle.parts as Record<string, unknown>).chest,
+      weapon: {
+        id: 'sword',
+        slot: 'weapon',
+        attackOnly,
+        raster: { default: { grid: ['1'], anchor: [0, 0] } },
+      },
+    };
+    bundle.equipment = { chest: 'chest-plate', weapon: 'sword' };
+    return bundle;
+  };
+  expectValid(weaponBundle(true));
+  expectIssue(weaponBundle('yes'), 'V2_FIELD_FORBIDDEN', '/parts/weapon/attackOnly');
 });
 
 test('part records, slots, equipment and duplicate ids resolve strictly', () => {
@@ -195,11 +354,10 @@ test('part records, slots, equipment and duplicate ids resolve strictly', () => 
   expectIssue(duplicate, 'V2_PART_DUPLICATE', '/parts/cape/id');
 });
 
-test('part raster rectangularity, symbol palette range, anchors and limits are enforced', () => {
+test('part raster rectangularity, anchors and slot limits are enforced', () => {
   const bundleWithGrid = (grid: string[], anchor: unknown, slot = 'chest', limitType = 'part'): Record<string, unknown> => {
     const bundle = validBundle();
-    const slotRamp = slot === 'cape' ? 'steel' : 'steel';
-    (bundle.palette as Record<string, unknown>).slotRamps = { [slot]: slotRamp };
+    (bundle.palette as Record<string, unknown>).slotRamps = { [slot]: 'steel' };
     if (limitType === 'part') {
       bundle.parts = {
         [slot]: { id: `${slot}-part`, slot, raster: { default: { grid, anchor } } },
@@ -210,9 +368,7 @@ test('part raster rectangularity, symbol palette range, anchors and limits are e
   };
 
   expectIssue(bundleWithGrid(['11', '1'], [0, 0]), 'V2_RASTER_INVALID', '/parts/chest/raster/default/grid/1');
-  expectIssue(bundleWithGrid(['0'], [0, 0]), 'V2_RASTER_INVALID', '/parts/chest/raster/default/grid/0');
-  expectIssue(bundleWithGrid(['A'], [0, 0]), 'V2_RASTER_INVALID', '/parts/chest/raster/default/grid/0');
-  expectIssue(bundleWithGrid(['3'], [0, 0]), 'V2_PALETTE_INVALID', '/parts/chest/raster/default/grid/0');
+  expectIssue(bundleWithGrid([''], [0, 0]), 'V2_RASTER_INVALID', '/parts/chest/raster/default/grid/0');
   expectIssue(bundleWithGrid([], [0, 0]), 'V2_RASTER_INVALID', '/parts/chest/raster/default/grid');
   expectIssue(bundleWithGrid(['1'], [0, 1]), 'V2_ANCHOR_INVALID', '/parts/chest/raster/default/anchor');
   expectIssue(bundleWithGrid(['1'], [-1, 0]), 'V2_ANCHOR_INVALID', '/parts/chest/raster/default/anchor');
@@ -235,123 +391,101 @@ test('part raster rectangularity, symbol palette range, anchors and limits are e
   const unknownPoseRaster = (unknownPose.parts as Record<string, Record<string, Record<string, unknown>>>).chest.raster;
   unknownPoseRaster.poses = { hover: { grid: ['1'], anchor: [0, 0] } };
   expectIssue(unknownPose, 'V2_POSE_UNKNOWN', '/parts/chest/raster/poses/hover');
-
-  const hidesOnChest = validBundle();
-  ((hidesOnChest.parts as Record<string, Record<string, unknown>>).chest).hidesSlots = ['hair'];
-  expectIssue(hidesOnChest, 'V2_HIDE_INVALID', '/parts/chest/hidesSlots');
-
-  const helmetBundle = (hidesSlots: unknown): Record<string, unknown> => {
-    const bundle = validBundle();
-    (bundle.palette as Record<string, unknown>).slotRamps = { chest: 'steel', helmet: 'steel' };
-    bundle.parts = {
-      chest: (bundle.parts as Record<string, unknown>).chest,
-      helmet: {
-        id: 'helm',
-        slot: 'helmet',
-        hidesSlots,
-        raster: { default: { grid: ['1'], anchor: [0, 0] } },
-      },
-    };
-    bundle.equipment = { chest: 'chest-plate', helmet: 'helm' };
-    return bundle;
-  };
-  expectValid(helmetBundle(['hair']));
-  expectIssue(helmetBundle(['hair', 'hair']), 'V2_HIDE_INVALID', '/parts/helmet/hidesSlots/1');
-  expectIssue(helmetBundle(['head']), 'V2_HIDE_INVALID', '/parts/helmet/hidesSlots/0');
-
-  const attackOnChest = validBundle();
-  ((attackOnChest.parts as Record<string, Record<string, unknown>>).chest).attackOnly = true;
-  expectIssue(attackOnChest, 'V2_FIELD_FORBIDDEN', '/parts/chest/attackOnly');
-
-  const weaponBundle = (attackOnly: unknown): Record<string, unknown> => {
-    const bundle = validBundle();
-    (bundle.palette as Record<string, unknown>).slotRamps = { chest: 'steel', weapon: 'steel' };
-    bundle.parts = {
-      chest: (bundle.parts as Record<string, unknown>).chest,
-      weapon: {
-        id: 'sword',
-        slot: 'weapon',
-        attackOnly,
-        raster: { default: { grid: ['1'], anchor: [0, 0] } },
-      },
-    };
-    bundle.equipment = { chest: 'chest-plate', weapon: 'sword' };
-    return bundle;
-  };
-  expectValid(weaponBundle(true));
-  expectIssue(weaponBundle('yes'), 'V2_FIELD_FORBIDDEN', '/parts/weapon/attackOnly');
 });
 
-test('VFX parts and maps must agree and resolve ramps', () => {
-  const vfxBundle = (): Record<string, unknown> => {
+test('VFX parts require noOutline true, allow fallback ramps and validate mapping', () => {
+  const vfxBundle = (overrides: (part: Record<string, unknown>, bundle: Record<string, unknown>) => void = () => {}): Record<string, unknown> => {
     const bundle = validBundle();
-    (bundle.palette as Record<string, unknown>).vfxRamps = { vfx_slash_arc: 'steel' };
+    (bundle.palette as Record<string, unknown>).materials = { vfx: 'steel' };
     bundle.vfxParts = {
       spark: {
         id: 'spark',
         slot: 'vfx',
         vfxId: 'vfx_slash_arc',
-        raster: { default: { grid: ['1'], anchor: [0, 0] } },
+        noOutline: true,
+        raster: { default: { grid: ['vV#1'], anchor: [0, 0] } },
       },
     };
     bundle.vfx = { vfx_slash_arc: 'spark' };
+    overrides(((bundle.vfxParts as Record<string, Record<string, unknown>>).spark), bundle);
     return bundle;
   };
   expectValid(vfxBundle());
 
-  const unresolved = vfxBundle();
-  unresolved.vfx = {};
+  const letterWithoutMaterial = vfxBundle((part, bundle) => {
+    part.raster = { default: { grid: ['vV1'], anchor: [0, 0] } };
+    delete (bundle.palette as Record<string, unknown>).materials;
+  });
+  expectIssue(letterWithoutMaterial, 'V2_PALETTE_INVALID', '/palette/materials/vfx');
+  const digitsWithoutMaterial = vfxBundle((part, bundle) => {
+    part.raster = { default: { grid: ['1#'], anchor: [0, 0] } };
+    delete (bundle.palette as Record<string, unknown>).materials;
+  });
+  expectValid(digitsWithoutMaterial);
+
+  const missingNoOutline = vfxBundle((part) => { delete part.noOutline; });
+  expectIssue(missingNoOutline, 'V2_RASTER_INVALID', '/vfxParts/spark/noOutline');
+  const falseNoOutline = vfxBundle((part) => { part.noOutline = false; });
+  expectIssue(falseNoOutline, 'V2_RASTER_INVALID', '/vfxParts/spark/noOutline');
+
+  const customVfxRamp = vfxBundle((_part, bundle) => {
+    (bundle.palette as Record<string, unknown>).vfxRamps = { vfx_slash_arc: 'steel' };
+  });
+  expectValid(customVfxRamp);
+  const badVfxRamp = vfxBundle((_part, bundle) => {
+    (bundle.palette as Record<string, unknown>).vfxRamps = { vfx_slash_arc: 'missing' };
+  });
+  expectIssue(badVfxRamp, 'V2_PALETTE_INVALID', '/palette/vfxRamps/vfx_slash_arc');
+
+  const unresolved = vfxBundle((_part, bundle) => { bundle.vfx = {}; });
   expectIssue(unresolved, 'V2_PART_UNRESOLVED', '/vfxParts/spark');
 
-  const badPartRef = vfxBundle();
-  badPartRef.vfx = { vfx_slash_arc: 'missing' };
+  const badPartRef = vfxBundle((_part, bundle) => { bundle.vfx = { vfx_slash_arc: 'missing' }; });
   expectIssue(badPartRef, 'V2_PART_UNRESOLVED', '/vfx/vfx_slash_arc');
 
-  const unknownVfxKey = vfxBundle();
-  unknownVfxKey.vfx = { ...(unknownVfxKey.vfx as object), vfx_missing: 'spark' };
+  const unknownVfxKey = vfxBundle((_part, bundle) => {
+    bundle.vfx = { ...(bundle.vfx as object), vfx_missing: 'spark' };
+  });
   expectIssue(unknownVfxKey, 'V2_VFX_UNKNOWN', '/vfx/vfx_missing');
 
-  const missingVfxRamp = vfxBundle();
-  (missingVfxRamp.palette as Record<string, unknown>).vfxRamps = {};
-  expectIssue(missingVfxRamp, 'V2_PALETTE_INVALID', '/palette/vfxRamps/vfx_slash_arc');
-
-  const unknownVfxId = vfxBundle();
-  const vfxParts = unknownVfxId.vfxParts as Record<string, Record<string, unknown>>;
-  vfxParts.spark.vfxId = 'vfx_missing';
+  const unknownVfxId = vfxBundle((part) => { part.vfxId = 'vfx_missing'; });
   expectIssue(unknownVfxId, 'V2_VFX_UNKNOWN', '/vfxParts/spark/vfxId');
 
-  const vfxKeyMismatch = vfxBundle();
-  const renamedParts = vfxKeyMismatch.vfxParts as Record<string, Record<string, unknown>>;
-  renamedParts.spark_renamed = renamedParts.spark;
-  delete renamedParts.spark;
-  vfxKeyMismatch.vfx = { vfx_slash_arc: 'spark_renamed' };
+  const vfxKeyMismatch = vfxBundle((_part, bundle) => {
+    const parts = bundle.vfxParts as Record<string, Record<string, unknown>>;
+    parts.spark_renamed = parts.spark;
+    delete parts.spark;
+    bundle.vfx = { vfx_slash_arc: 'spark_renamed' };
+  });
   expectIssue(vfxKeyMismatch, 'V2_PART_UNRESOLVED', '/vfxParts/spark_renamed/id');
 
-  const wrongSlot = vfxBundle();
-  const wrongParts = wrongSlot.vfxParts as Record<string, Record<string, unknown>>;
-  wrongParts.spark.slot = 'chest';
+  const wrongSlot = vfxBundle((part) => { part.slot = 'chest'; });
   expectIssue(wrongSlot, 'V2_PART_SLOT_MISMATCH', '/vfxParts/spark/slot');
 
-  const duplicateVfx = vfxBundle();
-  (duplicateVfx.vfxParts as Record<string, Record<string, unknown>>).spark2 = {
-    id: 'spark2',
-    slot: 'vfx',
-    vfxId: 'vfx_slash_arc',
-    raster: { default: { grid: ['1'], anchor: [0, 0] } },
-  };
-  expectIssue(duplicateVfx, 'V2_PART_DUPLICATE', '/vfxParts/spark2/vfxId');
-
-  const tooManyVfx = vfxBundle();
-  const many: Record<string, unknown> = {};
-  for (let index = 0; index < 15; index += 1) {
-    many[`v${index}`] = {
-      id: `v${index}`,
+  const duplicateVfx = vfxBundle((_part, bundle) => {
+    (bundle.vfxParts as Record<string, Record<string, unknown>>).spark2 = {
+      id: 'spark2',
       slot: 'vfx',
       vfxId: 'vfx_slash_arc',
+      noOutline: true,
       raster: { default: { grid: ['1'], anchor: [0, 0] } },
     };
-  }
-  tooManyVfx.vfxParts = many;
+  });
+  expectIssue(duplicateVfx, 'V2_PART_DUPLICATE', '/vfxParts/spark2/vfxId');
+
+  const tooManyVfx = vfxBundle((_part, bundle) => {
+    const many: Record<string, unknown> = {};
+    for (let index = 0; index < 15; index += 1) {
+      many[`v${index}`] = {
+        id: `v${index}`,
+        slot: 'vfx',
+        vfxId: 'vfx_slash_arc',
+        noOutline: true,
+        raster: { default: { grid: ['1'], anchor: [0, 0] } },
+      };
+    }
+    bundle.vfxParts = many;
+  });
   expectIssue(tooManyVfx, 'V2_LIMIT_EXCEEDED', '/vfxParts');
 });
 
@@ -362,9 +496,20 @@ test('embedded action extensions report prefixed paths, duplicates and limits', 
     id: 'custom_bad',
     name: 'Custom Bad',
     loop: false,
-    frames: [{ pose: 'hover', durationMs: 100 }],
+    frames: [{ durationMs: 100, layers: { legs: { variant: 'hover' } } }],
   }];
-  expectIssue(embeddedBad, 'V2_POSE_UNKNOWN', '/actionExtensions/0/frames/0/pose');
+  expectIssue(embeddedBad, 'V2_POSE_UNKNOWN', '/actionExtensions/0/frames/0/layers/legs/variant');
+
+  const outOfScope: Record<string, unknown> = validBundle();
+  outOfScope.actionExtensions = [{
+    schemaVersion: 'pxs-action-ext/2.0',
+    id: 'custom_scope',
+    name: 'Custom Scope',
+    loop: false,
+    layers: ['legs'],
+    frames: [{ durationMs: 100, layers: { head: { hidden: true } } }],
+  }];
+  expectIssue(outOfScope, 'V2_LAYER_UNKNOWN', '/actionExtensions/0/frames/0/layers/head');
 
   const duplicate: Record<string, unknown> = validBundle();
   duplicate.actionExtensions = [
@@ -373,17 +518,27 @@ test('embedded action extensions report prefixed paths, duplicates and limits', 
       id: 'custom_same',
       name: 'Same One',
       loop: false,
-      frames: [{ pose: 'default', durationMs: 100 }],
+      frames: [{ durationMs: 100, layers: {} }],
     },
     {
       schemaVersion: 'pxs-action-ext/2.0',
       id: 'custom_same',
       name: 'Same Two',
       loop: false,
-      frames: [{ pose: 'default', durationMs: 100 }],
+      frames: [{ durationMs: 100, layers: {} }],
     },
   ];
   expectIssue(duplicate, 'V2_ACTION_DUPLICATE', '/actionExtensions/1/id');
+
+  const invalidVariant: Record<string, unknown> = validBundle();
+  invalidVariant.actionExtensions = [{
+    schemaVersion: 'pxs-action-ext/2.0',
+    id: 'custom_head_variant',
+    name: 'Custom Head Variant',
+    loop: false,
+    frames: [{ durationMs: 100, layers: { head: { variant: 'thrust' } } }],
+  }];
+  expectIssue(invalidVariant, 'V2_ACTION_INVALID', '/actionExtensions/0/frames/0/layers/head/variant');
 
   const presetCollision: Record<string, unknown> = validBundle();
   presetCollision.actionExtensions = [{
@@ -391,7 +546,7 @@ test('embedded action extensions report prefixed paths, duplicates and limits', 
     id: 'attack_dual',
     name: 'Collision',
     loop: false,
-    frames: [{ pose: 'default', durationMs: 100 }],
+    frames: [{ durationMs: 100, layers: {} }],
   }];
   expectIssue(presetCollision, 'V2_ACTION_DUPLICATE', '/actionExtensions/0/id');
 
@@ -401,7 +556,7 @@ test('embedded action extensions report prefixed paths, duplicates and limits', 
     id: `ext_${index}`,
     name: `Ext ${index}`,
     loop: false,
-    frames: [{ pose: 'default', durationMs: 100 }],
+    frames: [{ durationMs: 100, layers: {} }],
   }));
   expectIssue(tooMany, 'V2_LIMIT_EXCEEDED', '/actionExtensions');
 });
@@ -437,59 +592,9 @@ test('bundle validation is total for malformed roots, cycles and non-finite numb
     id: 'bad_duration',
     name: 'Bad Duration',
     loop: false,
-    frames: [{ pose: 'default', durationMs: Number.NaN }],
+    frames: [{ durationMs: Number.NaN, layers: {} }],
   }];
   expectIssue(nonFiniteExtension, 'V2_FRAME_INVALID', '/actionExtensions/0/frames/0/durationMs');
-});
-
-test('implicit frozen body rasters validate capacity against rebound slot ramps', () => {
-  const bundleWithHeadRamp = (rampName: string, colors: string[]): Record<string, unknown> => {
-    const bundle = validBundle();
-    bundle.parts = {};
-    bundle.equipment = {};
-    bundle.palette = {
-      ramps: { [rampName]: colors },
-      slotRamps: { head: rampName },
-      outline: 'classic_ink',
-      ink: '#000000',
-    };
-    return bundle;
-  };
-
-  expectIssue(
-    bundleWithHeadRamp('mono', ['#112233']),
-    'V2_PALETTE_INVALID',
-    '/palette/slotRamps/head',
-  );
-  expectValid(bundleWithHeadRamp('duo', ['#112233', '#445566']));
-
-  const torsoMono = validBundle();
-  torsoMono.parts = {};
-  torsoMono.equipment = {};
-  torsoMono.palette = {
-    ramps: { mono: ['#112233'] },
-    slotRamps: { torso: 'mono' },
-    outline: 'classic_ink',
-    ink: '#000000',
-  };
-  expectValid(torsoMono);
-
-  const explicitHead = validBundle();
-  explicitHead.palette = {
-    ramps: { mono: ['#112233'] },
-    slotRamps: { head: 'mono' },
-    outline: 'classic_ink',
-    ink: '#000000',
-  };
-  explicitHead.parts = {
-    head: {
-      id: 'head',
-      slot: 'head',
-      raster: { default: { grid: ['1'], anchor: [0, 0] } },
-    },
-  };
-  explicitHead.equipment = {};
-  expectValid(explicitHead);
 });
 
 test('validation reporting is sorted by severity, path, code and message', () => {

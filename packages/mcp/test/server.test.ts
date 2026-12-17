@@ -31,7 +31,7 @@ function overflowBundle(): V2Bundle {
     ...bundle,
     palette: {
       ...bundle.palette,
-      ramps: { ...bundle.palette.ramps, blade: ['#aabbcc'] },
+      ramps: { ...bundle.palette.ramps, blade: ['#8899aa', '#aabbcc', '#ccddee'] },
       slotRamps: { ...bundle.palette.slotRamps, weapon: 'blade' },
     },
     parts: {

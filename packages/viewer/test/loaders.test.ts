@@ -26,7 +26,7 @@ function baseBundle(extra: Record<string, unknown> = {}) {
     base: BASE_ID,
     actionLib: ACTION_LIB_VERSION,
     palette: {
-      ramps: { cloth: ['#112233', '#445566'] },
+      ramps: { cloth: ['#112233', '#445566', '#778899'] },
       slotRamps: {},
       outline: 'classic_ink',
       ink: '#000000',
@@ -43,7 +43,7 @@ function extension(id: string, extra: Record<string, unknown> = {}) {
     id,
     name: `Extension ${id}`,
     loop: false,
-    frames: [{ pose: 'default', durationMs: 100 }],
+    frames: [{ durationMs: 100, layers: {} }],
     ...extra,
   };
 }

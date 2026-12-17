@@ -8,10 +8,10 @@
     {
       "id": "knight",
       "bundle": "examples/characters/knight/character.json",
-      "bundleSha256": "fcc444697afdfa238d664c85eebecb8041dc6823cc8a5bce89cb225179798234",
+      "bundleSha256": "c2b5920e675b70e1c3ec2f894f05da2384a7016cd57bcd3e20dc331c10d2f062",
       "png": {
         "path": "docs/assets/showcase-knight.png",
-        "sha256": "f4951b13dda742ee2f0577dee3b9e144566dd30382543bc3c980940071e10298",
+        "sha256": "41607aa3ae711adeb5d6312a6c9e860bfa834ee426c97f53e54ed0c399c355ed",
         "width": 256,
         "height": 256,
         "action": "idle",
@@ -20,11 +20,11 @@
       },
       "gif": {
         "path": "docs/assets/showcase-knight-idle.gif",
-        "sha256": "cf4fb4d50fedcd2c0e17945f21aba9bdabfc2dca0a5a674332121831f9836d23",
+        "sha256": "4a13172affd1f98132934ee00848fa61573f1e83fe785c3d853ed2ad908c475a",
         "width": 256,
         "height": 256,
         "action": "idle",
-        "frameCount": 2,
+        "frameCount": 4,
         "delayMs": 200,
         "scale": 4
       }
@@ -32,10 +32,10 @@
     {
       "id": "mage",
       "bundle": "examples/characters/mage/character.json",
-      "bundleSha256": "9147fe5be4390cfb5dd388ff705f1e4783adb3951885dbeb979a1a35fc20ca95",
+      "bundleSha256": "860b110f5ce7bcd133d129e4b47de892e557342b1c45103b4b5e21bad72c6477",
       "png": {
         "path": "docs/assets/showcase-mage.png",
-        "sha256": "828bdad42a85fcab884001cddc04fec7b7e6d2fe9d53175b1a4a1f6a35969d6b",
+        "sha256": "31f775ec7c0643100a887be4638f7179af7e433b9fee49d1e1ab0cf0103f993d",
         "width": 256,
         "height": 256,
         "action": "idle",
@@ -44,11 +44,11 @@
       },
       "gif": {
         "path": "docs/assets/showcase-mage-idle.gif",
-        "sha256": "3d953c079d5b01c45e9347ad78e45a5e5c5bcdc1eeb629579d099ac5409d0bb0",
+        "sha256": "127bd8725315d00559ce4b15dc6920b79455b240834e19abca5d74aa2b110008",
         "width": 256,
         "height": 256,
         "action": "idle",
-        "frameCount": 2,
+        "frameCount": 4,
         "delayMs": 200,
         "scale": 4
       }
@@ -56,10 +56,10 @@
     {
       "id": "rogue",
       "bundle": "examples/characters/rogue/character.json",
-      "bundleSha256": "7aad7a38d564e69bb69c7ab94ebec021c4921701da7ab6183b395351cfe37431",
+      "bundleSha256": "52be50742273b13c25b67dc2a4a80e33ba1de7c85da12b80d7aed15f132dff7b",
       "png": {
         "path": "docs/assets/showcase-rogue.png",
-        "sha256": "30198ed96f8080d21a21f24749f5ca4628a183bb8c25e49773d8c95f8f750ae5",
+        "sha256": "da8ba569e7fa62f7e2e23173fc66022050b51caddc53738795c02eeeaf32774d",
         "width": 256,
         "height": 256,
         "action": "idle",
@@ -68,11 +68,11 @@
       },
       "gif": {
         "path": "docs/assets/showcase-rogue-idle.gif",
-        "sha256": "504701a8e92faca4fbd0461a2f6362ea92e8a243e5591a03deb2daad2b96b8b6",
+        "sha256": "942b6fe0f5d32bc0f2e371a65c52751c4a3c51de5906bae6428300645c27fb60",
         "width": 256,
         "height": 256,
         "action": "idle",
-        "frameCount": 2,
+        "frameCount": 4,
         "delayMs": 200,
         "scale": 4
       }
@@ -80,10 +80,10 @@
     {
       "id": "engineer",
       "bundle": "examples/characters/engineer/character.json",
-      "bundleSha256": "e150d3b9f27935314a46257ff556367680e82ca10d740a29f052e73fd3dc7528",
+      "bundleSha256": "98e6f063399ee7f681e24c8117b14ab548b7b36b43ffa1f1fc711e400bf3a53c",
       "png": {
         "path": "docs/assets/showcase-engineer.png",
-        "sha256": "3d30a7cf8f7cdf3cd592fc67858a8342120900c959e97051dc573c1eb057af9f",
+        "sha256": "a972556e6d79a33b1e4839e5b0b58f1fdffc959ac6b654c3bae6ef277f6bf130",
         "width": 256,
         "height": 256,
         "action": "idle",
@@ -92,11 +92,11 @@
       },
       "gif": {
         "path": "docs/assets/showcase-engineer-idle.gif",
-        "sha256": "513f1eaab0fc994d60aee2559416192ebcc5f9c3e9d6ee47b0ad03823a05c233",
+        "sha256": "dde0778aedb1cd1ac31f803f43059725881a07d4f7c4b0ca21ec97e1910917ba",
         "width": 256,
         "height": 256,
         "action": "idle",
-        "frameCount": 2,
+        "frameCount": 4,
         "delayMs": 200,
         "scale": 4
       }
@@ -104,10 +104,10 @@
     {
       "id": "archer",
       "bundle": "examples/characters/archer/character.json",
-      "bundleSha256": "81eae485eddf44918b73e0c4dfc268a6d5348fd160e44654e883d4f385dff87a",
+      "bundleSha256": "a9749c200eacdca88f8bbdd08ecc7da4cd51963f423298d74306d17bca38322e",
       "png": {
         "path": "docs/assets/showcase-archer.png",
-        "sha256": "cf1a49660353d1ee8d0d052242436be1fd7ff6f7fd8328baec22efc7bfbe7fe5",
+        "sha256": "95c6a4dd8bbc43f79e6cef27202559de9a8663b220303c8d51300cc41ca044fb",
         "width": 256,
         "height": 256,
         "action": "idle",
@@ -116,11 +116,11 @@
       },
       "gif": {
         "path": "docs/assets/showcase-archer-idle.gif",
-        "sha256": "34b299bea02cc9d6b1f6b877718c16b18b5b082a2e6d22388bcbce10e2353701",
+        "sha256": "78077fcc390ca85d4a03b8f0d2bd2ca755f69718d9c24b3372f52f35b2a11158",
         "width": 256,
         "height": 256,
         "action": "idle",
-        "frameCount": 2,
+        "frameCount": 4,
         "delayMs": 200,
         "scale": 4
       }
@@ -128,7 +128,7 @@
   ],
   "hero": {
     "path": "docs/assets/pxs-gen-hero.png",
-    "sha256": "17a19d604a48037e6b7723dba9ad09ca8b29210354933cdf9d2827b512e8d9e4",
+    "sha256": "2e45ba2a1b688f119ff83a7e209711b7daf09e36ed748edb87557793a8768bc8",
     "width": 1280,
     "height": 320,
     "scale": 4

@@ -1,11 +1,12 @@
 /**
  * Outline passes and buffer writes shared by the 2.0 compositor.
  *
- * `inkSilhouette` runs the unified silhouette pass once: `sel_out_unified`
- * samples the adjacent material ramp's outline tier, other styles use ink.
- * Pass A inks the silhouette, then Pass B squares bottom corners for flagged
- * cells. `applySelOutAo` darkens lower cells under higher non-VFX layers, and
- * `writeBuffer`/`createFrameRgba`/`mirrorFrame` produce the final RGBA frame.
+ * `inkSilhouette` runs one isolated outline layer: `sel_out_unified` samples
+ * the adjacent material ramp's outline tier, `classic_ink` uses the palette
+ * ink. Pass A inks the silhouette, then Pass B squares bottom corners for
+ * flagged cells. `applySelOutAo` darkens lower cells under higher non-VFX
+ * layers, and `writeBuffer`/`createFrameRgba`/`mirrorFrame` produce the final
+ * RGBA frame.
  */
 
 import type { RGBA } from '@pxs-gen/protocol';
@@ -23,7 +24,7 @@ function inkCell(ink: RGBA): Cell {
   return {
     rgba: ink,
     material: null,
-    shade: 0,
+    tier: 'outline',
     layerOrder: -1,
     outlineable: false,
     noOutline: true,
@@ -47,11 +48,12 @@ function isOutlineCell(cell: Cell | null | undefined): boolean {
 }
 
 /**
- * One outline pass over a composite buffer. `sticker_unified` always uses ink;
- * `sel_out_unified` samples the adjacent material ramp's outline tier. Pass A
- * inks the silhouette, then Pass B squares bottom corners for flagged cells.
+ * One outline pass over an isolated composite buffer. `classic_ink` always
+ * uses ink; `sel_out_unified` samples the adjacent material ramp's outline
+ * tier. Pass A inks the silhouette, then Pass B squares bottom corners for
+ * flagged cells.
  */
-export function inkSilhouette(buffer: PixelBuffer, style: 'sticker_unified' | 'sel_out_unified', ink: RGBA): void {
+export function inkSilhouette(buffer: PixelBuffer, style: 'classic_ink' | 'sel_out_unified', ink: RGBA): void {
   const { width, height } = buffer;
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -96,8 +98,8 @@ export function inkSilhouette(buffer: PixelBuffer, style: 'sticker_unified' | 's
 
 /**
  * Sel-Out internal AO: only the cell directly above casts it. A lower colour
- * cell under a higher non-VFX layer of another material takes `deep` at
- * shade <= 1 and `dark` otherwise.
+ * cell under a higher non-VFX layer of another material takes `deep` at tier
+ * `dark` and `dark` at tiers `mid`, `light` or `highlight`.
  */
 export function applySelOutAo(buffer: PixelBuffer): void {
   const updates: Array<{ index: number; cell: Cell }> = [];
@@ -106,11 +108,11 @@ export function applySelOutAo(buffer: PixelBuffer): void {
       const index = y * buffer.width + x;
       const cell = buffer.cells[index];
       if (!cell || cell.material === null || cell.noOutline) continue;
-      if (cell.vfx || cell.shade === 0) continue;
+      if (cell.vfx || cell.tier === 'deep' || cell.tier === 'outline') continue;
       const above = at(buffer, x, y - 1);
       if (!above || above.material === null || above.noOutline || above.vfx) continue;
       if (above.layerOrder <= cell.layerOrder || above.material === cell.material) continue;
-      const tier = cell.shade <= 1 ? cell.deep : cell.dark;
+      const tier = cell.tier === 'dark' ? cell.deep : cell.dark;
       if (tier) updates.push({ index, cell: { ...cell, rgba: tier } });
     }
   }

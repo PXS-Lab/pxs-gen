@@ -2,73 +2,89 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  ACTION_LIB_VERSION,
-  BASE_ID,
   COMPOSITOR_PASSES,
+  LAYER_GROUPS,
   SLOT_ANCHORS,
-  type ActionExtension,
-  type OutlineStyle,
+  type LayerGroup,
   type PoseRaster,
-  type V2Bundle,
+  type V2Palette,
+  type V2Part,
 } from '@pxs-gen/protocol';
-import { compileV2Character } from '../../src/index.ts';
+import {
+  composeV2Frame,
+  resolveColorRamp,
+  type V2LayerTransform,
+  type V2LayerTransforms,
+  type V2ScenePart,
+} from '../../src/index.ts';
+import { applySelOutAo } from '../../src/outline.ts';
+import { createBuffer, type Cell } from '../../src/raster.ts';
 
-interface MutablePalette {
-  ramps: Record<string, string[]>;
-  slotRamps: Record<string, string>;
-  vfxRamps?: Record<string, string>;
-  outline: OutlineStyle;
-  ink: string;
-}
+const SLOT_LAYER: Readonly<Record<string, LayerGroup>> = {
+  head: 'head',
+  torso: 'torso',
+  bust: 'bust',
+  arms: 'arms',
+  legs: 'legs',
+  hair: 'head',
+  helmet: 'head',
+  chest: 'torso',
+  arms_gear: 'arms',
+  legs_gear: 'legs',
+  cape: 'cape',
+  weapon: 'weapon',
+  offhand: 'offhand',
+  vfx: 'vfx',
+};
 
-interface MutablePart {
-  id: string;
-  slot: string;
-  raster: { default: PoseRaster; poses?: Record<string, PoseRaster> };
-  hidesSlots?: string[];
-  attackOnly?: boolean;
-  vfxId?: string;
-}
+const CLOTH = ['#112233', '#445566', '#778899'] as const;
+const SKIN = ['#7d503b', '#b98362', '#dcb08f'] as const;
+const METAL = ['#333333', '#777777', '#bbbbbb'] as const;
 
-interface MutableBundle {
-  schemaVersion: string;
-  id: string;
-  base: string;
-  actionLib: string;
-  palette: MutablePalette;
-  parts: Record<string, MutablePart>;
-  vfxParts?: Record<string, MutablePart>;
-  equipment: Record<string, string>;
-  vfx?: Record<string, string>;
-  actionExtensions?: ActionExtension[];
-  [key: string]: unknown;
-}
+const PALETTE: V2Palette = {
+  ramps: {
+    cloth: CLOTH,
+    skin: SKIN,
+    metal: METAL,
+  },
+  materials: {
+    skin: 'skin',
+    metal: 'metal',
+  },
+  slotRamps: {
+    head: 'skin',
+    torso: 'cloth',
+    bust: 'cloth',
+    arms: 'skin',
+    legs: 'cloth',
+    hair: 'skin',
+    helmet: 'metal',
+    chest: 'metal',
+    arms_gear: 'metal',
+    legs_gear: 'metal',
+    cape: 'cloth',
+    weapon: 'metal',
+    offhand: 'metal',
+  },
+  outline: 'classic_ink',
+  ink: '#000000',
+};
 
-const INK = [0, 0, 0, 255];
-const BODY_SKIN = [209, 160, 122, 255];
-const BODY_PRIMARY = [107, 114, 128, 255];
-const CLOTH = ['#112233', '#445566', '#778899'];
-const CLOTH0 = [17, 34, 51, 255];
-const STEEL = ['#aa0000', '#00aa00', '#0000aa'];
-const STEEL0 = [170, 0, 0, 255];
-
-function baseBundle(edit: (bundle: MutableBundle) => void = () => {}): V2Bundle {
-  const bundle: MutableBundle = {
-    schemaVersion: 'pxs-gen/2.0',
-    id: 'hero',
-    base: BASE_ID,
-    actionLib: ACTION_LIB_VERSION,
-    palette: {
-      ramps: { cloth: [...CLOTH], steel: [...STEEL] },
-      slotRamps: {},
-      outline: 'classic_ink',
-      ink: '#000000',
-    },
-    parts: {},
-    equipment: {},
-  };
-  edit(bundle);
-  return bundle as unknown as V2Bundle; // test builder constructs unvalidated JSON fixtures
+function layers(
+  overrides: Partial<Record<LayerGroup, Partial<V2LayerTransform>>> = {},
+): V2LayerTransforms {
+  const result = {} as Record<LayerGroup, V2LayerTransform>;
+  for (const layer of LAYER_GROUPS) {
+    result[layer] = {
+      dx: 0,
+      dy: 0,
+      variant: 'default',
+      hidden: false,
+      partOverride: null,
+      ...overrides[layer],
+    };
+  }
+  return result;
 }
 
 function singleCellAt(slot: string, x: number, y: number, symbol = '1'): PoseRaster {
@@ -92,31 +108,37 @@ function singleCellAt(slot: string, x: number, y: number, symbol = '1'): PoseRas
   return { grid, anchor: [ax, ay] };
 }
 
-function addPart(
-  bundle: MutableBundle,
+function makePart(
   slot: string,
   id: string,
   raster: PoseRaster,
-  extra: Partial<Pick<MutablePart, 'hidesSlots' | 'attackOnly' | 'vfxId'>> = {},
-  ramp = 'cloth',
-): void {
-  if (slot === 'vfx') {
-    bundle.vfxParts ??= {};
-    bundle.vfxParts[id] = { id, slot: 'vfx', raster: { default: raster }, ...extra };
-    if (extra.vfxId) {
-      bundle.palette.vfxRamps ??= {};
-      bundle.palette.vfxRamps[extra.vfxId] = ramp;
-      bundle.vfx ??= {};
-      bundle.vfx[extra.vfxId] = id;
-    }
-    return;
-  }
-  bundle.parts[slot] = { id, slot, raster: { default: raster }, ...extra };
-  bundle.palette.slotRamps[slot] = ramp;
+  extra: Partial<V2Part> = {},
+): V2Part {
+  return { id, slot: slot as V2Part['slot'], raster: { default: raster }, ...extra };
 }
 
-function equip(bundle: MutableBundle, slot: string, id: string): void {
-  bundle.equipment[slot] = id;
+function scenePart(
+  slot: string,
+  part: V2Part,
+  dx = 0,
+  dy = 0,
+  extra: Partial<V2ScenePart> = {},
+): V2ScenePart {
+  return {
+    slot: slot as V2ScenePart['slot'],
+    part,
+    layer: SLOT_LAYER[slot],
+    isBase: false,
+    raster: part.raster.default,
+    dx,
+    dy,
+    requestedPose: 'default',
+    resolvedPose: 'default',
+    fallbackSource: 'exact',
+    sourcePath: `/parts/${slot}`,
+    noOutline: part.noOutline === true,
+    ...extra,
+  };
 }
 
 function pixel(rgba: Uint8ClampedArray, x: number, y: number): number[] {
@@ -124,241 +146,358 @@ function pixel(rgba: Uint8ClampedArray, x: number, y: number): number[] {
   return [rgba[index], rgba[index + 1], rgba[index + 2], rgba[index + 3]];
 }
 
-function customExtension(overrides: Partial<ActionExtension> = {}): ActionExtension {
-  return {
-    schemaVersion: 'pxs-action-ext/2.0',
-    id: 'probe',
-    name: 'Probe',
-    loop: false,
-    frames: [{ pose: 'default', durationMs: 100 }],
-    ...overrides,
-  };
+function hex(hexValue: string): number[] {
+  return [
+    Number.parseInt(hexValue.slice(1, 3), 16),
+    Number.parseInt(hexValue.slice(3, 5), 16),
+    Number.parseInt(hexValue.slice(5, 7), 16),
+    255,
+  ];
 }
 
-test('pass order is frozen data and all ten passes are observed in the composite', () => {
+test('the frozen ten passes all write their slot cells in order', () => {
   assert.deepEqual([...COMPOSITOR_PASSES], [
     'cape', 'body_merged', 'legs_gear', 'chest', 'vfx',
     'weapon', 'arms_merged', 'head_hair_merged', 'helmet', 'offhand',
   ]);
-  const character = compileV2Character(baseBundle());
-  const rgba = character.frames.idle.frames[0].rgba;
-  let minX = 64;
-  let maxX = -1;
-  let minY = 64;
-  let maxY = -1;
-  for (let y = 0; y < 64; y += 1) {
-    for (let x = 0; x < 64; x += 1) {
-      if (pixel(rgba, x, y)[3] === 0) continue;
-      minX = Math.min(minX, x);
-      maxX = Math.max(maxX, x);
-      minY = Math.min(minY, y);
-      maxY = Math.max(maxY, y);
+
+  const targets: Array<[string, number, number, string]> = [
+    ['cape', 20, 20, 'cloth'],
+    ['torso', 32, 40, 'cloth'],
+    ['legs', 32, 45, 'cloth'],
+    ['chest', 34, 42, 'metal'],
+    ['vfx', 40, 36, 'vfx'],
+    ['weapon', 38, 41, 'metal'],
+    ['arms', 30, 38, 'skin'],
+    ['head', 32, 30, 'skin'],
+    ['helmet', 32, 28, 'metal'],
+    ['offhand', 26, 38, 'metal'],
+  ];
+  const scene = targets.map(([slot, x, y]) =>
+    scenePart(slot, makePart(slot, `${slot}_part`, singleCellAt(slot, x, y))));
+  const vfxPart = scene.find((part) => part.slot === 'vfx')!.part;
+  vfxPart.noOutline = true;
+
+  const frame = composeV2Frame(scene, layers({ vfx: { partOverride: 'vfx_slash_arc' } }), PALETTE);
+  for (const [slot, x, y] of targets) {
+    const ramp = PALETTE.slotRamps[slot as keyof typeof PALETTE.slotRamps] ?? 'vfx';
+    const colors = PALETTE.ramps[ramp] ?? ['#6f9fb5', '#bfe7f5', '#f4fbff'];
+    assert.deepEqual(
+      pixel(frame.rgba, x, y),
+      hex(colors[0]),
+      `${slot} pass writes ${x},${y}`,
+    );
+  }
+});
+
+test('body_merged clips torso and bust at legsTopY and writes legs last', () => {
+  const torsoGrid: string[] = [];
+  for (let row = 0; row < 13; row += 1) {
+    torsoGrid.push(row === 11 || row === 12 ? '1' : '.');
+  }
+  const torso = makePart('torso', 'torso', { grid: torsoGrid, anchor: [0, 7] });
+  const legs = makePart('legs', 'legs', {
+    grid: ['1', '.', '.', '.', '.', '.'],
+    anchor: [0, 1],
+  });
+  const frame = composeV2Frame(
+    [scenePart('torso', torso), scenePart('legs', legs)],
+    layers(),
+    PALETTE,
+  );
+  assert.deepEqual(pixel(frame.rgba, 32, 44), hex(CLOTH[0]), 'legs overwrite the kept torso hem');
+  assert.deepEqual(pixel(frame.rgba, 32, 45), [0, 0, 0, 255], 'torso below legsTopY is dropped');
+});
+
+test('legs and legs_gear square their bottom corners', () => {
+  const legs = makePart('legs', 'legs', {
+    grid: ['11', '11'],
+    anchor: [0, 0],
+  });
+  const frame = composeV2Frame(
+    [scenePart('legs', legs, 0, 3)],
+    layers({ legs: { dy: 3 } }),
+    PALETTE,
+  );
+  assert.deepEqual(pixel(frame.rgba, 32, 50), [0, 0, 0, 255], 'bottom outline');
+  assert.deepEqual(pixel(frame.rgba, 33, 50), [0, 0, 0, 255], 'bottom outline');
+  assert.deepEqual(pixel(frame.rgba, 31, 50), [0, 0, 0, 255], 'squared bottom-left corner');
+  assert.deepEqual(pixel(frame.rgba, 34, 50), [0, 0, 0, 255], 'squared bottom-right corner');
+});
+
+test('VFX and other noOutline cells never seed an outline or receive AO', () => {
+  const vfx = makePart('vfx', 'spark', singleCellAt('vfx', 40, 36), {
+    noOutline: true,
+    vfxId: 'vfx_slash_arc',
+  });
+  const vfxFrame = composeV2Frame(
+    [scenePart('vfx', vfx)],
+    layers({ vfx: { partOverride: 'vfx_slash_arc' } }),
+    PALETTE,
+  );
+  assert.deepEqual(pixel(vfxFrame.rgba, 40, 36), hex('#6f9fb5'));
+  assert.deepEqual(pixel(vfxFrame.rgba, 39, 36), [0, 0, 0, 0], 'no outline left of VFX');
+  assert.deepEqual(pixel(vfxFrame.rgba, 40, 35), [0, 0, 0, 0], 'no outline above VFX');
+
+  const plain = makePart('cape', 'cape', singleCellAt('cape', 40, 36));
+  const plainFrame = composeV2Frame([scenePart('cape', plain)], layers(), PALETTE);
+  assert.deepEqual(pixel(plainFrame.rgba, 39, 36), [0, 0, 0, 255], 'normal cell grows outline');
+});
+
+test('hidesHair removes hair from the head pass while keeping the helmet', () => {
+  const head = makePart('head', 'head', singleCellAt('head', 32, 30));
+  const hair = makePart('hair', 'hair', singleCellAt('hair', 40, 36));
+  const helmet = makePart('helmet', 'helm', singleCellAt('helmet', 32, 28), { hidesHair: true });
+  const frame = composeV2Frame(
+    [scenePart('head', head), scenePart('hair', hair), scenePart('helmet', helmet)],
+    layers(),
+    PALETTE,
+  );
+  assert.deepEqual(pixel(frame.rgba, 40, 36), [0, 0, 0, 0], 'hair omitted');
+  assert.deepEqual(pixel(frame.rgba, 32, 30), hex(SKIN[0]), 'head remains');
+  assert.deepEqual(pixel(frame.rgba, 32, 28), hex(METAL[0]), 'helmet remains');
+});
+
+test('attackOnly weapon is gated by the weapon layer variant', () => {
+  const weapon = makePart('weapon', 'blade', singleCellAt('weapon', 38, 41), { attackOnly: true });
+  const hidden = composeV2Frame(
+    [scenePart('weapon', weapon)],
+    layers({ weapon: { variant: 'default' } }),
+    PALETTE,
+  );
+  assert.deepEqual(pixel(hidden.rgba, 38, 41), [0, 0, 0, 0]);
+
+  const shown = composeV2Frame(
+    [scenePart('weapon', weapon)],
+    layers({ weapon: { variant: 'strike' } }),
+    PALETTE,
+  );
+  assert.deepEqual(pixel(shown.rgba, 38, 41), hex(METAL[0]));
+});
+
+test('semantic symbols resolve primary tiers, material letters and digit rebinding', () => {
+  const torso = makePart('torso', 'semantic', {
+    grid: [
+      '123456',
+      'sSmM',
+      '#.....',
+    ],
+    anchor: [0, 0],
+  }, { symbols: { '2': 'skin' } });
+  const frame = composeV2Frame([scenePart('torso', torso)], layers(), PALETTE);
+  const cloth = resolveColorRamp(CLOTH, [0, 0, 0, 255]);
+  assert.deepEqual(pixel(frame.rgba, 32, 40), hex(CLOTH[0]), 'digit 1 = dark');
+  assert.deepEqual(pixel(frame.rgba, 33, 40), hex(SKIN[1]), 'digit 2 rebound to skin mid');
+  assert.deepEqual(pixel(frame.rgba, 34, 40), hex(CLOTH[2]), 'digit 3 = light');
+  assert.deepEqual(pixel(frame.rgba, 35, 40), [...cloth.highlight], 'digit 4 = highlight');
+  assert.deepEqual(pixel(frame.rgba, 36, 40), [...cloth.deep], 'digit 5 = deep');
+  assert.deepEqual(pixel(frame.rgba, 37, 40), [...cloth.outline], 'digit 6 = outline');
+  assert.deepEqual(pixel(frame.rgba, 32, 41), hex(SKIN[0]), 'lowercase s = skin dark');
+  assert.deepEqual(pixel(frame.rgba, 33, 41), hex(SKIN[2]), 'uppercase S = skin light');
+  assert.deepEqual(pixel(frame.rgba, 34, 41), hex(METAL[0]), 'lowercase m = metal dark');
+  assert.deepEqual(pixel(frame.rgba, 35, 41), hex(METAL[2]), 'uppercase M = metal light');
+  assert.deepEqual(pixel(frame.rgba, 32, 42), [0, 0, 0, 255], '# = palette ink');
+});
+
+test('applySelOutAo darkens dark-tier cells to deep and mid/light/highlight to dark', () => {
+  const cloth = resolveColorRamp(CLOTH, [0, 0, 0, 255]);
+  const skin = resolveColorRamp(SKIN, [0, 0, 0, 255]);
+  const buffer = createBuffer(64, 64);
+  const lower = (tier: Cell['tier'], y: number): Cell => ({
+    rgba: cloth[tier],
+    material: 'cloth',
+    tier,
+    layerOrder: 1,
+    outlineable: true,
+    noOutline: false,
+    vfx: false,
+    squareBottomCorners: false,
+    deep: cloth.deep,
+    dark: cloth.dark,
+    outline: cloth.outline,
+    generated: false,
+  });
+  const skinCell: Cell = {
+    rgba: skin.dark,
+    material: 'skin',
+    tier: 'dark',
+    layerOrder: 6,
+    outlineable: true,
+    noOutline: false,
+    vfx: false,
+    squareBottomCorners: false,
+    deep: skin.deep,
+    dark: skin.dark,
+    outline: skin.outline,
+    generated: false,
+  };
+  buffer.cells[39 * 64 + 32] = { ...skinCell };
+  buffer.cells[40 * 64 + 32] = lower('dark', 40);
+  buffer.cells[39 * 64 + 33] = { ...skinCell };
+  buffer.cells[40 * 64 + 33] = lower('mid', 40);
+  buffer.cells[39 * 64 + 34] = { ...skinCell };
+  buffer.cells[40 * 64 + 34] = lower('light', 40);
+  buffer.cells[39 * 64 + 35] = { ...skinCell };
+  buffer.cells[40 * 64 + 35] = lower('highlight', 40);
+  applySelOutAo(buffer);
+  assert.deepEqual([...buffer.cells[40 * 64 + 32]!.rgba], [...cloth.deep]);
+  assert.deepEqual([...buffer.cells[40 * 64 + 33]!.rgba], [...cloth.dark]);
+  assert.deepEqual([...buffer.cells[40 * 64 + 34]!.rgba], [...cloth.dark]);
+  assert.deepEqual([...buffer.cells[40 * 64 + 35]!.rgba], [...cloth.dark]);
+});
+
+test('resolveColorRamp takes 6-tuples verbatim and derives missing 3-tuple tiers', () => {
+  const six = resolveColorRamp(
+    ['#010203', '#040506', '#070809', '#0a0b0c', '#0d0e0f', '#101112'] as const,
+    [0, 0, 0, 255],
+  );
+  assert.deepEqual(six.outline, [1, 2, 3, 255]);
+  assert.deepEqual(six.deep, [4, 5, 6, 255]);
+  assert.deepEqual(six.dark, [7, 8, 9, 255]);
+  assert.deepEqual(six.mid, [10, 11, 12, 255]);
+  assert.deepEqual(six.light, [13, 14, 15, 255]);
+  assert.deepEqual(six.highlight, [16, 17, 18, 255]);
+
+  const three = resolveColorRamp(CLOTH, [0, 0, 0, 255]);
+  assert.deepEqual(three.dark, hex(CLOTH[0]));
+  assert.deepEqual(three.mid, hex(CLOTH[1]));
+  assert.deepEqual(three.light, hex(CLOTH[2]));
+  assert.equal(three.outline[3], 255);
+  assert.equal(three.deep[3], 255);
+  assert.equal(three.highlight[3], 255);
+});
+
+test('per-layer dx/dy, hidden layers and partOverride gate scene parts', () => {
+  const torso = makePart('torso', 'torso', singleCellAt('torso', 32, 40));
+  const shifted = composeV2Frame(
+    [scenePart('torso', torso, 2, 1)],
+    layers(),
+    PALETTE,
+  );
+  assert.deepEqual(pixel(shifted.rgba, 34, 41), hex(CLOTH[0]));
+
+  const hidden = composeV2Frame(
+    [scenePart('torso', torso)],
+    layers({ torso: { hidden: true } }),
+    PALETTE,
+  );
+  assert.deepEqual(pixel(hidden.rgba, 32, 40), [0, 0, 0, 0]);
+
+  const vfx = makePart('vfx', 'spark', singleCellAt('vfx', 40, 36), {
+    noOutline: true,
+    vfxId: 'vfx_slash_arc',
+  });
+  const noOverride = composeV2Frame(
+    [scenePart('vfx', vfx)],
+    layers({ vfx: { partOverride: null } }),
+    PALETTE,
+  );
+  assert.deepEqual(pixel(noOverride.rgba, 40, 36), [0, 0, 0, 0]);
+  const withOverride = composeV2Frame(
+    [scenePart('vfx', vfx)],
+    layers({ vfx: { partOverride: 'vfx_slash_arc' } }),
+    PALETTE,
+  );
+  assert.deepEqual(pixel(withOverride.rgba, 40, 36), hex('#6f9fb5'));
+});
+
+test('ink # cells never seed outlines or receive AO in either style', () => {
+  const inkPart = makePart('cape', 'ink', singleCellAt('cape', 40, 36, '#'));
+  for (const outline of ['classic_ink', 'sel_out_unified'] as const) {
+    const frame = composeV2Frame(
+      [scenePart('cape', inkPart)],
+      layers(),
+      { ...PALETTE, outline },
+    );
+    assert.deepEqual(pixel(frame.rgba, 40, 36), hex('#000000'), `${outline} ink center`);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      assert.deepEqual(
+        pixel(frame.rgba, 40 + dx, 36 + dy),
+        [0, 0, 0, 0],
+        `${outline} neighbour ${dx},${dy} stays transparent`,
+      );
     }
   }
-  assert.deepEqual([minX, maxX, minY, maxY], [25, 38, 25, 50]);
+
+  const cloth = resolveColorRamp(CLOTH, [0, 0, 0, 255]);
+  const skin = resolveColorRamp(SKIN, [0, 0, 0, 255]);
+  const inkCell: Cell = {
+    rgba: [0, 0, 0, 255],
+    material: null,
+    tier: 'outline',
+    layerOrder: 7,
+    outlineable: false,
+    noOutline: false,
+    vfx: false,
+    squareBottomCorners: false,
+    deep: null,
+    dark: null,
+    outline: null,
+    generated: false,
+  };
+  const upper: Cell = {
+    rgba: skin.dark,
+    material: 'skin',
+    tier: 'dark',
+    layerOrder: 10,
+    outlineable: true,
+    noOutline: false,
+    vfx: false,
+    squareBottomCorners: false,
+    deep: skin.deep,
+    dark: skin.dark,
+    outline: skin.outline,
+    generated: false,
+  };
+  const lowerCloth: Cell = {
+    rgba: cloth.dark,
+    material: 'cloth',
+    tier: 'dark',
+    layerOrder: 1,
+    outlineable: true,
+    noOutline: false,
+    vfx: false,
+    squareBottomCorners: false,
+    deep: cloth.deep,
+    dark: cloth.dark,
+    outline: cloth.outline,
+    generated: false,
+  };
+  const buffer = createBuffer(64, 64);
+  buffer.cells[39 * 64 + 32] = { ...upper };
+  buffer.cells[40 * 64 + 32] = { ...inkCell };
+  buffer.cells[29 * 64 + 32] = { ...inkCell, layerOrder: 10 };
+  buffer.cells[30 * 64 + 32] = { ...lowerCloth };
+  applySelOutAo(buffer);
+  assert.deepEqual([...buffer.cells[40 * 64 + 32]!.rgba], [0, 0, 0, 255], 'ink cell does not receive AO');
+  assert.deepEqual([...buffer.cells[30 * 64 + 32]!.rgba], [...cloth.dark], 'ink cell does not cast AO');
 });
 
-test('pass 1 cape is drawn behind the merged body pass', () => {
-  const input = baseBundle((bundle) => {
-    addPart(bundle, 'cape', 'cape_a', {
-      grid: [
-        '........1',
-        '1.......1',
-      ],
-      anchor: [0, 0],
-    });
-    equip(bundle, 'cape', 'cape_a');
+test('VFX letters render from palette.materials.vfx while digits use vfxRamps fallback', () => {
+  const letterPart = makePart('vfx', 'letter', singleCellAt('vfx', 40, 36, 'v'), {
+    noOutline: true,
+    vfxId: 'vfx_slash_arc',
   });
-  const character = compileV2Character(input);
-  const rgba = character.frames.idle.frames[0].rgba;
-  assert.deepEqual(pixel(rgba, 32, 39), BODY_SKIN, 'arms pass 7 overwrites cape pass 1');
-  assert.deepEqual(pixel(rgba, 40, 38), CLOTH0, 'cape visible outside body silhouette');
-});
+  const withMaterial: V2Palette = {
+    ...PALETTE,
+    materials: { ...PALETTE.materials, vfx: 'metal' },
+  };
+  const letterFrame = composeV2Frame(
+    [scenePart('vfx', letterPart)],
+    layers({ vfx: { partOverride: 'vfx_slash_arc' } }),
+    withMaterial,
+  );
+  assert.deepEqual(pixel(letterFrame.rgba, 40, 36), hex(METAL[0]), 'letter v uses declared vfx material');
 
-test('pass 2 merges torso/bust/legs, clips torso/bust at the pelvis line and squares bottom corners', () => {
-  const input = baseBundle((bundle) => {
-    const torsoGrid = new Array<string>(11);
-    for (let row = 0; row < torsoGrid.length; row += 1) {
-      torsoGrid[row] = row === 9 || row === 10 ? '......1' : '.......';
-    }
-    bundle.palette.slotRamps.torso = 'cloth';
-    bundle.parts.torso = {
-      id: 'long-torso',
-      slot: 'torso',
-      raster: { default: { grid: torsoGrid, anchor: [6, 7] } },
-    };
+  const digitPart = makePart('vfx', 'digit', singleCellAt('vfx', 40, 36, '1'), {
+    noOutline: true,
+    vfxId: 'vfx_slash_arc',
   });
-  const rgba = compileV2Character(input).frames.idle.frames[0].rgba;
-  // canvas y = 40 + row - 7 = 33 + row; rows 9/10 land at y=42 and y=43; x=32.
-  assert.deepEqual(pixel(rgba, 32, 42), CLOTH0, 'cell at the pelvis line survives');
-  assert.deepEqual(pixel(rgba, 32, 43), BODY_PRIMARY, 'clipped torso cell reveals legs instead of cloth');
-
-  const base = compileV2Character(baseBundle()).frames.idle.frames[0].rgba;
-  // Base legs bottom row occupies x=28,29 and x=32,33 at y=49.
-  assert.deepEqual(pixel(base, 28, 50), INK, 'bottom outline under the foot');
-  assert.deepEqual(pixel(base, 27, 50), INK, 'square bottom-left corner ink');
-  assert.deepEqual(pixel(base, 34, 50), INK, 'square bottom-right corner ink');
-});
-
-test('pass 3 legs_gear merges into the leg silhouette outline without an internal seam', () => {
-  const input = baseBundle((bundle) => {
-    // legs_gear origin (32,45); anchor [7,4], grid 8x5: cells at (30,41) and (25,45).
-    addPart(bundle, 'legs_gear', 'greaves', {
-      grid: [
-        '.....1..',
-        '........',
-        '........',
-        '........',
-        '1.......',
-      ],
-      anchor: [7, 4],
-    });
-    equip(bundle, 'legs_gear', 'greaves');
-  });
-  const rgba = compileV2Character(input).frames.idle.frames[0].rgba;
-  assert.deepEqual(pixel(rgba, 30, 41), CLOTH0, 'gear removes the body outline seam between the legs');
-  assert.deepEqual(pixel(rgba, 31, 41), BODY_PRIMARY, 'torso ownership is preserved where the gear outline merges');
-  assert.deepEqual(pixel(rgba, 25, 45), CLOTH0, 'gear cell outside the leg silhouette visible');
-  assert.deepEqual(pixel(rgba, 26, 45), BODY_PRIMARY, 'leg cell remains material, no separate gear outline seam');
-  assert.deepEqual(pixel(rgba, 24, 45), INK, 'merged leg+gear outline around the gear cell');
-});
-
-test('legs_gear merged outline replaces an earlier cape pixel at the outline cell', () => {
-  const input = baseBundle((bundle) => {
-    addPart(bundle, 'cape', 'cape_a', singleCellAt('cape', 24, 45));
-    equip(bundle, 'cape', 'cape_a');
-    addPart(bundle, 'legs_gear', 'greaves', singleCellAt('legs_gear', 25, 45));
-    equip(bundle, 'legs_gear', 'greaves');
-  });
-  const rgba = compileV2Character(input).frames.idle.frames[0].rgba;
-  assert.deepEqual(pixel(rgba, 25, 45), CLOTH0, 'legs_gear solid cell visible');
-  assert.deepEqual(pixel(rgba, 24, 45), INK, 'merged generated outline replaces pass-1 cape ownership');
-});
-
-test('pass 4 chest draws over the body and pass 5 vfx sits behind later combat passes', () => {
-  const input = baseBundle((bundle) => {
-    addPart(bundle, 'chest', 'plate', singleCellAt('chest', 32, 42));
-    equip(bundle, 'chest', 'plate');
-    // VFX origin (38,39); target (33,37): col - ax = -5 -> ax 5, row - ay = -2 -> ay 2.
-    addPart(bundle, 'vfx', 'slash', {
-      grid: ['1.....', '......', '......'],
-      anchor: [5, 2],
-    }, { vfxId: 'vfx_slash_arc' });
-  });
-  const rgba = compileV2Character(input).frames.attack.frames[0].rgba;
-  assert.deepEqual(pixel(rgba, 34, 42), CLOTH0, 'chest overwrites body at (34,42) after action dx=2');
-  const base = compileV2Character(baseBundle()).frames.attack.frames[0].rgba;
-  assert.deepEqual(pixel(rgba, 35, 37), pixel(base, 35, 37), 'arms pass 7 covers VFX at overlapping cell');
-});
-
-test('pass 6 weapon is behind the right fist and pass 10 offhand is in front of the fist', () => {
-  const overlap = baseBundle((bundle) => {
-    addPart(bundle, 'weapon', 'blade', {
-      // weapon origin (38,41); cells at (33,37) via row0 col0 and at the origin via row4 col5.
-      grid: ['1.....', '......', '......', '......', '.....1'],
-      anchor: [5, 4],
-    });
-    equip(bundle, 'weapon', 'blade');
-  });
-  const weaponFrame = compileV2Character(overlap).frames.idle.frames[0].rgba;
-  assert.deepEqual(pixel(weaponFrame, 33, 37), BODY_SKIN, 'arms pass 7 fist covers weapon pass 6');
-  assert.deepEqual(pixel(weaponFrame, 38, 41), CLOTH0, 'weapon cell outside body stays visible');
-
-  const offhand = baseBundle((bundle) => {
-    addPart(bundle, 'offhand', 'shield', {
-      // offhand origin (26,41); target (30,37): col - ax = 4 -> ax 0; row - ay = -4 -> ay 4.
-      grid: ['....1', '.....', '.....', '.....', '.....'],
-      anchor: [0, 4],
-    });
-    equip(bundle, 'offhand', 'shield');
-  });
-  const offhandFrame = compileV2Character(offhand).frames.idle.frames[0].rgba;
-  assert.deepEqual(pixel(offhandFrame, 30, 37), CLOTH0, 'offhand pass 10 covers arm fist');
-});
-
-test('pass 7 merges arms + arms_gear outline without a seam at the body boundary', () => {
-  const input = baseBundle((bundle) => {
-    addPart(bundle, 'arms_gear', 'bracers', singleCellAt('arms_gear', 32, 40));
-    equip(bundle, 'arms_gear', 'bracers');
-  });
-  const rgba = compileV2Character(input).frames.idle.frames[0].rgba;
-  assert.deepEqual(pixel(rgba, 32, 39), BODY_SKIN, 'arm cell stays material, no separate gear outline seam');
-  assert.deepEqual(pixel(rgba, 32, 40), CLOTH0, 'gear cell visible');
-  assert.deepEqual(pixel(rgba, 32, 41), INK, 'merged outline below gear');
-});
-
-test('pass 8 merges head + hair outline and pass 9 helmet hides hair before outline merge', () => {
-  const hair = singleCellAt('hair', 32, 36);
-  const visible = baseBundle((bundle) => {
-    addPart(bundle, 'hair', 'locks', hair);
-    equip(bundle, 'hair', 'locks');
-  });
-  const hairFrame = compileV2Character(visible).frames.idle.frames[0].rgba;
-  assert.deepEqual(pixel(hairFrame, 32, 35), BODY_SKIN, 'merged head+hair keeps head cell material');
-  assert.deepEqual(pixel(hairFrame, 32, 36), CLOTH0, 'hair cell visible below head');
-  assert.deepEqual(pixel(hairFrame, 32, 37), INK, 'merged outline below hair');
-
-  const hidden = baseBundle((bundle) => {
-    addPart(bundle, 'hair', 'locks', singleCellAt('hair', 40, 36));
-    equip(bundle, 'hair', 'locks');
-    addPart(bundle, 'helmet', 'helm', singleCellAt('helmet', 32, 33), { hidesSlots: ['hair'] });
-    equip(bundle, 'helmet', 'helm');
-  });
-  const hiddenFrame = compileV2Character(hidden).frames.idle.frames[0].rgba;
-  assert.deepEqual(pixel(hiddenFrame, 40, 36), [0, 0, 0, 0], 'helmet.hidesSlots removes hair before outline merge');
-  assert.deepEqual(pixel(hiddenFrame, 40, 37), [0, 0, 0, 0], 'no hair outline remains');
-  assert.deepEqual(pixel(hiddenFrame, 32, 33), CLOTH0);
-  assert.deepEqual(pixel(hiddenFrame, 31, 33), INK, 'helmet own outline');
-});
-
-test('helmet without hidesSlots retains hair and occludes it where helmet pixels overlap', () => {
-  const input = baseBundle((bundle) => {
-    addPart(bundle, 'hair', 'locks', singleCellAt('hair', 32, 34));
-    equip(bundle, 'hair', 'locks');
-    addPart(bundle, 'helmet', 'helm', singleCellAt('helmet', 32, 34), {}, 'steel');
-    equip(bundle, 'helmet', 'helm');
-  });
-  const rgba = compileV2Character(input).frames.idle.frames[0].rgba;
-  assert.deepEqual(pixel(rgba, 32, 34), STEEL0, 'helmet drawn in pass 9 covers hair pixel');
-});
-
-test('classic_ink uses palette ink and sel_out_unified tints outlines from the adjacent ramp', () => {
-  const inkBundle = (outline: OutlineStyle) => baseBundle((bundle) => {
-    bundle.palette.outline = outline;
-    bundle.palette.ink = '#0a0b0c';
-  });
-  const classic = compileV2Character(inkBundle('classic_ink')).frames.idle.frames[0].rgba;
-  assert.deepEqual(pixel(classic, 27, 29), [10, 11, 12, 255], 'head outline uses palette ink');
-
-  const selOut = compileV2Character(inkBundle('sel_out_unified')).frames.idle.frames[0].rgba;
-  assert.notDeepEqual(pixel(selOut, 27, 29), [10, 11, 12, 255], 'sel-out outline is ramp-derived, not flat ink');
-  assert.notEqual(pixel(selOut, 27, 29)[3], 0, 'outline still drawn');
-});
-
-test('pass 5 VFX draws only library-eligible ids for presets and all wired VFX for extensions', () => {
-  const input = baseBundle((bundle) => {
-    addPart(bundle, 'vfx', 'spark', singleCellAt('vfx', 40, 36), { vfxId: 'vfx_slash_arc' });
-    bundle.actionExtensions = [customExtension({ id: 'probe' })];
-  });
-  const character = compileV2Character(input);
-  assert.deepEqual(pixel(character.frames.idle.frames[0].rgba, 40, 36), [0, 0, 0, 0], 'idle has no slash_arc eligibility');
-  assert.deepEqual(pixel(character.frames.probe.frames[0].rgba, 40, 36), CLOTH0, 'extension draws wired vfx');
-  assert.deepEqual(pixel(character.frames.attack.frames[0].rgba, 42, 36), CLOTH0, 'attack draws slash_arc shifted by dx=2');
-});
-
-test('placement uses fixed origin [32,50] plus slot anchor plus local anchor with action dx/dy', () => {
-  // head slot anchor [0,-15], origin (32,35). Part anchor [1,1], grid 3x2 symbol at col0,row0.
-  // x = 32 + 0 - 1 = 31, y = 35 + 0 - 1 = 34.
-  const input = baseBundle((bundle) => {
-    addPart(bundle, 'hair', 'locks', { grid: ['1..', '...'], anchor: [1, 1] });
-    equip(bundle, 'hair', 'locks');
-    bundle.actionExtensions = [
-      customExtension({ id: 'shift', frames: [{ pose: 'default', durationMs: 100, dx: -2, dy: 3 }] }),
-    ];
-  });
-  const character = compileV2Character(input);
-  const idle = character.frames.idle.frames[0].rgba;
-  assert.deepEqual(pixel(idle, 31, 34), CLOTH0, 'hair anchored at (31,34)');
-  const shifted = character.frames.shift.frames[0].rgba;
-  assert.deepEqual(pixel(shifted, 29, 37), CLOTH0, 'action dx/dy shifts completed part');
+  const withVfxRamp: V2Palette = { ...PALETTE, vfxRamps: { vfx_slash_arc: 'metal' } };
+  const digitFrame = composeV2Frame(
+    [scenePart('vfx', digitPart)],
+    layers({ vfx: { partOverride: 'vfx_slash_arc' } }),
+    withVfxRamp,
+  );
+  assert.deepEqual(pixel(digitFrame.rgba, 40, 36), hex(METAL[0]), 'digit uses vfxRamps without materials.vfx');
 });

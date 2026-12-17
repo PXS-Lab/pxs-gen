@@ -13,7 +13,7 @@ import {
 
 import { mountViewerApp, startViewer } from '../assets/app.js';
 
-const CLOTH = ['#112233', '#445566', '#778899'];
+const CLOTH: [string, string, string] = ['#112233', '#445566', '#778899'];
 
 interface MutablePart {
   id: string;
@@ -75,7 +75,7 @@ function extension(
     id,
     name: `Extension ${id}`,
     loop: false,
-    frames: [{ pose: 'default', durationMs: 100 }],
+    frames: [{ durationMs: 100, layers: {} }],
     ...overrides,
   };
 }
@@ -396,16 +396,16 @@ test('Play without Step redraws scheduled frames and labels; restart and selecti
       extension('probe_ext', {
         loop: true,
         frames: [
-          { pose: 'default', durationMs: 100, dx: 0 },
-          { pose: 'default', durationMs: 100, dx: 1 },
-          { pose: 'default', durationMs: 100, dx: 0 },
+          { durationMs: 100, layers: { torso: { dx: 0 } } },
+          { durationMs: 100, layers: { torso: { dx: 1 } } },
+          { durationMs: 100, layers: { torso: { dx: 0 } } },
         ],
       }),
       extension('wave_ext', {
         loop: true,
         frames: [
-          { pose: 'default', durationMs: 100, dx: 0 },
-          { pose: 'default', durationMs: 100, dx: 2 },
+          { durationMs: 100, layers: { torso: { dx: 0 } } },
+          { durationMs: 100, layers: { torso: { dx: 2 } } },
         ],
       }),
     ];

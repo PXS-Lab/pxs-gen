@@ -15,7 +15,7 @@ import { compileV2Bundle } from '@pxs-gen/pixel';
 
 import { setSlotEnabled } from '../assets/slots.js';
 
-const CLOTH = ['#112233', '#445566', '#778899'];
+const CLOTH: [string, string, string] = ['#112233', '#445566', '#778899'];
 const VFX_SLOT = 'vfx';
 
 interface MutablePart {
@@ -23,6 +23,7 @@ interface MutablePart {
   slot: string;
   raster: { default: PoseRaster };
   vfxId?: string;
+  noOutline?: boolean;
 }
 
 interface MutableBundle {
@@ -88,6 +89,7 @@ function fullBundle(): V2Bundle {
         id: 'spark',
         slot: 'vfx',
         vfxId: 'vfx_slash_arc',
+        noOutline: true,
         raster: { default: { grid: ['1'], anchor: [0, 0] } },
       },
     },

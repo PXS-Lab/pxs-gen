@@ -54,7 +54,7 @@ test('init defaults to humanoid-64 and writes a canonical complete self-containe
   assert.equal(bundle.schemaVersion, 'pxs-gen/2.0');
   assert.equal(bundle.id, 'starter-humanoid');
   assert.equal(bundle.base, 'humanoid-64');
-  assert.equal(bundle.actionLib, '1.0.0');
+  assert.equal(bundle.actionLib, '2.0.0');
   const template = JSON.parse((await readTemplate('humanoid-64'))['character.json']!) as V2Bundle;
   assert.deepEqual(bundle.parts, template.parts);
   for (const slot of ['head', 'torso', 'bust', 'arms', 'legs', 'hair'] as const) {
@@ -96,7 +96,7 @@ test('init CLI accepts --template humanoid-64 explicitly and filters template fi
   const explicitResult: unknown = JSON.parse(child.stdout);
   assert.ok(typeof explicitResult === 'object' && explicitResult !== null && 'template' in explicitResult);
   assert.equal(explicitResult.template, 'humanoid-64');
-  assert.equal(readFileSync(join(explicitRoot, 'character.json'), 'utf8').includes('"actionLib":"1.0.0"'), true);
+  assert.equal(readFileSync(join(explicitRoot, 'character.json'), 'utf8').includes('"actionLib":"2.0.0"'), true);
 });
 
 test('init rejects templates without character.json before creating the directory', async (t: TestContext) => {

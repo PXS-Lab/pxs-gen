@@ -95,7 +95,7 @@ test('starter fixture is a self-contained valid 2.0 bundle compiling to fixed 64
   assert.equal(bundle.schemaVersion, 'pxs-gen/2.0');
   assert.equal(bundle.id, 'starter-humanoid');
   assert.equal(bundle.base, 'humanoid-64');
-  assert.equal(bundle.actionLib, '1.0.0');
+  assert.equal(bundle.actionLib, '2.0.0');
   for (const legacy of ['rig', 'sockets', 'actions', 'clips', 'anchors', 'layers']) {
     assert.equal(Object.hasOwn(bundle, legacy), false, `legacy field ${legacy}`);
   }
@@ -142,7 +142,7 @@ test('starter fixture is a self-contained valid 2.0 bundle compiling to fixed 64
 test('shared fixture exports a deep-frozen valid 2.0 bundle compiling to fixed 64x64', () => {
   assert.equal(SHARED_BUNDLE.schemaVersion, 'pxs-gen/2.0');
   assert.equal(SHARED_BUNDLE.base, 'humanoid-64');
-  assert.equal(SHARED_BUNDLE.actionLib, '1.0.0');
+  assert.equal(SHARED_BUNDLE.actionLib, '2.0.0');
   assert.equal(Object.isFrozen(SHARED_BUNDLE), true);
   assert.equal(Object.isFrozen(SHARED_BUNDLE.palette), true);
   assert.equal(Object.isFrozen(SHARED_BUNDLE.parts), true);

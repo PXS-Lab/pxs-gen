@@ -259,7 +259,6 @@ test('readBuild rejects malformed durations, rgba payloads, frame identity and d
     ['non-base64 rgba', (artifact) => { artifact.frames.idle!.frames[0]!.rgba = '***'; }],
     ['actionId mismatch', (artifact) => { artifact.frames.idle!.frames[0]!.actionId = 'walk'; }],
     ['frameIndex mismatch', (artifact) => { artifact.frames.idle!.frames[0]!.frameIndex = 1; }],
-    ['unknown pose', (artifact) => { artifact.frames.idle!.frames[0]!.requestedPose = 'bogus'; }],
     ['unknown diagnostic code', (artifact) => {
       artifact.diagnostics = [{ code: 'BOGUS', severity: 'error', actionId: 'idle', frameIndex: 0, path: '/x', details: {} }];
     }],

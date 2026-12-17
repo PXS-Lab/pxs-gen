@@ -19,7 +19,7 @@ import {
   buildOverflowModel,
 } from '../assets/guides.js';
 
-const CLOTH = ['#112233', '#445566', '#778899'];
+const CLOTH: [string, string, string] = ['#112233', '#445566', '#778899'];
 
 interface MutablePart {
   id: string;
@@ -74,7 +74,7 @@ function extension(id: string): ActionExtension {
     id,
     name: `Extension ${id}`,
     loop: false,
-    frames: [{ pose: 'default', durationMs: 100 }],
+    frames: [{ durationMs: 100, layers: {} }],
   };
 }
 

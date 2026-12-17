@@ -17,8 +17,6 @@ function makeFrame(edit: (rgba: Uint8ClampedArray) => void = () => {}): V2Frame 
     width: 64,
     height: 64,
     durationMs: 100,
-    requestedPose: 'default',
-    resolvedPose: 'default',
     rgba,
   };
 }

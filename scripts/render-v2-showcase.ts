@@ -258,7 +258,12 @@ function lzwCompress(indices: Uint8Array, minCodeSize: number): Uint8Array {
   return Uint8Array.from(bytes);
 }
 
-function encodeGif(frames: readonly Uint8ClampedArray[], width: number, height: number): Uint8Array {
+export function encodeGif(
+  frames: readonly Uint8ClampedArray[],
+  width: number,
+  height: number,
+  delaysMs?: readonly number[],
+): Uint8Array {
   const palette: number[] = [];
   const colorToIndex = new Map<number, number>();
   const indexedFrames: Uint8Array[] = [];
@@ -296,8 +301,10 @@ function encodeGif(frames: readonly Uint8ClampedArray[], width: number, height: 
     bytes.push((key >> 16) & 0xff, (key >> 8) & 0xff, key & 0xff);
   }
   bytes.push(0x21, 0xff, 0x0b, ...Buffer.from('NETSCAPE2.0', 'ascii'), 0x03, 0x01, 0x00, 0x00, 0x00);
-  const delayCs = Math.round(GIF_DELAY_MS / 10);
-  for (const indices of indexedFrames) {
+  for (let frameIndex = 0; frameIndex < indexedFrames.length; frameIndex += 1) {
+    const indices = indexedFrames[frameIndex]!;
+    const delayMs = delaysMs?.[frameIndex] ?? GIF_DELAY_MS;
+    const delayCs = Math.round(delayMs / 10);
     bytes.push(0x21, 0xf9, 0x04, 0x04);
     pushWord(delayCs);
     bytes.push(0x00, 0x00);

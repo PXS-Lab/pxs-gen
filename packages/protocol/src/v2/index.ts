@@ -1,23 +1,26 @@
 /** Public pxs-gen/2.0 protocol surface. */
-
 export type {
   ActionExtension,
   ActionExtensionSchemaVersion,
   ActionFrame,
   BodySlot,
   CharacterSlot,
+  ColorRamp,
   EquipmentSlot,
   GenericVfxId,
   Humanoid64Base,
   JointId,
   LayerGroup,
+  LayerTransform,
   OutlineStyle,
+  PaletteMaterial,
   PartRaster,
   Point2,
   PoseRaster,
   PoseVariant,
   PresetAction,
   PresetActionId,
+  RampTier,
   V2Bundle,
   V2Palette,
   V2Part,
@@ -45,6 +48,9 @@ export {
 
 export { HUMANOID_64_BASE } from './base.ts';
 export { ACTION_LIBRARY } from './actions.ts';
+export { GENERIC_VFX_LIBRARY } from './vfx.ts';
+export { REQUIRED_LAYER_POSES } from './poses.ts';
+export { createHumanoid64WhiteboxBundle } from './whitebox.ts';
 
 export {
   V2ValidationError,
@@ -63,8 +69,10 @@ export {
   resolveV2Bundle,
 } from './fallback.ts';
 export type {
+  PoseCoverageEntry,
   PoseFallback,
   ResolvedAction,
   ResolvedBundle,
   ResolvedFrame,
+  ResolvedLayerState,
 } from './fallback.ts';
