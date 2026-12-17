@@ -3,6 +3,7 @@ import {
   COMPARE_MODES,
   buildWhiteboxCharacter,
   comparisonCanvasSize,
+  comparisonOverflowOutlines,
   drawComparison,
 } from './compare.js';
 import { DECK_SPEEDS, createDeck } from './deck.js';
@@ -199,6 +200,7 @@ export function mountViewerApp(root, input, options = {}) {
   let slotState = null;
   let report = null;
   let actionButtons = [];
+  let suppressFrameRender = false;
 
   function setCanvasSize(width, height) {
     canvas.width = width;
@@ -268,7 +270,7 @@ export function mountViewerApp(root, input, options = {}) {
       overflowBadge.hidden = true;
       return;
     }
-    for (const rect of model.outline) {
+    for (const rect of comparisonOverflowOutlines(compareSelect.value, model.outline)) {
       const node = element('span', 'overflow-outline');
       node.style.left = `${rect.x * STAGE_SCALE}px`;
       node.style.top = `${rect.y * STAGE_SCALE}px`;
@@ -409,7 +411,7 @@ export function mountViewerApp(root, input, options = {}) {
     return {
       ...options,
       onFrame: () => {
-        if (!deck) return;
+        if (!deck || suppressFrameRender) return;
         drawCurrentFrame();
         syncControls();
       },
@@ -465,6 +467,7 @@ export function mountViewerApp(root, input, options = {}) {
     deck = nextDeck;
     whitebox = nextWhitebox;
     report = buildQaReport(deck.character);
+    suppressFrameRender = true;
     try {
       if (previousAction && deck.actionIds.includes(previousAction)) {
         deck.selectAction(previousAction);
@@ -472,6 +475,8 @@ export function mountViewerApp(root, input, options = {}) {
       clearError();
     } catch (error) {
       showError(error);
+    } finally {
+      suppressFrameRender = false;
     }
     renderQa();
     drawCurrentFrame();
