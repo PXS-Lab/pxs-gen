@@ -75,7 +75,7 @@ const DOC_SURFACES = [
 ] as const;
 
 const REMOVED_DOC_PATTERN =
-  /pro-vanguard|docs\/protocol-v1\.md|examples\/characters\/|ember-knight|moss-ranger|astral-mage|lantern-warden|fixtures\/(?:templates|character-bank|behavior-tree)|packages\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|@pxs-gen\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|showcase-(?:tiers|ember|moss|astral|lantern|concept)|\b(?:upsert-part|patch-part-region|patch-part-anchor|patch-clip|import-png|set-tree|compose-motion|bake-character|audit-craft|render-preview|export-aseprite|import-aseprite)\b|\bpxs_(?:workspace_open|upsert_part|patch_part_region|patch_part_anchor|patch_clip|import_png|set_tree|compose_motion|bake_character|audit_craft|simulate|render_preview|export_aseprite|import_aseprite)\b|pxs-gen\/1\.0|\b18 (?:MCP )?tools\b|\b(?:behavior tree|BehaviorTree|BakedCharacterBank|validateBundle|freeze-report)\b/i;
+  /pro-vanguard|docs\/protocol-v1\.md|ember-knight|moss-ranger|astral-mage|lantern-warden|fixtures\/(?:templates|character-bank|behavior-tree)|packages\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|@pxs-gen\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|showcase-(?:tiers|ember|moss|astral|lantern|concept)|\b(?:upsert-part|patch-part-region|patch-part-anchor|patch-clip|import-png|set-tree|compose-motion|bake-character|audit-craft|render-preview|export-aseprite|import-aseprite)\b|\bpxs_(?:workspace_open|upsert_part|patch_part_region|patch_part_anchor|patch_clip|import_png|set_tree|compose_motion|bake_character|audit_craft|simulate|render_preview|export_aseprite|import_aseprite)\b|pxs-gen\/1\.0|\b18 (?:MCP )?tools\b|\b(?:behavior tree|BehaviorTree|BakedCharacterBank|validateBundle|freeze-report)\b/i;
 
 const SHIPPED_CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview'] as const;
 
@@ -329,12 +329,24 @@ test('README, Skill and affected specs reference only retained templates, comman
     'pro-vanguard-128',
     'docs/protocol-v1.md',
     'examples/characters/ember-knight-48',
+    'examples/characters/moss-ranger-72',
+    'examples/characters/astral-mage-128',
+    'examples/characters/lantern-warden-256',
     'fixtures/character-bank.ts',
     'bake-character',
     'pxs_bake_character',
     'pxs-gen/1.0',
   ]) {
     assert.ok(REMOVED_DOC_PATTERN.test(sample), `removed-doc matcher catches ${sample}`);
+  }
+  for (const sample of [
+    'examples/characters/knight-64/',
+    'examples/characters/mage-64/',
+    'examples/characters/rogue-64/',
+    'examples/characters/engineer-64/',
+    'examples/characters/archer-64/',
+  ]) {
+    assert.equal(REMOVED_DOC_PATTERN.test(sample), false, `new archetype path ${sample} is not rejected`);
   }
   for (const { rel, text } of files) {
     const match = REMOVED_DOC_PATTERN.exec(text);
