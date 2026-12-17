@@ -239,9 +239,19 @@ Structural diagnostic codes (`StructuralDiagnostic` `{ code, severity, actionId,
 
 `renderPreview` and CLI/MCP render return a manifest alongside the PNG. Each compiled frame is a logical 64×64 canvas; `mode: "single"` defaults to `scale: 4`, so the output PNG and manifest report `width: 256`, `height: 256` at default CLI/MCP settings (scale 4).
 
-- `schema: "pxs-gen/spatial-manifest/2.0"`, `revision`, `mode: "single"`, `scale`, `width`, `height`, `canvas: 64`, `groundY: 50`, `cellWidth`, `cellHeight`.
-- `actionId`, `frameIndex`, `elapsedMs`, `facing`, `mirrored`.
-- `frames`: per slot/frame placed `{ x, y }` rectangles; `partAnchorPx`: per part anchor `{ x, y, cell: [col, row] }`; `occupiedBBoxPx`: `{ frame, parts }` pixel bounding boxes.
+Common fields: `schema: "pxs-gen/spatial-manifest/2.0"`, `revision`, `mode`, `scale`, `width`, `height`, `canvas: 64`, `groundY: 50`, `cellWidth: 64`, `cellHeight: 64`, `facing`, `mirrored`, `frames`, `partAnchorPx`, `occupiedBBoxPx: { frame, parts }`.
+
+**Single mode** (`mode: "single"`, used by CLI render and MCP `pxs_render`/`pxs_preview`):
+
+- `actionId`, `frameIndex` and `elapsedMs` describe the rendered frame; `mirrored` is a boolean.
+- In single mode the manifest always emits `frames: {}`. Geometry consumers must use `partAnchorPx` (per visible part id `{ x, y, cell: [col, row] }` in output pixels) and `occupiedBBoxPx` (`frame`: overall occupied `{ x0, y0, x1, y1 }` in output pixels or `null`; `parts`: per-part occupied bounds in output pixels).
+- `partAnchorPx` and `occupiedBBoxPx` are scaled by `scale` relative to the single preview canvas origin.
+
+**Inspect mode** (`mode: "inspect"`, workspace `renderPreview` API only; defaults to `scale: 1`):
+
+- Contact sheet of all actions (rows sorted by action id; columns by frame index): `width = maxFrames * 64 * scale`, `height = actionIds.length * 64 * scale`; `actionId`, `frameIndex` and `elapsedMs` are `null`; `mirrored` is a boolean or `null` when frames mix flipped and unflipped sides.
+- `frames` maps each action id to per-frame cell origins `{ x, y }` in logical 64×64 cell coordinates in frame index order (`x = frameIndex * 64`, `y = row * 64`; multiply by `scale` for output pixels).
+- `partAnchorPx` keeps the first placed anchor per part; `occupiedBBoxPx.frame` is the sheet-wide occupied bounds in output pixels; `occupiedBBoxPx.parts` unions each part's occupied bounds across all rendered frame cells in output pixels.
 
 ---
 
@@ -293,12 +303,12 @@ pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]
 pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25|0.5|1|2] [--facing e|w] [--hide-equipment] [--strict]
 ```
 
-- `init`: creates a workspace in an empty/new directory from the single built-in template `humanoid-64` (bundle id `starter-humanoid`) with initial `checkpoint-1` named `init`. Unknown templates return `TEMPLATE_UNKNOWN`; non-empty directories return `INIT_DIR_NOT_EMPTY`.
+- `init`: creates a workspace in an empty/new directory from the single built-in template `humanoid-64` (bundle id `starter-humanoid`) with initial `checkpoint-1` named `init` at revision 1. Unknown templates return `TEMPLATE_UNKNOWN`; non-empty directories return `INIT_DIR_NOT_EMPTY`.
 - `validate`: prints `{ ok, issues }`; exit 0 when clean, 3 on validation errors. `--strict` also reports compiled structural errors.
 - `render`: renders one deterministic logical 64×64 action frame to `--out` PNG at the default scale 4 (256×256 pixels; the workspace `renderPreview` API accepts other scale values) and prints the `pxs-gen/spatial-manifest/2.0` manifest JSON.
 - `build`: writes canonical `character.json` and `character.build.json` to `--out`.
-- `checkpoint`: snapshots tracked `character.json` with `--message` and prints checkpoint metadata `{ id, name, revision, files }`.
-- `undo`: restores the latest checkpoint as a new revision and prints the mutation result.
+- `checkpoint`: snapshots tracked `character.json` under a new id `checkpoint-<newRevision>` whose `revision` equals the bumped workspace revision (after `init` at revision 1 with `checkpoint-1`, the first explicit checkpoint creates revision 2 / `checkpoint-2`); existing checkpoint files are never overwritten (`CHECKPOINT_FAILED`). Prints `{ id, name, revision, files }`.
+- `undo`: restores the latest or named checkpoint as a new revision without modifying checkpoint metadata, and prints the mutation result.
 - `simulate`: requires exactly one of `--bundle <file>` or `--workspace <dir>` and positive `--ticks`; prints `{ characterId, contentHash, actionId, ticks, dtMs, speed, facing, samples, transitions }`. `--dt` defaults to 16 ms, `--speed` to `1`, `--facing` to `e`, `--action` to `idle`. `--seed` accepts a finite number; playback is deterministic and consumes no randomness. `--strict` validates with compiler diagnostics before simulating.
 - `preview`: serves the static Viewer page on loopback (`http://127.0.0.1:<port>/`, default port 4173) and shuts down cleanly on SIGINT/SIGTERM. `--dist` overrides the built vendor directory.
 
@@ -331,9 +341,9 @@ Exit codes: `0` success; `1` usage error; `2` malformed input/workspace; `3` val
 | `pxs_build` | `workspace`, `out` | Write canonical source and `pxs-gen/build/2.0` artifact; returns `{ source, build }`. |
 | `pxs_checkpoint` | `workspace`, `message` | Snapshot `character.json`; returns checkpoint metadata. |
 | `pxs_undo` | `workspace`, optional `checkpointId` | Restore latest or named checkpoint as a new revision. |
-| `pxs_preview` | `workspace`, optional `action` (default `idle`), optional `frame` (default `0`) | Compute a read-only frame without writing files; returns `{ width, height, manifest, pngBase64 }`. |
+| `pxs_preview` | `workspace`, optional `action` (default `idle`), optional `frame` (default `0`) | Read-only frame preview: reads only `character.json`, does not create `.pxs-gen`, and returns `{ width, height, manifest, pngBase64 }`; a pending commit journal returns `RECOVERY_REQUIRED` without recovering. |
 
-`pxs_preview` does not start a web server; the static browser Viewer is launched only with `pxs-gen preview`.
+`pxs_preview` is strictly read-only: it operates on a directory containing `character.json` (with or without existing `.pxs-gen` state), reports `revision: 1` when `.pxs-gen/revision.json` is absent, does not create `.pxs-gen`, and does not run recovery. If a pending commit journal exists it fails with `RECOVERY_REQUIRED` and leaves the journal untouched; open the workspace with a mutating CLI/MCP workspace command (for example `pxs-gen validate` or `pxs_validate`) to recover. `pxs_preview` does not start a web server; the static browser Viewer is launched only with `pxs-gen preview`.
 
 ---
 
@@ -375,6 +385,6 @@ Five original MIT-licensed archetype delta bundles ship in `examples/characters/
 | Engineer | `examples/characters/engineer/character.json` | `docs/assets/showcase-engineer.png`, `docs/assets/showcase-engineer-idle.gif` |
 | Archer | `examples/characters/archer/character.json` | `docs/assets/showcase-archer.png`, `docs/assets/showcase-archer-idle.gif` |
 
-Each bundle validates with `actionLib: "1.0.0"`, compiles all 28 preset actions deterministically, carries its own `LICENSE-MANIFEST.json`, and was verified in the accepted Viewer with `0/28` structural breaks, zero overflow frames, first-drop pass, and independent blind distinctness mean `4.8/5` (10/10 pairwise scores at least 4). Showcase images are regenerated deterministically from these bundles with `compileV2Character` + `drawFrame`; see `docs/assets/showcase-provenance.json` for bundle and asset SHA-256 hashes.
+Each bundle validates with `actionLib: "1.0.0"`, compiles all 28 preset actions deterministically, carries its own `LICENSE-MANIFEST.json`, and was verified in the accepted Viewer with `0/28` structural breaks, zero overflow frames, first-drop pass, and independent neutral-palette blind distinctness mean `4.9/5` (10/10 pairwise scores at least 4, minimum pair 4). Showcase images are regenerated deterministically from these bundles with `compileV2Character` + `drawFrame`; see `docs/assets/showcase-provenance.json` for bundle and asset SHA-256 hashes.
 
 Related guides: [README](../README.md), [Releasing](./releasing.md), [Agent Skill](../skills/pxs-character-gen/SKILL.md).

@@ -97,6 +97,39 @@ export interface VerificationResult {
   ok: boolean;
   checks: number;
   issues: string[];
+  blindProof?: {
+    path: string;
+    meanScore: number;
+    pairsDifferent: number;
+    totalPairs: number;
+    packetSha256: string;
+  };
+}
+
+export interface BlindProofSummary {
+  issues: string[];
+  proofPath: string;
+  meanScore: number;
+  pairsDifferent: number;
+  totalPairs: number;
+  packetSha256: string;
+}
+
+interface ConvergenceProofLike {
+  schema?: string;
+  blind?: {
+    meanScore?: number;
+    pairsDifferent?: number;
+    totalPairs?: number;
+    packetSha256?: string;
+    pairs?: Array<{ a?: string; b?: string; score?: number }>;
+  };
+}
+
+interface BlindMappingLike {
+  variant?: string;
+  packetDir?: string;
+  packetSha256?: string;
 }
 
 export interface ParsedLfsPointer {
@@ -192,6 +225,185 @@ export function verifyRenderDocClaims(
   }
   if (/64×64\s+PNG/.test(text)) {
     issues.push('claims render writes a 64×64 PNG instead of the scaled output');
+  }
+  return issues;
+}
+
+export function resolveConvergenceProofPath(root: string): string | null {
+  const override = process.env.PXS_GEN_CONVERGENCE_PROOF;
+  if (override) return resolve(override);
+  const relativeProof = '.mstar/iterations/iter-6/guides/convergence-proof.json';
+  const candidates = [
+    join(root, relativeProof),
+    resolve(root, '..', '..', 'pxs-gen', relativeProof),
+  ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? null;
+}
+
+export function verifyBlindProofFile(proofPath: string): BlindProofSummary {
+  const issues: string[] = [];
+  let proof: ConvergenceProofLike;
+  try {
+    proof = JSON.parse(readFileSync(proofPath, 'utf8')) as ConvergenceProofLike;
+  } catch (error) {
+    return {
+      issues: [`cannot parse convergence proof: ${error instanceof Error ? error.message : String(error)}`],
+      proofPath,
+      meanScore: 0,
+      pairsDifferent: 0,
+      totalPairs: 0,
+      packetSha256: '',
+    };
+  }
+  if (proof.schema !== 'pxs-gen/convergence-proof/1') {
+    issues.push(`unexpected convergence proof schema "${String(proof.schema)}"`);
+  }
+  const blind = proof.blind;
+  if (typeof blind !== 'object' || blind === null) {
+    return { issues: [...issues, 'convergence proof is missing blind block'], proofPath, meanScore: 0, pairsDifferent: 0, totalPairs: 0, packetSha256: '' };
+  }
+  const pairs = Array.isArray(blind.pairs) ? blind.pairs : [];
+  const scores: number[] = [];
+  for (const pair of pairs) {
+    if (typeof pair?.score !== 'number' || !Number.isFinite(pair.score)) {
+      issues.push('blind proof contains a non-numeric pair score');
+    } else {
+      scores.push(pair.score);
+    }
+  }
+  const totalPairs = scores.length;
+  const meanScore = totalPairs > 0
+    ? Math.round((scores.reduce((sum, score) => sum + score, 0) / totalPairs) * 10) / 10
+    : 0;
+  const pairsDifferent = scores.filter((score) => score >= 4).length;
+  if (totalPairs === 0) issues.push('blind proof has no scored pairs');
+  if (typeof blind.meanScore !== 'number' || !Number.isFinite(blind.meanScore)) {
+    issues.push('blind.meanScore is missing');
+  } else if (Math.abs(blind.meanScore - meanScore) > 1e-9) {
+    issues.push(`blind.meanScore ${blind.meanScore} does not match recomputed ${meanScore}`);
+  }
+  if (blind.totalPairs !== totalPairs) {
+    issues.push(`blind.totalPairs ${String(blind.totalPairs)} does not match ${totalPairs}`);
+  }
+  if (blind.pairsDifferent !== pairsDifferent) {
+    issues.push(`blind.pairsDifferent ${String(blind.pairsDifferent)} does not match ${pairsDifferent}`);
+  }
+  if (meanScore < 4) issues.push(`blind mean ${meanScore}/5 is below the 4/5 threshold`);
+  if (pairsDifferent < 8) issues.push(`blind pairsDifferent ${pairsDifferent}/${totalPairs} is below the 8/10 threshold`);
+  const packetSha256 = typeof blind.packetSha256 === 'string' ? blind.packetSha256 : '';
+  if (!/^[0-9a-f]{64}$/.test(packetSha256)) issues.push('blind.packetSha256 is not a SHA-256 hex digest');
+  const dir = dirname(proofPath);
+  const mappingFiles = existsSync(dir)
+    ? readdirSync(dir).filter((name) => /^blind-mapping.*\.json$/.test(name)).sort()
+    : [];
+  let selected: BlindMappingLike | null = null;
+  for (const name of mappingFiles) {
+    try {
+      const mapping = JSON.parse(readFileSync(join(dir, name), 'utf8')) as BlindMappingLike;
+      if (mapping.packetSha256 === packetSha256) {
+        selected = mapping;
+        break;
+      }
+    } catch (error) {
+      issues.push(`cannot parse ${name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (selected === null) {
+    issues.push('no blind mapping file matches the proof packet SHA-256');
+  } else {
+    const variant = typeof selected.variant === 'string' ? selected.variant : '';
+    const packetDir = typeof selected.packetDir === 'string' ? selected.packetDir : '';
+    if (!/neutral/i.test(variant) && !/neutral/i.test(packetDir)) {
+      issues.push('active convergence proof mapping is not the neutral-palette packet');
+    }
+    const packetRoot = resolve(dir, packetDir);
+    if (!existsSync(packetRoot)) {
+      issues.push(`blind packet directory missing: ${packetDir}`);
+    } else {
+      const sheets = ['A.png', 'B.png', 'C.png', 'D.png', 'E.png'];
+      const chunks: Buffer[] = [];
+      let missing = false;
+      for (const sheet of sheets) {
+        const sheetPath = join(packetRoot, sheet);
+        if (!existsSync(sheetPath)) {
+          issues.push(`blind packet is missing ${sheet}`);
+          missing = true;
+        } else {
+          chunks.push(readFileSync(sheetPath));
+        }
+      }
+      if (!missing && chunks.length === 5) {
+        const recomputed = createHash('sha256').update(Buffer.concat(chunks)).digest('hex');
+        if (recomputed !== packetSha256) {
+          issues.push(`blind packet SHA-256 mismatch: proof ${packetSha256} != recomputed ${recomputed}`);
+        }
+      }
+    }
+  }
+  return { issues, proofPath, meanScore, pairsDifferent, totalPairs, packetSha256 };
+}
+
+export function verifyBlindDocClaims(
+  docs: Record<string, string>,
+  expected: Pick<BlindProofSummary, 'meanScore' | 'pairsDifferent' | 'totalPairs'> | null = null,
+): string[] {
+  const issues: string[] = [];
+  const claimed = new Set<string>();
+  const surfaces = ['README.md', 'README.zh-CN.md', 'docs/protocol-v2.md', 'skills/pxs-character-gen/SKILL.md'];
+  for (const rel of surfaces) {
+    const text = docs[rel] ?? '';
+    if (!/neutral-palette/i.test(text)) issues.push(`${rel} must identify the neutral-palette blind review`);
+    if (!/blind/i.test(text)) issues.push(`${rel} must describe the blind review`);
+    if (!/10\s*\/\s*10/.test(text)) issues.push(`${rel} must state 10/10 pairs at least 4`);
+    const matches = [...text.matchAll(/neutral-palette[^\n]*?(\d+(?:\.\d+)?)\s*\/\s*5/gi)].map((match) => Number(match[1]));
+    if (matches.length === 0) issues.push(`${rel} is missing a neutral-palette blind mean X/5 claim`);
+    for (const value of matches) claimed.add(String(value));
+    if (expected !== null) {
+      for (const value of matches) {
+        if (Math.abs(value - expected.meanScore) > 1e-9) {
+          issues.push(`${rel} blind mean ${value}/5 does not match active proof ${expected.meanScore}/5`);
+        }
+      }
+      const pairsToken = `${expected.pairsDifferent}/${expected.totalPairs}`;
+      if (!text.includes(pairsToken)) issues.push(`${rel} must state active proof pairs ${pairsToken}`);
+    }
+    if (/4\.8\s*\/\s*5/.test(text)) issues.push(`${rel} retains stale 4.8/5 blind mean`);
+  }
+  if (expected === null && claimed.size > 1) {
+    issues.push(`neutral-palette blind mean claims disagree across docs: ${[...claimed].join(', ')}`);
+  }
+  return issues;
+}
+
+export function verifyDocContractClaims(docs: Record<string, string>): string[] {
+  const issues: string[] = [];
+  const protocol = docs['docs/protocol-v2.md'] ?? '';
+  const checks: Array<[string, string, readonly string[]]> = [
+    ['docs/protocol-v2.md', protocol, [
+      'frames: {}', 'partAnchorPx', 'occupiedBBoxPx', 'inspect', 'per-frame cell origins',
+      'checkpoint-<newRevision>', 'checkpoint-1', 'checkpoint-2', 'never overwritten',
+      'does not create `.pxs-gen`', 'RECOVERY_REQUIRED', 'pending commit journal',
+    ]],
+    ['README.md', docs['README.md'] ?? '', [
+      'checkpoint-<newRevision>', 'checkpoint-1', 'checkpoint-2', 'never overwritten',
+      'does not create `.pxs-gen`', 'RECOVERY_REQUIRED',
+    ]],
+    ['README.zh-CN.md', docs['README.zh-CN.md'] ?? '', [
+      'checkpoint-<newRevision>', 'checkpoint-1', 'checkpoint-2', '不会覆盖',
+      '不会创建 `.pxs-gen`', 'RECOVERY_REQUIRED',
+    ]],
+    ['skills/pxs-character-gen/SKILL.md', docs['skills/pxs-character-gen/SKILL.md'] ?? '', [
+      'checkpoint-<newRevision>', 'checkpoint-1', 'checkpoint-2', 'never overwritten',
+      'does not create `.pxs-gen`', 'RECOVERY_REQUIRED',
+    ]],
+  ];
+  for (const [rel, text, tokens] of checks) {
+    for (const token of tokens) {
+      if (!text.includes(token)) issues.push(`${rel} is missing contract claim "${token}"`);
+    }
+  }
+  if (/`frames`: per slot\/frame placed/.test(protocol)) {
+    issues.push('docs/protocol-v2.md retains stale single-mode frames geometry description');
   }
   return issues;
 }
@@ -515,6 +727,25 @@ export function verifyDocs(root: string = REPO_ROOT): VerificationResult {
     'drawFrame', 'definePxsCharacter', 'onion-skin', 'side-by-side', 'auto-cycle', 'ZIP',
   ]);
 
+  const docsMap: Record<string, string> = {
+    'README.md': texts.get('README.md') ?? '',
+    'README.zh-CN.md': texts.get('README.zh-CN.md') ?? '',
+    'docs/protocol-v2.md': protocol,
+    'skills/pxs-character-gen/SKILL.md': texts.get('skills/pxs-character-gen/SKILL.md') ?? '',
+  };
+  checks.count += 1;
+  issues.push(...verifyDocContractClaims(docsMap));
+
+  const proofPath = resolveConvergenceProofPath(root);
+  let blindProof: BlindProofSummary | null = null;
+  checks.count += 1;
+  if (proofPath !== null) {
+    blindProof = verifyBlindProofFile(proofPath);
+    for (const issue of blindProof.issues) issues.push(`convergence proof: ${issue}`);
+  }
+  checks.count += 1;
+  issues.push(...verifyBlindDocClaims(docsMap, blindProof));
+
   const releasing = texts.get('docs/releasing.md') ?? '';
   requireTokens(issues, checks, 'docs/releasing.md', releasing, [
     '3 lockstep-versioned public packages', '6 internal workspace modules', 'Viewer server + assets',
@@ -576,7 +807,17 @@ export function verifyDocs(root: string = REPO_ROOT): VerificationResult {
   checks.count += 1;
   issues.push(...verifyAssetManifest(root));
 
-  return { ok: issues.length === 0, checks: checks.count, issues };
+  const result: VerificationResult = { ok: issues.length === 0, checks: checks.count, issues };
+  if (blindProof !== null) {
+    result.blindProof = {
+      path: blindProof.proofPath,
+      meanScore: blindProof.meanScore,
+      pairsDifferent: blindProof.pairsDifferent,
+      totalPairs: blindProof.totalPairs,
+      packetSha256: blindProof.packetSha256,
+    };
+  }
+  return result;
 }
 
 const invokedPath = process.argv[1] ? resolve(process.argv[1]) : '';

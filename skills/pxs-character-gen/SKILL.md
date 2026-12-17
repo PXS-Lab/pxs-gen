@@ -51,7 +51,7 @@ Gate: exit 0 and JSON `{ "ok": true, "issues": [] }`. Shape failures return exit
 pxs-gen render <dir> --action idle --frame 0 --out <dir>/.pxs-gen/previews/idle-0.png
 ```
 
-Gate: exit 0, PNG written to `--out`, and stdout is a `pxs-gen/spatial-manifest/2.0` manifest with `actionId`, `frameIndex`, scale and geometry. Out-of-range frames and unknown actions fail with `PREVIEW_INVALID`.
+Gate: exit 0, PNG written to `--out`, and stdout is a `pxs-gen/spatial-manifest/2.0` manifest with `actionId`, `frameIndex`, `scale`, `frames: {}` and single-mode geometry via `partAnchorPx`/`occupiedBBoxPx`. Out-of-range frames and unknown actions fail with `PREVIEW_INVALID`.
 
 ### Step 5 — Build deterministic artifacts
 
@@ -68,7 +68,7 @@ pxs-gen checkpoint <dir> --message aligned
 pxs-gen undo <dir>
 ```
 
-Gates: `checkpoint` exits 0 with a new checkpoint id and message; `undo` restores the latest checkpoint snapshot at a new revision with exit 0.
+Gates: `checkpoint` exits 0 with a new id `checkpoint-<newRevision>` matching the newly bumped revision (after `init` at revision 1 / `checkpoint-1`, the first explicit checkpoint is `checkpoint-2`/revision 2; existing checkpoints are never overwritten); `undo` restores the latest checkpoint snapshot at a new revision with exit 0 without modifying checkpoint metadata.
 
 ### Step 7 — Simulate deterministic playback
 
@@ -97,7 +97,7 @@ Five original MIT-licensed `pxs-gen/2.0` delta bundles ship as ready references 
 - `examples/characters/engineer/character.json`
 - `examples/characters/archer/character.json`
 
-Each bundle compiles all 28 preset actions, validates clean, carries its own `LICENSE-MANIFEST.json`, and is verified in the accepted Viewer at `0/28` structural breaks, zero overflow frames, first-drop pass, and independent blind distinctness mean `4.8/5` (10/10 pairs at least 4). Showcase PNG/GIF assets and SHA-256 provenance are recorded in `docs/assets/showcase-provenance.json`; regenerate them with `node scripts/render-v2-showcase.ts --all --out docs/assets` and verify docs with `node scripts/verify-v2-docs.ts`.
+Each bundle compiles all 28 preset actions, validates clean, carries its own `LICENSE-MANIFEST.json`, and is verified in the accepted Viewer at `0/28` structural breaks, zero overflow frames, first-drop pass, and independent neutral-palette blind distinctness mean `4.9/5` (10/10 pairs at least 4, minimum pair 4). Showcase PNG/GIF assets and SHA-256 provenance are recorded in `docs/assets/showcase-provenance.json`; regenerate them with `node scripts/render-v2-showcase.ts --all --out docs/assets` and verify docs with `node scripts/verify-v2-docs.ts`.
 
 ## MCP Surface
 
@@ -109,7 +109,7 @@ MCP exposes exactly seven tools: `pxs_init`, `pxs_validate`, `pxs_render`, `pxs_
 - `pxs_build { workspace, out }`.
 - `pxs_checkpoint { workspace, message }`.
 - `pxs_undo { workspace, checkpointId? }`.
-- `pxs_preview { workspace, action?, frame? }` — read-only PNG base64 and manifest without writing files.
+- `pxs_preview { workspace, action?, frame? }` — read-only PNG base64 and manifest; reads only `character.json` and does not create `.pxs-gen`; a pending commit journal returns `RECOVERY_REQUIRED` instead of recovering.
 
 ## CLI Surface
 

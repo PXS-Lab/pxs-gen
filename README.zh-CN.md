@@ -27,7 +27,7 @@
 - **编译器（`pxs-gen/pixel`）**：`compileV2Character` / `compileV2Bundle` 生成确定性 RGBA 帧与结构诊断（`EDGE_OVERFLOW`、`ANCHOR_DRIFT`、`LAYER_CLIPPING`、`DETACHED_LIMB`、`POSE_MISSING`、`EMPTY_FRAME`）。
 - **运行时与渲染器**：`createV2Playback` 提供确定性动作播放；`drawFrame`、`drawFrameComposite`、`CharacterController` 与 `<pxs-character>` 将角色渲染到 Canvas 2D，可用于浏览器、React 与 Vue。
 - **创作工具**：`pxs-gen` CLI（恰好 8 个命令）、`@pxs-gen/mcp` 的 `stdio` 服务（恰好 7 个工具），以及支持拖放加载、28 动作牌组、白盒对比与结构诊断的本地静态 Viewer。
-- **已验证原型**：Knight、Mage、Rogue、Engineer 与 Archer 是 [`examples/characters/`](./examples/characters/) 中原创 MIT 授权增量角色包，全部验证为 `0/28` 结构断裂、零溢出帧，独立盲评辨识度均值 `4.8/5`。
+- **已验证原型**：Knight、Mage、Rogue、Engineer 与 Archer 是 [`examples/characters/`](./examples/characters/) 中原创 MIT 授权增量角色包，全部验证为 `0/28` 结构断裂、零溢出帧，独立 neutral-palette 盲评（blind）辨识度均值 `4.9/5`。
 
 ## 展示
 
@@ -180,7 +180,7 @@ npx skills update
 | `pxs_build` | `workspace`、`out` | 输出规范 `character.json` 与 `character.build.json`。 |
 | `pxs_checkpoint` | `workspace`、`message` | 将 `character.json` 保存为命名快照。 |
 | `pxs_undo` | `workspace`、可选 `checkpointId` | 以新版本恢复最近或指定快照。 |
-| `pxs_preview` | `workspace`、可选 `action`、可选 `frame` | 只读返回帧 PNG（base64）与 manifest，不写入文件。 |
+| `pxs_preview` | `workspace`、可选 `action`、可选 `frame` | 只读返回帧 PNG（base64）与 manifest。仅读取 `character.json`，不会创建 `.pxs-gen`；存在待恢复提交日志时返回 `RECOVERY_REQUIRED`，不会执行恢复。 |
 
 ---
 
@@ -188,12 +188,12 @@ npx skills update
 
 ### 创作流程
 
-1. `init ./my-hero` 创建 `character.json` 与初始快照 `checkpoint-1`（名称 `init`）。
+1. `init ./my-hero` 创建 `character.json` 与 revision 1 的初始快照 `checkpoint-1`（名称 `init`）。
 2. 编辑 `pxs-gen/2.0` 增量角色包（`palette`、`parts`、`equipment`，可选 `vfxParts`/`vfx`/`actionExtensions`），或使用内部 `@pxs-gen/workspace` 内核类 `CharacterWorkspace`（`upsertPart`、`patchPartRegion`、`patchPartAnchor`、`importPng`、`checkpoint`、`undo`、`renderPreview`、`validate`）。
 3. `validate ./my-hero [--strict]` 校验协议约束并输出 `{ ok, issues }`；退出码 `3` 表示校验错误。
 4. `render ./my-hero --action <id> --frame <n> --out <png>` 输出一帧逻辑 64×64 画面；默认 scale 4 时 PNG 为 256×256 像素，并打印 `pxs-gen/spatial-manifest/2.0` manifest。
 5. `build ./my-hero --out ./my-hero-dist` 输出规范 `character.json` 与 `character.build.json`（`pxs-gen/build/2.0`）。
-6. `checkpoint` 与 `undo` 以新版本号保存或恢复 `character.json`。
+6. `checkpoint` 按新版本号生成 `checkpoint-<newRevision>` 快照（`init` 后首次显式快照为 `checkpoint-2`/revision 2），不会覆盖已有快照；`undo` 以新版本恢复最近或指定快照。
 7. `simulate` 运行确定性播放（`--bundle` 或 `--workspace`、`--ticks`，可选 `--action`、`--dt`、`--speed`、`--facing`、`--hide-equipment`、`--seed`、`--strict`）。
 8. `preview` 在回环地址提供静态 Viewer。
 
@@ -229,7 +229,7 @@ npx skills update
 | Engineer | [`examples/characters/engineer/character.json`](./examples/characters/engineer/character.json) | 宽大装备、锤子与扳手。 |
 | Archer | [`examples/characters/archer/character.json`](./examples/characters/archer/character.json) | 后掠发型、轻装、短披风、弓与箭袋。 |
 
-在已验收 Viewer 中的验证结果：每个原型均编译全部 28 个预设动作，记录 `0/28` 断裂动作、零 `EDGE_OVERFLOW` 帧、首次拖放通过，独立盲评辨识度均值 `4.8/5`（10/10 配对至少 4 分）。展示 PNG/GIF 与 SHA-256 来源记录见 [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json)。
+在已验收 Viewer 中的验证结果：每个原型均编译全部 28 个预设动作，记录 `0/28` 断裂动作、零 `EDGE_OVERFLOW` 帧、首次拖放通过，独立 neutral-palette 盲评（blind）辨识度均值 `4.9/5`（10/10 配对至少 4 分，最低 4 分）。展示 PNG/GIF 与 SHA-256 来源记录见 [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json)。
 
 ---
 
@@ -276,11 +276,11 @@ pxs-gen preview --port 4173
 
 | 命令 | 用法 | 行为 |
 | :--- | :--- | :--- |
-| `init` | `pxs-gen init <dir> [--template humanoid-64]` | 基于 `humanoid-64` 创建工作区（角色包 `starter-humanoid`），生成初始快照 `init`。 |
+| `init` | `pxs-gen init <dir> [--template humanoid-64]` | 基于 `humanoid-64` 创建工作区（角色包 `starter-humanoid`），生成 revision 1 的初始快照 `checkpoint-1`（`init`）。 |
 | `validate` | `pxs-gen validate <dir> [--strict]` | 校验角色包；通过退出 `0`，错误退出 `3`。`--strict` 编译并报告结构错误。 |
 | `render` | `pxs-gen render <dir> --action <id> --frame <n> --out <file>` | 输出单帧逻辑 64×64 画面 PNG；默认 scale 4（256×256 像素），并打印 Spatial Manifest 2.0。 |
 | `build` | `pxs-gen build <dir> --out <dir>` | 输出规范 `character.json` 与 `character.build.json`（`pxs-gen/build/2.0`）。 |
-| `checkpoint` | `pxs-gen checkpoint <dir> --message <text>` | 以新快照 id 保存 `character.json`。 |
+| `checkpoint` | `pxs-gen checkpoint <dir> --message <text>` | 以匹配新版本号的 `checkpoint-<newRevision>` 保存 `character.json`（`init` 后为 `checkpoint-2`/revision 2）；不会覆盖已有快照。 |
 | `undo` | `pxs-gen undo <dir>` | 以新版本恢复最近快照。 |
 | `simulate` | `pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]` 或 `pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25\|0.5\|1\|2] [--facing e\|w] [--hide-equipment] [--strict]` | 打印确定性播放采样与过渡事件。 |
 | `preview` | `pxs-gen preview [--port <n>] [--dist <dir>]` | 在回环地址提供静态 Viewer（不接受位置参数工作区）。 |

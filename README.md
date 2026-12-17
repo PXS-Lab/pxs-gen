@@ -27,7 +27,7 @@
 - **Compiler (`pxs-gen/pixel`)** — `compileV2Character` / `compileV2Bundle` produce deterministic RGBA frames plus structural diagnostics (`EDGE_OVERFLOW`, `ANCHOR_DRIFT`, `LAYER_CLIPPING`, `DETACHED_LIMB`, `POSE_MISSING`, `EMPTY_FRAME`).
 - **Runtime & renderer** — `createV2Playback` drives deterministic playback; `drawFrame`, `drawFrameComposite`, `CharacterController` and `<pxs-character>` render to Canvas 2D in browsers, React and Vue.
 - **Authoring tools** — the `pxs-gen` CLI (exactly 8 commands), the `@pxs-gen/mcp` stdio server (exactly 7 tools) and a static local Viewer with drag-and-drop loading, a 28-action deck, whitebox comparison and structural diagnostics.
-- **Verified archetypes** — Knight, Mage, Rogue, Engineer and Archer are original MIT-licensed delta bundles in [`examples/characters/`](./examples/characters/), all verified at `0/28` structural breaks with zero overflow frames and independent blind distinctness mean `4.8/5`.
+- **Verified archetypes** — Knight, Mage, Rogue, Engineer and Archer are original MIT-licensed delta bundles in [`examples/characters/`](./examples/characters/), all verified at `0/28` structural breaks with zero overflow frames and independent neutral-palette blind distinctness mean `4.9/5`.
 
 ## Showcase
 
@@ -180,7 +180,7 @@ If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-
 | `pxs_build` | `workspace`, `out` | Write canonical `character.json` and `character.build.json`. |
 | `pxs_checkpoint` | `workspace`, `message` | Snapshot `character.json` as a named checkpoint. |
 | `pxs_undo` | `workspace`, optional `checkpointId` | Restore the latest or named checkpoint as a new revision. |
-| `pxs_preview` | `workspace`, optional `action`, optional `frame` | Read-only frame PNG (base64) + manifest without writing files. |
+| `pxs_preview` | `workspace`, optional `action`, optional `frame` | Read-only frame PNG (base64) + manifest. Reads only `character.json` and does not create `.pxs-gen`; a pending commit journal returns `RECOVERY_REQUIRED` instead of recovering. |
 
 ---
 
@@ -188,12 +188,12 @@ If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-
 
 ### Authoring Workflow
 
-1. `init ./my-hero` creates `character.json` and the `checkpoint-1` snapshot (`init`).
+1. `init ./my-hero` creates `character.json` and the initial `checkpoint-1` snapshot at revision 1 (`init`).
 2. Edit the `pxs-gen/2.0` delta bundle (`palette`, `parts`, `equipment`, optional `vfxParts`/`vfx`/`actionExtensions`), or use the internal `@pxs-gen/workspace` kernel class `CharacterWorkspace` (`upsertPart`, `patchPartRegion`, `patchPartAnchor`, `importPng`, `checkpoint`, `undo`, `renderPreview`, `validate`).
 3. `validate ./my-hero [--strict]` checks protocol invariants and prints `{ ok, issues }`; exit code `3` means validation errors.
 4. `render ./my-hero --action <id> --frame <n> --out <png>` writes one deterministic logical 64×64 frame as a 256×256 PNG at the default scale 4 and prints its `pxs-gen/spatial-manifest/2.0` manifest.
 5. `build ./my-hero --out ./my-hero-dist` writes canonical `character.json` and `character.build.json` (`pxs-gen/build/2.0`).
-6. `checkpoint` and `undo` snapshot and restore `character.json` as new revisions.
+6. `checkpoint` snapshots tracked `character.json` under a new id `checkpoint-<newRevision>` matching the bumped revision (after init, the first explicit checkpoint is `checkpoint-2`/revision 2; existing checkpoints are never overwritten); `undo` restores the latest or named checkpoint as a new revision.
 7. `simulate` runs deterministic playback (`--bundle` or `--workspace`, `--ticks`, optional `--action`, `--dt`, `--speed`, `--facing`, `--hide-equipment`, `--seed`, `--strict`).
 8. `preview` serves the static Viewer on loopback.
 
@@ -229,7 +229,7 @@ Five original, MIT-licensed delta bundles ship as authoring examples in [`exampl
 | Engineer | [`examples/characters/engineer/character.json`](./examples/characters/engineer/character.json) | Broad gear, hammer and wrench. |
 | Archer | [`examples/characters/archer/character.json`](./examples/characters/archer/character.json) | Swept hair, light gear, short cape, bow and quiver. |
 
-Verified against the accepted Viewer: every archetype compiles all 28 preset actions, records `0/28` broken actions, zero `EDGE_OVERFLOW` frames, passes first-drop loading, and scored independent blind distinctness mean `4.8/5` (10/10 pairs at least 4). Showcase PNG/GIF assets and SHA-256 provenance are in [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json).
+Verified against the accepted Viewer: every archetype compiles all 28 preset actions, records `0/28` broken actions, zero `EDGE_OVERFLOW` frames, passes first-drop loading, and scored independent neutral-palette blind distinctness mean `4.9/5` (10/10 pairs at least 4, minimum pair 4). Showcase PNG/GIF assets and SHA-256 provenance are in [`docs/assets/showcase-provenance.json`](./docs/assets/showcase-provenance.json).
 
 ---
 
@@ -276,11 +276,11 @@ pxs-gen preview --port 4173
 
 | Command | Usage | Behavior |
 | :--- | :--- | :--- |
-| `init` | `pxs-gen init <dir> [--template humanoid-64]` | Create a workspace from `humanoid-64` (bundle `starter-humanoid`) with initial checkpoint `init`. |
+| `init` | `pxs-gen init <dir> [--template humanoid-64]` | Create a workspace from `humanoid-64` (bundle `starter-humanoid`) with initial `checkpoint-1` (`init`) at revision 1. |
 | `validate` | `pxs-gen validate <dir> [--strict]` | Validate the bundle; exit `0` clean, `3` on errors. `--strict` compiles and reports structural errors. |
 | `render` | `pxs-gen render <dir> --action <id> --frame <n> --out <file>` | Write one logical 64×64 frame PNG at the default scale 4 (256×256 pixels) and print Spatial Manifest 2.0. |
 | `build` | `pxs-gen build <dir> --out <dir>` | Write canonical `character.json` and `character.build.json` (`pxs-gen/build/2.0`). |
-| `checkpoint` | `pxs-gen checkpoint <dir> --message <text>` | Snapshot `character.json` under a new checkpoint id. |
+| `checkpoint` | `pxs-gen checkpoint <dir> --message <text>` | Snapshot `character.json` under `checkpoint-<newRevision>` matching the bumped revision (after init: `checkpoint-2`/revision 2); existing checkpoints are never overwritten. |
 | `undo` | `pxs-gen undo <dir>` | Restore the latest checkpoint as a new revision. |
 | `simulate` | `pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]` or `pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25\|0.5\|1\|2] [--facing e\|w] [--hide-equipment] [--strict]` | Print deterministic playback samples and transition events. |
 | `preview` | `pxs-gen preview [--port <n>] [--dist <dir>]` | Serve the static Viewer on loopback (no positional workspace argument). |

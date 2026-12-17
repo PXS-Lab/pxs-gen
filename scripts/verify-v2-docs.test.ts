@@ -16,6 +16,9 @@ import {
   findStaleCliSyntax,
   shippedRenderDimensions,
   verifyAssetManifest,
+  verifyBlindDocClaims,
+  verifyBlindProofFile,
+  verifyDocContractClaims,
   verifyDocLinks,
   verifyDocs,
   verifyGeneratedCliReadme,
@@ -30,6 +33,12 @@ test('verify-v2-docs passes against refreshed docs, metadata, and assets', () =>
   assert.deepEqual(result.issues, []);
   assert.equal(result.ok, true);
   assert.ok(result.checks >= 30, `expected broad checks, ran ${result.checks}`);
+  if (result.blindProof) {
+    assert.equal(result.blindProof.meanScore, 4.9);
+    assert.equal(result.blindProof.pairsDifferent, 10);
+    assert.equal(result.blindProof.totalPairs, 10);
+    assert.match(result.blindProof.packetSha256, /^[0-9a-f]{64}$/);
+  }
 });
 
 test('removed-term and link scanners catch stale claims while accepting shipped v2 docs', () => {
@@ -132,6 +141,93 @@ test('protocol JSON example parses and validates, and render dimension claims ma
   }
   assert.ok(verifyRenderDocClaims('Write one 64×64 PNG', actual).length > 0);
   assert.ok(verifyRenderDocClaims('Outputs 256×256 at scale 4', actual).length === 0);
+});
+
+test('blind proof validation checks mean, pairs, packet hash and doc contract claims', (t: TestContext) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pxs-gen-blind-proof-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const packetDir = join(dir, 'blind-pack-neutral');
+  mkdirSync(packetDir, { recursive: true });
+  const sheetBytes = ['A', 'B', 'C', 'D', 'E'].map((letter) => Buffer.from(`neutral-sheet-${letter}`));
+  ['A.png', 'B.png', 'C.png', 'D.png', 'E.png'].forEach((name, index) => {
+    writeFileSync(join(packetDir, name), sheetBytes[index]!);
+  });
+  const packetSha256 = createHash('sha256').update(Buffer.concat(sheetBytes)).digest('hex');
+  const scores = [5, 5, 5, 5, 5, 4, 5, 5, 5, 5];
+  const pairs = scores.map((score, index) => ({
+    a: 'ABCDE'[index % 5]!,
+    b: 'ABCDE'[(index + 1) % 5]!,
+    score,
+  }));
+  const proofPath = join(dir, 'convergence-proof.json');
+  const mappingPath = join(dir, 'blind-mapping-neutral.json');
+  const writeMapping = (): void => {
+    writeFileSync(mappingPath, JSON.stringify({
+      schema: 'pxs-gen/blind-mapping/2',
+      variant: 'neutral-3',
+      packetDir: 'blind-pack-neutral',
+      packetSha256,
+    }));
+  };
+  const writeProof = (overrides: Record<string, unknown> = {}): void => {
+    writeFileSync(proofPath, JSON.stringify({
+      schema: 'pxs-gen/convergence-proof/1',
+      blind: {
+        packetSha256,
+        meanScore: 4.9,
+        pairsDifferent: 10,
+        totalPairs: 10,
+        pairs,
+        ...overrides,
+      },
+    }));
+  };
+  writeMapping();
+  writeProof();
+  const summary = verifyBlindProofFile(proofPath);
+  assert.deepEqual(summary.issues, []);
+  assert.equal(summary.meanScore, 4.9);
+  assert.equal(summary.pairsDifferent, 10);
+  assert.equal(summary.totalPairs, 10);
+  assert.equal(summary.packetSha256, packetSha256);
+
+  writeProof({ meanScore: 4.8 });
+  assert.ok(verifyBlindProofFile(proofPath).issues.some((issue) => issue.includes('meanScore')));
+  writeProof({ pairsDifferent: 9 });
+  assert.ok(verifyBlindProofFile(proofPath).issues.some((issue) => issue.includes('pairsDifferent')));
+  writeProof({ packetSha256: '0'.repeat(64) });
+  assert.ok(verifyBlindProofFile(proofPath).issues.some((issue) => issue.includes('no blind mapping file matches')));
+  writeProof();
+  writeFileSync(join(packetDir, 'A.png'), Buffer.from('tampered-sheet'));
+  assert.ok(verifyBlindProofFile(proofPath).issues.some((issue) => issue.includes('packet SHA-256 mismatch')));
+  writeFileSync(join(packetDir, 'A.png'), sheetBytes[0]!);
+
+  const docs = {
+    'README.md': readFileSync(join(REPO_ROOT, 'README.md'), 'utf8'),
+    'README.zh-CN.md': readFileSync(join(REPO_ROOT, 'README.zh-CN.md'), 'utf8'),
+    'docs/protocol-v2.md': readFileSync(join(REPO_ROOT, 'docs', 'protocol-v2.md'), 'utf8'),
+    'skills/pxs-character-gen/SKILL.md': readFileSync(join(REPO_ROOT, 'skills', 'pxs-character-gen', 'SKILL.md'), 'utf8'),
+  };
+  const expected = { meanScore: 4.9, pairsDifferent: 10, totalPairs: 10 };
+  assert.deepEqual(verifyBlindDocClaims(docs, expected), []);
+  assert.deepEqual(verifyDocContractClaims(docs), []);
+  const staleMean = { ...docs, 'README.md': docs['README.md'].replaceAll('`4.9/5`', '`4.8/5`') };
+  assert.ok(verifyBlindDocClaims(staleMean, expected).some((issue) => issue.includes('4.8/5') || issue.includes('does not match')));
+  const staleFrames = {
+    ...docs,
+    'docs/protocol-v2.md': docs['docs/protocol-v2.md'].replaceAll('frames: {}', 'frames: []'),
+  };
+  assert.ok(verifyDocContractClaims(staleFrames).some((issue) => issue.includes('frames: {}')));
+  const staleCheckpoint = {
+    ...docs,
+    'docs/protocol-v2.md': docs['docs/protocol-v2.md'].replaceAll('checkpoint-2', 'checkpoint-X'),
+  };
+  assert.ok(verifyDocContractClaims(staleCheckpoint).some((issue) => issue.includes('checkpoint-2')));
+  const stalePreview = {
+    ...docs,
+    'skills/pxs-character-gen/SKILL.md': docs['skills/pxs-character-gen/SKILL.md'].replaceAll('RECOVERY_REQUIRED', 'RECOVERY'),
+  };
+  assert.ok(verifyDocContractClaims(stalePreview).some((issue) => issue.includes('RECOVERY_REQUIRED')));
 });
 
 test('missing links and tampered provenance are reported', (t: TestContext) => {
