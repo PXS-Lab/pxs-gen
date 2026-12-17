@@ -20,8 +20,9 @@ const DATA = {
           "arms": {"dy":0},
           "bust": {"dy":0},
           "legs": {},
-          "weapon": {"variant":"walk_a"},
-          "cape": {"variant":"walk_a"}
+          "weapon": {"dy":-1,"variant":"walk_b"},
+          "offhand": {"dy":0},
+          "cape": {"dy":-1,"variant":"walk_b"}
         }
       },
       {
@@ -32,8 +33,9 @@ const DATA = {
           "arms": {"dy":1},
           "bust": {"dy":1},
           "legs": {},
-          "weapon": {"variant":"walk_b"},
-          "cape": {"variant":"walk_b"}
+          "weapon": {"dy":1,"variant":"walk_a"},
+          "offhand": {"dy":1},
+          "cape": {"dy":1,"variant":"walk_a"}
         }
       },
       {
@@ -44,8 +46,9 @@ const DATA = {
           "arms": {"dy":0},
           "bust": {"dy":0},
           "legs": {},
-          "weapon": {"variant":"walk_a"},
-          "cape": {"variant":"walk_a"}
+          "weapon": {"dy":-1,"variant":"walk_b"},
+          "offhand": {"dy":0},
+          "cape": {"dy":-1,"variant":"walk_b"}
         }
       },
       {
@@ -56,8 +59,9 @@ const DATA = {
           "arms": {"dy":1},
           "bust": {"dy":1},
           "legs": {},
-          "weapon": {"variant":"walk_b"},
-          "cape": {"variant":"walk_b"}
+          "weapon": {"dy":1,"variant":"walk_a"},
+          "offhand": {"dy":1},
+          "cape": {"dy":1,"variant":"walk_a"}
         }
       }
     ]
@@ -130,6 +134,9 @@ const DATA = {
           "arms": {"dx":2,"dy":0,"variant":"walk_a"},
           "bust": {"dx":2,"dy":0},
           "legs": {"dx":2,"variant":"pass_a"},
+          "weapon": {"dx":2},
+          "offhand": {"dx":2},
+          "cape": {"dx":2},
           "vfx": {"partOverride":"vfx_sprint_legs"}
         }
       },
@@ -155,6 +162,9 @@ const DATA = {
           "arms": {"dx":2,"dy":0,"variant":"walk_a"},
           "bust": {"dx":2,"dy":0},
           "legs": {"dx":2,"variant":"pass_b"},
+          "weapon": {"dx":2},
+          "offhand": {"dx":2},
+          "cape": {"dx":2},
           "vfx": {"partOverride":"vfx_sprint_legs"}
         }
       },
@@ -188,10 +198,25 @@ const DATA = {
           "head": {"dy":1},
           "arms": {"dy":1,"variant":"walk_a"},
           "bust": {"dy":1,"variant":"walk_a"},
-          "legs": {"dy":1,"variant":"walk_a"}
+          "legs": {"dy":1,"variant":"walk_a"},
+          "weapon": {"dy":1},
+          "offhand": {"dy":1},
+          "cape": {"dy":1}
         }
       },
-      {"durationMs":180,"layers":{"torso":{"dy":1},"head":{"dy":1},"arms":{"dy":1},"bust":{"dy":1},"legs":{"dy":1}}},
+      {
+        "durationMs": 180,
+        "layers": {
+          "torso": {"dy":1},
+          "head": {"dy":1},
+          "arms": {"dy":1},
+          "bust": {"dy":1},
+          "legs": {"dy":1},
+          "weapon": {"dy":1},
+          "offhand": {"dy":1},
+          "cape": {"dy":1}
+        }
+      },
       {
         "durationMs": 180,
         "layers": {
@@ -200,6 +225,9 @@ const DATA = {
           "arms": {"dy":1,"variant":"walk_b"},
           "bust": {"dy":1,"variant":"walk_b"},
           "legs": {"dy":1,"variant":"walk_b"},
+          "weapon": {"dy":1},
+          "offhand": {"dy":1},
+          "cape": {"dy":1},
           "vfx": {"partOverride":"vfx_exhaust_sweat"}
         }
       },
@@ -211,6 +239,9 @@ const DATA = {
           "arms": {"dy":1},
           "bust": {"dy":1},
           "legs": {"dy":1},
+          "weapon": {"dy":1},
+          "offhand": {"dy":1},
+          "cape": {"dy":1},
           "vfx": {"partOverride":"vfx_exhaust_sweat"}
         }
       }
@@ -231,6 +262,9 @@ const DATA = {
           "arms": {"dx":-2},
           "bust": {"dx":-2},
           "legs": {"dx":-2,"variant":"pass_b"},
+          "weapon": {"dx":-2},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2},
           "vfx": {"partOverride":"vfx_skid_dust"}
         }
       },
@@ -242,12 +276,24 @@ const DATA = {
           "arms": {"dx":-2},
           "bust": {"dx":-2},
           "legs": {"dx":-2},
+          "weapon": {"dx":-2},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2},
           "vfx": {"partOverride":"vfx_skid_dust"}
         }
       },
       {
         "durationMs": 140,
-        "layers": {"torso":{"dx":-2},"head":{"dx":-2},"arms":{"dx":-2},"bust":{"dx":-2},"legs":{"dx":-2,"variant":"walk_a"}}
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-2},
+          "bust": {"dx":-2},
+          "legs": {"dx":-2,"variant":"walk_a"},
+          "weapon": {"dx":-2},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2}
+        }
       }
     ]
   },
@@ -258,10 +304,31 @@ const DATA = {
     "tags": [],
     "vfx": [],
     "frames": [
-      {"durationMs":140,"layers":{"torso":{"dy":1},"head":{"dy":1},"arms":{"dy":1},"bust":{"dy":1},"legs":{"dy":1}}},
+      {
+        "durationMs": 140,
+        "layers": {
+          "torso": {"dy":1},
+          "head": {"dy":1},
+          "arms": {"dy":1},
+          "bust": {"dy":1},
+          "legs": {"dy":1},
+          "weapon": {"dy":1},
+          "offhand": {"dy":1},
+          "cape": {"dy":1}
+        }
+      },
       {
         "durationMs": 100,
-        "layers": {"torso":{"dy":-6},"head":{"dy":-6},"arms":{"dy":-6,"variant":"upward"},"bust":{"dy":-6},"legs":{"dy":-6}}
+        "layers": {
+          "torso": {"dy":-6},
+          "head": {"dy":-6},
+          "arms": {"dy":-6,"variant":"upward"},
+          "bust": {"dy":-6},
+          "legs": {"dy":-6},
+          "weapon": {"dy":-6},
+          "offhand": {"dy":-6},
+          "cape": {"dy":-6}
+        }
       },
       {
         "durationMs": 120,
@@ -271,7 +338,9 @@ const DATA = {
           "arms": {"dy":-6,"variant":"upward"},
           "bust": {"dy":-6},
           "legs": {"dy":-6},
-          "cape": {"dy":-1}
+          "weapon": {"dy":-6},
+          "offhand": {"dy":-6},
+          "cape": {"dy":-6}
         }
       },
       {
@@ -295,7 +364,9 @@ const DATA = {
           "arms": {"dy":4,"variant":"upward"},
           "bust": {"dy":4},
           "legs": {"dy":4},
-          "cape": {"dy":-1}
+          "weapon": {"dy":4},
+          "offhand": {"dy":4},
+          "cape": {"dy":3}
         }
       },
       {
@@ -306,7 +377,9 @@ const DATA = {
           "arms": {"dy":4,"variant":"upward"},
           "bust": {"dy":4},
           "legs": {"dy":4,"variant":"pass_a"},
-          "cape": {"dy":-1}
+          "weapon": {"dy":4},
+          "offhand": {"dy":4},
+          "cape": {"dy":3}
         }
       }
     ]
@@ -320,7 +393,16 @@ const DATA = {
     "frames": [
       {
         "durationMs": 120,
-        "layers": {"torso":{"dy":1},"head":{"dy":1},"arms":{"dy":1,"variant":"guard_low"},"bust":{"dy":1},"legs":{"dy":1}}
+        "layers": {
+          "torso": {"dy":1},
+          "head": {"dy":1},
+          "arms": {"dy":1,"variant":"guard_low"},
+          "bust": {"dy":1},
+          "legs": {"dy":1},
+          "weapon": {"dy":1},
+          "offhand": {"dy":1},
+          "cape": {"dy":1}
+        }
       },
       {
         "durationMs": 90,
@@ -330,6 +412,9 @@ const DATA = {
           "arms": {"dy":2,"hidden":true},
           "bust": {"dy":2,"hidden":true},
           "legs": {"dy":2,"hidden":true},
+          "weapon": {"dy":2,"hidden":true},
+          "offhand": {"dy":2,"hidden":true},
+          "cape": {"dy":2,"hidden":true},
           "vfx": {"dy":2,"variant":"walk_a","partOverride":"vfx_roll_ball"}
         }
       },
@@ -341,6 +426,9 @@ const DATA = {
           "arms": {"dy":2,"hidden":true},
           "bust": {"dy":2,"hidden":true},
           "legs": {"dy":2,"hidden":true},
+          "weapon": {"dy":2,"hidden":true},
+          "offhand": {"dy":2,"hidden":true},
+          "cape": {"dy":2,"hidden":true},
           "vfx": {"dy":2,"variant":"pass_a","partOverride":"vfx_roll_ball"}
         }
       },
@@ -352,6 +440,9 @@ const DATA = {
           "arms": {"dy":2,"hidden":true},
           "bust": {"dy":2,"hidden":true},
           "legs": {"dy":2,"hidden":true},
+          "weapon": {"dy":2,"hidden":true},
+          "offhand": {"dy":2,"hidden":true},
+          "cape": {"dy":2,"hidden":true},
           "vfx": {"dy":2,"variant":"walk_b","partOverride":"vfx_roll_ball"}
         }
       },
@@ -363,12 +454,24 @@ const DATA = {
           "arms": {"dy":2,"hidden":true},
           "bust": {"dy":2,"hidden":true},
           "legs": {"dy":2,"hidden":true},
+          "weapon": {"dy":2,"hidden":true},
+          "offhand": {"dy":2,"hidden":true},
+          "cape": {"dy":2,"hidden":true},
           "vfx": {"dy":2,"variant":"pass_b","partOverride":"vfx_roll_ball"}
         }
       },
       {
         "durationMs": 160,
-        "layers": {"torso":{"dy":1},"head":{"dy":1},"arms":{"dy":1,"variant":"guard_low"},"bust":{"dy":1},"legs":{"dy":1}}
+        "layers": {
+          "torso": {"dy":1},
+          "head": {"dy":1},
+          "arms": {"dy":1,"variant":"guard_low"},
+          "bust": {"dy":1},
+          "legs": {"dy":1},
+          "weapon": {"dy":1},
+          "offhand": {"dy":1},
+          "cape": {"dy":1}
+        }
       }
     ]
   },
@@ -400,7 +503,8 @@ const DATA = {
           "bust": {"dy":1},
           "legs": {},
           "weapon": {"dx":-1,"dy":-1},
-          "offhand": {"dx":2}
+          "offhand": {"dx":2,"dy":1},
+          "cape": {"dy":1}
         }
       }
     ]
@@ -420,7 +524,9 @@ const DATA = {
           "arms": {"dx":-1,"variant":"guard_low"},
           "bust": {"dx":-1},
           "legs": {"dx":-1},
-          "weapon": {"dx":-1,"variant":"back_swing"}
+          "weapon": {"dx":-1,"variant":"back_swing"},
+          "offhand": {"dx":-1},
+          "cape": {"dx":-1}
         }
       },
       {
@@ -431,12 +537,23 @@ const DATA = {
           "arms": {"dx":-1},
           "bust": {"dx":-1},
           "legs": {"dx":-1},
-          "weapon": {"dx":-1,"variant":"follow"}
+          "weapon": {"dx":-1,"variant":"follow"},
+          "offhand": {"dx":-1},
+          "cape": {"dx":-1}
         }
       },
       {
         "durationMs": 160,
-        "layers": {"torso":{"dx":-1},"head":{"dx":-1},"arms":{"dx":-1},"bust":{"dx":-1},"legs":{"dx":-1},"weapon":{"dx":-1}}
+        "layers": {
+          "torso": {"dx":-1},
+          "head": {"dx":-1},
+          "arms": {"dx":-1},
+          "bust": {"dx":-1},
+          "legs": {"dx":-1},
+          "weapon": {"dx":-1},
+          "offhand": {"dx":-1},
+          "cape": {"dx":-1}
+        }
       }
     ]
   },
@@ -454,14 +571,38 @@ const DATA = {
           "head": {"dx":2},
           "arms": {"dx":2,"variant":"guard_low"},
           "bust": {"dx":2,"variant":"follow"},
-          "legs": {"dx":2}
+          "legs": {"dx":2},
+          "weapon": {"dx":2},
+          "offhand": {"dx":2},
+          "cape": {"dx":2}
         }
       },
       {
         "durationMs": 100,
-        "layers": {"torso":{"dx":2},"head":{"dx":2},"arms":{"dx":2},"bust":{"dx":2,"variant":"follow"},"legs":{"dx":2}}
+        "layers": {
+          "torso": {"dx":2},
+          "head": {"dx":2},
+          "arms": {"dx":2},
+          "bust": {"dx":2,"variant":"follow"},
+          "legs": {"dx":2},
+          "weapon": {"dx":2},
+          "offhand": {"dx":2},
+          "cape": {"dx":2}
+        }
       },
-      {"durationMs":180,"layers":{"torso":{"dx":2},"head":{"dx":2},"arms":{"dx":2},"bust":{"dx":2},"legs":{"dx":2}}}
+      {
+        "durationMs": 180,
+        "layers": {
+          "torso": {"dx":2},
+          "head": {"dx":2},
+          "arms": {"dx":2},
+          "bust": {"dx":2},
+          "legs": {"dx":2},
+          "weapon": {"dx":2},
+          "offhand": {"dx":2},
+          "cape": {"dx":2}
+        }
+      }
     ]
   },
   "death": {
@@ -473,7 +614,16 @@ const DATA = {
     "frames": [
       {
         "durationMs": 150,
-        "layers": {"torso":{"dx":-2},"head":{"dx":-2},"arms":{"dx":-2},"bust":{"dx":-2},"legs":{"dx":-2},"weapon":{"dx":-2}}
+        "layers": {
+          "torso": {"dx":-2},
+          "head": {"dx":-2},
+          "arms": {"dx":-2},
+          "bust": {"dx":-2},
+          "legs": {"dx":-2},
+          "weapon": {"dx":-2},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2}
+        }
       },
       {
         "durationMs": 180,
@@ -483,7 +633,9 @@ const DATA = {
           "arms": {"dx":-3,"dy":2},
           "bust": {"dx":-3,"dy":2},
           "legs": {"dx":-3,"dy":2},
-          "weapon": {"dx":-3,"dy":2}
+          "weapon": {"dx":-3,"dy":2},
+          "offhand": {"dx":-3,"dy":2},
+          "cape": {"dx":-3,"dy":2}
         }
       },
       {
@@ -494,7 +646,9 @@ const DATA = {
           "arms": {"dx":-3,"dy":4},
           "bust": {"dx":-3,"dy":4},
           "legs": {"dx":-3,"dy":4},
-          "weapon": {"dx":-3,"dy":4}
+          "weapon": {"dx":-3,"dy":4},
+          "offhand": {"dx":-3,"dy":4},
+          "cape": {"dx":-3,"dy":4}
         }
       },
       {
@@ -505,7 +659,9 @@ const DATA = {
           "arms": {"dx":-4,"dy":6,"variant":"guard_low"},
           "bust": {"dx":-5,"dy":6},
           "legs": {"hidden":true},
-          "weapon": {"dx":-4,"dy":6}
+          "weapon": {"dx":-4,"dy":6},
+          "offhand": {"dx":-5,"dy":6},
+          "cape": {"dx":-5,"dy":6}
         }
       }
     ]
@@ -525,7 +681,9 @@ const DATA = {
           "arms": {"dx":-3,"variant":"windup"},
           "bust": {"dx":-2},
           "legs": {"dx":-1},
-          "weapon": {"dx":-4,"variant":"back_swing"}
+          "weapon": {"dx":-4,"variant":"back_swing"},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2}
         }
       },
       {
@@ -537,6 +695,8 @@ const DATA = {
           "bust": {"dx":4,"dy":-1,"variant":"strike"},
           "legs": {"dx":4,"variant":"strike"},
           "weapon": {"dx":7,"dy":-1,"variant":"strike"},
+          "offhand": {"dx":4,"dy":-1},
+          "cape": {"dx":4,"dy":-1},
           "vfx": {"partOverride":"vfx_slash_arc"}
         }
       },
@@ -549,6 +709,8 @@ const DATA = {
           "bust": {"dx":3},
           "legs": {"dx":3},
           "weapon": {"dx":4,"variant":"follow"},
+          "offhand": {"dx":3},
+          "cape": {"dx":3},
           "vfx": {"partOverride":"vfx_slash_after"}
         }
       },
@@ -570,7 +732,9 @@ const DATA = {
           "arms": {"dx":-3,"variant":"windup"},
           "bust": {"dx":-2},
           "legs": {"dx":-1},
-          "weapon": {"dx":-4,"variant":"back_swing"}
+          "weapon": {"dx":-4,"variant":"back_swing"},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2}
         }
       },
       {
@@ -582,6 +746,8 @@ const DATA = {
           "bust": {"dx":4,"dy":-1,"variant":"strike"},
           "legs": {"dx":4,"variant":"strike"},
           "weapon": {"dx":7,"dy":-1,"variant":"strike"},
+          "offhand": {"dx":4,"dy":-1},
+          "cape": {"dx":4,"dy":-1},
           "vfx": {"partOverride":"vfx_punch_burst"}
         }
       },
@@ -593,7 +759,9 @@ const DATA = {
           "arms": {"dx":3,"variant":"follow"},
           "bust": {"dx":3},
           "legs": {"dx":3},
-          "weapon": {"dx":4,"variant":"follow"}
+          "weapon": {"dx":4,"variant":"follow"},
+          "offhand": {"dx":3},
+          "cape": {"dx":3}
         }
       },
       {"durationMs":160,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
@@ -614,7 +782,9 @@ const DATA = {
           "arms": {"dx":-3,"variant":"windup"},
           "bust": {"dx":-2},
           "legs": {"dx":-1},
-          "weapon": {"dx":-4,"variant":"back_swing"}
+          "weapon": {"dx":-4,"variant":"back_swing"},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2}
         }
       },
       {
@@ -626,6 +796,8 @@ const DATA = {
           "bust": {"dx":4,"dy":-1,"variant":"strike"},
           "legs": {"dx":4,"variant":"strike"},
           "weapon": {"dx":7,"dy":-1,"variant":"strike"},
+          "offhand": {"dx":4,"dy":-1},
+          "cape": {"dx":4,"dy":-1},
           "vfx": {"partOverride":"vfx_slash_arc"}
         }
       },
@@ -638,6 +810,8 @@ const DATA = {
           "bust": {"dx":3},
           "legs": {"dx":3},
           "weapon": {"dx":4,"variant":"follow"},
+          "offhand": {"dx":3},
+          "cape": {"dx":3},
           "vfx": {"partOverride":"vfx_slash_after"}
         }
       },
@@ -659,7 +833,9 @@ const DATA = {
           "arms": {"dx":-3,"variant":"windup"},
           "bust": {"dx":-2},
           "legs": {"dx":-1},
-          "weapon": {"dx":-4,"variant":"windup"}
+          "weapon": {"dx":-4,"variant":"windup"},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2}
         }
       },
       {
@@ -671,6 +847,8 @@ const DATA = {
           "bust": {"dx":4,"dy":-1,"variant":"strike"},
           "legs": {"dx":4,"variant":"strike"},
           "weapon": {"dx":7,"dy":-1,"variant":"thrust"},
+          "offhand": {"dx":4,"dy":-1},
+          "cape": {"dx":4,"dy":-1},
           "vfx": {"partOverride":"vfx_lance_thrust"}
         }
       },
@@ -683,6 +861,8 @@ const DATA = {
           "bust": {"dx":3},
           "legs": {"dx":3},
           "weapon": {"dx":4,"variant":"thrust"},
+          "offhand": {"dx":3},
+          "cape": {"dx":3},
           "vfx": {"partOverride":"vfx_slash_after"}
         }
       },
@@ -708,7 +888,9 @@ const DATA = {
           "arms": {"dx":-2,"dy":-2,"variant":"upward"},
           "bust": {"dx":-1,"dy":-2},
           "legs": {"dx":-1,"dy":-2},
-          "weapon": {"dx":-3,"dy":-2,"variant":"windup"}
+          "weapon": {"dx":-3,"dy":-2,"variant":"windup"},
+          "offhand": {"dx":-1,"dy":-2},
+          "cape": {"dx":-1,"dy":-2}
         }
       },
       {
@@ -720,6 +902,8 @@ const DATA = {
           "bust": {"dx":4,"dy":-1,"variant":"strike"},
           "legs": {"dx":4,"variant":"strike"},
           "weapon": {"dx":7,"dy":-1,"variant":"strike"},
+          "offhand": {"dx":4,"dy":-1},
+          "cape": {"dx":4,"dy":-1},
           "vfx": {"partOverride":"vfx_slash_arc"}
         }
       },
@@ -732,6 +916,8 @@ const DATA = {
           "bust": {"dx":3},
           "legs": {"dx":3},
           "weapon": {"dx":4,"variant":"follow"},
+          "offhand": {"dx":3},
+          "cape": {"dx":3},
           "vfx": {"partOverride":"vfx_slash_after"}
         }
       },
@@ -753,7 +939,9 @@ const DATA = {
           "arms": {"dx":-3,"variant":"windup"},
           "bust": {"dx":-2},
           "legs": {"dx":-1},
-          "weapon": {"dx":-4,"variant":"windup"}
+          "weapon": {"dx":-4,"variant":"windup"},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2}
         }
       },
       {
@@ -765,6 +953,8 @@ const DATA = {
           "bust": {"dx":4,"dy":1,"variant":"strike"},
           "legs": {"dx":4,"dy":1,"variant":"strike"},
           "weapon": {"dx":7,"dy":1,"variant":"strike"},
+          "offhand": {"dx":4,"dy":1},
+          "cape": {"dx":4,"dy":1},
           "vfx": {"partOverride":"vfx_heavy_smash"}
         }
       },
@@ -776,7 +966,9 @@ const DATA = {
           "arms": {"dx":4,"dy":1,"variant":"follow"},
           "bust": {"dx":3,"dy":1},
           "legs": {"dx":3,"dy":1},
-          "weapon": {"dx":5,"dy":1,"variant":"follow"}
+          "weapon": {"dx":5,"dy":1,"variant":"follow"},
+          "offhand": {"dx":3,"dy":1},
+          "cape": {"dx":3,"dy":1}
         }
       },
       {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
@@ -797,7 +989,9 @@ const DATA = {
           "arms": {"dx":-3,"variant":"windup"},
           "bust": {"dx":-2},
           "legs": {"dx":-1},
-          "weapon": {"dx":-4,"variant":"back_swing"}
+          "weapon": {"dx":-4,"variant":"back_swing"},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2}
         }
       },
       {
@@ -809,6 +1003,8 @@ const DATA = {
           "bust": {"dx":4,"dy":1,"variant":"strike"},
           "legs": {"dx":4,"dy":1,"variant":"strike"},
           "weapon": {"dx":7,"dy":1,"variant":"strike"},
+          "offhand": {"dx":4,"dy":1},
+          "cape": {"dx":4,"dy":1},
           "vfx": {"partOverride":"vfx_heavy_smash"}
         }
       },
@@ -820,7 +1016,9 @@ const DATA = {
           "arms": {"dx":4,"dy":1,"variant":"follow"},
           "bust": {"dx":3,"dy":1},
           "legs": {"dx":3,"dy":1},
-          "weapon": {"dx":5,"dy":1,"variant":"follow"}
+          "weapon": {"dx":5,"dy":1,"variant":"follow"},
+          "offhand": {"dx":3,"dy":1},
+          "cape": {"dx":3,"dy":1}
         }
       },
       {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
@@ -841,7 +1039,9 @@ const DATA = {
           "arms": {"dx":-3,"dy":-2,"variant":"upward"},
           "bust": {"dx":-2,"dy":-2},
           "legs": {"dx":-1,"dy":-2},
-          "weapon": {"dx":-4,"dy":-2,"variant":"upward"}
+          "weapon": {"dx":-4,"dy":-2,"variant":"upward"},
+          "offhand": {"dx":-2,"dy":-2},
+          "cape": {"dx":-2,"dy":-2}
         }
       },
       {
@@ -853,6 +1053,8 @@ const DATA = {
           "bust": {"dx":4,"dy":1,"variant":"strike"},
           "legs": {"dx":4,"dy":1,"variant":"strike"},
           "weapon": {"dx":7,"dy":1,"variant":"strike"},
+          "offhand": {"dx":4,"dy":1},
+          "cape": {"dx":4,"dy":1},
           "vfx": {"partOverride":"vfx_heavy_smash"}
         }
       },
@@ -864,7 +1066,9 @@ const DATA = {
           "arms": {"dx":4,"dy":1,"variant":"follow"},
           "bust": {"dx":3,"dy":1},
           "legs": {"dx":3,"dy":1},
-          "weapon": {"dx":5,"dy":1,"variant":"follow"}
+          "weapon": {"dx":5,"dy":1,"variant":"follow"},
+          "offhand": {"dx":3,"dy":1},
+          "cape": {"dx":3,"dy":1}
         }
       },
       {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
@@ -885,7 +1089,9 @@ const DATA = {
           "arms": {"dx":-3,"variant":"windup"},
           "bust": {"dx":-2},
           "legs": {"dx":-1},
-          "weapon": {"dx":-4,"variant":"windup"}
+          "weapon": {"dx":-4,"variant":"windup"},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2}
         }
       },
       {
@@ -897,6 +1103,8 @@ const DATA = {
           "bust": {"dx":4,"dy":1,"variant":"strike"},
           "legs": {"dx":4,"dy":1,"variant":"strike"},
           "weapon": {"dx":7,"dy":1,"variant":"strike"},
+          "offhand": {"dx":4,"dy":1},
+          "cape": {"dx":4,"dy":1},
           "vfx": {"partOverride":"vfx_heavy_smash"}
         }
       },
@@ -909,6 +1117,8 @@ const DATA = {
           "bust": {"dx":3},
           "legs": {"dx":3},
           "weapon": {"dx":4,"variant":"follow"},
+          "offhand": {"dx":3},
+          "cape": {"dx":3},
           "vfx": {"partOverride":"vfx_slash_after"}
         }
       },
@@ -921,6 +1131,8 @@ const DATA = {
           "bust": {"dx":4,"dy":1,"variant":"strike"},
           "legs": {"dx":4,"dy":1,"variant":"strike"},
           "weapon": {"dx":7,"dy":1,"variant":"strike"},
+          "offhand": {"dx":4,"dy":1},
+          "cape": {"dx":4,"dy":1},
           "vfx": {"partOverride":"vfx_heavy_smash"}
         }
       },
@@ -942,7 +1154,9 @@ const DATA = {
           "arms": {"dx":-3,"variant":"guard_low"},
           "bust": {"dx":-2},
           "legs": {"dx":-1},
-          "weapon": {"dx":-4,"variant":"windup"}
+          "weapon": {"dx":-4,"variant":"windup"},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2}
         }
       },
       {
@@ -954,6 +1168,8 @@ const DATA = {
           "bust": {"dx":3,"dy":-1,"variant":"strike"},
           "legs": {"dx":3},
           "weapon": {"dx":6,"dy":-1,"variant":"thrust"},
+          "offhand": {"dx":3,"dy":-1},
+          "cape": {"dx":3,"dy":-1},
           "vfx": {"partOverride":"vfx_arrow_shot"}
         }
       },
@@ -965,7 +1181,9 @@ const DATA = {
           "arms": {"dx":2,"variant":"follow"},
           "bust": {"dx":2},
           "legs": {"dx":2},
-          "weapon": {"dx":3,"variant":"thrust"}
+          "weapon": {"dx":3,"variant":"thrust"},
+          "offhand": {"dx":2},
+          "cape": {"dx":2}
         }
       },
       {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
@@ -986,7 +1204,9 @@ const DATA = {
           "arms": {"dx":-3,"variant":"windup"},
           "bust": {"dx":-2},
           "legs": {"dx":-1},
-          "weapon": {"dx":-4,"variant":"windup"}
+          "weapon": {"dx":-4,"variant":"windup"},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2}
         }
       },
       {
@@ -998,6 +1218,8 @@ const DATA = {
           "bust": {"dx":3,"dy":-1,"variant":"strike"},
           "legs": {"dx":3},
           "weapon": {"dx":6,"dy":-1,"variant":"thrust"},
+          "offhand": {"dx":3,"dy":-1},
+          "cape": {"dx":3,"dy":-1},
           "vfx": {"partOverride":"vfx_arrow_shot"}
         }
       },
@@ -1009,7 +1231,9 @@ const DATA = {
           "arms": {"dx":2,"variant":"follow"},
           "bust": {"dx":2},
           "legs": {"dx":2},
-          "weapon": {"dx":3,"variant":"thrust"}
+          "weapon": {"dx":3,"variant":"thrust"},
+          "offhand": {"dx":2},
+          "cape": {"dx":2}
         }
       },
       {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
@@ -1030,7 +1254,9 @@ const DATA = {
           "arms": {"dx":-3,"dy":-1,"variant":"guard_low"},
           "bust": {"dx":-2,"dy":-1},
           "legs": {"dx":-1,"dy":-1},
-          "weapon": {"dx":-4,"dy":-1,"variant":"windup"}
+          "weapon": {"dx":-4,"dy":-1,"variant":"windup"},
+          "offhand": {"dx":-2,"dy":-1},
+          "cape": {"dx":-2,"dy":-1}
         }
       },
       {
@@ -1042,6 +1268,8 @@ const DATA = {
           "bust": {"dx":3,"dy":-1,"variant":"strike"},
           "legs": {"dx":3},
           "weapon": {"dx":6,"dy":-1,"variant":"thrust"},
+          "offhand": {"dx":3,"dy":-1},
+          "cape": {"dx":3,"dy":-1},
           "vfx": {"partOverride":"vfx_arrow_shot"}
         }
       },
@@ -1053,7 +1281,9 @@ const DATA = {
           "arms": {"dx":2,"variant":"follow"},
           "bust": {"dx":2},
           "legs": {"dx":2},
-          "weapon": {"dx":3,"variant":"thrust"}
+          "weapon": {"dx":3,"variant":"thrust"},
+          "offhand": {"dx":2},
+          "cape": {"dx":2}
         }
       },
       {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
@@ -1074,7 +1304,9 @@ const DATA = {
           "arms": {"dx":-3,"dy":-2,"variant":"windup"},
           "bust": {"dx":-2,"dy":-2},
           "legs": {"dx":-1,"dy":-2},
-          "weapon": {"dx":-4,"dy":-2,"variant":"windup"}
+          "weapon": {"dx":-4,"dy":-2,"variant":"windup"},
+          "offhand": {"dx":-2,"dy":-2},
+          "cape": {"dx":-2,"dy":-2}
         }
       },
       {
@@ -1086,6 +1318,8 @@ const DATA = {
           "bust": {"dx":3,"dy":-1,"variant":"strike"},
           "legs": {"dx":3},
           "weapon": {"dx":6,"dy":-1,"variant":"thrust"},
+          "offhand": {"dx":3,"dy":-1},
+          "cape": {"dx":3,"dy":-1},
           "vfx": {"partOverride":"vfx_arrow_shot"}
         }
       },
@@ -1097,7 +1331,9 @@ const DATA = {
           "arms": {"dx":2,"dy":-1,"variant":"follow"},
           "bust": {"dx":2,"dy":-1},
           "legs": {"dx":2,"dy":-1},
-          "weapon": {"dx":3,"dy":-1,"variant":"thrust"}
+          "weapon": {"dx":3,"dy":-1,"variant":"thrust"},
+          "offhand": {"dx":2,"dy":-1},
+          "cape": {"dx":2,"dy":-1}
         }
       },
       {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
@@ -1119,6 +1355,8 @@ const DATA = {
           "bust": {"dx":-2},
           "legs": {"dx":-1},
           "weapon": {"dx":-4,"variant":"windup"},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2},
           "vfx": {"partOverride":"vfx_cast_charge"}
         }
       },
@@ -1131,6 +1369,8 @@ const DATA = {
           "bust": {"dx":4,"dy":-1,"variant":"strike"},
           "legs": {"dx":4,"variant":"strike"},
           "weapon": {"dx":3,"dy":-1,"variant":"thrust"},
+          "offhand": {"dx":4,"dy":-1},
+          "cape": {"dx":4,"dy":-1},
           "vfx": {"partOverride":"vfx_cast_burst"}
         }
       },
@@ -1142,7 +1382,9 @@ const DATA = {
           "arms": {"dx":3,"variant":"follow"},
           "bust": {"dx":3},
           "legs": {"dx":3},
-          "weapon": {"dx":3,"variant":"follow"}
+          "weapon": {"dx":3,"variant":"follow"},
+          "offhand": {"dx":3},
+          "cape": {"dx":3}
         }
       },
       {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
@@ -1163,7 +1405,9 @@ const DATA = {
           "arms": {"dx":-3,"variant":"windup"},
           "bust": {"dx":-2},
           "legs": {"dx":-1},
-          "weapon": {"dx":-4,"variant":"windup"}
+          "weapon": {"dx":-4,"variant":"windup"},
+          "offhand": {"dx":-2},
+          "cape": {"dx":-2}
         }
       },
       {
@@ -1175,6 +1419,8 @@ const DATA = {
           "bust": {"dx":4,"dy":-1,"variant":"strike"},
           "legs": {"dx":4,"variant":"strike"},
           "weapon": {"dx":3,"dy":-1,"variant":"thrust"},
+          "offhand": {"dx":4,"dy":-1},
+          "cape": {"dx":4,"dy":-1},
           "vfx": {"partOverride":"vfx_lance_thrust"}
         }
       },
@@ -1186,7 +1432,9 @@ const DATA = {
           "arms": {"dx":3,"variant":"follow"},
           "bust": {"dx":3},
           "legs": {"dx":3},
-          "weapon": {"dx":3,"variant":"follow"}
+          "weapon": {"dx":3,"variant":"follow"},
+          "offhand": {"dx":3},
+          "cape": {"dx":3}
         }
       },
       {"durationMs":220,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{}}}
@@ -1208,7 +1456,8 @@ const DATA = {
           "bust": {"dx":-2},
           "legs": {"dx":-1},
           "weapon": {"dx":-4,"variant":"windup"},
-          "offhand": {"dx":-4,"variant":"windup"}
+          "offhand": {"dx":-4,"variant":"windup"},
+          "cape": {"dx":-2}
         }
       },
       {
@@ -1221,6 +1470,7 @@ const DATA = {
           "legs": {"dx":4,"variant":"strike"},
           "weapon": {"dx":7,"dy":-1,"variant":"strike"},
           "offhand": {"dx":5,"dy":-1,"variant":"windup"},
+          "cape": {"dx":4,"dy":-1},
           "vfx": {"partOverride":"vfx_dual_cross"}
         }
       },
@@ -1234,6 +1484,7 @@ const DATA = {
           "legs": {"dx":3},
           "weapon": {"dx":4,"variant":"follow"},
           "offhand": {"dx":4,"variant":"strike"},
+          "cape": {"dx":3},
           "vfx": {"partOverride":"vfx_slash_after"}
         }
       },
@@ -1246,7 +1497,8 @@ const DATA = {
           "bust": {"dx":4,"dy":-1,"variant":"strike"},
           "legs": {"dx":4,"variant":"strike"},
           "weapon": {"dx":7,"dy":-1,"variant":"strike"},
-          "offhand": {"dx":5,"dy":-1,"variant":"follow"}
+          "offhand": {"dx":5,"dy":-1,"variant":"follow"},
+          "cape": {"dx":4,"dy":-1}
         }
       },
       {"durationMs":200,"layers":{"torso":{},"head":{},"arms":{},"bust":{},"legs":{},"weapon":{},"offhand":{}}}

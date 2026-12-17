@@ -222,8 +222,8 @@ test('ACTION_LIBRARY choreography follows the §5.2 per-layer contract', () => {
   assert.deepEqual(frames('idle').map((frame) => layersOf(frame).torso?.dy ?? 0), [0, 1, 0, 1]);
   assert.deepEqual(frames('idle').map((frame) => layersOf(frame).head?.dy ?? 0), [0, 1, 0, 1]);
   assert.deepEqual(frames('idle').map((frame) => layersOf(frame).arms?.dy ?? 0), [0, 1, 0, 1]);
-  assert.deepEqual(variants('idle', 'weapon'), ['walk_a', 'walk_b', 'walk_a', 'walk_b']);
-  assert.deepEqual(variants('idle', 'cape'), ['walk_a', 'walk_b', 'walk_a', 'walk_b']);
+  assert.deepEqual(variants('idle', 'weapon'), ['walk_b', 'walk_a', 'walk_b', 'walk_a']);
+  assert.deepEqual(variants('idle', 'cape'), ['walk_b', 'walk_a', 'walk_b', 'walk_a']);
   assert.ok(frames('idle').every((frame) => variantOf(frame, 'legs') === undefined));
 
   assert.deepEqual(variants('walk', 'legs'), ['walk_a', 'pass_a', 'walk_b', 'pass_b']);
@@ -260,12 +260,12 @@ test('ACTION_LIBRARY choreography follows the §5.2 per-layer contract', () => {
 
   assert.deepEqual(frames('jump').map((frame) => layersOf(frame).torso?.dy ?? 0), [1, -6, -6, 0]);
   assert.deepEqual(variants('jump', 'arms'), [undefined, 'upward', 'upward', undefined]);
-  assert.equal(layersOf(frames('jump')[2]).cape?.dy, -1);
+  assert.equal(layersOf(frames('jump')[2]).cape?.dy, -6);
   assert.equal(variantOf(frames('jump')[3], 'legs'), 'strike');
 
   assert.ok(frames('fall').every((frame) => {
     const layers = layersOf(frame);
-    return layers.torso?.dy === 4 && variantOf(frame, 'arms') === 'upward' && layers.cape?.dy === -1;
+    return layers.torso?.dy === 4 && variantOf(frame, 'arms') === 'upward' && layers.cape?.dy === 3;
   }));
   assert.notEqual(canonicalStringify(frames('fall')[0]), canonicalStringify(frames('fall')[1]));
 
@@ -384,6 +384,61 @@ test('ACTION_LIBRARY choreography follows the §5.2 per-layer contract', () => {
   assert.ok(overrides('attack_dual').includes('vfx_slash_after'));
   assert.ok(variants('attack_dual', 'weapon').some((variant) => variant === 'strike'));
   assert.ok(variants('attack_dual', 'weapon').some((variant) => variant === 'follow'));
+});
+
+test('ACTION_LIBRARY equipment layers follow torso motion and hide with the roll', () => {
+  const frameList = (id: PresetActionId): readonly ActionFrame[] => ACTION_LIBRARY[id].frames;
+  for (const layer of ['weapon', 'offhand', 'cape'] as const) {
+    // weapon/cape invert the walk pose phase with a 1px torso-relative trail so the
+    // idle bob clears the protected hip/shoulder joints on every shipped bundle.
+    const expected = layer === 'offhand' ? [0, 1, 0, 1] : [-1, 1, -1, 1];
+    assert.deepEqual(
+      frameList('idle').map((frame) => (layersOf(frame)[layer]?.dy as number | undefined) ?? 0),
+      expected,
+      `idle ${layer} bob`,
+    );
+    assert.deepEqual(
+      frameList('walk_exhausted').map((frame) => (layersOf(frame)[layer]?.dy as number | undefined) ?? 0),
+      [1, 1, 1, 1],
+      `walk_exhausted ${layer} bob`,
+    );
+  }
+  for (const id of ['jump', 'fall'] as const) {
+    for (const frame of frameList(id)) {
+      const torsoDy = (layersOf(frame).torso?.dy as number | undefined) ?? 0;
+      for (const layer of ['weapon', 'offhand']) {
+        assert.equal((layersOf(frame)[layer]?.dy as number | undefined) ?? 0, torsoDy, `${id} ${layer} follows torso`);
+      }
+      const capeDy = (layersOf(frame).cape?.dy as number | undefined) ?? 0;
+      assert.ok(Math.abs(capeDy - torsoDy) <= 1, `${id} cape stays attached near torso`);
+    }
+  }
+  for (const frame of frameList('death')) {
+    const torso = layersOf(frame).torso;
+    for (const layer of ['offhand', 'cape']) {
+      assert.equal(layersOf(frame)[layer]?.dx, torso?.dx, `death ${layer} dx follows torso`);
+      assert.equal(layersOf(frame)[layer]?.dy ?? 0, (torso?.dy as number | undefined) ?? 0, `death ${layer} dy follows torso`);
+    }
+  }
+  for (const index of [1, 2, 3, 4]) {
+    for (const layer of ['weapon', 'offhand', 'cape']) {
+      assert.equal(layersOf(frameList('roll')[index])[layer]?.hidden, true, `roll frame ${index} ${layer} hidden`);
+    }
+  }
+  for (const id of PRESET_ACTION_IDS) {
+    for (const [index, frame] of frameList(id).entries()) {
+      const layers = layersOf(frame);
+      const torso = layers.torso;
+      if (torso?.hidden === true) continue;
+      const tdx = (torso?.dx as number | undefined) ?? 0;
+      const tdy = (torso?.dy as number | undefined) ?? 0;
+      for (const layer of ['weapon', 'offhand', 'cape']) {
+        const transform = layers[layer];
+        if (tdx !== 0) assert.notEqual(transform?.dx, undefined, `${id} frame ${index} ${layer} dx attached`);
+        if (tdy !== 0) assert.notEqual(transform?.dy, undefined, `${id} frame ${index} ${layer} dy attached`);
+      }
+    }
+  }
 });
 
 test('ACTION_LIBRARY satisfies L2-L6 invariants and all 14 generic VFX are declared and used', () => {
