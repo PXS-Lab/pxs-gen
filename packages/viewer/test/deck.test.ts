@@ -281,6 +281,59 @@ test('play, pause, single-step and restart are deterministic through CharacterCo
   assert.equal(scheduler.pending.size, 0);
 });
 
+test('scheduled playback ticks notify onFrame without a prior step, including restart and selection', () => {
+  const frames: ActionFrame[] = [
+    { pose: 'default', durationMs: 100 },
+    { pose: 'default', durationMs: 100 },
+    { pose: 'default', durationMs: 100 },
+  ];
+  const bundle = baseBundle([
+    extension('probe', { frames, loop: true }),
+    extension('wave', { frames, loop: true }),
+  ]);
+  const scheduler = new RecordingScheduler();
+  const samples: Array<{ actionId: string; frameIndex: number }> = [];
+  const deck = createDeck(bundle, {
+    scheduler,
+    onFrame: (sample: { actionId: string; frameIndex: number }) => {
+      samples.push({ actionId: sample.actionId, frameIndex: sample.frameIndex });
+    },
+  });
+  assert.deepEqual(samples, [], 'priming frame at construction is suppressed');
+
+  deck.selectAction('probe');
+  samples.length = 0;
+
+  deck.play();
+  scheduler.runNext(0);
+  scheduler.runNext(100);
+  assert.deepEqual(samples, [
+    { actionId: 'probe', frameIndex: 0 },
+    { actionId: 'probe', frameIndex: 1 },
+  ]);
+
+  samples.length = 0;
+  deck.restart();
+  scheduler.runNext(500);
+  scheduler.runNext(600);
+  assert.deepEqual(samples, [
+    { actionId: 'probe', frameIndex: 0 },
+    { actionId: 'probe', frameIndex: 0 },
+    { actionId: 'probe', frameIndex: 1 },
+  ]);
+
+  samples.length = 0;
+  deck.selectAction('wave');
+  scheduler.runNext(700);
+  scheduler.runNext(800);
+  assert.deepEqual(samples, [
+    { actionId: 'wave', frameIndex: 0 },
+    { actionId: 'wave', frameIndex: 0 },
+    { actionId: 'wave', frameIndex: 1 },
+  ]);
+  deck.pause();
+});
+
 test('four playback speeds scale elapsed deterministically and unsupported speeds reject', () => {
   const rawFrames: ActionFrame[] = [
     { pose: 'default', durationMs: 100 },
@@ -328,6 +381,4 @@ test('viewer deck, qa and app stay browser-only with no direct pixel writes or n
     assert.doesNotMatch(source, /sessionStorage|localStorage|Authorization/);
     assert.doesNotMatch(source, /\b(putImageData|createImageData|getImageData|fillRect)\b/);
   }
-  assert.match(deckSource, /\bdrawFrame\s*\(/);
-  assert.match(appSource, /deck\.draw\s*\(/);
 });

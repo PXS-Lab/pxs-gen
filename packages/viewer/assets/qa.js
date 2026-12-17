@@ -37,9 +37,12 @@ export function buildQaReport(character) {
   };
 }
 
-export function runAutoCycle(deck, report) {
+const DECK_INTERNAL = Symbol.for('pxs-gen.viewer.deck');
+
+export function runAutoCycle(deckState, report) {
+  const deck = deckState?.[DECK_INTERNAL];
   if (!deck?.character || !deck?.state) {
-    throw new Error('runAutoCycle requires a deck controller');
+    throw new Error('runAutoCycle requires a deck state');
   }
   if (!report || !Array.isArray(report.actions)) {
     throw new Error('runAutoCycle requires a QA report');
@@ -75,5 +78,4 @@ export function runAutoCycle(deck, report) {
   }
   report.checkedFrames = checkedFrames;
   report.ok = report.actions.every((row) => !row.broken && row.checkedFrames === row.frameCount);
-  return report;
 }

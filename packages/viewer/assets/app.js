@@ -558,7 +558,7 @@ export function mountViewerApp(root, input, options = {}) {
     if (!deck || !report) return;
     try {
       clearError();
-      runAutoCycle(deck, report);
+      runAutoCycle(deck.state, report);
       renderQa();
       syncControls();
     } catch (error) {
@@ -623,22 +623,28 @@ async function walkDroppedEntry(entry, path, collected) {
 
 async function collectDroppedFiles(transfer) {
   const items = transfer && transfer.items ? Array.from(transfer.items) : [];
-  const collected = [];
-  let sawEntry = false;
+  const captured = [];
   for (const item of items) {
     const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
     if (entry) {
-      sawEntry = true;
-      await walkDroppedEntry(entry, entry.isDirectory ? entry.name : '', collected);
+      captured.push({ entry });
     } else {
       const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
-      if (file) collected.push(file);
+      if (file) captured.push({ file });
     }
   }
-  if (!sawEntry && collected.length === 0 && transfer && transfer.files) {
-    return Array.from(transfer.files);
+  const fallbackFiles = captured.length === 0 && transfer && transfer.files
+    ? Array.from(transfer.files)
+    : [];
+  const collected = [];
+  for (const item of captured) {
+    if (item.file) {
+      collected.push(item.file);
+    } else {
+      await walkDroppedEntry(item.entry, item.entry.isDirectory ? item.entry.name : '', collected);
+    }
   }
-  return collected;
+  return captured.length === 0 ? fallbackFiles : collected;
 }
 
 export function startViewer(doc = document) {
@@ -715,21 +721,34 @@ export function startViewer(doc = document) {
   const isPlainJsonFiles = (files) => files.length > 0 && files.every((file) =>
     !file.webkitRelativePath && (file.name || '').toLowerCase().endsWith('.json'));
 
-  const isCharacterCandidateError = (error) => error && Array.isArray(error.issues)
-    && error.issues.some((issue) =>
-      (issue.code === 'V2_SCHEMA_REQUIRED' || issue.code === 'V2_SCHEMA_UNSUPPORTED')
-      && issue.path === '/schemaVersion');
+  const isExtensionJsonFile = async (file) => {
+    try {
+      const value = JSON.parse(await file.text());
+      return value !== null
+        && typeof value === 'object'
+        && !Array.isArray(value)
+        && value.schemaVersion === 'pxs-action-ext/2.0';
+    } catch {
+      return false;
+    }
+  };
 
   const routeFiles = async (files) => {
     const list = Array.from(files || []);
     if (list.length === 0) return;
     if (isPlainJsonFiles(list)) {
-      try {
-        await applyExtensions(list);
-        return;
-      } catch (error) {
-        if (!isCharacterCandidateError(error)) throw error;
+      const extensionFiles = [];
+      const characterFiles = [];
+      for (const file of list) {
+        if (await isExtensionJsonFile(file)) extensionFiles.push(file);
+        else characterFiles.push(file);
       }
+      if (characterFiles.length > 0) {
+        await applyCharacter([...characterFiles, ...extensionFiles]);
+        return;
+      }
+      await applyExtensions(extensionFiles);
+      return;
     }
     await applyCharacter(list);
   };
