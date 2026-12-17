@@ -216,7 +216,7 @@ test('checkpoint and undo restore character.json snapshots at a new revision', a
   const checkpoint = assertSuccess(runCli([
     'checkpoint', root, '--message', 'before-edit',
   ])) as CheckpointPayload;
-  assert.deepEqual(checkpoint, { id: 'checkpoint-1', name: 'before-edit', revision: 1, files: ['character.json'] });
+  assert.deepEqual(checkpoint, { id: 'checkpoint-2', name: 'before-edit', revision: 2, files: ['character.json'] });
   const workspace = await CharacterWorkspace.open(root);
   assert.equal(workspace.revision, 2);
 
@@ -227,7 +227,7 @@ test('checkpoint and undo restore character.json snapshots at a new revision', a
   const undone = assertSuccess(runCli(['undo', root])) as MutationPayload;
   assert.equal(undone.dryRun, false);
   assert.equal(undone.revision, 4);
-  assert.equal(undone.result.restored.id, 'checkpoint-1');
+  assert.equal(undone.result.restored.id, 'checkpoint-2');
   assert.equal(readFileSync(join(root, 'character.json'), 'utf8'), original);
   assert.equal((await CharacterWorkspace.open(root)).readBundle().parts.chest, undefined);
 

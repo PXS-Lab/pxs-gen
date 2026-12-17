@@ -20,6 +20,7 @@ import {
   checkpointMetadataPath,
   commitFiles,
   describeChanges,
+  hasPendingCommit,
   pathExists,
   readRevision,
   recoverCommit,
@@ -62,6 +63,7 @@ interface CheckpointFile extends Omit<CheckpointMeta, 'files'> {
 
 interface OpenOptions {
   onCommitPhase?: (phase: CommitPhase, index: number) => void;
+  revision?: number;
 }
 
 function parseJson(text: string, label: string): unknown {
@@ -152,6 +154,19 @@ function revisionSync(root: string): number {
   }
 }
 
+async function readCharacterObject(root: string): Promise<void> {
+  let character: unknown;
+  try {
+    character = parseJson(await readFile(join(root, 'character.json'), 'utf8'), 'character.json');
+  } catch (error) {
+    if (error instanceof WorkspaceError) throw error;
+    throw new WorkspaceError('WORKSPACE_INVALID', `workspace "${root}" has no readable character.json`, error);
+  }
+  if (typeof character !== 'object' || character === null || Array.isArray(character)) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'character.json must contain an object');
+  }
+}
+
 function checkExpected(expected: number | undefined, actual: number): void {
   if (expected !== undefined && expected !== actual) {
     throw new WorkspaceError('STALE_REVISION', `expected revision ${String(expected)} but workspace is at ${String(actual)}`, { expected, actual });
@@ -161,24 +176,17 @@ function checkExpected(expected: number | undefined, actual: number): void {
 export class CharacterWorkspace {
   readonly path: string;
   private readonly onCommitPhase?: (phase: CommitPhase, index: number) => void;
+  private readonly readOnlyRevision?: number;
 
   private constructor(path: string, options: OpenOptions = {}) {
     this.path = path;
     this.onCommitPhase = options.onCommitPhase;
+    this.readOnlyRevision = options.revision;
   }
 
   static async open(path: string, options: OpenOptions = {}): Promise<CharacterWorkspace> {
     const root = resolve(path);
-    let character: unknown;
-    try {
-      character = parseJson(await readFile(join(root, 'character.json'), 'utf8'), 'character.json');
-    } catch (error) {
-      if (error instanceof WorkspaceError) throw error;
-      throw new WorkspaceError('WORKSPACE_INVALID', `workspace "${root}" has no readable character.json`, error);
-    }
-    if (typeof character !== 'object' || character === null || Array.isArray(character)) {
-      throw new WorkspaceError('WORKSPACE_INVALID', 'character.json must contain an object');
-    }
+    await readCharacterObject(root);
     const revisionPath = join(root, '.pxs-gen/revision.json');
     if (await pathExists(revisionPath)) {
       await readRevision(root);
@@ -191,6 +199,17 @@ export class CharacterWorkspace {
     }
     await mkdir(join(root, '.pxs-gen/tmp'), { recursive: true });
     return new CharacterWorkspace(root, options);
+  }
+
+  static async openReadOnly(path: string): Promise<CharacterWorkspace> {
+    const root = resolve(path);
+    await readCharacterObject(root);
+    const revisionPath = join(root, '.pxs-gen/revision.json');
+    const revision = (await pathExists(revisionPath)) ? await readRevision(root) : 1;
+    if (await hasPendingCommit(root)) {
+      throw new WorkspaceError('RECOVERY_REQUIRED', 'workspace has a pending commit journal; reopen the workspace to recover before previewing');
+    }
+    return new CharacterWorkspace(root, { revision });
   }
 
   // Workspaces are a fixed single-file set: only character.json is tracked. Template license/provenance files are not workspace files.
@@ -242,7 +261,7 @@ export class CharacterWorkspace {
   }
 
   get revision(): number {
-    return revisionSync(this.path);
+    return this.readOnlyRevision ?? revisionSync(this.path);
   }
 
   readBundle(): V2Bundle {
@@ -316,15 +335,19 @@ export class CharacterWorkspace {
     const currentRevision = this.revision;
     checkExpected(options.expectedRevision, currentRevision);
     const files = await this.trackedFiles();
+    const newRevision = currentRevision + 1;
     const meta: CheckpointMeta = {
-      id: `checkpoint-${String(currentRevision)}`,
+      id: `checkpoint-${String(newRevision)}`,
       name: name ?? null,
-      revision: currentRevision,
+      revision: newRevision,
       files: Object.keys(files).sort(),
     };
     const checkpoint: CheckpointFile = { ...meta, files };
     validateCheckpointFile(checkpoint, 'checkpoint', `${meta.id}.json`);
     if (options.dryRun === true) return meta;
+    if (await pathExists(join(this.path, checkpointMetadataPath(meta.id)))) {
+      throw new WorkspaceError('CHECKPOINT_FAILED', `checkpoint "${meta.id}" already exists`);
+    }
     const prepared = await prepareCheckpointMetadata(this.path, checkpoint);
     try {
       await commitFiles(this.path, currentRevision, [], this.onCommitPhase);

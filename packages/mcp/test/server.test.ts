@@ -1,7 +1,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +55,15 @@ function runCli(args: string[]): { status: number | null; stdout: string; stderr
 
 function writeJson(path: string, value: unknown): void {
   writeFileSync(path, JSON.stringify(value));
+}
+
+function treeSnapshot(root: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const entry of readdirSync(root, { recursive: true, encoding: 'utf8' }).sort()) {
+    const path = join(root, entry);
+    result[entry] = statSync(path).isDirectory() ? '<dir>' : readFileSync(path, 'utf8');
+  }
+  return result;
 }
 
 async function call(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -279,18 +288,19 @@ test('pxs_render writes a deterministic action frame matching workspace.renderPr
 
 test('pxs_preview returns a deterministic read-only preview without writing files', async (t) => {
   const root = await makeWorkspace(t);
-  const workspace = await CharacterWorkspace.open(root);
-  const before = readdirSync(root, { recursive: true, encoding: 'utf8' }).sort();
-  const expected = workspace.renderPreview({ mode: 'single', actionId: 'idle', frameIndex: 0 });
+  const before = treeSnapshot(root);
   const first = await toolResult('pxs_preview', { workspace: root }) as {
     width: number; height: number; manifest: unknown; pngBase64: string;
   };
+  assert.deepEqual(treeSnapshot(root), before);
+  const workspace = await CharacterWorkspace.open(root);
+  const expected = workspace.renderPreview({ mode: 'single', actionId: 'idle', frameIndex: 0 });
   assert.equal(first.width, expected.width);
   assert.equal(first.height, expected.height);
   assert.deepEqual(first.manifest, expected.manifest);
   assert.equal(first.pngBase64, Buffer.from(expected.png).toString('base64'));
   assert.deepEqual(await toolResult('pxs_preview', { workspace: root }), first);
-  assert.deepEqual(readdirSync(root, { recursive: true, encoding: 'utf8' }).sort(), before);
+  assert.deepEqual(treeSnapshot(root), before);
 
   const frameOneExpected = workspace.renderPreview({ mode: 'single', actionId: 'walk', frameIndex: 1 });
   const frameOne = await toolResult('pxs_preview', { workspace: root, action: 'walk', frame: 1 }) as {
@@ -300,6 +310,7 @@ test('pxs_preview returns a deterministic read-only preview without writing file
   assert.equal(frameOne.height, frameOneExpected.height);
   assert.deepEqual(frameOne.manifest, frameOneExpected.manifest);
   assert.equal(frameOne.pngBase64, Buffer.from(frameOneExpected.png).toString('base64'));
+  assert.deepEqual(treeSnapshot(root), before);
 
   const legacyMode = await toolError('pxs_preview', { workspace: root, mode: 'inspect' });
   assert.equal(legacyMode.code, 'PATCH_SHAPE');
@@ -307,6 +318,40 @@ test('pxs_preview returns a deterministic read-only preview without writing file
   assert.equal(badFrame.code, 'INPUT_INVALID');
   const unknownAction = await toolError('pxs_preview', { workspace: root, action: 'missing' });
   assert.equal(unknownAction.code, 'PREVIEW_INVALID');
+});
+
+test('pxs_preview leaves a standalone character.json directory byte-for-byte unchanged from first open', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'pxs-gen-mcp-standalone-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'character.json'), canonicalStringify(fixtureBundle()), 'utf8');
+  const before = treeSnapshot(root);
+  assert.deepEqual(Object.keys(before), ['character.json']);
+
+  const first = await toolResult('pxs_preview', { workspace: root });
+  assert.deepEqual(treeSnapshot(root), before);
+  assert.deepEqual(await toolResult('pxs_preview', { workspace: root }), first);
+  assert.deepEqual(treeSnapshot(root), before);
+  assert.deepEqual(first, await toolResult('pxs_preview', { workspace: await makeWorkspace(t) }));
+});
+
+test('pxs_preview reports pending recovery without recovering or modifying the workspace', async (t) => {
+  const root = await makeWorkspace(t);
+  const original = readFileSync(join(root, 'character.json'), 'utf8');
+  writeFileSync(join(root, '.pxs-gen/tmp/2-0.old'), original, 'utf8');
+  writeFileSync(join(root, 'character.json'), canonicalStringify({ ...fixtureBundle(), id: 'pending-edit' }), 'utf8');
+  writeFileSync(join(root, '.pxs-gen/tmp/journal.json'), JSON.stringify({
+    revision: 2,
+    files: [{ path: 'character.json', temp: '2-0.new', backup: '2-0.old', existed: true }],
+  }), 'utf8');
+  const before = treeSnapshot(root);
+
+  const error = await toolError('pxs_preview', { workspace: root });
+  assert.equal(error.code, 'RECOVERY_REQUIRED');
+  assert.deepEqual(treeSnapshot(root), before);
+
+  await CharacterWorkspace.open(root);
+  assert.equal(readFileSync(join(root, 'character.json'), 'utf8'), original);
+  assert.equal(existsSync(join(root, '.pxs-gen/tmp/journal.json')), false);
 });
 
 test('pxs_build writes deterministic v2 BuildOutputs files', async (t) => {
@@ -341,7 +386,7 @@ test('pxs_checkpoint and pxs_undo snapshot and restore character.json at new rev
   const checkpoint = await toolResult('pxs_checkpoint', { workspace: root, message: 'before-edit' }) as {
     id: string; name: string | null; revision: number; files: string[];
   };
-  assert.deepEqual(checkpoint, { id: 'checkpoint-1', name: 'before-edit', revision: 1, files: ['character.json'] });
+  assert.deepEqual(checkpoint, { id: 'checkpoint-2', name: 'before-edit', revision: 2, files: ['character.json'] });
   const workspace = await CharacterWorkspace.open(root);
   assert.equal(workspace.revision, 2);
 
@@ -354,11 +399,47 @@ test('pxs_checkpoint and pxs_undo snapshot and restore character.json at new rev
   };
   assert.equal(undone.dryRun, false);
   assert.equal(undone.revision, 4);
-  assert.equal(undone.result.restored.id, 'checkpoint-1');
+  assert.equal(undone.result.restored.id, 'checkpoint-2');
   assert.equal((await CharacterWorkspace.open(root)).readBundle().parts.chest, undefined);
 
   const missing = await toolError('pxs_undo', { workspace: root, checkpointId: 'checkpoint-999' });
   assert.equal(missing.code, 'CHECKPOINT_MISSING');
+});
+
+test('pxs_checkpoint preserves init after a direct edit and pxs_undo restores either snapshot', async (t) => {
+  const root = await makeWorkspace(t);
+  const edited = canonicalStringify({
+    ...fixtureBundle(),
+    parts: { ...fixtureBundle().parts, chest: part('starter-chest', 'chest', ['1']) },
+    equipment: { ...fixtureBundle().equipment, chest: 'starter-chest' },
+  });
+  writeFileSync(join(root, 'character.json'), edited, 'utf8');
+
+  const checkpoint = await toolResult('pxs_checkpoint', { workspace: root, message: 'edited' }) as {
+    id: string; name: string | null; revision: number; files: string[];
+  };
+  assert.deepEqual(checkpoint, { id: 'checkpoint-2', name: 'edited', revision: 2, files: ['character.json'] });
+  const workspace = await CharacterWorkspace.open(root);
+  assert.deepEqual(workspace.listCheckpoints().map((entry) => [entry.id, entry.name, entry.revision]), [
+    ['checkpoint-1', null, 1],
+    ['checkpoint-2', 'edited', 2],
+  ]);
+
+  await workspace.patchPartAnchor('hair', { x: 0, y: 1 });
+  const latest = await toolResult('pxs_undo', { workspace: root }) as {
+    revision: number; result: { restored: { id: string } };
+  };
+  assert.equal(latest.revision, 4);
+  assert.equal(latest.result.restored.id, 'checkpoint-2');
+  assert.equal((await CharacterWorkspace.open(root)).readBundle().parts.chest?.id, 'starter-chest');
+  assert.deepEqual((await CharacterWorkspace.open(root)).readBundle().parts.hair?.raster.default.anchor, [0, 0]);
+
+  const initial = await toolResult('pxs_undo', { workspace: root, checkpointId: 'checkpoint-1' }) as {
+    revision: number; result: { restored: { id: string } };
+  };
+  assert.equal(initial.revision, 5);
+  assert.equal(initial.result.restored.id, 'checkpoint-1');
+  assert.deepEqual((await CharacterWorkspace.open(root)).readBundle(), fixtureBundle());
 });
 
 test('tool errors return JSON payloads and removed tools fail with METHOD_NOT_FOUND', async (t) => {

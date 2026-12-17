@@ -86,7 +86,7 @@ test('fresh starter-humanoid delta workflow executes every documented CLI gate',
   const initialized = runOk<{ template: string; revision: number; checkpoints: CheckpointPayload[] }>(['init', root]);
   assert.equal(initialized.template, 'humanoid-64');
   assert.equal(initialized.revision, 1);
-  assert.equal(initialized.checkpoints[0]?.name, 'init');
+  assert.deepEqual(initialized.checkpoints, [{ id: 'checkpoint-1', name: 'init', revision: 1, files: ['character.json'] }]);
   const starter = JSON.parse(readFileSync(join(root, 'character.json'), 'utf8')) as V2Bundle;
   assert.equal(starter.id, 'starter-humanoid');
   assert.equal(starter.base, 'humanoid-64');
@@ -149,13 +149,25 @@ test('fresh starter-humanoid delta workflow executes every documented CLI gate',
   assert.equal(readFileSync(built.build, 'utf8'), readFileSync(join(repeatedOut, 'character.build.json'), 'utf8'));
 
   const checkpoint = runOk<CheckpointPayload>(['checkpoint', root, '--message', 'aligned']);
-  assert.deepEqual(checkpoint, { id: 'checkpoint-1', name: 'aligned', revision: 1, files: ['character.json'] });
+  assert.deepEqual(checkpoint, { id: 'checkpoint-2', name: 'aligned', revision: 2, files: ['character.json'] });
+  assert.deepEqual(
+    (await CharacterWorkspace.open(root)).listCheckpoints().map((entry) => [entry.id, entry.name, entry.revision]),
+    [['checkpoint-1', 'init', 1], ['checkpoint-2', 'aligned', 2]],
+  );
   await workspace.upsertPart(part('head', 'head', ['1']));
   const undone = runOk<{ revision: number; result: { restored: { id: string } } }>(['undo', root]);
+  assert.equal(undone.revision, 4);
   assert.equal(undone.result.restored.id, checkpoint.id);
   const restored = await CharacterWorkspace.open(root);
   assert.equal(restored.readBundle().parts.head?.id, 'starter-head');
+  assert.equal(restored.readBundle().parts.chest?.id, 'starter-chest');
   assert.deepEqual(restored.validate({ strict: true }), { ok: true, issues: [] });
+  const initial = await workspace.undo('checkpoint-1');
+  assert.equal(initial.dryRun, false);
+  if (initial.dryRun) return;
+  assert.equal(initial.revision, 5);
+  assert.equal(readFileSync(join(root, 'character.json'), 'utf8'), canonicalStringify(starter));
+  assert.deepEqual((await CharacterWorkspace.open(root)).validate({ strict: true }), { ok: true, issues: [] });
 
   const simulateArgs = [
     'simulate', '--bundle', join(out, 'character.json'), '--ticks', '300', '--seed', '42', '--strict',

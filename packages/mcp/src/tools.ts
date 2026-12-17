@@ -142,6 +142,18 @@ export async function callTool(
   const workspacePath = text(args, 'workspace');
   if (!isAbsolute(workspacePath)) throw new ToolError('INPUT_INVALID', 'workspace must be an absolute path');
   if (name === 'pxs_init') return initWorkspaceTool(args, workspacePath, dependencies);
+  if (name === 'pxs_preview') {
+    const workspace = await CharacterWorkspace.openReadOnly(workspacePath);
+    const actionId = args.action === undefined ? 'idle' : text(args, 'action');
+    const frame = frameIndex(args, 0);
+    const preview = workspace.renderPreview({ mode: 'single', actionId, frameIndex: frame });
+    return {
+      width: preview.width,
+      height: preview.height,
+      manifest: preview.manifest,
+      pngBase64: Buffer.from(preview.png).toString('base64'),
+    };
+  }
   const workspace = await CharacterWorkspace.open(workspacePath);
 
   switch (name) {
@@ -156,17 +168,6 @@ export async function callTool(
       await mkdir(dirname(absoluteOut), { recursive: true });
       await writeFile(absoluteOut, preview.png);
       return { manifest: preview.manifest, pngPath: absoluteOut };
-    }
-    case 'pxs_preview': {
-      const actionId = args.action === undefined ? 'idle' : text(args, 'action');
-      const frame = frameIndex(args, 0);
-      const preview = workspace.renderPreview({ mode: 'single', actionId, frameIndex: frame });
-      return {
-        width: preview.width,
-        height: preview.height,
-        manifest: preview.manifest,
-        pngBase64: Buffer.from(preview.png).toString('base64'),
-      };
     }
     case 'pxs_build':
       return writeBuild(workspace, text(args, 'out'));
