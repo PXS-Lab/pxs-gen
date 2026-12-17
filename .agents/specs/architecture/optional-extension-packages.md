@@ -1,10 +1,25 @@
-# Architecture: optional extension packages (historical 1.0 record)
+# Architecture: Typed action extensions
 
-The optional ecosystem workspaces described by the previous-generation specifications were removed in the `pxs-gen/2.0` core convergence. They are not shipped, not published, and not importable; the core package graph stays at exactly four subpaths.
+## Scope
 
-Current shipped topology:
+The shipped extension model for user-defined actions.
 
-- Three public packages (`pxs-gen`, `@pxs-gen/cli`, `@pxs-gen/mcp`) and six private internal modules; see [docs/releasing.md](../../../docs/releasing.md).
-- Core exports remain `pxs-gen/{protocol,pixel,runtime,render-canvas2d}`; workspace/CLI/MCP boundaries are described in [character-workspace-and-tools.md](character-workspace-and-tools.md).
+## Current state
 
-This page is retained only as a historical pointer; the full documentation refresh is deferred.
+Action extensions use `pxs-action-ext/2.0`, validate against locked layers and pose vocabulary, and compile after preset actions in lexicographic id order. The Viewer merges embedded, dropped and `extensions/*.json` sources deterministically.
+
+## Invariants
+
+- Extension ids cannot collide with presets or each other.
+- Frames use closed pose ids, bounded durations/offsets and known layer subsets.
+- Deterministic fallback covers unavailable part poses without hiding diagnostics.
+
+## Where it lives
+
+- `packages/protocol/src/v2/`
+- `packages/viewer/assets/loaders.js`
+- `docs/protocol-v2.md`
+
+## Change obligations
+
+Changes to extension schema, merge order or fallback behavior must update this page, protocol/Viewer tests and the protocol guide in the same change.

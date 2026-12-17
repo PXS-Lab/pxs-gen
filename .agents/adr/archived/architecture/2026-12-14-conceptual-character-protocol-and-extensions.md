@@ -2,6 +2,8 @@
 
 Status: implemented — the stable core, capability contract and namespaced extensions are implemented and proven across Pixel and headless Voxel
 Date: 2026-12-14
+Archived: 2026-12-17 — superseded by pixel-only fixed 64x64 humanoid convergence
+Superseded-by: .agents/adr/implemented/architecture/2026-12-17-pixel-only-fixed-64x64-humanoid-convergence.md
 
 ## Problem
 
