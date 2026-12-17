@@ -1,17 +1,17 @@
 <p align="center">
-  <img src="./docs/assets/pxs-gen-hero.png" alt="pxs-gen — Concept-first character protocol, multi-resolution procedural studio, and TypeScript runtime" width="100%" />
+  <img src="./docs/assets/pxs-gen-hero.png" alt="pxs-gen — 64x64 pixel character protocol, compiler, runtime and Canvas 2D renderer" width="100%" />
 </p>
 
 <h1 align="center">pxs-gen</h1>
 
 <p align="center">
-  <strong>Concept-first character protocol, multi-resolution pixel &amp; voxel studio, and zero-dependency TypeScript runtime.</strong>
+  <strong>Pixel character protocol, compiler, deterministic playback runtime, and zero-dependency Canvas 2D renderer for 64×64 characters.</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml"><img src="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
-  <a href="./docs/protocol-v1.md"><img src="https://img.shields.io/badge/protocol-pxs--gen%2F1.0-0ea5e9.svg" alt="Protocol: pxs-gen/1.0" /></a>
+  <img src="https://img.shields.io/badge/protocol-pxs--gen%2F2.0-0ea5e9.svg" alt="Protocol: pxs-gen/2.0" />
   <a href="./package.json"><img src="https://img.shields.io/badge/TypeScript-ESM-3178c6.svg" alt="TypeScript ESM" /></a>
 </p>
 
@@ -21,32 +21,12 @@
 
 ---
 
-**pxs-gen** decouples **what a character is** (slots, limbs, facings, actions, and behavior trees) from **how it is authored and rendered** (multi-tier pixel art, concept-art conversion, MagicaVoxel models, Canvas 2D, PixiJS, or Three.js).
+**pxs-gen** describes a 64×64 pixel character as a portable `pxs-gen/2.0` bundle, compiles it to deterministic frames, and drives or renders it in the browser with zero runtime dependencies.
 
-- **Concept-First Protocol (`pxs-gen/1.0`)**: Author modular character rigs with semantic palettes, equipment slots, directional facings, and timeline-driven actions.
-- **Multi-Resolution Studio**: Build clean characters across `48×48`, `72×72`, `128×128`, and `256×256` tiers from procedural archetype templates, concept-art PNG imports, Aseprite round-trips, or `.vox` models.
-- **Zero-Dependency Runtime**: Compile character banks into deterministic runtime instances driven by seeded behavior trees—portable across browsers, game loops, React, Vue, PixiJS, and Three.js.
-- **Agent-Native Workflow**: Create, inspect, critique, and refine characters interactively with an installable Agent Skill, CLI, 18 MCP tools, and a live browser inspector.
-
----
-
-## Showcase
-
-Multi-resolution characters authored across `48×48`, `72×72`, `128×128`, and `256×256` tiers:
-
-<p align="center">
-  <img src="./docs/assets/showcase-tiers.png" alt="Multi-resolution character gallery across 48x48, 72x72, 128x128, and 256x256 tiers" width="100%" />
-</p>
-
-| [Ember Knight (`48×48 · Idle`)](./examples/characters/ember-knight-48/) | [Moss Ranger (`72×72 · Idle`)](./examples/characters/moss-ranger-72/) | [Astral Mage (`128×128 · Idle`)](./examples/characters/astral-mage-128/) | [Lantern Warden (`256×256 · Idle`)](./examples/characters/lantern-warden-256/) |
-| :---: | :---: | :---: | :---: |
-| <img src="./docs/assets/showcase-ember-knight-48-idle.gif" alt="Ember Knight 48x48 idle animation" width="180" /> | <img src="./docs/assets/showcase-moss-ranger-72-idle.gif" alt="Moss Ranger 72x72 idle animation" width="180" /> | <img src="./docs/assets/showcase-astral-mage-128-idle.gif" alt="Astral Mage 128x128 idle animation" width="180" /> | <img src="./docs/assets/showcase-lantern-warden-256-idle.gif" alt="Lantern Warden 256x256 idle animation" width="180" /> |
-
-Adaptive concept-art import scales a single illustration across all four canvas tiers while preserving crisp silhouettes and semantic color slots:
-
-<p align="center">
-  <img src="./docs/assets/showcase-concept-import.png" alt="Adaptive concept-art import across 48, 72, 128, and 256 pixel tiers" width="100%" />
-</p>
+- **Protocol (`pxs-gen/2.0`)**: Fixed `humanoid-64` base, `1.0.0` preset action library, semantic palette ramps, raster parts, equipment slots, VFX parts, and action extensions.
+- **Compiler (`pxs-gen/pixel`)**: `compileV2Character` / `compileV2Bundle` validate and compose deterministic 64×64 RGBA frames with structural diagnostics.
+- **Runtime & Renderer**: `createV2Playback` drives deterministic action playback; `drawFrame`, `CharacterController`, and `<pxs-character>` render it to Canvas 2D across browsers, React, and Vue.
+- **Agent-Native Workflow**: Create, validate, render, build, checkpoint, undo, and preview characters with the `pxs-gen` CLI (8 commands), 7 MCP tools, and a static browser previewer.
 
 ---
 
@@ -55,7 +35,6 @@ Adaptive concept-art import scales a single illustration across all four canvas 
 ### Prerequisites
 
 - **Node.js & npm**: Check the `engines.node` requirement in [package.json](./package.json).
-- **Git LFS** (optional, when cloning this repository to pull showcase images): `git lfs pull`.
 
 ### Run a Character in TypeScript
 
@@ -65,60 +44,70 @@ Install the core package:
 npm install pxs-gen
 ```
 
-Load a bundle, bake or decode a bank, step the deterministic behavior-tree runtime, and draw to Canvas 2D:
+Validate a `pxs-gen/2.0` bundle, compile it, and draw it to Canvas 2D:
 
 ```ts
-import { validateBundle, type CharacterBundle } from 'pxs-gen/protocol';
-import { BakedCharacterBank } from 'pxs-gen/pixel';
-import { Runtime } from 'pxs-gen/runtime';
-import { CharacterController, definePxsCharacter } from 'pxs-gen/render-canvas2d';
+import { validateV2Bundle, type V2Bundle } from 'pxs-gen/protocol';
+import { compileV2Character } from 'pxs-gen/pixel';
+import { CharacterController, drawFrame } from 'pxs-gen/render-canvas2d';
 
-// 1. Validate a character bundle against pxs-gen/1.0
-const bundle: CharacterBundle = await fetch('./character.json').then((r) => r.json());
-const check = validateBundle(bundle);
+// 1. Validate a character bundle against pxs-gen/2.0
+const bundle: V2Bundle = await fetch('./character.json').then((r) => r.json());
+const check = validateV2Bundle(bundle);
 if (!check.ok) {
-  throw new Error(check.errors.map((e) => e.message).join('; '));
+  throw new Error(check.issues.map((issue) => `${issue.path}: ${issue.message}`).join('; '));
 }
 
-// 2. Initialize the bank and deterministic runtime
-const bank = new BakedCharacterBank(bundle);
-const runtime = new Runtime({ bundle, bank, seed: 42 });
+// 2. Compile deterministic 64x64 frames
+const character = compileV2Character(bundle);
 
-// 3. Drive a Canvas 2D controller or register <pxs-character>
+// 3. Drive a Canvas 2D controller
 const canvas = document.querySelector('canvas')!;
-const controller = new CharacterController(canvas, runtime);
+const context = canvas.getContext('2d')!;
+const controller = new CharacterController({
+  character,
+  onFrame(_sample, frame) {
+    if (!frame) return;
+    canvas.width = frame.width;
+    canvas.height = frame.height;
+    drawFrame(context, frame);
+  },
+});
+controller.setAction('idle');
 controller.start();
-
-// Or mount as a framework-agnostic Web Component:
-// <pxs-character action="idle" facing="s" scale="4"></pxs-character>
-definePxsCharacter();
 ```
 
-Framework integrations are available in [examples/react/](./examples/react/) and [examples/vue/](./examples/vue/). Complete showcase workspaces and pre-built JSON bundles (`dist/character.source.json`) live in [examples/characters/](./examples/characters/), alongside a minimal host example in [examples/starter-humanoid/](./examples/starter-humanoid/).
+Framework integrations are available in [examples/react/](./examples/react/) and [examples/vue/](./examples/vue/), and the minimal host example lives in [examples/starter-humanoid/](./examples/starter-humanoid/). The built-in `starter-humanoid` character fixture lives in [fixtures/starter-humanoid/](./fixtures/starter-humanoid/).
 
 ### Author Your First Character with the CLI
 
 Run the CLI directly with `npx -y @pxs-gen/cli`, or install it globally (`npm install -g @pxs-gen/cli`) to invoke `pxs-gen`:
 
 ```bash
-# 1. Scaffold a character workspace from a flagship archetype template
-npx -y @pxs-gen/cli init ./my-hero --template pro-vanguard-128
+# 1. Initialize a workspace from the starter-humanoid template
+npx -y @pxs-gen/cli init --template starter-humanoid ./my-hero
 
-# 2. Validate schema invariants and pixel craft quality
-npx -y @pxs-gen/cli validate ./my-hero --strict --craft
+# 2. Validate the pxs-gen/2.0 bundle
+npx -y @pxs-gen/cli validate --workspace ./my-hero
 
-# 3. Simulate the behavior tree deterministically
-npx -y @pxs-gen/cli simulate ./my-hero --ticks 120 --seed 42 --strict
+# 3. Simulate deterministic action playback
+npx -y @pxs-gen/cli simulate --workspace ./my-hero --action idle --ticks 120
 
-# 4. Render a contact sheet preview or launch the live browser inspector
-npx -y @pxs-gen/cli render-preview ./my-hero --out ./my-hero-preview.png
-npx -y @pxs-gen/cli preview ./my-hero
+# 4. Render a preview PNG (or --mode inspect for a contact sheet)
+npx -y @pxs-gen/cli render --workspace ./my-hero --mode single --out ./my-hero-preview.png --scale 4
 
-# 5. Build the distributable character bundle and runtime assets
-npx -y @pxs-gen/cli build ./my-hero --out ./dist/my-hero
+# 5. Build the canonical bundle and v2 build artifact
+npx -y @pxs-gen/cli build --workspace ./my-hero --out ./dist/my-hero
+
+# 6. Save a checkpoint and restore it if needed
+npx -y @pxs-gen/cli checkpoint --workspace ./my-hero --name aligned
+npx -y @pxs-gen/cli undo --workspace ./my-hero --id checkpoint-1
+
+# 7. Launch the static browser previewer
+npx -y @pxs-gen/cli preview --port 4173
 ```
 
-When developing inside a clone of this repository, substitute `node packages/cli/src/bin.ts` for `npx -y @pxs-gen/cli`. Available built-in templates for `init --template`: `pro-vanguard-48`, `pro-vanguard-72`, `pro-vanguard-128`, `pro-vanguard-256`, and `starter-humanoid`.
+When developing inside a clone of this repository, substitute `node packages/cli/src/bin.ts` for `npx -y @pxs-gen/cli`. The only built-in template for `init --template` is `starter-humanoid`.
 
 ---
 
@@ -126,7 +115,7 @@ When developing inside a clone of this repository, substitute `node packages/cli
 
 ### Install the Agent Skill
 
-Install `pxs-character-gen` via the [skills.sh](https://skills.sh/docs) CLI so your coding agent can author, import, audit, and build compliant characters automatically:
+Install `pxs-character-gen` via the [skills.sh](https://skills.sh/docs) CLI so your coding agent can author, validate, render, and build `pxs-gen/2.0` characters:
 
 ```bash
 npx skills add PXS-Lab/pxs-gen --skill pxs-character-gen
@@ -149,7 +138,7 @@ Read the full skill workflow in [skills/pxs-character-gen/SKILL.md](./skills/pxs
 
 ### Configure the MCP Server
 
-`@pxs-gen/mcp` exposes 18 structured authoring, inspection, and verification tools over `stdio`. Add it to your MCP client configuration using `npx` (no local clone required):
+`@pxs-gen/mcp` exposes 7 structured character tools over `stdio`. Add it to your MCP client configuration using `npx` (no local clone required):
 
 ```json
 {
@@ -166,59 +155,30 @@ If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-
 
 | Category | Tools |
 | :--- | :--- |
-| **Workspace & History** | `pxs_workspace_open`, `pxs_checkpoint`, `pxs_undo` |
-| **Parts & Motion** | `pxs_upsert_part`, `pxs_patch_part_region`, `pxs_patch_part_anchor`, `pxs_patch_clip`, `pxs_compose_motion`, `pxs_bake_character`, `pxs_set_tree` |
-| **Import & Export** | `pxs_import_png`, `pxs_export_aseprite`, `pxs_import_aseprite` |
-| **Quality & Build** | `pxs_validate`, `pxs_audit_craft`, `pxs_simulate`, `pxs_render_preview`, `pxs_build` |
+| **Workspace** | `pxs_init`, `pxs_validate` |
+| **Preview & Build** | `pxs_render`, `pxs_preview`, `pxs_build` |
+| **History** | `pxs_checkpoint`, `pxs_undo` |
 
 ---
 
 ## Workflows & Guides
 
-### Import Concept Art or Pixel Sheets (`import-png`)
+### Authoring Workflow
 
-Convert either exact pixel sheets or full-resolution concept illustrations into semantic character parts:
+1. `init --template starter-humanoid <dir>` creates `character.json` plus the initial `checkpoint-1` (`init`).
+2. Edit the `pxs-gen/2.0` bundle (`palette`, `parts`, `equipment`, optional `vfxParts`/`actionExtensions`), or use the `@pxs-gen/workspace` kernel API (`upsertPart`, `patchPartRegion`, `patchPartAnchor`, `importPng`).
+3. `validate --workspace <dir>` checks protocol invariants and prints `{ ok, issues }`.
+4. `simulate --workspace <dir> --ticks <n>` runs deterministic playback and reports `samples` and `transitions`.
+5. `render --workspace <dir> --mode single|inspect --out <png>` writes a preview PNG and optional Spatial Manifest v2 (`--manifest <json>`).
+6. `build --workspace <dir> --out <dir>` writes canonical `character.json` and `character.build.json`.
+7. `checkpoint` / `undo` snapshot and restore `character.json` at a new revision.
+8. `preview` serves the read-only browser previewer on loopback (`http://127.0.0.1:<port>/`).
 
-```bash
-# Convert a high-resolution concept illustration into a 72x72 adaptive part
-node packages/cli/src/bin.ts import-png ./my-hero \
-  --file ./concept.png \
-  --mode concept \
-  --target-size 72 \
-  --color-mode adaptive \
-  --allowed-slots head,torso,legs,cape
+### Render in the Browser
 
-# Import an exact pre-aligned pixel sheet
-node packages/cli/src/bin.ts import-png ./my-hero \
-  --file ./sprite.png \
-  --mode exact
-```
-
-Run `audit-craft --strict --json` after editing parts to verify silhouette cleanliness, palette discipline, and tier detail targets.
-
-### Compose Procedural Motion & Round-Trip with Aseprite
-
-Layer multi-direction procedural animations or edit sprites directly in Aseprite:
-
-```bash
-# Synthesize procedural motion and bake compiled frames
-node packages/cli/src/bin.ts compose-motion ./my-hero
-node packages/cli/src/bin.ts bake-character ./my-hero
-
-# Export to Aseprite JSON/layers, edit externally, then re-import
-node packages/cli/src/bin.ts export-aseprite ./my-hero --out ./my-hero.aseprite.json
-node packages/cli/src/bin.ts import-aseprite ./my-hero --file ./my-hero.aseprite.json
-```
-
-### Live Browser Inspector
-
-`preview` launches an authenticated local web viewer (`http://127.0.0.1:<port>/#token=<token>`) with live workspace hot-reload, frame stepping, part visibility toggles, and directional inspection.
-
-### Render in 3D Voxel, PixiJS, or Extend with Plugins
-
-- **3D Voxel (`@pxs-gen/voxel`)**: Parse MagicaVoxel `.vox` files (`parseVox`), import voxel parts (`importVoxAsPart`), sample 3D frames (`sampleVoxelCharacter`), and mount Three.js scenes (`createVoxelScene`).
-- **PixiJS (`@pxs-gen/render-pixi`)**: Mount characters onto PixiJS v8 stages with `createPixiCanvasSurface` and `mountPixiCharacter`.
-- **Custom Extensions (`@pxs-gen/matter`)**: Attach domain-specific material, elemental, or gameplay behaviors outside the core protocol using `registerMatterExtension`, `createMatterPlugin`, and `registerMatterPlugin`.
+- **Starter host**: [examples/starter-humanoid/](./examples/starter-humanoid/) loads `dist/character.json` through an import map for `pxs-gen/protocol`, `pxs-gen/pixel`, `pxs-gen/runtime`, and `pxs-gen/render-canvas2d`, and mounts the character with `mountStarter`.
+- **React & Vue**: [examples/react/](./examples/react/) and [examples/vue/](./examples/vue/) expose `usePxsCharacter` over `compileV2Character` and `CharacterController`.
+- **Static previewer**: `pxs-gen preview [--port <n>] [--dist <dir>]` serves `@pxs-gen/viewer` assets and the four built core subpaths from loopback only.
 
 ---
 
@@ -226,71 +186,60 @@ node packages/cli/src/bin.ts import-aseprite ./my-hero --file ./my-hero.aseprite
 
 ```mermaid
 flowchart LR
-  Input["Templates / Concept PNG / Aseprite / VOX"] --> Studio["@pxs-gen/workspace\n(@pxs-gen/craft + @pxs-gen/bakery)"]
-  Studio -->|"validate & build"| Bundle["pxs-gen/1.0 Bundle"]
-  Bundle --> Pixel["pxs-gen/pixel\n(Live & Baked Banks)"]
-  Bundle --> Runtime["pxs-gen/runtime\n(BehaviorTree & Timeline)"]
-  Pixel --> Canvas2D["pxs-gen/render-canvas2d\n(<pxs-character>)"]
-  Pixel --> Pixi["@pxs-gen/render-pixi\n(PixiJS v8)"]
-  Bundle --> Voxel["@pxs-gen/voxel\n(Three.js / .vox)"]
-  Runtime --> Ext["@pxs-gen/matter\n(Extensions)"]
+  Input["starter-humanoid / pxs-gen/2.0 bundle"] --> Workspace["@pxs-gen/workspace\n(validate · preview · build · checkpoints)"]
+  Workspace --> Protocol["pxs-gen/protocol\n(pxs-gen/2.0 schema)"]
+  Protocol --> Pixel["pxs-gen/pixel\n(compileV2Character)"]
+  Pixel --> Runtime["pxs-gen/runtime\n(createV2Playback)"]
+  Pixel --> Render["pxs-gen/render-canvas2d\n(drawFrame · CharacterController)"]
+  Runtime --> Render
+  CLI["@pxs-gen/cli\n(8 commands)"] --> Workspace
+  CLI --> Viewer["@pxs-gen/viewer\n(static preview server)"]
+  MCP["@pxs-gen/mcp\n(7 tools)"] --> Workspace
 ```
 
 ### Core Package Exports (`pxs-gen`)
 
 | Subpath | Key Exports | Purpose |
 | :--- | :--- | :--- |
-| `pxs-gen/protocol` | `validateBundle`, `CharacterBundle` | Schema types, invariants, and bundle validation |
-| `pxs-gen/pixel` | `LiveCharacterBank`, `BakedCharacterBank`, `CompiledCharacterBank`, `bakeCharacter`, `compileHashOf` | Palette resolution, frame baking, and deterministic hashing |
-| `pxs-gen/runtime` | `Runtime`, `BehaviorTreeRunner` | Seeded simulation loop, action clips, and behavior-tree execution |
-| `pxs-gen/render-canvas2d` | `CharacterController`, `drawFrame`, `definePxsCharacter` | Canvas 2D renderer and `<pxs-character>` custom element (`action`, `facing`, `scale`) |
+| `pxs-gen/protocol` | `validateV2Bundle`, `resolveV2Bundle`, `V2Bundle`, `HUMANOID_64_BASE`, `ACTION_LIBRARY` | `pxs-gen/2.0` schema types, constants, validation and pose resolution |
+| `pxs-gen/pixel` | `compileV2Bundle`, `compileV2Character`, `diagnoseV2Character` | Deterministic 64×64 frame compiler and structural diagnostics |
+| `pxs-gen/runtime` | `createV2Playback` | Deterministic action playback loop and samples |
+| `pxs-gen/render-canvas2d` | `CharacterController`, `drawFrame`, `drawFrameComposite`, `definePxsCharacter` | Canvas 2D renderer, controller, and `<pxs-character>` custom element |
 
 ### CLI Reference
 
+All workspace commands accept `--workspace <dir>` and optional `--expected-revision <n>`; commands marked `--dry-run` support it.
+
 | Command | Description |
 | :--- | :--- |
-| `init` | Create a character workspace from `pro-vanguard-{48,72,128,256}` or `starter-humanoid` |
-| `import-png` | Import pixel art (`--mode exact`) or concept art (`--mode concept`) into a part slot |
-| `upsert-part` | Create or replace a named character part definition |
-| `patch-part-region` | Patch pixel cells inside a part region |
-| `patch-part-anchor` | Update pivot and attachment anchor coordinates for a part |
-| `patch-clip` | Edit action clip frames, offsets, durations, or FX tags |
-| `compose-motion` | Generate procedural motion curves across facings and actions |
-| `bake-character` | Bake procedural/live parts into a compiled character bank |
-| `set-tree` | Replace or update the character's behavior tree |
-| `validate` | Validate protocol compliance (`--strict`) and craft rules (`--craft`) |
-| `audit-craft` | Run craft diagnostics (`--strict`, `--json`) |
-| `simulate` | Run seeded behavior-tree ticks (`--ticks`, `--seed`, `--strict`) |
-| `render-preview` | Render a static preview PNG contact sheet |
-| `preview` | Start the live local browser inspector |
-| `build` | Compile and emit production bundle artifacts |
-| `export-aseprite` | Export character layers and tags to Aseprite JSON |
-| `import-aseprite` | Import edited Aseprite JSON back into the workspace |
-| `checkpoint` | Save a named workspace rollback snapshot |
-| `undo` | Restore the workspace to a previous snapshot |
+| `init` | Create a workspace from the built-in `starter-humanoid` template (`--template starter-humanoid`, positional `<dir>`) |
+| `validate` | Validate the `pxs-gen/2.0` workspace bundle; exits 0 when clean, 3 on validation errors |
+| `simulate` | Run deterministic action playback (`--ticks <n>`, `--action <id>`, `--dt <ms>`, `--speed 0.25\|0.5\|1\|2`, `--facing e\|w`, `--hide-equipment`) |
+| `render` | Render a preview PNG (`--mode single\|inspect`, `--out <png>`, optional `--manifest <json>`, `--scale`, `--facing`, `--action`, `--frame`, `--part`, `--overlay ground,center,anchors`, `--hide-equipment`, `--dry-run`) |
+| `build` | Write canonical `character.json` and `character.build.json` (`--out <dir>`, `--dry-run`) |
+| `checkpoint` | Snapshot tracked workspace files (`--name <name>`, `--dry-run`) |
+| `undo` | Restore the latest or named checkpoint as a new revision (`--id <checkpoint-id>`, `--dry-run`) |
+| `preview` | Start the static loopback preview server (`--port <n>`, `--dist <dir>`; no positional workspace argument) |
 
 ### Package Ecosystem
 
-#### Published npm Packages (6)
+#### Published npm Packages (3)
 
 | Package | Target Audience | Role |
 | :--- | :--- | :--- |
 | `pxs-gen` | App & game developers | Zero-dependency ESM package exporting `protocol`, `pixel`, `runtime`, and `render-canvas2d` |
-| `@pxs-gen/cli` | Creators & CI workflows | Command-line studio (`pxs-gen`), bundled archetype templates, and live browser previewer |
-| `@pxs-gen/mcp` | AI coding agents | Lightweight `stdio` MCP server (`pxs-gen-mcp`) exposing 18 character authoring & audit tools |
-| `@pxs-gen/voxel` | Three.js / voxel users | MagicaVoxel `.vox` parser, importer, and Three.js scene renderer (`three` peer dep) |
-| `@pxs-gen/render-pixi` | PixiJS games | PixiJS v8 character renderer adapter (`pixi.js` optional peer dep) |
-| `@pxs-gen/matter` | Gameplay extension authors | Optional `pxs.matter` validator and deterministic runtime plugin |
+| `@pxs-gen/cli` | Creators & CI workflows | Command-line workspace tools (`pxs-gen`), `starter-humanoid` template, and static previewer |
+| `@pxs-gen/mcp` | AI coding agents | Lightweight `stdio` MCP server (`pxs-gen-mcp`) exposing 7 character tools |
 
-#### Internal Workspace Modules (9, Private)
+#### Internal Workspace Modules (6, Private)
 
-These modules remain private inside the monorepo and are bundled directly into the published packages above:
+These modules remain private inside the monorepo and are compiled directly into the published packages above:
 
 - **Core (`pxs-gen`)**: `@pxs-gen/protocol`, `@pxs-gen/pixel`, `@pxs-gen/runtime`, `@pxs-gen/render-canvas2d`
-- **Tooling (`@pxs-gen/cli`, `@pxs-gen/mcp`)**: `@pxs-gen/craft`, `@pxs-gen/bakery`, `@pxs-gen/workspace`, `@pxs-gen/viewer` (CLI only)
-- **Fixtures**: `@pxs-gen/voxel-fixture`
+- **CLI (`@pxs-gen/cli`)**: `@pxs-gen/workspace`, `@pxs-gen/viewer` (Viewer server + assets)
+- **MCP (`@pxs-gen/mcp`)**: `@pxs-gen/workspace`
 
-Further reading: [Protocol Specification v1](./docs/protocol-v1.md) · [Releasing & npm OIDC Guide](./docs/releasing.md)
+Further reading: [Releasing & npm OIDC Guide](./docs/releasing.md)
 
 ---
 
@@ -305,7 +254,6 @@ npm test
 npm run test:examples
 npm run verify:package
 npm run verify:release-packages
-npm run freeze-report
 ```
 
 ## License
