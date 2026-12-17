@@ -101,6 +101,13 @@ test('GET and HEAD serve root, assets and all four vendor subtrees over loopback
   assert.equal(head.body, '');
   assert.equal(head.headers['content-length'], String(Buffer.byteLength(indexHtml)));
 
+  const favicon = await rawRequest(port, '/favicon.ico');
+  assert.equal(favicon.status, 204);
+  assert.equal(favicon.body, '');
+  const faviconHead = await rawRequest(port, '/favicon.ico', { method: 'HEAD' });
+  assert.equal(faviconHead.status, 204);
+  assert.equal(faviconHead.body, '');
+
   const asset = await rawRequest(port, '/assets/app.js');
   assert.equal(asset.status, 200);
   assert.equal(asset.headers['content-type'], 'text/javascript; charset=utf-8');
@@ -126,7 +133,7 @@ test('GET and HEAD serve root, assets and all four vendor subtrees over loopback
 test('GET and HEAD are the only served methods', async (t) => {
   const { server } = await makeServer(t);
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
-    for (const path of ['/', '/assets/app.js', '/vendor/runtime/src/index.js']) {
+    for (const path of ['/', '/assets/app.js', '/vendor/runtime/src/index.js', '/favicon.ico']) {
       const response = await rawRequest(server.port, path, { method });
       assert.equal(response.status, 405, `${method} ${path}`);
       assert.match(response.body, /VIEWER_METHOD/);

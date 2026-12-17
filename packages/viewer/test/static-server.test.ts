@@ -51,7 +51,7 @@ test('same-origin, localhost and absent Origin requests are allowed', () => {
   }), context), { ok: true, route: 'static' });
 });
 
-test('only root, assets and the four vendor routes are known', () => {
+test('only root, assets, favicon and the four vendor routes are known', () => {
   for (const url of [
     '/',
     '/assets/app.js',
@@ -64,6 +64,8 @@ test('only root, assets and the four vendor routes are known', () => {
     assert.deepEqual(isAllowedRequest(request('GET', url), context), { ok: true, route: 'static' }, url);
     assert.deepEqual(isAllowedRequest(request('HEAD', url), context), { ok: true, route: 'static' }, url);
   }
+  assert.deepEqual(isAllowedRequest(request('GET', '/favicon.ico'), context), { ok: true, route: 'favicon' });
+  assert.deepEqual(isAllowedRequest(request('HEAD', '/favicon.ico'), context), { ok: true, route: 'favicon' });
 });
 
 test('/api routes, unknown paths and unknown vendors return 404 for every method', () => {
@@ -105,11 +107,13 @@ test('encoded traversal and backslash paths are rejected as not found', () => {
 
 test('static routes allow GET and HEAD only', () => {
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
-    assert.deepEqual(isAllowedRequest(request(method, '/assets/app.js'), context), {
-      ok: false,
-      status: 405,
-      code: 'VIEWER_METHOD',
-    }, method);
+    for (const url of ['/assets/app.js', '/favicon.ico']) {
+      assert.deepEqual(isAllowedRequest(request(method, url), context), {
+        ok: false,
+        status: 405,
+        code: 'VIEWER_METHOD',
+      }, `${method} ${url}`);
+    }
   }
 });
 
@@ -155,6 +159,12 @@ test('copied static distribution layout serves index, assets and vendor without 
   const app = await rawRequest(server.port, '/assets/app.js');
   assert.equal(app.status, 200);
   assert.equal(app.body, 'export const app = true;\n');
+  const favicon = await rawRequest(server.port, '/favicon.ico');
+  assert.equal(favicon.status, 204);
+  assert.equal(favicon.body, '');
+  const faviconHead = await rawRequest(server.port, '/favicon.ico', 'HEAD');
+  assert.equal(faviconHead.status, 204);
+  assert.equal(faviconHead.body, '');
   for (const vendor of VENDORS) {
     const response = await rawRequest(server.port, `/vendor/${vendor}/src/index.js`);
     assert.equal(response.status, 200, vendor);

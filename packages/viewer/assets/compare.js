@@ -8,8 +8,9 @@ const FRAME_SIZE = 64;
 
 export const COMPARE_MODES = Object.freeze(['onion-skin', 'side-by-side']);
 
-export function buildWhiteboxCharacter(bundle) {
-  return compileV2Bundle(bundle, { hideEquipment: true }).character;
+export function buildWhiteboxCharacter(bundle, options = {}) {
+  const facing = options.facing === 'w' ? 'w' : 'e';
+  return compileV2Bundle(bundle, { hideEquipment: true, facing }).character;
 }
 
 export function comparisonCanvasSize(mode) {

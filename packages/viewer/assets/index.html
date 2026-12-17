@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>pxs-gen Character viewer</title>
+  <title>pxs-gen Viewer</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./assets/styles.css">
   <script type="importmap">
     {
@@ -21,50 +22,40 @@
   </script>
 </head>
 <body>
-  <header class="topbar">
-    <div>
-      <h1>Character viewer</h1>
-      <p>Drop a character JSON, folder, or ZIP with optional action extensions.</p>
+  <header id="drop-zone" class="topbar">
+    <div class="brand">
+      <h1>pxs-gen Viewer</h1>
+      <p>Drop a character JSON, folder or ZIP here. Files stay in this browser.</p>
     </div>
-    <p class="revision">Status <output id="status">Ready</output></p>
+    <div class="topbar-controls">
+      <label>Showcase
+        <select id="showcase-select"></select>
+      </label>
+      <label>Character file
+        <input id="file-input" type="file" accept=".json,.zip,application/json,application/zip">
+      </label>
+      <label>Character folder
+        <input id="folder-input" type="file" webkitdirectory multiple>
+      </label>
+      <label>Action extensions
+        <input id="extension-input" type="file" accept=".json,application/json" multiple>
+      </label>
+      <p class="topbar-status">Status <output id="status">Ready</output></p>
+    </div>
+    <div class="topbar-loaded">
+      <span>Bundle <output id="bundle-id">none</output></span>
+      <span>Extensions <output id="extension-ids">none</output></span>
+      <span>Pending extensions <output id="pending-extensions">none</output></span>
+    </div>
   </header>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
   <main class="workbench">
-    <section id="drop-zone" class="panel" aria-labelledby="drop-title">
-      <div class="panel-heading">
-        <h2 id="drop-title">Load Input</h2>
-        <p>All files stay in this browser.</p>
-      </div>
-      <div class="controls">
-        <label>Character file
-          <input id="file-input" type="file" accept=".json,.zip,application/json,application/zip">
-        </label>
-        <label>Character folder
-          <input id="folder-input" type="file" webkitdirectory multiple>
-        </label>
-        <label>Action extensions
-          <input id="extension-input" type="file" accept=".json,application/json" multiple>
-        </label>
-      </div>
-    </section>
-
-    <section id="loaded-panel" class="panel" aria-labelledby="loaded-title">
-      <div class="panel-heading">
-        <h2 id="loaded-title">Loaded State</h2>
-      </div>
-      <p>Bundle: <output id="bundle-id">none</output></p>
-      <p>Extensions: <output id="extension-ids">none</output></p>
-      <p>Pending extensions: <output id="pending-extensions">none</output></p>
-      <p id="error" class="error" role="alert" hidden></p>
-      <details>
-        <summary>Diagnostics</summary>
-        <pre id="diagnostics">none</pre>
-      </details>
-    </section>
+    <div id="viewer-root"></div>
   </main>
-  <div id="viewer-root" class="workbench"></div>
   <script type="module">
     import { startViewer } from './assets/app.js';
     startViewer();
   </script>
+  <script id="pxs-viewer-diagnostics" type="application/json">{}</script>
 </body>
 </html>

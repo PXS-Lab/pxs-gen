@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { validateActionExtension, validateV2Bundle } from '../packages/protocol/src/index.ts';
+import {
+  ACTION_FRAME_IDS,
+  UsageError,
+  buildScenarioPlan,
+  evaluateGates,
+  expectedScreenshots,
+  parseQaViewerArgs,
+  type GateInput,
+} from './qa-viewer.ts';
+import { SHOWCASE_SOURCES } from './generate-viewer-showcase.ts';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const SCRIPT = join(REPO_ROOT, 'scripts', 'qa-viewer.ts');
+const FIXTURES = join(REPO_ROOT, 'packages', 'viewer', 'test', 'fixtures');
+
+interface GateFixture extends GateInput {
+  captured: string[];
+  scenarioFailures: string[];
+}
+
+function passingGateInput(): GateFixture {
+  const showcaseIds = SHOWCASE_SOURCES.map((entry) => entry.id);
+  return {
+    consoleNetwork: { consoleErrors: [], pageErrors: [], httpErrors: [] },
+    diagnostics: { window: { schema: 'pxs-gen/viewer-diagnostics/1' }, script: '{}', equal: true },
+    scrollHeight: 1200,
+    captured: expectedScreenshots(showcaseIds),
+    expected: expectedScreenshots(showcaseIds),
+    scenarioFailures: [],
+  };
+}
+
+test('qa-viewer args parse defaults and reject usage errors', () => {
+  const options = parseQaViewerArgs(['--dist', 'packages/viewer/dist', '--out', 'proof']);
+  assert.equal(options.dist, resolve(process.cwd(), 'packages/viewer/dist'));
+  assert.equal(options.out, resolve(process.cwd(), 'proof'));
+  assert.equal(options.chrome, null);
+  assert.equal(options.port, 0);
+
+  const custom = parseQaViewerArgs([
+    '--dist', 'dist',
+    '--out', 'out',
+    '--chrome', '/bin/chrome',
+    '--port', '4321',
+  ]);
+  assert.equal(custom.chrome, resolve(process.cwd(), '/bin/chrome'));
+  assert.equal(custom.port, 4321);
+
+  for (const args of [
+    [],
+    ['--dist', 'dist'],
+    ['--out', 'out'],
+    ['--dist', 'dist', '--out'],
+    ['--dist', 'dist', '--out', 'out', '--unknown'],
+    ['--dist', 'dist', '--out', 'out', '--dist', 'other'],
+    ['--dist', 'dist', '--out', 'out', '--port', '-1'],
+    ['--dist', 'dist', '--out', 'out', '--port', '70000'],
+    ['--dist', 'dist', '--out', 'out', '--port', '1.5'],
+    ['--dist', 'dist', '--out', 'out', 'positional'],
+  ]) {
+    assert.throws(() => parseQaViewerArgs(args), UsageError, args.join(' '));
+  }
+});
+
+test('qa-viewer scenario plan and screenshots follow the §7.7 order', () => {
+  const showcaseIds = SHOWCASE_SOURCES.map((entry) => entry.id);
+  assert.deepEqual(showcaseIds, [
+    'humanoid-64', 'starter-humanoid', 'knight', 'mage', 'rogue', 'engineer', 'archer',
+  ]);
+  const plan = buildScenarioPlan(showcaseIds);
+  assert.deepEqual(plan.map((step) => step.id), [
+    'initial',
+    ...showcaseIds.map((id) => `showcase-${id}`),
+    'zoom-6',
+    'zoom-8',
+    'facing-left',
+    'compare-onion',
+    'compare-side',
+    'guides',
+    'slots',
+    'toast-invalid',
+    'extensions',
+    'toast-bad-extension',
+  ]);
+  for (const step of plan) assert.ok(step.description.length > 0);
+
+  assert.deepEqual(ACTION_FRAME_IDS, ['idle', 'walk', 'attack_sword_1']);
+  assert.deepEqual(expectedScreenshots(showcaseIds), [
+    'ui-initial.png',
+    ...showcaseIds.map((id) => `ui-showcase-${id}.png`),
+    'ui-controls.png',
+    'ui-compare-onion.png',
+    'ui-compare-side.png',
+    'ui-guides.png',
+    'ui-slots.png',
+    'ui-toast-invalid.png',
+    'action-frames-idle.png',
+    'action-frames-walk.png',
+    'action-frames-attack_sword_1.png',
+  ]);
+});
+
+test('tracked viewer fixtures: wave.json is a valid per-layer extension, bad-ext.json is rejected', () => {
+  const wave = JSON.parse(readFileSync(join(FIXTURES, 'wave.json'), 'utf8')) as {
+    schemaVersion: string;
+    id: string;
+    layers: string[];
+    frames: Array<{ durationMs: number; layers: Record<string, Record<string, unknown>> }>;
+  };
+  assert.equal(wave.schemaVersion, 'pxs-action-ext/2.0');
+  assert.equal(wave.id, 'wave');
+  assert.ok(Array.isArray(wave.layers) && wave.layers.length > 0);
+  assert.ok(wave.frames.length >= 2);
+  for (const frame of wave.frames) {
+    assert.equal(typeof frame.durationMs, 'number');
+    assert.ok(Object.keys(frame.layers).length > 0);
+  }
+  assert.equal(validateActionExtension(wave).ok, true);
+
+  const starter = JSON.parse(
+    readFileSync(join(REPO_ROOT, 'fixtures', 'starter-humanoid', 'character.json'), 'utf8'),
+  ) as Record<string, unknown>;
+  assert.equal(validateV2Bundle({ ...starter, actionExtensions: [wave] }).ok, true);
+
+  const bad = JSON.parse(readFileSync(join(FIXTURES, 'bad-ext.json'), 'utf8')) as {
+    schemaVersion: string;
+  };
+  assert.equal(bad.schemaVersion, 'pxs-action-ext/2.0');
+  const result = validateActionExtension(bad);
+  assert.equal(result.ok, false);
+  assert.ok(result.issues.some((issue) => issue.severity === 'error'));
+});
+
+test('qa-viewer gates pass only with clean console/network, matching diagnostics, layout and screenshots', () => {
+  const passing = evaluateGates(passingGateInput());
+  assert.deepEqual(passing, { ok: true, failures: [] });
+
+  const cases: Array<{ name: string; patch: (input: ReturnType<typeof passingGateInput>) => void; pattern: RegExp }> = [
+    {
+      name: 'console error',
+      patch: (input) => { input.consoleNetwork.consoleErrors.push('boom'); },
+      pattern: /consoleErrors/,
+    },
+    {
+      name: 'page error',
+      patch: (input) => { input.consoleNetwork.pageErrors.push('thrown'); },
+      pattern: /pageErrors/,
+    },
+    {
+      name: 'http error',
+      patch: (input) => { input.consoleNetwork.httpErrors.push('404 /favicon.ico'); },
+      pattern: /httpErrors/,
+    },
+    {
+      name: 'diagnostics mismatch',
+      patch: (input) => {
+        if (input.diagnostics) input.diagnostics = { ...input.diagnostics, equal: false };
+      },
+      pattern: /diagnostics/,
+    },
+    {
+      name: 'missing diagnostics',
+      patch: (input) => { input.diagnostics = null; },
+      pattern: /diagnostics/,
+    },
+    {
+      name: 'scroll height',
+      patch: (input) => { input.scrollHeight = 2001; },
+      pattern: /scrollHeight/,
+    },
+    {
+      name: 'missing screenshot',
+      patch: (input) => {
+        input.captured = input.captured.filter((name) => name !== 'ui-toast-invalid.png');
+      },
+      pattern: /ui-toast-invalid\.png/,
+    },
+    {
+      name: 'scenario failure',
+      patch: (input) => { input.scenarioFailures.push('toast did not appear'); },
+      pattern: /toast did not appear/,
+    },
+  ];
+  for (const entry of cases) {
+    const input = passingGateInput();
+    entry.patch(input);
+    const result = evaluateGates(input);
+    assert.equal(result.ok, false, entry.name);
+    assert.ok(result.failures.some((failure) => entry.pattern.test(failure)), `${entry.name}: ${result.failures.join('; ')}`);
+  }
+
+  const exact = passingGateInput();
+  exact.scrollHeight = 2000;
+  assert.equal(evaluateGates(exact).ok, true);
+});
+
+test('qa-viewer CLI reports usage errors with exit 2 without launching a browser', () => {
+  for (const args of [[], ['--dist', 'dist'], ['--unknown']]) {
+    const child = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: REPO_ROOT, encoding: 'utf8' });
+    assert.equal(child.status, 2, `${args.join(' ')}: ${child.stderr}`);
+    assert.match(child.stderr, /qa-viewer:/);
+  }
+});
