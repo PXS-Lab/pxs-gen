@@ -7,6 +7,7 @@ import {
   HUMANOID_64_BASE,
   SLOT_ANCHORS,
   V2ValidationError,
+  createHumanoid64WhiteboxBundle,
   type ActionExtension,
   type LayerGroup,
   type OutlineStyle,
@@ -319,19 +320,24 @@ test('conditional LAYER_CLIPPING uses frozen base alpha rather than reduced arms
   assert.ok(armsClipping.length >= 1);
 });
 
-test('LAYER_CLIPPING forbids VFX, weapon and offhand on protected points', () => {
-  for (const slot of ['offhand', 'weapon', 'vfx'] as const) {
-    const input = withProbe(
-      (bundle) => {
-        if (slot === 'vfx') {
-          addVfxPart(bundle, 'spark', 'vfx_slash_arc', cellAt('vfx', 29, 32));
-        } else {
-          addPart(bundle, slot, `${slot}_part`, cellAt(slot, 29, 32));
-          equip(bundle, slot, `${slot}_part`);
-        }
-      },
-      slot === 'vfx' ? { vfx: { partOverride: 'spark' } } : {},
-    );
+test('VFX over a protected joint does not produce LAYER_CLIPPING', () => {
+  const input = withProbe(
+    (bundle) => {
+      addVfxPart(bundle, 'spark', 'vfx_slash_arc', cellAt('vfx', 29, 32));
+    },
+    { vfx: { partOverride: 'spark' } },
+  );
+  const clipping = diagnosticsFor(compileV2Character(input), 'probe')
+    .filter((entry) => entry.code === 'LAYER_CLIPPING');
+  assert.deepEqual(clipping, []);
+});
+
+test('LAYER_CLIPPING forbids weapon and offhand on protected points', () => {
+  for (const slot of ['offhand', 'weapon'] as const) {
+    const input = withProbe((bundle) => {
+      addPart(bundle, slot, `${slot}_part`, cellAt(slot, 29, 32));
+      equip(bundle, slot, `${slot}_part`);
+    });
     const clipping = diagnosticsFor(compileV2Character(input), 'probe')
       .filter((entry) => entry.code === 'LAYER_CLIPPING');
     assert.ok(clipping.length >= 1, `${slot} at shoulder_l is clipping`);
@@ -339,15 +345,18 @@ test('LAYER_CLIPPING forbids VFX, weapon and offhand on protected points', () =>
   }
 });
 
-test('DETACHED_LIMB reports a gap but base connectivity passes', () => {
-  const legsOnly = baseBundle((bundle) => {
-    bundle.actionExtensions = [extension({
-      id: 'probe',
-      frames: [{ durationMs: 100, layers: {} }],
-      layers: ['legs'],
-    })];
+test('hidden-body frames suppress DETACHED_LIMB while visible detached limbs still error', () => {
+  const whitebox = compileV2Character(createHumanoid64WhiteboxBundle());
+  assert.deepEqual(
+    diagnosticsFor(whitebox, 'roll').filter((entry) => entry.code === 'DETACHED_LIMB'),
+    [],
+    'roll hides the body layers and uses roll-ball VFX',
+  );
+
+  const headMissing = withProbe((bundle) => {
+    addPart(bundle, 'head', 'far-head', cellAt('head', 50, 20));
   });
-  const detached = diagnosticsFor(compileV2Character(legsOnly), 'probe')
+  const detached = diagnosticsFor(compileV2Character(headMissing), 'probe')
     .filter((entry) => entry.code === 'DETACHED_LIMB');
   assert.ok(detached.length >= 1);
   assert.equal(detached[0].severity, 'error');
@@ -462,13 +471,8 @@ function compileBundleWithLayerClip(): V2Bundle {
 }
 
 function compileBundleWithDetached(): V2Bundle {
-  return baseBundle((bundle) => {
-    const layers: LayerGroup[] = ['legs'];
-    bundle.actionExtensions = [extension({
-      id: 'probe',
-      frames: [{ durationMs: 100, layers: {} }],
-      layers,
-    })];
+  return withProbe((bundle) => {
+    addPart(bundle, 'head', 'far-head', cellAt('head', 50, 20));
   });
 }
 

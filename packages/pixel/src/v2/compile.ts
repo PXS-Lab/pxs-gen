@@ -374,11 +374,14 @@ export function compileV2Bundle(
         durationMs: resolvedFrame.durationMs,
         rgba: composed.rgba,
       });
+      const hiddenLayers = LAYER_GROUPS.filter((layer) =>
+        layers[layer].hidden || !selectedLayers.has(layer));
       diagnosticInputs.push({
         actionId,
         frameIndex,
         dx: layers.torso.dx,
         dy: layers.torso.dy,
+        hiddenLayers,
         placed: composed.placed,
         alpha,
         outcomes,

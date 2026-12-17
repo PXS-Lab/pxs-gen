@@ -66,6 +66,8 @@ export interface V2FrameDiagnosticInput {
   frameIndex: number;
   dx: number;
   dy: number;
+  /** Layers hidden or absent for this action/frame; suppresses adjacency checks. */
+  hiddenLayers?: readonly LayerGroup[];
   placed: readonly V2PlacedCell[];
   alpha: Uint8Array;
   outcomes: readonly V2PartOutcome[];
@@ -74,6 +76,17 @@ export interface V2FrameDiagnosticInput {
 
 const CONTEXTS = new WeakMap<object, readonly V2FrameDiagnosticInput[]>();
 const PROTECTED_JOINTS = ['shoulder_l', 'shoulder_r', 'hip_l', 'hip_r'] as const;
+const JOINT_BODY_LAYERS: Readonly<Record<JointId, readonly LayerGroup[]>> = {
+  neck: ['torso', 'head'],
+  shoulder_l: ['torso', 'arms', 'head'],
+  shoulder_r: ['torso', 'arms', 'head'],
+  elbow_l: ['arms'],
+  elbow_r: ['arms'],
+  hip_l: ['torso', 'legs'],
+  hip_r: ['torso', 'legs'],
+  knee_l: ['legs'],
+  knee_r: ['legs'],
+};
 
 function freezeDetails(details: Record<string, unknown>): Readonly<Record<string, unknown>> {
   for (const value of Object.values(details)) {
@@ -159,7 +172,8 @@ function compareDiagnostics(a: StructuralDiagnostic, b: StructuralDiagnostic): n
 }
 
 export function computeFrameDiagnostics(input: V2FrameDiagnosticInput): StructuralDiagnostic[] {
-  const { actionId, frameIndex, dx, dy, placed, alpha, outcomes, anchorDrifts } = input;
+  const { actionId, frameIndex, dx, dy, placed, alpha, outcomes, anchorDrifts, hiddenLayers } = input;
+  const hiddenLayerSet = new Set(hiddenLayers ?? []);
   const diagnostics: StructuralDiagnostic[] = [];
   const push = (
     code: StructuralDiagnosticCode,
@@ -211,7 +225,7 @@ export function computeFrameDiagnostics(input: V2FrameDiagnosticInput): Structur
 
   const baseBodyAlpha = frozenBaseBodyAlpha(dx, dy);
   const equipmentCells = placed.filter((cell) =>
-    cell.slot === 'vfx' || (EQUIPMENT_SLOTS as readonly string[]).includes(cell.slot));
+    (EQUIPMENT_SLOTS as readonly string[]).includes(cell.slot));
   for (const joint of PROTECTED_JOINTS) {
     const point = transform(BASE.protectedJoints[joint], dx, dy);
     if (!inBounds(point[0], point[1])) continue;
@@ -248,6 +262,8 @@ export function computeFrameDiagnostics(input: V2FrameDiagnosticInput): Structur
 
   for (let edgeIndex = 0; edgeIndex < BASE.jointAdjacency.length; edgeIndex += 1) {
     const [fromJoint, toJoint] = BASE.jointAdjacency[edgeIndex] as readonly [JointId, JointId];
+    const bodyLayers = [...JOINT_BODY_LAYERS[fromJoint], ...JOINT_BODY_LAYERS[toJoint]];
+    if (bodyLayers.some((layer) => hiddenLayerSet.has(layer))) continue;
     const fromPoint = transform(BASE.joints[fromJoint], dx, dy);
     const toPoint = transform(BASE.joints[toJoint], dx, dy);
     const fromOk = alphaAt(alpha, fromPoint[0], fromPoint[1])

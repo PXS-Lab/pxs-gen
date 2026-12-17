@@ -465,6 +465,11 @@ test('humanoid-64 whitebox compiles all 28 presets with distinct frames and no p
       0,
       `${id} EDGE_OVERFLOW`,
     );
+    assert.equal(
+      diagnostics.filter((entry) => entry.severity === 'error').length,
+      0,
+      `${id} error diagnostics`,
+    );
     const hashes = new Set(character.frames[id].frames.map((frame) => hashBytes(frame.rgba)));
     assert.ok(hashes.size >= 2, `${id} unique frame hashes ${hashes.size}`);
   }
