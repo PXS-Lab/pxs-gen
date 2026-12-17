@@ -420,6 +420,7 @@ test('test discovery recursively includes all eight nested v2 suites and example
     scriptSuites,
     [
       'scripts/generate-v2-library.test.ts',
+      'scripts/qa-fidelity.test.ts',
       'scripts/render-v2-showcase.test.ts',
       'scripts/verify-v2-docs.test.ts',
     ],

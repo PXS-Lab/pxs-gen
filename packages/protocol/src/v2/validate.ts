@@ -757,7 +757,7 @@ function validatePartRecord(
   }
 
   if (hasOwn(value, 'symbols')) {
-    const symbolPath = `${path}/raster/symbols`;
+    const symbolPath = `${path}/symbols`;
     const symbols = value.symbols;
     if (!isRecord(symbols)) {
       issue(issues, 'V2_RASTER_INVALID', symbolPath, 'part.symbols must be an object');

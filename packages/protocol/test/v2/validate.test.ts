@@ -247,19 +247,19 @@ test('semantic symbol alphabet, letter materials and per-part symbol rebinding',
     const chest = (bundle.parts as Record<string, Record<string, unknown>>).chest;
     chest.symbols = { '7': 'primary' };
   });
-  expectIssue(badSymbolKey, 'V2_RASTER_INVALID', '/parts/chest/raster/symbols/7');
+  expectIssue(badSymbolKey, 'V2_RASTER_INVALID', '/parts/chest/symbols/7');
 
   const badSymbolValue = withGrid(['1'], (bundle) => {
     const chest = (bundle.parts as Record<string, Record<string, unknown>>).chest;
     chest.symbols = { '2': 'metal' };
   });
-  expectIssue(badSymbolValue, 'V2_RASTER_INVALID', '/parts/chest/raster/symbols/2');
+  expectIssue(badSymbolValue, 'V2_RASTER_INVALID', '/parts/chest/symbols/2');
 
   const badSymbolValueType = withGrid(['1'], (bundle) => {
     const chest = (bundle.parts as Record<string, Record<string, unknown>>).chest;
     chest.symbols = { '2': 4 };
   });
-  expectIssue(badSymbolValueType, 'V2_RASTER_INVALID', '/parts/chest/raster/symbols/2');
+  expectIssue(badSymbolValueType, 'V2_RASTER_INVALID', '/parts/chest/symbols/2');
 });
 
 test('part flags hidesHair, noOutline and attackOnly are validated per slot', () => {
