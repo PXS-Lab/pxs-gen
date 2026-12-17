@@ -348,6 +348,28 @@ export function runQaCli(argv: readonly string[]): number {
     }
   }
 
+  if (options.out !== null) {
+    const outputs = new Set<string>();
+    for (const { bundle } of entries) {
+      for (const actionId of options.sheets) {
+        const target = resolve(options.out, `contact-sheet-${bundle.id}-${actionId}.png`);
+        if (outputs.has(target)) {
+          process.stderr.write(`qa-fidelity: duplicate output path "${target}"\n`);
+          return 2;
+        }
+        outputs.add(target);
+      }
+      for (const actionId of options.gifs) {
+        const target = resolve(options.out, `${bundle.id}-${actionId}.gif`);
+        if (outputs.has(target)) {
+          process.stderr.write(`qa-fidelity: duplicate output path "${target}"\n`);
+          return 2;
+        }
+        outputs.add(target);
+      }
+    }
+  }
+
   const summaries = entries.map(({ bundle, character }) =>
     summarizeCharacter(character, bundle.id, character.actionLib, character.contentHash));
   const report: QaReport = {

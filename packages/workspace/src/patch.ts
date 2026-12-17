@@ -1,4 +1,5 @@
-import { BODY_SLOTS, HUMANOID_64_BASE, type BodySlot, type CharacterSlot, type GenericVfxId, type PaletteMaterial, type PoseVariant, type RGBA, type V2Bundle, type V2Part } from '@pxs-gen/protocol';
+import { resolveColorRamp, type ResolvedRamp } from '@pxs-gen/pixel';
+import { BODY_SLOTS, HUMANOID_64_BASE, type BodySlot, type CharacterSlot, type ColorRamp, type GenericVfxId, type PaletteMaterial, type PoseVariant, type RGBA, type V2Bundle, type V2Part } from '@pxs-gen/protocol';
 
 import { decodePng } from './png.ts';
 import { WorkspaceError } from './transaction.ts';
@@ -44,7 +45,8 @@ interface MutablePart {
 }
 
 interface MutablePalette {
-  ramps: Record<string, readonly string[]>;
+  ramps: Record<string, ColorRamp>;
+  materials?: Readonly<Partial<Record<Exclude<PaletteMaterial, 'primary'>, string>>>;
   slotRamps: Record<string, string>;
   vfxRamps?: Record<string, string>;
   outline: V2Bundle['palette']['outline'];
@@ -172,41 +174,69 @@ function upsertPart(bundle: MutableBundle, part: V2Part): void {
   }
 }
 
-/** Digit symbols 1..6 map to tiers dark, mid, light, highlight, deep, outline. */
-function tierColors(ramp: readonly string[]): Array<{ symbol: string; color: string }> {
-  if (ramp.length === 6) {
-    const [outline, deep, dark, mid, light, highlight] = ramp as [string, string, string, string, string, string];
-    return [
-      { symbol: '1', color: dark },
-      { symbol: '2', color: mid },
-      { symbol: '3', color: light },
-      { symbol: '4', color: highlight },
-      { symbol: '5', color: deep },
-      { symbol: '6', color: outline },
-    ];
-  }
-  return ramp.map((color, index) => ({ symbol: String(index + 1), color }));
+const DIGIT_TIER: Readonly<Record<'1' | '2' | '3' | '4' | '5' | '6', keyof ResolvedRamp>> = {
+  '1': 'dark',
+  '2': 'mid',
+  '3': 'light',
+  '4': 'highlight',
+  '5': 'deep',
+  '6': 'outline',
+};
+
+function hexToRgba(hex: string): RGBA {
+  return [
+    Number.parseInt(hex.slice(1, 3), 16),
+    Number.parseInt(hex.slice(3, 5), 16),
+    Number.parseInt(hex.slice(5, 7), 16),
+    255,
+  ];
 }
 
-function rampFor(part: MutablePart, palette: MutablePalette): readonly string[] {
+function rgbaHex(rgba: RGBA): string {
+  return `#${[rgba[0], rgba[1], rgba[2]].map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Mirrors the compositor's material-to-ramp bindings, including VFX fallbacks. */
+function rampFor(part: MutablePart, palette: MutablePalette, material: PaletteMaterial): ColorRamp {
   let rampName: string | undefined;
-  if (part.slot === 'vfx') {
-    rampName = part.vfxId ? palette.vfxRamps?.[part.vfxId] : undefined;
+  if (material === 'primary') {
+    if (part.slot === 'vfx') {
+      rampName = (part.vfxId ? palette.vfxRamps?.[part.vfxId] : undefined)
+        ?? palette.materials?.vfx
+        ?? 'vfx';
+    } else {
+      rampName = palette.slotRamps[part.slot] ?? HUMANOID_64_BASE.defaultSlotRamps[part.slot as BodySlot];
+    }
+  } else if (material === 'vfx' && part.slot === 'vfx') {
+    rampName = palette.materials?.vfx ?? 'vfx';
   } else {
-    rampName = palette.slotRamps[part.slot] ?? HUMANOID_64_BASE.defaultSlotRamps[part.slot as BodySlot];
+    rampName = palette.materials?.[material];
   }
-  if (!rampName) throw new WorkspaceError('PATCH_SHAPE', `part "${part.id}" has no palette ramp`);
-  const ramp = palette.ramps[rampName]
-    ?? HUMANOID_64_BASE.defaultRamps[rampName as keyof typeof HUMANOID_64_BASE.defaultRamps];
-  if (!ramp) throw new WorkspaceError('PATCH_SHAPE', `ramp "${rampName}" is not declared`);
+  const ramp = rampName
+    ? palette.ramps[rampName]
+      ?? HUMANOID_64_BASE.defaultRamps[rampName as keyof typeof HUMANOID_64_BASE.defaultRamps]
+    : undefined;
+  if (!ramp) {
+    throw new WorkspaceError('PATCH_SHAPE', `part "${part.id}" has no palette ramp for material "${material}"`);
+  }
   return ramp;
+}
+
+/** Reverse lookup from the effective resolved tiers of every digit symbol. */
+function symbolColors(part: MutablePart, palette: MutablePalette): Map<string, string> {
+  const ink = hexToRgba(palette.ink);
+  const symbols = new Map<string, string>();
+  for (const digit of ['1', '2', '3', '4', '5', '6'] as const) {
+    const material = part.symbols?.[digit] ?? 'primary';
+    const resolved = resolveColorRamp(rampFor(part, palette, material), ink);
+    symbols.set(rgbaHex(resolved[DIGIT_TIER[digit]]), digit);
+  }
+  return symbols;
 }
 
 function importPng(bundle: MutableBundle, operation: Extract<WorkspaceOperation, { kind: 'import_png' }>): ExactPngImportResult {
   const part = findPart(bundle, operation.partId);
-  const ramp = rampFor(part, bundle.palette);
-  const symbols = new Map<string, string>();
-  for (const { symbol, color } of tierColors(ramp)) symbols.set(color.toLowerCase(), symbol);
+  const symbols = symbolColors(part, bundle.palette);
   const decoded = decodePng(operation.bytes);
   const grid: string[] = [];
   for (let y = 0; y < decoded.height; y += 1) {

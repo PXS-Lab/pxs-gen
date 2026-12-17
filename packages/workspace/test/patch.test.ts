@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
+import { compileV2Bundle } from '@pxs-gen/pixel';
 import type { V2Part } from '@pxs-gen/protocol';
-import { CharacterWorkspace, WorkspaceError } from '../src/index.ts';
+import { CharacterWorkspace, WorkspaceError, encodePng } from '../src/index.ts';
 import { fixtureBundle, makeWorkspace, part } from './fixtures.ts';
 
 function partOf(workspace: CharacterWorkspace, id = 'helmet'): V2Part {
@@ -149,6 +150,68 @@ test('rebinding a VFX part to another generic VFX id drops the stale mapping', a
   assert.equal(Object.hasOwn(next.vfx ?? {}, 'vfx_slash_after'), false);
   assert.equal(next.vfxParts?.['slash-arc']?.vfxId, 'vfx_slash_arc');
   assert.equal(workspace.validate().ok, true);
+});
+
+test('import_png resolves a VFX part through the base vfx ramp fallback when no VFX-specific binding exists', async (t) => {
+  const bundle = fixtureBundle();
+  bundle.vfxParts = {
+    probe: {
+      id: 'probe',
+      slot: 'vfx',
+      vfxId: 'vfx_slash_arc',
+      noOutline: true,
+      raster: { default: { grid: ['1'], anchor: [0, 0] } },
+    },
+  };
+  bundle.vfx = { vfx_slash_arc: 'probe' };
+  const { root } = await makeWorkspace(t, bundle);
+  const workspace = await CharacterWorkspace.open(root);
+  const result = await workspace.importPng('probe', encodePng(1, 1, Uint8Array.from([0xa8, 0x55, 0xf7, 255])));
+  assert.deepEqual(result.result, { width: 1, height: 1, grid: ['2'] });
+});
+
+test('import_png falls back to palette.materials.vfx when a VFX part has no vfxRamps entry', async (t) => {
+  const bundle = fixtureBundle();
+  bundle.palette.ramps = { ...bundle.palette.ramps, effect: ['#ffaa00', '#ffcc66', '#ffeeaa'] };
+  bundle.palette.materials = { vfx: 'effect' };
+  bundle.vfxParts = {
+    probe: {
+      id: 'probe',
+      slot: 'vfx',
+      vfxId: 'vfx_slash_arc',
+      noOutline: true,
+      raster: { default: { grid: ['1'], anchor: [0, 0] } },
+    },
+  };
+  bundle.vfx = { vfx_slash_arc: 'probe' };
+  const { root } = await makeWorkspace(t, bundle);
+  const workspace = await CharacterWorkspace.open(root);
+  const result = await workspace.importPng('probe', encodePng(1, 1, Uint8Array.from([0xff, 0xcc, 0x66, 255])));
+  assert.deepEqual(result.result, { width: 1, height: 1, grid: ['2'] });
+});
+
+test('import_png maps rebound digits to their bound material and agrees with rendering', async (t) => {
+  const bundle = fixtureBundle();
+  bundle.palette.materials = { skin: 'skin' };
+  bundle.parts = { ...bundle.parts, helmet: { ...bundle.parts.helmet!, symbols: { '2': 'skin' } } };
+  const { root } = await makeWorkspace(t, bundle);
+  const workspace = await CharacterWorkspace.open(root);
+  const imported = await workspace.importPng('helmet', encodePng(1, 1, Uint8Array.from([0xc8, 0x96, 0x82, 255])));
+  assert.deepEqual(imported.result, { width: 1, height: 1, grid: ['2'] });
+  const { character } = compileV2Bundle(workspace.readBundle());
+  const rgba = character.frames.idle!.frames[0]!.rgba;
+  let rendered = false;
+  for (let index = 0; index < rgba.length; index += 4) {
+    if (rgba[index] === 0xc8 && rgba[index + 1] === 0x96 && rgba[index + 2] === 0x82 && rgba[index + 3] === 255) {
+      rendered = true;
+      break;
+    }
+  }
+  assert.equal(rendered, true);
+  await assert.rejects(
+    () => workspace.importPng('helmet', encodePng(1, 1, Uint8Array.from([0xa0, 0xa0, 0xa0, 255]))),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'IMPORT_INPUT_INVALID',
+  );
 });
 
 test('upserting an equipment part without a slot ramp fails validation and leaves files untouched', async (t) => {

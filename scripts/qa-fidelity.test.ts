@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -176,6 +176,30 @@ test('extension layer variant outside the whitelist is rejected as an input erro
   writeFileSync(bundlePath, JSON.stringify(bundle), 'utf8');
   const result = runCli(['--bundle', bundlePath]);
   assert.equal(result.status, 2, String(result.stderr));
+});
+
+test('duplicate output paths are rejected before writing while JSON-only runs are unaffected', (t: TestContext) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pxs-gen-qa-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, 'out');
+  const colliding = runCli([
+    '--bundle', 'whitebox',
+    '--bundle', 'whitebox',
+    '--out', out,
+    '--sheets', 'idle',
+    '--gifs', 'walk',
+    '--json', join(out, 'qa.json'),
+  ]);
+  assert.equal(colliding.status, 2, String(colliding.stderr));
+  assert.match(String(colliding.stderr), /duplicate output path/);
+  assert.equal(existsSync(join(out, 'contact-sheet-humanoid-64-idle.png')), false);
+  assert.equal(existsSync(join(out, 'humanoid-64-walk.gif')), false);
+  assert.equal(existsSync(join(out, 'qa.json')), false);
+
+  const jsonOnly = runCli(['--bundle', 'whitebox', '--bundle', 'whitebox']);
+  assert.equal(jsonOnly.status, 0, String(jsonOnly.stderr));
+  const report = JSON.parse(String(jsonOnly.stdout)) as QaReport;
+  assert.equal(report.bundles.length, 2);
 });
 
 test('contact sheets and GIFs are written with deterministic PNG and GIF bytes', (t: TestContext) => {
