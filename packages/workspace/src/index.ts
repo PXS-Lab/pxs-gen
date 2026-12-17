@@ -1,6 +1,8 @@
 export { CharacterWorkspace, previewWorkspaceReadOnly } from './workspace.ts';
 export type { CheckpointMeta, DryRunResult, MutationResult } from './workspace.ts';
 export { decodeGridFromPng, decodePng, encodePng } from './png.ts';
+export { encodeGif } from './gif.ts';
+export type { GifFrame, GifOptions } from './gif.ts';
 export { readBuild, writeBuild } from './build.ts';
 export type { BuildAction, BuildArtifact, BuildFrame, BuildOutputs } from './build.ts';
 export { WorkspaceError } from './transaction.ts';
