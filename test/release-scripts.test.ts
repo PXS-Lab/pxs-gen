@@ -344,7 +344,9 @@ test('release workflows, verification scripts and release metadata match the thr
   }
 });
 
-test('test discovery recursively includes all eight nested v2 suites', () => {
+test('test discovery recursively includes all eight nested v2 suites and example archetype suite', () => {
+  const exampleSuites = globSync('examples/characters/**/*.test.ts').sort();
+  assert.deepEqual(exampleSuites, ['examples/characters/archetypes.test.ts'], 'actual example suites');
   const nestedSuites = [
     'packages/pixel/test/v2/compile.test.ts',
     'packages/pixel/test/v2/composit.test.ts',
@@ -371,6 +373,9 @@ test('test discovery recursively includes all eight nested v2 suites', () => {
   for (const suite of scriptSuites) {
     assert.ok(ciSelected.includes(suite), `CI discovery selects ${suite}`);
   }
+  for (const suite of exampleSuites) {
+    assert.ok(ciSelected.includes(suite), `CI discovery selects ${suite}`);
+  }
 
   const rootManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as {
     scripts?: Record<string, string>;
@@ -385,6 +390,19 @@ test('test discovery recursively includes all eight nested v2 suites', () => {
   }
   for (const suite of scriptSuites) {
     assert.ok(rootSelected.includes(suite), `root test script selects ${suite}`);
+  }
+  for (const suite of exampleSuites) {
+    assert.ok(rootSelected.includes(suite), `root test script selects ${suite}`);
+  }
+
+  const rootTsconfig = JSON.parse(readFileSync(join(REPO_ROOT, 'tsconfig.json'), 'utf8')) as {
+    include?: string[];
+  };
+  const rootTypecheckPatterns = rootTsconfig.include ?? [];
+  assert.ok(rootTypecheckPatterns.length >= 2, 'root tsconfig include patterns found');
+  const rootTypechecked = rootTypecheckPatterns.flatMap((pattern) => globSync(pattern));
+  for (const suite of exampleSuites) {
+    assert.ok(rootTypechecked.includes(suite), `root typecheck includes ${suite}`);
   }
 
   for (const pkg of ['protocol', 'pixel'] as const) {

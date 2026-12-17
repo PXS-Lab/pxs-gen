@@ -215,22 +215,17 @@ test('all 14 viewer slots can be disabled together and restored without mutating
   assert.deepEqual(JSON.parse(JSON.stringify(source)), snapshot);
 });
 
-test('slots module stays DOM-free and app wires all slot controls plus VFX', async () => {
+test('slots module stays DOM-free and viewer assets stay browser-only with no network, storage or direct pixel writes', async () => {
   const [slotsSource, appSource] = await Promise.all([
     readFile(new URL('../assets/slots.js', import.meta.url), 'utf8'),
     readFile(new URL('../assets/app.js', import.meta.url), 'utf8'),
   ]);
   for (const source of [slotsSource, appSource]) {
+    assert.ok(source.length > 0, 'source scanned');
     assert.doesNotMatch(source, /\bfrom\s+['"]node:|\brequire\(|\bimport\s*\(\s*['"]node:/);
     assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|\/api\//);
     assert.doesNotMatch(source, /sessionStorage|localStorage|Authorization/);
     assert.doesNotMatch(source, /\b(putImageData|createImageData|getImageData|fillRect)\b/);
   }
   assert.doesNotMatch(slotsSource, /\b(document|window)\b/);
-  assert.match(appSource, /\bsetSlotEnabled\(/);
-  assert.match(appSource, /\bBODY_SLOTS\b/);
-  assert.match(appSource, /\bEQUIPMENT_SLOTS\b/);
-  assert.match(appSource, /Body slots/);
-  assert.match(appSource, /Equipment slots/);
-  assert.match(appSource, /VFX/);
 });

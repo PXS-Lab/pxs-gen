@@ -9,7 +9,7 @@
     {
       "path": "character.json",
       "assetId": "rogue",
-      "sourceKind": "original",
+      "source": "original",
       "author": "PXS Lab contributors",
       "license": "MIT",
       "sha256": "7aad7a38d564e69bb69c7ab94ebec021c4921701da7ab6183b395351cfe37431",

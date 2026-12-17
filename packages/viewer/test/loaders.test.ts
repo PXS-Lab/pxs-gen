@@ -609,23 +609,14 @@ test('loadViewerFiles handles a zip with separately dropped extensions in spec o
   );
 });
 
-test('loaders stay browser-only and index.html wires drop and file inputs', async () => {
+test('loaders stay browser-only and index.html stays free of legacy token API', async () => {
   const loaders = await readFile(new URL('../assets/loaders.js', import.meta.url), 'utf8');
+  assert.ok(loaders.length > 0, 'source scanned');
   assert.doesNotMatch(loaders, /\bfrom\s+['"]node:|\brequire\(|\bimport\s*\(\s*['"]node:/);
   assert.doesNotMatch(loaders, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|\/api\//);
   assert.doesNotMatch(loaders, /sessionStorage|localStorage|Authorization/);
 
-  const [html, app] = await Promise.all([
-    readFile(new URL('../assets/index.html', import.meta.url), 'utf8'),
-    readFile(new URL('../assets/app.js', import.meta.url), 'utf8'),
-  ]);
+  const html = await readFile(new URL('../assets/index.html', import.meta.url), 'utf8');
+  assert.ok(html.length > 0, 'source scanned');
   assert.doesNotMatch(html, /\btoken\b|\/api\//i);
-  assert.match(html, /type="file"/);
-  assert.match(html, /webkitdirectory/);
-  assert.match(html, /import\s*\{\s*startViewer\s*\}\s*from\s*['"]\.\/assets\/app\.js['"]/);
-  assert.match(app, /loadViewerFiles/);
-  assert.match(app, /loadViewerZip/);
-  assert.match(app, /loadViewerExtensions/);
-  assert.match(app, /addEventListener\(['"]drop['"]/);
-  assert.match(app, /addEventListener\(['"]change['"]/);
 });

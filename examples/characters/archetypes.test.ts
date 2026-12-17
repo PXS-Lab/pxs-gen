@@ -44,7 +44,7 @@ const FORBIDDEN_EQUIPMENT: Readonly<Record<Archetype, readonly string[]>> = {
 interface ManifestEntry {
   path: string;
   sha256: string;
-  sourceKind: string;
+  source: string;
   author: string;
   license: string;
 }
@@ -53,6 +53,8 @@ interface Manifest {
   schema: string;
   packId: string;
   license: string;
+  provenance: string;
+  attestation: string;
   files: ManifestEntry[];
 }
 
@@ -186,9 +188,11 @@ for (const id of ARCHETYPES) {
     assert.equal(manifest.schema, 'pxs-gen/license-manifest/1');
     assert.equal(manifest.packId, id);
     assert.equal(manifest.license, 'MIT');
+    assert.equal(manifest.provenance, 'original', `${id} provenance`);
+    assert.match(manifest.attestation, /authored for the pxs-gen repository/);
     assert.deepEqual(manifest.files.map((entry) => entry.path), ['character.json']);
     for (const entry of manifest.files) {
-      assert.equal(entry.sourceKind, 'original', `${id} sourceKind`);
+      assert.equal(entry.source, 'original', `${id} source`);
       assert.equal(entry.license, 'MIT', `${id} entry license`);
       assert.ok(typeof entry.author === 'string' && entry.author.length > 0, `${id} author`);
       assert.equal(entry.sha256, createHash('sha256').update(loaded.raw).digest('hex'), `${id} bundle sha256`);
@@ -220,8 +224,8 @@ for (const id of ARCHETYPES) {
     }
 
     const errors = character.diagnostics.filter((entry) => entry.severity === 'error');
-    assert.deepEqual(errors, [], `${id} structural errors`);
     const brokenActions = new Set(errors.map((entry) => entry.actionId)).size;
+    assert.deepEqual(errors, [], `${id} structural errors`);
     assert.equal(brokenActions, 0, `${id} broken actions 0/28`);
     const overflowFrames = character.diagnostics.filter((entry) => entry.code === 'EDGE_OVERFLOW').length;
     assert.equal(overflowFrames, 0, `${id} overflow frames`);

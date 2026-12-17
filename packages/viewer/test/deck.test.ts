@@ -376,6 +376,7 @@ test('viewer deck, qa and app stay browser-only with no direct pixel writes or n
     readFile(new URL('../assets/app.js', import.meta.url), 'utf8'),
   ]);
   for (const source of [deckSource, qaSource, appSource]) {
+    assert.ok(source.length > 0, 'source scanned');
     assert.doesNotMatch(source, /\bfrom\s+['"]node:|\brequire\(|\bimport\s*\(\s*['"]node:/);
     assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|\/api\//);
     assert.doesNotMatch(source, /sessionStorage|localStorage|Authorization/);

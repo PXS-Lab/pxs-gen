@@ -184,6 +184,42 @@ function validateSample(sample) {
   if (!(sample.totalMs < LIMIT_MS)) fail(`sample totalMs ${sample.totalMs} is not < ${LIMIT_MS}ms`);
 }
 
+export async function withMeasurementSession({
+  distDir,
+  createServer = createViewerServer,
+  launchBrowser: launch = launchBrowser,
+  findPage = pageTarget,
+  connect = connectCdp,
+}, run) {
+  const server = await createServer({ port: 0, distDir });
+  let browser;
+  let cdp;
+  try {
+    browser = launch();
+    const wsUrl = await browser.endpoint;
+    const target = await findPage(wsUrl);
+    cdp = await connect(target.webSocketDebuggerUrl);
+    return await run({ server, cdp });
+  } finally {
+    cdp?.close();
+    if (browser && browser.child.exitCode === null && browser.child.signalCode === null) {
+      await new Promise((resolveExit) => {
+        const timer = setTimeout(() => {
+          if (browser.child.exitCode === null && browser.child.signalCode === null) browser.child.kill('SIGKILL');
+          resolveExit();
+        }, 2000);
+        browser.child.once('exit', () => {
+          clearTimeout(timer);
+          resolveExit();
+        });
+        browser.child.kill('SIGTERM');
+      });
+    }
+    await server.close();
+    if (browser) rmSync(browser.profileDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!existsSync(args.input)) fail(`input file not found: ${args.input}`);
@@ -191,13 +227,7 @@ async function main() {
   if (!existsSync(join(distDir, 'index.html')) || !existsSync(join(distDir, 'vendor/runtime/src/index.js'))) {
     fail(`static viewer distribution missing at ${distDir}; run "npm run build" first`);
   }
-  const server = await createViewerServer({ port: 0, distDir });
-  const browser = launchBrowser();
-  let cdp;
-  try {
-    const wsUrl = await browser.endpoint;
-    const target = await pageTarget(wsUrl);
-    cdp = await connectCdp(target.webSocketDebuggerUrl);
+  await withMeasurementSession({ distDir }, async ({ server, cdp }) => {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
     await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -271,26 +301,14 @@ async function main() {
     const json = `${JSON.stringify(report, null, 2)}\n`;
     if (args.out) writeFileSync(args.out, json);
     process.stdout.write(json);
-  } finally {
-    cdp?.close();
-    if (browser.child.exitCode === null && browser.child.signalCode === null) {
-      await new Promise((resolveExit) => {
-        browser.child.once('exit', resolveExit);
-        browser.child.kill('SIGTERM');
-        setTimeout(() => {
-          if (browser.child.exitCode === null && browser.child.signalCode === null) browser.child.kill('SIGKILL');
-          resolveExit();
-        }, 2000);
-      });
-    }
-    await server.close();
-    rmSync(browser.profileDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-  }
+  });
 }
 
-try {
-  await main();
-} catch (error) {
-  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-  process.exitCode = 1;
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    await main();
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 1;
+  }
 }
