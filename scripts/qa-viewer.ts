@@ -214,6 +214,7 @@ interface ViewerPageState {
   report: ViewerDiagnosticsSnapshot | null;
   bundleId: string | null;
   status: string | null;
+  deckStatus: string | null;
   extensionIds: string | null;
   pendingExtensions: string | null;
   toast: string | null;
@@ -258,6 +259,7 @@ const PAGE_STATE_EXPRESSION = `(() => {
     report,
     bundleId: document.getElementById('bundle-id')?.textContent ?? null,
     status: document.getElementById('status')?.textContent ?? null,
+    deckStatus: document.querySelector('.deck-status')?.textContent ?? null,
     extensionIds: document.getElementById('extension-ids')?.textContent ?? null,
     pendingExtensions: document.getElementById('pending-extensions')?.textContent ?? null,
     toast: toast && !toast.hidden ? toast.textContent ?? null : null,
@@ -440,7 +442,7 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
       'initial showcase load',
     );
     check(initial.report?.schema === 'pxs-gen/viewer-diagnostics/1', 'initial diagnostics schema mismatch');
-    check(initial.status?.startsWith('idle · ') === true, `initial action must be idle, got ${initial.status}`);
+    check(initial.deckStatus?.startsWith('idle · ') === true, `initial action must be idle, got ${initial.deckStatus}`);
     check(initial.playPressed === 'true' && initial.playLabel === 'Pause', 'initial idle must be auto-playing');
     const initialStage = await readStage(cdp);
     check(initialStage.width === 256 && initialStage.height === 256, `initial stage must be 256x256, got ${initialStage.width}x${initialStage.height}`);

@@ -119,7 +119,7 @@ function bodyOnlyBundle(full: V2Bundle): V2Bundle {
 }
 
 interface DrawOperation {
-  kind: 'createImageData' | 'putImageData' | 'clearRect';
+  kind: 'createImageData' | 'putImageData' | 'clearRect' | 'drawImage';
   width?: number;
   height?: number;
   x?: number;
@@ -189,6 +189,10 @@ class PixelStoreContext {
         this.surface[destinationOffset + 3] = data[sourceOffset + 3]!;
       }
     }
+  }
+
+  drawImage(_source: unknown, x: number, y: number, width: number, height: number): void {
+    this.operations.push({ kind: 'drawImage', x, y, width, height });
   }
 
   clearRect(x: number, y: number, width: number, height: number): void {
@@ -524,9 +528,12 @@ test('buildWhiteboxCharacter forwards facing to compile while keeping equipment 
 });
 
 test('slot toggle renders once after state commit with no duplicate selectAction redraw', () => {
+  const createdCanvases: FakeElement[] = [];
   const documentStub = {
     createElement(tag: string): FakeElement {
-      return new FakeElement(tag);
+      const node = new FakeElement(tag);
+      if (tag === 'canvas') createdCanvases.push(node);
+      return node;
     },
     createTextNode(text: string): { textContent: string } {
       return { textContent: text };
@@ -541,8 +548,11 @@ test('slot toggle renders once after state commit with no duplicate selectAction
     const root = new FakeElement('div');
     const app = mountViewerApp(root, comparisonBundle());
     assert.equal(app.getDeck().enabled, true);
-    const canvas = findAll(root, (node) => node.tagName === 'CANVAS')[0]!;
+    assert.equal(createdCanvases.length, 2);
+    const canvas = createdCanvases[0]!;
+    const stageCanvas = createdCanvases[1]!;
     const context = canvas.context!;
+    const stageContext = stageCanvas.context!;
     const selects = findAll(root, (node) => node.tagName === 'SELECT');
     const compareSelect = selects.find((select) =>
       select.children.some((child) => child instanceof FakeElement && child.value === 'onion-skin'))!;
@@ -553,25 +563,30 @@ test('slot toggle renders once after state commit with no duplicate selectAction
     assert.equal(slotInputs.size, 14);
 
     context.resetOperations();
+    stageContext.resetOperations();
     const weapon = slotInputs.get('weapon')!;
     weapon.checked = false;
     weapon.dispatch('change');
     assert.equal(app.getSlotState().disabled.has('weapon'), true);
     assert.equal(weapon.checked, false);
-    assert.equal(context.operations.filter((operation) => operation.kind === 'createImageData').length, 1);
-    assert.equal(context.operations.filter((operation) => operation.kind === 'putImageData').length, 1);
-    assert.equal(context.operations.filter((operation) => operation.kind === 'clearRect').length, 0);
+    assert.equal(stageContext.operations.filter((operation) => operation.kind === 'createImageData').length, 1);
+    assert.equal(stageContext.operations.filter((operation) => operation.kind === 'putImageData').length, 1);
+    assert.equal(stageContext.operations.filter((operation) => operation.kind === 'clearRect').length, 0);
+    assert.equal(context.operations.filter((operation) => operation.kind === 'drawImage').length, 1);
+    assert.equal(context.operations.filter((operation) => operation.kind === 'putImageData').length, 0);
 
     compareSelect.value = 'onion-skin';
     compareSelect.dispatch('change');
     context.resetOperations();
+    stageContext.resetOperations();
     const vfx = slotInputs.get('vfx')!;
     vfx.checked = false;
     vfx.dispatch('change');
     assert.equal(app.getSlotState().disabled.has('vfx'), true);
-    assert.equal(context.operations.filter((operation) => operation.kind === 'clearRect').length, 1);
-    assert.equal(context.operations.filter((operation) => operation.kind === 'putImageData').length, 2);
-    assert.equal(context.operations.filter((operation) => operation.kind === 'createImageData').length, 2);
+    assert.equal(stageContext.operations.filter((operation) => operation.kind === 'clearRect').length, 1);
+    assert.equal(stageContext.operations.filter((operation) => operation.kind === 'putImageData').length, 2);
+    assert.equal(stageContext.operations.filter((operation) => operation.kind === 'createImageData').length, 2);
+    assert.equal(context.operations.filter((operation) => operation.kind === 'drawImage').length, 1);
   } finally {
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
     else Reflect.deleteProperty(globalThis, 'document');
