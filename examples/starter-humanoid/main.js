@@ -1,39 +1,39 @@
-import { BakedCharacterBank, bakeCharacter } from 'pxs-gen/pixel';
-import { Runtime } from 'pxs-gen/runtime';
+import { compileV2Character } from 'pxs-gen/pixel';
 import { CharacterController, drawFrame } from 'pxs-gen/render-canvas2d';
 
-const FIXED_DT_MS = 16;
-const SEED = 42;
-
 export function mountStarter({ canvas, scheduler, bundle }) {
-  const runtime = new Runtime({ bundle, seed: SEED, fixedDtMs: FIXED_DT_MS, defaultActionId: 'idle' });
-  const bank = new BakedCharacterBank(bakeCharacter(bundle, [{}]));
-  const firstFrame = bank.getFrame('idle', 0);
+  const character = compileV2Character(bundle);
+  const firstFrame = character.frames.idle.frames[0];
   canvas.width = firstFrame.width;
   canvas.height = firstFrame.height;
   const context = canvas.getContext('2d');
   let framesDrawn = 0;
+  let lastSample = null;
   const controller = new CharacterController({
-    runtime,
-    bank,
+    character,
     scheduler,
-    onFrame(_sample, frame) {
+    onFrame(sample, frame) {
+      lastSample = sample;
       if (frame === null) return;
+      if (canvas.width !== frame.width) canvas.width = frame.width;
+      if (canvas.height !== frame.height) canvas.height = frame.height;
+      if (!context) return;
       drawFrame(context, frame);
       framesDrawn += 1;
     },
   });
 
-  runtime.request({ kind: 'action', action: 'idle' });
-  // The controller's first frame has a zero delta; prime one fixed tick so frame and tick counts agree.
-  runtime.advance(FIXED_DT_MS);
+  controller.setAction('idle');
   controller.start();
 
   return {
     controller,
-    runtime,
+    character,
     get framesDrawn() {
       return framesDrawn;
+    },
+    get lastSample() {
+      return lastSample;
     },
   };
 }
@@ -90,15 +90,18 @@ async function runStandalone() {
     const next = pending.entries().next().value;
     if (!next) throw new Error('animation scheduler stopped before the requested frame count');
     pending.delete(next[0]);
-    next[1]((frame + 1) * FIXED_DT_MS);
+    next[1]((frame + 1) * 16);
   }
   mounted.controller.stop();
-  const snapshot = mounted.runtime.snapshot();
+  const sample = mounted.lastSample;
   process.stdout.write(`${JSON.stringify({
     framesDrawn: mounted.framesDrawn,
     putImageDataCalls,
-    tick: snapshot.tick,
-    eventHash: snapshot.eventHash,
+    contentHash: mounted.character.contentHash,
+    actionId: sample?.actionId ?? null,
+    frameIndex: sample?.frameIndex ?? null,
+    elapsedMs: sample?.elapsedMs ?? null,
+    finished: sample?.finished ?? null,
   })}\n`);
 }
 

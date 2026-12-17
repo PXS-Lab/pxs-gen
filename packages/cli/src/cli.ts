@@ -1,55 +1,68 @@
 import { canonicalStringify } from '@pxs-gen/protocol';
 
 import { initWorkspace } from './init.ts';
-import { runPreview } from './preview.ts';
-import { simulateFromFiles } from './simulate.ts';
-import type { SimulateFilesOptions } from './simulate.ts';
+import { simulatePlayback } from './simulate.ts';
+import type { SimulateOptions, SimulateSpeed } from './simulate.ts';
 import { CliError, cliError, parseArgs, runWorkspaceCommand } from './workspace-commands.ts';
 
-const SIMULATE_FLAGS = [
-  '--bundle', '--tree', '--workspace', '--ticks', '--seed', '--fixed-dt', '--sensors',
-];
-const USAGE = 'Usage: pxs-gen simulate --bundle <file> --tree <file> --ticks <n> --seed <n> [--fixed-dt <ms>] [--sensors <file>] [--strict]\n       pxs-gen simulate --workspace <dir> --ticks <n> --seed <n> [--tree <file>] [--fixed-dt <ms>] [--sensors <file>] [--strict]\n       pxs-gen bake-character --spec <rig.spec.json> --out <dir> [--facing 4dir|8dir] [--no-craft]\n         Bake a parametric structural under-drawing/multi-pose rig, not finished hero pixels.';
+const SIMULATE_FLAGS = ['--workspace', '--action', '--ticks', '--dt', '--speed', '--facing'];
+const USAGE = 'Usage: pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25|0.5|1|2] [--facing e|w] [--hide-equipment]';
 
 function usage(message: string): CliError {
   return new CliError('USAGE', `${message}\n${USAGE}`, null, 1);
 }
 
-function parseSimulateArgs(args: readonly string[]): SimulateFilesOptions {
-  const { values, booleans } = parseArgs(args, SIMULATE_FLAGS, ['--strict']);
-  const hasBundle = values.has('--bundle');
-  const hasWorkspace = values.has('--workspace');
-  if (hasBundle === hasWorkspace) throw usage('specify exactly one of --bundle or --workspace');
-  if (!hasWorkspace && !values.has('--tree')) throw usage('missing required flag --tree');
-  for (const required of ['--ticks', '--seed']) {
-    if (!values.has(required)) throw usage(`missing required flag ${required}`);
+function parseSimulateArgs(args: readonly string[]): SimulateOptions {
+  const { values, booleans } = parseArgs(args, SIMULATE_FLAGS, ['--hide-equipment']);
+  const workspace = values.get('--workspace');
+  if (workspace === undefined) throw usage('missing required flag --workspace');
+  const rawTicks = values.get('--ticks');
+  if (rawTicks === undefined) throw usage('missing required flag --ticks');
+  const ticks = Number(rawTicks);
+  if (!Number.isSafeInteger(ticks) || ticks < 1) {
+    throw new CliError('INPUT_INVALID', '--ticks must be a positive safe integer');
   }
-  const ticks = Number(values.get('--ticks'));
-  const seed = Number(values.get('--seed'));
-  if (!Number.isFinite(seed)) throw new CliError('INPUT_INVALID', '--seed must be a finite number');
+  const rawDt = values.get('--dt');
+  let dtMs: number | undefined;
+  if (rawDt !== undefined) {
+    dtMs = Number(rawDt);
+    if (!Number.isFinite(dtMs) || dtMs <= 0) throw new CliError('INPUT_INVALID', '--dt must be a positive finite number');
+  }
+  const rawSpeed = values.get('--speed');
+  let speed: SimulateSpeed | undefined;
+  if (rawSpeed !== undefined) {
+    speed = Number(rawSpeed) as SimulateSpeed;
+    if (speed !== 0.25 && speed !== 0.5 && speed !== 1 && speed !== 2) {
+      throw new CliError('INPUT_INVALID', '--speed must be 0.25, 0.5, 1 or 2');
+    }
+  }
+  const rawFacing = values.get('--facing');
+  let facing: 'e' | 'w' | undefined;
+  if (rawFacing !== undefined) {
+    if (rawFacing !== 'e' && rawFacing !== 'w') throw new CliError('INPUT_INVALID', '--facing must be e or w');
+    facing = rawFacing;
+  }
   return {
-    bundle: values.get('--bundle'),
-    tree: values.get('--tree'),
-    workspace: values.get('--workspace'),
+    workspace,
+    actionId: values.get('--action'),
     ticks,
-    seed,
-    fixedDtMs: values.has('--fixed-dt') ? Number(values.get('--fixed-dt')) : undefined,
-    sensors: values.get('--sensors'),
-    mode: booleans.has('--strict') ? 'strict' : undefined,
+    dtMs,
+    speed,
+    facing,
+    hideEquipment: booleans.has('--hide-equipment'),
   };
 }
 
 export async function main(args: readonly string[] = process.argv.slice(2), options: { distDir?: string } = {}): Promise<number> {
   try {
     const command = args[0];
-    if (command === undefined) throw usage('missing command');
-    if (command === 'bake-character' && args.slice(1).includes('--help')) {
-      process.stdout.write(`${USAGE}\n`);
-      return 0;
+    if (command === undefined) throw new CliError('USAGE', 'missing command', null, 1);
+    if (command === 'preview') {
+      const { runPreview } = await import('./preview.ts');
+      return await runPreview(args.slice(1), options.distDir);
     }
-    if (command === 'preview') return await runPreview(args.slice(1), options.distDir);
     const output = command === 'simulate'
-      ? { result: await simulateFromFiles(parseSimulateArgs(args.slice(1))), exitCode: 0 }
+      ? { result: await simulatePlayback(parseSimulateArgs(args.slice(1))), exitCode: 0 }
       : command === 'init'
         ? await initWorkspace(args.slice(1))
         : await runWorkspaceCommand(command, args.slice(1));

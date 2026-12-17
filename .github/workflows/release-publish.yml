@@ -78,7 +78,7 @@ jobs:
             echo "cliff_args=$cliff_args"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Install, build, and verify all 6 packages
+      - name: Install, build, and verify all 3 packages
         run: |
           npm ci
           npm run typecheck

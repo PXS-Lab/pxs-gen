@@ -1,71 +1,69 @@
 import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
-import { LiveCharacterBank } from 'pxs-gen/pixel';
-import type { CharacterBundle } from 'pxs-gen/protocol';
+import { compileV2Character } from 'pxs-gen/pixel';
+import type { V2Character } from 'pxs-gen/pixel';
+import type { V2Bundle } from 'pxs-gen/protocol';
 import { CharacterController, drawFrame } from 'pxs-gen/render-canvas2d';
 import type { FrameScheduler } from 'pxs-gen/render-canvas2d';
-import { Runtime } from 'pxs-gen/runtime';
 
 export interface UsePxsCharacterOptions {
-  bundle: CharacterBundle;
+  bundle: V2Bundle;
   action?: string;
   scheduler?: FrameScheduler;
   onController?: (controller: CharacterController | null) => void;
-  onRuntime?: (runtime: Runtime | null) => void;
+  onCharacter?: (character: V2Character | null) => void;
 }
 
 export function usePxsCharacter(options: UsePxsCharacterOptions): RefObject<HTMLCanvasElement | null> {
-  const { bundle, action, scheduler, onController, onRuntime } = options;
+  const { bundle, action, scheduler, onController, onCharacter } = options;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const runtimeRef = useRef<Runtime | null>(null);
+  const controllerRef = useRef<CharacterController | null>(null);
   const actionRef = useRef(action);
   const onControllerRef = useRef(onController);
-  const onRuntimeRef = useRef(onRuntime);
+  const onCharacterRef = useRef(onCharacter);
   actionRef.current = action;
   onControllerRef.current = onController;
-  onRuntimeRef.current = onRuntime;
+  onCharacterRef.current = onCharacter;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const runtime = new Runtime({ bundle, seed: 0, fixedDtMs: 16 });
-    const bank = new LiveCharacterBank(bundle, { maxEntries: 1 });
+    const character = compileV2Character(bundle);
     const context = canvas.getContext('2d');
     const controller = new CharacterController({
-      runtime,
-      bank,
+      character,
       scheduler,
       onFrame: (_sample, frame) => {
-        if (!context || !frame) return;
+        if (!frame) return;
         if (canvas.width !== frame.width) canvas.width = frame.width;
         if (canvas.height !== frame.height) canvas.height = frame.height;
-        drawFrame(context, frame);
+        if (context) drawFrame(context, frame);
       },
     });
-    runtimeRef.current = runtime;
+    controllerRef.current = controller;
     onControllerRef.current?.(controller);
-    onRuntimeRef.current?.(runtime);
+    onCharacterRef.current?.(character);
     try {
-      if (actionRef.current) runtime.request({ kind: 'action', action: actionRef.current });
+      if (actionRef.current) controller.setAction(actionRef.current);
       controller.start();
     } catch (error) {
       controller.stop();
-      runtimeRef.current = null;
+      controllerRef.current = null;
       onControllerRef.current?.(null);
-      onRuntimeRef.current?.(null);
+      onCharacterRef.current?.(null);
       throw error;
     }
     return () => {
       controller.stop();
-      runtimeRef.current = null;
+      controllerRef.current = null;
       onControllerRef.current?.(null);
-      onRuntimeRef.current?.(null);
+      onCharacterRef.current?.(null);
     };
   }, [bundle, scheduler]);
 
   useEffect(() => {
     if (!action) return;
-    runtimeRef.current?.request({ kind: 'action', action });
+    controllerRef.current?.setAction(action);
   }, [action]);
 
   return canvasRef;

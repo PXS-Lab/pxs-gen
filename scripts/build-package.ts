@@ -3,7 +3,7 @@
  * rewrites workspace specifiers and .ts relative extensions for external ESM consumption.
  */
 
-import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -78,3 +78,9 @@ for (const name of SUBPATHS) {
     readFileSync(expected, 'utf8');
   }
 }
+
+cpSync(
+  join(REPO_ROOT, 'packages', 'protocol', 'src', 'v2-assets'),
+  join(DIST_DIR, 'protocol', 'src', 'v2-assets'),
+  { recursive: true },
+);

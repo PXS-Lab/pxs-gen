@@ -1,6 +1,6 @@
 /**
- * Publishes all six pxs-gen npm packages in lockstep order (pxs-gen first, then
- * @pxs-gen/{cli,mcp,voxel,render-pixi,matter}), supporting OIDC Trusted Publishing
+ * Publishes all three pxs-gen npm packages in lockstep order (pxs-gen first, then
+ * @pxs-gen/{cli,mcp}), supporting OIDC Trusted Publishing
  * in GitHub Actions (--provenance) and initial local bootstrap (--bootstrap).
  */
 

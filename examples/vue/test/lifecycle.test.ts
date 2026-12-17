@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { SCHEMA_VERSION } from 'pxs-gen/protocol';
-import type { CharacterBundle } from 'pxs-gen/protocol';
+import type { V2Bundle } from 'pxs-gen/protocol';
+import { compileV2Character } from 'pxs-gen/pixel';
+import type { V2Character } from 'pxs-gen/pixel';
 import type { CharacterController, FrameScheduler } from 'pxs-gen/render-canvas2d';
-import type { Runtime } from 'pxs-gen/runtime';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>');
 const win = dom.window;
@@ -32,47 +32,25 @@ const { createApp, defineComponent, h, nextTick, reactive, ref } = await import(
 const { usePxsCharacter } = await import('../src/usePxsCharacter.ts');
 
 const BUNDLE = {
-  schemaVersion: SCHEMA_VERSION,
+  schemaVersion: 'pxs-gen/2.0',
   id: 'example.hero',
-  rig: {
-    id: 'humanoid.standard',
-    referenceHeight: 1,
-    facing: { mode: '2dir', canonicalDirection: 'e' },
-    sockets: { root: { pivot: [0, 0, 0] } },
-    slots: { body: { socket: 'root', group: 'body' } },
-    extensions: {
-      'pxs.rig2d': {
-        defaultProjection: { cellWidth: 16, cellHeight: 16, groundY: 12, pixelsPerUnit: 8 },
-        batches: [{ id: 'body', slots: ['body'] }],
-      },
-    },
-  },
+  base: 'humanoid-64',
+  actionLib: '1.0.0',
   palette: {
-    id: 'hero',
-    name: 'Hero',
-    slots: { armor: { baseColor: [80, 120, 200, 255] } },
-    extensions: { 'pxs.shading2d': { ink: [20, 20, 20, 255] } },
+    ramps: { armor: ['#5078c8', '#2f4e8a'] },
+    slotRamps: { helmet: 'armor' },
+    outline: 'classic_ink',
+    ink: '#141414',
   },
   parts: {
-    body: {
-      id: 'body',
-      name: 'Body',
-      slot: 'body',
-      representations: {
-        'pxs-2d': { anchor: [0, 0], symbols: { A: { kind: 'color', slot: 'armor' } }, grid: ['A'] },
-      },
+    helmet: {
+      id: 'example-helmet',
+      slot: 'helmet',
+      raster: { default: { grid: ['11'], anchor: [0, 0] } },
     },
   },
-  actions: {
-    idle: { id: 'idle', priority: 0, loop: true, clipId: 'idle' },
-    greet: { id: 'greet', priority: 1, loop: false, clipId: 'greet' },
-  },
-  clips: {
-    idle: { id: 'idle', loop: true, frames: [{ durationMs: 100, sockets: {} }] },
-    greet: { id: 'greet', loop: false, frames: [{ durationMs: 100, sockets: {} }] },
-  },
-  equipment: { body: 'body' },
-} satisfies CharacterBundle;
+  equipment: { helmet: 'example-helmet' },
+} satisfies V2Bundle;
 
 class RecordingScheduler implements FrameScheduler {
   private nextHandle = 1;
@@ -92,9 +70,28 @@ class RecordingScheduler implements FrameScheduler {
     this.cancelled.push(handle);
     this.pending.delete(handle);
   }
+
+  runNext(timestamp: number): void {
+    const first = this.pending.entries().next();
+    assert.ok(!first.done, 'a frame is scheduled');
+    const [handle, callback] = first.value;
+    this.pending.delete(handle);
+    callback(timestamp);
+  }
 }
 
+interface DrawCall {
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  data: Uint8ClampedArray;
+}
+
+let drawLog: DrawCall[] = [];
+
 function installGetContext(mode: 'ctx' | 'null'): void {
+  drawLog = [];
   const prototype = win.HTMLCanvasElement.prototype as unknown as {
     getContext: (contextId: string) => unknown;
   };
@@ -103,9 +100,18 @@ function installGetContext(mode: 'ctx' | 'null'): void {
     if (mode === 'null') return null;
     return {
       createImageData(width: number, height: number) {
-        return { data: new Uint8ClampedArray(width * height * 4) };
+        return { width, height, data: new Uint8ClampedArray(width * height * 4) };
       },
-      putImageData() {},
+      putImageData(image: unknown, x: number, y: number) {
+        const current = image as { width: number; height: number; data: Uint8ClampedArray };
+        drawLog.push({
+          width: current.width,
+          height: current.height,
+          x,
+          y,
+          data: new Uint8ClampedArray(current.data),
+        });
+      },
       clearRect() {},
     };
   };
@@ -173,17 +179,17 @@ function createContainer(): HTMLElement {
 }
 
 interface MountState {
-  bundle: CharacterBundle;
+  bundle: V2Bundle;
   scheduler: FrameScheduler;
 }
 
 function mountHarness(container: HTMLElement, initial: Partial<MountState> = {}) {
-  const bundle = ref<CharacterBundle>(initial.bundle ?? BUNDLE);
+  const bundle = ref<V2Bundle>(initial.bundle ?? BUNDLE);
   const scheduler = ref<FrameScheduler>(initial.scheduler ?? new RecordingScheduler());
   const action = ref<string | undefined>(undefined);
   const live = new Set<CharacterController>();
   let current: CharacterController | null = null;
-  let runtime: Runtime | null = null;
+  let character: V2Character | null = null;
   const onController = (controller: CharacterController | null) => {
     if (controller) {
       current = controller;
@@ -195,8 +201,8 @@ function mountHarness(container: HTMLElement, initial: Partial<MountState> = {})
       current = null;
     }
   };
-  const onRuntime = (value: Runtime | null) => {
-    runtime = value;
+  const onCharacter = (value: V2Character | null) => {
+    character = value;
   };
   const nodeListeners = trackListeners(container);
   const canvasListeners = trackCanvasListeners();
@@ -207,7 +213,7 @@ function mountHarness(container: HTMLElement, initial: Partial<MountState> = {})
         action,
         scheduler,
         onController,
-        onRuntime,
+        onCharacter,
       });
       return () => h('canvas', { ref: canvasRef });
     },
@@ -220,14 +226,14 @@ function mountHarness(container: HTMLElement, initial: Partial<MountState> = {})
     live,
     nodeListeners,
     canvasListeners,
-    get runtime() {
-      return runtime;
+    get character() {
+      return character;
     },
     async update(nextAction: string) {
       action.value = nextAction;
       await nextTick();
     },
-    async updateBundle(nextBundle: CharacterBundle) {
+    async updateBundle(nextBundle: V2Bundle) {
       bundle.value = nextBundle;
       await nextTick();
     },
@@ -256,14 +262,14 @@ test('F13 Vue mount, double mount, action update and unmount keep one controller
   assert.equal(first.nodeListeners.length, 0, 'hook registers no container listeners');
   assert.equal(first.canvasListeners.active.length, 0, 'hook registers no canvas listeners');
 
-  await first.update('greet');
+  await first.update('walk');
 
   assert.equal(first.live.size, 1);
   assert.equal([...first.live][0], controller, 'same controller survives an action update');
   assert.equal(controller.pendingFrames, 1);
   assert.equal(scheduler.pending.size, 1);
   assert.equal(scheduler.requests, 1);
-  assert.equal(first.runtime?.snapshot().pendingIntents, 1);
+  assert.equal(first.character?.baseId, 'humanoid-64');
 
   first.unmount();
 
@@ -271,7 +277,7 @@ test('F13 Vue mount, double mount, action update and unmount keep one controller
   assert.equal(controller.running, false);
   assert.equal(controller.pendingFrames, 0);
   assert.equal(scheduler.pending.size, 0);
-  assert.equal(first.runtime, null);
+  assert.equal(first.character, null);
   assert.equal(first.nodeListeners.length, 0);
   assert.equal(first.canvasListeners.active.length, 0);
 
@@ -317,15 +323,16 @@ test('F2 Vue bundle or scheduler change recreates runtime with the current actio
   const firstScheduler = new RecordingScheduler();
   const view = mountHarness(container, { scheduler: firstScheduler, bundle: BUNDLE });
 
-  await view.update('greet');
+  await view.update('walk');
 
   assert.equal(view.live.size, 1);
   const firstController = [...view.live][0];
-  const firstRuntime = view.runtime;
-  assert.equal(firstRuntime?.snapshot().pendingIntents, 1);
+  const firstCharacter = view.character;
+  assert.equal(firstCharacter?.baseId, 'humanoid-64');
   assert.equal(firstScheduler.pending.size, 1);
 
-  await view.updateBundle({ ...BUNDLE, id: 'example.hero.alt' } as CharacterBundle);
+  const altBundle = { ...BUNDLE, id: 'example.hero.alt' } satisfies V2Bundle;
+  await view.updateBundle(altBundle);
 
   assert.equal(view.live.size, 1);
   const secondController = [...view.live][0];
@@ -335,9 +342,11 @@ test('F2 Vue bundle or scheduler change recreates runtime with the current actio
   assert.equal(secondController.running, true);
   assert.equal(secondController.pendingFrames, 1);
   assert.equal(firstScheduler.pending.size, 1, 'old scheduler has exactly the new controller handle');
-  const secondRuntime = view.runtime;
-  assert.notEqual(secondRuntime, firstRuntime);
-  assert.equal(secondRuntime?.snapshot().pendingIntents, 1, 'new runtime receives the unchanged action');
+  const secondCharacter = view.character;
+  assert.notEqual(secondCharacter, firstCharacter);
+  assert.equal(secondCharacter?.contentHash, compileV2Character(altBundle).contentHash);
+  firstScheduler.runNext(0);
+  assert.deepEqual(drawLog.at(-1)?.data, compileV2Character(altBundle).frames.walk.frames[0]!.rgba);
 
   const secondScheduler = new RecordingScheduler();
   await view.updateScheduler(secondScheduler);
@@ -352,16 +361,17 @@ test('F2 Vue bundle or scheduler change recreates runtime with the current actio
   assert.equal(thirdController.pendingFrames, 1);
   assert.equal(secondScheduler.pending.size, 1);
   assert.equal(secondScheduler.requests, 1, 'no duplicate rAF request');
-  const thirdRuntime = view.runtime;
-  assert.notEqual(thirdRuntime, secondRuntime);
-  assert.equal(thirdRuntime?.snapshot().pendingIntents, 1, 'new runtime receives the unchanged action');
+  const thirdCharacter = view.character;
+  assert.notEqual(thirdCharacter, secondCharacter);
+  secondScheduler.runNext(0);
+  assert.deepEqual(drawLog.at(-1)?.data, compileV2Character(altBundle).frames.walk.frames[0]!.rgba);
 
   view.unmount();
 
   assert.equal(view.live.size, 0);
   assert.equal(thirdController.running, false);
   assert.equal(secondScheduler.pending.size, 0);
-  assert.equal(view.runtime, null);
+  assert.equal(view.character, null);
 });
 
 test('Vue hook applies latest callbacks without recreating the controller', async () => {
@@ -373,15 +383,15 @@ test('Vue hook applies latest callbacks without recreating the controller', asyn
   const onController = ref<(controller: CharacterController | null) => void>((controller) => {
     firstEvents.push(controller ? 'set' : 'clear');
   });
-  const onRuntime = ref<(runtime: Runtime | null) => void>((runtime) => {
-    firstEvents.push(runtime ? 'set' : 'clear');
+  const onCharacter = ref<(character: V2Character | null) => void>((character) => {
+    firstEvents.push(character ? 'set' : 'clear');
   });
   const secondCallbacks = {
     onController: (controller: CharacterController | null) => {
       secondEvents.push(controller ? 'set' : 'clear');
     },
-    onRuntime: (runtime: Runtime | null) => {
-      secondEvents.push(runtime ? 'set' : 'clear');
+    onCharacter: (character: V2Character | null) => {
+      secondEvents.push(character ? 'set' : 'clear');
     },
   };
   const Harness = defineComponent({
@@ -391,7 +401,7 @@ test('Vue hook applies latest callbacks without recreating the controller', asyn
         action: 'idle',
         scheduler,
         onController,
-        onRuntime,
+        onCharacter,
       });
       return () => h('canvas', { ref: canvasRef });
     },
@@ -405,7 +415,7 @@ test('Vue hook applies latest callbacks without recreating the controller', asyn
   assert.ok(firstEventsAfterMount >= 2, 'first callbacks observed initial creation');
 
   onController.value = secondCallbacks.onController;
-  onRuntime.value = secondCallbacks.onRuntime;
+  onCharacter.value = secondCallbacks.onCharacter;
   await nextTick();
 
   assert.equal(scheduler.pending.size, 1);
@@ -424,15 +434,15 @@ test('Vue hook mounts with a reactive bundle proxy', () => {
   const container = createContainer();
   const scheduler = new RecordingScheduler();
   const reactiveBundle = reactive(BUNDLE);
-  const mounted: { runtime: Runtime | null } = { runtime: null };
+  const mounted: { character: V2Character | null } = { character: null };
   const Harness = defineComponent({
     setup() {
       const { canvasRef } = usePxsCharacter({
         bundle: reactiveBundle,
         action: 'idle',
         scheduler,
-        onRuntime: (value) => {
-          mounted.runtime = value;
+        onCharacter: (value) => {
+          mounted.character = value;
         },
       });
       return () => h('canvas', { ref: canvasRef });
@@ -441,12 +451,43 @@ test('Vue hook mounts with a reactive bundle proxy', () => {
   const app = createApp(Harness);
   app.mount(container);
 
-  assert.ok(mounted.runtime, 'controller runtime mounted with reactive bundle');
+  assert.ok(mounted.character, 'controller character mounted with reactive bundle');
+  assert.equal(mounted.character.baseId, 'humanoid-64');
   assert.equal(scheduler.pending.size, 1);
-  assert.equal(mounted.runtime.snapshot().pendingIntents, 1);
 
   app.unmount();
   assert.equal(scheduler.pending.size, 0);
+});
+
+test('Vue hook draws only 64x64 frames through the public Canvas2D renderer', async () => {
+  installGetContext('ctx');
+  const container = createContainer();
+  const scheduler = new RecordingScheduler();
+  const view = mountHarness(container, { scheduler });
+  const canvas = container.querySelector('canvas');
+  assert.ok(canvas);
+  const compiled = compileV2Character(BUNDLE);
+
+  await view.update('walk');
+  scheduler.runNext(0);
+
+  assert.equal(canvas.width, 64);
+  assert.equal(canvas.height, 64);
+  assert.equal(drawLog.length, 1);
+  assert.equal(drawLog[0]!.width, 64);
+  assert.equal(drawLog[0]!.height, 64);
+  assert.equal(drawLog[0]!.x, 0);
+  assert.equal(drawLog[0]!.y, 0);
+  assert.deepEqual(drawLog[0]!.data, compiled.frames.walk.frames[0]!.rgba);
+
+  scheduler.runNext(120);
+
+  assert.equal(drawLog.length, 2);
+  assert.equal(drawLog[1]!.width, 64);
+  assert.equal(drawLog[1]!.height, 64);
+  assert.deepEqual(drawLog[1]!.data, compiled.frames.walk.frames[1]!.rgba);
+
+  view.unmount();
 });
 
 test('Vue invalid action rejects setup and leaves no running controller or pending frame', async () => {
@@ -455,7 +496,7 @@ test('Vue invalid action rejects setup and leaves no running controller or pendi
   const scheduler = new RecordingScheduler();
   const controllers: CharacterController[] = [];
   let liveCount = 0;
-  let runtime: Runtime | null = null;
+  let character: V2Character | null = null;
   const errors: unknown[] = [];
   const consoleError = console.error;
   const consoleWarn = console.warn;
@@ -480,8 +521,8 @@ test('Vue invalid action rejects setup and leaves no running controller or pendi
             }
             liveCount = 0;
           },
-          onRuntime: (value) => {
-            runtime = value;
+          onCharacter: (value) => {
+            character = value;
           },
         });
         return () => h('canvas', { ref: canvasRef });
@@ -508,7 +549,7 @@ test('Vue invalid action rejects setup and leaves no running controller or pendi
 
   assert.ok(controllers.length >= 1, 'setup reached controller creation');
   assert.equal(liveCount, 0);
-  assert.equal(runtime, null);
+  assert.equal(character, null);
   for (const controller of controllers) {
     assert.equal(controller.running, false);
     assert.equal(controller.pendingFrames, 0);
@@ -516,3 +557,4 @@ test('Vue invalid action rejects setup and leaves no running controller or pendi
   assert.equal(scheduler.pending.size, 0);
   assert.equal(scheduler.requests, 0, 'action validation happens before start schedules a frame');
 });
+

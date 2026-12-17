@@ -2,7 +2,7 @@
   "name": "pxs-gen",
   "version": "0.1.0-alpha.1",
   "type": "module",
-  "description": "A Pixel/Voxel generation protocol with toolkits",
+  "description": "A 64x64 v2 pixel character protocol, compiler, runtime, and Canvas 2D renderer with CLI and MCP toolkits",
   "license": "MIT",
   "homepage": "https://github.com/PXS-Lab/pxs-gen#readme",
   "bugs": {
@@ -14,11 +14,9 @@
   },
   "keywords": [
     "pixel-art",
-    "voxel",
     "character",
     "sprite",
     "animation",
-    "behavior-tree",
     "canvas2d",
     "mcp",
     "pxs-gen"
@@ -54,7 +52,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test test/*.test.ts packages/*/test/*.test.ts",
+    "test": "node --test \"test/**/*.test.ts\" \"packages/*/test/**/*.test.ts\" \"scripts/*.test.ts\"",
     "build": "node scripts/build-package.ts",
     "build:packages": "node scripts/build-release-packages.ts",
     "verify:package": "node scripts/verify-external-consumer.ts",
@@ -62,8 +60,7 @@
     "release:publish": "node scripts/publish-release.ts",
     "release:bootstrap": "node scripts/publish-release.ts --bootstrap",
     "test:examples": "npm run build && npm --prefix examples/react test && npm --prefix examples/vue test && npm --prefix examples/react run typecheck && npm --prefix examples/vue run typecheck",
-    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json",
-    "freeze-report": "npm run freeze-report --workspace @pxs-gen/voxel-fixture"
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

@@ -7,10 +7,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@pxs-gen/craft": "0.0.0",
     "@pxs-gen/pixel": "0.0.0",
-    "@pxs-gen/protocol": "0.0.0",
-    "@pxs-gen/runtime": "0.0.0"
+    "@pxs-gen/protocol": "0.0.0"
   },
   "scripts": {
     "test": "node --test test/*.test.ts",

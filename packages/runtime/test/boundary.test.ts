@@ -2,21 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const ENTRY = pathToFileURL(join(ROOT, 'packages/runtime/src/index.ts')).href;
 
 interface ModuleProbe {
   modules: string[];
   forbidden: string[];
   randomPatched: boolean;
   datePatched: boolean;
+  runtime: string;
+  added: string[];
 }
 
 test('runtime resolves only @pxs-gen/protocol and stays free of DOM/host globals and nondeterministic time', () => {
   // Probe the real module graph in a fresh process: record every resolved module URL,
-  // deny access to forbidden globals, and verify the public entry still simulates deterministically.
-  // Dynamic import is required: this probe must measure the module graph and globals in a fresh process.
+  // deny access to forbidden globals, and verify the public entry samples deterministically.
   const script = `
     import { registerHooks } from 'node:module';
     const modules = [];
@@ -59,13 +61,16 @@ test('runtime resolves only @pxs-gen/protocol and stays free of DOM/host globals
       randomCalls += 1;
       return originalRandom();
     };
-    const mod = await import('@pxs-gen/runtime');
-    const rt = new mod.Runtime({ bundle: JSON.parse(process.argv[1]), seed: 1, fixedDtMs: 10 });
-    rt.request({ kind: 'action', action: 'base' });
-    rt.step(10);
+    const mod = await import(${JSON.stringify(ENTRY)});
+    const playback = mod.createV2Playback({
+      frames: { idle: { frames: [{ actionId: 'idle', frameIndex: 0, durationMs: 100 }], loop: true } },
+    });
+    playback.play('idle');
+    const sample = playback.step(10);
     const added = Object.keys(globalThis).filter((key) => !before.has(key) && key !== 'Date');
     console.log(JSON.stringify({
-      runtime: typeof mod.Runtime,
+      runtime: typeof mod.createV2Playback,
+      sampleElapsedMs: sample.elapsedMs,
       modules,
       forbidden: [...touched],
       randomPatched: randomCalls > 0,
@@ -73,30 +78,15 @@ test('runtime resolves only @pxs-gen/protocol and stays free of DOM/host globals
       added,
     }));
   `;
-  const bundle = {
-    schemaVersion: 'pxs-gen/1.0',
-    id: 'boundary.probe',
-    rig: {
-      id: 'humanoid.standard',
-      referenceHeight: 1,
-      facing: { mode: '4dir', canonicalDirection: 'e' },
-      sockets: { root: { pivot: [0, 0, 0] } },
-      slots: { body: { socket: 'root', group: 'body', required: true } },
-    },
-    palette: { id: 'probe', name: 'Probe', slots: { armor: { baseColor: [80, 120, 200, 255] } } },
-    parts: { torso: { id: 'torso', name: 'Torso', slot: 'body', representations: {} } },
-    actions: { base: { id: 'base', priority: 5, loop: true, clipId: 'idle' } },
-    clips: { idle: { id: 'idle', loop: true, frames: [{ durationMs: 100, sockets: {} }] } },
-    equipment: { body: 'torso' },
-  };
-  const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script, JSON.stringify(bundle)], {
+  const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
     cwd: ROOT,
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
   const line = result.stdout.trim().split('\n').pop() ?? '{}';
-  const parsed = JSON.parse(line) as ModuleProbe & { runtime: string; added: string[] };
+  const parsed = JSON.parse(line) as ModuleProbe & { sampleElapsedMs: number };
   assert.equal(parsed.runtime, 'function');
+  assert.equal(parsed.sampleElapsedMs, 10);
   assert.deepEqual(parsed.forbidden, []);
   assert.equal(parsed.randomPatched, false);
   assert.equal(parsed.datePatched, false);
@@ -111,7 +101,6 @@ test('runtime resolves only @pxs-gen/protocol and stays free of DOM/host globals
     assert.ok(allowed, `runtime resolves forbidden module ${url}`);
   }
   assert.ok(runtimeModules.some((url) => url.includes('/packages/runtime/src/')));
-  // No browser/package dependency may be part of the resolved graph.
   for (const fragment of ['/packages/pixel/', '/packages/voxel-fixture/', '/packages/render-canvas2d/']) {
     assert.ok(!parsed.modules.some((url) => url.includes(fragment)), `runtime resolves forbidden package fragment ${fragment}`);
   }

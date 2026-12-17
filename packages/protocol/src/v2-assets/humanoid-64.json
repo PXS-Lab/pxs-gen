@@ -1,0 +1,207 @@
+{
+  "id": "humanoid-64",
+  "version": 1,
+  "canvas": 64,
+  "groundY": 50,
+  "bodyParts": {
+    "head": {
+      "id": "head",
+      "slot": "head",
+      "raster": {
+        "default": {
+          "grid": [
+            "....2222....",
+            "...211112...",
+            "..21111112..",
+            "..21111112..",
+            "..11111111..",
+            "...111111...",
+            "....1111....",
+            "....1111....",
+            "...111111...",
+            "....1111...."
+          ],
+          "anchor": [6, 9]
+        }
+      }
+    },
+    "torso": {
+      "id": "torso",
+      "slot": "torso",
+      "raster": {
+        "default": {
+          "grid": [
+            ".11......11.",
+            "111111111111",
+            "111111111111",
+            ".1111111111.",
+            "..11111111..",
+            "..11111111..",
+            "...111111...",
+            "...111111...",
+            "....1111...."
+          ],
+          "anchor": [6, 7]
+        }
+      }
+    },
+    "bust": {
+      "id": "bust",
+      "slot": "bust",
+      "raster": {
+        "default": {
+          "grid": [
+            ".11....11.",
+            "1111111111",
+            "1111111111",
+            ".11111111.",
+            "..111111..",
+            "...1111...",
+            "...1111..."
+          ],
+          "anchor": [5, 6]
+        }
+      }
+    },
+    "arms": {
+      "id": "arms",
+      "slot": "arms",
+      "raster": {
+        "default": {
+          "grid": [
+            "11111111111",
+            "11111111111",
+            "11111111111",
+            "11111111111",
+            "11111111111",
+            ".111111111.",
+            ".111111111.",
+            "..1111111.."
+          ],
+          "anchor": [5, 8]
+        }
+      }
+    },
+    "legs": {
+      "id": "legs",
+      "slot": "legs",
+      "raster": {
+        "default": {
+          "grid": [
+            ".111..111.",
+            "11111.1111",
+            "11111.1111",
+            "11111.1111",
+            "11111.1111",
+            "1111111111",
+            "1111111111",
+            "1111111111",
+            "..11..11.."
+          ],
+          "anchor": [6, 4]
+        }
+      }
+    }
+  },
+  "poses": [
+    "default",
+    "idle_a",
+    "idle_b",
+    "walk_a",
+    "pass_a",
+    "walk_b",
+    "pass_b",
+    "windup",
+    "strike",
+    "follow",
+    "thrust",
+    "guard_low",
+    "upward",
+    "back_swing"
+  ],
+  "layers": [
+    "cape",
+    "legs",
+    "torso",
+    "bust",
+    "head",
+    "arms",
+    "offhand",
+    "weapon",
+    "vfx"
+  ],
+  "slotAnchors": {
+    "cape": [0, -12],
+    "legs": [0, -5],
+    "torso": [0, -10],
+    "bust": [0, -10],
+    "arms": [0, -10],
+    "head": [0, -15],
+    "hair": [0, -15],
+    "helmet": [0, -15],
+    "chest": [0, -10],
+    "arms_gear": [0, -10],
+    "legs_gear": [0, -5],
+    "offhand": [-6, -9],
+    "weapon": [6, -9],
+    "vfx": [6, -11]
+  },
+  "protectedJoints": {
+    "shoulder_l": [29, 32],
+    "shoulder_r": [35, 32],
+    "hip_l": [30, 42],
+    "hip_r": [34, 42]
+  },
+  "protectedJointRules": {
+    "shoulder_l": {
+      "forbidden": ["cape", "weapon", "offhand", "vfx"],
+      "conditional": ["torso", "arms"]
+    },
+    "shoulder_r": {
+      "forbidden": ["cape", "weapon", "offhand", "vfx"],
+      "conditional": ["torso", "arms"]
+    },
+    "hip_l": {
+      "forbidden": ["cape", "weapon", "offhand", "vfx"],
+      "conditional": ["torso", "legs"]
+    },
+    "hip_r": {
+      "forbidden": ["cape", "weapon", "offhand", "vfx"],
+      "conditional": ["torso", "legs"]
+    }
+  },
+  "joints": {
+    "neck": [32, 27],
+    "shoulder_l": [29, 32],
+    "shoulder_r": [35, 32],
+    "elbow_l": [27, 36],
+    "elbow_r": [37, 36],
+    "hip_l": [30, 42],
+    "hip_r": [34, 42],
+    "knee_l": [29, 46],
+    "knee_r": [35, 46]
+  },
+  "jointAdjacency": [
+    ["neck", "shoulder_l"],
+    ["neck", "shoulder_r"],
+    ["shoulder_l", "elbow_l"],
+    ["shoulder_r", "elbow_r"],
+    ["hip_l", "knee_l"],
+    ["hip_r", "knee_r"],
+    ["neck", "hip_l"],
+    ["neck", "hip_r"]
+  ],
+  "defaultRamps": {
+    "body_primary": ["#6b7280", "#374151"],
+    "body_shadow": ["#4b5563", "#1f2937"],
+    "body_skin": ["#d1a07a", "#9c6b4d"],
+    "body_skin_shadow": ["#b98362", "#7d503b"]
+  },
+  "defaultSlotRamps": {
+    "head": "body_skin",
+    "torso": "body_primary",
+    "bust": "body_primary",
+    "arms": "body_skin",
+    "legs": "body_primary"
+  }
+}

@@ -3,25 +3,16 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { CraftTier } from '@pxs-gen/craft';
-
 import { WorkspaceError } from './transaction.ts';
-
-export type TemplateTier = 16 | CraftTier;
 
 export interface TemplateInfo {
   readonly id: string;
-  readonly tier: TemplateTier;
   readonly title: string;
   readonly path: string;
 }
 
 const TEMPLATES: readonly TemplateInfo[] = [
-  { id: 'starter-humanoid', tier: 16, title: 'Starter humanoid', path: '../../../fixtures/starter-humanoid/' },
-  { id: 'pro-vanguard-48', tier: 48, title: 'Vanguard (sword and board)', path: '../../../fixtures/templates/pro-vanguard-48/' },
-  { id: 'pro-vanguard-72', tier: 72, title: 'Vanguard (sword and board)', path: '../../../fixtures/templates/pro-vanguard-72/' },
-  { id: 'pro-vanguard-128', tier: 128, title: 'Vanguard (sword and board)', path: '../../../fixtures/templates/pro-vanguard-128/' },
-  { id: 'pro-vanguard-256', tier: 256, title: 'Vanguard (sword and board)', path: '../../../fixtures/templates/pro-vanguard-256/' },
+  { id: 'starter-humanoid', title: 'Starter humanoid', path: '../../../fixtures/starter-humanoid/' },
 ];
 
 export const TEMPLATE_IDS: readonly string[] = TEMPLATES.map(({ id }) => id);

@@ -2,42 +2,52 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import type { SpawnSyncReturns } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { canonicalStringify } from '@pxs-gen/protocol';
-import type { SimulationResult, TraceRecord } from '@pxs-gen/runtime';
+import { compileV2Character } from '@pxs-gen/pixel';
+import { createV2Playback } from '@pxs-gen/runtime';
+import type { V2PlaybackSample } from '@pxs-gen/runtime';
+import { CharacterWorkspace } from '@pxs-gen/workspace';
 
-import { SIMULATOR_BUNDLE, SIMULATOR_TREE } from '../../../fixtures/behavior-tree.ts';
+import { fixtureBundle, workspaceFiles } from '../../workspace/test/fixtures.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
 
-function makeFiles(t: TestContext): { bundle: string; tree: string } {
-  const dir = mkdtempSync(join(tmpdir(), 'pxs-gen-simulate-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const bundle = join(dir, 'bundle.json');
-  const tree = join(dir, 'tree.json');
-  writeFileSync(bundle, JSON.stringify(SIMULATOR_BUNDLE));
-  writeFileSync(tree, JSON.stringify(SIMULATOR_TREE));
-  return { bundle, tree };
+interface SimulateTransition {
+  tick: number;
+  actionId: string;
+  fromFrameIndex: number;
+  toFrameIndex: number;
+  finished: boolean;
 }
 
-function runCli(args: string[]) {
+interface SimulateOutput {
+  characterId: string;
+  contentHash: string;
+  actionId: string;
+  ticks: number;
+  dtMs: number;
+  speed: number;
+  facing: 'e' | 'w';
+  samples: V2PlaybackSample[];
+  transitions: SimulateTransition[];
+}
+
+async function makeWorkspace(t: TestContext): Promise<string> {
+  const root = mkdtempSync(join(tmpdir(), 'pxs-gen-cli-simulate-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  await CharacterWorkspace.create(root, workspaceFiles(fixtureBundle()));
+  return root;
+}
+
+function runCli(args: string[]): SpawnSyncReturns<string> {
   return spawnSync(process.execPath, [CLI_BIN, ...args], { cwd: REPO_ROOT, encoding: 'utf8' });
-}
-
-function assertOrdered(trace: TraceRecord[]): void {
-  let previousSeq = 0;
-  let previousTick = 0;
-  for (const record of trace) {
-    assert.ok(record.tick >= previousTick, `tick regressed at seq ${record.seq}`);
-    assert.equal(record.seq, previousSeq + 1, `seq is not contiguous at tick ${record.tick}`);
-    previousSeq = record.seq;
-    previousTick = record.tick;
-  }
 }
 
 function parseError(stderr: string): { code: string; message: string; details: unknown } {
@@ -48,91 +58,136 @@ function parseError(stderr: string): { code: string; message: string; details: u
   return error;
 }
 
-test('F5 simulate emits canonical ordered JSON and repeats byte-identically', (t) => {
-  const files = makeFiles(t);
-  const args = ['simulate', '--bundle', files.bundle, '--tree', files.tree, '--ticks', '30', '--seed', '42'];
+function expectedSimulation(
+  actionId: string,
+  ticks: number,
+  dtMs: number,
+  speed: 0.25 | 0.5 | 1 | 2,
+  facing: 'e' | 'w',
+  hideEquipment: boolean,
+): { contentHash: string; samples: V2PlaybackSample[]; transitions: SimulateTransition[] } {
+  const character = compileV2Character(fixtureBundle(), { facing, hideEquipment });
+  const runtime = createV2Playback(character);
+  runtime.setSpeed(speed);
+  runtime.play(actionId);
+  const samples: V2PlaybackSample[] = [];
+  const transitions: SimulateTransition[] = [];
+  let previous: V2PlaybackSample | null = null;
+  for (let tick = 0; tick < ticks; tick += 1) {
+    const sample = runtime.step(dtMs);
+    samples.push(sample);
+    if (previous !== null && (previous.frameIndex !== sample.frameIndex || previous.finished !== sample.finished)) {
+      transitions.push({
+        tick,
+        actionId: sample.actionId,
+        fromFrameIndex: previous.frameIndex,
+        toFrameIndex: sample.frameIndex,
+        finished: sample.finished,
+      });
+    }
+    previous = sample;
+  }
+  return { contentHash: character.contentHash, samples, transitions };
+}
+
+test('simulate loads a v2 character and returns deterministic createV2Playback samples and transitions', async (t) => {
+  const root = await makeWorkspace(t);
+  const args = ['simulate', '--workspace', root, '--ticks', '12', '--dt', '100'];
   const first = runCli(args);
-  assert.equal(first.status, 0, first.stderr);
+  assert.equal(first.status, 0, first.stderr || first.stdout);
   assert.equal(first.stderr, '');
-  const result = JSON.parse(first.stdout) as SimulationResult;
+  const result = JSON.parse(first.stdout) as SimulateOutput;
   assert.equal(first.stdout, `${canonicalStringify(result)}\n`);
-  assert.equal(result.tickCount, 30);
-  assert.equal(result.finalSnapshot.tick, 30);
-  assert.equal(result.stats.duplicateTriggers, 0);
-  assertOrdered(result.trace);
+  assert.deepEqual(Object.keys(result).sort(), [
+    'actionId', 'characterId', 'contentHash', 'dtMs', 'facing', 'samples', 'speed', 'ticks', 'transitions',
+  ]);
+  const expected = expectedSimulation('idle', 12, 100, 1, 'e', false);
+  assert.equal(result.characterId, 'test-hero');
+  assert.equal(result.contentHash, expected.contentHash);
+  assert.equal(result.actionId, 'idle');
+  assert.equal(result.ticks, 12);
+  assert.equal(result.dtMs, 100);
+  assert.equal(result.speed, 1);
+  assert.equal(result.facing, 'e');
+  assert.deepEqual(result.samples, expected.samples);
+  assert.deepEqual(result.transitions, expected.transitions);
+  assert.ok(result.transitions.length > 0);
+  for (const legacyKey of ['tickCount', 'tree', 'events', 'seed', 'fixedDtMs', 'sensors', 'bundle', 'finalSnapshot']) {
+    assert.equal(Object.hasOwn(result, legacyKey), false, legacyKey);
+  }
 
   const second = runCli(args);
   assert.equal(second.status, 0, second.stderr);
+  assert.equal(second.stderr, '');
   assert.equal(second.stdout, first.stdout);
 });
 
-test('simulate accepts fixedDtMs, a sensor log and strict mode', (t) => {
-  const files = makeFiles(t);
-  const sensors = join(dirname(files.bundle), 'sensors.json');
-  writeFileSync(
-    sensors,
-    JSON.stringify([
-      { tick: 100, simTimeMs: 1000, sensors: { ready: true } },
-      { tick: 200, simTimeMs: 2000, sensors: { ready: false } },
-    ]),
-  );
+test('simulate honors action, dt, speed, facing and hide-equipment options', async (t) => {
+  const root = await makeWorkspace(t);
   const child = runCli([
-    'simulate',
-    '--bundle', files.bundle,
-    '--tree', files.tree,
-    '--ticks', '30',
-    '--seed', '42',
-    '--fixed-dt', '20',
-    '--sensors', sensors,
-    '--strict',
+    'simulate', '--workspace', root, '--action', 'walk', '--ticks', '6', '--dt', '75',
+    '--speed', '2', '--facing', 'w', '--hide-equipment',
   ]);
   assert.equal(child.status, 0, child.stderr);
   assert.equal(child.stderr, '');
-  const result = JSON.parse(child.stdout) as SimulationResult;
-  assert.equal(result.finalSnapshot.simTimeMs, 600);
-  assert.equal(result.runner.simTimeMs, 600);
+  const result = JSON.parse(child.stdout) as SimulateOutput;
+  assert.equal(child.stdout, `${canonicalStringify(result)}\n`);
+  const expected = expectedSimulation('walk', 6, 75, 2, 'w', true);
+  assert.equal(result.actionId, 'walk');
+  assert.equal(result.facing, 'w');
+  assert.equal(result.speed, 2);
+  assert.equal(result.dtMs, 75);
+  assert.equal(result.contentHash, expected.contentHash);
+  assert.deepEqual(result.samples, expected.samples);
+  assert.deepEqual(result.transitions, expected.transitions);
 });
 
-test('strict unknown vocabulary exits 3 while lenient mode preserves the envelope', (t) => {
-  const files = makeFiles(t);
-  const unknownTree = {
-    schema: 'pxs-gen/bt/1',
-    id: 'unknown.tree',
-    root: { id: 'unknown.leaf', type: 'mystery', params: {} },
-  };
-  writeFileSync(files.tree, JSON.stringify(unknownTree));
-  const args = ['simulate', '--bundle', files.bundle, '--tree', files.tree, '--ticks', '1', '--seed', '42'];
-
-  const lenient = runCli(args);
-  assert.equal(lenient.status, 0, lenient.stderr);
-  const lenientResult = JSON.parse(lenient.stdout) as SimulationResult;
-  assert.ok(lenientResult.trace.some((record) => record.kind === 'intent_queued' && record.type === 'mystery'));
-
-  const strict = runCli([...args, '--strict']);
-  assert.equal(strict.status, 3, strict.stderr);
-  assert.equal(strict.stdout, '');
-  assert.equal(parseError(strict.stderr).code, 'BT_UNKNOWN_VOCAB');
+test('simulate rejects removed behavior-tree, sensor, seed and legacy bundle flags as USAGE', async (t) => {
+  const root = await makeWorkspace(t);
+  for (const removed of [
+    ['--seed', '42'], ['--tree', 'tree.json'], ['--sensors', 'sensors.json'],
+    ['--bundle', 'bundle.json'], ['--strict'], ['--fixed-dt', '16'],
+  ]) {
+    const child = runCli(['simulate', '--workspace', root, '--ticks', '1', ...removed]);
+    assert.equal(child.status, 1, `${removed.join(' ')}: ${child.stderr}`);
+    assert.equal(child.stdout, '');
+    assert.equal(parseError(child.stderr).code, 'USAGE', removed.join(' '));
+  }
 });
 
-test('usage, malformed input and invalid simulation options use JSON errors and exits 1 or 2', (t) => {
-  const usage = runCli([]);
-  assert.equal(usage.status, 1, usage.stderr);
-  assert.equal(usage.stdout, '');
-  assert.equal(parseError(usage.stderr).code, 'USAGE');
+test('simulate validates usage, input options, action ids and workspace bundles', async (t) => {
+  const root = await makeWorkspace(t);
+  const missingTicks = runCli(['simulate', '--workspace', root]);
+  assert.equal(missingTicks.status, 1, missingTicks.stderr);
+  assert.equal(parseError(missingTicks.stderr).code, 'USAGE');
 
-  const files = makeFiles(t);
-  const invalidTicks = runCli([
-    'simulate', '--bundle', files.bundle, '--tree', files.tree, '--ticks', '0', '--seed', '42',
-  ]);
-  assert.equal(invalidTicks.status, 2, invalidTicks.stderr);
-  assert.equal(invalidTicks.stdout, '');
-  assert.equal(parseError(invalidTicks.stderr).code, 'BT_SIMULATE_INVALID');
+  const missingWorkspace = runCli(['simulate', '--ticks', '1']);
+  assert.equal(missingWorkspace.status, 1, missingWorkspace.stderr);
+  assert.equal(parseError(missingWorkspace.stderr).code, 'USAGE');
 
-  const unreadable = runCli([
-    'simulate', '--bundle', join(dirname(files.bundle), 'missing.json'), '--tree', files.tree,
-    '--ticks', '1', '--seed', '42',
-  ]);
-  assert.equal(unreadable.status, 2, unreadable.stderr);
-  assert.equal(unreadable.stdout, '');
-  assert.equal(parseError(unreadable.stderr).code, 'INPUT_INVALID');
+  for (const invalidArgs of [
+    ['--ticks', '0'], ['--ticks', '1.5'], ['--ticks', '1', '--dt', '0'],
+    ['--ticks', '1', '--speed', '3'], ['--ticks', '1', '--facing', 'n'],
+  ]) {
+    const child = runCli(['simulate', '--workspace', root, ...invalidArgs]);
+    assert.equal(child.status, 2, `${invalidArgs.join(' ')}: ${child.stderr}`);
+    assert.equal(child.stdout, '');
+    assert.equal(parseError(child.stderr).code, 'INPUT_INVALID', invalidArgs.join(' '));
+  }
+
+  const unknownAction = runCli(['simulate', '--workspace', root, '--ticks', '1', '--action', 'missing']);
+  assert.equal(unknownAction.status, 2, unknownAction.stderr);
+  assert.equal(parseError(unknownAction.stderr).code, 'INPUT_INVALID');
+
+  const missingWorkspaceRoot = runCli(['simulate', '--workspace', join(root, 'missing'), '--ticks', '1']);
+  assert.equal(missingWorkspaceRoot.status, 2, missingWorkspaceRoot.stderr);
+  assert.equal(parseError(missingWorkspaceRoot.stderr).code, 'WORKSPACE_INVALID');
+
+  const invalidRoot = mkdtempSync(join(tmpdir(), 'pxs-gen-cli-simulate-invalid-'));
+  t.after(() => rmSync(invalidRoot, { recursive: true, force: true }));
+  writeFileSync(join(invalidRoot, 'character.json'), JSON.stringify({ ...fixtureBundle(), clips: {} }));
+  const invalid = runCli(['simulate', '--workspace', invalidRoot, '--ticks', '1']);
+  assert.equal(invalid.status, 3, invalid.stderr);
+  assert.equal(invalid.stdout, '');
+  assert.equal(parseError(invalid.stderr).code, 'VALIDATION_FAILED');
 });

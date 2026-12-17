@@ -1,17 +1,31 @@
-import { projectPoint, socketPosition } from '@pxs-gen/pixel';
-import type { PixelFrame } from '@pxs-gen/pixel';
-import { resolveClipId } from '@pxs-gen/protocol';
-import type { CharacterBundle, ClipState, DirectionId, Pxs2DRepresentation } from '@pxs-gen/protocol';
+import {
+  ACTION_LIBRARY,
+  BODY_SLOTS,
+  EQUIPMENT_SLOTS,
+  GENERIC_VFX_IDS,
+  LAYER_GROUPS,
+  SLOT_ANCHORS,
+  resolvePose,
+  resolveV2Bundle,
+  type CharacterSlot,
+  type LayerGroup,
+  type PoseVariant,
+  type PresetActionId,
+  type ResolvedBundle,
+  type ResolvedFrame,
+  type V2Bundle,
+  type V2Part,
+} from '@pxs-gen/protocol';
 
 export interface PreviewOptions {
-  mode: 'single' | 'part_aligned' | 'inspect';
+  mode: 'single' | 'inspect';
   partId?: string;
   actionId?: string;
   frameIndex?: number;
   scale?: number;
-  facing?: DirectionId;
+  facing?: 'e' | 'w';
   hideEquipment?: boolean;
-  overlays?: { ground?: boolean; center?: boolean; sockets?: boolean; anchors?: boolean; volumes?: boolean };
+  overlays?: { ground?: boolean; center?: boolean; anchors?: boolean };
 }
 
 export interface Rect {
@@ -22,29 +36,24 @@ export interface Rect {
 }
 
 export interface SpatialManifest {
-  schema: 'pxs-gen/spatial-manifest/1';
+  schema: 'pxs-gen/spatial-manifest/2.0';
   revision: number;
-  mode: 'single' | 'part_aligned' | 'inspect';
+  mode: PreviewOptions['mode'];
   scale: number;
   width: number;
   height: number;
-  cellMap: {
-    cellWidth: number;
-    cellHeight: number;
-    groundY: number;
-    pixelsPerUnit: number;
-    origin: { x: number; y: number };
-    actionId: string | null;
-    frameIndex: number | null;
-    elapsedMs: number | null;
-    facing: DirectionId;
-    mirrored: boolean;
-    frames: Record<string, Array<{ x: number; y: number }>>;
-  };
-  socketsScreenPx: Record<string, { x: number; y: number }>;
+  canvas: 64;
+  groundY: 50;
+  cellWidth: number;
+  cellHeight: number;
+  actionId: string | null;
+  frameIndex: number | null;
+  elapsedMs: number | null;
+  facing: 'e' | 'w';
+  mirrored: boolean | null;
+  frames: Record<string, Array<{ x: number; y: number }>>;
   partAnchorPx: Record<string, { x: number; y: number; cell: [number, number] }>;
   occupiedBBoxPx: { frame: Rect | null; parts: Record<string, Rect> };
-  volumesScreenRects: Array<{ id: string; kind: string; rect: Rect }>;
 }
 
 export interface PreviewResult {
@@ -54,31 +63,28 @@ export interface PreviewResult {
   manifest: SpatialManifest;
 }
 
-interface Projection {
-  cellWidth: number;
-  cellHeight: number;
-  groundY: number;
-  pixelsPerUnit: number;
+interface PartEntry {
+  slot: CharacterSlot | 'vfx';
+  part: V2Part;
 }
 
-export function pointToScreen(
-  point: { x: number; y: number },
-  projection: Projection,
-  mirrored: boolean,
-  scale: number,
-): { x: number; y: number } {
-  return {
-    x: (mirrored ? projection.cellWidth - 1 - point.x : point.x) * scale,
-    y: point.y * scale,
-  };
-}
-
-export function rectToScreen(rect: Rect, projection: Projection, mirrored: boolean, scale: number): Rect {
-  const cells = mirrored
-    ? { x0: projection.cellWidth - rect.x1, y0: rect.y0, x1: projection.cellWidth - rect.x0, y1: rect.y1 }
-    : rect;
-  return { x0: cells.x0 * scale, y0: cells.y0 * scale, x1: cells.x1 * scale, y1: cells.y1 * scale };
-}
+// Mirrors the compiler's slot-to-layer mapping for the supplied parts reported by manifests.
+const SLOT_LAYER: Readonly<Record<CharacterSlot | 'vfx', LayerGroup>> = {
+  head: 'head',
+  torso: 'torso',
+  bust: 'bust',
+  arms: 'arms',
+  legs: 'legs',
+  hair: 'head',
+  helmet: 'head',
+  chest: 'torso',
+  arms_gear: 'arms',
+  legs_gear: 'legs',
+  cape: 'cape',
+  weapon: 'weapon',
+  offhand: 'offhand',
+  vfx: 'vfx',
+};
 
 export function occupiedRect(width: number, height: number, rgba: Uint8Array | Uint8ClampedArray): Rect | null {
   let x0 = width;
@@ -97,39 +103,105 @@ export function occupiedRect(width: number, height: number, rgba: Uint8Array | U
   return x1 > x0 && y1 > y0 ? { x0, y0, x1, y1 } : null;
 }
 
-function partGeometry(
-  bundle: CharacterBundle,
-  partId: string,
-  state: ClipState,
+function suppliedEffectiveParts(bundle: V2Bundle, hideEquipment: boolean): PartEntry[] {
+  const parts: PartEntry[] = [];
+  for (const slot of BODY_SLOTS) {
+    const supplied = bundle.parts[slot];
+    if (supplied) parts.push({ slot, part: supplied });
+  }
+  if (!hideEquipment) {
+    for (const slot of EQUIPMENT_SLOTS) {
+      const supplied = bundle.parts[slot];
+      if (supplied && bundle.equipment[slot] === supplied.id) parts.push({ slot, part: supplied });
+    }
+    if (bundle.vfxParts && bundle.vfx) {
+      for (const vfxId of GENERIC_VFX_IDS) {
+        const partId = bundle.vfx[vfxId];
+        const part = partId ? bundle.vfxParts[partId] : undefined;
+        if (part) parts.push({ slot: 'vfx', part });
+      }
+    }
+  }
+  return parts;
+}
+
+function visiblePartsResolved(
+  bundle: V2Bundle,
+  resolved: ResolvedBundle,
+  actionId: string,
   hideEquipment: boolean,
-): { anchor: [number, number]; rect: Rect } | null {
-  const projection = bundle.rig.extensions?.['pxs.rig2d'] as { defaultProjection: Projection } | undefined;
-  const part = bundle.parts[partId];
-  const payload = part?.representations['pxs-2d'] as Pxs2DRepresentation | undefined;
-  if (!projection || !part || !payload?.grid) return null;
-  const entry = Object.entries(bundle.equipment).find(([, equipped]) => equipped === partId);
-  if (!entry) return null;
-  const [slot, equipped] = entry;
-  const slotDef = bundle.rig.slots[slot];
-  if (!slotDef || (hideEquipment && slotDef.group !== 'body')) return null;
-  const transform = state.sockets[slotDef.socket];
-  if (!transform || transform.hidden || transform.partOverride === null) return null;
-  const effectivePartId = typeof transform.partOverride === 'string' ? transform.partOverride : equipped;
-  if (effectivePartId !== partId) return null;
-  const pose = transform.pose ?? 'default';
-  const variant = pose === 'default' ? undefined : payload.variants?.[pose];
-  const grid = variant?.grid ?? payload.grid;
-  const anchor = variant?.anchor ?? payload.anchor ?? [0, 0];
-  const projected = projectPoint(projection.defaultProjection, socketPosition(bundle.rig, slotDef.socket), transform.translate, bundle.rig.motionScale ?? 1);
-  const anchorX = projected.px - anchor[0];
-  const anchorY = projected.py - anchor[1];
+): PartEntry[] {
+  const action = resolved.actions[actionId];
+  if (!action) return [];
+  const isPreset = action.preset;
+  const preset = isPreset ? ACTION_LIBRARY[actionId as PresetActionId] : undefined;
+  const selectedLayers = new Set<LayerGroup>(
+    isPreset
+      ? LAYER_GROUPS
+      : (bundle.actionExtensions?.find((extension) => extension.id === actionId)?.layers ?? LAYER_GROUPS),
+  );
+  const isAttack = isPreset ? (preset?.tags.includes('attack') ?? false) : true;
+  const eligibleVfx = isPreset ? new Set<string>(preset?.vfx ?? []) : null;
+  const helmetEntry = suppliedEffectiveParts(bundle, false).find((entry) => entry.slot === 'helmet');
+  const hideHair = !hideEquipment
+    && selectedLayers.has('head')
+    && helmetEntry?.part.hidesSlots?.includes('hair') === true;
+  return suppliedEffectiveParts(bundle, hideEquipment).filter(({ slot, part }) => {
+    if (!selectedLayers.has(SLOT_LAYER[slot])) return false;
+    if (hideEquipment && !(BODY_SLOTS as readonly string[]).includes(slot)) return false;
+    if (part.attackOnly === true && !isAttack) return false;
+    if (slot === 'vfx' && eligibleVfx !== null) {
+      if (!part.vfxId || !eligibleVfx.has(part.vfxId)) return false;
+    }
+    if (slot === 'hair' && hideHair) return false;
+    return true;
+  });
+}
+
+export function visibleParts(
+  bundle: V2Bundle,
+  options: { actionId: string; hideEquipment: boolean },
+): PartEntry[] {
+  const resolved = resolveV2Bundle(bundle);
+  return visiblePartsResolved(bundle, resolved, options.actionId, options.hideEquipment);
+}
+
+export function mirrorCellX(x: number): number {
+  return 63 - x;
+}
+
+interface PartGeometry {
+  anchor: { x: number; y: number; cell: [number, number] };
+  rect: Rect;
+}
+
+function partGeometryForCell(
+  slot: CharacterSlot | 'vfx',
+  part: V2Part,
+  resolvedFrame: ResolvedFrame,
+  mirrored: boolean,
+  scale: number,
+  cellX: number,
+  cellY: number,
+): PartGeometry | null {
+  const slotAnchor = SLOT_ANCHORS[slot];
+  const dx = resolvedFrame.dx ?? 0;
+  const dy = resolvedFrame.dy ?? 0;
+  const availability: Record<string, unknown> = { default: true };
+  for (const pose of Object.keys(part.raster.poses ?? {})) availability[pose] = true;
+  const used = resolvePose(resolvedFrame.pose, availability)?.used ?? 'default';
+  const raster = used === 'default'
+    ? part.raster.default
+    : part.raster.poses?.[used as PoseVariant] ?? part.raster.default;
+  const localX = 32 + slotAnchor[0] + dx - raster.anchor[0];
+  const localY = 50 + slotAnchor[1] + dy - raster.anchor[1];
   let minCol = Number.POSITIVE_INFINITY;
   let minRow = Number.POSITIVE_INFINITY;
   let maxCol = Number.NEGATIVE_INFINITY;
   let maxRow = Number.NEGATIVE_INFINITY;
-  for (let row = 0; row < grid.length; row += 1) {
-    for (let col = 0; col < grid[row].length; col += 1) {
-      const symbol = grid[row][col];
+  for (let row = 0; row < raster.grid.length; row += 1) {
+    for (let col = 0; col < raster.grid[row].length; col += 1) {
+      const symbol = raster.grid[row][col];
       if (symbol === '.' || symbol === ' ') continue;
       minCol = Math.min(minCol, col);
       minRow = Math.min(minRow, row);
@@ -138,11 +210,33 @@ function partGeometry(
     }
   }
   if (!Number.isFinite(minCol)) return null;
-  return { anchor: [anchorX, anchorY], rect: { x0: anchorX + minCol, y0: anchorY + minRow, x1: anchorX + maxCol, y1: anchorY + maxRow } };
+  const anchorCellX = (mirrored ? mirrorCellX(localX) : localX) + cellX;
+  const anchorCellY = localY + cellY;
+  let x0 = localX + minCol;
+  let x1 = localX + maxCol;
+  if (mirrored) {
+    const mirroredX0 = 64 - x1;
+    const mirroredX1 = 64 - x0;
+    x0 = mirroredX0;
+    x1 = mirroredX1;
+  }
+  return {
+    anchor: {
+      x: anchorCellX * scale,
+      y: anchorCellY * scale,
+      cell: [anchorCellX, anchorCellY],
+    },
+    rect: {
+      x0: (cellX + x0) * scale,
+      y0: (cellY + localY + minRow) * scale,
+      x1: (cellX + x1) * scale,
+      y1: (cellY + localY + maxRow) * scale,
+    },
+  };
 }
 
 export function buildManifest(options: {
-  bundle: CharacterBundle;
+  bundle: V2Bundle;
   revision: number;
   mode: PreviewOptions['mode'];
   scale: number;
@@ -150,89 +244,150 @@ export function buildManifest(options: {
   height: number;
   actionId: string;
   frameIndex: number;
-  facing: DirectionId;
-  frame: PixelFrame;
+  facing: 'e' | 'w';
   frameRgba: Uint8Array | Uint8ClampedArray;
   hideEquipment: boolean;
   partId?: string;
-  inspectFrames?: Record<string, Array<{ x: number; y: number }>>;
+  elapsedMs?: number;
 }): SpatialManifest {
-  const { bundle, revision, mode, scale, width, height, actionId, frameIndex, facing, frame, frameRgba, hideEquipment, partId } = options;
-  const rig2d = bundle.rig.extensions?.['pxs.rig2d'] as { defaultProjection: Projection; facingMirrors?: Partial<Record<DirectionId, boolean>> } | undefined;
-  if (!rig2d) throw new Error('missing pxs.rig2d');
-  const projection = rig2d.defaultProjection;
-  const mirrored = rig2d.facingMirrors?.[facing] === true;
-  const motionScale = bundle.rig.motionScale ?? 1;
-  const projectedOrigin = projectPoint(projection, [0, 0, 0], undefined, motionScale);
-  const origin = {
-    x: mirrored ? projection.cellWidth - 1 - projectedOrigin.px : projectedOrigin.px,
-    y: projectedOrigin.py,
-  };
-  const socketsScreenPx: SpatialManifest['socketsScreenPx'] = {};
-  for (const socketId of Object.keys(bundle.rig.sockets)) {
-    const projected = projectPoint(projection, socketPosition(bundle.rig, socketId), frame.state.sockets[socketId]?.translate, motionScale);
-    socketsScreenPx[socketId] = pointToScreen({ x: projected.px, y: projected.py }, projection, mirrored, scale);
-  }
+  const { bundle, revision, mode, scale, width, height, actionId, frameIndex, facing, frameRgba, hideEquipment, partId } = options;
+  const resolved = resolveV2Bundle(bundle);
+  const action = resolved.actions[actionId];
+  if (!action) throw new Error(`action "${actionId}" is not resolved`);
+  const resolvedFrame = action.frames[frameIndex];
+  if (!resolvedFrame) throw new Error(`frame ${String(frameIndex)} is out of range for action "${actionId}"`);
+  const mirrored = (facing === 'w') !== (resolvedFrame.flip === true);
 
   const partAnchorPx: SpatialManifest['partAnchorPx'] = {};
   const parts: Record<string, Rect> = {};
-  const partIds = partId ? [partId] : Object.keys(bundle.parts).sort();
-  for (const id of partIds) {
-    const geometry = partGeometry(bundle, id, frame.state, hideEquipment);
-    if (!geometry) continue;
-    const screen = pointToScreen({ x: geometry.anchor[0], y: geometry.anchor[1] }, projection, mirrored, scale);
-    partAnchorPx[id] = { ...screen, cell: [screen.x / scale, screen.y / scale] };
-    parts[id] = rectToScreen(geometry.rect, projection, mirrored, scale);
+  for (const { slot, part } of visiblePartsResolved(bundle, resolved, actionId, hideEquipment)) {
+    if (partId !== undefined && part.id !== partId) continue;
+    const geometry = partGeometryForCell(slot, part, resolvedFrame, mirrored, scale, 0, 0);
+    if (geometry === null) continue;
+    partAnchorPx[part.id] = geometry.anchor;
+    parts[part.id] = geometry.rect;
   }
 
-  const clip = bundle.clips[resolveClipId(bundle, bundle.actions[actionId], facing)];
-  const facingFrames = clip.facingClips?.[facing] ?? clip.frames;
-  const elapsedMs = facingFrames.slice(0, frameIndex).reduce((sum, entry) => sum + entry.durationMs, 0);
-  const volumesScreenRects: SpatialManifest['volumesScreenRects'] = [];
-  for (const volume of bundle.actions[actionId].volumes ?? []) {
-    if (volume.startMs > elapsedMs || elapsedMs >= volume.endMs) continue;
-    const translate = volume.socket === undefined ? undefined : frame.state.sockets[volume.socket]?.translate;
-    const center = projectPoint(projection, volume.shape.center, translate, motionScale);
-    const halfX = volume.shape.type === 'box' ? volume.shape.size[0] / 2 : volume.shape.radius;
-    const halfY = volume.shape.type === 'box' ? volume.shape.size[1] / 2 : volume.shape.radius;
-    const rect: Rect = {
-      x0: Math.floor(center.px - halfX * projection.pixelsPerUnit),
-      y0: Math.floor(center.py - halfY * projection.pixelsPerUnit),
-      x1: Math.floor(center.px + halfX * projection.pixelsPerUnit),
-      y1: Math.floor(center.py + halfY * projection.pixelsPerUnit),
-    };
-    volumesScreenRects.push({ id: volume.id, kind: volume.kind, rect: rectToScreen(rect, projection, mirrored, scale) });
-  }
-
+  const occupied = occupiedRect(64, 64, frameRgba);
   return {
-    schema: 'pxs-gen/spatial-manifest/1',
+    schema: 'pxs-gen/spatial-manifest/2.0',
     revision,
     mode,
     scale,
     width,
     height,
-    cellMap: {
-      cellWidth: projection.cellWidth,
-      cellHeight: projection.cellHeight,
-      groundY: projection.groundY,
-      pixelsPerUnit: projection.pixelsPerUnit,
-      origin,
-      actionId,
-      frameIndex,
-      elapsedMs,
-      facing,
-      mirrored,
-      frames: options.inspectFrames ?? {},
-    },
-    socketsScreenPx,
+    canvas: 64,
+    groundY: 50,
+    cellWidth: 64,
+    cellHeight: 64,
+    actionId,
+    frameIndex,
+    elapsedMs: options.elapsedMs ?? null,
+    facing,
+    mirrored,
+    frames: {},
     partAnchorPx,
     occupiedBBoxPx: {
-      frame: (() => {
-        const rect = occupiedRect(projection.cellWidth, projection.cellHeight, frameRgba);
-        return rect === null ? null : rectToScreen(rect, projection, false, scale);
-      })(),
+      frame: occupied === null ? null : {
+        x0: occupied.x0 * scale,
+        y0: occupied.y0 * scale,
+        x1: occupied.x1 * scale,
+        y1: occupied.y1 * scale,
+      },
       parts,
     },
-    volumesScreenRects,
+  };
+}
+
+export function buildInspectManifest(options: {
+  bundle: V2Bundle;
+  revision: number;
+  scale: number;
+  width: number;
+  height: number;
+  facing: 'e' | 'w';
+  hideEquipment: boolean;
+  partId?: string;
+  frames: Record<string, Array<{ x: number; y: number }>>;
+  occupied: Rect | null;
+}): SpatialManifest {
+  const resolved = resolveV2Bundle(options.bundle, ACTION_LIBRARY, { hideEquipment: options.hideEquipment });
+  const actionIds = Object.keys(options.frames).sort();
+  const partAnchorPx: SpatialManifest['partAnchorPx'] = {};
+  const parts: Record<string, Rect> = {};
+  let sheetMirrored: boolean | null = null;
+  let mirroredKnown = false;
+  let mirroredMixed = false;
+
+  for (const actionId of actionIds) {
+    const action = resolved.actions[actionId];
+    if (!action) continue;
+    const origins = options.frames[actionId];
+    const visible = visiblePartsResolved(options.bundle, resolved, actionId, options.hideEquipment)
+      .filter(({ part }) => options.partId === undefined || part.id === options.partId);
+    for (let frameIndex = 0; frameIndex < origins.length; frameIndex += 1) {
+      const resolvedFrame = action.frames[frameIndex];
+      const origin = origins[frameIndex];
+      if (!resolvedFrame || !origin) continue;
+      const mirrored = (options.facing === 'w') !== (resolvedFrame.flip === true);
+      if (!mirroredKnown) {
+        sheetMirrored = mirrored;
+        mirroredKnown = true;
+      } else if (sheetMirrored !== mirrored) {
+        mirroredMixed = true;
+      }
+      for (const { slot, part } of visible) {
+        const geometry = partGeometryForCell(
+          slot,
+          part,
+          resolvedFrame,
+          mirrored,
+          options.scale,
+          origin.x,
+          origin.y,
+        );
+        if (geometry === null) continue;
+        if (!Object.hasOwn(partAnchorPx, part.id)) partAnchorPx[part.id] = geometry.anchor;
+        const existing = parts[part.id];
+        parts[part.id] = existing === undefined
+          ? geometry.rect
+          : {
+            x0: Math.min(existing.x0, geometry.rect.x0),
+            y0: Math.min(existing.y0, geometry.rect.y0),
+            x1: Math.max(existing.x1, geometry.rect.x1),
+            y1: Math.max(existing.y1, geometry.rect.y1),
+          };
+      }
+    }
+  }
+
+  const occupied = options.occupied;
+  return {
+    schema: 'pxs-gen/spatial-manifest/2.0',
+    revision: options.revision,
+    mode: 'inspect',
+    scale: options.scale,
+    width: options.width,
+    height: options.height,
+    canvas: 64,
+    groundY: 50,
+    cellWidth: 64,
+    cellHeight: 64,
+    actionId: null,
+    frameIndex: null,
+    elapsedMs: null,
+    facing: options.facing,
+    mirrored: mirroredMixed ? null : sheetMirrored,
+    frames: options.frames,
+    partAnchorPx,
+    occupiedBBoxPx: {
+      frame: occupied === null ? null : {
+        x0: occupied.x0 * options.scale,
+        y0: occupied.y0 * options.scale,
+        x1: occupied.x1 * options.scale,
+        y1: occupied.y1 * options.scale,
+      },
+      parts,
+    },
   };
 }

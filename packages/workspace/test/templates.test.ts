@@ -15,31 +15,20 @@ import {
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const STARTER_ROOT = join(REPO_ROOT, 'fixtures/starter-humanoid');
 
-test('listTemplates registers starter-humanoid and every pro tier with paths and titles', () => {
-  assert.deepEqual([...TEMPLATE_IDS], [
-    'starter-humanoid',
-    'pro-vanguard-48',
-    'pro-vanguard-72',
-    'pro-vanguard-128',
-    'pro-vanguard-256',
-  ]);
+test('listTemplates registers only the single 64x64 starter template without tier fields', () => {
+  assert.deepEqual([...TEMPLATE_IDS], ['starter-humanoid']);
   assert.deepEqual(listTemplates(), [
-    { id: 'starter-humanoid', tier: 16, title: 'Starter humanoid', path: '../../../fixtures/starter-humanoid/' },
-    { id: 'pro-vanguard-48', tier: 48, title: 'Vanguard (sword and board)', path: '../../../fixtures/templates/pro-vanguard-48/' },
-    { id: 'pro-vanguard-72', tier: 72, title: 'Vanguard (sword and board)', path: '../../../fixtures/templates/pro-vanguard-72/' },
-    { id: 'pro-vanguard-128', tier: 128, title: 'Vanguard (sword and board)', path: '../../../fixtures/templates/pro-vanguard-128/' },
-    { id: 'pro-vanguard-256', tier: 256, title: 'Vanguard (sword and board)', path: '../../../fixtures/templates/pro-vanguard-256/' },
+    { id: 'starter-humanoid', title: 'Starter humanoid', path: '../../../fixtures/starter-humanoid/' },
   ]);
   assert.deepEqual(listTemplates().map(({ id }) => id), [...TEMPLATE_IDS]);
+  assert.equal('tier' in listTemplates()[0], false);
 });
 
 test('resolveTemplate returns the registry entry and refuses unknown ids with TEMPLATE_UNKNOWN', () => {
   const starter = resolveTemplate('starter-humanoid');
-  assert.equal(starter.tier, 16);
+  assert.equal(starter.title, 'Starter humanoid');
   assert.equal(starter.path, '../../../fixtures/starter-humanoid/');
-  assert.equal(resolveTemplate('pro-vanguard-256').tier, 256);
-
-  for (const id of ['unknown', '', 'pro-vanguard-64']) {
+  for (const id of ['unknown', '', 'legacy-template-48', 'legacy-template-256']) {
     assert.throws(
       () => resolveTemplate(id),
       (error: unknown) => error instanceof WorkspaceError
@@ -51,15 +40,7 @@ test('resolveTemplate returns the registry entry and refuses unknown ids with TE
 
 test('readTemplate reads starter-humanoid files as utf-8 relative path content', async () => {
   const files = await readTemplate('starter-humanoid');
-  assert.deepEqual(Object.keys(files).sort(), [
-    'LICENSE-MANIFEST.json',
-    'bt.json',
-    'character.json',
-    'parts/arms.json',
-    'parts/head.json',
-    'parts/legs.json',
-    'parts/torso.json',
-  ]);
+  assert.ok(Object.hasOwn(files, 'character.json'));
   for (const [path, content] of Object.entries(files)) {
     assert.equal(content, await readFile(join(STARTER_ROOT, path), 'utf8'), path);
   }
