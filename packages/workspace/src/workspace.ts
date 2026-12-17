@@ -392,11 +392,11 @@ export class CharacterWorkspace {
 
 export async function previewWorkspaceReadOnly(path: string, options: PreviewOptions): Promise<PreviewResult> {
   const root = resolve(path);
-  await readCharacterObject(root);
-  const revisionPath = join(root, '.pxs-gen/revision.json');
-  const revision = (await pathExists(revisionPath)) ? await readRevision(root) : 1;
   if (await hasPendingCommit(root)) {
     throw new WorkspaceError('RECOVERY_REQUIRED', 'workspace has a pending commit journal; reopen the workspace to recover before previewing');
   }
+  await readCharacterObject(root);
+  const revisionPath = join(root, '.pxs-gen/revision.json');
+  const revision = (await pathExists(revisionPath)) ? await readRevision(root) : 1;
   return renderWorkspacePreview(parseBundle(readFileSync(join(root, 'character.json'), 'utf8')), revision, options);
 }

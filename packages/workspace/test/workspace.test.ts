@@ -108,6 +108,28 @@ test('previewWorkspaceReadOnly returns only preview data and leaves a standalone
   assert.deepEqual(await readdir(root, { recursive: true, encoding: 'utf8' }), before);
 });
 
+test('previewWorkspaceReadOnly reports a pending initial create journal before reading workspace files', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-workspace-pending-initial-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, '.pxs-gen/tmp'), { recursive: true });
+  const pending = canonicalStringify(fixtureBundle());
+  await writeFile(join(root, '.pxs-gen/tmp/1-0.new'), pending, 'utf8');
+  await writeFile(join(root, '.pxs-gen/tmp/journal.json'), JSON.stringify({
+    revision: 1,
+    files: [{ path: 'character.json', temp: '1-0.new', backup: '1-0.old', existed: false }],
+  }), 'utf8');
+  const beforeEntries = await readdir(root, { recursive: true, encoding: 'utf8' });
+  const beforeTemp = await readFile(join(root, '.pxs-gen/tmp/1-0.new'), 'utf8');
+
+  await assert.rejects(
+    () => previewWorkspaceReadOnly(root, { mode: 'single', actionId: 'idle', frameIndex: 0 }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'RECOVERY_REQUIRED',
+  );
+  assert.deepEqual(await readdir(root, { recursive: true, encoding: 'utf8' }), beforeEntries);
+  assert.equal(await readFile(join(root, '.pxs-gen/tmp/1-0.new'), 'utf8'), beforeTemp);
+  assert.equal(existsSync(join(root, 'character.json')), false);
+});
+
 test('init survives a direct edit and every checkpoint allocates the committed revision', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'pxs-workspace-checkpoint-'));
   t.after(() => rm(root, { recursive: true, force: true }));
