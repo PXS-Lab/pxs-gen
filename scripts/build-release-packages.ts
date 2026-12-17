@@ -161,23 +161,23 @@ const COMPANION_SPECS: readonly CompanionBuildSpec[] = [
     copyTemplates: true,
     readmeBody: () => `# @pxs-gen/cli
 
-Command-line workspace tools, simulation, and static browser previewer for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
+Command-line workspace tools, deterministic simulation, and the static browser Viewer for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
 
 ## Commands
 
 \`\`\`bash
 # Run directly with npx
-npx -y @pxs-gen/cli init ./my-hero --template starter-humanoid
+npx -y @pxs-gen/cli init ./my-hero --template humanoid-64
 
 # Or install globally
 npm install -g @pxs-gen/cli
-pxs-gen init ./my-hero --template starter-humanoid
-pxs-gen validate --workspace ./my-hero
+pxs-gen init ./my-hero --template humanoid-64
+pxs-gen validate ./my-hero
 pxs-gen simulate --workspace ./my-hero --ticks 120 --action idle
-pxs-gen render --workspace ./my-hero --mode single --out ./preview.png
-pxs-gen build --workspace ./my-hero --out ./dist/my-hero
-pxs-gen checkpoint --workspace ./my-hero --name before-edit
-pxs-gen undo --workspace ./my-hero --id checkpoint-1
+pxs-gen render ./my-hero --action idle --frame 0 --out ./preview.png
+pxs-gen build ./my-hero --out ./dist/my-hero
+pxs-gen checkpoint ./my-hero --message before-edit
+pxs-gen undo ./my-hero
 pxs-gen preview --port 4173
 \`\`\`
 

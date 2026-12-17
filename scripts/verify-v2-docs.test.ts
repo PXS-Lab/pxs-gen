@@ -8,11 +8,14 @@ import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 
 import {
+  CANONICAL_CLI_EXAMPLES,
   extractMarkdownLinks,
   findRemovedDocTerms,
+  findStaleCliSyntax,
   verifyAssetManifest,
   verifyDocLinks,
   verifyDocs,
+  verifyGeneratedCliReadme,
 } from './verify-v2-docs.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -66,6 +69,33 @@ test('removed-term and link scanners catch stale claims while accepting shipped 
     './docs/assets/showcase-knight-idle.gif',
     './docs/assets/showcase-mage.png',
   ]);
+});
+
+test('generated CLI readme verification rejects stale syntax and accepts canonical commands', (t: TestContext) => {
+  const root = mkdtempSync(join(tmpdir(), 'pxs-gen-generated-cli-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'dist-packages', 'cli');
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'README.md');
+  writeFileSync(
+    path,
+    [
+      '# @pxs-gen/cli',
+      'pxs-gen init ./my-hero --template starter-humanoid',
+      'pxs-gen validate --workspace ./my-hero',
+      'pxs-gen render --workspace ./my-hero --mode single --out ./preview.png',
+      'pxs-gen checkpoint --workspace ./my-hero --name before-edit',
+      'pxs-gen undo --workspace ./my-hero --id checkpoint-1',
+    ].join('\n'),
+  );
+  const staleIssues = verifyGeneratedCliReadme(root);
+  assert.ok(staleIssues.some((issue) => issue.includes('removed term')), staleIssues.join('\n'));
+  assert.ok(staleIssues.some((issue) => issue.includes('canonical shipped commands')), staleIssues.join('\n'));
+  assert.ok(findStaleCliSyntax('pxs-gen validate --workspace ./my-hero').length > 0);
+  assert.ok(findStaleCliSyntax('pxs-gen preview --port 4173').length === 0);
+
+  writeFileSync(path, ['# @pxs-gen/cli', '```bash', ...CANONICAL_CLI_EXAMPLES, '```'].join('\n'));
+  assert.deepEqual(verifyGeneratedCliReadme(root), []);
 });
 
 test('missing links and tampered provenance are reported', (t: TestContext) => {

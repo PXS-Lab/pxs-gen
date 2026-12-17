@@ -302,6 +302,19 @@ pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--sp
 - `simulate`: requires exactly one of `--bundle <file>` or `--workspace <dir>` and positive `--ticks`; prints `{ characterId, contentHash, actionId, ticks, dtMs, speed, facing, samples, transitions }`. `--dt` defaults to 16 ms, `--speed` to `1`, `--facing` to `e`, `--action` to `idle`. `--seed` accepts a finite number; playback is deterministic and consumes no randomness. `--strict` validates with compiler diagnostics before simulating.
 - `preview`: serves the static Viewer page on loopback (`http://127.0.0.1:<port>/`, default port 4173) and shuts down cleanly on SIGINT/SIGTERM. `--dist` overrides the built vendor directory.
 
+Canonical example invocations after `npm install -g @pxs-gen/cli` (or `npx -y @pxs-gen/cli`):
+
+```bash
+pxs-gen init ./my-hero --template humanoid-64
+pxs-gen validate ./my-hero
+pxs-gen simulate --workspace ./my-hero --ticks 120 --action idle
+pxs-gen render ./my-hero --action idle --frame 0 --out ./preview.png
+pxs-gen build ./my-hero --out ./dist/my-hero
+pxs-gen checkpoint ./my-hero --message before-edit
+pxs-gen undo ./my-hero
+pxs-gen preview --port 4173
+```
+
 Exit codes: `0` success; `1` usage error; `2` malformed input/workspace; `3` validation failure; `4` other workspace errors. Unknown commands or flags return a usage error.
 
 ---

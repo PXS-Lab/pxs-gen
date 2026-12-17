@@ -261,7 +261,18 @@ flowchart LR
 
 ### CLI 命令参考
 
-CLI 恰好暴露 8 个命令。
+CLI 恰好暴露 8 个命令。执行 `npm install -g @pxs-gen/cli`（或使用 `npx -y @pxs-gen/cli`）后，标准调用示例如下：
+
+```bash
+pxs-gen init ./my-hero --template humanoid-64
+pxs-gen validate ./my-hero
+pxs-gen simulate --workspace ./my-hero --ticks 120 --action idle
+pxs-gen render ./my-hero --action idle --frame 0 --out ./preview.png
+pxs-gen build ./my-hero --out ./dist/my-hero
+pxs-gen checkpoint ./my-hero --message before-edit
+pxs-gen undo ./my-hero
+pxs-gen preview --port 4173
+```
 
 | 命令 | 用法 | 行为 |
 | :--- | :--- | :--- |

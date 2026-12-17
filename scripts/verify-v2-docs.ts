@@ -43,6 +43,31 @@ const ASSET_FILES = [
   ...ARCHETYPES.flatMap((id) => [`showcase-${id}.png`, `showcase-${id}-idle.gif`]),
 ].sort();
 
+export const CANONICAL_CLI_EXAMPLES: readonly string[] = [
+  'pxs-gen init ./my-hero --template humanoid-64',
+  'pxs-gen validate ./my-hero',
+  'pxs-gen simulate --workspace ./my-hero --ticks 120 --action idle',
+  'pxs-gen render ./my-hero --action idle --frame 0 --out ./preview.png',
+  'pxs-gen build ./my-hero --out ./dist/my-hero',
+  'pxs-gen checkpoint ./my-hero --message before-edit',
+  'pxs-gen undo ./my-hero',
+  'pxs-gen preview --port 4173',
+];
+const CLI_EXAMPLE_SURFACES = [
+  'README.md',
+  'README.zh-CN.md',
+  'docs/protocol-v2.md',
+  'scripts/build-release-packages.ts',
+] as const;
+const STALE_CLI_PATTERNS: readonly RegExp[] = [
+  /\b(?:validate|render|build|checkpoint|undo)[^\n]*--workspace\b/,
+  /\bcheckpoint\b[^\n]*--name\b/,
+  /\bundo\b[^\n]*--id\b/,
+  /\binit\b[^\n]*--template\s+starter-humanoid\b/,
+  /\b(?:pxs-gen\s+)?(?:init|validate|render|build|checkpoint|undo|simulate)\b[^\n]*--dry-run\b/,
+  /--(?:expected-revision|mode|manifest|overlay|craft|scale|part)\b/,
+];
+
 const REMOVED_TERM_PATTERNS: readonly RegExp[] = [
   /\bvoxel(?:-fixture)?\b/i,
   /\bbakery\b/i,
@@ -59,12 +84,7 @@ const REMOVED_TERM_PATTERNS: readonly RegExp[] = [
   /@pxs-gen\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi|pro-vanguard)\b/i,
   /\b(?:bake-character|audit-craft|render-preview|export-aseprite|import-aseprite|compose-motion|patch-clip|set-tree|upsert-part|patch-part-region|patch-part-anchor|import-png)\b/i,
   /\bpxs_(?:workspace_open|upsert_part|patch_part_region|patch_part_anchor|patch_clip|import_png|set_tree|compose_motion|bake_character|audit_craft|simulate|render_preview|export_aseprite|import_aseprite)\b/,
-  /\b(?:validate|render|build|checkpoint|undo)[^\n]*--workspace\b/,
-  /\bcheckpoint\b[^\n]*--name\b/,
-  /\bundo\b[^\n]*--id\b/,
-  /\binit\b[^\n]*--template\s+starter-humanoid\b/,
-  /\b(?:pxs-gen\s+)?(?:init|validate|render|build|checkpoint|undo|simulate)\b[^\n]*--dry-run\b/,
-  /--(?:expected-revision|mode|manifest|overlay|craft|scale|part)\b/,
+  ...STALE_CLI_PATTERNS,
   /\bfreeze-report\b/i,
   /\bPixelAlchemist\b/i,
 ];
@@ -103,6 +123,32 @@ export function findRemovedDocTerms(text: string): string[] {
     if (match) matches.push(match[0]);
   }
   return matches;
+}
+
+export function findStaleCliSyntax(text: string): string[] {
+  const matches: string[] = [];
+  for (const pattern of STALE_CLI_PATTERNS) {
+    pattern.lastIndex = 0;
+    const match = pattern.exec(text);
+    if (match) matches.push(match[0]);
+  }
+  return matches;
+}
+
+export function verifyGeneratedCliReadme(root: string): string[] {
+  const path = join(root, 'dist-packages', 'cli', 'README.md');
+  if (!existsSync(path)) return [];
+  const text = readFileSync(path, 'utf8');
+  const issues: string[] = [];
+  for (const hit of findRemovedDocTerms(text)) issues.push(`dist-packages/cli/README.md retains removed term "${hit}"`);
+  const commands = text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('pxs-gen '));
+  if (JSON.stringify(commands) !== JSON.stringify(CANONICAL_CLI_EXAMPLES)) {
+    issues.push(`dist-packages/cli/README.md CLI examples must equal the ${CANONICAL_CLI_EXAMPLES.length} canonical shipped commands`);
+  }
+  return issues;
 }
 
 export function extractMarkdownLinks(text: string): string[] {
@@ -362,6 +408,24 @@ export function verifyDocs(root: string = REPO_ROOT): VerificationResult {
 
   checks.count += 1;
   issues.push(...verifyDocLinks(root));
+
+  for (const rel of CLI_EXAMPLE_SURFACES) {
+    const text = rel === 'scripts/build-release-packages.ts'
+      ? (existsSync(join(root, rel)) ? readFileSync(join(root, rel), 'utf8') : '')
+      : (texts.get(rel) ?? '');
+    if (rel === 'scripts/build-release-packages.ts') {
+      checks.count += 1;
+      for (const hit of findStaleCliSyntax(text)) issues.push(`${rel} retains stale CLI syntax "${hit}"`);
+    }
+    for (const example of CANONICAL_CLI_EXAMPLES) {
+      checks.count += 1;
+      if (!text.includes(example)) issues.push(`${rel} is missing canonical CLI example "${example}"`);
+    }
+  }
+  if (existsSync(join(root, 'dist-packages', 'cli', 'README.md'))) {
+    checks.count += 1;
+    issues.push(...verifyGeneratedCliReadme(root));
+  }
 
   for (const rel of ['README.md', 'README.zh-CN.md', 'skills/pxs-character-gen/SKILL.md']) {
     const text = texts.get(rel) ?? '';

@@ -29,6 +29,7 @@ import {
   parseSemver,
 } from '../scripts/release-packages.ts';
 import { resolveNextVersion } from '../scripts/release-version.ts';
+import { CANONICAL_CLI_EXAMPLES } from '../scripts/verify-v2-docs.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -358,6 +359,27 @@ test('release workflows, verification scripts and release metadata match the thr
   for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview']) {
     assert.ok(buildRelease.includes(`pxs-gen ${command}`), `release bundle readme documents pxs-gen ${command}`);
   }
+  const staleCliPatterns = [
+    /init[^\n]*--template\s+starter-humanoid/,
+    /(?:validate|render|build|checkpoint|undo)[^\n]*--workspace/,
+    /\bcheckpoint\b[^\n]*--name\b/,
+    /\bundo\b[^\n]*--id\b/,
+    /--(?:mode|manifest|expected-revision|scale|part)\b/,
+  ];
+  const cliDocSurfaces: Array<[string, string]> = [
+    ['scripts/build-release-packages.ts', buildRelease],
+    ['README.md', readFileSync(join(REPO_ROOT, 'README.md'), 'utf8')],
+    ['README.zh-CN.md', readFileSync(join(REPO_ROOT, 'README.zh-CN.md'), 'utf8')],
+    ['docs/protocol-v2.md', readFileSync(join(REPO_ROOT, 'docs/protocol-v2.md'), 'utf8')],
+  ];
+  for (const [name, text] of cliDocSurfaces) {
+    for (const example of CANONICAL_CLI_EXAMPLES) {
+      assert.ok(text.includes(example), `${name} includes canonical CLI example: ${example}`);
+    }
+    for (const pattern of staleCliPatterns) {
+      assert.doesNotMatch(text, pattern, `${name} retains stale CLI syntax ${pattern}`);
+    }
+  }
 });
 
 test('test discovery recursively includes all eight nested v2 suites and example archetype suite', () => {
@@ -457,6 +479,25 @@ test('generated companion readmes describe only shipped v2 commands and seven MC
   }
   for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview']) {
     assert.ok(cliReadme.includes(`pxs-gen ${command}`), `generated CLI readme documents pxs-gen ${command}`);
+  }
+  const generatedCliExamples = cliReadme
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('pxs-gen '));
+  assert.deepEqual(generatedCliExamples, [...CANONICAL_CLI_EXAMPLES], 'generated CLI readme emits exactly the canonical shipped commands');
+  const rootReadme = readFileSync(join(REPO_ROOT, 'README.md'), 'utf8');
+  for (const example of CANONICAL_CLI_EXAMPLES) {
+    assert.ok(rootReadme.includes(example), `root README matches generated CLI example: ${example}`);
+  }
+  for (const pattern of [
+    /init[^\n]*--template\s+starter-humanoid/,
+    /(?:validate|render|build|checkpoint|undo)[^\n]*--workspace/,
+    /\bcheckpoint\b[^\n]*--name\b/,
+    /\bundo\b[^\n]*--id\b/,
+    /--(?:mode|manifest|expected-revision|scale|part)\b/,
+  ]) {
+    assert.doesNotMatch(cliReadme, pattern, `generated CLI readme retains stale CLI syntax ${pattern}`);
+    assert.doesNotMatch(rootReadme, pattern, `root README retains stale CLI syntax ${pattern}`);
   }
   const previewLine = cliReadme.split('\n').map((line) => line.trim()).find((line) => line.startsWith('pxs-gen preview'));
   assert.ok(previewLine, 'generated CLI readme documents preview');

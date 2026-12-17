@@ -261,7 +261,18 @@ flowchart LR
 
 ### CLI Reference
 
-The CLI exposes exactly 8 commands.
+The CLI exposes exactly 8 commands. After `npm install -g @pxs-gen/cli` (or `npx -y @pxs-gen/cli`), the canonical invocation examples are:
+
+```bash
+pxs-gen init ./my-hero --template humanoid-64
+pxs-gen validate ./my-hero
+pxs-gen simulate --workspace ./my-hero --ticks 120 --action idle
+pxs-gen render ./my-hero --action idle --frame 0 --out ./preview.png
+pxs-gen build ./my-hero --out ./dist/my-hero
+pxs-gen checkpoint ./my-hero --message before-edit
+pxs-gen undo ./my-hero
+pxs-gen preview --port 4173
+```
 
 | Command | Usage | Behavior |
 | :--- | :--- | :--- |
