@@ -12,7 +12,7 @@
       "sourceKind": "original",
       "author": "PXS Lab contributors",
       "license": "MIT",
-      "sha256": "41f122abf2309d1663fc4d9840db0d3b229e584330c848243188d75e4d85f7c1",
+      "sha256": "98e6f063399ee7f681e24c8117b14ab548b7b36b43ffa1f1fc711e400bf3a53c",
       "notes": "Original self-contained pxs-gen/2.0 delta bundle with inline 64x64 rasters, palette, equipment and locked preset actions."
     }
   ]

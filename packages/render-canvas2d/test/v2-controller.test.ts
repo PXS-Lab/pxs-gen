@@ -41,7 +41,7 @@ const character: V2Character = {
   poseCoverage: {},
 };
 
-// Compile-time contract: drawFrame accepts only the public 2.0 frame shape, not a legacy PixelFrame.
+// Compile-time contract: drawFrame accepts the public 2.0 V2Frame shape with durationMs.
 const _legacyFrameNotAccepted: Parameters<typeof drawFrame>[1] = {
   actionId: 'idle',
   frameIndex: 0,
