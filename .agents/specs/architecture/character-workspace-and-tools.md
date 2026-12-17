@@ -6,7 +6,7 @@ The transactional character workspace and the shipped CLI/MCP authoring surfaces
 
 ## Current state
 
-`CharacterWorkspace` manages one tracked `character.json` with journaled commits, checkpoints, undo and read-only preview. The CLI exposes eight commands and MCP exposes seven tools for init, validation, render, build, checkpoint, undo and preview. Preview never mutates workspace state and reports pending recovery without performing it.
+`CharacterWorkspace` manages one tracked `character.json` with journaled commits, checkpoints, undo and read-only preview. The CLI exposes eight commands: `init`, `validate`, `simulate`, `render`, `build`, `checkpoint`, `undo` and `preview`; MCP exposes the seven authoring tools without CLI simulation. Preview never mutates workspace state and reports pending recovery without performing it.
 
 ## Invariants
 

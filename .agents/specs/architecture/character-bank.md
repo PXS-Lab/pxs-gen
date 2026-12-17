@@ -6,7 +6,7 @@ The compiled character representation produced by the 2.0 pixel compiler and con
 
 ## Current state
 
-`compileV2Character` returns an immutable compiled character with ordered frames, per-action loop metadata, diagnostics and a deterministic content hash. The build artifact `character.build.json` stores the canonical bundle plus compiled frames for deterministic consumption.
+`compileV2Character` returns an immutable compiled character with ordered frames, per-action loop metadata, diagnostics and a deterministic content hash. `writeBuild` writes canonical source to `character.json` and compiled frames/metadata to the separate `character.build.json` artifact; the artifact does not embed the bundle.
 
 ## Invariants
 

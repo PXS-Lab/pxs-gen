@@ -11,7 +11,7 @@ The current deterministic playback and simulation surface for pxs-gen/2.0 charac
 ## Invariants
 
 - Playback order is preset actions first, then extension ids.
-- Sampling and speed changes are deterministic for equal inputs and seeds.
+- Sampling and speed changes are deterministic for equal compiled inputs.
 - Simulation consumes only compiled 2.0 frames and never reads wall-clock time.
 
 ## Where it lives

@@ -11,7 +11,7 @@ The standalone static and loopback Viewer for inspecting 2.0 character bundles.
 ## Invariants
 
 - Character parsing and compilation stay in the browser through core APIs.
-- ZIP and drop intake validate paths, sizes, methods, CRCs and extension limits before allocation.
+- ZIP intake validates paths, methods and declared/streamed size caps before allocation; CRCs are checked on final payloads, and the extension-count limit is enforced during deterministic extension merge.
 - Viewer code never writes pixels directly; comparison uses the core compositor.
 
 ## Where it lives
