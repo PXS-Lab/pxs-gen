@@ -2,7 +2,16 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 
 import { canonicalStringify } from '@pxs-gen/protocol';
-import { CharacterWorkspace, WorkspaceError, previewWorkspaceReadOnly, readTemplate, writeBuild } from '@pxs-gen/workspace';
+import {
+  CharacterWorkspace,
+  WorkspaceError,
+  exportCharacter,
+  previewWorkspaceReadOnly,
+  readTemplate,
+  writeBuild,
+  type ExportFormat,
+  type ExportOptions,
+} from '@pxs-gen/workspace';
 
 const DEFAULT_TEMPLATE = 'humanoid-64';
 
@@ -71,6 +80,17 @@ export const TOOLS: Tool[] = [
     action: { type: 'string', description: 'Action id (default: idle)' },
     frame: { type: 'integer', description: 'Zero-based frame index (default: 0)' },
   }, []),
+  tool('pxs_export', 'Export deterministic spritesheets, GIFs, frame sequences, engine metadata, manifest and ZIP bundle files.', {
+    out: { type: 'string', description: 'Output directory, absolute or relative to the process cwd' },
+    formats: { type: 'string', description: 'Comma-separated export format ids (default: all formats except zip)' },
+    actions: { type: 'string', description: 'Comma-separated action ids to export (default: all actions)' },
+    scale: { type: 'integer', description: 'Integer pixel scale: 1, 2 or 4 (default: 1)' },
+    padding: { type: 'integer', description: 'Sheet cell padding in output pixels, 0..16 (default: 0)' },
+    facing: { type: 'string', description: 'Character facing: e or w (default: e)' },
+    hideEquipment: { type: 'boolean', description: 'Hide equipped layers when compiling frames (default: false)' },
+    background: { type: 'string', description: 'Sheet background: transparent or #rrggbb (default: transparent)' },
+    extensions: { type: 'string', description: 'Comma-separated absolute extension file paths' },
+  }, ['out']),
 ];
 
 function record(value: unknown, label: string): Record<string, unknown> {
@@ -100,6 +120,87 @@ function strictFlag(args: Record<string, unknown>): boolean {
   if (value === undefined) return false;
   if (typeof value !== 'boolean') throw new ToolError('INPUT_INVALID', 'strict must be a boolean');
   return value;
+}
+
+const EXPORT_FORMATS: readonly ExportFormat[] = [
+  'png', 'gif', 'frames', 'aseprite', 'texturepacker', 'godot', 'manifest', 'zip',
+];
+const DEFAULT_EXPORT_FORMATS: readonly ExportFormat[] = EXPORT_FORMATS.slice(0, -1);
+
+function stringList(value: unknown, key: string): string[] {
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new ToolError('INPUT_INVALID', `${key} must be a non-empty string`);
+  }
+  const items = value.split(',');
+  if (items.some((item) => item.length === 0)) {
+    throw new ToolError('INPUT_INVALID', `${key} must not contain empty entries`);
+  }
+  return items;
+}
+
+function exportOptions(args: Record<string, unknown>): ExportOptions {
+  const out = text(args, 'out');
+  let formats: readonly ExportFormat[] = DEFAULT_EXPORT_FORMATS;
+  if (args.formats !== undefined) {
+    formats = stringList(args.formats, 'formats').map((item) => {
+      if (!(EXPORT_FORMATS as readonly string[]).includes(item)) {
+        throw new ToolError('INPUT_INVALID', `unknown export format "${item}"`);
+      }
+      return item as ExportFormat;
+    });
+  }
+  let scale: 1 | 2 | 4 = 1;
+  if (args.scale !== undefined) {
+    if (args.scale !== 1 && args.scale !== 2 && args.scale !== 4) {
+      throw new ToolError('INPUT_INVALID', 'scale must be 1, 2 or 4');
+    }
+    scale = args.scale;
+  }
+  let padding = 0;
+  if (args.padding !== undefined) {
+    if (typeof args.padding !== 'number' || !Number.isSafeInteger(args.padding) || args.padding < 0 || args.padding > 16) {
+      throw new ToolError('INPUT_INVALID', 'padding must be an integer between 0 and 16');
+    }
+    padding = args.padding;
+  }
+  let facing: 'e' | 'w' = 'e';
+  if (args.facing !== undefined) {
+    if (args.facing !== 'e' && args.facing !== 'w') throw new ToolError('INPUT_INVALID', 'facing must be e or w');
+    facing = args.facing;
+  }
+  let hideEquipment = false;
+  if (args.hideEquipment !== undefined) {
+    if (typeof args.hideEquipment !== 'boolean') throw new ToolError('INPUT_INVALID', 'hideEquipment must be a boolean');
+    hideEquipment = args.hideEquipment;
+  }
+  let background: ExportOptions['background'] = 'transparent';
+  if (args.background !== undefined) {
+    if (typeof args.background !== 'string') throw new ToolError('INPUT_INVALID', 'background must be transparent or #rrggbb');
+    if (args.background !== 'transparent') {
+      if (!/^#[0-9a-fA-F]{6}$/.test(args.background)) {
+        throw new ToolError('INPUT_INVALID', 'background must be transparent or #rrggbb');
+      }
+      background = args.background as `#${string}`; // Regex above proves the #rrggbb shape.
+    }
+  }
+  return {
+    out,
+    formats,
+    actions: args.actions === undefined ? undefined : stringList(args.actions, 'actions'),
+    scale,
+    padding,
+    facing,
+    hideEquipment,
+    background,
+    extensions: args.extensions === undefined
+      ? []
+      : stringList(args.extensions, 'extensions').map((path) => {
+        if (!isAbsolute(path)) {
+          throw new ToolError('INPUT_INVALID', `extension path must be absolute: "${path}"`);
+        }
+        return path;
+      }),
+  };
 }
 
 async function initWorkspaceTool(
@@ -174,6 +275,8 @@ export async function callTool(
       return workspace.checkpoint(text(args, 'message'));
     case 'pxs_undo':
       return workspace.undo(args.checkpointId === undefined ? undefined : text(args, 'checkpointId'));
+    case 'pxs_export':
+      return (await exportCharacter({ kind: 'workspace', path: workspacePath }, exportOptions(args))).manifest;
     default:
       throw new ToolError('METHOD_NOT_FOUND', `Unknown tool: ${name}`);
   }

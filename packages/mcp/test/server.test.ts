@@ -17,6 +17,7 @@ import { fixtureBundle, part, workspaceFiles } from '../../workspace/test/fixtur
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
 const SERVER_BIN = resolve(REPO_ROOT, 'packages/mcp/src/bin.ts');
+const WAVE_EXTENSION = resolve(REPO_ROOT, 'packages/workspace/test/fixtures/export-wave.json');
 const REMOVED_TOOLS = [
   'pxs_workspace_open', 'pxs_upsert_part', 'pxs_patch_part_region', 'pxs_patch_part_anchor', 'pxs_patch_clip',
   'pxs_import_png', 'pxs_export_aseprite', 'pxs_import_aseprite', 'pxs_bake_character', 'pxs_compose_motion',
@@ -126,13 +127,13 @@ test('initialize, ping, notifications and JSON-RPC errors follow the stdio contr
   }
 });
 
-test('tools/list exposes exactly the seven v2 tools in order with v2 schemas', async () => {
+test('tools/list exposes exactly the eight v2 tools in order with v2 schemas', async () => {
   const response = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
   assert.ok(response && !('error' in response));
   const tools = (response as { result: { tools: typeof TOOLS } }).result.tools;
-  assert.equal(tools.length, 7);
+  assert.equal(tools.length, 8);
   assert.deepEqual(tools.map((tool) => tool.name), [
-    'pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview',
+    'pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview', 'pxs_export',
   ]);
   assert.deepEqual(tools, TOOLS);
   for (const tool of tools) {
@@ -144,7 +145,7 @@ test('tools/list exposes exactly the seven v2 tools in order with v2 schemas', a
     assert.equal(REMOVED_TOOLS.includes(tool.name), false);
   }
 
-  const [init, validate, render, build, checkpoint, undo, preview] = tools;
+  const [init, validate, render, build, checkpoint, undo, preview, exportTool] = tools;
   assert.deepEqual(Object.keys(propertiesOf(init)).sort(), ['template', 'workspace']);
   assert.deepEqual(init.inputSchema.required, ['workspace']);
   assert.equal(propertiesOf(init).template.type, 'string');
@@ -174,11 +175,25 @@ test('tools/list exposes exactly the seven v2 tools in order with v2 schemas', a
   assert.deepEqual(preview.inputSchema.required, ['workspace']);
   assert.equal(propertiesOf(preview).action.type, 'string');
   assert.equal(propertiesOf(preview).frame.type, 'integer');
+
+  assert.deepEqual(Object.keys(propertiesOf(exportTool)).sort(), [
+    'actions', 'background', 'extensions', 'facing', 'formats', 'hideEquipment', 'out', 'padding', 'scale', 'workspace',
+  ]);
+  assert.deepEqual(exportTool.inputSchema.required, ['workspace', 'out']);
+  assert.equal(propertiesOf(exportTool).out.type, 'string');
+  assert.equal(propertiesOf(exportTool).formats.type, 'string');
+  assert.equal(propertiesOf(exportTool).actions.type, 'string');
+  assert.equal(propertiesOf(exportTool).scale.type, 'integer');
+  assert.equal(propertiesOf(exportTool).padding.type, 'integer');
+  assert.equal(propertiesOf(exportTool).facing.type, 'string');
+  assert.equal(propertiesOf(exportTool).hideEquipment.type, 'boolean');
+  assert.equal(propertiesOf(exportTool).background.type, 'string');
+  assert.equal(propertiesOf(exportTool).extensions.type, 'string');
 });
 
 test('MCP sources import no craft, runtime or bakery package and retain no legacy tool paths', () => {
   const sourceDir = resolve(REPO_ROOT, 'packages/mcp/src');
-  const forbidden = /@pxs-gen\/(craft|runtime|bakery)|BehaviorTree|bt\.json|bake|aseprite|concept|motion|multi-tier|pxs_workspace_open|pxs_upsert_part|pxs_simulate/i;
+  const forbidden = /@pxs-gen\/(craft|runtime|bakery)|BehaviorTree|bt\.json|bake|export-aseprite|import-aseprite|pxs_export_aseprite|pxs_import_aseprite|concept|motion|multi-tier|pxs_workspace_open|pxs_upsert_part|pxs_simulate/i;
   for (const name of readdirSync(sourceDir).filter((entry) => entry.endsWith('.ts')).sort()) {
     const source = readFileSync(join(sourceDir, name), 'utf8');
     assert.equal(forbidden.test(source), false, `${name} retains legacy MCP surface`);
@@ -498,7 +513,90 @@ test('stdio accepts line input and returns errors as protocol responses without 
   assert.equal(responses[4]?.error?.message, 'Unknown tool: pxs_simulate');
 });
 
-test('CLI and MCP remain consistent for the shared seven-tool authoring surface', async (t) => {
+function treeBytes(root: string, prefix = ''): Record<string, Buffer> {
+  const result: Record<string, Buffer> = {};
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) Object.assign(result, treeBytes(path, relative));
+    else result[relative] = readFileSync(path);
+  }
+  return result;
+}
+
+test('pxs_export returns the export manifest on a fresh workspace and reports unknown formats as INPUT_INVALID', async (t) => {
+  const root = await makeWorkspace(t);
+  const out = join(root, 'export-out');
+  const manifest = await toolResult('pxs_export', { workspace: root, out, formats: 'png,manifest', actions: 'idle' }) as {
+    schema: string;
+    bundleId: string;
+    sheet: { file: string; layout: string } | null;
+    options: { actions: string[] };
+  };
+  assert.equal(manifest.schema, 'pxs-gen/export-manifest/1');
+  assert.equal(manifest.bundleId, 'test-hero');
+  assert.deepEqual(manifest.options.actions, ['idle']);
+  assert.equal(manifest.sheet?.file, 'test-hero-idle.png');
+  assert.equal(manifest.sheet?.layout, 'strip');
+  assert.equal(readFileSync(join(out, 'test-hero.export.json'), 'utf8'), canonicalStringify(manifest));
+
+  const unknown = await toolError('pxs_export', { workspace: root, out: join(root, 'bad-export'), formats: 'png,bmp' });
+  assert.equal(unknown.code, 'INPUT_INVALID');
+
+  const relativeExtension = await toolError('pxs_export', {
+    workspace: root, out: join(root, 'relative-export'), extensions: 'wave.json',
+  });
+  assert.equal(relativeExtension.code, 'INPUT_INVALID');
+  assert.equal(existsSync(join(root, 'relative-export')), false);
+
+  const metadataOut = join(root, 'metadata-export');
+  const metadataManifest = await toolResult('pxs_export', {
+    workspace: root, out: metadataOut, formats: 'godot', actions: 'idle',
+  }) as { sheet: { file: string } | null; files: Array<{ path: string }> };
+  assert.equal(metadataManifest.sheet?.file, 'test-hero-idle.png');
+  assert.equal(metadataManifest.files.some((file) => file.path === 'test-hero-idle.png'), true);
+  assert.ok(readFileSync(join(metadataOut, 'test-hero-idle.png')).length > 0);
+  assert.ok(
+    readFileSync(join(metadataOut, 'test-hero.godot.tres'), 'utf8').includes('path="res://test-hero-idle.png"'),
+  );
+
+  const manifestOut = join(root, 'manifest-export');
+  const manifestOnly = await toolResult('pxs_export', {
+    workspace: root, out: manifestOut, formats: 'manifest', actions: 'idle',
+  }) as { sheet: { file: string } | null; files: Array<{ path: string }> };
+  assert.equal(manifestOnly.sheet, null);
+  assert.equal(manifestOnly.files.length, 0);
+});
+
+test('CLI and MCP pxs_export produce identical manifests and byte-identical files', async (t) => {
+  const root = await makeWorkspace(t);
+  const cliRoot = await makeWorkspace(t);
+  const mcpOut = join(root, 'export');
+  const cliOut = join(cliRoot, 'export');
+  const mcpManifest = await toolResult('pxs_export', {
+    workspace: root,
+    out: mcpOut,
+    formats: 'png,gif,frames,aseprite,texturepacker,godot,manifest,zip',
+    actions: 'idle,walk',
+    scale: 2,
+    padding: 1,
+    facing: 'w',
+    hideEquipment: true,
+    background: '#202020',
+    extensions: WAVE_EXTENSION,
+  });
+  const cli = runCli([
+    'export', cliRoot, '--out', cliOut,
+    '--formats', 'png,gif,frames,aseprite,texturepacker,godot,manifest,zip',
+    '--actions', 'idle,walk', '--scale', '2', '--padding', '1', '--facing', 'w', '--hide-equipment', '--bg', '#202020',
+    '--extension', WAVE_EXTENSION,
+  ]);
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.deepEqual(mcpManifest, JSON.parse(cli.stdout));
+  assert.deepEqual(treeBytes(mcpOut), treeBytes(cliOut));
+});
+
+test('CLI and MCP remain consistent for the shared eight-tool authoring surface', async (t) => {
   const root = await makeWorkspace(t);
   const cliRoot = await makeWorkspace(t);
   const cliValidate = runCli(['validate', cliRoot, '--strict']);

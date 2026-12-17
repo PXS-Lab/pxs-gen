@@ -20,8 +20,8 @@ import { part } from '../../workspace/test/fixtures.ts';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
 const SKILL_PATH = resolve(REPO_ROOT, 'skills/pxs-character-gen/SKILL.md');
-const SHIPPED_COMMANDS = ['build', 'checkpoint', 'init', 'preview', 'render', 'simulate', 'undo', 'validate'];
-const SHIPPED_TOOLS = ['pxs_build', 'pxs_checkpoint', 'pxs_init', 'pxs_preview', 'pxs_render', 'pxs_undo', 'pxs_validate'];
+const SHIPPED_COMMANDS = ['build', 'checkpoint', 'export', 'init', 'preview', 'render', 'simulate', 'undo', 'validate'];
+const SHIPPED_TOOLS = ['pxs_build', 'pxs_checkpoint', 'pxs_export', 'pxs_init', 'pxs_preview', 'pxs_render', 'pxs_undo', 'pxs_validate'];
 
 interface SimulateOutput {
   actionId: string;

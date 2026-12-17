@@ -19,7 +19,7 @@ import {
 import { compileV2Bundle } from '../packages/pixel/src/index.ts';
 import type { StructuralDiagnostic, V2Character } from '../packages/pixel/src/index.ts';
 import { encodePng } from '../packages/workspace/src/png.ts';
-import { encodeGif } from './render-v2-showcase.ts';
+import { encodeGif } from '../packages/workspace/src/gif.ts';
 
 export const QA_SCHEMA = 'pxs-gen/qa/1' as const;
 const SCALE = 4;
@@ -392,10 +392,9 @@ export function runQaCli(argv: readonly string[]): number {
         const frames = character.frames[actionId]!.frames;
         const tiles = actionGifPixels(frames.map((frame) => frame.rgba));
         const gif = encodeGif(
-          tiles,
+          tiles.map((rgba, index) => ({ rgba, delayMs: frames[index]!.durationMs })),
           64 * SCALE,
           64 * SCALE,
-          frames.map((frame) => frame.durationMs),
         );
         writeFile(join(options.out, `${summary.bundleId}-${actionId}.gif`), gif);
       }

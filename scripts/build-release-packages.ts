@@ -199,6 +199,7 @@ pxs-gen build ./my-hero --out ./dist/my-hero
 pxs-gen checkpoint ./my-hero --message before-edit
 pxs-gen undo ./my-hero
 pxs-gen preview --port 4173
+pxs-gen export ./my-hero --out ./dist/my-hero-export
 \`\`\`
 
 See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for full command reference and workflows.
@@ -214,7 +215,7 @@ See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for f
     files: ['dist'],
     readmeBody: () => `# @pxs-gen/mcp
 
-Model Context Protocol (MCP) stdio server exposing seven character authoring tools for [pxs-gen](https://github.com/PXS-Lab/pxs-gen):
+Model Context Protocol (MCP) stdio server exposing eight character authoring tools for [pxs-gen](https://github.com/PXS-Lab/pxs-gen):
 
 - \`pxs_init\`
 - \`pxs_validate\`
@@ -223,6 +224,7 @@ Model Context Protocol (MCP) stdio server exposing seven character authoring too
 - \`pxs_checkpoint\`
 - \`pxs_undo\`
 - \`pxs_preview\`
+- \`pxs_export\`
 
 ## Configure in an MCP Client
 
