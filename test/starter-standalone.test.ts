@@ -201,10 +201,10 @@ test('F16 standalone starter mounts, draws 64x64 frames deterministically and ma
   copyFileSync(join(EXAMPLE_DIR, 'main.js'), mainPath);
 
   const workspace = join(root, 'workspace');
-  const initialized = runCli(['init', '--template', 'starter-humanoid', workspace]);
+  const initialized = runCli(['init', workspace]);
   assert.equal(initialized.status, 0, initialized.stderr || initialized.stdout);
   const out = join(root, 'build');
-  const built = runCli(['build', '--workspace', workspace, '--out', out]);
+  const built = runCli(['build', workspace, '--out', out]);
   assert.equal(built.status, 0, built.stderr || built.stdout);
   const bundlePath = join(out, 'character.json');
   const bundle = JSON.parse(readFileSync(bundlePath, 'utf8')) as V2Bundle;

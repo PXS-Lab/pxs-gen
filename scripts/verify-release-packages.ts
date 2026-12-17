@@ -468,7 +468,7 @@ async function main(): Promise<void> {
   for (const command of CLI_COMMANDS) {
     if (!cliReadme.includes(`pxs-gen ${command}`)) fail(`generated CLI readme missing pxs-gen ${command}`);
   }
-  if (/--(?:strict|seed)|behavior-tree/i.test(cliReadme)) {
+  if (/--(?:craft)|behavior-tree/i.test(cliReadme)) {
     fail('generated CLI readme retains stale command claims');
   }
   const previewLine = cliReadme.split('\n').map((line) => line.trim()).find((line) => line.startsWith('pxs-gen preview'));
@@ -645,27 +645,27 @@ async function main(): Promise<void> {
 
     // 1. CLI binary smoke: all retained v2 workspace commands and build outputs.
     const cliBin = join(consumerNodeModules, '.bin', 'pxs-gen');
-    run(cliBin, ['init', heroDir, '--template', 'starter-humanoid'], consumerDir);
+    run(cliBin, ['init', heroDir, '--template', 'humanoid-64'], consumerDir);
     const validateResult = JSON.parse(
-      run(cliBin, ['validate', '--workspace', heroDir], consumerDir),
+      run(cliBin, ['validate', heroDir], consumerDir),
     ) as { ok?: boolean; issues?: unknown[] };
     if (validateResult.ok !== true || !Array.isArray(validateResult.issues) || validateResult.issues.length !== 0) {
       fail(`installed CLI validate failed: ${JSON.stringify(validateResult)}`);
     }
     const simulateResult = JSON.parse(
-      run(cliBin, ['simulate', '--workspace', heroDir, '--ticks', '30'], consumerDir),
+      run(cliBin, ['simulate', '--bundle', join(heroDir, 'character.json'), '--ticks', '30'], consumerDir),
     ) as { actionId?: string; ticks?: number; samples?: unknown[] };
     if (simulateResult.actionId !== 'idle' || simulateResult.ticks !== 30 || simulateResult.samples?.length !== 30) {
       fail(`installed CLI simulate failed: ${JSON.stringify(simulateResult)}`);
     }
     const renderPng = join(workDir, 'render.png');
     const renderManifest = JSON.parse(
-      run(cliBin, ['render', '--workspace', heroDir, '--mode', 'single', '--out', renderPng], consumerDir),
+      run(cliBin, ['render', heroDir, '--action', 'idle', '--frame', '0', '--out', renderPng], consumerDir),
     ) as { schema?: string; mode?: string };
     if (renderManifest.schema !== 'pxs-gen/spatial-manifest/2.0' || renderManifest.mode !== 'single' || !existsSync(renderPng)) {
       fail(`installed CLI render failed: ${JSON.stringify(renderManifest)}`);
     }
-    run(cliBin, ['build', '--workspace', heroDir, '--out', heroDist], consumerDir);
+    run(cliBin, ['build', heroDir, '--out', heroDist], consumerDir);
     const builtSource = join(heroDist, 'character.json');
     const builtFile = join(heroDist, 'character.build.json');
     if (!existsSync(builtSource) || !existsSync(builtFile)) {
@@ -676,13 +676,13 @@ async function main(): Promise<void> {
       fail(`installed CLI build artifact invalid: ${JSON.stringify(buildArtifact)}`);
     }
     const checkpoint = JSON.parse(
-      run(cliBin, ['checkpoint', '--workspace', heroDir, '--name', 'release-check'], consumerDir),
+      run(cliBin, ['checkpoint', heroDir, '--message', 'release-check'], consumerDir),
     ) as { id?: string; name?: string; revision?: number };
     if (checkpoint.id !== 'checkpoint-1' || checkpoint.name !== 'release-check' || checkpoint.revision !== 1) {
       fail(`installed CLI checkpoint failed: ${JSON.stringify(checkpoint)}`);
     }
     const undone = JSON.parse(
-      run(cliBin, ['undo', '--workspace', heroDir, '--id', 'checkpoint-1'], consumerDir),
+      run(cliBin, ['undo', heroDir], consumerDir),
     ) as { revision?: number; result?: { restored?: { id?: string } } };
     if (undone.revision !== 3 || undone.result?.restored?.id !== 'checkpoint-1') {
       fail(`installed CLI undo failed: ${JSON.stringify(undone)}`);

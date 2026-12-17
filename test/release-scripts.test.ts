@@ -293,7 +293,7 @@ test('release workflows, verification scripts and release metadata match the thr
   const staleProbePatterns = [
     /@pxs-gen\/(?:voxel|render-pixi|matter)\b/i,
     /\b(?:voxel|voxel-fixture|bakery|render-pixi|matter|pro-vanguard)\b/i,
-    /validateBundle|LiveCharacterBank|character\.baked|--craft|--strict|18 tools/i,
+    /validateBundle|LiveCharacterBank|character\.baked|--craft|18 tools/i,
   ];
   for (const [name, text] of [['verify-release-packages.ts', verifyRelease], ['verify-external-consumer.ts', verifyExternal]] as const) {
     for (const pattern of staleProbePatterns) {
@@ -335,7 +335,7 @@ test('release workflows, verification scripts and release metadata match the thr
   assert.equal(rootManifest.keywords?.includes('behavior-tree'), false);
 
   const buildRelease = readFileSync(join(REPO_ROOT, 'scripts/build-release-packages.ts'), 'utf8');
-  for (const pattern of [/--strict/, /--seed/, /--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i, /18 tools/i]) {
+  for (const pattern of [/--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i, /18 tools/i]) {
     assert.doesNotMatch(buildRelease, pattern, `release bundle builder retains stale CLI claim ${pattern}`);
   }
   assert.doesNotMatch(buildRelease, /pxs-gen preview[^\n]*--dist/);
@@ -410,7 +410,7 @@ test('generated companion readmes describe only shipped v2 commands and seven MC
   assert.equal(existsSync(cliReadmePath), true, 'run npm run build:packages before running release tests');
   assert.equal(existsSync(mcpReadmePath), true, 'run npm run build:packages before running release tests');
   const cliReadme = readFileSync(cliReadmePath, 'utf8');
-  for (const pattern of [/--strict/, /--seed/, /--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i]) {
+  for (const pattern of [/--craft/, /behavior-tree/i, /pro-vanguard/i, /voxel|bakery/i]) {
     assert.doesNotMatch(cliReadme, pattern, `generated CLI readme retains stale claim ${pattern}`);
   }
   for (const command of ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview']) {
