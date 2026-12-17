@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { canonicalStringify } from '../packages/protocol/src/index.ts';
+import { PRESET_ACTION_IDS, canonicalStringify } from '../packages/protocol/src/index.ts';
 import { createViewerServer } from '../packages/viewer/src/index.ts';
 import { withMeasurementSession } from '../packages/viewer/scripts/measure-drop.mjs';
 import type { MeasurementCdp } from '../packages/viewer/scripts/measure-drop.mjs';
@@ -70,6 +70,26 @@ export interface ViewerDiagnosticsReport {
 export interface RequestedCharacterExpectation {
   bundleId: string;
   extensions: readonly string[];
+}
+
+export interface ScenarioExtensionExpectation {
+  id: string;
+  frameCount: number;
+}
+
+export interface ScenarioCharacterExpectation {
+  bundleId: string;
+  embedded: readonly ScenarioExtensionExpectation[];
+  explicit: ScenarioExtensionExpectation | null;
+  extensions: readonly string[];
+  actionCount: number;
+}
+
+export interface ScenarioReportView {
+  bundleId?: unknown;
+  extensions?: readonly string[];
+  actionCount?: unknown;
+  perAction?: Readonly<Record<string, { frameCount?: unknown } | undefined>>;
 }
 
 export interface GateInput {
@@ -169,6 +189,74 @@ export function expectedScreenshots(showcaseIds: readonly string[], showcaseOnly
 
 function sameIdList(actual: readonly string[], expected: readonly string[]): boolean {
   return actual.length === expected.length && actual.every((id, index) => id === expected[index]);
+}
+
+export function buildScenarioCharacter(
+  character: { id?: unknown; actionExtensions?: unknown },
+  extension: { id?: unknown; frames?: unknown } | null,
+): ScenarioCharacterExpectation {
+  const bundleId = typeof character.id === 'string' ? character.id : 'starter-humanoid';
+  const embedded = Array.isArray(character.actionExtensions)
+    ? character.actionExtensions.flatMap((entry) => {
+        const record = entry as { id?: unknown; frames?: unknown } | null;
+        const id = record?.id;
+        if (typeof id !== 'string') return [];
+        return [{ id, frameCount: Array.isArray(record?.frames) ? record.frames.length : 0 }];
+      })
+    : [];
+  const explicit: ScenarioExtensionExpectation | null = extension === null
+    ? null
+    : {
+        id: typeof extension.id === 'string' ? extension.id : 'wave',
+        frameCount: Array.isArray(extension.frames) ? extension.frames.length : 4,
+      };
+  const extensionList = [...embedded, ...(explicit === null ? [] : [explicit])];
+  return {
+    bundleId,
+    embedded,
+    explicit,
+    extensions: extensionList.map((entry) => entry.id),
+    actionCount: PRESET_ACTION_IDS.length + extensionList.length,
+  };
+}
+
+export function scenarioStageFailures(
+  expectation: ScenarioCharacterExpectation,
+  stage: 'character' | 'with-extension',
+  report: ScenarioReportView | null,
+  renderedButtons: readonly string[] | null = null,
+): string[] {
+  if (report === null) return [`${stage} diagnostics report missing`];
+  const failures: string[] = [];
+  if (report.bundleId !== expectation.bundleId) {
+    failures.push(`${stage} bundleId must be ${expectation.bundleId}, got ${String(report.bundleId)}`);
+  }
+  const expectedExtensions = stage === 'character'
+    ? expectation.embedded
+    : [...expectation.embedded, ...(expectation.explicit === null ? [] : [expectation.explicit])];
+  const extensionIds = expectedExtensions.map((entry) => entry.id);
+  const actualExtensions = report.extensions ?? [];
+  if (!sameIdList(actualExtensions, extensionIds)) {
+    failures.push(`${stage} extensions must be [${extensionIds.join(', ')}], got [${actualExtensions.join(', ')}]`);
+  }
+  const expectedActionCount = stage === 'character'
+    ? PRESET_ACTION_IDS.length + expectation.embedded.length
+    : expectation.actionCount;
+  if (report.actionCount !== expectedActionCount) {
+    failures.push(`${stage} must expose ${expectedActionCount} actions, got ${String(report.actionCount)}`);
+  }
+  for (const entry of expectedExtensions) {
+    const frameCount = report.perAction?.[entry.id]?.frameCount;
+    if (frameCount !== entry.frameCount) {
+      failures.push(`${stage} extension ${entry.id} must expose ${entry.frameCount} frames, got ${String(frameCount)}`);
+    }
+  }
+  if (renderedButtons !== null) {
+    for (const id of extensionIds) {
+      if (!renderedButtons.includes(id)) failures.push(`${stage} action button ${id} must be rendered`);
+    }
+  }
+  return failures;
 }
 
 function requestedSnapshotFailures(
@@ -474,8 +562,9 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
   const scenarioFailures: string[] = [];
   const showcaseIds = options.showcaseOnly ? SHOWCASE_ONLY_IDS : SHOWCASE_SOURCES.map((entry) => entry.id);
   const outDir = options.out;
+  const requestedMode = options.character !== null || options.extension !== null;
   const characterFixture = options.character ?? CHARACTER_FIXTURE;
-  const extensionFixture = options.extension ?? WAVE_FIXTURE;
+  const extensionFixture = options.extension ?? (requestedMode ? null : WAVE_FIXTURE);
 
   const check = (condition: boolean, message: string): void => {
     if (!condition) scenarioFailures.push(message);
@@ -720,21 +809,17 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
     );
     await captureScreenshot(cdp, outDir, 'ui-toast-invalid.png', captured);
 
-    // 9. Load a character plus a pxs-action-ext/2.0 extension through the file inputs.
+    // 9. Load the requested character (or starter fixture) and the explicit/default extension through the file inputs.
     const starter = JSON.parse(readFileSync(characterFixture, 'utf8')) as {
       id?: unknown;
       actionExtensions?: unknown;
     };
-    const characterId = typeof starter.id === 'string' ? starter.id : 'starter-humanoid';
-    const embeddedExtensions = Array.isArray(starter.actionExtensions)
-      ? starter.actionExtensions.flatMap((entry) => {
-          const id = (entry as { id?: unknown } | null)?.id;
-          return typeof id === 'string' ? [id] : [];
-        })
-      : [];
-    const extension = JSON.parse(readFileSync(extensionFixture, 'utf8')) as { id?: unknown; frames?: unknown };
-    const extensionId = typeof extension.id === 'string' ? extension.id : 'wave';
-    const extensionFrameCount = Array.isArray(extension.frames) ? extension.frames.length : 4;
+    const extension = extensionFixture === null
+      ? null
+      : JSON.parse(readFileSync(extensionFixture, 'utf8')) as { id?: unknown; frames?: unknown };
+    const scenario = buildScenarioCharacter(starter, extension);
+    const characterId = scenario.bundleId;
+    const embeddedExtensions = scenario.embedded.map((entry) => entry.id);
     await setInputFiles(cdp, '#file-input', [characterFixture]);
     const loadedCharacter = await waitState(
       (candidate) => candidate.report !== null
@@ -744,10 +829,10 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
         && candidate.status === 'Loaded',
       `load character ${characterId}`,
     );
-    check(
-      sameIdList(loadedCharacter.report?.extensions ?? [], embeddedExtensions),
-      `freshly loaded character must have extensions [${embeddedExtensions.join(', ')}], got [${(loadedCharacter.report?.extensions ?? []).join(', ')}]`,
-    );
+    const embeddedDom = await evaluate<string[]>(cdp, `(() => ${JSON.stringify(embeddedExtensions)}.filter((id) => document.querySelector('[data-action-id="' + id + '"]') !== null))()`);
+    for (const failure of scenarioStageFailures(scenario, 'character', loadedCharacter.report, embeddedDom)) {
+      scenarioFailures.push(failure);
+    }
     if (options.character !== null && options.extension === null) {
       for (const failure of requestedSnapshotFailures(loadedCharacter.report, {
         bundleId: characterId,
@@ -756,32 +841,33 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
         scenarioFailures.push(failure);
       }
     }
-    await setInputFiles(cdp, '#extension-input', [extensionFixture]);
-    const withExtension = await waitState(
-      (candidate) => candidate.report !== null
-        && candidate.report.bundleId === characterId
-        && candidate.bundleId === characterId
-        && candidate.status === 'Loaded'
-        && (candidate.report.extensions ?? []).includes(extensionId)
-        && (candidate.extensionIds ?? '').includes(extensionId),
-      `attach ${extensionId} extension`,
-    );
-    check(
-      withExtension.report?.actionCount === 29,
-      `character with ${extensionId} extension must expose 29 actions, got ${withExtension.report?.actionCount}`,
-    );
-    check(
-      withExtension.report?.perAction?.[extensionId]?.frameCount === extensionFrameCount,
-      `${extensionId} extension must expose ${extensionFrameCount} frames`,
-    );
-    const extensionDom = await evaluate<{ button: boolean; count: number }>(cdp, `(() => {
-      const id = ${JSON.stringify(extensionId)};
-      return {
-        button: document.querySelector('[data-action-id="' + id + '"]') !== null,
-        count: window.__PXS_VIEWER_DIAGNOSTICS__?.actionCount ?? 0,
-      };
-    })()`);
-    check(extensionDom.button && extensionDom.count === 29, `${extensionId} action button and count must be rendered`);
+    if (scenario.explicit !== null) {
+      const extensionId = scenario.explicit.id;
+      await setInputFiles(cdp, '#extension-input', [extensionFixture!]);
+      const withExtension = await waitState(
+        (candidate) => candidate.report !== null
+          && candidate.report.bundleId === characterId
+          && candidate.bundleId === characterId
+          && candidate.status === 'Loaded'
+          && (candidate.report.extensions ?? []).includes(extensionId)
+          && (candidate.extensionIds ?? '').includes(extensionId),
+        `attach ${extensionId} extension`,
+      );
+      const extensionDom = await evaluate<{ buttons: string[]; count: number }>(cdp, `(() => {
+        const ids = ${JSON.stringify(scenario.extensions)};
+        return {
+          buttons: ids.filter((id) => document.querySelector('[data-action-id="' + id + '"]') !== null),
+          count: window.__PXS_VIEWER_DIAGNOSTICS__?.actionCount ?? 0,
+        };
+      })()`);
+      for (const failure of scenarioStageFailures(scenario, 'with-extension', withExtension.report, extensionDom.buttons)) {
+        scenarioFailures.push(failure);
+      }
+      check(
+        extensionDom.count === scenario.actionCount,
+        `${extensionId} extension action count must be ${scenario.actionCount}, got ${extensionDom.count}`,
+      );
+    }
 
     // 10. Drop bad-ext.json: extension toast, current character unchanged.
     const beforeBad = await readState();
@@ -799,8 +885,11 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
       (badState.report?.extensions ?? []).join(',') === (beforeBad.report?.extensions ?? []).join(','),
       'bad extension must not change diagnostics extensions',
     );
-    const extensionStill = await evaluate<boolean>(cdp, `document.querySelector('[data-action-id="' + ${JSON.stringify(extensionId)} + '"]') !== null`);
-    check(extensionStill, `${extensionId} action must remain after a rejected extension drop`);
+    const keepExtensionId = scenario.explicit?.id ?? embeddedExtensions[0] ?? null;
+    if (keepExtensionId !== null) {
+      const extensionStill = await evaluate<boolean>(cdp, `document.querySelector('[data-action-id="' + ${JSON.stringify(keepExtensionId)} + '"]') !== null`);
+      check(extensionStill, `${keepExtensionId} action must remain after a rejected extension drop`);
+    }
 
     // 11. Action frame strips at 8x for idle, walk and attack_sword_1.
     await setSelectValue(cdp, 'compare-select', 'off');
@@ -849,7 +938,7 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
     }
 
     // 12. Leave the final machine-diagnostics snapshot on the requested character or the clean showcase.
-    if (options.character !== null || options.extension !== null) {
+    if (requestedMode) {
       if (options.extension === null) {
         await evaluate<boolean>(cdp, `(() => {
           const input = document.getElementById('file-input');
@@ -857,7 +946,7 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
           return true;
         })()`);
         await setInputFiles(cdp, '#file-input', [characterFixture]);
-        await waitState(
+        const finalCharacter = await waitState(
           (candidate) => candidate.report !== null
             && candidate.report.bundleId === characterId
             && candidate.bundleId === characterId
@@ -866,9 +955,13 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
             && sameIdList(candidate.report.extensions ?? [], embeddedExtensions),
           'final requested character reload',
         );
+        for (const failure of scenarioStageFailures(scenario, 'character', finalCharacter.report)) {
+          scenarioFailures.push(failure);
+        }
         requestedCharacter = { bundleId: characterId, extensions: embeddedExtensions };
-      } else {
-        await waitState(
+      } else if (scenario.explicit !== null) {
+        const extensionId = scenario.explicit.id;
+        const finalCharacter = await waitState(
           (candidate) => candidate.report !== null
             && candidate.report.bundleId === characterId
             && candidate.bundleId === characterId
@@ -877,7 +970,10 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
             && (candidate.extensionIds ?? '').includes(extensionId),
           'final requested character reload',
         );
-        requestedCharacter = { bundleId: characterId, extensions: [...embeddedExtensions, extensionId] };
+        for (const failure of scenarioStageFailures(scenario, 'with-extension', finalCharacter.report)) {
+          scenarioFailures.push(failure);
+        }
+        requestedCharacter = { bundleId: characterId, extensions: scenario.extensions };
       }
     } else {
       await setSelectValue(cdp, 'showcase-select', showcaseIds[0]!);

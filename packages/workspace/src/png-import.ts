@@ -735,6 +735,48 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
   const alignedRasters = new Map<EquipmentSlot, QuantizedImage>();
   for (const [slot, entry] of alignedDefaults) alignedRasters.set(slot, entry.raster);
   const ownedMasks = resolveOwnership(alignedRasters);
+  const slotAnchorOf = (slot: EquipmentSlot): readonly [number, number] =>
+    [32 + SLOT_ANCHORS[slot][0], GROUND_Y + SLOT_ANCHORS[slot][1]] as const;
+  const defaultCrops = new Map<EquipmentSlot, Crop>();
+  for (const [slot, entry] of alignedDefaults) {
+    defaultCrops.set(
+      slot,
+      cropToRegion(ownedMasks.get(slot)!, SLOT_REGIONS[slot], slotAnchorOf(slot), entry.offCanvas),
+    );
+  }
+  interface AlignedPose {
+    shift: { dx: number; dy: number };
+    raster: QuantizedImage;
+    offCanvas: number;
+  }
+  const alignedPoses = new Map<EquipmentSlot, Map<PoseVariant, AlignedPose>>();
+  for (const [slot, variantMap] of poseImages) {
+    const defaultCrop = defaultCrops.get(slot);
+    if (defaultCrop === undefined) continue;
+    let defaultKeptCount = 0;
+    for (let index = 0; index < PIXELS; index += 1) defaultKeptCount += defaultCrop.kept[index]!;
+    const poses = new Map<PoseVariant, AlignedPose>();
+    for (const [variant, bytes] of variantMap) {
+      const loaded = loadQuantized(bytes, key);
+      const shift = findShift(loaded.mask, defaultCrop.kept, defaultKeptCount);
+      const shifted = shiftRaster(loaded, shift.dx, shift.dy);
+      poses.set(variant, { shift, raster: shifted.image, offCanvas: shifted.offCanvas });
+    }
+    alignedPoses.set(slot, poses);
+  }
+  const ownedPoseMasks = new Map<PoseVariant, Map<EquipmentSlot, Uint8Array>>();
+  const poseOwnership = (variant: PoseVariant): Map<EquipmentSlot, Uint8Array> => {
+    const cached = ownedPoseMasks.get(variant);
+    if (cached !== undefined) return cached;
+    const rasters = new Map<EquipmentSlot, QuantizedImage>();
+    for (const [slot, entry] of alignedDefaults) {
+      const pose = alignedPoses.get(slot)?.get(variant);
+      rasters.set(slot, pose === undefined ? entry.raster : pose.raster);
+    }
+    const owned = resolveOwnership(rasters);
+    ownedPoseMasks.set(variant, owned);
+    return owned;
+  };
 
   for (const equipmentSlot of EQUIPMENT_SLOTS) {
     const hasDefault = defaultImages.has(equipmentSlot);
@@ -763,17 +805,9 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
     }
 
     const region = SLOT_REGIONS[equipmentSlot];
-    const slotAnchor = [
-      32 + SLOT_ANCHORS[equipmentSlot][0],
-      GROUND_Y + SLOT_ANCHORS[equipmentSlot][1],
-    ] as const;
+    const slotAnchor = slotAnchorOf(equipmentSlot);
     const defaultRaster = aligned.raster;
-    const defaultCrop = cropToRegion(
-      ownedMasks.get(equipmentSlot)!,
-      region,
-      slotAnchor,
-      aligned.offCanvas,
-    );
+    const defaultCrop = defaultCrops.get(equipmentSlot)!;
     if (defaultCrop.overflow > 0) {
       report({
         code: 'IMPORT_OVERFLOW',
@@ -836,10 +870,10 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
 
     for (const variant of POSE_VARIANTS) {
       if (variant === 'default') continue;
-      const poseBytes = poseMap?.get(variant);
-      if (poseBytes === undefined) continue;
-      const loaded = loadQuantized(poseBytes, key);
-      const shift = findShift(loaded.mask, defaultCrop.kept, defaultKeptCount);
+      if (poseMap?.get(variant) === undefined) continue;
+      const alignedPose = alignedPoses.get(equipmentSlot)?.get(variant);
+      if (alignedPose === undefined) continue;
+      const { shift, raster } = alignedPose;
       if (shift.dx !== 0 || shift.dy !== 0) {
         report({
           code: 'IMPORT_DRIFT',
@@ -848,9 +882,8 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
           details: { dx: shift.dx, dy: shift.dy },
         });
       }
-      const shifted = shiftRaster(loaded, shift.dx, shift.dy);
-      const raster = shifted.image;
-      const crop = cropToRegion(raster.mask, region, slotAnchor, shifted.offCanvas);
+      const poseMask = poseOwnership(variant).get(equipmentSlot)!;
+      const crop = cropToRegion(poseMask, region, slotAnchor, alignedPose.offCanvas);
       if (crop.overflow > 0) {
         report({
           code: 'IMPORT_OVERFLOW',

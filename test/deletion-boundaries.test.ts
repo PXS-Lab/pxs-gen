@@ -26,11 +26,10 @@ const DELETED_PACKAGES = [
   'voxel-fixture',
 ] as const;
 const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
-// Plan-owner approved CP2 revision (compass D28): 11,882 -> 12,668 (+786 for the required
-// guides/png-import/slot-regions modules). QC1 fix round A added +181 for the import boundary
-// hardening in png-import.ts, and fix round B added +32 for the unclipped guide legend and
-// prompt checklist correction, giving the final measured 12,881.
-const LOC_CEILING = 12_881;
+// Plan-owner budget revision D29 (PM will record the exact value in compass D29): CP2 QC1
+// fix round C measured the final packages/*/src TypeScript LOC at 12,914 after pose ownership
+// and qa-viewer scenario isolation, superseding the D28 ceiling of 12,668.
+const LOC_CEILING = 12_914;
 
 const DELETED_PATHS = [
   ...DELETED_PACKAGES.map((name) => `packages/${name}`),

@@ -480,6 +480,44 @@ test('overlapping slot pixels follow step-4 priority across supplied aligned mas
   assert.equal(chest.grid.filter((row) => /^[0-9]{3}$/.test(row)).length, 1);
 });
 
+test('pose crops exclude pixels owned by a higher-priority slot default', () => {
+  const colors = ['#101010', '#808080', '#f0f0f0'];
+  const chestRgba = blank();
+  paint(chestRgba, 64, { x0: 23, x1: 25, y0: 34, y1: 34 }, colors);
+  const capeRgba = blank();
+  paint(capeRgba, 64, { x0: 12, x1: 14, y0: 28, y1: 28 }, colors);
+  const sharedChestRow = new Uint8Array(capeRgba);
+  paint(sharedChestRow, 64, { x0: 23, x1: 25, y0: 34, y1: 34 }, ['#401010', '#a04040', '#f0d0d0']);
+  const result = convertPngToParts(
+    starterBundle(),
+    options({
+      parts: {
+        chest: encodePng(64, 64, chestRgba),
+        cape: encodePng(64, 64, capeRgba),
+      },
+      poses: {
+        cape: {
+          walk_a: encodePng(64, 64, sharedChestRow),
+          walk_b: encodePng(64, 64, capeRgba),
+        },
+      },
+    }),
+  );
+  const bundle = assertStrictImport(result);
+  const cape = bundle.parts.cape!;
+  const expectedGrid = [
+    '123' + '.'.repeat(18),
+    ...Array.from({ length: 10 }, () => '.'.repeat(21)),
+  ];
+  assert.deepEqual(cape.raster.default.grid, expectedGrid);
+  assert.deepEqual(cape.raster.poses!.walk_b!.grid, expectedGrid);
+  assert.deepEqual(cape.raster.poses!.walk_a!.grid, expectedGrid);
+  const posePart = result.parts.find((part) => part.slot === 'cape' && part.pose === 'walk_a');
+  assert.ok(posePart);
+  assert.equal(posePart.width, 21);
+  assert.equal(posePart.height, 11);
+});
+
 test('a lower-priority slot with only shared pixels reports IMPORT_EMPTY', () => {
   const shared = paintedPatch(
     { x0: 30, x1: 32, y0: 34, y1: 34 },

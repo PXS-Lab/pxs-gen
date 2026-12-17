@@ -10,11 +10,13 @@ import {
   ACTION_FRAME_IDS,
   SHOWCASE_ONLY_IDS,
   UsageError,
+  buildScenarioCharacter,
   buildScenarioPlan,
   evaluateGates,
   expectedScreenshots,
   parseQaViewerArgs,
   qaViewerExitCode,
+  scenarioStageFailures,
   type GateInput,
 } from './qa-viewer.ts';
 import { SHOWCASE_SOURCES } from './generate-viewer-showcase.ts';
@@ -335,6 +337,83 @@ test('qa-viewer no-flag showcase gate remains independent of requested-character
   };
   assert.equal(input.requestedCharacter, undefined);
   assert.deepEqual(evaluateGates(input), { ok: true, failures: [] });
+});
+
+test('qa-viewer custom character scenario ignores the default wave fixture and computes expected actions', () => {
+  const starter = JSON.parse(
+    readFileSync(join(REPO_ROOT, 'fixtures', 'starter-humanoid', 'character.json'), 'utf8'),
+  ) as { id?: unknown; actionExtensions?: unknown };
+  const wave = JSON.parse(readFileSync(join(FIXTURES, 'wave.json'), 'utf8')) as { id?: unknown; frames?: unknown };
+  const noFlag = buildScenarioCharacter(starter, wave);
+  assert.equal(noFlag.bundleId, 'starter-humanoid');
+  assert.deepEqual(noFlag.extensions, ['wave']);
+  assert.deepEqual(noFlag.explicit, { id: 'wave', frameCount: 4 });
+  assert.equal(noFlag.actionCount, 29);
+
+  const embedded = { id: 'custom_step', frames: [{ durationMs: 100 }, { durationMs: 120 }] };
+  const cleanCharacter = { id: 'trial-hero', actionExtensions: [embedded] };
+  const clean = buildScenarioCharacter(cleanCharacter, null);
+  assert.equal(clean.bundleId, 'trial-hero');
+  assert.equal(clean.explicit, null);
+  assert.deepEqual(clean.extensions, ['custom_step']);
+  assert.equal(clean.actionCount, 29);
+
+  const cleanReport = {
+    bundleId: 'trial-hero',
+    extensions: ['custom_step'],
+    actionCount: 29,
+    errorCount: 0,
+    poseMissingCount: 0,
+    overflowCount: 0,
+    perAction: { custom_step: { frameCount: 2 } },
+  };
+  assert.deepEqual(scenarioStageFailures(clean, 'character', cleanReport, ['custom_step']), []);
+  const cleanInput: GateFixture = {
+    ...passingGateInput(),
+    diagnostics: { window: cleanReport, script: '{}', equal: true },
+    requestedCharacter: { bundleId: 'trial-hero', extensions: ['custom_step'] },
+  };
+  const cleanResult = evaluateGates(cleanInput);
+  assert.deepEqual(cleanResult, { ok: true, failures: [] });
+  assert.equal(qaViewerExitCode(cleanResult), 0);
+
+  const waveAttached = { ...cleanReport, extensions: ['custom_step', 'wave'], actionCount: 30 };
+  const waveFailures = scenarioStageFailures(clean, 'character', waveAttached, ['custom_step']);
+  assert.ok(waveFailures.some((failure) => /extensions/.test(failure)));
+  assert.ok(waveFailures.some((failure) => /actions/.test(failure)));
+  assert.ok(scenarioStageFailures(clean, 'character', cleanReport, []).some((failure) => /button/.test(failure)));
+  assert.ok(
+    scenarioStageFailures(clean, 'character', { ...cleanReport, perAction: { custom_step: { frameCount: 3 } } }, ['custom_step'])
+      .some((failure) => /frames/.test(failure)),
+  );
+  const failingInput: GateFixture = {
+    ...cleanInput,
+    diagnostics: { window: { ...cleanReport, errorCount: 2 }, script: '{}', equal: true },
+  };
+  const failingResult = evaluateGates(failingInput);
+  assert.equal(qaViewerExitCode(failingResult), 1);
+  assert.ok(failingResult.failures.some((failure) => /errorCount/.test(failure)));
+
+  const explicit = buildScenarioCharacter(cleanCharacter, { id: 'wave', frames: [{}, {}, {}, {}] });
+  assert.deepEqual(explicit.extensions, ['custom_step', 'wave']);
+  assert.deepEqual(explicit.explicit, { id: 'wave', frameCount: 4 });
+  assert.equal(explicit.actionCount, 30);
+  assert.deepEqual(scenarioStageFailures(explicit, 'character', cleanReport, ['custom_step']), []);
+  const withExplicit = {
+    ...cleanReport,
+    extensions: ['custom_step', 'wave'],
+    actionCount: 30,
+    perAction: { custom_step: { frameCount: 2 }, wave: { frameCount: 4 } },
+  };
+  assert.deepEqual(scenarioStageFailures(explicit, 'with-extension', withExplicit, ['custom_step', 'wave']), []);
+  assert.ok(scenarioStageFailures(explicit, 'with-extension', withExplicit, ['custom_step']).some((failure) => /button/.test(failure)));
+  assert.ok(scenarioStageFailures(explicit, 'with-extension', cleanReport, ['custom_step', 'wave']).some((failure) => /extensions/.test(failure)));
+  const explicitGateInput: GateFixture = {
+    ...passingGateInput(),
+    diagnostics: { window: withExplicit, script: '{}', equal: true },
+    requestedCharacter: { bundleId: 'trial-hero', extensions: ['custom_step', 'wave'] },
+  };
+  assert.deepEqual(evaluateGates(explicitGateInput), { ok: true, failures: [] });
 });
 
 test('qa-viewer CLI reports usage errors with exit 2 without launching a browser', () => {
