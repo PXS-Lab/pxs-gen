@@ -265,6 +265,7 @@ const ACTION_SECTIONS = [
   'Goal',
   'Canvas and grid',
   'Motion brief',
+  'Layer color key',
   'Pose rules',
   'Negative constraints',
   'Output checklist',
@@ -400,7 +401,7 @@ test('action guide mask image carries all nine layer key colors and a legend row
   assert.deepEqual(again, guide);
 });
 
-test('action guide prompt has the fixed section order, all PoseVariant ids and color key only with masks', () => {
+test('action guide prompt has the fixed section order, all PoseVariant ids and always requests the color-coded mask sheet', () => {
   const plain = buildActionGuide({
     actionId: 'wave', name: 'Wave', frames: 4, background: 'transparent', masks: false, loop: true,
   });
@@ -412,8 +413,8 @@ test('action guide prompt has the fixed section order, all PoseVariant ids and c
     assert.ok(index > previous, `section ${heading} appears in order`);
     previous = index;
   }
-  assert.equal(plain.prompt.text.includes('## Layer color key'), false);
-  for (const feature of ['4-frame 4 x 1 spritesheet', '64x64', 'Wave', 'loop: true', 'dx/dy', '[-8, 8]']) {
+  assert.equal(plain.prompt.text.includes('## Layer color key'), true);
+  for (const feature of ['4-frame 4 x 1 spritesheet', '64x64', 'Wave', 'loop: true', 'dx/dy', '[-8, 8]', 'color-coded layer-mask sheet', '--mask']) {
     assert.ok(plain.prompt.text.includes(feature), `plain prompt includes ${feature}`);
   }
   for (const pose of POSE_VARIANTS) {
@@ -424,12 +425,17 @@ test('action guide prompt has the fixed section order, all PoseVariant ids and c
   }
   const plainLowered = plain.prompt.text.toLowerCase();
   for (const color of Object.values(LAYER_KEY_COLORS)) {
-    assert.equal(plainLowered.includes(color), false, `plain prompt omits layer key color ${color}`);
+    assert.equal(plainLowered.includes(color), true, `plain prompt includes layer key color ${color}`);
   }
   for (const word of PROVIDER_WORDS) {
     const pattern = new RegExp(`(?:^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`);
     assert.equal(pattern.test(plainLowered), false, `action prompt must not name provider "${word}"`);
   }
+
+  const maskedSameLoop = buildActionGuide({
+    actionId: 'wave', name: 'Wave', frames: 4, background: 'transparent', masks: true, loop: true,
+  });
+  assert.deepEqual(maskedSameLoop.prompt, plain.prompt, 'prompt text is independent of mask image emission');
 
   const masked = buildActionGuide({
     actionId: 'wave', name: 'Wave', frames: 4, background: 'transparent', masks: true,

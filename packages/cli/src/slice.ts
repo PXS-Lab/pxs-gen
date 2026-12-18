@@ -1,7 +1,13 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-import { PRESET_ACTION_IDS, canonicalStringify, validateV2Bundle, type V2Bundle } from '@pxs-gen/protocol';
+import {
+  PRESET_ACTION_IDS,
+  canonicalStringify,
+  validateV2Bundle,
+  type LayerGroup,
+  type V2Bundle,
+} from '@pxs-gen/protocol';
 import {
   sliceActionSheet,
   type GuideBackground,
@@ -13,13 +19,13 @@ import { CliError, parseCommandArgs, type WorkspaceCommandResult } from './works
 export const SLICE_USAGE = [
   'Usage: pxs-gen slice <dir|bundle.json> --sheet <png> --id <action-id> --name <text> --frames <n>',
   '              [--layout strip|grid] [--columns <n>] [--loop|--no-loop] [--duration <ms>]',
-  '              [--align 0..8] [--colors 4|8|16] [--pass 1|2|3] [--bg transparent|#rrggbb]',
-  '              [--out <file>] [--out-dir <dir>]',
+  '              [--mask <png>] [--layer <group>=<png>[,...]] [--align 0..8] [--colors 4|8|16]',
+  '              [--pass 1|2|3] [--bg transparent|#rrggbb] [--out <file>] [--out-dir <dir>]',
 ].join('\n');
 
 const VALUE_FLAGS = [
   '--sheet', '--id', '--name', '--frames', '--layout', '--columns', '--loop', '--no-loop',
-  '--duration', '--align', '--colors', '--pass', '--bg', '--out', '--out-dir', '--layer',
+  '--duration', '--align', '--colors', '--pass', '--bg', '--out', '--out-dir', '--mask', '--layer',
 ];
 const BOOLEAN_FLAGS = ['--loop', '--no-loop'];
 const ID_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
@@ -41,7 +47,8 @@ export interface SliceRequest {
   options: SliceOptions;
   out?: string;
   outDir?: string;
-  layerGroups: string[];
+  mask?: string;
+  layers: readonly { layer: LayerGroup; path: string }[];
 }
 
 function usage(message: string): CliError {
@@ -72,9 +79,10 @@ function parseBackground(value: string | undefined): GuideBackground {
   return value === 'transparent' ? 'transparent' : value as `#${string}`;
 }
 
-function parseLayerGroups(value: string): string[] {
+function parseLayerGroups(value: string): { layer: LayerGroup; path: string }[] {
   if (value.length === 0) throw usage('--layer must not be empty');
-  const groups: string[] = [];
+  const entries: { layer: LayerGroup; path: string }[] = [];
+  const seen = new Set<string>();
   for (const entry of value.split(',')) {
     if (entry.length === 0) throw usage('--layer must not contain empty entries');
     const separator = entry.indexOf('=');
@@ -83,9 +91,11 @@ function parseLayerGroups(value: string): string[] {
     }
     const group = entry.slice(0, separator);
     if (Object.hasOwn(LAYER_GROUPS_BY_NAME, group) !== true) throw usage(`unknown layer "${group}" in --layer`);
-    groups.push(group);
+    if (seen.has(group)) throw usage(`duplicate layer "${group}" in --layer`);
+    seen.add(group);
+    entries.push({ layer: group as LayerGroup, path: entry.slice(separator + 1) });
   }
-  return groups;
+  return entries;
 }
 
 export function parseSliceArgs(args: readonly string[]): SliceRequest {
@@ -127,8 +137,9 @@ export function parseSliceArgs(args: readonly string[]): SliceRequest {
   const outDir = values.get('--out-dir');
   if (outDir !== undefined && outDir.length === 0) throw usage('--out-dir must not be empty');
   if (out !== undefined && outDir !== undefined) throw usage('--out and --out-dir are mutually exclusive');
-  const layerGroups = values.has('--layer') ? parseLayerGroups(values.get('--layer')!) : [];
-  if (layerGroups.length > 0) throw usage('layered input is not supported in this pass');
+  const mask = values.get('--mask');
+  if (mask !== undefined && mask.length === 0) throw usage('--mask must not be empty');
+  const layers = values.has('--layer') ? parseLayerGroups(values.get('--layer')!) : [];
   return {
     target,
     sheet,
@@ -147,7 +158,8 @@ export function parseSliceArgs(args: readonly string[]): SliceRequest {
     },
     out,
     outDir,
-    layerGroups,
+    mask,
+    layers,
   };
 }
 
@@ -224,7 +236,32 @@ export async function runSlice(request: SliceRequest): Promise<WorkspaceCommandR
   } catch {
     throw new CliError('INPUT_INVALID', `cannot read sheet "${request.sheet}"`, { sheet: request.sheet }, 2);
   }
-  const result = sliceActionSheet(bundle, sheet, request.options);
+  let mask: Uint8Array | undefined;
+  if (request.mask !== undefined) {
+    try {
+      mask = await readFile(request.mask);
+    } catch {
+      throw new CliError('INPUT_INVALID', `cannot read mask "${request.mask}"`, { mask: request.mask }, 2);
+    }
+  }
+  const layers: Partial<Record<LayerGroup, Uint8Array>> = {};
+  for (const entry of request.layers) {
+    try {
+      layers[entry.layer] = await readFile(entry.path);
+    } catch {
+      throw new CliError(
+        'INPUT_INVALID',
+        `cannot read layer sheet "${entry.path}"`,
+        { layer: entry.layer, path: entry.path },
+        2,
+      );
+    }
+  }
+  const result = sliceActionSheet(bundle, sheet, {
+    ...request.options,
+    ...(mask === undefined ? {} : { mask }),
+    ...(request.layers.length === 0 ? {} : { layers }),
+  });
   const output = result.ok && result.extension !== null ? result.extension : undefined;
   if (output && request.out !== undefined) {
     await mkdir(dirname(request.out), { recursive: true });

@@ -7,12 +7,12 @@ import { buildActionGuide, buildCharacterGuide, type GuideBackground } from '@px
 import { CliError, parseCommandArgs } from './workspace-commands.ts';
 
 const VALUE_FLAGS = ['--subject', '--out', '--bg', '--scale', '--id', '--name', '--frames'];
-const BOOLEAN_FLAGS = ['--loop', '--masks'];
+const BOOLEAN_FLAGS = ['--loop', '--masks', '--no-masks'];
 const ACTION_ID_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 
 export const GUIDE_USAGE = [
   'Usage: pxs-gen guide --subject character --out <dir> [--bg transparent|#rrggbb] [--scale 1..8]',
-  '       pxs-gen guide --subject action --id <action-id> --name <text> --frames <n> --out <dir> [--loop] [--masks] [--bg transparent|#rrggbb]',
+  '       pxs-gen guide --subject action --id <action-id> --name <text> --frames <n> --out <dir> [--loop] [--masks|--no-masks] [--bg transparent|#rrggbb]',
 ].join('\n');
 
 export type GuideRequest =
@@ -104,6 +104,9 @@ export function parseGuideArgs(args: readonly string[]): GuideRequest {
   if (values.has('--scale')) throw usage('--scale is only valid for --subject character');
   const name = values.get('--name');
   if (name === undefined || name.trim().length === 0) throw usage('missing required flag --name');
+  if (booleans.has('--masks') && booleans.has('--no-masks')) {
+    throw usage('--masks and --no-masks are mutually exclusive');
+  }
   return {
     subject,
     out,
@@ -112,7 +115,7 @@ export function parseGuideArgs(args: readonly string[]): GuideRequest {
     name,
     frames: parseFrames(values.get('--frames')),
     loop: booleans.has('--loop'),
-    masks: booleans.has('--masks'),
+    masks: !booleans.has('--no-masks'),
   };
 }
 

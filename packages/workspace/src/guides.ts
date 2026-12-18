@@ -533,34 +533,27 @@ function buildActionPrompt(options: {
   name: string;
   frames: number;
   loop: boolean;
-  masks: boolean;
 }): PromptTemplate {
-  const { actionId, name, frames, loop, masks } = options;
+  const { actionId, name, frames, loop } = options;
   const layerRows = LAYER_GROUPS.map((layer) => {
     const variants = ['default', ...REQUIRED_LAYER_POSES[layer]];
     return `| \`${layer}\` | ${variants.map((variant) => `\`${variant}\``).join(', ')} |`;
   });
   const poseRows = POSE_VARIANTS.map((pose) => `- \`${pose}\`: ${POSE_DESCRIPTIONS[pose]}.`);
-  const colorKeyLines = masks
-    ? [
-        'Match the optional mask guide so each pixel belongs to one layer:',
-        '',
-        ...LAYER_GROUPS.map((layer) => `- \`${layer}\`: \`${LAYER_KEY_HEX[layer]}\``),
-        '',
-        '- Background: transparent or one solid key color chosen by the user; no other pixels.',
-        '',
-      ]
-    : [];
+  const colorKeyLines = [
+    'Provide a matching color-coded mask sheet so each pixel belongs to one layer:',
+    '',
+    ...LAYER_GROUPS.map((layer) => `- \`${layer}\`: \`${LAYER_KEY_HEX[layer]}\``),
+    '',
+    '- Background: transparent or #000000; no other pixels.',
+    '',
+  ];
   const checklistLines = [
     `- One ${frames} x 1 PNG spritesheet with ${frames} frames, each cell 64x64.`,
     '- Every frame respects the ground line, the closed pose rules, the palette and the negative constraints.',
+    '- A color-coded layer-mask sheet with the same pixel dimensions as the spritesheet, using only the nine layer color keys above plus the background color.',
+    '- Slice the sheet and mask sheet with `pxs-gen slice --mask <mask.png>`, then validate the emitted extension with `pxs-gen validate --strict`.',
   ];
-  if (masks) {
-    checklistLines.push('- Optional mask sheet uses only the nine layer color keys above plus the background color.');
-  }
-  checklistLines.push(
-    `- Slice the sheet${masks ? ' (with \`--mask\` when a mask sheet is supplied)' : ''} with \`pxs-gen slice\`, then validate the emitted extension with \`pxs-gen validate --strict\`.`,
-  );
   const lines = [
     '## Goal',
     '',
@@ -581,7 +574,9 @@ function buildActionPrompt(options: {
     `- frames: ${frames}`,
     `- loop: ${loop ? 'true' : 'false'}`,
     '',
-    ...(masks ? ['## Layer color key', '', ...colorKeyLines] : []),
+    '## Layer color key',
+    '',
+    ...colorKeyLines,
     '## Pose rules',
     '',
     'These 14 closed PoseVariant ids are the only pose ids allowed; do not invent new pose ids:',
@@ -727,6 +722,6 @@ export function buildActionGuide(options: {
 
   return {
     images,
-    prompt: buildActionPrompt({ actionId, name, frames, loop, masks }),
+    prompt: buildActionPrompt({ actionId, name, frames, loop }),
   };
 }

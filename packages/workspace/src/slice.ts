@@ -1,7 +1,6 @@
 /**
  * Deterministic raw-spritesheet slicer/decomposer for pxs-gen/2.0 action
- * extensions. Pass 1-3 raw-sheet path only (mask/layered inputs are added by
- * Task 3).
+ * extensions. Supports raw sheets, a color-key mask sheet and layered input.
  */
 import { composeV2Frame, type V2LayerTransform, type V2ScenePart } from '@pxs-gen/pixel';
 import {
@@ -31,6 +30,18 @@ import { WorkspaceError } from './transaction.ts';
 const CANVAS = 64;
 const PIXELS = CANVAS * CANVAS;
 const KEY_DISTANCE_SQ = 48 * 48;
+// Fixed layer color key from spec §4.2.
+const MASK_KEY_RGB: Readonly<Record<LayerGroup, readonly [number, number, number]>> = {
+  cape: [0xaa, 0x00, 0xff],
+  legs: [0xff, 0xff, 0x00],
+  torso: [0x00, 0xff, 0xff],
+  bust: [0xff, 0x00, 0xff],
+  head: [0xff, 0x88, 0x00],
+  arms: [0x00, 0xff, 0x00],
+  offhand: [0x00, 0x00, 0xff],
+  weapon: [0xff, 0x00, 0x00],
+  vfx: [0xff, 0xff, 0xff],
+};
 
 // Mirrors LAYER_VARIANT_WHITELIST from packages/protocol/src/v2/validate.ts;
 // the protocol package does not export it and Task 2 may not edit protocol files.
@@ -103,6 +114,8 @@ export interface SliceOptions {
   colors?: 4 | 8 | 16;
   pass?: 1 | 2 | 3;
   bg?: GuideBackground;
+  mask?: Uint8Array;
+  layers?: Readonly<Partial<Record<LayerGroup, Uint8Array>>>;
 }
 
 export interface SliceResult {
@@ -163,6 +176,16 @@ interface BestMatch {
   dy: number;
   claimed: number;
   match: number;
+  outT: number;
+  f1: number;
+  clipped: number;
+}
+
+interface DirectMatch {
+  variant: PoseVariant;
+  dx: number;
+  dy: number;
+  overlap: number;
   outT: number;
   f1: number;
   clipped: number;
@@ -366,6 +389,80 @@ function maskCount(mask: Uint8Array): number {
   return total;
 }
 
+function shiftMask(mask: Uint8Array, dx: number, dy: number): Uint8Array {
+  const shifted = new Uint8Array(PIXELS);
+  for (let y = 0; y < CANVAS; y += 1) {
+    for (let x = 0; x < CANVAS; x += 1) {
+      if (mask[y * CANVAS + x] === 0) continue;
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || nx >= CANVAS || ny < 0 || ny >= CANVAS) continue;
+      shifted[ny * CANVAS + nx] = 1;
+    }
+  }
+  return shifted;
+}
+
+function classifyMaskPixel(r: number, g: number, b: number, a: number): { label: number; ambiguous: boolean } {
+  if (a < 128 || (r === 0 && g === 0 && b === 0)) return { label: 0, ambiguous: false };
+  let nearest = 0;
+  let nearestSq = Number.POSITIVE_INFINITY;
+  for (let index = 0; index < LAYER_GROUPS.length; index += 1) {
+    const key = MASK_KEY_RGB[LAYER_GROUPS[index]!];
+    const dr = r - key[0];
+    const dg = g - key[1];
+    const db = b - key[2];
+    const distanceSq = dr * dr + dg * dg + db * db;
+    if (distanceSq < nearestSq) {
+      nearestSq = distanceSq;
+      nearest = index + 1;
+    }
+  }
+  if (nearestSq > KEY_DISTANCE_SQ) return { label: 0, ambiguous: true };
+  return { label: nearest, ambiguous: false };
+}
+
+function classifyMaskCell(
+  rgba: Uint8Array,
+  maskWidth: number,
+  originX: number,
+  originY: number,
+  scale: number,
+): { layers: Record<LayerGroup, Uint8Array>; ambiguous: number } {
+  const layers = {} as Record<LayerGroup, Uint8Array>;
+  for (const layer of LAYER_GROUPS) layers[layer] = new Uint8Array(PIXELS);
+  let ambiguous = 0;
+  const counts = new Int32Array(LAYER_GROUPS.length + 1);
+  for (let ty = 0; ty < CANVAS; ty += 1) {
+    for (let tx = 0; tx < CANVAS; tx += 1) {
+      counts.fill(0);
+      let topLeftLabel = 0;
+      for (let oy = 0; oy < scale; oy += 1) {
+        for (let ox = 0; ox < scale; ox += 1) {
+          const sx = originX + tx * scale + ox;
+          const sy = originY + ty * scale + oy;
+          const at = (sy * maskWidth + sx) * 4;
+          const classified = classifyMaskPixel(rgba[at]!, rgba[at + 1]!, rgba[at + 2]!, rgba[at + 3]!);
+          if (classified.ambiguous) ambiguous += 1;
+          if (oy === 0 && ox === 0) topLeftLabel = classified.label;
+          counts[classified.label] += 1;
+        }
+      }
+      let bestLabel = 0;
+      let bestCount = -1;
+      for (let label = 0; label < counts.length; label += 1) {
+        if (counts[label]! > bestCount) {
+          bestCount = counts[label]!;
+          bestLabel = label;
+        }
+      }
+      if (counts[topLeftLabel] === bestCount) bestLabel = topLeftLabel;
+      if (bestLabel > 0) layers[LAYER_GROUPS[bestLabel - 1]!][ty * CANVAS + tx] = 1;
+    }
+  }
+  return { layers, ambiguous };
+}
+
 function maskBounds(mask: Uint8Array): { x0: number; y0: number; x1: number; y1: number; count: number } {
   let x0 = CANVAS;
   let y0 = CANVAS;
@@ -432,6 +529,48 @@ function isBetterMatch(candidate: BestMatch, best: BestMatch, variantIndex: numb
   if (variantIndex !== bestVariantIndex) return variantIndex < bestVariantIndex;
   if (candidate.dx !== best.dx) return candidate.dx < best.dx;
   return candidate.dy < best.dy;
+}
+
+function isBetterDirect(candidate: DirectMatch, best: DirectMatch, variantIndex: number, bestVariantIndex: number): boolean {
+  if (candidate.f1 !== best.f1) return candidate.f1 > best.f1;
+  if (candidate.overlap !== best.overlap) return candidate.overlap > best.overlap;
+  const dist = Math.abs(candidate.dx) + Math.abs(candidate.dy);
+  const bestDist = Math.abs(best.dx) + Math.abs(best.dy);
+  if (dist !== bestDist) return dist < bestDist;
+  if (variantIndex !== bestVariantIndex) return variantIndex < bestVariantIndex;
+  if (candidate.dx !== best.dx) return candidate.dx < best.dx;
+  return candidate.dy < best.dy;
+}
+
+function evaluateDirectCandidate(
+  candidate: LayerCandidate,
+  dx: number,
+  dy: number,
+  targetMask: Uint8Array,
+  targetCount: number,
+  directCovered: Uint8Array,
+): DirectMatch {
+  let overlap = 0;
+  let outT = 0;
+  let clipped = 0;
+  for (const pixel of candidate.pixels) {
+    const nx = pixel.x + dx;
+    const ny = pixel.y + dy;
+    if (nx < 0 || nx >= CANVAS || ny < 0 || ny >= CANVAS) {
+      clipped += 1;
+      continue;
+    }
+    const index = ny * CANVAS + nx;
+    if (targetMask[index] === 1) {
+      overlap += 1;
+    } else if (directCovered[index] === 0) {
+      // Silhouette pixels over another layer's target are occluded, not redraw.
+      outT += 1;
+    }
+  }
+  const visible = overlap + outT;
+  const f1 = visible === 0 || targetCount === 0 ? 0 : (2 * overlap) / (visible + targetCount);
+  return { variant: candidate.variant, dx, dy, overlap, outT, f1, clipped };
 }
 
 function evaluateCandidate(
@@ -562,6 +701,30 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
     scale = xScale;
   }
 
+  const maskInput = options.mask === undefined ? null : decodePng(options.mask, { maxDimension: 4096 });
+  if (maskInput && (maskInput.width !== width || maskInput.height !== height)) {
+    invalidGeometry('mask sheet dimensions must match the sprite sheet', {
+      mask: { width: maskInput.width, height: maskInput.height },
+      sheet: { width, height },
+    });
+  }
+  const layeredInputs: { layer: LayerGroup; rgba: Uint8Array }[] = [];
+  if (options.layers !== undefined) {
+    for (const layer of LAYER_GROUPS) {
+      const bytes = options.layers[layer];
+      if (bytes === undefined) continue;
+      const decodedLayer = decodePng(bytes, { maxDimension: 4096 });
+      if (decodedLayer.width !== width || decodedLayer.height !== height) {
+        invalidGeometry(`layer "${layer}" sheet dimensions must match the sprite sheet`, {
+          layer,
+          sheet: { width: decodedLayer.width, height: decodedLayer.height },
+          source: { width, height },
+        });
+      }
+      layeredInputs.push({ layer, rgba: decodedLayer.rgba });
+    }
+  }
+
   const parts = effectiveParts(bundle);
   const candidatesByLayer = new Map<LayerGroup, readonly LayerCandidate[]>();
   for (const layer of LAYER_GROUPS) {
@@ -582,14 +745,20 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
   for (let frameIndex = 0; frameIndex < frames; frameIndex += 1) {
     const row = Math.floor(frameIndex / columns);
     const column = frameIndex % columns;
-    const downscaled = downscaleCell(
-      rgba,
-      width,
-      column * CANVAS * scale,
-      row * CANVAS * scale,
-      scale,
-      bg,
-    );
+    const originX = column * CANVAS * scale;
+    const originY = row * CANVAS * scale;
+    const maskCell = maskInput === null
+      ? null
+      : classifyMaskCell(maskInput.rgba, width, originX, originY, scale);
+    if (maskCell !== null && maskCell.ambiguous > 0) {
+      diagnostics.push({
+        code: 'MASK_AMBIGUOUS',
+        frame: frameIndex,
+        message: `mask has ${maskCell.ambiguous} pixels farther than 48 from every layer key`,
+        details: { count: maskCell.ambiguous },
+      });
+    }
+    const downscaled = downscaleCell(rgba, width, originX, originY, scale, bg);
     if (maskCount(downscaled.mask) === 0) {
       emptyFrames += 1;
       frameEmpty.push(true);
@@ -628,11 +797,96 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
       });
     }
 
+    const directTargets = new Map<LayerGroup, Uint8Array>();
+    if (maskCell !== null) {
+      for (const layer of LAYER_GROUPS) {
+        directTargets.set(layer, shiftMask(maskCell.layers[layer], alignedInfo.dx, alignedInfo.dy));
+      }
+    }
+    for (const layered of layeredInputs) {
+      const cell = downscaleCell(layered.rgba, width, originX, originY, scale, bg);
+      directTargets.set(layered.layer, shiftMask(cell.mask, alignedInfo.dx, alignedInfo.dy));
+    }
+    const directCovered = new Uint8Array(PIXELS);
+    for (const target of directTargets.values()) {
+      for (let index = 0; index < PIXELS; index += 1) {
+        if (target[index] === 1) directCovered[index] = 1;
+      }
+    }
     const remaining = new Uint8Array(aligned.mask);
+    for (let index = 0; index < PIXELS; index += 1) {
+      if (directCovered[index] === 1) remaining[index] = 0;
+    }
     const unionMask = new Uint8Array(PIXELS);
     const matches = new Map<LayerGroup, SliceLayerReport>();
+    const minDx = -Math.min(align, 20);
+    const maxDx = Math.min(align, 9);
+    const minDy = -Math.min(align, 6);
+    const maxDy = Math.min(align, 10);
+    let directUnexplained = 0;
+    let directMissing = 0;
+
+    for (const layer of LAYER_GROUPS) {
+      const target = directTargets.get(layer);
+      if (target === undefined) continue;
+      const targetCountLayer = maskCount(target);
+      const candidates = candidatesByLayer.get(layer) ?? [];
+      if (candidates.length === 0 || targetCountLayer < 4) {
+        matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
+        directUnexplained += targetCountLayer;
+        continue;
+      }
+      let best: DirectMatch | null = null;
+      let bestVariantIndex = -1;
+      for (let variantIndex = 0; variantIndex < candidates.length; variantIndex += 1) {
+        const candidate = candidates[variantIndex]!;
+        for (let dy = minDy; dy <= maxDy; dy += 1) {
+          for (let dx = minDx; dx <= maxDx; dx += 1) {
+            const match = evaluateDirectCandidate(candidate, dx, dy, target, targetCountLayer, directCovered);
+            if (!best || isBetterDirect(match, best, variantIndex, bestVariantIndex)) {
+              best = match;
+              bestVariantIndex = variantIndex;
+            }
+          }
+        }
+      }
+      if (!best) {
+        matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
+        directUnexplained += targetCountLayer;
+        continue;
+      }
+      directUnexplained += targetCountLayer - best.overlap;
+      directMissing += best.outT;
+      if (targetCountLayer >= 16 && best.f1 < 0.5) {
+        openPose = true;
+        diagnostics.push({
+          code: 'POSE_OUTSIDE_CLOSED_SET',
+          frame: frameIndex,
+          layer,
+          message: `layer "${layer}" best closed-pose F1 ${best.f1.toFixed(3)} is below 0.5`,
+          details: { variant: best.variant, dx: best.dx, dy: best.dy, f1: best.f1, pixels: targetCountLayer },
+        });
+      }
+      if (best.clipped > 0) {
+        diagnostics.push({
+          code: 'SLICE_CLIPPING',
+          frame: frameIndex,
+          layer,
+          message: `layer "${layer}" silhouette clipped ${best.clipped} pixels at the frame edge`,
+          details: { count: best.clipped },
+        });
+      }
+      matches.set(layer, {
+        layer,
+        variant: best.variant,
+        dx: best.dx,
+        dy: best.dy,
+        f1: best.f1,
+      });
+    }
 
     for (const layer of PROCESS_ORDER) {
+      if (directTargets.has(layer)) continue;
       const candidates = candidatesByLayer.get(layer) ?? [];
       if (candidates.length === 0) {
         matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
@@ -640,10 +894,6 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
       }
       let best: BestMatch | null = null;
       let bestVariantIndex = -1;
-      const minDx = -Math.min(align, 20);
-      const maxDx = Math.min(align, 9);
-      const minDy = -Math.min(align, 6);
-      const maxDy = Math.min(align, 10);
       for (let variantIndex = 0; variantIndex < candidates.length; variantIndex += 1) {
         const candidate = candidates[variantIndex]!;
         for (let dy = minDy; dy <= maxDy; dy += 1) {
@@ -712,11 +962,23 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
       });
     }
 
-    let unexplained = 0;
-    let missing = 0;
+    let unexplained = directUnexplained;
+    let missing = directMissing;
     for (let index = 0; index < PIXELS; index += 1) {
-      if (aligned.mask[index] === 1 && unionMask[index] === 0) unexplained += 1;
-      if (unionMask[index] === 1 && aligned.mask[index] === 0) missing += 1;
+      if (
+        aligned.mask[index] === 1
+        && directCovered[index] === 0
+        && unionMask[index] === 0
+      ) {
+        unexplained += 1;
+      }
+      if (
+        unionMask[index] === 1
+        && aligned.mask[index] === 0
+        && directCovered[index] === 0
+      ) {
+        missing += 1;
+      }
     }
     const targetCount = maskCount(aligned.mask);
     totalTarget += targetCount;

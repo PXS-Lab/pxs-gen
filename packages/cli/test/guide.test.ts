@@ -109,7 +109,7 @@ const ACTION_FILES = [
   'prompt-template.json',
 ] as const;
 
-test('guide --subject action writes the grid, optional masks and both prompt templates and prints canonical stdout', (t: TestContext) => {
+test('guide --subject action writes the grid, masks and both prompt templates and prints canonical stdout', (t: TestContext) => {
   const out = join(tempDir(t), 'action-guides');
   const child = runCli([
     'guide', '--subject', 'action', '--id', 'wave', '--name', 'Wave motion', '--frames', '3',
@@ -143,7 +143,7 @@ test('guide --subject action writes the grid, optional masks and both prompt tem
   assert.equal(decoded.height, 256);
 });
 
-test('guide --subject action defaults to no masks, no loop and transparent background', (t: TestContext) => {
+test('guide --subject action defaults to emitting masks, no loop and transparent background', (t: TestContext) => {
   const out = join(tempDir(t), 'action-guides');
   const child = runCli(['guide', '--subject', 'action', '--id', 'wave', '--name', 'Wave', '--frames', '2', '--out', out]);
   assert.equal(child.status, 0, child.stderr || child.stdout);
@@ -153,15 +153,36 @@ test('guide --subject action defaults to no masks, no loop and transparent backg
     name: 'Wave',
     frames: 2,
     background: 'transparent',
-    masks: false,
+    masks: true,
   });
-  const files = ['action-wave-grid.png', 'prompt-template.md', 'prompt-template.json'];
   const result: unknown = JSON.parse(child.stdout);
-  assert.deepEqual(result, { out, files, schema: 'pxs-gen/prompt-template/1' });
-  assert.deepEqual(readdirSync(out).sort(), [...files].sort());
-  assert.deepEqual(readFileSync(join(out, 'action-wave-grid.png')), Buffer.from(expected.images[0]!.png));
+  assert.deepEqual(result, { out, files: [...ACTION_FILES], schema: 'pxs-gen/prompt-template/1' });
+  assert.deepEqual(readdirSync(out).sort(), [...ACTION_FILES].sort());
+  for (const image of expected.images) {
+    assert.deepEqual(readFileSync(join(out, image.name)), Buffer.from(image.png));
+  }
   assert.equal(readFileSync(join(out, 'prompt-template.md'), 'utf8'), expected.prompt.text);
   assert.equal(readFileSync(join(out, 'prompt-template.json'), 'utf8'), canonicalStringify(expected.prompt));
+
+  const optOut = join(tempDir(t), 'action-guides-no-masks');
+  const childOptOut = runCli([
+    'guide', '--subject', 'action', '--id', 'wave', '--name', 'Wave', '--frames', '2', '--out', optOut, '--no-masks',
+  ]);
+  assert.equal(childOptOut.status, 0, childOptOut.stderr || childOptOut.stdout);
+  assert.equal(childOptOut.stderr, '');
+  const plainExpected = buildActionGuide({
+    actionId: 'wave',
+    name: 'Wave',
+    frames: 2,
+    background: 'transparent',
+    masks: false,
+  });
+  const plainFiles = ['action-wave-grid.png', 'prompt-template.md', 'prompt-template.json'];
+  const plainResult: unknown = JSON.parse(childOptOut.stdout);
+  assert.deepEqual(plainResult, { out: optOut, files: plainFiles, schema: 'pxs-gen/prompt-template/1' });
+  assert.deepEqual(readdirSync(optOut).sort(), [...plainFiles].sort());
+  assert.deepEqual(readFileSync(join(optOut, 'action-wave-grid.png')), Buffer.from(plainExpected.images[0]!.png));
+  assert.equal(readFileSync(join(optOut, 'prompt-template.md'), 'utf8'), plainExpected.prompt.text);
 });
 
 test('guide --subject action rejects invalid usage flags with exit code 1 and canonical stderr', (t: TestContext) => {
@@ -181,6 +202,7 @@ test('guide --subject action rejects invalid usage flags with exit code 1 and ca
     [...base, '--frames', '4', '--out', join(root, 'k'), '--scale', '4'],
     [...base, '--frames', '4', '--out', join(root, 'l'), '--bg', '#12345g'],
     [...base, '--frames', '4', '--out', join(root, 'm'), '--bogus'],
+    [...base, '--frames', '4', '--out', join(root, 'n'), '--masks', '--no-masks'],
     ['guide', '--subject', 'action', '--id', 'wave', '--name', 'Wave', '--frames', '4'],
   ];
   for (const args of cases) {

@@ -4,15 +4,26 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-import { compileV2Character } from '@pxs-gen/pixel';
+import { composeV2Frame, compileV2Character, type V2LayerTransform, type V2ScenePart } from '@pxs-gen/pixel';
 import {
+  ACTION_LIBRARY,
+  BODY_SLOTS,
+  EQUIPMENT_SLOTS,
   GROUND_Y,
+  HUMANOID_64_BASE,
+  LAYER_GROUPS,
   PRESET_ACTION_IDS,
+  resolvePose,
   validateActionExtension,
+  type CharacterSlot,
+  type LayerGroup,
+  type PoseRaster,
+  type PoseVariant,
   type V2Bundle,
+  type V2Part,
 } from '@pxs-gen/protocol';
 
-import { WorkspaceError, encodePng, sliceActionSheet } from '../src/index.ts';
+import { WorkspaceError, decodePng, encodePng, sliceActionSheet } from '../src/index.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const STARTER = JSON.parse(
@@ -202,5 +213,278 @@ test('sliceActionSheet is deterministic across repeated runs', () => {
   assert.deepEqual(
     sliceActionSheet(STARTER, sheet, options),
     sliceActionSheet(STARTER, sheet, options),
+  );
+});
+
+const MASK_KEYS: Readonly<Record<LayerGroup, readonly [number, number, number]>> = {
+  cape: [0xaa, 0x00, 0xff],
+  legs: [0xff, 0xff, 0x00],
+  torso: [0x00, 0xff, 0xff],
+  bust: [0xff, 0x00, 0xff],
+  head: [0xff, 0x88, 0x00],
+  arms: [0x00, 0xff, 0x00],
+  offhand: [0x00, 0x00, 0xff],
+  weapon: [0xff, 0x00, 0x00],
+  vfx: [0xff, 0xff, 0xff],
+};
+
+const SLOT_LAYER: Readonly<Record<CharacterSlot | 'vfx', LayerGroup>> = {
+  head: 'head',
+  torso: 'torso',
+  bust: 'bust',
+  arms: 'arms',
+  legs: 'legs',
+  hair: 'head',
+  helmet: 'head',
+  chest: 'torso',
+  arms_gear: 'arms',
+  legs_gear: 'legs',
+  cape: 'cape',
+  weapon: 'weapon',
+  offhand: 'offhand',
+  vfx: 'vfx',
+};
+
+function frameShift(rgba: Uint8ClampedArray | Uint8Array): { dx: number; dy: number } {
+  let x0 = 64;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < 64; y += 1) {
+    for (let x = 0; x < 64; x += 1) {
+      if (rgba[(y * 64 + x) * 4 + 3] === 0) continue;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+  }
+  return { dx: 32 - Math.floor((x0 + x1 + 1) / 2), dy: GROUND_Y - 1 - y1 };
+}
+
+function effectiveLayerParts(bundle: V2Bundle, layer: LayerGroup): { slot: CharacterSlot; part: V2Part; isBase: boolean }[] {
+  const entries: { slot: CharacterSlot; part: V2Part; isBase: boolean }[] = [];
+  for (const slot of BODY_SLOTS) {
+    if (SLOT_LAYER[slot] !== layer) continue;
+    const supplied = bundle.parts[slot];
+    entries.push(supplied
+      ? { slot, part: supplied, isBase: false }
+      : { slot, part: HUMANOID_64_BASE.bodyParts[slot], isBase: true });
+  }
+  for (const slot of EQUIPMENT_SLOTS) {
+    if (SLOT_LAYER[slot] !== layer) continue;
+    const supplied = bundle.parts[slot];
+    if (supplied && bundle.equipment[slot] === supplied.id) entries.push({ slot, part: supplied, isBase: false });
+  }
+  return entries;
+}
+
+function renderLayerSilhouette(bundle: V2Bundle, layer: LayerGroup, variant: PoseVariant): Uint8Array {
+  const scene: V2ScenePart[] = [];
+  for (const entry of effectiveLayerParts(bundle, layer)) {
+    const available: Record<string, PoseRaster> = { default: entry.part.raster.default };
+    if (entry.part.raster.poses) Object.assign(available, entry.part.raster.poses);
+    const resolution = resolvePose(variant, available);
+    if (!resolution) continue;
+    const used = resolution.used;
+    const raster = used === 'default'
+      ? entry.part.raster.default
+      : entry.part.raster.poses?.[used] ?? entry.part.raster.default;
+    scene.push({
+      slot: entry.slot,
+      part: entry.part,
+      layer,
+      isBase: entry.isBase,
+      raster,
+      dx: 0,
+      dy: 0,
+      requestedPose: variant,
+      resolvedPose: used,
+      fallbackSource: used === variant ? 'exact' : entry.isBase ? 'base' : 'part',
+      sourcePath: entry.isBase ? `/base/bodyParts/${entry.slot}` : `/parts/${entry.slot}`,
+      noOutline: entry.part.noOutline === true,
+    });
+  }
+  const silhouette = new Uint8Array(64 * 64);
+  if (scene.length === 0) return silhouette;
+  const transforms = {} as Record<LayerGroup, V2LayerTransform>;
+  for (const group of LAYER_GROUPS) {
+    transforms[group] = { dx: 0, dy: 0, variant: group === layer ? variant : 'default', hidden: group !== layer, partOverride: null };
+  }
+  const composed = composeV2Frame(scene, transforms, bundle.palette);
+  for (let index = 0; index < silhouette.length; index += 1) {
+    if (composed.rgba[index * 4 + 3]! > 0) silhouette[index] = 1;
+  }
+  return silhouette;
+}
+
+function layerShiftedSilhouette(layer: LayerGroup, frameIndex: number, shift: { dx: number; dy: number }): Uint8Array {
+  const transform = ACTION_LIBRARY.walk.frames[frameIndex]!.layers[layer];
+  const variant = transform?.variant ?? 'default';
+  const silhouette = renderLayerSilhouette(STARTER, layer, variant);
+  if (transform?.hidden === true) return new Uint8Array(64 * 64);
+  const dx = (transform?.dx ?? 0) + shift.dx;
+  const dy = (transform?.dy ?? 0) + shift.dy;
+  const out = new Uint8Array(64 * 64);
+  for (let y = 0; y < 64; y += 1) {
+    for (let x = 0; x < 64; x += 1) {
+      if (silhouette[y * 64 + x] !== 1) continue;
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || nx >= 64 || ny < 0 || ny >= 64) continue;
+      out[ny * 64 + nx] = 1;
+    }
+  }
+  return out;
+}
+
+function walkFrameShifts(): { dx: number; dy: number }[] {
+  const character = compileV2Character(STARTER);
+  return character.frames.walk!.frames.map((frame) => frameShift(frame.rgba));
+}
+
+const MASK_PAINT_ORDER: readonly LayerGroup[] = [
+  'cape', 'torso', 'bust', 'legs', 'vfx', 'weapon', 'arms', 'head', 'offhand',
+];
+
+function walkMaskSheet(): Uint8Array {
+  const scale = 2;
+  const frames = walkFrames();
+  const shifts = walkFrameShifts();
+  const width = frames.length * 64 * scale;
+  const height = 64 * scale;
+  const rgba = new Uint8Array(width * height * 4);
+  frames.forEach((_, frameIndex) => {
+    const cellX = frameIndex * 64 * scale;
+    for (const layer of MASK_PAINT_ORDER) {
+      const silhouette = layerShiftedSilhouette(layer, frameIndex, shifts[frameIndex]!);
+      const [r, g, b] = MASK_KEYS[layer];
+      for (let y = 0; y < 64; y += 1) {
+        for (let x = 0; x < 64; x += 1) {
+          if (silhouette[y * 64 + x] !== 1) continue;
+          for (let oy = 0; oy < scale; oy += 1) {
+            for (let ox = 0; ox < scale; ox += 1) {
+              const at = ((y * scale + oy) * width + cellX + x * scale + ox) * 4;
+              rgba[at] = r;
+              rgba[at + 1] = g;
+              rgba[at + 2] = b;
+              rgba[at + 3] = 255;
+            }
+          }
+        }
+      }
+    }
+  });
+  return encodePng(width, height, rgba);
+}
+
+function walkLayerSheet(layer: LayerGroup): Uint8Array {
+  const scale = 2;
+  const frames = walkFrames();
+  const shifts = walkFrameShifts();
+  const width = frames.length * 64 * scale;
+  const height = 64 * scale;
+  const rgba = new Uint8Array(width * height * 4);
+  frames.forEach((_, frameIndex) => {
+    const cellX = frameIndex * 64 * scale;
+    const silhouette = layerShiftedSilhouette(layer, frameIndex, shifts[frameIndex]!);
+    for (let y = 0; y < 64; y += 1) {
+      for (let x = 0; x < 64; x += 1) {
+        if (silhouette[y * 64 + x] !== 1) continue;
+        for (let oy = 0; oy < scale; oy += 1) {
+          for (let ox = 0; ox < scale; ox += 1) {
+            const at = ((y * scale + oy) * width + cellX + x * scale + ox) * 4;
+            rgba[at] = 255;
+            rgba[at + 1] = 255;
+            rgba[at + 2] = 255;
+            rgba[at + 3] = 255;
+          }
+        }
+      }
+    }
+  });
+  return encodePng(width, height, rgba);
+}
+
+test('sliceActionSheet mask input recovers the walk extension with no greater share than the raw strip', () => {
+  const source = walkFrames();
+  const sheet = sheetFromFrames(source, source.length, 2);
+  const mask = walkMaskSheet();
+  const base = { id: 'walk_mask', name: 'Walk', frames: 4, loop: true, durationMs: 120 } as const;
+  const raw = sliceActionSheet(STARTER, sheet, base);
+  assert.ok(raw.extension, 'raw extension is emitted');
+  const masked = sliceActionSheet(STARTER, sheet, { ...base, mask });
+  assert.equal(masked.ok, true, JSON.stringify(masked.diagnostics));
+  assert.equal(masked.proposal, null);
+  assert.ok(masked.extension, 'masked extension is emitted');
+  const validation = validateActionExtension(masked.extension, { presetIds: PRESET_ACTION_IDS });
+  assert.equal(validation.ok, true, JSON.stringify(validation.issues));
+  assert.ok(
+    masked.manualRedrawShare <= raw.manualRedrawShare,
+    `masked ${masked.manualRedrawShare} <= raw ${raw.manualRedrawShare}`,
+  );
+  assert.deepEqual(masked.extension.layers, raw.extension.layers);
+  assert.equal(masked.extension.frames.length, raw.extension.frames.length);
+  assert.equal(masked.diagnostics.some((entry) => entry.code === 'MASK_AMBIGUOUS'), false);
+});
+
+test('sliceActionSheet mask input reports MASK_AMBIGUOUS with a pixel count', () => {
+  const source = walkFrames();
+  const sheet = sheetFromFrames(source, source.length, 2);
+  const mask = decodePng(walkMaskSheet(), { maxDimension: 4096 });
+  const rgba = new Uint8Array(mask.rgba);
+  rgba[0] = 90;
+  rgba[1] = 90;
+  rgba[2] = 90;
+  rgba[3] = 255;
+  const ambiguousMask = encodePng(mask.width, mask.height, rgba);
+  const result = sliceActionSheet(STARTER, sheet, {
+    id: 'walk_mask_ambiguous',
+    name: 'Walk',
+    frames: 4,
+    mask: ambiguousMask,
+  });
+  const ambiguous = result.diagnostics.filter((entry) => entry.code === 'MASK_AMBIGUOUS');
+  assert.equal(ambiguous.length, 1);
+  assert.equal(ambiguous[0]!.frame, 0);
+  assert.deepEqual(ambiguous[0]!.details, { count: 1 });
+});
+
+test('sliceActionSheet layered input for legs and arms plus a raw sheet validates', () => {
+  const source = walkFrames();
+  const sheet = sheetFromFrames(source, source.length, 2);
+  const base = { id: 'walk_layers', name: 'Walk', frames: 4 } as const;
+  const raw = sliceActionSheet(STARTER, sheet, base);
+  const layered = sliceActionSheet(STARTER, sheet, {
+    ...base,
+    layers: { legs: walkLayerSheet('legs'), arms: walkLayerSheet('arms') },
+  });
+  assert.equal(layered.ok, true, JSON.stringify(layered.diagnostics));
+  assert.ok(layered.extension, 'layered extension is emitted');
+  const validation = validateActionExtension(layered.extension, { presetIds: PRESET_ACTION_IDS });
+  assert.equal(validation.ok, true, JSON.stringify(validation.issues));
+  assert.ok(
+    layered.manualRedrawShare <= raw.manualRedrawShare,
+    `layered ${layered.manualRedrawShare} <= raw ${raw.manualRedrawShare}`,
+  );
+});
+
+test('sliceActionSheet rejects mask and layered dimension mismatches with SHEET_INVALID', () => {
+  const source = walkFrames();
+  const sheet = sheetFromFrames(source, source.length, 2);
+  const wrong = encodePng(128, 128, new Uint8Array(128 * 128 * 4));
+  const isSheetInvalid = (error: unknown): boolean => (
+    error instanceof WorkspaceError && (error.code as string) === 'SHEET_INVALID'
+  );
+  assert.throws(
+    () => sliceActionSheet(STARTER, sheet, { id: 'mask_wrong', name: 'Walk', frames: 4, mask: wrong }),
+    isSheetInvalid,
+  );
+  assert.throws(
+    () => sliceActionSheet(STARTER, sheet, {
+      id: 'layer_wrong',
+      name: 'Walk',
+      frames: 4,
+      layers: { legs: wrong },
+    }),
+    isSheetInvalid,
   );
 });
