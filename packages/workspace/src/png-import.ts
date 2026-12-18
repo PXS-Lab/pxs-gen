@@ -79,7 +79,7 @@ const SKIN_SATURATION = [0.25, 0.75] as const;
 const SKIN_LUMA = 120;
 const FACE_WINDOW = Object.freeze({ x0: 29, y0: 30, x1: 36, y1: 34 });
 const TORSO_BAND = Object.freeze({ x0: 26, y0: 34, x1: 37, y1: 63 });
-const DARK_BUCKET = 12;
+const DARK_BUCKET = 0;
 const ID_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 const RESERVED_RAMPS: Readonly<Record<string, true>> = {
   body_primary: true,
@@ -232,16 +232,20 @@ function fitSilhouette(image: QuantizedImage): QuantizedImage {
   if (maxX < 0) return { mask: new Uint8Array(PIXELS), rgb: new Uint8Array(PIXELS * 3) };
   const sourceWidth = maxX - minX + 1;
   const sourceHeight = maxY - minY + 1;
-  const targetHeight = STANDING_HEIGHT;
+  const targetHeight: number = STANDING_HEIGHT;
   const targetWidth = Math.max(1, Math.round((sourceWidth * targetHeight) / sourceHeight));
   const left = 32 - Math.floor(targetWidth / 2);
   const top = GROUND_Y - targetHeight;
   const mask = new Uint8Array(PIXELS);
   const rgb = new Uint8Array(PIXELS * 3);
   for (let ty = 0; ty < targetHeight; ty += 1) {
-    const sy = minY + (sourceHeight === 1 ? 0 : Math.floor((ty * (sourceHeight - 1)) / (targetHeight - 1)));
+    const sy = minY + (targetHeight === 1
+      ? Math.floor((sourceHeight - 1) / 2)
+      : Math.min(sourceHeight - 1, Math.floor(((ty + 0.5) * sourceHeight) / targetHeight)));
     for (let tx = 0; tx < targetWidth; tx += 1) {
-      const sx = minX + (sourceWidth === 1 ? 0 : Math.floor((tx * (sourceWidth - 1)) / (targetWidth - 1)));
+      const sx = minX + (targetWidth === 1
+        ? Math.floor((sourceWidth - 1) / 2)
+        : Math.min(sourceWidth - 1, Math.floor(((tx + 0.5) * sourceWidth) / targetWidth)));
       const source = sy * CANVAS + sx;
       if (kept[source] === 0) continue;
       const x = left + tx;
@@ -693,16 +697,20 @@ function selectRampColors(
   }
   const entries = [...counts.values()];
   if (entries.length < rampSize) return null;
-  const bucketWeights = new Array<number>(DARK_BUCKET + 1).fill(0);
+  const bucketWeights = new Array<number>(13).fill(0);
   let darkPixels = 0;
   for (const entry of entries) {
-    const bucket = entry.saturation >= 0.25 ? Math.round(entry.hue / 30) % 12 : DARK_BUCKET;
+    const bucket = entry.luma < DARK_LUMA
+      ? DARK_BUCKET
+      : entry.saturation >= 0.25
+        ? 1 + (Math.floor(entry.hue / 30) % 12)
+        : DARK_BUCKET;
     entry.bucket = bucket;
     bucketWeights[bucket]! += entry.count;
     if (entry.luma < DARK_LUMA) darkPixels += entry.count;
   }
-  let chosen = 0;
-  for (let bucket = 1; bucket <= DARK_BUCKET; bucket += 1) {
+  let chosen = DARK_BUCKET;
+  for (let bucket = 1; bucket <= 12; bucket += 1) {
     if (bucketWeights[bucket]! > bucketWeights[chosen]!) chosen = bucket;
   }
   if (darkPixels * 2 > totalPixels) chosen = DARK_BUCKET;
@@ -721,21 +729,42 @@ function selectRampColors(
     .sort((left, right) => left.luma - right.luma || left.packed - right.packed);
   const lumas = new Set(sorted.map((entry) => entry.luma));
   if (sorted.length < rampSize || lumas.size < rampSize) return null;
+  const tierLastIndex: number[] = [];
+  let tier = -1;
+  let tierLuma = Number.NEGATIVE_INFINITY;
+  for (let index = 0; index < sorted.length; index += 1) {
+    const entry = sorted[index]!;
+    if (entry.luma !== tierLuma) {
+      tier += 1;
+      tierLuma = entry.luma;
+      tierLastIndex.push(index);
+    } else {
+      tierLastIndex[tier] = index;
+    }
+  }
   const total = sorted.reduce((sum, entry) => sum + entry.count, 0);
   const picked: typeof sorted = [];
   let cursor = -1;
   let previousLuma = Number.NEGATIVE_INFINITY;
   for (let step = 0; step < rampSize; step += 1) {
-    const target = ((step * (total - 1)) / (rampSize - 1));
+    const remainingAfter = rampSize - 1 - step;
+    const maxOrdinal = tier - remainingAfter;
+    if (maxOrdinal < 0) return null;
+    const maxIndex = tierLastIndex[maxOrdinal]!;
+    let minIndex = cursor + 1;
+    while (minIndex < sorted.length && sorted[minIndex]!.luma <= previousLuma) minIndex += 1;
+    if (minIndex > maxIndex) return null;
+    const target = (step * (total - 1)) / (rampSize - 1);
     let cumulative = 0;
-    let index = 0;
-    for (; index < sorted.length - 1; index += 1) {
+    let weightedIndex = sorted.length - 1;
+    for (let index = 0; index < sorted.length; index += 1) {
       cumulative += sorted[index]!.count;
-      if (cumulative > target) break;
+      if (cumulative > target) {
+        weightedIndex = index;
+        break;
+      }
     }
-    if (index <= cursor) index = cursor + 1;
-    while (index < sorted.length && sorted[index]!.luma <= previousLuma) index += 1;
-    if (index >= sorted.length) return null;
+    const index = Math.min(Math.max(weightedIndex, minIndex), maxIndex);
     picked.push(sorted[index]!);
     cursor = index;
     previousLuma = sorted[index]!.luma;

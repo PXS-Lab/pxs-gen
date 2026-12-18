@@ -107,6 +107,28 @@ function paintedPatch(
   return encodePng(64, 64, rgba);
 }
 
+function paintedRunPatch(
+  region: { x0: number; x1: number; y0: number; y1: number },
+  runs: readonly (readonly [string, number])[],
+): Uint8Array {
+  const rgba = blank();
+  const width = region.x1 - region.x0 + 1;
+  let index = 0;
+  for (const [hex, count] of runs) {
+    for (let step = 0; step < count; step += 1) {
+      const x = region.x0 + (index % width);
+      const y = region.y0 + Math.floor(index / width);
+      index += 1;
+      const at = (y * 64 + x) * 4;
+      rgba[at] = Number.parseInt(hex.slice(1, 3), 16);
+      rgba[at + 1] = Number.parseInt(hex.slice(3, 5), 16);
+      rgba[at + 2] = Number.parseInt(hex.slice(5, 7), 16);
+      rgba[at + 3] = 255;
+    }
+  }
+  return encodePng(64, 64, rgba);
+}
+
 function single(result: ImportResult, code: string) {
   return result.diagnostics.find((diagnostic) => diagnostic.code === code);
 }
@@ -223,9 +245,9 @@ test('hair with only default is ok and the emitted bundle passes strict validati
   for (let row = 0; row < 21; row += 1) {
     const line = part.raster.default.grid[row]!;
     if (row >= 11 && row <= 15) {
-      assert.ok(/^[0-9]{8}\.{8}[0-9]{7}$/.test(line), `face window row ${row} is cleared`);
+      assert.ok(/^[1-3]{8}\.{8}[1-3]{7}$/.test(line), `face window row ${row} is cleared`);
     } else {
-      assert.ok(/^[0-9]{23}$/.test(line), `non-face row ${row} keeps every pixel`);
+      assert.ok(/^[1-3]{23}$/.test(line), `non-face row ${row} keeps every pixel`);
     }
   }
   assert.deepEqual(part.raster.default.anchor, [11, 16]);
@@ -238,7 +260,7 @@ test('hair with only default is ok and the emitted bundle passes strict validati
     options({ preserveFace: false, parts: { hair: fixture('hair-64.png') } }),
   );
   assert.equal(kept.ok, true);
-  assert.ok(kept.bundle!.parts.hair!.raster.default.grid.every((row) => /^[0-9]{23}$/.test(row)));
+  assert.ok(kept.bundle!.parts.hair!.raster.default.grid.every((row) => /^[1-3]{23}$/.test(row)));
 });
 
 test('a six-tone ramp maps six luma-ordered colors to symbols 1..6', () => {
@@ -296,7 +318,7 @@ test('downscale majority vote breaks ties by the top-left sample', () => {
 
 test('cape without walk_a/walk_b reports POSE_COVERAGE_REQUIRED', () => {
   const rgba = blank();
-  paint(rgba, 64, { ...SLOT_REGIONS.cape }, ['#221133', '#553377', '#9977bb']);
+  paint(rgba, 64, { ...SLOT_REGIONS.cape }, ['#3c1f5a', '#553377', '#9977bb']);
   const result = convertPngToParts(
     starterBundle(),
     options({ parts: { cape: encodePng(64, 64, rgba) } }),
@@ -380,7 +402,7 @@ test('offhand with every required pose passes strict validation with an in-grid 
 
 test('cape with every required pose passes strict validation with an in-grid anchor', () => {
   const required = REQUIRED_LAYER_POSES.cape;
-  const colors = ['#221133', '#553377', '#9977bb'];
+  const colors = ['#3c1f5a', '#553377', '#9977bb'];
   const patch = { x0: 14, x1: 18, y0: 30, y1: 34 };
   const poses = Object.fromEntries(
     required.map((variant, index) => [variant, paintedPatch(patch, colors, index)]),
@@ -630,7 +652,7 @@ test('alignment counts full source foreground and reports off-canvas shifted pix
 });
 
 test('pose images pass distinct-luma eligibility and failure reports IMPORT_UNMAPPED with the pose', () => {
-  const colors = ['#221133', '#553377', '#9977bb'];
+  const colors = ['#3c1f5a', '#553377', '#9977bb'];
   const patch = { x0: 14, x1: 18, y0: 30, y1: 34 };
   const result = convertPngToParts(
     starterBundle(),
@@ -638,7 +660,7 @@ test('pose images pass distinct-luma eligibility and failure reports IMPORT_UNMA
       parts: { cape: paintedPatch(patch, colors) },
       poses: {
         cape: {
-          walk_a: paintedPatch(patch, ['#221133', '#9977bb']),
+          walk_a: paintedPatch(patch, ['#3c1f5a', '#9977bb']),
           walk_b: paintedPatch(patch, colors, 1),
         },
       },
@@ -756,7 +778,7 @@ test('hair clears exactly the inclusive face window x29..36 y30..34 by default',
   assert.equal(grid.length, 7);
   for (let row = 0; row < 7; row += 1) {
     const y = 29 + row;
-    const expected = y >= 30 && y <= 34 ? `[0-9]\\.{8}[0-9]` : `[0-9]{10}`;
+    const expected = y >= 30 && y <= 34 ? `[1-3]\\.{8}[1-3]` : `[1-3]{10}`;
     assert.match(grid[row]!, new RegExp(`^${expected}$`));
   }
   const kept = convertPngToParts(
@@ -764,7 +786,7 @@ test('hair clears exactly the inclusive face window x29..36 y30..34 by default',
     options({ preserveFace: false, parts: { hair: image } }),
   );
   assert.equal(kept.ok, true);
-  assert.ok(kept.bundle!.parts.hair!.raster.default.grid.every((row) => /^[0-9]{10}$/.test(row)));
+  assert.ok(kept.bundle!.parts.hair!.raster.default.grid.every((row) => /^[1-3]{10}$/.test(row)));
 });
 
 test('helmet parts emit hidesHair true by default and hidesHair false omits it', () => {
@@ -825,6 +847,11 @@ test('--fit drops a 1-2 px ground strip and places a 24 px silhouette at x=32 bo
   assert.deepEqual(helmetPart, {
     slot: 'helmet', partId: 'helmet-hero-1', pose: 'default', width: 15, height: 14, anchor: [7, 9], colors: 3,
   });
+  const stripeRow = '111222333111222';
+  assert.ok(
+    helmet.bundle.parts.helmet!.raster.default.grid.every((row) => row === stripeRow),
+    'pixel-center sampling preserves equal three-pixel stripe runs',
+  );
   const topRow = 35 - helmetPart.anchor[1];
   assert.equal(topRow, 26);
 
@@ -975,4 +1002,109 @@ test('a predominantly dark slot keeps the dark bucket ramp', () => {
   );
   const bundle = assertStrictImport(result);
   assert.deepEqual(bundle.palette.ramps['hair_hero-1'], darks);
+});
+
+test('skewed 3-tone weights still select three strictly increasing default tiers', () => {
+  const colors = ['#802020', '#c04040', '#f08080'];
+  const image = paintedRunPatch(
+    { x0: 25, x1: 34, y0: 20, y1: 20 },
+    [[colors[0]!, 1], [colors[1]!, 1], [colors[2]!, 8]],
+  );
+  const result = convertPngToParts(starterBundle(), options({ parts: { hair: image } }));
+  const bundle = assertStrictImport(result);
+  assert.deepEqual(bundle.palette.ramps['hair_hero-1'], colors);
+});
+
+test('skewed 6-tone weights still select six strictly increasing default tiers', () => {
+  const colors = ['#101010', '#303030', '#505050', '#707070', '#909090', '#b0b0b0'];
+  const image = paintedRunPatch(
+    { x0: 21, x1: 41, y0: 20, y1: 22 },
+    [[colors[0]!, 1], [colors[1]!, 1], [colors[2]!, 1], [colors[3]!, 1], [colors[4]!, 1], [colors[5]!, 58]],
+  );
+  const result = convertPngToParts(
+    starterBundle(),
+    options({ ramp: 6, parts: { hair: image } }),
+  );
+  const bundle = assertStrictImport(result);
+  assert.deepEqual(bundle.palette.ramps['hair_hero-1'], colors);
+});
+
+test('skewed 3-tone and 6-tone pose inputs pass distinct-tier eligibility', () => {
+  const colors3 = ['#802020', '#c04040', '#f08080'];
+  const patch = { x0: 12, x1: 16, y0: 30, y1: 34 };
+  const default3 = paintedPatch(patch, colors3);
+  const skewed3 = paintedRunPatch(patch, [[colors3[0]!, 1], [colors3[1]!, 1], [colors3[2]!, 23]]);
+  const result3 = convertPngToParts(
+    starterBundle(),
+    options({
+      parts: { cape: default3 },
+      poses: { cape: { walk_a: skewed3, walk_b: default3 } },
+    }),
+  );
+  const bundle3 = assertStrictImport(result3);
+  assert.deepEqual(bundle3.palette.ramps['cape_hero-1'], colors3);
+  assert.ok(bundle3.parts.cape!.raster.poses!.walk_a);
+
+  const colors6 = ['#101010', '#303030', '#505050', '#707070', '#909090', '#b0b0b0'];
+  const default6 = paintedPatch(patch, colors6);
+  const skewed6 = paintedRunPatch(patch, [
+    [colors6[0]!, 1], [colors6[1]!, 1], [colors6[2]!, 1],
+    [colors6[3]!, 1], [colors6[4]!, 1], [colors6[5]!, 20],
+  ]);
+  const result6 = convertPngToParts(
+    starterBundle(),
+    options({
+      ramp: 6,
+      parts: { cape: default6 },
+      poses: { cape: { walk_a: skewed6, walk_b: default6 } },
+    }),
+  );
+  const bundle6 = assertStrictImport(result6);
+  assert.deepEqual(bundle6.palette.ramps['cape_hero-1'], colors6);
+  assert.ok(bundle6.parts.cape!.raster.poses!.walk_a);
+});
+
+test('same-sector saturated dark ink is excluded from a bright red ramp', () => {
+  const reds = ['#c02020', '#e04040', '#ff7070'];
+  const image = paintedRunPatch(
+    { x0: 25, x1: 34, y0: 20, y1: 20 },
+    [['#220908', 1], [reds[0]!, 3], [reds[1]!, 3], [reds[2]!, 3]],
+  );
+  const result = convertPngToParts(starterBundle(), options({ parts: { hair: image } }));
+  const bundle = assertStrictImport(result);
+  const ramp = bundle.palette.ramps['hair_hero-1']!;
+  assert.deepEqual(ramp, reds);
+  assert.equal(ramp.includes('#220908'), false);
+});
+
+test('--fit pixel-center sampling maps a 2x48 silhouette to width 1 centered at x=32', () => {
+  const colors = ['#802020', '#c04040', '#f08080'];
+  const rgba = blank();
+  for (let y = 10; y <= 57; y += 1) {
+    const hex = colors[(y - 10) % 3]!;
+    for (let x = 30; x <= 31; x += 1) {
+      const at = (y * 64 + x) * 4;
+      rgba[at] = Number.parseInt(hex.slice(1, 3), 16);
+      rgba[at + 1] = Number.parseInt(hex.slice(3, 5), 16);
+      rgba[at + 2] = Number.parseInt(hex.slice(5, 7), 16);
+      rgba[at + 3] = 255;
+    }
+  }
+  const result = convertPngToParts(
+    starterBundle(),
+    options({ fit: true, parts: { helmet: encodePng(64, 64, rgba) } }),
+  );
+  assert.equal(result.ok, true);
+  assert.equal(single(result, 'IMPORT_DRIFT'), undefined);
+  assert.ok(result.bundle !== null);
+  assert.deepEqual(validateWorkspaceBundle(result.bundle, { strict: true }), { ok: true, issues: [] });
+  const bundle = result.bundle;
+  const part = result.parts[0]!;
+  assert.deepEqual(part, {
+    slot: 'helmet', partId: 'helmet-hero-1', pose: 'default', width: 1, height: 14, anchor: [0, 9], colors: 3,
+  });
+  const grid = bundle.parts.helmet!.raster.default.grid;
+  assert.equal(grid.length, 14);
+  assert.ok(grid.every((row) => /^[1-3]$/.test(row)));
+  assert.deepEqual([...new Set(grid)].sort(), ['1', '2', '3']);
 });
