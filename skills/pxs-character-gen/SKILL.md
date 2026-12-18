@@ -138,22 +138,24 @@ Defaults: subject `character`, background `transparent` and scale `4` (the scale
 
 ### Step 2 — Generate reference PNGs outside the tools
 
-Use the three guide PNGs plus `prompt-template.md` with any external image tool. Supply one PNG per equipment slot, or per slot and required pose. Every PNG is `64x64` or an integer multiple (`128`, `192` or `256`); larger images are rejected with `PNG_INVALID`. Transparent background (`--bg transparent`) treats `alpha < 128` as background; a key color (`--bg #rrggbb`) treats pixels within RGB distance `<= 48` as background.
+Use the three guide PNGs plus `prompt-template.md` with any external image tool. Supply one PNG per equipment slot, or per slot and required pose. Every PNG is `64x64` or an integer multiple (`128`, `192` or `256`); larger images are rejected with `PNG_INVALID`. Transparent background (`--bg transparent`) treats `alpha < 128` as background; a key color (`--bg #rrggbb`) treats pixels within RGB distance `<= 48` as background and suppresses foreground key fringe within distance `<= 96` (two passes); 4-connected foreground components smaller than `4` px are removed as speckles.
 
 ### Step 3 — Convert reference PNGs with import
 
 ```sh
-pxs-gen import <dir|bundle.json> --parts <slot>=<png>[,...] [--poses <slot>:<variant>=<png>[,...]] [--id <character-id>] [--ramp 3|6] [--bg transparent|#rrggbb] [--name-ramp <slot>=<name>[,...]] [--out <file>] [--write]
+pxs-gen import <dir|bundle.json> --parts <slot>=<png>[,...] [--poses <slot>:<variant>=<png>[,...]] [--id <character-id>] [--ramp 3|6] [--bg transparent|#rrggbb] [--name-ramp <slot>=<name>[,...]] [--fit] [--out <file>] [--write]
 ```
 
 - `--parts` supplies one PNG per equipment slot (`hair`, `helmet`, `chest`, `arms_gear`, `legs_gear`, `cape`, `weapon`, `offhand`); body slots in `--parts` report `SLOT_NOT_ALLOWED`. `--poses` supplies `<slot>:<variant>=<png>` images for required pose variants.
-- Each image is downscaled by majority vote, quantized to at most 16 colors, aligned within `±2 px` to its slot region, cropped to `SLOT_REGIONS` (`IMPORT_DRIFT` and `IMPORT_OVERFLOW` are warnings), and mapped to a 3-tone or 6-tone ramp (`--ramp 3|6`). `--name-ramp` sets a ramp name; the default is `<slot>_<characterId>`.
+- Each image is downscaled by majority vote, cleaned of key-fringe (within distance `<= 96` of the key, two passes) and speckle components (area `< 4` px), quantized to at most 16 colors, aligned within `±2 px` to its slot region (or fitted with `--fit`), cropped to `SLOT_REGIONS` (`IMPORT_DRIFT` and `IMPORT_OVERFLOW` are warnings), and mapped to a 3-tone or 6-tone ramp (`--ramp 3|6`) from the slot's dominant hue cluster (dark outline and skin-like outliers excluded unless dark pixels are the majority; fewer than `ramp` distinct luma tiers report `IMPORT_UNMAPPED`). `--name-ramp` sets a ramp name; the default is `<slot>_<characterId>`.
+- `--fit` standardizes a full-character reference supplied per slot: 4-connected components with height `<= 2` px are dropped, the remaining silhouette is nearest-neighbor scaled to height `24` px (width proportional), centered at `x = 32` with its bottom row at `y = 49` (`groundY = 50`), and `±2 px` alignment is skipped with no `IMPORT_DRIFT`.
+- Overlap priority is `helmet`, `hair`, `chest`, `arms_gear`, `legs_gear`, `weapon`, `offhand`, `cape`, except inside the torso band (`y >= 34`, `x 26..37`) where `chest` owns pixels ahead of `helmet` and `hair`. Hair imports clear the face/eyes window (`x 29..36`, `y 30..34` inclusive) before bounds and palette mapping by default (`ImportOptions.preserveFace`, default `true`; `false` keeps the pixels). Emitted `helmet` parts carry `hidesHair: true` by default (`ImportOptions.hidesHair`, default `true`; `false` omits it).
 - `SLOT_REGIONS` are inclusive canvas pixels (`x0..x1`, `y0..y1`):
 
 | Slot | Region (inclusive x, y) |
 | --- | --- |
-| `helmet` | `20..44, 18..39` |
-| `hair` | `21..43, 19..39` |
+| `helmet` | `20..44, 12..39` |
+| `hair` | `21..43, 14..39` |
 | `chest` | `23..40, 32..42` |
 | `arms_gear` | `18..46, 36..45` |
 | `legs_gear` | `23..40, 41..49` |

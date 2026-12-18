@@ -288,6 +288,47 @@ test('positional .json base creates no .pxs-gen directory', (t: TestContext) => 
   assert.equal(existsSync(join(root, '.pxs-gen')), false);
 });
 
+test('--fit fits a 24 px silhouette on the ground line without IMPORT_DRIFT', (t: TestContext) => {
+  const root = tempDir(t);
+  const rgba = new Uint8Array(64 * 64 * 4);
+  const colors = ['#802020', '#c04040', '#f08080'];
+  const set = (x: number, y: number, hex: string): void => {
+    const at = (y * 64 + x) * 4;
+    rgba[at] = Number.parseInt(hex.slice(1, 3), 16);
+    rgba[at + 1] = Number.parseInt(hex.slice(3, 5), 16);
+    rgba[at + 2] = Number.parseInt(hex.slice(5, 7), 16);
+    rgba[at + 3] = 255;
+  };
+  for (let y = 20; y <= 27; y += 1) {
+    for (let x = 30; x <= 34; x += 1) set(x, y, colors[(x - 30) % 3]!);
+  }
+  for (let y = 58; y <= 59; y += 1) {
+    for (let x = 10; x <= 50; x += 1) set(x, y, '#505050');
+  }
+  const pngPath = join(root, 'full.png');
+  writeFileSync(pngPath, encodePng(64, 64, rgba));
+  const outPath = join(root, 'fitted.json');
+  const child = runCli([
+    'import', STARTER_DIR,
+    '--parts', `helmet=${pngPath}`,
+    '--fit',
+    '--out', outPath,
+  ]);
+  assert.equal(child.status, 0, child.stderr);
+  const payload = parseStdout(child);
+  assert.equal(payload.ok, true);
+  assert.ok(Array.isArray(payload.parts));
+  assert.equal(payload.written, outPath);
+  const bundle = JSON.parse(readFileSync(outPath, 'utf8')) as V2Bundle;
+  const raster = bundle.parts.helmet!.raster.default;
+  assert.equal(raster.grid.length, 14);
+  assert.ok(raster.grid.every((row) => row.length === 15));
+  assert.deepEqual(raster.anchor, [7, 9]);
+  assert.equal(bundle.parts.helmet!.hidesHair, true);
+  const diagnostics = payload.diagnostics as Array<{ code: string }>;
+  assert.equal(diagnostics.some((diagnostic) => diagnostic.code === 'IMPORT_DRIFT'), false);
+});
+
 test('usage, input and not-ok exit codes follow the CLI contract', (t: TestContext) => {
   const root = tempDir(t);
   const missingParts = runCli(['import', STARTER_DIR]);

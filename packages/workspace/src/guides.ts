@@ -291,6 +291,9 @@ function buildCharacterPrompt(): PromptTemplate {
     '| --- | --- | --- | --- | --- |',
     ...slotRows,
     '',
+    '- Inside the torso band (y >= 34, x 26..37) chest owns pixels ahead of helmet and hair.',
+    '- Hair imports clear the face/eyes window (x 29..36, y 30..34) by default.',
+    '',
     '## Palette rules',
     '',
     '- Use 3-tone or 6-tone color ramps with strictly increasing luma from dark to light.',
@@ -319,6 +322,7 @@ function buildCharacterPrompt(): PromptTemplate {
     '- One 64x64 PNG per slot, or one 64x64 sheet containing the whole character.',
     '- Every supplied slot respects the slot regions table, palette rules and pose-variant matrix.',
     '- Convert with `pxs-gen import ./my-hero --parts hair=./hair.png --out ./trial/character.json`, then validate the converted output with `pxs-gen validate ./trial --strict`.',
+    '- When one full-character image is supplied per slot, add `--fit` to standardize the 24 px silhouette resting on groundY 50.',
   ];
   return {
     schema: 'pxs-gen/prompt-template/1',

@@ -211,7 +211,17 @@ test('character guide prompt has the fixed section order, slot table, pose matri
 
   for (const slot of EQUIPMENT_SLOTS) {
     assert.ok(text.includes(`\`${slot}\``), `prompt names slot ${slot}`);
+    const region = SLOT_REGIONS[slot];
+    assert.ok(
+      text.includes(`| \`${slot}\` | ${region.x0} | ${region.y0} | ${region.x1} | ${region.y1} |`),
+      `prompt table matches SLOT_REGIONS for ${slot}`,
+    );
   }
+  assert.ok(text.includes('| `helmet` | 20 | 12 | 44 | 39 |'));
+  assert.ok(text.includes('| `hair` | 21 | 14 | 43 | 39 |'));
+  assert.ok(text.includes('torso band (y >= 34, x 26..37)'));
+  assert.ok(text.includes('face/eyes window (x 29..36, y 30..34)'));
+  assert.ok(text.includes('--fit'));
   for (const layer of LAYER_GROUPS) {
     assert.ok(text.includes(`\`${layer}\``), `prompt names layer ${layer}`);
     for (const pose of REQUIRED_LAYER_POSES[layer]) {

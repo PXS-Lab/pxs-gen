@@ -26,10 +26,10 @@ const DELETED_PACKAGES = [
   'voxel-fixture',
 ] as const;
 const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
-// Plan-owner budget revision D29 (PM will record the exact value in compass D29): CP2 QC1
-// fix round C measured the final packages/*/src TypeScript LOC at 12,915 after pose ownership,
-// qa-viewer scenario isolation and the follow-up equipment-slot typing narrow, superseding D28.
-const LOC_CEILING = 12_915;
+// Plan-owner budget revision D30: CP2 visual fix wave V1-V3 measured the final packages/*/src
+// TypeScript LOC at 13,137 after the slot-region, ownership, face-window, hidesHair, --fit,
+// fringe/speckle cleanup and dominant-hue ramp changes, superseding D29.
+const LOC_CEILING = 13_137;
 
 const DELETED_PATHS = [
   ...DELETED_PACKAGES.map((name) => `packages/${name}`),

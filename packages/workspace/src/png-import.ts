@@ -10,6 +10,7 @@ import {
   POSE_VARIANTS,
   REQUIRED_LAYER_POSES,
   SLOT_ANCHORS,
+  STANDING_HEIGHT,
   type CharacterSlot,
   type ColorRamp,
   type EquipmentSlot,
@@ -32,6 +33,9 @@ export interface ImportOptions {
   parts: Readonly<Partial<Record<CharacterSlot, Uint8Array>>>;
   poses: Readonly<Partial<Record<CharacterSlot, Partial<Record<PoseVariant, Uint8Array>>>>>;
   rampNames: Readonly<Partial<Record<CharacterSlot, string>>>;
+  fit?: boolean;
+  preserveFace?: boolean;
+  hidesHair?: boolean;
 }
 
 export interface ImportDiagnostic {
@@ -68,6 +72,14 @@ const CANVAS = 64;
 const PIXELS = CANVAS * CANVAS;
 const MAX_PALETTE = 16;
 const KEY_DISTANCE_SQ = 48 * 48;
+const FRINGE_DISTANCE_SQ = 96 * 96;
+const DARK_LUMA = 40;
+const SKIN_HUE = [15, 50] as const;
+const SKIN_SATURATION = [0.25, 0.75] as const;
+const SKIN_LUMA = 120;
+const FACE_WINDOW = Object.freeze({ x0: 29, y0: 30, x1: 36, y1: 34 });
+const TORSO_BAND = Object.freeze({ x0: 26, y0: 34, x1: 37, y1: 63 });
+const DARK_BUCKET = 12;
 const ID_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 const RESERVED_RAMPS: Readonly<Record<string, true>> = {
   body_primary: true,
@@ -103,6 +115,16 @@ const SLOT_PRIORITY: readonly EquipmentSlot[] = [
   'offhand',
   'cape',
 ];
+const BAND_PRIORITY: readonly EquipmentSlot[] = [
+  'chest',
+  'helmet',
+  'hair',
+  'arms_gear',
+  'legs_gear',
+  'weapon',
+  'offhand',
+  'cape',
+];
 
 interface ColorEntry {
   packed: number;
@@ -110,6 +132,16 @@ interface ColorEntry {
   g: number;
   b: number;
   count: number;
+}
+
+interface RampEntry {
+  packed: number;
+  color: Rgb;
+  luma: number;
+  hue: number;
+  saturation: number;
+  count: number;
+  bucket?: number;
 }
 
 interface QuantizedImage {
@@ -134,6 +166,95 @@ interface MappedRamp {
   picked: Rgb[];
   grid: string[];
   colors: number;
+}
+
+interface MaskComponent {
+  pixels: number[];
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  height: number;
+}
+
+function maskComponents(mask: Uint8Array): MaskComponent[] {
+  const visited = new Uint8Array(PIXELS);
+  const components: MaskComponent[] = [];
+  for (let start = 0; start < PIXELS; start += 1) {
+    if (mask[start] === 0 || visited[start] !== 0) continue;
+    const stack = [start];
+    visited[start] = 1;
+    const pixels: number[] = [];
+    let x0 = CANVAS;
+    let y0 = CANVAS;
+    let x1 = -1;
+    let y1 = -1;
+    while (stack.length > 0) {
+      const index = stack.pop()!;
+      pixels.push(index);
+      const x = index % CANVAS;
+      const y = (index - x) / CANVAS;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      const neighbors = [
+        x > 0 ? index - 1 : -1,
+        x < CANVAS - 1 ? index + 1 : -1,
+        y > 0 ? index - CANVAS : -1,
+        y < CANVAS - 1 ? index + CANVAS : -1,
+      ];
+      for (const neighbor of neighbors) {
+        if (neighbor < 0 || mask[neighbor] === 0 || visited[neighbor] !== 0) continue;
+        visited[neighbor] = 1;
+        stack.push(neighbor);
+      }
+    }
+    components.push({ pixels, x0, y0, x1, y1, height: y1 - y0 + 1 });
+  }
+  return components;
+}
+
+function fitSilhouette(image: QuantizedImage): QuantizedImage {
+  const kept = new Uint8Array(PIXELS);
+  let minX = CANVAS;
+  let minY = CANVAS;
+  let maxX = -1;
+  let maxY = -1;
+  for (const component of maskComponents(image.mask)) {
+    if (component.height <= 2) continue;
+    for (const index of component.pixels) kept[index] = 1;
+    if (component.x0 < minX) minX = component.x0;
+    if (component.y0 < minY) minY = component.y0;
+    if (component.x1 > maxX) maxX = component.x1;
+    if (component.y1 > maxY) maxY = component.y1;
+  }
+  if (maxX < 0) return { mask: new Uint8Array(PIXELS), rgb: new Uint8Array(PIXELS * 3) };
+  const sourceWidth = maxX - minX + 1;
+  const sourceHeight = maxY - minY + 1;
+  const targetHeight = STANDING_HEIGHT;
+  const targetWidth = Math.max(1, Math.round((sourceWidth * targetHeight) / sourceHeight));
+  const left = 32 - Math.floor(targetWidth / 2);
+  const top = GROUND_Y - targetHeight;
+  const mask = new Uint8Array(PIXELS);
+  const rgb = new Uint8Array(PIXELS * 3);
+  for (let ty = 0; ty < targetHeight; ty += 1) {
+    const sy = minY + (sourceHeight === 1 ? 0 : Math.floor((ty * (sourceHeight - 1)) / (targetHeight - 1)));
+    for (let tx = 0; tx < targetWidth; tx += 1) {
+      const sx = minX + (sourceWidth === 1 ? 0 : Math.floor((tx * (sourceWidth - 1)) / (targetWidth - 1)));
+      const source = sy * CANVAS + sx;
+      if (kept[source] === 0) continue;
+      const x = left + tx;
+      const y = top + ty;
+      if (x < 0 || x >= CANVAS || y < 0 || y >= CANVAS) continue;
+      const target = y * CANVAS + x;
+      mask[target] = 1;
+      rgb[target * 3] = image.rgb[source * 3]!;
+      rgb[target * 3 + 1] = image.rgb[source * 3 + 1]!;
+      rgb[target * 3 + 2] = image.rgb[source * 3 + 2]!;
+    }
+  }
+  return { mask, rgb };
 }
 
 function parseKey(background: GuideBackground): Rgb | null {
@@ -301,6 +422,22 @@ function loadQuantized(bytes: Uint8Array, key: Rgb | null): QuantizedImage {
     }
   }
 
+  if (key !== null) {
+    for (let pass = 0; pass < 2; pass += 1) {
+      for (let index = 0; index < PIXELS; index += 1) {
+        if (mask[index] === 0) continue;
+        const dr = rawRgb[index * 3]! - key[0];
+        const dg = rawRgb[index * 3 + 1]! - key[1];
+        const db = rawRgb[index * 3 + 2]! - key[2];
+        if (dr * dr + dg * dg + db * db <= FRINGE_DISTANCE_SQ) mask[index] = 0;
+      }
+    }
+  }
+  for (const component of maskComponents(mask)) {
+    if (component.pixels.length >= 4) continue;
+    for (const index of component.pixels) mask[index] = 0;
+  }
+
   const entries = new Map<number, ColorEntry>();
   for (let index = 0; index < PIXELS; index += 1) {
     if (mask[index] === 0) continue;
@@ -422,15 +559,18 @@ function shiftRaster(image: QuantizedImage, dx: number, dy: number): { image: Qu
 
 function resolveOwnership(rasters: ReadonlyMap<EquipmentSlot, QuantizedImage>): Map<EquipmentSlot, Uint8Array> {
   const owner = new Int8Array(PIXELS).fill(-1);
-  for (let priority = 0; priority < SLOT_PRIORITY.length; priority += 1) {
-    const slot = SLOT_PRIORITY[priority]!;
-    const raster = rasters.get(slot);
-    if (raster === undefined) continue;
-    const region = SLOT_REGIONS[slot];
-    for (let y = region.y0; y <= region.y1; y += 1) {
-      for (let x = region.x0; x <= region.x1; x += 1) {
-        const index = y * CANVAS + x;
-        if (raster.mask[index] !== 0 && owner[index] === -1) owner[index] = priority;
+  for (let y = 0; y < CANVAS; y += 1) {
+    for (let x = 0; x < CANVAS; x += 1) {
+      const index = y * CANVAS + x;
+      const inBand = y >= TORSO_BAND.y0 && y <= TORSO_BAND.y1 && x >= TORSO_BAND.x0 && x <= TORSO_BAND.x1;
+      const order = inBand ? BAND_PRIORITY : SLOT_PRIORITY;
+      for (const slot of order) {
+        const raster = rasters.get(slot);
+        if (raster === undefined || raster.mask[index] === 0) continue;
+        const region = SLOT_REGIONS[slot];
+        if (x < region.x0 || x > region.x1 || y < region.y0 || y > region.y1) continue;
+        owner[index] = SLOT_PRIORITY.indexOf(slot);
+        break;
       }
     }
   }
@@ -440,7 +580,7 @@ function resolveOwnership(rasters: ReadonlyMap<EquipmentSlot, QuantizedImage>): 
     const region = SLOT_REGIONS[slot];
     const mask = new Uint8Array(raster.mask);
     for (const [otherSlot, otherRaster] of rasters) {
-      if (SLOT_PRIORITY.indexOf(otherSlot) >= priority) continue;
+      if (otherSlot === slot) continue;
       const otherRegion = SLOT_REGIONS[otherSlot];
       for (let y = Math.max(region.y0, otherRegion.y0); y <= Math.min(region.y1, otherRegion.y1); y += 1) {
         for (let x = Math.max(region.x0, otherRegion.x0); x <= Math.min(region.x1, otherRegion.x1); x += 1) {
@@ -454,6 +594,12 @@ function resolveOwnership(rasters: ReadonlyMap<EquipmentSlot, QuantizedImage>): 
     owned.set(slot, mask);
   }
   return owned;
+}
+
+function clearFaceWindow(mask: Uint8Array): void {
+  for (let y = FACE_WINDOW.y0; y <= FACE_WINDOW.y1; y += 1) {
+    for (let x = FACE_WINDOW.x0; x <= FACE_WINDOW.x1; x += 1) mask[y * CANVAS + x] = 0;
+  }
 }
 
 function cropToRegion(
@@ -517,31 +663,87 @@ function selectRampColors(
   rgb: Uint8Array,
   rampSize: 3 | 6,
 ): { picked: Rgb[]; colors: number } | null {
-  const colors = new Map<number, Rgb>();
-  const lumas = new Set<number>();
+  const counts = new Map<number, RampEntry>();
+  let totalPixels = 0;
   for (let y = crop.y0; y <= crop.y1; y += 1) {
     for (let x = crop.x0; x <= crop.x1; x += 1) {
       const index = y * CANVAS + x;
       if (crop.kept[index] === 0) continue;
       const color: Rgb = [rgb[index * 3]!, rgb[index * 3 + 1]!, rgb[index * 3 + 2]!];
       const packed = (color[0] << 16) | (color[1] << 8) | color[2];
-      colors.set(packed, color);
-      lumas.add(lumaOf(color));
+      totalPixels += 1;
+      const existing = counts.get(packed);
+      if (existing) {
+        existing.count += 1;
+        continue;
+      }
+      const max = Math.max(color[0], color[1], color[2]);
+      const min = Math.min(color[0], color[1], color[2]);
+      const delta = max - min;
+      const saturation = max === 0 ? 0 : delta / max;
+      let hue = 0;
+      if (delta > 0) {
+        if (max === color[0]) hue = ((color[1] - color[2]) / delta) * 60;
+        else if (max === color[1]) hue = ((color[2] - color[0]) / delta + 2) * 60;
+        else hue = ((color[0] - color[1]) / delta + 4) * 60;
+        if (hue < 0) hue += 360;
+      }
+      counts.set(packed, { packed, color, luma: lumaOf(color), hue, saturation, count: 1 });
     }
   }
-  if (colors.size < rampSize || lumas.size < rampSize) return null;
-  const sorted = [...colors.entries()]
-    .map(([packed, color]) => ({ packed, color, luma: lumaOf(color) }))
+  const entries = [...counts.values()];
+  if (entries.length < rampSize) return null;
+  const bucketWeights = new Array<number>(DARK_BUCKET + 1).fill(0);
+  let darkPixels = 0;
+  for (const entry of entries) {
+    const bucket = entry.saturation >= 0.25 ? Math.round(entry.hue / 30) % 12 : DARK_BUCKET;
+    entry.bucket = bucket;
+    bucketWeights[bucket]! += entry.count;
+    if (entry.luma < DARK_LUMA) darkPixels += entry.count;
+  }
+  let chosen = 0;
+  for (let bucket = 1; bucket <= DARK_BUCKET; bucket += 1) {
+    if (bucketWeights[bucket]! > bucketWeights[chosen]!) chosen = bucket;
+  }
+  if (darkPixels * 2 > totalPixels) chosen = DARK_BUCKET;
+  const remaining = chosen === DARK_BUCKET
+    ? entries
+    : entries.filter((entry) => {
+      if (entry.bucket === chosen) return true;
+      if (entry.luma < DARK_LUMA) return false;
+      const skinLike = entry.hue >= SKIN_HUE[0] && entry.hue <= SKIN_HUE[1]
+        && entry.saturation >= SKIN_SATURATION[0] && entry.saturation <= SKIN_SATURATION[1]
+        && entry.luma > SKIN_LUMA;
+      return !skinLike;
+    });
+  const sorted = remaining
+    .slice()
     .sort((left, right) => left.luma - right.luma || left.packed - right.packed);
-  const picked: Array<{ color: Rgb; luma: number }> = [];
+  const lumas = new Set(sorted.map((entry) => entry.luma));
+  if (sorted.length < rampSize || lumas.size < rampSize) return null;
+  const total = sorted.reduce((sum, entry) => sum + entry.count, 0);
+  const picked: typeof sorted = [];
+  let cursor = -1;
+  let previousLuma = Number.NEGATIVE_INFINITY;
   for (let step = 0; step < rampSize; step += 1) {
-    const index = Math.round((step * (sorted.length - 1)) / (rampSize - 1));
+    const target = ((step * (total - 1)) / (rampSize - 1));
+    let cumulative = 0;
+    let index = 0;
+    for (; index < sorted.length - 1; index += 1) {
+      cumulative += sorted[index]!.count;
+      if (cumulative > target) break;
+    }
+    if (index <= cursor) index = cursor + 1;
+    while (index < sorted.length && sorted[index]!.luma <= previousLuma) index += 1;
+    if (index >= sorted.length) return null;
     picked.push(sorted[index]!);
+    cursor = index;
+    previousLuma = sorted[index]!.luma;
   }
   for (let step = 1; step < picked.length; step += 1) {
     if (picked[step]!.luma <= picked[step - 1]!.luma) return null;
   }
-  return { picked: picked.map((entry) => entry.color), colors: colors.size };
+  return { picked: picked.map((entry) => entry.color), colors: entries.length };
 }
 
 function mapRamp(crop: Crop, rgb: Uint8Array, rampSize: 3 | 6): MappedRamp | null {
@@ -642,6 +844,9 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
     });
   }
 
+  const fit = options.fit === true;
+  const preserveFace = options.preserveFace !== false;
+  const hidesHair = options.hidesHair !== false;
   const defaultImages = new Map<CharacterSlot, Uint8Array>();
   for (const [rawSlot, bytes] of Object.entries(options.parts)) {
     if (bytes === undefined) continue;
@@ -725,9 +930,13 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
   for (const slot of EQUIPMENT_SLOTS) {
     const bytes = defaultImages.get(slot);
     if (bytes === undefined) continue;
+    const loaded = loadQuantized(bytes, key);
+    if (fit) {
+      alignedDefaults.set(slot, { shift: { dx: 0, dy: 0 }, raster: fitSilhouette(loaded), offCanvas: 0 });
+      continue;
+    }
     const region = SLOT_REGIONS[slot];
     const regionTarget = regionMask(region);
-    const loaded = loadQuantized(bytes, key);
     const shift = findShift(loaded.mask, regionTarget.mask, regionTarget.count);
     const shifted = shiftRaster(loaded, shift.dx, shift.dy);
     alignedDefaults.set(slot, { shift, raster: shifted.image, offCanvas: shifted.offCanvas });
@@ -739,10 +948,9 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
     [32 + SLOT_ANCHORS[slot][0], GROUND_Y + SLOT_ANCHORS[slot][1]] as const;
   const defaultCrops = new Map<EquipmentSlot, Crop>();
   for (const [slot, entry] of alignedDefaults) {
-    defaultCrops.set(
-      slot,
-      cropToRegion(ownedMasks.get(slot)!, SLOT_REGIONS[slot], slotAnchorOf(slot), entry.offCanvas),
-    );
+    const mask = ownedMasks.get(slot)!;
+    if (slot === 'hair' && preserveFace) clearFaceWindow(mask);
+    defaultCrops.set(slot, cropToRegion(mask, SLOT_REGIONS[slot], slotAnchorOf(slot), entry.offCanvas));
   }
   interface AlignedPose {
     shift: { dx: number; dy: number };
@@ -759,6 +967,10 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
     const poses = new Map<PoseVariant, AlignedPose>();
     for (const [variant, bytes] of variantMap) {
       const loaded = loadQuantized(bytes, key);
+      if (fit) {
+        poses.set(variant, { shift: { dx: 0, dy: 0 }, raster: fitSilhouette(loaded), offCanvas: 0 });
+        continue;
+      }
       const shift = findShift(loaded.mask, defaultCrop.kept, defaultKeptCount);
       const shifted = shiftRaster(loaded, shift.dx, shift.dy);
       poses.set(variant, { shift, raster: shifted.image, offCanvas: shifted.offCanvas });
@@ -884,6 +1096,7 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
         });
       }
       const poseMask = poseOwnership(variant).get(equipmentSlot)!;
+      if (equipmentSlot === 'hair' && preserveFace) clearFaceWindow(poseMask);
       const crop = cropToRegion(poseMask, region, slotAnchor, alignedPose.offCanvas);
       if (crop.overflow > 0) {
         report({
@@ -938,6 +1151,7 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
         default: defaultRasterPose,
         ...(Object.keys(rasterPoses).length > 0 ? { poses: rasterPoses } : {}),
       },
+      ...(equipmentSlot === 'helmet' && hidesHair ? { hidesHair: true } : {}),
     };
     bundle.parts = { ...bundle.parts, [equipmentSlot]: part };
     bundle.equipment = { ...bundle.equipment, [equipmentSlot]: partId };

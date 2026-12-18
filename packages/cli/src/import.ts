@@ -24,7 +24,7 @@ import {
 import { CliError, parseCommandArgs, type WorkspaceCommandResult } from './workspace-commands.ts';
 
 const VALUE_FLAGS = ['--parts', '--poses', '--id', '--ramp', '--bg', '--name-ramp', '--out'];
-const BOOLEAN_FLAGS = ['--write'];
+const BOOLEAN_FLAGS = ['--write', '--fit'];
 const SLOTS_BY_NAME: Readonly<Record<string, true>> = Object.fromEntries(
   [...BODY_SLOTS, ...EQUIPMENT_SLOTS].map((slot) => [slot, true]),
 );
@@ -34,7 +34,7 @@ const POSES_BY_NAME: Readonly<Record<string, true>> = Object.fromEntries(
 
 export const IMPORT_USAGE = [
   'Usage: pxs-gen import <dir|bundle.json> --parts <slot>=<png>[,...] [--poses <slot>:<variant>=<png>[,...]] [--id <character-id>]',
-  '              [--ramp 3|6] [--bg transparent|#rrggbb] [--name-ramp <slot>=<name>[,...]] [--out <file>] [--write]',
+  '              [--ramp 3|6] [--bg transparent|#rrggbb] [--name-ramp <slot>=<name>[,...]] [--fit] [--out <file>] [--write]',
 ].join('\n');
 
 export interface ImportRequest {
@@ -45,6 +45,7 @@ export interface ImportRequest {
   ramp: 3 | 6;
   background: GuideBackground;
   rampNames: Partial<Record<CharacterSlot, string>>;
+  fit: boolean;
   out: string | undefined;
   write: boolean;
 }
@@ -140,6 +141,7 @@ export function parseImportArgs(args: readonly string[]): ImportRequest {
   const id = values.get('--id');
   if (id !== undefined && id.length === 0) throw usage('--id must not be empty');
   const write = booleans.has('--write');
+  const fit = booleans.has('--fit');
   if (out !== undefined && write) throw usage('--out and --write cannot be used together');
   if (write && target.endsWith('.json')) {
     throw new WorkspaceError('IMPORT_INPUT_INVALID', '--write requires a workspace directory positional', { target });
@@ -154,6 +156,7 @@ export function parseImportArgs(args: readonly string[]): ImportRequest {
     ramp: parseRamp(values.get('--ramp')),
     background: parseBackground(values.get('--bg')),
     rampNames: rawRampNames === undefined ? {} : parseRampNames(rawRampNames),
+    fit,
     out,
     write,
   };
@@ -270,6 +273,7 @@ export async function runImport(request: ImportRequest): Promise<WorkspaceComman
     parts: partsRecord,
     poses: posesRecord,
     rampNames: request.rampNames,
+    fit: request.fit,
   });
 
   let written: string | undefined;
