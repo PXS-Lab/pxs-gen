@@ -6,7 +6,7 @@ The transactional character workspace and the shipped CLI/MCP authoring surfaces
 
 ## Current state
 
-`CharacterWorkspace` manages one tracked `character.json` with journaled commits, checkpoints, undo and read-only preview. The CLI exposes eight commands: `init`, `validate`, `simulate`, `render`, `build`, `checkpoint`, `undo` and `preview`; MCP exposes the seven authoring tools without CLI simulation. Preview never mutates workspace state and reports pending recovery without performing it.
+`CharacterWorkspace` manages one tracked `character.json` with journaled commits, checkpoints, undo and read-only preview. The CLI exposes twelve commands: `init`, `validate`, `simulate`, `render`, `build`, `checkpoint`, `undo`, `preview`, `export`, `guide`, `import` and `slice`; MCP exposes eight tools without CLI simulation or guide/import/slice: `pxs_init`, `pxs_validate`, `pxs_render`, `pxs_build`, `pxs_checkpoint`, `pxs_undo`, `pxs_preview` and `pxs_export`. Preview never mutates workspace state and reports pending recovery without performing it. Slice validates canonical output paths, protected roots and proposal ownership before mutation; import refuses `--out` aliasing the input bundle; export requires an empty non-file output directory. See `.agents/specs/architecture/three-skill-suite.md` for guide/import/export/slice contracts.
 
 ## Invariants
 
