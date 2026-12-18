@@ -27,12 +27,12 @@ const DELETED_PACKAGES = [
 ] as const;
 const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
 // Plan-owner budget revisions D30/D31/D32: CP2 visual fix wave V1-V3, visual-QC
-// clarifications and the visual-proof blocker fixes measured the final packages/*/src
-// TypeScript LOC at 13,185 after the slot-region, ownership, face-window, hidesHair, body-slot
-// --fit pixel-center fit, outer-slot alignment fallback, protected-joint clearing, fringe/
-// speckle cleanup, dark-first bucketing and bounded weighted-quantile ramp changes, superseding
-// D29.
-const LOC_CEILING = 13_185;
+// clarifications, visual-proof blocker fixes and visual-QC F-005/F-006 measured the final
+// packages/*/src TypeScript LOC at 13,182 after the slot-region, ownership, face-window,
+// hidesHair, body-slot --fit pixel-center fit, outer-slot alignment fallback, in-region
+// protected-joint clearing after overflow counting, fringe/speckle cleanup, dark-first
+// bucketing and bounded weighted-quantile ramp changes, superseding D29.
+const LOC_CEILING = 13_182;
 
 const DELETED_PATHS = [
   ...DELETED_PACKAGES.map((name) => `packages/${name}`),

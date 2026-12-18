@@ -856,6 +856,7 @@ test('--fit drops a 1-2 px ground strip and places a 24 px silhouette at x=32 bo
     options({ fit: true, parts: { helmet: image } }),
   );
   assert.equal(single(helmet, 'IMPORT_DRIFT'), undefined);
+  assert.deepEqual(single(helmet, 'IMPORT_OVERFLOW')?.details, { count: 150 });
   assert.ok(helmet.bundle !== null);
   const helmetPart = helmet.parts[0]!;
   assert.deepEqual(helmetPart, {
@@ -1145,6 +1146,32 @@ test('--fit chest import clears all four protected joints and passes strict vali
   assert.equal(grid[10]![5], '.');
   assert.equal(grid[10]![9], '.');
   assert.equal(grid.join('').split('.').length - 1, 4);
+});
+
+test('protected joints are cleared from default and pose crops after overflow counting', () => {
+  const colors = ['#3c1f5a', '#553377', '#9977bb'];
+  const patch = { x0: 28, x1: 36, y0: 41, y1: 44 };
+  const image = paintedPatch(patch, colors);
+  const poses = Object.fromEntries(
+    REQUIRED_LAYER_POSES.legs.map((variant) => [variant, image]),
+  );
+  const result = convertPngToParts(
+    starterBundle(),
+    options({ parts: { legs_gear: image }, poses: { legs_gear: poses } }),
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.diagnostics, []);
+  assert.ok(result.bundle !== null);
+  const defaultGrid = result.bundle.parts.legs_gear!.raster.default.grid;
+  assert.equal(defaultGrid.length, 5);
+  assert.ok(defaultGrid.every((row) => row.length === 9));
+  assert.equal(defaultGrid[1]![2], '.');
+  assert.equal(defaultGrid[1]![6], '.');
+  assert.deepEqual(defaultGrid[4], '.........');
+  for (const variant of REQUIRED_LAYER_POSES.legs) {
+    const poseGrid: readonly string[] = result.bundle.parts.legs_gear!.raster.poses![variant]!.grid;
+    assert.deepEqual(poseGrid, defaultGrid, `${variant} keeps the same joint holes`);
+  }
 });
 
 test('--fit pixel-center sampling maps a 2x48 silhouette to width 1 centered at x=32', () => {

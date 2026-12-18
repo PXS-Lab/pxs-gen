@@ -74,6 +74,10 @@ const PIXELS = CANVAS * CANVAS;
 const MAX_PALETTE = 16;
 const KEY_DISTANCE_SQ = 48 * 48;
 const FRINGE_DISTANCE_SQ = 96 * 96;
+const PROTECTED_JOINT_CELLS = new Uint8Array(PIXELS);
+for (const point of Object.values(HUMANOID_64_BASE.protectedJoints)) {
+  PROTECTED_JOINT_CELLS[point[1] * CANVAS + point[0]] = 1;
+}
 const DARK_LUMA = 40;
 const SKIN_HUE = [15, 50] as const;
 const SKIN_SATURATION = [0.25, 0.75] as const;
@@ -617,12 +621,6 @@ function clearFaceWindow(mask: Uint8Array): void {
   }
 }
 
-function clearProtectedJoints(mask: Uint8Array): void {
-  for (const point of Object.values(HUMANOID_64_BASE.protectedJoints)) {
-    mask[point[1] * CANVAS + point[0]] = 0;
-  }
-}
-
 function cropToRegion(
   mask: Uint8Array,
   region: SlotRegion,
@@ -642,6 +640,7 @@ function cropToRegion(
         overflow += 1;
         continue;
       }
+      if (PROTECTED_JOINT_CELLS[y * CANVAS + x] !== 0) continue;
       kept[y * CANVAS + x] = 1;
       if (x < x0) x0 = x;
       if (y < y0) y0 = y;
@@ -996,7 +995,6 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
   for (const [slot, entry] of alignedDefaults) {
     const mask = ownedMasks.get(slot)!;
     if (slot === 'hair' && preserveFace) clearFaceWindow(mask);
-    clearProtectedJoints(mask);
     defaultCrops.set(slot, cropToRegion(mask, SLOT_REGIONS[slot], slotAnchorOf(slot), entry.offCanvas));
   }
   interface AlignedPose {
@@ -1144,7 +1142,6 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
       }
       const poseMask = poseOwnership(variant).get(equipmentSlot)!;
       if (equipmentSlot === 'hair' && preserveFace) clearFaceWindow(poseMask);
-      clearProtectedJoints(poseMask);
       const crop = cropToRegion(poseMask, region, slotAnchor, alignedPose.offCanvas);
       if (crop.overflow > 0) {
         report({
