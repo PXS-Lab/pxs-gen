@@ -260,7 +260,14 @@ test('hair with only default is ok and the emitted bundle passes strict validati
     options({ preserveFace: false, parts: { hair: fixture('hair-64.png') } }),
   );
   assert.equal(kept.ok, true);
-  assert.ok(kept.bundle!.parts.hair!.raster.default.grid.every((row) => /^[1-3]{23}$/.test(row)));
+  for (let row = 0; row < 21; row += 1) {
+    const line = kept.bundle!.parts.hair!.raster.default.grid[row]!;
+    if (row === 13) {
+      assert.match(line, /^[1-3]{8}\.[1-3]{5}\.[1-3]{8}$/, 'protected shoulder joints stay clear');
+    } else {
+      assert.ok(/^[1-3]{23}$/.test(line), `opt-out row ${row} keeps every non-joint pixel`);
+    }
+  }
 });
 
 test('a six-tone ramp maps six luma-ordered colors to symbols 1..6', () => {
@@ -786,7 +793,14 @@ test('hair clears exactly the inclusive face window x29..36 y30..34 by default',
     options({ preserveFace: false, parts: { hair: image } }),
   );
   assert.equal(kept.ok, true);
-  assert.ok(kept.bundle!.parts.hair!.raster.default.grid.every((row) => /^[1-3]{10}$/.test(row)));
+  for (let row = 0; row < 7; row += 1) {
+    const line = kept.bundle!.parts.hair!.raster.default.grid[row]!;
+    if (row === 3) {
+      assert.match(line, /^[1-3]\.[1-3]{5}\.[1-3]{2}$/, 'protected shoulder joints stay clear');
+    } else {
+      assert.ok(/^[1-3]{10}$/.test(line), `opt-out row ${row} keeps non-joint pixels`);
+    }
+  }
 });
 
 test('helmet parts emit hidesHair true by default and hidesHair false omits it', () => {
@@ -848,10 +862,13 @@ test('--fit drops a 1-2 px ground strip and places a 24 px silhouette at x=32 bo
     slot: 'helmet', partId: 'helmet-hero-1', pose: 'default', width: 15, height: 14, anchor: [7, 9], colors: 3,
   });
   const stripeRow = '111222333111222';
-  assert.ok(
-    helmet.bundle.parts.helmet!.raster.default.grid.every((row) => row === stripeRow),
-    'pixel-center sampling preserves equal three-pixel stripe runs',
-  );
+  const helmetGrid = helmet.bundle.parts.helmet!.raster.default.grid;
+  for (let row = 0; row < helmetGrid.length; row += 1) {
+    const expectedRow = row === 6
+      ? `${stripeRow.slice(0, 4)}.${stripeRow.slice(5, 10)}.${stripeRow.slice(11)}`
+      : stripeRow;
+    assert.equal(helmetGrid[row], expectedRow, `pixel-center stripe row ${row}`);
+  }
   const topRow = 35 - helmetPart.anchor[1];
   assert.equal(topRow, 26);
 
@@ -1075,6 +1092,59 @@ test('same-sector saturated dark ink is excluded from a bright red ramp', () => 
   const ramp = bundle.palette.ramps['hair_hero-1']!;
   assert.deepEqual(ramp, reds);
   assert.equal(ramp.includes('#220908'), false);
+});
+
+test('--fit applies to body slots while outer weapon and cape keep ±2 px alignment', () => {
+  const required = REQUIRED_LAYER_POSES.weapon;
+  const weaponPoses = Object.fromEntries(
+    required.map((variant) => [variant, fixture(`weapon-${variant}.png`)]),
+  );
+  const weaponInput = {
+    parts: { weapon: fixture('weapon-default.png') },
+    poses: { weapon: weaponPoses },
+  };
+  const alignedWeapon = convertPngToParts(starterBundle(), options(weaponInput));
+  const fittedWeapon = convertPngToParts(starterBundle(), options({ fit: true, ...weaponInput }));
+  assert.equal(fittedWeapon.ok, true);
+  assert.deepEqual(fittedWeapon, alignedWeapon);
+  assert.equal(fittedWeapon.parts.length, 1 + required.length);
+  assert.ok(fittedWeapon.parts.every((part) => part.slot === 'weapon' && part.width > 0 && part.height > 0));
+
+  const colors = ['#3c1f5a', '#553377', '#9977bb'];
+  const patch = { x0: 12, x1: 15, y0: 28, y1: 31 };
+  const cape = paintedPatch(patch, colors);
+  const capeInput = {
+    parts: { cape },
+    poses: { cape: { walk_a: cape, walk_b: cape } },
+  };
+  const alignedCape = convertPngToParts(starterBundle(), options(capeInput));
+  const fittedCape = convertPngToParts(starterBundle(), options({ fit: true, ...capeInput }));
+  assert.equal(fittedCape.ok, true);
+  assert.deepEqual(fittedCape.diagnostics, []);
+  assert.deepEqual(fittedCape, alignedCape);
+  assert.ok(fittedCape.parts.some((part) => part.slot === 'cape' && part.width === 21 && part.height === 11));
+});
+
+test('--fit chest import clears all four protected joints and passes strict validation', () => {
+  const result = convertPngToParts(
+    starterBundle(),
+    options({ fit: true, parts: { chest: fitFixture(1) } }),
+  );
+  assert.equal(result.ok, true);
+  assert.equal(single(result, 'IMPORT_DRIFT'), undefined);
+  assert.ok(result.bundle !== null);
+  assert.deepEqual(validateWorkspaceBundle(result.bundle, { strict: true }), { ok: true, issues: [] });
+  assert.deepEqual(result.parts[0], {
+    slot: 'chest', partId: 'chest-hero-1', pose: 'default', width: 15, height: 11, anchor: [7, 8], colors: 3,
+  });
+  const grid = result.bundle.parts.chest!.raster.default.grid;
+  assert.equal(grid.length, 11);
+  assert.ok(grid.every((row) => row.length === 15));
+  assert.equal(grid[0]![4], '.');
+  assert.equal(grid[0]![10], '.');
+  assert.equal(grid[10]![5], '.');
+  assert.equal(grid[10]![9], '.');
+  assert.equal(grid.join('').split('.').length - 1, 4);
 });
 
 test('--fit pixel-center sampling maps a 2x48 silhouette to width 1 centered at x=32', () => {

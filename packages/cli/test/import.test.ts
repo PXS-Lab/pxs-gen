@@ -20,7 +20,6 @@ import type { TestContext } from 'node:test';
 import { canonicalStringify, type V2Bundle } from '@pxs-gen/protocol';
 import {
   CharacterWorkspace,
-  convertPngToParts,
   decodePng,
   encodePng,
 } from '@pxs-gen/workspace';
@@ -29,7 +28,6 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
 const STARTER_DIR = resolve(REPO_ROOT, 'fixtures/starter-humanoid');
 const HAIR_PNG = resolve(REPO_ROOT, 'packages/workspace/test/fixtures/import/hair-64.png');
-const PROTECTED_JOINTS = [[29, 32], [35, 32], [30, 42], [34, 42]] as const;
 const ROUND_TRIP_SLOTS: Readonly<Record<string, readonly string[]>> = {
   knight: ['helmet', 'chest'],
   mage: ['hair', 'chest'],
@@ -60,61 +58,8 @@ function parseError(stderr: string): { code: string; message: string; details: u
   return error;
 }
 
-function clearCanvasPixels(
-  bytes: Uint8Array,
-  pixels: readonly (readonly [number, number])[],
-): Uint8Array {
-  const decoded = decodePng(bytes);
-  const rgba = new Uint8Array(decoded.rgba);
-  const scale = decoded.width / 64;
-  for (const [cx, cy] of pixels) {
-    for (let oy = 0; oy < scale; oy += 1) {
-      for (let ox = 0; ox < scale; ox += 1) {
-        const at = ((cy * scale + oy) * decoded.width + cx * scale + ox) * 4;
-        rgba[at + 3] = 0;
-      }
-    }
-  }
-  return encodePng(decoded.width, decoded.height, rgba);
-}
-
-// Full-character renders fill the chest region, so clearing protected-joint
-// pixels changes the ±2 alignment. Iterate cleared source pixels against the
-// reported chest shift until the set is stable for the final drift.
-function touchUpChest(
-  renderPng: Uint8Array,
-  base: V2Bundle,
-): { png: Uint8Array; cleared: readonly (readonly [number, number])[] } {
-  const cleared = new Map<string, readonly [number, number]>();
-  for (let iteration = 0; iteration < 25; iteration += 1) {
-    const touched = clearCanvasPixels(renderPng, [...cleared.values()]);
-    const probe = convertPngToParts(base, {
-      background: 'transparent',
-      ramp: 3,
-      characterId: 'touch-up-probe',
-      parts: { chest: touched },
-      poses: {},
-      rampNames: {},
-    });
-    const drift = probe.diagnostics.find((diagnostic) =>
-      diagnostic.code === 'IMPORT_DRIFT' && diagnostic.slot === 'chest');
-    const details = (drift?.details ?? { dx: 0, dy: 0 }) as { dx: number; dy: number };
-    let added = false;
-    for (const [jx, jy] of PROTECTED_JOINTS) {
-      const x = jx - details.dx;
-      const y = jy - details.dy;
-      const key = `${String(x)},${String(y)}`;
-      if (cleared.has(key)) continue;
-      cleared.set(key, [x, y]);
-      added = true;
-    }
-    if (!added) return { png: touched, cleared: [...cleared.values()] };
-  }
-  throw new Error('chest protected-joint touch-up did not stabilize');
-}
-
 for (const [name, slots] of Object.entries(ROUND_TRIP_SLOTS)) {
-  test(`round trip ${name}: render idle frame 0 -> chest failure -> touch-up -> import -> validate --strict -> qa-fidelity --strict`, (t: TestContext) => {
+  test(`round trip ${name}: render idle frame 0 -> import -> validate --strict -> qa-fidelity --strict`, (t: TestContext) => {
     const root = tempDir(t);
     const sourceDir = join(root, 'source');
     mkdirSync(sourceDir, { recursive: true });
@@ -133,37 +78,8 @@ for (const [name, slots] of Object.entries(ROUND_TRIP_SLOTS)) {
     assert.equal(decoded.width, 256);
     assert.equal(decoded.height, 256);
 
-    // Without protected-joint touch-up, the supplied chest slot fails strict compilation.
-    const rawOutPath = join(root, `${name}-raw.json`);
-    const rawParts = slots.map((slot) => `${slot}=${renderPath}`).join(',');
-    const rawImported = runCli([
-      'import', STARTER_DIR,
-      '--parts', rawParts,
-      '--id', `${name}-variant`,
-      '--out', rawOutPath,
-    ]);
-    assert.equal(rawImported.status, 0, rawImported.stderr);
-    const rawFresh = join(root, 'raw-workspace');
-    mkdirSync(rawFresh, { recursive: true });
-    writeFileSync(join(rawFresh, 'character.json'), readFileSync(rawOutPath));
-    const rawValidated = runCli(['validate', rawFresh, '--strict']);
-    assert.equal(rawValidated.status, 3, rawValidated.stderr || rawValidated.stdout);
-    const rawIssues = JSON.parse(rawValidated.stdout) as {
-      ok: boolean;
-      issues: Array<{ code: string }>;
-    };
-    assert.equal(rawIssues.ok, false);
-    assert.ok(rawIssues.issues.some((issue) => issue.code === 'LAYER_CLIPPING'));
-
-    const base = JSON.parse(readFileSync(join(STARTER_DIR, 'character.json'), 'utf8')) as V2Bundle;
-    const touchUp = touchUpChest(renderBytes, base);
-    assert.ok(touchUp.cleared.length > 0);
-    const chestPath = join(root, `${name}-chest.png`);
-    writeFileSync(chestPath, touchUp.png);
-
     const outPath = join(root, `${name}-variant.json`);
-    const parts = slots.map((slot) =>
-      `${slot}=${slot === 'chest' ? chestPath : renderPath}`).join(',');
+    const parts = slots.map((slot) => `${slot}=${renderPath}`).join(',');
     const imported = runCli([
       'import', STARTER_DIR,
       '--parts', parts,

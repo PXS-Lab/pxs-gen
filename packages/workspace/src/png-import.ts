@@ -7,6 +7,7 @@ import {
   BODY_SLOTS,
   EQUIPMENT_SLOTS,
   GROUND_Y,
+  HUMANOID_64_BASE,
   POSE_VARIANTS,
   REQUIRED_LAYER_POSES,
   SLOT_ANCHORS,
@@ -125,6 +126,16 @@ const BAND_PRIORITY: readonly EquipmentSlot[] = [
   'offhand',
   'cape',
 ];
+const FIT_SLOTS: Readonly<Record<EquipmentSlot, boolean>> = {
+  hair: true,
+  helmet: true,
+  chest: true,
+  arms_gear: true,
+  legs_gear: true,
+  weapon: false,
+  offhand: false,
+  cape: false,
+};
 
 interface ColorEntry {
   packed: number;
@@ -606,6 +617,12 @@ function clearFaceWindow(mask: Uint8Array): void {
   }
 }
 
+function clearProtectedJoints(mask: Uint8Array): void {
+  for (const point of Object.values(HUMANOID_64_BASE.protectedJoints)) {
+    mask[point[1] * CANVAS + point[0]] = 0;
+  }
+}
+
 function cropToRegion(
   mask: Uint8Array,
   region: SlotRegion,
@@ -960,7 +977,7 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
     const bytes = defaultImages.get(slot);
     if (bytes === undefined) continue;
     const loaded = loadQuantized(bytes, key);
-    if (fit) {
+    if (fit && FIT_SLOTS[slot]) {
       alignedDefaults.set(slot, { shift: { dx: 0, dy: 0 }, raster: fitSilhouette(loaded), offCanvas: 0 });
       continue;
     }
@@ -979,6 +996,7 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
   for (const [slot, entry] of alignedDefaults) {
     const mask = ownedMasks.get(slot)!;
     if (slot === 'hair' && preserveFace) clearFaceWindow(mask);
+    clearProtectedJoints(mask);
     defaultCrops.set(slot, cropToRegion(mask, SLOT_REGIONS[slot], slotAnchorOf(slot), entry.offCanvas));
   }
   interface AlignedPose {
@@ -996,7 +1014,7 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
     const poses = new Map<PoseVariant, AlignedPose>();
     for (const [variant, bytes] of variantMap) {
       const loaded = loadQuantized(bytes, key);
-      if (fit) {
+      if (fit && FIT_SLOTS[slot]) {
         poses.set(variant, { shift: { dx: 0, dy: 0 }, raster: fitSilhouette(loaded), offCanvas: 0 });
         continue;
       }
@@ -1126,6 +1144,7 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
       }
       const poseMask = poseOwnership(variant).get(equipmentSlot)!;
       if (equipmentSlot === 'hair' && preserveFace) clearFaceWindow(poseMask);
+      clearProtectedJoints(poseMask);
       const crop = cropToRegion(poseMask, region, slotAnchor, alignedPose.offCanvas);
       if (crop.overflow > 0) {
         report({
