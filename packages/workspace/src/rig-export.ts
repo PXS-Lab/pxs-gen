@@ -40,9 +40,9 @@ export interface RigExportManifest {
     id: string;
     loop: boolean;
     frameDurationMs: number;
-    strip: string;
+    strip: string | null;
     gif: string | null;
-    frames: Array<{ index: number; file: string; durationMs: number; rect: { x: number; y: number; w: number; h: number } }>;
+    frames: Array<{ index: number; file: string | null; durationMs: number; rect: { x: number; y: number; w: number; h: number } }>;
   }>;
   palettes: Record<string, { lut: string | null; indexed: Record<string, string | null> }>;
   gear: string[];
@@ -174,7 +174,8 @@ function buildAseprite(actions: RigExportManifest['actions'], sheetFile: string,
   const frames: Record<string, unknown> = {};
   for (const action of actions) {
     for (const frame of action.frames) {
-      frames[frame.file] = {
+      const key = frame.file ?? `${action.id}/${String(frame.index).padStart(3, '0')}.png`;
+      frames[key] = {
         frame: { ...frame.rect },
         rotated: false,
         trimmed: false,
@@ -208,14 +209,15 @@ function buildTexturePacker(actions: RigExportManifest['actions'], sheetFile: st
   for (const action of actions) {
     animations[action.id] = [];
     for (const frame of action.frames) {
-      frames[frame.file] = {
+      const key = frame.file ?? `${action.id}/${String(frame.index).padStart(3, '0')}.png`;
+      frames[key] = {
         frame: { ...frame.rect },
         rotated: false,
         trimmed: false,
         spriteSourceSize: { x: 0, y: 0, w: frame.rect.w, h: frame.rect.h },
         sourceSize: { w: frame.rect.w, h: frame.rect.h },
       };
-      animations[action.id]!.push(frame.file);
+      animations[action.id]!.push(key);
     }
   }
   return JSON.stringify({
@@ -296,7 +298,11 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
   const contentHash = sha256(UTF8.encode(JSON.stringify(bundle)));
 
   const actionFrames: Record<string, RgbaSprite[]> = {};
-  const manifestActions: RigExportManifest['actions'] = [];
+  interface InternalAction {
+    id: string; loop: boolean; frameDurationMs: number; strip: string; gif: string | null;
+    frames: Array<{ index: number; file: string; durationMs: number; rect: { x: number; y: number; w: number; h: number } }>;
+  }
+  const manifestActions: InternalAction[] = [];
   const sheetFile = `${bundle.id}-sheet.png`;
   const cellW = vp.width * scale;
   const cellH = vp.height * scale;
@@ -316,7 +322,7 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
     actionFrames[actionId] = composedFrames;
     const stripFile = `${bundle.id}-${actionId}.png`;
     const gifFile = `${bundle.id}-${actionId}.gif`;
-    const frameEntries: RigExportManifest['actions'][number]['frames'] = action.sockets.map((_, index) => ({
+    const frameEntries: InternalAction['frames'] = action.sockets.map((_, index) => ({
       index,
       file: `${actionId}/${String(index).padStart(3, '0')}.png`,
       durationMs: action.frameDurationMs,
@@ -359,7 +365,7 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
       actionFrames[action.id]!.forEach((frame, index) => {
         const rgba = fillBackground(cellW, cellH, background);
         paintScaled(rgba, cellW, frame, scale, 0, 0);
-        outputs.push({ path: `frames/${action.frames[index]!.file}`, data: encodePng(cellW, cellH, rgba) });
+        outputs.push({ path: action.frames[index]!.file, data: encodePng(cellW, cellH, rgba) });
       });
     }
   }
@@ -436,7 +442,11 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
       palettes: [...PRESETS],
     },
     sheet: formats.has('png') ? { file: sheetFile, width: sheetWidth, height: sheetHeight } : null,
-    actions: manifestActions,
+    actions: manifestActions.map((action) => ({
+      ...action,
+      strip: formats.has('png') ? action.strip : null,
+      frames: action.frames.map((frame) => ({ ...frame, file: formats.has('frames') ? frame.file : null })),
+    })),
     palettes: paletteMap,
     gear: gearIds,
     files: fileRecords,

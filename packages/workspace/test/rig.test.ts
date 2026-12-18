@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -11,7 +11,7 @@ import { emitAction, renderSide2Frame, type ActionSpec } from '../src/ik-emitter
 import { buildPaletteLuts, PALETTE_PRESET_NAMES, quantizeToIndexed } from '../src/indexed-palette.ts';
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 import { composeRigFrame, type GearSprite } from '../src/rig-compositor.ts';
-import { exportRigCharacter } from '../src/rig-export.ts';
+import { exportRigCharacter, type RigExportManifest } from '../src/rig-export.ts';
 import type { RigCharacterBundle } from '../src/rig-pipeline.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -88,11 +88,19 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
   t.after(() => rm(root, { recursive: true, force: true }));
   const out = join(root, 'out');
   const result = await exportRigCharacter(RIG_PATH, {
-    out, formats: ['png', 'gif', 'indexed', 'lut', 'aseprite', 'texturepacker', 'godot', 'manifest'],
+    out, formats: ['png', 'gif', 'frames', 'indexed', 'lut', 'aseprite', 'texturepacker', 'godot', 'manifest'],
     scale: 1, padding: 0, facing: 'e', hideEquipment: false, background: 'transparent', extensions: [],
   });
   assert.equal(result.manifest.schema, 'pxs-gen/rig-export-manifest/1');
   assert.equal(result.manifest.actions.length, 2);
+  for (const action of result.manifest.actions) {
+    assert.notEqual(action.strip, null);
+    await access(join(out, action.strip!));
+    for (const frame of action.frames) {
+      assert.notEqual(frame.file, null);
+      await access(join(out, frame.file!));
+    }
+  }
   const walkPng = decodePng(await readFile(join(out, 'side_chibi_64_mvp-walk.png')), { maxDimension: 512 });
   assert.deepEqual([walkPng.width, walkPng.height], [256, 80]);
   const indexedBytes = await readFile(join(out, 'side_chibi_64_mvp-walk-original-indexed.png'));
@@ -108,4 +116,24 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
   // Viewer's built-in copy must stay byte-identical to the compiled rig bundle.
   const viewerCopy = await readFile(join(REPO_ROOT, 'packages/viewer/assets/mvp-data.json'), 'utf8');
   assert.deepEqual(JSON.parse(viewerCopy), bundle);
+
+  const manifestOnlyOut = join(root, 'manifest-only');
+  const manifestOnly = await exportRigCharacter(RIG_PATH, {
+    out: manifestOnlyOut, formats: ['indexed', 'manifest'],
+    scale: 1, padding: 0, facing: 'e', hideEquipment: false, background: 'transparent', extensions: [],
+  });
+  assert.equal(manifestOnly.manifest.sheet, null);
+  for (const action of manifestOnly.manifest.actions) {
+    assert.equal(action.strip, null);
+    assert.equal(action.gif, null);
+    for (const frame of action.frames) assert.equal(frame.file, null);
+  }
+  const indexedManifest = JSON.parse(await readFile(join(manifestOnlyOut, 'side_chibi_64_mvp.export.json'), 'utf8')) as RigExportManifest;
+  for (const palette of Object.values(indexedManifest.palettes)) {
+    assert.equal(palette.lut, null);
+    for (const file of Object.values(palette.indexed)) {
+      assert.equal(typeof file, 'string');
+      await access(join(manifestOnlyOut, file!));
+    }
+  }
 });
