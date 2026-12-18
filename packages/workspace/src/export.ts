@@ -336,6 +336,11 @@ function buildGodot(sheetFile: string, actions: readonly ActionInfo[]): string {
 }
 
 export async function exportCharacter(source: ExportSource, options: ExportOptions): Promise<ExportResult> {
+  if (options.slotsFile !== undefined) {
+    throw new WorkspaceError('WORKSPACE_INVALID', '--slots-file is only supported for rig character exports', {
+      slotsFile: options.slotsFile,
+    });
+  }
   if (
     (options.scale !== 1 && options.scale !== 2 && options.scale !== 4)
     || !Number.isInteger(options.padding)

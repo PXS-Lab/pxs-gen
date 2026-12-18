@@ -14,6 +14,7 @@ const ACTION_TITLES = { walk: 'Walk cycle', attack: 'Attack arc' };
 const SLOT_IDS = ['weapon', 'headgear', 'hair_top'];
 const SLOT_SOCKET = { weapon: 'hand_R', headgear: 'head_top', hair_top: 'head_top' };
 const SLOT_SCHEMA = 'pxs-slot-overrides/1';
+const AXIS_LIMIT = 32;
 
 const byId = (id) => document.getElementById(id);
 const el = (tag, className, text) => {
@@ -286,6 +287,8 @@ export async function startStudio() {
     overrides: emptyOverrides(),
     baselineOverrides: emptyOverrides(),
     saveEnabled: false,
+    apiStatus: 'read-only',
+    apiError: '',
   };
   let composeVersion = 0;
   let editorControls = new Map();
@@ -349,15 +352,15 @@ export async function startStudio() {
   const frameCount = () => currentAction().sockets.length;
   const currentSocket = (socketId) => currentAction().sockets[state.frame]?.sockets?.[socketId] ?? null;
 
-  const settingsFor = (slotId) => {
+  const settingsFor = (slotId, actionId = state.action, frameIndex = state.frame) => {
     const slot = state.overrides.slots?.[slotId];
     const all = slot?.all;
-    const frame = slot?.frames?.[state.action]?.[String(state.frame)];
+    const frame = slot?.frames?.[actionId]?.[String(frameIndex)];
     return { all, frame };
   };
 
-  const resolveGear = (gear, slotId, socket) => {
-    const { all, frame } = settingsFor(slotId);
+  const resolveGear = (gear, slotId, socket, actionId = state.action, frameIndex = state.frame) => {
+    const { all, frame } = settingsFor(slotId, actionId, frameIndex);
     const offsetX = gear.offset.x + (all?.offset?.x ?? 0) + (frame?.dx ?? 0);
     const offsetY = gear.offset.y + (all?.offset?.y ?? 0) + (frame?.dy ?? 0);
     const anchor = { x: all?.anchor?.x ?? gear.anchor.x, y: all?.anchor?.y ?? gear.anchor.y };
@@ -368,8 +371,8 @@ export async function startStudio() {
     return { offsetX, offsetY, anchor, dx: frame?.dx ?? 0, dy: frame?.dy ?? 0, rotationDeg, layer, scale };
   };
 
-  const resolveHairTop = () => {
-    const { all, frame } = settingsFor('hair_top');
+  const resolveHairTop = (actionId = state.action, frameIndex = state.frame) => {
+    const { all, frame } = settingsFor('hair_top', actionId, frameIndex);
     const dx = (all?.offset?.x ?? 0) + (frame?.dx ?? 0);
     const dy = (all?.offset?.y ?? 0) + (frame?.dy ?? 0);
     const anchor = { x: all?.anchor?.x ?? 0, y: all?.anchor?.y ?? 0 };
@@ -393,7 +396,7 @@ export async function startStudio() {
     const hatHidesHairTop = hatSelected ? hatSelected.hidesHairTop !== false : false;
     const showHairTop = stateSnapshot.showHairTop && !hatHidesHairTop;
     const hairFrame = action.hairLayers?.frames?.[frameIndex] ?? action.hairLayers?.frames?.find((f) => f.frame === frameIndex + 1);
-    const hairTop = resolveHairTop();
+    const hairTop = resolveHairTop(stateSnapshot.action, frameIndex);
     const useHairLayers = Boolean(hairFrame) && (!showHairTop || hairTop.active);
 
     let baseCell = fullFrame;
@@ -436,7 +439,7 @@ export async function startStudio() {
       const gear = gearFor(id);
       const socket = sockets[gear.socket];
       const slotId = kind === 'weapon' ? 'weapon' : 'headgear';
-      const resolved = resolveGear(gear, slotId, socket);
+      const resolved = resolveGear(gear, slotId, socket, stateSnapshot.action, frameIndex);
       attachments.push({ gear, socket, slotId, resolved, z: socket.z });
     }
     attachments.sort((a, b) => a.z - b.z);
@@ -485,6 +488,13 @@ export async function startStudio() {
     search.set('zoom', String(state.zoom));
     if (state.outline) search.set('outline', '1');
     if (state.flip) search.set('flip', '1');
+    if (state.tab === 'slots') {
+      search.set('tab', 'slots');
+      if (state.slot !== 'weapon') search.set('slot', state.slot);
+      if (state.scope !== 'all') search.set('scope', state.scope);
+      if (state.crosshair) search.set('crosshair', '1');
+      if (!state.showHairTop) search.set('hairtop', '0');
+    }
     try {
       history.replaceState(null, '', `${location.pathname}?${search.toString()}`);
     } catch {
@@ -497,6 +507,16 @@ export async function startStudio() {
     const hat = state.hat ? bundle.hats[state.hat] : null;
     if (hat && hat.hidesHairTop !== false) return `hair_top auto-hidden by ${hat.label}`;
     return 'hair_top visible';
+  };
+
+  const applyStatusError = () => {
+    if (state.apiStatus === 'error') {
+      statusLine.textContent = `Slot API error: ${state.apiError}`;
+      statusLine.classList.add('error');
+      return true;
+    }
+    statusLine.classList.remove('error');
+    return false;
   };
 
   const syncMeta = () => {
@@ -519,6 +539,7 @@ export async function startStudio() {
     statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
     const dur = bundle.telemetry?.extraction?.[state.action];
     if (dur) rigFootnote.title = `leak_pct=${dur.leak_pct}% · floatingFootAlert=${dur.floatingFootAlert}`;
+    applyStatusError();
   };
 
   const stageFrameCache = new Map();
@@ -553,7 +574,7 @@ export async function startStudio() {
     const activeSocket = socketMap[SLOT_SOCKET[state.slot]];
     if (!activeSocket) return;
     if (state.slot === 'hair_top') {
-      const placement = resolveHairTop();
+      const placement = resolveHairTop(state.action, state.frame);
       drawPlus(placement.dx * zoom, (vp.baseOffsetY + placement.dy) * zoom, 7, '#ffc857');
       return;
     }
@@ -561,7 +582,7 @@ export async function startStudio() {
       ? (state.weapon ? bundle.weapons[state.weapon] : null)
       : (state.hat ? bundle.hats[state.hat] : null);
     if (!gear) return;
-    const resolved = resolveGear(gear, state.slot, activeSocket);
+    const resolved = resolveGear(gear, state.slot, activeSocket, state.action, state.frame);
     drawPlus((activeSocket.x + resolved.offsetX) * zoom, (activeSocket.y + vp.baseOffsetY + resolved.offsetY) * zoom, 7, '#ffc857');
   };
 
@@ -815,10 +836,16 @@ export async function startStudio() {
     slotSave.disabled = !state.saveEnabled || !dirty;
     slotReset.disabled = !dirty;
     slotSave.textContent = 'Save';
-    slotBadge.textContent = state.saveEnabled ? (dirty ? 'unsaved' : 'live') : 'read-only';
-    slotBadge.title = state.saveEnabled
-      ? 'Loopback save enabled via preview --slots-file'
-      : 'Read-only preview: restart pxs-gen preview with --slots-file <path> to enable Save';
+    if (state.apiStatus === 'error') {
+      slotBadge.textContent = 'error';
+      slotBadge.title = state.apiError || 'Slot API error';
+    } else if (state.saveEnabled) {
+      slotBadge.textContent = dirty ? 'unsaved' : 'live';
+      slotBadge.title = 'Loopback save enabled via preview --slots-file';
+    } else {
+      slotBadge.textContent = 'read-only';
+      slotBadge.title = 'Read-only preview: restart pxs-gen preview with --slots-file <path> to enable Save';
+    }
   }
 
   function updateScopeNote() {
@@ -848,7 +875,7 @@ export async function startStudio() {
     for (const [field, control] of editorControls) {
       const value = values[field];
       if (value === undefined) continue;
-      if (document.activeElement !== control.range) control.range.value = String(value);
+      control.range.value = String(value);
       if (document.activeElement !== control.number) control.number.value = String(value);
     }
     updateLayerButtons(values.layer);
@@ -1037,18 +1064,40 @@ export async function startStudio() {
 
   async function loadServerOverrides() {
     if (!/^https?:$/.test(location.protocol)) return;
+    let response;
     try {
-      const response = await fetch('/api/slots', { cache: 'no-store' });
-      if (!response.ok) return;
-      const data = await response.json();
-      if (data && data.schemaVersion === SLOT_SCHEMA && data.slots && typeof data.slots === 'object') {
-        state.overrides = cloneJson(data);
-        state.baselineOverrides = cloneJson(data);
-        state.saveEnabled = true;
-      }
-    } catch {
-      // Read-only preview remains usable without the loopback API.
+      response = await fetch('/api/slots', { cache: 'no-store' });
+    } catch (error) {
+      state.apiStatus = 'error';
+      state.apiError = `network error: ${error instanceof Error ? error.message : String(error)}`;
+      return;
     }
+    let body = null;
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
+    if (response.ok) {
+      if (body && body.schemaVersion === SLOT_SCHEMA && body.slots && typeof body.slots === 'object') {
+        state.overrides = cloneJson(body);
+        state.baselineOverrides = cloneJson(body);
+        state.saveEnabled = true;
+        state.apiStatus = 'live';
+        state.apiError = '';
+      } else {
+        state.apiStatus = 'error';
+        state.apiError = 'invalid /api/slots payload';
+      }
+      return;
+    }
+    if (response.status === 403 && body?.code === 'VIEWER_SLOTS_READ_ONLY') {
+      state.apiStatus = 'read-only';
+      state.apiError = '';
+      return;
+    }
+    state.apiStatus = 'error';
+    state.apiError = `${response.status} ${body?.code ?? 'HTTP_ERROR'}${body?.message ? `: ${body.message}` : ''}`;
   }
 
   function setTab(tab) {
@@ -1064,6 +1113,7 @@ export async function startStudio() {
       buildEditorControls();
       updateSaveUi();
     }
+    writeUrl();
   }
 
   for (const button of tabButtons) {
@@ -1090,6 +1140,7 @@ export async function startStudio() {
     state.crosshair = crosshairToggle.checked;
     drawStage();
     updateEditorHelp();
+    writeUrl();
   });
   hairTopToggle.addEventListener('change', () => {
     state.showHairTop = hairTopToggle.checked;
@@ -1146,6 +1197,7 @@ export async function startStudio() {
     const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
     const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
     statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
+    applyStatusError();
     if (state.tab === 'slots' && state.scope === 'frame') syncEditorValues();
   };
 
@@ -1220,13 +1272,13 @@ export async function startStudio() {
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault();
         const delta = event.key === 'ArrowRight' ? step : -step;
-        const value = Math.max(-64, Math.min(64, (current[xKey] ?? 0) + delta));
+        const value = Math.max(-AXIS_LIMIT, Math.min(AXIS_LIMIT, (current[xKey] ?? 0) + delta));
         setOverrideValue(xKey, value);
         syncEditorValues();
       } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         event.preventDefault();
         const delta = event.key === 'ArrowDown' ? step : -step;
-        const value = Math.max(-64, Math.min(64, (current[yKey] ?? 0) + delta));
+        const value = Math.max(-AXIS_LIMIT, Math.min(AXIS_LIMIT, (current[yKey] ?? 0) + delta));
         setOverrideValue(yKey, value);
         syncEditorValues();
       }

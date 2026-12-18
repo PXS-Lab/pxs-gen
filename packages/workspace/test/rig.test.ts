@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createViewerServer } from '../../viewer/src/static-server.ts';
 import { decodePng } from '../src/png.ts';
+import { exportCharacter } from '../src/export.ts';
 import { extractNb3 } from '../src/extract.ts';
 import { emitAction, renderSide2Frame, type ActionSpec } from '../src/ik-emitter.ts';
 import { buildPaletteLuts, PALETTE_PRESET_NAMES, quantizeToIndexed } from '../src/indexed-palette.ts';
@@ -148,6 +149,14 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
     await access(join(manifestOnlyOut, action.hair_base!));
     await access(join(manifestOnlyOut, action.hair_top!));
   }
+  const eastOut = join(root, 'hair-east');
+  const westOut = join(root, 'hair-west');
+  const baseOptions = { formats: ['indexed'] as const, scale: 1 as const, padding: 0, hideEquipment: false, background: 'transparent' as const, extensions: [] };
+  await exportRigCharacter(RIG_PATH, { ...baseOptions, out: eastOut, facing: 'e' });
+  await exportRigCharacter(RIG_PATH, { ...baseOptions, out: westOut, facing: 'w' });
+  const eastHair = await readFile(join(eastOut, 'side_chibi_64_mvp-walk-hair_base-indexed.png'));
+  const westHair = await readFile(join(westOut, 'side_chibi_64_mvp-walk-hair_base-indexed.png'));
+  assert.notEqual(Buffer.compare(eastHair, westHair), 0);
 });
 
 function sliceFrameFromStrip(strip: { width: number; height: number; rgba: Uint8Array }, cell: number, index: number) {
@@ -253,6 +262,13 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
   assert.deepEqual(result.manifest.slotOverrides?.slots.weapon?.all?.anchor, { x: 5, y: 18 });
   const exportedOverrides = JSON.parse(await readFile(join(out, 'slot-overrides.json'), 'utf8')) as unknown;
   assert.deepEqual(exportedOverrides, valid);
+  await assert.rejects(
+    () => exportCharacter({ kind: 'bundle', path: join(root, 'not-a-rig.json') }, {
+      out: join(root, 'non-rig-out'), formats: ['manifest'], scale: 1, padding: 0, facing: 'e',
+      hideEquipment: false, background: 'transparent', extensions: [], slotsFile,
+    }),
+    { code: 'WORKSPACE_INVALID' },
+  );
 });
 
 test('preview is read-only by default; --slots-file enables strict validated loopback saves', async (t) => {

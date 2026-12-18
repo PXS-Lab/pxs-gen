@@ -420,9 +420,11 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
       }
       if (action.hairLayers) {
         for (const layerKey of ['hair_base', 'hair_top'] as const) {
+          const layer = hairLayerStripIndexed(action, layerKey);
+          if (flipX) mirrorIndexedCells(layer.indices, layer.width, cell);
           outputs.push({
             path: `${bundle.id}-${actionId}-${layerKey}-indexed.png`,
-            data: encodeIndexedPng(hairLayerStripIndexed(action, layerKey)),
+            data: encodeIndexedPng(layer),
           });
         }
       }
