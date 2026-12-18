@@ -263,6 +263,19 @@ test('usage, input and not-ok exit codes follow the CLI contract', (t: TestConte
   assert.equal(missingPng.status, 2);
   assert.equal(parseError(missingPng.stderr).code, 'IMPORT_INPUT_INVALID');
 
+  const longIdOut = join(root, 'long-id.json');
+  const longId = runCli([
+    'import', STARTER_DIR,
+    '--parts', `hair=${HAIR_PNG}`,
+    '--id', 'a'.repeat(55),
+    '--out', longIdOut,
+  ]);
+  assert.equal(longId.status, 2);
+  const longIdError = parseError(longId.stderr);
+  assert.equal(longIdError.code, 'IMPORT_INPUT_INVALID');
+  assert.match(longIdError.message, /at most 54 characters/);
+  assert.equal(existsSync(longIdOut), false);
+
   const outPath = join(root, 'blocked.json');
   const bodySlot = runCli([
     'import', STARTER_DIR,

@@ -85,7 +85,10 @@ const SKIN_LUMA = 120;
 const FACE_WINDOW = Object.freeze({ x0: 29, y0: 30, x1: 36, y1: 34 });
 const TORSO_BAND = Object.freeze({ x0: 26, y0: 34, x1: 37, y1: 63 });
 const DARK_BUCKET = 0;
-const ID_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
+const ID_MAX_LENGTH = 64;
+const ID_RE = new RegExp(`^[a-z0-9][a-z0-9_.-]{0,${String(ID_MAX_LENGTH - 1)}}$`);
+const LONGEST_SLOT_PREFIX = `${EQUIPMENT_SLOTS.reduce((longest, slot) => (slot.length > longest.length ? slot : longest), '')}-`;
+const MAX_CHARACTER_ID_LENGTH = ID_MAX_LENGTH - LONGEST_SLOT_PREFIX.length;
 const RESERVED_RAMPS: Readonly<Record<string, true>> = {
   body_primary: true,
   body_shadow: true,
@@ -883,6 +886,13 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
   if (options.ramp !== 3 && options.ramp !== 6) {
     throw new WorkspaceError('IMPORT_INPUT_INVALID', 'import ramp must be 3 or 6', { ramp: options.ramp });
   }
+  if (options.characterId.length > MAX_CHARACTER_ID_LENGTH) {
+    throw new WorkspaceError(
+      'IMPORT_INPUT_INVALID',
+      `character id must be at most ${String(MAX_CHARACTER_ID_LENGTH)} characters so derived part and ramp ids (longest prefix "${LONGEST_SLOT_PREFIX}") stay within ${String(ID_MAX_LENGTH)} characters`,
+      { characterId: options.characterId, maxLength: MAX_CHARACTER_ID_LENGTH },
+    );
+  }
   if (!ID_RE.test(options.characterId)) {
     throw new WorkspaceError('IMPORT_INPUT_INVALID', `invalid character id "${options.characterId}"`, {
       characterId: options.characterId,
@@ -1156,15 +1166,6 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
           code: 'IMPORT_EMPTY',
           slot: equipmentSlot,
           message: `slot "${equipmentSlot}" pose "${variant}" has no foreground pixels inside its region`,
-        });
-        continue;
-      }
-      if (selectRampColors(crop, raster.rgb, options.ramp) === null) {
-        report({
-          code: 'IMPORT_UNMAPPED',
-          slot: equipmentSlot,
-          message: `slot "${equipmentSlot}" pose "${variant}" has fewer than ${String(options.ramp)} distinct-luma colors for a ${String(options.ramp)}-tone ramp`,
-          details: { pose: variant },
         });
         continue;
       }

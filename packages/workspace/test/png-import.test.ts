@@ -224,6 +224,41 @@ test('a two-color input with --ramp 6 reports IMPORT_UNMAPPED', () => {
   assert.deepEqual(result.parts, []);
 });
 
+test('character id length accepts 54 characters for the longest arms_gear prefix and rejects 55 up front', () => {
+  const colors = ['#101010', '#808080', '#f0f0f0'];
+  const image = paintedPatch({ x0: 20, x1: 24, y0: 38, y1: 40 }, colors);
+  const poses = Object.fromEntries(REQUIRED_LAYER_POSES.arms.map((variant) => [variant, image]));
+  const acceptedId = 'a'.repeat(54);
+  const accepted = convertPngToParts(
+    starterBundle(),
+    options({
+      characterId: acceptedId,
+      parts: { arms_gear: image },
+      poses: { arms_gear: poses },
+    }),
+  );
+  const bundle = assertStrictImport(accepted);
+  assert.equal(bundle.id, acceptedId);
+  assert.equal(bundle.equipment.arms_gear, `arms_gear-${acceptedId}`);
+  assert.equal(bundle.equipment.arms_gear!.length, 64);
+  assert.ok(bundle.palette.ramps[`arms_gear_${acceptedId}`]);
+  assert.ok(accepted.parts.some((part) => part.slot === 'arms_gear' && part.partId.length === 64));
+
+  assert.throws(
+    () => convertPngToParts(
+      starterBundle(),
+      options({ characterId: 'a'.repeat(55) }),
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof WorkspaceError);
+      assert.equal(error.code, 'IMPORT_INPUT_INVALID');
+      assert.match(error.message, /at most 54 characters/);
+      assert.match(error.message, /arms_gear-/);
+      return true;
+    },
+  );
+});
+
 test('hair with only default is ok and the emitted bundle passes strict validation', () => {
   const result = convertPngToParts(starterBundle(), options({ parts: { hair: fixture('hair-64.png') } }));
   assert.equal(result.ok, true);
@@ -658,7 +693,7 @@ test('alignment counts full source foreground and reports off-canvas shifted pix
   );
 });
 
-test('pose images pass distinct-luma eligibility and failure reports IMPORT_UNMAPPED with the pose', () => {
+test('subset-tone pose images map onto the default ramp while invalid default ramps report IMPORT_UNMAPPED', () => {
   const colors = ['#3c1f5a', '#553377', '#9977bb'];
   const patch = { x0: 14, x1: 18, y0: 30, y1: 34 };
   const result = convertPngToParts(
@@ -673,13 +708,32 @@ test('pose images pass distinct-luma eligibility and failure reports IMPORT_UNMA
       },
     }),
   );
-  assert.equal(result.ok, false);
-  const diagnostic = single(result, 'IMPORT_UNMAPPED');
+  const bundle = assertStrictImport(result);
+  assert.deepEqual(bundle.palette.ramps['cape_hero-1'], colors);
+  const walkA = bundle.parts.cape!.raster.poses!.walk_a!;
+  const cells = walkA.grid.join('');
+  assert.ok(/^[13.]+$/.test(cells));
+  assert.equal([...cells].filter((cell) => cell === '1' || cell === '3').length, 25);
+  assert.ok(cells.includes('1') && cells.includes('3'));
+  assert.equal(result.parts.some((part) => part.slot === 'cape' && part.pose === 'walk_a'), true);
+
+  const unmapped = convertPngToParts(
+    starterBundle(),
+    options({
+      parts: { cape: paintedPatch(patch, ['#3c1f5a', '#9977bb']) },
+      poses: {
+        cape: {
+          walk_a: paintedPatch(patch, ['#3c1f5a', '#9977bb']),
+          walk_b: paintedPatch(patch, colors, 1),
+        },
+      },
+    }),
+  );
+  assert.equal(unmapped.ok, false);
+  const diagnostic = single(unmapped, 'IMPORT_UNMAPPED');
   assert.ok(diagnostic);
   assert.equal(diagnostic.slot, 'cape');
-  assert.deepEqual(diagnostic.details, { pose: 'walk_a' });
-  assert.equal(result.bundle, null);
-  assert.deepEqual(result.parts, []);
+  assert.equal(unmapped.bundle, null);
 });
 
 test('ramp name collisions with another slot ramp are rejected', () => {
@@ -1047,7 +1101,7 @@ test('skewed 6-tone weights still select six strictly increasing default tiers',
   assert.deepEqual(bundle.palette.ramps['hair_hero-1'], colors);
 });
 
-test('skewed 3-tone and 6-tone pose inputs pass distinct-tier eligibility', () => {
+test('skewed 3-tone and 6-tone pose inputs map onto the default ramp', () => {
   const colors3 = ['#802020', '#c04040', '#f08080'];
   const patch = { x0: 12, x1: 16, y0: 30, y1: 34 };
   const default3 = paintedPatch(patch, colors3);

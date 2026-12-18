@@ -26,13 +26,14 @@ const DELETED_PACKAGES = [
   'voxel-fixture',
 ] as const;
 const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
-// Plan-owner budget revisions D30/D31/D32: CP2 visual fix wave V1-V3, visual-QC
-// clarifications, visual-proof blocker fixes and visual-QC F-005/F-006 measured the final
-// packages/*/src TypeScript LOC at 13,182 after the slot-region, ownership, face-window,
-// hidesHair, body-slot --fit pixel-center fit, outer-slot alignment fallback, in-region
-// protected-joint clearing after overflow counting, fringe/speckle cleanup, dark-first
-// bucketing and bounded weighted-quantile ramp changes, superseding D29.
-const LOC_CEILING = 13_182;
+// Plan-owner budget revisions D30/D31/D32/D33: CP2 visual fix wave V1-V3, visual-QC
+// clarifications, visual-proof blocker fixes, visual-QC F-005/F-006 and PR #55 reviewed-bot
+// round 1 may-fix clarifications measured the final packages/*/src TypeScript LOC at 13,183
+// after the slot-region, ownership, face-window, hidesHair, body-slot --fit pixel-center fit,
+// outer-slot alignment fallback, in-region protected-joint clearing after overflow counting,
+// fringe/speckle cleanup, dark-first bucketing, bounded weighted-quantile ramp, subset-tone
+// pose mapping and up-front character-id length validation changes, superseding D29/D30/D31/D32.
+const LOC_CEILING = 13_183;
 
 const DELETED_PATHS = [
   ...DELETED_PACKAGES.map((name) => `packages/${name}`),
