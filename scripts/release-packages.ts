@@ -8,7 +8,7 @@ export const REPO_HOMEPAGE = 'https://github.com/PXS-Lab/pxs-gen#readme';
 export const REPO_BUGS = 'https://github.com/PXS-Lab/pxs-gen/issues';
 export const MIN_OIDC_NPM_VERSION = '11.5.1';
 
-export type PublicPackageId = 'pxs-gen' | 'cli' | 'mcp';
+export type PublicPackageId = 'pxs-gen' | 'cli';
 export type CompanionPackageId = Exclude<PublicPackageId, 'pxs-gen'>;
 
 export interface PublicPackageMeta {
@@ -33,13 +33,6 @@ export const PUBLIC_PACKAGES: readonly PublicPackageMeta[] = [
     name: '@pxs-gen/cli',
     dir: 'dist-packages/cli',
     repositoryDirectory: 'packages/cli',
-    isRoot: false,
-  },
-  {
-    id: 'mcp',
-    name: '@pxs-gen/mcp',
-    dir: 'dist-packages/mcp',
-    repositoryDirectory: 'packages/mcp',
     isRoot: false,
   },
 ] as const;

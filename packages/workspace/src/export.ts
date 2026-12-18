@@ -14,7 +14,7 @@ import {
 
 import { encodeGif } from './gif.ts';
 import { encodePng } from './png.ts';
-import { sha256, WorkspaceError } from './transaction.ts';
+import { sha256, WorkspaceError } from './errors.ts';
 import { CharacterWorkspace } from './workspace.ts';
 import { encodeZip } from './zip.ts';
 

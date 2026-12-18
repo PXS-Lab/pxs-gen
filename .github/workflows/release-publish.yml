@@ -78,14 +78,13 @@ jobs:
             echo "cliff_args=$cliff_args"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Install, build, and verify all 3 packages
+      - name: Install, build, and verify packages
         run: |
           npm ci
           npm run typecheck
           npm run build
           npm run build:packages
-          npm run verify:package
-          npm run verify:release-packages
+          npm test
 
       - name: Generate release notes with git-cliff
         id: notes

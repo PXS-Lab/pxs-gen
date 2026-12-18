@@ -1,6 +1,6 @@
 /**
- * Publishes all three pxs-gen npm packages in lockstep order (pxs-gen first, then
- * @pxs-gen/{cli,mcp}), supporting OIDC Trusted Publishing
+ * Publishes both pxs-gen npm packages in lockstep order (pxs-gen first, then
+ * @pxs-gen/cli), supporting OIDC Trusted Publishing
  * in GitHub Actions (--provenance) and initial local bootstrap (--bootstrap).
  */
 
@@ -149,7 +149,7 @@ assertPreparedArtifacts(version, targets);
 const distTag = opts.tag ?? distTagForVersion(version);
 const useProvenance = !opts.bootstrap && (!opts.dryRun || process.env.GITHUB_ACTIONS === 'true');
 let npmVersion: string | undefined;
-if (!opts.bootstrap && !opts.dryRun && !opts.skipChecks) {
+if (useProvenance && !opts.skipChecks) {
   npmVersion = assertOidcNpmVersion();
 }
 

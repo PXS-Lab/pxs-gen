@@ -121,7 +121,7 @@ jobs:
         env:
           OUTPUT: /tmp/release-pr-notes.md
 
-      - name: Build and verify all 3 packages
+      - name: Build and verify packages
         run: |
           if [[ -e git-cliff ]]; then
             echo "::error::Unexpected git-cliff/ artifact directory in workspace"
@@ -130,8 +130,7 @@ jobs:
           npm run typecheck
           npm run build
           npm run build:packages
-          npm run verify:package
-          npm run verify:release-packages
+          npm test
 
       - name: Create Release Pull Request
         uses: peter-evans/create-pull-request@v7
@@ -146,12 +145,11 @@ jobs:
           body: |
             ## Release `${{ steps.ver.outputs.tag }}`
 
-            Merging this PR into `main` will automatically trigger `.github/workflows/release-publish.yml` to publish all 3 packages to npm via Trusted Publishing (OIDC) under the `${{ steps.ver.outputs.dist_tag }}` dist-tag and create GitHub Release `${{ steps.ver.outputs.tag }}`.
+            Merging this PR into `main` will automatically trigger `.github/workflows/release-publish.yml` to publish both packages to npm via Trusted Publishing (OIDC) under the `${{ steps.ver.outputs.dist_tag }}` dist-tag and create GitHub Release `${{ steps.ver.outputs.tag }}`.
 
             ### Packages to publish (`${{ steps.ver.outputs.version }}`)
             - `pxs-gen`
             - `@pxs-gen/cli`
-            - `@pxs-gen/mcp`
 
             ### Changelog Preview
             ${{ steps.notes.outputs.content }}

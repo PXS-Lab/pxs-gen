@@ -5,7 +5,7 @@ import { canonicalStringify, type V2Bundle } from '@pxs-gen/protocol';
 import { compileV2Character, diagnoseV2Character } from '@pxs-gen/pixel';
 import type { StructuralDiagnostic, V2Character } from '@pxs-gen/pixel';
 
-import { WorkspaceError } from './transaction.ts';
+import { WorkspaceError } from './errors.ts';
 
 export interface BundleSource {
   readBundle(): V2Bundle;

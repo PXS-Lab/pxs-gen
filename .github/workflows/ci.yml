@@ -15,9 +15,9 @@ concurrency:
 
 jobs:
   verify:
-    name: Build, test, and verify packages
+    name: Typecheck, build and test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -32,32 +32,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Typecheck workspace
+      - name: Typecheck
         run: npm run typecheck
 
-      - name: Build core and companion packages
-        run: |
-          npm run build
-          npm run build:packages
+      - name: Build
+        run: npm run build
 
-      - name: Run unit tests
-        run: |
-          node --input-type=module -e '
-            import { globSync } from "node:fs";
-            import { spawnSync } from "node:child_process";
-            const files = [...globSync("test/**/*.test.ts"), ...globSync("packages/*/test/**/*.test.ts"), ...globSync("scripts/*.test.ts"), ...globSync("examples/characters/**/*.test.ts")].sort();
-            const res = spawnSync(process.execPath, ["--test", "--test-concurrency=2", ...files], { stdio: "inherit" });
-            process.exit(res.status ?? 1);
-          '
-
-      - name: Verify core external consumer tarball
-        run: npm run verify:package
-
-      - name: Verify all 3 release package tarballs
-        run: npm run verify:release-packages
-
-      - name: Test framework examples (React and Vue)
-        run: |
-          npm --prefix examples/react ci
-          npm --prefix examples/vue ci
-          npm run test:examples
+      - name: Test
+        run: npm test

@@ -1,5 +1,5 @@
 /**
- * Stages publishable companion packages (cli, mcp)
+ * Stages the publishable companion package (cli)
  * under dist-packages/<id>/ (or PXS_GEN_PACKAGES_DIR) with compiled ESM, .d.ts
  * declarations, rewritten module specifiers, bundled internal assets/templates,
  * and lockstep package manifests linked to the root pxs-gen version.
@@ -10,9 +10,11 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -28,29 +30,60 @@ import {
   type CompanionPackageId,
 } from './release-packages.ts';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const BASE_TSCONFIG_PATH = join(REPO_ROOT, 'tsconfig.base.json');
 const CORE_SUBPATHS = new Set(['protocol', 'pixel', 'runtime', 'render-canvas2d']);
 const VIEWER_ASSETS_DIR = join(REPO_ROOT, 'packages', 'viewer', 'assets');
 const VIEWER_DIST_DIR = join(REPO_ROOT, 'packages', 'viewer', 'dist');
 
-const OUT_DIR_OVERRIDE = process.env.PXS_GEN_PACKAGES_DIR;
-const OUT_ROOT = OUT_DIR_OVERRIDE ? resolve(OUT_DIR_OVERRIDE) : join(REPO_ROOT, 'dist-packages');
-
-if (OUT_DIR_OVERRIDE) {
-  const repoRelative = relative(OUT_ROOT, REPO_ROOT);
-  const containsRepo =
-    repoRelative === '' ||
-    (repoRelative !== '..' && !repoRelative.startsWith(`..${sep}`) && !isAbsolute(repoRelative));
-  if (
-    OUT_ROOT === parse(OUT_ROOT).root ||
-    containsRepo ||
-    basename(OUT_ROOT) !== 'dist-packages'
-  ) {
-    throw new Error(
-      `unsafe PXS_GEN_PACKAGES_DIR "${OUT_ROOT}": choose a directory named "dist-packages" that is not the filesystem root, repository root, or an ancestor of the repository`,
-    );
+function canonicalPath(path: string): string {
+  let existing = path;
+  const suffix: string[] = [];
+  while (!existsSync(existing)) {
+    const parent = dirname(existing);
+    if (parent === existing) return path;
+    suffix.unshift(basename(existing));
+    existing = parent;
   }
+  return join(realpathSync(existing), ...suffix);
+}
+
+function isSymlink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+    ) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+const OUT_DIR_OVERRIDE = process.env.PXS_GEN_PACKAGES_DIR;
+const requestedOutRoot = OUT_DIR_OVERRIDE ? resolve(OUT_DIR_OVERRIDE) : join(REPO_ROOT, 'dist-packages');
+if (isSymlink(requestedOutRoot)) {
+  throw new Error(`unsafe PXS_GEN_PACKAGES_DIR "${requestedOutRoot}": output directory must not be a symlink`);
+}
+const OUT_ROOT = canonicalPath(requestedOutRoot);
+if (OUT_DIR_OVERRIDE && OUT_ROOT !== requestedOutRoot) {
+  throw new Error(`unsafe PXS_GEN_PACKAGES_DIR "${requestedOutRoot}": path must not traverse a symlink`);
+}
+const repoRelative = relative(OUT_ROOT, REPO_ROOT);
+const containsRepo =
+  repoRelative === '' ||
+  (repoRelative !== '..' && !repoRelative.startsWith(`..${sep}`) && !isAbsolute(repoRelative));
+if (
+  OUT_ROOT === parse(OUT_ROOT).root ||
+  containsRepo ||
+  basename(OUT_ROOT) !== 'dist-packages'
+) {
+  throw new Error(
+    `unsafe PXS_GEN_PACKAGES_DIR "${requestedOutRoot}": choose a directory named "dist-packages" that is not the filesystem root, repository root, or an ancestor of the repository`,
+  );
 }
 
 function relativeFiles(root: string): string[] {
@@ -192,57 +225,15 @@ npx -y @pxs-gen/cli init ./my-hero --template humanoid-64
 # Or install globally
 npm install -g @pxs-gen/cli
 pxs-gen init ./my-hero --template humanoid-64
-pxs-gen validate ./my-hero
+pxs-gen validate ./my-hero --strict
 pxs-gen simulate --workspace ./my-hero --ticks 120 --action idle
 pxs-gen render ./my-hero --action idle --frame 0 --out ./preview.png
 pxs-gen build ./my-hero --out ./dist/my-hero
-pxs-gen checkpoint ./my-hero --message before-edit
-pxs-gen undo ./my-hero
 pxs-gen preview --port 4173
 pxs-gen export ./my-hero --out ./dist/my-hero-export
-pxs-gen guide --out ./guides
-pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json
-pxs-gen slice ./my-hero --sheet ./wave.png --id wave --name Wave --frames 4 --out ./wave.json
 \`\`\`
 
 See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for full command reference and workflows.
-`,
-  },
-  {
-    id: 'mcp',
-    sourceTrees: ['workspace', 'mcp'],
-    rootDir: join(REPO_ROOT, 'packages'),
-    bundledPackages: new Set(['workspace', 'mcp']),
-    bin: { 'pxs-gen-mcp': './dist/mcp/src/bin.js' },
-    exportsTarget: './dist/mcp/src/index',
-    files: ['dist'],
-    readmeBody: () => `# @pxs-gen/mcp
-
-Model Context Protocol (MCP) stdio server exposing eight character authoring tools for [pxs-gen](https://github.com/PXS-Lab/pxs-gen):
-
-- \`pxs_init\`
-- \`pxs_validate\`
-- \`pxs_render\`
-- \`pxs_build\`
-- \`pxs_checkpoint\`
-- \`pxs_undo\`
-- \`pxs_preview\`
-- \`pxs_export\`
-
-## Configure in an MCP Client
-
-\`\`\`json
-{
-  "mcpServers": {
-    "pxs-gen": {
-      "command": "npx",
-      "args": ["-y", "@pxs-gen/mcp"]
-    }
-  }
-}
-\`\`\`
-
-Or install globally and run \`pxs-gen-mcp\`. See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for the complete tool reference.
 `,
   },
 ];

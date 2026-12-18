@@ -56,14 +56,12 @@ export async function initWorkspace(
   const workspace = await CharacterWorkspace.create(
     root,
     character === undefined ? {} : { 'character.json': character },
-    { checkpointName: 'init' },
   );
   return {
     result: {
       path: workspace.path,
       template,
       revision: workspace.revision,
-      checkpoints: workspace.listCheckpoints(),
     },
     exitCode: 0,
   };

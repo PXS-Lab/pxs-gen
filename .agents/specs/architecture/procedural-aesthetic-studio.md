@@ -1,25 +1,23 @@
-# Architecture: Showcase generation
+# Architecture: Retained showcase assets
 
 ## Scope
 
-Deterministic generation of hero and showcase assets from verified 2.0 bundles.
+Static showcase images retained under `docs/assets/` and their provenance metadata.
 
 ## Current state
 
-`scripts/render-v2-showcase.ts` compiles the five example archetypes through `compileV2Character` and core `drawFrame`, then emits the hero PNG and five PNG/GIF sets with `docs/assets/showcase-provenance.json`. No external service or third-party asset is used.
+The Batch 1 slim change removed the showcase generator scripts. `docs/assets/` retains the original PNG/GIF hero and character showcase images plus `showcase-provenance.json`. The Viewer loads bundle inputs in the browser and currently exposes an empty `SHOWCASE_ENTRIES` list until the Viewer rewrite.
 
 ## Invariants
 
-- Generated assets are byte-identical across repeated local renders.
-- Provenance records bundle and output SHA-256 hashes.
-- Tests compare committed LFS pointer OIDs and decode freshly rendered temporary outputs.
+- Retained showcase metadata records reference bundle and output hashes as static provenance.
+- No generator or external service runs at runtime.
 
 ## Where it lives
 
-- `scripts/render-v2-showcase.ts`
 - `docs/assets/`
-- `scripts/render-v2-showcase.test.ts`
+- `packages/viewer/assets/showcase.js`
 
 ## Change obligations
 
-Changes to bundle selection, rendering, asset format or provenance must update this page, generated assets, provenance and renderer tests in the same change.
+Changes to showcase assets, provenance or Viewer showcase data must update this page and `README.md` in the same change.

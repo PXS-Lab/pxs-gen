@@ -1,4 +1,4 @@
-import { WorkspaceError } from './transaction.ts';
+import { WorkspaceError } from './errors.ts';
 
 export interface GifFrame {
   rgba: Uint8Array | Uint8ClampedArray;

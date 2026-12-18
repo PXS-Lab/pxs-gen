@@ -1,25 +1,26 @@
-# Architecture: Workspace and authoring tools
+# Architecture: Workspace and CLI tools
 
 ## Scope
 
-The transactional character workspace and the shipped CLI/MCP authoring surfaces.
+Character workspace storage and the shipped CLI surface.
 
 ## Current state
 
-`CharacterWorkspace` manages one tracked `character.json` with journaled commits, checkpoints, undo and read-only preview. The CLI exposes twelve commands: `init`, `validate`, `simulate`, `render`, `build`, `checkpoint`, `undo`, `preview`, `export`, `guide`, `import` and `slice`; MCP exposes eight tools without CLI simulation or guide/import/slice: `pxs_init`, `pxs_validate`, `pxs_render`, `pxs_build`, `pxs_checkpoint`, `pxs_undo`, `pxs_preview` and `pxs_export`. Preview never mutates workspace state and reports pending recovery without performing it. Slice validates canonical output paths, protected roots and proposal ownership before mutation; import refuses `--out` aliasing the input bundle; export requires an empty non-file output directory. See `.agents/specs/architecture/three-skill-suite.md` for guide/import/export/slice contracts.
+`CharacterWorkspace` tracks one `character.json` with a single `.pxs-gen/revision.json` revision marker. `open` creates or initializes the marker; `create` validates before writing; `previewWorkspaceReadOnly` reads `character.json` and the optional revision marker without writing any file. `@pxs-gen/cli` exposes seven commands: `init`, `validate`, `render`, `build`, `simulate`, `preview`, `export`.
 
 ## Invariants
 
-- Init creates `checkpoint-1`; later checkpoints use the committed new revision and never overwrite prior snapshots.
-- Workspace writes validate paths and metadata before filesystem mutation.
-- CLI and MCP tool surfaces remain aligned and reject removed commands.
+- No journal, snapshot or rollback persistence remains.
+- Workspace creation requires an absent or empty directory and a valid starter template.
+- Read-only preview never creates or modifies files; standalone bundles default to revision 1.
+- Unknown commands and flags fail with `USAGE` exit 1.
 
 ## Where it lives
 
-- `packages/workspace/src/`
-- `packages/cli/src/`
-- `packages/mcp/src/`
+- `packages/workspace/src/workspace.ts`, `packages/workspace/src/preview.ts`, `packages/workspace/src/manifest.ts`
+- `packages/cli/src/cli.ts`, `packages/cli/src/workspace-commands.ts`, `packages/cli/src/init.ts`, `packages/cli/src/export.ts`, `packages/cli/src/preview.ts`
+- `packages/workspace/test/workspace.test.ts`, `packages/cli/test/*.test.ts`
 
 ## Change obligations
 
-Changes to workspace persistence, checkpoint/undo, preview or CLI/MCP tools must update this page, package tests, Skill docs and the protocol guide in the same change.
+Changes to workspace persistence, preview or CLI commands must update this page, CLI/workspace tests, affected skills and `README.md` in the same change.
