@@ -1,6 +1,6 @@
 ---
 name: pxs-character-gen
-description: Use when creating, editing or validating a pxs-gen/2.0 delta-only 64x64 pixel humanoid character workspace, rendering a frame, building deterministic artifacts, checkpointing, undoing, simulating playback or previewing bundles in the static Viewer with the pxs-gen CLI or MCP server.
+description: Use when creating, editing or validating a pxs-gen/2.0 delta-only 64x64 pixel humanoid character workspace, emitting reference guides and prompts, importing reference PNGs, rendering a frame, building deterministic artifacts, checkpointing, undoing, simulating playback or previewing bundles in the static Viewer with the pxs-gen CLI or MCP server.
 ---
 
 # pxs-character-gen
@@ -119,6 +119,70 @@ Six original MIT-licensed `pxs-gen/2.0` delta bundles ship as ready references a
 
 Each bundle compiles all 28 preset actions and 110 frames with 0 errors, 0 `POSE_MISSING`, 0 overflow and at least 2 unique frame hashes per preset action under `node scripts/qa-fidelity.ts --strict`, carries its own `LICENSE-MANIFEST.json`, and has pairwise-distinct idle frame 0 `hashBytes` hashes across the six (asserted by `examples/characters/archetypes.test.ts`). Showcase PNG/GIF assets, the six-tile hero and `characters[]` SHA-256 provenance are recorded in `docs/assets/showcase-provenance.json`; regenerate them with `node scripts/render-v2-showcase.ts --all --out docs/assets` and verify docs with `node scripts/verify-v2-docs.ts`.
 
+## Reference and prompt workflow
+
+Image generation always happens outside the core tools; the CLI emits deterministic reference guides and a readable prompt, and imports the resulting PNGs as a delta-only bundle. Use this workflow when generating a new character variant from reference art:
+
+1. `guide` — emit the whitebox reference images and `pxs-gen/prompt-template/1` prompt template.
+2. External generation — generate the character PNGs with an image tool outside `pxs-gen` using the guide images and prompt.
+3. `import` — convert the PNGs into a delta bundle on the `humanoid-64` base.
+4. Feedback loop — run the four validation gates below, revise the inputs, and stop at the first passing loop (maximum `3` loops).
+
+### Step 1 — Emit the guide and prompt
+
+```sh
+pxs-gen guide --subject character --out ./guides [--bg transparent|#rrggbb]
+```
+
+Defaults: subject `character`, background `transparent` and scale `4` (the scale option accepts `1..8`). The command writes `character-whitebox.png`, `character-slot-regions.png`, `character-anchor-grid.png`, `prompt-template.md` and `prompt-template.json` (`pxs-gen/prompt-template/1`), and prints `canonicalStringify({ out, files, schema })`. The prompt template is original readable text with no provider names.
+
+### Step 2 — Generate reference PNGs outside the tools
+
+Use the three guide PNGs plus `prompt-template.md` with any external image tool. Supply one PNG per equipment slot, or per slot and required pose. Every PNG is `64x64` or an integer multiple (`128`, `192` or `256`); larger images are rejected with `PNG_INVALID`. Transparent background (`--bg transparent`) treats `alpha < 128` as background; a key color (`--bg #rrggbb`) treats pixels within RGB distance `<= 48` as background and suppresses foreground key fringe within distance `<= 96` (two passes); 4-connected foreground components smaller than `4` px are removed as speckles.
+
+### Step 3 — Convert reference PNGs with import
+
+```sh
+pxs-gen import <dir|bundle.json> --parts <slot>=<png>[,...] [--poses <slot>:<variant>=<png>[,...]] [--id <character-id>] [--ramp 3|6] [--bg transparent|#rrggbb] [--name-ramp <slot>=<name>[,...]] [--fit] [--out <file>] [--write]
+```
+
+- `--parts` supplies one PNG per equipment slot (`hair`, `helmet`, `chest`, `arms_gear`, `legs_gear`, `cape`, `weapon`, `offhand`); body slots in `--parts` report `SLOT_NOT_ALLOWED`. `--poses` supplies `<slot>:<variant>=<png>` images for required pose variants.
+- Each image is downscaled by majority vote, cleaned of key-fringe (within distance `<= 96` of the key, two passes) and speckle components (area `< 4` px), quantized to at most 16 colors, aligned within `±2 px` to its slot region (or fitted with `--fit` on body-worn equipment slots), cropped to `SLOT_REGIONS` (`IMPORT_DRIFT` and `IMPORT_OVERFLOW` are warnings), and mapped to a 3-tone or 6-tone ramp (`--ramp 3|6`) from the slot's dominant hue cluster (dark outline and skin-like outliers excluded unless dark pixels are the majority; fewer than `ramp` distinct luma levels on the default image report `IMPORT_UNMAPPED`; supplied pose images map through the default slot ramp and may use any subset of its tones with no independent eligibility check). `--name-ramp` sets a ramp name; the default is `<slot>_<characterId>`.
+- `--fit` standardizes a full-character reference supplied per slot for body-worn equipment slots (`hair`, `helmet`, `chest`, `arms_gear`, `legs_gear`): 4-connected components with height `<= 2` px are dropped, the remaining silhouette is nearest-neighbor scaled to height `24` px (width proportional) with pixel-center sampling on both axes (a one-pixel target axis samples the source center), centered at `x = 32` with its bottom row at `y = 49` (`groundY = 50`), and `±2 px` alignment is skipped with no `IMPORT_DRIFT`. The remaining body-worn equipment slots (`weapon`, `offhand`, `cape`) always keep the `±2 px` alignment even when `--fit` is true.
+- Overlap priority is `helmet`, `hair`, `chest`, `arms_gear`, `legs_gear`, `weapon`, `offhand`, `cape`, except inside the torso band (`y >= 34`, `x 26..37`) where `chest` owns pixels ahead of `helmet` and `hair`. Hair imports clear the face/eyes window (`x 29..36`, `y 30..34` inclusive) before bounds and palette mapping by default (`ImportOptions.preserveFace`, default `true`; `false` keeps the pixels). After ownership, the base rig's protected joints (`[29,32]`, `[35,32]`, `[30,42]`, `[34,42]`) inside the slot region are cleared from every equipment crop after out-of-region overflow counting and before bounds and palette mapping. Dark colors (`luma < 40`) bucket into the dark/neutral ramp bucket before the saturation test; weighted quantile picks stay bounded to feasible distinct levels so skewed pixel weights never reject eligible levels; pose grids map through the slot's default ramp (`mapped.picked`) with no separate eligibility check. Emitted `helmet` parts carry `hidesHair: true` by default (`ImportOptions.hidesHair`, default `true`; `false` omits it).
+- `SLOT_REGIONS` are inclusive canvas pixels (`x0..x1`, `y0..y1`):
+
+| Slot | Region (inclusive x, y) |
+| --- | --- |
+| `helmet` | `20..44, 12..39` |
+| `hair` | `21..43, 14..39` |
+| `chest` | `23..40, 32..42` |
+| `arms_gear` | `18..46, 36..45` |
+| `legs_gear` | `23..40, 41..49` |
+| `weapon` | `40..63, 12..49` |
+| `offhand` | `0..21, 22..48` |
+| `cape` | `8..25, 24..49` |
+
+Pose coverage is explicit-only: every supplied slot must provide every variant in `REQUIRED_LAYER_POSES` for its layer via `--poses` (`hair`, `helmet` and `chest` need only `default`; `cape` also needs `walk_a`, `walk_b`; `weapon` also needs `back_swing`, `follow`, `strike`, `thrust`, `upward`, `walk_a`, `walk_b`, `windup`). Missing variants report `POSE_COVERAGE_REQUIRED` and `ok: false`; no pose is derived, mirrored or copied from `default`.
+
+The output is a copy of the positional target's own base bundle (`<dir>/character.json` for a workspace directory or the given `bundle.json`; `fixtures/starter-humanoid/character.json` is only an explicit example target inside a repo checkout, not a default) with `id` set to `--id` (default `<base-id>-variant`; at most 54 characters so derived part and ramp ids fit, longer ids fail `IMPORT_INPUT_INVALID` before conversion) and only the converted slots written into parts, equipment and palette ramps; body slots and every other base field stay intact. `--out <file>` writes the canonical delta bundle JSON; `--write` checkpoints `before-import` and writes `<dir>/character.json` transactionally; with neither flag the command is a dry run. Stdout is `canonicalStringify({ ok, diagnostics, parts, written? })`; exit `0` when `ok`, `3` when diagnostics block the import, `1` on usage, `2` on input errors.
+
+### Step 4 — Run the feedback loop
+
+Run these four gates for each variant in order; any non-zero exit means revise the inputs (regenerated PNG, added pose images, changed `--bg`, `--ramp` or ramp names) and loop:
+
+```sh
+pxs-gen import ./my-hero --parts hair=./hair.png --out <trial>/character.json
+pxs-gen validate <trial-dir> --strict
+node scripts/qa-fidelity.ts --bundle <trial>/character.json --strict
+node scripts/qa-viewer.ts --dist packages/viewer/dist --out <trial>/viewer --character <trial>/character.json
+```
+
+1. `import` exits `0`.
+2. `validate <trial-dir> --strict` on a fresh workspace containing `character.json` exits `0` with `{ "ok": true, "issues": [] }`.
+3. `qa-fidelity.ts --strict` exits `0` with `errorCount: 0`, `poseMissingCount: 0`, `overflowCount: 0` and `uniqueFrameHashes >= 2` on all 28 preset actions.
+4. `qa-viewer.ts` exits `0`; `viewer-diagnostics.json` contains `window.bundleId` equal to the trial id, `errorCount: 0`, `poseMissingCount: 0`, `overflowCount: 0` and `equal: true`. Optional `--character <file>` and `--extension <file>` select the bundle and extension under test (defaults: `fixtures/starter-humanoid/character.json` and `packages/viewer/test/fixtures/wave.json`).
+
 ## MCP Surface
 
 MCP exposes exactly eight tools: `pxs_init`, `pxs_validate`, `pxs_render`, `pxs_build`, `pxs_checkpoint`, `pxs_undo`, `pxs_preview`, `pxs_export`.
@@ -133,7 +197,7 @@ MCP exposes exactly eight tools: `pxs_init`, `pxs_validate`, `pxs_render`, `pxs_
 
 ## CLI Surface
 
-The CLI exposes exactly nine commands: `init`, `validate`, `render`, `build`, `checkpoint`, `undo`, `simulate`, `preview`, `export`. Removed commands and flags return usage errors; never present them as available.
+The CLI exposes exactly eleven commands: `init`, `validate`, `render`, `build`, `checkpoint`, `undo`, `simulate`, `preview`, `export`, `guide`, `import`. Removed commands and flags return usage errors; never present them as available.
 
 ## Export
 

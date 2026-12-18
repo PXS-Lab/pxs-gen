@@ -4,3 +4,5 @@
 *.webp filter=lfs diff=lfs merge=lfs -text
 *.gif filter=lfs diff=lfs merge=lfs -text
 *.vox filter=lfs diff=lfs merge=lfs -text
+# Small PNG test fixtures must be raw blobs so non-LFS CI checkouts can read them.
+packages/workspace/test/fixtures/import/*.png -filter -diff -merge -text

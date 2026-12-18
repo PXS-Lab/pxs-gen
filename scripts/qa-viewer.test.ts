@@ -10,10 +10,13 @@ import {
   ACTION_FRAME_IDS,
   SHOWCASE_ONLY_IDS,
   UsageError,
+  buildScenarioCharacter,
   buildScenarioPlan,
   evaluateGates,
   expectedScreenshots,
   parseQaViewerArgs,
+  qaViewerExitCode,
+  scenarioStageFailures,
   type GateInput,
 } from './qa-viewer.ts';
 import { SHOWCASE_SOURCES } from './generate-viewer-showcase.ts';
@@ -46,16 +49,22 @@ test('qa-viewer args parse defaults and reject usage errors', () => {
   assert.equal(options.chrome, null);
   assert.equal(options.port, 0);
   assert.equal(options.showcaseOnly, false);
+  assert.equal(options.character, null);
+  assert.equal(options.extension, null);
 
   const custom = parseQaViewerArgs([
     '--dist', 'dist',
     '--out', 'out',
     '--chrome', '/bin/chrome',
     '--port', '4321',
+    '--character', 'fixtures/starter-humanoid/character.json',
+    '--extension', 'packages/viewer/test/fixtures/wave.json',
   ]);
   assert.equal(custom.chrome, resolve(process.cwd(), '/bin/chrome'));
   assert.equal(custom.port, 4321);
   assert.equal(custom.showcaseOnly, false);
+  assert.equal(custom.character, resolve(process.cwd(), 'fixtures/starter-humanoid/character.json'));
+  assert.equal(custom.extension, resolve(process.cwd(), 'packages/viewer/test/fixtures/wave.json'));
 
   const showcaseOnly = parseQaViewerArgs(['--dist', 'dist', '--out', 'out', '--showcase-only']);
   assert.equal(showcaseOnly.showcaseOnly, true);
@@ -67,6 +76,10 @@ test('qa-viewer args parse defaults and reject usage errors', () => {
     ['--dist', 'dist', '--out'],
     ['--dist', 'dist', '--out', 'out', '--unknown'],
     ['--dist', 'dist', '--out', 'out', '--dist', 'other'],
+    ['--dist', 'dist', '--out', 'out', '--character'],
+    ['--dist', 'dist', '--out', 'out', '--extension'],
+    ['--dist', 'dist', '--out', 'out', '--character', 'a.json', '--character', 'b.json'],
+    ['--dist', 'dist', '--out', 'out', '--extension', 'a.json', '--extension', 'b.json'],
     ['--dist', 'dist', '--out', 'out', '--showcase-only', '--showcase-only'],
     ['--dist', 'dist', '--out', 'out', '--port', '-1'],
     ['--dist', 'dist', '--out', 'out', '--port', '70000'],
@@ -229,8 +242,182 @@ test('qa-viewer gates pass only with clean console/network, matching diagnostics
   assert.equal(evaluateGates(exact).ok, true);
 });
 
+test('qa-viewer custom character gate requires matching identity, zero counters, equal diagnostics and expected extensions', () => {
+  const customInput = (): GateFixture => {
+    const input = passingGateInput();
+    input.diagnostics = {
+      window: {
+        schema: 'pxs-gen/viewer-diagnostics/1',
+        bundleId: 'trial-hero',
+        errorCount: 0,
+        poseMissingCount: 0,
+        overflowCount: 0,
+        extensions: [],
+      },
+      script: '{}',
+      equal: true,
+    };
+    input.requestedCharacter = { bundleId: 'trial-hero', extensions: [] };
+    return input;
+  };
+
+  const clean = evaluateGates(customInput());
+  assert.deepEqual(clean, { ok: true, failures: [] });
+  assert.equal(qaViewerExitCode(clean), 0);
+
+  const failingCases: Array<{ name: string; patch: (window: Record<string, unknown>, input: GateFixture) => void; pattern: RegExp }> = [
+    { name: 'errorCount', patch: (window) => { window.errorCount = 8; }, pattern: /errorCount/ },
+    { name: 'poseMissingCount', patch: (window) => { window.poseMissingCount = 2; }, pattern: /poseMissingCount/ },
+    { name: 'overflowCount', patch: (window) => { window.overflowCount = 1; }, pattern: /overflowCount/ },
+    { name: 'bundleId', patch: (window) => { window.bundleId = 'other'; }, pattern: /bundleId/ },
+    { name: 'default wave fixture', patch: (window) => { window.extensions = ['wave']; }, pattern: /extensions/ },
+    {
+      name: 'equal',
+      patch: (_window, input) => {
+        if (input.diagnostics) input.diagnostics = { ...input.diagnostics, equal: false };
+      },
+      pattern: /diagnostics/,
+    },
+  ];
+  for (const entry of failingCases) {
+    const input = customInput();
+    entry.patch(input.diagnostics!.window as Record<string, unknown>, input);
+    const result = evaluateGates(input);
+    assert.equal(result.ok, false, entry.name);
+    assert.equal(qaViewerExitCode(result), 1, entry.name);
+    assert.ok(result.failures.some((failure) => entry.pattern.test(failure)), `${entry.name}: ${result.failures.join('; ')}`);
+  }
+
+  const explicitExtension = customInput();
+  explicitExtension.requestedCharacter = { bundleId: 'trial-hero', extensions: ['wave'] };
+  explicitExtension.diagnostics = {
+    ...explicitExtension.diagnostics!,
+    window: {
+      schema: 'pxs-gen/viewer-diagnostics/1',
+      bundleId: 'trial-hero',
+      errorCount: 0,
+      poseMissingCount: 0,
+      overflowCount: 0,
+      extensions: ['wave'],
+    },
+  };
+  assert.deepEqual(evaluateGates(explicitExtension), { ok: true, failures: [] });
+  assert.equal(qaViewerExitCode(evaluateGates(explicitExtension)), 0);
+
+  const missingExtension = customInput();
+  missingExtension.requestedCharacter = { bundleId: 'trial-hero', extensions: ['wave'] };
+  const missingResult = evaluateGates(missingExtension);
+  assert.equal(missingResult.ok, false);
+  assert.ok(missingResult.failures.some((failure) => /extensions/.test(failure)));
+
+  const failingExplicit = customInput();
+  failingExplicit.requestedCharacter = { bundleId: 'trial-hero', extensions: ['wave'] };
+  failingExplicit.diagnostics = {
+    ...failingExplicit.diagnostics!,
+    window: {
+      schema: 'pxs-gen/viewer-diagnostics/1',
+      bundleId: 'trial-hero',
+      errorCount: 3,
+      poseMissingCount: 0,
+      overflowCount: 0,
+      extensions: ['wave'],
+    },
+  };
+  const failingExplicitResult = evaluateGates(failingExplicit);
+  assert.equal(failingExplicitResult.ok, false);
+  assert.ok(failingExplicitResult.failures.some((failure) => /errorCount/.test(failure)));
+});
+
+test('qa-viewer no-flag showcase gate remains independent of requested-character counters', () => {
+  const input = passingGateInput();
+  input.diagnostics = {
+    window: { schema: 'pxs-gen/viewer-diagnostics/1', errorCount: 8, poseMissingCount: 2, overflowCount: 3 },
+    script: '{}',
+    equal: true,
+  };
+  assert.equal(input.requestedCharacter, undefined);
+  assert.deepEqual(evaluateGates(input), { ok: true, failures: [] });
+});
+
+test('qa-viewer custom character scenario ignores the default wave fixture and computes expected actions', () => {
+  const starter = JSON.parse(
+    readFileSync(join(REPO_ROOT, 'fixtures', 'starter-humanoid', 'character.json'), 'utf8'),
+  ) as { id?: unknown; actionExtensions?: unknown };
+  const wave = JSON.parse(readFileSync(join(FIXTURES, 'wave.json'), 'utf8')) as { id?: unknown; frames?: unknown };
+  const noFlag = buildScenarioCharacter(starter, wave);
+  assert.equal(noFlag.bundleId, 'starter-humanoid');
+  assert.deepEqual(noFlag.extensions, ['wave']);
+  assert.deepEqual(noFlag.explicit, { id: 'wave', frameCount: 4 });
+  assert.equal(noFlag.actionCount, 29);
+
+  const embedded = { id: 'custom_step', frames: [{ durationMs: 100 }, { durationMs: 120 }] };
+  const cleanCharacter = { id: 'trial-hero', actionExtensions: [embedded] };
+  const clean = buildScenarioCharacter(cleanCharacter, null);
+  assert.equal(clean.bundleId, 'trial-hero');
+  assert.equal(clean.explicit, null);
+  assert.deepEqual(clean.extensions, ['custom_step']);
+  assert.equal(clean.actionCount, 29);
+
+  const cleanReport = {
+    bundleId: 'trial-hero',
+    extensions: ['custom_step'],
+    actionCount: 29,
+    errorCount: 0,
+    poseMissingCount: 0,
+    overflowCount: 0,
+    perAction: { custom_step: { frameCount: 2 } },
+  };
+  assert.deepEqual(scenarioStageFailures(clean, 'character', cleanReport, ['custom_step']), []);
+  const cleanInput: GateFixture = {
+    ...passingGateInput(),
+    diagnostics: { window: cleanReport, script: '{}', equal: true },
+    requestedCharacter: { bundleId: 'trial-hero', extensions: ['custom_step'] },
+  };
+  const cleanResult = evaluateGates(cleanInput);
+  assert.deepEqual(cleanResult, { ok: true, failures: [] });
+  assert.equal(qaViewerExitCode(cleanResult), 0);
+
+  const waveAttached = { ...cleanReport, extensions: ['custom_step', 'wave'], actionCount: 30 };
+  const waveFailures = scenarioStageFailures(clean, 'character', waveAttached, ['custom_step']);
+  assert.ok(waveFailures.some((failure) => /extensions/.test(failure)));
+  assert.ok(waveFailures.some((failure) => /actions/.test(failure)));
+  assert.ok(scenarioStageFailures(clean, 'character', cleanReport, []).some((failure) => /button/.test(failure)));
+  assert.ok(
+    scenarioStageFailures(clean, 'character', { ...cleanReport, perAction: { custom_step: { frameCount: 3 } } }, ['custom_step'])
+      .some((failure) => /frames/.test(failure)),
+  );
+  const failingInput: GateFixture = {
+    ...cleanInput,
+    diagnostics: { window: { ...cleanReport, errorCount: 2 }, script: '{}', equal: true },
+  };
+  const failingResult = evaluateGates(failingInput);
+  assert.equal(qaViewerExitCode(failingResult), 1);
+  assert.ok(failingResult.failures.some((failure) => /errorCount/.test(failure)));
+
+  const explicit = buildScenarioCharacter(cleanCharacter, { id: 'wave', frames: [{}, {}, {}, {}] });
+  assert.deepEqual(explicit.extensions, ['custom_step', 'wave']);
+  assert.deepEqual(explicit.explicit, { id: 'wave', frameCount: 4 });
+  assert.equal(explicit.actionCount, 30);
+  assert.deepEqual(scenarioStageFailures(explicit, 'character', cleanReport, ['custom_step']), []);
+  const withExplicit = {
+    ...cleanReport,
+    extensions: ['custom_step', 'wave'],
+    actionCount: 30,
+    perAction: { custom_step: { frameCount: 2 }, wave: { frameCount: 4 } },
+  };
+  assert.deepEqual(scenarioStageFailures(explicit, 'with-extension', withExplicit, ['custom_step', 'wave']), []);
+  assert.ok(scenarioStageFailures(explicit, 'with-extension', withExplicit, ['custom_step']).some((failure) => /button/.test(failure)));
+  assert.ok(scenarioStageFailures(explicit, 'with-extension', cleanReport, ['custom_step', 'wave']).some((failure) => /extensions/.test(failure)));
+  const explicitGateInput: GateFixture = {
+    ...passingGateInput(),
+    diagnostics: { window: withExplicit, script: '{}', equal: true },
+    requestedCharacter: { bundleId: 'trial-hero', extensions: ['custom_step', 'wave'] },
+  };
+  assert.deepEqual(evaluateGates(explicitGateInput), { ok: true, failures: [] });
+});
+
 test('qa-viewer CLI reports usage errors with exit 2 without launching a browser', () => {
-  for (const args of [[], ['--dist', 'dist'], ['--unknown'], ['--showcase-only']]) {
+  for (const args of [[], ['--dist', 'dist'], ['--unknown'], ['--dist', 'dist', '--out', 'out', '--unknown'], ['--showcase-only']]) {
     const child = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: REPO_ROOT, encoding: 'utf8' });
     assert.equal(child.status, 2, `${args.join(' ')}: ${child.stderr}`);
     assert.match(child.stderr, /qa-viewer:/);

@@ -73,7 +73,7 @@ MCP exposes exactly eight tools: `pxs_init`, `pxs_validate`, `pxs_render`, `pxs_
 
 ## CLI Surface
 
-The CLI exposes exactly nine commands: `init`, `validate`, `render`, `build`, `checkpoint`, `undo`, `simulate`, `preview`, `export`.
+The CLI exposes exactly eleven commands: `init`, `validate`, `render`, `build`, `checkpoint`, `undo`, `simulate`, `preview`, `export`, `guide`, `import`.
 
 ```text
 pxs-gen init <dir> [--template humanoid-64]
@@ -85,6 +85,8 @@ pxs-gen undo <dir>
 pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]
 pxs-gen preview [--port <n>] [--dist <dir>]
 pxs-gen export <dir|bundle.json> --out <dir> [--formats <list>] [--actions <list>] [--scale 1|2|4] [--padding 0..16] [--facing e|w] [--hide-equipment] [--bg transparent|#rrggbb] [--extension <list>]
+pxs-gen guide --subject character --out <dir> [--bg transparent|#rrggbb]
+pxs-gen import <dir|bundle.json> --parts <slot>=<png>[,...] [--poses <slot>:<variant>=<png>[,...]] [--id <character-id>] [--ramp 3|6] [--bg transparent|#rrggbb] [--name-ramp <slot>=<name>[,...]] [--out <file>] [--write]
 ```
 
 Removed commands and flags return usage errors; never present them as available.
