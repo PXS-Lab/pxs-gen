@@ -1,0 +1,547 @@
+/**
+ * Lossless NB3 virtual-grid pixel extractor (TypeScript port).
+ * Ported from `nb3-pixel-character-craft/tools/extract_nb3_strip.py`
+ * (https://github.com/cayden970207/nb3-pixel-character-craft) under the MIT License:
+ *
+ * MIT License
+ * Copyright (c) 2026 nb3-pixel-character-craft contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+ * documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+ * the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software,
+ * and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+ * The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+ * WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+ * COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+ * OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * Zero Python / external runtime dependencies: Uint8Array math + png.ts I/O.
+ */
+
+import { decodePng, encodePng } from './png.ts';
+
+export type Archetype = 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'side_chibi_64';
+export type ExtractLayout = 'auto' | '1x4' | '2x4';
+export interface RgbaImage { width: number; height: number; rgba: Uint8Array; }
+export interface GridRgb { width: number; height: number; rgb: Uint8Array; }
+export interface GridConfig1x4 { cell: number; foot_y: number; grid: readonly [number, number]; centers: readonly number[]; base_y: number; }
+export interface GridConfig2x4 { cell: number; foot_y: number; grid: readonly [number, number]; centers: readonly number[]; row_base_y: readonly number[]; x_bounds: readonly number[]; y_bounds: readonly number[]; }
+
+/** 1x4 16:9 virtual-grid layouts (nb3 ARCH_GRID + chibi_24). */
+export const ARCH_GRID: Record<Archetype, GridConfig1x4> = {
+  chibi_24: { cell: 24, foot_y: 20, grid: [72, 40], centers: [10, 27, 44, 61], base_y: 34 },
+  chibi_32: { cell: 32, foot_y: 27, grid: [96, 54], centers: [13, 36, 59, 82], base_y: 46 },
+  cozy_48: { cell: 48, foot_y: 40, grid: [128, 72], centers: [17, 48, 79, 110], base_y: 58 },
+  studio_64: { cell: 64, foot_y: 58, grid: [160, 90], centers: [20, 60, 100, 140], base_y: 75 },
+  heroic_128: { cell: 128, foot_y: 110, grid: [256, 144], centers: [33, 96, 160, 223], base_y: 127 },
+  side_chibi_64: { cell: 64, foot_y: 59, grid: [192, 108], centers: [24, 72, 120, 168], base_y: 92 },
+};
+
+/** 2x4 4:3 single-shot virtual-grid layouts (nb3 ARCH_GRID_2X4 + chibi_24). */
+export const ARCH_GRID_2X4: Record<'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64', GridConfig2x4> = {
+  chibi_24: { cell: 24, foot_y: 20, grid: [78, 58], centers: [10, 29, 48, 67], row_base_y: [25, 54], x_bounds: [0, 20, 39, 58, 78], y_bounds: [0, 29, 58] },
+  chibi_32: { cell: 32, foot_y: 27, grid: [104, 78], centers: [14, 39, 64, 89], row_base_y: [35, 73], x_bounds: [0, 26, 52, 78, 104], y_bounds: [0, 39, 78] },
+  cozy_48: { cell: 48, foot_y: 40, grid: [140, 105], centers: [18, 53, 88, 123], row_base_y: [48, 100], x_bounds: [0, 35, 70, 105, 140], y_bounds: [0, 52, 105] },
+  studio_64: { cell: 64, foot_y: 58, grid: [180, 135], centers: [23, 68, 113, 158], row_base_y: [60, 127], x_bounds: [0, 45, 90, 135, 180], y_bounds: [0, 67, 135] },
+};
+
+export interface FrameStat { frame: number; h: number; w: number; tx?: number; ty?: number; y0?: number; y1?: number; footY?: number | null; }
+export interface ExtractTelemetry { archetype: Archetype; layout: '1x4' | '1x4-auto-pitch' | '2x4'; grid: readonly [number, number]; cell: number; leak_pct: number; var_score: number; floatingFootAlert: boolean; nativePitch?: readonly [number, number]; lockHead?: { neckY: number; appliedDx: number[] }; frames: FrameStat[]; }
+export interface ExtractResult extends ExtractTelemetry { strip: RgbaImage; }
+export interface ExtractOptions { archetype: Archetype; layout?: ExtractLayout; autoPitch?: boolean; lockHead?: boolean; headRatio?: number; }
+
+const SHIFTS = [-0.45, -0.35, -0.25, -0.15, -0.05, 0.05, 0.15, 0.25, 0.35, 0.45] as const;
+const HEAD_RATIO_BY_CELL: Record<number, number> = { 24: 0.5, 32: 0.5, 48: 0.52, 64: 0.36, 128: 0.3 };
+const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+const round2 = (v: number): number => Math.round(v * 100) / 100;
+const strongMagenta = (r: number, g: number, b: number): boolean => r > 155 && b > 145 && g < Math.min(r, b) - 48;
+const softMagenta = (r: number, g: number, b: number): boolean => r > 135 && b > 125 && g < Math.min(r, b) - 30 && Math.abs(r - b) < 75;
+
+function median9(values: number[]): number {
+  for (let i = 1; i < 9; i += 1) { const v = values[i]; let j = i - 1; while (j >= 0 && values[j] > v) { values[j + 1] = values[j]; j -= 1; } values[j + 1] = v; }
+  return values[4];
+}
+
+interface SampleCfg { edge0: number; edge1: number; fracs: readonly [number, number, number]; }
+const SAMPLE_1X4: SampleCfg = { edge0: 0.35, edge1: 0.65, fracs: [0.36, 0.5, 0.64] };
+const SAMPLE_SLOT: SampleCfg = { edge0: 0.38, edge1: 0.62, fracs: [0.4, 0.5, 0.6] };
+
+/** 10x10 sub-pixel phase search + 3x3 inner-core median sampling for one virtual-grid region. */
+function sampleRegion(img: RgbaImage, sx: number, sy: number, vx0: number, vy0: number, sw: number, sh: number, cfg: SampleCfg): { grid: GridRgb; leak_pct: number; var_score: number } {
+  const { rgba, width: W, height: H } = img;
+  const cols = (f: number, ox: number): Int32Array => Int32Array.from({ length: sw }, (_, x) => clamp(Math.round((vx0 + x + f) * sx + ox), 0, W - 1));
+  const rows = (f: number, oy: number): Int32Array => Int32Array.from({ length: sh }, (_, y) => clamp(Math.round((vy0 + y + f) * sy + oy), 0, H - 1));
+  const xA = SHIFTS.map((f) => cols(cfg.edge0, f * sx)), xB = SHIFTS.map((f) => cols(cfg.edge1, f * sx));
+  const yA = SHIFTS.map((f) => rows(cfg.edge0, f * sy)), yB = SHIFTS.map((f) => rows(cfg.edge1, f * sy));
+  let bestScore = Infinity, bestIx = 5, bestIy = 5;
+  for (let iy = 0; iy < SHIFTS.length; iy += 1) for (let ix = 0; ix < SHIFTS.length; ix += 1) {
+    const ya = yA[iy], yb = yB[iy], xa = xA[ix], xb = xB[ix]; let total = 0;
+    for (let y = 0; y < sh; y += 1) {
+      const rowA = ya[y] * W, rowB = yb[y] * W;
+      for (let x = 0; x < sw; x += 1) {
+        const ia = (rowA + xa[x]) * 4, ib = (rowB + xb[x]) * 4, ic = (rowA + xb[x]) * 4, id = (rowB + xa[x]) * 4;
+        total += Math.abs(rgba[ia] - rgba[ib]) + Math.abs(rgba[ia + 1] - rgba[ib + 1]) + Math.abs(rgba[ia + 2] - rgba[ib + 2]) + Math.abs(rgba[ic] - rgba[id]) + Math.abs(rgba[ic + 1] - rgba[id + 1]) + Math.abs(rgba[ic + 2] - rgba[id + 2]);
+      }
+    }
+    const score = total / (sw * sh * 3);
+    if (score < bestScore) { bestScore = score; bestIx = ix; bestIy = iy; }
+  }
+  const ox = SHIFTS[bestIx] * sx, oy = SHIFTS[bestIy] * sy, xs = cfg.fracs.map((fx) => cols(fx, ox)), ys = cfg.fracs.map((fy) => rows(fy, oy));
+  const rgb = new Uint8Array(sw * sh * 3), samples = new Array<number>(9);
+  let leakCells = 0, fgCells = 0;
+  for (let y = 0; y < sh; y += 1) for (let x = 0; x < sw; x += 1) {
+    let madSum = 0;
+    for (let ch = 0; ch < 3; ch += 1) {
+      for (let j = 0; j < 9; j += 1) samples[j] = rgba[(ys[Math.floor(j / 3)][y] * W + xs[j % 3][x]) * 4 + ch];
+      const med = median9(samples); samples.sort((a, b) => a - b);
+      let mad = 0; for (let j = 0; j < 9; j += 1) mad += Math.abs(samples[j] - med);
+      madSum += mad / 9; rgb[(y * sw + x) * 3 + ch] = med;
+    }
+    const o = (y * sw + x) * 3;
+    if (!strongMagenta(rgb[o], rgb[o + 1], rgb[o + 2])) { fgCells += 1; if (madSum / 3 > 18) leakCells += 1; }
+  }
+  return { grid: { width: sw, height: sh, rgb }, leak_pct: fgCells > 0 ? (leakCells / fgCells) * 100 : 0, var_score: bestScore };
+}
+
+/** 3x3 inner-core median sampling onto the whole virtual grid + telemetry. */
+export function sampleVirtualGrid(img: RgbaImage, gw: number, gh: number): { grid: GridRgb; leak_pct: number; var_score: number } {
+  return sampleRegion(img, img.width / gw, img.height / gh, 0, 0, gw, gh, SAMPLE_1X4);
+}
+
+/** Flood-fill #FF00FF chroma-key + 1px fringe despill + enclosed strong-magenta removal. */
+export function removeMagentaAndDefringe(grid: GridRgb): Uint8Array {
+  const { width: gw, height: gh, rgb } = grid, n = gw * gh;
+  const strong = new Uint8Array(n), soft = new Uint8Array(n), bg = new Uint8Array(n), queue = new Int32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const r = rgb[i * 3], g = rgb[i * 3 + 1], b = rgb[i * 3 + 2];
+    if (strongMagenta(r, g, b)) strong[i] = 1; if (softMagenta(r, g, b)) soft[i] = 1;
+  }
+  let tail = 0;
+  const enqueue = (i: number): void => { if (!bg[i] && (strong[i] || soft[i])) { bg[i] = 1; queue[tail++] = i; } };
+  for (let x = 0; x < gw; x += 1) { enqueue(x); enqueue((gh - 1) * gw + x); }
+  for (let y = 0; y < gh; y += 1) { enqueue(y * gw); enqueue(y * gw + gw - 1); }
+  for (let head = 0; head < tail; head += 1) {
+    const cur = queue[head], y = Math.floor(cur / gw), x = cur - y * gw;
+    if (y > 0) enqueue(cur - gw); if (y < gh - 1) enqueue(cur + gw); if (x > 0) enqueue(cur - 1); if (x < gw - 1) enqueue(cur + 1);
+  }
+  for (let i = 0; i < n; i += 1) if (strong[i]) bg[i] = 1;
+  for (let y = 0; y < gh; y += 1) for (let x = 0; x < gw; x += 1) {
+    const i = y * gw + x;
+    if (bg[i] || !((x > 0 && bg[i - 1]) || (x < gw - 1 && bg[i + 1]) || (y > 0 && bg[i - gw]) || (y < gh - 1 && bg[i + gw]))) continue;
+    const r = rgb[i * 3], g = rgb[i * 3 + 1], b = rgb[i * 3 + 2];
+    if (r > 105 && b > 95 && g < Math.min(r, b) - 22 && Math.abs(r - b) < 75) bg[i] = 1;
+  }
+  const rgba = new Uint8Array(n * 4);
+  for (let y = 0; y < gh; y += 1) for (let x = 0; x < gw; x += 1) {
+    const i = y * gw + x;
+    const nb = (x > 0 && !bg[i - 1] ? 1 : 0) + (x < gw - 1 && !bg[i + 1] ? 1 : 0) + (y > 0 && !bg[i - gw] ? 1 : 0) + (y < gh - 1 && !bg[i + gw] ? 1 : 0);
+    if (!bg[i] && nb >= 1) rgba[i * 4 + 3] = 255;
+    rgba[i * 4] = rgb[i * 3]; rgba[i * 4 + 1] = rgb[i * 3 + 1]; rgba[i * 4 + 2] = rgb[i * 3 + 2];
+  }
+  return rgba;
+}
+
+interface Component { area: number; touchEdge: boolean; touchLR: boolean; pixels: number[]; }
+
+function components8(rgba: Uint8Array, w: number, h: number): Component[] {
+  const visited = new Uint8Array(w * h), out: Component[] = [];
+  for (let start = 0; start < w * h; start += 1) {
+    if (visited[start] || rgba[start * 4 + 3] === 0) continue;
+    visited[start] = 1;
+    const queue = [start], pixels: number[] = [];
+    let area = 0, touchEdge = false, touchLR = false;
+    for (let head = 0; head < queue.length; head += 1) {
+      const cur = queue[head], cy = Math.floor(cur / w), cx = cur - cy * w;
+      area += 1; pixels.push(cur);
+      if (cy === 0 || cy === h - 1 || cx === 0 || cx === w - 1) touchEdge = true;
+      if (cx === 0 || cx === w - 1) touchLR = true;
+      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+        if (dx === 0 && dy === 0) continue;
+        const ny = cy + dy, nx = cx + dx;
+        if (ny < 0 || ny >= h || nx < 0 || nx >= w) continue;
+        const ni = ny * w + nx;
+        if (!visited[ni] && rgba[ni * 4 + 3] > 0) { visited[ni] = 1; queue.push(ni); }
+      }
+    }
+    out.push({ area, touchEdge, touchLR, pixels });
+  }
+  return out;
+}
+
+function pruneSlivers(rgba: Uint8Array, w: number, h: number, edgeMode: 'lr' | 'edge', floorArea: number): void {
+  const comps = components8(rgba, w, h), maxArea = Math.max(0, ...comps.map((c) => c.area));
+  for (const comp of comps) {
+    const touches = edgeMode === 'lr' ? comp.touchLR : comp.touchEdge;
+    if ((touches && comp.area < Math.max(floorArea, Math.floor(maxArea * 0.12))) || (edgeMode === 'edge' && comp.area <= 2)) for (const p of comp.pixels) rgba[p * 4 + 3] = 0;
+  }
+}
+
+function bboxOf(rgba: Uint8Array, w: number, h: number): { x0: number; y0: number; x1: number; y1: number } | null {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    if (rgba[(y * w + x) * 4 + 3] === 0) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return x1 < x0 ? null : { x0, y0, x1, y1 };
+}
+
+function medianOf(values: number[]): number { values.sort((a, b) => a - b); const mid = values.length >> 1; return values.length % 2 === 1 ? values[mid] : (values[mid - 1] + values[mid]) / 2; }
+
+function floatingFootAlert(footYs: Array<number | null>): boolean {
+  if (footYs.some((v) => v === null)) return true;
+  const ys = footYs as number[];
+  return ys.length === 8 ? ys[4] - ys[3] < 0 || ys[0] - ys[7] < 0 : ys.length === 4 ? ys[0] - ys[3] < 0 : false;
+}
+
+function copyCropIntoCell(dest: Uint8Array, destX0: number, cellW: number, cellH: number, src: Uint8Array, srcW: number, crop: { x0: number; y0: number; w: number; h: number }, dx: number, dy: number): void {
+  for (let y = 0; y < crop.h; y += 1) {
+    const ty = dy + y; if (ty < 0 || ty >= cellH) continue;
+    for (let x = 0; x < crop.w; x += 1) {
+      const tx = dx + x, s = ((crop.y0 + y) * srcW + crop.x0 + x) * 4;
+      if (tx < 0 || tx >= cellW || src[s + 3] === 0) continue;
+      const d = (ty * cellW + destX0 + tx) * 4;
+      dest[d] = src[s]; dest[d + 1] = src[s + 1]; dest[d + 2] = src[s + 2]; dest[d + 3] = src[s + 3];
+    }
+  }
+}
+
+function extract4Frames(img: RgbaImage, archetype: Archetype): ExtractResult {
+  const cfg = ARCH_GRID[archetype], { cell } = cfg, [gw, gh] = cfg.grid;
+  const { grid, leak_pct, var_score } = sampleVirtualGrid(img, gw, gh);
+  const rgba = removeMagentaAndDefringe(grid);
+  const bounds = [0, Math.floor((cfg.centers[0] + cfg.centers[1]) / 2), Math.floor((cfg.centers[1] + cfg.centers[2]) / 2), Math.floor((cfg.centers[2] + cfg.centers[3]) / 2), gw];
+  const stripRgba = new Uint8Array(cell * 4 * cell * 4), frames: FrameStat[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const x0 = bounds[i], x1 = bounds[i + 1], sw = x1 - x0, sh = gh;
+    const slot = new Uint8Array(sw * sh * 4);
+    for (let y = 0; y < sh; y += 1) slot.set(rgba.subarray((y * gw + x0) * 4, (y * gw + x1) * 4), y * sw * 4);
+    pruneSlivers(slot, sw, sh, 'lr', 45);
+    const box = bboxOf(slot, sw, sh);
+    if (!box) { frames.push({ frame: i + 1, h: 0, w: 0, footY: null }); continue; }
+    const fh = box.y1 - box.y0 + 1, fw = box.x1 - box.x0 + 1;
+    const coreY0 = Math.max(0, Math.round(fh * 0.38)), coreY1 = Math.min(fh, Math.max(coreY0 + 4, Math.round(fh * 0.7)));
+    const coreXs: number[] = [];
+    for (let y = box.y0 + coreY0; y < Math.min(sh, box.y0 + coreY1); y += 1) for (let x = box.x0; x <= box.x1; x += 1) if (slot[(y * sw + x) * 4 + 3] > 0) coreXs.push(x - box.x0);
+    const headCx = coreXs.length > 0 ? medianOf(coreXs) : fw / 2;
+    const tx = clamp(Math.round(cell / 2 - headCx), 1, Math.max(1, cell - 1 - fw)), ty = clamp(box.y0 + (cfg.foot_y - cfg.base_y), 1, Math.max(1, cell - 1 - fh));
+    copyCropIntoCell(stripRgba, i * cell, cell * 4, cell, slot, sw, { x0: box.x0, y0: box.y0, w: fw, h: fh }, tx, ty);
+    const footY = ty + fh - 1;
+    frames.push({ frame: i + 1, h: fh, w: fw, tx, ty, y0: ty, y1: footY, footY });
+  }
+  return { archetype, layout: '1x4', grid: cfg.grid, cell, leak_pct: round2(leak_pct), var_score: round2(var_score), floatingFootAlert: floatingFootAlert(frames.map((f) => f.footY ?? null)), frames, strip: { width: cell * 4, height: cell, rgba: stripRgba } };
+}
+
+function extract8Frames2x4(img: RgbaImage, archetype: 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64'): ExtractResult {
+  const cfg = ARCH_GRID_2X4[archetype], { cell } = cfg, [gw, gh] = cfg.grid;
+  const sx = img.width / gw, sy = img.height / gh;
+  const stripRgba = new Uint8Array(cell * 8 * cell * 4), frames: FrameStat[] = [], leaks: number[] = [], vars: number[] = [];
+  for (let f = 0; f < 8; f += 1) {
+    const r = Math.floor(f / 4), c = f % 4, vx0 = cfg.x_bounds[c], vy0 = cfg.y_bounds[r];
+    const { grid, leak_pct, var_score } = sampleRegion(img, sx, sy, vx0, vy0, cfg.x_bounds[c + 1] - vx0, cfg.y_bounds[r + 1] - vy0, SAMPLE_SLOT);
+    leaks.push(leak_pct); vars.push(var_score);
+    const sw = grid.width, sh = grid.height, slot = removeMagentaAndDefringe(grid);
+    for (let y = 0; y < sh; y += 1) for (let x = 0; x < sw; x += 1) {
+      const i = y * sw + x;
+      if (slot[i * 4 + 3] === 0) continue;
+      const touch = (x > 0 && slot[(i - 1) * 4 + 3] === 0) || (x < sw - 1 && slot[(i + 1) * 4 + 3] === 0) || (y > 0 && slot[(i - sw) * 4 + 3] === 0) || (y < sh - 1 && slot[(i + sw) * 4 + 3] === 0);
+      if (!touch) continue;
+      const sr = slot[i * 4], sg = slot[i * 4 + 1], sb = slot[i * 4 + 2];
+      if (sr > 95 && sb > 95 && sg < Math.min(sr, sb) - 26 && Math.abs(sr - sb) < 65) slot[i * 4 + 3] = 0;
+    }
+    pruneSlivers(slot, sw, sh, 'edge', 40);
+    const box = bboxOf(slot, sw, sh);
+    if (!box) { frames.push({ frame: f + 1, h: 0, w: 0, footY: null }); continue; }
+    const fw = box.x1 - box.x0 + 1, fh = box.y1 - box.y0 + 1;
+    const tx = clamp(vx0 + box.x0 - cfg.centers[c] + Math.floor(cell / 2), 0, Math.max(0, cell - fw)), ty = clamp(vy0 + box.y0 - cfg.row_base_y[r] + cfg.foot_y, 0, Math.max(0, cell - fh));
+    copyCropIntoCell(stripRgba, f * cell, cell * 8, cell, slot, sw, { x0: box.x0, y0: box.y0, w: fw, h: fh }, tx, ty);
+    const footY = ty + fh - 1;
+    frames.push({ frame: f + 1, h: fh, w: fw, tx, ty, y0: ty, y1: footY, footY });
+  }
+  return { archetype, layout: '2x4', grid: cfg.grid, cell, leak_pct: round2(leaks.reduce((a, b) => a + b, 0) / Math.max(1, leaks.length)), var_score: round2(vars.reduce((a, b) => a + b, 0) / Math.max(1, vars.length)), floatingFootAlert: floatingFootAlert(frames.map((f) => f.footY ?? null)), frames, strip: { width: cell * 8, height: cell, rgba: stripRgba } };
+}
+
+function detectNativePeriod(grad: Float32Array, pMin: number, pMax: number, n = 201): number {
+  const L = grad.length; let bestScore = -Infinity, bestP = (pMin + pMax) / 2;
+  for (let k = 0; k < n; k += 1) {
+    const p = pMin + ((pMax - pMin) * k) / (n - 1); let mx = -Infinity;
+    for (let j = 0; j < 12; j += 1) {
+      let sum = 0, count = 0;
+      for (let v = (j * p) / 12; v < L; v += p) { sum += grad[clamp(Math.round(v), 0, L - 1)]; count += 1; }
+      if (count > 0 && sum / count > mx) mx = sum / count;
+    }
+    if (mx > bestScore) { bestScore = mx; bestP = p; }
+  }
+  return bestP;
+}
+
+/** Auto-pitch slot chroma key: border flood, strong pass, 1px fringe strip, fringe tint cleanup. */
+function keyAutoSlot(slot: Uint8Array, vw: number, vh: number): Uint8Array {
+  const n = vw * vh, bg = new Uint8Array(n), mag = new Uint8Array(n), queue = new Int32Array(n);
+  for (let p = 0; p < n; p += 1) { const r = slot[p * 3], g = slot[p * 3 + 1], b = slot[p * 3 + 2]; if (r > 135 && b > 135 && g < Math.min(r, b) - 48 && Math.abs(r - b) < 75) mag[p] = 1; }
+  let tail = 0;
+  const enqueue = (p: number): void => { if (!bg[p] && mag[p]) { bg[p] = 1; queue[tail++] = p; } };
+  for (let y = 0; y < vh; y += 1) { enqueue(y * vw); enqueue(y * vw + vw - 1); }
+  for (let x = 0; x < vw; x += 1) { enqueue(x); enqueue((vh - 1) * vw + x); }
+  for (let head = 0; head < tail; head += 1) {
+    const cur = queue[head], y = Math.floor(cur / vw), x = cur - y * vw;
+    if (y > 0) enqueue(cur - vw); if (y < vh - 1) enqueue(cur + vw); if (x > 0) enqueue(cur - 1); if (x < vw - 1) enqueue(cur + 1);
+  }
+  const touchesBg = (p: number): boolean => { const y = Math.floor(p / vw), x = p - y * vw; return (x > 0 && bg[p - 1] === 1) || (x < vw - 1 && bg[p + 1] === 1) || (y > 0 && bg[p - vw] === 1) || (y < vh - 1 && bg[p + vw] === 1); };
+  for (let p = 0; p < n; p += 1) {
+    if (bg[p]) continue;
+    const r = slot[p * 3], g = slot[p * 3 + 1], b = slot[p * 3 + 2];
+    if (r > 165 && b > 165 && g < Math.min(r, b) - 42 && Math.abs(r - b) < 55) bg[p] = 1;
+  }
+  for (let p = 0; p < n; p += 1) {
+    if (bg[p] || !touchesBg(p)) continue;
+    const r = slot[p * 3], g = slot[p * 3 + 1], b = slot[p * 3 + 2];
+    if (r > 110 && b > 110 && g < Math.min(r, b) - 32 && Math.abs(r - b) < 65) bg[p] = 1;
+  }
+  for (let p = 0; p < n; p += 1) {
+    if (bg[p] || !touchesBg(p)) continue;
+    const r = slot[p * 3], g = slot[p * 3 + 1], b = slot[p * 3 + 2];
+    if (r < 120 && b < 120 && g < 40 && r > g + 20 && b > g + 20) { slot[p * 3] = 20; slot[p * 3 + 1] = 16; slot[p * 3 + 2] = 16; }
+    else if (r >= 120 && r < 190 && g < 65 && b > g + 30 && r > g + 65) { slot[p * 3] = 54; slot[p * 3 + 1] = 30; slot[p * 3 + 2] = 26; }
+  }
+  return bg;
+}
+
+function alignAutoStrip(stripRgba: Uint8Array, cell: number): void {
+  const f0 = bboxOf(stripRgba.subarray(0, cell * cell * 4), cell, cell);
+  if (!f0) return;
+  const hBand = Math.max(8, Math.floor((f0.y1 - f0.y0) * 0.45));
+  for (let fi = 1; fi < 4; fi += 1) {
+    const frame = stripRgba.subarray(fi * cell * cell * 4, (fi + 1) * cell * cell * 4), fb = bboxOf(frame, cell, cell);
+    if (!fb || fb.y0 + hBand > cell) continue;
+    let bestDx = 0, bestErr = Infinity;
+    for (let dx = -2; dx <= 2; dx += 1) {
+      let both = 0, union = 0, colDiff = 0;
+      for (let y = 0; y < hBand; y += 1) for (let x = 0; x < cell; x += 1) {
+        const ri = ((f0.y0 + y) * cell + x) * 4, ci = ((fb.y0 + y) * cell + (((x - dx) % cell) + cell) % cell) * 4, rOn = stripRgba[ri + 3] > 0, cOn = frame[ci + 3] > 0;
+        if (rOn || cOn) union += 1;
+        if (rOn && cOn) { both += 1; colDiff += Math.abs(stripRgba[ri] - frame[ci]) + Math.abs(stripRgba[ri + 1] - frame[ci + 1]) + Math.abs(stripRgba[ri + 2] - frame[ci + 2]); }
+      }
+      if (union === 0) continue;
+      const err = (both > 0 ? colDiff / (both * 3) : 255) + (1 - both / union) * 255 * 1.5;
+      if (err < bestErr) { bestErr = err; bestDx = dx; }
+    }
+    if (bestDx !== 0) {
+      const copy = new Uint8Array(frame);
+      for (let y = 0; y < cell; y += 1) for (let x = 0; x < cell; x += 1) { const d = (y * cell + x) * 4, s = (y * cell + (((x - bestDx) % cell) + cell) % cell) * 4; frame[d] = copy[s]; frame[d + 1] = copy[s + 1]; frame[d + 2] = copy[s + 2]; frame[d + 3] = copy[s + 3]; }
+    }
+  }
+}
+
+function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype): ExtractResult {
+  const meta = ARCH_GRID[archetype], { cell, foot_y: footY, grid } = meta, [gw, gh] = grid;
+  const { width: W, height: H, rgba: arr } = img, nomX = W / gw, nomY = H / gh;
+  const gx = new Float32Array(W - 1), gy = new Float32Array(H - 1);
+  for (let x = 0; x < W - 1; x += 1) {
+    let sum = 0;
+    for (let y = 0; y < H; y += 1) { const i = (y * W + x) * 4; sum += Math.abs(arr[i] - arr[i + 4]) + Math.abs(arr[i + 1] - arr[i + 5]) + Math.abs(arr[i + 2] - arr[i + 6]); }
+    gx[x] = sum / (H * 3);
+  }
+  for (let y = 0; y < H - 1; y += 1) {
+    let sum = 0;
+    for (let x = 0; x < W; x += 1) { const i = (y * W + x) * 4; sum += Math.abs(arr[i] - arr[i + W * 4]) + Math.abs(arr[i + 1] - arr[i + W * 4 + 1]) + Math.abs(arr[i + 2] - arr[i + W * 4 + 2]); }
+    gy[y] = sum / (W * 3);
+  }
+  const stepX = detectNativePeriod(gx, Math.max(4, nomX * 0.8), nomX * 1.28, 201);
+  const stepY = detectNativePeriod(gy, Math.max(4, nomY * 0.8), nomY * 1.28, 201);
+  const slotWRaw = Math.floor(W / 4), vw = Math.min(cell - 4, Math.round(slotWRaw / stepX + 4)), vh = Math.min(cell, Math.round(62));
+  const stripRgba = new Uint8Array(cell * 4 * cell * 4), frames: FrameStat[] = [], leaks: number[] = [], vars: number[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const sxLo = i * slotWRaw, sxHi = (i + 1) * slotWRaw - 1;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let y = 0; y < H; y += 1) for (let x = sxLo; x <= sxHi; x += 1) {
+      const k = (y * W + x) * 4;
+      if (arr[k] > 200 && arr[k + 2] > 200 && arr[k + 1] < 60) continue;
+      const lx = x - sxLo;
+      if (lx < minX) minX = lx; if (lx > maxX) maxX = lx; if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    if (maxX < minX) { frames.push({ frame: i + 1, h: 0, w: 0, footY: null }); continue; }
+    const xOrigin = sxLo + 0.5 * (minX + maxX) - vw * 0.5 * stepX, yOrigin = maxY + 0.5 - (vh - 2) * stepY;
+    const xsByIx = Array.from({ length: 16 }, (_, ix) => Int32Array.from({ length: vw }, (_, x) => clamp(Math.round(xOrigin + (x + (ix + 0.5) / 16) * stepX), sxLo, sxHi)));
+    const ysByIy = Array.from({ length: 16 }, (_, iy) => Int32Array.from({ length: vh }, (_, y) => clamp(Math.round(yOrigin + (y + (iy + 0.5) / 16) * stepY), 0, H - 1)));
+    let bestScore = -Infinity, bestIx = 8, bestIy = 8;
+    for (let ix = 0; ix < 16; ix += 1) for (let iy = 0; iy < 16; iy += 1) {
+      const xs = xsByIx[ix], ys = ysByIy[iy];
+      let outline = 0, fringe = 0;
+      for (let y = 0; y < vh; y += 1) {
+        const row = ys[y] * W;
+        for (let x = 0; x < vw; x += 1) {
+          const k = (row + xs[x]) * 4, r = arr[k], g = arr[k + 1], b = arr[k + 2];
+          if (r < 45 && g < 45 && b < 45) outline += 1;
+          if (!(r > 220 && g < 40 && b > 220) && r > 125 && b > 125 && g < Math.min(r, b) - 40) fringe += 1;
+        }
+      }
+      const score = outline * 1.4 - fringe * 7;
+      if (score > bestScore) { bestScore = score; bestIx = ix; bestIy = iy; }
+    }
+    const ox = (bestIx + 0.5) / 16, oy = (bestIy + 0.5) / 16, slot = new Uint8Array(vw * vh * 3);
+    for (let x = 0; x < vw; x += 1) {
+      const raw = xOrigin + (x + ox) * stepX, outOfSlot = raw < sxLo || raw > sxHi, sx = clamp(Math.round(raw), sxLo, sxHi);
+      for (let y = 0; y < vh; y += 1) {
+        const o = (y * vw + x) * 3;
+        if (outOfSlot) { slot[o] = 255; slot[o + 1] = 0; slot[o + 2] = 255; }
+        else { const k = (clamp(Math.round(yOrigin + (y + oy) * stepY), 0, H - 1) * W + sx) * 4; slot[o] = arr[k]; slot[o + 1] = arr[k + 1]; slot[o + 2] = arr[k + 2]; }
+      }
+    }
+    const rawSlot = slot.slice(), bg = keyAutoSlot(slot, vw, vh);
+    let fgCount = 0, leakCount = 0, x0s = vw, x1s = -1, y0s = vh, y1s = -1;
+    for (let y = 0; y < vh; y += 1) for (let x = 0; x < vw; x += 1) {
+      const p = y * vw + x;
+      if (bg[p]) continue;
+      fgCount += 1;
+      const r = rawSlot[p * 3], g = rawSlot[p * 3 + 1], b = rawSlot[p * 3 + 2];
+      if (r > 155 && b > 155 && g < Math.min(r, b) - 55 && Math.abs(r - b) < 55) leakCount += 1;
+      if (x < x0s) x0s = x; if (x > x1s) x1s = x; if (y < y0s) y0s = y; if (y > y1s) y1s = y;
+    }
+    leaks.push(fgCount > 0 ? (100 * leakCount) / fgCount : 0);
+    let vSum = 0, vCount = 0;
+    for (let y = 0; y < vh; y += 1) {
+      const ya = clamp(Math.round(yOrigin + (y + oy + 0.36) * stepY), 0, H - 1), yb = clamp(Math.round(yOrigin + (y + oy + 0.64) * stepY), 0, H - 1);
+      for (let x = 0; x < vw; x += 1) {
+        const xa = clamp(Math.round(xOrigin + (x + ox + 0.36) * stepX), 0, W - 1), xb = clamp(Math.round(xOrigin + (x + ox + 0.64) * stepX), 0, W - 1);
+        const ia = (ya * W + xa) * 4, ib = (yb * W + xb) * 4;
+        vSum += Math.abs(arr[ia] - arr[ib]) + Math.abs(arr[ia + 1] - arr[ib + 1]) + Math.abs(arr[ia + 2] - arr[ib + 2]);
+        vCount += 3;
+      }
+    }
+    vars.push(vCount > 0 ? vSum / vCount : 0);
+    if (fgCount === 0) { frames.push({ frame: i + 1, h: 0, w: 0, footY: null }); continue; }
+    const bandH = Math.max(2, Math.floor((y1s - y0s) * 0.35));
+    let hxSum = 0, hxCount = 0;
+    for (let y = y0s; y < Math.min(vh, y0s + bandH); y += 1) for (let x = x0s; x <= x1s; x += 1) if (!bg[y * vw + x]) { hxSum += x; hxCount += 1; }
+    const dx = Math.round(cell * 0.5 - (hxCount > 0 ? hxSum / hxCount : 0)), dy = footY - y1s;
+    const cellRgba = new Uint8Array(cell * cell * 4);
+    for (let y = y0s; y <= y1s; y += 1) {
+      const ty = y + dy;
+      if (ty < 0 || ty >= cell) continue;
+      for (let x = x0s; x <= x1s; x += 1) {
+        const tx = x + dx, p = y * vw + x;
+        if (tx < 0 || tx >= cell || bg[p]) continue;
+        const d = (ty * cell + tx) * 4;
+        cellRgba[d] = slot[p * 3]; cellRgba[d + 1] = slot[p * 3 + 1]; cellRgba[d + 2] = slot[p * 3 + 2]; cellRgba[d + 3] = 255;
+      }
+    }
+    stripRgba.set(cellRgba, i * cell * 4);
+    const cb = bboxOf(cellRgba, cell, cell);
+    frames.push({ frame: i + 1, h: cb ? cb.y1 - cb.y0 + 1 : 0, w: cb ? cb.x1 - cb.x0 + 1 : 0, y0: cb ? cb.y0 : 0, y1: cb ? cb.y1 : 0, footY: cb ? cb.y1 : null });
+  }
+  alignAutoStrip(stripRgba, cell);
+  return {
+    archetype, layout: '1x4-auto-pitch', grid: meta.grid, cell,
+    leak_pct: round2(leaks.reduce((a, b) => a + b, 0) / Math.max(1, leaks.length)),
+    var_score: round2(vars.reduce((a, b) => a + b, 0) / Math.max(1, vars.length)),
+    floatingFootAlert: floatingFootAlert(frames.map((f) => f.footY ?? null)),
+    nativePitch: [round2(stepX), round2(stepY)], frames,
+    strip: { width: cell * 4, height: cell, rgba: stripRgba },
+  };
+}
+
+function shiftPixels(src: Uint8Array, w: number, h: number, dx: number, dy: number): Uint8Array {
+  const out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    const sy = y - dy; if (sy < 0 || sy >= h) continue;
+    for (let x = 0; x < w; x += 1) {
+      const sx = x - dx; if (sx < 0 || sx >= w) continue;
+      const s = (sy * w + sx) * 4, d = (y * w + x) * 4;
+      out[d] = src[s]; out[d + 1] = src[s + 1]; out[d + 2] = src[s + 2]; out[d + 3] = src[s + 3];
+    }
+  }
+  return out;
+}
+
+function findCoreDx(ref: Uint8Array, cur: Uint8Array, cell: number, refY0: number, curY0: number, refH: number, maxShift = 2): number {
+  const bandStart = Math.round(refH * 0.35), bandEnd = Math.round(refH * 0.72);
+  const bh = Math.min(Math.min(cell, refY0 + bandEnd) - (refY0 + bandStart), Math.min(cell, curY0 + bandEnd) - (curY0 + bandStart));
+  if (bh < 4) return 0;
+  const ry0 = refY0 + bandStart, cy0 = curY0 + bandStart;
+  let bestDx = 0, bestCost = Infinity;
+  for (let dx = -maxShift; dx <= maxShift; dx += 1) {
+    let union = 0, xor = 0, rgbDiff = 0;
+    for (let y = 0; y < bh; y += 1) for (let x = 0; x < cell; x += 1) {
+      const rOn = ref[((ry0 + y) * cell + x) * 4 + 3] > 0, sx = x - dx;
+      const cOn = sx >= 0 && sx < cell && cur[((cy0 + y) * cell + sx) * 4 + 3] > 0;
+      if (rOn || cOn) union += 1; if (rOn !== cOn) xor += 1;
+      if (rOn && cOn) { const ri = ((ry0 + y) * cell + x) * 4, ci = ((cy0 + y) * cell + sx) * 4; rgbDiff += Math.abs(ref[ri] - cur[ci]) + Math.abs(ref[ri + 1] - cur[ci + 1]) + Math.abs(ref[ri + 2] - cur[ci + 2]); }
+    }
+    if (union === 0) continue;
+    const cost = (xor * 140 + rgbDiff) / union + Math.abs(dx) * 0.15;
+    if (cost < bestCost) { bestCost = cost; bestDx = dx; }
+  }
+  return bestDx;
+}
+
+function autoDetectNeckY(ref: Uint8Array, cell: number, y0: number, refH: number, ratio: number): number {
+  const searchLo = Math.max(y0 + 4, y0 + Math.round(refH * Math.max(0.24, ratio - 0.1))), searchHi = Math.min(cell - 4, y0 + Math.round(refH * Math.min(0.58, ratio + 0.08)));
+  const rowWidth = (y: number): number => { let c = 0; for (let x = 0; x < cell; x += 1) if (ref[(y * cell + x) * 4 + 3] > 0) c += 1; return c; };
+  let bestY = y0 + Math.round(refH * ratio), bestScore = Infinity; const targetY = y0 + refH * ratio;
+  for (let y = searchLo; y <= searchHi; y += 1) {
+    const wCur = rowWidth(y); let above = 0, aboveN = 0, below = 0, belowN = 0;
+    for (let yy = Math.max(y0, y - 3); yy < y; yy += 1) { above += rowWidth(yy); aboveN += 1; }
+    for (let yy = y + 1; yy < Math.min(cell, y + 4); yy += 1) { below += rowWidth(yy); belowN += 1; }
+    const score = wCur - 0.5 * ((aboveN > 0 ? above / aboveN : wCur) + (belowN > 0 ? below / belowN : wCur)) + Math.abs(y - targetY) * 0.45;
+    if (score < bestScore) { bestScore = score; bestY = y; }
+  }
+  return bestY;
+}
+
+/** Optional rigid head/hat lock (stabilize_strip.py port) + whole-body core-band X alignment. */
+function stabilizeStrip(strip: RgbaImage, cell: number, lockHead: boolean, headRatioOverride?: number): { strip: RgbaImage; neckY: number | null; appliedDx: number[] } {
+  const n = Math.floor(strip.width / cell), headRatio = headRatioOverride ?? HEAD_RATIO_BY_CELL[cell] ?? 0.4;
+  const frames = Array.from({ length: n }, (_, i) => strip.rgba.slice(i * cell * cell * 4, (i + 1) * cell * cell * 4));
+  const boxes = frames.map((fr) => bboxOf(fr, cell, cell)), y0s = boxes.map((b) => (b ? b.y0 : 0)), hs = boxes.map((b) => (b ? b.y1 - b.y0 + 1 : 0));
+  const ref = frames[0], appliedDx: number[] = [], aligned: Uint8Array[] = [];
+  for (let i = 0; i < n; i += 1) {
+    if (i === 0) { appliedDx.push(0); aligned.push(frames[0].slice()); continue; }
+    const dx = findCoreDx(ref, frames[i], cell, y0s[0], y0s[i], hs[0], 2);
+    appliedDx.push(dx); aligned.push(dx === 0 ? frames[i].slice() : shiftPixels(frames[i], cell, cell, dx, 0));
+  }
+  let neckY: number | null = null;
+  if (lockHead) {
+    neckY = autoDetectNeckY(aligned[0], cell, y0s[0], hs[0], headRatio);
+    for (let i = 1; i < n; i += 1) {
+      const bob = y0s[i] - y0s[0], cur = aligned[i], clearEnd = Math.max(0, Math.min(cell, neckY + bob));
+      for (let p = 0; p < clearEnd * cell * 4; p += 1) cur[p] = 0;
+      for (let y = 0; y <= neckY; y += 1) {
+        const ty = y + bob; if (ty < 0 || ty >= cell) continue;
+        for (let x = 0; x < cell; x += 1) {
+          const s = (y * cell + x) * 4, d = (ty * cell + x) * 4; if (aligned[0][s + 3] === 0) continue;
+          cur[d] = aligned[0][s]; cur[d + 1] = aligned[0][s + 1]; cur[d + 2] = aligned[0][s + 2]; cur[d + 3] = aligned[0][s + 3];
+        }
+      }
+    }
+  }
+  const out = new Uint8Array(n * cell * cell * 4);
+  for (let i = 0; i < n; i += 1) out.set(aligned[i], i * cell * cell * 4);
+  return { strip: { width: cell * n, height: cell, rgba: out }, neckY, appliedDx };
+}
+
+/** Full extractor: auto-detects 2x4 vs 1x4, auto-pitch for side_chibi_64, optional lock-head. */
+export function extractNb3(img: RgbaImage, options: ExtractOptions): ExtractResult {
+  const { archetype } = options;
+  let layout = options.layout ?? 'auto';
+  if (layout === 'auto') layout = img.width / Math.max(1, img.height) < 1.5 && archetype in ARCH_GRID_2X4 ? '2x4' : '1x4';
+  let result: ExtractResult;
+  if (layout === '2x4') {
+    if (!(archetype in ARCH_GRID_2X4)) throw new Error(`2x4 layout unsupported for archetype ${archetype}`);
+    result = extract8Frames2x4(img, archetype as keyof typeof ARCH_GRID_2X4);
+  } else if (options.autoPitch || archetype === 'side_chibi_64') result = extract4FramesAutoPitch(img, archetype);
+  else result = extract4Frames(img, archetype);
+  if (options.lockHead) {
+    const locked = stabilizeStrip(result.strip, result.cell, true, options.headRatio);
+    result = { ...result, lockHead: { neckY: locked.neckY ?? 0, appliedDx: locked.appliedDx }, strip: locked.strip };
+  }
+  return result;
+}
+
+export function extractFromPng(pngBytes: Uint8Array, options: ExtractOptions): ExtractResult {
+  return extractNb3(decodePng(pngBytes, { maxDimension: 8192 }), options);
+}
+
+export function encodeRgbaPng(img: RgbaImage): Uint8Array {
+  return encodePng(img.width, img.height, img.rgba);
+}
