@@ -39,7 +39,7 @@ const MCP_TOOLS = [
   'pxs_preview',
   'pxs_export',
 ] as const;
-const CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export', 'guide', 'import'] as const;
+const CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export', 'guide', 'import', 'slice'] as const;
 const VIEWER_ASSETS = [
   'app.js',
   'compare.js',

@@ -31,8 +31,8 @@ test('verify-v2-docs passes against refreshed docs, metadata, and assets', () =>
   assert.deepEqual(result.issues, []);
   assert.equal(result.ok, true);
   assert.ok(result.checks >= 30, `expected broad checks, ran ${result.checks}`);
-  assert.equal(CANONICAL_CLI_EXAMPLES.length, 11);
-  const docs = ['README.md', 'README.zh-CN.md', 'docs/protocol-v2.md', 'skills/pxs-character-gen/SKILL.md', 'skills/pxs-character-export/SKILL.md'];
+  assert.equal(CANONICAL_CLI_EXAMPLES.length, 12);
+  const docs = ['README.md', 'README.zh-CN.md', 'docs/protocol-v2.md', 'skills/pxs-character-gen/SKILL.md', 'skills/pxs-character-export/SKILL.md', 'skills/pxs-action-create/SKILL.md'];
   for (const rel of docs) {
     const text = readFileSync(join(REPO_ROOT, rel), 'utf8');
     assert.doesNotMatch(text, /4\.9\s*\/\s*5|10\s*\/\s*10|neutral-palette/i, `${rel} drops retired blind claims`);
@@ -40,7 +40,7 @@ test('verify-v2-docs passes against refreshed docs, metadata, and assets', () =>
   const protocol = readFileSync(join(REPO_ROOT, 'docs', 'protocol-v2.md'), 'utf8');
   for (const token of [
     'layers', '2.0.0', '__PXS_VIEWER_DIAGNOSTICS__', 'qa-fidelity', 'qa-viewer',
-    'part.symbols', 'REQUIRED_LAYER_POSES', 'materials', 'humanoid-64-actions@2.0.0',
+    'part.symbols', 'REQUIRED_LAYER_POSES', 'materials', 'humanoid-64-actions@2.0.0', 'pxs-action-ext-proposal/1',
   ]) {
     assert.ok(protocol.includes(token), `protocol-v2.md documents ${token}`);
   }
@@ -74,6 +74,7 @@ test('removed-term and link scanners catch stale claims while accepting shipped 
     'pxs-gen export ./my-hero --out ./dist/my-hero-export',
     'pxs-gen guide --out ./guides',
     'pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json',
+    'pxs-gen slice ./my-hero --sheet ./wave.png --id wave --name Wave --frames 4 --out ./wave.json',
     'pxs_init pxs_validate pxs_render pxs_build pxs_checkpoint pxs_undo pxs_preview pxs_export',
   ].join('\n');
   assert.deepEqual(findRemovedDocTerms(clean), []);

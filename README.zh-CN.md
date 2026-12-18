@@ -26,7 +26,7 @@
 - **协议（`pxs-gen/2.0`）**：固定 64×64 画布与 `groundY = 50`，增量角色包，3 色或 6 色色阶、语义材质符号与部件标记、逐图层动作帧、封闭的身体/装备/VFX 插槽、9 个图层组、14 种姿态变体、14 个通用 VFX id、强类型 `pxs-action-ext/2.0` 动作扩展，以及锁定的 28 个动作 `2.0.0` 动作库。
 - **编译器（`pxs-gen/pixel`）**：`compileV2Character` / `compileV2Bundle` 通过确定性的 10 遍合成器解析逐图层变换并生成不含帧级姿态字段的 RGBA 帧，同时输出结构诊断（`EDGE_OVERFLOW`、`ANCHOR_DRIFT`、`LAYER_CLIPPING`、`DETACHED_LIMB`、`POSE_MISSING`、`EMPTY_FRAME`；`POSE_MISSING` 仅在显式请求非默认姿态时触发）。
 - **运行时与渲染器**：`createV2Playback` 提供确定性动作播放；`drawFrame`、`drawFrameComposite`、`CharacterController` 与 `<pxs-character>` 将角色渲染到 Canvas 2D，可用于浏览器、React 与 Vue。
-- **创作工具**：`pxs-gen` CLI（恰好 11 个命令）、`@pxs-gen/mcp` 的 `stdio` 服务（恰好 8 个工具），以及支持展示切换、拖放加载、缩放/朝向控制、分组 28 动作牌组、白盒对比、辅助线、插槽试穿与机器诊断通道的本地静态 Viewer 工作台。
+- **创作工具**：`pxs-gen` CLI（恰好 12 个命令）、`@pxs-gen/mcp` 的 `stdio` 服务（恰好 8 个工具），以及支持展示切换、拖放加载、缩放/朝向控制、分组 28 动作牌组、白盒对比、辅助线、插槽试穿与机器诊断通道的本地静态 Viewer 工作台。
 - **已验证角色**：Starter（`starter-humanoid`）以及 Knight、Mage、Rogue、Engineer 与 Archer 都是原创 MIT 授权增量角色包；全部通过 `node scripts/qa-fidelity.ts --bundle <dir> --strict` 验证：每个角色 28 个动作、110 帧，0 错误、0 `POSE_MISSING`、0 溢出，且每个预设动作至少 2 个不同帧哈希。
 
 ## 展示
@@ -144,18 +144,21 @@ npx -y @pxs-gen/cli export ./my-hero --out ./dist/my-hero-zip --formats zip,mani
 
 ### Skills
 
-`pxs-gen/2.0` 提供两个 Agent Skill，可通过 [skills.sh](https://skills.sh/docs) CLI 安装：
+`pxs-gen/2.0` 提供三个 Agent Skill，可通过 [skills.sh](https://skills.sh/docs) CLI 安装：
 
 - `pxs-character-gen`：生成参考引导与提示词、导入参考 PNG，并创作、校验、渲染、构建、模拟与预览 `pxs-gen/2.0` 角色，详见 [skills/pxs-character-gen/SKILL.md](./skills/pxs-character-gen/SKILL.md)。
 - `pxs-character-export`：将工作区或角色包导出为精灵表、GIF、逐帧序列、Aseprite/TexturePacker JSON、Godot SpriteFrames、manifest 与适配 Viewer 的 ZIP，详见 [skills/pxs-character-export/SKILL.md](./skills/pxs-character-export/SKILL.md)。
+- `pxs-action-create`：生成动作引导与提示词，将精灵表切片分解为 `pxs-action-ext/2.0` 扩展，并在开放姿态时起草 `pxs-action-ext-proposal/1` PR 提案，详见 [skills/pxs-action-create/SKILL.md](./skills/pxs-action-create/SKILL.md)。
 
 ```bash
 npx skills add PXS-Lab/pxs-gen --skill pxs-character-gen
 npx skills add PXS-Lab/pxs-gen --skill pxs-character-export
+npx skills add PXS-Lab/pxs-gen --skill pxs-action-create
 
 # 全局安装到当前用户
 npx skills add -g PXS-Lab/pxs-gen --skill pxs-character-gen
 npx skills add -g PXS-Lab/pxs-gen --skill pxs-character-export
+npx skills add -g PXS-Lab/pxs-gen --skill pxs-action-create
 
 # 定向安装到指定 Agent 环境（例如 claude-code）
 npx skills add PXS-Lab/pxs-gen --skill pxs-character-export -a claude-code
@@ -209,6 +212,7 @@ npx skills update
 9. `export ./my-hero --out ./dist/my-hero-export` 输出 PNG 条带/网格、动画 GIF、逐帧序列、Aseprite/TexturePacker JSON、Godot `SpriteFrames` 与 `pxs-gen/export-manifest/1` manifest；ZIP 为可选项，仅在格式列表包含 `zip`（例如 `--formats zip,manifest`）时写出。
 10. `guide --out ./guides` 输出三张白盒参考 PNG 以及 `prompt-template.md` 与 `prompt-template.json`（`pxs-gen/prompt-template/1`）。
 11. `import ./my-hero --parts hair=./hair.png --out ./hair-delta.json` 将参考 PNG 转换为增量角色包。
+12. `slice ./my-hero --sheet ./wave.png --id wave --name Wave --frames 4 --out ./wave.json` 将动作精灵表分解为可校验的 `pxs-action-ext/2.0` 扩展；若姿态超出闭集，则在 `--out-dir`（默认 `./pxs-action-proposals/<id>/`）写出 `pxs-action-ext-proposal/1` PR 草案。
 
 ### 静态 Viewer
 
@@ -278,6 +282,21 @@ node scripts/qa-viewer.ts --dist packages/viewer/dist --out <trial>/viewer --cha
 
 ---
 
+## 创建动作（Create an action）
+
+根据动作描述与外部工具生成的动作精灵表，创建自定义 `pxs-action-ext/2.0` 动作扩展。CLI、各包与 MCP 服务不内置图片生成能力。
+
+```bash
+pxs-gen guide --subject action --id wave --name Wave --frames 4 --out ./guides/action-wave
+pxs-gen slice ./my-hero --sheet ./wave.png --id wave --name Wave --frames 4 --out ./wave.json
+```
+
+`guide --subject action` 写出 `action-<id>-grid.png`（256 px 单元格，含 `SLOT_ANCHORS` 十字与地面线）、`action-<id>-masks.png`（按固定九色图层键填充基础图层轮廓并附图例；默认开启，`--no-masks` 关闭）以及 `pxs-gen/prompt-template/1` 提示词；提示词始终包含 `Layer color key` 并要求生成带颜色编码的遮罩表。在真实 4 帧 AI 生成的 `wave` 精灵表上运行最便宜证伪器，passes 1–3 的最小 `manualRedrawShare` 为 `0.5184210526315789`（`> 0.5`），因此 `--mask` 颜色遮罩输入是文档化默认契约；原始精灵表切片仍可用。`slice` 接受 `64 * k` 条带或网格 `--sheet`、同尺寸 `--mask` PNG（图层键：`cape #aa00ff`、`legs #ffff00`、`torso #00ffff`、`bust #ff00ff`、`head #ff8800`、`arms #00ff00`、`offhand #0000ff`、`weapon #ff0000`、`vfx #ffffff`；取 RGB 距离 `<= 48` 的最近键）、逐层 `--layer <group>=<png>[,...]` 与 `1`–`3` 轮 pass；闭集姿态结果通过 `pxs-action-ext/2.0` 校验并写入 `--out`。
+
+当某图层/帧在 F1 `0.5` 内无法匹配任何闭集姿态（`POSE_OUTSIDE_CLOSED_SET`）时，命令退出 `3` 并在 `--out-dir`（默认 `./pxs-action-proposals/<id>/`）写出 `pxs-action-ext-proposal/1` PR 草案：`<id>.proposal.json`（`frameCount` 为帧数，`frames` 为帧图层数组，占位变体为 `<layer>_open_<k>`）、该图层像素的 `open-poses/<layer>-<frame>.png` 采样图，以及包含动作简述、开放姿态表、`requiredChanges` 列表和 `actionLib: "2.0.0"` 仅通过评审 PR 修改说明的 `README.md`。命令拒绝 `packages/` 或 `fixtures/` 内的 `--out-dir`（`OUTPUT_PATH_REFUSED`），且绝不修改 `packages/**`、`fixtures/**`、工作区角色包或 `.pxs-gen`。
+
+---
+
 ## 已验证角色
 
 六个原创、MIT 授权的 `pxs-gen/2.0` 增量角色包作为创作参考：内置 Starter 夹具位于 [`fixtures/starter-humanoid/`](./fixtures/starter-humanoid/)，五个示例位于 [`examples/characters/`](./examples/characters/)。每个角色包都包含完整内联栅格、3 色或 6 色色阶、声明的材质与符号绑定、覆盖 `REQUIRED_LAYER_POSES` 的分部件姿态，以及自己的 `LICENSE-MANIFEST.json`：
@@ -305,7 +324,7 @@ flowchart LR
   Pixel --> Render["pxs-gen/render-canvas2d\n(drawFrame · CharacterController)"]
   Runtime --> Render
   Workspace["@pxs-gen/workspace\n(快照 · 渲染 · 构建)"] --> Pixel
-  CLI["@pxs-gen/cli（11 个命令）"] --> Workspace
+  CLI["@pxs-gen/cli（12 个命令）"] --> Workspace
   CLI --> Viewer["@pxs-gen/viewer\n(静态 Viewer)"]
   Viewer --> Protocol
   Viewer --> Render
@@ -323,7 +342,7 @@ flowchart LR
 
 ### CLI 命令参考
 
-CLI 恰好暴露 11 个命令。执行 `npm install -g @pxs-gen/cli`（或使用 `npx -y @pxs-gen/cli`）后，标准调用示例如下：
+CLI 恰好暴露 12 个命令。执行 `npm install -g @pxs-gen/cli`（或使用 `npx -y @pxs-gen/cli`）后，标准调用示例如下：
 
 ```bash
 pxs-gen init ./my-hero --template humanoid-64
@@ -337,6 +356,7 @@ pxs-gen preview --port 4173
 pxs-gen export ./my-hero --out ./dist/my-hero-export
 pxs-gen guide --out ./guides
 pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json
+pxs-gen slice ./my-hero --sheet ./wave.png --id wave --name Wave --frames 4 --out ./wave.json
 ```
 
 | 命令 | 用法 | 行为 |
@@ -352,6 +372,7 @@ pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json
 | `export` | `pxs-gen export <dir\|bundle.json> --out <dir> [--formats <list>] [--actions <list>] [--padding 0..16] [--facing e\|w] [--hide-equipment] [--bg transparent\|#rrggbb] [--extension <list>]` | 将确定性 PNG/GIF/逐帧/Aseprite/TexturePacker/Godot/manifest/ZIP 导出写入不存在或为空的 `--out` 目录，并打印 `pxs-gen/export-manifest/1` manifest；scale 取 `1`、`2` 或 `4`。 |
 | `guide` | `pxs-gen guide --subject character --out <dir> [--bg transparent\|#rrggbb]` | 输出三张白盒参考 PNG 以及 `prompt-template.md` 与 `prompt-template.json`（`pxs-gen/prompt-template/1`）；缩放默认 `4`（可取 `1..8`）。 |
 | `import` | `pxs-gen import <dir\|bundle.json> --parts <slot>=<png>[,...] [--poses <slot>:<variant>=<png>[,...]] [--id <character-id>] [--ramp 3\|6] [--bg transparent\|#rrggbb] [--name-ramp <slot>=<name>[,...]] [--out <file>] [--write]` | 将参考 PNG 转换为增量角色包；`--out` 写出规范 JSON，`--write` 事务性写入 `<dir>/character.json`，否则为 dry run。 |
+| `slice` | `pxs-gen slice <dir\|bundle.json> --sheet <png> --id <action-id> --name <text> --frames <n> [--layout strip\|grid] [--columns <n>] [--loop\|--no-loop] [--duration <ms>] [--mask <png>] [--layer <group>=<png>[,...]] [--align 0..8] [--colors 4\|8\|16] [--pass 1\|2\|3] [--bg transparent\|#rrggbb] [--out <file>] [--out-dir <dir>]` | 将动作精灵表分解为可校验的 `pxs-action-ext/2.0` 扩展（`--out`），或在 `--out-dir` 写出 `pxs-action-ext-proposal/1` PR 草案。 |
 
 ### 生态包一览
 
@@ -360,12 +381,12 @@ pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json
 | 包名 | 面向群体 | 职责 |
 | :--- | :--- | :--- |
 | `pxs-gen` | 应用与游戏开发者 | 零依赖 ESM 核心包，导出 `protocol`、`pixel`、`runtime` 与 `render-canvas2d`。 |
-| `@pxs-gen/cli` | 创作者、Agent、CI | `pxs-gen` CLI（11 个命令）、暂存 `starter-humanoid` 的 `humanoid-64` 模板，以及静态 Viewer 服务与资源。 |
+| `@pxs-gen/cli` | 创作者、Agent、CI | `pxs-gen` CLI（12 个命令）、暂存 `starter-humanoid` 的 `humanoid-64` 模板，以及静态 Viewer 服务与资源。 |
 | `@pxs-gen/mcp` | AI 编码 Agent | `pxs-gen-mcp` `stdio` 服务，暴露 8 个角色工具。 |
 
 六个私有内部模块编译进上述发行包：`@pxs-gen/protocol`、`@pxs-gen/pixel`、`@pxs-gen/runtime`、`@pxs-gen/render-canvas2d` 编入 `pxs-gen`；`@pxs-gen/workspace` 与 `@pxs-gen/viewer` 编入 `@pxs-gen/cli`；`@pxs-gen/workspace` 编入 `@pxs-gen/mcp`。
 
-延伸阅读：[协议 v2 契约](./docs/protocol-v2.md) · [发布与 npm OIDC 指南](./docs/releasing.md) · [创作 Skill](./skills/pxs-character-gen/SKILL.md) · [导出 Skill](./skills/pxs-character-export/SKILL.md)
+延伸阅读：[协议 v2 契约](./docs/protocol-v2.md) · [发布与 npm OIDC 指南](./docs/releasing.md) · [创作 Skill](./skills/pxs-character-gen/SKILL.md) · [导出 Skill](./skills/pxs-character-export/SKILL.md) · [动作 Skill](./skills/pxs-action-create/SKILL.md)
 
 ---
 

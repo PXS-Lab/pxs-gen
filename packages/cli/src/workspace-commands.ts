@@ -61,6 +61,8 @@ export function cliError(error: unknown): CliFailure {
       EXPORT_OUT_NOT_EMPTY: true,
       GIF_PALETTE_EXCEEDED: true,
       ZIP_TOO_LARGE: true,
+      OUTPUT_PATH_REFUSED: true,
+      SHEET_INVALID: true,
     };
     return {
       code: error.code,

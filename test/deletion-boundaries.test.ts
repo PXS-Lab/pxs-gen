@@ -28,12 +28,23 @@ const DELETED_PACKAGES = [
 const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
 // Plan-owner budget revisions D30/D31/D32/D33: CP2 visual fix wave V1-V3, visual-QC
 // clarifications, visual-proof blocker fixes, visual-QC F-005/F-006 and PR #55 reviewed-bot
-// round 1 may-fix clarifications measured the final packages/*/src TypeScript LOC at 13,183
-// after the slot-region, ownership, face-window, hidesHair, body-slot --fit pixel-center fit,
-// outer-slot alignment fallback, in-region protected-joint clearing after overflow counting,
+// round 1 may-fix clarifications measured packages/*/src TypeScript LOC at 13,183 after the
+// slot-region, ownership, face-window, hidesHair, body-slot --fit pixel-center fit, outer-slot
+// alignment fallback, in-region protected-joint clearing after overflow counting,
 // fringe/speckle cleanup, dark-first bucketing, bounded weighted-quantile ramp, subset-tone
 // pose mapping and up-front character-id length validation changes, superseding D29/D30/D31/D32.
-const LOC_CEILING = 13_183;
+// D34 records the CP3 pxs-gen-2.0-skills-action-create action prompt/guide, mask/layered
+// slicer and open-pose proposal writer at 15,130 packages/*/src TypeScript LOC, superseding D33.
+// D35 records the CP3 QC1 fix round (realpath/alias output guards, harmonic F1 scoring,
+// deterministic --colors quantization, union-coverage residuals and layered sample RGB)
+// at 15,481 packages/*/src TypeScript LOC, superseding D34.
+// D36 records the CP3 QC1 re-review fix round (prior-proposal ownership checks,
+// implicit-default guard deferral and recovery assertion restoration) at 15,556
+// packages/*/src TypeScript LOC, superseding D35.
+// D37 records the CP3 QC1 re-review follow-up (stale prior-listed sample
+// reconciliation and non-regular destination refusal) at 15,573 packages/*/src
+// TypeScript LOC, superseding D36.
+const LOC_CEILING = 15_573;
 
 const DELETED_PATHS = [
   ...DELETED_PACKAGES.map((name) => `packages/${name}`),
@@ -71,6 +82,7 @@ const DOC_SURFACES = [
   'README.zh-CN.md',
   'skills/pxs-character-gen/SKILL.md',
   'skills/pxs-character-export/SKILL.md',
+  'skills/pxs-action-create/SKILL.md',
   '.agents/specs/README.md',
   '.agents/specs/architecture/skill-and-starter-pack.md',
   '.agents/specs/architecture/behavior-tree-and-simulator.md',
@@ -85,7 +97,7 @@ const DOC_SURFACES = [
 const REMOVED_DOC_PATTERN =
   /pro-vanguard|docs\/protocol-v1\.md|ember-knight|moss-ranger|astral-mage|lantern-warden|fixtures\/(?:templates|character-bank|behavior-tree)|packages\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|@pxs-gen\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|showcase-(?:tiers|ember|moss|astral|lantern|concept)|\b(?:upsert-part|patch-part-region|patch-part-anchor|patch-clip|import-png|set-tree|compose-motion|bake-character|audit-craft|render-preview|export-aseprite|import-aseprite)\b|\bpxs_(?:workspace_open|upsert_part|patch_part_region|patch_part_anchor|patch_clip|import_png|set_tree|compose_motion|bake_character|audit_craft|simulate|render_preview|export_aseprite|import_aseprite)\b|pxs-gen\/1\.0|\b18 (?:MCP )?tools\b|\b(?:behavior tree|BehaviorTree|BakedCharacterBank|validateBundle|freeze-report)\b/i;
 
-const SHIPPED_CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export', 'guide', 'import'] as const;
+const SHIPPED_CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export', 'guide', 'import', 'slice'] as const;
 
 function walkFiles(path: string): string[] {
   if (!existsSync(path)) return [];
@@ -359,7 +371,7 @@ test('README, Skill and affected specs reference only retained templates, comman
     const match = REMOVED_DOC_PATTERN.exec(text);
     assert.equal(match, null, `${rel} retains removed template/fixture/protocol guidance "${match?.[0] ?? ''}"`);
   }
-  for (const rel of ['README.md', 'README.zh-CN.md', 'skills/pxs-character-gen/SKILL.md', 'skills/pxs-character-export/SKILL.md'] as const) {
+  for (const rel of ['README.md', 'README.zh-CN.md', 'skills/pxs-character-gen/SKILL.md', 'skills/pxs-character-export/SKILL.md', 'skills/pxs-action-create/SKILL.md'] as const) {
     const text = files.find((entry) => entry.rel === rel)?.text ?? '';
     assert.match(text, /starter-humanoid/, `${rel} documents the sole built-in template`);
     for (const command of SHIPPED_CLI_COMMANDS) {
