@@ -34,7 +34,7 @@ pxs-gen export <dir|bundle.json> --out <dir> [--formats <list>] [--actions <list
 - Frame PNGs: `<action>/000.png`, `<action>/001.png`, ... when `frames` is selected.
 - `<bundle-id>.aseprite.json`, `<bundle-id>.texturepacker.json`, `<bundle-id>.godot.tres`.
 - `<bundle-id>.export.json` (`pxs-gen/export-manifest/1`) recording options, sheet, actions, per-frame rects and `files[]` entries with `{ path, bytes, sha256 }`.
-- `<bundle-id>.zip` with sheet, metadata, optional extensions, manifest and frame payloads.
+- `<bundle-id>.zip` containing `character.json`, optional `extensions/<id>.json` sorted by id, and `export/manifest.json` when `manifest` is also selected.
 
 Stdout prints the canonical manifest JSON. Exit codes: `0` success, `1` usage, `2` input error, `3` validation failure, `4` internal error. Error codes include `INPUT_INVALID`, `WORKSPACE_INVALID`, `PNG_INVALID`, `GIF_PALETTE_EXCEEDED`, `EXTENSION_INVALID`, `ACTION_UNKNOWN`, `EXPORT_OUT_NOT_EMPTY`, `ZIP_TOO_LARGE` and `VALIDATION_FAILED`.
 

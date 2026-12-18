@@ -149,7 +149,7 @@ assertPreparedArtifacts(version, targets);
 const distTag = opts.tag ?? distTagForVersion(version);
 const useProvenance = !opts.bootstrap && (!opts.dryRun || process.env.GITHUB_ACTIONS === 'true');
 let npmVersion: string | undefined;
-if (!opts.bootstrap && !opts.dryRun && !opts.skipChecks) {
+if (useProvenance && !opts.skipChecks) {
   npmVersion = assertOidcNpmVersion();
 }
 

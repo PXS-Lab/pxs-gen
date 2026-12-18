@@ -10,9 +10,11 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -28,29 +30,60 @@ import {
   type CompanionPackageId,
 } from './release-packages.ts';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const BASE_TSCONFIG_PATH = join(REPO_ROOT, 'tsconfig.base.json');
 const CORE_SUBPATHS = new Set(['protocol', 'pixel', 'runtime', 'render-canvas2d']);
 const VIEWER_ASSETS_DIR = join(REPO_ROOT, 'packages', 'viewer', 'assets');
 const VIEWER_DIST_DIR = join(REPO_ROOT, 'packages', 'viewer', 'dist');
 
-const OUT_DIR_OVERRIDE = process.env.PXS_GEN_PACKAGES_DIR;
-const OUT_ROOT = OUT_DIR_OVERRIDE ? resolve(OUT_DIR_OVERRIDE) : join(REPO_ROOT, 'dist-packages');
-
-if (OUT_DIR_OVERRIDE) {
-  const repoRelative = relative(OUT_ROOT, REPO_ROOT);
-  const containsRepo =
-    repoRelative === '' ||
-    (repoRelative !== '..' && !repoRelative.startsWith(`..${sep}`) && !isAbsolute(repoRelative));
-  if (
-    OUT_ROOT === parse(OUT_ROOT).root ||
-    containsRepo ||
-    basename(OUT_ROOT) !== 'dist-packages'
-  ) {
-    throw new Error(
-      `unsafe PXS_GEN_PACKAGES_DIR "${OUT_ROOT}": choose a directory named "dist-packages" that is not the filesystem root, repository root, or an ancestor of the repository`,
-    );
+function canonicalPath(path: string): string {
+  let existing = path;
+  const suffix: string[] = [];
+  while (!existsSync(existing)) {
+    const parent = dirname(existing);
+    if (parent === existing) return path;
+    suffix.unshift(basename(existing));
+    existing = parent;
   }
+  return join(realpathSync(existing), ...suffix);
+}
+
+function isSymlink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+    ) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+const OUT_DIR_OVERRIDE = process.env.PXS_GEN_PACKAGES_DIR;
+const requestedOutRoot = OUT_DIR_OVERRIDE ? resolve(OUT_DIR_OVERRIDE) : join(REPO_ROOT, 'dist-packages');
+if (isSymlink(requestedOutRoot)) {
+  throw new Error(`unsafe PXS_GEN_PACKAGES_DIR "${requestedOutRoot}": output directory must not be a symlink`);
+}
+const OUT_ROOT = canonicalPath(requestedOutRoot);
+if (OUT_DIR_OVERRIDE && OUT_ROOT !== requestedOutRoot) {
+  throw new Error(`unsafe PXS_GEN_PACKAGES_DIR "${requestedOutRoot}": path must not traverse a symlink`);
+}
+const repoRelative = relative(OUT_ROOT, REPO_ROOT);
+const containsRepo =
+  repoRelative === '' ||
+  (repoRelative !== '..' && !repoRelative.startsWith(`..${sep}`) && !isAbsolute(repoRelative));
+if (
+  OUT_ROOT === parse(OUT_ROOT).root ||
+  containsRepo ||
+  basename(OUT_ROOT) !== 'dist-packages'
+) {
+  throw new Error(
+    `unsafe PXS_GEN_PACKAGES_DIR "${requestedOutRoot}": choose a directory named "dist-packages" that is not the filesystem root, repository root, or an ancestor of the repository`,
+  );
 }
 
 function relativeFiles(root: string): string[] {
