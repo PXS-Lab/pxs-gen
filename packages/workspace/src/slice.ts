@@ -174,10 +174,9 @@ const SLOT_LAYER: Readonly<Record<CharacterSlot | 'vfx', LayerGroup>> = {
   vfx: 'vfx',
 };
 
-// Front-to-back occlusion order: later compositor passes (and later cells
-// within body_merged: legs over bust over torso) own their pixels first.
+// Raw greedy ownership follows spec §4.3 step 3 paint order back-to-front.
 const PROCESS_ORDER: readonly LayerGroup[] = [
-  'offhand', 'head', 'arms', 'weapon', 'vfx', 'legs', 'bust', 'torso', 'cape',
+  'cape', 'legs', 'torso', 'bust', 'head', 'arms', 'offhand', 'weapon', 'vfx',
 ];
 
 interface EffectivePart {
@@ -216,6 +215,7 @@ interface DirectMatch {
   dx: number;
   dy: number;
   overlap: number;
+  match: number;
   outT: number;
   f1: number;
   clipped: number;
@@ -563,10 +563,14 @@ function isBetterMatch(candidate: BestMatch, best: BestMatch, variantIndex: numb
 
 function isBetterDirect(candidate: DirectMatch, best: DirectMatch, variantIndex: number, bestVariantIndex: number): boolean {
   if (candidate.f1 !== best.f1) return candidate.f1 > best.f1;
+  if (candidate.match !== best.match) return candidate.match > best.match;
   if (candidate.overlap !== best.overlap) return candidate.overlap > best.overlap;
-  const dist = Math.abs(candidate.dx) + Math.abs(candidate.dy);
-  const bestDist = Math.abs(best.dx) + Math.abs(best.dy);
-  if (dist !== bestDist) return dist < bestDist;
+  const candidateDx = Math.abs(candidate.dx);
+  const bestDx = Math.abs(best.dx);
+  if (candidateDx !== bestDx) return candidateDx < bestDx;
+  const candidateDy = Math.abs(candidate.dy);
+  const bestDy = Math.abs(best.dy);
+  if (candidateDy !== bestDy) return candidateDy < bestDy;
   if (variantIndex !== bestVariantIndex) return variantIndex < bestVariantIndex;
   if (candidate.dx !== best.dx) return candidate.dx < best.dx;
   return candidate.dy < best.dy;
@@ -579,8 +583,10 @@ function evaluateDirectCandidate(
   targetMask: Uint8Array,
   targetCount: number,
   directCovered: Uint8Array,
+  targetRgb: Uint8Array,
 ): DirectMatch {
   let overlap = 0;
+  let match = 0;
   let outT = 0;
   let clipped = 0;
   for (const pixel of candidate.pixels) {
@@ -593,6 +599,13 @@ function evaluateDirectCandidate(
     const index = ny * CANVAS + nx;
     if (targetMask[index] === 1) {
       overlap += 1;
+      if (
+        targetRgb[index * 3] === pixel.r
+        && targetRgb[index * 3 + 1] === pixel.g
+        && targetRgb[index * 3 + 2] === pixel.b
+      ) {
+        match += 1;
+      }
     } else if (directCovered[index] === 0) {
       // Silhouette pixels over another layer's target are occluded, not redraw.
       outT += 1;
@@ -600,7 +613,7 @@ function evaluateDirectCandidate(
   }
   const visible = overlap + outT;
   const f1 = visible === 0 || targetCount === 0 ? 0 : (2 * overlap) / (visible + targetCount);
-  return { variant: candidate.variant, dx, dy, overlap, outT, f1, clipped };
+  return { variant: candidate.variant, dx, dy, overlap, match, outT, f1, clipped };
 }
 
 function evaluateCandidate(
@@ -624,6 +637,7 @@ function evaluateCandidate(
     }
     const index = ny * CANVAS + nx;
     if (remaining[index] === 0) {
+      // Silhouette pixels over an already-claimed layer target are occluded.
       if (targetMask[index] === 0) outT += 1;
       continue;
     }
@@ -636,8 +650,168 @@ function evaluateCandidate(
       match += 1;
     }
   }
-  const f1 = claimed === 0 ? 0 : claimed / (claimed + outT);
+  // Harmonic F1 = 2PR/(P+R) on the visible silhouette against its claimed target.
+  const visible = claimed + outT;
+  const f1 = claimed === 0 || visible === 0 ? 0 : (2 * claimed) / (visible + claimed);
   return { variant: candidate.variant, dx, dy, claimed, match, outT, f1, clipped };
+}
+
+interface QuantizeEntry {
+  packed: number;
+  r: number;
+  g: number;
+  b: number;
+  count: number;
+}
+
+function medianCutPalette(entries: readonly QuantizeEntry[], maxColors: number): readonly (readonly [number, number, number])[] {
+  if (entries.length === 0) return [];
+  const boxes: QuantizeEntry[][] = [entries.slice()];
+  const channelRange = (box: readonly QuantizeEntry[]): { channel: 'r' | 'g' | 'b'; range: number } => {
+    let minR = 255;
+    let maxR = 0;
+    let minG = 255;
+    let maxG = 0;
+    let minB = 255;
+    let maxB = 0;
+    for (const entry of box) {
+      if (entry.r < minR) minR = entry.r;
+      if (entry.r > maxR) maxR = entry.r;
+      if (entry.g < minG) minG = entry.g;
+      if (entry.g > maxG) maxG = entry.g;
+      if (entry.b < minB) minB = entry.b;
+      if (entry.b > maxB) maxB = entry.b;
+    }
+    const ranges = [maxR - minR, maxG - minG, maxB - minB] as const;
+    if (ranges[0] >= ranges[1] && ranges[0] >= ranges[2]) return { channel: 'r', range: ranges[0] };
+    if (ranges[1] >= ranges[2]) return { channel: 'g', range: ranges[1] };
+    return { channel: 'b', range: ranges[2] };
+  };
+  while (boxes.length < maxColors) {
+    let bestIndex = -1;
+    let bestRange = 0;
+    let bestTotal = -1;
+    for (let index = 0; index < boxes.length; index += 1) {
+      const box = boxes[index]!;
+      if (box.length < 2) continue;
+      const { range } = channelRange(box);
+      if (range === 0) continue;
+      let total = 0;
+      for (const entry of box) total += entry.count;
+      if (range > bestRange || (range === bestRange && total > bestTotal)) {
+        bestIndex = index;
+        bestRange = range;
+        bestTotal = total;
+      }
+    }
+    if (bestIndex < 0) break;
+    const box = boxes[bestIndex]!;
+    const { channel } = channelRange(box);
+    const sorted = [...box].sort((left, right) =>
+      left[channel] - right[channel] || left.packed - right.packed || left.count - right.count);
+    let cumulative = 0;
+    let split = sorted.length - 1;
+    for (let index = 0; index < sorted.length - 1; index += 1) {
+      cumulative += sorted[index]!.count;
+      if (cumulative * 2 >= bestTotal) {
+        split = index + 1;
+        break;
+      }
+    }
+    boxes.splice(bestIndex, 1, sorted.slice(0, split), sorted.slice(split));
+  }
+  const palette: (readonly [number, number, number])[] = [];
+  const seen = new Set<number>();
+  for (const box of boxes) {
+    let total = 0;
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    for (const entry of box) {
+      total += entry.count;
+      sumR += entry.r * entry.count;
+      sumG += entry.g * entry.count;
+      sumB += entry.b * entry.count;
+    }
+    const r = Math.round(sumR / total);
+    const g = Math.round(sumG / total);
+    const b = Math.round(sumB / total);
+    const packed = (r << 16) | (g << 8) | b;
+    if (seen.has(packed)) continue;
+    seen.add(packed);
+    palette.push([r, g, b]);
+  }
+  return palette;
+}
+
+function quantizeFrameRgb(
+  mask: Uint8Array,
+  rgb: Uint8Array,
+  maxColors: number,
+): { rgb: Uint8Array; mapColor: (r: number, g: number, b: number) => readonly [number, number, number] } {
+  const entries = new Map<number, QuantizeEntry>();
+  for (let index = 0; index < PIXELS; index += 1) {
+    if (mask[index] !== 1) continue;
+    const r = rgb[index * 3]!;
+    const g = rgb[index * 3 + 1]!;
+    const b = rgb[index * 3 + 2]!;
+    const packed = (r << 16) | (g << 8) | b;
+    const existing = entries.get(packed);
+    if (existing) existing.count += 1;
+    else entries.set(packed, { packed, r, g, b, count: 1 });
+  }
+  const palette = medianCutPalette([...entries.values()], maxColors);
+  const nearest = (r: number, g: number, b: number): readonly [number, number, number] => {
+    let best = palette[0]!;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const color of palette) {
+      const dr = r - color[0];
+      const dg = g - color[1];
+      const db = b - color[2];
+      const distance = dr * dr + dg * dg + db * db;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = color;
+      }
+    }
+    return best;
+  };
+  const cache = new Map<number, readonly [number, number, number]>();
+  const mapColor = (r: number, g: number, b: number): readonly [number, number, number] => {
+    if (palette.length === 0) return [r, g, b];
+    const packed = (r << 16) | (g << 8) | b;
+    const existing = cache.get(packed);
+    if (existing) return existing;
+    const mapped = nearest(r, g, b);
+    cache.set(packed, mapped);
+    return mapped;
+  };
+  const quantized = new Uint8Array(PIXELS * 3);
+  for (let index = 0; index < PIXELS; index += 1) {
+    if (mask[index] !== 1) continue;
+    const mapped = mapColor(rgb[index * 3]!, rgb[index * 3 + 1]!, rgb[index * 3 + 2]!);
+    quantized[index * 3] = mapped[0];
+    quantized[index * 3 + 1] = mapped[1];
+    quantized[index * 3 + 2] = mapped[2];
+  }
+  return { rgb: quantized, mapColor };
+}
+
+function mapCandidatesForFrame(
+  candidatesByLayer: ReadonlyMap<LayerGroup, readonly LayerCandidate[]>,
+  mapColor: (r: number, g: number, b: number) => readonly [number, number, number],
+): Map<LayerGroup, readonly LayerCandidate[]> {
+  const mapped = new Map<LayerGroup, readonly LayerCandidate[]>();
+  for (const [layer, candidates] of candidatesByLayer) {
+    mapped.set(layer, candidates.map((candidate) => ({
+      variant: candidate.variant,
+      pixels: candidate.pixels.map((pixel) => {
+        const color = mapColor(pixel.r, pixel.g, pixel.b);
+        return { x: pixel.x, y: pixel.y, r: color[0], g: color[1], b: color[2] };
+      }),
+    })));
+  }
+  return mapped;
 }
 
 function emptyFrameLayers(): SliceLayerReport[] {
@@ -649,10 +823,11 @@ function encodeOpenPoseSample(
   frame: number,
   mask: Uint8Array,
   rgb: Uint8Array,
+  sourceMask: Uint8Array,
 ): ActionProposalSample {
   const rgba = new Uint8Array(PIXELS * 4);
   for (let index = 0; index < PIXELS; index += 1) {
-    if (mask[index] !== 1) continue;
+    if (mask[index] !== 1 || sourceMask[index] !== 1) continue;
     const at = index * 4;
     rgba[at] = rgb[index * 3]!;
     rgba[at + 1] = rgb[index * 3 + 1]!;
@@ -830,6 +1005,8 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
     }
     const alignedInfo = alignFrame(downscaled, align);
     const aligned = alignedInfo.aligned;
+    const quantized = quantizeFrameRgb(aligned.mask, aligned.rgb, colors);
+    const frameCandidatesByLayer = mapCandidatesForFrame(candidatesByLayer, quantized.mapColor);
     const bounds = alignedInfo.sourceBounds;
     if (bounds.x0 === 0 || bounds.y0 === 0 || bounds.x1 === CANVAS - 1 || bounds.y1 === CANVAS - 1) {
       diagnostics.push({
@@ -854,9 +1031,12 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
         directTargets.set(layer, shiftMask(maskCell.layers[layer], alignedInfo.dx, alignedInfo.dy));
       }
     }
+    const layeredFrames = new Map<LayerGroup, DownscaledFrame>();
     for (const layered of layeredInputs) {
       const cell = downscaleCell(layered.rgba, width, originX, originY, scale, bg);
-      directTargets.set(layered.layer, shiftMask(cell.mask, alignedInfo.dx, alignedInfo.dy));
+      const shifted = shiftFrame(cell, alignedInfo.dx, alignedInfo.dy);
+      directTargets.set(layered.layer, shifted.mask);
+      layeredFrames.set(layered.layer, shifted);
     }
     const directCovered = new Uint8Array(PIXELS);
     for (const target of directTargets.values()) {
@@ -875,17 +1055,14 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
     const maxDx = Math.min(align, 9);
     const minDy = -Math.min(align, 6);
     const maxDy = Math.min(align, 10);
-    let directUnexplained = 0;
-    let directMissing = 0;
 
     for (const layer of LAYER_GROUPS) {
       const target = directTargets.get(layer);
       if (target === undefined) continue;
       const targetCountLayer = maskCount(target);
-      const candidates = candidatesByLayer.get(layer) ?? [];
+      const candidates = frameCandidatesByLayer.get(layer) ?? [];
       if (candidates.length === 0 || targetCountLayer < 4) {
         matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
-        directUnexplained += targetCountLayer;
         continue;
       }
       let best: DirectMatch | null = null;
@@ -894,7 +1071,7 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
         const candidate = candidates[variantIndex]!;
         for (let dy = minDy; dy <= maxDy; dy += 1) {
           for (let dx = minDx; dx <= maxDx; dx += 1) {
-            const match = evaluateDirectCandidate(candidate, dx, dy, target, targetCountLayer, directCovered);
+            const match = evaluateDirectCandidate(candidate, dx, dy, target, targetCountLayer, directCovered, quantized.rgb);
             if (!best || isBetterDirect(match, best, variantIndex, bestVariantIndex)) {
               best = match;
               bestVariantIndex = variantIndex;
@@ -904,15 +1081,24 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
       }
       if (!best) {
         matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
-        directUnexplained += targetCountLayer;
         continue;
       }
-      directUnexplained += targetCountLayer - best.overlap;
-      directMissing += best.outT;
+      const chosenDirect = candidates[bestVariantIndex]!;
+      for (const pixel of chosenDirect.pixels) {
+        const nx = pixel.x + best.dx;
+        const ny = pixel.y + best.dy;
+        if (nx < 0 || nx >= CANVAS || ny < 0 || ny >= CANVAS) continue;
+        unionMask[ny * CANVAS + nx] = 1;
+      }
       if (targetCountLayer >= 16 && best.f1 < 0.5) {
         openPose = true;
         openMap.set(layer, { dx: best.dx, dy: best.dy });
-        samples.push(encodeOpenPoseSample(layer, frameIndex, target, aligned.rgb));
+        const layerFrame = layeredFrames.get(layer);
+        if (layerFrame) {
+          samples.push(encodeOpenPoseSample(layer, frameIndex, target, layerFrame.rgb, layerFrame.mask));
+        } else {
+          samples.push(encodeOpenPoseSample(layer, frameIndex, target, aligned.rgb, aligned.mask));
+        }
         diagnostics.push({
           code: 'POSE_OUTSIDE_CLOSED_SET',
           frame: frameIndex,
@@ -941,7 +1127,11 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
 
     for (const layer of PROCESS_ORDER) {
       if (directTargets.has(layer)) continue;
-      const candidates = candidatesByLayer.get(layer) ?? [];
+      const candidates = frameCandidatesByLayer.get(layer) ?? [];
+      if (candidates.length === 0) {
+        matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
+        continue;
+      }
       if (candidates.length === 0) {
         matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
         continue;
@@ -952,14 +1142,7 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
         const candidate = candidates[variantIndex]!;
         for (let dy = minDy; dy <= maxDy; dy += 1) {
           for (let dx = minDx; dx <= maxDx; dx += 1) {
-            const match = evaluateCandidate(
-              candidate,
-              dx,
-              dy,
-              remaining,
-              aligned.mask,
-              aligned.rgb,
-            );
+            const match = evaluateCandidate(candidate, dx, dy, remaining, aligned.mask, quantized.rgb);
             if (!best || isBetterMatch(match, best, variantIndex, bestVariantIndex)) {
               best = match;
               bestVariantIndex = variantIndex;
@@ -986,7 +1169,7 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
           if (remaining[index] === 1) sampleMask[index] = 1;
         }
         openMap.set(layer, { dx: best.dx, dy: best.dy });
-        samples.push(encodeOpenPoseSample(layer, frameIndex, sampleMask, aligned.rgb));
+        samples.push(encodeOpenPoseSample(layer, frameIndex, sampleMask, aligned.rgb, aligned.mask));
         diagnostics.push({
           code: 'POSE_OUTSIDE_CLOSED_SET',
           frame: frameIndex,
@@ -1026,23 +1209,11 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
       });
     }
 
-    let unexplained = directUnexplained;
-    let missing = directMissing;
+    let unexplained = 0;
+    let missing = 0;
     for (let index = 0; index < PIXELS; index += 1) {
-      if (
-        aligned.mask[index] === 1
-        && directCovered[index] === 0
-        && unionMask[index] === 0
-      ) {
-        unexplained += 1;
-      }
-      if (
-        unionMask[index] === 1
-        && aligned.mask[index] === 0
-        && directCovered[index] === 0
-      ) {
-        missing += 1;
-      }
+      if (aligned.mask[index] === 1 && unionMask[index] === 0) unexplained += 1;
+      else if (aligned.mask[index] === 0 && unionMask[index] === 1) missing += 1;
     }
     const targetCount = maskCount(aligned.mask);
     totalTarget += targetCount;

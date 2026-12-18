@@ -10,6 +10,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -334,6 +335,28 @@ function openArmsSheet(): Uint8Array {
   return sheetFromFrames([normalize(rgba)], 1, 2);
 }
 
+function openArmsMaskSheet(): Uint8Array {
+  const rgba = new Uint8Array(64 * 64 * 4);
+  for (const [y, x0, x1] of [[36, 8, 55], [37, 8, 55], [38, 24, 39], [39, 24, 39], [40, 24, 39], [41, 24, 39]] as const) {
+    for (let x = x0; x <= x1; x += 1) {
+      const at = (y * 64 + x) * 4;
+      rgba[at] = 0x00;
+      rgba[at + 1] = 0xff;
+      rgba[at + 2] = 0x00;
+      rgba[at + 3] = 255;
+    }
+  }
+  return sheetFromFrames([normalize(rgba)], 1, 2);
+}
+
+function openArmsInputs(root: string): { sheet: string; mask: string } {
+  const sheet = join(root, 'open-arms.png');
+  const mask = join(root, 'open-arms-mask.png');
+  writeFileSync(sheet, openArmsSheet());
+  writeFileSync(mask, openArmsMaskSheet());
+  return { sheet, mask };
+}
+
 function parsePayload(stdout: string): Record<string, unknown> {
   const payload = JSON.parse(stdout) as Record<string, unknown>;
   assert.equal(stdout, `${canonicalStringify(payload)}\n`);
@@ -386,7 +409,7 @@ test('slice rejects invalid usage with exit code 1', (t: TestContext) => {
   const base = ['slice', STARTER_DIR, '--sheet', sheet, '--id', 'wave', '--name', 'Wave'];
   const cases: string[][] = [
     [...base, '--frames', '0'],
-    [...base, '--frames', '4', '--layer', 'bogus=arms.png'],
+    [...base, '--frames', '4', '--layer', 'arms'],
   ];
   for (const args of cases) {
     const child = runCli(args);
@@ -394,6 +417,33 @@ test('slice rejects invalid usage with exit code 1', (t: TestContext) => {
     assert.equal(child.stdout, '');
     const error = parseCliError(child.stderr);
     assert.equal(error.code, 'USAGE');
+  }
+});
+
+test('slice exits 2 with INPUT_INVALID for an unknown --layer group', (t: TestContext) => {
+  const root = tempDir(t);
+  const sheet = join(root, 'walk-sheet.png');
+  writeFileSync(sheet, walkSheet());
+  const child = runCli([
+    'slice', STARTER_DIR,
+    '--sheet', sheet,
+    '--id', 'unknown_layer',
+    '--name', 'Unknown layer',
+    '--frames', '4',
+    '--layer', 'bogus=arms.png',
+  ]);
+  assert.equal(child.status, 2, child.stderr || child.stdout);
+  assert.equal(child.stdout, '');
+  const error = parseCliError(child.stderr);
+  assert.equal(error.code, 'INPUT_INVALID');
+});
+
+test('top-level CLI usage documents action guide mask flags and slice mask/layer flags', () => {
+  const child = runCli([]);
+  assert.equal(child.status, 1);
+  const usage = parseCliError(child.stderr).message;
+  for (const token of ['--mask', '--layer', '--no-masks']) {
+    assert.ok(usage.includes(token), `top-level usage mentions ${token}`);
   }
 });
 
@@ -416,12 +466,12 @@ test('slice exits 2 for a wrong-size sheet', (t: TestContext) => {
 
 test('slice exits 3 and writes the proposal bundle for the open-arms sheet', (t: TestContext) => {
   const root = tempDir(t);
-  const sheet = join(root, 'open-arms.png');
-  writeFileSync(sheet, openArmsSheet());
+  const { sheet, mask } = openArmsInputs(root);
   const outDir = join(root, 'proposal');
   const child = runCli([
     'slice', STARTER_DIR,
     '--sheet', sheet,
+    '--mask', mask,
     '--id', 'open_arms_cli',
     '--name', 'Open arms',
     '--frames', '1',
@@ -477,6 +527,7 @@ test('slice exits 3 and writes the proposal bundle for the open-arms sheet', (t:
     }
   }
   const readme = readFileSync(join(outDir, 'README.md'), 'utf8');
+  assert.match(readme, /^<!-- pxs-action-proposal -->/);
   assert.match(readme, /Motion brief/);
   assert.match(readme, /actionLib: "2\.0\.0"/);
   assert.match(readme, /reviewed PR/);
@@ -492,11 +543,11 @@ test('slice exits 3 and writes the proposal bundle for the open-arms sheet', (t:
 
 test('slice proposal defaults --out-dir to ./pxs-action-proposals/<id>/ under the cwd', (t: TestContext) => {
   const root = tempDir(t);
-  const sheet = join(root, 'open-arms.png');
-  writeFileSync(sheet, openArmsSheet());
+  const { sheet, mask } = openArmsInputs(root);
   const child = runCli([
     'slice', join(STARTER_DIR, 'character.json'),
     '--sheet', sheet,
+    '--mask', mask,
     '--id', 'open_arms_default',
     '--name', 'Open arms',
     '--frames', '1',
@@ -510,8 +561,7 @@ test('slice proposal defaults --out-dir to ./pxs-action-proposals/<id>/ under th
 
 test('open-pose slice run never mutates packages, fixtures or the input workspace', (t: TestContext) => {
   const root = tempDir(t);
-  const sheet = join(root, 'open-arms.png');
-  writeFileSync(sheet, openArmsSheet());
+  const { sheet, mask } = openArmsInputs(root);
   const inputWorkspace = join(root, 'workspace');
   mkdirSync(inputWorkspace, { recursive: true });
   writeFileSync(join(inputWorkspace, 'character.json'), readFileSync(join(STARTER_DIR, 'character.json')));
@@ -522,6 +572,7 @@ test('open-pose slice run never mutates packages, fixtures or the input workspac
   const bundleChild = runCli([
     'slice', join(STARTER_DIR, 'character.json'),
     '--sheet', sheet,
+    '--mask', mask,
     '--id', 'open_arms_bundle',
     '--name', 'Open arms',
     '--frames', '1',
@@ -531,6 +582,7 @@ test('open-pose slice run never mutates packages, fixtures or the input workspac
   const workspaceChild = runCli([
     'slice', inputWorkspace,
     '--sheet', sheet,
+    '--mask', mask,
     '--id', 'open_arms_workspace',
     '--name', 'Open arms',
     '--frames', '1',
@@ -627,4 +679,186 @@ test('slice refuses an --out-dir under packages/ or fixtures/ with OUTPUT_PATH_R
     const error = parseCliError(child.stderr);
     assert.equal(error.code, 'OUTPUT_PATH_REFUSED');
   }
+});
+
+test('nested cwd inside packages/ refuses the default proposal out-dir without writing', (t: TestContext) => {
+  const root = tempDir(t);
+  const { sheet, mask } = openArmsInputs(root);
+  const cwd = resolve(REPO_ROOT, 'packages', 'cli');
+  const defaultDir = join(cwd, 'pxs-action-proposals', 'open_arms_nested');
+  const existed = existsSync(defaultDir);
+  const child = runCli([
+    'slice', STARTER_DIR,
+    '--sheet', sheet,
+    '--mask', mask,
+    '--id', 'open_arms_nested',
+    '--name', 'Open arms',
+    '--frames', '1',
+  ], cwd);
+  assert.equal(child.status, 2, child.stderr || child.stdout);
+  assert.equal(child.stdout, '');
+  assert.equal(parseCliError(child.stderr).code, 'OUTPUT_PATH_REFUSED');
+  assert.equal(existsSync(defaultDir), existed);
+});
+
+test('proposal out-dir refuses a symlink child that resolves into a protected file', (t: TestContext) => {
+  const root = tempDir(t);
+  const { sheet, mask } = openArmsInputs(root);
+  const outDir = join(root, 'proposal');
+  mkdirSync(outDir, { recursive: true });
+  const protectedFile = resolve(REPO_ROOT, 'fixtures/starter-humanoid/character.json');
+  const protectedBefore = readFileSync(protectedFile);
+  symlinkSync(protectedFile, join(outDir, 'README.md'));
+  const child = runCli([
+    'slice', STARTER_DIR,
+    '--sheet', sheet,
+    '--mask', mask,
+    '--id', 'open_arms_link',
+    '--name', 'Open arms',
+    '--frames', '1',
+    '--out-dir', outDir,
+  ]);
+  assert.equal(child.status, 2, child.stderr || child.stdout);
+  assert.equal(child.stdout, '');
+  assert.equal(parseCliError(child.stderr).code, 'OUTPUT_PATH_REFUSED');
+  assert.deepEqual(readFileSync(protectedFile), protectedBefore);
+  assert.equal(existsSync(join(outDir, 'open_arms_link.proposal.json')), false);
+});
+
+test('closed --out refuses the input bundle and its symlink alias without modifying it', (t: TestContext) => {
+  const root = tempDir(t);
+  const bundlePath = join(root, 'character.json');
+  writeFileSync(bundlePath, readFileSync(join(STARTER_DIR, 'character.json')));
+  const bundleBefore = readFileSync(bundlePath);
+  const sheet = join(root, 'walk-sheet.png');
+  writeFileSync(sheet, walkSheet());
+  const same = runCli([
+    'slice', bundlePath,
+    '--sheet', sheet,
+    '--id', 'walk_same',
+    '--name', 'Walk',
+    '--frames', '4',
+    '--out', bundlePath,
+  ]);
+  assert.equal(same.status, 2, same.stderr || same.stdout);
+  assert.equal(same.stdout, '');
+  assert.equal(parseCliError(same.stderr).code, 'OUTPUT_PATH_REFUSED');
+  assert.deepEqual(readFileSync(bundlePath), bundleBefore);
+
+  const alias = join(root, 'alias.json');
+  symlinkSync(bundlePath, alias);
+  const aliased = runCli([
+    'slice', root,
+    '--sheet', sheet,
+    '--id', 'walk_alias',
+    '--name', 'Walk',
+    '--frames', '4',
+    '--out', alias,
+  ]);
+  assert.equal(aliased.status, 2, aliased.stderr || aliased.stdout);
+  assert.equal(aliased.stdout, '');
+  assert.equal(parseCliError(aliased.stderr).code, 'OUTPUT_PATH_REFUSED');
+  assert.deepEqual(readFileSync(bundlePath), bundleBefore);
+});
+
+test('proposal --out-dir . and an unrelated existing README.md are refused unchanged', (t: TestContext) => {
+  const root = tempDir(t);
+  const { sheet, mask } = openArmsInputs(root);
+  writeFileSync(join(root, 'README.md'), '# unrelated project readme\n');
+  const readmePath = join(root, 'README.md');
+  const dot = runCli([
+    'slice', STARTER_DIR,
+    '--sheet', sheet,
+    '--mask', mask,
+    '--id', 'open_arms_dot',
+    '--name', 'Open arms',
+    '--frames', '1',
+    '--out-dir', '.',
+  ], root);
+  assert.equal(dot.status, 2, dot.stderr || dot.stdout);
+  assert.equal(dot.stdout, '');
+  assert.equal(parseCliError(dot.stderr).code, 'OUTPUT_PATH_REFUSED');
+  assert.equal(readFileSync(readmePath, 'utf8'), '# unrelated project readme\n');
+  assert.equal(existsSync(join(root, 'open_arms_dot.proposal.json')), false);
+
+  const outDir = join(root, 'proposal');
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, 'README.md'), '# hand-written notes\n');
+  const nested = runCli([
+    'slice', STARTER_DIR,
+    '--sheet', sheet,
+    '--mask', mask,
+    '--id', 'open_arms_readme',
+    '--name', 'Open arms',
+    '--frames', '1',
+    '--out-dir', outDir,
+  ]);
+  assert.equal(nested.status, 2, nested.stderr || nested.stdout);
+  assert.equal(nested.stdout, '');
+  assert.equal(parseCliError(nested.stderr).code, 'OUTPUT_PATH_REFUSED');
+  assert.equal(readFileSync(join(outDir, 'README.md'), 'utf8'), '# hand-written notes\n');
+  assert.equal(existsSync(join(outDir, 'open_arms_readme.proposal.json')), false);
+});
+
+test('re-running into a prior proposal directory and prior closed --out file is allowed', (t: TestContext) => {
+  const root = tempDir(t);
+  const { sheet: openSheet, mask: openMask } = openArmsInputs(root);
+  const outDir = join(root, 'proposal');
+  const openArgs = [
+    'slice', STARTER_DIR,
+    '--sheet', openSheet,
+    '--mask', openMask,
+    '--id', 'open_arms_rerun',
+    '--name', 'Open arms',
+    '--frames', '1',
+    '--out-dir', outDir,
+  ];
+  const first = runCli(openArgs);
+  assert.equal(first.status, 3, first.stderr || first.stdout);
+  const firstReadme = readFileSync(join(outDir, 'README.md'), 'utf8');
+  const firstProposal = readFileSync(join(outDir, 'open_arms_rerun.proposal.json'), 'utf8');
+  const firstSample = readFileSync(join(outDir, 'open-poses', 'arms-0.png'));
+  const second = runCli(openArgs);
+  assert.equal(second.status, 3, second.stderr || second.stdout);
+  assert.equal(readFileSync(join(outDir, 'README.md'), 'utf8'), firstReadme);
+  assert.equal(readFileSync(join(outDir, 'open_arms_rerun.proposal.json'), 'utf8'), firstProposal);
+  assert.deepEqual(readFileSync(join(outDir, 'open-poses', 'arms-0.png')), firstSample);
+
+  const walkSheetPath = join(root, 'walk-sheet.png');
+  writeFileSync(walkSheetPath, walkSheet());
+  const closedOut = join(root, 'walk.json');
+  const closedArgs = [
+    'slice', STARTER_DIR,
+    '--sheet', walkSheetPath,
+    '--id', 'walk_closed_rerun',
+    '--name', 'Walk',
+    '--frames', '4',
+    '--out', closedOut,
+  ];
+  const closedFirst = runCli(closedArgs);
+  assert.equal(closedFirst.status, 0, closedFirst.stderr || closedFirst.stdout);
+  const firstText = readFileSync(closedOut, 'utf8');
+  const closedSecond = runCli(closedArgs);
+  assert.equal(closedSecond.status, 0, closedSecond.stderr || closedSecond.stdout);
+  assert.equal(readFileSync(closedOut, 'utf8'), firstText);
+});
+
+test('closed --out refuses an existing unrelated file and leaves it unchanged', (t: TestContext) => {
+  const root = tempDir(t);
+  const sheet = join(root, 'walk-sheet.png');
+  writeFileSync(sheet, walkSheet());
+  const out = join(root, 'notes.md');
+  writeFileSync(out, '# notes\n');
+  const child = runCli([
+    'slice', STARTER_DIR,
+    '--sheet', sheet,
+    '--id', 'walk_unrelated',
+    '--name', 'Walk',
+    '--frames', '4',
+    '--out', out,
+  ]);
+  assert.equal(child.status, 2, child.stderr || child.stdout);
+  assert.equal(child.stdout, '');
+  assert.equal(parseCliError(child.stderr).code, 'OUTPUT_PATH_REFUSED');
+  assert.equal(readFileSync(out, 'utf8'), '# notes\n');
 });

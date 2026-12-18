@@ -401,6 +401,23 @@ test('action guide mask image carries all nine layer key colors and a legend row
   assert.deepEqual(again, guide);
 });
 
+test('action guide mask image keeps a transparent background independent of the sprite --bg key', () => {
+  for (const background of ['#ff00ff', '#101010'] as const) {
+    const guide = buildActionGuide({ actionId: 'wave', name: 'Wave', frames: 1, background, masks: true });
+    const masks = actionImageByName(guide, 'action-wave-masks.png');
+    assert.deepEqual(pixel(masks, 0, 0), [0, 0, 0, 0], `mask exterior is transparent for --bg ${background}`);
+    assert.deepEqual(pixel(masks, 10, 10), [0, 0, 0, 0], `mask exterior pixel stays background for --bg ${background}`);
+    const pixels = new Set<string>();
+    for (let y = 0; y < masks.height; y += 1) {
+      for (let x = 0; x < masks.width; x += 1) pixels.add(pixel(masks, x, y).join(','));
+    }
+    for (const hex of Object.values(LAYER_KEY_COLORS)) {
+      const rgb = [Number.parseInt(hex.slice(1, 3), 16), Number.parseInt(hex.slice(3, 5), 16), Number.parseInt(hex.slice(5, 7), 16), 255].join(',');
+      assert.ok(pixels.has(rgb), `mask keeps layer key ${hex} for --bg ${background}`);
+    }
+  }
+});
+
 test('action guide prompt has the fixed section order, all PoseVariant ids and always requests the color-coded mask sheet', () => {
   const plain = buildActionGuide({
     actionId: 'wave', name: 'Wave', frames: 4, background: 'transparent', masks: false, loop: true,

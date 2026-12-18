@@ -35,7 +35,10 @@ const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as con
 // pose mapping and up-front character-id length validation changes, superseding D29/D30/D31/D32.
 // D34 records the CP3 pxs-gen-2.0-skills-action-create action prompt/guide, mask/layered
 // slicer and open-pose proposal writer at 15,130 packages/*/src TypeScript LOC, superseding D33.
-const LOC_CEILING = 15_130;
+// D35 records the CP3 QC1 fix round (realpath/alias output guards, harmonic F1 scoring,
+// deterministic --colors quantization, union-coverage residuals and layered sample RGB)
+// at 15,481 packages/*/src TypeScript LOC, superseding D34.
+const LOC_CEILING = 15_481;
 
 const DELETED_PATHS = [
   ...DELETED_PACKAGES.map((name) => `packages/${name}`),

@@ -1,5 +1,7 @@
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   PRESET_ACTION_IDS,
@@ -23,6 +25,7 @@ export const SLICE_USAGE = [
   '              [--mask <png>] [--layer <group>=<png>[,...]] [--align 0..8] [--colors 4|8|16]',
   '              [--pass 1|2|3] [--bg transparent|#rrggbb] [--out <file>] [--out-dir <dir>]',
 ].join('\n');
+const PROPOSAL_MARKER = '<!-- pxs-action-proposal -->';
 
 const VALUE_FLAGS = [
   '--sheet', '--id', '--name', '--frames', '--layout', '--columns', '--loop', '--no-loop',
@@ -91,7 +94,14 @@ function parseLayerGroups(value: string): { layer: LayerGroup; path: string }[] 
       throw usage(`invalid --layer entry "${entry}"; expected <layer>=<png>`);
     }
     const group = entry.slice(0, separator);
-    if (Object.hasOwn(LAYER_GROUPS_BY_NAME, group) !== true) throw usage(`unknown layer "${group}" in --layer`);
+    if (Object.hasOwn(LAYER_GROUPS_BY_NAME, group) !== true) {
+      throw new CliError(
+        'INPUT_INVALID',
+        `unknown layer "${group}" in --layer`,
+        { layer: group },
+        2,
+      );
+    }
     if (seen.has(group)) throw usage(`duplicate layer "${group}" in --layer`);
     seen.add(group);
     entries.push({ layer: group as LayerGroup, path: entry.slice(separator + 1) });
@@ -169,23 +179,194 @@ function isWithin(parent: string, child: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
-function assertSafeOutput(path: string, flag: string): string {
+function refusedOutput(flag: string, path: string, reason: string): never {
+  throw new CliError(
+    'OUTPUT_PATH_REFUSED',
+    `${flag} refused: ${reason}`,
+    { flag, path },
+    2,
+  );
+}
+
+function canonicalPath(path: string): string {
   const absolute = resolve(path);
+  let current = absolute;
+  const suffix: string[] = [];
+  while (!existsSync(current)) {
+    const parent = dirname(current);
+    if (parent === current) return absolute;
+    suffix.unshift(basename(current));
+    current = parent;
+  }
+  let real: string;
+  try {
+    real = realpathSync(current);
+  } catch {
+    return absolute;
+  }
+  return suffix.length === 0 ? real : join(real, ...suffix);
+}
+
+function findGitRoot(start: string): string | null {
+  let current = resolve(start);
+  for (;;) {
+    if (existsSync(join(current, '.git'))) return current;
+    const parent = dirname(current);
+    if (parent === current) return null;
+    current = parent;
+  }
+}
+
+function protectedRepoRoots(inputBundlePath: string): string[] {
+  const roots = new Set<string>();
   const cwd = process.cwd();
-  const protectedRoots = [resolve(cwd, 'packages'), resolve(cwd, 'fixtures')];
-  const segments = absolute.split(sep);
-  const refused = protectedRoots.some((root) => isWithin(root, absolute))
-    || segments.includes('.pxs-gen')
-    || basename(absolute) === 'character.json';
-  if (refused) {
-    throw new CliError(
-      'OUTPUT_PATH_REFUSED',
-      `${flag} must not point inside packages/, fixtures/, .pxs-gen or character.json`,
-      { flag, path, resolved: absolute },
-      2,
-    );
+  roots.add(canonicalPath(findGitRoot(cwd) ?? resolve(cwd)));
+  for (const start of [
+    dirname(inputBundlePath),
+    dirname(fileURLToPath(import.meta.url)),
+  ]) {
+    const root = findGitRoot(start);
+    if (root !== null) roots.add(canonicalPath(root));
+  }
+  return [...roots];
+}
+
+function hasPxsGenSegment(path: string): boolean {
+  return path.split(/[\\/]+/).some((segment) => segment === '.pxs-gen');
+}
+
+function assertPathNotProtected(path: string, flag: string, inputBundlePath: string): string {
+  const absolute = resolve(path);
+  const canonical = canonicalPath(absolute);
+  const repos = protectedRepoRoots(inputBundlePath);
+  if (hasPxsGenSegment(absolute) || hasPxsGenSegment(canonical)) {
+    refusedOutput(flag, path, 'path must not contain a .pxs-gen segment');
+  }
+  for (const root of repos) {
+    for (const name of ['packages', 'fixtures']) {
+      const protectedRoot = canonicalPath(join(root, name));
+      if (isWithin(protectedRoot, canonical) || isWithin(protectedRoot, absolute)) {
+        refusedOutput(flag, path, `path must not point inside ${name}/`);
+      }
+    }
+  }
+  if (canonical === canonicalPath(inputBundlePath)) {
+    refusedOutput(flag, path, 'path must not alias the input bundle');
+  }
+  if (existsSync(absolute) && existsSync(inputBundlePath)) {
+    const outputStats = statSync(absolute);
+    const inputStats = statSync(inputBundlePath);
+    if (outputStats.dev === inputStats.dev && outputStats.ino === inputStats.ino) {
+      refusedOutput(flag, path, 'path must not alias the input bundle');
+    }
+  }
+  return canonical;
+}
+
+function assertNoSymlinkTarget(path: string, flag: string): void {
+  let stats;
+  try {
+    stats = lstatSync(path);
+  } catch {
+    return;
+  }
+  if (stats.isSymbolicLink()) {
+    refusedOutput(flag, path, 'output target must not be a symbolic link');
+  }
+}
+
+function guardClosedOutput(path: string, inputBundlePath: string): string {
+  const absolute = resolve(path);
+  assertPathNotProtected(absolute, '--out', inputBundlePath);
+  assertNoSymlinkTarget(absolute, '--out');
+  if (!existsSync(absolute)) return absolute;
+  const stats = statSync(absolute);
+  if (!stats.isFile()) refusedOutput('--out', path, 'existing output path is not a regular file');
+  const text = readFileSync(absolute, 'utf8');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    refusedOutput('--out', path, 'existing file is not a prior slice output JSON');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    refusedOutput('--out', path, 'existing file is not a prior slice output JSON');
+  }
+  const record = parsed as Record<string, unknown>;
+  if (record.schemaVersion !== 'pxs-action-ext/2.0' && record.schema !== 'pxs-action-ext-proposal/1') {
+    refusedOutput('--out', path, 'existing file is not a prior slice output JSON');
   }
   return absolute;
+}
+
+function guardProposalDir(path: string, inputBundlePath: string): string {
+  const absolute = resolve(path);
+  const canonical = assertPathNotProtected(absolute, '--out-dir', inputBundlePath);
+  const cwd = canonicalPath(process.cwd());
+  if (canonical === cwd) refusedOutput('--out-dir', path, 'directory must not be the current working directory');
+  if (isWithin(canonical, canonicalPath(inputBundlePath))) {
+    refusedOutput('--out-dir', path, 'directory must not contain the input bundle');
+  }
+  assertNoSymlinkTarget(absolute, '--out-dir');
+  if (existsSync(absolute)) {
+    const stats = lstatSync(absolute);
+    if (stats.isSymbolicLink()) refusedOutput('--out-dir', path, 'output directory must not be a symbolic link');
+    if (!stats.isDirectory()) refusedOutput('--out-dir', path, 'existing output path is not a directory');
+  }
+  return absolute;
+}
+
+function guardProposalTargets(
+  outDir: string,
+  actionId: string,
+  proposal: ActionProposal,
+  inputBundlePath: string,
+): void {
+  const openPosesDir = join(outDir, 'open-poses');
+  assertNoSymlinkTarget(openPosesDir, '--out-dir');
+  if (existsSync(openPosesDir)) {
+    const stats = lstatSync(openPosesDir);
+    if (stats.isSymbolicLink() || !stats.isDirectory()) {
+      refusedOutput('--out-dir', openPosesDir, 'open-poses must be a directory');
+    }
+  }
+  const readmePath = join(outDir, 'README.md');
+  assertPathNotProtected(readmePath, '--out-dir', inputBundlePath);
+  assertNoSymlinkTarget(readmePath, '--out-dir');
+  if (existsSync(readmePath)) {
+    if (!statSync(readmePath).isFile()) refusedOutput('--out-dir', readmePath, 'README.md must be a file');
+    if (!readFileSync(readmePath, 'utf8').includes(PROPOSAL_MARKER)) {
+      refusedOutput('--out-dir', readmePath, 'README.md exists without a generated proposal marker');
+    }
+  }
+  const jsonPath = join(outDir, `${actionId}.proposal.json`);
+  assertPathNotProtected(jsonPath, '--out-dir', inputBundlePath);
+  assertNoSymlinkTarget(jsonPath, '--out-dir');
+  if (existsSync(jsonPath)) {
+    if (!statSync(jsonPath).isFile()) refusedOutput('--out-dir', jsonPath, 'proposal JSON must be a file');
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(readFileSync(jsonPath, 'utf8'));
+    } catch {
+      refusedOutput('--out-dir', jsonPath, 'existing proposal JSON is not valid JSON');
+    }
+    if (
+      typeof parsed !== 'object'
+      || parsed === null
+      || Array.isArray(parsed)
+      || (parsed as Record<string, unknown>).schema !== 'pxs-action-ext-proposal/1'
+    ) {
+      refusedOutput('--out-dir', jsonPath, 'existing proposal JSON is not a pxs-action-ext-proposal/1 document');
+    }
+  }
+  for (const sample of proposal.samples) {
+    const samplePath = join(outDir, sample.path);
+    assertPathNotProtected(samplePath, '--out-dir', inputBundlePath);
+    assertNoSymlinkTarget(samplePath, '--out-dir');
+    if (existsSync(samplePath) && !statSync(samplePath).isFile()) {
+      refusedOutput('--out-dir', samplePath, 'open-pose sample path must be a file');
+    }
+  }
 }
 
 function proposalDocument(proposal: ActionProposal): Record<string, unknown> {
@@ -213,6 +394,7 @@ function proposalReadme(proposal: ActionProposal): string {
     }
   }
   return [
+    PROPOSAL_MARKER,
     `# PR: contribute action \`${proposal.actionId}\` (${proposal.name}) to actionLib: "2.0.0"`,
     '',
     '## Motion brief',
@@ -274,8 +456,14 @@ async function loadBundle(target: string): Promise<V2Bundle> {
 }
 
 export async function runSlice(request: SliceRequest): Promise<WorkspaceCommandResult> {
-  if (request.out !== undefined) assertSafeOutput(request.out, '--out');
-  if (request.outDir !== undefined) assertSafeOutput(request.outDir, '--out-dir');
+  const inputBundlePath = canonicalPath(
+    request.target.endsWith('.json') ? request.target : join(request.target, 'character.json'),
+  );
+  const closedOut = request.out === undefined ? undefined : guardClosedOutput(request.out, inputBundlePath);
+  const proposalOutDir = guardProposalDir(
+    request.outDir ?? join('pxs-action-proposals', request.options.id),
+    inputBundlePath,
+  );
   const bundle = await loadBundle(request.target);
   const existingIds = new Set((bundle.actionExtensions ?? []).map((extension) => extension.id));
   if ((PRESET_ACTION_IDS as readonly string[]).includes(request.options.id) || existingIds.has(request.options.id)) {
@@ -319,25 +507,23 @@ export async function runSlice(request: SliceRequest): Promise<WorkspaceCommandR
     ...(request.layers.length === 0 ? {} : { layers }),
   });
   const output = result.ok && result.extension !== null ? result.extension : undefined;
-  if (output && request.out !== undefined) {
-    await mkdir(dirname(request.out), { recursive: true });
-    await writeFile(request.out, canonicalStringify(output), 'utf8');
+  if (output && request.out !== undefined && closedOut !== undefined) {
+    await mkdir(dirname(closedOut), { recursive: true });
+    await writeFile(closedOut, canonicalStringify(output), 'utf8');
   }
   if (result.proposal !== null) {
     const proposal = result.proposal;
-    const outDir = request.outDir === undefined
-      ? assertSafeOutput(join('pxs-action-proposals', request.options.id), '--out-dir')
-      : resolve(request.outDir);
-    await mkdir(join(outDir, 'open-poses'), { recursive: true });
+    guardProposalTargets(proposalOutDir, request.options.id, proposal, inputBundlePath);
+    await mkdir(join(proposalOutDir, 'open-poses'), { recursive: true });
     await writeFile(
-      join(outDir, `${request.options.id}.proposal.json`),
+      join(proposalOutDir, `${request.options.id}.proposal.json`),
       canonicalStringify(proposalDocument(proposal)),
       'utf8',
     );
     for (const sample of proposal.samples) {
-      await writeFile(join(outDir, sample.path), sample.png);
+      await writeFile(join(proposalOutDir, sample.path), sample.png);
     }
-    await writeFile(join(outDir, 'README.md'), proposalReadme(proposal), 'utf8');
+    await writeFile(join(proposalOutDir, 'README.md'), proposalReadme(proposal), 'utf8');
   }
   const payload = {
     ok: result.ok,

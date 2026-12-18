@@ -682,15 +682,9 @@ export function buildActionGuide(options: {
     const legendHeight = LEGEND_ROW_HEIGHT;
     const masksWidth = Math.max(stripWidth, layerLegendWidth());
     const masksHeight = ACTION_GRID_HEIGHT + legendHeight;
+    // The mask guide keeps a transparent background independent of the sprite
+    // --bg setting so a sprite key can never collide with a layer key color.
     const masksRgba = new Uint8Array(masksWidth * masksHeight * 4);
-    if (background[3] !== 0) {
-      for (let offset = 0; offset < masksRgba.length; offset += 4) {
-        masksRgba[offset] = background[0];
-        masksRgba[offset + 1] = background[1];
-        masksRgba[offset + 2] = background[2];
-        masksRgba[offset + 3] = background[3];
-      }
-    }
     const silhouettes = renderBaseLayerSilhouettes();
     for (let cell = 0; cell < frames; cell += 1) {
       const cellOffsetX = cell * ACTION_CELL_SIZE;

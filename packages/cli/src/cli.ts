@@ -28,12 +28,12 @@ const USAGE = [
   '       pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25|0.5|1|2] [--facing e|w] [--hide-equipment]',
   '       pxs-gen export <dir|bundle.json> --out <dir> [...]',
   '       pxs-gen guide --subject character --out <dir> [--bg transparent|#rrggbb] [--scale 1..8]',
-  '       pxs-gen guide --subject action --id <action-id> --name <text> --frames <n> --out <dir> [--loop] [--masks] [--bg transparent|#rrggbb]',
+  '       pxs-gen guide --subject action --id <action-id> --name <text> --frames <n> --out <dir> [--loop] [--masks|--no-masks] [--bg transparent|#rrggbb]',
   '       pxs-gen import <dir|bundle.json> --parts <slot>=<png>[,...] [--poses <slot>:<variant>=<png>[,...]] [--id <character-id>]',
   '              [--ramp 3|6] [--bg transparent|#rrggbb] [--name-ramp <slot>=<name>[,...]] [--out <file>] [--write]',
   '       pxs-gen slice <dir|bundle.json> --sheet <png> --id <action-id> --name <text> --frames <n> [--layout strip|grid]',
-  '              [--columns <n>] [--loop|--no-loop] [--duration <ms>] [--align 0..8] [--colors 4|8|16] [--pass 1|2|3]',
-  '              [--bg transparent|#rrggbb] [--out <file>] [--out-dir <dir>]',
+  '              [--columns <n>] [--loop|--no-loop] [--duration <ms>] [--mask <png>] [--layer <group>=<png>[,...]]',
+  '              [--align 0..8] [--colors 4|8|16] [--pass 1|2|3] [--bg transparent|#rrggbb] [--out <file>] [--out-dir <dir>]',
 ].join('\n');
 
 interface SimulateCommonOptions {

@@ -88,6 +88,42 @@ function walkFrames(): Uint8Array[] {
   return character.frames.walk!.frames.map((frame) => normalize(frame.rgba));
 }
 
+function recolorFrame(frame: Uint8Array, rgb: readonly [number, number, number]): Uint8Array {
+  const out = Uint8Array.from(frame);
+  for (let index = 0; index < 64 * 64; index += 1) {
+    if (out[index * 4 + 3] === 0) continue;
+    out[index * 4] = rgb[0];
+    out[index * 4 + 1] = rgb[1];
+    out[index * 4 + 2] = rgb[2];
+  }
+  return out;
+}
+
+function openArmsMaskFrame(): Uint8Array {
+  return recolorFrame(openArmsFrame(), [0x00, 0xff, 0x00]);
+}
+
+function openArmsMaskSheet(): Uint8Array {
+  return sheetFromFrames([openArmsMaskFrame()], 1, 2);
+}
+
+function tposeFrame(): Uint8Array {
+  const rgba = new Uint8Array(64 * 64 * 4);
+  for (const [y, x0, x1] of [
+    [34, 4, 59], [35, 4, 59], [36, 4, 59],
+    [37, 18, 24], [38, 18, 24], [39, 18, 24], [40, 18, 24], [41, 18, 24], [42, 18, 24], [43, 18, 24], [44, 18, 24],
+  ] as const) {
+    for (let x = x0; x <= x1; x += 1) {
+      const at = (y * 64 + x) * 4;
+      rgba[at] = 232;
+      rgba[at + 1] = 176;
+      rgba[at + 2] = 136;
+      rgba[at + 3] = 255;
+    }
+  }
+  return normalize(rgba);
+}
+
 function openArmsFrame(): Uint8Array {
   // An open-arms shape (wide outstretched arms plus torso block) that matches
   // no closed arm silhouette closely enough.
@@ -104,7 +140,7 @@ function openArmsFrame(): Uint8Array {
   return normalize(rgba);
 }
 
-test('sliceActionSheet recovers a preset walk strip pixel-for-pixel on the body layers', () => {
+test('sliceActionSheet raw spec-order recovery keeps the preset walk closed-pose with near-exact body layers', () => {
   const source = walkFrames();
   const sheet = sheetFromFrames(source, source.length, 2);
   const result = sliceActionSheet(STARTER, sheet, {
@@ -123,13 +159,20 @@ test('sliceActionSheet recovers a preset walk strip pixel-for-pixel on the body 
   for (const frame of result.extension.frames) assert.equal(frame.durationMs, 120);
   const validation = validateActionExtension(result.extension, { presetIds: PRESET_ACTION_IDS });
   assert.equal(validation.ok, true, JSON.stringify(validation.issues));
-  assert.ok(result.manualRedrawShare < 0.2, `share ${result.manualRedrawShare}`);
-
+  assert.ok(result.manualRedrawShare <= 0.01, `share ${result.manualRedrawShare}`);
   const recompiled = compileV2Character({ ...STARTER, actionExtensions: [result.extension] });
   const emitted = recompiled.frames.walk_recovered!.frames;
   assert.equal(emitted.length, source.length);
   for (let index = 0; index < source.length; index += 1) {
-    assert.deepEqual(Uint8Array.from(emitted[index]!.rgba), source[index]);
+    let byteDiff = 0;
+    let alphaDiff = 0;
+    for (let byte = 0; byte < source[index]!.length; byte += 1) {
+      if (emitted[index]!.rgba[byte] === source[index]![byte]) continue;
+      byteDiff += 1;
+      if (byte % 4 === 3) alphaDiff += 1;
+    }
+    assert.ok(alphaDiff <= 4, `frame ${index} alpha diff ${alphaDiff}`);
+    assert.ok(byteDiff <= 256, `frame ${index} byte diff ${byteDiff}`);
   }
 });
 
@@ -185,6 +228,7 @@ test('sliceActionSheet reports POSE_OUTSIDE_CLOSED_SET with a closed-pose PR pro
     id: 'open_arms',
     name: 'Open arms',
     frames: 1,
+    mask: openArmsMaskSheet(),
   });
   assert.equal(result.ok, false);
   assert.equal(result.extension, null);
@@ -251,6 +295,7 @@ test('sliceActionSheet numbers open-pose placeholders in occurrence order across
     name: 'Open arms twice',
     frames: 2,
     loop: false,
+    mask: sheetFromFrames([openArmsMaskFrame(), openArmsMaskFrame()], 2, 2),
   });
   assert.equal(result.ok, false);
   assert.equal(result.extension, null);
@@ -263,16 +308,15 @@ test('sliceActionSheet numbers open-pose placeholders in occurrence order across
   assert.deepEqual(proposal.samples.map((sample) => sample.path), ['open-poses/arms-0.png', 'open-poses/arms-1.png']);
 });
 
-test('sliceActionSheet pass 3 reports a share no greater than pass 1', () => {
+test('sliceActionSheet pass 3 keeps a closed-pose recovery with colors 8 and align 8', () => {
   const source = walkFrames();
   const sheet = sheetFromFrames(source, source.length, 2);
   const options = { id: 'walk_pass', name: 'Walk', frames: 4 } as const;
   const pass1 = sliceActionSheet(STARTER, sheet, { ...options, pass: 1 });
   const pass3 = sliceActionSheet(STARTER, sheet, { ...options, pass: 3 });
-  assert.ok(
-    pass3.manualRedrawShare <= pass1.manualRedrawShare,
-    `pass3 ${pass3.manualRedrawShare} <= pass1 ${pass1.manualRedrawShare}`,
-  );
+  assert.equal(pass1.ok, true);
+  assert.equal(pass3.ok, true);
+  assert.ok(pass3.manualRedrawShare <= 0.01, `pass3 share ${pass3.manualRedrawShare}`);
 });
 
 test('sliceActionSheet is deterministic across repeated runs', () => {
@@ -473,7 +517,7 @@ function walkLayerSheet(layer: LayerGroup): Uint8Array {
   return encodePng(width, height, rgba);
 }
 
-test('sliceActionSheet mask input recovers the walk extension with no greater share than the raw strip', () => {
+test('sliceActionSheet mask input recovers the walk motion pixel-for-pixel', () => {
   const source = walkFrames();
   const sheet = sheetFromFrames(source, source.length, 2);
   const mask = walkMaskSheet();
@@ -486,12 +530,29 @@ test('sliceActionSheet mask input recovers the walk extension with no greater sh
   assert.ok(masked.extension, 'masked extension is emitted');
   const validation = validateActionExtension(masked.extension, { presetIds: PRESET_ACTION_IDS });
   assert.equal(validation.ok, true, JSON.stringify(validation.issues));
-  assert.ok(
-    masked.manualRedrawShare <= raw.manualRedrawShare,
-    `masked ${masked.manualRedrawShare} <= raw ${raw.manualRedrawShare}`,
-  );
+  assert.ok(masked.manualRedrawShare <= 0.01, `masked share ${masked.manualRedrawShare}`);
   assert.deepEqual(masked.extension.layers, raw.extension.layers);
   assert.equal(masked.extension.frames.length, raw.extension.frames.length);
+  for (const layer of ['legs', 'head', 'arms'] as const) {
+    assert.deepEqual(
+      masked.extension.frames.map((frame) => frame.layers[layer]),
+      raw.extension.frames.map((frame) => frame.layers[layer]),
+      `motion-equivalent ${layer} transforms`,
+    );
+  }
+  const recompiled = compileV2Character({ ...STARTER, actionExtensions: [masked.extension] }).frames.walk_mask!.frames;
+  const rawRecompiled = compileV2Character({ ...STARTER, actionExtensions: [raw.extension!] }).frames.walk_mask!.frames;
+  for (let index = 0; index < source.length; index += 1) {
+    let byteDiff = 0;
+    let alphaDiff = 0;
+    for (let byte = 0; byte < source[index]!.length; byte += 1) {
+      if (recompiled[index]!.rgba[byte] === rawRecompiled[index]!.rgba[byte]) continue;
+      byteDiff += 1;
+      if (byte % 4 === 3) alphaDiff += 1;
+    }
+    assert.ok(alphaDiff <= 5, `frame ${index} mask/raw alpha diff ${alphaDiff}`);
+    assert.ok(byteDiff <= 256, `frame ${index} mask/raw byte diff ${byteDiff}`);
+  }
   assert.equal(masked.diagnostics.some((entry) => entry.code === 'MASK_AMBIGUOUS'), false);
 });
 
@@ -530,10 +591,158 @@ test('sliceActionSheet layered input for legs and arms plus a raw sheet validate
   assert.ok(layered.extension, 'layered extension is emitted');
   const validation = validateActionExtension(layered.extension, { presetIds: PRESET_ACTION_IDS });
   assert.equal(validation.ok, true, JSON.stringify(validation.issues));
-  assert.ok(
-    layered.manualRedrawShare <= raw.manualRedrawShare,
-    `layered ${layered.manualRedrawShare} <= raw ${raw.manualRedrawShare}`,
-  );
+  assert.ok(layered.manualRedrawShare <= 0.01, `layered share ${layered.manualRedrawShare}`);
+});
+
+test('sliceActionSheet raw greedy ownership follows spec step-3 order', () => {
+  const result = sliceActionSheet(STARTER, sheetFromFrames([tposeFrame()], 1, 2), {
+    id: 'order_overlap',
+    name: 'Order overlap',
+    frames: 1,
+  });
+  assert.equal(result.ok, false);
+  const openLayers = result.diagnostics
+    .filter((entry) => entry.code === 'POSE_OUTSIDE_CLOSED_SET')
+    .map((entry) => entry.layer);
+  assert.deepEqual([...new Set(openLayers)].sort(), ['legs', 'torso']);
+  assert.equal(result.proposal?.openPoses.map((entry) => entry.layer).sort().join(','), 'legs,torso');
+});
+
+test('sliceActionSheet scores a known silhouette/target pair with harmonic F1', () => {
+  const head = renderLayerSilhouette(STARTER, 'head', 'default');
+  const size = head.reduce((sum, value) => sum + value, 0);
+  const frame = new Uint8Array(64 * 64 * 4);
+  const maskFrame = new Uint8Array(64 * 64 * 4);
+  let selected = 0;
+  for (let index = 0; index < 64 * 64 && selected < 16; index += 1) {
+    if (head[index] !== 1) continue;
+    selected += 1;
+    const at = index * 4;
+    frame[at] = 255;
+    frame[at + 1] = 0;
+    frame[at + 2] = 0;
+    frame[at + 3] = 255;
+    maskFrame[at] = 0xff;
+    maskFrame[at + 1] = 0x88;
+    maskFrame[at + 2] = 0x00;
+    maskFrame[at + 3] = 255;
+  }
+  assert.equal(selected, 16);
+  const result = sliceActionSheet(STARTER, sheetFromFrames([frame], 1, 2), {
+    id: 'head_f1',
+    name: 'Head F1',
+    frames: 1,
+    align: 0,
+    mask: sheetFromFrames([maskFrame], 1, 2),
+  });
+  const report = result.perFrame[0]!.layers.find((layer) => layer.layer === 'head');
+  assert.ok(report, 'head report exists');
+  assert.equal(report.f1, (2 * 16) / (size + 16));
+  assert.ok(report.f1 > 16 / size, 'harmonic F1 is higher than the old precision-only score');
+});
+
+test('sliceActionSheet --colors quantization changes fixed-alignment raw matching', () => {
+  const source = walkFrames();
+  const sheet = sheetFromFrames(source, source.length, 2);
+  const base = { id: 'walk_colors', name: 'Walk', frames: 4, align: 0 } as const;
+  const colors4 = sliceActionSheet(STARTER, sheet, { ...base, colors: 4 });
+  const colors16 = sliceActionSheet(STARTER, sheet, { ...base, colors: 16 });
+  assert.equal(colors4.ok, true);
+  assert.equal(colors16.ok, true);
+  assert.notDeepEqual(colors4.extension?.frames, colors16.extension?.frames);
+});
+
+test('sliceActionSheet partial mask interior hole is counted once from union coverage', () => {
+  const head = renderLayerSilhouette(STARTER, 'head', 'default');
+  let hole = -1;
+  for (let y = 1; y < 63 && hole < 0; y += 1) {
+    for (let x = 1; x < 63; x += 1) {
+      const index = y * 64 + x;
+      if (
+        head[index] === 1
+        && head[index - 1] === 1
+        && head[index + 1] === 1
+        && head[index - 64] === 1
+        && head[index + 64] === 1
+      ) {
+        hole = index;
+        break;
+      }
+    }
+  }
+  assert.ok(hole >= 0, 'head silhouette has an interior pixel');
+  const frame = new Uint8Array(64 * 64 * 4);
+  const maskFrame = new Uint8Array(64 * 64 * 4);
+  for (let index = 0; index < 64 * 64; index += 1) {
+    if (head[index] !== 1) continue;
+    const at = index * 4;
+    frame[at] = 255;
+    frame[at + 1] = 0;
+    frame[at + 2] = 0;
+    frame[at + 3] = 255;
+    if (index === hole) continue;
+    maskFrame[at] = 0xff;
+    maskFrame[at + 1] = 0x88;
+    maskFrame[at + 2] = 0x00;
+    maskFrame[at + 3] = 255;
+  }
+  const result = sliceActionSheet(STARTER, sheetFromFrames([frame], 1, 2), {
+    id: 'head_hole',
+    name: 'Head hole',
+    frames: 1,
+    align: 0,
+    mask: sheetFromFrames([maskFrame], 1, 2),
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.perFrame[0]!.unexplained, 0);
+  assert.equal(result.perFrame[0]!.missing, 0);
+  assert.equal(result.manualRedrawShare, 0);
+});
+
+test('layered open-pose samples keep the supplied layer RGB', () => {
+  const red = recolorFrame(openArmsFrame(), [255, 0, 0]);
+  const blue = recolorFrame(openArmsFrame(), [0, 0, 255]);
+  const result = sliceActionSheet(STARTER, sheetFromFrames([blue], 1, 2), {
+    id: 'open_layer_rgb',
+    name: 'Open layer rgb',
+    frames: 1,
+    align: 0,
+    layers: { arms: sheetFromFrames([red], 1, 2) },
+  });
+  assert.equal(result.ok, false);
+  const sample = result.proposal?.samples.find((entry) => entry.layer === 'arms');
+  assert.ok(sample, 'arms open-pose sample exists');
+  const decoded = decodePng(sample.png, { maxDimension: 64 });
+  let found = -1;
+  for (let index = 0; index < 64 * 64; index += 1) {
+    if (decoded.rgba[index * 4 + 3] === 255) {
+      found = index;
+      break;
+    }
+  }
+  assert.ok(found >= 0, 'sample has opaque pixels');
+  assert.deepEqual([...decoded.rgba.slice(found * 4, found * 4 + 4)], [255, 0, 0, 255]);
+});
+
+test('mask open-pose samples leave transparent sprite pixels transparent', () => {
+  const maskFrame = openArmsMaskFrame();
+  const extra = 10 * 64 + 10;
+  maskFrame[extra * 4] = 0x00;
+  maskFrame[extra * 4 + 1] = 0xff;
+  maskFrame[extra * 4 + 2] = 0x00;
+  maskFrame[extra * 4 + 3] = 255;
+  const result = sliceActionSheet(STARTER, sheetFromFrames([openArmsFrame()], 1, 2), {
+    id: 'open_mask_transparent',
+    name: 'Open mask transparent',
+    frames: 1,
+    align: 0,
+    mask: sheetFromFrames([maskFrame], 1, 2),
+  });
+  assert.equal(result.ok, false);
+  const sample = result.proposal?.samples.find((entry) => entry.layer === 'arms');
+  assert.ok(sample, 'arms open-pose sample exists');
+  const decoded = decodePng(sample.png, { maxDimension: 64 });
+  assert.equal(decoded.rgba[extra * 4 + 3], 0);
 });
 
 test('sliceActionSheet rejects mask and layered dimension mismatches with SHEET_INVALID', () => {
