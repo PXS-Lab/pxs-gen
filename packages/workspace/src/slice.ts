@@ -1,0 +1,793 @@
+/**
+ * Deterministic raw-spritesheet slicer/decomposer for pxs-gen/2.0 action
+ * extensions. Pass 1-3 raw-sheet path only (mask/layered inputs are added by
+ * Task 3).
+ */
+import { composeV2Frame, type V2LayerTransform, type V2ScenePart } from '@pxs-gen/pixel';
+import {
+  BODY_SLOTS,
+  EQUIPMENT_SLOTS,
+  GROUND_Y,
+  HUMANOID_64_BASE,
+  LAYER_GROUPS,
+  POSE_VARIANTS,
+  PRESET_ACTION_IDS,
+  resolvePose,
+  validateActionExtension,
+  type ActionExtension,
+  type ActionFrame,
+  type CharacterSlot,
+  type LayerGroup,
+  type PoseRaster,
+  type PoseVariant,
+  type V2Bundle,
+  type V2Part,
+} from '@pxs-gen/protocol';
+
+import type { GuideBackground } from './guides.ts';
+import { decodePng } from './png.ts';
+import { WorkspaceError } from './transaction.ts';
+
+const CANVAS = 64;
+const PIXELS = CANVAS * CANVAS;
+const KEY_DISTANCE_SQ = 48 * 48;
+
+// Mirrors LAYER_VARIANT_WHITELIST from packages/protocol/src/v2/validate.ts;
+// the protocol package does not export it and Task 2 may not edit protocol files.
+const LAYER_VARIANT_WHITELIST: Readonly<Record<LayerGroup, readonly PoseVariant[]>> = {
+  head: ['default'],
+  torso: ['default'],
+  legs: ['default', 'walk_a', 'pass_a', 'walk_b', 'pass_b', 'strike'],
+  arms: ['default', 'walk_a', 'walk_b', 'windup', 'strike', 'follow', 'thrust', 'guard_low', 'upward'],
+  bust: ['default', 'follow', 'walk_a', 'walk_b', 'strike'],
+  cape: POSE_VARIANTS,
+  offhand: POSE_VARIANTS,
+  weapon: POSE_VARIANTS,
+  vfx: POSE_VARIANTS,
+};
+
+export type SliceDiagnosticCode =
+  | 'SLICE_DRIFT'
+  | 'SLICE_CLIPPING'
+  | 'SLICE_OVERFLOW'
+  | 'SLICE_EMPTY'
+  | 'POSE_OUTSIDE_CLOSED_SET'
+  | 'MASK_AMBIGUOUS';
+
+export interface SliceDiagnostic {
+  code: SliceDiagnosticCode;
+  frame: number;
+  layer?: LayerGroup;
+  message: string;
+  details?: unknown;
+}
+
+export interface SliceLayerReport {
+  layer: LayerGroup;
+  variant: PoseVariant | null;
+  dx: number;
+  dy: number;
+  f1: number;
+}
+
+export interface SliceFrameResult {
+  frame: number;
+  target: number;
+  unexplained: number;
+  missing: number;
+  layers: readonly SliceLayerReport[];
+}
+
+export interface ActionProposal {
+  schema: 'pxs-action-ext-proposal/1';
+  actionId: string;
+  name: string;
+  frameCount: number;
+  loop: boolean;
+  durationMs: number;
+  basedOnBundle: string;
+  openPoses: readonly { layer: LayerGroup; frames: readonly number[]; samplePrefix: string }[];
+  frames: readonly ActionFrame[];
+  requiredChanges: readonly string[];
+}
+
+export interface SliceOptions {
+  id: string;
+  name: string;
+  frames: number;
+  layout?: 'strip' | 'grid';
+  columns?: number;
+  loop?: boolean;
+  durationMs?: number;
+  align?: number;
+  colors?: 4 | 8 | 16;
+  pass?: 1 | 2 | 3;
+  bg?: GuideBackground;
+}
+
+export interface SliceResult {
+  ok: boolean;
+  manualRedrawShare: number;
+  diagnostics: readonly SliceDiagnostic[];
+  extension: ActionExtension | null;
+  proposal: ActionProposal | null;
+  perFrame: readonly SliceFrameResult[];
+}
+
+const SLOT_LAYER: Readonly<Record<CharacterSlot | 'vfx', LayerGroup>> = {
+  head: 'head',
+  torso: 'torso',
+  bust: 'bust',
+  arms: 'arms',
+  legs: 'legs',
+  hair: 'head',
+  helmet: 'head',
+  chest: 'torso',
+  arms_gear: 'arms',
+  legs_gear: 'legs',
+  cape: 'cape',
+  weapon: 'weapon',
+  offhand: 'offhand',
+  vfx: 'vfx',
+};
+
+// Front-to-back occlusion order: later compositor passes (and later cells
+// within body_merged: legs over bust over torso) own their pixels first.
+const PROCESS_ORDER: readonly LayerGroup[] = [
+  'offhand', 'head', 'arms', 'weapon', 'vfx', 'legs', 'bust', 'torso', 'cape',
+];
+
+interface EffectivePart {
+  slot: CharacterSlot;
+  part: V2Part;
+  isBase: boolean;
+  sourcePath: string;
+}
+
+interface CandidatePixel {
+  x: number;
+  y: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+interface LayerCandidate {
+  variant: PoseVariant;
+  pixels: readonly CandidatePixel[];
+}
+
+interface BestMatch {
+  variant: PoseVariant;
+  dx: number;
+  dy: number;
+  claimed: number;
+  match: number;
+  outT: number;
+  f1: number;
+  clipped: number;
+}
+
+function invalidGeometry(message: string, details?: unknown): never {
+  throw new WorkspaceError('SHEET_INVALID' as never, message, details);
+}
+
+function parseBackground(value: GuideBackground | undefined): readonly [number, number, number] | null {
+  if (value === undefined || value === 'transparent') return null;
+  if (!/^#[0-9a-fA-F]{6}$/.test(value)) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'slice background must be "transparent" or "#rrggbb"', { bg: value });
+  }
+  return [
+    Number.parseInt(value.slice(1, 3), 16),
+    Number.parseInt(value.slice(3, 5), 16),
+    Number.parseInt(value.slice(5, 7), 16),
+  ];
+}
+
+function effectiveParts(bundle: V2Bundle): EffectivePart[] {
+  const parts: EffectivePart[] = [];
+  for (const slot of BODY_SLOTS) {
+    const supplied = bundle.parts[slot];
+    if (supplied) {
+      parts.push({ slot, part: supplied, isBase: false, sourcePath: `/parts/${slot}` });
+    } else {
+      parts.push({
+        slot,
+        part: HUMANOID_64_BASE.bodyParts[slot],
+        isBase: true,
+        sourcePath: `/base/bodyParts/${slot}`,
+      });
+    }
+  }
+  for (const slot of EQUIPMENT_SLOTS) {
+    const supplied = bundle.parts[slot];
+    if (supplied && bundle.equipment[slot] === supplied.id) {
+      parts.push({ slot, part: supplied, isBase: false, sourcePath: `/parts/${slot}` });
+    }
+  }
+  return parts;
+}
+
+function poseAvailability(part: V2Part): Record<string, PoseRaster> {
+  const available: Record<string, PoseRaster> = { default: part.raster.default };
+  if (part.raster.poses) {
+    for (const pose of Object.keys(part.raster.poses)) {
+      const raster = part.raster.poses[pose as PoseVariant];
+      if (raster !== undefined) available[pose] = raster;
+    }
+  }
+  return available;
+}
+
+function candidateFor(
+  layer: LayerGroup,
+  variant: PoseVariant,
+  parts: readonly EffectivePart[],
+  bundle: V2Bundle,
+): LayerCandidate | null {
+  const layerParts = parts.filter((entry) => SLOT_LAYER[entry.slot] === layer);
+  if (layerParts.length === 0) return null;
+  const scene: V2ScenePart[] = [];
+  for (const entry of layerParts) {
+    const resolution = resolvePose(variant, poseAvailability(entry.part));
+    if (!resolution) continue;
+    const used = resolution.used;
+    const raster = used === 'default'
+      ? entry.part.raster.default
+      : entry.part.raster.poses?.[used] ?? entry.part.raster.default;
+    scene.push({
+      slot: entry.slot,
+      part: entry.part,
+      layer,
+      isBase: entry.isBase,
+      raster,
+      dx: 0,
+      dy: 0,
+      requestedPose: variant,
+      resolvedPose: used,
+      fallbackSource: used === variant ? 'exact' : entry.isBase ? 'base' : 'part',
+      sourcePath: entry.sourcePath,
+      noOutline: entry.part.noOutline === true,
+    });
+  }
+  if (scene.length === 0) return null;
+  const transforms = {} as Record<LayerGroup, V2LayerTransform>;
+  for (const group of LAYER_GROUPS) {
+    transforms[group] = {
+      dx: 0,
+      dy: 0,
+      variant: group === layer ? variant : 'default',
+      hidden: group !== layer,
+      partOverride: null,
+    };
+  }
+  const composed = composeV2Frame(scene, transforms, bundle.palette);
+  const pixels: CandidatePixel[] = [];
+  for (let index = 0; index < PIXELS; index += 1) {
+    const at = index * 4;
+    if (composed.rgba[at + 3] === 0) continue;
+    pixels.push({
+      x: index % CANVAS,
+      y: Math.floor(index / CANVAS),
+      r: composed.rgba[at]!,
+      g: composed.rgba[at + 1]!,
+      b: composed.rgba[at + 2]!,
+    });
+  }
+  return { variant, pixels };
+}
+
+function layerCandidates(
+  layer: LayerGroup,
+  parts: readonly EffectivePart[],
+  bundle: V2Bundle,
+): LayerCandidate[] {
+  if (!parts.some((entry) => SLOT_LAYER[entry.slot] === layer)) return [];
+  const result: LayerCandidate[] = [];
+  for (const variant of LAYER_VARIANT_WHITELIST[layer]) {
+    const candidate = candidateFor(layer, variant, parts, bundle);
+    if (candidate) result.push(candidate);
+  }
+  return result;
+}
+
+interface DownscaledFrame {
+  mask: Uint8Array;
+  rgb: Uint8Array;
+}
+
+function downscaleCell(
+  rgba: Uint8Array,
+  sheetWidth: number,
+  originX: number,
+  originY: number,
+  scale: number,
+  key: readonly [number, number, number] | null,
+): DownscaledFrame {
+  const mask = new Uint8Array(PIXELS);
+  const rgb = new Uint8Array(PIXELS * 3);
+  for (let ty = 0; ty < CANVAS; ty += 1) {
+    for (let tx = 0; tx < CANVAS; tx += 1) {
+      let foreground = 0;
+      let background = 0;
+      let topLeftForeground = false;
+      const counts = new Map<number, number>();
+      for (let oy = 0; oy < scale; oy += 1) {
+        for (let ox = 0; ox < scale; ox += 1) {
+          const sx = originX + tx * scale + ox;
+          const sy = originY + ty * scale + oy;
+          const at = (sy * sheetWidth + sx) * 4;
+          const r = rgba[at]!;
+          const g = rgba[at + 1]!;
+          const b = rgba[at + 2]!;
+          const a = rgba[at + 3]!;
+          let isBackground: boolean;
+          if (key === null) {
+            isBackground = a < 128;
+          } else {
+            const dr = r - key[0];
+            const dg = g - key[1];
+            const db = b - key[2];
+            isBackground = a < 128 || dr * dr + dg * dg + db * db <= KEY_DISTANCE_SQ;
+          }
+          if (oy === 0 && ox === 0) topLeftForeground = !isBackground;
+          if (isBackground) {
+            background += 1;
+          } else {
+            foreground += 1;
+            const packed = (r << 16) | (g << 8) | b;
+            counts.set(packed, (counts.get(packed) ?? 0) + 1);
+          }
+        }
+      }
+      const wins = foreground > background || (foreground === background && topLeftForeground);
+      if (!wins) continue;
+      let bestColor = 0;
+      let bestCount = 0;
+      for (const [packed, count] of counts) {
+        if (count > bestCount) {
+          bestCount = count;
+          bestColor = packed;
+        }
+      }
+      const index = ty * CANVAS + tx;
+      mask[index] = 1;
+      rgb[index * 3] = (bestColor >> 16) & 0xff;
+      rgb[index * 3 + 1] = (bestColor >> 8) & 0xff;
+      rgb[index * 3 + 2] = bestColor & 0xff;
+    }
+  }
+  return { mask, rgb };
+}
+
+function maskCount(mask: Uint8Array): number {
+  let total = 0;
+  for (let index = 0; index < PIXELS; index += 1) if (mask[index] === 1) total += 1;
+  return total;
+}
+
+function maskBounds(mask: Uint8Array): { x0: number; y0: number; x1: number; y1: number; count: number } {
+  let x0 = CANVAS;
+  let y0 = CANVAS;
+  let x1 = -1;
+  let y1 = -1;
+  let count = 0;
+  for (let y = 0; y < CANVAS; y += 1) {
+    for (let x = 0; x < CANVAS; x += 1) {
+      if (mask[y * CANVAS + x] === 0) continue;
+      count += 1;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  return { x0, y0, x1, y1, count };
+}
+
+function shiftFrame(frame: DownscaledFrame, dx: number, dy: number): DownscaledFrame {
+  const mask = new Uint8Array(PIXELS);
+  const rgb = new Uint8Array(PIXELS * 3);
+  for (let y = 0; y < CANVAS; y += 1) {
+    for (let x = 0; x < CANVAS; x += 1) {
+      const index = y * CANVAS + x;
+      if (frame.mask[index] === 0) continue;
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || nx >= CANVAS || ny < 0 || ny >= CANVAS) continue;
+      const to = ny * CANVAS + nx;
+      mask[to] = 1;
+      rgb[to * 3] = frame.rgb[index * 3]!;
+      rgb[to * 3 + 1] = frame.rgb[index * 3 + 1]!;
+      rgb[to * 3 + 2] = frame.rgb[index * 3 + 2]!;
+    }
+  }
+  return { mask, rgb };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function alignFrame(frame: DownscaledFrame, align: number): {
+  aligned: DownscaledFrame;
+  dx: number;
+  dy: number;
+  sourceBounds: { x0: number; y0: number; x1: number; y1: number; count: number };
+} {
+  const sourceBounds = maskBounds(frame.mask);
+  const centerX = Math.floor((sourceBounds.x0 + sourceBounds.x1 + 1) / 2);
+  const dx = clamp(32 - centerX, -align, align);
+  const dy = clamp(GROUND_Y - 1 - sourceBounds.y1, -align, align);
+  return { aligned: shiftFrame(frame, dx, dy), dx, dy, sourceBounds };
+}
+
+function isBetterMatch(candidate: BestMatch, best: BestMatch, variantIndex: number, bestVariantIndex: number): boolean {
+  if (candidate.f1 !== best.f1) return candidate.f1 > best.f1;
+  if (candidate.match !== best.match) return candidate.match > best.match;
+  if (candidate.claimed !== best.claimed) return candidate.claimed > best.claimed;
+  const dist = Math.abs(candidate.dx) + Math.abs(candidate.dy);
+  const bestDist = Math.abs(best.dx) + Math.abs(best.dy);
+  if (dist !== bestDist) return dist < bestDist;
+  if (variantIndex !== bestVariantIndex) return variantIndex < bestVariantIndex;
+  if (candidate.dx !== best.dx) return candidate.dx < best.dx;
+  return candidate.dy < best.dy;
+}
+
+function evaluateCandidate(
+  candidate: LayerCandidate,
+  dx: number,
+  dy: number,
+  remaining: Uint8Array,
+  targetMask: Uint8Array,
+  targetRgb: Uint8Array,
+): BestMatch {
+  let claimed = 0;
+  let match = 0;
+  let outT = 0;
+  let clipped = 0;
+  for (const pixel of candidate.pixels) {
+    const nx = pixel.x + dx;
+    const ny = pixel.y + dy;
+    if (nx < 0 || nx >= CANVAS || ny < 0 || ny >= CANVAS) {
+      clipped += 1;
+      continue;
+    }
+    const index = ny * CANVAS + nx;
+    if (remaining[index] === 0) {
+      if (targetMask[index] === 0) outT += 1;
+      continue;
+    }
+    claimed += 1;
+    if (
+      targetRgb[index * 3] === pixel.r
+      && targetRgb[index * 3 + 1] === pixel.g
+      && targetRgb[index * 3 + 2] === pixel.b
+    ) {
+      match += 1;
+    }
+  }
+  const f1 = claimed === 0 ? 0 : claimed / (claimed + outT);
+  return { variant: candidate.variant, dx, dy, claimed, match, outT, f1, clipped };
+}
+
+function emptyFrameLayers(): SliceLayerReport[] {
+  return LAYER_GROUPS.map((layer) => ({ layer, variant: null, dx: 0, dy: 0, f1: 0 }));
+}
+
+export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: SliceOptions): SliceResult {
+  const { id, name } = options;
+  if (!/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(id) || (PRESET_ACTION_IDS as readonly string[]).includes(id)) {
+    throw new WorkspaceError(
+      'WORKSPACE_INVALID',
+      'slice action id must match ^[a-z0-9][a-z0-9_.-]{0,63}$ and must not be a preset id',
+      { id },
+    );
+  }
+  if (typeof name !== 'string' || name.trim().length === 0) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'slice action name must not be empty', { name });
+  }
+  const frames = options.frames;
+  if (!Number.isSafeInteger(frames) || frames < 1 || frames > 256) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'slice frames must be an integer between 1 and 256', { frames });
+  }
+  const durationMs = options.durationMs ?? 140;
+  if (!Number.isSafeInteger(durationMs) || durationMs < 1 || durationMs > 1000) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'slice durationMs must be an integer between 1 and 1000', { durationMs });
+  }
+  const loop = options.loop ?? true;
+  const pass = options.pass ?? 1;
+  if (pass !== 1 && pass !== 2 && pass !== 3) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'slice pass must be 1, 2 or 3', { pass });
+  }
+  let align = options.align ?? 2;
+  let colors = options.colors ?? 16;
+  if (pass === 2) align = 4;
+  if (pass === 3) {
+    align = 8;
+    colors = 8;
+  }
+  if (!Number.isSafeInteger(align) || align < 0 || align > 8) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'slice align must be an integer between 0 and 8', { align });
+  }
+  if (colors !== 4 && colors !== 8 && colors !== 16) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'slice colors must be 4, 8 or 16', { colors });
+  }
+  const layout = options.layout ?? 'strip';
+  if (layout !== 'strip' && layout !== 'grid') {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'slice layout must be strip or grid', { layout });
+  }
+  const bg = parseBackground(options.bg);
+
+  const decoded = decodePng(sheet, { maxDimension: 4096 });
+  const { width, height, rgba } = decoded;
+  let columns = frames;
+  let rows = 1;
+  let scale = 1;
+  if (layout === 'strip') {
+    if (height <= 0 || height % CANVAS !== 0) {
+      invalidGeometry('strip sheet height must be a positive multiple of 64', { width, height });
+    }
+    scale = height / CANVAS;
+    if (!Number.isSafeInteger(scale) || width !== scale * frames * CANVAS) {
+      invalidGeometry(
+        `strip sheet geometry ${width}x${height} does not match ${frames} frames at scale ${scale}`,
+        { width, height, frames, layout },
+      );
+    }
+    columns = frames;
+    rows = 1;
+  } else {
+    columns = options.columns ?? frames;
+    if (!Number.isSafeInteger(columns) || columns < 1) {
+      invalidGeometry('grid columns must be a positive integer', { columns });
+    }
+    rows = Math.ceil(frames / columns);
+    const colDenominator = columns * CANVAS;
+    const rowDenominator = rows * CANVAS;
+    if (width % colDenominator !== 0 || height % rowDenominator !== 0) {
+      invalidGeometry(
+        `grid sheet geometry ${width}x${height} does not match ${frames} frames in ${columns} columns`,
+        { width, height, frames, columns, rows },
+      );
+    }
+    const xScale = width / colDenominator;
+    const yScale = height / rowDenominator;
+    if (xScale !== yScale || !Number.isSafeInteger(xScale) || xScale < 1) {
+      invalidGeometry(
+        `grid sheet geometry ${width}x${height} has a non-uniform scale for ${columns} columns`,
+        { width, height, frames, columns, rows, xScale, yScale },
+      );
+    }
+    scale = xScale;
+  }
+
+  const parts = effectiveParts(bundle);
+  const candidatesByLayer = new Map<LayerGroup, readonly LayerCandidate[]>();
+  for (const layer of LAYER_GROUPS) {
+    candidatesByLayer.set(layer, layerCandidates(layer, parts, bundle));
+  }
+  const extensionGroups = LAYER_GROUPS.filter((layer) => (candidatesByLayer.get(layer)?.length ?? 0) > 0);
+
+  const diagnostics: SliceDiagnostic[] = [];
+  const perFrame: SliceFrameResult[] = [];
+  const frameMatches: (Record<string, SliceLayerReport> | null)[] = [];
+  const frameEmpty: boolean[] = [];
+  let totalTarget = 0;
+  let totalUnexplained = 0;
+  let totalMissing = 0;
+  let openPose = false;
+  let emptyFrames = 0;
+
+  for (let frameIndex = 0; frameIndex < frames; frameIndex += 1) {
+    const row = Math.floor(frameIndex / columns);
+    const column = frameIndex % columns;
+    const downscaled = downscaleCell(
+      rgba,
+      width,
+      column * CANVAS * scale,
+      row * CANVAS * scale,
+      scale,
+      bg,
+    );
+    if (maskCount(downscaled.mask) === 0) {
+      emptyFrames += 1;
+      frameEmpty.push(true);
+      frameMatches.push(null);
+      diagnostics.push({
+        code: 'SLICE_EMPTY',
+        frame: frameIndex,
+        message: 'frame contains no foreground pixels',
+      });
+      perFrame.push({
+        frame: frameIndex,
+        target: 0,
+        unexplained: 0,
+        missing: 0,
+        layers: emptyFrameLayers(),
+      });
+      continue;
+    }
+    const alignedInfo = alignFrame(downscaled, align);
+    const aligned = alignedInfo.aligned;
+    const bounds = alignedInfo.sourceBounds;
+    if (bounds.x0 === 0 || bounds.y0 === 0 || bounds.x1 === CANVAS - 1 || bounds.y1 === CANVAS - 1) {
+      diagnostics.push({
+        code: 'SLICE_OVERFLOW',
+        frame: frameIndex,
+        message: 'foreground touches the 64x64 frame border',
+        details: { x0: bounds.x0, y0: bounds.y0, x1: bounds.x1, y1: bounds.y1 },
+      });
+    }
+    if (alignedInfo.dx !== 0 || alignedInfo.dy !== 0) {
+      diagnostics.push({
+        code: 'SLICE_DRIFT',
+        frame: frameIndex,
+        message: `frame aligned by dx=${alignedInfo.dx} dy=${alignedInfo.dy}`,
+        details: { dx: alignedInfo.dx, dy: alignedInfo.dy },
+      });
+    }
+
+    const remaining = new Uint8Array(aligned.mask);
+    const unionMask = new Uint8Array(PIXELS);
+    const matches = new Map<LayerGroup, SliceLayerReport>();
+
+    for (const layer of PROCESS_ORDER) {
+      const candidates = candidatesByLayer.get(layer) ?? [];
+      if (candidates.length === 0) {
+        matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
+        continue;
+      }
+      let best: BestMatch | null = null;
+      let bestVariantIndex = -1;
+      const minDx = -Math.min(align, 20);
+      const maxDx = Math.min(align, 9);
+      const minDy = -Math.min(align, 6);
+      const maxDy = Math.min(align, 10);
+      for (let variantIndex = 0; variantIndex < candidates.length; variantIndex += 1) {
+        const candidate = candidates[variantIndex]!;
+        for (let dy = minDy; dy <= maxDy; dy += 1) {
+          for (let dx = minDx; dx <= maxDx; dx += 1) {
+            const match = evaluateCandidate(
+              candidate,
+              dx,
+              dy,
+              remaining,
+              aligned.mask,
+              aligned.rgb,
+            );
+            if (!best || isBetterMatch(match, best, variantIndex, bestVariantIndex)) {
+              best = match;
+              bestVariantIndex = variantIndex;
+            }
+          }
+        }
+      }
+      if (!best) {
+        matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
+        continue;
+      }
+      if (best.claimed < 4 || best.f1 < 0.3) {
+        matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: best.f1 });
+        continue;
+      }
+      if (best.claimed >= 16 && best.f1 < 0.5) {
+        openPose = true;
+        diagnostics.push({
+          code: 'POSE_OUTSIDE_CLOSED_SET',
+          frame: frameIndex,
+          layer,
+          message: `layer "${layer}" best closed-pose F1 ${best.f1.toFixed(3)} is below 0.5`,
+          details: { variant: best.variant, dx: best.dx, dy: best.dy, f1: best.f1, pixels: best.claimed },
+        });
+      }
+      const chosenCandidate = candidates[bestVariantIndex]!;
+      let clipped = 0;
+      for (const pixel of chosenCandidate.pixels) {
+        const nx = pixel.x + best.dx;
+        const ny = pixel.y + best.dy;
+        if (nx < 0 || nx >= CANVAS || ny < 0 || ny >= CANVAS) {
+          clipped += 1;
+          continue;
+        }
+        const index = ny * CANVAS + nx;
+        unionMask[index] = 1;
+        remaining[index] = 0;
+      }
+      if (clipped > 0) {
+        diagnostics.push({
+          code: 'SLICE_CLIPPING',
+          frame: frameIndex,
+          layer,
+          message: `layer "${layer}" silhouette clipped ${clipped} pixels at the frame edge`,
+          details: { count: clipped },
+        });
+      }
+      matches.set(layer, {
+        layer,
+        variant: best.variant,
+        dx: best.dx,
+        dy: best.dy,
+        f1: best.f1,
+      });
+    }
+
+    let unexplained = 0;
+    let missing = 0;
+    for (let index = 0; index < PIXELS; index += 1) {
+      if (aligned.mask[index] === 1 && unionMask[index] === 0) unexplained += 1;
+      if (unionMask[index] === 1 && aligned.mask[index] === 0) missing += 1;
+    }
+    const targetCount = maskCount(aligned.mask);
+    totalTarget += targetCount;
+    totalUnexplained += unexplained;
+    totalMissing += missing;
+    frameEmpty.push(false);
+    const orderedMatches: Record<string, SliceLayerReport> = {};
+    for (const layer of LAYER_GROUPS) {
+      orderedMatches[layer] = matches.get(layer) ?? { layer, variant: null, dx: 0, dy: 0, f1: 0 };
+    }
+    frameMatches.push(orderedMatches);
+    perFrame.push({
+      frame: frameIndex,
+      target: targetCount,
+      unexplained,
+      missing,
+      layers: LAYER_GROUPS.map((layer) => orderedMatches[layer]!),
+    });
+  }
+
+  const manualRedrawShare = totalTarget === 0
+    ? 1
+    : (totalUnexplained + totalMissing) / totalTarget;
+  const ok = !openPose && emptyFrames < frames;
+  let extension: ActionExtension | null = null;
+  if (ok) {
+    const extFrames: ActionFrame[] = [];
+    for (let frameIndex = 0; frameIndex < frames; frameIndex += 1) {
+      const layers: Record<string, Record<string, unknown>> = {};
+      if (frameEmpty[frameIndex]) {
+        for (const layer of extensionGroups) layers[layer] = { hidden: true };
+      } else {
+        const frameMatch = frameMatches[frameIndex]!;
+        for (const layer of extensionGroups) {
+          const report = frameMatch[layer];
+          if (!report || report.variant === null) {
+            layers[layer] = { hidden: true };
+          } else {
+            const transform: Record<string, unknown> = {};
+            if (report.variant !== 'default') transform.variant = report.variant;
+            if (report.dx !== 0) transform.dx = report.dx;
+            if (report.dy !== 0) transform.dy = report.dy;
+            layers[layer] = transform;
+          }
+        }
+      }
+      extFrames.push({ durationMs, layers });
+    }
+    const candidateExtension = {
+      schemaVersion: 'pxs-action-ext/2.0',
+      id,
+      name,
+      loop,
+      frames: extFrames,
+      layers: extensionGroups,
+    } as ActionExtension;
+    const validation = validateActionExtension(candidateExtension, { presetIds: PRESET_ACTION_IDS });
+    if (!validation.ok) {
+      throw new WorkspaceError('WORKSPACE_INVALID', 'generated action extension failed validation', {
+        issues: validation.issues,
+      });
+    }
+    extension = candidateExtension;
+  }
+
+  return {
+    ok,
+    manualRedrawShare,
+    diagnostics,
+    extension,
+    proposal: null,
+    perFrame,
+  };
+}

@@ -1,0 +1,241 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+import { PRESET_ACTION_IDS, canonicalStringify, validateV2Bundle, type V2Bundle } from '@pxs-gen/protocol';
+import {
+  sliceActionSheet,
+  type GuideBackground,
+  type SliceOptions,
+} from '@pxs-gen/workspace';
+
+import { CliError, parseCommandArgs, type WorkspaceCommandResult } from './workspace-commands.ts';
+
+export const SLICE_USAGE = [
+  'Usage: pxs-gen slice <dir|bundle.json> --sheet <png> --id <action-id> --name <text> --frames <n>',
+  '              [--layout strip|grid] [--columns <n>] [--loop|--no-loop] [--duration <ms>]',
+  '              [--align 0..8] [--colors 4|8|16] [--pass 1|2|3] [--bg transparent|#rrggbb]',
+  '              [--out <file>] [--out-dir <dir>]',
+].join('\n');
+
+const VALUE_FLAGS = [
+  '--sheet', '--id', '--name', '--frames', '--layout', '--columns', '--loop', '--no-loop',
+  '--duration', '--align', '--colors', '--pass', '--bg', '--out', '--out-dir', '--layer',
+];
+const BOOLEAN_FLAGS = ['--loop', '--no-loop'];
+const ID_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
+const LAYER_GROUPS_BY_NAME: Readonly<Record<string, true>> = {
+  cape: true,
+  legs: true,
+  torso: true,
+  bust: true,
+  head: true,
+  arms: true,
+  offhand: true,
+  weapon: true,
+  vfx: true,
+};
+
+export interface SliceRequest {
+  target: string;
+  sheet: string;
+  options: SliceOptions;
+  out?: string;
+  outDir?: string;
+  layerGroups: string[];
+}
+
+function usage(message: string): CliError {
+  return new CliError('USAGE', `${message}\n${SLICE_USAGE}`, null, 1);
+}
+
+function parseInteger(
+  value: string | undefined,
+  flag: string,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  if (value === undefined) return fallback;
+  if (!/^-?\d+$/.test(value)) throw usage(`${flag} must be an integer`);
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    throw usage(`${flag} must be an integer between ${min} and ${max}`);
+  }
+  return parsed;
+}
+
+function parseBackground(value: string | undefined): GuideBackground {
+  if (value === undefined) return 'transparent';
+  if (value !== 'transparent' && !/^#[0-9a-fA-F]{6}$/.test(value)) {
+    throw usage('--bg must be transparent or #rrggbb');
+  }
+  return value === 'transparent' ? 'transparent' : value as `#${string}`;
+}
+
+function parseLayerGroups(value: string): string[] {
+  if (value.length === 0) throw usage('--layer must not be empty');
+  const groups: string[] = [];
+  for (const entry of value.split(',')) {
+    if (entry.length === 0) throw usage('--layer must not contain empty entries');
+    const separator = entry.indexOf('=');
+    if (separator <= 0 || separator === entry.length - 1) {
+      throw usage(`invalid --layer entry "${entry}"; expected <layer>=<png>`);
+    }
+    const group = entry.slice(0, separator);
+    if (Object.hasOwn(LAYER_GROUPS_BY_NAME, group) !== true) throw usage(`unknown layer "${group}" in --layer`);
+    groups.push(group);
+  }
+  return groups;
+}
+
+export function parseSliceArgs(args: readonly string[]): SliceRequest {
+  const { positionals, values, booleans } = parseCommandArgs(args, {
+    values: VALUE_FLAGS,
+    booleans: BOOLEAN_FLAGS,
+  });
+  if (positionals.length !== 1) throw usage('slice requires exactly one workspace directory or bundle file');
+  const target = positionals[0]!;
+  const sheet = values.get('--sheet');
+  if (sheet === undefined || sheet.length === 0) throw usage('missing required flag --sheet');
+  const id = values.get('--id');
+  if (id === undefined || !ID_PATTERN.test(id)) {
+    throw usage('--id must match ^[a-z][a-z0-9_]{0,31}$');
+  }
+  const name = values.get('--name');
+  if (name === undefined || name.trim().length === 0) throw usage('missing required flag --name');
+  if (!values.has('--frames')) throw usage('missing required flag --frames');
+  const frames = parseInteger(values.get('--frames'), '--frames', 0, 1, 256);
+  const layoutValue = values.get('--layout') ?? 'strip';
+  if (layoutValue !== 'strip' && layoutValue !== 'grid') throw usage('--layout must be strip or grid');
+  const columns = values.has('--columns')
+    ? parseInteger(values.get('--columns'), '--columns', 1, 1, 256)
+    : undefined;
+  const durationMs = parseInteger(values.get('--duration'), '--duration', 140, 1, 1000);
+  const align = parseInteger(values.get('--align'), '--align', 2, 0, 8);
+  const colorsValue = parseInteger(values.get('--colors'), '--colors', 16, 4, 16);
+  if (colorsValue !== 4 && colorsValue !== 8 && colorsValue !== 16) throw usage('--colors must be 4, 8 or 16');
+  const colors = colorsValue as 4 | 8 | 16;
+  const passValue = parseInteger(values.get('--pass'), '--pass', 1, 1, 3);
+  const pass = passValue as 1 | 2 | 3;
+  const bg = parseBackground(values.get('--bg'));
+  if (booleans.has('--loop') && booleans.has('--no-loop')) {
+    throw usage('--loop and --no-loop are mutually exclusive');
+  }
+  const loop = !booleans.has('--no-loop');
+  const out = values.get('--out');
+  if (out !== undefined && out.length === 0) throw usage('--out must not be empty');
+  const outDir = values.get('--out-dir');
+  if (outDir !== undefined && outDir.length === 0) throw usage('--out-dir must not be empty');
+  if (out !== undefined && outDir !== undefined) throw usage('--out and --out-dir are mutually exclusive');
+  const layerGroups = values.has('--layer') ? parseLayerGroups(values.get('--layer')!) : [];
+  if (layerGroups.length > 0) throw usage('layered input is not supported in this pass');
+  return {
+    target,
+    sheet,
+    options: {
+      id,
+      name,
+      frames,
+      layout: layoutValue,
+      columns,
+      loop,
+      durationMs,
+      align,
+      colors,
+      pass,
+      bg,
+    },
+    out,
+    outDir,
+    layerGroups,
+  };
+}
+
+function isWithin(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+function assertSafeOutput(path: string, flag: string): string {
+  const absolute = resolve(path);
+  const cwd = process.cwd();
+  const protectedRoots = [resolve(cwd, 'packages'), resolve(cwd, 'fixtures')];
+  const segments = absolute.split(sep);
+  const refused = protectedRoots.some((root) => isWithin(root, absolute))
+    || segments.includes('.pxs-gen')
+    || basename(absolute) === 'character.json';
+  if (refused) {
+    throw new CliError(
+      'OUTPUT_PATH_REFUSED',
+      `${flag} must not point inside packages/, fixtures/, .pxs-gen or character.json`,
+      { flag, path, resolved: absolute },
+      2,
+    );
+  }
+  return absolute;
+}
+
+async function loadBundle(target: string): Promise<V2Bundle> {
+  const bundlePath = target.endsWith('.json') ? target : join(target, 'character.json');
+  let raw: string;
+  try {
+    raw = await readFile(bundlePath, 'utf8');
+  } catch {
+    throw new CliError('INPUT_INVALID', `cannot read bundle "${bundlePath}"`, { path: bundlePath }, 2);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    throw new CliError('INPUT_INVALID', `bundle "${bundlePath}" is not valid JSON`, { path: bundlePath }, 2);
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new CliError('INPUT_INVALID', 'bundle must be a JSON object', { path: bundlePath }, 2);
+  }
+  const bundle = parsed as V2Bundle;
+  const validation = validateV2Bundle(bundle);
+  if (!validation.ok) {
+    throw new CliError(
+      'WORKSPACE_INVALID',
+      `bundle "${bundlePath}" failed validation`,
+      { issues: validation.issues },
+      2,
+    );
+  }
+  return bundle;
+}
+
+export async function runSlice(request: SliceRequest): Promise<WorkspaceCommandResult> {
+  if (request.out !== undefined) assertSafeOutput(request.out, '--out');
+  if (request.outDir !== undefined) assertSafeOutput(request.outDir, '--out-dir');
+  const bundle = await loadBundle(request.target);
+  const existingIds = new Set((bundle.actionExtensions ?? []).map((extension) => extension.id));
+  if ((PRESET_ACTION_IDS as readonly string[]).includes(request.options.id) || existingIds.has(request.options.id)) {
+    throw new CliError(
+      'INPUT_INVALID',
+      `action id "${request.options.id}" duplicates a preset or extension id`,
+      { id: request.options.id },
+      2,
+    );
+  }
+  let sheet: Uint8Array;
+  try {
+    sheet = await readFile(request.sheet);
+  } catch {
+    throw new CliError('INPUT_INVALID', `cannot read sheet "${request.sheet}"`, { sheet: request.sheet }, 2);
+  }
+  const result = sliceActionSheet(bundle, sheet, request.options);
+  const output = result.ok && result.extension !== null ? result.extension : undefined;
+  if (output && request.out !== undefined) {
+    await mkdir(dirname(request.out), { recursive: true });
+    await writeFile(request.out, canonicalStringify(output), 'utf8');
+  }
+  const payload = {
+    ok: result.ok,
+    manualRedrawShare: result.manualRedrawShare,
+    diagnostics: result.diagnostics,
+    perFrame: result.perFrame,
+    ...(output === undefined ? {} : { output }),
+  };
+  return { result: payload, exitCode: result.ok ? 0 : 3 };
+}
