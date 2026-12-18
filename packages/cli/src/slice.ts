@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -275,10 +275,51 @@ function assertNoSymlinkTarget(path: string, flag: string): void {
   }
 }
 
-function guardClosedOutput(path: string, inputBundlePath: string): string {
+interface InputImageStat {
+  dev: number;
+  ino: number;
+}
+
+function inputImageStats(paths: readonly (string | undefined)[]): InputImageStat[] {
+  const stats: InputImageStat[] = [];
+  for (const path of paths) {
+    if (path === undefined) continue;
+    try {
+      const stat = statSync(path);
+      if (stat.isFile()) stats.push({ dev: stat.dev, ino: stat.ino });
+    } catch {
+      // Missing inputs are reported by the input reader.
+    }
+  }
+  return stats;
+}
+
+function assertOwnedTarget(path: string, flag: string, inputImages: readonly InputImageStat[]): void {
+  assertNoSymlinkTarget(path, flag);
+  if (!existsSync(path)) return;
+  const stats = lstatSync(path);
+  if (!stats.isFile()) return;
+  if (stats.nlink > 1) refusedOutput(flag, path, 'output target must not be multiply linked');
+  if (inputImages.some((image) => image.dev === stats.dev && image.ino === stats.ino)) {
+    refusedOutput(flag, path, 'output target must not alias a supplied input image');
+  }
+}
+
+function filesUnder(directory: string): string[] {
+  const files: string[] = [];
+  if (!existsSync(directory)) return files;
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...filesUnder(path));
+    else files.push(path);
+  }
+  return files;
+}
+
+function guardClosedOutput(path: string, inputBundlePath: string, inputImages: readonly InputImageStat[]): string {
   const absolute = resolve(path);
   assertPathNotProtected(absolute, '--out', inputBundlePath);
-  assertNoSymlinkTarget(absolute, '--out');
+  assertOwnedTarget(absolute, '--out', inputImages);
   if (!existsSync(absolute)) return absolute;
   const stats = statSync(absolute);
   if (!stats.isFile()) refusedOutput('--out', path, 'existing output path is not a regular file');
@@ -321,51 +362,78 @@ function guardProposalTargets(
   actionId: string,
   proposal: ActionProposal,
   inputBundlePath: string,
+  inputImages: readonly InputImageStat[],
 ): void {
   const openPosesDir = join(outDir, 'open-poses');
   assertNoSymlinkTarget(openPosesDir, '--out-dir');
-  if (existsSync(openPosesDir)) {
-    const stats = lstatSync(openPosesDir);
-    if (stats.isSymbolicLink() || !stats.isDirectory()) {
-      refusedOutput('--out-dir', openPosesDir, 'open-poses must be a directory');
-    }
+  if (existsSync(openPosesDir) && !lstatSync(openPosesDir).isDirectory()) {
+    refusedOutput('--out-dir', openPosesDir, 'open-poses must be a directory');
   }
   const readmePath = join(outDir, 'README.md');
+  const jsonPath = join(outDir, `${actionId}.proposal.json`);
   assertPathNotProtected(readmePath, '--out-dir', inputBundlePath);
-  assertNoSymlinkTarget(readmePath, '--out-dir');
-  if (existsSync(readmePath)) {
-    if (!statSync(readmePath).isFile()) refusedOutput('--out-dir', readmePath, 'README.md must be a file');
-    if (!readFileSync(readmePath, 'utf8').includes(PROPOSAL_MARKER)) {
-      refusedOutput('--out-dir', readmePath, 'README.md exists without a generated proposal marker');
+  assertPathNotProtected(jsonPath, '--out-dir', inputBundlePath);
+  assertOwnedTarget(readmePath, '--out-dir', inputImages);
+  assertOwnedTarget(jsonPath, '--out-dir', inputImages);
+  const existingSamples = filesUnder(openPosesDir);
+  const hasPriorArtifacts = existsSync(readmePath) || existsSync(jsonPath) || existsSync(openPosesDir);
+  if (!hasPriorArtifacts) {
+    for (const sample of proposal.samples) {
+      const samplePath = join(outDir, sample.path);
+      assertPathNotProtected(samplePath, '--out-dir', inputBundlePath);
+      assertOwnedTarget(samplePath, '--out-dir', inputImages);
+    }
+    return;
+  }
+  if (!existsSync(readmePath) || !statSync(readmePath).isFile()) {
+    refusedOutput('--out-dir', readmePath, 'prior proposal README.md is missing');
+  }
+  if (!readFileSync(readmePath, 'utf8').startsWith(PROPOSAL_MARKER)) {
+    refusedOutput('--out-dir', readmePath, 'README.md does not start with the generated proposal marker');
+  }
+  if (!existsSync(jsonPath) || !statSync(jsonPath).isFile()) {
+    refusedOutput('--out-dir', jsonPath, 'prior proposal JSON is missing');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(jsonPath, 'utf8'));
+  } catch {
+    refusedOutput('--out-dir', jsonPath, 'prior proposal JSON is not valid JSON');
+  }
+  if (
+    typeof parsed !== 'object'
+    || parsed === null
+    || Array.isArray(parsed)
+    || (parsed as Record<string, unknown>).schema !== 'pxs-action-ext-proposal/1'
+  ) {
+    refusedOutput('--out-dir', jsonPath, 'prior proposal JSON is not a pxs-action-ext-proposal/1 document');
+  }
+  const prior = parsed as { actionId?: unknown; openPoses?: unknown };
+  if (prior.actionId !== actionId) {
+    refusedOutput('--out-dir', jsonPath, 'prior proposal belongs to a different action');
+  }
+  if (!Array.isArray(prior.openPoses)) {
+    refusedOutput('--out-dir', jsonPath, 'prior proposal has no openPoses list');
+  }
+  const listedSamples = new Set<string>();
+  for (const entry of prior.openPoses as Array<{ samplePrefix?: unknown; frames?: unknown }>) {
+    if (typeof entry.samplePrefix !== 'string' || !Array.isArray(entry.frames)) continue;
+    const prefix = entry.samplePrefix.replace(/^open-poses\//, '');
+    for (const frame of entry.frames) {
+      if (typeof frame === 'number') listedSamples.add(`open-poses/${prefix}-${frame}.png`);
     }
   }
-  const jsonPath = join(outDir, `${actionId}.proposal.json`);
-  assertPathNotProtected(jsonPath, '--out-dir', inputBundlePath);
-  assertNoSymlinkTarget(jsonPath, '--out-dir');
-  if (existsSync(jsonPath)) {
-    if (!statSync(jsonPath).isFile()) refusedOutput('--out-dir', jsonPath, 'proposal JSON must be a file');
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(readFileSync(jsonPath, 'utf8'));
-    } catch {
-      refusedOutput('--out-dir', jsonPath, 'existing proposal JSON is not valid JSON');
+  for (const existing of existingSamples) {
+    const relativePath = relative(outDir, existing).split(sep).join('/');
+    if (!listedSamples.has(relativePath)) {
+      refusedOutput('--out-dir', existing, 'pre-existing open-pose sample is not listed by the prior proposal');
     }
-    if (
-      typeof parsed !== 'object'
-      || parsed === null
-      || Array.isArray(parsed)
-      || (parsed as Record<string, unknown>).schema !== 'pxs-action-ext-proposal/1'
-    ) {
-      refusedOutput('--out-dir', jsonPath, 'existing proposal JSON is not a pxs-action-ext-proposal/1 document');
-    }
+    assertOwnedTarget(existing, '--out-dir', inputImages);
   }
   for (const sample of proposal.samples) {
     const samplePath = join(outDir, sample.path);
     assertPathNotProtected(samplePath, '--out-dir', inputBundlePath);
-    assertNoSymlinkTarget(samplePath, '--out-dir');
-    if (existsSync(samplePath) && !statSync(samplePath).isFile()) {
-      refusedOutput('--out-dir', samplePath, 'open-pose sample path must be a file');
-    }
+    assertOwnedTarget(samplePath, '--out-dir', inputImages);
   }
 }
 
@@ -459,11 +527,15 @@ export async function runSlice(request: SliceRequest): Promise<WorkspaceCommandR
   const inputBundlePath = canonicalPath(
     request.target.endsWith('.json') ? request.target : join(request.target, 'character.json'),
   );
-  const closedOut = request.out === undefined ? undefined : guardClosedOutput(request.out, inputBundlePath);
-  const proposalOutDir = guardProposalDir(
-    request.outDir ?? join('pxs-action-proposals', request.options.id),
-    inputBundlePath,
-  );
+  const inputImages = inputImageStats([
+    request.sheet,
+    request.mask,
+    ...request.layers.map((entry) => entry.path),
+  ]);
+  const closedOut = request.out === undefined
+    ? undefined
+    : guardClosedOutput(request.out, inputBundlePath, inputImages);
+  if (request.outDir !== undefined) guardProposalDir(request.outDir, inputBundlePath);
   const bundle = await loadBundle(request.target);
   const existingIds = new Set((bundle.actionExtensions ?? []).map((extension) => extension.id));
   if ((PRESET_ACTION_IDS as readonly string[]).includes(request.options.id) || existingIds.has(request.options.id)) {
@@ -513,7 +585,10 @@ export async function runSlice(request: SliceRequest): Promise<WorkspaceCommandR
   }
   if (result.proposal !== null) {
     const proposal = result.proposal;
-    guardProposalTargets(proposalOutDir, request.options.id, proposal, inputBundlePath);
+    const proposalOutDir = request.outDir === undefined
+      ? guardProposalDir(join('pxs-action-proposals', request.options.id), inputBundlePath)
+      : resolve(request.outDir);
+    guardProposalTargets(proposalOutDir, request.options.id, proposal, inputBundlePath, inputImages);
     await mkdir(join(proposalOutDir, 'open-poses'), { recursive: true });
     await writeFile(
       join(proposalOutDir, `${request.options.id}.proposal.json`),

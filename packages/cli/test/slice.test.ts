@@ -4,6 +4,7 @@ import type { SpawnSyncReturns } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -841,6 +842,127 @@ test('re-running into a prior proposal directory and prior closed --out file is 
   const closedSecond = runCli(closedArgs);
   assert.equal(closedSecond.status, 0, closedSecond.stderr || closedSecond.stdout);
   assert.equal(readFileSync(closedOut, 'utf8'), firstText);
+});
+
+test('proposal re-run refuses a hand-authored open-poses sample with no prior proposal', (t: TestContext) => {
+  const root = tempDir(t);
+  const { sheet, mask } = openArmsInputs(root);
+  const outDir = join(root, 'proposal');
+  mkdirSync(join(outDir, 'open-poses'), { recursive: true });
+  const samplePath = join(outDir, 'open-poses', 'arms-0.png');
+  writeFileSync(samplePath, 'hand-authored');
+  const child = runCli([
+    'slice', STARTER_DIR,
+    '--sheet', sheet,
+    '--mask', mask,
+    '--id', 'open_arms_unowned',
+    '--name', 'Open arms',
+    '--frames', '1',
+    '--out-dir', outDir,
+  ]);
+  assert.equal(child.status, 2, child.stderr || child.stdout);
+  assert.equal(child.stdout, '');
+  assert.equal(parseCliError(child.stderr).code, 'OUTPUT_PATH_REFUSED');
+  assert.equal(readFileSync(samplePath, 'utf8'), 'hand-authored');
+  assert.equal(existsSync(join(outDir, 'README.md')), false);
+  assert.equal(existsSync(join(outDir, 'open_arms_unowned.proposal.json')), false);
+});
+
+test('proposal re-run refuses a directory owned by a different action', (t: TestContext) => {
+  const root = tempDir(t);
+  const { sheet, mask } = openArmsInputs(root);
+  const outDir = join(root, 'proposal');
+  const first = runCli([
+    'slice', STARTER_DIR,
+    '--sheet', sheet,
+    '--mask', mask,
+    '--id', 'open_arms_owner',
+    '--name', 'Open arms',
+    '--frames', '1',
+    '--out-dir', outDir,
+  ]);
+  assert.equal(first.status, 3, first.stderr || first.stdout);
+  const priorReadme = readFileSync(join(outDir, 'README.md'), 'utf8');
+  const second = runCli([
+    'slice', STARTER_DIR,
+    '--sheet', sheet,
+    '--mask', mask,
+    '--id', 'open_arms_other',
+    '--name', 'Open arms other',
+    '--frames', '1',
+    '--out-dir', outDir,
+  ]);
+  assert.equal(second.status, 2, second.stderr || second.stdout);
+  assert.equal(second.stdout, '');
+  assert.equal(parseCliError(second.stderr).code, 'OUTPUT_PATH_REFUSED');
+  assert.equal(readFileSync(join(outDir, 'README.md'), 'utf8'), priorReadme);
+  assert.equal(existsSync(join(outDir, 'open_arms_other.proposal.json')), false);
+});
+
+test('proposal re-run refuses input-image aliases and multiply-linked samples', (t: TestContext) => {
+  const root = tempDir(t);
+  const { sheet, mask } = openArmsInputs(root);
+  const outDir = join(root, 'proposal');
+  const args = [
+    'slice', STARTER_DIR,
+    '--sheet', sheet,
+    '--mask', mask,
+    '--id', 'open_arms_links',
+    '--name', 'Open arms',
+    '--frames', '1',
+    '--out-dir', outDir,
+  ];
+  const first = runCli(args);
+  assert.equal(first.status, 3, first.stderr || first.stdout);
+  const samplePath = join(outDir, 'open-poses', 'arms-0.png');
+  const sampleBefore = readFileSync(samplePath);
+  const sheetBefore = readFileSync(sheet);
+  rmSync(samplePath);
+  linkSync(sheet, samplePath);
+  const aliased = runCli(args);
+  assert.equal(aliased.status, 2, aliased.stderr || aliased.stdout);
+  assert.equal(parseCliError(aliased.stderr).code, 'OUTPUT_PATH_REFUSED');
+
+  rmSync(samplePath);
+  writeFileSync(sheet, sheetBefore);
+  writeFileSync(samplePath, sampleBefore);
+  linkSync(samplePath, join(root, 'extra.png'));
+  const linked = runCli(args);
+  assert.equal(linked.status, 2, linked.stderr || linked.stdout);
+  assert.equal(parseCliError(linked.stderr).code, 'OUTPUT_PATH_REFUSED');
+});
+
+test('closed action from nested cwd writes --out; open action without explicit out-dir is refused', (t: TestContext) => {
+  const root = tempDir(t);
+  const walkSheetPath = join(root, 'walk-sheet.png');
+  writeFileSync(walkSheetPath, walkSheet());
+  const cwd = resolve(REPO_ROOT, 'packages', 'cli');
+  const closedOut = join(root, 'walk.json');
+  const closed = runCli([
+    'slice', STARTER_DIR,
+    '--sheet', walkSheetPath,
+    '--id', 'walk_nested_closed',
+    '--name', 'Walk',
+    '--frames', '4',
+    '--out', closedOut,
+  ], cwd);
+  assert.equal(closed.status, 0, closed.stderr || closed.stdout);
+  assert.equal(existsSync(closedOut), true);
+
+  const { sheet, mask } = openArmsInputs(root);
+  const defaultDir = join(cwd, 'pxs-action-proposals', 'open_arms_nested_open');
+  const open = runCli([
+    'slice', STARTER_DIR,
+    '--sheet', sheet,
+    '--mask', mask,
+    '--id', 'open_arms_nested_open',
+    '--name', 'Open arms',
+    '--frames', '1',
+  ], cwd);
+  assert.equal(open.status, 2, open.stderr || open.stdout);
+  assert.equal(open.stdout, '');
+  assert.equal(parseCliError(open.stderr).code, 'OUTPUT_PATH_REFUSED');
+  assert.equal(existsSync(defaultDir), false);
 });
 
 test('closed --out refuses an existing unrelated file and leaves it unchanged', (t: TestContext) => {

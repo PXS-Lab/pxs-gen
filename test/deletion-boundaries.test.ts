@@ -38,7 +38,10 @@ const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as con
 // D35 records the CP3 QC1 fix round (realpath/alias output guards, harmonic F1 scoring,
 // deterministic --colors quantization, union-coverage residuals and layered sample RGB)
 // at 15,481 packages/*/src TypeScript LOC, superseding D34.
-const LOC_CEILING = 15_481;
+// D36 records the CP3 QC1 re-review fix round (prior-proposal ownership checks,
+// implicit-default guard deferral and recovery assertion restoration) at 15,556
+// packages/*/src TypeScript LOC, superseding D35.
+const LOC_CEILING = 15_556;
 
 const DELETED_PATHS = [
   ...DELETED_PACKAGES.map((name) => `packages/${name}`),
