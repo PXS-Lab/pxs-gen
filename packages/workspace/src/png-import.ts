@@ -750,9 +750,10 @@ export function convertPngToParts(base: V2Bundle, options: ImportOptions): Impor
     offCanvas: number;
   }
   const alignedPoses = new Map<EquipmentSlot, Map<PoseVariant, AlignedPose>>();
-  for (const [slot, variantMap] of poseImages) {
-    const defaultCrop = defaultCrops.get(slot);
-    if (defaultCrop === undefined) continue;
+  for (const slot of alignedDefaults.keys()) {
+    const variantMap = poseImages.get(slot);
+    if (variantMap === undefined) continue;
+    const defaultCrop = defaultCrops.get(slot)!;
     let defaultKeptCount = 0;
     for (let index = 0; index < PIXELS; index += 1) defaultKeptCount += defaultCrop.kept[index]!;
     const poses = new Map<PoseVariant, AlignedPose>();

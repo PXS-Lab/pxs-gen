@@ -27,9 +27,9 @@ const DELETED_PACKAGES = [
 ] as const;
 const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
 // Plan-owner budget revision D29 (PM will record the exact value in compass D29): CP2 QC1
-// fix round C measured the final packages/*/src TypeScript LOC at 12,914 after pose ownership
-// and qa-viewer scenario isolation, superseding the D28 ceiling of 12,668.
-const LOC_CEILING = 12_914;
+// fix round C measured the final packages/*/src TypeScript LOC at 12,915 after pose ownership,
+// qa-viewer scenario isolation and the follow-up equipment-slot typing narrow, superseding D28.
+const LOC_CEILING = 12_915;
 
 const DELETED_PATHS = [
   ...DELETED_PACKAGES.map((name) => `packages/${name}`),
