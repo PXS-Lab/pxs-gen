@@ -120,6 +120,9 @@ function classifyGroup(rgb: Rgb): SemanticGroup {
   const lum = luminance(r, g, b);
   if (lum < 0.16 || (lum < 0.24 && s < 0.28)) return 'outline';
   if (lum >= 0.90 && s <= 0.12) return 'accent';
+  // Warm hair browns/highlights are saturated like accents but semantically hair/skin.
+  if (h >= 4 && h <= 50 && lum < 0.50 && s >= 0.18) return 'hair';
+  if (h >= 5 && h <= 36 && lum >= 0.45 && lum <= 0.72 && s >= 0.35 && s <= 0.78) return 'skin';
   if (s >= 0.62 && lum >= 0.30) return 'accent';
   if (h >= 38 && h <= 65 && s >= 0.50 && lum >= 0.35) return 'accent';
   if (h >= 165 && h <= 255 && s >= 0.50 && lum >= 0.35) return 'accent';
@@ -368,7 +371,7 @@ const PRESET_RAMPS: Record<Exclude<PalettePresetName, 'original'>, Record<Semant
   },
   frost: {
     hair: [[34, 52, 78], [98, 140, 176], [198, 232, 250]],
-    skin: [[114, 100, 124], [202, 182, 196], [246, 234, 242]],
+    skin: [[134, 94, 96], [226, 184, 174], [255, 241, 232]],
     outfit: [[14, 26, 48], [34, 74, 122], [78, 150, 208]],
     accent: [[24, 72, 102], [70, 192, 224], [204, 246, 255]],
     outline: [[10, 16, 28], [14, 22, 38], [26, 40, 62]],

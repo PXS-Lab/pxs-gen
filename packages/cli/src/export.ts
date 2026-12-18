@@ -18,12 +18,13 @@ const EXPORT_FORMATS: readonly ExportFormat[] = [
 ];
 const DEFAULT_FORMATS: readonly ExportFormat[] = ['png', 'gif', 'frames', 'aseprite', 'texturepacker', 'godot', 'manifest'];
 const RIG_DEFAULT_FORMATS: readonly ExportFormat[] = ['indexed', 'lut'];
-const VALUE_FLAGS = ['--out', '--formats', '--actions', '--scale', '--padding', '--facing', '--bg', '--extension'];
+const VALUE_FLAGS = ['--out', '--formats', '--actions', '--scale', '--padding', '--facing', '--bg', '--extension', '--slots-file'];
 const BOOLEAN_FLAGS = ['--hide-equipment'];
 
 export const EXPORT_USAGE = [
   'Usage: pxs-gen export <dir|bundle.json> --out <dir> [--formats <list>] [--actions <list>] [--scale 1|2|4]',
   '              [--padding 0..16] [--facing e|w] [--hide-equipment] [--bg transparent|#rrggbb] [--extension <list>]',
+  '              [--slots-file <slot-overrides.json>]',
 ].join('\n');
 
 export interface ExportRequest {
@@ -92,6 +93,8 @@ export function parseExportArgs(args: readonly string[]): ExportRequest {
     });
   const rawActions = values.get('--actions');
   const rawExtensions = values.get('--extension');
+  const rawSlotsFile = values.get('--slots-file');
+  if (rawSlotsFile !== undefined && rawSlotsFile.length === 0) throw usage('--slots-file must not be empty');
   const target = positionals[0]!;
 
   return {
@@ -109,6 +112,7 @@ export function parseExportArgs(args: readonly string[]): ExportRequest {
       extensions: rawExtensions === undefined
         ? []
         : parseList(rawExtensions, '--extension').map((path) => resolve(path)),
+      ...(rawSlotsFile === undefined ? {} : { slotsFile: resolve(rawSlotsFile) }),
     },
   };
 }

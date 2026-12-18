@@ -14,11 +14,12 @@ import { canonicalStringify } from '@pxs-gen/protocol';
 import { encodeGif } from './gif.ts';
 import { encodeIndexedPng, encodePaletteLut, type IndexedImage, type PalettePresetName, type SemanticGroup } from './indexed-palette.ts';
 import { encodePng } from './png.ts';
-import type { SerializedIndexedSprite, RigCharacterBundle } from './rig-pipeline.ts';
+import type { SerializedAction, SerializedIndexedSprite, RigCharacterBundle } from './rig-pipeline.ts';
 import { renderBaseActionStrip, renderSerialized, serializedToIndexed } from './rig-pipeline.ts';
 import { blitSprite, mirrorRgbaX, type RgbaSprite } from './rig-compositor.ts';
 import { encodeZip } from './zip.ts';
 import { sha256, WorkspaceError } from './errors.ts';
+import { applySlotOverrides, validateSlotOverrides, type SlotOverrides } from './rig-slots.ts';
 import type { ExportFile, ExportFormat, ExportOptions } from './export.ts';
 
 export interface RigExportManifest {
@@ -45,8 +46,10 @@ export interface RigExportManifest {
     frames: Array<{ index: number; file: string | null; durationMs: number; rect: { x: number; y: number; w: number; h: number } }>;
   }>;
   palettes: Record<string, { lut: string | null; indexed: Record<string, string | null> }>;
+  hairLayers: Record<string, { hair_base: string | null; hair_top: string | null }>;
   gear: string[];
   files: ExportFile[];
+  slotOverrides?: SlotOverrides;
 }
 
 export interface RigExportResult {
@@ -253,6 +256,24 @@ function buildGodot(actions: RigExportManifest['actions'], sheetFile: string): s
   return `${lines.join('\n')}\n`;
 }
 
+function hairLayerStripIndexed(action: SerializedAction, layerKey: 'hair_base' | 'hair_top'): IndexedImage {
+  if (!action.hairLayers) throw new Error(`action "${action.id}" has no hair layers`);
+  const stripIndexed = serializedToIndexed(action.strip, 'original');
+  const width = action.strip.width;
+  const height = action.strip.height;
+  const cell = height;
+  const transparentIndex = action.strip.transparentIndex;
+  const indices = new Uint8Array(width * height).fill(transparentIndex);
+  for (const [frameIndex, frame] of action.hairLayers.frames.entries()) {
+    if (frameIndex * cell >= width) break;
+    const layerIndices = new Uint8Array(Buffer.from(frame[layerKey].indices, 'base64'));
+    for (let y = 0; y < cell; y += 1) {
+      indices.set(layerIndices.subarray(y * cell, (y + 1) * cell), y * width + frameIndex * cell);
+    }
+  }
+  return { ...stripIndexed, width, height, indices, transparentIndex };
+}
+
 function mirrorIndexedCells(indices: Uint8Array, width: number, cell: number): void {
   for (let y = 0; y < Math.floor(indices.length / width); y += 1) {
     for (let frameStart = 0; frameStart < width; frameStart += cell) {
@@ -273,8 +294,27 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
   }
   const background = parseBackground(options.background);
   await assertEmptyDirectory(options.out);
-  const bundle = await loadRigBundle(sourcePath);
-  const allActionIds = Object.keys(bundle.actions);
+  const loadedBundle = await loadRigBundle(sourcePath);
+  const allActionIds = Object.keys(loadedBundle.actions);
+  let activeOverrides: SlotOverrides | null = null;
+  if (options.slotsFile !== undefined) {
+    let rawText: string;
+    try {
+      rawText = await readFile(options.slotsFile, 'utf8');
+    } catch (error) {
+      throw new WorkspaceError('WORKSPACE_INVALID', `cannot read slots file "${options.slotsFile}"`, error);
+    }
+    let parsedOverrides: unknown;
+    try {
+      parsedOverrides = JSON.parse(rawText);
+    } catch (error) {
+      throw new WorkspaceError('WORKSPACE_INVALID', `slots file "${options.slotsFile}" is not valid JSON`, error);
+    }
+    activeOverrides = validateSlotOverrides(parsedOverrides, { actionIds: allActionIds });
+  } else if (loadedBundle.slotOverrides !== undefined) {
+    activeOverrides = validateSlotOverrides(loadedBundle.slotOverrides, { actionIds: allActionIds });
+  }
+  const bundle = activeOverrides === null ? loadedBundle : applySlotOverrides(loadedBundle, activeOverrides);
   let actionIds = allActionIds;
   if (options.actions !== undefined) {
     for (const id of options.actions) {
@@ -378,6 +418,14 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
         if (flipX) mirrorIndexedCells(indexed.indices, indexed.width, cell);
         outputs.push({ path: `${bundle.id}-${actionId}-${preset}-indexed.png`, data: encodeIndexedPng(indexed) });
       }
+      if (action.hairLayers) {
+        for (const layerKey of ['hair_base', 'hair_top'] as const) {
+          outputs.push({
+            path: `${bundle.id}-${actionId}-${layerKey}-indexed.png`,
+            data: encodeIndexedPng(hairLayerStripIndexed(action, layerKey)),
+          });
+        }
+      }
     }
     for (const gear of [...Object.values(bundle.weapons), ...Object.values(bundle.hats)]) {
       for (const preset of PRESETS) {
@@ -406,6 +454,10 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
     }
   }
 
+  if (activeOverrides !== null) {
+    outputs.push({ path: 'slot-overrides.json', data: UTF8.encode(`${canonicalStringify(activeOverrides)}\n`) });
+  }
+
   if (formats.has('aseprite')) {
     outputs.push({ path: `${bundle.id}.aseprite.json`, data: UTF8.encode(buildAseprite(manifestActions, sheetFile, sheetWidth, sheetHeight, scale)) });
   }
@@ -416,6 +468,14 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
     outputs.push({ path: `${bundle.id}.godot.tres`, data: UTF8.encode(buildGodot(manifestActions, sheetFile)) });
   }
 
+  const hairLayerMap: RigExportManifest['hairLayers'] = {};
+  for (const actionId of actionIds) {
+    const action = bundle.actions[actionId]!;
+    hairLayerMap[actionId] = {
+      hair_base: formats.has('indexed') && action.hairLayers ? `${bundle.id}-${actionId}-hair_base-indexed.png` : null,
+      hair_top: formats.has('indexed') && action.hairLayers ? `${bundle.id}-${actionId}-hair_top-indexed.png` : null,
+    };
+  }
   const paletteMap: RigExportManifest['palettes'] = {};
   for (const preset of PRESETS) {
     paletteMap[preset] = {
@@ -448,8 +508,10 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
       frames: action.frames.map((frame) => ({ ...frame, file: formats.has('frames') ? frame.file : null })),
     })),
     palettes: paletteMap,
+    hairLayers: hairLayerMap,
     gear: gearIds,
     files: fileRecords,
+    ...(activeOverrides === null ? {} : { slotOverrides: activeOverrides }),
   };
 
   let manifestBytes: Uint8Array | null = null;

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { createViewerServer } from '../../viewer/src/static-server.ts';
 import { decodePng } from '../src/png.ts';
 import { extractNb3 } from '../src/extract.ts';
 import { emitAction, renderSide2Frame, type ActionSpec } from '../src/ik-emitter.ts';
@@ -12,7 +13,13 @@ import { buildPaletteLuts, PALETTE_PRESET_NAMES, quantizeToIndexed } from '../sr
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 import { composeRigFrame, type GearSprite } from '../src/rig-compositor.ts';
 import { exportRigCharacter, type RigExportManifest } from '../src/rig-export.ts';
-import type { RigCharacterBundle } from '../src/rig-pipeline.ts';
+import { gearToSprite, renderHairLayer, renderSerialized, type RigCharacterBundle } from '../src/rig-pipeline.ts';
+import {
+  applySlotOverrides,
+  resolveGearSlot,
+  resolveHairTopSlot,
+  validateSlotOverrides,
+} from '../src/rig-slots.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RIG_PATH = join(REPO_ROOT, 'packages/workspace/rigs/side_chibi_64_mvp/rig.json');
@@ -136,4 +143,164 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
       await access(join(manifestOnlyOut, file!));
     }
   }
+  for (const action of Object.values(indexedManifest.hairLayers)) {
+    assert.deepEqual(Object.keys(action).sort(), ['hair_base', 'hair_top']);
+    await access(join(manifestOnlyOut, action.hair_base!));
+    await access(join(manifestOnlyOut, action.hair_top!));
+  }
+});
+
+function sliceFrameFromStrip(strip: { width: number; height: number; rgba: Uint8Array }, cell: number, index: number) {
+  const rgba = new Uint8Array(cell * cell * 4);
+  for (let y = 0; y < cell; y += 1) {
+    const start = (y * strip.width + index * cell) * 4;
+    rgba.set(strip.rgba.subarray(start, start + cell * 4), y * cell * 4);
+  }
+  return { width: cell, height: cell, rgba };
+}
+
+test('two-layer hair: bare head is 100% original; hidesHairTop hides hair_top and exposes hair_base cap', async () => {
+  const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
+  const action = bundle.actions.walk!;
+  assert.equal(action.hairLayers?.frames.length, 4);
+  assert.equal(bundle.hats.knight_helm!.hidesHairTop, true);
+  assert.equal(bundle.hats.wizard_hat!.hidesHairTop, true);
+  assert.equal(bundle.weapons.iron_sword!.hidesHairTop, false);
+
+  const frame = action.hairLayers!.frames[0]!;
+  const base = sliceFrameFromStrip(renderSerialized(action.strip, 'original'), bundle.cell, 0);
+  const hair = {
+    base: renderHairLayer(frame.hair_base, action.strip, 'original'),
+    top: renderHairLayer(frame.hair_top, action.strip, 'original'),
+  };
+  const sockets = action.sockets[0]!.sockets as Parameters<typeof composeRigFrame>[0]['sockets'];
+  const full = composeRigFrame({ base, sockets, hair, showHairTop: true });
+  assert.deepEqual(full.rgba, base.rgba);
+  const hidden = composeRigFrame({ base, sockets, hair, showHairTop: false });
+  const helmSprite = gearToSprite(bundle.hats.knight_helm!, 'original');
+  assert.equal(helmSprite.hidesHairTop, true);
+  const marker: GearSprite = {
+    width: 1, height: 1, mount: 'headwear', anchor: { x: 0, y: 0 }, hidesHairTop: true, rgba: new Uint8Array(4),
+  };
+  const autoHidden = composeRigFrame({ base, sockets, hair, attachments: [{ gear: marker, socket: 'head_top' }] });
+  assert.deepEqual(autoHidden.rgba, hidden.rgba);
+  const peeking = composeRigFrame({
+    base, sockets, hair,
+    attachments: [{ gear: { ...marker, hidesHairTop: false }, socket: 'head_top' }],
+  });
+  assert.deepEqual(peeking.rgba, full.rgba);
+  let changed = 0;
+  let removedTop = 0;
+  for (let p = 0; p < bundle.cell * bundle.cell; p += 1) {
+    if (hidden.rgba[p * 4] !== full.rgba[p * 4] || hidden.rgba[p * 4 + 1] !== full.rgba[p * 4 + 1] || hidden.rgba[p * 4 + 2] !== full.rgba[p * 4 + 2] || hidden.rgba[p * 4 + 3] !== full.rgba[p * 4 + 3]) changed += 1;
+    if (full.rgba[p * 4 + 3]! >= 128 && hair.top.rgba[p * 4 + 3]! >= 128 && hidden.rgba[p * 4 + 3]! < 128) removedTop += 1;
+  }
+  assert.ok(changed > 50);
+  assert.ok(removedTop > 50);
+});
+
+test('slot overrides validate strictly, resolve gear/hair placement, and round-trip through rig export', async (t) => {
+  const valid = validateSlotOverrides({
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {
+      weapon: {
+        all: { offset: { x: 2, y: -1 }, anchor: { x: 5, y: 18 }, rotationDeg: 10, layer: 'back', scale: 1.5 },
+        frames: { walk: { '0': { dx: 1, dy: 2, angleDeg: -20, layer: 'front' } } },
+      },
+      headgear: { all: { offset: { y: 3 } } },
+      hair_top: {
+        all: { offset: { x: 1, y: 2 }, rotationDeg: 5 },
+        frames: { attack: { '2': { dx: -2, dy: 3, angleDeg: 9 } } },
+      },
+    },
+  }, { actionIds: ['walk', 'attack'] });
+  assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', slots: { bad: {} } }), { code: 'SLOTS_INVALID' });
+  assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { offset: { x: 999 } } } } }), { code: 'SLOTS_INVALID' });
+  assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { rotationDeg: 361 } } } }), { code: 'SLOTS_INVALID' });
+  assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { frames: { attack: { '0': { dx: 1 } } } } } }, { actionIds: ['walk'] }), { code: 'SLOTS_INVALID' });
+
+  const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
+  const sword = bundle.weapons.iron_sword!;
+  const walkSocket = bundle.actions.walk!.sockets[0]!.sockets.hand_R!;
+  const resolved = resolveGearSlot(valid, 'weapon', sword, walkSocket, 'walk', 0);
+  assert.equal(resolved.offsetX, sword.offset.x + 3);
+  assert.equal(resolved.offsetY, sword.offset.y + 1);
+  assert.equal(resolved.anchorX, 5);
+  assert.equal(resolved.anchorY, 18);
+  assert.equal(resolved.layer, 'front');
+  assert.equal(resolved.rotationDeg, walkSocket.angleDeg - sword.defaultAxisDeg + 10 - 20);
+  assert.equal(resolved.scale, 1.5);
+  const hairFixed = resolveHairTopSlot(valid, 'attack', 2);
+  assert.equal(hairFixed.dx, -1);
+  assert.equal(hairFixed.dy, 5);
+  assert.equal(hairFixed.rotationDeg, 14);
+  assert.equal(hairFixed.active, true);
+  const applied = applySlotOverrides(bundle, valid);
+  assert.deepEqual(applied.slotOverrides, valid);
+  assert.equal(bundle.slotOverrides, undefined);
+
+  const root = await mkdtemp(join(tmpdir(), 'pxs-rig-slots-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const slotsFile = join(root, 'slot-overrides.json');
+  await writeFile(slotsFile, JSON.stringify(valid), 'utf8');
+  const out = join(root, 'out');
+  const result = await exportRigCharacter(RIG_PATH, {
+    out, formats: ['manifest'], scale: 1, padding: 0, facing: 'e', hideEquipment: false,
+    background: 'transparent', extensions: [], slotsFile,
+  });
+  assert.equal(result.manifest.slotOverrides?.schemaVersion, 'pxs-slot-overrides/1');
+  assert.deepEqual(result.manifest.hairLayers.walk, { hair_base: null, hair_top: null });
+  assert.deepEqual(result.manifest.slotOverrides?.slots.weapon?.all?.anchor, { x: 5, y: 18 });
+  const exportedOverrides = JSON.parse(await readFile(join(out, 'slot-overrides.json'), 'utf8')) as unknown;
+  assert.deepEqual(exportedOverrides, valid);
+});
+
+test('preview is read-only by default; --slots-file enables strict validated loopback saves', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-viewer-slots-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const distDir = join(root, 'dist');
+  await mkdir(join(distDir, 'runtime', 'src'), { recursive: true });
+  await writeFile(join(distDir, 'runtime', 'src', 'index.js'), 'export {};\n', 'utf8');
+
+  const readOnly = await createViewerServer({ port: 0, distDir });
+  try {
+    const get = await fetch(`${readOnly.url}api/slots`);
+    assert.equal(get.status, 403);
+    assert.equal((await get.json() as { code?: string }).code, 'VIEWER_SLOTS_READ_ONLY');
+    const post = await fetch(`${readOnly.url}api/slots`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', slots: {} }),
+    });
+    assert.equal(post.status, 403);
+  } finally {
+    await readOnly.close();
+  }
+
+  const slotsFile = join(root, 'slot-overrides.json');
+  const live = await createViewerServer({ port: 0, distDir, slotsFile });
+  try {
+    const initial = await fetch(`${live.url}api/slots`);
+    assert.equal(initial.status, 200);
+    assert.deepEqual(await initial.json(), { schemaVersion: 'pxs-slot-overrides/1', slots: {} });
+    const invalid = await fetch(`${live.url}api/slots`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { offset: { x: 999 } } } } }),
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal((await invalid.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
+    const payload = { schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { offset: { x: 2, y: -1 } } } } };
+    const saved = await fetch(`${live.url}api/slots`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(await saved.json(), payload);
+    assert.deepEqual(JSON.parse(await readFile(slotsFile, 'utf8')), payload);
+  } finally {
+    await live.close();
+  }
+
+  const realFile = join(root, 'real.json');
+  await writeFile(realFile, '{}', 'utf8');
+  const linkFile = join(root, 'link.json');
+  await symlink(realFile, linkFile);
+  await assert.rejects(() => createViewerServer({ port: 0, distDir, slotsFile: linkFile }), { code: 'VIEWER_SLOTS_PATH_INVALID' });
 });

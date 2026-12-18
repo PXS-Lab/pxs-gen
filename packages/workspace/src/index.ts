@@ -40,12 +40,35 @@ export {
 } from './indexed-palette.ts';
 export type { IndexedImage, PaletteEntry, PartMaskPrior, PartJson, PalettePresetName, PaletteLutSet, SemanticGroup } from './indexed-palette.ts';
 export { SIDE_CHIBI_64_PROFILE, RIG_PROFILES, getRigProfile } from './rig-profile.ts';
-export type { RigProfile, RigProfileId, RigViewport, SocketId, SocketLayer } from './rig-profile.ts';
+export type { HeadHairSplit, RigBoxRatios, RigProfile, RigProfileId, RigViewport, SocketId, SocketLayer } from './rig-profile.ts';
 export { emitAction, renderSide2Frame, solve2BoneIkYZ, encodePartMask, PART_MASK_LAYERS, PART_MASK_LEGEND } from './ik-emitter.ts';
 export type { ActionSpec, ActionKeyframe, EmittedAction, ActionSockets, FrameSockets, SocketPose } from './ik-emitter.ts';
 export { composeRigFrame, composeRigStrip, applyUnifiedOutline, resizeNearest, mirrorRgbaX, drawGear } from './rig-compositor.ts';
-export type { RgbaSprite, GearSprite, Attachment, ComposeOptions } from './rig-compositor.ts';
-export { compileRigCharacter, extractGearSticker, serializedToIndexed, renderSerialized, serializeIndexed } from './rig-pipeline.ts';
-export type { RigCharacterBundle, SerializedAction, SerializedGear, SerializedIndexedSprite, RigTelemetry } from './rig-pipeline.ts';
+export type { RgbaSprite, GearSprite, Attachment, ComposeOptions, HairLayerSprites, HairTopTransform } from './rig-compositor.ts';
+export { compileRigCharacter, extractGearSticker, serializedToIndexed, renderSerialized, renderHairLayer, serializeIndexed, splitHairLayers } from './rig-pipeline.ts';
+export type { RigCharacterBundle, SerializedAction, SerializedGear, SerializedHairFrame, SerializedHairLayers, SerializedIndexedLayer, SerializedIndexedSprite, RigTelemetry } from './rig-pipeline.ts';
 export { exportRigCharacter } from './rig-export.ts';
 export type { RigExportManifest, RigExportResult } from './rig-export.ts';
+export {
+  applySlotOverrides,
+  emptySlotOverrides,
+  resolveGearSlot,
+  resolveHairTopSlot,
+  validateSlotOverrides,
+  RIG_SLOT_IDS,
+  SLOT_OVERRIDES_SCHEMA,
+} from './rig-slots.ts';
+export type {
+  FrameSlotOverride,
+  GearAllOverride,
+  GearSlotGeometry,
+  GearSlotSocket,
+  ResolvedGearTransform,
+  ResolvedHairTopTransform,
+  RigSlotId,
+  SlotOverride,
+  SlotOverrides,
+  SlotPoint,
+  SlotValidationIssue,
+  SlotValidationOptions,
+} from './rig-slots.ts';

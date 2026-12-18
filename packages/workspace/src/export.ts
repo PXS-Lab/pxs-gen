@@ -42,6 +42,8 @@ export interface ExportOptions {
   hideEquipment: boolean;
   background: 'transparent' | `#${string}`;
   extensions: readonly string[];
+  /** Optional NB3-Rig slot-overrides.json applied during rig export. */
+  slotsFile?: string;
 }
 
 export interface ExportFile {

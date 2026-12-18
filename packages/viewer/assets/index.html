@@ -45,7 +45,7 @@
         </div>
         <div class="stage-caption">
           <span id="frame-readout">Frame 1 / 4</span>
-          <span>Warm paper 8× · nearest-neighbor</span>
+          <span id="zoom-caption">Warm paper 8× · nearest-neighbor</span>
         </div>
       </div>
 
@@ -66,6 +66,11 @@
     </section>
 
     <aside class="side-panel" aria-label="Character controls">
+      <div class="side-tabs" role="tablist" aria-label="Sidebar panels">
+        <button id="tab-btn-studio" class="side-tab" type="button" role="tab" data-tab="studio" aria-selected="true" aria-controls="studio-panel">Studio</button>
+        <button id="tab-btn-slots" class="side-tab" type="button" role="tab" data-tab="slots" aria-selected="false" aria-controls="slot-editor">Slot Editor</button>
+      </div>
+      <div id="studio-panel" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-studio">
       <section class="card wardrobe" aria-labelledby="wardrobe-title">
         <div class="card-head">
           <div>
@@ -112,6 +117,60 @@
         </div>
         <div class="zoom-row" id="zoom-list" role="group" aria-label="Zoom"></div>
         <p class="micro" id="rig-footnote">Rig debug: hand_R · head_top · unified outline · LUT swap</p>
+      </section>
+      </div>
+
+      <section class="card slot-editor" id="slot-editor" role="tabpanel" aria-labelledby="tab-btn-slots" hidden>
+        <div class="card-head">
+          <div>
+            <span class="eyebrow">SOCKET CALIBRATION</span>
+            <h2 id="slot-editor-title">Slot Editor</h2>
+          </div>
+          <span class="badge" id="slot-save-badge">read-only</span>
+        </div>
+
+        <div class="editor-field">
+          <span class="editor-label">Active slot</span>
+          <div class="segmented editor-seg" id="slot-selector" role="group" aria-label="Active slot">
+            <button type="button" data-slot="weapon" aria-pressed="true">Weapon · hand_R</button>
+            <button type="button" data-slot="headgear" aria-pressed="false">Headgear · head_top</button>
+            <button type="button" data-slot="hair_top" aria-pressed="false">Hair top</button>
+          </div>
+        </div>
+
+        <div class="editor-field">
+          <div class="editor-scope-head">
+            <span class="editor-label">Scope</span>
+            <span class="micro scope-note" id="scope-note">4 frames · action walk</span>
+          </div>
+          <div class="segmented editor-seg" id="scope-selector" role="group" aria-label="Override scope">
+            <button type="button" data-scope="all" aria-pressed="true">All frames</button>
+            <button type="button" data-scope="frame" aria-pressed="false">Current frame</button>
+          </div>
+        </div>
+
+        <div id="slot-controls" class="editor-controls" aria-live="polite"></div>
+
+        <div class="editor-toggles">
+          <label class="toggle inline" for="crosshair-toggle">
+            <input id="crosshair-toggle" type="checkbox">
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span class="toggle-copy"><strong>Socket crosshair</strong><small>cyan + socket (x, y) · gold + anchor pivot</small></span>
+          </label>
+          <label class="toggle inline" for="hair-top-toggle">
+            <input id="hair-top-toggle" type="checkbox" checked>
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span class="toggle-copy"><strong>Show hair_top</strong><small>Compare hair_base vs full hair; hats with hidesHairTop auto-hide</small></span>
+          </label>
+        </div>
+
+        <div class="editor-actions">
+          <button id="slot-copy" class="btn" type="button">Copy JSON</button>
+          <button id="slot-download" class="btn" type="button">Download JSON</button>
+          <button id="slot-reset" class="btn" type="button">Reset</button>
+          <button id="slot-save" class="btn accent" type="button" disabled>Save</button>
+        </div>
+        <p class="micro" id="slot-help">Arrow nudge ±1px · Shift ±5px · Save requires preview --slots-file on 127.0.0.1 loopback.</p>
       </section>
     </aside>
   </main>
