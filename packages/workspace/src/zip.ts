@@ -1,4 +1,4 @@
-import { WorkspaceError } from './transaction.ts';
+import { WorkspaceError } from './errors.ts';
 
 const MAX_ZIP_COMPRESSED = 16 * 1024 * 1024;
 const MAX_ZIP_EXPANDED = 64 * 1024 * 1024;

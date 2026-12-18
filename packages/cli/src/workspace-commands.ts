@@ -25,8 +25,6 @@ const COMMAND_FLAGS: Record<string, { values: string[]; booleans?: string[] }> =
   validate: { values: [], booleans: ['--strict'] },
   render: { values: ['--action', '--frame', '--out'] },
   build: { values: ['--out'] },
-  checkpoint: { values: ['--message'] },
-  undo: { values: [] },
 };
 
 export class CliError extends Error {
@@ -54,15 +52,12 @@ export function cliError(error: unknown): CliFailure {
     const inputErrorCodes: Record<string, true> = {
       WORKSPACE_INVALID: true,
       PNG_INVALID: true,
-      IMPORT_INPUT_INVALID: true,
       TEMPLATE_UNKNOWN: true,
       EXTENSION_INVALID: true,
       ACTION_UNKNOWN: true,
       EXPORT_OUT_NOT_EMPTY: true,
       GIF_PALETTE_EXCEEDED: true,
       ZIP_TOO_LARGE: true,
-      OUTPUT_PATH_REFUSED: true,
-      SHEET_INVALID: true,
     };
     return {
       code: error.code,
@@ -164,10 +159,6 @@ export async function runWorkspaceCommand(command: string, args: readonly string
     }
     case 'build':
       return { result: await writeBuild(workspace, required(values, '--out')), exitCode: 0 };
-    case 'checkpoint':
-      return { result: await workspace.checkpoint(required(values, '--message')), exitCode: 0 };
-    case 'undo':
-      return { result: await workspace.undo(), exitCode: 0 };
     default:
       throw new CliError('USAGE', `unknown command "${command}"`, null, 1);
   }

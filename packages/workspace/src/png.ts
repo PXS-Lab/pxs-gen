@@ -1,7 +1,7 @@
 import { deflateSync, inflateSync } from 'node:zlib';
 
 import type { RGBA } from '@pxs-gen/protocol';
-import { WorkspaceError } from './transaction.ts';
+import { WorkspaceError } from './errors.ts';
 
 const SIGNATURE = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
 

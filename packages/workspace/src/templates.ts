@@ -3,7 +3,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { WorkspaceError } from './transaction.ts';
+import { WorkspaceError } from './errors.ts';
 
 export interface TemplateInfo {
   readonly id: string;

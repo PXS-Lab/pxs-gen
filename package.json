@@ -2,7 +2,7 @@
   "name": "pxs-gen",
   "version": "0.1.0-alpha.1",
   "type": "module",
-  "description": "Pixel-only 64x64 pxs-gen/2.0 character protocol, deterministic compiler, runtime, Canvas 2D renderer, CLI, MCP server and static Viewer",
+  "description": "Pixel-only 64x64 pxs-gen/2.0 character protocol, deterministic compiler, runtime, Canvas 2D renderer, CLI and static Viewer",
   "license": "MIT",
   "homepage": "https://github.com/PXS-Lab/pxs-gen#readme",
   "bugs": {
@@ -20,7 +20,6 @@
     "animation",
     "canvas2d",
     "64x64",
-    "mcp",
     "pxs-gen"
   ],
   "publishConfig": {
@@ -54,14 +53,8 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test \"test/**/*.test.ts\" \"packages/*/test/**/*.test.ts\" \"scripts/*.test.ts\" \"examples/characters/**/*.test.ts\"",
+    "test": "node --test \"packages/protocol/test/*.test.ts\" \"packages/pixel/test/*.test.ts\" \"packages/runtime/test/*.test.ts\" \"packages/render-canvas2d/test/*.test.ts\" \"packages/viewer/test/*.test.ts\" \"packages/workspace/test/*.test.ts\" \"packages/cli/test/*.test.ts\"",
     "build": "node scripts/build-package.ts",
-    "build:packages": "node scripts/build-release-packages.ts",
-    "verify:package": "node scripts/verify-external-consumer.ts",
-    "verify:release-packages": "node scripts/verify-release-packages.ts",
-    "release:publish": "node scripts/publish-release.ts",
-    "release:bootstrap": "node scripts/publish-release.ts --bootstrap",
-    "test:examples": "npm run build && npm --prefix examples/react test && npm --prefix examples/vue test && npm --prefix examples/react run typecheck && npm --prefix examples/vue run typecheck",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json"
   },
   "devDependencies": {
