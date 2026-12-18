@@ -179,7 +179,7 @@ test('sliceActionSheet reports SLICE_EMPTY for an all-background sheet', () => {
   );
 });
 
-test('sliceActionSheet reports POSE_OUTSIDE_CLOSED_SET for open arms with no extension', () => {
+test('sliceActionSheet reports POSE_OUTSIDE_CLOSED_SET with a closed-pose PR proposal', () => {
   const sheet = sheetFromFrames([openArmsFrame()], 1, 2);
   const result = sliceActionSheet(STARTER, sheet, {
     id: 'open_arms',
@@ -188,10 +188,79 @@ test('sliceActionSheet reports POSE_OUTSIDE_CLOSED_SET for open arms with no ext
   });
   assert.equal(result.ok, false);
   assert.equal(result.extension, null);
-  assert.equal(result.proposal, null);
   const open = result.diagnostics.filter((entry) => entry.code === 'POSE_OUTSIDE_CLOSED_SET');
   assert.ok(open.length > 0, JSON.stringify(result.diagnostics));
   assert.equal(open[0]!.layer, 'arms');
+  const proposal = result.proposal;
+  assert.ok(proposal, 'proposal is emitted');
+  assert.equal(proposal.schema, 'pxs-action-ext-proposal/1');
+  assert.equal(proposal.actionId, 'open_arms');
+  assert.equal(proposal.name, 'Open arms');
+  assert.equal(proposal.frameCount, 1);
+  assert.equal(proposal.loop, true);
+  assert.equal(proposal.durationMs, 140);
+  assert.equal(proposal.basedOnBundle, 'starter-humanoid');
+  assert.deepEqual(proposal.openPoses, [{ layer: 'arms', frames: [0], samplePrefix: 'open-poses/arms' }]);
+  assert.equal(proposal.frames.length, 1);
+  const arms = proposal.frames[0]!.layers.arms;
+  assert.ok(arms && typeof arms.variant === 'string');
+  assert.equal(arms.variant, 'arms_open_1');
+  assert.equal(typeof arms.dx, 'number');
+  assert.equal(typeof arms.dy, 'number');
+  assert.deepEqual(proposal.requiredChanges, [
+    'packages/protocol/src/v2/constants.ts POSE_VARIANTS',
+    'packages/protocol/src/v2/poses.ts REQUIRED_LAYER_POSES',
+    'packages/protocol/src/v2/validate.ts LAYER_VARIANT_WHITELIST',
+    'packages/protocol/src/v2/base.ts part poses',
+    'packages/protocol/src/v2/actions.ts',
+    'docs/protocol-v2.md',
+    'scripts/verify-v2-docs.ts POSE_VARIANTS',
+  ]);
+  assert.deepEqual(
+    proposal.samples.map((sample) => [sample.layer, sample.frame, sample.path]),
+    [['arms', 0, 'open-poses/arms-0.png']],
+  );
+  const sample = decodePng(proposal.samples[0]!.png, { maxDimension: 64 });
+  assert.equal(sample.width, 64);
+  assert.equal(sample.height, 64);
+  assert.equal(sample.rgba.length, 64 * 64 * 4);
+
+  // Attaching the proposal frames as an extension fails only on placeholder variant ids.
+  const extensionShaped = {
+    schemaVersion: 'pxs-action-ext/2.0',
+    id: proposal.actionId,
+    name: proposal.name,
+    loop: proposal.loop,
+    frames: proposal.frames,
+    layers: LAYER_GROUPS.filter((layer) => proposal.frames.some((frame) => layer in frame.layers)),
+  };
+  const validation = validateActionExtension(extensionShaped, { presetIds: PRESET_ACTION_IDS });
+  assert.equal(validation.ok, false);
+  const errors = validation.issues.filter((issue) => issue.severity === 'error');
+  assert.ok(errors.length > 0);
+  for (const issue of errors) {
+    assert.equal(issue.code, 'V2_POSE_UNKNOWN', JSON.stringify(issue));
+    assert.match(issue.message, /variant must be one of the 14 closed PoseVariant values/);
+  }
+});
+
+test('sliceActionSheet numbers open-pose placeholders in occurrence order across frames', () => {
+  const sheet = sheetFromFrames([openArmsFrame(), openArmsFrame()], 2, 2);
+  const result = sliceActionSheet(STARTER, sheet, {
+    id: 'open_arms_twice',
+    name: 'Open arms twice',
+    frames: 2,
+    loop: false,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.extension, null);
+  const proposal = result.proposal;
+  assert.ok(proposal, 'proposal is emitted');
+  assert.equal(proposal.loop, false);
+  assert.deepEqual(proposal.openPoses, [{ layer: 'arms', frames: [0, 1], samplePrefix: 'open-poses/arms' }]);
+  assert.equal(proposal.frames[0]!.layers.arms?.variant, 'arms_open_1');
+  assert.equal(proposal.frames[1]!.layers.arms?.variant, 'arms_open_2');
+  assert.deepEqual(proposal.samples.map((sample) => sample.path), ['open-poses/arms-0.png', 'open-poses/arms-1.png']);
 });
 
 test('sliceActionSheet pass 3 reports a share no greater than pass 1', () => {

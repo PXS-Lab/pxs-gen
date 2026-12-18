@@ -16,7 +16,7 @@ import { renderWorkspacePreview } from '../packages/workspace/src/preview.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CHARACTERS = ['starter-humanoid', 'knight', 'mage', 'rogue', 'engineer', 'archer'] as const;
-const CLI_COMMANDS = ['init', 'validate', 'render', 'build', 'checkpoint', 'undo', 'simulate', 'preview', 'export', 'guide', 'import'] as const;
+const CLI_COMMANDS = ['init', 'validate', 'render', 'build', 'checkpoint', 'undo', 'simulate', 'preview', 'export', 'guide', 'import', 'slice'] as const;
 const MCP_TOOLS = ['pxs_init', 'pxs_validate', 'pxs_render', 'pxs_build', 'pxs_checkpoint', 'pxs_undo', 'pxs_preview', 'pxs_export'] as const;
 const BODY_SLOTS = ['head', 'torso', 'bust', 'arms', 'legs'] as const;
 const EQUIPMENT_SLOTS = ['hair', 'helmet', 'chest', 'arms_gear', 'legs_gear', 'cape', 'weapon', 'offhand'] as const;
@@ -41,6 +41,7 @@ const DOC_FILES = [
   'docs/releasing.md',
   'skills/pxs-character-gen/SKILL.md',
   'skills/pxs-character-export/SKILL.md',
+  'skills/pxs-action-create/SKILL.md',
 ] as const;
 const ASSET_FILES = [
   'pxs-gen-hero.png',
@@ -60,6 +61,7 @@ export const CANONICAL_CLI_EXAMPLES: readonly string[] = [
   'pxs-gen export ./my-hero --out ./dist/my-hero-export',
   'pxs-gen guide --out ./guides',
   'pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json',
+  'pxs-gen slice ./my-hero --sheet ./wave.png --id wave --name Wave --frames 4 --out ./wave.json',
 ];
 const CLI_EXAMPLE_SURFACES = [
   'README.md',
@@ -531,7 +533,7 @@ export function verifyDocs(root: string = REPO_ROOT): VerificationResult {
     issues.push(...verifyGeneratedCliReadme(root));
   }
 
-  for (const rel of ['README.md', 'README.zh-CN.md', 'skills/pxs-character-gen/SKILL.md', 'skills/pxs-character-export/SKILL.md']) {
+  for (const rel of ['README.md', 'README.zh-CN.md', 'skills/pxs-character-gen/SKILL.md', 'skills/pxs-character-export/SKILL.md', 'skills/pxs-action-create/SKILL.md']) {
     const text = texts.get(rel) ?? '';
     checks.count += 1;
     if (!text.includes('starter-humanoid')) issues.push(`${rel} must document the starter-humanoid starter bundle`);
@@ -547,6 +549,9 @@ export function verifyDocs(root: string = REPO_ROOT): VerificationResult {
   ]);
   requireTokens(issues, checks, 'skills/pxs-character-export/SKILL.md', texts.get('skills/pxs-character-export/SKILL.md') ?? '', [
     'export', 'pxs_export', 'pxs-gen/export-manifest/1', 'Aseprite', 'TexturePacker', 'Godot', 'ZIP', 'byte-identical',
+  ]);
+  requireTokens(issues, checks, 'skills/pxs-action-create/SKILL.md', texts.get('skills/pxs-action-create/SKILL.md') ?? '', [
+    'guide', 'slice', 'pxs-action-ext/2.0', 'pxs-action-ext-proposal/1', 'SLOT_ANCHORS',
   ]);
   for (const rel of ['README.md', 'README.zh-CN.md']) {
     const text = texts.get(rel) ?? '';
@@ -581,7 +586,8 @@ export function verifyDocs(root: string = REPO_ROOT): VerificationResult {
     'pxs-gen/2.0', 'pxs-action-ext/2.0', 'humanoid-64', '2.0.0', '64×64', '28', 'delta',
     ...BODY_SLOTS, ...EQUIPMENT_SLOTS, ...LAYER_GROUPS, ...POSE_VARIANTS, ...PRESET_ACTIONS,
     ...DIAGNOSTIC_CODES, ...MCP_TOOLS, ...CLI_COMMANDS,
-    'pxs-gen/spatial-manifest/2.0', 'pxs-gen/build/2.0', 'pxs-gen/export-manifest/1', 'pxs_export', 'guide', 'import',
+    'pxs-gen/spatial-manifest/2.0', 'pxs-gen/build/2.0', 'pxs-gen/export-manifest/1', 'pxs_export', 'guide', 'import', 'slice',
+    'pxs-action-ext-proposal/1',
     'createV2Playback', 'compileV2Character',
     'drawFrame', 'definePxsCharacter', 'onion-skin', 'side-by-side', 'ZIP',
     'layers', 'materials', 'part.symbols', 'REQUIRED_LAYER_POSES', '10-pass',

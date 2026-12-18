@@ -8,7 +8,7 @@ export { sliceActionSheet } from './slice.ts';
 export { convertPngToParts } from './png-import.ts';
 export type { ImportDiagnostic, ImportOptions, ImportResult } from './png-import.ts';
 export type { ActionGuide, CharacterGuide, GuideBackground, GuideImage, PromptTemplate } from './guides.ts';
-export type { SliceDiagnostic, SliceFrameResult, SliceLayerReport, SliceOptions, SliceResult } from './slice.ts';
+export type { ActionProposal, SliceDiagnostic, SliceFrameResult, SliceLayerReport, SliceOptions, SliceResult } from './slice.ts';
 export type { GifFrame, GifOptions } from './gif.ts';
 export { readBuild, writeBuild } from './build.ts';
 export type { BuildAction, BuildArtifact, BuildFrame, BuildOutputs } from './build.ts';

@@ -24,12 +24,22 @@ import {
 } from '@pxs-gen/protocol';
 
 import type { GuideBackground } from './guides.ts';
-import { decodePng } from './png.ts';
+import { decodePng, encodePng } from './png.ts';
 import { WorkspaceError } from './transaction.ts';
 
 const CANVAS = 64;
 const PIXELS = CANVAS * CANVAS;
 const KEY_DISTANCE_SQ = 48 * 48;
+// Protocol files a reviewed PR must touch to admit new closed poses (spec §4.5).
+const REQUIRED_PROPOSAL_CHANGES: readonly string[] = [
+  'packages/protocol/src/v2/constants.ts POSE_VARIANTS',
+  'packages/protocol/src/v2/poses.ts REQUIRED_LAYER_POSES',
+  'packages/protocol/src/v2/validate.ts LAYER_VARIANT_WHITELIST',
+  'packages/protocol/src/v2/base.ts part poses',
+  'packages/protocol/src/v2/actions.ts',
+  'docs/protocol-v2.md',
+  'scripts/verify-v2-docs.ts POSE_VARIANTS',
+];
 // Fixed layer color key from spec §4.2.
 const MASK_KEY_RGB: Readonly<Record<LayerGroup, readonly [number, number, number]>> = {
   cape: [0xaa, 0x00, 0xff],
@@ -89,6 +99,25 @@ export interface SliceFrameResult {
   layers: readonly SliceLayerReport[];
 }
 
+export interface ActionProposalLayer {
+  variant?: string;
+  dx?: number;
+  dy?: number;
+  hidden?: true;
+}
+
+export interface ActionProposalFrame {
+  durationMs: number;
+  layers: Record<string, ActionProposalLayer>;
+}
+
+export interface ActionProposalSample {
+  layer: LayerGroup;
+  frame: number;
+  path: string;
+  png: Uint8Array;
+}
+
 export interface ActionProposal {
   schema: 'pxs-action-ext-proposal/1';
   actionId: string;
@@ -98,8 +127,9 @@ export interface ActionProposal {
   durationMs: number;
   basedOnBundle: string;
   openPoses: readonly { layer: LayerGroup; frames: readonly number[]; samplePrefix: string }[];
-  frames: readonly ActionFrame[];
+  frames: readonly ActionProposalFrame[];
   requiredChanges: readonly string[];
+  samples: readonly ActionProposalSample[];
 }
 
 export interface SliceOptions {
@@ -614,6 +644,24 @@ function emptyFrameLayers(): SliceLayerReport[] {
   return LAYER_GROUPS.map((layer) => ({ layer, variant: null, dx: 0, dy: 0, f1: 0 }));
 }
 
+function encodeOpenPoseSample(
+  layer: LayerGroup,
+  frame: number,
+  mask: Uint8Array,
+  rgb: Uint8Array,
+): ActionProposalSample {
+  const rgba = new Uint8Array(PIXELS * 4);
+  for (let index = 0; index < PIXELS; index += 1) {
+    if (mask[index] !== 1) continue;
+    const at = index * 4;
+    rgba[at] = rgb[index * 3]!;
+    rgba[at + 1] = rgb[index * 3 + 1]!;
+    rgba[at + 2] = rgb[index * 3 + 2]!;
+    rgba[at + 3] = 255;
+  }
+  return { layer, frame, path: `open-poses/${layer}-${frame}.png`, png: encodePng(CANVAS, CANVAS, rgba) };
+}
+
 export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: SliceOptions): SliceResult {
   const { id, name } = options;
   if (!/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(id) || (PRESET_ACTION_IDS as readonly string[]).includes(id)) {
@@ -736,6 +784,8 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
   const perFrame: SliceFrameResult[] = [];
   const frameMatches: (Record<string, SliceLayerReport> | null)[] = [];
   const frameEmpty: boolean[] = [];
+  const frameOpen: (Map<LayerGroup, { dx: number; dy: number }> | null)[] = [];
+  const samples: ActionProposalSample[] = [];
   let totalTarget = 0;
   let totalUnexplained = 0;
   let totalMissing = 0;
@@ -763,6 +813,7 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
       emptyFrames += 1;
       frameEmpty.push(true);
       frameMatches.push(null);
+      frameOpen.push(null);
       diagnostics.push({
         code: 'SLICE_EMPTY',
         frame: frameIndex,
@@ -819,6 +870,7 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
     }
     const unionMask = new Uint8Array(PIXELS);
     const matches = new Map<LayerGroup, SliceLayerReport>();
+    const openMap = new Map<LayerGroup, { dx: number; dy: number }>();
     const minDx = -Math.min(align, 20);
     const maxDx = Math.min(align, 9);
     const minDy = -Math.min(align, 6);
@@ -859,6 +911,8 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
       directMissing += best.outT;
       if (targetCountLayer >= 16 && best.f1 < 0.5) {
         openPose = true;
+        openMap.set(layer, { dx: best.dx, dy: best.dy });
+        samples.push(encodeOpenPoseSample(layer, frameIndex, target, aligned.rgb));
         diagnostics.push({
           code: 'POSE_OUTSIDE_CLOSED_SET',
           frame: frameIndex,
@@ -923,6 +977,16 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
       }
       if (best.claimed >= 16 && best.f1 < 0.5) {
         openPose = true;
+        const sampleMask = new Uint8Array(PIXELS);
+        for (const pixel of candidates[bestVariantIndex]!.pixels) {
+          const nx = pixel.x + best.dx;
+          const ny = pixel.y + best.dy;
+          if (nx < 0 || nx >= CANVAS || ny < 0 || ny >= CANVAS) continue;
+          const index = ny * CANVAS + nx;
+          if (remaining[index] === 1) sampleMask[index] = 1;
+        }
+        openMap.set(layer, { dx: best.dx, dy: best.dy });
+        samples.push(encodeOpenPoseSample(layer, frameIndex, sampleMask, aligned.rgb));
         diagnostics.push({
           code: 'POSE_OUTSIDE_CLOSED_SET',
           frame: frameIndex,
@@ -985,6 +1049,7 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
     totalUnexplained += unexplained;
     totalMissing += missing;
     frameEmpty.push(false);
+    frameOpen.push(openMap.size === 0 ? null : openMap);
     const orderedMatches: Record<string, SliceLayerReport> = {};
     for (const layer of LAYER_GROUPS) {
       orderedMatches[layer] = matches.get(layer) ?? { layer, variant: null, dx: 0, dy: 0, f1: 0 };
@@ -1044,12 +1109,80 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
     extension = candidateExtension;
   }
 
+  let proposal: ActionProposal | null = null;
+  if (openPose) {
+    const openFramesByLayer = new Map<LayerGroup, number[]>();
+    const placeholderByKey = new Map<string, string>();
+    for (let frameIndex = 0; frameIndex < frames; frameIndex += 1) {
+      const openMap = frameOpen[frameIndex];
+      if (!openMap) continue;
+      for (const layer of LAYER_GROUPS) {
+        if (!openMap.has(layer)) continue;
+        const openFrames = openFramesByLayer.get(layer) ?? [];
+        openFrames.push(frameIndex);
+        openFramesByLayer.set(layer, openFrames);
+        placeholderByKey.set(`${frameIndex}:${layer}`, `${layer}_open_${openFrames.length}`);
+      }
+    }
+    const openPoses = LAYER_GROUPS
+      .filter((layer) => openFramesByLayer.has(layer))
+      .map((layer) => ({
+        layer,
+        frames: openFramesByLayer.get(layer)!,
+        samplePrefix: `open-poses/${layer}`,
+      }));
+    const proposalFrames: ActionProposalFrame[] = [];
+    for (let frameIndex = 0; frameIndex < frames; frameIndex += 1) {
+      const layers: Record<string, ActionProposalLayer> = {};
+      const openMap = frameOpen[frameIndex];
+      if (frameEmpty[frameIndex]) {
+        for (const layer of extensionGroups) layers[layer] = { hidden: true };
+      } else {
+        const frameMatch = frameMatches[frameIndex]!;
+        for (const layer of extensionGroups) {
+          const report = frameMatch[layer];
+          const placeholder = placeholderByKey.get(`${frameIndex}:${layer}`);
+          if (!report || report.variant === null) {
+            layers[layer] = { hidden: true };
+          } else if (placeholder !== undefined) {
+            const open = openMap?.get(layer);
+            layers[layer] = {
+              variant: placeholder,
+              dx: open?.dx ?? report.dx,
+              dy: open?.dy ?? report.dy,
+            };
+          } else {
+            const transform: ActionProposalLayer = {};
+            if (report.variant !== 'default') transform.variant = report.variant;
+            if (report.dx !== 0) transform.dx = report.dx;
+            if (report.dy !== 0) transform.dy = report.dy;
+            layers[layer] = transform;
+          }
+        }
+      }
+      proposalFrames.push({ durationMs, layers });
+    }
+    proposal = {
+      schema: 'pxs-action-ext-proposal/1',
+      actionId: id,
+      name,
+      frameCount: frames,
+      loop,
+      durationMs,
+      basedOnBundle: bundle.id,
+      openPoses,
+      frames: proposalFrames,
+      requiredChanges: REQUIRED_PROPOSAL_CHANGES,
+      samples,
+    };
+  }
+
   return {
     ok,
     manualRedrawShare,
     diagnostics,
     extension,
-    proposal: null,
+    proposal,
     perFrame,
   };
 }

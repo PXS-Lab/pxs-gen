@@ -10,6 +10,7 @@ import {
 } from '@pxs-gen/protocol';
 import {
   sliceActionSheet,
+  type ActionProposal,
   type GuideBackground,
   type SliceOptions,
 } from '@pxs-gen/workspace';
@@ -187,6 +188,61 @@ function assertSafeOutput(path: string, flag: string): string {
   return absolute;
 }
 
+function proposalDocument(proposal: ActionProposal): Record<string, unknown> {
+  return {
+    schema: proposal.schema,
+    actionId: proposal.actionId,
+    name: proposal.name,
+    frameCount: proposal.frameCount,
+    loop: proposal.loop,
+    durationMs: proposal.durationMs,
+    basedOnBundle: proposal.basedOnBundle,
+    openPoses: proposal.openPoses,
+    frames: proposal.frames,
+    requiredChanges: proposal.requiredChanges,
+  };
+}
+
+function proposalReadme(proposal: ActionProposal): string {
+  const rows: string[] = [];
+  for (const open of proposal.openPoses) {
+    for (const frame of open.frames) {
+      const variant = proposal.frames[frame]?.layers[open.layer]?.variant ?? '';
+      const sample = `${open.samplePrefix}-${frame}.png`;
+      rows.push(`| \`${open.layer}\` | ${frame} | \`${variant}\` | [${sample}](./${sample}) |`);
+    }
+  }
+  return [
+    `# PR: contribute action \`${proposal.actionId}\` (${proposal.name}) to actionLib: "2.0.0"`,
+    '',
+    '## Motion brief',
+    '',
+    `- Action id: \`${proposal.actionId}\``,
+    `- Name: ${proposal.name}`,
+    `- Frames: ${proposal.frameCount}`,
+    `- Loop: ${proposal.loop}`,
+    `- Duration per frame: ${proposal.durationMs} ms`,
+    `- Based on bundle: \`${proposal.basedOnBundle}\``,
+    '',
+    '## Open poses',
+    '',
+    '| Layer | Frame | Placeholder variant | Sample |',
+    '| :--- | :--- | :--- | :--- |',
+    ...rows,
+    '',
+    `Proposal document: [\`${proposal.actionId}.proposal.json\`](./${proposal.actionId}.proposal.json)`,
+    '',
+    '## Required changes',
+    '',
+    ...proposal.requiredChanges.map((path) => `- \`${path}\``),
+    '',
+    '## Non-mutation rule',
+    '',
+    '`actionLib: "2.0.0"` changes only through this reviewed PR. Slicing and decomposition never write protocol, package or fixture files; this proposal is a draft outside the shipped protocol.',
+    '',
+  ].join('\n');
+}
+
 async function loadBundle(target: string): Promise<V2Bundle> {
   const bundlePath = target.endsWith('.json') ? target : join(target, 'character.json');
   let raw: string;
@@ -266,6 +322,22 @@ export async function runSlice(request: SliceRequest): Promise<WorkspaceCommandR
   if (output && request.out !== undefined) {
     await mkdir(dirname(request.out), { recursive: true });
     await writeFile(request.out, canonicalStringify(output), 'utf8');
+  }
+  if (result.proposal !== null) {
+    const proposal = result.proposal;
+    const outDir = request.outDir === undefined
+      ? assertSafeOutput(join('pxs-action-proposals', request.options.id), '--out-dir')
+      : resolve(request.outDir);
+    await mkdir(join(outDir, 'open-poses'), { recursive: true });
+    await writeFile(
+      join(outDir, `${request.options.id}.proposal.json`),
+      canonicalStringify(proposalDocument(proposal)),
+      'utf8',
+    );
+    for (const sample of proposal.samples) {
+      await writeFile(join(outDir, sample.path), sample.png);
+    }
+    await writeFile(join(outDir, 'README.md'), proposalReadme(proposal), 'utf8');
   }
   const payload = {
     ok: result.ok,

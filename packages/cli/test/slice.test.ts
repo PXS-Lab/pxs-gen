@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
@@ -27,7 +37,7 @@ import {
   type V2Bundle,
   type V2Part,
 } from '@pxs-gen/protocol';
-import { encodePng } from '@pxs-gen/workspace';
+import { decodePng, encodePng } from '@pxs-gen/workspace';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
@@ -36,8 +46,24 @@ const STARTER = JSON.parse(
   readFileSync(join(STARTER_DIR, 'character.json'), 'utf8'),
 ) as V2Bundle;
 
-function runCli(args: string[]): SpawnSyncReturns<string> {
-  return spawnSync(process.execPath, [CLI_BIN, ...args], { cwd: REPO_ROOT, encoding: 'utf8' });
+function runCli(args: string[], cwd: string = REPO_ROOT): SpawnSyncReturns<string> {
+  return spawnSync(process.execPath, [CLI_BIN, ...args], { cwd, encoding: 'utf8' });
+}
+
+function hashTree(root: string): string {
+  const hash = createHash('sha256');
+  const visit = (path: string): void => {
+    if (statSync(path).isFile()) {
+      hash.update(relative(REPO_ROOT, path));
+      hash.update(readFileSync(path));
+      return;
+    }
+    for (const entry of readdirSync(path, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      visit(join(path, entry.name));
+    }
+  };
+  visit(root);
+  return hash.digest('hex');
 }
 
 function tempDir(t: TestContext): string {
@@ -388,16 +414,18 @@ test('slice exits 2 for a wrong-size sheet', (t: TestContext) => {
   assert.equal(error.code, 'SHEET_INVALID');
 });
 
-test('slice exits 3 and omits output for the open-arms sheet', (t: TestContext) => {
+test('slice exits 3 and writes the proposal bundle for the open-arms sheet', (t: TestContext) => {
   const root = tempDir(t);
   const sheet = join(root, 'open-arms.png');
   writeFileSync(sheet, openArmsSheet());
+  const outDir = join(root, 'proposal');
   const child = runCli([
     'slice', STARTER_DIR,
     '--sheet', sheet,
     '--id', 'open_arms_cli',
     '--name', 'Open arms',
     '--frames', '1',
+    '--out-dir', outDir,
   ]);
   assert.equal(child.status, 3, child.stderr || child.stdout);
   assert.equal(child.stderr, '');
@@ -406,6 +434,114 @@ test('slice exits 3 and omits output for the open-arms sheet', (t: TestContext) 
   assert.equal('output' in payload, false);
   const diagnostics = payload.diagnostics as Array<{ code: string; layer?: string }>;
   assert.ok(diagnostics.some((entry) => entry.code === 'POSE_OUTSIDE_CLOSED_SET' && entry.layer === 'arms'));
+
+  const proposalPath = join(outDir, 'open_arms_cli.proposal.json');
+  assert.equal(existsSync(proposalPath), true);
+  const proposalText = readFileSync(proposalPath, 'utf8');
+  const proposal = JSON.parse(proposalText) as {
+    schema: string;
+    actionId: string;
+    name: string;
+    frameCount: number;
+    loop: boolean;
+    durationMs: number;
+    basedOnBundle: string;
+    openPoses: Array<{ layer: string; frames: number[]; samplePrefix: string }>;
+    frames: Array<{ durationMs: number; layers: Record<string, { variant?: string; dx?: number; dy?: number }> }>;
+    requiredChanges: string[];
+  };
+  assert.equal(proposalText, canonicalStringify(proposal));
+  assert.deepEqual(Object.keys(proposal).sort(), [
+    'actionId', 'basedOnBundle', 'durationMs', 'frameCount', 'frames', 'loop', 'name',
+    'openPoses', 'requiredChanges', 'schema',
+  ]);
+  assert.equal(proposal.schema, 'pxs-action-ext-proposal/1');
+  assert.equal(proposal.actionId, 'open_arms_cli');
+  assert.equal(proposal.name, 'Open arms');
+  assert.equal(proposal.frameCount, 1);
+  assert.equal(proposal.loop, true);
+  assert.equal(proposal.durationMs, 140);
+  assert.equal(proposal.basedOnBundle, 'starter-humanoid');
+  const armsOpen = proposal.openPoses.find((entry) => entry.layer === 'arms');
+  assert.ok(armsOpen, JSON.stringify(proposal.openPoses));
+  assert.equal(armsOpen.samplePrefix, 'open-poses/arms');
+  assert.equal(proposal.frames[0]!.layers.arms?.variant, 'arms_open_1');
+
+  for (const open of proposal.openPoses) {
+    for (const frame of open.frames) {
+      const samplePath = join(outDir, `${open.samplePrefix}-${frame}.png`);
+      assert.equal(existsSync(samplePath), true, samplePath);
+      const decoded = decodePng(readFileSync(samplePath), { maxDimension: 64 });
+      assert.equal(decoded.width, 64);
+      assert.equal(decoded.height, 64);
+    }
+  }
+  const readme = readFileSync(join(outDir, 'README.md'), 'utf8');
+  assert.match(readme, /Motion brief/);
+  assert.match(readme, /actionLib: "2\.0\.0"/);
+  assert.match(readme, /reviewed PR/);
+  for (const path of proposal.requiredChanges) {
+    assert.ok(readme.includes(path), `README lists required change ${path}`);
+  }
+  for (const open of proposal.openPoses) {
+    for (const frame of open.frames) {
+      assert.ok(readme.includes(`./${open.samplePrefix}-${frame}.png`), `README links ${open.samplePrefix}-${frame}.png`);
+    }
+  }
+});
+
+test('slice proposal defaults --out-dir to ./pxs-action-proposals/<id>/ under the cwd', (t: TestContext) => {
+  const root = tempDir(t);
+  const sheet = join(root, 'open-arms.png');
+  writeFileSync(sheet, openArmsSheet());
+  const child = runCli([
+    'slice', join(STARTER_DIR, 'character.json'),
+    '--sheet', sheet,
+    '--id', 'open_arms_default',
+    '--name', 'Open arms',
+    '--frames', '1',
+  ], root);
+  assert.equal(child.status, 3, child.stderr || child.stdout);
+  const outDir = join(root, 'pxs-action-proposals', 'open_arms_default');
+  assert.equal(existsSync(join(outDir, 'open_arms_default.proposal.json')), true);
+  assert.equal(existsSync(join(outDir, 'README.md')), true);
+  assert.equal(existsSync(join(outDir, 'open-poses', 'arms-0.png')), true);
+});
+
+test('open-pose slice run never mutates packages, fixtures or the input workspace', (t: TestContext) => {
+  const root = tempDir(t);
+  const sheet = join(root, 'open-arms.png');
+  writeFileSync(sheet, openArmsSheet());
+  const inputWorkspace = join(root, 'workspace');
+  mkdirSync(inputWorkspace, { recursive: true });
+  writeFileSync(join(inputWorkspace, 'character.json'), readFileSync(join(STARTER_DIR, 'character.json')));
+  const packagesDir = resolve(REPO_ROOT, 'packages');
+  const fixturesDir = resolve(REPO_ROOT, 'fixtures');
+  const before = [hashTree(packagesDir), hashTree(fixturesDir), hashTree(inputWorkspace)];
+
+  const bundleChild = runCli([
+    'slice', join(STARTER_DIR, 'character.json'),
+    '--sheet', sheet,
+    '--id', 'open_arms_bundle',
+    '--name', 'Open arms',
+    '--frames', '1',
+    '--out-dir', join(root, 'out-bundle'),
+  ]);
+  assert.equal(bundleChild.status, 3, bundleChild.stderr || bundleChild.stdout);
+  const workspaceChild = runCli([
+    'slice', inputWorkspace,
+    '--sheet', sheet,
+    '--id', 'open_arms_workspace',
+    '--name', 'Open arms',
+    '--frames', '1',
+    '--out-dir', join(root, 'out-workspace'),
+  ], root);
+  assert.equal(workspaceChild.status, 3, workspaceChild.stderr || workspaceChild.stdout);
+
+  assert.deepEqual([hashTree(packagesDir), hashTree(fixturesDir), hashTree(inputWorkspace)], before);
+  assert.equal(existsSync(join(STARTER_DIR, '.pxs-gen')), false);
+  assert.equal(existsSync(join(inputWorkspace, '.pxs-gen')), false);
+  assert.equal(existsSync(join(root, '.pxs-gen')), false);
 });
 
 test('slice --mask and --layer produce validated extensions from explicit layer inputs', (t: TestContext) => {
@@ -473,20 +609,22 @@ test('slice exits 2 for unreadable --mask and --layer files', (t: TestContext) =
   }
 });
 
-test('slice refuses an --out-dir under packages/ with OUTPUT_PATH_REFUSED', (t: TestContext) => {
+test('slice refuses an --out-dir under packages/ or fixtures/ with OUTPUT_PATH_REFUSED', (t: TestContext) => {
   const root = tempDir(t);
   const sheet = join(root, 'walk-sheet.png');
   writeFileSync(sheet, walkSheet());
-  const child = runCli([
-    'slice', STARTER_DIR,
-    '--sheet', sheet,
-    '--id', 'wave_outdir',
-    '--name', 'Wave',
-    '--frames', '4',
-    '--out-dir', 'packages/slice-out',
-  ]);
-  assert.equal(child.status, 2, child.stderr || child.stdout);
-  assert.equal(child.stdout, '');
-  const error = parseCliError(child.stderr);
-  assert.equal(error.code, 'OUTPUT_PATH_REFUSED');
+  for (const outDir of ['packages/slice-out', 'fixtures/slice-out']) {
+    const child = runCli([
+      'slice', STARTER_DIR,
+      '--sheet', sheet,
+      '--id', 'wave_outdir',
+      '--name', 'Wave',
+      '--frames', '4',
+      '--out-dir', outDir,
+    ]);
+    assert.equal(child.status, 2, child.stderr || child.stdout);
+    assert.equal(child.stdout, '');
+    const error = parseCliError(child.stderr);
+    assert.equal(error.code, 'OUTPUT_PATH_REFUSED');
+  }
 });

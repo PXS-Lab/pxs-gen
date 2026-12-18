@@ -11,7 +11,7 @@
 | Package | Audience | Purpose | Install / Invocation |
 | :--- | :--- | :--- | :--- |
 | `pxs-gen` | App & game developers | Zero-dependency ESM + `.d.ts` core (`./protocol`, `./pixel`, `./runtime`, `./render-canvas2d`) with `dist/protocol/src/v2-assets/**` provenance | `npm install pxs-gen` |
-| `@pxs-gen/cli` | Creators, agents, CI | CLI workspace commands (`init`, `validate`, `render`, `build`, `checkpoint`, `undo`, `simulate`, `preview`, `export`, `guide`, `import`), built-in `humanoid-64` template (staging the `starter-humanoid` bundle), and the static loopback browser Viewer server + assets (`preview`) | `npx -y @pxs-gen/cli` / `npm install -g @pxs-gen/cli` |
+| `@pxs-gen/cli` | Creators, agents, CI | CLI workspace commands (`init`, `validate`, `render`, `build`, `checkpoint`, `undo`, `simulate`, `preview`, `export`, `guide`, `import`, `slice`), built-in `humanoid-64` template (staging the `starter-humanoid` bundle), and the static loopback browser Viewer server + assets (`preview`) | `npx -y @pxs-gen/cli` / `npm install -g @pxs-gen/cli` |
 | `@pxs-gen/mcp` | AI coding agents | Lightweight `stdio` MCP server (`pxs-gen-mcp` binary) exposing eight character tools (`pxs_init`, `pxs_validate`, `pxs_render`, `pxs_build`, `pxs_checkpoint`, `pxs_undo`, `pxs_preview`, `pxs_export`) | `npx -y @pxs-gen/mcp` |
 
 ### Internal Workspace Modules (6, Private)

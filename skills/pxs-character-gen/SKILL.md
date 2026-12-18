@@ -197,7 +197,11 @@ MCP exposes exactly eight tools: `pxs_init`, `pxs_validate`, `pxs_render`, `pxs_
 
 ## CLI Surface
 
-The CLI exposes exactly eleven commands: `init`, `validate`, `render`, `build`, `checkpoint`, `undo`, `simulate`, `preview`, `export`, `guide`, `import`. Removed commands and flags return usage errors; never present them as available.
+The CLI exposes exactly twelve commands: `init`, `validate`, `render`, `build`, `checkpoint`, `undo`, `simulate`, `preview`, `export`, `guide`, `import`, `slice`. Removed commands and flags return usage errors; never present them as available.
+
+## Create an action
+
+Create custom `pxs-action-ext/2.0` action extensions or open-pose PR proposals with `pxs-gen guide --subject action` / `pxs-gen guide --subject action --id <action-id> --name <text> --frames <n> --out <dir>` and `pxs-gen slice <dir|bundle.json> --sheet <png> --id <action-id> --name <text> --frames <n> --out <file>`; see [pxs-action-create](../pxs-action-create/SKILL.md).
 
 ## Export
 

@@ -202,6 +202,7 @@ pxs-gen preview --port 4173
 pxs-gen export ./my-hero --out ./dist/my-hero-export
 pxs-gen guide --out ./guides
 pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json
+pxs-gen slice ./my-hero --sheet ./wave.png --id wave --name Wave --frames 4 --out ./wave.json
 \`\`\`
 
 See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for full command reference and workflows.
