@@ -88,11 +88,6 @@ function walkFrames(): Uint8Array[] {
   return character.frames.walk!.frames.map((frame) => normalize(frame.rgba));
 }
 
-function rawWalkFrames(): Uint8Array[] {
-  const character = compileV2Character(STARTER);
-  return character.frames.walk!.frames.map((frame) => Uint8Array.from(frame.rgba));
-}
-
 function shiftFrames(frames: readonly Uint8Array[], dx: number, dy: number): Uint8Array[] {
   return frames.map((frame) => {
     const out = new Uint8Array(64 * 64 * 4);
