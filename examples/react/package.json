@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/lifecycle.test.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

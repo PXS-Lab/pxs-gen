@@ -1,0 +1,155 @@
+name: Cut Release PR
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Semver bump strategy
+        required: true
+        default: auto
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+          - prerelease
+      version:
+        description: Explicit version override (e.g. 0.1.0 or 0.2.0-beta.1), optional
+        required: false
+        default: ''
+        type: string
+      preid:
+        description: Prerelease identifier when bump is prerelease
+        required: false
+        default: alpha
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  cut-release:
+    name: Prepare release PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Suggest version via git-cliff
+        id: cliff-bump
+        if: ${{ inputs.bump == 'auto' && inputs.version == '' }}
+        continue-on-error: true
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --bumped-version --unreleased
+          github_token: ${{ github.token }}
+        env:
+          OUTPUT: /tmp/cliff-bumped-version.txt
+
+      - name: Compute and apply lockstep version
+        id: ver
+        env:
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PREID: ${{ inputs.preid }}
+          CLIFF_VERSION: ${{ steps.cliff-bump.outputs.content }}
+        run: |
+          trimmed_version=$(printf '%s' "$INPUT_VERSION" | xargs)
+          trimmed_preid=$(printf '%s' "$INPUT_PREID" | xargs)
+          trimmed_cliff=$(printf '%s' "$CLIFF_VERSION" | xargs)
+          args=(scripts/release-version.ts --bump "$INPUT_BUMP" --preid "${trimmed_preid:-alpha}" --apply --json)
+          if [[ -n "$trimmed_version" ]]; then
+            args+=(--version "$trimmed_version")
+          elif [[ -n "$trimmed_cliff" ]]; then
+            args+=(--cliff-version "$trimmed_cliff")
+          fi
+          info=$(node "${args[@]}")
+          echo "$info"
+          version=$(node -e 'console.log(JSON.parse(process.argv[1]).version)' "$info")
+          tag="v$version"
+          if [[ "$version" == *-* ]]; then
+            dist_tag="next"
+          else
+            dist_tag="latest"
+          fi
+          if [[ -f CHANGELOG.md ]]; then
+            changelog_args="--tag $tag --unreleased --prepend CHANGELOG.md"
+          else
+            changelog_args="--tag $tag --unreleased --output CHANGELOG.md"
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "dist_tag=$dist_tag"
+            echo "changelog_args=$changelog_args"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Update CHANGELOG.md with git-cliff
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: ${{ steps.ver.outputs.changelog_args }}
+          github_token: ${{ github.token }}
+        env:
+          OUTPUT: CHANGELOG.md
+
+      - name: Generate single-release notes for PR body
+        id: notes
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --tag ${{ steps.ver.outputs.tag }} --unreleased --strip header
+          github_token: ${{ github.token }}
+        env:
+          OUTPUT: /tmp/release-pr-notes.md
+
+      - name: Build and verify packages
+        run: |
+          if [[ -e git-cliff ]]; then
+            echo "::error::Unexpected git-cliff/ artifact directory in workspace"
+            exit 1
+          fi
+          npm run typecheck
+          npm run build
+          npm run build:packages
+          npm test
+
+      - name: Create Release Pull Request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.RELEASE_PR_TOKEN || github.token }}
+          branch: release/${{ steps.ver.outputs.tag }}
+          base: main
+          title: 'chore(release): ${{ steps.ver.outputs.tag }}'
+          commit-message: 'chore(release): ${{ steps.ver.outputs.tag }}'
+          labels: release
+          delete-branch: true
+          body: |
+            ## Release `${{ steps.ver.outputs.tag }}`
+
+            Merging this PR into `main` will automatically trigger `.github/workflows/release-publish.yml` to publish both packages to npm via Trusted Publishing (OIDC) under the `${{ steps.ver.outputs.dist_tag }}` dist-tag and create GitHub Release `${{ steps.ver.outputs.tag }}`.
+
+            ### Packages to publish (`${{ steps.ver.outputs.version }}`)
+            - `pxs-gen`
+            - `@pxs-gen/cli`
+
+            ### Changelog Preview
+            ${{ steps.notes.outputs.content }}

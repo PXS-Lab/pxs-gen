@@ -133,6 +133,14 @@ export class CharacterWorkspace {
 }
 
 export async function previewWorkspaceReadOnly(path: string, options: PreviewOptions): Promise<PreviewResult> {
-  const workspace = await CharacterWorkspace.open(path);
-  return workspace.renderPreview(options);
+  const root = resolve(path);
+  let raw: string;
+  try {
+    raw = readFileSync(join(root, 'character.json'), 'utf8');
+  } catch (error) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `workspace "${root}" has no readable character.json`, error);
+  }
+  const bundle = parseBundle(raw);
+  const revision = existsSync(join(root, REVISION_PATH)) ? readRevisionSync(root) : 1;
+  return renderWorkspacePreview(bundle, revision, options);
 }
