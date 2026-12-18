@@ -47,8 +47,9 @@ const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as con
 // PR #56 reviewed-bot round 1 records remaining-target harmonic raw F1
 // (adds targetCount and call-site count) at 15,581 packages/*/src TS LOC,
 // superseding D37.
-// D38 records spatial prior-support raw F1 (with alignment-bounded support
-// offsets) at 15,617 packages/*/src TS LOC, superseding the PR #56 ceiling.
+// D38/D39 record spatial prior-support raw F1, full selected-silhouette coverage
+// union and restored 0.3 raw hidden threshold at 15,617 packages/*/src TS LOC,
+// superseding the PR #56 ceiling.
 const LOC_CEILING = 15_617;
 
 const DELETED_PATHS = [

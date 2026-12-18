@@ -1197,7 +1197,7 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
         matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
         continue;
       }
-      if (targetCount < 4 || best.f1 < (targetCount < 16 ? 0.25 : 0.3)) {
+      if (targetCount < 4 || best.f1 < 0.3) {
         matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: best.f1 });
         continue;
       }
@@ -1231,8 +1231,8 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
           continue;
         }
         const index = ny * CANVAS + nx;
-        if (remaining[index] !== 1 || priorSupport[index] !== 1) continue;
         unionMask[index] = 1;
+        if (remaining[index] !== 1 || priorSupport[index] !== 1) continue;
         remaining[index] = 0;
       }
       if (clipped > 0) {

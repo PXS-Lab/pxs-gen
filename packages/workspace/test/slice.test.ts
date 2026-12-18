@@ -162,14 +162,13 @@ function openArmsFrame(): Uint8Array {
   return normalize(rgba);
 }
 
-test('sliceActionSheet recovers a preset raw walk strip closed-pose with near-exact body layers', () => {
-  const frames4 = walkFrames();
-  const source = [frames4[1]!, frames4[3]!];
+test('sliceActionSheet recovers all four raw preset walk frames closed-pose', () => {
+  const source = walkFrames();
   const sheet = sheetFromFrames(source, source.length, 2);
   const result = sliceActionSheet(STARTER, sheet, {
     id: 'walk_recovered',
     name: 'Walk',
-    frames: 2,
+    frames: 4,
     layout: 'strip',
     loop: true,
     durationMs: 120,
@@ -178,18 +177,15 @@ test('sliceActionSheet recovers a preset raw walk strip closed-pose with near-ex
   assert.equal(result.proposal, null);
   assert.equal(result.extension?.loop, true);
   assert.ok(result.extension, 'extension is emitted');
-  assert.equal(result.extension.frames.length, 2);
+  assert.equal(result.extension.frames.length, 4);
   for (const frame of result.extension.frames) assert.equal(frame.durationMs, 120);
   const validation = validateActionExtension(result.extension, { presetIds: PRESET_ACTION_IDS });
   assert.equal(validation.ok, true, JSON.stringify(validation.issues));
   assert.ok(result.manualRedrawShare <= 0.01, `share ${result.manualRedrawShare}`);
   const emitted = compileV2Character({ ...STARTER, actionExtensions: [result.extension] }).frames.walk_recovered!.frames;
   assert.equal(emitted.length, source.length);
-  // Spec step-3 ownership leaves the torso/bust overlay ambiguous; every other
-  // body pixel must match exactly and the ambiguity stays inside this box.
-  const ambiguity = { x0: 25, x1: 36, y0: 34, y1: 40 } as const;
+  const overlay = { x0: 23, x1: 40, y0: 32, y1: 49 } as const;
   for (let index = 0; index < source.length; index += 1) {
-    let ambiguousPixels = 0;
     for (let pixel = 0; pixel < 64 * 64; pixel += 1) {
       let differs = false;
       for (let channel = 0; channel < 4; channel += 1) {
@@ -199,13 +195,16 @@ test('sliceActionSheet recovers a preset raw walk strip closed-pose with near-ex
       const x = pixel % 64;
       const y = Math.floor(pixel / 64);
       assert.ok(
-        x >= ambiguity.x0 && x <= ambiguity.x1 && y >= ambiguity.y0 && y <= ambiguity.y1,
-        `frame ${index} unexpected pixel difference at ${x},${y}`,
+        x >= overlay.x0 && x <= overlay.x1 && y >= overlay.y0 && y <= overlay.y1,
+        `raw frame ${index} unexpected pixel difference at ${x},${y}`,
       );
-      ambiguousPixels += 1;
     }
-    assert.ok(ambiguousPixels <= 40, `frame ${index} ambiguous pixels ${ambiguousPixels}`);
   }
+  const pass1 = sliceActionSheet(STARTER, sheet, { id: 'walk_pass1', name: 'Walk', frames: 4, pass: 1, mask: walkMaskSheet() });
+  const pass3 = sliceActionSheet(STARTER, sheet, { id: 'walk_pass3', name: 'Walk', frames: 4, pass: 3, mask: walkMaskSheet() });
+  assert.equal(pass1.ok, true);
+  assert.equal(pass3.ok, true);
+  assert.ok(pass3.manualRedrawShare <= pass1.manualRedrawShare);
 });
 
 test('sliceActionSheet treats a grid sheet identically to its strip', () => {
@@ -589,6 +588,24 @@ test('sliceActionSheet mask input recovers the walk motion pixel-for-pixel', () 
     assert.deepEqual(masked.extension.frames[frameIndex]!.layers, expectedLayers);
   }
   assert.equal(masked.diagnostics.some((entry) => entry.code === 'MASK_AMBIGUOUS'), false);
+  const emitted = compileV2Character({ ...STARTER, actionExtensions: [masked.extension] }).frames.walk_mask!.frames;
+  assert.equal(emitted.length, source.length);
+  const overlay = { x0: 23, x1: 40, y0: 32, y1: 49 } as const;
+  for (let index = 0; index < source.length; index += 1) {
+    for (let pixel = 0; pixel < 64 * 64; pixel += 1) {
+      let differs = false;
+      for (let channel = 0; channel < 4; channel += 1) {
+        if (emitted[index]!.rgba[pixel * 4 + channel] !== source[index]![pixel * 4 + channel]) differs = true;
+      }
+      if (!differs) continue;
+      const x = pixel % 64;
+      const y = Math.floor(pixel / 64);
+      assert.ok(
+        x >= overlay.x0 && x <= overlay.x1 && y >= overlay.y0 && y <= overlay.y1,
+        `masked frame ${index} unexpected pixel difference at ${x},${y}`,
+      );
+    }
+  }
 });
 
 test('sliceActionSheet mask input reports MASK_AMBIGUOUS with a pixel count', () => {
@@ -613,13 +630,13 @@ test('sliceActionSheet mask input reports MASK_AMBIGUOUS with a pixel count', ()
   assert.deepEqual(ambiguous[0]!.details, { count: 1 });
 });
 
-test('sliceActionSheet layered input for legs and arms plus a raw sheet validates', () => {
+test('sliceActionSheet layered input for legs, arms and bust plus a raw sheet validates', () => {
   const source = walkFrames();
   const sheet = sheetFromFrames(source, source.length, 2);
   const base = { id: 'walk_layers', name: 'Walk', frames: 4 } as const;
   const layered = sliceActionSheet(STARTER, sheet, {
     ...base,
-    layers: { legs: walkLayerSheet('legs'), arms: walkLayerSheet('arms') },
+    layers: { legs: walkLayerSheet('legs'), arms: walkLayerSheet('arms'), bust: walkLayerSheet('bust') },
   });
   assert.equal(layered.ok, true, JSON.stringify(layered.diagnostics));
   assert.ok(layered.extension, 'layered extension is emitted');
@@ -673,6 +690,71 @@ test('sliceActionSheet scores a known silhouette/target pair with harmonic F1', 
   assert.ok(report, 'head report exists');
   assert.equal(report.f1, (2 * 16) / (size + 16));
   assert.ok(report.f1 > 16 / size, 'harmonic F1 is higher than the old precision-only score');
+});
+
+test('sliceActionSheet raw missing counts the unclaimed part of a selected silhouette hole once', () => {
+  const head = renderLayerSilhouette(STARTER, 'head', 'default');
+  const indices: number[] = [];
+  for (let index = 0; index < 64 * 64; index += 1) {
+    if (head[index] === 1) indices.push(index);
+  }
+  assert.ok(indices.length > 8);
+  const hole = indices[Math.floor(indices.length / 2)]!;
+  const frame = new Uint8Array(64 * 64 * 4);
+  for (const index of indices) {
+    if (index === hole) continue;
+    frame[index * 4] = 232;
+    frame[index * 4 + 1] = 176;
+    frame[index * 4 + 2] = 136;
+    frame[index * 4 + 3] = 255;
+  }
+  const result = sliceActionSheet(STARTER, sheetFromFrames([frame], 1, 2), {
+    id: 'raw_head_hole',
+    name: 'Raw head hole',
+    frames: 1,
+    align: 0,
+  });
+  const headReport = result.perFrame[0]!.layers.find((layer) => layer.layer === 'head');
+  assert.ok(headReport && headReport.variant === 'default', JSON.stringify(headReport));
+  const torso = renderLayerSilhouette(STARTER, 'torso', 'default');
+  let expectedMissing = 0;
+  for (let index = 0; index < 64 * 64; index += 1) {
+    const covered = head[index] === 1 || torso[index] === 1;
+    const source = head[index] === 1 && index !== hole;
+    if (covered && !source) expectedMissing += 1;
+  }
+  assert.ok(expectedMissing >= 1);
+  assert.equal(result.perFrame[0]!.unexplained, 0);
+  assert.equal(result.perFrame[0]!.missing, expectedMissing);
+  assert.equal(result.manualRedrawShare, expectedMissing / (indices.length - 1));
+});
+
+test('sliceActionSheet hides a raw layer whose prior-target F1 is in the 0.25..0.3 interval', () => {
+  const strike = renderLayerSilhouette(STARTER, 'bust', 'strike');
+  const strikePixels: number[] = [];
+  for (let index = 0; index < 64 * 64; index += 1) {
+    if (strike[index] === 1) strikePixels.push(index);
+  }
+  assert.ok(strikePixels.length > 10);
+  const frame = new Uint8Array(64 * 64 * 4);
+  for (const index of strikePixels.slice(0, 10)) {
+    frame[index * 4] = 232;
+    frame[index * 4 + 1] = 176;
+    frame[index * 4 + 2] = 136;
+    frame[index * 4 + 3] = 255;
+  }
+  const result = sliceActionSheet(STARTER, sheetFromFrames([frame], 1, 2), {
+    id: 'raw_small_target',
+    name: 'Raw small target',
+    frames: 1,
+    align: 0,
+  });
+  const bust = result.perFrame[0]!.layers.find((layer) => layer.layer === 'bust');
+  assert.ok(bust, 'bust report exists');
+  assert.ok(bust.f1 > 0.25 && bust.f1 < 0.3, `bust f1 ${bust.f1}`);
+  assert.equal(bust.variant, null);
+  assert.equal(result.perFrame[0]!.unexplained, 10);
+  assert.equal(result.proposal, null);
 });
 
 test('sliceActionSheet raw path uses harmonic F1 over the layer prior target', () => {

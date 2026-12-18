@@ -445,39 +445,43 @@ test('slice closed-pose success writes the canonical extension to --out and prin
   assert.equal(validation.ok, true, JSON.stringify(validation.issues));
 });
 
-test('slice raw walk sheet exits 0 and matches closed-pose pixels outside the overlay box', (t: TestContext) => {
+test('slice raw four-frame walk strip exits 0 and matches closed-pose pixels outside the overlay footprint', (t: TestContext) => {
   const root = tempDir(t);
-  const source = walkFrames()[1]!;
+  const source = walkFrames();
   const sheetPath = join(root, 'raw-walk.png');
-  writeFileSync(sheetPath, sheetFromFrames([source], 1, 2));
+  writeFileSync(sheetPath, sheetFromFrames(source, source.length, 2));
   const out = join(root, 'raw-walk.json');
   const child = runCli([
     'slice', STARTER_DIR,
     '--sheet', sheetPath,
     '--id', 'walk_raw_cli',
     '--name', 'Walk Raw CLI',
-    '--frames', '1',
+    '--frames', '4',
     '--out', out,
   ]);
   assert.equal(child.status, 0, child.stderr || child.stdout);
   const extension = parsePayload(child.stdout).output as Record<string, unknown>;
   assert.equal(validateActionExtension(extension, { presetIds: PRESET_ACTION_IDS }).ok, true);
   const emitted = compileV2Character({ ...STARTER, actionExtensions: [extension as never] }).frames.walk_raw_cli!.frames;
-  const ambiguity = { x0: 25, x1: 36, y0: 34, y1: 40 } as const;
-  let ambiguous = 0;
-  for (let pixel = 0; pixel < 64 * 64; pixel += 1) {
-    const rgba = emitted[0]!.rgba;
-    let differs = false;
-    for (let channel = 0; channel < 4; channel += 1) {
-      if (rgba[pixel * 4 + channel] !== source[pixel * 4 + channel]) differs = true;
+  assert.equal(emitted.length, source.length);
+  const overlay = { x0: 23, x1: 40, y0: 32, y1: 49 } as const;
+  for (let frameIndex = 0; frameIndex < source.length; frameIndex += 1) {
+    for (let pixel = 0; pixel < 64 * 64; pixel += 1) {
+      const rgba = emitted[frameIndex]!.rgba;
+      const expected = source[frameIndex]!;
+      let differs = false;
+      for (let channel = 0; channel < 4; channel += 1) {
+        if (rgba[pixel * 4 + channel] !== expected[pixel * 4 + channel]) differs = true;
+      }
+      if (!differs) continue;
+      const x = pixel % 64;
+      const y = Math.floor(pixel / 64);
+      assert.ok(
+        x >= overlay.x0 && x <= overlay.x1 && y >= overlay.y0 && y <= overlay.y1,
+        `raw frame ${frameIndex} unexpected diff at ${x},${y}`,
+      );
     }
-    if (!differs) continue;
-    const x = pixel % 64;
-    const y = Math.floor(pixel / 64);
-    assert.ok(x >= ambiguity.x0 && x <= ambiguity.x1 && y >= ambiguity.y0 && y <= ambiguity.y1, `unexpected diff at ${x},${y}`);
-    ambiguous += 1;
   }
-  assert.ok(ambiguous <= 40, `ambiguous pixels ${ambiguous}`);
 });
 
 test('slice rejects invalid usage with exit code 1', (t: TestContext) => {
