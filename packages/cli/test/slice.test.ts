@@ -358,6 +358,45 @@ function openArmsInputs(root: string): { sheet: string; mask: string } {
   return { sheet, mask };
 }
 
+function openArmsFrameRgba(): Uint8Array {
+  const rgba = new Uint8Array(64 * 64 * 4);
+  for (const [y, x0, x1] of [[36, 8, 55], [37, 8, 55], [38, 24, 39], [39, 24, 39], [40, 24, 39], [41, 24, 39]] as const) {
+    for (let x = x0; x <= x1; x += 1) {
+      const at = (y * 64 + x) * 4;
+      rgba[at] = 232;
+      rgba[at + 1] = 176;
+      rgba[at + 2] = 136;
+      rgba[at + 3] = 255;
+    }
+  }
+  return normalize(rgba);
+}
+
+function maskFrameFrom(frame: Uint8Array): Uint8Array {
+  const out = new Uint8Array(64 * 64 * 4);
+  for (let index = 0; index < 64 * 64; index += 1) {
+    if (frame[index * 4 + 3] === 0) continue;
+    out[index * 4] = 0x00;
+    out[index * 4 + 1] = 0xff;
+    out[index * 4 + 2] = 0x00;
+    out[index * 4 + 3] = 255;
+  }
+  return out;
+}
+
+function closedArmsFrameRgba(): Uint8Array {
+  const silhouette = renderLayerSilhouette('arms', 'default');
+  const rgba = new Uint8Array(64 * 64 * 4);
+  for (let index = 0; index < 64 * 64; index += 1) {
+    if (silhouette[index] !== 1) continue;
+    rgba[index * 4] = 232;
+    rgba[index * 4 + 1] = 176;
+    rgba[index * 4 + 2] = 136;
+    rgba[index * 4 + 3] = 255;
+  }
+  return normalize(rgba);
+}
+
 function parsePayload(stdout: string): Record<string, unknown> {
   const payload = JSON.parse(stdout) as Record<string, unknown>;
   assert.equal(stdout, `${canonicalStringify(payload)}\n`);
@@ -963,6 +1002,90 @@ test('closed action from nested cwd writes --out; open action without explicit o
   assert.equal(open.stdout, '');
   assert.equal(parseCliError(open.stderr).code, 'OUTPUT_PATH_REFUSED');
   assert.equal(existsSync(defaultDir), false);
+});
+
+test('proposal rerun deletes only stale prior-listed samples and stays idempotent', (t: TestContext) => {
+  const root = tempDir(t);
+  const outDir = join(root, 'proposal');
+  const openFrame = openArmsFrameRgba();
+  const openMask = maskFrameFrom(openFrame);
+  const closedFrame = closedArmsFrameRgba();
+  const closedMask = maskFrameFrom(closedFrame);
+  const sheet1 = join(root, 'sheet-1.png');
+  const mask1 = join(root, 'mask-1.png');
+  writeFileSync(sheet1, sheetFromFrames([openFrame, openFrame], 2, 2));
+  writeFileSync(mask1, sheetFromFrames([openMask, openMask], 2, 2));
+  const first = runCli([
+    'slice', STARTER_DIR,
+    '--sheet', sheet1,
+    '--mask', mask1,
+    '--id', 'open_reconcile',
+    '--name', 'Open reconcile',
+    '--frames', '2',
+    '--out-dir', outDir,
+  ]);
+  assert.equal(first.status, 3, first.stderr || first.stdout);
+  assert.equal(existsSync(join(outDir, 'open-poses', 'arms-0.png')), true);
+  assert.equal(existsSync(join(outDir, 'open-poses', 'arms-1.png')), true);
+  const firstProposal = JSON.parse(readFileSync(join(outDir, 'open_reconcile.proposal.json'), 'utf8')) as {
+    openPoses: Array<{ layer: string; frames: number[] }>;
+  };
+  assert.deepEqual(firstProposal.openPoses, [{ layer: 'arms', frames: [0, 1], samplePrefix: 'open-poses/arms' }]);
+
+  const sheet2 = join(root, 'sheet-2.png');
+  const mask2 = join(root, 'mask-2.png');
+  writeFileSync(sheet2, sheetFromFrames([openFrame, closedFrame], 2, 2));
+  writeFileSync(mask2, sheetFromFrames([openMask, closedMask], 2, 2));
+  const secondArgs = [
+    'slice', STARTER_DIR,
+    '--sheet', sheet2,
+    '--mask', mask2,
+    '--id', 'open_reconcile',
+    '--name', 'Open reconcile',
+    '--frames', '2',
+    '--out-dir', outDir,
+  ];
+  const second = runCli(secondArgs);
+  assert.equal(second.status, 3, second.stderr || second.stdout);
+  assert.equal(existsSync(join(outDir, 'open-poses', 'arms-0.png')), true);
+  assert.equal(existsSync(join(outDir, 'open-poses', 'arms-1.png')), false);
+  const secondProposal = JSON.parse(readFileSync(join(outDir, 'open_reconcile.proposal.json'), 'utf8')) as {
+    openPoses: Array<{ layer: string; frames: number[] }>;
+  };
+  assert.deepEqual(secondProposal.openPoses, [{ layer: 'arms', frames: [0], samplePrefix: 'open-poses/arms' }]);
+  const secondReadme = readFileSync(join(outDir, 'README.md'), 'utf8');
+
+  const third = runCli(secondArgs);
+  assert.equal(third.status, 3, third.stderr || third.stdout);
+  assert.equal(existsSync(join(outDir, 'open-poses', 'arms-0.png')), true);
+  assert.equal(existsSync(join(outDir, 'open-poses', 'arms-1.png')), false);
+  assert.equal(readFileSync(join(outDir, 'README.md'), 'utf8'), secondReadme);
+});
+
+test('proposal rerun refuses a directory at a prior-listed sample path without changes', (t: TestContext) => {
+  const root = tempDir(t);
+  const { sheet, mask } = openArmsInputs(root);
+  const outDir = join(root, 'proposal');
+  const args = [
+    'slice', STARTER_DIR,
+    '--sheet', sheet,
+    '--mask', mask,
+    '--id', 'open_dir_target',
+    '--name', 'Open dir target',
+    '--frames', '1',
+    '--out-dir', outDir,
+  ];
+  const first = runCli(args);
+  assert.equal(first.status, 3, first.stderr || first.stdout);
+  const samplePath = join(outDir, 'open-poses', 'arms-0.png');
+  rmSync(samplePath);
+  mkdirSync(samplePath);
+  const before = hashTree(outDir);
+  const second = runCli(args);
+  assert.equal(second.status, 2, second.stderr || second.stdout);
+  assert.equal(second.stdout, '');
+  assert.equal(parseCliError(second.stderr).code, 'OUTPUT_PATH_REFUSED');
+  assert.equal(hashTree(outDir), before);
 });
 
 test('closed --out refuses an existing unrelated file and leaves it unchanged', (t: TestContext) => {

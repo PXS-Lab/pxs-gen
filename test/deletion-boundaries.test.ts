@@ -41,7 +41,10 @@ const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as con
 // D36 records the CP3 QC1 re-review fix round (prior-proposal ownership checks,
 // implicit-default guard deferral and recovery assertion restoration) at 15,556
 // packages/*/src TypeScript LOC, superseding D35.
-const LOC_CEILING = 15_556;
+// D37 records the CP3 QC1 re-review follow-up (stale prior-listed sample
+// reconciliation and non-regular destination refusal) at 15,573 packages/*/src
+// TypeScript LOC, superseding D36.
+const LOC_CEILING = 15_573;
 
 const DELETED_PATHS = [
   ...DELETED_PACKAGES.map((name) => `packages/${name}`),

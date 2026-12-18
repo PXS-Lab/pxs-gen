@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -298,7 +298,7 @@ function assertOwnedTarget(path: string, flag: string, inputImages: readonly Inp
   assertNoSymlinkTarget(path, flag);
   if (!existsSync(path)) return;
   const stats = lstatSync(path);
-  if (!stats.isFile()) return;
+  if (!stats.isFile()) refusedOutput(flag, path, 'output target must be a regular file');
   if (stats.nlink > 1) refusedOutput(flag, path, 'output target must not be multiply linked');
   if (inputImages.some((image) => image.dev === stats.dev && image.ino === stats.ino)) {
     refusedOutput(flag, path, 'output target must not alias a supplied input image');
@@ -363,7 +363,7 @@ function guardProposalTargets(
   proposal: ActionProposal,
   inputBundlePath: string,
   inputImages: readonly InputImageStat[],
-): void {
+): string[] {
   const openPosesDir = join(outDir, 'open-poses');
   assertNoSymlinkTarget(openPosesDir, '--out-dir');
   if (existsSync(openPosesDir) && !lstatSync(openPosesDir).isDirectory()) {
@@ -383,7 +383,7 @@ function guardProposalTargets(
       assertPathNotProtected(samplePath, '--out-dir', inputBundlePath);
       assertOwnedTarget(samplePath, '--out-dir', inputImages);
     }
-    return;
+    return [];
   }
   if (!existsSync(readmePath) || !statSync(readmePath).isFile()) {
     refusedOutput('--out-dir', readmePath, 'prior proposal README.md is missing');
@@ -417,10 +417,11 @@ function guardProposalTargets(
   }
   const listedSamples = new Set<string>();
   for (const entry of prior.openPoses as Array<{ samplePrefix?: unknown; frames?: unknown }>) {
-    if (typeof entry.samplePrefix !== 'string' || !Array.isArray(entry.frames)) continue;
-    const prefix = entry.samplePrefix.replace(/^open-poses\//, '');
+    if (typeof entry.samplePrefix !== 'string' || !/^open-poses\/[a-z_]+$/.test(entry.samplePrefix)) continue;
+    if (!Array.isArray(entry.frames)) continue;
+    const prefix = entry.samplePrefix.slice('open-poses/'.length);
     for (const frame of entry.frames) {
-      if (typeof frame === 'number') listedSamples.add(`open-poses/${prefix}-${frame}.png`);
+      if (Number.isSafeInteger(frame) && frame >= 0) listedSamples.add(`open-poses/${prefix}-${frame}.png`);
     }
   }
   for (const existing of existingSamples) {
@@ -430,11 +431,20 @@ function guardProposalTargets(
     }
     assertOwnedTarget(existing, '--out-dir', inputImages);
   }
+  for (const relativePath of listedSamples) {
+    const listedPath = join(outDir, relativePath);
+    if (existsSync(listedPath)) assertOwnedTarget(listedPath, '--out-dir', inputImages);
+  }
   for (const sample of proposal.samples) {
     const samplePath = join(outDir, sample.path);
     assertPathNotProtected(samplePath, '--out-dir', inputBundlePath);
     assertOwnedTarget(samplePath, '--out-dir', inputImages);
   }
+  const newSamples = new Set(proposal.samples.map((sample) => sample.path));
+  return existingSamples.filter((existing) => {
+    const relativePath = relative(outDir, existing).split(sep).join('/');
+    return listedSamples.has(relativePath) && !newSamples.has(relativePath);
+  });
 }
 
 function proposalDocument(proposal: ActionProposal): Record<string, unknown> {
@@ -588,7 +598,14 @@ export async function runSlice(request: SliceRequest): Promise<WorkspaceCommandR
     const proposalOutDir = request.outDir === undefined
       ? guardProposalDir(join('pxs-action-proposals', request.options.id), inputBundlePath)
       : resolve(request.outDir);
-    guardProposalTargets(proposalOutDir, request.options.id, proposal, inputBundlePath, inputImages);
+    const staleSamples = guardProposalTargets(
+      proposalOutDir,
+      request.options.id,
+      proposal,
+      inputBundlePath,
+      inputImages,
+    );
+    for (const stale of staleSamples) await unlink(stale);
     await mkdir(join(proposalOutDir, 'open-poses'), { recursive: true });
     await writeFile(
       join(proposalOutDir, `${request.options.id}.proposal.json`),
