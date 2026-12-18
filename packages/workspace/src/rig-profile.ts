@@ -1,0 +1,183 @@
+/**
+ * Parametric NB3-Rig profile schema (slim side_chibi_64 MVP).
+ *
+ * Generalizes NB3's hardcoded 64x64 / groundY=50 mannequin constants into one
+ * declarative profile so future archetypes (chibi_32, cozy_48, studio_64,
+ * heroic_128, quad_pet_64) plug in additively without changing the IK solver.
+ */
+
+import { FACE_BUDGET, type FaceBudget } from './ref-card.ts';
+
+export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'quad_pet_64';
+export type PerspectiveKind = 'side2' | 'topdown4' | 'iso8' | 'quad_iso8';
+export type SocketId = 'hand_R' | 'hand_L' | 'head_top' | 'back';
+export type SocketLayer = 'back' | 'front';
+export type CardLayout = '1x4' | '2x4';
+
+export interface VirtualGridSpec {
+  layout: CardLayout;
+  width: number;
+  height: number;
+  centers: readonly number[];
+  baseY: number;
+  rowBaseY?: readonly number[];
+  scale: number;
+}
+
+export interface RigPerspective {
+  kind: PerspectiveKind;
+  /** Pitch sine for iso/topdown projection; 0 for pure 2D side-scroller. */
+  pitchSin: number;
+  /** Body yaw in degrees; side2 uses 72deg flat-plane body with decoupled head. */
+  bodyYawDeg: number;
+  /** Head yaw in degrees; 24deg gives the cute 3/4 side face. */
+  headYawDeg: number;
+}
+
+export interface RigDirections {
+  codes: readonly string[];
+  canonical: readonly string[];
+  mirror: ReadonlyArray<{ from: string; to: string; flipX: boolean }>;
+  facingYawDeg: number;
+}
+
+export interface RigBody {
+  headRx: number;
+  headRy: number;
+  headRz: number;
+  headY: number;
+  chestRx: number;
+  chestRy: number;
+  chestRz: number;
+  chestY: number;
+  waistRx: number;
+  waistRy: number;
+  waistRz: number;
+  waistY: number;
+  hipY: number;
+  hipX: number;
+  shY: number;
+  shX: number;
+  creaseDz: number;
+  eyeW: number;
+  eyeH: number;
+  eyeRel: Readonly<Record<number, ReadonlyArray<readonly [number, number]>>>;
+}
+
+export interface RigIkParams {
+  upperArm: number;
+  foreArm: number;
+  armRa: number;
+  armRb: number;
+  handR: number;
+  legRa: number;
+  legRb: number;
+  ankleR: number;
+  footR: number;
+  toeLen: number;
+  ankleY0: number;
+  legRestLength: number;
+  legL1Factor: number;
+  legL2Factor: number;
+}
+
+export interface SocketDef {
+  layer: SocketLayer;
+  mount: 'weapon_grip' | 'headwear' | 'back';
+  rotationSource: 'forearm' | 'fixed';
+  zBias: number;
+  offset?: { x?: number; y?: number };
+}
+
+export interface RigCapabilities {
+  actions: readonly string[];
+  weapons: readonly string[];
+  hats: readonly string[];
+  partIdMask: boolean;
+  indexedLut: boolean;
+  unifiedOutline: boolean;
+}
+
+export interface RigViewport {
+  /** Composed preview/export cell (supports headroom for hats and weapons). */
+  width: number;
+  height: number;
+  /** Base extracted 64x64 cell is placed at y = baseOffsetY inside the viewport. */
+  baseOffsetY: number;
+}
+
+export interface RigProfile {
+  schemaVersion: 'rig-profile/1';
+  id: RigProfileId;
+  cell: number;
+  footY: number;
+  perspective: RigPerspective;
+  directions: RigDirections;
+  virtualGrid: VirtualGridSpec;
+  viewport: RigViewport;
+  faceBudget: FaceBudget;
+  body: RigBody;
+  ikParams: RigIkParams;
+  sockets: Readonly<Record<SocketId, SocketDef>>;
+  capabilities: RigCapabilities;
+}
+
+export const SIDE_CHIBI_64_PROFILE: RigProfile = {
+  schemaVersion: 'rig-profile/1',
+  id: 'side_chibi_64',
+  cell: 64,
+  footY: 58,
+  perspective: { kind: 'side2', pitchSin: 0, bodyYawDeg: 72, headYawDeg: 24 },
+  directions: {
+    codes: ['R', 'L'],
+    canonical: ['R'],
+    mirror: [{ from: 'R', to: 'L', flipX: true }],
+    facingYawDeg: 72,
+  },
+  virtualGrid: {
+    layout: '1x4',
+    width: 192,
+    height: 108,
+    centers: [24, 72, 120, 168],
+    baseY: 92,
+    scale: 12,
+  },
+  viewport: { width: 64, height: 80, baseOffsetY: 14 },
+  faceBudget: FACE_BUDGET.side_chibi_64,
+  body: {
+    headRx: 14.4, headRy: 12.6, headRz: 12.6, headY: 39.5,
+    chestRx: 5.6, chestRy: 4.4, chestRz: 5.0, chestY: 21.0,
+    waistRx: 5.2, waistRy: 3.0, waistRz: 4.8, waistY: 15.2,
+    hipY: 12.4, hipX: 2.1, shY: 22.8, shX: 5.6,
+    creaseDz: 2.4, eyeW: 3, eyeH: 4, eyeRel: { 1: [[-3, 2], [5, 2]] },
+  },
+  ikParams: {
+    upperArm: 5.0, foreArm: 4.6, armRa: 1.75, armRb: 1.65, handR: 3.0,
+    legRa: 2.35, legRb: 2.05, ankleR: 1.9, footR: 2.0, toeLen: 3.8,
+    ankleY0: 1.85, legRestLength: 12.4 + 1.0 - 1.85, legL1Factor: 0.54, legL2Factor: 0.51,
+  },
+  sockets: {
+    hand_R: { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 },
+    hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
+    head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { y: -1 } },
+    back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
+  },
+  capabilities: {
+    actions: ['walk', 'attack'],
+    weapons: ['iron_sword', 'crystal_staff'],
+    hats: ['knight_helm', 'wizard_hat'],
+    partIdMask: true,
+    indexedLut: true,
+    unifiedOutline: true,
+  },
+};
+
+export const RIG_PROFILES: Readonly<Partial<Record<RigProfileId, RigProfile>>> = {
+  side_chibi_64: SIDE_CHIBI_64_PROFILE,
+};
+
+export function getRigProfile(id: string): RigProfile {
+  const profile = RIG_PROFILES[id as RigProfileId];
+  if (!profile) throw new Error(`unsupported rig profile: ${id} (MVP ships side_chibi_64)`);
+  return profile;
+}

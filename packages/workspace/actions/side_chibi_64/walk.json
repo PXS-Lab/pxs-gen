@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "walk",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 180,
+  "loop": true,
+  "frames": [
+    { "bob": 0.8, "leanDeg": 1.5, "legRFwd": -2.2, "legLFwd": 2.4, "footRLift": 0, "footLLift": 3.2, "toeRPitch": 0, "toeLPitch": -22, "armRSwing": -36, "armLSwing": 44, "elbowRBend": 10, "elbowLBend": 20 },
+    { "bob": -0.3, "leanDeg": 2.5, "legRFwd": -6.4, "legLFwd": 6.0, "footRLift": 2.2, "footLLift": 0, "toeRPitch": -32, "toeLPitch": 2, "armRSwing": 20, "armLSwing": -16, "elbowRBend": 34, "elbowLBend": 10 },
+    { "bob": 0.8, "leanDeg": 1.5, "legRFwd": 1.0, "legLFwd": -1.2, "footRLift": 1.6, "footLLift": 0, "toeRPitch": -10, "toeLPitch": 0, "armRSwing": -36, "armLSwing": 44, "elbowRBend": 10, "elbowLBend": 20 },
+    { "bob": -0.3, "leanDeg": 3.5, "legRFwd": 5.8, "legLFwd": -6.8, "footRLift": 0, "footLLift": 3.8, "toeRPitch": 2, "toeLPitch": -44, "armRSwing": -58, "armLSwing": 66, "elbowRBend": 12, "elbowLBend": 42 }
+  ]
+}

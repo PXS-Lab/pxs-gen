@@ -25,6 +25,8 @@ export type ExportFormat =
   | 'aseprite'
   | 'texturepacker'
   | 'godot'
+  | 'indexed'
+  | 'lut'
   | 'manifest'
   | 'zip';
 

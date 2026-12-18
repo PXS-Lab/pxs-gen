@@ -1,0 +1,472 @@
+/**
+ * NB3-Rig character exporter.
+ *
+ * Emits Strip PNG, GIF, Indexed PNG + 1D palette LUT PNG, Aseprite JSON,
+ * TexturePacker JSON, Godot .tres, manifest and optional ZIP from a
+ * `pxs-rig-character/1` bundle JSON.
+ */
+
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+
+import { canonicalStringify } from '@pxs-gen/protocol';
+
+import { encodeGif } from './gif.ts';
+import { encodeIndexedPng, encodePaletteLut, type IndexedImage, type PalettePresetName, type SemanticGroup } from './indexed-palette.ts';
+import { encodePng } from './png.ts';
+import type { SerializedIndexedSprite, RigCharacterBundle } from './rig-pipeline.ts';
+import { renderBaseActionStrip, renderSerialized, serializedToIndexed } from './rig-pipeline.ts';
+import { blitSprite, mirrorRgbaX, type RgbaSprite } from './rig-compositor.ts';
+import { encodeZip } from './zip.ts';
+import { sha256, WorkspaceError } from './errors.ts';
+import type { ExportFile, ExportFormat, ExportOptions } from './export.ts';
+
+export interface RigExportManifest {
+  schema: 'pxs-gen/rig-export-manifest/1';
+  rigId: string;
+  profile: string;
+  contentHash: string;
+  viewport: { width: number; height: number; baseOffsetY: number };
+  options: {
+    facing: 'e' | 'w';
+    scale: 1 | 2 | 4;
+    padding: number;
+    background: string;
+    actions: string[];
+    palettes: string[];
+  };
+  sheet: { file: string; width: number; height: number } | null;
+  actions: Array<{
+    id: string;
+    loop: boolean;
+    frameDurationMs: number;
+    strip: string | null;
+    gif: string | null;
+    frames: Array<{ index: number; file: string | null; durationMs: number; rect: { x: number; y: number; w: number; h: number } }>;
+  }>;
+  palettes: Record<string, { lut: string | null; indexed: Record<string, string | null> }>;
+  gear: string[];
+  files: ExportFile[];
+}
+
+export interface RigExportResult {
+  directory: string;
+  manifest: RigExportManifest;
+  files: readonly ExportFile[];
+}
+
+interface PendingFile {
+  path: string;
+  data: Uint8Array;
+}
+
+const UTF8 = new TextEncoder();
+const PRESETS: readonly PalettePresetName[] = ['original', 'ember', 'frost', 'forest'];
+
+function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function parseBackground(background: ExportOptions['background']): readonly [number, number, number, number] {
+  if (background === 'transparent') return [0, 0, 0, 0];
+  if (!/^#[0-9a-fA-F]{6}$/.test(background)) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'background must be "transparent" or "#rrggbb"', { background });
+  }
+  return [
+    Number.parseInt(background.slice(1, 3), 16),
+    Number.parseInt(background.slice(3, 5), 16),
+    Number.parseInt(background.slice(5, 7), 16),
+    255,
+  ];
+}
+
+async function assertEmptyDirectory(out: string): Promise<void> {
+  try {
+    const entries = await readdir(out);
+    if (entries.length > 0) {
+      throw new WorkspaceError('EXPORT_OUT_NOT_EMPTY', `output directory "${out}" is not empty`, { out, entries: entries.sort(compareStrings) });
+    }
+  } catch (error) {
+    if (error instanceof WorkspaceError) throw error;
+    if (typeof error === 'object' && error !== null && 'code' in error) {
+      if (error.code === 'ENOENT') return;
+      if (error.code === 'ENOTDIR') throw new WorkspaceError('EXPORT_OUT_NOT_EMPTY', `output path "${out}" is not a directory`, { out });
+    }
+    throw error;
+  }
+}
+
+async function loadRigBundle(sourcePath: string): Promise<RigCharacterBundle> {
+  let text: string;
+  try {
+    text = await readFile(sourcePath, 'utf8');
+  } catch (error) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `cannot read rig bundle "${sourcePath}"`, error);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch (error) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `rig bundle "${sourcePath}" is not valid JSON`, error);
+  }
+  if (typeof parsed !== 'object' || parsed === null || !('schemaVersion' in parsed) || parsed.schemaVersion !== 'pxs-rig-character/1') {
+    throw new WorkspaceError('WORKSPACE_INVALID', `"${sourcePath}" is not a pxs-rig-character/1 bundle`);
+  }
+  return parsed as RigCharacterBundle;
+}
+
+/** Composes one viewport cell (base sprite offset by baseOffsetY). */
+function composeViewportBase(frame: RgbaSprite, viewport: RigCharacterBundle['viewport']): RgbaSprite {
+  const base = { width: viewport.width, height: viewport.height, rgba: new Uint8Array(viewport.width * viewport.height * 4) };
+  blitSprite(base, frame, 0, viewport.baseOffsetY);
+  return base;
+}
+
+function sliceCellFrame(strip: RgbaSprite, cell: number, index: number): RgbaSprite {
+  const rgba = new Uint8Array(cell * cell * 4);
+  for (let y = 0; y < cell; y += 1) {
+    const start = (y * strip.width + index * cell) * 4;
+    rgba.set(strip.rgba.subarray(start, start + cell * 4), y * cell * 4);
+  }
+  return { width: cell, height: cell, rgba };
+}
+
+function fillBackground(width: number, height: number, background: readonly [number, number, number, number]): Uint8Array {
+  const rgba = new Uint8Array(width * height * 4);
+  if (background[3] !== 0) {
+    for (let i = 0; i < width * height; i += 1) rgba.set(background, i * 4);
+  }
+  return rgba;
+}
+
+function paintScaled(target: Uint8Array, targetWidth: number, src: RgbaSprite, scale: number, originX: number, originY: number): void {
+  for (let y = 0; y < src.height; y += 1) {
+    for (let x = 0; x < src.width; x += 1) {
+      const s = (y * src.width + x) * 4;
+      if (src.rgba[s + 3] < 128) continue;
+      for (let sy = 0; sy < scale; sy += 1) for (let sx = 0; sx < scale; sx += 1) {
+        target.set(src.rgba.subarray(s, s + 4), ((originY + y * scale + sy) * targetWidth + originX + x * scale + sx) * 4);
+      }
+    }
+  }
+}
+
+/** Builds a viewport-sized true indexed strip (top padding filled with transparentIndex). */
+function viewportIndexedStrip(
+  actionStrip: SerializedIndexedSprite,
+  viewport: RigCharacterBundle['viewport'],
+  preset: PalettePresetName,
+): IndexedImage {
+  const source = serializedToIndexed(actionStrip, preset);
+  const width = actionStrip.width;
+  const height = viewport.height;
+  const transparentIndex = source.transparentIndex;
+  const indices = new Uint8Array(width * height).fill(transparentIndex);
+  for (let y = 0; y < actionStrip.height; y += 1) {
+    const ty = viewport.baseOffsetY + y;
+    if (ty < 0 || ty >= height) continue;
+    indices.set(source.indices.subarray(y * width, (y + 1) * width), ty * width);
+  }
+  return { ...source, height, indices };
+}
+
+function buildAseprite(actions: RigExportManifest['actions'], sheetFile: string, sheetWidth: number, sheetHeight: number, scale: number): string {
+  const frames: Record<string, unknown> = {};
+  for (const action of actions) {
+    for (const frame of action.frames) {
+      const key = frame.file ?? `${action.id}/${String(frame.index).padStart(3, '0')}.png`;
+      frames[key] = {
+        frame: { ...frame.rect },
+        rotated: false,
+        trimmed: false,
+        spriteSourceSize: { x: 0, y: 0, w: frame.rect.w, h: frame.rect.h },
+        sourceSize: { w: frame.rect.w, h: frame.rect.h },
+        duration: frame.durationMs,
+      };
+    }
+  }
+  let cursor = 0;
+  const tags = actions.map((action) => {
+    const from = cursor;
+    cursor += action.frames.length;
+    return {
+      name: action.id,
+      from,
+      to: cursor - 1,
+      direction: 'forward',
+      repeat: action.loop ? 'infinite' : '1',
+    };
+  });
+  return JSON.stringify({
+    frames,
+    meta: { image: sheetFile, format: 'RGBA8888', size: { w: sheetWidth, h: sheetHeight }, scale: String(scale), frameTags: tags },
+  });
+}
+
+function buildTexturePacker(actions: RigExportManifest['actions'], sheetFile: string, sheetWidth: number, sheetHeight: number, scale: number): string {
+  const frames: Record<string, unknown> = {};
+  const animations: Record<string, string[]> = {};
+  for (const action of actions) {
+    animations[action.id] = [];
+    for (const frame of action.frames) {
+      const key = frame.file ?? `${action.id}/${String(frame.index).padStart(3, '0')}.png`;
+      frames[key] = {
+        frame: { ...frame.rect },
+        rotated: false,
+        trimmed: false,
+        spriteSourceSize: { x: 0, y: 0, w: frame.rect.w, h: frame.rect.h },
+        sourceSize: { w: frame.rect.w, h: frame.rect.h },
+      };
+      animations[action.id]!.push(key);
+    }
+  }
+  return JSON.stringify({
+    frames,
+    animations,
+    meta: { image: sheetFile, format: 'RGBA8888', size: { w: sheetWidth, h: sheetHeight }, scale: String(scale) },
+  });
+}
+
+function buildGodot(actions: RigExportManifest['actions'], sheetFile: string): string {
+  const total = actions.reduce((n, a) => n + a.frames.length, 0);
+  const lines = [
+    `[gd_resource type="SpriteFrames" load_steps=${String(total + 2)} format=3]`,
+    '',
+    `[ext_resource type="Texture2D" path="res://${sheetFile}" id="1_sheet"]`,
+    '',
+  ];
+  for (const action of actions) {
+    for (const frame of action.frames) {
+      lines.push(
+        `[sub_resource type="AtlasTexture" id="AtlasTexture_${action.id}_${String(frame.index)}"]`,
+        'atlas = ExtResource("1_sheet")',
+        `region = Rect2(${String(frame.rect.x)}, ${String(frame.rect.y)}, ${String(frame.rect.w)}, ${String(frame.rect.h)})`,
+        '',
+      );
+    }
+  }
+  const blocks = actions.map((action) => {
+    const frames = action.frames.map((frame) => `{\n"duration": ${frame.durationMs.toFixed(1)},\n"texture": SubResource("AtlasTexture_${action.id}_${String(frame.index)}")\n}`).join(', ');
+    return `{\n"frames": [${frames}],\n"loop": ${action.loop ? 'true' : 'false'},\n"name": &"${action.id}",\n"speed": 1000.0\n}`;
+  });
+  lines.push('[resource]', `animations = [${blocks.join(', ')}]`);
+  return `${lines.join('\n')}\n`;
+}
+
+function mirrorIndexedCells(indices: Uint8Array, width: number, cell: number): void {
+  for (let y = 0; y < Math.floor(indices.length / width); y += 1) {
+    for (let frameStart = 0; frameStart < width; frameStart += cell) {
+      for (let x = 0; x < Math.floor(cell / 2); x += 1) {
+        const a = y * width + frameStart + x;
+        const b = y * width + frameStart + cell - 1 - x;
+        const tmp = indices[a]!;
+        indices[a] = indices[b]!;
+        indices[b] = tmp;
+      }
+    }
+  }
+}
+
+export async function exportRigCharacter(sourcePath: string, options: ExportOptions): Promise<RigExportResult> {
+  if ((options.scale !== 1 && options.scale !== 2 && options.scale !== 4) || !Number.isInteger(options.padding) || options.padding < 0 || options.padding > 16) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'export scale or padding is invalid', { scale: options.scale, padding: options.padding });
+  }
+  const background = parseBackground(options.background);
+  await assertEmptyDirectory(options.out);
+  const bundle = await loadRigBundle(sourcePath);
+  const allActionIds = Object.keys(bundle.actions);
+  let actionIds = allActionIds;
+  if (options.actions !== undefined) {
+    for (const id of options.actions) {
+      if (!Object.hasOwn(bundle.actions, id)) {
+        throw new WorkspaceError('ACTION_UNKNOWN', `unknown rig action id "${id}"`, { action: id, available: allActionIds });
+      }
+    }
+    const selected = new Set(options.actions);
+    actionIds = allActionIds.filter((id) => selected.has(id));
+  }
+  if (actionIds.length === 0) throw new WorkspaceError('ACTION_UNKNOWN', 'no rig actions selected', { actions: options.actions ?? [] });
+
+  const formats = new Set<ExportFormat>(options.formats);
+  if (formats.has('aseprite') || formats.has('texturepacker') || formats.has('godot')) formats.add('png');
+  const cell = bundle.cell;
+  const vp = bundle.viewport;
+  const scale = options.scale;
+  const padding = options.padding;
+  const flipX = options.facing === 'w';
+  const outputs: PendingFile[] = [];
+  const contentHash = sha256(UTF8.encode(JSON.stringify(bundle)));
+
+  const actionFrames: Record<string, RgbaSprite[]> = {};
+  interface InternalAction {
+    id: string; loop: boolean; frameDurationMs: number; strip: string; gif: string | null;
+    frames: Array<{ index: number; file: string; durationMs: number; rect: { x: number; y: number; w: number; h: number } }>;
+  }
+  const manifestActions: InternalAction[] = [];
+  const sheetFile = `${bundle.id}-sheet.png`;
+  const cellW = vp.width * scale;
+  const cellH = vp.height * scale;
+  const stripWidth = 4 * cellW + 3 * padding;
+  const sheetWidth = stripWidth;
+  const sheetHeight = actionIds.length * cellH + (actionIds.length - 1) * padding;
+
+  actionIds.forEach((actionId, row) => {
+    const action = bundle.actions[actionId]!;
+    const strip = renderBaseActionStrip(bundle, actionId, 'original', false);
+    const composedFrames: RgbaSprite[] = [];
+    for (let f = 0; f < action.sockets.length; f += 1) {
+      let viewportFrame = composeViewportBase(sliceCellFrame(strip, cell, f), vp);
+      if (flipX) viewportFrame = mirrorRgbaX(viewportFrame);
+      composedFrames.push(viewportFrame);
+    }
+    actionFrames[actionId] = composedFrames;
+    const stripFile = `${bundle.id}-${actionId}.png`;
+    const gifFile = `${bundle.id}-${actionId}.gif`;
+    const frameEntries: InternalAction['frames'] = action.sockets.map((_, index) => ({
+      index,
+      file: `${actionId}/${String(index).padStart(3, '0')}.png`,
+      durationMs: action.frameDurationMs,
+      rect: { x: index * (cellW + padding), y: row * (cellH + padding), w: cellW, h: cellH },
+    }));
+    manifestActions.push({ id: actionId, loop: action.loop, frameDurationMs: action.frameDurationMs, strip: stripFile, gif: formats.has('gif') ? gifFile : null, frames: frameEntries });
+    if (formats.has('png')) {
+      const sheet = fillBackground(stripWidth, cellH, background);
+      composedFrames.forEach((frame, index) => paintScaled(sheet, stripWidth, frame, scale, index * (cellW + padding), 0));
+      outputs.push({ path: stripFile, data: encodePng(stripWidth, cellH, sheet) });
+    }
+  });
+
+  if (formats.has('png')) {
+    const sheet = fillBackground(sheetWidth, sheetHeight, background);
+    for (const action of manifestActions) {
+      const frames = actionFrames[action.id]!;
+      frames.forEach((frame, index) => paintScaled(sheet, sheetWidth, frame, scale, action.frames[index]!.rect.x, action.frames[index]!.rect.y));
+    }
+    outputs.push({ path: sheetFile, data: encodePng(sheetWidth, sheetHeight, sheet) });
+  }
+
+  if (formats.has('gif')) {
+    for (const action of manifestActions) {
+      const actionData = bundle.actions[action.id]!;
+      const frames = actionFrames[action.id]!.map((frame) => {
+        const rgba = fillBackground(cellW, cellH, background);
+        paintScaled(rgba, cellW, frame, scale, 0, 0);
+        return { rgba, delayMs: actionData.frameDurationMs };
+      });
+      outputs.push({
+        path: action.gif!,
+        data: encodeGif(frames, cellW, cellH, { loop: actionData.loop ? 'infinite' : 'once', transparent: background[3] === 0 }),
+      });
+    }
+  }
+
+  if (formats.has('frames')) {
+    for (const action of manifestActions) {
+      actionFrames[action.id]!.forEach((frame, index) => {
+        const rgba = fillBackground(cellW, cellH, background);
+        paintScaled(rgba, cellW, frame, scale, 0, 0);
+        outputs.push({ path: action.frames[index]!.file, data: encodePng(cellW, cellH, rgba) });
+      });
+    }
+  }
+
+  if (formats.has('indexed')) {
+    for (const actionId of actionIds) {
+      const action = bundle.actions[actionId]!;
+      for (const preset of PRESETS) {
+        const indexed = viewportIndexedStrip(action.strip, vp, preset);
+        if (flipX) mirrorIndexedCells(indexed.indices, indexed.width, cell);
+        outputs.push({ path: `${bundle.id}-${actionId}-${preset}-indexed.png`, data: encodeIndexedPng(indexed) });
+      }
+    }
+    for (const gear of [...Object.values(bundle.weapons), ...Object.values(bundle.hats)]) {
+      for (const preset of PRESETS) {
+        const indexed = serializedToIndexed(gear.sprite, preset);
+        outputs.push({ path: `gear/${gear.id}-${preset}-indexed.png`, data: encodeIndexedPng(indexed) });
+      }
+    }
+  }
+
+  if (formats.has('lut')) {
+    const baseAction = bundle.actions[actionIds[0]!]!;
+    for (const preset of PRESETS) {
+      outputs.push({ path: `${bundle.id}-palette-${preset}.png`, data: encodePaletteLut(baseAction.strip.luts[preset]) });
+    }
+    for (const gear of [...Object.values(bundle.weapons), ...Object.values(bundle.hats)]) {
+      for (const preset of PRESETS) {
+        outputs.push({ path: `gear/${gear.id}-palette-${preset}.png`, data: encodePaletteLut(gear.sprite.luts[preset]) });
+      }
+    }
+  }
+
+  if (formats.has('png')) {
+    for (const gear of [...Object.values(bundle.weapons), ...Object.values(bundle.hats)]) {
+      const rendered = renderSerialized(gear.sprite, 'original');
+      outputs.push({ path: `gear/${gear.id}.png`, data: encodePng(rendered.width, rendered.height, rendered.rgba) });
+    }
+  }
+
+  if (formats.has('aseprite')) {
+    outputs.push({ path: `${bundle.id}.aseprite.json`, data: UTF8.encode(buildAseprite(manifestActions, sheetFile, sheetWidth, sheetHeight, scale)) });
+  }
+  if (formats.has('texturepacker')) {
+    outputs.push({ path: `${bundle.id}.texturepacker.json`, data: UTF8.encode(buildTexturePacker(manifestActions, sheetFile, sheetWidth, sheetHeight, scale)) });
+  }
+  if (formats.has('godot')) {
+    outputs.push({ path: `${bundle.id}.godot.tres`, data: UTF8.encode(buildGodot(manifestActions, sheetFile)) });
+  }
+
+  const paletteMap: RigExportManifest['palettes'] = {};
+  for (const preset of PRESETS) {
+    paletteMap[preset] = {
+      lut: formats.has('lut') ? `${bundle.id}-palette-${preset}.png` : null,
+      indexed: Object.fromEntries(actionIds.map((actionId) => [actionId, formats.has('indexed') ? `${bundle.id}-${actionId}-${preset}-indexed.png` : null])),
+    };
+  }
+  const gearIds = [...Object.values(bundle.weapons), ...Object.values(bundle.hats)].map((gear) => gear.id);
+  const fileRecords: ExportFile[] = outputs
+    .map((file) => ({ path: file.path, bytes: file.data.byteLength, sha256: sha256(file.data) }))
+    .sort((a, b) => compareStrings(a.path, b.path));
+  const manifest: RigExportManifest = {
+    schema: 'pxs-gen/rig-export-manifest/1',
+    rigId: bundle.id,
+    profile: bundle.profile,
+    contentHash,
+    viewport: { ...vp },
+    options: {
+      facing: options.facing,
+      scale,
+      padding,
+      background: options.background,
+      actions: actionIds,
+      palettes: [...PRESETS],
+    },
+    sheet: formats.has('png') ? { file: sheetFile, width: sheetWidth, height: sheetHeight } : null,
+    actions: manifestActions.map((action) => ({
+      ...action,
+      strip: formats.has('png') ? action.strip : null,
+      frames: action.frames.map((frame) => ({ ...frame, file: formats.has('frames') ? frame.file : null })),
+    })),
+    palettes: paletteMap,
+    gear: gearIds,
+    files: fileRecords,
+  };
+
+  let manifestBytes: Uint8Array | null = null;
+  if (formats.has('manifest')) {
+    manifestBytes = UTF8.encode(canonicalStringify(manifest));
+    outputs.push({ path: `${bundle.id}.export.json`, data: manifestBytes });
+  }
+
+  if (formats.has('zip')) {
+    const entries = [{ name: 'rig.json', data: UTF8.encode(canonicalStringify(bundle)) }, ...outputs.map((file) => ({ name: file.path, data: file.data }))];
+    outputs.push({ path: `${bundle.id}.zip`, data: encodeZip(entries) });
+  }
+
+  for (const output of outputs) {
+    const target = join(options.out, ...output.path.split('/'));
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, output.data);
+  }
+  return { directory: options.out, manifest, files: fileRecords };
+}

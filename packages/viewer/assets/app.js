@@ -1,887 +1,627 @@
-import {
-  BODY_SLOTS,
-  EQUIPMENT_SLOTS,
-  V2ValidationError,
-  validateV2Bundle,
-} from '@pxs-gen/protocol';
-import {
-  COMPARE_MODES,
-  buildWhiteboxCharacter,
-  comparisonCanvasSize,
-  drawComparison,
-} from './compare.js';
-import { DECK_SPEEDS, createDeck } from './deck.js';
-import {
-  buildViewerDiagnostics,
-  publishViewerDiagnostics,
-  viewerErrorMessage,
-} from './diagnostics.js';
-import { buildGuideGeometry, buildGuideModel } from './guides.js';
-import { loadViewerExtensions, loadViewerFiles, loadViewerZip } from './loaders.js';
-import { SHOWCASE_ENTRIES } from './showcase.js';
-import { setSlotEnabled } from './slots.js';
+// NB3-Rig Slim Dark Studio Viewer (browser-only, zero framework dependencies).
+// Composes indexed base strips + socketed gear with palette LUTs, outline pass,
+// nearest-neighbor rotation and horizontal mirror.
 
-const STAGE_SIZE = 64;
-const DEFAULT_ZOOM = 4;
-const SLOT_ABSENT_TITLE = 'Not present on this character';
-const COMPARE_LABELS = { off: 'Off', 'onion-skin': 'Onion-skin', 'side-by-side': 'Side-by-side' };
+const PALETTES = ['original', 'ember', 'frost', 'forest'];
+const PALETTE_COPY = {
+  original: 'base palette',
+  ember: 'copper + crimson',
+  frost: 'arctic steel + ice',
+  forest: 'moss + brass',
+};
+const ZOOMS = [6, 8, 10];
+const ACTION_TITLES = { walk: 'Walk cycle', attack: 'Attack arc' };
 
-function element(tag, className, text) {
+const byId = (id) => document.getElementById(id);
+const el = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+};
+
+function basenameBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
-function checkboxControl(id, labelText) {
-  const label = element('label', 'check');
-  const input = document.createElement('input');
-  input.type = 'checkbox';
-  input.id = id;
-  label.append(input, document.createTextNode(labelText));
-  return { label, input };
+function rasterFromCanvas(canvas, width, height) {
+  return canvas.getContext('2d').getImageData(0, 0, width, height).data;
 }
 
-function selectControl(id, options) {
-  const select = document.createElement('select');
-  select.id = id;
-  for (const [value, label] of options) {
-    const option = document.createElement('option');
-    option.value = String(value);
-    option.textContent = label;
-    select.append(option);
-  }
-  select.value = String(options[0][0]);
-  return select;
-}
-
-function isSlotPresent(bundle, slot) {
-  if (!bundle) return false;
-  if (slot === 'vfx') return Boolean(bundle.vfxParts || bundle.vfx);
-  if (!bundle.parts || !bundle.parts[slot]) return false;
-  if (EQUIPMENT_SLOTS.includes(slot)) {
-    return Boolean(bundle.equipment && bundle.equipment[slot] !== undefined);
-  }
-  return true;
-}
-
-export function mountViewerApp(root, input, options = {}) {
-  if (!root) throw new Error('A mount root is required');
-  const clock = typeof options.now === 'function'
-    ? options.now
-    : (typeof performance !== 'undefined' && typeof performance.now === 'function'
-      ? () => performance.now()
-      : null);
-  const ownerDoc = options.doc ?? globalThis.document;
-
-  const panel = element('section', 'panel deck-panel');
-  panel.setAttribute('aria-labelledby', 'deck-title');
-  const heading = element('div', 'panel-heading');
-  const title = element('h2', undefined, 'Action Deck');
-  title.id = 'deck-title';
-  heading.append(title, element('p', undefined, 'Zoom, compare and play the built-in actions.'));
-
-  const playButton = element('button', undefined, 'Play');
-  playButton.type = 'button';
-  playButton.id = 'deck-play';
-  playButton.setAttribute('aria-pressed', 'false');
-  const stepButton = element('button', undefined, 'Step');
-  stepButton.type = 'button';
-  stepButton.id = 'deck-step';
-  const restartButton = element('button', undefined, 'Restart');
-  restartButton.type = 'button';
-  restartButton.id = 'deck-restart';
-
-  const speedSelect = selectControl(
-    'deck-speed',
-    DECK_SPEEDS.map((speed) => [speed, `${speed}x`]),
-  );
-  speedSelect.value = '1';
-  const speedLabel = element('label', undefined, 'Speed');
-  speedLabel.append(speedSelect);
-
-  const zoomSelect = selectControl('zoom-select', [[4, '4x'], [6, '6x'], [8, '8x']]);
-  const zoomLabel = element('label', undefined, 'Zoom');
-  zoomLabel.append(zoomSelect);
-
-  const facingSelect = selectControl('facing-select', [['e', 'Right'], ['w', 'Left']]);
-  const facingLabel = element('label', undefined, 'Facing');
-  facingLabel.append(facingSelect);
-
-  const compareSelect = selectControl('compare-select', [
-    ['off', COMPARE_LABELS.off],
-    ...COMPARE_MODES.map((mode) => [mode, COMPARE_LABELS[mode]]),
-  ]);
-  const compareLabel = element('label', undefined, 'Whitebox compare');
-  compareLabel.append(compareSelect);
-
-  const deckControls = element('div', 'controls deck-controls');
-  deckControls.append(playButton, stepButton, restartButton, speedLabel);
-  const viewControls = element('div', 'controls view-controls');
-  viewControls.append(zoomLabel, facingLabel, compareLabel);
-
-  const gridControl = checkboxControl('guide-grid', 'Grid');
-  const groundControl = checkboxControl('guide-ground', 'Ground');
-  const bodyControl = checkboxControl('guide-body', 'Body');
-  const guideControls = element('div', 'guide-controls');
-  guideControls.append(gridControl.label, groundControl.label, bodyControl.label);
-
-  const guideGeometry = buildGuideGeometry(buildGuideModel());
-  const stageWrap = element('div', 'stage-surface deck-stage-wrap');
-  const stageFrame = element('div', 'stage-frame');
-  const canvas = document.createElement('canvas');
-  canvas.className = 'deck-stage';
-  const context = canvas.getContext('2d');
-  const stageCanvas = document.createElement('canvas');
-  const stageContext = stageCanvas.getContext('2d');
-
-  const overlay = element('div', 'stage-overlay');
-  overlay.setAttribute('aria-hidden', 'true');
-  const gridLayer = element('div', 'guide-grid-lines');
-  const gridLines = [];
-  const addGridLine = (axis, line) => {
-    const node = element('span', `guide-line ${axis}${line.strong ? ' strong' : ''}`);
-    gridLayer.append(node);
-    gridLines.push({ node, axis, position: line.position });
-  };
-  for (const line of guideGeometry.grid.vertical) addGridLine('vertical', line);
-  for (const line of guideGeometry.grid.horizontal) addGridLine('horizontal', line);
-  const groundLine = element('span', 'guide-line horizontal guide-ground-line');
-  const bodyGuideLayer = element('div', 'guide-body-box');
-  gridLayer.hidden = true;
-  groundLine.hidden = true;
-  bodyGuideLayer.hidden = true;
-  overlay.append(gridLayer, groundLine, bodyGuideLayer);
-  stageFrame.append(canvas, overlay);
-  stageWrap.append(stageFrame);
-
-  const status = element('p', 'deck-status', 'Load a character bundle to enable the deck.');
-  const stageColumn = element('div', 'stage-column');
-  stageColumn.append(stageWrap, status);
-  const controlRail = element('div', 'control-rail');
-  controlRail.append(deckControls, viewControls, guideControls);
-  const layout = element('div', 'deck-layout');
-  layout.append(stageColumn, controlRail);
-
-  const actionList = element('div', 'deck-actions');
-
-  const slotPanel = element('section', 'slot-panel');
-  slotPanel.append(element('h3', undefined, 'Slot try-on'));
-  const slotList = element('div', 'slot-list');
-  slotList.id = 'slot-list';
-  const slotEntries = [];
-  const addSlotGroup = (label, slots) => {
-    const group = element('div', 'slot-group');
-    group.append(element('h3', undefined, label));
-    for (const slot of slots) {
-      const labelNode = element('label', 'check');
-      const input = document.createElement('input');
-      input.type = 'checkbox';
-      input.id = `slot-${slot}`;
-      input.dataset.slot = slot;
-      input.checked = false;
-      input.disabled = true;
-      labelNode.append(input, document.createTextNode(slot === 'vfx' ? 'VFX' : slot));
-      slotEntries.push({ slot, input });
-      group.append(labelNode);
-    }
-    slotList.append(group);
-  };
-  addSlotGroup('Body', BODY_SLOTS);
-  addSlotGroup('Equipment', EQUIPMENT_SLOTS);
-  addSlotGroup('VFX', ['vfx']);
-
-  const whiteboxToggleLabel = element('label', 'check whitebox-toggle');
-  const whiteboxToggle = document.createElement('input');
-  whiteboxToggle.type = 'checkbox';
-  whiteboxToggle.id = 'whitebox-toggle';
-  whiteboxToggleLabel.append(whiteboxToggle, document.createTextNode('Whitebox'));
-  slotPanel.append(slotList, whiteboxToggleLabel);
-
-  panel.append(heading, layout, actionList, slotPanel);
-  root.append(panel);
-
-  const controlNodes = [
-    playButton,
-    stepButton,
-    restartButton,
-    speedSelect,
-    zoomSelect,
-    facingSelect,
-    compareSelect,
-    gridControl.input,
-    groundControl.input,
-    bodyControl.input,
-  ];
-  let deck = null;
-  let whitebox = null;
-  let slotState = null;
-  let currentDiagnostics = null;
-  let viewSource = null;
-  let hideEquipment = false;
-  let actionButtons = [];
-  let suppressFrameRender = false;
-
-  function elapsedSince(started) {
-    if (!clock || started === null) return 0;
-    return Math.max(0, clock() - started);
-  }
-
-  function setStageSize() {
-    const mode = compareSelect.value;
-    const size = mode === 'off'
-      ? { width: STAGE_SIZE, height: STAGE_SIZE }
-      : comparisonCanvasSize(mode);
-    const zoom = deck?.state.zoom ?? DEFAULT_ZOOM;
-    if (stageCanvas.width !== size.width) stageCanvas.width = size.width;
-    if (stageCanvas.height !== size.height) stageCanvas.height = size.height;
-    if (canvas.width !== size.width * zoom) canvas.width = size.width * zoom;
-    if (canvas.height !== size.height * zoom) canvas.height = size.height * zoom;
-    canvas.style.width = `${size.width * zoom}px`;
-    canvas.style.height = `${size.height * zoom}px`;
-    stageFrame.style.width = `${size.width * zoom}px`;
-    stageFrame.style.height = `${size.height * zoom}px`;
-    overlay.style.width = `${STAGE_SIZE * zoom}px`;
-    overlay.style.height = `${STAGE_SIZE * zoom}px`;
-    for (const line of gridLines) {
-      if (line.axis === 'vertical') line.node.style.left = `${line.position * zoom}px`;
-      else line.node.style.top = `${line.position * zoom}px`;
-    }
-    groundLine.style.top = `${guideGeometry.ground.y * zoom}px`;
-    bodyGuideLayer.style.left = `${guideGeometry.bodyGuide.x * zoom}px`;
-    bodyGuideLayer.style.top = `${guideGeometry.bodyGuide.y * zoom}px`;
-    bodyGuideLayer.style.width = `${guideGeometry.bodyGuide.width * zoom}px`;
-    bodyGuideLayer.style.height = `${guideGeometry.bodyGuide.height * zoom}px`;
-  }
-
-  function renderOverlays() {
-    gridLayer.hidden = !gridControl.input.checked;
-    groundLine.hidden = !groundControl.input.checked;
-    bodyGuideLayer.hidden = !bodyControl.input.checked;
-  }
-
-  function syncSlotControls() {
-    const sourceBundle = slotState?.source ?? null;
-    for (const entry of slotEntries) {
-      const present = isSlotPresent(sourceBundle, entry.slot);
-      const enabled = Boolean(deck) && present;
-      entry.input.disabled = !enabled;
-      entry.input.checked = enabled && !(slotState?.disabled?.has(entry.slot) ?? false);
-      entry.input.title = present ? '' : SLOT_ABSENT_TITLE;
-    }
-    whiteboxToggle.disabled = !deck;
-    whiteboxToggle.checked = hideEquipment;
-  }
-
-  function syncControls() {
-    if (!deck) {
-      for (const node of controlNodes) node.disabled = true;
-      playButton.textContent = 'Play';
-      playButton.setAttribute('aria-pressed', 'false');
-      status.textContent = 'Load a character bundle to enable the deck.';
-      for (const button of actionButtons) button.disabled = true;
-      syncSlotControls();
-      return;
-    }
-    for (const node of controlNodes) node.disabled = false;
-    playButton.textContent = deck.state.playing ? 'Pause' : 'Play';
-    playButton.setAttribute('aria-pressed', String(deck.state.playing));
-    speedSelect.value = String(deck.state.speed);
-    zoomSelect.value = String(deck.state.zoom);
-    facingSelect.value = deck.state.facing;
-    status.textContent = `${deck.state.selectedActionId} · frame ${deck.state.frameIndex + 1}/${deck.frameCount} · ${deck.state.speed}x`;
-    for (const button of actionButtons) {
-      button.disabled = false;
-      button.setAttribute('aria-pressed', String(button.dataset.actionId === deck.state.selectedActionId));
-    }
-    syncSlotControls();
-  }
-
-  function drawCurrentFrame() {
-    if (!deck || !context || !stageContext) return;
-    const mode = compareSelect.value;
-    const frame = deck.currentFrame;
-    const baseFrame = mode !== 'off' && whitebox && frame
-      ? whitebox.frames[deck.state.selectedActionId]?.frames[deck.state.frameIndex] ?? null
-      : null;
-    if (mode !== 'off' && baseFrame) {
-      if (!deck.enabled) deck.draw(stageContext);
-      drawComparison(stageContext, { mode, currentFrame: frame, baseFrame });
-    } else {
-      deck.draw(stageContext);
-    }
-    context.imageSmoothingEnabled = false;
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(stageCanvas, 0, 0, canvas.width, canvas.height);
-    renderOverlays();
-  }
-
-  function publishDiagnostics(bundle, loadMs) {
-    const report = buildViewerDiagnostics({
-      character: deck?.character ?? null,
-      bundle,
-      source: viewSource,
-      extensions: (bundle?.actionExtensions || []).map((entry) => entry.id),
-      loadMs,
-    });
-    currentDiagnostics = publishViewerDiagnostics(ownerDoc, report);
-    return currentDiagnostics;
-  }
-
-  function renderActions() {
-    actionList.replaceChildren();
-    actionButtons = [];
-    if (!deck) return;
-    for (const group of deck.groups) {
-      actionList.append(element('h3', undefined, group.label));
-      for (const actionId of group.actionIds) {
-        const button = element('button', 'deck-action', actionId);
-        button.type = 'button';
-        button.dataset.actionId = actionId;
-        button.disabled = true;
-        button.setAttribute('aria-pressed', String(actionId === deck.state.selectedActionId));
-        button.addEventListener('click', () => {
-          if (!deck) return;
-          try {
-            deck.selectAction(actionId);
-            syncControls();
-          } catch {
-            syncControls();
-          }
-        });
-        actionList.append(button);
-        actionButtons.push(button);
-      }
-    }
-  }
-
-  function deckOptions() {
-    return {
-      ...options,
-      onFrame: () => {
-        if (!deck || suppressFrameRender) return;
-        drawCurrentFrame();
-        syncControls();
-      },
-    };
-  }
-
-  function load(nextInput, meta = {}) {
-    const bundle = nextInput?.bundle ?? nextInput;
-    if (!bundle) throw new Error('A character bundle is required');
-    const source = meta.source !== undefined ? meta.source : null;
-    const started = clock ? clock() : null;
-    const nextDeck = createDeck(bundle, {
-      ...deckOptions(),
-      facing: facingSelect.value,
-      hideEquipment,
-    });
-    const nextWhitebox = buildWhiteboxCharacter(bundle, { facing: facingSelect.value });
-    const compileElapsed = elapsedSince(started);
-    const totalLoadMs = (typeof meta.loadMs === 'number' && Number.isFinite(meta.loadMs)
-      ? meta.loadMs
-      : 0) + compileElapsed;
-    deck?.pause();
-    deck = nextDeck;
-    whitebox = nextWhitebox;
-    slotState = { source: bundle, derived: bundle, disabled: new Set() };
-    viewSource = source;
-    setStageSize();
-    renderActions();
-    syncSlotControls();
-    renderOverlays();
-    publishDiagnostics(bundle, totalLoadMs);
-    options.onPhase?.('compiled');
-    drawCurrentFrame();
-    options.onPhase?.('drawn');
-    syncControls();
-    if (meta.autoPlay === true) {
-      if (deck.state.selectedActionId !== 'idle') deck.selectAction('idle');
-      deck.play();
-      syncControls();
-    }
-    options.onPhase?.('enabled');
-    return deck;
-  }
-
-  function rebuild(nextSlotState) {
-    if (!nextSlotState) return;
-    const previousAction = deck?.state.selectedActionId;
-    const wasPlaying = deck?.state.playing ?? false;
-    const previousZoom = deck?.state.zoom ?? DEFAULT_ZOOM;
-    const previousSpeed = deck?.state.speed ?? 1;
-    const started = clock ? clock() : null;
-    const bundle = nextSlotState.derived;
-    const nextDeck = createDeck(bundle, {
-      ...deckOptions(),
-      facing: facingSelect.value,
-      hideEquipment,
-    });
-    nextDeck.setZoom(previousZoom);
-    nextDeck.setSpeed(previousSpeed);
-    const nextWhitebox = buildWhiteboxCharacter(bundle, { facing: facingSelect.value });
-    const elapsed = elapsedSince(started);
-    deck?.pause();
-    slotState = nextSlotState;
-    deck = nextDeck;
-    whitebox = nextWhitebox;
-    suppressFrameRender = true;
-    try {
-      if (previousAction && deck.actionIds.includes(previousAction)) {
-        deck.selectAction(previousAction);
-      }
-      if (wasPlaying) deck.play();
-    } finally {
-      suppressFrameRender = false;
-    }
-    publishDiagnostics(bundle, elapsed);
-    setStageSize();
-    drawCurrentFrame();
-    syncControls();
-  }
-
-  function applySlotToggle(slot, enabled) {
-    if (!slotState) return;
-    try {
-      rebuild(setSlotEnabled(slotState, slot, enabled));
-    } catch {
-      syncSlotControls();
-    }
-  }
-
-  playButton.addEventListener('click', () => {
-    if (!deck) return;
-    try {
-      if (deck.state.playing) deck.pause();
-      else deck.play();
-    } catch {
-      // Keep the current frame rendered when playback cannot start.
-    }
-    syncControls();
-  });
-  stepButton.addEventListener('click', () => {
-    if (!deck) return;
-    try {
-      deck.step();
-    } catch {
-      // Keep the deck state unchanged.
-    }
-    syncControls();
-  });
-  restartButton.addEventListener('click', () => {
-    if (!deck) return;
-    try {
-      deck.restart();
-    } catch {
-      // Keep the current frame rendered.
-    }
-    syncControls();
-  });
-  speedSelect.addEventListener('change', () => {
-    if (!deck) return;
-    try {
-      deck.setSpeed(Number(speedSelect.value));
-    } catch {
-      speedSelect.value = String(deck.state.speed);
-    }
-    syncControls();
-  });
-  zoomSelect.addEventListener('change', () => {
-    if (!deck) return;
-    try {
-      deck.setZoom(Number(zoomSelect.value));
-      setStageSize();
-      drawCurrentFrame();
-    } catch {
-      zoomSelect.value = String(deck.state.zoom);
-    }
-    syncControls();
-  });
-  facingSelect.addEventListener('change', () => {
-    if (!deck || !slotState) return;
-    const nextFacing = facingSelect.value === 'w' ? 'w' : 'e';
-    try {
-      const started = clock ? clock() : null;
-      whitebox = buildWhiteboxCharacter(slotState.derived, { facing: nextFacing });
-      deck.setFacing(nextFacing);
-      publishDiagnostics(slotState.derived, elapsedSince(started));
-      setStageSize();
-      syncControls();
-    } catch {
-      facingSelect.value = deck.state.facing;
-      syncControls();
-    }
-  });
-  compareSelect.addEventListener('change', () => {
-    if (!deck) return;
-    try {
-      setStageSize();
-      drawCurrentFrame();
-    } catch {
-      // Keep the current compare mode.
-    }
-    syncControls();
-  });
-  for (const control of [gridControl.input, groundControl.input, bodyControl.input]) {
-    control.addEventListener('change', () => renderOverlays());
-  }
-  for (const entry of slotEntries) {
-    entry.input.addEventListener('change', () => applySlotToggle(entry.slot, entry.input.checked));
-  }
-  whiteboxToggle.addEventListener('change', () => {
-    if (!deck || !slotState) return;
-    const nextValue = whiteboxToggle.checked;
-    hideEquipment = nextValue;
-    try {
-      rebuild(slotState);
-    } catch {
-      hideEquipment = !nextValue;
-      whiteboxToggle.checked = !nextValue;
-    }
-  });
-
-  setStageSize();
-  renderOverlays();
-  syncControls();
-  if (input) load(input);
-  return {
-    element: panel,
-    load,
-    getDeck: () => deck,
-    getDiagnostics: () => currentDiagnostics,
-    getSlotState: () => slotState,
-    getWhitebox: () => whitebox,
-  };
-}
-
-function sortViewerFiles(files) {
-  return [...files].sort((a, b) => {
-    const left = a.webkitRelativePath || a.name || '';
-    const right = b.webkitRelativePath || b.name || '';
-    if (left < right) return -1;
-    if (left > right) return 1;
-    return 0;
-  });
-}
-
-async function walkDroppedEntry(entry, path, collected) {
-  if (entry.isFile) {
-    const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-    if (path) {
-      try {
-        Object.defineProperty(file, 'webkitRelativePath', { value: path });
-      } catch {
-        collected.push(file);
-        return;
-      }
-    }
-    collected.push(file);
+export async function startStudio() {
+  const statusLine = byId('status-line');
+  let bundle;
+  try {
+    const response = await fetch('./assets/mvp-data.json', { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    bundle = await response.json();
+  } catch (error) {
+    statusLine.textContent = `Rig data unavailable: ${error instanceof Error ? error.message : String(error)}`;
+    statusLine.classList.add('error');
     return;
   }
-  if (!entry.isDirectory) return;
-  const reader = entry.createReader();
-  while (true) {
-    const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
-    if (batch.length === 0) break;
-    for (const child of batch) {
-      await walkDroppedEntry(child, path ? `${path}/${child.name}` : child.name, collected);
+
+  const vp = bundle.viewport;
+  const cell = bundle.cell;
+  const indexPathCache = new Map();
+  const renderCache = new Map();
+
+  const spriteIndices = (sprite) => {
+    let bytes = indexPathCache.get(sprite);
+    if (!bytes) {
+      bytes = basenameBytes(sprite.indices);
+      indexPathCache.set(sprite, bytes);
     }
-  }
-}
-
-async function collectDroppedFiles(transfer) {
-  const items = transfer && transfer.items ? Array.from(transfer.items) : [];
-  const captured = [];
-  for (const item of items) {
-    const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
-    if (entry) {
-      captured.push({ entry });
-    } else {
-      const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
-      if (file) captured.push({ file });
-    }
-  }
-  const fallbackFiles = captured.length === 0 && transfer && transfer.files
-    ? Array.from(transfer.files)
-    : [];
-  const collected = [];
-  for (const item of captured) {
-    if (item.file) {
-      collected.push(item.file);
-    } else {
-      await walkDroppedEntry(item.entry, item.entry.isDirectory ? item.entry.name : '', collected);
-    }
-  }
-  return captured.length === 0 ? fallbackFiles : collected;
-}
-
-export function startViewer(doc = document) {
-  const byId = (id) => doc.getElementById(id);
-  const dropZone = byId('drop-zone');
-  const fileInput = byId('file-input');
-  const folderInput = byId('folder-input');
-  const extensionInput = byId('extension-input');
-  const statusOutput = byId('status');
-  const bundleOutput = byId('bundle-id');
-  const extensionOutput = byId('extension-ids');
-  const pendingOutput = byId('pending-extensions');
-  const showcaseSelect = byId('showcase-select');
-  const toastOutput = byId('toast');
-  const appRoot = byId('viewer-root');
-  if (!appRoot) throw new Error('Missing viewer root');
-  const app = mountViewerApp(appRoot, null, { doc });
-
-  const clock = typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? () => performance.now()
-    : null;
-  const elapsedSince = (started) => (clock && started !== null ? Math.max(0, clock() - started) : 0);
-  let currentInput = null;
-  let currentSource = null;
-  let pendingExtensionFiles = [];
-  let queuedExtensionFiles = [];
-  let failureKind = 'character';
-  let toastTimer = null;
-
-  const showcaseEntries = Array.from(SHOWCASE_ENTRIES || []);
-  if (showcaseSelect) {
-    showcaseSelect.replaceChildren();
-    for (const entry of showcaseEntries) {
-      const option = document.createElement('option');
-      option.value = entry.id;
-      option.textContent = entry.label;
-      showcaseSelect.append(option);
-    }
-  }
-
-  const showToast = (message) => {
-    if (!toastOutput) return;
-    toastOutput.textContent = message;
-    toastOutput.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toastOutput.hidden = true;
-      toastOutput.textContent = '';
-      toastTimer = null;
-    }, 4000);
-    if (toastTimer && typeof toastTimer.unref === 'function') toastTimer.unref();
+    return bytes;
   };
 
-  const renderLoaded = () => {
-    bundleOutput.textContent = currentInput ? currentInput.bundle.id : 'none';
-    extensionOutput.textContent = currentInput
-      ? (currentInput.bundle.actionExtensions || []).map((entry) => entry.id).join(', ') || 'none'
-      : 'none';
-    pendingOutput.textContent = pendingExtensionFiles.map((file) => file.name).join(', ') || 'none';
-  };
-
-  const syncShowcaseSelection = () => {
-    if (!showcaseSelect) return;
-    const match = currentInput
-      ? showcaseEntries.find((entry) => entry.bundle.id === currentInput.bundle.id)
-      : null;
-    showcaseSelect.value = match ? match.id : '';
-  };
-
-  const applyExtensions = async (files) => {
-    failureKind = 'extension';
-    const sorted = sortViewerFiles(files);
-    if (!currentInput) {
-      const retained = sortViewerFiles([...pendingExtensionFiles, ...sorted]);
-      await loadViewerExtensions(retained);
-      pendingExtensionFiles = retained;
-      renderLoaded();
-      return;
+  const renderSprite = (sprite, preset) => {
+    let presets = renderCache.get(sprite);
+    if (!presets) {
+      presets = new Map();
+      renderCache.set(sprite, presets);
     }
-    const started = clock ? clock() : null;
-    const patch = await loadViewerExtensions(sorted);
-    const combined = [
-      ...(currentInput.bundle.actionExtensions || []),
-      ...patch.bundlePatch.actionExtensions,
-    ];
-    const candidate = { ...currentInput.bundle, actionExtensions: combined };
-    const result = validateV2Bundle(candidate);
-    if (!result.ok) throw new V2ValidationError(result.issues);
-    const nextInput = {
-      bundle: candidate,
-      diagnostics: [...currentInput.diagnostics, ...patch.diagnostics],
+    if (presets.has(preset)) return presets.get(preset);
+    const colors = sprite.luts[preset] ?? sprite.palette;
+    const indices = spriteIndices(sprite);
+    const rgba = new Uint8Array(sprite.width * sprite.height * 4);
+    for (let i = 0; i < indices.length; i += 1) {
+      const idx = indices[i];
+      if (idx === sprite.transparentIndex || idx >= colors.length) continue;
+      const c = colors[idx];
+      rgba[i * 4] = c[0];
+      rgba[i * 4 + 1] = c[1];
+      rgba[i * 4 + 2] = c[2];
+      rgba[i * 4 + 3] = 255;
+    }
+    const rendered = { width: sprite.width, height: sprite.height, rgba };
+    presets.set(preset, rendered);
+    return rendered;
+  };
+
+  const sliceFrame = (strip, index) => {
+    const rgba = new Uint8Array(cell * cell * 4);
+    for (let y = 0; y < cell; y += 1) {
+      const start = (y * strip.width + index * cell) * 4;
+      rgba.set(strip.rgba.subarray(start, start + cell * 4), y * cell * 4);
+    }
+    return { width: cell, height: cell, rgba };
+  };
+
+  const blit = (dest, src, dx, dy) => {
+    for (let y = 0; y < src.height; y += 1) {
+      const ty = dy + y;
+      if (ty < 0 || ty >= dest.height) continue;
+      for (let x = 0; x < src.width; x += 1) {
+        const tx = dx + x;
+        if (tx < 0 || tx >= dest.width) continue;
+        const s = (y * src.width + x) * 4;
+        if (src.rgba[s + 3] < 128) continue;
+        dest.rgba.set(src.rgba.subarray(s, s + 4), (ty * dest.width + tx) * 4);
+      }
+    }
+  };
+
+  const drawGear = (dest, gear, sprite, targetX, targetY, rotationDeg) => {
+    const rad = (rotationDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const sw = sprite.width;
+    const sh = sprite.height;
+    const ax = gear.anchor.x;
+    const ay = gear.anchor.y;
+    const px = Math.floor(targetX);
+    const py = Math.floor(targetY);
+    const radius = Math.ceil(Math.hypot(Math.max(ax, sw - ax), Math.max(ay, sh - ay))) + 1;
+    const x0 = Math.max(0, px - radius);
+    const x1 = Math.min(dest.width - 1, px + radius);
+    const y0 = Math.max(0, py - radius);
+    const y1 = Math.min(dest.height - 1, py + radius);
+    for (let y = y0; y <= y1; y += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        const dx = x + 0.5 - targetX;
+        const dy = y + 0.5 - targetY;
+        const gx = ax + dx * cos + dy * sin;
+        const gy = ay - dx * sin + dy * cos;
+        const ix = Math.floor(gx);
+        const iy = Math.floor(gy);
+        if (ix < 0 || ix >= sw || iy < 0 || iy >= sh) continue;
+        const s = (iy * sw + ix) * 4;
+        if (sprite.rgba[s + 3] < 128) continue;
+        dest.rgba.set(sprite.rgba.subarray(s, s + 4), (y * dest.width + x) * 4);
+      }
+    }
+  };
+
+  const applyOutline = (sprite) => {
+    const { width: w, height: h, rgba: src } = sprite;
+    const out = new Uint8Array(src);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const p = (y * w + x) * 4;
+        if (src[p + 3] >= 128) continue;
+        if (
+          (x > 0 && src[p - 1] >= 128)
+          || (x < w - 1 && src[p + 7] >= 128)
+          || (y > 0 && src[p - w * 4 + 3] >= 128)
+          || (y < h - 1 && src[p + w * 4 + 3] >= 128)
+        ) {
+          out[p] = 0; out[p + 1] = 0; out[p + 2] = 0; out[p + 3] = 255;
+        }
+      }
+    }
+    return { width: w, height: h, rgba: out };
+  };
+
+  const mirror = (sprite) => {
+    const { width: w, height: h, rgba: src } = sprite;
+    const out = new Uint8Array(src.length);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const s = (y * w + (w - 1 - x)) * 4;
+        if (src[s + 3] < 128) continue;
+        out.set(src.subarray(s, s + 4), (y * w + x) * 4);
+      }
+    }
+    return { width: w, height: h, rgba: out };
+  };
+
+  const gearFor = (id) => (id ? (bundle.weapons[id] ?? bundle.hats[id]) : null);
+
+  const composeFrame = (state, frameIndex) => {
+    const action = bundle.actions[state.action];
+    const baseStrip = renderSprite(action.strip, state.palette);
+    const baseFrame = sliceFrame(baseStrip, frameIndex);
+    const baseViewport = { width: vp.width, height: vp.height, rgba: new Uint8Array(vp.width * vp.height * 4) };
+    blit(baseViewport, baseFrame, 0, vp.baseOffsetY);
+
+    const camera = { width: vp.width, height: vp.height, rgba: new Uint8Array(vp.width * vp.height * 4) };
+    const sockets = {};
+    for (const [key, socket] of Object.entries(action.sockets[frameIndex].sockets)) {
+      sockets[key] = { ...socket, y: socket.y + vp.baseOffsetY };
+    }
+    const attachments = [];
+    for (const id of [state.weapon, state.hat]) {
+      if (!id) continue;
+      const gear = gearFor(id);
+      const socket = sockets[gear.socket];
+      attachments.push({ gear, socket, layer: socket.layer, z: socket.z });
+    }
+    attachments.sort((a, b) => a.z - b.z);
+    const drawList = (layer) => {
+      for (const att of attachments) {
+        if (att.layer !== layer) continue;
+        const { gear, socket } = att;
+        const targetX = socket.x + gear.offset.x;
+        const targetY = socket.y + gear.offset.y;
+        const rotation = gear.rotateWithSocket ? socket.angleDeg - gear.defaultAxisDeg : 0;
+        drawGear(camera, gear, renderSprite(gear.sprite, state.palette), targetX, targetY, rotation);
+      }
     };
-    app.load(nextInput, { source: currentSource, loadMs: elapsedSince(started) });
-    currentInput = nextInput;
-    if (currentSource === 'showcase') {
-      queuedExtensionFiles = sortViewerFiles([...queuedExtensionFiles, ...sorted]);
-    }
-    renderLoaded();
+    drawList('back');
+    blit(camera, baseViewport, 0, 0);
+    drawList('front');
+    let result = state.outline ? applyOutline(camera) : camera;
+    if (state.flip) result = mirror(result);
+    return result;
   };
 
-  const applyCharacter = async (files, sourceHint) => {
-    const sorted = sortViewerFiles(files);
-    const queued = sortViewerFiles([...pendingExtensionFiles, ...queuedExtensionFiles]);
-    const combined = queued.length > 0 ? sortViewerFiles([...sorted, ...queued]) : sorted;
-    const source = sourceForFiles(combined, sourceHint);
-    const started = clock ? clock() : null;
-    const input = combined.length === 1 && (combined[0].name || '').toLowerCase().endsWith('.zip')
-      ? await loadViewerZip(combined[0])
-      : await loadViewerFiles(combined);
-    app.load(input, { source, loadMs: elapsedSince(started) });
-    currentInput = input;
-    currentSource = source;
-    pendingExtensionFiles = [];
-    queuedExtensionFiles = [];
-    showcaseSelect.value = '';
-    renderLoaded();
+  const canvasFromRgba = (sprite) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = sprite.width;
+    canvas.height = sprite.height;
+    const ctx = canvas.getContext('2d');
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(sprite.rgba), sprite.width, sprite.height), 0, 0);
+    return canvas;
   };
 
-  const isPlainJsonFiles = (files) => files.length > 0 && files.every((file) =>
-    !file.webkitRelativePath && (file.name || '').toLowerCase().endsWith('.json'));
+  const state = {
+    action: 'walk',
+    frame: 0,
+    playing: true,
+    weapon: null,
+    hat: null,
+    palette: 'original',
+    outline: false,
+    flip: false,
+    zoom: 8,
+  };
 
-  const isExtensionJsonFile = async (file) => {
+  const params = new URLSearchParams(location.search);
+  const actionIds = Object.keys(bundle.actions);
+  if (actionIds.includes(params.get('action'))) state.action = params.get('action');
+  if (params.get('weapon') && bundle.weapons[params.get('weapon')]) state.weapon = params.get('weapon');
+  if (params.get('hat') && bundle.hats[params.get('hat')]) state.hat = params.get('hat');
+  if (PALETTES.includes(params.get('palette'))) state.palette = params.get('palette');
+  const zoomParam = Number(params.get('zoom'));
+  if (ZOOMS.includes(zoomParam)) state.zoom = zoomParam;
+  if (params.get('flip') === '1' || params.get('flip') === 'true') state.flip = true;
+  if (params.get('outline') === '1' || params.get('outline') === 'true') state.outline = true;
+
+  const stageCanvas = byId('stage-canvas');
+  const sheetCanvas = byId('sheet-canvas');
+  const actionTabs = byId('action-tabs');
+  const weaponList = byId('weapon-list');
+  const hatList = byId('hat-list');
+  const paletteList = byId('palette-list');
+  const zoomList = byId('zoom-list');
+  const timeline = byId('timeline');
+  const playButton = byId('play-toggle');
+  const stepButton = byId('step-btn');
+  const flipButton = byId('flip-toggle');
+  const outlineToggle = byId('outline-toggle');
+  const downloadButton = byId('download-png');
+  const actionTitle = byId('action-title');
+  const actionMeta = byId('action-meta');
+  const frameReadout = byId('frame-readout');
+  const sheetMeta = byId('sheet-meta');
+  const rigFootnote = byId('rig-footnote');
+
+  let rafId = null;
+  let lastTs = 0;
+  let accumulator = 0;
+
+  const currentAction = () => bundle.actions[state.action];
+  const frameCount = () => currentAction().sockets.length;
+
+  const writeUrl = () => {
+    const search = new URLSearchParams();
+    search.set('action', state.action);
+    search.set('weapon', state.weapon ?? 'none');
+    search.set('hat', state.hat ?? 'none');
+    search.set('palette', state.palette);
+    search.set('zoom', String(state.zoom));
+    if (state.outline) search.set('outline', '1');
+    if (state.flip) search.set('flip', '1');
     try {
-      const value = JSON.parse(await file.text());
-      return value !== null
-        && typeof value === 'object'
-        && !Array.isArray(value)
-        && value.schemaVersion === 'pxs-action-ext/2.0';
+      history.replaceState(null, '', `${location.pathname}?${search.toString()}`);
     } catch {
-      return false;
+      // file:// preview keeps query only if allowed; state remains correct.
     }
   };
 
-  const sourceForFiles = (files, hint) => {
-    if (hint === 'folder') return 'folder';
-    if (files.some((file) =>
-      typeof file.webkitRelativePath === 'string' && file.webkitRelativePath.length > 0)) {
-      return 'folder';
-    }
-    const zipCount = files.filter((file) =>
-      (file.name || '').toLowerCase().endsWith('.zip')).length;
-    if (zipCount === 1) return 'zip';
-    return 'file';
+  const syncMeta = () => {
+    const action = currentAction();
+    const n = frameCount();
+    actionTitle.textContent = ACTION_TITLES[state.action] ?? state.action;
+    actionMeta.textContent = `${n} frames · ${action.frameDurationMs} ms · ${action.loop ? 'loop' : 'one-shot'}`;
+    frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
+    outlineToggle.checked = state.outline;
+    flipButton.setAttribute('aria-pressed', String(state.flip));
+    flipButton.textContent = state.flip ? 'Flip R' : 'Flip L';
+    playButton.setAttribute('aria-pressed', String(state.playing));
+    playButton.textContent = state.playing ? 'Pause' : 'Play';
+    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
+    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
+    sheetMeta.textContent = `${state.action} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · L' : ''} · 4 frames at 4×`;
+    downloadButton.textContent = `Download PNG · ${state.zoom}×`;
+    rigFootnote.textContent = `hand_R · head_top · ${state.outline ? 'unified outline ON' : 'unified outline OFF'} · LUT ${state.palette}`;
+    statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
+    const dur = bundle.telemetry?.extraction?.[state.action];
+    if (dur) rigFootnote.title = `leak_pct=${dur.leak_pct}% · floatingFootAlert=${dur.floatingFootAlert}`;
   };
 
-  const routeFiles = async (files, sourceHint) => {
-    failureKind = 'character';
-    const list = Array.from(files || []);
-    if (list.length === 0) return;
-    if (isPlainJsonFiles(list)) {
-      const extensionFiles = [];
-      const characterFiles = [];
-      for (const file of list) {
-        if (await isExtensionJsonFile(file)) extensionFiles.push(file);
-        else characterFiles.push(file);
+  const stageFrameCache = new Map();
+  const frameCanvas = (stateSnapshot, frameIndex) => {
+    const key = `${stateSnapshot.action}|${stateSnapshot.weapon ?? ''}|${stateSnapshot.hat ?? ''}|${stateSnapshot.palette}|${stateSnapshot.outline}|${stateSnapshot.flip}|${frameIndex}`;
+    let canvas = stageFrameCache.get(key);
+    if (!canvas) {
+      canvas = canvasFromRgba(composeFrame(stateSnapshot, frameIndex));
+      stageFrameCache.set(key, canvas);
+    }
+    return canvas;
+  };
+
+  const drawStage = () => {
+    if (stageFrameCache.size > 192) stageFrameCache.clear();
+    const frame = frameCanvas(state, state.frame);
+    const cw = vp.width * state.zoom;
+    const ch = vp.height * state.zoom;
+    if (stageCanvas.width !== cw || stageCanvas.height !== ch) {
+      stageCanvas.width = cw;
+      stageCanvas.height = ch;
+    }
+    const ctx = stageCanvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.drawImage(frame, 0, 0, vp.width, vp.height, 0, 0, cw, ch);
+    stageCanvas.setAttribute('aria-label', `${state.action} frame ${state.frame + 1} with ${state.weapon ?? 'no weapon'} and ${state.hat ?? 'no hat'}`);
+    for (const [i, pip] of [...timeline.children].entries()) pip.classList.toggle('active', i === state.frame);
+  };
+
+  const drawSheet = () => {
+    const sheetScale = 4;
+    const n = frameCount();
+    const w = n * vp.width * sheetScale;
+    const h = vp.height * sheetScale;
+    if (sheetCanvas.width !== w || sheetCanvas.height !== h) {
+      sheetCanvas.width = w;
+      sheetCanvas.height = h;
+    }
+    const ctx = sheetCanvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, w, h);
+    for (let i = 0; i < n; i += 1) {
+      ctx.drawImage(frameCanvas(state, i), 0, 0, vp.width, vp.height, i * vp.width * sheetScale, 0, vp.width * sheetScale, vp.height * sheetScale);
+    }
+    sheetCanvas.setAttribute('aria-label', `Sprite sheet strip for ${state.action}, ${n} frames`);
+  };
+
+  const renderAll = () => {
+    syncMeta();
+    drawStage();
+    drawSheet();
+    writeUrl();
+  };
+
+  const buildTimeline = () => {
+    timeline.replaceChildren();
+    for (let i = 0; i < frameCount(); i += 1) {
+      timeline.append(el('span', `frame-pip${i === state.frame ? ' active' : ''}`));
+    }
+  };
+
+  const drawGearThumb = (canvas, gear, preset) => {
+    const sprite = renderSprite(gear.sprite, preset);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const pad = 4;
+    const scale = Math.min((canvas.width - pad * 2) / sprite.width, (canvas.height - pad * 2) / sprite.height);
+    const dw = Math.round(sprite.width * scale);
+    const dh = Math.round(sprite.height * scale);
+    ctx.drawImage(
+      canvasFromRgba(sprite), 0, 0, sprite.width, sprite.height,
+      Math.round((canvas.width - dw) / 2), Math.round((canvas.height - dh) / 2), dw, dh,
+    );
+  };
+
+  const renderItemGroup = (container, kind, currentId) => {
+    container.replaceChildren();
+    const items = [{ id: null, label: kind === 'weapon' ? 'Bare hand' : 'Bare head' }];
+    const pool = kind === 'weapon' ? bundle.weapons : bundle.hats;
+    for (const gear of Object.values(pool)) items.push({ id: gear.id, label: gear.label, gear });
+    const buttons = new Map();
+    for (const item of items) {
+      const button = el('button', 'item-card');
+      button.type = 'button';
+      button.dataset.id = item.id ?? 'none';
+      button.setAttribute('aria-pressed', String(currentId === item.id));
+      const thumb = el('span', `item-thumb${item.gear ? '' : ' empty'}`);
+      if (item.gear) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 56;
+        canvas.height = 56;
+        drawGearThumb(canvas, item.gear, state.palette);
+        thumb.append(canvas);
+      } else {
+        thumb.textContent = '—';
       }
-      if (characterFiles.length > 0) {
-        await applyCharacter([...characterFiles, ...extensionFiles], sourceHint);
-        return;
-      }
-      await applyExtensions(extensionFiles);
-      return;
-    }
-    await applyCharacter(list, sourceHint);
-  };
-
-  const run = async (action) => {
-    failureKind = 'character';
-    statusOutput.textContent = 'Loading';
-    try {
-      await action();
-      statusOutput.textContent = 'Loaded';
-    } catch (error) {
-      statusOutput.textContent = currentInput ? 'Loaded' : 'Ready';
-      showToast(viewerErrorMessage(error, failureKind));
-      renderLoaded();
-    } finally {
-      failureKind = 'character';
-    }
-  };
-
-  const loadShowcaseEntry = async (entry) => {
-    const started = clock ? clock() : null;
-    try {
-      let bundle = entry.bundle;
-      let diagnostics = [];
-      const carried = currentSource === 'showcase' && currentInput
-        ? currentInput.bundle.actionExtensions || []
-        : [];
-      if (pendingExtensionFiles.length > 0) {
-        const patch = await loadViewerExtensions(pendingExtensionFiles);
-        bundle = {
-          ...entry.bundle,
-          actionExtensions: [
-            ...(entry.bundle.actionExtensions || []),
-            ...carried,
-            ...patch.bundlePatch.actionExtensions,
-          ],
-        };
-        diagnostics = patch.diagnostics;
-      } else if (carried.length > 0) {
-        bundle = {
-          ...entry.bundle,
-          actionExtensions: [...(entry.bundle.actionExtensions || []), ...carried],
-        };
-      }
-      const input = { bundle, diagnostics };
-      app.load(input, {
-        source: 'showcase',
-        loadMs: elapsedSince(started),
-        autoPlay: true,
+      button.append(thumb, el('span', 'item-label', item.label));
+      button.addEventListener('click', () => {
+        if (kind === 'weapon') state.weapon = item.id;
+        else state.hat = item.id;
+        for (const [id, node] of buttons) node.setAttribute('aria-pressed', String(id === item.id));
+        renderAll();
       });
-      currentInput = input;
-      currentSource = 'showcase';
-      pendingExtensionFiles = [];
-      if (showcaseSelect) showcaseSelect.value = entry.id;
-      statusOutput.textContent = 'Loaded';
-      renderLoaded();
-    } catch (error) {
-      statusOutput.textContent = currentInput ? 'Loaded' : 'Ready';
-      showToast(viewerErrorMessage(error, 'character'));
-      syncShowcaseSelection();
-      renderLoaded();
+      buttons.set(item.id, button);
+      container.append(button);
     }
   };
 
-  fileInput.addEventListener('change', () => {
-    const files = Array.from(fileInput.files || []);
-    fileInput.value = '';
-    void run(() => routeFiles(files, 'file'));
-  });
-  folderInput.addEventListener('change', () => {
-    const files = Array.from(folderInput.files || []);
-    folderInput.value = '';
-    void run(() => routeFiles(files, 'folder'));
-  });
-  extensionInput.addEventListener('change', () => {
-    const files = Array.from(extensionInput.files || []);
-    extensionInput.value = '';
-    void run(() => applyExtensions(files));
-  });
-  dropZone.addEventListener('dragover', (event) => {
-    event.preventDefault();
-    dropZone.classList.add('drag-over');
-  });
-  dropZone.addEventListener('dragleave', () => {
-    dropZone.classList.remove('drag-over');
-  });
-  dropZone.addEventListener('drop', (event) => {
-    event.preventDefault();
-    dropZone.classList.remove('drag-over');
-    void run(async () => {
-      const files = await collectDroppedFiles(event.dataTransfer);
-      await routeFiles(files);
-    });
-  });
-  if (showcaseSelect) {
-    showcaseSelect.addEventListener('change', () => {
-      const entry = showcaseEntries.find((candidate) => candidate.id === showcaseSelect.value);
-      if (!entry) return;
-      void loadShowcaseEntry(entry);
-    });
-  }
+  const buildActions = () => {
+    actionTabs.replaceChildren();
+    const buttons = new Map();
+    for (const id of actionIds) {
+      const button = el('button', undefined, id.charAt(0).toUpperCase() + id.slice(1));
+      button.type = 'button';
+      button.dataset.action = id;
+      button.setAttribute('aria-pressed', String(state.action === id));
+      button.addEventListener('click', () => {
+        if (state.action === id) return;
+        state.action = id;
+        state.frame = 0;
+        accumulator = 0;
+        lastTs = 0;
+        for (const [key, node] of buttons) node.setAttribute('aria-pressed', String(key === id));
+        buildTimeline();
+        renderAll();
+      });
+      buttons.set(id, button);
+      actionTabs.append(button);
+    }
+  };
 
-  if (showcaseEntries.length > 0) {
-    void loadShowcaseEntry(showcaseEntries[0]);
-  } else {
-    renderLoaded();
-    if (showcaseSelect) showcaseSelect.value = '';
-  }
-  return app;
+  const buildPalettes = () => {
+    paletteList.replaceChildren();
+    const baseStrip = bundle.actions[actionIds[0]].strip;
+    const buttons = new Map();
+    for (const preset of PALETTES) {
+      const button = el('button', 'palette-btn');
+      button.type = 'button';
+      button.dataset.palette = preset;
+      button.setAttribute('aria-pressed', String(state.palette === preset));
+      const swatches = el('span', 'swatch-row');
+      const colors = baseStrip.luts[preset] ?? baseStrip.palette;
+      for (const color of colors) {
+        const chip = el('span');
+        chip.style.background = `rgb(${color[0]} ${color[1]} ${color[2]})`;
+        swatches.append(chip);
+      }
+      const copy = el('span');
+      copy.append(el('span', 'palette-name', preset.charAt(0).toUpperCase() + preset.slice(1)), el('span', 'palette-sub', PALETTE_COPY[preset] ?? 'lut preset'));
+      button.append(swatches, copy);
+      button.addEventListener('click', () => {
+        if (state.palette === preset) return;
+        state.palette = preset;
+        for (const [key, node] of buttons) node.setAttribute('aria-pressed', String(key === preset));
+        renderItemGroup(weaponList, 'weapon', state.weapon);
+        renderItemGroup(hatList, 'hat', state.hat);
+        renderAll();
+      });
+      buttons.set(preset, button);
+      paletteList.append(button);
+    }
+  };
+
+  const buildZoom = () => {
+    zoomList.replaceChildren();
+    for (const zoom of ZOOMS) {
+      const button = el('button', undefined, `${zoom}×`);
+      button.type = 'button';
+      button.dataset.zoom = String(zoom);
+      button.setAttribute('aria-pressed', String(state.zoom === zoom));
+      button.addEventListener('click', () => {
+        state.zoom = zoom;
+        for (const node of zoomList.children) node.setAttribute('aria-pressed', String(node.dataset.zoom === String(zoom)));
+        renderAll();
+      });
+      zoomList.append(button);
+    }
+  };
+
+  const stopLoop = () => {
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    rafId = null;
+    lastTs = 0;
+    accumulator = 0;
+  };
+
+  const setPlaying = (playing) => {
+    state.playing = playing;
+    stopLoop();
+    syncMeta();
+    if (playing) {
+      const action = currentAction();
+      if (!action.loop && state.frame >= frameCount() - 1) state.frame = 0;
+      rafId = requestAnimationFrame(tick);
+    }
+  };
+
+  const nextFrame = (auto) => {
+    const action = currentAction();
+    const n = frameCount();
+    if (state.frame + 1 >= n) {
+      if (action.loop) {
+        state.frame = 0;
+      } else if (auto) {
+        state.frame = n - 1;
+        setPlaying(false);
+        return false;
+      } else {
+        state.frame = 0;
+      }
+    } else {
+      state.frame += 1;
+    }
+    return true;
+  };
+
+  const tick = (ts) => {
+    if (!state.playing) return;
+    if (!lastTs) lastTs = ts;
+    accumulator += ts - lastTs;
+    lastTs = ts;
+    const duration = Math.max(16, currentAction().frameDurationMs);
+    while (accumulator >= duration) {
+      accumulator -= duration;
+      if (!nextFrame(true)) return;
+    }
+    drawStage();
+    syncFrameOnly();
+    rafId = requestAnimationFrame(tick);
+  };
+
+  const syncFrameOnly = () => {
+    const n = frameCount();
+    frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
+    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
+    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
+    statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
+  };
+
+  playButton.addEventListener('click', () => setPlaying(!state.playing));
+  stepButton.addEventListener('click', () => {
+    setPlaying(false);
+    nextFrame(false);
+    drawStage();
+    syncFrameOnly();
+  });
+  flipButton.addEventListener('click', () => {
+    state.flip = !state.flip;
+    renderAll();
+  });
+  outlineToggle.addEventListener('change', () => {
+    state.outline = outlineToggle.checked;
+    renderAll();
+  });
+
+  downloadButton.addEventListener('click', () => {
+    const scale = state.zoom;
+    const n = frameCount();
+    const canvas = document.createElement('canvas');
+    canvas.width = n * vp.width * scale;
+    canvas.height = vp.height * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    for (let i = 0; i < n; i += 1) {
+      ctx.drawImage(frameCanvas(state, i), 0, 0, vp.width, vp.height, i * vp.width * scale, 0, vp.width * scale, vp.height * scale);
+    }
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const weapon = state.weapon ?? 'none';
+      const hat = state.hat ?? 'none';
+      link.download = `${bundle.id}-${state.action}-${weapon}-${hat}-${state.palette}${state.outline ? '-outline' : ''}${state.flip ? '-L' : ''}-${scale}x.png`;
+      link.href = url;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+  });
+
+  window.addEventListener('keydown', (event) => {
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+    if (event.code === 'Space') {
+      event.preventDefault();
+      setPlaying(!state.playing);
+    } else if (event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      setPlaying(false);
+      nextFrame(false);
+      drawStage();
+      syncFrameOnly();
+    } else if (event.key.toLowerCase() === 'f') {
+      state.flip = !state.flip;
+      renderAll();
+    } else if (event.key.toLowerCase() === 'q' || event.key.toLowerCase() === 'e') {
+      const ids = [null, ...Object.keys(bundle.weapons)];
+      const current = ids.indexOf(state.weapon);
+      const next = (current + (event.key.toLowerCase() === 'e' ? 1 : -1) + ids.length) % ids.length;
+      state.weapon = ids[next];
+      renderItemGroup(weaponList, 'weapon', state.weapon);
+      renderAll();
+    }
+  });
+
+  // Initial UI build
+  byId('stage-canvas').closest('.stage-panel')?.setAttribute('aria-busy', 'false');
+  const stats = document.querySelectorAll('.top-stats .stat strong');
+  if (stats[1]) stats[1].textContent = `${bundle.cell} × ${vp.height}`;
+  const baseColors = bundle.actions[actionIds[0]].strip.palette.length;
+  const paletteBadge = byId('palette-title')?.closest('.card')?.querySelector('.badge');
+  if (paletteBadge) paletteBadge.textContent = `${baseColors} colors`;
+  buildActions();
+  buildZoom();
+  buildTimeline();
+  renderItemGroup(weaponList, 'weapon', state.weapon);
+  renderItemGroup(hatList, 'hat', state.hat);
+  buildPalettes();
+  renderAll();
+  rafId = requestAnimationFrame(tick);
 }

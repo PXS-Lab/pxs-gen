@@ -1,0 +1,306 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { ARCH_GRID, extractNb3, removeMagentaAndDefringe, type RgbaImage } from '../src/extract.ts';
+import {
+  applyPaletteSwap,
+  decodePaletteLut,
+  encodeIndexedPng,
+  encodePaletteLut,
+  partJsonFromRgba,
+  quantizeToIndexed,
+  renderIndexedRgba,
+  type Rgb,
+} from '../src/indexed-palette.ts';
+import { decodePng } from '../src/png.ts';
+import { buildPrompt, composeActionCard, composePartCard, composeRef1Card, type RgbaGrid } from '../src/ref-card.ts';
+
+const MAGENTA: Rgb = [255, 0, 255];
+
+function cropCell(strip: RgbaImage, cell: number, index: number): RgbaImage {
+  const rgba = new Uint8Array(cell * cell * 4);
+  for (let y = 0; y < cell; y += 1) {
+    const s = (y * strip.width + index * cell) * 4;
+    rgba.set(strip.rgba.subarray(s, s + cell * 4), y * cell * 4);
+  }
+  return { width: cell, height: cell, rgba };
+}
+
+/** Renders an anti-aliased synthetic chibi_32 1x4 card with 1px dark outlines + fractional phase. */
+function makeSyntheticCard(): RgbaImage {
+  const cfg = ARCH_GRID.chibi_32;
+  const [gw, gh] = cfg.grid;
+  const s = 12;
+  const phaseX = 0.8;
+  const phaseY = 0.7;
+  const width = gw * s;
+  const height = gh * s;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) {
+    rgba[i * 4] = MAGENTA[0];
+    rgba[i * 4 + 1] = MAGENTA[1];
+    rgba[i * 4 + 2] = MAGENTA[2];
+    rgba[i * 4 + 3] = 255;
+  }
+  const frameColors: Rgb[] = [[200, 40, 40], [40, 180, 80], [40, 80, 220], [220, 190, 40]];
+  const paintBlock = (vx: number, vy: number, color: Rgb, aa: boolean): void => {
+    const x0 = Math.round(vx * s + phaseX);
+    const x1 = Math.round((vx + 1) * s + phaseX) - 1;
+    const y0 = Math.round(vy * s + phaseY);
+    const y1 = Math.round((vy + 1) * s + phaseY) - 1;
+    for (let y = Math.max(0, y0); y <= Math.min(height - 1, y1); y += 1) {
+      for (let x = Math.max(0, x0); x <= Math.min(width - 1, x1); x += 1) {
+        const edge = x === x0 || x === x1 || y === y0 || y === y1;
+        const mix = aa && edge ? 0.5 : 0;
+        const idx = (y * width + x) * 4;
+        rgba[idx] = Math.round(color[0] * (1 - mix) + MAGENTA[0] * mix);
+        rgba[idx + 1] = Math.round(color[1] * (1 - mix) + MAGENTA[1] * mix);
+        rgba[idx + 2] = Math.round(color[2] * (1 - mix) + MAGENTA[2] * mix);
+        rgba[idx + 3] = 255;
+      }
+    }
+  };
+  const ink: Rgb = [12, 12, 12];
+  for (let f = 0; f < 4; f += 1) {
+    const cx = cfg.centers[f];
+    for (let vy = cfg.base_y - 22; vy <= cfg.base_y; vy += 1) {
+      for (let vx = cx - 4; vx <= cx + 4; vx += 1) {
+        const border = vx === cx - 4 || vx === cx + 4 || vy === cfg.base_y - 22 || vy === cfg.base_y;
+        paintBlock(vx, vy, border ? ink : frameColors[f], true);
+      }
+    }
+  }
+  return { width, height, rgba };
+}
+
+test('virtual-grid extraction aligns fractional phase, samples 3x3 core medians, and grounds foot_y', () => {
+  const card = makeSyntheticCard();
+  const res = extractNb3(card, { archetype: 'chibi_32', layout: '1x4' });
+  assert.equal(res.layout, '1x4');
+  assert.equal(res.strip.width, 32 * 4);
+  assert.equal(res.strip.height, 32);
+  assert.ok(res.leak_pct < 1.5, `leak_pct=${res.leak_pct}`);
+  assert.ok(res.var_score < 5, `var_score=${res.var_score}`);
+  assert.equal(res.floatingFootAlert, false);
+  const frameColors: Rgb[] = [[200, 40, 40], [40, 180, 80], [40, 80, 220], [220, 190, 40]];
+  for (let f = 0; f < 4; f += 1) {
+    const stat = res.frames[f];
+    assert.equal(stat.h, 23);
+    assert.equal(stat.w, 9);
+    assert.equal(stat.footY, 27, 'foot anchored at foot_y');
+    const idx = ((16) * res.strip.width + f * 32 + 16) * 4;
+    assert.deepEqual([...res.strip.rgba.slice(idx, idx + 3)], [...frameColors[f]]);
+    assert.equal(res.strip.rgba[idx + 3], 255);
+  }
+  // Background between cells must stay transparent.
+  const gapIdx = (0 * res.strip.width + 2) * 4;
+  assert.equal(res.strip.rgba[gapIdx + 3], 0);
+});
+
+test('auto-pitch gradient autocorrelation + lock-head work on a real virtual-pitch card', () => {
+  const card = makeSyntheticCard();
+  const auto = extractNb3(card, { archetype: 'chibi_32', autoPitch: true });
+  assert.equal(auto.layout, '1x4-auto-pitch');
+  assert.ok(auto.nativePitch);
+  assert.ok(Math.abs(auto.nativePitch[0] - 12) < 0.8, `pitchX=${auto.nativePitch[0]}`);
+  assert.ok(auto.leak_pct < 3, `leak_pct=${auto.leak_pct}`);
+  assert.equal(auto.frames.filter((f) => f.h > 0).length, 4);
+  const locked = extractNb3(card, { archetype: 'chibi_32', layout: '1x4', lockHead: true, headRatio: 0.5 });
+  assert.ok(locked.lockHead);
+  assert.ok(locked.lockHead.neckY >= 0 && locked.lockHead.neckY < 32);
+  assert.equal(locked.strip.width, 128);
+});
+
+test('magenta chroma-key: flood fill, fringe despill, enclosed strong hole, soft interior preserved, dust removed', () => {
+  const w = 12;
+  const h = 12;
+  const rgb = new Uint8Array(w * h * 3);
+  for (let i = 0; i < w * h; i += 1) rgb.set(MAGENTA, i * 3);
+  const set = (x: number, y: number, c: Rgb): void => rgb.set(c, (y * w + x) * 3);
+  for (let y = 3; y <= 8; y += 1) for (let x = 3; x <= 8; x += 1) set(x, y, [50, 100, 200]);
+  set(3, 4, [190, 80, 170]); // pink fringe touching bg -> removed
+  set(5, 5, [255, 0, 255]); // enclosed strong magenta hole -> removed
+  set(6, 6, [200, 60, 130]); // soft pink cloth inside -> preserved
+  set(10, 10, [50, 100, 200]); // isolated dust -> removed
+  const rgba = removeMagentaAndDefringe({ width: w, height: h, rgb });
+  const alpha = (x: number, y: number): number => rgba[(y * w + x) * 4 + 3];
+  assert.equal(alpha(0, 0), 0);
+  assert.equal(alpha(3, 4), 0);
+  assert.equal(alpha(5, 5), 0);
+  assert.equal(alpha(10, 10), 0);
+  assert.equal(alpha(4, 4), 255);
+  assert.deepEqual([...rgba.slice((4 * w + 4) * 4, (4 * w + 4) * 4 + 3)], [50, 100, 200]);
+  assert.equal(alpha(6, 6), 255);
+  assert.deepEqual([...rgba.slice((6 * w + 6) * 4, (6 * w + 6) * 4 + 3)], [200, 60, 130]);
+});
+
+test('nb3 sample card extraction telemetry stays below leak ceiling', () => {
+  const fixture = fileURLToPath(new URL('./fixtures/nb3_ref2_walk_E_h0.png', import.meta.url));
+  const png = decodePng(readFileSync(fixture), { maxDimension: 4096 });
+  const res = extractNb3(png, { archetype: 'studio_64', layout: '1x4' });
+  assert.equal(res.layout, '1x4');
+  assert.equal(res.strip.width, 256);
+  assert.equal(res.strip.height, 64);
+  assert.ok(res.leak_pct < 1.5, `nb3 mannequin card leak_pct=${res.leak_pct}`);
+  assert.ok(res.var_score < 3, `var_score=${res.var_score}`);
+  assert.equal(res.floatingFootAlert, false);
+  assert.equal(res.frames.filter((f) => f.h > 0).length, 4);
+});
+
+test('indexed palette 8-24 colors, semantic groups, 3-palette swap, indexed PNG, and LUT round-trip', () => {
+  const w = 16;
+  const h = 16;
+  const rgba = new Uint8Array(w * h * 4);
+  const colors: Rgb[] = [
+    [20, 18, 24], [32, 28, 36], // outline
+    [104, 64, 36], [132, 86, 48], [72, 44, 26], // hair
+    [242, 198, 160], [220, 164, 126], [198, 140, 104], // skin
+    [54, 86, 138], [36, 58, 100], [84, 126, 184], // outfit
+    [224, 176, 74], [168, 122, 36], [248, 210, 110], // accent
+  ];
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = (y * w + x) * 4;
+      if (x < 1 || y < 1 || x > 14 || y > 14) continue;
+      const region = Math.min(colors.length - 1, Math.floor(((x - 1) / 14) * colors.length + Math.floor(((y - 1) / 14) * 2)));
+      const c = colors[region];
+      rgba[i] = c[0];
+      rgba[i + 1] = c[1];
+      rgba[i + 2] = c[2];
+      rgba[i + 3] = 255;
+    }
+  }
+  const indexed = quantizeToIndexed(rgba, w, h, { colors: 12 });
+  assert.ok(indexed.palette.length >= 8 && indexed.palette.length <= 24, `palette=${indexed.palette.length}`);
+  assert.deepEqual(Object.keys(indexed.groups).sort(), ['accent', 'hair', 'outfit', 'outline', 'skin']);
+  assert.ok(indexed.groups.outline.length >= 1);
+  assert.ok(indexed.palette.some((p) => p.group === 'hair'));
+  assert.ok(indexed.palette.some((p) => p.group === 'skin'));
+  assert.ok(indexed.palette.some((p) => p.group === 'outfit'));
+
+  // Three runtime swaps from the same indexed image.
+  const baseColors = indexed.palette.map((p) => p.rgb);
+  const themed: Rgb[][] = [0, 1, 2].map((theme) => baseColors.map(([r, g, b], i) => {
+    const group = indexed.palette[i].group;
+    if (theme === 0) return [r, g, b] as Rgb;
+    if (theme === 1) return group === 'outfit' ? [Math.min(255, r + 120), Math.max(0, g - 20), Math.max(0, b - 40)] as Rgb : [r, g, b] as Rgb;
+    return group === 'accent' || group === 'hair' ? [Math.round(Math.max(0, 90 - r / 3)), Math.round(Math.min(255, 170 + g / 2)), 230] as Rgb : [r, g, b] as Rgb;
+  }));
+  const rendered = themed.map((palette) => applyPaletteSwap(indexed, palette));
+  for (let theme = 0; theme < 3; theme += 1) {
+    const out = rendered[theme];
+    for (let p2 = 0; p2 < w * h; p2 += 1) {
+      const idx = indexed.indices[p2];
+      if (idx === indexed.transparentIndex) assert.equal(out.rgba[p2 * 4 + 3], 0);
+      else {
+        const expected = themed[theme][idx];
+        assert.deepEqual([...out.rgba.slice(p2 * 4, p2 * 4 + 3)], [...expected]);
+        assert.equal(out.rgba[p2 * 4 + 3], 255);
+      }
+    }
+  }
+  assert.notDeepEqual(rendered[1].rgba, rendered[2].rgba);
+  assert.deepEqual(renderIndexedRgba(indexed).rgba.length, w * h * 4);
+
+  const indexedPng = encodeIndexedPng(indexed);
+  assert.deepEqual([...indexedPng.slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  assert.ok(Buffer.from(indexedPng).includes(Buffer.from('PLTE')));
+  assert.ok(Buffer.from(indexedPng).includes(Buffer.from('tRNS')));
+
+  const lutBytes = encodePaletteLut(themed[1]);
+  const decodedLut = decodePaletteLut(lutBytes);
+  assert.deepEqual(decodedLut, themed[1]);
+  const pngLut = decodePng(lutBytes, { maxDimension: 512 });
+  assert.equal(pngLut.width, themed[1].length);
+  assert.equal(pngLut.height, 1);
+  const swappedViaLut = applyPaletteSwap(indexed, decodedLut);
+  assert.deepEqual(swappedViaLut.rgba, rendered[1].rgba);
+});
+
+function emptyGrid(width: number, height: number): RgbaGrid {
+  return { width, height, rgba: new Uint8Array(width * height * 4) };
+}
+function fillRect(grid: RgbaGrid, x0: number, y0: number, w: number, h: number, rgb: readonly [number, number, number]): void {
+  for (let y = Math.max(0, y0); y < Math.min(grid.height, y0 + h); y += 1) {
+    for (let x = Math.max(0, x0); x < Math.min(grid.width, x0 + w); x += 1) grid.rgba.set([rgb[0], rgb[1], rgb[2], 255], (y * grid.width + x) * 4);
+  }
+}
+function drawSticker(grid: RgbaGrid, x0: number, y0: number, w: number, h: number): void {
+  fillRect(grid, x0, y0, w, h, [0, 0, 0]);
+  fillRect(grid, x0 + 1, y0 + 1, w - 2, h - 2, [150, 150, 156]);
+  const third = Math.max(1, Math.floor((w - 2) / 3));
+  fillRect(grid, x0 + 1, y0 + 1, third, h - 2, [70, 78, 92]);
+  fillRect(grid, x0 + 1 + (w - 2 - third), y0 + 1, third, h - 2, [232, 232, 236]);
+}
+
+test('Track A hue-clustering maps an extracted part to 1/2/3 + # JSON; card composer and prompts render cleanly', () => {
+  const partGrid = emptyGrid(160, 90);
+  for (const cx of [20, 60, 100, 140]) drawSticker(partGrid, cx - 8, 35, 16, 26);
+  const partCard = composePartCard({
+    archetype: 'studio_64', grid: partGrid,
+    parts: ['front', 'three_quarter_left', 'three_quarter_right', 'side'].map((view) => ({ id: 'helm_test', kind: 'helm' as const, view })),
+  });
+  assert.equal(partCard.meta.kind, 'ref2-part');
+  assert.equal(partCard.meta.layout, 'part-1x4');
+  assert.equal(partCard.meta.parts?.length, 4);
+  const decodedPart = decodePng(partCard.png, { maxDimension: 4096 });
+  const extracted = extractNb3(decodedPart, { archetype: 'studio_64', layout: '1x4' });
+  assert.ok(extracted.leak_pct < 1.5);
+  assert.equal(extracted.frames.filter((f) => f.h > 0).length, 4);
+  const cell0 = cropCell(extracted.strip, 64, 0);
+  const partJson = partJsonFromRgba(cell0, { id: 'helm_test', slot: 'helm' });
+  assert.equal(partJson.id, 'helm_test');
+  assert.equal(partJson.slot, 'helm');
+  assert.ok(partJson.grid.length > 4);
+  assert.ok(partJson.grid.every((row) => /^[.#123]+$/.test(row)));
+  const joined = partJson.grid.join('');
+  assert.ok(joined.includes('#') && joined.includes('1') && joined.includes('2') && joined.includes('3'));
+
+  const ref1 = composeRef1Card({ archetype: 'studio_64', grid: emptyGrid(64, 64) });
+  assert.deepEqual([ref1.image.width, ref1.image.height], [1024, 1024]);
+  assert.deepEqual([...ref1.image.rgba.slice(0, 4)], [255, 0, 255, 255]);
+  assert.equal(ref1.meta.kind, 'ref1');
+
+  const actionGrid = emptyGrid(160, 90);
+  for (const cx of [20, 60, 100, 140]) drawSticker(actionGrid, cx - 6, 40, 12, 30);
+  const action1 = composeActionCard({ archetype: 'studio_64', actionId: 'attack_sword_1', layout: '1x4', grid: actionGrid });
+  assert.equal(action1.meta.frames, 4);
+  assert.deepEqual(action1.meta.grid, { width: 160, height: 90 });
+  assert.ok(action1.meta.scale >= 10);
+  assert.equal(action1.image.width, 160 * action1.meta.scale);
+  const decodedAction = decodePng(action1.png, { maxDimension: 4096 });
+  const seen = new Set<string>();
+  for (let i = 0; i < decodedAction.rgba.length; i += 4) seen.add(`${decodedAction.rgba[i]},${decodedAction.rgba[i + 1]},${decodedAction.rgba[i + 2]}`);
+  assert.ok(seen.has('232,232,236') && seen.has('70,78,92') && seen.has('150,150,156') && seen.has('0,0,0') && seen.has('255,0,255'));
+
+  const action2 = composeActionCard({ archetype: 'studio_64', actionId: 'attack_sword_1', layout: '2x4', grid: emptyGrid(180, 135) });
+  assert.equal(action2.meta.frames, 8);
+  assert.deepEqual(action2.meta.grid, { width: 180, height: 135 });
+  assert.ok(Math.abs(action2.image.width / action2.image.height - 4 / 3) < 0.01);
+  assert.throws(() => composeActionCard({ archetype: 'studio_64', layout: '1x4', grid: emptyGrid(10, 10) }));
+  assert.throws(() => composeActionCard({ archetype: 'heroic_128', layout: '2x4', grid: emptyGrid(256, 144) }));
+  assert.throws(() => composeRef1Card({ grid: emptyGrid(64, 32) }));
+
+  const promptA = buildPrompt({ channel: 'A', kind: 'action', archetype: 'studio_64', actionId: 'attack_sword_1', layout: '1x4' });
+  assert.equal(promptA.settings.aspectRatio, '16:9');
+  assert.equal(promptA.settings.resolution, '2K');
+  assert.ok(promptA.prompt.includes('#FF00FF'));
+  assert.ok(promptA.prompt.includes('160x90'));
+  assert.ok(promptA.prompt.includes('Bright Silver'));
+  assert.ok(promptA.prompt.includes('Expressive jewel 2x3'));
+  assert.ok(promptA.prompt.includes('Mode A'));
+  const promptB = buildPrompt({ channel: 'B', kind: 'action', archetype: 'studio_64', actionId: 'attack_sword_1', layout: '1x4' });
+  assert.ok(promptB.prompt.includes('MODE B MANUAL DROP'));
+  assert.ok(promptB.prompt.includes('Image 1 = ref1.png'));
+  const prompt2x4 = buildPrompt({ channel: 'A', kind: 'action', archetype: 'studio_64', actionId: 'attack_sword_1', layout: '2x4' });
+  assert.equal(prompt2x4.settings.aspectRatio, '4:3');
+  assert.ok(prompt2x4.prompt.includes('ALL 8'));
+  const partPrompt = buildPrompt({ channel: 'A', kind: 'part', archetype: 'studio_64', part: 'helm' });
+  assert.ok(partPrompt.prompt.includes('isolated greyscale helm'));
+  assert.equal(partPrompt.settings.aspectRatio, '16:9');
+  const ref1Prompt = buildPrompt({ channel: 'B', kind: 'ref1', archetype: 'cozy_48' });
+  assert.ok(ref1Prompt.prompt.includes('13x2 vertical') || ref1Prompt.prompt.includes('1x2 vertical'));
+  assert.ok(ref1Prompt.prompt.includes('#FF00FF'));
+});
