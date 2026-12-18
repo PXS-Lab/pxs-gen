@@ -1,19 +1,23 @@
-import { resolve } from 'node:path';
+import { access, readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 
 import {
   exportCharacter,
+  exportRigCharacter,
   type ExportFormat,
   type ExportOptions,
   type ExportResult,
   type ExportSource,
+  type RigExportResult,
 } from '@pxs-gen/workspace';
 
 import { CliError, parseCommandArgs } from './workspace-commands.ts';
 
 const EXPORT_FORMATS: readonly ExportFormat[] = [
-  'png', 'gif', 'frames', 'aseprite', 'texturepacker', 'godot', 'manifest', 'zip',
+  'png', 'gif', 'frames', 'aseprite', 'texturepacker', 'godot', 'indexed', 'lut', 'manifest', 'zip',
 ];
-const DEFAULT_FORMATS: readonly ExportFormat[] = EXPORT_FORMATS.slice(0, -1);
+const DEFAULT_FORMATS: readonly ExportFormat[] = ['png', 'gif', 'frames', 'aseprite', 'texturepacker', 'godot', 'manifest'];
+const RIG_DEFAULT_FORMATS: readonly ExportFormat[] = ['indexed', 'lut'];
 const VALUE_FLAGS = ['--out', '--formats', '--actions', '--scale', '--padding', '--facing', '--bg', '--extension'];
 const BOOLEAN_FLAGS = ['--hide-equipment'];
 
@@ -25,6 +29,8 @@ export const EXPORT_USAGE = [
 export interface ExportRequest {
   source: ExportSource;
   options: ExportOptions;
+  /** True when --formats was explicitly supplied (rig default also emits indexed + lut). */
+  formatsExplicit?: boolean;
 }
 
 function usage(message: string): CliError {
@@ -90,6 +96,7 @@ export function parseExportArgs(args: readonly string[]): ExportRequest {
 
   return {
     source: target.endsWith('.json') ? { kind: 'bundle', path: target } : { kind: 'workspace', path: target },
+    formatsExplicit: rawFormats !== undefined,
     options: {
       out,
       formats,
@@ -106,6 +113,30 @@ export function parseExportArgs(args: readonly string[]): ExportRequest {
   };
 }
 
-export function runExport(request: ExportRequest): Promise<ExportResult> {
+async function rigSourcePath(source: ExportSource): Promise<string | null> {
+  const candidate = source.kind === 'bundle' ? source.path : join(source.path, 'rig.json');
+  try {
+    await access(candidate);
+    const text = await readFile(candidate, 'utf8');
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed === 'object' && parsed !== null && 'schemaVersion' in parsed && parsed.schemaVersion === 'pxs-rig-character/1') {
+      return candidate;
+    }
+  } catch {
+    // Not a rig bundle: fall through to the V2 character exporter.
+  }
+  return null;
+}
+
+export async function runExport(request: ExportRequest): Promise<ExportResult | RigExportResult> {
+  const rigPath = await rigSourcePath(request.source);
+  if (rigPath !== null) {
+    let options = request.options;
+    if (request.formatsExplicit === false) {
+      const merged = new Set<ExportFormat>([...options.formats, ...RIG_DEFAULT_FORMATS]);
+      options = { ...options, formats: [...merged] };
+    }
+    return exportRigCharacter(rigPath, options);
+  }
   return exportCharacter(request.source, request.options);
 }

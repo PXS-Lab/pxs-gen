@@ -308,19 +308,20 @@ function keyAutoSlot(slot: Uint8Array, vw: number, vh: number): Uint8Array {
 }
 
 function alignAutoStrip(stripRgba: Uint8Array, cell: number): void {
-  const f0 = bboxOf(stripRgba.subarray(0, cell * cell * 4), cell, cell);
+  const frame0 = readStripFrame(stripRgba, cell, 0);
+  const f0 = bboxOf(frame0, cell, cell);
   if (!f0) return;
   const hBand = Math.max(8, Math.floor((f0.y1 - f0.y0) * 0.45));
   for (let fi = 1; fi < 4; fi += 1) {
-    const frame = stripRgba.subarray(fi * cell * cell * 4, (fi + 1) * cell * cell * 4), fb = bboxOf(frame, cell, cell);
+    const frame = readStripFrame(stripRgba, cell, fi), fb = bboxOf(frame, cell, cell);
     if (!fb || fb.y0 + hBand > cell) continue;
     let bestDx = 0, bestErr = Infinity;
     for (let dx = -2; dx <= 2; dx += 1) {
       let both = 0, union = 0, colDiff = 0;
       for (let y = 0; y < hBand; y += 1) for (let x = 0; x < cell; x += 1) {
-        const ri = ((f0.y0 + y) * cell + x) * 4, ci = ((fb.y0 + y) * cell + (((x - dx) % cell) + cell) % cell) * 4, rOn = stripRgba[ri + 3] > 0, cOn = frame[ci + 3] > 0;
+        const ri = ((f0.y0 + y) * cell + x) * 4, ci = ((fb.y0 + y) * cell + (((x - dx) % cell) + cell) % cell) * 4, rOn = frame0[ri + 3] > 0, cOn = frame[ci + 3] > 0;
         if (rOn || cOn) union += 1;
-        if (rOn && cOn) { both += 1; colDiff += Math.abs(stripRgba[ri] - frame[ci]) + Math.abs(stripRgba[ri + 1] - frame[ci + 1]) + Math.abs(stripRgba[ri + 2] - frame[ci + 2]); }
+        if (rOn && cOn) { both += 1; colDiff += Math.abs(frame0[ri] - frame[ci]) + Math.abs(frame0[ri + 1] - frame[ci + 1]) + Math.abs(frame0[ri + 2] - frame[ci + 2]); }
       }
       if (union === 0) continue;
       const err = (both > 0 ? colDiff / (both * 3) : 255) + (1 - both / union) * 255 * 1.5;
@@ -329,6 +330,7 @@ function alignAutoStrip(stripRgba: Uint8Array, cell: number): void {
     if (bestDx !== 0) {
       const copy = new Uint8Array(frame);
       for (let y = 0; y < cell; y += 1) for (let x = 0; x < cell; x += 1) { const d = (y * cell + x) * 4, s = (y * cell + (((x - bestDx) % cell) + cell) % cell) * 4; frame[d] = copy[s]; frame[d + 1] = copy[s + 1]; frame[d + 2] = copy[s + 2]; frame[d + 3] = copy[s + 3]; }
+      writeStripFrame(stripRgba, cell, fi, frame);
     }
   }
 }
@@ -426,7 +428,7 @@ function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype): ExtractR
         cellRgba[d] = slot[p * 3]; cellRgba[d + 1] = slot[p * 3 + 1]; cellRgba[d + 2] = slot[p * 3 + 2]; cellRgba[d + 3] = 255;
       }
     }
-    stripRgba.set(cellRgba, i * cell * 4);
+    writeStripFrame(stripRgba, cell, i, cellRgba);
     const cb = bboxOf(cellRgba, cell, cell);
     frames.push({ frame: i + 1, h: cb ? cb.y1 - cb.y0 + 1 : 0, w: cb ? cb.x1 - cb.x0 + 1 : 0, y0: cb ? cb.y0 : 0, y1: cb ? cb.y1 : 0, footY: cb ? cb.y1 : null });
   }
@@ -439,6 +441,23 @@ function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype): ExtractR
     nativePitch: [round2(stepX), round2(stepY)], frames,
     strip: { width: cell * 4, height: cell, rgba: stripRgba },
   };
+}
+
+function readStripFrame(stripRgba: Uint8Array, cell: number, index: number): Uint8Array {
+  const out = new Uint8Array(cell * cell * 4);
+  const width = cell * 4;
+  for (let y = 0; y < cell; y += 1) {
+    const start = (y * width + index * cell) * 4;
+    out.set(stripRgba.subarray(start, start + cell * 4), y * cell * 4);
+  }
+  return out;
+}
+
+function writeStripFrame(stripRgba: Uint8Array, cell: number, index: number, frame: Uint8Array): void {
+  const width = cell * 4;
+  for (let y = 0; y < cell; y += 1) {
+    stripRgba.set(frame.subarray(y * cell * 4, (y + 1) * cell * 4), (y * width + index * cell) * 4);
+  }
 }
 
 function shiftPixels(src: Uint8Array, w: number, h: number, dx: number, dy: number): Uint8Array {
@@ -492,7 +511,7 @@ function autoDetectNeckY(ref: Uint8Array, cell: number, y0: number, refH: number
 /** Optional rigid head/hat lock (stabilize_strip.py port) + whole-body core-band X alignment. */
 function stabilizeStrip(strip: RgbaImage, cell: number, lockHead: boolean, headRatioOverride?: number): { strip: RgbaImage; neckY: number | null; appliedDx: number[] } {
   const n = Math.floor(strip.width / cell), headRatio = headRatioOverride ?? HEAD_RATIO_BY_CELL[cell] ?? 0.4;
-  const frames = Array.from({ length: n }, (_, i) => strip.rgba.slice(i * cell * cell * 4, (i + 1) * cell * cell * 4));
+  const frames = Array.from({ length: n }, (_, i) => readStripFrame(strip.rgba, cell, i));
   const boxes = frames.map((fr) => bboxOf(fr, cell, cell)), y0s = boxes.map((b) => (b ? b.y0 : 0)), hs = boxes.map((b) => (b ? b.y1 - b.y0 + 1 : 0));
   const ref = frames[0], appliedDx: number[] = [], aligned: Uint8Array[] = [];
   for (let i = 0; i < n; i += 1) {
@@ -516,7 +535,7 @@ function stabilizeStrip(strip: RgbaImage, cell: number, lockHead: boolean, headR
     }
   }
   const out = new Uint8Array(n * cell * cell * 4);
-  for (let i = 0; i < n; i += 1) out.set(aligned[i], i * cell * cell * 4);
+  for (let i = 0; i < n; i += 1) writeStripFrame(out, cell, i, aligned[i]);
   return { strip: { width: cell * n, height: cell, rgba: out }, neckY, appliedDx };
 }
 

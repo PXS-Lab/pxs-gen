@@ -3,59 +3,127 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>pxs-gen Viewer</title>
+  <title>NB3-Rig Studio — pxs-gen</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./assets/styles.css">
-  <script type="importmap">
-    {
-      "imports": {
-        "pxs-gen/protocol": "./vendor/protocol/src/index.js",
-        "pxs-gen/pixel": "./vendor/pixel/src/index.js",
-        "pxs-gen/runtime": "./vendor/runtime/src/index.js",
-        "pxs-gen/render-canvas2d": "./vendor/render-canvas2d/src/index.js",
-        "@pxs-gen/protocol": "./vendor/protocol/src/index.js",
-        "@pxs-gen/pixel": "./vendor/pixel/src/index.js",
-        "@pxs-gen/runtime": "./vendor/runtime/src/index.js",
-        "@pxs-gen/render-canvas2d": "./vendor/render-canvas2d/src/index.js"
-      }
-    }
-  </script>
 </head>
 <body>
-  <header id="drop-zone" class="topbar">
+  <header class="topbar">
     <div class="brand">
-      <h1>pxs-gen Viewer</h1>
-      <p>Drop a character JSON, folder or ZIP here. Files stay in this browser.</p>
+      <span class="eyebrow">PXS-GEN / NB3-RIG</span>
+      <h1>Dark Studio <span>side_chibi_64</span></h1>
+      <p class="subtitle">Parametric IK rig · partId-mask LUT palettes · socketed wardrobe</p>
     </div>
-    <div class="topbar-controls">
-      <label>Showcase
-        <select id="showcase-select"></select>
-      </label>
-      <label>Character file
-        <input id="file-input" type="file" accept=".json,.zip,application/json,application/zip">
-      </label>
-      <label>Character folder
-        <input id="folder-input" type="file" webkitdirectory multiple>
-      </label>
-      <label>Action extensions
-        <input id="extension-input" type="file" accept=".json,application/json" multiple>
-      </label>
-      <p class="topbar-status">Status <output id="status">Ready</output></p>
-    </div>
-    <div class="topbar-loaded">
-      <span>Bundle <output id="bundle-id">none</output></span>
-      <span>Extensions <output id="extension-ids">none</output></span>
-      <span>Pending extensions <output id="pending-extensions">none</output></span>
+    <div class="top-stats" aria-label="Rig summary">
+      <div class="stat"><span>Profile</span><strong>side_chibi_64</strong></div>
+      <div class="stat"><span>Cell</span><strong>64 × 80</strong></div>
+      <div class="stat"><span>Sockets</span><strong>4</strong></div>
+      <div class="stat"><span>Palettes</span><strong>4 LUT</strong></div>
     </div>
   </header>
-  <div id="toast" role="status" aria-live="polite" hidden></div>
-  <main class="workbench">
-    <div id="viewer-root"></div>
+
+  <main class="studio">
+    <section class="stage-panel" aria-labelledby="action-title">
+      <div class="stage-head">
+        <div class="stage-title">
+          <h2 id="action-title">Walk cycle</h2>
+          <p id="action-meta">4 frames · 180 ms · loop</p>
+        </div>
+        <div class="transport" role="group" aria-label="Playback and action">
+          <div class="segmented" id="action-tabs" role="group" aria-label="Action"></div>
+          <div class="divider"></div>
+          <button id="play-toggle" class="btn primary" type="button" aria-pressed="true">Pause</button>
+          <button id="step-btn" class="btn" type="button">Step</button>
+          <button id="flip-toggle" class="btn" type="button" aria-pressed="false">Flip L</button>
+        </div>
+      </div>
+
+      <div class="stage-wrap">
+        <div class="stage-paper">
+          <div class="paper-ground" aria-hidden="true"></div>
+          <canvas id="stage-canvas" width="512" height="640" role="img" aria-label="Animated sprite preview"></canvas>
+        </div>
+        <div class="stage-caption">
+          <span id="frame-readout">Frame 1 / 4</span>
+          <span>Warm paper 8× · nearest-neighbor</span>
+        </div>
+      </div>
+
+      <div class="timeline" id="timeline" aria-label="Frame timeline"></div>
+
+      <section class="sheet-panel" aria-labelledby="sheet-title">
+        <div class="sheet-head">
+          <div>
+            <h3 id="sheet-title">Live sprite sheet</h3>
+            <p id="sheet-meta">walk · original · 4 frames at 4×</p>
+          </div>
+          <button id="download-png" class="btn accent" type="button">Download PNG</button>
+        </div>
+        <div class="sheet-mat">
+          <canvas id="sheet-canvas" width="1024" height="320" role="img" aria-label="Sprite sheet strip"></canvas>
+        </div>
+      </section>
+    </section>
+
+    <aside class="side-panel" aria-label="Character controls">
+      <section class="card wardrobe" aria-labelledby="wardrobe-title">
+        <div class="card-head">
+          <div>
+            <span class="eyebrow">SOCKET MOUNT</span>
+            <h2 id="wardrobe-title">Wardrobe</h2>
+          </div>
+          <span class="badge">3 layers</span>
+        </div>
+
+        <div class="group">
+          <h3>Weapon <span>hand_R · forearm angle</span></h3>
+          <div class="item-grid" id="weapon-list" role="group" aria-label="Weapon"></div>
+        </div>
+
+        <div class="group">
+          <h3>Headgear <span>head_top · fixed</span></h3>
+          <div class="item-grid" id="hat-list" role="group" aria-label="Headgear"></div>
+        </div>
+
+        <label class="toggle" for="outline-toggle">
+          <input id="outline-toggle" type="checkbox">
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-copy"><strong>Unified outer outline</strong><small>1px silhouette pass around composed sprite</small></span>
+        </label>
+      </section>
+
+      <section class="card" aria-labelledby="palette-title">
+        <div class="card-head">
+          <div>
+            <span class="eyebrow">INDEXED COLOR</span>
+            <h2 id="palette-title">Palette LUT</h2>
+          </div>
+          <span class="badge">16 colors</span>
+        </div>
+        <div class="palette-list" id="palette-list" role="group" aria-label="Palette"></div>
+      </section>
+
+      <section class="card compact" aria-labelledby="zoom-title">
+        <div class="card-head">
+          <div>
+            <span class="eyebrow">VIEWPORT</span>
+            <h2 id="zoom-title">Zoom</h2>
+          </div>
+        </div>
+        <div class="zoom-row" id="zoom-list" role="group" aria-label="Zoom"></div>
+        <p class="micro" id="rig-footnote">Rig debug: hand_R · head_top · unified outline · LUT swap</p>
+      </section>
+    </aside>
   </main>
+
+  <footer class="footer">
+    <span id="status-line">Loading rig…</span>
+    <span class="keys">Space play/pause · S step · F flip · Q/E cycle weapon</span>
+  </footer>
+
   <script type="module">
-    import { startViewer } from './assets/app.js';
-    startViewer();
+    import { startStudio } from './assets/app.js';
+    startStudio();
   </script>
-  <script id="pxs-viewer-diagnostics" type="application/json">{}</script>
 </body>
 </html>

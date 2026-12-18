@@ -21,3 +21,31 @@ export { validateWorkspaceBundle } from './validate.ts';
 export type { WorkspaceIssue, WorkspaceValidation } from './validate.ts';
 export { TEMPLATE_IDS, listTemplates, readTemplate, resolveTemplate } from './templates.ts';
 export type { TemplateInfo } from './templates.ts';
+export { extractNb3, extractFromPng, sampleVirtualGrid, removeMagentaAndDefringe, encodeRgbaPng, ARCH_GRID, ARCH_GRID_2X4 } from './extract.ts';
+export type { ExtractOptions, ExtractResult, ExtractTelemetry, Archetype, ExtractLayout, FrameStat, RgbaImage } from './extract.ts';
+export { composeRef1Card, composeActionCard, composePartCard, buildPrompt, FACE_BUDGET } from './ref-card.ts';
+export type { RefCardOutput, RefCardMeta, BuiltPrompt, PromptRequest } from './ref-card.ts';
+export {
+  quantizeToIndexed,
+  encodeIndexedPng,
+  encodePaletteLut,
+  decodePaletteLut,
+  applyPaletteSwap,
+  renderIndexedRgba,
+  buildPaletteLuts,
+  renderPresetRgba,
+  partJsonFromRgba,
+  PALETTE_PRESET_NAMES,
+  SEMANTIC_GROUPS,
+} from './indexed-palette.ts';
+export type { IndexedImage, PaletteEntry, PartMaskPrior, PartJson, PalettePresetName, PaletteLutSet, SemanticGroup } from './indexed-palette.ts';
+export { SIDE_CHIBI_64_PROFILE, RIG_PROFILES, getRigProfile } from './rig-profile.ts';
+export type { RigProfile, RigProfileId, RigViewport, SocketId, SocketLayer } from './rig-profile.ts';
+export { emitAction, renderSide2Frame, solve2BoneIkYZ, encodePartMask, PART_MASK_LAYERS, PART_MASK_LEGEND } from './ik-emitter.ts';
+export type { ActionSpec, ActionKeyframe, EmittedAction, ActionSockets, FrameSockets, SocketPose } from './ik-emitter.ts';
+export { composeRigFrame, composeRigStrip, applyUnifiedOutline, resizeNearest, mirrorRgbaX, drawGear } from './rig-compositor.ts';
+export type { RgbaSprite, GearSprite, Attachment, ComposeOptions } from './rig-compositor.ts';
+export { compileRigCharacter, extractGearSticker, serializedToIndexed, renderSerialized, serializeIndexed } from './rig-pipeline.ts';
+export type { RigCharacterBundle, SerializedAction, SerializedGear, SerializedIndexedSprite, RigTelemetry } from './rig-pipeline.ts';
+export { exportRigCharacter } from './rig-export.ts';
+export type { RigExportManifest, RigExportResult } from './rig-export.ts';

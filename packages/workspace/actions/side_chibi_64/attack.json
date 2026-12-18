@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "attack",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 110,
+  "loop": false,
+  "frames": [
+    { "bob": -1.0, "leanDeg": -4, "legRFwd": -2.8, "legLFwd": 3.0, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -140, "armLSwing": 34, "elbowRBend": 30, "elbowLBend": 18 },
+    { "bob": -2.2, "leanDeg": -7, "legRFwd": -3.4, "legLFwd": 3.8, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -158, "armLSwing": 44, "elbowRBend": 40, "elbowLBend": 24 },
+    { "bob": -1.2, "leanDeg": 13, "legRFwd": 4.8, "legLFwd": -5.6, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 46, "armLSwing": -68, "elbowRBend": 6, "elbowLBend": 30 },
+    { "bob": -0.6, "leanDeg": 8, "legRFwd": 3.0, "legLFwd": -3.8, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 18, "armLSwing": -44, "elbowRBend": 20, "elbowLBend": 25 }
+  ]
+}
