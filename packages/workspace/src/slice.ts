@@ -621,6 +621,7 @@ function evaluateCandidate(
   dx: number,
   dy: number,
   remaining: Uint8Array,
+  targetCount: number,
   targetMask: Uint8Array,
   targetRgb: Uint8Array,
 ): BestMatch {
@@ -650,9 +651,11 @@ function evaluateCandidate(
       match += 1;
     }
   }
-  // Harmonic F1 = 2PR/(P+R) on the visible silhouette against its claimed target.
+  // Harmonic F1 = 2PR/(P+R) between the visible silhouette and the layer target.
   const visible = claimed + outT;
-  const f1 = claimed === 0 || visible === 0 ? 0 : (2 * claimed) / (visible + claimed);
+  const f1 = claimed === 0 || visible === 0 || targetCount === 0
+    ? 0
+    : (2 * claimed) / (visible + targetCount);
   return { variant: candidate.variant, dx, dy, claimed, match, outT, f1, clipped };
 }
 
@@ -1132,17 +1135,22 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
         matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
         continue;
       }
-      if (candidates.length === 0) {
-        matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
-        continue;
-      }
+      const targetCount = maskCount(remaining);
       let best: BestMatch | null = null;
       let bestVariantIndex = -1;
       for (let variantIndex = 0; variantIndex < candidates.length; variantIndex += 1) {
         const candidate = candidates[variantIndex]!;
         for (let dy = minDy; dy <= maxDy; dy += 1) {
           for (let dx = minDx; dx <= maxDx; dx += 1) {
-            const match = evaluateCandidate(candidate, dx, dy, remaining, aligned.mask, quantized.rgb);
+            const match = evaluateCandidate(
+              candidate,
+              dx,
+              dy,
+              remaining,
+              targetCount,
+              aligned.mask,
+              quantized.rgb,
+            );
             if (!best || isBetterMatch(match, best, variantIndex, bestVariantIndex)) {
               best = match;
               bestVariantIndex = variantIndex;

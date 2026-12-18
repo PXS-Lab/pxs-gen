@@ -12,7 +12,7 @@ Start from a validated `pxs-gen/2.0` bundle on the immutable `humanoid-64` base 
 ## Inputs
 
 - Bundle source: a workspace directory with `character.json` or a read-only `bundle.json` (for example `fixtures/starter-humanoid/character.json`). The action id must not collide with one of the 28 presets or an existing `actionExtensions` id.
-- Motion brief: action id (`^[a-z][a-z0-9_]{0,31}$`), display name, frame count `1..16`, loop flag (`--loop` / `--no-loop`), optional per-frame duration (`--duration`, default `140` ms).
+- Motion brief: action id (`^[a-z][a-z0-9_]{0,31}$`), display name, frame count (`guide --subject action` accepts `1..16`; `slice` accepts `1..256`), loop flag (`--loop` / `--no-loop`), optional per-frame duration (`--duration`, default `140` ms).
 - Reference sheet: a `64 * k` strip or grid PNG generated outside the tools (`--sheet`), optionally the color-key mask sheet (`--mask`) and/or per-layer sheets (`--layer`).
 - Outputs: `--out <file>` for a closed-pose `pxs-action-ext/2.0` extension, or `--out-dir <dir>` (default `./pxs-action-proposals/<action-id>/`) for a `pxs-action-ext-proposal/1` PR draft.
 

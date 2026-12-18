@@ -411,14 +411,17 @@ function parseCliError(stderr: string): { code: string; message: string; details
   return error;
 }
 
-test('slice raw-sheet success writes the canonical extension to --out and prints the summary shape', (t: TestContext) => {
+test('slice closed-pose success writes the canonical extension to --out and prints the summary shape', (t: TestContext) => {
   const root = tempDir(t);
   const sheet = join(root, 'walk-sheet.png');
   writeFileSync(sheet, walkSheet());
+  const maskPath = join(root, 'walk-mask.png');
+  writeFileSync(maskPath, walkMaskSheet());
   const out = join(root, 'walk.json');
   const child = runCli([
     'slice', STARTER_DIR,
     '--sheet', sheet,
+    '--mask', maskPath,
     '--id', 'walk_cli',
     '--name', 'Walk CLI',
     '--frames', '4',
@@ -866,10 +869,13 @@ test('re-running into a prior proposal directory and prior closed --out file is 
 
   const walkSheetPath = join(root, 'walk-sheet.png');
   writeFileSync(walkSheetPath, walkSheet());
+  const walkMaskPath = join(root, 'walk-mask.png');
+  writeFileSync(walkMaskPath, walkMaskSheet());
   const closedOut = join(root, 'walk.json');
   const closedArgs = [
     'slice', STARTER_DIR,
     '--sheet', walkSheetPath,
+    '--mask', walkMaskPath,
     '--id', 'walk_closed_rerun',
     '--name', 'Walk',
     '--frames', '4',
@@ -975,11 +981,14 @@ test('closed action from nested cwd writes --out; open action without explicit o
   const root = tempDir(t);
   const walkSheetPath = join(root, 'walk-sheet.png');
   writeFileSync(walkSheetPath, walkSheet());
+  const walkMaskPath = join(root, 'walk-mask.png');
+  writeFileSync(walkMaskPath, walkMaskSheet());
   const cwd = resolve(REPO_ROOT, 'packages', 'cli');
   const closedOut = join(root, 'walk.json');
   const closed = runCli([
     'slice', STARTER_DIR,
     '--sheet', walkSheetPath,
+    '--mask', walkMaskPath,
     '--id', 'walk_nested_closed',
     '--name', 'Walk',
     '--frames', '4',

@@ -44,7 +44,10 @@ const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as con
 // D37 records the CP3 QC1 re-review follow-up (stale prior-listed sample
 // reconciliation and non-regular destination refusal) at 15,573 packages/*/src
 // TypeScript LOC, superseding D36.
-const LOC_CEILING = 15_573;
+// PR #56 reviewed-bot round 1 records remaining-target harmonic raw F1
+// (adds targetCount and call-site count) at 15,581 packages/*/src TS LOC,
+// superseding D37.
+const LOC_CEILING = 15_581;
 
 const DELETED_PATHS = [
   ...DELETED_PACKAGES.map((name) => `packages/${name}`),
