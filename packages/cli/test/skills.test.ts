@@ -7,7 +7,7 @@ import test from 'node:test';
 import { findStaleCliSyntax } from '../../../scripts/verify-v2-docs.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const SHIPPED_COMMANDS = ['build', 'checkpoint', 'export', 'guide', 'import', 'init', 'preview', 'render', 'simulate', 'undo', 'validate'];
+const SHIPPED_COMMANDS = ['build', 'checkpoint', 'export', 'guide', 'import', 'init', 'preview', 'render', 'simulate', 'slice', 'undo', 'validate'];
 const SHIPPED_TOOLS = [
   'pxs_build',
   'pxs_checkpoint',
@@ -35,6 +35,14 @@ const SKILLS = [
       'humanoid-64', 'pxs-gen/2.0', 'export', 'pxs_export', 'pxs-gen/export-manifest/1',
       'Aseprite', 'TexturePacker', 'Godot', 'ZIP', 'byte-identical',
       '__PXS_VIEWER_DIAGNOSTICS__',
+    ],
+  },
+  {
+    path: 'skills/pxs-action-create/SKILL.md',
+    required: [
+      'starter-humanoid', 'knight', 'mage', 'rogue', 'engineer', 'archer',
+      'humanoid-64', 'pxs-gen/2.0', 'guide', 'slice', 'pxs-action-ext/2.0',
+      'pxs-action-ext-proposal/1', 'SLOT_ANCHORS',
     ],
   },
 ] as const;

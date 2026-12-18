@@ -26,7 +26,7 @@
 - **Protocol (`pxs-gen/2.0`)** — fixed 64×64 canvas, `groundY = 50`, delta-only bundles, 3-tone or 6-tone color ramps, semantic material symbols and part flags, per-layer action frames, closed body/equipment/VFX slots, 9 layer groups, 14 pose variants, 14 generic VFX ids, typed `pxs-action-ext/2.0` action extensions and the locked 28-action `2.0.0` library.
 - **Compiler (`pxs-gen/pixel`)** — `compileV2Character` / `compileV2Bundle` resolve per-layer transforms through the deterministic 10-pass compositor and produce RGBA frames without per-frame pose fields, plus structural diagnostics (`EDGE_OVERFLOW`, `ANCHOR_DRIFT`, `LAYER_CLIPPING`, `DETACHED_LIMB`, `POSE_MISSING`, `EMPTY_FRAME`; `POSE_MISSING` is explicit-only).
 - **Runtime & renderer** — `createV2Playback` drives deterministic playback; `drawFrame`, `drawFrameComposite`, `CharacterController` and `<pxs-character>` render to Canvas 2D in browsers, React and Vue.
-- **Authoring tools** — the `pxs-gen` CLI (exactly 11 commands), the `@pxs-gen/mcp` stdio server (exactly 8 tools) and a static local Viewer studio with showcase switching, drag-and-drop loading, zoom/facing controls, a grouped 28-action deck, whitebox comparison, guides, slot try-on and a machine diagnostics channel.
+- **Authoring tools** — the `pxs-gen` CLI (exactly 12 commands), the `@pxs-gen/mcp` stdio server (exactly 8 tools) and a static local Viewer studio with showcase switching, drag-and-drop loading, zoom/facing controls, a grouped 28-action deck, whitebox comparison, guides, slot try-on and a machine diagnostics channel.
 - **Verified characters** — Starter (`starter-humanoid`) plus Knight, Mage, Rogue, Engineer and Archer are original MIT-licensed delta bundles, all verified with `node scripts/qa-fidelity.ts --bundle <dir> --strict`: 28 actions and 110 frames each, 0 errors, 0 `POSE_MISSING`, 0 overflow, and at least 2 unique frame hashes per preset action.
 
 ## Showcase
@@ -144,18 +144,21 @@ Inside a repository checkout, substitute `node packages/cli/src/bin.ts` for `npx
 
 ### Skills
 
-Two Agent Skills ship for `pxs-gen/2.0`; install them with the [skills.sh](https://skills.sh/docs) CLI:
+Three Agent Skills ship for `pxs-gen/2.0`; install them with the [skills.sh](https://skills.sh/docs) CLI:
 
 - `pxs-character-gen` — emit guides and prompts, import reference PNGs, author, validate, render, build, simulate and preview `pxs-gen/2.0` characters: [skills/pxs-character-gen/SKILL.md](./skills/pxs-character-gen/SKILL.md).
 - `pxs-character-export` — export workspaces or bundles to sprite sheets, GIFs, frame sequences, Aseprite/TexturePacker JSON, Godot SpriteFrames, manifests and Viewer-ready ZIP archives: [skills/pxs-character-export/SKILL.md](./skills/pxs-character-export/SKILL.md).
+- `pxs-action-create` — emit action guides and prompts, slice and decompose sheets into `pxs-action-ext/2.0` extensions and draft `pxs-action-ext-proposal/1` PR proposals for open poses: [skills/pxs-action-create/SKILL.md](./skills/pxs-action-create/SKILL.md).
 
 ```bash
 npx skills add PXS-Lab/pxs-gen --skill pxs-character-gen
 npx skills add PXS-Lab/pxs-gen --skill pxs-character-export
+npx skills add PXS-Lab/pxs-gen --skill pxs-action-create
 
 # Global install for the current user
 npx skills add -g PXS-Lab/pxs-gen --skill pxs-character-gen
 npx skills add -g PXS-Lab/pxs-gen --skill pxs-character-export
+npx skills add -g PXS-Lab/pxs-gen --skill pxs-action-create
 
 # Target a specific agent environment (for example claude-code)
 npx skills add PXS-Lab/pxs-gen --skill pxs-character-export -a claude-code
@@ -209,6 +212,7 @@ If installed globally (`npm install -g @pxs-gen/mcp`), use `"command": "pxs-gen-
 9. `export ./my-hero --out ./dist/my-hero-export` writes PNG strips/grids, animated GIFs, frame sequences, Aseprite/TexturePacker JSON, Godot `SpriteFrames` and a `pxs-gen/export-manifest/1` manifest; ZIP is optional and is written only when `zip` is included (for example `--formats zip,manifest`).
 10. `guide --out ./guides` writes the three whitebox reference PNGs plus `prompt-template.md` and `prompt-template.json` (`pxs-gen/prompt-template/1`).
 11. `import ./my-hero --parts hair=./hair.png --out ./hair-delta.json` converts reference PNGs into a delta-only bundle.
+12. `slice ./my-hero --sheet ./wave.png --id wave --name Wave --frames 4 --out ./wave.json` decomposes an action sheet into a validating `pxs-action-ext/2.0` extension or, when a pose is outside the closed set, writes a `pxs-action-ext-proposal/1` PR draft under `--out-dir` (default `./pxs-action-proposals/<id>/`).
 
 ### The Static Viewer
 
@@ -278,6 +282,21 @@ The gates require: `import` exit `0`; `validate --strict` exit `0` with `{ "ok":
 
 ---
 
+## Create an action
+
+Create custom `pxs-action-ext/2.0` action extensions from a motion brief and an action spritesheet produced outside the tools. Image generation is never built into the CLI, packages or MCP server.
+
+```bash
+pxs-gen guide --subject action --id wave --name Wave --frames 4 --out ./guides/action-wave
+pxs-gen slice ./my-hero --sheet ./wave.png --id wave --name Wave --frames 4 --out ./wave.json
+```
+
+`guide --subject action` writes `action-<id>-grid.png` (256 px cells with the `SLOT_ANCHORS` crosses and ground line), `action-<id>-masks.png` (base layer silhouettes in the fixed nine-color layer key plus a legend; on by default, `--no-masks` opts out) and the `pxs-gen/prompt-template/1` prompt, which always includes the `Layer color key` section and asks for a color-coded mask sheet in its checklist as optional guidance for exact layer ownership; the `--mask` slice input itself is optional and the raw sprite sheet remains the documented default input contract. The refreshed cheapest falsifier on a real 4-frame AI-generated `wave` sheet with the final solver measured minimum `manualRedrawShare` `0.4692` (`<= 0.5` over passes 1–3; prior figure `0.5184210526315789 > 0.5`), so the raw sprite sheet (`--sheet`) is the documented default contract; `--mask` and `--layer` remain optional and are recommended when raw matching yields open-pose proposals or exact layer ownership is needed. `slice` accepts a `64 * k` strip or grid `--sheet`, an optional same-size `--mask` PNG (layer keys `cape #aa00ff`, `legs #ffff00`, `torso #00ffff`, `bust #ff00ff`, `head #ff8800`, `arms #00ff00`, `offhand #0000ff`, `weapon #ff0000`, `vfx #ffffff`; nearest key within RGB distance `<= 48`), per-layer `--layer <group>=<png>[,...]` sheets and passes `1`–`3`; closed-pose results validate as `pxs-action-ext/2.0` and write to `--out`.
+
+When a layer/frame matches no closed pose within F1 `0.5` (`POSE_OUTSIDE_CLOSED_SET`), the command exits `3` and writes a `pxs-action-ext-proposal/1` PR draft to `--out-dir` (default `./pxs-action-proposals/<id>/`): `<id>.proposal.json` (`frameCount` holds the frame count, `frames` is the layer array, placeholders are `<layer>_open_<k>`), `open-poses/<layer>-<frame>.png` samples of that layer's pixels, and a `README.md` with the motion brief, open-pose table, `requiredChanges` list and the rule that `actionLib: "2.0.0"` changes only through a reviewed PR. The command refuses `--out-dir` inside `packages/` or `fixtures/` with `OUTPUT_PATH_REFUSED` and never mutates `packages/**`, `fixtures/**`, workspace bundles or `.pxs-gen`.
+
+---
+
 ## Verified Characters
 
 Six original, MIT-licensed `pxs-gen/2.0` delta bundles ship as authoring references: the built-in Starter fixture in [`fixtures/starter-humanoid/`](./fixtures/starter-humanoid/) and five examples in [`examples/characters/`](./examples/characters/). Each bundle has complete inline rasters, 3-tone or 6-tone ramps, declared materials/symbol bindings, per-part poses covering `REQUIRED_LAYER_POSES`, and its own `LICENSE-MANIFEST.json`:
@@ -305,7 +324,7 @@ flowchart LR
   Pixel --> Render["pxs-gen/render-canvas2d\n(drawFrame · CharacterController)"]
   Runtime --> Render
   Workspace["@pxs-gen/workspace\n(checkpoints · render · build)"] --> Pixel
-  CLI["@pxs-gen/cli (11 commands)"] --> Workspace
+  CLI["@pxs-gen/cli (12 commands)"] --> Workspace
   CLI --> Viewer["@pxs-gen/viewer\n(static Viewer)"]
   Viewer --> Protocol
   Viewer --> Render
@@ -323,7 +342,7 @@ flowchart LR
 
 ### CLI Reference
 
-The CLI exposes exactly 11 commands. After `npm install -g @pxs-gen/cli` (or `npx -y @pxs-gen/cli`), the canonical invocation examples are:
+The CLI exposes exactly 12 commands. After `npm install -g @pxs-gen/cli` (or `npx -y @pxs-gen/cli`), the canonical invocation examples are:
 
 ```bash
 pxs-gen init ./my-hero --template humanoid-64
@@ -337,6 +356,7 @@ pxs-gen preview --port 4173
 pxs-gen export ./my-hero --out ./dist/my-hero-export
 pxs-gen guide --out ./guides
 pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json
+pxs-gen slice ./my-hero --sheet ./wave.png --id wave --name Wave --frames 4 --out ./wave.json
 ```
 
 | Command | Usage | Behavior |
@@ -352,6 +372,7 @@ pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json
 | `export` | `pxs-gen export <dir\|bundle.json> --out <dir> [--formats <list>] [--actions <list>] [--padding 0..16] [--facing e\|w] [--hide-equipment] [--bg transparent\|#rrggbb] [--extension <list>]` | Write deterministic PNG/GIF/frame/Aseprite/TexturePacker/Godot/manifest/ZIP exports into an empty or absent `--out` directory and print the `pxs-gen/export-manifest/1` manifest; scale is `1`, `2` or `4`. |
 | `guide` | `pxs-gen guide --subject character --out <dir> [--bg transparent\|#rrggbb]` | Write the three whitebox reference PNGs plus `prompt-template.md` and `prompt-template.json` (`pxs-gen/prompt-template/1`); scale defaults to `4` (accepts `1..8`). |
 | `import` | `pxs-gen import <dir\|bundle.json> --parts <slot>=<png>[,...] [--poses <slot>:<variant>=<png>[,...]] [--id <character-id>] [--ramp 3\|6] [--bg transparent\|#rrggbb] [--name-ramp <slot>=<name>[,...]] [--out <file>] [--write]` | Convert reference PNGs into a delta-only bundle, writing canonical JSON with `--out` or `<dir>/character.json` transactionally with `--write`; dry run otherwise. |
+| `slice` | `pxs-gen slice <dir\|bundle.json> --sheet <png> --id <action-id> --name <text> --frames <n> [--layout strip\|grid] [--columns <n>] [--loop\|--no-loop] [--duration <ms>] [--mask <png>] [--layer <group>=<png>[,...]] [--align 0..8] [--colors 4\|8\|16] [--pass 1\|2\|3] [--bg transparent\|#rrggbb] [--out <file>] [--out-dir <dir>]` | Decompose an action sheet into a validating `pxs-action-ext/2.0` extension (`--out`) or write a `pxs-action-ext-proposal/1` PR draft under `--out-dir`. |
 
 ### Package Ecosystem
 
@@ -360,12 +381,12 @@ Three lockstep-versioned packages are published from this repository:
 | Package | Audience | Role |
 | :--- | :--- | :--- |
 | `pxs-gen` | App and game developers | Zero-dependency ESM core exporting `protocol`, `pixel`, `runtime` and `render-canvas2d`. |
-| `@pxs-gen/cli` | Creators, agents, CI | `pxs-gen` CLI (11 commands), `humanoid-64` template staging `starter-humanoid`, and static Viewer server + assets. |
+| `@pxs-gen/cli` | Creators, agents, CI | `pxs-gen` CLI (12 commands), `humanoid-64` template staging `starter-humanoid`, and static Viewer server + assets. |
 | `@pxs-gen/mcp` | AI coding agents | `pxs-gen-mcp` stdio server exposing 8 character tools. |
 
 Six private internal workspace modules compile into those distributions: `@pxs-gen/protocol`, `@pxs-gen/pixel`, `@pxs-gen/runtime`, `@pxs-gen/render-canvas2d` into `pxs-gen`; `@pxs-gen/workspace` and `@pxs-gen/viewer` into `@pxs-gen/cli`; `@pxs-gen/workspace` into `@pxs-gen/mcp`.
 
-Further reading: [Protocol v2 contract](./docs/protocol-v2.md) · [Releasing & npm OIDC guide](./docs/releasing.md) · [Authoring Skill](./skills/pxs-character-gen/SKILL.md) · [Export Skill](./skills/pxs-character-export/SKILL.md)
+Further reading: [Protocol v2 contract](./docs/protocol-v2.md) · [Releasing & npm OIDC guide](./docs/releasing.md) · [Authoring Skill](./skills/pxs-character-gen/SKILL.md) · [Export Skill](./skills/pxs-character-export/SKILL.md) · [Action Skill](./skills/pxs-action-create/SKILL.md)
 
 ---
 

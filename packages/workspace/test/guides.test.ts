@@ -5,14 +5,18 @@ import {
   EQUIPMENT_SLOTS,
   GROUND_Y,
   LAYER_GROUPS,
+  POSE_VARIANTS,
   REQUIRED_LAYER_POSES,
   type EquipmentSlot,
 } from '@pxs-gen/protocol';
 
 import {
   SLOT_REGIONS,
+  WorkspaceError,
+  buildActionGuide,
   buildCharacterGuide,
   decodePng,
+  type ActionGuide,
   type CharacterGuide,
   type GuideImage,
 } from '../src/index.ts';
@@ -254,5 +258,216 @@ test('character guide prompt has the fixed section order, slot table, pose matri
   for (const word of PROVIDER_WORDS) {
     const pattern = new RegExp(`(?:^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`);
     assert.equal(pattern.test(lowered), false, `prompt must not name provider "${word}"`);
+  }
+});
+
+const ACTION_SECTIONS = [
+  'Goal',
+  'Canvas and grid',
+  'Motion brief',
+  'Layer color key',
+  'Pose rules',
+  'Negative constraints',
+  'Output checklist',
+] as const;
+
+const LAYER_KEY_COLORS = {
+  cape: '#aa00ff',
+  legs: '#ffff00',
+  torso: '#00ffff',
+  bust: '#ff00ff',
+  head: '#ff8800',
+  arms: '#00ff00',
+  offhand: '#0000ff',
+  weapon: '#ff0000',
+  vfx: '#ffffff',
+} as const;
+
+function actionImageByName(guide: ActionGuide, name: string): GuideImage {
+  const image = guide.images.find((entry) => entry.name === name);
+  assert.ok(image, `missing action guide image ${name}`);
+  return image;
+}
+
+test('action guide emits a deterministic frames*256 x 256 grid strip with one idle whitebox cell per frame', () => {
+  const guide = buildActionGuide({ actionId: 'wave', name: 'Wave', frames: 3, background: 'transparent', masks: false });
+  assert.deepEqual(guide.images.map((image) => image.name), ['action-wave-grid.png']);
+  const grid = guide.images[0]!;
+  assert.equal(grid.width, 3 * 256);
+  assert.equal(grid.height, 256);
+  assert.equal(grid.rgba.length, grid.width * grid.height * 4);
+  const decoded = decodePng(grid.png, { maxDimension: 4096 });
+  assert.equal(decoded.width, grid.width);
+  assert.equal(decoded.height, grid.height);
+  assert.deepEqual(decoded.rgba, grid.rgba);
+
+  const again = buildActionGuide({ actionId: 'wave', name: 'Wave', frames: 3, background: 'transparent', masks: false });
+  assert.deepEqual(again, guide);
+  assert.deepEqual(again.prompt, guide.prompt);
+
+  // Cell 0 and cell 1 share identical interior pixels; cell 0 carries a whitebox silhouette.
+  for (const [x, y] of [[10, 10], [130, 142], [130, 100], [20, 180]] as const) {
+    assert.deepEqual(pixel(grid, x, y), pixel(grid, x + 256, y), `cell 1 matches cell 0 at ${x},${y}`);
+  }
+  const background = pixel(grid, 10, 10);
+  let opaque = 0;
+  for (let y = 0; y < 256; y += 1) {
+    for (let x = 0; x < 256; x += 1) {
+      if (pixel(grid, x, y).join(',') !== background.join(',')) opaque += 1;
+    }
+  }
+  assert.ok(opaque > 100, 'whitebox idle frame is rendered in the cell');
+
+  // Cell borders use the grid color on the outer edge between cells.
+  const border = pixel(grid, 255, 100);
+  assert.equal(border[3], 255);
+  assert.deepEqual(pixel(grid, 511, 100), border);
+  assert.deepEqual(pixel(grid, 0, 0), border);
+
+  // Ground line sits at y = 50 * 4 = 200 across the full strip.
+  for (let x = 0; x < grid.width; x += 1) {
+    assert.deepEqual(pixel(grid, x, 200), [255, 45, 85, 255], `ground line at x=${x}`);
+  }
+
+  // SLOT_ANCHORS crosses: head anchor [0, -15] lands at (32*4+2, (50-15)*4+2) in every cell.
+  for (let cell = 0; cell < 3; cell += 1) {
+    assert.deepEqual(pixel(grid, cell * 256 + 130, 142), [255, 230, 0, 255], `head anchor cross in cell ${cell}`);
+  }
+});
+
+test('action guide rejects invalid frames, action ids and empty names', () => {
+  const base = { name: 'Wave', background: 'transparent', masks: false } as const;
+  for (const frames of [0, 17, 1.5, -1]) {
+    assert.throws(
+      () => buildActionGuide({ ...base, actionId: 'wave', frames }),
+      (error: unknown) => error instanceof WorkspaceError && error.code === 'WORKSPACE_INVALID',
+      `frames ${frames} is rejected`,
+    );
+  }
+  for (const actionId of ['Walk', 'idle', '', '1wave', 'bad-id', 'a'.repeat(33)]) {
+    assert.throws(
+      () => buildActionGuide({ ...base, actionId, frames: 4 }),
+      (error: unknown) => error instanceof WorkspaceError && error.code === 'WORKSPACE_INVALID',
+      `action id "${actionId}" is rejected`,
+    );
+  }
+  assert.throws(
+    () => buildActionGuide({ ...base, actionId: 'wave', name: '   ', frames: 4 }),
+    (error: unknown) => error instanceof WorkspaceError && error.code === 'WORKSPACE_INVALID',
+  );
+});
+
+test('action guide mask image carries all nine layer key colors and a legend row', () => {
+  const guide = buildActionGuide({ actionId: 'wave', name: 'Wave', frames: 2, background: '#101010', masks: true });
+  assert.deepEqual(guide.images.map((image) => image.name), ['action-wave-grid.png', 'action-wave-masks.png']);
+  assert.equal(guide.images[0]!.width, 2 * 256);
+  assert.equal(guide.images[0]!.height, 256);
+  const masks = actionImageByName(guide, 'action-wave-masks.png');
+  assert.equal(masks.rgba.length, masks.width * masks.height * 4);
+  assert.ok(masks.height > 256, 'legend row sits below the frame strip');
+  const decoded = decodePng(masks.png, { maxDimension: 4096 });
+  assert.equal(decoded.width, masks.width);
+  assert.equal(decoded.height, masks.height);
+  assert.deepEqual(decoded.rgba, masks.rgba);
+
+  const keyRgb = new Map<string, string>();
+  for (const [layer, hex] of Object.entries(LAYER_KEY_COLORS)) {
+    const rgb = [
+      Number.parseInt(hex.slice(1, 3), 16),
+      Number.parseInt(hex.slice(3, 5), 16),
+      Number.parseInt(hex.slice(5, 7), 16),
+      255,
+    ].join(',');
+    keyRgb.set(layer, rgb);
+    let found = 0;
+    for (let y = 0; y < masks.height; y += 1) {
+      for (let x = 0; x < masks.width; x += 1) {
+        if (pixel(masks, x, y).join(',') === rgb) found += 1;
+      }
+    }
+    assert.ok(found > 0, `mask image contains legend/key color ${hex} for ${layer}`);
+  }
+
+  // Every base body layer silhouette uses its key color inside the first cell.
+  const stripColors = new Set<string>();
+  for (let y = 0; y < 256; y += 1) {
+    for (let x = 0; x < 256; x += 1) stripColors.add(pixel(masks, x, y).join(','));
+  }
+  for (const layer of ['legs', 'torso', 'bust', 'head', 'arms']) {
+    assert.ok(stripColors.has(keyRgb.get(layer)!), `base ${layer} silhouette is filled with its key color`);
+  }
+
+  const again = buildActionGuide({ actionId: 'wave', name: 'Wave', frames: 2, background: '#101010', masks: true });
+  assert.deepEqual(again, guide);
+});
+
+test('action guide mask image keeps a transparent background independent of the sprite --bg key', () => {
+  for (const background of ['#ff00ff', '#101010'] as const) {
+    const guide = buildActionGuide({ actionId: 'wave', name: 'Wave', frames: 1, background, masks: true });
+    const masks = actionImageByName(guide, 'action-wave-masks.png');
+    assert.deepEqual(pixel(masks, 0, 0), [0, 0, 0, 0], `mask exterior is transparent for --bg ${background}`);
+    assert.deepEqual(pixel(masks, 10, 10), [0, 0, 0, 0], `mask exterior pixel stays background for --bg ${background}`);
+    const pixels = new Set<string>();
+    for (let y = 0; y < masks.height; y += 1) {
+      for (let x = 0; x < masks.width; x += 1) pixels.add(pixel(masks, x, y).join(','));
+    }
+    for (const hex of Object.values(LAYER_KEY_COLORS)) {
+      const rgb = [Number.parseInt(hex.slice(1, 3), 16), Number.parseInt(hex.slice(3, 5), 16), Number.parseInt(hex.slice(5, 7), 16), 255].join(',');
+      assert.ok(pixels.has(rgb), `mask keeps layer key ${hex} for --bg ${background}`);
+    }
+  }
+});
+
+test('action guide prompt has the fixed section order, all PoseVariant ids and always requests the color-coded mask sheet', () => {
+  const plain = buildActionGuide({
+    actionId: 'wave', name: 'Wave', frames: 4, background: 'transparent', masks: false, loop: true,
+  });
+  assert.equal(plain.prompt.schema, 'pxs-gen/prompt-template/1');
+  assert.equal(plain.prompt.subject, 'action');
+  let previous = -1;
+  for (const heading of ACTION_SECTIONS) {
+    const index = plain.prompt.text.indexOf(`## ${heading}`);
+    assert.ok(index > previous, `section ${heading} appears in order`);
+    previous = index;
+  }
+  assert.equal(plain.prompt.text.includes('## Layer color key'), true);
+  for (const feature of ['4-frame 4 x 1 spritesheet', '64x64', 'Wave', 'loop: true', 'dx/dy', '[-8, 8]', 'color-coded layer-mask sheet', '--mask']) {
+    assert.ok(plain.prompt.text.includes(feature), `plain prompt includes ${feature}`);
+  }
+  for (const pose of POSE_VARIANTS) {
+    assert.ok(plain.prompt.text.includes(pose), `plain prompt names pose ${pose}`);
+  }
+  for (const layer of LAYER_GROUPS) {
+    assert.ok(plain.prompt.text.includes(layer), `plain prompt names layer ${layer}`);
+  }
+  const plainLowered = plain.prompt.text.toLowerCase();
+  for (const color of Object.values(LAYER_KEY_COLORS)) {
+    assert.equal(plainLowered.includes(color), true, `plain prompt includes layer key color ${color}`);
+  }
+  for (const word of PROVIDER_WORDS) {
+    const pattern = new RegExp(`(?:^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`);
+    assert.equal(pattern.test(plainLowered), false, `action prompt must not name provider "${word}"`);
+  }
+
+  const maskedSameLoop = buildActionGuide({
+    actionId: 'wave', name: 'Wave', frames: 4, background: 'transparent', masks: true, loop: true,
+  });
+  assert.deepEqual(maskedSameLoop.prompt, plain.prompt, 'prompt text is independent of mask image emission');
+
+  const masked = buildActionGuide({
+    actionId: 'wave', name: 'Wave', frames: 4, background: 'transparent', masks: true,
+  });
+  const maskedText = masked.prompt.text;
+  const motionIndex = maskedText.indexOf('## Motion brief');
+  const keyIndex = maskedText.indexOf('## Layer color key');
+  const poseIndex = maskedText.indexOf('## Pose rules');
+  assert.ok(motionIndex >= 0 && keyIndex > motionIndex && poseIndex > keyIndex, 'layer color key sits between Motion brief and Pose rules');
+  assert.ok(maskedText.includes('loop: false'), 'loop defaults to false');
+  for (const [layer, color] of Object.entries(LAYER_KEY_COLORS)) {
+    assert.ok(maskedText.includes(color), `masked prompt includes ${layer} key color ${color}`);
+    assert.ok(new RegExp(`(?:^|[^a-z0-9_])${layer}(?:$|[^a-z0-9_])`).test(maskedText), `masked prompt names ${layer}`);
+  }
+  for (const pose of POSE_VARIANTS) {
+    assert.ok(maskedText.includes(pose), `masked prompt names pose ${pose}`);
   }
 });

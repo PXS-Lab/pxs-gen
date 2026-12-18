@@ -1,15 +1,21 @@
-import { compileV2Character } from '@pxs-gen/pixel';
+import { compileV2Character, composeV2Frame, type V2LayerTransform, type V2ScenePart } from '@pxs-gen/pixel';
 import {
   BODY_GUIDE_ORIGIN,
   BODY_GUIDE_SIZE,
+  BODY_SLOTS,
   EQUIPMENT_SLOTS,
   GROUND_Y,
+  HUMANOID_64_BASE,
   LAYER_GROUPS,
+  POSE_VARIANTS,
+  PRESET_ACTION_IDS,
   REQUIRED_LAYER_POSES,
   SLOT_ANCHORS,
   createHumanoid64WhiteboxBundle,
+  type BodySlot,
   type EquipmentSlot,
   type LayerGroup,
+  type PoseVariant,
 } from '@pxs-gen/protocol';
 
 import { encodePng } from './png.ts';
@@ -33,6 +39,11 @@ export interface PromptTemplate {
 }
 
 export interface CharacterGuide {
+  images: readonly GuideImage[];
+  prompt: PromptTemplate;
+}
+
+export interface ActionGuide {
   images: readonly GuideImage[];
   prompt: PromptTemplate;
 }
@@ -72,10 +83,64 @@ const LEGEND_SWATCH_WIDTH = 4;
 const LEGEND_SWATCH_HEIGHT = 5;
 const LEGEND_SWATCH_GAP = 2;
 const LEGEND_TEXT_COLUMNS = Math.max(...EQUIPMENT_SLOTS.map((slot) => slot.length)) * 6;
+const LAYER_LEGEND_GAP = 3;
+const ACTION_SCALE = 4;
+const ACTION_CELL_SIZE = 64 * ACTION_SCALE;
+const ACTION_GRID_HEIGHT = 64 * ACTION_SCALE;
+const ACTION_ID_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
+const BODY_LAYER: Readonly<Record<BodySlot, LayerGroup>> = {
+  head: 'head',
+  torso: 'torso',
+  bust: 'bust',
+  arms: 'arms',
+  legs: 'legs',
+};
+
+const LAYER_KEY_COLORS: Readonly<Record<LayerGroup, Color>> = {
+  cape: [0xaa, 0x00, 0xff, 255],
+  legs: [0xff, 0xff, 0x00, 255],
+  torso: [0x00, 0xff, 0xff, 255],
+  bust: [0xff, 0x00, 0xff, 255],
+  head: [0xff, 0x88, 0x00, 255],
+  arms: [0x00, 0xff, 0x00, 255],
+  offhand: [0x00, 0x00, 0xff, 255],
+  weapon: [0xff, 0x00, 0x00, 255],
+  vfx: [0xff, 0xff, 0xff, 255],
+};
+
+const LAYER_KEY_HEX: Readonly<Record<LayerGroup, string>> = {
+  cape: '#aa00ff',
+  legs: '#ffff00',
+  torso: '#00ffff',
+  bust: '#ff00ff',
+  head: '#ff8800',
+  arms: '#00ff00',
+  offhand: '#0000ff',
+  weapon: '#ff0000',
+  vfx: '#ffffff',
+};
+
+const POSE_DESCRIPTIONS: Readonly<Record<PoseVariant, string>> = {
+  default: 'neutral rest pose of the part',
+  idle_a: 'idle breathing frame A',
+  idle_b: 'idle breathing frame B',
+  walk_a: 'walk contact frame A',
+  pass_a: 'walk passing frame A',
+  walk_b: 'walk contact frame B',
+  pass_b: 'walk passing frame B',
+  windup: 'strike windup before impact',
+  strike: 'forward strike at full extension',
+  follow: 'follow-through after impact',
+  thrust: 'straight thrust extension',
+  guard_low: 'low guard with the part tucked down',
+  upward: 'upward swing or raised guard',
+  back_swing: 'backward swing behind the body',
+};
 
 /** Minimal built-in 5x7 pixel font covering the eight slot ids. */
 const FONT_5X7: Readonly<Record<string, readonly string[]>> = {
   a: ['.....', '.###.', '....#', '.####', '#...#', '#...#', '.####'],
+  b: ['#....', '#....', '####.', '#...#', '#...#', '#...#', '####.'],
   c: ['.....', '.###.', '#...#', '#....', '#....', '#...#', '.###.'],
   d: ['....#', '....#', '.####', '#...#', '#...#', '#...#', '.####'],
   e: ['.....', '.###.', '#...#', '#####', '#....', '#...#', '.###.'],
@@ -91,7 +156,10 @@ const FONT_5X7: Readonly<Record<string, readonly string[]>> = {
   r: ['.....', '#.##.', '##...', '#....', '#....', '#....', '#....'],
   s: ['.....', '.####', '#....', '.###.', '....#', '....#', '####.'],
   t: ['.#...', '.#...', '###..', '.#...', '.#...', '.#...', '..##.'],
+  u: ['.....', '#...#', '#...#', '#...#', '#...#', '#...#', '.####'],
+  v: ['.....', '#...#', '#...#', '#...#', '#...#', '.#.#.', '..#..'],
   w: ['.....', '#...#', '#...#', '#...#', '#.#.#', '#.#.#', '.#.#.'],
+  x: ['.....', '#...#', '.#.#.', '..#..', '..#..', '.#.#.', '#...#'],
   _: ['.....', '.....', '.....', '.....', '.....', '.....', '#####'],
 };
 
@@ -393,5 +461,261 @@ export function buildCharacterGuide(options: { background: GuideBackground; scal
       toGuideImage('character-anchor-grid.png', size, size, gridRgba),
     ],
     prompt: buildCharacterPrompt(),
+  };
+}
+
+function layerLegendWidth(): number {
+  let width = LEGEND_LEFT_PAD + LEGEND_RIGHT_PAD;
+  for (const layer of LAYER_GROUPS) {
+    width += LEGEND_SWATCH_WIDTH + LEGEND_SWATCH_GAP + layer.length * 6;
+  }
+  return width + LAYER_LEGEND_GAP * (LAYER_GROUPS.length - 1);
+}
+
+function drawLayerLegend(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  top: number,
+): void {
+  let cursorX = LEGEND_LEFT_PAD;
+  for (const layer of LAYER_GROUPS) {
+    const color = LAYER_KEY_COLORS[layer];
+    for (let dy = 0; dy < LEGEND_SWATCH_HEIGHT; dy += 1) {
+      for (let dx = 0; dx < LEGEND_SWATCH_WIDTH; dx += 1) {
+        setPixel(rgba, width, height, cursorX + dx, top + 1 + dy, color);
+      }
+    }
+    drawLabel(rgba, width, height, layer, cursorX + LEGEND_SWATCH_WIDTH + LEGEND_SWATCH_GAP, top, color, 1);
+    cursorX += LEGEND_SWATCH_WIDTH + LEGEND_SWATCH_GAP + layer.length * 6 + LAYER_LEGEND_GAP;
+  }
+}
+
+function renderBaseLayerSilhouettes(): Readonly<Record<LayerGroup, Uint8Array>> {
+  const palette = createHumanoid64WhiteboxBundle().palette;
+  const silhouettes = {} as Record<LayerGroup, Uint8Array>;
+  for (const layer of LAYER_GROUPS) {
+    const scene: V2ScenePart[] = [];
+    for (const slot of BODY_SLOTS) {
+      if (BODY_LAYER[slot] !== layer) continue;
+      const part = HUMANOID_64_BASE.bodyParts[slot];
+      scene.push({
+        slot,
+        part,
+        layer,
+        isBase: true,
+        raster: part.raster.default,
+        dx: 0,
+        dy: 0,
+        requestedPose: 'default',
+        resolvedPose: 'default',
+        fallbackSource: 'base',
+        sourcePath: `/base/bodyParts/${slot}`,
+        noOutline: part.noOutline === true,
+      });
+    }
+    const transforms = {} as Record<LayerGroup, V2LayerTransform>;
+    for (const group of LAYER_GROUPS) {
+      transforms[group] = { dx: 0, dy: 0, variant: 'default', hidden: group !== layer, partOverride: null };
+    }
+    const composed = composeV2Frame(scene, transforms, palette);
+    const silhouette = new Uint8Array(64 * 64);
+    for (let index = 0; index < silhouette.length; index += 1) {
+      if (composed.rgba[index * 4 + 3]! > 0) silhouette[index] = 1;
+    }
+    silhouettes[layer] = silhouette;
+  }
+  return silhouettes;
+}
+
+function buildActionPrompt(options: {
+  actionId: string;
+  name: string;
+  frames: number;
+  loop: boolean;
+}): PromptTemplate {
+  const { actionId, name, frames, loop } = options;
+  const layerRows = LAYER_GROUPS.map((layer) => {
+    const variants = ['default', ...REQUIRED_LAYER_POSES[layer]];
+    return `| \`${layer}\` | ${variants.map((variant) => `\`${variant}\``).join(', ')} |`;
+  });
+  const poseRows = POSE_VARIANTS.map((pose) => `- \`${pose}\`: ${POSE_DESCRIPTIONS[pose]}.`);
+  const colorKeyLines = [
+    'Provide a matching color-coded mask sheet so each pixel belongs to one layer:',
+    '',
+    ...LAYER_GROUPS.map((layer) => `- \`${layer}\`: \`${LAYER_KEY_HEX[layer]}\``),
+    '',
+    '- Background: transparent or #000000; no other pixels.',
+    '',
+  ];
+  const checklistLines = [
+    `- One ${frames} x 1 PNG spritesheet with ${frames} frames, each cell 64x64.`,
+    '- Every frame respects the ground line, the closed pose rules, the palette and the negative constraints.',
+    '- A color-coded layer-mask sheet with the same pixel dimensions as the spritesheet, using only the nine layer color keys above plus the background color.',
+    '- Slice the sheet and mask sheet with `pxs-gen slice --mask <mask.png>`, then validate the emitted extension with `pxs-gen validate --strict`.',
+  ];
+  const lines = [
+    '## Goal',
+    '',
+    `Create one original ${frames}-frame ${frames} x 1 spritesheet (each cell 64x64) for the \`${actionId}\` action on the humanoid-64 base rig in pxs-gen/2.0.`,
+    'Keep the same character silhouette, proportions and palette as the whitebox guide sheet.',
+    '',
+    '## Canvas and grid',
+    '',
+    `- Sheet: exactly ${frames} x 1 cells, each cell 64x64 pixels, read left to right (row-major).`,
+    '- Ground line: groundY 50 in every cell; standing pixels rest just above the ground line.',
+    '- Background: transparent or one solid key color chosen by the user; no scenery, no texture, no vignette.',
+    '- Edges: nearest-neighbor hard edges on whole pixels; no anti-aliasing, no blur, no soft brush.',
+    '- The guide strip shows the idle frame repeated in every cell with cell borders, the ground line and SLOT_ANCHORS crosses.',
+    '',
+    '## Motion brief',
+    '',
+    `- name: ${name}`,
+    `- frames: ${frames}`,
+    `- loop: ${loop ? 'true' : 'false'}`,
+    '',
+    '## Layer color key',
+    '',
+    ...colorKeyLines,
+    '## Pose rules',
+    '',
+    'These 14 closed PoseVariant ids are the only pose ids allowed; do not invent new pose ids:',
+    '',
+    ...poseRows,
+    '',
+    'Required variants per layer from REQUIRED_LAYER_POSES (in addition to `default`):',
+    '',
+    '| Layer | Allowed variants |',
+    '| --- | --- |',
+    ...layerRows,
+    '',
+    '- Per-frame whole-body offset: `dx/dy` within `[-8, 8]` pixels around the groundY 50 anchor.',
+    '- Keep each layer inside its own silhouette and keep the head, torso, arms and legs attached between frames.',
+    '',
+    '## Negative constraints',
+    '',
+    '- No text, no watermark, no logo, no signature.',
+    '- No shadow on the background and no glow outside the silhouette.',
+    '- No cropped pixels at the canvas edge.',
+    '- No anti-aliasing, gradients or semi-transparent pixels.',
+    '- No poses outside the closed 14 PoseVariant ids.',
+    '- No third-party characters, trademarks or copied designs.',
+    '',
+    '## Output checklist',
+    '',
+    ...checklistLines,
+  ];
+  return {
+    schema: 'pxs-gen/prompt-template/1',
+    subject: 'action',
+    text: `${lines.join('\n')}\n`,
+  };
+}
+
+export function buildActionGuide(options: {
+  actionId: string;
+  name: string;
+  frames: number;
+  background: GuideBackground;
+  masks: boolean;
+  loop?: boolean;
+}): ActionGuide {
+  const { actionId, name, frames, masks } = options;
+  const loop = options.loop ?? false;
+  if (!ACTION_ID_PATTERN.test(actionId) || (PRESET_ACTION_IDS as readonly string[]).includes(actionId)) {
+    throw new WorkspaceError(
+      'WORKSPACE_INVALID',
+      'action id must match ^[a-z][a-z0-9_]{0,31}$ and must not be a preset id',
+      { actionId },
+    );
+  }
+  if (name.trim().length === 0) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'action name must not be empty', { name });
+  }
+  if (!Number.isSafeInteger(frames) || frames < 1 || frames > 16) {
+    throw new WorkspaceError('WORKSPACE_INVALID', 'action guide frames must be an integer between 1 and 16', { frames });
+  }
+  const background = parseBackground(options.background);
+  const stripWidth = frames * ACTION_CELL_SIZE;
+  const whiteboxFrame = compileV2Character(createHumanoid64WhiteboxBundle()).frames['idle']!.frames[0]!;
+  const cellRgba = renderWhitebox(whiteboxFrame.rgba, background, ACTION_SCALE, false);
+
+  const gridRgba = new Uint8Array(stripWidth * ACTION_GRID_HEIGHT * 4);
+  const rowBytes = ACTION_CELL_SIZE * 4;
+  for (let cell = 0; cell < frames; cell += 1) {
+    const cellOffsetX = cell * ACTION_CELL_SIZE;
+    for (let row = 0; row < ACTION_GRID_HEIGHT; row += 1) {
+      const from = row * rowBytes;
+      const to = (row * stripWidth + cellOffsetX) * 4;
+      gridRgba.set(cellRgba.subarray(from, from + rowBytes), to);
+    }
+  }
+  for (let cell = 0; cell < frames; cell += 1) {
+    const x0 = cell * ACTION_CELL_SIZE;
+    drawRectOutline(
+      gridRgba,
+      stripWidth,
+      ACTION_GRID_HEIGHT,
+      x0,
+      0,
+      x0 + ACTION_CELL_SIZE - 1,
+      ACTION_GRID_HEIGHT - 1,
+      GRID_COLOR,
+    );
+  }
+  for (let x = 0; x < stripWidth; x += 1) {
+    setPixel(gridRgba, stripWidth, ACTION_GRID_HEIGHT, x, GROUND_Y * ACTION_SCALE, GROUND_COLOR);
+  }
+  for (let cell = 0; cell < frames; cell += 1) {
+    const cellOffsetX = cell * ACTION_CELL_SIZE;
+    for (const anchor of Object.values(SLOT_ANCHORS)) {
+      const [cx, cy] = anchorCenter(anchor, ACTION_SCALE);
+      drawCross(gridRgba, stripWidth, ACTION_GRID_HEIGHT, cellOffsetX + cx, cy, 2, ANCHOR_COLOR);
+    }
+  }
+
+  const images: GuideImage[] = [
+    toGuideImage(`action-${actionId}-grid.png`, stripWidth, ACTION_GRID_HEIGHT, gridRgba),
+  ];
+
+  if (masks) {
+    const legendHeight = LEGEND_ROW_HEIGHT;
+    const masksWidth = Math.max(stripWidth, layerLegendWidth());
+    const masksHeight = ACTION_GRID_HEIGHT + legendHeight;
+    // The mask guide keeps a transparent background independent of the sprite
+    // --bg setting so a sprite key can never collide with a layer key color.
+    const masksRgba = new Uint8Array(masksWidth * masksHeight * 4);
+    const silhouettes = renderBaseLayerSilhouettes();
+    for (let cell = 0; cell < frames; cell += 1) {
+      const cellOffsetX = cell * ACTION_CELL_SIZE;
+      for (const layer of LAYER_GROUPS) {
+        const silhouette = silhouettes[layer];
+        const color = LAYER_KEY_COLORS[layer];
+        for (let y = 0; y < 64; y += 1) {
+          for (let x = 0; x < 64; x += 1) {
+            if (silhouette[y * 64 + x] !== 1) continue;
+            for (let dy = 0; dy < ACTION_SCALE; dy += 1) {
+              for (let dx = 0; dx < ACTION_SCALE; dx += 1) {
+                setPixel(
+                  masksRgba,
+                  masksWidth,
+                  masksHeight,
+                  cellOffsetX + x * ACTION_SCALE + dx,
+                  y * ACTION_SCALE + dy,
+                  color,
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+    drawLayerLegend(masksRgba, masksWidth, masksHeight, ACTION_GRID_HEIGHT);
+    images.push(toGuideImage(`action-${actionId}-masks.png`, masksWidth, masksHeight, masksRgba));
+  }
+
+  return {
+    images,
+    prompt: buildActionPrompt({ actionId, name, frames, loop }),
   };
 }

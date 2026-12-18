@@ -379,7 +379,7 @@ The four core packages are DOM-free at import time and have zero third-party run
 
 ---
 
-## 10. CLI Contract (11 Commands)
+## 10. CLI Contract (12 Commands)
 
 Run `pxs-gen <command>` (or `node packages/cli/src/bin.ts <command>` in a checkout):
 
@@ -396,6 +396,7 @@ pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--sp
 pxs-gen export <dir|bundle.json> --out <dir> [--formats <list>] [--actions <list>] [--padding 0..16] [--facing e|w] [--hide-equipment] [--bg transparent|#rrggbb] [--extension <list>]
 pxs-gen guide --subject character --out <dir> [--bg transparent|#rrggbb]
 pxs-gen import <dir|bundle.json> --parts <slot>=<png>[,...] [--poses <slot>:<variant>=<png>[,...]] [--id <character-id>] [--ramp 3|6] [--bg transparent|#rrggbb] [--name-ramp <slot>=<name>[,...]] [--fit] [--out <file>] [--write]
+pxs-gen slice <dir|bundle.json> --sheet <png> --id <action-id> --name <text> --frames <n> [--layout strip|grid] [--columns <n>] [--loop|--no-loop] [--duration <ms>] [--mask <png>] [--layer <group>=<png>[,...]] [--align 0..8] [--colors 4|8|16] [--pass 1|2|3] [--bg transparent|#rrggbb] [--out <file>] [--out-dir <dir>]
 ```
 
 - `init`: creates a workspace in an empty/new directory from the single built-in template `humanoid-64` (bundle id `starter-humanoid`) with initial `checkpoint-1` named `init` at revision 1. Unknown templates return `TEMPLATE_UNKNOWN`; non-empty directories return `INIT_DIR_NOT_EMPTY`.
@@ -409,6 +410,7 @@ pxs-gen import <dir|bundle.json> --parts <slot>=<png>[,...] [--poses <slot>:<var
 - `export`: writes deterministic PNG spritesheets, GIFs, frame sequences, Aseprite/TexturePacker JSON, a Godot `SpriteFrames` scene and a `pxs-gen/export-manifest/1` manifest based on the selected formats, plus a Viewer-ready ZIP when `zip` is included (optional, not in the defaults); scale accepts `1`, `2` or `4`, padding `0..16`, facing `e|w`, background `transparent` or `#rrggbb`. Stdout is `canonicalStringify(manifest)` plus newline; the output directory must be empty or absent.
 - `guide`: writes the three deterministic reference PNGs (`character-whitebox.png`, `character-slot-regions.png`, `character-anchor-grid.png`) plus `prompt-template.md` and `prompt-template.json` (`pxs-gen/prompt-template/1`) to `--out`; defaults are subject `character`, background `transparent` and scale `4` (integer `1..8`). Stdout is `canonicalStringify({ out, files, schema })`.
 - `import`: converts reference PNGs into a delta-only bundle on the positional target's own base (`<dir>/character.json` for a workspace directory, or the given `bundle.json`; `fixtures/starter-humanoid/character.json` is only an explicit example target inside a repo checkout, not a default) using `--parts`, optional `--poses`, `--id`, `--ramp 3|6`, `--bg`, `--name-ramp`, `--fit`, `--out` or `--write`; without `--out` or `--write` it is a dry run. `--id` defaults to `<base-id>-variant` and must be at most 54 characters (derived part and ramp ids use the longest `arms_gear-`/`arms_gear_` prefix budget; longer ids fail `IMPORT_INPUT_INVALID` before conversion). Stdout is `canonicalStringify({ ok, diagnostics, parts, written? })`; exit `0` when `ok`, `3` when diagnostics block import, `1` on usage and `2` on input errors.
+- `slice`: decomposes an action spritesheet into a validating `pxs-action-ext/2.0` extension (`--out`) or writes a `pxs-action-ext-proposal/1` PR draft under `--out-dir` (default `./pxs-action-proposals/<action-id>/`); exit `0` closed-pose extension emitted, `3` proposal required or sheet unusable, `1` usage and `2` input errors (`SHEET_INVALID`, `INPUT_INVALID`, `OUTPUT_PATH_REFUSED`). Stdout is `canonicalStringify({ ok, manualRedrawShare, diagnostics, perFrame, output? })`.
 
 Canonical example invocations after `npm install -g @pxs-gen/cli` (or `npx -y @pxs-gen/cli`):
 
@@ -424,6 +426,7 @@ pxs-gen preview --port 4173
 pxs-gen export ./my-hero --out ./dist/my-hero-export
 pxs-gen guide --out ./guides
 pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json
+pxs-gen slice ./my-hero --sheet ./wave.png --id wave --name Wave --frames 4 --out ./wave.json
 ```
 
 Exit codes: `0` success; `1` usage error; `2` malformed input/workspace; `3` validation failure; `4` other workspace errors. Unknown commands or flags return a usage error.
@@ -556,6 +559,39 @@ The prompt template uses a fixed structure with original text and no provider na
 
 ---
 
+## Action slicing
+
+`pxs-gen guide --subject action --id <action-id> --name <text> --frames <n> --out <dir> [--loop] [--masks|--no-masks] [--bg transparent|#rrggbb]` writes `action-<id>-grid.png` (`frames * 256` × `256`, one whitebox `idle` frame 0 per cell with `SLOT_ANCHORS` crosses, cell borders and the ground line), `action-<id>-masks.png` (base `LayerGroup` silhouettes filled with the layer color key plus a legend row; emitted by default, `--no-masks` opts out) and a `pxs-gen/prompt-template/1` prompt that always includes the `Layer color key` section and asks for a color-coded mask sheet in its checklist as optional guidance for exact layer ownership; the `--mask` slice input itself is optional and the raw sprite sheet remains the documented default input contract. `slice` decomposes a matching raw spritesheet into a `pxs-action-ext/2.0` extension.
+
+Input contracts for `pxs-gen slice <dir|bundle.json> --sheet <png> --id <action-id> --name <text> --frames <n> [--layout strip|grid] [--columns <n>] [--loop|--no-loop] [--duration <ms>] [--mask <png>] [--layer <group>=<png>[,...]] [--align 0..8] [--colors 4|8|16] [--pass 1|2|3] [--bg transparent|#rrggbb] [--out <file>] [--out-dir <dir>]`:
+
+- Sprite sheet: width and height are multiples of `64` with the same scale `k` (`k x (frames * 64)` strip; `k x (rows * 64)` by `k x (columns * 64)` grid, read row-major). Defaults: `--layout strip`, `--columns <frames>`, `--loop`, `--duration 140`, `--align 2`, `--colors 16`.
+- Color-mask input (`--mask`, optional; recommended when raw matching yields open-pose proposals or exact layer ownership is needed): a PNG with the same pixel dimensions as the sheet. Each pixel is assigned to the nearest layer key color within RGB distance `<= 48`; opaque pixels farther than `48` from every key report `MASK_AMBIGUOUS` and are background; `transparent` or `#000000` is background. Fixed keys: `cape #aa00ff`, `legs #ffff00`, `torso #00ffff`, `bust #ff00ff`, `head #ff8800`, `arms #00ff00`, `offhand #0000ff`, `weapon #ff0000`, `vfx #ffffff`.
+- Layered input (`--layer <group>=<png>[,...]`): one sheet per `LayerGroup` with the same geometry as the sprite sheet; non-background pixels belong to that layer. Sprite and layered backgrounds follow `--bg` (`transparent` default, or `#rrggbb` with distance `<= 48`).
+
+The refreshed cheapest falsifier on a real 4-frame AI-generated `wave` sheet with the final solver recorded minimum `manualRedrawShare` `0.4692` across passes 1–3 (`<= 0.5`; prior figure `0.5184210526315789 > 0.5`), so the raw sprite sheet (`--sheet`) is the documented default input contract; `--mask` color-coded mask input and `--layer` layered inputs are optional and recommended when raw matching yields `POSE_OUTSIDE_CLOSED_SET` proposals or exact layer ownership is needed. Raw multi-layer full-character sheets may emit proposals when a layer's silhouette is small relative to its remaining prior-support target. Each frame is downscaled to 64x64 by majority vote, aligned so the lowest foreground row lands on `y = 49` and the horizontal center on `x = 32` (`SLICE_DRIFT`), checked for border contact (`SLICE_OVERFLOW`) and emptiness (`SLICE_EMPTY`), and matched per layer against the closed 14 `PoseVariant` vocabulary and `LAYER_VARIANT_WHITELIST` within `dx`/`dy` bounds. Frame RGB is deterministically median-cut quantized to the selected `--colors` budget (`4`, `8` or `16`) for matching and color tie-breaking. Raw greedy ownership follows the step-3 order `cape, legs, torso, bust, head, arms, offhand, weapon, vfx`; each raw layer target `L = remaining ∩ priorSupport` (spatial union of that layer's allowed candidate silhouettes swept over the bounded alignment/transform offsets) is scored with harmonic `F1 = 2P / (|S| + |L|)` where `P = |S ∩ L|`; the coverage union includes every in-bounds pixel of each selected silhouette while ownership claims only `S ∩ L`, and final residuals are computed once from union coverage versus the aligned sprite foreground (`unexplained` = sprite pixels not covered, `missing` = covered pixels outside the sprite). A layer/frame with at least `16` pixels and best F1 `< 0.5` reports `POSE_OUTSIDE_CLOSED_SET`. `manualRedrawShare = sum(unexplained + missing) / sum(target)`. Pass `1` uses `--align`/`--colors`; pass `2` forces align `4`; pass `3` forces align `8` and colors `8`.
+
+Closed-pose output at `--out <file>` is `{ schemaVersion: 'pxs-action-ext/2.0', id, name, loop, frames: [{ durationMs, layers: { <group>: { variant?, dx?, dy?, hidden? } } }], layers }` with default-valued fields omitted, passing `validateActionExtension(ext, { presetIds: PRESET_ACTION_IDS })`; exit codes are `0` extension emitted, `3` proposal required or sheet unusable, `1` usage and `2` input errors (`SHEET_INVALID`, `INPUT_INVALID`, `OUTPUT_PATH_REFUSED`).
+
+Open-pose output is a `pxs-action-ext-proposal/1` PR-contribution draft, never a `pxs-action-ext/2.0` document:
+
+```json
+{ "schema": "pxs-action-ext-proposal/1", "actionId": "wave", "name": "Wave", "frameCount": 4, "loop": false,
+  "durationMs": 140, "basedOnBundle": "starter-humanoid",
+  "openPoses": [ { "layer": "arms", "frames": [1, 2], "samplePrefix": "open-poses/arms" } ],
+  "frames": [ { "durationMs": 140, "layers": { "arms": { "variant": "arms_open_1", "dx": 0, "dy": -2 } } } ],
+  "requiredChanges": [ "packages/protocol/src/v2/constants.ts POSE_VARIANTS", "packages/protocol/src/v2/poses.ts REQUIRED_LAYER_POSES",
+    "packages/protocol/src/v2/validate.ts LAYER_VARIANT_WHITELIST", "packages/protocol/src/v2/base.ts part poses",
+    "packages/protocol/src/v2/actions.ts", "docs/protocol-v2.md", "scripts/verify-v2-docs.ts POSE_VARIANTS" ] }
+```
+
+- `frameCount` carries the frame count and `frames` carries the per-frame layer array (the prose example above keeps both facts without duplicate JSON keys).
+- Open-pose frames use placeholder variant ids `<layer>_open_<k>` (`k` = occurrence order per layer); `validateActionExtension` rejects the proposal on those placeholder variant ids only, so it can never be attached as an extension.
+- `--out-dir <dir>` defaults to `./pxs-action-proposals/<action-id>/` under the cwd and writes `<action-id>.proposal.json`, `open-poses/<layer>-<frame>.png` (64x64 RGBA of that layer's pixels) and `README.md` (PR title, motion brief, open-pose table with image links, `requiredChanges` list and the note that `actionLib: "2.0.0"` changes only through this reviewed PR). `--out-dir` inside `packages/` or `fixtures/` is refused with `OUTPUT_PATH_REFUSED`. Slicing never writes `packages/**`, `fixtures/**`, workspace `character.json` or `.pxs-gen`.
+- Output guards resolve real destination paths and repository roots independently of cwd: destinations inside `packages/**` or `fixtures/**`, any `.pxs-gen` path segment, input-bundle aliases, symlinked targets resolving into protected files, and `--out-dir .` are refused with `OUTPUT_PATH_REFUSED`; an unknown `--layer` group is an exit `2` `INPUT_INVALID` input error. Proposal `README.md` starts with the generated marker `<!-- pxs-action-proposal -->` and re-runs into a prior proposal directory are allowed only when existing proposal artifacts match that marker or schema `pxs-action-ext-proposal/1`; closed `--out` overwrites only an existing prior slice `pxs-action-ext/2.0` or proposal JSON, never unrelated files.
+
+---
+
 ## 12. Viewer Contract
 
 `pxs-gen preview [--port <n>] [--dist <dir>]` serves the static Viewer from the CLI package. The server binds loopback only, serves only static GET/HEAD files (`/`, `/assets/*`, `/vendor/{protocol,pixel,runtime,render-canvas2d}/*`, and `/favicon.ico` answered `204 No Content`), rejects cross-site origins/hosts, and exposes no workspace, upload or token API. Character data stays in the browser.
@@ -621,4 +657,4 @@ All six bundles were checked with the batch fidelity gate (`node scripts/qa-fide
 
 Each bundle provides all five body parts, per-part pose rasters matching `REQUIRED_LAYER_POSES`, 3-tone or 6-tone ramps with declared `materials` and symbol bindings, its own `LICENSE-MANIFEST.json` (`pxs-gen/license-manifest/1`, `sourceKind: "original"`, `license: "MIT"`, SHA-256 of `character.json`; the starter keeps its `source: "fresh"` wording), and compiles all 28 preset actions deterministically with pairwise-distinct idle frame 0 hashes across the six bundles (asserted by `examples/characters/archetypes.test.ts`). Showcase images are regenerated deterministically from these bundles with `compileV2Character` + `drawFrame` by `node scripts/render-v2-showcase.ts --all --out docs/assets`; the six-character hero is `1536×320`, and `docs/assets/showcase-provenance.json` records `characters[]` bundle/PNG/GIF paths, SHA-256 hashes, frame counts, canvas dimensions and the hero digest.
 
-Related guides: [README](../README.md), [Releasing](./releasing.md), [Agent Skill](../skills/pxs-character-gen/SKILL.md).
+Related guides: [README](../README.md), [Releasing](./releasing.md), [Agent Skill](../skills/pxs-character-gen/SKILL.md), [Action Skill](../skills/pxs-action-create/SKILL.md).
