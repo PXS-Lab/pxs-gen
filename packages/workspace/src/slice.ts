@@ -621,13 +621,12 @@ function evaluateCandidate(
   dx: number,
   dy: number,
   remaining: Uint8Array,
+  priorSupport: Uint8Array,
   targetCount: number,
-  targetMask: Uint8Array,
   targetRgb: Uint8Array,
 ): BestMatch {
   let claimed = 0;
   let match = 0;
-  let outT = 0;
   let clipped = 0;
   for (const pixel of candidate.pixels) {
     const nx = pixel.x + dx;
@@ -637,11 +636,7 @@ function evaluateCandidate(
       continue;
     }
     const index = ny * CANVAS + nx;
-    if (remaining[index] === 0) {
-      // Silhouette pixels over an already-claimed layer target are occluded.
-      if (targetMask[index] === 0) outT += 1;
-      continue;
-    }
+    if (remaining[index] !== 1 || priorSupport[index] !== 1) continue;
     claimed += 1;
     if (
       targetRgb[index * 3] === pixel.r
@@ -651,12 +646,12 @@ function evaluateCandidate(
       match += 1;
     }
   }
-  // Harmonic F1 = 2PR/(P+R) between the visible silhouette and the layer target.
-  const visible = claimed + outT;
-  const f1 = claimed === 0 || visible === 0 || targetCount === 0
+  // Harmonic F1 = 2P/(|S| + |L|) between the shifted silhouette S and raw layer target L.
+  const silhouetteSize = candidate.pixels.length;
+  const f1 = claimed === 0 || targetCount === 0 || silhouetteSize === 0
     ? 0
-    : (2 * claimed) / (visible + targetCount);
-  return { variant: candidate.variant, dx, dy, claimed, match, outT, f1, clipped };
+    : (2 * claimed) / (silhouetteSize + targetCount);
+  return { variant: candidate.variant, dx, dy, claimed, match, outT: silhouetteSize - claimed, f1, clipped };
 }
 
 interface QuantizeEntry {
@@ -957,6 +952,42 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
     candidatesByLayer.set(layer, layerCandidates(layer, parts, bundle));
   }
   const extensionGroups = LAYER_GROUPS.filter((layer) => (candidatesByLayer.get(layer)?.length ?? 0) > 0);
+  // Raw layer prior support: union of allowed candidate silhouettes over the
+  // bounded layer-transform offsets, so preset action bobs stay in their own
+  // layer's target while unrelated body regions remain excluded.
+  const rawMinDx = -Math.min(align, 20);
+  const rawMaxDx = Math.min(align, 9);
+  const rawMinDy = -Math.min(align, 6);
+  const rawMaxDy = Math.min(align, 10);
+  const priorSupports = new Map<LayerGroup, Uint8Array>();
+  for (const layer of LAYER_GROUPS) {
+    const diff = new Int32Array((CANVAS + 1) * (CANVAS + 1));
+    for (const candidate of candidatesByLayer.get(layer) ?? []) {
+      for (const pixel of candidate.pixels) {
+        const x0 = Math.max(0, pixel.x + rawMinDx);
+        const x1 = Math.min(CANVAS - 1, pixel.x + rawMaxDx) + 1;
+        const y0 = Math.max(0, pixel.y + rawMinDy);
+        const y1 = Math.min(CANVAS - 1, pixel.y + rawMaxDy) + 1;
+        if (x0 >= x1 || y0 >= y1) continue;
+        diff[y0 * (CANVAS + 1) + x0] += 1;
+        diff[y0 * (CANVAS + 1) + x1] -= 1;
+        diff[y1 * (CANVAS + 1) + x0] -= 1;
+        diff[y1 * (CANVAS + 1) + x1] += 1;
+      }
+    }
+    const support = new Uint8Array(PIXELS);
+    for (let y = 0; y < CANVAS; y += 1) {
+      for (let x = 0; x < CANVAS; x += 1) {
+        const above = y > 0 ? diff[(y - 1) * (CANVAS + 1) + x]! : 0;
+        const left = x > 0 ? diff[y * (CANVAS + 1) + x - 1]! : 0;
+        const diag = y > 0 && x > 0 ? diff[(y - 1) * (CANVAS + 1) + x - 1]! : 0;
+        const value = diff[y * (CANVAS + 1) + x]! + above + left - diag;
+        diff[y * (CANVAS + 1) + x] = value;
+        if (value > 0) support[y * CANVAS + x] = 1;
+      }
+    }
+    priorSupports.set(layer, support);
+  }
 
   const diagnostics: SliceDiagnostic[] = [];
   const perFrame: SliceFrameResult[] = [];
@@ -1135,7 +1166,11 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
         matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
         continue;
       }
-      const targetCount = maskCount(remaining);
+      const priorSupport = priorSupports.get(layer)!;
+      let targetCount = 0;
+      for (let index = 0; index < PIXELS; index += 1) {
+        if (remaining[index] === 1 && priorSupport[index] === 1) targetCount += 1;
+      }
       let best: BestMatch | null = null;
       let bestVariantIndex = -1;
       for (let variantIndex = 0; variantIndex < candidates.length; variantIndex += 1) {
@@ -1147,8 +1182,8 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
               dx,
               dy,
               remaining,
+              priorSupport,
               targetCount,
-              aligned.mask,
               quantized.rgb,
             );
             if (!best || isBetterMatch(match, best, variantIndex, bestVariantIndex)) {
@@ -1162,11 +1197,11 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
         matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: 0 });
         continue;
       }
-      if (best.claimed < 4 || best.f1 < 0.3) {
+      if (targetCount < 4 || best.f1 < (targetCount < 16 ? 0.25 : 0.3)) {
         matches.set(layer, { layer, variant: null, dx: 0, dy: 0, f1: best.f1 });
         continue;
       }
-      if (best.claimed >= 16 && best.f1 < 0.5) {
+      if (targetCount >= 16 && best.f1 < 0.5) {
         openPose = true;
         const sampleMask = new Uint8Array(PIXELS);
         for (const pixel of candidates[bestVariantIndex]!.pixels) {
@@ -1174,7 +1209,7 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
           const ny = pixel.y + best.dy;
           if (nx < 0 || nx >= CANVAS || ny < 0 || ny >= CANVAS) continue;
           const index = ny * CANVAS + nx;
-          if (remaining[index] === 1) sampleMask[index] = 1;
+          if (remaining[index] === 1 && priorSupport[index] === 1) sampleMask[index] = 1;
         }
         openMap.set(layer, { dx: best.dx, dy: best.dy });
         samples.push(encodeOpenPoseSample(layer, frameIndex, sampleMask, aligned.rgb, aligned.mask));
@@ -1183,7 +1218,7 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
           frame: frameIndex,
           layer,
           message: `layer "${layer}" best closed-pose F1 ${best.f1.toFixed(3)} is below 0.5`,
-          details: { variant: best.variant, dx: best.dx, dy: best.dy, f1: best.f1, pixels: best.claimed },
+          details: { variant: best.variant, dx: best.dx, dy: best.dy, f1: best.f1, pixels: targetCount },
         });
       }
       const chosenCandidate = candidates[bestVariantIndex]!;
@@ -1196,6 +1231,7 @@ export function sliceActionSheet(bundle: V2Bundle, sheet: Uint8Array, options: S
           continue;
         }
         const index = ny * CANVAS + nx;
+        if (remaining[index] !== 1 || priorSupport[index] !== 1) continue;
         unionMask[index] = 1;
         remaining[index] = 0;
       }
