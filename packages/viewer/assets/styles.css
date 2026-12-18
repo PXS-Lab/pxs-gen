@@ -321,6 +321,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--ice); outli
 .scope-note { margin: 0; font-size: 0.61rem; color: var(--gold); }
 .editor-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .editor-seg#scope-selector { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.editor-seg#target-selector { grid-template-columns: 1.25fr 1.25fr 0.8fr; }
 .editor-seg button { min-height: 1.9rem; padding: 0.25rem 0.35rem; font-size: 0.64rem; line-height: 1.15; }
 .editor-controls { display: grid; gap: 0.55rem; margin-top: 0.8rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
 .control-row { display: grid; gap: 0.22rem; }

@@ -296,6 +296,7 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
   await assertEmptyDirectory(options.out);
   const loadedBundle = await loadRigBundle(sourcePath);
   const allActionIds = Object.keys(loadedBundle.actions);
+  const allItemIds = [...Object.keys(loadedBundle.weapons), ...Object.keys(loadedBundle.hats)];
   let activeOverrides: SlotOverrides | null = null;
   if (options.slotsFile !== undefined) {
     let rawText: string;
@@ -310,11 +311,13 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
     } catch (error) {
       throw new WorkspaceError('WORKSPACE_INVALID', `slots file "${options.slotsFile}" is not valid JSON`, error);
     }
-    activeOverrides = validateSlotOverrides(parsedOverrides, { actionIds: allActionIds });
+    activeOverrides = validateSlotOverrides(parsedOverrides, { actionIds: allActionIds, itemIds: allItemIds });
   } else if (loadedBundle.slotOverrides !== undefined) {
-    activeOverrides = validateSlotOverrides(loadedBundle.slotOverrides, { actionIds: allActionIds });
+    activeOverrides = validateSlotOverrides(loadedBundle.slotOverrides, { actionIds: allActionIds, itemIds: allItemIds });
   }
-  const bundle = activeOverrides === null ? loadedBundle : applySlotOverrides(loadedBundle, activeOverrides);
+  const bundle = activeOverrides === null
+    ? loadedBundle
+    : applySlotOverrides(loadedBundle, activeOverrides, { actionIds: allActionIds, itemIds: allItemIds });
   let actionIds = allActionIds;
   if (options.actions !== undefined) {
     for (const id of options.actions) {

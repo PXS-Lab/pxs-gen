@@ -39,47 +39,65 @@ function emptyOverrides() {
   return { schemaVersion: SLOT_SCHEMA, slots: {} };
 }
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function compactOverride(entry, allowHidesHairTop = false) {
+  if (!entry || typeof entry !== 'object') return null;
+  const clean = {};
+  if (entry.all && typeof entry.all === 'object') {
+    const all = {};
+    if (entry.all.offset) {
+      const o = {};
+      if (entry.all.offset.x) o.x = entry.all.offset.x;
+      if (entry.all.offset.y) o.y = entry.all.offset.y;
+      if (Object.keys(o).length) all.offset = o;
+    }
+    if (entry.all.anchor && typeof entry.all.anchor === 'object') all.anchor = { ...entry.all.anchor };
+    if (entry.all.rotationDeg) all.rotationDeg = entry.all.rotationDeg;
+    if (entry.all.layer) all.layer = entry.all.layer;
+    if (entry.all.scale !== undefined && entry.all.scale !== 1) all.scale = entry.all.scale;
+    if (allowHidesHairTop && typeof entry.all.hidesHairTop === 'boolean') all.hidesHairTop = entry.all.hidesHairTop;
+    if (Object.keys(all).length) clean.all = all;
+  }
+  if (entry.frames && typeof entry.frames === 'object') {
+    const frames = {};
+    for (const [actionId, perFrame] of Object.entries(entry.frames)) {
+      if (!perFrame || typeof perFrame !== 'object') continue;
+      const cleanFrames = {};
+      for (const [frameKey, frame] of Object.entries(perFrame)) {
+        if (!frame || typeof frame !== 'object') continue;
+        const f = {};
+        if (frame.dx) f.dx = frame.dx;
+        if (frame.dy) f.dy = frame.dy;
+        if (frame.angleDeg) f.angleDeg = frame.angleDeg;
+        if (frame.layer) f.layer = frame.layer;
+        if (Object.keys(f).length) cleanFrames[frameKey] = f;
+      }
+      if (Object.keys(cleanFrames).length) frames[actionId] = cleanFrames;
+    }
+    if (Object.keys(frames).length) clean.frames = frames;
+  }
+  return Object.keys(clean).length ? clean : null;
+}
+
 function compactOverrides(source) {
   const out = { schemaVersion: SLOT_SCHEMA, slots: {} };
   const slots = source?.slots;
-  if (!slots || typeof slots !== 'object') return out;
-  for (const slotId of SLOT_IDS) {
-    const slot = slots[slotId];
-    if (!slot || typeof slot !== 'object') continue;
-    const clean = {};
-    if (slot.all && typeof slot.all === 'object') {
-      const all = {};
-      if (slot.all.offset) {
-        const o = {};
-        if (slot.all.offset.x) o.x = slot.all.offset.x;
-        if (slot.all.offset.y) o.y = slot.all.offset.y;
-        if (Object.keys(o).length) all.offset = o;
-      }
-      if (slot.all.anchor && typeof slot.all.anchor === 'object') all.anchor = { ...slot.all.anchor };
-      if (slot.all.rotationDeg) all.rotationDeg = slot.all.rotationDeg;
-      if (slot.all.layer) all.layer = slot.all.layer;
-      if (slot.all.scale !== undefined && slot.all.scale !== 1) all.scale = slot.all.scale;
-      if (Object.keys(all).length) clean.all = all;
+  if (slots && typeof slots === 'object') {
+    for (const slotId of SLOT_IDS) {
+      const clean = compactOverride(slots[slotId], false);
+      if (clean) out.slots[slotId] = clean;
     }
-    if (slot.frames && typeof slot.frames === 'object') {
-      const frames = {};
-      for (const [actionId, perFrame] of Object.entries(slot.frames)) {
-        if (!perFrame || typeof perFrame !== 'object') continue;
-        const cleanFrames = {};
-        for (const [frameKey, frame] of Object.entries(perFrame)) {
-          if (!frame || typeof frame !== 'object') continue;
-          const f = {};
-          if (frame.dx) f.dx = frame.dx;
-          if (frame.dy) f.dy = frame.dy;
-          if (frame.angleDeg) f.angleDeg = frame.angleDeg;
-          if (frame.layer) f.layer = frame.layer;
-          if (Object.keys(f).length) cleanFrames[frameKey] = f;
-        }
-        if (Object.keys(cleanFrames).length) frames[actionId] = cleanFrames;
-      }
-      if (Object.keys(frames).length) clean.frames = frames;
+  }
+  const items = source?.items;
+  if (items && typeof items === 'object') {
+    const cleanItems = {};
+    for (const [itemId, entry] of Object.entries(items)) {
+      if (FORBIDDEN_KEYS.has(itemId) || !/^[a-zA-Z0-9_-]{1,32}$/.test(itemId)) continue;
+      const clean = compactOverride(entry, true);
+      if (clean) cleanItems[itemId] = clean;
     }
-    if (Object.keys(clean).length) out.slots[slotId] = clean;
+    if (Object.keys(cleanItems).length) out.items = cleanItems;
   }
   return out;
 }
@@ -281,6 +299,7 @@ export async function startStudio() {
     zoom: 8,
     tab: 'studio',
     slot: 'weapon',
+    target: 'slot',
     scope: 'all',
     crosshair: false,
     showHairTop: true,
@@ -292,6 +311,16 @@ export async function startStudio() {
   };
   let composeVersion = 0;
   let editorControls = new Map();
+
+  const currentGearId = (slotId = state.slot) => slotId === 'weapon' ? state.weapon : slotId === 'headgear' ? state.hat : null;
+  const currentGear = (slotId = state.slot) => {
+    const id = currentGearId(slotId);
+    return id ? (bundle.weapons[id] ?? bundle.hats[id] ?? null) : null;
+  };
+  const defaultTargetForSlot = (slotId = state.slot) => {
+    if (slotId === 'hair_top') return 'hair';
+    return currentGear(slotId) ? 'item' : 'slot';
+  };
 
   const params = new URLSearchParams(location.search);
   const actionIds = Object.keys(bundle.actions);
@@ -305,6 +334,8 @@ export async function startStudio() {
   if (params.get('outline') === '1' || params.get('outline') === 'true') state.outline = true;
   if (params.get('tab') === 'slots' || params.get('editor') === '1') state.tab = 'slots';
   if (SLOT_IDS.includes(params.get('slot'))) state.slot = params.get('slot');
+  if (['item', 'slot', 'hair'].includes(params.get('target'))) state.target = params.get('target');
+  else state.target = defaultTargetForSlot();
   if (params.get('scope') === 'all' || params.get('scope') === 'frame') state.scope = params.get('scope');
   if (params.get('crosshair') === '1' || params.get('crosshair') === 'true') state.crosshair = true;
   if (params.get('hairtop') === '0' || params.get('hairtop') === 'false') state.showHairTop = false;
@@ -320,6 +351,7 @@ export async function startStudio() {
   const playButton = byId('play-toggle');
   const stepButton = byId('step-btn');
   const flipButton = byId('flip-toggle');
+  const slotsToggle = byId('slots-toggle');
   const outlineToggle = byId('outline-toggle');
   const downloadButton = byId('download-png');
   const actionTitle = byId('action-title');
@@ -332,6 +364,7 @@ export async function startStudio() {
   const slotEditor = byId('slot-editor');
   const tabButtons = [...document.querySelectorAll('.side-tab')];
   const slotSelector = byId('slot-selector');
+  const targetSelector = byId('target-selector');
   const scopeSelector = byId('scope-selector');
   const slotControls = byId('slot-controls');
   const scopeNote = byId('scope-note');
@@ -352,27 +385,45 @@ export async function startStudio() {
   const frameCount = () => currentAction().sockets.length;
   const currentSocket = (socketId) => currentAction().sockets[state.frame]?.sockets?.[socketId] ?? null;
 
-  const settingsFor = (slotId, actionId = state.action, frameIndex = state.frame) => {
-    const slot = state.overrides.slots?.[slotId];
-    const all = slot?.all;
-    const frame = slot?.frames?.[actionId]?.[String(frameIndex)];
-    return { all, frame };
+  const settingsFor = (slotId, actionId = state.action, frameIndex = state.frame, itemId = null, overrides = state.overrides) => {
+    const slot = overrides.slots?.[slotId];
+    const item = itemId ? overrides.items?.[itemId] : undefined;
+    return {
+      slotAll: slot?.all,
+      slotFrame: slot?.frames?.[actionId]?.[String(frameIndex)],
+      itemAll: item?.all,
+      itemFrame: item?.frames?.[actionId]?.[String(frameIndex)],
+    };
   };
 
-  const resolveGear = (gear, slotId, socket, actionId = state.action, frameIndex = state.frame) => {
-    const { all, frame } = settingsFor(slotId, actionId, frameIndex);
-    const offsetX = gear.offset.x + (all?.offset?.x ?? 0) + (frame?.dx ?? 0);
-    const offsetY = gear.offset.y + (all?.offset?.y ?? 0) + (frame?.dy ?? 0);
-    const anchor = { x: all?.anchor?.x ?? gear.anchor.x, y: all?.anchor?.y ?? gear.anchor.y };
+  const resolveGear = (gear, slotId, socket, actionId = state.action, frameIndex = state.frame, overrides = state.overrides) => {
+    const { slotAll, slotFrame, itemAll, itemFrame } = settingsFor(slotId, actionId, frameIndex, gear.id ?? null, overrides);
+    const offsetX = gear.offset.x + (itemAll?.offset?.x ?? 0) + (slotAll?.offset?.x ?? 0) + (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
+    const offsetY = gear.offset.y + (itemAll?.offset?.y ?? 0) + (slotAll?.offset?.y ?? 0) + (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
+    const anchor = {
+      x: itemAll?.anchor?.x ?? slotAll?.anchor?.x ?? gear.anchor.x,
+      y: itemAll?.anchor?.y ?? slotAll?.anchor?.y ?? gear.anchor.y,
+    };
     const baseRotation = gear.rotateWithSocket ? socket.angleDeg - gear.defaultAxisDeg : 0;
-    const rotationDeg = baseRotation + (all?.rotationDeg ?? 0) + (frame?.angleDeg ?? 0);
-    const layer = frame?.layer ?? all?.layer ?? socket.layer;
-    const scale = (gear.scale ?? 1) * (all?.scale ?? 1);
-    return { offsetX, offsetY, anchor, dx: frame?.dx ?? 0, dy: frame?.dy ?? 0, rotationDeg, layer, scale };
+    const rotationDeg = baseRotation + (itemAll?.rotationDeg ?? 0) + (slotAll?.rotationDeg ?? 0) + (slotFrame?.angleDeg ?? 0) + (itemFrame?.angleDeg ?? 0);
+    const layer = itemFrame?.layer ?? slotFrame?.layer ?? itemAll?.layer ?? slotAll?.layer ?? socket.layer;
+    const scale = (gear.scale ?? 1) * (itemAll?.scale ?? 1) * (slotAll?.scale ?? 1);
+    const hidesHairTop = itemAll?.hidesHairTop ?? (gear.hidesHairTop ?? gear.mount === 'headwear');
+    const dx = (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
+    const dy = (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
+    return { offsetX, offsetY, anchor, dx, dy, rotationDeg, layer, scale, hidesHairTop };
+  };
+
+  const slotBaseOffset = (slotId, actionId = state.action, frameIndex = state.frame) => {
+    const { slotAll, slotFrame } = settingsFor(slotId, actionId, frameIndex);
+    return {
+      x: (slotAll?.offset?.x ?? 0) + (slotFrame?.dx ?? 0),
+      y: (slotAll?.offset?.y ?? 0) + (slotFrame?.dy ?? 0),
+    };
   };
 
   const resolveHairTop = (actionId = state.action, frameIndex = state.frame) => {
-    const { all, frame } = settingsFor('hair_top', actionId, frameIndex);
+    const { slotAll: all, slotFrame: frame } = settingsFor('hair_top', actionId, frameIndex);
     const dx = (all?.offset?.x ?? 0) + (frame?.dx ?? 0);
     const dy = (all?.offset?.y ?? 0) + (frame?.dy ?? 0);
     const anchor = { x: all?.anchor?.x ?? 0, y: all?.anchor?.y ?? 0 };
@@ -393,7 +444,10 @@ export async function startStudio() {
     }
 
     const hatSelected = stateSnapshot.hat ? bundle.hats[stateSnapshot.hat] : null;
-    const hatHidesHairTop = hatSelected ? hatSelected.hidesHairTop !== false : false;
+    const hatSocket = hatSelected ? sockets[hatSelected.socket] : null;
+    const hatHidesHairTop = hatSelected && hatSocket
+      ? resolveGear(hatSelected, 'headgear', hatSocket, stateSnapshot.action, frameIndex, stateSnapshot.overrides).hidesHairTop
+      : false;
     const showHairTop = stateSnapshot.showHairTop && !hatHidesHairTop;
     const hairFrame = action.hairLayers?.frames?.[frameIndex] ?? action.hairLayers?.frames?.find((f) => f.frame === frameIndex + 1);
     const hairTop = resolveHairTop(stateSnapshot.action, frameIndex);
@@ -439,7 +493,7 @@ export async function startStudio() {
       const gear = gearFor(id);
       const socket = sockets[gear.socket];
       const slotId = kind === 'weapon' ? 'weapon' : 'headgear';
-      const resolved = resolveGear(gear, slotId, socket, stateSnapshot.action, frameIndex);
+      const resolved = resolveGear(gear, slotId, socket, stateSnapshot.action, frameIndex, stateSnapshot.overrides);
       attachments.push({ gear, socket, slotId, resolved, z: socket.z });
     }
     attachments.sort((a, b) => a.z - b.z);
@@ -488,12 +542,13 @@ export async function startStudio() {
     search.set('zoom', String(state.zoom));
     if (state.outline) search.set('outline', '1');
     if (state.flip) search.set('flip', '1');
+    if (state.crosshair) search.set('crosshair', '1');
+    if (!state.showHairTop) search.set('hairtop', '0');
     if (state.tab === 'slots') {
       search.set('tab', 'slots');
       if (state.slot !== 'weapon') search.set('slot', state.slot);
+      search.set('target', state.target);
       if (state.scope !== 'all') search.set('scope', state.scope);
-      if (state.crosshair) search.set('crosshair', '1');
-      if (!state.showHairTop) search.set('hairtop', '0');
     }
     try {
       history.replaceState(null, '', `${location.pathname}?${search.toString()}`);
@@ -505,7 +560,8 @@ export async function startStudio() {
   const hairStatusText = () => {
     if (!state.showHairTop) return 'hair_top hidden by Show hair_top toggle';
     const hat = state.hat ? bundle.hats[state.hat] : null;
-    if (hat && hat.hidesHairTop !== false) return `hair_top auto-hidden by ${hat.label}`;
+    const itemHides = hat ? state.overrides.items?.[hat.id]?.all?.hidesHairTop : undefined;
+    if (hat && (itemHides ?? (hat.hidesHairTop !== false))) return `hair_top auto-hidden by ${hat.label}`;
     return 'hair_top visible';
   };
 
@@ -527,6 +583,8 @@ export async function startStudio() {
     frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
     zoomCaption.textContent = `Warm paper ${state.zoom}× · nearest-neighbor`;
     outlineToggle.checked = state.outline;
+    slotsToggle.setAttribute('aria-pressed', String(state.crosshair));
+    crosshairToggle.checked = state.crosshair;
     flipButton.setAttribute('aria-pressed', String(state.flip));
     flipButton.textContent = state.flip ? 'Flip R' : 'Flip L';
     playButton.setAttribute('aria-pressed', String(state.playing));
@@ -556,34 +614,122 @@ export async function startStudio() {
   const drawCrosshairOverlay = (ctx, zoom) => {
     const action = currentAction();
     const socketMap = action.sockets[state.frame]?.sockets ?? {};
-    const drawPlus = (x, y, size, color) => {
+    const dark = '#090c12';
+    const socketColor = '#6fe3ff';
+    const baseColor = '#5fe4ff';
+    const itemColor = '#ffc857';
+    const font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    const toScreenX = (cellX) => (state.flip ? vp.width - cellX : cellX) * zoom;
+    const toScreenY = (cellY) => (cellY + vp.baseOffsetY) * zoom;
+
+    const drawCross = (x, y, arm, color, thickness = 2) => {
       const cx = Math.round(x);
       const cy = Math.round(y);
-      if (cx < 0 || cy < 0 || cx >= ctx.canvas.width || cy >= ctx.canvas.height) return;
-      const half = Math.floor(size / 2);
-      ctx.fillStyle = 'rgba(12, 14, 19, 0.88)';
-      ctx.fillRect(cx - half - 1, cy, size + 2, 1);
-      ctx.fillRect(cx, cy - half - 1, 1, size + 2);
+      if (cx < -arm || cy < -arm || cx > ctx.canvas.width + arm || cy > ctx.canvas.height + arm) return;
+      const half = Math.floor(thickness / 2);
+      ctx.fillStyle = dark;
+      ctx.fillRect(cx - arm - 2, cy - half - 2, arm * 2 + 4, thickness + 4);
+      ctx.fillRect(cx - half - 2, cy - arm - 2, thickness + 4, arm * 2 + 4);
       ctx.fillStyle = color;
-      ctx.fillRect(cx - half, cy, size, 1);
-      ctx.fillRect(cx, cy - half, 1, size);
+      ctx.fillRect(cx - arm, cy - half, arm * 2, thickness);
+      ctx.fillRect(cx - half, cy - arm, thickness, arm * 2);
+      ctx.fillStyle = color;
+      ctx.fillRect(cx - half, cy - half, thickness, thickness);
     };
-    for (const socket of Object.values(socketMap)) {
-      drawPlus(socket.x * zoom, (socket.y + vp.baseOffsetY) * zoom, 5, '#6fe3ff');
+
+    const drawLabel = (x, y, text, color, preferBelow = false) => {
+      ctx.font = font;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(text).width;
+      const boxW = Math.ceil(tw) + 8;
+      const boxH = 16;
+      let bx = Math.round(x + 8);
+      if (bx + boxW > ctx.canvas.width - 3) bx = Math.round(x - boxW - 8);
+      if (bx < 3) bx = 3;
+      let by = Math.round(preferBelow ? y + 8 : y - boxH - 8);
+      if (by < 3) by = Math.round(y + 8);
+      if (by + boxH > ctx.canvas.height - 3) by = ctx.canvas.height - boxH - 3;
+      ctx.fillStyle = 'rgba(9, 12, 18, 0.94)';
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, boxW - 1, boxH - 1);
+      ctx.fillStyle = '#f8f4ea';
+      ctx.fillText(text, bx + 4, by + boxH / 2 + 0.5);
+    };
+
+    const drawConnector = (x0, y0, x1, y1) => {
+      if (Math.hypot(x1 - x0, y1 - y0) < 0.5) return;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.setLineDash([]);
+      ctx.strokeStyle = dark;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.strokeStyle = itemColor;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const activeSocketId = SLOT_SOCKET[state.slot];
+    for (const socketId of ['head_top', 'hand_R', 'hand_L', 'back']) {
+      const socket = socketMap[socketId];
+      if (!socket) continue;
+      const px = toScreenX(socket.x);
+      const py = toScreenY(socket.y);
+      drawCross(px, py, socketId === activeSocketId ? 8 : 6, socketId === activeSocketId ? baseColor : socketColor, 2);
+      if (socketId !== activeSocketId) {
+        const below = socketId === 'head_top' || socketId === 'back';
+        drawLabel(px, py, socketId, socketColor, below);
+      }
     }
-    const activeSocket = socketMap[SLOT_SOCKET[state.slot]];
+
+    const activeSocket = socketMap[activeSocketId];
     if (!activeSocket) return;
     if (state.slot === 'hair_top') {
       const placement = resolveHairTop(state.action, state.frame);
-      drawPlus(placement.dx * zoom, (vp.baseOffsetY + placement.dy) * zoom, 7, '#ffc857');
+      const baseX = toScreenX(activeSocket.x);
+      const baseY = toScreenY(activeSocket.y);
+      const itemX = toScreenX(placement.dx);
+      const itemY = toScreenY(placement.dy);
+      drawConnector(baseX, baseY, itemX, itemY);
+      drawCross(baseX, baseY, 10, baseColor, 3);
+      drawLabel(baseX, baseY, `hair_top base · ${activeSocketId}`, baseColor, true);
+      if (placement.active) {
+        drawCross(itemX, itemY, 9, itemColor, 3);
+        drawLabel(itemX, itemY, 'hair_top pivot', itemColor, false);
+      }
       return;
     }
+
+    const baseOffset = slotBaseOffset(state.slot);
+    const baseX = toScreenX(activeSocket.x + baseOffset.x);
+    const baseY = toScreenY(activeSocket.y + baseOffset.y);
+    drawCross(baseX, baseY, 10, baseColor, 3);
+    drawLabel(baseX, baseY, `slot base · ${activeSocketId}`, baseColor, true);
+
     const gear = state.slot === 'weapon'
       ? (state.weapon ? bundle.weapons[state.weapon] : null)
       : (state.hat ? bundle.hats[state.hat] : null);
     if (!gear) return;
     const resolved = resolveGear(gear, state.slot, activeSocket, state.action, state.frame);
-    drawPlus((activeSocket.x + resolved.offsetX) * zoom, (activeSocket.y + vp.baseOffsetY + resolved.offsetY) * zoom, 7, '#ffc857');
+    const itemX = toScreenX(activeSocket.x + resolved.offsetX);
+    const itemY = toScreenY(activeSocket.y + resolved.offsetY);
+    drawConnector(baseX, baseY, itemX, itemY);
+    drawCross(itemX, itemY, 9, itemColor, 3);
+    const deltaX = resolved.offsetX - baseOffset.x;
+    const deltaY = resolved.offsetY - baseOffset.y;
+    const shiftTag = deltaX !== 0 || deltaY !== 0 ? ` (${deltaX >= 0 ? '+' : ''}${deltaX}, ${deltaY >= 0 ? '+' : ''}${deltaY})` : '';
+    drawLabel(itemX, itemY, `${gear.label} anchor${shiftTag}`, itemColor, false);
   };
 
   const drawStage = () => {
@@ -652,8 +798,14 @@ export async function startStudio() {
     );
   };
 
-  const onCharacterGearChanged = () => {
+  const onCharacterGearChanged = (kind) => {
     bumpComposition();
+    const slotForKind = kind === 'weapon' ? 'weapon' : kind === 'hat' ? 'headgear' : null;
+    if (slotForKind && state.slot === slotForKind) {
+      state.target = currentGear() ? 'item' : 'slot';
+    } else if (state.slot === 'hair_top') {
+      state.target = 'hair';
+    }
     if (state.tab === 'slots') buildEditorControls();
     renderAll();
   };
@@ -684,7 +836,7 @@ export async function startStudio() {
         if (kind === 'weapon') state.weapon = item.id;
         else state.hat = item.id;
         for (const [id, node] of buttons) node.setAttribute('aria-pressed', String(id === item.id));
-        onCharacterGearChanged();
+        onCharacterGearChanged(kind);
       });
       buttons.set(item.id, button);
       container.append(button);
@@ -770,16 +922,58 @@ export async function startStudio() {
 
   // --- Slot Editor ---------------------------------------------------------
 
+  function normalizeTargetState() {
+    if (state.slot === 'hair_top') {
+      state.target = 'hair';
+      return;
+    }
+    if (state.target === 'hair') state.target = currentGear() ? 'item' : 'slot';
+    else if (state.target === 'item' && !currentGear()) state.target = 'slot';
+    else if (state.target !== 'slot' && state.target !== 'item') state.target = defaultTargetForSlot();
+  }
+
+  function activeTarget() {
+    normalizeTargetState();
+    return state.target;
+  }
+
+  function overrideEntryForTarget() {
+    const target = activeTarget();
+    if (target === 'item') {
+      const gear = currentGear();
+      return gear ? (state.overrides.items?.[gear.id] ?? null) : null;
+    }
+    const slotId = target === 'hair' ? 'hair_top' : state.slot;
+    return state.overrides.slots?.[slotId] ?? null;
+  }
+
+  function ensureOverrideEntry() {
+    const target = activeTarget();
+    if (target === 'item') {
+      const gear = currentGear();
+      if (!gear) return null;
+      state.overrides.items ??= {};
+      const entry = state.overrides.items[gear.id] ?? {};
+      state.overrides.items[gear.id] = entry;
+      return entry;
+    }
+    const slotId = target === 'hair' ? 'hair_top' : state.slot;
+    state.overrides.slots ??= {};
+    const entry = state.overrides.slots[slotId] ?? {};
+    state.overrides.slots[slotId] = entry;
+    return entry;
+  }
+
   function currentOverridesForDisplay() {
-    const slotId = state.slot;
-    const slot = state.overrides.slots?.[slotId];
-    const all = slot?.all ?? {};
-    const frame = slot?.frames?.[state.action]?.[String(state.frame)] ?? {};
-    const gear = slotId === 'weapon'
-      ? (state.weapon ? bundle.weapons[state.weapon] : null)
-      : slotId === 'headgear'
-        ? (state.hat ? bundle.hats[state.hat] : null)
-        : null;
+    const target = activeTarget();
+    const slotId = target === 'hair' ? 'hair_top' : state.slot;
+    const entry = overrideEntryForTarget();
+    const all = entry?.all ?? {};
+    const frame = entry?.frames?.[state.action]?.[String(state.frame)] ?? {};
+    const slotBase = state.overrides.slots?.[slotId];
+    const slotAll = slotBase?.all ?? {};
+    const slotFrame = slotBase?.frames?.[state.action]?.[String(state.frame)] ?? {};
+    const gear = slotId === 'hair_top' ? null : currentGear(slotId);
     const socket = currentSocket(SLOT_SOCKET[slotId]);
     const baseAnchor = slotId === 'hair_top' ? { x: 0, y: 0 } : (gear?.anchor ?? { x: 0, y: 0 });
     const baseLayer = socket?.layer ?? 'front';
@@ -787,28 +981,30 @@ export async function startStudio() {
       return {
         'offset.x': all.offset?.x ?? 0,
         'offset.y': all.offset?.y ?? 0,
-        'anchor.x': all.anchor?.x ?? baseAnchor.x,
-        'anchor.y': all.anchor?.y ?? baseAnchor.y,
+        'anchor.x': all.anchor?.x ?? (target === 'item' ? slotAll.anchor?.x : undefined) ?? baseAnchor.x,
+        'anchor.y': all.anchor?.y ?? (target === 'item' ? slotAll.anchor?.y : undefined) ?? baseAnchor.y,
         rotationDeg: all.rotationDeg ?? 0,
         scale: all.scale ?? 1,
-        layer: all.layer ?? baseLayer,
+        layer: all.layer ?? (target === 'item' ? slotAll.layer : undefined) ?? baseLayer,
       };
     }
     return {
       dx: frame.dx ?? 0,
       dy: frame.dy ?? 0,
       angleDeg: frame.angleDeg ?? 0,
-      layer: frame.layer ?? all.layer ?? baseLayer,
+      layer: frame.layer
+        ?? (target === 'item' ? (slotFrame.layer ?? slotAll.layer) : undefined)
+        ?? all.layer
+        ?? baseLayer,
     };
   }
 
   function setOverrideValue(field, value) {
-    state.overrides.slots ??= {};
-    const slot = state.overrides.slots[state.slot] ?? {};
-    state.overrides.slots[state.slot] = slot;
+    const entry = ensureOverrideEntry();
+    if (!entry) return;
     if (state.scope === 'all') {
-      const all = slot.all ?? {};
-      slot.all = all;
+      const all = entry.all ?? {};
+      entry.all = all;
       if (field.startsWith('offset.')) {
         all.offset ??= {};
         all.offset[field.slice('offset.'.length)] = value;
@@ -819,10 +1015,10 @@ export async function startStudio() {
         all[field] = value;
       }
     } else {
-      slot.frames ??= {};
-      slot.frames[state.action] ??= {};
-      const frame = slot.frames[state.action][String(state.frame)] ?? {};
-      slot.frames[state.action][String(state.frame)] = frame;
+      entry.frames ??= {};
+      entry.frames[state.action] ??= {};
+      const frame = entry.frames[state.action][String(state.frame)] ?? {};
+      entry.frames[state.action][String(state.frame)] = frame;
       frame[field] = value;
     }
     bumpComposition();
@@ -856,12 +1052,14 @@ export async function startStudio() {
   }
 
   function updateEditorHelp() {
-    const slotText = state.slot === 'weapon'
-      ? `slot weapon → ${state.weapon ? bundle.weapons[state.weapon].label : 'no weapon equipped (base hand_R)'}`
-      : state.slot === 'headgear'
-        ? `slot headgear → ${state.hat ? bundle.hats[state.hat].label : 'no headgear equipped (base head_top)'}`
-        : `slot hair_top → ${hairStatusText()}`;
-    slotHelp.textContent = `${slotText} · Arrow nudge ±1px, Shift ±5px · Save requires preview --slots-file on 127.0.0.1 loopback.`;
+    const target = activeTarget();
+    const gear = currentGear();
+    const socketName = SLOT_SOCKET[target === 'hair' ? 'hair_top' : state.slot];
+    let targetText;
+    if (target === 'item' && gear) targetText = `items.${gear.id} (${gear.label} · ${socketName})`;
+    else if (target === 'hair') targetText = `slots.hair_top (${hairStatusText()})`;
+    else targetText = `slots.${state.slot} · Slot Base (${socketName})${gear ? ` → ${gear.label}` : ''}`;
+    slotHelp.textContent = `${targetText} · Arrow nudge ±1px, Shift ±5px · Save requires preview --slots-file on 127.0.0.1 loopback.`;
   }
 
   function updateLayerButtons(layerValue) {
@@ -884,8 +1082,25 @@ export async function startStudio() {
   }
 
   function buildEditorControls() {
+    normalizeTargetState();
+    const gear = currentGear();
+    const socketName = SLOT_SOCKET[state.slot];
     for (const button of slotSelector.querySelectorAll('[data-slot]')) {
       button.setAttribute('aria-pressed', String(button.dataset.slot === state.slot));
+    }
+    for (const button of targetSelector.querySelectorAll('[data-target]')) {
+      const target = button.dataset.target;
+      if (target === 'item') {
+        button.textContent = `Item: ${gear ? gear.label : '—'}`;
+        button.disabled = state.slot === 'hair_top' || !gear;
+      } else if (target === 'slot') {
+        button.textContent = `Slot Base: ${state.slot === 'hair_top' ? 'head_top' : socketName}`;
+        button.disabled = state.slot === 'hair_top';
+      } else {
+        button.textContent = 'Hair top';
+        button.disabled = false;
+      }
+      button.setAttribute('aria-pressed', String(target === state.target));
     }
     for (const button of scopeSelector.querySelectorAll('[data-scope]')) {
       button.setAttribute('aria-pressed', String(button.dataset.scope === state.scope));
@@ -1123,6 +1338,17 @@ export async function startStudio() {
     button.addEventListener('click', () => {
       if (state.slot === button.dataset.slot) return;
       state.slot = button.dataset.slot;
+      state.target = defaultTargetForSlot();
+      bumpComposition();
+      buildEditorControls();
+      renderAll();
+    });
+  }
+  for (const button of targetSelector.querySelectorAll('[data-target]')) {
+    button.addEventListener('click', () => {
+      if (button.disabled || state.target === button.dataset.target) return;
+      state.target = button.dataset.target;
+      if (state.target === 'hair') state.slot = 'hair_top';
       bumpComposition();
       buildEditorControls();
       renderAll();
@@ -1136,8 +1362,20 @@ export async function startStudio() {
       renderAll();
     });
   }
+  const syncCrosshairUi = () => {
+    crosshairToggle.checked = state.crosshair;
+    slotsToggle.setAttribute('aria-pressed', String(state.crosshair));
+  };
   crosshairToggle.addEventListener('change', () => {
     state.crosshair = crosshairToggle.checked;
+    syncCrosshairUi();
+    drawStage();
+    updateEditorHelp();
+    writeUrl();
+  });
+  slotsToggle.addEventListener('click', () => {
+    state.crosshair = !state.crosshair;
+    syncCrosshairUi();
     drawStage();
     updateEditorHelp();
     writeUrl();
@@ -1304,7 +1542,7 @@ export async function startStudio() {
       const next = (current + (event.key.toLowerCase() === 'e' ? 1 : -1) + ids.length) % ids.length;
       state.weapon = ids[next];
       renderItemGroup(weaponList, 'weapon', state.weapon);
-      onCharacterGearChanged();
+      onCharacterGearChanged('weapon');
     }
   });
 
@@ -1317,7 +1555,7 @@ export async function startStudio() {
   if (paletteBadge) paletteBadge.textContent = `${baseColors} colors`;
   await loadServerOverrides();
   outlineToggle.checked = state.outline;
-  crosshairToggle.checked = state.crosshair;
+  syncCrosshairUi();
   hairTopToggle.checked = state.showHairTop;
   setTab(state.tab);
   buildActions();

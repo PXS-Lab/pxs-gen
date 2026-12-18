@@ -120,6 +120,8 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
   assert.ok(Object.keys(aseprite.frames).length >= 8);
   const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
   assert.equal(bundle.viewport.height, 80);
+  assert.deepEqual(bundle.weapons.crystal_staff!.nativeSize, [16, 53]);
+  assert.notDeepEqual(bundle.weapons.crystal_staff!.sprite.palette, bundle.weapons.iron_sword!.sprite.palette);
   assert.ok(bundle.telemetry.extraction.walk!.leak_pct < 1.0);
   // Viewer's built-in copy must stay byte-identical to the compiled rig bundle.
   const viewerCopy = await readFile(join(REPO_ROOT, 'packages/viewer/assets/mvp-data.json'), 'utf8');
@@ -208,6 +210,33 @@ test('two-layer hair: bare head is 100% original; hidesHairTop hides hair_top an
   assert.ok(removedTop > 50);
 });
 
+test('head_top sockets stay locked to the extracted head across actions and frames', async () => {
+  const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
+  const cell = bundle.cell;
+  for (const [actionId, action] of Object.entries(bundle.actions)) {
+    const strip = renderSerialized(action.strip, 'original');
+    const xs = action.sockets.map((frame) => frame.sockets.head_top.x);
+    assert.equal(xs.every((x) => x === xs[0]), true, `${actionId} head_top.x must not slide`);
+    for (let f = 0; f < action.sockets.length; f += 1) {
+      let minY = cell, minX = cell, maxX = -1;
+      for (let y = 0; y < Math.ceil(cell * SIDE_CHIBI_64_PROFILE.headHairSplit.headBox.y1); y += 1) {
+        for (let x = 0; x < cell; x += 1) {
+          if (strip.rgba[(y * strip.width + f * cell + x) * 4 + 3]! < 128) continue;
+          if (y < minY) minY = y;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+        }
+      }
+      assert.equal(action.sockets[f]!.sockets.head_top.y, minY, `${actionId} frame ${f} head_top.y`);
+      if (f === 0) assert.equal(action.sockets[f]!.sockets.head_top.x, Math.round((minX + maxX) / 2));
+    }
+  }
+  const walk0 = bundle.actions.walk!.sockets[0]!.sockets.head_top;
+  const attack0 = bundle.actions.attack!.sockets[0]!.sockets.head_top;
+  assert.equal(walk0.x, attack0.x);
+  assert.equal(walk0.y + 2, attack0.y);
+});
+
 test('slot overrides validate strictly, resolve gear/hair placement, and round-trip through rig export', async (t) => {
   const valid = validateSlotOverrides({
     schemaVersion: 'pxs-slot-overrides/1',
@@ -222,7 +251,18 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
         frames: { attack: { '2': { dx: -2, dy: 3, angleDeg: 9 } } },
       },
     },
+    items: {
+      knight_helm: {
+        all: { offset: { x: -2, y: -2 }, anchor: { x: 16, y: 14 }, rotationDeg: 6, layer: 'back', scale: 1.25, hidesHairTop: false },
+        frames: { walk: { '0': { dx: 4, dy: -3, angleDeg: 15, layer: 'front' } } },
+      },
+      wizard_hat: { all: { offset: { x: 7, y: 1 } } },
+    },
   }, { actionIds: ['walk', 'attack'] });
+  assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { hidesHairTop: false } } } }), { code: 'SLOTS_INVALID' });
+  assert.throws(() => validateSlotOverrides(JSON.parse('{"schemaVersion":"pxs-slot-overrides/1","items":{"__proto__":{"all":{"rotationDeg":1}}}}')), { code: 'SLOTS_INVALID' });
+  assert.throws(() => validateSlotOverrides(JSON.parse('{"schemaVersion":"pxs-slot-overrides/1","items":{"constructor":{"all":{"rotationDeg":1}}}}')), { code: 'SLOTS_INVALID' });
+  assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', items: { unknown_item: { all: { offset: { x: 1 } } } } }, { itemIds: ['knight_helm'] }), { code: 'SLOTS_INVALID' });
   assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', slots: { bad: {} } }), { code: 'SLOTS_INVALID' });
   assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { offset: { x: 999 } } } } }), { code: 'SLOTS_INVALID' });
   assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { rotationDeg: 361 } } } }), { code: 'SLOTS_INVALID' });
@@ -239,6 +279,22 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
   assert.equal(resolved.layer, 'front');
   assert.equal(resolved.rotationDeg, walkSocket.angleDeg - sword.defaultAxisDeg + 10 - 20);
   assert.equal(resolved.scale, 1.5);
+  const helm = bundle.hats.knight_helm!;
+  const headSocket = bundle.actions.walk!.sockets[0]!.sockets.head_top!;
+  const itemResolved = resolveGearSlot(valid, 'headgear', helm, headSocket, 'walk', 0, 'knight_helm');
+  assert.equal(itemResolved.offsetX, helm.offset.x - 2 + 4);
+  assert.equal(itemResolved.offsetY, helm.offset.y - 2 + 3 - 3);
+  assert.equal(itemResolved.anchorX, 16);
+  assert.equal(itemResolved.anchorY, 14);
+  assert.equal(itemResolved.rotationDeg, 6 + 15);
+  assert.equal(itemResolved.layer, 'front');
+  assert.equal(itemResolved.scale, 1.25);
+  assert.equal(itemResolved.hidesHairTop, false);
+  const wizard = bundle.hats.wizard_hat!;
+  const wizardResolved = resolveGearSlot(valid, 'headgear', wizard, headSocket, 'walk', 0, 'wizard_hat');
+  assert.equal(wizardResolved.offsetX, wizard.offset.x + 7);
+  assert.equal(wizardResolved.offsetY, wizard.offset.y + 1 + 3);
+  assert.equal(wizardResolved.hidesHairTop, true);
   const hairFixed = resolveHairTopSlot(valid, 'attack', 2);
   assert.equal(hairFixed.dx, -1);
   assert.equal(hairFixed.dy, 5);
@@ -260,6 +316,7 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
   assert.equal(result.manifest.slotOverrides?.schemaVersion, 'pxs-slot-overrides/1');
   assert.deepEqual(result.manifest.hairLayers.walk, { hair_base: null, hair_top: null });
   assert.deepEqual(result.manifest.slotOverrides?.slots.weapon?.all?.anchor, { x: 5, y: 18 });
+  assert.deepEqual(result.manifest.slotOverrides?.items?.knight_helm?.all?.anchor, { x: 16, y: 14 });
   const exportedOverrides = JSON.parse(await readFile(join(out, 'slot-overrides.json'), 'utf8')) as unknown;
   assert.deepEqual(exportedOverrides, valid);
   await assert.rejects(
@@ -267,7 +324,7 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
       out: join(root, 'non-rig-out'), formats: ['manifest'], scale: 1, padding: 0, facing: 'e',
       hideEquipment: false, background: 'transparent', extensions: [], slotsFile,
     }),
-    { code: 'WORKSPACE_INVALID' },
+    { code: 'WORKSPACE_INVALID', message: '--slots-file is only supported for rig character exports' },
   );
 });
 
@@ -303,13 +360,23 @@ test('preview is read-only by default; --slots-file enables strict validated loo
     });
     assert.equal(invalid.status, 400);
     assert.equal((await invalid.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
-    const payload = { schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { offset: { x: 2, y: -1 } } } } };
-    const saved = await fetch(`${live.url}api/slots`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-    });
-    assert.equal(saved.status, 200);
-    assert.deepEqual(await saved.json(), payload);
-    assert.deepEqual(JSON.parse(await readFile(slotsFile, 'utf8')), payload);
+  const payload = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: { weapon: { all: { offset: { x: 2, y: -1 } } } },
+    items: { knight_helm: { all: { offset: { x: -2, y: -2 }, hidesHairTop: false } } },
+  };
+  const saved = await fetch(`${live.url}api/slots`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), payload);
+  assert.deepEqual(JSON.parse(await readFile(slotsFile, 'utf8')), payload);
+  const proto = await fetch(`${live.url}api/slots`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: '{"schemaVersion":"pxs-slot-overrides/1","items":{"__proto__":{"all":{"rotationDeg":1}}}}',
+  });
+  assert.equal(proto.status, 400);
+  assert.equal((await proto.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
   } finally {
     await live.close();
   }

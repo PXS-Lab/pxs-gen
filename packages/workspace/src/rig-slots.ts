@@ -1,8 +1,10 @@
 /**
  * NB3-Rig slot-overrides schema, strict validation, and runtime resolution.
  *
+ * `slots.<slotId>` stores shared slot-base calibration; `items.<itemId>` stores
+ * per-item intrinsic overrides so moving Knight Helm never shifts Wizard Hat.
  * Saved overrides calibrate socket-mounted gear (weapon/headgear) and the
- * removable hair_top layer without mutating the canonical rig bundle.
+ * removable hair_top layer.
  */
 
 import type { SocketLayer } from './rig-profile.ts';
@@ -23,6 +25,10 @@ export interface GearAllOverride {
   scale?: number;
 }
 
+export interface ItemAllOverride extends GearAllOverride {
+  hidesHairTop?: boolean;
+}
+
 export interface FrameSlotOverride {
   dx?: number;
   dy?: number;
@@ -35,9 +41,15 @@ export interface SlotOverride {
   frames?: Record<string, Record<string, FrameSlotOverride>>;
 }
 
+export interface ItemOverride {
+  all?: ItemAllOverride;
+  frames?: Record<string, Record<string, FrameSlotOverride>>;
+}
+
 export interface SlotOverrides {
   schemaVersion: 'pxs-slot-overrides/1';
   slots: Partial<Record<RigSlotId, SlotOverride>>;
+  items?: Record<string, ItemOverride>;
 }
 
 export const SLOT_OVERRIDES_SCHEMA = 'pxs-slot-overrides/1' as const;
@@ -46,7 +58,9 @@ const MAX_ANGLE = 360;
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 4;
 const ACTION_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+const ITEM_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
 const FRAME_KEY_RE = /^(?:0|[1-9][0-9]?)$/;
+const FORBIDDEN_KEYS: Record<string, boolean> = { ['__proto__']: true, constructor: true, prototype: true };
 
 export interface SlotValidationIssue {
   path: string;
@@ -55,6 +69,7 @@ export interface SlotValidationIssue {
 
 export interface SlotValidationOptions {
   actionIds?: readonly string[];
+  itemIds?: readonly string[];
 }
 
 export function emptySlotOverrides(): SlotOverrides {
@@ -117,14 +132,22 @@ function readLayer(value: unknown, path: string, issues: SlotValidationIssue[]):
   return value;
 }
 
-function readAllOverride(value: unknown, path: string, issues: SlotValidationIssue[]): GearAllOverride | undefined {
+function readAllOverride(
+  value: unknown,
+  path: string,
+  issues: SlotValidationIssue[],
+  allowHidesHairTop: boolean,
+): ItemAllOverride | undefined {
   if (value === undefined) return undefined;
   if (!isPlainObject(value)) {
     issues.push({ path, message: 'must be an object' });
     return undefined;
   }
-  rejectUnknownKeys(value, ['offset', 'anchor', 'rotationDeg', 'layer', 'scale'], path, issues);
-  const out: GearAllOverride = {};
+  const allowed = allowHidesHairTop
+    ? ['offset', 'anchor', 'rotationDeg', 'layer', 'scale', 'hidesHairTop']
+    : ['offset', 'anchor', 'rotationDeg', 'layer', 'scale'];
+  rejectUnknownKeys(value, allowed, path, issues);
+  const out: ItemAllOverride = {};
   const offset = readPoint(value.offset, `${path}.offset`, issues);
   if (offset !== undefined) out.offset = offset;
   const anchor = readPoint(value.anchor, `${path}.anchor`, issues);
@@ -135,6 +158,10 @@ function readAllOverride(value: unknown, path: string, issues: SlotValidationIss
   if (layer !== undefined) out.layer = layer;
   const scale = readNumber(value, 'scale', MIN_SCALE, MAX_SCALE, path, issues);
   if (scale !== undefined) out.scale = scale;
+  if (allowHidesHairTop && Object.hasOwn(value, 'hidesHairTop')) {
+    if (typeof value.hidesHairTop !== 'boolean') issues.push({ path: `${path}.hidesHairTop`, message: 'must be a boolean' });
+    else out.hidesHairTop = value.hidesHairTop;
+  }
   return out;
 }
 
@@ -156,14 +183,20 @@ function readFrameOverride(value: unknown, path: string, issues: SlotValidationI
   return out;
 }
 
-function readSlotOverride(value: unknown, path: string, options: SlotValidationOptions, issues: SlotValidationIssue[]): SlotOverride | undefined {
+function readOverride(
+  value: unknown,
+  path: string,
+  options: SlotValidationOptions,
+  issues: SlotValidationIssue[],
+  allowHidesHairTop: boolean,
+): ItemOverride | undefined {
   if (!isPlainObject(value)) {
     issues.push({ path, message: 'must be an object' });
     return undefined;
   }
   rejectUnknownKeys(value, ['all', 'frames'], path, issues);
-  const out: SlotOverride = {};
-  const all = readAllOverride(value.all, `${path}.all`, issues);
+  const out: ItemOverride = {};
+  const all = readAllOverride(value.all, `${path}.all`, issues, allowHidesHairTop);
   if (all !== undefined) out.all = all;
   if (value.frames !== undefined) {
     if (!isPlainObject(value.frames)) {
@@ -208,7 +241,7 @@ export function validateSlotOverrides(raw: unknown, options: SlotValidationOptio
   if (!isPlainObject(raw)) {
     throw Object.assign(new Error('slot overrides must be a JSON object'), { code: 'SLOTS_INVALID', issues: [{ path: '$', message: 'must be an object' }] });
   }
-  rejectUnknownKeys(raw, ['schemaVersion', 'slots'], '$', issues);
+  rejectUnknownKeys(raw, ['schemaVersion', 'slots', 'items'], '$', issues);
   if (raw.schemaVersion !== SLOT_OVERRIDES_SCHEMA) {
     issues.push({ path: '$.schemaVersion', message: `must equal "${SLOT_OVERRIDES_SCHEMA}"` });
   }
@@ -222,9 +255,31 @@ export function validateSlotOverrides(raw: unknown, options: SlotValidationOptio
           issues.push({ path: `$.slots.${slotId}`, message: `unknown slot id (expected ${RIG_SLOT_IDS.join('/')})` });
           continue;
         }
-        const slot = readSlotOverride(slotValue, `$.slots.${slotId}`, options, issues);
+        const slot = readOverride(slotValue, `$.slots.${slotId}`, options, issues, false);
         if (slot !== undefined && (slot.all !== undefined || slot.frames !== undefined)) {
           slotsOut[slotId as RigSlotId] = slot;
+        }
+      }
+    }
+  }
+  const itemsOut: Record<string, ItemOverride> = {};
+  if (raw.items !== undefined) {
+    if (!isPlainObject(raw.items)) {
+      issues.push({ path: '$.items', message: 'must be an object keyed by item id' });
+    } else {
+      for (const [itemId, itemValue] of Object.entries(raw.items)) {
+        const itemPath = `$.items.${itemId}`;
+        if (Object.hasOwn(FORBIDDEN_KEYS, itemId) || !ITEM_ID_RE.test(itemId)) {
+          issues.push({ path: itemPath, message: 'invalid item id' });
+          continue;
+        }
+        if (options.itemIds !== undefined && !options.itemIds.includes(itemId)) {
+          issues.push({ path: itemPath, message: 'unknown item id' });
+          continue;
+        }
+        const item = readOverride(itemValue, itemPath, options, issues, true);
+        if (item !== undefined && (item.all !== undefined || item.frames !== undefined)) {
+          itemsOut[itemId] = item;
         }
       }
     }
@@ -232,12 +287,20 @@ export function validateSlotOverrides(raw: unknown, options: SlotValidationOptio
   if (issues.length > 0) {
     throw Object.assign(new Error(`invalid slot overrides (${issues.length} issue${issues.length === 1 ? '' : 's'})`), { code: 'SLOTS_INVALID', issues });
   }
-  return { schemaVersion: SLOT_OVERRIDES_SCHEMA, slots: slotsOut };
+  return {
+    schemaVersion: SLOT_OVERRIDES_SCHEMA,
+    slots: slotsOut,
+    ...(Object.keys(itemsOut).length > 0 ? { items: itemsOut } : {}),
+  };
 }
 
 /** Attaches validated overrides to a rig bundle without mutating the input. */
-export function applySlotOverrides<T extends { slotOverrides?: SlotOverrides }>(bundle: T, overrides: SlotOverrides | unknown): T {
-  return { ...bundle, slotOverrides: validateSlotOverrides(overrides) };
+export function applySlotOverrides<T extends { slotOverrides?: SlotOverrides }>(
+  bundle: T,
+  overrides: SlotOverrides | unknown,
+  options: SlotValidationOptions = {},
+): T {
+  return { ...bundle, slotOverrides: validateSlotOverrides(overrides, options) };
 }
 
 export interface GearSlotGeometry {
@@ -246,6 +309,7 @@ export interface GearSlotGeometry {
   rotateWithSocket: boolean;
   defaultAxisDeg: number;
   scale?: number;
+  hidesHairTop?: boolean;
 }
 
 export interface GearSlotSocket {
@@ -265,9 +329,10 @@ export interface ResolvedGearTransform {
   rotationDeg: number;
   layer: SocketLayer;
   scale: number;
+  hidesHairTop: boolean;
 }
 
-/** Resolves all-frame + per-frame overrides for one socketed gear attachment. */
+/** Resolves slot-base + per-item all-frame/per-frame overrides for one socketed gear attachment. */
 export function resolveGearSlot(
   overrides: SlotOverrides | undefined,
   slotId: Exclude<RigSlotId, 'hair_top'>,
@@ -275,21 +340,26 @@ export function resolveGearSlot(
   socket: GearSlotSocket,
   actionId: string,
   frameIndex: number,
+  itemId?: string,
 ): ResolvedGearTransform {
   const slot = overrides?.slots[slotId];
-  const all = slot?.all;
-  const frame = slot?.frames?.[actionId]?.[String(frameIndex)];
-  const dx = frame?.dx ?? 0;
-  const dy = frame?.dy ?? 0;
-  const offsetX = gear.offset.x + (all?.offset?.x ?? 0) + dx;
-  const offsetY = gear.offset.y + (all?.offset?.y ?? 0) + dy;
-  const anchorX = all?.anchor?.x ?? gear.anchor.x;
-  const anchorY = all?.anchor?.y ?? gear.anchor.y;
+  const slotAll = slot?.all;
+  const slotFrame = slot?.frames?.[actionId]?.[String(frameIndex)];
+  const item = itemId === undefined ? undefined : overrides?.items?.[itemId];
+  const itemAll = item?.all;
+  const itemFrame = item?.frames?.[actionId]?.[String(frameIndex)];
+  const dx = (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
+  const dy = (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
+  const offsetX = gear.offset.x + (itemAll?.offset?.x ?? 0) + (slotAll?.offset?.x ?? 0) + dx;
+  const offsetY = gear.offset.y + (itemAll?.offset?.y ?? 0) + (slotAll?.offset?.y ?? 0) + dy;
+  const anchorX = itemAll?.anchor?.x ?? slotAll?.anchor?.x ?? gear.anchor.x;
+  const anchorY = itemAll?.anchor?.y ?? slotAll?.anchor?.y ?? gear.anchor.y;
   const baseRotation = gear.rotateWithSocket ? socket.angleDeg - gear.defaultAxisDeg : 0;
-  const rotationDeg = baseRotation + (all?.rotationDeg ?? 0) + (frame?.angleDeg ?? 0);
-  const layer = frame?.layer ?? all?.layer ?? socket.layer;
-  const scale = (gear.scale ?? 1) * (all?.scale ?? 1);
-  return { dx, dy, offsetX, offsetY, anchorX, anchorY, rotationDeg, layer, scale };
+  const rotationDeg = baseRotation + (itemAll?.rotationDeg ?? 0) + (slotAll?.rotationDeg ?? 0) + (slotFrame?.angleDeg ?? 0) + (itemFrame?.angleDeg ?? 0);
+  const layer = itemFrame?.layer ?? slotFrame?.layer ?? itemAll?.layer ?? slotAll?.layer ?? socket.layer;
+  const scale = (gear.scale ?? 1) * (itemAll?.scale ?? 1) * (slotAll?.scale ?? 1);
+  const hidesHairTop = itemAll?.hidesHairTop ?? gear.hidesHairTop ?? false;
+  return { dx, dy, offsetX, offsetY, anchorX, anchorY, rotationDeg, layer, scale, hidesHairTop };
 }
 
 export interface ResolvedHairTopTransform {

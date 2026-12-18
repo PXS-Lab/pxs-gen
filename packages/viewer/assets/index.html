@@ -35,6 +35,7 @@
           <button id="play-toggle" class="btn primary" type="button" aria-pressed="true">Pause</button>
           <button id="step-btn" class="btn" type="button">Step</button>
           <button id="flip-toggle" class="btn" type="button" aria-pressed="false">Flip L</button>
+          <button id="slots-toggle" class="btn" type="button" aria-pressed="false" title="Show socket points and anchors on the preview">Slots</button>
         </div>
       </div>
 
@@ -135,6 +136,15 @@
             <button type="button" data-slot="weapon" aria-pressed="true">Weapon · hand_R</button>
             <button type="button" data-slot="headgear" aria-pressed="false">Headgear · head_top</button>
             <button type="button" data-slot="hair_top" aria-pressed="false">Hair top</button>
+          </div>
+        </div>
+
+        <div class="editor-field">
+          <span class="editor-label">Edit target</span>
+          <div class="segmented editor-seg" id="target-selector" role="group" aria-label="Edit target">
+            <button type="button" data-target="item" aria-pressed="true">Item: —</button>
+            <button type="button" data-target="slot" aria-pressed="false">Slot Base: hand_R</button>
+            <button type="button" data-target="hair" aria-pressed="false">Hair top</button>
           </div>
         </div>
 

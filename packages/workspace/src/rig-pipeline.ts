@@ -474,6 +474,110 @@ function sliceFrameFromStrip(strip: RgbaSprite, cell: number, index: number): Rg
   return { width: cell, height: cell, rgba };
 }
 
+interface HeadBoxPixels { x0: number; y0: number; x1: number; y1: number }
+
+function headBoxPixels(box: HeadHairSplit['headBox'], cell: number): HeadBoxPixels {
+  return {
+    x0: Math.max(0, Math.floor(box.x0 * cell)),
+    y0: Math.max(0, Math.floor(box.y0 * cell)),
+    x1: Math.min(cell - 1, Math.ceil(box.x1 * cell) - 1),
+    y1: Math.min(cell - 1, Math.ceil(box.y1 * cell) - 1),
+  };
+}
+
+/** Measures the actual extracted head silhouette anchor (center x, top y) in frame 0. */
+function headAnchorFromFrame(frame: RgbaSprite, box: HeadHairSplit['headBox'], cell: number): { x: number; y: number } {
+  const b = headBoxPixels(box, cell);
+  let minX = cell, maxX = -1, minY = cell;
+  for (let y = b.y0; y <= b.y1; y += 1) {
+    for (let x = b.x0; x <= b.x1; x += 1) {
+      if (frame.rgba[(y * cell + x) * 4 + 3]! < 128) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+    }
+  }
+  if (maxX < 0) return { x: Math.round(cell / 2), y: b.y0 };
+  return { x: Math.round((minX + maxX) / 2), y: minY };
+}
+
+/** 2D head-region correlation: integer translation (dx, dy) of moving relative to reference. */
+function measureHeadShift(
+  reference: RgbaSprite,
+  moving: RgbaSprite,
+  box: HeadHairSplit['headBox'],
+  cell: number,
+  maxShift = 6,
+): { dx: number; dy: number } {
+  const b = headBoxPixels(box, cell);
+  let best = { dx: 0, dy: 0, score: Infinity, magnitude: Infinity };
+  for (let dy = -maxShift; dy <= maxShift; dy += 1) {
+    for (let dx = -maxShift; dx <= maxShift; dx += 1) {
+      let sad = 0;
+      let samples = 0;
+      for (let y = b.y0; y <= b.y1; y += 1) {
+        const my = y + dy;
+        for (let x = b.x0; x <= b.x1; x += 1) {
+          const rp = (y * cell + x) * 4;
+          if (reference.rgba[rp + 3]! < 128) continue;
+          const mx = x + dx;
+          if (mx < 0 || mx >= cell || my < 0 || my >= cell) {
+            sad += 700;
+            samples += 1;
+            continue;
+          }
+          const mp = (my * cell + mx) * 4;
+          if (moving.rgba[mp + 3]! < 128) {
+            sad += 700;
+            samples += 1;
+            continue;
+          }
+          sad += Math.abs(reference.rgba[rp]! - moving.rgba[mp]!)
+            + Math.abs(reference.rgba[rp + 1]! - moving.rgba[mp + 1]!)
+            + Math.abs(reference.rgba[rp + 2]! - moving.rgba[mp + 2]!);
+          samples += 1;
+        }
+      }
+      if (samples === 0) continue;
+      const score = sad / samples;
+      const magnitude = Math.abs(dx) + Math.abs(dy);
+      if (score < best.score - 1e-9 || (Math.abs(score - best.score) <= 1e-9 && magnitude < best.magnitude)) {
+        best = { dx, dy, score, magnitude };
+      }
+    }
+  }
+  return { dx: best.dx, dy: best.dy };
+}
+
+/**
+ * Locks head_top sockets to the actual extracted head pixels instead of IK torso lean.
+ * Action 0 frame 0 supplies the base head anchor; later actions align to it via
+ * cross-action head correlation so walk <-> attack keeps headgear locked to the eyes.
+ */
+function lockHeadTopSockets(
+  actions: ReadonlyArray<{ strip: RgbaSprite; sockets: FrameSockets[] }>,
+  profile: RigProfile,
+  cell: number,
+): void {
+  if (actions.length === 0) return;
+  const box = profile.headHairSplit.headBox;
+  const referenceFrame = sliceFrameFromStrip(actions[0]!.strip, cell, 0);
+  const base = headAnchorFromFrame(referenceFrame, box, cell);
+  for (let a = 0; a < actions.length; a += 1) {
+    const action = actions[a]!;
+    const frame0 = a === 0 ? referenceFrame : sliceFrameFromStrip(action.strip, cell, 0);
+    const actionShift = a === 0 ? { dx: 0, dy: 0 } : measureHeadShift(referenceFrame, frame0, box, cell);
+    for (let f = 0; f < action.sockets.length; f += 1) {
+      const frame = f === 0 ? frame0 : sliceFrameFromStrip(action.strip, cell, f);
+      const shift = f === 0 ? { dx: 0, dy: 0 } : measureHeadShift(frame0, frame, box, cell);
+      const headTop = action.sockets[f]?.sockets.head_top;
+      if (!headTop) continue;
+      headTop.x = base.x + actionShift.dx + shift.dx;
+      headTop.y = base.y + actionShift.dy + shift.dy;
+    }
+  }
+}
+
 /** Compiles raw NB3-Rig art into a serializable runtime character bundle. */
 export async function compileRigCharacter(input: CompileRigInput): Promise<RigCharacterBundle> {
   const { profile } = input;
@@ -516,6 +620,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     });
   }
   if (actionResults.length === 0) throw new Error('at least one action is required');
+  lockHeadTopSockets(actionResults, profile, cell);
 
   // Quantize all base action strips together so every action shares one palette/LUT table.
   const totalBaseWidth = actionResults.reduce((sum, a) => sum + a.strip.width, 0);
