@@ -7,5 +7,6 @@
 - [Architecture: Workspace and authoring tools](architecture/character-workspace-and-tools.md)
 - [Architecture: Drag-and-drop Viewer](architecture/viewer.md)
 - [Architecture: Skill and starter pack](architecture/skill-and-starter-pack.md)
+- [Architecture: Three-skill creation, animation and export suite](architecture/three-skill-suite.md)
 - [Architecture: Typed action extensions](architecture/optional-extension-packages.md)
 - [Architecture: Showcase generation](architecture/procedural-aesthetic-studio.md)
