@@ -78,4 +78,5 @@ const sample = runtime.step(16);
 
 - Build output goes to `dist/`; Viewer assets are staged into `packages/viewer/dist/`.
 - CI runs `npm run typecheck`, `npm run build` and `npm test`.
-- License: MIT.
+- Bundled skill base `skills/nb3-pixel-character-craft` is tracked as a git submodule; fetch it with `git clone --recurse-submodules` or `git submodule update --init --recursive`. Core packages and CLI build and run without requiring the submodule checkout.
+- License: dual — code, tools, Viewer and documentation are MIT; original art assets, mannequins and sample sprites are CC0 1.0 Universal. See [LICENSE](./LICENSE).

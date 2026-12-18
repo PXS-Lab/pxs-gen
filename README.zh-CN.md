@@ -78,4 +78,5 @@ const sample = runtime.step(16);
 
 - 构建输出位于 `dist/`；Viewer 资源暂存到 `packages/viewer/dist/`。
 - CI 运行 `npm run typecheck`、`npm run build` 与 `npm test`。
-- 开源协议：MIT。
+- 内置技能基座 `skills/nb3-pixel-character-craft` 以 git submodule 方式跟踪；可通过 `git clone --recurse-submodules` 或 `git submodule update --init --recursive` 拉取。核心包与 CLI 的构建和运行不依赖该 submodule 检出。
+- 开源协议：双许可 —— 代码、工具、Viewer 与文档采用 MIT；原始美术资产、人偶（mannequins）与示例精灵采用 CC0 1.0 Universal。详见 [LICENSE](./LICENSE)。
