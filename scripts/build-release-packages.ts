@@ -200,6 +200,8 @@ pxs-gen checkpoint ./my-hero --message before-edit
 pxs-gen undo ./my-hero
 pxs-gen preview --port 4173
 pxs-gen export ./my-hero --out ./dist/my-hero-export
+pxs-gen guide --out ./guides
+pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json
 \`\`\`
 
 See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for full command reference and workflows.

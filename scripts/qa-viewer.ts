@@ -10,14 +10,14 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { canonicalStringify } from '../packages/protocol/src/index.ts';
+import { PRESET_ACTION_IDS, canonicalStringify } from '../packages/protocol/src/index.ts';
 import { createViewerServer } from '../packages/viewer/src/index.ts';
 import { withMeasurementSession } from '../packages/viewer/scripts/measure-drop.mjs';
 import type { MeasurementCdp } from '../packages/viewer/scripts/measure-drop.mjs';
 import { SHOWCASE_SOURCES } from './generate-viewer-showcase.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const USAGE = 'Usage: node scripts/qa-viewer.ts --dist <dir> --out <dir> [--chrome <path>] [--port <n>] [--showcase-only]';
+const USAGE = 'Usage: node scripts/qa-viewer.ts --dist <dir> --out <dir> [--chrome <path>] [--port <n>] [--showcase-only] [--character <file>] [--extension <file>]';
 const VIEWPORT = { width: 1400, height: 900, deviceScaleFactor: 1 } as const;
 const MAX_SCROLL_HEIGHT = 2000;
 const CHARACTER_FIXTURE = join(REPO_ROOT, 'fixtures', 'starter-humanoid', 'character.json');
@@ -46,6 +46,8 @@ export interface QaViewerOptions {
   chrome: string | null;
   port: number;
   showcaseOnly: boolean;
+  character: string | null;
+  extension: string | null;
 }
 
 export interface ScenarioStep {
@@ -65,6 +67,31 @@ export interface ViewerDiagnosticsReport {
   equal: boolean;
 }
 
+export interface RequestedCharacterExpectation {
+  bundleId: string;
+  extensions: readonly string[];
+}
+
+export interface ScenarioExtensionExpectation {
+  id: string;
+  frameCount: number;
+}
+
+export interface ScenarioCharacterExpectation {
+  bundleId: string;
+  embedded: readonly ScenarioExtensionExpectation[];
+  explicit: ScenarioExtensionExpectation | null;
+  extensions: readonly string[];
+  actionCount: number;
+}
+
+export interface ScenarioReportView {
+  bundleId?: unknown;
+  extensions?: readonly string[];
+  actionCount?: unknown;
+  perAction?: Readonly<Record<string, { frameCount?: unknown } | undefined>>;
+}
+
 export interface GateInput {
   consoleNetwork: ConsoleNetworkReport;
   diagnostics: ViewerDiagnosticsReport | null;
@@ -72,6 +99,7 @@ export interface GateInput {
   captured: string[];
   expected: readonly string[];
   scenarioFailures?: readonly string[];
+  requestedCharacter?: RequestedCharacterExpectation | null;
 }
 
 export interface GateResult {
@@ -85,6 +113,8 @@ export function parseQaViewerArgs(argv: readonly string[]): QaViewerOptions {
   let chrome: string | null = null;
   let port = 0;
   let showcaseOnly = false;
+  let character: string | null = null;
+  let extension: string | null = null;
   const seen = new Set<string>();
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index]!;
@@ -94,7 +124,7 @@ export function parseQaViewerArgs(argv: readonly string[]): QaViewerOptions {
       showcaseOnly = true;
       continue;
     }
-    if (!['--dist', '--out', '--chrome', '--port'].includes(flag)) {
+    if (!['--dist', '--out', '--chrome', '--port', '--character', '--extension'].includes(flag)) {
       if (flag.startsWith('--')) throw new UsageError(`unknown option "${flag}"\n${USAGE}`);
       throw new UsageError(`unexpected argument "${flag}"\n${USAGE}`);
     }
@@ -106,6 +136,8 @@ export function parseQaViewerArgs(argv: readonly string[]): QaViewerOptions {
     if (flag === '--dist') dist = resolve(process.cwd(), value);
     else if (flag === '--out') out = resolve(process.cwd(), value);
     else if (flag === '--chrome') chrome = resolve(process.cwd(), value);
+    else if (flag === '--character') character = resolve(process.cwd(), value);
+    else if (flag === '--extension') extension = resolve(process.cwd(), value);
     else {
       const parsed = Number(value);
       if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
@@ -116,7 +148,7 @@ export function parseQaViewerArgs(argv: readonly string[]): QaViewerOptions {
   }
   if (dist === null) throw new UsageError(`missing required --dist\n${USAGE}`);
   if (out === null) throw new UsageError(`missing required --out\n${USAGE}`);
-  return { dist, out, chrome, port, showcaseOnly };
+  return { dist, out, chrome, port, showcaseOnly, character, extension };
 }
 
 export function buildScenarioPlan(showcaseIds: readonly string[], showcaseOnly = false): ScenarioStep[] {
@@ -155,6 +187,107 @@ export function expectedScreenshots(showcaseIds: readonly string[], showcaseOnly
   ];
 }
 
+function sameIdList(actual: readonly string[], expected: readonly string[]): boolean {
+  return actual.length === expected.length && actual.every((id, index) => id === expected[index]);
+}
+
+export function buildScenarioCharacter(
+  character: { id?: unknown; actionExtensions?: unknown },
+  extension: { id?: unknown; frames?: unknown } | null,
+): ScenarioCharacterExpectation {
+  const bundleId = typeof character.id === 'string' ? character.id : 'starter-humanoid';
+  const embedded = Array.isArray(character.actionExtensions)
+    ? character.actionExtensions.flatMap((entry) => {
+        const record = entry as { id?: unknown; frames?: unknown } | null;
+        const id = record?.id;
+        if (typeof id !== 'string') return [];
+        return [{ id, frameCount: Array.isArray(record?.frames) ? record.frames.length : 0 }];
+      })
+    : [];
+  const explicit: ScenarioExtensionExpectation | null = extension === null
+    ? null
+    : {
+        id: typeof extension.id === 'string' ? extension.id : 'wave',
+        frameCount: Array.isArray(extension.frames) ? extension.frames.length : 4,
+      };
+  const extensionList = [...embedded, ...(explicit === null ? [] : [explicit])];
+  return {
+    bundleId,
+    embedded,
+    explicit,
+    extensions: extensionList.map((entry) => entry.id),
+    actionCount: PRESET_ACTION_IDS.length + extensionList.length,
+  };
+}
+
+export function scenarioStageFailures(
+  expectation: ScenarioCharacterExpectation,
+  stage: 'character' | 'with-extension',
+  report: ScenarioReportView | null,
+  renderedButtons: readonly string[] | null = null,
+): string[] {
+  if (report === null) return [`${stage} diagnostics report missing`];
+  const failures: string[] = [];
+  if (report.bundleId !== expectation.bundleId) {
+    failures.push(`${stage} bundleId must be ${expectation.bundleId}, got ${String(report.bundleId)}`);
+  }
+  const expectedExtensions = stage === 'character'
+    ? expectation.embedded
+    : [...expectation.embedded, ...(expectation.explicit === null ? [] : [expectation.explicit])];
+  const extensionIds = expectedExtensions.map((entry) => entry.id);
+  const actualExtensions = report.extensions ?? [];
+  if (!sameIdList(actualExtensions, extensionIds)) {
+    failures.push(`${stage} extensions must be [${extensionIds.join(', ')}], got [${actualExtensions.join(', ')}]`);
+  }
+  const expectedActionCount = stage === 'character'
+    ? PRESET_ACTION_IDS.length + expectation.embedded.length
+    : expectation.actionCount;
+  if (report.actionCount !== expectedActionCount) {
+    failures.push(`${stage} must expose ${expectedActionCount} actions, got ${String(report.actionCount)}`);
+  }
+  for (const entry of expectedExtensions) {
+    const frameCount = report.perAction?.[entry.id]?.frameCount;
+    if (frameCount !== entry.frameCount) {
+      failures.push(`${stage} extension ${entry.id} must expose ${entry.frameCount} frames, got ${String(frameCount)}`);
+    }
+  }
+  if (renderedButtons !== null) {
+    for (const id of extensionIds) {
+      if (!renderedButtons.includes(id)) failures.push(`${stage} action button ${id} must be rendered`);
+    }
+  }
+  return failures;
+}
+
+function requestedSnapshotFailures(
+  report: ViewerDiagnosticsSnapshot | null,
+  expectation: RequestedCharacterExpectation,
+): string[] {
+  if (report === null) return ['requested character snapshot missing'];
+  const failures: string[] = [];
+  if (report.bundleId !== expectation.bundleId) {
+    failures.push(`requested character bundleId must be ${expectation.bundleId}, got ${String(report.bundleId)}`);
+  }
+  if (report.errorCount !== 0) {
+    failures.push(`requested character errorCount must be 0, got ${String(report.errorCount)}`);
+  }
+  if (report.poseMissingCount !== 0) {
+    failures.push(`requested character poseMissingCount must be 0, got ${String(report.poseMissingCount)}`);
+  }
+  if (report.overflowCount !== 0) {
+    failures.push(`requested character overflowCount must be 0, got ${String(report.overflowCount)}`);
+  }
+  const extensions = report.extensions ?? [];
+  if (!sameIdList(extensions, expectation.extensions)) {
+    failures.push(`requested character extensions must be [${expectation.extensions.join(', ')}], got [${extensions.join(', ')}]`);
+  }
+  return failures;
+}
+
+export function qaViewerExitCode(result: GateResult): number {
+  return result.ok ? 0 : 1;
+}
+
 export function evaluateGates(input: GateInput): GateResult {
   const failures: string[] = [];
   const { consoleErrors, pageErrors, httpErrors } = input.consoleNetwork;
@@ -163,10 +296,17 @@ export function evaluateGates(input: GateInput): GateResult {
   if (httpErrors.length > 0) failures.push(`httpErrors: ${httpErrors.length}`);
   if (input.diagnostics === null) {
     failures.push('diagnostics report missing');
+    if (input.requestedCharacter) failures.push('requested character snapshot missing');
   } else {
     if (!input.diagnostics.equal) failures.push('diagnostics window and script content differ');
     if (input.diagnostics.window === null) failures.push('diagnostics window object is missing');
     if (typeof input.diagnostics.script !== 'string') failures.push('diagnostics hidden script is missing');
+    if (input.requestedCharacter) {
+      for (const failure of requestedSnapshotFailures(
+        input.diagnostics.window as ViewerDiagnosticsSnapshot | null,
+        input.requestedCharacter,
+      )) failures.push(failure);
+    }
   }
   if (!Number.isFinite(input.scrollHeight) || input.scrollHeight <= 0 || input.scrollHeight > MAX_SCROLL_HEIGHT) {
     failures.push(`scrollHeight ${input.scrollHeight} exceeds ${MAX_SCROLL_HEIGHT}`);
@@ -422,6 +562,9 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
   const scenarioFailures: string[] = [];
   const showcaseIds = options.showcaseOnly ? SHOWCASE_ONLY_IDS : SHOWCASE_SOURCES.map((entry) => entry.id);
   const outDir = options.out;
+  const requestedMode = options.character !== null || options.extension !== null;
+  const characterFixture = options.character ?? CHARACTER_FIXTURE;
+  const extensionFixture = options.extension ?? (requestedMode ? null : WAVE_FIXTURE);
 
   const check = (condition: boolean, message: string): void => {
     if (!condition) scenarioFailures.push(message);
@@ -452,6 +595,7 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
   });
 
   let snapshot: DiagnosticsSnapshot = { window: null, script: null, scrollHeight: 0 };
+  let requestedCharacter: RequestedCharacterExpectation | null = null;
 
   try {
     await cdp.send('Page.enable');
@@ -665,10 +809,18 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
     );
     await captureScreenshot(cdp, outDir, 'ui-toast-invalid.png', captured);
 
-    // 9. Load a character plus wave.json through the file inputs.
-    const starter = JSON.parse(readFileSync(CHARACTER_FIXTURE, 'utf8')) as { id?: unknown };
-    const characterId = typeof starter.id === 'string' ? starter.id : 'starter-humanoid';
-    await setInputFiles(cdp, '#file-input', [CHARACTER_FIXTURE]);
+    // 9. Load the requested character (or starter fixture) and the explicit/default extension through the file inputs.
+    const starter = JSON.parse(readFileSync(characterFixture, 'utf8')) as {
+      id?: unknown;
+      actionExtensions?: unknown;
+    };
+    const extension = extensionFixture === null
+      ? null
+      : JSON.parse(readFileSync(extensionFixture, 'utf8')) as { id?: unknown; frames?: unknown };
+    const scenario = buildScenarioCharacter(starter, extension);
+    const characterId = scenario.bundleId;
+    const embeddedExtensions = scenario.embedded.map((entry) => entry.id);
+    await setInputFiles(cdp, '#file-input', [characterFixture]);
     const loadedCharacter = await waitState(
       (candidate) => candidate.report !== null
         && candidate.report.bundleId === characterId
@@ -677,33 +829,45 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
         && candidate.status === 'Loaded',
       `load character ${characterId}`,
     );
-    check(
-      (loadedCharacter.report?.extensions ?? []).length === 0,
-      'freshly loaded character must have no extensions',
-    );
-    await setInputFiles(cdp, '#extension-input', [WAVE_FIXTURE]);
-    const withExtension = await waitState(
-      (candidate) => candidate.report !== null
-        && candidate.report.bundleId === characterId
-        && candidate.bundleId === characterId
-        && candidate.status === 'Loaded'
-        && (candidate.report.extensions ?? []).includes('wave')
-        && (candidate.extensionIds ?? '').includes('wave'),
-      'attach wave.json extension',
-    );
-    check(
-      withExtension.report?.actionCount === 29,
-      `character with wave extension must expose 29 actions, got ${withExtension.report?.actionCount}`,
-    );
-    check(
-      withExtension.report?.perAction?.wave?.frameCount === 4,
-      'wave extension must expose 4 frames',
-    );
-    const waveDom = await evaluate<{ button: boolean; count: number }>(cdp, `(() => ({
-      button: document.querySelector('[data-action-id="wave"]') !== null,
-      count: window.__PXS_VIEWER_DIAGNOSTICS__?.actionCount ?? 0,
-    }))()`);
-    check(waveDom.button && waveDom.count === 29, 'wave action button and count must be rendered');
+    const embeddedDom = await evaluate<string[]>(cdp, `(() => ${JSON.stringify(embeddedExtensions)}.filter((id) => document.querySelector('[data-action-id="' + id + '"]') !== null))()`);
+    for (const failure of scenarioStageFailures(scenario, 'character', loadedCharacter.report, embeddedDom)) {
+      scenarioFailures.push(failure);
+    }
+    if (options.character !== null && options.extension === null) {
+      for (const failure of requestedSnapshotFailures(loadedCharacter.report, {
+        bundleId: characterId,
+        extensions: embeddedExtensions,
+      })) {
+        scenarioFailures.push(failure);
+      }
+    }
+    if (scenario.explicit !== null) {
+      const extensionId = scenario.explicit.id;
+      await setInputFiles(cdp, '#extension-input', [extensionFixture!]);
+      const withExtension = await waitState(
+        (candidate) => candidate.report !== null
+          && candidate.report.bundleId === characterId
+          && candidate.bundleId === characterId
+          && candidate.status === 'Loaded'
+          && (candidate.report.extensions ?? []).includes(extensionId)
+          && (candidate.extensionIds ?? '').includes(extensionId),
+        `attach ${extensionId} extension`,
+      );
+      const extensionDom = await evaluate<{ buttons: string[]; count: number }>(cdp, `(() => {
+        const ids = ${JSON.stringify(scenario.extensions)};
+        return {
+          buttons: ids.filter((id) => document.querySelector('[data-action-id="' + id + '"]') !== null),
+          count: window.__PXS_VIEWER_DIAGNOSTICS__?.actionCount ?? 0,
+        };
+      })()`);
+      for (const failure of scenarioStageFailures(scenario, 'with-extension', withExtension.report, extensionDom.buttons)) {
+        scenarioFailures.push(failure);
+      }
+      check(
+        extensionDom.count === scenario.actionCount,
+        `${extensionId} extension action count must be ${scenario.actionCount}, got ${extensionDom.count}`,
+      );
+    }
 
     // 10. Drop bad-ext.json: extension toast, current character unchanged.
     const beforeBad = await readState();
@@ -721,8 +885,11 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
       (badState.report?.extensions ?? []).join(',') === (beforeBad.report?.extensions ?? []).join(','),
       'bad extension must not change diagnostics extensions',
     );
-    const waveStill = await evaluate<boolean>(cdp, "document.querySelector('[data-action-id=\"wave\"]') !== null");
-    check(waveStill, 'wave action must remain after a rejected extension drop');
+    const keepExtensionId = scenario.explicit?.id ?? embeddedExtensions[0] ?? null;
+    if (keepExtensionId !== null) {
+      const extensionStill = await evaluate<boolean>(cdp, `document.querySelector('[data-action-id="' + ${JSON.stringify(keepExtensionId)} + '"]') !== null`);
+      check(extensionStill, `${keepExtensionId} action must remain after a rejected extension drop`);
+    }
 
     // 11. Action frame strips at 8x for idle, walk and attack_sword_1.
     await setSelectValue(cdp, 'compare-select', 'off');
@@ -770,22 +937,61 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
       }
     }
 
-    // 12. Reload the clean Whitebox showcase before the final machine-diagnostics snapshot.
-    await setSelectValue(cdp, 'showcase-select', showcaseIds[0]!);
-    const finalState = await waitState(
-      (candidate) => candidate.report !== null
-        && candidate.report.bundleId === showcaseIds[0]
-        && candidate.report.source === 'showcase'
-        && candidate.bundleId === showcaseIds[0]
-        && candidate.status === 'Loaded',
-      'final clean showcase reload',
-    );
-    check(finalState.report?.actionCount === 28, `final showcase must expose 28 actions, got ${finalState.report?.actionCount}`);
-    check(finalState.report?.errorCount === 0, `final showcase must have 0 errors, got ${finalState.report?.errorCount}`);
-    check(finalState.report?.warningCount === 0, `final showcase must have 0 warnings, got ${finalState.report?.warningCount}`);
-    check(finalState.report?.poseMissingCount === 0, `final showcase must have 0 pose warnings, got ${finalState.report?.poseMissingCount}`);
-    check(finalState.report?.overflowCount === 0, `final showcase must have 0 overflow errors, got ${finalState.report?.overflowCount}`);
-    check((finalState.report?.extensions ?? []).length === 0, 'final showcase must have no extensions');
+    // 12. Leave the final machine-diagnostics snapshot on the requested character or the clean showcase.
+    if (requestedMode) {
+      if (options.extension === null) {
+        await evaluate<boolean>(cdp, `(() => {
+          const input = document.getElementById('file-input');
+          if (input) input.value = '';
+          return true;
+        })()`);
+        await setInputFiles(cdp, '#file-input', [characterFixture]);
+        const finalCharacter = await waitState(
+          (candidate) => candidate.report !== null
+            && candidate.report.bundleId === characterId
+            && candidate.bundleId === characterId
+            && candidate.report.source === 'file'
+            && candidate.status === 'Loaded'
+            && sameIdList(candidate.report.extensions ?? [], embeddedExtensions),
+          'final requested character reload',
+        );
+        for (const failure of scenarioStageFailures(scenario, 'character', finalCharacter.report)) {
+          scenarioFailures.push(failure);
+        }
+        requestedCharacter = { bundleId: characterId, extensions: embeddedExtensions };
+      } else if (scenario.explicit !== null) {
+        const extensionId = scenario.explicit.id;
+        const finalCharacter = await waitState(
+          (candidate) => candidate.report !== null
+            && candidate.report.bundleId === characterId
+            && candidate.bundleId === characterId
+            && candidate.status === 'Loaded'
+            && (candidate.report.extensions ?? []).includes(extensionId)
+            && (candidate.extensionIds ?? '').includes(extensionId),
+          'final requested character reload',
+        );
+        for (const failure of scenarioStageFailures(scenario, 'with-extension', finalCharacter.report)) {
+          scenarioFailures.push(failure);
+        }
+        requestedCharacter = { bundleId: characterId, extensions: scenario.extensions };
+      }
+    } else {
+      await setSelectValue(cdp, 'showcase-select', showcaseIds[0]!);
+      const finalState = await waitState(
+        (candidate) => candidate.report !== null
+          && candidate.report.bundleId === showcaseIds[0]
+          && candidate.report.source === 'showcase'
+          && candidate.bundleId === showcaseIds[0]
+          && candidate.status === 'Loaded',
+        'final clean showcase reload',
+      );
+      check(finalState.report?.actionCount === 28, `final showcase must expose 28 actions, got ${finalState.report?.actionCount}`);
+      check(finalState.report?.errorCount === 0, `final showcase must have 0 errors, got ${finalState.report?.errorCount}`);
+      check(finalState.report?.warningCount === 0, `final showcase must have 0 warnings, got ${finalState.report?.warningCount}`);
+      check(finalState.report?.poseMissingCount === 0, `final showcase must have 0 pose warnings, got ${finalState.report?.poseMissingCount}`);
+      check(finalState.report?.overflowCount === 0, `final showcase must have 0 overflow errors, got ${finalState.report?.overflowCount}`);
+      check((finalState.report?.extensions ?? []).length === 0, 'final showcase must have no extensions');
+    }
     }
   } catch (error) {
     scenarioFailures.push(error instanceof Error ? error.message : String(error));
@@ -830,6 +1036,7 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
     captured,
     expected: expectedScreenshots(showcaseIds, options.showcaseOnly),
     scenarioFailures,
+    requestedCharacter,
   });
   process.stdout.write(`${JSON.stringify({
     ok: gate.ok,
@@ -837,7 +1044,7 @@ async function runScenarios(cdp: MeasurementCdp, serverUrl: string, options: QaV
     scrollHeight: snapshot.scrollHeight,
     captured,
   }, null, 2)}\n`);
-  return gate.ok ? 0 : 1;
+  return qaViewerExitCode(gate);
 }
 
 export async function runQaViewer(argv: readonly string[]): Promise<number> {

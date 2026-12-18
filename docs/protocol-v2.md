@@ -379,7 +379,7 @@ The four core packages are DOM-free at import time and have zero third-party run
 
 ---
 
-## 10. CLI Contract (9 Commands)
+## 10. CLI Contract (11 Commands)
 
 Run `pxs-gen <command>` (or `node packages/cli/src/bin.ts <command>` in a checkout):
 
@@ -394,6 +394,8 @@ pxs-gen preview [--port <n>] [--dist <dir>]
 pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]
 pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25|0.5|1|2] [--facing e|w] [--hide-equipment] [--strict]
 pxs-gen export <dir|bundle.json> --out <dir> [--formats <list>] [--actions <list>] [--padding 0..16] [--facing e|w] [--hide-equipment] [--bg transparent|#rrggbb] [--extension <list>]
+pxs-gen guide --subject character --out <dir> [--bg transparent|#rrggbb]
+pxs-gen import <dir|bundle.json> --parts <slot>=<png>[,...] [--poses <slot>:<variant>=<png>[,...]] [--id <character-id>] [--ramp 3|6] [--bg transparent|#rrggbb] [--name-ramp <slot>=<name>[,...]] [--fit] [--out <file>] [--write]
 ```
 
 - `init`: creates a workspace in an empty/new directory from the single built-in template `humanoid-64` (bundle id `starter-humanoid`) with initial `checkpoint-1` named `init` at revision 1. Unknown templates return `TEMPLATE_UNKNOWN`; non-empty directories return `INIT_DIR_NOT_EMPTY`.
@@ -405,6 +407,8 @@ pxs-gen export <dir|bundle.json> --out <dir> [--formats <list>] [--actions <list
 - `simulate`: requires exactly one of `--bundle <file>` or `--workspace <dir>` and positive `--ticks`; prints `{ characterId, contentHash, actionId, ticks, dtMs, speed, facing, samples, transitions }`. `--dt` defaults to 16 ms, `--speed` to `1`, `--facing` to `e`, `--action` to `idle`. `--seed` accepts a finite number; playback is deterministic and consumes no randomness. `--strict` validates with compiler diagnostics before simulating.
 - `preview`: serves the static Viewer page on loopback (`http://127.0.0.1:<port>/`, default port 4173) and shuts down cleanly on SIGINT/SIGTERM. `--dist` overrides the built vendor directory.
 - `export`: writes deterministic PNG spritesheets, GIFs, frame sequences, Aseprite/TexturePacker JSON, a Godot `SpriteFrames` scene and a `pxs-gen/export-manifest/1` manifest based on the selected formats, plus a Viewer-ready ZIP when `zip` is included (optional, not in the defaults); scale accepts `1`, `2` or `4`, padding `0..16`, facing `e|w`, background `transparent` or `#rrggbb`. Stdout is `canonicalStringify(manifest)` plus newline; the output directory must be empty or absent.
+- `guide`: writes the three deterministic reference PNGs (`character-whitebox.png`, `character-slot-regions.png`, `character-anchor-grid.png`) plus `prompt-template.md` and `prompt-template.json` (`pxs-gen/prompt-template/1`) to `--out`; defaults are subject `character`, background `transparent` and scale `4` (integer `1..8`). Stdout is `canonicalStringify({ out, files, schema })`.
+- `import`: converts reference PNGs into a delta-only bundle on the chosen base (`<dir>/character.json` for a workspace directory or `fixtures/starter-humanoid/character.json` for the default base) using `--parts`, optional `--poses`, `--id`, `--ramp 3|6`, `--bg`, `--name-ramp`, `--fit`, `--out` or `--write`; without `--out` or `--write` it is a dry run. Stdout is `canonicalStringify({ ok, diagnostics, parts, written? })`; exit `0` when `ok`, `3` when diagnostics block import, `1` on usage and `2` on input errors.
 
 Canonical example invocations after `npm install -g @pxs-gen/cli` (or `npx -y @pxs-gen/cli`):
 
@@ -418,6 +422,8 @@ pxs-gen checkpoint ./my-hero --message before-edit
 pxs-gen undo ./my-hero
 pxs-gen preview --port 4173
 pxs-gen export ./my-hero --out ./dist/my-hero-export
+pxs-gen guide --out ./guides
+pxs-gen import ./my-hero --parts hair=./hair.png --out ./hair-delta.json
 ```
 
 Exit codes: `0` success; `1` usage error; `2` malformed input/workspace; `3` validation failure; `4` other workspace errors. Unknown commands or flags return a usage error.
@@ -507,6 +513,49 @@ animations = [{
 
 ---
 
+## Guides and prompt templates
+
+`pxs-gen guide --subject character --out <dir> [--bg transparent|#rrggbb]` derives all guide images and prompt text from `createHumanoid64WhiteboxBundle()`, `HUMANOID_64_BASE`, `SLOT_ANCHORS`, `BODY_GUIDE_SIZE`/`BODY_GUIDE_ORIGIN`, `GROUND_Y`, `REQUIRED_LAYER_POSES` and `SLOT_REGIONS`; no static guide assets are shipped. Defaults are subject `character`, background `transparent` and scale `4` (the scale option accepts `1..8`).
+
+The command writes three PNGs and a prompt template:
+
+1. `character-whitebox.png` — the whitebox base rendered at `idle` frame `0` (`64 * scale` square).
+2. `character-slot-regions.png` — the whitebox dimmed to 50 %, each `SLOT_REGIONS` rectangle outlined in a distinct original color with the slot id drawn in a built-in 5x7 pixel font, and anchor crosses.
+3. `character-anchor-grid.png` — the whitebox plus the 1-px cell grid, the `groundY = 50` line, the 32x32 body guide box at `[16, 18]` and `SLOT_ANCHORS` crosses.
+4. `prompt-template.md` and `prompt-template.json` — the readable prompt and its canonical JSON object `{ "schema": "pxs-gen/prompt-template/1", "subject": "character", "text": "<markdown>" }`.
+
+The prompt template uses a fixed structure with original text and no provider names: `Goal` (64x64 `pxs-gen/2.0` variant on `humanoid-64`), `Canvas and background` (64x64, `groundY 50`, transparent or solid key background, nearest-neighbor hard edges, no anti-aliasing), `Proportions` (3/4 right-facing chibi, body guide 32x32 at `[16, 18]`, standing height 24), `Slot regions` (the `SLOT_REGIONS` table), `Palette rules` (3-tone or 6-tone ramps with strictly increasing luma; one dominant ramp per slot; no gradients, no alpha), `Pose-variant matrix` (`REQUIRED_LAYER_POSES` per layer and the slots that can be supplied with `default` only), `Negative constraints` and `Output checklist`. Image generation happens outside core tools.
+
+---
+
+## PNG import
+
+`pxs-gen import <dir|bundle.json> --parts <slot>=<png>[,...] [--poses <slot>:<variant>=<png>[,...]] [--id <character-id>] [--ramp 3|6] [--bg transparent|#rrggbb] [--name-ramp <slot>=<name>[,...]] [--fit] [--out <file>] [--write]` converts reference PNGs into a delta-only `pxs-gen/2.0` bundle.
+
+- Inputs: one PNG per equipment slot via `--parts`, plus optional per-pose PNGs via `--poses <slot>:<variant>=<png>[,...]`. Each PNG is `64x64` or an integer multiple (`128`, `192` or `256`); larger images are rejected with `PNG_INVALID`.
+- Background: `--bg transparent` (default) treats `alpha < 128` as background; `--bg #rrggbb` treats pixels within RGB Euclidean distance `<= 48` of the key color as background. With a key background, foreground pixels within distance `<= 96` of the key are removed as key-fringe suppression (two passes) before quantization; 4-connected foreground components with area `< 4` pixels are removed as speckles for both background modes.
+- Deterministic pipeline per image: majority-vote downscale to 64x64 (ties resolve to the top-left sample), foreground cleanup, fixed-seed 16-color median-cut quantization, fit or alignment, slot crop, bounds extended as needed to include the slot anchor, and palette mapping. With `--fit` (`ImportOptions.fit`, default `false`), body-worn equipment slots (`hair`, `helmet`, `chest`, `arms_gear`, `legs_gear`) use the deterministic silhouette fit: 4-connected components with height `<= 2` px are discarded, the remaining silhouette is nearest-neighbor scaled to height `24` px (width proportional) using pixel-center sampling `src = min(srcLen - 1, floor((dst + 0.5) * srcLen / dstLen))` on both axes (an axis of target length `1` samples `floor((srcLen - 1) / 2)`), centered at `x = 32`, rested on bottom row `y = 49` (`groundY = 50`), and the `±2 px` alignment is skipped with no `IMPORT_DRIFT`. The remaining body-worn equipment slots (`weapon`, `offhand`, `cape`) keep the `±2 px` alignment even when `--fit` is true: alignment searches `dx, dy in [-2, 2]` maximizing IoU against `SLOT_REGIONS[slot]` (pose images align against the slot's `default` mask; a non-zero best shift reports `IMPORT_DRIFT`).
+- Slot crop keeps only pixels inside `SLOT_REGIONS[slot]`; outside pixels count as `IMPORT_OVERFLOW` and are dropped. Overlap priority is `helmet`, `hair`, `chest`, `arms_gear`, `legs_gear`, `weapon`, `offhand`, `cape`, except inside the torso band (`y >= 34`, `x 26..37`) where `chest` owns pixels ahead of `helmet` and `hair`. When the supplied slot is `hair`, the face/eyes window (`x 29..36`, `y 30..34` inclusive) is cleared to background before bounds and palette mapping by default (`ImportOptions.preserveFace`, default `true`; `false` keeps those pixels). After ownership, the base rig's `protectedJoints` pixels (`[29,32]`, `[35,32]`, `[30,42]`, `[34,42]`) inside the slot region are cleared from every equipment crop (after out-of-region pixels are counted as `IMPORT_OVERFLOW`, and before bounds and palette mapping) so imported equipment never triggers `LAYER_CLIPPING`. An empty crop reports `IMPORT_EMPTY`.
+- Palette mapping builds the ramp from the slot's dominant hue cluster: any color with `luma < 40` buckets into the dark/neutral bucket first regardless of saturation; otherwise saturated colors (`S >= 0.25`) bucket into twelve 30-degree hue sectors and remaining colors into the dark/neutral bucket. The largest pixel weight wins (ties by bucket index), and a dark-pixel majority (`luma < 40`, `> 50 %` of foreground pixels) selects and keeps the dark/neutral bucket. When the dark/neutral bucket is not chosen, dark outline pixels (`luma < 40`, including saturated same-hue ink) and skin-like outliers (`hue 15..50`, `S 0.25..0.75`, `luma > 120`) outside the chosen bucket are excluded. The `--ramp 3|6` ramp is taken from strictly increasing luma tiers at pixel-weighted quantiles of the remaining colors, with each weighted rank bounded by the previous pick and the last feasible tier (so skewed weights cannot skip or reject eligible tiers); fewer than `ramp` distinct luma tiers report `IMPORT_UNMAPPED` and skip the slot (no color is duplicated or synthesized).
+- `SLOT_REGIONS` are inclusive canvas rectangles fixed for the closed equipment vocabulary:
+
+| Slot | Region (inclusive x, y) |
+| --- | --- |
+| `helmet` | `20..44, 12..39` |
+| `hair` | `21..43, 14..39` |
+| `chest` | `23..40, 32..42` |
+| `arms_gear` | `18..46, 36..45` |
+| `legs_gear` | `23..40, 41..49` |
+| `weapon` | `40..63, 12..49` |
+| `offhand` | `0..21, 22..48` |
+| `cape` | `8..25, 24..49` |
+
+- Delta-only output: the bundle is a copy of the base (`fixtures/starter-humanoid/character.json` or the workspace's current `character.json`) with `id` set to `--id` (default `<base-id>-variant`), and only the converted equipment slots written into `parts`, `equipment`, `palette.ramps` and `palette.slotRamps` (`<slot>_<characterId>` unless `--name-ramp` sets it). Emitted `helmet` parts carry `hidesHair: true` by default (`ImportOptions.hidesHair`, default `true`; `false` omits the flag). Body slots, `schemaVersion`, `base`, `actionLib`, `vfxParts`, `vfx`, `actionExtensions` and every body slot stay unchanged. Body slots in `--parts` report `SLOT_NOT_ALLOWED` and `ok: false`.
+- Pose coverage is explicit-only: every supplied slot must provide every variant in `REQUIRED_LAYER_POSES` for its layer via `--poses` (for example `hair`, `helmet` and `chest` need only `default`; `cape` also needs `walk_a`, `walk_b`; `weapon` also needs `back_swing`, `follow`, `strike`, `thrust`, `upward`, `walk_a`, `walk_b`, `windup`). Missing variants report `POSE_COVERAGE_REQUIRED` and `ok: false`; no pose is derived, mirrored or copied from `default`.
+- `ok` is true only when the only diagnostics are `IMPORT_DRIFT`/`IMPORT_OVERFLOW` warnings and at least one slot was emitted. `--out <file>` writes the canonical delta bundle JSON; `--write` checkpoints `before-import` and writes `<dir>/character.json` through the workspace transaction; with neither flag the command is a dry run. Stdout is `canonicalStringify({ ok, diagnostics, parts, written? })`; exit `0` when `ok`, `3` when `!ok`, `1` for usage errors and `2` for input errors.
+
+---
+
 ## 12. Viewer Contract
 
 `pxs-gen preview [--port <n>] [--dist <dir>]` serves the static Viewer from the CLI package. The server binds loopback only, serves only static GET/HEAD files (`/`, `/assets/*`, `/vendor/{protocol,pixel,runtime,render-canvas2d}/*`, and `/favicon.ico` answered `204 No Content`), rejects cross-site origins/hosts, and exposes no workspace, upload or token API. Character data stays in the browser.
@@ -542,7 +591,7 @@ The report schema is `pxs-gen/viewer-diagnostics/1` with fields `schema`, `bundl
 ### Fidelity QA scripts
 
 - `node scripts/qa-fidelity.ts --bundle <whitebox | file.json | dir> [--bundle ...] [--facing e|w] [--out <dir>] [--json <file>] [--sheets id,id,...] [--gifs id,id,...] [--strict]` compiles one or more bundles (including the `whitebox` alias backed by `createHumanoid64WhiteboxBundle()`) and emits a canonical `pxs-gen/qa/1` report with per-bundle `contentHash`, `actionLib`, `actionCount`, `frameCount`, `brokenActions`, `errorCount`, `warningCount`, `poseMissingCount`, `overflowCount` and `perAction` counts. With `--out`, it writes deterministic `contact-sheet-<bundleId>-<action>.png` and `<bundleId>-<action>.gif` files for `--sheets`/`--gifs`. `--strict` exits `1` when any bundle has errors, `POSE_MISSING`, overflow or fewer than 2 unique frame hashes on any of the 28 preset actions; usage/input errors exit `2`; otherwise exit `0`.
-- `node scripts/qa-viewer.ts --dist packages/viewer/dist --out <dir> [--chrome <path>] [--port <n>] [--showcase-only]` starts the loopback static server and drives a headless Chrome session through the showcase switcher, zoom, facing, compare, guides, slot toggle, invalid-drop toast, extension load and bad-extension toast scenarios. It writes `console-network.json` (`consoleErrors`, `pageErrors`, `httpErrors`), `viewer-diagnostics.json` (`window`, `script`, `equal` comparing both channels), UI screenshots and action-frame captures, and exits `0` only when console/page/network errors are empty, diagnostics channels are equal and the page stays within the scroll-height gate. Optional `--showcase-only` runs only the showcase-switcher scenarios over the six non-Whitebox entries, writes `ui-<bundleId>.png` screenshots instead of the full UI/action-frame set, and records the diagnostics report of the final switched entry.
+- `node scripts/qa-viewer.ts --dist packages/viewer/dist --out <dir> [--chrome <path>] [--port <n>] [--showcase-only] [--character <file>] [--extension <file>]` starts the loopback static server and drives a headless Chrome session through the showcase switcher, zoom, facing, compare, guides, slot toggle, invalid-drop toast, extension load and bad-extension toast scenarios. It writes `console-network.json` (`consoleErrors`, `pageErrors`, `httpErrors`), `viewer-diagnostics.json` (`window`, `script`, `equal` comparing both channels), UI screenshots and action-frame captures, and exits `0` only when console/page/network errors are empty, diagnostics channels are equal and the page stays within the scroll-height gate. Optional `--showcase-only` runs only the showcase-switcher scenarios over the six non-Whitebox entries, writes `ui-<bundleId>.png` screenshots instead of the full UI/action-frame set, and records the diagnostics report of the final switched entry. Optional `--character <file>` and `--extension <file>` replace the default `fixtures/starter-humanoid/character.json` and `packages/viewer/test/fixtures/wave.json` inputs; the starter-id check reads `id` from the given character file and the final diagnostics snapshot records that character plus the given extension.
 
 ---
 

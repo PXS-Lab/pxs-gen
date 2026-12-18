@@ -26,7 +26,13 @@ const DELETED_PACKAGES = [
   'voxel-fixture',
 ] as const;
 const CORE_PACKAGES = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
-const LOC_CEILING = 11_882;
+// Plan-owner budget revisions D30/D31/D32: CP2 visual fix wave V1-V3, visual-QC
+// clarifications, visual-proof blocker fixes and visual-QC F-005/F-006 measured the final
+// packages/*/src TypeScript LOC at 13,182 after the slot-region, ownership, face-window,
+// hidesHair, body-slot --fit pixel-center fit, outer-slot alignment fallback, in-region
+// protected-joint clearing after overflow counting, fringe/speckle cleanup, dark-first
+// bucketing and bounded weighted-quantile ramp changes, superseding D29.
+const LOC_CEILING = 13_182;
 
 const DELETED_PATHS = [
   ...DELETED_PACKAGES.map((name) => `packages/${name}`),
@@ -78,7 +84,7 @@ const DOC_SURFACES = [
 const REMOVED_DOC_PATTERN =
   /pro-vanguard|docs\/protocol-v1\.md|ember-knight|moss-ranger|astral-mage|lantern-warden|fixtures\/(?:templates|character-bank|behavior-tree)|packages\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|@pxs-gen\/(?:voxel|voxel-fixture|bakery|craft|matter|render-pixi)\b|showcase-(?:tiers|ember|moss|astral|lantern|concept)|\b(?:upsert-part|patch-part-region|patch-part-anchor|patch-clip|import-png|set-tree|compose-motion|bake-character|audit-craft|render-preview|export-aseprite|import-aseprite)\b|\bpxs_(?:workspace_open|upsert_part|patch_part_region|patch_part_anchor|patch_clip|import_png|set_tree|compose_motion|bake_character|audit_craft|simulate|render_preview|export_aseprite|import_aseprite)\b|pxs-gen\/1\.0|\b18 (?:MCP )?tools\b|\b(?:behavior tree|BehaviorTree|BakedCharacterBank|validateBundle|freeze-report)\b/i;
 
-const SHIPPED_CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export'] as const;
+const SHIPPED_CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export', 'guide', 'import'] as const;
 
 function walkFiles(path: string): string[] {
   if (!existsSync(path)) return [];

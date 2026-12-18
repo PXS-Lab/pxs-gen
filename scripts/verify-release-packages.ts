@@ -39,7 +39,7 @@ const MCP_TOOLS = [
   'pxs_preview',
   'pxs_export',
 ] as const;
-const CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export'] as const;
+const CLI_COMMANDS = ['init', 'validate', 'simulate', 'render', 'build', 'checkpoint', 'undo', 'preview', 'export', 'guide', 'import'] as const;
 const VIEWER_ASSETS = [
   'app.js',
   'compare.js',
@@ -728,6 +728,13 @@ async function main(): Promise<void> {
     ) as { files?: Array<{ path?: string; sha256?: string }> };
     if (JSON.stringify(cliExportRepeat.files) !== JSON.stringify(cliExport.files)) {
       fail('installed CLI export repeat run produced different files[].sha256');
+    }
+    const guidesDir = join(workDir, 'guides');
+    const cliGuide = JSON.parse(
+      run(cliBin, ['guide', '--out', guidesDir], consumerDir),
+    ) as { schema?: string };
+    if (cliGuide.schema !== 'pxs-gen/prompt-template/1' || !existsSync(join(guidesDir, 'prompt-template.json'))) {
+      fail(`installed CLI guide failed: ${JSON.stringify(cliGuide)}`);
     }
     await verifyStaticViewer(cliBin, consumerDir, previewArgs);
 
