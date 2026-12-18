@@ -3,10 +3,10 @@ export type { CheckpointMeta, DryRunResult, MutationResult } from './workspace.t
 export { decodeGridFromPng, decodePng, encodePng } from './png.ts';
 export { encodeGif } from './gif.ts';
 export { SLOT_REGIONS } from './slot-regions.ts';
-export { buildCharacterGuide } from './guides.ts';
+export { buildActionGuide, buildCharacterGuide } from './guides.ts';
 export { convertPngToParts } from './png-import.ts';
 export type { ImportDiagnostic, ImportOptions, ImportResult } from './png-import.ts';
-export type { CharacterGuide, GuideBackground, GuideImage, PromptTemplate } from './guides.ts';
+export type { ActionGuide, CharacterGuide, GuideBackground, GuideImage, PromptTemplate } from './guides.ts';
 export type { GifFrame, GifOptions } from './gif.ts';
 export { readBuild, writeBuild } from './build.ts';
 export type { BuildAction, BuildArtifact, BuildFrame, BuildOutputs } from './build.ts';
