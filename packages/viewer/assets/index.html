@@ -12,12 +12,12 @@
     <div class="brand">
       <span class="eyebrow">PXS-GEN / NB3-RIG</span>
       <h1>Dark Studio <span>side_chibi_64</span></h1>
-      <p class="subtitle">Parametric IK rig · partId-mask LUT palettes · socketed wardrobe</p>
+      <p class="subtitle">Non-destructive Z0–Z7 layers · base_body · live outfits · LUT palettes · socketed wardrobe</p>
     </div>
     <div class="top-stats" aria-label="Rig summary">
       <div class="stat"><span>Profile</span><strong>side_chibi_64</strong></div>
       <div class="stat"><span>Cell</span><strong>64 × 80</strong></div>
-      <div class="stat"><span>Sockets</span><strong>4</strong></div>
+      <div class="stat"><span>Sockets</span><strong>5</strong></div>
       <div class="stat"><span>Palettes</span><strong>4 LUT</strong></div>
     </div>
   </header>
@@ -78,12 +78,17 @@
             <span class="eyebrow">SOCKET MOUNT</span>
             <h2 id="wardrobe-title">Wardrobe</h2>
           </div>
-          <span class="badge">3 layers</span>
+          <span class="badge">Z0–Z7 layers</span>
         </div>
 
         <div class="group">
-          <h3>Weapon <span>hand_R · forearm angle</span></h3>
+          <h3>Weapon <span>Float (walk) · Hand (attack)</span></h3>
           <div class="item-grid" id="weapon-list" role="group" aria-label="Weapon"></div>
+        </div>
+
+        <div class="group">
+          <h3>Outfit <span>Z3 · live clothing layer</span></h3>
+          <div class="item-grid" id="outfit-list" role="group" aria-label="Outfit"></div>
         </div>
 
         <div class="group">
@@ -117,7 +122,7 @@
           </div>
         </div>
         <div class="zoom-row" id="zoom-list" role="group" aria-label="Zoom"></div>
-        <p class="micro" id="rig-footnote">Rig debug: hand_R · head_top · unified outline · LUT swap</p>
+        <p class="micro" id="rig-footnote">Z0–Z7 layered rig · base_body · outfits · hair · gear · LUT swap</p>
       </section>
       </div>
 
@@ -131,20 +136,16 @@
         </div>
 
         <div class="editor-field">
-          <span class="editor-label">Active slot</span>
-          <div class="segmented editor-seg" id="slot-selector" role="group" aria-label="Active slot">
-            <button type="button" data-slot="weapon" aria-pressed="true">Weapon · hand_R</button>
-            <button type="button" data-slot="headgear" aria-pressed="false">Headgear · head_top</button>
-            <button type="button" data-slot="hair_top" aria-pressed="false">Hair top</button>
-          </div>
+          <span class="editor-label">Current equipment</span>
+          <p class="editor-gear-hint" id="gear-hint">—</p>
         </div>
 
-        <div class="editor-field">
-          <span class="editor-label">Edit target</span>
-          <div class="segmented editor-seg" id="target-selector" role="group" aria-label="Edit target">
-            <button type="button" data-target="item" aria-pressed="true">Item: —</button>
-            <button type="button" data-target="slot" aria-pressed="false">Slot Base: hand_R</button>
-            <button type="button" data-target="hair" aria-pressed="false">Hair top</button>
+        <div class="editor-field" id="carry-mode-field" hidden>
+          <span class="editor-label">Weapon carry mode · weapon item</span>
+          <div class="segmented editor-seg" id="carry-mode-selector" role="group" aria-label="Weapon carry mode">
+            <button type="button" data-carry-mode="float" aria-pressed="false">Float</button>
+            <button type="button" data-carry-mode="back" aria-pressed="false">Back</button>
+            <button type="button" data-carry-mode="hand" aria-pressed="false">Hand</button>
           </div>
         </div>
 
@@ -157,18 +158,49 @@
           </div>
         </div>
 
-        <div class="editor-field">
-          <div class="editor-scope-head">
-            <span class="editor-label">Scope</span>
-            <span class="micro scope-note" id="scope-note">4 frames · action walk</span>
-          </div>
-          <div class="segmented editor-seg" id="scope-selector" role="group" aria-label="Override scope">
-            <button type="button" data-scope="all" aria-pressed="true">All frames</button>
-            <button type="button" data-scope="frame" aria-pressed="false">Current frame</button>
-          </div>
-        </div>
+        <div id="slot-controls" class="editor-controls editor-controls-primary" aria-live="polite"></div>
 
-        <div id="slot-controls" class="editor-controls" aria-live="polite"></div>
+        <details class="editor-advanced" id="slot-advanced">
+          <summary>Advanced · Pivot / Scale / Slot Base / Per-Frame</summary>
+          <div class="editor-advanced-body">
+            <div class="editor-field">
+              <span class="editor-label">Active slot</span>
+              <div class="segmented editor-seg" id="slot-selector" role="group" aria-label="Active slot">
+                <button type="button" data-slot="weapon" aria-pressed="true">Weapon · hand_R</button>
+                <button type="button" data-slot="weapon_float" aria-pressed="false">Weapon Float · weapon_float</button>
+                <button type="button" data-slot="headgear" aria-pressed="false">Headgear · head_top</button>
+                <button type="button" data-slot="hair_top" aria-pressed="false">Hair top</button>
+              </div>
+            </div>
+
+            <div class="editor-field">
+              <span class="editor-label">Edit target</span>
+              <div class="segmented editor-seg" id="target-selector" role="group" aria-label="Edit target">
+                <button type="button" data-target="item" aria-pressed="true">Item: —</button>
+                <button type="button" data-target="slot" aria-pressed="false">Slot Base: hand_R</button>
+                <button type="button" data-target="hair" aria-pressed="false">Hair top</button>
+              </div>
+            </div>
+
+            <div class="editor-field">
+              <div class="editor-scope-head">
+                <span class="editor-label">Scope</span>
+                <span class="micro scope-note" id="scope-note">4 frames · action walk</span>
+              </div>
+              <div class="segmented editor-seg" id="scope-selector" role="group" aria-label="Override scope">
+                <button type="button" data-scope="all" aria-pressed="true">All frames</button>
+                <button type="button" data-scope="frame" aria-pressed="false">Current frame</button>
+              </div>
+            </div>
+
+            <div id="slot-advanced-controls" class="editor-controls editor-controls-advanced" aria-live="polite"></div>
+
+            <div class="editor-actions editor-actions-advanced">
+              <button id="slot-copy" class="btn" type="button">Copy JSON</button>
+              <button id="slot-download" class="btn" type="button">Download JSON</button>
+            </div>
+          </div>
+        </details>
 
         <div class="editor-toggles">
           <label class="toggle inline" for="crosshair-toggle">
@@ -195,8 +227,6 @@
         </div>
 
         <div class="editor-actions">
-          <button id="slot-copy" class="btn" type="button">Copy JSON</button>
-          <button id="slot-download" class="btn" type="button">Download JSON</button>
           <button id="slot-reset" class="btn" type="button">Reset</button>
           <button id="slot-save" class="btn accent" type="button" disabled>Save</button>
         </div>

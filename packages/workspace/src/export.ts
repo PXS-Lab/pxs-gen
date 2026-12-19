@@ -44,6 +44,8 @@ export interface ExportOptions {
   extensions: readonly string[];
   /** Optional NB3-Rig slot-overrides.json applied during rig export. */
   slotsFile?: string;
+  /** Optional NB3-Rig outfit id to compose into exported frames ('none' = base only). */
+  outfit?: string;
 }
 
 export interface ExportFile {

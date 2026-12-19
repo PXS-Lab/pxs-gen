@@ -1,9 +1,10 @@
 /**
- * NB3-Rig 3-layer Z-order socket compositor.
+ * NB3-Rig non-destructive layered compositor.
  *
- * Layers: Back (sockets with layer:'back') -> Core (base sprite) -> Front (layers:'front').
- * Supports anchored nearest-neighbor rotation, left/right mirror, and an optional
- * unified 1px outer outline applied to the assembled silhouette.
+ * Z order: back attachments (Z0 weapon_float/back) -> hair_back (Z1) -> base_body (Z2)
+ * -> outfit (Z3) -> hair_bangs (Z4) -> hair_top (Z5) -> front attachments (Z6 headgear,
+ * Z7 hand weapon) -> optional unified outer outline (Z8). Base pixels are never dug out,
+ * pruned or capped when hair/outfit/headgear layers are hidden.
  */
 
 import type { HairOcclusionMode, SocketId, SocketLayer } from './rig-profile.ts';
@@ -32,12 +33,7 @@ export interface GearSprite extends RgbaSprite {
   hidesHairTop?: boolean;
 }
 
-export interface HairLayerSprite extends RgbaSprite {
-  /** 1-byte per-pixel mask of actual hair pixels (excludes owned outline pixels). */
-  hairMask?: Uint8Array;
-  /** Outline RGB resolved through the active palette/LUT for exposed-hair caps. */
-  outlineColor?: Rgb3;
-}
+export type HairLayerSprite = RgbaSprite;
 
 export interface Attachment {
   gear: GearSprite;
@@ -79,14 +75,17 @@ export interface HairTopTransform {
 }
 
 export interface ComposeOptions {
+  /** Z2 complete bald base_body sprite (contains full head/face/body; never dug out). */
   base: RgbaSprite;
-  sockets: Readonly<Record<SocketId, SocketPose>>;
+  sockets?: Readonly<Partial<Record<SocketId, SocketPose>>>;
   attachments?: readonly Attachment[];
   unifiedOutline?: boolean;
   outlineColor?: Rgb3;
   /** Mirrors final cell horizontally (Left-facing auto-mirror). */
   flipX?: boolean;
-  /** Explicit three-layer hair sprites; omit to render the original strip directly. */
+  /** Z3 independent outfit layer (transparent above neckY). */
+  outfit?: RgbaSprite;
+  /** Explicit Z1/Z4/Z5 three-layer hair sprites; omit to render base only. */
   hair?: HairLayerSprites;
   /** Manual per-layer visibility toggles (headgear occlusion still applies). */
   hairVisibility?: HairLayerVisibility;
@@ -229,75 +228,10 @@ function headgearHairMode(attachments: readonly Attachment[]): HairOcclusionMode
   return mode;
 }
 
-/**
- * Removes tiny detached opaque islands (< minSize px) near hidden hair layers,
- * preserving base details and visible-hair pixels outside that zone.
- */
-function pruneSmallOpaqueComponents(
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-  hiddenMask: Uint8Array,
-  visibleHairMask: Uint8Array,
-  minSize = 8,
-): void {
-  const total = width * height;
-  const seen = new Uint8Array(total);
-  const stack: number[] = [];
-  for (let start = 0; start < total; start += 1) {
-    if (seen[start] === 1 || rgba[start * 4 + 3]! < 128) continue;
-    const component: number[] = [];
-    seen[start] = 1;
-    stack.push(start);
-    while (stack.length > 0) {
-      const p = stack.pop()!;
-      component.push(p);
-      const x = p % width;
-      const y = (p - x) / width;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        const ny = y + dy;
-        if (ny < 0 || ny >= height) continue;
-        for (let dx = -1; dx <= 1; dx += 1) {
-          if (dx === 0 && dy === 0) continue;
-          const nx = x + dx;
-          if (nx < 0 || nx >= width) continue;
-          const np = ny * width + nx;
-          if (seen[np] === 0 && rgba[np * 4 + 3]! >= 128) {
-            seen[np] = 1;
-            stack.push(np);
-          }
-        }
-      }
-    }
-    if (component.length < minSize) {
-      let touchesHidden = false;
-      let touchesVisibleHair = false;
-      for (const p of component) {
-        if (visibleHairMask[p] === 1) touchesVisibleHair = true;
-        const cx = p % width;
-        const cy = (p - cx) / width;
-        for (let dy = -2; dy <= 2 && !touchesHidden; dy += 1) {
-          const ny = cy + dy;
-          if (ny < 0 || ny >= height) continue;
-          for (let dx = -2; dx <= 2; dx += 1) {
-            const nx = cx + dx;
-            if (nx < 0 || nx >= width) continue;
-            if (hiddenMask[ny * width + nx] === 1) {
-              touchesHidden = true;
-              break;
-            }
-          }
-        }
-      }
-      if (touchesHidden && !touchesVisibleHair) {
-        for (const p of component) rgba.fill(0, p * 4, p * 4 + 4);
-      }
-    }
-  }
-}
-
 function attachmentRotation(att: Attachment, socket: SocketPose): number {
   if (att.rotationDeg !== undefined) return att.rotationDeg;
+  // Passive weapon carries stay screen-upright (no rotation jitter).
+  if (att.socket === 'weapon_float' || att.socket === 'back') return 0;
   if (att.gear.rotateWithSocket ?? att.gear.mount === 'weapon_grip') {
     const axis = att.gear.defaultAxisDeg ?? -90;
     return socket.angleDeg - axis;
@@ -306,7 +240,7 @@ function attachmentRotation(att: Attachment, socket: SocketPose): number {
 }
 
 /**
- * Composes one 64x64 (profile cell) frame with Back/Core/Front Z-order sockets,
+ * Composes one 64x64 (profile cell) frame with the full non-destructive Z order,
  * optional unified outer outline, and optional left/right mirror.
  */
 export function composeRigFrame(options: ComposeOptions): RgbaSprite {
@@ -314,18 +248,21 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
   const w = base.width, h = base.height;
   const dest: RgbaSprite = { width: w, height: h, rgba: new Uint8Array(w * h * 4) };
   const attachments = options.attachments ?? [];
+  const sockets = options.sockets ?? {};
   const layers: Record<SocketLayer, Attachment[]> = { back: [], front: [] };
   for (const att of attachments) {
-    const socket = options.sockets[att.socket];
+    const socket = sockets[att.socket];
+    if (!socket) continue;
     const layer = att.layer ?? socket.layer;
     layers[layer].push(att);
   }
   for (const layer of ['back', 'front'] as const) {
-    layers[layer].sort((a, b) => (options.sockets[a.socket]?.z ?? 0) - (options.sockets[b.socket]?.z ?? 0));
+    layers[layer].sort((a, b) => (sockets[a.socket]?.z ?? 0) - (sockets[b.socket]?.z ?? 0));
   }
   const drawAttachments = (layer: SocketLayer): void => {
     for (const att of layers[layer]) {
-      const socket = options.sockets[att.socket];
+      const socket = sockets[att.socket];
+      if (!socket) continue;
       const gear = att.scale !== undefined && att.scale !== 1
         ? (() => {
             const resized = resizeNearest(att.gear, Math.max(1, Math.round(att.gear.width * att.scale)), Math.max(1, Math.round(att.gear.height * att.scale)));
@@ -347,10 +284,7 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
   const showBangs = manual.bangs !== false;
   const showBack = manual.back !== false && headMode !== 'helmet';
   const showTop = manual.top !== false && (headMode === null || headMode === 'accessory');
-  const anyHidden = !showBangs || !showBack || !showTop;
   const topTransformed = showTop && topTransform !== undefined;
-  const useHairLayers = hair !== undefined && (anyHidden || topTransformed);
-  const outlineColor = options.outlineColor ?? [0, 0, 0];
   const drawHairTop = (): void => {
     if (!hair || !showTop || topTransform === undefined) return;
     const scale = topTransform.scale ?? 1;
@@ -366,65 +300,14 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
     };
     drawGear(dest, gear, topTransform.dx ?? 0, topTransform.dy ?? 0, topTransform.rotationDeg ?? 0);
   };
-  if (useHairLayers && topTransformed && topTransform?.layer === 'back') drawHairTop();
+  if (topTransformed && topTransform?.layer === 'back') drawHairTop();
   drawAttachments('back');
-  if (useHairLayers && hair) {
-    const w = base.width, h = base.height;
-    const core = new Uint8Array(base.rgba);
-    for (const layer of [hair.bangs, hair.back, hair.top]) {
-      for (let i = 0; i < w * h; i += 1) {
-        if (layer.rgba[i * 4 + 3]! >= 128) core.fill(0, i * 4, i * 4 + 4);
-      }
-    }
-    const visibleLayers: HairLayerSprite[] = [];
-    if (showBack) visibleLayers.push(hair.back);
-    if (showBangs) visibleLayers.push(hair.bangs);
-    if (showTop && !topTransformed) visibleLayers.push(hair.top);
-    const body = { width: w, height: h, rgba: core };
-    for (const layer of visibleLayers) blitSprite(body, layer, 0, 0);
-    const visibleHairMask = new Uint8Array(w * h);
-    for (const layer of visibleLayers) {
-      if (!layer.hairMask) continue;
-      for (let i = 0; i < w * h; i += 1) if (layer.hairMask[i] === 1) visibleHairMask[i] = 1;
-    }
-    if (anyHidden) {
-      const hiddenMask = new Uint8Array(w * h);
-      const hiddenLayers = [
-        ...(showBack ? [] : [hair.back]),
-        ...(showBangs ? [] : [hair.bangs]),
-        ...(showTop ? [] : [hair.top]),
-      ];
-      for (const layer of hiddenLayers) {
-        for (let i = 0; i < w * h; i += 1) {
-          if (layer.rgba[i * 4 + 3]! >= 128) hiddenMask[i] = 1;
-        }
-      }
-      pruneSmallOpaqueComponents(body.rgba, w, h, hiddenMask, visibleHairMask, 8);
-    }
-    // Crisp 1px outline cap along exposed visible-hair boundaries when layers are hidden.
-    if (anyHidden && visibleLayers.some((layer) => layer.hairMask !== undefined)) {
-      const capColor = visibleLayers.find((layer) => layer.outlineColor !== undefined)?.outlineColor ?? outlineColor;
-      for (let y = 0; y < h; y += 1) {
-        for (let x = 0; x < w; x += 1) {
-          const p = y * w + x;
-          if (body.rgba[p * 4 + 3]! >= 128) continue;
-          const nearHair = (x > 0 && visibleHairMask[p - 1] === 1)
-            || (x < w - 1 && visibleHairMask[p + 1] === 1)
-            || (y > 0 && visibleHairMask[p - w] === 1)
-            || (y < h - 1 && visibleHairMask[p + w] === 1);
-          if (!nearHair) continue;
-          body.rgba[p * 4] = capColor[0];
-          body.rgba[p * 4 + 1] = capColor[1];
-          body.rgba[p * 4 + 2] = capColor[2];
-          body.rgba[p * 4 + 3] = 255;
-        }
-      }
-    }
-    blitSprite(dest, body, 0, 0);
-  } else {
-    blitSprite(dest, base, 0, 0);
-  }
-  if (useHairLayers && topTransformed && topTransform?.layer !== 'back') drawHairTop();
+  if (showBack && hair) blitSprite(dest, hair.back, 0, 0);
+  blitSprite(dest, base, 0, 0);
+  if (options.outfit) blitSprite(dest, options.outfit, 0, 0);
+  if (showBangs && hair) blitSprite(dest, hair.bangs, 0, 0);
+  if (showTop && hair && !topTransformed) blitSprite(dest, hair.top, 0, 0);
+  if (topTransformed && topTransform?.layer !== 'back') drawHairTop();
   drawAttachments('front');
   let result: RgbaSprite = dest;
   if (options.unifiedOutline) result = applyUnifiedOutline(result, options.outlineColor ?? [0, 0, 0]);

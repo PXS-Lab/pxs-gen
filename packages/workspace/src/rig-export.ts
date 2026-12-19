@@ -15,8 +15,8 @@ import { encodeGif } from './gif.ts';
 import { encodeIndexedPng, encodePaletteLut, type IndexedImage, type PalettePresetName, type SemanticGroup } from './indexed-palette.ts';
 import { encodePng } from './png.ts';
 import type { SerializedAction, SerializedIndexedSprite, RigCharacterBundle } from './rig-pipeline.ts';
-import { renderBaseActionStrip, renderSerialized, serializedToIndexed } from './rig-pipeline.ts';
-import { blitSprite, mirrorRgbaX, type RgbaSprite } from './rig-compositor.ts';
+import { renderBaseActionStrip, renderHairLayer, renderOutfitLayer, renderSerialized, serializedToIndexed } from './rig-pipeline.ts';
+import { blitSprite, composeRigFrame, mirrorRgbaX, type RgbaSprite } from './rig-compositor.ts';
 import { encodeZip } from './zip.ts';
 import { sha256, WorkspaceError } from './errors.ts';
 import { applySlotOverrides, validateSlotOverrides, type SlotOverrides } from './rig-slots.ts';
@@ -35,6 +35,7 @@ export interface RigExportManifest {
     background: string;
     actions: string[];
     palettes: string[];
+    outfit: string;
   };
   sheet: { file: string; width: number; height: number } | null;
   actions: Array<{
@@ -47,6 +48,7 @@ export interface RigExportManifest {
   }>;
   palettes: Record<string, { lut: string | null; indexed: Record<string, string | null> }>;
   hairLayers: Record<string, { hair_bangs: string | null; hair_back: string | null; hair_top: string | null }>;
+  hairLuts: Record<string, Record<string, string | null>>;
   gear: string[];
   files: ExportFile[];
   slotOverrides?: SlotOverrides;
@@ -258,20 +260,32 @@ function buildGodot(actions: RigExportManifest['actions'], sheetFile: string): s
 
 function hairLayerStripIndexed(action: SerializedAction, layerKey: 'hair_bangs' | 'hair_back' | 'hair_top'): IndexedImage {
   if (!action.hairLayers) throw new Error(`action "${action.id}" has no hair layers`);
-  const stripIndexed = serializedToIndexed(action.strip, 'original');
+  const hair = action.hairLayers;
   const width = action.strip.width;
   const height = action.strip.height;
   const cell = height;
-  const transparentIndex = action.strip.transparentIndex;
+  const transparentIndex = hair.transparentIndex;
   const indices = new Uint8Array(width * height).fill(transparentIndex);
-  for (const [frameIndex, frame] of action.hairLayers.frames.entries()) {
+  for (const [frameIndex, frame] of hair.frames.entries()) {
     if (frameIndex * cell >= width) break;
     const layerIndices = new Uint8Array(Buffer.from(frame[layerKey].indices, 'base64'));
     for (let y = 0; y < cell; y += 1) {
       indices.set(layerIndices.subarray(y * cell, (y + 1) * cell), y * width + frameIndex * cell);
     }
   }
-  return { ...stripIndexed, width, height, indices, transparentIndex };
+  const palette = hair.palette.map((rgb, index) => ({
+    index,
+    rgb,
+    hex: `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`,
+    group: (hair.groups[index] ?? 'hair') as SemanticGroup,
+    count: 0,
+  }));
+  const groups: Record<SemanticGroup, number[]> = { hair: [], skin: [], outfit: [], accent: [], outline: [] };
+  for (const entry of palette) groups[entry.group].push(entry.index);
+  return {
+    width, height, indices, transparentIndex, palette, groups,
+    telemetry: { colors: palette.length, mse: 0, maxError: 0, opaquePixels: 0 },
+  };
 }
 
 function mirrorIndexedCells(indices: Uint8Array, width: number, cell: number): void {
@@ -337,6 +351,11 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
   const scale = options.scale;
   const padding = options.padding;
   const flipX = options.facing === 'w';
+  const outfitIds = Object.keys(bundle.outfits ?? {});
+  const selectedOutfit = options.outfit ?? bundle.defaultOutfit ?? outfitIds[0] ?? 'none';
+  if (selectedOutfit !== 'none' && !outfitIds.includes(selectedOutfit)) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `unknown outfit "${selectedOutfit}"`, { outfit: selectedOutfit, available: ['none', ...outfitIds] });
+  }
   const outputs: PendingFile[] = [];
   const contentHash = sha256(UTF8.encode(JSON.stringify(bundle)));
 
@@ -358,7 +377,21 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
     const strip = renderBaseActionStrip(bundle, actionId, 'original', false);
     const composedFrames: RgbaSprite[] = [];
     for (let f = 0; f < action.sockets.length; f += 1) {
-      let viewportFrame = composeViewportBase(sliceCellFrame(strip, cell, f), vp);
+      const baseCell = sliceCellFrame(strip, cell, f);
+      const hairFrame = action.hairLayers?.frames?.[f];
+      const hair = hairFrame && action.hairLayers ? {
+        bangs: renderHairLayer(hairFrame.hair_bangs, action.hairLayers, 'original'),
+        back: renderHairLayer(hairFrame.hair_back, action.hairLayers, 'original'),
+        top: renderHairLayer(hairFrame.hair_top, action.hairLayers, 'original'),
+      } : undefined;
+      const outfitSet = selectedOutfit !== 'none' ? action.outfits?.[selectedOutfit] : undefined;
+      const outfit = outfitSet?.frames[f] ? renderOutfitLayer(outfitSet.frames[f]!, outfitSet, 'original') : undefined;
+      const composedCell = composeRigFrame({
+        base: baseCell,
+        ...(outfit === undefined ? {} : { outfit }),
+        ...(hair === undefined ? {} : { hair }),
+      });
+      let viewportFrame = composeViewportBase(composedCell, vp);
       if (flipX) viewportFrame = mirrorRgbaX(viewportFrame);
       composedFrames.push(viewportFrame);
     }
@@ -445,6 +478,16 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
     for (const preset of PRESETS) {
       outputs.push({ path: `${bundle.id}-palette-${preset}.png`, data: encodePaletteLut(baseAction.strip.luts[preset]) });
     }
+    for (const actionId of actionIds) {
+      const action = bundle.actions[actionId]!;
+      if (!action.hairLayers) continue;
+      for (const preset of PRESETS) {
+        outputs.push({
+          path: `${bundle.id}-${actionId}-hair-palette-${preset}.png`,
+          data: encodePaletteLut(action.hairLayers.luts[preset] ?? action.hairLayers.palette),
+        });
+      }
+    }
     for (const gear of [...Object.values(bundle.weapons), ...Object.values(bundle.hats)]) {
       for (const preset of PRESETS) {
         outputs.push({ path: `gear/${gear.id}-palette-${preset}.png`, data: encodePaletteLut(gear.sprite.luts[preset]) });
@@ -489,6 +532,14 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
       indexed: Object.fromEntries(actionIds.map((actionId) => [actionId, formats.has('indexed') ? `${bundle.id}-${actionId}-${preset}-indexed.png` : null])),
     };
   }
+  const hairLutMap: RigExportManifest['hairLuts'] = {};
+  for (const actionId of actionIds) {
+    const action = bundle.actions[actionId]!;
+    hairLutMap[actionId] = Object.fromEntries(PRESETS.map((preset) => [
+      preset,
+      formats.has('lut') && action.hairLayers ? `${bundle.id}-${actionId}-hair-palette-${preset}.png` : null,
+    ]));
+  }
   const gearIds = [...Object.values(bundle.weapons), ...Object.values(bundle.hats)].map((gear) => gear.id);
   const fileRecords: ExportFile[] = outputs
     .map((file) => ({ path: file.path, bytes: file.data.byteLength, sha256: sha256(file.data) }))
@@ -506,6 +557,7 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
       background: options.background,
       actions: actionIds,
       palettes: [...PRESETS],
+      outfit: selectedOutfit,
     },
     sheet: formats.has('png') ? { file: sheetFile, width: sheetWidth, height: sheetHeight } : null,
     actions: manifestActions.map((action) => ({
@@ -515,6 +567,7 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
     })),
     palettes: paletteMap,
     hairLayers: hairLayerMap,
+    hairLuts: hairLutMap,
     gear: gearIds,
     files: fileRecords,
     ...(activeOverrides === null ? {} : { slotOverrides: activeOverrides }),

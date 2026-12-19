@@ -23,7 +23,7 @@ import { encodePng } from './png.ts';
 import { LIMB_COLORS } from './ref-card.ts';
 import { composeActionCard, type RefCardOutput } from './ref-card.ts';
 import type { ArchetypeId } from './ref-card.ts';
-import type { CardLayout, RigProfile, RigProfileId, SocketId, SocketLayer } from './rig-profile.ts';
+import type { ActionWeaponSocket, CardLayout, RigProfile, RigProfileId, SocketId, SocketLayer } from './rig-profile.ts';
 
 export const PART_MASK_LAYERS = ['bg', 'head', 'torso', 'waist', 'arm_R', 'arm_L', 'leg_R', 'leg_L', 'outline'] as const;
 export type PartMaskLayer = (typeof PART_MASK_LAYERS)[number];
@@ -68,6 +68,8 @@ export interface ActionSpec {
   direction?: string;
   frameDurationMs: number;
   loop?: boolean;
+  /** Default weapon socket for this action: locomotion floats behind, combat grips hand_R. */
+  weaponSocket?: ActionWeaponSocket;
   frames: readonly ActionKeyframe[];
 }
 
@@ -369,7 +371,7 @@ function round1(v: number): number {
 }
 
 /** Renders one side2 chibi frame from a declarative action keyframe. */
-export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile): FrameResult {
+export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameIndex = 0): FrameResult {
   const body = profile.body, ik = profile.ikParams, cell = profile.cell;
   const footY = profile.footY;
   const headYawDeg = kf.headYawDeg ?? profile.perspective.headYawDeg;
@@ -468,6 +470,15 @@ export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile): Frame
     angleDeg: 0,
     layer: profile.sockets.back.layer,
   };
+  const floatDef = profile.sockets.weapon_float;
+  const floatBob = profile.weaponFloatBob[frameIndex % Math.max(1, profile.weaponFloatBob.length)] ?? 0;
+  const weaponFloat: SocketPose = {
+    x: round1(back.x + (floatDef.offset?.x ?? 0)),
+    y: round1(back.y + (floatDef.offset?.y ?? 0) + floatBob),
+    z: round1(back.z - 0.4),
+    angleDeg: 0,
+    layer: floatDef.layer,
+  };
   return {
     rgba: art.rgba,
     partIds: art.partIds,
@@ -476,6 +487,7 @@ export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile): Frame
       hand_L: makeHandSocket(lArm, 'hand_L'),
       head_top: headTop,
       back,
+      weapon_float: weaponFloat,
     },
   };
 }
@@ -513,7 +525,7 @@ export function emitAction(options: EmitActionOptions): EmittedAction {
   const origY = vg.baseY - profile.footY;
 
   action.frames.forEach((kf, fi) => {
-    const result = renderSide2Frame(kf, profile);
+    const result = renderSide2Frame(kf, profile, fi);
     frames.push({ frame: fi + 1, sockets: result.sockets });
     const ox = origX + fi * (vg.centers[1] - vg.centers[0]);
     for (let y = 0; y < cell; y += 1) {
