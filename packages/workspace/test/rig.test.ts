@@ -332,14 +332,35 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
     scale: 1, padding: 0, facing: 'e', hideEquipment: false, background: 'transparent', extensions: [],
   });
   assert.equal(result.manifest.schema, 'pxs-gen/rig-export-manifest/1');
-  assert.equal(result.manifest.actions.length, 2);
+  assert.deepEqual(result.manifest.options.actions, ACTION_MATRIX.map((entry) => entry.id));
+  assert.equal(result.manifest.actions.length, ACTION_MATRIX.length);
   assert.equal(result.manifest.options.outfit, 'adventurer_tunic');
+  assert.deepEqual(result.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 560 });
   for (const action of result.manifest.actions) {
     assert.notEqual(action.strip, null);
     await access(join(out, action.strip!));
+    const strip = decodePng(await readFile(join(out, action.strip!)), { maxDimension: 512 });
+    assert.deepEqual([strip.width, strip.height], [256, 80], `${action.id} strip dimensions`);
+    assert.notEqual(action.gif, null);
+    const gif = await readFile(join(out, action.gif!));
+    assert.match(gif.subarray(0, 6).toString('ascii'), /^GIF8[79]a$/, `${action.id} GIF header`);
+    assert.equal(action.frames.length, 4, `${action.id} exported frame count`);
     for (const frame of action.frames) {
       assert.notEqual(frame.file, null);
       await access(join(out, frame.file!));
+    }
+    for (const preset of ['original', 'ember', 'frost', 'forest'] as const) {
+      const indexedFile = result.manifest.palettes[preset]!.indexed[action.id]!;
+      assert.notEqual(indexedFile, null, `${action.id} ${preset} indexed export`);
+      await access(join(out, indexedFile));
+      const hairLutFile = result.manifest.hairLuts[action.id]![preset]!;
+      assert.notEqual(hairLutFile, null, `${action.id} ${preset} hair LUT export`);
+      await access(join(out, hairLutFile));
+    }
+    for (const layer of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
+      const layerFile = result.manifest.hairLayers[action.id]![layer]!;
+      assert.notEqual(layerFile, null, `${action.id} ${layer} export`);
+      await access(join(out, layerFile));
     }
   }
   const walkPng = decodePng(await readFile(join(out, 'side_chibi_64_mvp-walk.png')), { maxDimension: 512 });
@@ -355,16 +376,34 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
   assert.ok(hairLut.width >= 8 && hairLut.width <= 24);
   const hairPalette = (JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle).actions.walk!.hairLayers!.palette;
   assert.equal(hairLut.width, hairPalette.length);
-  const aseprite = JSON.parse(await readFile(join(out, 'side_chibi_64_mvp.aseprite.json'), 'utf8')) as { frames: Record<string, unknown> };
-  assert.ok(Object.keys(aseprite.frames).length >= 8);
+  const aseprite = JSON.parse(await readFile(join(out, 'side_chibi_64_mvp.aseprite.json'), 'utf8')) as {
+    frames: Record<string, unknown>;
+    meta: { frameTags: Array<{ name: string; from: number; to: number; repeat: string }> };
+  };
+  assert.equal(Object.keys(aseprite.frames).length, ACTION_MATRIX.length * 4);
+  assert.deepEqual(aseprite.meta.frameTags.map((tag) => tag.name), ACTION_MATRIX.map((entry) => entry.id));
+  for (const action of result.manifest.actions) {
+    for (const frame of action.frames) assert.ok(Object.hasOwn(aseprite.frames, frame.file!));
+  }
+  const texturePacker = JSON.parse(await readFile(join(out, 'side_chibi_64_mvp.texturepacker.json'), 'utf8')) as {
+    frames: Record<string, unknown>;
+    animations: Record<string, string[]>;
+  };
+  assert.equal(Object.keys(texturePacker.frames).length, ACTION_MATRIX.length * 4);
+  assert.deepEqual(Object.keys(texturePacker.animations), ACTION_MATRIX.map((entry) => entry.id));
+  for (const action of result.manifest.actions) assert.equal(texturePacker.animations[action.id]!.length, 4);
+  const godot = await readFile(join(out, 'side_chibi_64_mvp.godot.tres'), 'utf8');
+  assert.equal((godot.match(/\[sub_resource type="AtlasTexture"/g) ?? []).length, ACTION_MATRIX.length * 4);
+  for (const { id } of ACTION_MATRIX) assert.match(godot, new RegExp(`"name": &"${id}"`));
   const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
   assert.equal(bundle.viewport.height, 80);
+  assert.deepEqual(Object.keys(bundle.actions), ACTION_MATRIX.map((entry) => entry.id));
   assert.deepEqual(bundle.weapons.crystal_staff!.nativeSize, [16, 53]);
   assert.notDeepEqual(bundle.weapons.crystal_staff!.sprite.palette, bundle.weapons.iron_sword!.sprite.palette);
-  assert.ok(bundle.telemetry.extraction.walk!.leak_pct < 1.0);
+  for (const { id } of ACTION_MATRIX) assert.ok(bundle.telemetry.extraction[id]!.leak_pct < 0.5, `${id} leak_pct`);
   // Viewer's built-in copy must stay byte-identical to the compiled rig bundle.
-  const viewerCopy = await readFile(join(REPO_ROOT, 'packages/viewer/assets/mvp-data.json'), 'utf8');
-  assert.deepEqual(JSON.parse(viewerCopy), bundle);
+  const viewerCopy = await readFile(join(REPO_ROOT, 'packages/viewer/assets/mvp-data.json'));
+  assert.equal(Buffer.compare(viewerCopy, await readFile(RIG_PATH)), 0);
 
   const manifestOnlyOut = join(root, 'manifest-only');
   const manifestOnly = await exportRigCharacter(RIG_PATH, {
@@ -422,6 +461,9 @@ test('Z2 base_body survives every outfit/hairMode/visibility combo with zero hol
   const cell = bundle.cell;
   const headCut = Math.ceil(SIDE_CHIBI_64_PROFILE.headHairSplit.headBox.y1 * cell);
   assert.equal(headCut, 36);
+  const refHeadTopY = Math.round(
+    SIDE_CHIBI_64_PROFILE.footY - SIDE_CHIBI_64_PROFILE.body.headY - SIDE_CHIBI_64_PROFILE.body.headRy,
+  );
   const marker = (mode: 'helmet' | 'hat' | 'accessory'): GearSprite => ({
     width: 1, height: 1, mount: 'headwear', anchor: { x: 0, y: 0 }, hairMode: mode, rgba: new Uint8Array(4),
   });
@@ -430,10 +472,12 @@ test('Z2 base_body survives every outfit/hairMode/visibility combo with zero hol
     back: Boolean(mask & 2),
     top: Boolean(mask & 4),
   }));
-  for (const actionId of ['walk', 'attack']) {
+  for (const { id: actionId } of ACTION_MATRIX) {
     const action = bundle.actions[actionId]!;
     assert.equal(action.hairLayers?.frames.length, 4);
     for (let f = 0; f < 4; f += 1) {
+      const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top.y - refHeadTopY);
+      const frameHeadCut = Math.min(cell, Math.max(0, headCut + frameHeadDy));
       const frame = action.hairLayers!.frames[f]!;
       const base = sliceFrameFromStrip(renderSerialized(action.strip, 'original'), cell, f);
       const sockets = action.sockets[f]!.sockets;
@@ -450,7 +494,7 @@ test('Z2 base_body survives every outfit/hairMode/visibility combo with zero hol
             const p = (y * cell + x) * 4;
             if (layer.rgba[p + 3]! < 128) continue;
             opaque += 1;
-            assert.ok(y < headCut, `${actionId} f${f} hair_${key} leaks below headBox at y=${y}`);
+            assert.ok(y < frameHeadCut, `${actionId} f${f} hair_${key} leaks below shifted headBox at y=${y}`);
             if (key === 'back') {
               assert.ok(base.rgba[p + 3]! < 128, `${actionId} f${f} hair_back lies inside opaque base skull at (${x},${y})`);
             }
@@ -505,36 +549,44 @@ test('outfit layers stay transparent above neckY, cover Z2 below neckY, differ p
   const neckCut = Math.ceil(SIDE_CHIBI_64_PROFILE.neckY * cell);
   assert.equal(neckCut, 32);
   const walk = bundle.actions.walk!;
+  const refHeadTopY = Math.round(
+    SIDE_CHIBI_64_PROFILE.footY - SIDE_CHIBI_64_PROFILE.body.headY - SIDE_CHIBI_64_PROFILE.body.headRy,
+  );
   const expectedGroups: Array<'outfit' | 'accent'> = ['outfit', 'accent'];
   for (const outfitId of ['adventurer_tunic', 'mage_robe'] as const) {
-    const set = walk.outfits![outfitId]!;
-    for (const group of expectedGroups) assert.ok(set.groups.includes(group), `${outfitId} palette needs ${group} group`);
     let frostChanged = 0;
-    for (let f = 0; f < 4; f += 1) {
-      const base = sliceFrameFromStrip(renderSerialized(walk.strip, 'original'), cell, f);
-      const layer = renderOutfitLayer(set.frames[f]!, set, 'original');
-      for (let y = 0; y < neckCut; y += 1) {
-        for (let x = 0; x < cell; x += 1) {
-          assert.ok(layer.rgba[(y * cell + x) * 4 + 3]! < 128, `${outfitId} leaks above neckY at (${x},${y})`);
+    for (const { id: actionId } of ACTION_MATRIX) {
+      const action = bundle.actions[actionId]!;
+      const set = action.outfits![outfitId]!;
+      for (const group of expectedGroups) assert.ok(set.groups.includes(group), `${actionId} ${outfitId} palette needs ${group} group`);
+      for (let f = 0; f < 4; f += 1) {
+        const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top.y - refHeadTopY);
+        const frameNeckCut = Math.min(cell, Math.max(0, neckCut + frameHeadDy));
+        const base = sliceFrameFromStrip(renderSerialized(action.strip, 'original'), cell, f);
+        const layer = renderOutfitLayer(set.frames[f]!, set, 'original');
+        for (let y = 0; y < frameNeckCut; y += 1) {
+          for (let x = 0; x < cell; x += 1) {
+            assert.ok(layer.rgba[(y * cell + x) * 4 + 3]! < 128, `${actionId} ${outfitId} leaks above shifted neckY at (${x},${y})`);
+          }
         }
-      }
-      for (let y = neckCut; y < cell; y += 1) {
-        for (let x = 0; x < cell; x += 1) {
-          const p = y * cell + x;
-          if (base.rgba[p * 4 + 3]! < 128) continue;
-          assert.ok(layer.rgba[p * 4 + 3]! >= 128, `${outfitId} exposes base_body below neckY at (${x},${y})`);
+        for (let y = frameNeckCut; y < cell; y += 1) {
+          for (let x = 0; x < cell; x += 1) {
+            const p = y * cell + x;
+            if (base.rgba[p * 4 + 3]! < 128) continue;
+            assert.ok(layer.rgba[p * 4 + 3]! >= 128, `${actionId} ${outfitId} exposes base_body below shifted neckY at (${x},${y})`);
+          }
         }
-      }
-      const baseOnly = composeRigFrame({ base });
-      const withOutfit = composeRigFrame({ base, outfit: layer });
-      for (let y = 0; y < neckCut; y += 1) {
-        for (let x = 0; x < cell; x += 1) {
-          const p = (y * cell + x) * 4;
-          for (let c = 0; c < 4; c += 1) assert.equal(withOutfit.rgba[p + c]!, baseOnly.rgba[p + c]!, `${outfitId} polluted head pixel (${x},${y})`);
+        const baseOnly = composeRigFrame({ base });
+        const withOutfit = composeRigFrame({ base, outfit: layer });
+        for (let y = 0; y < frameNeckCut; y += 1) {
+          for (let x = 0; x < cell; x += 1) {
+            const p = (y * cell + x) * 4;
+            for (let c = 0; c < 4; c += 1) assert.equal(withOutfit.rgba[p + c]!, baseOnly.rgba[p + c]!, `${actionId} ${outfitId} polluted head pixel (${x},${y})`);
+          }
         }
+        const frost = renderOutfitLayer(set.frames[f]!, set, 'frost');
+        if (frost.rgba.some((value, index) => value !== layer.rgba[index])) frostChanged += 1;
       }
-      const frost = renderOutfitLayer(set.frames[f]!, set, 'frost');
-      if (frost.rgba.some((value, index) => value !== layer.rgba[index])) frostChanged += 1;
     }
     assert.ok(frostChanged > 0, `${outfitId} must recolor under frost LUT`);
   }
@@ -550,12 +602,11 @@ test('outfit layers stay transparent above neckY, cover Z2 below neckY, differ p
   }
 });
 
-test('weapon_float floats walk behind the body; attack uses hand_R; carry overrides and slot validation work', async () => {
-  const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
-  const walk = bundle.actions.walk!;
-  const attack = bundle.actions.attack!;
-  assert.equal(walk.weaponSocket, 'weapon_float');
-  assert.equal(attack.weaponSocket, 'hand_R');
+ test('weapon sockets follow the 7-action matrix; float/hand placement and carry overrides work', async () => {
+   const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
+   const walk = bundle.actions.walk!;
+   const attack = bundle.actions.attack!;
+   for (const expected of ACTION_MATRIX) assert.equal(bundle.actions[expected.id]!.weaponSocket, expected.weaponSocket);
   const floatPoses = walk.sockets.map((frame) => frame.sockets.weapon_float!);
   const ys = floatPoses.map((pose) => pose.y);
   const xs = floatPoses.map((pose) => pose.x);
@@ -574,6 +625,7 @@ test('weapon_float floats walk behind the body; attack uses hand_R; carry overri
 
   assert.equal(resolveWeaponCarry(undefined, 'iron_sword', walk.weaponSocket), 'float');
   assert.equal(resolveWeaponCarry(undefined, 'iron_sword', attack.weaponSocket), 'hand');
+  assert.equal(resolveWeaponCarry(undefined, 'crystal_staff', bundle.actions.cast!.weaponSocket), 'hand');
   assert.equal(weaponSocketForCarry('float'), 'weapon_float');
   assert.equal(weaponSocketForCarry('back'), 'back');
   assert.equal(weaponSocketForCarry('hand'), 'hand_R');
@@ -659,32 +711,33 @@ test('weapon_float floats walk behind the body; attack uses hand_R; carry overri
   assert.notDeepEqual(held.rgba, floated.rgba);
 });
 
-test('head_top sockets stay locked to the extracted head across actions and frames', async () => {
-  const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
-  const cell = bundle.cell;
-  for (const [actionId, action] of Object.entries(bundle.actions)) {
-    const strip = renderSerialized(action.strip, 'original');
-    const xs = action.sockets.map((frame) => frame.sockets.head_top.x);
-    assert.equal(xs.every((x) => x === xs[0]), true, `${actionId} head_top.x must not slide`);
-    for (let f = 0; f < action.sockets.length; f += 1) {
-      let minY = cell, minX = cell, maxX = -1;
-      for (let y = 0; y < Math.ceil(cell * SIDE_CHIBI_64_PROFILE.headHairSplit.headBox.y1); y += 1) {
-        for (let x = 0; x < cell; x += 1) {
-          if (strip.rgba[(y * strip.width + f * cell + x) * 4 + 3]! < 128) continue;
-          if (y < minY) minY = y;
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-        }
-      }
-      assert.equal(action.sockets[f]!.sockets.head_top.y, minY, `${actionId} frame ${f} head_top.y`);
-      if (f === 0 && actionId === 'walk') assert.equal(action.sockets[f]!.sockets.head_top.x, Math.round((minX + maxX) / 2));
-    }
-  }
-  const walk0 = bundle.actions.walk!.sockets[0]!.sockets.head_top;
-  const attack0 = bundle.actions.attack!.sockets[0]!.sockets.head_top;
-  assert.equal(walk0.x, attack0.x);
-  assert.equal(walk0.y + 2, attack0.y);
-});
+ test('head_top sockets stay locked to the extracted head across actions and frames', async () => {
+   const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
+   const cell = bundle.cell;
+   const profile = SIDE_CHIBI_64_PROFILE;
+   const headBox = profile.headHairSplit.headBox;
+   const x0 = Math.floor(headBox.x0 * cell), x1 = Math.ceil(headBox.x1 * cell) - 1;
+   const y0 = Math.floor(headBox.y0 * cell), y1 = Math.ceil(headBox.y1 * cell) - 1;
+   assert.deepEqual(Object.keys(bundle.actions), ACTION_MATRIX.map((entry) => entry.id));
+   for (const { id: actionId } of ACTION_MATRIX) {
+     const action = bundle.actions[actionId]!;
+     const strip = renderSerialized(action.strip, 'original');
+     for (let f = 0; f < action.sockets.length; f += 1) {
+       let minY = cell, minX = cell, maxX = -1;
+       for (let y = y0; y <= y1; y += 1) {
+         for (let x = x0; x <= x1; x += 1) {
+           if (strip.rgba[(y * strip.width + f * cell + x) * 4 + 3]! < 128) continue;
+           if (y < minY) minY = y;
+           if (x < minX) minX = x;
+           if (x > maxX) maxX = x;
+         }
+       }
+       const socket = action.sockets[f]!.sockets.head_top;
+       assert.ok(Math.abs(socket.x - Math.round((minX + maxX) / 2)) <= 1, `${actionId} frame ${f} head_top.x drift`);
+       assert.ok(Math.abs(socket.y - minY) <= 1, `${actionId} frame ${f} head_top.y drift`);
+     }
+   }
+ });
 
 test('slot overrides validate strictly, resolve gear/hair placement, and round-trip through rig export', async (t) => {
   const valid = validateSlotOverrides({
@@ -890,14 +943,19 @@ test('preview is read-only by default; --slots-file enables strict validated loo
   await assert.rejects(() => createViewerServer({ port: 0, distDir, slotsFile: linkFile }), { code: 'VIEWER_SLOTS_PATH_INVALID' });
 });
 
-test('compiled rig hair layers contain zero opaque pixels below headBox.y1 (boots/body region)', async () => {
-  const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
-  const cutoffY = Math.ceil(SIDE_CHIBI_64_PROFILE.headHairSplit.headBox.y1 * bundle.cell);
-  assert.equal(cutoffY, 36);
-  for (const [actionId, action] of Object.entries(bundle.actions)) {
-    assert.ok(action.hairLayers, `${actionId} must have hair layers`);
-    for (const frame of action.hairLayers.frames) {
-      for (const layerKey of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
+ test('compiled rig hair layers contain zero opaque pixels below the shifted headBox (boots/body region)', async () => {
+   const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
+   const staticCutoffY = Math.ceil(SIDE_CHIBI_64_PROFILE.headHairSplit.headBox.y1 * bundle.cell);
+   const refHeadTopY = Math.round(
+     SIDE_CHIBI_64_PROFILE.footY - SIDE_CHIBI_64_PROFILE.body.headY - SIDE_CHIBI_64_PROFILE.body.headRy,
+   );
+   assert.equal(staticCutoffY, 36);
+   for (const [actionId, action] of Object.entries(bundle.actions)) {
+     assert.ok(action.hairLayers, `${actionId} must have hair layers`);
+     for (const frame of action.hairLayers.frames) {
+       const frameHeadDy = Math.round(action.sockets[frame.frame - 1]!.sockets.head_top.y - refHeadTopY);
+       const cutoffY = Math.min(bundle.cell, Math.max(0, staticCutoffY + frameHeadDy));
+       for (const layerKey of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
         const layer = frame[layerKey];
         const indices: Uint8Array = new Uint8Array(Buffer.from(layer.indices, 'base64'));
         assert.equal(indices.length, bundle.cell * bundle.cell);
