@@ -130,6 +130,53 @@ test('GET and HEAD serve root, assets and all four vendor subtrees over loopback
   }
 });
 
+test('served viewer assets expose dynamic 7-action tabs, pill CSS and playback rules', async (t) => {
+  const { server } = await makeServer(t);
+  const [page, appAsset, stylesAsset] = await Promise.all([
+    rawRequest(server.port, '/'),
+    rawRequest(server.port, '/assets/app.js'),
+    rawRequest(server.port, '/assets/styles.css'),
+  ]);
+  assert.equal(page.status, 200);
+  assert.equal(appAsset.status, 200);
+  assert.equal(appAsset.headers['content-type'], 'text/javascript; charset=utf-8');
+  assert.equal(stylesAsset.status, 200);
+  assert.equal(stylesAsset.headers['content-type'], 'text/css; charset=utf-8');
+
+  const html = page.body;
+  const appJs = appAsset.body;
+  const stylesCss = stylesAsset.body;
+
+  assert.match(html, /id="action-tabs"/);
+  assert.doesNotMatch(html, /Walk cycle/);
+  assert.doesNotMatch(html, /Float \(walk\) · Hand \(attack\)/);
+  assert.doesNotMatch(html, /action walk/);
+
+  assert.doesNotMatch(appJs, /ACTION_TITLES/);
+  assert.doesNotMatch(appJs, /if \(state\.action === id\) return;/);
+  for (const [id, label] of [
+    ['idle', 'Idle'],
+    ['walk', 'Walk'],
+    ['run', 'Run'],
+    ['jump', 'Jump'],
+    ['attack', 'Attack'],
+    ['hit', 'Hit'],
+    ['cast', 'Cast'],
+  ] as const) {
+    assert.match(appJs, new RegExp(`\\b${id}: '${label}'`), id);
+  }
+  assert.match(appJs, /const actionIds = Object\.keys\(bundle\.actions\)/);
+  assert.match(appJs, /for \(const id of actionIds\)/);
+  assert.match(appJs, /charAt\(0\)\.toUpperCase\(\)/);
+  assert.match(appJs, /actionIds\.includes\(params\.get\('action'\)\)/);
+  assert.match(appJs, /action\.loop \? 'loop' : 'non-loop'/);
+  assert.match(appJs, /state\.frame >= frameCount\(\) - 1/);
+  assert.match(appJs, /setPlaying\(true\)/);
+
+  assert.match(stylesCss, /#action-tabs\s*\{[^}]*flex-wrap:\s*wrap/s);
+  assert.match(stylesCss, /#action-tabs button\s*\{[^}]*padding:\s*0\.18rem 0\.48rem/s);
+});
+
 test('GET and HEAD are the only served methods', async (t) => {
   const { server } = await makeServer(t);
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
