@@ -1,0 +1,43 @@
+# ADR: NB3-Rig live-2D layered character pipeline
+
+Status: implemented — the NB3-Rig profile, IK card emitter, native-pitch extractor, Z0–Z8 compositor, indexed palette, Dark Studio Viewer and rig exporter ship together on `side_chibi_64`
+Date: 2026-12-19
+Supersedes: .agents/adr/archived/architecture/2026-12-17-pixel-only-fixed-64x64-humanoid-convergence.md
+
+## Problem
+
+A fixed single-raster character baseline cannot separate hair, clothing, headgear and weapons without baking every combination into the base pixels. Hiding a layer digs holes in the head or body, independent palette swaps require re-rendering whole sheets, gear placement is not calibratable, and geometry is locked to one 64×64 humanoid. AI-generated animation sheets also drift in proportions, pose and pixel pitch unless every frame is produced against an exact reference card and extracted losslessly. At the same time, deprecated tool packages and the legacy 24px paper-doll surface add maintenance cost without serving the shipped character workflow.
+
+## Decision
+
+The project uses one parametric NB3-Rig pipeline.
+
+- **Parametric `RigProfile`**: `schemaVersion` `rig-profile/1` declares cell size, foot line, perspective, directions, virtual grid, viewport, face budget, head/hair split, neck boundary, weapon float bob, body ellipsoid dimensions, IK limb parameters, socket definitions and capabilities. `side_chibi_64` is the only shipped profile (`RIG_PROFILES` contains only it); `chibi_32`, `cozy_48`, `studio_64`, `heroic_128` and `quad_pet_64` are declared template ids and extensibility targets, not shipped profiles.
+- **Deterministic card and emitter**: `packages/workspace/src/ref-card.ts` composes `ref1` style-master cards, `ref2` action cards in 1×4 or 2×4 layouts and zero-occlusion `ref2` part cards, and builds Dual-Channel Mode A (API) / Mode B (manual web-chat) prompts. `packages/workspace/src/ik-emitter.ts` is an MIT-licensed port of the NB3 2-Bone IK Z-buffer mannequin emitter: analytic sagittal 2-bone IK, ellipsoid/capsule Z-buffer rasterization, per-frame sockets (`hand_R`, `hand_L`, `head_top`, `back`, `weapon_float`) and a semantic `partIdMask`. `packages/workspace/src/extract.ts` is the MIT-licensed native-pitch lossless extractor with auto layout detection, gradient-autocorrelation pitch detection, 3×3 core median sampling, magenta keying and defringing, optional head lock, and telemetry (`leak_pct`, `var_score`, `floatingFootAlert`, `nativePitch`).
+- **Plan-3 non-destructive `Z0–Z8` layer stack**: `composeRigFrame` draws back attachments (`Z0`: `weapon_float` or back weapon), `hair_back` (`Z1`), the intact bald `base_body` (`Z2`), `outfit` (`Z3`), `hair_bangs` (`Z4`), `hair_top` (`Z5`), front headgear (`Z6`), front `hand_R` weapon (`Z7`), then an optional unified 1px outer outline (`Z8`). Base pixels are never dug out, pruned or capped when other layers are hidden. Headgear declares one of three hair occlusion modes: `helmet` hides back and top hair, `hat` hides top hair, `accessory` keeps all hair; effective precedence is `helmet` > `hat` > `accessory`, with legacy `hidesHairTop` mapped to `hat`/`accessory`.
+- **Indexed palette with 1D LUTs**: `packages/workspace/src/indexed-palette.ts` quantizes to an 8–24 color indexed palette with semantic groups (`hair`, `skin`, `outfit`, `accent`, `outline`) and index-aligned LUT presets (`original`, `ember`, `frost`, `forest`). Base, hair and outfit layer families carry independent palettes and LUTs, so recoloring preserves indices and pixel coverage. Outputs include true palette-indexed PNG (color type 3 with `PLTE`/`tRNS`) and 1D horizontal palette LUT PNGs.
+- **Action-aware weapon carry**: Each action declares a default `weaponSocket` (`weapon_float` on locomotion such as `walk`, `hand_R` on `attack`). `resolveWeaponCarry` lets `items.<id>.all.carryMode` override the action default with `float`, `back` or `hand`, mapping to `weapon_float`, `back` or `hand_R` sockets and the matching `weapon_float` or `weapon` slot.
+- **Strict slot calibration**: `packages/workspace/src/rig-slots.ts` defines `pxs-slot-overrides/1` with shared `slots.<slotId>` base calibration (`weapon`, `weapon_float`, `headgear`, `hair_top`) and per-item `items.<itemId>` overrides, each with all-frame and per-action/per-frame entries. Validation rejects unknown keys, out-of-range values, forbidden ids and unknown actions/items; resolution layers item and slot offsets, anchors, rotation, scale, layer and hair/carry modes.
+- **Dark Studio Viewer and Slot Editor**: `packages/viewer/assets/` renders the layered rig with live wardrobe, outfit, palette LUT, layer visibility, outline and flip controls, a simplified Slot Editor whose pivot/scale/slot-base/per-frame controls live in a collapsed `<details>` ADVANCED section, and JSON copy/download. The loopback server binds `127.0.0.1`, enforces Host/Origin/Sec-Fetch-Site checks, and exposes `/api/slots` as read-only `403` by default; `pxs-gen preview --slots-file <path>` opts into validated GET/POST persistence on loopback.
+- **Exporter and release topology**: `packages/workspace/src/rig-export.ts` exports a `pxs-rig-character/1` bundle as Strip PNG, sheet PNG, GIF, frames, Indexed PNG + 1D LUT PNG (including per-hair-layer indexed PNGs and hair/gear LUTs), Aseprite JSON, TexturePacker JSON, Godot `.tres`, manifest and optional ZIP, with optional `slot-overrides.json`. `pxs-gen export` auto-detects a rig bundle and adds `indexed` and `lut` to its default formats. Published packages are `pxs-gen` (four core subpaths) and `@pxs-gen/cli` in lockstep. `packages/runtime` and `packages/render-canvas2d` remain on the V2 character adapter contract pending the Beat 3 rig adapter upgrade.
+- **Licensing and skill corpus**: Code, tools, Viewer and documentation are MIT; original art assets, mannequins and sample sprites are CC0 1.0 Universal. `skills/nb3-pixel-character-craft` is a git submodule pinned at commit `519beae`; core packages build and test without its checkout.
+- **Removals**: The separate MCP server package and the legacy 24px paper-doll surfaces are removed rather than shimmed.
+
+## Alternatives considered
+
+- Keep the fixed single-raster humanoid baseline and add actions/outfits as baked sheets: rejected because layer hiding, hair/outfit combination, headgear occlusion and independent palette swapping cannot work without pixel holes or combinatorial sheet growth.
+- Generate final sprites directly with the image model instead of IK cards plus lossless extraction: rejected because proportions, pose and pixel pitch drift between frames; card-guided generation and native-pitch extraction make frames reproducible and measurable.
+- Store fully rendered per-preset PNGs instead of indexed palettes plus LUTs: rejected because runtime palette swaps and per-layer recoloring would need re-rendering and lose exact index alignment.
+- Keep the MCP package and legacy paper-doll surfaces beside the rig pipeline: rejected because they add maintenance cost and ambiguous product surfaces while the CLI, exporter and Viewer cover the shipped workflow.
+- Enable slot saving by default in preview: rejected because preview must stay non-mutating; saving is an explicit loopback opt-in tied to one validated file.
+- Replace the V2 runtime and Canvas 2D adapters in the same change: rejected to keep the rig pipeline independent; the adapter boundary stays explicit until the shared rig player upgrade lands.
+
+## Consequences
+
+- Rig bundles embed base64 palette indices, palettes, LUTs and telemetry, so bundle JSON is larger than a flat sheet while rendering stays deterministic and pixel-exact.
+- Adding a template requires extending `RigProfile`, `RIG_PROFILES`, archetype grid/face tables and tests together; declared template ids reject until that work lands.
+- Compilation consumes separate raw sheets per action (bald base, hair-bearing reference, per-outfit sheets) and performs 2D face correlation alignment; telemetry records extraction and alignment offsets for review.
+- Hair occlusion precedence, slot override validation and carry-mode resolution are shared contracts between Viewer and exporter; changes must update both.
+- The Viewer default remains read-only (`403` on `/api/slots`), and persistence is confined to the explicit `--slots-file` regular file under loopback guards.
+- The MCP and legacy paper-doll surfaces are gone; the V2 packages remain only as the current adapter contract until Beat 3 replaces them with the rig-aware reader/renderer.
+- The skill submodule pin (`519beae`) is recorded in the git tree; cloning without submodules skips the skill corpus but does not block core builds.
