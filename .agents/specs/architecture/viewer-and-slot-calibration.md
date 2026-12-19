@@ -46,19 +46,19 @@ The editor manipulates only `pxs-slot-overrides/1` data in browser state until s
 
 ### `/api/slots` and read-only default
 
-Without `--slots-file`, the server keeps `slotsFile` state null and `/api/slots` returns `403` with `code: 'VIEWER_SLOTS_READ_ONLY'` for every method; preview is strictly read-only. The page shows a `read-only` badge, disables `Save`, and still composes live overrides from its in-memory baseline.
+Without `--slots-file`, the server keeps `slotsFile` state null and `GET`/`POST /api/slots` return `403` with `code: 'VIEWER_SLOTS_READ_ONLY'`; other HTTP methods are rejected earlier by the request gate with `405 VIEWER_METHOD`. Preview is strictly read-only. The page shows a `read-only` badge, disables `Save`, and still composes live overrides from its in-memory baseline.
 
 With `--slots-file <path>`:
 
 - On startup the path's parent directory must exist, the target must not be a symlink or directory (a missing file is allowed and created on first save), and the parent real path is recorded.
 - `GET /api/slots` reads the file (or returns `emptySlotOverrides()` when missing), validates it with `validateSlotOverrides`, and returns the normalized JSON. Invalid files fail with `400 VIEWER_SLOTS_INVALID`.
-- `POST /api/slots` requires `Content-Type: application/json` (`415 VIEWER_SLOTS_CONTENT_TYPE` otherwise), rejects bodies over 64 KiB (`413 VIEWER_SLOTS_TOO_LARGE`), parses and strictly validates JSON (`400 VIEWER_SLOTS_INVALID`), re-checks file/parent identity, and atomically rewrites the regular file with normalized JSON (`403 VIEWER_SLOTS_PATH_INVALID` on path identity/symlink violations).
+- `POST /api/slots` requires `Content-Type: application/json` (`415 VIEWER_SLOTS_CONTENT_TYPE` otherwise), rejects bodies over 64 KiB (`413 VIEWER_SLOTS_TOO_LARGE`), parses and strictly validates JSON (`400 VIEWER_SLOTS_INVALID`), re-checks file/parent identity, and rewrites the regular file in place with normalized JSON opened `O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW` (no temp-file rename; `403 VIEWER_SLOTS_PATH_INVALID` on path identity/symlink violations).
 - Writes are confined to the configured file on the loopback server; no other workspace paths are written.
 
 ## Invariants
 
 - The server binds `127.0.0.1` only and rejects foreign `Host`/`Origin`/cross-site requests before routing.
-- Default `pxs-gen preview` is read-only: `/api/slots` always returns `403 VIEWER_SLOTS_READ_ONLY`, and no file is created or modified.
+- Default `pxs-gen preview` is read-only: `GET`/`POST /api/slots` return `403 VIEWER_SLOTS_READ_ONLY` (other methods return `405 VIEWER_METHOD`), and no file is created or modified.
 - Slot saving requires both `--slots-file` on loopback and valid `pxs-slot-overrides/1` payloads; symlinks and directory targets are rejected throughout the file's lifetime.
 - The VIEWER never mutates the character bundle or repository assets; UI state is reflected through URL query parameters and optional slot JSON.
 - Layer composition in the browser follows the same Z-order, occlusion, carry and LUT rules as the workspace compositor; overrides use the same schema and validation limits (coordinates ≤ 64, angles ≤ 360, scale 0.25–4, frame index ≤ 63).

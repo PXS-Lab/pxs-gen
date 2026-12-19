@@ -3,7 +3,7 @@
 Status: implemented — CharacterWorkspace, CLI/MCP adapters, read-only viewer and the pxs-character-gen skill with its fresh MIT starter-humanoid pack are implemented and verified
 Date: 2026-12-14
 Archived: 2026-12-17 — superseded by pixel-only fixed 64x64 humanoid convergence
-Superseded-by: .agents/adr/implemented/architecture/2026-12-17-pixel-only-fixed-64x64-humanoid-convergence.md
+Superseded-by: .agents/adr/archived/architecture/2026-12-17-pixel-only-fixed-64x64-humanoid-convergence.md
 
 ## Problem
 
