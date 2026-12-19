@@ -6,9 +6,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { createViewerServer } from '../../viewer/src/static-server.ts';
-import { decodePng } from '../src/png.ts';
+import { decodePng, encodePng } from '../src/png.ts';
 import { exportCharacter } from '../src/export.ts';
-import { extractNb3 } from '../src/extract.ts';
+import { ARCH_GRID, extractNb3 } from '../src/extract.ts';
 import { emitAction, renderSide2Frame, type ActionSpec } from '../src/ik-emitter.ts';
 import { buildPaletteLuts, PALETTE_PRESET_NAMES, quantizeToIndexed } from '../src/indexed-palette.ts';
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
@@ -152,6 +152,125 @@ test('compileRigCharacter supports 7 actions with preserveAirLift, weaponSocket 
       const socket = action.sockets[f]!.sockets.head_top;
       assert.ok(Math.abs(socket.x - Math.round((minX + maxX) / 2)) <= 1, `${id} f${f} head_top.x drift`);
       assert.ok(Math.abs(socket.y - minY) <= 1, `${id} f${f} head_top.y drift`);
+    }
+  }
+});
+
+test('per-frame head tracking keeps airborne jump collar in outfit and crouched chin out of outfit', async (t) => {
+  const profile = SIDE_CHIBI_64_PROFILE;
+  const cell = profile.cell;
+  const [gw, gh] = ARCH_GRID.side_chibi_64.grid;
+  const scale = 10;
+  const width = gw * scale;
+  const height = gh * scale;
+  const MAGENTA = [255, 0, 255] as const;
+  const SKIN = [245, 200, 170] as const;
+  const INK = [12, 12, 12] as const;
+  const BASE = [100, 80, 60] as const;
+  const TUNIC = [120, 150, 190] as const;
+  const COLLAR = [160, 190, 220] as const;
+  const HAIR = [120, 75, 40] as const;
+  // Draw heights offset by the extractor's 1px virtual-grid sampling bias so
+  // locked head_top.y comes out [8, 4, 3, 8]: crouched f0/f3, airborne f1/f2.
+  const headTops = [9, 5, 4, 9];
+  const footYs = [59, 56, 54, 59];
+  const makeSheet = (withOutfit: boolean, withHair: boolean): Uint8Array => {
+    const rgba = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) rgba.set([...MAGENTA, 255], i * 4);
+    const paint = (vx: number, vy: number, color: readonly number[]): void => {
+      const x0 = Math.round(vx * scale + 0.5), x1 = Math.round((vx + 1) * scale + 0.5) - 1;
+      const y0 = Math.round(vy * scale + 0.5), y1 = Math.round((vy + 1) * scale + 0.5) - 1;
+      for (let y = Math.max(0, y0); y <= Math.min(height - 1, y1); y += 1) {
+        for (let x = Math.max(0, x0); x <= Math.min(width - 1, x1); x += 1) rgba.set([color[0]!, color[1]!, color[2]!, 255], (y * width + x) * 4);
+      }
+    };
+    for (let f = 0; f < 4; f += 1) {
+      const cx = ARCH_GRID.side_chibi_64.centers[f]!;
+      const headTop = headTops[f]!;
+      const footY = footYs[f]!;
+      const cellPaint = (x: number, y: number, color: readonly number[]): void => paint(cx + x - 32, y + 34, color);
+      const box = (x0: number, y0: number, x1: number, y1: number, fill: readonly number[]): void => {
+        for (let y = y0; y <= y1; y += 1) {
+          for (let x = x0; x <= x1; x += 1) cellPaint(x, y, x === x0 || x === x1 || y === y0 || y === y1 ? INK : fill);
+        }
+      };
+      box(23, withOutfit ? headTop + 26 : headTop + 25, 41, footY, withOutfit ? TUNIC : BASE);
+      box(25, headTop, 39, headTop + 25, SKIN);
+      if (withOutfit) {
+        for (let y = headTop + 26; y <= headTop + 27; y += 1) for (let x = 24; x <= 40; x += 1) cellPaint(x, y, COLLAR);
+      }
+      if (withHair) {
+        for (let y = headTop; y <= headTop + 2; y += 1) for (let x = 25; x <= 39; x += 1) cellPaint(x, y, HAIR);
+        for (let y = headTop + 3; y <= headTop + 12; y += 1) { cellPaint(24, y, HAIR); cellPaint(40, y, HAIR); }
+      }
+    }
+    return encodePng(width, height, rgba);
+  };
+  const root = await mkdtemp(join(tmpdir(), 'pxs-rig-head-track-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const basePath = join(root, 'base.png');
+  const adventurerPath = join(root, 'adventurer.png');
+  await writeFile(basePath, makeSheet(false, false));
+  await writeFile(adventurerPath, makeSheet(true, true));
+  const bundle = await compileRigCharacter({
+    id: 'side_chibi_64_head_tracking',
+    profile,
+    actions: [{ id: 'jump', rawPath: adventurerPath, baseRawPath: basePath, preserveAirLift: true, keyframes: await loadAction('jump') }],
+    outfits: [{ id: 'adventurer_tunic', label: 'Adventurer Tunic', rawPaths: { jump: adventurerPath } }],
+    gear: [],
+  });
+  const action = bundle.actions.jump!;
+  assert.deepEqual(action.sockets.map((frame) => frame.sockets.head_top.y), [8, 4, 3, 8]);
+  const outfitSet = action.outfits!.adventurer_tunic!;
+  const staticNeck = Math.ceil(profile.neckY * cell);
+  const isSkin = (r: number, g: number, b: number): boolean => r > 200 && g > 150 && b > 120;
+  const isCollar = (r: number, g: number, b: number): boolean => b > r + 5 && r >= 60;
+  for (let f = 0; f < 4; f += 1) {
+    const outfit = renderOutfitLayer(outfitSet.frames[f]!, outfitSet, 'original');
+    const hair = (['hair_bangs', 'hair_back', 'hair_top'] as const).map((key) =>
+      renderHairLayer(action.hairLayers!.frames[f]![key], action.hairLayers!, 'original'));
+    const headTop = action.sockets[f]!.sockets.head_top;
+    const frameDy = Math.round(headTop.y - 6);
+    let outfitSkin = 0;
+    let collarInOutfit = 0;
+    let collarInHair = 0;
+    for (let y = 0; y < cell; y += 1) {
+      for (let x = 0; x < cell; x += 1) {
+        const p = (y * cell + x) * 4;
+        if (outfit.rgba[p + 3]! >= 128) {
+          const r = outfit.rgba[p]!, g = outfit.rgba[p + 1]!, b = outfit.rgba[p + 2]!;
+          if (isSkin(r, g, b)) outfitSkin += 1;
+          if (isCollar(r, g, b) && y >= headTop.y + 25 && y < headTop.y + 31) collarInOutfit += 1;
+        }
+        for (const layer of hair) {
+          if (layer.rgba[p + 3]! < 128) continue;
+          if (isCollar(layer.rgba[p]!, layer.rgba[p + 1]!, layer.rgba[p + 2]!)) collarInHair += 1;
+        }
+      }
+    }
+    assert.equal(outfitSkin, 0, `frame ${f} skin/chin leaked into outfit`);
+    assert.ok(collarInOutfit > 0, `frame ${f} collar missing from outfit`);
+    assert.equal(collarInHair, 0, `frame ${f} collar leaked into hair`);
+    if (f === 0) assert.equal(staticNeck + frameDy, 34, 'crouched f0 neck cut shifts below static neckY');
+    if (f === 2) assert.equal(staticNeck + frameDy, 29, 'airborne f2 neck cut shifts above static neckY');
+  }
+  const f2Outfit = renderOutfitLayer(outfitSet.frames[2]!, outfitSet, 'original');
+  let f2CollarAboveStaticNeck = 0;
+  for (let y = 0; y < staticNeck; y += 1) {
+    for (let x = 0; x < cell; x += 1) {
+      const p = (y * cell + x) * 4;
+      if (f2Outfit.rgba[p + 3]! >= 128 && isCollar(f2Outfit.rgba[p]!, f2Outfit.rgba[p + 1]!, f2Outfit.rgba[p + 2]!)) f2CollarAboveStaticNeck += 1;
+    }
+  }
+  assert.ok(f2CollarAboveStaticNeck > 0, 'airborne f2 collar above static neckY must stay in outfit');
+  const f0Outfit = renderOutfitLayer(outfitSet.frames[0]!, outfitSet, 'original');
+  for (let y = staticNeck; y < staticNeck + 2; y += 1) {
+    for (let x = 0; x < cell; x += 1) {
+      const p = (y * cell + x) * 4;
+      assert.ok(
+        f0Outfit.rgba[p + 3]! < 128 || !isSkin(f0Outfit.rgba[p]!, f0Outfit.rgba[p + 1]!, f0Outfit.rgba[p + 2]!),
+        `crouched f0 chin leaked into outfit at (${x},${y})`,
+      );
     }
   }
 });

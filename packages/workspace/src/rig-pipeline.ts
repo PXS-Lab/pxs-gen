@@ -307,6 +307,19 @@ function boxInside(box: { x0: number; y0: number; x1: number; y1: number }, x: n
   return x >= box.x0 && x < box.x1 && y >= box.y0 && y < box.y1;
 }
 
+function shiftBoxY(
+  box: { x0: number; y0: number; x1: number; y1: number },
+  dy: number,
+  cell: number,
+): { x0: number; y0: number; x1: number; y1: number } {
+  return {
+    x0: box.x0,
+    x1: box.x1,
+    y0: Math.max(0, Math.min(cell, box.y0 + dy)),
+    y1: Math.max(0, Math.min(cell, box.y1 + dy)),
+  };
+}
+
 function sampleShiftedFrame(frame: RgbaSprite, dx: number, dy: number, cell: number): RgbaSprite {
   const rgba = new Uint8Array(cell * cell * 4);
   for (let y = 0; y < cell; y += 1) {
@@ -392,14 +405,16 @@ function buildHairLayerFrames(
   alignedHair: RgbaSprite,
   profile: RigProfile,
   cell: number,
+  headDy = 0,
 ): { bangs: RgbaSprite; back: RgbaSprite; top: RgbaSprite } {
   const bangs = emptyCellFrame(cell);
   const back = emptyCellFrame(cell);
   const top = emptyCellFrame(cell);
-  const head = boxPixels(profile.headHairSplit.headBox, cell);
-  const crown = boxPixels(profile.headHairSplit.crownBox, cell);
-  const bangsBox = boxPixels(profile.headHairSplit.bangsBox, cell);
-  const maxHairY = Math.min(head.y1, Math.ceil(profile.neckY * cell));
+  const head = shiftBoxY(boxPixels(profile.headHairSplit.headBox, cell), headDy, cell);
+  const crown = shiftBoxY(boxPixels(profile.headHairSplit.crownBox, cell), headDy, cell);
+  const bangsBox = shiftBoxY(boxPixels(profile.headHairSplit.bangsBox, cell), headDy, cell);
+  const backBox = shiftBoxY(boxPixels(profile.headHairSplit.backBox, cell), headDy, cell);
+  const maxHairY = Math.min(head.y1, clampIndex(Math.ceil(profile.neckY * cell) + headDy, cell));
   for (let y = head.y0; y < maxHairY; y += 1) {
     for (let x = head.x0; x < head.x1; x += 1) {
       const p = (y * cell + x) * 4;
@@ -418,7 +433,7 @@ function buildHairLayerFrames(
         copyPixel(top.rgba, p, alignedHair.rgba, p);
       } else if (boxInside(bangsBox, x, y)) {
         copyPixel(bangs.rgba, p, alignedHair.rgba, p);
-      } else {
+      } else if (boxInside(backBox, x, y)) {
         copyPixel(back.rgba, p, alignedHair.rgba, p);
       }
     }
@@ -432,9 +447,15 @@ function buildHairLayerFrames(
  * (1–2px pose edge noise) is filled from the nearest outfit pixel so tight base
  * clothing/bare feet never leak through.
  */
-function buildOutfitLayerFrame(alignedRaw: RgbaSprite, baseFrame: RgbaSprite, profile: RigProfile, cell: number): RgbaSprite {
+function buildOutfitLayerFrame(
+  alignedRaw: RgbaSprite,
+  baseFrame: RgbaSprite,
+  profile: RigProfile,
+  cell: number,
+  headDy = 0,
+): RgbaSprite {
   const out = emptyCellFrame(cell);
-  const neckCut = Math.min(cell, Math.max(0, Math.ceil(profile.neckY * cell)));
+  const neckCut = Math.min(cell, Math.max(0, Math.ceil(profile.neckY * cell) + headDy));
   for (let y = neckCut; y < cell; y += 1) {
     for (let x = 0; x < cell; x += 1) {
       const p = (y * cell + x) * 4;
@@ -718,6 +739,7 @@ interface ActionRuntime {
   baseFrames: RgbaSprite[];
   hairAlignedFrames: RgbaSprite[];
   hairLayerFrames: Array<{ bangs: RgbaSprite; back: RgbaSprite; top: RgbaSprite }>;
+  frameHeadDys: number[];
   priorIds: Uint8Array[];
   outfitFrames: Record<string, RgbaSprite[]>;
   outfitShifts: Record<string, Array<{ dx: number; dy: number }>>;
@@ -772,7 +794,6 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       hairShifts.push(shift);
       hairAlignedFrames.push(sampleShiftedFrame(moving, shift.dx, shift.dy, cell));
     }
-    const hairLayerFrames = baseFrames.map((baseFrame, f) => buildHairLayerFrames(baseFrame, hairAlignedFrames[f]!, profile, cell));
 
     const sockets: FrameSockets[] = [];
     const priorIds: Uint8Array[] = [];
@@ -793,7 +814,8 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       baseStrip,
       baseFrames,
       hairAlignedFrames,
-      hairLayerFrames,
+      hairLayerFrames: [],
+      frameHeadDys: [],
       priorIds,
       outfitFrames: {},
       outfitShifts: {},
@@ -811,6 +833,20 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
   if (runtime.length === 0) throw new Error('at least one action is required');
 
   lockHeadTopSockets(runtime.map((entry) => ({ strip: entry.baseStrip, sockets: entry.sockets })), profile, cell);
+
+  // Per-frame head tracking: hair/outfit splits follow each frame's locked head_top.y
+  // so airborne/crouched frames keep the collar and chin on the correct side of neckY.
+  // Grounded standing reference from profile proportions: side_chibi_64 round(58 - 39.5 - 12.6) = 6,
+  // matching the grounded raw walk reference.
+  const refHeadTopY = Math.round(profile.footY - profile.body.headY - profile.body.headRy);
+  for (const entry of runtime) {
+    entry.frameHeadDys = entry.sockets.map((frame) => {
+      const headTop = frame.sockets.head_top;
+      return headTop ? Math.round(headTop.y - refHeadTopY) : 0;
+    });
+    entry.hairLayerFrames = entry.baseFrames.map((baseFrame, f) =>
+      buildHairLayerFrames(baseFrame, entry.hairAlignedFrames[f]!, profile, cell, entry.frameHeadDys[f]!));
+  }
 
   // --- Z2 base_body quantization (bald body + head, authoritative raw pixels) ---
   const totalBaseWidth = runtime.reduce((sum, entry) => sum + entry.baseStrip.width, 0);
@@ -884,7 +920,13 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         const moving = sliceFrameFromStrip(extracted.strip, cell, f);
         const shift = alignFrameToReference(entry.baseFrames[f]!, moving, profile, cell);
         shifts.push(shift);
-        frames.push(buildOutfitLayerFrame(sampleShiftedFrame(moving, shift.dx, shift.dy, cell), entry.baseFrames[f]!, profile, cell));
+        frames.push(buildOutfitLayerFrame(
+          sampleShiftedFrame(moving, shift.dx, shift.dy, cell),
+          entry.baseFrames[f]!,
+          profile,
+          cell,
+          entry.frameHeadDys[f]!,
+        ));
       }
       entry.outfitFrames[outfit.id] = frames;
       entry.outfitShifts[outfit.id] = shifts;
