@@ -18,7 +18,7 @@ const USAGE = [
   '       pxs-gen validate <dir> [--strict]',
   '       pxs-gen render <dir> --action <id> --frame <n> --out <file>',
   '       pxs-gen build <dir> --out <dir>',
-  '       pxs-gen preview [--port <n>] [--dist <dir>]',
+  '       pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]',
   '       pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]',
   '       pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25|0.5|1|2] [--facing e|w] [--hide-equipment]',
   '       pxs-gen export <dir|bundle.json> --out <dir> [...]',

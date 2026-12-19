@@ -1,14 +1,18 @@
-import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { constants as fsConstants, existsSync, lstatSync, realpathSync } from 'node:fs';
+import { lstat, open, readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { emptySlotOverrides, validateSlotOverrides } from '@pxs-gen/workspace';
 
 export interface ViewerServerOptions {
   host?: '127.0.0.1';
   port?: number;
   distDir?: string;
+  /** Opt-in slot calibration file; omitted keeps preview strictly read-only. */
+  slotsFile?: string;
 }
 
 export interface ViewerServer {
@@ -28,7 +32,7 @@ export interface ViewerSecurityContext {
 }
 
 export type ViewerRequestGate =
-  | { ok: true; route: 'static' | 'favicon' }
+  | { ok: true; route: 'static' | 'favicon' | 'api-slots' }
   | { ok: false; status: 403 | 404 | 405; code: 'VIEWER_HOST' | 'VIEWER_ORIGIN' | 'VIEWER_NOT_FOUND' | 'VIEWER_METHOD' };
 
 const VENDOR_SUBPATHS: Record<string, true> = {
@@ -62,6 +66,7 @@ function isSafePathname(pathname: string): boolean {
 function isKnownPath(pathname: string): boolean {
   return pathname === '/'
     || pathname === '/favicon.ico'
+    || pathname === '/api/slots'
     || pathname.startsWith('/assets/')
     || /^\/vendor\/(?:protocol|pixel|runtime|render-canvas2d)\//.test(pathname);
 }
@@ -81,6 +86,13 @@ export function isAllowedRequest(request: ViewerRequest, context: ViewerSecurity
   const pathname = pathnameOf(request.url);
   if (pathname === null || !isSafePathname(pathname) || !isKnownPath(pathname)) {
     return { ok: false, status: 404, code: 'VIEWER_NOT_FOUND' };
+  }
+
+  if (pathname === '/api/slots') {
+    if (request.method !== 'GET' && request.method !== 'POST') {
+      return { ok: false, status: 405, code: 'VIEWER_METHOD' };
+    }
+    return { ok: true, route: 'api-slots' };
   }
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -225,6 +237,140 @@ function requestHeaders(request: IncomingMessage): Record<string, string | undef
   return headers;
 }
 
+interface SlotsFileState {
+  requested: string;
+  parentReal: string;
+  target: string;
+}
+
+const MAX_SLOTS_BODY_BYTES = 64 * 1024;
+
+function resolveSlotsFile(slotsFile: string): SlotsFileState {
+  const requested = resolve(slotsFile);
+  const parent = dirname(requested);
+  const name = basename(requested);
+  if (name.length === 0 || name === '.' || name === '..') {
+    throw viewerError('VIEWER_SLOTS_PATH_INVALID', '--slots-file must name a file');
+  }
+  let parentReal: string;
+  try {
+    parentReal = realpathSync(parent);
+  } catch {
+    throw viewerError('VIEWER_SLOTS_PATH_INVALID', `--slots-file parent directory does not exist: ${parent}`);
+  }
+  const target = join(parentReal, name);
+  try {
+    const stat = lstatSync(target);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw viewerError('VIEWER_SLOTS_PATH_INVALID', '--slots-file must be a regular file (not a symlink or directory)');
+    }
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      // Missing file is created on first explicit save.
+    } else if (error instanceof Error && 'code' in error && error.code === 'VIEWER_SLOTS_PATH_INVALID') {
+      throw error;
+    } else {
+      throw error;
+    }
+  }
+  return { requested, parentReal, target };
+}
+
+async function readSlotsFile(state: SlotsFileState): Promise<unknown> {
+  let parentNow: string;
+  try {
+    parentNow = await realpath(dirname(state.requested));
+  } catch {
+    throw viewerError('VIEWER_SLOTS_PATH_INVALID', 'slots file parent directory is no longer accessible');
+  }
+  if (parentNow !== state.parentReal) {
+    throw viewerError('VIEWER_SLOTS_PATH_INVALID', 'slots file parent directory changed identity');
+  }
+  try {
+    const stat = await lstat(state.target);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw viewerError('VIEWER_SLOTS_PATH_INVALID', 'slots file must be a regular file (not a symlink)');
+    }
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return emptySlotOverrides();
+    throw error;
+  }
+  let handle;
+  try {
+    handle = await open(state.target, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+  } catch (error) {
+    throw viewerError('VIEWER_SLOTS_READ_FAILED', `cannot read slots file: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  try {
+    const text = await handle.readFile('utf8');
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      throw viewerError('VIEWER_SLOTS_INVALID', 'slots file is not valid JSON');
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
+async function writeSlotsFile(state: SlotsFileState, payload: string): Promise<void> {
+  let parentNow: string;
+  try {
+    parentNow = await realpath(dirname(state.requested));
+  } catch {
+    throw viewerError('VIEWER_SLOTS_PATH_INVALID', 'slots file parent directory is no longer accessible');
+  }
+  if (parentNow !== state.parentReal || join(parentNow, basename(state.target)) !== state.target) {
+    throw viewerError('VIEWER_SLOTS_PATH_INVALID', 'slots file path identity changed');
+  }
+  try {
+    const stat = await lstat(state.target);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw viewerError('VIEWER_SLOTS_PATH_INVALID', 'slots file must be a regular file (not a symlink)');
+    }
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      // First explicit save creates the configured file.
+    } else {
+      throw error;
+    }
+  }
+  let handle;
+  try {
+    handle = await open(
+      state.target,
+      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW,
+      0o600,
+    );
+  } catch (error) {
+    throw viewerError('VIEWER_SLOTS_WRITE_FAILED', `cannot open slots file for writing: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  try {
+    await handle.writeFile(payload, 'utf8');
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readJsonBody(request: IncomingMessage): Promise<unknown> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    size += buf.byteLength;
+    if (size > MAX_SLOTS_BODY_BYTES) {
+      throw viewerError('VIEWER_SLOTS_TOO_LARGE', 'request body exceeds 64 KiB limit');
+    }
+    chunks.push(buf);
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw viewerError('VIEWER_SLOTS_INVALID', 'request body is not valid JSON');
+  }
+}
+
 export async function createViewerServer(options: ViewerServerOptions = {}): Promise<ViewerServer> {
   const requestedHost: string = options.host ?? '127.0.0.1';
   if (requestedHost !== '127.0.0.1') {
@@ -239,6 +385,7 @@ export async function createViewerServer(options: ViewerServerOptions = {}): Pro
   }
   const layout = resolveLayout(distDir);
   const requestedPort = options.port ?? 4173;
+  const slotsState = options.slotsFile === undefined ? null : resolveSlotsFile(options.slotsFile);
   let closePromise: Promise<void> | undefined;
 
   const server = createServer((request, response) => {
@@ -259,8 +406,51 @@ export async function createViewerServer(options: ViewerServerOptions = {}): Pro
       sendJson(response, gate.status, { code: gate.code });
       return;
     }
+    if (gate.route === 'api-slots') {
+      try {
+        await handleSlotsApi(request, response);
+      } catch (error) {
+        const code = error instanceof Error && 'code' in error ? String(error.code) : '';
+        const message = error instanceof Error ? error.message : String(error);
+        const issues = error instanceof Error && 'issues' in error ? (error as { issues?: unknown }).issues : undefined;
+        if (code === 'SLOTS_INVALID' || code === 'VIEWER_SLOTS_INVALID') {
+          sendJson(response, 400, { code: 'VIEWER_SLOTS_INVALID', message, ...(issues === undefined ? {} : { issues }) });
+        } else if (code === 'VIEWER_SLOTS_TOO_LARGE') {
+          sendJson(response, 413, { code, message });
+        } else if (code === 'VIEWER_SLOTS_PATH_INVALID') {
+          sendJson(response, 403, { code, message });
+        } else {
+          sendJson(response, 500, { code: 'VIEWER_INTERNAL', message });
+        }
+      }
+      return;
+    }
     const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
     await serveStatic(response, pathname, request.method === 'HEAD', layout);
+  }
+
+  async function handleSlotsApi(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (slotsState === null) {
+      sendJson(response, 403, {
+        code: 'VIEWER_SLOTS_READ_ONLY',
+        message: 'preview is read-only; restart with --slots-file <path> to enable slot saving',
+      });
+      return;
+    }
+    if (request.method === 'GET') {
+      const raw = await readSlotsFile(slotsState);
+      sendJson(response, 200, validateSlotOverrides(raw));
+      return;
+    }
+    const contentType = request.headers['content-type'];
+    if (typeof contentType !== 'string' || !contentType.toLowerCase().startsWith('application/json')) {
+      sendJson(response, 415, { code: 'VIEWER_SLOTS_CONTENT_TYPE', message: 'Content-Type must be application/json' });
+      return;
+    }
+    const raw = await readJsonBody(request);
+    const normalized = validateSlotOverrides(raw);
+    await writeSlotsFile(slotsState, `${JSON.stringify(normalized)}\n`);
+    sendJson(response, 200, normalized);
   }
 
   await new Promise<void>((resolveListen, rejectListen) => {

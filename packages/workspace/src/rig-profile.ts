@@ -106,6 +106,20 @@ export interface RigViewport {
   baseOffsetY: number;
 }
 
+export interface RigBoxRatios {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface HeadHairSplit {
+  /** Normalized cell box bounding the head/hair region (base layer scope). */
+  headBox: RigBoxRatios;
+  /** Normalized cell box for removable crown hair (hair_top scope). */
+  crownBox: RigBoxRatios;
+}
+
 export interface RigProfile {
   schemaVersion: 'rig-profile/1';
   id: RigProfileId;
@@ -116,6 +130,7 @@ export interface RigProfile {
   virtualGrid: VirtualGridSpec;
   viewport: RigViewport;
   faceBudget: FaceBudget;
+  headHairSplit: HeadHairSplit;
   body: RigBody;
   ikParams: RigIkParams;
   sockets: Readonly<Record<SocketId, SocketDef>>;
@@ -144,6 +159,10 @@ export const SIDE_CHIBI_64_PROFILE: RigProfile = {
   },
   viewport: { width: 64, height: 80, baseOffsetY: 14 },
   faceBudget: FACE_BUDGET.side_chibi_64,
+  headHairSplit: {
+    headBox: { x0: 0.18, y0: 0.0, x1: 0.84, y1: 0.55 },
+    crownBox: { x0: 0.18, y0: 0.0, x1: 0.84, y1: 0.25 },
+  },
   body: {
     headRx: 14.4, headRy: 12.6, headRz: 12.6, headY: 39.5,
     chestRx: 5.6, chestRy: 4.4, chestRz: 5.0, chestY: 21.0,

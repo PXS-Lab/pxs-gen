@@ -1,6 +1,6 @@
 // NB3-Rig Slim Dark Studio Viewer (browser-only, zero framework dependencies).
-// Composes indexed base strips + socketed gear with palette LUTs, outline pass,
-// nearest-neighbor rotation and horizontal mirror.
+// Composes indexed base strips + two-layer hair + socketed gear with palette LUTs,
+// outline pass, nearest-neighbor rotation, mirror and an interactive Slot Editor.
 
 const PALETTES = ['original', 'ember', 'frost', 'forest'];
 const PALETTE_COPY = {
@@ -11,6 +11,10 @@ const PALETTE_COPY = {
 };
 const ZOOMS = [6, 8, 10];
 const ACTION_TITLES = { walk: 'Walk cycle', attack: 'Attack arc' };
+const SLOT_IDS = ['weapon', 'headgear', 'hair_top'];
+const SLOT_SOCKET = { weapon: 'hand_R', headgear: 'head_top', hair_top: 'head_top' };
+const SLOT_SCHEMA = 'pxs-slot-overrides/1';
+const AXIS_LIMIT = 32;
 
 const byId = (id) => document.getElementById(id);
 const el = (tag, className, text) => {
@@ -27,8 +31,75 @@ function basenameBytes(b64) {
   return out;
 }
 
-function rasterFromCanvas(canvas, width, height) {
-  return canvas.getContext('2d').getImageData(0, 0, width, height).data;
+function cloneJson(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function emptyOverrides() {
+  return { schemaVersion: SLOT_SCHEMA, slots: {} };
+}
+
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function compactOverride(entry, allowHidesHairTop = false) {
+  if (!entry || typeof entry !== 'object') return null;
+  const clean = {};
+  if (entry.all && typeof entry.all === 'object') {
+    const all = {};
+    if (entry.all.offset) {
+      const o = {};
+      if (entry.all.offset.x) o.x = entry.all.offset.x;
+      if (entry.all.offset.y) o.y = entry.all.offset.y;
+      if (Object.keys(o).length) all.offset = o;
+    }
+    if (entry.all.anchor && typeof entry.all.anchor === 'object') all.anchor = { ...entry.all.anchor };
+    if (entry.all.rotationDeg) all.rotationDeg = entry.all.rotationDeg;
+    if (entry.all.layer) all.layer = entry.all.layer;
+    if (entry.all.scale !== undefined && entry.all.scale !== 1) all.scale = entry.all.scale;
+    if (allowHidesHairTop && typeof entry.all.hidesHairTop === 'boolean') all.hidesHairTop = entry.all.hidesHairTop;
+    if (Object.keys(all).length) clean.all = all;
+  }
+  if (entry.frames && typeof entry.frames === 'object') {
+    const frames = {};
+    for (const [actionId, perFrame] of Object.entries(entry.frames)) {
+      if (!perFrame || typeof perFrame !== 'object') continue;
+      const cleanFrames = {};
+      for (const [frameKey, frame] of Object.entries(perFrame)) {
+        if (!frame || typeof frame !== 'object') continue;
+        const f = {};
+        if (frame.dx) f.dx = frame.dx;
+        if (frame.dy) f.dy = frame.dy;
+        if (frame.angleDeg) f.angleDeg = frame.angleDeg;
+        if (frame.layer) f.layer = frame.layer;
+        if (Object.keys(f).length) cleanFrames[frameKey] = f;
+      }
+      if (Object.keys(cleanFrames).length) frames[actionId] = cleanFrames;
+    }
+    if (Object.keys(frames).length) clean.frames = frames;
+  }
+  return Object.keys(clean).length ? clean : null;
+}
+
+function compactOverrides(source) {
+  const out = { schemaVersion: SLOT_SCHEMA, slots: {} };
+  const slots = source?.slots;
+  if (slots && typeof slots === 'object') {
+    for (const slotId of SLOT_IDS) {
+      const clean = compactOverride(slots[slotId], false);
+      if (clean) out.slots[slotId] = clean;
+    }
+  }
+  const items = source?.items;
+  if (items && typeof items === 'object') {
+    const cleanItems = {};
+    for (const [itemId, entry] of Object.entries(items)) {
+      if (FORBIDDEN_KEYS.has(itemId) || !/^[a-zA-Z0-9_-]{1,32}$/.test(itemId)) continue;
+      const clean = compactOverride(entry, true);
+      if (clean) cleanItems[itemId] = clean;
+    }
+    if (Object.keys(cleanItems).length) out.items = cleanItems;
+  }
+  return out;
 }
 
 export async function startStudio() {
@@ -48,6 +119,7 @@ export async function startStudio() {
   const cell = bundle.cell;
   const indexPathCache = new Map();
   const renderCache = new Map();
+  const layerRenderCache = new Map();
 
   const spriteIndices = (sprite) => {
     let bytes = indexPathCache.get(sprite);
@@ -82,6 +154,30 @@ export async function startStudio() {
     return rendered;
   };
 
+  const renderHairLayer = (layer, strip, preset) => {
+    let presets = layerRenderCache.get(layer);
+    if (!presets) {
+      presets = new Map();
+      layerRenderCache.set(layer, presets);
+    }
+    if (presets.has(preset)) return presets.get(preset);
+    const colors = strip.luts[preset] ?? strip.palette;
+    const indices = basenameBytes(layer.indices);
+    const rgba = new Uint8Array(layer.width * layer.height * 4);
+    for (let i = 0; i < indices.length; i += 1) {
+      const idx = indices[i];
+      if (idx === layer.transparentIndex || idx >= colors.length) continue;
+      const c = colors[idx];
+      rgba[i * 4] = c[0];
+      rgba[i * 4 + 1] = c[1];
+      rgba[i * 4 + 2] = c[2];
+      rgba[i * 4 + 3] = 255;
+    }
+    const rendered = { width: layer.width, height: layer.height, rgba };
+    presets.set(preset, rendered);
+    return rendered;
+  };
+
   const sliceFrame = (strip, index) => {
     const rgba = new Uint8Array(cell * cell * 4);
     for (let y = 0; y < cell; y += 1) {
@@ -105,14 +201,34 @@ export async function startStudio() {
     }
   };
 
-  const drawGear = (dest, gear, sprite, targetX, targetY, rotationDeg) => {
+  const resizeSpriteNearest = (sprite, width, height) => {
+    const rgba = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      const sy = Math.min(sprite.height - 1, Math.floor(((y + 0.5) * sprite.height) / height));
+      for (let x = 0; x < width; x += 1) {
+        const sx = Math.min(sprite.width - 1, Math.floor(((x + 0.5) * sprite.width) / width));
+        const s = (sy * sprite.width + sx) * 4;
+        if (sprite.rgba[s + 3] < 128) continue;
+        rgba.set(sprite.rgba.subarray(s, s + 4), (y * width + x) * 4);
+      }
+    }
+    return { width, height, rgba };
+  };
+
+  const drawGear = (dest, gear, sprite, targetX, targetY, rotationDeg, anchorOverride, scale = 1) => {
+    let usedSprite = sprite;
+    let ax = anchorOverride?.x ?? gear.anchor.x;
+    let ay = anchorOverride?.y ?? gear.anchor.y;
+    if (scale !== 1) {
+      usedSprite = resizeSpriteNearest(sprite, Math.max(1, Math.round(sprite.width * scale)), Math.max(1, Math.round(sprite.height * scale)));
+      ax *= scale;
+      ay *= scale;
+    }
     const rad = (rotationDeg * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
-    const sw = sprite.width;
-    const sh = sprite.height;
-    const ax = gear.anchor.x;
-    const ay = gear.anchor.y;
+    const sw = usedSprite.width;
+    const sh = usedSprite.height;
     const px = Math.floor(targetX);
     const py = Math.floor(targetY);
     const radius = Math.ceil(Math.hypot(Math.max(ax, sw - ax), Math.max(ay, sh - ay))) + 1;
@@ -130,8 +246,8 @@ export async function startStudio() {
         const iy = Math.floor(gy);
         if (ix < 0 || ix >= sw || iy < 0 || iy >= sh) continue;
         const s = (iy * sw + ix) * 4;
-        if (sprite.rgba[s + 3] < 128) continue;
-        dest.rgba.set(sprite.rgba.subarray(s, s + 4), (y * dest.width + x) * 4);
+        if (usedSprite.rgba[s + 3] < 128) continue;
+        dest.rgba.set(usedSprite.rgba.subarray(s, s + 4), (y * dest.width + x) * 4);
       }
     }
   };
@@ -171,53 +287,6 @@ export async function startStudio() {
 
   const gearFor = (id) => (id ? (bundle.weapons[id] ?? bundle.hats[id]) : null);
 
-  const composeFrame = (state, frameIndex) => {
-    const action = bundle.actions[state.action];
-    const baseStrip = renderSprite(action.strip, state.palette);
-    const baseFrame = sliceFrame(baseStrip, frameIndex);
-    const baseViewport = { width: vp.width, height: vp.height, rgba: new Uint8Array(vp.width * vp.height * 4) };
-    blit(baseViewport, baseFrame, 0, vp.baseOffsetY);
-
-    const camera = { width: vp.width, height: vp.height, rgba: new Uint8Array(vp.width * vp.height * 4) };
-    const sockets = {};
-    for (const [key, socket] of Object.entries(action.sockets[frameIndex].sockets)) {
-      sockets[key] = { ...socket, y: socket.y + vp.baseOffsetY };
-    }
-    const attachments = [];
-    for (const id of [state.weapon, state.hat]) {
-      if (!id) continue;
-      const gear = gearFor(id);
-      const socket = sockets[gear.socket];
-      attachments.push({ gear, socket, layer: socket.layer, z: socket.z });
-    }
-    attachments.sort((a, b) => a.z - b.z);
-    const drawList = (layer) => {
-      for (const att of attachments) {
-        if (att.layer !== layer) continue;
-        const { gear, socket } = att;
-        const targetX = socket.x + gear.offset.x;
-        const targetY = socket.y + gear.offset.y;
-        const rotation = gear.rotateWithSocket ? socket.angleDeg - gear.defaultAxisDeg : 0;
-        drawGear(camera, gear, renderSprite(gear.sprite, state.palette), targetX, targetY, rotation);
-      }
-    };
-    drawList('back');
-    blit(camera, baseViewport, 0, 0);
-    drawList('front');
-    let result = state.outline ? applyOutline(camera) : camera;
-    if (state.flip) result = mirror(result);
-    return result;
-  };
-
-  const canvasFromRgba = (sprite) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = sprite.width;
-    canvas.height = sprite.height;
-    const ctx = canvas.getContext('2d');
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(sprite.rgba), sprite.width, sprite.height), 0, 0);
-    return canvas;
-  };
-
   const state = {
     action: 'walk',
     frame: 0,
@@ -228,6 +297,29 @@ export async function startStudio() {
     outline: false,
     flip: false,
     zoom: 8,
+    tab: 'studio',
+    slot: 'weapon',
+    target: 'slot',
+    scope: 'all',
+    crosshair: false,
+    showHairTop: true,
+    overrides: emptyOverrides(),
+    baselineOverrides: emptyOverrides(),
+    saveEnabled: false,
+    apiStatus: 'read-only',
+    apiError: '',
+  };
+  let composeVersion = 0;
+  let editorControls = new Map();
+
+  const currentGearId = (slotId = state.slot) => slotId === 'weapon' ? state.weapon : slotId === 'headgear' ? state.hat : null;
+  const currentGear = (slotId = state.slot) => {
+    const id = currentGearId(slotId);
+    return id ? (bundle.weapons[id] ?? bundle.hats[id] ?? null) : null;
+  };
+  const defaultTargetForSlot = (slotId = state.slot) => {
+    if (slotId === 'hair_top') return 'hair';
+    return currentGear(slotId) ? 'item' : 'slot';
   };
 
   const params = new URLSearchParams(location.search);
@@ -240,6 +332,13 @@ export async function startStudio() {
   if (ZOOMS.includes(zoomParam)) state.zoom = zoomParam;
   if (params.get('flip') === '1' || params.get('flip') === 'true') state.flip = true;
   if (params.get('outline') === '1' || params.get('outline') === 'true') state.outline = true;
+  if (params.get('tab') === 'slots' || params.get('editor') === '1') state.tab = 'slots';
+  if (SLOT_IDS.includes(params.get('slot'))) state.slot = params.get('slot');
+  if (['item', 'slot', 'hair'].includes(params.get('target'))) state.target = params.get('target');
+  else state.target = defaultTargetForSlot();
+  if (params.get('scope') === 'all' || params.get('scope') === 'frame') state.scope = params.get('scope');
+  if (params.get('crosshair') === '1' || params.get('crosshair') === 'true') state.crosshair = true;
+  if (params.get('hairtop') === '0' || params.get('hairtop') === 'false') state.showHairTop = false;
 
   const stageCanvas = byId('stage-canvas');
   const sheetCanvas = byId('sheet-canvas');
@@ -252,13 +351,31 @@ export async function startStudio() {
   const playButton = byId('play-toggle');
   const stepButton = byId('step-btn');
   const flipButton = byId('flip-toggle');
+  const slotsToggle = byId('slots-toggle');
   const outlineToggle = byId('outline-toggle');
   const downloadButton = byId('download-png');
   const actionTitle = byId('action-title');
   const actionMeta = byId('action-meta');
   const frameReadout = byId('frame-readout');
+  const zoomCaption = byId('zoom-caption');
   const sheetMeta = byId('sheet-meta');
   const rigFootnote = byId('rig-footnote');
+  const studioPanel = byId('studio-panel');
+  const slotEditor = byId('slot-editor');
+  const tabButtons = [...document.querySelectorAll('.side-tab')];
+  const slotSelector = byId('slot-selector');
+  const targetSelector = byId('target-selector');
+  const scopeSelector = byId('scope-selector');
+  const slotControls = byId('slot-controls');
+  const scopeNote = byId('scope-note');
+  const crosshairToggle = byId('crosshair-toggle');
+  const hairTopToggle = byId('hair-top-toggle');
+  const slotHelp = byId('slot-help');
+  const slotSave = byId('slot-save');
+  const slotReset = byId('slot-reset');
+  const slotCopy = byId('slot-copy');
+  const slotDownload = byId('slot-download');
+  const slotBadge = byId('slot-save-badge');
 
   let rafId = null;
   let lastTs = 0;
@@ -266,6 +383,155 @@ export async function startStudio() {
 
   const currentAction = () => bundle.actions[state.action];
   const frameCount = () => currentAction().sockets.length;
+  const currentSocket = (socketId) => currentAction().sockets[state.frame]?.sockets?.[socketId] ?? null;
+
+  const settingsFor = (slotId, actionId = state.action, frameIndex = state.frame, itemId = null, overrides = state.overrides) => {
+    const slot = overrides.slots?.[slotId];
+    const item = itemId ? overrides.items?.[itemId] : undefined;
+    return {
+      slotAll: slot?.all,
+      slotFrame: slot?.frames?.[actionId]?.[String(frameIndex)],
+      itemAll: item?.all,
+      itemFrame: item?.frames?.[actionId]?.[String(frameIndex)],
+    };
+  };
+
+  const resolveGear = (gear, slotId, socket, actionId = state.action, frameIndex = state.frame, overrides = state.overrides) => {
+    const { slotAll, slotFrame, itemAll, itemFrame } = settingsFor(slotId, actionId, frameIndex, gear.id ?? null, overrides);
+    const offsetX = gear.offset.x + (itemAll?.offset?.x ?? 0) + (slotAll?.offset?.x ?? 0) + (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
+    const offsetY = gear.offset.y + (itemAll?.offset?.y ?? 0) + (slotAll?.offset?.y ?? 0) + (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
+    const anchor = {
+      x: itemAll?.anchor?.x ?? slotAll?.anchor?.x ?? gear.anchor.x,
+      y: itemAll?.anchor?.y ?? slotAll?.anchor?.y ?? gear.anchor.y,
+    };
+    const baseRotation = gear.rotateWithSocket ? socket.angleDeg - gear.defaultAxisDeg : 0;
+    const rotationDeg = baseRotation + (itemAll?.rotationDeg ?? 0) + (slotAll?.rotationDeg ?? 0) + (slotFrame?.angleDeg ?? 0) + (itemFrame?.angleDeg ?? 0);
+    const layer = itemFrame?.layer ?? slotFrame?.layer ?? itemAll?.layer ?? slotAll?.layer ?? socket.layer;
+    const scale = (gear.scale ?? 1) * (itemAll?.scale ?? 1) * (slotAll?.scale ?? 1);
+    const hidesHairTop = itemAll?.hidesHairTop ?? (gear.hidesHairTop ?? gear.mount === 'headwear');
+    const dx = (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
+    const dy = (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
+    return { offsetX, offsetY, anchor, dx, dy, rotationDeg, layer, scale, hidesHairTop };
+  };
+
+  const slotBaseOffset = (slotId, actionId = state.action, frameIndex = state.frame) => {
+    const { slotAll, slotFrame } = settingsFor(slotId, actionId, frameIndex);
+    return {
+      x: (slotAll?.offset?.x ?? 0) + (slotFrame?.dx ?? 0),
+      y: (slotAll?.offset?.y ?? 0) + (slotFrame?.dy ?? 0),
+    };
+  };
+
+  const resolveHairTop = (actionId = state.action, frameIndex = state.frame) => {
+    const { slotAll: all, slotFrame: frame } = settingsFor('hair_top', actionId, frameIndex);
+    const dx = (all?.offset?.x ?? 0) + (frame?.dx ?? 0);
+    const dy = (all?.offset?.y ?? 0) + (frame?.dy ?? 0);
+    const anchor = { x: all?.anchor?.x ?? 0, y: all?.anchor?.y ?? 0 };
+    const rotationDeg = (all?.rotationDeg ?? 0) + (frame?.angleDeg ?? 0);
+    const layer = frame?.layer ?? all?.layer ?? 'front';
+    const scale = all?.scale ?? 1;
+    const active = dx !== 0 || dy !== 0 || anchor.x !== 0 || anchor.y !== 0 || rotationDeg !== 0 || layer !== 'front' || scale !== 1;
+    return { dx, dy, anchor, rotationDeg, layer, scale, active };
+  };
+
+  const composeFrame = (stateSnapshot, frameIndex) => {
+    const action = bundle.actions[stateSnapshot.action];
+    const baseStrip = renderSprite(action.strip, stateSnapshot.palette);
+    const fullFrame = sliceFrame(baseStrip, frameIndex);
+    const sockets = {};
+    for (const [key, socket] of Object.entries(action.sockets[frameIndex].sockets)) {
+      sockets[key] = { ...socket, y: socket.y + vp.baseOffsetY };
+    }
+
+    const hatSelected = stateSnapshot.hat ? bundle.hats[stateSnapshot.hat] : null;
+    const hatSocket = hatSelected ? sockets[hatSelected.socket] : null;
+    const hatHidesHairTop = hatSelected && hatSocket
+      ? resolveGear(hatSelected, 'headgear', hatSocket, stateSnapshot.action, frameIndex, stateSnapshot.overrides).hidesHairTop
+      : false;
+    const showHairTop = stateSnapshot.showHairTop && !hatHidesHairTop;
+    const hairFrame = action.hairLayers?.frames?.[frameIndex] ?? action.hairLayers?.frames?.find((f) => f.frame === frameIndex + 1);
+    const hairTop = resolveHairTop(stateSnapshot.action, frameIndex);
+    const useHairLayers = Boolean(hairFrame) && (!showHairTop || hairTop.active);
+
+    let baseCell = fullFrame;
+    let hairTopLayer = null;
+    if (useHairLayers && hairFrame) {
+      hairTopLayer = renderHairLayer(hairFrame.hair_top, action.strip, stateSnapshot.palette);
+      const coreRgba = new Uint8Array(fullFrame.rgba);
+      for (let i = 0; i < cell * cell; i += 1) {
+        if (hairTopLayer.rgba[i * 4 + 3] >= 128) coreRgba.fill(0, i * 4, i * 4 + 4);
+      }
+      baseCell = { width: cell, height: cell, rgba: coreRgba };
+      const baseLayer = renderHairLayer(hairFrame.hair_base, action.strip, stateSnapshot.palette);
+      for (let i = 0; i < cell * cell; i += 1) {
+        if (baseLayer.rgba[i * 4 + 3] >= 128) baseCell.rgba.set(baseLayer.rgba.subarray(i * 4, i * 4 + 4), i * 4);
+      }
+    }
+
+    const baseViewport = { width: vp.width, height: vp.height, rgba: new Uint8Array(vp.width * vp.height * 4) };
+    blit(baseViewport, baseCell, 0, vp.baseOffsetY);
+
+    const camera = { width: vp.width, height: vp.height, rgba: new Uint8Array(vp.width * vp.height * 4) };
+    const drawHairTop = () => {
+      if (!hairTopLayer) return;
+      const anchor = { x: hairTop.anchor.x, y: hairTop.anchor.y };
+      drawGear(
+        camera,
+        { anchor, mount: 'headwear' },
+        hairTopLayer,
+        hairTop.dx,
+        vp.baseOffsetY + hairTop.dy,
+        hairTop.rotationDeg,
+        anchor,
+        hairTop.scale,
+      );
+    };
+
+    const attachments = [];
+    for (const [id, kind] of [[stateSnapshot.weapon, 'weapon'], [stateSnapshot.hat, 'hat']]) {
+      if (!id) continue;
+      const gear = gearFor(id);
+      const socket = sockets[gear.socket];
+      const slotId = kind === 'weapon' ? 'weapon' : 'headgear';
+      const resolved = resolveGear(gear, slotId, socket, stateSnapshot.action, frameIndex, stateSnapshot.overrides);
+      attachments.push({ gear, socket, slotId, resolved, z: socket.z });
+    }
+    attachments.sort((a, b) => a.z - b.z);
+    const drawList = (layer) => {
+      for (const att of attachments) {
+        if (att.resolved.layer !== layer) continue;
+        const { gear, socket, resolved } = att;
+        drawGear(
+          camera,
+          gear,
+          renderSprite(gear.sprite, stateSnapshot.palette),
+          socket.x + resolved.offsetX,
+          socket.y + resolved.offsetY,
+          resolved.rotationDeg,
+          resolved.anchor,
+          resolved.scale,
+        );
+      }
+    };
+
+    if (useHairLayers && showHairTop && hairTop.active && hairTop.layer === 'back') drawHairTop();
+    drawList('back');
+    blit(camera, baseViewport, 0, 0);
+    if (useHairLayers && showHairTop && hairTop.active && hairTop.layer !== 'back') drawHairTop();
+    drawList('front');
+    let result = stateSnapshot.outline ? applyOutline(camera) : camera;
+    if (stateSnapshot.flip) result = mirror(result);
+    return result;
+  };
+
+  const canvasFromRgba = (sprite) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = sprite.width;
+    canvas.height = sprite.height;
+    const ctx = canvas.getContext('2d');
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(sprite.rgba), sprite.width, sprite.height), 0, 0);
+    return canvas;
+  };
 
   const writeUrl = () => {
     const search = new URLSearchParams();
@@ -276,11 +542,37 @@ export async function startStudio() {
     search.set('zoom', String(state.zoom));
     if (state.outline) search.set('outline', '1');
     if (state.flip) search.set('flip', '1');
+    if (state.crosshair) search.set('crosshair', '1');
+    if (!state.showHairTop) search.set('hairtop', '0');
+    if (state.tab === 'slots') {
+      search.set('tab', 'slots');
+      if (state.slot !== 'weapon') search.set('slot', state.slot);
+      search.set('target', state.target);
+      if (state.scope !== 'all') search.set('scope', state.scope);
+    }
     try {
       history.replaceState(null, '', `${location.pathname}?${search.toString()}`);
     } catch {
       // file:// preview keeps query only if allowed; state remains correct.
     }
+  };
+
+  const hairStatusText = () => {
+    if (!state.showHairTop) return 'hair_top hidden by Show hair_top toggle';
+    const hat = state.hat ? bundle.hats[state.hat] : null;
+    const itemHides = hat ? state.overrides.items?.[hat.id]?.all?.hidesHairTop : undefined;
+    if (hat && (itemHides ?? (hat.hidesHairTop !== false))) return `hair_top auto-hidden by ${hat.label}`;
+    return 'hair_top visible';
+  };
+
+  const applyStatusError = () => {
+    if (state.apiStatus === 'error') {
+      statusLine.textContent = `Slot API error: ${state.apiError}`;
+      statusLine.classList.add('error');
+      return true;
+    }
+    statusLine.classList.remove('error');
+    return false;
   };
 
   const syncMeta = () => {
@@ -289,7 +581,10 @@ export async function startStudio() {
     actionTitle.textContent = ACTION_TITLES[state.action] ?? state.action;
     actionMeta.textContent = `${n} frames · ${action.frameDurationMs} ms · ${action.loop ? 'loop' : 'one-shot'}`;
     frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
+    zoomCaption.textContent = `Warm paper ${state.zoom}× · nearest-neighbor`;
     outlineToggle.checked = state.outline;
+    slotsToggle.setAttribute('aria-pressed', String(state.crosshair));
+    crosshairToggle.checked = state.crosshair;
     flipButton.setAttribute('aria-pressed', String(state.flip));
     flipButton.textContent = state.flip ? 'Flip R' : 'Flip L';
     playButton.setAttribute('aria-pressed', String(state.playing));
@@ -298,21 +593,143 @@ export async function startStudio() {
     const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
     sheetMeta.textContent = `${state.action} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · L' : ''} · 4 frames at 4×`;
     downloadButton.textContent = `Download PNG · ${state.zoom}×`;
-    rigFootnote.textContent = `hand_R · head_top · ${state.outline ? 'unified outline ON' : 'unified outline OFF'} · LUT ${state.palette}`;
+    rigFootnote.textContent = `hand_R · head_top · hair_base+hair_top · ${state.outline ? 'outline ON' : 'outline OFF'} · LUT ${state.palette}`;
     statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
     const dur = bundle.telemetry?.extraction?.[state.action];
     if (dur) rigFootnote.title = `leak_pct=${dur.leak_pct}% · floatingFootAlert=${dur.floatingFootAlert}`;
+    applyStatusError();
   };
 
   const stageFrameCache = new Map();
   const frameCanvas = (stateSnapshot, frameIndex) => {
-    const key = `${stateSnapshot.action}|${stateSnapshot.weapon ?? ''}|${stateSnapshot.hat ?? ''}|${stateSnapshot.palette}|${stateSnapshot.outline}|${stateSnapshot.flip}|${frameIndex}`;
+    const key = `${composeVersion}|${stateSnapshot.action}|${stateSnapshot.weapon ?? ''}|${stateSnapshot.hat ?? ''}|${stateSnapshot.palette}|${stateSnapshot.outline}|${stateSnapshot.flip}|${stateSnapshot.showHairTop}|${frameIndex}`;
     let canvas = stageFrameCache.get(key);
     if (!canvas) {
       canvas = canvasFromRgba(composeFrame(stateSnapshot, frameIndex));
       stageFrameCache.set(key, canvas);
     }
     return canvas;
+  };
+
+  const drawCrosshairOverlay = (ctx, zoom) => {
+    const action = currentAction();
+    const socketMap = action.sockets[state.frame]?.sockets ?? {};
+    const dark = '#090c12';
+    const socketColor = '#6fe3ff';
+    const baseColor = '#5fe4ff';
+    const itemColor = '#ffc857';
+    const font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    const toScreenX = (cellX) => (state.flip ? vp.width - cellX : cellX) * zoom;
+    const toScreenY = (cellY) => (cellY + vp.baseOffsetY) * zoom;
+
+    const drawCross = (x, y, arm, color, thickness = 2) => {
+      const cx = Math.round(x);
+      const cy = Math.round(y);
+      if (cx < -arm || cy < -arm || cx > ctx.canvas.width + arm || cy > ctx.canvas.height + arm) return;
+      const half = Math.floor(thickness / 2);
+      ctx.fillStyle = dark;
+      ctx.fillRect(cx - arm - 2, cy - half - 2, arm * 2 + 4, thickness + 4);
+      ctx.fillRect(cx - half - 2, cy - arm - 2, thickness + 4, arm * 2 + 4);
+      ctx.fillStyle = color;
+      ctx.fillRect(cx - arm, cy - half, arm * 2, thickness);
+      ctx.fillRect(cx - half, cy - arm, thickness, arm * 2);
+      ctx.fillStyle = color;
+      ctx.fillRect(cx - half, cy - half, thickness, thickness);
+    };
+
+    const drawLabel = (x, y, text, color, preferBelow = false) => {
+      ctx.font = font;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(text).width;
+      const boxW = Math.ceil(tw) + 8;
+      const boxH = 16;
+      let bx = Math.round(x + 8);
+      if (bx + boxW > ctx.canvas.width - 3) bx = Math.round(x - boxW - 8);
+      if (bx < 3) bx = 3;
+      let by = Math.round(preferBelow ? y + 8 : y - boxH - 8);
+      if (by < 3) by = Math.round(y + 8);
+      if (by + boxH > ctx.canvas.height - 3) by = ctx.canvas.height - boxH - 3;
+      ctx.fillStyle = 'rgba(9, 12, 18, 0.94)';
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, boxW - 1, boxH - 1);
+      ctx.fillStyle = '#f8f4ea';
+      ctx.fillText(text, bx + 4, by + boxH / 2 + 0.5);
+    };
+
+    const drawConnector = (x0, y0, x1, y1) => {
+      if (Math.hypot(x1 - x0, y1 - y0) < 0.5) return;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.setLineDash([]);
+      ctx.strokeStyle = dark;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.strokeStyle = itemColor;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const activeSocketId = SLOT_SOCKET[state.slot];
+    for (const socketId of ['head_top', 'hand_R', 'hand_L', 'back']) {
+      const socket = socketMap[socketId];
+      if (!socket) continue;
+      const px = toScreenX(socket.x);
+      const py = toScreenY(socket.y);
+      drawCross(px, py, socketId === activeSocketId ? 8 : 6, socketId === activeSocketId ? baseColor : socketColor, 2);
+      if (socketId !== activeSocketId) {
+        const below = socketId === 'head_top' || socketId === 'back';
+        drawLabel(px, py, socketId, socketColor, below);
+      }
+    }
+
+    const activeSocket = socketMap[activeSocketId];
+    if (!activeSocket) return;
+    if (state.slot === 'hair_top') {
+      const placement = resolveHairTop(state.action, state.frame);
+      const baseX = toScreenX(activeSocket.x);
+      const baseY = toScreenY(activeSocket.y);
+      const itemX = toScreenX(placement.dx);
+      const itemY = toScreenY(placement.dy);
+      drawConnector(baseX, baseY, itemX, itemY);
+      drawCross(baseX, baseY, 10, baseColor, 3);
+      drawLabel(baseX, baseY, `hair_top base · ${activeSocketId}`, baseColor, true);
+      if (placement.active) {
+        drawCross(itemX, itemY, 9, itemColor, 3);
+        drawLabel(itemX, itemY, 'hair_top pivot', itemColor, false);
+      }
+      return;
+    }
+
+    const baseOffset = slotBaseOffset(state.slot);
+    const baseX = toScreenX(activeSocket.x + baseOffset.x);
+    const baseY = toScreenY(activeSocket.y + baseOffset.y);
+    drawCross(baseX, baseY, 10, baseColor, 3);
+    drawLabel(baseX, baseY, `slot base · ${activeSocketId}`, baseColor, true);
+
+    const gear = state.slot === 'weapon'
+      ? (state.weapon ? bundle.weapons[state.weapon] : null)
+      : (state.hat ? bundle.hats[state.hat] : null);
+    if (!gear) return;
+    const resolved = resolveGear(gear, state.slot, activeSocket, state.action, state.frame);
+    const itemX = toScreenX(activeSocket.x + resolved.offsetX);
+    const itemY = toScreenY(activeSocket.y + resolved.offsetY);
+    drawConnector(baseX, baseY, itemX, itemY);
+    drawCross(itemX, itemY, 9, itemColor, 3);
+    const deltaX = resolved.offsetX - baseOffset.x;
+    const deltaY = resolved.offsetY - baseOffset.y;
+    const shiftTag = deltaX !== 0 || deltaY !== 0 ? ` (${deltaX >= 0 ? '+' : ''}${deltaX}, ${deltaY >= 0 ? '+' : ''}${deltaY})` : '';
+    drawLabel(itemX, itemY, `${gear.label} anchor${shiftTag}`, itemColor, false);
   };
 
   const drawStage = () => {
@@ -328,6 +745,7 @@ export async function startStudio() {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, cw, ch);
     ctx.drawImage(frame, 0, 0, vp.width, vp.height, 0, 0, cw, ch);
+    if (state.crosshair) drawCrosshairOverlay(ctx, state.zoom);
     stageCanvas.setAttribute('aria-label', `${state.action} frame ${state.frame + 1} with ${state.weapon ?? 'no weapon'} and ${state.hat ?? 'no hat'}`);
     for (const [i, pip] of [...timeline.children].entries()) pip.classList.toggle('active', i === state.frame);
   };
@@ -355,6 +773,7 @@ export async function startStudio() {
     drawStage();
     drawSheet();
     writeUrl();
+    updateSaveUi();
   };
 
   const buildTimeline = () => {
@@ -377,6 +796,18 @@ export async function startStudio() {
       canvasFromRgba(sprite), 0, 0, sprite.width, sprite.height,
       Math.round((canvas.width - dw) / 2), Math.round((canvas.height - dh) / 2), dw, dh,
     );
+  };
+
+  const onCharacterGearChanged = (kind) => {
+    bumpComposition();
+    const slotForKind = kind === 'weapon' ? 'weapon' : kind === 'hat' ? 'headgear' : null;
+    if (slotForKind && state.slot === slotForKind) {
+      state.target = currentGear() ? 'item' : 'slot';
+    } else if (state.slot === 'hair_top') {
+      state.target = 'hair';
+    }
+    if (state.tab === 'slots') buildEditorControls();
+    renderAll();
   };
 
   const renderItemGroup = (container, kind, currentId) => {
@@ -405,7 +836,7 @@ export async function startStudio() {
         if (kind === 'weapon') state.weapon = item.id;
         else state.hat = item.id;
         for (const [id, node] of buttons) node.setAttribute('aria-pressed', String(id === item.id));
-        renderAll();
+        onCharacterGearChanged(kind);
       });
       buttons.set(item.id, button);
       container.append(button);
@@ -428,6 +859,7 @@ export async function startStudio() {
         lastTs = 0;
         for (const [key, node] of buttons) node.setAttribute('aria-pressed', String(key === id));
         buildTimeline();
+        if (state.tab === 'slots') buildEditorControls();
         renderAll();
       });
       buttons.set(id, button);
@@ -458,6 +890,7 @@ export async function startStudio() {
         if (state.palette === preset) return;
         state.palette = preset;
         for (const [key, node] of buttons) node.setAttribute('aria-pressed', String(key === preset));
+        bumpComposition();
         renderItemGroup(weaponList, 'weapon', state.weapon);
         renderItemGroup(hatList, 'hat', state.hat);
         renderAll();
@@ -482,6 +915,482 @@ export async function startStudio() {
       zoomList.append(button);
     }
   };
+
+  const bumpComposition = () => {
+    composeVersion += 1;
+  };
+
+  // --- Slot Editor ---------------------------------------------------------
+
+  function normalizeTargetState() {
+    if (state.slot === 'hair_top') {
+      state.target = 'hair';
+      return;
+    }
+    if (state.target === 'hair') state.target = currentGear() ? 'item' : 'slot';
+    else if (state.target === 'item' && !currentGear()) state.target = 'slot';
+    else if (state.target !== 'slot' && state.target !== 'item') state.target = defaultTargetForSlot();
+  }
+
+  function activeTarget() {
+    normalizeTargetState();
+    return state.target;
+  }
+
+  function overrideEntryForTarget() {
+    const target = activeTarget();
+    if (target === 'item') {
+      const gear = currentGear();
+      return gear ? (state.overrides.items?.[gear.id] ?? null) : null;
+    }
+    const slotId = target === 'hair' ? 'hair_top' : state.slot;
+    return state.overrides.slots?.[slotId] ?? null;
+  }
+
+  function ensureOverrideEntry() {
+    const target = activeTarget();
+    if (target === 'item') {
+      const gear = currentGear();
+      if (!gear) return null;
+      state.overrides.items ??= {};
+      const entry = state.overrides.items[gear.id] ?? {};
+      state.overrides.items[gear.id] = entry;
+      return entry;
+    }
+    const slotId = target === 'hair' ? 'hair_top' : state.slot;
+    state.overrides.slots ??= {};
+    const entry = state.overrides.slots[slotId] ?? {};
+    state.overrides.slots[slotId] = entry;
+    return entry;
+  }
+
+  function currentOverridesForDisplay() {
+    const target = activeTarget();
+    const slotId = target === 'hair' ? 'hair_top' : state.slot;
+    const entry = overrideEntryForTarget();
+    const all = entry?.all ?? {};
+    const frame = entry?.frames?.[state.action]?.[String(state.frame)] ?? {};
+    const slotBase = state.overrides.slots?.[slotId];
+    const slotAll = slotBase?.all ?? {};
+    const slotFrame = slotBase?.frames?.[state.action]?.[String(state.frame)] ?? {};
+    const gear = slotId === 'hair_top' ? null : currentGear(slotId);
+    const socket = currentSocket(SLOT_SOCKET[slotId]);
+    const baseAnchor = slotId === 'hair_top' ? { x: 0, y: 0 } : (gear?.anchor ?? { x: 0, y: 0 });
+    const baseLayer = socket?.layer ?? 'front';
+    if (state.scope === 'all') {
+      return {
+        'offset.x': all.offset?.x ?? 0,
+        'offset.y': all.offset?.y ?? 0,
+        'anchor.x': all.anchor?.x ?? (target === 'item' ? slotAll.anchor?.x : undefined) ?? baseAnchor.x,
+        'anchor.y': all.anchor?.y ?? (target === 'item' ? slotAll.anchor?.y : undefined) ?? baseAnchor.y,
+        rotationDeg: all.rotationDeg ?? 0,
+        scale: all.scale ?? 1,
+        layer: all.layer ?? (target === 'item' ? slotAll.layer : undefined) ?? baseLayer,
+      };
+    }
+    return {
+      dx: frame.dx ?? 0,
+      dy: frame.dy ?? 0,
+      angleDeg: frame.angleDeg ?? 0,
+      layer: frame.layer
+        ?? (target === 'item' ? (slotFrame.layer ?? slotAll.layer) : undefined)
+        ?? all.layer
+        ?? baseLayer,
+    };
+  }
+
+  function setOverrideValue(field, value) {
+    const entry = ensureOverrideEntry();
+    if (!entry) return;
+    if (state.scope === 'all') {
+      const all = entry.all ?? {};
+      entry.all = all;
+      if (field.startsWith('offset.')) {
+        all.offset ??= {};
+        all.offset[field.slice('offset.'.length)] = value;
+      } else if (field.startsWith('anchor.')) {
+        all.anchor ??= {};
+        all.anchor[field.slice('anchor.'.length)] = value;
+      } else {
+        all[field] = value;
+      }
+    } else {
+      entry.frames ??= {};
+      entry.frames[state.action] ??= {};
+      const frame = entry.frames[state.action][String(state.frame)] ?? {};
+      entry.frames[state.action][String(state.frame)] = frame;
+      frame[field] = value;
+    }
+    bumpComposition();
+    renderAll();
+  }
+
+  function updateSaveUi() {
+    const normalized = JSON.stringify(compactOverrides(state.overrides));
+    const baseline = JSON.stringify(compactOverrides(state.baselineOverrides));
+    const dirty = normalized !== baseline;
+    slotSave.disabled = !state.saveEnabled || !dirty;
+    slotReset.disabled = !dirty;
+    slotSave.textContent = 'Save';
+    if (state.apiStatus === 'error') {
+      slotBadge.textContent = 'error';
+      slotBadge.title = state.apiError || 'Slot API error';
+    } else if (state.saveEnabled) {
+      slotBadge.textContent = dirty ? 'unsaved' : 'live';
+      slotBadge.title = 'Loopback save enabled via preview --slots-file';
+    } else {
+      slotBadge.textContent = 'read-only';
+      slotBadge.title = 'Read-only preview: restart pxs-gen preview with --slots-file <path> to enable Save';
+    }
+  }
+
+  function updateScopeNote() {
+    const action = currentAction();
+    scopeNote.textContent = state.scope === 'all'
+      ? `all ${actionIds.length} actions · every frame`
+      : `${state.action} · frame ${state.frame + 1}/${frameCount()} · ${action.frameDurationMs} ms`;
+  }
+
+  function updateEditorHelp() {
+    const target = activeTarget();
+    const gear = currentGear();
+    const socketName = SLOT_SOCKET[target === 'hair' ? 'hair_top' : state.slot];
+    let targetText;
+    if (target === 'item' && gear) targetText = `items.${gear.id} (${gear.label} · ${socketName})`;
+    else if (target === 'hair') targetText = `slots.hair_top (${hairStatusText()})`;
+    else targetText = `slots.${state.slot} · Slot Base (${socketName})${gear ? ` → ${gear.label}` : ''}`;
+    slotHelp.textContent = `${targetText} · Arrow nudge ±1px, Shift ±5px · Save requires preview --slots-file on 127.0.0.1 loopback.`;
+  }
+
+  function updateLayerButtons(layerValue) {
+    for (const button of slotEditor.querySelectorAll('[data-layer-value]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.layerValue === layerValue));
+    }
+  }
+
+  function syncEditorValues() {
+    const values = currentOverridesForDisplay();
+    for (const [field, control] of editorControls) {
+      const value = values[field];
+      if (value === undefined) continue;
+      control.range.value = String(value);
+      if (document.activeElement !== control.number) control.number.value = String(value);
+    }
+    updateLayerButtons(values.layer);
+    updateScopeNote();
+    updateEditorHelp();
+  }
+
+  function buildEditorControls() {
+    normalizeTargetState();
+    const gear = currentGear();
+    const socketName = SLOT_SOCKET[state.slot];
+    for (const button of slotSelector.querySelectorAll('[data-slot]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.slot === state.slot));
+    }
+    for (const button of targetSelector.querySelectorAll('[data-target]')) {
+      const target = button.dataset.target;
+      if (target === 'item') {
+        button.textContent = `Item: ${gear ? gear.label : '—'}`;
+        button.disabled = state.slot === 'hair_top' || !gear;
+      } else if (target === 'slot') {
+        button.textContent = `Slot Base: ${state.slot === 'hair_top' ? 'head_top' : socketName}`;
+        button.disabled = state.slot === 'hair_top';
+      } else {
+        button.textContent = 'Hair top';
+        button.disabled = false;
+      }
+      button.setAttribute('aria-pressed', String(target === state.target));
+    }
+    for (const button of scopeSelector.querySelectorAll('[data-scope]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.scope === state.scope));
+    }
+    slotControls.replaceChildren();
+    editorControls = new Map();
+
+    const fields = state.scope === 'all'
+      ? [
+        { key: 'offset.x', label: 'offset.x', min: -32, max: 32, step: 1, unit: 'px' },
+        { key: 'offset.y', label: 'offset.y', min: -32, max: 32, step: 1, unit: 'px' },
+        { key: 'anchor.x', label: 'anchor.x', min: -64, max: 64, step: 1, unit: 'px' },
+        { key: 'anchor.y', label: 'anchor.y', min: -64, max: 64, step: 1, unit: 'px' },
+        { key: 'rotationDeg', label: 'rotationDeg', min: -180, max: 180, step: 1, unit: '°' },
+        { key: 'scale', label: 'scale', min: 0.25, max: 2, step: 0.05, unit: '×' },
+      ]
+      : [
+        { key: 'dx', label: 'dx', min: -32, max: 32, step: 1, unit: 'px' },
+        { key: 'dy', label: 'dy', min: -32, max: 32, step: 1, unit: 'px' },
+        { key: 'angleDeg', label: 'angleDeg', min: -180, max: 180, step: 1, unit: '°' },
+      ];
+    const values = currentOverridesForDisplay();
+    for (const field of fields) {
+      const row = el('div', 'control-row');
+      const head = el('div', 'control-head');
+      const label = el('label', undefined, field.label);
+      const id = `slot-control-${field.key.replace('.', '-')}`;
+      label.htmlFor = id;
+      head.append(label, el('span', 'micro', field.unit));
+      const inputs = el('div', 'control-inputs');
+      const range = document.createElement('input');
+      range.type = 'range';
+      range.id = id;
+      range.min = String(field.min);
+      range.max = String(field.max);
+      range.step = String(field.step);
+      range.value = String(values[field.key] ?? 0);
+      range.dataset.slotControl = field.key;
+      range.setAttribute('aria-label', field.label);
+      const number = document.createElement('input');
+      number.type = 'number';
+      number.className = 'num-input';
+      number.min = String(field.min);
+      number.max = String(field.max);
+      number.step = String(field.step);
+      number.value = String(values[field.key] ?? 0);
+      number.dataset.slotControl = field.key;
+      number.setAttribute('aria-label', `${field.label} numeric`);
+      const clamp = (v) => Math.round(Math.min(field.max, Math.max(field.min, v)) / field.step) * field.step;
+      range.addEventListener('input', () => {
+        const value = clamp(Number(range.value));
+        number.value = String(Number(value.toFixed(2)));
+        setOverrideValue(field.key, Number(value.toFixed(2)));
+      });
+      number.addEventListener('input', () => {
+        if (number.value.trim() === '') return;
+        const raw = Number(number.value);
+        if (!Number.isFinite(raw)) return;
+        const value = clamp(raw);
+        range.value = String(value);
+        setOverrideValue(field.key, Number(value.toFixed(2)));
+      });
+      number.addEventListener('change', () => {
+        const raw = Number(number.value);
+        const value = Number.isFinite(raw) ? clamp(raw) : (values[field.key] ?? 0);
+        number.value = String(Number(value.toFixed(2)));
+        range.value = String(value);
+        setOverrideValue(field.key, Number(value.toFixed(2)));
+      });
+      editorControls.set(field.key, { range, number });
+      inputs.append(range, number);
+      row.append(head, inputs);
+      slotControls.append(row);
+    }
+
+    const layerRow = el('div', 'control-row layer-control');
+    const layerHead = el('div', 'control-head');
+    layerHead.append(el('label', undefined, 'layer'), el('span', 'micro', 'Z-order'));
+    const layerSeg = el('div', 'segmented editor-seg');
+    layerSeg.setAttribute('role', 'group');
+    layerSeg.setAttribute('aria-label', 'Layer');
+    for (const layer of ['back', 'front']) {
+      const button = el('button', undefined, layer === 'back' ? 'Back' : 'Front');
+      button.type = 'button';
+      button.dataset.layerValue = layer;
+      button.setAttribute('aria-pressed', String((values.layer ?? 'front') === layer));
+      button.addEventListener('click', () => {
+        setOverrideValue('layer', layer);
+        updateLayerButtons(layer);
+      });
+      layerSeg.append(button);
+    }
+    layerRow.append(layerHead, layerSeg);
+    slotControls.append(layerRow);
+    syncEditorValues();
+  }
+
+  function applyReset() {
+    state.overrides = cloneJson(state.baselineOverrides);
+    bumpComposition();
+    buildEditorControls();
+    renderAll();
+    statusLine.textContent = 'Slot overrides reverted to saved baseline';
+  }
+
+  async function copyOverrides() {
+    const text = JSON.stringify(compactOverrides(state.overrides));
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      // Fall back to the selection copy path below.
+    }
+    if (!copied) {
+      try {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.append(area);
+        area.select();
+        copied = document.execCommand('copy');
+        area.remove();
+      } catch {
+        copied = false;
+      }
+    }
+    statusLine.textContent = copied
+      ? `Copied slot-overrides.json · ${text.length} bytes`
+      : 'Clipboard unavailable — use Download JSON instead';
+  }
+
+  function downloadOverrides() {
+    const blob = new Blob([`${JSON.stringify(compactOverrides(state.overrides), null, 2)}\n`], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.download = 'slot-overrides.json';
+    link.href = url;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    statusLine.textContent = 'Downloaded slot-overrides.json';
+  }
+
+  async function saveOverrides() {
+    if (!state.saveEnabled) return;
+    const payload = compactOverrides(state.overrides);
+    try {
+      const response = await fetch('/api/slots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        const issues = Array.isArray(error?.issues) ? ` (${error.issues[0]?.path ?? 'schema'}: ${error.issues[0]?.message ?? 'invalid'})` : '';
+        statusLine.textContent = `Save refused (${response.status}): ${error?.message ?? 'invalid payload'}${issues}`;
+        return;
+      }
+      const saved = await response.json();
+      state.overrides = cloneJson(saved);
+      state.baselineOverrides = cloneJson(saved);
+      bumpComposition();
+      buildEditorControls();
+      renderAll();
+      statusLine.textContent = `Saved slot-overrides.json · ${state.slot}`;
+    } catch (error) {
+      statusLine.textContent = `Save failed: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+
+  async function loadServerOverrides() {
+    if (!/^https?:$/.test(location.protocol)) return;
+    let response;
+    try {
+      response = await fetch('/api/slots', { cache: 'no-store' });
+    } catch (error) {
+      state.apiStatus = 'error';
+      state.apiError = `network error: ${error instanceof Error ? error.message : String(error)}`;
+      return;
+    }
+    let body = null;
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
+    if (response.ok) {
+      if (body && body.schemaVersion === SLOT_SCHEMA && body.slots && typeof body.slots === 'object') {
+        state.overrides = cloneJson(body);
+        state.baselineOverrides = cloneJson(body);
+        state.saveEnabled = true;
+        state.apiStatus = 'live';
+        state.apiError = '';
+      } else {
+        state.apiStatus = 'error';
+        state.apiError = 'invalid /api/slots payload';
+      }
+      return;
+    }
+    if (response.status === 403 && body?.code === 'VIEWER_SLOTS_READ_ONLY') {
+      state.apiStatus = 'read-only';
+      state.apiError = '';
+      return;
+    }
+    state.apiStatus = 'error';
+    state.apiError = `${response.status} ${body?.code ?? 'HTTP_ERROR'}${body?.message ? `: ${body.message}` : ''}`;
+  }
+
+  function setTab(tab) {
+    state.tab = tab === 'slots' ? 'slots' : 'studio';
+    studioPanel.hidden = state.tab !== 'studio';
+    slotEditor.hidden = state.tab !== 'slots';
+    for (const button of tabButtons) {
+      const active = button.dataset.tab === state.tab;
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+    }
+    if (state.tab === 'slots') {
+      buildEditorControls();
+      updateSaveUi();
+    }
+    writeUrl();
+  }
+
+  for (const button of tabButtons) {
+    button.addEventListener('click', () => setTab(button.dataset.tab));
+  }
+  for (const button of slotSelector.querySelectorAll('[data-slot]')) {
+    button.addEventListener('click', () => {
+      if (state.slot === button.dataset.slot) return;
+      state.slot = button.dataset.slot;
+      state.target = defaultTargetForSlot();
+      bumpComposition();
+      buildEditorControls();
+      renderAll();
+    });
+  }
+  for (const button of targetSelector.querySelectorAll('[data-target]')) {
+    button.addEventListener('click', () => {
+      if (button.disabled || state.target === button.dataset.target) return;
+      state.target = button.dataset.target;
+      if (state.target === 'hair') state.slot = 'hair_top';
+      bumpComposition();
+      buildEditorControls();
+      renderAll();
+    });
+  }
+  for (const button of scopeSelector.querySelectorAll('[data-scope]')) {
+    button.addEventListener('click', () => {
+      if (state.scope === button.dataset.scope) return;
+      state.scope = button.dataset.scope;
+      buildEditorControls();
+      renderAll();
+    });
+  }
+  const syncCrosshairUi = () => {
+    crosshairToggle.checked = state.crosshair;
+    slotsToggle.setAttribute('aria-pressed', String(state.crosshair));
+  };
+  crosshairToggle.addEventListener('change', () => {
+    state.crosshair = crosshairToggle.checked;
+    syncCrosshairUi();
+    drawStage();
+    updateEditorHelp();
+    writeUrl();
+  });
+  slotsToggle.addEventListener('click', () => {
+    state.crosshair = !state.crosshair;
+    syncCrosshairUi();
+    drawStage();
+    updateEditorHelp();
+    writeUrl();
+  });
+  hairTopToggle.addEventListener('change', () => {
+    state.showHairTop = hairTopToggle.checked;
+    bumpComposition();
+    renderAll();
+  });
+  slotCopy.addEventListener('click', () => { void copyOverrides(); });
+  slotDownload.addEventListener('click', downloadOverrides);
+  slotReset.addEventListener('click', applyReset);
+  slotSave.addEventListener('click', () => { void saveOverrides(); });
+
+  // --- Playback & main render loop ----------------------------------------
 
   const stopLoop = () => {
     if (rafId !== null) cancelAnimationFrame(rafId);
@@ -520,6 +1429,16 @@ export async function startStudio() {
     return true;
   };
 
+  const syncFrameOnly = () => {
+    const n = frameCount();
+    frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
+    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
+    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
+    statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
+    applyStatusError();
+    if (state.tab === 'slots' && state.scope === 'frame') syncEditorValues();
+  };
+
   const tick = (ts) => {
     if (!state.playing) return;
     if (!lastTs) lastTs = ts;
@@ -535,27 +1454,22 @@ export async function startStudio() {
     rafId = requestAnimationFrame(tick);
   };
 
-  const syncFrameOnly = () => {
-    const n = frameCount();
-    frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
-    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
-    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
-    statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
-  };
-
   playButton.addEventListener('click', () => setPlaying(!state.playing));
   stepButton.addEventListener('click', () => {
     setPlaying(false);
     nextFrame(false);
     drawStage();
     syncFrameOnly();
+    if (state.tab === 'slots' && state.scope === 'frame') syncEditorValues();
   });
   flipButton.addEventListener('click', () => {
     state.flip = !state.flip;
+    bumpComposition();
     renderAll();
   });
   outlineToggle.addEventListener('change', () => {
     state.outline = outlineToggle.checked;
+    bumpComposition();
     renderAll();
   });
 
@@ -586,7 +1500,29 @@ export async function startStudio() {
   });
 
   window.addEventListener('keydown', (event) => {
-    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+    const target = event.target;
+    const isTextInput = target instanceof HTMLInputElement && (target.type === 'number' || target.type === 'text');
+    if (state.tab === 'slots' && !isTextInput && event.key.startsWith('Arrow')) {
+      const step = event.shiftKey ? 5 : 1;
+      const xKey = state.scope === 'all' ? 'offset.x' : 'dx';
+      const yKey = state.scope === 'all' ? 'offset.y' : 'dy';
+      const current = currentOverridesForDisplay();
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        const delta = event.key === 'ArrowRight' ? step : -step;
+        const value = Math.max(-AXIS_LIMIT, Math.min(AXIS_LIMIT, (current[xKey] ?? 0) + delta));
+        setOverrideValue(xKey, value);
+        syncEditorValues();
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        const delta = event.key === 'ArrowDown' ? step : -step;
+        const value = Math.max(-AXIS_LIMIT, Math.min(AXIS_LIMIT, (current[yKey] ?? 0) + delta));
+        setOverrideValue(yKey, value);
+        syncEditorValues();
+      }
+      return;
+    }
+    if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return;
     if (event.code === 'Space') {
       event.preventDefault();
       setPlaying(!state.playing);
@@ -598,6 +1534,7 @@ export async function startStudio() {
       syncFrameOnly();
     } else if (event.key.toLowerCase() === 'f') {
       state.flip = !state.flip;
+      bumpComposition();
       renderAll();
     } else if (event.key.toLowerCase() === 'q' || event.key.toLowerCase() === 'e') {
       const ids = [null, ...Object.keys(bundle.weapons)];
@@ -605,23 +1542,29 @@ export async function startStudio() {
       const next = (current + (event.key.toLowerCase() === 'e' ? 1 : -1) + ids.length) % ids.length;
       state.weapon = ids[next];
       renderItemGroup(weaponList, 'weapon', state.weapon);
-      renderAll();
+      onCharacterGearChanged('weapon');
     }
   });
 
   // Initial UI build
-  byId('stage-canvas').closest('.stage-panel')?.setAttribute('aria-busy', 'false');
+  stageCanvas.closest('.stage-panel')?.setAttribute('aria-busy', 'false');
   const stats = document.querySelectorAll('.top-stats .stat strong');
   if (stats[1]) stats[1].textContent = `${bundle.cell} × ${vp.height}`;
   const baseColors = bundle.actions[actionIds[0]].strip.palette.length;
   const paletteBadge = byId('palette-title')?.closest('.card')?.querySelector('.badge');
   if (paletteBadge) paletteBadge.textContent = `${baseColors} colors`;
+  await loadServerOverrides();
+  outlineToggle.checked = state.outline;
+  syncCrosshairUi();
+  hairTopToggle.checked = state.showHairTop;
+  setTab(state.tab);
   buildActions();
   buildZoom();
   buildTimeline();
   renderItemGroup(weaponList, 'weapon', state.weapon);
   renderItemGroup(hatList, 'hat', state.hat);
   buildPalettes();
+  buildEditorControls();
   renderAll();
   rafId = requestAnimationFrame(tick);
 }
