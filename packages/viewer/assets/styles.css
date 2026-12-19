@@ -317,6 +317,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--ice); outli
 .slot-editor .card-head { margin-bottom: 0.55rem; }
 .editor-field { margin-top: 0.7rem; }
 .editor-label { display: block; margin-bottom: 0.32rem; color: var(--faint); font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.12em; text-transform: uppercase; }
+.editor-gear-hint { margin: 0; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; background: rgba(9, 11, 16, 0.45); color: var(--ink); font-family: var(--mono); font-size: 0.7rem; line-height: 1.35; }
+.editor-advanced { margin-top: 0.85rem; padding-top: 0.7rem; border-top: 1px dashed var(--line); }
+.editor-advanced > summary { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; cursor: pointer; list-style: none; color: var(--muted); font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.06em; text-transform: uppercase; user-select: none; }
+.editor-advanced > summary::-webkit-details-marker { display: none; }
+.editor-advanced > summary::after { content: '+'; color: var(--gold); font-size: 0.9rem; line-height: 1; }
+.editor-advanced[open] > summary::after { content: '−'; }
+.editor-advanced > summary:hover { color: var(--ink); }
+.editor-advanced-body { padding-bottom: 0.15rem; }
+.editor-controls.editor-controls-advanced { margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px dashed var(--line); }
+.editor-controls:empty { display: none; }
+.editor-actions-advanced { margin-top: 0.65rem; }
 .editor-scope-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
 .scope-note { margin: 0; font-size: 0.61rem; color: var(--gold); }
 .editor-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -326,6 +337,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--ice); outli
 .editor-seg button { min-height: 1.9rem; padding: 0.25rem 0.35rem; font-size: 0.64rem; line-height: 1.15; }
 .hair-status { margin: 0.2rem 0 0; padding-top: 0.35rem; border-top: 1px dashed var(--line); color: var(--gold); font-size: 0.61rem; }
 .editor-controls { display: grid; gap: 0.55rem; margin-top: 0.8rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+.editor-controls-primary { margin-top: 0.75rem; }
 .control-row { display: grid; gap: 0.22rem; }
 .control-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .control-head label { color: var(--muted); font-family: var(--mono); font-size: 0.65rem; }

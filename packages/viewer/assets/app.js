@@ -391,6 +391,8 @@ export async function startStudio() {
   const targetSelector = byId('target-selector');
   const scopeSelector = byId('scope-selector');
   const slotControls = byId('slot-controls');
+  const slotAdvancedControls = byId('slot-advanced-controls');
+  const gearHint = byId('gear-hint');
   const scopeNote = byId('scope-note');
   const crosshairToggle = byId('crosshair-toggle');
   const bangsToggle = byId('bangs-toggle');
@@ -1241,6 +1243,11 @@ export async function startStudio() {
     if (target === 'item' && gear) targetText = `items.${gear.id} (${gear.label} · ${socketName})`;
     else if (target === 'hair') targetText = `slots.hair_top (${hairStatusText()})`;
     else targetText = `slots.${effectiveSlot} · Slot Base (${socketName})${gear ? ` → ${gear.label}` : ''}`;
+    if (gearHint) {
+      if (target === 'hair') gearHint.textContent = `Hair top · ${hairStatusText()}`;
+      else if (target === 'item' && gear) gearHint.textContent = `${gear.label} · ${socketName}`;
+      else gearHint.textContent = `${gear ? `${gear.label} · ` : ''}Slot Base · ${effectiveSlot} (${socketName})`;
+    }
     slotHelp.textContent = `${targetText} · Arrow nudge ±1px, Shift ±5px · Save requires preview --slots-file on 127.0.0.1 loopback.`;
   }
 
@@ -1305,21 +1312,23 @@ export async function startStudio() {
       }
     }
     slotControls.replaceChildren();
+    slotAdvancedControls.replaceChildren();
     editorControls = new Map();
+    const advancedKeys = new Set(['anchor.x', 'anchor.y', 'scale']);
 
     const fields = state.scope === 'all'
       ? [
-        { key: 'offset.x', label: 'offset.x', min: -32, max: 32, step: 1, unit: 'px' },
-        { key: 'offset.y', label: 'offset.y', min: -32, max: 32, step: 1, unit: 'px' },
-        { key: 'anchor.x', label: 'anchor.x', min: -64, max: 64, step: 1, unit: 'px' },
-        { key: 'anchor.y', label: 'anchor.y', min: -64, max: 64, step: 1, unit: 'px' },
-        { key: 'rotationDeg', label: 'rotationDeg', min: -180, max: 180, step: 1, unit: '°' },
-        { key: 'scale', label: 'scale', min: 0.25, max: 2, step: 0.05, unit: '×' },
+        { key: 'offset.x', label: 'Position X', min: -32, max: 32, step: 1, unit: 'px' },
+        { key: 'offset.y', label: 'Position Y', min: -32, max: 32, step: 1, unit: 'px' },
+        { key: 'anchor.x', label: 'Anchor X', min: -64, max: 64, step: 1, unit: 'px' },
+        { key: 'anchor.y', label: 'Anchor Y', min: -64, max: 64, step: 1, unit: 'px' },
+        { key: 'rotationDeg', label: 'Angle', min: -180, max: 180, step: 1, unit: '°' },
+        { key: 'scale', label: 'Scale', min: 0.25, max: 2, step: 0.05, unit: '×' },
       ]
       : [
-        { key: 'dx', label: 'dx', min: -32, max: 32, step: 1, unit: 'px' },
-        { key: 'dy', label: 'dy', min: -32, max: 32, step: 1, unit: 'px' },
-        { key: 'angleDeg', label: 'angleDeg', min: -180, max: 180, step: 1, unit: '°' },
+        { key: 'dx', label: 'Position X (frame)', min: -32, max: 32, step: 1, unit: 'px' },
+        { key: 'dy', label: 'Position Y (frame)', min: -32, max: 32, step: 1, unit: 'px' },
+        { key: 'angleDeg', label: 'Angle (frame)', min: -180, max: 180, step: 1, unit: '°' },
       ];
     const values = currentOverridesForDisplay();
     for (const field of fields) {
@@ -1372,12 +1381,12 @@ export async function startStudio() {
       editorControls.set(field.key, { range, number });
       inputs.append(range, number);
       row.append(head, inputs);
-      slotControls.append(row);
+      (advancedKeys.has(field.key) ? slotAdvancedControls : slotControls).append(row);
     }
 
     const layerRow = el('div', 'control-row layer-control');
     const layerHead = el('div', 'control-head');
-    layerHead.append(el('label', undefined, 'layer'), el('span', 'micro', 'Z-order'));
+    layerHead.append(el('label', undefined, 'Layer'), el('span', 'micro', 'Back / Front · Z-order'));
     const layerSeg = el('div', 'segmented editor-seg');
     layerSeg.setAttribute('role', 'group');
     layerSeg.setAttribute('aria-label', 'Layer');

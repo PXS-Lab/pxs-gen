@@ -336,6 +336,14 @@ test('weapon_float floats walk behind the body; attack uses hand_R; carry overri
   assert.ok(new Set(ys).size > 1, 'weapon_float must bob vertically');
   assert.ok(Math.max(...ys) - Math.min(...ys) <= 2, 'weapon_float bob must stay within 1..2px');
   assert.ok(floatPoses.every((pose) => pose.angleDeg === 0 && pose.layer === 'back'));
+  const floatOffsetX = SIDE_CHIBI_64_PROFILE.sockets.weapon_float.offset?.x ?? 0;
+  const floatOffsetY = SIDE_CHIBI_64_PROFILE.sockets.weapon_float.offset?.y ?? 0;
+  assert.ok(floatOffsetX <= -8 && floatOffsetX >= -10 && Math.abs(floatOffsetY) <= 1, 'weapon_float offset stays tightly tucked behind the shoulder');
+  const backs = walk.sockets.map((frame) => frame.sockets.back!);
+  assert.ok(
+    floatPoses.every((pose, i) => pose.x < backs[i]!.x && backs[i]!.x - pose.x <= 10 && Math.abs(pose.y - backs[i]!.y) <= 3 && pose.z < backs[i]!.z),
+    'weapon_float sits close behind the back socket plane',
+  );
 
   assert.equal(resolveWeaponCarry(undefined, 'iron_sword', walk.weaponSocket), 'float');
   assert.equal(resolveWeaponCarry(undefined, 'iron_sword', attack.weaponSocket), 'hand');
@@ -407,7 +415,7 @@ test('weapon_float floats walk behind the body; attack uses hand_R; carry overri
     if (x > maxX) maxX = x;
   }
   assert.ok(diffPixels > 0);
-  assert.ok(maxX < 28, 'floating weapon must stay behind/left of the body');
+  assert.ok(maxX < 25, 'floating weapon must stay behind/left of the body');
   const attackBase = sliceFrameFromStrip(renderSerialized(attack.strip, 'original'), cell, 0);
   const held = composeRigFrame({
     base: attackBase,

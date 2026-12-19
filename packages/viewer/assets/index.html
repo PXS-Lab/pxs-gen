@@ -136,22 +136,8 @@
         </div>
 
         <div class="editor-field">
-          <span class="editor-label">Active slot</span>
-          <div class="segmented editor-seg" id="slot-selector" role="group" aria-label="Active slot">
-            <button type="button" data-slot="weapon" aria-pressed="true">Weapon · hand_R</button>
-            <button type="button" data-slot="weapon_float" aria-pressed="false">Weapon Float · weapon_float</button>
-            <button type="button" data-slot="headgear" aria-pressed="false">Headgear · head_top</button>
-            <button type="button" data-slot="hair_top" aria-pressed="false">Hair top</button>
-          </div>
-        </div>
-
-        <div class="editor-field">
-          <span class="editor-label">Edit target</span>
-          <div class="segmented editor-seg" id="target-selector" role="group" aria-label="Edit target">
-            <button type="button" data-target="item" aria-pressed="true">Item: —</button>
-            <button type="button" data-target="slot" aria-pressed="false">Slot Base: hand_R</button>
-            <button type="button" data-target="hair" aria-pressed="false">Hair top</button>
-          </div>
+          <span class="editor-label">Current equipment</span>
+          <p class="editor-gear-hint" id="gear-hint">—</p>
         </div>
 
         <div class="editor-field" id="carry-mode-field" hidden>
@@ -172,18 +158,49 @@
           </div>
         </div>
 
-        <div class="editor-field">
-          <div class="editor-scope-head">
-            <span class="editor-label">Scope</span>
-            <span class="micro scope-note" id="scope-note">4 frames · action walk</span>
-          </div>
-          <div class="segmented editor-seg" id="scope-selector" role="group" aria-label="Override scope">
-            <button type="button" data-scope="all" aria-pressed="true">All frames</button>
-            <button type="button" data-scope="frame" aria-pressed="false">Current frame</button>
-          </div>
-        </div>
+        <div id="slot-controls" class="editor-controls editor-controls-primary" aria-live="polite"></div>
 
-        <div id="slot-controls" class="editor-controls" aria-live="polite"></div>
+        <details class="editor-advanced" id="slot-advanced">
+          <summary>Advanced · Pivot / Scale / Slot Base / Per-Frame</summary>
+          <div class="editor-advanced-body">
+            <div class="editor-field">
+              <span class="editor-label">Active slot</span>
+              <div class="segmented editor-seg" id="slot-selector" role="group" aria-label="Active slot">
+                <button type="button" data-slot="weapon" aria-pressed="true">Weapon · hand_R</button>
+                <button type="button" data-slot="weapon_float" aria-pressed="false">Weapon Float · weapon_float</button>
+                <button type="button" data-slot="headgear" aria-pressed="false">Headgear · head_top</button>
+                <button type="button" data-slot="hair_top" aria-pressed="false">Hair top</button>
+              </div>
+            </div>
+
+            <div class="editor-field">
+              <span class="editor-label">Edit target</span>
+              <div class="segmented editor-seg" id="target-selector" role="group" aria-label="Edit target">
+                <button type="button" data-target="item" aria-pressed="true">Item: —</button>
+                <button type="button" data-target="slot" aria-pressed="false">Slot Base: hand_R</button>
+                <button type="button" data-target="hair" aria-pressed="false">Hair top</button>
+              </div>
+            </div>
+
+            <div class="editor-field">
+              <div class="editor-scope-head">
+                <span class="editor-label">Scope</span>
+                <span class="micro scope-note" id="scope-note">4 frames · action walk</span>
+              </div>
+              <div class="segmented editor-seg" id="scope-selector" role="group" aria-label="Override scope">
+                <button type="button" data-scope="all" aria-pressed="true">All frames</button>
+                <button type="button" data-scope="frame" aria-pressed="false">Current frame</button>
+              </div>
+            </div>
+
+            <div id="slot-advanced-controls" class="editor-controls editor-controls-advanced" aria-live="polite"></div>
+
+            <div class="editor-actions editor-actions-advanced">
+              <button id="slot-copy" class="btn" type="button">Copy JSON</button>
+              <button id="slot-download" class="btn" type="button">Download JSON</button>
+            </div>
+          </div>
+        </details>
 
         <div class="editor-toggles">
           <label class="toggle inline" for="crosshair-toggle">
@@ -210,8 +227,6 @@
         </div>
 
         <div class="editor-actions">
-          <button id="slot-copy" class="btn" type="button">Copy JSON</button>
-          <button id="slot-download" class="btn" type="button">Download JSON</button>
           <button id="slot-reset" class="btn" type="button">Reset</button>
           <button id="slot-save" class="btn accent" type="button" disabled>Save</button>
         </div>
