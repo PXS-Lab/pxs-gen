@@ -6,7 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { createViewerServer } from '../../viewer/src/static-server.ts';
-import { decodePng, encodePng } from '../src/png.ts';
+import { decodePng, encodePng, type DecodedPng } from '../src/png.ts';
 import { exportCharacter } from '../src/export.ts';
 import { ARCH_GRID, ARCH_GRID_2X4, extractNb3 } from '../src/extract.ts';
 import { emitAction, renderSide2Frame, type ActionSpec } from '../src/ik-emitter.ts';
@@ -27,6 +27,7 @@ import {
   type RigCharacterBundle,
   type SerializedAction,
   type SerializedActionSingle,
+  type SerializedIndexedLayer,
 } from '../src/rig-pipeline.ts';
 import {
   applySlotOverrides,
@@ -1481,4 +1482,185 @@ test('rig-export supports direction S/E/N/W on multi-dir bundles and preserves l
   assert.deepEqual(sideResult.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 560 });
   await access(join(sideOut, 'side_chibi_64_mvp.export.json'));
   await access(join(sideOut, 'side_chibi_64_mvp-idle.png'));
+});
+
+test('compiled cozy_48_pilot bundle and S/E/N/W exports preserve the legacy rig contract', async (t) => {
+  const pilotPath = join(REPO_ROOT, 'packages/workspace/rigs/cozy_48_pilot/rig.json');
+  const viewerDataPath = join(REPO_ROOT, 'packages/viewer/assets/cozy48-pilot-data.json');
+  const viewerManifest = JSON.parse(await readFile(join(REPO_ROOT, 'packages/viewer/assets/rigs-manifest.json'), 'utf8')) as {
+    schemaVersion: string;
+    rigs: Array<{ id: string; profile: string; label: string; data: string; default?: boolean }>;
+  };
+  assert.equal(viewerManifest.schemaVersion, 'pxs-rigs-manifest/1');
+  assert.deepEqual(viewerManifest.rigs.find((rig) => rig.id === 'side_chibi_64_mvp'), {
+    id: 'side_chibi_64_mvp', profile: 'side_chibi_64', label: 'Side Chibi 64',
+    data: './assets/mvp-data.json', default: true,
+  });
+  assert.equal(viewerManifest.rigs.filter((rig) => rig.default === true).length, 1);
+  assert.deepEqual(viewerManifest.rigs.find((rig) => rig.id === 'cozy_48_pilot'), {
+    id: 'cozy_48_pilot', profile: 'cozy_48', label: 'Cozy 48', data: './assets/cozy48-pilot-data.json',
+  });
+  assert.equal(Buffer.compare(await readFile(pilotPath), await readFile(viewerDataPath)), 0, 'Viewer pilot data is byte-identical to rig.json');
+  assert.equal(Buffer.compare(await readFile(RIG_PATH), await readFile(join(REPO_ROOT, 'packages/viewer/assets/mvp-data.json'))), 0, 'legacy Viewer data stays byte-identical');
+
+  const bundle = JSON.parse(await readFile(pilotPath, 'utf8')) as RigCharacterBundle;
+  assert.equal(bundle.schemaVersion, 'pxs-rig-character/1');
+  assert.equal(bundle.id, 'cozy_48_pilot');
+  assert.equal(bundle.profile, 'cozy_48');
+  assert.equal(bundle.cell, 48);
+  assert.deepEqual(bundle.viewport, { width: 48, height: 60, baseOffsetY: 10 });
+  assert.deepEqual(Object.keys(bundle.actions), ['walk']);
+  const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, unknown> }>;
+  assert.deepEqual(Object.keys(action.directions), ['S', 'E', 'N']);
+  assert.equal(Object.hasOwn(action.directions, 'W'), false, 'W is derived, never stored');
+  assert.equal(action.frameDurationMs, 140);
+  assert.equal(action.loop, true);
+  assert.equal(action.weaponSocket, 'weapon_float');
+  for (const direction of ['S', 'E', 'N'] as const) {
+    const view = action.directions[direction]!;
+    assert.deepEqual([view.strip.width, view.strip.height], [384, 48], `${direction} 8-frame strip`);
+    assert.equal(Buffer.from(view.strip.indices, 'base64').byteLength, 384 * 48);
+    assert.equal(view.hairLayers?.frames.length, 8, `${direction} hair layers`);
+    assert.equal(view.outfits?.cozy_tunic?.frames.length, 8, `${direction} tunic layers`);
+    assert.equal(view.sockets.length, 8, `${direction} sockets`);
+    for (let frame = 0; frame < 8; frame += 1) {
+      assert.equal(view.sockets[frame]!.frame, frame + 1);
+      const layers: SerializedIndexedLayer[] = [
+        view.hairLayers!.frames[frame]!.hair_bangs,
+        view.hairLayers!.frames[frame]!.hair_back,
+        view.hairLayers!.frames[frame]!.hair_top,
+        view.outfits!.cozy_tunic!.frames[frame]!,
+      ];
+      for (const layer of layers) {
+        assert.deepEqual([layer.width, layer.height], [48, 48]);
+        assert.equal(Buffer.from(layer.indices, 'base64').byteLength, 48 * 48);
+      }
+    }
+    if (direction === 'N') {
+      assert.deepEqual(view.zOrder, ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline']);
+    } else {
+      assert.equal(view.zOrder, undefined);
+    }
+  }
+  const mirrored = resolveActionDirection(action, COZY_48_PROFILE, 'W');
+  assert.equal(mirrored.key, 'E');
+  assert.equal(mirrored.mirrored, true);
+  assert.equal(mirrored.view, action.directions.E);
+  assert.deepEqual(bundle.outfits, { cozy_tunic: { id: 'cozy_tunic', label: 'Cozy Tunic' } });
+  assert.equal(bundle.defaultOutfit, 'cozy_tunic');
+  assert.deepEqual(Object.keys(bundle.weapons), ['cozy_blade']);
+  assert.deepEqual(Object.keys(bundle.hats), ['cozy_hat']);
+  const blade = bundle.weapons.cozy_blade!;
+  assert.equal(blade.mount, 'weapon_grip');
+  assert.equal(blade.socket, 'hand_R');
+  assert.equal(blade.rotateWithSocket, true);
+  assert.equal(blade.targetSize[1], 22);
+  assert.deepEqual(blade.offset, { x: 0, y: 0 });
+  assert.equal(blade.anchor.x, blade.targetSize[0] * 0.5);
+  assert.equal(blade.anchor.y, blade.targetSize[1] * 0.85);
+  const hat = bundle.hats.cozy_hat!;
+  assert.equal(hat.mount, 'headwear');
+  assert.equal(hat.socket, 'head_top');
+  assert.equal(hat.rotateWithSocket, false);
+  assert.equal(hat.hairMode, 'hat');
+  assert.equal(hat.targetSize[1], 12);
+  assert.deepEqual(hat.offset, { x: 0, y: 0 });
+  assert.equal(hat.anchor.x, hat.targetSize[0] * 0.5);
+  assert.equal(hat.anchor.y, hat.targetSize[1] * 0.9);
+  assert.deepEqual(Object.keys(bundle.telemetry.extraction), ['walk:S', 'walk:E', 'walk:N']);
+  assert.deepEqual(Object.keys(bundle.telemetry.layerAlign!.hair), ['walk:S', 'walk:E', 'walk:N']);
+  assert.deepEqual(Object.keys(bundle.telemetry.layerAlign!.outfits.cozy_tunic!), ['walk:S', 'walk:E', 'walk:N']);
+  assert.ok(bundle.telemetry.layerAlign!.outfits.cozy_tunic!['walk:N']!.every(({ dx, dy }) => Math.abs(dx) <= 1 && Math.abs(dy) <= 1), 'real N tunic alignment stays within 1px');
+
+  const root = await mkdtemp(join(tmpdir(), 'pxs-cozy48-pilot-export-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const strips = new Map<string, DecodedPng>();
+  for (const direction of ['S', 'E', 'N', 'W'] as const) {
+    const out = join(root, direction);
+    const result = await exportRigCharacter(pilotPath, {
+      out,
+      formats: ['png', 'gif', 'frames', 'indexed', 'lut', 'aseprite', 'texturepacker', 'godot', 'manifest'],
+      scale: 1, padding: 0, facing: 'e', hideEquipment: false,
+      background: 'transparent', extensions: [], outfit: 'cozy_tunic', direction,
+    });
+    assert.equal(result.manifest.rigId, 'cozy_48_pilot');
+    assert.equal(result.manifest.profile, 'cozy_48');
+    assert.deepEqual(result.manifest.viewport, bundle.viewport);
+    assert.equal(result.manifest.actions.length, 1);
+    const exported = result.manifest.actions[0]!;
+    assert.equal(exported.id, 'walk');
+    assert.equal(exported.direction, direction);
+    assert.equal(exported.strip, `cozy_48_pilot-walk-${direction}.png`);
+    assert.equal(exported.gif, `cozy_48_pilot-walk-${direction}.gif`);
+    assert.equal(exported.frames.length, 8);
+    assert.deepEqual(result.manifest.sheet, { file: `cozy_48_pilot-${direction}-sheet.png`, width: 384, height: 60 });
+    for (const frame of exported.frames) {
+      assert.equal(frame.file, `walk-${direction}/${String(frame.index).padStart(3, '0')}.png`);
+      const png = decodePng(await readFile(join(out, frame.file!)), { maxDimension: 64 });
+      assert.deepEqual([png.width, png.height], [48, 60]);
+    }
+    const gif = await readFile(join(out, exported.gif!));
+    assert.equal(gif.subarray(0, 6).toString('ascii'), 'GIF89a');
+    const strip = decodePng(await readFile(join(out, exported.strip!)), { maxDimension: 512 });
+    assert.deepEqual([strip.width, strip.height], [384, 60]);
+    strips.set(direction, strip);
+    const indexed = await readFile(join(out, result.manifest.palettes.original!.indexed.walk!));
+    assert.equal(indexed.readUInt32BE(16), 384);
+    assert.equal(indexed.readUInt32BE(20), 60);
+    assert.equal(indexed[24], 8);
+    assert.equal(indexed[25], 3, 'true indexed PNG');
+    assert.ok(indexed.includes(Buffer.from('PLTE')));
+    assert.ok(indexed.includes(Buffer.from('tRNS')));
+    for (const preset of ['original', 'ember', 'frost', 'forest'] as const) {
+      const palette = result.manifest.palettes[preset]!;
+      await access(join(out, palette.lut!));
+      await access(join(out, palette.indexed.walk!));
+      const lut = decodePng(await readFile(join(out, palette.lut!)), { maxDimension: 256 });
+      assert.equal(lut.height, 1, `${direction} ${preset} 1D LUT`);
+      assert.equal(lut.width, action.directions[direction === 'W' ? 'E' : direction]!.strip.palette.length);
+      const hairLut = decodePng(await readFile(join(out, result.manifest.hairLuts.walk![preset]!)), { maxDimension: 256 });
+      assert.equal(hairLut.height, 1, `${direction} ${preset} hair LUT`);
+      assert.equal(hairLut.width, action.directions[direction === 'W' ? 'E' : direction]!.hairLayers!.palette.length);
+    }
+    for (const layer of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
+      const file = result.manifest.hairLayers.walk![layer]!;
+      const png = await readFile(join(out, file));
+      assert.equal(png[25], 3, `${direction} ${layer} indexed PNG`);
+      await access(join(out, file));
+    }
+    for (const gear of ['cozy_blade', 'cozy_hat']) {
+      await access(join(out, 'gear', `${gear}.png`));
+      await access(join(out, 'gear', `${gear}-original-indexed.png`));
+      await access(join(out, 'gear', `${gear}-palette-original.png`));
+    }
+    const aseprite = JSON.parse(await readFile(join(out, `cozy_48_pilot-${direction}.aseprite.json`), 'utf8')) as { frames: Record<string, unknown> };
+    assert.equal(Object.keys(aseprite.frames).length, 8);
+    const texturePacker = JSON.parse(await readFile(join(out, `cozy_48_pilot-${direction}.texturepacker.json`), 'utf8')) as { animations: Record<string, string[]> };
+    assert.equal(texturePacker.animations.walk!.length, 8);
+    const godot = await readFile(join(out, `cozy_48_pilot-${direction}.godot.tres`), 'utf8');
+    assert.equal((godot.match(/\[sub_resource type="AtlasTexture"/g) ?? []).length, 8);
+    await access(join(out, `cozy_48_pilot-${direction}.export.json`));
+  }
+  const east = strips.get('E')!;
+  const west = strips.get('W')!;
+  for (let frame = 0; frame < 8; frame += 1) {
+    for (let y = 0; y < 60; y += 1) {
+      for (let x = 0; x < 48; x += 1) {
+        const e = (y * east.width + frame * 48 + 47 - x) * 4;
+        const w = (y * west.width + frame * 48 + x) * 4;
+        assert.deepEqual([...west.rgba.slice(w, w + 4)], [...east.rgba.slice(e, e + 4)], `W mirrors E frame ${frame} pixel ${x},${y}`);
+      }
+    }
+  }
+
+  const legacyOut = join(root, 'legacy');
+  const legacy = await exportRigCharacter(RIG_PATH, {
+    out: legacyOut, formats: ['png', 'manifest'], scale: 1, padding: 0, facing: 'e',
+    hideEquipment: false, background: 'transparent', extensions: [],
+  });
+  assert.equal(Object.hasOwn(legacy.manifest.actions[0]!, 'direction'), false);
+  assert.equal(legacy.manifest.actions[0]!.strip, 'side_chibi_64_mvp-idle.png');
+  assert.deepEqual(legacy.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 560 });
+  await access(join(legacyOut, 'side_chibi_64_mvp-idle.png'));
+  await access(join(legacyOut, 'side_chibi_64_mvp-sheet.png'));
 });

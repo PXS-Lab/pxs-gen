@@ -7,6 +7,12 @@
       "label": "Side Chibi 64",
       "data": "./assets/mvp-data.json",
       "default": true
+    },
+    {
+      "id": "cozy_48_pilot",
+      "profile": "cozy_48",
+      "label": "Cozy 48",
+      "data": "./assets/cozy48-pilot-data.json"
     }
   ]
 }
