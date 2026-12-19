@@ -7,10 +7,18 @@
  * removable hair_top layer.
  */
 
-import { HAIR_OCCLUSION_MODES, type HairOcclusionMode, type SocketLayer } from './rig-profile.ts';
+import {
+  HAIR_OCCLUSION_MODES,
+  WEAPON_CARRY_MODES,
+  type ActionWeaponSocket,
+  type HairOcclusionMode,
+  type SocketId,
+  type SocketLayer,
+  type WeaponCarryMode,
+} from './rig-profile.ts';
 
-export type RigSlotId = 'weapon' | 'headgear' | 'hair_top';
-export const RIG_SLOT_IDS: readonly RigSlotId[] = ['weapon', 'headgear', 'hair_top'];
+export type RigSlotId = 'weapon' | 'weapon_float' | 'headgear' | 'hair_top';
+export const RIG_SLOT_IDS: readonly RigSlotId[] = ['weapon', 'weapon_float', 'headgear', 'hair_top'];
 
 export interface SlotPoint {
   x?: number;
@@ -29,6 +37,8 @@ export interface ItemAllOverride extends GearAllOverride {
   hairMode?: HairOcclusionMode;
   /** Legacy pre-hairMode flag (true -> 'hat', false -> 'accessory'). */
   hidesHairTop?: boolean;
+  /** Weapon carry override: Float (weapon_float), Back (back), Hand (hand_R). */
+  carryMode?: WeaponCarryMode;
 }
 
 export interface FrameSlotOverride {
@@ -143,6 +153,15 @@ function readHairMode(value: unknown, path: string, issues: SlotValidationIssue[
   return value as HairOcclusionMode;
 }
 
+function readCarryMode(value: unknown, path: string, issues: SlotValidationIssue[]): WeaponCarryMode | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !WEAPON_CARRY_MODES.includes(value as WeaponCarryMode)) {
+    issues.push({ path, message: 'must be "float", "back", or "hand"' });
+    return undefined;
+  }
+  return value as WeaponCarryMode;
+}
+
 function readAllOverride(
   value: unknown,
   path: string,
@@ -155,7 +174,7 @@ function readAllOverride(
     return undefined;
   }
   const allowed = allowHairFields
-    ? ['offset', 'anchor', 'rotationDeg', 'layer', 'scale', 'hairMode', 'hidesHairTop']
+    ? ['offset', 'anchor', 'rotationDeg', 'layer', 'scale', 'hairMode', 'hidesHairTop', 'carryMode']
     : ['offset', 'anchor', 'rotationDeg', 'layer', 'scale'];
   rejectUnknownKeys(value, allowed, path, issues);
   const out: ItemAllOverride = {};
@@ -176,6 +195,8 @@ function readAllOverride(
       if (typeof value.hidesHairTop !== 'boolean') issues.push({ path: `${path}.hidesHairTop`, message: 'must be a boolean' });
       else out.hidesHairTop = value.hidesHairTop;
     }
+    const carryMode = readCarryMode(value.carryMode, `${path}.carryMode`, issues);
+    if (carryMode !== undefined) out.carryMode = carryMode;
   }
   return out;
 }
@@ -370,7 +391,8 @@ export function resolveGearSlot(
   const offsetY = gear.offset.y + (itemAll?.offset?.y ?? 0) + (slotAll?.offset?.y ?? 0) + dy;
   const anchorX = itemAll?.anchor?.x ?? slotAll?.anchor?.x ?? gear.anchor.x;
   const anchorY = itemAll?.anchor?.y ?? slotAll?.anchor?.y ?? gear.anchor.y;
-  const baseRotation = gear.rotateWithSocket ? socket.angleDeg - gear.defaultAxisDeg : 0;
+  const rotatesWithForearm = slotId !== 'weapon_float' && gear.rotateWithSocket;
+  const baseRotation = rotatesWithForearm ? socket.angleDeg - gear.defaultAxisDeg : 0;
   const rotationDeg = baseRotation + (itemAll?.rotationDeg ?? 0) + (slotAll?.rotationDeg ?? 0) + (slotFrame?.angleDeg ?? 0) + (itemFrame?.angleDeg ?? 0);
   const layer = itemFrame?.layer ?? slotFrame?.layer ?? itemAll?.layer ?? slotAll?.layer ?? socket.layer;
   const scale = (gear.scale ?? 1) * (itemAll?.scale ?? 1) * (slotAll?.scale ?? 1);
@@ -392,6 +414,27 @@ export interface ResolvedHairTopTransform {
   scale: number;
   /** True when the effective transform differs from the identity layer placement. */
   active: boolean;
+}
+
+export function defaultWeaponCarry(actionSocket: ActionWeaponSocket | undefined): WeaponCarryMode {
+  return actionSocket === 'hand_R' ? 'hand' : 'float';
+}
+
+/** Resolves per-item carry override, falling back to the action's weaponSocket. */
+export function resolveWeaponCarry(
+  overrides: SlotOverrides | undefined,
+  itemId: string | undefined,
+  actionSocket: ActionWeaponSocket | undefined,
+): WeaponCarryMode {
+  return (itemId === undefined ? undefined : overrides?.items?.[itemId]?.all?.carryMode) ?? defaultWeaponCarry(actionSocket);
+}
+
+export function weaponSocketForCarry(mode: WeaponCarryMode): SocketId {
+  return mode === 'hand' ? 'hand_R' : mode === 'back' ? 'back' : 'weapon_float';
+}
+
+export function weaponSlotForCarry(mode: WeaponCarryMode): RigSlotId {
+  return mode === 'hand' ? 'weapon' : 'weapon_float';
 }
 
 /** Resolves slot calibration for the removable hair_top layer (cell origin = 0,0). */

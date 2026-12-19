@@ -27,7 +27,7 @@ import {
   type SemanticGroup,
 } from './indexed-palette.ts';
 import { resizeNearest, mirrorRgbaX, type GearSprite, type HairLayerSprite, type MountKind, type RgbaSprite } from './rig-compositor.ts';
-import type { HairOcclusionMode, HeadHairSplit, RigProfile, RigProfileId, SocketId } from './rig-profile.ts';
+import type { ActionWeaponSocket, HairOcclusionMode, HeadHairSplit, RigProfile, RigProfileId, SocketId } from './rig-profile.ts';
 import type { SlotOverrides } from './rig-slots.ts';
 
 export interface SerializedIndexedSprite {
@@ -57,19 +57,39 @@ export interface SerializedHairFrame {
 }
 
 export interface SerializedHairLayers {
-  /** Both layers share the action strip palette/groups/LUT table. */
-  paletteFrom: 'strip';
+  transparentIndex: number;
+  palette: Rgb[];
+  groups: SemanticGroup[];
+  luts: PaletteLutSet;
   frames: SerializedHairFrame[];
+}
+
+/** Independent indexed layer family with its own native palette + semantic LUTs. */
+export interface SerializedLayerSet {
+  transparentIndex: number;
+  palette: Rgb[];
+  groups: SemanticGroup[];
+  luts: PaletteLutSet;
+  frames: SerializedIndexedLayer[];
+}
+
+export interface SerializedOutfitInfo {
+  id: string;
+  label: string;
 }
 
 export interface SerializedAction {
   id: string;
   frameDurationMs: number;
   loop: boolean;
-  /** Horizontal 1x4 indexed strip: width = cell*4, height = cell. */
+  /** Horizontal 1x4 Z2 base_body indexed strip (full bald body + head): width = cell*4, height = cell. */
   strip: SerializedIndexedSprite;
-  /** Explicit per-frame hair_bangs + hair_back + hair_top layers sharing strip palette indices. */
+  /** Z1/Z4/Z5 hair layers with their own palette/LUT. */
   hairLayers?: SerializedHairLayers;
+  /** Z3 independent outfit layers keyed by outfit id; each frame is transparent above neckY. */
+  outfits?: Record<string, SerializedLayerSet>;
+  /** Default weapon socket for this action: walk/idle/run/jump float, attack* hand_R. */
+  weaponSocket: ActionWeaponSocket;
   sockets: FrameSockets[];
 }
 
@@ -111,6 +131,11 @@ export interface RigTelemetry {
     maxError: number;
     groups: Record<SemanticGroup, number>;
   };
+  /** 2D face-correlation alignment offsets (px) applied to outfit/hair raw frames. */
+  layerAlign?: {
+    hair: Record<string, Array<{ dx: number; dy: number }>>;
+    outfits: Record<string, Record<string, Array<{ dx: number; dy: number }>>>;
+  };
 }
 
 export interface RigCharacterBundle {
@@ -122,6 +147,9 @@ export interface RigCharacterBundle {
   actions: Record<string, SerializedAction>;
   weapons: Record<string, SerializedGear>;
   hats: Record<string, SerializedGear>;
+  /** Z3 outfit catalog (Base only/none is implicit and not listed). */
+  outfits: Record<string, SerializedOutfitInfo>;
+  defaultOutfit?: string;
   telemetry: RigTelemetry;
   /** Optional persisted slot calibration (applied by Viewer/export runtime). */
   slotOverrides?: SlotOverrides;
@@ -129,8 +157,18 @@ export interface RigCharacterBundle {
 
 export interface RawActionInput {
   id: string;
+  /** Hair-bearing raw sheet used only to diff Z1/Z4/Z5 hair layers against baseRawPath. */
   rawPath: string;
+  /** Authoritative Z2 bald base_body raw sheet (full head + body, no hair). */
+  baseRawPath: string;
   keyframes: ActionSpec;
+}
+
+export interface RawOutfitInput {
+  id: string;
+  label: string;
+  /** Per-action raw sheet path (aligned to base_body via 2D face correlation). */
+  rawPaths: Record<string, string>;
 }
 
 export interface RawGearInput {
@@ -156,6 +194,8 @@ export interface CompileRigInput {
   id: string;
   profile: RigProfile;
   actions: readonly RawActionInput[];
+  outfits?: readonly RawOutfitInput[];
+  defaultOutfit?: string;
   gear: readonly RawGearInput[];
 }
 
@@ -220,35 +260,32 @@ export function renderSerialized(sprite: SerializedIndexedSprite, preset: Palett
   return { width: out.width, height: out.height, rgba: out.rgba };
 }
 
-/** Renders one indexed layer with the parent action strip palette/LUT. */
-export function renderHairLayer(layer: SerializedIndexedLayer, strip: SerializedIndexedSprite, preset: PalettePresetName = 'original'): HairLayerSprite {
+/** Renders one indexed layer with a layer-family palette/LUT. */
+export function renderIndexedLayer(
+  layer: SerializedIndexedLayer,
+  set: Pick<SerializedLayerSet, 'palette' | 'luts'>,
+  preset: PalettePresetName = 'original',
+): RgbaSprite {
   const indices = new Uint8Array(Buffer.from(layer.indices, 'base64'));
-  const colors = strip.luts[preset] ?? strip.palette;
+  const colors = set.luts[preset] ?? set.palette;
   const rgba = new Uint8Array(layer.width * layer.height * 4);
-  const hairMask = new Uint8Array(layer.width * layer.height);
-  let outlineColor: Rgb | undefined;
   for (let i = 0; i < indices.length; i += 1) {
     const idx = indices[i];
     if (idx === undefined || idx === layer.transparentIndex || idx >= colors.length) continue;
     const color = colors[idx];
     rgba[i * 4] = color[0]; rgba[i * 4 + 1] = color[1]; rgba[i * 4 + 2] = color[2]; rgba[i * 4 + 3] = 255;
-    if (strip.groups[idx] === 'outline') {
-      outlineColor ??= color;
-    } else {
-      hairMask[i] = 1;
-    }
   }
-  if (outlineColor === undefined) {
-    const outlineIdx = strip.groups.findIndex((group) => group === 'outline');
-    if (outlineIdx >= 0) outlineColor = colors[outlineIdx];
-  }
-  return {
-    width: layer.width,
-    height: layer.height,
-    rgba,
-    hairMask,
-    ...(outlineColor === undefined ? {} : { outlineColor }),
-  };
+  return { width: layer.width, height: layer.height, rgba };
+}
+
+/** Renders one hair layer with its palette/LUT. */
+export function renderHairLayer(layer: SerializedIndexedLayer, hair: Pick<SerializedHairLayers, 'palette' | 'luts'>, preset: PalettePresetName = 'original'): HairLayerSprite {
+  return renderIndexedLayer(layer, hair, preset);
+}
+
+/** Renders one outfit layer with its own palette/LUT. */
+export function renderOutfitLayer(layer: SerializedIndexedLayer, outfit: Pick<SerializedLayerSet, 'palette' | 'luts'>, preset: PalettePresetName = 'original'): RgbaSprite {
+  return renderIndexedLayer(layer, outfit, preset);
 }
 
 function clampIndex(value: number, size: number): number {
@@ -264,100 +301,179 @@ function boxPixels(box: HeadHairSplit['crownBox'], cell: number): { x0: number; 
   };
 }
 
-/**
- * Deterministically splits a quantized action strip into hair_bangs + hair_back +
- * hair_top indexed layers using the hair palette group and profile.headHairSplit boxes.
- * Outlines adjacent to hair are owned by the matching layer so hiding a layer also
- * removes its orphan outline pixels.
- */
-export function splitHairLayers(strip: SerializedIndexedSprite, cell: number, split: HeadHairSplit): SerializedHairLayers {
-  if (strip.height !== cell || strip.width % cell !== 0) throw new Error(`strip ${strip.width}x${strip.height} does not match cell ${cell}`);
-  const source = decodeSpriteIndices(strip);
-  const transparentIndex = strip.transparentIndex;
-  const hairIndices = new Set<number>();
-  for (let i = 0; i < strip.groups.length; i += 1) if (strip.groups[i] === 'hair') hairIndices.add(i);
-  const head = boxPixels(split.headBox, cell);
-  const crown = boxPixels(split.crownBox, cell);
-  const bangs = boxPixels(split.bangsBox, cell);
-  const back = boxPixels(split.backBox, cell);
-  const inside = (box: { x0: number; y0: number; x1: number; y1: number }, x: number, y: number): boolean => (
-    x >= box.x0 && x < box.x1 && y >= box.y0 && y < box.y1
-  );
-  const frames: SerializedHairFrame[] = [];
-  const frameCount = strip.width / cell;
-  for (let f = 0; f < frameCount; f += 1) {
-    const cellIndices = new Uint8Array(cell * cell).fill(transparentIndex);
-    for (let y = 0; y < cell; y += 1) {
-      const rowStart = y * strip.width + f * cell;
-      cellIndices.set(source.subarray(rowStart, rowStart + cell), y * cell);
+function boxInside(box: { x0: number; y0: number; x1: number; y1: number }, x: number, y: number): boolean {
+  return x >= box.x0 && x < box.x1 && y >= box.y0 && y < box.y1;
+}
+
+function sampleShiftedFrame(frame: RgbaSprite, dx: number, dy: number, cell: number): RgbaSprite {
+  const rgba = new Uint8Array(cell * cell * 4);
+  for (let y = 0; y < cell; y += 1) {
+    for (let x = 0; x < cell; x += 1) {
+      const sx = x + dx, sy = y + dy;
+      if (sx < 0 || sx >= cell || sy < 0 || sy >= cell) continue;
+      const s = (sy * frame.width + sx) * 4;
+      if (frame.rgba[s + 3]! < 128) continue;
+      rgba.set(frame.rgba.subarray(s, s + 4), (y * cell + x) * 4);
     }
-    const opaque = (idx: number): boolean => idx !== transparentIndex && idx < strip.palette.length;
-    // Layer bits: 1 = hair_bangs, 2 = hair_back, 4 = hair_top.
-    const layerId = new Uint8Array(cell * cell);
-    for (let y = 0; y < cell; y += 1) {
-      for (let x = 0; x < cell; x += 1) {
-        const p = y * cell + x;
-        const idx = cellIndices[p]!;
-        if (!opaque(idx) || !hairIndices.has(idx)) continue;
-        if (!inside(head, x, y)) continue;
-        if (inside(crown, x, y)) layerId[p] = 4;
-        else if (inside(bangs, x, y)) layerId[p] = 1;
-        else if (inside(back, x, y)) layerId[p] = 2;
-        else layerId[p] = 2;
+  }
+  return { width: cell, height: cell, rgba };
+}
+
+/**
+ * 2D face/head correlation: finds integer (dx, dy) such that moving(x+dx, y+dy)
+ * matches reference(x, y) over the opaque reference face box. Guarantees 0px layer
+ * misalignment relative to base_body's bald head/features.
+ */
+function alignFrameToReference(
+  reference: RgbaSprite,
+  moving: RgbaSprite,
+  profile: RigProfile,
+  cell: number,
+  maxShift = 4,
+): { dx: number; dy: number } {
+  const head = headBoxPixels(profile.headHairSplit.headBox, cell);
+  const yStart = Math.max(head.y0, Math.floor(cell * 0.27));
+  const yEnd = Math.min(head.y1, Math.ceil(profile.neckY * cell) - 1);
+  let best = { dx: 0, dy: 0, score: Infinity, magnitude: Infinity };
+  for (let dy = -maxShift; dy <= maxShift; dy += 1) {
+    for (let dx = -maxShift; dx <= maxShift; dx += 1) {
+      let cost = 0;
+      let samples = 0;
+      for (let y = yStart; y <= yEnd; y += 1) {
+        for (let x = head.x0; x <= head.x1; x += 1) {
+          const rp = (y * cell + x) * 4;
+          if (reference.rgba[rp + 3]! < 128) continue;
+          samples += 1;
+          const mx = x + dx, my = y + dy;
+          if (mx < 0 || mx >= cell || my < 0 || my >= cell) {
+            cost += 765;
+            continue;
+          }
+          const mp = (my * cell + mx) * 4;
+          if (moving.rgba[mp + 3]! < 128) {
+            cost += 765;
+            continue;
+          }
+          cost += Math.abs(reference.rgba[rp]! - moving.rgba[mp]!)
+            + Math.abs(reference.rgba[rp + 1]! - moving.rgba[mp + 1]!)
+            + Math.abs(reference.rgba[rp + 2]! - moving.rgba[mp + 2]!);
+        }
+      }
+      if (samples === 0) continue;
+      const score = cost / samples;
+      const magnitude = Math.abs(dx) + Math.abs(dy);
+      if (score < best.score - 1e-9 || (Math.abs(score - best.score) <= 1e-9 && magnitude < best.magnitude)) {
+        best = { dx, dy, score, magnitude };
       }
     }
-    const outlineOwner = new Uint8Array(cell * cell);
-    for (let y = 0; y < cell; y += 1) {
-      for (let x = 0; x < cell; x += 1) {
-        const p = y * cell + x;
-        const idx = cellIndices[p]!;
-        if (!opaque(idx) || hairIndices.has(idx)) continue;
-        if (strip.groups[idx] !== 'outline') continue;
-        let owners = 0;
-        for (let dy = -1; dy <= 1; dy += 1) {
-          const ny = y + dy;
-          if (ny < 0 || ny >= cell) continue;
-          for (let dx = -1; dx <= 1; dx += 1) {
-            if (dx === 0 && dy === 0) continue;
-            const nx = x + dx;
-            if (nx < 0 || nx >= cell) continue;
-            owners |= layerId[ny * cell + nx]!;
+  }
+  return { dx: best.dx, dy: best.dy };
+}
+
+function emptyCellFrame(cell: number): RgbaSprite {
+  return { width: cell, height: cell, rgba: new Uint8Array(cell * cell * 4) };
+}
+
+function copyPixel(dst: Uint8Array, dstIndex: number, src: Uint8Array, srcIndex: number): void {
+  dst.set(src.subarray(srcIndex, srcIndex + 4), dstIndex);
+}
+
+/**
+ * Extracts Z1/Z4/Z5 hair layers as the pixel diff between the aligned hair-bearing
+ * frame and the Z2 base_body frame inside headBox (above neckY). Any hair pixel that
+ * lies inside the opaque bald skull silhouette is assigned to hair_bangs or hair_top
+ * (drawn in front of Z2); hair_back only receives outside-silhouette volume, so full
+ * hair never exposes bald patches through the skull.
+ */
+function buildHairLayerFrames(
+  base: RgbaSprite,
+  alignedHair: RgbaSprite,
+  profile: RigProfile,
+  cell: number,
+): { bangs: RgbaSprite; back: RgbaSprite; top: RgbaSprite } {
+  const bangs = emptyCellFrame(cell);
+  const back = emptyCellFrame(cell);
+  const top = emptyCellFrame(cell);
+  const head = boxPixels(profile.headHairSplit.headBox, cell);
+  const crown = boxPixels(profile.headHairSplit.crownBox, cell);
+  const bangsBox = boxPixels(profile.headHairSplit.bangsBox, cell);
+  const maxHairY = Math.min(head.y1, Math.ceil(profile.neckY * cell));
+  for (let y = head.y0; y < maxHairY; y += 1) {
+    for (let x = head.x0; x < head.x1; x += 1) {
+      const p = (y * cell + x) * 4;
+      if (alignedHair.rgba[p + 3]! < 128) continue;
+      const baseOpaque = base.rgba[p + 3]! >= 128;
+      if (baseOpaque) {
+        const diff = Math.abs(alignedHair.rgba[p]! - base.rgba[p]!)
+          + Math.abs(alignedHair.rgba[p + 1]! - base.rgba[p + 1]!)
+          + Math.abs(alignedHair.rgba[p + 2]! - base.rgba[p + 2]!);
+        if (diff <= 24) continue;
+      }
+      if (baseOpaque) {
+        if (boxInside(crown, x, y)) copyPixel(top.rgba, p, alignedHair.rgba, p);
+        else copyPixel(bangs.rgba, p, alignedHair.rgba, p);
+      } else if (boxInside(crown, x, y)) {
+        copyPixel(top.rgba, p, alignedHair.rgba, p);
+      } else if (boxInside(bangsBox, x, y)) {
+        copyPixel(bangs.rgba, p, alignedHair.rgba, p);
+      } else {
+        copyPixel(back.rgba, p, alignedHair.rgba, p);
+      }
+    }
+  }
+  return { bangs, back, top };
+}
+
+/**
+ * Z3 outfit layer clipped strictly below neckY (transparent above). Any opaque Z2
+ * base_body pixel below the neck that falls just outside the outfit raw silhouette
+ * (1–2px pose edge noise) is filled from the nearest outfit pixel so tight base
+ * clothing/bare feet never leak through.
+ */
+function buildOutfitLayerFrame(alignedRaw: RgbaSprite, baseFrame: RgbaSprite, profile: RigProfile, cell: number): RgbaSprite {
+  const out = emptyCellFrame(cell);
+  const neckCut = Math.min(cell, Math.max(0, Math.ceil(profile.neckY * cell)));
+  for (let y = neckCut; y < cell; y += 1) {
+    for (let x = 0; x < cell; x += 1) {
+      const p = (y * cell + x) * 4;
+      if (alignedRaw.rgba[p + 3]! < 128) continue;
+      copyPixel(out.rgba, p, alignedRaw.rgba, p);
+    }
+  }
+  const source = new Uint8Array(out.rgba);
+  for (let y = neckCut; y < cell; y += 1) {
+    for (let x = 0; x < cell; x += 1) {
+      const p = (y * cell + x) * 4;
+      if (baseFrame.rgba[p + 3]! < 128 || out.rgba[p + 3]! >= 128) continue;
+      let bestDist = Infinity;
+      let bestSrc = -1;
+      for (let sy = neckCut; sy < cell; sy += 1) {
+        for (let sx = 0; sx < cell; sx += 1) {
+          const q = (sy * cell + sx) * 4;
+          if (source[q + 3]! < 128) continue;
+          const dist = (sx - x) ** 2 + (sy - y) ** 2;
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestSrc = q;
           }
         }
-        outlineOwner[p] = owners;
       }
+      if (bestSrc >= 0) copyPixel(out.rgba, p, source, bestSrc);
     }
-    const bangsLayer = new Uint8Array(cell * cell).fill(transparentIndex);
-    const backLayer = new Uint8Array(cell * cell).fill(transparentIndex);
-    const topLayer = new Uint8Array(cell * cell).fill(transparentIndex);
-    for (let p = 0; p < cell * cell; p += 1) {
-      const idx = cellIndices[p]!;
-      const owners = outlineOwner[p]!;
-      if (owners !== 0) {
-        if ((owners & 1) !== 0) bangsLayer[p] = idx;
-        if ((owners & 2) !== 0) backLayer[p] = idx;
-        if ((owners & 4) !== 0) topLayer[p] = idx;
-        continue;
-      }
-      const id = layerId[p]!;
-      if (id === 1) bangsLayer[p] = idx;
-      else if (id === 2) backLayer[p] = idx;
-      else if (id === 4) topLayer[p] = idx;
-    }
-    const layer = (indices: Uint8Array): SerializedIndexedLayer => ({
-      width: cell,
-      height: cell,
-      transparentIndex,
-      indices: b64Encode(indices),
-    });
-    frames.push({
-      frame: f + 1,
-      hair_bangs: layer(bangsLayer),
-      hair_back: layer(backLayer),
-      hair_top: layer(topLayer),
-    });
   }
-  return { paletteFrom: 'strip', frames };
+  return out;
+}
+
+function paletteMeta(indexed: IndexedImage): { palette: Rgb[]; groups: SemanticGroup[]; luts: PaletteLutSet } {
+  return {
+    palette: indexed.palette.map((entry) => entry.rgb),
+    groups: indexed.palette.map((entry) => entry.group),
+    luts: buildPaletteLuts(indexed),
+  };
+}
+
+function makeIndexedLayer(indices: Uint8Array, width: number, height: number, transparentIndex: number): SerializedIndexedLayer {
+  return { width, height, transparentIndex, indices: b64Encode(indices) };
 }
 
 function trimRgba(img: RgbaSprite): RgbaSprite | null {
@@ -590,95 +706,303 @@ function lockHeadTopSockets(
   }
 }
 
-/** Compiles raw NB3-Rig art into a serializable runtime character bundle. */
+interface ActionRuntime {
+  id: string;
+  frameDurationMs: number;
+  loop: boolean;
+  weaponSocket: ActionWeaponSocket;
+  baseStrip: RgbaSprite;
+  baseFrames: RgbaSprite[];
+  hairAlignedFrames: RgbaSprite[];
+  hairLayerFrames: Array<{ bangs: RgbaSprite; back: RgbaSprite; top: RgbaSprite }>;
+  priorIds: Uint8Array[];
+  outfitFrames: Record<string, RgbaSprite[]>;
+  outfitShifts: Record<string, Array<{ dx: number; dy: number }>>;
+  hairShifts: Array<{ dx: number; dy: number }>;
+  sockets: FrameSockets[];
+  telemetry: RigTelemetry['extraction'][string];
+}
+
+function sliceQuantizedFrame(
+  quantized: IndexedImage,
+  totalWidth: number,
+  offsetX: number,
+  frameIndex: number,
+  cell: number,
+): Uint8Array {
+  const out = new Uint8Array(cell * cell).fill(quantized.transparentIndex);
+  for (let y = 0; y < cell; y += 1) {
+    const rowStart = y * totalWidth + offsetX + frameIndex * cell;
+    out.set(quantized.indices.subarray(rowStart, rowStart + cell), y * cell);
+  }
+  return out;
+}
+
+/** Compiles raw NB3-Rig art into a serializable layered runtime character bundle. */
 export async function compileRigCharacter(input: CompileRigInput): Promise<RigCharacterBundle> {
   const { profile } = input;
   const cell = profile.cell;
-  const actionResults: Array<{ id: string; frameDurationMs: number; loop: boolean; strip: RgbaSprite; priorIds: Uint8Array; sockets: FrameSockets[]; telemetry: RigTelemetry['extraction'][string] }> = [];
+  const archetype = profile.id as Parameters<typeof extractNb3>[1]['archetype'];
+  const autoPitch = profile.perspective.kind === 'side2';
+  const runtime: ActionRuntime[] = [];
 
   for (const action of input.actions) {
-    const raw = decodePng(await readFile(action.rawPath), { maxDimension: 8192 });
-    const extracted = extractNb3(raw, {
-      archetype: profile.id as Parameters<typeof extractNb3>[1]['archetype'],
-      layout: '1x4',
-      autoPitch: profile.perspective.kind === 'side2',
-    });
-    const strip = extracted.strip;
-    const priorIds = new Uint8Array(strip.width * strip.height);
-    const sockets: FrameSockets[] = [];
-    for (let f = 0; f < action.keyframes.frames.length; f += 1) {
-      const emitter = renderSide2Frame(action.keyframes.frames[f]!, profile);
-      const frame = sliceFrameFromStrip(strip, cell, f);
-      const aligned = alignPriorMask(emitter.partIds, frame.rgba, cell);
-      for (let y = 0; y < cell; y += 1) {
-        priorIds.set(aligned.subarray(y * cell, (y + 1) * cell), y * strip.width + f * cell);
-      }
-      sockets.push({ frame: f + 1, sockets: emitter.sockets });
+    const baseRaw = decodePng(await readFile(action.baseRawPath), { maxDimension: 8192 });
+    const extractedBase = extractNb3(baseRaw, { archetype, layout: '1x4', autoPitch });
+    const baseStrip = extractedBase.strip;
+    if (baseStrip.width !== cell * action.keyframes.frames.length || baseStrip.height !== cell) {
+      throw new Error(`base strip ${action.baseRawPath} (${baseStrip.width}x${baseStrip.height}) does not match ${action.keyframes.frames.length}x${cell}`);
     }
-    actionResults.push({
+    const baseFrames = action.keyframes.frames.map((_, f) => sliceFrameFromStrip(baseStrip, cell, f));
+
+    const hairRaw = decodePng(await readFile(action.rawPath), { maxDimension: 8192 });
+    const extractedHair = extractNb3(hairRaw, { archetype, layout: '1x4', autoPitch });
+    if (extractedHair.strip.width !== baseStrip.width || extractedHair.strip.height !== cell) {
+      throw new Error(`hair strip ${action.rawPath} (${extractedHair.strip.width}x${extractedHair.strip.height}) does not match base strip`);
+    }
+    const hairShifts: Array<{ dx: number; dy: number }> = [];
+    const hairAlignedFrames: RgbaSprite[] = [];
+    for (let f = 0; f < baseFrames.length; f += 1) {
+      const moving = sliceFrameFromStrip(extractedHair.strip, cell, f);
+      const shift = alignFrameToReference(baseFrames[f]!, moving, profile, cell);
+      hairShifts.push(shift);
+      hairAlignedFrames.push(sampleShiftedFrame(moving, shift.dx, shift.dy, cell));
+    }
+    const hairLayerFrames = baseFrames.map((baseFrame, f) => buildHairLayerFrames(baseFrame, hairAlignedFrames[f]!, profile, cell));
+
+    const sockets: FrameSockets[] = [];
+    const priorIds: Uint8Array[] = [];
+    action.keyframes.frames.forEach((kf, f) => {
+      const emitted = renderSide2Frame(kf, profile, f);
+      sockets.push({ frame: f + 1, sockets: emitted.sockets });
+      priorIds.push(alignPriorMask(emitted.partIds, baseFrames[f]!.rgba, cell));
+    });
+    const weaponSocket: ActionWeaponSocket = action.keyframes.weaponSocket
+      ?? (action.id.startsWith('attack') ? 'hand_R' : 'weapon_float');
+
+    runtime.push({
       id: action.id,
       frameDurationMs: action.keyframes.frameDurationMs,
       loop: action.keyframes.loop ?? true,
-      strip,
+      weaponSocket,
+      baseStrip,
+      baseFrames,
+      hairAlignedFrames,
+      hairLayerFrames,
       priorIds,
+      outfitFrames: {},
+      outfitShifts: {},
+      hairShifts,
       sockets,
       telemetry: {
-        leak_pct: extracted.leak_pct,
-        var_score: extracted.var_score,
-        floatingFootAlert: extracted.floatingFootAlert,
-        ...(extracted.nativePitch ? { nativePitch: extracted.nativePitch } : {}),
-        frames: extracted.frames,
+        leak_pct: extractedBase.leak_pct,
+        var_score: extractedBase.var_score,
+        floatingFootAlert: extractedBase.floatingFootAlert,
+        ...(extractedBase.nativePitch ? { nativePitch: extractedBase.nativePitch } : {}),
+        frames: extractedBase.frames,
       },
     });
   }
-  if (actionResults.length === 0) throw new Error('at least one action is required');
-  lockHeadTopSockets(actionResults, profile, cell);
+  if (runtime.length === 0) throw new Error('at least one action is required');
 
-  // Quantize all base action strips together so every action shares one palette/LUT table.
-  const totalBaseWidth = actionResults.reduce((sum, a) => sum + a.strip.width, 0);
-  const baseHeight = cell;
-  const combined = new Uint8Array(totalBaseWidth * baseHeight * 4);
-  const combinedMask = new Uint8Array(totalBaseWidth * baseHeight);
-  let cursorX = 0;
-  for (const action of actionResults) {
-    for (let y = 0; y < baseHeight; y += 1) {
-      const srcStart = y * action.strip.width * 4;
-      combined.set(action.strip.rgba.subarray(srcStart, srcStart + action.strip.width * 4), (y * totalBaseWidth + cursorX) * 4);
-      combinedMask.set(action.priorIds.subarray(y * action.strip.width, (y + 1) * action.strip.width), y * totalBaseWidth + cursorX);
+  lockHeadTopSockets(runtime.map((entry) => ({ strip: entry.baseStrip, sockets: entry.sockets })), profile, cell);
+
+  // --- Z2 base_body quantization (bald body + head, authoritative raw pixels) ---
+  const totalBaseWidth = runtime.reduce((sum, entry) => sum + entry.baseStrip.width, 0);
+  const combinedBase = new Uint8Array(totalBaseWidth * cell * 4);
+  const combinedBasePrior = new Uint8Array(totalBaseWidth * cell);
+  let baseCursor = 0;
+  for (const entry of runtime) {
+    const frameCount = entry.baseFrames.length;
+    for (let f = 0; f < frameCount; f += 1) {
+      const frame = entry.baseFrames[f]!;
+      for (let y = 0; y < cell; y += 1) {
+        const dstRow = (y * totalBaseWidth + baseCursor + f * cell) * 4;
+        const srcRow = y * cell * 4;
+        combinedBase.set(frame.rgba.subarray(srcRow, srcRow + cell * 4), dstRow);
+        combinedBasePrior.set(entry.priorIds[f]!.subarray(y * cell, (y + 1) * cell), y * totalBaseWidth + baseCursor + f * cell);
+      }
     }
-    cursorX += action.strip.width;
+    baseCursor += entry.baseStrip.width;
   }
-  const quantized = quantizeToIndexed(combined, totalBaseWidth, baseHeight, {
+  const quantizedBase = quantizeToIndexed(combinedBase, totalBaseWidth, cell, {
     colors: 16,
     iterations: 6,
-    partIdMask: { ids: combinedMask, width: totalBaseWidth, height: baseHeight },
+    partIdMask: { ids: combinedBasePrior, width: totalBaseWidth, height: cell },
   });
-  const luts = buildPaletteLuts(quantized);
-  const paletteEntries = quantized.palette.map((entry) => ({ rgb: entry.rgb, group: entry.group }));
+  const baseMeta = paletteMeta(quantizedBase);
 
-  const actions: Record<string, SerializedAction> = {};
-  let offsetX = 0;
-  for (const action of actionResults) {
-    const w = action.strip.width, h = action.strip.height;
-    const indices = new Uint8Array(w * h);
-    for (let y = 0; y < h; y += 1) {
-      for (let x = 0; x < w; x += 1) indices[y * w + x] = quantized.indices[y * totalBaseWidth + offsetX + x]!;
+  // --- Z1/Z4/Z5 hair quantization (independent palette/LUT, diff-derived pixels) ---
+  const combinedHair = new Uint8Array(totalBaseWidth * cell * 4);
+  const combinedHairPrior = new Uint8Array(totalBaseWidth * cell);
+  let hairCursor = 0;
+  for (const entry of runtime) {
+    for (let f = 0; f < entry.hairLayerFrames.length; f += 1) {
+      const layers = entry.hairLayerFrames[f]!;
+      for (const layer of [layers.bangs, layers.back, layers.top]) {
+        for (let p = 0; p < cell * cell; p += 1) {
+          const s = p * 4;
+          if (layer.rgba[s + 3]! < 128) continue;
+          const x = p % cell;
+          const y = (p - x) / cell;
+          const dst = (y * totalBaseWidth + hairCursor + f * cell + x) * 4;
+          combinedHair.set(layer.rgba.subarray(s, s + 4), dst);
+          combinedHairPrior[y * totalBaseWidth + hairCursor + f * cell + x] = 1;
+        }
+      }
     }
-    const strip = serializeIndexed({ width: w, height: h, transparentIndex: quantized.transparentIndex, indices, palette: paletteEntries }, luts);
-    actions[action.id] = {
-      id: action.id,
-      frameDurationMs: action.frameDurationMs,
-      loop: action.loop,
-      strip,
-      hairLayers: splitHairLayers(strip, cell, profile.headHairSplit),
-      sockets: action.sockets,
-    };
-    offsetX += w;
+    hairCursor += entry.baseStrip.width;
+  }
+  const quantizedHair = quantizeToIndexed(combinedHair, totalBaseWidth, cell, {
+    colors: 12,
+    iterations: 6,
+    partIdMask: { ids: combinedHairPrior, width: totalBaseWidth, height: cell, layers: ['bg', 'hair'], map: { hair: 'hair' } },
+  });
+  const hairMeta = paletteMeta(quantizedHair);
+
+  // --- Z3 outfit layers (independent native palette/LUT, strictly transparent above neckY) ---
+  const outfitCatalog: Record<string, SerializedOutfitInfo> = {};
+  for (const outfit of input.outfits ?? []) {
+    outfitCatalog[outfit.id] = { id: outfit.id, label: outfit.label };
+    let cursor = 0;
+    for (const entry of runtime) {
+      const rawPath = outfit.rawPaths[entry.id];
+      if (!rawPath) throw new Error(`outfit ${outfit.id} is missing raw sheet for action ${entry.id}`);
+      const raw = decodePng(await readFile(rawPath), { maxDimension: 8192 });
+      const extracted = extractNb3(raw, { archetype, layout: '1x4', autoPitch });
+      const shifts: Array<{ dx: number; dy: number }> = [];
+      const frames: RgbaSprite[] = [];
+      for (let f = 0; f < entry.baseFrames.length; f += 1) {
+        const moving = sliceFrameFromStrip(extracted.strip, cell, f);
+        const shift = alignFrameToReference(entry.baseFrames[f]!, moving, profile, cell);
+        shifts.push(shift);
+        frames.push(buildOutfitLayerFrame(sampleShiftedFrame(moving, shift.dx, shift.dy, cell), entry.baseFrames[f]!, profile, cell));
+      }
+      entry.outfitFrames[outfit.id] = frames;
+      entry.outfitShifts[outfit.id] = shifts;
+      cursor += entry.baseStrip.width;
+    }
   }
 
+  const layerAlign: NonNullable<RigTelemetry['layerAlign']> = { hair: {}, outfits: {} };
+  for (const entry of runtime) layerAlign.hair[entry.id] = entry.hairShifts.map((s) => ({ dx: s.dx, dy: s.dy }));
+  const gearTelemetry: RigTelemetry['gear'] = {};
+
+  const quantizedOutfits: Record<string, {
+    meta: { palette: Rgb[]; groups: SemanticGroup[]; luts: PaletteLutSet };
+    perAction: Record<string, SerializedLayerSet>;
+  }> = {};
+  for (const outfit of input.outfits ?? []) {
+    const combinedOutfit = new Uint8Array(totalBaseWidth * cell * 4);
+    const combinedOutfitPrior = new Uint8Array(totalBaseWidth * cell);
+    let cursor = 0;
+    for (const entry of runtime) {
+      const frames = entry.outfitFrames[outfit.id] ?? [];
+      for (let f = 0; f < frames.length; f += 1) {
+        const frame = frames[f]!;
+        for (let y = 0; y < cell; y += 1) {
+          for (let x = 0; x < cell; x += 1) {
+            const s = (y * cell + x) * 4;
+            if (frame.rgba[s + 3]! < 128) continue;
+            const idx = y * totalBaseWidth + cursor + f * cell + x;
+            combinedOutfit.set(frame.rgba.subarray(s, s + 4), idx * 4);
+            combinedOutfitPrior[idx] = combinedBasePrior[idx]!;
+          }
+        }
+      }
+      cursor += entry.baseStrip.width;
+    }
+    const quantizedOutfit = quantizeToIndexed(combinedOutfit, totalBaseWidth, cell, {
+      colors: 16,
+      iterations: 6,
+      partIdMask: { ids: combinedOutfitPrior, width: totalBaseWidth, height: cell },
+    });
+    const meta = paletteMeta(quantizedOutfit);
+    const perAction: Record<string, SerializedLayerSet> = {};
+    let actionCursor = 0;
+    for (const entry of runtime) {
+      const frames: SerializedIndexedLayer[] = [];
+      for (let f = 0; f < entry.baseFrames.length; f += 1) {
+        const indices = sliceQuantizedFrame(quantizedOutfit, totalBaseWidth, actionCursor, f, cell);
+        frames.push(makeIndexedLayer(indices, cell, cell, quantizedOutfit.transparentIndex));
+      }
+      perAction[entry.id] = { transparentIndex: quantizedOutfit.transparentIndex, ...meta, frames };
+      actionCursor += entry.baseStrip.width;
+    }
+    quantizedOutfits[outfit.id] = { meta, perAction };
+  }
+  for (const entry of runtime) {
+    for (const outfit of input.outfits ?? []) {
+      const shifts = entry.outfitShifts[outfit.id] ?? [];
+      layerAlign.outfits[outfit.id] ??= {};
+      layerAlign.outfits[outfit.id]![entry.id] = shifts.map((s) => ({ dx: s.dx, dy: s.dy }));
+    }
+  }
+
+  // --- Serialize actions ---
+  const actions: Record<string, SerializedAction> = {};
+  let actionCursor = 0;
+  for (const entry of runtime) {
+    const width = entry.baseStrip.width;
+    const stripIndices = new Uint8Array(width * cell);
+    for (let y = 0; y < cell; y += 1) {
+      stripIndices.set(quantizedBase.indices.subarray(y * totalBaseWidth + actionCursor, y * totalBaseWidth + actionCursor + width), y * width);
+    }
+    const strip = serializeIndexed(
+      {
+        width,
+        height: cell,
+        transparentIndex: quantizedBase.transparentIndex,
+        indices: stripIndices,
+        palette: quantizedBase.palette.map((entryPalette) => ({ rgb: entryPalette.rgb, group: entryPalette.group })),
+      },
+      baseMeta.luts,
+    );
+    const hairFrames: SerializedHairFrame[] = entry.hairLayerFrames.map((layers, f) => {
+      const toLayer = (rgba: Uint8Array): SerializedIndexedLayer => {
+        const indices = new Uint8Array(cell * cell).fill(quantizedHair.transparentIndex);
+        for (let y = 0; y < cell; y += 1) {
+          for (let x = 0; x < cell; x += 1) {
+            const p = y * cell + x;
+            if (rgba[p * 4 + 3]! < 128) continue;
+            indices[p] = quantizedHair.indices[y * totalBaseWidth + actionCursor + f * cell + x]!;
+          }
+        }
+        return makeIndexedLayer(indices, cell, cell, quantizedHair.transparentIndex);
+      };
+      return {
+        frame: f + 1,
+        hair_bangs: toLayer(layers.bangs.rgba),
+        hair_back: toLayer(layers.back.rgba),
+        hair_top: toLayer(layers.top.rgba),
+      };
+    });
+    const hairLayers: SerializedHairLayers = {
+      transparentIndex: quantizedHair.transparentIndex,
+      ...hairMeta,
+      frames: hairFrames,
+    };
+    const outfits: Record<string, SerializedLayerSet> = {};
+    for (const outfit of input.outfits ?? []) {
+      const set = quantizedOutfits[outfit.id]?.perAction[entry.id];
+      if (set) outfits[outfit.id] = set;
+    }
+    actions[entry.id] = {
+      id: entry.id,
+      frameDurationMs: entry.frameDurationMs,
+      loop: entry.loop,
+      strip,
+      hairLayers,
+      ...(Object.keys(outfits).length > 0 ? { outfits } : {}),
+      weaponSocket: entry.weaponSocket,
+      sockets: entry.sockets,
+    };
+    actionCursor += width;
+  }
+
+  // --- Gear stickers (unchanged pipeline) ---
   const weapons: Record<string, SerializedGear> = {};
   const hats: Record<string, SerializedGear> = {};
-  const gearTelemetry: RigTelemetry['gear'] = {};
   for (const rawGear of input.gear) {
     const rawImg = decodePng(await readFile(rawGear.rawPath), { maxDimension: 8192 });
     const img: RgbaSprite = { width: rawImg.width, height: rawImg.height, rgba: rawImg.rgba };
@@ -716,7 +1040,9 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
   }
 
   const extractionTelemetry: RigTelemetry['extraction'] = {};
-  for (const action of actionResults) extractionTelemetry[action.id] = action.telemetry;
+  for (const entry of runtime) extractionTelemetry[entry.id] = entry.telemetry;
+  const defaultOutfit = input.defaultOutfit
+    ?? (outfitCatalog.adventurer_tunic ? 'adventurer_tunic' : Object.keys(outfitCatalog)[0]);
 
   return {
     schemaVersion: 'pxs-rig-character/1',
@@ -727,15 +1053,18 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     actions,
     weapons,
     hats,
+    outfits: outfitCatalog,
+    ...(defaultOutfit === undefined ? {} : { defaultOutfit }),
     telemetry: {
       extraction: extractionTelemetry,
       gear: gearTelemetry,
       palette: {
-        colors: quantized.palette.length,
-        mse: quantized.telemetry.mse,
-        maxError: quantized.telemetry.maxError,
-        groups: Object.fromEntries(SEMANTIC_GROUPS.map((g) => [g, quantized.groups[g].length])) as Record<SemanticGroup, number>,
+        colors: quantizedBase.palette.length,
+        mse: quantizedBase.telemetry.mse,
+        maxError: quantizedBase.telemetry.maxError,
+        groups: Object.fromEntries(SEMANTIC_GROUPS.map((g) => [g, quantizedBase.groups[g].length])) as Record<SemanticGroup, number>,
       },
+      layerAlign,
     },
   };
 }

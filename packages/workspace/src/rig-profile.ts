@@ -10,10 +10,14 @@ import { FACE_BUDGET, type FaceBudget } from './ref-card.ts';
 
 export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'quad_pet_64';
 export type PerspectiveKind = 'side2' | 'topdown4' | 'iso8' | 'quad_iso8';
-export type SocketId = 'hand_R' | 'hand_L' | 'head_top' | 'back';
+export type SocketId = 'hand_R' | 'hand_L' | 'head_top' | 'back' | 'weapon_float';
 export type SocketLayer = 'back' | 'front';
 export type HairOcclusionMode = 'helmet' | 'hat' | 'accessory';
 export const HAIR_OCCLUSION_MODES: readonly HairOcclusionMode[] = ['helmet', 'hat', 'accessory'];
+export type WeaponCarryMode = 'float' | 'back' | 'hand';
+export const WEAPON_CARRY_MODES: readonly WeaponCarryMode[] = ['float', 'back', 'hand'];
+export type ActionWeaponSocket = 'weapon_float' | 'hand_R';
+export const ACTION_WEAPON_SOCKETS: readonly ActionWeaponSocket[] = ['weapon_float', 'hand_R'];
 export type CardLayout = '1x4' | '2x4';
 
 export interface VirtualGridSpec {
@@ -85,9 +89,10 @@ export interface RigIkParams {
 
 export interface SocketDef {
   layer: SocketLayer;
-  mount: 'weapon_grip' | 'headwear' | 'back';
+  mount: 'weapon_grip' | 'headwear' | 'back' | 'weapon_float';
   rotationSource: 'forearm' | 'fixed';
   zBias: number;
+  /** For weapon_float this is the offset relative to the character's back socket. */
   offset?: { x?: number; y?: number };
 }
 
@@ -137,6 +142,10 @@ export interface RigProfile {
   viewport: RigViewport;
   faceBudget: FaceBudget;
   headHairSplit: HeadHairSplit;
+  /** Normalized y boundary separating head (y < neckY) from clothing/body (y >= neckY). */
+  neckY: number;
+  /** Phase-shifted per-frame weapon_float vertical bob in px (positive = down). */
+  weaponFloatBob: readonly number[];
   body: RigBody;
   ikParams: RigIkParams;
   sockets: Readonly<Record<SocketId, SocketDef>>;
@@ -171,6 +180,8 @@ export const SIDE_CHIBI_64_PROFILE: RigProfile = {
     bangsBox: { x0: 0.42, y0: 0.17, x1: 0.66, y1: 0.39 },
     backBox: { x0: 0.18, y0: 0.17, x1: 0.86, y1: 0.55 },
   },
+  neckY: 0.5,
+  weaponFloatBob: [1, -1, 1, -1],
   body: {
     headRx: 14.4, headRy: 12.6, headRz: 12.6, headY: 39.5,
     chestRx: 5.6, chestRy: 4.4, chestRz: 5.0, chestY: 21.0,
@@ -188,6 +199,7 @@ export const SIDE_CHIBI_64_PROFILE: RigProfile = {
     hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
     head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { y: -1 } },
     back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
+    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -13, y: -4 } },
   },
   capabilities: {
     actions: ['walk', 'attack'],

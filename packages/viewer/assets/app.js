@@ -1,6 +1,7 @@
 // NB3-Rig Slim Dark Studio Viewer (browser-only, zero framework dependencies).
-// Composes indexed base strips + two-layer hair + socketed gear with palette LUTs,
-// outline pass, nearest-neighbor rotation, mirror and an interactive Slot Editor.
+// Composes non-destructive Z0–Z7 layers (weapon_float/back, hair_back, base_body,
+// outfit, hair_bangs, hair_top, headgear, hand weapon) with independent palette LUTs,
+// nearest-neighbor rotation, mirror and an interactive Slot Editor.
 
 const PALETTES = ['original', 'ember', 'frost', 'forest'];
 const PALETTE_COPY = {
@@ -11,10 +12,11 @@ const PALETTE_COPY = {
 };
 const ZOOMS = [6, 8, 10];
 const ACTION_TITLES = { walk: 'Walk cycle', attack: 'Attack arc' };
-const SLOT_IDS = ['weapon', 'headgear', 'hair_top'];
-const SLOT_SOCKET = { weapon: 'hand_R', headgear: 'head_top', hair_top: 'head_top' };
+const SLOT_IDS = ['weapon', 'weapon_float', 'headgear', 'hair_top'];
+const SLOT_SOCKET = { weapon: 'hand_R', weapon_float: 'weapon_float', headgear: 'head_top', hair_top: 'head_top' };
 const SLOT_SCHEMA = 'pxs-slot-overrides/1';
 const HAIR_MODES = ['helmet', 'hat', 'accessory'];
+const CARRY_MODES = ['float', 'back', 'hand'];
 const HAIR_MODE_COPY = {
   helmet: { label: 'Helmet (bangs)', hides: 'back + top' },
   hat: { label: 'Hat (bangs+back)', hides: 'top' },
@@ -64,6 +66,7 @@ function compactOverride(entry, allowHairFields = false) {
     if (entry.all.scale !== undefined && entry.all.scale !== 1) all.scale = entry.all.scale;
     if (allowHairFields && HAIR_MODES.includes(entry.all.hairMode)) all.hairMode = entry.all.hairMode;
     if (allowHairFields && typeof entry.all.hidesHairTop === 'boolean') all.hidesHairTop = entry.all.hidesHairTop;
+    if (allowHairFields && CARRY_MODES.includes(entry.all.carryMode)) all.carryMode = entry.all.carryMode;
     if (Object.keys(all).length) clean.all = all;
   }
   if (entry.frames && typeof entry.frames === 'object') {
@@ -85,62 +88,6 @@ function compactOverride(entry, allowHairFields = false) {
     if (Object.keys(frames).length) clean.frames = frames;
   }
   return Object.keys(clean).length ? clean : null;
-}
-
-function pruneSmallOpaqueComponents(rgba, width, height, hiddenMask, visibleHairMask, minSize = 8) {
-  const total = width * height;
-  const seen = new Uint8Array(total);
-  const stack = [];
-  for (let start = 0; start < total; start += 1) {
-    if (seen[start] === 1 || rgba[start * 4 + 3] < 128) continue;
-    const component = [];
-    seen[start] = 1;
-    stack.push(start);
-    while (stack.length > 0) {
-      const p = stack.pop();
-      component.push(p);
-      const x = p % width;
-      const y = (p - x) / width;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        const ny = y + dy;
-        if (ny < 0 || ny >= height) continue;
-        for (let dx = -1; dx <= 1; dx += 1) {
-          if (dx === 0 && dy === 0) continue;
-          const nx = x + dx;
-          if (nx < 0 || nx >= width) continue;
-          const np = ny * width + nx;
-          if (seen[np] === 0 && rgba[np * 4 + 3] >= 128) {
-            seen[np] = 1;
-            stack.push(np);
-          }
-        }
-      }
-    }
-    if (component.length < minSize) {
-      let touchesHidden = false;
-      let touchesVisibleHair = false;
-      for (const p of component) {
-        if (visibleHairMask[p] === 1) touchesVisibleHair = true;
-        const cx = p % width;
-        const cy = (p - cx) / width;
-        for (let dy = -2; dy <= 2 && !touchesHidden; dy += 1) {
-          const ny = cy + dy;
-          if (ny < 0 || ny >= height) continue;
-          for (let dx = -2; dx <= 2; dx += 1) {
-            const nx = cx + dx;
-            if (nx < 0 || nx >= width) continue;
-            if (hiddenMask[ny * width + nx] === 1) {
-              touchesHidden = true;
-              break;
-            }
-          }
-        }
-      }
-      if (touchesHidden && !touchesVisibleHair) {
-        for (const p of component) rgba.fill(0, p * 4, p * 4 + 4);
-      }
-    }
-  }
 }
 
 function compactOverrides(source) {
@@ -180,6 +127,11 @@ export async function startStudio() {
 
   const vp = bundle.viewport;
   const cell = bundle.cell;
+  const outfitCatalog = [{ id: 'none', label: 'Base only' }, ...Object.values(bundle.outfits ?? {})];
+  const outfitLabel = (id) => outfitCatalog.find((outfit) => outfit.id === id)?.label ?? id;
+  const defaultOutfit = bundle.defaultOutfit && bundle.outfits?.[bundle.defaultOutfit]
+    ? bundle.defaultOutfit
+    : (bundle.outfits?.adventurer_tunic ? 'adventurer_tunic' : 'none');
   const indexPathCache = new Map();
   const renderCache = new Map();
   const layerRenderCache = new Map();
@@ -217,18 +169,16 @@ export async function startStudio() {
     return rendered;
   };
 
-  const renderHairLayer = (layer, strip, preset) => {
+  const renderLayerSprite = (layer, paletteSet, preset) => {
     let presets = layerRenderCache.get(layer);
     if (!presets) {
       presets = new Map();
       layerRenderCache.set(layer, presets);
     }
     if (presets.has(preset)) return presets.get(preset);
-    const colors = strip.luts[preset] ?? strip.palette;
+    const colors = paletteSet.luts[preset] ?? paletteSet.palette;
     const indices = basenameBytes(layer.indices);
     const rgba = new Uint8Array(layer.width * layer.height * 4);
-    const hairMask = new Uint8Array(layer.width * layer.height);
-    let outlineColor;
     for (let i = 0; i < indices.length; i += 1) {
       const idx = indices[i];
       if (idx === layer.transparentIndex || idx >= colors.length) continue;
@@ -237,14 +187,8 @@ export async function startStudio() {
       rgba[i * 4 + 1] = c[1];
       rgba[i * 4 + 2] = c[2];
       rgba[i * 4 + 3] = 255;
-      if (strip.groups[idx] === 'outline') outlineColor ??= c;
-      else hairMask[i] = 1;
     }
-    if (!outlineColor) {
-      const outlineIdx = strip.groups.findIndex((group) => group === 'outline');
-      if (outlineIdx >= 0) outlineColor = colors[outlineIdx];
-    }
-    const rendered = { width: layer.width, height: layer.height, rgba, hairMask, outlineColor };
+    const rendered = { width: layer.width, height: layer.height, rgba };
     presets.set(preset, rendered);
     return rendered;
   };
@@ -364,6 +308,7 @@ export async function startStudio() {
     playing: true,
     weapon: null,
     hat: null,
+    outfit: defaultOutfit,
     palette: 'original',
     outline: false,
     flip: false,
@@ -385,7 +330,9 @@ export async function startStudio() {
   let composeVersion = 0;
   let editorControls = new Map();
 
-  const currentGearId = (slotId = state.slot) => slotId === 'weapon' ? state.weapon : slotId === 'headgear' ? state.hat : null;
+  const currentGearId = (slotId = state.slot) => (
+    slotId === 'weapon' || slotId === 'weapon_float' ? state.weapon : slotId === 'headgear' ? state.hat : null
+  );
   const currentGear = (slotId = state.slot) => {
     const id = currentGearId(slotId);
     return id ? (bundle.weapons[id] ?? bundle.hats[id] ?? null) : null;
@@ -400,6 +347,7 @@ export async function startStudio() {
   if (actionIds.includes(params.get('action'))) state.action = params.get('action');
   if (params.get('weapon') && bundle.weapons[params.get('weapon')]) state.weapon = params.get('weapon');
   if (params.get('hat') && bundle.hats[params.get('hat')]) state.hat = params.get('hat');
+  if (outfitCatalog.some((outfit) => outfit.id === params.get('outfit'))) state.outfit = params.get('outfit');
   if (PALETTES.includes(params.get('palette'))) state.palette = params.get('palette');
   const zoomParam = Number(params.get('zoom'));
   if (ZOOMS.includes(zoomParam)) state.zoom = zoomParam;
@@ -419,6 +367,7 @@ export async function startStudio() {
   const sheetCanvas = byId('sheet-canvas');
   const actionTabs = byId('action-tabs');
   const weaponList = byId('weapon-list');
+  const outfitList = byId('outfit-list');
   const hatList = byId('hat-list');
   const paletteList = byId('palette-list');
   const zoomList = byId('zoom-list');
@@ -450,6 +399,8 @@ export async function startStudio() {
   const hairStatus = byId('hair-status');
   const hairModeField = byId('hair-mode-field');
   const hairModeSelector = byId('hair-mode-selector');
+  const carryModeField = byId('carry-mode-field');
+  const carryModeSelector = byId('carry-mode-selector');
   const slotHelp = byId('slot-help');
   const slotSave = byId('slot-save');
   const slotReset = byId('slot-reset');
@@ -484,7 +435,8 @@ export async function startStudio() {
       x: itemAll?.anchor?.x ?? slotAll?.anchor?.x ?? gear.anchor.x,
       y: itemAll?.anchor?.y ?? slotAll?.anchor?.y ?? gear.anchor.y,
     };
-    const baseRotation = gear.rotateWithSocket ? socket.angleDeg - gear.defaultAxisDeg : 0;
+    const rotatesWithForearm = slotId !== 'weapon_float' && gear.rotateWithSocket;
+    const baseRotation = rotatesWithForearm ? socket.angleDeg - gear.defaultAxisDeg : 0;
     const rotationDeg = baseRotation + (itemAll?.rotationDeg ?? 0) + (slotAll?.rotationDeg ?? 0) + (slotFrame?.angleDeg ?? 0) + (itemFrame?.angleDeg ?? 0);
     const layer = itemFrame?.layer ?? slotFrame?.layer ?? itemAll?.layer ?? slotAll?.layer ?? socket.layer;
     const scale = (gear.scale ?? 1) * (itemAll?.scale ?? 1) * (slotAll?.scale ?? 1);
@@ -495,6 +447,24 @@ export async function startStudio() {
     const dx = (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
     const dy = (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
     return { offsetX, offsetY, anchor, dx, dy, rotationDeg, layer, scale, hairMode };
+  };
+
+  const weaponCarryMode = (weaponId = state.weapon, actionId = state.action, overrides = state.overrides) => {
+    if (!weaponId) return 'float';
+    const override = overrides.items?.[weaponId]?.all?.carryMode;
+    if (CARRY_MODES.includes(override)) return override;
+    return bundle.actions[actionId]?.weaponSocket === 'hand_R' ? 'hand' : 'float';
+  };
+  const carrySocket = (carry) => carry === 'hand' ? 'hand_R' : carry === 'back' ? 'back' : 'weapon_float';
+  const carrySlot = (carry) => carry === 'hand' ? 'weapon' : 'weapon_float';
+  const weaponAttach = (weaponId, actionId, frameIndex, overrides = state.overrides) => {
+    if (!weaponId) return null;
+    const gear = bundle.weapons[weaponId];
+    if (!gear) return null;
+    const carry = weaponCarryMode(weaponId, actionId, overrides);
+    const socketId = carrySocket(carry);
+    const slotId = carrySlot(carry);
+    return { gear, carry, socketId, slotId };
   };
 
   const slotBaseOffset = (slotId, actionId = state.action, frameIndex = state.frame) => {
@@ -520,7 +490,7 @@ export async function startStudio() {
   const composeFrame = (stateSnapshot, frameIndex) => {
     const action = bundle.actions[stateSnapshot.action];
     const baseStrip = renderSprite(action.strip, stateSnapshot.palette);
-    const fullFrame = sliceFrame(baseStrip, frameIndex);
+    const baseCell = sliceFrame(baseStrip, frameIndex);
     const sockets = {};
     for (const [key, socket] of Object.entries(action.sockets[frameIndex].sockets)) {
       sockets[key] = { ...socket, y: socket.y + vp.baseOffsetY };
@@ -534,83 +504,28 @@ export async function startStudio() {
     const showBangs = stateSnapshot.hairBangs;
     const showBack = stateSnapshot.hairBack && hatMode !== 'helmet';
     const showTop = stateSnapshot.hairTop && (hatMode === null || hatMode === 'accessory');
-    const anyHidden = !showBangs || !showBack || !showTop;
-    const hairFrame = action.hairLayers?.frames?.[frameIndex] ?? action.hairLayers?.frames?.find((f) => f.frame === frameIndex + 1);
+    const hairSet = action.hairLayers;
+    const hairFrame = hairSet?.frames?.[frameIndex] ?? hairSet?.frames?.find((frame) => frame.frame === frameIndex + 1);
+    const bangsCell = hairFrame && hairSet ? renderLayerSprite(hairFrame.hair_bangs, hairSet, stateSnapshot.palette) : null;
+    const backCell = hairFrame && hairSet ? renderLayerSprite(hairFrame.hair_back, hairSet, stateSnapshot.palette) : null;
+    const topCell = hairFrame && hairSet ? renderLayerSprite(hairFrame.hair_top, hairSet, stateSnapshot.palette) : null;
+    const outfitSet = stateSnapshot.outfit !== 'none' ? action.outfits?.[stateSnapshot.outfit] : null;
+    const outfitFrame = outfitSet?.frames?.[frameIndex];
+    const outfitCell = outfitFrame ? renderLayerSprite(outfitFrame, outfitSet, stateSnapshot.palette) : null;
     const hairTop = resolveHairTop(stateSnapshot.action, frameIndex);
-    const topTransformed = showTop && hairTop.active;
-    const useHairLayers = Boolean(hairFrame) && (anyHidden || topTransformed);
-
-    let baseCell = fullFrame;
-    let hairTopLayer = null;
-    if (useHairLayers && hairFrame) {
-      const bangsLayer = renderHairLayer(hairFrame.hair_bangs, action.strip, stateSnapshot.palette);
-      const backLayer = renderHairLayer(hairFrame.hair_back, action.strip, stateSnapshot.palette);
-      const topLayer = renderHairLayer(hairFrame.hair_top, action.strip, stateSnapshot.palette);
-      hairTopLayer = topLayer;
-      const coreRgba = new Uint8Array(fullFrame.rgba);
-      for (const layer of [bangsLayer, backLayer, topLayer]) {
-        for (let i = 0; i < cell * cell; i += 1) {
-          if (layer.rgba[i * 4 + 3] >= 128) coreRgba.fill(0, i * 4, i * 4 + 4);
-        }
-      }
-      const blitCellLayer = (layer) => {
-        for (let i = 0; i < cell * cell; i += 1) {
-          if (layer.rgba[i * 4 + 3] >= 128) coreRgba.set(layer.rgba.subarray(i * 4, i * 4 + 4), i * 4);
-        }
-      };
-      const visibleLayers = [];
-      if (showBack) visibleLayers.push(backLayer);
-      if (showBangs) visibleLayers.push(bangsLayer);
-      if (showTop && !topTransformed) visibleLayers.push(topLayer);
-      for (const layer of visibleLayers) blitCellLayer(layer);
-      const visibleHairMask = new Uint8Array(cell * cell);
-      for (const layer of visibleLayers) {
-        if (!layer.hairMask) continue;
-        for (let i = 0; i < cell * cell; i += 1) if (layer.hairMask[i] === 1) visibleHairMask[i] = 1;
-      }
-      if (anyHidden) {
-        const hiddenMask = new Uint8Array(cell * cell);
-        const hiddenLayers = [
-          ...(showBack ? [] : [backLayer]),
-          ...(showBangs ? [] : [bangsLayer]),
-          ...(showTop ? [] : [topLayer]),
-        ];
-        for (const layer of hiddenLayers) {
-          for (let i = 0; i < cell * cell; i += 1) {
-            if (layer.rgba[i * 4 + 3] >= 128) hiddenMask[i] = 1;
-          }
-        }
-        pruneSmallOpaqueComponents(coreRgba, cell, cell, hiddenMask, visibleHairMask, 8);
-      }
-      if (anyHidden && visibleLayers.some((layer) => layer.hairMask)) {
-        const capColor = visibleLayers.find((layer) => layer.outlineColor)?.outlineColor ?? [0, 0, 0];
-        for (let y = 0; y < cell; y += 1) {
-          for (let x = 0; x < cell; x += 1) {
-            const p = y * cell + x;
-            if (coreRgba[p * 4 + 3] >= 128) continue;
-            const nearHair = (x > 0 && visibleHairMask[p - 1] === 1)
-              || (x < cell - 1 && visibleHairMask[p + 1] === 1)
-              || (y > 0 && visibleHairMask[p - cell] === 1)
-              || (y < cell - 1 && visibleHairMask[p + cell] === 1);
-            if (!nearHair) continue;
-            coreRgba[p * 4] = capColor[0]; coreRgba[p * 4 + 1] = capColor[1]; coreRgba[p * 4 + 2] = capColor[2]; coreRgba[p * 4 + 3] = 255;
-          }
-        }
-      }
-      baseCell = { width: cell, height: cell, rgba: coreRgba };
-    }
-
-    const baseViewport = { width: vp.width, height: vp.height, rgba: new Uint8Array(vp.width * vp.height * 4) };
-    blit(baseViewport, baseCell, 0, vp.baseOffsetY);
+    const topTransformed = showTop && hairTop.active && Boolean(topCell);
 
     const camera = { width: vp.width, height: vp.height, rgba: new Uint8Array(vp.width * vp.height * 4) };
+    const drawCell = (sprite) => {
+      if (sprite) blit(camera, sprite, 0, vp.baseOffsetY);
+    };
     const drawHairTop = () => {
-      if (!hairTopLayer) return;
+      if (!topCell) return;
       const anchor = { x: hairTop.anchor.x, y: hairTop.anchor.y };
       drawGear(
         camera,
         { anchor, mount: 'headwear' },
-        hairTopLayer,
+        topCell,
         hairTop.dx,
         vp.baseOffsetY + hairTop.dy,
         hairTop.rotationDeg,
@@ -620,13 +535,23 @@ export async function startStudio() {
     };
 
     const attachments = [];
-    for (const [id, kind] of [[stateSnapshot.weapon, 'weapon'], [stateSnapshot.hat, 'hat']]) {
-      if (!id) continue;
-      const gear = gearFor(id);
+    if (stateSnapshot.weapon) {
+      const weapon = weaponAttach(stateSnapshot.weapon, stateSnapshot.action, frameIndex, stateSnapshot.overrides);
+      if (weapon) {
+        const socket = sockets[weapon.socketId];
+        if (socket) {
+          const resolved = resolveGear(weapon.gear, weapon.slotId, socket, stateSnapshot.action, frameIndex, stateSnapshot.overrides);
+          attachments.push({ gear: weapon.gear, socket, slotId: weapon.slotId, resolved, z: socket.z });
+        }
+      }
+    }
+    if (stateSnapshot.hat) {
+      const gear = bundle.hats[stateSnapshot.hat];
       const socket = sockets[gear.socket];
-      const slotId = kind === 'weapon' ? 'weapon' : 'headgear';
-      const resolved = resolveGear(gear, slotId, socket, stateSnapshot.action, frameIndex, stateSnapshot.overrides);
-      attachments.push({ gear, socket, slotId, resolved, z: socket.z });
+      if (socket) {
+        const resolved = resolveGear(gear, 'headgear', socket, stateSnapshot.action, frameIndex, stateSnapshot.overrides);
+        attachments.push({ gear, socket, slotId: 'headgear', resolved, z: socket.z });
+      }
     }
     attachments.sort((a, b) => a.z - b.z);
     const drawList = (layer) => {
@@ -646,11 +571,17 @@ export async function startStudio() {
       }
     };
 
-    if (useHairLayers && topTransformed && hairTop.layer === 'back') drawHairTop();
-    drawList('back');
-    blit(camera, baseViewport, 0, 0);
-    if (useHairLayers && topTransformed && hairTop.layer !== 'back') drawHairTop();
-    drawList('front');
+    if (topTransformed && hairTop.layer === 'back') drawHairTop();
+    drawList('back'); // Z0 weapon_float / back
+    if (showBack && backCell) drawCell(backCell); // Z1 hair_back
+    drawCell(baseCell); // Z2 complete bald base_body
+    if (outfitCell) drawCell(outfitCell); // Z3 outfit layer
+    if (showBangs && bangsCell) drawCell(bangsCell); // Z4 hair_bangs
+    if (showTop && topCell && (!topTransformed || hairTop.layer !== 'back')) {
+      if (topTransformed) drawHairTop();
+      else drawCell(topCell); // Z5 hair_top
+    }
+    drawList('front'); // Z6 headgear + Z7 hand_R weapon
     let result = stateSnapshot.outline ? applyOutline(camera) : camera;
     if (stateSnapshot.flip) result = mirror(result);
     return result;
@@ -670,6 +601,7 @@ export async function startStudio() {
     search.set('action', state.action);
     search.set('weapon', state.weapon ?? 'none');
     search.set('hat', state.hat ?? 'none');
+    search.set('outfit', state.outfit);
     search.set('palette', state.palette);
     search.set('zoom', String(state.zoom));
     if (state.outline) search.set('outline', '1');
@@ -749,10 +681,11 @@ export async function startStudio() {
     playButton.textContent = state.playing ? 'Pause' : 'Play';
     const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
     const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
-    sheetMeta.textContent = `${state.action} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · L' : ''} · 4 frames at 4×`;
+    const outfitText = outfitLabel(state.outfit);
+    sheetMeta.textContent = `${state.action} · ${outfitText} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · L' : ''} · 4 frames at 4×`;
     downloadButton.textContent = `Download PNG · ${state.zoom}×`;
-    rigFootnote.textContent = `hand_R · head_top · hair_bangs+hair_back+hair_top · ${state.outline ? 'outline ON' : 'outline OFF'} · LUT ${state.palette}`;
-    statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
+    rigFootnote.textContent = `Z0 weapon_float/back · Z1 hair_back · Z2 base_body · Z3 ${outfitText} · Z4 hair_bangs · Z5 hair_top · Z6 headgear · Z7 hand · ${state.outline ? 'outline ON' : 'outline OFF'} · LUT ${state.palette}`;
+    statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${outfitText} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
     const dur = bundle.telemetry?.extraction?.[state.action];
     if (dur) rigFootnote.title = `leak_pct=${dur.leak_pct}% · floatingFootAlert=${dur.floatingFootAlert}`;
     applyStatusError();
@@ -760,7 +693,7 @@ export async function startStudio() {
 
   const stageFrameCache = new Map();
   const frameCanvas = (stateSnapshot, frameIndex) => {
-    const key = `${composeVersion}|${stateSnapshot.action}|${stateSnapshot.weapon ?? ''}|${stateSnapshot.hat ?? ''}|${stateSnapshot.palette}|${stateSnapshot.outline}|${stateSnapshot.flip}|${stateSnapshot.hairBangs}|${stateSnapshot.hairBack}|${stateSnapshot.hairTop}|${frameIndex}`;
+    const key = `${composeVersion}|${stateSnapshot.action}|${stateSnapshot.weapon ?? ''}|${stateSnapshot.hat ?? ''}|${stateSnapshot.outfit}|${stateSnapshot.palette}|${stateSnapshot.outline}|${stateSnapshot.flip}|${stateSnapshot.hairBangs}|${stateSnapshot.hairBack}|${stateSnapshot.hairTop}|${frameIndex}`;
     let canvas = stageFrameCache.get(key);
     if (!canvas) {
       canvas = canvasFromRgba(composeFrame(stateSnapshot, frameIndex));
@@ -839,14 +772,14 @@ export async function startStudio() {
     };
 
     const activeSocketId = SLOT_SOCKET[state.slot];
-    for (const socketId of ['head_top', 'hand_R', 'hand_L', 'back']) {
+    for (const socketId of ['head_top', 'hand_R', 'hand_L', 'back', 'weapon_float']) {
       const socket = socketMap[socketId];
       if (!socket) continue;
       const px = toScreenX(socket.x);
       const py = toScreenY(socket.y);
       drawCross(px, py, socketId === activeSocketId ? 8 : 6, socketId === activeSocketId ? baseColor : socketColor, 2);
       if (socketId !== activeSocketId) {
-        const below = socketId === 'head_top' || socketId === 'back';
+        const below = socketId === 'head_top' || socketId === 'back' || socketId === 'weapon_float';
         drawLabel(px, py, socketId, socketColor, below);
       }
     }
@@ -875,17 +808,25 @@ export async function startStudio() {
     drawCross(baseX, baseY, 10, baseColor, 3);
     drawLabel(baseX, baseY, `slot base · ${activeSocketId}`, baseColor, true);
 
-    const gear = state.slot === 'weapon'
+    const isWeaponSlot = state.slot === 'weapon' || state.slot === 'weapon_float';
+    const gear = isWeaponSlot
       ? (state.weapon ? bundle.weapons[state.weapon] : null)
       : (state.hat ? bundle.hats[state.hat] : null);
     if (!gear) return;
-    const resolved = resolveGear(gear, state.slot, activeSocket, state.action, state.frame);
-    const itemX = toScreenX(activeSocket.x + resolved.offsetX);
-    const itemY = toScreenY(activeSocket.y + resolved.offsetY);
+    let gearSocket = activeSocket;
+    let gearSlot = state.slot;
+    if (isWeaponSlot) {
+      const carry = weaponCarryMode(state.weapon, state.action, state.overrides);
+      gearSocket = socketMap[carrySocket(carry)] ?? activeSocket;
+      gearSlot = carrySlot(carry);
+    }
+    const resolved = resolveGear(gear, gearSlot, gearSocket, state.action, state.frame);
+    const itemX = toScreenX(gearSocket.x + resolved.offsetX);
+    const itemY = toScreenY(gearSocket.y + resolved.offsetY);
     drawConnector(baseX, baseY, itemX, itemY);
     drawCross(itemX, itemY, 9, itemColor, 3);
-    const deltaX = resolved.offsetX - baseOffset.x;
-    const deltaY = resolved.offsetY - baseOffset.y;
+    const deltaX = (gearSocket.x + resolved.offsetX) - (activeSocket.x + baseOffset.x);
+    const deltaY = (gearSocket.y + resolved.offsetY) - (activeSocket.y + baseOffset.y);
     const shiftTag = deltaX !== 0 || deltaY !== 0 ? ` (${deltaX >= 0 ? '+' : ''}${deltaX}, ${deltaY >= 0 ? '+' : ''}${deltaY})` : '';
     drawLabel(itemX, itemY, `${gear.label} anchor${shiftTag}`, itemColor, false);
   };
@@ -941,8 +882,7 @@ export async function startStudio() {
     }
   };
 
-  const drawGearThumb = (canvas, gear, preset) => {
-    const sprite = renderSprite(gear.sprite, preset);
+  const drawSpriteThumb = (canvas, sprite) => {
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -955,17 +895,54 @@ export async function startStudio() {
       Math.round((canvas.width - dw) / 2), Math.round((canvas.height - dh) / 2), dw, dh,
     );
   };
+  const drawGearThumb = (canvas, gear, preset) => drawSpriteThumb(canvas, renderSprite(gear.sprite, preset));
 
   const onCharacterGearChanged = (kind) => {
     bumpComposition();
-    const slotForKind = kind === 'weapon' ? 'weapon' : kind === 'hat' ? 'headgear' : null;
-    if (slotForKind && state.slot === slotForKind) {
+    if (kind === 'weapon' && (state.slot === 'weapon' || state.slot === 'weapon_float')) {
+      state.target = currentGear() ? 'item' : 'slot';
+    } else if (kind === 'hat' && state.slot === 'headgear') {
       state.target = currentGear() ? 'item' : 'slot';
     } else if (state.slot === 'hair_top') {
       state.target = 'hair';
     }
     if (state.tab === 'slots') buildEditorControls();
     renderAll();
+  };
+
+  const renderOutfitGroup = () => {
+    if (!outfitList) return;
+    outfitList.replaceChildren();
+    const buttons = new Map();
+    for (const outfit of outfitCatalog) {
+      const button = el('button', 'item-card');
+      button.type = 'button';
+      button.dataset.id = outfit.id;
+      button.setAttribute('aria-pressed', String(state.outfit === outfit.id));
+      const thumb = el('span', `item-thumb${outfit.id === 'none' ? ' empty' : ''}`);
+      if (outfit.id === 'none') {
+        thumb.textContent = '—';
+      } else {
+        const canvas = document.createElement('canvas');
+        canvas.width = 56;
+        canvas.height = 56;
+        const firstAction = bundle.actions[actionIds[0]];
+        const set = firstAction?.outfits?.[outfit.id];
+        const frame = set?.frames?.[0];
+        if (set && frame) drawSpriteThumb(canvas, renderLayerSprite(frame, set, state.palette));
+        thumb.append(canvas);
+      }
+      button.append(thumb, el('span', 'item-label', outfit.label));
+      button.addEventListener('click', () => {
+        if (state.outfit === outfit.id) return;
+        state.outfit = outfit.id;
+        for (const [id, node] of buttons) node.setAttribute('aria-pressed', String(id === outfit.id));
+        bumpComposition();
+        renderAll();
+      });
+      buttons.set(outfit.id, button);
+      outfitList.append(button);
+    }
   };
 
   const renderItemGroup = (container, kind, currentId) => {
@@ -1050,6 +1027,7 @@ export async function startStudio() {
         for (const [key, node] of buttons) node.setAttribute('aria-pressed', String(key === preset));
         bumpComposition();
         renderItemGroup(weaponList, 'weapon', state.weapon);
+        renderOutfitGroup();
         renderItemGroup(hatList, 'hat', state.hat);
         renderAll();
       });
@@ -1269,6 +1247,15 @@ export async function startStudio() {
       const mode = currentHairMode() ?? 'hat';
       for (const button of hairModeSelector.querySelectorAll('[data-hair-mode]')) {
         button.setAttribute('aria-pressed', String(button.dataset.hairMode === mode));
+      }
+    }
+    const showCarryMode = (state.slot === 'weapon' || state.slot === 'weapon_float')
+      && activeTarget() === 'item' && Boolean(gear) && gear.kind === 'weapon';
+    if (carryModeField) carryModeField.hidden = !showCarryMode;
+    if (carryModeSelector) {
+      const carry = weaponCarryMode(state.weapon, state.action, state.overrides);
+      for (const button of carryModeSelector.querySelectorAll('[data-carry-mode]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.carryMode === carry));
       }
     }
     slotControls.replaceChildren();
@@ -1528,6 +1515,25 @@ export async function startStudio() {
       renderAll();
     });
   }
+  if (carryModeSelector) {
+    for (const button of carryModeSelector.querySelectorAll('[data-carry-mode]')) {
+      button.addEventListener('click', () => {
+        const gear = currentGear(state.slot);
+        const mode = button.dataset.carryMode;
+        if (!gear || gear.kind !== 'weapon' || !CARRY_MODES.includes(mode)) return;
+        state.overrides.items ??= {};
+        const entry = state.overrides.items[gear.id] ?? {};
+        entry.all ??= {};
+        entry.all.carryMode = mode;
+        state.overrides.items[gear.id] = entry;
+        state.slot = mode === 'hand' ? 'weapon' : 'weapon_float';
+        state.target = 'item';
+        bumpComposition();
+        buildEditorControls();
+        renderAll();
+      });
+    }
+  }
   if (hairModeSelector) {
     for (const button of hairModeSelector.querySelectorAll('[data-hair-mode]')) {
       button.addEventListener('click', () => {
@@ -1628,7 +1634,7 @@ export async function startStudio() {
     frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
     const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
     const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
-    statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
+    statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${outfitLabel(state.outfit)} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
     applyStatusError();
     if (state.tab === 'slots' && state.scope === 'frame') syncEditorValues();
   };
@@ -1758,6 +1764,7 @@ export async function startStudio() {
   buildZoom();
   buildTimeline();
   renderItemGroup(weaponList, 'weapon', state.weapon);
+  renderOutfitGroup();
   renderItemGroup(hatList, 'hat', state.hat);
   buildPalettes();
   buildEditorControls();
