@@ -102,6 +102,8 @@ button { color: inherit; }
 .divider { width: 1px; height: 1.5rem; background: var(--line-strong); margin: 0 0.2rem; }
 
 .segmented { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: rgba(9, 11, 16, 0.65); }
+#action-tabs { flex-wrap: wrap; max-width: 100%; }
+#action-tabs button { min-height: 1.65rem; padding: 0.18rem 0.48rem; font-size: 0.66rem; }
 .segmented button, .zoom-row button {
   min-height: 2rem;
   padding: 0.25rem 0.72rem;

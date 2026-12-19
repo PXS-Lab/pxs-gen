@@ -130,6 +130,21 @@ test('GET and HEAD serve root, assets and all four vendor subtrees over loopback
   }
 });
 
+test('serves the viewer stylesheet and shell references both assets', async (t) => {
+  const { server } = await makeServer(t);
+  const stylesCss = await readFile(fileURLToPath(new URL('../assets/styles.css', import.meta.url)), 'utf8');
+  const [page, stylesAsset] = await Promise.all([
+    rawRequest(server.port, '/'),
+    rawRequest(server.port, '/assets/styles.css'),
+  ]);
+  assert.equal(page.status, 200);
+  assert.equal(stylesAsset.status, 200);
+  assert.equal(stylesAsset.headers['content-type'], 'text/css; charset=utf-8');
+  assert.equal(stylesAsset.body, stylesCss);
+  assert.ok(page.body.includes('./assets/styles.css'));
+  assert.ok(page.body.includes('./assets/app.js'));
+});
+
 test('GET and HEAD are the only served methods', async (t) => {
   const { server } = await makeServer(t);
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {

@@ -11,7 +11,16 @@ const PALETTE_COPY = {
   forest: 'moss + brass',
 };
 const ZOOMS = [6, 8, 10];
-const ACTION_TITLES = { walk: 'Walk cycle', attack: 'Attack arc' };
+const ACTION_LABELS = {
+  idle: 'Idle',
+  walk: 'Walk',
+  run: 'Run',
+  jump: 'Jump',
+  attack: 'Attack',
+  hit: 'Hit',
+  cast: 'Cast',
+};
+const actionLabel = (id) => ACTION_LABELS[id] ?? `${id.charAt(0).toUpperCase()}${id.slice(1)}`;
 const SLOT_IDS = ['weapon', 'weapon_float', 'headgear', 'hair_top'];
 const SLOT_SOCKET = { weapon: 'hand_R', weapon_float: 'weapon_float', headgear: 'head_top', hair_top: 'head_top' };
 const SLOT_SCHEMA = 'pxs-slot-overrides/1';
@@ -127,6 +136,7 @@ export async function startStudio() {
 
   const vp = bundle.viewport;
   const cell = bundle.cell;
+  const actionIds = Object.keys(bundle.actions);
   const outfitCatalog = [{ id: 'none', label: 'Base only' }, ...Object.values(bundle.outfits ?? {})];
   const outfitLabel = (id) => outfitCatalog.find((outfit) => outfit.id === id)?.label ?? id;
   const defaultOutfit = bundle.defaultOutfit && bundle.outfits?.[bundle.defaultOutfit]
@@ -303,7 +313,7 @@ export async function startStudio() {
   const gearFor = (id) => (id ? (bundle.weapons[id] ?? bundle.hats[id]) : null);
 
   const state = {
-    action: 'walk',
+    action: actionIds[0],
     frame: 0,
     playing: true,
     weapon: null,
@@ -343,7 +353,6 @@ export async function startStudio() {
   };
 
   const params = new URLSearchParams(location.search);
-  const actionIds = Object.keys(bundle.actions);
   if (actionIds.includes(params.get('action'))) state.action = params.get('action');
   if (params.get('weapon') && bundle.weapons[params.get('weapon')]) state.weapon = params.get('weapon');
   if (params.get('hat') && bundle.hats[params.get('hat')]) state.hat = params.get('hat');
@@ -666,8 +675,8 @@ export async function startStudio() {
   const syncMeta = () => {
     const action = currentAction();
     const n = frameCount();
-    actionTitle.textContent = ACTION_TITLES[state.action] ?? state.action;
-    actionMeta.textContent = `${n} frames · ${action.frameDurationMs} ms · ${action.loop ? 'loop' : 'one-shot'}`;
+    actionTitle.textContent = actionLabel(state.action);
+    actionMeta.textContent = `${n} frames · ${action.frameDurationMs} ms · ${action.loop ? 'loop' : 'non-loop'}`;
     frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
     zoomCaption.textContent = `Warm paper ${state.zoom}× · nearest-neighbor`;
     outlineToggle.checked = state.outline;
@@ -956,8 +965,8 @@ export async function startStudio() {
         const canvas = document.createElement('canvas');
         canvas.width = 56;
         canvas.height = 56;
-        const firstAction = bundle.actions[actionIds[0]];
-        const set = firstAction?.outfits?.[outfit.id];
+        const activeAction = currentAction();
+        const set = activeAction?.outfits?.[outfit.id];
         const frame = set?.frames?.[0];
         if (set && frame) drawSpriteThumb(canvas, trimSpriteToOpaque(renderLayerSprite(frame, set, state.palette)));
         thumb.append(canvas);
@@ -1012,19 +1021,18 @@ export async function startStudio() {
     actionTabs.replaceChildren();
     const buttons = new Map();
     for (const id of actionIds) {
-      const button = el('button', undefined, id.charAt(0).toUpperCase() + id.slice(1));
+      const button = el('button', undefined, actionLabel(id));
       button.type = 'button';
       button.dataset.action = id;
       button.setAttribute('aria-pressed', String(state.action === id));
       button.addEventListener('click', () => {
-        if (state.action === id) return;
         state.action = id;
         state.frame = 0;
-        accumulator = 0;
-        lastTs = 0;
         for (const [key, node] of buttons) node.setAttribute('aria-pressed', String(key === id));
         buildTimeline();
+        renderOutfitGroup();
         if (state.tab === 'slots') buildEditorControls();
+        setPlaying(true);
         renderAll();
       });
       buttons.set(id, button);
@@ -1034,7 +1042,7 @@ export async function startStudio() {
 
   const buildPalettes = () => {
     paletteList.replaceChildren();
-    const baseStrip = bundle.actions[actionIds[0]].strip;
+    const baseStrip = currentAction().strip;
     const buttons = new Map();
     for (const preset of PALETTES) {
       const button = el('button', 'palette-btn');
@@ -1657,12 +1665,15 @@ export async function startStudio() {
   const setPlaying = (playing) => {
     state.playing = playing;
     stopLoop();
-    syncMeta();
     if (playing) {
       const action = currentAction();
-      if (!action.loop && state.frame >= frameCount() - 1) state.frame = 0;
+      if (!action.loop && state.frame >= frameCount() - 1) {
+        state.frame = 0;
+        drawStage();
+      }
       rafId = requestAnimationFrame(tick);
     }
+    syncMeta();
   };
 
   const nextFrame = (auto) => {
@@ -1702,7 +1713,11 @@ export async function startStudio() {
     const duration = Math.max(16, currentAction().frameDurationMs);
     while (accumulator >= duration) {
       accumulator -= duration;
-      if (!nextFrame(true)) return;
+      if (!nextFrame(true)) {
+        drawStage();
+        syncFrameOnly();
+        return;
+      }
     }
     drawStage();
     syncFrameOnly();
@@ -1806,11 +1821,11 @@ export async function startStudio() {
   const stats = document.querySelectorAll('.top-stats .stat strong');
   if (stats[1]) stats[1].textContent = `${bundle.cell} × ${vp.height}`;
   if (stats[2]) {
-    const firstFrame = bundle.actions[actionIds[0]]?.sockets?.[0]?.sockets;
+    const firstFrame = currentAction()?.sockets?.[0]?.sockets;
     const socketCount = firstFrame ? Object.keys(firstFrame).length : 0;
     if (socketCount > 0) stats[2].textContent = String(socketCount);
   }
-  const baseColors = bundle.actions[actionIds[0]].strip.palette.length;
+  const baseColors = currentAction().strip.palette.length;
   const paletteBadge = byId('palette-title')?.closest('.card')?.querySelector('.badge');
   if (paletteBadge) paletteBadge.textContent = `${baseColors} colors`;
   await loadServerOverrides();

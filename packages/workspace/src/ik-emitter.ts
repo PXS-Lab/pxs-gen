@@ -70,6 +70,8 @@ export interface ActionSpec {
   loop?: boolean;
   /** Default weapon socket for this action: locomotion floats behind, combat grips hand_R. */
   weaponSocket?: ActionWeaponSocket;
+  /** Keep airborne frames lifted above the grounded strip baseline during extraction. */
+  preserveAirLift?: boolean;
   frames: readonly ActionKeyframe[];
 }
 
