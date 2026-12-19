@@ -12,6 +12,8 @@ export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'cozy_48' | 'studio_64
 export type PerspectiveKind = 'side2' | 'topdown4' | 'iso8' | 'quad_iso8';
 export type SocketId = 'hand_R' | 'hand_L' | 'head_top' | 'back';
 export type SocketLayer = 'back' | 'front';
+export type HairOcclusionMode = 'helmet' | 'hat' | 'accessory';
+export const HAIR_OCCLUSION_MODES: readonly HairOcclusionMode[] = ['helmet', 'hat', 'accessory'];
 export type CardLayout = '1x4' | '2x4';
 
 export interface VirtualGridSpec {
@@ -114,10 +116,14 @@ export interface RigBoxRatios {
 }
 
 export interface HeadHairSplit {
-  /** Normalized cell box bounding the head/hair region (base layer scope). */
+  /** Normalized cell box bounding the head/hair region. */
   headBox: RigBoxRatios;
-  /** Normalized cell box for removable crown hair (hair_top scope). */
+  /** Normalized cell box for upper crown/top tufts (hair_top). */
   crownBox: RigBoxRatios;
+  /** Normalized cell box for forehead bangs and inner temple strands (hair_bangs). */
+  bangsBox: RigBoxRatios;
+  /** Normalized cell box for back-of-head volume, nape and outer side hair (hair_back). */
+  backBox: RigBoxRatios;
 }
 
 export interface RigProfile {
@@ -161,7 +167,9 @@ export const SIDE_CHIBI_64_PROFILE: RigProfile = {
   faceBudget: FACE_BUDGET.side_chibi_64,
   headHairSplit: {
     headBox: { x0: 0.18, y0: 0.0, x1: 0.84, y1: 0.55 },
-    crownBox: { x0: 0.18, y0: 0.0, x1: 0.84, y1: 0.25 },
+    crownBox: { x0: 0.18, y0: 0.0, x1: 0.84, y1: 0.17 },
+    bangsBox: { x0: 0.42, y0: 0.17, x1: 0.78, y1: 0.34 },
+    backBox: { x0: 0.18, y0: 0.17, x1: 0.86, y1: 0.55 },
   },
   body: {
     headRx: 14.4, headRy: 12.6, headRz: 12.6, headY: 39.5,

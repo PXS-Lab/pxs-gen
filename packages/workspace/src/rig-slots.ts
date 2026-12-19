@@ -7,7 +7,7 @@
  * removable hair_top layer.
  */
 
-import type { SocketLayer } from './rig-profile.ts';
+import { HAIR_OCCLUSION_MODES, type HairOcclusionMode, type SocketLayer } from './rig-profile.ts';
 
 export type RigSlotId = 'weapon' | 'headgear' | 'hair_top';
 export const RIG_SLOT_IDS: readonly RigSlotId[] = ['weapon', 'headgear', 'hair_top'];
@@ -26,6 +26,8 @@ export interface GearAllOverride {
 }
 
 export interface ItemAllOverride extends GearAllOverride {
+  hairMode?: HairOcclusionMode;
+  /** Legacy pre-hairMode flag (true -> 'hat', false -> 'accessory'). */
   hidesHairTop?: boolean;
 }
 
@@ -132,19 +134,28 @@ function readLayer(value: unknown, path: string, issues: SlotValidationIssue[]):
   return value;
 }
 
+function readHairMode(value: unknown, path: string, issues: SlotValidationIssue[]): HairOcclusionMode | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !HAIR_OCCLUSION_MODES.includes(value as HairOcclusionMode)) {
+    issues.push({ path, message: 'must be "helmet", "hat", or "accessory"' });
+    return undefined;
+  }
+  return value as HairOcclusionMode;
+}
+
 function readAllOverride(
   value: unknown,
   path: string,
   issues: SlotValidationIssue[],
-  allowHidesHairTop: boolean,
+  allowHairFields: boolean,
 ): ItemAllOverride | undefined {
   if (value === undefined) return undefined;
   if (!isPlainObject(value)) {
     issues.push({ path, message: 'must be an object' });
     return undefined;
   }
-  const allowed = allowHidesHairTop
-    ? ['offset', 'anchor', 'rotationDeg', 'layer', 'scale', 'hidesHairTop']
+  const allowed = allowHairFields
+    ? ['offset', 'anchor', 'rotationDeg', 'layer', 'scale', 'hairMode', 'hidesHairTop']
     : ['offset', 'anchor', 'rotationDeg', 'layer', 'scale'];
   rejectUnknownKeys(value, allowed, path, issues);
   const out: ItemAllOverride = {};
@@ -158,9 +169,13 @@ function readAllOverride(
   if (layer !== undefined) out.layer = layer;
   const scale = readNumber(value, 'scale', MIN_SCALE, MAX_SCALE, path, issues);
   if (scale !== undefined) out.scale = scale;
-  if (allowHidesHairTop && Object.hasOwn(value, 'hidesHairTop')) {
-    if (typeof value.hidesHairTop !== 'boolean') issues.push({ path: `${path}.hidesHairTop`, message: 'must be a boolean' });
-    else out.hidesHairTop = value.hidesHairTop;
+  if (allowHairFields) {
+    const hairMode = readHairMode(value.hairMode, `${path}.hairMode`, issues);
+    if (hairMode !== undefined) out.hairMode = hairMode;
+    if (Object.hasOwn(value, 'hidesHairTop')) {
+      if (typeof value.hidesHairTop !== 'boolean') issues.push({ path: `${path}.hidesHairTop`, message: 'must be a boolean' });
+      else out.hidesHairTop = value.hidesHairTop;
+    }
   }
   return out;
 }
@@ -309,6 +324,7 @@ export interface GearSlotGeometry {
   rotateWithSocket: boolean;
   defaultAxisDeg: number;
   scale?: number;
+  hairMode?: HairOcclusionMode;
   hidesHairTop?: boolean;
 }
 
@@ -329,7 +345,7 @@ export interface ResolvedGearTransform {
   rotationDeg: number;
   layer: SocketLayer;
   scale: number;
-  hidesHairTop: boolean;
+  hairMode: HairOcclusionMode;
 }
 
 /** Resolves slot-base + per-item all-frame/per-frame overrides for one socketed gear attachment. */
@@ -358,8 +374,13 @@ export function resolveGearSlot(
   const rotationDeg = baseRotation + (itemAll?.rotationDeg ?? 0) + (slotAll?.rotationDeg ?? 0) + (slotFrame?.angleDeg ?? 0) + (itemFrame?.angleDeg ?? 0);
   const layer = itemFrame?.layer ?? slotFrame?.layer ?? itemAll?.layer ?? slotAll?.layer ?? socket.layer;
   const scale = (gear.scale ?? 1) * (itemAll?.scale ?? 1) * (slotAll?.scale ?? 1);
-  const hidesHairTop = itemAll?.hidesHairTop ?? gear.hidesHairTop ?? false;
-  return { dx, dy, offsetX, offsetY, anchorX, anchorY, rotationDeg, layer, scale, hidesHairTop };
+  const gearMode = gear.hairMode
+    ?? (gear.hidesHairTop === true ? 'hat' : gear.hidesHairTop === false ? 'accessory' : undefined);
+  const legacyItemMode = itemAll?.hidesHairTop === undefined
+    ? undefined
+    : itemAll.hidesHairTop ? 'hat' : 'accessory';
+  const hairMode = itemAll?.hairMode ?? legacyItemMode ?? gearMode ?? 'accessory';
+  return { dx, dy, offsetX, offsetY, anchorX, anchorY, rotationDeg, layer, scale, hairMode };
 }
 
 export interface ResolvedHairTopTransform {

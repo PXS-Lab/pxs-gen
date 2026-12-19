@@ -26,8 +26,8 @@ import {
   type Rgb,
   type SemanticGroup,
 } from './indexed-palette.ts';
-import { resizeNearest, mirrorRgbaX, type GearSprite, type MountKind, type RgbaSprite } from './rig-compositor.ts';
-import type { HeadHairSplit, RigProfile, RigProfileId, SocketId } from './rig-profile.ts';
+import { resizeNearest, mirrorRgbaX, type GearSprite, type HairLayerSprite, type MountKind, type RgbaSprite } from './rig-compositor.ts';
+import type { HairOcclusionMode, HeadHairSplit, RigProfile, RigProfileId, SocketId } from './rig-profile.ts';
 import type { SlotOverrides } from './rig-slots.ts';
 
 export interface SerializedIndexedSprite {
@@ -51,7 +51,8 @@ export interface SerializedIndexedLayer {
 
 export interface SerializedHairFrame {
   frame: number;
-  hair_base: SerializedIndexedLayer;
+  hair_bangs: SerializedIndexedLayer;
+  hair_back: SerializedIndexedLayer;
   hair_top: SerializedIndexedLayer;
 }
 
@@ -67,7 +68,7 @@ export interface SerializedAction {
   loop: boolean;
   /** Horizontal 1x4 indexed strip: width = cell*4, height = cell. */
   strip: SerializedIndexedSprite;
-  /** Explicit per-frame hair_base + hair_top layers sharing strip palette indices. */
+  /** Explicit per-frame hair_bangs + hair_back + hair_top layers sharing strip palette indices. */
   hairLayers?: SerializedHairLayers;
   sockets: FrameSockets[];
 }
@@ -85,8 +86,8 @@ export interface SerializedGear {
   offset: { x: number; y: number };
   nativeSize: [number, number];
   targetSize: [number, number];
-  /** Headwear default: hides hair_top so no strands poke through. */
-  hidesHairTop: boolean;
+  /** Headgear hair occlusion mode; non-headwear gear is 'accessory'. */
+  hairMode: HairOcclusionMode;
   sprite: SerializedIndexedSprite;
 }
 
@@ -145,6 +146,9 @@ export interface RawGearInput {
   socket: SocketId;
   rotateWithSocket: boolean;
   defaultAxisDeg?: number;
+  /** Headgear occlusion mode (defaults: hat -> 'hat', weapon -> 'accessory'). */
+  hairMode?: HairOcclusionMode;
+  /** Legacy pre-hairMode flag (true -> 'hat', false -> 'accessory'). */
   hidesHairTop?: boolean;
 }
 
@@ -217,17 +221,19 @@ export function renderSerialized(sprite: SerializedIndexedSprite, preset: Palett
 }
 
 /** Renders one indexed layer with the parent action strip palette/LUT. */
-export function renderHairLayer(layer: SerializedIndexedLayer, strip: SerializedIndexedSprite, preset: PalettePresetName = 'original'): RgbaSprite {
+export function renderHairLayer(layer: SerializedIndexedLayer, strip: SerializedIndexedSprite, preset: PalettePresetName = 'original'): HairLayerSprite {
   const indices = new Uint8Array(Buffer.from(layer.indices, 'base64'));
   const colors = strip.luts[preset] ?? strip.palette;
   const rgba = new Uint8Array(layer.width * layer.height * 4);
+  const hairMask = new Uint8Array(layer.width * layer.height);
   for (let i = 0; i < indices.length; i += 1) {
     const idx = indices[i];
     if (idx === undefined || idx === layer.transparentIndex || idx >= colors.length) continue;
     const color = colors[idx];
     rgba[i * 4] = color[0]; rgba[i * 4 + 1] = color[1]; rgba[i * 4 + 2] = color[2]; rgba[i * 4 + 3] = 255;
+    if (strip.groups[idx] !== 'outline') hairMask[i] = 1;
   }
-  return { width: layer.width, height: layer.height, rgba };
+  return { width: layer.width, height: layer.height, rgba, hairMask };
 }
 
 function clampIndex(value: number, size: number): number {
@@ -244,8 +250,10 @@ function boxPixels(box: HeadHairSplit['crownBox'], cell: number): { x0: number; 
 }
 
 /**
- * Deterministically splits a quantized action strip into hair_base + hair_top
- * indexed layers using the hair palette group and profile.headHairSplit crown box.
+ * Deterministically splits a quantized action strip into hair_bangs + hair_back +
+ * hair_top indexed layers using the hair palette group and profile.headHairSplit boxes.
+ * Outlines adjacent to hair are owned by the matching layer so hiding a layer also
+ * removes its orphan outline pixels.
  */
 export function splitHairLayers(strip: SerializedIndexedSprite, cell: number, split: HeadHairSplit): SerializedHairLayers {
   if (strip.height !== cell || strip.width % cell !== 0) throw new Error(`strip ${strip.width}x${strip.height} does not match cell ${cell}`);
@@ -253,18 +261,12 @@ export function splitHairLayers(strip: SerializedIndexedSprite, cell: number, sp
   const transparentIndex = strip.transparentIndex;
   const hairIndices = new Set<number>();
   for (let i = 0; i < strip.groups.length; i += 1) if (strip.groups[i] === 'hair') hairIndices.add(i);
-  let outlineIndex = strip.groups.findIndex((group) => group === 'outline');
-  if (outlineIndex < 0) {
-    let darkest = 0;
-    let darkestLum = Infinity;
-    strip.palette.forEach((rgb, i) => {
-      const lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
-      if (lum < darkestLum) { darkestLum = lum; darkest = i; }
-    });
-    outlineIndex = darkest;
-  }
   const crown = boxPixels(split.crownBox, cell);
-  const head = boxPixels(split.headBox, cell);
+  const bangs = boxPixels(split.bangsBox, cell);
+  const back = boxPixels(split.backBox, cell);
+  const inside = (box: { x0: number; y0: number; x1: number; y1: number }, x: number, y: number): boolean => (
+    x >= box.x0 && x < box.x1 && y >= box.y0 && y < box.y1
+  );
   const frames: SerializedHairFrame[] = [];
   const frameCount = strip.width / cell;
   for (let f = 0; f < frameCount; f += 1) {
@@ -273,69 +275,57 @@ export function splitHairLayers(strip: SerializedIndexedSprite, cell: number, sp
       const rowStart = y * strip.width + f * cell;
       cellIndices.set(source.subarray(rowStart, rowStart + cell), y * cell);
     }
-    const pixelGroup = (idx: number): SemanticGroup | undefined => strip.groups[idx];
     const opaque = (idx: number): boolean => idx !== transparentIndex && idx < strip.palette.length;
-    const top = new Uint8Array(cell * cell);
-    const queue: number[] = [];
-    for (let y = crown.y0; y < crown.y1; y += 1) {
-      for (let x = crown.x0; x < crown.x1; x += 1) {
+    // Layer bits: 1 = hair_bangs, 2 = hair_back, 4 = hair_top.
+    const layerId = new Uint8Array(cell * cell);
+    for (let y = 0; y < cell; y += 1) {
+      for (let x = 0; x < cell; x += 1) {
         const p = y * cell + x;
-        if (opaque(cellIndices[p]!) && hairIndices.has(cellIndices[p]!)) {
-          top[p] = 1;
-          queue.push(p);
+        const idx = cellIndices[p]!;
+        if (!opaque(idx) || !hairIndices.has(idx)) continue;
+        if (inside(crown, x, y)) layerId[p] = 4;
+        else if (inside(bangs, x, y)) layerId[p] = 1;
+        else if (inside(back, x, y)) layerId[p] = 2;
+        else layerId[p] = 2;
+      }
+    }
+    const outlineOwner = new Uint8Array(cell * cell);
+    for (let y = 0; y < cell; y += 1) {
+      for (let x = 0; x < cell; x += 1) {
+        const p = y * cell + x;
+        const idx = cellIndices[p]!;
+        if (!opaque(idx) || hairIndices.has(idx)) continue;
+        if (strip.groups[idx] !== 'outline') continue;
+        let owners = 0;
+        for (let dy = -1; dy <= 1; dy += 1) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= cell) continue;
+          for (let dx = -1; dx <= 1; dx += 1) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            if (nx < 0 || nx >= cell) continue;
+            owners |= layerId[ny * cell + nx]!;
+          }
         }
+        outlineOwner[p] = owners;
       }
     }
-    for (let qi = 0; qi < queue.length; qi += 1) {
-      const p = queue[qi]!;
-      const px = p % cell, py = (p - px) / cell;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const nx = px + dx, ny = py + dy;
-        if (nx < crown.x0 || nx >= crown.x1 || ny < crown.y0 || ny >= crown.y1) continue;
-        const np = ny * cell + nx;
-        if (top[np] === 1 || !opaque(cellIndices[np]!)) continue;
-        top[np] = 1;
-        queue.push(np);
-      }
-    }
-    const base = new Uint8Array(cell * cell);
-    for (let y = head.y0; y < head.y1; y += 1) {
-      for (let x = head.x0; x < head.x1; x += 1) {
-        const p = y * cell + x;
-        if (top[p] === 1) continue;
-        if (opaque(cellIndices[p]!) && pixelGroup(cellIndices[p]!) === 'hair') base[p] = 1;
-      }
-    }
-    // Include outline pixels immediately bordering base hair (sideburns/nape rim).
-    const baseOutlines: number[] = [];
-    for (let y = head.y0; y < head.y1; y += 1) {
-      for (let x = head.x0; x < head.x1; x += 1) {
-        const p = y * cell + x;
-        if (base[p] === 1 || top[p] === 1 || !opaque(cellIndices[p]!)) continue;
-        if (pixelGroup(cellIndices[p]!) !== 'outline') continue;
-        if ((x > 0 && base[p - 1] === 1) || (x < cell - 1 && base[p + 1] === 1) || (y > 0 && base[p - cell] === 1) || (y < cell - 1 && base[p + cell] === 1)) {
-          baseOutlines.push(p);
-        }
-      }
-    }
-    for (const p of baseOutlines) base[p] = 1;
-    const baseLayer = new Uint8Array(cell * cell).fill(transparentIndex);
+    const bangsLayer = new Uint8Array(cell * cell).fill(transparentIndex);
+    const backLayer = new Uint8Array(cell * cell).fill(transparentIndex);
     const topLayer = new Uint8Array(cell * cell).fill(transparentIndex);
     for (let p = 0; p < cell * cell; p += 1) {
-      if (top[p] === 1) topLayer[p] = cellIndices[p]!;
-      if (base[p] === 1) baseLayer[p] = cellIndices[p]!;
-    }
-    // Crisp 1px outline cap along the exposed hair_base top edge when hair_top is hidden.
-    for (let x = head.x0; x < head.x1; x += 1) {
-      let minY = -1;
-      for (let y = head.y0; y < head.y1; y += 1) {
-        if (base[y * cell + x] === 1) { minY = y; break; }
+      const idx = cellIndices[p]!;
+      const owners = outlineOwner[p]!;
+      if (owners !== 0) {
+        if ((owners & 1) !== 0) bangsLayer[p] = idx;
+        if ((owners & 2) !== 0) backLayer[p] = idx;
+        if ((owners & 4) !== 0) topLayer[p] = idx;
+        continue;
       }
-      if (minY < 0) continue;
-      const capY = minY - 1;
-      if (capY < crown.y0 || capY >= crown.y1) continue;
-      const capP = capY * cell + x;
-      if (baseLayer[capP] === transparentIndex && top[capP] === 1) baseLayer[capP] = outlineIndex;
+      const id = layerId[p]!;
+      if (id === 1) bangsLayer[p] = idx;
+      else if (id === 2) backLayer[p] = idx;
+      else if (id === 4) topLayer[p] = idx;
     }
     const layer = (indices: Uint8Array): SerializedIndexedLayer => ({
       width: cell,
@@ -343,7 +333,12 @@ export function splitHairLayers(strip: SerializedIndexedSprite, cell: number, sp
       transparentIndex,
       indices: b64Encode(indices),
     });
-    frames.push({ frame: f + 1, hair_base: layer(baseLayer), hair_top: layer(topLayer) });
+    frames.push({
+      frame: f + 1,
+      hair_bangs: layer(bangsLayer),
+      hair_back: layer(backLayer),
+      hair_top: layer(topLayer),
+    });
   }
   return { paletteFrom: 'strip', frames };
 }
@@ -689,7 +684,8 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       offset: rawGear.offset,
       nativeSize: [extracted.native.width, extracted.native.height],
       targetSize: [extracted.resized.width, extracted.resized.height],
-      hidesHairTop: rawGear.hidesHairTop ?? rawGear.kind === 'hat',
+      hairMode: rawGear.hairMode
+        ?? (rawGear.hidesHairTop === true ? 'hat' : rawGear.hidesHairTop === false ? 'accessory' : rawGear.kind === 'hat' ? 'hat' : 'accessory'),
       sprite: serialized,
     };
     if (rawGear.kind === 'weapon') weapons[rawGear.id] = gear;
@@ -735,7 +731,7 @@ export function gearToSprite(gear: SerializedGear, preset: PalettePresetName): G
     mount: gear.mount,
     rotateWithSocket: gear.rotateWithSocket,
     defaultAxisDeg: gear.defaultAxisDeg,
-    hidesHairTop: gear.hidesHairTop,
+    hairMode: gear.hairMode,
   };
 }
 

@@ -40,11 +40,11 @@ export {
 } from './indexed-palette.ts';
 export type { IndexedImage, PaletteEntry, PartMaskPrior, PartJson, PalettePresetName, PaletteLutSet, SemanticGroup } from './indexed-palette.ts';
 export { SIDE_CHIBI_64_PROFILE, RIG_PROFILES, getRigProfile } from './rig-profile.ts';
-export type { HeadHairSplit, RigBoxRatios, RigProfile, RigProfileId, RigViewport, SocketId, SocketLayer } from './rig-profile.ts';
+export type { HairOcclusionMode, HeadHairSplit, RigBoxRatios, RigProfile, RigProfileId, RigViewport, SocketId, SocketLayer } from './rig-profile.ts';
 export { emitAction, renderSide2Frame, solve2BoneIkYZ, encodePartMask, PART_MASK_LAYERS, PART_MASK_LEGEND } from './ik-emitter.ts';
 export type { ActionSpec, ActionKeyframe, EmittedAction, ActionSockets, FrameSockets, SocketPose } from './ik-emitter.ts';
 export { composeRigFrame, composeRigStrip, applyUnifiedOutline, resizeNearest, mirrorRgbaX, drawGear } from './rig-compositor.ts';
-export type { RgbaSprite, GearSprite, Attachment, ComposeOptions, HairLayerSprites, HairTopTransform } from './rig-compositor.ts';
+export type { RgbaSprite, GearSprite, HairLayerSprite, HairLayerSprites, HairLayerVisibility, Attachment, ComposeOptions, HairTopTransform } from './rig-compositor.ts';
 export { compileRigCharacter, extractGearSticker, serializedToIndexed, renderSerialized, renderHairLayer, serializeIndexed, splitHairLayers } from './rig-pipeline.ts';
 export type { RigCharacterBundle, SerializedAction, SerializedGear, SerializedHairFrame, SerializedHairLayers, SerializedIndexedLayer, SerializedIndexedSprite, RigTelemetry } from './rig-pipeline.ts';
 export { exportRigCharacter } from './rig-export.ts';
