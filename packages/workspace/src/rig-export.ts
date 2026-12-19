@@ -48,6 +48,7 @@ export interface RigExportManifest {
   }>;
   palettes: Record<string, { lut: string | null; indexed: Record<string, string | null> }>;
   hairLayers: Record<string, { hair_bangs: string | null; hair_back: string | null; hair_top: string | null }>;
+  hairLuts: Record<string, Record<string, string | null>>;
   gear: string[];
   files: ExportFile[];
   slotOverrides?: SlotOverrides;
@@ -477,6 +478,16 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
     for (const preset of PRESETS) {
       outputs.push({ path: `${bundle.id}-palette-${preset}.png`, data: encodePaletteLut(baseAction.strip.luts[preset]) });
     }
+    for (const actionId of actionIds) {
+      const action = bundle.actions[actionId]!;
+      if (!action.hairLayers) continue;
+      for (const preset of PRESETS) {
+        outputs.push({
+          path: `${bundle.id}-${actionId}-hair-palette-${preset}.png`,
+          data: encodePaletteLut(action.hairLayers.luts[preset] ?? action.hairLayers.palette),
+        });
+      }
+    }
     for (const gear of [...Object.values(bundle.weapons), ...Object.values(bundle.hats)]) {
       for (const preset of PRESETS) {
         outputs.push({ path: `gear/${gear.id}-palette-${preset}.png`, data: encodePaletteLut(gear.sprite.luts[preset]) });
@@ -521,6 +532,14 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
       indexed: Object.fromEntries(actionIds.map((actionId) => [actionId, formats.has('indexed') ? `${bundle.id}-${actionId}-${preset}-indexed.png` : null])),
     };
   }
+  const hairLutMap: RigExportManifest['hairLuts'] = {};
+  for (const actionId of actionIds) {
+    const action = bundle.actions[actionId]!;
+    hairLutMap[actionId] = Object.fromEntries(PRESETS.map((preset) => [
+      preset,
+      formats.has('lut') && action.hairLayers ? `${bundle.id}-${actionId}-hair-palette-${preset}.png` : null,
+    ]));
+  }
   const gearIds = [...Object.values(bundle.weapons), ...Object.values(bundle.hats)].map((gear) => gear.id);
   const fileRecords: ExportFile[] = outputs
     .map((file) => ({ path: file.path, bytes: file.data.byteLength, sha256: sha256(file.data) }))
@@ -548,6 +567,7 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
     })),
     palettes: paletteMap,
     hairLayers: hairLayerMap,
+    hairLuts: hairLutMap,
     gear: gearIds,
     files: fileRecords,
     ...(activeOverrides === null ? {} : { slotOverrides: activeOverrides }),

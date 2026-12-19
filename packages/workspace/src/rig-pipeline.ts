@@ -870,6 +870,9 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       if (!rawPath) throw new Error(`outfit ${outfit.id} is missing raw sheet for action ${entry.id}`);
       const raw = decodePng(await readFile(rawPath), { maxDimension: 8192 });
       const extracted = extractNb3(raw, { archetype, layout: '1x4', autoPitch });
+      if (extracted.strip.width !== entry.baseStrip.width || extracted.strip.height !== cell) {
+        throw new Error(`outfit ${outfit.id} action ${entry.id} raw sheet ${rawPath} (${extracted.strip.width}x${extracted.strip.height}) does not match base strip (${entry.baseStrip.width}x${cell})`);
+      }
       const shifts: Array<{ dx: number; dy: number }> = [];
       const frames: RgbaSprite[] = [];
       for (let f = 0; f < entry.baseFrames.length; f += 1) {

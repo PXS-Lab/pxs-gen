@@ -122,6 +122,12 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
   const lut = decodePng(await readFile(join(out, 'side_chibi_64_mvp-palette-frost.png')), { maxDimension: 64 });
   assert.equal(lut.height, 1);
   assert.ok(lut.width >= 8 && lut.width <= 24);
+  assert.equal(result.manifest.hairLuts.walk!.frost, 'side_chibi_64_mvp-walk-hair-palette-frost.png');
+  const hairLut = decodePng(await readFile(join(out, result.manifest.hairLuts.walk!.frost!)), { maxDimension: 64 });
+  assert.equal(hairLut.height, 1);
+  assert.ok(hairLut.width >= 8 && hairLut.width <= 24);
+  const hairPalette = (JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle).actions.walk!.hairLayers!.palette;
+  assert.equal(hairLut.width, hairPalette.length);
   const aseprite = JSON.parse(await readFile(join(out, 'side_chibi_64_mvp.aseprite.json'), 'utf8')) as { frames: Record<string, unknown> };
   assert.ok(Object.keys(aseprite.frames).length >= 8);
   const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
@@ -157,6 +163,9 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
     await access(join(manifestOnlyOut, action.hair_bangs!));
     await access(join(manifestOnlyOut, action.hair_back!));
     await access(join(manifestOnlyOut, action.hair_top!));
+  }
+  for (const action of Object.values(indexedManifest.hairLuts)) {
+    for (const file of Object.values(action)) assert.equal(file, null);
   }
   const eastOut = join(root, 'hair-east');
   const westOut = join(root, 'hair-west');
