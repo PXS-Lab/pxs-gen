@@ -168,7 +168,7 @@ export const SIDE_CHIBI_64_PROFILE: RigProfile = {
   headHairSplit: {
     headBox: { x0: 0.18, y0: 0.0, x1: 0.84, y1: 0.55 },
     crownBox: { x0: 0.18, y0: 0.0, x1: 0.84, y1: 0.17 },
-    bangsBox: { x0: 0.42, y0: 0.17, x1: 0.78, y1: 0.34 },
+    bangsBox: { x0: 0.42, y0: 0.17, x1: 0.66, y1: 0.39 },
     backBox: { x0: 0.18, y0: 0.17, x1: 0.86, y1: 0.55 },
   },
   body: {

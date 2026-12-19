@@ -448,3 +448,25 @@ test('splitHairLayers leaves hair-group pixels outside headBox untouched in the 
   assert.equal(back[7 * cell + 7], 2);
   assert.equal(top[7 * cell + 7], 2);
 });
+
+test('compiled rig hair layers contain zero opaque pixels below headBox.y1 (boots/body region)', async () => {
+  const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
+  const cutoffY = Math.ceil(SIDE_CHIBI_64_PROFILE.headHairSplit.headBox.y1 * bundle.cell);
+  assert.equal(cutoffY, 36);
+  for (const [actionId, action] of Object.entries(bundle.actions)) {
+    assert.ok(action.hairLayers, `${actionId} must have hair layers`);
+    for (const frame of action.hairLayers.frames) {
+      for (const layerKey of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
+        const layer = frame[layerKey];
+        const indices: Uint8Array = new Uint8Array(Buffer.from(layer.indices, 'base64'));
+        assert.equal(indices.length, bundle.cell * bundle.cell);
+        for (let y: number = cutoffY; y < bundle.cell; y += 1) {
+          for (let x: number = 0; x < bundle.cell; x += 1) {
+            const idx: number = indices[y * bundle.cell + x]!;
+            assert.equal(idx, layer.transparentIndex, `${actionId} f${frame.frame} ${layerKey} leaked opaque pixel at (${x},${y})`);
+          }
+        }
+      }
+    }
+  }
+});
