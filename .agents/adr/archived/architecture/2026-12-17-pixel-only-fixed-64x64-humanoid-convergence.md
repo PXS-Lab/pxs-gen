@@ -1,6 +1,8 @@
 # ADR: Pixel-only fixed 64x64 humanoid convergence (pxs-gen/2.0)
 
 Status: implemented — the protocol, compiler, runtime, Viewer, authoring surfaces and release topology now converge on one fixed pixel humanoid baseline
+Archived: 2026-12-19 — superseded by NB3-Rig Plan-3 multi-layer architecture
+Superseded-by: .agents/adr/implemented/architecture/2026-12-19-nb3-rig-live2d-layered-pipeline.md
 Date: 2026-12-17
 Supersedes: .agents/adr/archived/architecture/2026-12-14-conceptual-character-protocol-and-extensions.md
 Supersedes: .agents/adr/archived/architecture/2026-12-14-deterministic-runtime-actions-and-behavior-tree.md

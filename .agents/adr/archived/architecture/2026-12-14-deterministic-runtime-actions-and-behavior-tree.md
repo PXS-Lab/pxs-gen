@@ -3,7 +3,7 @@
 Status: implemented — the zero-DOM runtime, explicit action routing, compiled character banks, Canvas2D adapter and behavior-tree runner/simulator are implemented and verified
 Date: 2026-12-14
 Archived: 2026-12-17 — superseded by pixel-only fixed 64x64 humanoid convergence
-Superseded-by: .agents/adr/implemented/architecture/2026-12-17-pixel-only-fixed-64x64-humanoid-convergence.md
+Superseded-by: .agents/adr/archived/architecture/2026-12-17-pixel-only-fixed-64x64-humanoid-convergence.md
 
 ## Problem
 
