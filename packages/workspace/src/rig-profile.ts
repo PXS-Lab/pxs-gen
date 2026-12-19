@@ -239,7 +239,7 @@ export const COZY_48_PROFILE: RigProfile = {
     bangsBox: { x0: 0.38, y0: 0.16, x1: 0.62, y1: 0.32 },
     backBox: { x0: 0.28, y0: 0.12, x1: 0.72, y1: 0.45 },
   },
-  neckY: 0.42,
+  neckY: 0.375, // 18px base cut + head tracking keeps the Z3 collar at y=21-22 for extracted head_top 9-10
   weaponFloatBob: [1, -1, 1, -1, 1, -1, 1, -1],
   body: {
     headRx: 6.8, headRy: 6.4, headRz: 6.3, headY: 27.6,

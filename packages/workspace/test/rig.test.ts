@@ -987,8 +987,13 @@ test('preview is read-only by default; --slots-file enables strict validated loo
 const COZY_CARD_SCALE = 8;
 type CozyDirection = 'S' | 'E' | 'N';
 
+interface CozySheetOptions {
+  shadedN?: boolean;
+  noiseShiftY?: number;
+}
+
 /** Synthetic 2x4 cozy_48 raw cards: base (S/E eyes, N eye-less), hair (N shifted +2x), outfit (N shifted +1y). */
-function makeCozyRawSheet(direction: CozyDirection, layer: 'base' | 'hair' | 'outfit'): Uint8Array {
+function makeCozyRawSheet(direction: CozyDirection, layer: 'base' | 'hair' | 'outfit', options: CozySheetOptions = {}): Uint8Array {
   const cfg = ARCH_GRID_2X4.cozy_48;
   const [gw, gh] = cfg.grid;
   const s = COZY_CARD_SCALE;
@@ -1003,6 +1008,10 @@ function makeCozyRawSheet(direction: CozyDirection, layer: 'base' | 'hair' | 'ou
   const COLLAR = [170, 200, 230] as const;
   const EYE = [18, 18, 28] as const;
   const MARK = [220, 180, 60] as const;
+  const TANK = [240, 240, 235] as const;
+  const WARM_SHADOW = [218, 130, 99] as const;
+  const MAGENTA_FRINGE = [69, 25, 74] as const;
+  const BROWN_FRINGE = [77, 34, 28] as const;
   const shiftX = layer === 'hair' && direction === 'N' ? 2 : 0;
   const shiftY = layer === 'outfit' && direction === 'N' ? 1 : 0;
   const paint = (frame: number, cx0: number, cy0: number, cx1: number, cy1: number, color: readonly [number, number, number]): void => {
@@ -1022,6 +1031,23 @@ function makeCozyRawSheet(direction: CozyDirection, layer: 'base' | 'hair' | 'ou
     }
   };
   for (let f = 0; f < 8; f += 1) {
+    if (options.shadedN) {
+      const headTop = f % 2 === 0 ? 9 : 10;
+      const noiseY = options.noiseShiftY ?? 0;
+      paint(f, 17, headTop, 30, 22, SKIN);
+      paint(f, 17, 23, 30, 40, BASE_BODY);
+      paint(f, 19, 23, 28, 24, TANK);
+      paint(f, 18, 15 + noiseY, 19, 15 + noiseY, WARM_SHADOW);
+      paint(f, 28, 15 + noiseY, 29, 15 + noiseY, WARM_SHADOW);
+      paint(f, 22, 18 + noiseY, 23, 19 + noiseY, MAGENTA_FRINGE);
+      paint(f, 26, 18 + noiseY, 27, 19 + noiseY, BROWN_FRINGE);
+      if (layer === 'hair') paint(f, 17, headTop, 30, headTop + 7, HAIR);
+      if (layer === 'outfit') {
+        paint(f, 17, 22, 30, 40, TUNIC);
+        paint(f, 17, 22, 30, 22, COLLAR);
+      }
+      continue;
+    }
     paint(f, 17, 6, 30, 19, SKIN);
     if (direction !== 'N') {
       paint(f, 20, 12, 20, 13, EYE);
@@ -1076,7 +1102,7 @@ test('COZY_48_PROFILE matches the topdown4 contract and is registered in RIG_PRO
     bangsBox: { x0: 0.38, y0: 0.16, x1: 0.62, y1: 0.32 },
     backBox: { x0: 0.28, y0: 0.12, x1: 0.72, y1: 0.45 },
   });
-  assert.equal(p.neckY, 0.42);
+  assert.equal(p.neckY, 0.375);
   assert.deepEqual(p.weaponFloatBob, [1, -1, 1, -1, 1, -1, 1, -1]);
   assert.deepEqual(p.body, {
     headRx: 6.8, headRy: 6.4, headRz: 6.3, headY: 27.6,
@@ -1242,6 +1268,61 @@ test('cozy_48 multi-direction compile extracts S/E/N 8-frame strips, derives soc
   const roundTripAction = roundTrip.actions.walk!;
   assert.deepEqual(resolveActionDirection(roundTripAction, COZY_48_PROFILE, 'W').view, multi.directions.E);
   assert.equal(renderBaseActionStrip(roundTrip, 'walk', 'original', false, 'W').rgba.length, westStrip.rgba.length);
+});
+
+test('cozy_48 eye-less N with neck shading and magenta fringe aligns by contour and keeps the Z3 collar under the chin', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-cozy48-neck-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const paths: Record<CozyDirection, { base: string; hair: string; outfit: string }> = { S: {} as never, E: {} as never, N: {} as never };
+  for (const direction of ['S', 'E', 'N'] as const) {
+    for (const layer of ['base', 'hair', 'outfit'] as const) {
+      const filePath = join(root, `${direction}_${layer}.png`);
+      const options: CozySheetOptions = direction === 'N'
+        ? { shadedN: true, ...(layer === 'base' ? {} : { noiseShiftY: 2 }) }
+        : {};
+      await writeFile(filePath, makeCozyRawSheet(direction, layer, options));
+      paths[direction][layer] = filePath;
+    }
+  }
+  const bundle = await compileRigCharacter({
+    id: 'cozy_48_neck_fixture',
+    profile: COZY_48_PROFILE,
+    actions: [{
+      id: 'walk', frameDurationMs: 140, loop: true, weaponSocket: 'weapon_float',
+      directions: {
+        S: { rawPath: paths.S.hair, baseRawPath: paths.S.base },
+        E: { rawPath: paths.E.hair, baseRawPath: paths.E.base },
+        N: { rawPath: paths.N.hair, baseRawPath: paths.N.base },
+      },
+    }],
+    outfits: [{ id: 'cozy_tunic', label: 'Cozy Tunic', directionRawPaths: { walk: { S: paths.S.outfit, E: paths.E.outfit, N: paths.N.outfit } } }],
+    defaultOutfit: 'cozy_tunic',
+    gear: [],
+  });
+  const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, unknown> }>;
+  const nView = action.directions.N!;
+  assert.deepEqual(bundle.telemetry.layerAlign!.hair['walk:N'], Array.from({ length: 8 }, () => ({ dx: 2, dy: 0 })));
+  assert.deepEqual(bundle.telemetry.layerAlign!.outfits.cozy_tunic!['walk:N'], Array.from({ length: 8 }, () => ({ dx: 0, dy: 1 })));
+  const outfitSet = nView.outfits!.cozy_tunic!;
+  for (let f = 0; f < 8; f += 1) {
+    const headTop = nView.sockets[f]!.sockets.head_top.y;
+    assert.ok(headTop === 9 || headTop === 10, `N frame ${f} head_top=${headTop}`);
+    const outfit = renderOutfitLayer(outfitSet.frames[f]!, outfitSet, 'original');
+    let firstOpaqueY = 48;
+    scan: for (let y = 0; y < 48; y += 1) {
+      for (let x = 0; x < 48; x += 1) {
+        if (outfit.rgba[(y * 48 + x) * 4 + 3]! >= 128) { firstOpaqueY = y; break scan; }
+      }
+    }
+    assert.equal(firstOpaqueY, headTop + 12, `N frame ${f} outfit cut must sit under the chin at y=${headTop + 12}`);
+    for (const y of [23, 24]) {
+      for (let x = 19; x <= 28; x += 1) {
+        const p = (y * 48 + x) * 4;
+        assert.ok(outfit.rgba[p + 3]! >= 128, `N frame ${f} base collar exposed at (${x},${y})`);
+        assert.ok(!(outfit.rgba[p]! > 200 && outfit.rgba[p + 1]! > 200 && outfit.rgba[p + 2]! > 190), `N frame ${f} tank color leaked into outfit at (${x},${y})`);
+      }
+    }
+  }
 });
 
 test('composeRigFrame honors zOrder: N back-view stacks hair_back/back over base/outfit and omits bangs; S order unchanged', () => {

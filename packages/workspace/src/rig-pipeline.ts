@@ -431,7 +431,7 @@ function alignFrameToReference(
 ): { dx: number; dy: number } {
   const head = headBoxPixels(profile.headHairSplit.headBox, cell);
   const yStart = Math.max(head.y0, Math.floor(cell * 0.27));
-  const yEnd = Math.min(head.y1, Math.ceil(profile.neckY * cell) - 1);
+  const yEnd = Math.min(head.y1, cell - 1);
   let best = { dx: 0, dy: 0, score: Infinity, magnitude: Infinity };
   for (let dy = -maxShift; dy <= maxShift; dy += 1) {
     for (let dx = -maxShift; dx <= maxShift; dx += 1) {
@@ -468,11 +468,11 @@ function alignFrameToReference(
   return { dx: best.dx, dy: best.dy };
 }
 
-/** Detects compact dark face features (eyes) inside the reference head region. */
+/** Detects a genuine compact dark eye pair inside the reference head region. */
 function hasFaceFeatures(reference: RgbaSprite, profile: RigProfile, cell: number): boolean {
   const head = headBoxPixels(profile.headHairSplit.headBox, cell);
   const yStart = Math.max(head.y0, Math.floor(cell * 0.27));
-  const yEnd = Math.min(head.y1, Math.ceil(profile.neckY * cell) - 1);
+  const yEnd = Math.min(head.y1, cell - 1);
   if (yEnd < yStart) return false;
   const luminanceAt = (p: number): number => reference.rgba[p]! * 0.299 + reference.rgba[p + 1]! * 0.587 + reference.rgba[p + 2]! * 0.114;
   const opaqueAt = (x: number, y: number): boolean => x >= 0 && x < cell && y >= 0 && y < cell
@@ -492,13 +492,19 @@ function hasFaceFeatures(reference: RgbaSprite, profile: RigProfile, cell: numbe
     for (let x = head.x0; x <= head.x1; x += 1) {
       if (!opaqueAt(x, y)) continue;
       if (!opaqueAt(x - 1, y) || !opaqueAt(x + 1, y) || !opaqueAt(x, y - 1) || !opaqueAt(x, y + 1)) continue;
-      if (luminanceAt((y * cell + x) * 4) < median - 45) dark.add(y * cell + x);
+      const p = (y * cell + x) * 4;
+      const r = reference.rgba[p]!, g = reference.rgba[p + 1]!, b = reference.rgba[p + 2]!;
+      const lum = luminanceAt(p);
+      if (lum >= median - 45 || lum > 90) continue;
+      if (r > g + 25 && r > b + 25) continue; // warm skin/shadow, e.g. (218,130,99)
+      if (r > g + 20 && b > g + 20) continue; // magenta-tinted anti-aliased fringe
+      dark.add(y * cell + x);
     }
   }
   const maxWidth = Math.max(4, Math.floor(cell * 0.15));
   const maxHeight = Math.max(5, Math.floor(cell * 0.15));
   const visited = new Set<number>();
-  let compactComponents = 0;
+  const eyes: Array<{ minX: number; maxX: number; minY: number; maxY: number }> = [];
   for (const start of dark) {
     if (visited.has(start)) continue;
     const stack = [start];
@@ -518,12 +524,35 @@ function hasFaceFeatures(reference: RgbaSprite, profile: RigProfile, cell: numbe
         stack.push(nid);
       }
     }
-    if (area <= 16 && maxX - minX + 1 <= maxWidth && maxY - minY + 1 <= maxHeight) {
-      compactComponents += 1;
-      if (compactComponents >= 2) return true;
+    const width = maxX - minX + 1;
+    const height = maxY - minY + 1;
+    if (area >= 2 && area <= 16 && height >= 2 && height >= width && width <= maxWidth && height <= maxHeight) {
+      eyes.push({ minX, maxX, minY, maxY });
+    }
+  }
+  const headCenter = (head.x0 + head.x1) / 2;
+  const maxMidOffset = Math.max(4, Math.floor((head.x1 - head.x0 + 1) * 0.25));
+  const maxCenterDy = Math.max(2, Math.floor(cell * 0.05));
+  for (let i = 0; i < eyes.length; i += 1) {
+    for (let j = i + 1; j < eyes.length; j += 1) {
+      const a = eyes[i]!, b = eyes[j]!;
+      const ax = (a.minX + a.maxX) / 2, ay = (a.minY + a.maxY) / 2;
+      const bx = (b.minX + b.maxX) / 2, by = (b.minY + b.maxY) / 2;
+      if (Math.abs(ay - by) > maxCenterDy) continue;
+      if (Math.abs(ax - bx) < 2) continue;
+      if (Math.abs((ax + bx) / 2 - headCenter) > maxMidOffset) continue;
+      return true;
     }
   }
   return false;
+}
+
+const BACK_FACING_ALIGN_DIRECTIONS: Readonly<Record<string, true>> = { N: true, NE: true, NW: true };
+
+/** Back-facing directions never have eyes; other views use detected eye pairs to pick face alignment. */
+function usesFaceAlignment(direction: string | undefined, reference: RgbaSprite, profile: RigProfile, cell: number): boolean {
+  if (direction !== undefined && BACK_FACING_ALIGN_DIRECTIONS[direction.toUpperCase()] === true) return false;
+  return hasFaceFeatures(reference, profile, cell);
 }
 
 /** Eye-less references align by opaque silhouette overlap with head-region centroid/bbox tie-breaks. */
@@ -1115,7 +1144,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       const hairAlignedFrames: RgbaSprite[] = [];
       for (let f = 0; f < baseFrames.length; f += 1) {
         const moving = sliceFrameFromStrip(extractedHair.strip, cell, f);
-        const shift = hasFaceFeatures(baseFrames[f]!, profile, cell)
+        const shift = usesFaceAlignment(directionInput.direction, baseFrames[f]!, profile, cell)
           ? alignFrameToReference(baseFrames[f]!, moving, profile, cell)
           : alignFrameContourToReference(baseFrames[f]!, moving, profile, cell);
         hairShifts.push(shift);
@@ -1270,7 +1299,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       const frames: RgbaSprite[] = [];
       for (let f = 0; f < entry.baseFrames.length; f += 1) {
         const moving = sliceFrameFromStrip(extracted.strip, cell, f);
-        const shift = hasFaceFeatures(entry.baseFrames[f]!, profile, cell)
+        const shift = usesFaceAlignment(entry.direction, entry.baseFrames[f]!, profile, cell)
           ? alignFrameToReference(entry.baseFrames[f]!, moving, profile, cell)
           : alignFrameContourToReference(entry.baseFrames[f]!, moving, profile, cell);
         shifts.push(shift);
