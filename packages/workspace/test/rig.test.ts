@@ -14,7 +14,7 @@ import { buildPaletteLuts, PALETTE_PRESET_NAMES, quantizeToIndexed } from '../sr
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 import { composeRigFrame, type GearSprite } from '../src/rig-compositor.ts';
 import { exportRigCharacter, type RigExportManifest } from '../src/rig-export.ts';
-import { gearToSprite, renderHairLayer, renderSerialized, type RigCharacterBundle } from '../src/rig-pipeline.ts';
+import { gearToSprite, renderHairLayer, renderSerialized, splitHairLayers, type RigCharacterBundle, type SerializedIndexedSprite } from '../src/rig-pipeline.ts';
 import {
   applySlotOverrides,
   resolveGearSlot,
@@ -188,6 +188,10 @@ test('three-layer hair: bare head is 100% original; helmet/hat/accessory occlusi
   const bangs = renderHairLayer(frame.hair_bangs, action.strip, 'original');
   const back = renderHairLayer(frame.hair_back, action.strip, 'original');
   const top = renderHairLayer(frame.hair_top, action.strip, 'original');
+  const frostBangs = renderHairLayer(frame.hair_bangs, action.strip, 'frost');
+  const frostOutline = action.strip.groups.flatMap((group, index) => group === 'outline' ? [action.strip.luts.frost[index]!] : []);
+  assert.ok(frostBangs.outlineColor !== undefined);
+  assert.ok(frostOutline.some((rgb) => rgb[0] === frostBangs.outlineColor![0] && rgb[1] === frostBangs.outlineColor![1] && rgb[2] === frostBangs.outlineColor![2]));
   const hair = { bangs, back, top };
   const sockets = action.sockets[0]!.sockets as Parameters<typeof composeRigFrame>[0]['sockets'];
   const full = composeRigFrame({ base, sockets, hair });
@@ -413,4 +417,34 @@ test('preview is read-only by default; --slots-file enables strict validated loo
   const linkFile = join(root, 'link.json');
   await symlink(realFile, linkFile);
   await assert.rejects(() => createViewerServer({ port: 0, distDir, slotsFile: linkFile }), { code: 'VIEWER_SLOTS_PATH_INVALID' });
+});
+
+test('splitHairLayers leaves hair-group pixels outside headBox untouched in the base layer', () => {
+  const cell = 8;
+  const palette: Array<readonly [number, number, number]> = [[120, 60, 34], [45, 64, 120], [0, 0, 0]];
+  const groups = ['hair', 'outfit', 'outline'] as const;
+  const indices = new Uint8Array(cell * cell).fill(2);
+  indices[2] = 0; // head crown pixel inside headBox
+  indices[7 * cell + 7] = 0; // body pixel quantized to the hair palette index outside headBox
+  const strip: SerializedIndexedSprite = {
+    width: cell, height: cell, transparentIndex: 2,
+    indices: Buffer.from(indices).toString('base64'),
+    palette: palette.map((rgb) => [...rgb] as [number, number, number]),
+    groups: [...groups],
+    luts: { original: [...palette], ember: [...palette], frost: [...palette], forest: [...palette] },
+  };
+  const split = splitHairLayers(strip, cell, {
+    headBox: { x0: 0.25, y0: 0, x1: 0.75, y1: 0.5 },
+    crownBox: { x0: 0.25, y0: 0, x1: 0.75, y1: 0.25 },
+    bangsBox: { x0: 0.5, y0: 0.25, x1: 0.75, y1: 0.5 },
+    backBox: { x0: 0.25, y0: 0.25, x1: 0.5, y1: 0.5 },
+  });
+  const layers = split.frames[0]!;
+  const bangs = new Uint8Array(Buffer.from(layers.hair_bangs.indices, 'base64'));
+  const back = new Uint8Array(Buffer.from(layers.hair_back.indices, 'base64'));
+  const top = new Uint8Array(Buffer.from(layers.hair_top.indices, 'base64'));
+  assert.equal(top[2], 0);
+  assert.equal(bangs[7 * cell + 7], 2);
+  assert.equal(back[7 * cell + 7], 2);
+  assert.equal(top[7 * cell + 7], 2);
 });

@@ -226,14 +226,29 @@ export function renderHairLayer(layer: SerializedIndexedLayer, strip: Serialized
   const colors = strip.luts[preset] ?? strip.palette;
   const rgba = new Uint8Array(layer.width * layer.height * 4);
   const hairMask = new Uint8Array(layer.width * layer.height);
+  let outlineColor: Rgb | undefined;
   for (let i = 0; i < indices.length; i += 1) {
     const idx = indices[i];
     if (idx === undefined || idx === layer.transparentIndex || idx >= colors.length) continue;
     const color = colors[idx];
     rgba[i * 4] = color[0]; rgba[i * 4 + 1] = color[1]; rgba[i * 4 + 2] = color[2]; rgba[i * 4 + 3] = 255;
-    if (strip.groups[idx] !== 'outline') hairMask[i] = 1;
+    if (strip.groups[idx] === 'outline') {
+      outlineColor ??= color;
+    } else {
+      hairMask[i] = 1;
+    }
   }
-  return { width: layer.width, height: layer.height, rgba, hairMask };
+  if (outlineColor === undefined) {
+    const outlineIdx = strip.groups.findIndex((group) => group === 'outline');
+    if (outlineIdx >= 0) outlineColor = colors[outlineIdx];
+  }
+  return {
+    width: layer.width,
+    height: layer.height,
+    rgba,
+    hairMask,
+    ...(outlineColor === undefined ? {} : { outlineColor }),
+  };
 }
 
 function clampIndex(value: number, size: number): number {
@@ -261,6 +276,7 @@ export function splitHairLayers(strip: SerializedIndexedSprite, cell: number, sp
   const transparentIndex = strip.transparentIndex;
   const hairIndices = new Set<number>();
   for (let i = 0; i < strip.groups.length; i += 1) if (strip.groups[i] === 'hair') hairIndices.add(i);
+  const head = boxPixels(split.headBox, cell);
   const crown = boxPixels(split.crownBox, cell);
   const bangs = boxPixels(split.bangsBox, cell);
   const back = boxPixels(split.backBox, cell);
@@ -283,6 +299,7 @@ export function splitHairLayers(strip: SerializedIndexedSprite, cell: number, sp
         const p = y * cell + x;
         const idx = cellIndices[p]!;
         if (!opaque(idx) || !hairIndices.has(idx)) continue;
+        if (!inside(head, x, y)) continue;
         if (inside(crown, x, y)) layerId[p] = 4;
         else if (inside(bangs, x, y)) layerId[p] = 1;
         else if (inside(back, x, y)) layerId[p] = 2;

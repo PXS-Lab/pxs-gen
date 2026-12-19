@@ -35,6 +35,8 @@ export interface GearSprite extends RgbaSprite {
 export interface HairLayerSprite extends RgbaSprite {
   /** 1-byte per-pixel mask of actual hair pixels (excludes owned outline pixels). */
   hairMask?: Uint8Array;
+  /** Outline RGB resolved through the active palette/LUT for exposed-hair caps. */
+  outlineColor?: Rgb3;
 }
 
 export interface Attachment {
@@ -227,8 +229,18 @@ function headgearHairMode(attachments: readonly Attachment[]): HairOcclusionMode
   return mode;
 }
 
-/** Removes tiny detached opaque islands (<= minSize px) left over after hiding hair layers. */
-function pruneSmallOpaqueComponents(rgba: Uint8Array, width: number, height: number, minSize = 8): void {
+/**
+ * Removes tiny detached opaque islands (< minSize px) near hidden hair layers,
+ * preserving base details and visible-hair pixels outside that zone.
+ */
+function pruneSmallOpaqueComponents(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  hiddenMask: Uint8Array,
+  visibleHairMask: Uint8Array,
+  minSize = 8,
+): void {
   const total = width * height;
   const seen = new Uint8Array(total);
   const stack: number[] = [];
@@ -258,7 +270,28 @@ function pruneSmallOpaqueComponents(rgba: Uint8Array, width: number, height: num
       }
     }
     if (component.length < minSize) {
-      for (const p of component) rgba.fill(0, p * 4, p * 4 + 4);
+      let touchesHidden = false;
+      let touchesVisibleHair = false;
+      for (const p of component) {
+        if (visibleHairMask[p] === 1) touchesVisibleHair = true;
+        const cx = p % width;
+        const cy = (p - cx) / width;
+        for (let dy = -2; dy <= 2 && !touchesHidden; dy += 1) {
+          const ny = cy + dy;
+          if (ny < 0 || ny >= height) continue;
+          for (let dx = -2; dx <= 2; dx += 1) {
+            const nx = cx + dx;
+            if (nx < 0 || nx >= width) continue;
+            if (hiddenMask[ny * width + nx] === 1) {
+              touchesHidden = true;
+              break;
+            }
+          }
+        }
+      }
+      if (touchesHidden && !touchesVisibleHair) {
+        for (const p of component) rgba.fill(0, p * 4, p * 4 + 4);
+      }
     }
   }
 }
@@ -349,26 +382,40 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
     if (showTop && !topTransformed) visibleLayers.push(hair.top);
     const body = { width: w, height: h, rgba: core };
     for (const layer of visibleLayers) blitSprite(body, layer, 0, 0);
-    if (anyHidden) pruneSmallOpaqueComponents(body.rgba, w, h, 8);
+    const visibleHairMask = new Uint8Array(w * h);
+    for (const layer of visibleLayers) {
+      if (!layer.hairMask) continue;
+      for (let i = 0; i < w * h; i += 1) if (layer.hairMask[i] === 1) visibleHairMask[i] = 1;
+    }
+    if (anyHidden) {
+      const hiddenMask = new Uint8Array(w * h);
+      const hiddenLayers = [
+        ...(showBack ? [] : [hair.back]),
+        ...(showBangs ? [] : [hair.bangs]),
+        ...(showTop ? [] : [hair.top]),
+      ];
+      for (const layer of hiddenLayers) {
+        for (let i = 0; i < w * h; i += 1) {
+          if (layer.rgba[i * 4 + 3]! >= 128) hiddenMask[i] = 1;
+        }
+      }
+      pruneSmallOpaqueComponents(body.rgba, w, h, hiddenMask, visibleHairMask, 8);
+    }
     // Crisp 1px outline cap along exposed visible-hair boundaries when layers are hidden.
     if (anyHidden && visibleLayers.some((layer) => layer.hairMask !== undefined)) {
-      const hairMask = new Uint8Array(w * h);
-      for (const layer of visibleLayers) {
-        if (!layer.hairMask) continue;
-        for (let i = 0; i < w * h; i += 1) if (layer.hairMask[i] === 1) hairMask[i] = 1;
-      }
+      const capColor = visibleLayers.find((layer) => layer.outlineColor !== undefined)?.outlineColor ?? outlineColor;
       for (let y = 0; y < h; y += 1) {
         for (let x = 0; x < w; x += 1) {
           const p = y * w + x;
           if (body.rgba[p * 4 + 3]! >= 128) continue;
-          const nearHair = (x > 0 && hairMask[p - 1] === 1)
-            || (x < w - 1 && hairMask[p + 1] === 1)
-            || (y > 0 && hairMask[p - w] === 1)
-            || (y < h - 1 && hairMask[p + w] === 1);
+          const nearHair = (x > 0 && visibleHairMask[p - 1] === 1)
+            || (x < w - 1 && visibleHairMask[p + 1] === 1)
+            || (y > 0 && visibleHairMask[p - w] === 1)
+            || (y < h - 1 && visibleHairMask[p + w] === 1);
           if (!nearHair) continue;
-          body.rgba[p * 4] = outlineColor[0];
-          body.rgba[p * 4 + 1] = outlineColor[1];
-          body.rgba[p * 4 + 2] = outlineColor[2];
+          body.rgba[p * 4] = capColor[0];
+          body.rgba[p * 4 + 1] = capColor[1];
+          body.rgba[p * 4 + 2] = capColor[2];
           body.rgba[p * 4 + 3] = 255;
         }
       }

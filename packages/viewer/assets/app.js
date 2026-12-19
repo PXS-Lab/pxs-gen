@@ -63,6 +63,7 @@ function compactOverride(entry, allowHairFields = false) {
     if (entry.all.layer) all.layer = entry.all.layer;
     if (entry.all.scale !== undefined && entry.all.scale !== 1) all.scale = entry.all.scale;
     if (allowHairFields && HAIR_MODES.includes(entry.all.hairMode)) all.hairMode = entry.all.hairMode;
+    if (allowHairFields && typeof entry.all.hidesHairTop === 'boolean') all.hidesHairTop = entry.all.hidesHairTop;
     if (Object.keys(all).length) clean.all = all;
   }
   if (entry.frames && typeof entry.frames === 'object') {
@@ -86,7 +87,7 @@ function compactOverride(entry, allowHairFields = false) {
   return Object.keys(clean).length ? clean : null;
 }
 
-function pruneSmallOpaqueComponents(rgba, width, height, minSize = 8) {
+function pruneSmallOpaqueComponents(rgba, width, height, hiddenMask, visibleHairMask, minSize = 8) {
   const total = width * height;
   const seen = new Uint8Array(total);
   const stack = [];
@@ -116,7 +117,28 @@ function pruneSmallOpaqueComponents(rgba, width, height, minSize = 8) {
       }
     }
     if (component.length < minSize) {
-      for (const p of component) rgba.fill(0, p * 4, p * 4 + 4);
+      let touchesHidden = false;
+      let touchesVisibleHair = false;
+      for (const p of component) {
+        if (visibleHairMask[p] === 1) touchesVisibleHair = true;
+        const cx = p % width;
+        const cy = (p - cx) / width;
+        for (let dy = -2; dy <= 2 && !touchesHidden; dy += 1) {
+          const ny = cy + dy;
+          if (ny < 0 || ny >= height) continue;
+          for (let dx = -2; dx <= 2; dx += 1) {
+            const nx = cx + dx;
+            if (nx < 0 || nx >= width) continue;
+            if (hiddenMask[ny * width + nx] === 1) {
+              touchesHidden = true;
+              break;
+            }
+          }
+        }
+      }
+      if (touchesHidden && !touchesVisibleHair) {
+        for (const p of component) rgba.fill(0, p * 4, p * 4 + 4);
+      }
     }
   }
 }
@@ -206,6 +228,7 @@ export async function startStudio() {
     const indices = basenameBytes(layer.indices);
     const rgba = new Uint8Array(layer.width * layer.height * 4);
     const hairMask = new Uint8Array(layer.width * layer.height);
+    let outlineColor;
     for (let i = 0; i < indices.length; i += 1) {
       const idx = indices[i];
       if (idx === layer.transparentIndex || idx >= colors.length) continue;
@@ -214,9 +237,14 @@ export async function startStudio() {
       rgba[i * 4 + 1] = c[1];
       rgba[i * 4 + 2] = c[2];
       rgba[i * 4 + 3] = 255;
-      if (strip.groups[idx] !== 'outline') hairMask[i] = 1;
+      if (strip.groups[idx] === 'outline') outlineColor ??= c;
+      else hairMask[i] = 1;
     }
-    const rendered = { width: layer.width, height: layer.height, rgba, hairMask };
+    if (!outlineColor) {
+      const outlineIdx = strip.groups.findIndex((group) => group === 'outline');
+      if (outlineIdx >= 0) outlineColor = colors[outlineIdx];
+    }
+    const rendered = { width: layer.width, height: layer.height, rgba, hairMask, outlineColor };
     presets.set(preset, rendered);
     return rendered;
   };
@@ -535,23 +563,37 @@ export async function startStudio() {
       if (showBangs) visibleLayers.push(bangsLayer);
       if (showTop && !topTransformed) visibleLayers.push(topLayer);
       for (const layer of visibleLayers) blitCellLayer(layer);
-      if (anyHidden) pruneSmallOpaqueComponents(coreRgba, cell, cell, 8);
-      if (anyHidden && visibleLayers.some((layer) => layer.hairMask)) {
-        const hairMask = new Uint8Array(cell * cell);
-        for (const layer of visibleLayers) {
-          if (!layer.hairMask) continue;
-          for (let i = 0; i < cell * cell; i += 1) if (layer.hairMask[i] === 1) hairMask[i] = 1;
+      const visibleHairMask = new Uint8Array(cell * cell);
+      for (const layer of visibleLayers) {
+        if (!layer.hairMask) continue;
+        for (let i = 0; i < cell * cell; i += 1) if (layer.hairMask[i] === 1) visibleHairMask[i] = 1;
+      }
+      if (anyHidden) {
+        const hiddenMask = new Uint8Array(cell * cell);
+        const hiddenLayers = [
+          ...(showBack ? [] : [backLayer]),
+          ...(showBangs ? [] : [bangsLayer]),
+          ...(showTop ? [] : [topLayer]),
+        ];
+        for (const layer of hiddenLayers) {
+          for (let i = 0; i < cell * cell; i += 1) {
+            if (layer.rgba[i * 4 + 3] >= 128) hiddenMask[i] = 1;
+          }
         }
+        pruneSmallOpaqueComponents(coreRgba, cell, cell, hiddenMask, visibleHairMask, 8);
+      }
+      if (anyHidden && visibleLayers.some((layer) => layer.hairMask)) {
+        const capColor = visibleLayers.find((layer) => layer.outlineColor)?.outlineColor ?? [0, 0, 0];
         for (let y = 0; y < cell; y += 1) {
           for (let x = 0; x < cell; x += 1) {
             const p = y * cell + x;
             if (coreRgba[p * 4 + 3] >= 128) continue;
-            const nearHair = (x > 0 && hairMask[p - 1] === 1)
-              || (x < cell - 1 && hairMask[p + 1] === 1)
-              || (y > 0 && hairMask[p - cell] === 1)
-              || (y < cell - 1 && hairMask[p + cell] === 1);
+            const nearHair = (x > 0 && visibleHairMask[p - 1] === 1)
+              || (x < cell - 1 && visibleHairMask[p + 1] === 1)
+              || (y > 0 && visibleHairMask[p - cell] === 1)
+              || (y < cell - 1 && visibleHairMask[p + cell] === 1);
             if (!nearHair) continue;
-            coreRgba[p * 4] = 0; coreRgba[p * 4 + 1] = 0; coreRgba[p * 4 + 2] = 0; coreRgba[p * 4 + 3] = 255;
+            coreRgba[p * 4] = capColor[0]; coreRgba[p * 4 + 1] = capColor[1]; coreRgba[p * 4 + 2] = capColor[2]; coreRgba[p * 4 + 3] = 255;
           }
         }
       }
