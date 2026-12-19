@@ -202,7 +202,7 @@ export const SIDE_CHIBI_64_PROFILE: RigProfile = {
     weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -10, y: 5 } },
   },
   capabilities: {
-    actions: ['walk', 'attack'],
+    actions: ['idle', 'walk', 'run', 'jump', 'attack', 'hit', 'cast'],
     weapons: ['iron_sword', 'crystal_staff'],
     hats: ['knight_helm', 'wizard_hat'],
     partIdMask: true,

@@ -75,6 +75,44 @@ function makeSyntheticCard(): RgbaImage {
   return { width, height, rgba };
 }
 
+/** Renders a crisp 1x4 side_chibi_64 auto-pitch card with frame 2 lifted 5 virtual pixels. */
+function makeAirLiftCard(): RgbaImage {
+  const cfg = ARCH_GRID.side_chibi_64;
+  const [gw, gh] = cfg.grid;
+  const s = 10;
+  const phaseX = 0.5;
+  const phaseY = 0.5;
+  const width = gw * s;
+  const height = gh * s;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) rgba.set([...MAGENTA, 255], i * 4);
+  const paint = (vx: number, vy: number, color: Rgb): void => {
+    const x0 = Math.round(vx * s + phaseX);
+    const x1 = Math.round((vx + 1) * s + phaseX) - 1;
+    const y0 = Math.round(vy * s + phaseY);
+    const y1 = Math.round((vy + 1) * s + phaseY) - 1;
+    for (let y = Math.max(0, y0); y <= Math.min(height - 1, y1); y += 1) {
+      for (let x = Math.max(0, x0); x <= Math.min(width - 1, x1); x += 1) {
+        rgba.set([...color, 255], (y * width + x) * 4);
+      }
+    }
+  };
+  const ink: Rgb = [12, 12, 12];
+  const fill: Rgb = [190, 60, 50];
+  const lifts = [0, 0, 5, 0];
+  for (let f = 0; f < 4; f += 1) {
+    const cx = cfg.centers[f];
+    const bottom = cfg.base_y - lifts[f]!;
+    for (let vy = bottom - 24; vy <= bottom; vy += 1) {
+      for (let vx = cx - 5; vx <= cx + 5; vx += 1) {
+        const border = vx === cx - 5 || vx === cx + 5 || vy === bottom - 24 || vy === bottom;
+        paint(vx, vy, border ? ink : fill);
+      }
+    }
+  }
+  return { width, height, rgba };
+}
+
 test('virtual-grid extraction aligns fractional phase, samples 3x3 core medians, and grounds foot_y', () => {
   const card = makeSyntheticCard();
   const res = extractNb3(card, { archetype: 'chibi_32', layout: '1x4' });
@@ -111,6 +149,22 @@ test('auto-pitch gradient autocorrelation + lock-head work on a real virtual-pit
   assert.ok(locked.lockHead);
   assert.ok(locked.lockHead.neckY >= 0 && locked.lockHead.neckY < 32);
   assert.equal(locked.strip.width, 128);
+});
+
+test('auto-pitch preserveAirLift uses one strip-level dy and keeps airborne frame 2 lifted', () => {
+  const card = makeAirLiftCard();
+  const footY = ARCH_GRID.side_chibi_64.foot_y;
+  const ground = extractNb3(card, { archetype: 'side_chibi_64', layout: '1x4', autoPitch: true });
+  assert.equal(ground.layout, '1x4-auto-pitch');
+  assert.deepEqual(ground.frames.map((f) => f.footY), [footY, footY, footY, footY], 'default extraction grounds every frame');
+  const lifted = extractNb3(card, { archetype: 'side_chibi_64', layout: '1x4', autoPitch: true, preserveAirLift: true });
+  assert.equal(lifted.layout, '1x4-auto-pitch');
+  const ys = lifted.frames.map((f) => f.footY ?? Infinity);
+  assert.equal(ys[0], footY, 'lowest frame stays grounded at foot_y');
+  assert.equal(ys[3], footY, 'grounded settle frame stays at foot_y');
+  assert.ok(ys[2]! < ys[0]!, `frame 2 footY=${ys[2]} must stay above frame 0 footY=${ys[0]}`);
+  assert.equal(ys[0]! - ys[2]!, 5, 'airborne lift is preserved exactly across the strip');
+  assert.deepEqual(ys, [footY, footY, footY - 5, footY], 'one shared dy keeps every frame at its strip-relative height');
 });
 
 test('magenta chroma-key: flood fill, fringe despill, enclosed strong hole, soft interior preserved, dust removed', () => {

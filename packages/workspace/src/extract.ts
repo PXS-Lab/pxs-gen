@@ -49,7 +49,7 @@ export const ARCH_GRID_2X4: Record<'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio
 export interface FrameStat { frame: number; h: number; w: number; tx?: number; ty?: number; y0?: number; y1?: number; footY?: number | null; }
 export interface ExtractTelemetry { archetype: Archetype; layout: '1x4' | '1x4-auto-pitch' | '2x4'; grid: readonly [number, number]; cell: number; leak_pct: number; var_score: number; floatingFootAlert: boolean; nativePitch?: readonly [number, number]; lockHead?: { neckY: number; appliedDx: number[] }; frames: FrameStat[]; }
 export interface ExtractResult extends ExtractTelemetry { strip: RgbaImage; }
-export interface ExtractOptions { archetype: Archetype; layout?: ExtractLayout; autoPitch?: boolean; lockHead?: boolean; headRatio?: number; }
+export interface ExtractOptions { archetype: Archetype; layout?: ExtractLayout; autoPitch?: boolean; lockHead?: boolean; headRatio?: number; preserveAirLift?: boolean; }
 
 const SHIFTS = [-0.45, -0.35, -0.25, -0.15, -0.05, 0.05, 0.15, 0.25, 0.35, 0.45] as const;
 const HEAD_RATIO_BY_CELL: Record<number, number> = { 24: 0.5, 32: 0.5, 48: 0.52, 64: 0.36, 128: 0.3 };
@@ -335,7 +335,7 @@ function alignAutoStrip(stripRgba: Uint8Array, cell: number): void {
   }
 }
 
-function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype): ExtractResult {
+function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype, preserveAirLift = false): ExtractResult {
   const meta = ARCH_GRID[archetype], { cell, foot_y: footY, grid } = meta, [gw, gh] = grid;
   const { width: W, height: H, rgba: arr } = img, nomX = W / gw, nomY = H / gh;
   const gx = new Float32Array(W - 1), gy = new Float32Array(H - 1);
@@ -352,7 +352,23 @@ function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype): ExtractR
   const stepX = detectNativePeriod(gx, Math.max(4, nomX * 0.8), nomX * 1.28, 201);
   const stepY = detectNativePeriod(gy, Math.max(4, nomY * 0.8), nomY * 1.28, 201);
   const slotWRaw = Math.floor(W / 4), vw = Math.min(cell - 4, Math.round(slotWRaw / stepX + 4)), vh = Math.min(cell, Math.round(62));
-  const stripRgba = new Uint8Array(cell * 4 * cell * 4), frames: FrameStat[] = [], leaks: number[] = [], vars: number[] = [];
+  const stripRgba = new Uint8Array(cell * 4 * cell * 4), leaks: number[] = [], vars: number[] = [];
+  const frameStats: Array<FrameStat | undefined> = new Array(4);
+  const pending: Array<{
+    slot: Uint8Array; bg: Uint8Array; x0s: number; x1s: number; y0s: number; y1s: number; dx: number;
+  } | null> = new Array(4).fill(null);
+  // Air-lifted cards keep a shared vertical anchor so airborne frames stay above the grounded baseline.
+  let stripMaxY = -Infinity;
+  if (preserveAirLift) {
+    for (let i = 0; i < 4; i += 1) {
+      const sxLo = i * slotWRaw, sxHi = (i + 1) * slotWRaw - 1;
+      for (let y = 0; y < H; y += 1) for (let x = sxLo; x <= sxHi; x += 1) {
+        const k = (y * W + x) * 4;
+        if (arr[k] > 200 && arr[k + 2] > 200 && arr[k + 1] < 60) continue;
+        if (y > stripMaxY) stripMaxY = y;
+      }
+    }
+  }
   for (let i = 0; i < 4; i += 1) {
     const sxLo = i * slotWRaw, sxHi = (i + 1) * slotWRaw - 1;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -362,8 +378,9 @@ function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype): ExtractR
       const lx = x - sxLo;
       if (lx < minX) minX = lx; if (lx > maxX) maxX = lx; if (y < minY) minY = y; if (y > maxY) maxY = y;
     }
-    if (maxX < minX) { frames.push({ frame: i + 1, h: 0, w: 0, footY: null }); continue; }
-    const xOrigin = sxLo + 0.5 * (minX + maxX) - vw * 0.5 * stepX, yOrigin = maxY + 0.5 - (vh - 2) * stepY;
+    if (maxX < minX) { frameStats[i] = { frame: i + 1, h: 0, w: 0, footY: null }; continue; }
+    const anchorMaxY = preserveAirLift ? stripMaxY : maxY;
+    const xOrigin = sxLo + 0.5 * (minX + maxX) - vw * 0.5 * stepX, yOrigin = anchorMaxY + 0.5 - (vh - 2) * stepY;
     const xsByIx = Array.from({ length: 16 }, (_, ix) => Int32Array.from({ length: vw }, (_, x) => clamp(Math.round(xOrigin + (x + (ix + 0.5) / 16) * stepX), sxLo, sxHi)));
     const ysByIy = Array.from({ length: 16 }, (_, iy) => Int32Array.from({ length: vh }, (_, y) => clamp(Math.round(yOrigin + (y + (iy + 0.5) / 16) * stepY), 0, H - 1)));
     let bestScore = -Infinity, bestIx = 8, bestIy = 8;
@@ -412,26 +429,34 @@ function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype): ExtractR
       }
     }
     vars.push(vCount > 0 ? vSum / vCount : 0);
-    if (fgCount === 0) { frames.push({ frame: i + 1, h: 0, w: 0, footY: null }); continue; }
+    if (fgCount === 0) { frameStats[i] = { frame: i + 1, h: 0, w: 0, footY: null }; continue; }
     const bandH = Math.max(2, Math.floor((y1s - y0s) * 0.35));
     let hxSum = 0, hxCount = 0;
     for (let y = y0s; y < Math.min(vh, y0s + bandH); y += 1) for (let x = x0s; x <= x1s; x += 1) if (!bg[y * vw + x]) { hxSum += x; hxCount += 1; }
-    const dx = Math.round(cell * 0.5 - (hxCount > 0 ? hxSum / hxCount : 0)), dy = footY - y1s;
+    const dx = Math.round(cell * 0.5 - (hxCount > 0 ? hxSum / hxCount : 0));
+    pending[i] = { slot, bg, x0s, x1s, y0s, y1s, dx };
+  }
+  const maxY1 = pending.reduce((max, entry) => (entry && entry.y1s > max ? entry.y1s : max), -Infinity);
+  for (let i = 0; i < 4; i += 1) {
+    const entry = pending[i];
+    if (!entry) continue;
+    const dy = preserveAirLift ? footY - maxY1 : footY - entry.y1s;
     const cellRgba = new Uint8Array(cell * cell * 4);
-    for (let y = y0s; y <= y1s; y += 1) {
+    for (let y = entry.y0s; y <= entry.y1s; y += 1) {
       const ty = y + dy;
       if (ty < 0 || ty >= cell) continue;
-      for (let x = x0s; x <= x1s; x += 1) {
-        const tx = x + dx, p = y * vw + x;
-        if (tx < 0 || tx >= cell || bg[p]) continue;
+      for (let x = entry.x0s; x <= entry.x1s; x += 1) {
+        const tx = x + entry.dx, p = y * vw + x;
+        if (tx < 0 || tx >= cell || entry.bg[p]) continue;
         const d = (ty * cell + tx) * 4;
-        cellRgba[d] = slot[p * 3]; cellRgba[d + 1] = slot[p * 3 + 1]; cellRgba[d + 2] = slot[p * 3 + 2]; cellRgba[d + 3] = 255;
+        cellRgba[d] = entry.slot[p * 3]; cellRgba[d + 1] = entry.slot[p * 3 + 1]; cellRgba[d + 2] = entry.slot[p * 3 + 2]; cellRgba[d + 3] = 255;
       }
     }
     writeStripFrame(stripRgba, cell, i, cellRgba);
     const cb = bboxOf(cellRgba, cell, cell);
-    frames.push({ frame: i + 1, h: cb ? cb.y1 - cb.y0 + 1 : 0, w: cb ? cb.x1 - cb.x0 + 1 : 0, y0: cb ? cb.y0 : 0, y1: cb ? cb.y1 : 0, footY: cb ? cb.y1 : null });
+    frameStats[i] = { frame: i + 1, h: cb ? cb.y1 - cb.y0 + 1 : 0, w: cb ? cb.x1 - cb.x0 + 1 : 0, y0: cb ? cb.y0 : 0, y1: cb ? cb.y1 : 0, footY: cb ? cb.y1 : null };
   }
+  const frames = frameStats.filter((f): f is FrameStat => f !== undefined);
   alignAutoStrip(stripRgba, cell);
   return {
     archetype, layout: '1x4-auto-pitch', grid: meta.grid, cell,
@@ -548,7 +573,7 @@ export function extractNb3(img: RgbaImage, options: ExtractOptions): ExtractResu
   if (layout === '2x4') {
     if (!(archetype in ARCH_GRID_2X4)) throw new Error(`2x4 layout unsupported for archetype ${archetype}`);
     result = extract8Frames2x4(img, archetype as keyof typeof ARCH_GRID_2X4);
-  } else if (options.autoPitch || archetype === 'side_chibi_64') result = extract4FramesAutoPitch(img, archetype);
+  } else if (options.autoPitch || archetype === 'side_chibi_64') result = extract4FramesAutoPitch(img, archetype, options.preserveAirLift === true);
   else result = extract4Frames(img, archetype);
   if (options.lockHead) {
     const locked = stabilizeStrip(result.strip, result.cell, true, options.headRatio);
