@@ -46,7 +46,7 @@ export interface RigExportManifest {
     frames: Array<{ index: number; file: string | null; durationMs: number; rect: { x: number; y: number; w: number; h: number } }>;
   }>;
   palettes: Record<string, { lut: string | null; indexed: Record<string, string | null> }>;
-  hairLayers: Record<string, { hair_base: string | null; hair_top: string | null }>;
+  hairLayers: Record<string, { hair_bangs: string | null; hair_back: string | null; hair_top: string | null }>;
   gear: string[];
   files: ExportFile[];
   slotOverrides?: SlotOverrides;
@@ -256,7 +256,7 @@ function buildGodot(actions: RigExportManifest['actions'], sheetFile: string): s
   return `${lines.join('\n')}\n`;
 }
 
-function hairLayerStripIndexed(action: SerializedAction, layerKey: 'hair_base' | 'hair_top'): IndexedImage {
+function hairLayerStripIndexed(action: SerializedAction, layerKey: 'hair_bangs' | 'hair_back' | 'hair_top'): IndexedImage {
   if (!action.hairLayers) throw new Error(`action "${action.id}" has no hair layers`);
   const stripIndexed = serializedToIndexed(action.strip, 'original');
   const width = action.strip.width;
@@ -422,7 +422,7 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
         outputs.push({ path: `${bundle.id}-${actionId}-${preset}-indexed.png`, data: encodeIndexedPng(indexed) });
       }
       if (action.hairLayers) {
-        for (const layerKey of ['hair_base', 'hair_top'] as const) {
+        for (const layerKey of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
           const layer = hairLayerStripIndexed(action, layerKey);
           if (flipX) mirrorIndexedCells(layer.indices, layer.width, cell);
           outputs.push({
@@ -477,7 +477,8 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
   for (const actionId of actionIds) {
     const action = bundle.actions[actionId]!;
     hairLayerMap[actionId] = {
-      hair_base: formats.has('indexed') && action.hairLayers ? `${bundle.id}-${actionId}-hair_base-indexed.png` : null,
+      hair_bangs: formats.has('indexed') && action.hairLayers ? `${bundle.id}-${actionId}-hair_bangs-indexed.png` : null,
+      hair_back: formats.has('indexed') && action.hairLayers ? `${bundle.id}-${actionId}-hair_back-indexed.png` : null,
       hair_top: formats.has('indexed') && action.hairLayers ? `${bundle.id}-${actionId}-hair_top-indexed.png` : null,
     };
   }

@@ -14,7 +14,7 @@ import { buildPaletteLuts, PALETTE_PRESET_NAMES, quantizeToIndexed } from '../sr
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 import { composeRigFrame, type GearSprite } from '../src/rig-compositor.ts';
 import { exportRigCharacter, type RigExportManifest } from '../src/rig-export.ts';
-import { gearToSprite, renderHairLayer, renderSerialized, type RigCharacterBundle } from '../src/rig-pipeline.ts';
+import { gearToSprite, renderHairLayer, renderSerialized, splitHairLayers, type RigCharacterBundle, type SerializedIndexedSprite } from '../src/rig-pipeline.ts';
 import {
   applySlotOverrides,
   resolveGearSlot,
@@ -147,8 +147,9 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
     }
   }
   for (const action of Object.values(indexedManifest.hairLayers)) {
-    assert.deepEqual(Object.keys(action).sort(), ['hair_base', 'hair_top']);
-    await access(join(manifestOnlyOut, action.hair_base!));
+    assert.deepEqual(Object.keys(action).sort(), ['hair_back', 'hair_bangs', 'hair_top']);
+    await access(join(manifestOnlyOut, action.hair_bangs!));
+    await access(join(manifestOnlyOut, action.hair_back!));
     await access(join(manifestOnlyOut, action.hair_top!));
   }
   const eastOut = join(root, 'hair-east');
@@ -156,8 +157,8 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
   const baseOptions = { formats: ['indexed'] as const, scale: 1 as const, padding: 0, hideEquipment: false, background: 'transparent' as const, extensions: [] };
   await exportRigCharacter(RIG_PATH, { ...baseOptions, out: eastOut, facing: 'e' });
   await exportRigCharacter(RIG_PATH, { ...baseOptions, out: westOut, facing: 'w' });
-  const eastHair = await readFile(join(eastOut, 'side_chibi_64_mvp-walk-hair_base-indexed.png'));
-  const westHair = await readFile(join(westOut, 'side_chibi_64_mvp-walk-hair_base-indexed.png'));
+  const eastHair = await readFile(join(eastOut, 'side_chibi_64_mvp-walk-hair_bangs-indexed.png'));
+  const westHair = await readFile(join(westOut, 'side_chibi_64_mvp-walk-hair_bangs-indexed.png'));
   assert.notEqual(Buffer.compare(eastHair, westHair), 0);
 });
 
@@ -170,44 +171,60 @@ function sliceFrameFromStrip(strip: { width: number; height: number; rgba: Uint8
   return { width: cell, height: cell, rgba };
 }
 
-test('two-layer hair: bare head is 100% original; hidesHairTop hides hair_top and exposes hair_base cap', async () => {
+test('three-layer hair: bare head is 100% original; helmet/hat/accessory occlusion modes hide exact layers', async () => {
   const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
   const action = bundle.actions.walk!;
   assert.equal(action.hairLayers?.frames.length, 4);
-  assert.equal(bundle.hats.knight_helm!.hidesHairTop, true);
-  assert.equal(bundle.hats.wizard_hat!.hidesHairTop, true);
-  assert.equal(bundle.weapons.iron_sword!.hidesHairTop, false);
+  assert.equal(bundle.hats.knight_helm!.hairMode, 'helmet');
+  assert.equal(bundle.hats.wizard_hat!.hairMode, 'hat');
+  assert.equal(bundle.hats.knight_helm!.offset.x, -1);
+  assert.equal(bundle.hats.knight_helm!.offset.y, 6);
+  assert.equal(bundle.hats.wizard_hat!.offset.x, 0);
+  assert.equal(bundle.hats.wizard_hat!.offset.y, 3);
+  assert.equal(bundle.weapons.iron_sword!.hairMode, 'accessory');
 
   const frame = action.hairLayers!.frames[0]!;
   const base = sliceFrameFromStrip(renderSerialized(action.strip, 'original'), bundle.cell, 0);
-  const hair = {
-    base: renderHairLayer(frame.hair_base, action.strip, 'original'),
-    top: renderHairLayer(frame.hair_top, action.strip, 'original'),
-  };
+  const bangs = renderHairLayer(frame.hair_bangs, action.strip, 'original');
+  const back = renderHairLayer(frame.hair_back, action.strip, 'original');
+  const top = renderHairLayer(frame.hair_top, action.strip, 'original');
+  const frostBangs = renderHairLayer(frame.hair_bangs, action.strip, 'frost');
+  const frostOutline = action.strip.groups.flatMap((group, index) => group === 'outline' ? [action.strip.luts.frost[index]!] : []);
+  assert.ok(frostBangs.outlineColor !== undefined);
+  assert.ok(frostOutline.some((rgb) => rgb[0] === frostBangs.outlineColor![0] && rgb[1] === frostBangs.outlineColor![1] && rgb[2] === frostBangs.outlineColor![2]));
+  const hair = { bangs, back, top };
   const sockets = action.sockets[0]!.sockets as Parameters<typeof composeRigFrame>[0]['sockets'];
-  const full = composeRigFrame({ base, sockets, hair, showHairTop: true });
+  const full = composeRigFrame({ base, sockets, hair });
   assert.deepEqual(full.rgba, base.rgba);
-  const hidden = composeRigFrame({ base, sockets, hair, showHairTop: false });
-  const helmSprite = gearToSprite(bundle.hats.knight_helm!, 'original');
-  assert.equal(helmSprite.hidesHairTop, true);
-  const marker: GearSprite = {
-    width: 1, height: 1, mount: 'headwear', anchor: { x: 0, y: 0 }, hidesHairTop: true, rgba: new Uint8Array(4),
-  };
-  const autoHidden = composeRigFrame({ base, sockets, hair, attachments: [{ gear: marker, socket: 'head_top' }] });
-  assert.deepEqual(autoHidden.rgba, hidden.rgba);
-  const peeking = composeRigFrame({
-    base, sockets, hair,
-    attachments: [{ gear: { ...marker, hidesHairTop: false }, socket: 'head_top' }],
+  const marker = (mode: 'helmet' | 'hat' | 'accessory'): GearSprite => ({
+    width: 1, height: 1, mount: 'headwear', anchor: { x: 0, y: 0 }, hairMode: mode, rgba: new Uint8Array(4),
   });
-  assert.deepEqual(peeking.rgba, full.rgba);
-  let changed = 0;
-  let removedTop = 0;
+  const helmet = composeRigFrame({ base, sockets, hair, attachments: [{ gear: marker('helmet'), socket: 'head_top' }] });
+  const hat = composeRigFrame({ base, sockets, hair, attachments: [{ gear: marker('hat'), socket: 'head_top' }] });
+  const accessory = composeRigFrame({ base, sockets, hair, attachments: [{ gear: marker('accessory'), socket: 'head_top' }] });
+  assert.deepEqual(accessory.rgba, full.rgba);
+  assert.notDeepEqual(helmet.rgba, hat.rgba);
+  assert.notDeepEqual(hat.rgba, full.rgba);
+  assert.deepEqual(composeRigFrame({ base, sockets, hair, attachments: [{ gear: { ...marker('accessory'), hairMode: undefined, hidesHairTop: true }, socket: 'head_top' }] }).rgba, hat.rgba);
+  assert.deepEqual(composeRigFrame({ base, sockets, hair, attachments: [{ gear: { ...marker('accessory'), hairMode: undefined, hidesHairTop: false }, socket: 'head_top' }] }).rgba, full.rgba);
+  const countLayerPixels = (layer: { rgba: Uint8Array }, out: Uint8Array): number => {
+    let kept = 0;
+    for (let p = 0; p < bundle.cell * bundle.cell; p += 1) {
+      if (layer.rgba[p * 4 + 3]! >= 128 && out[p * 4 + 3]! >= 128 && out[p * 4] === layer.rgba[p * 4] && out[p * 4 + 1] === layer.rgba[p * 4 + 1]) kept += 1;
+    }
+    return kept;
+  };
+  assert.equal(countLayerPixels(bangs, helmet.rgba), countLayerPixels(bangs, full.rgba));
+  assert.ok(countLayerPixels(back, helmet.rgba) < countLayerPixels(back, full.rgba));
+  assert.ok(countLayerPixels(top, helmet.rgba) < countLayerPixels(top, full.rgba));
+  assert.equal(countLayerPixels(back, hat.rgba), countLayerPixels(back, full.rgba));
+  assert.ok(countLayerPixels(top, hat.rgba) < countLayerPixels(top, full.rgba));
+  assert.equal(countLayerPixels(top, accessory.rgba), countLayerPixels(top, full.rgba));
+  let hiddenTopChanged = 0;
   for (let p = 0; p < bundle.cell * bundle.cell; p += 1) {
-    if (hidden.rgba[p * 4] !== full.rgba[p * 4] || hidden.rgba[p * 4 + 1] !== full.rgba[p * 4 + 1] || hidden.rgba[p * 4 + 2] !== full.rgba[p * 4 + 2] || hidden.rgba[p * 4 + 3] !== full.rgba[p * 4 + 3]) changed += 1;
-    if (full.rgba[p * 4 + 3]! >= 128 && hair.top.rgba[p * 4 + 3]! >= 128 && hidden.rgba[p * 4 + 3]! < 128) removedTop += 1;
+    if (helmet.rgba[p * 4 + 3] !== full.rgba[p * 4 + 3] || helmet.rgba[p * 4] !== full.rgba[p * 4]) hiddenTopChanged += 1;
   }
-  assert.ok(changed > 50);
-  assert.ok(removedTop > 50);
+  assert.ok(hiddenTopChanged > 50);
 });
 
 test('head_top sockets stay locked to the extracted head across actions and frames', async () => {
@@ -253,13 +270,15 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
     },
     items: {
       knight_helm: {
-        all: { offset: { x: -2, y: -2 }, anchor: { x: 16, y: 14 }, rotationDeg: 6, layer: 'back', scale: 1.25, hidesHairTop: false },
+        all: { offset: { x: -2, y: -2 }, anchor: { x: 16, y: 14 }, rotationDeg: 6, layer: 'back', scale: 1.25, hairMode: 'accessory' },
         frames: { walk: { '0': { dx: 4, dy: -3, angleDeg: 15, layer: 'front' } } },
       },
       wizard_hat: { all: { offset: { x: 7, y: 1 } } },
     },
   }, { actionIds: ['walk', 'attack'] });
   assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { hidesHairTop: false } } } }), { code: 'SLOTS_INVALID' });
+  assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { hairMode: 'helmet' } } } }), { code: 'SLOTS_INVALID' });
+  assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', items: { knight_helm: { all: { hairMode: 'crown' } } } }), { code: 'SLOTS_INVALID' });
   assert.throws(() => validateSlotOverrides(JSON.parse('{"schemaVersion":"pxs-slot-overrides/1","items":{"__proto__":{"all":{"rotationDeg":1}}}}')), { code: 'SLOTS_INVALID' });
   assert.throws(() => validateSlotOverrides(JSON.parse('{"schemaVersion":"pxs-slot-overrides/1","items":{"constructor":{"all":{"rotationDeg":1}}}}')), { code: 'SLOTS_INVALID' });
   assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', items: { unknown_item: { all: { offset: { x: 1 } } } } }, { itemIds: ['knight_helm'] }), { code: 'SLOTS_INVALID' });
@@ -289,12 +308,18 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
   assert.equal(itemResolved.rotationDeg, 6 + 15);
   assert.equal(itemResolved.layer, 'front');
   assert.equal(itemResolved.scale, 1.25);
-  assert.equal(itemResolved.hidesHairTop, false);
+  assert.equal(itemResolved.hairMode, 'accessory');
   const wizard = bundle.hats.wizard_hat!;
   const wizardResolved = resolveGearSlot(valid, 'headgear', wizard, headSocket, 'walk', 0, 'wizard_hat');
   assert.equal(wizardResolved.offsetX, wizard.offset.x + 7);
   assert.equal(wizardResolved.offsetY, wizard.offset.y + 1 + 3);
-  assert.equal(wizardResolved.hidesHairTop, true);
+  assert.equal(wizardResolved.hairMode, 'hat');
+  const legacyOverride = validateSlotOverrides({
+    schemaVersion: 'pxs-slot-overrides/1',
+    items: { knight_helm: { all: { hidesHairTop: false } } },
+  });
+  assert.equal(resolveGearSlot(legacyOverride, 'headgear', helm, headSocket, 'walk', 0, 'knight_helm').hairMode, 'accessory');
+  assert.equal(resolveGearSlot(undefined, 'headgear', helm, headSocket, 'walk', 0, 'knight_helm').hairMode, 'helmet');
   const hairFixed = resolveHairTopSlot(valid, 'attack', 2);
   assert.equal(hairFixed.dx, -1);
   assert.equal(hairFixed.dy, 5);
@@ -314,7 +339,7 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
     background: 'transparent', extensions: [], slotsFile,
   });
   assert.equal(result.manifest.slotOverrides?.schemaVersion, 'pxs-slot-overrides/1');
-  assert.deepEqual(result.manifest.hairLayers.walk, { hair_base: null, hair_top: null });
+  assert.deepEqual(result.manifest.hairLayers.walk, { hair_bangs: null, hair_back: null, hair_top: null });
   assert.deepEqual(result.manifest.slotOverrides?.slots.weapon?.all?.anchor, { x: 5, y: 18 });
   assert.deepEqual(result.manifest.slotOverrides?.items?.knight_helm?.all?.anchor, { x: 16, y: 14 });
   const exportedOverrides = JSON.parse(await readFile(join(out, 'slot-overrides.json'), 'utf8')) as unknown;
@@ -363,7 +388,7 @@ test('preview is read-only by default; --slots-file enables strict validated loo
   const payload = {
     schemaVersion: 'pxs-slot-overrides/1',
     slots: { weapon: { all: { offset: { x: 2, y: -1 } } } },
-    items: { knight_helm: { all: { offset: { x: -2, y: -2 }, hidesHairTop: false } } },
+    items: { knight_helm: { all: { offset: { x: -2, y: -2 }, hairMode: 'helmet' } } },
   };
   const saved = await fetch(`${live.url}api/slots`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
@@ -371,6 +396,12 @@ test('preview is read-only by default; --slots-file enables strict validated loo
   assert.equal(saved.status, 200);
   assert.deepEqual(await saved.json(), payload);
   assert.deepEqual(JSON.parse(await readFile(slotsFile, 'utf8')), payload);
+  const badHairMode = await fetch(`${live.url}api/slots`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', items: { knight_helm: { all: { hairMode: 'crown' } } } }),
+  });
+  assert.equal(badHairMode.status, 400);
+  assert.equal((await badHairMode.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
   const proto = await fetch(`${live.url}api/slots`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: '{"schemaVersion":"pxs-slot-overrides/1","items":{"__proto__":{"all":{"rotationDeg":1}}}}',
@@ -386,4 +417,56 @@ test('preview is read-only by default; --slots-file enables strict validated loo
   const linkFile = join(root, 'link.json');
   await symlink(realFile, linkFile);
   await assert.rejects(() => createViewerServer({ port: 0, distDir, slotsFile: linkFile }), { code: 'VIEWER_SLOTS_PATH_INVALID' });
+});
+
+test('splitHairLayers leaves hair-group pixels outside headBox untouched in the base layer', () => {
+  const cell = 8;
+  const palette: Array<readonly [number, number, number]> = [[120, 60, 34], [45, 64, 120], [0, 0, 0]];
+  const groups = ['hair', 'outfit', 'outline'] as const;
+  const indices = new Uint8Array(cell * cell).fill(2);
+  indices[2] = 0; // head crown pixel inside headBox
+  indices[7 * cell + 7] = 0; // body pixel quantized to the hair palette index outside headBox
+  const strip: SerializedIndexedSprite = {
+    width: cell, height: cell, transparentIndex: 2,
+    indices: Buffer.from(indices).toString('base64'),
+    palette: palette.map((rgb) => [...rgb] as [number, number, number]),
+    groups: [...groups],
+    luts: { original: [...palette], ember: [...palette], frost: [...palette], forest: [...palette] },
+  };
+  const split = splitHairLayers(strip, cell, {
+    headBox: { x0: 0.25, y0: 0, x1: 0.75, y1: 0.5 },
+    crownBox: { x0: 0.25, y0: 0, x1: 0.75, y1: 0.25 },
+    bangsBox: { x0: 0.5, y0: 0.25, x1: 0.75, y1: 0.5 },
+    backBox: { x0: 0.25, y0: 0.25, x1: 0.5, y1: 0.5 },
+  });
+  const layers = split.frames[0]!;
+  const bangs = new Uint8Array(Buffer.from(layers.hair_bangs.indices, 'base64'));
+  const back = new Uint8Array(Buffer.from(layers.hair_back.indices, 'base64'));
+  const top = new Uint8Array(Buffer.from(layers.hair_top.indices, 'base64'));
+  assert.equal(top[2], 0);
+  assert.equal(bangs[7 * cell + 7], 2);
+  assert.equal(back[7 * cell + 7], 2);
+  assert.equal(top[7 * cell + 7], 2);
+});
+
+test('compiled rig hair layers contain zero opaque pixels below headBox.y1 (boots/body region)', async () => {
+  const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
+  const cutoffY = Math.ceil(SIDE_CHIBI_64_PROFILE.headHairSplit.headBox.y1 * bundle.cell);
+  assert.equal(cutoffY, 36);
+  for (const [actionId, action] of Object.entries(bundle.actions)) {
+    assert.ok(action.hairLayers, `${actionId} must have hair layers`);
+    for (const frame of action.hairLayers.frames) {
+      for (const layerKey of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
+        const layer = frame[layerKey];
+        const indices: Uint8Array = new Uint8Array(Buffer.from(layer.indices, 'base64'));
+        assert.equal(indices.length, bundle.cell * bundle.cell);
+        for (let y: number = cutoffY; y < bundle.cell; y += 1) {
+          for (let x: number = 0; x < bundle.cell; x += 1) {
+            const idx: number = indices[y * bundle.cell + x]!;
+            assert.equal(idx, layer.transparentIndex, `${actionId} f${frame.frame} ${layerKey} leaked opaque pixel at (${x},${y})`);
+          }
+        }
+      }
+    }
+  }
 });

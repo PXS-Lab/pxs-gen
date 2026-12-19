@@ -148,6 +148,15 @@
           </div>
         </div>
 
+        <div class="editor-field" id="hair-mode-field" hidden>
+          <span class="editor-label">Hair occlusion mode · headgear item</span>
+          <div class="segmented editor-seg" id="hair-mode-selector" role="group" aria-label="Hair occlusion mode">
+            <button type="button" data-hair-mode="helmet" aria-pressed="false">Helmet (bangs)</button>
+            <button type="button" data-hair-mode="hat" aria-pressed="false">Hat (bangs+back)</button>
+            <button type="button" data-hair-mode="accessory" aria-pressed="false">Accessory (all)</button>
+          </div>
+        </div>
+
         <div class="editor-field">
           <div class="editor-scope-head">
             <span class="editor-label">Scope</span>
@@ -167,11 +176,22 @@
             <span class="toggle-track" aria-hidden="true"></span>
             <span class="toggle-copy"><strong>Socket crosshair</strong><small>cyan + socket (x, y) · gold + anchor pivot</small></span>
           </label>
-          <label class="toggle inline" for="hair-top-toggle">
-            <input id="hair-top-toggle" type="checkbox" checked>
+          <label class="toggle inline" for="bangs-toggle">
+            <input id="bangs-toggle" type="checkbox" checked>
             <span class="toggle-track" aria-hidden="true"></span>
-            <span class="toggle-copy"><strong>Show hair_top</strong><small>Compare hair_base vs full hair; hats with hidesHairTop auto-hide</small></span>
+            <span class="toggle-copy"><strong>Bangs</strong><small>hair_bangs · forehead fringe &amp; inner temples</small></span>
           </label>
+          <label class="toggle inline" for="back-hair-toggle">
+            <input id="back-hair-toggle" type="checkbox" checked>
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span class="toggle-copy"><strong>Back hair</strong><small>hair_back · nape tufts &amp; outer side volume</small></span>
+          </label>
+          <label class="toggle inline" for="top-hair-toggle">
+            <input id="top-hair-toggle" type="checkbox" checked>
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span class="toggle-copy"><strong>Top hair</strong><small>hair_top · upper crown &amp; top tufts</small></span>
+          </label>
+          <p class="micro hair-status" id="hair-status">Bare head · all 3 layers visible</p>
         </div>
 
         <div class="editor-actions">

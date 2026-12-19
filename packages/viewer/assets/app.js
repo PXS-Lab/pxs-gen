@@ -14,6 +14,12 @@ const ACTION_TITLES = { walk: 'Walk cycle', attack: 'Attack arc' };
 const SLOT_IDS = ['weapon', 'headgear', 'hair_top'];
 const SLOT_SOCKET = { weapon: 'hand_R', headgear: 'head_top', hair_top: 'head_top' };
 const SLOT_SCHEMA = 'pxs-slot-overrides/1';
+const HAIR_MODES = ['helmet', 'hat', 'accessory'];
+const HAIR_MODE_COPY = {
+  helmet: { label: 'Helmet (bangs)', hides: 'back + top' },
+  hat: { label: 'Hat (bangs+back)', hides: 'top' },
+  accessory: { label: 'Accessory (all)', hides: 'none' },
+};
 const AXIS_LIMIT = 32;
 
 const byId = (id) => document.getElementById(id);
@@ -41,7 +47,7 @@ function emptyOverrides() {
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-function compactOverride(entry, allowHidesHairTop = false) {
+function compactOverride(entry, allowHairFields = false) {
   if (!entry || typeof entry !== 'object') return null;
   const clean = {};
   if (entry.all && typeof entry.all === 'object') {
@@ -56,7 +62,8 @@ function compactOverride(entry, allowHidesHairTop = false) {
     if (entry.all.rotationDeg) all.rotationDeg = entry.all.rotationDeg;
     if (entry.all.layer) all.layer = entry.all.layer;
     if (entry.all.scale !== undefined && entry.all.scale !== 1) all.scale = entry.all.scale;
-    if (allowHidesHairTop && typeof entry.all.hidesHairTop === 'boolean') all.hidesHairTop = entry.all.hidesHairTop;
+    if (allowHairFields && HAIR_MODES.includes(entry.all.hairMode)) all.hairMode = entry.all.hairMode;
+    if (allowHairFields && typeof entry.all.hidesHairTop === 'boolean') all.hidesHairTop = entry.all.hidesHairTop;
     if (Object.keys(all).length) clean.all = all;
   }
   if (entry.frames && typeof entry.frames === 'object') {
@@ -78,6 +85,62 @@ function compactOverride(entry, allowHidesHairTop = false) {
     if (Object.keys(frames).length) clean.frames = frames;
   }
   return Object.keys(clean).length ? clean : null;
+}
+
+function pruneSmallOpaqueComponents(rgba, width, height, hiddenMask, visibleHairMask, minSize = 8) {
+  const total = width * height;
+  const seen = new Uint8Array(total);
+  const stack = [];
+  for (let start = 0; start < total; start += 1) {
+    if (seen[start] === 1 || rgba[start * 4 + 3] < 128) continue;
+    const component = [];
+    seen[start] = 1;
+    stack.push(start);
+    while (stack.length > 0) {
+      const p = stack.pop();
+      component.push(p);
+      const x = p % width;
+      const y = (p - x) / width;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx;
+          if (nx < 0 || nx >= width) continue;
+          const np = ny * width + nx;
+          if (seen[np] === 0 && rgba[np * 4 + 3] >= 128) {
+            seen[np] = 1;
+            stack.push(np);
+          }
+        }
+      }
+    }
+    if (component.length < minSize) {
+      let touchesHidden = false;
+      let touchesVisibleHair = false;
+      for (const p of component) {
+        if (visibleHairMask[p] === 1) touchesVisibleHair = true;
+        const cx = p % width;
+        const cy = (p - cx) / width;
+        for (let dy = -2; dy <= 2 && !touchesHidden; dy += 1) {
+          const ny = cy + dy;
+          if (ny < 0 || ny >= height) continue;
+          for (let dx = -2; dx <= 2; dx += 1) {
+            const nx = cx + dx;
+            if (nx < 0 || nx >= width) continue;
+            if (hiddenMask[ny * width + nx] === 1) {
+              touchesHidden = true;
+              break;
+            }
+          }
+        }
+      }
+      if (touchesHidden && !touchesVisibleHair) {
+        for (const p of component) rgba.fill(0, p * 4, p * 4 + 4);
+      }
+    }
+  }
 }
 
 function compactOverrides(source) {
@@ -164,6 +227,8 @@ export async function startStudio() {
     const colors = strip.luts[preset] ?? strip.palette;
     const indices = basenameBytes(layer.indices);
     const rgba = new Uint8Array(layer.width * layer.height * 4);
+    const hairMask = new Uint8Array(layer.width * layer.height);
+    let outlineColor;
     for (let i = 0; i < indices.length; i += 1) {
       const idx = indices[i];
       if (idx === layer.transparentIndex || idx >= colors.length) continue;
@@ -172,8 +237,14 @@ export async function startStudio() {
       rgba[i * 4 + 1] = c[1];
       rgba[i * 4 + 2] = c[2];
       rgba[i * 4 + 3] = 255;
+      if (strip.groups[idx] === 'outline') outlineColor ??= c;
+      else hairMask[i] = 1;
     }
-    const rendered = { width: layer.width, height: layer.height, rgba };
+    if (!outlineColor) {
+      const outlineIdx = strip.groups.findIndex((group) => group === 'outline');
+      if (outlineIdx >= 0) outlineColor = colors[outlineIdx];
+    }
+    const rendered = { width: layer.width, height: layer.height, rgba, hairMask, outlineColor };
     presets.set(preset, rendered);
     return rendered;
   };
@@ -302,7 +373,9 @@ export async function startStudio() {
     target: 'slot',
     scope: 'all',
     crosshair: false,
-    showHairTop: true,
+    hairBangs: true,
+    hairBack: true,
+    hairTop: true,
     overrides: emptyOverrides(),
     baselineOverrides: emptyOverrides(),
     saveEnabled: false,
@@ -338,7 +411,9 @@ export async function startStudio() {
   else state.target = defaultTargetForSlot();
   if (params.get('scope') === 'all' || params.get('scope') === 'frame') state.scope = params.get('scope');
   if (params.get('crosshair') === '1' || params.get('crosshair') === 'true') state.crosshair = true;
-  if (params.get('hairtop') === '0' || params.get('hairtop') === 'false') state.showHairTop = false;
+  if (params.get('bangs') === '0' || params.get('bangs') === 'false') state.hairBangs = false;
+  if (params.get('back') === '0' || params.get('back') === 'false') state.hairBack = false;
+  if (params.get('top') === '0' || params.get('top') === 'false' || params.get('hairtop') === '0' || params.get('hairtop') === 'false') state.hairTop = false;
 
   const stageCanvas = byId('stage-canvas');
   const sheetCanvas = byId('sheet-canvas');
@@ -369,7 +444,12 @@ export async function startStudio() {
   const slotControls = byId('slot-controls');
   const scopeNote = byId('scope-note');
   const crosshairToggle = byId('crosshair-toggle');
-  const hairTopToggle = byId('hair-top-toggle');
+  const bangsToggle = byId('bangs-toggle');
+  const backHairToggle = byId('back-hair-toggle');
+  const topHairToggle = byId('top-hair-toggle');
+  const hairStatus = byId('hair-status');
+  const hairModeField = byId('hair-mode-field');
+  const hairModeSelector = byId('hair-mode-selector');
   const slotHelp = byId('slot-help');
   const slotSave = byId('slot-save');
   const slotReset = byId('slot-reset');
@@ -408,10 +488,13 @@ export async function startStudio() {
     const rotationDeg = baseRotation + (itemAll?.rotationDeg ?? 0) + (slotAll?.rotationDeg ?? 0) + (slotFrame?.angleDeg ?? 0) + (itemFrame?.angleDeg ?? 0);
     const layer = itemFrame?.layer ?? slotFrame?.layer ?? itemAll?.layer ?? slotAll?.layer ?? socket.layer;
     const scale = (gear.scale ?? 1) * (itemAll?.scale ?? 1) * (slotAll?.scale ?? 1);
-    const hidesHairTop = itemAll?.hidesHairTop ?? (gear.hidesHairTop ?? gear.mount === 'headwear');
+    const gearMode = gear.hairMode
+      ?? (gear.hidesHairTop === true ? 'hat' : gear.hidesHairTop === false ? 'accessory' : undefined);
+    const legacyItemMode = itemAll?.hidesHairTop === undefined ? undefined : (itemAll.hidesHairTop ? 'hat' : 'accessory');
+    const hairMode = itemAll?.hairMode ?? legacyItemMode ?? gearMode ?? 'accessory';
     const dx = (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
     const dy = (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
-    return { offsetX, offsetY, anchor, dx, dy, rotationDeg, layer, scale, hidesHairTop };
+    return { offsetX, offsetY, anchor, dx, dy, rotationDeg, layer, scale, hairMode };
   };
 
   const slotBaseOffset = (slotId, actionId = state.action, frameIndex = state.frame) => {
@@ -445,27 +528,76 @@ export async function startStudio() {
 
     const hatSelected = stateSnapshot.hat ? bundle.hats[stateSnapshot.hat] : null;
     const hatSocket = hatSelected ? sockets[hatSelected.socket] : null;
-    const hatHidesHairTop = hatSelected && hatSocket
-      ? resolveGear(hatSelected, 'headgear', hatSocket, stateSnapshot.action, frameIndex, stateSnapshot.overrides).hidesHairTop
-      : false;
-    const showHairTop = stateSnapshot.showHairTop && !hatHidesHairTop;
+    const hatMode = hatSelected && hatSocket
+      ? resolveGear(hatSelected, 'headgear', hatSocket, stateSnapshot.action, frameIndex, stateSnapshot.overrides).hairMode
+      : null;
+    const showBangs = stateSnapshot.hairBangs;
+    const showBack = stateSnapshot.hairBack && hatMode !== 'helmet';
+    const showTop = stateSnapshot.hairTop && (hatMode === null || hatMode === 'accessory');
+    const anyHidden = !showBangs || !showBack || !showTop;
     const hairFrame = action.hairLayers?.frames?.[frameIndex] ?? action.hairLayers?.frames?.find((f) => f.frame === frameIndex + 1);
     const hairTop = resolveHairTop(stateSnapshot.action, frameIndex);
-    const useHairLayers = Boolean(hairFrame) && (!showHairTop || hairTop.active);
+    const topTransformed = showTop && hairTop.active;
+    const useHairLayers = Boolean(hairFrame) && (anyHidden || topTransformed);
 
     let baseCell = fullFrame;
     let hairTopLayer = null;
     if (useHairLayers && hairFrame) {
-      hairTopLayer = renderHairLayer(hairFrame.hair_top, action.strip, stateSnapshot.palette);
+      const bangsLayer = renderHairLayer(hairFrame.hair_bangs, action.strip, stateSnapshot.palette);
+      const backLayer = renderHairLayer(hairFrame.hair_back, action.strip, stateSnapshot.palette);
+      const topLayer = renderHairLayer(hairFrame.hair_top, action.strip, stateSnapshot.palette);
+      hairTopLayer = topLayer;
       const coreRgba = new Uint8Array(fullFrame.rgba);
-      for (let i = 0; i < cell * cell; i += 1) {
-        if (hairTopLayer.rgba[i * 4 + 3] >= 128) coreRgba.fill(0, i * 4, i * 4 + 4);
+      for (const layer of [bangsLayer, backLayer, topLayer]) {
+        for (let i = 0; i < cell * cell; i += 1) {
+          if (layer.rgba[i * 4 + 3] >= 128) coreRgba.fill(0, i * 4, i * 4 + 4);
+        }
+      }
+      const blitCellLayer = (layer) => {
+        for (let i = 0; i < cell * cell; i += 1) {
+          if (layer.rgba[i * 4 + 3] >= 128) coreRgba.set(layer.rgba.subarray(i * 4, i * 4 + 4), i * 4);
+        }
+      };
+      const visibleLayers = [];
+      if (showBack) visibleLayers.push(backLayer);
+      if (showBangs) visibleLayers.push(bangsLayer);
+      if (showTop && !topTransformed) visibleLayers.push(topLayer);
+      for (const layer of visibleLayers) blitCellLayer(layer);
+      const visibleHairMask = new Uint8Array(cell * cell);
+      for (const layer of visibleLayers) {
+        if (!layer.hairMask) continue;
+        for (let i = 0; i < cell * cell; i += 1) if (layer.hairMask[i] === 1) visibleHairMask[i] = 1;
+      }
+      if (anyHidden) {
+        const hiddenMask = new Uint8Array(cell * cell);
+        const hiddenLayers = [
+          ...(showBack ? [] : [backLayer]),
+          ...(showBangs ? [] : [bangsLayer]),
+          ...(showTop ? [] : [topLayer]),
+        ];
+        for (const layer of hiddenLayers) {
+          for (let i = 0; i < cell * cell; i += 1) {
+            if (layer.rgba[i * 4 + 3] >= 128) hiddenMask[i] = 1;
+          }
+        }
+        pruneSmallOpaqueComponents(coreRgba, cell, cell, hiddenMask, visibleHairMask, 8);
+      }
+      if (anyHidden && visibleLayers.some((layer) => layer.hairMask)) {
+        const capColor = visibleLayers.find((layer) => layer.outlineColor)?.outlineColor ?? [0, 0, 0];
+        for (let y = 0; y < cell; y += 1) {
+          for (let x = 0; x < cell; x += 1) {
+            const p = y * cell + x;
+            if (coreRgba[p * 4 + 3] >= 128) continue;
+            const nearHair = (x > 0 && visibleHairMask[p - 1] === 1)
+              || (x < cell - 1 && visibleHairMask[p + 1] === 1)
+              || (y > 0 && visibleHairMask[p - cell] === 1)
+              || (y < cell - 1 && visibleHairMask[p + cell] === 1);
+            if (!nearHair) continue;
+            coreRgba[p * 4] = capColor[0]; coreRgba[p * 4 + 1] = capColor[1]; coreRgba[p * 4 + 2] = capColor[2]; coreRgba[p * 4 + 3] = 255;
+          }
+        }
       }
       baseCell = { width: cell, height: cell, rgba: coreRgba };
-      const baseLayer = renderHairLayer(hairFrame.hair_base, action.strip, stateSnapshot.palette);
-      for (let i = 0; i < cell * cell; i += 1) {
-        if (baseLayer.rgba[i * 4 + 3] >= 128) baseCell.rgba.set(baseLayer.rgba.subarray(i * 4, i * 4 + 4), i * 4);
-      }
     }
 
     const baseViewport = { width: vp.width, height: vp.height, rgba: new Uint8Array(vp.width * vp.height * 4) };
@@ -514,10 +646,10 @@ export async function startStudio() {
       }
     };
 
-    if (useHairLayers && showHairTop && hairTop.active && hairTop.layer === 'back') drawHairTop();
+    if (useHairLayers && topTransformed && hairTop.layer === 'back') drawHairTop();
     drawList('back');
     blit(camera, baseViewport, 0, 0);
-    if (useHairLayers && showHairTop && hairTop.active && hairTop.layer !== 'back') drawHairTop();
+    if (useHairLayers && topTransformed && hairTop.layer !== 'back') drawHairTop();
     drawList('front');
     let result = stateSnapshot.outline ? applyOutline(camera) : camera;
     if (stateSnapshot.flip) result = mirror(result);
@@ -543,7 +675,9 @@ export async function startStudio() {
     if (state.outline) search.set('outline', '1');
     if (state.flip) search.set('flip', '1');
     if (state.crosshair) search.set('crosshair', '1');
-    if (!state.showHairTop) search.set('hairtop', '0');
+    if (!state.hairBangs) search.set('bangs', '0');
+    if (!state.hairBack) search.set('back', '0');
+    if (!state.hairTop) search.set('top', '0');
     if (state.tab === 'slots') {
       search.set('tab', 'slots');
       if (state.slot !== 'weapon') search.set('slot', state.slot);
@@ -557,12 +691,32 @@ export async function startStudio() {
     }
   };
 
-  const hairStatusText = () => {
-    if (!state.showHairTop) return 'hair_top hidden by Show hair_top toggle';
+  const currentHairMode = () => {
     const hat = state.hat ? bundle.hats[state.hat] : null;
-    const itemHides = hat ? state.overrides.items?.[hat.id]?.all?.hidesHairTop : undefined;
-    if (hat && (itemHides ?? (hat.hidesHairTop !== false))) return `hair_top auto-hidden by ${hat.label}`;
-    return 'hair_top visible';
+    if (!hat) return null;
+    const itemAll = state.overrides.items?.[hat.id]?.all;
+    const gearMode = hat.hairMode
+      ?? (hat.hidesHairTop === true ? 'hat' : hat.hidesHairTop === false ? 'accessory' : undefined);
+    const legacyItemMode = itemAll?.hidesHairTop === undefined ? undefined : (itemAll.hidesHairTop ? 'hat' : 'accessory');
+    return itemAll?.hairMode ?? legacyItemMode ?? gearMode ?? 'hat';
+  };
+
+  const hairStatusText = () => {
+    const hat = state.hat ? bundle.hats[state.hat] : null;
+    const manualHidden = [];
+    if (!state.hairBangs) manualHidden.push('bangs');
+    if (!state.hairBack) manualHidden.push('back');
+    if (!state.hairTop) manualHidden.push('top');
+    const mode = currentHairMode();
+    if (!hat || mode === null) {
+      return `Bare head · all 3 layers visible${manualHidden.length ? ` · manual hidden: ${manualHidden.join(', ')}` : ''}`;
+    }
+    const copy = HAIR_MODE_COPY[mode] ?? HAIR_MODE_COPY.hat;
+    const hiddenByMode = mode === 'helmet' ? ['back', 'top'] : mode === 'hat' ? ['top'] : [];
+    const effectiveHidden = hiddenByMode.filter((layer) => (layer === 'bangs' ? state.hairBangs : layer === 'back' ? state.hairBack : state.hairTop));
+    const modeNote = hiddenByMode.length > 0 && effectiveHidden.length === 0 ? ' (already manually off)' : '';
+    const manualNote = manualHidden.filter((layer) => !hiddenByMode.includes(layer));
+    return `${hat.label} · ${mode} hides ${copy.hides}${modeNote}${manualNote.length ? ` · manual off: ${manualNote.join(', ')}` : ''}`;
   };
 
   const applyStatusError = () => {
@@ -585,6 +739,10 @@ export async function startStudio() {
     outlineToggle.checked = state.outline;
     slotsToggle.setAttribute('aria-pressed', String(state.crosshair));
     crosshairToggle.checked = state.crosshair;
+    bangsToggle.checked = state.hairBangs;
+    backHairToggle.checked = state.hairBack;
+    topHairToggle.checked = state.hairTop;
+    if (hairStatus) hairStatus.textContent = hairStatusText();
     flipButton.setAttribute('aria-pressed', String(state.flip));
     flipButton.textContent = state.flip ? 'Flip R' : 'Flip L';
     playButton.setAttribute('aria-pressed', String(state.playing));
@@ -593,7 +751,7 @@ export async function startStudio() {
     const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
     sheetMeta.textContent = `${state.action} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · L' : ''} · 4 frames at 4×`;
     downloadButton.textContent = `Download PNG · ${state.zoom}×`;
-    rigFootnote.textContent = `hand_R · head_top · hair_base+hair_top · ${state.outline ? 'outline ON' : 'outline OFF'} · LUT ${state.palette}`;
+    rigFootnote.textContent = `hand_R · head_top · hair_bangs+hair_back+hair_top · ${state.outline ? 'outline ON' : 'outline OFF'} · LUT ${state.palette}`;
     statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
     const dur = bundle.telemetry?.extraction?.[state.action];
     if (dur) rigFootnote.title = `leak_pct=${dur.leak_pct}% · floatingFootAlert=${dur.floatingFootAlert}`;
@@ -602,7 +760,7 @@ export async function startStudio() {
 
   const stageFrameCache = new Map();
   const frameCanvas = (stateSnapshot, frameIndex) => {
-    const key = `${composeVersion}|${stateSnapshot.action}|${stateSnapshot.weapon ?? ''}|${stateSnapshot.hat ?? ''}|${stateSnapshot.palette}|${stateSnapshot.outline}|${stateSnapshot.flip}|${stateSnapshot.showHairTop}|${frameIndex}`;
+    const key = `${composeVersion}|${stateSnapshot.action}|${stateSnapshot.weapon ?? ''}|${stateSnapshot.hat ?? ''}|${stateSnapshot.palette}|${stateSnapshot.outline}|${stateSnapshot.flip}|${stateSnapshot.hairBangs}|${stateSnapshot.hairBack}|${stateSnapshot.hairTop}|${frameIndex}`;
     let canvas = stageFrameCache.get(key);
     if (!canvas) {
       canvas = canvasFromRgba(composeFrame(stateSnapshot, frameIndex));
@@ -1105,6 +1263,14 @@ export async function startStudio() {
     for (const button of scopeSelector.querySelectorAll('[data-scope]')) {
       button.setAttribute('aria-pressed', String(button.dataset.scope === state.scope));
     }
+    const showHairMode = state.slot === 'headgear' && activeTarget() === 'item' && Boolean(gear);
+    if (hairModeField) hairModeField.hidden = !showHairMode;
+    if (hairModeSelector) {
+      const mode = currentHairMode() ?? 'hat';
+      for (const button of hairModeSelector.querySelectorAll('[data-hair-mode]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.hairMode === mode));
+      }
+    }
     slotControls.replaceChildren();
     editorControls = new Map();
 
@@ -1362,6 +1528,24 @@ export async function startStudio() {
       renderAll();
     });
   }
+  if (hairModeSelector) {
+    for (const button of hairModeSelector.querySelectorAll('[data-hair-mode]')) {
+      button.addEventListener('click', () => {
+        const gear = currentGear('headgear');
+        const mode = button.dataset.hairMode;
+        if (!gear || !HAIR_MODES.includes(mode)) return;
+        state.overrides.items ??= {};
+        const entry = state.overrides.items[gear.id] ?? {};
+        entry.all ??= {};
+        entry.all.hairMode = mode;
+        delete entry.all.hidesHairTop;
+        state.overrides.items[gear.id] = entry;
+        bumpComposition();
+        buildEditorControls();
+        renderAll();
+      });
+    }
+  }
   const syncCrosshairUi = () => {
     crosshairToggle.checked = state.crosshair;
     slotsToggle.setAttribute('aria-pressed', String(state.crosshair));
@@ -1380,8 +1564,18 @@ export async function startStudio() {
     updateEditorHelp();
     writeUrl();
   });
-  hairTopToggle.addEventListener('change', () => {
-    state.showHairTop = hairTopToggle.checked;
+  bangsToggle.addEventListener('change', () => {
+    state.hairBangs = bangsToggle.checked;
+    bumpComposition();
+    renderAll();
+  });
+  backHairToggle.addEventListener('change', () => {
+    state.hairBack = backHairToggle.checked;
+    bumpComposition();
+    renderAll();
+  });
+  topHairToggle.addEventListener('change', () => {
+    state.hairTop = topHairToggle.checked;
     bumpComposition();
     renderAll();
   });
@@ -1556,7 +1750,9 @@ export async function startStudio() {
   await loadServerOverrides();
   outlineToggle.checked = state.outline;
   syncCrosshairUi();
-  hairTopToggle.checked = state.showHairTop;
+  bangsToggle.checked = state.hairBangs;
+  backHairToggle.checked = state.hairBack;
+  topHairToggle.checked = state.hairTop;
   setTab(state.tab);
   buildActions();
   buildZoom();
