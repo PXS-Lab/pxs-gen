@@ -14,7 +14,7 @@ Formats (`ExportFormat` in `packages/workspace/src/export.ts` and `packages/cli/
 
 - `png`: per-action viewport strip PNGs (`<rig>-<action>.png`), a sheet PNG (`<rig>-sheet.png`) stacking all selected actions, and gear sprite PNGs under `gear/`.
 - `gif`: one GIF per action (`<rig>-<action>.gif`) with per-frame duration and loop mode, optional transparent background.
-- `frames`: per-frame PNGs under `<action>/<index>.png`.
+- `frames`: per-frame PNGs under `<action>/<index>.png` with the frame index zero-padded to three digits (for example `walk/000.png`).
 - `indexed`: true indexed PNGs for each action and all four LUT presets (`<rig>-<action>-<preset>-indexed.png`), per-hair-layer indexed strips (`hair_bangs`, `hair_back`, `hair_top`), and per-gear indexed PNGs per preset.
 - `lut`: 1D palette LUT PNGs for the first selected action's base strip, per-action hair LUTs (`<rig>-<action>-hair-palette-<preset>.png`) and per-gear LUTs under `gear/`.
 - `aseprite`: `<rig>.aseprite.json` with frame rects, durations and action frame tags.

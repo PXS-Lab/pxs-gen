@@ -16,7 +16,8 @@ Every request is gated before serving:
 - `Sec-Fetch-Site: cross-site` or a foreign `Origin` returns `403 VIEWER_ORIGIN`.
 - Only known safe paths are served: `/`, `/favicon.ico`, `/api/slots`, `/assets/*` and `/vendor/<protocol|pixel|runtime|render-canvas2d>/*`; encoded traversal, backslashes and NUL bytes are rejected and unknown paths return `404 VIEWER_NOT_FOUND`.
 - Static routes allow only `GET` and `HEAD` (`405 VIEWER_METHOD` otherwise); `/api/slots` allows only `GET` and `POST`.
-- The distribution layout requires `index.html`, `assets/`, and the four compiled core subpaths under `vendor/`; a missing distribution returns `VIEWER_DIST_MISSING` before listening.
+- Startup resolves `distDir` from the explicit option or `resolveDefaultDistDir`, which probes the Viewer package `vendor/`, the staged Viewer `dist/`, the monorepo `dist/`, and the installed `pxs-gen/runtime` package dist before falling back to the monorepo `dist/`. `createViewerServer` checks only for the runtime entry (`runtime/src/index.js` or `vendor/runtime/src/index.js`) and throws `VIEWER_DIST_MISSING` before listening when that entry is absent.
+- `resolveLayout` serves `index.html`, `assets/` and `vendor/` from `distDir` only when `vendor/runtime/src/index.js` exists there; when those `index.html`/`assets/` files are missing, or when the runtime entry sits directly under `distDir` (such as the monorepo `dist/`), it falls back to the source Viewer assets in `packages/viewer/assets/` for the page and assets. The exact four-subpath `vendor/` tree and byte-equality with source assets are enforced separately by release staging in `scripts/build-release-packages.ts`, not by server startup.
 
 ### Dark Studio page
 
