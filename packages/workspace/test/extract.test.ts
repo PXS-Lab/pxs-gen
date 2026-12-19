@@ -108,19 +108,24 @@ function makeCozy2x4Card(): RgbaImage {
   return { width, height, rgba };
 }
 
-/** Renders a crisp 1152x864 2x4 cozy_48 card with 9 px native blocks (nominal pitch is 1152/140 ~= 8.23). */
-function makeOffPitchCozy2x4Card(): RgbaImage {
+/** Renders a crisp 1152x864 2x4 cozy_48 card with 9 px native blocks (nominal pitch is 1152/140 ~= 8.23) and per-frame ground lifts in blocks. */
+function makeOffPitchCozy2x4Card(groundOffsets: readonly number[] = []): RgbaImage {
   const s = 9;
   const width = 1152;
   const height = 864;
+  const cfg = ARCH_GRID_2X4.cozy_48;
+  const sy = height / cfg.grid[1];
   const rgba = new Uint8Array(width * height * 4);
   for (let i = 0; i < width * height; i += 1) rgba.set([...MAGENTA, 255], i * 4);
   const ink: Rgb = [12, 12, 12];
   const frameColors: Rgb[] = [[200, 40, 40], [40, 180, 80], [40, 80, 220], [220, 190, 40], [90, 200, 120], [40, 180, 190], [230, 120, 40], [110, 90, 220]];
   const colX0 = [81, 369, 657, 945];
-  const rowY0 = [81, 504];
+  const phase = Math.ceil(cfg.row_base_y[0]! * sy) % s;
   for (let f = 0; f < 8; f += 1) {
-    const x0 = colX0[f % 4]!, y0 = rowY0[Math.floor(f / 4)]!;
+    const x0 = colX0[f % 4]!;
+    const minY = Math.ceil(cfg.row_base_y[Math.floor(f / 4)]! * sy + (groundOffsets[f] ?? 0) * s);
+    const y1 = minY + (((phase - minY) % s) + s) % s;
+    const y0 = y1 - 35 * s + 1;
     for (let by = 0; by < 35; by += 1) for (let bx = 0; bx < 14; bx += 1) {
       const color = bx === 0 || bx === 13 || by === 0 || by === 34 ? ink : frameColors[f]!;
       for (let y = 0; y < s; y += 1) for (let x = 0; x < s; x += 1) rgba.set([...color, 255], ((y0 + by * s + y) * width + x0 + bx * s + x) * 4);
@@ -232,10 +237,10 @@ test('cozy_48 2x4 native auto-pitch normalizes a 9 px off-pitch sheet and leaves
   assert.equal(offPitch.frames.length, 8);
   const frameColors: Rgb[] = [[200, 40, 40], [40, 180, 80], [40, 80, 220], [220, 190, 40], [90, 200, 120], [40, 180, 190], [230, 120, 40], [110, 90, 220]];
   for (let f = 0; f < 8; f += 1) {
-    assert.deepEqual(offPitch.frames[f], { frame: f + 1, h: 35, w: 14, tx: 17, ty: 6, y0: 6, y1: 40, footY: 40 });
+    assert.deepEqual(offPitch.frames[f], { frame: f + 1, h: 38, w: 15, tx: 17, ty: 3, y0: 3, y1: 40, footY: 40 });
     const fillIdx = (23 * 384 + f * 48 + 24) * 4;
     assert.deepEqual([...offPitch.strip.rgba.slice(fillIdx, fillIdx + 3)], [...frameColors[f]!], `frame ${f + 1} interior fill preserved`);
-    const borderIdx = (6 * 384 + f * 48 + 17) * 4;
+    const borderIdx = (3 * 384 + f * 48 + 17) * 4;
     assert.deepEqual([...offPitch.strip.rgba.slice(borderIdx, borderIdx + 3)], [12, 12, 12], `frame ${f + 1} outline preserved`);
   }
   const fixed = extractNb3(makeCozy2x4Card(), { archetype: 'cozy_48', layout: '2x4' });
@@ -245,6 +250,30 @@ test('cozy_48 2x4 native auto-pitch normalizes a 9 px off-pitch sheet and leaves
   assert.equal(fixed.floatingFootAlert, false);
   assert.deepEqual(fixed.frames, Array.from({ length: 8 }, (_, i) => ({ frame: i + 1, h: 35, w: 14, tx: 17, ty: 6, y0: 6, y1: 40, footY: 40 })));
   assert.equal(fnv1a(fixed.strip.rgba), 'cc008f0d', 'fixed-pitch 2x4 strip bytes unchanged');
+});
+
+test('cozy_48 2x4 native auto-pitch preserves each frame ground offset relative to its row baseline', () => {
+  const groundOffsets = [2, 0, 1, 1, 2, 0, 1, 1];
+  const frameColors: Rgb[] = [[200, 40, 40], [40, 180, 80], [40, 80, 220], [220, 190, 40], [90, 200, 120], [40, 180, 190], [230, 120, 40], [110, 90, 220]];
+  const varied = extractNb3(makeOffPitchCozy2x4Card(groundOffsets), { archetype: 'cozy_48', layout: '2x4' });
+  assert.equal(varied.layout, '2x4');
+  assert.equal(varied.cell, 48);
+  assert.equal(varied.strip.width, 384);
+  assert.equal(varied.strip.height, 48);
+  assert.ok(varied.leak_pct < 0.5, `varied-grounding leak_pct=${varied.leak_pct}`);
+  assert.ok(varied.var_score < 5, `varied-grounding var_score=${varied.var_score}`);
+  assert.ok(varied.nativePitch, 'varied-grounding fixture uses native auto-pitch');
+  assert.equal(varied.floatingFootAlert, false);
+  assert.equal(varied.frames.length, 8);
+  for (let f = 0; f < 8; f += 1) {
+    const footY = 40 + groundOffsets[f]!;
+    const ty = footY - 37;
+    assert.deepEqual(varied.frames[f], { frame: f + 1, h: 38, w: 15, tx: 17, ty, y0: ty, y1: footY, footY });
+    const fillIdx = ((ty + 15) * 384 + f * 48 + 24) * 4;
+    assert.deepEqual([...varied.strip.rgba.slice(fillIdx, fillIdx + 3)], [...frameColors[f]!], `frame ${f + 1} interior fill preserved at grounded row`);
+  }
+  const uniform = extractNb3(makeOffPitchCozy2x4Card(), { archetype: 'cozy_48', layout: '2x4' });
+  assert.deepEqual(uniform.frames.map((frame) => frame.footY), Array.from({ length: 8 }, () => 40));
 });
 
 test('auto-pitch gradient autocorrelation + lock-head work on a real virtual-pitch card', () => {

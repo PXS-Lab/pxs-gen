@@ -365,7 +365,7 @@ function sampleNativeSlot(img: RgbaImage, box: { x0: number; y0: number; x1: num
   return { grid: { width: vw, height: vh, rgb }, leak_pct: fgCells > 0 ? (leakCells / fgCells) * 100 : 0, var_score: residual / (vw * vh * 3) };
 }
 
-/** 2x4 extraction for off-nominal native block pitch: sample each slot on its true pitch, grounded at foot_y. */
+/** 2x4 extraction for off-nominal native block pitch: sample each slot on its true pitch, normalize to nominal cell scale, and preserve each frame's ground offset from its row baseline. */
 function extract8Frames2x4Native(img: RgbaImage, archetype: keyof typeof ARCH_GRID_2X4, stepX: number, stepY: number): ExtractResult {
   const cfg = ARCH_GRID_2X4[archetype], { cell } = cfg, [gw, gh] = cfg.grid;
   const sx = img.width / gw, sy = img.height / gh;
@@ -392,10 +392,20 @@ function extract8Frames2x4Native(img: RgbaImage, archetype: keyof typeof ARCH_GR
     pruneSlivers(slot, sw, sh, 'edge', 40);
     const box = bboxOf(slot, sw, sh);
     if (!box) { frames.push({ frame: f + 1, h: 0, w: 0, footY: null }); continue; }
-    const fw = box.x1 - box.x0 + 1, fh = box.y1 - box.y0 + 1;
+    const fw0 = box.x1 - box.x0 + 1, fh0 = box.y1 - box.y0 + 1;
+    // Resample native blocks to the nominal virtual-grid scale so auto-pitch frames match fixed-pitch frame size.
+    const fw = Math.max(1, Math.round(fw0 * stepX / sx)), fh = Math.max(1, Math.round(fh0 * stepY / sy));
     const tx = clamp(Math.round((cell - fw) / 2), 0, Math.max(0, cell - fw));
-    const ty = clamp(cfg.foot_y - fh + 1, 0, Math.max(0, cell - fh));
-    copyCropIntoCell(stripRgba, f * cell, cell * 8, cell, slot, sw, { x0: box.x0, y0: box.y0, w: fw, h: fh }, tx, ty);
+    const groundOffset = Math.floor((rawBox.y1 - cfg.row_base_y[r] * sy) / sy);
+    const ty = clamp(cfg.foot_y + groundOffset - fh + 1, 0, Math.max(0, cell - fh));
+    for (let y = 0; y < fh; y += 1) for (let x = 0; x < fw; x += 1) {
+      const dx = tx + x, dy = ty + y;
+      if (dx < 0 || dx >= cell || dy < 0 || dy >= cell) continue;
+      const bsx = box.x0 + Math.min(fw0 - 1, Math.floor((x * fw0) / fw));
+      const bsy = box.y0 + Math.min(fh0 - 1, Math.floor((y * fh0) / fh));
+      const s = (bsy * sw + bsx) * 4, d = (dy * cell * 8 + f * cell + dx) * 4;
+      stripRgba[d] = slot[s]!; stripRgba[d + 1] = slot[s + 1]!; stripRgba[d + 2] = slot[s + 2]!; stripRgba[d + 3] = slot[s + 3]!;
+    }
     const footY = ty + fh - 1;
     frames.push({ frame: f + 1, h: fh, w: fw, tx, ty, y0: ty, y1: footY, footY });
   }
