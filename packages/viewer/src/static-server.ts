@@ -248,6 +248,12 @@ const MAX_SLOTS_FILE_BYTES = 1024 * 1024;
 const SLOTS_STORE_SCHEMA = 'pxs-slot-overrides-store/1';
 const RIG_ID_RE = /^[a-z0-9_]{1,64}$/;
 
+function isValidRigId(rigId: string): boolean {
+  return RIG_ID_RE.test(rigId)
+    && rigId !== 'prototype'
+    && !Object.hasOwn(Object.prototype, rigId);
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -256,9 +262,9 @@ function parseSlotsStore(raw: unknown): Record<string, SlotOverrides> {
   if (!isPlainObject(raw) || raw.schemaVersion !== SLOTS_STORE_SCHEMA || !isPlainObject(raw.rigs)) {
     throw viewerError('VIEWER_SLOTS_INVALID', 'slots file is not a per-rig overrides store');
   }
-  const rigs: Record<string, SlotOverrides> = {};
+  const rigs: Record<string, SlotOverrides> = Object.create(null);
   for (const [rigId, entry] of Object.entries(raw.rigs)) {
-    if (!RIG_ID_RE.test(rigId)) throw viewerError('VIEWER_SLOTS_INVALID', `slots store has invalid rig id: ${rigId}`);
+    if (!isValidRigId(rigId)) throw viewerError('VIEWER_SLOTS_INVALID', `slots store has invalid rig id: ${rigId}`);
     rigs[rigId] = validateSlotOverrides(entry);
   }
   return rigs;
@@ -468,8 +474,8 @@ export async function createViewerServer(options: ViewerServerOptions = {}): Pro
       throw viewerError('VIEWER_SLOTS_INVALID', 'only one rig query parameter is allowed');
     }
     const rigId = rigParams.length === 1 ? rigParams[0]! : null;
-    if (rigId !== null && !RIG_ID_RE.test(rigId)) {
-      throw viewerError('VIEWER_SLOTS_INVALID', 'rig query parameter must match [a-z0-9_]{1,64}');
+    if (rigId !== null && !isValidRigId(rigId)) {
+      throw viewerError('VIEWER_SLOTS_INVALID', 'rig query parameter must be a non-reserved [a-z0-9_]{1,64} identifier');
     }
     if (request.method === 'GET') {
       const raw = await readSlotsFile(slotsState);
@@ -482,7 +488,7 @@ export async function createViewerServer(options: ViewerServerOptions = {}): Pro
         return;
       }
       const store = parseSlotsStore(raw);
-      sendJson(response, 200, store[rigId] ?? emptySlotOverrides());
+      sendJson(response, 200, Object.hasOwn(store, rigId) ? store[rigId]! : emptySlotOverrides());
       return;
     }
     const contentType = request.headers['content-type'];
@@ -498,8 +504,8 @@ export async function createViewerServer(options: ViewerServerOptions = {}): Pro
       return;
     }
     const existing = await readSlotsFile(slotsState);
-    const store = existing === undefined || (isPlainObject(existing) && existing.schemaVersion === 'pxs-slot-overrides/1')
-      ? {}
+    const store: Record<string, SlotOverrides> = existing === undefined || (isPlainObject(existing) && existing.schemaVersion === 'pxs-slot-overrides/1')
+      ? Object.create(null)
       : parseSlotsStore(existing);
     store[rigId] = normalized;
     const payload = `${JSON.stringify({ schemaVersion: SLOTS_STORE_SCHEMA, rigs: store })}\n`;

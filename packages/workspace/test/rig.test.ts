@@ -1013,6 +1013,16 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
 
   const live = await createViewerServer({ port: 0, distDir, slotsFile });
   try {
+    for (const reserved of ['__proto__', 'constructor', 'prototype', 'toString']) {
+      const getReserved = await fetch(`${live.url}api/slots?rig=${reserved}`);
+      assert.equal(getReserved.status, 400, `GET reserved rig ${reserved}`);
+      assert.equal((await getReserved.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
+      const postReserved = await fetch(`${live.url}api/slots?rig=${reserved}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadA),
+      });
+      assert.equal(postReserved.status, 400, `POST reserved rig ${reserved}`);
+      assert.equal((await postReserved.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
+    }
     const empty = await fetch(`${live.url}api/slots?rig=cozy_48_pilot`);
     assert.equal(empty.status, 200);
     assert.deepEqual(await empty.json(), { schemaVersion: 'pxs-slot-overrides/1', slots: {} });
@@ -1044,6 +1054,8 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
       body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { offset: { x: 999 } } } } }),
     });
     assert.equal(invalidPost.status, 400);
+    const readAfterRejects = await fetch(`${live.url}api/slots?rig=cozy_48_pilot`);
+    assert.deepEqual(await readAfterRejects.json(), payloadA, 'reserved/invalid rig requests do not corrupt stored overrides');
   } finally {
     await live.close();
   }
@@ -1078,6 +1090,18 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
     assert.equal((await response.json() as { code?: string }).code, 'VIEWER_SLOTS_TOO_LARGE');
   } finally {
     await tooLarge.close();
+  }
+
+  const reservedStoreFile = join(root, 'reserved-store.json');
+  const reservedStore = `{"schemaVersion":"pxs-slot-overrides-store/1","rigs":{"__proto__":${JSON.stringify(payloadA)}}}`;
+  await writeFile(reservedStoreFile, reservedStore, 'utf8');
+  const reservedStoreServer = await createViewerServer({ port: 0, distDir, slotsFile: reservedStoreFile });
+  try {
+    const response = await fetch(`${reservedStoreServer.url}api/slots?rig=cozy_48_pilot`);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
+  } finally {
+    await reservedStoreServer.close();
   }
 });
 

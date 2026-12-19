@@ -52,10 +52,23 @@ export function layersForView(view) {
   return view?.zOrder ?? DEFAULT_LAYER_ORDER;
 }
 export const RIGS_MANIFEST_URL = './assets/rigs-manifest.json';
+const RIG_ID_RE = /^[a-z0-9_]{1,64}$/;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+export function isValidRigId(rigId) {
+  return typeof rigId === 'string'
+    && RIG_ID_RE.test(rigId)
+    && !FORBIDDEN_KEYS.has(rigId)
+    && !Object.hasOwn(Object.prototype, rigId);
+}
 const LEGACY_RIG_ENTRY = { id: 'legacy', profile: '', label: 'Legacy rig', data: './assets/mvp-data.json', default: true };
 export function parseRigsManifest(data) {
   if (data?.schemaVersion !== RIGS_MANIFEST_SCHEMA || !Array.isArray(data.rigs) || data.rigs.length === 0) {
     throw new Error('invalid rigs manifest');
+  }
+  const seen = new Set();
+  for (const rig of data.rigs) {
+    if (!rig || !isValidRigId(rig.id) || seen.has(rig.id)) throw new Error('invalid rigs manifest');
+    seen.add(rig.id);
   }
   return data.rigs;
 }
@@ -75,18 +88,29 @@ export function selectInitialRig(rigs, requestedId) {
 export function slotsApiUrl(rigId, multiRig = true) {
   return multiRig ? `/api/slots?rig=${encodeURIComponent(rigId)}` : '/api/slots';
 }
-export function palettePresetsForBundle(rb, actionId = Object.keys(rb?.actions ?? {})[0]) {
+function viewForDirection(action, direction) {
+  if (!action?.directions || typeof action.directions !== 'object') return action;
+  if (direction !== undefined && direction !== null) {
+    try {
+      return resolveActionDirection(action, direction).view;
+    } catch {
+      // Unknown direction falls back to the first stored view, matching legacy stats behavior.
+    }
+  }
+  return Object.values(action.directions)[0];
+}
+export function palettePresetsForBundle(rb, actionId = Object.keys(rb?.actions ?? {})[0], direction) {
   const action = rb?.actions?.[actionId];
-  const view = action?.directions ? Object.values(action.directions)[0] : action;
+  const view = viewForDirection(action, direction);
   const keys = Object.keys(view?.strip?.luts ?? {});
   const ordered = [...PALETTES.filter((preset) => keys.includes(preset)), ...keys.filter((preset) => !PALETTES.includes(preset))];
   return ordered.length ? ordered : [...PALETTES];
 }
-export function headerStatsForBundle(bundle, actionId = Object.keys(bundle?.actions ?? {})[0]) {
+export function headerStatsForBundle(bundle, actionId = Object.keys(bundle?.actions ?? {})[0], direction) {
   const action = bundle.actions?.[actionId];
-  const view = action?.directions ? Object.values(action.directions)[0] : action;
+  const view = viewForDirection(action, direction);
   const firstFrame = view?.sockets?.[0]?.sockets;
-  const presets = palettePresetsForBundle(bundle, actionId);
+  const presets = palettePresetsForBundle(bundle, actionId, direction);
   return {
     profile: bundle.profile ?? '',
     cell: `${bundle.cell} × ${bundle.viewport?.height ?? 0}`,
@@ -140,8 +164,6 @@ function cloneJson(value) {
 function emptyOverrides() {
   return { schemaVersion: SLOT_SCHEMA, slots: {} };
 }
-
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function compactOverride(entry, allowHairFields = false) {
   if (!entry || typeof entry !== 'object') return null;
@@ -220,7 +242,7 @@ export async function startStudio() {
   let outfitLabel = (id) => id;
   let state = null;
   const rigStates = new Map();
-  const overridesByRig = {};
+  const overridesByRig = Object.create(null);
   const slotsLoaded = new Set();
   const bundleCache = new Map();
   const indexPathCache = new Map();
@@ -412,7 +434,7 @@ export async function startStudio() {
   const currentViewInfo = () => resolveActionDirection(bundle.actions[state.action], state.dir);
   const currentView = () => currentViewInfo().view;
 
-  const palettePresetsFor = (rb, actionId) => palettePresetsForBundle(rb, actionId);
+  const palettePresetsFor = (rb, actionId, direction) => palettePresetsForBundle(rb, actionId, direction);
 
   const slotAvailable = (rb, slotId) => {
     if (slotId === 'weapon' || slotId === 'weapon_float') return Object.keys(rb.weapons ?? {}).length > 0;
@@ -422,17 +444,17 @@ export async function startStudio() {
 
   const createRigState = (rb, applyParams) => {
     const rActionIds = Object.keys(rb.actions ?? {});
-    const rPresets = palettePresetsFor(rb, rActionIds[0]);
+    const firstMulti = Object.values(rb.actions ?? {}).find((action) => action?.directions);
+    const defaultDir = firstMulti
+      ? (TOPDOWN_DIRECTIONS.find((dir) => Object.hasOwn(firstMulti.directions, dir)) ?? TOPDOWN_DIRECTIONS[0])
+      : 'R';
+    const rPresets = palettePresetsFor(rb, rActionIds[0], defaultDir);
     const zPresets = zoomPresetsForCell(rb.cell);
     const rMulti = directionModeForBundle(rb) === 'topdown4';
     const rOutfits = [{ id: 'none', label: 'Base only' }, ...Object.values(rb.outfits ?? {})];
     const weapons = Object.keys(rb.weapons ?? {});
     const hats = Object.keys(rb.hats ?? {});
     const slotChoices = SLOT_IDS.filter((slotId) => slotAvailable(rb, slotId));
-    const firstMulti = Object.values(rb.actions ?? {}).find((action) => action?.directions);
-    const defaultDir = firstMulti
-      ? (TOPDOWN_DIRECTIONS.find((dir) => Object.hasOwn(firstMulti.directions, dir)) ?? TOPDOWN_DIRECTIONS[0])
-      : 'R';
     const st = {
       action: rActionIds[0],
       frame: 0,
@@ -465,7 +487,6 @@ export async function startStudio() {
     if (params.get('weapon') && rb.weapons?.[params.get('weapon')]) st.weapon = params.get('weapon');
     if (params.get('hat') && rb.hats?.[params.get('hat')]) st.hat = params.get('hat');
     if (rOutfits.some((outfit) => outfit.id === params.get('outfit'))) st.outfit = params.get('outfit');
-    if (rPresets.includes(params.get('palette'))) st.palette = params.get('palette');
     const zoomParam = Number(params.get('zoom'));
     if (zPresets.includes(zoomParam)) st.zoom = zoomParam;
     if (!rMulti && (params.get('flip') === '1' || params.get('flip') === 'true')) st.flip = true;
@@ -478,6 +499,9 @@ export async function startStudio() {
         // Invalid ?dir values keep the default direction.
       }
     }
+    const activePresets = palettePresetsFor(rb, st.action, st.dir);
+    if (activePresets.includes(params.get('palette'))) st.palette = params.get('palette');
+    else if (!activePresets.includes(st.palette)) st.palette = activePresets[0] ?? 'original';
     if (params.get('outline') === '1' || params.get('outline') === 'true') st.outline = true;
     if (params.get('tab') === 'slots' || params.get('editor') === '1') st.tab = 'slots';
     const slotParam = params.get('slot');
@@ -1196,7 +1220,11 @@ export async function startStudio() {
           }
         }
         for (const [key, node] of buttons) node.setAttribute('aria-pressed', String(key === id));
+        palettePresets = palettePresetsFor(bundle, state.action, state.dir);
+        if (!palettePresets.includes(state.palette)) state.palette = palettePresets[0] ?? 'original';
+        syncHeader();
         buildDirectionControl();
+        buildPalettes();
         buildTimeline();
         renderOutfitGroup();
         if (state.tab === 'slots') buildEditorControls();
@@ -2038,14 +2066,14 @@ export async function startStudio() {
     if (cached && overridesByRig[entry.id]) state.overrides = overridesByRig[entry.id];
     rigStates.set(entry.id, state);
     overridesByRig[entry.id] = state.overrides;
-    palettePresets = palettePresetsFor(bundle, state.action);
+    palettePresets = palettePresetsFor(bundle, state.action, state.dir);
     if (!palettePresets.includes(state.palette)) state.palette = palettePresets[0] ?? 'original';
     stageFrameCache.clear();
     composeVersion += 1;
   };
 
   const syncHeader = () => {
-    const stats = headerStatsForBundle(bundle, state.action);
+    const stats = headerStatsForBundle(bundle, state.action, state.dir);
     if (titleProfile) titleProfile.textContent = stats.profile;
     if (statProfile) statProfile.textContent = stats.profile;
     if (statCell) statCell.textContent = stats.cell;
@@ -2072,6 +2100,10 @@ export async function startStudio() {
         state.dir = dir;
         state.frame = Math.min(state.frame, Math.max(0, frameCount() - 1));
         for (const [key, node] of buttons) node.setAttribute('aria-pressed', String(key === dir));
+        palettePresets = palettePresetsFor(bundle, state.action, state.dir);
+        if (!palettePresets.includes(state.palette)) state.palette = palettePresets[0] ?? 'original';
+        syncHeader();
+        buildPalettes();
         bumpComposition();
         buildTimeline();
         if (state.tab === 'slots') buildEditorControls();

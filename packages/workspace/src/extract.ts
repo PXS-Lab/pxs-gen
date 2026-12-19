@@ -280,7 +280,7 @@ function foregroundBounds(img: RgbaImage, xLo: number, yLo: number, xHi: number,
 }
 
 /** Samples one 2x4 slot silhouette at its true native block pitch with 3x3 core medians. */
-function sampleNativeSlot(img: RgbaImage, box: { x0: number; y0: number; x1: number; y1: number }, stepX: number, stepY: number): { grid: GridRgb; leak_pct: number; var_score: number } {
+function sampleNativeSlot(img: RgbaImage, box: { x0: number; y0: number; x1: number; y1: number }, stepX: number, stepY: number): { grid: GridRgb; leak_pct: number; var_score: number; originX: number } {
   const { width: W, height: H, rgba: arr } = img;
   const vw = Math.max(1, Math.round((box.x1 - box.x0 + 1) / stepX));
   const vh = Math.max(1, Math.round((box.y1 - box.y0 + 1) / stepY));
@@ -308,19 +308,22 @@ function sampleNativeSlot(img: RgbaImage, box: { x0: number; y0: number; x1: num
     return madSum;
   };
   // Coarse 12x12 lattice phase scan, then 9x9 local refinement to ~step/48 precision.
+  // Flat MAD plateaus (crisp uniform blocks) resolve to the phase closest to zero, i.e. block centres.
   const COARSE = 12, FINE = 9;
-  let u = 0, v = 0, best = Infinity;
+  let u = 0, v = 0, best = Infinity, bestDist2 = Infinity;
   for (let iu = 0; iu < COARSE; iu += 1) for (let iv = 0; iv < COARSE; iv += 1) {
     const cu = ((iu + 0.5) / COARSE - 0.5) * stepX, cv = ((iv + 0.5) / COARSE - 0.5) * stepY;
     const score = samplePhaseScore(cu, cv);
-    if (score < best) { best = score; u = cu; v = cv; }
+    const dist2 = cu * cu + cv * cv;
+    if (score < best || (score === best && dist2 < bestDist2)) { best = score; bestDist2 = dist2; u = cu; v = cv; }
   }
   const spanX = stepX / COARSE, spanY = stepY / COARSE, refineU = u, refineV = v;
   for (let ju = 0; ju < FINE; ju += 1) for (let jv = 0; jv < FINE; jv += 1) {
     const fu = refineU + ((ju - (FINE - 1) / 2) / ((FINE - 1) / 2)) * spanX;
     const fv = refineV + ((jv - (FINE - 1) / 2) / ((FINE - 1) / 2)) * spanY;
     const score = samplePhaseScore(fu, fv);
-    if (score < best) { best = score; u = fu; v = fv; }
+    const dist2 = fu * fu + fv * fv;
+    if (score < best || (score === best && dist2 < bestDist2)) { best = score; bestDist2 = dist2; u = fu; v = fv; }
   }
   const rgb = new Uint8Array(vw * vh * 3);
   let fgCells = 0, leakCells = 0;
@@ -362,7 +365,13 @@ function sampleNativeSlot(img: RgbaImage, box: { x0: number; y0: number; x1: num
         + Math.abs(arr[ic] - arr[id]) + Math.abs(arr[ic + 1] - arr[id + 1]) + Math.abs(arr[ic + 2] - arr[id + 2]);
     }
   }
-  return { grid: { width: vw, height: vh, rgb }, leak_pct: fgCells > 0 ? (leakCells / fgCells) * 100 : 0, var_score: residual / (vw * vh * 3) };
+  return {
+    grid: { width: vw, height: vh, rgb },
+    leak_pct: fgCells > 0 ? (leakCells / fgCells) * 100 : 0,
+    var_score: residual / (vw * vh * 3),
+    // Raw left edge of virtual pixel 0 including the fitted phase u; rawBox.x0 alone drifts by up to half a native step.
+    originX: cx + u - (vw * stepX) / 2,
+  };
 }
 
 /** 2x4 extraction for off-nominal native block pitch: sample each slot on its true pitch, normalize to nominal cell scale, and preserve each frame's ground offset from its row baseline. */
@@ -396,7 +405,7 @@ function extract8Frames2x4Native(img: RgbaImage, archetype: keyof typeof ARCH_GR
     // Resample native blocks to the nominal virtual-grid scale so auto-pitch frames match fixed-pitch frame size.
     const fw = Math.max(1, Math.round(fw0 * stepX / sx)), fh = Math.max(1, Math.round(fh0 * stepY / sy));
     // Preserve each frame's slot-relative x: map the sampled bbox centre back to nominal grid units and offset from the slot centre.
-    const nativeCenter = (rawBox.x0 + (box.x0 + fw0 / 2) * stepX) / sx;
+    const nativeCenter = (sampled.originX + (box.x0 + fw0 / 2) * stepX) / sx;
     const centerOffset = Math.round(nativeCenter - cfg.centers[c]!);
     const tx = clamp(Math.round((cell - fw) / 2) + centerOffset, 0, Math.max(0, cell - fw));
     const groundOffset = Math.floor((rawBox.y1 - cfg.row_base_y[r] * sy) / sy);

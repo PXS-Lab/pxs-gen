@@ -37,8 +37,10 @@ interface ViewerAppModule {
     url?: string,
   ): Promise<ManifestRig[]>;
   selectInitialRig(rigs: ManifestRig[], requestedId: string | null): ManifestRig;
+  isValidRigId(rigId: unknown): boolean;
   slotsApiUrl(rigId: string, multiRig?: boolean): string;
-  headerStatsForBundle(bundle: unknown, actionId?: string): {
+  palettePresetsForBundle(rb: unknown, actionId?: string, direction?: string): string[];
+  headerStatsForBundle(bundle: unknown, actionId?: string, direction?: string): {
     profile: string;
     cell: string;
     dirs: string;
@@ -69,6 +71,7 @@ function multiDirectionAction() {
 }
 
 test('rigs manifest declares the shipped bundle and every data file exists', async () => {
+  const app = await loadViewerApp();
   const manifest = JSON.parse(await assetText('rigs-manifest.json')) as {
     schemaVersion: string;
     rigs: Array<{ id: string; profile: string; label: string; data: string; default?: boolean }>;
@@ -82,9 +85,13 @@ test('rigs manifest declares the shipped bundle and every data file exists', asy
   assert.equal(shipped.default, true);
   assert.equal(manifest.rigs.filter((rig) => rig.default === true).length, 1);
   for (const rig of manifest.rigs) {
-    assert.match(rig.id, /^[a-z0-9_]+$/);
+    assert.equal(app.isValidRigId(rig.id), true, `manifest rig id ${rig.id}`);
     assert.ok(rig.profile.length > 0 && rig.label.length > 0);
     await access(fileURLToPath(new URL(`../assets/${rig.data.replace(/^\.\/assets\//, '')}`, import.meta.url)));
+  }
+  assert.equal(app.isValidRigId('cozy_48_pilot'), true);
+  for (const bad of ['__proto__', 'constructor', 'prototype', 'toString', 'hasOwnProperty', '../evil', '', 'UPPER', 'a'.repeat(65)]) {
+    assert.equal(app.isValidRigId(bad), false, `invalid rig id ${bad}`);
   }
 });
 
@@ -189,8 +196,24 @@ test('viewer app is manifest-driven and derives shell behavior from arbitrary ri
   assert.deepEqual(fallback, [{ id: 'legacy', profile: '', label: 'Legacy rig', data: './assets/mvp-data.json', default: true }]);
   assert.throws(() => app.parseRigsManifest({ schemaVersion: 'wrong', rigs: [] }), /invalid rigs manifest/);
   assert.throws(() => app.parseRigsManifest({ schemaVersion: app.RIGS_MANIFEST_SCHEMA, rigs: [] }), /invalid rigs manifest/);
+  for (const bad of ['__proto__', 'constructor', 'prototype', 'toString', '../evil']) {
+    assert.throws(() => app.parseRigsManifest({
+      schemaVersion: app.RIGS_MANIFEST_SCHEMA,
+      rigs: [{ id: bad, profile: 'p', label: 'Bad', data: './assets/mvp-data.json' }],
+    }), /invalid rigs manifest/, `manifest rejects reserved id ${bad}`);
+  }
+  assert.throws(() => app.parseRigsManifest({
+    schemaVersion: app.RIGS_MANIFEST_SCHEMA,
+    rigs: [
+      { id: 'dup_rig', profile: 'p', label: 'One', data: './a.json' },
+      { id: 'dup_rig', profile: 'p', label: 'Two', data: './b.json' },
+    ],
+  }), /invalid rigs manifest/);
 
-  const fakeStrip = (presets: string[]) => ({ palette: [[0, 0, 0], [1, 1, 1]], luts: Object.fromEntries(presets.map((preset) => [preset, []])) });
+  const fakeStrip = (presets: string[], colors = 2) => ({
+    palette: Array.from({ length: colors }, (_, i) => [i, i, i]),
+    luts: Object.fromEntries(presets.map((preset) => [preset, []])),
+  });
   const sideBundle = {
     profile: 'custom_side_profile',
     cell: 32,
@@ -207,15 +230,30 @@ test('viewer app is manifest-driven and derives shell behavior from arbitrary ri
     actions: {
       walk: {
         directions: {
-          S: { strip: fakeStrip(['original', 'frost']), sockets: [{ sockets: { a: {}, b: {}, c: {}, d: {} } }] },
-          E: { strip: fakeStrip(['original']), sockets: [{ sockets: { a: {} } }] },
+          S: { strip: fakeStrip(['original', 'frost'], 2), sockets: [{ sockets: { a: {}, b: {}, c: {}, d: {} } }] },
+          E: { strip: fakeStrip(['original', 'ember', 'forest'], 3), sockets: [{ sockets: { a: {}, b: {} } }] },
+          N: { strip: fakeStrip(['frost'], 1), sockets: [{ sockets: { a: {} } }] },
         },
       },
     },
   };
-  assert.deepEqual(app.headerStatsForBundle(topBundle), {
-    profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '4', palettes: '2 LUT', baseColors: 2,
+  const statsFor = (direction: string) => app.headerStatsForBundle(topBundle, 'walk', direction);
+  const expectedS = { profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '4', palettes: '2 LUT', baseColors: 2 };
+  assert.deepEqual(app.headerStatsForBundle(topBundle), expectedS, 'default stats keep the first stored direction');
+  assert.deepEqual(statsFor('S'), expectedS);
+  assert.deepEqual(statsFor('E'), {
+    profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '2', palettes: '3 LUT', baseColors: 3,
   });
+  assert.deepEqual(statsFor('N'), {
+    profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '1', palettes: '1 LUT', baseColors: 1,
+  });
+  assert.deepEqual(statsFor('W'), statsFor('E'), 'W mirrors the active E direction view');
+  assert.deepEqual(statsFor('S'), expectedS, 'switching back to S restores S header stats');
+  assert.deepEqual(app.palettePresetsForBundle(topBundle, 'walk', 'S'), ['original', 'frost']);
+  assert.deepEqual(app.palettePresetsForBundle(topBundle, 'walk', 'E'), ['original', 'ember', 'forest']);
+  assert.deepEqual(app.palettePresetsForBundle(topBundle, 'walk', 'N'), ['frost']);
+  assert.deepEqual(app.palettePresetsForBundle(topBundle, 'walk', 'W'), ['original', 'ember', 'forest']);
+  assert.deepEqual(app.palettePresetsForBundle(topBundle), ['original', 'frost'], 'default palette presets keep the first stored direction');
 
   assert.equal(app.slotsApiUrl('alpha_rig', false), '/api/slots');
   assert.equal(app.slotsApiUrl('alpha_rig', true), '/api/slots?rig=alpha_rig');

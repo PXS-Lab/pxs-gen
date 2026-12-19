@@ -137,6 +137,37 @@ function makeOffPitchCozy2x4Card(groundOffsets: readonly number[] = [], xOffsets
   return { width, height, rgba };
 }
 
+/** Renders a 1152x864 off-pitch card whose frames sit on 9 px native blocks but are trimmed to a 131 px (non-multiple) foreground width. */
+function makeNonMultipleOffPitchCozy2x4Card(): RgbaImage {
+  const s = 9;
+  const width = 1152;
+  const height = 864;
+  const cfg = ARCH_GRID_2X4.cozy_48;
+  const sy = height / cfg.grid[1];
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) rgba.set([...MAGENTA, 255], i * 4);
+  const ink: Rgb = [12, 12, 12];
+  const frameColors: Rgb[] = [[200, 40, 40], [40, 180, 80], [40, 80, 220], [220, 190, 40], [90, 200, 120], [40, 180, 190], [230, 120, 40], [110, 90, 220]];
+  const phase = Math.ceil(cfg.row_base_y[0]! * sy) % s;
+  for (let f = 0; f < 8; f += 1) {
+    const colBase = 81 + (f % 4) * 288;
+    const xStart = colBase + 4;
+    const xEnd = colBase + 15 * s - 1;
+    const minY = Math.ceil(cfg.row_base_y[Math.floor(f / 4)]! * sy);
+    const y1 = minY + (((phase - minY) % s) + s) % s;
+    const y0 = y1 - 35 * s + 1;
+    for (let by = 0; by < 35; by += 1) for (let bx = 0; bx < 15; bx += 1) {
+      const base = frameColors[f]!;
+      const shade: Rgb = bx % 2 === 0 ? base : [Math.max(0, base[0] - 35), Math.max(0, base[1] - 35), Math.max(0, base[2] - 35)];
+      const color = bx === 0 || bx === 14 || by === 0 || by === 34 ? ink : shade;
+      const bx0 = Math.max(xStart, colBase + bx * s);
+      const bx1 = Math.min(xEnd, colBase + (bx + 1) * s - 1);
+      for (let y = 0; y < s; y += 1) for (let x = bx0; x <= bx1; x += 1) rgba.set([...color, 255], ((y0 + by * s + y) * width + x) * 4);
+    }
+  }
+  return { width, height, rgba };
+}
+
 function fnv1a(rgba: Uint8Array): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < rgba.length; i += 1) { h ^= rgba[i]!; h = Math.imul(h, 0x01000193); }
@@ -253,6 +284,32 @@ test('cozy_48 2x4 native auto-pitch normalizes a 9 px off-pitch sheet and leaves
   assert.equal(fixed.floatingFootAlert, false);
   assert.deepEqual(fixed.frames, Array.from({ length: 8 }, (_, i) => ({ frame: i + 1, h: 35, w: 14, tx: 17, ty: 6, y0: 6, y1: 40, footY: 40 })));
   assert.equal(fnv1a(fixed.strip.rgba), 'cc008f0d', 'fixed-pitch 2x4 strip bytes unchanged');
+});
+
+test('cozy_48 2x4 native auto-pitch maps non-multiple foreground width from the sampler phase origin', () => {
+  const res = extractNb3(makeNonMultipleOffPitchCozy2x4Card(), { archetype: 'cozy_48', layout: '2x4' });
+  const cfg = ARCH_GRID_2X4.cozy_48;
+  const sx = 1152 / cfg.grid[0];
+  assert.equal(res.layout, '2x4');
+  assert.equal(res.cell, 48);
+  assert.equal(res.strip.width, 384);
+  assert.equal(res.strip.height, 48);
+  assert.ok(res.nativePitch, 'non-multiple fixture uses native auto-pitch');
+  assert.ok(Math.abs(res.nativePitch[0] - 9) < 0.1, `nativePitchX=${res.nativePitch[0]}`);
+  assert.ok(Math.abs(res.nativePitch[1] - 9) < 0.1, `nativePitchY=${res.nativePitch[1]}`);
+  assert.ok(res.leak_pct < 0.5, `non-multiple leak_pct=${res.leak_pct}`);
+  assert.ok(res.var_score < 5, `non-multiple var_score=${res.var_score}`);
+  assert.equal(res.floatingFootAlert, false);
+  assert.equal(res.frames.length, 8);
+  for (let f = 0; f < 8; f += 1) {
+    const colBase = 81 + (f % 4) * 288;
+    const trueCenter = (colBase + 4 + 131 / 2) / sx;
+    const centerOffset = Math.round(trueCenter - cfg.centers[f % 4]!);
+    const expectedTx = Math.round((48 - 16) / 2) + centerOffset;
+    assert.equal(centerOffset, 0, `frame ${f + 1} centered on its slot`);
+    assert.equal(expectedTx, 16);
+    assert.deepEqual(res.frames[f], { frame: f + 1, h: 38, w: 16, tx: expectedTx, ty: 3, y0: 3, y1: 40, footY: 40 });
+  }
 });
 
 test('cozy_48 2x4 native auto-pitch preserves slot-relative x for asymmetric frames like the fixed-pitch path', () => {
