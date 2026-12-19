@@ -199,7 +199,7 @@ export const SIDE_CHIBI_64_PROFILE: RigProfile = {
     hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
     head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { y: -1 } },
     back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
-    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -9, y: 0 } },
+    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -10, y: 5 } },
   },
   capabilities: {
     actions: ['walk', 'attack'],
