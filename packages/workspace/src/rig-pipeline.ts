@@ -547,11 +547,16 @@ function hasFaceFeatures(reference: RgbaSprite, profile: RigProfile, cell: numbe
   return false;
 }
 
-const BACK_FACING_ALIGN_DIRECTIONS: Readonly<Record<string, true>> = { N: true, NE: true, NW: true };
+const BACK_FACING_DIRECTIONS: Readonly<Record<string, true>> = { N: true, NE: true, NW: true };
+
+/** Back-facing directions show hair over the skull and never have visible eyes. */
+function isBackFacingDirection(direction: string | undefined): boolean {
+  return direction !== undefined && BACK_FACING_DIRECTIONS[direction.toUpperCase()] === true;
+}
 
 /** Back-facing directions never have eyes; other views use detected eye pairs to pick face alignment. */
 function usesFaceAlignment(direction: string | undefined, reference: RgbaSprite, profile: RigProfile, cell: number): boolean {
-  if (direction !== undefined && BACK_FACING_ALIGN_DIRECTIONS[direction.toUpperCase()] === true) return false;
+  if (isBackFacingDirection(direction)) return false;
   return hasFaceFeatures(reference, profile, cell);
 }
 
@@ -635,10 +640,11 @@ function copyPixel(dst: Uint8Array, dstIndex: number, src: Uint8Array, srcIndex:
 
 /**
  * Extracts Z1/Z4/Z5 hair layers as the pixel diff between the aligned hair-bearing
- * frame and the Z2 base_body frame inside headBox (above neckY). Any hair pixel that
- * lies inside the opaque bald skull silhouette is assigned to hair_bangs or hair_top
- * (drawn in front of Z2); hair_back only receives outside-silhouette volume, so full
- * hair never exposes bald patches through the skull.
+ * frame and the Z2 base_body frame inside headBox (above neckY). Front-facing hair
+ * over the opaque bald skull is assigned to hair_bangs or hair_top (drawn in front
+ * of Z2); back-facing hair over the skull goes to hair_back/hair_top so the visible
+ * back-of-head volume renders over the base, with hair_back only receiving
+ * outside-silhouette volume on front views.
  */
 function buildHairLayerFrames(
   base: RgbaSprite,
@@ -646,6 +652,7 @@ function buildHairLayerFrames(
   profile: RigProfile,
   cell: number,
   headDy = 0,
+  backFacing = false,
 ): { bangs: RgbaSprite; back: RgbaSprite; top: RgbaSprite } {
   const bangs = emptyCellFrame(cell);
   const back = emptyCellFrame(cell);
@@ -666,11 +673,12 @@ function buildHairLayerFrames(
           + Math.abs(alignedHair.rgba[p + 2]! - base.rgba[p + 2]!);
         if (diff <= 24) continue;
       }
-      if (baseOpaque) {
-        if (boxInside(crown, x, y)) copyPixel(top.rgba, p, alignedHair.rgba, p);
-        else copyPixel(bangs.rgba, p, alignedHair.rgba, p);
-      } else if (boxInside(crown, x, y)) {
+      if (boxInside(crown, x, y)) {
         copyPixel(top.rgba, p, alignedHair.rgba, p);
+      } else if (backFacing) {
+        copyPixel(back.rgba, p, alignedHair.rgba, p);
+      } else if (baseOpaque) {
+        copyPixel(bangs.rgba, p, alignedHair.rgba, p);
       } else if (boxInside(bangsBox, x, y)) {
         copyPixel(bangs.rgba, p, alignedHair.rgba, p);
       } else if (boxInside(backBox, x, y)) {
@@ -969,7 +977,7 @@ function lockHeadTopSockets(
   }
 }
 
-const N_BACK_VIEW_Z_ORDER: readonly RigLayerKey[] = ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline'];
+const BACK_VIEW_Z_ORDER: readonly RigLayerKey[] = ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline'];
 
 /** Derives sockets from an extracted frame silhouette for topdown4 actions without keyframes. */
 function deriveSilhouetteSockets(
@@ -1223,7 +1231,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       return headTop ? Math.round(headTop.y - refHeadTopY) : 0;
     });
     entry.hairLayerFrames = entry.baseFrames.map((baseFrame, f) =>
-      buildHairLayerFrames(baseFrame, entry.hairAlignedFrames[f]!, profile, cell, entry.frameHeadDys[f]!));
+      buildHairLayerFrames(baseFrame, entry.hairAlignedFrames[f]!, profile, cell, entry.frameHeadDys[f]!, isBackFacingDirection(entry.direction)));
   }
 
   // --- Z2 base_body quantization (bald body + head, authoritative raw pixels) ---
@@ -1426,7 +1434,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         hairLayers,
         ...(Object.keys(outfits).length > 0 ? { outfits } : {}),
         sockets: entry.sockets,
-        ...(entry.direction === 'N' ? { zOrder: N_BACK_VIEW_Z_ORDER } : {}),
+        ...(isBackFacingDirection(entry.direction) ? { zOrder: BACK_VIEW_Z_ORDER } : {}),
       };
       const existing = actions[entry.id];
       if (existing !== undefined && existing.directions !== undefined) {

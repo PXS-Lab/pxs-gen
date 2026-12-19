@@ -1233,6 +1233,23 @@ test('cozy_48 multi-direction compile extracts S/E/N 8-frame strips, derives soc
     } else {
       assert.equal(view.zOrder, undefined, `${direction} keeps legacy layer order`);
     }
+    let bangsOpaque = 0;
+    let backOpaque = 0;
+    for (let f = 0; f < 8; f += 1) {
+      const hairFrame = view.hairLayers!.frames[f]!;
+      const bangs = renderHairLayer(hairFrame.hair_bangs, view.hairLayers!, 'original');
+      const back = renderHairLayer(hairFrame.hair_back, view.hairLayers!, 'original');
+      for (let p = 0; p < 48 * 48; p += 1) {
+        if (bangs.rgba[p * 4 + 3]! >= 128) bangsOpaque += 1;
+        if (back.rgba[p * 4 + 3]! >= 128) backOpaque += 1;
+      }
+    }
+    if (direction === 'N') {
+      assert.equal(bangsOpaque, 0, 'N routes back-of-head hair into hair_back/hair_top, not bangs');
+      assert.ok(backOpaque > 0, 'N hair_back carries visible back-of-head hair');
+    } else {
+      assert.ok(bangsOpaque > 0, `${direction} keeps hair_bangs`);
+    }
     const rendered = renderSerialized(view.strip, 'original');
     for (let f = 0; f < 8; f += 1) {
       assert.equal(view.sockets[f]!.frame, f + 1);
@@ -1612,6 +1629,20 @@ test('compiled cozy_48_pilot bundle and S/E/N/W exports preserve the legacy rig 
       assert.equal(view.zOrder, undefined);
     }
   }
+  for (let frame = 0; frame < 8; frame += 1) {
+    const nView = action.directions.N!;
+    const layerFrame = nView.hairLayers!.frames[frame]!;
+    const bangs = renderHairLayer(layerFrame.hair_bangs, nView.hairLayers!, 'original');
+    const back = renderHairLayer(layerFrame.hair_back, nView.hairLayers!, 'original');
+    let bangsOpaque = 0;
+    let backOpaque = 0;
+    for (let p = 0; p < 48 * 48; p += 1) {
+      if (bangs.rgba[p * 4 + 3]! >= 128) bangsOpaque += 1;
+      if (back.rgba[p * 4 + 3]! >= 128) backOpaque += 1;
+    }
+    assert.equal(bangsOpaque, 0, `N frame ${frame} bangs stay empty`);
+    assert.ok(backOpaque > 50, `N frame ${frame} hair_back carries golden back-of-head hair`);
+  }
   const mirrored = resolveActionDirection(action, COZY_48_PROFILE, 'W');
   assert.equal(mirrored.key, 'E');
   assert.equal(mirrored.mirrored, true);
@@ -1622,8 +1653,9 @@ test('compiled cozy_48_pilot bundle and S/E/N/W exports preserve the legacy rig 
   assert.deepEqual(Object.keys(bundle.hats), ['cozy_hat']);
   const blade = bundle.weapons.cozy_blade!;
   assert.equal(blade.mount, 'weapon_grip');
-  assert.equal(blade.socket, 'hand_R');
-  assert.equal(blade.rotateWithSocket, true);
+  assert.equal(blade.socket, 'weapon_float');
+  assert.equal(blade.rotateWithSocket, false);
+  assert.equal(blade.defaultAxisDeg, 0);
   assert.equal(blade.targetSize[1], 22);
   assert.deepEqual(blade.offset, { x: 0, y: 0 });
   assert.equal(blade.anchor.x, blade.targetSize[0] * 0.5);
@@ -1636,7 +1668,7 @@ test('compiled cozy_48_pilot bundle and S/E/N/W exports preserve the legacy rig 
   assert.equal(hat.targetSize[1], 12);
   assert.deepEqual(hat.offset, { x: 0, y: 0 });
   assert.equal(hat.anchor.x, hat.targetSize[0] * 0.5);
-  assert.equal(hat.anchor.y, hat.targetSize[1] * 0.9);
+  assert.equal(hat.anchor.y, hat.targetSize[1] * 0.75);
   assert.deepEqual(Object.keys(bundle.telemetry.extraction), ['walk:S', 'walk:E', 'walk:N']);
   assert.deepEqual(Object.keys(bundle.telemetry.layerAlign!.hair), ['walk:S', 'walk:E', 'walk:N']);
   assert.deepEqual(Object.keys(bundle.telemetry.layerAlign!.outfits.cozy_tunic!), ['walk:S', 'walk:E', 'walk:N']);
