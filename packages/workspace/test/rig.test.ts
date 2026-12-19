@@ -988,6 +988,99 @@ test('preview is read-only by default; --slots-file enables strict validated loo
   await assert.rejects(() => createViewerServer({ port: 0, distDir, slotsFile: linkFile }), { code: 'VIEWER_SLOTS_PATH_INVALID' });
 });
 
+test('per-rig /api/slots namespaces overrides per rig, survives reload, and keeps legacy single-rig contract', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-viewer-rig-slots-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const distDir = join(root, 'dist');
+  await mkdir(join(distDir, 'runtime', 'src'), { recursive: true });
+  await writeFile(join(distDir, 'runtime', 'src', 'index.js'), 'export {};\n', 'utf8');
+  const slotsFile = join(root, 'slot-overrides.json');
+  const payloadA = { schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { offset: { x: 4, y: -3 } } } } };
+  const payloadB = { schemaVersion: 'pxs-slot-overrides/1', slots: { weapon_float: { all: { offset: { x: -9, y: 6 }, layer: 'back' } } } };
+
+  const readOnly = await createViewerServer({ port: 0, distDir });
+  try {
+    const get = await fetch(`${readOnly.url}api/slots?rig=cozy_48_pilot`);
+    assert.equal(get.status, 403);
+    assert.equal((await get.json() as { code?: string }).code, 'VIEWER_SLOTS_READ_ONLY');
+    const post = await fetch(`${readOnly.url}api/slots?rig=cozy_48_pilot`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadA),
+    });
+    assert.equal(post.status, 403);
+  } finally {
+    await readOnly.close();
+  }
+
+  const live = await createViewerServer({ port: 0, distDir, slotsFile });
+  try {
+    const empty = await fetch(`${live.url}api/slots?rig=cozy_48_pilot`);
+    assert.equal(empty.status, 200);
+    assert.deepEqual(await empty.json(), { schemaVersion: 'pxs-slot-overrides/1', slots: {} });
+    const savedA = await fetch(`${live.url}api/slots?rig=cozy_48_pilot`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadA),
+    });
+    assert.equal(savedA.status, 200);
+    assert.deepEqual(await savedA.json(), payloadA);
+    const savedB = await fetch(`${live.url}api/slots?rig=side_chibi_64_mvp`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadB),
+    });
+    assert.equal(savedB.status, 200);
+    assert.deepEqual(await savedB.json(), payloadB);
+    const getA = await fetch(`${live.url}api/slots?rig=cozy_48_pilot`);
+    const getB = await fetch(`${live.url}api/slots?rig=side_chibi_64_mvp`);
+    assert.deepEqual(await getA.json(), payloadA);
+    assert.deepEqual(await getB.json(), payloadB);
+    assert.deepEqual(JSON.parse(await readFile(slotsFile, 'utf8')), {
+      schemaVersion: 'pxs-slot-overrides-store/1',
+      rigs: { cozy_48_pilot: payloadA, side_chibi_64_mvp: payloadB },
+    });
+    const invalidRig = await fetch(`${live.url}api/slots?rig=../evil`);
+    assert.equal(invalidRig.status, 400);
+    assert.equal((await invalidRig.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
+    const duplicateRig = await fetch(`${live.url}api/slots?rig=cozy_48_pilot&rig=side_chibi_64_mvp`);
+    assert.equal(duplicateRig.status, 400);
+    const invalidPost = await fetch(`${live.url}api/slots?rig=cozy_48_pilot`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { offset: { x: 999 } } } } }),
+    });
+    assert.equal(invalidPost.status, 400);
+  } finally {
+    await live.close();
+  }
+
+  const reloaded = await createViewerServer({ port: 0, distDir, slotsFile });
+  try {
+    assert.deepEqual(await (await fetch(`${reloaded.url}api/slots?rig=cozy_48_pilot`)).json(), payloadA);
+    assert.deepEqual(await (await fetch(`${reloaded.url}api/slots?rig=side_chibi_64_mvp`)).json(), payloadB);
+  } finally {
+    await reloaded.close();
+  }
+
+  const legacyFile = join(root, 'legacy-slots.json');
+  const legacy = await createViewerServer({ port: 0, distDir, slotsFile: legacyFile });
+  try {
+    const saved = await fetch(`${legacy.url}api/slots`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadA),
+    });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(JSON.parse(await readFile(legacyFile, 'utf8')), payloadA, 'single-rig legacy file stays a plain overrides payload');
+    assert.deepEqual(await (await fetch(`${legacy.url}api/slots`)).json(), payloadA);
+  } finally {
+    await legacy.close();
+  }
+
+  const bigFile = join(root, 'big-slots.json');
+  await writeFile(bigFile, ' '.repeat(1024 * 1024 + 16), 'utf8');
+  const tooLarge = await createViewerServer({ port: 0, distDir, slotsFile: bigFile });
+  try {
+    const response = await fetch(`${tooLarge.url}api/slots?rig=cozy_48_pilot`);
+    assert.equal(response.status, 413);
+    assert.equal((await response.json() as { code?: string }).code, 'VIEWER_SLOTS_TOO_LARGE');
+  } finally {
+    await tooLarge.close();
+  }
+});
+
  test('compiled rig hair layers contain zero opaque pixels below the shifted headBox (boots/body region)', async () => {
    const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as LegacyRigBundle;
    const staticCutoffY = Math.ceil(SIDE_CHIBI_64_PROFILE.headHairSplit.headBox.y1 * bundle.cell);
@@ -1221,6 +1314,7 @@ test('cozy_48 multi-direction compile extracts S/E/N 8-frame strips, derives soc
   const headY0 = Math.floor(COZY_48_PROFILE.headHairSplit.headBox.y0 * 48);
   const headY1 = Math.ceil(COZY_48_PROFILE.headHairSplit.headBox.y1 * 48) - 1;
   const floatOffset = { x: COZY_48_PROFILE.sockets.weapon_float.offset?.x ?? 0, y: COZY_48_PROFILE.sockets.weapon_float.offset?.y ?? 0 };
+  const headOffset = { x: COZY_48_PROFILE.sockets.head_top.offset?.x ?? 0, y: COZY_48_PROFILE.sockets.head_top.offset?.y ?? 0 };
   for (const direction of ['S', 'E', 'N'] as const) {
     const view = multi.directions[direction]!;
     assert.equal(view.strip.width, 48 * 8, `${direction} strip width`);
@@ -1262,8 +1356,8 @@ test('cozy_48 multi-direction compile extracts S/E/N 8-frame strips, derives soc
           if (y < minY) minY = y;
         }
       }
-      assert.ok(Math.abs(sockets.head_top!.x - Math.round((minX + maxX) / 2)) <= 1, `${direction} f${f} head_top.x drift`);
-      assert.ok(Math.abs(sockets.head_top!.y - minY) <= 1, `${direction} f${f} head_top.y drift`);
+      assert.equal(sockets.head_top!.x, Math.round((minX + maxX) / 2) + headOffset.x, `${direction} f${f} head_top.x follows silhouette + profile offset`);
+      assert.equal(sockets.head_top!.y, minY + headOffset.y, `${direction} f${f} head_top.y follows silhouette + profile offset`);
       assert.ok(sockets.back!.y > sockets.head_top!.y, `${direction} f${f} back below head_top`);
       assert.equal(sockets.weapon_float!.x, sockets.back!.x + floatOffset.x);
       assert.equal(sockets.weapon_float!.y, sockets.back!.y + floatOffset.y);
@@ -1394,7 +1488,7 @@ test('cozy_48 eye-less N with neck shading and magenta fringe aligns by contour 
   const outfitSet = nView.outfits!.cozy_tunic!;
   for (let f = 0; f < 8; f += 1) {
     const headTop = nView.sockets[f]!.sockets.head_top.y;
-    assert.ok(headTop === 9 || headTop === 10, `N frame ${f} head_top=${headTop}`);
+    assert.ok(headTop === 8 || headTop === 9, `N frame ${f} head_top=${headTop} includes profile -1px offset`);
     const outfit = renderOutfitLayer(outfitSet.frames[f]!, outfitSet, 'original');
     let firstOpaqueY = 48;
     scan: for (let y = 0; y < 48; y += 1) {

@@ -395,7 +395,10 @@ function extract8Frames2x4Native(img: RgbaImage, archetype: keyof typeof ARCH_GR
     const fw0 = box.x1 - box.x0 + 1, fh0 = box.y1 - box.y0 + 1;
     // Resample native blocks to the nominal virtual-grid scale so auto-pitch frames match fixed-pitch frame size.
     const fw = Math.max(1, Math.round(fw0 * stepX / sx)), fh = Math.max(1, Math.round(fh0 * stepY / sy));
-    const tx = clamp(Math.round((cell - fw) / 2), 0, Math.max(0, cell - fw));
+    // Preserve each frame's slot-relative x: map the sampled bbox centre back to nominal grid units and offset from the slot centre.
+    const nativeCenter = (rawBox.x0 + (box.x0 + fw0 / 2) * stepX) / sx;
+    const centerOffset = Math.round(nativeCenter - cfg.centers[c]!);
+    const tx = clamp(Math.round((cell - fw) / 2) + centerOffset, 0, Math.max(0, cell - fw));
     const groundOffset = Math.floor((rawBox.y1 - cfg.row_base_y[r] * sy) / sy);
     const ty = clamp(cfg.foot_y + groundOffset - fh + 1, 0, Math.max(0, cell - fh));
     for (let y = 0; y < fh; y += 1) for (let x = 0; x < fw; x += 1) {

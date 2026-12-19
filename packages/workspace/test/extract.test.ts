@@ -76,7 +76,7 @@ function makeSyntheticCard(): RgbaImage {
 }
 
 /** Renders a crisp 2x4 cozy_48 card with 8 distinct 14x35 frames grounded at foot_y. */
-function makeCozy2x4Card(): RgbaImage {
+function makeCozy2x4Card(xOffsets: readonly number[] = []): RgbaImage {
   const cfg = ARCH_GRID_2X4.cozy_48;
   const [gw, gh] = cfg.grid;
   const s = 8;
@@ -98,9 +98,10 @@ function makeCozy2x4Card(): RgbaImage {
   for (let f = 0; f < 8; f += 1) {
     const r = Math.floor(f / 4), c = f % 4;
     const vx0 = cfg.x_bounds[c]!, vy0 = cfg.y_bounds[r]!;
+    const shift = xOffsets[f] ?? 0;
     for (let cy = 6; cy <= cfg.foot_y; cy += 1) {
-      for (let cx = 17; cx <= 30; cx += 1) {
-        const border = cx === 17 || cx === 30 || cy === 6 || cy === cfg.foot_y;
+      for (let cx = 17 + shift; cx <= 30 + shift; cx += 1) {
+        const border = cx === 17 + shift || cx === 30 + shift || cy === 6 || cy === cfg.foot_y;
         paintCell(vx0, vy0, cx, cy, border ? ink : frameColors[f]!);
       }
     }
@@ -108,8 +109,8 @@ function makeCozy2x4Card(): RgbaImage {
   return { width, height, rgba };
 }
 
-/** Renders a crisp 1152x864 2x4 cozy_48 card with 9 px native blocks (nominal pitch is 1152/140 ~= 8.23) and per-frame ground lifts in blocks. */
-function makeOffPitchCozy2x4Card(groundOffsets: readonly number[] = []): RgbaImage {
+/** Renders a crisp 1152x864 2x4 cozy_48 card with 9 px native blocks (nominal pitch is 1152/140 ~= 8.23), per-frame ground lifts in native blocks, and optional per-frame horizontal offsets in nominal virtual cells. */
+function makeOffPitchCozy2x4Card(groundOffsets: readonly number[] = [], xOffsets: readonly number[] = []): RgbaImage {
   const s = 9;
   const width = 1152;
   const height = 864;
@@ -122,7 +123,9 @@ function makeOffPitchCozy2x4Card(groundOffsets: readonly number[] = []): RgbaIma
   const colX0 = [81, 369, 657, 945];
   const phase = Math.ceil(cfg.row_base_y[0]! * sy) % s;
   for (let f = 0; f < 8; f += 1) {
-    const x0 = colX0[f % 4]!;
+    const x0 = xOffsets.length > 0
+      ? Math.round((cfg.centers[f % 4]! + (xOffsets[f] ?? 0)) * (width / cfg.grid[0]) - (14 * s) / 2)
+      : colX0[f % 4]!;
     const minY = Math.ceil(cfg.row_base_y[Math.floor(f / 4)]! * sy + (groundOffsets[f] ?? 0) * s);
     const y1 = minY + (((phase - minY) % s) + s) % s;
     const y0 = y1 - 35 * s + 1;
@@ -250,6 +253,19 @@ test('cozy_48 2x4 native auto-pitch normalizes a 9 px off-pitch sheet and leaves
   assert.equal(fixed.floatingFootAlert, false);
   assert.deepEqual(fixed.frames, Array.from({ length: 8 }, (_, i) => ({ frame: i + 1, h: 35, w: 14, tx: 17, ty: 6, y0: 6, y1: 40, footY: 40 })));
   assert.equal(fnv1a(fixed.strip.rgba), 'cc008f0d', 'fixed-pitch 2x4 strip bytes unchanged');
+});
+
+test('cozy_48 2x4 native auto-pitch preserves slot-relative x for asymmetric frames like the fixed-pitch path', () => {
+  const xOffsets = [-3, 2, -1, 0, 3, -2, 1, 0];
+  const native = extractNb3(makeOffPitchCozy2x4Card([], xOffsets), { archetype: 'cozy_48', layout: '2x4' });
+  const fixed = extractNb3(makeCozy2x4Card(xOffsets), { archetype: 'cozy_48', layout: '2x4' });
+  assert.ok(native.nativePitch, 'asymmetric fixture uses native auto-pitch');
+  assert.equal(native.layout, '2x4');
+  assert.equal(fixed.layout, '2x4');
+  assert.equal(native.floatingFootAlert, false);
+  assert.ok(native.leak_pct < 0.5, `asymmetric leak_pct=${native.leak_pct}`);
+  assert.deepEqual(native.frames.map((frame) => frame.tx), fixed.frames.map((frame) => frame.tx), 'native tx matches fixed-pitch tx per frame');
+  assert.deepEqual(native.frames.map((frame) => frame.tx), xOffsets.map((offset) => 17 + offset), 'asymmetric slot-relative offsets are preserved');
 });
 
 test('cozy_48 2x4 native auto-pitch preserves each frame ground offset relative to its row baseline', () => {

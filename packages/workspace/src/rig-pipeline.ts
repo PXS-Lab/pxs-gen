@@ -1028,6 +1028,7 @@ function deriveSilhouetteSockets(
     handRx = cx + profile.body.shX * 0.5; handLx = cx - profile.body.shX * 0.5;
   }
   const floatOffset = profile.sockets.weapon_float.offset ?? {};
+  const headOffset = profile.sockets.head_top.offset ?? {};
   const pose = (id: SocketId, x: number, y: number): FrameSockets['sockets'][SocketId] => ({
     x: x,
     y: y,
@@ -1040,7 +1041,7 @@ function deriveSilhouetteSockets(
     sockets: {
       hand_R: pose('hand_R', Math.round(handRx), Math.round(armY)),
       hand_L: pose('hand_L', Math.round(handLx), Math.round(armY)),
-      head_top: pose('head_top', headTop.x, headTop.y),
+      head_top: pose('head_top', Math.round(headTop.x + (headOffset.x ?? 0)), Math.round(headTop.y + (headOffset.y ?? 0))),
       back: pose('back', back.x, back.y),
       weapon_float: pose('weapon_float', back.x + (floatOffset.x ?? 0), back.y + (floatOffset.y ?? 0)),
     },

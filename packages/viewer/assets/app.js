@@ -51,6 +51,51 @@ export function resolveActionDirection(action, direction = TOPDOWN_DIRECTIONS[0]
 export function layersForView(view) {
   return view?.zOrder ?? DEFAULT_LAYER_ORDER;
 }
+export const RIGS_MANIFEST_URL = './assets/rigs-manifest.json';
+const LEGACY_RIG_ENTRY = { id: 'legacy', profile: '', label: 'Legacy rig', data: './assets/mvp-data.json', default: true };
+export function parseRigsManifest(data) {
+  if (data?.schemaVersion !== RIGS_MANIFEST_SCHEMA || !Array.isArray(data.rigs) || data.rigs.length === 0) {
+    throw new Error('invalid rigs manifest');
+  }
+  return data.rigs;
+}
+export async function fetchRigsManifest(fetchImpl = fetch, url = RIGS_MANIFEST_URL) {
+  try {
+    const response = await fetchImpl(url, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return parseRigsManifest(await response.json());
+  } catch {
+    // Legacy deployments without a manifest keep serving the single bundled rig.
+    return [{ ...LEGACY_RIG_ENTRY }];
+  }
+}
+export function selectInitialRig(rigs, requestedId) {
+  return rigs.find((rig) => rig.id === requestedId) ?? rigs.find((rig) => rig.default === true) ?? rigs[0];
+}
+export function slotsApiUrl(rigId, multiRig = true) {
+  return multiRig ? `/api/slots?rig=${encodeURIComponent(rigId)}` : '/api/slots';
+}
+export function palettePresetsForBundle(rb, actionId = Object.keys(rb?.actions ?? {})[0]) {
+  const action = rb?.actions?.[actionId];
+  const view = action?.directions ? Object.values(action.directions)[0] : action;
+  const keys = Object.keys(view?.strip?.luts ?? {});
+  const ordered = [...PALETTES.filter((preset) => keys.includes(preset)), ...keys.filter((preset) => !PALETTES.includes(preset))];
+  return ordered.length ? ordered : [...PALETTES];
+}
+export function headerStatsForBundle(bundle, actionId = Object.keys(bundle?.actions ?? {})[0]) {
+  const action = bundle.actions?.[actionId];
+  const view = action?.directions ? Object.values(action.directions)[0] : action;
+  const firstFrame = view?.sockets?.[0]?.sockets;
+  const presets = palettePresetsForBundle(bundle, actionId);
+  return {
+    profile: bundle.profile ?? '',
+    cell: `${bundle.cell} × ${bundle.viewport?.height ?? 0}`,
+    dirs: directionModeForBundle(bundle) === 'topdown4' ? `${TOPDOWN_DIRECTIONS.length} (${TOPDOWN_DIRECTIONS.join('/')})` : '2 (R/L)',
+    sockets: String(firstFrame ? Object.keys(firstFrame).length : 0),
+    palettes: `${presets.length} LUT`,
+    baseColors: view?.strip?.palette?.length ?? 0,
+  };
+}
 const ACTION_LABELS = {
   idle: 'Idle',
   walk: 'Walk',
@@ -176,8 +221,8 @@ export async function startStudio() {
   let state = null;
   const rigStates = new Map();
   const overridesByRig = {};
+  const slotsLoaded = new Set();
   const bundleCache = new Map();
-  const serverStatus = { saveEnabled: false, apiStatus: 'read-only', apiError: '' };
   const indexPathCache = new Map();
   const renderCache = new Map();
   const layerRenderCache = new Map();
@@ -367,13 +412,7 @@ export async function startStudio() {
   const currentViewInfo = () => resolveActionDirection(bundle.actions[state.action], state.dir);
   const currentView = () => currentViewInfo().view;
 
-  const palettePresetsFor = (rb, actionId) => {
-    const action = rb.actions?.[actionId];
-    const view = action?.directions ? Object.values(action.directions)[0] : action;
-    const keys = Object.keys(view?.strip?.luts ?? {});
-    const ordered = [...PALETTES.filter((preset) => keys.includes(preset)), ...keys.filter((preset) => !PALETTES.includes(preset))];
-    return ordered.length ? ordered : [...PALETTES];
-  };
+  const palettePresetsFor = (rb, actionId) => palettePresetsForBundle(rb, actionId);
 
   const slotAvailable = (rb, slotId) => {
     if (slotId === 'weapon' || slotId === 'weapon_float') return Object.keys(rb.weapons ?? {}).length > 0;
@@ -416,9 +455,9 @@ export async function startStudio() {
       hairTop: true,
       overrides: emptyOverrides(),
       baselineOverrides: emptyOverrides(),
-      saveEnabled: serverStatus.saveEnabled,
-      apiStatus: serverStatus.apiStatus,
-      apiError: serverStatus.apiError,
+      saveEnabled: false,
+      apiStatus: 'read-only',
+      apiError: '',
     };
     if (!applyParams) return st;
     const params = new URLSearchParams(location.search);
@@ -1600,9 +1639,12 @@ export async function startStudio() {
 
   async function saveOverrides() {
     if (!state.saveEnabled) return;
-    const payload = compactOverrides(state.overrides);
+    const requestRigId = rigEntry?.id;
+    const targetState = state;
+    const payload = compactOverrides(targetState.overrides);
+    const endpoint = slotsApiUrl(requestRigId ?? '', rigs.length > 1);
     try {
-      const response = await fetch('/api/slots', {
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -1610,38 +1652,39 @@ export async function startStudio() {
       if (!response.ok) {
         const error = await response.json().catch(() => null);
         const issues = Array.isArray(error?.issues) ? ` (${error.issues[0]?.path ?? 'schema'}: ${error.issues[0]?.message ?? 'invalid'})` : '';
-        statusLine.textContent = `Save refused (${response.status}): ${error?.message ?? 'invalid payload'}${issues}`;
+        if (state === targetState) statusLine.textContent = `Save refused (${response.status}): ${error?.message ?? 'invalid payload'}${issues}`;
         return;
       }
       const saved = await response.json();
-      state.overrides = cloneJson(saved);
-      state.baselineOverrides = cloneJson(saved);
-      if (rigEntry) overridesByRig[rigEntry.id] = state.overrides;
-      serverStatus.saveEnabled = true;
-      serverStatus.apiStatus = 'live';
-      serverStatus.apiError = '';
+      targetState.overrides = cloneJson(saved);
+      targetState.baselineOverrides = cloneJson(saved);
+      if (requestRigId) overridesByRig[requestRigId] = targetState.overrides;
+      targetState.saveEnabled = true;
+      targetState.apiStatus = 'live';
+      targetState.apiError = '';
+      if (state !== targetState) return;
       bumpComposition();
       buildEditorControls();
       renderAll();
       statusLine.textContent = `Saved ${bundle.id} slot-overrides · ${state.slot}`;
     } catch (error) {
-      statusLine.textContent = `Save failed: ${error instanceof Error ? error.message : String(error)}`;
+      if (state === targetState) statusLine.textContent = `Save failed: ${error instanceof Error ? error.message : String(error)}`;
     }
   }
 
   async function loadServerOverrides() {
     if (!/^https?:$/.test(location.protocol)) return;
     const requestRigId = rigEntry?.id;
+    const targetState = state;
+    const endpoint = slotsApiUrl(requestRigId ?? '', rigs.length > 1);
     let response;
     try {
-      response = await fetch('/api/slots', { cache: 'no-store' });
+      response = await fetch(endpoint, { cache: 'no-store' });
     } catch (error) {
-      if (rigEntry?.id !== requestRigId) return;
+      if (rigEntry?.id !== requestRigId || state !== targetState) return;
       const message = `network error: ${error instanceof Error ? error.message : String(error)}`;
-      serverStatus.apiStatus = 'error';
-      serverStatus.apiError = message;
-      state.apiStatus = 'error';
-      state.apiError = message;
+      targetState.apiStatus = 'error';
+      targetState.apiError = message;
       return;
     }
     let body = null;
@@ -1650,38 +1693,34 @@ export async function startStudio() {
     } catch {
       body = null;
     }
-    if (rigEntry?.id !== requestRigId) return;
+    if (rigEntry?.id !== requestRigId || state !== targetState) return;
     if (response.ok) {
       if (body && body.schemaVersion === SLOT_SCHEMA && body.slots && typeof body.slots === 'object') {
-        state.overrides = cloneJson(body);
-        state.baselineOverrides = cloneJson(body);
-        if (rigEntry) overridesByRig[rigEntry.id] = state.overrides;
-        serverStatus.saveEnabled = true;
-        serverStatus.apiStatus = 'live';
-        serverStatus.apiError = '';
-        state.saveEnabled = true;
-        state.apiStatus = 'live';
-        state.apiError = '';
+        targetState.overrides = cloneJson(body);
+        targetState.baselineOverrides = cloneJson(body);
+        if (requestRigId) {
+          overridesByRig[requestRigId] = targetState.overrides;
+          slotsLoaded.add(requestRigId);
+        }
+        targetState.saveEnabled = true;
+        targetState.apiStatus = 'live';
+        targetState.apiError = '';
       } else {
-        serverStatus.apiStatus = 'error';
-        serverStatus.apiError = 'invalid /api/slots payload';
-        state.apiStatus = 'error';
-        state.apiError = 'invalid /api/slots payload';
+        targetState.apiStatus = 'error';
+        targetState.apiError = 'invalid /api/slots payload';
       }
       return;
     }
     if (response.status === 403 && body?.code === 'VIEWER_SLOTS_READ_ONLY') {
-      serverStatus.apiStatus = 'read-only';
-      serverStatus.apiError = '';
-      state.apiStatus = 'read-only';
-      state.apiError = '';
+      targetState.saveEnabled = false;
+      targetState.apiStatus = 'read-only';
+      targetState.apiError = '';
+      if (requestRigId) slotsLoaded.add(requestRigId);
       return;
     }
     const message = `${response.status} ${body?.code ?? 'HTTP_ERROR'}${body?.message ? `: ${body.message}` : ''}`;
-    serverStatus.apiStatus = 'error';
-    serverStatus.apiError = message;
-    state.apiStatus = 'error';
-    state.apiError = message;
+    targetState.apiStatus = 'error';
+    targetState.apiError = message;
   }
 
   function setTab(tab) {
@@ -1986,21 +2025,6 @@ export async function startStudio() {
     return data;
   };
 
-  const loadManifest = async () => {
-    try {
-      const response = await fetch('./assets/rigs-manifest.json', { cache: 'no-store' });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json();
-      if (data?.schemaVersion !== RIGS_MANIFEST_SCHEMA || !Array.isArray(data.rigs) || data.rigs.length === 0) {
-        throw new Error('invalid rigs manifest');
-      }
-      return data.rigs;
-    } catch {
-      // Legacy deployments without a manifest keep serving the single bundled rig.
-      return [{ id: 'legacy', profile: '', label: 'Legacy rig', data: './assets/mvp-data.json', default: true }];
-    }
-  };
-
   const applyRig = (entry, nextBundle, applyParams) => {
     rigEntry = entry;
     bundle = nextBundle;
@@ -2021,17 +2045,14 @@ export async function startStudio() {
   };
 
   const syncHeader = () => {
-    if (titleProfile) titleProfile.textContent = bundle.profile;
-    if (statProfile) statProfile.textContent = bundle.profile;
-    if (statCell) statCell.textContent = `${bundle.cell} × ${vp.height}`;
-    if (statDirs) statDirs.textContent = hasMultiDir() ? `${TOPDOWN_DIRECTIONS.length} (${TOPDOWN_DIRECTIONS.join('/')})` : '2 (R/L)';
-    if (statSockets) {
-      const firstFrame = currentView().sockets?.[0]?.sockets;
-      statSockets.textContent = String(firstFrame ? Object.keys(firstFrame).length : 0);
-    }
-    if (statPalettes) statPalettes.textContent = `${palettePresets.length} LUT`;
-    const baseColors = currentView().strip?.palette?.length ?? 0;
-    if (paletteBadge) paletteBadge.textContent = `${baseColors} colors`;
+    const stats = headerStatsForBundle(bundle, state.action);
+    if (titleProfile) titleProfile.textContent = stats.profile;
+    if (statProfile) statProfile.textContent = stats.profile;
+    if (statCell) statCell.textContent = stats.cell;
+    if (statDirs) statDirs.textContent = stats.dirs;
+    if (statSockets) statSockets.textContent = stats.sockets;
+    if (statPalettes) statPalettes.textContent = stats.palettes;
+    if (paletteBadge) paletteBadge.textContent = `${stats.baseColors} colors`;
   };
 
   const buildDirectionControl = () => {
@@ -2121,6 +2142,8 @@ export async function startStudio() {
     }
     applyRig(next, loaded, false);
     if (rigSelect) rigSelect.value = next.id;
+    if (!slotsLoaded.has(next.id)) await loadServerOverrides();
+    if (token !== switchToken) return;
     buildAll();
     setPlaying(state.playing);
   }
@@ -2128,7 +2151,7 @@ export async function startStudio() {
   // Initial UI build
   stageCanvas.closest('.stage-panel')?.setAttribute('aria-busy', 'false');
   try {
-    rigs = await loadManifest();
+    rigs = await fetchRigsManifest();
     const defaultRig = rigs.find((rig) => rig.default === true) ?? rigs[0];
     defaultRigId = defaultRig.id;
     if (rigSelect) {
@@ -2140,7 +2163,7 @@ export async function startStudio() {
       }
     }
     const params = new URLSearchParams(location.search);
-    const requested = rigs.find((rig) => rig.id === params.get('rig')) ?? defaultRig;
+    const requested = selectInitialRig(rigs, params.get('rig'));
     if (rigSelect) rigSelect.value = requested.id;
     await switchRig(requested.id, { initial: true });
     if (rigSelect) {

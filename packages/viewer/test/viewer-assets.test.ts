@@ -9,9 +9,19 @@ async function assetText(name: string): Promise<string> {
   return readFile(fileURLToPath(new URL(name, ASSETS)), 'utf8');
 }
 
+interface ManifestRig {
+  id: string;
+  profile: string;
+  label: string;
+  data: string;
+  default?: boolean;
+}
+
 interface ViewerAppModule {
   TOPDOWN_DIRECTIONS: readonly string[];
   DEFAULT_LAYER_ORDER: readonly string[];
+  RIGS_MANIFEST_SCHEMA: string;
+  RIGS_MANIFEST_URL: string;
   zoomPresetsForCell(cell: number): number[];
   defaultZoomForCell(cell: number): number;
   directionModeForBundle(bundle: unknown): 'side2' | 'topdown4';
@@ -21,6 +31,21 @@ interface ViewerAppModule {
     view: { strip?: unknown; zOrder?: readonly string[] };
   };
   layersForView(view: unknown): readonly string[];
+  parseRigsManifest(data: unknown): ManifestRig[];
+  fetchRigsManifest(
+    fetchImpl?: (url: string, init?: unknown) => Promise<{ ok: boolean; status?: number; json(): Promise<unknown> }>,
+    url?: string,
+  ): Promise<ManifestRig[]>;
+  selectInitialRig(rigs: ManifestRig[], requestedId: string | null): ManifestRig;
+  slotsApiUrl(rigId: string, multiRig?: boolean): string;
+  headerStatsForBundle(bundle: unknown, actionId?: string): {
+    profile: string;
+    cell: string;
+    dirs: string;
+    sockets: string;
+    palettes: string;
+    baseColors: number;
+  };
 }
 
 async function loadViewerApp(): Promise<ViewerAppModule> {
@@ -63,37 +88,138 @@ test('rigs manifest declares the shipped bundle and every data file exists', asy
   }
 });
 
-test('viewer shell exposes manifest rig switcher, adaptive direction control and header stats', async () => {
-  const html = await assetText('index.html');
-  assert.ok(html.includes('id="rig-switcher"'));
-  assert.ok(html.includes('id="rig-select"'));
-  assert.ok(html.includes('id="direction-control"'));
-  assert.ok(html.includes('id="flip-toggle"'));
-  assert.ok(html.includes('id="zoom-list"'));
-  assert.ok(html.includes('id="action-tabs"'));
-  for (const stat of ['profile', 'cell', 'dirs', 'sockets', 'palettes']) {
-    assert.ok(html.includes(`id="stat-${stat}"`), `missing stat-${stat}`);
+interface DomNode {
+  tag: string;
+  attrs: Record<string, string>;
+  children: DomNode[];
+  text: string;
+  parent: DomNode | null;
+}
+
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+
+function parseHtml(source: string): DomNode {
+  const root: DomNode = { tag: '#root', attrs: {}, children: [], text: '', parent: null };
+  const stack: DomNode[] = [root];
+  const token = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)([^>]*)>|([^<]+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = token.exec(source)) !== null) {
+    if (match[4] !== undefined) {
+      stack[stack.length - 1]!.text += match[4];
+      continue;
+    }
+    if (match[2] === undefined) continue;
+    const closing = match[1] === '/';
+    const tag = match[2].toLowerCase();
+    if (closing) {
+      while (stack.length > 1 && stack[stack.length - 1]!.tag !== tag) stack.pop();
+      if (stack.length > 1) stack.pop();
+      continue;
+    }
+    const attrs: Record<string, string> = {};
+    const attrRe = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+    let attr: RegExpExecArray | null;
+    while ((attr = attrRe.exec(match[3]!)) !== null) {
+      if (attr[1] === '/') continue;
+      attrs[attr[1]!] = attr[2] ?? attr[3] ?? attr[4] ?? '';
+    }
+    const node: DomNode = { tag, attrs, children: [], text: '', parent: stack[stack.length - 1]! };
+    stack[stack.length - 1]!.children.push(node);
+    if (!VOID_TAGS.has(tag) && !match[3]!.trim().endsWith('/')) stack.push(node);
   }
-  assert.match(html, />\s*Profile\s*</i);
-  assert.match(html, />\s*Cell\s*</i);
-  assert.match(html, />\s*Dirs\s*</i);
-  assert.match(html, />\s*Sockets\s*</i);
-  assert.match(html, />\s*Palettes\s*</i);
+  return root;
+}
+
+function descendants(node: DomNode): DomNode[] {
+  return node.children.flatMap((child) => [child, ...descendants(child)]);
+}
+
+function byDomId(root: DomNode, id: string): DomNode | undefined {
+  return descendants(root).find((node) => node.attrs.id === id);
+}
+
+function textContent(node: DomNode): string {
+  return `${node.text}${node.children.map(textContent).join('')}`;
+}
+
+test('viewer shell exposes manifest rig switcher, adaptive direction control and header stats in the DOM', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const switcher = byDomId(root, 'rig-switcher');
+  assert.ok(switcher, 'rig switcher present');
+  const rigSelect = byDomId(root, 'rig-select');
+  assert.ok(rigSelect, 'rig select present');
+  assert.equal(rigSelect.tag, 'select');
+  assert.equal(rigSelect.parent, switcher, 'rig select is inside the rig switcher');
+  assert.equal(switcher.tag, 'label');
+  assert.equal(byDomId(root, 'direction-control')?.attrs.role, 'group');
+  assert.equal(byDomId(root, 'flip-toggle')?.tag, 'button');
+  assert.equal(byDomId(root, 'zoom-list')?.attrs.role, 'group');
+  assert.equal(byDomId(root, 'action-tabs')?.attrs.role, 'group');
+  for (const [id, label] of [['profile', 'Profile'], ['cell', 'Cell'], ['dirs', 'Dirs'], ['sockets', 'Sockets'], ['palettes', 'Palettes']] as const) {
+    const value = byDomId(root, `stat-${id}`);
+    assert.ok(value, `missing stat-${id}`);
+    assert.equal(value.tag, 'strong');
+    const labelNode = value.parent?.children.find((child) => child.tag === 'span');
+    assert.equal(textContent(labelNode ?? value).trim(), label, `stat-${id} label`);
+  }
 });
 
-test('viewer app is manifest-driven without hardcoded rig profile assumptions', async () => {
-  const appJs = await assetText('app.js');
-  assert.ok(appJs.includes("fetch('./assets/rigs-manifest.json'"));
-  assert.ok(!/fetch\(\s*['"]\.\/assets\/mvp-data\.json['"]/.test(appJs));
-  assert.ok(!appJs.includes('side_chibi_64'));
-  assert.ok(!appJs.includes('cozy_48'));
-  assert.ok(!/const\s+ZOOMS\s*=\s*\[6,\s*8,\s*10\]/.test(appJs));
-  assert.ok(appJs.includes('overridesByRig'));
-  assert.ok(appJs.includes("byId('rig-select')"));
-  assert.ok(appJs.includes("byId('direction-control')"));
-  assert.ok(appJs.includes('zOrder'));
-  assert.ok(appJs.includes('resolveActionDirection'));
-  assert.ok(appJs.includes("RIGS_MANIFEST_SCHEMA"));
+test('viewer app is manifest-driven and derives shell behavior from arbitrary rig bundles', async () => {
+  const app = await loadViewerApp();
+  const manifest = {
+    schemaVersion: 'pxs-rigs-manifest/1',
+    rigs: [
+      { id: 'alpha_rig', profile: 'alpha_profile', label: 'Alpha', data: './assets/alpha.json', default: true },
+      { id: 'beta_rig', profile: 'beta_profile', label: 'Beta', data: './assets/beta.json' },
+    ],
+  } as const;
+  const requestedUrls: string[] = [];
+  const fetched = await app.fetchRigsManifest(async (url) => {
+    requestedUrls.push(url);
+    return { ok: true, json: async () => manifest };
+  });
+  assert.deepEqual(requestedUrls, [app.RIGS_MANIFEST_URL]);
+  assert.equal(app.RIGS_MANIFEST_URL, './assets/rigs-manifest.json');
+  assert.deepEqual(fetched, manifest.rigs);
+  assert.equal(app.selectInitialRig(fetched, 'beta_rig').id, 'beta_rig');
+  assert.equal(app.selectInitialRig(fetched, 'missing_rig').id, 'alpha_rig');
+  assert.equal(app.selectInitialRig(fetched, null).id, 'alpha_rig');
+
+  const fallback = await app.fetchRigsManifest(async () => ({ ok: false, status: 404, json: async () => ({}) }));
+  assert.deepEqual(fallback, [{ id: 'legacy', profile: '', label: 'Legacy rig', data: './assets/mvp-data.json', default: true }]);
+  assert.throws(() => app.parseRigsManifest({ schemaVersion: 'wrong', rigs: [] }), /invalid rigs manifest/);
+  assert.throws(() => app.parseRigsManifest({ schemaVersion: app.RIGS_MANIFEST_SCHEMA, rigs: [] }), /invalid rigs manifest/);
+
+  const fakeStrip = (presets: string[]) => ({ palette: [[0, 0, 0], [1, 1, 1]], luts: Object.fromEntries(presets.map((preset) => [preset, []])) });
+  const sideBundle = {
+    profile: 'custom_side_profile',
+    cell: 32,
+    viewport: { width: 32, height: 40 },
+    actions: { idle: { strip: fakeStrip(['ember', 'original']), sockets: [{ sockets: { a: {}, b: {}, c: {} } }] } },
+  };
+  assert.deepEqual(app.headerStatsForBundle(sideBundle), {
+    profile: 'custom_side_profile', cell: '32 × 40', dirs: '2 (R/L)', sockets: '3', palettes: '2 LUT', baseColors: 2,
+  });
+  const topBundle = {
+    profile: 'custom_top_profile',
+    cell: 48,
+    viewport: { width: 48, height: 60 },
+    actions: {
+      walk: {
+        directions: {
+          S: { strip: fakeStrip(['original', 'frost']), sockets: [{ sockets: { a: {}, b: {}, c: {}, d: {} } }] },
+          E: { strip: fakeStrip(['original']), sockets: [{ sockets: { a: {} } }] },
+        },
+      },
+    },
+  };
+  assert.deepEqual(app.headerStatsForBundle(topBundle), {
+    profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '4', palettes: '2 LUT', baseColors: 2,
+  });
+
+  assert.equal(app.slotsApiUrl('alpha_rig', false), '/api/slots');
+  assert.equal(app.slotsApiUrl('alpha_rig', true), '/api/slots?rig=alpha_rig');
+  assert.equal(app.slotsApiUrl('rig/../x', true), '/api/slots?rig=rig%2F..%2Fx');
 });
 
 test('zoom presets adapt to cell size while preserving side_chibi_64 default', async () => {
