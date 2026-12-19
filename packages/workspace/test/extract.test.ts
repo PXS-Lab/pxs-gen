@@ -108,6 +108,33 @@ function makeCozy2x4Card(): RgbaImage {
   return { width, height, rgba };
 }
 
+/** Renders a crisp 1152x864 2x4 cozy_48 card with 9 px native blocks (nominal pitch is 1152/140 ~= 8.23). */
+function makeOffPitchCozy2x4Card(): RgbaImage {
+  const s = 9;
+  const width = 1152;
+  const height = 864;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) rgba.set([...MAGENTA, 255], i * 4);
+  const ink: Rgb = [12, 12, 12];
+  const frameColors: Rgb[] = [[200, 40, 40], [40, 180, 80], [40, 80, 220], [220, 190, 40], [90, 200, 120], [40, 180, 190], [230, 120, 40], [110, 90, 220]];
+  const colX0 = [81, 369, 657, 945];
+  const rowY0 = [81, 504];
+  for (let f = 0; f < 8; f += 1) {
+    const x0 = colX0[f % 4]!, y0 = rowY0[Math.floor(f / 4)]!;
+    for (let by = 0; by < 35; by += 1) for (let bx = 0; bx < 14; bx += 1) {
+      const color = bx === 0 || bx === 13 || by === 0 || by === 34 ? ink : frameColors[f]!;
+      for (let y = 0; y < s; y += 1) for (let x = 0; x < s; x += 1) rgba.set([...color, 255], ((y0 + by * s + y) * width + x0 + bx * s + x) * 4);
+    }
+  }
+  return { width, height, rgba };
+}
+
+function fnv1a(rgba: Uint8Array): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < rgba.length; i += 1) { h ^= rgba[i]!; h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
 /** Renders a crisp 1x4 side_chibi_64 auto-pitch card with frame 2 lifted 5 virtual pixels. */
 function makeAirLiftCard(): RgbaImage {
   const cfg = ARCH_GRID.side_chibi_64;
@@ -188,6 +215,36 @@ test('cozy_48 2x4 extraction yields 8 frames in a 384x48 strip with leak_pct < 0
   }
   const auto = extractNb3(makeCozy2x4Card(), { archetype: 'cozy_48' });
   assert.equal(auto.layout, '2x4', '4:3 sheets auto-detect as 2x4');
+});
+
+test('cozy_48 2x4 native auto-pitch normalizes a 9 px off-pitch sheet and leaves the fixed-pitch fixture unchanged', () => {
+  const offPitch = extractNb3(makeOffPitchCozy2x4Card(), { archetype: 'cozy_48', layout: '2x4' });
+  assert.equal(offPitch.layout, '2x4');
+  assert.equal(offPitch.cell, 48);
+  assert.equal(offPitch.strip.width, 384);
+  assert.equal(offPitch.strip.height, 48);
+  assert.ok(offPitch.leak_pct < 0.5, `off-pitch leak_pct=${offPitch.leak_pct}`);
+  assert.ok(offPitch.var_score < 5, `off-pitch var_score=${offPitch.var_score}`);
+  assert.ok(offPitch.nativePitch, 'off-pitch extraction records detected native pitch');
+  assert.ok(Math.abs(offPitch.nativePitch[0] - 9) < 0.1, `nativePitchX=${offPitch.nativePitch[0]}`);
+  assert.ok(Math.abs(offPitch.nativePitch[1] - 9) < 0.1, `nativePitchY=${offPitch.nativePitch[1]}`);
+  assert.equal(offPitch.floatingFootAlert, false);
+  assert.equal(offPitch.frames.length, 8);
+  const frameColors: Rgb[] = [[200, 40, 40], [40, 180, 80], [40, 80, 220], [220, 190, 40], [90, 200, 120], [40, 180, 190], [230, 120, 40], [110, 90, 220]];
+  for (let f = 0; f < 8; f += 1) {
+    assert.deepEqual(offPitch.frames[f], { frame: f + 1, h: 35, w: 14, tx: 17, ty: 6, y0: 6, y1: 40, footY: 40 });
+    const fillIdx = (23 * 384 + f * 48 + 24) * 4;
+    assert.deepEqual([...offPitch.strip.rgba.slice(fillIdx, fillIdx + 3)], [...frameColors[f]!], `frame ${f + 1} interior fill preserved`);
+    const borderIdx = (6 * 384 + f * 48 + 17) * 4;
+    assert.deepEqual([...offPitch.strip.rgba.slice(borderIdx, borderIdx + 3)], [12, 12, 12], `frame ${f + 1} outline preserved`);
+  }
+  const fixed = extractNb3(makeCozy2x4Card(), { archetype: 'cozy_48', layout: '2x4' });
+  assert.equal(fixed.nativePitch, undefined, 'nominal-pitch fixture stays on the fixed-pitch path');
+  assert.equal(fixed.leak_pct, 0);
+  assert.equal(fixed.var_score, 0);
+  assert.equal(fixed.floatingFootAlert, false);
+  assert.deepEqual(fixed.frames, Array.from({ length: 8 }, (_, i) => ({ frame: i + 1, h: 35, w: 14, tx: 17, ty: 6, y0: 6, y1: 40, footY: 40 })));
+  assert.equal(fnv1a(fixed.strip.rgba), 'cc008f0d', 'fixed-pitch 2x4 strip bytes unchanged');
 });
 
 test('auto-pitch gradient autocorrelation + lock-head work on a real virtual-pitch card', () => {
