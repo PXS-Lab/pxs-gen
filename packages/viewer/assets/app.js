@@ -1713,7 +1713,11 @@ export async function startStudio() {
     const duration = Math.max(16, currentAction().frameDurationMs);
     while (accumulator >= duration) {
       accumulator -= duration;
-      if (!nextFrame(true)) return;
+      if (!nextFrame(true)) {
+        drawStage();
+        syncFrameOnly();
+        return;
+      }
     }
     drawStage();
     syncFrameOnly();
