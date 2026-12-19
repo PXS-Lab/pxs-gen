@@ -16,7 +16,7 @@ import { encodeIndexedPng, encodePaletteLut, type IndexedImage, type PalettePres
 import { encodePng } from './png.ts';
 import { getRigProfile } from './rig-profile.ts';
 import type { ResolvedActionDirection, SerializedActionDirection, SerializedIndexedSprite, RigCharacterBundle } from './rig-pipeline.ts';
-import { resolveActionDirection, renderHairLayer, renderOutfitLayer, renderSerialized, serializedToIndexed } from './rig-pipeline.ts';
+import { mirrorIndexedCells, resolveActionDirection, renderHairLayer, renderOutfitLayer, renderSerialized, serializedToIndexed } from './rig-pipeline.ts';
 import { blitSprite, composeRigFrame, mirrorRgbaX, type RgbaSprite } from './rig-compositor.ts';
 import { encodeZip } from './zip.ts';
 import { sha256, WorkspaceError } from './errors.ts';
@@ -288,20 +288,6 @@ function hairLayerStripIndexed(actionId: string, view: SerializedActionDirection
     width, height, indices, transparentIndex, palette, groups,
     telemetry: { colors: palette.length, mse: 0, maxError: 0, opaquePixels: 0 },
   };
-}
-
-function mirrorIndexedCells(indices: Uint8Array, width: number, cell: number): void {
-  for (let y = 0; y < Math.floor(indices.length / width); y += 1) {
-    for (let frameStart = 0; frameStart < width; frameStart += cell) {
-      for (let x = 0; x < Math.floor(cell / 2); x += 1) {
-        const a = y * width + frameStart + x;
-        const b = y * width + frameStart + cell - 1 - x;
-        const tmp = indices[a]!;
-        indices[a] = indices[b]!;
-        indices[b] = tmp;
-      }
-    }
-  }
 }
 
 export async function exportRigCharacter(sourcePath: string, options: ExportOptions): Promise<RigExportResult> {

@@ -1538,11 +1538,28 @@ export function gearToSprite(gear: SerializedGear, preset: PalettePresetName): G
 
 // --- Export helpers --------------------------------------------------------
 
+/** Mirrors each square cell horizontally across the strip's indices in place. */
+export function mirrorIndexedCells(indices: Uint8Array, width: number, cell: number): void {
+  for (let y = 0; y < Math.floor(indices.length / width); y += 1) {
+    for (let frameStart = 0; frameStart < width; frameStart += cell) {
+      for (let x = 0; x < Math.floor(cell / 2); x += 1) {
+        const a = y * width + frameStart + x;
+        const b = y * width + frameStart + cell - 1 - x;
+        const tmp = indices[a]!;
+        indices[a] = indices[b]!;
+        indices[b] = tmp;
+      }
+    }
+  }
+}
+
 export function renderIndexedStripPng(bundle: RigCharacterBundle, actionId: string, preset: PalettePresetName, direction?: string): Uint8Array {
   const action = bundle.actions[actionId];
   if (!action) throw new Error(`unknown rig action "${actionId}"`);
-  const { view } = resolveActionDirection(action, getRigProfile(bundle.profile), direction);
-  return encodeIndexedPng(serializedToIndexed(view.strip, preset));
+  const resolved = resolveActionDirection(action, getRigProfile(bundle.profile), direction);
+  const indexed = serializedToIndexed(resolved.view.strip, preset);
+  if (resolved.mirrored) mirrorIndexedCells(indexed.indices, indexed.width, bundle.cell);
+  return encodeIndexedPng(indexed);
 }
 
 export function renderLutPng(bundle: RigCharacterBundle, actionId: string, preset: PalettePresetName, direction?: string): Uint8Array {

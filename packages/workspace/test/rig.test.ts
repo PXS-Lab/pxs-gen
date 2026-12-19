@@ -4,13 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { inflateSync } from 'node:zlib';
 
 import { createViewerServer } from '../../viewer/src/static-server.ts';
 import { decodePng, encodePng, type DecodedPng } from '../src/png.ts';
 import { exportCharacter } from '../src/export.ts';
 import { ARCH_GRID, ARCH_GRID_2X4, extractNb3 } from '../src/extract.ts';
 import { emitAction, renderSide2Frame, type ActionSpec } from '../src/ik-emitter.ts';
-import { buildPaletteLuts, PALETTE_PRESET_NAMES, quantizeToIndexed } from '../src/indexed-palette.ts';
+import { buildPaletteLuts, encodeIndexedPng, PALETTE_PRESET_NAMES, quantizeToIndexed } from '../src/indexed-palette.ts';
 import { FACE_BUDGET } from '../src/ref-card.ts';
 import { COZY_48_PROFILE, RIG_PROFILES, SIDE_CHIBI_64_PROFILE, getRigProfile } from '../src/rig-profile.ts';
 import { composeRigFrame, mirrorRgbaX, type GearSprite } from '../src/rig-compositor.ts';
@@ -20,9 +21,11 @@ import {
   gearToSprite,
   renderBaseActionStrip,
   renderHairLayer,
+  renderIndexedStripPng,
   renderOutfitLayer,
   renderSerialized,
   resolveActionDirection,
+  serializedToIndexed,
   type RawActionInput,
   type RigCharacterBundle,
   type SerializedAction,
@@ -42,6 +45,33 @@ import {
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RIG_PATH = join(REPO_ROOT, 'packages/workspace/rigs/side_chibi_64_mvp/rig.json');
 type LegacyRigBundle = Omit<RigCharacterBundle, 'actions'> & { actions: Record<string, SerializedActionSingle> };
+
+function decodeIndexedPng(bytes: Uint8Array): { width: number; height: number; indices: Uint8Array } {
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let width = 0;
+  let height = 0;
+  const idat: Buffer[] = [];
+  for (let offset = 8; offset < buffer.length;) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.toString('ascii', offset + 4, offset + 8);
+    const data = buffer.subarray(offset + 8, offset + 8 + length);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      assert.equal(data[9], 3, 'indexed PNG color type');
+    } else if (type === 'IDAT') {
+      idat.push(data);
+    }
+    offset += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const indices = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    assert.equal(raw[y * (width + 1)], 0, 'indexed PNG row filter');
+    indices.set(raw.subarray(y * (width + 1) + 1, (y + 1) * (width + 1)), y * width);
+  }
+  return { width, height, indices };
+}
 const ACTION_MATRIX = [
   { id: 'idle', frameDurationMs: 220, loop: true, weaponSocket: 'weapon_float', preserveAirLift: false },
   { id: 'walk', frameDurationMs: 180, loop: true, weaponSocket: 'weapon_float', preserveAirLift: false },
@@ -1269,6 +1299,46 @@ test('cozy_48 multi-direction compile extracts S/E/N 8-frame strips, derives soc
   const roundTripAction = roundTrip.actions.walk!;
   assert.deepEqual(resolveActionDirection(roundTripAction, COZY_48_PROFILE, 'W').view, multi.directions.E);
   assert.equal(renderBaseActionStrip(roundTrip, 'walk', 'original', false, 'W').rgba.length, westStrip.rgba.length);
+});
+
+test('renderIndexedStripPng mirrors W cells from E and leaves E and legacy output unchanged', async () => {
+  const pilot = JSON.parse(await readFile(join(REPO_ROOT, 'packages/workspace/rigs/cozy_48_pilot/rig.json'), 'utf8')) as RigCharacterBundle;
+  for (const preset of ['original', 'ember'] as const) {
+    const eastPng = renderIndexedStripPng(pilot, 'walk', preset, 'E');
+    const westPng = renderIndexedStripPng(pilot, 'walk', preset, 'W');
+    const east = decodeIndexedPng(eastPng);
+    const west = decodeIndexedPng(westPng);
+    assert.deepEqual([east.width, east.height], [48 * 8, 48]);
+    assert.deepEqual([west.width, west.height], [48 * 8, 48]);
+    assert.notEqual(Buffer.compare(Buffer.from(eastPng), Buffer.from(westPng)), 0, `${preset} W indexed PNG must differ from E`);
+    assert.notDeepEqual([...west.indices], [...east.indices]);
+    for (let y = 0; y < 48; y += 1) {
+      for (let frame = 0; frame < 8; frame += 1) {
+        for (let x = 0; x < 48; x += 1) {
+          assert.equal(
+            west.indices[y * west.width + frame * 48 + x],
+            east.indices[y * east.width + frame * 48 + (47 - x)],
+            `${preset} W cell ${frame} px (${x},${y}) mirrors E`,
+          );
+        }
+      }
+    }
+    const resolvedE = resolveActionDirection(pilot.actions.walk!, getRigProfile(pilot.profile), 'E');
+    assert.deepEqual(
+      [...eastPng],
+      [...encodeIndexedPng(serializedToIndexed(resolvedE.view.strip, preset))],
+      `${preset} E output stays byte-identical`,
+    );
+  }
+  const legacy = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
+  for (const preset of ['original', 'ember'] as const) {
+    const resolved = resolveActionDirection(legacy.actions.walk!, getRigProfile(legacy.profile));
+    assert.deepEqual(
+      [...renderIndexedStripPng(legacy, 'walk', preset)],
+      [...encodeIndexedPng(serializedToIndexed(resolved.view.strip, preset))],
+      `legacy ${preset} output stays byte-identical`,
+    );
+  }
 });
 
 test('cozy_48 eye-less N with neck shading and magenta fringe aligns by contour and keeps the Z3 collar under the chin', async (t) => {
