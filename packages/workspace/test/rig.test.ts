@@ -14,7 +14,7 @@ import { buildPaletteLuts, PALETTE_PRESET_NAMES, quantizeToIndexed } from '../sr
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 import { composeRigFrame, type GearSprite } from '../src/rig-compositor.ts';
 import { exportRigCharacter, type RigExportManifest } from '../src/rig-export.ts';
-import { gearToSprite, renderHairLayer, renderOutfitLayer, renderSerialized, type RigCharacterBundle } from '../src/rig-pipeline.ts';
+import { compileRigCharacter, gearToSprite, renderHairLayer, renderOutfitLayer, renderSerialized, type RawActionInput, type RigCharacterBundle } from '../src/rig-pipeline.ts';
 import {
   applySlotOverrides,
   resolveGearSlot,
@@ -27,6 +27,19 @@ import {
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RIG_PATH = join(REPO_ROOT, 'packages/workspace/rigs/side_chibi_64_mvp/rig.json');
+const ACTION_MATRIX = [
+  { id: 'idle', frameDurationMs: 220, loop: true, weaponSocket: 'weapon_float', preserveAirLift: false },
+  { id: 'walk', frameDurationMs: 180, loop: true, weaponSocket: 'weapon_float', preserveAirLift: false },
+  { id: 'run', frameDurationMs: 120, loop: true, weaponSocket: 'weapon_float', preserveAirLift: true },
+  { id: 'jump', frameDurationMs: 140, loop: false, weaponSocket: 'weapon_float', preserveAirLift: true },
+  { id: 'attack', frameDurationMs: 110, loop: false, weaponSocket: 'hand_R', preserveAirLift: false },
+  { id: 'hit', frameDurationMs: 120, loop: false, weaponSocket: 'weapon_float', preserveAirLift: false },
+  { id: 'cast', frameDurationMs: 150, loop: false, weaponSocket: 'hand_R', preserveAirLift: false },
+] as const;
+const NEW_ACTION_IDS = ['idle', 'run', 'jump', 'hit', 'cast'] as const;
+const loadAction = async (id: string): Promise<ActionSpec> => JSON.parse(
+  await readFile(join(REPO_ROOT, `packages/workspace/actions/side_chibi_64/${id}.json`), 'utf8'),
+) as ActionSpec;
 
 test('NB3-Rig emitter emits exact ref2 card, semantic part mask, sockets, and extracts cleanly', async () => {
   const walk = JSON.parse(await readFile(join(REPO_ROOT, 'packages/workspace/actions/side_chibi_64/walk.json'), 'utf8')) as ActionSpec;
@@ -46,6 +59,101 @@ test('NB3-Rig emitter emits exact ref2 card, semantic part mask, sockets, and ex
   assert.equal(extracted.floatingFootAlert, false);
   assert.equal(extracted.strip.width, 256);
   assert.equal(extracted.strip.height, 64);
+});
+
+test('side_chibi_64 action presets cover the 7-action matrix and emit cleanly', async () => {
+  assert.deepEqual(SIDE_CHIBI_64_PROFILE.capabilities.actions, ACTION_MATRIX.map((entry) => entry.id));
+  for (const expected of ACTION_MATRIX) {
+    const action = await loadAction(expected.id);
+    assert.equal(action.schemaVersion, 'pxs-action/1', expected.id);
+    assert.equal(action.id, expected.id);
+    assert.equal(action.profile, 'side_chibi_64');
+    assert.equal(action.direction, 'R');
+    assert.equal(action.frames.length, 4, `${expected.id} frame count`);
+    assert.equal(action.frameDurationMs, expected.frameDurationMs, `${expected.id} timing`);
+    assert.equal(action.loop ?? true, expected.loop, `${expected.id} loop`);
+    assert.equal(action.weaponSocket, expected.weaponSocket, `${expected.id} weaponSocket`);
+    assert.equal(action.preserveAirLift ?? false, expected.preserveAirLift, `${expected.id} preserveAirLift`);
+    if ((NEW_ACTION_IDS as readonly string[]).includes(expected.id)) assert.equal(typeof action.preserveAirLift, 'boolean');
+  }
+  assert.deepEqual((await loadAction('jump')).frames.map((f) => f.airLift ?? 0), [0, 2.5, 3.2, 0]);
+  for (const id of NEW_ACTION_IDS) {
+    const action = await loadAction(id);
+    const emitted = emitAction({ action, profile: SIDE_CHIBI_64_PROFILE });
+    assert.equal(emitted.card.image.width, 2304, `${id} card width`);
+    assert.equal(emitted.card.image.height, 1296, `${id} card height`);
+    assert.equal(emitted.sockets.frames.length, 4);
+    const extracted = extractNb3(decodePng(emitted.card.png, { maxDimension: 4096 }), {
+      archetype: 'side_chibi_64', layout: '1x4', autoPitch: true,
+    });
+    assert.equal(extracted.frames.length, 4);
+    assert.equal(extracted.strip.width, 256);
+    assert.equal(extracted.strip.height, 64);
+    assert.equal(extracted.frames.filter((f) => f.h > 0).length, 4, `${id} must extract 4 frames`);
+    assert.ok(extracted.leak_pct < 1.5, `${id} leak_pct=${extracted.leak_pct}`);
+  }
+  const jumpAction = await loadAction('jump');
+  const jumpCard = emitAction({ action: jumpAction, profile: SIDE_CHIBI_64_PROFILE }).card.png;
+  const liftedJump = extractNb3(decodePng(jumpCard, { maxDimension: 4096 }), {
+    archetype: 'side_chibi_64', layout: '1x4', autoPitch: true, preserveAirLift: true,
+  });
+  const jumpFootYs = liftedJump.frames.map((f) => f.footY ?? Infinity);
+  assert.ok(jumpFootYs[2]! < jumpFootYs[0]!, `jump apex footY=${jumpFootYs[2]} must stay above frame 0 footY=${jumpFootYs[0]}`);
+});
+
+test('compileRigCharacter supports 7 actions with preserveAirLift, weaponSocket defaults, and head_top drift <= 1px', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-actions-7-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const ids = SIDE_CHIBI_64_PROFILE.capabilities.actions;
+  const inputs: RawActionInput[] = [];
+  for (const id of ids) {
+    const action = await loadAction(id);
+    const cardPath = join(root, `${id}.png`);
+    await writeFile(cardPath, emitAction({ action, profile: SIDE_CHIBI_64_PROFILE }).card.png);
+    const { weaponSocket: _ignored, ...rest } = action;
+    const keyframes: ActionSpec = {
+      ...rest,
+      preserveAirLift: false,
+      ...(id === 'hit' ? { weaponSocket: 'hand_R' as const } : {}),
+    };
+    inputs.push({
+      id,
+      rawPath: cardPath,
+      baseRawPath: cardPath,
+      keyframes,
+      ...(id === 'jump' || id === 'run' ? { preserveAirLift: true } : {}),
+    });
+  }
+  const bundle = await compileRigCharacter({ id: 'side_chibi_64_7_actions', profile: SIDE_CHIBI_64_PROFILE, actions: inputs, gear: [] });
+  assert.deepEqual(Object.keys(bundle.actions), [...ids]);
+  for (const id of ids) {
+    const expected = id === 'attack' || id === 'cast' || id === 'hit' ? 'hand_R' : 'weapon_float';
+    assert.equal(bundle.actions[id]!.weaponSocket, expected, `${id} weaponSocket`);
+  }
+  const jumpFootYs = bundle.telemetry.extraction.jump!.frames.map((f) => f.footY ?? Infinity);
+  assert.ok(jumpFootYs[2]! < jumpFootYs[0]!, `compiled jump preserveAirLift must keep apex lifted: ${jumpFootYs}`);
+  assert.deepEqual(bundle.telemetry.extraction.idle!.frames.map((f) => f.footY), [59, 59, 59, 59], 'idle stays per-frame grounded');
+  const headBox = SIDE_CHIBI_64_PROFILE.headHairSplit.headBox;
+  const x0 = Math.floor(headBox.x0 * 64), x1 = Math.ceil(headBox.x1 * 64) - 1;
+  const y0 = Math.floor(headBox.y0 * 64), y1 = Math.ceil(headBox.y1 * 64) - 1;
+  for (const id of ids) {
+    const action = bundle.actions[id]!;
+    const strip = renderSerialized(action.strip, 'original');
+    for (let f = 0; f < 4; f += 1) {
+      let minX = 64, maxX = -1, minY = 64;
+      for (let y = y0; y <= y1; y += 1) {
+        for (let x = x0; x <= x1; x += 1) {
+          if (strip.rgba[(y * strip.width + f * 64 + x) * 4 + 3]! < 128) continue;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+        }
+      }
+      const socket = action.sockets[f]!.sockets.head_top;
+      assert.ok(Math.abs(socket.x - Math.round((minX + maxX) / 2)) <= 1, `${id} f${f} head_top.x drift`);
+      assert.ok(Math.abs(socket.y - minY) <= 1, `${id} f${f} head_top.y drift`);
+    }
+  }
 });
 
 test('part-mask priors guide semantic palette groups; all 4 LUT presets preserve white highlights', () => {

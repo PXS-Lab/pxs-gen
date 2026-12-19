@@ -161,6 +161,8 @@ export interface RawActionInput {
   rawPath: string;
   /** Authoritative Z2 bald base_body raw sheet (full head + body, no hair). */
   baseRawPath: string;
+  /** Keep airborne frames lifted when extracting base, hair, and outfit sheets. */
+  preserveAirLift?: boolean;
   keyframes: ActionSpec;
 }
 
@@ -711,6 +713,7 @@ interface ActionRuntime {
   frameDurationMs: number;
   loop: boolean;
   weaponSocket: ActionWeaponSocket;
+  preserveAirLift?: boolean;
   baseStrip: RgbaSprite;
   baseFrames: RgbaSprite[];
   hairAlignedFrames: RgbaSprite[];
@@ -747,8 +750,9 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
   const runtime: ActionRuntime[] = [];
 
   for (const action of input.actions) {
+    const preserveAirLift = action.preserveAirLift ?? action.keyframes.preserveAirLift;
     const baseRaw = decodePng(await readFile(action.baseRawPath), { maxDimension: 8192 });
-    const extractedBase = extractNb3(baseRaw, { archetype, layout: '1x4', autoPitch });
+    const extractedBase = extractNb3(baseRaw, { archetype, layout: '1x4', autoPitch, preserveAirLift });
     const baseStrip = extractedBase.strip;
     if (baseStrip.width !== cell * action.keyframes.frames.length || baseStrip.height !== cell) {
       throw new Error(`base strip ${action.baseRawPath} (${baseStrip.width}x${baseStrip.height}) does not match ${action.keyframes.frames.length}x${cell}`);
@@ -756,7 +760,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     const baseFrames = action.keyframes.frames.map((_, f) => sliceFrameFromStrip(baseStrip, cell, f));
 
     const hairRaw = decodePng(await readFile(action.rawPath), { maxDimension: 8192 });
-    const extractedHair = extractNb3(hairRaw, { archetype, layout: '1x4', autoPitch });
+    const extractedHair = extractNb3(hairRaw, { archetype, layout: '1x4', autoPitch, preserveAirLift });
     if (extractedHair.strip.width !== baseStrip.width || extractedHair.strip.height !== cell) {
       throw new Error(`hair strip ${action.rawPath} (${extractedHair.strip.width}x${extractedHair.strip.height}) does not match base strip`);
     }
@@ -778,13 +782,14 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       priorIds.push(alignPriorMask(emitted.partIds, baseFrames[f]!.rgba, cell));
     });
     const weaponSocket: ActionWeaponSocket = action.keyframes.weaponSocket
-      ?? (action.id.startsWith('attack') ? 'hand_R' : 'weapon_float');
+      ?? (action.id.startsWith('attack') || action.id.startsWith('cast') ? 'hand_R' : 'weapon_float');
 
     runtime.push({
       id: action.id,
       frameDurationMs: action.keyframes.frameDurationMs,
       loop: action.keyframes.loop ?? true,
       weaponSocket,
+      preserveAirLift,
       baseStrip,
       baseFrames,
       hairAlignedFrames,
@@ -869,7 +874,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       const rawPath = outfit.rawPaths[entry.id];
       if (!rawPath) throw new Error(`outfit ${outfit.id} is missing raw sheet for action ${entry.id}`);
       const raw = decodePng(await readFile(rawPath), { maxDimension: 8192 });
-      const extracted = extractNb3(raw, { archetype, layout: '1x4', autoPitch });
+      const extracted = extractNb3(raw, { archetype, layout: '1x4', autoPitch, preserveAirLift: entry.preserveAirLift });
       if (extracted.strip.width !== entry.baseStrip.width || extracted.strip.height !== cell) {
         throw new Error(`outfit ${outfit.id} action ${entry.id} raw sheet ${rawPath} (${extracted.strip.width}x${extracted.strip.height}) does not match base strip (${entry.baseStrip.width}x${cell})`);
       }

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "jump",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 140,
+  "loop": false,
+  "weaponSocket": "weapon_float",
+  "preserveAirLift": true,
+  "frames": [
+    { "bob": -1.8, "airLift": 0, "leanDeg": 6, "legRFwd": -2.2, "legLFwd": 2.6, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -42, "armLSwing": -34, "elbowRBend": 24, "elbowLBend": 24 },
+    { "bob": 0, "airLift": 2.5, "leanDeg": 2, "legRFwd": -4.0, "legLFwd": 4.2, "footRLift": 2.8, "footLLift": 1.8, "toeRPitch": -32, "toeLPitch": -18, "armRSwing": 68, "armLSwing": 76, "elbowRBend": 32, "elbowLBend": 36 },
+    { "bob": 0, "airLift": 3.2, "leanDeg": 3, "legRFwd": -5.2, "legLFwd": 5.0, "footRLift": 4.4, "footLLift": 3.6, "toeRPitch": -40, "toeLPitch": -24, "armRSwing": -52, "armLSwing": 74, "elbowRBend": 20, "elbowLBend": 44 },
+    { "bob": -1.5, "airLift": 0, "leanDeg": 4.5, "legRFwd": -3.0, "legLFwd": 3.4, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -34, "armLSwing": 36, "elbowRBend": 18, "elbowLBend": 20 }
+  ]
+}
