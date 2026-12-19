@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "pxs-rigs-manifest/1",
+  "rigs": [
+    {
+      "id": "side_chibi_64_mvp",
+      "profile": "side_chibi_64",
+      "label": "Side Chibi 64",
+      "data": "./assets/mvp-data.json",
+      "default": true
+    }
+  ]
+}

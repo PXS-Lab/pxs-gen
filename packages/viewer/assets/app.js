@@ -10,7 +10,47 @@ const PALETTE_COPY = {
   frost: 'arctic steel + ice',
   forest: 'moss + brass',
 };
-const ZOOMS = [6, 8, 10];
+export const RIGS_MANIFEST_SCHEMA = 'pxs-rigs-manifest/1';
+export const TOPDOWN_DIRECTIONS = ['S', 'E', 'N', 'W'];
+export const TOPDOWN_MIRRORS = { W: { from: 'E', flipX: true } };
+export const DEFAULT_LAYER_ORDER = ['back', 'hair_back', 'base_body', 'outfit', 'hair_bangs', 'hair_top', 'front', 'outline'];
+export const ZOOM_PRESETS = {
+  32: [10, 12, 16],
+  48: [8, 10, 12],
+  64: [6, 8, 10],
+  128: [3, 4, 6],
+};
+const DEFAULT_ZOOM_PRESETS = [6, 8, 10];
+export function zoomPresetsForCell(cell) {
+  return [...(ZOOM_PRESETS[cell] ?? DEFAULT_ZOOM_PRESETS)];
+}
+export function defaultZoomForCell(cell) {
+  const presets = zoomPresetsForCell(cell);
+  return presets.includes(8) ? 8 : presets[0];
+}
+export function directionModeForBundle(bundle) {
+  const actions = Object.values(bundle?.actions ?? {});
+  return actions.some((action) => action && action.directions && typeof action.directions === 'object') ? 'topdown4' : 'side2';
+}
+export function resolveActionDirection(action, direction = TOPDOWN_DIRECTIONS[0]) {
+  if (action && action.directions && typeof action.directions === 'object') {
+    if (!TOPDOWN_DIRECTIONS.includes(direction)) {
+      throw new Error(`unknown direction "${direction}" (expected ${TOPDOWN_DIRECTIONS.join('/')})`);
+    }
+    if (Object.hasOwn(action.directions, direction)) {
+      return { key: direction, mirrored: false, view: action.directions[direction] };
+    }
+    const mirror = TOPDOWN_MIRRORS[direction];
+    if (mirror && Object.hasOwn(action.directions, mirror.from)) {
+      return { key: mirror.from, mirrored: mirror.flipX, view: action.directions[mirror.from] };
+    }
+    throw new Error(`action "${action.id}" has no direction "${direction}"`);
+  }
+  return { key: direction, mirrored: false, view: action };
+}
+export function layersForView(view) {
+  return view?.zOrder ?? DEFAULT_LAYER_ORDER;
+}
 const ACTION_LABELS = {
   idle: 'Idle',
   walk: 'Walk',
@@ -20,7 +60,7 @@ const ACTION_LABELS = {
   hit: 'Hit',
   cast: 'Cast',
 };
-const actionLabel = (id) => ACTION_LABELS[id] ?? `${id.charAt(0).toUpperCase()}${id.slice(1)}`;
+const actionLabel = (id, action) => action?.label ?? ACTION_LABELS[id] ?? `${id.charAt(0).toUpperCase()}${id.slice(1)}`;
 const SLOT_IDS = ['weapon', 'weapon_float', 'headgear', 'hair_top'];
 const SLOT_SOCKET = { weapon: 'hand_R', weapon_float: 'weapon_float', headgear: 'head_top', hair_top: 'head_top' };
 const SLOT_SCHEMA = 'pxs-slot-overrides/1';
@@ -124,24 +164,20 @@ function compactOverrides(source) {
 export async function startStudio() {
   const statusLine = byId('status-line');
   let bundle;
-  try {
-    const response = await fetch('./assets/mvp-data.json', { cache: 'no-store' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    bundle = await response.json();
-  } catch (error) {
-    statusLine.textContent = `Rig data unavailable: ${error instanceof Error ? error.message : String(error)}`;
-    statusLine.classList.add('error');
-    return;
-  }
-
-  const vp = bundle.viewport;
-  const cell = bundle.cell;
-  const actionIds = Object.keys(bundle.actions);
-  const outfitCatalog = [{ id: 'none', label: 'Base only' }, ...Object.values(bundle.outfits ?? {})];
-  const outfitLabel = (id) => outfitCatalog.find((outfit) => outfit.id === id)?.label ?? id;
-  const defaultOutfit = bundle.defaultOutfit && bundle.outfits?.[bundle.defaultOutfit]
-    ? bundle.defaultOutfit
-    : (bundle.outfits?.adventurer_tunic ? 'adventurer_tunic' : 'none');
+  let rigEntry = null;
+  let rigs = [];
+  let defaultRigId = null;
+  let vp;
+  let cell;
+  let actionIds = [];
+  let palettePresets = [...PALETTES];
+  let outfitCatalog = [{ id: 'none', label: 'Base only' }];
+  let outfitLabel = (id) => id;
+  let state = null;
+  const rigStates = new Map();
+  const overridesByRig = {};
+  const bundleCache = new Map();
+  const serverStatus = { saveEnabled: false, apiStatus: 'read-only', apiError: '' };
   const indexPathCache = new Map();
   const renderCache = new Map();
   const layerRenderCache = new Map();
@@ -312,31 +348,6 @@ export async function startStudio() {
 
   const gearFor = (id) => (id ? (bundle.weapons[id] ?? bundle.hats[id]) : null);
 
-  const state = {
-    action: actionIds[0],
-    frame: 0,
-    playing: true,
-    weapon: null,
-    hat: null,
-    outfit: defaultOutfit,
-    palette: 'original',
-    outline: false,
-    flip: false,
-    zoom: 8,
-    tab: 'studio',
-    slot: 'weapon',
-    target: 'slot',
-    scope: 'all',
-    crosshair: false,
-    hairBangs: true,
-    hairBack: true,
-    hairTop: true,
-    overrides: emptyOverrides(),
-    baselineOverrides: emptyOverrides(),
-    saveEnabled: false,
-    apiStatus: 'read-only',
-    apiError: '',
-  };
   let composeVersion = 0;
   let editorControls = new Map();
 
@@ -352,25 +363,95 @@ export async function startStudio() {
     return currentGear(slotId) ? 'item' : 'slot';
   };
 
-  const params = new URLSearchParams(location.search);
-  if (actionIds.includes(params.get('action'))) state.action = params.get('action');
-  if (params.get('weapon') && bundle.weapons[params.get('weapon')]) state.weapon = params.get('weapon');
-  if (params.get('hat') && bundle.hats[params.get('hat')]) state.hat = params.get('hat');
-  if (outfitCatalog.some((outfit) => outfit.id === params.get('outfit'))) state.outfit = params.get('outfit');
-  if (PALETTES.includes(params.get('palette'))) state.palette = params.get('palette');
-  const zoomParam = Number(params.get('zoom'));
-  if (ZOOMS.includes(zoomParam)) state.zoom = zoomParam;
-  if (params.get('flip') === '1' || params.get('flip') === 'true') state.flip = true;
-  if (params.get('outline') === '1' || params.get('outline') === 'true') state.outline = true;
-  if (params.get('tab') === 'slots' || params.get('editor') === '1') state.tab = 'slots';
-  if (SLOT_IDS.includes(params.get('slot'))) state.slot = params.get('slot');
-  if (['item', 'slot', 'hair'].includes(params.get('target'))) state.target = params.get('target');
-  else state.target = defaultTargetForSlot();
-  if (params.get('scope') === 'all' || params.get('scope') === 'frame') state.scope = params.get('scope');
-  if (params.get('crosshair') === '1' || params.get('crosshair') === 'true') state.crosshair = true;
-  if (params.get('bangs') === '0' || params.get('bangs') === 'false') state.hairBangs = false;
-  if (params.get('back') === '0' || params.get('back') === 'false') state.hairBack = false;
-  if (params.get('top') === '0' || params.get('top') === 'false' || params.get('hairtop') === '0' || params.get('hairtop') === 'false') state.hairTop = false;
+  const hasMultiDir = () => directionModeForBundle(bundle) === 'topdown4';
+  const currentViewInfo = () => resolveActionDirection(bundle.actions[state.action], state.dir);
+  const currentView = () => currentViewInfo().view;
+
+  const palettePresetsFor = (rb, actionId) => {
+    const action = rb.actions?.[actionId];
+    const view = action?.directions ? Object.values(action.directions)[0] : action;
+    const keys = Object.keys(view?.strip?.luts ?? {});
+    const ordered = [...PALETTES.filter((preset) => keys.includes(preset)), ...keys.filter((preset) => !PALETTES.includes(preset))];
+    return ordered.length ? ordered : [...PALETTES];
+  };
+
+  const slotAvailable = (rb, slotId) => {
+    if (slotId === 'weapon' || slotId === 'weapon_float') return Object.keys(rb.weapons ?? {}).length > 0;
+    if (slotId === 'headgear') return Object.keys(rb.hats ?? {}).length > 0;
+    return true;
+  };
+
+  const createRigState = (rb, applyParams) => {
+    const rActionIds = Object.keys(rb.actions ?? {});
+    const rPresets = palettePresetsFor(rb, rActionIds[0]);
+    const zPresets = zoomPresetsForCell(rb.cell);
+    const rMulti = directionModeForBundle(rb) === 'topdown4';
+    const rOutfits = [{ id: 'none', label: 'Base only' }, ...Object.values(rb.outfits ?? {})];
+    const weapons = Object.keys(rb.weapons ?? {});
+    const hats = Object.keys(rb.hats ?? {});
+    const slotChoices = SLOT_IDS.filter((slotId) => slotAvailable(rb, slotId));
+    const firstMulti = Object.values(rb.actions ?? {}).find((action) => action?.directions);
+    const defaultDir = firstMulti
+      ? (TOPDOWN_DIRECTIONS.find((dir) => Object.hasOwn(firstMulti.directions, dir)) ?? TOPDOWN_DIRECTIONS[0])
+      : 'R';
+    const st = {
+      action: rActionIds[0],
+      frame: 0,
+      playing: true,
+      weapon: null,
+      hat: null,
+      outfit: rb.defaultOutfit && rb.outfits?.[rb.defaultOutfit] ? rb.defaultOutfit : 'none',
+      palette: rPresets[0] ?? 'original',
+      outline: false,
+      flip: false,
+      dir: defaultDir,
+      zoom: defaultZoomForCell(rb.cell),
+      tab: 'studio',
+      slot: slotChoices[0] ?? 'hair_top',
+      target: 'slot',
+      scope: 'all',
+      crosshair: false,
+      hairBangs: true,
+      hairBack: true,
+      hairTop: true,
+      overrides: emptyOverrides(),
+      baselineOverrides: emptyOverrides(),
+      saveEnabled: serverStatus.saveEnabled,
+      apiStatus: serverStatus.apiStatus,
+      apiError: serverStatus.apiError,
+    };
+    if (!applyParams) return st;
+    const params = new URLSearchParams(location.search);
+    if (rActionIds.includes(params.get('action'))) st.action = params.get('action');
+    if (params.get('weapon') && rb.weapons?.[params.get('weapon')]) st.weapon = params.get('weapon');
+    if (params.get('hat') && rb.hats?.[params.get('hat')]) st.hat = params.get('hat');
+    if (rOutfits.some((outfit) => outfit.id === params.get('outfit'))) st.outfit = params.get('outfit');
+    if (rPresets.includes(params.get('palette'))) st.palette = params.get('palette');
+    const zoomParam = Number(params.get('zoom'));
+    if (zPresets.includes(zoomParam)) st.zoom = zoomParam;
+    if (!rMulti && (params.get('flip') === '1' || params.get('flip') === 'true')) st.flip = true;
+    const dirParam = params.get('dir');
+    if (rMulti && dirParam) {
+      try {
+        resolveActionDirection(rb.actions[st.action], dirParam);
+        st.dir = dirParam;
+      } catch {
+        // Invalid ?dir values keep the default direction.
+      }
+    }
+    if (params.get('outline') === '1' || params.get('outline') === 'true') st.outline = true;
+    if (params.get('tab') === 'slots' || params.get('editor') === '1') st.tab = 'slots';
+    const slotParam = params.get('slot');
+    if (SLOT_IDS.includes(slotParam) && slotAvailable(rb, slotParam)) st.slot = slotParam;
+    st.target = st.slot === 'hair_top' ? 'hair' : 'slot';
+    if (['item', 'slot', 'hair'].includes(params.get('target'))) st.target = params.get('target');
+    if (params.get('scope') === 'all' || params.get('scope') === 'frame') st.scope = params.get('scope');
+    if (params.get('crosshair') === '1' || params.get('crosshair') === 'true') st.crosshair = true;
+    if (params.get('bangs') === '0' || params.get('bangs') === 'false') st.hairBangs = false;
+    if (params.get('back') === '0' || params.get('back') === 'false') st.hairBack = false;
+    if (params.get('top') === '0' || params.get('top') === 'false' || params.get('hairtop') === '0' || params.get('hairtop') === 'false') st.hairTop = false;
+    return st;
+  };
 
   const stageCanvas = byId('stage-canvas');
   const sheetCanvas = byId('sheet-canvas');
@@ -384,6 +465,15 @@ export async function startStudio() {
   const playButton = byId('play-toggle');
   const stepButton = byId('step-btn');
   const flipButton = byId('flip-toggle');
+  const directionControl = byId('direction-control');
+  const rigSelect = byId('rig-select');
+  const titleProfile = byId('rig-profile-name');
+  const statProfile = byId('stat-profile');
+  const statCell = byId('stat-cell');
+  const statDirs = byId('stat-dirs');
+  const statSockets = byId('stat-sockets');
+  const statPalettes = byId('stat-palettes');
+  const paletteBadge = byId('palette-title')?.closest('.card')?.querySelector('.badge');
   const slotsToggle = byId('slots-toggle');
   const outlineToggle = byId('outline-toggle');
   const downloadButton = byId('download-png');
@@ -424,8 +514,8 @@ export async function startStudio() {
   let accumulator = 0;
 
   const currentAction = () => bundle.actions[state.action];
-  const frameCount = () => currentAction().sockets.length;
-  const currentSocket = (socketId) => currentAction().sockets[state.frame]?.sockets?.[socketId] ?? null;
+  const frameCount = () => currentView().sockets?.length ?? 0;
+  const currentSocket = (socketId) => currentView().sockets?.[state.frame]?.sockets?.[socketId] ?? null;
 
   const settingsFor = (slotId, actionId = state.action, frameIndex = state.frame, itemId = null, overrides = state.overrides) => {
     const slot = overrides.slots?.[slotId];
@@ -500,10 +590,11 @@ export async function startStudio() {
 
   const composeFrame = (stateSnapshot, frameIndex) => {
     const action = bundle.actions[stateSnapshot.action];
-    const baseStrip = renderSprite(action.strip, stateSnapshot.palette);
+    const { view, mirrored } = resolveActionDirection(action, stateSnapshot.dir);
+    const baseStrip = renderSprite(view.strip, stateSnapshot.palette);
     const baseCell = sliceFrame(baseStrip, frameIndex);
     const sockets = {};
-    for (const [key, socket] of Object.entries(action.sockets[frameIndex].sockets)) {
+    for (const [key, socket] of Object.entries(view.sockets[frameIndex].sockets)) {
       sockets[key] = { ...socket, y: socket.y + vp.baseOffsetY };
     }
 
@@ -515,12 +606,12 @@ export async function startStudio() {
     const showBangs = stateSnapshot.hairBangs;
     const showBack = stateSnapshot.hairBack && hatMode !== 'helmet';
     const showTop = stateSnapshot.hairTop && (hatMode === null || hatMode === 'accessory');
-    const hairSet = action.hairLayers;
+    const hairSet = view.hairLayers;
     const hairFrame = hairSet?.frames?.[frameIndex] ?? hairSet?.frames?.find((frame) => frame.frame === frameIndex + 1);
     const bangsCell = hairFrame && hairSet ? renderLayerSprite(hairFrame.hair_bangs, hairSet, stateSnapshot.palette) : null;
     const backCell = hairFrame && hairSet ? renderLayerSprite(hairFrame.hair_back, hairSet, stateSnapshot.palette) : null;
     const topCell = hairFrame && hairSet ? renderLayerSprite(hairFrame.hair_top, hairSet, stateSnapshot.palette) : null;
-    const outfitSet = stateSnapshot.outfit !== 'none' ? action.outfits?.[stateSnapshot.outfit] : null;
+    const outfitSet = stateSnapshot.outfit !== 'none' ? view.outfits?.[stateSnapshot.outfit] : null;
     const outfitFrame = outfitSet?.frames?.[frameIndex];
     const outfitCell = outfitFrame ? renderLayerSprite(outfitFrame, outfitSet, stateSnapshot.palette) : null;
     const hairTop = resolveHairTop(stateSnapshot.action, frameIndex);
@@ -582,19 +673,31 @@ export async function startStudio() {
       }
     };
 
-    if (topTransformed && hairTop.layer === 'back') drawHairTop();
-    drawList('back'); // Z0 weapon_float / back
-    if (showBack && backCell) drawCell(backCell); // Z1 hair_back
-    drawCell(baseCell); // Z2 complete bald base_body
-    if (outfitCell) drawCell(outfitCell); // Z3 outfit layer
-    if (showBangs && bangsCell) drawCell(bangsCell); // Z4 hair_bangs
-    if (showTop && topCell && (!topTransformed || hairTop.layer !== 'back')) {
-      if (topTransformed) drawHairTop();
-      else drawCell(topCell); // Z5 hair_top
+    let result = camera;
+    for (const layer of layersForView(view)) {
+      if (layer === 'back') {
+        if (topTransformed && hairTop.layer === 'back') drawHairTop();
+        drawList('back');
+      } else if (layer === 'hair_back') {
+        if (showBack && backCell) drawCell(backCell);
+      } else if (layer === 'base_body') {
+        drawCell(baseCell);
+      } else if (layer === 'outfit') {
+        if (outfitCell) drawCell(outfitCell);
+      } else if (layer === 'hair_bangs') {
+        if (showBangs && bangsCell) drawCell(bangsCell);
+      } else if (layer === 'hair_top') {
+        if (showTop && topCell && (!topTransformed || hairTop.layer !== 'back')) {
+          if (topTransformed) drawHairTop();
+          else drawCell(topCell);
+        }
+      } else if (layer === 'front') {
+        drawList('front');
+      } else if (layer === 'outline') {
+        if (stateSnapshot.outline) result = applyOutline(camera);
+      }
     }
-    drawList('front'); // Z6 headgear + Z7 hand_R weapon
-    let result = stateSnapshot.outline ? applyOutline(camera) : camera;
-    if (stateSnapshot.flip) result = mirror(result);
+    if (stateSnapshot.flip || mirrored) result = mirror(result);
     return result;
   };
 
@@ -627,6 +730,8 @@ export async function startStudio() {
       search.set('target', state.target);
       if (state.scope !== 'all') search.set('scope', state.scope);
     }
+    if (rigEntry && rigEntry.id !== defaultRigId) search.set('rig', rigEntry.id);
+    if (hasMultiDir()) search.set('dir', state.dir);
     try {
       history.replaceState(null, '', `${location.pathname}?${search.toString()}`);
     } catch {
@@ -674,8 +779,13 @@ export async function startStudio() {
 
   const syncMeta = () => {
     const action = currentAction();
+    const info = currentViewInfo();
+    const view = info.view;
+    const multi = hasMultiDir();
     const n = frameCount();
-    actionTitle.textContent = actionLabel(state.action);
+    const dirTag = multi ? ` · ${state.dir}${info.mirrored ? ' (mirrors E)' : ''}` : '';
+    const flipTag = multi ? '' : (state.flip ? ' · L' : '');
+    actionTitle.textContent = actionLabel(state.action, action);
     actionMeta.textContent = `${n} frames · ${action.frameDurationMs} ms · ${action.loop ? 'loop' : 'non-loop'}`;
     frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
     zoomCaption.textContent = `Warm paper ${state.zoom}× · nearest-neighbor`;
@@ -693,18 +803,21 @@ export async function startStudio() {
     const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
     const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
     const outfitText = outfitLabel(state.outfit);
-    sheetMeta.textContent = `${state.action} · ${outfitText} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · L' : ''} · 4 frames at 4×`;
+    sheetMeta.textContent = `${state.action}${dirTag} · ${outfitText} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${flipTag} · ${n} frames at 4×`;
     downloadButton.textContent = `Download PNG · ${state.zoom}×`;
-    rigFootnote.textContent = `Z0 weapon_float/back · Z1 hair_back · Z2 base_body · Z3 ${outfitText} · Z4 hair_bangs · Z5 hair_top · Z6 headgear · Z7 hand · ${state.outline ? 'outline ON' : 'outline OFF'} · LUT ${state.palette}`;
-    statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${outfitText} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
-    const dur = bundle.telemetry?.extraction?.[state.action];
+    rigFootnote.textContent = view.zOrder
+      ? `Layer order · ${view.zOrder.join(' → ')} · ${state.outline ? 'outline ON' : 'outline OFF'} · LUT ${state.palette}`
+      : `Z0 weapon_float/back · Z1 hair_back · Z2 base_body · Z3 ${outfitText} · Z4 hair_bangs · Z5 hair_top · Z6 headgear · Z7 hand · ${state.outline ? 'outline ON' : 'outline OFF'} · LUT ${state.palette}`;
+    statusLine.textContent = `${bundle.id} · ${state.action}${dirTag} ${state.frame + 1}/${n} · ${outfitText} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${multi ? '' : (state.flip ? ' · mirrored L' : '')}`;
+    const extractionKey = multi ? `${state.action}:${info.key}` : state.action;
+    const dur = bundle.telemetry?.extraction?.[extractionKey];
     if (dur) rigFootnote.title = `leak_pct=${dur.leak_pct}% · floatingFootAlert=${dur.floatingFootAlert}`;
     applyStatusError();
   };
 
   const stageFrameCache = new Map();
   const frameCanvas = (stateSnapshot, frameIndex) => {
-    const key = `${composeVersion}|${stateSnapshot.action}|${stateSnapshot.weapon ?? ''}|${stateSnapshot.hat ?? ''}|${stateSnapshot.outfit}|${stateSnapshot.palette}|${stateSnapshot.outline}|${stateSnapshot.flip}|${stateSnapshot.hairBangs}|${stateSnapshot.hairBack}|${stateSnapshot.hairTop}|${frameIndex}`;
+    const key = `${composeVersion}|${stateSnapshot.action}|${stateSnapshot.dir ?? ''}|${stateSnapshot.weapon ?? ''}|${stateSnapshot.hat ?? ''}|${stateSnapshot.outfit}|${stateSnapshot.palette}|${stateSnapshot.outline}|${stateSnapshot.flip}|${stateSnapshot.hairBangs}|${stateSnapshot.hairBack}|${stateSnapshot.hairTop}|${frameIndex}`;
     let canvas = stageFrameCache.get(key);
     if (!canvas) {
       canvas = canvasFromRgba(composeFrame(stateSnapshot, frameIndex));
@@ -714,14 +827,14 @@ export async function startStudio() {
   };
 
   const drawCrosshairOverlay = (ctx, zoom) => {
-    const action = currentAction();
-    const socketMap = action.sockets[state.frame]?.sockets ?? {};
+    const socketMap = currentView().sockets?.[state.frame]?.sockets ?? {};
     const dark = '#090c12';
     const socketColor = '#6fe3ff';
     const baseColor = '#5fe4ff';
     const itemColor = '#ffc857';
     const font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    const toScreenX = (cellX) => (state.flip ? vp.width - cellX : cellX) * zoom;
+    const effectiveFlip = state.flip || currentViewInfo().mirrored;
+    const toScreenX = (cellX) => (effectiveFlip ? vp.width - cellX : cellX) * zoom;
     const toScreenY = (cellY) => (cellY + vp.baseOffsetY) * zoom;
 
     const drawCross = (x, y, arm, color, thickness = 2) => {
@@ -951,7 +1064,11 @@ export async function startStudio() {
 
   const renderOutfitGroup = () => {
     if (!outfitList) return;
+    const hasOutfits = Object.keys(bundle.outfits ?? {}).length > 0;
+    const group = outfitList.closest('.group');
+    if (group) group.hidden = !hasOutfits;
     outfitList.replaceChildren();
+    if (!hasOutfits) return;
     const buttons = new Map();
     for (const outfit of outfitCatalog) {
       const button = el('button', 'item-card');
@@ -965,8 +1082,7 @@ export async function startStudio() {
         const canvas = document.createElement('canvas');
         canvas.width = 56;
         canvas.height = 56;
-        const activeAction = currentAction();
-        const set = activeAction?.outfits?.[outfit.id];
+        const set = currentView().outfits?.[outfit.id];
         const frame = set?.frames?.[0];
         if (set && frame) drawSpriteThumb(canvas, trimSpriteToOpaque(renderLayerSprite(frame, set, state.palette)));
         thumb.append(canvas);
@@ -985,9 +1101,13 @@ export async function startStudio() {
   };
 
   const renderItemGroup = (container, kind, currentId) => {
+    const pool = (kind === 'weapon' ? bundle.weapons : bundle.hats) ?? {};
+    const empty = Object.keys(pool).length === 0;
+    const group = container.closest('.group');
+    if (group) group.hidden = empty;
     container.replaceChildren();
+    if (empty) return;
     const items = [{ id: null, label: kind === 'weapon' ? 'Bare hand' : 'Bare head' }];
-    const pool = kind === 'weapon' ? bundle.weapons : bundle.hats;
     for (const gear of Object.values(pool)) items.push({ id: gear.id, label: gear.label, gear });
     const buttons = new Map();
     for (const item of items) {
@@ -1021,14 +1141,23 @@ export async function startStudio() {
     actionTabs.replaceChildren();
     const buttons = new Map();
     for (const id of actionIds) {
-      const button = el('button', undefined, actionLabel(id));
+      const button = el('button', undefined, actionLabel(id, bundle.actions[id]));
       button.type = 'button';
       button.dataset.action = id;
       button.setAttribute('aria-pressed', String(state.action === id));
       button.addEventListener('click', () => {
         state.action = id;
         state.frame = 0;
+        const nextAction = bundle.actions[id];
+        if (nextAction?.directions) {
+          try {
+            resolveActionDirection(nextAction, state.dir);
+          } catch {
+            state.dir = TOPDOWN_DIRECTIONS.find((dir) => Object.hasOwn(nextAction.directions, dir)) ?? TOPDOWN_DIRECTIONS[0];
+          }
+        }
         for (const [key, node] of buttons) node.setAttribute('aria-pressed', String(key === id));
+        buildDirectionControl();
         buildTimeline();
         renderOutfitGroup();
         if (state.tab === 'slots') buildEditorControls();
@@ -1042,9 +1171,9 @@ export async function startStudio() {
 
   const buildPalettes = () => {
     paletteList.replaceChildren();
-    const baseStrip = currentAction().strip;
+    const baseStrip = currentView().strip;
     const buttons = new Map();
-    for (const preset of PALETTES) {
+    for (const preset of palettePresets) {
       const button = el('button', 'palette-btn');
       button.type = 'button';
       button.dataset.palette = preset;
@@ -1076,7 +1205,7 @@ export async function startStudio() {
 
   const buildZoom = () => {
     zoomList.replaceChildren();
-    for (const zoom of ZOOMS) {
+    for (const zoom of zoomPresetsForCell(cell)) {
       const button = el('button', undefined, `${zoom}×`);
       button.type = 'button';
       button.dataset.zoom = String(zoom);
@@ -1283,7 +1412,9 @@ export async function startStudio() {
     const gear = currentGear();
     const socketName = editorSocketId();
     for (const button of slotSelector.querySelectorAll('[data-slot]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.slot === state.slot));
+      const slotId = button.dataset.slot;
+      button.disabled = !slotAvailable(bundle, slotId);
+      button.setAttribute('aria-pressed', String(slotId === state.slot));
     }
     for (const button of targetSelector.querySelectorAll('[data-target]')) {
       const target = button.dataset.target;
@@ -1416,6 +1547,7 @@ export async function startStudio() {
 
   function applyReset() {
     state.overrides = cloneJson(state.baselineOverrides);
+    if (rigEntry) overridesByRig[rigEntry.id] = state.overrides;
     bumpComposition();
     buildEditorControls();
     renderAll();
@@ -1449,7 +1581,7 @@ export async function startStudio() {
       }
     }
     statusLine.textContent = copied
-      ? `Copied slot-overrides.json · ${text.length} bytes`
+      ? `Copied ${bundle.id} slot-overrides.json · ${text.length} bytes`
       : 'Clipboard unavailable — use Download JSON instead';
   }
 
@@ -1457,13 +1589,13 @@ export async function startStudio() {
     const blob = new Blob([`${JSON.stringify(compactOverrides(state.overrides), null, 2)}\n`], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.download = 'slot-overrides.json';
+    link.download = `${bundle.id}-slot-overrides.json`;
     link.href = url;
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    statusLine.textContent = 'Downloaded slot-overrides.json';
+    statusLine.textContent = `Downloaded ${bundle.id}-slot-overrides.json`;
   }
 
   async function saveOverrides() {
@@ -1484,10 +1616,14 @@ export async function startStudio() {
       const saved = await response.json();
       state.overrides = cloneJson(saved);
       state.baselineOverrides = cloneJson(saved);
+      if (rigEntry) overridesByRig[rigEntry.id] = state.overrides;
+      serverStatus.saveEnabled = true;
+      serverStatus.apiStatus = 'live';
+      serverStatus.apiError = '';
       bumpComposition();
       buildEditorControls();
       renderAll();
-      statusLine.textContent = `Saved slot-overrides.json · ${state.slot}`;
+      statusLine.textContent = `Saved ${bundle.id} slot-overrides · ${state.slot}`;
     } catch (error) {
       statusLine.textContent = `Save failed: ${error instanceof Error ? error.message : String(error)}`;
     }
@@ -1495,12 +1631,17 @@ export async function startStudio() {
 
   async function loadServerOverrides() {
     if (!/^https?:$/.test(location.protocol)) return;
+    const requestRigId = rigEntry?.id;
     let response;
     try {
       response = await fetch('/api/slots', { cache: 'no-store' });
     } catch (error) {
+      if (rigEntry?.id !== requestRigId) return;
+      const message = `network error: ${error instanceof Error ? error.message : String(error)}`;
+      serverStatus.apiStatus = 'error';
+      serverStatus.apiError = message;
       state.apiStatus = 'error';
-      state.apiError = `network error: ${error instanceof Error ? error.message : String(error)}`;
+      state.apiError = message;
       return;
     }
     let body = null;
@@ -1509,26 +1650,38 @@ export async function startStudio() {
     } catch {
       body = null;
     }
+    if (rigEntry?.id !== requestRigId) return;
     if (response.ok) {
       if (body && body.schemaVersion === SLOT_SCHEMA && body.slots && typeof body.slots === 'object') {
         state.overrides = cloneJson(body);
         state.baselineOverrides = cloneJson(body);
+        if (rigEntry) overridesByRig[rigEntry.id] = state.overrides;
+        serverStatus.saveEnabled = true;
+        serverStatus.apiStatus = 'live';
+        serverStatus.apiError = '';
         state.saveEnabled = true;
         state.apiStatus = 'live';
         state.apiError = '';
       } else {
+        serverStatus.apiStatus = 'error';
+        serverStatus.apiError = 'invalid /api/slots payload';
         state.apiStatus = 'error';
         state.apiError = 'invalid /api/slots payload';
       }
       return;
     }
     if (response.status === 403 && body?.code === 'VIEWER_SLOTS_READ_ONLY') {
+      serverStatus.apiStatus = 'read-only';
+      serverStatus.apiError = '';
       state.apiStatus = 'read-only';
       state.apiError = '';
       return;
     }
+    const message = `${response.status} ${body?.code ?? 'HTTP_ERROR'}${body?.message ? `: ${body.message}` : ''}`;
+    serverStatus.apiStatus = 'error';
+    serverStatus.apiError = message;
     state.apiStatus = 'error';
-    state.apiError = `${response.status} ${body?.code ?? 'HTTP_ERROR'}${body?.message ? `: ${body.message}` : ''}`;
+    state.apiError = message;
   }
 
   function setTab(tab) {
@@ -1697,10 +1850,13 @@ export async function startStudio() {
 
   const syncFrameOnly = () => {
     const n = frameCount();
+    const info = currentViewInfo();
+    const multi = hasMultiDir();
+    const dirTag = multi ? ` · ${state.dir}${info.mirrored ? ' (mirrors E)' : ''}` : '';
     frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
     const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
     const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
-    statusLine.textContent = `${bundle.id} · ${state.action} ${state.frame + 1}/${n} · ${outfitLabel(state.outfit)} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${state.flip ? ' · mirrored L' : ''}`;
+    statusLine.textContent = `${bundle.id} · ${state.action}${dirTag} ${state.frame + 1}/${n} · ${outfitLabel(state.outfit)} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${multi ? '' : (state.flip ? ' · mirrored L' : '')}`;
     applyStatusError();
     if (state.tab === 'slots' && state.scope === 'frame') syncEditorValues();
   };
@@ -1733,6 +1889,7 @@ export async function startStudio() {
     if (state.tab === 'slots' && state.scope === 'frame') syncEditorValues();
   });
   flipButton.addEventListener('click', () => {
+    if (hasMultiDir()) return;
     state.flip = !state.flip;
     bumpComposition();
     renderAll();
@@ -1760,7 +1917,10 @@ export async function startStudio() {
       const link = document.createElement('a');
       const weapon = state.weapon ?? 'none';
       const hat = state.hat ?? 'none';
-      link.download = `${bundle.id}-${state.action}-${weapon}-${hat}-${state.palette}${state.outline ? '-outline' : ''}${state.flip ? '-L' : ''}-${scale}x.png`;
+      const multi = hasMultiDir();
+      const dirTag = multi ? `-${state.dir}` : '';
+      const flipTag = multi ? '' : (state.flip ? '-L' : '');
+      link.download = `${bundle.id}-${state.action}${dirTag}-${weapon}-${hat}-${state.palette}${state.outline ? '-outline' : ''}${flipTag}-${scale}x.png`;
       link.href = url;
       document.body.append(link);
       link.click();
@@ -1803,11 +1963,12 @@ export async function startStudio() {
       drawStage();
       syncFrameOnly();
     } else if (event.key.toLowerCase() === 'f') {
+      if (hasMultiDir()) return;
       state.flip = !state.flip;
       bumpComposition();
       renderAll();
     } else if (event.key.toLowerCase() === 'q' || event.key.toLowerCase() === 'e') {
-      const ids = [null, ...Object.keys(bundle.weapons)];
+      const ids = [null, ...Object.keys(bundle.weapons ?? {})];
       const current = ids.indexOf(state.weapon);
       const next = (current + (event.key.toLowerCase() === 'e' ? 1 : -1) + ids.length) % ids.length;
       state.weapon = ids[next];
@@ -1816,33 +1977,177 @@ export async function startStudio() {
     }
   });
 
+  const loadBundle = async (entry) => {
+    if (bundleCache.has(entry.id)) return bundleCache.get(entry.id);
+    const response = await fetch(entry.data, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    bundleCache.set(entry.id, data);
+    return data;
+  };
+
+  const loadManifest = async () => {
+    try {
+      const response = await fetch('./assets/rigs-manifest.json', { cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (data?.schemaVersion !== RIGS_MANIFEST_SCHEMA || !Array.isArray(data.rigs) || data.rigs.length === 0) {
+        throw new Error('invalid rigs manifest');
+      }
+      return data.rigs;
+    } catch {
+      // Legacy deployments without a manifest keep serving the single bundled rig.
+      return [{ id: 'legacy', profile: '', label: 'Legacy rig', data: './assets/mvp-data.json', default: true }];
+    }
+  };
+
+  const applyRig = (entry, nextBundle, applyParams) => {
+    rigEntry = entry;
+    bundle = nextBundle;
+    vp = bundle.viewport;
+    cell = bundle.cell;
+    actionIds = Object.keys(bundle.actions ?? {});
+    outfitCatalog = [{ id: 'none', label: 'Base only' }, ...Object.values(bundle.outfits ?? {})];
+    outfitLabel = (id) => outfitCatalog.find((outfit) => outfit.id === id)?.label ?? id;
+    const cached = rigStates.get(entry.id);
+    state = cached ?? createRigState(bundle, applyParams);
+    if (cached && overridesByRig[entry.id]) state.overrides = overridesByRig[entry.id];
+    rigStates.set(entry.id, state);
+    overridesByRig[entry.id] = state.overrides;
+    palettePresets = palettePresetsFor(bundle, state.action);
+    if (!palettePresets.includes(state.palette)) state.palette = palettePresets[0] ?? 'original';
+    stageFrameCache.clear();
+    composeVersion += 1;
+  };
+
+  const syncHeader = () => {
+    if (titleProfile) titleProfile.textContent = bundle.profile;
+    if (statProfile) statProfile.textContent = bundle.profile;
+    if (statCell) statCell.textContent = `${bundle.cell} × ${vp.height}`;
+    if (statDirs) statDirs.textContent = hasMultiDir() ? `${TOPDOWN_DIRECTIONS.length} (${TOPDOWN_DIRECTIONS.join('/')})` : '2 (R/L)';
+    if (statSockets) {
+      const firstFrame = currentView().sockets?.[0]?.sockets;
+      statSockets.textContent = String(firstFrame ? Object.keys(firstFrame).length : 0);
+    }
+    if (statPalettes) statPalettes.textContent = `${palettePresets.length} LUT`;
+    const baseColors = currentView().strip?.palette?.length ?? 0;
+    if (paletteBadge) paletteBadge.textContent = `${baseColors} colors`;
+  };
+
+  const buildDirectionControl = () => {
+    directionControl.replaceChildren();
+    directionControl.hidden = !hasMultiDir();
+    flipButton.hidden = hasMultiDir();
+    if (!hasMultiDir()) return;
+    const buttons = new Map();
+    for (const dir of TOPDOWN_DIRECTIONS) {
+      const button = el('button', undefined, dir);
+      button.type = 'button';
+      button.dataset.direction = dir;
+      button.title = dir === 'W' ? 'W · mirrors E' : dir;
+      button.setAttribute('aria-pressed', String(state.dir === dir));
+      button.addEventListener('click', () => {
+        if (state.dir === dir) return;
+        state.dir = dir;
+        state.frame = Math.min(state.frame, Math.max(0, frameCount() - 1));
+        for (const [key, node] of buttons) node.setAttribute('aria-pressed', String(key === dir));
+        bumpComposition();
+        buildTimeline();
+        if (state.tab === 'slots') buildEditorControls();
+        renderAll();
+      });
+      buttons.set(dir, button);
+      directionControl.append(button);
+    }
+  };
+
+  const buildAll = () => {
+    syncHeader();
+    buildDirectionControl();
+    outlineToggle.checked = state.outline;
+    syncCrosshairUi();
+    bangsToggle.checked = state.hairBangs;
+    backHairToggle.checked = state.hairBack;
+    topHairToggle.checked = state.hairTop;
+    setTab(state.tab);
+    buildActions();
+    buildPalettes();
+    buildZoom();
+    buildTimeline();
+    renderItemGroup(weaponList, 'weapon', state.weapon);
+    renderOutfitGroup();
+    renderItemGroup(hatList, 'hat', state.hat);
+    buildEditorControls();
+    renderAll();
+  };
+
+  let switchToken = 0;
+  async function switchRig(rigId, options = {}) {
+    const next = rigs.find((rig) => rig.id === rigId);
+    if (!next) {
+      if (rigSelect && rigEntry) rigSelect.value = rigEntry.id;
+      return;
+    }
+    if (options.initial) {
+      const loaded = await loadBundle(next);
+      applyRig(next, loaded, true);
+      await loadServerOverrides();
+      buildAll();
+      setPlaying(state.playing);
+      return;
+    }
+    if (rigEntry && rigEntry.id === next.id) {
+      if (rigSelect) rigSelect.value = rigEntry.id;
+      return;
+    }
+    const token = ++switchToken;
+    statusLine.classList.remove('error');
+    statusLine.textContent = `Loading ${next.label ?? next.id}…`;
+    let loaded;
+    try {
+      loaded = await loadBundle(next);
+    } catch (error) {
+      if (token !== switchToken) return;
+      statusLine.textContent = `Rig data unavailable: ${error instanceof Error ? error.message : String(error)}`;
+      statusLine.classList.add('error');
+      if (rigSelect && rigEntry) rigSelect.value = rigEntry.id;
+      return;
+    }
+    if (token !== switchToken) return;
+    stopLoop();
+    if (rigEntry) {
+      rigStates.set(rigEntry.id, state);
+      overridesByRig[rigEntry.id] = state.overrides;
+    }
+    applyRig(next, loaded, false);
+    if (rigSelect) rigSelect.value = next.id;
+    buildAll();
+    setPlaying(state.playing);
+  }
+
   // Initial UI build
   stageCanvas.closest('.stage-panel')?.setAttribute('aria-busy', 'false');
-  const stats = document.querySelectorAll('.top-stats .stat strong');
-  if (stats[1]) stats[1].textContent = `${bundle.cell} × ${vp.height}`;
-  if (stats[2]) {
-    const firstFrame = currentAction()?.sockets?.[0]?.sockets;
-    const socketCount = firstFrame ? Object.keys(firstFrame).length : 0;
-    if (socketCount > 0) stats[2].textContent = String(socketCount);
+  try {
+    rigs = await loadManifest();
+    const defaultRig = rigs.find((rig) => rig.default === true) ?? rigs[0];
+    defaultRigId = defaultRig.id;
+    if (rigSelect) {
+      rigSelect.replaceChildren();
+      for (const rig of rigs) {
+        const option = el('option', undefined, rig.label ?? rig.id);
+        option.value = rig.id;
+        rigSelect.append(option);
+      }
+    }
+    const params = new URLSearchParams(location.search);
+    const requested = rigs.find((rig) => rig.id === params.get('rig')) ?? defaultRig;
+    if (rigSelect) rigSelect.value = requested.id;
+    await switchRig(requested.id, { initial: true });
+    if (rigSelect) {
+      rigSelect.addEventListener('change', () => { void switchRig(rigSelect.value); });
+    }
+  } catch (error) {
+    statusLine.textContent = `Rig data unavailable: ${error instanceof Error ? error.message : String(error)}`;
+    statusLine.classList.add('error');
   }
-  const baseColors = currentAction().strip.palette.length;
-  const paletteBadge = byId('palette-title')?.closest('.card')?.querySelector('.badge');
-  if (paletteBadge) paletteBadge.textContent = `${baseColors} colors`;
-  await loadServerOverrides();
-  outlineToggle.checked = state.outline;
-  syncCrosshairUi();
-  bangsToggle.checked = state.hairBangs;
-  backHairToggle.checked = state.hairBack;
-  topHairToggle.checked = state.hairTop;
-  setTab(state.tab);
-  buildActions();
-  buildZoom();
-  buildTimeline();
-  renderItemGroup(weaponList, 'weapon', state.weapon);
-  renderOutfitGroup();
-  renderItemGroup(hatList, 'hat', state.hat);
-  buildPalettes();
-  buildEditorControls();
-  renderAll();
-  rafId = requestAnimationFrame(tick);
 }
