@@ -46,6 +46,8 @@ export interface ExportOptions {
   slotsFile?: string;
   /** Optional NB3-Rig outfit id to compose into exported frames ('none' = base only). */
   outfit?: string;
+  /** Optional NB3-Rig direction code for multi-direction bundles (S/E/N/W; W mirrors E). */
+  direction?: string;
 }
 
 export interface ExportFile {

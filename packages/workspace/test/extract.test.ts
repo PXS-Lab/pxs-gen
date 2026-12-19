@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { ARCH_GRID, extractNb3, removeMagentaAndDefringe, type RgbaImage } from '../src/extract.ts';
+import { ARCH_GRID, ARCH_GRID_2X4, extractNb3, removeMagentaAndDefringe, type RgbaImage } from '../src/extract.ts';
 import {
   applyPaletteSwap,
   decodePaletteLut,
@@ -75,6 +75,39 @@ function makeSyntheticCard(): RgbaImage {
   return { width, height, rgba };
 }
 
+/** Renders a crisp 2x4 cozy_48 card with 8 distinct 14x35 frames grounded at foot_y. */
+function makeCozy2x4Card(): RgbaImage {
+  const cfg = ARCH_GRID_2X4.cozy_48;
+  const [gw, gh] = cfg.grid;
+  const s = 8;
+  const width = gw * s;
+  const height = gh * s;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) rgba.set([...MAGENTA, 255], i * 4);
+  const ink: Rgb = [12, 12, 12];
+  const frameColors: Rgb[] = [[200, 40, 40], [40, 180, 80], [40, 80, 220], [220, 190, 40], [180, 60, 200], [40, 180, 190], [230, 120, 40], [110, 90, 220]];
+  const paintCell = (vx0: number, vy0: number, cx: number, cy: number, color: Rgb): void => {
+    const vx = vx0 + cx - 6;
+    const vy = vy0 + cy + 8;
+    const x0 = vx * s, x1 = (vx + 1) * s - 1;
+    const y0 = vy * s, y1 = (vy + 1) * s - 1;
+    for (let y = Math.max(0, y0); y <= Math.min(height - 1, y1); y += 1) {
+      for (let x = Math.max(0, x0); x <= Math.min(width - 1, x1); x += 1) rgba.set([...color, 255], (y * width + x) * 4);
+    }
+  };
+  for (let f = 0; f < 8; f += 1) {
+    const r = Math.floor(f / 4), c = f % 4;
+    const vx0 = cfg.x_bounds[c]!, vy0 = cfg.y_bounds[r]!;
+    for (let cy = 6; cy <= cfg.foot_y; cy += 1) {
+      for (let cx = 17; cx <= 30; cx += 1) {
+        const border = cx === 17 || cx === 30 || cy === 6 || cy === cfg.foot_y;
+        paintCell(vx0, vy0, cx, cy, border ? ink : frameColors[f]!);
+      }
+    }
+  }
+  return { width, height, rgba };
+}
+
 /** Renders a crisp 1x4 side_chibi_64 auto-pitch card with frame 2 lifted 5 virtual pixels. */
 function makeAirLiftCard(): RgbaImage {
   const cfg = ARCH_GRID.side_chibi_64;
@@ -135,6 +168,26 @@ test('virtual-grid extraction aligns fractional phase, samples 3x3 core medians,
   // Background between cells must stay transparent.
   const gapIdx = (0 * res.strip.width + 2) * 4;
   assert.equal(res.strip.rgba[gapIdx + 3], 0);
+});
+
+test('cozy_48 2x4 extraction yields 8 frames in a 384x48 strip with leak_pct < 0.5%', () => {
+  const res = extractNb3(makeCozy2x4Card(), { archetype: 'cozy_48', layout: '2x4' });
+  assert.equal(res.layout, '2x4');
+  assert.deepEqual(res.grid, [140, 105]);
+  assert.equal(res.cell, 48);
+  assert.equal(res.strip.width, 48 * 8);
+  assert.equal(res.strip.height, 48);
+  assert.ok(res.leak_pct < 0.5, `leak_pct=${res.leak_pct}`);
+  assert.ok(res.var_score < 5, `var_score=${res.var_score}`);
+  assert.equal(res.floatingFootAlert, false);
+  assert.equal(res.frames.length, 8);
+  for (const stat of res.frames) {
+    assert.equal(stat.h, 35);
+    assert.equal(stat.w, 14);
+    assert.equal(stat.footY, 40, 'row_base_y grounds each 2x4 frame at foot_y');
+  }
+  const auto = extractNb3(makeCozy2x4Card(), { archetype: 'cozy_48' });
+  assert.equal(auto.layout, '2x4', '4:3 sheets auto-detect as 2x4');
 });
 
 test('auto-pitch gradient autocorrelation + lock-head work on a real virtual-pitch card', () => {

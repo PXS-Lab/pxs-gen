@@ -524,6 +524,7 @@ export function emitAction(options: EmitActionOptions): EmittedAction {
   const maskIds = new Uint8Array(gridW * gridH);
   const frames: FrameSockets[] = [];
   const origX = vg.centers[0] - cell / 2;
+  if (vg.baseY === undefined) throw new Error(`1x4 emitter requires virtualGrid.baseY for profile ${profile.id}`);
   const origY = vg.baseY - profile.footY;
 
   action.frames.forEach((kf, fi) => {

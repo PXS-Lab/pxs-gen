@@ -74,6 +74,9 @@ export interface HairTopTransform {
   scale?: number;
 }
 
+export type RigLayerKey = 'back' | 'hair_back' | 'base_body' | 'outfit' | 'hair_bangs' | 'hair_top' | 'front' | 'outline';
+export const DEFAULT_Z_ORDER: readonly RigLayerKey[] = ['back', 'hair_back', 'base_body', 'outfit', 'hair_bangs', 'hair_top', 'front', 'outline'];
+
 export interface ComposeOptions {
   /** Z2 complete bald base_body sprite (contains full head/face/body; never dug out). */
   base: RgbaSprite;
@@ -91,6 +94,8 @@ export interface ComposeOptions {
   hairVisibility?: HairLayerVisibility;
   /** Optional hair_top transform; presence renders top as a separate layer. */
   hairTop?: HairTopTransform;
+  /** Explicit layer render order; omitted layers (e.g. hair_bangs on N) are skipped. */
+  zOrder?: readonly RigLayerKey[];
 }
 
 function clampInt(v: number, lo: number, hi: number): number {
@@ -300,17 +305,37 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
     };
     drawGear(dest, gear, topTransform.dx ?? 0, topTransform.dy ?? 0, topTransform.rotationDeg ?? 0);
   };
-  if (topTransformed && topTransform?.layer === 'back') drawHairTop();
-  drawAttachments('back');
-  if (showBack && hair) blitSprite(dest, hair.back, 0, 0);
-  blitSprite(dest, base, 0, 0);
-  if (options.outfit) blitSprite(dest, options.outfit, 0, 0);
-  if (showBangs && hair) blitSprite(dest, hair.bangs, 0, 0);
-  if (showTop && hair && !topTransformed) blitSprite(dest, hair.top, 0, 0);
-  if (topTransformed && topTransform?.layer !== 'back') drawHairTop();
-  drawAttachments('front');
   let result: RgbaSprite = dest;
-  if (options.unifiedOutline) result = applyUnifiedOutline(result, options.outlineColor ?? [0, 0, 0]);
+  for (const layer of options.zOrder ?? DEFAULT_Z_ORDER) {
+    switch (layer) {
+      case 'back':
+        if (topTransformed && topTransform?.layer === 'back') drawHairTop();
+        drawAttachments('back');
+        break;
+      case 'hair_back':
+        if (showBack && hair) blitSprite(dest, hair.back, 0, 0);
+        break;
+      case 'base_body':
+        blitSprite(dest, base, 0, 0);
+        break;
+      case 'outfit':
+        if (options.outfit) blitSprite(dest, options.outfit, 0, 0);
+        break;
+      case 'hair_bangs':
+        if (showBangs && hair) blitSprite(dest, hair.bangs, 0, 0);
+        break;
+      case 'hair_top':
+        if (showTop && hair && !topTransformed) blitSprite(dest, hair.top, 0, 0);
+        else if (topTransformed && topTransform?.layer !== 'back') drawHairTop();
+        break;
+      case 'front':
+        drawAttachments('front');
+        break;
+      case 'outline':
+        if (options.unifiedOutline) result = applyUnifiedOutline(result, options.outlineColor ?? [0, 0, 0]);
+        break;
+    }
+  }
   if (options.flipX) result = mirrorRgbaX(result);
   return result;
 }
