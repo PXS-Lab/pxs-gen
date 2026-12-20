@@ -339,6 +339,7 @@ function legacyDirectionView(action: SerializedActionSingle): SerializedActionDi
     ...(action.hairLayers === undefined ? {} : { hairLayers: action.hairLayers }),
     ...(action.outfits === undefined ? {} : { outfits: action.outfits }),
     sockets: action.sockets,
+    ...(action.zOrder === undefined ? {} : { zOrder: action.zOrder }),
   };
 }
 
@@ -400,10 +401,12 @@ function resolveGearSlot(
   const rotationDeg = baseRotation + (itemAll?.rotationDeg ?? 0) + (slotAll?.rotationDeg ?? 0) + (slotFrame?.angleDeg ?? 0) + (itemFrame?.angleDeg ?? 0);
   const layer = itemFrame?.layer ?? slotFrame?.layer ?? itemAll?.layer ?? slotAll?.layer ?? socket.layer;
   const scale = (itemAll?.scale ?? 1) * (slotAll?.scale ?? 1);
+  const gearMode = gear.hairMode
+    ?? (gear.hidesHairTop === true ? 'hat' : gear.hidesHairTop === false ? 'accessory' : undefined);
   const legacyItemMode = itemAll?.hidesHairTop === undefined
     ? undefined
     : itemAll.hidesHairTop ? 'hat' : 'accessory';
-  const hairMode = itemAll?.hairMode ?? legacyItemMode ?? gear.hairMode ?? 'accessory';
+  const hairMode = itemAll?.hairMode ?? legacyItemMode ?? gearMode ?? 'accessory';
   return { dx, dy, offsetX, offsetY, anchorX, anchorY, rotationDeg, layer, scale, hairMode };
 }
 
@@ -655,7 +658,7 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
         back: effectiveHairMode !== 'helmet',
         top: effectiveHairMode === null || effectiveHairMode === 'accessory',
       },
-      ...(hair === undefined ? {} : { hairTop: hairTopTransform }),
+      ...(hair === undefined || !hairTop.active ? {} : { hairTop: hairTopTransform }),
       zOrder: view.zOrder ?? DEFAULT_Z_ORDER,
       unifiedOutline,
       flipX: resolved.mirrored,

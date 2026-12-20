@@ -154,7 +154,9 @@ export interface SerializedGear {
   nativeSize: [number, number];
   targetSize: [number, number];
   /** Headgear hair occlusion mode; non-headwear gear is 'accessory'. */
-  hairMode: HairOcclusionMode;
+  hairMode?: HairOcclusionMode;
+  /** Legacy pre-hairMode flag (true -> 'hat', false -> 'accessory'). */
+  hidesHairTop?: boolean;
   sprite: SerializedIndexedSprite;
 }
 

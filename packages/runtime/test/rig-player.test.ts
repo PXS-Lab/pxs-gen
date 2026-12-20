@@ -461,3 +461,54 @@ test('validates slot overrides and resolves item carryMode/hairMode and frame ov
   frameReference.step(220);
   assertSameFrame(frameOverride, frameReference.renderFrame(), 'per-frame slot override offset');
 });
+
+test('single-direction custom zOrder is honored by renderFrame', () => {
+  const customOrder: RigCharacterBundle['actions'][string]['zOrder'] = [
+    'back', 'hair_back', 'outfit', 'base_body', 'hair_bangs', 'hair_top', 'front', 'outline',
+  ];
+  const bundle = structuredClone(SIDE);
+  const idle = bundle.actions.idle!;
+  assert.equal(idle.directions, undefined, 'fixture idle action is single-direction');
+  idle.zOrder = customOrder;
+  for (const candidate of [bundle, transcodeRigBundle(bundle, 'rle-b64/1')]) {
+    const custom = createRigPlayer(candidate);
+    custom.setOutfit('mage_robe');
+    const ordered = createRigPlayer(SIDE);
+    ordered.setOutfit('mage_robe');
+    assert.notDeepEqual(custom.renderFrame().rgba, ordered.renderFrame().rgba, 'custom zOrder changes pixels');
+  }
+});
+
+test('legacy hidesHairTop headgear hides hair_top unless hairMode overrides', () => {
+  const legacy = structuredClone(SIDE);
+  const legacyHat = legacy.hats.wizard_hat!;
+  delete legacyHat.hairMode;
+  legacyHat.hidesHairTop = true;
+  assert.equal(legacy.hats.wizard_hat!.hairMode, undefined);
+
+  const renderHat = (mutate: (hat: RigCharacterBundle['hats'][string]) => void): RgbaSprite => {
+    const bundle = structuredClone(SIDE);
+    mutate(bundle.hats.wizard_hat!);
+    const player = createRigPlayer(bundle);
+    player.setOutfit(null);
+    player.setHat('wizard_hat');
+    return player.renderFrame();
+  };
+  const hatReference = renderHat((hat) => { hat.hairMode = 'hat'; });
+  const accessoryReference = renderHat((hat) => { hat.hairMode = 'accessory'; });
+  assert.notDeepEqual(hatReference.rgba, accessoryReference.rgba, 'hat and accessory occlusion differ');
+
+  const legacyPlayer = createRigPlayer(legacy);
+  legacyPlayer.setOutfit(null);
+  legacyPlayer.setHat('wizard_hat');
+  assertSameFrame(legacyPlayer.renderFrame(), hatReference, 'hidesHairTop true matches hat occlusion');
+
+  const accessoryLegacy = structuredClone(SIDE);
+  const accessoryHat = accessoryLegacy.hats.wizard_hat!;
+  accessoryHat.hairMode = 'accessory';
+  accessoryHat.hidesHairTop = true;
+  const accessoryPlayer = createRigPlayer(accessoryLegacy);
+  accessoryPlayer.setOutfit(null);
+  accessoryPlayer.setHat('wizard_hat');
+  assertSameFrame(accessoryPlayer.renderFrame(), accessoryReference, 'hairMode wins over hidesHairTop');
+});
