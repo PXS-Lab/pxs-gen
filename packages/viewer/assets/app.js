@@ -2398,6 +2398,7 @@ export async function startStudio() {
     outfitLabel = (id) => outfitCatalog.find((outfit) => outfit.id === id)?.label ?? id;
     const cached = rigStates.get(entry.id);
     state = cached ?? createRigState(bundle, applyParams);
+    revealAction(state.action);
     if (cached && overridesByRig[entry.id]) state.overrides = overridesByRig[entry.id];
     rigStates.set(entry.id, state);
     overridesByRig[entry.id] = state.overrides;
