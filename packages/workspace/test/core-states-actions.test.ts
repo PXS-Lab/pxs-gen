@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { emitAction, PART_MASK_LAYERS, renderSide2Frame, type ActionSpec, type EmittedAction } from '../src/ik-emitter.ts';
+import { decodeSpriteIndices, type RigCharacterBundle, type SerializedActionSingle } from '../src/rig-pipeline.ts';
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 
 const ACTIONS_DIR = fileURLToPath(new URL('../actions/side_chibi_64', import.meta.url));
@@ -144,6 +145,16 @@ const EXISTING_ACTIONS: Record<string, ActionSpec> = {
   },
 };
 
+const EXISTING_ACTION_OBJECT_SHA256: Record<string, string> = {
+  idle: 'e8f7d110775d88fefc22bfdfdce82567fe5907c8a2515d64367a7bbcc535be20',
+  walk: '2542ed1fd49ac24eccd46c9cb1860bde2652d2be0f4ac4ac35e14ddaa6165f1b',
+  run: '4c605a7be5692312639de3e8f92f22e19dbe8cd019756e9f40c2d8983a86dbbd',
+  jump: '8ef7d0e3a2bf539a62314a67cee09b10f056692e6a4021deb4eaf27191d4fd2d',
+  attack: '2fa96e598d35a45c2a00504e2b84f22cad84fa0617fc833ff1bd0f212cf4ae5d',
+  hit: '5426859fcf45019b8ea147bc65185a70da3444dcc89e1a4ee255a3238daf84bd',
+  cast: 'cdeb98cf6cf3941e2b59bcf3845663f6a6bc9e84706477606d9195928e0cb61b',
+};
+
 const EXISTING_FRAME_BASELINES: Record<string, string[]> = {
   idle: [
     '44bfb50d9f30b7bff8d0c53e067e3a9c822dda1a82eed12009bb3cb09cabb5cd',
@@ -192,6 +203,31 @@ const EXISTING_FRAME_BASELINES: Record<string, string[]> = {
 const loadAction = async (id: string): Promise<ActionSpec> => JSON.parse(
   await readFile(join(ACTIONS_DIR, `${id}.json`), 'utf8'),
 ) as ActionSpec;
+
+const loadCompiledRig = async (): Promise<RigCharacterBundle> => JSON.parse(
+  await readFile(new URL('../rigs/side_chibi_64_mvp/rig.json', import.meta.url), 'utf8'),
+) as RigCharacterBundle;
+
+interface IndexedPayload {
+  width: number;
+  height: number;
+  indices: string;
+  codec?: 'raw-b64/1' | 'rle-b64/1';
+}
+
+function collectIndexedPayloads(value: unknown, out: IndexedPayload[]): void {
+  if (value === null || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectIndexedPayloads(item, out));
+    return;
+  }
+  const object = value as Record<string, unknown>;
+  if (typeof object.indices === 'string') {
+    out.push(object as unknown as IndexedPayload);
+    return;
+  }
+  Object.values(object).forEach((child) => collectIndexedPayloads(child, out));
+}
 
 const frameHash = (frame: ReturnType<typeof renderSide2Frame>): string => {
   const hash = createHash('sha256');
@@ -362,6 +398,65 @@ test('existing action frame RGBA and part masks stay byte-identical', async () =
       assert.equal(frameHash(frame), expected[frameIndex], `${id} frame ${frameIndex + 1} changed from the pre-fix baseline`);
     });
   }
+});
+
+test('compiled rig contains fourteen actions and preserves the original seven action objects', async () => {
+  const rig = await loadCompiledRig();
+  assert.equal(Object.keys(rig.actions).length, 14);
+  for (const id of Object.keys(CORE_STATES)) assert.ok(rig.actions[id], `${id} must be compiled`);
+  for (const [id, expected] of Object.entries(EXISTING_ACTION_OBJECT_SHA256)) {
+    assert.equal(
+      createHash('sha256').update(JSON.stringify(rig.actions[id])).digest('hex'),
+      expected,
+      `${id} compiled action object changed from the baseline`,
+    );
+  }
+});
+
+test('compiled cast keeps the exact front-hover socket sequence', async () => {
+  const rig = await loadCompiledRig();
+  const cast = rig.actions.cast as SerializedActionSingle;
+  assert.deepEqual(
+    cast.sockets.map((frame) => frame.sockets.weapon_float.layer),
+    ['front', 'front', 'front', 'front'],
+  );
+  const positions = cast.sockets
+    .map((frame) => `${frame.sockets.weapon_float.x},${frame.sockets.weapon_float.y}`)
+    .join('/');
+  assert.equal(`${positions} front`, '50,38/50,30/54,34/50,40 front');
+});
+
+test('compiled core-state payloads use rle-b64/1 and decode at their declared size', async () => {
+  const rig = await loadCompiledRig();
+  for (const id of Object.keys(CORE_STATES)) {
+    const action = rig.actions[id] as SerializedActionSingle;
+    const spec = await loadAction(id);
+    assert.equal(action.frameDurationMs, spec.frameDurationMs, `${id}.frameDurationMs`);
+    assert.equal(action.loop, spec.loop, `${id}.loop`);
+    assert.equal(action.weaponSocket, spec.weaponSocket, `${id}.weaponSocket`);
+    assert.ok(action.hairLayers, `${id}.hairLayers`);
+    assert.ok(action.outfits?.adventurer_tunic, `${id}.adventurer_tunic`);
+    assert.ok(action.outfits?.mage_robe, `${id}.mage_robe`);
+    const payloads: IndexedPayload[] = [];
+    collectIndexedPayloads(action, payloads);
+    assert.equal(payloads.length, 21, `${id} indexed payload count`);
+    for (const payload of payloads) {
+      assert.equal(payload.codec, 'rle-b64/1', `${id} codec`);
+      assert.equal(
+        decodeSpriteIndices(payload).length,
+        payload.width * payload.height,
+        `${id} decoded size`,
+      );
+    }
+  }
+});
+
+test('Viewer mvp data is byte-identical to the compiled rig', async () => {
+  const [rig, viewer] = await Promise.all([
+    readFile(new URL('../rigs/side_chibi_64_mvp/rig.json', import.meta.url)),
+    readFile(new URL('../../viewer/assets/mvp-data.json', import.meta.url)),
+  ]);
+  assert.equal(Buffer.compare(rig, viewer), 0);
 });
 
 test('every core-state frame is one 4-connected opaque silhouette', async () => {
