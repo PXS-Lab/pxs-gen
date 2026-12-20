@@ -79,7 +79,7 @@ const ACTION_MATRIX = [
   { id: 'jump', frameDurationMs: 140, loop: false, weaponSocket: 'weapon_float', preserveAirLift: true },
   { id: 'attack', frameDurationMs: 110, loop: false, weaponSocket: 'hand_R', preserveAirLift: false },
   { id: 'hit', frameDurationMs: 120, loop: false, weaponSocket: 'weapon_float', preserveAirLift: false },
-  { id: 'cast', frameDurationMs: 150, loop: false, weaponSocket: 'hand_R', preserveAirLift: false },
+  { id: 'cast', frameDurationMs: 170, loop: false, weaponSocket: 'weapon_float', preserveAirLift: true },
 ] as const;
 const NEW_ACTION_IDS = ['idle', 'run', 'jump', 'hit', 'cast'] as const;
 const loadAction = async (id: string): Promise<ActionSpec> => JSON.parse(
@@ -670,7 +670,7 @@ test('outfit layers stay transparent above neckY, cover Z2 below neckY, differ p
 
   assert.equal(resolveWeaponCarry(undefined, 'iron_sword', walk.weaponSocket), 'float');
   assert.equal(resolveWeaponCarry(undefined, 'iron_sword', attack.weaponSocket), 'hand');
-  assert.equal(resolveWeaponCarry(undefined, 'crystal_staff', bundle.actions.cast!.weaponSocket), 'hand');
+  assert.equal(resolveWeaponCarry(undefined, 'crystal_staff', bundle.actions.cast!.weaponSocket), 'float');
   assert.equal(weaponSocketForCarry('float'), 'weapon_float');
   assert.equal(weaponSocketForCarry('back'), 'back');
   assert.equal(weaponSocketForCarry('hand'), 'hand_R');

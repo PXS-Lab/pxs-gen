@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import type { ActionSpec } from '../src/ik-emitter.ts';
+import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
+import {
+  renderHairLayer,
+  renderOutfitLayer,
+  renderSerialized,
+  type RigCharacterBundle,
+  type SerializedActionSingle,
+} from '../src/rig-pipeline.ts';
+
+const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+const RIG_PATH = join(REPO_ROOT, 'packages/workspace/rigs/side_chibi_64_mvp/rig.json');
+const ACTIONS_DIR = join(REPO_ROOT, 'packages/workspace/actions/side_chibi_64');
+type LegacyRigBundle = Omit<RigCharacterBundle, 'actions'> & { actions: Record<string, SerializedActionSingle> };
+
+const loadAction = async (id: string): Promise<ActionSpec> => JSON.parse(
+  await readFile(join(ACTIONS_DIR, `${id}.json`), 'utf8'),
+) as ActionSpec;
+
+const loadBundle = async (): Promise<LegacyRigBundle> => JSON.parse(
+  await readFile(RIG_PATH, 'utf8'),
+) as LegacyRigBundle;
+
+test('cast preset and compiled bundle use weapon_float while attack keeps hand_R', async () => {
+  const cast = await loadAction('cast');
+  const attack = await loadAction('attack');
+  assert.equal(cast.frameDurationMs, 170);
+  assert.equal(cast.loop, false);
+  assert.equal(cast.weaponSocket, 'weapon_float');
+  assert.equal(cast.preserveAirLift, true);
+  assert.equal(attack.weaponSocket, 'hand_R');
+  const bundle = await loadBundle();
+  assert.equal(bundle.actions.cast!.weaponSocket, 'weapon_float');
+  assert.equal(bundle.actions.attack!.weaponSocket, 'hand_R');
+});
+
+test('cast frames 1-2 stay airborne above grounded frames 0 and 3', async () => {
+  const bundle = await loadBundle();
+  const cell = bundle.cell;
+  const action = bundle.actions.cast!;
+  const frames = bundle.telemetry.extraction.cast!.frames;
+  assert.equal(frames.length, 4);
+  const footYs = frames.map((frame) => frame.footY ?? Infinity);
+  assert.equal(footYs[0], 59, 'cast frame 0 stays grounded');
+  assert.equal(footYs[3], 59, 'cast frame 3 stays grounded');
+  for (const airborne of [1, 2]) {
+    for (const grounded of [0, 3]) {
+      assert.ok(
+        footYs[grounded]! - footYs[airborne]! >= 1,
+        `cast frame ${airborne} footY=${footYs[airborne]} must be lifted above grounded frame ${grounded} footY=${footYs[grounded]}`,
+      );
+    }
+  }
+  const strip = renderSerialized(action.strip, 'original');
+  const lowestOpaqueY = (frameIndex: number): number => {
+    let lowest = -1;
+    for (let y = 0; y < strip.height; y += 1) {
+      for (let x = 0; x < cell; x += 1) {
+        if (strip.rgba[(y * strip.width + frameIndex * cell + x) * 4 + 3]! < 128) continue;
+        if (y > lowest) lowest = y;
+      }
+    }
+    assert.ok(lowest >= 0, `cast frame ${frameIndex} has opaque pixels`);
+    return lowest;
+  };
+  const renderedLowest = [0, 1, 2, 3].map(lowestOpaqueY);
+  for (const airborne of [1, 2]) {
+    for (const grounded of [0, 3]) {
+      assert.ok(
+        renderedLowest[airborne]! < renderedLowest[grounded]!,
+        `cast frame ${airborne} lowest opaque y=${renderedLowest[airborne]} must be above grounded frame ${grounded} lowest opaque y=${renderedLowest[grounded]}`,
+      );
+    }
+  }
+});
+
+test('cast head_top sockets stay locked to the extracted head across all 4 frames', async () => {
+  const bundle = await loadBundle();
+  const cell = bundle.cell;
+  const headBox = SIDE_CHIBI_64_PROFILE.headHairSplit.headBox;
+  const x0 = Math.floor(headBox.x0 * cell), x1 = Math.ceil(headBox.x1 * cell) - 1;
+  const y0 = Math.floor(headBox.y0 * cell), y1 = Math.ceil(headBox.y1 * cell) - 1;
+  const action = bundle.actions.cast!;
+  const strip = renderSerialized(action.strip, 'original');
+  for (let f = 0; f < 4; f += 1) {
+    let minX = cell, maxX = -1, minY = cell;
+    for (let y = y0; y <= y1; y += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        if (strip.rgba[(y * strip.width + f * cell + x) * 4 + 3]! < 128) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+      }
+    }
+    const socket = action.sockets[f]!.sockets.head_top;
+    assert.ok(Math.abs(socket.x - Math.round((minX + maxX) / 2)) <= 1, `cast frame ${f} head_top.x drift`);
+    assert.ok(Math.abs(socket.y - minY) <= 1, `cast frame ${f} head_top.y drift`);
+  }
+});
+
+test('cast outfit layers stay transparent above tracked neckY across all frames', async () => {
+  const bundle = await loadBundle();
+  const cell = bundle.cell;
+  const profile = SIDE_CHIBI_64_PROFILE;
+  const refHeadTopY = Math.round(profile.footY - profile.body.headY - profile.body.headRy);
+  const action = bundle.actions.cast!;
+  for (const outfitId of ['adventurer_tunic', 'mage_robe'] as const) {
+    const set = action.outfits?.[outfitId];
+    assert.ok(set, `cast ${outfitId} must have outfit layers`);
+    assert.equal(set.frames.length, 4);
+    for (let f = 0; f < 4; f += 1) {
+      const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top.y - refHeadTopY);
+      const frameNeckCut = Math.min(cell, Math.max(0, Math.ceil(profile.neckY * cell) + frameHeadDy));
+      const layer = renderOutfitLayer(set.frames[f]!, set, 'original');
+      let opaquePixels = 0;
+      for (let y = 0; y < cell; y += 1) {
+        for (let x = 0; x < cell; x += 1) {
+          const alpha = layer.rgba[(y * cell + x) * 4 + 3]!;
+          if (alpha >= 128) {
+            opaquePixels += 1;
+            assert.ok(y >= frameNeckCut, `cast ${outfitId} frame ${f} leaks above frameNeckCut=${frameNeckCut} at (${x},${y})`);
+          }
+        }
+      }
+      assert.ok(opaquePixels > 0, `cast ${outfitId} frame ${f} must have opaque pixels`);
+    }
+  }
+});
+
+test('cast hair layers stay inside shifted headBox above tracked neckY', async () => {
+  const bundle = await loadBundle();
+  const cell = bundle.cell;
+  const profile = SIDE_CHIBI_64_PROFILE;
+  const headBox = profile.headHairSplit.headBox;
+  const minX = Math.floor(headBox.x0 * cell);
+  const maxX = Math.ceil(headBox.x1 * cell) - 1;
+  const refHeadTopY = Math.round(profile.footY - profile.body.headY - profile.body.headRy);
+  const action = bundle.actions.cast!;
+  const hair = action.hairLayers;
+  assert.ok(hair, 'cast must have hair layers');
+  assert.equal(hair.frames.length, 4);
+  for (let f = 0; f < 4; f += 1) {
+    const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top.y - refHeadTopY);
+    const minY = Math.floor(headBox.y0 * cell) + frameHeadDy;
+    const maxYExclusive = Math.min(
+      Math.ceil(headBox.y1 * cell) + frameHeadDy,
+      Math.ceil(profile.neckY * cell) + frameHeadDy,
+    );
+    const frame = hair.frames[f]!;
+    for (const layerKey of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
+      const layer = renderHairLayer(frame[layerKey], hair, 'original');
+      let opaquePixels = 0;
+      for (let y = 0; y < cell; y += 1) {
+        for (let x = 0; x < cell; x += 1) {
+          if (layer.rgba[(y * cell + x) * 4 + 3]! < 128) continue;
+          opaquePixels += 1;
+          assert.ok(x >= minX && x <= maxX, `cast ${layerKey} frame ${f} opaque pixel x=${x} outside headBox [${minX},${maxX}]`);
+          assert.ok(y >= minY && y < maxYExclusive, `cast ${layerKey} frame ${f} opaque pixel y=${y} outside [${minY},${maxYExclusive})`);
+        }
+      }
+      assert.ok(opaquePixels > 0, `cast ${layerKey} frame ${f} must have opaque pixels`);
+    }
+  }
+});
