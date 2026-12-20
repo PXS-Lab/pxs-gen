@@ -15,9 +15,9 @@
     "aliases": ["fall"]
   },
   "frames": [
-    { "bob": -3.0, "airLift": 7.2, "leanDeg": 55, "legRFwd": 8.0, "legLFwd": 6.0, "footRLift": 8.0, "footLLift": 7.0, "toeRPitch": -50, "toeLPitch": -45, "armRSwing": -78, "armLSwing": 84, "elbowRBend": 28, "elbowLBend": 34 },
-    { "bob": -1.6, "airLift": 5.2, "leanDeg": 40, "legRFwd": 9.0, "legLFwd": 7.0, "footRLift": 7.0, "footLLift": 6.0, "toeRPitch": -46, "toeLPitch": -40, "armRSwing": -68, "armLSwing": 74, "elbowRBend": 34, "elbowLBend": 40 },
-    { "bob": 0.8, "airLift": 3.2, "leanDeg": 25, "legRFwd": 7.0, "legLFwd": 5.0, "footRLift": 5.0, "footLLift": 4.0, "toeRPitch": -38, "toeLPitch": -32, "armRSwing": -48, "armLSwing": 54, "elbowRBend": 42, "elbowLBend": 48 },
+    { "bob": -5.0, "airLift": 7.2, "leanDeg": 55, "legRFwd": 8.0, "legLFwd": 6.0, "footRLift": 8.0, "footLLift": 7.0, "toeRPitch": -50, "toeLPitch": -45, "armRSwing": -78, "armLSwing": 84, "elbowRBend": 28, "elbowLBend": 34 },
+    { "bob": -2.6, "airLift": 5.2, "leanDeg": 40, "legRFwd": 9.0, "legLFwd": 7.0, "footRLift": 7.0, "footLLift": 6.0, "toeRPitch": -46, "toeLPitch": -40, "armRSwing": -68, "armLSwing": 74, "elbowRBend": 34, "elbowLBend": 40 },
+    { "bob": -0.2, "airLift": 3.2, "leanDeg": 25, "legRFwd": 7.0, "legLFwd": 5.0, "footRLift": 5.0, "footLLift": 4.0, "toeRPitch": -38, "toeLPitch": -32, "armRSwing": -48, "armLSwing": 54, "elbowRBend": 42, "elbowLBend": 48 },
     { "bob": 1.2, "airLift": 0, "leanDeg": 10, "legRFwd": -4.0, "legLFwd": 4.0, "footRLift": 0, "footLLift": 0, "toeRPitch": -20, "toeLPitch": -8, "armRSwing": 30, "armLSwing": 40, "elbowRBend": 48, "elbowLBend": 54 }
   ]
 }

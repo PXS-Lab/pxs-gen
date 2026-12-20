@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -143,9 +144,63 @@ const EXISTING_ACTIONS: Record<string, ActionSpec> = {
   },
 };
 
+const EXISTING_FRAME_BASELINES: Record<string, string[]> = {
+  idle: [
+    '44bfb50d9f30b7bff8d0c53e067e3a9c822dda1a82eed12009bb3cb09cabb5cd',
+    '4332758395bdf95cbb13a09c3d2a5e4fd0c27371adb85fb0bf7e9f34895d8964',
+    '7fdda796039470ab0be1a558f059a2cb555ea1e4b6e2b1b672fb6f2912329bf4',
+    '4332758395bdf95cbb13a09c3d2a5e4fd0c27371adb85fb0bf7e9f34895d8964',
+  ],
+  walk: [
+    '30d4fbc0221c5baaead6ecea621b5a07211707a5e8832ffb9d6b5707f7ce9460',
+    'a3681634d2cf0c541098e53282d7e743d4d38def321d67abd05dfa7ee550f04a',
+    '193bad0ffc57b4ccb2b053850742f508f1b897775e5d1d2a20c661adde8eec72',
+    'd6224ecb325c319d6527003a716d6beee8d5dc59d74e84bfb8771f28a7964bbe',
+  ],
+  run: [
+    '8e6c26b879f9506e34d7e2684dd01129fab79e812fc4318408b17e8190553610',
+    'de26955a95949d3e76707518d8327f83718182a216433b5bdaa68c2322ec572d',
+    '8c9a63650c4d9ff24dff6c87fd04450303fea8cc1ff8ca977c84daa44a821dcd',
+    'c732847e960327c78f662bd532d1b85225eebdcdf1e252b3c38413fffcb9fc4f',
+  ],
+  jump: [
+    'b77085ab8d97d05846ed58effff8740e81561c34252c8272f93bada642c4b674',
+    '39f1785166be6eb8c9bce7ab14e6f494b9b459b95a6cd72b4082b46b5d87277d',
+    '5799bc8736493f7e45da64858ed946c19c9b9da1dc0d5c6f8c680473eeb1e557',
+    '4c3f7aca35c57c1f0d8329acfdee0051bd69cd45d45500f6cdd5cc8ed193c7b3',
+  ],
+  attack: [
+    '540ba863a72fd8a01113c821fa5839cb808c63541d0c07342933dc32649e72ba',
+    'e21fbaf741f41d9c75b364b051dfc8f82a797f70b2076a96fa028b2ea33ca3d3',
+    'b6cea7a53bd748f02521dee9ebcb5c95254d828571968533f6e9b91391ff9237',
+    'beca8602b96d8d74179e4b9c71c8ce5b2c8f41bc4417ebbd80191b10ad13ec0d',
+  ],
+  hit: [
+    '454de60d9d5cac6e705206e847cd547f670a419bc5ca1f7ca077fd7a7f50ba6f',
+    'f1e38c24260f703117ebf2e8f1b81ad2166ad5f12e3b97f0d11dd6e03224903b',
+    '41f6216ea7729ba100f16aba4f1e22d17f3998503724621d4b40745f0390e15d',
+    '5e0ab9a69bc66cc8e3a7d093e1e38d5196a9f189ed7a4840b47b09981889a6c5',
+  ],
+  cast: [
+    '44369fe579e8cd2b92c68ed1db9323c96ed6d28f1d889915d937937f8fb5850c',
+    '1ccd643d742b9cdb313d80c76d8477927e2d76cd54ffcb0a1a3caa648b1c25ab',
+    '257daa8e901a3521dcc4adeb84fc94126e2c7e8acd310b7d20fdb95e90d13a5a',
+    '6c78ba46244ea60dfdd4b38418ad040489eee0c1bd8553c6531bd0593a923c53',
+  ],
+};
+
 const loadAction = async (id: string): Promise<ActionSpec> => JSON.parse(
   await readFile(join(ACTIONS_DIR, `${id}.json`), 'utf8'),
 ) as ActionSpec;
+
+const frameHash = (frame: ReturnType<typeof renderSide2Frame>): string => {
+  const hash = createHash('sha256');
+  hash.update('rgba\0');
+  hash.update(frame.rgba);
+  hash.update('partIds\0');
+  hash.update(frame.partIds);
+  return hash.digest('hex');
+};
 
 const silhouetteBounds = (emitted: EmittedAction) => emitted.sockets.frames.map((_, frameIndex) => {
   const center = SIDE_CHIBI_64_PROFILE.virtualGrid.centers[frameIndex]!;
@@ -274,4 +329,46 @@ test('all core-state frames keep clear space from the 64x64 cell boundaries', as
     });
   }
   assert.deepEqual(contacts, []);
+});
+
+test('existing action frame RGBA and part masks stay byte-identical', async () => {
+  for (const [id, expected] of Object.entries(EXISTING_FRAME_BASELINES)) {
+    const action = await loadAction(id);
+    assert.equal(action.frames.length, expected.length, id);
+    action.frames.forEach((keyframe, frameIndex) => {
+      const frame = renderSide2Frame(keyframe, SIDE_CHIBI_64_PROFILE, frameIndex, id);
+      assert.equal(frameHash(frame), expected[frameIndex], `${id} frame ${frameIndex + 1} changed from the pre-fix baseline`);
+    });
+  }
+});
+
+test('every core-state frame is one 4-connected opaque silhouette', async () => {
+  const failures = [];
+  const cell = SIDE_CHIBI_64_PROFILE.cell;
+  for (const id of Object.keys(CORE_STATES)) {
+    const action = await loadAction(id);
+    action.frames.forEach((keyframe, frameIndex) => {
+      const { rgba } = renderSide2Frame(keyframe, SIDE_CHIBI_64_PROFILE, frameIndex, id);
+      const visited = new Uint8Array(cell * cell);
+      let components = 0;
+      for (let start = 0; start < cell * cell; start += 1) {
+        if (visited[start] || rgba[start * 4 + 3] === 0) continue;
+        components += 1;
+        const stack = [start];
+        visited[start] = 1;
+        while (stack.length > 0) {
+          const index = stack.pop()!;
+          const x = index % cell, y = Math.floor(index / cell);
+          const neighbors = [x > 0 ? index - 1 : -1, x < cell - 1 ? index + 1 : -1, y > 0 ? index - cell : -1, y < cell - 1 ? index + cell : -1];
+          for (const neighbor of neighbors) {
+            if (neighbor < 0 || visited[neighbor] || rgba[neighbor * 4 + 3] === 0) continue;
+            visited[neighbor] = 1;
+            stack.push(neighbor);
+          }
+        }
+      }
+      if (components !== 1) failures.push(`${id} frame ${frameIndex + 1}: ${components} components`);
+    });
+  }
+  assert.deepEqual(failures, []);
 });
