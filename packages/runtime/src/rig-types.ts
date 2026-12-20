@@ -1,0 +1,257 @@
+/**
+ * Serialized `pxs-rig-character/1` contract mirrored for the zero-dep runtime.
+ *
+ * Structural copy of the workspace rig pipeline/profile/slot types so the
+ * runtime package never imports `@pxs-gen/workspace`. Indexed sprites/layers
+ * carry an optional `codec`; omitting it means legacy `raw-b64/1`.
+ */
+
+export type RigIndicesCodec = 'raw-b64/1' | 'rle-b64/1';
+
+export type Rgb = readonly [number, number, number];
+export type SemanticGroup = 'hair' | 'skin' | 'outfit' | 'accent' | 'outline';
+export type PalettePresetName = 'original' | 'ember' | 'frost' | 'forest';
+
+export interface PaletteLutSet {
+  original: Rgb[];
+  ember: Rgb[];
+  frost: Rgb[];
+  forest: Rgb[];
+  [preset: string]: Rgb[];
+}
+
+export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'quad_pet_64';
+export type SocketId = 'hand_R' | 'hand_L' | 'head_top' | 'back' | 'weapon_float';
+export type SocketLayer = 'back' | 'front';
+export type HairOcclusionMode = 'helmet' | 'hat' | 'accessory';
+export type WeaponCarryMode = 'float' | 'back' | 'hand';
+export type ActionWeaponSocket = 'weapon_float' | 'hand_R';
+export type MountKind = 'weapon_grip' | 'headwear' | 'back';
+export type RigLayerKey =
+  | 'back'
+  | 'hair_back'
+  | 'base_body'
+  | 'outfit'
+  | 'hair_bangs'
+  | 'hair_top'
+  | 'front'
+  | 'outline';
+
+/** Direction code (`R`/`L` for side2, `S`/`E`/`N`/`W` for topdown4/iso8). */
+export type RigDirection = string;
+
+export interface SocketPose {
+  x: number;
+  y: number;
+  z: number;
+  angleDeg: number;
+  layer: SocketLayer;
+}
+
+export interface FrameSockets {
+  frame: number;
+  sockets: Record<SocketId, SocketPose>;
+}
+
+export interface SerializedIndexedSprite {
+  width: number;
+  height: number;
+  transparentIndex: number;
+  /** Base64-encoded palette indices, row-major (see `codec`). */
+  indices: string;
+  /** Encoding of `indices`; omitted means `raw-b64/1`. */
+  codec?: RigIndicesCodec;
+  palette: Rgb[];
+  groups: SemanticGroup[];
+  luts: PaletteLutSet;
+}
+
+export interface SerializedIndexedLayer {
+  width: number;
+  height: number;
+  transparentIndex: number;
+  /** Base64-encoded palette indices, row-major; indices refer to the parent palette. */
+  indices: string;
+  /** Encoding of `indices`; omitted means `raw-b64/1`. */
+  codec?: RigIndicesCodec;
+}
+
+export interface SerializedHairFrame {
+  frame: number;
+  hair_bangs: SerializedIndexedLayer;
+  hair_back: SerializedIndexedLayer;
+  hair_top: SerializedIndexedLayer;
+}
+
+export interface SerializedHairLayers {
+  transparentIndex: number;
+  palette: Rgb[];
+  groups: SemanticGroup[];
+  luts: PaletteLutSet;
+  frames: SerializedHairFrame[];
+}
+
+/** Independent indexed layer family with its own native palette + semantic LUTs. */
+export interface SerializedLayerSet {
+  transparentIndex: number;
+  palette: Rgb[];
+  groups: SemanticGroup[];
+  luts: PaletteLutSet;
+  frames: SerializedIndexedLayer[];
+}
+
+export interface SerializedOutfitInfo {
+  id: string;
+  label: string;
+}
+
+export interface SerializedActionDirection {
+  /** Horizontal base_body indexed strip: width = cell*frameCount, height = cell. */
+  strip: SerializedIndexedSprite;
+  /** Hair layers with their own palette/LUT. */
+  hairLayers?: SerializedHairLayers;
+  /** Outfit layers keyed by outfit id; each frame is transparent above neckY. */
+  outfits?: Record<string, SerializedLayerSet>;
+  sockets: FrameSockets[];
+  zOrder?: readonly RigLayerKey[];
+}
+
+export interface SerializedActionCommon {
+  id: string;
+  frameDurationMs: number;
+  loop: boolean;
+  /** Default weapon socket for this action: walk/idle/run/jump float, attack* hand_R. */
+  weaponSocket: ActionWeaponSocket;
+}
+
+export interface SerializedActionSingle extends SerializedActionCommon, SerializedActionDirection {
+  directions?: undefined;
+}
+
+export interface SerializedActionMulti extends SerializedActionCommon {
+  /** Canonical-direction views keyed by direction code (mirrors are derived). */
+  directions: Record<string, SerializedActionDirection>;
+  strip?: undefined;
+  hairLayers?: undefined;
+  outfits?: undefined;
+  sockets?: undefined;
+  zOrder?: undefined;
+}
+
+export type SerializedAction = SerializedActionSingle | SerializedActionMulti;
+
+export interface SerializedGear {
+  id: string;
+  label: string;
+  kind: 'weapon' | 'hat';
+  mount: MountKind;
+  socket: SocketId;
+  rotateWithSocket: boolean;
+  defaultAxisDeg: number;
+  anchor: { x: number; y: number };
+  /** Viewport-space offset applied after socket placement. */
+  offset: { x: number; y: number };
+  nativeSize: [number, number];
+  targetSize: [number, number];
+  /** Headgear hair occlusion mode; non-headwear gear is 'accessory'. */
+  hairMode: HairOcclusionMode;
+  sprite: SerializedIndexedSprite;
+}
+
+export interface RigTelemetry {
+  extraction?: Record<string, {
+    leak_pct: number;
+    var_score: number;
+    floatingFootAlert: boolean;
+    nativePitch?: readonly [number, number];
+    frames: Array<{ frame: number; h: number; w: number; y0?: number; y1?: number; footY?: number | null }>;
+  }>;
+  gear?: Record<string, {
+    nativeSize: [number, number];
+    targetSize: [number, number];
+    step: [number, number];
+    leak_pct: number;
+  }>;
+  palette?: {
+    colors: number;
+    mse: number;
+    maxError: number;
+    groups: Record<SemanticGroup, number>;
+  };
+  layerAlign?: {
+    hair: Record<string, Array<{ dx: number; dy: number }>>;
+    outfits: Record<string, Record<string, Array<{ dx: number; dy: number }>>>;
+  };
+}
+
+export type RigSlotId = 'weapon' | 'weapon_float' | 'headgear' | 'hair_top';
+
+export interface SlotPoint {
+  x?: number;
+  y?: number;
+}
+
+export interface GearAllOverride {
+  offset?: SlotPoint;
+  anchor?: SlotPoint;
+  rotationDeg?: number;
+  layer?: SocketLayer;
+  scale?: number;
+}
+
+export interface ItemAllOverride extends GearAllOverride {
+  hairMode?: HairOcclusionMode;
+  /** Legacy pre-hairMode flag (true -> 'hat', false -> 'accessory'). */
+  hidesHairTop?: boolean;
+  /** Weapon carry override: float (weapon_float), back, hand (hand_R). */
+  carryMode?: WeaponCarryMode;
+}
+
+export interface FrameSlotOverride {
+  dx?: number;
+  dy?: number;
+  angleDeg?: number;
+  layer?: SocketLayer;
+}
+
+export interface SlotOverride {
+  all?: GearAllOverride;
+  frames?: Record<string, Record<string, FrameSlotOverride>>;
+}
+
+export interface ItemOverride {
+  all?: ItemAllOverride;
+  frames?: Record<string, Record<string, FrameSlotOverride>>;
+}
+
+export interface SlotOverrides {
+  schemaVersion: 'pxs-slot-overrides/1';
+  slots: Partial<Record<RigSlotId, SlotOverride>>;
+  items?: Record<string, ItemOverride>;
+}
+
+export interface RigCharacterBundle {
+  schemaVersion: 'pxs-rig-character/1';
+  id: string;
+  profile: RigProfileId;
+  cell: number;
+  viewport: { width: number; height: number; baseOffsetY: number };
+  actions: Record<string, SerializedAction>;
+  weapons: Record<string, SerializedGear>;
+  hats: Record<string, SerializedGear>;
+  /** Outfit catalog (Base only/none is implicit and not listed). */
+  outfits: Record<string, SerializedOutfitInfo>;
+  defaultOutfit?: string;
+  telemetry: RigTelemetry;
+  /** Optional persisted slot calibration. */
+  slotOverrides?: SlotOverrides;
+}
+
+export interface RigRenderState {
+  actionId: string;
+  direction: RigDirection;
+  frameIndex: number;
+  frameCount: number;
+  elapsedMs: number;
+  finished: boolean;
+}
