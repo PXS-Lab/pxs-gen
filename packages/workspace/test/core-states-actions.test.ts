@@ -331,6 +331,25 @@ test('all core-state frames keep clear space from the 64x64 cell boundaries', as
   assert.deepEqual(contacts, []);
 });
 
+test('final 192x108 cards keep outer-frame silhouettes off the canvas edges', async () => {
+  const failures = [];
+  for (const id of Object.keys(CORE_STATES)) {
+    const emitted = emitAction({ action: await loadAction(id), profile: SIDE_CHIBI_64_PROFILE });
+    const { width, height, ids } = emitted.partMask;
+    const sides = new Set<string>();
+    for (let y = 0; y < height; y += 1) {
+      if (ids[y * width] !== 0) sides.add('left');
+      if (ids[y * width + width - 1] !== 0) sides.add('right');
+    }
+    for (let x = 0; x < width; x += 1) {
+      if (ids[x] !== 0) sides.add('top');
+      if (ids[(height - 1) * width + x] !== 0) sides.add('bottom');
+    }
+    if (sides.size > 0) failures.push(`${id}: ${[...sides].join(', ')}`);
+  }
+  assert.deepEqual(failures, []);
+});
+
 test('existing action frame RGBA and part masks stay byte-identical', async () => {
   for (const [id, expected] of Object.entries(EXISTING_FRAME_BASELINES)) {
     const action = await loadAction(id);
