@@ -379,27 +379,28 @@ const CAST_FRONT_HOVER_XY = [
   [50, 40],
 ] as const;
 
-/** Resolves the action-aware weapon float while preserving each perspective's defaults. */
+/** Resolves the action-aware weapon float while preserving each derivation mode's defaults. */
 export function resolveWeaponFloatSocket(
   profile: RigProfile,
   actionId: string,
   frameIndex: number,
   back: SocketPose,
+  mode: 'keyframe' | 'silhouette',
 ): SocketPose {
   const floatDef = profile.sockets.weapon_float;
-  const projected = profile.perspective.kind === 'side2';
+  const keyframe = mode === 'keyframe';
   const offsetX = floatDef.offset?.x ?? 0;
   const offsetY = floatDef.offset?.y ?? 0;
-  const floatBob = projected
+  const floatBob = keyframe
     ? profile.weaponFloatBob[frameIndex % Math.max(1, profile.weaponFloatBob.length)] ?? 0
     : 0;
   const castPosition = profile.id === 'side_chibi_64' && actionId === 'cast'
     ? CAST_FRONT_HOVER_XY[frameIndex]
     : undefined;
   return {
-    x: castPosition?.[0] ?? (projected ? round1(back.x + offsetX) : back.x + offsetX),
-    y: castPosition?.[1] ?? (projected ? round1(back.y + offsetY + floatBob) : back.y + offsetY),
-    z: projected ? round1(back.z - 0.4) : floatDef.zBias,
+    x: castPosition?.[0] ?? (keyframe ? round1(back.x + offsetX) : back.x + offsetX),
+    y: castPosition?.[1] ?? (keyframe ? round1(back.y + offsetY + floatBob) : back.y + offsetY),
+    z: keyframe ? round1(back.z - 0.4) : floatDef.zBias,
     angleDeg: 0,
     layer: castPosition ? 'front' : floatDef.layer,
   };
@@ -505,7 +506,7 @@ export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameI
     angleDeg: 0,
     layer: profile.sockets.back.layer,
   };
-  const weaponFloat = resolveWeaponFloatSocket(profile, actionId, frameIndex, back);
+  const weaponFloat = resolveWeaponFloatSocket(profile, actionId, frameIndex, back, 'keyframe');
   return {
     rgba: art.rgba,
     partIds: art.partIds,

@@ -1065,7 +1065,7 @@ function deriveSilhouetteSockets(
       hand_L: pose('hand_L', Math.round(handLx), Math.round(armY)),
       head_top: pose('head_top', Math.round(headTop.x + (headOffset.x ?? 0)), Math.round(headTop.y + (headOffset.y ?? 0))),
       back: backSocket,
-      weapon_float: resolveWeaponFloatSocket(profile, actionId, frameIndex, backSocket),
+      weapon_float: resolveWeaponFloatSocket(profile, actionId, frameIndex, backSocket, 'silhouette'),
     },
   };
 }

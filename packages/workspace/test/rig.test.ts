@@ -10,7 +10,7 @@ import { createViewerServer } from '../../viewer/src/static-server.ts';
 import { decodePng, encodePng, type DecodedPng } from '../src/png.ts';
 import { exportCharacter } from '../src/export.ts';
 import { ARCH_GRID, ARCH_GRID_2X4, extractNb3 } from '../src/extract.ts';
-import { emitAction, renderSide2Frame, type ActionSpec } from '../src/ik-emitter.ts';
+import { emitAction, renderSide2Frame, resolveWeaponFloatSocket, type ActionSpec } from '../src/ik-emitter.ts';
 import { buildPaletteLuts, encodeIndexedPng, PALETTE_PRESET_NAMES, quantizeToIndexed } from '../src/indexed-palette.ts';
 import { FACE_BUDGET } from '../src/ref-card.ts';
 import { COZY_48_PROFILE, RIG_PROFILES, SIDE_CHIBI_64_PROFILE, getRigProfile } from '../src/rig-profile.ts';
@@ -197,6 +197,12 @@ test('compileRigCharacter supports 7 actions with preserveAirLift, weaponSocket 
       }, `${id} frame ${frameIndex + 1} keeps the default weapon_float derivation`);
     });
   }
+  const silhouetteBack = { x: 26.84, y: 34.04, z: 9.99, angleDeg: 0, layer: 'back' as const };
+  assert.deepEqual(
+    resolveWeaponFloatSocket(SIDE_CHIBI_64_PROFILE, 'walk', 0, silhouetteBack, 'silhouette'),
+    { x: 16.84, y: 39.04, z: -0.4, angleDeg: 0, layer: 'back' },
+    'silhouette mode keeps the unrounded offset, no bob, and profile zBias',
+  );
   for (const id of ids) {
     const expected = id === 'attack' || id === 'cast' || id === 'hit' ? 'hand_R' : 'weapon_float';
     assert.equal(bundle.actions[id]!.weaponSocket, expected, `${id} weaponSocket`);
