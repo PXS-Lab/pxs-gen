@@ -81,6 +81,10 @@ export function definePxsRig(): boolean {
       this.startController();
     }
 
+    get frame(): RgbaSprite | null {
+      return this.controller?.player.renderFrame() ?? null;
+    }
+
     get vfxBank(): VfxBank | null {
       return this.vfxBankValue;
     }
