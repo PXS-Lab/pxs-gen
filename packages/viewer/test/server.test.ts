@@ -145,6 +145,19 @@ test('serves the viewer stylesheet and shell references both assets', async (t) 
   assert.ok(page.body.includes('./assets/app.js'));
 });
 
+test('serves the rigs manifest and bundle assets from /assets', async (t) => {
+  const { server } = await makeServer(t);
+  const manifest = await readFile(fileURLToPath(new URL('../assets/rigs-manifest.json', import.meta.url)), 'utf8');
+  const manifestResponse = await rawRequest(server.port, '/assets/rigs-manifest.json');
+  assert.equal(manifestResponse.status, 200);
+  assert.equal(manifestResponse.headers['content-type'], 'application/json; charset=utf-8');
+  assert.equal(manifestResponse.body, manifest);
+  const bundleResponse = await rawRequest(server.port, '/assets/mvp-data.json');
+  assert.equal(bundleResponse.status, 200);
+  assert.equal(bundleResponse.headers['content-type'], 'application/json; charset=utf-8');
+  assert.ok(JSON.parse(bundleResponse.body).actions);
+});
+
 test('GET and HEAD are the only served methods', async (t) => {
   const { server } = await makeServer(t);
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {

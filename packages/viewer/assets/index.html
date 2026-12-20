@@ -11,14 +11,19 @@
   <header class="topbar">
     <div class="brand">
       <span class="eyebrow">PXS-GEN / NB3-RIG</span>
-      <h1>Dark Studio <span>side_chibi_64</span></h1>
+      <h1>Dark Studio <span id="rig-profile-name">—</span></h1>
       <p class="subtitle">Non-destructive Z0–Z7 layers · base_body · live outfits · LUT palettes · socketed wardrobe</p>
     </div>
+    <label class="rig-switcher" id="rig-switcher" for="rig-select">
+      <span class="eyebrow">RIG / TEMPLATE</span>
+      <select id="rig-select" aria-label="Rig / template"></select>
+    </label>
     <div class="top-stats" aria-label="Rig summary">
-      <div class="stat"><span>Profile</span><strong>side_chibi_64</strong></div>
-      <div class="stat"><span>Cell</span><strong>64 × 80</strong></div>
-      <div class="stat"><span>Sockets</span><strong>5</strong></div>
-      <div class="stat"><span>Palettes</span><strong>4 LUT</strong></div>
+      <div class="stat"><span>Profile</span><strong id="stat-profile">—</strong></div>
+      <div class="stat"><span>Cell</span><strong id="stat-cell">—</strong></div>
+      <div class="stat"><span>Dirs</span><strong id="stat-dirs">—</strong></div>
+      <div class="stat"><span>Sockets</span><strong id="stat-sockets">—</strong></div>
+      <div class="stat"><span>Palettes</span><strong id="stat-palettes">—</strong></div>
     </div>
   </header>
 
@@ -34,6 +39,7 @@
           <div class="divider"></div>
           <button id="play-toggle" class="btn primary" type="button" aria-pressed="true">Pause</button>
           <button id="step-btn" class="btn" type="button">Step</button>
+          <div id="direction-control" class="segmented direction-control" role="group" aria-label="Direction" hidden></div>
           <button id="flip-toggle" class="btn" type="button" aria-pressed="false">Flip L</button>
           <button id="slots-toggle" class="btn" type="button" aria-pressed="false" title="Show socket points and anchors on the preview">Slots</button>
         </div>
@@ -81,17 +87,17 @@
           <span class="badge">Z0–Z7 layers</span>
         </div>
 
-        <div class="group">
+        <div class="group" id="weapon-group">
           <h3>Weapon <span>per-action socket</span></h3>
           <div class="item-grid" id="weapon-list" role="group" aria-label="Weapon"></div>
         </div>
 
-        <div class="group">
+        <div class="group" id="outfit-group">
           <h3>Outfit <span>Z3 · live clothing layer</span></h3>
           <div class="item-grid" id="outfit-list" role="group" aria-label="Outfit"></div>
         </div>
 
-        <div class="group">
+        <div class="group" id="hat-group">
           <h3>Headgear <span>head_top · fixed</span></h3>
           <div class="item-grid" id="hat-list" role="group" aria-label="Headgear"></div>
         </div>

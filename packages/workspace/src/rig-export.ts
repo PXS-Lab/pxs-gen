@@ -14,8 +14,9 @@ import { canonicalStringify } from '@pxs-gen/protocol';
 import { encodeGif } from './gif.ts';
 import { encodeIndexedPng, encodePaletteLut, type IndexedImage, type PalettePresetName, type SemanticGroup } from './indexed-palette.ts';
 import { encodePng } from './png.ts';
-import type { SerializedAction, SerializedIndexedSprite, RigCharacterBundle } from './rig-pipeline.ts';
-import { renderBaseActionStrip, renderHairLayer, renderOutfitLayer, renderSerialized, serializedToIndexed } from './rig-pipeline.ts';
+import { getRigProfile } from './rig-profile.ts';
+import type { ResolvedActionDirection, SerializedActionDirection, SerializedIndexedSprite, RigCharacterBundle } from './rig-pipeline.ts';
+import { mirrorIndexedCells, resolveActionDirection, renderHairLayer, renderOutfitLayer, renderSerialized, serializedToIndexed } from './rig-pipeline.ts';
 import { blitSprite, composeRigFrame, mirrorRgbaX, type RgbaSprite } from './rig-compositor.ts';
 import { encodeZip } from './zip.ts';
 import { sha256, WorkspaceError } from './errors.ts';
@@ -40,6 +41,7 @@ export interface RigExportManifest {
   sheet: { file: string; width: number; height: number } | null;
   actions: Array<{
     id: string;
+    direction?: string;
     loop: boolean;
     frameDurationMs: number;
     strip: string | null;
@@ -258,11 +260,11 @@ function buildGodot(actions: RigExportManifest['actions'], sheetFile: string): s
   return `${lines.join('\n')}\n`;
 }
 
-function hairLayerStripIndexed(action: SerializedAction, layerKey: 'hair_bangs' | 'hair_back' | 'hair_top'): IndexedImage {
-  if (!action.hairLayers) throw new Error(`action "${action.id}" has no hair layers`);
-  const hair = action.hairLayers;
-  const width = action.strip.width;
-  const height = action.strip.height;
+function hairLayerStripIndexed(actionId: string, view: SerializedActionDirection, layerKey: 'hair_bangs' | 'hair_back' | 'hair_top'): IndexedImage {
+  if (!view.hairLayers) throw new Error(`action "${actionId}" has no hair layers`);
+  const hair = view.hairLayers;
+  const width = view.strip.width;
+  const height = view.strip.height;
   const cell = height;
   const transparentIndex = hair.transparentIndex;
   const indices = new Uint8Array(width * height).fill(transparentIndex);
@@ -286,20 +288,6 @@ function hairLayerStripIndexed(action: SerializedAction, layerKey: 'hair_bangs' 
     width, height, indices, transparentIndex, palette, groups,
     telemetry: { colors: palette.length, mse: 0, maxError: 0, opaquePixels: 0 },
   };
-}
-
-function mirrorIndexedCells(indices: Uint8Array, width: number, cell: number): void {
-  for (let y = 0; y < Math.floor(indices.length / width); y += 1) {
-    for (let frameStart = 0; frameStart < width; frameStart += cell) {
-      for (let x = 0; x < Math.floor(cell / 2); x += 1) {
-        const a = y * width + frameStart + x;
-        const b = y * width + frameStart + cell - 1 - x;
-        const tmp = indices[a]!;
-        indices[a] = indices[b]!;
-        indices[b] = tmp;
-      }
-    }
-  }
 }
 
 export async function exportRigCharacter(sourcePath: string, options: ExportOptions): Promise<RigExportResult> {
@@ -356,55 +344,81 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
   if (selectedOutfit !== 'none' && !outfitIds.includes(selectedOutfit)) {
     throw new WorkspaceError('WORKSPACE_INVALID', `unknown outfit "${selectedOutfit}"`, { outfit: selectedOutfit, available: ['none', ...outfitIds] });
   }
+  const profile = getRigProfile(bundle.profile);
+  const selectedDirection = options.direction ?? profile.directions.canonical[0];
+  if (selectedDirection === undefined) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `profile "${profile.id}" has no canonical direction`, { profile: bundle.profile });
+  }
+  if (!profile.directions.codes.includes(selectedDirection)) {
+    throw new WorkspaceError('WORKSPACE_INVALID', `unknown direction "${selectedDirection}" for profile "${profile.id}"`, { direction: selectedDirection, available: profile.directions.codes });
+  }
+  const isMultiBundle = Object.values(bundle.actions).some((action) => action.directions !== undefined);
+  const useDirectionPaths = isMultiBundle || options.direction !== undefined;
+  const dirTag = useDirectionPaths ? `-${selectedDirection}` : '';
+  const resolvedByAction: Record<string, ResolvedActionDirection> = {};
+  for (const actionId of actionIds) resolvedByAction[actionId] = resolveActionDirection(bundle.actions[actionId]!, profile, selectedDirection);
   const outputs: PendingFile[] = [];
   const contentHash = sha256(UTF8.encode(JSON.stringify(bundle)));
 
   const actionFrames: Record<string, RgbaSprite[]> = {};
   interface InternalAction {
-    id: string; loop: boolean; frameDurationMs: number; strip: string; gif: string | null;
+    id: string; direction?: string; loop: boolean; frameDurationMs: number; strip: string; gif: string | null;
     frames: Array<{ index: number; file: string; durationMs: number; rect: { x: number; y: number; w: number; h: number } }>;
   }
   const manifestActions: InternalAction[] = [];
-  const sheetFile = `${bundle.id}-sheet.png`;
+  const sheetFile = `${bundle.id}${dirTag}-sheet.png`;
   const cellW = vp.width * scale;
   const cellH = vp.height * scale;
-  const stripWidth = 4 * cellW + 3 * padding;
+  const maxFrames = Math.max(1, ...actionIds.map((actionId) => resolvedByAction[actionId]!.view.sockets.length));
+  const stripWidth = maxFrames * cellW + Math.max(0, maxFrames - 1) * padding;
   const sheetWidth = stripWidth;
   const sheetHeight = actionIds.length * cellH + (actionIds.length - 1) * padding;
 
   actionIds.forEach((actionId, row) => {
     const action = bundle.actions[actionId]!;
-    const strip = renderBaseActionStrip(bundle, actionId, 'original', false);
+    const resolved = resolvedByAction[actionId]!;
+    const view = resolved.view;
+    const mirrorOutput = flipX || resolved.mirrored;
+    const strip = renderSerialized(view.strip, 'original');
     const composedFrames: RgbaSprite[] = [];
-    for (let f = 0; f < action.sockets.length; f += 1) {
+    for (let f = 0; f < view.sockets.length; f += 1) {
       const baseCell = sliceCellFrame(strip, cell, f);
-      const hairFrame = action.hairLayers?.frames?.[f];
-      const hair = hairFrame && action.hairLayers ? {
-        bangs: renderHairLayer(hairFrame.hair_bangs, action.hairLayers, 'original'),
-        back: renderHairLayer(hairFrame.hair_back, action.hairLayers, 'original'),
-        top: renderHairLayer(hairFrame.hair_top, action.hairLayers, 'original'),
+      const hairFrame = view.hairLayers?.frames?.[f];
+      const hair = hairFrame && view.hairLayers ? {
+        bangs: renderHairLayer(hairFrame.hair_bangs, view.hairLayers, 'original'),
+        back: renderHairLayer(hairFrame.hair_back, view.hairLayers, 'original'),
+        top: renderHairLayer(hairFrame.hair_top, view.hairLayers, 'original'),
       } : undefined;
-      const outfitSet = selectedOutfit !== 'none' ? action.outfits?.[selectedOutfit] : undefined;
+      const outfitSet = selectedOutfit !== 'none' ? view.outfits?.[selectedOutfit] : undefined;
       const outfit = outfitSet?.frames[f] ? renderOutfitLayer(outfitSet.frames[f]!, outfitSet, 'original') : undefined;
       const composedCell = composeRigFrame({
         base: baseCell,
         ...(outfit === undefined ? {} : { outfit }),
         ...(hair === undefined ? {} : { hair }),
+        ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }),
       });
       let viewportFrame = composeViewportBase(composedCell, vp);
-      if (flipX) viewportFrame = mirrorRgbaX(viewportFrame);
+      if (mirrorOutput) viewportFrame = mirrorRgbaX(viewportFrame);
       composedFrames.push(viewportFrame);
     }
     actionFrames[actionId] = composedFrames;
-    const stripFile = `${bundle.id}-${actionId}.png`;
-    const gifFile = `${bundle.id}-${actionId}.gif`;
-    const frameEntries: InternalAction['frames'] = action.sockets.map((_, index) => ({
+    const stripFile = `${bundle.id}-${actionId}${dirTag}.png`;
+    const gifFile = `${bundle.id}-${actionId}${dirTag}.gif`;
+    const frameEntries: InternalAction['frames'] = view.sockets.map((_, index) => ({
       index,
-      file: `${actionId}/${String(index).padStart(3, '0')}.png`,
+      file: `${actionId}${dirTag}/${String(index).padStart(3, '0')}.png`,
       durationMs: action.frameDurationMs,
       rect: { x: index * (cellW + padding), y: row * (cellH + padding), w: cellW, h: cellH },
     }));
-    manifestActions.push({ id: actionId, loop: action.loop, frameDurationMs: action.frameDurationMs, strip: stripFile, gif: formats.has('gif') ? gifFile : null, frames: frameEntries });
+    manifestActions.push({
+      id: actionId,
+      ...(useDirectionPaths ? { direction: selectedDirection } : {}),
+      loop: action.loop,
+      frameDurationMs: action.frameDurationMs,
+      strip: stripFile,
+      gif: formats.has('gif') ? gifFile : null,
+      frames: frameEntries,
+    });
     if (formats.has('png')) {
       const sheet = fillBackground(stripWidth, cellH, background);
       composedFrames.forEach((frame, index) => paintScaled(sheet, stripWidth, frame, scale, index * (cellW + padding), 0));
@@ -448,18 +462,20 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
 
   if (formats.has('indexed')) {
     for (const actionId of actionIds) {
-      const action = bundle.actions[actionId]!;
+      const resolved = resolvedByAction[actionId]!;
+      const view = resolved.view;
+      const mirrorOutput = flipX || resolved.mirrored;
       for (const preset of PRESETS) {
-        const indexed = viewportIndexedStrip(action.strip, vp, preset);
-        if (flipX) mirrorIndexedCells(indexed.indices, indexed.width, cell);
-        outputs.push({ path: `${bundle.id}-${actionId}-${preset}-indexed.png`, data: encodeIndexedPng(indexed) });
+        const indexed = viewportIndexedStrip(view.strip, vp, preset);
+        if (mirrorOutput) mirrorIndexedCells(indexed.indices, indexed.width, cell);
+        outputs.push({ path: `${bundle.id}-${actionId}${dirTag}-${preset}-indexed.png`, data: encodeIndexedPng(indexed) });
       }
-      if (action.hairLayers) {
+      if (view.hairLayers) {
         for (const layerKey of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
-          const layer = hairLayerStripIndexed(action, layerKey);
-          if (flipX) mirrorIndexedCells(layer.indices, layer.width, cell);
+          const layer = hairLayerStripIndexed(actionId, view, layerKey);
+          if (mirrorOutput) mirrorIndexedCells(layer.indices, layer.width, cell);
           outputs.push({
-            path: `${bundle.id}-${actionId}-${layerKey}-indexed.png`,
+            path: `${bundle.id}-${actionId}${dirTag}-${layerKey}-indexed.png`,
             data: encodeIndexedPng(layer),
           });
         }
@@ -474,17 +490,17 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
   }
 
   if (formats.has('lut')) {
-    const baseAction = bundle.actions[actionIds[0]!]!;
+    const baseView = resolvedByAction[actionIds[0]!]!.view;
     for (const preset of PRESETS) {
-      outputs.push({ path: `${bundle.id}-palette-${preset}.png`, data: encodePaletteLut(baseAction.strip.luts[preset]) });
+      outputs.push({ path: `${bundle.id}-palette${dirTag}-${preset}.png`, data: encodePaletteLut(baseView.strip.luts[preset]) });
     }
     for (const actionId of actionIds) {
-      const action = bundle.actions[actionId]!;
-      if (!action.hairLayers) continue;
+      const view = resolvedByAction[actionId]!.view;
+      if (!view.hairLayers) continue;
       for (const preset of PRESETS) {
         outputs.push({
-          path: `${bundle.id}-${actionId}-hair-palette-${preset}.png`,
-          data: encodePaletteLut(action.hairLayers.luts[preset] ?? action.hairLayers.palette),
+          path: `${bundle.id}-${actionId}${dirTag}-hair-palette-${preset}.png`,
+          data: encodePaletteLut(view.hairLayers.luts[preset] ?? view.hairLayers.palette),
         });
       }
     }
@@ -507,37 +523,37 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
   }
 
   if (formats.has('aseprite')) {
-    outputs.push({ path: `${bundle.id}.aseprite.json`, data: UTF8.encode(buildAseprite(manifestActions, sheetFile, sheetWidth, sheetHeight, scale)) });
+    outputs.push({ path: `${bundle.id}${dirTag}.aseprite.json`, data: UTF8.encode(buildAseprite(manifestActions, sheetFile, sheetWidth, sheetHeight, scale)) });
   }
   if (formats.has('texturepacker')) {
-    outputs.push({ path: `${bundle.id}.texturepacker.json`, data: UTF8.encode(buildTexturePacker(manifestActions, sheetFile, sheetWidth, sheetHeight, scale)) });
+    outputs.push({ path: `${bundle.id}${dirTag}.texturepacker.json`, data: UTF8.encode(buildTexturePacker(manifestActions, sheetFile, sheetWidth, sheetHeight, scale)) });
   }
   if (formats.has('godot')) {
-    outputs.push({ path: `${bundle.id}.godot.tres`, data: UTF8.encode(buildGodot(manifestActions, sheetFile)) });
+    outputs.push({ path: `${bundle.id}${dirTag}.godot.tres`, data: UTF8.encode(buildGodot(manifestActions, sheetFile)) });
   }
 
   const hairLayerMap: RigExportManifest['hairLayers'] = {};
   for (const actionId of actionIds) {
-    const action = bundle.actions[actionId]!;
+    const view = resolvedByAction[actionId]!.view;
     hairLayerMap[actionId] = {
-      hair_bangs: formats.has('indexed') && action.hairLayers ? `${bundle.id}-${actionId}-hair_bangs-indexed.png` : null,
-      hair_back: formats.has('indexed') && action.hairLayers ? `${bundle.id}-${actionId}-hair_back-indexed.png` : null,
-      hair_top: formats.has('indexed') && action.hairLayers ? `${bundle.id}-${actionId}-hair_top-indexed.png` : null,
+      hair_bangs: formats.has('indexed') && view.hairLayers ? `${bundle.id}-${actionId}${dirTag}-hair_bangs-indexed.png` : null,
+      hair_back: formats.has('indexed') && view.hairLayers ? `${bundle.id}-${actionId}${dirTag}-hair_back-indexed.png` : null,
+      hair_top: formats.has('indexed') && view.hairLayers ? `${bundle.id}-${actionId}${dirTag}-hair_top-indexed.png` : null,
     };
   }
   const paletteMap: RigExportManifest['palettes'] = {};
   for (const preset of PRESETS) {
     paletteMap[preset] = {
-      lut: formats.has('lut') ? `${bundle.id}-palette-${preset}.png` : null,
-      indexed: Object.fromEntries(actionIds.map((actionId) => [actionId, formats.has('indexed') ? `${bundle.id}-${actionId}-${preset}-indexed.png` : null])),
+      lut: formats.has('lut') ? `${bundle.id}-palette${dirTag}-${preset}.png` : null,
+      indexed: Object.fromEntries(actionIds.map((actionId) => [actionId, formats.has('indexed') ? `${bundle.id}-${actionId}${dirTag}-${preset}-indexed.png` : null])),
     };
   }
   const hairLutMap: RigExportManifest['hairLuts'] = {};
   for (const actionId of actionIds) {
-    const action = bundle.actions[actionId]!;
+    const view = resolvedByAction[actionId]!.view;
     hairLutMap[actionId] = Object.fromEntries(PRESETS.map((preset) => [
       preset,
-      formats.has('lut') && action.hairLayers ? `${bundle.id}-${actionId}-hair-palette-${preset}.png` : null,
+      formats.has('lut') && view.hairLayers ? `${bundle.id}-${actionId}${dirTag}-hair-palette-${preset}.png` : null,
     ]));
   }
   const gearIds = [...Object.values(bundle.weapons), ...Object.values(bundle.hats)].map((gear) => gear.id);
@@ -576,12 +592,12 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
   let manifestBytes: Uint8Array | null = null;
   if (formats.has('manifest')) {
     manifestBytes = UTF8.encode(canonicalStringify(manifest));
-    outputs.push({ path: `${bundle.id}.export.json`, data: manifestBytes });
+    outputs.push({ path: `${bundle.id}${dirTag}.export.json`, data: manifestBytes });
   }
 
   if (formats.has('zip')) {
     const entries = [{ name: 'rig.json', data: UTF8.encode(canonicalStringify(bundle)) }, ...outputs.map((file) => ({ name: file.path, data: file.data }))];
-    outputs.push({ path: `${bundle.id}.zip`, data: encodeZip(entries) });
+    outputs.push({ path: `${bundle.id}${dirTag}.zip`, data: encodeZip(entries) });
   }
 
   for (const output of outputs) {

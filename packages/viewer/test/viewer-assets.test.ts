@@ -1,0 +1,301 @@
+import assert from 'node:assert/strict';
+import { access, readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const ASSETS = new URL('../assets/', import.meta.url);
+
+async function assetText(name: string): Promise<string> {
+  return readFile(fileURLToPath(new URL(name, ASSETS)), 'utf8');
+}
+
+interface ManifestRig {
+  id: string;
+  profile: string;
+  label: string;
+  data: string;
+  default?: boolean;
+}
+
+interface ViewerAppModule {
+  TOPDOWN_DIRECTIONS: readonly string[];
+  DEFAULT_LAYER_ORDER: readonly string[];
+  RIGS_MANIFEST_SCHEMA: string;
+  RIGS_MANIFEST_URL: string;
+  zoomPresetsForCell(cell: number): number[];
+  defaultZoomForCell(cell: number): number;
+  directionModeForBundle(bundle: unknown): 'side2' | 'topdown4';
+  resolveActionDirection(action: unknown, direction?: string): {
+    key: string;
+    mirrored: boolean;
+    view: { strip?: unknown; zOrder?: readonly string[] };
+  };
+  layersForView(view: unknown): readonly string[];
+  parseRigsManifest(data: unknown): ManifestRig[];
+  fetchRigsManifest(
+    fetchImpl?: (url: string, init?: unknown) => Promise<{ ok: boolean; status?: number; json(): Promise<unknown> }>,
+    url?: string,
+  ): Promise<ManifestRig[]>;
+  selectInitialRig(rigs: ManifestRig[], requestedId: string | null): ManifestRig;
+  isValidRigId(rigId: unknown): boolean;
+  slotsApiUrl(rigId: string, multiRig?: boolean): string;
+  palettePresetsForBundle(rb: unknown, actionId?: string, direction?: string): string[];
+  headerStatsForBundle(bundle: unknown, actionId?: string, direction?: string): {
+    profile: string;
+    cell: string;
+    dirs: string;
+    sockets: string;
+    palettes: string;
+    baseColors: number;
+  };
+}
+
+async function loadViewerApp(): Promise<ViewerAppModule> {
+  return import(new URL('../assets/app.js', import.meta.url).href) as Promise<ViewerAppModule>;
+}
+
+function legacyAction() {
+  return { id: 'idle', strip: { width: 64 }, sockets: [], hairLayers: {}, outfits: {} };
+}
+
+function multiDirectionAction() {
+  const view = (marker: string) => ({ strip: { marker }, sockets: [], hairLayers: {}, outfits: {} });
+  return {
+    id: 'walk',
+    directions: {
+      S: view('S'),
+      E: view('E'),
+      N: { ...view('N'), zOrder: ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline'] },
+    },
+  };
+}
+
+test('rigs manifest declares the shipped bundle and every data file exists', async () => {
+  const app = await loadViewerApp();
+  const manifest = JSON.parse(await assetText('rigs-manifest.json')) as {
+    schemaVersion: string;
+    rigs: Array<{ id: string; profile: string; label: string; data: string; default?: boolean }>;
+  };
+  assert.equal(manifest.schemaVersion, 'pxs-rigs-manifest/1');
+  assert.ok(Array.isArray(manifest.rigs) && manifest.rigs.length > 0);
+  const shipped = manifest.rigs.find((rig) => rig.id === 'side_chibi_64_mvp');
+  assert.ok(shipped, 'shipped side_chibi_64_mvp entry present');
+  assert.equal(shipped.profile, 'side_chibi_64');
+  assert.equal(shipped.data, './assets/mvp-data.json');
+  assert.equal(shipped.default, true);
+  assert.equal(manifest.rigs.filter((rig) => rig.default === true).length, 1);
+  for (const rig of manifest.rigs) {
+    assert.equal(app.isValidRigId(rig.id), true, `manifest rig id ${rig.id}`);
+    assert.ok(rig.profile.length > 0 && rig.label.length > 0);
+    await access(fileURLToPath(new URL(`../assets/${rig.data.replace(/^\.\/assets\//, '')}`, import.meta.url)));
+  }
+  assert.equal(app.isValidRigId('cozy_48_pilot'), true);
+  for (const bad of ['__proto__', 'constructor', 'prototype', 'toString', 'hasOwnProperty', '../evil', '', 'UPPER', 'a'.repeat(65)]) {
+    assert.equal(app.isValidRigId(bad), false, `invalid rig id ${bad}`);
+  }
+});
+
+interface DomNode {
+  tag: string;
+  attrs: Record<string, string>;
+  children: DomNode[];
+  text: string;
+  parent: DomNode | null;
+}
+
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+
+function parseHtml(source: string): DomNode {
+  const root: DomNode = { tag: '#root', attrs: {}, children: [], text: '', parent: null };
+  const stack: DomNode[] = [root];
+  const token = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)([^>]*)>|([^<]+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = token.exec(source)) !== null) {
+    if (match[4] !== undefined) {
+      stack[stack.length - 1]!.text += match[4];
+      continue;
+    }
+    if (match[2] === undefined) continue;
+    const closing = match[1] === '/';
+    const tag = match[2].toLowerCase();
+    if (closing) {
+      while (stack.length > 1 && stack[stack.length - 1]!.tag !== tag) stack.pop();
+      if (stack.length > 1) stack.pop();
+      continue;
+    }
+    const attrs: Record<string, string> = {};
+    const attrRe = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+    let attr: RegExpExecArray | null;
+    while ((attr = attrRe.exec(match[3]!)) !== null) {
+      if (attr[1] === '/') continue;
+      attrs[attr[1]!] = attr[2] ?? attr[3] ?? attr[4] ?? '';
+    }
+    const node: DomNode = { tag, attrs, children: [], text: '', parent: stack[stack.length - 1]! };
+    stack[stack.length - 1]!.children.push(node);
+    if (!VOID_TAGS.has(tag) && !match[3]!.trim().endsWith('/')) stack.push(node);
+  }
+  return root;
+}
+
+function descendants(node: DomNode): DomNode[] {
+  return node.children.flatMap((child) => [child, ...descendants(child)]);
+}
+
+function byDomId(root: DomNode, id: string): DomNode | undefined {
+  return descendants(root).find((node) => node.attrs.id === id);
+}
+
+function textContent(node: DomNode): string {
+  return `${node.text}${node.children.map(textContent).join('')}`;
+}
+
+test('viewer shell exposes manifest rig switcher, adaptive direction control and header stats in the DOM', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const switcher = byDomId(root, 'rig-switcher');
+  assert.ok(switcher, 'rig switcher present');
+  const rigSelect = byDomId(root, 'rig-select');
+  assert.ok(rigSelect, 'rig select present');
+  assert.equal(rigSelect.tag, 'select');
+  assert.equal(rigSelect.parent, switcher, 'rig select is inside the rig switcher');
+  assert.equal(switcher.tag, 'label');
+  assert.equal(byDomId(root, 'direction-control')?.attrs.role, 'group');
+  assert.equal(byDomId(root, 'flip-toggle')?.tag, 'button');
+  assert.equal(byDomId(root, 'zoom-list')?.attrs.role, 'group');
+  assert.equal(byDomId(root, 'action-tabs')?.attrs.role, 'group');
+  for (const [id, label] of [['profile', 'Profile'], ['cell', 'Cell'], ['dirs', 'Dirs'], ['sockets', 'Sockets'], ['palettes', 'Palettes']] as const) {
+    const value = byDomId(root, `stat-${id}`);
+    assert.ok(value, `missing stat-${id}`);
+    assert.equal(value.tag, 'strong');
+    const labelNode = value.parent?.children.find((child) => child.tag === 'span');
+    assert.equal(textContent(labelNode ?? value).trim(), label, `stat-${id} label`);
+  }
+});
+
+test('viewer app is manifest-driven and derives shell behavior from arbitrary rig bundles', async () => {
+  const app = await loadViewerApp();
+  const manifest = {
+    schemaVersion: 'pxs-rigs-manifest/1',
+    rigs: [
+      { id: 'alpha_rig', profile: 'alpha_profile', label: 'Alpha', data: './assets/alpha.json', default: true },
+      { id: 'beta_rig', profile: 'beta_profile', label: 'Beta', data: './assets/beta.json' },
+    ],
+  } as const;
+  const requestedUrls: string[] = [];
+  const fetched = await app.fetchRigsManifest(async (url) => {
+    requestedUrls.push(url);
+    return { ok: true, json: async () => manifest };
+  });
+  assert.deepEqual(requestedUrls, [app.RIGS_MANIFEST_URL]);
+  assert.equal(app.RIGS_MANIFEST_URL, './assets/rigs-manifest.json');
+  assert.deepEqual(fetched, manifest.rigs);
+  assert.equal(app.selectInitialRig(fetched, 'beta_rig').id, 'beta_rig');
+  assert.equal(app.selectInitialRig(fetched, 'missing_rig').id, 'alpha_rig');
+  assert.equal(app.selectInitialRig(fetched, null).id, 'alpha_rig');
+
+  const fallback = await app.fetchRigsManifest(async () => ({ ok: false, status: 404, json: async () => ({}) }));
+  assert.deepEqual(fallback, [{ id: 'legacy', profile: '', label: 'Legacy rig', data: './assets/mvp-data.json', default: true }]);
+  assert.throws(() => app.parseRigsManifest({ schemaVersion: 'wrong', rigs: [] }), /invalid rigs manifest/);
+  assert.throws(() => app.parseRigsManifest({ schemaVersion: app.RIGS_MANIFEST_SCHEMA, rigs: [] }), /invalid rigs manifest/);
+  for (const bad of ['__proto__', 'constructor', 'prototype', 'toString', '../evil']) {
+    assert.throws(() => app.parseRigsManifest({
+      schemaVersion: app.RIGS_MANIFEST_SCHEMA,
+      rigs: [{ id: bad, profile: 'p', label: 'Bad', data: './assets/mvp-data.json' }],
+    }), /invalid rigs manifest/, `manifest rejects reserved id ${bad}`);
+  }
+  assert.throws(() => app.parseRigsManifest({
+    schemaVersion: app.RIGS_MANIFEST_SCHEMA,
+    rigs: [
+      { id: 'dup_rig', profile: 'p', label: 'One', data: './a.json' },
+      { id: 'dup_rig', profile: 'p', label: 'Two', data: './b.json' },
+    ],
+  }), /invalid rigs manifest/);
+
+  const fakeStrip = (presets: string[], colors = 2) => ({
+    palette: Array.from({ length: colors }, (_, i) => [i, i, i]),
+    luts: Object.fromEntries(presets.map((preset) => [preset, []])),
+  });
+  const sideBundle = {
+    profile: 'custom_side_profile',
+    cell: 32,
+    viewport: { width: 32, height: 40 },
+    actions: { idle: { strip: fakeStrip(['ember', 'original']), sockets: [{ sockets: { a: {}, b: {}, c: {} } }] } },
+  };
+  assert.deepEqual(app.headerStatsForBundle(sideBundle), {
+    profile: 'custom_side_profile', cell: '32 × 40', dirs: '2 (R/L)', sockets: '3', palettes: '2 LUT', baseColors: 2,
+  });
+  const topBundle = {
+    profile: 'custom_top_profile',
+    cell: 48,
+    viewport: { width: 48, height: 60 },
+    actions: {
+      walk: {
+        directions: {
+          S: { strip: fakeStrip(['original', 'frost'], 2), sockets: [{ sockets: { a: {}, b: {}, c: {}, d: {} } }] },
+          E: { strip: fakeStrip(['original', 'ember', 'forest'], 3), sockets: [{ sockets: { a: {}, b: {} } }] },
+          N: { strip: fakeStrip(['frost'], 1), sockets: [{ sockets: { a: {} } }] },
+        },
+      },
+    },
+  };
+  const statsFor = (direction: string) => app.headerStatsForBundle(topBundle, 'walk', direction);
+  const expectedS = { profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '4', palettes: '2 LUT', baseColors: 2 };
+  assert.deepEqual(app.headerStatsForBundle(topBundle), expectedS, 'default stats keep the first stored direction');
+  assert.deepEqual(statsFor('S'), expectedS);
+  assert.deepEqual(statsFor('E'), {
+    profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '2', palettes: '3 LUT', baseColors: 3,
+  });
+  assert.deepEqual(statsFor('N'), {
+    profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '1', palettes: '1 LUT', baseColors: 1,
+  });
+  assert.deepEqual(statsFor('W'), statsFor('E'), 'W mirrors the active E direction view');
+  assert.deepEqual(statsFor('S'), expectedS, 'switching back to S restores S header stats');
+  assert.deepEqual(app.palettePresetsForBundle(topBundle, 'walk', 'S'), ['original', 'frost']);
+  assert.deepEqual(app.palettePresetsForBundle(topBundle, 'walk', 'E'), ['original', 'ember', 'forest']);
+  assert.deepEqual(app.palettePresetsForBundle(topBundle, 'walk', 'N'), ['frost']);
+  assert.deepEqual(app.palettePresetsForBundle(topBundle, 'walk', 'W'), ['original', 'ember', 'forest']);
+  assert.deepEqual(app.palettePresetsForBundle(topBundle), ['original', 'frost'], 'default palette presets keep the first stored direction');
+
+  assert.equal(app.slotsApiUrl('alpha_rig', false), '/api/slots');
+  assert.equal(app.slotsApiUrl('alpha_rig', true), '/api/slots?rig=alpha_rig');
+  assert.equal(app.slotsApiUrl('rig/../x', true), '/api/slots?rig=rig%2F..%2Fx');
+});
+
+test('zoom presets adapt to cell size while preserving side_chibi_64 default', async () => {
+  const { zoomPresetsForCell, defaultZoomForCell } = await loadViewerApp();
+  assert.deepEqual(zoomPresetsForCell(32), [10, 12, 16]);
+  assert.deepEqual(zoomPresetsForCell(48), [8, 10, 12]);
+  assert.deepEqual(zoomPresetsForCell(64), [6, 8, 10]);
+  assert.deepEqual(zoomPresetsForCell(128), [3, 4, 6]);
+  assert.deepEqual(zoomPresetsForCell(96), [6, 8, 10]);
+  assert.equal(defaultZoomForCell(64), 8);
+  assert.equal(defaultZoomForCell(48), 8);
+  assert.equal(defaultZoomForCell(32), 10);
+  assert.equal(defaultZoomForCell(128), 3);
+});
+
+test('browser direction resolution matches workspace mirror and zOrder semantics', async () => {
+  const app = await loadViewerApp();
+  assert.deepEqual(app.TOPDOWN_DIRECTIONS, ['S', 'E', 'N', 'W']);
+  assert.deepEqual(app.DEFAULT_LAYER_ORDER, ['back', 'hair_back', 'base_body', 'outfit', 'hair_bangs', 'hair_top', 'front', 'outline']);
+
+  const legacyBundle = { actions: { idle: legacyAction() } };
+  assert.equal(app.directionModeForBundle(legacyBundle), 'side2');
+  const legacy = app.resolveActionDirection(legacyBundle.actions.idle, 'R');
+  assert.equal(legacy.mirrored, false);
+  assert.equal(legacy.view, legacyBundle.actions.idle);
+
+  const multiAction = multiDirectionAction();
+  const multiBundle = { actions: { walk: multiAction } };
+  assert.equal(app.directionModeForBundle(multiBundle), 'topdown4');
+  assert.equal(app.resolveActionDirection(multiAction, 'S').mirrored, false);
+  assert.equal(app.resolveActionDirection(multiAction, 'S').key, 'S');
+  assert.equal(app.resolveActionDirection(multiAction, 'N').view, multiAction.directions.N);
+  const west = app.resolveActionDirection(multiAction, 'W');
+  assert.equal(west.key, 'E');
+  assert.equal(west.mirrored, true);
+  assert.equal(west.view, multiAction.directions.E);
+  assert.throws(() => app.resolveActionDirection(multiAction, 'X'), /unknown direction/);
+
+  assert.deepEqual(app.layersForView(multiAction.directions.N), ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline']);
+  assert.deepEqual(app.layersForView(multiAction.directions.S), app.DEFAULT_LAYER_ORDER);
+});

@@ -67,6 +67,18 @@ button { color: inherit; }
 }
 .subtitle { margin: 0.3rem 0 0; color: var(--muted); font-size: 0.82rem; }
 
+.rig-switcher { display: grid; gap: 0.28rem; }
+.rig-switcher select {
+  min-height: 2rem;
+  padding: 0.28rem 0.55rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: #0d1017;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+}
+
 .top-stats { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .stat {
   min-width: 6.4rem;
@@ -102,6 +114,7 @@ button { color: inherit; }
 .divider { width: 1px; height: 1.5rem; background: var(--line-strong); margin: 0 0.2rem; }
 
 .segmented { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: rgba(9, 11, 16, 0.65); }
+.direction-control button { min-width: 1.75rem; min-height: 1.65rem; padding: 0.18rem 0.4rem; font-family: var(--mono); font-size: 0.68rem; }
 #action-tabs { flex-wrap: wrap; max-width: 100%; }
 #action-tabs button { min-height: 1.65rem; padding: 0.18rem 0.48rem; font-size: 0.66rem; }
 .segmented button, .zoom-row button {
@@ -117,6 +130,7 @@ button { color: inherit; }
   transition: background 120ms ease, color 120ms ease;
 }
 .segmented button:hover, .zoom-row button:hover { color: var(--ink); background: rgba(255, 255, 255, 0.05); }
+.segmented button:disabled { opacity: 0.4; cursor: not-allowed; }
 .segmented button[aria-pressed="true"], .zoom-row button[aria-pressed="true"] {
   color: #141108;
   background: var(--gold);

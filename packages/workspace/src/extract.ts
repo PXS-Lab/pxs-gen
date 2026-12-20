@@ -54,6 +54,8 @@ export interface ExtractOptions { archetype: Archetype; layout?: ExtractLayout; 
 const SHIFTS = [-0.45, -0.35, -0.25, -0.15, -0.05, 0.05, 0.15, 0.25, 0.35, 0.45] as const;
 const HEAD_RATIO_BY_CELL: Record<number, number> = { 24: 0.5, 32: 0.5, 48: 0.52, 64: 0.36, 128: 0.3 };
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+/** 2x4 sheets whose native pixel-block pitch is within this many px of the nominal grid keep the fixed-pitch sampler. */
+const NATIVE_2X4_PITCH_TOLERANCE = 0.25;
 const round2 = (v: number): number => Math.round(v * 100) / 100;
 const strongMagenta = (r: number, g: number, b: number): boolean => r > 155 && b > 145 && g < Math.min(r, b) - 48;
 const softMagenta = (r: number, g: number, b: number): boolean => r > 135 && b > 125 && g < Math.min(r, b) - 30 && Math.abs(r - b) < 75;
@@ -235,6 +237,12 @@ function extract4Frames(img: RgbaImage, archetype: Archetype): ExtractResult {
 function extract8Frames2x4(img: RgbaImage, archetype: 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64'): ExtractResult {
   const cfg = ARCH_GRID_2X4[archetype], { cell } = cfg, [gw, gh] = cfg.grid;
   const sx = img.width / gw, sy = img.height / gh;
+  const { gx, gy } = gradientProfiles(img);
+  const nativeX = detectNativePeriod(gx, Math.max(4, sx * 0.8), sx * 1.28, 401, 'sum');
+  const nativeY = detectNativePeriod(gy, Math.max(4, sy * 0.8), sy * 1.28, 401, 'sum');
+  if (Math.abs(nativeX - sx) > NATIVE_2X4_PITCH_TOLERANCE || Math.abs(nativeY - sy) > NATIVE_2X4_PITCH_TOLERANCE) {
+    return extract8Frames2x4Native(img, archetype, nativeX, nativeY);
+  }
   const stripRgba = new Uint8Array(cell * 8 * cell * 4), frames: FrameStat[] = [], leaks: number[] = [], vars: number[] = [];
   for (let f = 0; f < 8; f += 1) {
     const r = Math.floor(f / 4), c = f % 4, vx0 = cfg.x_bounds[c], vy0 = cfg.y_bounds[r];
@@ -261,14 +269,179 @@ function extract8Frames2x4(img: RgbaImage, archetype: 'chibi_24' | 'chibi_32' | 
   return { archetype, layout: '2x4', grid: cfg.grid, cell, leak_pct: round2(leaks.reduce((a, b) => a + b, 0) / Math.max(1, leaks.length)), var_score: round2(vars.reduce((a, b) => a + b, 0) / Math.max(1, vars.length)), floatingFootAlert: floatingFootAlert(frames.map((f) => f.footY ?? null)), frames, strip: { width: cell * 8, height: cell, rgba: stripRgba } };
 }
 
-function detectNativePeriod(grad: Float32Array, pMin: number, pMax: number, n = 201): number {
+function foregroundBounds(img: RgbaImage, xLo: number, yLo: number, xHi: number, yHi: number): { x0: number; y0: number; x1: number; y1: number } | null {
+  let x0 = xHi + 1, y0 = yHi + 1, x1 = -1, y1 = -1;
+  for (let y = yLo; y <= yHi; y += 1) for (let x = xLo; x <= xHi; x += 1) {
+    const i = (y * img.width + x) * 4;
+    if (strongMagenta(img.rgba[i], img.rgba[i + 1], img.rgba[i + 2])) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return x1 < x0 ? null : { x0, y0, x1, y1 };
+}
+
+/** Samples one 2x4 slot silhouette at its true native block pitch with 3x3 core medians. */
+function sampleNativeSlot(img: RgbaImage, box: { x0: number; y0: number; x1: number; y1: number }, stepX: number, stepY: number): { grid: GridRgb; leak_pct: number; var_score: number; originX: number } {
+  const { width: W, height: H, rgba: arr } = img;
+  const vw = Math.max(1, Math.round((box.x1 - box.x0 + 1) / stepX));
+  const vh = Math.max(1, Math.round((box.y1 - box.y0 + 1) / stepY));
+  const cx = (box.x0 + box.x1 + 1) / 2, cy = (box.y0 + box.y1 + 1) / 2;
+  const fracs = SAMPLE_SLOT.fracs;
+  const luma = new Array<number>(9), samples = new Array<number>(9);
+  const samplePhaseScore = (u: number, v: number): number => {
+    let madSum = 0;
+    for (let y = 0; y < vh; y += 1) {
+      const cyp = cy + v + (y - (vh - 1) / 2) * stepY;
+      for (let x = 0; x < vw; x += 1) {
+        const cxp = cx + u + (x - (vw - 1) / 2) * stepX;
+        for (let j = 0; j < 9; j += 1) {
+          const px = clamp(Math.round(cxp + (fracs[j % 3] - 0.5) * stepX), 0, W - 1);
+          const py = clamp(Math.round(cyp + (fracs[(j / 3) | 0] - 0.5) * stepY), 0, H - 1);
+          const i = (py * W + px) * 4;
+          luma[j] = arr[i] * 0.299 + arr[i + 1] * 0.587 + arr[i + 2] * 0.114;
+        }
+        const med = median9(luma);
+        let mad = 0;
+        for (let j = 0; j < 9; j += 1) mad += Math.abs(luma[j] - med);
+        madSum += mad;
+      }
+    }
+    return madSum;
+  };
+  // Coarse 12x12 lattice phase scan, then 9x9 local refinement to ~step/48 precision.
+  // Flat MAD plateaus (crisp uniform blocks) resolve to the phase closest to zero, i.e. block centres.
+  const COARSE = 12, FINE = 9;
+  let u = 0, v = 0, best = Infinity, bestDist2 = Infinity;
+  for (let iu = 0; iu < COARSE; iu += 1) for (let iv = 0; iv < COARSE; iv += 1) {
+    const cu = ((iu + 0.5) / COARSE - 0.5) * stepX, cv = ((iv + 0.5) / COARSE - 0.5) * stepY;
+    const score = samplePhaseScore(cu, cv);
+    const dist2 = cu * cu + cv * cv;
+    if (score < best || (score === best && dist2 < bestDist2)) { best = score; bestDist2 = dist2; u = cu; v = cv; }
+  }
+  const spanX = stepX / COARSE, spanY = stepY / COARSE, refineU = u, refineV = v;
+  for (let ju = 0; ju < FINE; ju += 1) for (let jv = 0; jv < FINE; jv += 1) {
+    const fu = refineU + ((ju - (FINE - 1) / 2) / ((FINE - 1) / 2)) * spanX;
+    const fv = refineV + ((jv - (FINE - 1) / 2) / ((FINE - 1) / 2)) * spanY;
+    const score = samplePhaseScore(fu, fv);
+    const dist2 = fu * fu + fv * fv;
+    if (score < best || (score === best && dist2 < bestDist2)) { best = score; bestDist2 = dist2; u = fu; v = fv; }
+  }
+  const rgb = new Uint8Array(vw * vh * 3);
+  let fgCells = 0, leakCells = 0;
+  for (let y = 0; y < vh; y += 1) {
+    const cyp = cy + v + (y - (vh - 1) / 2) * stepY;
+    for (let x = 0; x < vw; x += 1) {
+      const cxp = cx + u + (x - (vw - 1) / 2) * stepX;
+      let cellMad = 0;
+      for (let ch = 0; ch < 3; ch += 1) {
+        for (let j = 0; j < 9; j += 1) {
+          const px = clamp(Math.round(cxp + (fracs[j % 3] - 0.5) * stepX), 0, W - 1);
+          const py = clamp(Math.round(cyp + (fracs[(j / 3) | 0] - 0.5) * stepY), 0, H - 1);
+          samples[j] = arr[(py * W + px) * 4 + ch];
+        }
+        const med = median9(samples);
+        let mad = 0;
+        for (let j = 0; j < 9; j += 1) mad += Math.abs(samples[j] - med);
+        cellMad += mad / 9;
+        rgb[(y * vw + x) * 3 + ch] = med;
+      }
+      const o = (y * vw + x) * 3;
+      if (!strongMagenta(rgb[o], rgb[o + 1], rgb[o + 2])) {
+        fgCells += 1;
+        if (cellMad / 3 > 18) leakCells += 1;
+      }
+    }
+  }
+  let residual = 0;
+  for (let y = 0; y < vh; y += 1) {
+    const cyp = cy + v + (y - (vh - 1) / 2) * stepY;
+    for (let x = 0; x < vw; x += 1) {
+      const cxp = cx + u + (x - (vw - 1) / 2) * stepX;
+      const ix0 = clamp(Math.round(cxp + (SAMPLE_SLOT.edge0 - 0.5) * stepX), 0, W - 1);
+      const ix1 = clamp(Math.round(cxp + (SAMPLE_SLOT.edge1 - 0.5) * stepX), 0, W - 1);
+      const iy0 = clamp(Math.round(cyp + (SAMPLE_SLOT.edge0 - 0.5) * stepY), 0, H - 1);
+      const iy1 = clamp(Math.round(cyp + (SAMPLE_SLOT.edge1 - 0.5) * stepY), 0, H - 1);
+      const ia = (iy0 * W + ix0) * 4, ib = (iy1 * W + ix1) * 4, ic = (iy0 * W + ix1) * 4, id = (iy1 * W + ix0) * 4;
+      residual += Math.abs(arr[ia] - arr[ib]) + Math.abs(arr[ia + 1] - arr[ib + 1]) + Math.abs(arr[ia + 2] - arr[ib + 2])
+        + Math.abs(arr[ic] - arr[id]) + Math.abs(arr[ic + 1] - arr[id + 1]) + Math.abs(arr[ic + 2] - arr[id + 2]);
+    }
+  }
+  return {
+    grid: { width: vw, height: vh, rgb },
+    leak_pct: fgCells > 0 ? (leakCells / fgCells) * 100 : 0,
+    var_score: residual / (vw * vh * 3),
+    // Raw left edge of virtual pixel 0 including the fitted phase u; rawBox.x0 alone drifts by up to half a native step.
+    originX: cx + u - (vw * stepX) / 2,
+  };
+}
+
+/** 2x4 extraction for off-nominal native block pitch: sample each slot on its true pitch, normalize to nominal cell scale, and preserve each frame's ground offset from its row baseline. */
+function extract8Frames2x4Native(img: RgbaImage, archetype: keyof typeof ARCH_GRID_2X4, stepX: number, stepY: number): ExtractResult {
+  const cfg = ARCH_GRID_2X4[archetype], { cell } = cfg, [gw, gh] = cfg.grid;
+  const sx = img.width / gw, sy = img.height / gh;
+  const stripRgba = new Uint8Array(cell * 8 * cell * 4), frames: FrameStat[] = [], leaks: number[] = [], vars: number[] = [];
+  for (let f = 0; f < 8; f += 1) {
+    const r = Math.floor(f / 4), c = f % 4;
+    const xLo = clamp(Math.round(cfg.x_bounds[c] * sx), 0, img.width - 1);
+    const xHi = clamp(Math.round(cfg.x_bounds[c + 1] * sx) - 1, 0, img.width - 1);
+    const yLo = clamp(Math.round(cfg.y_bounds[r] * sy), 0, img.height - 1);
+    const yHi = clamp(Math.round(cfg.y_bounds[r + 1] * sy) - 1, 0, img.height - 1);
+    const rawBox = foregroundBounds(img, xLo, yLo, xHi, yHi);
+    if (!rawBox) { leaks.push(0); vars.push(0); frames.push({ frame: f + 1, h: 0, w: 0, footY: null }); continue; }
+    const sampled = sampleNativeSlot(img, rawBox, stepX, stepY);
+    leaks.push(sampled.leak_pct); vars.push(sampled.var_score);
+    const sw = sampled.grid.width, sh = sampled.grid.height, slot = removeMagentaAndDefringe(sampled.grid);
+    for (let y = 0; y < sh; y += 1) for (let x = 0; x < sw; x += 1) {
+      const i = y * sw + x;
+      if (slot[i * 4 + 3] === 0) continue;
+      const touch = (x > 0 && slot[(i - 1) * 4 + 3] === 0) || (x < sw - 1 && slot[(i + 1) * 4 + 3] === 0) || (y > 0 && slot[(i - sw) * 4 + 3] === 0) || (y < sh - 1 && slot[(i + sw) * 4 + 3] === 0);
+      if (!touch) continue;
+      const sr = slot[i * 4], sg = slot[i * 4 + 1], sb = slot[i * 4 + 2];
+      if (sr > 95 && sb > 95 && sg < Math.min(sr, sb) - 26 && Math.abs(sr - sb) < 65) slot[i * 4 + 3] = 0;
+    }
+    pruneSlivers(slot, sw, sh, 'edge', 40);
+    const box = bboxOf(slot, sw, sh);
+    if (!box) { frames.push({ frame: f + 1, h: 0, w: 0, footY: null }); continue; }
+    const fw0 = box.x1 - box.x0 + 1, fh0 = box.y1 - box.y0 + 1;
+    // Resample native blocks to the nominal virtual-grid scale so auto-pitch frames match fixed-pitch frame size.
+    const fw = Math.max(1, Math.round(fw0 * stepX / sx)), fh = Math.max(1, Math.round(fh0 * stepY / sy));
+    // Preserve each frame's slot-relative x: map the sampled bbox centre back to nominal grid units and offset from the slot centre.
+    const nativeCenter = (sampled.originX + (box.x0 + fw0 / 2) * stepX) / sx;
+    const centerOffset = Math.round(nativeCenter - cfg.centers[c]!);
+    const tx = clamp(Math.round((cell - fw) / 2) + centerOffset, 0, Math.max(0, cell - fw));
+    const groundOffset = Math.floor((rawBox.y1 - cfg.row_base_y[r] * sy) / sy);
+    const ty = clamp(cfg.foot_y + groundOffset - fh + 1, 0, Math.max(0, cell - fh));
+    for (let y = 0; y < fh; y += 1) for (let x = 0; x < fw; x += 1) {
+      const dx = tx + x, dy = ty + y;
+      if (dx < 0 || dx >= cell || dy < 0 || dy >= cell) continue;
+      const bsx = box.x0 + Math.min(fw0 - 1, Math.floor((x * fw0) / fw));
+      const bsy = box.y0 + Math.min(fh0 - 1, Math.floor((y * fh0) / fh));
+      const s = (bsy * sw + bsx) * 4, d = (dy * cell * 8 + f * cell + dx) * 4;
+      stripRgba[d] = slot[s]!; stripRgba[d + 1] = slot[s + 1]!; stripRgba[d + 2] = slot[s + 2]!; stripRgba[d + 3] = slot[s + 3]!;
+    }
+    const footY = ty + fh - 1;
+    frames.push({ frame: f + 1, h: fh, w: fw, tx, ty, y0: ty, y1: footY, footY });
+  }
+  return {
+    archetype, layout: '2x4', grid: cfg.grid, cell,
+    leak_pct: round2(leaks.reduce((a, b) => a + b, 0) / Math.max(1, leaks.length)),
+    var_score: round2(vars.reduce((a, b) => a + b, 0) / Math.max(1, vars.length)),
+    floatingFootAlert: floatingFootAlert(frames.map((f) => f.footY ?? null)),
+    nativePitch: [round2(stepX), round2(stepY)],
+    frames,
+    strip: { width: cell * 8, height: cell, rgba: stripRgba },
+  };
+}
+
+function detectNativePeriod(grad: Float32Array, pMin: number, pMax: number, n = 201, aggregate: 'mean' | 'sum' = 'mean'): number {
   const L = grad.length; let bestScore = -Infinity, bestP = (pMin + pMax) / 2;
   for (let k = 0; k < n; k += 1) {
     const p = pMin + ((pMax - pMin) * k) / (n - 1); let mx = -Infinity;
     for (let j = 0; j < 12; j += 1) {
       let sum = 0, count = 0;
       for (let v = (j * p) / 12; v < L; v += p) { sum += grad[clamp(Math.round(v), 0, L - 1)]; count += 1; }
-      if (count > 0 && sum / count > mx) mx = sum / count;
+      if (count === 0) continue;
+      const score = aggregate === 'sum' ? sum : sum / count;
+      if (score > mx) mx = score;
     }
     if (mx > bestScore) { bestScore = mx; bestP = p; }
   }
@@ -335,9 +508,9 @@ function alignAutoStrip(stripRgba: Uint8Array, cell: number): void {
   }
 }
 
-function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype, preserveAirLift = false): ExtractResult {
-  const meta = ARCH_GRID[archetype], { cell, foot_y: footY, grid } = meta, [gw, gh] = grid;
-  const { width: W, height: H, rgba: arr } = img, nomX = W / gw, nomY = H / gh;
+/** Per-column and per-row mean RGB gradient magnitudes for native-pitch autocorrelation. */
+function gradientProfiles(img: RgbaImage): { gx: Float32Array; gy: Float32Array } {
+  const { width: W, height: H, rgba: arr } = img;
   const gx = new Float32Array(W - 1), gy = new Float32Array(H - 1);
   for (let x = 0; x < W - 1; x += 1) {
     let sum = 0;
@@ -349,6 +522,13 @@ function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype, preserveA
     for (let x = 0; x < W; x += 1) { const i = (y * W + x) * 4; sum += Math.abs(arr[i] - arr[i + W * 4]) + Math.abs(arr[i + 1] - arr[i + W * 4 + 1]) + Math.abs(arr[i + 2] - arr[i + W * 4 + 2]); }
     gy[y] = sum / (W * 3);
   }
+  return { gx, gy };
+}
+
+function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype, preserveAirLift = false): ExtractResult {
+  const meta = ARCH_GRID[archetype], { cell, foot_y: footY, grid } = meta, [gw, gh] = grid;
+  const { width: W, height: H, rgba: arr } = img, nomX = W / gw, nomY = H / gh;
+  const { gx, gy } = gradientProfiles(img);
   const stepX = detectNativePeriod(gx, Math.max(4, nomX * 0.8), nomX * 1.28, 201);
   const stepY = detectNativePeriod(gy, Math.max(4, nomY * 0.8), nomY * 1.28, 201);
   const slotWRaw = Math.floor(W / 4), vw = Math.min(cell - 4, Math.round(slotWRaw / stepX + 4)), vh = Math.min(cell, Math.round(62));

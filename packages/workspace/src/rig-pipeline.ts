@@ -26,8 +26,8 @@ import {
   type Rgb,
   type SemanticGroup,
 } from './indexed-palette.ts';
-import { resizeNearest, mirrorRgbaX, type GearSprite, type HairLayerSprite, type MountKind, type RgbaSprite } from './rig-compositor.ts';
-import type { ActionWeaponSocket, HairOcclusionMode, HeadHairSplit, RigProfile, RigProfileId, SocketId } from './rig-profile.ts';
+import { resizeNearest, mirrorRgbaX, type GearSprite, type HairLayerSprite, type MountKind, type RgbaSprite, type RigLayerKey } from './rig-compositor.ts';
+import { getRigProfile, type ActionWeaponSocket, type HairOcclusionMode, type HeadHairSplit, type RigProfile, type RigProfileId, type SocketId } from './rig-profile.ts';
 import type { SlotOverrides } from './rig-slots.ts';
 
 export interface SerializedIndexedSprite {
@@ -78,19 +78,85 @@ export interface SerializedOutfitInfo {
   label: string;
 }
 
-export interface SerializedAction {
-  id: string;
-  frameDurationMs: number;
-  loop: boolean;
-  /** Horizontal 1x4 Z2 base_body indexed strip (full bald body + head): width = cell*4, height = cell. */
+export type { RigLayerKey } from './rig-compositor.ts';
+
+export interface SerializedActionDirection {
+  /** Horizontal Z2 base_body indexed strip (full bald body + head): width = cell*frameCount, height = cell. */
   strip: SerializedIndexedSprite;
   /** Z1/Z4/Z5 hair layers with their own palette/LUT. */
   hairLayers?: SerializedHairLayers;
   /** Z3 independent outfit layers keyed by outfit id; each frame is transparent above neckY. */
   outfits?: Record<string, SerializedLayerSet>;
+  sockets: FrameSockets[];
+  zOrder?: readonly RigLayerKey[];
+}
+
+export interface SerializedActionCommon {
+  id: string;
+  frameDurationMs: number;
+  loop: boolean;
   /** Default weapon socket for this action: walk/idle/run/jump float, attack* hand_R. */
   weaponSocket: ActionWeaponSocket;
-  sockets: FrameSockets[];
+}
+
+export interface SerializedActionSingle extends SerializedActionCommon, SerializedActionDirection {
+  directions?: undefined;
+}
+
+export interface SerializedActionMulti extends SerializedActionCommon {
+  /** Canonical-direction views keyed by profile canonical direction code (W is derived by mirror). */
+  directions: Record<string, SerializedActionDirection>;
+  strip?: undefined;
+  hairLayers?: undefined;
+  outfits?: undefined;
+  sockets?: undefined;
+  zOrder?: undefined;
+}
+
+export type SerializedAction = SerializedActionSingle | SerializedActionMulti;
+
+export interface ResolvedActionDirection {
+  key: string;
+  mirrored: boolean;
+  view: SerializedActionDirection;
+}
+
+/** Resolves an action direction (including mirror-to-canonical views like W -> mirrored E). */
+export function resolveActionDirection(
+  action: SerializedAction,
+  profile: Pick<RigProfile, 'id' | 'directions'>,
+  direction: string = profile.directions.canonical[0] ?? '',
+): ResolvedActionDirection {
+  if (!profile.directions.codes.includes(direction)) {
+    throw new Error(`unknown direction "${direction}" for profile "${profile.id}" (expected ${profile.directions.codes.join('/')})`);
+  }
+  const mirror = profile.directions.mirror.find((entry) => entry.to === direction);
+  if (action.directions !== undefined) {
+    if (Object.hasOwn(action.directions, direction)) {
+      return { key: direction, mirrored: false, view: action.directions[direction]! };
+    }
+    if (mirror && Object.hasOwn(action.directions, mirror.from)) {
+      return { key: mirror.from, mirrored: mirror.flipX, view: action.directions[mirror.from]! };
+    }
+    throw new Error(`action "${action.id}" has no direction "${direction}" (available: ${Object.keys(action.directions).join('/')})`);
+  }
+  const canonical = profile.directions.canonical[0];
+  if (direction === canonical) {
+    return { key: direction, mirrored: false, view: legacyDirectionView(action) };
+  }
+  if (mirror && mirror.from === canonical) {
+    return { key: canonical ?? direction, mirrored: mirror.flipX, view: legacyDirectionView(action) };
+  }
+  throw new Error(`action "${action.id}" is single-direction and cannot resolve "${direction}"`);
+}
+
+function legacyDirectionView(action: SerializedActionSingle): SerializedActionDirection {
+  return {
+    strip: action.strip,
+    ...(action.hairLayers === undefined ? {} : { hairLayers: action.hairLayers }),
+    ...(action.outfits === undefined ? {} : { outfits: action.outfits }),
+    sockets: action.sockets,
+  };
 }
 
 export interface SerializedGear {
@@ -131,7 +197,7 @@ export interface RigTelemetry {
     maxError: number;
     groups: Record<SemanticGroup, number>;
   };
-  /** 2D face-correlation alignment offsets (px) applied to outfit/hair raw frames. */
+  /** 2D face-correlation or contour/centroid fallback alignment offsets (px) applied to outfit/hair raw frames. */
   layerAlign?: {
     hair: Record<string, Array<{ dx: number; dy: number }>>;
     outfits: Record<string, Record<string, Array<{ dx: number; dy: number }>>>;
@@ -155,22 +221,39 @@ export interface RigCharacterBundle {
   slotOverrides?: SlotOverrides;
 }
 
-export interface RawActionInput {
-  id: string;
+export interface RawActionDirectionInput {
   /** Hair-bearing raw sheet used only to diff Z1/Z4/Z5 hair layers against baseRawPath. */
   rawPath: string;
   /** Authoritative Z2 bald base_body raw sheet (full head + body, no hair). */
   baseRawPath: string;
+  /** Optional keyframes; when present, emitter sockets/part mask replace silhouette derivation. */
+  keyframes?: ActionSpec;
+}
+
+export interface RawActionInput {
+  id: string;
+  /** Legacy single-direction hair-bearing raw sheet (used when directions is absent). */
+  rawPath?: string;
+  /** Legacy single-direction bald base_body raw sheet (used when directions is absent). */
+  baseRawPath?: string;
   /** Keep airborne frames lifted when extracting base, hair, and outfit sheets. */
   preserveAirLift?: boolean;
-  keyframes: ActionSpec;
+  /** Legacy single-direction action keyframes (required when directions is absent). */
+  keyframes?: ActionSpec;
+  frameDurationMs?: number;
+  loop?: boolean;
+  weaponSocket?: ActionWeaponSocket;
+  /** Multi-direction raw inputs keyed by canonical profile direction codes (S/E/N). */
+  directions?: Record<string, RawActionDirectionInput>;
 }
 
 export interface RawOutfitInput {
   id: string;
   label: string;
-  /** Per-action raw sheet path (aligned to base_body via 2D face correlation). */
-  rawPaths: Record<string, string>;
+  /** Per-action raw sheet path for legacy single-direction actions. */
+  rawPaths?: Record<string, string>;
+  /** Per-action, per-direction raw sheet paths for multi-direction actions. */
+  directionRawPaths?: Record<string, Record<string, string>>;
 }
 
 export interface RawGearInput {
@@ -348,7 +431,7 @@ function alignFrameToReference(
 ): { dx: number; dy: number } {
   const head = headBoxPixels(profile.headHairSplit.headBox, cell);
   const yStart = Math.max(head.y0, Math.floor(cell * 0.27));
-  const yEnd = Math.min(head.y1, Math.ceil(profile.neckY * cell) - 1);
+  const yEnd = Math.min(head.y1, cell - 1);
   let best = { dx: 0, dy: 0, score: Infinity, magnitude: Infinity };
   for (let dy = -maxShift; dy <= maxShift; dy += 1) {
     for (let dx = -maxShift; dx <= maxShift; dx += 1) {
@@ -385,6 +468,168 @@ function alignFrameToReference(
   return { dx: best.dx, dy: best.dy };
 }
 
+/** Detects a genuine compact dark eye pair inside the reference head region. */
+function hasFaceFeatures(reference: RgbaSprite, profile: RigProfile, cell: number): boolean {
+  const head = headBoxPixels(profile.headHairSplit.headBox, cell);
+  const yStart = Math.max(head.y0, Math.floor(cell * 0.27));
+  const yEnd = Math.min(head.y1, cell - 1);
+  if (yEnd < yStart) return false;
+  const luminanceAt = (p: number): number => reference.rgba[p]! * 0.299 + reference.rgba[p + 1]! * 0.587 + reference.rgba[p + 2]! * 0.114;
+  const opaqueAt = (x: number, y: number): boolean => x >= 0 && x < cell && y >= 0 && y < cell
+    && reference.rgba[(y * cell + x) * 4 + 3]! >= 128;
+  const faceLums: number[] = [];
+  for (let y = yStart; y <= yEnd; y += 1) {
+    for (let x = head.x0; x <= head.x1; x += 1) {
+      if (!opaqueAt(x, y)) continue;
+      faceLums.push(luminanceAt((y * cell + x) * 4));
+    }
+  }
+  if (faceLums.length === 0) return false;
+  faceLums.sort((a, b) => a - b);
+  const median = faceLums[faceLums.length >> 1]!;
+  const dark = new Set<number>();
+  for (let y = yStart; y <= yEnd; y += 1) {
+    for (let x = head.x0; x <= head.x1; x += 1) {
+      if (!opaqueAt(x, y)) continue;
+      if (!opaqueAt(x - 1, y) || !opaqueAt(x + 1, y) || !opaqueAt(x, y - 1) || !opaqueAt(x, y + 1)) continue;
+      const p = (y * cell + x) * 4;
+      const r = reference.rgba[p]!, g = reference.rgba[p + 1]!, b = reference.rgba[p + 2]!;
+      const lum = luminanceAt(p);
+      if (lum >= median - 45 || lum > 90) continue;
+      if (r > g + 25 && r > b + 25) continue; // warm skin/shadow, e.g. (218,130,99)
+      if (r > g + 20 && b > g + 20) continue; // magenta-tinted anti-aliased fringe
+      dark.add(y * cell + x);
+    }
+  }
+  const maxWidth = Math.max(4, Math.floor(cell * 0.15));
+  const maxHeight = Math.max(5, Math.floor(cell * 0.15));
+  const visited = new Set<number>();
+  const eyes: Array<{ minX: number; maxX: number; minY: number; maxY: number }> = [];
+  for (const start of dark) {
+    if (visited.has(start)) continue;
+    const stack = [start];
+    visited.add(start);
+    let minX = cell, maxX = -1, minY = cell, maxY = -1, area = 0;
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      const x = id % cell, y = (id - x) / cell;
+      area += 1;
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]] as const) {
+        if (nx < 0 || nx >= cell || ny < 0 || ny >= cell) continue;
+        const nid = ny * cell + nx;
+        if (!dark.has(nid) || visited.has(nid)) continue;
+        visited.add(nid);
+        stack.push(nid);
+      }
+    }
+    const width = maxX - minX + 1;
+    const height = maxY - minY + 1;
+    if (area >= 2 && area <= 16 && height >= 2 && height >= width && width <= maxWidth && height <= maxHeight) {
+      eyes.push({ minX, maxX, minY, maxY });
+    }
+  }
+  const headCenter = (head.x0 + head.x1) / 2;
+  const maxMidOffset = Math.max(4, Math.floor((head.x1 - head.x0 + 1) * 0.25));
+  const maxCenterDy = Math.max(2, Math.floor(cell * 0.05));
+  for (let i = 0; i < eyes.length; i += 1) {
+    for (let j = i + 1; j < eyes.length; j += 1) {
+      const a = eyes[i]!, b = eyes[j]!;
+      const ax = (a.minX + a.maxX) / 2, ay = (a.minY + a.maxY) / 2;
+      const bx = (b.minX + b.maxX) / 2, by = (b.minY + b.maxY) / 2;
+      if (Math.abs(ay - by) > maxCenterDy) continue;
+      if (Math.abs(ax - bx) < 2) continue;
+      if (Math.abs((ax + bx) / 2 - headCenter) > maxMidOffset) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+const BACK_FACING_DIRECTIONS: Readonly<Record<string, true>> = { N: true, NE: true, NW: true };
+
+/** Back-facing directions show hair over the skull and never have visible eyes. */
+function isBackFacingDirection(direction: string | undefined): boolean {
+  return direction !== undefined && BACK_FACING_DIRECTIONS[direction.toUpperCase()] === true;
+}
+
+/** Back-facing directions never have eyes; other views use detected eye pairs to pick face alignment. */
+function usesFaceAlignment(direction: string | undefined, reference: RgbaSprite, profile: RigProfile, cell: number): boolean {
+  if (isBackFacingDirection(direction)) return false;
+  return hasFaceFeatures(reference, profile, cell);
+}
+
+/** Eye-less references align by opaque silhouette overlap with head-region centroid/bbox tie-breaks. */
+function alignFrameContourToReference(
+  reference: RgbaSprite,
+  moving: RgbaSprite,
+  profile: RigProfile,
+  cell: number,
+  maxShift = 4,
+): { dx: number; dy: number } {
+  const head = headBoxPixels(profile.headHairSplit.headBox, cell);
+  const regionY1 = Math.min(cell - 1, Math.max(head.y1, Math.ceil(profile.neckY * cell) - 1));
+  const refOpaque = new Uint8Array(cell * cell);
+  let refHeadCount = 0, refHeadSumX = 0, refHeadSumY = 0;
+  let refMinX = cell, refMaxX = -1, refMinY = cell, refMaxY = -1;
+  for (let y = 0; y < cell; y += 1) {
+    for (let x = 0; x < cell; x += 1) {
+      if (reference.rgba[(y * cell + x) * 4 + 3]! < 128) continue;
+      refOpaque[y * cell + x] = 1;
+      if (x >= head.x0 && x <= head.x1 && y >= head.y0 && y <= regionY1) {
+        refHeadCount += 1;
+        refHeadSumX += x;
+        refHeadSumY += y;
+        if (x < refMinX) refMinX = x; if (x > refMaxX) refMaxX = x;
+        if (y < refMinY) refMinY = y; if (y > refMaxY) refMaxY = y;
+      }
+    }
+  }
+  const refCx = refHeadCount > 0 ? refHeadSumX / refHeadCount : 0;
+  const refCy = refHeadCount > 0 ? refHeadSumY / refHeadCount : 0;
+  let best = { dx: 0, dy: 0, score: -Infinity, magnitude: Infinity };
+  for (let dy = -maxShift; dy <= maxShift; dy += 1) {
+    for (let dx = -maxShift; dx <= maxShift; dx += 1) {
+      let intersection = 0, union = 0;
+      let headCount = 0, headSumX = 0, headSumY = 0;
+      let minX = cell, maxX = -1, minY = cell, maxY = -1;
+      for (let y = 0; y < cell; y += 1) {
+        for (let x = 0; x < cell; x += 1) {
+          const refO = refOpaque[y * cell + x] === 1;
+          const mx = x + dx, my = y + dy;
+          const movO = mx >= 0 && mx < cell && my >= 0 && my < cell
+            && moving.rgba[(my * cell + mx) * 4 + 3]! >= 128;
+          if (refO && movO) intersection += 1;
+          if (refO || movO) union += 1;
+          if (movO && x >= head.x0 && x <= head.x1 && y >= head.y0 && y <= regionY1) {
+            headCount += 1;
+            headSumX += x;
+            headSumY += y;
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (y < minY) minY = y; if (y > maxY) maxY = y;
+          }
+        }
+      }
+      const iou = union > 0 ? intersection / union : 0;
+      let centroidDist = 0;
+      if (refHeadCount > 0 && headCount > 0) {
+        centroidDist = Math.abs(refCx - headSumX / headCount) + Math.abs(refCy - headSumY / headCount);
+      }
+      let bboxDist = 0;
+      if (refMaxX >= 0 && maxX >= 0) {
+        bboxDist = Math.abs(refMinX - minX) + Math.abs(refMaxX - maxX) + Math.abs(refMinY - minY) + Math.abs(refMaxY - maxY);
+      }
+      const score = iou - centroidDist * 0.0008 - bboxDist * 0.0004;
+      const magnitude = Math.abs(dx) + Math.abs(dy);
+      if (score > best.score + 1e-9 || (Math.abs(score - best.score) <= 1e-9 && magnitude < best.magnitude)) {
+        best = { dx, dy, score, magnitude };
+      }
+    }
+  }
+  return { dx: best.dx, dy: best.dy };
+}
+
 function emptyCellFrame(cell: number): RgbaSprite {
   return { width: cell, height: cell, rgba: new Uint8Array(cell * cell * 4) };
 }
@@ -395,10 +640,11 @@ function copyPixel(dst: Uint8Array, dstIndex: number, src: Uint8Array, srcIndex:
 
 /**
  * Extracts Z1/Z4/Z5 hair layers as the pixel diff between the aligned hair-bearing
- * frame and the Z2 base_body frame inside headBox (above neckY). Any hair pixel that
- * lies inside the opaque bald skull silhouette is assigned to hair_bangs or hair_top
- * (drawn in front of Z2); hair_back only receives outside-silhouette volume, so full
- * hair never exposes bald patches through the skull.
+ * frame and the Z2 base_body frame inside headBox (above neckY). Front-facing hair
+ * over the opaque bald skull is assigned to hair_bangs or hair_top (drawn in front
+ * of Z2); back-facing hair over the skull goes to hair_back/hair_top so the visible
+ * back-of-head volume renders over the base, with hair_back only receiving
+ * outside-silhouette volume on front views.
  */
 function buildHairLayerFrames(
   base: RgbaSprite,
@@ -406,6 +652,7 @@ function buildHairLayerFrames(
   profile: RigProfile,
   cell: number,
   headDy = 0,
+  backFacing = false,
 ): { bangs: RgbaSprite; back: RgbaSprite; top: RgbaSprite } {
   const bangs = emptyCellFrame(cell);
   const back = emptyCellFrame(cell);
@@ -426,11 +673,12 @@ function buildHairLayerFrames(
           + Math.abs(alignedHair.rgba[p + 2]! - base.rgba[p + 2]!);
         if (diff <= 24) continue;
       }
-      if (baseOpaque) {
-        if (boxInside(crown, x, y)) copyPixel(top.rgba, p, alignedHair.rgba, p);
-        else copyPixel(bangs.rgba, p, alignedHair.rgba, p);
-      } else if (boxInside(crown, x, y)) {
+      if (boxInside(crown, x, y)) {
         copyPixel(top.rgba, p, alignedHair.rgba, p);
+      } else if (backFacing) {
+        copyPixel(back.rgba, p, alignedHair.rgba, p);
+      } else if (baseOpaque) {
+        copyPixel(bangs.rgba, p, alignedHair.rgba, p);
       } else if (boxInside(bangsBox, x, y)) {
         copyPixel(bangs.rgba, p, alignedHair.rgba, p);
       } else if (boxInside(backBox, x, y)) {
@@ -729,8 +977,83 @@ function lockHeadTopSockets(
   }
 }
 
+const BACK_VIEW_Z_ORDER: readonly RigLayerKey[] = ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline'];
+
+/** Derives sockets from an extracted frame silhouette for topdown4 actions without keyframes. */
+function deriveSilhouetteSockets(
+  frame: RgbaSprite,
+  profile: RigProfile,
+  cell: number,
+  direction: string,
+): FrameSockets {
+  const head = headBoxPixels(profile.headHairSplit.headBox, cell);
+  let minX = cell, maxX = -1, minY = cell;
+  for (let y = head.y0; y <= head.y1; y += 1) {
+    for (let x = head.x0; x <= head.x1; x += 1) {
+      if (frame.rgba[(y * cell + x) * 4 + 3]! < 128) continue;
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+    }
+  }
+  const headTop = maxX < 0
+    ? { x: Math.round((head.x0 + head.x1) / 2), y: head.y0 }
+    : { x: Math.round((minX + maxX) / 2), y: minY };
+  const neckCut = Math.max(0, Math.min(cell - 1, Math.ceil(profile.neckY * cell)));
+  const hipScreenY = Math.min(cell - 1, Math.max(neckCut, Math.round(profile.footY - profile.body.hipY)));
+  let torsoCount = 0, torsoSumX = 0, torsoSumY = 0;
+  for (let y = neckCut; y <= hipScreenY; y += 1) {
+    for (let x = 0; x < cell; x += 1) {
+      if (frame.rgba[(y * cell + x) * 4 + 3]! < 128) continue;
+      torsoCount += 1;
+      torsoSumX += x;
+      torsoSumY += y;
+    }
+  }
+  const back = torsoCount > 0
+    ? { x: Math.round(torsoSumX / torsoCount), y: Math.round(torsoSumY / torsoCount) }
+    : { x: Math.round(cell / 2), y: Math.round((neckCut + hipScreenY) / 2) };
+  const cx = cell / 2;
+  const shoulderY = profile.footY - profile.body.shY;
+  const armY = Math.round(shoulderY + profile.ikParams.upperArm + profile.ikParams.foreArm - profile.ikParams.handR * 0.5);
+  const lateral = profile.body.shX + profile.ikParams.armRa * 0.5;
+  let handRx: number;
+  let handLx: number;
+  if (direction === 'S') {
+    handRx = cx - lateral; handLx = cx + lateral;
+  } else if (direction === 'N') {
+    handRx = cx + lateral; handLx = cx - lateral;
+  } else if (direction === 'W') {
+    handRx = cx - profile.body.shX * 0.5; handLx = cx + profile.body.shX * 0.5;
+  } else {
+    handRx = cx + profile.body.shX * 0.5; handLx = cx - profile.body.shX * 0.5;
+  }
+  const floatOffset = profile.sockets.weapon_float.offset ?? {};
+  const headOffset = profile.sockets.head_top.offset ?? {};
+  const pose = (id: SocketId, x: number, y: number): FrameSockets['sockets'][SocketId] => ({
+    x: x,
+    y: y,
+    z: profile.sockets[id].zBias,
+    angleDeg: 0,
+    layer: profile.sockets[id].layer,
+  });
+  return {
+    frame: 0,
+    sockets: {
+      hand_R: pose('hand_R', Math.round(handRx), Math.round(armY)),
+      hand_L: pose('hand_L', Math.round(handLx), Math.round(armY)),
+      head_top: pose('head_top', Math.round(headTop.x + (headOffset.x ?? 0)), Math.round(headTop.y + (headOffset.y ?? 0))),
+      back: pose('back', back.x, back.y),
+      weapon_float: pose('weapon_float', back.x + (floatOffset.x ?? 0), back.y + (floatOffset.y ?? 0)),
+    },
+  };
+}
+
 interface ActionRuntime {
   id: string;
+  key: string;
+  direction?: string;
+  multiDir: boolean;
+  socketsDerived: boolean;
   frameDurationMs: number;
   loop: boolean;
   weaponSocket: ActionWeaponSocket;
@@ -770,69 +1093,133 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
   const archetype = profile.id as Parameters<typeof extractNb3>[1]['archetype'];
   const autoPitch = profile.perspective.kind === 'side2';
   const runtime: ActionRuntime[] = [];
+  const canonicalDirections = profile.directions.canonical;
 
   for (const action of input.actions) {
-    const preserveAirLift = action.preserveAirLift ?? action.keyframes.preserveAirLift;
-    const baseRaw = decodePng(await readFile(action.baseRawPath), { maxDimension: 8192 });
-    const extractedBase = extractNb3(baseRaw, { archetype, layout: '1x4', autoPitch, preserveAirLift });
-    const baseStrip = extractedBase.strip;
-    if (baseStrip.width !== cell * action.keyframes.frames.length || baseStrip.height !== cell) {
-      throw new Error(`base strip ${action.baseRawPath} (${baseStrip.width}x${baseStrip.height}) does not match ${action.keyframes.frames.length}x${cell}`);
+    const isMulti = action.directions !== undefined;
+    const directionInputs: Array<{ direction?: string; rawPath: string; baseRawPath: string; keyframes?: ActionSpec; key: string }> = [];
+    if (isMulti) {
+      for (const key of Object.keys(action.directions!)) {
+        if (!canonicalDirections.includes(key)) {
+          throw new Error(`action "${action.id}" direction "${key}" is not canonical (expected ${canonicalDirections.join('/')})`);
+        }
+      }
+      for (const direction of canonicalDirections) {
+        const directionInput = action.directions![direction];
+        if (!directionInput) throw new Error(`action "${action.id}" is missing canonical direction "${direction}"`);
+        directionInputs.push({
+          direction,
+          rawPath: directionInput.rawPath,
+          baseRawPath: directionInput.baseRawPath,
+          ...(directionInput.keyframes === undefined ? {} : { keyframes: directionInput.keyframes }),
+          key: `${action.id}:${direction}`,
+        });
+      }
+    } else {
+      if (!action.rawPath) throw new Error(`action "${action.id}" is missing rawPath`);
+      if (!action.baseRawPath) throw new Error(`action "${action.id}" is missing baseRawPath`);
+      if (!action.keyframes) throw new Error(`action "${action.id}" requires keyframes when directions is absent`);
+      directionInputs.push({ rawPath: action.rawPath, baseRawPath: action.baseRawPath, keyframes: action.keyframes, key: action.id });
     }
-    const baseFrames = action.keyframes.frames.map((_, f) => sliceFrameFromStrip(baseStrip, cell, f));
-
-    const hairRaw = decodePng(await readFile(action.rawPath), { maxDimension: 8192 });
-    const extractedHair = extractNb3(hairRaw, { archetype, layout: '1x4', autoPitch, preserveAirLift });
-    if (extractedHair.strip.width !== baseStrip.width || extractedHair.strip.height !== cell) {
-      throw new Error(`hair strip ${action.rawPath} (${extractedHair.strip.width}x${extractedHair.strip.height}) does not match base strip`);
-    }
-    const hairShifts: Array<{ dx: number; dy: number }> = [];
-    const hairAlignedFrames: RgbaSprite[] = [];
-    for (let f = 0; f < baseFrames.length; f += 1) {
-      const moving = sliceFrameFromStrip(extractedHair.strip, cell, f);
-      const shift = alignFrameToReference(baseFrames[f]!, moving, profile, cell);
-      hairShifts.push(shift);
-      hairAlignedFrames.push(sampleShiftedFrame(moving, shift.dx, shift.dy, cell));
-    }
-
-    const sockets: FrameSockets[] = [];
-    const priorIds: Uint8Array[] = [];
-    action.keyframes.frames.forEach((kf, f) => {
-      const emitted = renderSide2Frame(kf, profile, f);
-      sockets.push({ frame: f + 1, sockets: emitted.sockets });
-      priorIds.push(alignPriorMask(emitted.partIds, baseFrames[f]!.rgba, cell));
-    });
-    const weaponSocket: ActionWeaponSocket = action.keyframes.weaponSocket
+    const firstKeyframes = action.keyframes ?? directionInputs.map((entry) => entry.keyframes).find((kf) => kf !== undefined);
+    const frameDurationMs = action.frameDurationMs ?? firstKeyframes?.frameDurationMs ?? 150;
+    const loop = action.loop ?? firstKeyframes?.loop ?? true;
+    const weaponSocket: ActionWeaponSocket = action.weaponSocket ?? firstKeyframes?.weaponSocket
       ?? (action.id.startsWith('attack') || action.id.startsWith('cast') ? 'hand_R' : 'weapon_float');
+    const layout = isMulti ? profile.virtualGrid.layout : '1x4';
+    const gridFrameCount = layout === '2x4' ? 8 : 4;
 
-    runtime.push({
-      id: action.id,
-      frameDurationMs: action.keyframes.frameDurationMs,
-      loop: action.keyframes.loop ?? true,
-      weaponSocket,
-      preserveAirLift,
-      baseStrip,
-      baseFrames,
-      hairAlignedFrames,
-      hairLayerFrames: [],
-      frameHeadDys: [],
-      priorIds,
-      outfitFrames: {},
-      outfitShifts: {},
-      hairShifts,
-      sockets,
-      telemetry: {
-        leak_pct: extractedBase.leak_pct,
-        var_score: extractedBase.var_score,
-        floatingFootAlert: extractedBase.floatingFootAlert,
-        ...(extractedBase.nativePitch ? { nativePitch: extractedBase.nativePitch } : {}),
-        frames: extractedBase.frames,
-      },
-    });
+    for (const directionInput of directionInputs) {
+      const keyframes = directionInput.keyframes;
+      if (isMulti && keyframes !== undefined && keyframes.frames.length !== gridFrameCount) {
+        throw new Error(`action "${action.id}" direction "${directionInput.direction}" keyframes (${keyframes.frames.length}) do not match ${layout} frame count ${gridFrameCount}`);
+      }
+      const frameCount = isMulti ? gridFrameCount : keyframes!.frames.length;
+      const preserveAirLift = action.preserveAirLift ?? keyframes?.preserveAirLift;
+      const baseRaw = decodePng(await readFile(directionInput.baseRawPath), { maxDimension: 8192 });
+      const extractedBase = extractNb3(baseRaw, { archetype, layout, autoPitch, preserveAirLift });
+      const baseStrip = extractedBase.strip;
+      if (baseStrip.width !== cell * frameCount || baseStrip.height !== cell) {
+        throw new Error(`base strip ${directionInput.baseRawPath} (${baseStrip.width}x${baseStrip.height}) does not match ${frameCount}x${cell}`);
+      }
+      const baseFrames = Array.from({ length: frameCount }, (_, f) => sliceFrameFromStrip(baseStrip, cell, f));
+
+      const hairRaw = decodePng(await readFile(directionInput.rawPath), { maxDimension: 8192 });
+      const extractedHair = extractNb3(hairRaw, { archetype, layout, autoPitch, preserveAirLift });
+      if (extractedHair.strip.width !== baseStrip.width || extractedHair.strip.height !== cell) {
+        throw new Error(`hair strip ${directionInput.rawPath} (${extractedHair.strip.width}x${extractedHair.strip.height}) does not match base strip`);
+      }
+      const hairShifts: Array<{ dx: number; dy: number }> = [];
+      const hairAlignedFrames: RgbaSprite[] = [];
+      for (let f = 0; f < baseFrames.length; f += 1) {
+        const moving = sliceFrameFromStrip(extractedHair.strip, cell, f);
+        const shift = usesFaceAlignment(directionInput.direction, baseFrames[f]!, profile, cell)
+          ? alignFrameToReference(baseFrames[f]!, moving, profile, cell)
+          : alignFrameContourToReference(baseFrames[f]!, moving, profile, cell);
+        hairShifts.push(shift);
+        hairAlignedFrames.push(sampleShiftedFrame(moving, shift.dx, shift.dy, cell));
+      }
+
+      const sockets: FrameSockets[] = [];
+      const priorIds: Uint8Array[] = [];
+      const socketsDerived = keyframes === undefined;
+      if (keyframes !== undefined) {
+        keyframes.frames.forEach((kf, f) => {
+          const emitted = renderSide2Frame(kf, profile, f);
+          sockets.push({ frame: f + 1, sockets: emitted.sockets });
+          priorIds.push(alignPriorMask(emitted.partIds, baseFrames[f]!.rgba, cell));
+        });
+      } else {
+        for (let f = 0; f < frameCount; f += 1) {
+          const derived = deriveSilhouetteSockets(baseFrames[f]!, profile, cell, directionInput.direction!);
+          sockets.push({ ...derived, frame: f + 1 });
+          priorIds.push(new Uint8Array(cell * cell));
+        }
+      }
+
+      runtime.push({
+        id: action.id,
+        key: directionInput.key,
+        ...(directionInput.direction === undefined ? {} : { direction: directionInput.direction }),
+        multiDir: isMulti,
+        socketsDerived,
+        frameDurationMs,
+        loop,
+        weaponSocket,
+        preserveAirLift,
+        baseStrip,
+        baseFrames,
+        hairAlignedFrames,
+        hairLayerFrames: [],
+        frameHeadDys: [],
+        priorIds,
+        outfitFrames: {},
+        outfitShifts: {},
+        hairShifts,
+        sockets,
+        telemetry: {
+          leak_pct: extractedBase.leak_pct,
+          var_score: extractedBase.var_score,
+          floatingFootAlert: extractedBase.floatingFootAlert,
+          ...(extractedBase.nativePitch ? { nativePitch: extractedBase.nativePitch } : {}),
+          frames: extractedBase.frames,
+        },
+      });
+    }
   }
   if (runtime.length === 0) throw new Error('at least one action is required');
 
-  lockHeadTopSockets(runtime.map((entry) => ({ strip: entry.baseStrip, sockets: entry.sockets })), profile, cell);
+  const lockedGroups = new Map<string, ActionRuntime[]>();
+  for (const entry of runtime) {
+    if (entry.socketsDerived) continue;
+    const groupKey = entry.multiDir ? (entry.direction ?? '') : '';
+    const group = lockedGroups.get(groupKey) ?? [];
+    group.push(entry);
+    lockedGroups.set(groupKey, group);
+  }
+  for (const group of lockedGroups.values()) {
+    lockHeadTopSockets(group.map((entry) => ({ strip: entry.baseStrip, sockets: entry.sockets })), profile, cell);
+  }
 
   // Per-frame head tracking: hair/outfit splits follow each frame's locked head_top.y
   // so airborne/crouched frames keep the collar and chin on the correct side of neckY.
@@ -845,7 +1232,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       return headTop ? Math.round(headTop.y - refHeadTopY) : 0;
     });
     entry.hairLayerFrames = entry.baseFrames.map((baseFrame, f) =>
-      buildHairLayerFrames(baseFrame, entry.hairAlignedFrames[f]!, profile, cell, entry.frameHeadDys[f]!));
+      buildHairLayerFrames(baseFrame, entry.hairAlignedFrames[f]!, profile, cell, entry.frameHeadDys[f]!, isBackFacingDirection(entry.direction)));
   }
 
   // --- Z2 base_body quantization (bald body + head, authoritative raw pixels) ---
@@ -907,18 +1294,23 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     outfitCatalog[outfit.id] = { id: outfit.id, label: outfit.label };
     let cursor = 0;
     for (const entry of runtime) {
-      const rawPath = outfit.rawPaths[entry.id];
-      if (!rawPath) throw new Error(`outfit ${outfit.id} is missing raw sheet for action ${entry.id}`);
+      const rawPath = entry.multiDir
+        ? outfit.directionRawPaths?.[entry.id]?.[entry.direction!]
+        : outfit.rawPaths?.[entry.id];
+      if (!rawPath) throw new Error(`outfit ${outfit.id} is missing raw sheet for action ${entry.key}`);
       const raw = decodePng(await readFile(rawPath), { maxDimension: 8192 });
-      const extracted = extractNb3(raw, { archetype, layout: '1x4', autoPitch, preserveAirLift: entry.preserveAirLift });
+      const layout = entry.multiDir ? profile.virtualGrid.layout : '1x4';
+      const extracted = extractNb3(raw, { archetype, layout, autoPitch, preserveAirLift: entry.preserveAirLift });
       if (extracted.strip.width !== entry.baseStrip.width || extracted.strip.height !== cell) {
-        throw new Error(`outfit ${outfit.id} action ${entry.id} raw sheet ${rawPath} (${extracted.strip.width}x${extracted.strip.height}) does not match base strip (${entry.baseStrip.width}x${cell})`);
+        throw new Error(`outfit ${outfit.id} action ${entry.key} raw sheet ${rawPath} (${extracted.strip.width}x${extracted.strip.height}) does not match base strip (${entry.baseStrip.width}x${cell})`);
       }
       const shifts: Array<{ dx: number; dy: number }> = [];
       const frames: RgbaSprite[] = [];
       for (let f = 0; f < entry.baseFrames.length; f += 1) {
         const moving = sliceFrameFromStrip(extracted.strip, cell, f);
-        const shift = alignFrameToReference(entry.baseFrames[f]!, moving, profile, cell);
+        const shift = usesFaceAlignment(entry.direction, entry.baseFrames[f]!, profile, cell)
+          ? alignFrameToReference(entry.baseFrames[f]!, moving, profile, cell)
+          : alignFrameContourToReference(entry.baseFrames[f]!, moving, profile, cell);
         shifts.push(shift);
         frames.push(buildOutfitLayerFrame(
           sampleShiftedFrame(moving, shift.dx, shift.dy, cell),
@@ -935,7 +1327,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
   }
 
   const layerAlign: NonNullable<RigTelemetry['layerAlign']> = { hair: {}, outfits: {} };
-  for (const entry of runtime) layerAlign.hair[entry.id] = entry.hairShifts.map((s) => ({ dx: s.dx, dy: s.dy }));
+  for (const entry of runtime) layerAlign.hair[entry.key] = entry.hairShifts.map((s) => ({ dx: s.dx, dy: s.dy }));
   const gearTelemetry: RigTelemetry['gear'] = {};
 
   const quantizedOutfits: Record<string, {
@@ -976,7 +1368,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         const indices = sliceQuantizedFrame(quantizedOutfit, totalBaseWidth, actionCursor, f, cell);
         frames.push(makeIndexedLayer(indices, cell, cell, quantizedOutfit.transparentIndex));
       }
-      perAction[entry.id] = { transparentIndex: quantizedOutfit.transparentIndex, ...meta, frames };
+      perAction[entry.key] = { transparentIndex: quantizedOutfit.transparentIndex, ...meta, frames };
       actionCursor += entry.baseStrip.width;
     }
     quantizedOutfits[outfit.id] = { meta, perAction };
@@ -985,7 +1377,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     for (const outfit of input.outfits ?? []) {
       const shifts = entry.outfitShifts[outfit.id] ?? [];
       layerAlign.outfits[outfit.id] ??= {};
-      layerAlign.outfits[outfit.id]![entry.id] = shifts.map((s) => ({ dx: s.dx, dy: s.dy }));
+      layerAlign.outfits[outfit.id]![entry.key] = shifts.map((s) => ({ dx: s.dx, dy: s.dy }));
     }
   }
 
@@ -1034,19 +1426,41 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     };
     const outfits: Record<string, SerializedLayerSet> = {};
     for (const outfit of input.outfits ?? []) {
-      const set = quantizedOutfits[outfit.id]?.perAction[entry.id];
+      const set = quantizedOutfits[outfit.id]?.perAction[entry.key];
       if (set) outfits[outfit.id] = set;
     }
-    actions[entry.id] = {
-      id: entry.id,
-      frameDurationMs: entry.frameDurationMs,
-      loop: entry.loop,
-      strip,
-      hairLayers,
-      ...(Object.keys(outfits).length > 0 ? { outfits } : {}),
-      weaponSocket: entry.weaponSocket,
-      sockets: entry.sockets,
-    };
+    if (entry.multiDir) {
+      const directionView: SerializedActionDirection = {
+        strip,
+        hairLayers,
+        ...(Object.keys(outfits).length > 0 ? { outfits } : {}),
+        sockets: entry.sockets,
+        ...(isBackFacingDirection(entry.direction) ? { zOrder: BACK_VIEW_Z_ORDER } : {}),
+      };
+      const existing = actions[entry.id];
+      if (existing !== undefined && existing.directions !== undefined) {
+        existing.directions[entry.direction!] = directionView;
+      } else {
+        actions[entry.id] = {
+          id: entry.id,
+          frameDurationMs: entry.frameDurationMs,
+          loop: entry.loop,
+          weaponSocket: entry.weaponSocket,
+          directions: { [entry.direction!]: directionView },
+        };
+      }
+    } else {
+      actions[entry.id] = {
+        id: entry.id,
+        frameDurationMs: entry.frameDurationMs,
+        loop: entry.loop,
+        strip,
+        hairLayers,
+        ...(Object.keys(outfits).length > 0 ? { outfits } : {}),
+        weaponSocket: entry.weaponSocket,
+        sockets: entry.sockets,
+      };
+    }
     actionCursor += width;
   }
 
@@ -1090,7 +1504,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
   }
 
   const extractionTelemetry: RigTelemetry['extraction'] = {};
-  for (const entry of runtime) extractionTelemetry[entry.id] = entry.telemetry;
+  for (const entry of runtime) extractionTelemetry[entry.key] = entry.telemetry;
   const defaultOutfit = input.defaultOutfit
     ?? (outfitCatalog.adventurer_tunic ? 'adventurer_tunic' : Object.keys(outfitCatalog)[0]);
 
@@ -1133,24 +1547,44 @@ export function gearToSprite(gear: SerializedGear, preset: PalettePresetName): G
 
 // --- Export helpers --------------------------------------------------------
 
-export function renderIndexedStripPng(bundle: RigCharacterBundle, actionId: string, preset: PalettePresetName): Uint8Array {
-  const action = bundle.actions[actionId];
-  if (!action) throw new Error(`unknown rig action "${actionId}"`);
-  return encodeIndexedPng(serializedToIndexed(action.strip, preset));
+/** Mirrors each square cell horizontally across the strip's indices in place. */
+export function mirrorIndexedCells(indices: Uint8Array, width: number, cell: number): void {
+  for (let y = 0; y < Math.floor(indices.length / width); y += 1) {
+    for (let frameStart = 0; frameStart < width; frameStart += cell) {
+      for (let x = 0; x < Math.floor(cell / 2); x += 1) {
+        const a = y * width + frameStart + x;
+        const b = y * width + frameStart + cell - 1 - x;
+        const tmp = indices[a]!;
+        indices[a] = indices[b]!;
+        indices[b] = tmp;
+      }
+    }
+  }
 }
 
-export function renderLutPng(bundle: RigCharacterBundle, actionId: string, preset: PalettePresetName): Uint8Array {
+export function renderIndexedStripPng(bundle: RigCharacterBundle, actionId: string, preset: PalettePresetName, direction?: string): Uint8Array {
   const action = bundle.actions[actionId];
   if (!action) throw new Error(`unknown rig action "${actionId}"`);
-  const sprite = action.strip;
+  const resolved = resolveActionDirection(action, getRigProfile(bundle.profile), direction);
+  const indexed = serializedToIndexed(resolved.view.strip, preset);
+  if (resolved.mirrored) mirrorIndexedCells(indexed.indices, indexed.width, bundle.cell);
+  return encodeIndexedPng(indexed);
+}
+
+export function renderLutPng(bundle: RigCharacterBundle, actionId: string, preset: PalettePresetName, direction?: string): Uint8Array {
+  const action = bundle.actions[actionId];
+  if (!action) throw new Error(`unknown rig action "${actionId}"`);
+  const { view } = resolveActionDirection(action, getRigProfile(bundle.profile), direction);
+  const sprite = view.strip;
   return encodePaletteLut(sprite.luts[preset] ?? sprite.palette);
 }
 
-export function renderBaseActionStrip(bundle: RigCharacterBundle, actionId: string, preset: PalettePresetName, flipX = false): RgbaSprite {
+export function renderBaseActionStrip(bundle: RigCharacterBundle, actionId: string, preset: PalettePresetName, flipX = false, direction?: string): RgbaSprite {
   const action = bundle.actions[actionId];
   if (!action) throw new Error(`unknown rig action "${actionId}"`);
-  const rendered = renderSerialized(action.strip, preset);
-  return flipX ? mirrorRgbaX(rendered) : rendered;
+  const resolved = resolveActionDirection(action, getRigProfile(bundle.profile), direction);
+  const rendered = renderSerialized(resolved.view.strip, preset);
+  return flipX || resolved.mirrored ? mirrorRgbaX(rendered) : rendered;
 }
 
 export {

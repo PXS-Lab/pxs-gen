@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { emptySlotOverrides, validateSlotOverrides } from '@pxs-gen/workspace';
+import { emptySlotOverrides, validateSlotOverrides, type SlotOverrides } from '@pxs-gen/workspace';
 
 export interface ViewerServerOptions {
   host?: '127.0.0.1';
@@ -244,6 +244,31 @@ interface SlotsFileState {
 }
 
 const MAX_SLOTS_BODY_BYTES = 64 * 1024;
+const MAX_SLOTS_FILE_BYTES = 1024 * 1024;
+const SLOTS_STORE_SCHEMA = 'pxs-slot-overrides-store/1';
+const RIG_ID_RE = /^[a-z0-9_]{1,64}$/;
+
+function isValidRigId(rigId: string): boolean {
+  return RIG_ID_RE.test(rigId)
+    && rigId !== 'prototype'
+    && !Object.hasOwn(Object.prototype, rigId);
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseSlotsStore(raw: unknown): Record<string, SlotOverrides> {
+  if (!isPlainObject(raw) || raw.schemaVersion !== SLOTS_STORE_SCHEMA || !isPlainObject(raw.rigs)) {
+    throw viewerError('VIEWER_SLOTS_INVALID', 'slots file is not a per-rig overrides store');
+  }
+  const rigs: Record<string, SlotOverrides> = Object.create(null);
+  for (const [rigId, entry] of Object.entries(raw.rigs)) {
+    if (!isValidRigId(rigId)) throw viewerError('VIEWER_SLOTS_INVALID', `slots store has invalid rig id: ${rigId}`);
+    rigs[rigId] = validateSlotOverrides(entry);
+  }
+  return rigs;
+}
 
 function resolveSlotsFile(slotsFile: string): SlotsFileState {
   const requested = resolve(slotsFile);
@@ -276,7 +301,7 @@ function resolveSlotsFile(slotsFile: string): SlotsFileState {
   return { requested, parentReal, target };
 }
 
-async function readSlotsFile(state: SlotsFileState): Promise<unknown> {
+async function readSlotsFile(state: SlotsFileState): Promise<unknown | undefined> {
   let parentNow: string;
   try {
     parentNow = await realpath(dirname(state.requested));
@@ -291,8 +316,11 @@ async function readSlotsFile(state: SlotsFileState): Promise<unknown> {
     if (stat.isSymbolicLink() || !stat.isFile()) {
       throw viewerError('VIEWER_SLOTS_PATH_INVALID', 'slots file must be a regular file (not a symlink)');
     }
+    if (stat.size > MAX_SLOTS_FILE_BYTES) {
+      throw viewerError('VIEWER_SLOTS_TOO_LARGE', 'slots file exceeds 1 MiB limit');
+    }
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return emptySlotOverrides();
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
     throw error;
   }
   let handle;
@@ -303,6 +331,9 @@ async function readSlotsFile(state: SlotsFileState): Promise<unknown> {
   }
   try {
     const text = await handle.readFile('utf8');
+    if (Buffer.byteLength(text, 'utf8') > MAX_SLOTS_FILE_BYTES) {
+      throw viewerError('VIEWER_SLOTS_TOO_LARGE', 'slots file exceeds 1 MiB limit');
+    }
     try {
       return JSON.parse(text) as unknown;
     } catch {
@@ -437,9 +468,27 @@ export async function createViewerServer(options: ViewerServerOptions = {}): Pro
       });
       return;
     }
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    const rigParams = url.searchParams.getAll('rig');
+    if (rigParams.length > 1) {
+      throw viewerError('VIEWER_SLOTS_INVALID', 'only one rig query parameter is allowed');
+    }
+    const rigId = rigParams.length === 1 ? rigParams[0]! : null;
+    if (rigId !== null && !isValidRigId(rigId)) {
+      throw viewerError('VIEWER_SLOTS_INVALID', 'rig query parameter must be a non-reserved [a-z0-9_]{1,64} identifier');
+    }
     if (request.method === 'GET') {
       const raw = await readSlotsFile(slotsState);
-      sendJson(response, 200, validateSlotOverrides(raw));
+      if (rigId === null) {
+        sendJson(response, 200, raw === undefined ? emptySlotOverrides() : validateSlotOverrides(raw));
+        return;
+      }
+      if (raw === undefined || (isPlainObject(raw) && raw.schemaVersion === 'pxs-slot-overrides/1')) {
+        sendJson(response, 200, emptySlotOverrides());
+        return;
+      }
+      const store = parseSlotsStore(raw);
+      sendJson(response, 200, Object.hasOwn(store, rigId) ? store[rigId]! : emptySlotOverrides());
       return;
     }
     const contentType = request.headers['content-type'];
@@ -449,7 +498,21 @@ export async function createViewerServer(options: ViewerServerOptions = {}): Pro
     }
     const raw = await readJsonBody(request);
     const normalized = validateSlotOverrides(raw);
-    await writeSlotsFile(slotsState, `${JSON.stringify(normalized)}\n`);
+    if (rigId === null) {
+      await writeSlotsFile(slotsState, `${JSON.stringify(normalized)}\n`);
+      sendJson(response, 200, normalized);
+      return;
+    }
+    const existing = await readSlotsFile(slotsState);
+    const store: Record<string, SlotOverrides> = existing === undefined || (isPlainObject(existing) && existing.schemaVersion === 'pxs-slot-overrides/1')
+      ? Object.create(null)
+      : parseSlotsStore(existing);
+    store[rigId] = normalized;
+    const payload = `${JSON.stringify({ schemaVersion: SLOTS_STORE_SCHEMA, rigs: store })}\n`;
+    if (Buffer.byteLength(payload, 'utf8') > MAX_SLOTS_FILE_BYTES) {
+      throw viewerError('VIEWER_SLOTS_TOO_LARGE', 'slots store exceeds 1 MiB limit');
+    }
+    await writeSlotsFile(slotsState, payload);
     sendJson(response, 200, normalized);
   }
 

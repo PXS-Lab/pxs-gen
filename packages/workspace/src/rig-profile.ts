@@ -25,7 +25,7 @@ export interface VirtualGridSpec {
   width: number;
   height: number;
   centers: readonly number[];
-  baseY: number;
+  baseY?: number;
   rowBaseY?: readonly number[];
   scale: number;
 }
@@ -211,12 +211,79 @@ export const SIDE_CHIBI_64_PROFILE: RigProfile = {
   },
 };
 
+export const COZY_48_PROFILE: RigProfile = {
+  schemaVersion: 'rig-profile/1',
+  id: 'cozy_48',
+  cell: 48,
+  footY: 40,
+  perspective: { kind: 'topdown4', pitchSin: 0.5, bodyYawDeg: 0, headYawDeg: 0 },
+  directions: {
+    codes: ['S', 'E', 'N', 'W'],
+    canonical: ['S', 'E', 'N'],
+    mirror: [{ from: 'E', to: 'W', flipX: true }],
+    facingYawDeg: 0,
+  },
+  virtualGrid: {
+    layout: '2x4',
+    width: 140,
+    height: 105,
+    centers: [18, 53, 88, 123],
+    rowBaseY: [48, 100],
+    scale: 12,
+  },
+  viewport: { width: 48, height: 60, baseOffsetY: 10 },
+  faceBudget: FACE_BUDGET.cozy_48,
+  headHairSplit: {
+    headBox: { x0: 0.30, y0: 0.08, x1: 0.70, y1: 0.45 },
+    crownBox: { x0: 0.30, y0: 0.08, x1: 0.70, y1: 0.18 },
+    bangsBox: { x0: 0.38, y0: 0.16, x1: 0.62, y1: 0.32 },
+    backBox: { x0: 0.28, y0: 0.12, x1: 0.72, y1: 0.45 },
+  },
+  neckY: 0.375, // 18px base cut + head tracking keeps the Z3 collar at y=21-22 for extracted head_top 9-10
+  weaponFloatBob: [1, -1, 1, -1, 1, -1, 1, -1],
+  body: {
+    headRx: 6.8, headRy: 6.4, headRz: 6.3, headY: 27.6,
+    chestRx: 5.0, chestRy: 3.9, chestRz: 4.1, chestY: 17.8,
+    waistRx: 4.8, waistRy: 2.6, waistRz: 4.0, waistY: 13.7,
+    hipY: 10.7, hipX: 2.65, shY: 19.2, shX: 5.2,
+    creaseDz: 2.7, eyeW: 1, eyeH: 2,
+    eyeRel: {
+      0: [[-2, 1], [2, 1]],
+      1: [[1, 1], [4, 0]],
+      2: [[4, 0]],
+      6: [[-4, 0]],
+      7: [[-1, 1], [-4, 0]],
+    },
+  },
+  ikParams: {
+    upperArm: 4.0, foreArm: 3.6, armRa: 2.15, armRb: 1.85, handR: 1.95,
+    legRa: 2.55, legRb: 2.2, ankleR: 2.1, footR: 2.1, toeLen: 1.75,
+    ankleY0: 2.0, legRestLength: 8.7, legL1Factor: 0.535, legL2Factor: 0.495,
+  },
+  sockets: {
+    hand_R: { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 },
+    hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
+    head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { y: -1 } },
+    back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
+    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -8, y: 4 } },
+  },
+  capabilities: {
+    actions: ['walk'],
+    weapons: ['cozy_blade'],
+    hats: ['cozy_hat'],
+    partIdMask: true,
+    indexedLut: true,
+    unifiedOutline: true,
+  },
+};
+
 export const RIG_PROFILES: Readonly<Partial<Record<RigProfileId, RigProfile>>> = {
   side_chibi_64: SIDE_CHIBI_64_PROFILE,
+  cozy_48: COZY_48_PROFILE,
 };
 
 export function getRigProfile(id: string): RigProfile {
   const profile = RIG_PROFILES[id as RigProfileId];
-  if (!profile) throw new Error(`unsupported rig profile: ${id} (MVP ships side_chibi_64)`);
+  if (!profile) throw new Error(`unsupported rig profile: ${id} (supported: ${Object.keys(RIG_PROFILES).join(', ')})`);
   return profile;
 }
