@@ -36,7 +36,7 @@ function makeAsset(overrides: Partial<VfxAsset> = {}): VfxAsset {
       indices: encoded.data,
       palette: PALETTE,
       groups: ['glow', 'core', 'accent', 'outline'],
-      luts: LUTS,
+      luts: structuredClone(LUTS),
     },
     ...overrides,
   };

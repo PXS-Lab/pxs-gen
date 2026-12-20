@@ -33,7 +33,16 @@ const VFX_PALETTE: readonly Rgb[] = [
 ];
 
 function makeVfxAsset(id: string, frames: readonly number[]): VfxAsset {
-  const encoded = encodeRigIndices(Uint8Array.from(frames), 'rle-b64/1');
+  const frameCount = frames.length / 4;
+  const rowMajor = new Uint8Array(frames.length);
+  for (let frame = 0; frame < frameCount; frame += 1) {
+    for (let y = 0; y < 2; y += 1) {
+      for (let x = 0; x < 2; x += 1) {
+        rowMajor[y * frameCount * 2 + frame * 2 + x] = frames[frame * 4 + y * 2 + x]!;
+      }
+    }
+  }
+  const encoded = encodeRigIndices(rowMajor, 'rle-b64/1');
   return {
     schemaVersion: 'vfx-asset/1',
     id,

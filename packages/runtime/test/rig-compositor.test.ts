@@ -84,7 +84,16 @@ const VFX_PALETTE: readonly Rgb[] = [
 ];
 
 function makeVfxAsset(id: string, frames: readonly number[], overrides: Partial<VfxAsset> = {}): VfxAsset {
-  const encoded = encodeRigIndices(Uint8Array.from(frames), 'rle-b64/1');
+  const frameCount = frames.length / 4;
+  const rowMajor = new Uint8Array(frames.length);
+  for (let frame = 0; frame < frameCount; frame += 1) {
+    for (let y = 0; y < 2; y += 1) {
+      for (let x = 0; x < 2; x += 1) {
+        rowMajor[y * frameCount * 2 + frame * 2 + x] = frames[frame * 4 + y * 2 + x]!;
+      }
+    }
+  }
+  const encoded = encodeRigIndices(rowMajor, 'rle-b64/1');
   return {
     schemaVersion: 'vfx-asset/1',
     id,
@@ -506,6 +515,7 @@ test('composeRigFrame places back VFX before hair/base and front VFX before outl
 
   const backOnly = composeRigFrame({
     ...common,
+    attachments: [],
     vfxRefs: [makeVfxRef('back_arc', { layer: 'back', anchor: 'hand_R' })],
   });
   assert.deepEqual(pixel(backOnly, 1, 1), [...BLUE], 'hair_back covers back VFX');
@@ -527,7 +537,7 @@ test('composeRigFrame places back VFX before hair/base and front VFX before outl
   assert.deepEqual(pixel(both, 1, 1), [...GREEN], 'front VFX wins regardless of ref order');
 
   const outlined = composeRigFrame({
-    base,
+    base: solid(4, 4, CLEAR),
     vfxBank,
     vfxRefs: [makeVfxRef('front_arc', { anchor: 'hand_R' })],
     sockets,
@@ -537,11 +547,12 @@ test('composeRigFrame places back VFX before hair/base and front VFX before outl
     unifiedOutline: true,
     outlineColor: [1, 2, 3],
   });
-  assert.deepEqual(pixel(outlined, 1, 1), [1, 2, 3, 255], 'outline covers front VFX in a base hole');
+  assert.deepEqual(pixel(outlined, 1, 1), [...GREEN], 'front VFX remains visible inside the outline');
+  assert.deepEqual(pixel(outlined, 0, 1), [1, 2, 3, 255], 'outline is added around front VFX');
 });
 
 test('composeRigFrame selects VFX frames and applies the active palette LUT', () => {
-  const vfxBank = makeVfxBank(makeVfxAsset('lut_arc', [0, 3, 1, 2, 2, 2, 0, 0]));
+  const vfxBank = makeVfxBank(makeVfxAsset('lut_arc', [0, 3, 1, 2, 2, 0, 0, 0]));
   const common = {
     base: solid(4, 4, CLEAR),
     vfxBank,
@@ -552,8 +563,8 @@ test('composeRigFrame selects VFX frames and applies the active palette LUT', ()
 
   const first = composeRigFrame({ ...common, frameIndex: 0, palette: 'original' });
   assert.deepEqual(pixel(first, 1, 1), [...RED]);
-  assert.deepEqual(pixel(first, 1, 2), [...CLEAR], 'transparent VFX index stays transparent');
-  assert.deepEqual(pixel(first, 2, 1), [...GREEN]);
+  assert.deepEqual(pixel(first, 2, 1), [...CLEAR], 'transparent VFX index stays transparent');
+  assert.deepEqual(pixel(first, 1, 2), [...GREEN]);
   assert.deepEqual(pixel(first, 2, 2), [...BLUE]);
 
   const second = composeRigFrame({ ...common, frameIndex: 1, palette: 'ember' });
