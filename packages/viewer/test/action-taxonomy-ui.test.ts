@@ -103,6 +103,7 @@ function mock49Bundle() {
       iron_sword: { id: 'iron_sword', weaponClass: 'sword' },
       crystal_staff: { id: 'crystal_staff', weaponClass: 'staff' },
       hunter_bow: { id: 'hunter_bow', weaponClass: 'bow' },
+      legacy_sword: { id: 'legacy_sword' },
     },
   };
 }
@@ -145,9 +146,11 @@ test('49-action mock produces five non-empty categories and at most seven primar
     assert.ok(category.actions.length > 0, `empty category ${category.id}`);
     return category.actions.map(({ id }) => id);
   });
-  assert.equal(new Set(categorizedIds).size, 49);
-  assert.deepEqual(new Set(categorizedIds), new Set(ACTION_IDS));
-  assert.ok(model.visibleActionIds.every((id) => id in bundle.actions));
+  const categorizedIdSet: Set<string> = new Set(categorizedIds);
+  assert.equal(categorizedIdSet.size, 49);
+  assert.deepEqual(categorizedIdSet, new Set(ACTION_IDS));
+  assert.ok(model.visibleActionIds.length > 0, 'visible actions must not be empty');
+  assert.ok(model.visibleActionIds.every((id) => categorizedIds.includes(id)));
 });
 
 test('social actions fold into four canonical groups without losing playable actions', async () => {
@@ -168,8 +171,10 @@ test('social actions fold into four canonical groups without losing playable act
     rest: ['uni_stretch_yawn', 'uni_nap_desk', 'uni_sleep_bed'],
   };
   for (const [id, actionIds] of Object.entries(expected)) {
+    const social = group(model, 'social', id);
+    assert.equal(social.folded, true, `${id} social group must start folded`);
     assert.deepEqual(
-      group(model, 'social', id).actions.map((entry) => entry.id),
+      social.actions.map((entry) => entry.id),
       actionIds,
     );
   }
@@ -192,8 +197,7 @@ test('sword, heavy and bow combos stay folded with every actual bundle key selec
   for (const [id, actionIds] of Object.entries(expected)) {
     const combo = group(model, 'combo', id);
     assert.equal(combo.folded, true, `${id} combo must start folded`);
-    assert.deepEqual(new Set(combo.actions.map((entry) => entry.id)), new Set(actionIds));
-    assert.equal(combo.actions.length, actionIds.length);
+    assert.deepEqual(combo.actions.map((entry) => entry.id), actionIds);
   }
 });
 
@@ -208,6 +212,9 @@ test('deck labels use canonical social and character-name-free combat names', as
     attack_vera_rapier: 'Rapier Thrust',
     attack_vera_scythe: 'Scythe Cleave',
     attack_vera_whip: 'Whip Arc',
+    idle_stk: 'Idle',
+    walk_stk: 'Walk',
+    attack_stk: 'Attack',
     uni_bow_greet: 'Bow',
     uni_wave_beckon: 'Wave',
     uni_chat: 'Chat',
@@ -238,6 +245,7 @@ test('weapon combat choices put the matching weapon class before generic attacks
     { weaponId: 'iron_sword', first: 'attack_sword_1', matching: ['attack_sword_1', 'attack_sword_2', 'attack_sword_3'] },
     { weaponId: 'crystal_staff', first: 'attack_staff', matching: ['attack_staff'] },
     { weaponId: 'hunter_bow', first: 'attack_bow', matching: ['attack_bow', 'attack_bow_1', 'attack_bow_2', 'attack_bow_3'] },
+    { weaponId: 'legacy_sword', first: 'attack_sword_1', matching: ['attack_sword_1', 'attack_sword_2', 'attack_sword_3'] },
   ];
   for (const { weaponId, first, matching } of cases) {
     const actionIds = app.combatActionsForWeapon(bundle, weaponId);
