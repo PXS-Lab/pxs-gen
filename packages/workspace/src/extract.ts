@@ -68,6 +68,51 @@ function median9(values: number[]): number {
 interface SampleCfg { edge0: number; edge1: number; fracs: readonly [number, number, number]; }
 const SAMPLE_1X4: SampleCfg = { edge0: 0.35, edge1: 0.65, fracs: [0.36, 0.5, 0.64] };
 const SAMPLE_SLOT: SampleCfg = { edge0: 0.38, edge1: 0.62, fracs: [0.4, 0.5, 0.6] };
+/** Native cells whose 3x3 core deviates more than this are re-centred inside their own block. */
+const NATIVE_CORE_MAD_LIMIT = 18;
+/** Re-centring radius as a fraction of the native pitch (stays within the sampled inner core). */
+const NATIVE_CORE_RADIUS_FRAC = 0.1;
+/** Sub-pixel search step for core re-centring as a fraction of the native pitch. */
+const NATIVE_CORE_STEP_FRAC = 0.035;
+
+interface CoreSample { mad: number; rgb: [number, number, number]; }
+
+/** 3x3 inner-core median sample of one native cell; `mad` is the mean per-channel mean absolute deviation. */
+function sampleNativeCore(img: RgbaImage, cxp: number, cyp: number, stepX: number, stepY: number): CoreSample {
+  const { width: W, height: H, rgba: arr } = img;
+  const fracs = SAMPLE_SLOT.fracs, samples = new Array<number>(9), med3: [number, number, number] = [0, 0, 0];
+  let cellMad = 0;
+  for (let ch = 0; ch < 3; ch += 1) {
+    for (let j = 0; j < 9; j += 1) {
+      const px = clamp(Math.round(cxp + (fracs[j % 3]! - 0.5) * stepX), 0, W - 1);
+      const py = clamp(Math.round(cyp + (fracs[(j / 3) | 0]! - 0.5) * stepY), 0, H - 1);
+      samples[j] = arr[(py * W + px) * 4 + ch]!;
+    }
+    const med = median9(samples); let mad = 0;
+    for (let j = 0; j < 9; j += 1) mad += Math.abs(samples[j]! - med);
+    cellMad += mad / 9; med3[ch] = med;
+  }
+  return { mad: cellMad / 3, rgb: med3 };
+}
+
+/**
+ * Samples one native cell; when the rigid-lattice 3x3 core straddles a local edge or
+ * anti-aliased transition, re-centres the sample inside the same block (±10% pitch)
+ * to return the flat native pixel colour instead of a blended boundary colour.
+ */
+function sampleNativeCell(img: RgbaImage, cxp: number, cyp: number, stepX: number, stepY: number): CoreSample {
+  const core = sampleNativeCore(img, cxp, cyp, stepX, stepY);
+  if (core.mad <= NATIVE_CORE_MAD_LIMIT) return core;
+  const rX = stepX * NATIVE_CORE_RADIUS_FRAC, rY = stepY * NATIVE_CORE_RADIUS_FRAC;
+  const dX = Math.max(0.05, stepX * NATIVE_CORE_STEP_FRAC), dY = Math.max(0.05, stepY * NATIVE_CORE_STEP_FRAC);
+  let best = core;
+  for (let dv = -rY; dv <= rY + 1e-9; dv += dY) for (let du = -rX; du <= rX + 1e-9; du += dX) {
+    if (du === 0 && dv === 0) continue;
+    const cand = sampleNativeCore(img, cxp + du, cyp + dv, stepX, stepY);
+    if (cand.mad < best.mad - 0.5) best = cand;
+  }
+  return best;
+}
 
 /** 10x10 sub-pixel phase search + 3x3 inner-core median sampling for one virtual-grid region. */
 function sampleRegion(img: RgbaImage, sx: number, sy: number, vx0: number, vy0: number, sw: number, sh: number, cfg: SampleCfg): { grid: GridRgb; leak_pct: number; var_score: number } {
@@ -286,7 +331,7 @@ function sampleNativeSlot(img: RgbaImage, box: { x0: number; y0: number; x1: num
   const vh = Math.max(1, Math.round((box.y1 - box.y0 + 1) / stepY));
   const cx = (box.x0 + box.x1 + 1) / 2, cy = (box.y0 + box.y1 + 1) / 2;
   const fracs = SAMPLE_SLOT.fracs;
-  const luma = new Array<number>(9), samples = new Array<number>(9);
+  const luma = new Array<number>(9);
   const samplePhaseScore = (u: number, v: number): number => {
     let madSum = 0;
     for (let y = 0; y < vh; y += 1) {
@@ -331,23 +376,12 @@ function sampleNativeSlot(img: RgbaImage, box: { x0: number; y0: number; x1: num
     const cyp = cy + v + (y - (vh - 1) / 2) * stepY;
     for (let x = 0; x < vw; x += 1) {
       const cxp = cx + u + (x - (vw - 1) / 2) * stepX;
-      let cellMad = 0;
-      for (let ch = 0; ch < 3; ch += 1) {
-        for (let j = 0; j < 9; j += 1) {
-          const px = clamp(Math.round(cxp + (fracs[j % 3] - 0.5) * stepX), 0, W - 1);
-          const py = clamp(Math.round(cyp + (fracs[(j / 3) | 0] - 0.5) * stepY), 0, H - 1);
-          samples[j] = arr[(py * W + px) * 4 + ch];
-        }
-        const med = median9(samples);
-        let mad = 0;
-        for (let j = 0; j < 9; j += 1) mad += Math.abs(samples[j] - med);
-        cellMad += mad / 9;
-        rgb[(y * vw + x) * 3 + ch] = med;
-      }
+      const core = sampleNativeCell(img, cxp, cyp, stepX, stepY);
       const o = (y * vw + x) * 3;
-      if (!strongMagenta(rgb[o], rgb[o + 1], rgb[o + 2])) {
+      rgb[o] = core.rgb[0]; rgb[o + 1] = core.rgb[1]; rgb[o + 2] = core.rgb[2];
+      if (!strongMagenta(core.rgb[0], core.rgb[1], core.rgb[2])) {
         fgCells += 1;
-        if (cellMad / 3 > 18) leakCells += 1;
+        if (core.mad > NATIVE_CORE_MAD_LIMIT) leakCells += 1;
       }
     }
   }

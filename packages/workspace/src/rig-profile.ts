@@ -277,9 +277,77 @@ export const COZY_48_PROFILE: RigProfile = {
   },
 };
 
+export const STUDIO_64_PROFILE: RigProfile = {
+  schemaVersion: 'rig-profile/1',
+  id: 'studio_64',
+  cell: 64,
+  footY: 58,
+  perspective: { kind: 'topdown4', pitchSin: 0.5, bodyYawDeg: 0, headYawDeg: 0 },
+  directions: {
+    codes: ['S', 'E', 'N', 'W'],
+    canonical: ['S', 'E', 'N'],
+    mirror: [{ from: 'E', to: 'W', flipX: true }],
+    facingYawDeg: 0,
+  },
+  virtualGrid: {
+    layout: '2x4',
+    width: 180,
+    height: 135,
+    centers: [23, 68, 113, 158],
+    rowBaseY: [60, 127],
+    scale: 12,
+  },
+  viewport: { width: 64, height: 80, baseOffsetY: 14 },
+  faceBudget: FACE_BUDGET.studio_64,
+  headHairSplit: {
+    headBox: { x0: 0.26, y0: 0.04, x1: 0.74, y1: 0.43 },
+    crownBox: { x0: 0.26, y0: 0.04, x1: 0.74, y1: 0.16 },
+    bangsBox: { x0: 0.35, y0: 0.12, x1: 0.65, y1: 0.31 },
+    backBox: { x0: 0.23, y0: 0.10, x1: 0.77, y1: 0.43 },
+  },
+  neckY: 0.34, // 22px base cut matches the studio_64 mannequin chin/shoulder seam
+  weaponFloatBob: [1, -1, 1, -1, 1, -1, 1, -1],
+  body: {
+    headRx: 9.25, headRy: 8.95, headRz: 8.85, headY: 50.1,
+    chestRx: 7.45, chestRy: 6.7, chestRz: 6.15, chestY: 33.8,
+    waistRx: 7.1, waistRy: 4.4, waistRz: 5.95, waistY: 26.1,
+    hipY: 20.8, hipX: 4.05, shY: 36.4, shX: 7.7,
+    creaseDz: 2.5, eyeW: 2, eyeH: 3,
+    eyeRel: {
+      0: [[-3, 1], [2, 1]],
+      1: [[1, 1], [5, 0]],
+      2: [[5, 0]],
+      6: [[-6, 0]],
+      7: [[-2, 1], [-6, 0]],
+    },
+  },
+  ikParams: {
+    upperArm: 7.45, foreArm: 6.9, armRa: 3.35, armRb: 2.75, handR: 2.9,
+    legRa: 3.9, legRb: 3.3, ankleR: 2.7, footR: 3.05, toeLen: 3.1,
+    ankleY0: 3.1, legRestLength: 17.7, legL1Factor: 0.535, legL2Factor: 0.495,
+  },
+  sockets: {
+    hand_R: { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 },
+    hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
+    // Raw silhouette anchor keeps derived-socket frameHeadDys grounded at the neckY seam.
+    head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { x: 0, y: 0 } },
+    back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
+    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -10, y: 4 } },
+  },
+  capabilities: {
+    actions: ['walk'],
+    weapons: ['jade_sword'],
+    hats: ['jade_crown'],
+    partIdMask: true,
+    indexedLut: true,
+    unifiedOutline: true,
+  },
+};
+
 export const RIG_PROFILES: Readonly<Partial<Record<RigProfileId, RigProfile>>> = {
   side_chibi_64: SIDE_CHIBI_64_PROFILE,
   cozy_48: COZY_48_PROFILE,
+  studio_64: STUDIO_64_PROFILE,
 };
 
 export function getRigProfile(id: string): RigProfile {

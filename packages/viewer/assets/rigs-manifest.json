@@ -13,6 +13,12 @@
       "profile": "cozy_48",
       "label": "Cozy 48",
       "data": "./assets/cozy48-pilot-data.json"
+    },
+    {
+      "id": "studio_64_pilot",
+      "profile": "studio_64",
+      "label": "Studio 64",
+      "data": "./assets/studio64-pilot-data.json"
     }
   ]
 }
