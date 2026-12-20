@@ -180,7 +180,8 @@ const WEAPON_CLASS_BY_ACTION: Readonly<Record<string, WeaponClass>> = {
 };
 
 function inferWeaponClass(actionId: string, canonicalId: string): WeaponClass {
-  const explicit = WEAPON_CLASS_BY_ACTION[canonicalId] ?? WEAPON_CLASS_BY_ACTION[actionId];
+  const explicit = (Object.hasOwn(WEAPON_CLASS_BY_ACTION, canonicalId) ? WEAPON_CLASS_BY_ACTION[canonicalId] : undefined)
+    ?? (Object.hasOwn(WEAPON_CLASS_BY_ACTION, actionId) ? WEAPON_CLASS_BY_ACTION[actionId] : undefined);
   if (explicit !== undefined) return explicit;
   if (/^attack_sword(?:_|$)/.test(canonicalId) || /^attack_sword(?:_|$)/.test(actionId)) return 'sword';
   if (/^attack_heavy/.test(canonicalId) || /^attack_heavy/.test(actionId)) return 'heavy';
@@ -189,12 +190,17 @@ function inferWeaponClass(actionId: string, canonicalId: string): WeaponClass {
 }
 
 export function inferActionTaxonomy(actionId: string, spec?: ActionTaxonomySpec): ActionTaxonomy {
-  const canonicalId = spec?.canonicalId ?? LEGACY_ACTION_ALIASES[actionId] ?? actionId;
-  const inferredSocialGroup = SOCIAL_GROUP_BY_ID[canonicalId];
+  const canonicalId = spec?.canonicalId
+    ?? (Object.hasOwn(LEGACY_ACTION_ALIASES, actionId) ? LEGACY_ACTION_ALIASES[actionId] : undefined)
+    ?? actionId;
+  const inferredSocialGroup = Object.hasOwn(SOCIAL_GROUP_BY_ID, canonicalId) ? SOCIAL_GROUP_BY_ID[canonicalId] : undefined;
+  const inferredCategory = Object.hasOwn(CATEGORY_BY_CANONICAL, canonicalId) ? CATEGORY_BY_CANONICAL[canonicalId] : undefined;
   const category = spec?.category ?? (inferredSocialGroup !== undefined
     ? 'social'
-    : CATEGORY_BY_CANONICAL[canonicalId] ?? (canonicalId.startsWith('attack') || actionId.startsWith('attack') ? 'combat' : 'locomotion'));
-  const combo = spec?.combo ?? COMBO_BY_ACTION[canonicalId] ?? COMBO_BY_ACTION[actionId];
+    : inferredCategory ?? (canonicalId.startsWith('attack') || actionId.startsWith('attack') ? 'combat' : 'locomotion'));
+  const combo = spec?.combo
+    ?? (Object.hasOwn(COMBO_BY_ACTION, canonicalId) ? COMBO_BY_ACTION[canonicalId] : undefined)
+    ?? (Object.hasOwn(COMBO_BY_ACTION, actionId) ? COMBO_BY_ACTION[actionId] : undefined);
   const socialGroup = category === 'social' ? spec?.socialGroup ?? inferredSocialGroup : undefined;
   const styleVariant = spec?.styleVariant ?? (actionId.endsWith('_stk') || canonicalId.endsWith('_stk') ? 'sticker' : 'default');
   const aliases = spec?.aliases ?? (actionId === canonicalId ? [actionId] : [actionId, canonicalId]);
@@ -213,7 +219,9 @@ export function inferActionTaxonomy(actionId: string, spec?: ActionTaxonomySpec)
 
 export function resolveActionId(bundle: RigCharacterBundle, idOrAlias: string): string | null {
   if (Object.hasOwn(bundle.actions, idOrAlias)) return idOrAlias;
-  const canonicalId = LEGACY_ACTION_ALIASES[idOrAlias] ?? idOrAlias;
+  const canonicalId = Object.hasOwn(LEGACY_ACTION_ALIASES, idOrAlias)
+    ? LEGACY_ACTION_ALIASES[idOrAlias]
+    : idOrAlias;
   if (Object.hasOwn(bundle.actions, canonicalId)) return canonicalId;
 
   for (const [id, action] of Object.entries(bundle.actions)) {

@@ -508,3 +508,33 @@ test('direct play and taxonomy-free bundles remain backward compatible', () => {
   player.playIntent('walk');
   assert.equal(player.step(0).actionId, 'walk');
 });
+
+test('inherited object property names are not action aliases', () => {
+  const bundle = makeBundle([['idle']]);
+  for (const id of ['toString', 'constructor', 'valueOf', '__proto__']) {
+    const taxonomy = inferActionTaxonomy(id);
+    assert.equal(taxonomy.canonicalId, id, id);
+    assert.equal(taxonomy.category, 'locomotion', id);
+    assert.equal(taxonomy.weaponClass, 'any', id);
+    assert.equal(taxonomy.socialGroup, undefined, id);
+    assert.equal(taxonomy.combo, undefined, id);
+    assert.equal(resolveActionId(bundle, id), null, id);
+
+    const explicit = inferActionTaxonomy('custom', { category: 'locomotion', canonicalId: id });
+    assert.equal(explicit.weaponClass, 'any', id);
+    assert.equal(explicit.combo, undefined, id);
+  }
+});
+
+test('playIntent attack excludes cast while combat includes it', () => {
+  const player = createRigPlayer(makeBundle([
+    ['cast'],
+    ['custom_cast', { category: 'combat', canonicalId: 'cast' }],
+    ['attack'],
+  ]));
+
+  player.playIntent('attack');
+  assert.equal(player.step(0).actionId, 'attack');
+  player.playIntent('combat');
+  assert.equal(player.step(0).actionId, 'cast');
+});

@@ -21,6 +21,7 @@ import {
 import {
   inferActionTaxonomy,
   resolveActionId,
+  type ActionCategory,
   type ActionIntent,
   type PlayIntentOptions,
   type WeaponClass,
@@ -107,7 +108,7 @@ const ACTION_CATEGORIES: Readonly<Record<string, true>> = {
   defense: true,
   reaction: true,
   social: true,
-};
+} satisfies Readonly<Record<ActionCategory, true>>;
 const CANONICAL_INTENTS: Readonly<Record<string, true>> = {
   attack: true,
   attack_heavy: true,
@@ -120,7 +121,7 @@ const CANONICAL_INTENTS: Readonly<Record<string, true>> = {
   walk: true,
   run: true,
   jump: true,
-};
+} satisfies Readonly<Record<Exclude<ActionIntent, ActionCategory>, true>>;
 const WEAPON_CLASS_IDS: Readonly<Record<string, true>> = {
   any: true,
   unarmed: true,
@@ -134,7 +135,7 @@ const WEAPON_CLASS_IDS: Readonly<Record<string, true>> = {
   scythe: true,
   whip: true,
   lantern: true,
-};
+} satisfies Readonly<Record<WeaponClass, true>>;
 
 interface SlotValidationIssue {
   path: string;
@@ -582,7 +583,7 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
       const matches = categoryIntent
         ? taxonomy.category === intent
         : intent === 'attack'
-          ? taxonomy.category === 'combat'
+          ? taxonomy.category === 'combat' && taxonomy.canonicalId !== 'cast'
           : taxonomy.canonicalId === intent;
       if (!matches) continue;
       if (opts?.socialGroup !== undefined && taxonomy.socialGroup !== opts.socialGroup) continue;
