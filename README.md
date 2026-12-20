@@ -10,7 +10,7 @@ Pixel-art character rigs on a Live2D-style, source-preserving `Z0–Z8` layered 
 
 ## Shipped pipeline
 
-`NB3-Rig` compiles layered pixel art through a source-preserving `Z0–Z8` layered pipeline. Each rig keeps its indexed layers and its outfit, weapon, hat and LUT slots separate, so equipment, palette, direction and action changes composite at runtime. The shipped manifest contains three rigs: `side_chibi_64`, `cozy_48` and `studio_64`.
+`NB3-Rig` compiles layered pixel art through a source-preserving `Z0–Z8` pipeline. Each rig keeps its indexed layers and its outfit, weapon, hat and LUT slots separate, so equipment, palette, direction and action changes composite at runtime. The shipped manifest contains three rigs: `side_chibi_64`, `cozy_48` and `studio_64`.
 
 ## Rig catalog
 
@@ -100,7 +100,7 @@ The dark Studio Viewer ships with the CLI (`pxs-gen preview`, default port 4173,
 | `simulate` | `--bundle` or `--workspace`, `--ticks`, `--action`, `--dt`, `--speed 0.25\|0.5\|1\|2`, `--facing e\|w`, `--hide-equipment`, `--seed`, `--strict` |
 | `export <dir\|bundle.json>` | `--out`, `--formats`, `--actions`, `--scale 1\|2\|4`, `--padding 0..16`, `--facing e\|w`, `--hide-equipment`, `--bg transparent\|#rrggbb`, `--extension`, `--slots-file`, `--outfit <id\|none>` |
 
-Export formats: `png`, `gif`, `frames`, `indexed`, `lut`, `aseprite`, `texturepacker`, `godot`, `manifest`, `zip`. Rig exports default to `indexed` and `lut`; passing `zip` emits an archive. Aseprite, TexturePacker and Godot exports also emit PNG.
+Export formats: `png`, `gif`, `frames`, `indexed`, `lut`, `aseprite`, `texturepacker`, `godot`, `manifest`, `zip`. Rig exports include `indexed` and `lut` by default; passing `zip` emits an archive. Aseprite, TexturePacker and Godot exports also emit PNG.
 
 ## Release packages
 
@@ -135,7 +135,7 @@ npm test
 
 - `npm run build` emits `dist/`; `npm run build:packages` stages `@pxs-gen/cli` under `dist-packages/cli` with compiled output and Viewer assets.
 - `npm run release:publish` publishes `pxs-gen` and `@pxs-gen/cli` in lockstep via npm OIDC Trusted Publishing; `npm run release:bootstrap` handles initial local publishing.
-- `node scripts/release-version.ts --bump patch --json` prints the next lockstep version as JSON by default; `--apply` writes the update.
+- `node scripts/release-version.ts --bump patch --json` prints the next lockstep version as JSON; passing `--apply` writes the update.
 - CI runs `npm run typecheck`, `npm run build` and `npm test`.
 - `skills/nb3-pixel-character-craft` is a git submodule that provides CC0 mannequins and starters; the emitter and extractor are an MIT port. Core packages and the CLI build and run from the repository alone. Fetch the submodule with `git clone --recurse-submodules` or `git submodule update --init --recursive`.
 

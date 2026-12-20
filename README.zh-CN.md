@@ -10,7 +10,7 @@
 
 ## 已发布管线
 
-`NB3-Rig` 通过保留源层的 `Z0–Z8` 分层管线编译分层像素美术。每套角色将带索引图层以及服装、武器、头饰与 LUT 槽位分开保存，因此装备、调色板、朝向与动作变化都在运行时合成。已发布清单包含三套角色：`side_chibi_64`、`cozy_48` 与 `studio_64`。
+`NB3-Rig` 通过保留源层的 `Z0–Z8` 管线编译分层像素美术。每套角色将带索引图层以及服装、武器、头饰与 LUT 槽位分开保存，因此装备、调色板、朝向与动作变化都在运行时合成。已发布清单包含三套角色：`side_chibi_64`、`cozy_48` 与 `studio_64`。
 
 ## 角色目录
 
@@ -100,7 +100,7 @@
 | `simulate` | `--bundle` 或 `--workspace`、`--ticks`、`--action`、`--dt`、`--speed 0.25\|0.5\|1\|2`、`--facing e\|w`、`--hide-equipment`、`--seed`、`--strict` |
 | `export <dir\|bundle.json>` | `--out`、`--formats`、`--actions`、`--scale 1\|2\|4`、`--padding 0..16`、`--facing e\|w`、`--hide-equipment`、`--bg transparent\|#rrggbb`、`--extension`、`--slots-file`、`--outfit <id\|none>` |
 
-导出格式：`png`、`gif`、`frames`、`indexed`、`lut`、`aseprite`、`texturepacker`、`godot`、`manifest`、`zip`。默认导出 `indexed` 与 `lut`，传入 `zip` 输出归档。Aseprite、TexturePacker 与 Godot 导出同时输出 PNG。
+导出格式：`png`、`gif`、`frames`、`indexed`、`lut`、`aseprite`、`texturepacker`、`godot`、`manifest`、`zip`。角色导出默认包含 `indexed` 与 `lut`，传入 `zip` 输出归档。Aseprite、TexturePacker 与 Godot 导出同时输出 PNG。
 
 ## 发布包
 
@@ -135,7 +135,7 @@ npm test
 
 - `npm run build` 输出到 `dist/`；`npm run build:packages` 在 `dist-packages/cli` 下暂存 `@pxs-gen/cli` 的编译产物与 Viewer 资源。
 - `npm run release:publish` 通过 npm OIDC Trusted Publishing 按锁步顺序发布 `pxs-gen` 与 `@pxs-gen/cli`；`npm run release:bootstrap` 用于首次本地发布。
-- `node scripts/release-version.ts --bump patch --json` 默认输出版本 JSON，传入 `--apply` 写回文件。
+- `node scripts/release-version.ts --bump patch --json` 输出下一个锁步版本的 JSON；传入 `--apply` 写回更新。
 - CI 运行 `npm run typecheck`、`npm run build` 与 `npm test`。
 - `skills/nb3-pixel-character-craft` 是 git submodule，提供 CC0 人偶与起始模板；发射器（emitter）与提取器（extractor）为 MIT 移植。核心包与 CLI 独立构建与运行。可通过 `git clone --recurse-submodules` 或 `git submodule update --init --recursive` 拉取。
 
