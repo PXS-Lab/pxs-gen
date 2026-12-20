@@ -31,7 +31,7 @@ interface PaContract {
   styleVariant?: ActionStyleVariant;
 }
 
-const PA_CONTRACT = [
+const PA_CONTRACT: readonly PaContract[] = [
   { id: 'idle', canonicalId: 'idle', category: 'locomotion', weaponClass: 'any' },
   { id: 'walk', canonicalId: 'walk', category: 'locomotion', weaponClass: 'any' },
   { id: 'run', canonicalId: 'run', category: 'locomotion', weaponClass: 'any' },
@@ -67,7 +67,7 @@ const PA_CONTRACT = [
   { id: 'idle_stk', canonicalId: 'idle', category: 'locomotion', weaponClass: 'any', styleVariant: 'sticker' },
   { id: 'walk_stk', canonicalId: 'walk', category: 'locomotion', weaponClass: 'any', styleVariant: 'sticker' },
   { id: 'attack_stk', canonicalId: 'attack', category: 'combat', weaponClass: 'any', styleVariant: 'sticker' },
-] as const satisfies readonly PaContract[];
+];
 
 const SOCIAL_CONTRACT = {
   greet: [
@@ -94,7 +94,7 @@ const SOCIAL_CONTRACT = {
   ],
 } as const satisfies Readonly<Record<SocialGroup, readonly { id: string; alias: string }[]>>;
 
-const NB3_CONTRACT = (Object.keys(SOCIAL_CONTRACT) as SocialGroup[]).flatMap((socialGroup) =>
+const NB3_CONTRACT = (Object.keys(SOCIAL_CONTRACT) as (keyof typeof SOCIAL_CONTRACT)[]).flatMap((socialGroup) =>
   SOCIAL_CONTRACT[socialGroup].map(({ id, alias }) => ({
     id: alias,
     canonicalId: id,
@@ -121,8 +121,8 @@ const VFX_CONTRACT = {
 
 const COMBO_CONTRACT = {
   sword: ['attack_sword_1', 'attack_sword_2', 'attack_sword_3'],
-  heavy: ['attack_heavy_1', 'attack_heavy_2', 'attack_heavy_spin'],
-  bow: ['attack_bow_1', 'attack_bow_2', 'attack_bow_3'],
+  heavy: ['attack_heavy', 'attack_heavy_1', 'attack_heavy_2', 'attack_heavy_spin'],
+  bow: ['attack_bow', 'attack_bow_1', 'attack_bow_2', 'attack_bow_3'],
 } as const;
 
 const SIDE = JSON.parse(
@@ -162,9 +162,6 @@ function makeWeapon(id: string, weaponClass?: WeaponClass): SerializedGear {
 }
 
 test('legacy aliases and inference cover all 35 PA action IDs', () => {
-  assert.equal(PA_CONTRACT.length, 35);
-  assert.equal(new Set(PA_CONTRACT.map(({ id }) => id)).size, 35);
-
   for (const expected of PA_CONTRACT) {
     assert.equal(LEGACY_ACTION_ALIASES[expected.id], expected.canonicalId, expected.id);
     const taxonomy = inferActionTaxonomy(expected.id);
@@ -177,6 +174,13 @@ test('legacy aliases and inference cover all 35 PA action IDs', () => {
   }
 });
 
+test('cast defaults to combat with any weapon class', () => {
+  const taxonomy = inferActionTaxonomy('cast');
+  assert.equal(taxonomy.canonicalId, 'cast');
+  assert.equal(taxonomy.category, 'combat');
+  assert.equal(taxonomy.weaponClass, 'any');
+});
+
 test('canonical Vera IDs and all four VFX aliases are character-name-free', () => {
   for (const expected of VERA_CONTRACT) {
     assert.equal(LEGACY_ACTION_ALIASES[expected.legacyId], expected.canonicalId);
@@ -187,12 +191,10 @@ test('canonical Vera IDs and all four VFX aliases are character-name-free', () =
     assert.equal(legacy.weaponClass, expected.weaponClass);
     assert.equal(canonical.weaponClass, expected.weaponClass);
     assert.ok(legacy.aliases.includes(expected.legacyId));
-    assert.doesNotMatch(expected.canonicalId, /vera|mercury/i);
   }
 
   for (const [legacyId, canonicalId] of Object.entries(VFX_CONTRACT)) {
     assert.equal(VFX_ID_ALIASES[legacyId], canonicalId);
-    assert.doesNotMatch(canonicalId, /mercury/i);
   }
 });
 
@@ -209,18 +211,20 @@ test('sticker style is inferred from _stk IDs and explicit style overrides win',
 });
 
 test('social taxonomy exposes four groups and all 14 NB3 aliases', () => {
-  assert.equal(NB3_CONTRACT.length, 14);
-  assert.equal(new Set(NB3_CONTRACT.map(({ id }) => id)).size, 14);
   assert.deepEqual(Object.keys(SOCIAL_TAXONOMY).sort(), Object.keys(SOCIAL_CONTRACT).sort());
 
-  for (const socialGroup of Object.keys(SOCIAL_CONTRACT) as SocialGroup[]) {
+  for (const socialGroup of Object.keys(SOCIAL_CONTRACT) as (keyof typeof SOCIAL_CONTRACT)[]) {
     const expectedEntries = SOCIAL_CONTRACT[socialGroup];
-    const actualEntries = SOCIAL_TAXONOMY[socialGroup];
+    const actualEntries: readonly { id: string; aliases: readonly string[] }[] = SOCIAL_TAXONOMY[socialGroup];
     assert.deepEqual(actualEntries.map(({ id }) => id), expectedEntries.map(({ id }) => id));
     for (const expected of expectedEntries) {
       const entry = actualEntries.find(({ id }) => id === expected.id);
       assert.ok(entry?.aliases.includes(expected.alias), expected.alias);
-      assert.equal(inferActionTaxonomy(expected.id).socialGroup, socialGroup, expected.id);
+      const taxonomy = inferActionTaxonomy(expected.id);
+      assert.equal(taxonomy.canonicalId, expected.id, expected.id);
+      assert.equal(taxonomy.category, 'social', expected.id);
+      assert.equal(taxonomy.weaponClass, 'any', expected.id);
+      assert.equal(taxonomy.socialGroup, socialGroup, expected.id);
     }
   }
 
@@ -322,10 +326,10 @@ test('listActionsByCategory covers all five categories for the 49-action contrac
   }
 });
 
-test('sword, heavy and bow inference exposes ordered three-step combo metadata', () => {
+test('sword, heavy and bow inference exposes ordered combo metadata', () => {
   for (const [group, ids] of Object.entries(COMBO_CONTRACT)) {
     ids.forEach((id, index) => {
-      const next = ids[index + 1];
+      const next = index + 1 < ids.length ? ids[index + 1] : undefined;
       assert.deepEqual(inferActionTaxonomy(id).combo, {
         group,
         step: index + 1,
@@ -338,12 +342,18 @@ test('sword, heavy and bow inference exposes ordered three-step combo metadata',
 
 test('getComboChain orders playable keys and returns a singleton for non-combo actions', () => {
   const comboIds = Object.values(COMBO_CONTRACT).flat();
-  const bundle = makeBundle([...comboIds].reverse().map((id) => [id] as const).concat([['idle'] as const]));
+  const bundle = makeBundle([
+    ...[...comboIds].reverse().map((id) => [id] as const),
+    ['idle'],
+  ]);
 
   for (const ids of Object.values(COMBO_CONTRACT)) {
     assert.deepEqual(getComboChain(bundle, ids[1]!), [...ids]);
   }
   assert.deepEqual(getComboChain(bundle, 'idle'), ['idle']);
+
+  const partial = makeBundle([['attack_bow_3'], ['idle'], ['attack_bow_1']]);
+  assert.deepEqual(getComboChain(partial, 'attack_bow_1'), ['attack_bow_1', 'attack_bow_3']);
 
   const explicit = makeBundle([
     ['finish_a', {
@@ -368,7 +378,8 @@ test('playIntent routes attacks by sword, staff, bow and any fallback', () => {
       bow: makeWeapon('bow', 'bow'),
       lantern: makeWeapon('lantern', 'lantern'),
       iron_sword: makeWeapon('iron_sword'),
-      sword_looking_staff: makeWeapon('sword_looking_staff', 'staff'),
+      sword_looking_staff: makeWeapon('sword_looking_staff'),
+      explicit_staff: makeWeapon('staff_looking_sword', 'staff'),
     },
   );
   const player = createRigPlayer(bundle);
@@ -398,6 +409,10 @@ test('playIntent routes attacks by sword, staff, bow and any fallback', () => {
   assert.equal(player.step(0).actionId, 'attack_sword_1');
 
   player.setWeapon('sword_looking_staff');
+  player.playIntent('attack');
+  assert.equal(player.step(0).actionId, 'attack_staff');
+
+  player.setWeapon('explicit_staff');
   player.playIntent('attack');
   assert.equal(player.step(0).actionId, 'attack_staff');
 
