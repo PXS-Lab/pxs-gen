@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { emitAction, type ActionSpec } from '../src/ik-emitter.ts';
+import { emitAction, PART_MASK_LAYERS, type ActionSpec } from '../src/ik-emitter.ts';
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 
 const ACTIONS_DIR = fileURLToPath(new URL('../actions/side_chibi_64', import.meta.url));
@@ -191,4 +191,31 @@ test('cast keeps the exact front-hover socket sequence', () => {
     .map((frame) => `${frame.sockets.weapon_float.x},${frame.sockets.weapon_float.y}`)
     .join('/');
   assert.equal(`${positions} front`, '50,38/50,30/54,34/50,40 front');
+});
+
+test('fall stays airborne with tucked legs before contact', async () => {
+  const emitted = emitAction({ action: await loadAction('fall'), profile: SIDE_CHIBI_64_PROFILE });
+  const legIds = new Set([PART_MASK_LAYERS.indexOf('leg_R'), PART_MASK_LAYERS.indexOf('leg_L')]);
+  const legBottoms = emitted.sockets.frames.map((_, frameIndex) => {
+    const center = SIDE_CHIBI_64_PROFILE.virtualGrid.centers[frameIndex]!;
+    let bottom = -1;
+    for (let y = 0; y < emitted.partMask.height; y += 1) {
+      for (let x = Math.max(0, center - SIDE_CHIBI_64_PROFILE.cell / 2); x < Math.min(emitted.partMask.width, center + SIDE_CHIBI_64_PROFILE.cell / 2); x += 1) {
+        if (legIds.has(emitted.partMask.ids[y * emitted.partMask.width + x]!)) bottom = Math.max(bottom, y);
+      }
+    }
+    return bottom;
+  });
+  const contactHeadY = emitted.sockets.frames[3]!.sockets.head_top.y;
+  for (let frame = 0; frame < 3; frame += 1) {
+    assert.ok(
+      emitted.sockets.frames[frame]!.sockets.head_top.y < contactHeadY,
+      `fall frame ${frame + 1} head must stay above the contact frame`,
+    );
+  }
+  const airborneLegBottom = Math.max(...legBottoms.slice(0, 3));
+  assert.ok(
+    legBottoms[3]! - airborneLegBottom >= SIDE_CHIBI_64_PROFILE.cell / 16,
+    `fall legs must tuck above contact: contact=${legBottoms[3]}, airborne=${airborneLegBottom}`,
+  );
 });
