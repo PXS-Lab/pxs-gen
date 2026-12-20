@@ -172,6 +172,31 @@ test('compileRigCharacter supports 7 actions with preserveAirLift, weaponSocket 
   }
   const bundle = await compileRigCharacter({ id: 'side_chibi_64_7_actions', profile: SIDE_CHIBI_64_PROFILE, actions: inputs, gear: [] }) as LegacyRigBundle;
   assert.deepEqual(Object.keys(bundle.actions), [...ids]);
+  const castFloatSockets = bundle.actions.cast!.sockets.map((frame) => frame.sockets.weapon_float!);
+  assert.deepEqual(castFloatSockets, [
+    { x: 50, y: 38, z: -2.1, angleDeg: 0, layer: 'front' },
+    { x: 50, y: 30, z: -2.1, angleDeg: 0, layer: 'front' },
+    { x: 54, y: 34, z: -2.1, angleDeg: 0, layer: 'front' },
+    { x: 50, y: 40, z: -2.1, angleDeg: 0, layer: 'front' },
+  ]);
+  const shipped = JSON.parse(await readFile(RIG_PATH, 'utf8')) as LegacyRigBundle;
+  assert.deepEqual(castFloatSockets, shipped.actions.cast!.sockets.map((frame) => frame.sockets.weapon_float!));
+  const floatDef = SIDE_CHIBI_64_PROFILE.sockets.weapon_float;
+  for (const id of ids) {
+    if (id === 'cast') continue;
+    const action = bundle.actions[id]!;
+    action.sockets.forEach((frame, frameIndex) => {
+      const back = frame.sockets.back!;
+      const bob = SIDE_CHIBI_64_PROFILE.weaponFloatBob[frameIndex % SIDE_CHIBI_64_PROFILE.weaponFloatBob.length] ?? 0;
+      assert.deepEqual(frame.sockets.weapon_float, {
+        x: Math.round((back.x + (floatDef.offset?.x ?? 0)) * 10) / 10,
+        y: Math.round((back.y + (floatDef.offset?.y ?? 0) + bob) * 10) / 10,
+        z: Math.round((back.z - 0.4) * 10) / 10,
+        angleDeg: 0,
+        layer: floatDef.layer,
+      }, `${id} frame ${frameIndex + 1} keeps the default weapon_float derivation`);
+    });
+  }
   for (const id of ids) {
     const expected = id === 'attack' || id === 'cast' || id === 'hit' ? 'hand_R' : 'weapon_float';
     assert.equal(bundle.actions[id]!.weaponSocket, expected, `${id} weaponSocket`);

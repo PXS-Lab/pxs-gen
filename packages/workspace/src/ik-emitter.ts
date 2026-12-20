@@ -372,8 +372,41 @@ function round1(v: number): number {
   return Math.round(v * 10) / 10;
 }
 
+const CAST_FRONT_HOVER_XY = [
+  [50, 38],
+  [50, 30],
+  [54, 34],
+  [50, 40],
+] as const;
+
+/** Resolves the action-aware weapon float while preserving each perspective's defaults. */
+export function resolveWeaponFloatSocket(
+  profile: RigProfile,
+  actionId: string,
+  frameIndex: number,
+  back: SocketPose,
+): SocketPose {
+  const floatDef = profile.sockets.weapon_float;
+  const projected = profile.perspective.kind === 'side2';
+  const offsetX = floatDef.offset?.x ?? 0;
+  const offsetY = floatDef.offset?.y ?? 0;
+  const floatBob = projected
+    ? profile.weaponFloatBob[frameIndex % Math.max(1, profile.weaponFloatBob.length)] ?? 0
+    : 0;
+  const castPosition = profile.id === 'side_chibi_64' && actionId === 'cast'
+    ? CAST_FRONT_HOVER_XY[frameIndex]
+    : undefined;
+  return {
+    x: castPosition?.[0] ?? (projected ? round1(back.x + offsetX) : back.x + offsetX),
+    y: castPosition?.[1] ?? (projected ? round1(back.y + offsetY + floatBob) : back.y + offsetY),
+    z: projected ? round1(back.z - 0.4) : floatDef.zBias,
+    angleDeg: 0,
+    layer: castPosition ? 'front' : floatDef.layer,
+  };
+}
+
 /** Renders one side2 chibi frame from a declarative action keyframe. */
-export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameIndex = 0): FrameResult {
+export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameIndex = 0, actionId = ''): FrameResult {
   const body = profile.body, ik = profile.ikParams, cell = profile.cell;
   const footY = profile.footY;
   const headYawDeg = kf.headYawDeg ?? profile.perspective.headYawDeg;
@@ -472,15 +505,7 @@ export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameI
     angleDeg: 0,
     layer: profile.sockets.back.layer,
   };
-  const floatDef = profile.sockets.weapon_float;
-  const floatBob = profile.weaponFloatBob[frameIndex % Math.max(1, profile.weaponFloatBob.length)] ?? 0;
-  const weaponFloat: SocketPose = {
-    x: round1(back.x + (floatDef.offset?.x ?? 0)),
-    y: round1(back.y + (floatDef.offset?.y ?? 0) + floatBob),
-    z: round1(back.z - 0.4),
-    angleDeg: 0,
-    layer: floatDef.layer,
-  };
+  const weaponFloat = resolveWeaponFloatSocket(profile, actionId, frameIndex, back);
   return {
     rgba: art.rgba,
     partIds: art.partIds,
@@ -528,7 +553,7 @@ export function emitAction(options: EmitActionOptions): EmittedAction {
   const origY = vg.baseY - profile.footY;
 
   action.frames.forEach((kf, fi) => {
-    const result = renderSide2Frame(kf, profile, fi);
+    const result = renderSide2Frame(kf, profile, fi, action.id);
     frames.push({ frame: fi + 1, sockets: result.sockets });
     const ox = origX + fi * (vg.centers[1] - vg.centers[0]);
     for (let y = 0; y < cell; y += 1) {
