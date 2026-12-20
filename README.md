@@ -53,13 +53,24 @@ The reduction is 85.85% versus the previously shipped raw files, or 82.70% codec
 
 `pxs-gen/render-canvas2d` exports `definePxsRig`, which registers the `<pxs-rig>` custom element over `pxs-gen/runtime`. The standalone demo in `examples/rig-canvas2d/` mounts all three shipped rigs and compares `raw-b64/1` against `rle-b64/1` with pixel-parity readouts.
 
+The excerpt below uses the import map and bundle paths from `examples/rig-canvas2d/index.html`.
+
 ```html
+<script type="importmap">
+{
+  "imports": {
+    "pxs-gen/runtime": "../../dist/runtime/src/index.js",
+    "pxs-gen/render-canvas2d": "../../dist/render-canvas2d/src/index.js"
+  }
+}
+</script>
 <pxs-rig id="stage" action="idle" direction="R" palette="original" scale="4"></pxs-rig>
 <script type="module">
   import { transcodeRigBundle } from 'pxs-gen/runtime';
   import { definePxsRig } from 'pxs-gen/render-canvas2d';
 
   definePxsRig();
+  const rigBundle = await (await fetch('../../packages/workspace/rigs/side_chibi_64_mvp/rig.json')).json();
   const stage = document.getElementById('stage');
   stage.rig = transcodeRigBundle(rigBundle, 'rle-b64/1');
 </script>

@@ -10,7 +10,7 @@
 
 ## 已发布管线
 
-`NB3-Rig` 通过非破坏性的 `Z0–Z8` 管线编译分层像素美术。每套角色将带索引图层以及服装、武器、头饰与 LUT 槽位分开保存，因此服装、调色板、朝向与动作变化都在运行时合成，而非改写源美术。已发布清单包含三套角色：`side_chibi_64`、`cozy_48` 与 `studio_64`。
+`NB3-Rig` 通过非破坏性的 `Z0–Z8` 管线编译分层像素美术。每套角色将带索引图层以及服装、武器、头饰与 LUT 槽位分开保存，因此装备、调色板、朝向与动作变化都在运行时合成，而非改写源美术。已发布清单包含三套角色：`side_chibi_64`、`cozy_48` 与 `studio_64`。
 
 ## 角色目录
 
@@ -53,13 +53,24 @@
 
 `pxs-gen/render-canvas2d` 导出 `definePxsRig`，在 `pxs-gen/runtime` 之上注册 `<pxs-rig>` 自定义元素。`examples/rig-canvas2d/` 中的独立演示挂载全部三套已发布角色，并对比 `raw-b64/1` 与 `rle-b64/1` 的像素一致性读数。
 
+下面的代码节选使用 `examples/rig-canvas2d/index.html` 中的 import map 与角色包路径。
+
 ```html
+<script type="importmap">
+{
+  "imports": {
+    "pxs-gen/runtime": "../../dist/runtime/src/index.js",
+    "pxs-gen/render-canvas2d": "../../dist/render-canvas2d/src/index.js"
+  }
+}
+</script>
 <pxs-rig id="stage" action="idle" direction="R" palette="original" scale="4"></pxs-rig>
 <script type="module">
   import { transcodeRigBundle } from 'pxs-gen/runtime';
   import { definePxsRig } from 'pxs-gen/render-canvas2d';
 
   definePxsRig();
+  const rigBundle = await (await fetch('../../packages/workspace/rigs/side_chibi_64_mvp/rig.json')).json();
   const stage = document.getElementById('stage');
   stage.rig = transcodeRigBundle(rigBundle, 'rle-b64/1');
 </script>
