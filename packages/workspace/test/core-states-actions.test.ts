@@ -7,7 +7,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { emitAction, PART_MASK_LAYERS, renderSide2Frame, type ActionSpec, type EmittedAction } from '../src/ik-emitter.ts';
-import { decodeSpriteIndices, type RigCharacterBundle, type SerializedActionSingle } from '../src/rig-pipeline.ts';
+import { decodeSpriteIndices, renderHairLayer, renderOutfitLayer, renderSerialized, type RigCharacterBundle, type SerializedActionSingle } from '../src/rig-pipeline.ts';
+import { composeRigFrame, type RgbaSprite } from '../src/rig-compositor.ts';
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 
 const ACTIONS_DIR = fileURLToPath(new URL('../actions/side_chibi_64', import.meta.url));
@@ -214,6 +215,15 @@ interface IndexedPayload {
   indices: string;
   codec?: 'raw-b64/1' | 'rle-b64/1';
 }
+
+const sliceCompiledFrame = (strip: RgbaSprite, frame: number): RgbaSprite => {
+  const rgba = new Uint8Array(64 * 64 * 4);
+  for (let y = 0; y < 64; y += 1) {
+    const src = (y * strip.width + frame * 64) * 4;
+    rgba.set(strip.rgba.subarray(src, src + 64 * 4), y * 64 * 4);
+  }
+  return { width: 64, height: 64, rgba };
+};
 
 function collectIndexedPayloads(value: unknown, out: IndexedPayload[]): void {
   if (value === null || typeof value !== 'object') return;
@@ -449,6 +459,35 @@ test('compiled core-state payloads use rle-b64/1 and decode at their declared si
       );
     }
   }
+});
+
+test('all 84 compiled action/outfit/frame composites keep a 2px cell margin', async () => {
+  const rig = await loadCompiledRig();
+  let clearFrames = 0;
+  for (const id of Object.keys(CORE_STATES)) {
+    const action = rig.actions[id] as SerializedActionSingle;
+    for (const outfitId of ['base', 'adventurer_tunic', 'mage_robe'] as const) {
+      for (let frame = 0; frame < 4; frame += 1) {
+        const base = sliceCompiledFrame(renderSerialized(action.strip, 'original'), frame);
+        const hairSet = action.hairLayers!;
+        const hairFrame = hairSet.frames[frame]!;
+        const hair = {
+          bangs: renderHairLayer(hairFrame.hair_bangs, hairSet, 'original'),
+          back: renderHairLayer(hairFrame.hair_back, hairSet, 'original'),
+          top: renderHairLayer(hairFrame.hair_top, hairSet, 'original'),
+        };
+        const outfitSet = outfitId === 'base' ? undefined : action.outfits![outfitId]!;
+        const outfit = outfitSet ? renderOutfitLayer(outfitSet.frames[frame]!, outfitSet, 'original') : undefined;
+        const composite = composeRigFrame({ base, hair, outfit });
+        for (let y = 0; y < 64; y += 1) for (let x = 0; x < 64; x += 1) {
+          if (composite.rgba[(y * 64 + x) * 4 + 3]! < 128) continue;
+          assert.ok(x >= 2 && x <= 61 && y >= 2 && y <= 61, `${id} f${frame + 1} ${outfitId} opaque pixel at ${x},${y}`);
+        }
+        clearFrames += 1;
+      }
+    }
+  }
+  assert.equal(clearFrames, 84);
 });
 
 test('Viewer mvp data is byte-identical to the compiled rig', async () => {
