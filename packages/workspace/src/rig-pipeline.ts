@@ -430,7 +430,7 @@ function alignFrameToReference(
   maxShift = 4,
 ): { dx: number; dy: number } {
   const head = headBoxPixels(profile.headHairSplit.headBox, cell);
-  const yStart = Math.max(head.y0, Math.floor(cell * 0.27));
+  const yStart = faceRegionTopY(head);
   const yEnd = Math.min(head.y1, cell - 1);
   let best = { dx: 0, dy: 0, score: Infinity, magnitude: Infinity };
   for (let dy = -maxShift; dy <= maxShift; dy += 1) {
@@ -471,7 +471,7 @@ function alignFrameToReference(
 /** Detects a genuine compact dark eye pair inside the reference head region. */
 function hasFaceFeatures(reference: RgbaSprite, profile: RigProfile, cell: number): boolean {
   const head = headBoxPixels(profile.headHairSplit.headBox, cell);
-  const yStart = Math.max(head.y0, Math.floor(cell * 0.27));
+  const yStart = faceRegionTopY(head);
   const yEnd = Math.min(head.y1, cell - 1);
   if (yEnd < yStart) return false;
   const luminanceAt = (p: number): number => reference.rgba[p]! * 0.299 + reference.rgba[p + 1]! * 0.587 + reference.rgba[p + 2]! * 0.114;
@@ -560,7 +560,11 @@ function usesFaceAlignment(direction: string | undefined, reference: RgbaSprite,
   return hasFaceFeatures(reference, profile, cell);
 }
 
-/** Eye-less references align by opaque silhouette overlap with head-region centroid/bbox tie-breaks. */
+/**
+ * Eye-less references align by silhouette recall (how much of the reference the
+ * moving layer covers, ignoring extra hair/cloth volume) with head-region color and
+ * centroid/bbox tie-breaks so hair crowns cannot drag the body off the base feet.
+ */
 function alignFrameContourToReference(
   reference: RgbaSprite,
   moving: RgbaSprite,
@@ -571,12 +575,13 @@ function alignFrameContourToReference(
   const head = headBoxPixels(profile.headHairSplit.headBox, cell);
   const regionY1 = Math.min(cell - 1, Math.max(head.y1, Math.ceil(profile.neckY * cell) - 1));
   const refOpaque = new Uint8Array(cell * cell);
-  let refHeadCount = 0, refHeadSumX = 0, refHeadSumY = 0;
+  let refCount = 0, refHeadCount = 0, refHeadSumX = 0, refHeadSumY = 0;
   let refMinX = cell, refMaxX = -1, refMinY = cell, refMaxY = -1;
   for (let y = 0; y < cell; y += 1) {
     for (let x = 0; x < cell; x += 1) {
       if (reference.rgba[(y * cell + x) * 4 + 3]! < 128) continue;
       refOpaque[y * cell + x] = 1;
+      refCount += 1;
       if (x >= head.x0 && x <= head.x1 && y >= head.y0 && y <= regionY1) {
         refHeadCount += 1;
         refHeadSumX += x;
@@ -591,7 +596,7 @@ function alignFrameContourToReference(
   let best = { dx: 0, dy: 0, score: -Infinity, magnitude: Infinity };
   for (let dy = -maxShift; dy <= maxShift; dy += 1) {
     for (let dx = -maxShift; dx <= maxShift; dx += 1) {
-      let intersection = 0, union = 0;
+      let intersection = 0, colorSamples = 0, colorSad = 0;
       let headCount = 0, headSumX = 0, headSumY = 0;
       let minX = cell, maxX = -1, minY = cell, maxY = -1;
       for (let y = 0; y < cell; y += 1) {
@@ -600,9 +605,18 @@ function alignFrameContourToReference(
           const mx = x + dx, my = y + dy;
           const movO = mx >= 0 && mx < cell && my >= 0 && my < cell
             && moving.rgba[(my * cell + mx) * 4 + 3]! >= 128;
-          if (refO && movO) intersection += 1;
-          if (refO || movO) union += 1;
-          if (movO && x >= head.x0 && x <= head.x1 && y >= head.y0 && y <= regionY1) {
+          const inHeadRegion = x >= head.x0 && x <= head.x1 && y >= head.y0 && y <= regionY1;
+          if (refO && movO) {
+            intersection += 1;
+            if (inHeadRegion) {
+              const rp = (y * cell + x) * 4, mp = (my * cell + mx) * 4;
+              colorSad += Math.abs(reference.rgba[rp]! - moving.rgba[mp]!)
+                + Math.abs(reference.rgba[rp + 1]! - moving.rgba[mp + 1]!)
+                + Math.abs(reference.rgba[rp + 2]! - moving.rgba[mp + 2]!);
+              colorSamples += 1;
+            }
+          }
+          if (movO && inHeadRegion) {
             headCount += 1;
             headSumX += x;
             headSumY += y;
@@ -611,7 +625,8 @@ function alignFrameContourToReference(
           }
         }
       }
-      const iou = union > 0 ? intersection / union : 0;
+      const coverage = refCount > 0 ? intersection / refCount : 0;
+      const colorPenalty = colorSamples > 0 ? (colorSad / colorSamples) / 765 : 1;
       let centroidDist = 0;
       if (refHeadCount > 0 && headCount > 0) {
         centroidDist = Math.abs(refCx - headSumX / headCount) + Math.abs(refCy - headSumY / headCount);
@@ -620,7 +635,7 @@ function alignFrameContourToReference(
       if (refMaxX >= 0 && maxX >= 0) {
         bboxDist = Math.abs(refMinX - minX) + Math.abs(refMaxX - maxX) + Math.abs(refMinY - minY) + Math.abs(refMaxY - maxY);
       }
-      const score = iou - centroidDist * 0.0008 - bboxDist * 0.0004;
+      const score = coverage - colorPenalty * 0.05 - centroidDist * 0.0008 - bboxDist * 0.0004;
       const magnitude = Math.abs(dx) + Math.abs(dy);
       if (score > best.score + 1e-9 || (Math.abs(score - best.score) <= 1e-9 && magnitude < best.magnitude)) {
         best = { dx, dy, score, magnitude };
@@ -882,6 +897,23 @@ function headBoxPixels(box: HeadHairSplit['headBox'], cell: number): HeadBoxPixe
     x1: Math.min(cell - 1, Math.ceil(box.x1 * cell) - 1),
     y1: Math.min(cell - 1, Math.ceil(box.y1 * cell) - 1),
   };
+}
+
+/** Faces sit in the lower half of the head box; keeps topdown heads with low crowns in range. */
+function faceRegionTopY(head: HeadBoxPixels): number {
+  return Math.max(head.y0, Math.floor((head.y0 + head.y1) / 2));
+}
+
+/**
+ * Screen-space head-top baseline used to turn each frame's head_top.y into a headDy
+ * offset. Profiles with screen-space headY keep the 2D identity; world-space headY
+ * (topdown mannequin anatomy) can project above the cell, so use the pitch-projected top.
+ */
+function referenceHeadTopY(profile: RigProfile): number {
+  const sideIdentity = Math.round(profile.footY - profile.body.headY - profile.body.headRy);
+  if (sideIdentity >= 0 && sideIdentity < profile.cell) return sideIdentity;
+  const pitchCos = Math.sqrt(Math.max(0, 1 - profile.perspective.pitchSin * profile.perspective.pitchSin));
+  return Math.round(profile.footY - profile.body.headY * pitchCos - profile.body.headRy);
 }
 
 /** Measures the actual extracted head silhouette anchor (center x, top y) in frame 0. */
@@ -1223,9 +1255,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
 
   // Per-frame head tracking: hair/outfit splits follow each frame's locked head_top.y
   // so airborne/crouched frames keep the collar and chin on the correct side of neckY.
-  // Grounded standing reference from profile proportions: side_chibi_64 round(58 - 39.5 - 12.6) = 6,
-  // matching the grounded raw walk reference.
-  const refHeadTopY = Math.round(profile.footY - profile.body.headY - profile.body.headRy);
+  const refHeadTopY = referenceHeadTopY(profile);
   for (const entry of runtime) {
     entry.frameHeadDys = entry.sockets.map((frame) => {
       const headTop = frame.sockets.head_top;

@@ -1,0 +1,375 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import { ARCH_GRID_2X4 } from '../src/extract.ts';
+import { encodePng } from '../src/png.ts';
+import { FACE_BUDGET } from '../src/ref-card.ts';
+import {
+  COZY_48_PROFILE,
+  RIG_PROFILES,
+  SIDE_CHIBI_64_PROFILE,
+  STUDIO_64_PROFILE,
+  getRigProfile,
+} from '../src/rig-profile.ts';
+import {
+  compileRigCharacter,
+  renderBaseActionStrip,
+  renderHairLayer,
+  renderOutfitLayer,
+  type RigCharacterBundle,
+  type SerializedAction,
+} from '../src/rig-pipeline.ts';
+
+const STUDIO_CARD_SCALE = 8;
+const SKIN = [246, 200, 160] as const;
+const HAIR = [110, 65, 35] as const;
+const BODY = [90, 130, 190] as const;
+const TUNIC = [120, 150, 190] as const;
+const COLLAR = [170, 200, 230] as const;
+const EYE = [18, 18, 28] as const;
+
+type StudioDirection = 'S' | 'E' | 'N';
+type StudioLayer = 'base' | 'hair' | 'outfit';
+
+/** Synthetic 2x4 studio_64 raw cards: eyes on S/E, zero eyes on N, head-only shifted hair on S/E, full sheet shifts on N. */
+function makeStudioRawSheet(direction: StudioDirection, layer: StudioLayer): Uint8Array {
+  const cfg = ARCH_GRID_2X4.studio_64;
+  const [gw, gh] = cfg.grid;
+  const s = STUDIO_CARD_SCALE;
+  const width = gw * s;
+  const height = gh * s;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) rgba.set([255, 0, 255, 255], i * 4);
+  const paintRect = (
+    frame: number,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    color: readonly [number, number, number],
+    dx = 0,
+    dy = 0,
+  ): void => {
+    const row = Math.floor(frame / 4), col = frame % 4;
+    for (let cy = y0 + dy; cy <= y1 + dy; cy += 1) {
+      for (let cx = x0 + dx; cx <= x1 + dx; cx += 1) {
+        const vx = cx + cfg.centers[col]! - 32;
+        const vy = cy + cfg.row_base_y[row]! - cfg.foot_y;
+        if (vx < cfg.x_bounds[col]! || vx >= cfg.x_bounds[col + 1]!) continue;
+        if (vy < cfg.y_bounds[row]! || vy >= cfg.y_bounds[row + 1]!) continue;
+        for (let y = vy * s; y < (vy + 1) * s; y += 1) {
+          for (let x = vx * s; x < (vx + 1) * s; x += 1) {
+            rgba.set([color[0], color[1], color[2], 255], (y * width + x) * 4);
+          }
+        }
+      }
+    }
+  };
+  const paintEyes = (frame: number, dx: number, dy: number): void => {
+    if (direction === 'S') {
+      paintRect(frame, 26, 15, 27, 17, EYE, dx, dy);
+      paintRect(frame, 36, 15, 37, 17, EYE, dx, dy);
+    } else if (direction === 'E') {
+      paintRect(frame, 30, 15, 31, 17, EYE, dx, dy);
+      paintRect(frame, 37, 15, 38, 17, EYE, dx, dy);
+    }
+  };
+  const paintHair = (frame: number, dx: number, dy: number): void => {
+    paintRect(frame, 22, 4, 41, 10, HAIR, dx, dy);
+    paintRect(frame, 22, 11, 41, 12, HAIR, dx, dy);
+    paintRect(frame, 19, 11, 20, 19, HAIR, dx, dy);
+    paintRect(frame, 43, 11, 44, 19, HAIR, dx, dy);
+  };
+  for (let f = 0; f < 8; f += 1) {
+    // S/E hair moves only the head + hair so face correlation (not whole-silhouette contour) must recover dx=+2.
+    const headDx = layer === 'hair' && direction !== 'N' ? 2 : 0;
+    const sheetDx = layer === 'hair' && direction === 'N' ? 2 : 0;
+    const sheetDy = layer === 'outfit' && direction === 'N' ? 1 : 0;
+    paintRect(f, 22, 6, 41, 21, SKIN, headDx + sheetDx, sheetDy);
+    paintEyes(f, headDx + sheetDx, sheetDy);
+    paintRect(f, 24, 22, 39, 58, BODY, sheetDx, sheetDy);
+    if (layer === 'hair') paintHair(f, headDx + sheetDx, sheetDy);
+    if (layer === 'outfit') {
+      paintRect(f, 22, 21, 41, 58, TUNIC, sheetDx, sheetDy);
+      paintRect(f, 22, 21, 41, 23, COLLAR, sheetDx, sheetDy);
+    }
+  }
+  return encodePng(width, height, rgba);
+}
+
+test('STUDIO_64_PROFILE matches the topdown4 contract and is registered in RIG_PROFILES', () => {
+  assert.equal(RIG_PROFILES.side_chibi_64, SIDE_CHIBI_64_PROFILE);
+  assert.equal(RIG_PROFILES.cozy_48, COZY_48_PROFILE);
+  assert.equal(RIG_PROFILES.studio_64, STUDIO_64_PROFILE);
+  assert.equal(getRigProfile('studio_64'), STUDIO_64_PROFILE);
+  assert.throws(() => getRigProfile('nope'), /side_chibi_64.*cozy_48.*studio_64/);
+  const p = STUDIO_64_PROFILE;
+  assert.equal(p.schemaVersion, 'rig-profile/1');
+  assert.equal(p.id, 'studio_64');
+  assert.equal(p.cell, 64);
+  assert.equal(p.footY, 58);
+  assert.deepEqual(p.perspective, { kind: 'topdown4', pitchSin: 0.5, bodyYawDeg: 0, headYawDeg: 0 });
+  assert.deepEqual(p.directions, {
+    codes: ['S', 'E', 'N', 'W'],
+    canonical: ['S', 'E', 'N'],
+    mirror: [{ from: 'E', to: 'W', flipX: true }],
+    facingYawDeg: 0,
+  });
+  assert.deepEqual(p.virtualGrid, {
+    layout: '2x4',
+    width: 180,
+    height: 135,
+    centers: [23, 68, 113, 158],
+    rowBaseY: [60, 127],
+    scale: 12,
+  });
+  assert.equal(Object.hasOwn(p.virtualGrid, 'baseY'), false);
+  assert.deepEqual(p.viewport, { width: 64, height: 80, baseOffsetY: 14 });
+  assert.deepEqual(p.faceBudget, FACE_BUDGET.studio_64);
+  assert.deepEqual(p.headHairSplit, {
+    headBox: { x0: 0.26, y0: 0.04, x1: 0.74, y1: 0.43 },
+    crownBox: { x0: 0.26, y0: 0.04, x1: 0.74, y1: 0.16 },
+    bangsBox: { x0: 0.35, y0: 0.12, x1: 0.65, y1: 0.31 },
+    backBox: { x0: 0.23, y0: 0.10, x1: 0.77, y1: 0.43 },
+  });
+  assert.equal(p.neckY, 0.34);
+  assert.deepEqual(p.weaponFloatBob, [1, -1, 1, -1, 1, -1, 1, -1]);
+  assert.deepEqual(p.body, {
+    headRx: 9.25, headRy: 8.95, headRz: 8.85, headY: 50.1,
+    chestRx: 7.45, chestRy: 6.7, chestRz: 6.15, chestY: 33.8,
+    waistRx: 7.1, waistRy: 4.4, waistRz: 5.95, waistY: 26.1,
+    hipY: 20.8, hipX: 4.05, shY: 36.4, shX: 7.7,
+    creaseDz: 2.5, eyeW: 2, eyeH: 3,
+    eyeRel: {
+      0: [[-3, 1], [2, 1]],
+      1: [[1, 1], [5, 0]],
+      2: [[5, 0]],
+      6: [[-6, 0]],
+      7: [[-2, 1], [-6, 0]],
+    },
+  });
+  assert.deepEqual(p.ikParams, {
+    upperArm: 7.45, foreArm: 6.9, armRa: 3.35, armRb: 2.75, handR: 2.9,
+    legRa: 3.9, legRb: 3.3, ankleR: 2.7, footR: 3.05, toeLen: 3.1,
+    ankleY0: 3.1, legRestLength: 17.7, legL1Factor: 0.535, legL2Factor: 0.495,
+  });
+  assert.deepEqual(p.sockets, {
+    hand_R: { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 },
+    hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
+    head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { y: -1 } },
+    back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
+    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -10, y: 4 } },
+  });
+  assert.deepEqual(p.capabilities, {
+    actions: ['walk'],
+    weapons: ['jade_sword'],
+    hats: ['jade_crown'],
+    partIdMask: true,
+    indexedLut: true,
+    unifiedOutline: true,
+  });
+});
+
+test('side_chibi_64 and cozy_48 profile lookup and constants stay unchanged', () => {
+  assert.equal(getRigProfile('side_chibi_64'), SIDE_CHIBI_64_PROFILE);
+  assert.equal(getRigProfile('cozy_48'), COZY_48_PROFILE);
+  const side = SIDE_CHIBI_64_PROFILE;
+  assert.equal(side.cell, 64);
+  assert.equal(side.footY, 58);
+  assert.deepEqual(side.perspective, { kind: 'side2', pitchSin: 0, bodyYawDeg: 72, headYawDeg: 24 });
+  assert.deepEqual(side.directions, {
+    codes: ['R', 'L'],
+    canonical: ['R'],
+    mirror: [{ from: 'R', to: 'L', flipX: true }],
+    facingYawDeg: 72,
+  });
+  assert.deepEqual(side.virtualGrid, {
+    layout: '1x4',
+    width: 192,
+    height: 108,
+    centers: [24, 72, 120, 168],
+    baseY: 92,
+    scale: 12,
+  });
+  assert.deepEqual(side.viewport, { width: 64, height: 80, baseOffsetY: 14 });
+  assert.equal(side.neckY, 0.5);
+  assert.deepEqual(side.faceBudget, FACE_BUDGET.side_chibi_64);
+  assert.equal(side.capabilities.actions.length, 7);
+  assert.deepEqual(side.sockets.weapon_float.offset, { x: -10, y: 5 });
+
+  const cozy = COZY_48_PROFILE;
+  assert.equal(cozy.cell, 48);
+  assert.equal(cozy.footY, 40);
+  assert.deepEqual(cozy.perspective, { kind: 'topdown4', pitchSin: 0.5, bodyYawDeg: 0, headYawDeg: 0 });
+  assert.deepEqual(cozy.directions, {
+    codes: ['S', 'E', 'N', 'W'],
+    canonical: ['S', 'E', 'N'],
+    mirror: [{ from: 'E', to: 'W', flipX: true }],
+    facingYawDeg: 0,
+  });
+  assert.deepEqual(cozy.virtualGrid, {
+    layout: '2x4',
+    width: 140,
+    height: 105,
+    centers: [18, 53, 88, 123],
+    rowBaseY: [48, 100],
+    scale: 12,
+  });
+  assert.deepEqual(cozy.viewport, { width: 48, height: 60, baseOffsetY: 10 });
+  assert.equal(cozy.neckY, 0.375);
+  assert.equal(cozy.body.headY, 27.6);
+  assert.equal(cozy.body.headRy, 6.4);
+  assert.deepEqual(cozy.faceBudget, FACE_BUDGET.cozy_48);
+  assert.deepEqual(cozy.sockets.weapon_float.offset, { x: -8, y: 4 });
+});
+
+test('studio_64 2x4 S/E/N compile aligns eyes/contour, routes N back hair above body, and clips outfit at neck', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-studio64-multidir-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const paths: Record<StudioDirection, { base: string; hair: string; outfit: string }> = {
+    S: {} as never, E: {} as never, N: {} as never,
+  };
+  for (const direction of ['S', 'E', 'N'] as const) {
+    for (const layer of ['base', 'hair', 'outfit'] as const) {
+      const filePath = join(root, `${direction}_${layer}.png`);
+      await writeFile(filePath, makeStudioRawSheet(direction, layer));
+      paths[direction][layer] = filePath;
+    }
+  }
+  const bundle: RigCharacterBundle = await compileRigCharacter({
+    id: 'studio_64_test',
+    profile: STUDIO_64_PROFILE,
+    actions: [{
+      id: 'walk',
+      frameDurationMs: 140,
+      loop: true,
+      weaponSocket: 'weapon_float',
+      directions: {
+        S: { rawPath: paths.S.hair, baseRawPath: paths.S.base },
+        E: { rawPath: paths.E.hair, baseRawPath: paths.E.base },
+        N: { rawPath: paths.N.hair, baseRawPath: paths.N.base },
+      },
+    }],
+    outfits: [{
+      id: 'xianxia_robe',
+      label: 'Xianxia Robe',
+      directionRawPaths: { walk: { S: paths.S.outfit, E: paths.E.outfit, N: paths.N.outfit } },
+    }],
+    defaultOutfit: 'xianxia_robe',
+    gear: [],
+  });
+  assert.equal(bundle.profile, 'studio_64');
+  assert.equal(bundle.cell, 64);
+  assert.deepEqual(bundle.viewport, { width: 64, height: 80, baseOffsetY: 14 });
+  const action = bundle.actions.walk!;
+  const multi = action as Extract<SerializedAction, { directions: Record<string, unknown> }>;
+  assert.deepEqual(Object.keys(multi.directions), ['S', 'E', 'N']);
+
+  const profile = STUDIO_64_PROFILE;
+  const cell = profile.cell;
+  const pitchCos = Math.sqrt(1 - profile.perspective.pitchSin ** 2);
+  const refHeadTopY = Math.round(profile.footY - profile.body.headY * pitchCos - profile.body.headRy);
+  assert.equal(refHeadTopY, 6, 'pitch-projected grounded head top');
+  const headOffset = { x: profile.sockets.head_top.offset?.x ?? 0, y: profile.sockets.head_top.offset?.y ?? 0 };
+  const floatOffset = { x: profile.sockets.weapon_float.offset?.x ?? 0, y: profile.sockets.weapon_float.offset?.y ?? 0 };
+  const expectedZOrder = ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline'];
+
+  for (const direction of ['S', 'E', 'N'] as const) {
+    const view = multi.directions[direction]!;
+    assert.equal(view.strip.width, cell * 8, `${direction} strip width`);
+    assert.equal(view.strip.height, cell, `${direction} strip height`);
+    assert.equal(view.hairLayers?.frames.length, 8, `${direction} hair frames`);
+    assert.equal(view.outfits?.xianxia_robe?.frames.length, 8, `${direction} outfit frames`);
+    assert.equal(view.sockets.length, 8, `${direction} socket frames`);
+    if (direction === 'N') {
+      assert.deepEqual(view.zOrder, expectedZOrder, 'N back view z-order');
+      const z = view.zOrder!;
+      for (const hairKey of ['hair_back', 'hair_top'] as const) {
+        assert.ok(z.indexOf(hairKey) > z.indexOf('base_body'), `${hairKey} above base_body`);
+        assert.ok(z.indexOf(hairKey) > z.indexOf('outfit'), `${hairKey} above outfit`);
+      }
+    } else {
+      assert.equal(view.zOrder, undefined, `${direction} keeps legacy layer order`);
+    }
+
+    const baseRendered = renderBaseActionStrip(bundle, 'walk', 'original', false, direction);
+    let bangsOpaque = 0, backOpaque = 0, topOpaque = 0;
+    for (let f = 0; f < 8; f += 1) {
+      const hairFrame = view.hairLayers!.frames[f]!;
+      const bangs = renderHairLayer(hairFrame.hair_bangs, view.hairLayers!, 'original');
+      const back = renderHairLayer(hairFrame.hair_back, view.hairLayers!, 'original');
+      const top = renderHairLayer(hairFrame.hair_top, view.hairLayers!, 'original');
+      for (let p = 0; p < cell * cell; p += 1) {
+        if (bangs.rgba[p * 4 + 3]! >= 128) bangsOpaque += 1;
+        if (back.rgba[p * 4 + 3]! >= 128) backOpaque += 1;
+        if (top.rgba[p * 4 + 3]! >= 128) topOpaque += 1;
+      }
+
+      let darkEyePixels = 0;
+      for (let y = 14; y <= 20; y += 1) {
+        for (let x = 23; x <= 40; x += 1) {
+          const p = (y * baseRendered.width + f * cell + x) * 4;
+          if (baseRendered.rgba[p + 3]! < 128) continue;
+          const lum = baseRendered.rgba[p]! * 0.299 + baseRendered.rgba[p + 1]! * 0.587 + baseRendered.rgba[p + 2]! * 0.114;
+          if (lum < 90) darkEyePixels += 1;
+        }
+      }
+      if (direction === 'N') assert.equal(darkEyePixels, 0, `N f${f} has zero eye pixels`);
+      else assert.ok(darkEyePixels >= 8, `${direction} f${f} preserves eye pixels (${darkEyePixels})`);
+
+      const sockets = view.sockets[f]!.sockets;
+      const headTopY = sockets.head_top!.y;
+      const headDy = Math.round(headTopY - refHeadTopY);
+      assert.ok(Math.abs(headDy) <= 1, `${direction} f${f} pitch-calibrated headDy=${headDy} stays grounded`);
+      assert.equal(sockets.head_top!.y, 6 + headOffset.y, `${direction} f${f} head_top.y follows silhouette + offset`);
+      assert.ok(sockets.back!.y > sockets.head_top!.y, `${direction} f${f} back below head_top`);
+      assert.equal(sockets.weapon_float!.x, sockets.back!.x + floatOffset.x);
+      assert.equal(sockets.weapon_float!.y, sockets.back!.y + floatOffset.y);
+
+      const neckCut = Math.ceil(profile.neckY * cell) + headDy;
+      const outfitSet = view.outfits!.xianxia_robe!;
+      const outfit = renderOutfitLayer(outfitSet.frames[f]!, outfitSet, 'original');
+      let belowOpaque = 0;
+      for (let y = 0; y < cell; y += 1) {
+        for (let x = 0; x < cell; x += 1) {
+          const alpha = outfit.rgba[(y * cell + x) * 4 + 3]!;
+          if (y < neckCut) assert.ok(alpha < 128, `${direction} f${f} outfit leaks above effective neck cut ${neckCut} at (${x},${y})`);
+          else if (alpha >= 128) belowOpaque += 1;
+        }
+      }
+      assert.ok(belowOpaque > 0, `${direction} f${f} outfit covers body below neck cut`);
+    }
+    if (direction === 'N') {
+      assert.equal(bangsOpaque, 0, 'N routes back-of-head hair into hair_back/hair_top, not bangs');
+      assert.ok(backOpaque > 0, 'N hair_back carries visible back-of-head hair');
+      assert.ok(topOpaque > 0, 'N hair_top carries crown hair');
+    } else {
+      assert.ok(bangsOpaque > 0, `${direction} keeps hair_bangs`);
+      assert.ok(topOpaque > 0, `${direction} keeps hair_top`);
+      assert.ok(backOpaque > 0, `${direction} keeps side hair in hair_back`);
+    }
+  }
+
+  const hairS = bundle.telemetry.layerAlign!.hair['walk:S']!;
+  const hairE = bundle.telemetry.layerAlign!.hair['walk:E']!;
+  const hairN = bundle.telemetry.layerAlign!.hair['walk:N']!;
+  const outfitS = bundle.telemetry.layerAlign!.outfits.xianxia_robe!['walk:S']!;
+  const outfitE = bundle.telemetry.layerAlign!.outfits.xianxia_robe!['walk:E']!;
+  const outfitN = bundle.telemetry.layerAlign!.outfits.xianxia_robe!['walk:N']!;
+  for (let f = 0; f < 8; f += 1) {
+    // S/E hair shifts only its head + face by +2px; only the eye/face correlation path recovers dx=2.
+    assert.ok(Math.abs(hairS[f]!.dx - 2) <= 1, `S hair f${f} dx=${hairS[f]!.dx} face-aligned drift > 1px`);
+    assert.ok(Math.abs(hairE[f]!.dx - 2) <= 1, `E hair f${f} dx=${hairE[f]!.dx} face-aligned drift > 1px`);
+    assert.ok(Math.abs(hairS[f]!.dy) <= 1, `S hair f${f} dy=${hairS[f]!.dy} drift > 1px`);
+    assert.ok(Math.abs(hairE[f]!.dy) <= 1, `E hair f${f} dy=${hairE[f]!.dy} drift > 1px`);
+    assert.ok(Math.abs(hairN[f]!.dx - 2) <= 1, `N hair f${f} dx=${hairN[f]!.dx} contour-aligned drift > 1px`);
+    assert.ok(Math.abs(hairN[f]!.dy) <= 1, `N hair f${f} dy=${hairN[f]!.dy} drift > 1px`);
+    assert.ok(Math.abs(outfitS[f]!.dx) <= 1 && Math.abs(outfitS[f]!.dy) <= 1, `S outfit f${f} aligned`);
+    assert.ok(Math.abs(outfitE[f]!.dx) <= 1 && Math.abs(outfitE[f]!.dy) <= 1, `E outfit f${f} aligned`);
+    assert.ok(Math.abs(outfitN[f]!.dx) <= 1, `N outfit f${f} dx=${outfitN[f]!.dx} drift > 1px`);
+    assert.ok(Math.abs(outfitN[f]!.dy - 1) <= 1, `N outfit f${f} dy=${outfitN[f]!.dy} drift > 1px`);
+  }
+});
