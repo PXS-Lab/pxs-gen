@@ -1,0 +1,454 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+import { createRigPlayer, transcodeRigBundle } from '@pxs-gen/runtime';
+import type { RigCharacterBundle, RigRenderState, RgbaSprite } from '@pxs-gen/runtime';
+import { definePxsRig, drawRigFrame, RigController } from '../src/index.ts';
+import type { FrameScheduler } from '../src/index.ts';
+
+interface DrawCall {
+  image: { data: Uint8ClampedArray };
+  x: number;
+  y: number;
+}
+
+class MockContext {
+  readonly draws: DrawCall[] = [];
+  readonly clears: { x: number; y: number; width: number; height: number }[] = [];
+
+  createImageData(width: number, height: number): { data: Uint8ClampedArray } {
+    return { data: new Uint8ClampedArray(width * height * 4) };
+  }
+
+  putImageData(image: { data: Uint8ClampedArray }, x: number, y: number): void {
+    this.draws.push({ image, x, y });
+  }
+
+  clearRect(x: number, y: number, width: number, height: number): void {
+    this.clears.push({ x, y, width, height });
+  }
+
+  get lastDraw(): DrawCall {
+    const draw = this.draws[this.draws.length - 1];
+    assert.ok(draw, 'expected at least one putImageData call');
+    return draw;
+  }
+}
+
+class MockCanvas {
+  width = 0;
+  height = 0;
+  readonly style = { width: '', height: '', imageRendering: '' };
+  readonly context = new MockContext();
+
+  getContext(contextId: '2d'): MockContext | null {
+    return contextId === '2d' ? this.context : null;
+  }
+}
+
+interface MockElementCallbacks {
+  attributeChangedCallback?(name: string, oldValue: string | null, value: string | null): void;
+}
+
+class MockHTMLElement {
+  readonly attributes = new Map<string, string>();
+  readonly children: unknown[] = [];
+
+  getAttribute(name: string): string | null {
+    return this.attributes.has(name) ? this.attributes.get(name)! : null;
+  }
+
+  setAttribute(name: string, value: string): void {
+    const oldValue = this.getAttribute(name);
+    const nextValue = String(value);
+    this.attributes.set(name, nextValue);
+    this.notifyAttributeChanged(name, oldValue, nextValue);
+  }
+
+  removeAttribute(name: string): void {
+    const oldValue = this.getAttribute(name);
+    this.attributes.delete(name);
+    this.notifyAttributeChanged(name, oldValue, null);
+  }
+
+  private notifyAttributeChanged(name: string, oldValue: string | null, value: string | null): void {
+    const constructor = this.constructor as { observedAttributes?: readonly string[] };
+    if (!constructor.observedAttributes?.includes(name)) return;
+    const callbacks = this as unknown as MockElementCallbacks;
+    callbacks.attributeChangedCallback?.(name, oldValue, value);
+  }
+
+  appendChild(child: unknown): unknown {
+    this.children.push(child);
+    return child;
+  }
+}
+
+class MockRaf {
+  readonly pending = new Map<number, (timestamp: number) => number>();
+  nextId = 1;
+  requests = 0;
+  cancels = 0;
+
+  request = (callback: (timestamp: number) => number): number => {
+    const handle = this.nextId++;
+    this.pending.set(handle, callback);
+    this.requests += 1;
+    return handle;
+  };
+
+  cancel = (handle: number): void => {
+    this.cancels += 1;
+    this.pending.delete(handle);
+  };
+
+  reset(): void {
+    this.pending.clear();
+    this.requests = 0;
+    this.cancels = 0;
+  }
+
+  tick(timestamp: number): void {
+    const callbacks = [...this.pending.values()];
+    this.pending.clear();
+    for (const callback of callbacks) callback(timestamp);
+  }
+}
+
+class MockScheduler implements FrameScheduler {
+  readonly pending = new Map<number, (timestamp: number) => number>();
+  nextId = 1;
+  requests = 0;
+  readonly cancelled: number[] = [];
+
+  requestAnimationFrame(callback: (timestamp: number) => number): number {
+    const handle = this.nextId++;
+    this.pending.set(handle, callback);
+    this.requests += 1;
+    return handle;
+  }
+
+  cancelAnimationFrame(handle: number): void {
+    this.cancelled.push(handle);
+    this.pending.delete(handle);
+  }
+
+  tick(timestamp: number): void {
+    const callbacks = [...this.pending.values()];
+    this.pending.clear();
+    for (const callback of callbacks) callback(timestamp);
+  }
+}
+
+const registry = new Map<string, unknown>();
+const raf = new MockRaf();
+const globalScope = globalThis as Record<string, unknown>;
+const mockGlobals: Record<string, unknown> = {
+  customElements: {
+    get(name: string): unknown {
+      return registry.get(name);
+    },
+    define(name: string, constructor: unknown): void {
+      registry.set(name, constructor);
+    },
+  },
+  HTMLElement: MockHTMLElement,
+  document: {
+    createElement(tagName: string): MockCanvas {
+      if (tagName !== 'canvas') throw new Error(`unexpected element "${tagName}"`);
+      return new MockCanvas();
+    },
+  },
+  requestAnimationFrame: raf.request,
+  cancelAnimationFrame: raf.cancel,
+};
+const savedGlobals = new Map<string, { present: boolean; value: unknown }>();
+for (const key of Object.keys(mockGlobals)) {
+  savedGlobals.set(key, { present: Object.hasOwn(globalScope, key), value: globalScope[key] });
+  globalScope[key] = mockGlobals[key];
+}
+after(() => {
+  for (const [key, saved] of savedGlobals) {
+    if (saved.present) globalScope[key] = saved.value;
+    else delete globalScope[key];
+  }
+});
+
+const firstDefine = definePxsRig();
+const secondDefine = definePxsRig();
+
+function loadRig(name: string): RigCharacterBundle {
+  const url = new URL(`../../workspace/rigs/${name}/rig.json`, import.meta.url);
+  return JSON.parse(readFileSync(url, 'utf8')) as RigCharacterBundle;
+}
+
+const sideRig = loadRig('side_chibi_64_mvp');
+const cozyRig = loadRig('cozy_48_pilot');
+
+interface MockRigElement extends MockHTMLElement {
+  rig: RigCharacterBundle | null;
+  connectedCallback(): void;
+  disconnectedCallback(): void;
+}
+
+function mountRig(bundle: RigCharacterBundle, attributes: Record<string, string> = {}) {
+  const Constructor = registry.get('pxs-rig') as new () => MockRigElement;
+  const element = new Constructor();
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  element.rig = bundle;
+  element.connectedCallback();
+  const canvas = element.children[0] as MockCanvas;
+  return { element, canvas, context: canvas.context };
+}
+
+function expectedPlayerFor(bundle: RigCharacterBundle) {
+  const player = createRigPlayer(bundle);
+  player.setDirection(bundle.profile === 'side_chibi_64' ? 'R' : 'S');
+  player.setOutfit(null);
+  player.setWeapon(null);
+  player.setHat(null);
+  player.setPalette('original');
+  return player;
+}
+
+function flipHorizontally(sprite: RgbaSprite): RgbaSprite {
+  const rgba = new Uint8Array(sprite.rgba.length);
+  for (let y = 0; y < sprite.height; y += 1) {
+    for (let x = 0; x < sprite.width; x += 1) {
+      const src = (y * sprite.width + x) * 4;
+      const dst = (y * sprite.width + (sprite.width - 1 - x)) * 4;
+      rgba.set(sprite.rgba.subarray(src, src + 4), dst);
+    }
+  }
+  return { width: sprite.width, height: sprite.height, rgba };
+}
+
+function makeSprite(width: number, height: number): RgbaSprite {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < rgba.length; i += 1) rgba[i] = (i * 7 + 1) % 256;
+  return { width, height, rgba };
+}
+
+test('drawRigFrame copies pixels at the requested offset and mirrors rows when flipped', () => {
+  const sprite = makeSprite(3, 2);
+  const ctx = new MockContext();
+  drawRigFrame(ctx, sprite, { x: 3, y: 4 });
+  assert.equal(ctx.draws.length, 1);
+  assert.equal(ctx.lastDraw.x, 3);
+  assert.equal(ctx.lastDraw.y, 4);
+  assert.deepEqual(Array.from(ctx.lastDraw.image.data), Array.from(sprite.rgba));
+  drawRigFrame(ctx, sprite, { flip: true });
+  assert.equal(ctx.lastDraw.x, 0);
+  assert.equal(ctx.lastDraw.y, 0);
+  const flipped = ctx.lastDraw.image.data;
+  for (let y = 0; y < sprite.height; y += 1) {
+    for (let x = 0; x < sprite.width; x += 1) {
+      const actual = (y * sprite.width + x) * 4;
+      const expected = (y * sprite.width + (sprite.width - 1 - x)) * 4;
+      assert.deepEqual(
+        Array.from(flipped.subarray(actual, actual + 4)),
+        Array.from(sprite.rgba.subarray(expected, expected + 4)),
+        `pixel (${x}, ${y})`,
+      );
+    }
+  }
+});
+
+test('RigController steps deterministically, pauses, stops and cleans up on callback errors', () => {
+  const scheduler = new MockScheduler();
+  const seen: { frame: RgbaSprite; state: RigRenderState }[] = [];
+  const controller = new RigController({
+    bundle: sideRig,
+    scheduler,
+    onFrame: (frame, state) => seen.push({ frame, state }),
+  });
+  assert.equal(controller.running, false);
+  controller.start();
+  assert.equal(controller.running, true);
+  assert.equal(scheduler.requests, 1);
+  scheduler.tick(0);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]!.state.elapsedMs, 0);
+  assert.equal(seen[0]!.state.frameIndex, 0);
+  assert.equal(scheduler.pending.size, 1);
+  scheduler.tick(220);
+  assert.equal(seen[1]!.state.elapsedMs, 220);
+  assert.equal(seen[1]!.state.frameIndex, 1);
+
+  controller.setPaused(true);
+  assert.equal(controller.paused, true);
+  assert.equal(scheduler.pending.size, 0);
+  assert.ok(scheduler.cancelled.length >= 1);
+  controller.frame(440);
+  assert.equal(seen.length, 2);
+
+  controller.setPaused(false);
+  assert.equal(scheduler.pending.size, 1);
+  scheduler.tick(1000);
+  assert.equal(seen[2]!.state.elapsedMs, 220);
+
+  controller.stop();
+  assert.equal(controller.running, false);
+  assert.equal(scheduler.pending.size, 0);
+
+  const manual: RigRenderState[] = [];
+  const manualController = new RigController({
+    bundle: sideRig,
+    speed: 2,
+    onFrame: (_frame, state) => manual.push(state),
+  });
+  manualController.frame(0);
+  manualController.frame(100);
+  assert.deepEqual(manual.map((state) => state.elapsedMs), [0, 200]);
+
+  const throwing = new RigController({
+    bundle: sideRig,
+    scheduler,
+    onFrame: () => {
+      throw new Error('boom');
+    },
+  });
+  throwing.start();
+  assert.throws(() => scheduler.tick(0), /boom/);
+  assert.equal(throwing.running, false);
+  assert.equal(scheduler.pending.size, 0);
+});
+
+test('definePxsRig registers pxs-rig once with the expected observed attributes', () => {
+  assert.equal(firstDefine, true);
+  assert.equal(secondDefine, false);
+  assert.equal(definePxsRig(), false);
+  const constructor = registry.get('pxs-rig') as { observedAttributes?: readonly string[] };
+  assert.deepEqual(constructor.observedAttributes, [
+    'action',
+    'direction',
+    'outfit',
+    'weapon',
+    'hat',
+    'palette',
+    'scale',
+    'flip',
+    'paused',
+  ]);
+});
+
+for (const [name, bundle] of [
+  ['side_chibi_64_mvp', sideRig],
+  ['cozy_48_pilot', cozyRig],
+] as const) {
+  test(`<pxs-rig> renders ${name} raw and rle-b64/1-transcoded bundles pixel-identically`, () => {
+    raf.reset();
+    const raw = mountRig(bundle);
+    raf.tick(0);
+    const rawPixels = Uint8ClampedArray.from(raw.context.lastDraw.image.data);
+    assert.equal(raw.context.lastDraw.x, 0);
+    assert.equal(raw.context.lastDraw.y, 0);
+    const expected = expectedPlayerFor(bundle);
+    expected.step(0);
+    const expectedFrame = expected.renderFrame();
+    assert.equal(expectedFrame.width, bundle.cell);
+    assert.equal(expectedFrame.height, bundle.cell);
+    assert.deepEqual(Array.from(rawPixels), Array.from(expectedFrame.rgba));
+    raw.element.disconnectedCallback();
+    assert.equal(raf.pending.size, 0);
+
+    raf.reset();
+    const transcoded = transcodeRigBundle(bundle, 'rle-b64/1');
+    const rle = mountRig(transcoded);
+    raf.tick(0);
+    assert.deepEqual(Array.from(rle.context.lastDraw.image.data), Array.from(rawPixels));
+    rle.element.disconnectedCallback();
+  });
+}
+
+test('<pxs-rig> wires attributes to player state, clears nullable attributes and applies flip', () => {
+  raf.reset();
+  const { element, context } = mountRig(sideRig);
+  const expected = expectedPlayerFor(sideRig);
+  raf.tick(0);
+  expected.step(0);
+  assert.deepEqual(Array.from(context.lastDraw.image.data), Array.from(expected.renderFrame().rgba));
+
+  const steps: [string, string | null, () => void][] = [
+    ['direction', 'L', () => expected.setDirection('L')],
+    ['outfit', 'mage_robe', () => expected.setOutfit('mage_robe')],
+    ['weapon', 'iron_sword', () => expected.setWeapon('iron_sword')],
+    ['hat', 'wizard_hat', () => expected.setHat('wizard_hat')],
+    ['palette', 'frost', () => expected.setPalette('frost')],
+    ['action', 'walk', () => expected.play('walk')],
+    ['outfit', null, () => expected.setOutfit(null)],
+    ['weapon', null, () => expected.setWeapon(null)],
+    ['hat', null, () => expected.setHat(null)],
+    ['palette', null, () => expected.setPalette('original')],
+    ['direction', null, () => expected.setDirection('R')],
+  ];
+  for (const [name, value, apply] of steps) {
+    if (value === null) element.removeAttribute(name);
+    else element.setAttribute(name, value);
+    apply();
+    raf.tick(0);
+    expected.step(0);
+    assert.deepEqual(
+      Array.from(context.lastDraw.image.data),
+      Array.from(expected.renderFrame().rgba),
+      `after ${name}=${String(value)}`,
+    );
+  }
+
+  element.setAttribute('flip', '');
+  raf.tick(0);
+  expected.step(0);
+  assert.deepEqual(
+    Array.from(context.lastDraw.image.data),
+    Array.from(flipHorizontally(expected.renderFrame()).rgba),
+    'after flip',
+  );
+  element.removeAttribute('flip');
+  raf.tick(0);
+  expected.step(0);
+  assert.deepEqual(Array.from(context.lastDraw.image.data), Array.from(expected.renderFrame().rgba));
+  element.disconnectedCallback();
+});
+
+test('<pxs-rig> paused halts scheduling and disconnect stops it', () => {
+  raf.reset();
+  const { element, context } = mountRig(sideRig);
+  raf.tick(0);
+  assert.equal(context.draws.length, 1);
+  assert.equal(raf.pending.size, 1);
+
+  element.setAttribute('paused', 'true');
+  assert.equal(raf.pending.size, 0);
+  raf.tick(220);
+  assert.equal(context.draws.length, 1);
+
+  element.removeAttribute('paused');
+  assert.equal(raf.pending.size, 1);
+  raf.tick(440);
+  assert.equal(context.draws.length, 2);
+
+  element.disconnectedCallback();
+  assert.equal(raf.pending.size, 0);
+  raf.tick(660);
+  assert.equal(context.draws.length, 2);
+});
+
+test('<pxs-rig> sizes canvas from cell and scale and rejects invalid scale', () => {
+  raf.reset();
+  const { element, canvas } = mountRig(sideRig, { scale: '2' });
+  assert.equal(canvas.width, sideRig.cell);
+  assert.equal(canvas.height, sideRig.cell);
+  assert.equal(canvas.style.width, `${sideRig.cell * 2}px`);
+  assert.equal(canvas.style.height, `${sideRig.cell * 2}px`);
+  assert.equal(canvas.style.imageRendering, 'pixelated');
+
+  assert.throws(() => element.setAttribute('scale', '0'), RangeError);
+  assert.throws(() => element.setAttribute('scale', '-1'), RangeError);
+  assert.throws(() => element.setAttribute('scale', 'abc'), RangeError);
+  element.setAttribute('scale', '3');
+  assert.equal(canvas.style.width, `${sideRig.cell * 3}px`);
+  element.removeAttribute('scale');
+  assert.equal(canvas.style.width, `${sideRig.cell}px`);
+  element.disconnectedCallback();
+});
