@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "fall",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 150,
+  "loop": false,
+  "weaponSocket": "weapon_float",
+  "preserveAirLift": true,
+  "taxonomy": {
+    "canonicalId": "fall",
+    "category": "locomotion",
+    "weaponClass": "any",
+    "styleVariant": "default",
+    "aliases": ["fall"]
+  },
+  "frames": [
+    { "bob": -1.0, "airLift": 4.2, "leanDeg": 4, "legRFwd": -4.0, "legLFwd": 3.2, "footRLift": 2.4, "footLLift": 1.6, "toeRPitch": -28, "toeLPitch": -18, "armRSwing": 62, "armLSwing": 74, "elbowRBend": 24, "elbowLBend": 30 },
+    { "bob": -1.2, "airLift": 2.8, "leanDeg": 7, "legRFwd": -5.2, "legLFwd": 4.0, "footRLift": 3.0, "footLLift": 2.2, "toeRPitch": -34, "toeLPitch": -22, "armRSwing": 72, "armLSwing": 84, "elbowRBend": 20, "elbowLBend": 26 },
+    { "bob": -1.4, "airLift": 1.4, "leanDeg": 10, "legRFwd": -6.0, "legLFwd": 4.6, "footRLift": 2.2, "footLLift": 3.0, "toeRPitch": -38, "toeLPitch": -26, "armRSwing": 80, "armLSwing": 90, "elbowRBend": 18, "elbowLBend": 22 },
+    { "bob": -1.6, "airLift": 0, "leanDeg": 6, "legRFwd": -4.8, "legLFwd": 3.8, "footRLift": 0, "footLLift": 0, "toeRPitch": -16, "toeLPitch": -8, "armRSwing": 54, "armLSwing": 66, "elbowRBend": 28, "elbowLBend": 34 }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "guard",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 220,
+  "loop": true,
+  "weaponSocket": "hand_R",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "guard",
+    "category": "defense",
+    "weaponClass": "any",
+    "styleVariant": "default",
+    "aliases": ["guard"]
+  },
+  "frames": [
+    { "bob": -1.4, "leanDeg": -4, "legRFwd": -4.2, "legLFwd": 4.8, "footRLift": 0, "footLLift": 0, "toeRPitch": -4, "toeLPitch": 4, "armRSwing": 62, "armLSwing": 48, "elbowRBend": 82, "elbowLBend": 92 },
+    { "bob": -1.8, "leanDeg": -6, "legRFwd": -4.8, "legLFwd": 5.2, "footRLift": 0, "footLLift": 0, "toeRPitch": -6, "toeLPitch": 6, "armRSwing": 70, "armLSwing": 54, "elbowRBend": 88, "elbowLBend": 98 },
+    { "bob": -1.6, "leanDeg": -5, "legRFwd": -4.6, "legLFwd": 5.0, "footRLift": 0, "footLLift": 0, "toeRPitch": -5, "toeLPitch": 5, "armRSwing": 66, "armLSwing": 50, "elbowRBend": 86, "elbowLBend": 96 },
+    { "bob": -1.4, "leanDeg": -4, "legRFwd": -4.2, "legLFwd": 4.8, "footRLift": 0, "footLLift": 0, "toeRPitch": -4, "toeLPitch": 4, "armRSwing": 62, "armLSwing": 48, "elbowRBend": 82, "elbowLBend": 92 }
+  ]
+}

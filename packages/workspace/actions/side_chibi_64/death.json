@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "death",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 180,
+  "loop": false,
+  "weaponSocket": "weapon_float",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "death",
+    "category": "reaction",
+    "weaponClass": "any",
+    "styleVariant": "default",
+    "aliases": ["death"]
+  },
+  "frames": [
+    { "bob": -1.0, "leanDeg": -12, "legRFwd": -4.8, "legLFwd": 4.2, "footRLift": 0, "footLLift": 1.2, "toeRPitch": -8, "toeLPitch": 4, "armRSwing": 42, "armLSwing": 58, "elbowRBend": 38, "elbowLBend": 46 },
+    { "bob": -4.0, "leanDeg": 34, "legRFwd": -7.0, "legLFwd": 6.4, "footRLift": 1.8, "footLLift": 3.0, "toeRPitch": -24, "toeLPitch": 12, "armRSwing": 66, "armLSwing": 82, "elbowRBend": 52, "elbowLBend": 58 },
+    { "bob": -8.0, "leanDeg": 72, "legRFwd": -9.0, "legLFwd": 8.0, "footRLift": 2.8, "footLLift": 4.2, "toeRPitch": -36, "toeLPitch": 20, "armRSwing": 88, "armLSwing": 104, "elbowRBend": 64, "elbowLBend": 70 },
+    { "bob": -10.0, "leanDeg": 88, "legRFwd": -10.0, "legLFwd": 9.0, "footRLift": 1.0, "footLLift": 2.2, "toeRPitch": -12, "toeLPitch": 6, "armRSwing": 96, "armLSwing": 112, "elbowRBend": 72, "elbowLBend": 76 }
+  ]
+}

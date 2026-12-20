@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "roll",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 130,
+  "loop": false,
+  "weaponSocket": "weapon_float",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "roll",
+    "category": "locomotion",
+    "weaponClass": "any",
+    "styleVariant": "default",
+    "aliases": ["roll"]
+  },
+  "frames": [
+    { "bob": -5.0, "leanDeg": 22, "legRFwd": -8.0, "legLFwd": 7.2, "footRLift": 5.6, "footLLift": 4.8, "toeRPitch": -42, "toeLPitch": -34, "armRSwing": -58, "armLSwing": -48, "elbowRBend": 92, "elbowLBend": 98 },
+    { "bob": -8.0, "leanDeg": 52, "legRFwd": -10.0, "legLFwd": 8.8, "footRLift": 7.2, "footLLift": 6.4, "toeRPitch": -54, "toeLPitch": -46, "armRSwing": -76, "armLSwing": -66, "elbowRBend": 108, "elbowLBend": 114 },
+    { "bob": -9.0, "leanDeg": 82, "legRFwd": -11.0, "legLFwd": 9.8, "footRLift": 8.0, "footLLift": 7.2, "toeRPitch": -60, "toeLPitch": -52, "armRSwing": -88, "armLSwing": -78, "elbowRBend": 118, "elbowLBend": 124 },
+    { "bob": -6.0, "leanDeg": 34, "legRFwd": -8.8, "legLFwd": 7.8, "footRLift": 5.0, "footLLift": 4.2, "toeRPitch": -38, "toeLPitch": -30, "armRSwing": -50, "armLSwing": -40, "elbowRBend": 88, "elbowLBend": 94 }
+  ]
+}
