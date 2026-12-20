@@ -1768,7 +1768,7 @@ export async function startStudio() {
   function updateScopeNote() {
     const action = currentAction();
     scopeNote.textContent = state.scope === 'all'
-      ? `all ${actionIds.length} actions · every frame`
+      ? `all ${Object.keys(bundle.actions).length} actions · every frame`
       : `${state.action} · frame ${state.frame + 1}/${frameCount()} · ${action.frameDurationMs} ms`;
   }
 
