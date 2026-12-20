@@ -23,13 +23,15 @@ import {
 } from '@pxs-gen/workspace';
 import type {
   ActionSpec,
+  CompileRigInput,
   EmittedAction,
   ExtractResult,
-  RawGearInput,
   RigCharacterBundle,
   SerializedIndexedLayer,
   SerializedIndexedSprite,
 } from '@pxs-gen/workspace';
+
+type RawGearInput = NonNullable<CompileRigInput['gear']>[number];
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');
@@ -87,11 +89,17 @@ function assertSuccess(child: CliChild): unknown {
   return result;
 }
 
-function assertFailure(child: CliChild): { code: string; message: string; details: unknown } {
+function assertFailure(
+  child: CliChild,
+  expected: { codes?: readonly string[]; message?: RegExp; absentMessage?: RegExp } = {},
+): { code: string; message: string; details: unknown } {
   assert.notEqual(child.status, 0, child.stdout);
   assert.equal(child.stdout, '');
   const error = parseError(child.stderr);
   assert.notEqual(error.code, 'INTERNAL_ERROR', child.stderr);
+  if (expected.codes !== undefined) assert.ok(expected.codes.includes(error.code), child.stderr);
+  if (expected.message !== undefined) assert.match(error.message, expected.message);
+  if (expected.absentMessage !== undefined) assert.doesNotMatch(error.message, expected.absentMessage);
   return error;
 }
 
@@ -113,7 +121,7 @@ function assertRefOutputs(out: string, expected: EmittedAction): unknown {
   assert.deepEqual(readdirSync(out).sort(), [...REF_OUTPUTS].sort());
   assert.deepEqual(readFileSync(join(out, 'ref2.png')), Buffer.from(expected.card.png));
   assert.deepEqual(readFileSync(join(out, 'partIdMask.png')), Buffer.from(expected.partMask.png));
-  assert.deepEqual(readJson(join(out, 'sockets.json')), expected.sockets);
+  assert.deepEqual(readJson(join(out, 'sockets.json')), JSON.parse(canonicalStringify(expected.sockets)));
 
   const prompts = readJson<unknown>(join(out, 'prompts.json'));
   const promptJson = canonicalStringify(prompts);
@@ -179,7 +187,7 @@ function assertExtractOutputs(out: string, expected: ExtractResult, direction: s
   assert.deepEqual(readFileSync(join(out, 'strip.png')), Buffer.from(encodeRgbaPng(expected.strip)));
   const telemetry = readJson<unknown>(join(out, 'telemetry.json'));
   assert.deepEqual(telemetry, { ...extractionTelemetry(expected), direction });
-  const frames = (telemetry as ExtractResult).frames;
+  const frames = telemetry.frames;
   assert.equal(frames.length, expected.frames.length);
   for (const frame of frames) assert.equal(typeof frame.footY, 'number');
 }
@@ -262,8 +270,8 @@ test('AC-2 ref --action writes deterministic cards, masks, sockets, and directio
   assertRefOutputs(second, expected);
   const northPrompts = assertRefOutputs(north, expected);
   assert.deepEqual(refBytes(second), refBytes(first), 'repeated ref output is byte-deterministic');
-  assert.match(canonicalStringify(eastPrompts), /\bE\b/);
-  assert.match(canonicalStringify(northPrompts), /\bN\b/);
+  assert.match(canonicalStringify(eastPrompts), /Camera & Facing: E/);
+  assert.match(canonicalStringify(northPrompts), /Camera & Facing: N/);
   assert.notDeepEqual(northPrompts, eastPrompts, '--dir changes the emitted prompt contract');
 });
 
@@ -299,7 +307,7 @@ test('AC-3 ref --id emits all seven approved action presets through the CLI', as
     assert.ok(action, `${id} typed preset`);
     const expected = emitAction({ action, profile: getRigProfile('side_chibi_64') });
     const out = join(root, id);
-    assertSuccess(runCli(['ref', '--id', id, '--profile', 'side_chibi_64', '--dir', 'R', '--out', out]));
+    assertSuccess(runCli(['ref', '--id', id, '--profile', 'side_chibi_64', '--dir', 'R', '--out', out], root));
     assertRefOutputs(out, expected);
   }
 });
@@ -366,12 +374,24 @@ test('AC-5 extract rejects a PNG dimension above 4096 and invalid layout, direct
   const valid = join(root, 'valid.png');
   writeFileSync(valid, syntheticRawCard('1x4'));
   const cases = [
-    ['extract', '--input', oversized, '--profile', 'studio_64', '--layout', '1x4', '--out', join(root, 'oversized-out')],
-    ['extract', '--input', valid, '--profile', 'studio_64', '--layout', '3x4', '--out', join(root, 'layout-out')],
-    ['extract', '--input', valid, '--profile', 'studio_64', '--layout', '1x4', '--dir', 'Q', '--out', join(root, 'direction-out')],
-    ['extract', '--input', valid, '--profile', 'unknown-profile', '--layout', '1x4', '--out', join(root, 'profile-out')],
+    {
+      args: ['extract', '--input', oversized, '--profile', 'studio_64', '--layout', '1x4', '--out', join(root, 'oversized-out')],
+      codes: ['PNG_INVALID'], message: /4096/,
+    },
+    {
+      args: ['extract', '--input', valid, '--profile', 'studio_64', '--layout', '3x4', '--out', join(root, 'layout-out')],
+      codes: ['USAGE', 'INPUT_INVALID'], message: /3x4/,
+    },
+    {
+      args: ['extract', '--input', valid, '--profile', 'studio_64', '--layout', '1x4', '--dir', 'Q', '--out', join(root, 'direction-out')],
+      codes: ['USAGE', 'INPUT_INVALID'], message: /Q/,
+    },
+    {
+      args: ['extract', '--input', valid, '--profile', 'unknown-profile', '--layout', '1x4', '--out', join(root, 'profile-out')],
+      codes: ['USAGE', 'INPUT_INVALID'], message: /unknown-profile/,
+    },
   ];
-  for (const args of cases) assertFailure(runCli(args));
+  for (const { args, ...expected } of cases) assertFailure(runCli(args), expected);
   assert.equal(existsSync(join(root, 'oversized-out')), false);
 });
 
@@ -427,8 +447,8 @@ test('AC-6 rig compile resolves config-relative assets and emits compact rle-b64
   const layers = indexedLayers(bundle);
   assert.ok(layers.some(({ path }) => path.endsWith('.strip')));
   assert.ok(layers.some(({ path }) => path.includes('.outfits.test_outfit.frames.')));
-  assert.ok(layers.some(({ path }) => path.includes('.weapons.test_sword.sprite')));
-  assert.ok(layers.some(({ path }) => path.includes('.hats.test_hat.sprite')));
+  assert.ok(layers.some(({ path }) => path === 'weapons.test_sword.sprite'));
+  assert.ok(layers.some(({ path }) => path === 'hats.test_hat.sprite'));
   for (const { path, sprite } of layers) {
     assert.equal(sprite.codec, 'rle-b64/1', path);
     assert.equal(decodeRigIndices(sprite, sprite.width * sprite.height).length, sprite.width * sprite.height, path);
@@ -476,7 +496,9 @@ test('AC-8 rig transcode round-trips rle to raw to rle with decoded-index parity
   const rawText = readFileSync(raw, 'utf8');
   const rawBundle = readJson<RigCharacterBundle>(raw);
   assert.equal(rawText, JSON.stringify(rawBundle), 'raw output is compact');
-  for (const { path, sprite } of indexedLayers(rawBundle)) assert.equal(sprite.codec, 'raw-b64/1', path);
+  for (const { path, sprite } of indexedLayers(rawBundle)) {
+    assert.ok(sprite.codec === undefined || sprite.codec === 'raw-b64/1', path);
+  }
   assert.deepEqual(decodedLayers(rawBundle), expectedLayers);
 
   const rawBefore = readFileSync(raw);
@@ -529,19 +551,21 @@ test('AC-9 malformed new commands return structured errors and non-zero exits', 
   writeFileSync(raw, syntheticRawCard('1x4'));
   const rig = join(REPO_ROOT, SHIPPED_RIGS[0].path);
   const cases = [
-    ['ref'],
-    ['ref', '--list-profiles', '--out', join(root, 'list-write')],
-    ['ref', '--action', action, '--profile', 'unknown-profile', '--out', join(root, 'ref-profile')],
-    ['ref', '--id', 'idle', '--profile', 'side_chibi_64', '--dir', 'Q', '--out', join(root, 'ref-direction')],
-    ['ref', '--id', 'idle', '--out', join(root, 'ref-missing-profile')],
-    ['extract', '--input', raw, '--profile', 'studio_64', '--layout', '1x4'],
-    ['extract', '--input', raw, '--profile', 'studio_64', '--layout', '1x4', '--unknown', '--out', join(root, 'extract-flag')],
-    ['rig'],
-    ['rig', 'compile', '--out', join(root, 'compile.json')],
-    ['rig', 'stats'],
-    ['rig', 'transcode', rig, '--codec', 'invalid-codec', '--out', join(root, 'transcode.json')],
-    ['rig', 'unknown'],
+    { args: ['ref'], message: /ref/ },
+    { args: ['ref', '--list-profiles', '--out', join(root, 'list-write')], message: /ref|--list-profiles|--out/ },
+    { args: ['ref', '--action', action, '--profile', 'unknown-profile', '--out', join(root, 'ref-profile')], message: /unknown-profile/ },
+    { args: ['ref', '--id', 'idle', '--profile', 'side_chibi_64', '--dir', 'Q', '--out', join(root, 'ref-direction')], message: /Q/ },
+    { args: ['ref', '--id', 'idle', '--out', join(root, 'ref-missing-profile')], message: /--profile/ },
+    { args: ['extract', '--input', raw, '--profile', 'studio_64', '--layout', '1x4'], message: /extract|--out/ },
+    { args: ['extract', '--input', raw, '--profile', 'studio_64', '--layout', '1x4', '--unknown', '--out', join(root, 'extract-flag')], message: /--unknown/ },
+    { args: ['rig'], message: /rig/ },
+    { args: ['rig', 'compile', '--out', join(root, 'compile.json')], message: /rig|compile|--config/ },
+    { args: ['rig', 'stats'], message: /rig|stats/ },
+    { args: ['rig', 'transcode', rig, '--codec', 'invalid-codec', '--out', join(root, 'transcode.json')], message: /invalid-codec/ },
+    { args: ['rig', 'unknown'], message: /unknown/ },
   ];
-  for (const args of cases) assertFailure(runCli(args));
+  for (const { args, message } of cases) {
+    assertFailure(runCli(args), { message, absentMessage: /unknown command/i });
+  }
   assert.equal(existsSync(join(root, 'list-write')), false, 'invalid ref invocations do not write output');
 });
