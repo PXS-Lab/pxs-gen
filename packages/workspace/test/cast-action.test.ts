@@ -40,6 +40,36 @@ test('cast preset and compiled bundle use weapon_float while attack keeps hand_R
   assert.equal(bundle.actions.attack!.weaponSocket, 'hand_R');
 });
 
+test('cast weapon_float hovers ahead of head_top on the front layer in all 4 frames', async () => {
+  const bundle = await loadBundle();
+  const action = bundle.actions.cast!;
+  assert.equal(action.sockets.length, 4);
+  for (let f = 0; f < 4; f += 1) {
+    const sockets = action.sockets[f]!.sockets;
+    assert.ok(
+      sockets.weapon_float.x > sockets.head_top.x,
+      `cast frame ${f} weapon_float.x=${sockets.weapon_float.x} must be ahead of head_top.x=${sockets.head_top.x}`,
+    );
+    assert.equal(sockets.weapon_float.layer, 'front', `cast frame ${f} weapon_float.layer must be front`);
+  }
+});
+
+test('non-cast weapon_float carry positions stay behind head_top on the back layer', async () => {
+  const bundle = await loadBundle();
+  for (const id of ['walk', 'idle', 'run', 'jump', 'hit'] as const) {
+    const action = bundle.actions[id]!;
+    assert.ok(action.sockets.length > 0, `${id} must have socket frames`);
+    for (let f = 0; f < action.sockets.length; f += 1) {
+      const sockets = action.sockets[f]!.sockets;
+      assert.ok(
+        sockets.weapon_float.x < sockets.head_top.x,
+        `${id} frame ${f} weapon_float.x=${sockets.weapon_float.x} must stay behind head_top.x=${sockets.head_top.x}`,
+      );
+      assert.equal(sockets.weapon_float.layer, 'back', `${id} frame ${f} weapon_float.layer must be back`);
+    }
+  }
+});
+
 test('cast frames 1-2 stay airborne above grounded frames 0 and 3', async () => {
   const bundle = await loadBundle();
   const cell = bundle.cell;
