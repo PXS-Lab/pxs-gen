@@ -297,14 +297,14 @@ test('setters update outfit, weapon, hat, palette, hairMode, carryMode, outline 
   assertSameFrame(player.renderFrame(), plain);
 });
 
-test('renders all 7 side actions with outfit, weapon, hat and LUT deterministically', () => {
+test('renders all 14 side actions with outfit, weapon, hat and LUT deterministically', () => {
   const player = createRigPlayer(SIDE);
   player.setOutfit('adventurer_tunic');
   player.setWeapon('iron_sword');
   player.setHat('wizard_hat');
   player.setPalette('ember');
   const actionIds = Object.keys(SIDE.actions).sort();
-  assert.deepEqual(actionIds, ['attack', 'cast', 'hit', 'idle', 'jump', 'run', 'walk']);
+  assert.deepEqual(actionIds, ['attack', 'cast', 'death', 'fall', 'guard', 'hit', 'idle', 'jump', 'parry_recoil', 'roll', 'run', 'skid', 'walk', 'walk_exhausted']);
   for (const actionId of actionIds) {
     player.play(actionId);
     const state = player.step(0);

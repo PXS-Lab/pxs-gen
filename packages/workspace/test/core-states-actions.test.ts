@@ -402,7 +402,7 @@ test('roll forms a low tucked curl and death finishes horizontally', async () =>
 });
 
 test('all core-state frames keep clear space from the 64x64 cell boundaries', async () => {
-  const contacts = [];
+  const contacts: string[] = [];
   const cell = SIDE_CHIBI_64_PROFILE.cell;
   for (const id of Object.keys(CORE_STATES)) {
     const action = await loadAction(id);
@@ -422,7 +422,7 @@ test('all core-state frames keep clear space from the 64x64 cell boundaries', as
 });
 
 test('final 192x108 cards keep outer-frame silhouettes off the canvas edges', async () => {
-  const failures = [];
+  const failures: string[] = [];
   for (const id of Object.keys(CORE_STATES)) {
     const emitted = emitAction({ action: await loadAction(id), profile: SIDE_CHIBI_64_PROFILE });
     const { width, height, ids } = emitted.partMask;
@@ -555,7 +555,7 @@ test('Viewer mvp data is byte-identical to the compiled rig', async () => {
 });
 
 test('every core-state frame is one 4-connected opaque silhouette', async () => {
-  const failures = [];
+  const failures: string[] = [];
   const cell = SIDE_CHIBI_64_PROFILE.cell;
   for (const id of Object.keys(CORE_STATES)) {
     const action = await loadAction(id);

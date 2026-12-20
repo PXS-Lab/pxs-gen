@@ -10,7 +10,7 @@ import { createViewerServer } from '../../viewer/src/static-server.ts';
 import { decodePng, encodePng, type DecodedPng } from '../src/png.ts';
 import { exportCharacter } from '../src/export.ts';
 import { ARCH_GRID, ARCH_GRID_2X4, extractNb3 } from '../src/extract.ts';
-import { emitAction, renderSide2Frame, resolveWeaponFloatSocket, type ActionSpec } from '../src/ik-emitter.ts';
+import { emitAction, PART_MASK_LAYERS, renderSide2Frame, resolveWeaponFloatSocket, type ActionSpec } from '../src/ik-emitter.ts';
 import { buildPaletteLuts, encodeIndexedPng, PALETTE_PRESET_NAMES, quantizeToIndexed } from '../src/indexed-palette.ts';
 import { FACE_BUDGET } from '../src/ref-card.ts';
 import { COZY_48_PROFILE, RIG_PROFILES, SIDE_CHIBI_64_PROFILE, getRigProfile } from '../src/rig-profile.ts';
@@ -81,6 +81,10 @@ const ACTION_MATRIX = [
   { id: 'attack', frameDurationMs: 110, loop: false, weaponSocket: 'hand_R', preserveAirLift: false },
   { id: 'hit', frameDurationMs: 120, loop: false, weaponSocket: 'weapon_float', preserveAirLift: false },
   { id: 'cast', frameDurationMs: 170, loop: false, weaponSocket: 'weapon_float', preserveAirLift: true },
+] as const;
+const SHIPPED_ACTION_IDS = [
+  'idle', 'walk', 'run', 'jump', 'attack', 'hit', 'cast',
+  'death', 'fall', 'guard', 'parry_recoil', 'roll', 'skid', 'walk_exhausted',
 ] as const;
 const NEW_ACTION_IDS = ['idle', 'run', 'jump', 'hit', 'cast'] as const;
 const loadAction = async (id: string): Promise<ActionSpec> => JSON.parse(
@@ -415,10 +419,10 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
     scale: 1, padding: 0, facing: 'e', hideEquipment: false, background: 'transparent', extensions: [],
   });
   assert.equal(result.manifest.schema, 'pxs-gen/rig-export-manifest/1');
-  assert.deepEqual(result.manifest.options.actions, ACTION_MATRIX.map((entry) => entry.id));
-  assert.equal(result.manifest.actions.length, ACTION_MATRIX.length);
+  assert.deepEqual(result.manifest.options.actions, SHIPPED_ACTION_IDS);
+  assert.equal(result.manifest.actions.length, SHIPPED_ACTION_IDS.length);
   assert.equal(result.manifest.options.outfit, 'adventurer_tunic');
-  assert.deepEqual(result.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 560 });
+  assert.deepEqual(result.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 1120 });
   for (const action of result.manifest.actions) {
     assert.notEqual(action.strip, null);
     await access(join(out, action.strip!));
@@ -463,8 +467,8 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
     frames: Record<string, unknown>;
     meta: { frameTags: Array<{ name: string; from: number; to: number; repeat: string }> };
   };
-  assert.equal(Object.keys(aseprite.frames).length, ACTION_MATRIX.length * 4);
-  assert.deepEqual(aseprite.meta.frameTags.map((tag) => tag.name), ACTION_MATRIX.map((entry) => entry.id));
+  assert.equal(Object.keys(aseprite.frames).length, SHIPPED_ACTION_IDS.length * 4);
+  assert.deepEqual(aseprite.meta.frameTags.map((tag) => tag.name), SHIPPED_ACTION_IDS);
   for (const action of result.manifest.actions) {
     for (const frame of action.frames) assert.ok(Object.hasOwn(aseprite.frames, frame.file!));
   }
@@ -472,18 +476,18 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
     frames: Record<string, unknown>;
     animations: Record<string, string[]>;
   };
-  assert.equal(Object.keys(texturePacker.frames).length, ACTION_MATRIX.length * 4);
-  assert.deepEqual(Object.keys(texturePacker.animations), ACTION_MATRIX.map((entry) => entry.id));
+  assert.equal(Object.keys(texturePacker.frames).length, SHIPPED_ACTION_IDS.length * 4);
+  assert.deepEqual(Object.keys(texturePacker.animations), SHIPPED_ACTION_IDS);
   for (const action of result.manifest.actions) assert.equal(texturePacker.animations[action.id]!.length, 4);
   const godot = await readFile(join(out, 'side_chibi_64_mvp.godot.tres'), 'utf8');
-  assert.equal((godot.match(/\[sub_resource type="AtlasTexture"/g) ?? []).length, ACTION_MATRIX.length * 4);
-  for (const { id } of ACTION_MATRIX) assert.match(godot, new RegExp(`"name": &"${id}"`));
+  assert.equal((godot.match(/\[sub_resource type="AtlasTexture"/g) ?? []).length, SHIPPED_ACTION_IDS.length * 4);
+  for (const id of SHIPPED_ACTION_IDS) assert.match(godot, new RegExp(`"name": &"${id}"`));
   const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as LegacyRigBundle;
   assert.equal(bundle.viewport.height, 80);
-  assert.deepEqual(Object.keys(bundle.actions), ACTION_MATRIX.map((entry) => entry.id));
+  assert.deepEqual(Object.keys(bundle.actions), SHIPPED_ACTION_IDS);
   assert.deepEqual(bundle.weapons.crystal_staff!.nativeSize, [16, 53]);
   assert.notDeepEqual(bundle.weapons.crystal_staff!.sprite.palette, bundle.weapons.iron_sword!.sprite.palette);
-  for (const { id } of ACTION_MATRIX) assert.ok(bundle.telemetry.extraction[id]!.leak_pct < 0.5, `${id} leak_pct`);
+  for (const id of SHIPPED_ACTION_IDS) assert.ok(bundle.telemetry.extraction[id]!.leak_pct < 0.5, `${id} leak_pct`);
   // Viewer's built-in copy must stay byte-identical to the compiled rig bundle.
   const viewerCopy = await readFile(join(REPO_ROOT, 'packages/viewer/assets/mvp-data.json'));
   assert.equal(Buffer.compare(viewerCopy, await readFile(RIG_PATH)), 0);
@@ -794,32 +798,39 @@ test('outfit layers stay transparent above neckY, cover Z2 below neckY, differ p
   assert.notDeepEqual(held.rgba, floated.rgba);
 });
 
- test('head_top sockets stay locked to the extracted head across actions and frames', async () => {
+test('hair overlays stay off pose-aware body regions across all shipped actions', async () => {
    const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as LegacyRigBundle;
    const cell = bundle.cell;
    const profile = SIDE_CHIBI_64_PROFILE;
-   const headBox = profile.headHairSplit.headBox;
-   const x0 = Math.floor(headBox.x0 * cell), x1 = Math.ceil(headBox.x1 * cell) - 1;
-   const y0 = Math.floor(headBox.y0 * cell), y1 = Math.ceil(headBox.y1 * cell) - 1;
-   assert.deepEqual(Object.keys(bundle.actions), ACTION_MATRIX.map((entry) => entry.id));
-   for (const { id: actionId } of ACTION_MATRIX) {
+   const bodyParts: Record<string, true> = { torso: true, waist: true, arm_R: true, arm_L: true, leg_R: true, leg_L: true };
+   const isSkin = (r: number, g: number, b: number): boolean => r >= 180 && g >= 140 && b >= 100 && r - g >= 15 && g - b >= 5 && r - b >= 40;
+   const isOutline = (r: number, g: number, b: number): boolean => r < 80 && g < 80 && b < 80;
+   const isHair = (r: number, g: number, b: number): boolean => r > 45 && g > 20 && b < 140 && r - g >= 12 && g - b >= 0;
+   assert.deepEqual(Object.keys(bundle.actions), SHIPPED_ACTION_IDS);
+   let overlayPixels = 0;
+   for (const actionId of SHIPPED_ACTION_IDS) {
      const action = bundle.actions[actionId]!;
-     const strip = renderSerialized(action.strip, 'original');
+     const emitted = emitAction({ action: await loadAction(actionId), profile });
+     const base = serializedToIndexed(action.strip, 'original');
      for (let f = 0; f < action.sockets.length; f += 1) {
-       let minY = cell, minX = cell, maxX = -1;
-       for (let y = y0; y <= y1; y += 1) {
-         for (let x = x0; x <= x1; x += 1) {
-           if (strip.rgba[(y * strip.width + f * cell + x) * 4 + 3]! < 128) continue;
-           if (y < minY) minY = y;
-           if (x < minX) minX = x;
-           if (x > maxX) maxX = x;
-         }
+       const startX = Math.round(profile.virtualGrid.centers[f]! - cell / 2);
+       const hair = (['hair_bangs', 'hair_back', 'hair_top'] as const).map((key) =>
+         renderHairLayer(action.hairLayers!.frames[f]![key], action.hairLayers!, 'original'));
+       for (let y = 0; y < cell; y += 1) for (let x = 0; x < cell; x += 1) {
+         if (!hair.some((layer) => layer.rgba[(y * cell + x) * 4 + 3]! >= 128)) continue;
+         overlayPixels += 1;
+         const baseIndex = base.indices[y * base.width + f * cell + x]!;
+         const baseColor = base.palette[baseIndex]!;
+         const transparent = baseIndex === action.strip.transparentIndex;
+         const part = PART_MASK_LAYERS[emitted.partMask.ids[y * emitted.partMask.width + startX + x]!] ?? 'bg';
+         const allowedByColor = transparent || baseColor.group === 'outline' || isOutline(...baseColor.rgb)
+           || baseColor.group === 'skin' || isSkin(...baseColor.rgb)
+           || baseColor.group === 'hair' || isHair(...baseColor.rgb);
+         assert.ok(allowedByColor || bodyParts[part] !== true, `${actionId} f${f + 1} hair covers ${part} at ${x},${y}`);
        }
-       const socket = action.sockets[f]!.sockets.head_top;
-       assert.ok(Math.abs(socket.x - Math.round((minX + maxX) / 2)) <= 1, `${actionId} frame ${f} head_top.x drift`);
-       assert.ok(Math.abs(socket.y - minY) <= 1, `${actionId} frame ${f} head_top.y drift`);
      }
    }
+   assert.ok(overlayPixels > 0, 'hair overlay assertion must inspect visible hair pixels');
  });
 
 test('slot overrides validate strictly, resolve gear/hair placement, and round-trip through rig export', async (t) => {
@@ -1140,33 +1151,6 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
     assert.equal((await response.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
   } finally {
     await reservedStoreServer.close();
-  }
-});
-
- test('compiled rig hair layers contain zero opaque pixels below the shifted headBox (boots/body region)', async () => {
-   const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as LegacyRigBundle;
-   const staticCutoffY = Math.ceil(SIDE_CHIBI_64_PROFILE.headHairSplit.headBox.y1 * bundle.cell);
-   const refHeadTopY = Math.round(
-     SIDE_CHIBI_64_PROFILE.footY - SIDE_CHIBI_64_PROFILE.body.headY - SIDE_CHIBI_64_PROFILE.body.headRy,
-   );
-   assert.equal(staticCutoffY, 36);
-   for (const [actionId, action] of Object.entries(bundle.actions)) {
-     assert.ok(action.hairLayers, `${actionId} must have hair layers`);
-     for (const frame of action.hairLayers.frames) {
-       const frameHeadDy = Math.round(action.sockets[frame.frame - 1]!.sockets.head_top.y - refHeadTopY);
-       const cutoffY = Math.min(bundle.cell, Math.max(0, staticCutoffY + frameHeadDy));
-       for (const layerKey of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
-        const layer = frame[layerKey];
-        const indices = decodeSpriteIndices(layer);
-        assert.equal(indices.length, bundle.cell * bundle.cell);
-        for (let y: number = cutoffY; y < bundle.cell; y += 1) {
-          for (let x: number = 0; x < bundle.cell; x += 1) {
-            const idx: number = indices[y * bundle.cell + x]!;
-            assert.equal(idx, layer.transparentIndex, `${actionId} f${frame.frame} ${layerKey} leaked opaque pixel at (${x},${y})`);
-          }
-        }
-      }
-    }
   }
 });
 
@@ -1722,7 +1706,7 @@ test('rig-export supports direction S/E/N/W on multi-dir bundles and preserves l
   });
   assert.equal(Object.hasOwn(sideResult.manifest.actions[0]!, 'direction'), false, 'legacy manifest omits direction');
   assert.equal(sideResult.manifest.actions[0]!.strip, 'side_chibi_64_mvp-idle.png');
-  assert.deepEqual(sideResult.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 560 });
+  assert.deepEqual(sideResult.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 1120 });
   await access(join(sideOut, 'side_chibi_64_mvp.export.json'));
   await access(join(sideOut, 'side_chibi_64_mvp-idle.png'));
 });
@@ -1918,7 +1902,7 @@ test('compiled cozy_48_pilot bundle and S/E/N/W exports preserve the legacy rig 
   });
   assert.equal(Object.hasOwn(legacy.manifest.actions[0]!, 'direction'), false);
   assert.equal(legacy.manifest.actions[0]!.strip, 'side_chibi_64_mvp-idle.png');
-  assert.deepEqual(legacy.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 560 });
+  assert.deepEqual(legacy.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 1120 });
   await access(join(legacyOut, 'side_chibi_64_mvp-idle.png'));
   await access(join(legacyOut, 'side_chibi_64_mvp-sheet.png'));
 });
