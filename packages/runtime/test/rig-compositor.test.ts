@@ -551,6 +551,41 @@ test('composeRigFrame places back VFX before hair/base and front VFX before outl
   assert.deepEqual(pixel(outlined, 0, 1), [1, 2, 3, 255], 'outline is added around front VFX');
 });
 
+test('composeRigFrame keeps back VFX below base/hair for custom N zOrder without changing legacy pixels', () => {
+  const zOrder = ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline'] as const;
+  const base = withHole(solid(4, 4, RED), 3, 3);
+  const hairBack = withHole(withHole(solid(4, 4, CYAN), 1, 1), 3, 3);
+  const hairTop = solid(4, 4, CLEAR);
+  hairTop.rgba.set(MAGENTA, 0);
+  hairTop.rgba.set(MAGENTA, (2 * 4 + 2) * 4);
+  const hair = syntheticHair(hairBack, solid(4, 4, CLEAR), hairTop);
+  const outfit = withHole(solid(4, 4, GREEN), 1, 1);
+  const vfxBank = makeVfxBank(
+    makeVfxAsset('back_arc', [2, 2, 2, 2]),
+    makeVfxAsset('front_arc', [1, 1, 1, 1]),
+  );
+  const common = { base, outfit, hair, zOrder, vfxBank, actionId: 'walk', frameIndex: 0, direction: 'N' };
+  const vfxRefs = [
+    makeVfxRef('back_arc', { layer: 'back', anchor: { x: 1, y: 1 } }),
+    makeVfxRef('front_arc', { anchor: { x: 3, y: 3 } }),
+  ];
+
+  const legacy = composeRigFrame({ ...common, vfxRefs: [] });
+  assert.deepEqual(pixel(legacy, 0, 0), [...MAGENTA], 'custom N order keeps hair_top above hair_back');
+  assert.deepEqual(pixel(legacy, 0, 1), [...CYAN], 'custom N order keeps hair_back above outfit');
+  assert.deepEqual(pixel(legacy, 1, 1), [...RED], 'custom N order keeps base_body visible through layer holes');
+  assert.deepEqual(pixel(legacy, 2, 2), [...MAGENTA], 'legacy hair_top pixel is unchanged');
+
+  const disabled = composeRigFrame({ ...common, vfxRefs, showVfx: false });
+  assert.deepEqual(disabled.rgba, legacy.rgba, 'disabled VFX leaves custom-zOrder legacy bytes untouched');
+
+  const composed = composeRigFrame({ ...common, vfxRefs });
+  assert.deepEqual(pixel(composed, 0, 0), [...MAGENTA], 'hair_top covers back VFX despite custom zOrder');
+  assert.deepEqual(pixel(composed, 0, 1), [...CYAN], 'hair_back covers back VFX despite custom zOrder');
+  assert.deepEqual(pixel(composed, 1, 1), [...RED], 'base_body covers back VFX despite custom zOrder');
+  assert.deepEqual(pixel(composed, 2, 2), [...GREEN], 'front VFX covers hair with custom zOrder');
+});
+
 test('composeRigFrame selects VFX frames and applies the active palette LUT', () => {
   const vfxBank = makeVfxBank(makeVfxAsset('lut_arc', [0, 3, 1, 2, 2, 0, 0, 0]));
   const common = {
