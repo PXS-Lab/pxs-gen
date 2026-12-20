@@ -225,6 +225,47 @@ const sliceCompiledFrame = (strip: RgbaSprite, frame: number): RgbaSprite => {
   return { width: 64, height: 64, rgba };
 };
 
+type TestOutfit = 'base' | 'adventurer_tunic' | 'mage_robe';
+
+const composeCompiledTestFrame = (action: SerializedActionSingle, frame: number, outfitId: TestOutfit): RgbaSprite => {
+  const base = sliceCompiledFrame(renderSerialized(action.strip, 'original'), frame);
+  const hairSet = action.hairLayers!;
+  const hairFrame = hairSet.frames[frame]!;
+  const hair = {
+    bangs: renderHairLayer(hairFrame.hair_bangs, hairSet, 'original'),
+    back: renderHairLayer(hairFrame.hair_back, hairSet, 'original'),
+    top: renderHairLayer(hairFrame.hair_top, hairSet, 'original'),
+  };
+  const outfitSet = outfitId === 'base' ? undefined : action.outfits![outfitId]!;
+  const outfit = outfitSet ? renderOutfitLayer(outfitSet.frames[frame]!, outfitSet, 'original') : undefined;
+  return composeRigFrame({ base, hair, outfit });
+};
+
+const connectedComponentCount = (sprite: RgbaSprite): number => {
+  const visited = new Uint8Array(64 * 64);
+  let count = 0;
+  for (let start = 0; start < 64 * 64; start += 1) {
+    if (visited[start] === 1 || sprite.rgba[start * 4 + 3]! < 128) continue;
+    count += 1;
+    const queue = [start];
+    visited[start] = 1;
+    for (let head = 0; head < queue.length; head += 1) {
+      const p = queue[head]!;
+      const x = p % 64, y = Math.floor(p / 64);
+      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= 64 || ny < 0 || ny >= 64) continue;
+        const np = ny * 64 + nx;
+        if (visited[np] === 1 || sprite.rgba[np * 4 + 3]! < 128) continue;
+        visited[np] = 1;
+        queue.push(np);
+      }
+    }
+  }
+  return count;
+};
+
 function collectIndexedPayloads(value: unknown, out: IndexedPayload[]): void {
   if (value === null || typeof value !== 'object') return;
   if (Array.isArray(value)) {
@@ -461,24 +502,15 @@ test('compiled core-state payloads use rle-b64/1 and decode at their declared si
   }
 });
 
-test('all 84 compiled action/outfit/frame composites keep a 2px cell margin', async () => {
+test('all 84 compiled action/outfit/frame composites are single-component and edge-clear', async () => {
   const rig = await loadCompiledRig();
   let clearFrames = 0;
   for (const id of Object.keys(CORE_STATES)) {
     const action = rig.actions[id] as SerializedActionSingle;
     for (const outfitId of ['base', 'adventurer_tunic', 'mage_robe'] as const) {
       for (let frame = 0; frame < 4; frame += 1) {
-        const base = sliceCompiledFrame(renderSerialized(action.strip, 'original'), frame);
-        const hairSet = action.hairLayers!;
-        const hairFrame = hairSet.frames[frame]!;
-        const hair = {
-          bangs: renderHairLayer(hairFrame.hair_bangs, hairSet, 'original'),
-          back: renderHairLayer(hairFrame.hair_back, hairSet, 'original'),
-          top: renderHairLayer(hairFrame.hair_top, hairSet, 'original'),
-        };
-        const outfitSet = outfitId === 'base' ? undefined : action.outfits![outfitId]!;
-        const outfit = outfitSet ? renderOutfitLayer(outfitSet.frames[frame]!, outfitSet, 'original') : undefined;
-        const composite = composeRigFrame({ base, hair, outfit });
+        const composite = composeCompiledTestFrame(action, frame, outfitId);
+        assert.equal(connectedComponentCount(composite), 1, `${id} f${frame + 1} ${outfitId} must be one connected silhouette`);
         for (let y = 0; y < 64; y += 1) for (let x = 0; x < 64; x += 1) {
           if (composite.rgba[(y * 64 + x) * 4 + 3]! < 128) continue;
           assert.ok(x >= 2 && x <= 61 && y >= 2 && y <= 61, `${id} f${frame + 1} ${outfitId} opaque pixel at ${x},${y}`);
@@ -488,6 +520,30 @@ test('all 84 compiled action/outfit/frame composites keep a 2px cell margin', as
     }
   }
   assert.equal(clearFrames, 84);
+});
+
+test('fall f1/f2 preserve a rounded crown below a 2px top margin', async () => {
+  const rig = await loadCompiledRig();
+  const fall = rig.actions.fall as SerializedActionSingle;
+  for (const outfitId of ['base', 'adventurer_tunic', 'mage_robe'] as const) {
+    for (const frame of [0, 1]) {
+      const composite = composeCompiledTestFrame(fall, frame, outfitId);
+      let topMargin = -1;
+      for (let y = 0; y < 64; y += 1) {
+        let opaque = 0;
+        for (let x = 0; x < 64; x += 1) if (composite.rgba[(y * 64 + x) * 4 + 3]! >= 128) opaque += 1;
+        if (opaque > 0) { topMargin = y; break; }
+      }
+      assert.ok(topMargin >= 2, `fall f${frame + 1} ${outfitId} crown top margin`);
+      const rowWidths = Array.from({ length: 4 }, (_, row) => {
+        let width = 0;
+        for (let x = 0; x < 64; x += 1) if (composite.rgba[((topMargin + row) * 64 + x) * 4 + 3]! >= 128) width += 1;
+        return width;
+      });
+      assert.ok(rowWidths[0]! <= 16, `fall f${frame + 1} ${outfitId} crown must not be flat-topped`);
+      assert.ok(rowWidths[2]! > rowWidths[0]!, `fall f${frame + 1} ${outfitId} crown must round outward`);
+    }
+  }
 });
 
 test('Viewer mvp data is byte-identical to the compiled rig', async () => {
