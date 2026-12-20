@@ -13,7 +13,7 @@ import { decodeRigIndices, encodeRigIndices } from '@pxs-gen/runtime';
 
 import { decodePng } from './png.ts';
 import { extractNb3, removeMagentaAndDefringe, sampleVirtualGrid } from './extract.ts';
-import { renderSide2Frame, type ActionSpec, type FrameSockets } from './ik-emitter.ts';
+import { renderSide2Frame, resolveWeaponFloatSocket, type ActionSpec, type FrameSockets } from './ik-emitter.ts';
 import {
   buildPaletteLuts,
   encodeIndexedPng,
@@ -1005,6 +1005,8 @@ function deriveSilhouetteSockets(
   profile: RigProfile,
   cell: number,
   direction: string,
+  actionId: string,
+  frameIndex: number,
 ): FrameSockets {
   const head = headBoxPixels(profile.headHairSplit.headBox, cell);
   let minX = cell, maxX = -1, minY = cell;
@@ -1047,7 +1049,6 @@ function deriveSilhouetteSockets(
   } else {
     handRx = cx + profile.body.shX * 0.5; handLx = cx - profile.body.shX * 0.5;
   }
-  const floatOffset = profile.sockets.weapon_float.offset ?? {};
   const headOffset = profile.sockets.head_top.offset ?? {};
   const pose = (id: SocketId, x: number, y: number): FrameSockets['sockets'][SocketId] => ({
     x: x,
@@ -1056,14 +1057,15 @@ function deriveSilhouetteSockets(
     angleDeg: 0,
     layer: profile.sockets[id].layer,
   });
+  const backSocket = pose('back', back.x, back.y);
   return {
     frame: 0,
     sockets: {
       hand_R: pose('hand_R', Math.round(handRx), Math.round(armY)),
       hand_L: pose('hand_L', Math.round(handLx), Math.round(armY)),
       head_top: pose('head_top', Math.round(headTop.x + (headOffset.x ?? 0)), Math.round(headTop.y + (headOffset.y ?? 0))),
-      back: pose('back', back.x, back.y),
-      weapon_float: pose('weapon_float', back.x + (floatOffset.x ?? 0), back.y + (floatOffset.y ?? 0)),
+      back: backSocket,
+      weapon_float: resolveWeaponFloatSocket(profile, actionId, frameIndex, backSocket, 'silhouette'),
     },
   };
 }
@@ -1185,13 +1187,13 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       const socketsDerived = keyframes === undefined;
       if (keyframes !== undefined) {
         keyframes.frames.forEach((kf, f) => {
-          const emitted = renderSide2Frame(kf, profile, f);
+          const emitted = renderSide2Frame(kf, profile, f, action.id);
           sockets.push({ frame: f + 1, sockets: emitted.sockets });
           priorIds.push(alignPriorMask(emitted.partIds, baseFrames[f]!.rgba, cell));
         });
       } else {
         for (let f = 0; f < frameCount; f += 1) {
-          const derived = deriveSilhouetteSockets(baseFrames[f]!, profile, cell, directionInput.direction!);
+          const derived = deriveSilhouetteSockets(baseFrames[f]!, profile, cell, directionInput.direction!, action.id, f);
           sockets.push({ ...derived, frame: f + 1 });
           priorIds.push(new Uint8Array(cell * cell));
         }

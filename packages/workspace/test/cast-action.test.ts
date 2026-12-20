@@ -5,14 +5,17 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import type { ActionSpec } from '../src/ik-emitter.ts';
+import { composeRigFrame } from '../src/rig-compositor.ts';
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 import {
+  gearToSprite,
   renderHairLayer,
   renderOutfitLayer,
   renderSerialized,
   type RigCharacterBundle,
   type SerializedActionSingle,
 } from '../src/rig-pipeline.ts';
+import { resolveGearSlot } from '../src/rig-slots.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RIG_PATH = join(REPO_ROOT, 'packages/workspace/rigs/side_chibi_64_mvp/rig.json');
@@ -38,6 +41,36 @@ test('cast preset and compiled bundle use weapon_float while attack keeps hand_R
   const bundle = await loadBundle();
   assert.equal(bundle.actions.cast!.weaponSocket, 'weapon_float');
   assert.equal(bundle.actions.attack!.weaponSocket, 'hand_R');
+});
+
+test('cast weapon_float hovers ahead of head_top on the front layer in all 4 frames', async () => {
+  const bundle = await loadBundle();
+  const action = bundle.actions.cast!;
+  assert.equal(action.sockets.length, 4);
+  for (let f = 0; f < 4; f += 1) {
+    const sockets = action.sockets[f]!.sockets;
+    assert.ok(
+      sockets.weapon_float.x > sockets.head_top.x,
+      `cast frame ${f} weapon_float.x=${sockets.weapon_float.x} must be ahead of head_top.x=${sockets.head_top.x}`,
+    );
+    assert.equal(sockets.weapon_float.layer, 'front', `cast frame ${f} weapon_float.layer must be front`);
+  }
+});
+
+test('non-cast weapon_float carry positions stay behind head_top on the back layer', async () => {
+  const bundle = await loadBundle();
+  for (const id of ['walk', 'idle', 'run', 'jump', 'hit'] as const) {
+    const action = bundle.actions[id]!;
+    assert.ok(action.sockets.length > 0, `${id} must have socket frames`);
+    for (let f = 0; f < action.sockets.length; f += 1) {
+      const sockets = action.sockets[f]!.sockets;
+      assert.ok(
+        sockets.weapon_float.x < sockets.head_top.x,
+        `${id} frame ${f} weapon_float.x=${sockets.weapon_float.x} must stay behind head_top.x=${sockets.head_top.x}`,
+      );
+      assert.equal(sockets.weapon_float.layer, 'back', `${id} frame ${f} weapon_float.layer must be back`);
+    }
+  }
 });
 
 test('cast frames 1-2 stay airborne above grounded frames 0 and 3', async () => {
@@ -167,4 +200,87 @@ test('cast hair layers stay inside shifted headBox above tracked neckY', async (
       assert.ok(opaquePixels > 0, `cast ${layerKey} frame ${f} must have opaque pixels`);
     }
   }
+});
+
+test('cast Frame 3 iron_sword stays opaque-clear of hand sockets and inside the cell', async (t) => {
+  const bundle = await loadBundle();
+  const action = bundle.actions.cast!;
+  const frameIndex = 2;
+  const cell = bundle.cell;
+  const sockets = action.sockets[frameIndex]!.sockets;
+  const sword = bundle.weapons.iron_sword!;
+  assert.ok(sword, 'iron_sword must be shipped');
+
+  const strip = renderSerialized(action.strip, 'original');
+  const base = new Uint8Array(cell * cell * 4);
+  for (let y = 0; y < cell; y += 1) {
+    const start = (y * strip.width + frameIndex * cell) * 4;
+    base.set(strip.rgba.subarray(start, start + cell * 4), y * cell * 4);
+  }
+
+  const handMask = new Uint8Array(cell * cell);
+  let handMaskPixels = 0;
+  for (const hand of ['hand_R', 'hand_L'] as const) {
+    const socket = sockets[hand];
+    const centerX = Math.round(socket.x);
+    const centerY = Math.round(socket.y);
+    for (let y = centerY - 4; y <= centerY + 4; y += 1) {
+      for (let x = centerX - 4; x <= centerX + 4; x += 1) {
+        if (x < 0 || x >= cell || y < 0 || y >= cell) continue;
+        const pixel = y * cell + x;
+        if (base[pixel * 4 + 3]! < 128 || handMask[pixel]) continue;
+        handMask[pixel] = 1;
+        handMaskPixels += 1;
+      }
+    }
+  }
+
+  const resolved = resolveGearSlot(
+    bundle.slotOverrides,
+    'weapon_float',
+    sword,
+    sockets.weapon_float,
+    action.id,
+    frameIndex,
+    sword.id,
+  );
+  const padding = 32;
+  const size = cell + padding * 2;
+  const weaponOnly = composeRigFrame({
+    base: { width: size, height: size, rgba: new Uint8Array(size * size * 4) },
+    sockets: {
+      weapon_float: { ...sockets.weapon_float, x: sockets.weapon_float.x + padding, y: sockets.weapon_float.y + padding },
+    },
+    attachments: [{
+      gear: { ...gearToSprite(sword, 'original'), anchor: { x: resolved.anchorX, y: resolved.anchorY } },
+      socket: 'weapon_float',
+      layer: resolved.layer,
+      offset: { x: resolved.offsetX, y: resolved.offsetY },
+      rotationDeg: resolved.rotationDeg,
+      scale: resolved.scale,
+    }],
+  });
+
+  let weaponOpaquePixels = 0;
+  let intersectionPixels = 0;
+  let outsideCellPixels = 0;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      if (weaponOnly.rgba[(y * size + x) * 4 + 3]! < 128) continue;
+      weaponOpaquePixels += 1;
+      const cellX = x - padding;
+      const cellY = y - padding;
+      if (cellX < 0 || cellX >= cell || cellY < 0 || cellY >= cell) {
+        outsideCellPixels += 1;
+      } else if (handMask[cellY * cell + cellX]) {
+        intersectionPixels += 1;
+      }
+    }
+  }
+
+  t.diagnostic(`weapon opaque pixels: ${weaponOpaquePixels}; hand mask opaque pixels: ${handMaskPixels}; intersection pixels: ${intersectionPixels}; outside-cell pixels: ${outsideCellPixels}`);
+  assert.ok(weaponOpaquePixels > 0, 'Frame 3 iron_sword render must contain opaque pixels');
+  assert.ok(handMaskPixels > 0, 'Frame 3 hand mask must contain opaque base pixels');
+  assert.equal(intersectionPixels, 0, 'Frame 3 iron_sword must not overlap actual opaque hand pixels');
+  assert.equal(outsideCellPixels, 0, 'Frame 3 iron_sword must stay inside the 64x64 cell');
 });

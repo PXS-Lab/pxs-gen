@@ -18,16 +18,16 @@ A `RigCharacterBundle` (`schemaVersion: 'pxs-rig-character/1'`) carries `id`, `p
 
 `composeRigFrame` composes one cell frame in this order:
 
-1. `Z0` back attachments (`weapon_float` or back-mounted weapons), sorted by socket `z`.
+1. `Z0` the `back` attachment bucket — `weapon_float` and back-mounted weapons by default — sorted by socket `z`.
 2. `Z1` `hair_back` (back-of-head volume, nape and outer side hair).
 3. `Z2` intact bald `base_body` (full head, face and body; never dug out, pruned or capped).
 4. `Z3` `outfit` layer (transparent above `neckY`, clothing below).
 5. `Z4` `hair_bangs` (forehead fringe and inner temple strands).
 6. `Z5` `hair_top` (upper crown and top tufts), optionally with a hair-top transform; a hair-top transform assigned to the `back` layer draws before `Z0`.
-7. `Z6` front headgear and `Z7` `hand_R` weapon, sorted by socket `z`.
+7. `Z6` front headgear and `Z7` `hand_R` weapon: the `front` attachment bucket, sorted by socket `z`. A `weapon_float` socket whose layer is `front` is drawn in this bucket, above the base body and outfit.
 8. `Z8` optional unified 1px outer outline around the assembled silhouette, followed by optional horizontal mirror.
 
-Attachments without a matching socket are skipped. Hair layers are omitted when no `hair` set is supplied. `blitSprite` copies opaque pixels (alpha >= 128) with nearest-neighbor placement; gear is rotated clockwise around its anchor with nearest-neighbor sampling.
+Attachments without a matching socket are skipped. Attachments are bucketed by effective layer — the attachment's `layer` override, else its socket's `layer` — not by socket name or mount: a `back` layer draws in `Z0`, a `front` layer in the `front` bucket. Hair layers are omitted when no `hair` set is supplied. `blitSprite` copies opaque pixels (alpha >= 128) with nearest-neighbor placement; gear is rotated clockwise around its anchor with nearest-neighbor sampling.
 
 ### Hair occlusion modes
 
@@ -49,7 +49,11 @@ Manual `hairVisibility` toggles can hide any layer additionally; they cannot res
 
 ### Action-aware weapon carry
 
-`defaultWeaponCarry` maps an action's `weaponSocket` to `hand` when it is `hand_R`, otherwise `float`. `resolveWeaponCarry` lets `items.<id>.all.carryMode` override the action default. `weaponSocketForCarry` maps `hand` → `hand_R`, `back` → `back`, `float` → `weapon_float`; `weaponSlotForCarry` maps `hand` → `weapon`, otherwise `weapon_float`. Shipped `walk` declares `weaponSocket: 'weapon_float'` and `attack` declares `weaponSocket: 'hand_R'`. The `weapon_float` socket is offset from the back socket (`offset x -10, y 5` in `side_chibi_64`) and receives the profile's phase-shifted `weaponFloatBob`; passive carries (`weapon_float`/`back`) stay screen-upright.
+`defaultWeaponCarry` maps an action's `weaponSocket` to `hand` when it is `hand_R`, otherwise `float`. `resolveWeaponCarry` lets `items.<id>.all.carryMode` override the action default. `weaponSocketForCarry` maps `hand` → `hand_R`, `back` → `back`, `float` → `weapon_float`; `weaponSlotForCarry` maps `hand` → `weapon`, otherwise `weapon_float`. Shipped `walk` and `cast` declare `weaponSocket: 'weapon_float'` and `attack` declares `weaponSocket: 'hand_R'`. Passive carries (`weapon_float`/`back`) stay screen-upright.
+
+The `weapon_float` socket pose is generated per frame by `resolveWeaponFloatSocket(profile, actionId, frameIndex, back, mode)`, the single owner shared by both socket derivation paths, each passing its own `mode`: `renderSide2Frame` passes `'keyframe'` for actions compiled from action keyframes and `deriveSilhouetteSockets` passes `'silhouette'` for actions compiled without keyframes. Outside the cast exception below the helper keeps its mode's default: the socket stays behind the back on `profile.sockets.weapon_float.layer` (`back`, so the compositor draws it in `Z0`), is derived from the frame's `back` socket plus the profile offset (`offset x -10, y 5` in `side_chibi_64`), and has `angleDeg: 0`. `'keyframe'` adds the profile's phase-shifted per-frame `weaponFloatBob` to `y` and rounds `x`, `y` and `z` to one decimal, with `z = back.z - 0.4`; `'silhouette'` has no bob and no rounding, with `z = profile.sockets.weapon_float.zBias`.
+
+`side_chibi_64` `cast` is the front-hover exception: the helper overrides `x` and `y` regardless of the `back` socket, offset and bob, and emits `layer: 'front'` with `angleDeg: 0`, so the compositor draws the floating weapon in front of the torso instead of in `Z0`. Zero-based `frameIndex` `0`–`3` (bundle entries `frame: 1`–`4`) map to `(x, y) = (50,38), (50,30), (54,34), (50,40)`. `x`, `y`, `angleDeg` and `layer` are identical in both modes; `z` alone stays mode-specific (`back.z - 0.4` rounded to one decimal for `'keyframe'`, `profile.sockets.weapon_float.zBias` for `'silhouette'`; `-2.1` in the shipped keyframe-compiled bundle). The four coordinates exist only in the helper's `CAST_FRONT_HOVER_XY` table. Every other action keeps its mode's default derivation.
 
 ## Invariants
 
@@ -58,6 +62,7 @@ Manual `hairVisibility` toggles can hide any layer additionally; they cannot res
 - `hair_back` stays outside the opaque skull silhouette so full hair never exposes bald patches through the head; `hair_bangs` and `hair_top` own head-overlapping hair pixels.
 - `helmet` hides `back` and `top`; `hat` hides `top`; `accessory` hides none; precedence is `helmet` > `hat` > `accessory`.
 - Every rendered pixel is copied or sampled with nearest-neighbor rules; no blending, interpolation or anti-aliasing occurs in compositing.
+- `side_chibi_64` `cast` is the only `weapon_float` front-hover exception: its four frames use the fixed coordinates above on the `front` layer in both derivation modes; every other action keeps `weapon_float` on the profile's `back` layer, derived from its `back` socket by the mode's default (rounded offset plus bob for `'keyframe'`, unrounded offset and no bob for `'silhouette'`).
 - Slot overrides are strictly validated before use; invalid payloads throw `SLOTS_INVALID` and are never partially applied.
 - LUT application preserves palette indices and never changes transparent pixels.
 - `RIG_PROFILES` only exposes implemented profiles; declared future template ids must be treated as unsupported until their profile and layout tables exist.
@@ -67,12 +72,15 @@ Manual `hairVisibility` toggles can hide any layer additionally; they cannot res
 - `packages/workspace/src/rig-profile.ts` — profile schema, `side_chibi_64` profile and `RIG_PROFILES`.
 - `packages/workspace/src/rig-compositor.ts` — `composeRigFrame`, `composeRigStrip`, `applyUnifiedOutline`, `blitSprite`, `drawGear`, `mirrorRgbaX`, hair visibility and occlusion logic.
 - `packages/workspace/src/rig-slots.ts` — `pxs-slot-overrides/1` schema, validation, gear/hair/carry resolution.
-- `packages/workspace/src/rig-pipeline.ts` — `RigCharacterBundle`, serialized layer types and layer rendering.
+- `packages/workspace/src/ik-emitter.ts` — `renderSide2Frame` and `resolveWeaponFloatSocket(profile, actionId, frameIndex, back, mode)`, the shared `weapon_float` generator helper whose `'keyframe' | 'silhouette'` mode keeps each derivation path's default and that owns the `CAST_FRONT_HOVER_XY` cast coordinates.
+- `packages/workspace/src/rig-pipeline.ts` — `RigCharacterBundle`, serialized layer types, layer rendering, `compileRigCharacter` and `deriveSilhouetteSockets` (the keyframe-free socket derivation path).
 - `packages/workspace/src/indexed-palette.ts` — quantization, semantic groups, LUT palettes, indexed PNG and 1D LUT codecs.
 - `packages/workspace/rigs/side_chibi_64_mvp/rig.json` — shipped rig bundle.
 - `packages/workspace/actions/side_chibi_64/walk.json`, `packages/workspace/actions/side_chibi_64/attack.json` — shipped action specs and weapon sockets.
-- `packages/workspace/test/rig.test.ts` — compositor, occlusion, palette, carry and slot tests.
+- `packages/workspace/test/rig.test.ts` — compositor, occlusion, palette, carry and slot tests, including the cast and non-cast `weapon_float` socket assertions and the `'silhouette'`-mode helper default assertion.
 
 ## Change obligations
 
 Changes to the profile schema, layer order, occlusion rules, palette/LUT format, slot-override schema, carry resolution or shipped rig bundle must update this page and the corresponding tests in `packages/workspace/test/rig.test.ts` in the same change. Adding a template profile or action must update the profile tables, validation options and this page; do not document unshipped profiles as available.
+
+The cast front-hover coordinates, their `front` layer and the per-mode non-cast `weapon_float` derivation are generator rules: changing any of them must change `resolveWeaponFloatSocket` in `packages/workspace/src/ik-emitter.ts`, this page and the `weapon_float` socket assertions in `packages/workspace/test/rig.test.ts` in the same change. Those assertions live in the `compileRigCharacter supports 7 actions with preserveAirLift, weaponSocket defaults, and head_top drift <= 1px` test: they deep-equal the compiled `cast` `weapon_float` poses against the four front-layer sockets and against the shipped bundle, re-derive every non-cast `weapon_float` from its frame's `back` socket, the profile offset, `weaponFloatBob`, the one-decimal `back.z - 0.4` depth and the profile layer, and call `resolveWeaponFloatSocket(…, 'silhouette')` directly to pin the silhouette default (unrounded `back + offset`, no bob, `z = profile.sockets.weapon_float.zBias`, profile layer).

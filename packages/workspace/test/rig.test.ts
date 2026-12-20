@@ -10,7 +10,7 @@ import { createViewerServer } from '../../viewer/src/static-server.ts';
 import { decodePng, encodePng, type DecodedPng } from '../src/png.ts';
 import { exportCharacter } from '../src/export.ts';
 import { ARCH_GRID, ARCH_GRID_2X4, extractNb3 } from '../src/extract.ts';
-import { emitAction, renderSide2Frame, type ActionSpec } from '../src/ik-emitter.ts';
+import { emitAction, renderSide2Frame, resolveWeaponFloatSocket, type ActionSpec } from '../src/ik-emitter.ts';
 import { buildPaletteLuts, encodeIndexedPng, PALETTE_PRESET_NAMES, quantizeToIndexed } from '../src/indexed-palette.ts';
 import { FACE_BUDGET } from '../src/ref-card.ts';
 import { COZY_48_PROFILE, RIG_PROFILES, SIDE_CHIBI_64_PROFILE, getRigProfile } from '../src/rig-profile.ts';
@@ -172,6 +172,41 @@ test('compileRigCharacter supports 7 actions with preserveAirLift, weaponSocket 
   }
   const bundle = await compileRigCharacter({ id: 'side_chibi_64_7_actions', profile: SIDE_CHIBI_64_PROFILE, actions: inputs, gear: [] }) as LegacyRigBundle;
   assert.deepEqual(Object.keys(bundle.actions), [...ids]);
+  const castFloatSockets = bundle.actions.cast!.sockets.map((frame) => frame.sockets.weapon_float!);
+  assert.deepEqual(castFloatSockets, [
+    { x: 50, y: 38, z: -2.1, angleDeg: 0, layer: 'front' },
+    { x: 50, y: 30, z: -2.1, angleDeg: 0, layer: 'front' },
+    { x: 54, y: 34, z: -2.1, angleDeg: 0, layer: 'front' },
+    { x: 50, y: 40, z: -2.1, angleDeg: 0, layer: 'front' },
+  ]);
+  const shipped = JSON.parse(await readFile(RIG_PATH, 'utf8')) as LegacyRigBundle;
+  assert.deepEqual(castFloatSockets, shipped.actions.cast!.sockets.map((frame) => frame.sockets.weapon_float!));
+  const floatDef = SIDE_CHIBI_64_PROFILE.sockets.weapon_float;
+  for (const id of ids) {
+    if (id === 'cast') continue;
+    const action = bundle.actions[id]!;
+    action.sockets.forEach((frame, frameIndex) => {
+      const back = frame.sockets.back!;
+      const bob = SIDE_CHIBI_64_PROFILE.weaponFloatBob[frameIndex % SIDE_CHIBI_64_PROFILE.weaponFloatBob.length] ?? 0;
+      assert.deepEqual(frame.sockets.weapon_float, {
+        x: Math.round((back.x + (floatDef.offset?.x ?? 0)) * 10) / 10,
+        y: Math.round((back.y + (floatDef.offset?.y ?? 0) + bob) * 10) / 10,
+        z: Math.round((back.z - 0.4) * 10) / 10,
+        angleDeg: 0,
+        layer: floatDef.layer,
+      }, `${id} frame ${frameIndex + 1} keeps the default weapon_float derivation`);
+    });
+  }
+  const silhouetteBack = { x: 26.84, y: 34.04, z: 9.99, angleDeg: 0, layer: 'back' as const };
+  assert.deepEqual(
+    resolveWeaponFloatSocket(SIDE_CHIBI_64_PROFILE, 'walk', 0, silhouetteBack, 'silhouette'),
+    { x: 16.84, y: 39.04, z: -0.4, angleDeg: 0, layer: 'back' },
+    'silhouette mode keeps the unrounded offset, no bob, and profile zBias',
+  );
+  assert.deepEqual(
+    resolveWeaponFloatSocket(SIDE_CHIBI_64_PROFILE, 'cast', 2, silhouetteBack, 'silhouette'),
+    { x: 54, y: 34, z: -0.4, angleDeg: 0, layer: 'front' },
+  );
   for (const id of ids) {
     const expected = id === 'attack' || id === 'cast' || id === 'hit' ? 'hand_R' : 'weapon_float';
     assert.equal(bundle.actions[id]!.weaponSocket, expected, `${id} weaponSocket`);
@@ -352,6 +387,8 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
   const emitter = renderSide2Frame(
     JSON.parse(await readFile(join(REPO_ROOT, 'packages/workspace/actions/side_chibi_64/attack.json'), 'utf8')).frames[0],
     profile,
+    0,
+    'attack',
   );
   const base = { width: 64, height: 64, rgba: emitter.rgba };
   const gear: GearSprite = {
