@@ -4,6 +4,7 @@ import type {
   RigPlayer,
   RigRenderState,
   RgbaSprite,
+  VfxBank,
 } from '@pxs-gen/runtime';
 import type { FrameScheduler } from './controller.ts';
 import type { PixelDrawingContext } from './renderer.ts';
@@ -46,6 +47,8 @@ export interface RigControllerOptions {
   onFrame?: (frame: RgbaSprite, state: RigRenderState) => void;
   speed?: number;
   paused?: boolean;
+  vfxBank?: VfxBank;
+  showVfx?: boolean;
 }
 
 interface GlobalFrameHooks {
@@ -68,6 +71,8 @@ export class RigController {
     this.onFrame = options.onFrame;
     this.isPaused = options.paused ?? false;
     if (options.speed !== undefined) this.player.setSpeed(options.speed);
+    if (options.vfxBank !== undefined) this.player.setVfxBank(options.vfxBank);
+    if (options.showVfx !== undefined) this.player.setShowVfx(options.showVfx);
   }
 
   get running(): boolean {

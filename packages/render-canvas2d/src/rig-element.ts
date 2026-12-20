@@ -1,5 +1,5 @@
 import { createRigPlayer } from '@pxs-gen/runtime';
-import type { RigCharacterBundle, RigPlayer, RigRenderState, RgbaSprite } from '@pxs-gen/runtime';
+import type { RigCharacterBundle, RigPlayer, RigRenderState, RgbaSprite, VfxBank } from '@pxs-gen/runtime';
 import { drawRigFrame, RigController } from './rig-renderer.ts';
 import type { PixelDrawingContext } from './renderer.ts';
 
@@ -13,6 +13,7 @@ const PXS_RIG_ATTRIBUTES = [
   'scale',
   'flip',
   'paused',
+  'show-vfx',
 ] as const;
 
 const PXS_RIG_PLAYER_ATTRIBUTES = ['action', 'direction', 'outfit', 'weapon', 'hat', 'palette'] as const;
@@ -32,6 +33,7 @@ export function definePxsRig(): boolean {
   type ElementBase = {
     appendChild(child: CanvasLike): unknown;
     getAttribute(name: string): string | null;
+    setAttribute(name: string, value: string): void;
   };
   interface DomGlobals {
     HTMLElement: new () => ElementBase;
@@ -49,6 +51,8 @@ export function definePxsRig(): boolean {
     private canvas: CanvasLike | null = null;
     private context: PixelDrawingContext | null = null;
     private rigValue: RigCharacterBundle | null = null;
+    private vfxBankValue: VfxBank | null = null;
+    private showVfxValue: boolean | undefined;
     private controller: RigController | null = null;
     private connected = false;
     private scale = 1;
@@ -75,6 +79,25 @@ export function definePxsRig(): boolean {
       this.rigValue = value;
       if (!value || !this.connected) return;
       this.startController();
+    }
+
+    get vfxBank(): VfxBank | null {
+      return this.vfxBankValue;
+    }
+
+    set vfxBank(value: VfxBank | null) {
+      if (this.vfxBankValue === value) return;
+      this.vfxBankValue = value;
+      this.controller?.player.setVfxBank(value ?? undefined);
+      this.renderPausedFrame();
+    }
+
+    get showVfx(): boolean {
+      return this.showVfxValue ?? this.rigValue?.showVfx ?? true;
+    }
+
+    set showVfx(value: boolean) {
+      this.setAttribute('show-vfx', value ? 'true' : 'false');
     }
 
     connectedCallback(): void {
@@ -107,6 +130,12 @@ export function definePxsRig(): boolean {
       if (name === 'paused') {
         this.paused = value !== null && value !== 'false' && value !== '0';
         this.controller?.setPaused(this.paused);
+        return;
+      }
+      if (name === 'show-vfx') {
+        this.showVfxValue = value === null ? undefined : value !== 'false' && value !== '0';
+        this.controller?.player.setShowVfx(this.showVfx);
+        this.renderPausedFrame();
         return;
       }
       if (!this.controller) return;
@@ -194,7 +223,13 @@ export function definePxsRig(): boolean {
       const onFrame = (frame: RgbaSprite, _state: RigRenderState): void => {
         paint(frame);
       };
-      const controller = new RigController({ bundle, onFrame, paused: this.paused });
+      const controller = new RigController({
+        bundle,
+        onFrame,
+        paused: this.paused,
+        vfxBank: this.vfxBankValue ?? undefined,
+        showVfx: this.showVfxValue,
+      });
       for (const name of PXS_RIG_PLAYER_ATTRIBUTES) {
         this.applyAttribute(controller.player, name, this.getAttribute(name));
       }
