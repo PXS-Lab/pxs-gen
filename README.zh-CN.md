@@ -6,11 +6,11 @@
 
 ![深色 Studio Viewer 切换器展示三套已发布角色：side_chibi_64、cozy_48 与 studio_64](./docs/assets/hero-3-rigs.png)
 
-像素角色绑定构建于 Live2D 风格、非破坏性的 `Z0–Z8` 分层管线（`NB3-Rig`），并配套确定性运行时、Canvas 2D 适配器、CLI、导出器与深色 Studio Viewer。当前已发布三套角色：`side_chibi_64`、`cozy_48` 与 `studio_64`。
+像素角色绑定构建于 Live2D 风格、保留源层的 `Z0–Z8` 分层管线（`NB3-Rig`），并配套确定性运行时、Canvas 2D 适配器、CLI、导出器与深色 Studio Viewer。当前已发布三套角色：`side_chibi_64`、`cozy_48` 与 `studio_64`。
 
 ## 已发布管线
 
-`NB3-Rig` 通过非破坏性的 `Z0–Z8` 管线编译分层像素美术。每套角色将带索引图层以及服装、武器、头饰与 LUT 槽位分开保存，因此装备、调色板、朝向与动作变化都在运行时合成，而非改写源美术。已发布清单包含三套角色：`side_chibi_64`、`cozy_48` 与 `studio_64`。
+`NB3-Rig` 通过保留源层的 `Z0–Z8` 分层管线编译分层像素美术。每套角色将带索引图层以及服装、武器、头饰与 LUT 槽位分开保存，因此装备、调色板、朝向与动作变化都在运行时合成。已发布清单包含三套角色：`side_chibi_64`、`cozy_48` 与 `studio_64`。
 
 ## 角色目录
 
@@ -36,22 +36,20 @@
 
 ## 压缩
 
-角色包默认使用零依赖、同步的 `rle-b64/1` 紧凑 JSON 序列化索引。全部 353 个已发布图层均使用该格式。旧版 `raw-b64/1` 角色包仍保持读取兼容。
+角色包使用零依赖、同步的 `rle-b64/1` 紧凑 JSON 序列化索引。全部 353 个已发布图层均使用该格式。
 
-| 角色 | 此前原始文件字节数 | `rle-b64/1` 后字节数 |
-|---|---:|---:|
-| `side_chibi_64_mvp` | 1,217,582 | 170,039 |
-| `cozy_48_pilot` | 516,609 | 71,951 |
-| `studio_64_pilot` | 803,618 | 117,144 |
-| 合计 | 2,537,809（2.54 MB） | 359,134（359.13 KB） |
-
-相对此前发布的原始文件缩减 85.85%；相对紧凑原始数据的纯编解码缩减为 82.70%。
+| 角色 | `rle-b64/1` 紧凑 JSON 字节数 |
+|---|---:|
+| `side_chibi_64_mvp` | 170,039 |
+| `cozy_48_pilot` | 71,951 |
+| `studio_64_pilot` | 117,144 |
+| 合计 | 359,134 |
 
 ![Studio Viewer 展示 studio_64 搭配 Ember LUT 与仙侠装备](./docs/assets/studio64-ember.png)
 
 ## 运行时适配器
 
-`pxs-gen/render-canvas2d` 导出 `definePxsRig`，在 `pxs-gen/runtime` 之上注册 `<pxs-rig>` 自定义元素。`examples/rig-canvas2d/` 中的独立演示挂载全部三套已发布角色，并对比 `raw-b64/1` 与 `rle-b64/1` 的像素一致性读数。
+`pxs-gen/render-canvas2d` 导出 `definePxsRig`，在 `pxs-gen/runtime` 之上注册 `<pxs-rig>` 自定义元素。`examples/rig-canvas2d/` 中的独立演示挂载全部三套已发布角色，并使用 `rle-b64/1` 角色包。
 
 下面的代码节选使用 `examples/rig-canvas2d/index.html` 中的 import map 与角色包路径。
 
@@ -68,21 +66,16 @@
 </script>
 <pxs-rig id="stage" action="idle" direction="R" palette="original" scale="4"></pxs-rig>
 <script type="module">
-  import { transcodeRigBundle } from 'pxs-gen/runtime';
   import { definePxsRig } from 'pxs-gen/render-canvas2d';
 
   definePxsRig();
   const rigBundle = await (await fetch('../../packages/workspace/rigs/side_chibi_64_mvp/rig.json')).json();
   const stage = document.getElementById('stage');
-  stage.rig = transcodeRigBundle(rigBundle, 'rle-b64/1');
+  stage.rig = rigBundle;
 </script>
 ```
 
-`<pxs-rig>` 将 `action`、`direction`、`outfit`、`weapon`、`hat`、`palette`、`scale`、`flip` 与 `paused` 映射为属性。执行 `npm run build` 后从仓库根目录运行演示；详见 [examples/rig-canvas2d/](./examples/rig-canvas2d/index.html)。
-
-![两套角色时期的历史适配器演示截图](./docs/assets/adapter-demo.png)
-
-*历史适配器截图，采集自两套角色阶段；当前清单发布三套角色。*
+`<pxs-rig>` 将 `action`、`direction`、`outfit`、`weapon`、`hat`、`palette`、`scale`、`flip` 与 `paused` 映射为属性。先执行 `npm run build`，再从仓库根目录启动演示；详见 [examples/rig-canvas2d/](./examples/rig-canvas2d/index.html)。
 
 ## Studio Viewer
 
@@ -107,7 +100,7 @@
 | `simulate` | `--bundle` 或 `--workspace`、`--ticks`、`--action`、`--dt`、`--speed 0.25\|0.5\|1\|2`、`--facing e\|w`、`--hide-equipment`、`--seed`、`--strict` |
 | `export <dir\|bundle.json>` | `--out`、`--formats`、`--actions`、`--scale 1\|2\|4`、`--padding 0..16`、`--facing e\|w`、`--hide-equipment`、`--bg transparent\|#rrggbb`、`--extension`、`--slots-file`、`--outfit <id\|none>` |
 
-导出格式：`png`、`gif`、`frames`、`indexed`、`lut`、`aseprite`、`texturepacker`、`godot`、`manifest`、`zip`。角色导出默认包含 `indexed` 与 `lut`；`zip` 从不作为默认格式。Aseprite、TexturePacker 与 Godot 导出同时输出 PNG。
+导出格式：`png`、`gif`、`frames`、`indexed`、`lut`、`aseprite`、`texturepacker`、`godot`、`manifest`、`zip`。默认导出 `indexed` 与 `lut`，传入 `zip` 输出归档。Aseprite、TexturePacker 与 Godot 导出同时输出 PNG。
 
 ## 发布包
 
@@ -118,11 +111,11 @@
 | `pxs-gen` | 核心子路径 `pxs-gen/protocol`、`pxs-gen/pixel`、`pxs-gen/runtime` 与 `pxs-gen/render-canvas2d`。 |
 | `@pxs-gen/cli` | `pxs-gen` CLI 命令与静态 Viewer 资源。 |
 
-`packages/` 下的工作区模块是内部构建输入，不单独作为发布产物。
+`packages/` 下的工作区模块是内部构建输入，发布产物为 `pxs-gen` 与 `@pxs-gen/cli`。
 
-## 路线图（后续计划，尚未发布）
+## 路线图（后续计划）
 
-以下条目面向 Release Cut，尚未包含在当前发布中：
+以下条目面向 Release Cut，安排在后续版本发布：
 
 - 新角色：`chibi_32`、`heroic_128` 与 `quad_pet_64`。
 - 为 `cozy_48` 与 `studio_64` 增加 `iso8` 视角。
@@ -142,9 +135,9 @@ npm test
 
 - `npm run build` 输出到 `dist/`；`npm run build:packages` 在 `dist-packages/cli` 下暂存 `@pxs-gen/cli` 的编译产物与 Viewer 资源。
 - `npm run release:publish` 通过 npm OIDC Trusted Publishing 按锁步顺序发布 `pxs-gen` 与 `@pxs-gen/cli`；`npm run release:bootstrap` 用于首次本地发布。
-- `node scripts/release-version.ts --bump patch --json` 只读计算下一个锁步版本（`--apply` 会写回文件）。
+- `node scripts/release-version.ts --bump patch --json` 默认输出版本 JSON，传入 `--apply` 写回文件。
 - CI 运行 `npm run typecheck`、`npm run build` 与 `npm test`。
-- `skills/nb3-pixel-character-craft` 是 git submodule，提供 CC0 人偶与起始模板；发射器（emitter）与提取器（extractor）为 MIT 移植。核心包与 CLI 的构建和运行不依赖该 submodule 检出。可通过 `git clone --recurse-submodules` 或 `git submodule update --init --recursive` 拉取。
+- `skills/nb3-pixel-character-craft` 是 git submodule，提供 CC0 人偶与起始模板；发射器（emitter）与提取器（extractor）为 MIT 移植。核心包与 CLI 独立构建与运行。可通过 `git clone --recurse-submodules` 或 `git submodule update --init --recursive` 拉取。
 
 ## 许可
 
