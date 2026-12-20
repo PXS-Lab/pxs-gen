@@ -203,6 +203,10 @@ test('compileRigCharacter supports 7 actions with preserveAirLift, weaponSocket 
     { x: 16.84, y: 39.04, z: -0.4, angleDeg: 0, layer: 'back' },
     'silhouette mode keeps the unrounded offset, no bob, and profile zBias',
   );
+  assert.deepEqual(
+    resolveWeaponFloatSocket(SIDE_CHIBI_64_PROFILE, 'cast', 2, silhouetteBack, 'silhouette'),
+    { x: 54, y: 34, z: -0.4, angleDeg: 0, layer: 'front' },
+  );
   for (const id of ids) {
     const expected = id === 'attack' || id === 'cast' || id === 'hit' ? 'hand_R' : 'weapon_float';
     assert.equal(bundle.actions[id]!.weaponSocket, expected, `${id} weaponSocket`);
