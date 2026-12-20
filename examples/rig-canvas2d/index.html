@@ -214,10 +214,10 @@
 
     function payloadBytes(rigId) {
       if (payloadCache[rigId]) return payloadCache[rigId];
-      const source = bundleSources[rigId];
+      const source = transcode(rigId, 'raw-b64/1');
       const pretty = byteLength(JSON.stringify(source, null, 2));
       const compact = byteLength(JSON.stringify(source));
-      const raw = byteLength(JSON.stringify(transcode(rigId, 'raw-b64/1')));
+      const raw = compact;
       const rle = byteLength(JSON.stringify(transcode(rigId, 'rle-b64/1')));
       const reductionPct = Number((((pretty - rle) / pretty) * 100).toFixed(2));
       payloadCache[rigId] = { pretty, compact, raw, rle, reductionPct };
@@ -343,7 +343,7 @@
       payloadEl.dataset.raw = String(sizes.raw);
       payloadEl.dataset.rle = String(sizes.rle);
       payloadEl.dataset.reductionPct = String(sizes.reductionPct);
-      payloadEl.textContent = `${rigId}: pretty ${sizes.pretty} B · compact ${sizes.compact} B · raw-b64/1 ${sizes.raw} B · rle-b64/1 ${sizes.rle} B (-${sizes.reductionPct}% vs pretty)`;
+      payloadEl.textContent = `${rigId}: raw pretty ${sizes.pretty} B · raw compact ${sizes.compact} B · RLE compact ${sizes.rle} B (-${sizes.reductionPct}% vs raw pretty)`;
 
       const parity = checkParity(rigId, config);
       parityEl.dataset.parity = String(parity.parity);
