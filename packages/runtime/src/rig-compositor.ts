@@ -360,10 +360,12 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
     };
     drawGear(dest, gear, topTransform.dx ?? 0, topTransform.dy ?? 0, topTransform.rotationDeg ?? 0);
   };
-  for (const layer of options.zOrder ?? DEFAULT_Z_ORDER) {
+  const zOrder = options.zOrder ?? DEFAULT_Z_ORDER;
+  const hasOutline = zOrder.includes('outline');
+  drawVfx('back');
+  for (const layer of zOrder) {
     switch (layer) {
       case 'back':
-        drawVfx('back');
         if (topTransformed && topTransform?.layer === 'back') drawHairTop();
         drawAttachments('back');
         break;
@@ -385,9 +387,9 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
         break;
       case 'front':
         drawAttachments('front');
-        drawVfx('front');
         break;
       case 'outline':
+        drawVfx('front');
         if (options.unifiedOutline) {
           const outlined = applyUnifiedOutline(dest, options.outlineColor ?? [0, 0, 0]);
           dest.rgba.set(outlined.rgba);
@@ -395,6 +397,7 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
         break;
     }
   }
+  if (!hasOutline) drawVfx('front');
   const flipX = options.flipX ?? vfxFrames.some((vfx) => vfx.mirrored);
   return flipX ? mirrorRgbaX(dest) : dest;
 }
