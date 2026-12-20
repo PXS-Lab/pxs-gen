@@ -1,0 +1,679 @@
+/**
+ * Zero-DOM, zero-dependency deterministic NB3-Rig player.
+ *
+ * Resolves actions, directions (mirror tables), outfits, hair layers,
+ * socket-mounted gear and `pxs-slot-overrides/1` calibration, then composes
+ * cell frames through `rig-compositor.ts`.
+ */
+
+import {
+  composeRigFrame,
+  renderIndexedLayer,
+  renderIndexedSprite,
+  sliceCellFrame,
+  DEFAULT_Z_ORDER,
+  type Attachment,
+  type GearSprite,
+  type HairLayerSprites,
+  type HairTopTransform,
+  type RgbaSprite,
+} from './rig-compositor.ts';
+import type {
+  ActionWeaponSocket,
+  FrameSlotOverride,
+  HairOcclusionMode,
+  ItemAllOverride,
+  ItemOverride,
+  PaletteLutSet,
+  ResolvedActionDirection,
+  ResolvedGearTransform,
+  ResolvedHairTopTransform,
+  RigCharacterBundle,
+  RigDirectionTable,
+  RigRenderState,
+  RigSlotId,
+  Rgb,
+  SerializedAction,
+  SerializedActionDirection,
+  SerializedActionSingle,
+  SerializedGear,
+  SerializedIndexedLayer,
+  SerializedIndexedSprite,
+  SlotOverride,
+  SlotOverrides,
+  SlotPoint,
+  SocketId,
+  SocketLayer,
+  SocketPose,
+  WeaponCarryMode,
+} from './rig-types.ts';
+
+export interface RigPlayer {
+  play(actionId: string): void;
+  setDirection(direction: string): void;
+  setOutfit(outfitId: string | null): void;
+  setWeapon(weaponId: string | null): void;
+  setHat(hatId: string | null): void;
+  setPalette(preset: string): void;
+  setHairMode(mode: HairOcclusionMode | null): void;
+  setCarryMode(mode: WeaponCarryMode | null): void;
+  setUnifiedOutline(on: boolean): void;
+  setSpeed(speed: number): void;
+  step(dtMs: number): RigRenderState;
+  renderFrame(): RgbaSprite;
+}
+
+const PROFILE_DIRECTIONS: Readonly<Record<string, RigDirectionTable>> = {
+  side_chibi_64: {
+    codes: ['R', 'L'],
+    canonical: ['R'],
+    mirror: [{ from: 'R', to: 'L', flipX: true }],
+  },
+  cozy_48: {
+    codes: ['S', 'E', 'N', 'W'],
+    canonical: ['S', 'E', 'N'],
+    mirror: [{ from: 'E', to: 'W', flipX: true }],
+  },
+};
+
+const RIG_SLOT_IDS: readonly RigSlotId[] = ['weapon', 'weapon_float', 'headgear', 'hair_top'];
+const HAIR_OCCLUSION_MODES: readonly HairOcclusionMode[] = ['helmet', 'hat', 'accessory'];
+const WEAPON_CARRY_MODES: readonly WeaponCarryMode[] = ['float', 'back', 'hand'];
+const SLOT_OVERRIDES_SCHEMA = 'pxs-slot-overrides/1' as const;
+const MAX_COORD = 64;
+const MAX_ANGLE = 360;
+const MIN_SCALE = 0.25;
+const MAX_SCALE = 4;
+const ACTION_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+const ITEM_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+const FRAME_KEY_RE = /^(?:0|[1-9][0-9]?)$/;
+const FORBIDDEN_KEYS: Record<string, boolean> = { ['__proto__']: true, constructor: true, prototype: true };
+
+interface SlotValidationIssue {
+  path: string;
+  message: string;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isSlotLayer(value: unknown): value is SocketLayer {
+  return value === 'back' || value === 'front';
+}
+
+function rejectUnknownKeys(value: Record<string, unknown>, allowed: readonly string[], path: string, issues: SlotValidationIssue[]): void {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) issues.push({ path: `${path}.${key}`, message: 'unknown field' });
+  }
+}
+
+function readNumber(
+  source: Record<string, unknown>,
+  key: string,
+  min: number,
+  max: number,
+  path: string,
+  issues: SlotValidationIssue[],
+): number | undefined {
+  if (!Object.hasOwn(source, key)) return undefined;
+  const value = source[key];
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    issues.push({ path: `${path}.${key}`, message: 'must be a finite number' });
+    return undefined;
+  }
+  if (value < min || value > max) {
+    issues.push({ path: `${path}.${key}`, message: `must be within ${min}..${max}` });
+    return undefined;
+  }
+  return value;
+}
+
+function readPoint(value: unknown, path: string, issues: SlotValidationIssue[]): SlotPoint | undefined {
+  if (value === undefined) return undefined;
+  if (!isPlainObject(value)) {
+    issues.push({ path, message: 'must be an object with x/y numbers' });
+    return undefined;
+  }
+  rejectUnknownKeys(value, ['x', 'y'], path, issues);
+  const out: SlotPoint = {};
+  const x = readNumber(value, 'x', -MAX_COORD, MAX_COORD, path, issues);
+  const y = readNumber(value, 'y', -MAX_COORD, MAX_COORD, path, issues);
+  if (x !== undefined) out.x = x;
+  if (y !== undefined) out.y = y;
+  if (Object.keys(value).length === 0) issues.push({ path, message: 'must not be empty' });
+  return out;
+}
+
+function readLayer(value: unknown, path: string, issues: SlotValidationIssue[]): SocketLayer | undefined {
+  if (value === undefined) return undefined;
+  if (!isSlotLayer(value)) {
+    issues.push({ path, message: 'must be "back" or "front"' });
+    return undefined;
+  }
+  return value;
+}
+
+function readHairMode(value: unknown, path: string, issues: SlotValidationIssue[]): HairOcclusionMode | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !HAIR_OCCLUSION_MODES.includes(value as HairOcclusionMode)) {
+    issues.push({ path, message: 'must be "helmet", "hat", or "accessory"' });
+    return undefined;
+  }
+  return value as HairOcclusionMode;
+}
+
+function readCarryMode(value: unknown, path: string, issues: SlotValidationIssue[]): WeaponCarryMode | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !WEAPON_CARRY_MODES.includes(value as WeaponCarryMode)) {
+    issues.push({ path, message: 'must be "float", "back", or "hand"' });
+    return undefined;
+  }
+  return value as WeaponCarryMode;
+}
+
+function readAllOverride(
+  value: unknown,
+  path: string,
+  issues: SlotValidationIssue[],
+  allowHairFields: boolean,
+): ItemAllOverride | undefined {
+  if (value === undefined) return undefined;
+  if (!isPlainObject(value)) {
+    issues.push({ path, message: 'must be an object' });
+    return undefined;
+  }
+  const allowed = allowHairFields
+    ? ['offset', 'anchor', 'rotationDeg', 'layer', 'scale', 'hairMode', 'hidesHairTop', 'carryMode']
+    : ['offset', 'anchor', 'rotationDeg', 'layer', 'scale'];
+  rejectUnknownKeys(value, allowed, path, issues);
+  const out: ItemAllOverride = {};
+  const offset = readPoint(value.offset, `${path}.offset`, issues);
+  if (offset !== undefined) out.offset = offset;
+  const anchor = readPoint(value.anchor, `${path}.anchor`, issues);
+  if (anchor !== undefined) out.anchor = anchor;
+  const rotationDeg = readNumber(value, 'rotationDeg', -MAX_ANGLE, MAX_ANGLE, path, issues);
+  if (rotationDeg !== undefined) out.rotationDeg = rotationDeg;
+  const layer = readLayer(value.layer, `${path}.layer`, issues);
+  if (layer !== undefined) out.layer = layer;
+  const scale = readNumber(value, 'scale', MIN_SCALE, MAX_SCALE, path, issues);
+  if (scale !== undefined) out.scale = scale;
+  if (allowHairFields) {
+    const hairMode = readHairMode(value.hairMode, `${path}.hairMode`, issues);
+    if (hairMode !== undefined) out.hairMode = hairMode;
+    if (Object.hasOwn(value, 'hidesHairTop')) {
+      if (typeof value.hidesHairTop !== 'boolean') issues.push({ path: `${path}.hidesHairTop`, message: 'must be a boolean' });
+      else out.hidesHairTop = value.hidesHairTop;
+    }
+    const carryMode = readCarryMode(value.carryMode, `${path}.carryMode`, issues);
+    if (carryMode !== undefined) out.carryMode = carryMode;
+  }
+  return out;
+}
+
+function readFrameOverride(value: unknown, path: string, issues: SlotValidationIssue[]): FrameSlotOverride | undefined {
+  if (!isPlainObject(value)) {
+    issues.push({ path, message: 'must be an object' });
+    return undefined;
+  }
+  rejectUnknownKeys(value, ['dx', 'dy', 'angleDeg', 'layer'], path, issues);
+  const out: FrameSlotOverride = {};
+  const dx = readNumber(value, 'dx', -MAX_COORD, MAX_COORD, path, issues);
+  if (dx !== undefined) out.dx = dx;
+  const dy = readNumber(value, 'dy', -MAX_COORD, MAX_COORD, path, issues);
+  if (dy !== undefined) out.dy = dy;
+  const angleDeg = readNumber(value, 'angleDeg', -MAX_ANGLE, MAX_ANGLE, path, issues);
+  if (angleDeg !== undefined) out.angleDeg = angleDeg;
+  const layer = readLayer(value.layer, `${path}.layer`, issues);
+  if (layer !== undefined) out.layer = layer;
+  return out;
+}
+
+function readOverride(
+  value: unknown,
+  path: string,
+  issues: SlotValidationIssue[],
+  allowHidesHairTop: boolean,
+): ItemOverride | undefined {
+  if (!isPlainObject(value)) {
+    issues.push({ path, message: 'must be an object' });
+    return undefined;
+  }
+  rejectUnknownKeys(value, ['all', 'frames'], path, issues);
+  const out: ItemOverride = {};
+  const all = readAllOverride(value.all, `${path}.all`, issues, allowHidesHairTop);
+  if (all !== undefined) out.all = all;
+  if (value.frames !== undefined) {
+    if (!isPlainObject(value.frames)) {
+      issues.push({ path: `${path}.frames`, message: 'must be an object keyed by action id' });
+    } else {
+      const frames: Record<string, Record<string, FrameSlotOverride>> = {};
+      for (const [actionId, actionFrames] of Object.entries(value.frames)) {
+        const actionPath = `${path}.frames.${actionId}`;
+        if (!ACTION_ID_RE.test(actionId)) {
+          issues.push({ path: actionPath, message: 'invalid action id' });
+          continue;
+        }
+        if (!isPlainObject(actionFrames)) {
+          issues.push({ path: actionPath, message: 'must be an object keyed by frame index' });
+          continue;
+        }
+        const perFrame: Record<string, FrameSlotOverride> = {};
+        for (const [frameKey, rawFrame] of Object.entries(actionFrames)) {
+          const framePath = `${actionPath}.${frameKey}`;
+          if (!FRAME_KEY_RE.test(frameKey) || Number(frameKey) > 63) {
+            issues.push({ path: framePath, message: 'invalid frame index' });
+            continue;
+          }
+          const frame = readFrameOverride(rawFrame, framePath, issues);
+          if (frame !== undefined) perFrame[frameKey] = frame;
+        }
+        if (Object.keys(perFrame).length > 0) frames[actionId] = perFrame;
+      }
+      if (Object.keys(frames).length > 0) out.frames = frames;
+    }
+  }
+  return out;
+}
+
+/** Strictly validates `pxs-slot-overrides/1`; throws an Error with `code='SLOTS_INVALID'` and `issues`. */
+function validateSlotOverrides(raw: unknown): SlotOverrides {
+  const issues: SlotValidationIssue[] = [];
+  const invalid = (message: string): Error => Object.assign(new Error(message), { code: 'SLOTS_INVALID', issues });
+  if (!isPlainObject(raw)) {
+    issues.push({ path: '$', message: 'must be an object' });
+    throw invalid('slot overrides must be a JSON object');
+  }
+  rejectUnknownKeys(raw, ['schemaVersion', 'slots', 'items'], '$', issues);
+  if (raw.schemaVersion !== SLOT_OVERRIDES_SCHEMA) {
+    issues.push({ path: '$.schemaVersion', message: `must equal "${SLOT_OVERRIDES_SCHEMA}"` });
+  }
+  const slotsOut: Partial<Record<RigSlotId, SlotOverride>> = {};
+  if (raw.slots !== undefined) {
+    if (!isPlainObject(raw.slots)) {
+      issues.push({ path: '$.slots', message: 'must be an object' });
+    } else {
+      for (const [slotId, slotValue] of Object.entries(raw.slots)) {
+        if (!RIG_SLOT_IDS.includes(slotId as RigSlotId)) {
+          issues.push({ path: `$.slots.${slotId}`, message: `unknown slot id (expected ${RIG_SLOT_IDS.join('/')})` });
+          continue;
+        }
+        const slot = readOverride(slotValue, `$.slots.${slotId}`, issues, false);
+        if (slot !== undefined && (slot.all !== undefined || slot.frames !== undefined)) {
+          slotsOut[slotId as RigSlotId] = slot;
+        }
+      }
+    }
+  }
+  const itemsOut: Record<string, ItemOverride> = {};
+  if (raw.items !== undefined) {
+    if (!isPlainObject(raw.items)) {
+      issues.push({ path: '$.items', message: 'must be an object keyed by item id' });
+    } else {
+      for (const [itemId, itemValue] of Object.entries(raw.items)) {
+        const itemPath = `$.items.${itemId}`;
+        if (Object.hasOwn(FORBIDDEN_KEYS, itemId) || !ITEM_ID_RE.test(itemId)) {
+          issues.push({ path: itemPath, message: 'invalid item id' });
+          continue;
+        }
+        const item = readOverride(itemValue, itemPath, issues, true);
+        if (item !== undefined && (item.all !== undefined || item.frames !== undefined)) {
+          itemsOut[itemId] = item;
+        }
+      }
+    }
+  }
+  if (issues.length > 0) {
+    throw invalid(`invalid slot overrides (${issues.length} issue${issues.length === 1 ? '' : 's'})`);
+  }
+  return {
+    schemaVersion: SLOT_OVERRIDES_SCHEMA,
+    slots: slotsOut,
+    ...(Object.keys(itemsOut).length > 0 ? { items: itemsOut } : {}),
+  };
+}
+
+function legacyDirectionView(action: SerializedActionSingle): SerializedActionDirection {
+  return {
+    strip: action.strip,
+    ...(action.hairLayers === undefined ? {} : { hairLayers: action.hairLayers }),
+    ...(action.outfits === undefined ? {} : { outfits: action.outfits }),
+    sockets: action.sockets,
+  };
+}
+
+function resolveActionDirection(
+  action: SerializedAction,
+  profileId: string,
+  directions: RigDirectionTable,
+  direction: string,
+): ResolvedActionDirection {
+  if (!directions.codes.includes(direction)) {
+    throw new Error(`unknown direction "${direction}" for profile "${profileId}" (expected ${directions.codes.join('/')})`);
+  }
+  const mirror = directions.mirror.find((entry) => entry.to === direction);
+  if (action.directions !== undefined) {
+    if (Object.hasOwn(action.directions, direction)) {
+      return { key: direction, mirrored: false, view: action.directions[direction]! };
+    }
+    if (mirror && Object.hasOwn(action.directions, mirror.from)) {
+      return { key: mirror.from, mirrored: mirror.flipX, view: action.directions[mirror.from]! };
+    }
+    throw new Error(`action "${action.id}" has no direction "${direction}" (available: ${Object.keys(action.directions).join('/')})`);
+  }
+  const canonical = directions.canonical[0];
+  if (direction === canonical) {
+    return { key: direction, mirrored: false, view: legacyDirectionView(action) };
+  }
+  if (mirror && mirror.from === canonical) {
+    return { key: canonical ?? direction, mirrored: mirror.flipX, view: legacyDirectionView(action) };
+  }
+  throw new Error(`action "${action.id}" is single-direction and cannot resolve "${direction}"`);
+}
+
+function defaultWeaponCarry(actionSocket: ActionWeaponSocket | undefined): WeaponCarryMode {
+  return actionSocket === 'hand_R' ? 'hand' : 'float';
+}
+
+function resolveGearSlot(
+  overrides: SlotOverrides | undefined,
+  slotId: Exclude<RigSlotId, 'hair_top'>,
+  gear: SerializedGear,
+  socket: SocketPose,
+  actionId: string,
+  frameIndex: number,
+): ResolvedGearTransform {
+  const slot = overrides?.slots[slotId];
+  const slotAll = slot?.all;
+  const slotFrame = slot?.frames?.[actionId]?.[String(frameIndex)];
+  const item = overrides?.items?.[gear.id];
+  const itemAll = item?.all;
+  const itemFrame = item?.frames?.[actionId]?.[String(frameIndex)];
+  const dx = (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
+  const dy = (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
+  const offsetX = gear.offset.x + (itemAll?.offset?.x ?? 0) + (slotAll?.offset?.x ?? 0) + dx;
+  const offsetY = gear.offset.y + (itemAll?.offset?.y ?? 0) + (slotAll?.offset?.y ?? 0) + dy;
+  const anchorX = itemAll?.anchor?.x ?? slotAll?.anchor?.x ?? gear.anchor.x;
+  const anchorY = itemAll?.anchor?.y ?? slotAll?.anchor?.y ?? gear.anchor.y;
+  const rotatesWithForearm = slotId !== 'weapon_float' && gear.rotateWithSocket;
+  const baseRotation = rotatesWithForearm ? socket.angleDeg - gear.defaultAxisDeg : 0;
+  const rotationDeg = baseRotation + (itemAll?.rotationDeg ?? 0) + (slotAll?.rotationDeg ?? 0) + (slotFrame?.angleDeg ?? 0) + (itemFrame?.angleDeg ?? 0);
+  const layer = itemFrame?.layer ?? slotFrame?.layer ?? itemAll?.layer ?? slotAll?.layer ?? socket.layer;
+  const scale = (itemAll?.scale ?? 1) * (slotAll?.scale ?? 1);
+  const legacyItemMode = itemAll?.hidesHairTop === undefined
+    ? undefined
+    : itemAll.hidesHairTop ? 'hat' : 'accessory';
+  const hairMode = itemAll?.hairMode ?? legacyItemMode ?? gear.hairMode ?? 'accessory';
+  return { dx, dy, offsetX, offsetY, anchorX, anchorY, rotationDeg, layer, scale, hairMode };
+}
+
+function resolveHairTopSlot(
+  overrides: SlotOverrides | undefined,
+  actionId: string,
+  frameIndex: number,
+): ResolvedHairTopTransform {
+  const slot = overrides?.slots.hair_top;
+  const all = slot?.all;
+  const frame = slot?.frames?.[actionId]?.[String(frameIndex)];
+  const dx = (all?.offset?.x ?? 0) + (frame?.dx ?? 0);
+  const dy = (all?.offset?.y ?? 0) + (frame?.dy ?? 0);
+  const anchor = { x: all?.anchor?.x ?? 0, y: all?.anchor?.y ?? 0 };
+  const rotationDeg = (all?.rotationDeg ?? 0) + (frame?.angleDeg ?? 0);
+  const layer = frame?.layer ?? all?.layer ?? 'front';
+  const scale = all?.scale ?? 1;
+  const active = dx !== 0 || dy !== 0 || anchor.x !== 0 || anchor.y !== 0 || rotationDeg !== 0 || layer !== 'front' || scale !== 1;
+  return { dx, dy, anchor, rotationDeg, layer, scale, active };
+}
+
+export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
+  const directions = PROFILE_DIRECTIONS[bundle.profile];
+  if (!directions) {
+    throw new Error(`unsupported rig profile: "${bundle.profile}"`);
+  }
+  const actionIds = Object.keys(bundle.actions);
+  const defaultAction = Object.hasOwn(bundle.actions, 'idle') ? 'idle' : actionIds[0];
+  if (defaultAction === undefined) {
+    throw new Error(`rig bundle "${bundle.id}" has no actions`);
+  }
+  const overrides = bundle.slotOverrides === undefined ? undefined : validateSlotOverrides(bundle.slotOverrides);
+
+  let actionId = defaultAction;
+  let direction = directions.canonical[0] ?? directions.codes[0]!;
+  let outfitId: string | null = bundle.defaultOutfit ?? null;
+  let weaponId: string | null = null;
+  let hatId: string | null = null;
+  let palette = 'original';
+  let hairModeOverride: HairOcclusionMode | null = null;
+  let carryModeOverride: WeaponCarryMode | null = null;
+  let unifiedOutline = false;
+  let speed = 1;
+  let elapsedMs = 0;
+  let finished = false;
+
+  // Layer sprites are immutable per bundle/preset; composed frames stay fresh each call.
+  const spriteCache = new WeakMap<object, Map<string, RgbaSprite>>();
+  const layerCache = new WeakMap<object, Map<string, RgbaSprite>>();
+  const cached = (cache: WeakMap<object, Map<string, RgbaSprite>>, key: object, preset: string, render: () => RgbaSprite): RgbaSprite => {
+    let byPreset = cache.get(key);
+    if (!byPreset) {
+      byPreset = new Map();
+      cache.set(key, byPreset);
+    }
+    let sprite = byPreset.get(preset);
+    if (!sprite) {
+      sprite = render();
+      byPreset.set(preset, sprite);
+    }
+    return sprite;
+  };
+  const renderSpriteCached = (sprite: SerializedIndexedSprite): RgbaSprite => cached(
+    spriteCache, sprite, palette, () => renderIndexedSprite(sprite, palette),
+  );
+  const renderLayerCached = (layer: SerializedIndexedLayer, set: { palette: readonly Rgb[]; luts: PaletteLutSet }): RgbaSprite => cached(
+    layerCache, layer, palette, () => renderIndexedLayer(layer, set, palette),
+  );
+
+  const resolveView = (): { action: SerializedAction; resolved: ResolvedActionDirection; frameCount: number } => {
+    const action = bundle.actions[actionId];
+    if (!action) throw new Error(`Unknown action: ${actionId}`);
+    if (!Number.isFinite(action.frameDurationMs) || action.frameDurationMs <= 0) {
+      throw new Error(`action "${actionId}" has invalid frameDurationMs ${String(action.frameDurationMs)}`);
+    }
+    const resolved = resolveActionDirection(action, bundle.profile, directions, direction);
+    const frameCount = resolved.view.sockets.length;
+    if (frameCount <= 0) {
+      throw new Error(`action "${actionId}" direction "${direction}" has no frames`);
+    }
+    return { action, resolved, frameCount };
+  };
+
+  const frameIndexFor = (elapsed: number, durationMs: number, frameCount: number, loop: boolean): number => {
+    const index = Math.floor(elapsed / durationMs);
+    return loop ? index % frameCount : Math.min(frameCount - 1, index);
+  };
+
+  function play(nextActionId: string): void {
+    if (!Object.hasOwn(bundle.actions, nextActionId)) {
+      throw new Error(`Unknown action: ${nextActionId}`);
+    }
+    if (actionId === nextActionId && !finished) return;
+    actionId = nextActionId;
+    elapsedMs = 0;
+    finished = false;
+  }
+
+  function setDirection(nextDirection: string): void {
+    if (!directions.codes.includes(nextDirection)) {
+      throw new Error(`unknown direction "${nextDirection}" for profile "${bundle.profile}" (expected ${directions.codes.join('/')})`);
+    }
+    direction = nextDirection;
+  }
+
+  function setOutfit(id: string | null): void {
+    outfitId = id;
+  }
+
+  function setWeapon(id: string | null): void {
+    weaponId = id;
+  }
+
+  function setHat(id: string | null): void {
+    hatId = id;
+  }
+
+  function setPalette(preset: string): void {
+    palette = preset;
+  }
+
+  function setHairMode(mode: HairOcclusionMode | null): void {
+    hairModeOverride = mode;
+  }
+
+  function setCarryMode(mode: WeaponCarryMode | null): void {
+    carryModeOverride = mode;
+  }
+
+  function setUnifiedOutline(on: boolean): void {
+    unifiedOutline = on;
+  }
+
+  function setSpeed(nextSpeed: number): void {
+    if (typeof nextSpeed !== 'number' || !Number.isFinite(nextSpeed) || nextSpeed <= 0) {
+      throw new RangeError(`speed must be a positive finite number (got ${String(nextSpeed)})`);
+    }
+    speed = nextSpeed;
+  }
+
+  function step(dtMs: number): RigRenderState {
+    const { action, frameCount } = resolveView();
+    const delta = Number.isFinite(dtMs) ? Math.max(0, dtMs) * speed : 0;
+    elapsedMs += delta;
+    const frameIndex = frameIndexFor(elapsedMs, action.frameDurationMs, frameCount, action.loop);
+    finished = !action.loop && elapsedMs >= frameCount * action.frameDurationMs;
+    return { actionId, direction, frameIndex, frameCount, elapsedMs, finished };
+  }
+
+  function renderFrame(): RgbaSprite {
+    const { action, resolved, frameCount } = resolveView();
+    const view = resolved.view;
+    const frameIndex = frameIndexFor(elapsedMs, action.frameDurationMs, frameCount, action.loop);
+    const frame = view.sockets[frameIndex];
+    if (!frame) throw new Error(`action "${actionId}" direction "${direction}" missing frame ${frameIndex}`);
+    const cell = bundle.cell;
+    const baseCell = sliceCellFrame(renderSpriteCached(view.strip), cell, frameIndex);
+    const sockets = frame.sockets;
+
+    let hair: HairLayerSprites | undefined;
+    const hairSet = view.hairLayers;
+    const hairFrame = hairSet?.frames?.[frameIndex] ?? hairSet?.frames?.find((entry) => entry.frame === frameIndex + 1);
+    if (hairSet && hairFrame) {
+      hair = {
+        bangs: renderLayerCached(hairFrame.hair_bangs, hairSet),
+        back: renderLayerCached(hairFrame.hair_back, hairSet),
+        top: renderLayerCached(hairFrame.hair_top, hairSet),
+      };
+    }
+
+    let outfit: RgbaSprite | undefined;
+    const outfitSet = outfitId === null ? undefined : view.outfits?.[outfitId];
+    const outfitFrame = outfitSet?.frames[frameIndex];
+    if (outfitSet && outfitFrame) {
+      outfit = renderLayerCached(outfitFrame, outfitSet);
+    }
+
+    const attachments: Attachment[] = [];
+    let hatResolvedMode: HairOcclusionMode | null = null;
+    const toAttachment = (gear: SerializedGear, socketId: SocketId, resolvedGear: ResolvedGearTransform, hairMode: HairOcclusionMode): Attachment => {
+      const rendered = renderSpriteCached(gear.sprite);
+      const gearSprite: GearSprite = {
+        ...rendered,
+        anchor: { x: resolvedGear.anchorX, y: resolvedGear.anchorY },
+        mount: gear.mount,
+        rotateWithSocket: gear.rotateWithSocket,
+        defaultAxisDeg: gear.defaultAxisDeg,
+        hairMode,
+      };
+      return {
+        gear: gearSprite,
+        socket: socketId,
+        layer: resolvedGear.layer,
+        offset: { x: resolvedGear.offsetX, y: resolvedGear.offsetY },
+        rotationDeg: resolvedGear.rotationDeg,
+        scale: resolvedGear.scale,
+        hairMode,
+      };
+    };
+
+    if (weaponId !== null) {
+      const weapon = bundle.weapons[weaponId];
+      if (weapon) {
+        const carry = carryModeOverride
+          ?? overrides?.items?.[weapon.id]?.all?.carryMode
+          ?? defaultWeaponCarry(action.weaponSocket);
+        const socketId: SocketId = carry === 'hand' ? 'hand_R' : carry === 'back' ? 'back' : 'weapon_float';
+        const slotId: Exclude<RigSlotId, 'hair_top'> = carry === 'hand' ? 'weapon' : 'weapon_float';
+        const socket = sockets[socketId];
+        if (socket) {
+          const resolvedGear = resolveGearSlot(overrides, slotId, weapon, socket, actionId, frameIndex);
+          attachments.push(toAttachment(weapon, socketId, resolvedGear, resolvedGear.hairMode));
+        }
+      }
+    }
+
+    if (hatId !== null) {
+      const hat = bundle.hats[hatId];
+      if (hat) {
+        const socket = sockets[hat.socket];
+        if (socket) {
+          const resolvedGear = resolveGearSlot(overrides, 'headgear', hat, socket, actionId, frameIndex);
+          hatResolvedMode = resolvedGear.hairMode;
+          const effectiveHatMode = hairModeOverride ?? resolvedGear.hairMode;
+          attachments.push(toAttachment(hat, hat.socket, resolvedGear, effectiveHatMode));
+        }
+      }
+    }
+
+    const effectiveHairMode = hairModeOverride ?? hatResolvedMode;
+    const hairTop = resolveHairTopSlot(overrides, actionId, frameIndex);
+    const hairTopTransform: HairTopTransform = {
+      dx: hairTop.dx,
+      dy: hairTop.dy,
+      anchor: hairTop.anchor,
+      rotationDeg: hairTop.rotationDeg,
+      layer: hairTop.layer,
+      scale: hairTop.scale,
+    };
+
+    return composeRigFrame({
+      base: baseCell,
+      sockets,
+      attachments,
+      ...(outfit === undefined ? {} : { outfit }),
+      ...(hair === undefined ? {} : { hair }),
+      hairVisibility: {
+        bangs: true,
+        back: effectiveHairMode !== 'helmet',
+        top: effectiveHairMode === null || effectiveHairMode === 'accessory',
+      },
+      ...(hair === undefined ? {} : { hairTop: hairTopTransform }),
+      zOrder: view.zOrder ?? DEFAULT_Z_ORDER,
+      unifiedOutline,
+      flipX: resolved.mirrored,
+    });
+  }
+
+  return {
+    play,
+    setDirection,
+    setOutfit,
+    setWeapon,
+    setHat,
+    setPalette,
+    setHairMode,
+    setCarryMode,
+    setUnifiedOutline,
+    setSpeed,
+    step,
+    renderFrame,
+  };
+}

@@ -255,3 +255,45 @@ export interface RigRenderState {
   elapsedMs: number;
   finished: boolean;
 }
+
+export interface RigDirectionMirror {
+  from: string;
+  to: string;
+  flipX: boolean;
+}
+
+export interface RigDirectionTable {
+  codes: readonly string[];
+  canonical: readonly string[];
+  mirror: readonly RigDirectionMirror[];
+}
+
+export interface ResolvedActionDirection {
+  key: string;
+  mirrored: boolean;
+  view: SerializedActionDirection;
+}
+
+export interface ResolvedGearTransform {
+  dx: number;
+  dy: number;
+  offsetX: number;
+  offsetY: number;
+  anchorX: number;
+  anchorY: number;
+  rotationDeg: number;
+  layer: SocketLayer;
+  scale: number;
+  hairMode: HairOcclusionMode;
+}
+
+export interface ResolvedHairTopTransform {
+  dx: number;
+  dy: number;
+  anchor: { x: number; y: number };
+  rotationDeg: number;
+  layer: SocketLayer;
+  scale: number;
+  /** True when the effective transform differs from the identity layer placement. */
+  active: boolean;
+}
