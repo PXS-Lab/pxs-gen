@@ -538,3 +538,16 @@ test('playIntent attack excludes cast while combat includes it', () => {
   player.playIntent('combat');
   assert.equal(player.step(0).actionId, 'cast');
 });
+
+test('inherited weapon IDs fall back to any during intent routing', () => {
+  const player = createRigPlayer(makeBundle(
+    [['attack'], ['attack_sword_1']],
+    { sword: makeWeapon('sword', 'sword') },
+  ));
+
+  for (const id of ['constructor', '__proto__']) {
+    player.setWeapon(id);
+    player.playIntent('attack');
+    assert.equal(player.step(0).actionId, 'attack', id);
+  }
+});

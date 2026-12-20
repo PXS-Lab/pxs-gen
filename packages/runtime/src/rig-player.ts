@@ -556,7 +556,7 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
 
   function equippedWeaponClass(): WeaponClass {
     if (weaponId === null) return 'any';
-    const weapon = bundle.weapons[weaponId];
+    const weapon = Object.hasOwn(bundle.weapons, weaponId) ? bundle.weapons[weaponId] : undefined;
     if (weapon === undefined) return 'any';
     if (weapon.weaponClass !== undefined) return weapon.weaponClass;
     const tokens = weapon.id.toLowerCase().split(/[^a-z0-9]+/);
