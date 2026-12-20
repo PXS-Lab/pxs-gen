@@ -4,23 +4,125 @@
   <a href="./README.zh-CN.md">简体中文</a> | <strong>English</strong>
 </p>
 
-Pixel-only 64×64 character protocol (`pxs-gen/2.0`), deterministic compiler, playback runtime, Canvas 2D renderer, CLI, export pipeline and static Viewer.
+![Dark Studio Viewer switcher displaying the three shipped rigs: side_chibi_64, cozy_48 and studio_64](./docs/assets/hero-3-rigs.png)
 
-## Packages
+Pixel-art character rigs on a Live2D-style, source-preserving `Z0–Z8` layered pipeline (`NB3-Rig`), with a deterministic runtime, Canvas 2D adapter, CLI, exporter and dark Studio Viewer. Three rigs ship: `side_chibi_64`, `cozy_48` and `studio_64`.
 
-| Package | Purpose |
-| :--- | :--- |
-| `@pxs-gen/protocol` | Fixed 64×64 `pxs-gen/2.0` bundle schema, 28-action library, validation and fallback resolution. |
-| `@pxs-gen/pixel` | Deterministic compiler, compositor, color ramps, outline and diagnostics. |
-| `@pxs-gen/runtime` | Deterministic playback runtime (`createV2Playback`). |
-| `@pxs-gen/render-canvas2d` | Zero-dependency Canvas 2D renderer, controller and custom element. |
-| `@pxs-gen/workspace` | Workspace storage, PNG/GIF/ZIP codecs, build artifacts and export formats. |
-| `@pxs-gen/viewer` | Loopback static Viewer server and browser assets. |
-| `@pxs-gen/cli` | CLI: `init`, `validate`, `render`, `build`, `simulate`, `preview`, `export`. |
+## Shipped pipeline
 
-Published outputs: `pxs-gen` (core subpaths) and `@pxs-gen/cli` (CLI and Viewer).
+`NB3-Rig` compiles layered pixel art through a source-preserving `Z0–Z8` pipeline. Each rig keeps its indexed layers and its outfit, weapon, hat and LUT slots separate, so equipment, palette, direction and action changes composite at runtime. The shipped manifest contains three rigs: `side_chibi_64`, `cozy_48` and `studio_64`.
 
-## Quick Start
+## Rig catalog
+
+| Field | `side_chibi_64` | `cozy_48` | `studio_64` |
+|---|---|---|---|
+| Bundle id | `side_chibi_64_mvp` | `cozy_48_pilot` | `studio_64_pilot` |
+| Cell / viewport | 64×64 / 64×80 | 48×48 / 48×60 | 64×64 / 64×80 |
+| Perspective | `side2` | `topdown4` | `topdown4` |
+| Directions | `R`; `L` mirrors `R` | `S/E/N`; `W` mirrors `E` | `S/E/N`; `W` mirrors `E` |
+| Actions | `idle`, `walk`, `run`, `jump`, `attack`, `hit`, `cast` (4 frames each) | `walk` | `walk` |
+| Outfits | `adventurer_tunic`, `mage_robe` | `cozy_tunic` | `xianxia_robe` |
+| Weapons | `iron_sword`, `crystal_staff` | `cozy_blade` | `jade_sword` |
+| Hats | `knight_helm`, `wizard_hat` | `cozy_hat` | `jade_crown` |
+| LUT presets | `original`, `ember`, `frost`, `forest` | same four | same four |
+| Indexed layers | 151 | 101 | 101 |
+| File bytes | 170,039 | 71,951 | 117,144 |
+
+`studio_64` is the Xianxia-style flagship with a 2×3 jewel-eye treatment; screenshots show teal-green eyes. The Viewer adds a `none` (Base only) outfit selector option in addition to each rig's outfits.
+
+![Studio Viewer showing studio_64 across S, E, N and W directions](./docs/assets/studio64-directions.png)
+
+![Technical attack/cast comparison across base-body and outfit layers](./docs/assets/cast-vs-attack.png)
+
+## Compression
+
+Rig bundles serialize indices with zero-dependency, synchronous `rle-b64/1` compact JSON. All 353 shipped layers use this format.
+
+| Rig | `rle-b64/1` compact JSON bytes |
+|---|---:|
+| `side_chibi_64_mvp` | 170,039 |
+| `cozy_48_pilot` | 71,951 |
+| `studio_64_pilot` | 117,144 |
+| Total | 359,134 |
+
+![Studio Viewer showing studio_64 with the Ember LUT and Xianxia equipment](./docs/assets/studio64-ember.png)
+
+## Runtime adapter
+
+`pxs-gen/render-canvas2d` exports `definePxsRig`, which registers the `<pxs-rig>` custom element over `pxs-gen/runtime`. The standalone demo in `examples/rig-canvas2d/` mounts all three shipped rigs with `rle-b64/1` bundles.
+
+The excerpt below uses the import map and bundle paths from `examples/rig-canvas2d/index.html`.
+
+```html
+<script type="importmap">
+{
+  "imports": {
+    "pxs-gen/protocol": "../../dist/protocol/src/index.js",
+    "pxs-gen/pixel": "../../dist/pixel/src/index.js",
+    "pxs-gen/runtime": "../../dist/runtime/src/index.js",
+    "pxs-gen/render-canvas2d": "../../dist/render-canvas2d/src/index.js"
+  }
+}
+</script>
+<pxs-rig id="stage" action="idle" direction="R" palette="original" scale="4"></pxs-rig>
+<script type="module">
+  import { definePxsRig } from 'pxs-gen/render-canvas2d';
+
+  definePxsRig();
+  const rigBundle = await (await fetch('../../packages/workspace/rigs/side_chibi_64_mvp/rig.json')).json();
+  const stage = document.getElementById('stage');
+  stage.rig = rigBundle;
+</script>
+```
+
+`<pxs-rig>` maps `action`, `direction`, `outfit`, `weapon`, `hat`, `palette`, `scale`, `flip` and `paused` to attributes. Run `npm run build`, then start the demo from the repository root; see [examples/rig-canvas2d/](./examples/rig-canvas2d/index.html).
+
+## Studio Viewer
+
+The dark Studio Viewer ships with the CLI (`pxs-gen preview`, default port 4173, loopback `127.0.0.1`):
+
+- Multi-template switcher across the shipped rigs.
+- Adaptive direction controls: `Flip L` for side-view rigs and an `S/E/N/W` compass for top-down rigs.
+- Live LUT swatches over each rig's `original`, `ember`, `frost` and `forest` presets.
+- Unified outer-outline toggle.
+- Collapsed Slot Editor with pivot, scale, slot-base and per-frame controls.
+- Optional loopback persistence via `--slots-file <path>` on `127.0.0.1`.
+
+## CLI
+
+| Command | Flags |
+|---|---|
+| `init <dir>` | `--template humanoid-64` |
+| `validate <dir>` | `--strict` |
+| `render <dir>` | `--action <id> --frame <n> --out <file>` |
+| `build <dir>` | `--out <dir>` |
+| `preview` | `--port <n>` (default 4173), `--dist <dir>`, `--slots-file <path>` |
+| `simulate` | `--bundle` or `--workspace`, `--ticks`, `--action`, `--dt`, `--speed 0.25\|0.5\|1\|2`, `--facing e\|w`, `--hide-equipment`, `--seed`, `--strict` |
+| `export <dir\|bundle.json>` | `--out`, `--formats`, `--actions`, `--scale 1\|2\|4`, `--padding 0..16`, `--facing e\|w`, `--hide-equipment`, `--bg transparent\|#rrggbb`, `--extension`, `--slots-file`, `--outfit <id\|none>` |
+
+Export formats: `png`, `gif`, `frames`, `indexed`, `lut`, `aseprite`, `texturepacker`, `godot`, `manifest`, `zip`. Rig exports include `indexed` and `lut` by default; passing `zip` emits an archive. Aseprite, TexturePacker and Godot exports also emit PNG.
+
+## Release packages
+
+The release pipeline publishes two npm packages:
+
+| Package | Contents |
+|---|---|
+| `pxs-gen` | Core subpaths `pxs-gen/protocol`, `pxs-gen/pixel`, `pxs-gen/runtime` and `pxs-gen/render-canvas2d`. |
+| `@pxs-gen/cli` | `pxs-gen` CLI binary and the static Viewer assets. |
+
+Workspace modules under `packages/` are internal build inputs; the release outputs are `pxs-gen` and `@pxs-gen/cli`.
+
+## Roadmap (upcoming)
+
+The following items are planned for Release Cut and arrive in a future release:
+
+- New rigs: `chibi_32`, `heroic_128` and `quad_pet_64`.
+- `iso8` perspectives for `cozy_48` and `studio_64`.
+- Four-axis Action Taxonomy including `social`.
+- PA 35-action migration and VFX expansion.
+
+## Development
 
 Requires Node.js `>=22.18.0`.
 
@@ -31,52 +133,12 @@ npm run build
 npm test
 ```
 
-Initialize a workspace and export it:
-
-```bash
-pxs-gen init ./hero --template humanoid-64
-pxs-gen validate ./hero --strict
-pxs-gen export ./hero --out ./hero-export --formats png,gif,aseprite,texturepacker,godot,manifest
-```
-
-- `pxs-gen render <dir> --action <id> --frame <n> --out <file>` writes a 4x frame PNG and prints `pxs-gen/spatial-manifest/2.0`.
-- `pxs-gen build <dir> --out <dir>` writes canonical source and a `pxs-gen/build/2.0` artifact.
-- `pxs-gen simulate --workspace <dir> --ticks <n>` runs deterministic playback samples.
-- `pxs-gen preview [--port <n>] [--dist <dir>]` serves the static Viewer on `127.0.0.1`.
-- `pxs-gen export <dir|bundle.json> --out <dir>` writes PNG sheets, GIFs, frame sequences, Aseprite/TexturePacker/Godot metadata, manifest and optional ZIP.
-
-## Library Usage
-
-```ts
-import { readFile } from 'node:fs/promises';
-import { validateV2Bundle, type V2Bundle } from 'pxs-gen/protocol';
-import { compileV2Character } from 'pxs-gen/pixel';
-import { createV2Playback } from 'pxs-gen/runtime';
-
-const bundle = JSON.parse(await readFile('./character.json', 'utf8')) as V2Bundle;
-const validation = validateV2Bundle(bundle);
-if (!validation.ok) throw new Error(validation.issues.map((issue) => issue.path).join(', '));
-
-const character = compileV2Character(bundle);
-const runtime = createV2Playback(character);
-runtime.play('idle');
-const sample = runtime.step(16);
-```
-
-## Export Formats
-
-`png`, `gif`, `frames`, `aseprite`, `texturepacker`, `godot`, `manifest`, `zip`. Default formats include all except `zip`.
-
-## Release Pipeline
-
-- `npm run build:packages` stages `@pxs-gen/cli` under `dist-packages/cli` with compiled output and Viewer assets.
-- `npm run release:publish` publishes `pxs-gen` and `@pxs-gen/cli` in lockstep order via npm OIDC Trusted Publishing; `npm run release:bootstrap` handles initial local publishing.
-- `.github/workflows/release-cut.yml` prepares release PRs and changelog notes from `cliff.toml` / `CHANGELOG.md`; `.github/workflows/release-publish.yml` publishes the packages and creates the GitHub Release.
-- `node scripts/release-version.ts --bump patch --json` computes the next lockstep version without modifying files (add `--apply` to write).
-
-## Development Notes
-
-- Build output goes to `dist/`; Viewer assets are staged into `packages/viewer/dist/`.
+- `npm run build` emits `dist/`; `npm run build:packages` stages `@pxs-gen/cli` under `dist-packages/cli` with compiled output and Viewer assets.
+- `npm run release:publish` publishes `pxs-gen` and `@pxs-gen/cli` in lockstep via npm OIDC Trusted Publishing; `npm run release:bootstrap` handles initial local publishing.
+- `node scripts/release-version.ts --bump patch --json` prints the next lockstep version as JSON; passing `--apply` writes the update.
 - CI runs `npm run typecheck`, `npm run build` and `npm test`.
-- Bundled skill base `skills/nb3-pixel-character-craft` is tracked as a git submodule; fetch it with `git clone --recurse-submodules` or `git submodule update --init --recursive`. Core packages and CLI build and run without requiring the submodule checkout.
-- License: dual — code, tools, Viewer and documentation are MIT; original art assets, mannequins and sample sprites are CC0 1.0 Universal. See [LICENSE](./LICENSE).
+- `skills/nb3-pixel-character-craft` is a git submodule that provides CC0 mannequins and starters; the emitter and extractor are an MIT port. Core packages and the CLI build and run from the repository alone. Fetch the submodule with `git clone --recurse-submodules` or `git submodule update --init --recursive`.
+
+## License
+
+Dual license: code, tools, Viewer and documentation are MIT; original art assets, mannequins and sample sprites are CC0 1.0 Universal. See [LICENSE](./LICENSE).
