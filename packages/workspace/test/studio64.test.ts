@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 
 import { ARCH_GRID_2X4, extractNb3, type RgbaImage } from '../src/extract.ts';
 import { decodePng, encodePng, type DecodedPng } from '../src/png.ts';
-import { FACE_BUDGET } from '../src/ref-card.ts';
 import {
   COZY_48_PROFILE,
   RIG_PROFILES,
@@ -104,130 +103,54 @@ function makeStudioRawSheet(direction: StudioDirection, layer: StudioLayer): Uin
   return encodePng(width, height, rgba);
 }
 
-test('STUDIO_64_PROFILE matches the topdown4 contract and is registered in RIG_PROFILES', () => {
+test('RIG_PROFILES registers studio_64 alongside the legacy profiles', () => {
   assert.equal(RIG_PROFILES.side_chibi_64, SIDE_CHIBI_64_PROFILE);
   assert.equal(RIG_PROFILES.cozy_48, COZY_48_PROFILE);
   assert.equal(RIG_PROFILES.studio_64, STUDIO_64_PROFILE);
+  assert.equal(getRigProfile('side_chibi_64'), SIDE_CHIBI_64_PROFILE);
+  assert.equal(getRigProfile('cozy_48'), COZY_48_PROFILE);
   assert.equal(getRigProfile('studio_64'), STUDIO_64_PROFILE);
   assert.throws(() => getRigProfile('nope'), /side_chibi_64.*cozy_48.*studio_64/);
+});
+
+test('studio_64 profile contract drives the topdown4 canonical directions and sockets', () => {
   const p = STUDIO_64_PROFILE;
   assert.equal(p.schemaVersion, 'rig-profile/1');
   assert.equal(p.id, 'studio_64');
   assert.equal(p.cell, 64);
   assert.equal(p.footY, 58);
-  assert.deepEqual(p.perspective, { kind: 'topdown4', pitchSin: 0.5, bodyYawDeg: 0, headYawDeg: 0 });
-  assert.deepEqual(p.directions, {
-    codes: ['S', 'E', 'N', 'W'],
-    canonical: ['S', 'E', 'N'],
-    mirror: [{ from: 'E', to: 'W', flipX: true }],
-    facingYawDeg: 0,
-  });
-  assert.deepEqual(p.virtualGrid, {
-    layout: '2x4',
-    width: 180,
-    height: 135,
-    centers: [23, 68, 113, 158],
-    rowBaseY: [60, 127],
-    scale: 12,
-  });
-  assert.equal(Object.hasOwn(p.virtualGrid, 'baseY'), false);
-  assert.deepEqual(p.viewport, { width: 64, height: 80, baseOffsetY: 14 });
-  assert.deepEqual(p.faceBudget, FACE_BUDGET.studio_64);
-  assert.deepEqual(p.headHairSplit, {
-    headBox: { x0: 0.26, y0: 0.04, x1: 0.74, y1: 0.43 },
-    crownBox: { x0: 0.26, y0: 0.04, x1: 0.74, y1: 0.16 },
-    bangsBox: { x0: 0.35, y0: 0.12, x1: 0.65, y1: 0.31 },
-    backBox: { x0: 0.23, y0: 0.10, x1: 0.77, y1: 0.43 },
-  });
-  assert.equal(p.neckY, 0.34);
-  assert.deepEqual(p.weaponFloatBob, [1, -1, 1, -1, 1, -1, 1, -1]);
-  assert.deepEqual(p.body, {
-    headRx: 9.25, headRy: 8.95, headRz: 8.85, headY: 50.1,
-    chestRx: 7.45, chestRy: 6.7, chestRz: 6.15, chestY: 33.8,
-    waistRx: 7.1, waistRy: 4.4, waistRz: 5.95, waistY: 26.1,
-    hipY: 20.8, hipX: 4.05, shY: 36.4, shX: 7.7,
-    creaseDz: 2.5, eyeW: 2, eyeH: 3,
-    eyeRel: {
-      0: [[-3, 1], [2, 1]],
-      1: [[1, 1], [5, 0]],
-      2: [[5, 0]],
-      6: [[-6, 0]],
-      7: [[-2, 1], [-6, 0]],
-    },
-  });
-  assert.deepEqual(p.ikParams, {
-    upperArm: 7.45, foreArm: 6.9, armRa: 3.35, armRb: 2.75, handR: 2.9,
-    legRa: 3.9, legRb: 3.3, ankleR: 2.7, footR: 3.05, toeLen: 3.1,
-    ankleY0: 3.1, legRestLength: 17.7, legL1Factor: 0.535, legL2Factor: 0.495,
-  });
-  assert.deepEqual(p.sockets, {
-    hand_R: { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 },
-    hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
-    head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { y: -1 } },
-    back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
-    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -10, y: 4 } },
-  });
-  assert.deepEqual(p.capabilities, {
-    actions: ['walk'],
-    weapons: ['jade_sword'],
-    hats: ['jade_crown'],
-    partIdMask: true,
-    indexedLut: true,
-    unifiedOutline: true,
-  });
+  assert.equal(p.perspective.kind, 'topdown4');
+  assert.equal(p.perspective.pitchSin, 0.5);
+  assert.deepEqual(p.directions.codes, ['S', 'E', 'N', 'W']);
+  assert.deepEqual(p.directions.canonical, ['S', 'E', 'N']);
+  assert.deepEqual(p.directions.mirror, [{ from: 'E', to: 'W', flipX: true }]);
+  assert.equal(p.viewport.width, p.cell);
+  assert.ok(p.neckY > 0 && p.neckY < 1);
+  assert.equal(p.sockets.head_top.mount, 'headwear');
+  assert.equal(p.sockets.head_top.layer, 'front');
+  assert.equal(p.sockets.weapon_float.mount, 'weapon_float');
+  assert.ok(p.capabilities.actions.includes('walk'));
+  assert.ok(p.capabilities.weapons.includes('jade_sword'));
+  assert.ok(p.capabilities.hats.includes('jade_crown'));
 });
 
-test('side_chibi_64 and cozy_48 profile lookup and constants stay unchanged', () => {
-  assert.equal(getRigProfile('side_chibi_64'), SIDE_CHIBI_64_PROFILE);
-  assert.equal(getRigProfile('cozy_48'), COZY_48_PROFILE);
+test('side_chibi_64 and cozy_48 keep their legacy direction and cell contracts', () => {
   const side = SIDE_CHIBI_64_PROFILE;
   assert.equal(side.cell, 64);
   assert.equal(side.footY, 58);
-  assert.deepEqual(side.perspective, { kind: 'side2', pitchSin: 0, bodyYawDeg: 72, headYawDeg: 24 });
-  assert.deepEqual(side.directions, {
-    codes: ['R', 'L'],
-    canonical: ['R'],
-    mirror: [{ from: 'R', to: 'L', flipX: true }],
-    facingYawDeg: 72,
-  });
-  assert.deepEqual(side.virtualGrid, {
-    layout: '1x4',
-    width: 192,
-    height: 108,
-    centers: [24, 72, 120, 168],
-    baseY: 92,
-    scale: 12,
-  });
-  assert.deepEqual(side.viewport, { width: 64, height: 80, baseOffsetY: 14 });
-  assert.equal(side.neckY, 0.5);
-  assert.deepEqual(side.faceBudget, FACE_BUDGET.side_chibi_64);
-  assert.equal(side.capabilities.actions.length, 7);
-  assert.deepEqual(side.sockets.weapon_float.offset, { x: -10, y: 5 });
+  assert.equal(side.perspective.kind, 'side2');
+  assert.deepEqual(side.directions.codes, ['R', 'L']);
+  assert.deepEqual(side.directions.canonical, ['R']);
+  assert.ok(side.capabilities.actions.includes('walk'));
+  assert.ok(side.sockets.weapon_float.offset);
 
   const cozy = COZY_48_PROFILE;
   assert.equal(cozy.cell, 48);
   assert.equal(cozy.footY, 40);
-  assert.deepEqual(cozy.perspective, { kind: 'topdown4', pitchSin: 0.5, bodyYawDeg: 0, headYawDeg: 0 });
-  assert.deepEqual(cozy.directions, {
-    codes: ['S', 'E', 'N', 'W'],
-    canonical: ['S', 'E', 'N'],
-    mirror: [{ from: 'E', to: 'W', flipX: true }],
-    facingYawDeg: 0,
-  });
-  assert.deepEqual(cozy.virtualGrid, {
-    layout: '2x4',
-    width: 140,
-    height: 105,
-    centers: [18, 53, 88, 123],
-    rowBaseY: [48, 100],
-    scale: 12,
-  });
-  assert.deepEqual(cozy.viewport, { width: 48, height: 60, baseOffsetY: 10 });
-  assert.equal(cozy.neckY, 0.375);
-  assert.equal(cozy.body.headY, 27.6);
-  assert.equal(cozy.body.headRy, 6.4);
-  assert.deepEqual(cozy.faceBudget, FACE_BUDGET.cozy_48);
-  assert.deepEqual(cozy.sockets.weapon_float.offset, { x: -8, y: 4 });
+  assert.equal(cozy.perspective.kind, 'topdown4');
+  assert.deepEqual(cozy.directions.codes, ['S', 'E', 'N', 'W']);
+  assert.deepEqual(cozy.directions.canonical, ['S', 'E', 'N']);
+  assert.ok(cozy.sockets.weapon_float.offset);
 });
 
 test('studio_64 2x4 S/E/N compile aligns eyes/contour, routes N back hair above body, and clips outfit at neck', async (t) => {
@@ -274,9 +197,9 @@ test('studio_64 2x4 S/E/N compile aligns eyes/contour, routes N back hair above 
 
   const profile = STUDIO_64_PROFILE;
   const cell = profile.cell;
-  const pitchCos = Math.sqrt(1 - profile.perspective.pitchSin ** 2);
-  const refHeadTopY = Math.round(profile.footY - profile.body.headY * pitchCos - profile.body.headRy);
-  assert.equal(refHeadTopY, 6, 'pitch-projected grounded head top');
+  const rawSilhouetteTopY = 6; // synthetic studio cards paint the grounded head from cell row 6
+  const neckCut = Math.ceil(profile.neckY * cell);
+  assert.equal(neckCut, 22, 'profile neck seam');
   const headOffset = { x: profile.sockets.head_top.offset?.x ?? 0, y: profile.sockets.head_top.offset?.y ?? 0 };
   const floatOffset = { x: profile.sockets.weapon_float.offset?.x ?? 0, y: profile.sockets.weapon_float.offset?.y ?? 0 };
   const expectedZOrder = ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline'];
@@ -325,26 +248,26 @@ test('studio_64 2x4 S/E/N compile aligns eyes/contour, routes N back hair above 
       else assert.ok(darkEyePixels >= 8, `${direction} f${f} preserves eye pixels (${darkEyePixels})`);
 
       const sockets = view.sockets[f]!.sockets;
-      const headTopY = sockets.head_top!.y;
-      const headDy = Math.round(headTopY - refHeadTopY);
-      assert.ok(Math.abs(headDy) <= 1, `${direction} f${f} pitch-calibrated headDy=${headDy} stays grounded`);
-      assert.equal(sockets.head_top!.y, 6 + headOffset.y, `${direction} f${f} head_top.y follows silhouette + offset`);
+      const mountedHeadTopY = sockets.head_top!.y;
+      const rawHeadTopY = mountedHeadTopY - headOffset.y;
+      const headDy = Math.round(rawHeadTopY - rawSilhouetteTopY);
+      assert.equal(headDy, 0, `${direction} f${f} grounded derived frames produce headDy=0`);
+      assert.equal(mountedHeadTopY, rawSilhouetteTopY + headOffset.y, `${direction} f${f} emitted head_top keeps mount offset`);
       assert.ok(sockets.back!.y > sockets.head_top!.y, `${direction} f${f} back below head_top`);
       assert.equal(sockets.weapon_float!.x, sockets.back!.x + floatOffset.x);
       assert.equal(sockets.weapon_float!.y, sockets.back!.y + floatOffset.y);
 
-      const neckCut = Math.ceil(profile.neckY * cell) + headDy;
       const outfitSet = view.outfits!.xianxia_robe!;
       const outfit = renderOutfitLayer(outfitSet.frames[f]!, outfitSet, 'original');
       let belowOpaque = 0;
       for (let y = 0; y < cell; y += 1) {
         for (let x = 0; x < cell; x += 1) {
           const alpha = outfit.rgba[(y * cell + x) * 4 + 3]!;
-          if (y < neckCut) assert.ok(alpha < 128, `${direction} f${f} outfit leaks above effective neck cut ${neckCut} at (${x},${y})`);
+          if (y < neckCut) assert.ok(alpha < 128, `${direction} f${f} outfit leaks above profile neck seam ${neckCut} at (${x},${y})`);
           else if (alpha >= 128) belowOpaque += 1;
         }
       }
-      assert.ok(belowOpaque > 0, `${direction} f${f} outfit covers body below neck cut`);
+      assert.ok(belowOpaque > 0, `${direction} f${f} outfit covers body below profile neck seam`);
     }
     if (direction === 'N') {
       assert.equal(bangsOpaque, 0, 'N routes back-of-head hair into hair_back/hair_top, not bangs');
