@@ -63,7 +63,7 @@ interface ResolvedVfxFrame {
 
 ### Strip packing
 
-An asset's `strip` is one horizontal row-major strip with the same layout as a rig action strip: `height` equals `cell`, `width` equals `cell × frameCount`, and `indices` is an `rle-b64/1` row-major run of palette indices in which `transparentIndex` marks empty pixels. Frame `f` occupies columns `f × cell` to `(f + 1) × cell − 1` of every row, so pixel `(x, y)` of frame `f` is `indices[y × width + f × cell + x]`. `sliceCellFrame(strip, cell, f)` is the only frame reader in the runtime and the Viewer; it copies `cell` pixels from each row at column offset `f × cell`.
+An asset's `strip` is one horizontal row-major strip with the same layout as a rig action strip: `height` equals `cell`, `width` equals `cell × frameCount`, and `indices` is an `rle-b64/1` row-major run of palette indices in which `transparentIndex` marks empty pixels. Frame `f` occupies columns `f × cell` to `(f + 1) × cell − 1` of every row, so pixel `(x, y)` of frame `f` is `indices[y × width + f × cell + x]`. Two readers cut frames out of a strip and both use that layout: the runtime reads through `sliceCellFrame(strip, cell, f)` in `rig-compositor.ts`, and the Viewer stage and gallery read through their own `sliceFrame(strip, f, cell)` in `app.js`. Each copies `cell` pixels from every row starting at column offset `f × cell`; neither reader knows any other packing.
 
 Frame-major packing (one contiguous `cell × cell` block per frame, frames appended top-to-bottom or block-by-block) is not a valid strip: nothing decodes it that way, and the shipped bank pins the layout with a SHA-256 hash per frame taken through the row-major read (see Where it lives). Re-encoding an asset must keep every frame in its column band.
 
@@ -193,7 +193,7 @@ The Viewer never writes shipped rig, action or `*data.json` files, and shipped `
 - `packages/runtime/src/vfx-types.ts` — `VfxLayer`, `VfxSemanticGroup`, `VfxIndexedSprite`, `VfxAsset`, `VfxBank`, `VfxRef`, `ResolvedVfxFrame`.
 - `packages/runtime/src/vfx-player.ts` — `resolveActiveVfx`: bank, asset and ref validation, frame selection, mirroring.
 - `packages/runtime/src/rig-types.ts` — `RigCharacterBundle.vfxBank`, `RigCharacterBundle.showVfx`.
-- `packages/runtime/src/rig-compositor.ts` — the VFX fields on `ComposeOptions`, `drawVfx` before the `zOrder` loop and inside the `outline` step, `sliceCellFrame` (the row-major frame reader), LUT application, anchoring and clipping.
+- `packages/runtime/src/rig-compositor.ts` — the VFX fields on `ComposeOptions`, `drawVfx` before the `zOrder` loop and inside the `outline` step, `sliceCellFrame` (the runtime row-major frame reader), LUT application, anchoring and clipping.
 - `packages/runtime/src/rig-player.ts` — `RigPlayer.setVfxBank`, `RigPlayer.setShowVfx`, the `taxonomy.vfxRefs` lookup and the `bundle.showVfx` default.
 - `packages/runtime/src/index.ts` — public exports of everything above.
 - `packages/runtime/src/action-taxonomy.ts` — `ActionVfxRef` and `VFX_ID_ALIASES`, both unchanged by this protocol.
@@ -201,7 +201,7 @@ The Viewer never writes shipped rig, action or `*data.json` files, and shipped `
 - `packages/render-canvas2d/src/rig-renderer.ts` — `RigControllerOptions.vfxBank`, `RigControllerOptions.showVfx`.
 - `packages/workspace/vfx/vfx-bank.json`, `packages/workspace/vfx/vfx_<id>.json` — the six row-major assets and their bank.
 - `packages/viewer/assets/vfx-bank.json` — the static Viewer mirror of the workspace bank.
-- `packages/viewer/assets/app.js` — `VFX_BANK_URL`, `parseVfxBank`, `fetchVfxBank`, `vfxGalleryItems`, `vfxToggleState`, `vfxActionFrameIndex`, `vfxPreviewFrameIndex`, `vfxPreviewBundle`, the stage `drawVfx`, and `drawVfxPreview`, which mirrors `#vfx-preview-rig.frame` into `#vfx-preview`.
+- `packages/viewer/assets/app.js` — `VFX_BANK_URL`, `parseVfxBank`, `fetchVfxBank`, `vfxGalleryItems`, `vfxToggleState`, `vfxActionFrameIndex`, `vfxPreviewFrameIndex`, `vfxPreviewBundle`, `sliceFrame` (the Viewer row-major frame reader shared by the stage and the gallery), the stage `drawVfx`, and `drawVfxPreview`, which mirrors `#vfx-preview-rig.frame` into `#vfx-preview`.
 - `packages/viewer/assets/index.html`, `packages/viewer/assets/styles.css` — `#vfx-toggle`, `#vfx-gallery`, `#vfx-preview-rig`, `#vfx-preview`, `#vfx-preview-toggle`, `#vfx-preview-meta`, `#vfx-status`, and the rule that hides the preview rig's own canvas.
 - `packages/runtime/test/vfx-player.test.ts`, `packages/runtime/test/rig-compositor.test.ts`, `packages/runtime/test/rig-player.test.ts` — resolver, composition (including the custom `zOrder` regression), player and legacy RGBA identity.
 - `packages/render-canvas2d/test/vfx-adapter.test.ts`, `packages/render-canvas2d/test/rig-adapter.test.ts` — the `frame` getter, `show-vfx`, `vfxBank`, `RigController` VFX options, legacy pixels.
