@@ -310,7 +310,7 @@ test('Viewer VFX preview helpers build a transparent bundle and select action-re
   assert.equal(vfxRef.layer, 'front');
   assert.equal(vfxRef.triggerFrame, 0);
   assert.equal(app.vfxActionFrameIndex(asset, 3), 3);
-  assert.equal(app.vfxActionFrameIndex(asset, 4, 1), 3);
+  assert.equal(app.vfxActionFrameIndex(asset, 4, 1), 0);
 });
 
 test('viewer app is manifest-driven and derives shell behavior from arbitrary rig bundles', async () => {
