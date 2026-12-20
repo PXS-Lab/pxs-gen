@@ -47,7 +47,7 @@ Rig bundles serialize indices with zero-dependency, synchronous `rle-b64/1` comp
 
 The reduction is 85.85% versus the previously shipped raw files, or 82.70% codec-only against compact raw.
 
-![Studio Viewer showing the three shipped rigs with the default rle-b64/1 payload](./docs/assets/studio64-ember.png)
+![Studio Viewer showing studio_64 with the Ember LUT and Xianxia equipment](./docs/assets/studio64-ember.png)
 
 ## Runtime adapter
 
@@ -98,14 +98,14 @@ Export formats: `png`, `gif`, `frames`, `indexed`, `lut`, `aseprite`, `texturepa
 
 ## Release packages
 
-Two npm packages are published:
+The release pipeline publishes two npm packages:
 
 | Package | Contents |
 |---|---|
 | `pxs-gen` | Core subpaths `pxs-gen/protocol`, `pxs-gen/pixel`, `pxs-gen/runtime` and `pxs-gen/render-canvas2d`. |
 | `@pxs-gen/cli` | `pxs-gen` CLI binary and the static Viewer assets. |
 
-Workspace modules under `packages/` are internal build inputs; only the two packages above are published.
+Workspace modules under `packages/` are internal build inputs; only the two packages above are release outputs.
 
 ## Roadmap (upcoming, not shipped)
 
@@ -114,7 +114,7 @@ The following items are planned for Release Cut and are not part of the current 
 - New rigs: `chibi_32`, `heroic_128` and `quad_pet_64`.
 - `iso8` perspectives for `cozy_48` and `studio_64`.
 - Four-axis Action Taxonomy including `social`.
-- PA 35-action migration and VFX expansion (no verified VFX count).
+- PA 35-action migration and VFX expansion.
 
 ## Development
 

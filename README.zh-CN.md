@@ -47,7 +47,7 @@
 
 相对此前发布的原始文件缩减 85.85%；相对紧凑原始数据的纯编解码缩减为 82.70%。
 
-![Studio Viewer 展示使用默认 rle-b64/1 数据的三套已发布角色](./docs/assets/studio64-ember.png)
+![Studio Viewer 展示 studio_64 搭配 Ember LUT 与仙侠装备](./docs/assets/studio64-ember.png)
 
 ## 运行时适配器
 
@@ -98,14 +98,14 @@
 
 ## 发布包
 
-仅发布两个 npm 包：
+发布管线发布两个 npm 包：
 
 | 包 | 内容 |
 |---|---|
 | `pxs-gen` | 核心子路径 `pxs-gen/protocol`、`pxs-gen/pixel`、`pxs-gen/runtime` 与 `pxs-gen/render-canvas2d`。 |
 | `@pxs-gen/cli` | `pxs-gen` CLI 命令与静态 Viewer 资源。 |
 
-`packages/` 下的工作区模块是内部构建输入，不单独发布。
+`packages/` 下的工作区模块是内部构建输入，不单独作为发布产物。
 
 ## 路线图（后续计划，尚未发布）
 
@@ -114,7 +114,7 @@
 - 新角色：`chibi_32`、`heroic_128` 与 `quad_pet_64`。
 - 为 `cozy_48` 与 `studio_64` 增加 `iso8` 视角。
 - 包含 `social` 的四轴动作分类法（Action Taxonomy）。
-- PA 35 动作迁移与 VFX 扩展（尚无经过核实的 VFX 数量）。
+- PA 35 动作迁移与 VFX 扩展。
 
 ## 开发
 
