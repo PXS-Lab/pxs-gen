@@ -56,7 +56,8 @@ function loadBundleWithVfx(): RigCharacterBundle {
 interface MockRigElement {
   rig: RigCharacterBundle;
   vfxBank: unknown;
-  frame: RgbaSprite;
+  frame: RgbaSprite | null;
+  setAttribute(name: string, value: string): void;
   connectedCallback(): void;
   disconnectedCallback(): void;
 }
@@ -141,6 +142,11 @@ test('<pxs-rig> frame getter returns the current VFX runtime frame while paused'
 
     const expected = new RigController({ bundle, vfxBank, paused: true }).player;
     expected.step(0);
+    expected.setDirection('R');
+    expected.setOutfit(null);
+    expected.setWeapon(null);
+    expected.setHat(null);
+    expected.setPalette('original');
     assert.ok(element.frame, '<pxs-rig> exposes its current frame');
     assert.deepEqual(element.frame, expected.renderFrame());
   } finally {
