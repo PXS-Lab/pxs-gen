@@ -43,6 +43,7 @@ export { SIDE_CHIBI_64_PROFILE, COZY_48_PROFILE, RIG_PROFILES, getRigProfile, HA
 export type { ActionWeaponSocket, HairOcclusionMode, HeadHairSplit, RigBoxRatios, RigProfile, RigProfileId, RigViewport, SocketId, SocketLayer, WeaponCarryMode } from './rig-profile.ts';
 export { emitAction, renderSide2Frame, solve2BoneIkYZ, encodePartMask, PART_MASK_LAYERS, PART_MASK_LEGEND } from './ik-emitter.ts';
 export type { ActionSpec, ActionKeyframe, EmittedAction, ActionSockets, FrameSockets, SocketPose } from './ik-emitter.ts';
+export { SIDE_CHIBI_64_ACTION_PRESETS } from './action-presets.ts';
 export { composeRigFrame, composeRigStrip, applyUnifiedOutline, resizeNearest, mirrorRgbaX, drawGear } from './rig-compositor.ts';
 export type { RgbaSprite, GearSprite, HairLayerSprite, HairLayerSprites, HairLayerVisibility, Attachment, ComposeOptions, HairTopTransform } from './rig-compositor.ts';
 export { compileRigCharacter, extractGearSticker, serializedToIndexed, renderSerialized, renderHairLayer, renderOutfitLayer, renderIndexedLayer, serializeIndexed, resolveActionDirection } from './rig-pipeline.ts';

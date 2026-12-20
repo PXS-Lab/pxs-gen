@@ -5,8 +5,10 @@ import { canonicalStringify, type V2Bundle } from '@pxs-gen/protocol';
 import { createV2Playback, type V2PlaybackSample } from '@pxs-gen/runtime';
 import { CharacterWorkspace, validateWorkspaceBundle } from '@pxs-gen/workspace';
 
+import { runExtract } from './extract.ts';
 import { parseExportArgs, runExport } from './export.ts';
 import { initWorkspace } from './init.ts';
+import { runRef } from './ref.ts';
 import { simulatePlayback } from './simulate.ts';
 import type { SimulateSpeed } from './simulate.ts';
 import { CliError, cliError, parseArgs, runWorkspaceCommand, type WorkspaceCommandResult } from './workspace-commands.ts';
@@ -22,6 +24,10 @@ const USAGE = [
   '       pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]',
   '       pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25|0.5|1|2] [--facing e|w] [--hide-equipment]',
   '       pxs-gen export <dir|bundle.json> --out <dir> [...]',
+  '       pxs-gen ref --list-profiles',
+  '       pxs-gen ref --action <file> [--profile <id>] [--dir <R|S|E|N>] --out <dir>',
+  '       pxs-gen ref --id <id> --profile <id> [--dir <R|S|E|N>] --out <dir>',
+  '       pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <R|S|E|N>]',
 ].join('\n');
 
 interface SimulateCommonOptions {
@@ -197,7 +203,11 @@ export async function main(args: readonly string[] = process.argv.slice(2), opti
       return await runPreview(args.slice(1), options.distDir);
     }
     let output: WorkspaceCommandResult;
-    if (command === 'simulate') {
+    if (command === 'ref') {
+      output = await runRef(args.slice(1));
+    } else if (command === 'extract') {
+      output = await runExtract(args.slice(1));
+    } else if (command === 'simulate') {
       const request = parseSimulateArgs(args.slice(1));
       const result = request.source.kind === 'bundle'
         ? await simulateBundle(request.source.path, request.options)

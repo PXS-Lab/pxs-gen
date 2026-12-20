@@ -1,0 +1,82 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { canonicalStringify } from '@pxs-gen/protocol';
+import {
+  ARCH_GRID_2X4,
+  decodePng,
+  encodeRgbaPng,
+  extractNb3,
+  getRigProfile,
+  RIG_PROFILES,
+  type Archetype,
+  type ExtractLayout,
+} from '@pxs-gen/workspace';
+
+import { CliError, parseCommandArgs, type WorkspaceCommandResult } from './workspace-commands.ts';
+
+const VALUE_FLAGS = ['--input', '--profile', '--layout', '--out', '--dir'];
+const BOOLEAN_FLAGS = ['--preserve-air-lift', '--auto-pitch'];
+const DIRECTIONS: Readonly<Record<string, true>> = { R: true, S: true, E: true, N: true };
+
+function required(values: Map<string, string>, flag: string): string {
+  const value = values.get(flag);
+  if (value === undefined || value.length === 0) throw new CliError('USAGE', `missing required flag ${flag}`, null, 1);
+  return value;
+}
+
+function parseLayout(value: string | undefined): ExtractLayout {
+  if (value === undefined) return 'auto';
+  if (value !== '1x4' && value !== '2x4') {
+    throw new CliError('INPUT_INVALID', `invalid layout "${value}" (expected 1x4 or 2x4)`);
+  }
+  return value;
+}
+
+function parseDirection(value: string | undefined): string {
+  const direction = value ?? 'R';
+  if (!Object.hasOwn(DIRECTIONS, direction)) {
+    throw new CliError('INPUT_INVALID', `invalid direction "${direction}" (expected R, S, E or N)`);
+  }
+  return direction;
+}
+
+export async function runExtract(args: readonly string[]): Promise<WorkspaceCommandResult> {
+  const { positionals, values, booleans } = parseCommandArgs(args, { values: VALUE_FLAGS, booleans: BOOLEAN_FLAGS });
+  if (positionals.length !== 0) throw new CliError('USAGE', `extract does not accept positional arguments: ${positionals.join(' ')}`, null, 1);
+
+  const input = required(values, '--input');
+  const profileId = required(values, '--profile');
+  const out = required(values, '--out');
+  const layout = parseLayout(values.get('--layout'));
+  const direction = parseDirection(values.get('--dir'));
+  if (!Object.hasOwn(RIG_PROFILES, profileId)) {
+    throw new CliError('INPUT_INVALID', `unsupported rig profile: ${profileId} (supported: ${Object.keys(RIG_PROFILES).join(', ')})`);
+  }
+  const archetype = getRigProfile(profileId).id as Archetype;
+  if (layout === '2x4' && !Object.hasOwn(ARCH_GRID_2X4, archetype)) {
+    throw new CliError('INPUT_INVALID', `2x4 layout unsupported for profile ${profileId}`);
+  }
+
+  let bytes: Uint8Array;
+  try {
+    bytes = await readFile(input);
+  } catch (error) {
+    throw new CliError('INPUT_INVALID', `cannot read input "${input}": ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const image = decodePng(bytes, { maxDimension: 4096 });
+  const extracted = extractNb3(image, {
+    archetype,
+    layout,
+    autoPitch: booleans.has('--auto-pitch'),
+    preserveAirLift: booleans.has('--preserve-air-lift'),
+  });
+  const { strip, ...telemetry } = extracted;
+
+  await mkdir(out, { recursive: true });
+  await Promise.all([
+    writeFile(join(out, 'strip.png'), encodeRgbaPng(strip)),
+    writeFile(join(out, 'telemetry.json'), canonicalStringify({ ...telemetry, direction })),
+  ]);
+  return { result: { profile: profileId, layout: telemetry.layout, direction, out }, exitCode: 0 };
+}
