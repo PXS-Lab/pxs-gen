@@ -56,6 +56,7 @@ export function definePxsRig(): boolean {
     private paused = false;
     private appliedWidth = '';
     private appliedHeight = '';
+    private drawCurrentFrame: (() => void) | null = null;
 
     constructor() {
       super();
@@ -67,25 +68,20 @@ export function definePxsRig(): boolean {
 
     set rig(value: RigCharacterBundle | null) {
       if (this.rigValue === value) {
-        if (value && this.connected) {
-          this.ensureController();
-          this.controller?.start();
-        }
+        if (value && this.connected) this.startController();
         return;
       }
       this.releaseController();
       this.rigValue = value;
       if (!value || !this.connected) return;
-      this.ensureController();
-      this.controller?.start();
+      this.startController();
     }
 
     connectedCallback(): void {
       this.connected = true;
       this.ensureCanvas();
       if (!this.rigValue) return;
-      this.ensureController();
-      this.controller?.start();
+      this.startController();
     }
 
     disconnectedCallback(): void {
@@ -105,6 +101,7 @@ export function definePxsRig(): boolean {
       }
       if (name === 'flip') {
         this.flip = value !== null && value !== 'false' && value !== '0';
+        this.renderPausedFrame();
         return;
       }
       if (name === 'paused') {
@@ -114,6 +111,7 @@ export function definePxsRig(): boolean {
       }
       if (!this.controller) return;
       this.applyAttribute(this.controller.player, name, value);
+      this.renderPausedFrame();
     }
 
     private applyAttribute(player: RigPlayer, name: string, value: string | null): void {
@@ -146,9 +144,21 @@ export function definePxsRig(): boolean {
       return createRigPlayer(bundle).step(0).direction;
     }
 
+    private startController(): void {
+      this.ensureController();
+      this.controller?.start();
+      this.renderPausedFrame();
+    }
+
+    private renderPausedFrame(): void {
+      if (!this.paused || !this.controller || !this.connected) return;
+      this.drawCurrentFrame?.();
+    }
+
     private releaseController(): void {
       this.controller?.stop();
       this.controller = null;
+      this.drawCurrentFrame = null;
       if (this.context && this.canvas) {
         this.context.clearRect(0, 0, this.canvas.width, this.canvas.height);
       }
@@ -173,13 +183,16 @@ export function definePxsRig(): boolean {
       if (canvas.width !== bundle.cell) canvas.width = bundle.cell;
       if (canvas.height !== bundle.cell) canvas.height = bundle.cell;
       this.applyScale();
-      const onFrame = (frame: RgbaSprite, _state: RigRenderState): void => {
+      const paint = (frame: RgbaSprite): void => {
         if (this.controller !== controller || this.context !== context) return;
         if (!context) return;
         if (canvas.width !== frame.width) canvas.width = frame.width;
         if (canvas.height !== frame.height) canvas.height = frame.height;
         this.applyScale();
         drawRigFrame(context, frame, { flip: this.flip });
+      };
+      const onFrame = (frame: RgbaSprite, _state: RigRenderState): void => {
+        paint(frame);
       };
       const controller = new RigController({ bundle, onFrame, paused: this.paused });
       for (const name of PXS_RIG_PLAYER_ATTRIBUTES) {
@@ -188,6 +201,10 @@ export function definePxsRig(): boolean {
       this.attributeChangedCallback('scale', null, this.getAttribute('scale'));
       this.context = context;
       this.controller = controller;
+      this.drawCurrentFrame = () => {
+        if (this.controller !== controller || this.context !== context) return;
+        paint(controller.player.renderFrame());
+      };
     }
 
     private applyScale(): void {

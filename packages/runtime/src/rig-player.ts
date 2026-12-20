@@ -250,7 +250,7 @@ function readOverride(
       const frames: Record<string, Record<string, FrameSlotOverride>> = {};
       for (const [actionId, actionFrames] of Object.entries(value.frames)) {
         const actionPath = `${path}.frames.${actionId}`;
-        if (!ACTION_ID_RE.test(actionId)) {
+        if (Object.hasOwn(FORBIDDEN_KEYS, actionId) || !ACTION_ID_RE.test(actionId)) {
           issues.push({ path: actionPath, message: 'invalid action id' });
           continue;
         }

@@ -434,6 +434,57 @@ test('<pxs-rig> paused halts scheduling and disconnect stops it', () => {
   assert.equal(context.draws.length, 2);
 });
 
+test('<pxs-rig> paused attribute changes render one immediate frame without extra rAF', () => {
+  raf.reset();
+  const { element, context } = mountRig(sideRig, { paused: 'true' });
+  const expected = expectedPlayerFor(sideRig);
+  assert.equal(context.draws.length, 1, 'paused mount renders one initial frame');
+  assert.deepEqual(Array.from(context.lastDraw.image.data), Array.from(expected.renderFrame().rgba));
+  assert.equal(raf.requests, 0);
+  assert.equal(raf.pending.size, 0);
+
+  const steps: [string, string, () => void][] = [
+    ['outfit', 'mage_robe', () => expected.setOutfit('mage_robe')],
+    ['palette', 'frost', () => expected.setPalette('frost')],
+    ['action', 'walk', () => expected.play('walk')],
+  ];
+  for (const [name, value, apply] of steps) {
+    const drawsBefore: number = context.draws.length;
+    element.setAttribute(name, value);
+    apply();
+    assert.equal(context.draws.length, drawsBefore + 1, `immediate draw after ${name}`);
+    assert.deepEqual(
+      Array.from(context.lastDraw.image.data),
+      Array.from(expected.renderFrame().rgba),
+      `pixels after ${name}`,
+    );
+    assert.equal(raf.requests, 0);
+    assert.equal(raf.pending.size, 0);
+  }
+
+  const drawsBeforeFlip: number = context.draws.length;
+  element.setAttribute('flip', '');
+  assert.equal(context.draws.length, drawsBeforeFlip + 1);
+  assert.deepEqual(
+    Array.from(context.lastDraw.image.data),
+    Array.from(flipHorizontally(expected.renderFrame()).rgba),
+    'flipped pixels after flip',
+  );
+  assert.equal(raf.requests, 0);
+  element.disconnectedCallback();
+
+  raf.reset();
+  const running = mountRig(sideRig);
+  assert.equal(raf.requests, 1);
+  running.element.setAttribute('outfit', 'mage_robe');
+  assert.equal(running.context.draws.length, 0, 'pending rAF owns the next draw');
+  assert.equal(raf.requests, 1, 'attribute change does not schedule another rAF');
+  assert.equal(raf.pending.size, 1);
+  raf.tick(0);
+  assert.equal(running.context.draws.length, 1);
+  running.element.disconnectedCallback();
+});
+
 test('<pxs-rig> sizes canvas from cell and scale and rejects invalid scale', () => {
   raf.reset();
   const { element, canvas } = mountRig(sideRig, { scale: '2' });

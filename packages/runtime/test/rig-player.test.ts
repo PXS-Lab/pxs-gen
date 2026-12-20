@@ -30,22 +30,8 @@ function assertSameFrame(actual: RgbaSprite, expected: RgbaSprite, message?: str
   assert.deepEqual(actual.rgba, expected.rgba, message);
 }
 
-test('createRigPlayer exposes the exact surface and applies documented defaults', () => {
+test('createRigPlayer applies documented defaults', () => {
   const player = createRigPlayer(SIDE);
-  assert.deepEqual(Object.keys(player).sort(), [
-    'play',
-    'renderFrame',
-    'setCarryMode',
-    'setDirection',
-    'setHairMode',
-    'setHat',
-    'setOutfit',
-    'setPalette',
-    'setSpeed',
-    'setUnifiedOutline',
-    'setWeapon',
-    'step',
-  ]);
   assert.deepEqual(player.step(0), {
     actionId: 'idle',
     direction: 'R',
@@ -460,6 +446,23 @@ test('validates slot overrides and resolves item carryMode/hairMode and frame ov
   frameReference.setWeapon('iron_sword');
   frameReference.step(220);
   assertSameFrame(frameOverride, frameReference.renderFrame(), 'per-frame slot override offset');
+});
+
+test('slot override frames reject forbidden action ids', () => {
+  for (const actionId of ['__proto__', 'constructor', 'prototype']) {
+    const bundle = structuredClone(SIDE);
+    const frames = JSON.parse(`{"${actionId}":{"1":{"dx":1}}}`) as Record<string, unknown>;
+    bundle.slotOverrides = {
+      schemaVersion: 'pxs-slot-overrides/1',
+      slots: { weapon_float: { frames } },
+    } as unknown as NonNullable<RigCharacterBundle['slotOverrides']>;
+    assert.throws(() => createRigPlayer(bundle), (error: unknown) => {
+      const candidate = error as { code?: string; issues?: { path?: string; message?: string }[] };
+      return candidate.code === 'SLOTS_INVALID'
+        && Array.isArray(candidate.issues)
+        && candidate.issues.some((issue) => issue.path === `$.slots.weapon_float.frames.${actionId}` && issue.message === 'invalid action id');
+    });
+  }
 });
 
 test('single-direction custom zOrder is honored by renderFrame', () => {

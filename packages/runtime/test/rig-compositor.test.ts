@@ -133,6 +133,39 @@ test('applyUnifiedOutline adds a 1px closed outer outline and leaves diagonal co
   assert.deepEqual(pixel(composed, 0, 0), [...CLEAR]);
 });
 
+test('composeRigFrame keeps layers after outline visible and preserves outline-last pixels', () => {
+  const base = withHole(solid(8, 8, RED), 5, 5);
+  const hair = syntheticHair(solid(8, 8, CLEAR), solid(8, 8, CLEAR), solid(4, 4, MAGENTA));
+  const sockets: Partial<Record<SocketId, SocketPose>> = {
+    hand_R: { x: 0, y: 0, z: 1, angleDeg: 0, layer: 'front' },
+  };
+  const attachments: NonNullable<ComposeOptions['attachments']> = [
+    { gear: gear(solid(2, 2, CYAN), 'weapon_grip', { rotateWithSocket: false }), socket: 'hand_R', layer: 'front' },
+  ];
+  const outlineFirst = composeRigFrame({
+    base,
+    hair,
+    sockets,
+    attachments,
+    unifiedOutline: true,
+    zOrder: ['base_body', 'outline', 'hair_top', 'front'],
+  });
+  assert.deepEqual(pixel(outlineFirst, 0, 0), [...CYAN], 'front attachment stays visible after outline');
+  assert.deepEqual(pixel(outlineFirst, 3, 3), [...MAGENTA], 'hair_top stays visible after outline');
+  assert.deepEqual(pixel(outlineFirst, 5, 5), [0, 0, 0, 255], 'outline still fills base hole');
+  assert.deepEqual(pixel(outlineFirst, 4, 4), [...RED], 'base stays visible');
+
+  const outlineLast = composeRigFrame({
+    base,
+    hair,
+    sockets,
+    attachments,
+    unifiedOutline: true,
+    zOrder: ['base_body', 'hair_top', 'front', 'outline'],
+  });
+  assert.deepEqual(outlineFirst.rgba, outlineLast.rgba, 'outline-before-later-layers matches outline-last pixels');
+});
+
 test('composeRigFrame applies helmet > hat > accessory occlusion and manual hair visibility', () => {
   const base = withHole(solid(8, 8, RED), 3, 3);
   const hair = syntheticHair(solid(8, 8, BLUE), solid(8, 8, YELLOW), solid(8, 8, MAGENTA));

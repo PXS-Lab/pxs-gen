@@ -184,6 +184,7 @@
     function recordError(message) {
       errors.push(String(message));
       errorsEl.dataset.errorCount = String(errors.length);
+      statusEl.dataset.errors = String(errors.length);
       errorsEl.textContent = `Errors (${errors.length}): ${errors.join(' | ')}`;
     }
     window.addEventListener('error', (event) => recordError(event.message || event.error || 'window error'));

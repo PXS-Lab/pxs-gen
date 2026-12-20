@@ -317,7 +317,6 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
     };
     drawGear(dest, gear, topTransform.dx ?? 0, topTransform.dy ?? 0, topTransform.rotationDeg ?? 0);
   };
-  let result: RgbaSprite = dest;
   for (const layer of options.zOrder ?? DEFAULT_Z_ORDER) {
     switch (layer) {
       case 'back':
@@ -344,12 +343,14 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
         drawAttachments('front');
         break;
       case 'outline':
-        if (options.unifiedOutline) result = applyUnifiedOutline(result, options.outlineColor ?? [0, 0, 0]);
+        if (options.unifiedOutline) {
+          const outlined = applyUnifiedOutline(dest, options.outlineColor ?? [0, 0, 0]);
+          dest.rgba.set(outlined.rgba);
+        }
         break;
     }
   }
-  if (options.flipX) result = mirrorRgbaX(result);
-  return result;
+  return options.flipX ? mirrorRgbaX(dest) : dest;
 }
 
 /** Composes a horizontal strip of cells (1x4) for an action. */
