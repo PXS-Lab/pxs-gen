@@ -59,6 +59,8 @@ The excerpt below uses the import map and bundle paths from `examples/rig-canvas
 <script type="importmap">
 {
   "imports": {
+    "pxs-gen/protocol": "../../dist/protocol/src/index.js",
+    "pxs-gen/pixel": "../../dist/pixel/src/index.js",
     "pxs-gen/runtime": "../../dist/runtime/src/index.js",
     "pxs-gen/render-canvas2d": "../../dist/render-canvas2d/src/index.js"
   }
