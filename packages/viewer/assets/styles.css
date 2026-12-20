@@ -130,8 +130,9 @@ button { color: inherit; }
 .action-fold[open] > .action-fold-toggle::after { content: '−'; }
 .action-fold-toggle:hover { color: var(--ink); }
 .action-fold-actions { padding: 0.25rem; border-top: 1px solid var(--line); }
-#action-tabs button[data-weapon-match="true"] { color: var(--ice); box-shadow: inset 0 0 0 1px rgba(127, 212, 255, 0.55); }
-#action-tabs button[data-weapon-match="true"][aria-pressed="true"] { color: #141108; box-shadow: inset 0 0 0 1px var(--ice); }
+#action-tabs button.weapon-match { color: var(--ice); box-shadow: inset 0 0 0 1px rgba(127, 212, 255, 0.55); }
+#action-tabs button.weapon-match[aria-pressed="true"] { color: #141108; box-shadow: inset 0 0 0 1px var(--ice); }
+.action-sticker-badge { display: inline-block; width: 0.42rem; height: 0.42rem; margin-left: 0.38rem; border: 1px solid currentColor; border-radius: 1px; vertical-align: 0.02rem; transform: rotate(45deg); }
 .segmented button, .zoom-row button {
   min-height: 2rem;
   padding: 0.25rem 0.72rem;

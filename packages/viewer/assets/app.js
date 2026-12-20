@@ -185,7 +185,7 @@ function inferViewerActionTaxonomy(id, action) {
     socialGroup: category === 'social' ? spec?.socialGroup ?? socialGroup : undefined,
   };
 }
-const actionLabel = (id, action) => titleCase(inferViewerActionTaxonomy(id, action).canonicalId);
+const actionLabel = (id, action) => action?.label ?? titleCase(inferViewerActionTaxonomy(id, action).canonicalId);
 
 function viewerWeaponClass(bundle, weaponId) {
   const weapon = weaponId ? bundle?.weapons?.[weaponId] : null;
@@ -1318,11 +1318,20 @@ export async function startStudio() {
     renderAll();
   };
 
+  const revealAction = (id) => {
+    const taxonomy = inferViewerActionTaxonomy(id, bundle.actions[id]);
+    if (taxonomy.combo) openActionGroups.add(`combo:${taxonomy.combo.group}`);
+    if (taxonomy.socialGroup) openActionGroups.add(`social:${taxonomy.socialGroup}`);
+  };
+
   const equipWeapon = (id) => {
+    if (id === state.weapon) return;
+    actionWeaponFilter = null;
     state.weapon = id;
     const [nextAction] = combatActionsForWeapon(bundle, id);
     if (nextAction) {
       applyAction(nextAction);
+      revealAction(nextAction);
       refreshActionUi();
     }
     onCharacterGearChanged('weapon');
@@ -1432,6 +1441,7 @@ export async function startStudio() {
 
   const selectAction = (id) => {
     applyAction(id);
+    revealAction(id);
     refreshActionUi();
     buildActions();
     if (state.tab === 'slots') buildEditorControls();
@@ -1440,6 +1450,17 @@ export async function startStudio() {
   };
 
   const buildActions = () => {
+    const active = document.activeElement;
+    let focusKey;
+    let focusValue;
+    if (active instanceof HTMLElement && actionTabs.contains(active)) {
+      for (const key of ['action', 'primaryAction', 'weaponClass', 'socialGroup', 'comboGroup']) {
+        if (active.dataset[key] === undefined) continue;
+        focusKey = key;
+        focusValue = active.dataset[key];
+        break;
+      }
+    }
     actionTabs.replaceChildren();
     const deck = buildActionDeckModel(bundle);
     const taxonomies = new Map(Object.entries(bundle.actions).map(([id, action]) => [id, inferViewerActionTaxonomy(id, action)]));
@@ -1449,12 +1470,20 @@ export async function startStudio() {
     const secondary = el('div', 'action-secondary');
     const appendAction = (container, { id, label }) => {
       const taxonomy = taxonomies.get(id);
-      const button = el('button', taxonomy.weaponClass === equippedClass && state.weapon ? 'weapon-match' : undefined, label);
+      const weaponMatch = taxonomy.category === 'combat' && state.weapon && taxonomy.weaponClass === equippedClass;
+      const button = el('button', weaponMatch ? 'weapon-match' : undefined, label);
       button.type = 'button';
       button.dataset.action = id;
       if (taxonomy.category === 'combat') {
         button.dataset.weaponClass = taxonomy.weaponClass;
-        if (state.weapon && taxonomy.weaponClass === equippedClass) button.dataset.weaponMatch = 'true';
+        if (weaponMatch) button.dataset.weaponMatch = 'true';
+      }
+      if (id.endsWith('_stk')) {
+        const badge = el('span', 'action-sticker-badge');
+        badge.title = 'Sticker variant';
+        badge.setAttribute('role', 'img');
+        badge.setAttribute('aria-label', 'Sticker variant');
+        button.append(badge);
       }
       button.setAttribute('aria-pressed', String(state.action === id));
       button.addEventListener('click', () => selectAction(id));
@@ -1468,6 +1497,7 @@ export async function startStudio() {
       button.setAttribute('aria-pressed', String(activeCategory === category.id));
       button.addEventListener('click', () => {
         if (activeCategory === category.id) return;
+        actionWeaponFilter = null;
         const id = category.id === 'combat'
           ? combatActionsForWeapon(bundle, state.weapon)[0]
           : category.actions[0].id;
@@ -1531,6 +1561,13 @@ export async function startStudio() {
       }
     }
     actionTabs.append(primary, secondary);
+    if (focusKey) {
+      const controls = [...actionTabs.querySelectorAll('button, summary')];
+      const target = controls.find((control) => control.dataset[focusKey] === focusValue)
+        ?? controls.find((control) => control.dataset.action === state.action)
+        ?? controls.find((control) => control.dataset.primaryAction === activeCategory);
+      target?.focus();
+    }
   };
 
   const buildPalettes = () => {
@@ -2318,6 +2355,7 @@ export async function startStudio() {
     }
     if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return;
     if (event.code === 'Space') {
+      if (target instanceof HTMLElement && target.closest('button, summary, select, a[href], [contenteditable="true"]')) return;
       event.preventDefault();
       setPlaying(!state.playing);
     } else if (event.key.toLowerCase() === 's') {

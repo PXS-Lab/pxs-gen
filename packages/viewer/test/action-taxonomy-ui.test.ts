@@ -236,6 +236,12 @@ test('deck labels use canonical social and character-name-free combat names', as
   }
 });
 
+test('explicit action labels override canonical display labels', async () => {
+  const app = await loadViewerApp();
+  const model = app.buildActionDeckModel({ actions: { idle_stk: { label: 'Custom Idle' } } });
+  assert.equal(model.categories[0]?.actions[0]?.label, 'Custom Idle');
+});
+
 test('weapon combat choices put the matching weapon class before generic attacks', async () => {
   const app = await loadViewerApp();
   assert.equal(typeof app.combatActionsForWeapon, 'function', 'missing Viewer export: combatActionsForWeapon');
