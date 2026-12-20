@@ -18,10 +18,14 @@ import {
   type HairLayerSprites,
   type RigCharacterBundle,
   type RgbaSprite,
+  type Rgb,
   type SerializedIndexedLayer,
   type SerializedIndexedSprite,
   type SocketId,
   type SocketPose,
+  type VfxAsset,
+  type VfxBank,
+  type VfxRef,
 } from '../src/index.ts';
 
 type Color = readonly [number, number, number, number];
@@ -73,6 +77,46 @@ const RIGS = [SIDE, COZY, STUDIO] as const;
 
 function syntheticHair(back: RgbaSprite, bangs: RgbaSprite, top: RgbaSprite): HairLayerSprites {
   return { back, bangs, top };
+}
+
+const VFX_PALETTE: readonly Rgb[] = [
+  [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255],
+];
+
+function makeVfxAsset(id: string, frames: readonly number[], overrides: Partial<VfxAsset> = {}): VfxAsset {
+  const encoded = encodeRigIndices(Uint8Array.from(frames), 'rle-b64/1');
+  return {
+    schemaVersion: 'vfx-asset/1',
+    id,
+    label: id,
+    frameDurationMs: 100,
+    loop: false,
+    cell: 2,
+    strip: {
+      width: 2 * (frames.length / 4),
+      height: 2,
+      transparentIndex: 3,
+      codec: 'rle-b64/1',
+      indices: encoded.data,
+      palette: VFX_PALETTE.map((color) => [...color]),
+      groups: ['glow', 'core', 'accent', 'outline'],
+      luts: {
+        original: VFX_PALETTE.map((color) => [...color]),
+        ember: [[255, 0, 255], [255, 255, 0], [0, 255, 255], [0, 0, 0]],
+        frost: [[100, 0, 200], [0, 100, 200], [0, 200, 100], [0, 0, 0]],
+        forest: [[20, 180, 40], [180, 160, 20], [20, 80, 180], [0, 0, 0]],
+      },
+    },
+    ...overrides,
+  };
+}
+
+function makeVfxBank(...assets: VfxAsset[]): VfxBank {
+  return { schemaVersion: 'vfx-bank/1', assets: Object.fromEntries(assets.map((asset) => [asset.id, asset])) };
+}
+
+function makeVfxRef(vfxId: string, overrides: Partial<VfxRef> = {}): VfxRef {
+  return { vfxId, layer: 'front', triggerFrame: 0, ...overrides };
 }
 
 test('composeRigFrame draws Z0-Z8 layers in order and respects zOrder overrides', () => {
@@ -443,4 +487,156 @@ test('slot override offsets shift weapon and hair_top attachments', () => {
   };
   const hairOverridden = createRigPlayer(hairOverrideBundle);
   assert.notDeepEqual(Array.from(hairOverridden.renderFrame().rgba), Array.from(hairBaseline.rgba));
+});
+
+test('composeRigFrame places back VFX before hair/base and front VFX before outline', () => {
+  const base = withHole(solid(4, 4, RED), 1, 1);
+  const hair = syntheticHair(withHole(solid(4, 4, BLUE), 2, 2), solid(4, 4, CLEAR), solid(4, 4, CLEAR));
+  const sockets: Partial<Record<SocketId, SocketPose>> = {
+    hand_R: { x: 2, y: 2, z: 1, angleDeg: 0, layer: 'front' },
+  };
+  const attachments: NonNullable<ComposeOptions['attachments']> = [
+    { gear: gear(solid(4, 4, CYAN), 'weapon_grip', { rotateWithSocket: false }), socket: 'hand_R', layer: 'front' },
+  ];
+  const vfxBank = makeVfxBank(
+    makeVfxAsset('back_arc', [0, 0, 0, 0]),
+    makeVfxAsset('front_arc', [1, 1, 1, 1]),
+  );
+  const common = { base, hair, sockets, attachments, vfxBank, actionId: 'attack', frameIndex: 0, direction: 'R' };
+
+  const backOnly = composeRigFrame({
+    ...common,
+    vfxRefs: [makeVfxRef('back_arc', { layer: 'back', anchor: 'hand_R' })],
+  });
+  assert.deepEqual(pixel(backOnly, 1, 1), [...BLUE], 'hair_back covers back VFX');
+  assert.deepEqual(pixel(backOnly, 2, 2), [...RED], 'base_body covers back VFX');
+
+  const frontOnly = composeRigFrame({
+    ...common,
+    vfxRefs: [makeVfxRef('front_arc', { anchor: 'hand_R' })],
+  });
+  assert.deepEqual(pixel(frontOnly, 1, 1), [...GREEN], 'front VFX covers hair and front attachments');
+
+  const both = composeRigFrame({
+    ...common,
+    vfxRefs: [
+      makeVfxRef('front_arc', { anchor: 'hand_R' }),
+      makeVfxRef('back_arc', { layer: 'back', anchor: 'hand_R' }),
+    ],
+  });
+  assert.deepEqual(pixel(both, 1, 1), [...GREEN], 'front VFX wins regardless of ref order');
+
+  const outlined = composeRigFrame({
+    base,
+    vfxBank,
+    vfxRefs: [makeVfxRef('front_arc', { anchor: 'hand_R' })],
+    sockets,
+    actionId: 'attack',
+    frameIndex: 0,
+    direction: 'R',
+    unifiedOutline: true,
+    outlineColor: [1, 2, 3],
+  });
+  assert.deepEqual(pixel(outlined, 1, 1), [1, 2, 3, 255], 'outline covers front VFX in a base hole');
+});
+
+test('composeRigFrame selects VFX frames and applies the active palette LUT', () => {
+  const vfxBank = makeVfxBank(makeVfxAsset('lut_arc', [0, 3, 1, 2, 2, 2, 0, 0]));
+  const common = {
+    base: solid(4, 4, CLEAR),
+    vfxBank,
+    vfxRefs: [makeVfxRef('lut_arc')],
+    actionId: 'attack',
+    direction: 'R',
+  };
+
+  const first = composeRigFrame({ ...common, frameIndex: 0, palette: 'original' });
+  assert.deepEqual(pixel(first, 1, 1), [...RED]);
+  assert.deepEqual(pixel(first, 1, 2), [...CLEAR], 'transparent VFX index stays transparent');
+  assert.deepEqual(pixel(first, 2, 1), [...GREEN]);
+  assert.deepEqual(pixel(first, 2, 2), [...BLUE]);
+
+  const second = composeRigFrame({ ...common, frameIndex: 1, palette: 'ember' });
+  assert.deepEqual(pixel(second, 1, 1), [0, 255, 255, 255], 'accent uses the Ember LUT');
+  assert.deepEqual(pixel(second, 2, 1), [255, 0, 255, 255], 'glow uses the Ember LUT');
+});
+
+test('composeRigFrame anchors VFX to sockets or points, applies offsets and clips to the cell', () => {
+  const vfxBank = makeVfxBank(makeVfxAsset('anchor_arc', [0, 0, 1, 1]));
+  const common = { base: solid(4, 4, CLEAR), vfxBank, actionId: 'attack', frameIndex: 0, direction: 'R' };
+
+  const centered = composeRigFrame({ ...common, vfxRefs: [makeVfxRef('anchor_arc')] });
+  assert.deepEqual(pixel(centered, 1, 1), [...RED], 'default anchor centers the VFX in the cell');
+  assert.deepEqual(pixel(centered, 2, 2), [...GREEN]);
+
+  const sockets: Partial<Record<SocketId, SocketPose>> = {
+    hand_R: { x: 1, y: 1, z: 1, angleDeg: 0, layer: 'front' },
+  };
+  const shifted = composeRigFrame({
+    ...common,
+    sockets,
+    vfxRefs: [makeVfxRef('anchor_arc', { anchor: 'hand_R', offset: { x: 2, y: 1 } })],
+  });
+  assert.deepEqual(pixel(shifted, 2, 1), [...RED], 'offset is applied after socket placement');
+  assert.deepEqual(pixel(shifted, 3, 2), [...GREEN]);
+  assert.deepEqual(pixel(shifted, 0, 0), [...CLEAR]);
+
+  const pointAnchored = composeRigFrame({
+    ...common,
+    vfxRefs: [makeVfxRef('anchor_arc', { anchor: { x: 3, y: 3 } })],
+  });
+  assert.deepEqual(pixel(pointAnchored, 2, 2), [...RED], 'point anchor places the VFX center');
+  assert.deepEqual(pixel(pointAnchored, 3, 3), [...GREEN]);
+
+  const clipped = composeRigFrame({
+    ...common,
+    vfxRefs: [makeVfxRef('anchor_arc', { anchor: { x: 0, y: 0 } })],
+  });
+  assert.deepEqual(pixel(clipped, 0, 0), [...GREEN], 'only the in-bounds source pixel survives');
+  let opaque = 0;
+  for (let i = 3; i < clipped.rgba.length; i += 4) if (clipped.rgba[i]! >= 128) opaque += 1;
+  assert.equal(opaque, 1, 'out-of-bounds VFX pixels are clipped');
+});
+
+test('composeRigFrame mirrors VFX with the rig for L and W', () => {
+  const base = solid(4, 4, CLEAR);
+  base.rgba.set(BLUE, 0);
+  const vfxBank = makeVfxBank(makeVfxAsset('mirror_arc', [0, 0, 1, 1]));
+  const common = {
+    base,
+    vfxBank,
+    vfxRefs: [makeVfxRef('mirror_arc', { anchor: { x: 2, y: 2 } })],
+    actionId: 'attack',
+    frameIndex: 0,
+  };
+
+  for (const [canonical, mirrored] of [['R', 'L'], ['E', 'W']] as const) {
+    const right = composeRigFrame({ ...common, direction: canonical });
+    const left = composeRigFrame({ ...common, direction: mirrored });
+    assert.notDeepEqual(left.rgba, right.rgba, `${mirrored} differs from ${canonical}`);
+    assert.deepEqual(left.rgba, mirrorRgbaX(right).rgba, `${mirrored} mirrors the complete ${canonical} frame`);
+  }
+});
+
+test('composeRigFrame preserves legacy RGBA bytes when VFX is absent or disabled', () => {
+  const base: RgbaSprite = {
+    width: 2,
+    height: 2,
+    rgba: Uint8Array.from([...RED, ...CLEAR, ...BLUE, ...GREEN]),
+  };
+  const expected = Uint8Array.from([...RED, ...CLEAR, ...BLUE, ...GREEN]);
+  const legacy = composeRigFrame({ base });
+  assert.deepEqual(legacy.rgba, expected, 'legacy compositor output stays byte-identical');
+
+  const vfxBank = makeVfxBank(makeVfxAsset('legacy_arc', [0, 0, 0, 0]));
+  const disabled = composeRigFrame({
+    base,
+    vfxBank,
+    vfxRefs: [makeVfxRef('legacy_arc')],
+    actionId: 'attack',
+    frameIndex: 0,
+    direction: 'R',
+    showVfx: false,
+  });
+  assert.deepEqual(disabled.rgba, expected, 'disabled VFX leaves legacy bytes untouched');
 });
