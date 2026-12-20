@@ -18,6 +18,13 @@ import {
   type HairTopTransform,
   type RgbaSprite,
 } from './rig-compositor.ts';
+import {
+  inferActionTaxonomy,
+  resolveActionId,
+  type ActionIntent,
+  type PlayIntentOptions,
+  type WeaponClass,
+} from './action-taxonomy.ts';
 import type {
   ActionWeaponSocket,
   FrameSlotOverride,
@@ -50,6 +57,7 @@ import type {
 
 export interface RigPlayer {
   play(actionId: string): void;
+  playIntent(intent: ActionIntent, opts?: PlayIntentOptions): void;
   setDirection(direction: string): void;
   setOutfit(outfitId: string | null): void;
   setWeapon(weaponId: string | null): void;
@@ -93,6 +101,40 @@ const ACTION_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
 const ITEM_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
 const FRAME_KEY_RE = /^(?:0|[1-9][0-9]?)$/;
 const FORBIDDEN_KEYS: Record<string, boolean> = { ['__proto__']: true, constructor: true, prototype: true };
+const ACTION_CATEGORIES: Readonly<Record<string, true>> = {
+  locomotion: true,
+  combat: true,
+  defense: true,
+  reaction: true,
+  social: true,
+};
+const CANONICAL_INTENTS: Readonly<Record<string, true>> = {
+  attack: true,
+  attack_heavy: true,
+  cast: true,
+  guard: true,
+  parry_recoil: true,
+  hit: true,
+  death: true,
+  idle: true,
+  walk: true,
+  run: true,
+  jump: true,
+};
+const WEAPON_CLASS_IDS: Readonly<Record<string, true>> = {
+  any: true,
+  unarmed: true,
+  sword: true,
+  heavy: true,
+  dual: true,
+  polearm: true,
+  bow: true,
+  staff: true,
+  rapier: true,
+  scythe: true,
+  whip: true,
+  lantern: true,
+};
 
 interface SlotValidationIssue {
   path: string;
@@ -501,13 +543,64 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
   };
 
   function play(nextActionId: string): void {
-    if (!Object.hasOwn(bundle.actions, nextActionId)) {
+    const resolvedActionId = resolveActionId(bundle, nextActionId);
+    if (resolvedActionId === null) {
       throw new Error(`Unknown action: ${nextActionId}`);
     }
-    if (actionId === nextActionId && !finished) return;
-    actionId = nextActionId;
+    if (actionId === resolvedActionId && !finished) return;
+    actionId = resolvedActionId;
     elapsedMs = 0;
     finished = false;
+  }
+
+  function equippedWeaponClass(): WeaponClass {
+    if (weaponId === null) return 'any';
+    const weapon = bundle.weapons[weaponId];
+    if (weapon === undefined) return 'any';
+    if (weapon.weaponClass !== undefined) return weapon.weaponClass;
+    const tokens = weapon.id.toLowerCase().split(/[^a-z0-9]+/);
+    for (let index = tokens.length - 1; index >= 0; index -= 1) {
+      const token = tokens[index]!;
+      if (WEAPON_CLASS_IDS[token] === true) return token as WeaponClass;
+    }
+    return 'any';
+  }
+
+  function playIntent(intent: ActionIntent, opts?: PlayIntentOptions): void {
+    const categoryIntent = ACTION_CATEGORIES[intent] === true;
+    if (!categoryIntent && CANONICAL_INTENTS[intent] !== true) {
+      throw new Error(`Unknown intent: ${intent}`);
+    }
+    if (opts?.actionId !== undefined) {
+      play(opts.actionId);
+      return;
+    }
+
+    const candidates: { id: string; weaponClass: WeaponClass }[] = [];
+    for (const [id, action] of Object.entries(bundle.actions)) {
+      const taxonomy = inferActionTaxonomy(id, action.taxonomy);
+      const matches = categoryIntent
+        ? taxonomy.category === intent
+        : intent === 'attack'
+          ? taxonomy.category === 'combat'
+          : taxonomy.canonicalId === intent;
+      if (!matches) continue;
+      if (opts?.socialGroup !== undefined && taxonomy.socialGroup !== opts.socialGroup) continue;
+      if (opts?.styleVariant !== undefined && taxonomy.styleVariant !== opts.styleVariant) continue;
+      candidates.push({ id, weaponClass: taxonomy.weaponClass });
+    }
+    if (candidates.length === 0) {
+      throw new Error(`Unknown intent: ${intent}`);
+    }
+
+    let selected = candidates[0]!;
+    if (intent === 'attack' || intent === 'combat' || intent === 'attack_heavy' || intent === 'cast') {
+      const weaponClass = equippedWeaponClass();
+      selected = candidates.find((candidate) => candidate.weaponClass === weaponClass)
+        ?? candidates.find((candidate) => candidate.weaponClass === 'any')
+        ?? selected;
+    }
+    play(selected.id);
   }
 
   function setDirection(nextDirection: string): void {
@@ -672,6 +765,7 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
 
   return {
     play,
+    playIntent,
     setDirection,
     setOutfit,
     setWeapon,

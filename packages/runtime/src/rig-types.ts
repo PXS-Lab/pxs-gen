@@ -6,6 +6,8 @@
  * carry an optional `codec`; omitting it means legacy `raw-b64/1`.
  */
 
+import type { ActionTaxonomySpec, WeaponClass } from './action-taxonomy.ts';
+
 export type RigIndicesCodec = 'raw-b64/1' | 'rle-b64/1';
 
 export type Rgb = readonly [number, number, number];
@@ -122,6 +124,7 @@ export interface SerializedActionCommon {
   loop: boolean;
   /** Default weapon socket for this action: walk/idle/run/jump float, attack* hand_R. */
   weaponSocket: ActionWeaponSocket;
+  taxonomy?: ActionTaxonomySpec;
 }
 
 export interface SerializedActionSingle extends SerializedActionCommon, SerializedActionDirection {
@@ -144,6 +147,7 @@ export interface SerializedGear {
   id: string;
   label: string;
   kind: 'weapon' | 'hat';
+  weaponClass?: WeaponClass;
   mount: MountKind;
   socket: SocketId;
   rotateWithSocket: boolean;
