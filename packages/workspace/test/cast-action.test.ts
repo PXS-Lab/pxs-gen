@@ -205,7 +205,7 @@ test('cast hair layers stay inside shifted headBox above tracked neckY', async (
 test('cast Frame 3 iron_sword stays opaque-clear of hand sockets and inside the cell', async (t) => {
   const bundle = await loadBundle();
   const action = bundle.actions.cast!;
-  const frameIndex = 3;
+  const frameIndex = 2;
   const cell = bundle.cell;
   const sockets = action.sockets[frameIndex]!.sockets;
   const sword = bundle.weapons.iron_sword!;
