@@ -1,4 +1,14 @@
 export { createV2Playback } from './v2.ts';
+export { resolveActiveVfx } from './vfx-player.ts';
+export type {
+  VfxLayer,
+  VfxSemanticGroup,
+  VfxIndexedSprite,
+  VfxAsset,
+  VfxBank,
+  VfxRef,
+  ResolvedVfxFrame,
+} from './vfx-types.ts';
 export type { V2PlaybackSample, V2Runtime } from './v2.ts';
 export { encodeRigIndices, decodeRigIndices, transcodeRigBundle } from './rig-codec.ts';
 export {

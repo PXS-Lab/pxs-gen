@@ -7,6 +7,7 @@
  */
 
 import type { ActionTaxonomySpec, WeaponClass } from './action-taxonomy.ts';
+import type { VfxBank } from './vfx-types.ts';
 
 export type RigIndicesCodec = 'raw-b64/1' | 'rle-b64/1';
 
@@ -251,6 +252,10 @@ export interface RigCharacterBundle {
   telemetry: RigTelemetry;
   /** Optional persisted slot calibration. */
   slotOverrides?: SlotOverrides;
+  /** Optional VFX assets referenced by action taxonomy frames. */
+  vfxBank?: VfxBank;
+  /** Defaults to true when a VFX bank is present. */
+  showVfx?: boolean;
 }
 
 export interface RigRenderState {
