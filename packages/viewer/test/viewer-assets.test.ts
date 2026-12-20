@@ -43,6 +43,14 @@ interface ViewerVfxPreviewBundle {
   }>;
 }
 
+interface ViewerVfxViewport {
+  width: number;
+  height: number;
+  baseOffsetY: number;
+}
+
+type ViewerVfxAnchor = string | { x: number; y: number } | undefined;
+
 interface ViewerAppModule {
   TOPDOWN_DIRECTIONS: readonly string[];
   DEFAULT_LAYER_ORDER: readonly string[];
@@ -73,6 +81,12 @@ interface ViewerAppModule {
   vfxPreviewFrameIndex(asset: ViewerVfxAsset, elapsedMs: number): number;
   vfxPreviewBundle(asset: ViewerVfxAsset): ViewerVfxPreviewBundle;
   vfxActionFrameIndex(asset: ViewerVfxAsset, actionFrame: number, triggerFrame?: number): number;
+  vfxStageAnchorPosition(
+    anchor: ViewerVfxAnchor,
+    cell: number,
+    viewport: ViewerVfxViewport,
+    sockets: Readonly<Record<string, { x: number; y: number }>>,
+  ): { x: number; y: number } | null;
   selectInitialRig(rigs: ManifestRig[], requestedId: string | null): ManifestRig;
   isValidRigId(rigId: unknown): boolean;
   slotsApiUrl(rigId: string, multiRig?: boolean): string;
@@ -311,6 +325,18 @@ test('Viewer VFX preview helpers build a transparent bundle and select action-re
   assert.equal(vfxRef.triggerFrame, 0);
   assert.equal(app.vfxActionFrameIndex(asset, 3), 0);
   assert.equal(app.vfxActionFrameIndex(asset, 4, 1), 0);
+});
+
+test('Viewer stage VFX anchors use centered, point and offset socket positions', async () => {
+  const app = await loadViewerApp();
+  const cell = 64;
+  const viewport = { width: 64, height: 80, baseOffsetY: 14 };
+  const sockets = { hand_R: { x: 50, y: 52 } };
+
+  assert.deepEqual(app.vfxStageAnchorPosition(undefined, cell, viewport, sockets), { x: 32, y: 46 });
+  assert.deepEqual(app.vfxStageAnchorPosition({ x: 10, y: 20 }, cell, viewport, sockets), { x: 10, y: 34 });
+  assert.deepEqual(app.vfxStageAnchorPosition('hand_R', cell, viewport, sockets), { x: 50, y: 52 });
+  assert.equal(app.vfxStageAnchorPosition('missing', cell, viewport, sockets), null);
 });
 
 test('viewer app is manifest-driven and derives shell behavior from arbitrary rig bundles', async () => {
