@@ -6,7 +6,7 @@
   "frameDurationMs": 130,
   "loop": false,
   "weaponSocket": "weapon_float",
-  "preserveAirLift": false,
+  "preserveAirLift": true,
   "taxonomy": {
     "canonicalId": "roll",
     "category": "locomotion",
@@ -15,9 +15,9 @@
     "aliases": ["roll"]
   },
   "frames": [
-    { "bob": -2.5, "leanDeg": -90, "legRFwd": 6.0, "legLFwd": 4.0, "footRLift": 17.0, "footLLift": 16.0, "toeRPitch": -78, "toeLPitch": -72, "armRSwing": -80, "armLSwing": -70, "elbowRBend": 120, "elbowLBend": 125, "bodyYawDeg": 36 },
-    { "bob": -10.0, "leanDeg": -45, "legRFwd": 8.0, "legLFwd": 6.0, "footRLift": 19.0, "footLLift": 18.0, "toeRPitch": -85, "toeLPitch": -78, "armRSwing": -90, "armLSwing": -80, "elbowRBend": 125, "elbowLBend": 130 },
-    { "bob": -14.0, "leanDeg": 45, "legRFwd": 7.0, "legLFwd": 5.0, "footRLift": 18.0, "footLLift": 17.0, "toeRPitch": -82, "toeLPitch": -75, "armRSwing": -95, "armLSwing": -85, "elbowRBend": 130, "elbowLBend": 135 },
-    { "bob": 0, "leanDeg": 90, "legRFwd": 5.0, "legLFwd": 3.0, "footRLift": 16.0, "footLLift": 15.0, "toeRPitch": -72, "toeLPitch": -65, "armRSwing": -80, "armLSwing": -70, "elbowRBend": 120, "elbowLBend": 125, "bodyYawDeg": 36 }
+    { "bob": 4.0, "airLift": 0, "leanDeg": -120, "legRFwd": 6.0, "legLFwd": 4.0, "footRLift": 17.0, "footLLift": 16.0, "toeRPitch": -78, "toeLPitch": -72, "armRSwing": -80, "armLSwing": -70, "elbowRBend": 120, "elbowLBend": 125, "bodyYawDeg": 8 },
+    { "bob": -10.0, "airLift": 0, "leanDeg": -45, "legRFwd": 8.0, "legLFwd": 6.0, "footRLift": 19.0, "footLLift": 18.0, "toeRPitch": -85, "toeLPitch": -78, "armRSwing": -90, "armLSwing": -80, "elbowRBend": 125, "elbowLBend": 130, "bodyYawDeg": 8 },
+    { "bob": 0, "airLift": 19.0, "leanDeg": 135, "legRFwd": 7.0, "legLFwd": 5.0, "footRLift": 18.0, "footLLift": 17.0, "toeRPitch": -82, "toeLPitch": -75, "armRSwing": -95, "armLSwing": -85, "elbowRBend": 130, "elbowLBend": 135, "bodyYawDeg": 8 },
+    { "bob": -6.0, "airLift": 0, "leanDeg": 60, "legRFwd": 5.0, "legLFwd": 3.0, "footRLift": 16.0, "footLLift": 15.0, "toeRPitch": -72, "toeLPitch": -65, "armRSwing": -80, "armLSwing": -70, "elbowRBend": 120, "elbowLBend": 125, "bodyYawDeg": 8 }
   ]
 }

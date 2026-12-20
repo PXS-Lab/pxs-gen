@@ -424,8 +424,12 @@ export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameI
   const waistC = xform([0, body.waistY + bob + airLift, 0]);
   const shoulderC = xform([0, body.shY + bob + airLift, 0]);
   const headPoint: Vec3 = [0, body.headY + bob + airLift, 0.3];
-  const headBody = Math.abs(leanDeg) > 15
-    ? rotXLocal(headPoint, shoulderC[0], shoulderC[1], shoulderC[2], leanDeg * Math.min(0.35, 0.15 + (Math.abs(leanDeg) - 15) * 0.002))
+  const leanAbs = Math.abs(leanDeg);
+  const headFollow = actionId === 'roll'
+    ? Math.min(0.9, 0.35 + (leanAbs - 15) * 0.006)
+    : Math.min(0.35, 0.15 + (leanAbs - 15) * 0.002);
+  const headBody = leanAbs > 15
+    ? rotXLocal(headPoint, shoulderC[0], shoulderC[1], shoulderC[2], leanDeg * headFollow)
     : rotXLocal(headPoint, piv[0], piv[1], piv[2], leanDeg * 0.15);
   const neckEnd: Vec3 = [headBody[0], headBody[1] - body.headRy * 0.55, headBody[2]];
   const headWorld = localToWorld(headBody[0], headBody[1], headBody[2], bodyYawRad);

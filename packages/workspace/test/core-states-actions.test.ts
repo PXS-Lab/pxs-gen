@@ -16,7 +16,7 @@ const CORE_STATES = {
   fall: { category: 'locomotion', loop: false, preserveAirLift: true, weaponSocket: 'weapon_float' },
   guard: { category: 'defense', loop: true, preserveAirLift: false, weaponSocket: 'hand_R' },
   parry_recoil: { category: 'defense', loop: false, preserveAirLift: false, weaponSocket: 'weapon_float' },
-  roll: { category: 'locomotion', loop: false, preserveAirLift: false, weaponSocket: 'weapon_float' },
+  roll: { category: 'locomotion', loop: false, preserveAirLift: true, weaponSocket: 'weapon_float' },
   skid: { category: 'locomotion', loop: false, preserveAirLift: false, weaponSocket: 'weapon_float' },
   walk_exhausted: { category: 'locomotion', loop: true, preserveAirLift: false, weaponSocket: 'weapon_float' },
 } as const;
@@ -300,9 +300,12 @@ test('roll forms a low tucked curl and death finishes horizontally', async () =>
     'roll head must travel around the curl rather than stay above a diagonal lean',
   );
   assert.ok(
-    roll.sockets.frames[2]!.sockets.head_top.y > roll.sockets.frames[0]!.sockets.head_top.y
-      && roll.sockets.frames[2]!.sockets.head_top.y > roll.sockets.frames[3]!.sockets.head_top.y,
-    'roll head must dip into the curl and rise out of it',
+    roll.sockets.frames.slice(1, 3).some((frame) => frame.sockets.head_top.y > frame.sockets.back.y),
+    'roll head must cross below the torso/back in a middle somersault frame',
+  );
+  assert.ok(
+    roll.sockets.frames[3]!.sockets.head_top.y < roll.sockets.frames[3]!.sockets.back.y,
+    'roll must finish in a low tucked pose with the head back above the torso',
   );
   assert.ok(
     rollBounds.filter((bounds) => bounds.height < deathBounds[3]!.height).length >= 2,
