@@ -122,10 +122,50 @@ export function vfxGalleryItems(bank) {
 export function vfxToggleState(enabled) {
   return { ariaPressed: enabled ? 'true' : 'false', label: enabled ? 'VFX on' : 'VFX off' };
 }
-export function vfxPreviewFrameIndex(asset, elapsedMs) {
+export function vfxActionFrameIndex(asset, actionFrame, triggerFrame = 0) {
   const frameCount = Math.max(1, Math.floor(asset.strip.width / asset.cell));
-  const frame = Math.floor(Math.max(0, Number.isFinite(elapsedMs) ? elapsedMs : 0) / asset.frameDurationMs);
-  return asset.loop ? frame % frameCount : Math.min(frame, frameCount - 1);
+  const localFrame = Math.max(0, Math.trunc(actionFrame) - Math.trunc(triggerFrame));
+  return asset.loop ? localFrame % frameCount : Math.min(localFrame, frameCount - 1);
+}
+export function vfxPreviewFrameIndex(asset, elapsedMs) {
+  const actionFrame = Math.floor(Math.max(0, Number.isFinite(elapsedMs) ? elapsedMs : 0) / asset.frameDurationMs);
+  return vfxActionFrameIndex(asset, actionFrame);
+}
+export function vfxPreviewBundle(asset) {
+  const frameCount = asset.strip.width / asset.cell;
+  const palette = [[0, 0, 0], [255, 255, 255]];
+  const strip = {
+    width: frameCount * asset.cell,
+    height: asset.cell,
+    transparentIndex: 0,
+    indices: btoa('\0'.repeat(frameCount * asset.cell * asset.cell)),
+    codec: 'raw-b64/1',
+    palette,
+    groups: [],
+    luts: { original: palette, ember: palette, frost: palette, forest: palette },
+  };
+  return {
+    schemaVersion: 'pxs-rig-character/1',
+    id: 'vfx_preview',
+    profile: 'side_chibi_64',
+    cell: asset.cell,
+    viewport: { width: asset.cell, height: asset.cell, baseOffsetY: 0 },
+    actions: {
+      preview: {
+        id: 'preview',
+        frameDurationMs: asset.frameDurationMs,
+        loop: asset.loop,
+        weaponSocket: 'weapon_float',
+        strip,
+        sockets: Array.from({ length: frameCount }, (_, index) => ({ frame: index + 1, sockets: {} })),
+        taxonomy: { vfxRefs: [{ vfxId: asset.id, layer: 'front', triggerFrame: 0 }] },
+      },
+    },
+    weapons: {},
+    hats: {},
+    outfits: {},
+    telemetry: {},
+  };
 }
 export function selectInitialRig(rigs, requestedId) {
   return rigs.find((rig) => rig.id === requestedId) ?? rigs.find((rig) => rig.default === true) ?? rigs[0];
@@ -489,8 +529,6 @@ export async function startStudio() {
   let vfxBankVersion = 0;
   let vfxEnabled = true;
   let selectedVfxId = null;
-  let vfxElapsedMs = 0;
-  let vfxLastTs = 0;
   let vfxRafId = null;
   let vfxPlaying = false;
 
@@ -979,7 +1017,7 @@ export async function startStudio() {
         if (!asset) continue;
         vfxFrames.push({
           asset,
-          frame: vfxPreviewFrameIndex(asset, (frameIndex - ref.triggerFrame) * asset.frameDurationMs),
+          frame: vfxActionFrameIndex(asset, frameIndex, ref.triggerFrame),
           layer: ref.layer,
           offset: ref.offset ?? { x: 0, y: 0 },
           anchor: ref.anchor,
@@ -1027,9 +1065,10 @@ export async function startStudio() {
     };
 
     let result = camera;
-    for (const layer of layersForView(view)) {
+    const layerOrder = layersForView(view);
+    drawVfx('back');
+    for (const layer of layerOrder) {
       if (layer === 'back') {
-        drawVfx('back');
         if (topTransformed && hairTop.layer === 'back') drawHairTop();
         drawList('back');
       } else if (layer === 'hair_back') {
@@ -1047,11 +1086,12 @@ export async function startStudio() {
         }
       } else if (layer === 'front') {
         drawList('front');
-        drawVfx('front');
       } else if (layer === 'outline') {
+        drawVfx('front');
         if (stateSnapshot.outline) result = applyOutline(camera);
       }
     }
+    if (!layerOrder.includes('outline')) drawVfx('front');
     if (stateSnapshot.flip || mirrored) result = mirror(result);
     return result;
   };
@@ -1389,39 +1429,22 @@ export async function startStudio() {
   };
   const drawVfxPreview = () => {
     const asset = currentVfxAsset();
+    const frame = vfxPreviewRig?.frame ?? null;
     const ctx = vfxPreview.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, vfxPreview.width, vfxPreview.height);
-    if (!asset || !vfxEnabled) {
+    if (!asset || !vfxEnabled || !frame) {
       vfxPreview.setAttribute('aria-label', asset ? `${asset.label}, VFX off` : 'VFX preview unavailable');
       return;
     }
-    const frameIndex = vfxPreviewFrameIndex(asset, vfxElapsedMs);
-    const sprite = sliceFrame(renderSprite(asset.strip, 'original'), frameIndex, asset.cell);
-    const scale = 6;
-    const width = asset.cell * scale;
-    const height = asset.cell * scale;
-    if (vfxPreview.width !== width || vfxPreview.height !== height) {
-      vfxPreview.width = width;
-      vfxPreview.height = height;
+    if (vfxPreview.width !== frame.width || vfxPreview.height !== frame.height) {
+      vfxPreview.width = frame.width;
+      vfxPreview.height = frame.height;
     }
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(canvasFromRgba(sprite), 0, 0, sprite.width, sprite.height, 0, 0, width, height);
-    const frameCount = asset.strip.width / asset.cell;
-    vfxPreview.setAttribute('aria-label', `${asset.label}, frame ${frameIndex + 1} of ${frameCount}`);
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(frame.rgba), frame.width, frame.height), 0, 0);
+    vfxPreview.setAttribute('aria-label', `${asset.label}, runtime VFX preview`);
   };
-  const tickVfxPreview = (ts) => {
+  const tickVfxPreview = () => {
     if (!vfxPlaying) return;
-    if (!vfxLastTs) vfxLastTs = ts;
-    vfxElapsedMs += ts - vfxLastTs;
-    vfxLastTs = ts;
-    const asset = currentVfxAsset();
-    if (asset && !asset.loop && vfxElapsedMs >= (asset.strip.width / asset.cell) * asset.frameDurationMs) {
-      vfxElapsedMs = (asset.strip.width / asset.cell) * asset.frameDurationMs - 1;
-      drawVfxPreview();
-      setVfxPlaying(false);
-      return;
-    }
     drawVfxPreview();
     vfxRafId = requestAnimationFrame(tickVfxPreview);
   };
@@ -1429,14 +1452,14 @@ export async function startStudio() {
     vfxPlaying = playing && Boolean(currentVfxAsset());
     if (vfxRafId !== null) cancelAnimationFrame(vfxRafId);
     vfxRafId = null;
-    vfxLastTs = 0;
+    vfxPreviewRig?.setAttribute('paused', String(!vfxPlaying));
     vfxPreviewToggle.setAttribute('aria-pressed', String(vfxPlaying));
     vfxPreviewToggle.textContent = vfxPlaying ? 'Pause' : 'Play';
+    drawVfxPreview();
     if (vfxPlaying) vfxRafId = requestAnimationFrame(tickVfxPreview);
   };
   const selectVfxAsset = (id) => {
     selectedVfxId = id;
-    vfxElapsedMs = 0;
     for (const button of vfxGallery.querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(button.dataset.vfxId === id));
     }
@@ -1444,6 +1467,11 @@ export async function startStudio() {
     if (asset) {
       const frameCount = asset.strip.width / asset.cell;
       vfxPreviewMeta.textContent = `${asset.label} · ${frameCount} frames · ${asset.frameDurationMs} ms · ${asset.loop ? 'loop' : 'once'}`;
+      vfxPreviewRig.rig = vfxPreviewBundle(asset);
+      vfxPreviewRig.vfxBank = vfxBank;
+      vfxPreviewRig.setAttribute('action', 'preview');
+      vfxPreviewRig.setAttribute('show-vfx', String(vfxEnabled));
+      vfxPreviewRig.setAttribute('paused', String(!vfxPlaying));
     }
     drawVfxPreview();
     if (vfxPlaying) setVfxPlaying(true);
@@ -1471,6 +1499,8 @@ export async function startStudio() {
   const loadVfx = async () => {
     try {
       vfxBank = await fetchVfxBank();
+      const { definePxsRig } = await import('../vendor/render-canvas2d/src/index.js');
+      definePxsRig();
       vfxBankVersion += 1;
       if (vfxPreviewRig) vfxPreviewRig.vfxBank = vfxBank;
       vfxToggle.disabled = false;
