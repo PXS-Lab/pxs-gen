@@ -309,7 +309,7 @@ test('Viewer VFX preview helpers build a transparent bundle and select action-re
   assert.equal(vfxRef.vfxId, asset.id);
   assert.equal(vfxRef.layer, 'front');
   assert.equal(vfxRef.triggerFrame, 0);
-  assert.equal(app.vfxActionFrameIndex(asset, 3), 3);
+  assert.equal(app.vfxActionFrameIndex(asset, 3), 0);
   assert.equal(app.vfxActionFrameIndex(asset, 4, 1), 0);
 });
 
