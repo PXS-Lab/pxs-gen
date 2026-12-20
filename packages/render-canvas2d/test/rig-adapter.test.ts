@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { createRigPlayer, encodeRigIndices, transcodeRigBundle } from '@pxs-gen/runtime';
-import type { RigCharacterBundle, RigRenderState, RgbaSprite } from '@pxs-gen/runtime';
+import type { RigCharacterBundle, RigRenderState, RgbaSprite, VfxRef } from '@pxs-gen/runtime';
 import { definePxsRig, drawRigFrame, RigController } from '../src/index.ts';
 import type { FrameScheduler } from '../src/index.ts';
 
@@ -264,10 +264,16 @@ function makeVfxBank(cell: number) {
 function bundleWithVfx(bundle: RigCharacterBundle): RigCharacterBundle {
   const next = structuredClone(bundle);
   const idle = next.actions.idle!;
+  const vfxRef: VfxRef = {
+    vfxId: 'test_dot',
+    layer: 'front',
+    triggerFrame: 0,
+    anchor: { x: next.cell / 2, y: next.cell / 2 },
+  };
   idle.taxonomy = {
     ...idle.taxonomy,
     category: idle.taxonomy?.category ?? 'social',
-    vfxRefs: [{ vfxId: 'test_dot', layer: 'front', triggerFrame: 0, anchor: { x: 0, y: 0 } }],
+    vfxRefs: [vfxRef],
   } as typeof idle.taxonomy;
   return next;
 }

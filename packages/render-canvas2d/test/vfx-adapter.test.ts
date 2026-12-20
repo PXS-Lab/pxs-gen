@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { encodeRigIndices } from '@pxs-gen/runtime';
-import type { RigCharacterBundle } from '@pxs-gen/runtime';
+import type { RigCharacterBundle, VfxRef } from '@pxs-gen/runtime';
 import { RigController } from '../src/index.ts';
 
 function makeVfxBank(cell: number) {
@@ -39,10 +39,16 @@ function loadBundleWithVfx(): RigCharacterBundle {
   const url = new URL('../../workspace/rigs/side_chibi_64_mvp/rig.json', import.meta.url);
   const bundle = JSON.parse(readFileSync(url, 'utf8')) as RigCharacterBundle;
   const idle = bundle.actions.idle!;
+  const vfxRef: VfxRef = {
+    vfxId: 'test_dot',
+    layer: 'front',
+    triggerFrame: 0,
+    anchor: { x: bundle.cell / 2, y: bundle.cell / 2 },
+  };
   idle.taxonomy = {
     ...idle.taxonomy,
     category: idle.taxonomy?.category ?? 'social',
-    vfxRefs: [{ vfxId: 'test_dot', layer: 'front', triggerFrame: 0, anchor: { x: 0, y: 0 } }],
+    vfxRefs: [vfxRef],
   } as typeof idle.taxonomy;
   return bundle;
 }
