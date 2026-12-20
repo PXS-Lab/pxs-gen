@@ -241,6 +241,74 @@ const composeCompiledTestFrame = (action: SerializedActionSingle, frame: number,
   return composeRigFrame({ base, hair, outfit });
 };
 
+const dilateHeadMask = (mask: Uint8Array, radius: number): Uint8Array => {
+  const out = new Uint8Array(64 * 64);
+  for (let y = 0; y < 64; y += 1) for (let x = 0; x < 64; x += 1) {
+    if (mask[y * 64 + x] !== 1) continue;
+    for (let dy = -radius; dy <= radius; dy += 1) for (let dx = -radius; dx <= radius; dx += 1) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && nx < 64 && ny >= 0 && ny < 64) out[ny * 64 + nx] = 1;
+    }
+  }
+  return out;
+};
+
+const detectSkinHead = (base: RgbaSprite): { mask: Uint8Array; area: number; bounds: { x0: number; y0: number; x1: number; y1: number } | null } => {
+  const skin = new Uint8Array(64 * 64);
+  for (let y = 0; y < 64; y += 1) for (let x = 0; x < 64; x += 1) {
+    const s = (y * 64 + x) * 4;
+    if (base.rgba[s + 3]! < 128) continue;
+    const r = base.rgba[s]!, g = base.rgba[s + 1]!, b = base.rgba[s + 2]!;
+    if (r >= 180 && g >= 140 && b >= 100 && r - g >= 15 && g - b >= 5 && r - b >= 40) skin[y * 64 + x] = 1;
+  }
+  const eroded = new Uint8Array(64 * 64);
+  for (let y = 1; y < 63; y += 1) for (let x = 1; x < 63; x += 1) {
+    let solid = 1;
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+      if (skin[(y + dy) * 64 + x + dx] !== 1) solid = 0;
+    }
+    if (solid === 1) eroded[y * 64 + x] = 1;
+  }
+  const visited = new Uint8Array(64 * 64);
+  let best: number[] = [];
+  for (let start = 0; start < 64 * 64; start += 1) {
+    if (eroded[start] !== 1 || visited[start] === 1) continue;
+    const queue = [start];
+    visited[start] = 1;
+    const pixels: number[] = [];
+    for (let head = 0; head < queue.length; head += 1) {
+      const p = queue[head]!;
+      pixels.push(p);
+      const x = p % 64, y = Math.floor(p / 64);
+      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= 64 || ny < 0 || ny >= 64) continue;
+        const np = ny * 64 + nx;
+        if (eroded[np] !== 1 || visited[np] === 1) continue;
+        visited[np] = 1;
+        queue.push(np);
+      }
+    }
+    if (pixels.length > best.length) best = pixels;
+  }
+  const core = new Uint8Array(64 * 64);
+  for (const p of best) core[p] = 1;
+  const restored = dilateHeadMask(core, 3);
+  const mask = new Uint8Array(64 * 64);
+  let minX = 64, maxX = -1, minY = 64, maxY = -1;
+  for (let p = 0; p < 64 * 64; p += 1) {
+    if (restored[p] !== 1 || skin[p] !== 1) continue;
+    mask[p] = 1;
+    const x = p % 64, y = Math.floor(p / 64);
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return { mask, area: best.length, bounds: maxX >= 0 ? { x0: minX, y0: minY, x1: maxX, y1: maxY } : null };
+};
+
 const connectedComponentCount = (sprite: RgbaSprite): number => {
   const visited = new Uint8Array(64 * 64);
   let count = 0;
@@ -500,6 +568,30 @@ test('compiled core-state payloads use rle-b64/1 and decode at their declared si
       );
     }
   }
+});
+
+test('roll/death outfits keep zero opaque overlap over detected heads', async () => {
+  const rig = await loadCompiledRig();
+  let checked = 0;
+  for (const id of ['roll', 'death'] as const) {
+    const action = rig.actions[id] as SerializedActionSingle;
+    const strip = renderSerialized(action.strip, 'original');
+    for (let frame = 0; frame < 4; frame += 1) {
+      const head = detectSkinHead(sliceCompiledFrame(strip, frame));
+      assert.ok(head.bounds, `${id} f${frame + 1} must detect a head`);
+      for (const outfitId of ['adventurer_tunic', 'mage_robe'] as const) {
+        const set = action.outfits![outfitId]!;
+        const outfit = renderOutfitLayer(set.frames[frame]!, set, 'original');
+        let overlap = 0;
+        for (let p = 0; p < 64 * 64; p += 1) {
+          if (outfit.rgba[p * 4 + 3]! >= 128 && head.mask[p] === 1) overlap += 1;
+        }
+        assert.equal(overlap, 0, `${id} f${frame + 1} ${outfitId} outfit/head overlap`);
+        checked += 1;
+      }
+    }
+  }
+  assert.equal(checked, 16);
 });
 
 test('all 84 compiled action/outfit/frame composites are single-component and edge-clear', async () => {
