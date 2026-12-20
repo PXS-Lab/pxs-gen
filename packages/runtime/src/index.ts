@@ -27,6 +27,27 @@ export type {
 } from './rig-compositor.ts';
 export { createRigPlayer } from './rig-player.ts';
 export type { RigPlayer } from './rig-player.ts';
+export {
+  LEGACY_ACTION_ALIASES,
+  VFX_ID_ALIASES,
+  SOCIAL_TAXONOMY,
+  inferActionTaxonomy,
+  resolveActionId,
+  listActionsByCategory,
+  getComboChain,
+} from './action-taxonomy.ts';
+export type {
+  ActionCategory,
+  SocialGroup,
+  WeaponClass,
+  ActionStyleVariant,
+  ActionCombo,
+  ActionVfxRef,
+  ActionTaxonomySpec,
+  ActionTaxonomy,
+  ActionIntent,
+  PlayIntentOptions,
+} from './action-taxonomy.ts';
 export type {
   RigIndicesCodec,
   RigProfileId,

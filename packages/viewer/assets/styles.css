@@ -115,8 +115,24 @@ button { color: inherit; }
 
 .segmented { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: rgba(9, 11, 16, 0.65); }
 .direction-control button { min-width: 1.75rem; min-height: 1.65rem; padding: 0.18rem 0.4rem; font-family: var(--mono); font-size: 0.68rem; }
-#action-tabs { flex-wrap: wrap; max-width: 100%; }
+#action-tabs { display: grid; width: 100%; max-width: 100%; gap: 0.3rem; }
 #action-tabs button { min-height: 1.65rem; padding: 0.18rem 0.48rem; font-size: 0.66rem; }
+.action-primary, .action-secondary, .action-filters, .action-fold-actions { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.action-primary { padding: 2px; }
+.action-secondary { padding-top: 0.3rem; border-top: 1px solid var(--line); }
+.action-secondary:empty { display: none; }
+.action-filters { flex: 1 1 100%; padding-bottom: 0.25rem; }
+#action-tabs .action-filter { border: 1px solid var(--line); }
+.action-fold { border: 1px solid var(--line); border-radius: 7px; background: rgba(9, 11, 16, 0.35); }
+.action-fold[open] { flex: 1 1 100%; }
+.action-fold-toggle { padding: 0.35rem 0.5rem; color: var(--muted); font-family: var(--mono); font-size: 0.66rem; cursor: pointer; user-select: none; }
+.action-fold-toggle::after { content: '+'; float: right; margin-left: 0.5rem; color: var(--gold); }
+.action-fold[open] > .action-fold-toggle::after { content: '−'; }
+.action-fold-toggle:hover { color: var(--ink); }
+.action-fold-actions { padding: 0.25rem; border-top: 1px solid var(--line); }
+#action-tabs button.weapon-match { color: var(--ice); box-shadow: inset 0 0 0 1px rgba(127, 212, 255, 0.55); }
+#action-tabs button.weapon-match[aria-pressed="true"] { color: #141108; box-shadow: inset 0 0 0 1px var(--ice); }
+.action-sticker-badge { display: inline-block; width: 0.42rem; height: 0.42rem; margin-left: 0.38rem; border: 1px solid currentColor; border-radius: 1px; vertical-align: 0.02rem; transform: rotate(45deg); }
 .segmented button, .zoom-row button {
   min-height: 2rem;
   padding: 0.25rem 0.72rem;

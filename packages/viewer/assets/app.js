@@ -120,16 +120,125 @@ export function headerStatsForBundle(bundle, actionId = Object.keys(bundle?.acti
     baseColors: view?.strip?.palette?.length ?? 0,
   };
 }
-const ACTION_LABELS = {
-  idle: 'Idle',
-  walk: 'Walk',
-  run: 'Run',
-  jump: 'Jump',
-  attack: 'Attack',
-  hit: 'Hit',
-  cast: 'Cast',
+const ACTION_CATEGORIES = ['locomotion', 'combat', 'defense', 'reaction', 'social'];
+const SOCIAL_GROUPS = {
+  greet: { uni_bow_greet: 'bow', uni_wave_beckon: 'wave', uni_chat: 'chat', uni_argue: 'argue' },
+  expression: { uni_happy: 'happy', uni_clap_cheer: 'clap', uni_sad_sigh: 'sad', uni_surprised: 'surprised' },
+  activity: { uni_eat_bowl: 'eat', uni_snack: 'snack', uni_toast_tea: 'toast' },
+  rest: { uni_stretch_yawn: 'stretch', uni_nap_desk: 'nap', uni_sleep_bed: 'sleep' },
 };
-const actionLabel = (id, action) => action?.label ?? ACTION_LABELS[id] ?? `${id.charAt(0).toUpperCase()}${id.slice(1)}`;
+const SOCIAL_BY_ACTION = Object.fromEntries(Object.entries(SOCIAL_GROUPS).flatMap(([group, actions]) => (
+  Object.entries(actions).flatMap(([alias, canonical]) => [[alias, group], [canonical, group]])
+)));
+const ACTION_ALIASES = {
+  attack_vera_lantern: 'lantern_swing',
+  attack_vera_rapier: 'rapier_thrust',
+  attack_vera_scythe: 'scythe_cleave',
+  attack_vera_whip: 'whip_arc',
+  idle_stk: 'idle',
+  walk_stk: 'walk',
+  attack_stk: 'attack',
+  ...Object.fromEntries(Object.values(SOCIAL_GROUPS).flatMap((actions) => Object.entries(actions))),
+};
+const CATEGORY_BY_CANONICAL = {
+  idle: 'locomotion', walk: 'locomotion', run: 'locomotion', walk_exhausted: 'locomotion',
+  skid: 'locomotion', jump: 'locomotion', fall: 'locomotion', roll: 'locomotion',
+  guard: 'defense', parry_recoil: 'defense', hit: 'reaction', death: 'reaction', cast: 'combat',
+  lantern_swing: 'combat', rapier_thrust: 'combat', scythe_cleave: 'combat', whip_arc: 'combat',
+};
+const WEAPON_CLASS_BY_ACTION = {
+  attack_unarmed: 'unarmed', attack_staff: 'staff', attack_polearm: 'polearm', attack_dual: 'dual',
+  attack_vera_lantern: 'lantern', attack_vera_rapier: 'rapier', attack_vera_scythe: 'scythe', attack_vera_whip: 'whip',
+  lantern_swing: 'lantern', rapier_thrust: 'rapier', scythe_cleave: 'scythe', whip_arc: 'whip',
+};
+const COMBO_CHAINS = {
+  sword: ['attack_sword_1', 'attack_sword_2', 'attack_sword_3'],
+  heavy: ['attack_heavy', 'attack_heavy_1', 'attack_heavy_2', 'attack_heavy_spin'],
+  bow: ['attack_bow', 'attack_bow_1', 'attack_bow_2', 'attack_bow_3'],
+};
+const COMBO_BY_ACTION = Object.fromEntries(Object.entries(COMBO_CHAINS).flatMap(([group, ids]) => (
+  ids.map((id, index) => [id, { group, step: index + 1 }])
+)));
+const WEAPON_CLASSES = new Set(['any', 'unarmed', 'sword', 'heavy', 'dual', 'polearm', 'bow', 'staff', 'rapier', 'scythe', 'whip', 'lantern']);
+const titleCase = (id) => id.split(/[_\s-]+/).map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`).join(' ');
+const ownValue = (object, key) => Object.hasOwn(object, key) ? object[key] : undefined;
+
+function inferViewerActionTaxonomy(id, action) {
+  const spec = action?.taxonomy;
+  const canonicalId = spec?.canonicalId ?? ownValue(ACTION_ALIASES, id) ?? id;
+  const socialGroup = ownValue(SOCIAL_BY_ACTION, canonicalId);
+  const category = spec?.category ?? (socialGroup !== undefined
+    ? 'social'
+    : ownValue(CATEGORY_BY_CANONICAL, canonicalId) ?? (canonicalId.startsWith('attack') || id.startsWith('attack') ? 'combat' : 'locomotion'));
+  const explicitWeaponClass = ownValue(WEAPON_CLASS_BY_ACTION, canonicalId) ?? ownValue(WEAPON_CLASS_BY_ACTION, id);
+  let weaponClass = explicitWeaponClass ?? 'any';
+  if (explicitWeaponClass === undefined) {
+    if (/^attack_sword(?:_|$)/.test(canonicalId) || /^attack_sword(?:_|$)/.test(id)) weaponClass = 'sword';
+    else if (/^attack_heavy/.test(canonicalId) || /^attack_heavy/.test(id)) weaponClass = 'heavy';
+    else if (/^attack_bow(?:_|$)/.test(canonicalId) || /^attack_bow(?:_|$)/.test(id)) weaponClass = 'bow';
+  }
+  return {
+    canonicalId,
+    category,
+    weaponClass: spec?.weaponClass ?? weaponClass,
+    combo: spec?.combo ?? ownValue(COMBO_BY_ACTION, canonicalId) ?? ownValue(COMBO_BY_ACTION, id),
+    socialGroup: category === 'social' ? spec?.socialGroup ?? socialGroup : undefined,
+  };
+}
+const actionLabel = (id, action) => action?.label ?? titleCase(inferViewerActionTaxonomy(id, action).canonicalId);
+
+function viewerWeaponClass(bundle, weaponId) {
+  const weapon = weaponId ? bundle?.weapons?.[weaponId] : null;
+  if (!weapon) return 'any';
+  if (weapon.weaponClass !== undefined) return weapon.weaponClass;
+  const tokens = String(weapon.id ?? weaponId).toLowerCase().split(/[^a-z0-9]+/);
+  for (let index = tokens.length - 1; index >= 0; index -= 1) {
+    if (WEAPON_CLASSES.has(tokens[index])) return tokens[index];
+  }
+  return 'any';
+}
+
+export function combatActionsForWeapon(bundle, weaponId) {
+  const weaponClass = viewerWeaponClass(bundle, weaponId);
+  return Object.entries(bundle?.actions ?? {})
+    .map(([id, action], index) => ({ id, index, taxonomy: inferViewerActionTaxonomy(id, action) }))
+    .filter(({ taxonomy }) => taxonomy.category === 'combat')
+    .sort((left, right) => {
+      const rank = ({ taxonomy }) => taxonomy.weaponClass === weaponClass ? 0 : taxonomy.weaponClass === 'any' ? 1 : 2;
+      return rank(left) - rank(right) || left.index - right.index;
+    })
+    .map(({ id }) => id);
+}
+
+export function buildActionDeckModel(bundle) {
+  const entries = Object.entries(bundle?.actions ?? {}).map(([id, action]) => ({
+    id,
+    label: actionLabel(id, action),
+    taxonomy: inferViewerActionTaxonomy(id, action),
+  }));
+  const categories = ACTION_CATEGORIES.map((id) => ({
+    id,
+    actions: entries.filter(({ taxonomy }) => taxonomy.category === id).map(({ id, label }) => ({ id, label })),
+  })).filter(({ actions }) => actions.length > 0);
+  const groups = [];
+  for (const [id, actions] of Object.entries(SOCIAL_GROUPS)) {
+    const members = entries.filter(({ taxonomy }) => taxonomy.socialGroup === id);
+    if (members.length) groups.push({ id, kind: 'social', folded: true, actions: members.map(({ id, label }) => ({ id, label })) });
+  }
+  const customComboGroups = entries.map(({ taxonomy }) => taxonomy.combo?.group).filter((id) => id && !Object.hasOwn(COMBO_CHAINS, id));
+  for (const id of [...Object.keys(COMBO_CHAINS), ...new Set(customComboGroups)]) {
+    const members = entries.filter(({ taxonomy }) => taxonomy.combo?.group === id)
+      .sort((left, right) => (left.taxonomy.combo?.step ?? 0) - (right.taxonomy.combo?.step ?? 0));
+    if (members.length) groups.push({ id, kind: 'combo', folded: true, actions: members.map(({ id, label }) => ({ id, label })) });
+  }
+  const foldedIds = new Set(groups.flatMap(({ actions }) => actions.map(({ id }) => id)));
+  return {
+    categories,
+    primaryCount: categories.length,
+    groups,
+    visibleActionIds: categories.flatMap(({ actions }) => actions).filter(({ id }) => !foldedIds.has(id)).map(({ id }) => id),
+  };
+}
 const SLOT_IDS = ['weapon', 'weapon_float', 'headgear', 'hair_top'];
 const SLOT_SOCKET = { weapon: 'hand_R', weapon_float: 'weapon_float', headgear: 'head_top', hair_top: 'head_top' };
 const SLOT_SCHEMA = 'pxs-slot-overrides/1';
@@ -318,7 +427,6 @@ export async function startStudio() {
   let defaultRigId = null;
   let vp;
   let cell;
-  let actionIds = [];
   let palettePresets = [...PALETTES];
   let outfitCatalog = [{ id: 'none', label: 'Base only' }];
   let outfitLabel = (id) => id;
@@ -330,6 +438,8 @@ export async function startStudio() {
   const indexPathCache = new Map();
   const renderCache = new Map();
   const layerRenderCache = new Map();
+  const openActionGroups = new Set();
+  let actionWeaponFilter = null;
 
   const spriteIndices = (sprite) => {
     let bytes = indexPathCache.get(sprite);
@@ -1196,6 +1306,7 @@ export async function startStudio() {
 
   const onCharacterGearChanged = (kind) => {
     bumpComposition();
+    if (kind === 'weapon') buildActions();
     if (kind === 'weapon' && (state.slot === 'weapon' || state.slot === 'weapon_float')) {
       state.target = currentGear() ? 'item' : 'slot';
     } else if (kind === 'hat' && state.slot === 'headgear') {
@@ -1205,6 +1316,25 @@ export async function startStudio() {
     }
     if (state.tab === 'slots') buildEditorControls();
     renderAll();
+  };
+
+  const revealAction = (id) => {
+    const taxonomy = inferViewerActionTaxonomy(id, bundle.actions[id]);
+    if (taxonomy.combo) openActionGroups.add(`combo:${taxonomy.combo.group}`);
+    if (taxonomy.socialGroup) openActionGroups.add(`social:${taxonomy.socialGroup}`);
+  };
+
+  const equipWeapon = (id) => {
+    if (id === state.weapon) return;
+    actionWeaponFilter = null;
+    state.weapon = id;
+    const [nextAction] = combatActionsForWeapon(bundle, id);
+    if (nextAction) {
+      applyAction(nextAction);
+      revealAction(nextAction);
+      refreshActionUi();
+    }
+    onCharacterGearChanged('weapon');
   };
 
   const renderOutfitGroup = () => {
@@ -1272,8 +1402,12 @@ export async function startStudio() {
       }
       button.append(thumb, el('span', 'item-label', item.label));
       button.addEventListener('click', () => {
-        if (kind === 'weapon') state.weapon = item.id;
-        else state.hat = item.id;
+        if (kind === 'weapon') {
+          equipWeapon(item.id);
+          for (const [id, node] of buttons) node.setAttribute('aria-pressed', String(id === item.id));
+          return;
+        }
+        state.hat = item.id;
         for (const [id, node] of buttons) node.setAttribute('aria-pressed', String(id === item.id));
         onCharacterGearChanged(kind);
       });
@@ -1282,39 +1416,157 @@ export async function startStudio() {
     }
   };
 
+  const applyAction = (id) => {
+    state.action = id;
+    state.frame = 0;
+    const nextAction = bundle.actions[id];
+    if (nextAction?.directions) {
+      try {
+        resolveActionDirection(nextAction, state.dir);
+      } catch {
+        state.dir = TOPDOWN_DIRECTIONS.find((dir) => Object.hasOwn(nextAction.directions, dir)) ?? TOPDOWN_DIRECTIONS[0];
+      }
+    }
+    palettePresets = palettePresetsFor(bundle, state.action, state.dir);
+    if (!palettePresets.includes(state.palette)) state.palette = palettePresets[0] ?? 'original';
+  };
+
+  const refreshActionUi = () => {
+    syncHeader();
+    buildDirectionControl();
+    buildPalettes();
+    buildTimeline();
+    renderOutfitGroup();
+  };
+
+  const selectAction = (id) => {
+    applyAction(id);
+    revealAction(id);
+    refreshActionUi();
+    buildActions();
+    if (state.tab === 'slots') buildEditorControls();
+    setPlaying(true);
+    renderAll();
+  };
+
   const buildActions = () => {
+    const active = document.activeElement;
+    let focusKey;
+    let focusValue;
+    if (active instanceof HTMLElement && actionTabs.contains(active)) {
+      for (const key of ['action', 'primaryAction', 'weaponClass', 'socialGroup', 'comboGroup']) {
+        if (active.dataset[key] === undefined) continue;
+        focusKey = key;
+        focusValue = active.dataset[key];
+        break;
+      }
+    }
     actionTabs.replaceChildren();
-    const buttons = new Map();
-    for (const id of actionIds) {
-      const button = el('button', undefined, actionLabel(id, bundle.actions[id]));
+    const deck = buildActionDeckModel(bundle);
+    const taxonomies = new Map(Object.entries(bundle.actions).map(([id, action]) => [id, inferViewerActionTaxonomy(id, action)]));
+    const activeCategory = taxonomies.get(state.action)?.category ?? deck.categories[0]?.id;
+    const equippedClass = viewerWeaponClass(bundle, state.weapon);
+    const primary = el('div', 'action-primary');
+    const secondary = el('div', 'action-secondary');
+    const appendAction = (container, { id, label }) => {
+      const taxonomy = taxonomies.get(id);
+      const weaponMatch = taxonomy.category === 'combat' && state.weapon && taxonomy.weaponClass === equippedClass;
+      const button = el('button', weaponMatch ? 'weapon-match' : undefined, label);
       button.type = 'button';
       button.dataset.action = id;
+      if (taxonomy.category === 'combat') {
+        button.dataset.weaponClass = taxonomy.weaponClass;
+        if (weaponMatch) button.dataset.weaponMatch = 'true';
+      }
+      if (id.endsWith('_stk')) {
+        const badge = el('span', 'action-sticker-badge');
+        badge.title = 'Sticker variant';
+        badge.setAttribute('role', 'img');
+        badge.setAttribute('aria-label', 'Sticker variant');
+        button.append(badge);
+      }
       button.setAttribute('aria-pressed', String(state.action === id));
+      button.addEventListener('click', () => selectAction(id));
+      container.append(button);
+    };
+
+    for (const category of deck.categories) {
+      const button = el('button', 'action-category', titleCase(category.id));
+      button.type = 'button';
+      button.dataset.primaryAction = category.id;
+      button.setAttribute('aria-pressed', String(activeCategory === category.id));
       button.addEventListener('click', () => {
-        state.action = id;
-        state.frame = 0;
-        const nextAction = bundle.actions[id];
-        if (nextAction?.directions) {
-          try {
-            resolveActionDirection(nextAction, state.dir);
-          } catch {
-            state.dir = TOPDOWN_DIRECTIONS.find((dir) => Object.hasOwn(nextAction.directions, dir)) ?? TOPDOWN_DIRECTIONS[0];
-          }
-        }
-        for (const [key, node] of buttons) node.setAttribute('aria-pressed', String(key === id));
-        palettePresets = palettePresetsFor(bundle, state.action, state.dir);
-        if (!palettePresets.includes(state.palette)) state.palette = palettePresets[0] ?? 'original';
-        syncHeader();
-        buildDirectionControl();
-        buildPalettes();
-        buildTimeline();
-        renderOutfitGroup();
-        if (state.tab === 'slots') buildEditorControls();
-        setPlaying(true);
-        renderAll();
+        if (activeCategory === category.id) return;
+        actionWeaponFilter = null;
+        const id = category.id === 'combat'
+          ? combatActionsForWeapon(bundle, state.weapon)[0]
+          : category.actions[0].id;
+        if (id) selectAction(id);
       });
-      buttons.set(id, button);
-      actionTabs.append(button);
+      primary.append(button);
+      if (category.id !== activeCategory) continue;
+
+      if (category.id === 'combat') {
+        const filters = el('div', 'action-filters');
+        filters.setAttribute('role', 'group');
+        filters.setAttribute('aria-label', 'Weapon class');
+        const classes = [...new Set(category.actions.map(({ id }) => taxonomies.get(id).weaponClass).filter((id) => id !== 'any'))];
+        for (const weaponClass of classes) {
+          const filter = el('button', 'action-filter', titleCase(weaponClass));
+          filter.type = 'button';
+          filter.dataset.weaponClass = weaponClass;
+          filter.setAttribute('aria-pressed', String(actionWeaponFilter === weaponClass));
+          filter.addEventListener('click', () => {
+            actionWeaponFilter = actionWeaponFilter === weaponClass ? null : weaponClass;
+            const next = actionWeaponFilter && combatActionsForWeapon(bundle, state.weapon)
+              .find((id) => taxonomies.get(id).weaponClass === actionWeaponFilter);
+            if (next) selectAction(next);
+            else buildActions();
+          });
+          filters.append(filter);
+        }
+        if (classes.length) secondary.append(filters);
+      }
+
+      const groupedIds = new Set();
+      for (const group of deck.groups) {
+        if ((group.kind === 'social') !== (category.id === 'social')) continue;
+        if (group.kind === 'combo' && category.id !== 'combat') continue;
+        const actions = group.actions.filter(({ id }) => {
+          const weaponClass = taxonomies.get(id).weaponClass;
+          return category.id !== 'combat' || !actionWeaponFilter || weaponClass === actionWeaponFilter || weaponClass === 'any';
+        });
+        if (!actions.length) continue;
+        for (const { id } of group.actions) groupedIds.add(id);
+        const key = `${group.kind}:${group.id}`;
+        const details = el('details', 'action-fold');
+        details.open = openActionGroups.has(key);
+        const summary = el('summary', 'action-fold-toggle', `${titleCase(group.id)}${group.kind === 'combo' ? ' Combo' : ''}`);
+        if (group.kind === 'social') summary.dataset.socialGroup = group.id;
+        else summary.dataset.comboGroup = group.id;
+        details.addEventListener('toggle', () => {
+          if (details.open) openActionGroups.add(key);
+          else openActionGroups.delete(key);
+        });
+        const members = el('div', 'action-fold-actions');
+        for (const action of actions) appendAction(members, action);
+        details.append(summary, members);
+        secondary.append(details);
+      }
+      for (const action of category.actions) {
+        if (groupedIds.has(action.id)) continue;
+        const weaponClass = taxonomies.get(action.id).weaponClass;
+        if (category.id === 'combat' && actionWeaponFilter && weaponClass !== actionWeaponFilter && weaponClass !== 'any') continue;
+        appendAction(secondary, action);
+      }
+    }
+    actionTabs.append(primary, secondary);
+    if (focusKey) {
+      const controls = [...actionTabs.querySelectorAll('button, summary')];
+      const target = controls.find((control) => control.dataset[focusKey] === focusValue)
+        ?? controls.find((control) => control.dataset.action === state.action)
+        ?? controls.find((control) => control.dataset.primaryAction === activeCategory);
+      target?.focus();
     }
   };
 
@@ -1516,7 +1768,7 @@ export async function startStudio() {
   function updateScopeNote() {
     const action = currentAction();
     scopeNote.textContent = state.scope === 'all'
-      ? `all ${actionIds.length} actions · every frame`
+      ? `all ${Object.keys(bundle.actions).length} actions · every frame`
       : `${state.action} · frame ${state.frame + 1}/${frameCount()} · ${action.frameDurationMs} ms`;
   }
 
@@ -2103,6 +2355,7 @@ export async function startStudio() {
     }
     if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return;
     if (event.code === 'Space') {
+      if (target instanceof HTMLElement && target.closest('button, summary, select, a[href], [contenteditable="true"]')) return;
       event.preventDefault();
       setPlaying(!state.playing);
     } else if (event.key.toLowerCase() === 's') {
@@ -2120,9 +2373,8 @@ export async function startStudio() {
       const ids = [null, ...Object.keys(bundle.weapons ?? {})];
       const current = ids.indexOf(state.weapon);
       const next = (current + (event.key.toLowerCase() === 'e' ? 1 : -1) + ids.length) % ids.length;
-      state.weapon = ids[next];
+      equipWeapon(ids[next]);
       renderItemGroup(weaponList, 'weapon', state.weapon);
-      onCharacterGearChanged('weapon');
     }
   });
 
@@ -2140,11 +2392,13 @@ export async function startStudio() {
     bundle = nextBundle;
     vp = bundle.viewport;
     cell = bundle.cell;
-    actionIds = Object.keys(bundle.actions ?? {});
+    openActionGroups.clear();
+    actionWeaponFilter = null;
     outfitCatalog = [{ id: 'none', label: 'Base only' }, ...Object.values(bundle.outfits ?? {})];
     outfitLabel = (id) => outfitCatalog.find((outfit) => outfit.id === id)?.label ?? id;
     const cached = rigStates.get(entry.id);
     state = cached ?? createRigState(bundle, applyParams);
+    revealAction(state.action);
     if (cached && overridesByRig[entry.id]) state.overrides = overridesByRig[entry.id];
     rigStates.set(entry.id, state);
     overridesByRig[entry.id] = state.overrides;
