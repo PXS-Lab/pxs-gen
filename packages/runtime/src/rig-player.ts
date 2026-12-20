@@ -74,6 +74,11 @@ const PROFILE_DIRECTIONS: Readonly<Record<string, RigDirectionTable>> = {
     canonical: ['S', 'E', 'N'],
     mirror: [{ from: 'E', to: 'W', flipX: true }],
   },
+  studio_64: {
+    codes: ['S', 'E', 'N', 'W'],
+    canonical: ['S', 'E', 'N'],
+    mirror: [{ from: 'E', to: 'W', flipX: true }],
+  },
 };
 
 const RIG_SLOT_IDS: readonly RigSlotId[] = ['weapon', 'weapon_float', 'headgear', 'hair_top'];

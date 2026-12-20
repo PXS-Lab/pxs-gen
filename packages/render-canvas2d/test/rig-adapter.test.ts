@@ -185,6 +185,7 @@ function loadRig(name: string): RigCharacterBundle {
 
 const sideRig = loadRig('side_chibi_64_mvp');
 const cozyRig = loadRig('cozy_48_pilot');
+const studioRig = loadRig('studio_64_pilot');
 
 interface MockRigElement extends MockHTMLElement {
   rig: RigCharacterBundle | null;
@@ -336,10 +337,11 @@ test('definePxsRig registers pxs-rig once with the expected observed attributes'
 for (const [name, bundle] of [
   ['side_chibi_64_mvp', sideRig],
   ['cozy_48_pilot', cozyRig],
+  ['studio_64_pilot', studioRig],
 ] as const) {
-  test(`<pxs-rig> renders ${name} raw and rle-b64/1-transcoded bundles pixel-identically`, () => {
+  test(`<pxs-rig> renders ${name} explicit raw and shipped rle bundles pixel-identically`, () => {
     raf.reset();
-    const raw = mountRig(bundle);
+    const raw = mountRig(transcodeRigBundle(bundle, 'raw-b64/1'));
     raf.tick(0);
     const rawPixels = Uint8ClampedArray.from(raw.context.lastDraw.image.data);
     assert.equal(raw.context.lastDraw.x, 0);
@@ -354,8 +356,7 @@ for (const [name, bundle] of [
     assert.equal(raf.pending.size, 0);
 
     raf.reset();
-    const transcoded = transcodeRigBundle(bundle, 'rle-b64/1');
-    const rle = mountRig(transcoded);
+    const rle = mountRig(bundle);
     raf.tick(0);
     assert.deepEqual(Array.from(rle.context.lastDraw.image.data), Array.from(rawPixels));
     rle.element.disconnectedCallback();

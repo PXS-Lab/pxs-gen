@@ -54,7 +54,7 @@
   <main>
     <header>
       <h1>Rig Canvas 2D adapter</h1>
-      <p class="hint">Standalone <code>&lt;pxs-rig&gt;</code> demo over the built <code>dist/</code> subpaths, with both shipped rigs and a
+      <p class="hint">Standalone <code>&lt;pxs-rig&gt;</code> demo over the built <code>dist/</code> subpaths, with all three shipped rigs and a
         <code>raw-b64/1</code> / <code>rle-b64/1</code> codec comparison.</p>
     </header>
 
@@ -121,8 +121,8 @@
           </label>
           <label class="control">Indices codec
             <select id="codec-select">
-              <option value="raw-b64/1" selected>raw-b64/1 (legacy)</option>
-              <option value="rle-b64/1">rle-b64/1</option>
+              <option value="raw-b64/1">raw-b64/1 (legacy)</option>
+              <option value="rle-b64/1" selected>rle-b64/1</option>
             </select>
           </label>
         </div>
@@ -149,10 +149,12 @@
     const RIG_PATHS = {
       side_chibi_64_mvp: '../../packages/workspace/rigs/side_chibi_64_mvp/rig.json',
       cozy_48_pilot: '../../packages/workspace/rigs/cozy_48_pilot/rig.json',
+      studio_64_pilot: '../../packages/workspace/rigs/studio_64_pilot/rig.json',
     };
     const PROFILE_DIRECTIONS = {
       side_chibi_64: ['R', 'L'],
       cozy_48: ['S', 'E', 'N', 'W'],
+      studio_64: ['S', 'E', 'N', 'W'],
     };
     const PALETTE_ORDER = ['original', 'ember', 'frost', 'forest'];
 

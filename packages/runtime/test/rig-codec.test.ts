@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { gzipSync } from 'node:zlib';
 
 import {
   decodeRigIndices,
@@ -61,12 +60,14 @@ function indexedLayers(bundle: RigCharacterBundle): IndexedRef[] {
 
 const SIDE = loadRig('side_chibi_64_mvp');
 const COZY = loadRig('cozy_48_pilot');
+const STUDIO = loadRig('studio_64_pilot');
 const RIGS: ReadonlyArray<[string, RigCharacterBundle, number]> = [
   ['side_chibi_64_mvp', SIDE, 151],
   ['cozy_48_pilot', COZY, 101],
+  ['studio_64_pilot', STUDIO, 101],
 ];
 
-test('enumerates every indexed layer in both shipped rigs', () => {
+test('enumerates every indexed layer in all three shipped rigs', () => {
   for (const [name, rig, expectedCount] of RIGS) {
     const refs = indexedLayers(rig);
     assert.equal(refs.length, expectedCount, `${name} indexed layer count`);
@@ -77,24 +78,28 @@ test('enumerates every indexed layer in both shipped rigs', () => {
   assert.equal(indexedLayers(SIDE).filter((ref) => ref.path.startsWith('hats.')).length, 2);
   assert.equal(indexedLayers(COZY).filter((ref) => ref.path.startsWith('weapons.')).length, 1);
   assert.equal(indexedLayers(COZY).filter((ref) => ref.path.startsWith('hats.')).length, 1);
+  assert.equal(indexedLayers(STUDIO).filter((ref) => ref.path.endsWith('.strip')).length, 3);
+  assert.equal(indexedLayers(STUDIO).filter((ref) => ref.path.startsWith('weapons.')).length, 1);
+  assert.equal(indexedLayers(STUDIO).filter((ref) => ref.path.startsWith('hats.')).length, 1);
 });
 
-test('bit-exact raw/rle round-trip for every indexed layer', () => {
+test('bit-exact raw/rle round-trip for every shipped indexed layer', () => {
   for (const [name, rig] of RIGS) {
     for (const ref of indexedLayers(rig)) {
       const expectedLength = ref.sprite.width * ref.sprite.height;
+      assert.equal(ref.sprite.codec, 'rle-b64/1', `${name}:${ref.path} shipped codec`);
       const raw = decodeRigIndices(ref.sprite, expectedLength);
       assert.equal(raw.length, expectedLength, `${name}:${ref.path} length`);
-      assert.equal(ref.sprite.indices, Buffer.from(raw).toString('base64'), `${name}:${ref.path} legacy base64`);
 
       const rawEncoded = encodeRigIndices(raw);
       assert.equal(rawEncoded.codec, 'raw-b64/1');
-      assert.equal(rawEncoded.data, ref.sprite.indices, `${name}:${ref.path} raw encode`);
+      assert.equal(rawEncoded.data, Buffer.from(raw).toString('base64'), `${name}:${ref.path} raw encode`);
       assert.deepEqual(decodeRigIndices({ indices: rawEncoded.data }, expectedLength), raw);
       assert.deepEqual(decodeRigIndices({ indices: rawEncoded.data, codec: 'raw-b64/1' }, expectedLength), raw);
 
       const rleEncoded = encodeRigIndices(raw, 'rle-b64/1');
       assert.equal(rleEncoded.codec, 'rle-b64/1');
+      assert.equal(rleEncoded.data, ref.sprite.indices, `${name}:${ref.path} shipped rle encode`);
       const rleDecoded = decodeRigIndices({ indices: rleEncoded.data, codec: 'rle-b64/1' }, expectedLength);
       assert.equal(Buffer.compare(Buffer.from(rleDecoded), Buffer.from(raw)), 0, `${name}:${ref.path} rle round-trip`);
     }
@@ -120,12 +125,16 @@ test('rle-b64/1 splits runs longer than 255 and preserves alternating values', (
 
 test('transcodeRigBundle is immutable and raw -> rle -> raw round-trips exactly', () => {
   for (const [name, rig] of RIGS) {
-    const originalJson = JSON.stringify(rig);
-    const rleBundle = transcodeRigBundle(rig, 'rle-b64/1');
-    assert.equal(JSON.stringify(rig), originalJson, `${name} input mutated by rle transcode`);
+    const shippedJson = JSON.stringify(rig);
+    const raw = transcodeRigBundle(rig, 'raw-b64/1');
+    const originalJson = JSON.stringify(raw);
+    const rleBundle = transcodeRigBundle(raw, 'rle-b64/1');
+    assert.equal(JSON.stringify(rig), shippedJson, `${name} shipped input mutated by raw transcode`);
+    assert.equal(JSON.stringify(raw), originalJson, `${name} input mutated by rle transcode`);
+    assert.deepEqual(rleBundle, rig, `${name} raw -> rle equals shipped bundle`);
 
     const rleRefs = indexedLayers(rleBundle);
-    const rawRefs = indexedLayers(rig);
+    const rawRefs = indexedLayers(raw);
     assert.equal(rleRefs.length, rawRefs.length);
     for (let i = 0; i < rleRefs.length; i++) {
       const rleRef = rleRefs[i]!;
@@ -141,7 +150,7 @@ test('transcodeRigBundle is immutable and raw -> rle -> raw round-trips exactly'
     const rleJson = JSON.stringify(rleBundle);
     const back = transcodeRigBundle(rleBundle, 'raw-b64/1');
     assert.equal(JSON.stringify(rleBundle), rleJson, `${name} input mutated by raw transcode`);
-    assert.deepEqual(back, rig, `${name} raw -> rle -> raw equality`);
+    assert.deepEqual(back, raw, `${name} raw -> rle -> raw equality`);
     assert.equal(JSON.stringify(back), originalJson, `${name} raw -> rle -> raw JSON equality`);
   }
 });
@@ -211,7 +220,7 @@ test('strict rejection of malformed indices, lengths, codecs and dimensions', ()
   assert.throws(() => transcodeRigBundle(SIDE, undefined as unknown as RigIndicesCodec), /unsupported rig indices codec/);
 
   // transcodeRigBundle validates each sprite's decoded length against width * height.
-  const malformed = JSON.parse(JSON.stringify(SIDE)) as RigCharacterBundle;
+  const malformed = transcodeRigBundle(SIDE, 'raw-b64/1');
   const single = malformed.actions.walk!;
   assert.ok(single.strip !== undefined);
   single.strip.indices = b64([1, 2, 3]);
@@ -221,36 +230,25 @@ test('strict rejection of malformed indices, lengths, codecs and dimensions', ()
   );
 });
 
-test('benchmark rle-b64/1 against pretty, compact, raw and gzip JSON', () => {
+test('benchmark shipped rle-b64/1 against raw-base pretty and compact JSON', () => {
   const benchmark: Record<string, {
-    prettyBytes: number;
-    compactBytes: number;
+    rawPrettyBytes: number;
     rawCompactBytes: number;
     rleCompactBytes: number;
-    gzipCompactBytes: number;
     rleReductionPct: number;
   }> = {};
   for (const [name, rig] of RIGS) {
-    const prettyBytes = Buffer.byteLength(JSON.stringify(rig, null, 2));
-    const compactJson = JSON.stringify(rig);
-    const compactBytes = Buffer.byteLength(compactJson);
-    const rawJson = JSON.stringify(transcodeRigBundle(rig, 'raw-b64/1'));
-    const rawCompactBytes = Buffer.byteLength(rawJson);
-    const rleJson = JSON.stringify(transcodeRigBundle(rig, 'rle-b64/1'));
-    const rleCompactBytes = Buffer.byteLength(rleJson);
-    const gzipCompactBytes = gzipSync(Buffer.from(compactJson)).length;
-    const rleReductionPct = Number((((prettyBytes - rleCompactBytes) / prettyBytes) * 100).toFixed(2));
-    benchmark[name] = {
-      prettyBytes,
-      compactBytes,
-      rawCompactBytes,
-      rleCompactBytes,
-      gzipCompactBytes,
-      rleReductionPct,
-    };
+    const rawBundle = transcodeRigBundle(rig, 'raw-b64/1');
+    const rawPrettyBytes = Buffer.byteLength(JSON.stringify(rawBundle, null, 2));
+    const rawCompactBytes = Buffer.byteLength(JSON.stringify(rawBundle));
+    const shippedJson = readFileSync(new URL(`../../workspace/rigs/${name}/rig.json`, import.meta.url), 'utf8');
+    assert.equal(shippedJson, JSON.stringify(rig), `${name} shipped compact JSON`);
+    const rleCompactBytes = Buffer.byteLength(shippedJson);
+    const rleReductionPct = Number((((rawPrettyBytes - rleCompactBytes) / rawPrettyBytes) * 100).toFixed(2));
+    benchmark[name] = { rawPrettyBytes, rawCompactBytes, rleCompactBytes, rleReductionPct };
     assert.ok(
-      rleCompactBytes < 0.25 * prettyBytes,
-      `${name}: rleCompactBytes ${rleCompactBytes} must be < 25% of prettyBytes ${prettyBytes}`,
+      rleCompactBytes < 0.25 * rawPrettyBytes,
+      `${name}: rleCompactBytes ${rleCompactBytes} must be < 25% of rawPrettyBytes ${rawPrettyBytes}`,
     );
     assert.ok(
       rleCompactBytes < rawCompactBytes,
