@@ -387,6 +387,8 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
   const emitter = renderSide2Frame(
     JSON.parse(await readFile(join(REPO_ROOT, 'packages/workspace/actions/side_chibi_64/attack.json'), 'utf8')).frames[0],
     profile,
+    0,
+    'attack',
   );
   const base = { width: 64, height: 64, rgba: emitter.rgba };
   const gear: GearSprite = {

@@ -407,7 +407,7 @@ export function resolveWeaponFloatSocket(
 }
 
 /** Renders one side2 chibi frame from a declarative action keyframe. */
-export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameIndex = 0, actionId = ''): FrameResult {
+export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameIndex: number, actionId: string): FrameResult {
   const body = profile.body, ik = profile.ikParams, cell = profile.cell;
   const footY = profile.footY;
   const headYawDeg = kf.headYawDeg ?? profile.perspective.headYawDeg;
