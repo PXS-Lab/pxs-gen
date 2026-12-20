@@ -17,6 +17,21 @@ interface ManifestRig {
   default?: boolean;
 }
 
+interface ViewerVfxAsset {
+  schemaVersion: 'vfx-asset/1';
+  id: string;
+  label: string;
+  frameDurationMs: number;
+  loop: boolean;
+  cell: number;
+  strip: { width: number; height: number };
+}
+
+interface ViewerVfxBank {
+  schemaVersion: 'vfx-bank/1';
+  assets: Record<string, ViewerVfxAsset>;
+}
+
 interface ViewerAppModule {
   TOPDOWN_DIRECTIONS: readonly string[];
   DEFAULT_LAYER_ORDER: readonly string[];
@@ -36,6 +51,15 @@ interface ViewerAppModule {
     fetchImpl?: (url: string, init?: unknown) => Promise<{ ok: boolean; status?: number; json(): Promise<unknown> }>,
     url?: string,
   ): Promise<ManifestRig[]>;
+  VFX_BANK_URL: string;
+  parseVfxBank(data: unknown): ViewerVfxBank;
+  fetchVfxBank(
+    fetchImpl?: (url: string, init?: unknown) => Promise<{ ok: boolean; status?: number; json(): Promise<unknown> }>,
+    url?: string,
+  ): Promise<ViewerVfxBank>;
+  vfxGalleryItems(bank: ViewerVfxBank): readonly { id: string; label: string }[];
+  vfxToggleState(enabled: boolean): { ariaPressed: 'true' | 'false'; label: 'VFX on' | 'VFX off' };
+  vfxPreviewFrameIndex(asset: ViewerVfxAsset, elapsedMs: number): number;
   selectInitialRig(rigs: ManifestRig[], requestedId: string | null): ManifestRig;
   isValidRigId(rigId: unknown): boolean;
   slotsApiUrl(rigId: string, multiRig?: boolean): string;
@@ -56,6 +80,40 @@ async function loadViewerApp(): Promise<ViewerAppModule> {
 
 function legacyAction() {
   return { id: 'idle', strip: { width: 64 }, sockets: [], hairLayers: {}, outfits: {} };
+}
+
+const REQUIRED_VFX_IDS = [
+  'vfx_slash_arc',
+  'vfx_slash_after',
+  'vfx_cast_charge',
+  'vfx_cast_burst',
+  'vfx_roll_ball',
+  'vfx_skid_dust',
+] as const;
+
+function vfxBankFixture(): ViewerVfxBank {
+  const palette = [[0, 0, 0], [255, 255, 255], [255, 160, 0], [255, 0, 0]];
+  return {
+    schemaVersion: 'vfx-bank/1',
+    assets: Object.fromEntries(REQUIRED_VFX_IDS.map((id) => [id, {
+      schemaVersion: 'vfx-asset/1' as const,
+      id,
+      label: id.replaceAll('vfx_', '').replaceAll('_', ' '),
+      frameDurationMs: 100,
+      loop: true,
+      cell: 1,
+      strip: {
+        width: 3,
+        height: 1,
+        transparentIndex: 0,
+        palette,
+        indices: Buffer.from([1, 0, 1, 0, 1, 0]).toString('base64'),
+        codec: 'rle-b64/1',
+        groups: ['outline', 'glow', 'core', 'accent'],
+        luts: { original: palette, ember: palette, frost: palette, forest: palette },
+      },
+    }])),
+  };
 }
 
 function multiDirectionAction() {
@@ -169,6 +227,49 @@ test('viewer shell exposes manifest rig switcher, adaptive direction control and
     const labelNode = value.parent?.children.find((child) => child.tag === 'span');
     assert.equal(textContent(labelNode ?? value).trim(), label, `stat-${id} label`);
   }
+});
+
+test('viewer shell exposes an accessible VFX toggle, gallery and standalone preview', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const toggle = byDomId(root, 'vfx-toggle');
+  assert.ok(toggle, 'VFX toggle present');
+  assert.equal(toggle.tag, 'button');
+  assert.equal(toggle.attrs['aria-pressed'], 'true');
+  const gallery = byDomId(root, 'vfx-gallery');
+  assert.ok(gallery, 'VFX gallery present');
+  assert.equal(gallery.attrs.role, 'group');
+  assert.ok(gallery.attrs['aria-label']?.length);
+  assert.equal(byDomId(root, 'vfx-preview')?.tag, 'canvas');
+});
+
+test('Viewer VFX helpers load banks, list six assets, expose toggle state and select preview frames', async () => {
+  const app = await loadViewerApp();
+  const fixture = vfxBankFixture();
+  const requestedUrls: string[] = [];
+  const fetched = await app.fetchVfxBank(async (url) => {
+    requestedUrls.push(url);
+    return { ok: true, json: async () => fixture };
+  });
+  assert.deepEqual(requestedUrls, [app.VFX_BANK_URL]);
+  assert.equal(app.VFX_BANK_URL, './assets/vfx-bank.json');
+  assert.deepEqual(fetched, fixture);
+  assert.deepEqual(app.parseVfxBank(fixture), fixture);
+  assert.throws(() => app.parseVfxBank({ schemaVersion: 'wrong', assets: {} }), /invalid VFX bank/);
+  await assert.rejects(
+    app.fetchVfxBank(async () => ({ ok: false, status: 404, json: async () => ({}) })),
+    /VFX bank/,
+  );
+
+  const gallery = app.vfxGalleryItems(fetched);
+  assert.deepEqual(gallery.map((item) => item.id), REQUIRED_VFX_IDS);
+  assert.ok(gallery.every((item) => item.label.length > 0));
+  assert.deepEqual(app.vfxToggleState(true), { ariaPressed: 'true', label: 'VFX on' });
+  assert.deepEqual(app.vfxToggleState(false), { ariaPressed: 'false', label: 'VFX off' });
+
+  const asset = fetched.assets.vfx_slash_arc!;
+  assert.deepEqual([0, 99, 100, 299, 300, 650].map((ms) => app.vfxPreviewFrameIndex(asset, ms)), [0, 0, 1, 2, 0, 2]);
+  const nonLooping = { ...asset, loop: false };
+  assert.deepEqual([0, 100, 299, 300, 1000].map((ms) => app.vfxPreviewFrameIndex(nonLooping, ms)), [0, 1, 2, 2, 2]);
 });
 
 test('viewer app is manifest-driven and derives shell behavior from arbitrary rig bundles', async () => {
