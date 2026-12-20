@@ -1,0 +1,66 @@
+# Rig Canvas 2D demo
+
+Standalone page for the built `pxs-gen/runtime` and `pxs-gen/render-canvas2d` subpaths. It mounts `<pxs-rig>`
+with both shipped rigs (`side_chibi_64_mvp` and `cozy_48_pilot`), exposes every player control, and compares a
+legacy `raw-b64/1` bundle with a transcoded `rle-b64/1` bundle.
+
+## Build
+
+The page imports the emitted `dist/` modules through an import map, so build first from the repository root:
+
+```sh
+npm run build
+```
+
+## Serve
+
+Serve the repository root from the worktree on a temporary port other than `4173`, then open the demo:
+
+```sh
+python3 -m http.server 4188 --bind 127.0.0.1
+# http://127.0.0.1:4188/examples/rig-canvas2d/
+```
+
+The page fetches rigs from `packages/workspace/rigs/side_chibi_64_mvp/rig.json` and
+`packages/workspace/rigs/cozy_48_pilot/rig.json`, so the server root must be the repository root.
+
+## Controls
+
+| Control | DOM id | Notes |
+| --- | --- | --- |
+| Rig | `#rig-select` | Switches profile, action list, direction set, catalog options and canvas size |
+| Action | `#action-select` | 7 actions for side (`idle`, `walk`, `run`, `jump`, `attack`, `hit`, `cast`); `walk` for cozy |
+| Direction | `#direction-select` | `R`/`L` for side; `S`/`E`/`N`/`W` for cozy |
+| Outfit | `#outfit-select` | `none` plus the rig's outfit catalog; defaults to `defaultOutfit` |
+| Weapon | `#weapon-select` | `none` plus the rig's weapon catalog |
+| Hat | `#hat-select` | `none` plus the rig's hat catalog |
+| Palette | `#palette-select` | `original` plus the LUT presets the rig provides (`ember`, `frost`, `forest`) |
+| Hair mode | `#hair-mode-select` | `default`, `helmet`, `hat`, `accessory` |
+| Carry mode | `#carry-mode-select` | `default`, `float`, `back`, `hand` |
+| Unified outline | `#unified-outline` | Checkbox |
+| Scale | `#scale-select` | `1×`–`8×` canvas CSS scale |
+| Flip | `#flip` | Checkbox |
+| Paused | `#paused` | Checkbox |
+| Indices codec | `#codec-select` | `raw-b64/1` or `rle-b64/1`, transcoded with `transcodeRigBundle` |
+
+`<pxs-rig>` maps `action`, `direction`, `outfit`, `weapon`, `hat`, `palette`, `scale`, `flip` and `paused` to
+attributes. `hairMode`, `carryMode` and `unifiedOutline` are player-only options and are applied to the element's
+controller player.
+
+## Readouts and headless hooks
+
+- `#state-readout` reflects the active controls and live player state in `data-rig`, `data-action`,
+  `data-direction`, `data-player-action`, `data-player-direction`, `data-frame`, `data-codec`, `data-parity`,
+  `data-canvas-width`, `data-canvas-height` and `data-errors`; `data-ready="true"` marks the first rendered frame.
+- `#payload-sizes` reports pretty/compact/`raw-b64/1`/`rle-b64/1` byte sizes and the reduction versus pretty JSON in
+  `data-pretty`, `data-compact`, `data-raw`, `data-rle` and `data-reduction-pct`.
+- `#codec-parity` compares one deterministic frame (`step(0)` + `renderFrame()`) rendered from the raw and RLE
+  bundles with identical controls and reports `data-parity="true"` with the compared RGBA byte count.
+- `#demo-errors` lists page errors and unhandled rejections (`data-error-count`).
+- `window.__rigDemo.snapshot()` returns the same state as JSON for headless checks.
+
+## Proof artifacts
+
+Headless proof notes are gitignored and live outside the package tree at
+`.mstar/notes/2026-12-20/wave3-adapter-proof/` (repository root): `README.md`, `codec-benchmark.json`,
+`headless-check.json` and `demo-screenshot.png`.
