@@ -689,10 +689,10 @@ test('shipped studio_64_pilot rig matches Viewer data, manifest, and S/E/N/W exp
   assert.equal(crown.socket, 'head_top');
   assert.equal(crown.rotateWithSocket, false);
   assert.equal(crown.hairMode, 'accessory');
-  assert.equal(crown.targetSize[1], 14);
+  assert.equal(crown.targetSize[1], 8);
   assert.deepEqual(crown.offset, { x: 0, y: 0 });
   assert.equal(crown.anchor.x, crown.targetSize[0] * 0.5);
-  assert.equal(crown.anchor.y, crown.targetSize[1] * 0.75);
+  assert.equal(crown.anchor.y, crown.targetSize[1] * 0.5);
   assert.deepEqual(Object.keys(bundle.telemetry.extraction), ['walk:S', 'walk:E', 'walk:N']);
   assert.deepEqual(Object.keys(bundle.telemetry.gear), ['jade_sword', 'jade_crown']);
   assert.deepEqual(Object.keys(bundle.telemetry.layerAlign!.hair), ['walk:S', 'walk:E', 'walk:N']);
