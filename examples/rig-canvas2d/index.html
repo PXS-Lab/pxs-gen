@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pxs-gen rig Canvas 2D demo</title>
+  <link rel="icon" href="data:,">
+  <script type="importmap">
+    {
+      "imports": {
+        "pxs-gen/protocol": "../../dist/protocol/src/index.js",
+        "pxs-gen/pixel": "../../dist/pixel/src/index.js",
+        "pxs-gen/runtime": "../../dist/runtime/src/index.js",
+        "pxs-gen/render-canvas2d": "../../dist/render-canvas2d/src/index.js"
+      }
+    }
+  </script>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 2rem; background: #15151c; color: #f4f4f5; font: 15px/1.5 system-ui, sans-serif; }
+    main { max-width: 1040px; margin: 0 auto; display: grid; gap: 1.25rem; }
+    h1 { margin: 0; font-size: 1.6rem; }
+    h2 { margin: 0 0 0.5rem; font-size: 1rem; text-transform: uppercase; letter-spacing: 0.06em; color: #a1a1aa; }
+    p { margin: 0; }
+    code { background: #27272a; padding: 0.1rem 0.3rem; border-radius: 4px; }
+    .layout { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+    @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } }
+    .panel { background: #1d1d26; border: 1px solid #3f3f46; border-radius: 10px; padding: 1rem; }
+    .stage-wrap { display: grid; place-items: center; min-height: 340px; border-radius: 8px; border: 1px solid #3f3f46;
+      background-color: #101016;
+      background-image: linear-gradient(45deg, #1a1a22 25%, transparent 25%, transparent 75%, #1a1a22 75%),
+        linear-gradient(45deg, #1a1a22 25%, transparent 25%, transparent 75%, #1a1a22 75%);
+      background-position: 0 0, 8px 8px;
+      background-size: 16px 16px;
+    }
+    pxs-rig { display: block; line-height: 0; }
+    #state-readout { display: block; margin-top: 0.75rem; font: 13px/1.4 ui-monospace, monospace; color: #d4d4d8; }
+    .controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.65rem 0.9rem; }
+    .control { display: grid; gap: 0.2rem; font-size: 0.82rem; color: #a1a1aa; }
+    select { width: 100%; padding: 0.35rem 0.4rem; background: #101016; color: #f4f4f5; border: 1px solid #52525b; border-radius: 6px; font: inherit; }
+    .checks { display: flex; flex-wrap: wrap; gap: 0.75rem 1.1rem; margin-top: 0.85rem; }
+    .check { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.88rem; }
+    .readouts { display: grid; gap: 0.5rem; }
+    #payload-sizes, #codec-parity, #demo-errors { font: 13px/1.5 ui-monospace, monospace; }
+    #codec-parity { color: #86efac; }
+    #codec-parity[data-parity="false"] { color: #fca5a5; }
+    #demo-errors { color: #a1a1aa; }
+    #demo-errors[data-error-count]:not([data-error-count="0"]) { color: #fca5a5; }
+    .hint { color: #a1a1aa; font-size: 0.88rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Rig Canvas 2D adapter</h1>
+      <p class="hint">Standalone <code>&lt;pxs-rig&gt;</code> demo over the built <code>dist/</code> subpaths, with both shipped rigs and a
+        <code>raw-b64/1</code> / <code>rle-b64/1</code> codec comparison.</p>
+    </header>
+
+    <div class="layout">
+      <section class="panel" aria-label="Rig stage">
+        <div class="stage-wrap">
+          <pxs-rig id="stage" action="idle" direction="R" palette="original" scale="4"></pxs-rig>
+        </div>
+        <output id="state-readout" data-ready="false" data-rig="" data-action="" data-direction=""
+          data-player-action="" data-player-direction="" data-frame="" data-codec="" data-parity="false"
+          data-canvas-width="" data-canvas-height="" data-errors="0">Loading rigs…</output>
+      </section>
+
+      <form id="controls" class="panel" autocomplete="off" aria-label="Rig controls">
+        <div class="controls">
+          <label class="control">Rig
+            <select id="rig-select"></select>
+          </label>
+          <label class="control">Action
+            <select id="action-select"></select>
+          </label>
+          <label class="control">Direction
+            <select id="direction-select"></select>
+          </label>
+          <label class="control">Outfit
+            <select id="outfit-select"></select>
+          </label>
+          <label class="control">Weapon
+            <select id="weapon-select"></select>
+          </label>
+          <label class="control">Hat
+            <select id="hat-select"></select>
+          </label>
+          <label class="control">Palette
+            <select id="palette-select"></select>
+          </label>
+          <label class="control">Hair mode
+            <select id="hair-mode-select">
+              <option value="" selected>default</option>
+              <option value="helmet">helmet</option>
+              <option value="hat">hat</option>
+              <option value="accessory">accessory</option>
+            </select>
+          </label>
+          <label class="control">Carry mode
+            <select id="carry-mode-select">
+              <option value="" selected>default</option>
+              <option value="float">float</option>
+              <option value="back">back</option>
+              <option value="hand">hand</option>
+            </select>
+          </label>
+          <label class="control">Scale
+            <select id="scale-select">
+              <option value="1">1×</option>
+              <option value="2">2×</option>
+              <option value="3">3×</option>
+              <option value="4" selected>4×</option>
+              <option value="5">5×</option>
+              <option value="6">6×</option>
+              <option value="7">7×</option>
+              <option value="8">8×</option>
+            </select>
+          </label>
+          <label class="control">Indices codec
+            <select id="codec-select">
+              <option value="raw-b64/1" selected>raw-b64/1 (legacy)</option>
+              <option value="rle-b64/1">rle-b64/1</option>
+            </select>
+          </label>
+        </div>
+        <div class="checks">
+          <label class="check"><input id="unified-outline" type="checkbox"> unified outline</label>
+          <label class="check"><input id="flip" type="checkbox"> flip</label>
+          <label class="check"><input id="paused" type="checkbox"> paused</label>
+        </div>
+      </form>
+    </div>
+
+    <section class="panel readouts" aria-label="Codec readout">
+      <h2>Codec readout</h2>
+      <p id="payload-sizes" data-rig="" data-pretty="" data-compact="" data-raw="" data-rle="" data-reduction-pct="">Calculating payload sizes…</p>
+      <p id="codec-parity" data-parity="false" data-parity-bytes="0" data-action="" data-direction="">Pixel parity: pending.</p>
+      <p id="demo-errors" data-error-count="0">Errors: none</p>
+    </section>
+  </main>
+
+  <script type="module">
+    import { createRigPlayer, transcodeRigBundle } from 'pxs-gen/runtime';
+    import { definePxsRig } from 'pxs-gen/render-canvas2d';
+
+    const RIG_PATHS = {
+      side_chibi_64_mvp: '../../packages/workspace/rigs/side_chibi_64_mvp/rig.json',
+      cozy_48_pilot: '../../packages/workspace/rigs/cozy_48_pilot/rig.json',
+    };
+    const PROFILE_DIRECTIONS = {
+      side_chibi_64: ['R', 'L'],
+      cozy_48: ['S', 'E', 'N', 'W'],
+    };
+    const PALETTE_ORDER = ['original', 'ember', 'frost', 'forest'];
+
+    const byId = (id) => document.getElementById(id);
+    const controls = {
+      rig: byId('rig-select'),
+      action: byId('action-select'),
+      direction: byId('direction-select'),
+      outfit: byId('outfit-select'),
+      weapon: byId('weapon-select'),
+      hat: byId('hat-select'),
+      palette: byId('palette-select'),
+      hairMode: byId('hair-mode-select'),
+      carryMode: byId('carry-mode-select'),
+      unifiedOutline: byId('unified-outline'),
+      scale: byId('scale-select'),
+      flip: byId('flip'),
+      paused: byId('paused'),
+      codec: byId('codec-select'),
+    };
+    const stage = byId('stage');
+    const statusEl = byId('state-readout');
+    const payloadEl = byId('payload-sizes');
+    const parityEl = byId('codec-parity');
+    const errorsEl = byId('demo-errors');
+    const encoder = new TextEncoder();
+
+    const errors = [];
+    function recordError(message) {
+      errors.push(String(message));
+      errorsEl.dataset.errorCount = String(errors.length);
+      statusEl.dataset.errors = String(errors.length);
+      errorsEl.textContent = `Errors (${errors.length}): ${errors.join(' | ')}`;
+    }
+    window.addEventListener('error', (event) => recordError(event.message || event.error || 'window error'));
+    window.addEventListener('unhandledrejection', (event) => {
+      recordError(event.reason instanceof Error ? event.reason.message : String(event.reason));
+    });
+
+    definePxsRig();
+
+    const bundleSources = {};
+    const codecBundles = {};
+    const payloadCache = {};
+
+    function transcode(rigId, codec) {
+      codecBundles[rigId] ??= {
+        'raw-b64/1': transcodeRigBundle(bundleSources[rigId], 'raw-b64/1'),
+        'rle-b64/1': transcodeRigBundle(bundleSources[rigId], 'rle-b64/1'),
+      };
+      return codecBundles[rigId][codec];
+    }
+
+    function byteLength(text) {
+      return encoder.encode(text).length;
+    }
+
+    function payloadBytes(rigId) {
+      if (payloadCache[rigId]) return payloadCache[rigId];
+      const source = bundleSources[rigId];
+      const pretty = byteLength(JSON.stringify(source, null, 2));
+      const compact = byteLength(JSON.stringify(source));
+      const raw = byteLength(JSON.stringify(transcode(rigId, 'raw-b64/1')));
+      const rle = byteLength(JSON.stringify(transcode(rigId, 'rle-b64/1')));
+      const reductionPct = Number((((pretty - rle) / pretty) * 100).toFixed(2));
+      payloadCache[rigId] = { pretty, compact, raw, rle, reductionPct };
+      return payloadCache[rigId];
+    }
+
+    function setOptions(select, entries, value) {
+      select.replaceChildren(...entries.map(([optionValue, label]) => {
+        const option = document.createElement('option');
+        option.value = optionValue;
+        option.textContent = label;
+        return option;
+      }));
+      select.value = entries.some(([optionValue]) => optionValue === value) ? value : (entries[0]?.[0] ?? '');
+    }
+
+    function paletteNames(bundle) {
+      const action = Object.values(bundle.actions)[0];
+      const view = action?.directions ? Object.values(action.directions)[0] : action;
+      const luts = view?.strip?.luts ?? {};
+      return PALETTE_ORDER.filter((name) => Array.isArray(luts[name]));
+    }
+
+    function populateOptions(bundle) {
+      const actionIds = Object.keys(bundle.actions);
+      const defaultAction = Object.hasOwn(bundle.actions, 'idle') ? 'idle' : actionIds[0];
+      setOptions(controls.action, actionIds.map((id) => [id, id]), defaultAction);
+
+      const directions = PROFILE_DIRECTIONS[bundle.profile] ?? ['R'];
+      setOptions(controls.direction, directions.map((id) => [id, id]), directions[0]);
+
+      const outfits = [['', 'none'], ...Object.entries(bundle.outfits).map(([id, info]) => [id, info.label ?? id])];
+      setOptions(controls.outfit, outfits, bundle.defaultOutfit ?? '');
+      const weapons = [['', 'none'], ...Object.entries(bundle.weapons).map(([id, gear]) => [id, gear.label ?? id])];
+      setOptions(controls.weapon, weapons, '');
+      const hats = [['', 'none'], ...Object.entries(bundle.hats).map(([id, gear]) => [id, gear.label ?? id])];
+      setOptions(controls.hat, hats, '');
+
+      setOptions(controls.palette, paletteNames(bundle).map((name) => [name, name]), 'original');
+    }
+
+    function setBooleanAttribute(element, name, on) {
+      if (on) element.setAttribute(name, 'true');
+      else element.removeAttribute(name);
+    }
+
+    // hairMode/carryMode/unifiedOutline are player-only options with no <pxs-rig> attributes.
+    function applyPlayerExtras() {
+      const player = stage.controller?.player;
+      if (!player) return;
+      player.setHairMode(controls.hairMode.value || null);
+      player.setCarryMode(controls.carryMode.value || null);
+      player.setUnifiedOutline(controls.unifiedOutline.checked);
+    }
+
+    function mountStage(rigId) {
+      stage.rig = null;
+      stage.setAttribute('action', controls.action.value);
+      stage.setAttribute('direction', controls.direction.value);
+      stage.setAttribute('outfit', controls.outfit.value);
+      stage.setAttribute('weapon', controls.weapon.value);
+      stage.setAttribute('hat', controls.hat.value);
+      stage.setAttribute('palette', controls.palette.value);
+      stage.setAttribute('scale', controls.scale.value);
+      setBooleanAttribute(stage, 'flip', controls.flip.checked);
+      setBooleanAttribute(stage, 'paused', controls.paused.checked);
+      stage.rig = transcode(rigId, controls.codec.value);
+      applyPlayerExtras();
+    }
+
+    function currentConfig() {
+      return {
+        action: controls.action.value,
+        direction: controls.direction.value,
+        outfit: controls.outfit.value,
+        weapon: controls.weapon.value,
+        hat: controls.hat.value,
+        palette: controls.palette.value,
+        hairMode: controls.hairMode.value,
+        carryMode: controls.carryMode.value,
+        unifiedOutline: controls.unifiedOutline.checked,
+      };
+    }
+
+    function renderOneFrame(bundle, config) {
+      const player = createRigPlayer(bundle);
+      player.play(config.action);
+      player.setDirection(config.direction);
+      player.setOutfit(config.outfit || null);
+      player.setWeapon(config.weapon || null);
+      player.setHat(config.hat || null);
+      player.setPalette(config.palette);
+      player.setHairMode(config.hairMode || null);
+      player.setCarryMode(config.carryMode || null);
+      player.setUnifiedOutline(config.unifiedOutline);
+      player.step(0);
+      return player.renderFrame();
+    }
+
+    function checkParity(rigId, config) {
+      const rawFrame = renderOneFrame(transcode(rigId, 'raw-b64/1'), config);
+      const rleFrame = renderOneFrame(transcode(rigId, 'rle-b64/1'), config);
+      if (rawFrame.width !== rleFrame.width || rawFrame.height !== rleFrame.height) {
+        return { parity: false, bytes: 0 };
+      }
+      for (let index = 0; index < rawFrame.rgba.length; index += 1) {
+        if (rawFrame.rgba[index] !== rleFrame.rgba[index]) {
+          return { parity: false, bytes: rawFrame.rgba.length };
+        }
+      }
+      return { parity: true, bytes: rawFrame.rgba.length };
+    }
+
+    function updateReadouts() {
+      const rigId = controls.rig.value;
+      const config = currentConfig();
+      const codec = controls.codec.value;
+
+      const sizes = payloadBytes(rigId);
+      payloadEl.dataset.rig = rigId;
+      payloadEl.dataset.pretty = String(sizes.pretty);
+      payloadEl.dataset.compact = String(sizes.compact);
+      payloadEl.dataset.raw = String(sizes.raw);
+      payloadEl.dataset.rle = String(sizes.rle);
+      payloadEl.dataset.reductionPct = String(sizes.reductionPct);
+      payloadEl.textContent = `${rigId}: pretty ${sizes.pretty} B · compact ${sizes.compact} B · raw-b64/1 ${sizes.raw} B · rle-b64/1 ${sizes.rle} B (-${sizes.reductionPct}% vs pretty)`;
+
+      const parity = checkParity(rigId, config);
+      parityEl.dataset.parity = String(parity.parity);
+      parityEl.dataset.parityBytes = String(parity.bytes);
+      parityEl.dataset.action = config.action;
+      parityEl.dataset.direction = config.direction;
+      parityEl.textContent = parity.parity
+        ? `Pixel parity: raw-b64/1 and rle-b64/1 frames are identical (${parity.bytes} RGBA bytes, ${config.action}/${config.direction}).`
+        : `Pixel parity: MISMATCH between raw-b64/1 and rle-b64/1 at ${config.action}/${config.direction}.`;
+
+      const player = stage.controller?.player;
+      const playerState = player ? player.step(0) : null;
+      const canvas = stage.querySelector('canvas');
+      statusEl.dataset.rig = rigId;
+      statusEl.dataset.action = config.action;
+      statusEl.dataset.direction = config.direction;
+      statusEl.dataset.playerAction = playerState ? playerState.actionId : '';
+      statusEl.dataset.playerDirection = playerState ? playerState.direction : '';
+      statusEl.dataset.frame = playerState ? String(playerState.frameIndex) : '';
+      statusEl.dataset.codec = codec;
+      statusEl.dataset.parity = String(parity.parity);
+      statusEl.dataset.canvasWidth = canvas ? String(canvas.width) : '';
+      statusEl.dataset.canvasHeight = canvas ? String(canvas.height) : '';
+      statusEl.dataset.errors = String(errors.length);
+      const canvasLabel = canvas ? `${canvas.width}x${canvas.height}` : 'loading';
+      statusEl.textContent = `${rigId} · ${config.action} · ${config.direction} · ${codec} · ${canvasLabel}`;
+    }
+
+    function applySelectedRig() {
+      stage.rig = null;
+      populateOptions(bundleSources[controls.rig.value]);
+      mountStage(controls.rig.value);
+      updateReadouts();
+    }
+
+    window.__rigDemo = {
+      snapshot() {
+        const config = currentConfig();
+        const player = stage.controller?.player;
+        const state = player ? player.step(0) : null;
+        const canvas = stage.querySelector('canvas');
+        return {
+          ready: statusEl.dataset.ready === 'true',
+          rig: controls.rig.value,
+          codec: controls.codec.value,
+          controls: {
+            ...config,
+            scale: Number(controls.scale.value),
+            flip: controls.flip.checked,
+            paused: controls.paused.checked,
+          },
+          player: state
+            ? {
+                action: state.actionId,
+                direction: state.direction,
+                frameIndex: state.frameIndex,
+                frameCount: state.frameCount,
+                finished: state.finished,
+              }
+            : null,
+          parity: parityEl.dataset.parity === 'true',
+          parityBytes: Number(parityEl.dataset.parityBytes || 0),
+          payloadBytes: payloadCache[controls.rig.value] ?? null,
+          canvas: canvas
+            ? { width: canvas.width, height: canvas.height, cssWidth: canvas.style.width, cssHeight: canvas.style.height }
+            : null,
+          errors: [...errors],
+        };
+      },
+    };
+
+    controls.rig.addEventListener('change', applySelectedRig);
+    controls.codec.addEventListener('change', () => {
+      mountStage(controls.rig.value);
+      updateReadouts();
+    });
+    controls.action.addEventListener('change', () => {
+      stage.setAttribute('action', controls.action.value);
+      updateReadouts();
+    });
+    controls.direction.addEventListener('change', () => {
+      stage.setAttribute('direction', controls.direction.value);
+      updateReadouts();
+    });
+    for (const [key, name] of [['outfit', 'outfit'], ['weapon', 'weapon'], ['hat', 'hat'], ['palette', 'palette']]) {
+      controls[key].addEventListener('change', () => {
+        stage.setAttribute(name, controls[key].value);
+        updateReadouts();
+      });
+    }
+    for (const key of ['hairMode', 'carryMode', 'unifiedOutline']) {
+      controls[key].addEventListener('change', () => {
+        applyPlayerExtras();
+        updateReadouts();
+      });
+    }
+    controls.scale.addEventListener('change', () => {
+      stage.setAttribute('scale', controls.scale.value);
+      updateReadouts();
+    });
+    controls.flip.addEventListener('change', () => {
+      setBooleanAttribute(stage, 'flip', controls.flip.checked);
+      updateReadouts();
+    });
+    controls.paused.addEventListener('change', () => {
+      setBooleanAttribute(stage, 'paused', controls.paused.checked);
+      updateReadouts();
+    });
+    byId('controls').addEventListener('submit', (event) => event.preventDefault());
+
+    async function main() {
+      const loaded = await Promise.all(Object.entries(RIG_PATHS).map(async ([rigId, path]) => {
+        const response = await fetch(path);
+        if (!response.ok) throw new Error(`cannot load ${rigId} rig: ${response.status}`);
+        return [rigId, await response.json()];
+      }));
+      for (const [rigId, bundle] of loaded) {
+        bundleSources[rigId] = bundle;
+        const option = document.createElement('option');
+        option.value = rigId;
+        option.textContent = `${rigId} (${bundle.profile})`;
+        controls.rig.append(option);
+      }
+      controls.rig.value = loaded[0][0];
+      populateOptions(bundleSources[controls.rig.value]);
+      mountStage(controls.rig.value);
+      updateReadouts();
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      statusEl.dataset.ready = 'true';
+    }
+
+    main().catch((error) => {
+      recordError(error instanceof Error ? error.message : String(error));
+      statusEl.dataset.ready = 'error';
+      statusEl.dataset.errors = String(errors.length);
+      statusEl.textContent = `Failed to initialize: ${errors[errors.length - 1]}`;
+    });
+  </script>
+</body>
+</html>

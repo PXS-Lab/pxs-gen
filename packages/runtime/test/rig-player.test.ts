@@ -1,0 +1,517 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+import {
+  createRigPlayer,
+  mirrorRgbaX,
+  transcodeRigBundle,
+  type RigCharacterBundle,
+  type RgbaSprite,
+} from '../src/index.ts';
+
+function loadRig(name: string): RigCharacterBundle {
+  const url = new URL(`../../workspace/rigs/${name}/rig.json`, import.meta.url);
+  return JSON.parse(readFileSync(url, 'utf8')) as RigCharacterBundle;
+}
+
+const SIDE = loadRig('side_chibi_64_mvp');
+const COZY = loadRig('cozy_48_pilot');
+
+function opaqueCount(sprite: RgbaSprite): number {
+  let count = 0;
+  for (let i = 3; i < sprite.rgba.length; i += 4) if (sprite.rgba[i]! >= 128) count += 1;
+  return count;
+}
+
+function assertSameFrame(actual: RgbaSprite, expected: RgbaSprite, message?: string): void {
+  assert.equal(actual.width, expected.width, message);
+  assert.equal(actual.height, expected.height, message);
+  assert.deepEqual(actual.rgba, expected.rgba, message);
+}
+
+test('createRigPlayer applies documented defaults', () => {
+  const player = createRigPlayer(SIDE);
+  assert.deepEqual(player.step(0), {
+    actionId: 'idle',
+    direction: 'R',
+    frameIndex: 0,
+    frameCount: 4,
+    elapsedMs: 0,
+    finished: false,
+  });
+
+  const cozyPlayer = createRigPlayer(COZY);
+  assert.deepEqual(cozyPlayer.step(0), {
+    actionId: 'walk',
+    direction: 'S',
+    frameIndex: 0,
+    frameCount: 8,
+    elapsedMs: 0,
+    finished: false,
+  });
+
+  const defaultFrame = player.renderFrame();
+  assert.equal(defaultFrame.width, SIDE.cell);
+  assert.equal(defaultFrame.height, SIDE.cell);
+  player.setOutfit(SIDE.defaultOutfit!);
+  assertSameFrame(player.renderFrame(), defaultFrame, 'default outfit matches bundle.defaultOutfit');
+  player.setOutfit(null);
+  assert.notDeepEqual(player.renderFrame().rgba, defaultFrame.rgba, 'null outfit renders base body only');
+
+  player.setOutfit(null);
+  const baseFrame = player.renderFrame();
+  player.setPalette('original');
+  assertSameFrame(player.renderFrame(), baseFrame, 'default palette is original');
+  player.setPalette('ember');
+  assert.notDeepEqual(player.renderFrame().rgba, baseFrame.rgba);
+});
+
+test('step boundaries loop-wrap and scale with speed deterministically', () => {
+  const player = createRigPlayer(SIDE);
+  player.play('idle');
+  assert.deepEqual(player.step(0), {
+    actionId: 'idle',
+    direction: 'R',
+    frameIndex: 0,
+    frameCount: 4,
+    elapsedMs: 0,
+    finished: false,
+  });
+  assert.deepEqual(player.step(219), {
+    actionId: 'idle',
+    direction: 'R',
+    frameIndex: 0,
+    frameCount: 4,
+    elapsedMs: 219,
+    finished: false,
+  });
+  assert.deepEqual(player.step(1), {
+    actionId: 'idle',
+    direction: 'R',
+    frameIndex: 1,
+    frameCount: 4,
+    elapsedMs: 220,
+    finished: false,
+  });
+  assert.deepEqual(player.step(220 * 3), {
+    actionId: 'idle',
+    direction: 'R',
+    frameIndex: 0,
+    frameCount: 4,
+    elapsedMs: 880,
+    finished: false,
+  });
+
+  player.setSpeed(2);
+  assert.deepEqual(player.step(110), {
+    actionId: 'idle',
+    direction: 'R',
+    frameIndex: 1,
+    frameCount: 4,
+    elapsedMs: 1100,
+    finished: false,
+  });
+
+  player.play('walk');
+  assert.deepEqual(player.step(0), {
+    actionId: 'walk',
+    direction: 'R',
+    frameIndex: 0,
+    frameCount: 4,
+    elapsedMs: 0,
+    finished: false,
+  });
+
+  for (const badSpeed of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    assert.throws(() => player.setSpeed(badSpeed), RangeError);
+  }
+
+  player.setSpeed(1);
+  player.play('idle');
+  player.step(100);
+  const before = player.step(0);
+  assert.equal(before.elapsedMs, 100);
+  assert.equal(player.step(-50).elapsedMs, 100);
+  assert.equal(player.step(Number.NaN).elapsedMs, 100);
+  assert.equal(player.step(Number.POSITIVE_INFINITY).elapsedMs, 100);
+  assert.equal(player.step(0).frameIndex, 0);
+});
+
+test('step clamps non-looping actions on the last frame and reports finished', () => {
+  const player = createRigPlayer(SIDE);
+  player.play('jump');
+  assert.deepEqual(player.step(139), {
+    actionId: 'jump',
+    direction: 'R',
+    frameIndex: 0,
+    frameCount: 4,
+    elapsedMs: 139,
+    finished: false,
+  });
+  assert.deepEqual(player.step(1), {
+    actionId: 'jump',
+    direction: 'R',
+    frameIndex: 1,
+    frameCount: 4,
+    elapsedMs: 140,
+    finished: false,
+  });
+  assert.equal(player.step(140).frameIndex, 2);
+  const last = player.step(140);
+  assert.deepEqual(last, {
+    actionId: 'jump',
+    direction: 'R',
+    frameIndex: 3,
+    frameCount: 4,
+    elapsedMs: 420,
+    finished: false,
+  });
+  const finished = player.step(140);
+  assert.deepEqual(finished, {
+    actionId: 'jump',
+    direction: 'R',
+    frameIndex: 3,
+    frameCount: 4,
+    elapsedMs: 560,
+    finished: true,
+  });
+  assert.deepEqual(player.step(1000), {
+    actionId: 'jump',
+    direction: 'R',
+    frameIndex: 3,
+    frameCount: 4,
+    elapsedMs: 1560,
+    finished: true,
+  });
+  player.play('jump');
+  assert.deepEqual(player.step(0), {
+    actionId: 'jump',
+    direction: 'R',
+    frameIndex: 0,
+    frameCount: 4,
+    elapsedMs: 0,
+    finished: false,
+  });
+});
+
+test('setters update outfit, weapon, hat, palette, hairMode, carryMode, outline and direction', () => {
+  const player = createRigPlayer(SIDE);
+  player.setOutfit(null);
+  const baseline = player.renderFrame();
+  assertSameFrame(player.renderFrame(), baseline, 'repeated renders are deterministic');
+
+  assert.throws(() => player.play('missing'), /Unknown action/);
+  assert.throws(() => player.setDirection('X'), /unknown direction/);
+  player.setDirection('L');
+  assert.equal(player.step(0).direction, 'L');
+  player.setDirection('R');
+  assertSameFrame(player.renderFrame(), baseline);
+
+  player.setOutfit('adventurer_tunic');
+  const tunic = player.renderFrame();
+  assert.notDeepEqual(tunic.rgba, baseline.rgba);
+  player.setOutfit('mage_robe');
+  const robe = player.renderFrame();
+  assert.notDeepEqual(robe.rgba, tunic.rgba);
+  player.setOutfit(null);
+  assertSameFrame(player.renderFrame(), baseline);
+
+  player.setWeapon('iron_sword');
+  const sword = player.renderFrame();
+  assert.notDeepEqual(sword.rgba, baseline.rgba);
+  player.setWeapon('crystal_staff');
+  const staff = player.renderFrame();
+  assert.notDeepEqual(staff.rgba, sword.rgba);
+  player.setWeapon(null);
+  assertSameFrame(player.renderFrame(), baseline);
+
+  player.setHat('knight_helm');
+  const helm = player.renderFrame();
+  assert.notDeepEqual(helm.rgba, baseline.rgba);
+  player.setHat('wizard_hat');
+  const wizard = player.renderFrame();
+  assert.notDeepEqual(wizard.rgba, helm.rgba);
+  player.setHat(null);
+  assertSameFrame(player.renderFrame(), baseline);
+
+  player.setPalette('ember');
+  const ember = player.renderFrame();
+  assert.notDeepEqual(ember.rgba, baseline.rgba);
+  assert.equal(opaqueCount(ember), opaqueCount(baseline), 'palette remap preserves silhouette alpha');
+  for (let i = 3; i < ember.rgba.length; i += 4) {
+    assert.equal(ember.rgba[i], baseline.rgba[i]);
+  }
+  player.setPalette('frost');
+  assert.notDeepEqual(player.renderFrame().rgba, ember.rgba);
+  player.setPalette('original');
+  assertSameFrame(player.renderFrame(), baseline);
+
+  player.setHat('wizard_hat');
+  const hatFrame = player.renderFrame();
+  player.setHairMode('helmet');
+  const helmetOverride = player.renderFrame();
+  assert.notDeepEqual(helmetOverride.rgba, hatFrame.rgba);
+  player.setHairMode('accessory');
+  const accessoryOverride = player.renderFrame();
+  assert.notDeepEqual(accessoryOverride.rgba, helmetOverride.rgba);
+  assert.notDeepEqual(accessoryOverride.rgba, hatFrame.rgba);
+  player.setHairMode(null);
+  assertSameFrame(player.renderFrame(), hatFrame);
+  player.setHat(null);
+  const noHat = player.renderFrame();
+  player.setHairMode('helmet');
+  assert.notDeepEqual(player.renderFrame().rgba, noHat.rgba);
+  player.setHairMode(null);
+  assertSameFrame(player.renderFrame(), noHat);
+
+  player.setWeapon('iron_sword');
+  const carriedFloat = player.renderFrame();
+  player.setCarryMode('hand');
+  const carriedHand = player.renderFrame();
+  assert.notDeepEqual(carriedHand.rgba, carriedFloat.rgba);
+  player.setCarryMode('back');
+  const carriedBack = player.renderFrame();
+  assert.notDeepEqual(carriedBack.rgba, carriedHand.rgba);
+  assert.notDeepEqual(carriedBack.rgba, carriedFloat.rgba);
+  player.setCarryMode('float');
+  assertSameFrame(player.renderFrame(), carriedFloat);
+  player.setCarryMode(null);
+  assertSameFrame(player.renderFrame(), carriedFloat);
+
+  player.play('attack');
+  const attackDefault = player.renderFrame();
+  player.setCarryMode('hand');
+  assertSameFrame(player.renderFrame(), attackDefault, 'attack weaponSocket hand_R defaults to hand carry');
+  player.setCarryMode('float');
+  assert.notDeepEqual(player.renderFrame().rgba, attackDefault.rgba);
+  player.setCarryMode(null);
+
+  player.play('idle');
+  const plain = player.renderFrame();
+  player.setUnifiedOutline(true);
+  const outlined = player.renderFrame();
+  assert.notDeepEqual(outlined.rgba, plain.rgba);
+  player.setUnifiedOutline(false);
+  assertSameFrame(player.renderFrame(), plain);
+});
+
+test('renders all 7 side actions with outfit, weapon, hat and LUT deterministically', () => {
+  const player = createRigPlayer(SIDE);
+  player.setOutfit('adventurer_tunic');
+  player.setWeapon('iron_sword');
+  player.setHat('wizard_hat');
+  player.setPalette('ember');
+  const actionIds = Object.keys(SIDE.actions).sort();
+  assert.deepEqual(actionIds, ['attack', 'cast', 'hit', 'idle', 'jump', 'run', 'walk']);
+  for (const actionId of actionIds) {
+    player.play(actionId);
+    const state = player.step(0);
+    assert.equal(state.actionId, actionId);
+    assert.equal(state.direction, 'R');
+    assert.equal(state.frameCount, 4);
+    const frame = player.renderFrame();
+    assert.equal(frame.width, 64);
+    assert.equal(frame.height, 64);
+    assert.ok(opaqueCount(frame) > 0, `${actionId} produces visible pixels`);
+    assertSameFrame(player.renderFrame(), frame, `${actionId} render is deterministic`);
+  }
+});
+
+test('renders all 4 cozy directions and mirrors W from E', () => {
+  const player = createRigPlayer(COZY);
+  player.setOutfit('cozy_tunic');
+  player.setWeapon('cozy_blade');
+  player.setHat('cozy_hat');
+  player.setPalette('frost');
+  const frames = new Map<string, RgbaSprite>();
+  for (const direction of ['S', 'E', 'N', 'W']) {
+    player.setDirection(direction);
+    const state = player.step(0);
+    assert.equal(state.actionId, 'walk');
+    assert.equal(state.direction, direction);
+    assert.equal(state.frameCount, 8);
+    const frame = player.renderFrame();
+    assert.equal(frame.width, 48);
+    assert.equal(frame.height, 48);
+    assert.ok(opaqueCount(frame) > 0, `cozy direction ${direction} has visible pixels`);
+    assertSameFrame(player.renderFrame(), frame, `cozy direction ${direction} renders deterministically`);
+    frames.set(direction, frame);
+  }
+  const east = frames.get('E')!;
+  const west = frames.get('W')!;
+  assert.deepEqual(west.rgba, mirrorRgbaX(east).rgba, 'W mirrors E');
+  assert.notDeepEqual(west.rgba, east.rgba);
+  assert.notDeepEqual(frames.get('S')!.rgba, east.rgba);
+  assert.notDeepEqual(frames.get('S')!.rgba, frames.get('N')!.rgba);
+  assert.notDeepEqual(east.rgba, frames.get('N')!.rgba);
+});
+
+test('raw and rle-b64/1 bundles render pixel-identical frames on both rigs', () => {
+  const sideRle = transcodeRigBundle(SIDE, 'rle-b64/1');
+  const sideRawPlayer = createRigPlayer(SIDE);
+  const sideRlePlayer = createRigPlayer(sideRle);
+  for (const actionId of ['attack', 'cast', 'hit', 'idle', 'jump', 'run', 'walk']) {
+    for (const player of [sideRawPlayer, sideRlePlayer]) {
+      player.play(actionId);
+      player.setDirection('L');
+      player.setOutfit('mage_robe');
+      player.setWeapon('crystal_staff');
+      player.setHat('knight_helm');
+      player.setPalette('forest');
+      player.setSpeed(1);
+      player.step(0);
+    }
+    sideRawPlayer.step(150);
+    sideRlePlayer.step(150);
+    assertSameFrame(sideRlePlayer.renderFrame(), sideRawPlayer.renderFrame(), `side ${actionId} raw vs rle`);
+  }
+
+  const cozyRle = transcodeRigBundle(COZY, 'rle-b64/1');
+  const cozyRawPlayer = createRigPlayer(COZY);
+  const cozyRlePlayer = createRigPlayer(cozyRle);
+  for (const direction of ['S', 'E', 'N', 'W']) {
+    for (const player of [cozyRawPlayer, cozyRlePlayer]) {
+      player.play('walk');
+      player.setDirection(direction);
+      player.setOutfit('cozy_tunic');
+      player.setWeapon('cozy_blade');
+      player.setHat('cozy_hat');
+      player.setPalette('frost');
+      player.setHairMode('accessory');
+      player.setUnifiedOutline(true);
+      player.step(0);
+    }
+    cozyRawPlayer.step(560);
+    cozyRlePlayer.step(560);
+    assertSameFrame(cozyRlePlayer.renderFrame(), cozyRawPlayer.renderFrame(), `cozy ${direction} raw vs rle`);
+  }
+});
+
+test('validates slot overrides and resolves item carryMode/hairMode and frame overrides', () => {
+  const invalid = structuredClone(SIDE);
+  invalid.slotOverrides = { schemaVersion: 'pxs-slot-overrides/0', slots: {} } as unknown as NonNullable<RigCharacterBundle['slotOverrides']>;
+  assert.throws(() => createRigPlayer(invalid), (error: unknown) => {
+    const candidate = error as { code?: string; issues?: unknown[] };
+    return candidate.code === 'SLOTS_INVALID' && Array.isArray(candidate.issues) && candidate.issues.length > 0;
+  });
+
+  const carryBundle = structuredClone(SIDE);
+  carryBundle.slotOverrides = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {},
+    items: { iron_sword: { all: { carryMode: 'hand' } } },
+  };
+  const carryPlayer = createRigPlayer(carryBundle);
+  carryPlayer.setOutfit(null);
+  carryPlayer.setWeapon('iron_sword');
+  const carryFrame = carryPlayer.renderFrame();
+  const carryReference = createRigPlayer(SIDE);
+  carryReference.setOutfit(null);
+  carryReference.setWeapon('iron_sword');
+  carryReference.setCarryMode('hand');
+  assertSameFrame(carryFrame, carryReference.renderFrame(), 'item carryMode override');
+
+  const hairBundle = structuredClone(SIDE);
+  hairBundle.slotOverrides = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {},
+    items: { knight_helm: { all: { hairMode: 'accessory' } } },
+  };
+  const hairPlayer = createRigPlayer(hairBundle);
+  hairPlayer.setOutfit(null);
+  hairPlayer.setHat('knight_helm');
+  const hairFrame = hairPlayer.renderFrame();
+  const hairReference = createRigPlayer(SIDE);
+  hairReference.setOutfit(null);
+  hairReference.setHat('knight_helm');
+  hairReference.setHairMode('accessory');
+  assertSameFrame(hairFrame, hairReference.renderFrame(), 'item hairMode override');
+
+  const frameBundle = structuredClone(SIDE);
+  frameBundle.slotOverrides = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: { weapon_float: { frames: { idle: { '1': { dx: 4, dy: -1 } } } } },
+  };
+  const framePlayer = createRigPlayer(frameBundle);
+  framePlayer.setOutfit(null);
+  framePlayer.setWeapon('iron_sword');
+  framePlayer.step(220);
+  const frameOverride = framePlayer.renderFrame();
+  const frameShiftBundle = structuredClone(SIDE);
+  const weaponOffset = frameShiftBundle.weapons.iron_sword!.offset;
+  frameShiftBundle.weapons.iron_sword!.offset = { x: weaponOffset.x + 4, y: weaponOffset.y - 1 };
+  const frameReference = createRigPlayer(frameShiftBundle);
+  frameReference.setOutfit(null);
+  frameReference.setWeapon('iron_sword');
+  frameReference.step(220);
+  assertSameFrame(frameOverride, frameReference.renderFrame(), 'per-frame slot override offset');
+});
+
+test('slot override frames reject forbidden action ids', () => {
+  for (const actionId of ['__proto__', 'constructor', 'prototype']) {
+    const bundle = structuredClone(SIDE);
+    const frames = JSON.parse(`{"${actionId}":{"1":{"dx":1}}}`) as Record<string, unknown>;
+    bundle.slotOverrides = {
+      schemaVersion: 'pxs-slot-overrides/1',
+      slots: { weapon_float: { frames } },
+    } as unknown as NonNullable<RigCharacterBundle['slotOverrides']>;
+    assert.throws(() => createRigPlayer(bundle), (error: unknown) => {
+      const candidate = error as { code?: string; issues?: { path?: string; message?: string }[] };
+      return candidate.code === 'SLOTS_INVALID'
+        && Array.isArray(candidate.issues)
+        && candidate.issues.some((issue) => issue.path === `$.slots.weapon_float.frames.${actionId}` && issue.message === 'invalid action id');
+    });
+  }
+});
+
+test('single-direction custom zOrder is honored by renderFrame', () => {
+  const customOrder: RigCharacterBundle['actions'][string]['zOrder'] = [
+    'back', 'hair_back', 'outfit', 'base_body', 'hair_bangs', 'hair_top', 'front', 'outline',
+  ];
+  const bundle = structuredClone(SIDE);
+  const idle = bundle.actions.idle!;
+  assert.equal(idle.directions, undefined, 'fixture idle action is single-direction');
+  idle.zOrder = customOrder;
+  for (const candidate of [bundle, transcodeRigBundle(bundle, 'rle-b64/1')]) {
+    const custom = createRigPlayer(candidate);
+    custom.setOutfit('mage_robe');
+    const ordered = createRigPlayer(SIDE);
+    ordered.setOutfit('mage_robe');
+    assert.notDeepEqual(custom.renderFrame().rgba, ordered.renderFrame().rgba, 'custom zOrder changes pixels');
+  }
+});
+
+test('legacy hidesHairTop headgear hides hair_top unless hairMode overrides', () => {
+  const legacy = structuredClone(SIDE);
+  const legacyHat = legacy.hats.wizard_hat!;
+  delete legacyHat.hairMode;
+  legacyHat.hidesHairTop = true;
+  assert.equal(legacy.hats.wizard_hat!.hairMode, undefined);
+
+  const renderHat = (mutate: (hat: RigCharacterBundle['hats'][string]) => void): RgbaSprite => {
+    const bundle = structuredClone(SIDE);
+    mutate(bundle.hats.wizard_hat!);
+    const player = createRigPlayer(bundle);
+    player.setOutfit(null);
+    player.setHat('wizard_hat');
+    return player.renderFrame();
+  };
+  const hatReference = renderHat((hat) => { hat.hairMode = 'hat'; });
+  const accessoryReference = renderHat((hat) => { hat.hairMode = 'accessory'; });
+  assert.notDeepEqual(hatReference.rgba, accessoryReference.rgba, 'hat and accessory occlusion differ');
+
+  const legacyPlayer = createRigPlayer(legacy);
+  legacyPlayer.setOutfit(null);
+  legacyPlayer.setHat('wizard_hat');
+  assertSameFrame(legacyPlayer.renderFrame(), hatReference, 'hidesHairTop true matches hat occlusion');
+
+  const accessoryLegacy = structuredClone(SIDE);
+  const accessoryHat = accessoryLegacy.hats.wizard_hat!;
+  accessoryHat.hairMode = 'accessory';
+  accessoryHat.hidesHairTop = true;
+  const accessoryPlayer = createRigPlayer(accessoryLegacy);
+  accessoryPlayer.setOutfit(null);
+  accessoryPlayer.setHat('wizard_hat');
+  assertSameFrame(accessoryPlayer.renderFrame(), accessoryReference, 'hairMode wins over hidesHairTop');
+});
