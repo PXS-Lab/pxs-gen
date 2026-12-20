@@ -32,6 +32,17 @@ interface ViewerVfxBank {
   assets: Record<string, ViewerVfxAsset>;
 }
 
+interface ViewerVfxPreviewBundle {
+  cell: number;
+  actions: Record<string, {
+    id: string;
+    frameDurationMs: number;
+    loop: boolean;
+    strip: { width: number; height: number; transparentIndex: number; indices: string; codec?: string };
+    taxonomy?: { vfxRefs?: readonly { vfxId: string; layer: string; triggerFrame: number }[] };
+  }>;
+}
+
 interface ViewerAppModule {
   TOPDOWN_DIRECTIONS: readonly string[];
   DEFAULT_LAYER_ORDER: readonly string[];
@@ -60,6 +71,8 @@ interface ViewerAppModule {
   vfxGalleryItems(bank: ViewerVfxBank): readonly { id: string; label: string }[];
   vfxToggleState(enabled: boolean): { ariaPressed: 'true' | 'false'; label: 'VFX on' | 'VFX off' };
   vfxPreviewFrameIndex(asset: ViewerVfxAsset, elapsedMs: number): number;
+  vfxPreviewBundle(asset: ViewerVfxAsset): ViewerVfxPreviewBundle;
+  vfxActionFrameIndex(asset: ViewerVfxAsset, actionFrame: number, triggerFrame?: number): number;
   selectInitialRig(rigs: ManifestRig[], requestedId: string | null): ManifestRig;
   isValidRigId(rigId: unknown): boolean;
   slotsApiUrl(rigId: string, multiRig?: boolean): string;
@@ -270,6 +283,34 @@ test('Viewer VFX helpers load banks, list six assets, expose toggle state and se
   assert.deepEqual([0, 99, 100, 299, 300, 650].map((ms) => app.vfxPreviewFrameIndex(asset, ms)), [0, 0, 1, 2, 0, 0]);
   const nonLooping = { ...asset, loop: false };
   assert.deepEqual([0, 100, 299, 300, 1000].map((ms) => app.vfxPreviewFrameIndex(nonLooping, ms)), [0, 1, 2, 2, 2]);
+});
+
+test('Viewer VFX preview helpers build a transparent bundle and select action-relative frames', async () => {
+  const app = await loadViewerApp();
+  const asset = { ...vfxBankFixture().assets.vfx_slash_arc!, frameDurationMs: 33.3 };
+  const bundle = app.vfxPreviewBundle(asset);
+  const actions = Object.values(bundle.actions);
+  assert.equal(actions.length, 1);
+  const action = actions[0]!;
+  const frameCount = asset.strip.width / asset.cell;
+
+  assert.equal(bundle.cell, asset.cell);
+  assert.equal(action.strip.width / asset.cell, frameCount);
+  assert.equal(action.strip.height, asset.cell);
+  assert.equal(action.frameDurationMs, asset.frameDurationMs);
+  assert.equal(action.loop, asset.loop);
+  assert.equal(action.strip.codec, 'raw-b64/1');
+  assert.equal(action.strip.transparentIndex, 0);
+  const baseIndices = Buffer.from(action.strip.indices, 'base64');
+  assert.equal(baseIndices.length, frameCount * asset.cell * asset.cell);
+  assert.ok(baseIndices.every((index) => index === action.strip.transparentIndex));
+  assert.equal(action.taxonomy?.vfxRefs?.length, 1);
+  const vfxRef = action.taxonomy!.vfxRefs![0]!;
+  assert.equal(vfxRef.vfxId, asset.id);
+  assert.equal(vfxRef.layer, 'front');
+  assert.equal(vfxRef.triggerFrame, 0);
+  assert.equal(app.vfxActionFrameIndex(asset, 3), 3);
+  assert.equal(app.vfxActionFrameIndex(asset, 4, 1), 3);
 });
 
 test('viewer app is manifest-driven and derives shell behavior from arbitrary rig bundles', async () => {
