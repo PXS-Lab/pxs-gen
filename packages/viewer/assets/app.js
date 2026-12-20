@@ -131,6 +131,14 @@ export function vfxPreviewFrameIndex(asset, elapsedMs) {
   const actionFrame = Math.floor(Math.max(0, Number.isFinite(elapsedMs) ? elapsedMs : 0) / asset.frameDurationMs);
   return vfxActionFrameIndex(asset, actionFrame);
 }
+export function vfxStageAnchorPosition(anchor, cell, viewport, sockets) {
+  if (anchor === undefined) return { x: cell / 2, y: cell / 2 + viewport.baseOffsetY };
+  if (typeof anchor === 'string') {
+    const socket = sockets[anchor];
+    return socket ? { x: socket.x, y: socket.y } : null;
+  }
+  return { x: anchor.x, y: anchor.y + viewport.baseOffsetY };
+}
 export function vfxPreviewBundle(asset) {
   const frameCount = asset.strip.width / asset.cell;
   const palette = [[0, 0, 0], [255, 255, 255]];
@@ -598,13 +606,19 @@ export async function startStudio() {
     return { width: size, height: size, rgba };
   };
 
-  const blit = (dest, src, dx, dy) => {
-    for (let y = 0; y < src.height; y += 1) {
+  const blit = (dest, src, dx, dy, clip) => {
+    const clipX = clip?.x ?? 0;
+    const clipY = clip?.y ?? 0;
+    const clipRight = clipX + (clip?.width ?? dest.width);
+    const clipBottom = clipY + (clip?.height ?? dest.height);
+    const startX = Math.max(0, clipX - dx);
+    const startY = Math.max(0, clipY - dy);
+    const endX = Math.min(src.width, clipRight - dx, dest.width - dx);
+    const endY = Math.min(src.height, clipBottom - dy, dest.height - dy);
+    for (let y = startY; y < endY; y += 1) {
       const ty = dy + y;
-      if (ty < 0 || ty >= dest.height) continue;
-      for (let x = 0; x < src.width; x += 1) {
+      for (let x = startX; x < endX; x += 1) {
         const tx = dx + x;
-        if (tx < 0 || tx >= dest.width) continue;
         const s = (y * src.width + x) * 4;
         if (src.rgba[s + 3] < 128) continue;
         dest.rgba.set(src.rgba.subarray(s, s + 4), (ty * dest.width + tx) * 4);
@@ -1027,23 +1041,15 @@ export async function startStudio() {
     const drawVfx = (layer) => {
       for (const vfx of vfxFrames) {
         if (vfx.layer !== layer) continue;
-        let anchorX = camera.width / 2;
-        let anchorY = camera.height / 2;
-        if (typeof vfx.anchor === 'string') {
-          const socket = sockets[vfx.anchor];
-          if (!socket) continue;
-          anchorX = socket.x;
-          anchorY = socket.y;
-        } else if (vfx.anchor) {
-          anchorX = vfx.anchor.x;
-          anchorY = vfx.anchor.y;
-        }
+        const anchor = vfxStageAnchorPosition(vfx.anchor, bundle.cell, vp, sockets);
+        if (!anchor) continue;
         const sprite = sliceFrame(renderSprite(vfx.asset.strip, stateSnapshot.palette), vfx.frame, vfx.asset.cell);
         blit(
           camera,
           sprite,
-          Math.round(anchorX - sprite.width / 2 + vfx.offset.x),
-          Math.round(anchorY - sprite.height / 2 + vfx.offset.y),
+          Math.round(anchor.x - sprite.width / 2 + vfx.offset.x),
+          Math.round(anchor.y - sprite.height / 2 + vfx.offset.y),
+          { x: 0, y: vp.baseOffsetY, width: bundle.cell, height: bundle.cell },
         );
       }
     };
