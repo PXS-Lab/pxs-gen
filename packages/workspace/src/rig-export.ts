@@ -16,7 +16,7 @@ import { encodeIndexedPng, encodePaletteLut, type IndexedImage, type PalettePres
 import { encodePng } from './png.ts';
 import { getRigProfile } from './rig-profile.ts';
 import type { ResolvedActionDirection, SerializedActionDirection, SerializedIndexedSprite, RigCharacterBundle } from './rig-pipeline.ts';
-import { mirrorIndexedCells, resolveActionDirection, renderHairLayer, renderOutfitLayer, renderSerialized, serializedToIndexed } from './rig-pipeline.ts';
+import { decodeSpriteIndices, mirrorIndexedCells, resolveActionDirection, renderHairLayer, renderOutfitLayer, renderSerialized, serializedToIndexed } from './rig-pipeline.ts';
 import { blitSprite, composeRigFrame, mirrorRgbaX, type RgbaSprite } from './rig-compositor.ts';
 import { encodeZip } from './zip.ts';
 import { sha256, WorkspaceError } from './errors.ts';
@@ -270,7 +270,7 @@ function hairLayerStripIndexed(actionId: string, view: SerializedActionDirection
   const indices = new Uint8Array(width * height).fill(transparentIndex);
   for (const [frameIndex, frame] of hair.frames.entries()) {
     if (frameIndex * cell >= width) break;
-    const layerIndices = new Uint8Array(Buffer.from(frame[layerKey].indices, 'base64'));
+    const layerIndices = decodeSpriteIndices(frame[layerKey]);
     for (let y = 0; y < cell; y += 1) {
       indices.set(layerIndices.subarray(y * cell, (y + 1) * cell), y * width + frameIndex * cell);
     }

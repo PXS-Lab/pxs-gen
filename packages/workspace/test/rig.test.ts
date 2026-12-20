@@ -18,6 +18,7 @@ import { composeRigFrame, mirrorRgbaX, type GearSprite } from '../src/rig-compos
 import { exportRigCharacter, type RigExportManifest } from '../src/rig-export.ts';
 import {
   compileRigCharacter,
+  decodeSpriteIndices,
   gearToSprite,
   renderBaseActionStrip,
   renderHairLayer,
@@ -1119,7 +1120,7 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
        const cutoffY = Math.min(bundle.cell, Math.max(0, staticCutoffY + frameHeadDy));
        for (const layerKey of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
         const layer = frame[layerKey];
-        const indices: Uint8Array = new Uint8Array(Buffer.from(layer.indices, 'base64'));
+        const indices = decodeSpriteIndices(layer);
         assert.equal(indices.length, bundle.cell * bundle.cell);
         for (let y: number = cutoffY; y < bundle.cell; y += 1) {
           for (let x: number = 0; x < bundle.cell; x += 1) {
@@ -1724,7 +1725,7 @@ test('compiled cozy_48_pilot bundle and S/E/N/W exports preserve the legacy rig 
   for (const direction of ['S', 'E', 'N'] as const) {
     const view = action.directions[direction]!;
     assert.deepEqual([view.strip.width, view.strip.height], [384, 48], `${direction} 8-frame strip`);
-    assert.equal(Buffer.from(view.strip.indices, 'base64').byteLength, 384 * 48);
+    assert.equal(decodeSpriteIndices(view.strip).byteLength, 384 * 48);
     assert.equal(view.hairLayers?.frames.length, 8, `${direction} hair layers`);
     assert.equal(view.outfits?.cozy_tunic?.frames.length, 8, `${direction} tunic layers`);
     assert.equal(view.sockets.length, 8, `${direction} sockets`);
@@ -1738,7 +1739,7 @@ test('compiled cozy_48_pilot bundle and S/E/N/W exports preserve the legacy rig 
       ];
       for (const layer of layers) {
         assert.deepEqual([layer.width, layer.height], [48, 48]);
-        assert.equal(Buffer.from(layer.indices, 'base64').byteLength, 48 * 48);
+        assert.equal(decodeSpriteIndices(layer).byteLength, 48 * 48);
       }
     }
     if (direction === 'N') {

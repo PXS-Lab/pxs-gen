@@ -54,7 +54,7 @@
   <main>
     <header>
       <h1>Rig Canvas 2D adapter</h1>
-      <p class="hint">Standalone <code>&lt;pxs-rig&gt;</code> demo over the built <code>dist/</code> subpaths, with both shipped rigs and a
+      <p class="hint">Standalone <code>&lt;pxs-rig&gt;</code> demo over the built <code>dist/</code> subpaths, with all three shipped rigs and a
         <code>raw-b64/1</code> / <code>rle-b64/1</code> codec comparison.</p>
     </header>
 
@@ -121,8 +121,8 @@
           </label>
           <label class="control">Indices codec
             <select id="codec-select">
-              <option value="raw-b64/1" selected>raw-b64/1 (legacy)</option>
-              <option value="rle-b64/1">rle-b64/1</option>
+              <option value="raw-b64/1">raw-b64/1 (legacy)</option>
+              <option value="rle-b64/1" selected>rle-b64/1</option>
             </select>
           </label>
         </div>
@@ -149,10 +149,12 @@
     const RIG_PATHS = {
       side_chibi_64_mvp: '../../packages/workspace/rigs/side_chibi_64_mvp/rig.json',
       cozy_48_pilot: '../../packages/workspace/rigs/cozy_48_pilot/rig.json',
+      studio_64_pilot: '../../packages/workspace/rigs/studio_64_pilot/rig.json',
     };
     const PROFILE_DIRECTIONS = {
       side_chibi_64: ['R', 'L'],
       cozy_48: ['S', 'E', 'N', 'W'],
+      studio_64: ['S', 'E', 'N', 'W'],
     };
     const PALETTE_ORDER = ['original', 'ember', 'frost', 'forest'];
 
@@ -212,10 +214,10 @@
 
     function payloadBytes(rigId) {
       if (payloadCache[rigId]) return payloadCache[rigId];
-      const source = bundleSources[rigId];
+      const source = transcode(rigId, 'raw-b64/1');
       const pretty = byteLength(JSON.stringify(source, null, 2));
       const compact = byteLength(JSON.stringify(source));
-      const raw = byteLength(JSON.stringify(transcode(rigId, 'raw-b64/1')));
+      const raw = compact;
       const rle = byteLength(JSON.stringify(transcode(rigId, 'rle-b64/1')));
       const reductionPct = Number((((pretty - rle) / pretty) * 100).toFixed(2));
       payloadCache[rigId] = { pretty, compact, raw, rle, reductionPct };
@@ -341,7 +343,7 @@
       payloadEl.dataset.raw = String(sizes.raw);
       payloadEl.dataset.rle = String(sizes.rle);
       payloadEl.dataset.reductionPct = String(sizes.reductionPct);
-      payloadEl.textContent = `${rigId}: pretty ${sizes.pretty} B · compact ${sizes.compact} B · raw-b64/1 ${sizes.raw} B · rle-b64/1 ${sizes.rle} B (-${sizes.reductionPct}% vs pretty)`;
+      payloadEl.textContent = `${rigId}: raw pretty ${sizes.pretty} B · raw compact ${sizes.compact} B · RLE compact ${sizes.rle} B (-${sizes.reductionPct}% vs raw pretty)`;
 
       const parity = checkParity(rigId, config);
       parityEl.dataset.parity = String(parity.parity);

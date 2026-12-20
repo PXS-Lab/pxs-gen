@@ -12,6 +12,7 @@ import {
   renderIndexedLayer,
   renderIndexedSprite,
   sliceCellFrame,
+  transcodeRigBundle,
   type ComposeOptions,
   type GearSprite,
   type HairLayerSprites,
@@ -67,6 +68,8 @@ function multiView(bundle: RigCharacterBundle, actionId: string, direction: stri
 
 const SIDE = loadRig('side_chibi_64_mvp');
 const COZY = loadRig('cozy_48_pilot');
+const STUDIO = loadRig('studio_64_pilot');
+const RIGS = [SIDE, COZY, STUDIO] as const;
 
 function syntheticHair(back: RgbaSprite, bangs: RgbaSprite, top: RgbaSprite): HairLayerSprites {
   return { back, bangs, top };
@@ -264,6 +267,38 @@ test('renderIndexedSprite and renderIndexedLayer apply LUT presets and preserve 
     assert.equal(stripOriginal.rgba[i], stripFrost.rgba[i], 'real strip alpha mask preserved across LUT presets');
   }
   assert.notDeepEqual(Array.from(stripOriginal.rgba), Array.from(stripFrost.rgba), 'real strip colors change across LUT presets');
+});
+
+test('shipped rle strips and gear render pixel-identically to explicit raw fixtures on all three rigs', () => {
+  for (const rig of RIGS) {
+    const raw = transcodeRigBundle(rig, 'raw-b64/1');
+    const views = Object.values(rig.actions).flatMap((action) => (
+      action.directions === undefined ? [action] : Object.values(action.directions)
+    ));
+    const rawViews = Object.values(raw.actions).flatMap((action) => (
+      action.directions === undefined ? [action] : Object.values(action.directions)
+    ));
+    assert.equal(views.length, rawViews.length, `${rig.id} view count`);
+    for (let index = 0; index < views.length; index += 1) {
+      assert.deepEqual(
+        renderIndexedSprite(views[index]!.strip, 'original'),
+        renderIndexedSprite(rawViews[index]!.strip, 'original'),
+        `${rig.id} view ${index} raw vs rle`,
+      );
+    }
+    for (const family of ['weapons', 'hats'] as const) {
+      const gear = Object.values(rig[family]);
+      const rawGear = Object.values(raw[family]);
+      assert.equal(gear.length, rawGear.length, `${rig.id} ${family} count`);
+      for (let index = 0; index < gear.length; index += 1) {
+        assert.deepEqual(
+          renderIndexedSprite(gear[index]!.sprite, 'original'),
+          renderIndexedSprite(rawGear[index]!.sprite, 'original'),
+          `${rig.id} ${family} ${index} raw vs rle`,
+        );
+      }
+    }
+  }
 });
 
 test('real cozy N zOrder draws hair_back/hair_top above base/outfit and omits hair_bangs', () => {

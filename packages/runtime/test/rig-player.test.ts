@@ -17,6 +17,7 @@ function loadRig(name: string): RigCharacterBundle {
 
 const SIDE = loadRig('side_chibi_64_mvp');
 const COZY = loadRig('cozy_48_pilot');
+const STUDIO = loadRig('studio_64_pilot');
 
 function opaqueCount(sprite: RgbaSprite): number {
   let count = 0;
@@ -347,10 +348,10 @@ test('renders all 4 cozy directions and mirrors W from E', () => {
   assert.notDeepEqual(east.rgba, frames.get('N')!.rgba);
 });
 
-test('raw and rle-b64/1 bundles render pixel-identical frames on both rigs', () => {
-  const sideRle = transcodeRigBundle(SIDE, 'rle-b64/1');
-  const sideRawPlayer = createRigPlayer(SIDE);
-  const sideRlePlayer = createRigPlayer(sideRle);
+test('explicit raw fixtures and shipped rle bundles render pixel-identical frames on all three rigs', () => {
+  const sideRaw = transcodeRigBundle(SIDE, 'raw-b64/1');
+  const sideRawPlayer = createRigPlayer(sideRaw);
+  const sideRlePlayer = createRigPlayer(SIDE);
   for (const actionId of ['attack', 'cast', 'hit', 'idle', 'jump', 'run', 'walk']) {
     for (const player of [sideRawPlayer, sideRlePlayer]) {
       player.play(actionId);
@@ -367,9 +368,9 @@ test('raw and rle-b64/1 bundles render pixel-identical frames on both rigs', () 
     assertSameFrame(sideRlePlayer.renderFrame(), sideRawPlayer.renderFrame(), `side ${actionId} raw vs rle`);
   }
 
-  const cozyRle = transcodeRigBundle(COZY, 'rle-b64/1');
-  const cozyRawPlayer = createRigPlayer(COZY);
-  const cozyRlePlayer = createRigPlayer(cozyRle);
+  const cozyRaw = transcodeRigBundle(COZY, 'raw-b64/1');
+  const cozyRawPlayer = createRigPlayer(cozyRaw);
+  const cozyRlePlayer = createRigPlayer(COZY);
   for (const direction of ['S', 'E', 'N', 'W']) {
     for (const player of [cozyRawPlayer, cozyRlePlayer]) {
       player.play('walk');
@@ -385,6 +386,26 @@ test('raw and rle-b64/1 bundles render pixel-identical frames on both rigs', () 
     cozyRawPlayer.step(560);
     cozyRlePlayer.step(560);
     assertSameFrame(cozyRlePlayer.renderFrame(), cozyRawPlayer.renderFrame(), `cozy ${direction} raw vs rle`);
+  }
+
+  const studioRaw = transcodeRigBundle(STUDIO, 'raw-b64/1');
+  const studioRawPlayer = createRigPlayer(studioRaw);
+  const studioRlePlayer = createRigPlayer(STUDIO);
+  for (const direction of ['S', 'E', 'N', 'W']) {
+    for (const player of [studioRawPlayer, studioRlePlayer]) {
+      player.play('walk');
+      player.setDirection(direction);
+      player.setOutfit('xianxia_robe');
+      player.setWeapon('jade_sword');
+      player.setHat('jade_crown');
+      player.setPalette('ember');
+      player.setHairMode('accessory');
+      player.setUnifiedOutline(true);
+      player.step(0);
+    }
+    studioRawPlayer.step(560);
+    studioRlePlayer.step(560);
+    assertSameFrame(studioRlePlayer.renderFrame(), studioRawPlayer.renderFrame(), `studio ${direction} raw vs rle`);
   }
 });
 

@@ -150,10 +150,92 @@ const el = (tag, className, text) => {
   return node;
 };
 
-function basenameBytes(b64) {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const B64_DECODE = new Int16Array(128).fill(-1);
+for (let i = 0; i < B64_ALPHABET.length; i++) B64_DECODE[B64_ALPHABET.charCodeAt(i)] = i;
+
+function decodeBase64(input) {
+  if (typeof input !== 'string') {
+    throw new Error(`invalid base64: expected string, got ${typeof input}`);
+  }
+  const len = input.length;
+  if (len % 4 !== 0) {
+    throw new Error(`invalid base64: length ${len} is not a multiple of 4`);
+  }
+  let padding = 0;
+  if (len > 0 && input.charCodeAt(len - 1) === 61) {
+    padding = 1;
+    if (len > 1 && input.charCodeAt(len - 2) === 61) padding = 2;
+  } else if (len > 1 && input.charCodeAt(len - 2) === 61) {
+    throw new Error(`invalid base64: misplaced padding at index ${len - 2} (length ${len})`);
+  }
+  const out = new Uint8Array((len / 4) * 3 - padding);
+  let o = 0;
+  for (let i = 0; i < len; i += 4) {
+    const c = [0, 0, 0, 0];
+    for (let j = 0; j < 4; j++) {
+      const idx = i + j;
+      const ch = input.charCodeAt(idx);
+      if (ch === 61) {
+        if (idx < len - padding) {
+          throw new Error(`invalid base64: misplaced padding at index ${idx} (length ${len})`);
+        }
+        c[j] = 0;
+        continue;
+      }
+      const value = ch < 128 ? B64_DECODE[ch] : -1;
+      if (value < 0) {
+        throw new Error(`invalid base64 character "${input[idx]}" at index ${idx} (length ${len})`);
+      }
+      c[j] = value;
+    }
+    const b0 = (c[0] << 2) | (c[1] >> 4);
+    const b1 = ((c[1] & 0x0f) << 4) | (c[2] >> 2);
+    const b2 = ((c[2] & 0x03) << 6) | c[3];
+    if (o < out.length) out[o++] = b0;
+    if (o < out.length) out[o++] = b1;
+    if (o < out.length) out[o++] = b2;
+  }
+  return out;
+}
+
+export function decodeViewerIndices(sprite, expectedLength) {
+  if (!Number.isInteger(expectedLength) || expectedLength < 0) {
+    throw new Error(`invalid expected length ${String(expectedLength)} (expected a non-negative integer)`);
+  }
+  const codec = sprite.codec ?? 'raw-b64/1';
+  if (codec !== 'raw-b64/1' && codec !== 'rle-b64/1') {
+    throw new Error(`unsupported rig indices codec "${String(codec)}" (expected raw-b64/1 or rle-b64/1)`);
+  }
+  const raw = decodeBase64(sprite.indices);
+  if (codec === 'raw-b64/1') {
+    if (raw.length !== expectedLength) {
+      throw new Error(`raw-b64/1 decoded length ${raw.length} does not match expected length ${expectedLength}`);
+    }
+    return raw;
+  }
+  if (raw.length % 2 !== 0) {
+    throw new Error(`rle-b64/1 truncated run/value pair: decoded length ${raw.length} is odd (expected even, expected length ${expectedLength})`);
+  }
+  let total = 0;
+  for (let i = 0; i < raw.length; i += 2) {
+    const run = raw[i];
+    if (run === 0) {
+      throw new Error(`rle-b64/1 invalid run length 0 at byte offset ${i} (decoded length ${raw.length}, expected length ${expectedLength})`);
+    }
+    total += run;
+  }
+  if (total !== expectedLength) {
+    throw new Error(`rle-b64/1 decoded length ${total} does not match expected length ${expectedLength}`);
+  }
+  const out = new Uint8Array(expectedLength);
+  let o = 0;
+  for (let i = 0; i < raw.length; i += 2) {
+    const run = raw[i];
+    const value = raw[i + 1];
+    out.fill(value, o, o + run);
+    o += run;
+  }
   return out;
 }
 
@@ -252,7 +334,7 @@ export async function startStudio() {
   const spriteIndices = (sprite) => {
     let bytes = indexPathCache.get(sprite);
     if (!bytes) {
-      bytes = basenameBytes(sprite.indices);
+      bytes = decodeViewerIndices(sprite, sprite.width * sprite.height);
       indexPathCache.set(sprite, bytes);
     }
     return bytes;
@@ -290,7 +372,7 @@ export async function startStudio() {
     }
     if (presets.has(preset)) return presets.get(preset);
     const colors = paletteSet.luts[preset] ?? paletteSet.palette;
-    const indices = basenameBytes(layer.indices);
+    const indices = decodeViewerIndices(layer, layer.width * layer.height);
     const rgba = new Uint8Array(layer.width * layer.height * 4);
     for (let i = 0; i < indices.length; i += 1) {
       const idx = indices[i];
