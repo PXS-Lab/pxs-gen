@@ -267,7 +267,7 @@ test('Viewer VFX helpers load banks, list six assets, expose toggle state and se
   assert.deepEqual(app.vfxToggleState(false), { ariaPressed: 'false', label: 'VFX off' });
 
   const asset = fetched.assets.vfx_slash_arc!;
-  assert.deepEqual([0, 99, 100, 299, 300, 650].map((ms) => app.vfxPreviewFrameIndex(asset, ms)), [0, 0, 1, 2, 0, 2]);
+  assert.deepEqual([0, 99, 100, 299, 300, 650].map((ms) => app.vfxPreviewFrameIndex(asset, ms)), [0, 0, 1, 2, 0, 0]);
   const nonLooping = { ...asset, loop: false };
   assert.deepEqual([0, 100, 299, 300, 1000].map((ms) => app.vfxPreviewFrameIndex(nonLooping, ms)), [0, 1, 2, 2, 2]);
 });
