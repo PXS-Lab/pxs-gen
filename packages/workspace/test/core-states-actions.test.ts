@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { emitAction, PART_MASK_LAYERS, type ActionSpec } from '../src/ik-emitter.ts';
+import { emitAction, PART_MASK_LAYERS, type ActionSpec, type EmittedAction } from '../src/ik-emitter.ts';
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 
 const ACTIONS_DIR = fileURLToPath(new URL('../actions/side_chibi_64', import.meta.url));
@@ -147,6 +147,21 @@ const loadAction = async (id: string): Promise<ActionSpec> => JSON.parse(
   await readFile(join(ACTIONS_DIR, `${id}.json`), 'utf8'),
 ) as ActionSpec;
 
+const silhouetteBounds = (emitted: EmittedAction) => emitted.sockets.frames.map((_, frameIndex) => {
+  const center = SIDE_CHIBI_64_PROFILE.virtualGrid.centers[frameIndex]!;
+  let minX = Infinity, maxX = -1, minY = Infinity, maxY = -1;
+  for (let y = 0; y < emitted.partMask.height; y += 1) {
+    for (let x = Math.max(0, center - SIDE_CHIBI_64_PROFILE.cell / 2); x < Math.min(emitted.partMask.width, center + SIDE_CHIBI_64_PROFILE.cell / 2); x += 1) {
+      if (emitted.partMask.ids[y * emitted.partMask.width + x] === 0) continue;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  return { width: maxX - minX + 1, height: maxY - minY + 1 };
+});
+
 test('seven core-state action files contain four frames and Taxonomy v1 metadata', async () => {
   for (const [id, expected] of Object.entries(CORE_STATES)) {
     const path = join(ACTIONS_DIR, `${id}.json`);
@@ -218,4 +233,25 @@ test('fall stays airborne with tucked legs before contact', async () => {
     legBottoms[3]! - airborneLegBottom >= SIDE_CHIBI_64_PROFILE.cell / 16,
     `fall legs must tuck above contact: contact=${legBottoms[3]}, airborne=${airborneLegBottom}`,
   );
+});
+
+test('roll forms a low tucked curl and death finishes horizontally', async () => {
+  const roll = emitAction({ action: await loadAction('roll'), profile: SIDE_CHIBI_64_PROFILE });
+  const death = emitAction({ action: await loadAction('death'), profile: SIDE_CHIBI_64_PROFILE });
+  const rollBounds = silhouetteBounds(roll);
+  const deathBounds = silhouetteBounds(death);
+  assert.ok(
+    roll.sockets.frames[2]!.sockets.head_top.x - roll.sockets.frames[0]!.sockets.head_top.x > SIDE_CHIBI_64_PROFILE.cell / 16,
+    'roll head must travel around the curl rather than stay above a diagonal lean',
+  );
+  assert.ok(
+    roll.sockets.frames[2]!.sockets.head_top.y > roll.sockets.frames[0]!.sockets.head_top.y
+      && roll.sockets.frames[2]!.sockets.head_top.y > roll.sockets.frames[3]!.sockets.head_top.y,
+    'roll head must dip into the curl and rise out of it',
+  );
+  assert.ok(
+    rollBounds.filter((bounds) => bounds.height < deathBounds[3]!.height).length >= 2,
+    'roll must pass through low compact crouch and curl frames',
+  );
+  assert.ok(deathBounds[3]!.width > deathBounds[3]!.height, 'death final pose must be horizontal');
 });
