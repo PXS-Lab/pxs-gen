@@ -9,6 +9,8 @@
 
 import { readFile } from 'node:fs/promises';
 
+import { decodeRigIndices, encodeRigIndices } from '@pxs-gen/runtime';
+
 import { decodePng } from './png.ts';
 import { extractNb3, removeMagentaAndDefringe, sampleVirtualGrid } from './extract.ts';
 import { renderSide2Frame, type ActionSpec, type FrameSockets } from './ik-emitter.ts';
@@ -28,26 +30,10 @@ import {
 } from './indexed-palette.ts';
 import { resizeNearest, mirrorRgbaX, type GearSprite, type HairLayerSprite, type MountKind, type RgbaSprite, type RigLayerKey } from './rig-compositor.ts';
 import { getRigProfile, type ActionWeaponSocket, type HairOcclusionMode, type HeadHairSplit, type RigProfile, type RigProfileId, type SocketId } from './rig-profile.ts';
+import type { RigIndicesCodec, SerializedIndexedLayer, SerializedIndexedSprite } from './rig-types.ts';
 import type { SlotOverrides } from './rig-slots.ts';
 
-export interface SerializedIndexedSprite {
-  width: number;
-  height: number;
-  transparentIndex: number;
-  /** Base64-encoded Uint8 palette indices, row-major. */
-  indices: string;
-  palette: Rgb[];
-  groups: SemanticGroup[];
-  luts: PaletteLutSet;
-}
-
-export interface SerializedIndexedLayer {
-  width: number;
-  height: number;
-  transparentIndex: number;
-  /** Base64-encoded palette indices, row-major; indices refer to the parent strip palette. */
-  indices: string;
-}
+export type { RigIndicesCodec, SerializedIndexedLayer, SerializedIndexedSprite } from './rig-types.ts';
 
 export interface SerializedHairFrame {
   frame: number;
@@ -284,15 +270,11 @@ export interface CompileRigInput {
   gear: readonly RawGearInput[];
 }
 
-function b64Encode(bytes: Uint8Array): string {
-  return Buffer.from(bytes).toString('base64');
+export function decodeSpriteIndices(sprite: Pick<SerializedIndexedSprite, 'width' | 'height' | 'indices' | 'codec'>): Uint8Array {
+  return decodeRigIndices(sprite, sprite.width * sprite.height);
 }
 
-export function decodeSpriteIndices(sprite: SerializedIndexedSprite): Uint8Array {
-  return new Uint8Array(Buffer.from(sprite.indices, 'base64'));
-}
-
-export function serializeIndexed(sprite: { width: number; height: number; transparentIndex: number; indices: Uint8Array; palette: Array<{ rgb: Rgb; group: SemanticGroup }> }, luts?: PaletteLutSet): SerializedIndexedSprite {
+export function serializeIndexed(sprite: { width: number; height: number; transparentIndex: number; indices: Uint8Array; palette: Array<{ rgb: Rgb; group: SemanticGroup }> }, luts?: PaletteLutSet, codec: RigIndicesCodec = 'rle-b64/1'): SerializedIndexedSprite {
   const palette = sprite.palette.map((entry) => entry.rgb);
   const indexedLike: IndexedImage = {
     width: sprite.width,
@@ -310,7 +292,8 @@ export function serializeIndexed(sprite: { width: number; height: number; transp
     width: sprite.width,
     height: sprite.height,
     transparentIndex: sprite.transparentIndex,
-    indices: b64Encode(sprite.indices),
+    indices: encodeRigIndices(sprite.indices, codec).data,
+    codec,
     palette,
     groups: sprite.palette.map((entry) => entry.group),
     luts: luts ?? buildPaletteLuts(indexedLike),
@@ -351,7 +334,7 @@ export function renderIndexedLayer(
   set: Pick<SerializedLayerSet, 'palette' | 'luts'>,
   preset: PalettePresetName = 'original',
 ): RgbaSprite {
-  const indices = new Uint8Array(Buffer.from(layer.indices, 'base64'));
+  const indices = decodeSpriteIndices(layer);
   const colors = set.luts[preset] ?? set.palette;
   const rgba = new Uint8Array(layer.width * layer.height * 4);
   for (let i = 0; i < indices.length; i += 1) {
@@ -764,7 +747,7 @@ function paletteMeta(indexed: IndexedImage): { palette: Rgb[]; groups: SemanticG
 }
 
 function makeIndexedLayer(indices: Uint8Array, width: number, height: number, transparentIndex: number): SerializedIndexedLayer {
-  return { width, height, transparentIndex, indices: b64Encode(indices) };
+  return { width, height, transparentIndex, indices: encodeRigIndices(indices, 'rle-b64/1').data, codec: 'rle-b64/1' };
 }
 
 function trimRgba(img: RgbaSprite): RgbaSprite | null {

@@ -17,6 +17,7 @@ import {
 import { exportRigCharacter } from '../src/rig-export.ts';
 import {
   compileRigCharacter,
+  decodeSpriteIndices,
   renderBaseActionStrip,
   renderHairLayer,
   renderOutfitLayer,
@@ -548,7 +549,7 @@ test('shipped studio_64_pilot rig matches Viewer data, manifest, and S/E/N/W exp
   for (const direction of ['S', 'E', 'N'] as const) {
     const view = action.directions[direction]!;
     assert.deepEqual([view.strip.width, view.strip.height], [512, 64], `${direction} 8-frame strip`);
-    assert.equal(Buffer.from(view.strip.indices, 'base64').byteLength, 512 * 64);
+    assert.equal(decodeSpriteIndices(view.strip).byteLength, 512 * 64);
     assert.equal(view.hairLayers?.frames.length, 8, `${direction} hair frames`);
     assert.equal(view.outfits?.xianxia_robe?.frames.length, 8, `${direction} outfit frames`);
     assert.equal(view.sockets.length, 8, `${direction} sockets`);
@@ -562,7 +563,7 @@ test('shipped studio_64_pilot rig matches Viewer data, manifest, and S/E/N/W exp
       ];
       for (const layer of layers) {
         assert.deepEqual([layer.width, layer.height], [64, 64]);
-        assert.equal(Buffer.from(layer.indices, 'base64').byteLength, 64 * 64);
+        assert.equal(decodeSpriteIndices(layer).byteLength, 64 * 64);
       }
     }
     if (direction === 'N') {
