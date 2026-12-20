@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { emitAction, PART_MASK_LAYERS, type ActionSpec, type EmittedAction } from '../src/ik-emitter.ts';
+import { emitAction, PART_MASK_LAYERS, renderSide2Frame, type ActionSpec, type EmittedAction } from '../src/ik-emitter.ts';
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 
 const ACTIONS_DIR = fileURLToPath(new URL('../actions/side_chibi_64', import.meta.url));
@@ -254,4 +254,24 @@ test('roll forms a low tucked curl and death finishes horizontally', async () =>
     'roll must pass through low compact crouch and curl frames',
   );
   assert.ok(deathBounds[3]!.width > deathBounds[3]!.height, 'death final pose must be horizontal');
+});
+
+test('all core-state frames keep clear space from the 64x64 cell boundaries', async () => {
+  const contacts = [];
+  const cell = SIDE_CHIBI_64_PROFILE.cell;
+  for (const id of Object.keys(CORE_STATES)) {
+    const action = await loadAction(id);
+    action.frames.forEach((keyframe, frameIndex) => {
+      const { rgba } = renderSide2Frame(keyframe, SIDE_CHIBI_64_PROFILE, frameIndex, id);
+      const sides = new Set<string>();
+      for (let offset = 0; offset < cell; offset += 1) {
+        if (rgba[offset * 4 + 3] !== 0) sides.add('top');
+        if (rgba[((cell - 1) * cell + offset) * 4 + 3] !== 0) sides.add('bottom');
+        if (rgba[(offset * cell) * 4 + 3] !== 0) sides.add('left');
+        if (rgba[(offset * cell + cell - 1) * 4 + 3] !== 0) sides.add('right');
+      }
+      if (sides.size > 0) contacts.push(`${id} frame ${frameIndex + 1}: ${[...sides].join(', ')}`);
+    });
+  }
+  assert.deepEqual(contacts, []);
 });
