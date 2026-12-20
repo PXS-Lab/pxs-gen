@@ -27,6 +27,7 @@ import type {
   EmittedAction,
   ExtractResult,
   RigCharacterBundle,
+  SerializedActionDirection,
   SerializedIndexedLayer,
   SerializedIndexedSprite,
 } from '@pxs-gen/workspace';
@@ -456,6 +457,71 @@ test('AC-6 rig compile resolves config-relative assets and emits compact rle-b64
   assert.deepEqual(decodedLayers(bundle), decodedLayers(expected));
 });
 
+test('AC-6 rig compile resolves multi-direction config-relative action and outfit paths', async (t) => {
+  const root = makeTemp(t, 'pxs-cli-rig-multidir-');
+  const configDir = join(root, 'config', 'nested');
+  const assetDir = join(configDir, 'assets');
+  await mkdir(assetDir, { recursive: true });
+  const directions = ['S', 'E', 'N'] as const;
+  const sheet = syntheticRawCard('2x4');
+  const actionDirections: Record<string, { rawPath: string; baseRawPath: string }> = {};
+  const outfitDirections: Record<string, string> = {};
+  for (const direction of directions) {
+    const path = `assets/${direction}.png`;
+    writeFileSync(join(configDir, path), sheet);
+    actionDirections[direction] = { rawPath: path, baseRawPath: path };
+    outfitDirections[direction] = path;
+  }
+  const configPath = join(configDir, 'rig.json');
+  writeFileSync(configPath, canonicalStringify({
+    id: 'cli_multidir_acceptance',
+    profile: 'studio_64',
+    actions: [{ id: 'walk', directions: actionDirections }],
+    outfits: [{ id: 'test_outfit', label: 'Test Outfit', directionRawPaths: { walk: outfitDirections } }],
+    gear: [],
+  }));
+  const absoluteDirections = Object.fromEntries(directions.map((direction) => {
+    const paths = actionDirections[direction]!;
+    return [direction, {
+      rawPath: join(configDir, paths.rawPath),
+      baseRawPath: join(configDir, paths.baseRawPath),
+    }];
+  }));
+  const absoluteOutfitDirections = Object.fromEntries(directions.map((direction) => [
+    direction,
+    join(configDir, outfitDirections[direction]!),
+  ]));
+  const compiled = await compileRigCharacter({
+    id: 'cli_multidir_acceptance',
+    profile: getRigProfile('studio_64'),
+    actions: [{ id: 'walk', directions: absoluteDirections }],
+    outfits: [{
+      id: 'test_outfit',
+      label: 'Test Outfit',
+      directionRawPaths: { walk: absoluteOutfitDirections },
+    }],
+    gear: [],
+  });
+  const expected = transcodeRigBundle(compiled, 'rle-b64/1');
+  const output = join(root, 'compiled', 'rig.json');
+  assertSuccess(runCli(['rig', 'compile', '--config', configPath, '--out', output], root));
+
+  const text = readFileSync(output, 'utf8');
+  const bundle = readJson<RigCharacterBundle>(output);
+  assert.equal(text, JSON.stringify(bundle), 'compiled rig JSON is compact');
+  assert.deepEqual(bundle, expected, 'multi-direction relative assets compile identically to absolute assets');
+  const walk = bundle.actions.walk;
+  assert.ok(walk);
+  const views = walk.directions;
+  assert.ok(views);
+  assert.deepEqual(Object.keys(views), directions);
+  for (const direction of directions) {
+    const view: SerializedActionDirection = views[direction]!;
+    assert.ok(view.strip, `${direction} action strip`);
+    assert.equal(view.outfits?.test_outfit?.frames.length, 8, `${direction} outfit frames`);
+  }
+});
+
 test('AC-7 rig stats reports exact codecs, layer counts, directions, actions, and byte size for all shipped rigs', () => {
   for (const rig of SHIPPED_RIGS) {
     const path = join(REPO_ROOT, rig.path);
@@ -568,4 +634,49 @@ test('AC-9 malformed new commands return structured errors and non-zero exits', 
     assertFailure(runCli(args), { message, absentMessage: /unknown command/i });
   }
   assert.equal(existsSync(join(root, 'list-write')), false, 'invalid ref invocations do not write output');
+});
+
+test('AC-9 rig refuses same-path compile and transcode outputs without changing inputs', (t) => {
+  const root = makeTemp(t, 'pxs-cli-rig-same-path-');
+  const configPath = join(root, 'config.json');
+  const configBytes = Buffer.from(canonicalStringify({
+    id: 'same_path_config',
+    profile: 'side_chibi_64',
+    actions: [],
+    gear: [],
+  }));
+  writeFileSync(configPath, configBytes);
+  const compile = runCli(['rig', 'compile', '--config', configPath, '--out', configPath]);
+  assert.equal(compile.status, 2, compile.stderr || compile.stdout);
+  assertFailure(compile, { codes: ['INPUT_INVALID'], message: /output must differ from the config file/ });
+  assert.deepEqual(readFileSync(configPath), configBytes, 'compile config bytes are unchanged');
+
+  const bundlePath = join(root, 'bundle.json');
+  writeFileSync(bundlePath, readFileSync(join(REPO_ROOT, SHIPPED_RIGS[0].path)));
+  const bundleBytes = readFileSync(bundlePath);
+  const transcode = runCli(['rig', 'transcode', bundlePath, '--codec', 'rle-b64/1', '--out', bundlePath]);
+  assert.equal(transcode.status, 2, transcode.stderr || transcode.stdout);
+  assertFailure(transcode, { codes: ['INPUT_INVALID'], message: /output must differ from the input file/ });
+  assert.deepEqual(readFileSync(bundlePath), bundleBytes, 'transcode input bytes are unchanged');
+});
+
+test('AC-9 rig maps missing compile assets to INPUT_INVALID without writing output', (t) => {
+  const root = makeTemp(t, 'pxs-cli-rig-missing-asset-');
+  const configPath = join(root, 'missing-asset.json');
+  writeFileSync(configPath, canonicalStringify({
+    id: 'missing_asset',
+    profile: 'side_chibi_64',
+    actions: [{
+      id: 'idle',
+      rawPath: 'assets/missing.png',
+      baseRawPath: 'assets/missing.png',
+      keyframes: readJson<ActionSpec>(join(ACTION_DIR, 'idle.json')),
+    }],
+    gear: [],
+  }));
+  const output = join(root, 'output', 'rig.json');
+  const child = runCli(['rig', 'compile', '--config', configPath, '--out', output]);
+  assert.equal(child.status, 2, child.stderr || child.stdout);
+  assertFailure(child, { codes: ['INPUT_INVALID'], message: /cannot compile rig/ });
+  assert.equal(existsSync(output), false, 'failed compile writes no output file');
 });
