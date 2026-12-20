@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { ARCH_GRID_2X4 } from '../src/extract.ts';
+import { ARCH_GRID_2X4, extractNb3, type RgbaImage } from '../src/extract.ts';
 import { encodePng } from '../src/png.ts';
 import { FACE_BUDGET } from '../src/ref-card.ts';
 import {
@@ -371,5 +371,191 @@ test('studio_64 2x4 S/E/N compile aligns eyes/contour, routes N back hair above 
     assert.ok(Math.abs(outfitE[f]!.dx) <= 1 && Math.abs(outfitE[f]!.dy) <= 1, `E outfit f${f} aligned`);
     assert.ok(Math.abs(outfitN[f]!.dx) <= 1, `N outfit f${f} dx=${outfitN[f]!.dx} drift > 1px`);
     assert.ok(Math.abs(outfitN[f]!.dy - 1) <= 1, `N outfit f${f} dy=${outfitN[f]!.dy} drift > 1px`);
+  }
+});
+
+const MAGENTA_RGB = [255, 0, 255] as const;
+
+/**
+ * Renders a 1152x864 2x4 studio_64 sheet on an off-nominal ~5.76px native grid whose
+ * block rows are locally shifted by 2px and whose 1px transitions are soft-blurred.
+ * The rigid native lattice centres land on those soft edges, reproducing the native
+ * auto-pitch leak failure mode that per-cell core re-centring must clear.
+ */
+function makeOffPitchEdgeSheet(): RgbaImage {
+  const cfg = ARCH_GRID_2X4.studio_64;
+  const width = 1152;
+  const height = 864;
+  const step = width / 200;
+  const sx = width / cfg.grid[0];
+  const sy = height / cfg.grid[1];
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) rgba.set([MAGENTA_RGB[0], MAGENTA_RGB[1], MAGENTA_RGB[2], 255], i * 4);
+  const palette: ReadonlyArray<readonly [number, number, number]> = [
+    [14, 12, 22], [228, 222, 206], [92, 148, 196], [60, 176, 120], [222, 74, 52], [188, 206, 92], [150, 96, 190],
+  ];
+  for (let f = 0; f < 8; f += 1) {
+    const col = f % 4, row = Math.floor(f / 4);
+    const xLo = Math.floor(cfg.x_bounds[col]! * sx), xHi = Math.floor(cfg.x_bounds[col + 1]! * sx) - 1;
+    const yLo = Math.floor(cfg.y_bounds[row]! * sy), yHi = Math.floor(cfg.y_bounds[row + 1]! * sy) - 1;
+    const iC = Math.round((cfg.centers[col]! * sx) / step);
+    const jFoot = Math.round((cfg.row_base_y[row]! * sy) / step);
+    for (let dj = -48; dj <= -2; dj += 1) {
+      const j = jFoot + dj;
+      const mod = ((j % 4) + 4) % 4;
+      const ox = mod === 1 ? 2 : mod === 2 ? -2 : 0;
+      for (let di = -12; di <= 12; di += 1) {
+        const i = iC + di;
+        const border = di === -12 || di === 12 || dj === -48 || dj === -2 || (di + dj) % 9 === 0;
+        const idx = border ? 0 : 1 + (((di * 7 + dj * 5 + f) % (palette.length - 1)) + (palette.length - 1)) % (palette.length - 1);
+        const color = palette[idx]!;
+        const x0 = Math.max(xLo, Math.round(i * step + ox)), x1 = Math.min(xHi, Math.round((i + 1) * step + ox) - 1);
+        const y0 = Math.max(yLo, Math.round(j * step)), y1 = Math.min(yHi, Math.round((j + 1) * step) - 1);
+        for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) rgba.set([color[0], color[1], color[2], 255], (y * width + x) * 4);
+      }
+    }
+  }
+  const source = rgba.slice();
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      const sr = source[i]!, sg = source[i + 1]!, sb = source[i + 2]!;
+      if (sr > 155 && sb > 145 && sg < Math.min(sr, sb) - 48) continue;
+      for (let ch = 0; ch < 3; ch += 1) {
+        let sum = 0;
+        for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx, ny = y + dy;
+          if (nx >= 0 && ny >= 0 && nx < width && ny < height) sum += source[(ny * width + nx) * 4 + ch]!;
+        }
+        rgba[i + ch] = Math.round(source[i + ch]! * 0.4 + (sum / 9) * 0.6);
+      }
+    }
+  }
+  return { width, height, rgba };
+}
+
+test('studio_64 2x4 native auto-pitch re-centres locally shifted soft block edges below the leak ceiling', () => {
+  const res = extractNb3(makeOffPitchEdgeSheet(), { archetype: 'studio_64', layout: '2x4' });
+  assert.equal(res.layout, '2x4');
+  assert.ok(res.nativePitch, 'soft off-pitch sheet uses native auto-pitch');
+  assert.ok(Math.abs(res.nativePitch[0] - 5.76) < 0.1, `nativePitchX=${res.nativePitch[0]}`);
+  assert.ok(Math.abs(res.nativePitch[1] - 5.76) < 0.1, `nativePitchY=${res.nativePitch[1]}`);
+  assert.ok(res.leak_pct < 0.5, `off-pitch soft-edge leak_pct=${res.leak_pct}`);
+  assert.equal(res.strip.width, 64 * 8);
+  assert.equal(res.strip.height, 64);
+  assert.equal(res.frames.filter((frame) => frame.h > 0).length, 8);
+});
+
+const STUDIO_N_BASE_WIDTHS: Readonly<Record<number, number>> = {
+  5: 6, 6: 10, 7: 12, 8: 14, 9: 16, 10: 18, 11: 20, 12: 20, 13: 20, 14: 20, 15: 20, 16: 20, 17: 20, 18: 20,
+  19: 18, 20: 16, 21: 14, 22: 15, 23: 20, 24: 22, 25: 24, 26: 24, 27: 24, 28: 24, 29: 24, 30: 24, 31: 24, 32: 24,
+  33: 24, 34: 24, 35: 24, 36: 23, 37: 20, 38: 20, 39: 21, 40: 21, 41: 20, 42: 19, 43: 17, 44: 16, 45: 16, 46: 16,
+  47: 16, 48: 15, 49: 14, 50: 14, 51: 14, 52: 14, 53: 14, 54: 14, 55: 14, 56: 13, 57: 10, 58: 4,
+};
+
+const STUDIO_N_ROBE_WIDTHS: Readonly<Record<number, number>> = {
+  3: 4, 4: 6, 5: 8, 6: 8, 7: 8, 8: 10, 9: 13, 10: 14, 11: 15, 12: 17, 13: 17, 14: 19, 15: 19, 16: 23, 17: 21,
+  18: 19, 19: 19, 20: 21, 21: 22, 22: 23, 23: 21, 24: 22, 25: 24, 26: 25, 27: 27, 28: 28, 29: 28, 30: 27, 31: 25,
+  32: 25, 33: 23, 34: 23, 35: 25, 36: 27, 37: 27, 38: 29, 39: 29, 40: 30, 41: 30, 42: 29, 43: 27, 44: 23, 45: 21,
+  46: 22, 47: 22, 48: 24, 49: 25, 50: 26, 51: 28, 52: 28, 53: 28, 54: 25, 55: 21, 56: 12, 57: 10, 58: 10, 59: 10,
+};
+
+function studioNCellColor(widths: Readonly<Record<number, number>>, y: number, x: number): readonly [number, number, number] | null {
+  const w = widths[y];
+  if (w === undefined) return null;
+  const dx = x - 32;
+  if (Math.abs(dx) > w / 2) return null;
+  if (Math.abs(dx) >= w / 2 - 0.5 || y === 3 || y === 5 || y === 58 || y === 59) return [18, 16, 26];
+  if (widths === STUDIO_N_BASE_WIDTHS) {
+    if (y <= 21) return [246, 200, 160];
+    if (y <= 35) return [236, 232, 214];
+    if (y <= 43) return [50, 62, 78];
+    return [238, 192, 152];
+  }
+  if (y <= 21) return [40, 44, 54];
+  if (y <= 55) return [226, 228, 210];
+  return [36, 34, 44];
+}
+
+/** Fixed-pitch 1440x1080 2x4 N base_body sheet with the wide bald-head silhouette. */
+function makeFixedNBaseSheet(): RgbaImage {
+  const cfg = ARCH_GRID_2X4.studio_64;
+  const s = STUDIO_CARD_SCALE;
+  const width = cfg.grid[0] * s, height = cfg.grid[1] * s;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) rgba.set([MAGENTA_RGB[0], MAGENTA_RGB[1], MAGENTA_RGB[2], 255], i * 4);
+  for (let f = 0; f < 8; f += 1) {
+    const col = f % 4, row = Math.floor(f / 4);
+    for (let cellY = 0; cellY < 64; cellY += 1) for (let cellX = 0; cellX < 64; cellX += 1) {
+      const color = studioNCellColor(STUDIO_N_BASE_WIDTHS, cellY, cellX);
+      if (!color) continue;
+      const vx = cfg.centers[col]! + cellX - 32, vy = cfg.row_base_y[row]! + cellY - 58;
+      for (let y = Math.max(0, vy * s); y < Math.min(height, (vy + 1) * s); y += 1) {
+        for (let x = Math.max(0, vx * s); x < Math.min(width, (vx + 1) * s); x += 1) rgba.set([color[0], color[1], color[2], 255], (y * width + x) * 4);
+      }
+    }
+  }
+  return { width, height, rgba };
+}
+
+/** Off-nominal 1152x864 (~5.76px) 2x4 N robe sheet with a taller asymmetric hair/robe superset silhouette. */
+function makeNativeNRobeSheet(): RgbaImage {
+  const cfg = ARCH_GRID_2X4.studio_64;
+  const width = 1152, height = 864, step = width / 200;
+  const sx = width / cfg.grid[0], sy = height / cfg.grid[1];
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) rgba.set([MAGENTA_RGB[0], MAGENTA_RGB[1], MAGENTA_RGB[2], 255], i * 4);
+  for (let f = 0; f < 8; f += 1) {
+    const col = f % 4, row = Math.floor(f / 4);
+    const rowBase = cfg.row_base_y[row]!;
+    const xLo = Math.floor(cfg.x_bounds[col]! * sx), xHi = Math.floor(cfg.x_bounds[col + 1]! * sx) - 1;
+    const yLo = Math.floor(cfg.y_bounds[row]! * sy), yHi = Math.floor(cfg.y_bounds[row + 1]! * sy) - 1;
+    for (let j = Math.floor(yLo / step); j <= Math.ceil((yHi + 1) / step); j += 1) {
+      const cy = Math.round(((j + 0.5) * step) / sy - rowBase + 58);
+      for (let i = Math.floor(xLo / step); i <= Math.ceil((xHi + 1) / step); i += 1) {
+        const cx = Math.round(((i + 0.5) * step) / sx - cfg.centers[col]! + 32);
+        const color = studioNCellColor(STUDIO_N_ROBE_WIDTHS, cy, cx);
+        if (!color) continue;
+        const x0 = Math.max(xLo, Math.round(i * step)), x1 = Math.min(xHi, Math.round((i + 1) * step) - 1);
+        const y0 = Math.max(yLo, Math.round(j * step)), y1 = Math.min(yHi, Math.round((j + 1) * step) - 1);
+        for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) rgba.set([color[0], color[1], color[2], 255], (y * width + x) * 4);
+      }
+    }
+  }
+  return { width, height, rgba };
+}
+
+test('studio_64 2x4 N contour alignment keeps native robe vs fixed base drift within 1px', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-studio64-native-contour-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const baseSheet = makeFixedNBaseSheet();
+  const robeSheet = makeNativeNRobeSheet();
+  const baseExtract = extractNb3(baseSheet, { archetype: 'studio_64', layout: '2x4' });
+  const robeExtract = extractNb3(robeSheet, { archetype: 'studio_64', layout: '2x4' });
+  assert.equal(baseExtract.nativePitch, undefined, 'N base_body stays on fixed-pitch extraction');
+  assert.ok(robeExtract.nativePitch, 'N robe uses native auto-pitch extraction');
+  assert.ok(Math.abs(robeExtract.nativePitch[0] - 5.76) < 0.1, `nativePitchX=${robeExtract.nativePitch[0]}`);
+  const basePath = join(root, 'N_base.png');
+  const robePath = join(root, 'N_robe.png');
+  await writeFile(basePath, encodePng(baseSheet.width, baseSheet.height, baseSheet.rgba));
+  await writeFile(robePath, encodePng(robeSheet.width, robeSheet.height, robeSheet.rgba));
+  const profile = { ...STUDIO_64_PROFILE, directions: { ...STUDIO_64_PROFILE.directions, canonical: ['N'] } };
+  const bundle = await compileRigCharacter({
+    id: 'studio_64_native_contour_test',
+    profile,
+    actions: [{ id: 'walk', directions: { N: { rawPath: robePath, baseRawPath: basePath } } }],
+    outfits: [{ id: 'xianxia_robe', label: 'Xianxia Robe', directionRawPaths: { walk: { N: robePath } } }],
+    defaultOutfit: 'xianxia_robe',
+    gear: [],
+  });
+  const hairN = bundle.telemetry.layerAlign!.hair['walk:N']!;
+  const outfitN = bundle.telemetry.layerAlign!.outfits.xianxia_robe!['walk:N']!;
+  assert.equal(hairN.length, 8);
+  assert.equal(outfitN.length, 8);
+  for (let f = 0; f < 8; f += 1) {
+    for (const [label, shift] of [['hair', hairN[f]!], ['outfit', outfitN[f]!]] as const) {
+      assert.ok(Math.abs(shift.dx) <= 1, `N ${label} f${f} dx=${shift.dx} drift > 1px`);
+      assert.ok(Math.abs(shift.dy) <= 1, `N ${label} f${f} dy=${shift.dy} drift > 1px`);
+    }
   }
 });

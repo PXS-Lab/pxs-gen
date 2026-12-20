@@ -560,10 +560,15 @@ function usesFaceAlignment(direction: string | undefined, reference: RgbaSprite,
   return hasFaceFeatures(reference, profile, cell);
 }
 
+/** Coverage cost per pixel of alignment correction; only clear silhouette evidence outweighs it. */
+const CONTOUR_SHIFT_COST = 0.006;
+
 /**
  * Eye-less references align by silhouette recall (how much of the reference the
  * moving layer covers, ignoring extra hair/cloth volume) with head-region color and
  * centroid/bbox tie-breaks so hair crowns cannot drag the body off the base feet.
+ * A small shift prior keeps asymmetric hair/robe volume from sliding the grounded
+ * body upward just to cover the narrower silhouette of a bald base head.
  */
 function alignFrameContourToReference(
   reference: RgbaSprite,
@@ -635,8 +640,8 @@ function alignFrameContourToReference(
       if (refMaxX >= 0 && maxX >= 0) {
         bboxDist = Math.abs(refMinX - minX) + Math.abs(refMaxX - maxX) + Math.abs(refMinY - minY) + Math.abs(refMaxY - maxY);
       }
-      const score = coverage - colorPenalty * 0.05 - centroidDist * 0.0008 - bboxDist * 0.0004;
       const magnitude = Math.abs(dx) + Math.abs(dy);
+      const score = coverage - colorPenalty * 0.05 - centroidDist * 0.0008 - bboxDist * 0.0004 - magnitude * CONTOUR_SHIFT_COST;
       if (score > best.score + 1e-9 || (Math.abs(score - best.score) <= 1e-9 && magnitude < best.magnitude)) {
         best = { dx, dy, score, magnitude };
       }
