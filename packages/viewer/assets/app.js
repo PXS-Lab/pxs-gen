@@ -863,6 +863,9 @@ export async function startStudio() {
   };
 
   const stageCanvas = byId('stage-canvas');
+  const sheetModal = byId('sheet-modal');
+  const openSheetButton = byId('open-sheet-btn');
+  const closeSheetButton = byId('sheet-close');
   const sheetCanvas = byId('sheet-canvas');
   const actionTabs = byId('action-tabs');
   const weaponList = byId('weapon-list');
@@ -1429,7 +1432,9 @@ export async function startStudio() {
     for (const [i, pip] of [...timeline.children].entries()) pip.classList.toggle('active', i === state.frame);
   };
 
+  let sheetOpen = false;
   const drawSheet = () => {
+    if (!sheetOpen) return;
     const sheetScale = 4;
     const n = frameCount();
     const w = n * vp.width * sheetScale;
@@ -1445,6 +1450,21 @@ export async function startStudio() {
       ctx.drawImage(frameCanvas(state, i), 0, 0, vp.width, vp.height, i * vp.width * sheetScale, 0, vp.width * sheetScale, vp.height * sheetScale);
     }
     sheetCanvas.setAttribute('aria-label', `Sprite sheet strip for ${state.action}, ${n} frames`);
+  };
+
+  const openSheet = () => {
+    if (!sheetModal) return;
+    sheetOpen = true;
+    sheetModal.hidden = false;
+    setPlaying(false);
+    drawSheet();
+    closeSheetButton?.focus();
+  };
+  const closeSheet = () => {
+    if (!sheetModal || sheetModal.hidden) return;
+    sheetOpen = false;
+    sheetModal.hidden = true;
+    openSheetButton?.focus();
   };
 
   const renderAll = () => {
@@ -2569,6 +2589,7 @@ export async function startStudio() {
     statusLine.textContent = `${bundle.id} · ${state.action}${dirTag} ${state.frame + 1}/${n} · ${outfitLabel(state.outfit)} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${multi ? '' : (state.flip ? ' · mirrored L' : '')}`;
     applyStatusError();
     if (state.tab === 'slots' && state.scope === 'frame') syncEditorValues();
+    drawSheet();
   };
 
   const tick = (ts) => {
@@ -2618,6 +2639,12 @@ export async function startStudio() {
   });
   vfxPreviewToggle.addEventListener('click', () => setVfxPlaying(!vfxPlaying));
 
+  openSheetButton?.addEventListener('click', openSheet);
+  closeSheetButton?.addEventListener('click', closeSheet);
+  sheetModal?.addEventListener('click', (event) => {
+    if (event.target === sheetModal) closeSheet();
+  });
+
   downloadButton.addEventListener('click', () => {
     const scale = state.zoom;
     const n = frameCount();
@@ -2648,6 +2675,12 @@ export async function startStudio() {
   });
 
   window.addEventListener('keydown', (event) => {
+    if (sheetOpen && event.key === 'Escape') {
+      event.preventDefault();
+      closeSheet();
+      return;
+    }
+    if (sheetOpen) return;
     const target = event.target;
     const isTextInput = target instanceof HTMLInputElement && (target.type === 'number' || target.type === 'text');
     if (state.tab === 'slots' && !isTextInput && event.key.startsWith('Arrow')) {

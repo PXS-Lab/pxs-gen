@@ -31,22 +31,34 @@
   </header>
 
   <main class="studio">
+    <aside class="card action-browser" aria-label="Action Browser">
+      <div class="card-head">
+        <div>
+          <span class="eyebrow">ACTION DECK</span>
+          <h2>Action Browser</h2>
+        </div>
+      </div>
+      <div class="segmented" id="action-tabs" role="group" aria-label="Action"></div>
+    </aside>
+
     <section class="stage-panel" aria-labelledby="action-title">
-      <div class="stage-head">
+      <div class="stage-toolbar">
         <div class="stage-title">
           <h2 id="action-title">Action</h2>
           <p id="action-meta">Loading action…</p>
         </div>
         <div class="transport" role="group" aria-label="Playback and action">
-          <div class="segmented" id="action-tabs" role="group" aria-label="Action"></div>
-          <div class="divider"></div>
           <button id="play-toggle" class="btn primary" type="button" aria-pressed="true">Pause</button>
           <button id="step-btn" class="btn" type="button">Step</button>
-          <div id="direction-control" class="segmented direction-control" role="group" aria-label="Direction" hidden></div>
           <button id="flip-toggle" class="btn" type="button" aria-pressed="false">Flip L</button>
           <button id="slots-toggle" class="btn" type="button" aria-pressed="false" title="Show socket points and anchors on the preview">Slots</button>
           <button id="vfx-toggle" class="btn" type="button" aria-pressed="true" disabled>VFX on</button>
+          <button id="open-sheet-btn" class="btn accent" type="button">Sheet PNG</button>
         </div>
+      </div>
+
+      <div class="direction-strip" aria-label="Direction strip">
+        <div id="direction-control" class="segmented direction-control" role="group" aria-label="Direction" hidden></div>
       </div>
 
       <div class="stage-wrap">
@@ -62,17 +74,25 @@
 
       <div class="timeline" id="timeline" aria-label="Frame timeline"></div>
 
-      <section class="sheet-panel" aria-labelledby="sheet-title">
-        <div class="sheet-head">
+      <section class="card vfx-card" aria-labelledby="vfx-title">
+        <div class="card-head">
           <div>
-            <h3 id="sheet-title">Live sprite sheet</h3>
-            <p id="sheet-meta">Loading sheet…</p>
+            <span class="eyebrow">CANVAS PLAYBACK</span>
+            <h2 id="vfx-title">VFX Gallery</h2>
           </div>
-          <button id="download-png" class="btn accent" type="button">Download PNG</button>
+          <span class="badge">Loading…</span>
         </div>
-        <div class="sheet-mat">
-          <canvas id="sheet-canvas" width="1024" height="320" role="img" aria-label="Sprite sheet strip"></canvas>
+        <div class="vfx-preview">
+          <pxs-rig id="vfx-preview-rig" role="group" aria-label="Standalone VFX preview" show-vfx="true">
+            <canvas id="vfx-preview" width="192" height="192" role="img" aria-label="VFX preview"></canvas>
+          </pxs-rig>
+          <div class="vfx-preview-controls">
+            <button id="vfx-preview-toggle" class="btn" type="button" aria-pressed="true" disabled>Pause</button>
+            <span id="vfx-preview-meta" aria-live="polite">Loading VFX…</span>
+          </div>
         </div>
+        <div id="vfx-gallery" class="item-grid vfx-gallery" role="group" aria-label="VFX assets"></div>
+        <p id="vfx-status" class="micro" role="status">Loading VFX bank…</p>
       </section>
     </section>
 
@@ -135,26 +155,6 @@
         <p class="micro" id="rig-footnote">Z0–Z8 layered rig · base_body · outfits · hair · gear · LUT swap</p>
       </section>
 
-      <section class="card vfx-card" aria-labelledby="vfx-title">
-        <div class="card-head">
-          <div>
-            <span class="eyebrow">CANVAS PLAYBACK</span>
-            <h2 id="vfx-title">VFX Gallery</h2>
-          </div>
-          <span class="badge">Loading…</span>
-        </div>
-        <div class="vfx-preview">
-          <pxs-rig id="vfx-preview-rig" role="group" aria-label="Standalone VFX preview" show-vfx="true">
-            <canvas id="vfx-preview" width="192" height="192" role="img" aria-label="VFX preview"></canvas>
-          </pxs-rig>
-          <div class="vfx-preview-controls">
-            <button id="vfx-preview-toggle" class="btn" type="button" aria-pressed="true" disabled>Pause</button>
-            <span id="vfx-preview-meta" aria-live="polite">Loading VFX…</span>
-          </div>
-        </div>
-        <div id="vfx-gallery" class="item-grid vfx-gallery" role="group" aria-label="VFX assets"></div>
-        <p id="vfx-status" class="micro" role="status">Loading VFX bank…</p>
-      </section>
       </div>
 
       <section class="card slot-editor" id="slot-editor" role="tabpanel" aria-labelledby="tab-btn-slots" hidden>
@@ -265,6 +265,25 @@
       </section>
     </aside>
   </main>
+
+  <div id="sheet-modal" class="sheet-modal" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+    <div class="sheet-dialog">
+      <div class="sheet-head">
+        <div>
+          <span class="eyebrow">SPRITE SHEET</span>
+          <h3 id="sheet-title">Live sprite sheet</h3>
+          <p id="sheet-meta">Loading sheet…</p>
+        </div>
+        <div class="sheet-actions">
+          <button id="download-png" class="btn accent" type="button">Download PNG</button>
+          <button id="sheet-close" class="btn" type="button">Close</button>
+        </div>
+      </div>
+      <div class="sheet-mat">
+        <canvas id="sheet-canvas" width="1024" height="320" role="img" aria-label="Sprite sheet strip"></canvas>
+      </div>
+    </div>
+  </div>
 
   <footer class="footer">
     <span id="status-line">Loading rig…</span>
