@@ -1,27 +1,31 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import { ARCH_GRID_2X4 } from '../src/extract.ts';
 import { encodePng } from '../src/png.ts';
-import { composeRigFrame } from '../src/rig-compositor.ts';
+import { composeRigFrame, mirrorRgbaX } from '../src/rig-compositor.ts';
 import type { RgbaSprite } from '../src/rig-compositor.ts';
 import {
   COZY_48_ISO8_PROFILE,
   STUDIO_64_ISO8_PROFILE,
+  getRigProfile,
   type RigProfile,
 } from '../src/rig-profile.ts';
 import {
   compileRigCharacter,
+  decodeSpriteIndices,
   renderHairLayer,
   renderOutfitLayer,
   renderSerialized,
+  resolveActionDirection,
   type RigCharacterBundle,
   type SerializedAction,
   type SerializedActionDirection,
+  type SerializedIndexedSprite,
 } from '../src/rig-pipeline.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -471,5 +475,217 @@ test('crown seal falsifier: iso8 cozy_48_iso8 NE/N/SE and studio_64_iso8 N/NE/SE
         }
       }
     }
+  }
+});
+
+const SHIPPED_RIGS = [
+  {
+    id: 'cozy_48_pilot',
+    viewer: 'cozy48-pilot-data.json',
+    outfit: 'cozy_tunic',
+    layers: 101,
+    weapons: ['cozy_blade'],
+    hats: ['cozy_hat'],
+    hatOffsets: { cozy_hat: { x: 0, y: 0 } },
+    backFacing: ['N'],
+  },
+  {
+    id: 'cozy_48_iso8',
+    viewer: 'cozy48-iso8-data.json',
+    outfit: 'cozy_tunic',
+    layers: 167,
+    weapons: ['cozy_blade'],
+    hats: ['cozy_hat'],
+    hatOffsets: { cozy_hat: { x: 0, y: 4 } },
+    backFacing: ['NE', 'N', 'NW'],
+  },
+  {
+    id: 'studio_64_pilot',
+    viewer: 'studio64-pilot-data.json',
+    outfit: 'xianxia_robe',
+    layers: 101,
+    weapons: ['jade_sword'],
+    hats: ['jade_crown'],
+    hatOffsets: { jade_crown: { x: 0, y: 0 } },
+    backFacing: ['N'],
+  },
+  {
+    id: 'studio_64_iso8',
+    viewer: 'studio64-iso8-data.json',
+    outfit: 'xianxia_robe',
+    layers: 167,
+    weapons: ['jade_sword'],
+    hats: ['jade_crown'],
+    hatOffsets: { jade_crown: { x: 0, y: 1 } },
+    backFacing: ['NE', 'N', 'NW'],
+  },
+] as const;
+
+function sliceSerializedFrame(strip: RgbaSprite, cell: number, frame: number): RgbaSprite {
+  const rgba = new Uint8Array(cell * cell * 4);
+  for (let y = 0; y < cell; y += 1) {
+    const start = (y * strip.width + frame * cell) * 4;
+    rgba.set(strip.rgba.subarray(start, start + cell * 4), y * cell * 4);
+  }
+  return { width: cell, height: cell, rgba };
+}
+
+function collectShippedSprites(value: unknown): SerializedIndexedSprite[] {
+  const out: SerializedIndexedSprite[] = [];
+  const visit = (node: unknown): void => {
+    if (node === null || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    const object = node as Record<string, unknown>;
+    if (typeof object.indices === 'string') out.push(object as unknown as SerializedIndexedSprite);
+    else Object.values(object).forEach(visit);
+  };
+  visit(value);
+  return out;
+}
+
+test('shipped multi-direction rigs expose zero crown pixels, keep back views eye-less, mirrors exact, and gear contracts unchanged', async (t) => {
+  for (const spec of SHIPPED_RIGS) {
+    await t.test(spec.id, async () => {
+      const rigPath = join(REPO_ROOT, `packages/workspace/rigs/${spec.id}/rig.json`);
+      const viewerPath = join(REPO_ROOT, `packages/viewer/assets/${spec.viewer}`);
+      const [rigText, viewerBytes] = await Promise.all([readFile(rigPath, 'utf8'), readFile(viewerPath)]);
+      assert.equal(rigText, JSON.stringify(JSON.parse(rigText)), `${spec.id} compact JSON`);
+      assert.equal(Buffer.compare(Buffer.from(rigText), viewerBytes), 0, `${spec.id} Viewer data byte-identical`);
+      const bundle = JSON.parse(rigText) as RigCharacterBundle;
+      const profile = getRigProfile(bundle.profile);
+      const cell = profile.cell;
+      const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
+      assert.ok(action?.directions, `${spec.id} walk directions`);
+
+      // Compact rle-b64/1 payloads and declared layer count.
+      const sprites = collectShippedSprites(bundle);
+      assert.equal(sprites.length, spec.layers, `${spec.id} layer count`);
+      for (const sprite of sprites) {
+        assert.equal(sprite.codec, 'rle-b64/1', `${spec.id} sprite codec`);
+        assert.equal(decodeSpriteIndices(sprite).byteLength, sprite.width * sprite.height, `${spec.id} sprite decode size`);
+      }
+
+      // Gear / hat / outfit contracts.
+      assert.deepEqual(Object.keys(bundle.weapons), [...spec.weapons], `${spec.id} weapons`);
+      assert.deepEqual(Object.keys(bundle.hats), [...spec.hats], `${spec.id} hats`);
+      for (const hatId of spec.hats) {
+        assert.deepEqual(
+          bundle.hats[hatId]!.offset,
+          spec.hatOffsets[hatId],
+          `${spec.id} ${hatId} offset unchanged`,
+        );
+        assert.equal(bundle.hats[hatId]!.mount, 'headwear', `${spec.id} ${hatId} mount`);
+        assert.equal(bundle.hats[hatId]!.socket, 'head_top', `${spec.id} ${hatId} socket`);
+        assert.equal(bundle.hats[hatId]!.rotateWithSocket, false, `${spec.id} ${hatId} rotation`);
+      }
+      for (const weaponId of spec.weapons) {
+        assert.equal(bundle.weapons[weaponId]!.mount, 'weapon_grip', `${spec.id} ${weaponId} mount`);
+        assert.equal(bundle.weapons[weaponId]!.socket, 'weapon_float', `${spec.id} ${weaponId} socket`);
+        assert.deepEqual(bundle.weapons[weaponId]!.offset, { x: 0, y: 0 }, `${spec.id} ${weaponId} offset`);
+      }
+      assert.deepEqual(Object.keys(bundle.outfits), [spec.outfit], `${spec.id} outfit catalog`);
+      assert.equal(bundle.defaultOutfit, spec.outfit, `${spec.id} default outfit`);
+      assert.deepEqual(bundle.viewport, {
+        width: profile.viewport.width,
+        height: profile.viewport.height,
+        baseOffsetY: profile.viewport.baseOffsetY,
+      }, `${spec.id} viewport unchanged`);
+
+      const renderCanonicalFrame = (view: SerializedActionDirection, frame: number) => {
+        const base = sliceSerializedFrame(
+          renderSerialized(view.strip, 'original'), cell, frame,
+        );
+        const hairFrame = view.hairLayers!.frames[frame]!;
+        const hair = {
+          bangs: renderHairLayer(hairFrame.hair_bangs, view.hairLayers!, 'original'),
+          back: renderHairLayer(hairFrame.hair_back, view.hairLayers!, 'original'),
+          top: renderHairLayer(hairFrame.hair_top, view.hairLayers!, 'original'),
+        };
+        const outfitSet = view.outfits![spec.outfit]!;
+        const outfit = renderOutfitLayer(outfitSet.frames[frame]!, outfitSet, 'original');
+        const composed = composeRigFrame({
+          base,
+          outfit,
+          hair,
+          ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }),
+        });
+        return { base, hair, outfit, composed };
+      };
+
+      // Zero bare-skull crown exposure and eye checks on every stored canonical view/frame.
+      for (const direction of profile.directions.canonical) {
+        const view = action.directions[direction]!;
+        assert.equal(view.sockets.length, 8, `${spec.id} ${direction} frame count`);
+        const backFacing = (spec.backFacing as readonly string[]).includes(direction);
+        for (let f = 0; f < view.sockets.length; f += 1) {
+          const { base, hair, outfit, composed } = renderCanonicalFrame(view, f);
+          const exposure = measureCrownExposure(
+            composed, hair, outfit, profile, direction, view.sockets[f]!.sockets.head_top.y,
+          );
+          assert.equal(
+            exposure.skin,
+            0,
+            `${spec.id} ${direction} frame ${f + 1}: exposed bare-skull crown skin=${exposure.skin}`,
+          );
+          assert.equal(
+            exposure.outline,
+            0,
+            `${spec.id} ${direction} frame ${f + 1}: exposed bare-skull crown outline=${exposure.outline}`,
+          );
+          const coverLayers = [hair.top, hair.bangs, hair.back, outfit];
+          if (backFacing) {
+            assert.equal(
+              countEmeraldEyePixels(composed, profile, coverLayers),
+              0,
+              `${spec.id} ${direction} frame ${f + 1}: back view has zero emerald eye pixels`,
+            );
+            assert.deepEqual(
+              countDarkEyePixels(composed, profile, coverLayers),
+              [],
+              `${spec.id} ${direction} frame ${f + 1}: back view has zero dark eye pixels`,
+            );
+            assert.equal(
+              countEmeraldEyePixels(base, profile),
+              0,
+              `${spec.id} ${direction} frame ${f + 1}: back view base has zero emerald eye pixels`,
+            );
+          } else {
+            assert.ok(
+              countFaceSkinPixels(composed, profile) > 0,
+              `${spec.id} ${direction} frame ${f + 1}: face skin remains visible`,
+            );
+          }
+        }
+      }
+
+      // Exact mirrors: every declared mirror target resolves to its canonical source with flipX.
+      for (const mirror of profile.directions.mirror) {
+        const resolved = resolveActionDirection(action, profile, mirror.to);
+        assert.equal(resolved.key, mirror.from, `${spec.id} ${mirror.to} source`);
+        assert.equal(resolved.mirrored, mirror.flipX, `${spec.id} ${mirror.to} mirrored`);
+        assert.equal(resolved.view, action.directions[mirror.from], `${spec.id} ${mirror.to} view reuse`);
+        assert.equal(Object.hasOwn(action.directions, mirror.to), false, `${spec.id} ${mirror.to} derived`);
+        for (let f = 0; f < 8; f += 1) {
+          const { base, hair, outfit, composed } = renderCanonicalFrame(action.directions[mirror.from]!, f);
+          const flipped = composeRigFrame({
+            base,
+            outfit,
+            hair,
+            ...(action.directions[mirror.from]!.zOrder === undefined
+              ? {}
+              : { zOrder: action.directions[mirror.from]!.zOrder }),
+            flipX: mirror.flipX,
+          });
+          assert.deepEqual(
+            [...flipped.rgba],
+            [...mirrorRgbaX(composed).rgba],
+            `${spec.id} ${mirror.to} frame ${f + 1}: exact mirror of ${mirror.from}`,
+          );
+        }
+      }
+    });
   }
 });
