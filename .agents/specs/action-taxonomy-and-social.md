@@ -202,7 +202,7 @@ Interaction:
 - Rebuilding the deck keeps keyboard focus: when the focused element is inside `#action-tabs`, the first defined data attribute of `action`, `primaryAction`, `weaponClass`, `socialGroup`, `comboGroup` is remembered and focus returns to the control with the same attribute value; failing that to the current action button; failing that to the active category button.
 - The global Space shortcut does not toggle playback while the event target is inside a `button`, `summary`, `select`, `a[href]` or `[contenteditable="true"]`.
 
-For the 35 PA plus 14 NB3 action set the deck shows five primary buttons and folds the fourteen social actions into four groups and the eleven sword, heavy and bow attacks into three groups. The 23-action `side_chibi_64_mvp` bundle shows four non-empty categories: `locomotion`, `combat`, `defense` and `reaction`; the one-action `cozy_48_pilot` and `studio_64_pilot` bundles show `locomotion` only.
+For the 35 PA plus 14 NB3 action set the deck shows five primary buttons and folds the fourteen social actions into four groups and the eleven sword, heavy and bow attacks into three groups. The 33-action `side_chibi_64_mvp` bundle shows four non-empty categories: `locomotion`, `combat`, `defense` and `reaction`; the one-action `cozy_48_pilot` and `studio_64_pilot` bundles show `locomotion` only.
 
 ## Invariants
 

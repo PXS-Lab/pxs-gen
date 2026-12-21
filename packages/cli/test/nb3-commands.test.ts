@@ -44,12 +44,14 @@ const SHIPPED_RIGS = [
     id: 'side_chibi_64_mvp',
     profile: 'side_chibi_64',
     path: 'packages/workspace/rigs/side_chibi_64_mvp/rig.json',
-    layers: 487,
+    layers: 697,
     directions: ['R'],
     actions: [
-      'attack', 'attack_dual', 'attack_heavy', 'attack_heavy_1', 'attack_heavy_2', 'attack_heavy_spin',
-      'attack_sword_1', 'attack_sword_2', 'attack_sword_3', 'attack_unarmed', 'cast', 'death', 'fall',
-      'guard', 'hit', 'idle', 'jump', 'parry_recoil', 'roll', 'run', 'skid', 'walk', 'walk_exhausted',
+      'attack', 'attack_bow', 'attack_bow_1', 'attack_bow_2', 'attack_bow_3', 'attack_dual', 'attack_heavy',
+      'attack_heavy_1', 'attack_heavy_2', 'attack_heavy_spin', 'attack_lantern_swing', 'attack_polearm',
+      'attack_rapier_thrust', 'attack_scythe_cleave', 'attack_staff', 'attack_sword_1', 'attack_sword_2',
+      'attack_sword_3', 'attack_unarmed', 'attack_whip_arc', 'cast', 'death', 'fall', 'guard', 'hit', 'idle',
+      'jump', 'parry_recoil', 'roll', 'run', 'skid', 'walk', 'walk_exhausted',
     ],
   },
   {
