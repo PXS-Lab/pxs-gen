@@ -28,7 +28,7 @@ Use this skill after a `pxs-rig-character/1` bundle exists (compiled with `pxs-g
 - Output naming uses `<rig>` = bundle `id` and an optional `-<direction>` suffix on multi-direction bundles (applied to strip, sheet, GIF, metadata, manifest, ZIP and frame directory names):
   - `png`: per-action strips `<rig>-<action>.png`, grid sheet `<rig>-sheet.png`, gear PNGs `gear/<gear-id>.png`.
   - `gif`: one `<rig>-<action>.gif` per action with per-frame duration and the bundle loop mode, honoring `--bg`.
-  - `frames`: zero-padded `<action>/000.png`, `<action>/001.png`, ... at viewport size, scaled and padded by the selected flags.
+  - `frames`: zero-padded `<action>/000.png`, `<action>/001.png`, ... at the viewport size scaled by `--scale`; `--padding` spaces frames within strips and sheets and does not pad individual frame PNGs.
   - `indexed`: true palette-indexed PNGs `<rig>-<action>-<preset>-indexed.png` for `original`, `ember`, `frost`, `forest`; hair-layer strips `<rig>-<action>-<layer>-indexed.png`; gear PNGs `gear/<gear-id>-<preset>-indexed.png`.
   - `lut`: 1D palette LUT PNGs from the first selected action's base strip `<rig>-palette-<preset>.png`, hair LUTs `<rig>-<action>-hair-palette-<preset>.png`, and gear LUTs `gear/<gear-id>-palette-<preset>.png`.
   - `aseprite`: `<rig>.aseprite.json`; `texturepacker`: `<rig>.texturepacker.json`; `godot`: `<rig>.godot.tres`.
