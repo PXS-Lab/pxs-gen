@@ -119,6 +119,7 @@
         <div class="group" id="weapon-group">
           <h3>Weapon <span>per-action socket</span></h3>
           <div class="item-grid" id="weapon-list" role="group" aria-label="Weapon"></div>
+          <button id="weapon-quick-jump" class="quick-jump" type="button" hidden>Try action →</button>
         </div>
 
         <div class="group" id="outfit-group">
@@ -148,7 +149,12 @@
           </div>
           <span class="badge">16 colors</span>
         </div>
+        <label class="palette-search" for="palette-search">
+          <span class="eyebrow">Filter</span>
+          <input id="palette-search" type="search" placeholder="Search palettes…" aria-label="Search palettes" autocomplete="off">
+        </label>
         <div class="palette-list" id="palette-list" role="group" aria-label="Palette"></div>
+        <p id="palette-empty" class="micro palette-empty" role="status" hidden>No palettes match this filter.</p>
       </section>
       </div>
 

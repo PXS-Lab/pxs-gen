@@ -3,6 +3,12 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+const ASSETS = new URL('../assets/', import.meta.url);
+
+async function assetText(name: string): Promise<string> {
+  return readFile(fileURLToPath(new URL(name, ASSETS)), 'utf8');
+}
+
 const PA_ACTION_IDS = [
   'idle',
   'walk',
@@ -87,9 +93,17 @@ interface ActionDeckModel {
   visibleActionIds: string[];
 }
 
+interface CombatFamily {
+  id: string;
+  label: string;
+  combos: DeckGroup[];
+  actions: DeckAction[];
+}
+
 interface ViewerAppModule {
   buildActionDeckModel(bundle: unknown, options?: unknown): ActionDeckModel;
   combatActionsForWeapon(bundle: unknown, weaponId: string): string[];
+  buildCombatActionTree(bundle: unknown): CombatFamily[];
 }
 
 async function loadViewerApp(): Promise<ViewerAppModule> {
@@ -279,4 +293,47 @@ test('shipped thirty-three-action and one-action bundles omit every empty catego
     assert.equal(model.primaryCount, categories.length, rigId);
     assert.ok(model.categories.every((category) => category.actions.length > 0), `${rigId} has an empty category`);
   }
+});
+
+test('combat action tree keeps weapon-family order, combo folds and every combat action once', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.buildCombatActionTree, 'function', 'missing Viewer export: buildCombatActionTree');
+  const model = app.buildActionDeckModel(mock49Bundle());
+  const combat = model.categories.find((category) => category.id === 'combat');
+  assert.ok(combat, 'combat category present');
+  const tree = app.buildCombatActionTree(mock49Bundle());
+  assert.deepEqual(tree.map((family) => family.id), [
+    'any', 'sword', 'heavy', 'bow', 'unarmed', 'staff', 'polearm', 'dual', 'lantern', 'rapier', 'scythe', 'whip',
+  ]);
+  assert.deepEqual(tree.map((family) => family.label), [
+    'Intent', 'Sword', 'Heavy', 'Bow', 'Unarmed', 'Staff', 'Polearm', 'Dual', 'Lantern', 'Rapier', 'Scythe', 'Whip',
+  ]);
+  const combos = tree.flatMap((family) => family.combos.map((combo) => ({ family: family.id, ...combo })));
+  assert.deepEqual(combos.map((combo) => combo.id), ['sword', 'heavy', 'bow'], 'combo group order preserved');
+  assert.ok(combos.every((combo) => combo.folded === true && combo.kind === 'combo'), 'combo folds preserved');
+  assert.deepEqual(combos[0]?.actions.map((entry) => entry.id), ['attack_sword_1', 'attack_sword_2', 'attack_sword_3']);
+  assert.equal(combos[0]?.family, 'sword');
+  const renderedIds = tree.flatMap((family) => [
+    ...family.actions.map((entry) => entry.id),
+    ...family.combos.flatMap((combo) => combo.actions.map((entry) => entry.id)),
+  ]);
+  assert.equal(renderedIds.length, combat.actions.length, 'every combat action appears exactly once');
+  assert.deepEqual(new Set(renderedIds), new Set(combat.actions.map((entry) => entry.id)));
+  const labels = new Map(tree.flatMap((family) => [
+    ...family.actions,
+    ...family.combos.flatMap((combo) => combo.actions),
+  ].map((entry) => [entry.id, entry.label])));
+  assert.equal(labels.get('attack_vera_lantern'), 'Lantern Swing');
+  assert.equal(labels.get('attack'), 'Attack');
+
+  const source = await assetText('app.js');
+  assert.ok(!source.includes('action-filters') && !source.includes('action-filter'), 'flat Combat filter chips removed');
+  assert.match(source, /buildCombatActionTree\(bundle\)/, 'Combat uses the weapon-family/intent tree');
+  assert.match(source, /el\('section', 'action-family'\)/, 'tree renders weapon-family sections');
+  const css = await assetText('styles.css');
+  assert.ok(!css.includes('.action-filters') && !css.includes('.action-filter'), 'flat filter CSS removed');
+  const treeRule = css.match(/\.action-tree\s*\{([^}]*)\}/s)?.[1] ?? '';
+  assert.match(treeRule, /text-align:\s*left/, 'combat tree is left-aligned');
+  const familyRule = css.match(/\.action-family\s*\{([^}]*)\}/s)?.[1] ?? '';
+  assert.match(familyRule, /justify-items:\s*stretch/, 'family rows stretch from the left edge');
 });

@@ -139,6 +139,19 @@ interface ViewerAppModule {
   ): string;
   cycleWeaponChoice(currentWeapon: string | null, weaponIds: readonly string[], backwards?: boolean): string | null;
   equipmentStatusCopy(input: { slotId: string; gearLabel: string | null; target: string; socketId: string }): string;
+  directionModeForAction(action: unknown): 'side2' | 'topdown4' | 'iso8';
+  resolveDirectionChange(action: unknown, requested: string, currentDir?: string): {
+    accepted: boolean;
+    dir: string;
+    resolved: { key: string; mirrored: boolean; view: unknown } | null;
+  };
+  defaultDirectionForAction(action: unknown, fallback?: string): string;
+  filterPalettePresets(presets: readonly string[], query?: string): string[];
+  clampPalettePreset(presets: readonly string[], current: string): { palette: string; clamped: boolean };
+  weaponActionAffordance(bundle: unknown, weaponId: string | null, currentActionId?: string | null): {
+    matchingActionIds: string[];
+    quickJump: { id: string; label: string; text: string } | null;
+  };
 }
 
 async function loadViewerApp(): Promise<ViewerAppModule> {
@@ -984,4 +997,164 @@ test('browser direction resolution matches workspace mirror and zOrder semantics
 
   assert.deepEqual(app.layersForView(multiAction.directions.N), ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline']);
   assert.deepEqual(app.layersForView(multiAction.directions.S), app.DEFAULT_LAYER_ORDER);
+});
+
+test('equipWeapon preserves the current action and offers strict weapon-match quick-jump', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.weaponActionAffordance, 'function', 'missing Viewer export: weaponActionAffordance');
+  const bundle = {
+    actions: {
+      walk: { id: 'walk' },
+      guard: { id: 'guard' },
+      attack: { id: 'attack' },
+      attack_sword_1: { id: 'attack_sword_1' },
+      attack_sword_2: { id: 'attack_sword_2' },
+      attack_staff: { id: 'attack_staff' },
+    },
+    weapons: {
+      iron_sword: { id: 'iron_sword', weaponClass: 'sword' },
+      crystal_staff: { id: 'crystal_staff', weaponClass: 'staff' },
+      mystery: { id: 'mystery' },
+    },
+  };
+  const sword = app.weaponActionAffordance(bundle, 'iron_sword', 'walk');
+  assert.deepEqual(sword.matchingActionIds, ['attack_sword_1', 'attack_sword_2']);
+  assert.deepEqual(sword.quickJump, { id: 'attack_sword_1', label: 'Attack Sword 1', text: 'Try Attack Sword 1 →' });
+  const onTarget = app.weaponActionAffordance(bundle, 'iron_sword', 'attack_sword_1');
+  assert.deepEqual(onTarget.matchingActionIds, ['attack_sword_1', 'attack_sword_2']);
+  assert.equal(onTarget.quickJump, null, 'no quick-jump when already on the first matching action');
+  assert.equal(app.weaponActionAffordance(bundle, 'iron_sword', 'attack_sword_2').quickJump?.id, 'attack_sword_1');
+  const single = app.weaponActionAffordance({ actions: { attack_sword_1: { id: 'attack_sword_1' } }, weapons: { iron_sword: { id: 'iron_sword', weaponClass: 'sword' } } }, 'iron_sword', 'attack_sword_1');
+  assert.equal(single.quickJump, null, 'no quick-jump when already on the only matching action');
+  assert.deepEqual(app.weaponActionAffordance(bundle, null, 'walk'), { matchingActionIds: [], quickJump: null }, 'bare hand has no combat match or quick-jump');
+  assert.deepEqual(app.weaponActionAffordance(bundle, 'mystery', 'walk'), { matchingActionIds: [], quickJump: null }, 'unclassified weapons never match generic combat');
+
+  const root = parseHtml(await assetText('index.html'));
+  const wardrobe = byDomId(root, 'wardrobe-panel');
+  assert.ok(wardrobe, '#wardrobe-panel present');
+  const quickJump = byDomId(wardrobe, 'weapon-quick-jump');
+  assert.ok(quickJump, 'Wardrobe exposes #weapon-quick-jump');
+  assert.equal(quickJump.tag, 'button');
+  assert.notEqual(quickJump.attrs.hidden, undefined, 'quick-jump starts hidden');
+
+  const source = await assetText('app.js');
+  const equipStart = source.indexOf('const equipWeapon = (id) => {');
+  const equipEnd = source.indexOf('const renderOutfitGroup', equipStart);
+  assert.ok(equipStart >= 0 && equipEnd > equipStart, 'equipWeapon present');
+  const equipBody = source.slice(equipStart, equipEnd);
+  assert.match(equipBody, /state\.weapon = id;/, 'equipWeapon changes equipment');
+  assert.ok(!/applyAction\(/.test(equipBody) && !/selectAction\(/.test(equipBody), 'equipWeapon never changes the action');
+  assert.match(source, /weaponQuickJump\?\.addEventListener\('click',[\s\S]*?selectAction\(/, 'quick-jump explicitly calls selectAction');
+});
+
+test('palette panel exposes a searchable two-column scrollable swatch grid', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.filterPalettePresets, 'function', 'missing Viewer export: filterPalettePresets');
+  const presets = ['original', 'ember', 'frost', 'forest'];
+  assert.deepEqual(app.filterPalettePresets(presets, ''), presets);
+  assert.deepEqual(app.filterPalettePresets(presets, '  FR '), ['frost']);
+  assert.deepEqual(app.filterPalettePresets(presets, 'copper'), ['ember']);
+  assert.deepEqual(app.filterPalettePresets(presets, 'zzz'), []);
+  assert.deepEqual(presets, ['original', 'ember', 'frost', 'forest'], 'filtering never mutates palettePresets');
+
+  const root = parseHtml(await assetText('index.html'));
+  const palette = byDomId(root, 'palette-panel');
+  assert.ok(palette, '#palette-panel present');
+  const search = byDomId(palette, 'palette-search');
+  assert.ok(search, '#palette-search lives inside #palette-panel');
+  assert.equal(search.tag, 'input');
+  assert.equal(search.attrs.type, 'search');
+  assert.ok(search.attrs['aria-label']?.length, 'palette search has an accessible label');
+  const list = byDomId(palette, 'palette-list');
+  assert.ok(list, '#palette-list lives inside #palette-panel');
+
+  const css = await assetText('styles.css');
+  const paletteListRule = css.match(/\.palette-list\s*\{([^}]*)\}/s)?.[1] ?? '';
+  assert.match(paletteListRule, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/, 'two-column palette grid');
+  assert.match(paletteListRule, /overflow-y:\s*auto/, 'palette grid scrolls vertically');
+  assert.match(paletteListRule, /max-height:\s*[^;]+/, 'palette grid has a bounded compact height');
+
+  const source = await assetText('app.js');
+  const buildStart = source.indexOf('const buildPalettes = () => {');
+  const buildEnd = source.indexOf('const buildZoom', buildStart);
+  const body = source.slice(buildStart, buildEnd);
+  assert.match(body, /filterPalettePresets\(palettePresets, paletteQuery\)/, 'buildPalettes filters only displayed presets');
+  assert.match(source, /paletteSearch\?\.addEventListener\('input',/, 'palette search input is wired');
+});
+
+test('I-000089 automatic palette clamps refresh weapon, outfit, and hat thumbnails on every path', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.clampPalettePreset, 'function', 'missing Viewer export: clampPalettePreset');
+  assert.deepEqual(app.clampPalettePreset(['original', 'ember'], 'ember'), { palette: 'ember', clamped: false });
+  assert.deepEqual(app.clampPalettePreset(['original', 'ember'], 'frost'), { palette: 'original', clamped: true });
+  assert.deepEqual(app.clampPalettePreset([], 'frost'), { palette: 'original', clamped: true });
+
+  const source = await assetText('app.js');
+  const thumbsStart = source.indexOf('const refreshPaletteThumbs = () => {');
+  const thumbsEnd = source.indexOf('const applyAction = (id) =>', thumbsStart);
+  assert.ok(thumbsStart >= 0 && thumbsEnd > thumbsStart, 'refreshPaletteThumbs present');
+  const thumbsBody = source.slice(thumbsStart, thumbsEnd);
+  assert.match(thumbsBody, /renderItemGroup\(weaponList, 'weapon', state\.weapon\)/);
+  assert.match(thumbsBody, /renderOutfitGroup\(\)/);
+  assert.match(thumbsBody, /renderItemGroup\(hatList, 'hat', state\.hat\)/);
+
+  const refreshStart = source.indexOf('const refreshActionUi = () => {');
+  const refreshEnd = source.indexOf('const selectAction', refreshStart);
+  assert.match(source.slice(refreshStart, refreshEnd), /refreshPaletteThumbs\(\)/, 'action clamp path refreshes thumbnails');
+  const dirStart = source.indexOf('const buildDirectionControl = () => {');
+  const dirEnd = source.indexOf('const buildAll', dirStart);
+  const dirBody = source.slice(dirStart, dirEnd);
+  assert.match(dirBody, /resolveDirectionChange\(/, 'direction changes validate against the current action');
+  assert.match(dirBody, /refreshPaletteThumbs\(\)/, 'direction clamp path refreshes thumbnails');
+  const allStart = source.indexOf('const buildAll = () => {');
+  const allEnd = source.indexOf('let switchToken', allStart);
+  assert.match(source.slice(allStart, allEnd), /refreshPaletteThumbs\(\)/, 'rig path refreshes thumbnails');
+});
+
+test('I-000113 mixed direction actions validate requested directions before mutating state', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.directionModeForAction, 'function', 'missing Viewer export: directionModeForAction');
+  assert.equal(typeof app.resolveDirectionChange, 'function', 'missing Viewer export: resolveDirectionChange');
+  assert.equal(typeof app.defaultDirectionForAction, 'function', 'missing Viewer export: defaultDirectionForAction');
+  const iso = { id: 'walk', directions: { S: { marker: 'S' }, SE: { marker: 'SE' }, E: { marker: 'E' }, NE: { marker: 'NE' }, N: { marker: 'N' } } };
+  const top = { id: 'swing', directions: { S: { marker: 'S' }, E: { marker: 'E' }, N: { marker: 'N' } } };
+  const single = { id: 'idle', strip: { marker: 'idle' } };
+  const mixed = { actions: { walk: iso, swing: top, idle: single } };
+  assert.equal(app.directionModeForBundle(mixed), 'iso8', 'bundle mode unchanged for mixed bundles');
+  assert.equal(app.directionModeForAction(iso), 'iso8');
+  assert.equal(app.directionModeForAction(top), 'topdown4');
+  assert.equal(app.directionModeForAction(single), 'side2');
+
+  const isoChange = app.resolveDirectionChange(iso, 'SE', 'S');
+  assert.equal(isoChange.accepted, true);
+  assert.equal(isoChange.dir, 'SE');
+  assert.equal(isoChange.resolved?.key, 'SE');
+  const mirrored = app.resolveDirectionChange(iso, 'SW', 'SE');
+  assert.equal(mirrored.accepted, true, 'SW mirrors SE on iso8 actions');
+  assert.equal(mirrored.resolved?.key, 'SE');
+  assert.equal(mirrored.resolved?.mirrored, true);
+  const rejectedTop = app.resolveDirectionChange(top, 'SE', 'S');
+  assert.deepEqual(rejectedTop, { accepted: false, dir: 'S', resolved: null }, 'unsupported iso8 direction preserves prior dir');
+  const rejectedSingle = app.resolveDirectionChange(single, 'SE', 'S');
+  assert.equal(rejectedSingle.accepted, false, 'single-direction actions reject directional input');
+  assert.equal(rejectedSingle.dir, 'S');
+  const topMirror = app.resolveDirectionChange(top, 'W', 'S');
+  assert.equal(topMirror.accepted, true);
+  assert.equal(topMirror.resolved?.key, 'E');
+  assert.equal(topMirror.resolved?.mirrored, true);
+
+  assert.equal(app.defaultDirectionForAction(top), 'S');
+  assert.equal(app.defaultDirectionForAction({ directions: { N: { marker: 'N' }, E: { marker: 'E' } } }), 'E', 'topdown fallback picks the first supported compass direction');
+  assert.equal(app.defaultDirectionForAction(single, 'SE'), 'SE', 'single-direction actions keep the prior direction');
+
+  const source = await assetText('app.js');
+  const dirStart = source.indexOf('const buildDirectionControl = () => {');
+  const dirEnd = source.indexOf('const buildAll', dirStart);
+  const dirBody = source.slice(dirStart, dirEnd);
+  const clickStart = dirBody.indexOf("button.addEventListener('click', () => {");
+  const clickEnd = dirBody.indexOf('directionControl.append', clickStart);
+  const clickBody = dirBody.slice(clickStart, clickEnd);
+  assert.match(clickBody, /resolveDirectionChange\(bundle\.actions\[state\.action\], dir, state\.dir\)/);
+  assert.ok(clickBody.indexOf('resolveDirectionChange(') < clickBody.indexOf('state.dir = change.dir'), 'direction is validated before state.dir is mutated');
+  assert.match(clickBody, /if \(!change\.accepted\) return;/, 'unsupported direction exits before state/frame mutation');
 });
