@@ -1,39 +1,39 @@
 ---
 name: pxs-action-create
-description: Use when authoring custom pxs-action-ext/2.0 action extensions for a pxs-gen/2.0 character bundle and validating, rendering, simulating or exporting them with the pxs-gen CLI.
+description: Use when authoring or revising a `pxs-action/1` action keyframe spec for a pxs-gen NB3-Rig profile, including card emission, extraction, compile integration, taxonomy metadata, and weapon-socket choices.
 ---
 
 # pxs-action-create
 
 ## Load Order
 
-Use this skill for custom actions on a validated `pxs-gen/2.0` bundle with locked base `humanoid-64` and `actionLib: "2.0.0"`. Actions are the 28 immutable preset definitions plus optional `actionExtensions` entries (`pxs-action-ext/2.0`). The CLI validates, renders, simulates, previews and exports bundle content; it does not generate art or convert external image sheets. Run `pxs-gen` (or `node packages/cli/src/bin.ts` in a checkout). For base character workflow use `../pxs-character-gen/SKILL.md`; for export use `../pxs-character-export/SKILL.md`.
+Use this skill when creating or iterating an action for a `pxs-rig-character/1` rig: authoring `pxs-action/1` keyframes, emitting its card (`pxs-gen ref`), extracting the raw frame sheet (`pxs-gen extract`), and adding it to `pxs-gen rig compile`. Use `../pxs-character-gen/SKILL.md` for the surrounding character pipeline, `../pxs-character-export/SKILL.md` for `pxs-gen export`, and skill `nb3-pixel-character-craft` for the generation protocol and prompt execution.
 
-## Extension Shape
-
-Each extension object contains:
-
-- `schemaVersion`: `pxs-action-ext/2.0`
-- `id`: unique action id that does not collide with the 28 presets or another extension
-- `name`: display name
-- `loop`: boolean
-- `frames`: non-empty array of `{ durationMs, layers }`
-- optional `layers`: layer groups declared by the extension
-
-`layers` maps `LayerGroup` names (`cape`, `legs`, `torso`, `bust`, `head`, `arms`, `offhand`, `weapon`, `vfx`) to `{ dx?, dy?, variant?, hidden?, partOverride? }`. `variant` uses the 14 closed pose variants (`default`, `idle_a`, `idle_b`, `walk_a`, `pass_a`, `walk_b`, `pass_b`, `windup`, `strike`, `follow`, `thrust`, `guard_low`, `upward`, `back_swing`). Missing poses resolve through deterministic fallback and may emit diagnostics.
-
-Place extension objects in `character.json` under `actionExtensions`, or in standalone JSON files supplied to `export --extension`.
+Implemented profiles: `side_chibi_64`, `cozy_48`, `cozy_48_iso8`, `studio_64`; `pxs-gen ref --list-profiles` lists these compiled profiles but does not imply 2x4 card emission. The current `ref --action`/`--id` emitter supports only `side_chibi_64` 1x4 cards with four keyframes; for `cozy_48`, `cozy_48_iso8` and `studio_64`, emit deterministic 2x4 cards with the read-only `nb3-pixel-character-craft` submodule or the workspace `composeActionCard` library (no current CLI command emits those 2x4 cards). Shipped `pxs-action/1` references live in `packages/workspace/actions/side_chibi_64/`.
 
 ## Workflow
 
-1. Start from a validated workspace or bundle and add complete extension objects to `actionExtensions` (or standalone extension files).
-2. Validate with `pxs-gen validate <dir> --strict`; resolve all `issues` until the result is `{ "ok": true, "issues": [] }`.
-3. Inspect via `pxs-gen preview --port 4173 --dist packages/viewer/dist` by dropping the bundle into the Viewer, or render a frame with `pxs-gen render <dir> --action <id> --frame 0 --out frame.png`.
-4. Simulate extension playback with `pxs-gen simulate --workspace <dir> --ticks <n> --action <id> [--dt <ms>] [--speed 0.25|0.5|1|2]`; extension actions follow the preset list in sorted id order.
-5. Export with `pxs-gen export <dir> --out <dir> --actions <id> [--extension <files>] --formats png,gif,manifest`.
+1. Define the action's identity and metadata: an `id`, its taxonomy (`category` one of `locomotion`/`combat`/`defense`/`reaction`/`social`, optional `weaponClass`, `combo`, `socialGroup`, `styleVariant`, `vfxRefs`, `aliases`) and its weapon socket. Taxonomy values are metadata axes; keep weapon class, combo step, style variant and social group out of the action id. Resolution, alias tables and inference live in `.agents/specs/action-taxonomy-and-social.md`.
+2. Author the `pxs-action/1` JSON: `schemaVersion`, `id`, `profile`, optional `direction`, `frameDurationMs`, optional `loop`, optional `weaponSocket`, optional `preserveAirLift`, optional `taxonomy`, and `frames` (keyframes using `bob`, `airLift`, `leanDeg`, `legRFwd`, `legLFwd`, `footRLift`, `footLLift`, `toeRPitch`, `toeLPitch`, `armRSwing`, `armLSwing`, `elbowRBend`, `elbowLBend`, `headYawDeg`, `bodyYawDeg`, optional `headFollow`). The 1x4 emitter expects four frames; see the shipped presets for concrete poses.
+3. Emit the card, mask and sockets: `pxs-gen ref --action <file> --profile <id> [--dir <R|S|E|N>] --out <dir>` writes `ref2.png`, `partIdMask.png`, `sockets.json` and `prompts.json`. Generate the frame sheet with NB3 using those prompts, then extract: `pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <R|S|E|N>]`, which writes `strip.png` and `telemetry.json`.
+4. Integrate into compilation: add an `actions[]` entry to the rig compile config with `id`, `rawPath` (hair-bearing sheet), `baseRawPath` (bald base sheet), `keyframes` for single-direction actions, and `directions` for multi-direction profiles (each `directions.<dir>` entry carries its own `rawPath`, `baseRawPath` and optional `keyframes`); then run `pxs-gen rig compile --config <file> --out <file>`. The compile preserves authored `taxonomy` and emits a `pxs-rig-character/1` bundle with `rle-b64/1` indices. Verify with `pxs-gen rig stats <file>`.
+5. Check playback and layout: run `pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]`, load the bundle and play the action; use `--slots-file` to persist `pxs-slot-overrides/1` calibration. When the action carries `vfxRefs`, see `.agents/specs/vfx-layer-protocol.md`. Export selected actions with `pxs-gen export ... --actions <id>` (see `../pxs-character-export/SKILL.md`).
 
-Exit codes: `0` success, `1` usage, `2` input error, `3` validation failure, `4` internal error. Errors print canonical JSON `{ code, message, details }` to stderr.
+## Decision Rules
+
+- `weaponSocket` is `hand_R` or `weapon_float`: combat/grip actions use `hand_R`; locomotion and floating-carrier actions such as `walk`/`cast` use `weapon_float`. Passive carries (`weapon_float`/`back`) stay screen-upright; the `side_chibi_64` `cast` front-hover is the single profile-defined exception and lives in `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`. Per-item carry overrides and calibration use `pxs-slot-overrides/1`, validated before use (`SLOTS_INVALID`).
+- Keep the action's canonical ID free of character names and keep metadata in `taxonomy`; explicit `taxonomy` fields win over inference from aliases. An action without taxonomy metadata resolves from its id, and the `attack` intent excludes `cast` (see the taxonomy spec).
+- Keyframe fields belong to the `ActionSpec`/`ActionKeyframe` contract; start from shipped presets and preserve exact field names. `pxs-gen ref --action`/`--id` writes deterministic 1x4 `ref2` cards only for `side_chibi_64` with four keyframes, on `#FF00FF` with limb color guides, a semantic `partIdMask`, `pxs-sockets/1` sockets and dual-channel prompts; frames originate from these cards and `pxs-gen extract`, not from freehand sheets.
+- Compile-config `keyframes` is required when `directions` is absent (including `side_chibi_64`) and determines the frame count; only multi-direction entries using `directions.<dir>` may omit it, in which case sockets are derived from silhouettes (supply `keyframes` when authored sockets and part-mask priors matter). The compile config resolves asset paths relative to the config file and requires an output path different from the input config.
+- Preview stays read-only loopback unless `--slots-file` is supplied; slot writes are confined to that file.
 
 ## Evidence
 
-Retain validation output, exit codes, rendered spatial manifest, simulation `samples`/`transitions` and the export manifest (`files[].path`, `bytes`, `sha256`).
+Retain the `pxs-action/1` JSON, `ref` outputs (`sockets.json` is `pxs-sockets/1` with per-frame sockets and `layout`/`grid`/`scale`), `telemetry.json` (`leak_pct`, `floatingFootAlert`, `nativePitch` within threshold), `rig stats` output showing the new action id with `rle-b64/1` in `codecs`, Viewer playback of the action, and the export manifest when exported. Exit codes: `0` success, `1` usage, `2` input error, `3` validation failure, `4` internal error; errors print canonical JSON `{ code, message, details }` to stderr.
+
+## References
+
+- Generation protocol owner: skill `nb3-pixel-character-craft` → `SKILL.md` (`skills/nb3-pixel-character-craft`).
+- Specs: `.agents/specs/action-taxonomy-and-social.md`, `.agents/specs/architecture/nb3-production-workflow.md`, `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/vfx-layer-protocol.md`, `.agents/specs/architecture/viewer-and-slot-calibration.md`.
+- Shipped `pxs-action/1` presets: `packages/workspace/actions/side_chibi_64/`; compiled rigs: `packages/workspace/rigs/`.
+- Sibling skills: `../pxs-character-gen/SKILL.md`, `../pxs-character-export/SKILL.md`.

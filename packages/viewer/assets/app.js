@@ -1,5 +1,5 @@
 // NB3-Rig Slim Dark Studio Viewer (browser-only, zero framework dependencies).
-// Composes non-destructive Z0–Z7 layers (weapon_float/back, hair_back, base_body,
+// Composes non-destructive Z0–Z8 layers (weapon_float/back, hair_back, base_body,
 // outfit, hair_bangs, hair_top, headgear, hand weapon) with independent palette LUTs,
 // nearest-neighbor rotation, mirror and an interactive Slot Editor.
 
@@ -13,6 +13,16 @@ const PALETTE_COPY = {
 export const RIGS_MANIFEST_SCHEMA = 'pxs-rigs-manifest/1';
 export const TOPDOWN_DIRECTIONS = ['S', 'E', 'N', 'W'];
 export const TOPDOWN_MIRRORS = { W: { from: 'E', flipX: true } };
+export const ISO8_DIRECTIONS = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'];
+export const ISO8_MIRRORS = {
+  NW: { from: 'NE', flipX: true },
+  W: { from: 'E', flipX: true },
+  SW: { from: 'SE', flipX: true },
+};
+const ISO8_KEYS = new Set(['SE', 'NE', 'NW', 'SW']);
+const directionsForMode = (mode) => (mode === 'iso8' ? ISO8_DIRECTIONS : mode === 'topdown4' ? TOPDOWN_DIRECTIONS : []);
+const mirrorsForMode = (mode) => (mode === 'iso8' ? ISO8_MIRRORS : TOPDOWN_MIRRORS);
+const hasIso8Keys = (directions) => Boolean(directions) && Object.keys(directions).some((key) => ISO8_KEYS.has(key));
 export const DEFAULT_LAYER_ORDER = ['back', 'hair_back', 'base_body', 'outfit', 'hair_bangs', 'hair_top', 'front', 'outline'];
 export const ZOOM_PRESETS = {
   32: [10, 12, 16],
@@ -30,17 +40,21 @@ export function defaultZoomForCell(cell) {
 }
 export function directionModeForBundle(bundle) {
   const actions = Object.values(bundle?.actions ?? {});
-  return actions.some((action) => action && action.directions && typeof action.directions === 'object') ? 'topdown4' : 'side2';
+  const multi = actions.filter((action) => action && action.directions && typeof action.directions === 'object');
+  if (multi.some((action) => hasIso8Keys(action.directions))) return 'iso8';
+  return multi.length > 0 ? 'topdown4' : 'side2';
 }
-export function resolveActionDirection(action, direction = TOPDOWN_DIRECTIONS[0]) {
+export function resolveActionDirection(action, direction = 'S') {
   if (action && action.directions && typeof action.directions === 'object') {
-    if (!TOPDOWN_DIRECTIONS.includes(direction)) {
-      throw new Error(`unknown direction "${direction}" (expected ${TOPDOWN_DIRECTIONS.join('/')})`);
+    const mode = hasIso8Keys(action.directions) ? 'iso8' : 'topdown4';
+    const directions = directionsForMode(mode);
+    if (!directions.includes(direction)) {
+      throw new Error(`unknown direction "${direction}" (expected ${directions.join('/')})`);
     }
     if (Object.hasOwn(action.directions, direction)) {
       return { key: direction, mirrored: false, view: action.directions[direction] };
     }
-    const mirror = TOPDOWN_MIRRORS[direction];
+    const mirror = mirrorsForMode(mode)[direction];
     if (mirror && Object.hasOwn(action.directions, mirror.from)) {
       return { key: mirror.from, mirrored: mirror.flipX, view: action.directions[mirror.from] };
     }
@@ -124,7 +138,7 @@ export function vfxToggleState(enabled) {
   return { ariaPressed: enabled ? 'true' : 'false', label: enabled ? 'VFX on' : 'VFX off' };
 }
 export function vfxCountLabel(count) {
-  return `${count} assets`;
+  return count === 1 ? '1 asset' : `${count} assets`;
 }
 export function applyVfxUnavailableState(controls, error) {
   if (controls.rafId !== null && controls.rafId !== undefined) {
@@ -235,7 +249,12 @@ export function headerStatsForBundle(bundle, actionId = Object.keys(bundle?.acti
   return {
     profile: bundle.profile ?? '',
     cell: `${bundle.cell} × ${bundle.viewport?.height ?? 0}`,
-    dirs: directionModeForBundle(bundle) === 'topdown4' ? `${TOPDOWN_DIRECTIONS.length} (${TOPDOWN_DIRECTIONS.join('/')})` : '2 (R/L)',
+    dirs: (() => {
+      const mode = directionModeForBundle(bundle);
+      if (mode === 'side2') return '2 (R/L)';
+      const directions = directionsForMode(mode);
+      return `${directions.length} (${directions.join('/')})`;
+    })(),
     sockets: String(firstFrame ? Object.keys(firstFrame).length : 0),
     palettes: `${presets.length} LUT`,
     baseColors: view?.strip?.palette?.length ?? 0,
@@ -755,7 +774,8 @@ export async function startStudio() {
     return currentGear(slotId) ? 'item' : 'slot';
   };
 
-  const hasMultiDir = () => directionModeForBundle(bundle) === 'topdown4';
+  const directionMode = () => directionModeForBundle(bundle);
+  const hasMultiDir = () => directionMode() !== 'side2';
   const currentViewInfo = () => resolveActionDirection(bundle.actions[state.action], state.dir);
   const currentView = () => currentViewInfo().view;
 
@@ -770,12 +790,13 @@ export async function startStudio() {
   const createRigState = (rb, applyParams) => {
     const rActionIds = Object.keys(rb.actions ?? {});
     const firstMulti = Object.values(rb.actions ?? {}).find((action) => action?.directions);
+    const rDirections = directionsForMode(directionModeForBundle(rb));
     const defaultDir = firstMulti
-      ? (TOPDOWN_DIRECTIONS.find((dir) => Object.hasOwn(firstMulti.directions, dir)) ?? TOPDOWN_DIRECTIONS[0])
+      ? (rDirections.find((dir) => Object.hasOwn(firstMulti.directions, dir)) ?? rDirections[0])
       : 'R';
     const rPresets = palettePresetsFor(rb, rActionIds[0], defaultDir);
     const zPresets = zoomPresetsForCell(rb.cell);
-    const rMulti = directionModeForBundle(rb) === 'topdown4';
+    const rMulti = directionModeForBundle(rb) !== 'side2';
     const rOutfits = [{ id: 'none', label: 'Base only' }, ...Object.values(rb.outfits ?? {})];
     const weapons = Object.keys(rb.weapons ?? {});
     const hats = Object.keys(rb.hats ?? {});
@@ -1213,7 +1234,7 @@ export async function startStudio() {
     const view = info.view;
     const multi = hasMultiDir();
     const n = frameCount();
-    const dirTag = multi ? ` · ${state.dir}${info.mirrored ? ' (mirrors E)' : ''}` : '';
+    const dirTag = multi ? ` · ${state.dir}${info.mirrored ? ` (mirrors ${info.key})` : ''}` : '';
     const flipTag = multi ? '' : (state.flip ? ' · L' : '');
     actionTitle.textContent = actionLabel(state.action, action);
     actionMeta.textContent = `${n} frames · ${action.frameDurationMs} ms · ${action.loop ? 'loop' : 'non-loop'}`;
@@ -1711,7 +1732,8 @@ export async function startStudio() {
       try {
         resolveActionDirection(nextAction, state.dir);
       } catch {
-        state.dir = TOPDOWN_DIRECTIONS.find((dir) => Object.hasOwn(nextAction.directions, dir)) ?? TOPDOWN_DIRECTIONS[0];
+        const directions = directionsForMode(directionMode());
+        state.dir = directions.find((dir) => Object.hasOwn(nextAction.directions, dir)) ?? directions[0];
       }
     }
     palettePresets = palettePresetsFor(bundle, state.action, state.dir);
@@ -2540,7 +2562,7 @@ export async function startStudio() {
     const n = frameCount();
     const info = currentViewInfo();
     const multi = hasMultiDir();
-    const dirTag = multi ? ` · ${state.dir}${info.mirrored ? ' (mirrors E)' : ''}` : '';
+    const dirTag = multi ? ` · ${state.dir}${info.mirrored ? ` (mirrors ${info.key})` : ''}` : '';
     frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
     const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
     const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
@@ -2720,11 +2742,13 @@ export async function startStudio() {
     flipButton.hidden = hasMultiDir();
     if (!hasMultiDir()) return;
     const buttons = new Map();
-    for (const dir of TOPDOWN_DIRECTIONS) {
+    const mirrors = mirrorsForMode(directionMode());
+    for (const dir of directionsForMode(directionMode())) {
       const button = el('button', undefined, dir);
       button.type = 'button';
       button.dataset.direction = dir;
-      button.title = dir === 'W' ? 'W · mirrors E' : dir;
+      const mirror = mirrors[dir];
+      button.title = mirror ? `${dir} · mirrors ${mirror.from}` : dir;
       button.setAttribute('aria-pressed', String(state.dir === dir));
       button.addEventListener('click', () => {
         if (state.dir === dir) return;
