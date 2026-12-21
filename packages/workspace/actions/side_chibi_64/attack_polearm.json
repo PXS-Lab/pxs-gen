@@ -12,7 +12,8 @@
     "category": "combat",
     "weaponClass": "polearm",
     "styleVariant": "default",
-    "aliases": ["attack_polearm"]
+    "aliases": ["attack_polearm"],
+    "vfxRefs": [{ "vfxId": "vfx_lance_thrust", "layer": "front", "triggerFrame": 1, "endFrame": 2 }]
   },
   "frames": [
     { "bob": -1.4, "leanDeg": -8, "legRFwd": -3.0, "legLFwd": 3.4, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -116, "armLSwing": 30, "elbowRBend": 48, "elbowLBend": 24 },

@@ -18,9 +18,18 @@ const CORE_STATES = {
   fall: { category: 'locomotion', loop: false, preserveAirLift: true, weaponSocket: 'weapon_float' },
   guard: { category: 'defense', loop: true, preserveAirLift: false, weaponSocket: 'hand_R' },
   parry_recoil: { category: 'defense', loop: false, preserveAirLift: false, weaponSocket: 'weapon_float' },
-  roll: { category: 'locomotion', loop: false, preserveAirLift: true, weaponSocket: 'weapon_float' },
-  skid: { category: 'locomotion', loop: false, preserveAirLift: false, weaponSocket: 'weapon_float' },
-  walk_exhausted: { category: 'locomotion', loop: true, preserveAirLift: false, weaponSocket: 'weapon_float' },
+  roll: {
+    category: 'locomotion', loop: false, preserveAirLift: true, weaponSocket: 'weapon_float',
+    vfxRefs: [{ vfxId: 'vfx_roll_ball', layer: 'back', triggerFrame: 0, endFrame: 3 }],
+  },
+  skid: {
+    category: 'locomotion', loop: false, preserveAirLift: false, weaponSocket: 'weapon_float',
+    vfxRefs: [{ vfxId: 'vfx_skid_dust', layer: 'back', triggerFrame: 0, endFrame: 2 }],
+  },
+  walk_exhausted: {
+    category: 'locomotion', loop: true, preserveAirLift: false, weaponSocket: 'weapon_float',
+    vfxRefs: [{ vfxId: 'vfx_exhaust_sweat', layer: 'front', triggerFrame: 1, endFrame: 3 }],
+  },
 } as const;
 
 type TaxonomyActionSpec = ActionSpec & {
@@ -30,6 +39,7 @@ type TaxonomyActionSpec = ActionSpec & {
     weaponClass: 'any';
     styleVariant: 'default';
     aliases: string[];
+    vfxRefs?: Array<{ vfxId: string; layer: 'back' | 'front'; triggerFrame: number; endFrame: number }>;
   };
 };
 
@@ -149,11 +159,11 @@ const EXISTING_ACTIONS: Record<string, ActionSpec> = {
 const EXISTING_ACTION_OBJECT_SHA256: Record<string, string> = {
   idle: 'e8f7d110775d88fefc22bfdfdce82567fe5907c8a2515d64367a7bbcc535be20',
   walk: '2542ed1fd49ac24eccd46c9cb1860bde2652d2be0f4ac4ac35e14ddaa6165f1b',
-  run: '4c605a7be5692312639de3e8f92f22e19dbe8cd019756e9f40c2d8983a86dbbd',
+  run: '5cdb04f85c7564b5cff6256a4a5ca13167604e6821dde4f4e68f07bd9665ad80',
   jump: '8ef7d0e3a2bf539a62314a67cee09b10f056692e6a4021deb4eaf27191d4fd2d',
   attack: '2fa96e598d35a45c2a00504e2b84f22cad84fa0617fc833ff1bd0f212cf4ae5d',
   hit: '5426859fcf45019b8ea147bc65185a70da3444dcc89e1a4ee255a3238daf84bd',
-  cast: 'cdeb98cf6cf3941e2b59bcf3845663f6a6bc9e84706477606d9195928e0cb61b',
+  cast: '7ebfaade1f9de4b62e5e187a56a04ab21e9ccf72684221eacb38ab5e0f906058',
 };
 
 const EXISTING_FRAME_BASELINES: Record<string, string[]> = {
@@ -387,6 +397,7 @@ test('seven core-state action files contain four frames and Taxonomy v1 metadata
       weaponClass: 'any',
       styleVariant: 'default',
       aliases: [id],
+      ...('vfxRefs' in expected ? { vfxRefs: expected.vfxRefs } : {}),
     }, `${id} taxonomy`);
   }
 });
@@ -403,6 +414,30 @@ test('core-state actions declare their required playback and socket semantics', 
 test('existing seven action specs remain deep-equal to the baseline', async () => {
   for (const [id, expected] of Object.entries(EXISTING_ACTIONS)) {
     assert.deepEqual(await loadAction(id), expected, `${id} changed from the baseline`);
+  }
+});
+
+test('run and cast remain preset-owned while rig taxonomy carries their default VFX bindings', async () => {
+  const rig = await loadCompiledRig();
+  const expected = {
+    run: {
+      category: 'locomotion',
+      vfxRefs: [
+        { vfxId: 'vfx_sprint_legs', layer: 'back', triggerFrame: 0, endFrame: 3 },
+        { vfxId: 'vfx_sprint_wind', layer: 'back', triggerFrame: 0, endFrame: 3 },
+      ],
+    },
+    cast: {
+      category: 'combat',
+      vfxRefs: [
+        { vfxId: 'vfx_cast_charge', layer: 'back', triggerFrame: 0, endFrame: 1 },
+        { vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3 },
+      ],
+    },
+  } as const;
+  for (const id of ['run', 'cast'] as const) {
+    assert.equal(Object.hasOwn(await loadAction(id), 'taxonomy'), false, `${id} preset-owned spec`);
+    assert.deepEqual(rig.actions[id]!.taxonomy, expected[id], `${id} rig-only default VFX taxonomy`);
   }
 });
 
@@ -519,7 +554,7 @@ test('existing action frame RGBA and part masks stay byte-identical', async () =
   }
 });
 
-test('compiled rig contains thirty-three actions and preserves the original seven action objects', async () => {
+test('compiled rig contains thirty-three actions and preserves the seven action object baselines', async () => {
   const rig = await loadCompiledRig();
   assert.equal(Object.keys(rig.actions).length, 33);
   for (const id of Object.keys(CORE_STATES)) {

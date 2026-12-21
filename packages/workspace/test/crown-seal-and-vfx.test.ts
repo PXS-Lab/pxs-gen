@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import type { ActionVfxRef } from '../../runtime/src/action-taxonomy.ts';
+import { resolveActiveVfx } from '../../runtime/src/vfx-player.ts';
+import type { VfxBank } from '../../runtime/src/vfx-types.ts';
 import { ARCH_GRID_2X4 } from '../src/extract.ts';
 import { encodePng } from '../src/png.ts';
 import { composeRigFrame, mirrorRgbaX } from '../src/rig-compositor.ts';
@@ -688,4 +692,228 @@ test('shipped multi-direction rigs expose zero crown pixels, keep back views eye
       }
     });
   }
+});
+
+const SIDE_CHIBI_VFX_REFS: Record<string, ActionVfxRef[]> = {
+  attack_sword_1: [{ vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 1, endFrame: 2 }],
+  attack_sword_2: [{ vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 1, endFrame: 2 }],
+  attack_sword_3: [{ vfxId: 'vfx_slash_after', layer: 'front', triggerFrame: 2, endFrame: 3 }],
+  cast: [
+    { vfxId: 'vfx_cast_charge', layer: 'back', triggerFrame: 0, endFrame: 1 },
+    { vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3 },
+  ],
+  roll: [{ vfxId: 'vfx_roll_ball', layer: 'back', triggerFrame: 0, endFrame: 3 }],
+  skid: [{ vfxId: 'vfx_skid_dust', layer: 'back', triggerFrame: 0, endFrame: 2 }],
+  attack_bow_1: [{ vfxId: 'vfx_arrow_shot', layer: 'front', triggerFrame: 1, endFrame: 2 }],
+  attack_bow_2: [{ vfxId: 'vfx_arrow_shot', layer: 'front', triggerFrame: 1, endFrame: 2 }],
+  attack_dual: [{ vfxId: 'vfx_dual_cross', layer: 'front', triggerFrame: 1, endFrame: 2 }],
+  walk_exhausted: [{ vfxId: 'vfx_exhaust_sweat', layer: 'front', triggerFrame: 1, endFrame: 3 }],
+  attack_heavy: [{ vfxId: 'vfx_heavy_smash', layer: 'front', triggerFrame: 2, endFrame: 3 }],
+  attack_polearm: [{ vfxId: 'vfx_lance_thrust', layer: 'front', triggerFrame: 1, endFrame: 2 }],
+  attack_unarmed: [{ vfxId: 'vfx_punch_burst', layer: 'front', triggerFrame: 1, endFrame: 2 }],
+  run: [
+    { vfxId: 'vfx_sprint_legs', layer: 'back', triggerFrame: 0, endFrame: 3 },
+    { vfxId: 'vfx_sprint_wind', layer: 'back', triggerFrame: 0, endFrame: 3 },
+  ],
+  attack_lantern_swing: [{ vfxId: 'vfx_torch_flame_stk', layer: 'front', triggerFrame: 0, endFrame: 3 }],
+  attack_rapier_thrust: [
+    { vfxId: 'vfx_silver_rapier_thrust', layer: 'front', triggerFrame: 1, endFrame: 2 },
+    { vfxId: 'vfx_silver_reabsorb', layer: 'front', triggerFrame: 3, endFrame: 3 },
+  ],
+  attack_scythe_cleave: [{ vfxId: 'vfx_silver_scythe_cleave', layer: 'front', triggerFrame: 1, endFrame: 3 }],
+  attack_whip_arc: [{ vfxId: 'vfx_silver_whip_arc', layer: 'front', triggerFrame: 1, endFrame: 3 }],
+  attack_staff: [{ vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3 }],
+};
+
+const SIDE_CHIBI_ACTION_SHA256: Record<string, string> = {
+  attack: '67b216ba894b60fa388c18ad0e08aab5a28b7edc2f55b599b4be9a6057d8d84f',
+  attack_bow: '662ec31ab12f56ead4ae963ce6170f4690eb82b498d6760783b9ac5eaa8fb1eb',
+  attack_bow_1: 'acc42007fe296ee0466b9d9fe59de5eb5a18c018a9489465a1f1379af7075cf5',
+  attack_bow_2: '1df16bbbbac1fb5dc3d3540c38d18bfac7eca3efd09d9a8864f889fa28e9185c',
+  attack_bow_3: 'b33035447a146c4fb9298b23e62363d202dcc7557800a53258f6d96941693478',
+  attack_dual: '84b7f745cd8e37e456c27de0a5adec0629c0ee9b09cb1c32864563c05ae079fc',
+  attack_heavy: '1c2de67c159d6267be39554c7b98d55e2275b98621f3f1ab454b2e041912bc44',
+  attack_heavy_1: 'ec9395641b0b9dd8f454e298a6367e756854e79ab440802237bf577fb890cf23',
+  attack_heavy_2: '2a33fa3d8a517a2d93869d234b699f21b7ab38e0663f7ffd619e628fc349a2a3',
+  attack_heavy_spin: 'a8d1e03944f66debfbb07136018d3e187ccb28be9dc46b20fefd0eabc2fb72a6',
+  attack_lantern_swing: '04ad748a98981ba50565a0a5057633e1e7ceac0a8a3e7a102742d9f62d419ac1',
+  attack_polearm: '08f7511188adbdaf79bfa9f12e8f8cca60af2cdbfe522686d3d095290b93beff',
+  attack_rapier_thrust: 'e3dc84ce9da52ddad53ce72997d1b01f6fc5d938677b1344bc7fb9b1e1ea35f2',
+  attack_scythe_cleave: '73a57695f5403d977ffccc8f12434fdddc1cc0457291db41c808030c7616b7ca',
+  attack_staff: '2059b74cc0f9c5b9023a504e6cd3af9f5810c8032a61cfc7e5ecd0bdbeb3994c',
+  attack_sword_1: '4c8e3940fb87f0e8e0f06c28069c985e4866f823162a29cfc9e9ebf4b0734128',
+  attack_sword_2: 'ae9d1ad4773e48f863ef278f3f40c4a09e7dbe2052cf5868f1ea96a47b3099cd',
+  attack_sword_3: 'aeddab373236e219e7b8724b7358d7b9616b13eb5e5c9b12d69c920fff1bcf6e',
+  attack_unarmed: '03a13c435271cbbdbcdc73e14857d264f5af5c6276a03c8d3799c867949e835c',
+  attack_whip_arc: 'c0d26cb85dd7bbd267abe3e377d8fac1f980022ab84296c2722f3bc92f7d8b84',
+  cast: '4d017786c45e8d1979073f4adfac6d87d617ac89cdae3cec961b921d7eb887a6',
+  death: 'f343f7616759eec1b8f49a528a99c6213311803ee346ed2ab5b3ccce41887227',
+  fall: 'a20a736857249e5092b3957d74d4bd1730b68a7d121bfb02fb824a03b85407aa',
+  guard: 'c45081225c4c728fb1023a08577b6b630336b46c9f610702ddb9afa68c99cf86',
+  hit: 'ad526d4e0d52107f2498a4a47d209f78e26b93d1e65ec04199ea5d48422f473e',
+  idle: '6b901d98db8564032876cc9ed18f284d4864834e95edba3a14c07b1064297102',
+  jump: 'c1a15ca9de54538504366e94a98c24672221acc76186168a741c1172129d23e4',
+  parry_recoil: 'c7869d83c439d08b3958c0fd5ce8adcda14aedcef9e23f64298472ce3222dcb1',
+  roll: 'c6899506d617fc31f4633f37cec435165636c2b555631aa7194c44deab921500',
+  run: 'c563198669b7147de43b6ffb73c75da9337114198178ef6abd05e941da26210b',
+  skid: 'efb56205a1f4c8571bc3f7cd03dbbbb6deee0619a713b79fbe762196dec8a361',
+  walk: 'cb1a1b6b767e49a17dd1d21be78327dc61648929520393a3e5740aa1623d662f',
+  walk_exhausted: 'e69c242e7eb6ccab11a97fc99e762934983fe9d5213f9cb8dc22f17b9bda05ae',
+};
+
+const SIDE_CHIBI_ACTION_PIXEL_SHA256: Record<string, string> = {
+  attack: '0fe3951eaa2239c8514f9f6f8f5f180bb18712b9e46d716349e0e0ccd37382ba',
+  attack_bow: 'd696745cf36a6309cd50ab814406eb977aac02281d5d6655aa0875d800773bf9',
+  attack_bow_1: '86c485216327bbafe93c43e5cd4f20f47b87f5149b365d1b25a9b6b930450fc0',
+  attack_bow_2: '0b8ed2906545d61f33526148b543d56d33e36766e058e93e60ccc11411418283',
+  attack_bow_3: 'db5d564ba8fd8ebbd80927ee7b71fbf5dc9648233ba8f687aeb18856dd8078ee',
+  attack_dual: 'fc7fa87b858bdf7fe4196cf94e00c7d3b54395fcd58ad9df50734ed028bb67ea',
+  attack_heavy: '81f6053822780a4b6550e8b18cbd3f784efa82b62c07ac775b2a3df9adff2dea',
+  attack_heavy_1: '0f4011051cb6d3029074fa2990878d629e79aa64126f4a6176fbb8e918e2c8a9',
+  attack_heavy_2: 'fc84fa61727aabdcca8a3ff23b8b94b41cab7d5c46eac545a6ae53b19b566518',
+  attack_heavy_spin: '860c32cc5442ac21f0f9edf3bcb21c77f8d949ea7aedfcb2ff2d3516b4ba071c',
+  attack_lantern_swing: '3653591da97a0a8d71ed044c2f9a13db1179f2d3fe2e70acd844f46ad376ee86',
+  attack_polearm: '2853e0dfc99a5c94253aa17ecc1fa983631fb044cd5a19df1f6b5e1bdbf18e56',
+  attack_rapier_thrust: '6467a2209eab33f7b1f9a9aef172d45ceb4232128a95e5fdd447ae7567acfcb8',
+  attack_scythe_cleave: '40e12423b2426f3e8a2c3b6f7f3fd146ff4d32b41de9eca3a7c409c97cd3a799',
+  attack_staff: '06b054b8589151ad3caf691bb6d25d248b178e3b148eb293eed1f4ddedc21082',
+  attack_sword_1: '29faca5c3b419cfcb67db25d5b8da7e885c7879f428bc55b66f789841892268b',
+  attack_sword_2: '3af29917070b1a019ccd9cc48dc50e39cc293bfa281b237d9e9bcbd32796ae28',
+  attack_sword_3: '321e4283e6efe5a90b4f57a65878c277225beceffdd1c36f5e49ef7ebe45a0ff',
+  attack_unarmed: 'e116739940b902ab342d6d9c060ee0e289c3fdf197c03f424717d9b6b34adae2',
+  attack_whip_arc: 'c51655bab4f66c79b988b7d00841ded512d66994f7ff119efccb06beea18374a',
+  cast: 'cdcc18426e31f3231449f9291a984fd2407cc2ed58d4a030d2a8bf39860d7008',
+  death: 'fded7d71a1c4821d3b3c73af11ae693db0d41eeda8302916a27263acadef778f',
+  fall: '0f329dc481338ff5f357455171ee3bbce857aa166a70b841ab01929dcb8abb9d',
+  guard: '890722204ca5a0aae27e242905b65966eaa95e336328a17eb50aabfbd2478122',
+  hit: '7be4e34d3680a4594104d2307b305aa951aaf8e67c4349a19a594933eb4641c4',
+  idle: '7ee5506cef53d497b97aa0f6b36782cb39d02e25af8a5d389db69e49b87b812f',
+  jump: '0adc30043ebb9094f9b71d78ac687cdaf9b6cd33db79035760e031f8d9e9f15b',
+  parry_recoil: 'fa828983a05def7825ec44d44e8afb5b12207832dbce5416535e1e17a54942cc',
+  roll: 'bcd3a280848406409161fc61f37f54ff77d855e3eea838df0303cecc962694ae',
+  run: 'f5926f0110851179df82bbd6c71d8ce9bec86d1cb16426f2d874f54b8b4ee3ef',
+  skid: '3f64c530f6cb26cc37db9908ba9a9fdf0c678522a8253228697552851bbc0694',
+  walk: '304f496d1e9625b5fc05bd90f16169b1c33f9c99155fb59dc919fa3681be471e',
+  walk_exhausted: '2e92638a985c6789f6086951e04fd0127f985e0880b9d6f0b19bb4759d3b3c4c',
+};
+
+const SIDE_CHIBI_RIG_NON_TAXONOMY_SHA256 = 'ca4e7e0906be4bca1430f954ad48628412cb0a513a756570410a7a30e569fe86';
+const SIDE_CHIBI_ALL_PIXEL_SHA256 = '3a455e44a412622c5c44cec393f097950bd301d898e4f03a9a7b551dfb02fbd2';
+
+interface SideChibiActionSpec {
+  frames: unknown[];
+  taxonomy?: { vfxRefs?: ActionVfxRef[] };
+}
+
+const sha256 = (value: unknown): string => createHash('sha256')
+  .update(typeof value === 'string' ? value : JSON.stringify(value))
+  .digest('hex');
+
+function withoutTaxonomy(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutTaxonomy);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => key !== 'taxonomy')
+    .map(([key, child]) => [key, withoutTaxonomy(child)]));
+}
+
+function collectIndices(value: unknown, path: string, out: Array<[string, string]> = []): Array<[string, string]> {
+  if (Array.isArray(value)) {
+    value.forEach((child, index) => collectIndices(child, `${path}[${index}]`, out));
+    return out;
+  }
+  if (value === null || typeof value !== 'object') return out;
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'indices' && typeof child === 'string') out.push([`${path}.${key}`, child]);
+    else collectIndices(child, `${path}.${key}`, out);
+  }
+  return out;
+}
+
+async function loadSideChibiActions(): Promise<Record<string, SideChibiActionSpec>> {
+  const ids = Object.keys(SIDE_CHIBI_ACTION_SHA256);
+  return Object.fromEntries(await Promise.all(ids.map(async (id) => [
+    id,
+    JSON.parse(await readFile(join(REPO_ROOT, `packages/workspace/actions/side_chibi_64/${id}.json`), 'utf8')) as SideChibiActionSpec,
+  ])));
+}
+
+test('side-chibi VFX taxonomy binds nineteen rig actions and resolves every shipped asset at runtime', async () => {
+  const [rig, bank, specs] = await Promise.all([
+    readFile(join(REPO_ROOT, 'packages/workspace/rigs/side_chibi_64_mvp/rig.json'), 'utf8')
+      .then((text) => JSON.parse(text) as RigCharacterBundle),
+    readFile(join(REPO_ROOT, 'packages/viewer/assets/vfx-bank.json'), 'utf8')
+      .then((text) => JSON.parse(text) as VfxBank),
+    loadSideChibiActions(),
+  ]);
+  const boundIds = Object.keys(rig.actions).filter((id) => (rig.actions[id]!.taxonomy?.vfxRefs?.length ?? 0) > 0);
+  assert.ok(boundIds.length >= 16, 'at least sixteen side-chibi actions must bind VFX');
+  assert.equal(boundIds.length, 19);
+  assert.deepEqual([...boundIds].sort(), Object.keys(SIDE_CHIBI_VFX_REFS).sort());
+  assert.equal(Object.values(specs).filter((spec) => (spec.taxonomy?.vfxRefs?.length ?? 0) > 0).length, 17);
+
+  const usedIds = new Set<string>();
+  for (const [id, refs] of Object.entries(SIDE_CHIBI_VFX_REFS)) {
+    const spec = specs[id]!;
+    const rigTaxonomy = rig.actions[id]!.taxonomy;
+    if (id === 'run' || id === 'cast') {
+      assert.equal(Object.hasOwn(spec, 'taxonomy'), false, `${id} preset-owned spec`);
+      assert.deepEqual(rigTaxonomy, {
+        category: id === 'run' ? 'locomotion' : 'combat',
+        vfxRefs: refs,
+      }, `${id} rig-only default VFX taxonomy`);
+    } else {
+      assert.deepEqual(spec.taxonomy?.vfxRefs, refs, `${id} action VFX refs`);
+      assert.deepEqual(rigTaxonomy, spec.taxonomy, `${id} rig/action taxonomy parity`);
+    }
+    for (const ref of refs) {
+      usedIds.add(ref.vfxId);
+      assert.ok(Object.hasOwn(bank.assets, ref.vfxId), `${id} resolves ${ref.vfxId}`);
+      assert.ok(Number.isInteger(ref.triggerFrame) && ref.triggerFrame >= 0, `${id} triggerFrame`);
+      assert.ok(ref.endFrame !== undefined && Number.isInteger(ref.endFrame), `${id} endFrame`);
+      assert.ok(ref.endFrame! >= ref.triggerFrame && ref.endFrame! < spec.frames.length, `${id} frame range`);
+      for (const frame of new Set([ref.triggerFrame, ref.endFrame!])) {
+        const resolved = resolveActiveVfx(bank, id, frame, 'R', [ref]);
+        assert.equal(resolved.length, 1, `${id} ${ref.vfxId} frame ${frame}`);
+        assert.equal(resolved[0]!.asset.id, ref.vfxId);
+        assert.equal(resolved[0]!.layer, ref.layer);
+      }
+    }
+  }
+  assert.deepEqual([...usedIds].sort(), Object.keys(bank.assets).sort(), 'all shipped VFX assets are used');
+});
+
+test('side-chibi VFX metadata preserves every action field and indexed pixel payload baseline', async () => {
+  const [rig, specs] = await Promise.all([
+    readFile(join(REPO_ROOT, 'packages/workspace/rigs/side_chibi_64_mvp/rig.json'), 'utf8')
+      .then((text) => JSON.parse(text) as RigCharacterBundle),
+    loadSideChibiActions(),
+  ]);
+  const ids = Object.keys(SIDE_CHIBI_ACTION_SHA256);
+  assert.deepEqual(Object.keys(rig.actions).sort(), ids);
+  assert.deepEqual(Object.keys(specs).sort(), ids);
+  for (const id of ids) {
+    assert.equal(sha256(withoutTaxonomy(specs[id])), SIDE_CHIBI_ACTION_SHA256[id], `${id} non-taxonomy fields`);
+    const payloads = collectIndices(rig.actions[id], `actions.${id}`);
+    assert.equal(payloads.length, 21, `${id} indexed payload count`);
+    assert.equal(sha256(payloads), SIDE_CHIBI_ACTION_PIXEL_SHA256[id], `${id} pixel payloads`);
+  }
+  const allPayloads = collectIndices(rig, 'rig');
+  assert.equal(allPayloads.length, 697, 'all side-chibi indexed payloads');
+  assert.equal(sha256(allPayloads), SIDE_CHIBI_ALL_PIXEL_SHA256, 'all side-chibi pixel payloads');
+  assert.equal(sha256(withoutTaxonomy(rig)), SIDE_CHIBI_RIG_NON_TAXONOMY_SHA256, 'rig non-taxonomy fields');
+});
+
+test('side-chibi VFX metadata keeps compact rle-b64/1 rig and Viewer bytes identical', async () => {
+  const [rigPath, viewerPath] = [
+    join(REPO_ROOT, 'packages/workspace/rigs/side_chibi_64_mvp/rig.json'),
+    join(REPO_ROOT, 'packages/viewer/assets/mvp-data.json'),
+  ];
+  const [rigText, viewerBytes] = await Promise.all([readFile(rigPath, 'utf8'), readFile(viewerPath)]);
+  const rig = JSON.parse(rigText) as RigCharacterBundle;
+  assert.equal(rigText, JSON.stringify(rig), 'compact rig JSON');
+  assert.equal(Buffer.compare(Buffer.from(rigText), viewerBytes), 0, 'Viewer byte parity');
+  const sprites = collectShippedSprites(rig);
+  assert.equal(sprites.length, 697);
+  for (const sprite of sprites) assert.equal(sprite.codec, 'rle-b64/1');
 });
