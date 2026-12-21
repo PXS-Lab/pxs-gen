@@ -737,3 +737,18 @@ test('composeRigFrame preserves legacy RGBA bytes when VFX is absent or disabled
   });
   assert.deepEqual(disabled.rgba, expected, 'disabled VFX leaves legacy bytes untouched');
 });
+
+test('RigPlayer vfx overrides keep legacy RGBA bytes when the bundle has no VFX or overrides', () => {
+  const baseBundle = structuredClone(SIDE);
+  const legacyPlayer = createRigPlayer(baseBundle);
+  const legacyFrame = legacyPlayer.renderFrame();
+  legacyPlayer.step(220);
+  const legacySecond = legacyPlayer.renderFrame();
+
+  const emptyOverrides = structuredClone(SIDE);
+  emptyOverrides.slotOverrides = { schemaVersion: 'pxs-slot-overrides/1', slots: {} };
+  const emptyPlayer = createRigPlayer(emptyOverrides);
+  assert.deepEqual(emptyPlayer.renderFrame().rgba, legacyFrame.rgba, 'empty slot overrides keep first legacy frame byte-identical');
+  emptyPlayer.step(220);
+  assert.deepEqual(emptyPlayer.renderFrame().rgba, legacySecond.rgba, 'empty slot overrides keep second legacy frame byte-identical');
+});

@@ -32,6 +32,21 @@ interface ViewerVfxBank {
   assets: Record<string, ViewerVfxAsset>;
 }
 
+interface ViewerVfxRef {
+  vfxId: string;
+  layer: 'back' | 'front';
+  triggerFrame: number;
+  endFrame?: number;
+  offset?: { x: number; y: number };
+  anchor?: string | { x: number; y: number };
+}
+
+interface ViewerOverrides {
+  schemaVersion: string;
+  slots: Record<string, unknown>;
+  vfx?: Record<string, ViewerVfxRef[]>;
+}
+
 interface ViewerVfxPreviewBundle {
   cell: number;
   actions: Record<string, {
@@ -73,6 +88,8 @@ interface ViewerVfxUnavailableControls {
 
 interface ViewerAppModule {
   TOPDOWN_DIRECTIONS: readonly string[];
+  SHEET_SCALES: readonly number[];
+  DEFAULT_SHEET_SCALE: number;
   ISO8_DIRECTIONS: readonly string[];
   ISO8_MIRRORS: Readonly<Record<string, { from: string; flipX: boolean }>>;
   DEFAULT_LAYER_ORDER: readonly string[];
@@ -126,6 +143,80 @@ interface ViewerAppModule {
     palettes: string;
     baseColors: number;
   };
+  stageCanvasSize(viewport: ViewerVfxViewport, zoom: number): { width: number; height: number };
+  sheetExportSize(frames: number, viewport: ViewerVfxViewport, scale: number): { width: number; height: number };
+  sheetScaleLabels(frames: number, scale: number): { meta: string; download: string };
+  focusableSheetControls<T>(modal: { querySelectorAll(selector: string): Iterable<T> } | null): T[];
+  trapFocusTarget<T>(controls: readonly T[], active: T | null, backwards: boolean): T | null;
+  scopeNoteCopy(
+    scope: 'all' | 'frame',
+    context?: { actionCount?: number; actionId?: string; frameIndex?: number; frameTotal?: number; frameDurationMs?: number },
+  ): string;
+  cycleWeaponChoice(currentWeapon: string | null, weaponIds: readonly string[], backwards?: boolean): string | null;
+  equipmentStatusCopy(input: { slotId: string; gearLabel: string | null; target: string; socketId: string }): string;
+  directionModeForAction(action: unknown): 'side2' | 'topdown4' | 'iso8';
+  resolveDirectionChange(action: unknown, requested: string, currentDir?: string): {
+    accepted: boolean;
+    dir: string;
+    resolved: { key: string; mirrored: boolean; view: unknown } | null;
+  };
+  defaultDirectionForAction(action: unknown, fallback?: string): string;
+  filterPalettePresets(presets: readonly string[], query?: string): string[];
+  clampPalettePreset(presets: readonly string[], current: string): { palette: string; clamped: boolean };
+  weaponActionAffordance(bundle: unknown, weaponId: string | null, currentActionId?: string | null): {
+    matchingActionIds: string[];
+    quickJump: { id: string; label: string; text: string } | null;
+  };
+  compactOverrides(source: unknown): Record<string, unknown>;
+  effectiveVfxRefs(overrides: unknown, actionId: string, baselineRefs?: readonly ViewerVfxRef[]): readonly ViewerVfxRef[];
+  vfxBinderModel(overrides: unknown, actionId: string, baselineRefs?: readonly ViewerVfxRef[]): {
+    source: 'override' | 'baseline';
+    hasOverride: boolean;
+    baselineCount: number;
+    rows: readonly (ViewerVfxRef & { index: number; source: 'override' | 'baseline' })[];
+  };
+  bindVfxRef(overrides: unknown, actionId: string, ref: ViewerVfxRef, baselineRefs?: readonly ViewerVfxRef[]): ViewerOverrides;
+  updateVfxRef(
+    overrides: unknown,
+    actionId: string,
+    index: number,
+    patch: Partial<ViewerVfxRef>,
+    baselineRefs?: readonly ViewerVfxRef[],
+  ): ViewerOverrides;
+  removeVfxRef(overrides: unknown, actionId: string, index: number, baselineRefs?: readonly ViewerVfxRef[]): ViewerOverrides;
+  resetVfxOverride(overrides: unknown, actionId: string): ViewerOverrides;
+  formatVfxAnchor(anchor: string | { x: number; y: number } | undefined): string;
+  parseVfxAnchor(text: unknown): string | { x: number; y: number } | undefined | null;
+  isEditableTarget(target: unknown): boolean;
+  slotArrowNudge(event: { key?: string; shiftKey?: boolean; target?: unknown } | null, context?: { tab?: string; scope?: string }): { key: string; delta: number } | null;
+  nextTabForKeyboard(tabIds: readonly string[], currentTab: string, key: string): string | null;
+  handleTabKeydown(
+    event: { key?: string; preventDefault?: () => void; stopPropagation?: () => void } | null,
+    tabIds: readonly string[],
+    currentTab: string,
+  ): string | null;
+  syncPressedState(cards: Iterable<{ dataset?: { id?: string }; setAttribute(name: string, value: string): void }>, activeId: string | null): void;
+  syncVfxBinderControl(control: { dataset?: { draft?: string }; value: string } | null, nextValue: string): boolean;
+  nextVfxBinderControl<T>(controls: readonly T[], active: T | null, backwards?: boolean): T | null;
+  collectVfxBinderDrafts(
+    controls: Iterable<{
+      dataset?: { draft?: string; vfxEdit?: string };
+      value: string;
+      closest?: (selector: string) => { dataset?: { vfxRow?: string } } | null;
+    }>,
+    renderedAction: string | null,
+    action: string,
+  ): Map<string, string>;
+  vfxFocusKey(element: unknown): string | null;
+  vfxFocusSelector(key: string | null): string | null;
+  restoreVfxBinderFocus(root: { querySelector(selector: string): { focus(): void } | null } | null, key: string | null): boolean;
+  vfxBinderFallbackTarget<T extends { disabled?: boolean }>(bindButton: T | null, resetButton: T | null): T | null;
+  nextVfxBinderStatus(current: string, event?: { type?: string; message?: string } | null): string;
+  putSlotOverrides<T>(
+    fetchImpl: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<T>,
+    endpoint: string,
+    overrides: unknown,
+  ): Promise<T>;
 }
 
 async function loadViewerApp(): Promise<ViewerAppModule> {
@@ -350,7 +441,7 @@ test('viewer layout separates the Action Browser, stage toolbar and direction st
   assert.ok(!inside(playToggle, directionStrip));
 });
 
-test('viewer layout places VFX Gallery below the timeline and keeps Studio to wardrobe, palette and zoom', async () => {
+test('viewer layout places VFX Gallery below the timeline and keeps Studio to wardrobe and palette', async () => {
   const root = parseHtml(await assetText('index.html'));
   const timeline = byDomId(root, 'timeline');
   const vfxCard = descendants(root).find((node) => hasClass(node, 'vfx-card'));
@@ -365,11 +456,15 @@ test('viewer layout places VFX Gallery below the timeline and keeps Studio to wa
   const order = descendants(root);
   assert.ok(order.indexOf(vfxCard) > order.indexOf(timeline), '.vfx-card follows .timeline');
 
-  for (const [id, label] of [['wardrobe-title', 'Wardrobe'], ['palette-title', 'Palette LUT'], ['zoom-title', 'Zoom']] as const) {
+  for (const [id, label] of [['wardrobe-title', 'Wardrobe'], ['palette-title', 'Palette LUT']] as const) {
     const title = byDomId(studio, id);
     assert.ok(title, `Studio exposes ${label}`);
     assert.ok(textContent(title).trim().length > 0);
   }
+  assert.equal(byDomId(studio, 'zoom-title'), undefined, 'Studio no longer hosts the standalone Zoom card');
+  assert.equal(byDomId(root, 'rig-footnote'), undefined, 'verbose debug footnote removed');
+  const zoomList = byDomId(root, 'zoom-list');
+  assert.ok(zoomList && descendants(stagePanel).includes(zoomList), 'stage panel hosts #zoom-list');
   assert.ok(!textContent(studio).includes('VFX Gallery'), 'Studio does not expose the VFX Gallery');
 });
 
@@ -704,6 +799,199 @@ test('shipped cozy_48_iso8 bundle exposes the eight-direction compass order and 
   assert.equal(app.directionModeForBundle(misleadingProfile), 'topdown4');
 });
 
+test('stage hosts compact zoom without standalone Zoom card or debug footnote', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const stagePanel = descendants(root).find((node) => hasClass(node, 'stage-panel'));
+  const studio = byDomId(root, 'studio-panel');
+  const zoomList = byDomId(root, 'zoom-list');
+  const zoomCaption = byDomId(root, 'zoom-caption');
+  assert.ok(stagePanel && studio && zoomList && zoomCaption, 'stage panel, Studio, zoom list and caption present');
+  assert.equal(zoomList.attrs.role, 'group');
+  assert.ok(descendants(stagePanel).includes(zoomList), '#zoom-list lives in the stage panel');
+  const caption = descendants(stagePanel).find((node) => hasClass(node, 'stage-caption'));
+  assert.ok(caption && descendants(caption).includes(zoomList), '#zoom-list lives in .stage-caption');
+  assert.equal(byDomId(root, 'zoom-title'), undefined, 'standalone Zoom card removed');
+  assert.equal(byDomId(root, 'rig-footnote'), undefined, 'verbose #rig-footnote removed');
+  assert.ok(!descendants(studio).includes(zoomList), '#zoom-list is not in #studio-panel');
+  assert.ok(textContent(root).includes('Character Studio'), 'exact Character Studio brand preserved');
+});
+
+test('stage zoom presets produce at least 40px height deltas', async () => {
+  const app = await loadViewerApp();
+  const rigs = [
+    { cell: 32, height: 40 },
+    { cell: 48, height: 60 },
+    { cell: 64, height: 80 },
+    { cell: 128, height: 160 },
+  ];
+  for (const { cell, height } of rigs) {
+    const presets = app.zoomPresetsForCell(cell);
+    const heights = presets.map((zoom) => app.stageCanvasSize({ width: cell, height, baseOffsetY: 0 }, zoom).height);
+    for (let i = 1; i < heights.length; i += 1) {
+      assert.ok(heights[i]! - heights[i - 1]! >= 40, `cell ${cell}: ${presets[i - 1]}×→${presets[i]}× delta >= 40px`);
+    }
+  }
+});
+
+test('Sheet PNG modal exposes independent 1×/2×/4×/8× scale with matching labels and export size', async () => {
+  const app = await loadViewerApp();
+  const root = parseHtml(await assetText('index.html'));
+  const modal = byDomId(root, 'sheet-modal');
+  assert.ok(modal, '#sheet-modal present');
+  const scaleGroup = byDomId(modal, 'sheet-scale');
+  assert.ok(scaleGroup, '#sheet-scale present inside #sheet-modal');
+  assert.equal(scaleGroup.attrs.role, 'group');
+  const scaleButtons = descendants(scaleGroup).filter((node) => node.tag === 'button');
+  assert.deepEqual(scaleButtons.map((node) => node.attrs['data-sheet-scale']), ['1', '2', '4', '8']);
+  assert.deepEqual(scaleButtons.map((node) => textContent(node).trim()), ['1×', '2×', '4×', '8×']);
+  assert.deepEqual(scaleButtons.map((node) => node.attrs['aria-pressed']), ['false', 'false', 'true', 'false'], '4× selected by default');
+  const download = byDomId(modal, 'download-png');
+  assert.ok(download, '#download-png present');
+  assert.equal(textContent(download).trim(), 'Download PNG · 4×', 'default download label matches 4×');
+
+  assert.deepEqual([...app.SHEET_SCALES], [1, 2, 4, 8]);
+  assert.equal(app.DEFAULT_SHEET_SCALE, 4);
+  const viewport = { width: 64, height: 80, baseOffsetY: 14 };
+  for (const scale of app.SHEET_SCALES) {
+    assert.deepEqual(app.sheetExportSize(4, viewport, scale), { width: 256 * scale, height: 80 * scale }, `export size at ${scale}×`);
+    assert.deepEqual(app.sheetScaleLabels(4, scale), {
+      meta: `4 frames at ${scale}×`,
+      download: `Download PNG · ${scale}×`,
+    });
+  }
+});
+
+test('Sheet PNG modal scale controls are inside the Tab focus trap', async () => {
+  const app = await loadViewerApp();
+  const root = parseHtml(await assetText('index.html'));
+  const modal = byDomId(root, 'sheet-modal');
+  assert.ok(modal, '#sheet-modal present');
+  const controls = descendants(modal).filter((node) => node.tag === 'button');
+  assert.equal(controls.filter((node) => node.attrs['data-sheet-scale'] !== undefined).length, 4, 'all four scale controls live in the modal');
+  const ring = controls.map((node) => ({ id: node.attrs.id ?? `scale-${node.attrs['data-sheet-scale']}` }));
+  let selector = '';
+  const found = app.focusableSheetControls({
+    querySelectorAll(query: string) {
+      selector = query;
+      return ring;
+    },
+  });
+  assert.match(selector, /button:not\(\[disabled\]\)/);
+  assert.deepEqual(found.map((node) => node.id), ring.map((node) => node.id), 'trap query includes every modal control');
+  const scaleIndex = ring.findIndex((node) => node.id === 'scale-4');
+  assert.ok(scaleIndex > 0 && scaleIndex < ring.length - 1, 'scale controls sit between modal actions');
+  assert.equal(app.trapFocusTarget(ring, ring[ring.length - 1], false), ring[0]);
+  assert.equal(app.trapFocusTarget(ring, ring[0], true), ring[ring.length - 1]);
+  assert.equal(app.trapFocusTarget(ring, ring[scaleIndex], false), ring[scaleIndex + 1]);
+  assert.equal(app.trapFocusTarget(ring, ring[scaleIndex], true), ring[scaleIndex - 1]);
+});
+
+test('sidebar exposes Wardrobe, Palette, and Slot Editor tabs with accessible panels', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const tablist = descendants(root).find((node) => hasClass(node, 'side-tabs'));
+  assert.ok(tablist, 'sidebar tablist present');
+  assert.equal(tablist.attrs.role, 'tablist');
+  const tabs = descendants(tablist).filter((node) => node.attrs.role === 'tab');
+  assert.deepEqual(tabs.map((node) => node.attrs['data-tab']), ['wardrobe', 'palette', 'slots']);
+  assert.deepEqual(tabs.map((node) => textContent(node).trim()), ['Wardrobe', 'Palette', 'Slot Editor']);
+  assert.equal(byDomId(root, 'tab-btn-studio'), undefined, 'legacy Studio tab removed');
+  assert.deepEqual(tabs.map((node) => node.attrs['aria-selected']), ['true', 'false', 'false']);
+  assert.deepEqual(tabs.map((node) => node.attrs.tabindex), ['0', '-1', '-1'], 'single roving tab stop');
+  assert.deepEqual(tabs.map((node) => node.attrs['aria-controls']), ['wardrobe-panel', 'palette-panel', 'slot-editor']);
+
+  const wardrobe = byDomId(root, 'wardrobe-panel');
+  const palette = byDomId(root, 'palette-panel');
+  const slotEditor = byDomId(root, 'slot-editor');
+  assert.ok(wardrobe && palette && slotEditor, 'all three tab panels present');
+  for (const [panel, tabId] of [[wardrobe, 'tab-btn-wardrobe'], [palette, 'tab-btn-palette'], [slotEditor, 'tab-btn-slots']] as const) {
+    assert.equal(panel.attrs.role, 'tabpanel');
+    assert.equal(panel.attrs['aria-labelledby'], tabId);
+  }
+  assert.equal(wardrobe.attrs.hidden, undefined, 'Wardrobe visible by default');
+  assert.notEqual(palette.attrs.hidden, undefined, 'Palette hidden by default');
+  assert.notEqual(slotEditor.attrs.hidden, undefined, 'Slot Editor hidden by default');
+  assert.ok(byDomId(wardrobe, 'wardrobe-title') && byDomId(wardrobe, 'weapon-list') && byDomId(wardrobe, 'hat-list'));
+  assert.ok(byDomId(palette, 'palette-title') && byDomId(palette, 'palette-list'));
+  const studio = byDomId(root, 'studio-panel');
+  assert.ok(studio && descendants(studio).includes(wardrobe) && descendants(studio).includes(palette), 'Studio wrapper keeps both panels');
+});
+
+test('Slot Editor exposes interactive equipment and keeps Active slot and Scope above Advanced', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const editor = byDomId(root, 'slot-editor');
+  assert.ok(editor, '#slot-editor present');
+  assert.equal(byDomId(editor, 'gear-hint'), undefined, 'read-only gear hint removed');
+
+  const equipment = byDomId(editor, 'equipment-controls');
+  assert.ok(equipment, 'interactive equipment controls present');
+  const weapon = byDomId(equipment, 'equipment-weapon');
+  const headgear = byDomId(equipment, 'equipment-headgear');
+  assert.equal(weapon?.tag, 'select');
+  assert.equal(headgear?.tag, 'select');
+  assert.ok(descendants(weapon!).some((node) => node.tag === 'option' && /Bare hand/.test(textContent(node))), 'Bare hand option present');
+  assert.ok(descendants(headgear!).some((node) => node.tag === 'option' && /Bare head/.test(textContent(node))), 'Bare head option present');
+  const status = byDomId(editor, 'equipment-status');
+  assert.ok(status && status.attrs.role === 'status', 'visible equipment status present');
+
+  const order = descendants(editor);
+  const advanced = byDomId(editor, 'slot-advanced');
+  const slotSelector = byDomId(editor, 'slot-selector');
+  const scopeSelector = byDomId(editor, 'scope-selector');
+  assert.ok(advanced && slotSelector && scopeSelector, 'Advanced, Active slot and Scope present');
+  assert.equal(advanced.tag, 'details');
+  assert.ok(!descendants(advanced).includes(slotSelector), 'Active slot is outside Advanced');
+  assert.ok(!descendants(advanced).includes(scopeSelector), 'Scope is outside Advanced');
+  assert.ok(order.indexOf(slotSelector) < order.indexOf(advanced), 'Active slot precedes Advanced');
+  assert.ok(order.indexOf(scopeSelector) < order.indexOf(advanced), 'Scope precedes Advanced');
+  assert.deepEqual(
+    descendants(slotSelector).filter((node) => node.tag === 'button').map((node) => node.attrs['data-slot']),
+    ['weapon', 'weapon_float', 'headgear', 'hair_top'],
+  );
+  const scopeButtons = descendants(scopeSelector).filter((node) => node.tag === 'button');
+  assert.deepEqual(scopeButtons.map((node) => node.attrs['data-scope']), ['all', 'frame']);
+  assert.deepEqual(scopeButtons.map((node) => textContent(node).trim()), ['All', 'Frame']);
+  const advancedIds = descendants(advanced).map((node) => node.attrs.id).filter(Boolean);
+  assert.ok(advancedIds.includes('target-selector'), 'target selector remains in Advanced');
+  assert.ok(advancedIds.includes('slot-advanced-controls'), 'pivot/scale controls remain in Advanced');
+});
+
+test('multi-direction scope copy explains all and frame override semantics', async () => {
+  const app = await loadViewerApp();
+  const allCopy = app.scopeNoteCopy('all', { actionCount: 12 });
+  assert.match(allCopy, /All applies across actions\/frames\/directions/);
+  assert.match(allCopy, /12 actions/);
+  const frameCopy = app.scopeNoteCopy('frame', { actionId: 'walk', frameIndex: 2, frameTotal: 8, frameDurationMs: 80 });
+  assert.match(frameCopy, /current action\/frame/);
+  assert.match(frameCopy, /walk · 3\/8/);
+  assert.match(frameCopy, /every direction/);
+  assert.match(frameCopy, /80 ms/);
+
+  const root = parseHtml(await assetText('index.html'));
+  const note = byDomId(root, 'scope-note');
+  assert.ok(note, 'scope note present');
+  const copy = textContent(note);
+  assert.match(copy, /All applies across actions\/frames\/directions/);
+  assert.match(copy, /Frame applies to the current action\/frame in every direction/);
+});
+
+test('Q/E weapon cycling keeps bare hand explicit, preserves action, and reports bare-hand status', async () => {
+  const app = await loadViewerApp();
+  const weapons = ['iron_sword', 'crystal_staff'];
+  assert.equal(app.cycleWeaponChoice(null, weapons, false), 'iron_sword');
+  assert.equal(app.cycleWeaponChoice(null, weapons, true), 'crystal_staff');
+  assert.equal(app.cycleWeaponChoice('iron_sword', weapons, false), 'crystal_staff');
+  assert.equal(app.cycleWeaponChoice('crystal_staff', weapons, false), null, 'E cycles to explicit Bare hand');
+  assert.equal(app.cycleWeaponChoice('iron_sword', weapons, true), null, 'Q cycles to explicit Bare hand');
+  assert.equal(app.cycleWeaponChoice(null, [], false), null, 'single bare-hand rig stays on bare hand');
+
+  const bareHand = app.equipmentStatusCopy({ slotId: 'weapon_float', gearLabel: null, target: 'slot', socketId: 'weapon_float' });
+  assert.match(bareHand, /Bare hand/);
+  assert.match(bareHand, /Slot Base \(weapon_float\)/);
+  const bareHead = app.equipmentStatusCopy({ slotId: 'headgear', gearLabel: null, target: 'slot', socketId: 'head_top' });
+  assert.match(bareHead, /Bare head/);
+  assert.match(bareHead, /Slot Base \(head_top\)/);
+});
+
 test('topdown4 and side2 modes keep their existing direction counts and mirrors', async () => {
   const app = await loadViewerApp();
   const topBundle = { actions: { walk: multiDirectionAction() } };
@@ -748,4 +1036,422 @@ test('browser direction resolution matches workspace mirror and zOrder semantics
 
   assert.deepEqual(app.layersForView(multiAction.directions.N), ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline']);
   assert.deepEqual(app.layersForView(multiAction.directions.S), app.DEFAULT_LAYER_ORDER);
+});
+
+test('equipWeapon preserves the current action and offers strict weapon-match quick-jump', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.weaponActionAffordance, 'function', 'missing Viewer export: weaponActionAffordance');
+  const bundle = {
+    actions: {
+      walk: { id: 'walk' },
+      guard: { id: 'guard' },
+      attack: { id: 'attack' },
+      attack_sword_1: { id: 'attack_sword_1' },
+      attack_sword_2: { id: 'attack_sword_2' },
+      attack_staff: { id: 'attack_staff' },
+    },
+    weapons: {
+      iron_sword: { id: 'iron_sword', weaponClass: 'sword' },
+      crystal_staff: { id: 'crystal_staff', weaponClass: 'staff' },
+      mystery: { id: 'mystery' },
+    },
+  };
+  const sword = app.weaponActionAffordance(bundle, 'iron_sword', 'walk');
+  assert.deepEqual(sword.matchingActionIds, ['attack_sword_1', 'attack_sword_2']);
+  assert.deepEqual(sword.quickJump, { id: 'attack_sword_1', label: 'Attack Sword 1', text: 'Try Attack Sword 1 →' });
+  const onTarget = app.weaponActionAffordance(bundle, 'iron_sword', 'attack_sword_1');
+  assert.deepEqual(onTarget.matchingActionIds, ['attack_sword_1', 'attack_sword_2']);
+  assert.equal(onTarget.quickJump, null, 'no quick-jump when already on the first matching action');
+  assert.equal(app.weaponActionAffordance(bundle, 'iron_sword', 'attack_sword_2').quickJump?.id, 'attack_sword_1');
+  const single = app.weaponActionAffordance({ actions: { attack_sword_1: { id: 'attack_sword_1' } }, weapons: { iron_sword: { id: 'iron_sword', weaponClass: 'sword' } } }, 'iron_sword', 'attack_sword_1');
+  assert.equal(single.quickJump, null, 'no quick-jump when already on the only matching action');
+  assert.deepEqual(app.weaponActionAffordance(bundle, null, 'walk'), { matchingActionIds: [], quickJump: null }, 'bare hand has no combat match or quick-jump');
+  assert.deepEqual(app.weaponActionAffordance(bundle, 'mystery', 'walk'), { matchingActionIds: [], quickJump: null }, 'unclassified weapons never match generic combat');
+
+  const root = parseHtml(await assetText('index.html'));
+  const wardrobe = byDomId(root, 'wardrobe-panel');
+  assert.ok(wardrobe, '#wardrobe-panel present');
+  const quickJump = byDomId(wardrobe, 'weapon-quick-jump');
+  assert.ok(quickJump, 'Wardrobe exposes #weapon-quick-jump');
+  assert.equal(quickJump.tag, 'button');
+  assert.notEqual(quickJump.attrs.hidden, undefined, 'quick-jump starts hidden');
+});
+
+test('palette panel exposes a searchable swatch grid', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.filterPalettePresets, 'function', 'missing Viewer export: filterPalettePresets');
+  const presets = ['original', 'ember', 'frost', 'forest'];
+  assert.deepEqual(app.filterPalettePresets(presets, ''), presets);
+  assert.deepEqual(app.filterPalettePresets(presets, '  FR '), ['frost']);
+  assert.deepEqual(app.filterPalettePresets(presets, 'copper'), ['ember']);
+  assert.deepEqual(app.filterPalettePresets(presets, 'zzz'), []);
+  assert.deepEqual(presets, ['original', 'ember', 'frost', 'forest'], 'filtering never mutates palettePresets');
+
+  const root = parseHtml(await assetText('index.html'));
+  const palette = byDomId(root, 'palette-panel');
+  assert.ok(palette, '#palette-panel present');
+  const search = byDomId(palette, 'palette-search');
+  assert.ok(search, '#palette-search lives inside #palette-panel');
+  assert.equal(search.tag, 'input');
+  assert.equal(search.attrs.type, 'search');
+  assert.ok(search.attrs['aria-label']?.length, 'palette search has an accessible label');
+  const list = byDomId(palette, 'palette-list');
+  assert.ok(list, '#palette-list lives inside #palette-panel');
+});
+
+test('I-000089 automatic palette clamps choose a valid preset', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.clampPalettePreset, 'function', 'missing Viewer export: clampPalettePreset');
+  assert.deepEqual(app.clampPalettePreset(['original', 'ember'], 'ember'), { palette: 'ember', clamped: false });
+  assert.deepEqual(app.clampPalettePreset(['original', 'ember'], 'frost'), { palette: 'original', clamped: true });
+  assert.deepEqual(app.clampPalettePreset([], 'frost'), { palette: 'original', clamped: true });
+});
+
+test('I-000113 mixed direction actions validate requested directions before mutating state', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.directionModeForAction, 'function', 'missing Viewer export: directionModeForAction');
+  assert.equal(typeof app.resolveDirectionChange, 'function', 'missing Viewer export: resolveDirectionChange');
+  assert.equal(typeof app.defaultDirectionForAction, 'function', 'missing Viewer export: defaultDirectionForAction');
+  const iso = { id: 'walk', directions: { S: { marker: 'S' }, SE: { marker: 'SE' }, E: { marker: 'E' }, NE: { marker: 'NE' }, N: { marker: 'N' } } };
+  const top = { id: 'swing', directions: { S: { marker: 'S' }, E: { marker: 'E' }, N: { marker: 'N' } } };
+  const single = { id: 'idle', strip: { marker: 'idle' } };
+  const mixed = { actions: { walk: iso, swing: top, idle: single } };
+  assert.equal(app.directionModeForBundle(mixed), 'iso8', 'bundle mode unchanged for mixed bundles');
+  assert.equal(app.directionModeForAction(iso), 'iso8');
+  assert.equal(app.directionModeForAction(top), 'topdown4');
+  assert.equal(app.directionModeForAction(single), 'side2');
+
+  const isoChange = app.resolveDirectionChange(iso, 'SE', 'S');
+  assert.equal(isoChange.accepted, true);
+  assert.equal(isoChange.dir, 'SE');
+  assert.equal(isoChange.resolved?.key, 'SE');
+  const mirrored = app.resolveDirectionChange(iso, 'SW', 'SE');
+  assert.equal(mirrored.accepted, true, 'SW mirrors SE on iso8 actions');
+  assert.equal(mirrored.resolved?.key, 'SE');
+  assert.equal(mirrored.resolved?.mirrored, true);
+  const rejectedTop = app.resolveDirectionChange(top, 'SE', 'S');
+  assert.deepEqual(rejectedTop, { accepted: false, dir: 'S', resolved: null }, 'unsupported iso8 direction preserves prior dir');
+  const rejectedSingle = app.resolveDirectionChange(single, 'SE', 'S');
+  assert.equal(rejectedSingle.accepted, false, 'single-direction actions reject directional input');
+  assert.equal(rejectedSingle.dir, 'S');
+  const topMirror = app.resolveDirectionChange(top, 'W', 'S');
+  assert.equal(topMirror.accepted, true);
+  assert.equal(topMirror.resolved?.key, 'E');
+  assert.equal(topMirror.resolved?.mirrored, true);
+
+  assert.equal(app.defaultDirectionForAction(top), 'S');
+  assert.equal(app.defaultDirectionForAction({ directions: { N: { marker: 'N' }, E: { marker: 'E' } } }), 'E', 'topdown fallback picks the first supported compass direction');
+  assert.equal(app.defaultDirectionForAction(single, 'SE'), 'SE', 'single-direction actions keep the prior direction');
+});
+
+test('Action VFX Binder helpers resolve effective baseline and override precedence with explicit empty arrays', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.effectiveVfxRefs, 'function', 'missing Viewer export: effectiveVfxRefs');
+  const baseline: ViewerVfxRef[] = [{ vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 0 }];
+  assert.deepEqual(app.effectiveVfxRefs({}, 'attack_sword_1', baseline), baseline, 'absent override inherits rig baseline');
+  assert.deepEqual(app.effectiveVfxRefs({ vfx: {} }, 'attack_sword_1', baseline), baseline, 'empty vfx map inherits rig baseline');
+  assert.deepEqual(app.effectiveVfxRefs({ vfx: { attack_sword_1: [] } }, 'attack_sword_1', baseline), [], 'explicit empty array suppresses baseline');
+  const override: ViewerVfxRef[] = [{ vfxId: 'vfx_slash_after', layer: 'back', triggerFrame: 2 }];
+  assert.deepEqual(app.effectiveVfxRefs({ vfx: { attack_sword_1: override } }, 'attack_sword_1', baseline), override);
+
+  const baselineModel = app.vfxBinderModel({}, 'attack_sword_1', baseline);
+  assert.equal(baselineModel.source, 'baseline');
+  assert.equal(baselineModel.hasOverride, false);
+  assert.equal(baselineModel.baselineCount, 1);
+  assert.deepEqual(baselineModel.rows.map((row) => ({ vfxId: row.vfxId, source: row.source, index: row.index })), [
+    { vfxId: 'vfx_slash_arc', source: 'baseline', index: 0 },
+  ]);
+  const emptyModel = app.vfxBinderModel({ vfx: { attack_sword_1: [] } }, 'attack_sword_1', baseline);
+  assert.equal(emptyModel.source, 'override');
+  assert.equal(emptyModel.hasOverride, true);
+  assert.deepEqual(emptyModel.rows, []);
+});
+
+test('Action VFX Binder helpers add, edit, remove, and reset refs while preserving explicit empty overrides', async () => {
+  const app = await loadViewerApp();
+  for (const name of ['bindVfxRef', 'updateVfxRef', 'removeVfxRef', 'resetVfxOverride'] as const) {
+    assert.equal(typeof app[name], 'function', `missing Viewer export: ${name}`);
+  }
+  const baseline: ViewerVfxRef[] = [{ vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 0 }];
+  const base = { schemaVersion: 'pxs-slot-overrides/1', slots: {} };
+  const bound = app.bindVfxRef(base, 'attack_sword_1', { vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 0 }, baseline);
+  assert.deepEqual(bound.vfx?.attack_sword_1?.map((ref) => ref.vfxId), ['vfx_slash_arc', 'vfx_cast_burst'], 'Bind appends to effective refs as an override');
+  assert.deepEqual(base, { schemaVersion: 'pxs-slot-overrides/1', slots: {} }, 'binding does not mutate the input overrides');
+
+  const edited = app.updateVfxRef(bound, 'attack_sword_1', 1, {
+    layer: 'back',
+    triggerFrame: 2,
+    anchor: { x: 4, y: 5 },
+    offset: { x: 2, y: -1 },
+  }, baseline);
+  assert.deepEqual(edited.vfx?.attack_sword_1?.[1], {
+    vfxId: 'vfx_cast_burst', layer: 'back', triggerFrame: 2, anchor: { x: 4, y: 5 }, offset: { x: 2, y: -1 },
+  });
+  const anchored = app.updateVfxRef(edited, 'attack_sword_1', 1, { anchor: 'hand_R' }, baseline);
+  assert.equal(anchored.vfx?.attack_sword_1?.[1]?.anchor, 'hand_R');
+  const cleared = app.updateVfxRef(anchored, 'attack_sword_1', 1, { anchor: undefined, offset: { x: 0, y: 0 } }, baseline);
+  assert.equal(cleared.vfx?.attack_sword_1?.[1]?.anchor, undefined, 'empty anchor removes anchor field');
+  assert.equal(cleared.vfx?.attack_sword_1?.[1]?.offset, undefined, 'zero offset removes offset field');
+
+  const removedOne = app.removeVfxRef(bound, 'attack_sword_1', 1, baseline);
+  assert.deepEqual(removedOne.vfx?.attack_sword_1, [baseline[0]], 'Remove drops one override row');
+  const removedAll = app.removeVfxRef(removedOne, 'attack_sword_1', 0, baseline);
+  assert.deepEqual(removedAll.vfx?.attack_sword_1, [], 'removing the last row stores an explicit empty array');
+  assert.equal(Object.hasOwn(removedAll.vfx ?? {}, 'attack_sword_1'), true);
+
+  const reset = app.resetVfxOverride(removedAll, 'attack_sword_1');
+  assert.equal(Object.hasOwn(reset.vfx ?? {}, 'attack_sword_1'), false, 'Reset deletes the key to restore rig baseline');
+  assert.equal('vfx' in reset, false, 'empty vfx map is omitted after reset');
+  assert.deepEqual(app.effectiveVfxRefs(reset, 'attack_sword_1', baseline), baseline);
+});
+
+test('Action VFX Binder helpers parse and format anchors safely', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.formatVfxAnchor, 'function', 'missing Viewer export: formatVfxAnchor');
+  assert.equal(typeof app.parseVfxAnchor, 'function', 'missing Viewer export: parseVfxAnchor');
+  assert.equal(app.formatVfxAnchor(undefined), '');
+  assert.equal(app.formatVfxAnchor('hand_R'), 'hand_R');
+  assert.equal(app.formatVfxAnchor({ x: 4, y: -2 }), '4,-2');
+  assert.equal(app.parseVfxAnchor(''), undefined);
+  assert.equal(app.parseVfxAnchor('center'), undefined);
+  assert.equal(app.parseVfxAnchor('hand_R'), 'hand_R');
+  assert.deepEqual(app.parseVfxAnchor('4, -2'), { x: 4, y: -2 });
+  assert.equal(app.parseVfxAnchor('not a socket!'), null);
+  assert.equal(app.parseVfxAnchor('1, nope'), null);
+});
+
+test('compactOverrides preserves VFX overrides including explicit empty arrays and drops malformed entries', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.compactOverrides, 'function', 'missing Viewer export: compactOverrides');
+  const compact = app.compactOverrides({
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {},
+    vfx: {
+      attack_sword_1: [
+        { vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 0, endFrame: 2, offset: { x: 2, y: -1 }, anchor: 'hand_R' },
+        { vfxId: 'vfx_cast_burst', layer: 'back', triggerFrame: 1, anchor: { x: 4, y: 5 } },
+      ],
+      idle: [],
+      'bad key': [],
+      malformed: [{ vfxId: '', layer: 'front', triggerFrame: 0 }],
+    },
+  });
+  assert.deepEqual(compact, {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {},
+    vfx: {
+      attack_sword_1: [
+        { vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 0, endFrame: 2, offset: { x: 2, y: -1 }, anchor: 'hand_R' },
+        { vfxId: 'vfx_cast_burst', layer: 'back', triggerFrame: 1, anchor: { x: 4, y: 5 } },
+      ],
+      idle: [],
+      malformed: [],
+    },
+  });
+  const invalid = app.compactOverrides({
+    slots: {},
+    vfx: { action: [{ vfxId: 'x', layer: 'side', triggerFrame: 0 }, { vfxId: 'y', layer: 'front', triggerFrame: -1 }, { vfxId: 'z', layer: 'front', triggerFrame: 0, offset: { x: 1 } }] },
+  });
+  assert.deepEqual(invalid, { schemaVersion: 'pxs-slot-overrides/1', slots: {}, vfx: { action: [] } });
+});
+
+test('Action VFX Binder DOM exposes binder controls and preview surfaces', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const vfxCard = descendants(root).find((node) => hasClass(node, 'vfx-card'));
+  assert.ok(vfxCard, 'VFX card present');
+  const binder = byDomId(vfxCard, 'vfx-binder');
+  assert.ok(binder, 'Action VFX Binder lives inside the VFX Gallery card');
+  assert.ok(byDomId(binder, 'vfx-bind-btn'), 'Bind button present');
+  assert.ok(byDomId(binder, 'vfx-reset-btn'), 'Reset button present');
+  assert.ok(byDomId(binder, 'vfx-bindings'), 'Binding list present');
+  assert.ok(byDomId(binder, 'vfx-binder-status'), 'Binder status present');
+  assert.ok(byDomId(vfxCard, 'vfx-preview'), 'compact preview canvas preserved');
+  assert.ok(byDomId(vfxCard, 'vfx-gallery'), 'shipped VFX gallery preserved');
+});
+
+test('Slot Editor arrow-key guard leaves form controls and contenteditable targets native', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.isEditableTarget, 'function', 'missing Viewer export: isEditableTarget');
+  assert.equal(typeof app.slotArrowNudge, 'function', 'missing Viewer export: slotArrowNudge');
+  const editableTargets = [
+    { tagName: 'INPUT' },
+    { tagName: 'SELECT' },
+    { tagName: 'TEXTAREA' },
+    { tagName: 'DIV', isContentEditable: true },
+  ];
+  for (const target of editableTargets) {
+    assert.equal(app.isEditableTarget(target), true, `${target.tagName} is editable`);
+    assert.equal(app.slotArrowNudge({ key: 'ArrowDown', shiftKey: false, target }, { tab: 'slots', scope: 'all' }), null, 'form controls keep native arrow keys');
+  }
+  assert.equal(app.isEditableTarget({ tagName: 'DIV' }), false);
+  assert.deepEqual(app.slotArrowNudge({ key: 'ArrowDown', target: { tagName: 'DIV' } }, { tab: 'slots', scope: 'all' }), { key: 'offset.y', delta: 1 });
+  assert.deepEqual(app.slotArrowNudge({ key: 'ArrowLeft', shiftKey: true, target: { tagName: 'DIV' } }, { tab: 'slots', scope: 'frame' }), { key: 'dx', delta: -5 });
+  assert.equal(app.slotArrowNudge({ key: 'ArrowDown', target: { tagName: 'DIV' } }, { tab: 'wardrobe', scope: 'all' }), null);
+});
+
+test('sidebar tablist keyboard navigation moves, activates, and wraps tabs', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.nextTabForKeyboard, 'function', 'missing Viewer export: nextTabForKeyboard');
+  const tabs = ['wardrobe', 'palette', 'slots'] as const;
+  assert.equal(app.nextTabForKeyboard(tabs, 'wardrobe', 'ArrowRight'), 'palette');
+  assert.equal(app.nextTabForKeyboard(tabs, 'palette', 'ArrowRight'), 'slots');
+  assert.equal(app.nextTabForKeyboard(tabs, 'slots', 'ArrowRight'), 'wardrobe', 'ArrowRight wraps');
+  assert.equal(app.nextTabForKeyboard(tabs, 'wardrobe', 'ArrowLeft'), 'slots', 'ArrowLeft wraps');
+  assert.equal(app.nextTabForKeyboard(tabs, 'slots', 'ArrowLeft'), 'palette');
+  assert.equal(app.nextTabForKeyboard(tabs, 'palette', 'Home'), 'wardrobe');
+  assert.equal(app.nextTabForKeyboard(tabs, 'wardrobe', 'End'), 'slots');
+  assert.equal(app.nextTabForKeyboard(tabs, 'palette', 'Enter'), null);
+});
+
+test('tablist arrow navigation into Slot Editor stops bubbling before the global nudge handler', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.handleTabKeydown, 'function', 'missing Viewer export: handleTabKeydown');
+  const tabs = ['wardrobe', 'palette', 'slots'] as const;
+  for (const [current, key, expected] of [['palette', 'ArrowRight', 'slots'], ['wardrobe', 'ArrowLeft', 'slots']] as const) {
+    let activeTab: string = current;
+    const overrides: { schemaVersion: string; slots: Record<string, number> } = { schemaVersion: 'pxs-slot-overrides/1', slots: {} };
+    const event = {
+      key,
+      shiftKey: false,
+      target: { tagName: 'BUTTON' },
+      defaultPrevented: false,
+      propagationStopped: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() { this.propagationStopped = true; },
+    };
+    const nextTab = app.handleTabKeydown(event, tabs, activeTab);
+    assert.equal(nextTab, expected);
+    activeTab = nextTab ?? activeTab;
+    assert.equal(event.defaultPrevented, true, 'tab navigation key is consumed');
+    assert.equal(event.propagationStopped, true, 'tab navigation key does not reach the window handler');
+    if (!event.propagationStopped) {
+      const nudge = app.slotArrowNudge(event, { tab: activeTab, scope: 'all' });
+      if (nudge) Object.assign(overrides.slots, { [nudge.key]: nudge.delta });
+    }
+    assert.deepEqual(overrides, { schemaVersion: 'pxs-slot-overrides/1', slots: {} }, 'entering Slot Editor does not nudge overrides');
+  }
+});
+
+test('binder focus and draft helpers preserve the edited row control and uncommitted sibling input', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.vfxFocusKey, 'function', 'missing Viewer export: vfxFocusKey');
+  assert.equal(typeof app.vfxFocusSelector, 'function', 'missing Viewer export: vfxFocusSelector');
+  assert.equal(typeof app.restoreVfxBinderFocus, 'function', 'missing Viewer export: restoreVfxBinderFocus');
+  assert.equal(typeof app.syncVfxBinderControl, 'function', 'missing Viewer export: syncVfxBinderControl');
+  const row = { dataset: { vfxRow: '1' } };
+  assert.equal(app.vfxFocusKey({ closest: () => row, dataset: { vfxEdit: 'anchor' } }), '1:edit:anchor');
+  assert.equal(app.vfxFocusKey({ closest: () => row, dataset: { vfxRemove: '1' } }), '1:remove');
+  assert.equal(app.vfxFocusKey({ closest: () => null, id: 'vfx-bind-btn', dataset: {} }), 'bind');
+  assert.equal(app.vfxFocusKey({ closest: () => null, id: 'vfx-reset-btn', dataset: {} }), 'reset');
+  assert.equal(app.vfxFocusKey({ closest: () => null, dataset: {} }), null);
+  assert.equal(app.vfxFocusSelector('1:edit:anchor'), '[data-vfx-row="1"] [data-vfx-edit="anchor"]');
+  assert.equal(app.vfxFocusSelector('1:remove'), '[data-vfx-row="1"] [data-vfx-remove]');
+  assert.equal(app.vfxFocusSelector('bind'), '#vfx-bind-btn');
+  assert.equal(app.vfxFocusSelector('reset'), '#vfx-reset-btn');
+  assert.equal(app.vfxFocusSelector(null), null);
+  let focused = false;
+  const focusTarget = { focus() { focused = true; } };
+  assert.equal(app.restoreVfxBinderFocus({ querySelector: (selector) => (selector === '[data-vfx-row="1"] [data-vfx-edit="anchor"]' ? focusTarget : null) }, '1:edit:anchor'), true);
+  assert.equal(focused, true);
+  assert.equal(app.restoreVfxBinderFocus({ querySelector: () => null }, '1:edit:anchor'), false);
+
+  const draft = { dataset: { draft: 'true' }, value: '7' };
+  assert.equal(app.syncVfxBinderControl(draft, '0'), false, 'uncommitted sibling input is preserved');
+  assert.equal(draft.value, '7');
+  const committed = { dataset: {}, value: '0' };
+  assert.equal(app.syncVfxBinderControl(committed, '4'), true);
+  assert.equal(committed.value, '4');
+});
+
+test('binder Tab focus selection moves to the next binder control and yields at boundaries', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.nextVfxBinderControl, 'function', 'missing Viewer export: nextVfxBinderControl');
+  const controls = ['bind', '0:edit:layer', '0:edit:triggerFrame', '0:remove'];
+  assert.equal(app.nextVfxBinderControl(controls, '0:edit:layer', false), '0:edit:triggerFrame');
+  assert.equal(app.nextVfxBinderControl(controls, '0:edit:layer', true), 'bind');
+  assert.equal(app.nextVfxBinderControl(controls, '0:remove', false), null, 'last binder control keeps native Tab');
+  assert.equal(app.nextVfxBinderControl(controls, 'bind', true), null, 'first binder control keeps native Shift+Tab');
+  assert.equal(app.nextVfxBinderControl([], 'bind', false), null);
+  assert.equal(app.nextVfxBinderControl(controls, 'missing', false), null);
+});
+
+test('binder draft capture is scoped to the rendered action', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.collectVfxBinderDrafts, 'function', 'missing Viewer export: collectVfxBinderDrafts');
+  const draft = {
+    dataset: { draft: 'true', vfxEdit: 'triggerFrame' },
+    value: '7',
+    closest: () => ({ dataset: { vfxRow: '0' } }),
+  };
+  const committed = {
+    dataset: { vfxEdit: 'anchor' },
+    value: 'hand_R',
+    closest: () => ({ dataset: { vfxRow: '0' } }),
+  };
+  const sameAction = app.collectVfxBinderDrafts([draft, committed], 'walk', 'walk');
+  assert.deepEqual([...sameAction.entries()], [['0:triggerFrame', '7']]);
+  const crossedAction = app.collectVfxBinderDrafts([draft, committed], 'walk', 'attack');
+  assert.equal(crossedAction.size, 0, 'drafts from another action are not re-applied');
+});
+
+test('binder reset focus falls back to Bind when available', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.vfxBinderFallbackTarget, 'function', 'missing Viewer export: vfxBinderFallbackTarget');
+  const control = (disabled: boolean) => ({ disabled, focused: false, focus() { this.focused = true; } });
+  const bind = control(false);
+  assert.equal(app.vfxBinderFallbackTarget(bind, control(true)), bind);
+  bind.focus();
+  assert.equal(bind.focused, true, 'Reset returns focus to Bind when available');
+  const reset = control(false);
+  assert.equal(app.vfxBinderFallbackTarget(control(true), reset), reset, 'disabled Bind falls back to Reset');
+  assert.equal(app.vfxBinderFallbackTarget(control(true), control(true)), null);
+});
+
+test('headgear card pressed state sync updates selected and bare-head cards', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.syncPressedState, 'function', 'missing Viewer export: syncPressedState');
+  const values = new Map<string, string>();
+  const card = (id: string) => ({
+    dataset: { id },
+    setAttribute(name: string, value: string) { values.set(`${id}:${name}`, value); },
+  });
+  app.syncPressedState([card('none'), card('hat_a'), card('hat_b')], 'hat_b');
+  assert.equal(values.get('none:aria-pressed'), 'false');
+  assert.equal(values.get('hat_a:aria-pressed'), 'false');
+  assert.equal(values.get('hat_b:aria-pressed'), 'true');
+  app.syncPressedState([card('none'), card('hat_a')], null);
+  assert.equal(values.get('none:aria-pressed'), 'true', 'bare head presses the none card');
+  assert.equal(values.get('hat_a:aria-pressed'), 'false');
+});
+
+test('VFX binder status clears after commit and action change', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.nextVfxBinderStatus, 'function', 'missing Viewer export: nextVfxBinderStatus');
+  const error = app.nextVfxBinderStatus('', { type: 'message', message: 'Anchor must be empty, a socket name, or x,y numbers.' });
+  assert.match(error, /Anchor must be empty/);
+  assert.equal(app.nextVfxBinderStatus(error, { type: 'commit' }), '', 'successful commit clears stale error');
+  assert.equal(app.nextVfxBinderStatus('Bound Slash Arc to attack_sword_1', { type: 'action' }), '', 'action change clears stale status');
+  assert.equal(app.nextVfxBinderStatus('', { type: 'message', message: 'Bound Slash Arc to attack_sword_1' }), 'Bound Slash Arc to attack_sword_1');
+});
+
+test('putSlotOverrides sends a PUT JSON request with compacted VFX overrides', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.putSlotOverrides, 'function', 'missing Viewer export: putSlotOverrides');
+  const calls: Array<{ url: string; init: { method: string; headers: Record<string, string>; body: string } }> = [];
+  const response = { ok: true, status: 200 };
+  const overrides = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {},
+    vfx: { attack_sword_1: [{ vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 0 }] },
+  };
+  const result = await app.putSlotOverrides(async (url, init) => {
+    calls.push({ url, init });
+    return response;
+  }, '/api/slots?rig=alpha_rig', overrides);
+  assert.equal(result, response);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.url, '/api/slots?rig=alpha_rig');
+  assert.equal(calls[0]!.init.method, 'PUT');
+  assert.deepEqual(calls[0]!.init.headers, { 'Content-Type': 'application/json' });
+  assert.deepEqual(JSON.parse(calls[0]!.init.body), app.compactOverrides(overrides));
 });

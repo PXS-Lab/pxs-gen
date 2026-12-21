@@ -38,6 +38,33 @@ export function defaultZoomForCell(cell) {
   const presets = zoomPresetsForCell(cell);
   return presets.includes(8) ? 8 : presets[0];
 }
+export const SHEET_SCALES = [1, 2, 4, 8];
+export const DEFAULT_SHEET_SCALE = 4;
+export function stageCanvasSize(viewport, zoom) {
+  return { width: viewport.width * zoom, height: viewport.height * zoom };
+}
+export function sheetExportSize(frames, viewport, scale) {
+  const resolved = SHEET_SCALES.includes(scale) ? scale : DEFAULT_SHEET_SCALE;
+  return { width: frames * viewport.width * resolved, height: viewport.height * resolved };
+}
+export function sheetScaleLabels(frames, scale) {
+  const resolved = SHEET_SCALES.includes(scale) ? scale : DEFAULT_SHEET_SCALE;
+  return { meta: `${frames} frames at ${resolved}×`, download: `Download PNG · ${resolved}×` };
+}
+export function focusableSheetControls(modal) {
+  if (!modal) return [];
+  return [...modal.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+}
+export function trapFocusTarget(controls, active, backwards) {
+  if (controls.length === 0) return null;
+  const current = controls.indexOf(active);
+  if (current === -1) return backwards ? controls[controls.length - 1] : controls[0];
+  return controls[(current + (backwards ? -1 : 1) + controls.length) % controls.length];
+}
+export function directionModeForAction(action) {
+  if (!action?.directions || typeof action.directions !== 'object') return 'side2';
+  return hasIso8Keys(action.directions) ? 'iso8' : 'topdown4';
+}
 export function directionModeForBundle(bundle) {
   const actions = Object.values(bundle?.actions ?? {});
   const multi = actions.filter((action) => action && action.directions && typeof action.directions === 'object');
@@ -46,7 +73,7 @@ export function directionModeForBundle(bundle) {
 }
 export function resolveActionDirection(action, direction = 'S') {
   if (action && action.directions && typeof action.directions === 'object') {
-    const mode = hasIso8Keys(action.directions) ? 'iso8' : 'topdown4';
+    const mode = directionModeForAction(action);
     const directions = directionsForMode(mode);
     if (!directions.includes(direction)) {
       throw new Error(`unknown direction "${direction}" (expected ${directions.join('/')})`);
@@ -61,6 +88,23 @@ export function resolveActionDirection(action, direction = 'S') {
     throw new Error(`action "${action.id}" has no direction "${direction}"`);
   }
   return { key: direction, mirrored: false, view: action };
+}
+export function resolveDirectionChange(action, requested, currentDir = 'S') {
+  if (!action?.directions || typeof action.directions !== 'object') {
+    return { accepted: false, dir: currentDir, resolved: null };
+  }
+  try {
+    return { accepted: true, dir: requested, resolved: resolveActionDirection(action, requested) };
+  } catch {
+    return { accepted: false, dir: currentDir, resolved: null };
+  }
+}
+export function defaultDirectionForAction(action, fallback = 'S') {
+  if (!action?.directions || typeof action.directions !== 'object') return fallback;
+  const directions = directionsForMode(directionModeForAction(action));
+  return directions.find((dir) => Object.hasOwn(action.directions, dir))
+    ?? Object.keys(action.directions)[0]
+    ?? fallback;
 }
 export function layersForView(view) {
   return view?.zOrder ?? DEFAULT_LAYER_ORDER;
@@ -181,6 +225,135 @@ export function vfxStageAnchorPosition(anchor, cell, viewport, sockets) {
   }
   return { x: anchor.x, y: anchor.y + viewport.baseOffsetY };
 }
+const clonePlain = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+const VFX_ACTION_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+const VFX_SOCKET_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const isVfxFinitePoint = (value) => value && typeof value === 'object'
+  && Number.isFinite(value.x) && Number.isFinite(value.y);
+function normalizeVfxRef(ref) {
+  if (!ref || typeof ref !== 'object') return null;
+  const vfxId = typeof ref.vfxId === 'string' && ref.vfxId.length > 0 ? ref.vfxId : null;
+  const layer = ref.layer === 'back' || ref.layer === 'front' ? ref.layer : null;
+  const triggerFrame = typeof ref.triggerFrame === 'number' && Number.isInteger(ref.triggerFrame) && ref.triggerFrame >= 0
+    ? ref.triggerFrame : null;
+  if (vfxId === null || layer === null || triggerFrame === null) return null;
+  const clean = { vfxId, layer, triggerFrame };
+  if (ref.endFrame !== undefined) {
+    if (typeof ref.endFrame !== 'number' || !Number.isInteger(ref.endFrame) || ref.endFrame < triggerFrame) return null;
+    clean.endFrame = ref.endFrame;
+  }
+  if (ref.offset !== undefined) {
+    if (!isVfxFinitePoint(ref.offset)) return null;
+    if (ref.offset.x !== 0 || ref.offset.y !== 0) clean.offset = { x: ref.offset.x, y: ref.offset.y };
+  }
+  if (ref.anchor !== undefined) {
+    if (typeof ref.anchor === 'string' && ref.anchor.length > 0) clean.anchor = ref.anchor;
+    else if (isVfxFinitePoint(ref.anchor)) clean.anchor = { x: ref.anchor.x, y: ref.anchor.y };
+    else return null;
+  }
+  return clean;
+}
+export function effectiveVfxRefs(overrides, actionId, baselineRefs = []) {
+  const vfx = overrides?.vfx;
+  if (vfx && typeof vfx === 'object' && Object.hasOwn(vfx, actionId) && Array.isArray(vfx[actionId])) {
+    return vfx[actionId];
+  }
+  return Array.isArray(baselineRefs) ? baselineRefs : [];
+}
+export function vfxBinderModel(overrides, actionId, baselineRefs = []) {
+  const vfx = overrides?.vfx;
+  const hasOverride = Boolean(vfx && typeof vfx === 'object' && Object.hasOwn(vfx, actionId) && Array.isArray(vfx[actionId]));
+  const refs = effectiveVfxRefs(overrides, actionId, baselineRefs);
+  const source = hasOverride ? 'override' : 'baseline';
+  return {
+    source,
+    hasOverride,
+    baselineCount: Array.isArray(baselineRefs) ? baselineRefs.length : 0,
+    rows: refs.map((ref, index) => ({ ...ref, index, source })),
+  };
+}
+function cloneOverrides(source) {
+  const base = source && typeof source === 'object' ? clonePlain(source) : {};
+  if (!base.schemaVersion) base.schemaVersion = SLOT_SCHEMA;
+  if (!base.slots || typeof base.slots !== 'object') base.slots = {};
+  return base;
+}
+export function bindVfxRef(overrides, actionId, ref, baselineRefs = []) {
+  const next = cloneOverrides(overrides);
+  const clean = normalizeVfxRef(ref);
+  if (!clean) return next;
+  next.vfx ??= {};
+  const current = effectiveVfxRefs(next, actionId, baselineRefs).map((entry) => clonePlain(entry));
+  current.push(clean);
+  next.vfx[actionId] = current;
+  return next;
+}
+export function updateVfxRef(overrides, actionId, index, patch, baselineRefs = []) {
+  const next = cloneOverrides(overrides);
+  const current = effectiveVfxRefs(next, actionId, baselineRefs).map((entry) => clonePlain(entry));
+  if (!Number.isInteger(index) || index < 0 || index >= current.length) return next;
+  const target = current[index];
+  for (const [key, value] of Object.entries(patch ?? {})) {
+    if (key === 'offset') {
+      if (isVfxFinitePoint(value) && (value.x !== 0 || value.y !== 0)) target.offset = { x: value.x, y: value.y };
+      else delete target.offset;
+    } else if (key === 'anchor') {
+      if (value === undefined || value === null || value === '') delete target.anchor;
+      else if (typeof value === 'string') target.anchor = value;
+      else if (isVfxFinitePoint(value)) target.anchor = { x: value.x, y: value.y };
+    } else if (key === 'endFrame') {
+      if (value === undefined || value === null) delete target.endFrame;
+      else target.endFrame = value;
+    } else if (key === 'triggerFrame') {
+      if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
+        target.triggerFrame = value;
+        if (target.endFrame !== undefined && target.endFrame < value) target.endFrame = value;
+      }
+    } else if (key === 'layer') {
+      if (value === 'back' || value === 'front') target.layer = value;
+    } else if (key === 'vfxId') {
+      if (typeof value === 'string' && value.length > 0) target.vfxId = value;
+    }
+  }
+  next.vfx ??= {};
+  next.vfx[actionId] = current;
+  return next;
+}
+export function removeVfxRef(overrides, actionId, index, baselineRefs = []) {
+  const next = cloneOverrides(overrides);
+  const current = effectiveVfxRefs(next, actionId, baselineRefs).map((entry) => clonePlain(entry));
+  if (!Number.isInteger(index) || index < 0 || index >= current.length) return next;
+  current.splice(index, 1);
+  next.vfx ??= {};
+  next.vfx[actionId] = current;
+  return next;
+}
+export function resetVfxOverride(overrides, actionId) {
+  const next = cloneOverrides(overrides);
+  if (next.vfx && typeof next.vfx === 'object') {
+    delete next.vfx[actionId];
+    if (Object.keys(next.vfx).length === 0) delete next.vfx;
+  }
+  return next;
+}
+export function formatVfxAnchor(anchor) {
+  if (anchor === undefined || anchor === null) return '';
+  if (typeof anchor === 'string') return anchor;
+  if (isVfxFinitePoint(anchor)) return `${anchor.x},${anchor.y}`;
+  return '';
+}
+export function parseVfxAnchor(text) {
+  if (typeof text !== 'string') return null;
+  const value = text.trim();
+  if (value === '' || value === 'center') return undefined;
+  const coords = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(value);
+  if (coords) {
+    const x = Number(coords[1]);
+    const y = Number(coords[2]);
+    return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+  }
+  return VFX_SOCKET_RE.test(value) ? value : null;
+}
 export function vfxPreviewBundle(asset) {
   const frameCount = asset.strip.width / asset.cell;
   const palette = [[0, 0, 0], [255, 255, 255]];
@@ -223,6 +396,28 @@ export function selectInitialRig(rigs, requestedId) {
 export function slotsApiUrl(rigId, multiRig = true) {
   return multiRig ? `/api/slots?rig=${encodeURIComponent(rigId)}` : '/api/slots';
 }
+export function scopeNoteCopy(scope, context = {}) {
+  const { actionCount = 0, actionId = '', frameIndex = 0, frameTotal = 1, frameDurationMs = 0 } = context;
+  if (scope === 'frame') {
+    return `Frame applies to the current action/frame in every direction · ${actionId} · ${frameIndex + 1}/${frameTotal} · ${frameDurationMs} ms`;
+  }
+  return `All applies across actions/frames/directions · all ${actionCount} actions · every frame`;
+}
+export function cycleWeaponChoice(currentWeapon, weaponIds, backwards = false) {
+  const ids = Array.isArray(weaponIds) ? weaponIds : [];
+  if (ids.length === 0) return null;
+  const choices = [null, ...ids];
+  const index = choices.indexOf(currentWeapon);
+  const next = (index + (backwards ? -1 : 1) + choices.length) % choices.length;
+  return choices[next] ?? null;
+}
+export function equipmentStatusCopy({ slotId, gearLabel, target, socketId }) {
+  const bare = slotId === 'headgear' ? 'Bare head' : 'Bare hand';
+  if (target === 'hair') return `Hair top · ${socketId}`;
+  if (gearLabel) return target === 'item' ? `${gearLabel} · ${socketId}` : `${gearLabel} · Slot Base (${socketId})`;
+  const noGear = slotId === 'headgear' ? 'no headgear equipped' : 'no weapon equipped';
+  return `${bare} · ${noGear} · Slot Base (${socketId})`;
+}
 function viewForDirection(action, direction) {
   if (!action?.directions || typeof action.directions !== 'object') return action;
   if (direction !== undefined && direction !== null) {
@@ -240,6 +435,18 @@ export function palettePresetsForBundle(rb, actionId = Object.keys(rb?.actions ?
   const keys = Object.keys(view?.strip?.luts ?? {});
   const ordered = [...PALETTES.filter((preset) => keys.includes(preset)), ...keys.filter((preset) => !PALETTES.includes(preset))];
   return ordered.length ? ordered : [...PALETTES];
+}
+export function filterPalettePresets(presets, query = '') {
+  const list = Array.isArray(presets) ? presets : [];
+  const needle = String(query ?? '').trim().toLowerCase();
+  if (!needle) return [...list];
+  return list.filter((preset) => preset.toLowerCase().includes(needle)
+    || (PALETTE_COPY[preset] ?? 'lut preset').toLowerCase().includes(needle));
+}
+export function clampPalettePreset(presets, current) {
+  const list = Array.isArray(presets) ? presets : [];
+  const palette = list.includes(current) ? current : (list[0] ?? 'original');
+  return { palette, clamped: palette !== current };
 }
 export function headerStatsForBundle(bundle, actionId = Object.keys(bundle?.actions ?? {})[0], direction) {
   const action = bundle.actions?.[actionId];
@@ -349,6 +556,20 @@ export function combatActionsForWeapon(bundle, weaponId) {
     })
     .map(({ id }) => id);
 }
+export function weaponActionAffordance(bundle, weaponId, currentActionId = null) {
+  if (!weaponId || !bundle?.weapons?.[weaponId]) return { matchingActionIds: [], quickJump: null };
+  const weaponClass = viewerWeaponClass(bundle, weaponId);
+  if (weaponClass === 'any') return { matchingActionIds: [], quickJump: null };
+  const taxonomies = new Map(Object.entries(bundle.actions ?? {}).map(([id, action]) => [id, inferViewerActionTaxonomy(id, action)]));
+  const matchingActionIds = combatActionsForWeapon(bundle, weaponId)
+    .filter((id) => taxonomies.get(id)?.weaponClass === weaponClass);
+  const targetId = matchingActionIds[0];
+  const label = targetId ? actionLabel(targetId, bundle.actions[targetId]) : null;
+  return {
+    matchingActionIds,
+    quickJump: targetId && targetId !== currentActionId ? { id: targetId, label, text: `Try ${label} →` } : null,
+  };
+}
 
 export function buildActionDeckModel(bundle) {
   const entries = Object.entries(bundle?.actions ?? {}).map(([id, action]) => ({
@@ -378,6 +599,42 @@ export function buildActionDeckModel(bundle) {
     groups,
     visibleActionIds: categories.flatMap(({ actions }) => actions).filter(({ id }) => !foldedIds.has(id)).map(({ id }) => id),
   };
+}
+export function buildCombatActionTree(bundle) {
+  const model = buildActionDeckModel(bundle);
+  const combat = model.categories.find((category) => category.id === 'combat');
+  if (!combat) return [];
+  const combatIds = new Set(combat.actions.map(({ id }) => id));
+  const taxonomies = new Map(Object.entries(bundle?.actions ?? {}).map(([id, action]) => [id, inferViewerActionTaxonomy(id, action)]));
+  const comboGroups = model.groups
+    .filter((group) => group.kind === 'combo')
+    .map((group) => ({ ...group, actions: group.actions.filter(({ id }) => combatIds.has(id)) }))
+    .filter((group) => group.actions.length > 0);
+  const comboOwner = new Map();
+  const familyByCombo = new Map();
+  for (const group of comboGroups) {
+    const sample = group.actions[0] ? taxonomies.get(group.actions[0].id) : null;
+    const familyId = sample && sample.weaponClass !== 'any' ? sample.weaponClass : group.id;
+    familyByCombo.set(group.id, familyId);
+    for (const { id } of group.actions) comboOwner.set(id, familyId);
+  }
+  const directActions = combat.actions.filter(({ id }) => !comboOwner.has(id));
+  const families = new Map();
+  const ensureFamily = (id) => {
+    if (!families.has(id)) {
+      families.set(id, { id, label: id === 'any' ? 'Intent' : titleCase(id), combos: [], actions: [] });
+    }
+    return families.get(id);
+  };
+  if (directActions.some(({ id }) => (taxonomies.get(id)?.weaponClass ?? 'any') === 'any')) ensureFamily('any');
+  for (const group of comboGroups) {
+    const family = ensureFamily(familyByCombo.get(group.id));
+    family.combos.push({ id: group.id, kind: 'combo', folded: group.folded, actions: group.actions.map((action) => ({ ...action })) });
+  }
+  for (const { id, label } of directActions) {
+    ensureFamily(taxonomies.get(id)?.weaponClass ?? 'any').actions.push({ id, label });
+  }
+  return [...families.values()];
 }
 const SLOT_IDS = ['weapon', 'weapon_float', 'headgear', 'hair_top'];
 const SLOT_SOCKET = { weapon: 'hand_R', weapon_float: 'weapon_float', headgear: 'head_top', hair_top: 'head_top' };
@@ -537,7 +794,7 @@ function compactOverride(entry, allowHairFields = false) {
   return Object.keys(clean).length ? clean : null;
 }
 
-function compactOverrides(source) {
+export function compactOverrides(source) {
   const out = { schemaVersion: SLOT_SCHEMA, slots: {} };
   const slots = source?.slots;
   if (slots && typeof slots === 'object') {
@@ -556,7 +813,152 @@ function compactOverrides(source) {
     }
     if (Object.keys(cleanItems).length) out.items = cleanItems;
   }
+  const vfx = source?.vfx;
+  if (vfx && typeof vfx === 'object' && !Array.isArray(vfx)) {
+    const cleanVfx = {};
+    for (const [actionId, refs] of Object.entries(vfx)) {
+      if (FORBIDDEN_KEYS.has(actionId) || !VFX_ACTION_ID_RE.test(actionId) || !Array.isArray(refs)) continue;
+      cleanVfx[actionId] = refs.map((ref) => normalizeVfxRef(ref)).filter(Boolean);
+    }
+    if (Object.keys(cleanVfx).length) out.vfx = cleanVfx;
+  }
   return out;
+}
+
+export function isEditableTarget(target) {
+  if (!target || typeof target !== 'object') return false;
+  if (target.isContentEditable === true) return true;
+  const tag = typeof target.tagName === 'string' ? target.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return true;
+  if (typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement) return true;
+  if (typeof HTMLSelectElement !== 'undefined' && target instanceof HTMLSelectElement) return true;
+  if (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement) return true;
+  return false;
+}
+
+export function slotArrowNudge(event, { tab, scope = 'all' } = {}) {
+  if (tab !== 'slots' || !event || typeof event.key !== 'string' || !event.key.startsWith('Arrow')) return null;
+  if (isEditableTarget(event.target)) return null;
+  const step = event.shiftKey ? 5 : 1;
+  const xKey = scope === 'all' ? 'offset.x' : 'dx';
+  const yKey = scope === 'all' ? 'offset.y' : 'dy';
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    return { key: xKey, delta: event.key === 'ArrowRight' ? step : -step };
+  }
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    return { key: yKey, delta: event.key === 'ArrowDown' ? step : -step };
+  }
+  return null;
+}
+
+export function nextTabForKeyboard(tabIds, currentTab, key) {
+  const tabs = Array.isArray(tabIds) ? tabIds : [];
+  if (tabs.length === 0) return null;
+  const index = tabs.indexOf(currentTab);
+  const current = index < 0 ? 0 : index;
+  if (key === 'ArrowRight') return tabs[(current + 1) % tabs.length];
+  if (key === 'ArrowLeft') return tabs[(current - 1 + tabs.length) % tabs.length];
+  if (key === 'Home') return tabs[0];
+  if (key === 'End') return tabs[tabs.length - 1];
+  return null;
+}
+
+export function handleTabKeydown(event, tabIds, currentTab) {
+  const nextTab = nextTabForKeyboard(tabIds, currentTab, event?.key);
+  if (!nextTab) return null;
+  event.preventDefault?.();
+  event.stopPropagation?.();
+  return nextTab;
+}
+
+export function syncPressedState(cards, activeId) {
+  for (const card of cards ?? []) {
+    const raw = card?.dataset?.id;
+    const id = raw === undefined || raw === 'none' ? null : raw;
+    card?.setAttribute?.('aria-pressed', String(id === (activeId ?? null)));
+  }
+}
+
+export function syncVfxBinderControl(control, nextValue) {
+  if (!control || control.dataset?.draft === 'true') return false;
+  if (control.value !== nextValue) control.value = nextValue;
+  return true;
+}
+
+export function nextVfxBinderControl(controls, active, backwards = false) {
+  if (!Array.isArray(controls) || controls.length === 0) return null;
+  const index = controls.indexOf(active);
+  if (index < 0) return null;
+  const next = index + (backwards ? -1 : 1);
+  return next >= 0 && next < controls.length ? controls[next] : null;
+}
+
+export function collectVfxBinderDrafts(controls, renderedAction, action) {
+  const drafts = new Map();
+  if (renderedAction !== action) return drafts;
+  for (const control of controls ?? []) {
+    if (control?.dataset?.draft !== 'true') continue;
+    const rowNode = typeof control.closest === 'function' ? control.closest('[data-vfx-row]') : null;
+    const rowIndex = rowNode?.dataset?.vfxRow;
+    if (rowIndex === undefined) continue;
+    drafts.set(`${rowIndex}:${control.dataset.vfxEdit}`, control.value);
+  }
+  return drafts;
+}
+
+export function vfxFocusKey(element) {
+  if (!element || typeof element !== 'object') return null;
+  if (element.id === 'vfx-bind-btn') return 'bind';
+  if (element.id === 'vfx-reset-btn') return 'reset';
+  const rowNode = typeof element.closest === 'function' ? element.closest('[data-vfx-row]') : null;
+  const row = rowNode?.dataset?.vfxRow;
+  if (row === undefined || row === null) return null;
+  if (element.dataset?.vfxEdit !== undefined) return `${row}:edit:${element.dataset.vfxEdit}`;
+  if (element.dataset?.vfxRemove !== undefined) return `${row}:remove`;
+  return null;
+}
+
+export function vfxFocusSelector(key) {
+  if (typeof key !== 'string') return null;
+  if (key === 'bind') return '#vfx-bind-btn';
+  if (key === 'reset') return '#vfx-reset-btn';
+  const parts = key.split(':');
+  if (parts.length < 2) return null;
+  const [row, kind, edit] = parts;
+  if (!row) return null;
+  if (kind === 'edit' && edit) return `[data-vfx-row="${row}"] [data-vfx-edit="${edit}"]`;
+  if (kind === 'remove' && parts.length === 2) return `[data-vfx-row="${row}"] [data-vfx-remove]`;
+  return null;
+}
+
+export function restoreVfxBinderFocus(root, key) {
+  const selector = vfxFocusSelector(key);
+  if (!root || !selector || typeof root.querySelector !== 'function') return false;
+  const target = root.querySelector(selector);
+  if (!target || typeof target.focus !== 'function') return false;
+  target.focus();
+  return true;
+}
+
+export function vfxBinderFallbackTarget(bindButton, resetButton) {
+  if (bindButton && !bindButton.disabled) return bindButton;
+  if (resetButton && !resetButton.disabled) return resetButton;
+  return null;
+}
+
+export function nextVfxBinderStatus(current, event) {
+  if (!event) return current ?? '';
+  if (event.type === 'commit' || event.type === 'action') return '';
+  if (event.type === 'message') return typeof event.message === 'string' ? event.message : '';
+  return current ?? '';
+}
+
+export async function putSlotOverrides(fetchImpl, endpoint, overrides) {
+  return fetchImpl(endpoint, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(compactOverrides(overrides)),
+  });
 }
 
 export async function startStudio() {
@@ -579,7 +981,7 @@ export async function startStudio() {
   const renderCache = new Map();
   const layerRenderCache = new Map();
   const openActionGroups = new Set();
-  let actionWeaponFilter = null;
+  let paletteQuery = '';
   let vfxBank = null;
   let vfxBankVersion = 0;
   let vfxEnabled = true;
@@ -774,12 +1176,18 @@ export async function startStudio() {
     return currentGear(slotId) ? 'item' : 'slot';
   };
 
-  const directionMode = () => directionModeForBundle(bundle);
+  const directionMode = () => directionModeForAction(bundle.actions[state.action]);
   const hasMultiDir = () => directionMode() !== 'side2';
   const currentViewInfo = () => resolveActionDirection(bundle.actions[state.action], state.dir);
   const currentView = () => currentViewInfo().view;
 
   const palettePresetsFor = (rb, actionId, direction) => palettePresetsForBundle(rb, actionId, direction);
+  const syncPalettePreset = (rb = bundle, actionId = state.action, direction = state.dir) => {
+    palettePresets = palettePresetsFor(rb, actionId, direction);
+    const { palette, clamped } = clampPalettePreset(palettePresets, state.palette);
+    state.palette = palette;
+    return clamped;
+  };
 
   const slotAvailable = (rb, slotId) => {
     if (slotId === 'weapon' || slotId === 'weapon_float') return Object.keys(rb.weapons ?? {}).length > 0;
@@ -813,7 +1221,8 @@ export async function startStudio() {
       flip: false,
       dir: defaultDir,
       zoom: defaultZoomForCell(rb.cell),
-      tab: 'studio',
+      sheetScale: DEFAULT_SHEET_SCALE,
+      tab: 'wardrobe',
       slot: slotChoices[0] ?? 'hair_top',
       target: 'slot',
       scope: 'all',
@@ -850,6 +1259,7 @@ export async function startStudio() {
     else if (!activePresets.includes(st.palette)) st.palette = activePresets[0] ?? 'original';
     if (params.get('outline') === '1' || params.get('outline') === 'true') st.outline = true;
     if (params.get('tab') === 'slots' || params.get('editor') === '1') st.tab = 'slots';
+    else if (params.get('tab') === 'palette') st.tab = 'palette';
     const slotParam = params.get('slot');
     if (SLOT_IDS.includes(slotParam) && slotAvailable(rb, slotParam)) st.slot = slotParam;
     st.target = st.slot === 'hair_top' ? 'hair' : 'slot';
@@ -867,12 +1277,17 @@ export async function startStudio() {
   const openSheetButton = byId('open-sheet-btn');
   const closeSheetButton = byId('sheet-close');
   const sheetCanvas = byId('sheet-canvas');
+  const sheetScaleGroup = byId('sheet-scale');
+  const sheetScaleButtons = sheetScaleGroup ? [...sheetScaleGroup.querySelectorAll('button')] : [];
   const sheetBackground = ['.topbar', '.studio', '.footer'].map((selector) => document.querySelector(selector));
   const actionTabs = byId('action-tabs');
   const weaponList = byId('weapon-list');
+  const weaponQuickJump = byId('weapon-quick-jump');
   const outfitList = byId('outfit-list');
   const hatList = byId('hat-list');
   const paletteList = byId('palette-list');
+  const paletteSearch = byId('palette-search');
+  const paletteEmpty = byId('palette-empty');
   const zoomList = byId('zoom-list');
   const timeline = byId('timeline');
   const playButton = byId('play-toggle');
@@ -895,16 +1310,19 @@ export async function startStudio() {
   const frameReadout = byId('frame-readout');
   const zoomCaption = byId('zoom-caption');
   const sheetMeta = byId('sheet-meta');
-  const rigFootnote = byId('rig-footnote');
   const studioPanel = byId('studio-panel');
+  const wardrobePanel = byId('wardrobe-panel');
+  const palettePanel = byId('palette-panel');
   const slotEditor = byId('slot-editor');
   const tabButtons = [...document.querySelectorAll('.side-tab')];
+  const equipmentWeapon = byId('equipment-weapon');
+  const equipmentHeadgear = byId('equipment-headgear');
+  const equipmentStatus = byId('equipment-status');
   const slotSelector = byId('slot-selector');
   const targetSelector = byId('target-selector');
   const scopeSelector = byId('scope-selector');
   const slotControls = byId('slot-controls');
   const slotAdvancedControls = byId('slot-advanced-controls');
-  const gearHint = byId('gear-hint');
   const scopeNote = byId('scope-note');
   const crosshairToggle = byId('crosshair-toggle');
   const bangsToggle = byId('bangs-toggle');
@@ -929,6 +1347,13 @@ export async function startStudio() {
   const vfxPreviewToggle = byId('vfx-preview-toggle');
   const vfxPreviewMeta = byId('vfx-preview-meta');
   const vfxStatus = byId('vfx-status');
+  const vfxBinder = byId('vfx-binder');
+  const vfxBinderAction = byId('vfx-binder-action');
+  const vfxBindButton = byId('vfx-bind-btn');
+  const vfxResetButton = byId('vfx-reset-btn');
+  const vfxBindings = byId('vfx-bindings');
+  const vfxBinderStatus = byId('vfx-binder-status');
+  let vfxBinderRenderedAction = null;
 
   let rafId = null;
   let lastTs = 0;
@@ -1079,7 +1504,7 @@ export async function startStudio() {
     attachments.sort((a, b) => a.z - b.z);
     const vfxFrames = [];
     if (vfxBank && vfxEnabled) {
-      for (const ref of action.taxonomy?.vfxRefs ?? []) {
+      for (const ref of effectiveVfxRefs(stateSnapshot.overrides, stateSnapshot.action, action.taxonomy?.vfxRefs ?? [])) {
         if (frameIndex < ref.triggerFrame || (ref.endFrame !== undefined && frameIndex > ref.endFrame)) continue;
         const asset = vfxBank.assets[ref.vfxId];
         if (!asset) continue;
@@ -1179,8 +1604,8 @@ export async function startStudio() {
     if (!state.hairBangs) search.set('bangs', '0');
     if (!state.hairBack) search.set('back', '0');
     if (!state.hairTop) search.set('top', '0');
+    if (state.tab !== 'wardrobe') search.set('tab', state.tab);
     if (state.tab === 'slots') {
-      search.set('tab', 'slots');
       if (state.slot !== 'weapon') search.set('slot', state.slot);
       search.set('target', state.target);
       if (state.scope !== 'all') search.set('scope', state.scope);
@@ -1232,17 +1657,38 @@ export async function startStudio() {
     return false;
   };
 
-  const syncMeta = () => {
-    const action = currentAction();
-    const info = currentViewInfo();
-    const view = info.view;
+  const footerStatusText = () => {
     const multi = hasMultiDir();
+    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
+    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
+    return `${bundle.id} · ${outfitLabel(state.outfit)} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${multi ? '' : (state.flip ? ' · mirrored L' : '')}`;
+  };
+
+  const syncSheetScaleUi = () => {
     const n = frameCount();
+    const scale = SHEET_SCALES.includes(state.sheetScale) ? state.sheetScale : DEFAULT_SHEET_SCALE;
+    state.sheetScale = scale;
+    for (const button of sheetScaleButtons) {
+      button.setAttribute('aria-pressed', String(Number(button.dataset.sheetScale) === scale));
+    }
+    const labels = sheetScaleLabels(n, scale);
+    downloadButton.textContent = labels.download;
+    const info = currentViewInfo();
+    const multi = hasMultiDir();
     const dirTag = multi ? ` · ${state.dir}${info.mirrored ? ` (mirrors ${info.key})` : ''}` : '';
     const flipTag = multi ? '' : (state.flip ? ' · L' : '');
+    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
+    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
+    sheetMeta.textContent = `${state.action}${dirTag} · ${outfitLabel(state.outfit)} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${flipTag} · ${labels.meta}`;
+  };
+
+  const syncMeta = () => {
+    const action = currentAction();
+    const multi = hasMultiDir();
+    const n = frameCount();
     actionTitle.textContent = actionLabel(state.action, action);
     actionMeta.textContent = `${n} frames · ${action.frameDurationMs} ms · ${action.loop ? 'loop' : 'non-loop'}`;
-    frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
+    frameReadout.textContent = `Frame ${state.frame + 1} / ${n}`;
     zoomCaption.textContent = `Warm paper ${state.zoom}× · nearest-neighbor`;
     outlineToggle.checked = state.outline;
     slotsToggle.setAttribute('aria-pressed', String(state.crosshair));
@@ -1255,18 +1701,8 @@ export async function startStudio() {
     flipButton.textContent = state.flip ? 'Flip R' : 'Flip L';
     playButton.setAttribute('aria-pressed', String(state.playing));
     playButton.textContent = state.playing ? 'Pause' : 'Play';
-    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
-    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
-    const outfitText = outfitLabel(state.outfit);
-    sheetMeta.textContent = `${state.action}${dirTag} · ${outfitText} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${flipTag} · ${n} frames at 4×`;
-    downloadButton.textContent = `Download PNG · ${state.zoom}×`;
-    rigFootnote.textContent = view.zOrder
-      ? `Layer order · ${view.zOrder.join(' → ')} · ${state.outline ? 'outline ON' : 'outline OFF'} · LUT ${state.palette}`
-      : `Z0 weapon_float/back · Z1 hair_back · Z2 base_body · Z3 ${outfitText} · Z4 hair_bangs · Z5 hair_top · Z6 headgear · Z7 hand · ${state.outline ? 'outline ON' : 'outline OFF'} · LUT ${state.palette}`;
-    statusLine.textContent = `${bundle.id} · ${state.action}${dirTag} ${state.frame + 1}/${n} · ${outfitText} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${multi ? '' : (state.flip ? ' · mirrored L' : '')}`;
-    const extractionKey = multi ? `${state.action}:${info.key}` : state.action;
-    const dur = bundle.telemetry?.extraction?.[extractionKey];
-    if (dur) rigFootnote.title = `leak_pct=${dur.leak_pct}% · floatingFootAlert=${dur.floatingFootAlert}`;
+    syncSheetScaleUi();
+    statusLine.textContent = footerStatusText();
     applyStatusError();
   };
 
@@ -1418,8 +1854,7 @@ export async function startStudio() {
   const drawStage = () => {
     if (stageFrameCache.size > 192) stageFrameCache.clear();
     const frame = frameCanvas(state, state.frame);
-    const cw = vp.width * state.zoom;
-    const ch = vp.height * state.zoom;
+    const { width: cw, height: ch } = stageCanvasSize(vp, state.zoom);
     if (stageCanvas.width !== cw || stageCanvas.height !== ch) {
       stageCanvas.width = cw;
       stageCanvas.height = ch;
@@ -1436,10 +1871,9 @@ export async function startStudio() {
   let sheetOpen = false;
   const drawSheet = () => {
     if (!sheetOpen) return;
-    const sheetScale = 4;
     const n = frameCount();
-    const w = n * vp.width * sheetScale;
-    const h = vp.height * sheetScale;
+    const sheetScale = SHEET_SCALES.includes(state.sheetScale) ? state.sheetScale : DEFAULT_SHEET_SCALE;
+    const { width: w, height: h } = sheetExportSize(n, vp, sheetScale);
     if (sheetCanvas.width !== w || sheetCanvas.height !== h) {
       sheetCanvas.width = w;
       sheetCanvas.height = h;
@@ -1460,6 +1894,7 @@ export async function startStudio() {
     sheetBackdropPressed = false;
     sheetModal.hidden = false;
     for (const node of sheetBackground) if (node) node.inert = true;
+    syncSheetScaleUi();
     drawSheet();
     closeSheetButton.focus();
   };
@@ -1473,10 +1908,12 @@ export async function startStudio() {
 
   const renderAll = () => {
     syncMeta();
+    syncEquipmentUi();
     drawStage();
     drawSheet();
     writeUrl();
     updateSaveUi();
+    renderVfxBinder();
   };
 
   const buildTimeline = () => {
@@ -1501,6 +1938,187 @@ export async function startStudio() {
   };
   const drawGearThumb = (canvas, gear, preset) => drawSpriteThumb(canvas, renderSprite(gear.sprite, preset));
   const currentVfxAsset = () => (selectedVfxId ? vfxBank?.assets[selectedVfxId] ?? null : null);
+  const vfxAssetLabel = (vfxId) => vfxBank?.assets?.[vfxId]?.label ?? vfxId;
+  const vfxBinderBaseline = () => currentAction().taxonomy?.vfxRefs ?? [];
+  const setVfxBinderStatus = (event) => {
+    if (vfxBinderStatus) vfxBinderStatus.textContent = nextVfxBinderStatus(vfxBinderStatus.textContent, event);
+  };
+  const commitVfxOverrides = (next) => {
+    state.overrides = next;
+    if (rigEntry) overridesByRig[rigEntry.id] = next;
+    stageFrameCache.clear();
+    bumpComposition();
+    setVfxBinderStatus({ type: 'commit' });
+    renderAll();
+  };
+  const focusVfxBinderFallback = () => {
+    const target = vfxBinderFallbackTarget(vfxBindButton, vfxResetButton);
+    if (!target || typeof target.focus !== 'function') return false;
+    target.focus();
+    return true;
+  };
+  const renderVfxBinder = () => {
+    if (!vfxBinder || !state || !bundle) return;
+    const action = currentAction();
+    const model = vfxBinderModel(state.overrides, state.action, vfxBinderBaseline());
+    if (vfxBinderAction) {
+      vfxBinderAction.textContent = `${actionLabel(state.action, action)} · ${model.hasOverride ? 'user override' : 'rig baseline'}`;
+    }
+    if (vfxBindButton) {
+      const asset = currentVfxAsset();
+      vfxBindButton.textContent = `Bind to ${actionLabel(state.action, action)}`;
+      vfxBindButton.disabled = !asset;
+      vfxBindButton.dataset.vfxId = asset?.id ?? '';
+    }
+    if (vfxResetButton) vfxResetButton.disabled = !model.hasOverride;
+    if (vfxBindings) {
+      const active = document.activeElement;
+      const focusKey = active instanceof HTMLElement && vfxBindings.contains(active) ? vfxFocusKey(active) : null;
+      const drafts = collectVfxBinderDrafts(
+        vfxBindings.querySelectorAll('[data-vfx-row] [data-vfx-edit]'),
+        vfxBinderRenderedAction,
+        state.action,
+      );
+      vfxBindings.replaceChildren();
+      if (model.rows.length === 0) {
+        vfxBindings.append(el('p', 'vfx-bindings-empty', model.hasOverride
+          ? 'No VFX bound (explicit empty override — suppresses rig baseline).'
+          : 'No VFX bound for this action. Pick an asset above and click Bind.'));
+      }
+      for (const row of model.rows) {
+        const item = el('div', 'vfx-binding');
+        item.setAttribute('role', 'listitem');
+        item.dataset.vfxRow = String(row.index);
+        const head = el('div', 'vfx-binding-head');
+        head.append(
+          el('span', 'vfx-binding-name', `${vfxAssetLabel(row.vfxId)} · ${row.vfxId}`),
+          el('span', 'vfx-binding-source', row.source === 'override' ? 'override' : 'baseline'),
+        );
+        const controls = el('div', 'vfx-binding-controls');
+        const layerField = el('label', 'vfx-binding-field', 'Layer');
+        const layerSelect = document.createElement('select');
+        layerSelect.dataset.vfxEdit = 'layer';
+        for (const value of ['front', 'back']) {
+          const option = new Option(value === 'front' ? 'Front' : 'Back', value);
+          option.selected = row.layer === value;
+          layerSelect.append(option);
+        }
+        layerSelect.value = row.layer;
+        layerSelect.addEventListener('change', () => {
+          commitVfxOverrides(updateVfxRef(state.overrides, state.action, row.index, { layer: layerSelect.value }, vfxBinderBaseline()));
+        });
+        layerField.append(layerSelect);
+        const triggerField = el('label', 'vfx-binding-field', 'Trigger frame');
+        const triggerInput = document.createElement('input');
+        triggerInput.type = 'number';
+        triggerInput.min = '0';
+        triggerInput.step = '1';
+        triggerInput.value = String(row.triggerFrame);
+        triggerInput.dataset.vfxEdit = 'triggerFrame';
+        triggerInput.addEventListener('input', () => { triggerInput.dataset.draft = 'true'; });
+        triggerInput.addEventListener('change', () => {
+          const raw = Number(triggerInput.value);
+          if (!Number.isFinite(raw)) return;
+          const maxFrame = Math.max(0, frameCount() - 1);
+          const value = Math.max(0, Math.min(maxFrame, Math.round(raw)));
+          triggerInput.value = String(value);
+          delete triggerInput.dataset.draft;
+          const patch = { triggerFrame: value };
+          if (row.endFrame !== undefined && row.endFrame < value) patch.endFrame = value;
+          commitVfxOverrides(updateVfxRef(state.overrides, state.action, row.index, patch, vfxBinderBaseline()));
+        });
+        triggerField.append(triggerInput);
+        const anchorField = el('label', 'vfx-binding-field', 'Anchor');
+        const anchorInput = document.createElement('input');
+        anchorInput.type = 'text';
+        anchorInput.placeholder = 'center / socket / x,y';
+        anchorInput.value = formatVfxAnchor(row.anchor);
+        anchorInput.dataset.vfxEdit = 'anchor';
+        anchorInput.addEventListener('input', () => { anchorInput.dataset.draft = 'true'; });
+        anchorInput.addEventListener('change', () => {
+          const parsed = parseVfxAnchor(anchorInput.value);
+          if (parsed === null) {
+            setVfxBinderStatus({ type: 'message', message: 'Anchor must be empty, a socket name, or x,y numbers.' });
+            anchorInput.value = formatVfxAnchor(row.anchor);
+            delete anchorInput.dataset.draft;
+            return;
+          }
+          anchorInput.value = formatVfxAnchor(parsed);
+          delete anchorInput.dataset.draft;
+          commitVfxOverrides(updateVfxRef(state.overrides, state.action, row.index, { anchor: parsed }, vfxBinderBaseline()));
+        });
+        anchorField.append(anchorInput);
+        const offsetXField = el('label', 'vfx-binding-field', 'Offset X');
+        const offsetXInput = document.createElement('input');
+        offsetXInput.type = 'number';
+        offsetXInput.step = '1';
+        offsetXInput.value = String(row.offset?.x ?? 0);
+        offsetXInput.dataset.vfxEdit = 'offsetX';
+        offsetXInput.addEventListener('input', () => { offsetXInput.dataset.draft = 'true'; });
+        const offsetYField = el('label', 'vfx-binding-field', 'Offset Y');
+        const offsetYInput = document.createElement('input');
+        offsetYInput.type = 'number';
+        offsetYInput.step = '1';
+        offsetYInput.value = String(row.offset?.y ?? 0);
+        offsetYInput.dataset.vfxEdit = 'offsetY';
+        offsetYInput.addEventListener('input', () => { offsetYInput.dataset.draft = 'true'; });
+        const commitOffset = () => {
+          const x = Number(offsetXInput.value);
+          const y = Number(offsetYInput.value);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+          offsetXInput.value = String(x);
+          offsetYInput.value = String(y);
+          delete offsetXInput.dataset.draft;
+          delete offsetYInput.dataset.draft;
+          commitVfxOverrides(updateVfxRef(state.overrides, state.action, row.index, { offset: { x, y } }, vfxBinderBaseline()));
+        };
+        offsetXInput.addEventListener('change', commitOffset);
+        offsetYInput.addEventListener('change', commitOffset);
+        offsetXField.append(offsetXInput);
+        offsetYField.append(offsetYInput);
+        const removeButton = el('button', 'btn', 'Remove');
+        removeButton.type = 'button';
+        removeButton.dataset.vfxRemove = String(row.index);
+        removeButton.addEventListener('click', () => {
+          const label = vfxAssetLabel(row.vfxId);
+          commitVfxOverrides(removeVfxRef(state.overrides, state.action, row.index, vfxBinderBaseline()));
+          setVfxBinderStatus({ type: 'message', message: `Removed ${label} from ${state.action}` });
+        });
+        controls.append(layerField, triggerField, anchorField, offsetXField, offsetYField, removeButton);
+        item.append(head, controls);
+        vfxBindings.append(item);
+      }
+      if (drafts.size > 0) {
+        for (const control of vfxBindings.querySelectorAll('[data-vfx-row] [data-vfx-edit]')) {
+          const rowNode = control.closest('[data-vfx-row]');
+          const rowIndex = rowNode?.dataset?.vfxRow;
+          const key = `${rowIndex}:${control.dataset.vfxEdit}`;
+          if (!drafts.has(key)) continue;
+          if (syncVfxBinderControl(control, drafts.get(key))) control.dataset.draft = 'true';
+        }
+      }
+      if (focusKey) {
+        if (!restoreVfxBinderFocus(vfxBindings, focusKey)) focusVfxBinderFallback();
+      }
+    }
+    vfxBinderRenderedAction = state.action;
+    if (vfxBinderStatus && model.rows.length === 0) {
+      setVfxBinderStatus({ type: 'message', message: state.apiStatus === 'read-only' ? 'Read-only preview: use Copy/Download JSON in Slot Editor to keep overrides.' : '' });
+    }
+  };
+  const bindSelectedVfx = () => {
+    const asset = currentVfxAsset();
+    if (!asset) return;
+    const next = bindVfxRef(state.overrides, state.action, { vfxId: asset.id, layer: 'front', triggerFrame: 0 }, vfxBinderBaseline());
+    commitVfxOverrides(next);
+    setVfxBinderStatus({ type: 'message', message: `Bound ${asset.label} to ${state.action}` });
+  };
+  const resetActionVfx = () => {
+    const next = resetVfxOverride(state.overrides, state.action);
+    commitVfxOverrides(next);
+    setVfxBinderStatus({ type: 'message', message: `Reset ${state.action} to rig default` });
+    focusVfxBinderFallback();
+  };
   const syncVfxToggle = () => {
     const toggleState = vfxToggleState(vfxEnabled);
     vfxToggle.setAttribute('aria-pressed', toggleState.ariaPressed);
@@ -1555,6 +2173,7 @@ export async function startStudio() {
     }
     drawVfxPreview();
     if (vfxPlaying) setVfxPlaying(true);
+    renderVfxBinder();
   };
   const buildVfxGallery = () => {
     vfxGallery.replaceChildren();
@@ -1609,7 +2228,12 @@ export async function startStudio() {
       vfxBankVersion += 1;
       stageFrameCache.clear();
       drawVfxPreview();
+      if (vfxBindButton) {
+        vfxBindButton.disabled = true;
+        vfxBindButton.dataset.vfxId = '';
+      }
       if (state) renderAll();
+      setVfxBinderStatus({ type: 'message', message: 'VFX bank unavailable — bindings list remains editable.' });
     }
   };
   const trimSpriteToOpaque = (sprite) => {
@@ -1646,6 +2270,7 @@ export async function startStudio() {
     } else if (state.slot === 'hair_top') {
       state.target = 'hair';
     }
+    normalizeTargetState();
     if (state.tab === 'slots') buildEditorControls();
     renderAll();
   };
@@ -1658,14 +2283,7 @@ export async function startStudio() {
 
   const equipWeapon = (id) => {
     if (id === state.weapon) return;
-    actionWeaponFilter = null;
     state.weapon = id;
-    const [nextAction] = combatActionsForWeapon(bundle, id);
-    if (nextAction) {
-      applyAction(nextAction);
-      revealAction(nextAction);
-      refreshActionUi();
-    }
     onCharacterGearChanged('weapon');
   };
 
@@ -1734,34 +2352,45 @@ export async function startStudio() {
       }
       button.append(thumb, el('span', 'item-label', item.label));
       button.addEventListener('click', () => {
-        if (kind === 'weapon') {
-          equipWeapon(item.id);
-          for (const [id, node] of buttons) node.setAttribute('aria-pressed', String(id === item.id));
-          return;
-        }
-        state.hat = item.id;
-        for (const [id, node] of buttons) node.setAttribute('aria-pressed', String(id === item.id));
-        onCharacterGearChanged(kind);
+          if (kind === 'weapon') {
+            equipWeapon(item.id);
+            syncPressedState(buttons.values(), item.id);
+            return;
+          }
+          state.hat = item.id;
+          syncPressedState(buttons.values(), item.id);
+          onCharacterGearChanged(kind);
       });
       buttons.set(item.id, button);
       container.append(button);
     }
   };
 
+  const refreshPaletteThumbs = () => {
+    renderItemGroup(weaponList, 'weapon', state.weapon);
+    renderOutfitGroup();
+    renderItemGroup(hatList, 'hat', state.hat);
+  };
+
+  const syncWeaponQuickJump = (quickJump) => {
+    if (!weaponQuickJump) return;
+    weaponQuickJump.hidden = !quickJump;
+    weaponQuickJump.dataset.action = quickJump?.id ?? '';
+    weaponQuickJump.textContent = quickJump?.text ?? '';
+    if (quickJump) weaponQuickJump.setAttribute('aria-label', `Try action ${quickJump.label}`);
+    else weaponQuickJump.removeAttribute('aria-label');
+  };
+
   const applyAction = (id) => {
+    if (state.action !== id) setVfxBinderStatus({ type: 'action' });
     state.action = id;
     state.frame = 0;
     const nextAction = bundle.actions[id];
     if (nextAction?.directions) {
-      try {
-        resolveActionDirection(nextAction, state.dir);
-      } catch {
-        const directions = directionsForMode(directionMode());
-        state.dir = directions.find((dir) => Object.hasOwn(nextAction.directions, dir)) ?? directions[0];
-      }
+      const change = resolveDirectionChange(nextAction, state.dir, state.dir);
+      state.dir = change.accepted ? change.dir : defaultDirectionForAction(nextAction, state.dir);
     }
-    palettePresets = palettePresetsFor(bundle, state.action, state.dir);
-    if (!palettePresets.includes(state.palette)) state.palette = palettePresets[0] ?? 'original';
+    syncPalettePreset();
   };
 
   const refreshActionUi = () => {
@@ -1769,7 +2398,7 @@ export async function startStudio() {
     buildDirectionControl();
     buildPalettes();
     buildTimeline();
-    renderOutfitGroup();
+    refreshPaletteThumbs();
   };
 
   const selectAction = (id) => {
@@ -1798,12 +2427,13 @@ export async function startStudio() {
     const deck = buildActionDeckModel(bundle);
     const taxonomies = new Map(Object.entries(bundle.actions).map(([id, action]) => [id, inferViewerActionTaxonomy(id, action)]));
     const activeCategory = taxonomies.get(state.action)?.category ?? deck.categories[0]?.id;
-    const equippedClass = viewerWeaponClass(bundle, state.weapon);
+    const weaponAffordance = weaponActionAffordance(bundle, state.weapon, state.action);
+    const matchingIds = new Set(weaponAffordance.matchingActionIds);
     const primary = el('div', 'action-primary');
     const secondary = el('div', 'action-secondary');
     const appendAction = (container, { id, label }) => {
       const taxonomy = taxonomies.get(id);
-      const weaponMatch = taxonomy.category === 'combat' && state.weapon && taxonomy.weaponClass === equippedClass;
+      const weaponMatch = taxonomy.category === 'combat' && matchingIds.has(id);
       const button = el('button', weaponMatch ? 'weapon-match' : undefined, label);
       button.type = 'button';
       button.dataset.action = id;
@@ -1830,7 +2460,6 @@ export async function startStudio() {
       button.setAttribute('aria-pressed', String(activeCategory === category.id));
       button.addEventListener('click', () => {
         if (activeCategory === category.id) return;
-        actionWeaponFilter = null;
         const id = category.id === 'combat'
           ? combatActionsForWeapon(bundle, state.weapon)[0]
           : category.actions[0].id;
@@ -1840,35 +2469,42 @@ export async function startStudio() {
       if (category.id !== activeCategory) continue;
 
       if (category.id === 'combat') {
-        const filters = el('div', 'action-filters');
-        filters.setAttribute('role', 'group');
-        filters.setAttribute('aria-label', 'Weapon class');
-        const classes = [...new Set(category.actions.map(({ id }) => taxonomies.get(id).weaponClass).filter((id) => id !== 'any'))];
-        for (const weaponClass of classes) {
-          const filter = el('button', 'action-filter', titleCase(weaponClass));
-          filter.type = 'button';
-          filter.dataset.weaponClass = weaponClass;
-          filter.setAttribute('aria-pressed', String(actionWeaponFilter === weaponClass));
-          filter.addEventListener('click', () => {
-            actionWeaponFilter = actionWeaponFilter === weaponClass ? null : weaponClass;
-            const next = actionWeaponFilter && combatActionsForWeapon(bundle, state.weapon)
-              .find((id) => taxonomies.get(id).weaponClass === actionWeaponFilter);
-            if (next) selectAction(next);
-            else buildActions();
-          });
-          filters.append(filter);
+        const tree = el('div', 'action-tree');
+        for (const family of buildCombatActionTree(bundle)) {
+          const section = el('section', 'action-family');
+          section.dataset.weaponFamily = family.id;
+          section.append(el('div', 'action-family-title', family.label));
+          for (const combo of family.combos) {
+            const key = `combo:${combo.id}`;
+            const details = el('details', 'action-fold');
+            details.open = openActionGroups.has(key);
+            const summary = el('summary', 'action-fold-toggle', `${titleCase(combo.id)} Combo`);
+            summary.dataset.comboGroup = combo.id;
+            details.addEventListener('toggle', () => {
+              if (details.open) openActionGroups.add(key);
+              else openActionGroups.delete(key);
+            });
+            const members = el('div', 'action-fold-actions');
+            for (const action of combo.actions) appendAction(members, action);
+            details.append(summary, members);
+            section.append(details);
+          }
+          if (family.actions.length) {
+            const actions = el('div', 'action-tree-actions');
+            for (const action of family.actions) appendAction(actions, action);
+            section.append(actions);
+          }
+          tree.append(section);
         }
-        if (classes.length) secondary.append(filters);
+        secondary.append(tree);
+        continue;
       }
 
       const groupedIds = new Set();
       for (const group of deck.groups) {
         if ((group.kind === 'social') !== (category.id === 'social')) continue;
         if (group.kind === 'combo' && category.id !== 'combat') continue;
-        const actions = group.actions.filter(({ id }) => {
-          const weaponClass = taxonomies.get(id).weaponClass;
-          return category.id !== 'combat' || !actionWeaponFilter || weaponClass === actionWeaponFilter || weaponClass === 'any';
-        });
+        const actions = group.actions;
         if (!actions.length) continue;
         for (const { id } of group.actions) groupedIds.add(id);
         const key = `${group.kind}:${group.id}`;
@@ -1888,12 +2524,11 @@ export async function startStudio() {
       }
       for (const action of category.actions) {
         if (groupedIds.has(action.id)) continue;
-        const weaponClass = taxonomies.get(action.id).weaponClass;
-        if (category.id === 'combat' && actionWeaponFilter && weaponClass !== actionWeaponFilter && weaponClass !== 'any') continue;
         appendAction(secondary, action);
       }
     }
     actionTabs.append(primary, secondary);
+    syncWeaponQuickJump(weaponAffordance.quickJump);
     if (focusKey) {
       const controls = [...actionTabs.querySelectorAll('button, summary')];
       const target = controls.find((control) => control.dataset[focusKey] === focusValue)
@@ -1906,8 +2541,10 @@ export async function startStudio() {
   const buildPalettes = () => {
     paletteList.replaceChildren();
     const baseStrip = currentView().strip;
+    const visiblePresets = filterPalettePresets(palettePresets, paletteQuery);
+    if (paletteEmpty) paletteEmpty.hidden = visiblePresets.length > 0;
     const buttons = new Map();
-    for (const preset of palettePresets) {
+    for (const preset of visiblePresets) {
       const button = el('button', 'palette-btn');
       button.type = 'button';
       button.dataset.palette = preset;
@@ -1927,9 +2564,7 @@ export async function startStudio() {
         state.palette = preset;
         for (const [key, node] of buttons) node.setAttribute('aria-pressed', String(key === preset));
         bumpComposition();
-        renderItemGroup(weaponList, 'weapon', state.weapon);
-        renderOutfitGroup();
-        renderItemGroup(hatList, 'hat', state.hat);
+        refreshPaletteThumbs();
         renderAll();
       });
       buttons.set(preset, button);
@@ -2100,9 +2735,13 @@ export async function startStudio() {
 
   function updateScopeNote() {
     const action = currentAction();
-    scopeNote.textContent = state.scope === 'all'
-      ? `all ${Object.keys(bundle.actions).length} actions · every frame`
-      : `${state.action} · frame ${state.frame + 1}/${frameCount()} · ${action.frameDurationMs} ms`;
+    scopeNote.textContent = scopeNoteCopy(state.scope, {
+      actionCount: Object.keys(bundle.actions).length,
+      actionId: state.action,
+      frameIndex: state.frame,
+      frameTotal: frameCount(),
+      frameDurationMs: action.frameDurationMs,
+    });
   }
 
   function updateEditorHelp() {
@@ -2114,12 +2753,34 @@ export async function startStudio() {
     if (target === 'item' && gear) targetText = `items.${gear.id} (${gear.label} · ${socketName})`;
     else if (target === 'hair') targetText = `slots.hair_top (${hairStatusText()})`;
     else targetText = `slots.${effectiveSlot} · Slot Base (${socketName})${gear ? ` → ${gear.label}` : ''}`;
-    if (gearHint) {
-      if (target === 'hair') gearHint.textContent = `Hair top · ${hairStatusText()}`;
-      else if (target === 'item' && gear) gearHint.textContent = `${gear.label} · ${socketName}`;
-      else gearHint.textContent = `${gear ? `${gear.label} · ` : ''}Slot Base · ${effectiveSlot} (${socketName})`;
+    if (equipmentStatus) {
+      equipmentStatus.textContent = equipStatusText(target, gear, socketName);
     }
     slotHelp.textContent = `${targetText} · Arrow nudge ±1px, Shift ±5px · Save requires preview --slots-file on 127.0.0.1 loopback.`;
+  }
+
+  function equipStatusText(target = activeTarget(), gear = currentGear(), socketName = editorSocketId()) {
+    return equipmentStatusCopy({
+      slotId: state.slot,
+      gearLabel: gear ? gear.label : null,
+      target: target === 'hair' ? 'hair' : target,
+      socketId: socketName,
+    });
+  }
+
+  function renderEquipmentOptions() {
+    if (!equipmentWeapon || !equipmentHeadgear) return;
+    equipmentWeapon.replaceChildren(new Option('Bare hand', ''));
+    for (const gear of Object.values(bundle.weapons ?? {})) equipmentWeapon.append(new Option(gear.label, gear.id));
+    equipmentHeadgear.replaceChildren(new Option('Bare head', ''));
+    for (const gear of Object.values(bundle.hats ?? {})) equipmentHeadgear.append(new Option(gear.label, gear.id));
+  }
+
+  function syncEquipmentUi() {
+    if (!state || !bundle) return;
+    if (equipmentWeapon) equipmentWeapon.value = state.weapon ?? '';
+    if (equipmentHeadgear) equipmentHeadgear.value = state.hat ?? '';
+    if (equipmentStatus) equipmentStatus.textContent = equipStatusText();
   }
 
   function updateLayerButtons(layerValue) {
@@ -2280,8 +2941,9 @@ export async function startStudio() {
   }
 
   function applyReset() {
-    state.overrides = cloneJson(state.baselineOverrides);
+    state.overrides = compactOverrides(cloneJson(state.baselineOverrides));
     if (rigEntry) overridesByRig[rigEntry.id] = state.overrides;
+    stageFrameCache.clear();
     bumpComposition();
     buildEditorControls();
     renderAll();
@@ -2336,14 +2998,9 @@ export async function startStudio() {
     if (!state.saveEnabled) return;
     const requestRigId = rigEntry?.id;
     const targetState = state;
-    const payload = compactOverrides(targetState.overrides);
     const endpoint = slotsApiUrl(requestRigId ?? '', rigs.length > 1);
     try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const response = await putSlotOverrides(fetch, endpoint, targetState.overrides);
       if (!response.ok) {
         const error = await response.json().catch(() => null);
         const issues = Array.isArray(error?.issues) ? ` (${error.issues[0]?.path ?? 'schema'}: ${error.issues[0]?.message ?? 'invalid'})` : '';
@@ -2351,8 +3008,8 @@ export async function startStudio() {
         return;
       }
       const saved = await response.json();
-      targetState.overrides = cloneJson(saved);
-      targetState.baselineOverrides = cloneJson(saved);
+      targetState.overrides = compactOverrides(cloneJson(saved));
+      targetState.baselineOverrides = compactOverrides(cloneJson(saved));
       if (requestRigId) overridesByRig[requestRigId] = targetState.overrides;
       targetState.saveEnabled = true;
       targetState.apiStatus = 'live';
@@ -2391,8 +3048,8 @@ export async function startStudio() {
     if (rigEntry?.id !== requestRigId || state !== targetState) return;
     if (response.ok) {
       if (body && body.schemaVersion === SLOT_SCHEMA && body.slots && typeof body.slots === 'object') {
-        targetState.overrides = cloneJson(body);
-        targetState.baselineOverrides = cloneJson(body);
+        targetState.overrides = compactOverrides(cloneJson(body));
+        targetState.baselineOverrides = compactOverrides(cloneJson(body));
         if (requestRigId) {
           overridesByRig[requestRigId] = targetState.overrides;
           slotsLoaded.add(requestRigId);
@@ -2419,15 +3076,18 @@ export async function startStudio() {
   }
 
   function setTab(tab) {
-    state.tab = tab === 'slots' ? 'slots' : 'studio';
-    studioPanel.hidden = state.tab !== 'studio';
-    slotEditor.hidden = state.tab !== 'slots';
+    const nextTab = tab === 'slots' || tab === 'palette' ? tab : 'wardrobe';
+    state.tab = nextTab;
+    if (wardrobePanel) wardrobePanel.hidden = nextTab !== 'wardrobe';
+    if (palettePanel) palettePanel.hidden = nextTab !== 'palette';
+    slotEditor.hidden = nextTab !== 'slots';
+    if (studioPanel) studioPanel.hidden = nextTab === 'slots';
     for (const button of tabButtons) {
-      const active = button.dataset.tab === state.tab;
+      const active = button.dataset.tab === nextTab;
       button.setAttribute('aria-selected', String(active));
       button.tabIndex = active ? 0 : -1;
     }
-    if (state.tab === 'slots') {
+    if (nextTab === 'slots') {
       buildEditorControls();
       updateSaveUi();
     }
@@ -2436,7 +3096,34 @@ export async function startStudio() {
 
   for (const button of tabButtons) {
     button.addEventListener('click', () => setTab(button.dataset.tab));
+    button.addEventListener('keydown', (event) => {
+      const nextTab = handleTabKeydown(event, tabButtons.map((tab) => tab.dataset.tab), button.dataset.tab);
+      if (!nextTab) return;
+      setTab(nextTab);
+      tabButtons.find((tab) => tab.dataset.tab === nextTab)?.focus();
+    });
   }
+  paletteSearch?.addEventListener('input', () => {
+    paletteQuery = paletteSearch.value;
+    buildPalettes();
+  });
+  weaponQuickJump?.addEventListener('click', () => {
+    const target = weaponQuickJump.dataset.action;
+    if (target && bundle.actions[target]) selectAction(target);
+  });
+  equipmentWeapon?.addEventListener('change', () => {
+    const id = equipmentWeapon.value || null;
+    if (id === state.weapon) return;
+    equipWeapon(id);
+    syncPressedState(weaponList.querySelectorAll('.item-card'), state.weapon);
+  });
+  equipmentHeadgear?.addEventListener('change', () => {
+    const id = equipmentHeadgear.value || null;
+    if (id === state.hat) return;
+    state.hat = id;
+    onCharacterGearChanged('hat');
+    syncPressedState(hatList.querySelectorAll('.item-card'), state.hat);
+  });
   for (const button of slotSelector.querySelectorAll('[data-slot]')) {
     button.addEventListener('click', () => {
       if (state.slot === button.dataset.slot) return;
@@ -2584,13 +3271,7 @@ export async function startStudio() {
 
   const syncFrameOnly = () => {
     const n = frameCount();
-    const info = currentViewInfo();
-    const multi = hasMultiDir();
-    const dirTag = multi ? ` · ${state.dir}${info.mirrored ? ` (mirrors ${info.key})` : ''}` : '';
-    frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
-    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
-    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
-    statusLine.textContent = `${bundle.id} · ${state.action}${dirTag} ${state.frame + 1}/${n} · ${outfitLabel(state.outfit)} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${multi ? '' : (state.flip ? ' · mirrored L' : '')}`;
+    frameReadout.textContent = `Frame ${state.frame + 1} / ${n}`;
     applyStatusError();
     if (state.tab === 'slots' && state.scope === 'frame') syncEditorValues();
   };
@@ -2641,9 +3322,44 @@ export async function startStudio() {
     drawVfxPreview();
   });
   vfxPreviewToggle.addEventListener('click', () => setVfxPlaying(!vfxPlaying));
+  vfxBindButton?.addEventListener('click', bindSelectedVfx);
+  vfxResetButton?.addEventListener('click', resetActionVfx);
+  vfxBinder?.addEventListener('focusin', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) {
+      target.dataset.vfxInitial = target.value;
+    }
+  });
+  vfxBinder?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !vfxBinder.contains(active) || !isEditableTarget(active)) return;
+    const next = nextVfxBinderControl(focusableSheetControls(vfxBinder), active, event.shiftKey);
+    if (!next) return;
+    const nextKey = vfxFocusKey(next);
+    event.preventDefault();
+    const initial = active.dataset?.vfxInitial;
+    const dirty = initial === undefined ? active.dataset?.draft === 'true' : active.value !== initial;
+    if (dirty) {
+      active.dispatchEvent(new Event('change', { bubbles: true }));
+    } else if (active.dataset?.draft === 'true') {
+      delete active.dataset.draft;
+    }
+    if (!nextKey || !restoreVfxBinderFocus(vfxBinder, nextKey)) focusVfxBinderFallback();
+  });
 
   openSheetButton?.addEventListener('click', openSheet);
   closeSheetButton?.addEventListener('click', closeSheet);
+  for (const button of sheetScaleButtons) {
+    button.addEventListener('click', () => {
+      if (!state || !bundle) return;
+      const next = Number(button.dataset.sheetScale);
+      if (!SHEET_SCALES.includes(next)) return;
+      state.sheetScale = next;
+      syncSheetScaleUi();
+      drawSheet();
+    });
+  }
   sheetModal?.addEventListener('pointerdown', (event) => {
     sheetBackdropPressed = event.target === sheetModal;
   });
@@ -2653,11 +3369,12 @@ export async function startStudio() {
   });
 
   downloadButton.addEventListener('click', () => {
-    const scale = state.zoom;
+    const scale = SHEET_SCALES.includes(state.sheetScale) ? state.sheetScale : DEFAULT_SHEET_SCALE;
     const n = frameCount();
+    const { width, height } = sheetExportSize(n, vp, scale);
     const canvas = document.createElement('canvas');
-    canvas.width = n * vp.width * scale;
-    canvas.height = vp.height * scale;
+    canvas.width = width;
+    canvas.height = height;
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
     for (let i = 0; i < n; i += 1) {
@@ -2689,35 +3406,23 @@ export async function startStudio() {
     }
     if (sheetOpen && event.key === 'Tab') {
       event.preventDefault();
-      const controls = [downloadButton, closeSheetButton];
-      const current = controls.indexOf(document.activeElement);
-      controls[(current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
+      const controls = focusableSheetControls(sheetModal);
+      const next = trapFocusTarget(controls, document.activeElement, event.shiftKey);
+      if (next) next.focus();
       return;
     }
     if (sheetOpen) return;
     const target = event.target;
-    const isTextInput = target instanceof HTMLInputElement && (target.type === 'number' || target.type === 'text');
-    if (state.tab === 'slots' && !isTextInput && event.key.startsWith('Arrow')) {
-      const step = event.shiftKey ? 5 : 1;
-      const xKey = state.scope === 'all' ? 'offset.x' : 'dx';
-      const yKey = state.scope === 'all' ? 'offset.y' : 'dy';
+    const nudge = slotArrowNudge(event, { tab: state.tab, scope: state.scope });
+    if (nudge) {
+      event.preventDefault();
       const current = currentOverridesForDisplay();
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        event.preventDefault();
-        const delta = event.key === 'ArrowRight' ? step : -step;
-        const value = Math.max(-AXIS_LIMIT, Math.min(AXIS_LIMIT, (current[xKey] ?? 0) + delta));
-        setOverrideValue(xKey, value);
-        syncEditorValues();
-      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-        event.preventDefault();
-        const delta = event.key === 'ArrowDown' ? step : -step;
-        const value = Math.max(-AXIS_LIMIT, Math.min(AXIS_LIMIT, (current[yKey] ?? 0) + delta));
-        setOverrideValue(yKey, value);
-        syncEditorValues();
-      }
+      const value = Math.max(-AXIS_LIMIT, Math.min(AXIS_LIMIT, (current[nudge.key] ?? 0) + nudge.delta));
+      setOverrideValue(nudge.key, value);
+      syncEditorValues();
       return;
     }
-    if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return;
+    if (isEditableTarget(target)) return;
     if (event.code === 'Space') {
       if (target instanceof HTMLElement && target.closest('button, summary, select, a[href], [contenteditable="true"]')) return;
       event.preventDefault();
@@ -2734,10 +3439,9 @@ export async function startStudio() {
       bumpComposition();
       renderAll();
     } else if (event.key.toLowerCase() === 'q' || event.key.toLowerCase() === 'e') {
-      const ids = [null, ...Object.keys(bundle.weapons ?? {})];
-      const current = ids.indexOf(state.weapon);
-      const next = (current + (event.key.toLowerCase() === 'e' ? 1 : -1) + ids.length) % ids.length;
-      equipWeapon(ids[next]);
+      const nextWeapon = cycleWeaponChoice(state.weapon, Object.keys(bundle.weapons ?? {}), event.key.toLowerCase() === 'q');
+      if (nextWeapon === state.weapon) return;
+      equipWeapon(nextWeapon);
       renderItemGroup(weaponList, 'weapon', state.weapon);
     }
   });
@@ -2757,7 +3461,6 @@ export async function startStudio() {
     vp = bundle.viewport;
     cell = bundle.cell;
     openActionGroups.clear();
-    actionWeaponFilter = null;
     outfitCatalog = [{ id: 'none', label: 'Base only' }, ...Object.values(bundle.outfits ?? {})];
     outfitLabel = (id) => outfitCatalog.find((outfit) => outfit.id === id)?.label ?? id;
     const cached = rigStates.get(entry.id);
@@ -2766,8 +3469,7 @@ export async function startStudio() {
     if (cached && overridesByRig[entry.id]) state.overrides = overridesByRig[entry.id];
     rigStates.set(entry.id, state);
     overridesByRig[entry.id] = state.overrides;
-    palettePresets = palettePresetsFor(bundle, state.action, state.dir);
-    if (!palettePresets.includes(state.palette)) state.palette = palettePresets[0] ?? 'original';
+    syncPalettePreset();
     stageFrameCache.clear();
     composeVersion += 1;
   };
@@ -2799,15 +3501,17 @@ export async function startStudio() {
       button.setAttribute('aria-pressed', String(state.dir === dir));
       button.addEventListener('click', () => {
         if (state.dir === dir) return;
-        state.dir = dir;
+        const change = resolveDirectionChange(bundle.actions[state.action], dir, state.dir);
+        if (!change.accepted) return;
+        state.dir = change.dir;
         state.frame = Math.min(state.frame, Math.max(0, frameCount() - 1));
         for (const [key, node] of buttons) node.setAttribute('aria-pressed', String(key === dir));
-        palettePresets = palettePresetsFor(bundle, state.action, state.dir);
-        if (!palettePresets.includes(state.palette)) state.palette = palettePresets[0] ?? 'original';
+        syncPalettePreset();
         syncHeader();
         buildPalettes();
         bumpComposition();
         buildTimeline();
+        refreshPaletteThumbs();
         if (state.tab === 'slots') buildEditorControls();
         renderAll();
       });
@@ -2829,9 +3533,8 @@ export async function startStudio() {
     buildPalettes();
     buildZoom();
     buildTimeline();
-    renderItemGroup(weaponList, 'weapon', state.weapon);
-    renderOutfitGroup();
-    renderItemGroup(hatList, 'hat', state.hat);
+    renderEquipmentOptions();
+    refreshPaletteThumbs();
     buildEditorControls();
     renderAll();
   };

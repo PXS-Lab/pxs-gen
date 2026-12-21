@@ -35,6 +35,7 @@ import {
 } from '../src/rig-pipeline.ts';
 import {
   applySlotOverrides,
+  emptySlotOverrides,
   resolveGearSlot,
   resolveHairTopSlot,
   resolveWeaponCarry,
@@ -72,6 +73,22 @@ function decodeIndexedPng(bytes: Uint8Array): { width: number; height: number; i
     indices.set(raw.subarray(y * (width + 1) + 1, (y + 1) * (width + 1)), y * width);
   }
   return { width, height, indices };
+}
+
+function readZipEntries(bytes: Uint8Array): Record<string, Buffer> {
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const entries: Record<string, Buffer> = {};
+  let offset = 0;
+  while (offset + 30 <= buffer.length && buffer.readUInt32LE(offset) === 0x04034b50) {
+    const size = buffer.readUInt32LE(offset + 18);
+    const nameLength = buffer.readUInt16LE(offset + 26);
+    const extraLength = buffer.readUInt16LE(offset + 28);
+    const name = buffer.toString('ascii', offset + 30, offset + 30 + nameLength);
+    const dataStart = offset + 30 + nameLength + extraLength;
+    entries[name] = buffer.subarray(dataStart, dataStart + size);
+    offset = dataStart + size;
+  }
+  return entries;
 }
 const ACTION_MATRIX = [
   { id: 'idle', frameDurationMs: 220, loop: true, weaponSocket: 'weapon_float', preserveAirLift: false },
@@ -945,7 +962,15 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
       },
       wizard_hat: { all: { offset: { x: 7, y: 1 } } },
     },
+    vfx: {
+      walk: [],
+      attack: [
+        { vfxId: 'slash_arc', layer: 'front', triggerFrame: 0, endFrame: 2, offset: { x: 2, y: -1 }, anchor: 'hand_R' },
+        { vfxId: 'impact_glow', layer: 'back', triggerFrame: 1, anchor: { x: 4, y: 5 } },
+      ],
+    },
   }, { actionIds: ['walk', 'attack'] });
+  assert.deepEqual(valid.vfx?.walk, [], 'explicit empty VFX override array is preserved');
   assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { hidesHairTop: false } } } }), { code: 'SLOTS_INVALID' });
   assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { hairMode: 'helmet' } } } }), { code: 'SLOTS_INVALID' });
   assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', items: { knight_helm: { all: { hairMode: 'crown' } } } }), { code: 'SLOTS_INVALID' });
@@ -1005,15 +1030,19 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
   await writeFile(slotsFile, JSON.stringify(valid), 'utf8');
   const out = join(root, 'out');
   const result = await exportRigCharacter(RIG_PATH, {
-    out, formats: ['manifest'], scale: 1, padding: 0, facing: 'e', hideEquipment: false,
+    out, formats: ['manifest', 'zip'], scale: 1, padding: 0, facing: 'e', hideEquipment: false,
     background: 'transparent', extensions: [], slotsFile,
   });
   assert.equal(result.manifest.slotOverrides?.schemaVersion, 'pxs-slot-overrides/1');
   assert.deepEqual(result.manifest.hairLayers.walk, { hair_bangs: null, hair_back: null, hair_top: null });
   assert.deepEqual(result.manifest.slotOverrides?.slots.weapon?.all?.anchor, { x: 5, y: 18 });
   assert.deepEqual(result.manifest.slotOverrides?.items?.knight_helm?.all?.anchor, { x: 16, y: 14 });
+  assert.deepEqual(result.manifest.slotOverrides?.vfx, valid.vfx);
   const exportedOverrides = JSON.parse(await readFile(join(out, 'slot-overrides.json'), 'utf8')) as unknown;
   assert.deepEqual(exportedOverrides, valid);
+  const zipEntries = readZipEntries(await readFile(join(out, 'side_chibi_64_mvp.zip')));
+  const zippedRig = JSON.parse(zipEntries['rig.json']!.toString('utf8')) as LegacyRigBundle;
+  assert.deepEqual(zippedRig.slotOverrides, valid);
   await assert.rejects(
     () => exportCharacter({ kind: 'bundle', path: join(root, 'not-a-rig.json') }, {
       out: join(root, 'non-rig-out'), formats: ['manifest'], scale: 1, padding: 0, facing: 'e',
@@ -1021,6 +1050,45 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
     }),
     { code: 'WORKSPACE_INVALID', message: '--slots-file is only supported for rig character exports' },
   );
+});
+
+test('slot overrides enforce strict per-action VFX refs and keep empty overrides exact', () => {
+  assert.deepEqual(emptySlotOverrides(), { schemaVersion: 'pxs-slot-overrides/1', slots: {} });
+  assert.equal(Object.hasOwn(emptySlotOverrides(), 'vfx'), false, 'emptySlotOverrides does not add an empty vfx key');
+  const base = { schemaVersion: 'pxs-slot-overrides/1', slots: {} };
+  const rejectsWith = (payload: unknown, expectedPath: string, options?: { actionIds?: readonly string[] }) => {
+    assert.throws(() => validateSlotOverrides(payload, options), (error: unknown) => {
+      const candidate = error as { code?: string; issues?: { path?: string; message?: string }[] };
+      return candidate.code === 'SLOTS_INVALID'
+        && Array.isArray(candidate.issues)
+        && candidate.issues.some((issue) => issue.path === expectedPath);
+    }, `expected ${expectedPath}`);
+  };
+  rejectsWith({ ...base, extra: true }, '$.extra');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0, extra: 1 }] } }, '$.vfx.idle.0.extra');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: '', layer: 'front', triggerFrame: 0 }] } }, '$.vfx.idle.0.vfxId');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'middle', triggerFrame: 0 }] } }, '$.vfx.idle.0.layer');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: -1 }] } }, '$.vfx.idle.0.triggerFrame');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0.5 }] } }, '$.vfx.idle.0.triggerFrame');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0, endFrame: 1.5 }] } }, '$.vfx.idle.0.endFrame');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 1, endFrame: 0 }] } }, '$.vfx.idle.0.endFrame');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0, offset: { x: Number.NaN, y: 0 } }] } }, '$.vfx.idle.0.offset.x');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0, offset: { x: 1 } }] } }, '$.vfx.idle.0.offset.y');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0, offset: { x: 1, y: 0, extra: 1 } }] } }, '$.vfx.idle.0.offset.extra');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0, anchor: 42 }] } }, '$.vfx.idle.0.anchor');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0, anchor: '' }] } }, '$.vfx.idle.0.anchor');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0, anchor: { x: 1, y: Infinity } }] } }, '$.vfx.idle.0.anchor.y');
+  rejectsWith({ ...base, vfx: { idle: 'arc' } }, '$.vfx.idle');
+  rejectsWith({ ...base, vfx: { 'bad action': [] } }, '$.vfx.bad action');
+  rejectsWith({ ...base, vfx: { attack: [] } }, '$.vfx.attack', { actionIds: ['idle'] });
+  for (const actionId of ['__proto__', 'constructor', 'prototype'] as const) {
+    const payload = actionId === '__proto__'
+      ? JSON.parse('{"schemaVersion":"pxs-slot-overrides/1","slots":{},"vfx":{"__proto__":[]}}') as unknown
+      : { ...base, vfx: { [actionId]: [] } };
+    rejectsWith(payload, `$.vfx.${actionId}`);
+  }
+  const emptyMap = validateSlotOverrides({ ...base, vfx: {} });
+  assert.deepEqual(emptyMap, { schemaVersion: 'pxs-slot-overrides/1', slots: {} });
 });
 
 test('rig exporter composes the selected outfit and rejects unknown outfit ids', async (t) => {
@@ -1058,10 +1126,10 @@ test('preview is read-only by default; --slots-file enables strict validated loo
     const get = await fetch(`${readOnly.url}api/slots`);
     assert.equal(get.status, 403);
     assert.equal((await get.json() as { code?: string }).code, 'VIEWER_SLOTS_READ_ONLY');
-    const post = await fetch(`${readOnly.url}api/slots`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', slots: {} }),
+    const put = await fetch(`${readOnly.url}api/slots`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', slots: {} }),
     });
-    assert.equal(post.status, 403);
+    assert.equal(put.status, 403);
   } finally {
     await readOnly.close();
   }
@@ -1073,7 +1141,7 @@ test('preview is read-only by default; --slots-file enables strict validated loo
     assert.equal(initial.status, 200);
     assert.deepEqual(await initial.json(), { schemaVersion: 'pxs-slot-overrides/1', slots: {} });
     const invalid = await fetch(`${live.url}api/slots`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { offset: { x: 999 } } } } }),
     });
     assert.equal(invalid.status, 400);
@@ -1082,37 +1150,70 @@ test('preview is read-only by default; --slots-file enables strict validated loo
     schemaVersion: 'pxs-slot-overrides/1',
     slots: { weapon: { all: { offset: { x: 2, y: -1 } } } },
     items: { knight_helm: { all: { offset: { x: -2, y: -2 }, hairMode: 'helmet' } } },
+    vfx: {
+      idle: [],
+      attack: [{ vfxId: 'slash_arc', layer: 'front', triggerFrame: 0, endFrame: 2, offset: { x: 1, y: -1 }, anchor: { x: 3, y: 4 } }],
+    },
   };
   const saved = await fetch(`${live.url}api/slots`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
   });
   assert.equal(saved.status, 200);
   assert.deepEqual(await saved.json(), payload);
   assert.deepEqual(JSON.parse(await readFile(slotsFile, 'utf8')), payload);
   const badHairMode = await fetch(`${live.url}api/slots`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', items: { knight_helm: { all: { hairMode: 'crown' } } } }),
   });
   assert.equal(badHairMode.status, 400);
   assert.equal((await badHairMode.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
   const badCarryMode = await fetch(`${live.url}api/slots`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', items: { iron_sword: { all: { carryMode: 'side' } } } }),
   });
   assert.equal(badCarryMode.status, 400);
   assert.equal((await badCarryMode.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
+  const badVfx = await fetch(`${live.url}api/slots`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', slots: {}, vfx: { idle: [{ vfxId: '', layer: 'front', triggerFrame: 0 }] } }),
+  });
+  assert.equal(badVfx.status, 400);
+  assert.equal((await badVfx.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
+  const forbiddenVfx = await fetch(`${live.url}api/slots`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: '{"schemaVersion":"pxs-slot-overrides/1","slots":{},"vfx":{"__proto__":[]}}',
+  });
+  assert.equal(forbiddenVfx.status, 400);
+  assert.equal((await forbiddenVfx.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
+  const wrongType = await fetch(`${live.url}api/slots`, {
+    method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(payload),
+  });
+  assert.equal(wrongType.status, 415);
+  assert.equal((await wrongType.json() as { code?: string }).code, 'VIEWER_SLOTS_CONTENT_TYPE');
+  const oversized = await fetch(`${live.url}api/slots`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, padding: 'x'.repeat(64 * 1024 + 16) }),
+  });
+  assert.equal(oversized.status, 413);
+  assert.equal((await oversized.json() as { code?: string }).code, 'VIEWER_SLOTS_TOO_LARGE');
+  assert.deepEqual(JSON.parse(await readFile(slotsFile, 'utf8')), payload, 'rejected VFX/content-type/size payloads do not corrupt stored overrides');
+  const postAttempt = await fetch(`${live.url}api/slots`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  assert.equal(postAttempt.status, 405);
+  assert.equal((await postAttempt.json() as { code?: string }).code, 'VIEWER_METHOD');
   const floatPayload = {
     schemaVersion: 'pxs-slot-overrides/1',
     slots: { weapon_float: { all: { offset: { x: -2, y: 1 }, layer: 'back' } } },
     items: { iron_sword: { all: { carryMode: 'float' } } },
   };
   const savedFloat = await fetch(`${live.url}api/slots`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(floatPayload),
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(floatPayload),
   });
   assert.equal(savedFloat.status, 200);
   assert.deepEqual(await savedFloat.json(), floatPayload);
   const proto = await fetch(`${live.url}api/slots`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
     body: '{"schemaVersion":"pxs-slot-overrides/1","items":{"__proto__":{"all":{"rotationDeg":1}}}}',
   });
   assert.equal(proto.status, 400);
@@ -1135,18 +1236,26 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
   await mkdir(join(distDir, 'runtime', 'src'), { recursive: true });
   await writeFile(join(distDir, 'runtime', 'src', 'index.js'), 'export {};\n', 'utf8');
   const slotsFile = join(root, 'slot-overrides.json');
-  const payloadA = { schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { offset: { x: 4, y: -3 } } } } };
-  const payloadB = { schemaVersion: 'pxs-slot-overrides/1', slots: { weapon_float: { all: { offset: { x: -9, y: 6 }, layer: 'back' } } } };
+  const payloadA = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: { weapon: { all: { offset: { x: 4, y: -3 } } } },
+    vfx: { idle: [], attack: [{ vfxId: 'slash_arc', layer: 'front', triggerFrame: 0, endFrame: 2, anchor: 'hand_R' }] },
+  };
+  const payloadB = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: { weapon_float: { all: { offset: { x: -9, y: 6 }, layer: 'back' } } },
+    vfx: { walk: [{ vfxId: 'dust_puff', layer: 'back', triggerFrame: 1, offset: { x: -1, y: 2 } }] },
+  };
 
   const readOnly = await createViewerServer({ port: 0, distDir });
   try {
     const get = await fetch(`${readOnly.url}api/slots?rig=cozy_48_pilot`);
     assert.equal(get.status, 403);
     assert.equal((await get.json() as { code?: string }).code, 'VIEWER_SLOTS_READ_ONLY');
-    const post = await fetch(`${readOnly.url}api/slots?rig=cozy_48_pilot`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadA),
+    const put = await fetch(`${readOnly.url}api/slots?rig=cozy_48_pilot`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadA),
     });
-    assert.equal(post.status, 403);
+    assert.equal(put.status, 403);
   } finally {
     await readOnly.close();
   }
@@ -1157,22 +1266,22 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
       const getReserved = await fetch(`${live.url}api/slots?rig=${reserved}`);
       assert.equal(getReserved.status, 400, `GET reserved rig ${reserved}`);
       assert.equal((await getReserved.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
-      const postReserved = await fetch(`${live.url}api/slots?rig=${reserved}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadA),
+      const putReserved = await fetch(`${live.url}api/slots?rig=${reserved}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadA),
       });
-      assert.equal(postReserved.status, 400, `POST reserved rig ${reserved}`);
-      assert.equal((await postReserved.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
+      assert.equal(putReserved.status, 400, `PUT reserved rig ${reserved}`);
+      assert.equal((await putReserved.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
     }
     const empty = await fetch(`${live.url}api/slots?rig=cozy_48_pilot`);
     assert.equal(empty.status, 200);
     assert.deepEqual(await empty.json(), { schemaVersion: 'pxs-slot-overrides/1', slots: {} });
     const savedA = await fetch(`${live.url}api/slots?rig=cozy_48_pilot`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadA),
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadA),
     });
     assert.equal(savedA.status, 200);
     assert.deepEqual(await savedA.json(), payloadA);
     const savedB = await fetch(`${live.url}api/slots?rig=side_chibi_64_mvp`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadB),
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadB),
     });
     assert.equal(savedB.status, 200);
     assert.deepEqual(await savedB.json(), payloadB);
@@ -1189,11 +1298,17 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
     assert.equal((await invalidRig.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
     const duplicateRig = await fetch(`${live.url}api/slots?rig=cozy_48_pilot&rig=side_chibi_64_mvp`);
     assert.equal(duplicateRig.status, 400);
-    const invalidPost = await fetch(`${live.url}api/slots?rig=cozy_48_pilot`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const invalidPut = await fetch(`${live.url}api/slots?rig=cozy_48_pilot`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { offset: { x: 999 } } } } }),
     });
-    assert.equal(invalidPost.status, 400);
+    assert.equal(invalidPut.status, 400);
+    const invalidVfxPut = await fetch(`${live.url}api/slots?rig=cozy_48_pilot`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', slots: {}, vfx: { idle: [{ vfxId: 'arc', layer: 'middle', triggerFrame: 0 }] } }),
+    });
+    assert.equal(invalidVfxPut.status, 400);
+    assert.equal((await invalidVfxPut.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');
     const readAfterRejects = await fetch(`${live.url}api/slots?rig=cozy_48_pilot`);
     assert.deepEqual(await readAfterRejects.json(), payloadA, 'reserved/invalid rig requests do not corrupt stored overrides');
   } finally {
@@ -1212,7 +1327,7 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
   const legacy = await createViewerServer({ port: 0, distDir, slotsFile: legacyFile });
   try {
     const saved = await fetch(`${legacy.url}api/slots`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadA),
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadA),
     });
     assert.equal(saved.status, 200);
     assert.deepEqual(JSON.parse(await readFile(legacyFile, 'utf8')), payloadA, 'single-rig legacy file stays a plain overrides payload');

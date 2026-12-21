@@ -7,7 +7,7 @@
  */
 
 import type { ActionTaxonomySpec, WeaponClass } from './action-taxonomy.ts';
-import type { VfxBank } from './vfx-types.ts';
+import type { VfxBank, VfxRef } from './vfx-types.ts';
 
 export type RigIndicesCodec = 'raw-b64/1' | 'rle-b64/1';
 
@@ -235,6 +235,7 @@ export interface SlotOverrides {
   schemaVersion: 'pxs-slot-overrides/1';
   slots: Partial<Record<RigSlotId, SlotOverride>>;
   items?: Record<string, ItemOverride>;
+  vfx?: Record<string, VfxRef[]>;
 }
 
 export interface RigCharacterBundle {
