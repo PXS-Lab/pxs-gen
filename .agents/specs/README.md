@@ -5,3 +5,4 @@
 - [Architecture: Dark Studio Viewer and slot calibration](architecture/viewer-and-slot-calibration.md)
 - [Architecture: export adapters, CLI and release](architecture/export-adapters-and-release.md)
 - [Architecture: Action taxonomy and social sub-taxonomy](action-taxonomy-and-social.md)
+- [Architecture: VFX layer protocol](vfx-layer-protocol.md)

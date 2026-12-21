@@ -6,6 +6,9 @@
   <title>NB3-Rig Studio — pxs-gen</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./assets/styles.css">
+  <script type="importmap">
+    {"imports":{"pxs-gen/protocol":"./vendor/protocol/src/index.js","pxs-gen/pixel":"./vendor/pixel/src/index.js","pxs-gen/runtime":"./vendor/runtime/src/index.js","pxs-gen/render-canvas2d":"./vendor/render-canvas2d/src/index.js"}}
+  </script>
 </head>
 <body>
   <header class="topbar">
@@ -42,6 +45,7 @@
           <div id="direction-control" class="segmented direction-control" role="group" aria-label="Direction" hidden></div>
           <button id="flip-toggle" class="btn" type="button" aria-pressed="false">Flip L</button>
           <button id="slots-toggle" class="btn" type="button" aria-pressed="false" title="Show socket points and anchors on the preview">Slots</button>
+          <button id="vfx-toggle" class="btn" type="button" aria-pressed="true" disabled>VFX on</button>
         </div>
       </div>
 
@@ -129,6 +133,27 @@
         </div>
         <div class="zoom-row" id="zoom-list" role="group" aria-label="Zoom"></div>
         <p class="micro" id="rig-footnote">Z0–Z7 layered rig · base_body · outfits · hair · gear · LUT swap</p>
+      </section>
+
+      <section class="card vfx-card" aria-labelledby="vfx-title">
+        <div class="card-head">
+          <div>
+            <span class="eyebrow">CANVAS PLAYBACK</span>
+            <h2 id="vfx-title">VFX Gallery</h2>
+          </div>
+          <span class="badge">6 assets</span>
+        </div>
+        <div class="vfx-preview">
+          <pxs-rig id="vfx-preview-rig" role="group" aria-label="Standalone VFX preview" show-vfx="true">
+            <canvas id="vfx-preview" width="192" height="192" role="img" aria-label="VFX preview"></canvas>
+          </pxs-rig>
+          <div class="vfx-preview-controls">
+            <button id="vfx-preview-toggle" class="btn" type="button" aria-pressed="true" disabled>Pause</button>
+            <span id="vfx-preview-meta" aria-live="polite">Loading VFX…</span>
+          </div>
+        </div>
+        <div id="vfx-gallery" class="item-grid vfx-gallery" role="group" aria-label="VFX assets"></div>
+        <p id="vfx-status" class="micro" role="status">Loading VFX bank…</p>
       </section>
       </div>
 

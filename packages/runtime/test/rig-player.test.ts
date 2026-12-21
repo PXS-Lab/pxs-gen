@@ -4,10 +4,14 @@ import { readFileSync } from 'node:fs';
 
 import {
   createRigPlayer,
+  encodeRigIndices,
   mirrorRgbaX,
   transcodeRigBundle,
   type RigCharacterBundle,
   type RgbaSprite,
+  type Rgb,
+  type VfxAsset,
+  type VfxBank,
 } from '../src/index.ts';
 
 function loadRig(name: string): RigCharacterBundle {
@@ -18,6 +22,103 @@ function loadRig(name: string): RigCharacterBundle {
 const SIDE = loadRig('side_chibi_64_mvp');
 const COZY = loadRig('cozy_48_pilot');
 const STUDIO = loadRig('studio_64_pilot');
+
+const RED = [255, 0, 0, 255] as const;
+const GREEN = [0, 255, 0, 255] as const;
+const BLUE = [0, 0, 255, 255] as const;
+const CLEAR = [0, 0, 0, 0] as const;
+const EMBER_GLOW = [255, 0, 255, 255] as const;
+const VFX_PALETTE: readonly Rgb[] = [
+  [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255],
+];
+
+function makeVfxAsset(id: string, frames: readonly number[]): VfxAsset {
+  const frameCount = frames.length / 4;
+  const rowMajor = new Uint8Array(frames.length);
+  for (let frame = 0; frame < frameCount; frame += 1) {
+    for (let y = 0; y < 2; y += 1) {
+      for (let x = 0; x < 2; x += 1) {
+        rowMajor[y * frameCount * 2 + frame * 2 + x] = frames[frame * 4 + y * 2 + x]!;
+      }
+    }
+  }
+  const encoded = encodeRigIndices(rowMajor, 'rle-b64/1');
+  return {
+    schemaVersion: 'vfx-asset/1',
+    id,
+    label: id,
+    frameDurationMs: 100,
+    loop: false,
+    cell: 2,
+    strip: {
+      width: 2 * (frames.length / 4),
+      height: 2,
+      transparentIndex: 3,
+      codec: 'rle-b64/1',
+      indices: encoded.data,
+      palette: VFX_PALETTE.map((color) => [...color]),
+      groups: ['glow', 'core', 'accent', 'outline'],
+      luts: {
+        original: VFX_PALETTE.map((color) => [...color]),
+        ember: [[255, 0, 255], [255, 255, 0], [0, 255, 255], [0, 0, 0]],
+        frost: [[100, 0, 200], [0, 100, 200], [0, 200, 100], [0, 0, 0]],
+        forest: [[20, 180, 40], [180, 160, 20], [20, 80, 180], [0, 0, 0]],
+      },
+    },
+  };
+}
+
+function makeVfxBank(...assets: VfxAsset[]): VfxBank {
+  return { schemaVersion: 'vfx-bank/1', assets: Object.fromEntries(assets.map((asset) => [asset.id, asset])) };
+}
+
+function makeBundle(vfxBank?: VfxBank, showVfx?: boolean, transparentBase = false): RigCharacterBundle {
+  const baseFrames = transparentBase ? [3, 3, 3, 3, 3, 3, 3, 3] : [0, 3, 3, 0, 3, 0, 0, 3];
+  const encoded = encodeRigIndices(Uint8Array.from(baseFrames), 'raw-b64/1');
+  const socket = { x: 1, y: 1, z: 0, angleDeg: 0, layer: 'front' as const };
+  const sockets = { hand_R: socket, hand_L: socket, head_top: socket, back: socket, weapon_float: socket };
+  return {
+    schemaVersion: 'pxs-rig-character/1',
+    id: 'vfx_test_rig',
+    profile: 'side_chibi_64',
+    cell: 2,
+    viewport: { width: 2, height: 2, baseOffsetY: 0 },
+    actions: {
+      idle: {
+        id: 'idle',
+        frameDurationMs: 100,
+        loop: false,
+        weaponSocket: 'weapon_float',
+        taxonomy: {
+          category: 'locomotion',
+          vfxRefs: [{ vfxId: 'test_arc', layer: 'front', triggerFrame: 0 }],
+        },
+        strip: {
+          width: 4,
+          height: 2,
+          transparentIndex: 3,
+          codec: 'raw-b64/1',
+          indices: encoded.data,
+          palette: VFX_PALETTE.map((color) => [...color]),
+          groups: ['skin', 'outfit', 'accent', 'outline'],
+          luts: {
+            original: VFX_PALETTE.map((color) => [...color]),
+            ember: [[255, 0, 255], [255, 255, 0], [0, 255, 255], [0, 0, 0]],
+            frost: [[100, 0, 200], [0, 100, 200], [0, 200, 100], [0, 0, 0]],
+            forest: [[20, 180, 40], [180, 160, 20], [20, 80, 180], [0, 0, 0]],
+          },
+        },
+        sockets: [{ frame: 0, sockets }, { frame: 1, sockets }],
+      },
+    },
+    weapons: {},
+    hats: {},
+    outfits: {},
+    telemetry: {},
+    ...(vfxBank === undefined ? {} : { vfxBank }),
+    ...(showVfx === undefined ? {} : { showVfx }),
+  };
+}
 
 function opaqueCount(sprite: RgbaSprite): number {
   let count = 0;
@@ -535,4 +636,85 @@ test('legacy hidesHairTop headgear hides hair_top unless hairMode overrides', ()
   accessoryPlayer.setOutfit(null);
   accessoryPlayer.setHat('wizard_hat');
   assertSameFrame(accessoryPlayer.renderFrame(), accessoryReference, 'hairMode wins over hidesHairTop');
+});
+
+test('RigPlayer defaults VFX on, follows action frames and palettes, and toggles without touching legacy pixels', () => {
+  const vfxBank = makeVfxBank(makeVfxAsset('test_arc', [0, 0, 0, 0, 1, 1, 1, 1]));
+  const player = createRigPlayer(makeBundle(vfxBank));
+  const redFrame = Uint8Array.from([...RED, ...RED, ...RED, ...RED]);
+  const greenFrame = Uint8Array.from([...GREEN, ...GREEN, ...GREEN, ...GREEN]);
+
+  assert.deepEqual(player.renderFrame().rgba, redFrame, 'VFX is visible by default when a bank is present');
+  player.setPalette('ember');
+  assert.deepEqual(player.renderFrame().rgba, Uint8Array.from([...EMBER_GLOW, ...EMBER_GLOW, ...EMBER_GLOW, ...EMBER_GLOW]));
+  player.setPalette('original');
+
+  assert.equal(player.step(100).frameIndex, 1);
+  assert.deepEqual(player.renderFrame().rgba, greenFrame, 'VFX follows the rig action frame');
+  player.setShowVfx(false);
+  assert.deepEqual(player.renderFrame().rgba, Uint8Array.from([...CLEAR, ...RED, ...RED, ...CLEAR]), 'disabled VFX restores the legacy frame');
+  player.setShowVfx(true);
+  assert.deepEqual(player.renderFrame().rgba, greenFrame, 'VFX can be re-enabled while paused');
+});
+
+test('RigPlayer attaches a separate bank and honors bundle showVfx defaults', () => {
+  const vfxBank = makeVfxBank(makeVfxAsset('test_arc', [0, 0, 0, 0]));
+  const legacyFrame = Uint8Array.from([...RED, ...CLEAR, ...CLEAR, ...RED]);
+  const vfxFrame = Uint8Array.from([...RED, ...RED, ...RED, ...RED]);
+
+  const detached = createRigPlayer(makeBundle());
+  assert.deepEqual(detached.renderFrame().rgba, legacyFrame, 'refs without a bank are a no-op');
+  detached.setVfxBank(vfxBank);
+  assert.deepEqual(detached.renderFrame().rgba, vfxFrame, 'setVfxBank attaches a separately loaded bank');
+
+  const hidden = createRigPlayer(makeBundle(vfxBank, false));
+  assert.deepEqual(hidden.renderFrame().rgba, legacyFrame, 'bundle showVfx false wins by default');
+  hidden.setShowVfx(true);
+  assert.deepEqual(hidden.renderFrame().rgba, vfxFrame, 'setShowVfx overrides the bundle default');
+});
+
+test('RigPlayer resolves taxonomy VFX refs by back/front layer', () => {
+  const bundle = makeBundle(undefined, true, true);
+  bundle.vfxBank = makeVfxBank(
+    makeVfxAsset('back_arc', [0, 0, 0, 0]),
+    makeVfxAsset('front_arc', [1, 1, 1, 1]),
+  );
+  const action = bundle.actions.idle!;
+  assert.equal(action.directions, undefined);
+  assert.ok(action.taxonomy);
+  action.taxonomy.vfxRefs = [
+    { vfxId: 'front_arc', layer: 'front', triggerFrame: 0 },
+    { vfxId: 'back_arc', layer: 'back', triggerFrame: 0 },
+  ];
+
+  const frame = createRigPlayer(bundle).renderFrame();
+  assert.deepEqual(frame.rgba, Uint8Array.from([...GREEN, ...GREEN, ...GREEN, ...GREEN]), 'front VFX wins over back VFX');
+});
+
+test('RigPlayer mirrors asymmetric VFX for L', () => {
+  const vfxBank = makeVfxBank(makeVfxAsset('test_arc', [0, 3, 1, 1]));
+  const player = createRigPlayer(makeBundle(vfxBank, true, true));
+  player.setDirection('R');
+  const right = player.renderFrame();
+  player.setDirection('L');
+  const left = player.renderFrame();
+
+  assert.deepEqual(right.rgba, Uint8Array.from([...RED, ...CLEAR, ...GREEN, ...GREEN]));
+  assert.deepEqual(left.rgba, mirrorRgbaX(right).rgba, 'L mirrors both the base and VFX');
+  assert.notDeepEqual(left.rgba, right.rgba);
+});
+
+test('RigPlayer preserves pre-VFX RGBA bytes for legacy bundles and disabled VFX', () => {
+  const first = Uint8Array.from([...RED, ...CLEAR, ...CLEAR, ...RED]);
+  const second = Uint8Array.from([...CLEAR, ...RED, ...RED, ...CLEAR]);
+  const legacy = createRigPlayer(makeBundle());
+  assert.deepEqual(legacy.renderFrame().rgba, first, 'legacy first frame is byte-identical');
+  legacy.step(100);
+  assert.deepEqual(legacy.renderFrame().rgba, second, 'legacy second frame is byte-identical');
+
+  const vfxBank = makeVfxBank(makeVfxAsset('test_arc', [0, 0, 0, 0, 1, 1, 1, 1]));
+  const disabled = createRigPlayer(makeBundle(vfxBank, false));
+  assert.deepEqual(disabled.renderFrame().rgba, first, 'disabled VFX preserves the first legacy frame');
+  disabled.step(100);
+  assert.deepEqual(disabled.renderFrame().rgba, second, 'disabled VFX preserves the second legacy frame');
 });

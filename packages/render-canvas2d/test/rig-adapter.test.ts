@@ -2,8 +2,8 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { createRigPlayer, transcodeRigBundle } from '@pxs-gen/runtime';
-import type { RigCharacterBundle, RigRenderState, RgbaSprite } from '@pxs-gen/runtime';
+import { createRigPlayer, encodeRigIndices, transcodeRigBundle } from '@pxs-gen/runtime';
+import type { RigCharacterBundle, RigRenderState, RgbaSprite, VfxRef } from '@pxs-gen/runtime';
 import { definePxsRig, drawRigFrame, RigController } from '../src/index.ts';
 import type { FrameScheduler } from '../src/index.ts';
 
@@ -189,6 +189,7 @@ const studioRig = loadRig('studio_64_pilot');
 
 interface MockRigElement extends MockHTMLElement {
   rig: RigCharacterBundle | null;
+  vfxBank: unknown;
   connectedCallback(): void;
   disconnectedCallback(): void;
 }
@@ -229,6 +230,52 @@ function makeSprite(width: number, height: number): RgbaSprite {
   const rgba = new Uint8Array(width * height * 4);
   for (let i = 0; i < rgba.length; i += 1) rgba[i] = (i * 7 + 1) % 256;
   return { width, height, rgba };
+}
+
+function makeVfxBank(cell: number) {
+  const indices = new Uint8Array(cell * cell);
+  indices[0] = 1;
+  const palette: [number, number, number][] = [[0, 0, 0], [255, 32, 16]];
+  return {
+    schemaVersion: 'vfx-bank/1',
+    assets: {
+      test_dot: {
+        schemaVersion: 'vfx-asset/1',
+        id: 'test_dot',
+        label: 'Test Dot',
+        frameDurationMs: 100,
+        loop: true,
+        cell,
+        strip: {
+          width: cell,
+          height: cell,
+          transparentIndex: 0,
+          palette,
+          indices: encodeRigIndices(indices, 'rle-b64/1').data,
+          codec: 'rle-b64/1',
+          groups: ['outline', 'glow', 'core', 'accent'],
+          luts: { original: palette, ember: palette, frost: palette, forest: palette },
+        },
+      },
+    },
+  } as const;
+}
+
+function bundleWithVfx(bundle: RigCharacterBundle): RigCharacterBundle {
+  const next = structuredClone(bundle);
+  const idle = next.actions.idle!;
+  const vfxRef: VfxRef = {
+    vfxId: 'test_dot',
+    layer: 'front',
+    triggerFrame: 0,
+    anchor: { x: next.cell / 2, y: next.cell / 2 },
+  };
+  idle.taxonomy = {
+    ...idle.taxonomy,
+    category: idle.taxonomy?.category ?? 'social',
+    vfxRefs: [vfxRef],
+  } as typeof idle.taxonomy;
+  return next;
 }
 
 test('drawRigFrame copies pixels at the requested offset and mirrors rows when flipped', () => {
@@ -331,6 +378,7 @@ test('definePxsRig registers pxs-rig once with the expected observed attributes'
     'scale',
     'flip',
     'paused',
+    'show-vfx',
   ]);
 });
 
@@ -484,6 +532,30 @@ test('<pxs-rig> paused attribute changes render one immediate frame without extr
   raf.tick(0);
   assert.equal(running.context.draws.length, 1);
   running.element.disconnectedCallback();
+});
+
+test('<pxs-rig> vfxBank and show-vfx redraw paused frames and preserve legacy pixels', () => {
+  raf.reset();
+  const { element, context } = mountRig(bundleWithVfx(sideRig), { paused: 'true' });
+  const legacyPixels = Uint8ClampedArray.from(context.lastDraw.image.data);
+  assert.equal(context.draws.length, 1, 'paused mount renders one legacy frame');
+
+  element.vfxBank = makeVfxBank(sideRig.cell);
+  assert.equal(context.draws.length, 2, 'attaching a bank redraws immediately while paused');
+  assert.deepEqual(Array.from(context.lastDraw.image.data.slice(0, 4)), [255, 32, 16, 255]);
+  assert.equal(raf.requests, 0);
+  assert.equal(raf.pending.size, 0);
+
+  element.setAttribute('show-vfx', 'false');
+  assert.equal(context.draws.length, 3, 'disabling VFX redraws immediately while paused');
+  assert.deepEqual(Array.from(context.lastDraw.image.data), Array.from(legacyPixels));
+  assert.equal(raf.requests, 0);
+
+  element.removeAttribute('show-vfx');
+  assert.equal(context.draws.length, 4, 'the default VFX-on state redraws immediately');
+  assert.deepEqual(Array.from(context.lastDraw.image.data.slice(0, 4)), [255, 32, 16, 255]);
+  assert.equal(raf.requests, 0);
+  element.disconnectedCallback();
 });
 
 test('<pxs-rig> sizes canvas from cell and scale and rejects invalid scale', () => {

@@ -9,6 +9,8 @@
  */
 
 import { decodeRigIndices } from './rig-codec.ts';
+import { resolveActiveVfx } from './vfx-player.ts';
+import type { VfxBank, VfxLayer, VfxRef } from './vfx-types.ts';
 import type {
   HairOcclusionMode,
   MountKind,
@@ -108,6 +110,13 @@ export interface ComposeOptions {
   hairTop?: HairTopTransform;
   /** Explicit layer render order; omitted layers (e.g. hair_bangs on N) are skipped. */
   zOrder?: readonly RigLayerKey[];
+  vfxBank?: VfxBank;
+  vfxRefs?: readonly VfxRef[];
+  actionId?: string;
+  frameIndex?: number;
+  direction?: string;
+  showVfx?: boolean;
+  palette?: string;
 }
 
 function clampInt(v: number, lo: number, hi: number): number {
@@ -266,6 +275,16 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
   const dest: RgbaSprite = { width: w, height: h, rgba: new Uint8Array(w * h * 4) };
   const attachments = options.attachments ?? [];
   const sockets = options.sockets ?? {};
+  const vfxFrames = options.showVfx === false || options.vfxBank === undefined
+    || options.vfxRefs === undefined || options.vfxRefs.length === 0
+    ? []
+    : resolveActiveVfx(
+        options.vfxBank,
+        options.actionId ?? '',
+        options.frameIndex ?? 0,
+        options.direction ?? 'R',
+        options.vfxRefs,
+      );
   const layers: Record<SocketLayer, Attachment[]> = { back: [], front: [] };
   for (const att of attachments) {
     const socket = sockets[att.socket];
@@ -294,6 +313,30 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
       );
     }
   };
+  const drawVfx = (layer: VfxLayer): void => {
+    for (const vfx of vfxFrames) {
+      if (vfx.layer !== layer) continue;
+      let anchorX = w / 2;
+      let anchorY = h / 2;
+      if (typeof vfx.anchor === 'string') {
+        const socket = sockets[vfx.anchor as SocketId];
+        if (!socket) continue;
+        anchorX = socket.x;
+        anchorY = socket.y;
+      } else if (vfx.anchor !== undefined) {
+        anchorX = vfx.anchor.x;
+        anchorY = vfx.anchor.y;
+      }
+      const strip = renderIndexedSprite(vfx.asset.strip, options.palette ?? 'original');
+      const frame = sliceCellFrame(strip, vfx.asset.cell, vfx.frameIndex);
+      blitSprite(
+        dest,
+        frame,
+        Math.round(anchorX - frame.width / 2 + vfx.offset.x),
+        Math.round(anchorY - frame.height / 2 + vfx.offset.y),
+      );
+    }
+  };
   const hair = options.hair;
   const topTransform = options.hairTop;
   const headMode = headgearHairMode(attachments);
@@ -317,7 +360,10 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
     };
     drawGear(dest, gear, topTransform.dx ?? 0, topTransform.dy ?? 0, topTransform.rotationDeg ?? 0);
   };
-  for (const layer of options.zOrder ?? DEFAULT_Z_ORDER) {
+  const zOrder = options.zOrder ?? DEFAULT_Z_ORDER;
+  const hasOutline = zOrder.includes('outline');
+  drawVfx('back');
+  for (const layer of zOrder) {
     switch (layer) {
       case 'back':
         if (topTransformed && topTransform?.layer === 'back') drawHairTop();
@@ -343,6 +389,7 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
         drawAttachments('front');
         break;
       case 'outline':
+        drawVfx('front');
         if (options.unifiedOutline) {
           const outlined = applyUnifiedOutline(dest, options.outlineColor ?? [0, 0, 0]);
           dest.rgba.set(outlined.rgba);
@@ -350,7 +397,9 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
         break;
     }
   }
-  return options.flipX ? mirrorRgbaX(dest) : dest;
+  if (!hasOutline) drawVfx('front');
+  const flipX = options.flipX ?? vfxFrames.some((vfx) => vfx.mirrored);
+  return flipX ? mirrorRgbaX(dest) : dest;
 }
 
 /** Composes a horizontal strip of cells (1x4) for an action. */
@@ -391,7 +440,10 @@ function renderIndices(
 }
 
 /** Decodes and LUT-remaps a serialized indexed sprite; `preset` falls back to the base palette. */
-export function renderIndexedSprite(sprite: SerializedIndexedSprite, preset: string = 'original'): RgbaSprite {
+export function renderIndexedSprite(
+  sprite: Omit<SerializedIndexedSprite, 'palette' | 'groups'> & { palette: readonly Rgb[] },
+  preset: string = 'original',
+): RgbaSprite {
   const colors = sprite.luts[preset] ?? sprite.palette;
   const indices = decodeRigIndices(sprite, sprite.width * sprite.height);
   return renderIndices(indices, sprite.width, sprite.height, sprite.transparentIndex, colors);

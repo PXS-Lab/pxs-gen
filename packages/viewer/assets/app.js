@@ -82,6 +82,99 @@ export async function fetchRigsManifest(fetchImpl = fetch, url = RIGS_MANIFEST_U
     return [{ ...LEGACY_RIG_ENTRY }];
   }
 }
+export const VFX_BANK_URL = './assets/vfx-bank.json';
+export function parseVfxBank(data) {
+  const assets = data?.assets;
+  if (data?.schemaVersion !== 'vfx-bank/1' || !assets || typeof assets !== 'object' || Array.isArray(assets) || Object.keys(assets).length === 0) {
+    throw new Error('invalid VFX bank');
+  }
+  for (const [id, asset] of Object.entries(assets)) {
+    const strip = asset?.strip;
+    if (
+      asset?.schemaVersion !== 'vfx-asset/1' || asset.id !== id
+      || typeof asset.label !== 'string' || asset.label.length === 0
+      || !Number.isFinite(asset.frameDurationMs) || asset.frameDurationMs <= 0
+      || typeof asset.loop !== 'boolean'
+      || !Number.isInteger(asset.cell) || asset.cell <= 0
+      || !strip || strip.codec !== 'rle-b64/1'
+      || !Number.isInteger(strip.width) || strip.width <= 0 || strip.width % asset.cell !== 0
+      || strip.height !== asset.cell
+    ) {
+      throw new Error('invalid VFX bank');
+    }
+  }
+  return data;
+}
+export async function fetchVfxBank(fetchImpl = fetch, url = VFX_BANK_URL) {
+  try {
+    const response = await fetchImpl(url, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return parseVfxBank(await response.json());
+  } catch (error) {
+    if (error instanceof Error && /VFX bank/.test(error.message)) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`VFX bank unavailable: ${message}`);
+  }
+}
+export function vfxGalleryItems(bank) {
+  return Object.values(bank.assets).map(({ id, label }) => ({ id, label }));
+}
+export function vfxToggleState(enabled) {
+  return { ariaPressed: enabled ? 'true' : 'false', label: enabled ? 'VFX on' : 'VFX off' };
+}
+export function vfxActionFrameIndex(asset, actionFrame, triggerFrame = 0) {
+  const frameCount = Math.max(1, Math.floor(asset.strip.width / asset.cell));
+  const localFrame = Math.max(0, Math.trunc(actionFrame) - Math.trunc(triggerFrame));
+  return asset.loop ? localFrame % frameCount : Math.min(localFrame, frameCount - 1);
+}
+export function vfxPreviewFrameIndex(asset, elapsedMs) {
+  const actionFrame = Math.floor(Math.max(0, Number.isFinite(elapsedMs) ? elapsedMs : 0) / asset.frameDurationMs);
+  return vfxActionFrameIndex(asset, actionFrame);
+}
+export function vfxStageAnchorPosition(anchor, cell, viewport, sockets) {
+  if (anchor === undefined) return { x: cell / 2, y: cell / 2 + viewport.baseOffsetY };
+  if (typeof anchor === 'string') {
+    const socket = sockets[anchor];
+    return socket ? { x: socket.x, y: socket.y } : null;
+  }
+  return { x: anchor.x, y: anchor.y + viewport.baseOffsetY };
+}
+export function vfxPreviewBundle(asset) {
+  const frameCount = asset.strip.width / asset.cell;
+  const palette = [[0, 0, 0], [255, 255, 255]];
+  const strip = {
+    width: frameCount * asset.cell,
+    height: asset.cell,
+    transparentIndex: 0,
+    indices: btoa('\0'.repeat(frameCount * asset.cell * asset.cell)),
+    codec: 'raw-b64/1',
+    palette,
+    groups: [],
+    luts: { original: palette, ember: palette, frost: palette, forest: palette },
+  };
+  return {
+    schemaVersion: 'pxs-rig-character/1',
+    id: 'vfx_preview',
+    profile: 'side_chibi_64',
+    cell: asset.cell,
+    viewport: { width: asset.cell, height: asset.cell, baseOffsetY: 0 },
+    actions: {
+      preview: {
+        id: 'preview',
+        frameDurationMs: asset.frameDurationMs,
+        loop: asset.loop,
+        weaponSocket: 'weapon_float',
+        strip,
+        sockets: Array.from({ length: frameCount }, (_, index) => ({ frame: index + 1, sockets: {} })),
+        taxonomy: { vfxRefs: [{ vfxId: asset.id, layer: 'front', triggerFrame: 0 }] },
+      },
+    },
+    weapons: {},
+    hats: {},
+    outfits: {},
+    telemetry: {},
+  };
+}
 export function selectInitialRig(rigs, requestedId) {
   return rigs.find((rig) => rig.id === requestedId) ?? rigs.find((rig) => rig.default === true) ?? rigs[0];
 }
@@ -440,6 +533,12 @@ export async function startStudio() {
   const layerRenderCache = new Map();
   const openActionGroups = new Set();
   let actionWeaponFilter = null;
+  let vfxBank = null;
+  let vfxBankVersion = 0;
+  let vfxEnabled = true;
+  let selectedVfxId = null;
+  let vfxRafId = null;
+  let vfxPlaying = false;
 
   const spriteIndices = (sprite) => {
     let bytes = indexPathCache.get(sprite);
@@ -498,22 +597,28 @@ export async function startStudio() {
     return rendered;
   };
 
-  const sliceFrame = (strip, index) => {
-    const rgba = new Uint8Array(cell * cell * 4);
-    for (let y = 0; y < cell; y += 1) {
-      const start = (y * strip.width + index * cell) * 4;
-      rgba.set(strip.rgba.subarray(start, start + cell * 4), y * cell * 4);
+  const sliceFrame = (strip, index, size = cell) => {
+    const rgba = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y += 1) {
+      const start = (y * strip.width + index * size) * 4;
+      rgba.set(strip.rgba.subarray(start, start + size * 4), y * size * 4);
     }
-    return { width: cell, height: cell, rgba };
+    return { width: size, height: size, rgba };
   };
 
-  const blit = (dest, src, dx, dy) => {
-    for (let y = 0; y < src.height; y += 1) {
+  const blit = (dest, src, dx, dy, clip) => {
+    const clipX = clip?.x ?? 0;
+    const clipY = clip?.y ?? 0;
+    const clipRight = clipX + (clip?.width ?? dest.width);
+    const clipBottom = clipY + (clip?.height ?? dest.height);
+    const startX = Math.max(0, clipX - dx);
+    const startY = Math.max(0, clipY - dy);
+    const endX = Math.min(src.width, clipRight - dx, dest.width - dx);
+    const endY = Math.min(src.height, clipBottom - dy, dest.height - dy);
+    for (let y = startY; y < endY; y += 1) {
       const ty = dy + y;
-      if (ty < 0 || ty >= dest.height) continue;
-      for (let x = 0; x < src.width; x += 1) {
+      for (let x = startX; x < endX; x += 1) {
         const tx = dx + x;
-        if (tx < 0 || tx >= dest.width) continue;
         const s = (y * src.width + x) * 4;
         if (src.rgba[s + 3] < 128) continue;
         dest.rgba.set(src.rgba.subarray(s, s + 4), (ty * dest.width + tx) * 4);
@@ -763,6 +868,13 @@ export async function startStudio() {
   const slotCopy = byId('slot-copy');
   const slotDownload = byId('slot-download');
   const slotBadge = byId('slot-save-badge');
+  const vfxToggle = byId('vfx-toggle');
+  const vfxGallery = byId('vfx-gallery');
+  const vfxPreview = byId('vfx-preview');
+  const vfxPreviewRig = byId('vfx-preview-rig');
+  const vfxPreviewToggle = byId('vfx-preview-toggle');
+  const vfxPreviewMeta = byId('vfx-preview-meta');
+  const vfxStatus = byId('vfx-status');
 
   let rafId = null;
   let lastTs = 0;
@@ -911,6 +1023,36 @@ export async function startStudio() {
       }
     }
     attachments.sort((a, b) => a.z - b.z);
+    const vfxFrames = [];
+    if (vfxBank && vfxEnabled) {
+      for (const ref of action.taxonomy?.vfxRefs ?? []) {
+        if (frameIndex < ref.triggerFrame || (ref.endFrame !== undefined && frameIndex > ref.endFrame)) continue;
+        const asset = vfxBank.assets[ref.vfxId];
+        if (!asset) continue;
+        vfxFrames.push({
+          asset,
+          frame: vfxActionFrameIndex(asset, frameIndex, ref.triggerFrame),
+          layer: ref.layer,
+          offset: ref.offset ?? { x: 0, y: 0 },
+          anchor: ref.anchor,
+        });
+      }
+    }
+    const drawVfx = (layer) => {
+      for (const vfx of vfxFrames) {
+        if (vfx.layer !== layer) continue;
+        const anchor = vfxStageAnchorPosition(vfx.anchor, bundle.cell, vp, sockets);
+        if (!anchor) continue;
+        const sprite = sliceFrame(renderSprite(vfx.asset.strip, stateSnapshot.palette), vfx.frame, vfx.asset.cell);
+        blit(
+          camera,
+          sprite,
+          Math.round(anchor.x - sprite.width / 2 + vfx.offset.x),
+          Math.round(anchor.y - sprite.height / 2 + vfx.offset.y),
+          { x: 0, y: vp.baseOffsetY, width: bundle.cell, height: bundle.cell },
+        );
+      }
+    };
     const drawList = (layer) => {
       for (const att of attachments) {
         if (att.resolved.layer !== layer) continue;
@@ -929,7 +1071,9 @@ export async function startStudio() {
     };
 
     let result = camera;
-    for (const layer of layersForView(view)) {
+    const layerOrder = layersForView(view);
+    drawVfx('back');
+    for (const layer of layerOrder) {
       if (layer === 'back') {
         if (topTransformed && hairTop.layer === 'back') drawHairTop();
         drawList('back');
@@ -949,9 +1093,11 @@ export async function startStudio() {
       } else if (layer === 'front') {
         drawList('front');
       } else if (layer === 'outline') {
+        drawVfx('front');
         if (stateSnapshot.outline) result = applyOutline(camera);
       }
     }
+    if (!layerOrder.includes('outline')) drawVfx('front');
     if (stateSnapshot.flip || mirrored) result = mirror(result);
     return result;
   };
@@ -1072,7 +1218,7 @@ export async function startStudio() {
 
   const stageFrameCache = new Map();
   const frameCanvas = (stateSnapshot, frameIndex) => {
-    const key = `${composeVersion}|${stateSnapshot.action}|${stateSnapshot.dir ?? ''}|${stateSnapshot.weapon ?? ''}|${stateSnapshot.hat ?? ''}|${stateSnapshot.outfit}|${stateSnapshot.palette}|${stateSnapshot.outline}|${stateSnapshot.flip}|${stateSnapshot.hairBangs}|${stateSnapshot.hairBack}|${stateSnapshot.hairTop}|${frameIndex}`;
+    const key = `${composeVersion}|${stateSnapshot.action}|${stateSnapshot.dir ?? ''}|${stateSnapshot.weapon ?? ''}|${stateSnapshot.hat ?? ''}|${stateSnapshot.outfit}|${stateSnapshot.palette}|${stateSnapshot.outline}|${stateSnapshot.flip}|${stateSnapshot.hairBangs}|${stateSnapshot.hairBack}|${stateSnapshot.hairTop}|${vfxEnabled}|${vfxBankVersion}|${frameIndex}`;
     let canvas = stageFrameCache.get(key);
     if (!canvas) {
       canvas = canvasFromRgba(composeFrame(stateSnapshot, frameIndex));
@@ -1280,6 +1426,107 @@ export async function startStudio() {
     );
   };
   const drawGearThumb = (canvas, gear, preset) => drawSpriteThumb(canvas, renderSprite(gear.sprite, preset));
+  const currentVfxAsset = () => (selectedVfxId ? vfxBank?.assets[selectedVfxId] ?? null : null);
+  const syncVfxToggle = () => {
+    const toggleState = vfxToggleState(vfxEnabled);
+    vfxToggle.setAttribute('aria-pressed', toggleState.ariaPressed);
+    vfxToggle.textContent = toggleState.label;
+    vfxPreviewRig?.setAttribute('show-vfx', String(vfxEnabled));
+  };
+  const drawVfxPreview = () => {
+    const asset = currentVfxAsset();
+    const frame = vfxPreviewRig?.frame ?? null;
+    const ctx = vfxPreview.getContext('2d');
+    ctx.clearRect(0, 0, vfxPreview.width, vfxPreview.height);
+    if (!asset || !vfxEnabled || !frame) {
+      vfxPreview.setAttribute('aria-label', asset ? `${asset.label}, VFX off` : 'VFX preview unavailable');
+      return;
+    }
+    if (vfxPreview.width !== frame.width || vfxPreview.height !== frame.height) {
+      vfxPreview.width = frame.width;
+      vfxPreview.height = frame.height;
+    }
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(frame.rgba), frame.width, frame.height), 0, 0);
+    vfxPreview.setAttribute('aria-label', `${asset.label}, runtime VFX preview`);
+  };
+  const tickVfxPreview = () => {
+    if (!vfxPlaying) return;
+    drawVfxPreview();
+    vfxRafId = requestAnimationFrame(tickVfxPreview);
+  };
+  const setVfxPlaying = (playing) => {
+    vfxPlaying = playing && Boolean(currentVfxAsset());
+    if (vfxRafId !== null) cancelAnimationFrame(vfxRafId);
+    vfxRafId = null;
+    vfxPreviewRig?.setAttribute('paused', String(!vfxPlaying));
+    vfxPreviewToggle.setAttribute('aria-pressed', String(vfxPlaying));
+    vfxPreviewToggle.textContent = vfxPlaying ? 'Pause' : 'Play';
+    drawVfxPreview();
+    if (vfxPlaying) vfxRafId = requestAnimationFrame(tickVfxPreview);
+  };
+  const selectVfxAsset = (id) => {
+    selectedVfxId = id;
+    for (const button of vfxGallery.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.vfxId === id));
+    }
+    const asset = currentVfxAsset();
+    if (asset) {
+      const frameCount = asset.strip.width / asset.cell;
+      vfxPreviewMeta.textContent = `${asset.label} · ${frameCount} frames · ${asset.frameDurationMs} ms · ${asset.loop ? 'loop' : 'once'}`;
+      vfxPreviewRig.rig = vfxPreviewBundle(asset);
+      vfxPreviewRig.vfxBank = vfxBank;
+      vfxPreviewRig.setAttribute('action', 'preview');
+      vfxPreviewRig.setAttribute('show-vfx', String(vfxEnabled));
+      vfxPreviewRig.setAttribute('paused', String(!vfxPlaying));
+    }
+    drawVfxPreview();
+    if (vfxPlaying) setVfxPlaying(true);
+  };
+  const buildVfxGallery = () => {
+    vfxGallery.replaceChildren();
+    for (const item of vfxGalleryItems(vfxBank)) {
+      const button = el('button', 'item-card vfx-item');
+      button.type = 'button';
+      button.dataset.vfxId = item.id;
+      button.setAttribute('aria-pressed', String(item.id === selectedVfxId));
+      const thumb = el('span', 'item-thumb');
+      const canvas = el('canvas');
+      canvas.width = 56;
+      canvas.height = 56;
+      canvas.setAttribute('aria-hidden', 'true');
+      const asset = vfxBank.assets[item.id];
+      drawSpriteThumb(canvas, sliceFrame(renderSprite(asset.strip, 'original'), 0, asset.cell));
+      thumb.append(canvas);
+      button.append(thumb, el('span', 'item-label', item.label));
+      button.addEventListener('click', () => selectVfxAsset(item.id));
+      vfxGallery.append(button);
+    }
+  };
+  const loadVfx = async () => {
+    try {
+      vfxBank = await fetchVfxBank();
+      const { definePxsRig } = await import('../vendor/render-canvas2d/src/index.js');
+      definePxsRig();
+      vfxBankVersion += 1;
+      if (vfxPreviewRig) vfxPreviewRig.vfxBank = vfxBank;
+      vfxToggle.disabled = false;
+      vfxPreviewToggle.disabled = false;
+      buildVfxGallery();
+      const first = vfxGalleryItems(vfxBank)[0];
+      if (first) selectVfxAsset(first.id);
+      vfxStatus.textContent = `${vfxGalleryItems(vfxBank).length} VFX assets loaded · select a preview`;
+      syncVfxToggle();
+      setVfxPlaying(!(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false));
+      stageFrameCache.clear();
+      if (state) renderAll();
+    } catch (error) {
+      vfxToggle.disabled = true;
+      vfxPreviewToggle.disabled = true;
+      vfxPreviewMeta.textContent = 'VFX unavailable';
+      vfxStatus.textContent = `VFX bank unavailable: ${error instanceof Error ? error.message : String(error)}`;
+      drawVfxPreview();
+    }
+  };
   const trimSpriteToOpaque = (sprite) => {
     let x0 = sprite.width, y0 = sprite.height, x1 = -1, y1 = -1;
     for (let y = 0; y < sprite.height; y += 1) {
@@ -2300,6 +2547,14 @@ export async function startStudio() {
     bumpComposition();
     renderAll();
   });
+  vfxToggle.addEventListener('click', () => {
+    vfxEnabled = !vfxEnabled;
+    syncVfxToggle();
+    stageFrameCache.clear();
+    if (state) renderAll();
+    drawVfxPreview();
+  });
+  vfxPreviewToggle.addEventListener('click', () => setVfxPlaying(!vfxPlaying));
 
   downloadButton.addEventListener('click', () => {
     const scale = state.zoom;
@@ -2518,6 +2773,7 @@ export async function startStudio() {
 
   // Initial UI build
   stageCanvas.closest('.stage-panel')?.setAttribute('aria-busy', 'false');
+  void loadVfx();
   try {
     rigs = await fetchRigsManifest();
     const defaultRig = rigs.find((rig) => rig.default === true) ?? rigs[0];

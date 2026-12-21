@@ -55,6 +55,7 @@ import type {
   SocketPose,
   WeaponCarryMode,
 } from './rig-types.ts';
+import type { VfxBank } from './vfx-types.ts';
 
 export interface RigPlayer {
   play(actionId: string): void;
@@ -67,6 +68,8 @@ export interface RigPlayer {
   setHairMode(mode: HairOcclusionMode | null): void;
   setCarryMode(mode: WeaponCarryMode | null): void;
   setUnifiedOutline(on: boolean): void;
+  setVfxBank(bank: VfxBank | undefined): void;
+  setShowVfx(on: boolean): void;
   setSpeed(speed: number): void;
   step(dtMs: number): RigRenderState;
   renderFrame(): RgbaSprite;
@@ -497,6 +500,8 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
   let hairModeOverride: HairOcclusionMode | null = null;
   let carryModeOverride: WeaponCarryMode | null = null;
   let unifiedOutline = false;
+  let vfxBank = bundle.vfxBank;
+  let showVfx = bundle.showVfx ?? true;
   let speed = 1;
   let elapsedMs = 0;
   let finished = false;
@@ -639,6 +644,14 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
     unifiedOutline = on;
   }
 
+  function setVfxBank(bank: VfxBank | undefined): void {
+    vfxBank = bank;
+  }
+
+  function setShowVfx(on: boolean): void {
+    showVfx = on;
+  }
+
   function setSpeed(nextSpeed: number): void {
     if (typeof nextSpeed !== 'number' || !Number.isFinite(nextSpeed) || nextSpeed <= 0) {
       throw new RangeError(`speed must be a positive finite number (got ${String(nextSpeed)})`);
@@ -761,6 +774,13 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
       zOrder: view.zOrder ?? DEFAULT_Z_ORDER,
       unifiedOutline,
       flipX: resolved.mirrored,
+      vfxBank,
+      vfxRefs: action.taxonomy?.vfxRefs,
+      actionId,
+      frameIndex,
+      direction,
+      showVfx,
+      palette,
     });
   }
 
@@ -775,6 +795,8 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
     setHairMode,
     setCarryMode,
     setUnifiedOutline,
+    setVfxBank,
+    setShowVfx,
     setSpeed,
     step,
     renderFrame,
