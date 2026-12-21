@@ -399,14 +399,14 @@ test('setters update outfit, weapon, hat, palette, hairMode, carryMode, outline 
   assertSameFrame(player.renderFrame(), plain);
 });
 
-test('renders all 23 side actions with outfit, weapon, hat and LUT deterministically', () => {
+test('renders all 33 side actions with outfit, weapon, hat and LUT deterministically', () => {
   const player = createRigPlayer(SIDE);
   player.setOutfit('adventurer_tunic');
   player.setWeapon('iron_sword');
   player.setHat('wizard_hat');
   player.setPalette('ember');
   const actionIds = Object.keys(SIDE.actions).sort();
-  assert.deepEqual(actionIds, ['attack', 'attack_dual', 'attack_heavy', 'attack_heavy_1', 'attack_heavy_2', 'attack_heavy_spin', 'attack_sword_1', 'attack_sword_2', 'attack_sword_3', 'attack_unarmed', 'cast', 'death', 'fall', 'guard', 'hit', 'idle', 'jump', 'parry_recoil', 'roll', 'run', 'skid', 'walk', 'walk_exhausted']);
+  assert.deepEqual(actionIds, ['attack', 'attack_bow', 'attack_bow_1', 'attack_bow_2', 'attack_bow_3', 'attack_dual', 'attack_heavy', 'attack_heavy_1', 'attack_heavy_2', 'attack_heavy_spin', 'attack_lantern_swing', 'attack_polearm', 'attack_rapier_thrust', 'attack_scythe_cleave', 'attack_staff', 'attack_sword_1', 'attack_sword_2', 'attack_sword_3', 'attack_unarmed', 'attack_whip_arc', 'cast', 'death', 'fall', 'guard', 'hit', 'idle', 'jump', 'parry_recoil', 'roll', 'run', 'skid', 'walk', 'walk_exhausted']);
   for (const actionId of actionIds) {
     player.play(actionId);
     const state = player.step(0);
