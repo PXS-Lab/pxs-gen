@@ -126,6 +126,9 @@ test('COZY_48_ISO8_PROFILE exposes the exact iso8 contract and is registered', (
   assert.deepEqual(p.body, COZY_48_PROFILE.body);
   assert.deepEqual(p.ikParams, COZY_48_PROFILE.ikParams);
   assert.deepEqual(p.sockets, COZY_48_PROFILE.sockets);
+  assert.notEqual(p.sockets, COZY_48_PROFILE.sockets);
+  assert.notEqual(p.sockets.head_top, COZY_48_PROFILE.sockets.head_top);
+  assert.notEqual(p.sockets.head_top.offset, COZY_48_PROFILE.sockets.head_top.offset);
   assert.deepEqual(p.capabilities, COZY_48_PROFILE.capabilities);
   assert.deepEqual(PROFILE_ARCHETYPE, { cozy_48_iso8: 'cozy_48' });
 });
@@ -147,10 +150,20 @@ test('COZY_48_PROFILE topdown4 contract stays unchanged', () => {
   assert.equal(p.capabilities.actions[0], 'walk');
 });
 
-test('RigProfileId includes cozy_48_iso8 in workspace and runtime contracts', () => {
-  const workspaceId: RigProfileId = 'cozy_48_iso8';
-  const runtimeId: RuntimeRigProfileId = workspaceId;
-  assert.equal(runtimeId, 'cozy_48_iso8');
+// Compile-only assertion: `npm run typecheck` verifies workspace and runtime RigProfileId agree.
+const workspaceProfileId: RigProfileId = 'cozy_48_iso8';
+const runtimeProfileId: RuntimeRigProfileId = workspaceProfileId;
+
+test('COZY_48_ISO8_PROFILE socket mutation cannot alter COZY_48_PROFILE', () => {
+  const snapshot = structuredClone(COZY_48_PROFILE.sockets);
+  const offset = COZY_48_ISO8_PROFILE.sockets.head_top.offset!;
+  const originalY = offset.y;
+  try {
+    offset.y = 999;
+    assert.deepEqual(COZY_48_PROFILE.sockets, snapshot);
+  } finally {
+    offset.y = originalY;
+  }
 });
 
 test('iso8 resolves all eight directions with the declared mirror map', () => {

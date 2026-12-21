@@ -186,6 +186,31 @@ function syntheticRawCard(layout: '1x4' | '2x4'): Uint8Array {
   return encodeRgbaPng({ width, height, rgba });
 }
 
+function syntheticCozyRawCard(): Uint8Array {
+  const cfg = ARCH_GRID_2X4.cozy_48;
+  const scale = 8;
+  const width = cfg.grid[0] * scale;
+  const height = cfg.grid[1] * scale;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let offset = 0; offset < rgba.length; offset += 4) rgba.set([255, 0, 255, 255], offset);
+  for (let frame = 0; frame < 8; frame += 1) {
+    const row = Math.floor(frame / 4);
+    const col = frame % 4;
+    const vx0 = cfg.x_bounds[col]!;
+    const vy0 = cfg.y_bounds[row]!;
+    for (let y = vy0 + 10; y <= vy0 + 40; y += 1) {
+      for (let x = vx0 + 10; x <= vx0 + 24; x += 1) {
+        for (let yy = y * scale; yy < (y + 1) * scale; yy += 1) {
+          for (let xx = x * scale; xx < (x + 1) * scale; xx += 1) {
+            rgba.set([90, 130, 190, 255], (yy * width + xx) * 4);
+          }
+        }
+      }
+    }
+  }
+  return encodeRgbaPng({ width, height, rgba });
+}
+
 function extractionTelemetry(result: ExtractResult): Omit<ExtractResult, 'strip'> {
   const { strip: _strip, ...telemetry } = result;
   return telemetry;
@@ -356,6 +381,35 @@ test('AC-4 extract 2x4 writes eight normalized frames and retains direction in t
   const telemetry = readJson<ExtractResult>(join(out, 'telemetry.json'));
   assert.equal(telemetry.layout, '2x4');
   assert.equal(telemetry.frames.length, 8);
+});
+
+test('AC-4 extract supports cozy_48_iso8 through the cozy_48 archetype and rejects invalid layouts cleanly', (t) => {
+  const root = makeTemp(t, 'pxs-cli-extract-cozy-iso8-');
+  const input = join(root, 'raw-cozy-2x4.png');
+  writeFileSync(input, syntheticCozyRawCard());
+  const image = decodePng(readFileSync(input), { maxDimension: 4096 });
+
+  const expected2x4 = extractNb3(image, { archetype: 'cozy_48', layout: '2x4' });
+  const out2x4 = join(root, 'out-2x4');
+  assertSuccess(runCli([
+    'extract', '--input', input, '--profile', 'cozy_48_iso8', '--layout', '2x4', '--dir', 'S', '--out', out2x4,
+  ]));
+  assertExtractOutputs(out2x4, expected2x4, 'S');
+  assert.equal(readJson<ExtractResult>(join(out2x4, 'telemetry.json')).frames.length, 8);
+
+  const expectedAuto = extractNb3(image, { archetype: 'cozy_48', layout: 'auto' });
+  const outAuto = join(root, 'out-auto');
+  assertSuccess(runCli([
+    'extract', '--input', input, '--profile', 'cozy_48_iso8', '--out', outAuto,
+  ]));
+  assertExtractOutputs(outAuto, expectedAuto, 'R');
+  assert.equal(readJson<ExtractResult>(join(outAuto, 'telemetry.json')).layout, '2x4');
+
+  for (const layout of ['3x4', '4x4']) {
+    assertFailure(runCli([
+      'extract', '--input', input, '--profile', 'cozy_48_iso8', '--layout', layout, '--out', join(root, `out-${layout}`),
+    ]), { codes: ['INPUT_INVALID'], message: new RegExp(layout) });
+  }
 });
 
 test('AC-4 extract --preserve-air-lift keeps the jump apex above its grounded foot line', (t) => {

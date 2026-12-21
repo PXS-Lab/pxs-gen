@@ -358,6 +358,7 @@ export const COZY_48_ISO8_PROFILE: RigProfile = {
     ],
     facingYawDeg: 0,
   },
+  sockets: structuredClone(COZY_48_PROFILE.sockets),
 };
 
 export const RIG_PROFILES: Readonly<Partial<Record<RigProfileId, RigProfile>>> = {
