@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "parry_recoil",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 110,
+  "loop": false,
+  "weaponSocket": "weapon_float",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "parry_recoil",
+    "category": "defense",
+    "weaponClass": "any",
+    "styleVariant": "default",
+    "aliases": ["parry_recoil"]
+  },
+  "frames": [
+    { "bob": -1.6, "leanDeg": 4, "legRFwd": -4.0, "legLFwd": 4.6, "footRLift": 0, "footLLift": 0, "toeRPitch": -4, "toeLPitch": 4, "armRSwing": 84, "armLSwing": 62, "elbowRBend": 54, "elbowLBend": 76 },
+    { "bob": -3.0, "leanDeg": -18, "legRFwd": -6.4, "legLFwd": 5.2, "footRLift": 0, "footLLift": 2.4, "toeRPitch": -12, "toeLPitch": -24, "armRSwing": 34, "armLSwing": 86, "elbowRBend": 88, "elbowLBend": 64 },
+    { "bob": -2.2, "leanDeg": -10, "legRFwd": -5.6, "legLFwd": 4.8, "footRLift": 1.6, "footLLift": 0, "toeRPitch": -28, "toeLPitch": 6, "armRSwing": 48, "armLSwing": 72, "elbowRBend": 72, "elbowLBend": 82 },
+    { "bob": -0.8, "leanDeg": 2, "legRFwd": -3.0, "legLFwd": 3.4, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 24, "armLSwing": 36, "elbowRBend": 42, "elbowLBend": 48 }
+  ]
+}

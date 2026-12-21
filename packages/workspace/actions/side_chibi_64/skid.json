@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "skid",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 140,
+  "loop": false,
+  "weaponSocket": "weapon_float",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "skid",
+    "category": "locomotion",
+    "weaponClass": "any",
+    "styleVariant": "default",
+    "aliases": ["skid"]
+  },
+  "frames": [
+    { "bob": -2.0, "leanDeg": -16, "legRFwd": 7.8, "legLFwd": -5.6, "footRLift": 0, "footLLift": 1.8, "toeRPitch": -18, "toeLPitch": 8, "armRSwing": 64, "armLSwing": 78, "elbowRBend": 30, "elbowLBend": 38 },
+    { "bob": -3.0, "leanDeg": -20, "legRFwd": 10.0, "legLFwd": -7.0, "footRLift": 0, "footLLift": 2.6, "toeRPitch": -24, "toeLPitch": 12, "armRSwing": 76, "armLSwing": 88, "elbowRBend": 24, "elbowLBend": 32 },
+    { "bob": -2.4, "leanDeg": -14, "legRFwd": 8.8, "legLFwd": -6.2, "footRLift": 0, "footLLift": 1.4, "toeRPitch": -16, "toeLPitch": 6, "armRSwing": 58, "armLSwing": 72, "elbowRBend": 34, "elbowLBend": 42 },
+    { "bob": -0.8, "leanDeg": -4, "legRFwd": 5.2, "legLFwd": -3.6, "footRLift": 0, "footLLift": 0, "toeRPitch": -6, "toeLPitch": 0, "armRSwing": 32, "armLSwing": 44, "elbowRBend": 26, "elbowLBend": 30 }
+  ]
+}

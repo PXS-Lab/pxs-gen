@@ -422,7 +422,16 @@ export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameI
 
   const chestC = xform([0, body.chestY + bob + airLift, 0]);
   const waistC = xform([0, body.waistY + bob + airLift, 0]);
-  const headBody = rotXLocal([0, body.headY + bob + airLift, 0.3], piv[0], piv[1], piv[2], leanDeg * 0.15);
+  const shoulderC = xform([0, body.shY + bob + airLift, 0]);
+  const headPoint: Vec3 = [0, body.headY + bob + airLift, 0.3];
+  const leanAbs = Math.abs(leanDeg);
+  const headFollow = actionId === 'roll'
+    ? Math.min(0.9, 0.35 + (leanAbs - 15) * 0.006)
+    : Math.min(0.35, 0.15 + (leanAbs - 15) * 0.002);
+  const headBody = leanAbs > 15
+    ? rotXLocal(headPoint, shoulderC[0], shoulderC[1], shoulderC[2], leanDeg * headFollow)
+    : rotXLocal(headPoint, piv[0], piv[1], piv[2], leanDeg * 0.15);
+  const neckEnd: Vec3 = [headBody[0], headBody[1] - body.headRy * 0.55, headBody[2]];
   const headWorld = localToWorld(headBody[0], headBody[1], headBody[2], bodyYawRad);
   const shYaw = Math.sin(headYawRad), chYaw = Math.cos(headYawRad);
   const headLocal: Vec3 = [headWorld[0] * chYaw - headWorld[2] * shYaw, headWorld[1], headWorld[0] * shYaw + headWorld[2] * chYaw];
@@ -466,6 +475,9 @@ export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameI
   cv.drawCapsule(lArm.sh, lArm.el, ik.armRa, ik.armRb, bodyYawRad, PID.lArm, COLORS.left, 0.1);
   cv.drawCapsule(lArm.el, lArm.hand, ik.armRb, ik.armRb * 1.05, bodyYawRad, PID.lArm, COLORS.left, 0.12);
   cv.drawEllipsoid(lArm.hand, ik.handR, ik.handR * 0.95, ik.handR, bodyYawRad, PID.lArm, COLORS.left, 0.16);
+  if (Math.abs(leanDeg) > 15) {
+    cv.drawCapsule(shoulderC, neckEnd, ik.armRb * 0.8, ik.handR * 0.65, bodyYawRad, PID.neck, COLORS.mid, 0.2);
+  }
   cv.drawEllipsoid(headLocal, body.headRx, body.headRy, body.headRz, headYawRad, PID.head, COLORS.mid, 0.55);
 
   const art = finalizeArt(cv, profile, headWorld, headYawRad);

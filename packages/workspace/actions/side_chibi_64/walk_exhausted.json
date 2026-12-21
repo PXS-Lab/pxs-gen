@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "walk_exhausted",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 240,
+  "loop": true,
+  "weaponSocket": "weapon_float",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "walk_exhausted",
+    "category": "locomotion",
+    "weaponClass": "any",
+    "styleVariant": "default",
+    "aliases": ["walk_exhausted"]
+  },
+  "frames": [
+    { "bob": 1.2, "leanDeg": 8, "legRFwd": -2.0, "legLFwd": 2.2, "footRLift": 0, "footLLift": 1.8, "toeRPitch": 0, "toeLPitch": -14, "armRSwing": -18, "armLSwing": 22, "elbowRBend": 26, "elbowLBend": 30 },
+    { "bob": 0.2, "leanDeg": 10, "legRFwd": -4.2, "legLFwd": 4.0, "footRLift": 1.2, "footLLift": 0, "toeRPitch": -18, "toeLPitch": 2, "armRSwing": 12, "armLSwing": -10, "elbowRBend": 34, "elbowLBend": 24 },
+    { "bob": 1.0, "leanDeg": 9, "legRFwd": 1.6, "legLFwd": -1.8, "footRLift": 1.4, "footLLift": 0, "toeRPitch": -8, "toeLPitch": 0, "armRSwing": -16, "armLSwing": 20, "elbowRBend": 28, "elbowLBend": 32 },
+    { "bob": 0.0, "leanDeg": 11, "legRFwd": 4.0, "legLFwd": -4.4, "footRLift": 0, "footLLift": 2.0, "toeRPitch": 2, "toeLPitch": -16, "armRSwing": 10, "armLSwing": -8, "elbowRBend": 36, "elbowLBend": 26 }
+  ]
+}
