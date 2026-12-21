@@ -48,6 +48,13 @@ const RIGS = [
     layers: 101,
     rawSha256: 'cc1160a871556265a40b70a5fb78aebc1c06d2c0e0425412de78a2a4140fbc76',
   },
+  {
+    id: 'cozy_48_iso8',
+    path: 'packages/workspace/rigs/cozy_48_iso8/rig.json',
+    viewerPath: 'packages/viewer/assets/cozy48-iso8-data.json',
+    layers: 167,
+    rawSha256: '261ef447f340f73c7d2b31e81e3cf112f9ef2728267814dffafdaf5561ac65da',
+  },
 ] as const;
 
 const INDICES = Uint8Array.from([0, 0, 1, 1, 1, 2, 2, 2, 2, 0]);
@@ -165,7 +172,7 @@ test('all shipped rig JSON files are compact', async () => {
   }
 });
 
-test('all 500 shipped indexed layers use rle-b64/1 and decode at their declared size', async () => {
+test('all 667 shipped indexed layers use rle-b64/1 and decode at their declared size', async () => {
   for (const rig of RIGS) {
     const refs = indexedLayers(await loadRig(rig.path));
     assert.equal(refs.length, rig.layers, `${rig.id} indexed layer count`);

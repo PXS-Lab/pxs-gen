@@ -7,7 +7,7 @@ import {
   decodePng,
   encodeRgbaPng,
   extractNb3,
-  getRigProfile,
+  PROFILE_ARCHETYPE,
   RIG_PROFILES,
   type Archetype,
   type ExtractLayout,
@@ -53,7 +53,7 @@ export async function runExtract(args: readonly string[]): Promise<WorkspaceComm
   if (!Object.hasOwn(RIG_PROFILES, profileId)) {
     throw new CliError('INPUT_INVALID', `unsupported rig profile: ${profileId} (supported: ${Object.keys(RIG_PROFILES).join(', ')})`);
   }
-  const archetype = getRigProfile(profileId).id as Archetype;
+  const archetype = (PROFILE_ARCHETYPE[profileId as keyof typeof PROFILE_ARCHETYPE] ?? profileId) as Archetype;
   if (layout === '2x4' && !Object.hasOwn(ARCH_GRID_2X4, archetype)) {
     throw new CliError('INPUT_INVALID', `2x4 layout unsupported for profile ${profileId}`);
   }
