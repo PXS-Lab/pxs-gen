@@ -164,7 +164,7 @@ const EXISTING_ACTION_OBJECT_SHA256: Record<string, string> = {
   jump: '8ef7d0e3a2bf539a62314a67cee09b10f056692e6a4021deb4eaf27191d4fd2d',
   attack: '2fa96e598d35a45c2a00504e2b84f22cad84fa0617fc833ff1bd0f212cf4ae5d',
   hit: '5426859fcf45019b8ea147bc65185a70da3444dcc89e1a4ee255a3238daf84bd',
-  cast: 'dfcb48bfc46258209201e00e5b07bc8012dd4daa063b61fc2b8926507094b012',
+  cast: '22ef0e39facecd13b5f76455e8e37d21442f8bd066118ab93f35f2c27716a7c1',
 };
 
 const EXISTING_FRAME_BASELINES: Record<string, string[]> = {
@@ -431,8 +431,8 @@ test('run and cast remain preset-owned while rig taxonomy carries their default 
     cast: {
       category: 'combat',
       vfxRefs: [
-        { vfxId: 'vfx_cast_charge', layer: 'back', triggerFrame: 0, endFrame: 1, anchor: 'weapon_float', offset: { x: 1, y: 0 } },
-        { vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3, anchor: 'weapon_float', offset: { x: 2, y: 0 } },
+        { vfxId: 'vfx_cast_charge', layer: 'back', triggerFrame: 0, endFrame: 1, anchor: 'weapon_float', offset: { x: -2, y: 0 } },
+        { vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3, anchor: 'weapon_float', offset: { x: -6, y: 0 } },
       ],
     },
   } as const;

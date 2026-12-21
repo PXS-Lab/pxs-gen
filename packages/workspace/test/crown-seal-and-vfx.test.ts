@@ -703,8 +703,8 @@ const SIDE_CHIBI_VFX_REFS: Record<string, AnchoredVfxRef[]> = {
   attack_sword_2: [{ vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 1, endFrame: 2, anchor: 'hand_R', offset: { x: 12, y: 0 } }],
   attack_sword_3: [{ vfxId: 'vfx_slash_after', layer: 'front', triggerFrame: 2, endFrame: 3, anchor: 'hand_R', offset: { x: 12, y: 2 } }],
   cast: [
-    { vfxId: 'vfx_cast_charge', layer: 'back', triggerFrame: 0, endFrame: 1, anchor: 'weapon_float', offset: { x: 1, y: 0 } },
-    { vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3, anchor: 'weapon_float', offset: { x: 2, y: 0 } },
+    { vfxId: 'vfx_cast_charge', layer: 'back', triggerFrame: 0, endFrame: 1, anchor: 'weapon_float', offset: { x: -2, y: 0 } },
+    { vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3, anchor: 'weapon_float', offset: { x: -6, y: 0 } },
   ],
   roll: [{ vfxId: 'vfx_roll_ball', layer: 'back', triggerFrame: 0, endFrame: 3, anchor: { x: 32, y: 46 }, offset: { x: 0, y: 0 } }],
   skid: [{ vfxId: 'vfx_skid_dust', layer: 'back', triggerFrame: 0, endFrame: 2, anchor: { x: 24, y: 54 }, offset: { x: 0, y: 0 } }],
