@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
+import { ARCH_GRID_2X4 } from '../src/extract.ts';
+import { encodePng } from '../src/png.ts';
 import { composeRigFrame } from '../src/rig-compositor.ts';
 import type { RgbaSprite } from '../src/rig-compositor.ts';
 import {
@@ -23,11 +25,17 @@ import {
 } from '../src/rig-pipeline.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const PXS_ROOT = '/Users/bibi/workspace/organizations/pxs-lab/pxs-gen';
-const RAW_ROOTS = {
-  cozy_48_iso8: join(PXS_ROOT, '.mstar/notes/2026-12-21/wave7-iso8-raw'),
-  studio_64_iso8: join(PXS_ROOT, '.mstar/notes/2026-12-21/wave8-studio64-iso8-raw'),
-} as const;
+const CARD_SCALE = 8;
+const EYE = [18, 18, 28] as const;
+const EMERALD = [40, 200, 150] as const;
+const SKIN = [246, 200, 160] as const;
+const HAIR = [110, 65, 35] as const;
+const BODY = [90, 130, 190] as const;
+const TUNIC = [120, 150, 190] as const;
+const COLLAR = [170, 200, 230] as const;
+
+type Iso8Direction = 'S' | 'SE' | 'E' | 'NE' | 'N';
+type RawLayer = 'base' | 'hair' | 'outfit';
 
 interface HeadBounds { x0: number; y0: number; x1: number; y1: number }
 
@@ -61,21 +69,32 @@ function isOutlineColor(r: number, g: number, b: number): boolean {
 
 interface CrownExposure { skin: number; outline: number }
 
+function referenceHeadTopY(profile: RigProfile): number {
+  const sideIdentity = Math.round(profile.footY - profile.body.headY - profile.body.headRy);
+  if (sideIdentity >= 0 && sideIdentity < profile.cell) return sideIdentity;
+  const pitchCos = Math.sqrt(Math.max(0, 1 - profile.perspective.pitchSin * profile.perspective.pitchSin));
+  return Math.round(profile.footY - profile.body.headY * pitchCos - profile.body.headRy);
+}
+
 function measureCrownExposure(
   composed: RgbaSprite,
   hair: { bangs: RgbaSprite; back: RgbaSprite; top: RgbaSprite },
   outfit: RgbaSprite,
   profile: RigProfile,
   direction: string,
+  headTopY: number,
 ): CrownExposure {
   const cell = profile.cell;
   const head = headBounds(profile);
-  const faceTop = Math.max(head.y0, Math.floor((head.y0 + head.y1) / 2));
-  const neckCut = Math.min(cell, Math.ceil(profile.neckY * cell));
+  const headDy = Math.round(headTopY - referenceHeadTopY(profile));
+  const y0 = Math.max(0, Math.min(cell, head.y0 + headDy));
+  const y1 = Math.max(0, Math.min(cell - 1, head.y1 + headDy));
+  const faceTop = Math.max(y0, Math.floor((y0 + y1) / 2));
+  const neckCut = Math.min(cell, Math.ceil(profile.neckY * cell) + headDy);
   const backFacing = direction === 'N' || direction === 'NE' || direction === 'NW';
-  const crownEnd = backFacing ? Math.min(head.y1 + 1, neckCut) : Math.min(faceTop, neckCut);
+  const crownEnd = backFacing ? Math.min(y1 + 1, neckCut) : Math.min(faceTop, neckCut);
   let skin = 0, outline = 0;
-  for (let y = head.y0; y < crownEnd; y += 1) {
+  for (let y = y0; y < crownEnd; y += 1) {
     for (let x = head.x0; x <= head.x1; x += 1) {
       const p = (y * cell + x) * 4;
       if (composed.rgba[p + 3]! < 128) continue;
@@ -91,7 +110,6 @@ function measureCrownExposure(
   return { skin, outline };
 }
 
-/** Dark paired-component eye detector (matches compile proof); rejects warm skin and magenta fringe. */
 function countDarkEyePixels(frame: RgbaSprite, profile: RigProfile, hairLayers?: readonly RgbaSprite[]): number[] {
   const cell = profile.cell;
   const head = headBounds(profile);
@@ -208,49 +226,149 @@ function countFaceSkinPixels(frame: RgbaSprite, profile: RigProfile): number {
   return count;
 }
 
+/** Synthetic cozy_48_iso8 2x4 raw cards; hair starts below the bald crown so the base compiler leaks crown rows. */
+function makeCozyIso8RawSheet(direction: Iso8Direction, layer: RawLayer): Uint8Array {
+  const cfg = ARCH_GRID_2X4.cozy_48;
+  const [gw, gh] = cfg.grid;
+  const width = gw * CARD_SCALE;
+  const height = gh * CARD_SCALE;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) rgba.set([255, 0, 255, 255], i * 4);
+  const paint = (frame: number, cx0: number, cy0: number, cx1: number, cy1: number, color: readonly [number, number, number]): void => {
+    const row = Math.floor(frame / 4);
+    const col = frame % 4;
+    const vx0 = cfg.x_bounds[col]!;
+    const vy0 = cfg.y_bounds[row]!;
+    for (let y0 = cy0; y0 <= cy1; y0 += 1) {
+      for (let x0 = cx0; x0 <= cx1; x0 += 1) {
+        const vx = vx0 + x0 - 6;
+        const vy = cfg.row_base_y[row]! - cfg.foot_y + y0;
+        if (vx < cfg.x_bounds[col]! || vx >= cfg.x_bounds[col + 1]!) continue;
+        if (vy < cfg.y_bounds[row]! || vy >= cfg.y_bounds[row + 1]!) continue;
+        for (let y = vy * CARD_SCALE; y < (vy + 1) * CARD_SCALE; y += 1) {
+          for (let x = vx * CARD_SCALE; x < (vx + 1) * CARD_SCALE; x += 1) {
+            rgba.set([color[0], color[1], color[2], 255], (y * width + x) * 4);
+          }
+        }
+      }
+    }
+  };
+  for (let f = 0; f < 8; f += 1) {
+    paint(f, 17, 6, 30, 19, SKIN);
+    if (direction === 'S' || direction === 'SE' || direction === 'E') {
+      paint(f, 20, 12, 20, 13, EYE);
+      paint(f, 26, 12, 26, 13, EYE);
+    }
+    paint(f, 19, 20, 28, 40, BODY);
+    if (layer === 'hair') {
+      if (direction === 'NE') {
+        paint(f, 17, 8, 30, 9, HAIR);
+        paint(f, 17, 10, 17, 18, HAIR);
+        paint(f, 30, 10, 30, 18, HAIR);
+      } else {
+        paint(f, 17, 8, 30, 8, HAIR);
+        paint(f, 17, 9, 17, 14, HAIR);
+        paint(f, 30, 9, 30, 14, HAIR);
+      }
+    }
+    if (layer === 'outfit') {
+      paint(f, 19, 21, 28, 40, TUNIC);
+      paint(f, 19, 21, 28, 21, COLLAR);
+    }
+  }
+  return encodePng(width, height, rgba);
+}
+
+/** Synthetic studio_64_iso8 2x4 raw cards; hair starts below the bald crown so the base compiler leaks crown rows. */
+function makeStudioIso8RawSheet(direction: Iso8Direction, layer: RawLayer): Uint8Array {
+  const cfg = ARCH_GRID_2X4.studio_64;
+  const scale = CARD_SCALE;
+  const width = cfg.grid[0] * scale;
+  const height = cfg.grid[1] * scale;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) rgba.set([255, 0, 255, 255], i * 4);
+  const paint = (frame: number, x0: number, y0: number, x1: number, y1: number, color: readonly [number, number, number]): void => {
+    const row = Math.floor(frame / 4);
+    const col = frame % 4;
+    for (let cy = y0; cy <= y1; cy += 1) {
+      for (let cx = x0; cx <= x1; cx += 1) {
+        const vx = cx + cfg.centers[col]! - 32;
+        const vy = cy + cfg.row_base_y[row]! - cfg.foot_y;
+        if (vx < cfg.x_bounds[col]! || vx >= cfg.x_bounds[col + 1]!) continue;
+        if (vy < cfg.y_bounds[row]! || vy >= cfg.y_bounds[row + 1]!) continue;
+        for (let y = vy * scale; y < (vy + 1) * scale; y += 1) {
+          for (let x = vx * scale; x < (vx + 1) * scale; x += 1) {
+            rgba.set([color[0], color[1], color[2], 255], (y * width + x) * 4);
+          }
+        }
+      }
+    }
+  };
+  for (let f = 0; f < 8; f += 1) {
+    paint(f, 26, 6, 37, 21, SKIN);
+    if (direction !== 'NE' && direction !== 'N') {
+      paint(f, 29, 16, 30, 18, EMERALD);
+      paint(f, 34, 16, 35, 18, EMERALD);
+    }
+    paint(f, 27, 22, 36, 58, BODY);
+    if (layer === 'hair') {
+      paint(f, 25, 5, 38, 8, HAIR);
+      paint(f, 24, 9, 25, 21, HAIR);
+      paint(f, 38, 9, 39, 21, HAIR);
+    }
+    if (layer === 'outfit') {
+      paint(f, 26, 22, 37, 58, TUNIC);
+      paint(f, 26, 22, 37, 24, COLLAR);
+    }
+  }
+  return encodePng(width, height, rgba);
+}
+
 interface RigCase {
   id: 'cozy_48_iso8' | 'studio_64_iso8';
   profile: RigProfile;
-  rawPrefix: string;
   outfit: string;
   hatId: string;
   hatOffsetY: number;
   directions: readonly string[];
   usesEmeraldEyes: boolean;
+  makeSheet: (direction: Iso8Direction, layer: RawLayer) => Uint8Array;
 }
 
 const CASES: readonly RigCase[] = [
   {
     id: 'cozy_48_iso8',
     profile: COZY_48_ISO8_PROFILE,
-    rawPrefix: 'cozy_48',
     outfit: 'cozy_tunic',
     hatId: 'cozy_hat',
     hatOffsetY: 4,
     directions: ['NE', 'N', 'SE'],
     usesEmeraldEyes: false,
+    makeSheet: makeCozyIso8RawSheet,
   },
   {
     id: 'studio_64_iso8',
     profile: STUDIO_64_ISO8_PROFILE,
-    rawPrefix: 'studio_64',
     outfit: 'xianxia_robe',
     hatId: 'jade_crown',
     hatOffsetY: 1,
     directions: ['N', 'NE', 'SE'],
     usesEmeraldEyes: true,
+    makeSheet: makeStudioIso8RawSheet,
   },
 ];
 
-async function compileIso8Case(rig: RigCase): Promise<RigCharacterBundle> {
+async function compileIso8Case(rig: RigCase, rawRoot: string): Promise<RigCharacterBundle> {
   const canonical = rig.profile.directions.canonical;
-  const rawDir = RAW_ROOTS[rig.id];
-  const paths = new Map<string, { base: string; outfit: string }>();
+  const paths = new Map<string, { base: string; hair: string; outfit: string }>();
   for (const direction of canonical) {
-    paths.set(direction, {
-      base: join(rawDir, `${rig.rawPrefix}_${direction}_base_body_2x4.png`),
-      outfit: join(rawDir, `${rig.rawPrefix}_${direction}_${rig.outfit}_2x4.png`),
-    });
+    const base = join(rawRoot, `${rig.id}_${direction}_base.png`);
+    const hair = join(rawRoot, `${rig.id}_${direction}_hair.png`);
+    const outfit = join(rawRoot, `${rig.id}_${direction}_outfit.png`);
+    await writeFile(base, rig.makeSheet(direction as Iso8Direction, 'base'));
+    await writeFile(hair, rig.makeSheet(direction as Iso8Direction, 'hair'));
+    await writeFile(outfit, rig.makeSheet(direction as Iso8Direction, 'outfit'));
+    paths.set(direction, { base, hair, outfit });
   }
   const pilotPath = join(REPO_ROOT, `packages/workspace/rigs/${rig.id === 'cozy_48_iso8' ? 'cozy_48_pilot' : 'studio_64_pilot'}/rig.json`);
   const pilot = JSON.parse(await readFile(pilotPath, 'utf8')) as RigCharacterBundle;
@@ -263,7 +381,7 @@ async function compileIso8Case(rig: RigCase): Promise<RigCharacterBundle> {
       loop: true,
       weaponSocket: 'weapon_float',
       directions: Object.fromEntries(canonical.map((direction) => [direction, {
-        rawPath: paths.get(direction)!.outfit,
+        rawPath: paths.get(direction)!.hair,
         baseRawPath: paths.get(direction)!.base,
       }])),
     }],
@@ -287,10 +405,11 @@ async function compileIso8Case(rig: RigCase): Promise<RigCharacterBundle> {
   return bundle;
 }
 
-test('crown seal falsifier: iso8 cozy_48_iso8 NE/N/SE and studio_64_iso8 N/NE/SE expose zero bare-skull crown pixels', async () => {
+test('crown seal falsifier: iso8 cozy_48_iso8 NE/N/SE and studio_64_iso8 N/NE/SE expose zero bare-skull crown pixels', async (t) => {
+  const rawRoot = await mkdtemp(join(tmpdir(), 'pxs-crown-seal-'));
+  t.after(() => rm(rawRoot, { recursive: true, force: true }));
   for (const rig of CASES) {
-    assert.ok(existsSync(RAW_ROOTS[rig.id]), `${rig.id} raw root exists: ${RAW_ROOTS[rig.id]}`);
-    const bundle = await compileIso8Case(rig);
+    const bundle = await compileIso8Case(rig, rawRoot);
     const cell = rig.profile.cell;
     const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
     assert.ok(action?.directions, `${rig.id} has multi-direction walk action`);
@@ -316,7 +435,9 @@ test('crown seal falsifier: iso8 cozy_48_iso8 NE/N/SE and studio_64_iso8 N/NE/SE
           hair,
           ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }),
         });
-        const exposure = measureCrownExposure(composed, hair, outfit, rig.profile, direction);
+        const exposure = measureCrownExposure(
+          composed, hair, outfit, rig.profile, direction, view.sockets[f]!.sockets.head_top.y,
+        );
         assert.equal(
           exposure.skin,
           0,
@@ -333,8 +454,14 @@ test('crown seal falsifier: iso8 cozy_48_iso8 NE/N/SE and studio_64_iso8 N/NE/SE
           assert.equal(countEmeraldEyePixels(composed, rig.profile, coverLayers), 0, `${rig.id} ${direction} frame ${f + 1}: back view has zero emerald eye pixels`);
           assert.equal(countEmeraldEyePixels(base, rig.profile), 0, `${rig.id} ${direction} frame ${f + 1}: back view base has zero emerald eye pixels`);
         } else if (rig.usesEmeraldEyes) {
-          assert.ok(countEmeraldEyePixels(base, rig.profile) > 0, `${rig.id} ${direction} frame ${f + 1}: base face preserves emerald eyes`);
-          assert.ok(countEmeraldEyePixels(composed, rig.profile) > 0, `${rig.id} ${direction} frame ${f + 1}: composed face preserves emerald eyes`);
+          const baseEmerald = countEmeraldEyePixels(base, rig.profile);
+          const composedEmerald = countEmeraldEyePixels(composed, rig.profile);
+          const uncoveredEmerald = countEmeraldEyePixels(composed, rig.profile, coverLayers);
+          assert.ok(baseEmerald > 0, `${rig.id} ${direction} frame ${f + 1}: base face preserves emerald eyes (base=${baseEmerald})`);
+          assert.ok(
+            composedEmerald > 0,
+            `${rig.id} ${direction} frame ${f + 1}: composed face preserves emerald eyes (base=${baseEmerald} composed=${composedEmerald} uncovered=${uncoveredEmerald})`,
+          );
         } else {
           assert.ok(countDarkEyePixels(base, rig.profile).length > 0, `${rig.id} ${direction} frame ${f + 1}: base face preserves dark eyes`);
           assert.ok(countFaceSkinPixels(composed, rig.profile) > 0, `${rig.id} ${direction} frame ${f + 1}: composed face preserves skin`);
