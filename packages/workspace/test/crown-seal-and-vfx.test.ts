@@ -577,7 +577,7 @@ test('shipped multi-direction rigs expose zero crown pixels, keep back views eye
       for (const hatId of spec.hats) {
         assert.deepEqual(
           bundle.hats[hatId]!.offset,
-          spec.hatOffsets[hatId],
+          (spec.hatOffsets as Record<string, { x: number; y: number }>)[hatId],
           `${spec.id} ${hatId} offset unchanged`,
         );
         assert.equal(bundle.hats[hatId]!.mount, 'headwear', `${spec.id} ${hatId} mount`);
