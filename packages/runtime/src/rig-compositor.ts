@@ -9,7 +9,7 @@
  */
 
 import { decodeRigIndices } from './rig-codec.ts';
-import { resolveActiveVfx } from './vfx-player.ts';
+import { getCachedVfxIndices, resolveActiveVfx } from './vfx-player.ts';
 import type { VfxBank, VfxLayer, VfxRef } from './vfx-types.ts';
 import type {
   HairOcclusionMode,
@@ -327,7 +327,7 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
         anchorX = vfx.anchor.x;
         anchorY = vfx.anchor.y;
       }
-      const strip = renderIndexedSprite(vfx.asset.strip, options.palette ?? 'original');
+      const strip = renderIndexedSprite(vfx.asset.strip, options.palette ?? 'original', getCachedVfxIndices(vfx.asset));
       const frame = sliceCellFrame(strip, vfx.asset.cell, vfx.frameIndex);
       blitSprite(
         dest,
@@ -443,9 +443,10 @@ function renderIndices(
 export function renderIndexedSprite(
   sprite: Omit<SerializedIndexedSprite, 'palette' | 'groups'> & { palette: readonly Rgb[] },
   preset: string = 'original',
+  cachedIndices?: Uint8Array,
 ): RgbaSprite {
   const colors = sprite.luts[preset] ?? sprite.palette;
-  const indices = decodeRigIndices(sprite, sprite.width * sprite.height);
+  const indices = cachedIndices ?? decodeRigIndices(sprite, sprite.width * sprite.height);
   return renderIndices(indices, sprite.width, sprite.height, sprite.transparentIndex, colors);
 }
 

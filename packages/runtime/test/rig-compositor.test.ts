@@ -664,6 +664,57 @@ test('composeRigFrame mirrors VFX with the rig for L and W', () => {
   }
 });
 
+test('composeRigFrame consumes cached VFX indices on repeated composition without revalidating or redecoding', () => {
+  const asset = makeVfxAsset('cached_arc', [0, 0, 1, 1]);
+  const encoded = asset.strip.indices;
+  let indexReads = 0;
+  let labelReads = 0;
+  Object.defineProperty(asset.strip, 'indices', {
+    configurable: true,
+    get() {
+      indexReads += 1;
+      return encoded;
+    },
+  });
+  Object.defineProperty(asset, 'label', {
+    configurable: true,
+    get() {
+      labelReads += 1;
+      return asset.id;
+    },
+  });
+  const vfxBank = makeVfxBank(asset);
+  const options = {
+    base: solid(4, 4, CLEAR),
+    vfxBank,
+    vfxRefs: [makeVfxRef('cached_arc')],
+    actionId: 'attack',
+    frameIndex: 0,
+    direction: 'R',
+  } as const;
+
+  const first = composeRigFrame(options);
+  const firstIndexReads = indexReads;
+  const firstLabelReads = labelReads;
+  const second = composeRigFrame(options);
+  assert.deepEqual(second.rgba, first.rgba, 'cached composition is pixel-identical');
+  assert.equal(indexReads, firstIndexReads, 'repeat composition reuses decoded VFX indices');
+  assert.equal(labelReads, firstLabelReads, 'repeat composition reuses validated VFX assets');
+});
+
+test('composeRigFrame still throws on malformed first-use VFX banks', () => {
+  const asset = makeVfxAsset('bad_arc', [0, 0, 0, 0]);
+  asset.strip.indices = 'AA==';
+  assert.throws(() => composeRigFrame({
+    base: solid(4, 4, CLEAR),
+    vfxBank: makeVfxBank(asset),
+    vfxRefs: [makeVfxRef('bad_arc')],
+    actionId: 'attack',
+    frameIndex: 0,
+    direction: 'R',
+  }), /invalid VFX|rle-b64/);
+});
+
 test('composeRigFrame preserves legacy RGBA bytes when VFX is absent or disabled', () => {
   const base: RgbaSprite = {
     width: 2,
