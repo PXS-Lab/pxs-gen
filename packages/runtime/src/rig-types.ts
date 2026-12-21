@@ -23,7 +23,7 @@ export interface PaletteLutSet {
   [preset: string]: Rgb[];
 }
 
-export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'quad_pet_64';
+export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'cozy_48' | 'cozy_48_iso8' | 'studio_64' | 'heroic_128' | 'quad_pet_64';
 export type SocketId = 'hand_R' | 'hand_L' | 'head_top' | 'back' | 'weapon_float';
 export type SocketLayer = 'back' | 'front';
 export type HairOcclusionMode = 'helmet' | 'hat' | 'accessory';

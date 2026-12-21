@@ -244,7 +244,7 @@ function expectedStats(
 test('AC-1 ref --list-profiles lists exactly the shipped profiles without writing files', (t) => {
   const cwd = makeTemp(t, 'pxs-cli-ref-list-');
   assert.deepEqual(assertSuccess(runCli(['ref', '--list-profiles'], cwd)), {
-    profiles: ['side_chibi_64', 'cozy_48', 'studio_64'],
+    profiles: ['side_chibi_64', 'cozy_48', 'cozy_48_iso8', 'studio_64'],
   });
   assert.deepEqual(readdirSync(cwd), []);
 });
