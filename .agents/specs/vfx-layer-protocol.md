@@ -69,7 +69,7 @@ Frame-major packing (one contiguous `cell × cell` block per frame, frames appen
 
 `VfxIndexedSprite` reuses the rig indexed-sprite model (`Rgb`, `PaletteLutSet` with `original`, `ember`, `frost` and `forest`), so the semantic groups `glow`, `core` and `accent` let every palette LUT recolor a VFX without a second copy of its pixels. `frameDurationMs` and `loop` drive standalone playback; inside a rig the VFX frame follows the action frame (see Resolver).
 
-`RigCharacterBundle` gains two optional fields, `vfxBank` and `showVfx`. `ActionTaxonomySpec.vfxRefs` stays `ActionVfxRef[]` (`{ vfxId, layer, triggerFrame, endFrame? }`) in `action-taxonomy.ts`; `VfxRef` is its structurally compatible superset with optional `offset` and `anchor`, so a `vfxRefs` entry written for the taxonomy resolves unchanged. `triggerFrame` and `endFrame` are zero-based action frame indices.
+`RigCharacterBundle` gains two optional fields, `vfxBank` and `showVfx`. `ActionTaxonomySpec.vfxRefs` is `ActionVfxRef[]` (`{ vfxId, layer, triggerFrame, endFrame?, anchor?, offset? }`) in `action-taxonomy.ts`; `ActionVfxRef` declares the same optional `anchor` and `offset` fields as `VfxRef`, so a `vfxRefs` entry written for the taxonomy resolves unchanged. `triggerFrame` and `endFrame` are zero-based action frame indices.
 
 ### Resolver: `resolveActiveVfx`
 
@@ -173,7 +173,7 @@ Load failure: `loadVfx` runs once per page load, and any rejection inside it (a 
 
 The applier returns `{ rafId: null, playing: false, enabled: false, selectedId: null, bank: null }`; `loadVfx` assigns it to its own state, bumps `vfxBankVersion`, clears the stage frame cache, redraws the now-empty preview and re-renders the stage, so the stage renders without VFX and no pressed, selected or playing state survives. Nothing retries the load: the controls stay unavailable until the page is reloaded. The disabled look of both toggles is the shared `.btn:disabled` rule in `styles.css`; there is no VFX-specific disabled style.
 
-The Viewer never writes shipped rig, action or `*data.json` files, and shipped `packages/workspace/rigs/*`, `packages/workspace/actions/*` and Viewer `*data.json` carry no `vfxBank` or `vfxRefs`: the 19 assets are reachable through the gallery and through any bundle that opts in with `vfxBank` plus `taxonomy.vfxRefs`.
+The Viewer never writes shipped rig, action or `*data.json` files, and shipped `packages/workspace/rigs/*`, `packages/workspace/actions/*` and Viewer `*data.json` carry no `vfxBank`. The default `side_chibi_64_mvp` rig and 19 of its source action JSON files (including the `run` and `cast` presets) carry `taxonomy.vfxRefs` with `anchor` and `offset`; those refs resolve through the same runtime path, while any bank stays Viewer- or runtime-supplied. The 19 assets are reachable through the gallery and through any bundle that opts in with `vfxBank` plus `taxonomy.vfxRefs`.
 
 ### Shipped assets
 
@@ -211,7 +211,7 @@ Torch variant: `vfx_torch_flame_stk` is the sticker/prop-flame torch variant. It
 
 - A bundle without `vfxBank` and without `vfxRefs`, and a bundle whose VFX is disabled (`showVfx: false` or `show-vfx="false"`), produce byte-identical RGBA to the pre-VFX compositor, player and `<pxs-rig>`, for raw and RLE bundles alike, under the default layer order and under custom `zOrder` values.
 - The runtime stays synchronous, deterministic, DOM-free and dependency-free; the only VFX encoding is `rle-b64/1`.
-- `ActionVfxRef`, `action-taxonomy.ts` and `DEFAULT_Z_ORDER` are unchanged. `VFX_ID_ALIASES` remains data only: its four `vfx_mercury_*` → `vfx_silver_*` mappings are owned by the taxonomy spec, and each target is now a shipped asset (see Shipped assets).
+- `ActionVfxRef` mirrors the optional `anchor` and `offset` fields of `VfxRef`; `DEFAULT_Z_ORDER` is unchanged. `VFX_ID_ALIASES` remains data only: its four `vfx_mercury_*` → `vfx_silver_*` mappings are owned by the taxonomy spec, and each target is now a shipped asset (see Shipped assets).
 - The cache changes no output: a repeated composition of one bank object is pixel-identical to its first composition, and a bundle without a bank or refs returns before any validation, so it never reaches the cache.
 
 ## Invariants
@@ -240,7 +240,7 @@ Torch variant: `vfx_torch_flame_stk` is the sticker/prop-flame torch variant. It
 - `packages/runtime/src/rig-compositor.ts` — the VFX fields on `ComposeOptions`, `drawVfx` before the `zOrder` loop and inside the `outline` step, `sliceCellFrame` (the runtime row-major frame reader), LUT application, anchoring and clipping, and the optional `cachedIndices` argument of `renderIndexedSprite` (passed for VFX, omitted by every other caller).
 - `packages/runtime/src/rig-player.ts` — `RigPlayer.setVfxBank`, `RigPlayer.setShowVfx`, the `taxonomy.vfxRefs` lookup and the `bundle.showVfx` default.
 - `packages/runtime/src/index.ts` — public exports of everything above except the cache internals: `getCachedVfxIndices` and the two `WeakMap`s stay internal to the runtime package.
-- `packages/runtime/src/action-taxonomy.ts` — `ActionVfxRef` and `VFX_ID_ALIASES`, both unchanged by this protocol.
+- `packages/runtime/src/action-taxonomy.ts` — `ActionVfxRef` (including optional `anchor` and `offset`) and `VFX_ID_ALIASES`.
 - `packages/render-canvas2d/src/rig-element.ts` — the `show-vfx` observed attribute, the `showVfx`, `vfxBank` and `frame` properties, immediate paused redraws.
 - `packages/render-canvas2d/src/rig-renderer.ts` — `RigControllerOptions.vfxBank`, `RigControllerOptions.showVfx`.
 - `packages/workspace/vfx/vfx-bank.json`, `packages/workspace/vfx/<id>.json` — the 19 row-major assets, one standalone file per id, and their bank.

@@ -12,7 +12,8 @@
     "category": "combat",
     "weaponClass": "staff",
     "styleVariant": "default",
-    "aliases": ["attack_staff"]
+    "aliases": ["attack_staff"],
+    "vfxRefs": [{ "vfxId": "vfx_cast_burst", "layer": "front", "triggerFrame": 2, "endFrame": 3, "anchor": "hand_R", "offset": { "x": 12, "y": 0 } }]
   },
   "frames": [
     { "bob": -1.6, "leanDeg": -4, "legRFwd": -2.0, "legLFwd": 2.4, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -110, "armLSwing": 38, "elbowRBend": 58, "elbowLBend": 30 },

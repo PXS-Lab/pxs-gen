@@ -13,7 +13,8 @@
     "weaponClass": "heavy",
     "styleVariant": "default",
     "aliases": ["attack_heavy"],
-    "combo": { "group": "heavy", "step": 1, "total": 4, "next": "attack_heavy_1" }
+    "combo": { "group": "heavy", "step": 1, "total": 4, "next": "attack_heavy_1" },
+    "vfxRefs": [{ "vfxId": "vfx_heavy_smash", "layer": "front", "triggerFrame": 2, "endFrame": 3, "anchor": "hand_R", "offset": { "x": 10, "y": 8 } }]
   },
   "frames": [
     { "bob": -1.8, "leanDeg": -9, "legRFwd": -3.0, "legLFwd": 3.6, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -150, "armLSwing": 38, "elbowRBend": 38, "elbowLBend": 20 },

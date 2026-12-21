@@ -12,7 +12,8 @@
     "category": "locomotion",
     "weaponClass": "any",
     "styleVariant": "default",
-    "aliases": ["roll"]
+    "aliases": ["roll"],
+    "vfxRefs": [{ "vfxId": "vfx_roll_ball", "layer": "back", "triggerFrame": 0, "endFrame": 3, "anchor": { "x": 32, "y": 46 }, "offset": { "x": 0, "y": 0 } }]
   },
   "frames": [
     { "bob": 4.0, "airLift": 0, "leanDeg": -120, "legRFwd": 6.0, "legLFwd": 4.0, "footRLift": 17.0, "footLLift": 16.0, "toeRPitch": -78, "toeLPitch": -72, "armRSwing": -80, "armLSwing": -70, "elbowRBend": 120, "elbowLBend": 125, "bodyYawDeg": 8, "headFollow": { "base": 0.35, "slope": 0.006, "cap": 0.9 } },

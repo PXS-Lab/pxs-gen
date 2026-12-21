@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import type { VfxRef } from '../../runtime/src/vfx-types.ts';
+import { SIDE_CHIBI_64_ACTION_PRESETS } from '../src/action-presets.ts';
 import { emitAction, PART_MASK_LAYERS, renderSide2Frame, type ActionSpec, type EmittedAction } from '../src/ik-emitter.ts';
 import { decodeSpriteIndices, renderHairLayer, renderOutfitLayer, renderSerialized, type RigCharacterBundle, type SerializedActionSingle } from '../src/rig-pipeline.ts';
 import { composeRigFrame, type RgbaSprite } from '../src/rig-compositor.ts';
@@ -18,9 +20,18 @@ const CORE_STATES = {
   fall: { category: 'locomotion', loop: false, preserveAirLift: true, weaponSocket: 'weapon_float' },
   guard: { category: 'defense', loop: true, preserveAirLift: false, weaponSocket: 'hand_R' },
   parry_recoil: { category: 'defense', loop: false, preserveAirLift: false, weaponSocket: 'weapon_float' },
-  roll: { category: 'locomotion', loop: false, preserveAirLift: true, weaponSocket: 'weapon_float' },
-  skid: { category: 'locomotion', loop: false, preserveAirLift: false, weaponSocket: 'weapon_float' },
-  walk_exhausted: { category: 'locomotion', loop: true, preserveAirLift: false, weaponSocket: 'weapon_float' },
+  roll: {
+    category: 'locomotion', loop: false, preserveAirLift: true, weaponSocket: 'weapon_float',
+    vfxRefs: [{ vfxId: 'vfx_roll_ball', layer: 'back', triggerFrame: 0, endFrame: 3, anchor: { x: 32, y: 46 }, offset: { x: 0, y: 0 } }],
+  },
+  skid: {
+    category: 'locomotion', loop: false, preserveAirLift: false, weaponSocket: 'weapon_float',
+    vfxRefs: [{ vfxId: 'vfx_skid_dust', layer: 'back', triggerFrame: 0, endFrame: 2, anchor: { x: 24, y: 54 }, offset: { x: 0, y: 0 } }],
+  },
+  walk_exhausted: {
+    category: 'locomotion', loop: true, preserveAirLift: false, weaponSocket: 'weapon_float',
+    vfxRefs: [{ vfxId: 'vfx_exhaust_sweat', layer: 'front', triggerFrame: 1, endFrame: 3, anchor: 'head_top', offset: { x: 12, y: 10 } }],
+  },
 } as const;
 
 type TaxonomyActionSpec = ActionSpec & {
@@ -30,6 +41,7 @@ type TaxonomyActionSpec = ActionSpec & {
     weaponClass: 'any';
     styleVariant: 'default';
     aliases: string[];
+    vfxRefs?: VfxRef[];
   };
 };
 
@@ -74,6 +86,13 @@ const EXISTING_ACTIONS: Record<string, ActionSpec> = {
     loop: true,
     weaponSocket: 'weapon_float',
     preserveAirLift: true,
+    taxonomy: {
+      category: 'locomotion',
+      vfxRefs: [
+        { vfxId: 'vfx_sprint_legs', layer: 'back', triggerFrame: 0, endFrame: 3, anchor: { x: 32, y: 52 }, offset: { x: 0, y: 0 } },
+        { vfxId: 'vfx_sprint_wind', layer: 'back', triggerFrame: 0, endFrame: 3, anchor: 'back', offset: { x: -12, y: 0 } },
+      ],
+    },
     frames: [
       { bob: -1.0, leanDeg: 8, legRFwd: -7.4, legLFwd: 6.8, footRLift: 4.2, footLLift: 0, toeRPitch: -46, toeLPitch: 6, armRSwing: 58, armLSwing: -54, elbowRBend: 44, elbowLBend: 18 },
       { bob: 0.8, leanDeg: 7, legRFwd: -1.2, legLFwd: 1.8, footRLift: 3.2, footLLift: 1.5, toeRPitch: -22, toeLPitch: -12, armRSwing: -12, armLSwing: 16, elbowRBend: 28, elbowLBend: 28 },
@@ -137,6 +156,13 @@ const EXISTING_ACTIONS: Record<string, ActionSpec> = {
     loop: false,
     weaponSocket: 'weapon_float',
     preserveAirLift: true,
+    taxonomy: {
+      category: 'combat',
+      vfxRefs: [
+        { vfxId: 'vfx_cast_charge', layer: 'back', triggerFrame: 0, endFrame: 1, anchor: 'weapon_float', offset: { x: -2, y: 0 } },
+        { vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3, anchor: 'weapon_float', offset: { x: -6, y: 0 } },
+      ],
+    },
     frames: [
       { bob: 0, airLift: 0, leanDeg: -2, legRFwd: -0.6, legLFwd: 0.6, footRLift: 0, footLLift: 0, toeRPitch: 0, toeLPitch: 0, armRSwing: 28, armLSwing: 32, elbowRBend: 65, elbowLBend: 65 },
       { bob: 0, airLift: 2.8, leanDeg: 0, legRFwd: -1.4, legLFwd: 1.4, footRLift: 2.2, footLLift: 2.0, toeRPitch: 0, toeLPitch: 0, armRSwing: -148, armLSwing: -138, elbowRBend: 18, elbowLBend: 18 },
@@ -149,11 +175,11 @@ const EXISTING_ACTIONS: Record<string, ActionSpec> = {
 const EXISTING_ACTION_OBJECT_SHA256: Record<string, string> = {
   idle: 'e8f7d110775d88fefc22bfdfdce82567fe5907c8a2515d64367a7bbcc535be20',
   walk: '2542ed1fd49ac24eccd46c9cb1860bde2652d2be0f4ac4ac35e14ddaa6165f1b',
-  run: '4c605a7be5692312639de3e8f92f22e19dbe8cd019756e9f40c2d8983a86dbbd',
+  run: 'de448fb3de86c97d43f6f763c69681fdb1bbd5a89d80ffd43915ab11629468ac',
   jump: '8ef7d0e3a2bf539a62314a67cee09b10f056692e6a4021deb4eaf27191d4fd2d',
   attack: '2fa96e598d35a45c2a00504e2b84f22cad84fa0617fc833ff1bd0f212cf4ae5d',
   hit: '5426859fcf45019b8ea147bc65185a70da3444dcc89e1a4ee255a3238daf84bd',
-  cast: 'cdeb98cf6cf3941e2b59bcf3845663f6a6bc9e84706477606d9195928e0cb61b',
+  cast: '22ef0e39facecd13b5f76455e8e37d21442f8bd066118ab93f35f2c27716a7c1',
 };
 
 const EXISTING_FRAME_BASELINES: Record<string, string[]> = {
@@ -387,6 +413,7 @@ test('seven core-state action files contain four frames and Taxonomy v1 metadata
       weaponClass: 'any',
       styleVariant: 'default',
       aliases: [id],
+      ...('vfxRefs' in expected ? { vfxRefs: expected.vfxRefs } : {}),
     }, `${id} taxonomy`);
   }
 });
@@ -403,6 +430,33 @@ test('core-state actions declare their required playback and socket semantics', 
 test('existing seven action specs remain deep-equal to the baseline', async () => {
   for (const [id, expected] of Object.entries(EXISTING_ACTIONS)) {
     assert.deepEqual(await loadAction(id), expected, `${id} changed from the baseline`);
+  }
+});
+
+test('run and cast preset, action JSON and compiled rig carry identical default VFX taxonomy', async () => {
+  const rig = await loadCompiledRig();
+  const expected = {
+    run: {
+      category: 'locomotion',
+      vfxRefs: [
+        { vfxId: 'vfx_sprint_legs', layer: 'back', triggerFrame: 0, endFrame: 3, anchor: { x: 32, y: 52 }, offset: { x: 0, y: 0 } },
+        { vfxId: 'vfx_sprint_wind', layer: 'back', triggerFrame: 0, endFrame: 3, anchor: 'back', offset: { x: -12, y: 0 } },
+      ],
+    },
+    cast: {
+      category: 'combat',
+      vfxRefs: [
+        { vfxId: 'vfx_cast_charge', layer: 'back', triggerFrame: 0, endFrame: 1, anchor: 'weapon_float', offset: { x: -2, y: 0 } },
+        { vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3, anchor: 'weapon_float', offset: { x: -6, y: 0 } },
+      ],
+    },
+  } as const;
+  for (const id of ['run', 'cast'] as const) {
+    assert.deepEqual(SIDE_CHIBI_64_ACTION_PRESETS[id]!.taxonomy, expected[id], `${id} preset taxonomy`);
+    const action = await loadAction(id);
+    assert.deepEqual(action.taxonomy, expected[id], `${id} action JSON taxonomy`);
+    assert.deepEqual(rig.actions[id]!.taxonomy, expected[id], `${id} compiled rig taxonomy`);
+    assert.deepEqual(action.taxonomy, rig.actions[id]!.taxonomy, `${id} source/compiled taxonomy parity`);
   }
 });
 
@@ -519,7 +573,7 @@ test('existing action frame RGBA and part masks stay byte-identical', async () =
   }
 });
 
-test('compiled rig contains thirty-three actions and preserves the original seven action objects', async () => {
+test('compiled rig contains thirty-three actions and preserves the seven action object baselines', async () => {
   const rig = await loadCompiledRig();
   assert.equal(Object.keys(rig.actions).length, 33);
   for (const id of Object.keys(CORE_STATES)) {

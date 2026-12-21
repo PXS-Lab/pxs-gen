@@ -17,7 +17,7 @@ It does not cover the rest of the bundle schema, gear composition or carry rules
 - `WeaponClass` = `any` | `unarmed` | `sword` | `heavy` | `dual` | `polearm` | `bow` | `staff` | `rapier` | `scythe` | `whip` | `lantern`.
 - `ActionStyleVariant` = `default` | `sticker`.
 - `ActionCombo` = `{ group: string; step: number; total: number; next?: string }`.
-- `ActionVfxRef` = `{ vfxId: string; layer: 'back' | 'front'; triggerFrame: number; endFrame?: number }`.
+- `ActionVfxRef` = `{ vfxId: string; layer: 'back' | 'front'; triggerFrame: number; endFrame?: number; anchor?: string | { x: number; y: number }; offset?: { x: number; y: number } }`.
 - `ActionTaxonomySpec` = `{ canonicalId?, category, weaponClass?, combo?, styleVariant?, socialGroup?, vfxRefs?, aliases? }`; only `category` is required. It is the serialized form on an action.
 - `ActionTaxonomy` = `{ canonicalId, category, weaponClass, styleVariant, aliases, combo?, socialGroup?, vfxRefs? }`. It is the resolved form; `weaponClass` and `styleVariant` are always present.
 - `ActionIntent` = `ActionCategory | 'attack' | 'attack_heavy' | 'cast' | 'guard' | 'parry_recoil' | 'hit' | 'death' | 'idle' | 'walk' | 'run' | 'jump'`.

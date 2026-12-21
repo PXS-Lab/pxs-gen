@@ -7,6 +7,13 @@
   "loop": true,
   "weaponSocket": "weapon_float",
   "preserveAirLift": true,
+  "taxonomy": {
+    "category": "locomotion",
+    "vfxRefs": [
+      { "vfxId": "vfx_sprint_legs", "layer": "back", "triggerFrame": 0, "endFrame": 3, "anchor": { "x": 32, "y": 52 }, "offset": { "x": 0, "y": 0 } },
+      { "vfxId": "vfx_sprint_wind", "layer": "back", "triggerFrame": 0, "endFrame": 3, "anchor": "back", "offset": { "x": -12, "y": 0 } }
+    ]
+  },
   "frames": [
     { "bob": -1.0, "leanDeg": 8, "legRFwd": -7.4, "legLFwd": 6.8, "footRLift": 4.2, "footLLift": 0, "toeRPitch": -46, "toeLPitch": 6, "armRSwing": 58, "armLSwing": -54, "elbowRBend": 44, "elbowLBend": 18 },
     { "bob": 0.8, "leanDeg": 7, "legRFwd": -1.2, "legLFwd": 1.8, "footRLift": 3.2, "footLLift": 1.5, "toeRPitch": -22, "toeLPitch": -12, "armRSwing": -12, "armLSwing": 16, "elbowRBend": 28, "elbowLBend": 28 },
