@@ -123,6 +123,9 @@ export function vfxGalleryItems(bank) {
 export function vfxToggleState(enabled) {
   return { ariaPressed: enabled ? 'true' : 'false', label: enabled ? 'VFX on' : 'VFX off' };
 }
+export function vfxCountLabel(count) {
+  return `${count} assets`;
+}
 export function applyVfxUnavailableState(controls, error) {
   if (controls.rafId !== null && controls.rafId !== undefined) {
     (controls.cancelAnimationFrame ?? globalThis.cancelAnimationFrame)?.(controls.rafId);
@@ -143,6 +146,7 @@ export function applyVfxUnavailableState(controls, error) {
   controls.previewToggle.textContent = 'Unavailable';
   controls.preview?.setAttribute('aria-label', 'VFX preview unavailable');
   controls.previewMeta.textContent = 'VFX unavailable';
+  if (controls.badge) controls.badge.textContent = 'Unavailable';
   controls.status.textContent = message;
   return { rafId: null, playing: false, enabled: false, selectedId: null, bank: null };
 }
@@ -893,6 +897,7 @@ export async function startStudio() {
   const slotDownload = byId('slot-download');
   const slotBadge = byId('slot-save-badge');
   const vfxToggle = byId('vfx-toggle');
+  const vfxBadge = byId('vfx-title')?.closest('.vfx-card')?.querySelector('.badge');
   const vfxGallery = byId('vfx-gallery');
   const vfxPreview = byId('vfx-preview');
   const vfxPreviewRig = byId('vfx-preview-rig');
@@ -1538,6 +1543,7 @@ export async function startStudio() {
       buildVfxGallery();
       const first = vfxGalleryItems(vfxBank)[0];
       if (first) selectVfxAsset(first.id);
+      if (vfxBadge) vfxBadge.textContent = vfxCountLabel(vfxGalleryItems(vfxBank).length);
       vfxStatus.textContent = `${vfxGalleryItems(vfxBank).length} VFX assets loaded · select a preview`;
       syncVfxToggle();
       setVfxPlaying(!(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false));
@@ -1547,6 +1553,7 @@ export async function startStudio() {
       ({ rafId: vfxRafId, playing: vfxPlaying, enabled: vfxEnabled, selectedId: selectedVfxId, bank: vfxBank } = applyVfxUnavailableState({
         toggle: vfxToggle,
         gallery: vfxGallery,
+        badge: vfxBadge,
         preview: vfxPreview,
         previewRig: vfxPreviewRig,
         previewToggle: vfxPreviewToggle,

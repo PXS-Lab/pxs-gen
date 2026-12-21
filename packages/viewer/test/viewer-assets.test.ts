@@ -61,6 +61,7 @@ interface FakeVfxControl {
 interface ViewerVfxUnavailableControls {
   toggle: FakeVfxControl;
   gallery: { querySelectorAll(selector: string): Iterable<FakeVfxControl> };
+  badge: FakeVfxControl;
   preview?: FakeVfxControl;
   previewRig?: FakeVfxControl;
   previewToggle: FakeVfxControl;
@@ -97,6 +98,7 @@ interface ViewerAppModule {
   ): Promise<ViewerVfxBank>;
   vfxGalleryItems(bank: ViewerVfxBank): readonly { id: string; label: string }[];
   vfxToggleState(enabled: boolean): { ariaPressed: 'true' | 'false'; label: 'VFX on' | 'VFX off' };
+  vfxCountLabel(count: number): string;
   applyVfxUnavailableState(
     controls: ViewerVfxUnavailableControls,
     error: unknown,
@@ -332,6 +334,8 @@ test('Viewer VFX helpers load banks, list 19 assets, expose toggle state and sel
   assert.equal((shippedBank.assets.vfx_torch_flame_stk as { kind?: string } | undefined)?.kind, 'sticker-prop-flame');
   assert.deepEqual(app.vfxToggleState(true), { ariaPressed: 'true', label: 'VFX on' });
   assert.deepEqual(app.vfxToggleState(false), { ariaPressed: 'false', label: 'VFX off' });
+  assert.equal(app.vfxCountLabel(gallery.length), '19 assets');
+  assert.equal(app.vfxCountLabel(1), '1 assets');
 
   const asset = fetched.assets.vfx_slash_arc!;
   assert.deepEqual([0, 99, 100, 299, 300, 650].map((ms) => app.vfxPreviewFrameIndex(asset, ms)), [0, 0, 1, 2, 0, 0]);
@@ -353,6 +357,7 @@ test('Viewer VFX bank failure resets all VFX controls to a disabled, unpressed, 
   const toggle = fakeControl();
   const galleryButton = fakeControl();
   const galleryButton2 = fakeControl();
+  const badge = fakeControl();
   const preview = fakeControl();
   const previewRig = fakeControl();
   const previewToggle = fakeControl();
@@ -360,6 +365,7 @@ test('Viewer VFX bank failure resets all VFX controls to a disabled, unpressed, 
   const status = fakeControl();
   toggle.textContent = 'VFX on';
   toggle.setAttribute('aria-pressed', 'true');
+  badge.textContent = '19 assets';
   previewToggle.textContent = 'Pause';
   previewToggle.setAttribute('aria-pressed', 'true');
   galleryButton.setAttribute('aria-pressed', 'true');
@@ -367,6 +373,7 @@ test('Viewer VFX bank failure resets all VFX controls to a disabled, unpressed, 
   const reset = app.applyVfxUnavailableState({
     toggle,
     gallery: { querySelectorAll: () => [galleryButton, galleryButton2] },
+    badge,
     preview,
     previewRig,
     previewToggle,
@@ -384,6 +391,7 @@ test('Viewer VFX bank failure resets all VFX controls to a disabled, unpressed, 
     assert.equal(button.disabled, true);
     assert.equal(button.getAttribute('aria-pressed'), 'false');
   }
+  assert.equal(badge.textContent, 'Unavailable');
   assert.equal(previewRig.getAttribute('paused'), 'true');
   assert.equal(previewRig.getAttribute('show-vfx'), 'false');
   assert.equal(previewToggle.disabled, true);
@@ -399,6 +407,7 @@ test('Viewer VFX bank failure resets all VFX controls to a disabled, unpressed, 
     app.applyVfxUnavailableState({
       toggle: fakeControl(),
       gallery: { querySelectorAll: () => [] },
+      badge: fakeControl(),
       preview: fakeControl(),
       previewRig: fakeControl(),
       previewToggle: fakeControl(),
