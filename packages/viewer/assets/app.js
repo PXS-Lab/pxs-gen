@@ -867,6 +867,7 @@ export async function startStudio() {
   const openSheetButton = byId('open-sheet-btn');
   const closeSheetButton = byId('sheet-close');
   const sheetCanvas = byId('sheet-canvas');
+  const sheetBackground = ['.topbar', '.studio', '.footer'].map((selector) => document.querySelector(selector));
   const actionTabs = byId('action-tabs');
   const weaponList = byId('weapon-list');
   const outfitList = byId('outfit-list');
@@ -1452,19 +1453,22 @@ export async function startStudio() {
     sheetCanvas.setAttribute('aria-label', `Sprite sheet strip for ${state.action}, ${n} frames`);
   };
 
+  let sheetBackdropPressed = false;
   const openSheet = () => {
     if (!sheetModal) return;
     sheetOpen = true;
+    sheetBackdropPressed = false;
     sheetModal.hidden = false;
-    setPlaying(false);
+    for (const node of sheetBackground) if (node) node.inert = true;
     drawSheet();
-    closeSheetButton?.focus();
+    closeSheetButton.focus();
   };
   const closeSheet = () => {
     if (!sheetModal || sheetModal.hidden) return;
     sheetOpen = false;
     sheetModal.hidden = true;
-    openSheetButton?.focus();
+    for (const node of sheetBackground) if (node) node.inert = false;
+    openSheetButton.focus();
   };
 
   const renderAll = () => {
@@ -2589,7 +2593,6 @@ export async function startStudio() {
     statusLine.textContent = `${bundle.id} · ${state.action}${dirTag} ${state.frame + 1}/${n} · ${outfitLabel(state.outfit)} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${multi ? '' : (state.flip ? ' · mirrored L' : '')}`;
     applyStatusError();
     if (state.tab === 'slots' && state.scope === 'frame') syncEditorValues();
-    drawSheet();
   };
 
   const tick = (ts) => {
@@ -2641,8 +2644,12 @@ export async function startStudio() {
 
   openSheetButton?.addEventListener('click', openSheet);
   closeSheetButton?.addEventListener('click', closeSheet);
+  sheetModal?.addEventListener('pointerdown', (event) => {
+    sheetBackdropPressed = event.target === sheetModal;
+  });
   sheetModal?.addEventListener('click', (event) => {
-    if (event.target === sheetModal) closeSheet();
+    if (sheetBackdropPressed && event.target === sheetModal) closeSheet();
+    sheetBackdropPressed = false;
   });
 
   downloadButton.addEventListener('click', () => {
@@ -2678,6 +2685,13 @@ export async function startStudio() {
     if (sheetOpen && event.key === 'Escape') {
       event.preventDefault();
       closeSheet();
+      return;
+    }
+    if (sheetOpen && event.key === 'Tab') {
+      event.preventDefault();
+      const controls = [downloadButton, closeSheetButton];
+      const current = controls.indexOf(document.activeElement);
+      controls[(current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
       return;
     }
     if (sheetOpen) return;
