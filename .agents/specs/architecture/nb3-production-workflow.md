@@ -34,6 +34,8 @@ This page covers how NB3-Rig raw character assets are authored and compiled: Dua
 - Gear stickers are extracted at native virtual-pixel pitch first (zero mixels), resized nearest-neighbor to target proportions, and indexed; gear metadata records native size, target size, step, leak percentage, hair mode and socket mount.
 - Telemetry records extraction metrics, gear metrics, palette metrics and `layerAlign` offsets for review.
 
+The pipeline is exposed through the CLI (`packages/cli/src/cli.ts`): `pxs-gen ref` emits `ref2` cards, part masks, sockets and Mode A/B prompts (`--list-profiles`, `--action <file>` or `--id <side_chibi_64 preset>`, `--dir <R|S|E|N>`), `pxs-gen extract` runs the extractor on a generated card (`--input`, `--profile`, `--out`, `--layout <1x4|2x4>`, `--dir`, `--auto-pitch`, `--preserve-air-lift`) and writes `strip.png` plus `telemetry.json`, and `pxs-gen rig compile --config <file> --out <file>` runs `compileRigCharacter` from a JSON config whose raw paths resolve relative to the config file, writing the bundle with `rle-b64/1` payloads. `pxs-gen rig stats <file>` and `pxs-gen rig transcode <file> --codec <rle-b64/1|raw-b64/1> --out <file>` inspect and re-encode compiled bundles. All three refuse profile ids outside `RIG_PROFILES`; command details live in `export-adapters-and-release.md`.
+
 ### Pilot gate and falsifier discipline
 
 Production runs follow a pilot-first workflow:
@@ -63,10 +65,11 @@ The repository is dual-licensed via `LICENSE`: code, tools, Viewer and documenta
 - `packages/workspace/src/ik-emitter.ts` — analytic 2-bone IK, Z-buffer rasterizer, socket/part-mask emission.
 - `packages/workspace/src/extract.ts` — virtual-grid extraction, auto-pitch, head lock and extraction telemetry.
 - `packages/workspace/src/rig-pipeline.ts` — `compileRigCharacter`, hair/outfit layer derivation, face alignment and indexing.
+- `packages/cli/src/cli.ts`, `packages/cli/src/ref.ts`, `packages/cli/src/extract.ts`, `packages/cli/src/rig.ts` — `pxs-gen ref`, `pxs-gen extract` and `pxs-gen rig compile|stats|transcode` over the workspace card, extraction and compilation modules.
 - `packages/workspace/test/extract.test.ts`, `packages/workspace/test/rig.test.ts` — card, extraction, alignment and pipeline tests.
 - `skills/nb3-pixel-character-craft/SKILL.md` — NB3 generation protocol, archetypes, pilot gate and mode workflows.
 - `.gitmodules`, `LICENSE` — submodule declaration and dual-license terms.
 
 ## Change obligations
 
-Changes to card layouts, face budgets, prompt channels, IK kinematics, extraction sampling, layer derivation, pilot/falsifier rules or submodule pinning must update this page and the affected tests in the same change. Changes to the skill submodule pin must update the recorded commit reference here.
+Changes to card layouts, face budgets, prompt channels, IK kinematics, extraction sampling, layer derivation, pilot/falsifier rules, the `ref`/`extract`/`rig` CLI surface or submodule pinning must update this page and the affected tests in the same change. Changes to the skill submodule pin must update the recorded commit reference here.

@@ -8,9 +8,14 @@ This page defines the current `pxs-rig-character/1` rig bundle contract, the `ri
 
 ### Profile and bundle
 
-A `RigProfile` (`schemaVersion: 'rig-profile/1'`) describes one parametric rig: `id`, `cell`, `footY`, `perspective`, `directions`, `virtualGrid`, `viewport`, `faceBudget`, `headHairSplit`, `neckY`, `weaponFloatBob`, `body`, `ikParams`, `sockets` and `capabilities`. `RIG_PROFILES` ships only `side_chibi_64`; the `RigProfileId` type also names `chibi_32`, `cozy_48`, `studio_64`, `heroic_128` and `quad_pet_64` as future template ids, and `getRigProfile` rejects any id not present in `RIG_PROFILES`.
+A `RigProfile` (`schemaVersion: 'rig-profile/1'`) describes one parametric rig: `id`, `cell`, `footY`, `perspective`, `directions`, `virtualGrid`, `viewport`, `faceBudget`, `headHairSplit`, `neckY`, `weaponFloatBob`, `body`, `ikParams`, `sockets` and `capabilities`. `RIG_PROFILES` ships four profiles — `side_chibi_64`, `cozy_48`, `cozy_48_iso8` and `studio_64`. The `RigProfileId` type additionally names `chibi_32`, `heroic_128` and `quad_pet_64`; these three are unsupported because they have no profile or layout table, and `getRigProfile` rejects any id not present in `RIG_PROFILES` (the `ref`, `extract` and `rig` CLI commands and the runtime player apply the same four-id gate).
 
-The shipped `side_chibi_64` profile uses a 64×64 cell, a 64×80 viewport with `baseOffsetY: 14`, a `side2` perspective, `R`/`L` directions (L mirrored horizontally from R), a 192×108 1×4 virtual grid with `baseY: 92`, a 0.5 `neckY`, 5 sockets (`hand_R`, `hand_L`, `head_top`, `back`, `weapon_float`), capabilities `walk` and `attack`, weapons `iron_sword`/`crystal_staff` and hats `knight_helm`/`wizard_hat`. The shipped bundle `side_chibi_64_mvp` has `walk` and `attack`, two outfits (`adventurer_tunic`, default, and `mage_robe`) and 16-color base and 12-color hair palettes.
+- `side_chibi_64`: 64×64 cell, `side2` perspective, `R`/`L` directions, `1x4` virtual grid.
+- `cozy_48`: 48×48 cell, `topdown4` perspective, canonical `S`/`E`/`N` with `W` mirrored from `E`, `2x4` virtual grid.
+- `cozy_48_iso8`: `cozy_48` cloned with an `iso8` perspective and canonical `S`/`SE`/`E`/`NE`/`N` with `SW`/`W`/`NW` mirrored from `SE`/`E`/`NE`; grid, viewport, body, IK, sockets and capabilities are inherited from `cozy_48`.
+- `studio_64`: 64×64 cell, `topdown4` perspective, canonical `S`/`E`/`N` with `W` mirrored from `E`, `2x4` virtual grid.
+
+The shipped `side_chibi_64` profile uses a 64×64 cell, a 64×80 viewport with `baseOffsetY: 14`, a `side2` perspective, `R`/`L` directions (L mirrored horizontally from R), a 192×108 1×4 virtual grid with `baseY: 92`, a 0.5 `neckY`, 5 sockets (`hand_R`, `hand_L`, `head_top`, `back`, `weapon_float`), capabilities `idle`, `walk`, `run`, `jump`, `attack`, `hit` and `cast`, weapons `iron_sword`/`crystal_staff` and hats `knight_helm`/`wizard_hat`. Its shipped bundle `side_chibi_64_mvp` declares 23 actions (`walk`, `attack` and `cast` among them), two outfits (`adventurer_tunic`, default, and `mage_robe`) and 16-color base and 12-color hair palettes. `cozy_48` and `cozy_48_iso8` declare only `walk`, weapon `cozy_blade` and hat `cozy_hat`; `studio_64` declares only `walk`, weapon `jade_sword` and hat `jade_crown`.
 
 A `RigCharacterBundle` (`schemaVersion: 'pxs-rig-character/1'`) carries `id`, `profile`, `cell`, `viewport`, `actions`, `weapons`, `hats`, `outfits`, `defaultOutfit`, `telemetry` and optional `slotOverrides`. Each `SerializedAction` has `id`, `frameDurationMs`, `loop`, a base64-indexed `strip` (Z2 base body), optional `hairLayers` with `hair_bangs`/`hair_back`/`hair_top` per frame, optional per-outfit `outfits` layer sets, `weaponSocket` and per-frame `sockets`. Palette indices are base64 row-major bytes into each layer family's palette/LUT; `transparentIndex` marks background pixels.
 
@@ -69,13 +74,13 @@ The `weapon_float` socket pose is generated per frame by `resolveWeaponFloatSock
 
 ## Where it lives
 
-- `packages/workspace/src/rig-profile.ts` — profile schema, `side_chibi_64` profile and `RIG_PROFILES`.
+- `packages/workspace/src/rig-profile.ts` — profile schema, the `side_chibi_64`, `cozy_48`, `cozy_48_iso8` and `studio_64` profiles, `RIG_PROFILES` and `getRigProfile`.
 - `packages/workspace/src/rig-compositor.ts` — `composeRigFrame`, `composeRigStrip`, `applyUnifiedOutline`, `blitSprite`, `drawGear`, `mirrorRgbaX`, hair visibility and occlusion logic.
 - `packages/workspace/src/rig-slots.ts` — `pxs-slot-overrides/1` schema, validation, gear/hair/carry resolution.
 - `packages/workspace/src/ik-emitter.ts` — `renderSide2Frame` and `resolveWeaponFloatSocket(profile, actionId, frameIndex, back, mode)`, the shared `weapon_float` generator helper whose `'keyframe' | 'silhouette'` mode keeps each derivation path's default and that owns the `CAST_FRONT_HOVER_XY` cast coordinates.
 - `packages/workspace/src/rig-pipeline.ts` — `RigCharacterBundle`, serialized layer types, layer rendering, `compileRigCharacter` and `deriveSilhouetteSockets` (the keyframe-free socket derivation path).
 - `packages/workspace/src/indexed-palette.ts` — quantization, semantic groups, LUT palettes, indexed PNG and 1D LUT codecs.
-- `packages/workspace/rigs/side_chibi_64_mvp/rig.json` — shipped rig bundle.
+- `packages/workspace/rigs/side_chibi_64_mvp/rig.json`, `packages/workspace/rigs/cozy_48_pilot/rig.json`, `packages/workspace/rigs/cozy_48_iso8/rig.json`, `packages/workspace/rigs/studio_64_pilot/rig.json` — shipped rig bundles, one per profile.
 - `packages/workspace/actions/side_chibi_64/walk.json`, `packages/workspace/actions/side_chibi_64/attack.json` — shipped action specs and weapon sockets.
 - `packages/workspace/test/rig.test.ts` — compositor, occlusion, palette, carry and slot tests, including the cast and non-cast `weapon_float` socket assertions and the `'silhouette'`-mode helper default assertion.
 
