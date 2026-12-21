@@ -566,11 +566,17 @@ function alignFrameContourToReference(
   profile: RigProfile,
   cell: number,
   maxShift = 4,
+  guardBareCrown = false,
+  backFacing = false,
 ): { dx: number; dy: number } {
   const head = headBoxPixels(profile.headHairSplit.headBox, cell);
   const regionY1 = Math.min(cell - 1, Math.max(head.y1, Math.ceil(profile.neckY * cell) - 1));
+  const crownEnd = backFacing
+    ? Math.min(head.y1 + 1, Math.ceil(profile.neckY * cell))
+    : faceRegionTopY(head);
   const refOpaque = new Uint8Array(cell * cell);
   let refCount = 0, refHeadCount = 0, refHeadSumX = 0, refHeadSumY = 0;
+  let refCrownCount = 0;
   let refMinX = cell, refMaxX = -1, refMinY = cell, refMaxY = -1;
   for (let y = 0; y < cell; y += 1) {
     for (let x = 0; x < cell; x += 1) {
@@ -584,6 +590,9 @@ function alignFrameContourToReference(
         if (x < refMinX) refMinX = x; if (x > refMaxX) refMaxX = x;
         if (y < refMinY) refMinY = y; if (y > refMaxY) refMaxY = y;
       }
+      if (guardBareCrown && x >= head.x0 && x <= head.x1 && y >= head.y0 && y < crownEnd) {
+        refCrownCount += 1;
+      }
     }
   }
   const refCx = refHeadCount > 0 ? refHeadSumX / refHeadCount : 0;
@@ -592,6 +601,7 @@ function alignFrameContourToReference(
   for (let dy = -maxShift; dy <= maxShift; dy += 1) {
     for (let dx = -maxShift; dx <= maxShift; dx += 1) {
       let intersection = 0, colorSamples = 0, colorSad = 0;
+      let crownExposed = 0;
       let headCount = 0, headSumX = 0, headSumY = 0;
       let minX = cell, maxX = -1, minY = cell, maxY = -1;
       for (let y = 0; y < cell; y += 1) {
@@ -601,6 +611,9 @@ function alignFrameContourToReference(
           const movO = mx >= 0 && mx < cell && my >= 0 && my < cell
             && moving.rgba[(my * cell + mx) * 4 + 3]! >= 128;
           const inHeadRegion = x >= head.x0 && x <= head.x1 && y >= head.y0 && y <= regionY1;
+          if (guardBareCrown && refO && !movO && x >= head.x0 && x <= head.x1 && y >= head.y0 && y < crownEnd) {
+            crownExposed += 1;
+          }
           if (refO && movO) {
             intersection += 1;
             if (inHeadRegion) {
@@ -630,8 +643,9 @@ function alignFrameContourToReference(
       if (refMaxX >= 0 && maxX >= 0) {
         bboxDist = Math.abs(refMinX - minX) + Math.abs(refMaxX - maxX) + Math.abs(refMinY - minY) + Math.abs(refMaxY - maxY);
       }
+      const crownExposure = guardBareCrown && refCrownCount > 0 ? crownExposed / refCrownCount : 0;
       const magnitude = Math.abs(dx) + Math.abs(dy);
-      const score = coverage - colorPenalty * 0.05 - centroidDist * 0.0008 - bboxDist * 0.0004 - magnitude * CONTOUR_SHIFT_COST;
+      const score = coverage - colorPenalty * 0.05 - crownExposure * 0.12 - centroidDist * 0.0008 - bboxDist * 0.0004 - magnitude * CONTOUR_SHIFT_COST;
       if (score > best.score + 1e-9 || (Math.abs(score - best.score) <= 1e-9 && magnitude < best.magnitude)) {
         best = { dx, dy, score, magnitude };
       }
@@ -672,6 +686,11 @@ function buildHairLayerFrames(
   const bangsBox = shiftBoxY(boxPixels(profile.headHairSplit.bangsBox, cell), headDy, cell);
   const backBox = shiftBoxY(boxPixels(profile.headHairSplit.backBox, cell), headDy, cell);
   const maxHairY = Math.min(head.y1, clampIndex(Math.ceil(profile.neckY * cell) + headDy, cell));
+  // Multi-direction rigs seal exposed scalp above the face (or across back views)
+  // from the nearest hair pixel; side_chibi_64 keeps its legacy diff-only split.
+  const multiDirection = profile.directions.canonical.length > 1;
+  const faceTop = Math.max(head.y0, Math.floor((head.y0 + head.y1) / 2));
+  const sealEndY = multiDirection ? (backFacing ? maxHairY : Math.min(maxHairY, faceTop)) : head.y0;
   for (let y = head.y0; y < maxHairY; y += 1) {
     for (let x = head.x0; x < head.x1; x += 1) {
       const p = (y * cell + x) * 4;
@@ -681,7 +700,7 @@ function buildHairLayerFrames(
         const diff = Math.abs(alignedHair.rgba[p]! - base.rgba[p]!)
           + Math.abs(alignedHair.rgba[p + 1]! - base.rgba[p + 1]!)
           + Math.abs(alignedHair.rgba[p + 2]! - base.rgba[p + 2]!);
-        if (diff <= 24) continue;
+        if (diff <= 24 && y >= sealEndY) continue;
       }
       if (boxInside(crown, x, y)) {
         copyPixel(top.rgba, p, alignedHair.rgba, p);
@@ -693,6 +712,42 @@ function buildHairLayerFrames(
         copyPixel(bangs.rgba, p, alignedHair.rgba, p);
       } else if (boxInside(backBox, x, y)) {
         copyPixel(back.rgba, p, alignedHair.rgba, p);
+      }
+    }
+  }
+  if (multiDirection) {
+    for (let y = head.y0; y < sealEndY; y += 1) {
+      for (let x = head.x0; x < head.x1; x += 1) {
+        const p = (y * cell + x) * 4;
+        if (base.rgba[p + 3]! < 128) continue;
+        if (top.rgba[p + 3]! >= 128 || bangs.rgba[p + 3]! >= 128 || back.rgba[p + 3]! >= 128) continue;
+        let bestDist = Infinity;
+        let bestSrc = -1;
+        for (let sy = head.y0; sy < maxHairY; sy += 1) {
+          for (let sx = head.x0; sx < head.x1; sx += 1) {
+            const q = (sy * cell + sx) * 4;
+            if (alignedHair.rgba[q + 3]! < 128) continue;
+            const sourceHair = base.rgba[q + 3]! < 128
+              || Math.abs(alignedHair.rgba[q]! - base.rgba[q]!)
+                + Math.abs(alignedHair.rgba[q + 1]! - base.rgba[q + 1]!)
+                + Math.abs(alignedHair.rgba[q + 2]! - base.rgba[q + 2]!) > 24
+              || sy < sealEndY;
+            if (!sourceHair) continue;
+            const dist = (sx - x) ** 2 + (sy - y) ** 2;
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestSrc = q;
+            }
+          }
+        }
+        if (bestSrc < 0) continue;
+        if (boxInside(crown, x, y)) {
+          copyPixel(top.rgba, p, alignedHair.rgba, bestSrc);
+        } else if (backFacing) {
+          copyPixel(back.rgba, p, alignedHair.rgba, bestSrc);
+        } else {
+          copyPixel(bangs.rgba, p, alignedHair.rgba, bestSrc);
+        }
       }
     }
   }
@@ -1186,7 +1241,15 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         const moving = sliceFrameFromStrip(extractedHair.strip, cell, f);
         const shift = usesFaceAlignment(directionInput.direction, baseFrames[f]!, profile, cell)
           ? alignFrameToReference(baseFrames[f]!, moving, profile, cell)
-          : alignFrameContourToReference(baseFrames[f]!, moving, profile, cell);
+          : alignFrameContourToReference(
+              baseFrames[f]!,
+              moving,
+              profile,
+              cell,
+              4,
+              profile.directions.canonical.length > 1,
+              isBackFacingDirection(directionInput.direction),
+            );
         hairShifts.push(shift);
         hairAlignedFrames.push(sampleShiftedFrame(moving, shift.dx, shift.dy, cell));
       }
