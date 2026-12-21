@@ -25,6 +25,12 @@
       "profile": "cozy_48_iso8",
       "label": "Cozy 48 Iso8",
       "data": "./assets/cozy48-iso8-data.json"
+    },
+    {
+      "id": "studio_64_iso8",
+      "profile": "studio_64_iso8",
+      "label": "Studio 64 Iso8",
+      "data": "./assets/studio64-iso8-data.json"
     }
   ]
 }

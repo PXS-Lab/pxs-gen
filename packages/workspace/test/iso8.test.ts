@@ -624,3 +624,161 @@ test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses
     }
   }
 });
+
+test('shipped studio_64_iso8 rig is compact, byte-identical to Viewer data, reuses gear art, and exports all eight directions', async (t) => {
+  const rigPath = join(REPO_ROOT, 'packages/workspace/rigs/studio_64_iso8/rig.json');
+  const viewerPath = join(REPO_ROOT, 'packages/viewer/assets/studio64-iso8-data.json');
+  const pilotPath = join(REPO_ROOT, 'packages/workspace/rigs/studio_64_pilot/rig.json');
+  const [rigText, viewerBytes, pilotBytes] = await Promise.all([
+    readFile(rigPath, 'utf8'), readFile(viewerPath), readFile(pilotPath),
+  ]);
+  assert.equal(rigText, JSON.stringify(JSON.parse(rigText)), 'compact rig JSON');
+  assert.equal(Buffer.compare(Buffer.from(rigText), viewerBytes), 0, 'Viewer data is byte-identical');
+  const bundle = JSON.parse(rigText) as RigCharacterBundle;
+  const pilot = JSON.parse(pilotBytes.toString('utf8')) as RigCharacterBundle;
+  assert.equal(bundle.id, 'studio_64_iso8');
+  assert.equal(bundle.profile, 'studio_64_iso8');
+  assert.equal(bundle.cell, 64);
+  assert.deepEqual(bundle.viewport, { width: 64, height: 80, baseOffsetY: 14 });
+  assert.deepEqual(bundle.weapons, pilot.weapons, 'jade_sword is reused unchanged');
+  assert.deepEqual(bundle.hats.jade_crown.sprite, pilot.hats.jade_crown.sprite, 'jade_crown art is reused unchanged');
+  assert.deepEqual(
+    { ...bundle.hats.jade_crown, offset: { x: 0, y: 0 } },
+    pilot.hats.jade_crown,
+    'jade_crown differs only by the iso8 seating offset',
+  );
+  assert.deepEqual(bundle.hats.jade_crown.offset, { x: 0, y: 1 }, 'iso8 crown seating calibration');
+  assert.deepEqual(bundle.telemetry.gear, pilot.telemetry.gear, 'shipped gear telemetry is reused unchanged');
+  assert.deepEqual(Object.keys(bundle.weapons), ['jade_sword']);
+  assert.deepEqual(Object.keys(bundle.hats), ['jade_crown']);
+  assert.deepEqual(bundle.outfits, { xianxia_robe: { id: 'xianxia_robe', label: 'Xianxia Robe' } });
+  assert.equal(bundle.defaultOutfit, 'xianxia_robe');
+
+  const sprites: SerializedIndexedSprite[] = [];
+  const collect = (value: unknown): void => {
+    if (value === null || typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+      value.forEach(collect);
+      return;
+    }
+    const object = value as Record<string, unknown>;
+    if (typeof object.indices === 'string') sprites.push(object as unknown as SerializedIndexedSprite);
+    else Object.values(object).forEach(collect);
+  };
+  collect(bundle);
+  assert.equal(sprites.length, 167);
+  for (const sprite of sprites) {
+    assert.equal(sprite.codec, 'rle-b64/1');
+    assert.equal(decodeSpriteIndices(sprite).byteLength, sprite.width * sprite.height);
+  }
+
+  const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
+  const canonical = ['S', 'SE', 'E', 'NE', 'N'] as const;
+  assert.deepEqual(Object.keys(bundle.actions), ['walk']);
+  assert.deepEqual(Object.keys(action.directions), [...canonical], 'only canonical views are stored');
+  assert.equal(action.frameDurationMs, 140);
+  assert.equal(action.loop, true);
+  assert.equal(action.weaponSocket, 'weapon_float');
+  for (const direction of canonical) {
+    const view = action.directions[direction]!;
+    assert.deepEqual([view.strip.width, view.strip.height], [512, 64]);
+    assert.equal(view.hairLayers?.frames.length, 8);
+    assert.equal(view.outfits?.xianxia_robe?.frames.length, 8);
+    assert.equal(view.sockets.length, 8);
+    if (direction === 'N' || direction === 'NE') {
+      assert.deepEqual(view.zOrder, ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline']);
+    } else {
+      assert.equal(view.zOrder, undefined);
+    }
+  }
+
+  const hat = bundle.hats.jade_crown!;
+  const hatSprite = renderSerialized(hat.sprite);
+  for (const direction of STUDIO_64_ISO8_PROFILE.directions.codes) {
+    const { view } = resolveActionDirection(action, STUDIO_64_ISO8_PROFILE, direction);
+    for (let frame = 0; frame < view.sockets.length; frame += 1) {
+      const hair = view.hairLayers!;
+      const visibleHair = [
+        renderHairLayer(hair.frames[frame]!.hair_top, hair),
+        renderHairLayer(hair.frames[frame]!.hair_bangs, hair),
+        renderHairLayer(hair.frames[frame]!.hair_back, hair),
+      ];
+      const socket = view.sockets[frame]!.sockets.head_top;
+      const hatOnly = { width: 64, height: 64, rgba: new Uint8Array(64 * 64 * 4) };
+      drawGear(
+        hatOnly,
+        { ...hatSprite, anchor: hat.anchor, mount: hat.mount },
+        socket.x + hat.offset.x,
+        socket.y + hat.offset.y,
+        0,
+      );
+      for (let x = 29; x <= 35; x += 1) {
+        let hairTop = 64;
+        for (const layer of visibleHair) {
+          for (let y = 0; y < 64; y += 1) {
+            if (layer.rgba[(y * 64 + x) * 4 + 3]! >= 128) hairTop = Math.min(hairTop, y);
+          }
+        }
+        let hatBottom = -1;
+        for (let y = 0; y < 64; y += 1) {
+          if (hatOnly.rgba[(y * 64 + x) * 4 + 3]! >= 128) hatBottom = Math.max(hatBottom, y);
+        }
+        assert.ok(
+          hatBottom >= hairTop && hairTop < 64,
+          `${direction} frame ${frame + 1} x=${x}: hat brim ${hatBottom} must meet visible hair at ${hairTop}`,
+        );
+      }
+    }
+  }
+
+  const root = await mkdtemp(join(tmpdir(), 'pxs-studio64-iso8-shipped-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const mirrors = { SW: 'SE', W: 'E', NW: 'NE' } as const;
+  const strips = new Map<string, DecodedPng>();
+  for (const direction of STUDIO_64_ISO8_PROFILE.directions.codes) {
+    const source = direction in mirrors ? mirrors[direction as keyof typeof mirrors] : direction;
+    const resolved = resolveActionDirection(action, STUDIO_64_ISO8_PROFILE, direction);
+    assert.equal(resolved.key, source, `${direction} source`);
+    assert.equal(resolved.mirrored, source !== direction, `${direction} mirror flag`);
+    const out = join(root, direction);
+    const result = await exportRigCharacter(rigPath, {
+      out,
+      formats: ['png', 'frames'],
+      scale: 1,
+      padding: 0,
+      facing: 'e',
+      hideEquipment: false,
+      background: 'transparent',
+      extensions: [],
+      outfit: 'xianxia_robe',
+      direction,
+    });
+    assert.equal(result.manifest.rigId, 'studio_64_iso8');
+    assert.equal(result.manifest.profile, 'studio_64_iso8');
+    assert.deepEqual(result.manifest.gear, ['jade_sword', 'jade_crown']);
+    const exported = result.manifest.actions[0]!;
+    assert.equal(exported.direction, direction);
+    assert.equal(exported.frames.length, 8);
+    for (const frame of exported.frames) await readFile(join(out, frame.file!));
+    const strip = decodePng(await readFile(join(out, exported.strip!)), { maxDimension: 512 });
+    assert.deepEqual([strip.width, strip.height], [512, 80]);
+    strips.set(direction, strip);
+  }
+  for (const [target, source] of Object.entries(mirrors)) {
+    const mirrored = strips.get(target)!;
+    const stored = strips.get(source)!;
+    for (let frame = 0; frame < 8; frame += 1) {
+      for (let y = 0; y < 80; y += 1) {
+        for (let x = 0; x < 64; x += 1) {
+          const from = (y * stored.width + frame * 64 + 63 - x) * 4;
+          const to = (y * mirrored.width + frame * 64 + x) * 4;
+          assert.deepEqual(
+            [...mirrored.rgba.subarray(to, to + 4)],
+            [...stored.rgba.subarray(from, from + 4)],
+            `${target} mirrors ${source} frame ${frame} pixel ${x},${y}`,
+          );
+        }
+      }
+    }
+  }
+});

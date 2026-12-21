@@ -76,6 +76,14 @@ const SHIPPED_RIGS = [
     directions: ['E', 'N', 'NE', 'S', 'SE'],
     actions: ['walk'],
   },
+  {
+    id: 'studio_64_iso8',
+    profile: 'studio_64_iso8',
+    path: 'packages/workspace/rigs/studio_64_iso8/rig.json',
+    layers: 167,
+    directions: ['E', 'N', 'NE', 'S', 'SE'],
+    actions: ['walk'],
+  },
 ] as const;
 
 type CliChild = SpawnSyncReturns<string>;

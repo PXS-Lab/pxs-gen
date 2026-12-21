@@ -23,11 +23,7 @@ const SIDE = loadRig('side_chibi_64_mvp');
 const COZY = loadRig('cozy_48_pilot');
 const COZY_ISO8 = loadRig('cozy_48_iso8');
 const STUDIO = loadRig('studio_64_pilot');
-const STUDIO_ISO8_FIXTURE: RigCharacterBundle = {
-  ...COZY_ISO8,
-  id: 'studio_64_iso8_direction_fixture',
-  profile: 'studio_64_iso8',
-};
+const STUDIO_ISO8 = loadRig('studio_64_iso8');
 
 const RED = [255, 0, 0, 255] as const;
 const GREEN = [0, 255, 0, 255] as const;
@@ -495,8 +491,8 @@ test('plays the shipped cozy_48_iso8 bundle across all 8 directions with exact m
   assert.notDeepEqual(frames.get('NE')!.rgba, frames.get('N')!.rgba);
 });
 
-test('plays a studio_64_iso8 profile bundle across all 8 directions with exact mirror parity', () => {
-  const player = createRigPlayer(STUDIO_ISO8_FIXTURE);
+test('plays the shipped studio_64_iso8 bundle across all 8 directions with exact mirror parity', () => {
+  const player = createRigPlayer(STUDIO_ISO8);
   assert.deepEqual(player.step(0), {
     actionId: 'walk',
     direction: 'S',
@@ -505,9 +501,9 @@ test('plays a studio_64_iso8 profile bundle across all 8 directions with exact m
     elapsedMs: 0,
     finished: false,
   });
-  player.setOutfit('cozy_tunic');
-  player.setWeapon('cozy_blade');
-  player.setHat('cozy_hat');
+  player.setOutfit('xianxia_robe');
+  player.setWeapon('jade_sword');
+  player.setHat('jade_crown');
   player.setPalette('frost');
   const frames = new Map<string, RgbaSprite>();
   for (const direction of ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW']) {
@@ -517,8 +513,8 @@ test('plays a studio_64_iso8 profile bundle across all 8 directions with exact m
     assert.equal(state.direction, direction);
     assert.equal(state.frameCount, 8);
     const frame = player.renderFrame();
-    assert.equal(frame.width, 48);
-    assert.equal(frame.height, 48);
+    assert.equal(frame.width, 64);
+    assert.equal(frame.height, 64);
     assert.ok(opaqueCount(frame) > 0, `studio_64_iso8 direction ${direction} has visible pixels`);
     assertSameFrame(player.renderFrame(), frame, `studio_64_iso8 direction ${direction} renders deterministically`);
     frames.set(direction, frame);
@@ -593,6 +589,26 @@ test('explicit raw fixtures and shipped rle bundles render pixel-identical frame
     studioRawPlayer.step(560);
     studioRlePlayer.step(560);
     assertSameFrame(studioRlePlayer.renderFrame(), studioRawPlayer.renderFrame(), `studio ${direction} raw vs rle`);
+  }
+
+  const studioIsoRaw = transcodeRigBundle(STUDIO_ISO8, 'raw-b64/1');
+  const studioIsoRawPlayer = createRigPlayer(studioIsoRaw);
+  const studioIsoRlePlayer = createRigPlayer(STUDIO_ISO8);
+  for (const direction of ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW']) {
+    for (const player of [studioIsoRawPlayer, studioIsoRlePlayer]) {
+      player.play('walk');
+      player.setDirection(direction);
+      player.setOutfit('xianxia_robe');
+      player.setWeapon('jade_sword');
+      player.setHat('jade_crown');
+      player.setPalette('ember');
+      player.setHairMode('accessory');
+      player.setUnifiedOutline(true);
+      player.step(0);
+    }
+    studioIsoRawPlayer.step(560);
+    studioIsoRlePlayer.step(560);
+    assertSameFrame(studioIsoRlePlayer.renderFrame(), studioIsoRawPlayer.renderFrame(), `studio_iso8 ${direction} raw vs rle`);
   }
 });
 
