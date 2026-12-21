@@ -12,6 +12,7 @@ const RIGS = [
   { id: 'side_chibi_64_mvp', path: 'packages/viewer/assets/mvp-data.json', layers: 487 },
   { id: 'cozy_48_pilot', path: 'packages/viewer/assets/cozy48-pilot-data.json', layers: 101 },
   { id: 'studio_64_pilot', path: 'packages/viewer/assets/studio64-pilot-data.json', layers: 101 },
+  { id: 'cozy_48_iso8', path: 'packages/viewer/assets/cozy48-iso8-data.json', layers: 167 },
 ] as const;
 
 interface ViewerIndexedSprite {
@@ -54,7 +55,7 @@ test('Viewer decoder returns identical bytes for omitted, raw, and rle inputs wi
   }
 });
 
-test('Viewer decoder handles every indexed layer in all three shipped rigs', async () => {
+test('Viewer decoder handles every indexed layer in all four shipped rigs', async () => {
   for (const rig of RIGS) {
     const bundle = JSON.parse(await readFile(join(REPO_ROOT, rig.path), 'utf8')) as unknown;
     const sprites: ViewerIndexedSprite[] = [];

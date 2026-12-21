@@ -21,6 +21,7 @@ function loadRig(name: string): RigCharacterBundle {
 
 const SIDE = loadRig('side_chibi_64_mvp');
 const COZY = loadRig('cozy_48_pilot');
+const COZY_ISO8 = loadRig('cozy_48_iso8');
 const STUDIO = loadRig('studio_64_pilot');
 
 const RED = [255, 0, 0, 255] as const;
@@ -447,6 +448,46 @@ test('renders all 4 cozy directions and mirrors W from E', () => {
   assert.notDeepEqual(frames.get('S')!.rgba, east.rgba);
   assert.notDeepEqual(frames.get('S')!.rgba, frames.get('N')!.rgba);
   assert.notDeepEqual(east.rgba, frames.get('N')!.rgba);
+});
+
+test('plays the shipped cozy_48_iso8 bundle across all 8 directions with exact mirror parity', () => {
+  const player = createRigPlayer(COZY_ISO8);
+  assert.deepEqual(player.step(0), {
+    actionId: 'walk',
+    direction: 'S',
+    frameIndex: 0,
+    frameCount: 8,
+    elapsedMs: 0,
+    finished: false,
+  });
+  player.setOutfit('cozy_tunic');
+  player.setWeapon('cozy_blade');
+  player.setHat('cozy_hat');
+  player.setPalette('frost');
+  const frames = new Map<string, RgbaSprite>();
+  for (const direction of ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW']) {
+    player.setDirection(direction);
+    const state = player.step(0);
+    assert.equal(state.actionId, 'walk');
+    assert.equal(state.direction, direction);
+    assert.equal(state.frameCount, 8);
+    const frame = player.renderFrame();
+    assert.equal(frame.width, 48);
+    assert.equal(frame.height, 48);
+    assert.ok(opaqueCount(frame) > 0, `cozy_48_iso8 direction ${direction} has visible pixels`);
+    assertSameFrame(player.renderFrame(), frame, `cozy_48_iso8 direction ${direction} renders deterministically`);
+    frames.set(direction, frame);
+  }
+  for (const [target, source] of [['SW', 'SE'], ['W', 'E'], ['NW', 'NE']] as const) {
+    const mirrored = frames.get(target)!;
+    const canonical = frames.get(source)!;
+    assert.deepEqual(mirrored.rgba, mirrorRgbaX(canonical).rgba, `${target} mirrors ${source}`);
+    assert.notDeepEqual(mirrored.rgba, canonical.rgba, `${target} differs from ${source}`);
+  }
+  assert.notDeepEqual(frames.get('S')!.rgba, frames.get('SE')!.rgba);
+  assert.notDeepEqual(frames.get('SE')!.rgba, frames.get('E')!.rgba);
+  assert.notDeepEqual(frames.get('E')!.rgba, frames.get('NE')!.rgba);
+  assert.notDeepEqual(frames.get('NE')!.rgba, frames.get('N')!.rgba);
 });
 
 test('explicit raw fixtures and shipped rle bundles render pixel-identical frames on all three rigs', () => {

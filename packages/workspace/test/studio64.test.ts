@@ -499,7 +499,7 @@ test('shipped studio_64_pilot rig matches Viewer data, manifest, and S/E/N/W exp
     rigs: Array<{ id: string; profile: string; label: string; data: string; default?: boolean }>;
   };
   assert.equal(manifest.schemaVersion, 'pxs-rigs-manifest/1');
-  assert.deepEqual(manifest.rigs.map((rig) => rig.id), ['side_chibi_64_mvp', 'cozy_48_pilot', 'studio_64_pilot']);
+  assert.deepEqual(manifest.rigs.map((rig) => rig.id), ['side_chibi_64_mvp', 'cozy_48_pilot', 'studio_64_pilot', 'cozy_48_iso8']);
   assert.deepEqual(manifest.rigs.find((rig) => rig.id === 'side_chibi_64_mvp'), {
     id: 'side_chibi_64_mvp', profile: 'side_chibi_64', label: 'Side Chibi 64',
     data: './assets/mvp-data.json', default: true,
@@ -509,6 +509,9 @@ test('shipped studio_64_pilot rig matches Viewer data, manifest, and S/E/N/W exp
   });
   assert.deepEqual(manifest.rigs.find((rig) => rig.id === 'studio_64_pilot'), {
     id: 'studio_64_pilot', profile: 'studio_64', label: 'Studio 64', data: './assets/studio64-pilot-data.json',
+  });
+  assert.deepEqual(manifest.rigs.find((rig) => rig.id === 'cozy_48_iso8'), {
+    id: 'cozy_48_iso8', profile: 'cozy_48_iso8', label: 'Cozy 48 Iso8', data: './assets/cozy48-iso8-data.json',
   });
   assert.equal(manifest.rigs.filter((rig) => rig.default === true).length, 1);
   for (const rig of manifest.rigs) {

@@ -12,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { decodeRigIndices, encodeRigIndices, type ActionTaxonomySpec } from '@pxs-gen/runtime';
 
 import { decodePng } from './png.ts';
-import { extractNb3, removeMagentaAndDefringe, sampleVirtualGrid } from './extract.ts';
+import { extractNb3, removeMagentaAndDefringe, sampleVirtualGrid, type Archetype } from './extract.ts';
 import { renderSide2Frame, resolveWeaponFloatSocket, type ActionSpec, type FrameSockets } from './ik-emitter.ts';
 import {
   buildPaletteLuts,
@@ -34,6 +34,11 @@ import type { RigIndicesCodec, SerializedIndexedLayer, SerializedIndexedSprite }
 import type { SlotOverrides } from './rig-slots.ts';
 
 export type { RigIndicesCodec, SerializedIndexedLayer, SerializedIndexedSprite } from './rig-types.ts';
+
+/** Maps profiles without a dedicated extractor archetype onto their base 2x4 grid. */
+export const PROFILE_ARCHETYPE: Readonly<Partial<Record<RigProfileId, Archetype>>> = {
+  cozy_48_iso8: 'cozy_48',
+};
 
 export interface SerializedHairFrame {
   frame: number;
@@ -1114,7 +1119,7 @@ function sliceQuantizedFrame(
 export async function compileRigCharacter(input: CompileRigInput): Promise<RigCharacterBundle> {
   const { profile } = input;
   const cell = profile.cell;
-  const archetype = profile.id as Parameters<typeof extractNb3>[1]['archetype'];
+  const archetype: Archetype = PROFILE_ARCHETYPE[profile.id] ?? profile.id as Archetype;
   const autoPitch = profile.perspective.kind === 'side2';
   const runtime: ActionRuntime[] = [];
   const canonicalDirections = profile.directions.canonical;

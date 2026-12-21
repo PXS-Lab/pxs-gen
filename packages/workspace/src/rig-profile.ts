@@ -8,7 +8,7 @@
 
 import { FACE_BUDGET, type FaceBudget } from './ref-card.ts';
 
-export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'quad_pet_64';
+export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'cozy_48' | 'cozy_48_iso8' | 'studio_64' | 'heroic_128' | 'quad_pet_64';
 export type PerspectiveKind = 'side2' | 'topdown4' | 'iso8' | 'quad_iso8';
 export type SocketId = 'hand_R' | 'hand_L' | 'head_top' | 'back' | 'weapon_float';
 export type SocketLayer = 'back' | 'front';
@@ -344,9 +344,26 @@ export const STUDIO_64_PROFILE: RigProfile = {
   },
 };
 
+export const COZY_48_ISO8_PROFILE: RigProfile = {
+  ...structuredClone(COZY_48_PROFILE),
+  id: 'cozy_48_iso8',
+  perspective: { kind: 'iso8', pitchSin: 0.4472, bodyYawDeg: 0, headYawDeg: 0 },
+  directions: {
+    codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
+    canonical: ['S', 'SE', 'E', 'NE', 'N'],
+    mirror: [
+      { from: 'SE', to: 'SW', flipX: true },
+      { from: 'E', to: 'W', flipX: true },
+      { from: 'NE', to: 'NW', flipX: true },
+    ],
+    facingYawDeg: 0,
+  },
+};
+
 export const RIG_PROFILES: Readonly<Partial<Record<RigProfileId, RigProfile>>> = {
   side_chibi_64: SIDE_CHIBI_64_PROFILE,
   cozy_48: COZY_48_PROFILE,
+  cozy_48_iso8: COZY_48_ISO8_PROFILE,
   studio_64: STUDIO_64_PROFILE,
 };
 
