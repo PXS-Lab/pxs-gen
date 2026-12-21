@@ -222,7 +222,6 @@ test('STUDIO_64_PROFILE topdown4 contract stays unchanged', () => {
 
 const studioIso8WorkspaceProfileId: RigProfileId = 'studio_64_iso8';
 const studioIso8RuntimeProfileId: RuntimeRigProfileId = studioIso8WorkspaceProfileId;
-assert.equal(studioIso8RuntimeProfileId, 'studio_64_iso8');
 
 test('STUDIO_64_ISO8_PROFILE nested field mutation cannot alter STUDIO_64_PROFILE', () => {
   const snapshot = structuredClone(STUDIO_64_PROFILE);
