@@ -4,9 +4,12 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { resolveActionId } from '../../runtime/src/action-taxonomy.ts';
 import type { ActionSpec } from '../src/ik-emitter.ts';
+import type { RigCharacterBundle } from '../src/rig-pipeline.ts';
 
 const ACTIONS_DIR = fileURLToPath(new URL('../actions/side_chibi_64', import.meta.url));
+const RIG_PATH = fileURLToPath(new URL('../rigs/side_chibi_64_mvp/rig.json', import.meta.url));
 
 type WeaponClass = 'bow' | 'polearm' | 'staff' | 'lantern' | 'rapier' | 'scythe' | 'whip';
 
@@ -15,6 +18,7 @@ interface PackBActionContract {
   frameDurationMs: number;
   loop: boolean;
   weaponClass: WeaponClass;
+  canonicalId?: string;
   veraSource?: string;
   combo?: { group: 'bow'; step: number; total: 4; next?: string };
 }
@@ -26,10 +30,10 @@ const PACK_B_ACTIONS: readonly PackBActionContract[] = [
   { id: 'attack_bow_3', frameDurationMs: 123, loop: false, weaponClass: 'bow', combo: { group: 'bow', step: 4, total: 4 } },
   { id: 'attack_polearm', frameDurationMs: 131, loop: true, weaponClass: 'polearm' },
   { id: 'attack_staff', frameDurationMs: 163, loop: true, weaponClass: 'staff' },
-  { id: 'attack_lantern_swing', frameDurationMs: 129, loop: false, weaponClass: 'lantern', veraSource: 'attack_vera_lantern' },
-  { id: 'attack_rapier_thrust', frameDurationMs: 90, loop: false, weaponClass: 'rapier', veraSource: 'attack_vera_rapier' },
-  { id: 'attack_scythe_cleave', frameDurationMs: 135, loop: false, weaponClass: 'scythe', veraSource: 'attack_vera_scythe' },
-  { id: 'attack_whip_arc', frameDurationMs: 114, loop: false, weaponClass: 'whip', veraSource: 'attack_vera_whip' },
+  { id: 'attack_lantern_swing', frameDurationMs: 129, loop: false, weaponClass: 'lantern', canonicalId: 'lantern_swing', veraSource: 'attack_vera_lantern' },
+  { id: 'attack_rapier_thrust', frameDurationMs: 90, loop: false, weaponClass: 'rapier', canonicalId: 'rapier_thrust', veraSource: 'attack_vera_rapier' },
+  { id: 'attack_scythe_cleave', frameDurationMs: 135, loop: false, weaponClass: 'scythe', canonicalId: 'scythe_cleave', veraSource: 'attack_vera_scythe' },
+  { id: 'attack_whip_arc', frameDurationMs: 114, loop: false, weaponClass: 'whip', canonicalId: 'whip_arc', veraSource: 'attack_vera_whip' },
 ] as const;
 
 const VERA_IDS = ['attack_vera_lantern', 'attack_vera_rapier', 'attack_vera_scythe', 'attack_vera_whip'] as const;
@@ -88,7 +92,7 @@ test('Pack B actions declare exact Taxonomy v1 metadata with the bow combo chain
     const action = await loadAction(expected.id);
     const taxonomy = action.taxonomy;
     assert.ok(taxonomy, `${expected.id} must declare taxonomy`);
-    assert.equal(taxonomy.canonicalId, expected.id, `${expected.id}.taxonomy.canonicalId`);
+    assert.equal(taxonomy.canonicalId, expected.canonicalId ?? expected.id, `${expected.id}.taxonomy.canonicalId`);
     assert.equal(taxonomy.category, 'combat', `${expected.id}.taxonomy.category`);
     assert.equal(taxonomy.weaponClass, expected.weaponClass, `${expected.id}.taxonomy.weaponClass`);
     assert.equal(taxonomy.styleVariant, 'default', `${expected.id}.taxonomy.styleVariant`);
@@ -111,14 +115,38 @@ test('Pack B action IDs are character-neutral and Vera source names appear only 
     const action = JSON.parse(raw) as ActionSpec & { taxonomy?: Record<string, unknown> };
     assert.equal(expected.id.includes('vera'), false, `${expected.id} must not contain a character name`);
     assert.equal(action.id, expected.id, `${expected.id} id must be canonical`);
-    assert.equal(action.taxonomy?.canonicalId, expected.id, `${expected.id} canonicalId must be character-neutral`);
+    assert.equal(action.taxonomy?.canonicalId, expected.canonicalId ?? expected.id, `${expected.id} canonicalId must be character-neutral`);
     for (const vera of VERA_IDS) {
       assert.equal(raw.includes(vera), vera === expected.veraSource, `${expected.id} Vera alias placement for ${vera}`);
     }
     const outsideAliases: Record<string, unknown> = { ...action, taxonomy: undefined };
-    const { aliases: _aliases, ...taxonomyWithoutAliases } = action.taxonomy ?? {};
+    const taxonomy: Record<string, unknown> = action.taxonomy ?? {};
+    const { aliases: _aliases, ...taxonomyWithoutAliases } = taxonomy;
     for (const value of collectStrings([outsideAliases, taxonomyWithoutAliases])) {
       for (const vera of VERA_IDS) assert.notEqual(value, vera, `${expected.id} Vera ID outside taxonomy.aliases`);
     }
+  }
+});
+
+test('shipped rig preserves authored Pack B taxonomies', async () => {
+  const rig = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
+  for (const expected of PACK_B_ACTIONS) {
+    assert.ok(rig.actions[expected.id], `${expected.id} must be compiled`);
+    assert.deepEqual(
+      rig.actions[expected.id]!.taxonomy,
+      (await loadAction(expected.id)).taxonomy,
+      `${expected.id} compiled taxonomy`,
+    );
+  }
+});
+
+test('runtime canonical IDs, action keys, and Vera aliases resolve to Pack B actions', async () => {
+  const rig = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
+  for (const expected of PACK_B_ACTIONS) {
+    if (expected.canonicalId === undefined) continue;
+    assert.ok(expected.veraSource, `${expected.id} must declare its Vera source alias`);
+    assert.equal(resolveActionId(rig, expected.canonicalId), expected.id, `${expected.canonicalId} canonical resolution`);
+    assert.equal(resolveActionId(rig, expected.id), expected.id, `${expected.id} exact-key resolution`);
+    assert.equal(resolveActionId(rig, expected.veraSource), expected.id, `${expected.veraSource} legacy-alias resolution`);
   }
 });

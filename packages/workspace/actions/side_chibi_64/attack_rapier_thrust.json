@@ -8,7 +8,7 @@
   "weaponSocket": "hand_R",
   "preserveAirLift": false,
   "taxonomy": {
-    "canonicalId": "attack_rapier_thrust",
+    "canonicalId": "rapier_thrust",
     "category": "combat",
     "weaponClass": "rapier",
     "styleVariant": "default",

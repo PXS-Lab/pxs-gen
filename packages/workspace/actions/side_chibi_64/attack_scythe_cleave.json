@@ -8,7 +8,7 @@
   "weaponSocket": "hand_R",
   "preserveAirLift": false,
   "taxonomy": {
-    "canonicalId": "attack_scythe_cleave",
+    "canonicalId": "scythe_cleave",
     "category": "combat",
     "weaponClass": "scythe",
     "styleVariant": "default",

@@ -8,7 +8,7 @@
   "weaponSocket": "hand_R",
   "preserveAirLift": false,
   "taxonomy": {
-    "canonicalId": "attack_whip_arc",
+    "canonicalId": "whip_arc",
     "category": "combat",
     "weaponClass": "whip",
     "styleVariant": "default",

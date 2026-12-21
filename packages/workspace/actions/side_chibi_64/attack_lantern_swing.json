@@ -8,7 +8,7 @@
   "weaponSocket": "hand_R",
   "preserveAirLift": false,
   "taxonomy": {
-    "canonicalId": "attack_lantern_swing",
+    "canonicalId": "lantern_swing",
     "category": "combat",
     "weaponClass": "lantern",
     "styleVariant": "default",
