@@ -345,7 +345,7 @@ export const STUDIO_64_PROFILE: RigProfile = {
 };
 
 export const COZY_48_ISO8_PROFILE: RigProfile = {
-  ...COZY_48_PROFILE,
+  ...structuredClone(COZY_48_PROFILE),
   id: 'cozy_48_iso8',
   perspective: { kind: 'iso8', pitchSin: 0.4472, bodyYawDeg: 0, headYawDeg: 0 },
   directions: {
@@ -358,7 +358,6 @@ export const COZY_48_ISO8_PROFILE: RigProfile = {
     ],
     facingYawDeg: 0,
   },
-  sockets: structuredClone(COZY_48_PROFILE.sockets),
 };
 
 export const RIG_PROFILES: Readonly<Partial<Record<RigProfileId, RigProfile>>> = {

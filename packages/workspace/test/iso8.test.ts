@@ -147,15 +147,14 @@ test('COZY_48_PROFILE topdown4 contract stays unchanged', () => {
 const workspaceProfileId: RigProfileId = 'cozy_48_iso8';
 const runtimeProfileId: RuntimeRigProfileId = workspaceProfileId;
 
-test('COZY_48_ISO8_PROFILE socket mutation cannot alter COZY_48_PROFILE', () => {
-  const snapshot = structuredClone(COZY_48_PROFILE.sockets);
-  const offset = COZY_48_ISO8_PROFILE.sockets.head_top.offset!;
-  const originalY = offset.y;
+test('COZY_48_ISO8_PROFILE nested field mutation cannot alter COZY_48_PROFILE', () => {
+  const snapshot = structuredClone(COZY_48_PROFILE.ikParams);
+  const originalUpperArm = COZY_48_ISO8_PROFILE.ikParams.upperArm;
   try {
-    offset.y = 999;
-    assert.deepEqual(COZY_48_PROFILE.sockets, snapshot);
+    COZY_48_ISO8_PROFILE.ikParams.upperArm = 999;
+    assert.deepEqual(COZY_48_PROFILE.ikParams, snapshot);
   } finally {
-    offset.y = originalY;
+    COZY_48_ISO8_PROFILE.ikParams.upperArm = originalUpperArm;
   }
 });
 
