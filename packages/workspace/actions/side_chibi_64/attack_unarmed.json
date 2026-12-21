@@ -13,7 +13,7 @@
     "weaponClass": "unarmed",
     "styleVariant": "default",
     "aliases": ["attack_unarmed"],
-    "vfxRefs": [{ "vfxId": "vfx_punch_burst", "layer": "front", "triggerFrame": 1, "endFrame": 2 }]
+    "vfxRefs": [{ "vfxId": "vfx_punch_burst", "layer": "front", "triggerFrame": 1, "endFrame": 2, "anchor": "hand_R", "offset": { "x": 12, "y": 0 } }]
   },
   "frames": [
     { "bob": -1.2, "leanDeg": -5, "legRFwd": -2.0, "legLFwd": 2.4, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -46, "armLSwing": 30, "elbowRBend": 66, "elbowLBend": 40 },

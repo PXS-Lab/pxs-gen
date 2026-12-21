@@ -13,7 +13,7 @@
     "weaponClass": "whip",
     "styleVariant": "default",
     "aliases": ["attack_whip_arc", "attack_vera_whip"],
-    "vfxRefs": [{ "vfxId": "vfx_silver_whip_arc", "layer": "front", "triggerFrame": 1, "endFrame": 3 }]
+    "vfxRefs": [{ "vfxId": "vfx_silver_whip_arc", "layer": "front", "triggerFrame": 1, "endFrame": 3, "anchor": "hand_R", "offset": { "x": 12, "y": 2 } }]
   },
   "frames": [
     { "bob": -1.2, "leanDeg": -2, "legRFwd": -1.6, "legLFwd": 2.0, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -52, "armLSwing": 26, "elbowRBend": 54, "elbowLBend": 34 },

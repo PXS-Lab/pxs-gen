@@ -14,8 +14,8 @@
     "styleVariant": "default",
     "aliases": ["attack_rapier_thrust", "attack_vera_rapier"],
     "vfxRefs": [
-      { "vfxId": "vfx_silver_rapier_thrust", "layer": "front", "triggerFrame": 1, "endFrame": 2 },
-      { "vfxId": "vfx_silver_reabsorb", "layer": "front", "triggerFrame": 3, "endFrame": 3 }
+      { "vfxId": "vfx_silver_rapier_thrust", "layer": "front", "triggerFrame": 1, "endFrame": 2, "anchor": "hand_R", "offset": { "x": 14, "y": 0 } },
+      { "vfxId": "vfx_silver_reabsorb", "layer": "front", "triggerFrame": 3, "endFrame": 3, "anchor": "hand_R", "offset": { "x": 6, "y": 0 } }
     ]
   },
   "frames": [

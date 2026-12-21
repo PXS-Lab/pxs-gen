@@ -13,7 +13,7 @@
     "weaponClass": "any",
     "styleVariant": "default",
     "aliases": ["skid"],
-    "vfxRefs": [{ "vfxId": "vfx_skid_dust", "layer": "back", "triggerFrame": 0, "endFrame": 2 }]
+    "vfxRefs": [{ "vfxId": "vfx_skid_dust", "layer": "back", "triggerFrame": 0, "endFrame": 2, "anchor": { "x": 24, "y": 54 }, "offset": { "x": 0, "y": 0 } }]
   },
   "frames": [
     { "bob": -2.0, "leanDeg": -16, "legRFwd": 7.8, "legLFwd": -5.6, "footRLift": 0, "footLLift": 1.8, "toeRPitch": -18, "toeLPitch": 8, "armRSwing": 64, "armLSwing": 78, "elbowRBend": 30, "elbowLBend": 38 },

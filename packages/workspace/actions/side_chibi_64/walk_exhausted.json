@@ -13,7 +13,7 @@
     "weaponClass": "any",
     "styleVariant": "default",
     "aliases": ["walk_exhausted"],
-    "vfxRefs": [{ "vfxId": "vfx_exhaust_sweat", "layer": "front", "triggerFrame": 1, "endFrame": 3 }]
+    "vfxRefs": [{ "vfxId": "vfx_exhaust_sweat", "layer": "front", "triggerFrame": 1, "endFrame": 3, "anchor": "head_top", "offset": { "x": 12, "y": 10 } }]
   },
   "frames": [
     { "bob": 1.2, "leanDeg": 8, "legRFwd": -2.0, "legLFwd": 2.2, "footRLift": 0, "footLLift": 1.8, "toeRPitch": 0, "toeLPitch": -14, "armRSwing": -18, "armLSwing": 22, "elbowRBend": 26, "elbowLBend": 30 },

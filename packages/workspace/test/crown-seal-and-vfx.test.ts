@@ -6,9 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import type { ActionVfxRef } from '../../runtime/src/action-taxonomy.ts';
 import { resolveActiveVfx } from '../../runtime/src/vfx-player.ts';
-import type { VfxBank } from '../../runtime/src/vfx-types.ts';
+import type { VfxBank, VfxRef } from '../../runtime/src/vfx-types.ts';
 import { ARCH_GRID_2X4 } from '../src/extract.ts';
 import { encodePng } from '../src/png.ts';
 import { composeRigFrame, mirrorRgbaX } from '../src/rig-compositor.ts';
@@ -694,35 +693,40 @@ test('shipped multi-direction rigs expose zero crown pixels, keep back views eye
   }
 });
 
-const SIDE_CHIBI_VFX_REFS: Record<string, ActionVfxRef[]> = {
-  attack_sword_1: [{ vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 1, endFrame: 2 }],
-  attack_sword_2: [{ vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 1, endFrame: 2 }],
-  attack_sword_3: [{ vfxId: 'vfx_slash_after', layer: 'front', triggerFrame: 2, endFrame: 3 }],
+type AnchoredVfxRef = VfxRef & {
+  anchor: NonNullable<VfxRef['anchor']>;
+  offset: NonNullable<VfxRef['offset']>;
+};
+
+const SIDE_CHIBI_VFX_REFS: Record<string, AnchoredVfxRef[]> = {
+  attack_sword_1: [{ vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 1, endFrame: 2, anchor: 'hand_R', offset: { x: 12, y: 0 } }],
+  attack_sword_2: [{ vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 1, endFrame: 2, anchor: 'hand_R', offset: { x: 12, y: 0 } }],
+  attack_sword_3: [{ vfxId: 'vfx_slash_after', layer: 'front', triggerFrame: 2, endFrame: 3, anchor: 'hand_R', offset: { x: 12, y: 2 } }],
   cast: [
-    { vfxId: 'vfx_cast_charge', layer: 'back', triggerFrame: 0, endFrame: 1 },
-    { vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3 },
+    { vfxId: 'vfx_cast_charge', layer: 'back', triggerFrame: 0, endFrame: 1, anchor: 'weapon_float', offset: { x: 6, y: 0 } },
+    { vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3, anchor: 'weapon_float', offset: { x: 10, y: 0 } },
   ],
-  roll: [{ vfxId: 'vfx_roll_ball', layer: 'back', triggerFrame: 0, endFrame: 3 }],
-  skid: [{ vfxId: 'vfx_skid_dust', layer: 'back', triggerFrame: 0, endFrame: 2 }],
-  attack_bow_1: [{ vfxId: 'vfx_arrow_shot', layer: 'front', triggerFrame: 1, endFrame: 2 }],
-  attack_bow_2: [{ vfxId: 'vfx_arrow_shot', layer: 'front', triggerFrame: 1, endFrame: 2 }],
-  attack_dual: [{ vfxId: 'vfx_dual_cross', layer: 'front', triggerFrame: 1, endFrame: 2 }],
-  walk_exhausted: [{ vfxId: 'vfx_exhaust_sweat', layer: 'front', triggerFrame: 1, endFrame: 3 }],
-  attack_heavy: [{ vfxId: 'vfx_heavy_smash', layer: 'front', triggerFrame: 2, endFrame: 3 }],
-  attack_polearm: [{ vfxId: 'vfx_lance_thrust', layer: 'front', triggerFrame: 1, endFrame: 2 }],
-  attack_unarmed: [{ vfxId: 'vfx_punch_burst', layer: 'front', triggerFrame: 1, endFrame: 2 }],
+  roll: [{ vfxId: 'vfx_roll_ball', layer: 'back', triggerFrame: 0, endFrame: 3, anchor: { x: 32, y: 46 }, offset: { x: 0, y: 0 } }],
+  skid: [{ vfxId: 'vfx_skid_dust', layer: 'back', triggerFrame: 0, endFrame: 2, anchor: { x: 24, y: 54 }, offset: { x: 0, y: 0 } }],
+  attack_bow_1: [{ vfxId: 'vfx_arrow_shot', layer: 'front', triggerFrame: 1, endFrame: 2, anchor: 'hand_L', offset: { x: 12, y: 0 } }],
+  attack_bow_2: [{ vfxId: 'vfx_arrow_shot', layer: 'front', triggerFrame: 1, endFrame: 2, anchor: 'hand_L', offset: { x: 12, y: 0 } }],
+  attack_dual: [{ vfxId: 'vfx_dual_cross', layer: 'front', triggerFrame: 1, endFrame: 2, anchor: 'hand_R', offset: { x: 12, y: 0 } }],
+  walk_exhausted: [{ vfxId: 'vfx_exhaust_sweat', layer: 'front', triggerFrame: 1, endFrame: 3, anchor: 'head_top', offset: { x: 12, y: 10 } }],
+  attack_heavy: [{ vfxId: 'vfx_heavy_smash', layer: 'front', triggerFrame: 2, endFrame: 3, anchor: 'hand_R', offset: { x: 10, y: 8 } }],
+  attack_polearm: [{ vfxId: 'vfx_lance_thrust', layer: 'front', triggerFrame: 1, endFrame: 2, anchor: 'hand_R', offset: { x: 14, y: 0 } }],
+  attack_unarmed: [{ vfxId: 'vfx_punch_burst', layer: 'front', triggerFrame: 1, endFrame: 2, anchor: 'hand_R', offset: { x: 12, y: 0 } }],
   run: [
-    { vfxId: 'vfx_sprint_legs', layer: 'back', triggerFrame: 0, endFrame: 3 },
-    { vfxId: 'vfx_sprint_wind', layer: 'back', triggerFrame: 0, endFrame: 3 },
+    { vfxId: 'vfx_sprint_legs', layer: 'back', triggerFrame: 0, endFrame: 3, anchor: { x: 32, y: 52 }, offset: { x: 0, y: 0 } },
+    { vfxId: 'vfx_sprint_wind', layer: 'back', triggerFrame: 0, endFrame: 3, anchor: 'back', offset: { x: -12, y: 0 } },
   ],
-  attack_lantern_swing: [{ vfxId: 'vfx_torch_flame_stk', layer: 'front', triggerFrame: 0, endFrame: 3 }],
+  attack_lantern_swing: [{ vfxId: 'vfx_torch_flame_stk', layer: 'front', triggerFrame: 0, endFrame: 3, anchor: 'hand_R', offset: { x: 10, y: -2 } }],
   attack_rapier_thrust: [
-    { vfxId: 'vfx_silver_rapier_thrust', layer: 'front', triggerFrame: 1, endFrame: 2 },
-    { vfxId: 'vfx_silver_reabsorb', layer: 'front', triggerFrame: 3, endFrame: 3 },
+    { vfxId: 'vfx_silver_rapier_thrust', layer: 'front', triggerFrame: 1, endFrame: 2, anchor: 'hand_R', offset: { x: 14, y: 0 } },
+    { vfxId: 'vfx_silver_reabsorb', layer: 'front', triggerFrame: 3, endFrame: 3, anchor: 'hand_R', offset: { x: 6, y: 0 } },
   ],
-  attack_scythe_cleave: [{ vfxId: 'vfx_silver_scythe_cleave', layer: 'front', triggerFrame: 1, endFrame: 3 }],
-  attack_whip_arc: [{ vfxId: 'vfx_silver_whip_arc', layer: 'front', triggerFrame: 1, endFrame: 3 }],
-  attack_staff: [{ vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3 }],
+  attack_scythe_cleave: [{ vfxId: 'vfx_silver_scythe_cleave', layer: 'front', triggerFrame: 1, endFrame: 3, anchor: 'hand_R', offset: { x: 12, y: 4 } }],
+  attack_whip_arc: [{ vfxId: 'vfx_silver_whip_arc', layer: 'front', triggerFrame: 1, endFrame: 3, anchor: 'hand_R', offset: { x: 12, y: 2 } }],
+  attack_staff: [{ vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3, anchor: 'hand_R', offset: { x: 12, y: 0 } }],
 };
 
 const SIDE_CHIBI_ACTION_SHA256: Record<string, string> = {
@@ -802,7 +806,7 @@ const SIDE_CHIBI_ALL_PIXEL_SHA256 = '3a455e44a412622c5c44cec393f097950bd301d898e
 
 interface SideChibiActionSpec {
   frames: unknown[];
-  taxonomy?: { vfxRefs?: ActionVfxRef[] };
+  taxonomy?: { vfxRefs?: AnchoredVfxRef[] };
 }
 
 const sha256 = (value: unknown): string => createHash('sha256')
@@ -868,6 +872,8 @@ test('side-chibi VFX taxonomy binds nineteen rig actions and resolves every ship
     }
     for (const ref of refs) {
       usedIds.add(ref.vfxId);
+      assert.ok(Object.hasOwn(ref, 'anchor'), `${id} ${ref.vfxId} anchor`);
+      assert.ok(Object.hasOwn(ref, 'offset'), `${id} ${ref.vfxId} offset`);
       assert.ok(Object.hasOwn(bank.assets, ref.vfxId), `${id} resolves ${ref.vfxId}`);
       assert.ok(Number.isInteger(ref.triggerFrame) && ref.triggerFrame >= 0, `${id} triggerFrame`);
       assert.ok(ref.endFrame !== undefined && Number.isInteger(ref.endFrame), `${id} endFrame`);
@@ -877,6 +883,8 @@ test('side-chibi VFX taxonomy binds nineteen rig actions and resolves every ship
         assert.equal(resolved.length, 1, `${id} ${ref.vfxId} frame ${frame}`);
         assert.equal(resolved[0]!.asset.id, ref.vfxId);
         assert.equal(resolved[0]!.layer, ref.layer);
+        assert.deepEqual(resolved[0]!.anchor, ref.anchor, `${id} ${ref.vfxId} anchor parity`);
+        assert.deepEqual(resolved[0]!.offset, ref.offset, `${id} ${ref.vfxId} offset parity`);
       }
     }
   }

@@ -13,7 +13,7 @@
     "weaponClass": "lantern",
     "styleVariant": "default",
     "aliases": ["attack_lantern_swing", "attack_vera_lantern"],
-    "vfxRefs": [{ "vfxId": "vfx_torch_flame_stk", "layer": "front", "triggerFrame": 0, "endFrame": 3 }]
+    "vfxRefs": [{ "vfxId": "vfx_torch_flame_stk", "layer": "front", "triggerFrame": 0, "endFrame": 3, "anchor": "hand_R", "offset": { "x": 10, "y": -2 } }]
   },
   "frames": [
     { "bob": -1.4, "leanDeg": -4, "legRFwd": -2.2, "legLFwd": 2.6, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -108, "armLSwing": 34, "elbowRBend": 46, "elbowLBend": 22 },

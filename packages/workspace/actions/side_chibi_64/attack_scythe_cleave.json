@@ -13,7 +13,7 @@
     "weaponClass": "scythe",
     "styleVariant": "default",
     "aliases": ["attack_scythe_cleave", "attack_vera_scythe"],
-    "vfxRefs": [{ "vfxId": "vfx_silver_scythe_cleave", "layer": "front", "triggerFrame": 1, "endFrame": 3 }]
+    "vfxRefs": [{ "vfxId": "vfx_silver_scythe_cleave", "layer": "front", "triggerFrame": 1, "endFrame": 3, "anchor": "hand_R", "offset": { "x": 12, "y": 4 } }]
   },
   "frames": [
     { "bob": -1.2, "leanDeg": -4, "legRFwd": -1.8, "legLFwd": 2.2, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -86, "armLSwing": 30, "elbowRBend": 50, "elbowLBend": 36 },
