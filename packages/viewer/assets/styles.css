@@ -106,10 +106,6 @@ button { color: inherit; }
 }
 .stage-panel { padding: 0.85rem 1rem 0.95rem; min-width: 0; }
 
-.action-browser { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.85rem; min-width: 0; position: sticky; top: 1rem; max-height: calc(100vh - 7rem); overflow-y: auto; }
-.action-browser .card-head { margin-bottom: 0.15rem; }
-.action-browser .card-head h2 { font-size: 0.9rem; }
-
 .stage-toolbar { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 2.35rem; }
 .stage-title { flex: 1 1 0; min-width: 0; }
 .stage-title h2 { margin: 0; font-size: 1rem; letter-spacing: -0.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -287,6 +283,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--ice); outli
 .tab-panel { display: grid; gap: 1rem; min-width: 0; }
 .card { padding: 0.95rem; }
 .card.compact { padding-bottom: 0.85rem; }
+.action-browser { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.85rem; min-width: 0; position: sticky; top: 1rem; max-height: calc(100vh - 7rem); overflow-y: auto; }
+.action-browser .card-head { margin-bottom: 0.15rem; }
+.action-browser .card-head h2 { font-size: 0.9rem; }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.6rem; margin-bottom: 0.75rem; }
 .card-head h2 { margin: 0.12rem 0 0; font-size: 0.98rem; letter-spacing: -0.01em; }
 .badge { padding: 0.22rem 0.48rem; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-family: var(--mono); font-size: 0.62rem; }

@@ -1455,7 +1455,7 @@ export async function startStudio() {
 
   let sheetBackdropPressed = false;
   const openSheet = () => {
-    if (!sheetModal) return;
+    if (!sheetModal || !state || !bundle) return;
     sheetOpen = true;
     sheetBackdropPressed = false;
     sheetModal.hidden = false;
