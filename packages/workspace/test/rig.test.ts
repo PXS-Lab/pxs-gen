@@ -1076,6 +1076,7 @@ test('slot overrides enforce strict per-action VFX refs and keep empty overrides
   rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0, offset: { x: 1 } }] } }, '$.vfx.idle.0.offset.y');
   rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0, offset: { x: 1, y: 0, extra: 1 } }] } }, '$.vfx.idle.0.offset.extra');
   rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0, anchor: 42 }] } }, '$.vfx.idle.0.anchor');
+  rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0, anchor: '' }] } }, '$.vfx.idle.0.anchor');
   rejectsWith({ ...base, vfx: { idle: [{ vfxId: 'arc', layer: 'front', triggerFrame: 0, anchor: { x: 1, y: Infinity } }] } }, '$.vfx.idle.0.anchor.y');
   rejectsWith({ ...base, vfx: { idle: 'arc' } }, '$.vfx.idle');
   rejectsWith({ ...base, vfx: { 'bad action': [] } }, '$.vfx.bad action');

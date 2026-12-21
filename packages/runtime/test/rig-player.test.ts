@@ -837,6 +837,7 @@ test('RigPlayer validates strict per-action VFX overrides and applies override p
     { path: '$.vfx.idle.0.endFrame', payload: { vfx: { idle: [{ vfxId: 'override_arc', layer: 'front', triggerFrame: 1, endFrame: 0 }] } } },
     { path: '$.vfx.idle.0.offset.x', payload: { vfx: { idle: [{ vfxId: 'override_arc', layer: 'front', triggerFrame: 0, offset: { x: Number.POSITIVE_INFINITY, y: 0 } }] } } },
     { path: '$.vfx.idle.0.anchor', payload: { vfx: { idle: [{ vfxId: 'override_arc', layer: 'front', triggerFrame: 0, anchor: 7 }] } } },
+    { path: '$.vfx.idle.0.anchor', payload: { vfx: { idle: [{ vfxId: 'override_arc', layer: 'front', triggerFrame: 0, anchor: '' }] } } },
     { path: '$.vfx.idle', payload: { vfx: { idle: 'override_arc' } } },
     { path: '$.vfx.bad action', payload: { vfx: { 'bad action': [] } } },
     { path: '$.vfx.unknown_action', payload: { vfx: { unknown_action: [] } } },

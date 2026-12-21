@@ -331,7 +331,11 @@ function readVfxRef(value: unknown, path: string, issues: SlotValidationIssue[])
   let anchor: string | { x: number; y: number } | undefined;
   if (value.anchor !== undefined) {
     if (typeof value.anchor === 'string') {
-      anchor = value.anchor;
+      if (value.anchor.length > 0) {
+        anchor = value.anchor;
+      } else {
+        issues.push({ path: `${path}.anchor`, message: 'must be a non-empty string or an object with finite x/y numbers' });
+      }
     } else {
       anchor = readVfxPoint(value.anchor, `${path}.anchor`, issues);
     }
