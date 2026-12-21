@@ -700,7 +700,7 @@ function buildHairLayerFrames(
         const diff = Math.abs(alignedHair.rgba[p]! - base.rgba[p]!)
           + Math.abs(alignedHair.rgba[p + 1]! - base.rgba[p + 1]!)
           + Math.abs(alignedHair.rgba[p + 2]! - base.rgba[p + 2]!);
-        if (diff <= 24 && y >= sealEndY) continue;
+        if (diff <= 24) continue;
       }
       if (boxInside(crown, x, y)) {
         copyPixel(top.rgba, p, alignedHair.rgba, p);
@@ -730,8 +730,7 @@ function buildHairLayerFrames(
             const sourceHair = base.rgba[q + 3]! < 128
               || Math.abs(alignedHair.rgba[q]! - base.rgba[q]!)
                 + Math.abs(alignedHair.rgba[q + 1]! - base.rgba[q + 1]!)
-                + Math.abs(alignedHair.rgba[q + 2]! - base.rgba[q + 2]!) > 24
-              || sy < sealEndY;
+                + Math.abs(alignedHair.rgba[q + 2]! - base.rgba[q + 2]!) > 24;
             if (!sourceHair) continue;
             const dist = (sx - x) ** 2 + (sy - y) ** 2;
             if (dist < bestDist) {

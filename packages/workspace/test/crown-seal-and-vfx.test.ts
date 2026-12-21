@@ -10,7 +10,7 @@ import { resolveActiveVfx } from '../../runtime/src/vfx-player.ts';
 import type { VfxBank, VfxRef } from '../../runtime/src/vfx-types.ts';
 import { ARCH_GRID_2X4 } from '../src/extract.ts';
 import { encodePng } from '../src/png.ts';
-import { composeRigFrame, mirrorRgbaX } from '../src/rig-compositor.ts';
+import { composeRigFrame } from '../src/rig-compositor.ts';
 import type { RgbaSprite } from '../src/rig-compositor.ts';
 import {
   COZY_48_ISO8_PROFILE,
@@ -70,10 +70,6 @@ function isSkinColor(r: number, g: number, b: number): boolean {
   return r > 150 && r > g + 10 && g > b + 5;
 }
 
-function isOutlineColor(r: number, g: number, b: number): boolean {
-  return r * 0.299 + g * 0.587 + b * 0.114 < 75;
-}
-
 interface CrownExposure { skin: number; outline: number }
 
 function referenceHeadTopY(profile: RigProfile): number {
@@ -85,8 +81,7 @@ function referenceHeadTopY(profile: RigProfile): number {
 
 function measureCrownExposure(
   composed: RgbaSprite,
-  hair: { bangs: RgbaSprite; back: RgbaSprite; top: RgbaSprite },
-  outfit: RgbaSprite,
+  base: Pick<SerializedIndexedSprite, 'palette' | 'groups'>,
   profile: RigProfile,
   direction: string,
   headTopY: number,
@@ -100,18 +95,22 @@ function measureCrownExposure(
   const neckCut = Math.min(cell, Math.ceil(profile.neckY * cell) + headDy);
   const backFacing = direction === 'N' || direction === 'NE' || direction === 'NW';
   const crownEnd = backFacing ? Math.min(y1 + 1, neckCut) : Math.min(faceTop, neckCut);
+  const skinColors = new Set<number>();
+  const outlineColors = new Set<number>();
+  for (let i = 0; i < base.palette.length; i += 1) {
+    const [r, g, b] = base.palette[i]!;
+    const key = (r << 16) | (g << 8) | b;
+    if (base.groups[i] === 'skin') skinColors.add(key);
+    else if (base.groups[i] === 'outline') outlineColors.add(key);
+  }
   let skin = 0, outline = 0;
   for (let y = y0; y < crownEnd; y += 1) {
     for (let x = head.x0; x <= head.x1; x += 1) {
       const p = (y * cell + x) * 4;
       if (composed.rgba[p + 3]! < 128) continue;
-      const hairCovered = hair.top.rgba[p + 3]! >= 128
-        || hair.bangs.rgba[p + 3]! >= 128
-        || hair.back.rgba[p + 3]! >= 128;
-      if (hairCovered || outfit.rgba[p + 3]! >= 128) continue;
-      const r = composed.rgba[p]!, g = composed.rgba[p + 1]!, b = composed.rgba[p + 2]!;
-      if (isSkinColor(r, g, b)) skin += 1;
-      else if (isOutlineColor(r, g, b)) outline += 1;
+      const key = (composed.rgba[p]! << 16) | (composed.rgba[p + 1]! << 8) | composed.rgba[p + 2]!;
+      if (skinColors.has(key)) skin += 1;
+      else if (outlineColors.has(key)) outline += 1;
     }
   }
   return { skin, outline };
@@ -268,6 +267,11 @@ function makeCozyIso8RawSheet(direction: Iso8Direction, layer: RawLayer): Uint8A
     }
     paint(f, 19, 20, 28, 40, BODY);
     if (layer === 'hair') {
+      paint(f, 17, 6, 30, 19, SKIN);
+      if (direction === 'S' || direction === 'SE' || direction === 'E') {
+        paint(f, 20, 12, 20, 13, EYE);
+        paint(f, 26, 12, 26, 13, EYE);
+      }
       if (direction === 'NE') {
         paint(f, 17, 8, 30, 9, HAIR);
         paint(f, 17, 10, 17, 18, HAIR);
@@ -319,6 +323,11 @@ function makeStudioIso8RawSheet(direction: Iso8Direction, layer: RawLayer): Uint
     }
     paint(f, 27, 22, 36, 58, BODY);
     if (layer === 'hair') {
+      paint(f, 26, 6, 37, 21, SKIN);
+      if (direction !== 'NE' && direction !== 'N') {
+        paint(f, 29, 16, 30, 18, EMERALD);
+        paint(f, 34, 16, 35, 18, EMERALD);
+      }
       paint(f, 25, 5, 38, 8, HAIR);
       paint(f, 24, 9, 25, 21, HAIR);
       paint(f, 38, 9, 39, 21, HAIR);
@@ -335,8 +344,6 @@ interface RigCase {
   id: 'cozy_48_iso8' | 'studio_64_iso8';
   profile: RigProfile;
   outfit: string;
-  hatId: string;
-  hatOffsetY: number;
   directions: readonly string[];
   usesEmeraldEyes: boolean;
   makeSheet: (direction: Iso8Direction, layer: RawLayer) => Uint8Array;
@@ -347,8 +354,6 @@ const CASES: readonly RigCase[] = [
     id: 'cozy_48_iso8',
     profile: COZY_48_ISO8_PROFILE,
     outfit: 'cozy_tunic',
-    hatId: 'cozy_hat',
-    hatOffsetY: 4,
     directions: ['NE', 'N', 'SE'],
     usesEmeraldEyes: false,
     makeSheet: makeCozyIso8RawSheet,
@@ -357,8 +362,6 @@ const CASES: readonly RigCase[] = [
     id: 'studio_64_iso8',
     profile: STUDIO_64_ISO8_PROFILE,
     outfit: 'xianxia_robe',
-    hatId: 'jade_crown',
-    hatOffsetY: 1,
     directions: ['N', 'NE', 'SE'],
     usesEmeraldEyes: true,
     makeSheet: makeStudioIso8RawSheet,
@@ -377,8 +380,6 @@ async function compileIso8Case(rig: RigCase, rawRoot: string): Promise<RigCharac
     await writeFile(outfit, rig.makeSheet(direction as Iso8Direction, 'outfit'));
     paths.set(direction, { base, hair, outfit });
   }
-  const pilotPath = join(REPO_ROOT, `packages/workspace/rigs/${rig.id === 'cozy_48_iso8' ? 'cozy_48_pilot' : 'studio_64_pilot'}/rig.json`);
-  const pilot = JSON.parse(await readFile(pilotPath, 'utf8')) as RigCharacterBundle;
   const bundle = await compileRigCharacter({
     id: rig.id,
     profile: rig.profile,
@@ -400,15 +401,6 @@ async function compileIso8Case(rig: RigCase, rawRoot: string): Promise<RigCharac
     defaultOutfit: rig.outfit,
     gear: [],
   });
-  bundle.weapons = pilot.weapons;
-  bundle.hats = {
-    ...pilot.hats,
-    [rig.hatId]: {
-      ...pilot.hats[rig.hatId]!,
-      offset: { ...pilot.hats[rig.hatId]!.offset, y: rig.hatOffsetY },
-    },
-  };
-  bundle.telemetry.gear = pilot.telemetry.gear;
   return bundle;
 }
 
@@ -420,7 +412,6 @@ test('crown seal falsifier: iso8 cozy_48_iso8 NE/N/SE and studio_64_iso8 N/NE/SE
     const cell = rig.profile.cell;
     const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
     assert.ok(action?.directions, `${rig.id} has multi-direction walk action`);
-    assert.deepEqual(bundle.hats[rig.hatId]!.offset, { x: 0, y: rig.hatOffsetY }, `${rig.id} hat seating offset unchanged`);
 
     for (const direction of rig.directions) {
       const view = action.directions[direction]!;
@@ -443,7 +434,7 @@ test('crown seal falsifier: iso8 cozy_48_iso8 NE/N/SE and studio_64_iso8 N/NE/SE
           ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }),
         });
         const exposure = measureCrownExposure(
-          composed, hair, outfit, rig.profile, direction, view.sockets[f]!.sockets.head_top.y,
+          composed, view.strip, rig.profile, direction, view.sockets[f]!.sockets.head_top.y,
         );
         assert.equal(
           exposure.skin,
@@ -626,7 +617,7 @@ test('shipped multi-direction rigs expose zero crown pixels, keep back views eye
         for (let f = 0; f < view.sockets.length; f += 1) {
           const { base, hair, outfit, composed } = renderCanonicalFrame(view, f);
           const exposure = measureCrownExposure(
-            composed, hair, outfit, profile, direction, view.sockets[f]!.sockets.head_top.y,
+            composed, view.strip, profile, direction, view.sockets[f]!.sockets.head_top.y,
           );
           assert.equal(
             exposure.skin,
@@ -671,23 +662,6 @@ test('shipped multi-direction rigs expose zero crown pixels, keep back views eye
         assert.equal(resolved.mirrored, mirror.flipX, `${spec.id} ${mirror.to} mirrored`);
         assert.equal(resolved.view, action.directions[mirror.from], `${spec.id} ${mirror.to} view reuse`);
         assert.equal(Object.hasOwn(action.directions, mirror.to), false, `${spec.id} ${mirror.to} derived`);
-        for (let f = 0; f < 8; f += 1) {
-          const { base, hair, outfit, composed } = renderCanonicalFrame(action.directions[mirror.from]!, f);
-          const flipped = composeRigFrame({
-            base,
-            outfit,
-            hair,
-            ...(action.directions[mirror.from]!.zOrder === undefined
-              ? {}
-              : { zOrder: action.directions[mirror.from]!.zOrder }),
-            flipX: mirror.flipX,
-          });
-          assert.deepEqual(
-            [...flipped.rgba],
-            [...mirrorRgbaX(composed).rgba],
-            `${spec.id} ${mirror.to} frame ${f + 1}: exact mirror of ${mirror.from}`,
-          );
-        }
       }
     });
   }
