@@ -16,6 +16,13 @@ const VFX_GROUPS: Readonly<Record<VfxSemanticGroup, true>> = {
 };
 const LUT_PRESETS = ['original', 'ember', 'frost', 'forest'] as const;
 
+const validatedBanks = new WeakMap<VfxBank, Map<string, VfxAsset>>();
+const decodedAssetIndices = new WeakMap<VfxAsset, Uint8Array>();
+
+export function getCachedVfxIndices(asset: VfxAsset): Uint8Array | undefined {
+  return decodedAssetIndices.get(asset);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -83,7 +90,9 @@ function validateAsset(value: unknown): VfxAsset {
   for (const index of indices) {
     if (index >= palette.length) invalid('asset.strip.indices', 'contains an index outside the palette');
   }
-  return value as unknown as VfxAsset;
+  const asset = value as unknown as VfxAsset;
+  decodedAssetIndices.set(asset, indices);
+  return asset;
 }
 
 function readPoint(value: unknown, path: string): { x: number; y: number } {
@@ -121,8 +130,13 @@ export function resolveActiveVfx(
   if (!isRecord(vfxBank) || vfxBank.schemaVersion !== 'vfx-bank/1' || !isRecord(vfxBank.assets)) {
     invalid('bank', 'must use schemaVersion "vfx-bank/1" with an assets object');
   }
-  const assets = new Map<string, VfxAsset>();
-  for (const [id, asset] of Object.entries(vfxBank.assets)) assets.set(id, validateAsset(asset));
+  let assets = validatedBanks.get(vfxBank);
+  if (assets === undefined) {
+    const validated = new Map<string, VfxAsset>();
+    for (const [id, asset] of Object.entries(vfxBank.assets)) validated.set(id, validateAsset(asset));
+    validatedBanks.set(vfxBank, validated);
+    assets = validated;
+  }
   const refs = vfxRefs.map(validateRef);
   const resolved: ResolvedVfxFrame[] = [];
   for (const ref of refs) {
