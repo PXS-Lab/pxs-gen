@@ -101,10 +101,12 @@
 
     <aside class="side-panel" aria-label="Character controls">
       <div class="side-tabs" role="tablist" aria-label="Sidebar panels">
-        <button id="tab-btn-studio" class="side-tab" type="button" role="tab" data-tab="studio" aria-selected="true" aria-controls="studio-panel">Studio</button>
-        <button id="tab-btn-slots" class="side-tab" type="button" role="tab" data-tab="slots" aria-selected="false" aria-controls="slot-editor">Slot Editor</button>
+        <button id="tab-btn-wardrobe" class="side-tab" type="button" role="tab" data-tab="wardrobe" aria-selected="true" aria-controls="wardrobe-panel" tabindex="0">Wardrobe</button>
+        <button id="tab-btn-palette" class="side-tab" type="button" role="tab" data-tab="palette" aria-selected="false" aria-controls="palette-panel" tabindex="-1">Palette</button>
+        <button id="tab-btn-slots" class="side-tab" type="button" role="tab" data-tab="slots" aria-selected="false" aria-controls="slot-editor" tabindex="-1">Slot Editor</button>
       </div>
-      <div id="studio-panel" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-studio">
+      <div id="studio-panel" class="studio-panels">
+      <div id="wardrobe-panel" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-wardrobe">
       <section class="card wardrobe" aria-labelledby="wardrobe-title">
         <div class="card-head">
           <div>
@@ -135,7 +137,9 @@
           <span class="toggle-copy"><strong>Unified outer outline</strong><small>1px silhouette pass around composed sprite</small></span>
         </label>
       </section>
+      </div>
 
+      <div id="palette-panel" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-palette" hidden>
       <section class="card" aria-labelledby="palette-title">
         <div class="card-head">
           <div>
@@ -146,6 +150,7 @@
         </div>
         <div class="palette-list" id="palette-list" role="group" aria-label="Palette"></div>
       </section>
+      </div>
 
       </div>
 
@@ -158,9 +163,23 @@
           <span class="badge" id="slot-save-badge">read-only</span>
         </div>
 
-        <div class="editor-field">
-          <span class="editor-label">Current equipment</span>
-          <p class="editor-gear-hint" id="gear-hint">—</p>
+        <div class="editor-field" id="equipment-controls">
+          <span class="editor-label">Equipment</span>
+          <div class="equipment-grid">
+            <label class="equipment-pick" for="equipment-weapon">
+              <span>Weapon</span>
+              <select id="equipment-weapon" aria-label="Weapon">
+                <option value="">Bare hand</option>
+              </select>
+            </label>
+            <label class="equipment-pick" for="equipment-headgear">
+              <span>Headgear</span>
+              <select id="equipment-headgear" aria-label="Headgear">
+                <option value="">Bare head</option>
+              </select>
+            </label>
+          </div>
+          <p class="equipment-status micro" id="equipment-status" role="status">—</p>
         </div>
 
         <div class="editor-field" id="carry-mode-field" hidden>
@@ -181,38 +200,38 @@
           </div>
         </div>
 
+        <div class="editor-field">
+          <span class="editor-label">Active slot</span>
+          <div class="segmented editor-seg" id="slot-selector" role="group" aria-label="Active slot">
+            <button type="button" data-slot="weapon" aria-pressed="true">Weapon · hand_R</button>
+            <button type="button" data-slot="weapon_float" aria-pressed="false">Weapon Float · weapon_float</button>
+            <button type="button" data-slot="headgear" aria-pressed="false">Headgear · head_top</button>
+            <button type="button" data-slot="hair_top" aria-pressed="false">Hair top</button>
+          </div>
+        </div>
+
+        <div class="editor-field">
+          <div class="editor-scope-head">
+            <span class="editor-label">Scope</span>
+            <span class="micro scope-note" id="scope-note">All applies across actions/frames/directions. Frame applies to the current action/frame in every direction.</span>
+          </div>
+          <div class="segmented editor-seg" id="scope-selector" role="group" aria-label="Override scope">
+            <button type="button" data-scope="all" aria-pressed="true">All</button>
+            <button type="button" data-scope="frame" aria-pressed="false">Frame</button>
+          </div>
+        </div>
+
         <div id="slot-controls" class="editor-controls editor-controls-primary" aria-live="polite"></div>
 
         <details class="editor-advanced" id="slot-advanced">
-          <summary>Advanced · Pivot / Scale / Slot Base / Per-Frame</summary>
+          <summary>Advanced · Edit target / Pivot / Scale</summary>
           <div class="editor-advanced-body">
-            <div class="editor-field">
-              <span class="editor-label">Active slot</span>
-              <div class="segmented editor-seg" id="slot-selector" role="group" aria-label="Active slot">
-                <button type="button" data-slot="weapon" aria-pressed="true">Weapon · hand_R</button>
-                <button type="button" data-slot="weapon_float" aria-pressed="false">Weapon Float · weapon_float</button>
-                <button type="button" data-slot="headgear" aria-pressed="false">Headgear · head_top</button>
-                <button type="button" data-slot="hair_top" aria-pressed="false">Hair top</button>
-              </div>
-            </div>
-
             <div class="editor-field">
               <span class="editor-label">Edit target</span>
               <div class="segmented editor-seg" id="target-selector" role="group" aria-label="Edit target">
                 <button type="button" data-target="item" aria-pressed="true">Item: —</button>
                 <button type="button" data-target="slot" aria-pressed="false">Slot Base: hand_R</button>
                 <button type="button" data-target="hair" aria-pressed="false">Hair top</button>
-              </div>
-            </div>
-
-            <div class="editor-field">
-              <div class="editor-scope-head">
-                <span class="editor-label">Scope</span>
-                <span class="micro scope-note" id="scope-note">Loading scope…</span>
-              </div>
-              <div class="segmented editor-seg" id="scope-selector" role="group" aria-label="Override scope">
-                <button type="button" data-scope="all" aria-pressed="true">All frames</button>
-                <button type="button" data-scope="frame" aria-pressed="false">Current frame</button>
               </div>
             </div>
 

@@ -133,6 +133,12 @@ interface ViewerAppModule {
   sheetScaleLabels(frames: number, scale: number): { meta: string; download: string };
   focusableSheetControls<T>(modal: { querySelectorAll(selector: string): Iterable<T> } | null): T[];
   trapFocusTarget<T>(controls: readonly T[], active: T | null, backwards: boolean): T | null;
+  scopeNoteCopy(
+    scope: 'all' | 'frame',
+    context?: { actionCount?: number; actionId?: string; frameIndex?: number; frameTotal?: number; frameDurationMs?: number },
+  ): string;
+  cycleWeaponChoice(currentWeapon: string | null, weaponIds: readonly string[], backwards?: boolean): string | null;
+  equipmentStatusCopy(input: { slotId: string; gearLabel: string | null; target: string; socketId: string }): string;
 }
 
 async function loadViewerApp(): Promise<ViewerAppModule> {
@@ -807,6 +813,121 @@ test('Sheet PNG modal scale controls are inside the Tab focus trap', async () =>
   assert.equal(app.trapFocusTarget(ring, ring[0], true), ring[ring.length - 1]);
   assert.equal(app.trapFocusTarget(ring, ring[scaleIndex], false), ring[scaleIndex + 1]);
   assert.equal(app.trapFocusTarget(ring, ring[scaleIndex], true), ring[scaleIndex - 1]);
+});
+
+test('sidebar exposes Wardrobe, Palette, and Slot Editor tabs with accessible panels', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const tablist = descendants(root).find((node) => hasClass(node, 'side-tabs'));
+  assert.ok(tablist, 'sidebar tablist present');
+  assert.equal(tablist.attrs.role, 'tablist');
+  const tabs = descendants(tablist).filter((node) => node.attrs.role === 'tab');
+  assert.deepEqual(tabs.map((node) => node.attrs['data-tab']), ['wardrobe', 'palette', 'slots']);
+  assert.deepEqual(tabs.map((node) => textContent(node).trim()), ['Wardrobe', 'Palette', 'Slot Editor']);
+  assert.equal(byDomId(root, 'tab-btn-studio'), undefined, 'legacy Studio tab removed');
+  assert.deepEqual(tabs.map((node) => node.attrs['aria-selected']), ['true', 'false', 'false']);
+  assert.deepEqual(tabs.map((node) => node.attrs.tabindex), ['0', '-1', '-1'], 'single roving tab stop');
+  assert.deepEqual(tabs.map((node) => node.attrs['aria-controls']), ['wardrobe-panel', 'palette-panel', 'slot-editor']);
+
+  const wardrobe = byDomId(root, 'wardrobe-panel');
+  const palette = byDomId(root, 'palette-panel');
+  const slotEditor = byDomId(root, 'slot-editor');
+  assert.ok(wardrobe && palette && slotEditor, 'all three tab panels present');
+  for (const [panel, tabId] of [[wardrobe, 'tab-btn-wardrobe'], [palette, 'tab-btn-palette'], [slotEditor, 'tab-btn-slots']] as const) {
+    assert.equal(panel.attrs.role, 'tabpanel');
+    assert.equal(panel.attrs['aria-labelledby'], tabId);
+  }
+  assert.equal(wardrobe.attrs.hidden, undefined, 'Wardrobe visible by default');
+  assert.notEqual(palette.attrs.hidden, undefined, 'Palette hidden by default');
+  assert.notEqual(slotEditor.attrs.hidden, undefined, 'Slot Editor hidden by default');
+  assert.ok(byDomId(wardrobe, 'wardrobe-title') && byDomId(wardrobe, 'weapon-list') && byDomId(wardrobe, 'hat-list'));
+  assert.ok(byDomId(palette, 'palette-title') && byDomId(palette, 'palette-list'));
+  const studio = byDomId(root, 'studio-panel');
+  assert.ok(studio && descendants(studio).includes(wardrobe) && descendants(studio).includes(palette), 'Studio wrapper keeps both panels');
+});
+
+test('Slot Editor exposes interactive equipment and keeps Active slot and Scope above Advanced', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const editor = byDomId(root, 'slot-editor');
+  assert.ok(editor, '#slot-editor present');
+  assert.equal(byDomId(editor, 'gear-hint'), undefined, 'read-only gear hint removed');
+
+  const equipment = byDomId(editor, 'equipment-controls');
+  assert.ok(equipment, 'interactive equipment controls present');
+  const weapon = byDomId(equipment, 'equipment-weapon');
+  const headgear = byDomId(equipment, 'equipment-headgear');
+  assert.equal(weapon?.tag, 'select');
+  assert.equal(headgear?.tag, 'select');
+  assert.ok(descendants(weapon!).some((node) => node.tag === 'option' && /Bare hand/.test(textContent(node))), 'Bare hand option present');
+  assert.ok(descendants(headgear!).some((node) => node.tag === 'option' && /Bare head/.test(textContent(node))), 'Bare head option present');
+  const status = byDomId(editor, 'equipment-status');
+  assert.ok(status && status.attrs.role === 'status', 'visible equipment status present');
+
+  const order = descendants(editor);
+  const advanced = byDomId(editor, 'slot-advanced');
+  const slotSelector = byDomId(editor, 'slot-selector');
+  const scopeSelector = byDomId(editor, 'scope-selector');
+  assert.ok(advanced && slotSelector && scopeSelector, 'Advanced, Active slot and Scope present');
+  assert.equal(advanced.tag, 'details');
+  assert.ok(!descendants(advanced).includes(slotSelector), 'Active slot is outside Advanced');
+  assert.ok(!descendants(advanced).includes(scopeSelector), 'Scope is outside Advanced');
+  assert.ok(order.indexOf(slotSelector) < order.indexOf(advanced), 'Active slot precedes Advanced');
+  assert.ok(order.indexOf(scopeSelector) < order.indexOf(advanced), 'Scope precedes Advanced');
+  assert.deepEqual(
+    descendants(slotSelector).filter((node) => node.tag === 'button').map((node) => node.attrs['data-slot']),
+    ['weapon', 'weapon_float', 'headgear', 'hair_top'],
+  );
+  const scopeButtons = descendants(scopeSelector).filter((node) => node.tag === 'button');
+  assert.deepEqual(scopeButtons.map((node) => node.attrs['data-scope']), ['all', 'frame']);
+  assert.deepEqual(scopeButtons.map((node) => textContent(node).trim()), ['All', 'Frame']);
+  const advancedIds = descendants(advanced).map((node) => node.attrs.id).filter(Boolean);
+  assert.ok(advancedIds.includes('target-selector'), 'target selector remains in Advanced');
+  assert.ok(advancedIds.includes('slot-advanced-controls'), 'pivot/scale controls remain in Advanced');
+});
+
+test('multi-direction scope copy explains all and frame override semantics', async () => {
+  const app = await loadViewerApp();
+  const allCopy = app.scopeNoteCopy('all', { actionCount: 12 });
+  assert.match(allCopy, /All applies across actions\/frames\/directions/);
+  assert.match(allCopy, /12 actions/);
+  const frameCopy = app.scopeNoteCopy('frame', { actionId: 'walk', frameIndex: 2, frameTotal: 8, frameDurationMs: 80 });
+  assert.match(frameCopy, /current action\/frame/);
+  assert.match(frameCopy, /walk · 3\/8/);
+  assert.match(frameCopy, /every direction/);
+  assert.match(frameCopy, /80 ms/);
+
+  const root = parseHtml(await assetText('index.html'));
+  const note = byDomId(root, 'scope-note');
+  assert.ok(note, 'scope note present');
+  const copy = textContent(note);
+  assert.match(copy, /All applies across actions\/frames\/directions/);
+  assert.match(copy, /Frame applies to the current action\/frame in every direction/);
+});
+
+test('Q/E weapon cycling keeps bare hand explicit, preserves action, and reports bare-hand status', async () => {
+  const app = await loadViewerApp();
+  const weapons = ['iron_sword', 'crystal_staff'];
+  assert.equal(app.cycleWeaponChoice(null, weapons, false), 'iron_sword');
+  assert.equal(app.cycleWeaponChoice(null, weapons, true), 'crystal_staff');
+  assert.equal(app.cycleWeaponChoice('iron_sword', weapons, false), 'crystal_staff');
+  assert.equal(app.cycleWeaponChoice('crystal_staff', weapons, false), null, 'E cycles to explicit Bare hand');
+  assert.equal(app.cycleWeaponChoice('iron_sword', weapons, true), null, 'Q cycles to explicit Bare hand');
+  assert.equal(app.cycleWeaponChoice(null, [], false), null, 'single bare-hand rig stays on bare hand');
+
+  const bareHand = app.equipmentStatusCopy({ slotId: 'weapon_float', gearLabel: null, target: 'slot', socketId: 'weapon_float' });
+  assert.match(bareHand, /Bare hand/);
+  assert.match(bareHand, /Slot Base \(weapon_float\)/);
+  const bareHead = app.equipmentStatusCopy({ slotId: 'headgear', gearLabel: null, target: 'slot', socketId: 'head_top' });
+  assert.match(bareHead, /Bare head/);
+  assert.match(bareHead, /Slot Base \(head_top\)/);
+
+  const source = await assetText('app.js');
+  assert.match(source, /cycleWeaponChoice\(/, 'weapon cycling uses the shared bare-hand-inclusive cycle helper');
+  const keyStart = source.indexOf("window.addEventListener('keydown'");
+  assert.ok(keyStart >= 0, 'keydown listener present');
+  const keyEnd = source.indexOf('const loadBundle', keyStart);
+  assert.ok(keyEnd > keyStart, 'keydown listener slice bounded');
+  const keyHandler = source.slice(keyStart, keyEnd);
+  assert.ok(!/applyAction\(/.test(keyHandler), 'Q/E never switches the current action directly');
 });
 
 test('saveOverrides sends PUT to the loopback slots endpoint', async () => {

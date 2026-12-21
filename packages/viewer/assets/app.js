@@ -246,6 +246,28 @@ export function selectInitialRig(rigs, requestedId) {
 export function slotsApiUrl(rigId, multiRig = true) {
   return multiRig ? `/api/slots?rig=${encodeURIComponent(rigId)}` : '/api/slots';
 }
+export function scopeNoteCopy(scope, context = {}) {
+  const { actionCount = 0, actionId = '', frameIndex = 0, frameTotal = 1, frameDurationMs = 0 } = context;
+  if (scope === 'frame') {
+    return `Frame applies to the current action/frame in every direction · ${actionId} · ${frameIndex + 1}/${frameTotal} · ${frameDurationMs} ms`;
+  }
+  return `All applies across actions/frames/directions · all ${actionCount} actions · every frame`;
+}
+export function cycleWeaponChoice(currentWeapon, weaponIds, backwards = false) {
+  const ids = Array.isArray(weaponIds) ? weaponIds : [];
+  if (ids.length === 0) return null;
+  const choices = [null, ...ids];
+  const index = choices.indexOf(currentWeapon);
+  const next = (index + (backwards ? -1 : 1) + choices.length) % choices.length;
+  return choices[next] ?? null;
+}
+export function equipmentStatusCopy({ slotId, gearLabel, target, socketId }) {
+  const bare = slotId === 'headgear' ? 'Bare head' : 'Bare hand';
+  if (target === 'hair') return `Hair top · ${socketId}`;
+  if (gearLabel) return target === 'item' ? `${gearLabel} · ${socketId}` : `${gearLabel} · Slot Base (${socketId})`;
+  const noGear = slotId === 'headgear' ? 'no headgear equipped' : 'no weapon equipped';
+  return `${bare} · ${noGear} · Slot Base (${socketId})`;
+}
 function viewForDirection(action, direction) {
   if (!action?.directions || typeof action.directions !== 'object') return action;
   if (direction !== undefined && direction !== null) {
@@ -837,7 +859,7 @@ export async function startStudio() {
       dir: defaultDir,
       zoom: defaultZoomForCell(rb.cell),
       sheetScale: DEFAULT_SHEET_SCALE,
-      tab: 'studio',
+      tab: 'wardrobe',
       slot: slotChoices[0] ?? 'hair_top',
       target: 'slot',
       scope: 'all',
@@ -874,6 +896,7 @@ export async function startStudio() {
     else if (!activePresets.includes(st.palette)) st.palette = activePresets[0] ?? 'original';
     if (params.get('outline') === '1' || params.get('outline') === 'true') st.outline = true;
     if (params.get('tab') === 'slots' || params.get('editor') === '1') st.tab = 'slots';
+    else if (params.get('tab') === 'palette') st.tab = 'palette';
     const slotParam = params.get('slot');
     if (SLOT_IDS.includes(slotParam) && slotAvailable(rb, slotParam)) st.slot = slotParam;
     st.target = st.slot === 'hair_top' ? 'hair' : 'slot';
@@ -922,14 +945,18 @@ export async function startStudio() {
   const zoomCaption = byId('zoom-caption');
   const sheetMeta = byId('sheet-meta');
   const studioPanel = byId('studio-panel');
+  const wardrobePanel = byId('wardrobe-panel');
+  const palettePanel = byId('palette-panel');
   const slotEditor = byId('slot-editor');
   const tabButtons = [...document.querySelectorAll('.side-tab')];
+  const equipmentWeapon = byId('equipment-weapon');
+  const equipmentHeadgear = byId('equipment-headgear');
+  const equipmentStatus = byId('equipment-status');
   const slotSelector = byId('slot-selector');
   const targetSelector = byId('target-selector');
   const scopeSelector = byId('scope-selector');
   const slotControls = byId('slot-controls');
   const slotAdvancedControls = byId('slot-advanced-controls');
-  const gearHint = byId('gear-hint');
   const scopeNote = byId('scope-note');
   const crosshairToggle = byId('crosshair-toggle');
   const bangsToggle = byId('bangs-toggle');
@@ -1204,8 +1231,8 @@ export async function startStudio() {
     if (!state.hairBangs) search.set('bangs', '0');
     if (!state.hairBack) search.set('back', '0');
     if (!state.hairTop) search.set('top', '0');
+    if (state.tab !== 'wardrobe') search.set('tab', state.tab);
     if (state.tab === 'slots') {
-      search.set('tab', 'slots');
       if (state.slot !== 'weapon') search.set('slot', state.slot);
       search.set('target', state.target);
       if (state.scope !== 'all') search.set('scope', state.scope);
@@ -1508,6 +1535,7 @@ export async function startStudio() {
 
   const renderAll = () => {
     syncMeta();
+    syncEquipmentUi();
     drawStage();
     drawSheet();
     writeUrl();
@@ -1681,6 +1709,7 @@ export async function startStudio() {
     } else if (state.slot === 'hair_top') {
       state.target = 'hair';
     }
+    normalizeTargetState();
     if (state.tab === 'slots') buildEditorControls();
     renderAll();
   };
@@ -2135,9 +2164,13 @@ export async function startStudio() {
 
   function updateScopeNote() {
     const action = currentAction();
-    scopeNote.textContent = state.scope === 'all'
-      ? `all ${Object.keys(bundle.actions).length} actions · every frame`
-      : `${state.action} · frame ${state.frame + 1}/${frameCount()} · ${action.frameDurationMs} ms`;
+    scopeNote.textContent = scopeNoteCopy(state.scope, {
+      actionCount: Object.keys(bundle.actions).length,
+      actionId: state.action,
+      frameIndex: state.frame,
+      frameTotal: frameCount(),
+      frameDurationMs: action.frameDurationMs,
+    });
   }
 
   function updateEditorHelp() {
@@ -2149,12 +2182,34 @@ export async function startStudio() {
     if (target === 'item' && gear) targetText = `items.${gear.id} (${gear.label} · ${socketName})`;
     else if (target === 'hair') targetText = `slots.hair_top (${hairStatusText()})`;
     else targetText = `slots.${effectiveSlot} · Slot Base (${socketName})${gear ? ` → ${gear.label}` : ''}`;
-    if (gearHint) {
-      if (target === 'hair') gearHint.textContent = `Hair top · ${hairStatusText()}`;
-      else if (target === 'item' && gear) gearHint.textContent = `${gear.label} · ${socketName}`;
-      else gearHint.textContent = `${gear ? `${gear.label} · ` : ''}Slot Base · ${effectiveSlot} (${socketName})`;
+    if (equipmentStatus) {
+      equipmentStatus.textContent = equipStatusText(target, gear, socketName);
     }
     slotHelp.textContent = `${targetText} · Arrow nudge ±1px, Shift ±5px · Save requires preview --slots-file on 127.0.0.1 loopback.`;
+  }
+
+  function equipStatusText(target = activeTarget(), gear = currentGear(), socketName = editorSocketId()) {
+    return equipmentStatusCopy({
+      slotId: state.slot,
+      gearLabel: gear ? gear.label : null,
+      target: target === 'hair' ? 'hair' : target,
+      socketId: socketName,
+    });
+  }
+
+  function renderEquipmentOptions() {
+    if (!equipmentWeapon || !equipmentHeadgear) return;
+    equipmentWeapon.replaceChildren(new Option('Bare hand', ''));
+    for (const gear of Object.values(bundle.weapons ?? {})) equipmentWeapon.append(new Option(gear.label, gear.id));
+    equipmentHeadgear.replaceChildren(new Option('Bare head', ''));
+    for (const gear of Object.values(bundle.hats ?? {})) equipmentHeadgear.append(new Option(gear.label, gear.id));
+  }
+
+  function syncEquipmentUi() {
+    if (!state || !bundle) return;
+    if (equipmentWeapon) equipmentWeapon.value = state.weapon ?? '';
+    if (equipmentHeadgear) equipmentHeadgear.value = state.hat ?? '';
+    if (equipmentStatus) equipmentStatus.textContent = equipStatusText();
   }
 
   function updateLayerButtons(layerValue) {
@@ -2454,15 +2509,18 @@ export async function startStudio() {
   }
 
   function setTab(tab) {
-    state.tab = tab === 'slots' ? 'slots' : 'studio';
-    studioPanel.hidden = state.tab !== 'studio';
-    slotEditor.hidden = state.tab !== 'slots';
+    const nextTab = tab === 'slots' || tab === 'palette' ? tab : 'wardrobe';
+    state.tab = nextTab;
+    if (wardrobePanel) wardrobePanel.hidden = nextTab !== 'wardrobe';
+    if (palettePanel) palettePanel.hidden = nextTab !== 'palette';
+    slotEditor.hidden = nextTab !== 'slots';
+    if (studioPanel) studioPanel.hidden = nextTab === 'slots';
     for (const button of tabButtons) {
-      const active = button.dataset.tab === state.tab;
+      const active = button.dataset.tab === nextTab;
       button.setAttribute('aria-selected', String(active));
       button.tabIndex = active ? 0 : -1;
     }
-    if (state.tab === 'slots') {
+    if (nextTab === 'slots') {
       buildEditorControls();
       updateSaveUi();
     }
@@ -2472,6 +2530,17 @@ export async function startStudio() {
   for (const button of tabButtons) {
     button.addEventListener('click', () => setTab(button.dataset.tab));
   }
+  equipmentWeapon?.addEventListener('change', () => {
+    const id = equipmentWeapon.value || null;
+    if (id === state.weapon) return;
+    equipWeapon(id);
+  });
+  equipmentHeadgear?.addEventListener('change', () => {
+    const id = equipmentHeadgear.value || null;
+    if (id === state.hat) return;
+    state.hat = id;
+    onCharacterGearChanged('hat');
+  });
   for (const button of slotSelector.querySelectorAll('[data-slot]')) {
     button.addEventListener('click', () => {
       if (state.slot === button.dataset.slot) return;
@@ -2774,10 +2843,10 @@ export async function startStudio() {
       bumpComposition();
       renderAll();
     } else if (event.key.toLowerCase() === 'q' || event.key.toLowerCase() === 'e') {
-      const ids = [null, ...Object.keys(bundle.weapons ?? {})];
-      const current = ids.indexOf(state.weapon);
-      const next = (current + (event.key.toLowerCase() === 'e' ? 1 : -1) + ids.length) % ids.length;
-      equipWeapon(ids[next]);
+      const nextWeapon = cycleWeaponChoice(state.weapon, Object.keys(bundle.weapons ?? {}), event.key.toLowerCase() === 'q');
+      if (nextWeapon === state.weapon) return;
+      state.weapon = nextWeapon;
+      onCharacterGearChanged('weapon');
       renderItemGroup(weaponList, 'weapon', state.weapon);
     }
   });
@@ -2869,6 +2938,7 @@ export async function startStudio() {
     buildPalettes();
     buildZoom();
     buildTimeline();
+    renderEquipmentOptions();
     renderItemGroup(weaponList, 'weapon', state.weapon);
     renderOutfitGroup();
     renderItemGroup(hatList, 'hat', state.hat);
