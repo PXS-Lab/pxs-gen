@@ -32,6 +32,21 @@ interface ViewerVfxBank {
   assets: Record<string, ViewerVfxAsset>;
 }
 
+interface ViewerVfxRef {
+  vfxId: string;
+  layer: 'back' | 'front';
+  triggerFrame: number;
+  endFrame?: number;
+  offset?: { x: number; y: number };
+  anchor?: string | { x: number; y: number };
+}
+
+interface ViewerOverrides {
+  schemaVersion: string;
+  slots: Record<string, unknown>;
+  vfx?: Record<string, ViewerVfxRef[]>;
+}
+
 interface ViewerVfxPreviewBundle {
   cell: number;
   actions: Record<string, {
@@ -152,6 +167,26 @@ interface ViewerAppModule {
     matchingActionIds: string[];
     quickJump: { id: string; label: string; text: string } | null;
   };
+  compactOverrides(source: unknown): Record<string, unknown>;
+  effectiveVfxRefs(overrides: unknown, actionId: string, baselineRefs?: readonly ViewerVfxRef[]): readonly ViewerVfxRef[];
+  vfxBinderModel(overrides: unknown, actionId: string, baselineRefs?: readonly ViewerVfxRef[]): {
+    source: 'override' | 'baseline';
+    hasOverride: boolean;
+    baselineCount: number;
+    rows: readonly (ViewerVfxRef & { index: number; source: 'override' | 'baseline' })[];
+  };
+  bindVfxRef(overrides: unknown, actionId: string, ref: ViewerVfxRef, baselineRefs?: readonly ViewerVfxRef[]): ViewerOverrides;
+  updateVfxRef(
+    overrides: unknown,
+    actionId: string,
+    index: number,
+    patch: Partial<ViewerVfxRef>,
+    baselineRefs?: readonly ViewerVfxRef[],
+  ): ViewerOverrides;
+  removeVfxRef(overrides: unknown, actionId: string, index: number, baselineRefs?: readonly ViewerVfxRef[]): ViewerOverrides;
+  resetVfxOverride(overrides: unknown, actionId: string): ViewerOverrides;
+  formatVfxAnchor(anchor: string | { x: number; y: number } | undefined): string;
+  parseVfxAnchor(text: unknown): string | { x: number; y: number } | undefined | null;
 }
 
 async function loadViewerApp(): Promise<ViewerAppModule> {
@@ -1157,4 +1192,178 @@ test('I-000113 mixed direction actions validate requested directions before muta
   assert.match(clickBody, /resolveDirectionChange\(bundle\.actions\[state\.action\], dir, state\.dir\)/);
   assert.ok(clickBody.indexOf('resolveDirectionChange(') < clickBody.indexOf('state.dir = change.dir'), 'direction is validated before state.dir is mutated');
   assert.match(clickBody, /if \(!change\.accepted\) return;/, 'unsupported direction exits before state/frame mutation');
+});
+
+test('Action VFX Binder helpers resolve effective baseline and override precedence with explicit empty arrays', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.effectiveVfxRefs, 'function', 'missing Viewer export: effectiveVfxRefs');
+  const baseline: ViewerVfxRef[] = [{ vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 0 }];
+  assert.deepEqual(app.effectiveVfxRefs({}, 'attack_sword_1', baseline), baseline, 'absent override inherits rig baseline');
+  assert.deepEqual(app.effectiveVfxRefs({ vfx: {} }, 'attack_sword_1', baseline), baseline, 'empty vfx map inherits rig baseline');
+  assert.deepEqual(app.effectiveVfxRefs({ vfx: { attack_sword_1: [] } }, 'attack_sword_1', baseline), [], 'explicit empty array suppresses baseline');
+  const override: ViewerVfxRef[] = [{ vfxId: 'vfx_slash_after', layer: 'back', triggerFrame: 2 }];
+  assert.deepEqual(app.effectiveVfxRefs({ vfx: { attack_sword_1: override } }, 'attack_sword_1', baseline), override);
+
+  const baselineModel = app.vfxBinderModel({}, 'attack_sword_1', baseline);
+  assert.equal(baselineModel.source, 'baseline');
+  assert.equal(baselineModel.hasOverride, false);
+  assert.equal(baselineModel.baselineCount, 1);
+  assert.deepEqual(baselineModel.rows.map((row) => ({ vfxId: row.vfxId, source: row.source, index: row.index })), [
+    { vfxId: 'vfx_slash_arc', source: 'baseline', index: 0 },
+  ]);
+  const emptyModel = app.vfxBinderModel({ vfx: { attack_sword_1: [] } }, 'attack_sword_1', baseline);
+  assert.equal(emptyModel.source, 'override');
+  assert.equal(emptyModel.hasOverride, true);
+  assert.deepEqual(emptyModel.rows, []);
+});
+
+test('Action VFX Binder helpers add, edit, remove, and reset refs while preserving explicit empty overrides', async () => {
+  const app = await loadViewerApp();
+  for (const name of ['bindVfxRef', 'updateVfxRef', 'removeVfxRef', 'resetVfxOverride'] as const) {
+    assert.equal(typeof app[name], 'function', `missing Viewer export: ${name}`);
+  }
+  const baseline: ViewerVfxRef[] = [{ vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 0 }];
+  const base = { schemaVersion: 'pxs-slot-overrides/1', slots: {} };
+  const bound = app.bindVfxRef(base, 'attack_sword_1', { vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 0 }, baseline);
+  assert.deepEqual(bound.vfx?.attack_sword_1?.map((ref) => ref.vfxId), ['vfx_slash_arc', 'vfx_cast_burst'], 'Bind appends to effective refs as an override');
+  assert.deepEqual(base, { schemaVersion: 'pxs-slot-overrides/1', slots: {} }, 'binding does not mutate the input overrides');
+
+  const edited = app.updateVfxRef(bound, 'attack_sword_1', 1, {
+    layer: 'back',
+    triggerFrame: 2,
+    anchor: { x: 4, y: 5 },
+    offset: { x: 2, y: -1 },
+  }, baseline);
+  assert.deepEqual(edited.vfx?.attack_sword_1?.[1], {
+    vfxId: 'vfx_cast_burst', layer: 'back', triggerFrame: 2, anchor: { x: 4, y: 5 }, offset: { x: 2, y: -1 },
+  });
+  const anchored = app.updateVfxRef(edited, 'attack_sword_1', 1, { anchor: 'hand_R' }, baseline);
+  assert.equal(anchored.vfx?.attack_sword_1?.[1]?.anchor, 'hand_R');
+  const cleared = app.updateVfxRef(anchored, 'attack_sword_1', 1, { anchor: undefined, offset: { x: 0, y: 0 } }, baseline);
+  assert.equal(cleared.vfx?.attack_sword_1?.[1]?.anchor, undefined, 'empty anchor removes anchor field');
+  assert.equal(cleared.vfx?.attack_sword_1?.[1]?.offset, undefined, 'zero offset removes offset field');
+
+  const removedOne = app.removeVfxRef(bound, 'attack_sword_1', 1, baseline);
+  assert.deepEqual(removedOne.vfx?.attack_sword_1, [baseline[0]], 'Remove drops one override row');
+  const removedAll = app.removeVfxRef(removedOne, 'attack_sword_1', 0, baseline);
+  assert.deepEqual(removedAll.vfx?.attack_sword_1, [], 'removing the last row stores an explicit empty array');
+  assert.equal(Object.hasOwn(removedAll.vfx ?? {}, 'attack_sword_1'), true);
+
+  const reset = app.resetVfxOverride(removedAll, 'attack_sword_1');
+  assert.equal(Object.hasOwn(reset.vfx ?? {}, 'attack_sword_1'), false, 'Reset deletes the key to restore rig baseline');
+  assert.equal('vfx' in reset, false, 'empty vfx map is omitted after reset');
+  assert.deepEqual(app.effectiveVfxRefs(reset, 'attack_sword_1', baseline), baseline);
+});
+
+test('Action VFX Binder helpers parse and format anchors safely', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.formatVfxAnchor, 'function', 'missing Viewer export: formatVfxAnchor');
+  assert.equal(typeof app.parseVfxAnchor, 'function', 'missing Viewer export: parseVfxAnchor');
+  assert.equal(app.formatVfxAnchor(undefined), '');
+  assert.equal(app.formatVfxAnchor('hand_R'), 'hand_R');
+  assert.equal(app.formatVfxAnchor({ x: 4, y: -2 }), '4,-2');
+  assert.equal(app.parseVfxAnchor(''), undefined);
+  assert.equal(app.parseVfxAnchor('center'), undefined);
+  assert.equal(app.parseVfxAnchor('hand_R'), 'hand_R');
+  assert.deepEqual(app.parseVfxAnchor('4, -2'), { x: 4, y: -2 });
+  assert.equal(app.parseVfxAnchor('not a socket!'), null);
+  assert.equal(app.parseVfxAnchor('1, nope'), null);
+});
+
+test('compactOverrides preserves VFX overrides including explicit empty arrays and drops malformed entries', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.compactOverrides, 'function', 'missing Viewer export: compactOverrides');
+  const compact = app.compactOverrides({
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {},
+    vfx: {
+      attack_sword_1: [
+        { vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 0, endFrame: 2, offset: { x: 2, y: -1 }, anchor: 'hand_R' },
+        { vfxId: 'vfx_cast_burst', layer: 'back', triggerFrame: 1, anchor: { x: 4, y: 5 } },
+      ],
+      idle: [],
+      'bad key': [],
+      malformed: [{ vfxId: '', layer: 'front', triggerFrame: 0 }],
+    },
+  });
+  assert.deepEqual(compact, {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {},
+    vfx: {
+      attack_sword_1: [
+        { vfxId: 'vfx_slash_arc', layer: 'front', triggerFrame: 0, endFrame: 2, offset: { x: 2, y: -1 }, anchor: 'hand_R' },
+        { vfxId: 'vfx_cast_burst', layer: 'back', triggerFrame: 1, anchor: { x: 4, y: 5 } },
+      ],
+      idle: [],
+      malformed: [],
+    },
+  });
+  const invalid = app.compactOverrides({
+    slots: {},
+    vfx: { action: [{ vfxId: 'x', layer: 'side', triggerFrame: 0 }, { vfxId: 'y', layer: 'front', triggerFrame: -1 }, { vfxId: 'z', layer: 'front', triggerFrame: 0, offset: { x: 1 } }] },
+  });
+  assert.deepEqual(invalid, { schemaVersion: 'pxs-slot-overrides/1', slots: {}, vfx: { action: [] } });
+});
+
+test('Action VFX Binder DOM and wiring cover live render, VFX on/off, and shared override persistence', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const vfxCard = descendants(root).find((node) => hasClass(node, 'vfx-card'));
+  assert.ok(vfxCard, 'VFX card present');
+  const binder = byDomId(vfxCard, 'vfx-binder');
+  assert.ok(binder, 'Action VFX Binder lives inside the VFX Gallery card');
+  assert.ok(byDomId(binder, 'vfx-bind-btn'), 'Bind button present');
+  assert.ok(byDomId(binder, 'vfx-reset-btn'), 'Reset button present');
+  assert.ok(byDomId(binder, 'vfx-bindings'), 'Binding list present');
+  assert.ok(byDomId(binder, 'vfx-binder-status'), 'Binder status present');
+  assert.ok(byDomId(vfxCard, 'vfx-preview'), 'compact preview canvas preserved');
+  assert.ok(byDomId(vfxCard, 'vfx-gallery'), 'shipped VFX gallery preserved');
+
+  const css = await assetText('styles.css');
+  const previewRule = css.match(/#vfx-preview\s*\{([^}]*)\}/s)?.[1] ?? '';
+  assert.match(previewRule, /width:\s*(?:6\.5rem|104px)/, 'preview remains 104px wide');
+  assert.match(previewRule, /height:\s*(?:6\.5rem|104px)/, 'preview remains 104px tall');
+  assert.match(css, /\.vfx-card\s*\{[^}]*grid-template-areas:[^;]*binder/s, 'binder occupies its own grid area');
+
+  const source = await assetText('app.js');
+  assert.match(source, /effectiveVfxRefs\(stateSnapshot\.overrides, stateSnapshot\.action, action\.taxonomy\?\.vfxRefs \?\? \[\]\)/, 'stage composition uses effective VFX refs');
+  const composeStart = source.indexOf('const composeFrame = (stateSnapshot, frameIndex) => {');
+  const composeEnd = source.indexOf('const canvasFromRgba', composeStart);
+  const composeBody = source.slice(composeStart, composeEnd);
+  assert.match(composeBody, /if \(vfxBank && vfxEnabled\)/, 'stage VFX rendering respects VFX on/off');
+  assert.match(composeBody, /effectiveVfxRefs\(/, 'composeFrame resolves overridden VFX refs');
+  const cacheStart = source.indexOf('const frameCanvas = (stateSnapshot, frameIndex) => {');
+  const cacheEnd = source.indexOf('const drawCrosshairOverlay', cacheStart);
+  const cacheBody = source.slice(cacheStart, cacheEnd);
+  assert.match(cacheBody, /composeVersion/, 'composed-frame cache key is invalidated by composed version');
+
+  const commitStart = source.indexOf('const commitVfxOverrides = (next) => {');
+  assert.ok(commitStart >= 0, 'commitVfxOverrides helper present');
+  const commitEnd = source.indexOf('};', commitStart) + 2;
+  const commitBody = source.slice(commitStart, commitEnd);
+  assert.ok(commitBody.indexOf('stageFrameCache.clear()') >= 0, 'binder mutation clears the composed-frame cache');
+  assert.ok(commitBody.indexOf('bumpComposition()') >= 0, 'binder mutation bumps composed version');
+  assert.ok(commitBody.indexOf('bumpComposition()') < commitBody.indexOf('renderAll()'), 'cache invalidation happens before rendering');
+  assert.match(source, /overridesByRig\[rigEntry\.id\] = next/, 'binder mutation updates the per-rig override cache');
+
+  const bindStart = source.indexOf('const bindSelectedVfx = () => {');
+  assert.ok(bindStart >= 0, 'Bind helper present');
+  const resetStart = source.indexOf('const resetActionVfx = () => {', bindStart);
+  assert.ok(resetStart > bindStart, 'Reset helper present');
+  const resetEnd = source.indexOf('const syncVfxToggle', resetStart);
+  const bindBody = source.slice(bindStart, resetStart);
+  assert.match(bindBody, /bindVfxRef\(/, 'Bind uses shared helper');
+  assert.match(bindBody, /commitVfxOverrides\(/, 'Bind invalidates cache and renders');
+  assert.match(source.slice(resetStart, resetEnd), /resetVfxOverride\(/, 'Reset wired to shared helper');
+  assert.match(source.slice(resetStart, resetEnd), /commitVfxOverrides\(/, 'Reset invalidates cache and renders');
+  assert.match(source, /vfxBindButton\?\.addEventListener\('click', bindSelectedVfx\)/, 'Bind button wired');
+  assert.match(source, /vfxResetButton\?\.addEventListener\('click', resetActionVfx\)/, 'Reset button wired');
+  const renderStart = source.indexOf('const renderVfxBinder = () => {');
+  const renderEnd = source.indexOf('const bindSelectedVfx', renderStart);
+  const renderBody = source.slice(renderStart, renderEnd);
+  for (const token of ['updateVfxRef(', 'removeVfxRef(', 'formatVfxAnchor(', 'parseVfxAnchor(', 'vfxBinderModel(']) {
+    assert.match(renderBody, new RegExp(token.replace('(', '\\(')), `binder renders and edits through ${token})`);
+  }
+  assert.match(source, /renderVfxBinder\(\)/, 'binder UI is rendered from shared state');
+  assert.match(source, /compactOverrides\(state\.overrides\)/, 'dirty state uses compactOverrides with vfx');
+  assert.match(source, /const payload = compactOverrides\(targetState\.overrides\)/, 'save payload uses compactOverrides with vfx');
 });
