@@ -39,7 +39,7 @@ export {
   SEMANTIC_GROUPS,
 } from './indexed-palette.ts';
 export type { IndexedImage, PaletteEntry, PartMaskPrior, PartJson, PalettePresetName, PaletteLutSet, SemanticGroup } from './indexed-palette.ts';
-export { SIDE_CHIBI_64_PROFILE, COZY_48_PROFILE, COZY_48_ISO8_PROFILE, RIG_PROFILES, getRigProfile, HAIR_OCCLUSION_MODES, WEAPON_CARRY_MODES, ACTION_WEAPON_SOCKETS } from './rig-profile.ts';
+export { SIDE_CHIBI_64_PROFILE, COZY_48_PROFILE, COZY_48_ISO8_PROFILE, STUDIO_64_ISO8_PROFILE, RIG_PROFILES, getRigProfile, HAIR_OCCLUSION_MODES, WEAPON_CARRY_MODES, ACTION_WEAPON_SOCKETS } from './rig-profile.ts';
 export type { ActionWeaponSocket, HairOcclusionMode, HeadHairSplit, RigBoxRatios, RigProfile, RigProfileId, RigViewport, SocketId, SocketLayer, WeaponCarryMode } from './rig-profile.ts';
 export { emitAction, renderSide2Frame, solve2BoneIkYZ, encodePartMask, PART_MASK_LAYERS, PART_MASK_LEGEND } from './ik-emitter.ts';
 export type { ActionSpec, ActionKeyframe, EmittedAction, ActionSockets, FrameSockets, SocketPose } from './ik-emitter.ts';

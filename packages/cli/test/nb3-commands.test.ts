@@ -78,6 +78,14 @@ const SHIPPED_RIGS = [
     directions: ['E', 'N', 'NE', 'S', 'SE'],
     actions: ['walk'],
   },
+  {
+    id: 'studio_64_iso8',
+    profile: 'studio_64_iso8',
+    path: 'packages/workspace/rigs/studio_64_iso8/rig.json',
+    layers: 167,
+    directions: ['E', 'N', 'NE', 'S', 'SE'],
+    actions: ['walk'],
+  },
 ] as const;
 
 type CliChild = SpawnSyncReturns<string>;
@@ -283,7 +291,7 @@ function expectedStats(
 test('AC-1 ref --list-profiles lists exactly the shipped profiles without writing files', (t) => {
   const cwd = makeTemp(t, 'pxs-cli-ref-list-');
   assert.deepEqual(assertSuccess(runCli(['ref', '--list-profiles'], cwd)), {
-    profiles: ['side_chibi_64', 'cozy_48', 'cozy_48_iso8', 'studio_64'],
+    profiles: ['side_chibi_64', 'cozy_48', 'cozy_48_iso8', 'studio_64', 'studio_64_iso8'],
   });
   assert.deepEqual(readdirSync(cwd), []);
 });
@@ -416,6 +424,29 @@ test('AC-4 extract supports cozy_48_iso8 through the cozy_48 archetype and rejec
       'extract', '--input', input, '--profile', 'cozy_48_iso8', '--layout', layout, '--out', join(root, `out-${layout}`),
     ]), { codes: ['INPUT_INVALID'], message: new RegExp(layout) });
   }
+});
+
+test('AC-4 extract supports studio_64_iso8 through the studio_64 archetype', (t) => {
+  const root = makeTemp(t, 'pxs-cli-extract-studio-iso8-');
+  const input = join(root, 'raw-studio-2x4.png');
+  writeFileSync(input, syntheticRawCard('2x4'));
+  const image = decodePng(readFileSync(input), { maxDimension: 4096 });
+
+  const expected2x4 = extractNb3(image, { archetype: 'studio_64', layout: '2x4' });
+  const out2x4 = join(root, 'out-2x4');
+  assertSuccess(runCli([
+    'extract', '--input', input, '--profile', 'studio_64_iso8', '--layout', '2x4', '--dir', 'S', '--out', out2x4,
+  ]));
+  assertExtractOutputs(out2x4, expected2x4, 'S');
+  assert.equal(readJson<ExtractResult>(join(out2x4, 'telemetry.json')).frames.length, 8);
+
+  const expectedAuto = extractNb3(image, { archetype: 'studio_64', layout: 'auto' });
+  const outAuto = join(root, 'out-auto');
+  assertSuccess(runCli([
+    'extract', '--input', input, '--profile', 'studio_64_iso8', '--out', outAuto,
+  ]));
+  assertExtractOutputs(outAuto, expectedAuto, 'R');
+  assert.equal(readJson<ExtractResult>(join(outAuto, 'telemetry.json')).layout, '2x4');
 });
 
 test('AC-4 extract --preserve-air-lift keeps the jump apex above its grounded foot line', (t) => {
