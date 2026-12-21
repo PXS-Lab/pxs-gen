@@ -10,6 +10,7 @@ import {
   type VfxBank,
   type VfxRef,
 } from '../src/index.ts';
+import { getCachedVfxIndices } from '../src/vfx-player.ts';
 
 const PALETTE: Rgb[] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]];
 const LUTS: PaletteLutSet = {
@@ -163,4 +164,53 @@ test('resolveActiveVfx marks only L and W as mirrored', () => {
   for (const direction of ['R', 'E', 'S', 'N']) {
     assert.equal(resolveActiveVfx(makeBank(), 'attack', 1, direction, [makeRef()])[0]!.mirrored, false, direction);
   }
+});
+
+test('resolveActiveVfx reuses validated assets and decoded indices for one immutable bank', () => {
+  const asset = makeAsset();
+  const encoded = asset.strip.indices;
+  let indexReads = 0;
+  let labelReads = 0;
+  Object.defineProperty(asset.strip, 'indices', {
+    configurable: true,
+    get() {
+      indexReads += 1;
+      return encoded;
+    },
+  });
+  Object.defineProperty(asset, 'label', {
+    configurable: true,
+    get() {
+      labelReads += 1;
+      return 'Test Arc';
+    },
+  });
+  const bank = makeBank(asset);
+
+  const first = resolveActiveVfx(bank, 'attack', 1, 'R', [makeRef()]);
+  const firstIndexReads = indexReads;
+  const firstLabelReads = labelReads;
+  const cachedIndices = getCachedVfxIndices(asset);
+  assert.equal(first[0]!.asset, asset);
+  assert.ok(cachedIndices instanceof Uint8Array, 'validation stores decoded indices');
+  assert.deepEqual([...cachedIndices], [0, 1, 2, 3, 3, 2, 1, 0]);
+
+  const second = resolveActiveVfx(bank, 'attack', 1, 'R', [makeRef()]);
+  assert.equal(second[0]!.asset, asset);
+  assert.equal(indexReads, firstIndexReads, 'cached bank does not re-read or redecode the strip');
+  assert.equal(labelReads, firstLabelReads, 'cached bank does not revalidate its asset');
+  assert.equal(getCachedVfxIndices(asset), cachedIndices, 'decoded indices keep the same cached buffer');
+});
+
+test('resolveActiveVfx does not cache failed first-use validation', () => {
+  const asset = makeAsset();
+  const bank = makeBank(asset);
+  asset.strip.indices = 'AA==';
+
+  assert.throws(() => resolveActiveVfx(bank, 'attack', 1, 'R', [makeRef()]), /invalid VFX|rle-b64/);
+  assert.equal(getCachedVfxIndices(asset), undefined, 'failed validation leaves no decoded cache entry');
+  assert.throws(() => resolveActiveVfx(bank, 'attack', 1, 'R', [makeRef()]), /invalid VFX|rle-b64/);
+
+  asset.strip.indices = makeAsset().strip.indices;
+  assert.equal(resolveActiveVfx(bank, 'attack', 1, 'R', [makeRef()])[0]!.asset, asset, 'fixed bank validates on retry');
 });
