@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "attack_unarmed",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 103,
+  "loop": true,
+  "weaponSocket": "hand_R",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "attack_unarmed",
+    "category": "combat",
+    "weaponClass": "unarmed",
+    "styleVariant": "default",
+    "aliases": ["attack_unarmed"]
+  },
+  "frames": [
+    { "bob": -1.2, "leanDeg": -5, "legRFwd": -2.0, "legLFwd": 2.4, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -46, "armLSwing": 30, "elbowRBend": 66, "elbowLBend": 40 },
+    { "bob": -1.6, "leanDeg": 12, "legRFwd": 3.6, "legLFwd": -4.0, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 86, "armLSwing": -34, "elbowRBend": 6, "elbowLBend": 34 },
+    { "bob": -1.2, "leanDeg": 8, "legRFwd": 2.4, "legLFwd": -2.8, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 66, "armLSwing": -24, "elbowRBend": 22, "elbowLBend": 30 },
+    { "bob": -0.6, "leanDeg": 1, "legRFwd": 0.4, "legLFwd": -0.6, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 20, "armLSwing": 18, "elbowRBend": 42, "elbowLBend": 30 }
+  ]
+}

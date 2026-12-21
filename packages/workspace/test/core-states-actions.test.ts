@@ -519,10 +519,13 @@ test('existing action frame RGBA and part masks stay byte-identical', async () =
   }
 });
 
-test('compiled rig contains fourteen actions and preserves the original seven action objects', async () => {
+test('compiled rig contains twenty-three actions and preserves the original seven action objects', async () => {
   const rig = await loadCompiledRig();
-  assert.equal(Object.keys(rig.actions).length, 14);
-  for (const id of Object.keys(CORE_STATES)) assert.ok(rig.actions[id], `${id} must be compiled`);
+  assert.equal(Object.keys(rig.actions).length, 23);
+  for (const id of Object.keys(CORE_STATES)) {
+    assert.ok(rig.actions[id], `${id} must be compiled`);
+    assert.deepEqual(rig.actions[id]!.taxonomy, (await loadAction(id)).taxonomy, `${id} compiled taxonomy`);
+  }
   for (const [id, expected] of Object.entries(EXISTING_ACTION_OBJECT_SHA256)) {
     assert.equal(
       createHash('sha256').update(JSON.stringify(rig.actions[id])).digest('hex'),

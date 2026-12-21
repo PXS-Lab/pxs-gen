@@ -85,6 +85,8 @@ const ACTION_MATRIX = [
 const SHIPPED_ACTION_IDS = [
   'idle', 'walk', 'run', 'jump', 'attack', 'hit', 'cast',
   'death', 'fall', 'guard', 'parry_recoil', 'roll', 'skid', 'walk_exhausted',
+  'attack_dual', 'attack_heavy', 'attack_heavy_1', 'attack_heavy_2', 'attack_heavy_spin',
+  'attack_sword_1', 'attack_sword_2', 'attack_sword_3', 'attack_unarmed',
 ] as const;
 const NEW_ACTION_IDS = ['idle', 'run', 'jump', 'hit', 'cast'] as const;
 const loadAction = async (id: string): Promise<ActionSpec> => JSON.parse(
@@ -422,7 +424,7 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
   assert.deepEqual(result.manifest.options.actions, SHIPPED_ACTION_IDS);
   assert.equal(result.manifest.actions.length, SHIPPED_ACTION_IDS.length);
   assert.equal(result.manifest.options.outfit, 'adventurer_tunic');
-  assert.deepEqual(result.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 1120 });
+  assert.deepEqual(result.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 1840 });
   for (const action of result.manifest.actions) {
     assert.notEqual(action.strip, null);
     await access(join(out, action.strip!));
@@ -901,7 +903,7 @@ test('hair overlays stay off pose-aware body regions across all shipped actions'
    assert.ok(overlayPixels > 0, 'hair overlay assertion must inspect visible hair pixels');
  });
 
-test('head_top sockets stay locked to the detected head across all 14 actions and frames', async () => {
+test('head_top sockets stay locked to the detected head across all 23 actions and frames', async () => {
   const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as LegacyRigBundle;
   assert.deepEqual(Object.keys(bundle.actions), SHIPPED_ACTION_IDS);
   for (const actionId of SHIPPED_ACTION_IDS) {
@@ -1792,7 +1794,7 @@ test('rig-export supports direction S/E/N/W on multi-dir bundles and preserves l
   });
   assert.equal(Object.hasOwn(sideResult.manifest.actions[0]!, 'direction'), false, 'legacy manifest omits direction');
   assert.equal(sideResult.manifest.actions[0]!.strip, 'side_chibi_64_mvp-idle.png');
-  assert.deepEqual(sideResult.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 1120 });
+  assert.deepEqual(sideResult.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 1840 });
   await access(join(sideOut, 'side_chibi_64_mvp.export.json'));
   await access(join(sideOut, 'side_chibi_64_mvp-idle.png'));
 });
@@ -1988,7 +1990,7 @@ test('compiled cozy_48_pilot bundle and S/E/N/W exports preserve the legacy rig 
   });
   assert.equal(Object.hasOwn(legacy.manifest.actions[0]!, 'direction'), false);
   assert.equal(legacy.manifest.actions[0]!.strip, 'side_chibi_64_mvp-idle.png');
-  assert.deepEqual(legacy.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 1120 });
+  assert.deepEqual(legacy.manifest.sheet, { file: 'side_chibi_64_mvp-sheet.png', width: 256, height: 1840 });
   await access(join(legacyOut, 'side_chibi_64_mvp-idle.png'));
   await access(join(legacyOut, 'side_chibi_64_mvp-sheet.png'));
 });

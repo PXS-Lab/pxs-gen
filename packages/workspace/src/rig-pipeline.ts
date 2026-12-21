@@ -9,7 +9,7 @@
 
 import { readFile } from 'node:fs/promises';
 
-import { decodeRigIndices, encodeRigIndices } from '@pxs-gen/runtime';
+import { decodeRigIndices, encodeRigIndices, type ActionTaxonomySpec } from '@pxs-gen/runtime';
 
 import { decodePng } from './png.ts';
 import { extractNb3, removeMagentaAndDefringe, sampleVirtualGrid, type Archetype } from './extract.ts';
@@ -88,6 +88,7 @@ export interface SerializedActionCommon {
   loop: boolean;
   /** Default weapon socket for this action: walk/idle/run/jump float, attack* hand_R. */
   weaponSocket: ActionWeaponSocket;
+  taxonomy?: ActionTaxonomySpec;
 }
 
 export interface SerializedActionSingle extends SerializedActionCommon, SerializedActionDirection {
@@ -1084,6 +1085,7 @@ interface ActionRuntime {
   frameDurationMs: number;
   loop: boolean;
   weaponSocket: ActionWeaponSocket;
+  taxonomy?: ActionTaxonomySpec;
   preserveAirLift?: boolean;
   baseStrip: RgbaSprite;
   baseFrames: RgbaSprite[];
@@ -1153,6 +1155,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     const loop = action.loop ?? firstKeyframes?.loop ?? true;
     const weaponSocket: ActionWeaponSocket = action.weaponSocket ?? firstKeyframes?.weaponSocket
       ?? (action.id.startsWith('attack') || action.id.startsWith('cast') ? 'hand_R' : 'weapon_float');
+    const taxonomy = firstKeyframes?.taxonomy;
     const layout = isMulti ? profile.virtualGrid.layout : '1x4';
     const gridFrameCount = layout === '2x4' ? 8 : 4;
 
@@ -1213,6 +1216,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         frameDurationMs,
         loop,
         weaponSocket,
+        ...(taxonomy === undefined ? {} : { taxonomy }),
         preserveAirLift,
         baseStrip,
         baseFrames,
@@ -1471,6 +1475,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
           frameDurationMs: entry.frameDurationMs,
           loop: entry.loop,
           weaponSocket: entry.weaponSocket,
+          ...(entry.taxonomy === undefined ? {} : { taxonomy: entry.taxonomy }),
           directions: { [entry.direction!]: directionView },
         };
       }
@@ -1483,6 +1488,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         hairLayers,
         ...(Object.keys(outfits).length > 0 ? { outfits } : {}),
         weaponSocket: entry.weaponSocket,
+        ...(entry.taxonomy === undefined ? {} : { taxonomy: entry.taxonomy }),
         sockets: entry.sockets,
       };
     }
