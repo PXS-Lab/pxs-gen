@@ -1,0 +1,253 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+
+import { transcodeRigBundle, type RigCharacterBundle, type RigIndicesCodec } from '@pxs-gen/runtime';
+import {
+  compileRigCharacter,
+  getRigProfile,
+  RIG_PROFILES,
+  type CompileRigInput,
+  type RawActionInput,
+  type RawOutfitInput,
+  type RigProfile,
+} from '@pxs-gen/workspace';
+
+import { CliError, parseCommandArgs, type WorkspaceCommandResult } from './workspace-commands.ts';
+
+type RigCompileConfig = Omit<CompileRigInput, 'profile'> & { profile: string };
+
+function required(values: Map<string, string>, flag: string): string {
+  const value = values.get(flag);
+  if (value === undefined || value.length === 0) throw new CliError('USAGE', `missing required flag ${flag}`, null, 1);
+  return value;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function resolveProfile(id: string): RigProfile {
+  if (!Object.hasOwn(RIG_PROFILES, id)) {
+    throw new CliError('INPUT_INVALID', `unsupported rig profile: ${id} (supported: ${Object.keys(RIG_PROFILES).join(', ')})`);
+  }
+  return getRigProfile(id);
+}
+
+function parseCodec(value: string): RigIndicesCodec {
+  if (value !== 'rle-b64/1' && value !== 'raw-b64/1') {
+    throw new CliError('INPUT_INVALID', `invalid codec "${value}" (expected rle-b64/1 or raw-b64/1)`);
+  }
+  return value;
+}
+
+function parseCompileConfig(value: unknown): RigCompileConfig {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new CliError('INPUT_INVALID', 'rig compile config must contain an object');
+  }
+  const config = value as Record<string, unknown>;
+  if (
+    typeof config.id !== 'string'
+    || config.id.length === 0
+    || typeof config.profile !== 'string'
+    || config.profile.length === 0
+    || !Array.isArray(config.actions)
+    || !Array.isArray(config.gear)
+    || (config.outfits !== undefined && !Array.isArray(config.outfits))
+  ) {
+    throw new CliError('INPUT_INVALID', 'rig compile config must contain id, profile, actions, and gear');
+  }
+  return config as unknown as RigCompileConfig;
+}
+
+async function loadCompileConfig(path: string): Promise<RigCompileConfig> {
+  let text: string;
+  try {
+    text = await readFile(path, 'utf8');
+  } catch (error) {
+    throw new CliError('INPUT_INVALID', `cannot read rig config "${path}": ${errorMessage(error)}`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch (error) {
+    throw new CliError('INPUT_INVALID', `rig config "${path}" is not valid JSON: ${errorMessage(error)}`);
+  }
+  return parseCompileConfig(parsed);
+}
+
+async function loadBundle(path: string): Promise<{ bundle: RigCharacterBundle; bytes: number }> {
+  let data: Buffer;
+  try {
+    data = await readFile(path);
+  } catch (error) {
+    throw new CliError('INPUT_INVALID', `cannot read rig bundle "${path}": ${errorMessage(error)}`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(data.toString('utf8')) as unknown;
+  } catch (error) {
+    throw new CliError('INPUT_INVALID', `rig bundle "${path}" is not valid JSON: ${errorMessage(error)}`);
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new CliError('INPUT_INVALID', `rig bundle "${path}" has an invalid shape`);
+  }
+  const bundle = parsed as Record<string, unknown>;
+  if (
+    bundle.schemaVersion !== 'pxs-rig-character/1'
+    || typeof bundle.id !== 'string'
+    || typeof bundle.profile !== 'string'
+    || typeof bundle.actions !== 'object'
+    || bundle.actions === null
+    || Array.isArray(bundle.actions)
+    || typeof bundle.weapons !== 'object'
+    || bundle.weapons === null
+    || Array.isArray(bundle.weapons)
+    || typeof bundle.hats !== 'object'
+    || bundle.hats === null
+    || Array.isArray(bundle.hats)
+  ) {
+    throw new CliError('INPUT_INVALID', `rig bundle "${path}" has an invalid shape`);
+  }
+  return { bundle: bundle as unknown as RigCharacterBundle, bytes: data.byteLength };
+}
+
+function resolveAction(action: RawActionInput, configDir: string): RawActionInput {
+  return {
+    ...action,
+    ...(action.rawPath === undefined ? {} : { rawPath: resolve(configDir, action.rawPath) }),
+    ...(action.baseRawPath === undefined ? {} : { baseRawPath: resolve(configDir, action.baseRawPath) }),
+    ...(action.directions === undefined ? {} : {
+      directions: Object.fromEntries(Object.entries(action.directions).map(([direction, input]) => [
+        direction,
+        {
+          ...input,
+          rawPath: resolve(configDir, input.rawPath),
+          baseRawPath: resolve(configDir, input.baseRawPath),
+        },
+      ])),
+    }),
+  };
+}
+
+function resolveOutfit(outfit: RawOutfitInput, configDir: string): RawOutfitInput {
+  return {
+    ...outfit,
+    ...(outfit.rawPaths === undefined ? {} : {
+      rawPaths: Object.fromEntries(Object.entries(outfit.rawPaths).map(([action, path]) => [action, resolve(configDir, path)])),
+    }),
+    ...(outfit.directionRawPaths === undefined ? {} : {
+      directionRawPaths: Object.fromEntries(Object.entries(outfit.directionRawPaths).map(([action, paths]) => [
+        action,
+        Object.fromEntries(Object.entries(paths).map(([direction, path]) => [direction, resolve(configDir, path)])),
+      ])),
+    }),
+  };
+}
+
+function countIndexedPayloads(value: unknown, codecs: Set<string>): number {
+  if (Array.isArray(value)) return value.reduce((count, item) => count + countIndexedPayloads(item, codecs), 0);
+  if (value === null || typeof value !== 'object') return 0;
+  if ('indices' in value && typeof value.indices === 'string') {
+    const codec = 'codec' in value ? value.codec ?? 'raw-b64/1' : 'raw-b64/1';
+    if (typeof codec !== 'string') throw new CliError('INPUT_INVALID', 'indexed payload codec must be a string');
+    codecs.add(codec);
+    return 1;
+  }
+  return Object.values(value).reduce((count, child) => count + countIndexedPayloads(child, codecs), 0);
+}
+
+async function runCompile(args: readonly string[]): Promise<WorkspaceCommandResult> {
+  const { positionals, values } = parseCommandArgs(args, { values: ['--config', '--out'] });
+  if (positionals.length !== 0) throw new CliError('USAGE', `rig compile does not accept positional arguments: ${positionals.join(' ')}`, null, 1);
+  const configPath = required(values, '--config');
+  const out = required(values, '--out');
+  if (resolve(configPath) === resolve(out)) throw new CliError('INPUT_INVALID', 'rig compile output must differ from the config file');
+
+  const config = await loadCompileConfig(configPath);
+  const configDir = dirname(resolve(configPath));
+  const profile = resolveProfile(config.profile);
+  let bundle: RigCharacterBundle;
+  try {
+    const compiled = await compileRigCharacter({
+      id: config.id,
+      profile,
+      actions: config.actions.map((action) => resolveAction(action, configDir)),
+      ...(config.outfits === undefined ? {} : { outfits: config.outfits.map((outfit) => resolveOutfit(outfit, configDir)) }),
+      ...(config.defaultOutfit === undefined ? {} : { defaultOutfit: config.defaultOutfit }),
+      gear: config.gear.map((item) => ({ ...item, rawPath: resolve(configDir, item.rawPath) })),
+    });
+    bundle = transcodeRigBundle(compiled, 'rle-b64/1');
+  } catch (error) {
+    throw new CliError('INPUT_INVALID', `cannot compile rig "${configPath}": ${errorMessage(error)}`);
+  }
+
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, JSON.stringify(bundle));
+  return { result: { id: bundle.id, profile: bundle.profile, out }, exitCode: 0 };
+}
+
+async function runStats(args: readonly string[]): Promise<WorkspaceCommandResult> {
+  const { positionals } = parseCommandArgs(args);
+  if (positionals.length !== 1) throw new CliError('USAGE', 'rig stats requires exactly one bundle file', null, 1);
+  const path = positionals[0]!;
+  const { bundle, bytes } = await loadBundle(path);
+  const profile = resolveProfile(bundle.profile);
+  const codecs = new Set<string>();
+  const layerCount = countIndexedPayloads(bundle, codecs);
+  const directions = new Set<string>();
+  for (const action of Object.values(bundle.actions)) {
+    if (action === null || typeof action !== 'object' || Array.isArray(action)) {
+      throw new CliError('INPUT_INVALID', `rig bundle "${path}" contains an invalid action`);
+    }
+    if (action.directions !== undefined) {
+      if (action.directions === null || typeof action.directions !== 'object' || Array.isArray(action.directions)) {
+        throw new CliError('INPUT_INVALID', `rig bundle "${path}" contains invalid action directions`);
+      }
+      for (const direction of Object.keys(action.directions)) directions.add(direction);
+    } else {
+      for (const direction of profile.directions.canonical) directions.add(direction);
+    }
+  }
+  return {
+    result: {
+      schemaVersion: bundle.schemaVersion,
+      id: bundle.id,
+      profile: bundle.profile,
+      codecs: [...codecs].sort(),
+      layerCount,
+      directions: [...directions].sort(),
+      actions: Object.keys(bundle.actions).sort(),
+      bytes,
+    },
+    exitCode: 0,
+  };
+}
+
+async function runTranscode(args: readonly string[]): Promise<WorkspaceCommandResult> {
+  const { positionals, values } = parseCommandArgs(args, { values: ['--codec', '--out'] });
+  if (positionals.length !== 1) throw new CliError('USAGE', 'rig transcode requires exactly one bundle file', null, 1);
+  const input = positionals[0]!;
+  const codec = parseCodec(required(values, '--codec'));
+  const out = required(values, '--out');
+  if (resolve(input) === resolve(out)) throw new CliError('INPUT_INVALID', 'rig transcode output must differ from the input file');
+
+  const { bundle } = await loadBundle(input);
+  let transcoded: RigCharacterBundle;
+  try {
+    transcoded = transcodeRigBundle(bundle, codec);
+  } catch (error) {
+    throw new CliError('INPUT_INVALID', `cannot transcode rig "${input}": ${errorMessage(error)}`);
+  }
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, JSON.stringify(transcoded));
+  return { result: { codec, out }, exitCode: 0 };
+}
+
+export async function runRig(args: readonly string[]): Promise<WorkspaceCommandResult> {
+  const [subcommand, ...rest] = args;
+  if (subcommand === 'compile') return runCompile(rest);
+  if (subcommand === 'stats') return runStats(rest);
+  if (subcommand === 'transcode') return runTranscode(rest);
+  if (subcommand === undefined) throw new CliError('USAGE', 'rig requires compile, stats, or transcode', null, 1);
+  throw new CliError('USAGE', `unknown rig subcommand "${subcommand}" (expected compile, stats, or transcode)`, null, 1);
+}
