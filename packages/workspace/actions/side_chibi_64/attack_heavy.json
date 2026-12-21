@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "attack_heavy",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 195,
+  "loop": true,
+  "weaponSocket": "hand_R",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "attack_heavy",
+    "category": "combat",
+    "weaponClass": "heavy",
+    "styleVariant": "default",
+    "aliases": ["attack_heavy"],
+    "combo": { "group": "heavy", "step": 1, "total": 4, "next": "attack_heavy_1" }
+  },
+  "frames": [
+    { "bob": -1.8, "leanDeg": -9, "legRFwd": -3.0, "legLFwd": 3.6, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -150, "armLSwing": 38, "elbowRBend": 38, "elbowLBend": 20 },
+    { "bob": -2.0, "leanDeg": 12, "legRFwd": 4.6, "legLFwd": -5.2, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 54, "armLSwing": -56, "elbowRBend": 6, "elbowLBend": 30 },
+    { "bob": -1.4, "leanDeg": 9, "legRFwd": 3.6, "legLFwd": -4.2, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 36, "armLSwing": -42, "elbowRBend": 14, "elbowLBend": 28 },
+    { "bob": -0.6, "leanDeg": 2, "legRFwd": 1.0, "legLFwd": -1.2, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 12, "armLSwing": -10, "elbowRBend": 22, "elbowLBend": 22 }
+  ]
+}

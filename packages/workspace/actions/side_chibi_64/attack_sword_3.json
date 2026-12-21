@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "attack_sword_3",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 136,
+  "loop": false,
+  "weaponSocket": "hand_R",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "attack_sword_3",
+    "category": "combat",
+    "weaponClass": "sword",
+    "styleVariant": "default",
+    "aliases": ["attack_sword_3"],
+    "combo": { "group": "sword", "step": 3, "total": 3 }
+  },
+  "frames": [
+    { "bob": -1.6, "leanDeg": -8, "legRFwd": -2.0, "legLFwd": 2.4, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -156, "armLSwing": 36, "elbowRBend": 42, "elbowLBend": 22 },
+    { "bob": -2.0, "leanDeg": 12, "legRFwd": 4.6, "legLFwd": -5.2, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 52, "armLSwing": -50, "elbowRBend": 6, "elbowLBend": 30 },
+    { "bob": -2.8, "leanDeg": 14, "legRFwd": 5.2, "legLFwd": -5.8, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 34, "armLSwing": -44, "elbowRBend": 10, "elbowLBend": 34 },
+    { "bob": -0.6, "leanDeg": 2, "legRFwd": 0.8, "legLFwd": -1.0, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 14, "armLSwing": -8, "elbowRBend": 22, "elbowLBend": 22 }
+  ]
+}
