@@ -820,3 +820,79 @@ test('RigPlayer preserves pre-VFX RGBA bytes for legacy bundles and disabled VFX
   disabled.step(100);
   assert.deepEqual(disabled.renderFrame().rgba, second, 'disabled VFX preserves the second legacy frame');
 });
+
+test('RigPlayer validates strict per-action VFX overrides and applies override precedence', () => {
+  const vfxBank = makeVfxBank(
+    makeVfxAsset('base_arc', [0, 0, 0, 0]),
+    makeVfxAsset('override_arc', [1, 1, 1, 1]),
+    makeVfxAsset('other_arc', [2, 2, 2, 2]),
+  );
+  const legacyFrame = Uint8Array.from([...RED, ...CLEAR, ...CLEAR, ...RED]);
+  const cases: { path: string; payload: Record<string, unknown> }[] = [
+    { path: '$.vfx.idle.0.extra', payload: { vfx: { idle: [{ vfxId: 'override_arc', layer: 'front', triggerFrame: 0, extra: 1 }] } } },
+    { path: '$.vfx.idle.0.vfxId', payload: { vfx: { idle: [{ vfxId: '', layer: 'front', triggerFrame: 0 }] } } },
+    { path: '$.vfx.idle.0.layer', payload: { vfx: { idle: [{ vfxId: 'override_arc', layer: 'middle', triggerFrame: 0 }] } } },
+    { path: '$.vfx.idle.0.triggerFrame', payload: { vfx: { idle: [{ vfxId: 'override_arc', layer: 'front', triggerFrame: -1 }] } } },
+    { path: '$.vfx.idle.0.triggerFrame', payload: { vfx: { idle: [{ vfxId: 'override_arc', layer: 'front', triggerFrame: 1.5 }] } } },
+    { path: '$.vfx.idle.0.endFrame', payload: { vfx: { idle: [{ vfxId: 'override_arc', layer: 'front', triggerFrame: 1, endFrame: 0 }] } } },
+    { path: '$.vfx.idle.0.offset.x', payload: { vfx: { idle: [{ vfxId: 'override_arc', layer: 'front', triggerFrame: 0, offset: { x: Number.POSITIVE_INFINITY, y: 0 } }] } } },
+    { path: '$.vfx.idle.0.anchor', payload: { vfx: { idle: [{ vfxId: 'override_arc', layer: 'front', triggerFrame: 0, anchor: 7 }] } } },
+    { path: '$.vfx.idle', payload: { vfx: { idle: 'override_arc' } } },
+    { path: '$.vfx.bad action', payload: { vfx: { 'bad action': [] } } },
+    { path: '$.vfx.unknown_action', payload: { vfx: { unknown_action: [] } } },
+  ];
+  for (const actionId of ['__proto__', 'constructor', 'prototype'] as const) {
+    const vfx = actionId === '__proto__'
+      ? (JSON.parse('{"__proto__":[]}') as Record<string, unknown>)
+      : { [actionId]: [] };
+    cases.push({ path: `$.vfx.${actionId}`, payload: { vfx } });
+  }
+  for (const { path, payload } of cases) {
+    const bundle = makeBundle(vfxBank);
+    bundle.slotOverrides = { schemaVersion: 'pxs-slot-overrides/1', slots: {}, ...payload } as unknown as NonNullable<RigCharacterBundle['slotOverrides']>;
+    assert.throws(() => createRigPlayer(bundle), (error: unknown) => {
+      const candidate = error as { code?: string; issues?: { path?: string; message?: string }[] };
+      return candidate.code === 'SLOTS_INVALID' && Array.isArray(candidate.issues) && candidate.issues.some((issue) => issue.path === path);
+    }, path);
+  }
+
+  const unknownActionBundle = makeBundle(vfxBank);
+  unknownActionBundle.slotOverrides = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {},
+    vfx: { unknown_action: [] },
+  };
+  assert.throws(() => createRigPlayer(unknownActionBundle), { code: 'SLOTS_INVALID' });
+
+  const overrideBundle = makeBundle(vfxBank);
+  overrideBundle.slotOverrides = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {},
+    vfx: { idle: [{ vfxId: 'override_arc', layer: 'front', triggerFrame: 0 }] },
+  };
+  assert.deepEqual(createRigPlayer(overrideBundle).renderFrame().rgba, Uint8Array.from([...GREEN, ...GREEN, ...GREEN, ...GREEN]), 'override refs replace taxonomy baseline');
+
+  const suppressedBundle = makeBundle(vfxBank);
+  suppressedBundle.slotOverrides = { schemaVersion: 'pxs-slot-overrides/1', slots: {}, vfx: { idle: [] } };
+  assert.deepEqual(createRigPlayer(suppressedBundle).renderFrame().rgba, legacyFrame, 'explicit empty override suppresses baseline VFX');
+
+  const otherActionBundle = makeBundle(vfxBank);
+  otherActionBundle.actions.walk = {
+    ...structuredClone(otherActionBundle.actions.idle!),
+    id: 'walk',
+    taxonomy: { category: 'locomotion', vfxRefs: [{ vfxId: 'other_arc', layer: 'front', triggerFrame: 0 }] },
+  };
+  otherActionBundle.slotOverrides = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {},
+    vfx: { idle: [{ vfxId: 'override_arc', layer: 'front', triggerFrame: 0 }], walk: [] },
+  };
+  const scoped = createRigPlayer(otherActionBundle);
+  assert.deepEqual(scoped.renderFrame().rgba, Uint8Array.from([...GREEN, ...GREEN, ...GREEN, ...GREEN]));
+  scoped.play('walk');
+  assert.deepEqual(scoped.renderFrame().rgba, legacyFrame, 'per-action VFX override is scoped by action id');
+
+  const disabledBundle = makeBundle(vfxBank, false);
+  disabledBundle.slotOverrides = overrideBundle.slotOverrides;
+  assert.deepEqual(createRigPlayer(disabledBundle).renderFrame().rgba, legacyFrame, 'disabled VFX keeps legacy bytes with overrides present');
+});

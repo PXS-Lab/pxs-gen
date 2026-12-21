@@ -169,6 +169,15 @@ test('GET and HEAD are the only served methods', async (t) => {
   }
 });
 
+test('api/slots allows only GET and PUT', async (t) => {
+  const { server } = await makeServer(t);
+  for (const method of ['POST', 'PATCH', 'DELETE', 'OPTIONS']) {
+    const response = await rawRequest(server.port, '/api/slots', { method });
+    assert.equal(response.status, 405, `${method} /api/slots`);
+    assert.match(response.body, /VIEWER_METHOD/);
+  }
+});
+
 test('api routes and unknown paths return 404 without credentials', async (t) => {
   const { server } = await makeServer(t);
   for (const path of ['/api/state', '/api/events?sinceRevision=0', '/api/anything', '/unknown']) {

@@ -89,7 +89,7 @@ export function isAllowedRequest(request: ViewerRequest, context: ViewerSecurity
   }
 
   if (pathname === '/api/slots') {
-    if (request.method !== 'GET' && request.method !== 'POST') {
+    if (request.method !== 'GET' && request.method !== 'PUT') {
       return { ok: false, status: 405, code: 'VIEWER_METHOD' };
     }
     return { ok: true, route: 'api-slots' };

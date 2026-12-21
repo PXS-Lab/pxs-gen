@@ -58,10 +58,20 @@ export interface ItemOverride {
   frames?: Record<string, Record<string, FrameSlotOverride>>;
 }
 
+export interface VfxRef {
+  vfxId: string;
+  layer: 'back' | 'front';
+  triggerFrame: number;
+  endFrame?: number;
+  offset?: { x: number; y: number };
+  anchor?: string | { x: number; y: number };
+}
+
 export interface SlotOverrides {
   schemaVersion: 'pxs-slot-overrides/1';
   slots: Partial<Record<RigSlotId, SlotOverride>>;
   items?: Record<string, ItemOverride>;
+  vfx?: Record<string, VfxRef[]>;
 }
 
 export const SLOT_OVERRIDES_SCHEMA = 'pxs-slot-overrides/1' as const;
@@ -201,6 +211,108 @@ function readAllOverride(
   return out;
 }
 
+function readFiniteNumber(source: Record<string, unknown>, key: string, path: string, issues: SlotValidationIssue[]): number | undefined {
+  if (!Object.hasOwn(source, key)) {
+    issues.push({ path: `${path}.${key}`, message: 'must be a finite number' });
+    return undefined;
+  }
+  const value = source[key];
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    issues.push({ path: `${path}.${key}`, message: 'must be a finite number' });
+    return undefined;
+  }
+  return value;
+}
+
+function readVfxPoint(value: unknown, path: string, issues: SlotValidationIssue[]): { x: number; y: number } | undefined {
+  if (!isPlainObject(value)) {
+    issues.push({ path, message: 'must be an object with finite x/y numbers' });
+    return undefined;
+  }
+  rejectUnknownKeys(value, ['x', 'y'], path, issues);
+  const x = readFiniteNumber(value, 'x', path, issues);
+  const y = readFiniteNumber(value, 'y', path, issues);
+  return x !== undefined && y !== undefined ? { x, y } : undefined;
+}
+
+function readVfxRef(value: unknown, path: string, issues: SlotValidationIssue[]): VfxRef | undefined {
+  if (!isPlainObject(value)) {
+    issues.push({ path, message: 'must be an object' });
+    return undefined;
+  }
+  rejectUnknownKeys(value, ['vfxId', 'layer', 'triggerFrame', 'endFrame', 'offset', 'anchor'], path, issues);
+  const vfxId = typeof value.vfxId === 'string' && value.vfxId.length > 0 ? value.vfxId : undefined;
+  if (vfxId === undefined) issues.push({ path: `${path}.vfxId`, message: 'must be a non-empty string' });
+  const layer = value.layer === 'back' || value.layer === 'front' ? value.layer : undefined;
+  if (layer === undefined) issues.push({ path: `${path}.layer`, message: 'must be "back" or "front"' });
+  const triggerFrame = typeof value.triggerFrame === 'number' && Number.isInteger(value.triggerFrame) && value.triggerFrame >= 0
+    ? value.triggerFrame
+    : undefined;
+  if (triggerFrame === undefined) issues.push({ path: `${path}.triggerFrame`, message: 'must be a non-negative integer' });
+  let endFrame: number | undefined;
+  if (value.endFrame !== undefined) {
+    if (typeof value.endFrame !== 'number' || !Number.isInteger(value.endFrame) || value.endFrame < 0
+      || (triggerFrame !== undefined && value.endFrame < triggerFrame)) {
+      issues.push({ path: `${path}.endFrame`, message: 'must be an integer greater than or equal to triggerFrame' });
+    } else {
+      endFrame = value.endFrame;
+    }
+  }
+  const offset = value.offset === undefined ? undefined : readVfxPoint(value.offset, `${path}.offset`, issues);
+  let anchor: string | { x: number; y: number } | undefined;
+  if (value.anchor !== undefined) {
+    if (typeof value.anchor === 'string') {
+      anchor = value.anchor;
+    } else {
+      anchor = readVfxPoint(value.anchor, `${path}.anchor`, issues);
+    }
+  }
+  if (vfxId === undefined || layer === undefined || triggerFrame === undefined) return undefined;
+  return {
+    vfxId,
+    layer,
+    triggerFrame,
+    ...(endFrame === undefined ? {} : { endFrame }),
+    ...(offset === undefined ? {} : { offset }),
+    ...(anchor === undefined ? {} : { anchor }),
+  };
+}
+
+function readVfxOverrides(
+  value: unknown,
+  path: string,
+  options: SlotValidationOptions,
+  issues: SlotValidationIssue[],
+): Record<string, VfxRef[]> | undefined {
+  if (!isPlainObject(value)) {
+    issues.push({ path, message: 'must be an object keyed by action id' });
+    return undefined;
+  }
+  const out: Record<string, VfxRef[]> = {};
+  for (const [actionId, rawRefs] of Object.entries(value)) {
+    const actionPath = `${path}.${actionId}`;
+    if (Object.hasOwn(FORBIDDEN_KEYS, actionId) || !ACTION_ID_RE.test(actionId)) {
+      issues.push({ path: actionPath, message: 'invalid action id' });
+      continue;
+    }
+    if (options.actionIds !== undefined && !options.actionIds.includes(actionId)) {
+      issues.push({ path: actionPath, message: 'unknown action id' });
+      continue;
+    }
+    if (!Array.isArray(rawRefs)) {
+      issues.push({ path: actionPath, message: 'must be an array of VFX refs' });
+      continue;
+    }
+    const refs: VfxRef[] = [];
+    rawRefs.forEach((rawRef, index) => {
+      const ref = readVfxRef(rawRef, `${actionPath}.${index}`, issues);
+      if (ref !== undefined) refs.push(ref);
+    });
+    out[actionId] = refs;
+  }
+  return out;
+}
+
 function readFrameOverride(value: unknown, path: string, issues: SlotValidationIssue[]): FrameSlotOverride | undefined {
   if (!isPlainObject(value)) {
     issues.push({ path, message: 'must be an object' });
@@ -241,7 +353,7 @@ function readOverride(
       const frames: Record<string, Record<string, FrameSlotOverride>> = {};
       for (const [actionId, actionFrames] of Object.entries(value.frames)) {
         const actionPath = `${path}.frames.${actionId}`;
-        if (!ACTION_ID_RE.test(actionId)) {
+        if (Object.hasOwn(FORBIDDEN_KEYS, actionId) || !ACTION_ID_RE.test(actionId)) {
           issues.push({ path: actionPath, message: 'invalid action id' });
           continue;
         }
@@ -277,7 +389,7 @@ export function validateSlotOverrides(raw: unknown, options: SlotValidationOptio
   if (!isPlainObject(raw)) {
     throw Object.assign(new Error('slot overrides must be a JSON object'), { code: 'SLOTS_INVALID', issues: [{ path: '$', message: 'must be an object' }] });
   }
-  rejectUnknownKeys(raw, ['schemaVersion', 'slots', 'items'], '$', issues);
+  rejectUnknownKeys(raw, ['schemaVersion', 'slots', 'items', 'vfx'], '$', issues);
   if (raw.schemaVersion !== SLOT_OVERRIDES_SCHEMA) {
     issues.push({ path: '$.schemaVersion', message: `must equal "${SLOT_OVERRIDES_SCHEMA}"` });
   }
@@ -320,6 +432,7 @@ export function validateSlotOverrides(raw: unknown, options: SlotValidationOptio
       }
     }
   }
+  const vfxOut = raw.vfx === undefined ? undefined : readVfxOverrides(raw.vfx, '$.vfx', options, issues);
   if (issues.length > 0) {
     throw Object.assign(new Error(`invalid slot overrides (${issues.length} issue${issues.length === 1 ? '' : 's'})`), { code: 'SLOTS_INVALID', issues });
   }
@@ -327,6 +440,7 @@ export function validateSlotOverrides(raw: unknown, options: SlotValidationOptio
     schemaVersion: SLOT_OVERRIDES_SCHEMA,
     slots: slotsOut,
     ...(Object.keys(itemsOut).length > 0 ? { items: itemsOut } : {}),
+    ...(vfxOut !== undefined && Object.keys(vfxOut).length > 0 ? { vfx: vfxOut } : {}),
   };
 }
 
