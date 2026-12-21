@@ -19,11 +19,15 @@
  * per-frame attachment sockets (`hand_R`/`hand_L`/`head_top`/`back`).
  */
 
+import type { ActionTaxonomySpec } from '@pxs-gen/runtime';
+
 import { encodePng } from './png.ts';
 import { LIMB_COLORS } from './ref-card.ts';
 import { composeActionCard, type RefCardOutput } from './ref-card.ts';
 import type { ArchetypeId } from './ref-card.ts';
 import type { ActionWeaponSocket, CardLayout, RigProfile, RigProfileId, SocketId, SocketLayer } from './rig-profile.ts';
+
+const DEFAULT_HEAD_FOLLOW = { base: 0.15, slope: 0.002, cap: 0.35 };
 
 export const PART_MASK_LAYERS = ['bg', 'head', 'torso', 'waist', 'arm_R', 'arm_L', 'leg_R', 'leg_L', 'outline'] as const;
 export type PartMaskLayer = (typeof PART_MASK_LAYERS)[number];
@@ -59,6 +63,7 @@ export interface ActionKeyframe {
   elbowLBend?: number;
   headYawDeg?: number;
   bodyYawDeg?: number;
+  headFollow?: { base: number; slope: number; cap: number };
 }
 
 export interface ActionSpec {
@@ -72,6 +77,8 @@ export interface ActionSpec {
   weaponSocket?: ActionWeaponSocket;
   /** Keep airborne frames lifted above the grounded strip baseline during extraction. */
   preserveAirLift?: boolean;
+  /** Optional authored taxonomy carried into the compiled rig bundle. */
+  taxonomy?: ActionTaxonomySpec;
   frames: readonly ActionKeyframe[];
 }
 
@@ -425,11 +432,9 @@ export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameI
   const shoulderC = xform([0, body.shY + bob + airLift, 0]);
   const headPoint: Vec3 = [0, body.headY + bob + airLift, 0.3];
   const leanAbs = Math.abs(leanDeg);
-  const headFollow = actionId === 'roll'
-    ? Math.min(0.9, 0.35 + (leanAbs - 15) * 0.006)
-    : Math.min(0.35, 0.15 + (leanAbs - 15) * 0.002);
+  const headFollow = kf.headFollow ?? DEFAULT_HEAD_FOLLOW;
   const headBody = leanAbs > 15
-    ? rotXLocal(headPoint, shoulderC[0], shoulderC[1], shoulderC[2], leanDeg * headFollow)
+    ? rotXLocal(headPoint, shoulderC[0], shoulderC[1], shoulderC[2], leanDeg * Math.min(headFollow.cap, headFollow.base + (leanAbs - 15) * headFollow.slope))
     : rotXLocal(headPoint, piv[0], piv[1], piv[2], leanDeg * 0.15);
   const neckEnd: Vec3 = [headBody[0], headBody[1] - body.headRy * 0.55, headBody[2]];
   const headWorld = localToWorld(headBody[0], headBody[1], headBody[2], bodyYawRad);
