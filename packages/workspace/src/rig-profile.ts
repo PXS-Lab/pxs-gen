@@ -8,7 +8,7 @@
 
 import { FACE_BUDGET, type FaceBudget } from './ref-card.ts';
 
-export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'cozy_48' | 'cozy_48_iso8' | 'studio_64' | 'heroic_128' | 'quad_pet_64';
+export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'cozy_48' | 'cozy_48_iso8' | 'studio_64' | 'studio_64_iso8' | 'heroic_128' | 'quad_pet_64';
 export type PerspectiveKind = 'side2' | 'topdown4' | 'iso8' | 'quad_iso8';
 export type SocketId = 'hand_R' | 'hand_L' | 'head_top' | 'back' | 'weapon_float';
 export type SocketLayer = 'back' | 'front';
@@ -360,11 +360,33 @@ export const COZY_48_ISO8_PROFILE: RigProfile = {
   },
 };
 
+export const STUDIO_64_ISO8_PROFILE: RigProfile = {
+  ...structuredClone(STUDIO_64_PROFILE),
+  id: 'studio_64_iso8',
+  perspective: { kind: 'iso8', pitchSin: 0.4472, bodyYawDeg: 0, headYawDeg: 0 },
+  directions: {
+    codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
+    canonical: ['S', 'SE', 'E', 'NE', 'N'],
+    mirror: [
+      { from: 'SE', to: 'SW', flipX: true },
+      { from: 'E', to: 'W', flipX: true },
+      { from: 'NE', to: 'NW', flipX: true },
+    ],
+    facingYawDeg: 0,
+  },
+  sockets: {
+    ...structuredClone(STUDIO_64_PROFILE.sockets),
+    // iso8 bald-head sockets sit 1-2px higher than topdown4; +1y centers the residual across S/SE (1px low) and E/NE/N (exact).
+    head_top: { ...structuredClone(STUDIO_64_PROFILE.sockets.head_top), offset: { x: 0, y: 1 } },
+  },
+};
+
 export const RIG_PROFILES: Readonly<Partial<Record<RigProfileId, RigProfile>>> = {
   side_chibi_64: SIDE_CHIBI_64_PROFILE,
   cozy_48: COZY_48_PROFILE,
   cozy_48_iso8: COZY_48_ISO8_PROFILE,
   studio_64: STUDIO_64_PROFILE,
+  studio_64_iso8: STUDIO_64_ISO8_PROFILE,
 };
 
 export function getRigProfile(id: string): RigProfile {

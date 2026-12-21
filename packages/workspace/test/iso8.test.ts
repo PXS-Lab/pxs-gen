@@ -13,6 +13,8 @@ import {
   COZY_48_ISO8_PROFILE,
   COZY_48_PROFILE,
   RIG_PROFILES,
+  STUDIO_64_ISO8_PROFILE,
+  STUDIO_64_PROFILE,
   getRigProfile,
   type RigProfileId,
 } from '../src/rig-profile.ts';
@@ -28,6 +30,7 @@ import {
   type SerializedActionDirection,
   type SerializedIndexedSprite,
 } from '../src/rig-pipeline.ts';
+import { STUDIO_64_ISO8_PROFILE as EXPORTED_STUDIO_64_ISO8_PROFILE } from '../src/index.ts';
 import { FACE_BUDGET } from '../src/ref-card.ts';
 import type { RigProfileId as RuntimeRigProfileId } from '@pxs-gen/runtime';
 
@@ -42,6 +45,54 @@ const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 type Iso8Direction = 'S' | 'SE' | 'E' | 'NE' | 'N';
 type Layer = 'base' | 'hair' | 'outfit';
+type StudioIso8Direction = 'S' | 'SE' | 'E' | 'NE' | 'N';
+type StudioLayer = 'base' | 'hair' | 'outfit';
+
+/** Synthetic 2x4 studio_64 raw cards; S/SE/E keep eyes, NE/N are eye-less back views. */
+function makeStudioIso8RawSheet(direction: StudioIso8Direction, layer: StudioLayer): Uint8Array {
+  const cfg = ARCH_GRID_2X4.studio_64;
+  const scale = 8;
+  const width = cfg.grid[0] * scale;
+  const height = cfg.grid[1] * scale;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) rgba.set([255, 0, 255, 255], i * 4);
+  const paint = (frame: number, x0: number, y0: number, x1: number, y1: number, color: readonly [number, number, number]): void => {
+    const row = Math.floor(frame / 4);
+    const col = frame % 4;
+    for (let cy = y0; cy <= y1; cy += 1) {
+      for (let cx = x0; cx <= x1; cx += 1) {
+        const vx = cx + cfg.centers[col]! - 32;
+        const vy = cy + cfg.row_base_y[row]! - cfg.foot_y;
+        if (vx < cfg.x_bounds[col]! || vx >= cfg.x_bounds[col + 1]!) continue;
+        if (vy < cfg.y_bounds[row]! || vy >= cfg.y_bounds[row + 1]!) continue;
+        for (let y = vy * scale; y < (vy + 1) * scale; y += 1) {
+          for (let x = vx * scale; x < (vx + 1) * scale; x += 1) {
+            rgba.set([color[0], color[1], color[2], 255], (y * width + x) * 4);
+          }
+        }
+      }
+    }
+  };
+  for (let f = 0; f < 8; f += 1) {
+    // Raw bald-head top sits at cell row 6; the iso8 +1y calibration moves head_top to row 7.
+    paint(f, 26, 6, 37, 21, SKIN);
+    if (direction !== 'NE' && direction !== 'N') {
+      paint(f, 29, 13, 30, 15, EYE);
+      paint(f, 34, 13, 35, 15, EYE);
+    }
+    paint(f, 27, 22, 36, 58, BODY);
+    if (layer === 'hair') {
+      paint(f, 25, 5, 38, 8, HAIR);
+      paint(f, 24, 9, 25, 21, HAIR);
+      paint(f, 38, 9, 39, 21, HAIR);
+    }
+    if (layer === 'outfit') {
+      paint(f, 26, 22, 37, 58, TUNIC);
+      paint(f, 26, 22, 37, 24, COLLAR);
+    }
+  }
+  return encodePng(width, height, rgba);
+}
 
 /** Synthetic 2x4 cozy_48 raw cards; NE is eye-less back-facing while S/SE/E/N keep eyes. */
 function makeIso8RawSheet(direction: Iso8Direction, layer: Layer): Uint8Array {
@@ -123,7 +174,173 @@ test('COZY_48_ISO8_PROFILE exposes the exact iso8 contract and is registered', (
   assert.deepEqual(p.ikParams, COZY_48_PROFILE.ikParams);
   assert.deepEqual(p.sockets, COZY_48_PROFILE.sockets);
   assert.deepEqual(p.capabilities, COZY_48_PROFILE.capabilities);
-  assert.deepEqual(PROFILE_ARCHETYPE, { cozy_48_iso8: 'cozy_48' });
+  assert.deepEqual(PROFILE_ARCHETYPE, { cozy_48_iso8: 'cozy_48', studio_64_iso8: 'studio_64' });
+});
+
+test('STUDIO_64_ISO8_PROFILE exposes the exact iso8 contract, calibrated head_top, and is registered', () => {
+  const p = STUDIO_64_ISO8_PROFILE;
+  assert.equal(EXPORTED_STUDIO_64_ISO8_PROFILE, STUDIO_64_ISO8_PROFILE);
+  assert.equal(RIG_PROFILES.studio_64_iso8, STUDIO_64_ISO8_PROFILE);
+  assert.equal(getRigProfile('studio_64_iso8'), STUDIO_64_ISO8_PROFILE);
+  assert.equal(p.schemaVersion, 'rig-profile/1');
+  assert.equal(p.id, 'studio_64_iso8');
+  assert.equal(p.cell, 64);
+  assert.equal(p.footY, 58);
+  assert.deepEqual(p.perspective, { kind: 'iso8', pitchSin: 0.4472, bodyYawDeg: 0, headYawDeg: 0 });
+  assert.deepEqual(p.directions, {
+    codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
+    canonical: ['S', 'SE', 'E', 'NE', 'N'],
+    mirror: [
+      { from: 'SE', to: 'SW', flipX: true },
+      { from: 'E', to: 'W', flipX: true },
+      { from: 'NE', to: 'NW', flipX: true },
+    ],
+    facingYawDeg: 0,
+  });
+  assert.deepEqual(p.virtualGrid, STUDIO_64_PROFILE.virtualGrid);
+  assert.deepEqual(p.viewport, STUDIO_64_PROFILE.viewport);
+  assert.deepEqual(p.faceBudget, FACE_BUDGET.studio_64);
+  assert.deepEqual(p.headHairSplit, STUDIO_64_PROFILE.headHairSplit);
+  assert.equal(p.neckY, STUDIO_64_PROFILE.neckY);
+  assert.deepEqual(p.weaponFloatBob, STUDIO_64_PROFILE.weaponFloatBob);
+  assert.deepEqual(p.body, STUDIO_64_PROFILE.body);
+  assert.deepEqual(p.ikParams, STUDIO_64_PROFILE.ikParams);
+  assert.deepEqual(p.sockets, {
+    ...STUDIO_64_PROFILE.sockets,
+    head_top: { ...STUDIO_64_PROFILE.sockets.head_top, offset: { x: 0, y: 1 } },
+  });
+  assert.deepEqual(p.capabilities, STUDIO_64_PROFILE.capabilities);
+  assert.equal(PROFILE_ARCHETYPE.studio_64_iso8, 'studio_64');
+});
+
+test('STUDIO_64_PROFILE topdown4 contract stays unchanged', () => {
+  const p = STUDIO_64_PROFILE;
+  assert.equal(RIG_PROFILES.studio_64, STUDIO_64_PROFILE);
+  assert.equal(p.id, 'studio_64');
+  assert.equal(p.cell, 64);
+  assert.equal(p.footY, 58);
+  assert.deepEqual(p.perspective, { kind: 'topdown4', pitchSin: 0.5, bodyYawDeg: 0, headYawDeg: 0 });
+  assert.deepEqual(p.directions.codes, ['S', 'E', 'N', 'W']);
+  assert.deepEqual(p.sockets.head_top.offset, { x: 0, y: 0 });
+});
+
+const studioIso8WorkspaceProfileId: RigProfileId = 'studio_64_iso8';
+const studioIso8RuntimeProfileId: RuntimeRigProfileId = studioIso8WorkspaceProfileId;
+assert.equal(studioIso8RuntimeProfileId, 'studio_64_iso8');
+
+test('STUDIO_64_ISO8_PROFILE nested field mutation cannot alter STUDIO_64_PROFILE', () => {
+  assert.notEqual(STUDIO_64_ISO8_PROFILE.sockets, STUDIO_64_PROFILE.sockets);
+  assert.notEqual(STUDIO_64_ISO8_PROFILE.sockets.head_top, STUDIO_64_PROFILE.sockets.head_top);
+  assert.notEqual(STUDIO_64_ISO8_PROFILE.sockets.head_top.offset, STUDIO_64_PROFILE.sockets.head_top.offset);
+  const snapshot = structuredClone(STUDIO_64_PROFILE);
+  const originalX = STUDIO_64_ISO8_PROFILE.sockets.head_top.offset!.x;
+  const originalUpperArm = STUDIO_64_ISO8_PROFILE.ikParams.upperArm;
+  try {
+    STUDIO_64_ISO8_PROFILE.sockets.head_top.offset!.x = 9;
+    STUDIO_64_ISO8_PROFILE.ikParams.upperArm = 999;
+    assert.deepEqual(STUDIO_64_PROFILE, snapshot);
+  } finally {
+    STUDIO_64_ISO8_PROFILE.sockets.head_top.offset!.x = originalX;
+    STUDIO_64_ISO8_PROFILE.ikParams.upperArm = originalUpperArm;
+  }
+});
+
+test('studio_64_iso8 resolves all eight directions with the declared mirror map', () => {
+  const view = {} as SerializedActionDirection;
+  const action = {
+    id: 'walk',
+    frameDurationMs: 140,
+    loop: true,
+    weaponSocket: 'weapon_float',
+    directions: { S: view, SE: view, E: view, NE: view, N: view },
+  } as unknown as SerializedAction;
+  for (const direction of ['S', 'SE', 'E', 'NE', 'N'] as const) {
+    const resolved = resolveActionDirection(action, STUDIO_64_ISO8_PROFILE, direction);
+    assert.equal(resolved.key, direction);
+    assert.equal(resolved.mirrored, false);
+  }
+  for (const [target, source] of [['SW', 'SE'], ['W', 'E'], ['NW', 'NE']] as const) {
+    const resolved = resolveActionDirection(action, STUDIO_64_ISO8_PROFILE, target);
+    assert.equal(resolved.key, source);
+    assert.equal(resolved.mirrored, true);
+    assert.equal(resolved.view, view);
+  }
+  assert.equal(resolveActionDirection(action, STUDIO_64_ISO8_PROFILE).key, 'S');
+  assert.throws(() => resolveActionDirection(action, STUDIO_64_ISO8_PROFILE, 'Q'), /unknown direction "Q"/);
+});
+
+test('compileRigCharacter aliases studio_64_iso8 to studio_64, applies the +1y head_top calibration, and keeps NE/N back-facing', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-studio64-iso8-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const canonical = ['S', 'SE', 'E', 'NE', 'N'] as const;
+  const paths: Record<StudioIso8Direction, { base: string; hair: string; outfit: string }> = {
+    S: {} as never, SE: {} as never, E: {} as never, NE: {} as never, N: {} as never,
+  };
+  for (const direction of canonical) {
+    for (const layer of ['base', 'hair', 'outfit'] as const) {
+      const filePath = join(root, `${direction}_${layer}.png`);
+      await writeFile(filePath, makeStudioIso8RawSheet(direction, layer));
+      paths[direction][layer] = filePath;
+    }
+  }
+  const bundle = await compileRigCharacter({
+    id: 'studio_64_iso8_test',
+    profile: STUDIO_64_ISO8_PROFILE,
+    actions: [{
+      id: 'walk',
+      frameDurationMs: 140,
+      loop: true,
+      weaponSocket: 'weapon_float',
+      directions: Object.fromEntries(canonical.map((direction) => [direction, {
+        rawPath: paths[direction].hair,
+        baseRawPath: paths[direction].base,
+      }])),
+    }],
+    outfits: [{
+      id: 'xianxia_robe',
+      label: 'Xianxia Robe',
+      directionRawPaths: { walk: Object.fromEntries(canonical.map((direction) => [direction, paths[direction].outfit])) },
+    }],
+    defaultOutfit: 'xianxia_robe',
+    gear: [],
+  });
+  assert.equal(bundle.profile, 'studio_64_iso8');
+  assert.equal(bundle.cell, 64);
+  assert.deepEqual(bundle.viewport, { width: 64, height: 80, baseOffsetY: 14 });
+  const action = bundle.actions.walk!;
+  const multi = action as Extract<SerializedAction, { directions: Record<string, unknown> }>;
+  assert.deepEqual(Object.keys(multi.directions), [...canonical]);
+  assert.deepEqual(Object.keys(bundle.telemetry.extraction).sort(), canonical.map((d) => `walk:${d}`).sort());
+  for (const direction of canonical) {
+    const view = multi.directions[direction]!;
+    assert.equal(view.strip.width, 64 * 8);
+    assert.equal(view.strip.height, 64);
+    assert.equal(view.hairLayers?.frames.length, 8);
+    assert.equal(view.outfits?.xianxia_robe?.frames.length, 8);
+    assert.equal(view.sockets.length, 8);
+    for (const frame of view.sockets) {
+      assert.equal(frame.sockets.head_top.x, 32, `${direction} frame ${frame.frame} head_top.x`);
+      assert.equal(frame.sockets.head_top.y, 7, `${direction} frame ${frame.frame} head_top.y includes +1y iso8 offset`);
+    }
+    if (direction === 'NE' || direction === 'N') {
+      assert.deepEqual(view.zOrder, ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline']);
+      let bangsOpaque = 0;
+      let backOpaque = 0;
+      for (let f = 0; f < 8; f += 1) {
+        const hair = view.hairLayers.frames[f]!;
+        const bangs = decodeSpriteIndices(hair.hair_bangs);
+        const back = decodeSpriteIndices(hair.hair_back);
+        for (let p = 0; p < 64 * 64; p += 1) {
+          if (bangs[p] !== hair.hair_bangs.transparentIndex) bangsOpaque += 1;
+          if (back[p] !== hair.hair_back.transparentIndex) backOpaque += 1;
+        }
+      }
+      assert.equal(bangsOpaque, 0, `${direction} routes back-of-head hair into hair_back/hair_top, not bangs`);
+      assert.ok(backOpaque > 0, `${direction} hair_back carries visible back-of-head hair`);
+    } else {
+      assert.equal(view.zOrder, undefined, `${direction} keeps legacy layer order`);
+    }
+  }
 });
 
 test('COZY_48_PROFILE topdown4 contract stays unchanged', () => {

@@ -38,6 +38,7 @@ export type { RigIndicesCodec, SerializedIndexedLayer, SerializedIndexedSprite }
 /** Maps profiles without a dedicated extractor archetype onto their base 2x4 grid. */
 export const PROFILE_ARCHETYPE: Readonly<Partial<Record<RigProfileId, Archetype>>> = {
   cozy_48_iso8: 'cozy_48',
+  studio_64_iso8: 'studio_64',
 };
 
 export interface SerializedHairFrame {
