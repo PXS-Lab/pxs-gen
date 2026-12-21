@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "attack_bow",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 158,
+  "loop": true,
+  "weaponSocket": "hand_R",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "attack_bow",
+    "category": "combat",
+    "weaponClass": "bow",
+    "styleVariant": "default",
+    "aliases": ["attack_bow"],
+    "combo": { "group": "bow", "step": 1, "total": 4, "next": "attack_bow_1" }
+  },
+  "frames": [
+    { "bob": -0.8, "leanDeg": -3, "legRFwd": -2.0, "legLFwd": 2.4, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -70, "armLSwing": 34, "elbowRBend": 48, "elbowLBend": 30 },
+    { "bob": -1.4, "leanDeg": -6, "legRFwd": -2.6, "legLFwd": 3.0, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -104, "armLSwing": 44, "elbowRBend": 62, "elbowLBend": 34 },
+    { "bob": -1.0, "leanDeg": 4, "legRFwd": 2.4, "legLFwd": -2.8, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 18, "armLSwing": -22, "elbowRBend": 10, "elbowLBend": 40 },
+    { "bob": -0.4, "leanDeg": 1, "legRFwd": 0.6, "legLFwd": -0.8, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -8, "armLSwing": 10, "elbowRBend": 28, "elbowLBend": 24 }
+  ]
+}

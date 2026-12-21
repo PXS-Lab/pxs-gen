@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "attack_rapier_thrust",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 90,
+  "loop": false,
+  "weaponSocket": "hand_R",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "attack_rapier_thrust",
+    "category": "combat",
+    "weaponClass": "rapier",
+    "styleVariant": "default",
+    "aliases": ["attack_rapier_thrust", "attack_vera_rapier"]
+  },
+  "frames": [
+    { "bob": -1.2, "leanDeg": -5, "legRFwd": -1.8, "legLFwd": 2.2, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -64, "armLSwing": 28, "elbowRBend": 52, "elbowLBend": 38 },
+    { "bob": -1.4, "leanDeg": 14, "legRFwd": 4.2, "legLFwd": -4.8, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 72, "armLSwing": -36, "elbowRBend": 4, "elbowLBend": 34 },
+    { "bob": -1.2, "leanDeg": 10, "legRFwd": 3.4, "legLFwd": -4.0, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 54, "armLSwing": -30, "elbowRBend": 12, "elbowLBend": 32 },
+    { "bob": -0.4, "leanDeg": 2, "legRFwd": 0.8, "legLFwd": -1.0, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 16, "armLSwing": -12, "elbowRBend": 24, "elbowLBend": 24 }
+  ]
+}

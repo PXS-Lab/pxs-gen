@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "attack_lantern_swing",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 129,
+  "loop": false,
+  "weaponSocket": "hand_R",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "attack_lantern_swing",
+    "category": "combat",
+    "weaponClass": "lantern",
+    "styleVariant": "default",
+    "aliases": ["attack_lantern_swing", "attack_vera_lantern"]
+  },
+  "frames": [
+    { "bob": -1.4, "leanDeg": -4, "legRFwd": -2.2, "legLFwd": 2.6, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -108, "armLSwing": 34, "elbowRBend": 46, "elbowLBend": 22 },
+    { "bob": -1.8, "leanDeg": 10, "legRFwd": 4.2, "legLFwd": -4.8, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 58, "armLSwing": -44, "elbowRBend": 8, "elbowLBend": 32 },
+    { "bob": -1.6, "leanDeg": 11, "legRFwd": 4.0, "legLFwd": -4.6, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 40, "armLSwing": -38, "elbowRBend": 16, "elbowLBend": 30 },
+    { "bob": -0.6, "leanDeg": 2, "legRFwd": 0.8, "legLFwd": -1.0, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 14, "armLSwing": -12, "elbowRBend": 24, "elbowLBend": 24 }
+  ]
+}
