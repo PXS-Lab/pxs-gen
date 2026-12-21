@@ -1,54 +1,44 @@
 ---
 name: pxs-character-gen
-description: Use when creating, editing, validating, rendering, building, simulating or previewing a pxs-gen/2.0 delta-only 64x64 pixel humanoid character bundle with the pxs-gen CLI.
+description: Use when building, compiling, previewing, or calibrating a layered NB3-Rig pixel character (`pxs-rig-character/1`) with the pxs-gen CLI, including ref cards, rig profiles, extraction, outfits, gear, and slot overrides.
 ---
 
 # pxs-character-gen
 
 ## Load Order
 
-Use this skill for a `pxs-gen/2.0` character workflow on the locked `humanoid-64` base and `actionLib: "2.0.0"`. Run the CLI as `pxs-gen` (or `node packages/cli/src/bin.ts` in a checkout). Only the seven commands listed below are supported; other commands exit `1` with `USAGE`.
+Use this skill for the NB3-Rig character pipeline: action cards (`pxs-gen ref`), lossless extraction (`pxs-gen extract`), rig compilation (`pxs-gen rig compile`), inspection and transcoding (`pxs-gen rig stats`, `pxs-gen rig transcode`), Viewer preview and calibration (`pxs-gen preview`), then hand-off to `pxs-gen export`.
 
-## Bundle Contract
+Run the CLI as `pxs-gen` (or `node packages/cli/src/bin.ts` in a checkout). Load `../pxs-action-create/SKILL.md` when authoring `pxs-action/1` keyframes and `../pxs-character-export/SKILL.md` for export flags and outputs. The NB3 generation protocol (archetypes, Pilot Gate, Mode A/B) is owned by skill `nb3-pixel-character-craft`; open it before generating cards or prompts.
 
-- A workspace is one directory containing canonical `<dir>/character.json`.
-- `schemaVersion` is `pxs-gen/2.0`, `base` is `humanoid-64`, `actionLib` is `2.0.0`, canvas is `64x64`, and `groundY` is `50`.
-- Deltas carry `palette`, `parts`, `equipment`, optional `vfx`/`vfxParts`, and optional `actionExtensions` (`pxs-action-ext/2.0`). Rig geometry, anchors and the 28 preset actions are immutable.
-- Validated starter data lives at `fixtures/starter-humanoid/character.json`; larger examples live under `examples/characters/`.
+Implemented profiles: `side_chibi_64` (`side2`, `R`; `L` mirrors `R`), `cozy_48` (`topdown4`, `S`/`E`/`N`/`W`; `W` mirrors `E`), `cozy_48_iso8` (`iso8`, `S`/`SE`/`E`/`NE`/`N`/`W`/`NW`/`SW`) and `studio_64` (`topdown4`, `S`/`E`/`N`/`W`; `W` mirrors `E`). Confirm the list with `pxs-gen ref --list-profiles`; it lists compiled profiles but does not imply 2x4 card emission, and any other template id is unsupported.
 
 ## Workflow
 
-1. Initialize: `pxs-gen init <dir> --template humanoid-64`. Writes `character.json` and `.pxs-gen/revision.json` with revision `1`.
-2. Author: edit `character.json` as canonical JSON deltas from the frozen base.
-3. Validate: `pxs-gen validate <dir>` (shape) or `--strict` (shape plus compilation). Prints `{ "ok": ..., "issues": [...] }`; exit `0` or `3`.
-4. Render one frame: `pxs-gen render <dir> --action <id> --frame <n> --out <file>`. Writes a 4x PNG and prints `pxs-gen/spatial-manifest/2.0`.
-5. Build: `pxs-gen build <dir> --out <dir>`. Writes canonical source and deterministic `character.build.json`.
-6. Simulate: `pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25|0.5|1|2] [--facing e|w] [--hide-equipment]`, or `--bundle <file> --ticks <n> --seed <n> [--strict]`. Playback lists preset actions first, then extension ids sorted lexicographically.
-7. Preview: `pxs-gen preview --port 4173 --dist packages/viewer/dist` serves the static Viewer over loopback. Drop a `character.json` bundle (or folder/ZIP bundle) into the page.
-8. Export: see `../pxs-character-export/SKILL.md`.
+1. Pick the profile and run a pilot: confirm the `ref1` character design and one canonical direction with the owner before batch generation (see `nb3-pixel-character-craft`). For an existing action, start from a `pxs-action/1` spec (`packages/workspace/actions/side_chibi_64/*.json` are shipped references) or choose a shipped id.
+2. Emit the action card, masks and sockets: `pxs-gen ref --action <file> --profile <id> [--dir <R|S|E|N>] --out <dir>` (or `pxs-gen ref --id <id> --profile <id> ...`; `--list-profiles` lists compiled profiles). It writes `ref2.png`, `partIdMask.png`, `sockets.json` and `prompts.json` (Mode A/B prompts). The current `ref --action`/`--id` emitter supports only `side_chibi_64` 1x4 cards with four keyframes. For `cozy_48`, `cozy_48_iso8` and `studio_64`, use the deterministic 2x4 cards in the read-only `nb3-pixel-character-craft` submodule or the workspace `composeActionCard` library; no current CLI command emits those 2x4 cards.
+3. Generate raw sheets with NB3 using the emitted card and prompts (Mode A multimodal API or Mode B manual chat; see `nb3-pixel-character-craft`), keeping the authoritative bald base sheet, the hair-bearing sheet, outfit sheets and gear stickers per direction.
+4. Extract and inspect telemetry: `pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <R|S|E|N>]`. It writes `strip.png` and `telemetry.json`; check `leak_pct`, `floatingFootAlert` and `nativePitch` before batching. Layout auto-detects; pass `1x4` or `2x4` for an explicit grid (a `2x4` layout needs a profile with a 2x4 grid).
+5. Write the rig compile config JSON and compile: `pxs-gen rig compile --config <file> --out <file>`. Config requires `id`, `profile`, `actions`, `gear`; optional `outfits`, `defaultOutfit`. Each action entry carries `id`, `rawPath` (hair-bearing sheet), `baseRawPath` (authoritative bald base), `preserveAirLift`, and `directions` for multi-direction profiles. `keyframes` (`pxs-action/1`) is required when `directions` is absent (including `side_chibi_64`) and determines the frame count; only multi-direction entries using `directions.<dir>` may omit it, in which case sockets are derived from silhouettes. Asset paths resolve relative to the config directory. The output is a compact `pxs-rig-character/1` bundle whose indexed payloads use `rle-b64/1`; keep the output path distinct from the config path.
+6. Inspect and transcode: `pxs-gen rig stats <file>` prints `schemaVersion`, `id`, `profile`, `codecs`, `layerCount`, `directions`, `actions`, `bytes`; `pxs-gen rig transcode <file> --codec <rle-b64/1|raw-b64/1> --out <file>` switches the index codec.
+7. Preview and calibrate: `pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]`. The Viewer binds `127.0.0.1` only (default port `4173`), loads shipped rigs and accepts local rig bundles; without `--slots-file` it is read-only (`/api/slots` returns `403 VIEWER_SLOTS_READ_ONLY`), with `--slots-file` it saves `pxs-slot-overrides/1` calibration to that file.
+8. Export: `pxs-gen export <dir|rig.json> --out <dir> ...`; see `../pxs-character-export/SKILL.md` for formats, defaults and naming.
 
-## Command Surface
+## Decision Rules
 
-```
-pxs-gen init <dir> [--template humanoid-64]
-pxs-gen validate <dir> [--strict]
-pxs-gen render <dir> --action <id> --frame <n> --out <file>
-pxs-gen build <dir> --out <dir>
-pxs-gen preview [--port <n>] [--dist <dir>]
-pxs-gen simulate --bundle <file> --ticks <n> --seed <n> [--strict]
-pxs-gen simulate --workspace <dir> --ticks <n> [--action <id>] [--dt <ms>] [--speed 0.25|0.5|1|2] [--facing e|w] [--hide-equipment]
-pxs-gen export <dir|bundle.json> --out <dir> [--formats <list>] [--actions <list>] [--scale 1|2|4] [--padding 0..16] [--facing e|w] [--hide-equipment] [--bg transparent|#rrggbb] [--extension <list>]
-```
-
-Exit codes: `0` success, `1` usage, `2` input error, `3` validation failure, `4` internal error. Errors print canonical JSON `{ code, message, details }` to stderr.
+- A `pxs-rig-character/1` bundle is the artifact of record: `id`, `profile`, `cell`, `viewport`, `actions`, `weapons`, `hats`, `outfits`, `defaultOutfit`, `telemetry`, optional `slotOverrides`. Each action carries `weaponSocket`, optional `taxonomy`, and either a single direction view or per-direction views; each layer family keeps its own palette and four LUTs (`original`, `ember`, `frost`, `forest`). Full schema and compositor order live in `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`.
+- Keep the `Z0–Z8` compositor invariants from that spec: `Z2` base body stays intact, outfit pixels above `neckY` stay transparent, hair occlusion follows `helmet` > `hat` > `accessory`, and compositing is nearest-neighbor with no blending.
+- Generate raw frames only from the deterministic `ref2` card and extract losslessly at native pitch; no freehand sheet bypasses `pxs-gen extract`. The bald base sheet is authoritative; hair and outfit layers are derived against aligned base frames. Run a small falsifier (one new action or direction through extraction and socket checks) before an expensive batch, and stop the batch when telemetry fails.
+- `pxs-gen rig compile` accepts only implemented profiles from `RIG_PROFILES` (`side_chibi_64`, `cozy_48`, `cozy_48_iso8`, `studio_64`); unshipped template ids stay unsupported until their profile and layout tables exist. `pxs-gen preview` stays loopback and read-only unless started with `--slots-file`.
+- Treat `skills/nb3-pixel-character-craft` as a read-only submodule: generation outputs go to your workspace, and upstream notices stay intact.
 
 ## Evidence
 
-Retain each command's exit code, stdout JSON (`validate` issues, `render` spatial manifest, simulation samples/transitions) and written artifacts. In the Viewer, confirm the loaded character and diagnostics after each load.
+Retain each command's exit code and stdout: `ref` artifacts (`ref2.png`, `partIdMask.png`, `sockets.json`, `prompts.json`), `extract` `telemetry.json` metrics within the extraction acceptance threshold, `rig stats` output with `rle-b64/1` in `codecs` and the expected actions, directions and layer count, the compiled bundle JSON, the Viewer URL plus loaded bundle, and any saved `pxs-slot-overrides/1` file. Errors print canonical JSON `{ code, message, details }` to stderr; exit codes are `0` success, `1` usage, `2` input error, `3` validation failure, `4` internal error.
 
 ## References
 
-- Starter fixture: `fixtures/starter-humanoid/character.json`
-- Examples: `examples/characters/`, `examples/starter-humanoid/`, `examples/react/`, `examples/vue/`
-- Export skill: `../pxs-character-export/SKILL.md`
-- Action extension skill: `../pxs-action-create/SKILL.md`
+- NB3 generation protocol: skill `nb3-pixel-character-craft` → `SKILL.md` (read-only submodule at `skills/nb3-pixel-character-craft`).
+- Specs: `.agents/specs/architecture/nb3-production-workflow.md`, `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/architecture/viewer-and-slot-calibration.md`, `.agents/specs/action-taxonomy-and-social.md`.
+- Shipped rigs: `packages/workspace/rigs/`; shipped action specs: `packages/workspace/actions/side_chibi_64/`; runtime demo: `examples/rig-canvas2d/`.
+- Sibling skills: `../pxs-action-create/SKILL.md`, `../pxs-character-export/SKILL.md`.
