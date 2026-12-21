@@ -863,7 +863,11 @@ export async function startStudio() {
   };
 
   const stageCanvas = byId('stage-canvas');
+  const sheetModal = byId('sheet-modal');
+  const openSheetButton = byId('open-sheet-btn');
+  const closeSheetButton = byId('sheet-close');
   const sheetCanvas = byId('sheet-canvas');
+  const sheetBackground = ['.topbar', '.studio', '.footer'].map((selector) => document.querySelector(selector));
   const actionTabs = byId('action-tabs');
   const weaponList = byId('weapon-list');
   const outfitList = byId('outfit-list');
@@ -1429,7 +1433,9 @@ export async function startStudio() {
     for (const [i, pip] of [...timeline.children].entries()) pip.classList.toggle('active', i === state.frame);
   };
 
+  let sheetOpen = false;
   const drawSheet = () => {
+    if (!sheetOpen) return;
     const sheetScale = 4;
     const n = frameCount();
     const w = n * vp.width * sheetScale;
@@ -1445,6 +1451,24 @@ export async function startStudio() {
       ctx.drawImage(frameCanvas(state, i), 0, 0, vp.width, vp.height, i * vp.width * sheetScale, 0, vp.width * sheetScale, vp.height * sheetScale);
     }
     sheetCanvas.setAttribute('aria-label', `Sprite sheet strip for ${state.action}, ${n} frames`);
+  };
+
+  let sheetBackdropPressed = false;
+  const openSheet = () => {
+    if (!sheetModal || !state || !bundle) return;
+    sheetOpen = true;
+    sheetBackdropPressed = false;
+    sheetModal.hidden = false;
+    for (const node of sheetBackground) if (node) node.inert = true;
+    drawSheet();
+    closeSheetButton.focus();
+  };
+  const closeSheet = () => {
+    if (!sheetModal || sheetModal.hidden) return;
+    sheetOpen = false;
+    sheetModal.hidden = true;
+    for (const node of sheetBackground) if (node) node.inert = false;
+    openSheetButton.focus();
   };
 
   const renderAll = () => {
@@ -2618,6 +2642,16 @@ export async function startStudio() {
   });
   vfxPreviewToggle.addEventListener('click', () => setVfxPlaying(!vfxPlaying));
 
+  openSheetButton?.addEventListener('click', openSheet);
+  closeSheetButton?.addEventListener('click', closeSheet);
+  sheetModal?.addEventListener('pointerdown', (event) => {
+    sheetBackdropPressed = event.target === sheetModal;
+  });
+  sheetModal?.addEventListener('click', (event) => {
+    if (sheetBackdropPressed && event.target === sheetModal) closeSheet();
+    sheetBackdropPressed = false;
+  });
+
   downloadButton.addEventListener('click', () => {
     const scale = state.zoom;
     const n = frameCount();
@@ -2648,6 +2682,19 @@ export async function startStudio() {
   });
 
   window.addEventListener('keydown', (event) => {
+    if (sheetOpen && event.key === 'Escape') {
+      event.preventDefault();
+      closeSheet();
+      return;
+    }
+    if (sheetOpen && event.key === 'Tab') {
+      event.preventDefault();
+      const controls = [downloadButton, closeSheetButton];
+      const current = controls.indexOf(document.activeElement);
+      controls[(current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
+      return;
+    }
+    if (sheetOpen) return;
     const target = event.target;
     const isTextInput = target instanceof HTMLInputElement && (target.type === 'number' || target.type === 'text');
     if (state.tab === 'slots' && !isTextInput && event.key.startsWith('Arrow')) {

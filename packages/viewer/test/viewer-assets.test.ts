@@ -270,6 +270,10 @@ function byDomId(root: DomNode, id: string): DomNode | undefined {
   return descendants(root).find((node) => node.attrs.id === id);
 }
 
+function hasClass(node: DomNode, className: string): boolean {
+  return node.attrs.class?.split(/\s+/).includes(className) ?? false;
+}
+
 function textContent(node: DomNode): string {
   return `${node.text}${node.children.map(textContent).join('')}`;
 }
@@ -307,11 +311,86 @@ test('viewer shell exposes an accessible VFX toggle, gallery and standalone prev
   assert.equal(gallery.attrs.role, 'group');
   assert.ok(gallery.attrs['aria-label']?.length);
   assert.equal(byDomId(root, 'vfx-preview')?.tag, 'canvas');
-  const vfxCard = descendants(root).find((node) => node.attrs.class?.split(/\s+/).includes('vfx-card'));
+  const vfxCard = descendants(root).find((node) => hasClass(node, 'vfx-card'));
   assert.ok(vfxCard, 'VFX card present');
-  const vfxBadge = descendants(vfxCard).find((node) => node.attrs.class?.split(/\s+/).includes('badge'));
+  const vfxBadge = descendants(vfxCard).find((node) => hasClass(node, 'badge'));
   assert.ok(vfxBadge, 'VFX badge present');
   assert.equal(textContent(vfxBadge).trim(), 'Loading…');
+});
+
+test('viewer layout separates the Action Browser, stage toolbar and direction strip', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const actionTabs = byDomId(root, 'action-tabs');
+  const playToggle = byDomId(root, 'play-toggle');
+  const openSheet = byDomId(root, 'open-sheet-btn');
+  const direction = byDomId(root, 'direction-control');
+  assert.ok(actionTabs && playToggle && openSheet && direction, 'required layout controls present');
+
+  const ancestor = (node: DomNode, predicate: (candidate: DomNode) => boolean) => {
+    for (let current = node.parent; current; current = current.parent) {
+      if (predicate(current)) return current;
+    }
+    return undefined;
+  };
+  const inside = (node: DomNode, container: DomNode) => Boolean(ancestor(node, (candidate) => candidate === container));
+
+  const actionBrowser = ancestor(actionTabs, (node) => hasClass(node, 'action-browser'));
+  assert.ok(actionBrowser, 'action tabs live inside a dedicated Action Browser');
+  assert.ok(!inside(playToggle, actionBrowser), 'Action Browser does not hold playback controls');
+
+  const stageToolbar = ancestor(playToggle, (node) => hasClass(node, 'stage-toolbar'));
+  assert.ok(stageToolbar, 'playback controls live inside .stage-toolbar');
+  assert.ok(inside(openSheet, stageToolbar), '#open-sheet-btn lives inside .stage-toolbar');
+  assert.ok(!inside(actionTabs, stageToolbar), '#action-tabs stays outside .stage-toolbar');
+
+  const directionStrip = ancestor(direction, (node) => hasClass(node, 'direction-strip'));
+  assert.ok(directionStrip, '#direction-control lives inside a reserved direction strip');
+  assert.ok(!inside(direction, stageToolbar), 'reserved direction strip is separate from .stage-toolbar');
+  assert.ok(!inside(actionTabs, directionStrip));
+  assert.ok(!inside(playToggle, directionStrip));
+});
+
+test('viewer layout places VFX Gallery below the timeline and keeps Studio to wardrobe, palette and zoom', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const timeline = byDomId(root, 'timeline');
+  const vfxCard = descendants(root).find((node) => hasClass(node, 'vfx-card'));
+  const studio = byDomId(root, 'studio-panel');
+  assert.ok(timeline && vfxCard && studio, 'timeline, VFX card and Studio panel present');
+
+  const stagePanel = descendants(root).find((node) => hasClass(node, 'stage-panel'));
+  assert.ok(stagePanel, 'timeline lives in the center stage column');
+  assert.ok(stagePanel === timeline.parent || descendants(stagePanel).includes(timeline), 'timeline lives in the center stage column');
+  assert.ok(descendants(stagePanel).includes(vfxCard), '.vfx-card lives in the center stage column');
+  assert.ok(!descendants(studio).includes(vfxCard), '.vfx-card is not a descendant of #studio-panel');
+  const order = descendants(root);
+  assert.ok(order.indexOf(vfxCard) > order.indexOf(timeline), '.vfx-card follows .timeline');
+
+  for (const [id, label] of [['wardrobe-title', 'Wardrobe'], ['palette-title', 'Palette LUT'], ['zoom-title', 'Zoom']] as const) {
+    const title = byDomId(studio, id);
+    assert.ok(title, `Studio exposes ${label}`);
+    assert.ok(textContent(title).trim().length > 0);
+  }
+  assert.ok(!textContent(studio).includes('VFX Gallery'), 'Studio does not expose the VFX Gallery');
+});
+
+test('viewer layout hides the sprite sheet behind a closed-by-default accessible modal', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const main = descendants(root).find((node) => node.tag === 'main');
+  assert.ok(main, 'main flow present');
+  assert.ok(!descendants(main).some((node) => hasClass(node, 'sheet-panel')), '.sheet-panel is absent from the main flow');
+
+  const modal = byDomId(root, 'sheet-modal');
+  assert.ok(modal, '#sheet-modal present');
+  assert.notEqual(modal.attrs.hidden, undefined, '#sheet-modal hidden by default');
+  assert.equal(modal.attrs.role, 'dialog');
+  assert.equal(modal.attrs['aria-modal'], 'true');
+  for (const id of ['sheet-title', 'sheet-meta', 'sheet-canvas', 'download-png']) {
+    assert.ok(byDomId(modal, id), `#sheet-modal contains #${id}`);
+  }
+  const closeButton = byDomId(modal, 'sheet-close');
+  assert.ok(closeButton, '#sheet-modal has #sheet-close');
+  assert.equal(closeButton.tag, 'button');
+  assert.equal(textContent(closeButton).trim(), 'Close');
 });
 
 test('viewer shell copy describes the Z0–Z8 layer range', async () => {
