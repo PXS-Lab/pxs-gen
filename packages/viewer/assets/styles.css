@@ -463,6 +463,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--ice); outli
   .stat { flex: 0 1 auto; min-width: 0; }
   .stat strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+@media (min-width: 1200px) and (max-width: 1399px) {
+  .studio { grid-template-columns: 15.5rem minmax(0, 1fr) 18.5rem; }
+}
 @media (max-width: 1199px) {
   .studio { grid-template-columns: minmax(0, 1fr); }
   .action-browser { position: static; height: 18rem; max-height: 18rem; overflow-y: auto; overflow-x: hidden; }
