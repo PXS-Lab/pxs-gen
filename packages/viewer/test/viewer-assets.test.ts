@@ -73,12 +73,14 @@ interface ViewerVfxUnavailableControls {
 
 interface ViewerAppModule {
   TOPDOWN_DIRECTIONS: readonly string[];
+  ISO8_DIRECTIONS: readonly string[];
+  ISO8_MIRRORS: Readonly<Record<string, { from: string; flipX: boolean }>>;
   DEFAULT_LAYER_ORDER: readonly string[];
   RIGS_MANIFEST_SCHEMA: string;
   RIGS_MANIFEST_URL: string;
   zoomPresetsForCell(cell: number): number[];
   defaultZoomForCell(cell: number): number;
-  directionModeForBundle(bundle: unknown): 'side2' | 'topdown4';
+  directionModeForBundle(bundle: unknown): 'side2' | 'topdown4' | 'iso8';
   resolveActionDirection(action: unknown, direction?: string): {
     key: string;
     mirrored: boolean;
@@ -305,6 +307,18 @@ test('viewer shell exposes an accessible VFX toggle, gallery and standalone prev
   assert.equal(gallery.attrs.role, 'group');
   assert.ok(gallery.attrs['aria-label']?.length);
   assert.equal(byDomId(root, 'vfx-preview')?.tag, 'canvas');
+  const vfxCard = descendants(root).find((node) => node.attrs.class?.split(/\s+/).includes('vfx-card'));
+  assert.ok(vfxCard, 'VFX card present');
+  const vfxBadge = descendants(vfxCard).find((node) => node.attrs.class?.split(/\s+/).includes('badge'));
+  assert.ok(vfxBadge, 'VFX badge present');
+  assert.equal(textContent(vfxBadge).trim(), 'Loading…');
+});
+
+test('viewer shell copy describes the Z0–Z8 layer range', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const copy = textContent(root);
+  assert.ok(copy.includes('Z0–Z8'), 'Z0–Z8 copy present');
+  assert.ok(!copy.includes('Z0–Z7'), 'no stale Z0–Z7 copy');
 });
 
 test('Viewer VFX helpers load banks, list 19 assets, expose toggle state and select preview frames', async () => {
@@ -335,7 +349,8 @@ test('Viewer VFX helpers load banks, list 19 assets, expose toggle state and sel
   assert.deepEqual(app.vfxToggleState(true), { ariaPressed: 'true', label: 'VFX on' });
   assert.deepEqual(app.vfxToggleState(false), { ariaPressed: 'false', label: 'VFX off' });
   assert.equal(app.vfxCountLabel(gallery.length), '19 assets');
-  assert.equal(app.vfxCountLabel(1), '1 assets');
+  assert.equal(app.vfxCountLabel(0), '0 assets');
+  assert.equal(app.vfxCountLabel(1), '1 asset');
 
   const asset = fetched.assets.vfx_slash_arc!;
   assert.deepEqual([0, 99, 100, 299, 300, 650].map((ms) => app.vfxPreviewFrameIndex(asset, ms)), [0, 0, 1, 2, 0, 0]);
@@ -566,6 +581,67 @@ test('zoom presets adapt to cell size while preserving side_chibi_64 default', a
   assert.equal(defaultZoomForCell(48), 8);
   assert.equal(defaultZoomForCell(32), 10);
   assert.equal(defaultZoomForCell(128), 3);
+});
+
+test('shipped cozy_48_iso8 bundle exposes the eight-direction compass order and exact stats', async () => {
+  const app = await loadViewerApp();
+  assert.deepEqual(app.ISO8_DIRECTIONS, ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW']);
+  assert.deepEqual(app.ISO8_MIRRORS, {
+    NW: { from: 'NE', flipX: true },
+    W: { from: 'E', flipX: true },
+    SW: { from: 'SE', flipX: true },
+  });
+  const bundle = JSON.parse(await assetText('cozy48-iso8-data.json')) as {
+    profile: string;
+    actions: Record<string, { directions: Record<string, unknown> }>;
+  };
+  assert.equal(bundle.profile, 'cozy_48_iso8');
+  assert.equal(app.directionModeForBundle(bundle), 'iso8');
+  assert.equal(app.headerStatsForBundle(bundle).dirs, '8 (S/SE/E/NE/N/NW/W/SW)');
+  const action = bundle.actions.walk!;
+  for (const direction of ['S', 'SE', 'E', 'NE', 'N']) {
+    const resolved = app.resolveActionDirection(action, direction);
+    assert.equal(resolved.key, direction);
+    assert.equal(resolved.mirrored, false);
+    assert.equal(resolved.view, action.directions[direction]);
+  }
+  for (const [direction, source] of [['NW', 'NE'], ['W', 'E'], ['SW', 'SE']] as const) {
+    const resolved = app.resolveActionDirection(action, direction);
+    assert.equal(resolved.key, source);
+    assert.equal(resolved.mirrored, true);
+    assert.equal(resolved.view, action.directions[source]);
+  }
+  assert.throws(() => app.resolveActionDirection(action, 'Q'), /unknown direction/);
+
+  const customIso = {
+    profile: 'custom_profile',
+    actions: { walk: { directions: { S: {}, SE: {}, E: {}, NE: {}, N: {} } } },
+  };
+  assert.equal(app.directionModeForBundle(customIso), 'iso8', 'iso8 detected from direction keys, not profile name');
+  const misleadingProfile = {
+    profile: 'cozy_48_iso8',
+    actions: { walk: { directions: { S: {}, E: {}, N: {} } } },
+  };
+  assert.equal(app.directionModeForBundle(misleadingProfile), 'topdown4');
+});
+
+test('topdown4 and side2 modes keep their existing direction counts and mirrors', async () => {
+  const app = await loadViewerApp();
+  const topBundle = { actions: { walk: multiDirectionAction() } };
+  assert.equal(app.directionModeForBundle(topBundle), 'topdown4');
+  assert.equal(app.headerStatsForBundle(topBundle).dirs, '4 (S/E/N/W)');
+  const west = app.resolveActionDirection(topBundle.actions.walk, 'W');
+  assert.equal(west.key, 'E');
+  assert.equal(west.mirrored, true);
+  assert.throws(() => app.resolveActionDirection(topBundle.actions.walk, 'SE'), /unknown direction/);
+
+  const sideBundle = { actions: { idle: legacyAction() } };
+  assert.equal(app.directionModeForBundle(sideBundle), 'side2');
+  assert.equal(app.headerStatsForBundle(sideBundle).dirs, '2 (R/L)');
+  const side = app.resolveActionDirection(sideBundle.actions.idle, 'R');
+  assert.equal(side.key, 'R');
+  assert.equal(side.mirrored, false);
+  assert.equal(side.view, sideBundle.actions.idle);
 });
 
 test('browser direction resolution matches workspace mirror and zOrder semantics', async () => {

@@ -1,8 +1,8 @@
 # Rig Canvas 2D demo
 
 Standalone page for the built `pxs-gen/runtime` and `pxs-gen/render-canvas2d` subpaths. It mounts `<pxs-rig>`
-with both shipped rigs (`side_chibi_64_mvp` and `cozy_48_pilot`), exposes every player control, and compares a
-legacy `raw-b64/1` bundle with a transcoded `rle-b64/1` bundle.
+with three shipped rigs (`side_chibi_64_mvp`, `cozy_48_pilot` and `studio_64_pilot`), exposes every player control,
+and compares a legacy `raw-b64/1` bundle with a transcoded `rle-b64/1` bundle.
 
 ## Build
 
@@ -21,16 +21,17 @@ python3 -m http.server 4188 --bind 127.0.0.1
 # http://127.0.0.1:4188/examples/rig-canvas2d/
 ```
 
-The page fetches rigs from `packages/workspace/rigs/side_chibi_64_mvp/rig.json` and
-`packages/workspace/rigs/cozy_48_pilot/rig.json`, so the server root must be the repository root.
+The page fetches rigs from `packages/workspace/rigs/side_chibi_64_mvp/rig.json`,
+`packages/workspace/rigs/cozy_48_pilot/rig.json` and `packages/workspace/rigs/studio_64_pilot/rig.json`, so the server
+root must be the repository root.
 
 ## Controls
 
 | Control | DOM id | Notes |
 | --- | --- | --- |
 | Rig | `#rig-select` | Switches profile, action list, direction set, catalog options and canvas size |
-| Action | `#action-select` | 7 actions for side (`idle`, `walk`, `run`, `jump`, `attack`, `hit`, `cast`); `walk` for cozy |
-| Direction | `#direction-select` | `R`/`L` for side; `S`/`E`/`N`/`W` for cozy |
+| Action | `#action-select` | Every `actions` key of the loaded rig (`idle`, `walk`, `run`, `jump`, `attack`, `cast`, `hit`, … for side); `walk` for cozy and studio |
+| Direction | `#direction-select` | `R`/`L` for side; `S`/`E`/`N`/`W` for cozy and studio |
 | Outfit | `#outfit-select` | `none` plus the rig's outfit catalog; defaults to `defaultOutfit` |
 | Weapon | `#weapon-select` | `none` plus the rig's weapon catalog |
 | Hat | `#hat-select` | `none` plus the rig's hat catalog |
@@ -59,8 +60,7 @@ controller player.
 - `#demo-errors` lists page errors and unhandled rejections (`data-error-count`).
 - `window.__rigDemo.snapshot()` returns the same state as JSON for headless checks.
 
-## Proof artifacts
+## Headless proof
 
-Headless proof notes are gitignored and live outside the package tree at
-`.mstar/notes/2026-12-20/wave3-adapter-proof/` (repository root): `README.md`, `codec-benchmark.json`,
-`headless-check.json` and `demo-screenshot.png`.
+A headless proof run reads the public hooks above (`window.__rigDemo.snapshot()`, the `#state-readout` data
+attributes and `#demo-errors`) and captures the rendered `#stage`.
