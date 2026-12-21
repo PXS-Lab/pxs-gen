@@ -44,9 +44,13 @@ const SHIPPED_RIGS = [
     id: 'side_chibi_64_mvp',
     profile: 'side_chibi_64',
     path: 'packages/workspace/rigs/side_chibi_64_mvp/rig.json',
-    layers: 151,
+    layers: 487,
     directions: ['R'],
-    actions: ['attack', 'cast', 'hit', 'idle', 'jump', 'run', 'walk'],
+    actions: [
+      'attack', 'attack_dual', 'attack_heavy', 'attack_heavy_1', 'attack_heavy_2', 'attack_heavy_spin',
+      'attack_sword_1', 'attack_sword_2', 'attack_sword_3', 'attack_unarmed', 'cast', 'death', 'fall',
+      'guard', 'hit', 'idle', 'jump', 'parry_recoil', 'roll', 'run', 'skid', 'walk', 'walk_exhausted',
+    ],
   },
   {
     id: 'cozy_48_pilot',

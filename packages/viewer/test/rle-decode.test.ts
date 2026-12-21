@@ -9,7 +9,7 @@ import { decodeViewerIndices } from '../assets/app.js';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const RIGS = [
-  { id: 'side_chibi_64_mvp', path: 'packages/viewer/assets/mvp-data.json', layers: 298 },
+  { id: 'side_chibi_64_mvp', path: 'packages/viewer/assets/mvp-data.json', layers: 487 },
   { id: 'cozy_48_pilot', path: 'packages/viewer/assets/cozy48-pilot-data.json', layers: 101 },
   { id: 'studio_64_pilot', path: 'packages/viewer/assets/studio64-pilot-data.json', layers: 101 },
 ] as const;
