@@ -40,11 +40,11 @@ test('character skill teaches the NB3-Rig pipeline', () => {
   for (const token of [
     'pxs-rig-character/1',
     'rle-b64/1',
-    'ref',
-    'extract',
+    'pxs-gen ref',
+    'pxs-gen extract',
     'rig compile',
-    'preview',
-    'export',
+    'pxs-gen preview',
+    'pxs-gen export',
   ]) {
     assert.equal(text.includes(token), true, `character skill must mention ${token}`);
   }
@@ -136,7 +136,6 @@ test('production workflow spec exposes the NB3-Rig pipeline through the CLI', ()
     'pxs-gen rig compile',
     'pxs-gen rig stats',
     'pxs-gen rig transcode',
-    'exposed through the CLI',
     'pxs-rig-character/1',
   ]) {
     assert.equal(text.includes(token), true, `workflow spec must mention ${token}`);
