@@ -63,6 +63,7 @@ export interface ActionKeyframe {
   elbowLBend?: number;
   headYawDeg?: number;
   bodyYawDeg?: number;
+  /** Head-follow curve applied only when |leanDeg| > 15. */
   headFollow?: { base: number; slope: number; cap: number };
 }
 

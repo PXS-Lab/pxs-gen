@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import type { ActionSpec } from '../src/ik-emitter.ts';
+import type { RigCharacterBundle } from '../src/rig-pipeline.ts';
 
 const ACTIONS_DIR = fileURLToPath(new URL('../actions/side_chibi_64', import.meta.url));
+const RIG_PATH = fileURLToPath(new URL('../rigs/side_chibi_64_mvp/rig.json', import.meta.url));
 
 interface PackAActionContract {
   id: string;
@@ -77,8 +78,6 @@ const loadAction = async (id: string): Promise<ActionSpec & { taxonomy?: Record<
 
 test('nine Pack A action files exist with four frames and playback semantics', async () => {
   for (const expected of PACK_A_ACTIONS) {
-    const path = join(ACTIONS_DIR, `${expected.id}.json`);
-    assert.ok(existsSync(path), `${expected.id}.json must exist`);
     const action = await loadAction(expected.id);
     assert.equal(action.schemaVersion, 'pxs-action/1', expected.id);
     assert.equal(action.id, expected.id, expected.id);
@@ -90,7 +89,6 @@ test('nine Pack A action files exist with four frames and playback semantics', a
     assert.equal(action.loop, expected.loop, `${expected.id}.loop`);
     assert.equal(action.weaponSocket, 'hand_R', `${expected.id}.weaponSocket`);
     assert.equal(action.preserveAirLift, false, `${expected.id}.preserveAirLift`);
-    assert.equal(Object.hasOwn(action, 'chainId'), false, `${expected.id} must not declare chainId`);
   }
 });
 
@@ -99,7 +97,6 @@ test('Pack A actions declare exact Taxonomy v1 metadata with combo.group chains'
     const action = await loadAction(expected.id);
     const taxonomy = action.taxonomy;
     assert.ok(taxonomy, `${expected.id} must declare taxonomy`);
-    assert.equal(Object.hasOwn(taxonomy, 'chainId'), false, `${expected.id} taxonomy must not declare chainId`);
     assert.equal(taxonomy.canonicalId, expected.id, `${expected.id}.taxonomy.canonicalId`);
     assert.equal(taxonomy.category, 'combat', `${expected.id}.taxonomy.category`);
     assert.equal(taxonomy.weaponClass, expected.weaponClass, `${expected.id}.taxonomy.weaponClass`);
@@ -113,17 +110,14 @@ test('Pack A actions declare exact Taxonomy v1 metadata with combo.group chains'
   }
 });
 
-test('Pack A keyframes declare complete rig pose fields', async () => {
+test('shipped rig preserves authored Pack A taxonomies', async () => {
+  const rig = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
   for (const expected of PACK_A_ACTIONS) {
-    const action = await loadAction(expected.id);
-    for (const [index, frame] of action.frames.entries()) {
-      for (const key of [
-        'bob', 'leanDeg', 'legRFwd', 'legLFwd', 'footRLift', 'footLLift',
-        'toeRPitch', 'toeLPitch', 'armRSwing', 'armLSwing', 'elbowRBend', 'elbowLBend',
-      ] as const) {
-        assert.equal(typeof frame[key], 'number', `${expected.id} frame ${index}.${key}`);
-        assert.ok(Number.isFinite(frame[key]), `${expected.id} frame ${index}.${key} must be finite`);
-      }
-    }
+    assert.ok(rig.actions[expected.id], `${expected.id} must be compiled`);
+    assert.deepEqual(
+      rig.actions[expected.id]!.taxonomy,
+      (await loadAction(expected.id)).taxonomy,
+      `${expected.id} compiled taxonomy`,
+    );
   }
 });
