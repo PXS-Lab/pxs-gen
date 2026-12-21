@@ -667,6 +667,49 @@ test('shipped multi-direction rigs expose zero crown pixels, keep back views eye
   }
 });
 
+test('studio_64_pilot E frame 8 crown pixels are not the old skin-like hair relabel', async () => {
+  const rigPath = join(REPO_ROOT, 'packages/workspace/rigs/studio_64_pilot/rig.json');
+  const bundle = JSON.parse(await readFile(rigPath, 'utf8')) as RigCharacterBundle;
+  const profile = getRigProfile(bundle.profile);
+  const cell = profile.cell;
+  const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
+  const view = action.directions.E!;
+  const frame = 7;
+  const base = sliceSerializedFrame(renderSerialized(view.strip, 'original'), cell, frame);
+  const hairFrame = view.hairLayers!.frames[frame]!;
+  const hair = {
+    bangs: renderHairLayer(hairFrame.hair_bangs, view.hairLayers!, 'original'),
+    back: renderHairLayer(hairFrame.hair_back, view.hairLayers!, 'original'),
+    top: renderHairLayer(hairFrame.hair_top, view.hairLayers!, 'original'),
+  };
+  const outfitSet = view.outfits!.xianxia_robe!;
+  const outfit = renderOutfitLayer(outfitSet.frames[frame]!, outfitSet, 'original');
+  const composed = composeRigFrame({
+    base,
+    outfit,
+    hair,
+    ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }),
+  });
+
+  for (const x of [37, 38, 39]) {
+    const p = (10 * cell + x) * 4;
+    const composedRgb = [composed.rgba[p]!, composed.rgba[p + 1]!, composed.rgba[p + 2]!] as const;
+    const baseRgb = [base.rgba[p]!, base.rgba[p + 1]!, base.rgba[p + 2]!] as const;
+    assert.notDeepEqual(
+      composedRgb,
+      [247, 197, 158],
+      `studio_64_pilot E frame 8 (${x},10) keeps old skin-like hair color`,
+    );
+    const distance = Math.abs(composedRgb[0] - baseRgb[0])
+      + Math.abs(composedRgb[1] - baseRgb[1])
+      + Math.abs(composedRgb[2] - baseRgb[2]);
+    assert.ok(
+      distance > 24,
+      `studio_64_pilot E frame 8 (${x},10) composed=${composedRgb.join(',')} within 24 of base=${baseRgb.join(',')}`,
+    );
+  }
+});
+
 type AnchoredVfxRef = VfxRef & {
   anchor: NonNullable<VfxRef['anchor']>;
   offset: NonNullable<VfxRef['offset']>;
