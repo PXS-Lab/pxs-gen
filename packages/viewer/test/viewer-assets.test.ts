@@ -116,6 +116,19 @@ const REQUIRED_VFX_IDS = [
   'vfx_cast_burst',
   'vfx_roll_ball',
   'vfx_skid_dust',
+  'vfx_arrow_shot',
+  'vfx_dual_cross',
+  'vfx_exhaust_sweat',
+  'vfx_heavy_smash',
+  'vfx_lance_thrust',
+  'vfx_punch_burst',
+  'vfx_sprint_legs',
+  'vfx_sprint_wind',
+  'vfx_torch_flame_stk',
+  'vfx_silver_rapier_thrust',
+  'vfx_silver_scythe_cleave',
+  'vfx_silver_whip_arc',
+  'vfx_silver_reabsorb',
 ] as const;
 
 function vfxBankFixture(): ViewerVfxBank {
@@ -269,7 +282,7 @@ test('viewer shell exposes an accessible VFX toggle, gallery and standalone prev
   assert.equal(byDomId(root, 'vfx-preview')?.tag, 'canvas');
 });
 
-test('Viewer VFX helpers load banks, list six assets, expose toggle state and select preview frames', async () => {
+test('Viewer VFX helpers load banks, list 19 assets, expose toggle state and select preview frames', async () => {
   const app = await loadViewerApp();
   const fixture = vfxBankFixture();
   const requestedUrls: string[] = [];
@@ -290,6 +303,10 @@ test('Viewer VFX helpers load banks, list six assets, expose toggle state and se
   const gallery = app.vfxGalleryItems(fetched);
   assert.deepEqual(gallery.map((item) => item.id), REQUIRED_VFX_IDS);
   assert.ok(gallery.every((item) => item.label.length > 0));
+  const shippedBank = app.parseVfxBank(JSON.parse(await assetText('vfx-bank.json')));
+  assert.deepEqual(Object.keys(shippedBank.assets).sort(), [...REQUIRED_VFX_IDS].sort());
+  assert.ok(!Object.keys(shippedBank.assets).some((id) => id.includes('mercury')), 'no mercury ids shipped');
+  assert.equal((shippedBank.assets.vfx_torch_flame_stk as { kind?: string } | undefined)?.kind, 'sticker-prop-flame');
   assert.deepEqual(app.vfxToggleState(true), { ariaPressed: 'true', label: 'VFX on' });
   assert.deepEqual(app.vfxToggleState(false), { ariaPressed: 'false', label: 'VFX off' });
 
