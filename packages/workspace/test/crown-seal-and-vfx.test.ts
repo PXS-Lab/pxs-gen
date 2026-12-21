@@ -8,8 +8,8 @@ import test from 'node:test';
 
 import { resolveActiveVfx } from '../../runtime/src/vfx-player.ts';
 import type { VfxBank, VfxRef } from '../../runtime/src/vfx-types.ts';
-import { ARCH_GRID_2X4 } from '../src/extract.ts';
-import { encodePng } from '../src/png.ts';
+import { ARCH_GRID_2X4, extractNb3 } from '../src/extract.ts';
+import { decodePng, encodePng } from '../src/png.ts';
 import { composeRigFrame } from '../src/rig-compositor.ts';
 import type { RgbaSprite } from '../src/rig-compositor.ts';
 import {
@@ -79,38 +79,97 @@ function referenceHeadTopY(profile: RigProfile): number {
   return Math.round(profile.footY - profile.body.headY * pitchCos - profile.body.headRy);
 }
 
+function basePaletteColorSets(base: Pick<SerializedIndexedSprite, 'palette' | 'groups'>): {
+  skin: Set<number>;
+  outline: Set<number>;
+} {
+  const skin = new Set<number>();
+  const outline = new Set<number>();
+  for (let i = 0; i < base.palette.length; i += 1) {
+    const [r, g, b] = base.palette[i]!;
+    const key = (r << 16) | (g << 8) | b;
+    if (base.groups[i] === 'skin') skin.add(key);
+    else if (base.groups[i] === 'outline') outline.add(key);
+  }
+  return { skin, outline };
+}
+
+function countHairBaseSkinPixels(
+  hairLayers: readonly RgbaSprite[],
+  base: Pick<SerializedIndexedSprite, 'palette' | 'groups'>,
+): number {
+  const skinColors = basePaletteColorSets(base).skin;
+  let count = 0;
+  for (const layer of hairLayers) {
+    for (let p = 0; p < layer.rgba.length; p += 4) {
+      if (layer.rgba[p + 3]! < 128) continue;
+      const key = (layer.rgba[p]! << 16) | (layer.rgba[p + 1]! << 8) | layer.rgba[p + 2]!;
+      if (skinColors.has(key)) count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Semantic crown exposure.
+ *
+ * Back-facing (N/NE/NW): any composed pixel in head.y0..maxHairY whose RGB matches
+ * a serialized base skin/outline palette color is exposed scalp and must be 0.
+ *
+ * Front-facing (S/SE/E/W/SW): bare-skull exposure means a composed base-palette
+ * skin/outline pixel at a position where alignedHair is transparent (alpha < 128,
+ * i.e. outside the real hair silhouette). Opaque alignedHair foreground (intentional
+ * forehead skin and silhouette outline) is preserved and is NOT exposure. This
+ * metric must never drift back to "zero composed base skin/outline in crownBox",
+ * which would reject the Owner-approved forehead guard.
+ *
+ * When `alignedHair` is omitted for shipped bundle-only checks, a composed
+ * base-palette pixel is treated as exposure only when it is NOT preserved base
+ * output (different from the base frame); raw-aware synthetic tests and the
+ * regeneration helper supply alignedHair and enforce the exact definition.
+ */
 function measureCrownExposure(
   composed: RgbaSprite,
   base: Pick<SerializedIndexedSprite, 'palette' | 'groups'>,
+  baseFrame: RgbaSprite,
   profile: RigProfile,
   direction: string,
   headTopY: number,
+  alignedHair?: RgbaSprite,
 ): CrownExposure {
   const cell = profile.cell;
   const head = headBounds(profile);
   const headDy = Math.round(headTopY - referenceHeadTopY(profile));
-  const y0 = Math.max(0, Math.min(cell, head.y0 + headDy));
-  const y1 = Math.max(0, Math.min(cell - 1, head.y1 + headDy));
-  const faceTop = Math.max(y0, Math.floor((y0 + y1) / 2));
-  const neckCut = Math.min(cell, Math.ceil(profile.neckY * cell) + headDy);
   const backFacing = direction === 'N' || direction === 'NE' || direction === 'NW';
-  const crownEnd = backFacing ? Math.min(y1 + 1, neckCut) : Math.min(faceTop, neckCut);
-  const skinColors = new Set<number>();
-  const outlineColors = new Set<number>();
-  for (let i = 0; i < base.palette.length; i += 1) {
-    const [r, g, b] = base.palette[i]!;
-    const key = (r << 16) | (g << 8) | b;
-    if (base.groups[i] === 'skin') skinColors.add(key);
-    else if (base.groups[i] === 'outline') outlineColors.add(key);
-  }
+  const box = backFacing ? profile.headHairSplit.headBox : profile.headHairSplit.crownBox;
+  const x0 = Math.max(0, Math.floor(box.x0 * cell));
+  const x1 = Math.min(cell - 1, Math.ceil(box.x1 * cell) - 1);
+  const y0 = Math.max(0, Math.min(cell, Math.floor(box.y0 * cell) + headDy));
+  const neckCut = Math.min(cell, Math.ceil(profile.neckY * cell) + headDy);
+  const boxY1 = backFacing ? head.y1 + 1 + headDy : Math.ceil(box.y1 * cell) + headDy;
+  const crownEnd = Math.max(y0, Math.min(boxY1, neckCut));
+  const { skin: skinColors, outline: outlineColors } = basePaletteColorSets(base);
   let skin = 0, outline = 0;
   for (let y = y0; y < crownEnd; y += 1) {
-    for (let x = head.x0; x <= head.x1; x += 1) {
+    for (let x = x0; x <= x1; x += 1) {
       const p = (y * cell + x) * 4;
       if (composed.rgba[p + 3]! < 128) continue;
       const key = (composed.rgba[p]! << 16) | (composed.rgba[p + 1]! << 8) | composed.rgba[p + 2]!;
-      if (skinColors.has(key)) skin += 1;
-      else if (outlineColors.has(key)) outline += 1;
+      const isSkin = skinColors.has(key);
+      if (!isSkin && !outlineColors.has(key)) continue;
+      if (!backFacing) {
+        if (alignedHair !== undefined) {
+          if (alignedHair.rgba[p + 3]! >= 128) continue;
+        } else {
+          const preserved = baseFrame.rgba[p + 3]! >= 128
+            && baseFrame.rgba[p] === composed.rgba[p]
+            && baseFrame.rgba[p + 1] === composed.rgba[p + 1]
+            && baseFrame.rgba[p + 2] === composed.rgba[p + 2];
+          if (preserved) continue;
+        }
+      }
+      if (isSkin) skin += 1;
+      else outline += 1;
     }
   }
   return { skin, outline };
@@ -267,19 +326,21 @@ function makeCozyIso8RawSheet(direction: Iso8Direction, layer: RawLayer): Uint8A
     }
     paint(f, 19, 20, 28, 40, BODY);
     if (layer === 'hair') {
-      paint(f, 17, 6, 30, 19, SKIN);
-      if (direction === 'S' || direction === 'SE' || direction === 'E') {
-        paint(f, 20, 12, 20, 13, EYE);
-        paint(f, 26, 12, 26, 13, EYE);
-      }
-      if (direction === 'NE') {
+      if (direction === 'NE' || direction === 'N') {
+        paint(f, 17, 6, 30, 19, SKIN);
         paint(f, 17, 8, 30, 9, HAIR);
         paint(f, 17, 10, 17, 18, HAIR);
         paint(f, 30, 10, 30, 18, HAIR);
       } else {
-        paint(f, 17, 8, 30, 8, HAIR);
-        paint(f, 17, 9, 17, 14, HAIR);
-        paint(f, 30, 9, 30, 14, HAIR);
+        paint(f, 17, 6, 30, 8, [255, 0, 255] as const);
+        paint(f, 17, 9, 30, 19, SKIN);
+        if (direction === 'S' || direction === 'SE' || direction === 'E') {
+          paint(f, 20, 12, 20, 13, EYE);
+          paint(f, 26, 12, 26, 13, EYE);
+        }
+        paint(f, 17, 5, 30, 5, HAIR);
+        paint(f, 17, 10, 17, 19, HAIR);
+        paint(f, 30, 10, 30, 19, HAIR);
       }
     }
     if (layer === 'outfit') {
@@ -323,14 +384,20 @@ function makeStudioIso8RawSheet(direction: Iso8Direction, layer: RawLayer): Uint
     }
     paint(f, 27, 22, 36, 58, BODY);
     if (layer === 'hair') {
-      paint(f, 26, 6, 37, 21, SKIN);
-      if (direction !== 'NE' && direction !== 'N') {
-        paint(f, 29, 16, 30, 18, EMERALD);
-        paint(f, 34, 16, 35, 18, EMERALD);
+      if (direction === 'NE' || direction === 'N') {
+        paint(f, 26, 6, 37, 21, SKIN);
+        paint(f, 25, 5, 38, 8, HAIR);
+        paint(f, 24, 9, 25, 21, HAIR);
+        paint(f, 38, 9, 39, 21, HAIR);
+      } else {
+        paint(f, 25, 5, 38, 11, [255, 0, 255] as const);
+        paint(f, 28, 12, 35, 21, SKIN);
+        paint(f, 29, 20, 30, 22, EMERALD);
+        paint(f, 34, 20, 35, 22, EMERALD);
+        paint(f, 25, 5, 38, 5, HAIR);
+        paint(f, 24, 9, 25, 21, HAIR);
+        paint(f, 38, 9, 39, 21, HAIR);
       }
-      paint(f, 25, 5, 38, 8, HAIR);
-      paint(f, 24, 9, 25, 21, HAIR);
-      paint(f, 38, 9, 39, 21, HAIR);
     }
     if (layer === 'outfit') {
       paint(f, 26, 22, 37, 58, TUNIC);
@@ -404,21 +471,61 @@ async function compileIso8Case(rig: RigCase, rawRoot: string): Promise<RigCharac
   return bundle;
 }
 
-test('crown seal falsifier: iso8 cozy_48_iso8 NE/N/SE and studio_64_iso8 N/NE/SE expose zero bare-skull crown pixels', async (t) => {
+function buildAlignedHairFrames(
+  rig: RigCase,
+  bundle: RigCharacterBundle,
+  direction: string,
+): RgbaSprite[] {
+  const cell = rig.profile.cell;
+  const archetype = rig.id === 'cozy_48_iso8' ? 'cozy_48' : 'studio_64';
+  const extracted = extractNb3(decodePng(rig.makeSheet(direction as Iso8Direction, 'hair'), { maxDimension: 8192 }), {
+    archetype,
+    layout: '2x4',
+    autoPitch: false,
+  });
+  assert.equal(extracted.strip.width, cell * 8, `${rig.id} ${direction} synthetic hair strip width`);
+  assert.equal(extracted.strip.height, cell, `${rig.id} ${direction} synthetic hair strip height`);
+  const shifts = bundle.telemetry.layerAlign?.hair?.[`walk:${direction}`];
+  assert.equal(shifts?.length, 8, `${rig.id} ${direction} hair alignment shifts`);
+  return Array.from({ length: 8 }, (_, f) => {
+    const strip = extracted.strip;
+    const { dx, dy } = shifts![f]!;
+    const rgba = new Uint8Array(cell * cell * 4);
+    for (let y = 0; y < cell; y += 1) {
+      for (let x = 0; x < cell; x += 1) {
+        const sx = x + dx;
+        const sy = y + dy;
+        if (sx < 0 || sx >= cell || sy < 0 || sy >= cell) continue;
+        const src = (sy * strip.width + f * cell + sx) * 4;
+        if (strip.rgba[src + 3]! < 128) continue;
+        rgba.set(strip.rgba.subarray(src, src + 4), (y * cell + x) * 4);
+      }
+    }
+    return { width: cell, height: cell, rgba };
+  });
+}
+
+test('crown seal falsifier (alignedHair-transparent definition): (a) back bare scalp seals from real hair, (b) front transparent protrusion seals, (c) front opaque forehead skin is preserved and never copied into hair', async (t) => {
   const rawRoot = await mkdtemp(join(tmpdir(), 'pxs-crown-seal-'));
   t.after(() => rm(rawRoot, { recursive: true, force: true }));
   for (const rig of CASES) {
     const bundle = await compileIso8Case(rig, rawRoot);
     const cell = rig.profile.cell;
+    const head = headBounds(rig.profile);
     const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
     assert.ok(action?.directions, `${rig.id} has multi-direction walk action`);
 
     for (const direction of rig.directions) {
       const view = action.directions[direction]!;
       const baseStrip = renderSerialized(view.strip, 'original');
+      const alignedHairs = buildAlignedHairFrames(rig, bundle, direction);
+      const { skin: skinColors, outline: outlineColors } = basePaletteColorSets(view.strip);
       const backFacing = direction === 'N' || direction === 'NE' || direction === 'NW';
+      let directionSealed = 0;
+      let directionPreservedForehead = 0;
       for (let f = 0; f < view.sockets.length; f += 1) {
         const base = sliceCellFrame(baseStrip, cell, f);
+        const alignedHair = alignedHairs[f]!;
         const hairFrame = view.hairLayers!.frames[f]!;
         const hair = {
           bangs: renderHairLayer(hairFrame.hair_bangs, view.hairLayers!, 'original'),
@@ -434,7 +541,7 @@ test('crown seal falsifier: iso8 cozy_48_iso8 NE/N/SE and studio_64_iso8 N/NE/SE
           ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }),
         });
         const exposure = measureCrownExposure(
-          composed, view.strip, rig.profile, direction, view.sockets[f]!.sockets.head_top.y,
+          composed, view.strip, base, rig.profile, direction, view.sockets[f]!.sockets.head_top.y, alignedHair,
         );
         assert.equal(
           exposure.skin,
@@ -464,9 +571,59 @@ test('crown seal falsifier: iso8 cozy_48_iso8 NE/N/SE and studio_64_iso8 N/NE/SE
           assert.ok(countDarkEyePixels(base, rig.profile).length > 0, `${rig.id} ${direction} frame ${f + 1}: base face preserves dark eyes`);
           assert.ok(countFaceSkinPixels(composed, rig.profile) > 0, `${rig.id} ${direction} frame ${f + 1}: composed face preserves skin`);
         }
+        const hairSkin = countHairBaseSkinPixels([hair.top, hair.bangs, hair.back], view.strip);
+        assert.equal(
+          hairSkin,
+          0,
+          `${rig.id} ${direction} frame ${f + 1}: hair layers copied ${hairSkin} base-skin pixels`,
+        );
+        let sealed = 0;
+        let preservedForeheadSkin = 0;
+        const localHeadDy = Math.round(view.sockets[f]!.sockets.head_top.y - referenceHeadTopY(rig.profile));
+        const scanY0 = Math.max(0, head.y0 + localHeadDy);
+        const scanY1 = Math.min(cell, head.y1 + 1 + localHeadDy);
+        for (let y = scanY0; y < scanY1; y += 1) {
+          for (let x = head.x0; x <= head.x1; x += 1) {
+            const p = (y * cell + x) * 4;
+            if (base.rgba[p + 3]! < 128) continue;
+            const baseKey = (base.rgba[p]! << 16) | (base.rgba[p + 1]! << 8) | base.rgba[p + 2]!;
+            const baseSkin = skinColors.has(baseKey);
+            const baseOutline = outlineColors.has(baseKey);
+            if (!baseSkin && !baseOutline) continue;
+            const composedKey = (composed.rgba[p]! << 16) | (composed.rgba[p + 1]! << 8) | composed.rgba[p + 2]!;
+            const hairCovered = hair.top.rgba[p + 3]! >= 128
+              || hair.bangs.rgba[p + 3]! >= 128
+              || hair.back.rgba[p + 3]! >= 128;
+            if (backFacing || alignedHair.rgba[p + 3]! < 128) {
+              // (a) back bare scalp (opaque or transparent alignedHair) and (b) front
+              // transparent bald protrusion must both be sealed from real hair.
+              if (hairCovered && composed.rgba[p + 3]! >= 128 && !skinColors.has(composedKey) && !outlineColors.has(composedKey)) {
+                sealed += 1;
+              }
+            } else if (!backFacing && baseSkin
+              && composed.rgba[p + 3]! >= 128
+              && composedKey === baseKey
+              && !hairCovered) {
+              // (c): opaque diff<=24 forehead skin stays in composed output, never in hair layers.
+              preservedForeheadSkin += 1;
+            }
+          }
+        }
+        directionSealed += sealed;
+        directionPreservedForehead += preservedForeheadSkin;
         if (!backFacing) {
           assert.ok(countFaceSkinPixels(composed, rig.profile) > 0, `${rig.id} ${direction} frame ${f + 1}: face skin remains visible`);
         }
+      }
+      assert.ok(
+        directionSealed > 0,
+        `${rig.id} ${direction}: expected real hair to seal bare scalp${backFacing ? ' (a)' : ' / transparent protrusion (b)'}`,
+      );
+      if (!backFacing) {
+        assert.ok(
+          directionPreservedForehead > 0,
+          `${rig.id} ${direction}: expected opaque forehead skin preserved and not copied into hair (c)`,
+        );
       }
     }
   }
@@ -540,7 +697,7 @@ function collectShippedSprites(value: unknown): SerializedIndexedSprite[] {
   return out;
 }
 
-test('shipped multi-direction rigs expose zero crown pixels, keep back views eye-less, mirrors exact, and gear contracts unchanged', async (t) => {
+test('shipped multi-direction rigs expose zero back crown pixels, zero introduced front crown pixels, zero copied hair skin, keep back views eye-less, mirrors exact, and gear contracts unchanged', async (t) => {
   for (const spec of SHIPPED_RIGS) {
     await t.test(spec.id, async () => {
       const rigPath = join(REPO_ROOT, `packages/workspace/rigs/${spec.id}/rig.json`);
@@ -616,8 +773,11 @@ test('shipped multi-direction rigs expose zero crown pixels, keep back views eye
         const backFacing = (spec.backFacing as readonly string[]).includes(direction);
         for (let f = 0; f < view.sockets.length; f += 1) {
           const { base, hair, outfit, composed } = renderCanonicalFrame(view, f);
+          // Front bundles do not retain raw alignedHair; the raw-aware helper enforces
+          // the exact alignedHair-transparent definition, while this artifact check
+          // rejects any base-palette crown color introduced over base and any hair-skin copy.
           const exposure = measureCrownExposure(
-            composed, view.strip, profile, direction, view.sockets[f]!.sockets.head_top.y,
+            composed, view.strip, base, profile, direction, view.sockets[f]!.sockets.head_top.y,
           );
           assert.equal(
             exposure.skin,
@@ -628,6 +788,29 @@ test('shipped multi-direction rigs expose zero crown pixels, keep back views eye
             exposure.outline,
             0,
             `${spec.id} ${direction} frame ${f + 1}: exposed bare-skull crown outline=${exposure.outline}`,
+          );
+          const hairSkin = countHairBaseSkinPixels([hair.top, hair.bangs, hair.back], view.strip);
+          assert.equal(
+            hairSkin,
+            0,
+            `${spec.id} ${direction} frame ${f + 1}: hair layers copied ${hairSkin} base-skin pixels`,
+          );
+          const broughtOutline = (() => {
+            const { outline: outlineColors } = basePaletteColorSets(view.strip);
+            let count = 0;
+            for (const layer of [hair.top, hair.bangs, hair.back]) {
+              for (let p = 0; p < layer.rgba.length; p += 4) {
+                if (layer.rgba[p + 3]! < 128) continue;
+                const key = (layer.rgba[p]! << 16) | (layer.rgba[p + 1]! << 8) | layer.rgba[p + 2]!;
+                if (outlineColors.has(key)) count += 1;
+              }
+            }
+            return count;
+          })();
+          assert.equal(
+            broughtOutline,
+            0,
+            `${spec.id} ${direction} frame ${f + 1}: hair layers copied ${broughtOutline} base-outline pixels`,
           );
           const coverLayers = [hair.top, hair.bangs, hair.back, outfit];
           if (backFacing) {
@@ -667,7 +850,7 @@ test('shipped multi-direction rigs expose zero crown pixels, keep back views eye
   }
 });
 
-test('studio_64_pilot E frame 8 crown pixels are not the old skin-like hair relabel', async () => {
+test('studio_64_pilot E/W frame 8 (37..39,10) crown pixels are absent from hair_bangs and not the old skin-like relabel', async () => {
   const rigPath = join(REPO_ROOT, 'packages/workspace/rigs/studio_64_pilot/rig.json');
   const bundle = JSON.parse(await readFile(rigPath, 'utf8')) as RigCharacterBundle;
   const profile = getRigProfile(bundle.profile);
@@ -695,17 +878,33 @@ test('studio_64_pilot E frame 8 crown pixels are not the old skin-like hair rela
     const p = (10 * cell + x) * 4;
     const composedRgb = [composed.rgba[p]!, composed.rgba[p + 1]!, composed.rgba[p + 2]!] as const;
     const baseRgb = [base.rgba[p]!, base.rgba[p + 1]!, base.rgba[p + 2]!] as const;
+    assert.ok(
+      hair.bangs.rgba[p + 3]! < 128,
+      `studio_64_pilot E frame 8 (${x},10) present in hair_bangs`,
+    );
     assert.notDeepEqual(
       composedRgb,
       [247, 197, 158],
       `studio_64_pilot E frame 8 (${x},10) keeps old skin-like hair color`,
     );
-    const distance = Math.abs(composedRgb[0] - baseRgb[0])
-      + Math.abs(composedRgb[1] - baseRgb[1])
-      + Math.abs(composedRgb[2] - baseRgb[2]);
+    assert.deepEqual(
+      composedRgb,
+      baseRgb,
+      `studio_64_pilot E frame 8 (${x},10) preserves base forehead skin`,
+    );
+  }
+
+  // W is derived by exact flipX from E: W (24..26,10) maps back to E (37..39,10).
+  const resolvedW = resolveActionDirection(action, profile, 'W');
+  assert.equal(resolvedW.key, 'E', 'studio_64_pilot W resolves to stored E view');
+  assert.equal(resolvedW.mirrored, true, 'studio_64_pilot W is flipX');
+  assert.equal(resolvedW.view, view, 'studio_64_pilot W reuses E view');
+  for (const wx of [24, 25, 26]) {
+    const ex = cell - 1 - wx;
+    const p = (10 * cell + ex) * 4;
     assert.ok(
-      distance > 24,
-      `studio_64_pilot E frame 8 (${x},10) composed=${composedRgb.join(',')} within 24 of base=${baseRgb.join(',')}`,
+      hair.bangs.rgba[p + 3]! < 128,
+      `studio_64_pilot W frame 8 mirrored (${wx},10) -> E (${ex},10) present in hair_bangs`,
     );
   }
 });

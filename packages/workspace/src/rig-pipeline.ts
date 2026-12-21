@@ -720,6 +720,7 @@ function buildHairLayerFrames(
       for (let x = head.x0; x < head.x1; x += 1) {
         const p = (y * cell + x) * 4;
         if (base.rgba[p + 3]! < 128) continue;
+        if (!backFacing && alignedHair.rgba[p + 3]! >= 128) continue;
         if (top.rgba[p + 3]! >= 128 || bangs.rgba[p + 3]! >= 128 || back.rgba[p + 3]! >= 128) continue;
         let bestDist = Infinity;
         let bestSrc = -1;

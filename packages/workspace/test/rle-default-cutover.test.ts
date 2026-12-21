@@ -39,28 +39,28 @@ const RIGS = [
     path: 'packages/workspace/rigs/cozy_48_pilot/rig.json',
     viewerPath: 'packages/viewer/assets/cozy48-pilot-data.json',
     layers: 101,
-    rawSha256: 'f7c02f85e7e96f8318bf4058671bf2a7fad16a320226787c8552f6c21edfe7d5',
+    rawSha256: 'e352a1b8a716a085ceb8e54deb59fb44743c7c4985c70f672ab7ed74b92bb349',
   },
   {
     id: 'studio_64_pilot',
     path: 'packages/workspace/rigs/studio_64_pilot/rig.json',
     viewerPath: 'packages/viewer/assets/studio64-pilot-data.json',
     layers: 101,
-    rawSha256: 'f33c1411591d9074f2931300a0db264552c1d6c5702099e3ca8bbca1ff7c92d9',
+    rawSha256: 'd49671e2c9678a991b25e2778054697a7dbad1f12d0d8226b6a004222f57c481',
   },
   {
     id: 'cozy_48_iso8',
     path: 'packages/workspace/rigs/cozy_48_iso8/rig.json',
     viewerPath: 'packages/viewer/assets/cozy48-iso8-data.json',
     layers: 167,
-    rawSha256: '5729f27b887b956c156199be24917b27607ec0193fed075d40a37102ec3ec13f',
+    rawSha256: 'd3abe8044c77e2da6cf8983c2d82eb20c00d6df4dbb8b8fa5625f641e9c347fd',
   },
   {
     id: 'studio_64_iso8',
     path: 'packages/workspace/rigs/studio_64_iso8/rig.json',
     viewerPath: 'packages/viewer/assets/studio64-iso8-data.json',
     layers: 167,
-    rawSha256: '33fe79618d86e8c384d02a36eb48ca90247e15854fa25c913ba6ee0b125f7e26',
+    rawSha256: '5d94860d06a644152cdc623c4085b43ad48e2f30a1519160efb34ffc5cf7a74f',
   },
 ] as const;
 
