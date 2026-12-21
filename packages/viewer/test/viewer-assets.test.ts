@@ -393,6 +393,28 @@ test('Viewer VFX bank failure resets all VFX controls to a disabled, unpressed, 
   assert.equal(previewMeta.textContent, 'VFX unavailable');
   assert.equal(status.textContent, 'VFX bank unavailable: HTTP 404');
   assert.deepEqual(reset, { rafId: null, playing: false, enabled: false, selectedId: null, bank: null });
+
+  const failureStatusFor = (error: unknown) => {
+    const freshStatus = fakeControl();
+    app.applyVfxUnavailableState({
+      toggle: fakeControl(),
+      gallery: { querySelectorAll: () => [] },
+      preview: fakeControl(),
+      previewRig: fakeControl(),
+      previewToggle: fakeControl(),
+      previewMeta: fakeControl(),
+      status: freshStatus,
+    }, error);
+    return freshStatus.textContent;
+  };
+  assert.equal(failureStatusFor(new Error('VFX bank unavailable: HTTP 404')), 'VFX bank unavailable: HTTP 404');
+  assert.equal(failureStatusFor(new Error('invalid VFX bank')), 'VFX bank unavailable: invalid VFX bank');
+  assert.equal(failureStatusFor(new Error('Failed to fetch')), 'VFX bank unavailable: Failed to fetch');
+  assert.equal(failureStatusFor(new Error('Unexpected token < in JSON')), 'VFX bank unavailable: Unexpected token < in JSON');
+  const fetchFailure = await app.fetchVfxBank(async () => ({ ok: false, status: 404, json: async () => ({}) }))
+    .catch((error: unknown) => error);
+  assert.ok(fetchFailure instanceof Error);
+  assert.equal(failureStatusFor(fetchFailure), 'VFX bank unavailable: HTTP 404');
 });
 
 test('Viewer VFX preview helpers build a transparent bundle and select action-relative frames', async () => {

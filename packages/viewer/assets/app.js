@@ -83,6 +83,7 @@ export async function fetchRigsManifest(fetchImpl = fetch, url = RIGS_MANIFEST_U
   }
 }
 export const VFX_BANK_URL = './assets/vfx-bank.json';
+const VFX_BANK_UNAVAILABLE_PREFIX = 'VFX bank unavailable: ';
 export function parseVfxBank(data) {
   const assets = data?.assets;
   if (data?.schemaVersion !== 'vfx-bank/1' || !assets || typeof assets !== 'object' || Array.isArray(assets) || Object.keys(assets).length === 0) {
@@ -126,7 +127,8 @@ export function applyVfxUnavailableState(controls, error) {
   if (controls.rafId !== null && controls.rafId !== undefined) {
     (controls.cancelAnimationFrame ?? globalThis.cancelAnimationFrame)?.(controls.rafId);
   }
-  const message = error instanceof Error ? error.message : String(error);
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const message = rawMessage.startsWith(VFX_BANK_UNAVAILABLE_PREFIX) ? rawMessage : `${VFX_BANK_UNAVAILABLE_PREFIX}${rawMessage}`;
   controls.toggle.disabled = true;
   controls.toggle.setAttribute('aria-pressed', 'false');
   controls.toggle.textContent = 'VFX unavailable';
@@ -141,7 +143,7 @@ export function applyVfxUnavailableState(controls, error) {
   controls.previewToggle.textContent = 'Unavailable';
   controls.preview?.setAttribute('aria-label', 'VFX preview unavailable');
   controls.previewMeta.textContent = 'VFX unavailable';
-  controls.status.textContent = `VFX bank unavailable: ${message}`;
+  controls.status.textContent = message;
   return { rafId: null, playing: false, enabled: false, selectedId: null, bank: null };
 }
 export function vfxActionFrameIndex(asset, actionFrame, triggerFrame = 0) {
