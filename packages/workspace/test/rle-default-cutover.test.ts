@@ -53,7 +53,7 @@ const RIGS = [
     path: 'packages/workspace/rigs/cozy_48_iso8/rig.json',
     viewerPath: 'packages/viewer/assets/cozy48-iso8-data.json',
     layers: 167,
-    rawSha256: '0843bd2a19ab9e945eb43287253636248e22b43b52d4235cf976ad3fcd0ce613',
+    rawSha256: '261ef447f340f73c7d2b31e81e3cf112f9ef2728267814dffafdaf5561ac65da',
   },
 ] as const;
 

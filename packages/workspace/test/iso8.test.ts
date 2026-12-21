@@ -8,6 +8,7 @@ import test from 'node:test';
 import { ARCH_GRID_2X4 } from '../src/extract.ts';
 import { decodePng, encodePng, type DecodedPng } from '../src/png.ts';
 import { exportRigCharacter } from '../src/rig-export.ts';
+import { drawGear } from '../src/rig-compositor.ts';
 import {
   COZY_48_ISO8_PROFILE,
   COZY_48_PROFILE,
@@ -19,6 +20,8 @@ import {
   PROFILE_ARCHETYPE,
   compileRigCharacter,
   decodeSpriteIndices,
+  renderHairLayer,
+  renderSerialized,
   resolveActionDirection,
   type RigCharacterBundle,
   type SerializedAction,
@@ -244,7 +247,7 @@ test('compileRigCharacter aliases cozy_48_iso8 to cozy_48, stores five canonical
   }
 });
 
-test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses gear, and exports all eight directions', async (t) => {
+test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses gear art, and exports all eight directions', async (t) => {
   const rigPath = join(REPO_ROOT, 'packages/workspace/rigs/cozy_48_iso8/rig.json');
   const viewerPath = join(REPO_ROOT, 'packages/viewer/assets/cozy48-iso8-data.json');
   const pilotPath = join(REPO_ROOT, 'packages/workspace/rigs/cozy_48_pilot/rig.json');
@@ -260,7 +263,13 @@ test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses
   assert.equal(bundle.cell, 48);
   assert.deepEqual(bundle.viewport, { width: 48, height: 60, baseOffsetY: 10 });
   assert.deepEqual(bundle.weapons, pilot.weapons, 'cozy_blade is reused unchanged');
-  assert.deepEqual(bundle.hats, pilot.hats, 'cozy_hat is reused unchanged');
+  assert.deepEqual(bundle.hats.cozy_hat.sprite, pilot.hats.cozy_hat.sprite, 'cozy_hat art is reused unchanged');
+  assert.deepEqual(
+    { ...bundle.hats.cozy_hat, offset: { x: 0, y: 0 } },
+    pilot.hats.cozy_hat,
+    'cozy_hat differs only by the iso8 seating offset',
+  );
+  assert.deepEqual(bundle.hats.cozy_hat.offset, { x: 0, y: 4 }, 'iso8 hat seating calibration');
   assert.deepEqual(bundle.telemetry.gear, pilot.telemetry.gear, 'shipped gear telemetry is reused unchanged');
   assert.deepEqual(Object.keys(bundle.weapons), ['cozy_blade']);
   assert.deepEqual(Object.keys(bundle.hats), ['cozy_hat']);
@@ -302,6 +311,46 @@ test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses
       assert.deepEqual(view.zOrder, ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline']);
     } else {
       assert.equal(view.zOrder, undefined);
+    }
+  }
+
+  const hat = bundle.hats.cozy_hat!;
+  const hatSprite = renderSerialized(hat.sprite);
+  for (const direction of COZY_48_ISO8_PROFILE.directions.codes) {
+    const { view } = resolveActionDirection(action, COZY_48_ISO8_PROFILE, direction);
+    for (let frame = 0; frame < view.sockets.length; frame += 1) {
+      const hair = view.hairLayers!;
+      const visibleHair = [
+        renderHairLayer(hair.frames[frame]!.hair_bangs, hair),
+        renderHairLayer(hair.frames[frame]!.hair_back, hair),
+      ];
+      let hairTop = 48;
+      for (const layer of visibleHair) {
+        for (let y = 0; y < 48; y += 1) {
+          for (let x = 21; x <= 26; x += 1) {
+            if (layer.rgba[(y * 48 + x) * 4 + 3]! >= 128) hairTop = Math.min(hairTop, y);
+          }
+        }
+      }
+      const socket = view.sockets[frame]!.sockets.head_top;
+      const hatOnly = { width: 48, height: 48, rgba: new Uint8Array(48 * 48 * 4) };
+      drawGear(
+        hatOnly,
+        { ...hatSprite, anchor: hat.anchor, mount: hat.mount },
+        socket.x + hat.offset.x,
+        socket.y + hat.offset.y,
+        0,
+      );
+      let hatBottom = -1;
+      for (let y = 0; y < 48; y += 1) {
+        for (let x = 21; x <= 26; x += 1) {
+          if (hatOnly.rgba[(y * 48 + x) * 4 + 3]! >= 128) hatBottom = Math.max(hatBottom, y);
+        }
+      }
+      assert.ok(
+        hatBottom >= hairTop,
+        `${direction} frame ${frame + 1}: hat brim ${hatBottom} must meet visible hair at ${hairTop}`,
+      );
     }
   }
 
