@@ -825,6 +825,103 @@ export function compactOverrides(source) {
   return out;
 }
 
+export function isEditableTarget(target) {
+  if (!target || typeof target !== 'object') return false;
+  if (target.isContentEditable === true) return true;
+  const tag = typeof target.tagName === 'string' ? target.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return true;
+  if (typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement) return true;
+  if (typeof HTMLSelectElement !== 'undefined' && target instanceof HTMLSelectElement) return true;
+  if (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement) return true;
+  return false;
+}
+
+export function slotArrowNudge(event, { tab, scope = 'all' } = {}) {
+  if (tab !== 'slots' || !event || typeof event.key !== 'string' || !event.key.startsWith('Arrow')) return null;
+  if (isEditableTarget(event.target)) return null;
+  const step = event.shiftKey ? 5 : 1;
+  const xKey = scope === 'all' ? 'offset.x' : 'dx';
+  const yKey = scope === 'all' ? 'offset.y' : 'dy';
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    return { key: xKey, delta: event.key === 'ArrowRight' ? step : -step };
+  }
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    return { key: yKey, delta: event.key === 'ArrowDown' ? step : -step };
+  }
+  return null;
+}
+
+export function nextTabForKeyboard(tabIds, currentTab, key) {
+  const tabs = Array.isArray(tabIds) ? tabIds : [];
+  if (tabs.length === 0) return null;
+  const index = tabs.indexOf(currentTab);
+  const current = index < 0 ? 0 : index;
+  if (key === 'ArrowRight') return tabs[(current + 1) % tabs.length];
+  if (key === 'ArrowLeft') return tabs[(current - 1 + tabs.length) % tabs.length];
+  if (key === 'Home') return tabs[0];
+  if (key === 'End') return tabs[tabs.length - 1];
+  return null;
+}
+
+export function syncPressedState(cards, activeId) {
+  for (const card of cards ?? []) {
+    const raw = card?.dataset?.id;
+    const id = raw === undefined || raw === 'none' ? null : raw;
+    card?.setAttribute?.('aria-pressed', String(id === (activeId ?? null)));
+  }
+}
+
+export function syncVfxBinderControl(control, nextValue) {
+  if (!control || control.dataset?.draft === 'true') return false;
+  if (control.value !== nextValue) control.value = nextValue;
+  return true;
+}
+
+export function vfxFocusKey(element) {
+  if (!element || typeof element !== 'object') return null;
+  const rowNode = typeof element.closest === 'function' ? element.closest('[data-vfx-row]') : null;
+  const row = rowNode?.dataset?.vfxRow;
+  if (row === undefined || row === null) return null;
+  if (element.dataset?.vfxEdit !== undefined) return `${row}:edit:${element.dataset.vfxEdit}`;
+  if (element.dataset?.vfxRemove !== undefined) return `${row}:remove`;
+  return null;
+}
+
+export function vfxFocusSelector(key) {
+  if (typeof key !== 'string') return null;
+  const parts = key.split(':');
+  if (parts.length < 2) return null;
+  const [row, kind, edit] = parts;
+  if (!row) return null;
+  if (kind === 'edit' && edit) return `[data-vfx-row="${row}"] [data-vfx-edit="${edit}"]`;
+  if (kind === 'remove' && parts.length === 2) return `[data-vfx-row="${row}"] [data-vfx-remove]`;
+  return null;
+}
+
+export function restoreVfxBinderFocus(root, key) {
+  const selector = vfxFocusSelector(key);
+  if (!root || !selector || typeof root.querySelector !== 'function') return false;
+  const target = root.querySelector(selector);
+  if (!target || typeof target.focus !== 'function') return false;
+  target.focus();
+  return true;
+}
+
+export function nextVfxBinderStatus(current, event) {
+  if (!event) return current ?? '';
+  if (event.type === 'commit' || event.type === 'action') return '';
+  if (event.type === 'message') return typeof event.message === 'string' ? event.message : '';
+  return current ?? '';
+}
+
+export async function putSlotOverrides(fetchImpl, endpoint, overrides) {
+  return fetchImpl(endpoint, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(compactOverrides(overrides)),
+  });
+}
+
 export async function startStudio() {
   const statusLine = byId('status-line');
   let bundle;
@@ -1803,11 +1900,15 @@ export async function startStudio() {
   const currentVfxAsset = () => (selectedVfxId ? vfxBank?.assets[selectedVfxId] ?? null : null);
   const vfxAssetLabel = (vfxId) => vfxBank?.assets?.[vfxId]?.label ?? vfxId;
   const vfxBinderBaseline = () => currentAction().taxonomy?.vfxRefs ?? [];
+  const setVfxBinderStatus = (event) => {
+    if (vfxBinderStatus) vfxBinderStatus.textContent = nextVfxBinderStatus(vfxBinderStatus.textContent, event);
+  };
   const commitVfxOverrides = (next) => {
     state.overrides = next;
     if (rigEntry) overridesByRig[rigEntry.id] = next;
     stageFrameCache.clear();
     bumpComposition();
+    setVfxBinderStatus({ type: 'commit' });
     renderAll();
   };
   const renderVfxBinder = () => {
@@ -1825,6 +1926,16 @@ export async function startStudio() {
     }
     if (vfxResetButton) vfxResetButton.disabled = !model.hasOverride;
     if (vfxBindings) {
+      const active = document.activeElement;
+      const focusKey = active instanceof HTMLElement && vfxBindings.contains(active) ? vfxFocusKey(active) : null;
+      const drafts = new Map();
+      for (const control of vfxBindings.querySelectorAll('[data-vfx-row] [data-vfx-edit]')) {
+        if (control.dataset.draft !== 'true') continue;
+        const rowNode = control.closest('[data-vfx-row]');
+        const rowIndex = rowNode?.dataset?.vfxRow;
+        if (rowIndex === undefined) continue;
+        drafts.set(`${rowIndex}:${control.dataset.vfxEdit}`, control.value);
+      }
       vfxBindings.replaceChildren();
       if (model.rows.length === 0) {
         vfxBindings.append(el('p', 'vfx-bindings-empty', model.hasOverride
@@ -1849,6 +1960,7 @@ export async function startStudio() {
           option.selected = row.layer === value;
           layerSelect.append(option);
         }
+        layerSelect.value = row.layer;
         layerSelect.addEventListener('change', () => {
           commitVfxOverrides(updateVfxRef(state.overrides, state.action, row.index, { layer: layerSelect.value }, vfxBinderBaseline()));
         });
@@ -1860,12 +1972,14 @@ export async function startStudio() {
         triggerInput.step = '1';
         triggerInput.value = String(row.triggerFrame);
         triggerInput.dataset.vfxEdit = 'triggerFrame';
+        triggerInput.addEventListener('input', () => { triggerInput.dataset.draft = 'true'; });
         triggerInput.addEventListener('change', () => {
           const raw = Number(triggerInput.value);
           if (!Number.isFinite(raw)) return;
           const maxFrame = Math.max(0, frameCount() - 1);
           const value = Math.max(0, Math.min(maxFrame, Math.round(raw)));
           triggerInput.value = String(value);
+          delete triggerInput.dataset.draft;
           const patch = { triggerFrame: value };
           if (row.endFrame !== undefined && row.endFrame < value) patch.endFrame = value;
           commitVfxOverrides(updateVfxRef(state.overrides, state.action, row.index, patch, vfxBinderBaseline()));
@@ -1877,13 +1991,17 @@ export async function startStudio() {
         anchorInput.placeholder = 'center / socket / x,y';
         anchorInput.value = formatVfxAnchor(row.anchor);
         anchorInput.dataset.vfxEdit = 'anchor';
+        anchorInput.addEventListener('input', () => { anchorInput.dataset.draft = 'true'; });
         anchorInput.addEventListener('change', () => {
           const parsed = parseVfxAnchor(anchorInput.value);
           if (parsed === null) {
-            if (vfxBinderStatus) vfxBinderStatus.textContent = 'Anchor must be empty, a socket name, or x,y numbers.';
+            setVfxBinderStatus({ type: 'message', message: 'Anchor must be empty, a socket name, or x,y numbers.' });
             anchorInput.value = formatVfxAnchor(row.anchor);
+            delete anchorInput.dataset.draft;
             return;
           }
+          anchorInput.value = formatVfxAnchor(parsed);
+          delete anchorInput.dataset.draft;
           commitVfxOverrides(updateVfxRef(state.overrides, state.action, row.index, { anchor: parsed }, vfxBinderBaseline()));
         });
         anchorField.append(anchorInput);
@@ -1893,16 +2011,22 @@ export async function startStudio() {
         offsetXInput.step = '1';
         offsetXInput.value = String(row.offset?.x ?? 0);
         offsetXInput.dataset.vfxEdit = 'offsetX';
+        offsetXInput.addEventListener('input', () => { offsetXInput.dataset.draft = 'true'; });
         const offsetYField = el('label', 'vfx-binding-field', 'Offset Y');
         const offsetYInput = document.createElement('input');
         offsetYInput.type = 'number';
         offsetYInput.step = '1';
         offsetYInput.value = String(row.offset?.y ?? 0);
         offsetYInput.dataset.vfxEdit = 'offsetY';
+        offsetYInput.addEventListener('input', () => { offsetYInput.dataset.draft = 'true'; });
         const commitOffset = () => {
           const x = Number(offsetXInput.value);
           const y = Number(offsetYInput.value);
           if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+          offsetXInput.value = String(x);
+          offsetYInput.value = String(y);
+          delete offsetXInput.dataset.draft;
+          delete offsetYInput.dataset.draft;
           commitVfxOverrides(updateVfxRef(state.overrides, state.action, row.index, { offset: { x, y } }, vfxBinderBaseline()));
         };
         offsetXInput.addEventListener('change', commitOffset);
@@ -1913,16 +2037,34 @@ export async function startStudio() {
         removeButton.type = 'button';
         removeButton.dataset.vfxRemove = String(row.index);
         removeButton.addEventListener('click', () => {
+          const label = vfxAssetLabel(row.vfxId);
           commitVfxOverrides(removeVfxRef(state.overrides, state.action, row.index, vfxBinderBaseline()));
-          if (vfxBinderStatus) vfxBinderStatus.textContent = `Removed ${vfxAssetLabel(row.vfxId)} from ${state.action}`;
+          setVfxBinderStatus({ type: 'message', message: `Removed ${label} from ${state.action}` });
         });
         controls.append(layerField, triggerField, anchorField, offsetXField, offsetYField, removeButton);
         item.append(head, controls);
         vfxBindings.append(item);
       }
+      if (drafts.size > 0) {
+        for (const control of vfxBindings.querySelectorAll('[data-vfx-row] [data-vfx-edit]')) {
+          const rowNode = control.closest('[data-vfx-row]');
+          const rowIndex = rowNode?.dataset?.vfxRow;
+          const key = `${rowIndex}:${control.dataset.vfxEdit}`;
+          if (!drafts.has(key)) continue;
+          if (syncVfxBinderControl(control, drafts.get(key))) control.dataset.draft = 'true';
+        }
+      }
+      if (focusKey) {
+        if (!restoreVfxBinderFocus(vfxBindings, focusKey)) {
+          const fallback = vfxBindButton && !vfxBindButton.disabled
+            ? vfxBindButton
+            : vfxResetButton && !vfxResetButton.disabled ? vfxResetButton : null;
+          fallback?.focus();
+        }
+      }
     }
-    if (vfxBinderStatus && !vfxBindings?.children.length) {
-      vfxBinderStatus.textContent = state.apiStatus === 'read-only' ? 'Read-only preview: use Copy/Download JSON in Slot Editor to keep overrides.' : '';
+    if (vfxBinderStatus && model.rows.length === 0) {
+      setVfxBinderStatus({ type: 'message', message: state.apiStatus === 'read-only' ? 'Read-only preview: use Copy/Download JSON in Slot Editor to keep overrides.' : '' });
     }
   };
   const bindSelectedVfx = () => {
@@ -1930,12 +2072,12 @@ export async function startStudio() {
     if (!asset) return;
     const next = bindVfxRef(state.overrides, state.action, { vfxId: asset.id, layer: 'front', triggerFrame: 0 }, vfxBinderBaseline());
     commitVfxOverrides(next);
-    if (vfxBinderStatus) vfxBinderStatus.textContent = `Bound ${asset.label} to ${state.action}`;
+    setVfxBinderStatus({ type: 'message', message: `Bound ${asset.label} to ${state.action}` });
   };
   const resetActionVfx = () => {
     const next = resetVfxOverride(state.overrides, state.action);
     commitVfxOverrides(next);
-    if (vfxBinderStatus) vfxBinderStatus.textContent = `Reset ${state.action} to rig default`;
+    setVfxBinderStatus({ type: 'message', message: `Reset ${state.action} to rig default` });
   };
   const syncVfxToggle = () => {
     const toggleState = vfxToggleState(vfxEnabled);
@@ -2051,7 +2193,7 @@ export async function startStudio() {
         vfxBindButton.dataset.vfxId = '';
       }
       if (state) renderAll();
-      if (vfxBinderStatus) vfxBinderStatus.textContent = 'VFX bank unavailable — bindings list remains editable.';
+      setVfxBinderStatus({ type: 'message', message: 'VFX bank unavailable — bindings list remains editable.' });
     }
   };
   const trimSpriteToOpaque = (sprite) => {
@@ -2170,14 +2312,14 @@ export async function startStudio() {
       }
       button.append(thumb, el('span', 'item-label', item.label));
       button.addEventListener('click', () => {
-        if (kind === 'weapon') {
-          equipWeapon(item.id);
-          for (const [id, node] of buttons) node.setAttribute('aria-pressed', String(id === item.id));
-          return;
-        }
-        state.hat = item.id;
-        for (const [id, node] of buttons) node.setAttribute('aria-pressed', String(id === item.id));
-        onCharacterGearChanged(kind);
+          if (kind === 'weapon') {
+            equipWeapon(item.id);
+            syncPressedState(buttons.values(), item.id);
+            return;
+          }
+          state.hat = item.id;
+          syncPressedState(buttons.values(), item.id);
+          onCharacterGearChanged(kind);
       });
       buttons.set(item.id, button);
       container.append(button);
@@ -2200,6 +2342,7 @@ export async function startStudio() {
   };
 
   const applyAction = (id) => {
+    if (state.action !== id) setVfxBinderStatus({ type: 'action' });
     state.action = id;
     state.frame = 0;
     const nextAction = bundle.actions[id];
@@ -2815,14 +2958,9 @@ export async function startStudio() {
     if (!state.saveEnabled) return;
     const requestRigId = rigEntry?.id;
     const targetState = state;
-    const payload = compactOverrides(targetState.overrides);
     const endpoint = slotsApiUrl(requestRigId ?? '', rigs.length > 1);
     try {
-      const response = await fetch(endpoint, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const response = await putSlotOverrides(fetch, endpoint, targetState.overrides);
       if (!response.ok) {
         const error = await response.json().catch(() => null);
         const issues = Array.isArray(error?.issues) ? ` (${error.issues[0]?.path ?? 'schema'}: ${error.issues[0]?.message ?? 'invalid'})` : '';
@@ -2918,6 +3056,13 @@ export async function startStudio() {
 
   for (const button of tabButtons) {
     button.addEventListener('click', () => setTab(button.dataset.tab));
+    button.addEventListener('keydown', (event) => {
+      const nextTab = nextTabForKeyboard(tabButtons.map((tab) => tab.dataset.tab), button.dataset.tab, event.key);
+      if (!nextTab) return;
+      event.preventDefault();
+      setTab(nextTab);
+      tabButtons.find((tab) => tab.dataset.tab === nextTab)?.focus();
+    });
   }
   paletteSearch?.addEventListener('input', () => {
     paletteQuery = paletteSearch.value;
@@ -2931,13 +3076,14 @@ export async function startStudio() {
     const id = equipmentWeapon.value || null;
     if (id === state.weapon) return;
     equipWeapon(id);
-    renderItemGroup(weaponList, 'weapon', state.weapon);
+    syncPressedState(weaponList.querySelectorAll('.item-card'), state.weapon);
   });
   equipmentHeadgear?.addEventListener('change', () => {
     const id = equipmentHeadgear.value || null;
     if (id === state.hat) return;
     state.hat = id;
     onCharacterGearChanged('hat');
+    syncPressedState(hatList.querySelectorAll('.item-card'), state.hat);
   });
   for (const button of slotSelector.querySelectorAll('[data-slot]')) {
     button.addEventListener('click', () => {
@@ -3205,28 +3351,16 @@ export async function startStudio() {
     }
     if (sheetOpen) return;
     const target = event.target;
-    const isTextInput = target instanceof HTMLInputElement && (target.type === 'number' || target.type === 'text');
-    if (state.tab === 'slots' && !isTextInput && event.key.startsWith('Arrow')) {
-      const step = event.shiftKey ? 5 : 1;
-      const xKey = state.scope === 'all' ? 'offset.x' : 'dx';
-      const yKey = state.scope === 'all' ? 'offset.y' : 'dy';
+    const nudge = slotArrowNudge(event, { tab: state.tab, scope: state.scope });
+    if (nudge) {
+      event.preventDefault();
       const current = currentOverridesForDisplay();
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        event.preventDefault();
-        const delta = event.key === 'ArrowRight' ? step : -step;
-        const value = Math.max(-AXIS_LIMIT, Math.min(AXIS_LIMIT, (current[xKey] ?? 0) + delta));
-        setOverrideValue(xKey, value);
-        syncEditorValues();
-      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-        event.preventDefault();
-        const delta = event.key === 'ArrowDown' ? step : -step;
-        const value = Math.max(-AXIS_LIMIT, Math.min(AXIS_LIMIT, (current[yKey] ?? 0) + delta));
-        setOverrideValue(yKey, value);
-        syncEditorValues();
-      }
+      const value = Math.max(-AXIS_LIMIT, Math.min(AXIS_LIMIT, (current[nudge.key] ?? 0) + nudge.delta));
+      setOverrideValue(nudge.key, value);
+      syncEditorValues();
       return;
     }
-    if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return;
+    if (isEditableTarget(target)) return;
     if (event.code === 'Space') {
       if (target instanceof HTMLElement && target.closest('button, summary, select, a[href], [contenteditable="true"]')) return;
       event.preventDefault();

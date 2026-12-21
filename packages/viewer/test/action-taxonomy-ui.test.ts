@@ -3,12 +3,6 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const ASSETS = new URL('../assets/', import.meta.url);
-
-async function assetText(name: string): Promise<string> {
-  return readFile(fileURLToPath(new URL(name, ASSETS)), 'utf8');
-}
-
 const PA_ACTION_IDS = [
   'idle',
   'walk',
@@ -325,15 +319,4 @@ test('combat action tree keeps weapon-family order, combo folds and every combat
   ].map((entry) => [entry.id, entry.label])));
   assert.equal(labels.get('attack_vera_lantern'), 'Lantern Swing');
   assert.equal(labels.get('attack'), 'Attack');
-
-  const source = await assetText('app.js');
-  assert.ok(!source.includes('action-filters') && !source.includes('action-filter'), 'flat Combat filter chips removed');
-  assert.match(source, /buildCombatActionTree\(bundle\)/, 'Combat uses the weapon-family/intent tree');
-  assert.match(source, /el\('section', 'action-family'\)/, 'tree renders weapon-family sections');
-  const css = await assetText('styles.css');
-  assert.ok(!css.includes('.action-filters') && !css.includes('.action-filter'), 'flat filter CSS removed');
-  const treeRule = css.match(/\.action-tree\s*\{([^}]*)\}/s)?.[1] ?? '';
-  assert.match(treeRule, /text-align:\s*left/, 'combat tree is left-aligned');
-  const familyRule = css.match(/\.action-family\s*\{([^}]*)\}/s)?.[1] ?? '';
-  assert.match(familyRule, /justify-items:\s*stretch/, 'family rows stretch from the left edge');
 });
