@@ -122,6 +122,28 @@ export function vfxGalleryItems(bank) {
 export function vfxToggleState(enabled) {
   return { ariaPressed: enabled ? 'true' : 'false', label: enabled ? 'VFX on' : 'VFX off' };
 }
+export function applyVfxUnavailableState(controls, error) {
+  if (controls.rafId !== null && controls.rafId !== undefined) {
+    (controls.cancelAnimationFrame ?? globalThis.cancelAnimationFrame)?.(controls.rafId);
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  controls.toggle.disabled = true;
+  controls.toggle.setAttribute('aria-pressed', 'false');
+  controls.toggle.textContent = 'VFX unavailable';
+  for (const button of controls.gallery?.querySelectorAll('button') ?? []) {
+    button.disabled = true;
+    button.setAttribute('aria-pressed', 'false');
+  }
+  controls.previewRig?.setAttribute('paused', 'true');
+  controls.previewRig?.setAttribute('show-vfx', 'false');
+  controls.previewToggle.disabled = true;
+  controls.previewToggle.setAttribute('aria-pressed', 'false');
+  controls.previewToggle.textContent = 'Unavailable';
+  controls.preview?.setAttribute('aria-label', 'VFX preview unavailable');
+  controls.previewMeta.textContent = 'VFX unavailable';
+  controls.status.textContent = `VFX bank unavailable: ${message}`;
+  return { rafId: null, playing: false, enabled: false, selectedId: null, bank: null };
+}
 export function vfxActionFrameIndex(asset, actionFrame, triggerFrame = 0) {
   const frameCount = Math.max(1, Math.floor(asset.strip.width / asset.cell));
   const localFrame = Math.max(0, Math.trunc(actionFrame) - Math.trunc(triggerFrame));
@@ -1520,11 +1542,20 @@ export async function startStudio() {
       stageFrameCache.clear();
       if (state) renderAll();
     } catch (error) {
-      vfxToggle.disabled = true;
-      vfxPreviewToggle.disabled = true;
-      vfxPreviewMeta.textContent = 'VFX unavailable';
-      vfxStatus.textContent = `VFX bank unavailable: ${error instanceof Error ? error.message : String(error)}`;
+      ({ rafId: vfxRafId, playing: vfxPlaying, enabled: vfxEnabled, selectedId: selectedVfxId, bank: vfxBank } = applyVfxUnavailableState({
+        toggle: vfxToggle,
+        gallery: vfxGallery,
+        preview: vfxPreview,
+        previewRig: vfxPreviewRig,
+        previewToggle: vfxPreviewToggle,
+        previewMeta: vfxPreviewMeta,
+        status: vfxStatus,
+        rafId: vfxRafId,
+      }, error));
+      vfxBankVersion += 1;
+      stageFrameCache.clear();
       drawVfxPreview();
+      if (state) renderAll();
     }
   };
   const trimSpriteToOpaque = (sprite) => {

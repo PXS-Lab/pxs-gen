@@ -51,6 +51,25 @@ interface ViewerVfxViewport {
 
 type ViewerVfxAnchor = string | { x: number; y: number } | undefined;
 
+interface FakeVfxControl {
+  disabled: boolean;
+  textContent: string;
+  setAttribute(name: string, value: string): void;
+  getAttribute(name: string): string | null;
+}
+
+interface ViewerVfxUnavailableControls {
+  toggle: FakeVfxControl;
+  gallery: { querySelectorAll(selector: string): Iterable<FakeVfxControl> };
+  preview?: FakeVfxControl;
+  previewRig?: FakeVfxControl;
+  previewToggle: FakeVfxControl;
+  previewMeta: FakeVfxControl;
+  status: FakeVfxControl;
+  rafId?: number | null;
+  cancelAnimationFrame?: (handle: number) => void;
+}
+
 interface ViewerAppModule {
   TOPDOWN_DIRECTIONS: readonly string[];
   DEFAULT_LAYER_ORDER: readonly string[];
@@ -78,6 +97,10 @@ interface ViewerAppModule {
   ): Promise<ViewerVfxBank>;
   vfxGalleryItems(bank: ViewerVfxBank): readonly { id: string; label: string }[];
   vfxToggleState(enabled: boolean): { ariaPressed: 'true' | 'false'; label: 'VFX on' | 'VFX off' };
+  applyVfxUnavailableState(
+    controls: ViewerVfxUnavailableControls,
+    error: unknown,
+  ): { rafId: null; playing: false; enabled: false; selectedId: null; bank: null };
   vfxPreviewFrameIndex(asset: ViewerVfxAsset, elapsedMs: number): number;
   vfxPreviewBundle(asset: ViewerVfxAsset): ViewerVfxPreviewBundle;
   vfxActionFrameIndex(asset: ViewerVfxAsset, actionFrame: number, triggerFrame?: number): number;
@@ -314,6 +337,62 @@ test('Viewer VFX helpers load banks, list 19 assets, expose toggle state and sel
   assert.deepEqual([0, 99, 100, 299, 300, 650].map((ms) => app.vfxPreviewFrameIndex(asset, ms)), [0, 0, 1, 2, 0, 0]);
   const nonLooping = { ...asset, loop: false };
   assert.deepEqual([0, 100, 299, 300, 1000].map((ms) => app.vfxPreviewFrameIndex(nonLooping, ms)), [0, 1, 2, 2, 2]);
+});
+
+test('Viewer VFX bank failure resets all VFX controls to a disabled, unpressed, non-playing state', async () => {
+  const app = await loadViewerApp();
+  const fakeControl = () => {
+    const attrs = new Map<string, string>();
+    return {
+      disabled: false,
+      textContent: '',
+      setAttribute(name: string, value: string) { attrs.set(name, value); },
+      getAttribute(name: string) { return attrs.get(name) ?? null; },
+    };
+  };
+  const toggle = fakeControl();
+  const galleryButton = fakeControl();
+  const galleryButton2 = fakeControl();
+  const preview = fakeControl();
+  const previewRig = fakeControl();
+  const previewToggle = fakeControl();
+  const previewMeta = fakeControl();
+  const status = fakeControl();
+  toggle.textContent = 'VFX on';
+  toggle.setAttribute('aria-pressed', 'true');
+  previewToggle.textContent = 'Pause';
+  previewToggle.setAttribute('aria-pressed', 'true');
+  galleryButton.setAttribute('aria-pressed', 'true');
+  const canceled: number[] = [];
+  const reset = app.applyVfxUnavailableState({
+    toggle,
+    gallery: { querySelectorAll: () => [galleryButton, galleryButton2] },
+    preview,
+    previewRig,
+    previewToggle,
+    previewMeta,
+    status,
+    rafId: 42,
+    cancelAnimationFrame: (handle: number) => canceled.push(handle),
+  }, new Error('HTTP 404'));
+
+  assert.deepEqual(canceled, [42]);
+  assert.equal(toggle.disabled, true);
+  assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(toggle.textContent, 'VFX unavailable');
+  for (const button of [galleryButton, galleryButton2]) {
+    assert.equal(button.disabled, true);
+    assert.equal(button.getAttribute('aria-pressed'), 'false');
+  }
+  assert.equal(previewRig.getAttribute('paused'), 'true');
+  assert.equal(previewRig.getAttribute('show-vfx'), 'false');
+  assert.equal(previewToggle.disabled, true);
+  assert.equal(previewToggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(previewToggle.textContent, 'Unavailable');
+  assert.equal(preview.getAttribute('aria-label'), 'VFX preview unavailable');
+  assert.equal(previewMeta.textContent, 'VFX unavailable');
+  assert.equal(status.textContent, 'VFX bank unavailable: HTTP 404');
+  assert.deepEqual(reset, { rafId: null, playing: false, enabled: false, selectedId: null, bank: null });
 });
 
 test('Viewer VFX preview helpers build a transparent bundle and select action-relative frames', async () => {
