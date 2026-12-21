@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "attack_polearm",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 131,
+  "loop": true,
+  "weaponSocket": "hand_R",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "attack_polearm",
+    "category": "combat",
+    "weaponClass": "polearm",
+    "styleVariant": "default",
+    "aliases": ["attack_polearm"]
+  },
+  "frames": [
+    { "bob": -1.4, "leanDeg": -8, "legRFwd": -3.0, "legLFwd": 3.4, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -116, "armLSwing": 30, "elbowRBend": 48, "elbowLBend": 24 },
+    { "bob": -1.8, "leanDeg": 13, "legRFwd": 4.8, "legLFwd": -5.4, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 62, "armLSwing": -46, "elbowRBend": 6, "elbowLBend": 34 },
+    { "bob": -1.4, "leanDeg": 10, "legRFwd": 3.8, "legLFwd": -4.4, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 44, "armLSwing": -38, "elbowRBend": 14, "elbowLBend": 30 },
+    { "bob": -0.6, "leanDeg": 2, "legRFwd": 0.8, "legLFwd": -1.0, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 12, "armLSwing": -10, "elbowRBend": 26, "elbowLBend": 24 }
+  ]
+}

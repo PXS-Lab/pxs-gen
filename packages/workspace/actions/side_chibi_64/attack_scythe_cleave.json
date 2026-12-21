@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "pxs-action/1",
+  "id": "attack_scythe_cleave",
+  "profile": "side_chibi_64",
+  "direction": "R",
+  "frameDurationMs": 135,
+  "loop": false,
+  "weaponSocket": "hand_R",
+  "preserveAirLift": false,
+  "taxonomy": {
+    "canonicalId": "scythe_cleave",
+    "category": "combat",
+    "weaponClass": "scythe",
+    "styleVariant": "default",
+    "aliases": ["attack_scythe_cleave", "attack_vera_scythe"]
+  },
+  "frames": [
+    { "bob": -1.2, "leanDeg": -4, "legRFwd": -1.8, "legLFwd": 2.2, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -86, "armLSwing": 30, "elbowRBend": 50, "elbowLBend": 36 },
+    { "bob": -2.6, "leanDeg": -10, "legRFwd": -2.8, "legLFwd": 3.2, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -142, "armLSwing": 42, "elbowRBend": 44, "elbowLBend": 24 },
+    { "bob": -2.0, "leanDeg": 13, "legRFwd": 4.8, "legLFwd": -5.4, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 54, "armLSwing": -46, "elbowRBend": 6, "elbowLBend": 36 },
+    { "bob": -0.6, "leanDeg": 2, "legRFwd": 1.0, "legLFwd": -1.2, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 16, "armLSwing": -12, "elbowRBend": 26, "elbowLBend": 24 }
+  ]
+}
