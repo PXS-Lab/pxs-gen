@@ -38,6 +38,29 @@ export function defaultZoomForCell(cell) {
   const presets = zoomPresetsForCell(cell);
   return presets.includes(8) ? 8 : presets[0];
 }
+export const SHEET_SCALES = [1, 2, 4, 8];
+export const DEFAULT_SHEET_SCALE = 4;
+export function stageCanvasSize(viewport, zoom) {
+  return { width: viewport.width * zoom, height: viewport.height * zoom };
+}
+export function sheetExportSize(frames, viewport, scale) {
+  const resolved = SHEET_SCALES.includes(scale) ? scale : DEFAULT_SHEET_SCALE;
+  return { width: frames * viewport.width * resolved, height: viewport.height * resolved };
+}
+export function sheetScaleLabels(frames, scale) {
+  const resolved = SHEET_SCALES.includes(scale) ? scale : DEFAULT_SHEET_SCALE;
+  return { meta: `${frames} frames at ${resolved}×`, download: `Download PNG · ${resolved}×` };
+}
+export function focusableSheetControls(modal) {
+  if (!modal) return [];
+  return [...modal.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+}
+export function trapFocusTarget(controls, active, backwards) {
+  if (controls.length === 0) return null;
+  const current = controls.indexOf(active);
+  if (current === -1) return backwards ? controls[controls.length - 1] : controls[0];
+  return controls[(current + (backwards ? -1 : 1) + controls.length) % controls.length];
+}
 export function directionModeForBundle(bundle) {
   const actions = Object.values(bundle?.actions ?? {});
   const multi = actions.filter((action) => action && action.directions && typeof action.directions === 'object');
@@ -813,6 +836,7 @@ export async function startStudio() {
       flip: false,
       dir: defaultDir,
       zoom: defaultZoomForCell(rb.cell),
+      sheetScale: DEFAULT_SHEET_SCALE,
       tab: 'studio',
       slot: slotChoices[0] ?? 'hair_top',
       target: 'slot',
@@ -867,6 +891,8 @@ export async function startStudio() {
   const openSheetButton = byId('open-sheet-btn');
   const closeSheetButton = byId('sheet-close');
   const sheetCanvas = byId('sheet-canvas');
+  const sheetScaleGroup = byId('sheet-scale');
+  const sheetScaleButtons = sheetScaleGroup ? [...sheetScaleGroup.querySelectorAll('button')] : [];
   const sheetBackground = ['.topbar', '.studio', '.footer'].map((selector) => document.querySelector(selector));
   const actionTabs = byId('action-tabs');
   const weaponList = byId('weapon-list');
@@ -895,7 +921,6 @@ export async function startStudio() {
   const frameReadout = byId('frame-readout');
   const zoomCaption = byId('zoom-caption');
   const sheetMeta = byId('sheet-meta');
-  const rigFootnote = byId('rig-footnote');
   const studioPanel = byId('studio-panel');
   const slotEditor = byId('slot-editor');
   const tabButtons = [...document.querySelectorAll('.side-tab')];
@@ -1232,17 +1257,38 @@ export async function startStudio() {
     return false;
   };
 
-  const syncMeta = () => {
-    const action = currentAction();
-    const info = currentViewInfo();
-    const view = info.view;
+  const footerStatusText = () => {
     const multi = hasMultiDir();
+    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
+    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
+    return `${bundle.id} · ${outfitLabel(state.outfit)} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${multi ? '' : (state.flip ? ' · mirrored L' : '')}`;
+  };
+
+  const syncSheetScaleUi = () => {
     const n = frameCount();
+    const scale = SHEET_SCALES.includes(state.sheetScale) ? state.sheetScale : DEFAULT_SHEET_SCALE;
+    state.sheetScale = scale;
+    for (const button of sheetScaleButtons) {
+      button.setAttribute('aria-pressed', String(Number(button.dataset.sheetScale) === scale));
+    }
+    const labels = sheetScaleLabels(n, scale);
+    downloadButton.textContent = labels.download;
+    const info = currentViewInfo();
+    const multi = hasMultiDir();
     const dirTag = multi ? ` · ${state.dir}${info.mirrored ? ` (mirrors ${info.key})` : ''}` : '';
     const flipTag = multi ? '' : (state.flip ? ' · L' : '');
+    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
+    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
+    sheetMeta.textContent = `${state.action}${dirTag} · ${outfitLabel(state.outfit)} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${flipTag} · ${labels.meta}`;
+  };
+
+  const syncMeta = () => {
+    const action = currentAction();
+    const multi = hasMultiDir();
+    const n = frameCount();
     actionTitle.textContent = actionLabel(state.action, action);
     actionMeta.textContent = `${n} frames · ${action.frameDurationMs} ms · ${action.loop ? 'loop' : 'non-loop'}`;
-    frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
+    frameReadout.textContent = `Frame ${state.frame + 1} / ${n}`;
     zoomCaption.textContent = `Warm paper ${state.zoom}× · nearest-neighbor`;
     outlineToggle.checked = state.outline;
     slotsToggle.setAttribute('aria-pressed', String(state.crosshair));
@@ -1255,18 +1301,8 @@ export async function startStudio() {
     flipButton.textContent = state.flip ? 'Flip R' : 'Flip L';
     playButton.setAttribute('aria-pressed', String(state.playing));
     playButton.textContent = state.playing ? 'Pause' : 'Play';
-    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
-    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
-    const outfitText = outfitLabel(state.outfit);
-    sheetMeta.textContent = `${state.action}${dirTag} · ${outfitText} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${flipTag} · ${n} frames at 4×`;
-    downloadButton.textContent = `Download PNG · ${state.zoom}×`;
-    rigFootnote.textContent = view.zOrder
-      ? `Layer order · ${view.zOrder.join(' → ')} · ${state.outline ? 'outline ON' : 'outline OFF'} · LUT ${state.palette}`
-      : `Z0 weapon_float/back · Z1 hair_back · Z2 base_body · Z3 ${outfitText} · Z4 hair_bangs · Z5 hair_top · Z6 headgear · Z7 hand · ${state.outline ? 'outline ON' : 'outline OFF'} · LUT ${state.palette}`;
-    statusLine.textContent = `${bundle.id} · ${state.action}${dirTag} ${state.frame + 1}/${n} · ${outfitText} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${multi ? '' : (state.flip ? ' · mirrored L' : '')}`;
-    const extractionKey = multi ? `${state.action}:${info.key}` : state.action;
-    const dur = bundle.telemetry?.extraction?.[extractionKey];
-    if (dur) rigFootnote.title = `leak_pct=${dur.leak_pct}% · floatingFootAlert=${dur.floatingFootAlert}`;
+    syncSheetScaleUi();
+    statusLine.textContent = footerStatusText();
     applyStatusError();
   };
 
@@ -1418,8 +1454,7 @@ export async function startStudio() {
   const drawStage = () => {
     if (stageFrameCache.size > 192) stageFrameCache.clear();
     const frame = frameCanvas(state, state.frame);
-    const cw = vp.width * state.zoom;
-    const ch = vp.height * state.zoom;
+    const { width: cw, height: ch } = stageCanvasSize(vp, state.zoom);
     if (stageCanvas.width !== cw || stageCanvas.height !== ch) {
       stageCanvas.width = cw;
       stageCanvas.height = ch;
@@ -1436,10 +1471,9 @@ export async function startStudio() {
   let sheetOpen = false;
   const drawSheet = () => {
     if (!sheetOpen) return;
-    const sheetScale = 4;
     const n = frameCount();
-    const w = n * vp.width * sheetScale;
-    const h = vp.height * sheetScale;
+    const sheetScale = SHEET_SCALES.includes(state.sheetScale) ? state.sheetScale : DEFAULT_SHEET_SCALE;
+    const { width: w, height: h } = sheetExportSize(n, vp, sheetScale);
     if (sheetCanvas.width !== w || sheetCanvas.height !== h) {
       sheetCanvas.width = w;
       sheetCanvas.height = h;
@@ -1460,6 +1494,7 @@ export async function startStudio() {
     sheetBackdropPressed = false;
     sheetModal.hidden = false;
     for (const node of sheetBackground) if (node) node.inert = true;
+    syncSheetScaleUi();
     drawSheet();
     closeSheetButton.focus();
   };
@@ -2340,7 +2375,7 @@ export async function startStudio() {
     const endpoint = slotsApiUrl(requestRigId ?? '', rigs.length > 1);
     try {
       const response = await fetch(endpoint, {
-        method: 'POST',
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -2584,13 +2619,7 @@ export async function startStudio() {
 
   const syncFrameOnly = () => {
     const n = frameCount();
-    const info = currentViewInfo();
-    const multi = hasMultiDir();
-    const dirTag = multi ? ` · ${state.dir}${info.mirrored ? ` (mirrors ${info.key})` : ''}` : '';
-    frameReadout.textContent = `Frame ${state.frame + 1} / ${n} · ${state.zoom}× paper`;
-    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
-    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
-    statusLine.textContent = `${bundle.id} · ${state.action}${dirTag} ${state.frame + 1}/${n} · ${outfitLabel(state.outfit)} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${multi ? '' : (state.flip ? ' · mirrored L' : '')}`;
+    frameReadout.textContent = `Frame ${state.frame + 1} / ${n}`;
     applyStatusError();
     if (state.tab === 'slots' && state.scope === 'frame') syncEditorValues();
   };
@@ -2644,6 +2673,16 @@ export async function startStudio() {
 
   openSheetButton?.addEventListener('click', openSheet);
   closeSheetButton?.addEventListener('click', closeSheet);
+  for (const button of sheetScaleButtons) {
+    button.addEventListener('click', () => {
+      if (!state || !bundle) return;
+      const next = Number(button.dataset.sheetScale);
+      if (!SHEET_SCALES.includes(next)) return;
+      state.sheetScale = next;
+      syncSheetScaleUi();
+      drawSheet();
+    });
+  }
   sheetModal?.addEventListener('pointerdown', (event) => {
     sheetBackdropPressed = event.target === sheetModal;
   });
@@ -2653,11 +2692,12 @@ export async function startStudio() {
   });
 
   downloadButton.addEventListener('click', () => {
-    const scale = state.zoom;
+    const scale = SHEET_SCALES.includes(state.sheetScale) ? state.sheetScale : DEFAULT_SHEET_SCALE;
     const n = frameCount();
+    const { width, height } = sheetExportSize(n, vp, scale);
     const canvas = document.createElement('canvas');
-    canvas.width = n * vp.width * scale;
-    canvas.height = vp.height * scale;
+    canvas.width = width;
+    canvas.height = height;
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
     for (let i = 0; i < n; i += 1) {
@@ -2689,9 +2729,9 @@ export async function startStudio() {
     }
     if (sheetOpen && event.key === 'Tab') {
       event.preventDefault();
-      const controls = [downloadButton, closeSheetButton];
-      const current = controls.indexOf(document.activeElement);
-      controls[(current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
+      const controls = focusableSheetControls(sheetModal);
+      const next = trapFocusTarget(controls, document.activeElement, event.shiftKey);
+      if (next) next.focus();
       return;
     }
     if (sheetOpen) return;

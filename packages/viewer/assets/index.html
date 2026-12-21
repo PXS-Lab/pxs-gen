@@ -68,7 +68,10 @@
         </div>
         <div class="stage-caption">
           <span id="frame-readout">Frame 1 / 4</span>
-          <span id="zoom-caption">Warm paper 8× · nearest-neighbor</span>
+          <div class="stage-caption-controls">
+            <span id="zoom-caption">Warm paper · nearest-neighbor</span>
+            <div class="segmented stage-zoom" id="zoom-list" role="group" aria-label="Zoom"></div>
+          </div>
         </div>
       </div>
 
@@ -142,17 +145,6 @@
           <span class="badge">16 colors</span>
         </div>
         <div class="palette-list" id="palette-list" role="group" aria-label="Palette"></div>
-      </section>
-
-      <section class="card compact" aria-labelledby="zoom-title">
-        <div class="card-head">
-          <div>
-            <span class="eyebrow">VIEWPORT</span>
-            <h2 id="zoom-title">Zoom</h2>
-          </div>
-        </div>
-        <div class="zoom-row" id="zoom-list" role="group" aria-label="Zoom"></div>
-        <p class="micro" id="rig-footnote">Z0–Z8 layered rig · base_body · outfits · hair · gear · LUT swap</p>
       </section>
 
       </div>
@@ -275,7 +267,13 @@
           <p id="sheet-meta">Loading sheet…</p>
         </div>
         <div class="sheet-actions">
-          <button id="download-png" class="btn accent" type="button">Download PNG</button>
+          <div class="segmented sheet-scale" id="sheet-scale" role="group" aria-label="Sheet export scale">
+            <button type="button" data-sheet-scale="1" aria-pressed="false">1×</button>
+            <button type="button" data-sheet-scale="2" aria-pressed="false">2×</button>
+            <button type="button" data-sheet-scale="4" aria-pressed="true">4×</button>
+            <button type="button" data-sheet-scale="8" aria-pressed="false">8×</button>
+          </div>
+          <button id="download-png" class="btn accent" type="button">Download PNG · 4×</button>
           <button id="sheet-close" class="btn" type="button">Close</button>
         </div>
       </div>

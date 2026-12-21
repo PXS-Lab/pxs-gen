@@ -73,6 +73,8 @@ interface ViewerVfxUnavailableControls {
 
 interface ViewerAppModule {
   TOPDOWN_DIRECTIONS: readonly string[];
+  SHEET_SCALES: readonly number[];
+  DEFAULT_SHEET_SCALE: number;
   ISO8_DIRECTIONS: readonly string[];
   ISO8_MIRRORS: Readonly<Record<string, { from: string; flipX: boolean }>>;
   DEFAULT_LAYER_ORDER: readonly string[];
@@ -126,6 +128,11 @@ interface ViewerAppModule {
     palettes: string;
     baseColors: number;
   };
+  stageCanvasSize(viewport: ViewerVfxViewport, zoom: number): { width: number; height: number };
+  sheetExportSize(frames: number, viewport: ViewerVfxViewport, scale: number): { width: number; height: number };
+  sheetScaleLabels(frames: number, scale: number): { meta: string; download: string };
+  focusableSheetControls<T>(modal: { querySelectorAll(selector: string): Iterable<T> } | null): T[];
+  trapFocusTarget<T>(controls: readonly T[], active: T | null, backwards: boolean): T | null;
 }
 
 async function loadViewerApp(): Promise<ViewerAppModule> {
@@ -350,7 +357,7 @@ test('viewer layout separates the Action Browser, stage toolbar and direction st
   assert.ok(!inside(playToggle, directionStrip));
 });
 
-test('viewer layout places VFX Gallery below the timeline and keeps Studio to wardrobe, palette and zoom', async () => {
+test('viewer layout places VFX Gallery below the timeline and keeps Studio to wardrobe and palette', async () => {
   const root = parseHtml(await assetText('index.html'));
   const timeline = byDomId(root, 'timeline');
   const vfxCard = descendants(root).find((node) => hasClass(node, 'vfx-card'));
@@ -365,11 +372,15 @@ test('viewer layout places VFX Gallery below the timeline and keeps Studio to wa
   const order = descendants(root);
   assert.ok(order.indexOf(vfxCard) > order.indexOf(timeline), '.vfx-card follows .timeline');
 
-  for (const [id, label] of [['wardrobe-title', 'Wardrobe'], ['palette-title', 'Palette LUT'], ['zoom-title', 'Zoom']] as const) {
+  for (const [id, label] of [['wardrobe-title', 'Wardrobe'], ['palette-title', 'Palette LUT']] as const) {
     const title = byDomId(studio, id);
     assert.ok(title, `Studio exposes ${label}`);
     assert.ok(textContent(title).trim().length > 0);
   }
+  assert.equal(byDomId(studio, 'zoom-title'), undefined, 'Studio no longer hosts the standalone Zoom card');
+  assert.equal(byDomId(root, 'rig-footnote'), undefined, 'verbose debug footnote removed');
+  const zoomList = byDomId(root, 'zoom-list');
+  assert.ok(zoomList && descendants(stagePanel).includes(zoomList), 'stage panel hosts #zoom-list');
   assert.ok(!textContent(studio).includes('VFX Gallery'), 'Studio does not expose the VFX Gallery');
 });
 
@@ -702,6 +713,110 @@ test('shipped cozy_48_iso8 bundle exposes the eight-direction compass order and 
     actions: { walk: { directions: { S: {}, E: {}, N: {} } } },
   };
   assert.equal(app.directionModeForBundle(misleadingProfile), 'topdown4');
+});
+
+test('stage hosts compact zoom without standalone Zoom card or debug footnote', async () => {
+  const root = parseHtml(await assetText('index.html'));
+  const stagePanel = descendants(root).find((node) => hasClass(node, 'stage-panel'));
+  const studio = byDomId(root, 'studio-panel');
+  const zoomList = byDomId(root, 'zoom-list');
+  const zoomCaption = byDomId(root, 'zoom-caption');
+  assert.ok(stagePanel && studio && zoomList && zoomCaption, 'stage panel, Studio, zoom list and caption present');
+  assert.equal(zoomList.attrs.role, 'group');
+  assert.ok(descendants(stagePanel).includes(zoomList), '#zoom-list lives in the stage panel');
+  const caption = descendants(stagePanel).find((node) => hasClass(node, 'stage-caption'));
+  assert.ok(caption && descendants(caption).includes(zoomList), '#zoom-list lives in .stage-caption');
+  assert.equal(byDomId(root, 'zoom-title'), undefined, 'standalone Zoom card removed');
+  assert.equal(byDomId(root, 'rig-footnote'), undefined, 'verbose #rig-footnote removed');
+  assert.ok(!descendants(studio).includes(zoomList), '#zoom-list is not in #studio-panel');
+  assert.ok(textContent(root).includes('Character Studio'), 'exact Character Studio brand preserved');
+
+  const source = await assetText('app.js');
+  assert.ok(!source.includes('rig-footnote'), 'app.js no longer references #rig-footnote');
+  assert.ok(!source.includes('Z0 weapon_float/back'), 'app.js no longer renders verbose Z0..Z7 footnote');
+});
+
+test('stage zoom presets produce at least 40px height deltas and remove canvas clamps', async () => {
+  const app = await loadViewerApp();
+  const css = await assetText('styles.css');
+  assert.ok(!/#stage-canvas\s*\{[^}]*max-height\s*:/s.test(css), '#stage-canvas max-height clamp removed');
+  assert.ok(!/\.stage-paper\s*\{[^}]*max-height\s*:/s.test(css), '.stage-paper max-height clamp lifted');
+  const rigs = [
+    { cell: 32, height: 40 },
+    { cell: 48, height: 60 },
+    { cell: 64, height: 80 },
+    { cell: 128, height: 160 },
+  ];
+  for (const { cell, height } of rigs) {
+    const presets = app.zoomPresetsForCell(cell);
+    const heights = presets.map((zoom) => app.stageCanvasSize({ width: cell, height, baseOffsetY: 0 }, zoom).height);
+    for (let i = 1; i < heights.length; i += 1) {
+      assert.ok(heights[i]! - heights[i - 1]! >= 40, `cell ${cell}: ${presets[i - 1]}×→${presets[i]}× delta >= 40px`);
+    }
+  }
+});
+
+test('Sheet PNG modal exposes independent 1×/2×/4×/8× scale with matching labels and export size', async () => {
+  const app = await loadViewerApp();
+  const root = parseHtml(await assetText('index.html'));
+  const modal = byDomId(root, 'sheet-modal');
+  assert.ok(modal, '#sheet-modal present');
+  const scaleGroup = byDomId(modal, 'sheet-scale');
+  assert.ok(scaleGroup, '#sheet-scale present inside #sheet-modal');
+  assert.equal(scaleGroup.attrs.role, 'group');
+  const scaleButtons = descendants(scaleGroup).filter((node) => node.tag === 'button');
+  assert.deepEqual(scaleButtons.map((node) => node.attrs['data-sheet-scale']), ['1', '2', '4', '8']);
+  assert.deepEqual(scaleButtons.map((node) => textContent(node).trim()), ['1×', '2×', '4×', '8×']);
+  assert.deepEqual(scaleButtons.map((node) => node.attrs['aria-pressed']), ['false', 'false', 'true', 'false'], '4× selected by default');
+  const download = byDomId(modal, 'download-png');
+  assert.ok(download, '#download-png present');
+  assert.equal(textContent(download).trim(), 'Download PNG · 4×', 'default download label matches 4×');
+
+  assert.deepEqual([...app.SHEET_SCALES], [1, 2, 4, 8]);
+  assert.equal(app.DEFAULT_SHEET_SCALE, 4);
+  const viewport = { width: 64, height: 80, baseOffsetY: 14 };
+  for (const scale of app.SHEET_SCALES) {
+    assert.deepEqual(app.sheetExportSize(4, viewport, scale), { width: 256 * scale, height: 80 * scale }, `export size at ${scale}×`);
+    assert.deepEqual(app.sheetScaleLabels(4, scale), {
+      meta: `4 frames at ${scale}×`,
+      download: `Download PNG · ${scale}×`,
+    });
+  }
+});
+
+test('Sheet PNG modal scale controls are inside the Tab focus trap', async () => {
+  const app = await loadViewerApp();
+  const root = parseHtml(await assetText('index.html'));
+  const modal = byDomId(root, 'sheet-modal');
+  assert.ok(modal, '#sheet-modal present');
+  const controls = descendants(modal).filter((node) => node.tag === 'button');
+  assert.equal(controls.filter((node) => node.attrs['data-sheet-scale'] !== undefined).length, 4, 'all four scale controls live in the modal');
+  const ring = controls.map((node) => ({ id: node.attrs.id ?? `scale-${node.attrs['data-sheet-scale']}` }));
+  let selector = '';
+  const found = app.focusableSheetControls({
+    querySelectorAll(query: string) {
+      selector = query;
+      return ring;
+    },
+  });
+  assert.match(selector, /button:not\(\[disabled\]\)/);
+  assert.deepEqual(found.map((node) => node.id), ring.map((node) => node.id), 'trap query includes every modal control');
+  const scaleIndex = ring.findIndex((node) => node.id === 'scale-4');
+  assert.ok(scaleIndex > 0 && scaleIndex < ring.length - 1, 'scale controls sit between modal actions');
+  assert.equal(app.trapFocusTarget(ring, ring[ring.length - 1], false), ring[0]);
+  assert.equal(app.trapFocusTarget(ring, ring[0], true), ring[ring.length - 1]);
+  assert.equal(app.trapFocusTarget(ring, ring[scaleIndex], false), ring[scaleIndex + 1]);
+  assert.equal(app.trapFocusTarget(ring, ring[scaleIndex], true), ring[scaleIndex - 1]);
+});
+
+test('saveOverrides sends PUT to the loopback slots endpoint', async () => {
+  const source = await assetText('app.js');
+  const start = source.indexOf('async function saveOverrides()');
+  const end = source.indexOf('async function loadServerOverrides', start);
+  assert.ok(start >= 0 && end > start, 'saveOverrides() present in app.js');
+  const body = source.slice(start, end);
+  assert.match(body, /method:\s*'PUT'/, 'saveOverrides() uses PUT');
+  assert.ok(!/method:\s*'POST'/.test(body), 'saveOverrides() no longer uses POST');
 });
 
 test('topdown4 and side2 modes keep their existing direction counts and mirrors', async () => {
