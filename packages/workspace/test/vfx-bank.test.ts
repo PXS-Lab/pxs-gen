@@ -13,12 +13,27 @@ const REQUIRED_IDS = [
   'vfx_cast_burst',
   'vfx_roll_ball',
   'vfx_skid_dust',
+  'vfx_arrow_shot',
+  'vfx_dual_cross',
+  'vfx_exhaust_sweat',
+  'vfx_heavy_smash',
+  'vfx_lance_thrust',
+  'vfx_punch_burst',
+  'vfx_sprint_legs',
+  'vfx_sprint_wind',
+  'vfx_torch_flame_stk',
+  'vfx_silver_rapier_thrust',
+  'vfx_silver_scythe_cleave',
+  'vfx_silver_whip_arc',
+  'vfx_silver_reabsorb',
 ] as const;
 
 interface VfxAsset {
   schemaVersion: string;
   id: string;
   label: string;
+  kind?: string;
+  tags?: readonly string[];
   frameDurationMs: number;
   loop: boolean;
   cell: number;
@@ -79,9 +94,88 @@ const EXPECTED_FRAME_HASHES: Record<(typeof REQUIRED_IDS)[number], readonly stri
     '112d4873a118556c29288dd20722450cc90c74819c39fd436a6b306827ade7ad',
     '562b03e00f7ea87f97b5a3c9dcbe0b79639f9d11dee9b7c528d58f888e22da5d',
   ],
+  vfx_arrow_shot: [
+    'b281828c6c6eb5bf3db9584806ae92a05401d4a34059356d4db18c97a21771b0',
+    '4d252654f291db7fc5ccd098330f397639523a957eda3dedf558dfcdfc47fde2',
+    'a7140053b0cf265cd824590cfa9d65033bbe5840ee2c2489350a3dd60f3db115',
+    'e638f2a6275b47ad4a267566c937558bda92fc9ba0bc0b3076560804acfc866a',
+  ],
+  vfx_dual_cross: [
+    '60b9b960be3fcef91f6c315b51eaa45991e0dbdf1cbbe680e3f825e375c5a401',
+    'e81a2fe3e40900f2adb80ffc98afa9fca07f2203a0ca8efc63870a361b8ec141',
+    '9f5f66851b2710306c794f52049a14c7ee4bd3112e495cf4226703fc86adf8a6',
+    '29dee1100d1c23c851f1e4d12dd3b7d0a54587cd571e2a9b3f24504e52ddaf23',
+  ],
+  vfx_exhaust_sweat: [
+    'adc0e0d73c233d07b62f21c6a9c9d7ea42e5c31f4ae7a3b276add02f885c4606',
+    'a264c8ca846e881b68a84f2d7215a94f103d49b67e18f5f3edb966c0e2bc2704',
+    'bfc362bc3c4433813b8a6cc55ba5dff62377a2f3aa13c8a40d3a9764da2cf0cd',
+    '4278ac2bb1eac33297fc63841bea2637c0798e5ef01aaa3c1336614ff58bfca1',
+  ],
+  vfx_heavy_smash: [
+    'a6a161344d5f47d89b34dd7f3bce7e441e015eb79fd5941e37f08fd1d6ef2eaa',
+    'e6f0202c27b5ef63ef278bf4413052c52645339368c7d6bc75e19cd7a949bbd9',
+    'f353ac68f803c1403fd540ef8ece514fa1fa4cd849307a6c290f08af77aba49b',
+    'f2e394b32ae31e197f6d124befd56ae18f53f0d59d0eb5dbedb1bb359ccf94d3',
+  ],
+  vfx_lance_thrust: [
+    '31b44479c8458204caa94e031fc5f820cc807d10b655351b6f20324c6ef5bd36',
+    '375e8d97a45a6a126fbcd87ff761f6335f6c3519976af1445161dba4a31baca3',
+    'b3d7268e67c41606c52aaf8e134a438f35561f9c38727bafa19edf546c0bb258',
+    'f95d0485ca74274f9a36f4f71105581f77d9da982d26cb28a9a18ac0243bb0a2',
+  ],
+  vfx_punch_burst: [
+    'ac6a7ebe62f2c6542a77a7306407a600753dd487c6a8485ead2f0d1fba5d4180',
+    'c0979644a4dfb86552399f6f8459be6b85ff8850359cab70b76e9142d930b7f5',
+    'aab3b9e25d3e897b95efb971c85bc9751de56cb43500387758f9023c84f1bb5d',
+    'c2d3aaa523ed1e2f5c7f42e5c45bccfaf7408143be92c6fa3a86f5cb0cc654e8',
+  ],
+  vfx_sprint_legs: [
+    '1c336d6282f0cd61474666c8c59a774f2324c05824e5faec76373c583f866419',
+    'e660271ae3f5db15bda5d14852f3cf3d6eae91c128f950e6f9c374b9824c116b',
+    '0de931767adc1df207f7755678cd80ff9e253301efeaa2ceafad7d4265126495',
+    '77c937d654183d03692631463ee034083ae90d4bb718637041d3addc33e085a6',
+  ],
+  vfx_sprint_wind: [
+    '3e3faef5152b3520d0ba47d3d305c6469118c156902a352b61c0d93f274f50e2',
+    '18a931ce4cb6324d5677aafd43bf3d3068fabd73f21cd3970d1267678a2ce126',
+    'd061c5f580afb3687e8e7c8e67674c66867c6cab3f23950cd4b7aaa5261dda81',
+    '2d090b001edcf3c4b36dc7d816b23d9c89db8daf144a59f390f4c72cfeaf64c8',
+  ],
+  vfx_torch_flame_stk: [
+    '32c72a7fc903b929c1bf555fc2fca794431ba3ed6d01bb89e1342e5390f449ab',
+    '4853eaf851e580bb3c8f8fa769a7afbfa41ecdd65011c0f077f52eb28b9824fe',
+    '98d18c27edc6ae69ce9c44a3995aaf33fb1ccb5035bb744de2b8f80a8c549bb5',
+    '14c0f3e0cd64f659410853aa921e86c47f641c7725eb72b346cba1bb76c088b6',
+    'fd01d547dbb719ea2f02d2a17d3423ca322621c23ff9d1d0f6b79d3d17cf8dc8',
+  ],
+  vfx_silver_rapier_thrust: [
+    '5fadc48d2bc7b8aea24c11796eac8202e0954b92ae6b3e3d9b9fced693db0a43',
+    'd780182389e252feb61832876cb78ba0966fb697b0a2ac8eb503e378eee1d444',
+    '164f6aeed3cd4257fd6d9dcafef607a28ccae0b4640c62305bcf964c396f9868',
+    'bbaaea841bb32b37a3fd335af8278ee8ddc733f3fba20d93ad73ec7331f49f78',
+  ],
+  vfx_silver_scythe_cleave: [
+    'aebb299ca1f8a948013b75b845a29764ea8f28406cb53f602f0cf915cf22140c',
+    '5e96222b58f5ea41447fb9160fe160d70fb28d8a4dc27e975a6d986f6e02a440',
+    '5d4ed93f67e087a6a5d954bf01909f389384c660156e7eafacd65d2efe68e2c4',
+    '07df47b55ee7666421bef237e61d6b9bba1a135082d558f437bb769c21463d5d',
+  ],
+  vfx_silver_whip_arc: [
+    '13616d7491168b655fce19fc368a27255befdff5dfbeef9857853c83a2aa7c2a',
+    'dadda4b2fd572c9d43793aa5f94061c79d645641fc826dd5a8b9517ccc1a7210',
+    'ab4dd6749c9fca27c9b0c60a8c96711ea5f9ffd0bbb5adf1aef972ab9b03c534',
+    '2d8007902ff94f8e71f12bf30fec2c3f2231eca3af4923bbd63a07ad60a577b9',
+  ],
+  vfx_silver_reabsorb: [
+    '84d0c37a937f561b2a7386deab0c7b256d01fb76b25cc095487a612090b4489f',
+    '4ba7c64ca37d1d218ffffbc77fc5a7ca607b6a07f5edcee418198ccdbadf4ccb',
+    'b3a298a01f23670f3c06cc6f95dc63a108104610c473254bd19548cf13c1063a',
+    '019d874842a63ca4a8f75c61cac818b195603390420cfa44c9ddb26db36b7115',
+  ],
 };
 
-test('the six VFX assets decode with valid geometry, timing and semantic groups', async () => {
+test('the 19 VFX assets decode with valid geometry, timing and semantic groups', async () => {
   const bank = JSON.parse(await readFile(fileURLToPath(new URL('vfx-bank.json', VFX_ROOT)), 'utf8')) as VfxBank;
   assert.equal(bank.schemaVersion, 'vfx-bank/1');
   assert.deepEqual(Object.keys(bank.assets).sort(), [...REQUIRED_IDS].sort());
@@ -95,6 +189,10 @@ test('the six VFX assets decode with valid geometry, timing and semantic groups'
     assert.equal(asset.schemaVersion, 'vfx-asset/1', id);
     assert.equal(asset.id, id);
     assert.ok(asset.label.length > 0, `${id} label`);
+    assert.ok(!asset.label.toLowerCase().includes('mercury'), `${id} label avoids mercury`);
+    if (id.startsWith('vfx_silver_')) {
+      assert.ok(asset.label.includes('Silver'), `${id} silver label`);
+    }
     assert.ok(Number.isFinite(asset.frameDurationMs) && asset.frameDurationMs > 0, `${id} frame duration`);
     assert.equal(typeof asset.loop, 'boolean', `${id} loop flag`);
     assert.ok(Number.isInteger(asset.cell) && asset.cell > 0, `${id} cell`);
@@ -117,6 +215,10 @@ test('the six VFX assets decode with valid geometry, timing and semantic groups'
       assert.equal(lut.length, strip.palette.length, `${id} ${preset} LUT size`);
     }
   }
+  const torch = bank.assets.vfx_torch_flame_stk!;
+  assert.equal(torch.kind, 'sticker-prop-flame');
+  assert.ok(torch.tags, 'torch tags present');
+  assert.ok(torch.tags.includes('sticker') && torch.tags.includes('prop-flame'), 'torch sticker/prop-flame tags');
 });
 
 test('VFX frames are packed as horizontal row-major cells', async () => {
@@ -142,10 +244,10 @@ test('VFX frames are packed as horizontal row-major cells', async () => {
   }
 });
 
-test('the Viewer bank mirror exposes the same six assets as the workspace bank', async () => {
+test('the Viewer bank mirror exposes the same 19 assets as the workspace bank', async () => {
   const [workspace, viewer] = await Promise.all([
     readFile(fileURLToPath(new URL('vfx-bank.json', VFX_ROOT)), 'utf8'),
     readFile(fileURLToPath(new URL('../../viewer/assets/vfx-bank.json', import.meta.url)), 'utf8'),
   ]);
-  assert.deepEqual(JSON.parse(viewer), JSON.parse(workspace));
+  assert.equal(viewer, workspace);
 });

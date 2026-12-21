@@ -83,6 +83,7 @@ export async function fetchRigsManifest(fetchImpl = fetch, url = RIGS_MANIFEST_U
   }
 }
 export const VFX_BANK_URL = './assets/vfx-bank.json';
+const VFX_BANK_UNAVAILABLE_PREFIX = 'VFX bank unavailable: ';
 export function parseVfxBank(data) {
   const assets = data?.assets;
   if (data?.schemaVersion !== 'vfx-bank/1' || !assets || typeof assets !== 'object' || Array.isArray(assets) || Object.keys(assets).length === 0) {
@@ -121,6 +122,33 @@ export function vfxGalleryItems(bank) {
 }
 export function vfxToggleState(enabled) {
   return { ariaPressed: enabled ? 'true' : 'false', label: enabled ? 'VFX on' : 'VFX off' };
+}
+export function vfxCountLabel(count) {
+  return `${count} assets`;
+}
+export function applyVfxUnavailableState(controls, error) {
+  if (controls.rafId !== null && controls.rafId !== undefined) {
+    (controls.cancelAnimationFrame ?? globalThis.cancelAnimationFrame)?.(controls.rafId);
+  }
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const message = rawMessage.startsWith(VFX_BANK_UNAVAILABLE_PREFIX) ? rawMessage : `${VFX_BANK_UNAVAILABLE_PREFIX}${rawMessage}`;
+  controls.toggle.disabled = true;
+  controls.toggle.setAttribute('aria-pressed', 'false');
+  controls.toggle.textContent = 'VFX unavailable';
+  for (const button of controls.gallery?.querySelectorAll('button') ?? []) {
+    button.disabled = true;
+    button.setAttribute('aria-pressed', 'false');
+  }
+  controls.previewRig?.setAttribute('paused', 'true');
+  controls.previewRig?.setAttribute('show-vfx', 'false');
+  controls.previewToggle.disabled = true;
+  controls.previewToggle.setAttribute('aria-pressed', 'false');
+  controls.previewToggle.textContent = 'Unavailable';
+  controls.preview?.setAttribute('aria-label', 'VFX preview unavailable');
+  controls.previewMeta.textContent = 'VFX unavailable';
+  if (controls.badge) controls.badge.textContent = 'Unavailable';
+  controls.status.textContent = message;
+  return { rafId: null, playing: false, enabled: false, selectedId: null, bank: null };
 }
 export function vfxActionFrameIndex(asset, actionFrame, triggerFrame = 0) {
   const frameCount = Math.max(1, Math.floor(asset.strip.width / asset.cell));
@@ -869,6 +897,7 @@ export async function startStudio() {
   const slotDownload = byId('slot-download');
   const slotBadge = byId('slot-save-badge');
   const vfxToggle = byId('vfx-toggle');
+  const vfxBadge = byId('vfx-title')?.closest('.vfx-card')?.querySelector('.badge');
   const vfxGallery = byId('vfx-gallery');
   const vfxPreview = byId('vfx-preview');
   const vfxPreviewRig = byId('vfx-preview-rig');
@@ -1514,17 +1543,28 @@ export async function startStudio() {
       buildVfxGallery();
       const first = vfxGalleryItems(vfxBank)[0];
       if (first) selectVfxAsset(first.id);
+      if (vfxBadge) vfxBadge.textContent = vfxCountLabel(vfxGalleryItems(vfxBank).length);
       vfxStatus.textContent = `${vfxGalleryItems(vfxBank).length} VFX assets loaded · select a preview`;
       syncVfxToggle();
       setVfxPlaying(!(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false));
       stageFrameCache.clear();
       if (state) renderAll();
     } catch (error) {
-      vfxToggle.disabled = true;
-      vfxPreviewToggle.disabled = true;
-      vfxPreviewMeta.textContent = 'VFX unavailable';
-      vfxStatus.textContent = `VFX bank unavailable: ${error instanceof Error ? error.message : String(error)}`;
+      ({ rafId: vfxRafId, playing: vfxPlaying, enabled: vfxEnabled, selectedId: selectedVfxId, bank: vfxBank } = applyVfxUnavailableState({
+        toggle: vfxToggle,
+        gallery: vfxGallery,
+        badge: vfxBadge,
+        preview: vfxPreview,
+        previewRig: vfxPreviewRig,
+        previewToggle: vfxPreviewToggle,
+        previewMeta: vfxPreviewMeta,
+        status: vfxStatus,
+        rafId: vfxRafId,
+      }, error));
+      vfxBankVersion += 1;
+      stageFrameCache.clear();
       drawVfxPreview();
+      if (state) renderAll();
     }
   };
   const trimSpriteToOpaque = (sprite) => {
