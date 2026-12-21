@@ -1070,22 +1070,19 @@ test('side-chibi VFX taxonomy binds nineteen rig actions and resolves every ship
   assert.ok(boundIds.length >= 16, 'at least sixteen side-chibi actions must bind VFX');
   assert.equal(boundIds.length, 19);
   assert.deepEqual([...boundIds].sort(), Object.keys(SIDE_CHIBI_VFX_REFS).sort());
-  assert.equal(Object.values(specs).filter((spec) => (spec.taxonomy?.vfxRefs?.length ?? 0) > 0).length, 17);
+  const boundSpecIds = Object.keys(specs).filter((id) => (specs[id]!.taxonomy?.vfxRefs?.length ?? 0) > 0);
+  assert.equal(boundSpecIds.length, 19);
+  assert.deepEqual([...boundSpecIds].sort(), Object.keys(SIDE_CHIBI_VFX_REFS).sort());
+  for (const id of Object.keys(specs)) {
+    assert.deepEqual(rig.actions[id]!.taxonomy, specs[id]!.taxonomy, `${id} source/compiled taxonomy parity`);
+  }
 
   const usedIds = new Set<string>();
   for (const [id, refs] of Object.entries(SIDE_CHIBI_VFX_REFS)) {
     const spec = specs[id]!;
     const rigTaxonomy = rig.actions[id]!.taxonomy;
-    if (id === 'run' || id === 'cast') {
-      assert.equal(Object.hasOwn(spec, 'taxonomy'), false, `${id} preset-owned spec`);
-      assert.deepEqual(rigTaxonomy, {
-        category: id === 'run' ? 'locomotion' : 'combat',
-        vfxRefs: refs,
-      }, `${id} rig-only default VFX taxonomy`);
-    } else {
-      assert.deepEqual(spec.taxonomy?.vfxRefs, refs, `${id} action VFX refs`);
-      assert.deepEqual(rigTaxonomy, spec.taxonomy, `${id} rig/action taxonomy parity`);
-    }
+    assert.deepEqual(spec.taxonomy?.vfxRefs, refs, `${id} action VFX refs`);
+    assert.deepEqual(rigTaxonomy, spec.taxonomy, `${id} rig/action taxonomy parity`);
     for (const ref of refs) {
       usedIds.add(ref.vfxId);
       assert.ok(Object.hasOwn(ref, 'anchor'), `${id} ${ref.vfxId} anchor`);

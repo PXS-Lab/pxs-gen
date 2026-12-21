@@ -17,6 +17,8 @@ export interface ActionVfxRef {
   layer: 'back' | 'front';
   triggerFrame: number;
   endFrame?: number;
+  offset?: { x: number; y: number };
+  anchor?: string | { x: number; y: number };
 }
 
 export interface ActionTaxonomySpec {

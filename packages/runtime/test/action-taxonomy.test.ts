@@ -242,8 +242,8 @@ test('social taxonomy exposes four groups and all 14 NB3 aliases', () => {
 
 test('explicit taxonomy preserves aliases and VFX refs while overriding inferred values', () => {
   const vfxRefs: ActionVfxRef[] = [
-    { vfxId: 'vfx_silver_rapier_thrust', layer: 'front', triggerFrame: 2, endFrame: 5 },
-    { vfxId: 'vfx_silver_reabsorb', layer: 'back', triggerFrame: 6 },
+    { vfxId: 'vfx_silver_rapier_thrust', layer: 'front', triggerFrame: 2, endFrame: 5, anchor: 'hand_R', offset: { x: 14, y: 0 } },
+    { vfxId: 'vfx_silver_reabsorb', layer: 'back', triggerFrame: 6, anchor: { x: 12, y: 8 }, offset: { x: -2, y: 3 } },
   ];
   const aliases = ['custom_rapier', 'legacy_custom_rapier'];
   const taxonomy = inferActionTaxonomy('attack_vera_rapier', {
@@ -260,6 +260,10 @@ test('explicit taxonomy preserves aliases and VFX refs while overriding inferred
   assert.equal(taxonomy.styleVariant, 'default');
   assert.deepEqual(taxonomy.aliases, aliases);
   assert.deepEqual(taxonomy.vfxRefs, vfxRefs);
+  assert.equal(taxonomy.vfxRefs?.[0]!.anchor, 'hand_R');
+  assert.deepEqual(taxonomy.vfxRefs?.[0]!.offset, { x: 14, y: 0 });
+  assert.deepEqual(taxonomy.vfxRefs?.[1]!.anchor, { x: 12, y: 8 });
+  assert.deepEqual(taxonomy.vfxRefs?.[1]!.offset, { x: -2, y: 3 });
   assert.equal(taxonomy.socialGroup, undefined);
   assert.equal(taxonomy.combo, undefined);
 
@@ -267,6 +271,10 @@ test('explicit taxonomy preserves aliases and VFX refs while overriding inferred
   assert.deepEqual(augmented.combo, { group: 'sword', step: 1, total: 3, next: 'attack_sword_2' });
   assert.ok(augmented.aliases.includes('attack_sword_1'));
   assert.deepEqual(augmented.vfxRefs, vfxRefs);
+  assert.deepEqual(augmented.vfxRefs?.map(({ anchor, offset }) => ({ anchor, offset })), [
+    { anchor: 'hand_R', offset: { x: 14, y: 0 } },
+    { anchor: { x: 12, y: 8 }, offset: { x: -2, y: 3 } },
+  ]);
 });
 
 test('resolveActionId prefers exact keys, then canonical aliases, then per-action aliases', () => {

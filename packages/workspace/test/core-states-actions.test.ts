@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import type { VfxRef } from '../../runtime/src/vfx-types.ts';
+import { SIDE_CHIBI_64_ACTION_PRESETS } from '../src/action-presets.ts';
 import { emitAction, PART_MASK_LAYERS, renderSide2Frame, type ActionSpec, type EmittedAction } from '../src/ik-emitter.ts';
 import { decodeSpriteIndices, renderHairLayer, renderOutfitLayer, renderSerialized, type RigCharacterBundle, type SerializedActionSingle } from '../src/rig-pipeline.ts';
 import { composeRigFrame, type RgbaSprite } from '../src/rig-compositor.ts';
@@ -85,6 +86,13 @@ const EXISTING_ACTIONS: Record<string, ActionSpec> = {
     loop: true,
     weaponSocket: 'weapon_float',
     preserveAirLift: true,
+    taxonomy: {
+      category: 'locomotion',
+      vfxRefs: [
+        { vfxId: 'vfx_sprint_legs', layer: 'back', triggerFrame: 0, endFrame: 3, anchor: { x: 32, y: 52 }, offset: { x: 0, y: 0 } },
+        { vfxId: 'vfx_sprint_wind', layer: 'back', triggerFrame: 0, endFrame: 3, anchor: 'back', offset: { x: -12, y: 0 } },
+      ],
+    },
     frames: [
       { bob: -1.0, leanDeg: 8, legRFwd: -7.4, legLFwd: 6.8, footRLift: 4.2, footLLift: 0, toeRPitch: -46, toeLPitch: 6, armRSwing: 58, armLSwing: -54, elbowRBend: 44, elbowLBend: 18 },
       { bob: 0.8, leanDeg: 7, legRFwd: -1.2, legLFwd: 1.8, footRLift: 3.2, footLLift: 1.5, toeRPitch: -22, toeLPitch: -12, armRSwing: -12, armLSwing: 16, elbowRBend: 28, elbowLBend: 28 },
@@ -148,6 +156,13 @@ const EXISTING_ACTIONS: Record<string, ActionSpec> = {
     loop: false,
     weaponSocket: 'weapon_float',
     preserveAirLift: true,
+    taxonomy: {
+      category: 'combat',
+      vfxRefs: [
+        { vfxId: 'vfx_cast_charge', layer: 'back', triggerFrame: 0, endFrame: 1, anchor: 'weapon_float', offset: { x: -2, y: 0 } },
+        { vfxId: 'vfx_cast_burst', layer: 'front', triggerFrame: 2, endFrame: 3, anchor: 'weapon_float', offset: { x: -6, y: 0 } },
+      ],
+    },
     frames: [
       { bob: 0, airLift: 0, leanDeg: -2, legRFwd: -0.6, legLFwd: 0.6, footRLift: 0, footLLift: 0, toeRPitch: 0, toeLPitch: 0, armRSwing: 28, armLSwing: 32, elbowRBend: 65, elbowLBend: 65 },
       { bob: 0, airLift: 2.8, leanDeg: 0, legRFwd: -1.4, legLFwd: 1.4, footRLift: 2.2, footLLift: 2.0, toeRPitch: 0, toeLPitch: 0, armRSwing: -148, armLSwing: -138, elbowRBend: 18, elbowLBend: 18 },
@@ -418,7 +433,7 @@ test('existing seven action specs remain deep-equal to the baseline', async () =
   }
 });
 
-test('run and cast remain preset-owned while rig taxonomy carries their default VFX bindings', async () => {
+test('run and cast preset, action JSON and compiled rig carry identical default VFX taxonomy', async () => {
   const rig = await loadCompiledRig();
   const expected = {
     run: {
@@ -437,8 +452,11 @@ test('run and cast remain preset-owned while rig taxonomy carries their default 
     },
   } as const;
   for (const id of ['run', 'cast'] as const) {
-    assert.equal(Object.hasOwn(await loadAction(id), 'taxonomy'), false, `${id} preset-owned spec`);
-    assert.deepEqual(rig.actions[id]!.taxonomy, expected[id], `${id} rig-only default VFX taxonomy`);
+    assert.deepEqual(SIDE_CHIBI_64_ACTION_PRESETS[id]!.taxonomy, expected[id], `${id} preset taxonomy`);
+    const action = await loadAction(id);
+    assert.deepEqual(action.taxonomy, expected[id], `${id} action JSON taxonomy`);
+    assert.deepEqual(rig.actions[id]!.taxonomy, expected[id], `${id} compiled rig taxonomy`);
+    assert.deepEqual(action.taxonomy, rig.actions[id]!.taxonomy, `${id} source/compiled taxonomy parity`);
   }
 });
 

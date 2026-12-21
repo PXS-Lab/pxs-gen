@@ -7,6 +7,13 @@
   "loop": false,
   "weaponSocket": "weapon_float",
   "preserveAirLift": true,
+  "taxonomy": {
+    "category": "combat",
+    "vfxRefs": [
+      { "vfxId": "vfx_cast_charge", "layer": "back", "triggerFrame": 0, "endFrame": 1, "anchor": "weapon_float", "offset": { "x": -2, "y": 0 } },
+      { "vfxId": "vfx_cast_burst", "layer": "front", "triggerFrame": 2, "endFrame": 3, "anchor": "weapon_float", "offset": { "x": -6, "y": 0 } }
+    ]
+  },
   "frames": [
     { "bob": 0, "airLift": 0, "leanDeg": -2, "legRFwd": -0.6, "legLFwd": 0.6, "footRLift": 0, "footLLift": 0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": 28, "armLSwing": 32, "elbowRBend": 65, "elbowLBend": 65 },
     { "bob": 0, "airLift": 2.8, "leanDeg": 0, "legRFwd": -1.4, "legLFwd": 1.4, "footRLift": 2.2, "footLLift": 2.0, "toeRPitch": 0, "toeLPitch": 0, "armRSwing": -148, "armLSwing": -138, "elbowRBend": 18, "elbowLBend": 18 },
