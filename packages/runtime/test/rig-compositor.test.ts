@@ -399,29 +399,23 @@ test('real cozy N zOrder draws hair_back/hair_top above base/outfit and omits ha
   });
   assert.deepEqual(composedWithZOrder.rgba, frame.rgba, 'player composes the N zOrder path');
 
-  let omittedBangs = 0;
-  for (let y = 0; y < COZY.cell; y += 1) {
-    for (let x = 0; x < COZY.cell; x += 1) {
-      const bg = pixel(bangsSource, x, y);
-      const b = pixel(base, x, y);
-      if (bg[3]! >= 128 && b[3]! >= 128 && bg.join() !== b.join() && pixel(top, x, y)[3]! < 128 && pixel(back, x, y)[3]! < 128 && pixel(outfit, x, y)[3]! < 128) {
-        assert.deepEqual(pixel(composedWithZOrder, x, y), b, 'hair_bangs suppressed by N zOrder');
-        omittedBangs += 1;
-      }
-    }
-  }
-  assert.ok(omittedBangs > 0, 'found overlapping bangs pixels to verify omission');
-
-  const defaultOrdered = composeRigFrame({ base, outfit, hair: { bangs: bangsSource, back, top } });
-  let bangsDrawn = 0;
-  for (let y = 0; y < COZY.cell; y += 1) {
-    for (let x = 0; x < COZY.cell; x += 1) {
-      const bg = pixel(bangsSource, x, y);
-      const b = pixel(base, x, y);
-      if (bg[3]! >= 128 && b[3]! >= 128 && pixel(top, x, y)[3]! < 128 && pixel(back, x, y)[3]! < 128 && pixel(outfit, x, y)[3]! < 128 && pixel(defaultOrdered, x, y).join() === bg.join()) bangsDrawn += 1;
-    }
-  }
-  assert.ok(bangsDrawn > 0, 'default zOrder would draw the same bangs layer');
+  // Crown sealing intentionally covers every real scalp pixel, so prove the
+  // zOrder omission with a synthetic marker instead of requiring exposed scalp.
+  const markerBase = solid(COZY.cell, COZY.cell, RED);
+  const clearHair = solid(COZY.cell, COZY.cell, CLEAR);
+  const bangsMarker = solid(COZY.cell, COZY.cell, CLEAR);
+  bangsMarker.rgba.set(MAGENTA, (24 * COZY.cell + 24) * 4);
+  const omittedMarker = composeRigFrame({
+    base: markerBase,
+    hair: { bangs: bangsMarker, back: clearHair, top: clearHair },
+    zOrder,
+  });
+  assert.deepEqual(pixel(omittedMarker, 24, 24), [...RED], 'synthetic hair_bangs marker suppressed by N zOrder');
+  const defaultMarker = composeRigFrame({
+    base: markerBase,
+    hair: { bangs: bangsMarker, back: clearHair, top: clearHair },
+  });
+  assert.deepEqual(pixel(defaultMarker, 24, 24), [...MAGENTA], 'default zOrder draws the same synthetic marker');
 });
 
 test('cozy W equals horizontally mirrored E and side L equals mirrored R', () => {
