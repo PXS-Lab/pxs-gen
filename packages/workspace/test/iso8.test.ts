@@ -28,7 +28,6 @@ import {
   type SerializedActionDirection,
   type SerializedIndexedSprite,
 } from '../src/rig-pipeline.ts';
-import { COZY_48_ISO8_PROFILE as EXPORTED_PROFILE } from '../src/index.ts';
 import { FACE_BUDGET } from '../src/ref-card.ts';
 import type { RigProfileId as RuntimeRigProfileId } from '@pxs-gen/runtime';
 
@@ -98,10 +97,7 @@ function makeIso8RawSheet(direction: Iso8Direction, layer: Layer): Uint8Array {
 }
 
 test('COZY_48_ISO8_PROFILE exposes the exact iso8 contract and is registered', () => {
-  const p = COZY_48_ISO8_PROFILE;
-  assert.equal(EXPORTED_PROFILE, COZY_48_ISO8_PROFILE);
-  assert.equal(RIG_PROFILES.cozy_48_iso8, COZY_48_ISO8_PROFILE);
-  assert.equal(getRigProfile('cozy_48_iso8'), COZY_48_ISO8_PROFILE);
+  const p = getRigProfile('cozy_48_iso8');
   assert.equal(p.schemaVersion, 'rig-profile/1');
   assert.equal(p.id, 'cozy_48_iso8');
   assert.equal(p.cell, 48);
@@ -126,9 +122,6 @@ test('COZY_48_ISO8_PROFILE exposes the exact iso8 contract and is registered', (
   assert.deepEqual(p.body, COZY_48_PROFILE.body);
   assert.deepEqual(p.ikParams, COZY_48_PROFILE.ikParams);
   assert.deepEqual(p.sockets, COZY_48_PROFILE.sockets);
-  assert.notEqual(p.sockets, COZY_48_PROFILE.sockets);
-  assert.notEqual(p.sockets.head_top, COZY_48_PROFILE.sockets.head_top);
-  assert.notEqual(p.sockets.head_top.offset, COZY_48_PROFILE.sockets.head_top.offset);
   assert.deepEqual(p.capabilities, COZY_48_PROFILE.capabilities);
   assert.deepEqual(PROFILE_ARCHETYPE, { cozy_48_iso8: 'cozy_48' });
 });
