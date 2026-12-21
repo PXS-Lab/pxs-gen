@@ -1,8 +1,8 @@
-# Architecture: Dark Studio Viewer and slot calibration
+# Architecture: Character Studio Viewer and slot calibration
 
 ## Scope
 
-This page covers the shipped loopback Dark Studio Viewer, its live rig controls, the Slot Editor UI and the `/api/slots` persistence contract, including the read-only default and the opt-in `--slots-file` mode. It does not cover character bundle schemas or export formats.
+This page covers the shipped loopback Character Studio Viewer, its live rig controls, the Slot Editor UI and the `/api/slots` persistence contract, including the read-only default and the opt-in `--slots-file` mode. It does not cover character bundle schemas or export formats.
 
 ## Current state
 
@@ -19,7 +19,7 @@ Every request is gated before serving:
 - Startup resolves `distDir` from the explicit option or `resolveDefaultDistDir`, which probes the Viewer package `vendor/`, the staged Viewer `dist/`, the monorepo `dist/`, and the installed `pxs-gen/runtime` package dist before falling back to the monorepo `dist/`. `createViewerServer` checks only for the runtime entry (`runtime/src/index.js` or `vendor/runtime/src/index.js`) and throws `VIEWER_DIST_MISSING` before listening when that entry is absent.
 - `resolveLayout` serves `index.html`, `assets/` and `vendor/` from `distDir` only when `vendor/runtime/src/index.js` exists there; when those `index.html`/`assets/` files are missing, or when the runtime entry sits directly under `distDir` (such as the monorepo `dist/`), it falls back to the source Viewer assets in `packages/viewer/assets/` for the page and assets. The exact four-subpath `vendor/` tree and byte-equality with source assets are enforced separately by release staging in `scripts/build-release-packages.ts`, not by server startup.
 
-### Dark Studio page
+### Character Studio page
 
 `packages/viewer/assets/` is a token-free static page (no external network or framework runtime). The page loads `./assets/mvp-data.json`, a checked-in copy of the shipped `side_chibi_64` rig bundle, and renders the layered character with independent base, hair, outfit and gear palettes.
 
@@ -68,7 +68,7 @@ With `--slots-file <path>`:
 
 - `packages/viewer/src/static-server.ts` — loopback server, request gate, static serving, `/api/slots` handling and path validation.
 - `packages/viewer/src/server.ts`, `packages/viewer/src/index.ts` — server exports.
-- `packages/viewer/assets/index.html` — Dark Studio layout, Studio/Slot Editor tabs, collapsed Advanced `<details>`.
+- `packages/viewer/assets/index.html` — Character Studio layout, Studio/Slot Editor tabs, collapsed Advanced `<details>`.
 - `packages/viewer/assets/app.js` — composition, wardrobe/palette/layer controls, Slot Editor bindings, slot API client and URL sync.
 - `packages/viewer/assets/styles.css`, `packages/viewer/assets/mvp-data.json` — Viewer styling and shipped rig bundle data.
 - `packages/cli/src/preview.ts` — `pxs-gen preview` flags including `--slots-file`.

@@ -2,9 +2,9 @@
 
 ## Scope
 
-This page covers the action taxonomy of `@pxs-gen/runtime`: the five action categories, the four social groups, the orthogonal metadata axes, the alias tables, the inference, resolution, listing and combo-chain helpers, the alias-aware `RigPlayer.play` and the weapon-aware `RigPlayer.playIntent`, and the optional `taxonomy` / `weaponClass` metadata on `pxs-rig-character/1` bundles. It also covers the Dark Studio Viewer action deck that mirrors this contract.
+This page covers the action taxonomy of `@pxs-gen/runtime`: the five action categories, the four social groups, the orthogonal metadata axes, the alias tables, the inference, resolution, listing and combo-chain helpers, the alias-aware `RigPlayer.play` and the weapon-aware `RigPlayer.playIntent`, and the optional `taxonomy` / `weaponClass` metadata on `pxs-rig-character/1` bundles. It also covers the Character Studio Viewer action deck that mirrors this contract.
 
-It does not cover the rest of the bundle schema, gear composition or carry rules (see [NB3-Rig protocol and semantic layers](architecture/nb3-rig-protocol-and-layers.md)), nor the Viewer server, Slot Editor and `/api/slots` (see [Dark Studio Viewer and slot calibration](architecture/viewer-and-slot-calibration.md)). VFX IDs are alias data only: nothing defines, plays or authors VFX.
+It does not cover the rest of the bundle schema, gear composition or carry rules (see [NB3-Rig protocol and semantic layers](architecture/nb3-rig-protocol-and-layers.md)), nor the Viewer server, Slot Editor and `/api/slots` (see [Character Studio Viewer and slot calibration](architecture/viewer-and-slot-calibration.md)). VFX IDs are alias data only: nothing defines, plays or authors VFX.
 
 ## Current state
 
