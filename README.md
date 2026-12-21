@@ -4,9 +4,9 @@
   <a href="./README.zh-CN.md">简体中文</a> | <strong>English</strong>
 </p>
 
-![Dark Studio Viewer switcher displaying the three shipped rigs: side_chibi_64, cozy_48 and studio_64](./docs/assets/hero-3-rigs.png)
+![Character Studio Viewer switcher displaying the three shipped rigs: side_chibi_64, cozy_48 and studio_64](./docs/assets/hero-3-rigs.png)
 
-Pixel-art character rigs on a Live2D-style, source-preserving `Z0–Z8` layered pipeline (`NB3-Rig`), with a deterministic runtime, Canvas 2D adapter, CLI, exporter and dark Studio Viewer. Three rigs ship: `side_chibi_64`, `cozy_48` and `studio_64`.
+Pixel-art character rigs on a Live2D-style, source-preserving `Z0–Z8` layered pipeline (`NB3-Rig`), with a deterministic runtime, Canvas 2D adapter, CLI, exporter and Character Studio Viewer. Three rigs ship: `side_chibi_64`, `cozy_48` and `studio_64`.
 
 ## Shipped pipeline
 
@@ -30,7 +30,7 @@ Pixel-art character rigs on a Live2D-style, source-preserving `Z0–Z8` layered 
 
 `studio_64` is the Xianxia-style flagship with a 2×3 jewel-eye treatment; screenshots show teal-green eyes. The Viewer adds a `none` (Base only) outfit selector option in addition to each rig's outfits.
 
-![Studio Viewer showing studio_64 across S, E, N and W directions](./docs/assets/studio64-directions.png)
+![Character Studio Viewer showing studio_64 across S, E, N and W directions](./docs/assets/studio64-directions.png)
 
 ![Technical attack/cast comparison across base-body and outfit layers](./docs/assets/cast-vs-attack.png)
 
@@ -45,7 +45,7 @@ Rig bundles serialize indices with zero-dependency, synchronous `rle-b64/1` comp
 | `studio_64_pilot` | 117,144 |
 | Total | 359,134 |
 
-![Studio Viewer showing studio_64 with the Ember LUT and Xianxia equipment](./docs/assets/studio64-ember.png)
+![Character Studio Viewer showing studio_64 with the Ember LUT and Xianxia equipment](./docs/assets/studio64-ember.png)
 
 ## Runtime adapter
 
@@ -77,9 +77,9 @@ The excerpt below uses the import map and bundle paths from `examples/rig-canvas
 
 `<pxs-rig>` maps `action`, `direction`, `outfit`, `weapon`, `hat`, `palette`, `scale`, `flip` and `paused` to attributes. Run `npm run build`, then start the demo from the repository root; see [examples/rig-canvas2d/](./examples/rig-canvas2d/index.html).
 
-## Studio Viewer
+## Character Studio Viewer
 
-The dark Studio Viewer ships with the CLI (`pxs-gen preview`, default port 4173, loopback `127.0.0.1`):
+The Character Studio Viewer ships with the CLI (`pxs-gen preview`, default port 4173, loopback `127.0.0.1`):
 
 - Multi-template switcher across the shipped rigs.
 - Adaptive direction controls: `Flip L` for side-view rigs and an `S/E/N/W` compass for top-down rigs.

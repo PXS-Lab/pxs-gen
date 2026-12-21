@@ -1,4 +1,4 @@
-// NB3-Rig Slim Dark Studio Viewer (browser-only, zero framework dependencies).
+// NB3-Rig Character Studio Viewer (browser-only, zero framework dependencies).
 // Composes non-destructive Z0–Z8 layers (weapon_float/back, hair_back, base_body,
 // outfit, hair_bangs, hair_top, headgear, hand weapon) with independent palette LUTs,
 // nearest-neighbor rotation, mirror and an interactive Slot Editor.

@@ -2,9 +2,9 @@
 
 ## Scope
 
-This page defines the VFX layer protocol: the `vfx-bank/1` bank and `vfx-asset/1` asset schemas and their row-major strip packing, the `VfxRef` trigger contract that actions carry, the deterministic `resolveActiveVfx` resolver and its validation/decode cache, back/front VFX composition in `composeRigFrame` and `RigPlayer`, the `<pxs-rig>` `show-vfx`, `showVfx`, `vfxBank` and `frame` surface, the Dark Studio Viewer VFX toggle, standalone gallery, runtime preview and bank-load failure state, the 19 shipped assets, the legacy pixel-compatibility rules and the proof commands.
+This page defines the VFX layer protocol: the `vfx-bank/1` bank and `vfx-asset/1` asset schemas and their row-major strip packing, the `VfxRef` trigger contract that actions carry, the deterministic `resolveActiveVfx` resolver and its validation/decode cache, back/front VFX composition in `composeRigFrame` and `RigPlayer`, the `<pxs-rig>` `show-vfx`, `showVfx`, `vfxBank` and `frame` surface, the Character Studio Viewer VFX toggle, standalone gallery, runtime preview and bank-load failure state, the 19 shipped assets, the legacy pixel-compatibility rules and the proof commands.
 
-It does not cover the rest of the `pxs-rig-character/1` bundle schema or the Z0–Z8 layer rules (see [NB3-Rig protocol and semantic layers](architecture/nb3-rig-protocol-and-layers.md)), action taxonomy inference or the VFX ID alias table (see [Action taxonomy and social sub-taxonomy](action-taxonomy-and-social.md)), or the Viewer server and Slot Editor (see [Dark Studio Viewer and slot calibration](architecture/viewer-and-slot-calibration.md)). There is no particle editor, timeline or scripting API; VFX data is authored JSON only.
+It does not cover the rest of the `pxs-rig-character/1` bundle schema or the Z0–Z8 layer rules (see [NB3-Rig protocol and semantic layers](architecture/nb3-rig-protocol-and-layers.md)), action taxonomy inference or the VFX ID alias table (see [Action taxonomy and social sub-taxonomy](action-taxonomy-and-social.md)), or the Viewer server and Slot Editor (see [Character Studio Viewer and slot calibration](architecture/viewer-and-slot-calibration.md)). There is no particle editor, timeline or scripting API; VFX data is authored JSON only.
 
 ## Current state
 

@@ -4,9 +4,9 @@
   <strong>简体中文</strong> | <a href="./README.md">English</a>
 </p>
 
-![深色 Studio Viewer 切换器展示三套已发布角色：side_chibi_64、cozy_48 与 studio_64](./docs/assets/hero-3-rigs.png)
+![Character Studio Viewer 切换器展示三套已发布角色：side_chibi_64、cozy_48 与 studio_64](./docs/assets/hero-3-rigs.png)
 
-像素角色绑定构建于 Live2D 风格、保留源层的 `Z0–Z8` 分层管线（`NB3-Rig`），并配套确定性运行时、Canvas 2D 适配器、CLI、导出器与深色 Studio Viewer。当前已发布三套角色：`side_chibi_64`、`cozy_48` 与 `studio_64`。
+像素角色绑定构建于 Live2D 风格、保留源层的 `Z0–Z8` 分层管线（`NB3-Rig`），并配套确定性运行时、Canvas 2D 适配器、CLI、导出器与 Character Studio Viewer。当前已发布三套角色：`side_chibi_64`、`cozy_48` 与 `studio_64`。
 
 ## 已发布管线
 
@@ -30,7 +30,7 @@
 
 `studio_64` 是仙侠风格旗舰角色，采用 2×3 宝石眼部处理；截图呈现青绿色眼睛。Viewer 在每套角色的服装之外还提供 `none`（仅 Base）服装选择项。
 
-![Studio Viewer 展示 studio_64 在 S、E、N、W 四个方向上的表现](./docs/assets/studio64-directions.png)
+![Character Studio Viewer 展示 studio_64 在 S、E、N、W 四个方向上的表现](./docs/assets/studio64-directions.png)
 
 ![基础身体与服装图层上的攻击/施法技术对比图](./docs/assets/cast-vs-attack.png)
 
@@ -45,7 +45,7 @@
 | `studio_64_pilot` | 117,144 |
 | 合计 | 359,134 |
 
-![Studio Viewer 展示 studio_64 搭配 Ember LUT 与仙侠装备](./docs/assets/studio64-ember.png)
+![Character Studio Viewer 展示 studio_64 搭配 Ember LUT 与仙侠装备](./docs/assets/studio64-ember.png)
 
 ## 运行时适配器
 
@@ -77,9 +77,9 @@
 
 `<pxs-rig>` 将 `action`、`direction`、`outfit`、`weapon`、`hat`、`palette`、`scale`、`flip` 与 `paused` 映射为属性。先执行 `npm run build`，再从仓库根目录启动演示；详见 [examples/rig-canvas2d/](./examples/rig-canvas2d/index.html)。
 
-## Studio Viewer
+## Character Studio Viewer
 
-深色 Studio Viewer 随 CLI 提供（`pxs-gen preview`，默认端口 4173，绑定回环地址 `127.0.0.1`）：
+Character Studio Viewer 随 CLI 提供（`pxs-gen preview`，默认端口 4173，绑定回环地址 `127.0.0.1`）：
 
 - 多模板切换器，覆盖全部已发布角色。
 - 自适应方向控件：侧视角色使用 `Flip L`，俯视角色使用 `S/E/N/W` 罗盘。
