@@ -7,7 +7,6 @@ import {
   decodePng,
   encodeRgbaPng,
   extractNb3,
-  getRigProfile,
   PROFILE_ARCHETYPE,
   RIG_PROFILES,
   type Archetype,
