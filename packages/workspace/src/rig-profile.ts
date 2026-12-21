@@ -376,7 +376,7 @@ export const STUDIO_64_ISO8_PROFILE: RigProfile = {
   },
   sockets: {
     ...structuredClone(STUDIO_64_PROFILE.sockets),
-    // iso8 bald-head sockets sit 1-2px higher than topdown4; +1y centers the residual across S/SE (1px low) and E/NE/N (exact).
+    // iso8 bald-head sockets sit 1-2px higher than topdown4; +1y aligns S/SE/N and leaves E 1px high for C3 crown-seating verification.
     head_top: { ...structuredClone(STUDIO_64_PROFILE.sockets.head_top), offset: { x: 0, y: 1 } },
   },
 };
