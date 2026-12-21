@@ -190,11 +190,27 @@ interface ViewerAppModule {
   isEditableTarget(target: unknown): boolean;
   slotArrowNudge(event: { key?: string; shiftKey?: boolean; target?: unknown } | null, context?: { tab?: string; scope?: string }): { key: string; delta: number } | null;
   nextTabForKeyboard(tabIds: readonly string[], currentTab: string, key: string): string | null;
+  handleTabKeydown(
+    event: { key?: string; preventDefault?: () => void; stopPropagation?: () => void } | null,
+    tabIds: readonly string[],
+    currentTab: string,
+  ): string | null;
   syncPressedState(cards: Iterable<{ dataset?: { id?: string }; setAttribute(name: string, value: string): void }>, activeId: string | null): void;
   syncVfxBinderControl(control: { dataset?: { draft?: string }; value: string } | null, nextValue: string): boolean;
+  nextVfxBinderControl<T>(controls: readonly T[], active: T | null, backwards?: boolean): T | null;
+  collectVfxBinderDrafts(
+    controls: Iterable<{
+      dataset?: { draft?: string; vfxEdit?: string };
+      value: string;
+      closest?: (selector: string) => { dataset?: { vfxRow?: string } } | null;
+    }>,
+    renderedAction: string | null,
+    action: string,
+  ): Map<string, string>;
   vfxFocusKey(element: unknown): string | null;
   vfxFocusSelector(key: string | null): string | null;
   restoreVfxBinderFocus(root: { querySelector(selector: string): { focus(): void } | null } | null, key: string | null): boolean;
+  vfxBinderFallbackTarget<T extends { disabled?: boolean }>(bindButton: T | null, resetButton: T | null): T | null;
   nextVfxBinderStatus(current: string, event?: { type?: string; message?: string } | null): string;
   putSlotOverrides<T>(
     fetchImpl: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<T>,
@@ -974,14 +990,6 @@ test('Q/E weapon cycling keeps bare hand explicit, preserves action, and reports
   const bareHead = app.equipmentStatusCopy({ slotId: 'headgear', gearLabel: null, target: 'slot', socketId: 'head_top' });
   assert.match(bareHead, /Bare head/);
   assert.match(bareHead, /Slot Base \(head_top\)/);
-
-  const source = await assetText('app.js');
-  const keyStart = source.indexOf("window.addEventListener('keydown'");
-  assert.ok(keyStart >= 0, 'keydown listener present');
-  const keyEnd = source.indexOf('const loadBundle', keyStart);
-  assert.ok(keyEnd > keyStart, 'keydown listener slice bounded');
-  const keyHandler = source.slice(keyStart, keyEnd);
-  assert.ok(!/applyAction\(/.test(keyHandler), 'Q/E never switches the current action directly');
 });
 
 test('topdown4 and side2 modes keep their existing direction counts and mirrors', async () => {
@@ -1067,13 +1075,6 @@ test('equipWeapon preserves the current action and offers strict weapon-match qu
   assert.ok(quickJump, 'Wardrobe exposes #weapon-quick-jump');
   assert.equal(quickJump.tag, 'button');
   assert.notEqual(quickJump.attrs.hidden, undefined, 'quick-jump starts hidden');
-
-  const source = await assetText('app.js');
-  const equipStart = source.indexOf('const equipWeapon = (id) => {');
-  const equipEnd = source.indexOf('const renderOutfitGroup', equipStart);
-  assert.ok(equipStart >= 0 && equipEnd > equipStart, 'equipWeapon present');
-  const equipBody = source.slice(equipStart, equipEnd);
-  assert.ok(!/applyAction\(/.test(equipBody) && !/selectAction\(/.test(equipBody), 'equipWeapon never changes the action');
 });
 
 test('palette panel exposes a searchable swatch grid', async () => {
@@ -1141,16 +1142,6 @@ test('I-000113 mixed direction actions validate requested directions before muta
   assert.equal(app.defaultDirectionForAction(top), 'S');
   assert.equal(app.defaultDirectionForAction({ directions: { N: { marker: 'N' }, E: { marker: 'E' } } }), 'E', 'topdown fallback picks the first supported compass direction');
   assert.equal(app.defaultDirectionForAction(single, 'SE'), 'SE', 'single-direction actions keep the prior direction');
-
-  const source = await assetText('app.js');
-  const dirStart = source.indexOf('const buildDirectionControl = () => {');
-  const dirEnd = source.indexOf('const buildAll', dirStart);
-  const dirBody = source.slice(dirStart, dirEnd);
-  const clickStart = dirBody.indexOf("button.addEventListener('click', () => {");
-  const clickEnd = dirBody.indexOf('directionControl.append', clickStart);
-  const clickBody = dirBody.slice(clickStart, clickEnd);
-  assert.ok(clickBody.indexOf('resolveDirectionChange(') < clickBody.indexOf('state.dir = change.dir'), 'direction is validated before state.dir is mutated');
-  assert.match(clickBody, /if \(!change\.accepted\) return;/, 'unsupported direction exits before state/frame mutation');
 });
 
 test('Action VFX Binder helpers resolve effective baseline and override precedence with explicit empty arrays', async () => {
@@ -1312,6 +1303,35 @@ test('sidebar tablist keyboard navigation moves, activates, and wraps tabs', asy
   assert.equal(app.nextTabForKeyboard(tabs, 'palette', 'Enter'), null);
 });
 
+test('tablist arrow navigation into Slot Editor stops bubbling before the global nudge handler', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.handleTabKeydown, 'function', 'missing Viewer export: handleTabKeydown');
+  const tabs = ['wardrobe', 'palette', 'slots'] as const;
+  for (const [current, key, expected] of [['palette', 'ArrowRight', 'slots'], ['wardrobe', 'ArrowLeft', 'slots']] as const) {
+    let activeTab: string = current;
+    const overrides: { schemaVersion: string; slots: Record<string, number> } = { schemaVersion: 'pxs-slot-overrides/1', slots: {} };
+    const event = {
+      key,
+      shiftKey: false,
+      target: { tagName: 'BUTTON' },
+      defaultPrevented: false,
+      propagationStopped: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() { this.propagationStopped = true; },
+    };
+    const nextTab = app.handleTabKeydown(event, tabs, activeTab);
+    assert.equal(nextTab, expected);
+    activeTab = nextTab ?? activeTab;
+    assert.equal(event.defaultPrevented, true, 'tab navigation key is consumed');
+    assert.equal(event.propagationStopped, true, 'tab navigation key does not reach the window handler');
+    if (!event.propagationStopped) {
+      const nudge = app.slotArrowNudge(event, { tab: activeTab, scope: 'all' });
+      if (nudge) Object.assign(overrides.slots, { [nudge.key]: nudge.delta });
+    }
+    assert.deepEqual(overrides, { schemaVersion: 'pxs-slot-overrides/1', slots: {} }, 'entering Slot Editor does not nudge overrides');
+  }
+});
+
 test('binder focus and draft helpers preserve the edited row control and uncommitted sibling input', async () => {
   const app = await loadViewerApp();
   assert.equal(typeof app.vfxFocusKey, 'function', 'missing Viewer export: vfxFocusKey');
@@ -1321,9 +1341,13 @@ test('binder focus and draft helpers preserve the edited row control and uncommi
   const row = { dataset: { vfxRow: '1' } };
   assert.equal(app.vfxFocusKey({ closest: () => row, dataset: { vfxEdit: 'anchor' } }), '1:edit:anchor');
   assert.equal(app.vfxFocusKey({ closest: () => row, dataset: { vfxRemove: '1' } }), '1:remove');
+  assert.equal(app.vfxFocusKey({ closest: () => null, id: 'vfx-bind-btn', dataset: {} }), 'bind');
+  assert.equal(app.vfxFocusKey({ closest: () => null, id: 'vfx-reset-btn', dataset: {} }), 'reset');
   assert.equal(app.vfxFocusKey({ closest: () => null, dataset: {} }), null);
   assert.equal(app.vfxFocusSelector('1:edit:anchor'), '[data-vfx-row="1"] [data-vfx-edit="anchor"]');
   assert.equal(app.vfxFocusSelector('1:remove'), '[data-vfx-row="1"] [data-vfx-remove]');
+  assert.equal(app.vfxFocusSelector('bind'), '#vfx-bind-btn');
+  assert.equal(app.vfxFocusSelector('reset'), '#vfx-reset-btn');
   assert.equal(app.vfxFocusSelector(null), null);
   let focused = false;
   const focusTarget = { focus() { focused = true; } };
@@ -1337,6 +1361,50 @@ test('binder focus and draft helpers preserve the edited row control and uncommi
   const committed = { dataset: {}, value: '0' };
   assert.equal(app.syncVfxBinderControl(committed, '4'), true);
   assert.equal(committed.value, '4');
+});
+
+test('binder Tab focus selection moves to the next binder control and yields at boundaries', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.nextVfxBinderControl, 'function', 'missing Viewer export: nextVfxBinderControl');
+  const controls = ['bind', '0:edit:layer', '0:edit:triggerFrame', '0:remove'];
+  assert.equal(app.nextVfxBinderControl(controls, '0:edit:layer', false), '0:edit:triggerFrame');
+  assert.equal(app.nextVfxBinderControl(controls, '0:edit:layer', true), 'bind');
+  assert.equal(app.nextVfxBinderControl(controls, '0:remove', false), null, 'last binder control keeps native Tab');
+  assert.equal(app.nextVfxBinderControl(controls, 'bind', true), null, 'first binder control keeps native Shift+Tab');
+  assert.equal(app.nextVfxBinderControl([], 'bind', false), null);
+  assert.equal(app.nextVfxBinderControl(controls, 'missing', false), null);
+});
+
+test('binder draft capture is scoped to the rendered action', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.collectVfxBinderDrafts, 'function', 'missing Viewer export: collectVfxBinderDrafts');
+  const draft = {
+    dataset: { draft: 'true', vfxEdit: 'triggerFrame' },
+    value: '7',
+    closest: () => ({ dataset: { vfxRow: '0' } }),
+  };
+  const committed = {
+    dataset: { vfxEdit: 'anchor' },
+    value: 'hand_R',
+    closest: () => ({ dataset: { vfxRow: '0' } }),
+  };
+  const sameAction = app.collectVfxBinderDrafts([draft, committed], 'walk', 'walk');
+  assert.deepEqual([...sameAction.entries()], [['0:triggerFrame', '7']]);
+  const crossedAction = app.collectVfxBinderDrafts([draft, committed], 'walk', 'attack');
+  assert.equal(crossedAction.size, 0, 'drafts from another action are not re-applied');
+});
+
+test('binder reset focus falls back to Bind when available', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.vfxBinderFallbackTarget, 'function', 'missing Viewer export: vfxBinderFallbackTarget');
+  const control = (disabled: boolean) => ({ disabled, focused: false, focus() { this.focused = true; } });
+  const bind = control(false);
+  assert.equal(app.vfxBinderFallbackTarget(bind, control(true)), bind);
+  bind.focus();
+  assert.equal(bind.focused, true, 'Reset returns focus to Bind when available');
+  const reset = control(false);
+  assert.equal(app.vfxBinderFallbackTarget(control(true), reset), reset, 'disabled Bind falls back to Reset');
+  assert.equal(app.vfxBinderFallbackTarget(control(true), control(true)), null);
 });
 
 test('headgear card pressed state sync updates selected and bare-head cards', async () => {

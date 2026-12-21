@@ -863,6 +863,14 @@ export function nextTabForKeyboard(tabIds, currentTab, key) {
   return null;
 }
 
+export function handleTabKeydown(event, tabIds, currentTab) {
+  const nextTab = nextTabForKeyboard(tabIds, currentTab, event?.key);
+  if (!nextTab) return null;
+  event.preventDefault?.();
+  event.stopPropagation?.();
+  return nextTab;
+}
+
 export function syncPressedState(cards, activeId) {
   for (const card of cards ?? []) {
     const raw = card?.dataset?.id;
@@ -877,8 +885,31 @@ export function syncVfxBinderControl(control, nextValue) {
   return true;
 }
 
+export function nextVfxBinderControl(controls, active, backwards = false) {
+  if (!Array.isArray(controls) || controls.length === 0) return null;
+  const index = controls.indexOf(active);
+  if (index < 0) return null;
+  const next = index + (backwards ? -1 : 1);
+  return next >= 0 && next < controls.length ? controls[next] : null;
+}
+
+export function collectVfxBinderDrafts(controls, renderedAction, action) {
+  const drafts = new Map();
+  if (renderedAction !== action) return drafts;
+  for (const control of controls ?? []) {
+    if (control?.dataset?.draft !== 'true') continue;
+    const rowNode = typeof control.closest === 'function' ? control.closest('[data-vfx-row]') : null;
+    const rowIndex = rowNode?.dataset?.vfxRow;
+    if (rowIndex === undefined) continue;
+    drafts.set(`${rowIndex}:${control.dataset.vfxEdit}`, control.value);
+  }
+  return drafts;
+}
+
 export function vfxFocusKey(element) {
   if (!element || typeof element !== 'object') return null;
+  if (element.id === 'vfx-bind-btn') return 'bind';
+  if (element.id === 'vfx-reset-btn') return 'reset';
   const rowNode = typeof element.closest === 'function' ? element.closest('[data-vfx-row]') : null;
   const row = rowNode?.dataset?.vfxRow;
   if (row === undefined || row === null) return null;
@@ -889,6 +920,8 @@ export function vfxFocusKey(element) {
 
 export function vfxFocusSelector(key) {
   if (typeof key !== 'string') return null;
+  if (key === 'bind') return '#vfx-bind-btn';
+  if (key === 'reset') return '#vfx-reset-btn';
   const parts = key.split(':');
   if (parts.length < 2) return null;
   const [row, kind, edit] = parts;
@@ -905,6 +938,12 @@ export function restoreVfxBinderFocus(root, key) {
   if (!target || typeof target.focus !== 'function') return false;
   target.focus();
   return true;
+}
+
+export function vfxBinderFallbackTarget(bindButton, resetButton) {
+  if (bindButton && !bindButton.disabled) return bindButton;
+  if (resetButton && !resetButton.disabled) return resetButton;
+  return null;
 }
 
 export function nextVfxBinderStatus(current, event) {
@@ -1314,6 +1353,7 @@ export async function startStudio() {
   const vfxResetButton = byId('vfx-reset-btn');
   const vfxBindings = byId('vfx-bindings');
   const vfxBinderStatus = byId('vfx-binder-status');
+  let vfxBinderRenderedAction = null;
 
   let rafId = null;
   let lastTs = 0;
@@ -1911,6 +1951,12 @@ export async function startStudio() {
     setVfxBinderStatus({ type: 'commit' });
     renderAll();
   };
+  const focusVfxBinderFallback = () => {
+    const target = vfxBinderFallbackTarget(vfxBindButton, vfxResetButton);
+    if (!target || typeof target.focus !== 'function') return false;
+    target.focus();
+    return true;
+  };
   const renderVfxBinder = () => {
     if (!vfxBinder || !state || !bundle) return;
     const action = currentAction();
@@ -1928,14 +1974,11 @@ export async function startStudio() {
     if (vfxBindings) {
       const active = document.activeElement;
       const focusKey = active instanceof HTMLElement && vfxBindings.contains(active) ? vfxFocusKey(active) : null;
-      const drafts = new Map();
-      for (const control of vfxBindings.querySelectorAll('[data-vfx-row] [data-vfx-edit]')) {
-        if (control.dataset.draft !== 'true') continue;
-        const rowNode = control.closest('[data-vfx-row]');
-        const rowIndex = rowNode?.dataset?.vfxRow;
-        if (rowIndex === undefined) continue;
-        drafts.set(`${rowIndex}:${control.dataset.vfxEdit}`, control.value);
-      }
+      const drafts = collectVfxBinderDrafts(
+        vfxBindings.querySelectorAll('[data-vfx-row] [data-vfx-edit]'),
+        vfxBinderRenderedAction,
+        state.action,
+      );
       vfxBindings.replaceChildren();
       if (model.rows.length === 0) {
         vfxBindings.append(el('p', 'vfx-bindings-empty', model.hasOverride
@@ -2055,14 +2098,10 @@ export async function startStudio() {
         }
       }
       if (focusKey) {
-        if (!restoreVfxBinderFocus(vfxBindings, focusKey)) {
-          const fallback = vfxBindButton && !vfxBindButton.disabled
-            ? vfxBindButton
-            : vfxResetButton && !vfxResetButton.disabled ? vfxResetButton : null;
-          fallback?.focus();
-        }
+        if (!restoreVfxBinderFocus(vfxBindings, focusKey)) focusVfxBinderFallback();
       }
     }
+    vfxBinderRenderedAction = state.action;
     if (vfxBinderStatus && model.rows.length === 0) {
       setVfxBinderStatus({ type: 'message', message: state.apiStatus === 'read-only' ? 'Read-only preview: use Copy/Download JSON in Slot Editor to keep overrides.' : '' });
     }
@@ -2078,6 +2117,7 @@ export async function startStudio() {
     const next = resetVfxOverride(state.overrides, state.action);
     commitVfxOverrides(next);
     setVfxBinderStatus({ type: 'message', message: `Reset ${state.action} to rig default` });
+    focusVfxBinderFallback();
   };
   const syncVfxToggle = () => {
     const toggleState = vfxToggleState(vfxEnabled);
@@ -3057,9 +3097,8 @@ export async function startStudio() {
   for (const button of tabButtons) {
     button.addEventListener('click', () => setTab(button.dataset.tab));
     button.addEventListener('keydown', (event) => {
-      const nextTab = nextTabForKeyboard(tabButtons.map((tab) => tab.dataset.tab), button.dataset.tab, event.key);
+      const nextTab = handleTabKeydown(event, tabButtons.map((tab) => tab.dataset.tab), button.dataset.tab);
       if (!nextTab) return;
-      event.preventDefault();
       setTab(nextTab);
       tabButtons.find((tab) => tab.dataset.tab === nextTab)?.focus();
     });
@@ -3285,6 +3324,29 @@ export async function startStudio() {
   vfxPreviewToggle.addEventListener('click', () => setVfxPlaying(!vfxPlaying));
   vfxBindButton?.addEventListener('click', bindSelectedVfx);
   vfxResetButton?.addEventListener('click', resetActionVfx);
+  vfxBinder?.addEventListener('focusin', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) {
+      target.dataset.vfxInitial = target.value;
+    }
+  });
+  vfxBinder?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !vfxBinder.contains(active) || !isEditableTarget(active)) return;
+    const next = nextVfxBinderControl(focusableSheetControls(vfxBinder), active, event.shiftKey);
+    if (!next) return;
+    const nextKey = vfxFocusKey(next);
+    event.preventDefault();
+    const initial = active.dataset?.vfxInitial;
+    const dirty = initial === undefined ? active.dataset?.draft === 'true' : active.value !== initial;
+    if (dirty) {
+      active.dispatchEvent(new Event('change', { bubbles: true }));
+    } else if (active.dataset?.draft === 'true') {
+      delete active.dataset.draft;
+    }
+    if (!nextKey || !restoreVfxBinderFocus(vfxBinder, nextKey)) focusVfxBinderFallback();
+  });
 
   openSheetButton?.addEventListener('click', openSheet);
   closeSheetButton?.addEventListener('click', closeSheet);
