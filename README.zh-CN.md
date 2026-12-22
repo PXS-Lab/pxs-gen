@@ -14,23 +14,25 @@
 
 已发布十个 `RIG_PROFILES` profile：`side_chibi_64`、`chibi_32`、`chibi_32_iso8`、`cozy_48`、`cozy_48_iso8`、`studio_64`、`studio_64_iso8`、`heroic_128`、`heroic_128_iso8` 与 `quad_pet_64`。
 
-`side_chibi_64_mvp` 包含 33 个动作 + 19 VFX 资产，且为无头饰角色（`hats: {}`）。
+`side_chibi_64_mvp` 包含 33 个动作和 19 个 VFX 资产，且无头饰（`hats: {}`）。其 `weapons` 表收录 11 件武器，涵盖 `sword`、`staff`、`dual`、`heavy`、`bow`、`polearm`、`rapier`、`scythe`、`whip`、`lantern` 十个类别以及悬浮装备 `spirit_grimoire`（`weaponClass: 'any'`、`grip: 'float'`），全部 21 个战斗动作均带有显式 `taxonomy.requirements`。
 
 ## 角色目录
 
 | 角色 id | Profile | 图层 | `rle-b64/1` 字节数 | 动作 | 服装 | 武器 | 头饰 |
 |---|---|---:|---:|---:|---|---|---|
-| `side_chibi_64_mvp` | `side_chibi_64` | 695 | 761,561 | 33 | `adventurer_tunic`、`mage_robe` | `iron_sword`、`crystal_staff` | `{}`（无） |
+| `side_chibi_64_mvp` | `side_chibi_64` | 704 | 782,465 | 33 | `adventurer_tunic`、`mage_robe` | `iron_sword`、`crystal_staff`、`twin_dagger`、`knight_greatsword`、`hunter_bow`、`steel_halberd`、`silver_rapier`、`crescent_scythe`、`silver_whip`、`soul_lantern`、`spirit_grimoire` | `{}`（无） |
 | `cozy_48_pilot` | `cozy_48` | 101 | 72,031 | 1 | `cozy_tunic` | `cozy_blade` | `cozy_hat` |
 | `studio_64_pilot` | `studio_64` | 101 | 117,328 | 1 | `xianxia_robe` | `jade_sword` | `jade_crown` |
 | `cozy_48_iso8` | `cozy_48_iso8` | 167 | 118,018 | 1 | `cozy_tunic` | `cozy_blade` | `cozy_hat` |
 | `studio_64_iso8` | `studio_64_iso8` | 167 | 182,116 | 1 | `xianxia_robe` | `jade_sword` | `jade_crown` |
 | `chibi_32_iso8` | `chibi_32_iso8` | 167 | 88,519 | 1 | `urban_jacket` | `chibi_wand` | `chibi_beret` |
-| `heroic_128_pilot` | `heroic_128` | 101 | 171,241 | 1 | `paladin_armor` | `paladin_greatsword` | `paladin_circlet` |
-| `quad_pet_64_shiba` | `quad_pet_64` | 167 | 151,987 | 1 | `adventure_bandana` | `mini_pack` | `tiny_crown` |
-| **合计** | | **1,666** | **1,662,801** | | | | |
+| `heroic_128_pilot` | `heroic_128` | 125 | 255,627 | 1 | `paladin_armor`、`paladin_helm_armor` | `paladin_greatsword` | `paladin_circlet` |
+| `quad_pet_64_shiba` | `quad_pet_64` | 168 | 149,300 | 1 | `adventure_bandana` | `mini_pack`、`spirit_bell` | `tiny_crown` |
+| **合计** | | **1,700** | **1,765,404** | | | | |
 
-`side_chibi_64_mvp` 包含 33 个动作 + 19 个 VFX，且无头饰（`hats: {}`）。Character Studio Viewer 在每套角色的服装之外还提供 `none`（仅 Base）服装选择项。
+Character Studio Viewer 在每套角色的服装之外还提供 `none`（仅 Base）服装选择项。在 `quad_pet_64_shiba` 中，`mini_pack` 是挂在 `back` 插槽上的背部装备，`spirit_bell` 是挂在 `weapon_float` 插槽上的悬浮装备，两者都存放在角色包的 `weapons` 表中。`heroic_128_pilot` 的 `paladin_helm_armor` 设置了 `coverage: 'full_head'`、`headOcclude: 'full'` 和 `suppressesHeadgear: true`：服装图层不在 `neckY` 处裁切，会遮挡头发并抑制 `paladin_circlet` 等头饰的绘制，但不清空已选中的头饰。已发布头饰只使用 `hairMode` `'hat'` 或 `'accessory'`；已弃用的 `'helmet'` 模式仍可由解码器兼容旧角色包和槽位覆盖数据，但 Slot Editor 不提供对应按钮。
+
+八套角色包中有三套显式声明了 `slotSchema`（`sockets`、`equipmentSlots`、`primaryWeaponSlot`、`supportsSwappableHead`）：`side_chibi_64_mvp` 和 `heroic_128_pilot` 声明五个人形插槽（`hand_R`、`hand_L`、`weapon_float`、`back`、`head_top`）以及装备槽位 `hand_R`（Main Hand）、`hand_L`（Off Hand）、`weapon_float`（Float Weapon）、`headgear`（`head_top`）和 `back`；`quad_pet_64_shiba` 声明三个插槽（`weapon_float`、`back`、`head_top`，不含手部插槽）以及装备槽位 `weapon_float`、`back`、`headgear`，其 `primaryWeaponSlot` 为 `'weapon_float'`。其余五套角色包未写入 `slotSchema`，由 `resolveSlotSchema` 回退到同样的五插槽人形结构。已装备的槽位按各自插槽位姿同时渲染，因此 `hand_R`、`hand_L` 和 `weapon_float` 可以同时持握并绘制三件装备。向 `hand_R` 放入 `2h` 武器会腾空标记了 `reservedByTwoHand` 的槽位（`hand_L`），不影响 `weapon_float`；向 `hand_L` 放入 `2h` 装备，或在 `hand_R` 已持有 `2h` 武器时向 `hand_L` 放入任意装备，都会清空 `hand_R`。
 
 ![Character Studio Viewer 展示 studio_64 在 S、E、N、W 四个方向上的表现](./docs/assets/studio64-directions.png)
 
@@ -38,19 +40,7 @@
 
 ## 压缩
 
-角色包使用零依赖、同步的 `rle-b64/1` 紧凑 JSON 序列化索引。全部 1,666 个已发布图层均使用该格式。
-
-| 角色 | `rle-b64/1` 紧凑 JSON 字节数 |
-|---|---:|
-| `side_chibi_64_mvp` | 761,561 |
-| `cozy_48_pilot` | 72,031 |
-| `studio_64_pilot` | 117,328 |
-| `cozy_48_iso8` | 118,018 |
-| `studio_64_iso8` | 182,116 |
-| `chibi_32_iso8` | 88,519 |
-| `heroic_128_pilot` | 171,241 |
-| `quad_pet_64_shiba` | 151,987 |
-| 合计 | 1,662,801 |
+角色包使用零依赖、同步的 `rle-b64/1` 紧凑 JSON 序列化索引。八套已发布角色包的全部 1,700 个图层均使用该格式。上表的字节数是 `rig stats` 报告的各 `rig.json` 文件大小（`bytes`），合计 1,765,404 字节。
 
 ![Character Studio Viewer 展示 studio_64 搭配 Ember LUT 与仙侠装备](./docs/assets/studio64-ember.png)
 
@@ -82,19 +72,21 @@
 </script>
 ```
 
-`<pxs-rig>` 将 `action`、`direction`、`outfit`、`weapon`、`hat`、`palette`、`scale`、`flip` 与 `paused` 映射为属性。先执行 `npm run build`，再从仓库根目录启动演示；详见 [examples/rig-canvas2d/](./examples/rig-canvas2d/index.html)。
+`<pxs-rig>` 将 `action`、`direction`、`outfit`、`weapon`、`hat`、`main-hand`、`off-hand`、`float-weapon`、`back`、`palette`、`scale`、`flip`、`paused` 和 `show-vfx` 映射为属性。新增属性 `main-hand`、`off-hand`、`float-weapon` 和 `back` 分别调用 `RigPlayer.setMainHand`、`setOffHand`、`setFloatWeapon` 和 `setBack`；初始化时若这些属性不存在则跳过设置，不影响 `weapon` 和 `hat` 生效。`weapon` 调用 `setWeapon` 写入 `slotSchema.primaryWeaponSlot`（在 `hand_R` 上启用兼容携带逻辑解析），`hat` 调用 `setHat` 写入 `headgear`。`RigPlayer` 还提供 `setSlot` 和 `getSlots`，`pxs-gen/runtime` 则导出 `resolveSlotSchema(bundle)` 和 `evaluateActionAvailability(bundle, loadout)`。先执行 `npm run build`，再从仓库根目录启动演示；详见 [examples/rig-canvas2d/](./examples/rig-canvas2d/index.html)。
 
 ## Character Studio Viewer
 
 Character Studio Viewer 随 CLI 提供（`pxs-gen preview`，默认端口 4173，绑定回环地址 `127.0.0.1`）：
 
 - 由 `rigs-manifest.json` 驱动的八角色切换器，默认角色为 `side_chibi_64_mvp`。
-- 分组 Action Browser：按分类、武器类别、连招（combo）与社会分组组织动作，由动作上可选的 `taxonomy` / `weaponClass` / `vfxRefs` 元数据驱动。
-- 按动作生效的方向模式：`side2`（`Flip L`）、`topdown4`（`S`/`E`/`N`/`W`）与 `iso8`（八个方向 `S`/`SE`/`E`/`NE`/`N`/`NW`/`W`/`SW`）。
-- `Wardrobe | Palette | Slot Editor` 三个标签页，并可通过 `?tab=palette` 直接打开 Palette 标签页。
-- Wardrobe 控件支持武器、服装与头饰选择，以及统一外轮廓开关；服装选择包含 `none`（仅 Base）。
+- 分组 Action Browser：每个非空 taxonomy 分类（`locomotion`、`combat`、`defense`、`reaction`、`social`）对应一个主按钮；社交动作按分组折叠，战斗动作则由 `taxonomy` / `weaponClass` 元数据驱动，组织为武器类别分组与连招折叠项。
+- 槽位驱动的 DNF 解锁与 Combat Loadout Bar：当前分类为 `combat` 时，面板顶部显示 `#combat-loadout-bar`，提供 `slotSchema.equipmentSlots` 中对应槽位的下拉框（`Hand R`、`Hand L`、`Float`），并与 Wardrobe 同步。战斗动作按当前装备判定 `taxonomy.requirements`（或推断出的需求）；默认的 `.action-tree` 只列出已解锁战斗动作，并附上槽位徽标（如 `R`、`R+L`、`Float`、`Unarmed`）。折叠的 `<details id="locked-actions-drawer">`（摘要文案为 `Show locked actions (N)`）列出未解锁动作及未满足的条件原因。若换装导致正在播放的战斗动作被锁定，Viewer 会切换到第一个已解锁的战斗动作（无可用项时回退到已解锁的 `attack_unarmed` 或 `idle`）。在 `hand_R` 装备 `2h` 武器会锁定副手选择器并禁用点击（提示 `Locked by two-handed weapon in Main Hand (R)`）。
+- 按动作生效的方向模式：`side2`（`Flip L`）、`topdown4`（`S`/`E`/`N`/`W`）与 `iso8`（含 `quad_iso8`，八个方向 `S`/`SE`/`E`/`NE`/`N`/`NW`/`W`/`SW`）。
+- `Wardrobe | Palette | Slot Editor` 三个标签页，可通过 `?tab=palette` 和 `?tab=slots` 直接打开对应标签页。
+- Wardrobe 按 `slotSchema.equipmentSlots` 和装备 `compatibleSlots` 动态生成装备分组（`Main Hand (R)`、`Off Hand (L)`、`Float Weapon`、`Back`、`Headgear`），并提供服装选择（`none` 仅 Base 及各服装）和统一外轮廓开关。当 `hats` 为空（`hats: {}`）时隐藏头饰分组；穿着 `full_head` 服装时，`#wardrobe-headgear-suppression` 和 `#editor-headgear-suppression` 显示 `Suppressed by helmeted outfit`，同时保留已选头饰。在 `quad_pet_64_shiba` 上，顶栏 `Sockets` 数值（`#stat-sockets`）显示 `3`，`Back` 分组存放 `mini_pack`。
 - Palette LUT 色板对应每套角色的 `original`、`ember`、`frost` 与 `forest` 预设，并支持搜索过滤。
-- Slot 校准提供装备下拉选择（当当前角色无头饰时隐藏 Headgear 选择器，例如 `hats: {}` 的 `side_chibi_64_mvp`）、位于 Advanced 之外的 Active slot 与 Scope 控件，以及折叠在 Advanced 区域中的 pivot、scale、slot-base 与逐帧控件。
+- Slot 校准为可用槽位提供装备下拉选择（Main Hand 与 Headgear 选择器在对应槽位或物品不可用时隐藏，无头饰角色不显示 Headgear 选择器）；Active slot 选项来自 `equipmentSlots`，仅在 schema 含 `hand_R` 或 `hand_L` 插槽时追加 `Hair top`，因此四足宠物角色不列出 `hand_R`、`hand_L` 和 `hair_top`。发型遮挡选择器只提供 `Hat` 和 `Accessory` 按钮，携带方式选择器只在含 `hand_R` 的 schema 下显示；Active slot 与 Scope 控件位于 Advanced 之外，pivot、scale、slot-base 与逐帧控件折叠在 Advanced 区域中。
+- URL 查询参数同步覆盖 `rig`、`action`、`weapon`、`mainHand`、`offHand`、`floatWeapon`、`backItem`、`hat`、`outfit`、`palette`、`zoom`、`outline`、`flip`、`dir`、`crosshair`、`bangs`、`back`、`top`、`tab`、`slot`、`target` 和 `scope`：`mainHand`、`offHand`、`floatWeapon`、`backItem` 直接指定四个装备槽位，读取时 `mainHand` 优先于 `weapon`，而 `weapon` 会写入 `primaryWeaponSlot` 并启用兼容携带逻辑解析；`back=0` 用于隐藏 `hair_back` 头发层，与 `back` 装备槽位无关。
 - 默认只读预览：`/api/slots` 返回 `403 VIEWER_SLOTS_READ_ONLY`；通过 `--slots-file <path>` 在 `127.0.0.1` 上启用经过校验的 `GET`/`PUT` 持久化。
 - 覆盖 19 个已发布 VFX 资产的 VFX 图库与按动作绑定的 VFX binder。
 
