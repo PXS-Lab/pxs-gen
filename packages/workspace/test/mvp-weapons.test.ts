@@ -67,7 +67,11 @@ test('all twenty-one Combat actions carry explicit requirements matching runtime
   assert.equal(combat.length, 21);
   for (const [id, action] of combat) {
     assert.ok(action.taxonomy?.requirements?.length, `${id} explicit requirements`);
-    assert.deepEqual(action.taxonomy.requirements, inferActionRequirements(id, action.taxonomy), `${id} requirements`);
+    assert.deepEqual(
+      action.taxonomy.requirements,
+      inferActionRequirements(id, { ...action.taxonomy, requirements: undefined }),
+      `${id} requirements`,
+    );
   }
 });
 

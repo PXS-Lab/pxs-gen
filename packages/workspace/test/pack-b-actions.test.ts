@@ -136,7 +136,11 @@ test('shipped rig preserves authored Pack B taxonomies', async () => {
     assert.ok(compiled, `${expected.id} compiled taxonomy`);
     const { requirements, ...authored } = compiled;
     assert.deepEqual(authored, (await loadAction(expected.id)).taxonomy, `${expected.id} compiled taxonomy`);
-    assert.deepEqual(requirements, inferActionRequirements(expected.id, compiled), `${expected.id} compiled requirements`);
+    assert.deepEqual(
+      requirements,
+      inferActionRequirements(expected.id, { ...compiled, requirements: undefined }),
+      `${expected.id} compiled requirements`,
+    );
   }
 });
 

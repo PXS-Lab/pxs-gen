@@ -180,8 +180,12 @@ const HANDLESS_QUAD_SCHEMA: BundleSlotSchema = {
 };
 
 function makeWeapon(id: string, weaponClass?: WeaponClass, grip?: SerializedGear['grip']): SerializedGear {
+  const base = structuredClone(SIDE.weapons.iron_sword!);
+  delete base.weaponClass;
+  delete base.grip;
+  delete base.compatibleSlots;
   return {
-    ...structuredClone(SIDE.weapons.iron_sword!),
+    ...base,
     id,
     label: id,
     ...(weaponClass === undefined ? {} : { weaponClass }),

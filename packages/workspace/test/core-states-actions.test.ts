@@ -470,7 +470,11 @@ test('run and cast preset, action JSON and compiled rig carry identical default 
     assert.deepEqual(action.taxonomy, expected[id], `${id} action JSON taxonomy`);
     const compiled = rig.actions[id]!.taxonomy;
     assert.deepEqual(withoutRequirements(compiled), expected[id], `${id} compiled rig taxonomy`);
-    assert.deepEqual(compiled?.requirements, inferActionRequirements(id, compiled ?? { category: 'locomotion' }), `${id} compiled requirements`);
+    assert.deepEqual(
+      compiled?.requirements,
+      inferActionRequirements(id, { ...(compiled ?? { category: 'locomotion' }), requirements: undefined }),
+      `${id} compiled requirements`,
+    );
     assert.deepEqual(action.taxonomy, withoutRequirements(compiled), `${id} source/compiled taxonomy parity`);
   }
 });
@@ -595,7 +599,11 @@ test('compiled rig contains thirty-three actions and preserves the seven action 
     assert.ok(rig.actions[id], `${id} must be compiled`);
     const compiled = rig.actions[id]!.taxonomy;
     assert.deepEqual(withoutRequirements(compiled), (await loadAction(id)).taxonomy, `${id} compiled taxonomy`);
-    assert.deepEqual(compiled?.requirements, inferActionRequirements(id, compiled ?? { category: 'locomotion' }), `${id} compiled requirements`);
+    assert.deepEqual(
+      compiled?.requirements,
+      inferActionRequirements(id, { ...(compiled ?? { category: 'locomotion' }), requirements: undefined }),
+      `${id} compiled requirements`,
+    );
   }
   for (const [id, expected] of Object.entries(EXISTING_ACTION_OBJECT_SHA256)) {
     assert.equal(
