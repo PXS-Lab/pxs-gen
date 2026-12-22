@@ -6,9 +6,9 @@ import test from 'node:test';
 
 import { createRigPlayer, mirrorRgbaX } from '@pxs-gen/runtime';
 
-import { ARCH_GRID, ARCH_GRID_2X4 } from '../src/extract.ts';
+import { ARCH_GRID, ARCH_GRID_2X4, extractNb3 } from '../src/extract.ts';
 import { emitAction } from '../src/ik-emitter.ts';
-import { encodePng } from '../src/png.ts';
+import { decodePng, encodePng } from '../src/png.ts';
 import { FACE_BUDGET } from '../src/ref-card.ts';
 import type { RigProfile } from '../src/rig-profile.ts';
 import {
@@ -136,6 +136,40 @@ function makeHeroicCard(colors: readonly RgbTuple[], scale = 4): Uint8Array {
   colors.forEach((color, frame) => {
     const center = cfg.centers[frame]!;
     fillVirtual(center - 8, cfg.base_y - 24, center + 7, cfg.base_y - 1, color);
+  });
+  return encodePng(width, height, rgba);
+}
+
+/** Heroic card with noisy/dropped frames so card-local telemetry is non-zero and distinct from card 0. */
+function makeNoisyHeroicCard(colors: readonly RgbTuple[], seed: number, scale = 4): Uint8Array {
+  const cfg = ARCH_GRID.heroic_128;
+  const [gw, gh] = cfg.grid;
+  const width = gw * scale;
+  const height = gh * scale;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let index = 0; index < width * height; index += 1) rgba.set([255, 0, 255, 255], index * 4);
+  let state = seed >>> 0;
+  const nextInt = (): number => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state;
+  };
+  const fillVirtual = (x0: number, y0: number, x1: number, y1: number, color: RgbTuple, noisy: boolean): void => {
+    for (let vy = y0; vy <= y1; vy += 1) {
+      for (let vx = x0; vx <= x1; vx += 1) {
+        for (let y = vy * scale; y < (vy + 1) * scale; y += 1) {
+          for (let x = vx * scale; x < (vx + 1) * scale; x += 1) {
+            const delta = noisy ? (nextInt() % 61) - 30 : 0;
+            const clamp = (value: number): number => Math.max(0, Math.min(255, value + delta));
+            rgba.set([clamp(color[0]), clamp(color[1]), clamp(color[2]), 255], (y * width + x) * 4);
+          }
+        }
+      }
+    }
+  };
+  colors.forEach((color, frame) => {
+    const center = cfg.centers[frame]!;
+    const lift = frame === 0 ? 3 : 0;
+    fillVirtual(center - 8, cfg.base_y - 24, center + 7, cfg.base_y - 1 - lift, color, frame === 3);
   });
   return encodePng(width, height, rgba);
 }
@@ -380,9 +414,11 @@ test('new Wave 9A profile constants match handoff constants and alias map', asyn
   });
 });
 
+const CHIBI_PROFILES = ['CHIBI_32_PROFILE', 'CHIBI_32_ISO8_PROFILE'] as const;
+const HEROIC_PROFILES = ['HEROIC_128_PROFILE', 'HEROIC_128_ISO8_PROFILE'] as const;
+
 test('chibi_32 synthetic compile aligns face/hair, builds neck-clipped outfit, and mirror-resolves W from E', async (t) => {
   const ws = await workspaceModule();
-  const chibi = exportedProfile(ws, 'CHIBI_32_PROFILE');
   const root = await mkdtemp(join(tmpdir(), 'pxs-wave9-chibi32-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const cfg = ARCH_GRID_2X4.chibi_32;
@@ -431,65 +467,69 @@ test('chibi_32 synthetic compile aligns face/hair, builds neck-clipped outfit, a
     }
     return encodePng(width, height, rgba);
   };
-  const paths: Record<string, Record<string, string>> = { S: {}, E: {}, N: {} };
-  for (const direction of ['S', 'E', 'N']) {
-    for (const layer of ['base', 'hair', 'outfit'] as const) {
-      const path = join(root, `${direction}_${layer}.png`);
-      await writeFile(path, makeSheet(layer));
-      paths[direction]![layer] = path;
-    }
+  const paths: Record<'base' | 'hair' | 'outfit', string> = { base: '', hair: '', outfit: '' };
+  for (const layer of ['base', 'hair', 'outfit'] as const) {
+    const path = join(root, `${layer}.png`);
+    await writeFile(path, makeSheet(layer));
+    paths[layer] = path;
   }
-  const bundle = await compileRigCharacter({
-    id: 'chibi_32_test',
-    profile: chibi,
-    actions: [{
-      id: 'walk',
-      frameDurationMs: 140,
-      loop: true,
-      weaponSocket: 'weapon_float',
-      directions: {
-        S: { rawPath: paths.S.hair!, baseRawPath: paths.S.base! },
-        E: { rawPath: paths.E.hair!, baseRawPath: paths.E.base! },
-        N: { rawPath: paths.N.hair!, baseRawPath: paths.N.base! },
-      },
-    }],
-    outfits: [{
-      id: 'chibi_tunic',
-      label: 'Chibi Tunic',
-      directionRawPaths: { walk: { S: paths.S.outfit!, E: paths.E.outfit!, N: paths.N.outfit! } },
-    }],
-    defaultOutfit: 'chibi_tunic',
-    gear: [],
-  });
-  assert.equal(bundle.profile, 'chibi_32');
-  assert.equal(bundle.cell, 32);
-  assert.deepEqual(bundle.viewport, { width: 32, height: 40, baseOffsetY: 6 });
-  const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
-  const neckCut = Math.ceil(chibi.neckY * 32);
-  for (const direction of ['S', 'E', 'N']) {
-    const view = action.directions[direction]!;
-    assert.deepEqual([view.strip.width, view.strip.height], [32 * 8, 32]);
-    assert.equal(view.hairLayers?.frames.length, 8);
-    assert.equal(view.outfits?.chibi_tunic?.frames.length, 8);
-    assert.equal(view.sockets.length, 8);
-    const outfitSet = view.outfits!.chibi_tunic!;
-    let belowOpaque = 0;
-    for (let f = 0; f < 8; f += 1) {
-      const indices = decodeSpriteIndices(outfitSet.frames[f]!);
-      for (let y = 0; y < 32; y += 1) {
-        for (let x = 0; x < 32; x += 1) {
-          const opaque = indices[y * 32 + x]! !== outfitSet.transparentIndex;
-          if (y < neckCut) assert.equal(opaque, false, `${direction} f${f} outfit leaks above neckY at (${x},${y})`);
-          else if (opaque && y <= 16) belowOpaque += 1;
+  for (const profileName of CHIBI_PROFILES) {
+    const chibi = exportedProfile(ws, profileName);
+    const canonical = chibi.directions.canonical;
+    const bundle = await compileRigCharacter({
+      id: 'chibi_32_test',
+      profile: chibi,
+      actions: [{
+        id: 'walk',
+        frameDurationMs: 140,
+        loop: true,
+        weaponSocket: 'weapon_float',
+        directions: Object.fromEntries(canonical.map((direction) => [direction, {
+          rawPath: paths.hair!,
+          baseRawPath: paths.base!,
+        }])),
+      }],
+      outfits: [{
+        id: 'chibi_tunic',
+        label: 'Chibi Tunic',
+        directionRawPaths: { walk: Object.fromEntries(canonical.map((direction) => [direction, paths.outfit!])) },
+      }],
+      defaultOutfit: 'chibi_tunic',
+      gear: [],
+    });
+    assert.equal(bundle.profile, chibi.id);
+    assert.equal(bundle.cell, 32);
+    assert.deepEqual(bundle.viewport, { width: 32, height: 40, baseOffsetY: 6 });
+    const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
+    assert.deepEqual(Object.keys(action.directions).sort(), [...canonical].sort());
+    const neckCut = Math.ceil(chibi.neckY * 32);
+    for (const direction of canonical) {
+      const view = action.directions[direction]!;
+      assert.deepEqual([view.strip.width, view.strip.height], [32 * 8, 32]);
+      assert.equal(view.hairLayers?.frames.length, 8);
+      assert.equal(view.outfits?.chibi_tunic?.frames.length, 8);
+      assert.equal(view.sockets.length, 8);
+      const outfitSet = view.outfits!.chibi_tunic!;
+      let belowOpaque = 0;
+      for (let f = 0; f < 8; f += 1) {
+        const indices = decodeSpriteIndices(outfitSet.frames[f]!);
+        for (let y = 0; y < 32; y += 1) {
+          for (let x = 0; x < 32; x += 1) {
+            const opaque = indices[y * 32 + x]! !== outfitSet.transparentIndex;
+            if (y < neckCut) assert.equal(opaque, false, `${profileName} ${direction} f${f} outfit leaks above neckY at (${x},${y})`);
+            else if (opaque && y <= 16) belowOpaque += 1;
+          }
         }
       }
+      assert.ok(belowOpaque > 0, `${profileName} ${direction} outfit covers body below neckY`);
     }
-    assert.ok(belowOpaque > 0, `${direction} outfit covers body below neckY`);
+    for (const mirror of chibi.directions.mirror) {
+      const mirrored = resolveActionDirection(action, chibi, mirror.to);
+      assert.equal(mirrored.key, mirror.from, `${profileName} ${mirror.to} resolves ${mirror.from}`);
+      assert.equal(mirrored.mirrored, true, `${profileName} ${mirror.to} is mirrored`);
+      assert.equal(mirrored.view, action.directions[mirror.from]);
+    }
   }
-  const mirrored = resolveActionDirection(action, chibi, 'W');
-  assert.equal(mirrored.key, 'E');
-  assert.equal(mirrored.mirrored, true);
-  assert.equal(mirrored.view, action.directions.E);
 });
 
 test('iso8 profile clones isolate nested fields from their base profiles', async () => {
@@ -530,9 +570,13 @@ test('existing five profiles remain deep-equal to their pre-change contracts', a
   }
 });
 
+const HEROIC_MIRRORS: Record<string, ReadonlyArray<readonly [string, string]>> = {
+  heroic_128: [['W', 'E']],
+  heroic_128_iso8: [['SW', 'SE'], ['W', 'E'], ['NW', 'NE']],
+};
+
 test('heroic_128 stitches two 1x4 cards into eight sequential frames, keeps scalar paths, rejects count mismatches, and mirrors W from E', async (t) => {
   const ws = await workspaceModule();
-  const heroic = exportedProfile(ws, 'HEROIC_128_PROFILE');
   const root = await mkdtemp(join(tmpdir(), 'pxs-wave9-heroic-'));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -541,57 +585,135 @@ test('heroic_128 stitches two 1x4 cards into eight sequential frames, keeps scal
   const card0Bytes = makeHeroicCard(HEROIC_CARD_COLORS[0]!);
   const card1Bytes = makeHeroicCard(HEROIC_CARD_COLORS[1]!);
   await Promise.all([writeFile(card0, card0Bytes), writeFile(card1, card1Bytes)]);
-
-  const canonical = ['S', 'E', 'N'] as const;
-  const bundle = await compileRigCharacter({
-    id: 'heroic_128_stitch_test',
-    profile: heroic,
-    actions: [{
-      id: 'walk',
-      frameDurationMs: 100,
-      loop: true,
-      weaponSocket: 'weapon_float',
-      directions: Object.fromEntries(canonical.map((direction) => [direction, {
-        rawPath: card0,
-        baseRawPath: card0,
-        rawPaths: [card0, card1],
-        baseRawPaths: [card0, card1],
-      }])),
-    }],
-    gear: [],
-  });
-  assert.equal(bundle.profile, 'heroic_128');
-  assert.equal(bundle.cell, 128);
-  assert.deepEqual(bundle.viewport, { width: 128, height: 148, baseOffsetY: 16 });
-  const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
-  assert.ok(action.directions, 'walk is multi-direction');
-  assert.deepEqual(Object.keys(action.directions).sort(), [...canonical].sort());
   const expectedFrameColors = [...HEROIC_CARD_COLORS[0]!, ...HEROIC_CARD_COLORS[1]!];
 
-  for (const direction of canonical) {
-    const view = action.directions[direction]!;
-    assert.deepEqual([view.strip.width, view.strip.height], [128 * 8, 128], `${direction} 8-frame strip`);
-    assert.equal(view.strip.codec, 'rle-b64/1', `${direction} strip codec`);
-    assert.equal(view.sockets.length, 8, `${direction} sockets`);
-    assert.equal(view.hairLayers?.frames.length, 8, `${direction} hair frames`);
-    const rendered = renderSerialized(view.strip, 'original');
-    for (let frame = 0; frame < 8; frame += 1) {
-      const mean = meanOpaqueColor(rendered.rgba, rendered.width, 128, frame);
-      const expected = expectedFrameColors[frame]!;
-      assert.ok(mean.count > 300, `${direction} frame ${frame} has stitched foreground pixels`);
-      for (let channel = 0; channel < 3; channel += 1) {
-        assert.ok(
-          Math.abs(mean.rgb[channel]! - expected[channel]!) <= 3,
-          `${direction} frame ${frame} channel ${channel} expected ~${expected[channel]} got ${mean.rgb[channel]}`,
+  for (const profileName of HEROIC_PROFILES) {
+    const heroic = exportedProfile(ws, profileName);
+    const canonical = heroic.directions.canonical;
+    const bundle = await compileRigCharacter({
+      id: 'heroic_128_stitch_test',
+      profile: heroic,
+      actions: [{
+        id: 'walk',
+        frameDurationMs: 100,
+        loop: true,
+        weaponSocket: 'weapon_float',
+        directions: Object.fromEntries(canonical.map((direction) => [direction, {
+          rawPath: card0,
+          baseRawPath: card0,
+          rawPaths: [card0, card1],
+          baseRawPaths: [card0, card1],
+        }])),
+      }],
+      gear: [],
+    });
+    assert.equal(bundle.profile, heroic.id);
+    assert.equal(bundle.cell, 128);
+    assert.deepEqual(bundle.viewport, { width: 128, height: 148, baseOffsetY: 16 });
+    const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
+    assert.ok(action.directions, 'walk is multi-direction');
+    assert.deepEqual(Object.keys(action.directions).sort(), [...canonical].sort());
+
+    for (const direction of canonical) {
+      const view = action.directions[direction]!;
+      assert.deepEqual([view.strip.width, view.strip.height], [128 * 8, 128], `${profileName} ${direction} 8-frame strip`);
+      assert.equal(view.strip.codec, 'rle-b64/1', `${profileName} ${direction} strip codec`);
+      assert.equal(view.sockets.length, 8, `${profileName} ${direction} sockets`);
+      assert.equal(view.hairLayers?.frames.length, 8, `${profileName} ${direction} hair frames`);
+      const rendered = renderSerialized(view.strip, 'original');
+      for (let frame = 0; frame < 8; frame += 1) {
+        const mean = meanOpaqueColor(rendered.rgba, rendered.width, 128, frame);
+        const expected = expectedFrameColors[frame]!;
+        assert.ok(mean.count > 300, `${profileName} ${direction} frame ${frame} has stitched foreground pixels`);
+        for (let channel = 0; channel < 3; channel += 1) {
+          assert.ok(
+            Math.abs(mean.rgb[channel]! - expected[channel]!) <= 3,
+            `${profileName} ${direction} frame ${frame} channel ${channel} expected ~${expected[channel]} got ${mean.rgb[channel]}`,
+          );
+        }
+      }
+    }
+
+    const mirrors = HEROIC_MIRRORS[heroic.id]!;
+    assert.deepEqual(
+      heroic.directions.mirror.map((entry) => [entry.to, entry.from]),
+      mirrors,
+      `${profileName} mirror table`,
+    );
+    for (const [target, source] of mirrors) {
+      const mirrored = resolveActionDirection(action, heroic, target);
+      assert.equal(mirrored.key, source, `${profileName} ${target} resolves ${source}`);
+      assert.equal(mirrored.mirrored, true, `${profileName} ${target} is mirrored`);
+      assert.equal(mirrored.view, action.directions[source]);
+    }
+
+    const renderDirection = (direction: string): Uint8Array[] => {
+      const player = createRigPlayer(bundle);
+      player.setDirection(direction);
+      const frames: Uint8Array[] = [];
+      for (let frame = 0; frame < 8; frame += 1) {
+        frames.push(player.renderFrame().rgba);
+        player.step(100);
+      }
+      return frames;
+    };
+    const rendered = new Map<string, Uint8Array[]>();
+    for (const direction of heroic.directions.codes) rendered.set(direction, renderDirection(direction));
+    for (const [target, source] of mirrors) {
+      const sourceFrames = rendered.get(source)!;
+      const targetFrames = rendered.get(target)!;
+      for (let frame = 0; frame < 8; frame += 1) {
+        const mirrored = mirrorRgbaX({ width: 128, height: 128, rgba: sourceFrames[frame]! }).rgba;
+        assert.deepEqual(
+          [...targetFrames[frame]!],
+          [...mirrored],
+          `${profileName} ${target} must exactly mirror ${source} frame ${frame}`,
         );
       }
     }
-  }
 
-  const mirrored = resolveActionDirection(action, heroic, 'W');
-  assert.equal(mirrored.key, 'E');
-  assert.equal(mirrored.mirrored, true);
-  assert.equal(mirrored.view, action.directions.E);
+    await assert.rejects(
+      compileRigCharacter({
+        id: 'heroic_128_mismatch_test',
+        profile: heroic,
+        actions: [{
+          id: 'walk',
+          frameDurationMs: 100,
+          loop: true,
+          weaponSocket: 'weapon_float',
+          directions: Object.fromEntries(canonical.map((direction) => [direction, {
+            rawPath: card0,
+            baseRawPath: card0,
+            rawPaths: [card0],
+            baseRawPaths: [card0, card1],
+          }])),
+        }],
+        gear: [],
+      }),
+      /mismatch|match|count|length|card/i,
+      `${profileName} mismatched card counts must reject clearly`,
+    );
+
+    const crossDirection = Object.fromEntries(canonical.map((direction, index) => [direction, index === 1
+      ? { rawPaths: [card0], baseRawPaths: [card0] }
+      : { rawPaths: [card0, card1], baseRawPaths: [card0, card1] }]));
+    await assert.rejects(
+      compileRigCharacter({
+        id: 'heroic_128_cross_direction_mismatch_test',
+        profile: heroic,
+        actions: [{
+          id: 'walk',
+          frameDurationMs: 100,
+          loop: true,
+          weaponSocket: 'weapon_float',
+          directions: crossDirection,
+        }],
+        gear: [],
+      }),
+      /frame count|expected 8|has 4 frames/i,
+      `${profileName} cross-direction frame count mismatch must reject clearly`,
+    );
+  }
 
   const keyframes = {
     schemaVersion: 'pxs-action/1' as const,
@@ -603,7 +725,7 @@ test('heroic_128 stitches two 1x4 cards into eight sequential frames, keeps scal
   };
   const scalarBundle = await compileRigCharacter({
     id: 'heroic_128_scalar_test',
-    profile: heroic,
+    profile: exportedProfile(ws, 'HEROIC_128_PROFILE'),
     actions: [{
       id: 'walk',
       rawPath: card0,
@@ -618,49 +740,42 @@ test('heroic_128 stitches two 1x4 cards into eight sequential frames, keeps scal
   assert.equal(scalarAction.sockets!.length, 4, 'scalar sockets');
   assert.equal(scalarAction.hairLayers?.frames.length, 4, 'scalar hair frames');
 
-  await assert.rejects(
-    compileRigCharacter({
-      id: 'heroic_128_mismatch_test',
+  // Stitched telemetry renumbers frames sequentially and aggregates leak/var/floating-foot across every card.
+  const noisyCard = join(root, 'heroic-noisy.png');
+  const noisyBytes = makeNoisyHeroicCard(HEROIC_CARD_COLORS[0]!, 7);
+  await writeFile(noisyCard, noisyBytes);
+  const cardOptions = { archetype: 'heroic_128' as const, layout: '1x4' as const, autoPitch: false };
+  const first = extractNb3(decodePng(card0Bytes, { maxDimension: 8192 }), cardOptions);
+  const second = extractNb3(decodePng(noisyBytes, { maxDimension: 8192 }), cardOptions);
+  assert.ok(second.leak_pct > 0 || second.var_score > 0, 'noisy card carries non-zero telemetry');
+  assert.equal(second.floatingFootAlert, true, 'noisy card raises floating-foot alert');
+  for (const profileName of HEROIC_PROFILES) {
+    const heroic = exportedProfile(ws, profileName);
+    const telemetryBundle = await compileRigCharacter({
+      id: 'heroic_128_telemetry_test',
       profile: heroic,
       actions: [{
         id: 'walk',
         frameDurationMs: 100,
         loop: true,
         weaponSocket: 'weapon_float',
-        directions: Object.fromEntries(canonical.map((direction) => [direction, {
+        directions: Object.fromEntries(heroic.directions.canonical.map((direction) => [direction, {
           rawPath: card0,
           baseRawPath: card0,
-          rawPaths: [card0],
-          baseRawPaths: [card0, card1],
+          rawPaths: [card0, noisyCard],
+          baseRawPaths: [card0, noisyCard],
         }])),
       }],
       gear: [],
-    }),
-    /mismatch|match|count|length|card/i,
-    'mismatched card counts must reject clearly',
-  );
-
-  const crossDirection = {
-    S: { rawPaths: [card0, card1], baseRawPaths: [card0, card1] },
-    E: { rawPaths: [card0], baseRawPaths: [card0] },
-    N: { rawPaths: [card0, card1], baseRawPaths: [card0, card1] },
-  };
-  await assert.rejects(
-    compileRigCharacter({
-      id: 'heroic_128_cross_direction_mismatch_test',
-      profile: heroic,
-      actions: [{
-        id: 'walk',
-        frameDurationMs: 100,
-        loop: true,
-        weaponSocket: 'weapon_float',
-        directions: crossDirection,
-      }],
-      gear: [],
-    }),
-    /frame count|expected 8|has 4 frames/i,
-    'cross-direction frame count mismatch must reject clearly',
-  );
+    });
+    const entry = telemetryBundle.telemetry.extraction[`walk:${heroic.directions.canonical[0]}`]!;
+    assert.deepEqual(entry.frames.map((frame) => frame.frame), [1, 2, 3, 4, 5, 6, 7, 8], `${profileName} stitched frames renumbered sequentially`);
+    const mean = (key: 'leak_pct' | 'var_score'): number =>
+      Math.round(((first[key] + second[key]) / 2) * 100) / 100;
+    assert.equal(entry.leak_pct, mean('leak_pct'), `${profileName} aggregated leak_pct`);
+    assert.equal(entry.var_score, mean('var_score'), `${profileName} aggregated var_score`);
+    assert.equal(entry.floatingFootAlert, first.floatingFootAlert || second.floatingFootAlert, `${profileName} aggregated floatingFootAlert`);
+  }
 });
 
 test('quad_pet_64 compiles eight directions with empty hair, full-frame outfit, derived sockets, four LUTs, rle-b64/1, and exact SW/W/NW mirrors', async (t) => {
@@ -842,7 +957,7 @@ test('emitAction renders chibi 2x4 eight-keyframe cards, preserves 1x4, and reje
   );
 });
 
-test('quad_pet_64 single-direction compile accepts omitted hair path and emits eight transparent hair frames', async (t) => {
+test('quad_pet_64 single-direction compile derives silhouette sockets and transparent hair from legacy keyframes', async (t) => {
   const ws = await workspaceModule();
   const quad = exportedProfile(ws, 'QUAD_PET_64_PROFILE');
   const root = await mkdtemp(join(tmpdir(), 'pxs-wave9-quad-single-'));
@@ -869,10 +984,21 @@ test('quad_pet_64 single-direction compile accepts omitted hair path and emits e
   });
 
   assert.equal(bundle.profile, 'quad_pet_64');
-  const action = bundle.actions.walk!;
+  const action = bundle.actions.walk as Extract<SerializedAction, { strip: NonNullable<SerializedAction['strip']>; sockets: NonNullable<SerializedAction['sockets']> }>;
   assert.equal(action.directions, undefined, 'single-direction quad remains scalar');
-  assert.deepEqual([action.strip!.width, action.strip!.height], [64 * 8, 64], 'single-direction quad keeps 2x4 eight-frame layout');
-  assert.equal(action.sockets!.length, 8, 'single-direction quad sockets');
+  assert.deepEqual([action.strip.width, action.strip.height], [64 * 8, 64], 'single-direction quad keeps 2x4 eight-frame layout');
+  assert.equal(action.sockets.length, 8, 'single-direction quad sockets');
+  // Silhouette-derived sockets carry zero angle (keyframe sockets have arm/hand angles); a 2x4 strip has no per-frame head bob here.
+  assert.deepEqual(action.sockets, Array.from({ length: 8 }, (_, index) => ({
+    frame: index + 1,
+    sockets: action.sockets[0]!.sockets,
+  })), 'single-direction quad sockets come from the shared silhouette, not keyframe emitters');
+  for (const frame of action.sockets) {
+    for (const socket of Object.values(frame.sockets)) {
+      assert.equal(socket.angleDeg, 0, `frame ${frame.frame} uses silhouette-derived socket angles`);
+      assert.ok(Number.isInteger(socket.x) && Number.isInteger(socket.y), `frame ${frame.frame} uses integer silhouette coords`);
+    }
+  }
   const hair = action.hairLayers;
   assert.ok(hair, 'single-direction quad emits hair containers');
   assert.equal(hair.frames.length, 8, 'single-direction quad hair frames');

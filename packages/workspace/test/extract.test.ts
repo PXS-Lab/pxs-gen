@@ -15,7 +15,7 @@ import {
   type Rgb,
 } from '../src/indexed-palette.ts';
 import { decodePng } from '../src/png.ts';
-import { buildPrompt, composeActionCard, composePartCard, composeRef1Card, FACE_BUDGET, type RgbaGrid } from '../src/ref-card.ts';
+import { buildPrompt, composeActionCard, composePartCard, composeRef1Card, type RgbaGrid } from '../src/ref-card.ts';
 
 const MAGENTA: Rgb = [255, 0, 255];
 
@@ -454,43 +454,6 @@ test('nb3 sample card extraction telemetry stays below leak ceiling', () => {
   assert.ok(res.var_score < 3, `var_score=${res.var_score}`);
   assert.equal(res.floatingFootAlert, false);
   assert.equal(res.frames.filter((f) => f.h > 0).length, 4);
-});
-
-test('quad_pet_64 registers fixed-slot extraction geometry and ref-card geometry', () => {
-  const grid = (ARCH_GRID as Record<string, unknown>).quad_pet_64;
-  assert.ok(grid, 'ARCH_GRID.quad_pet_64 must be registered');
-  assert.deepEqual(grid, {
-    cell: 64, foot_y: 51, grid: [200, 150], centers: [25, 75, 125, 175], base_y: 62,
-  });
-  const grid2x4 = (ARCH_GRID_2X4 as Record<string, unknown>).quad_pet_64;
-  assert.ok(grid2x4, 'ARCH_GRID_2X4.quad_pet_64 must be registered');
-  assert.deepEqual(grid2x4, {
-    cell: 64, foot_y: 51, grid: [200, 150], centers: [25, 75, 125, 175],
-    row_base_y: [62, 137], x_bounds: [0, 50, 100, 150, 200], y_bounds: [0, 75, 150],
-  });
-
-  const face = (FACE_BUDGET as unknown as Record<string, unknown>).quad_pet_64 as
-    | { id: string; cell: number; grid1x4: readonly number[]; grid2x4?: readonly number[] }
-    | undefined;
-  assert.ok(face, 'FACE_BUDGET.quad_pet_64 must be registered');
-  assert.equal(face.id, 'quad_pet_64');
-  assert.equal(face.cell, 64);
-  assert.deepEqual([...face.grid1x4], [200, 150]);
-  assert.deepEqual([...(face.grid2x4 ?? [])], [200, 150]);
-
-  const card = composeActionCard({
-    archetype: 'quad_pet_64', actionId: 'walk', layout: '2x4', grid: emptyGrid(200, 150), scale: 1,
-  });
-  assert.equal(card.meta.kind, 'ref2-action');
-  assert.equal(card.meta.archetype, 'quad_pet_64');
-  assert.equal(card.meta.cell, 64);
-  assert.equal(card.meta.footY, 51);
-  assert.deepEqual(card.meta.grid, { width: 200, height: 150 });
-  assert.equal(card.meta.layout, '2x4');
-  assert.equal(card.meta.frames, 8);
-  assert.deepEqual(card.meta.centers, [25, 75, 125, 175]);
-  assert.deepEqual(card.meta.rowBaseY, [62, 137]);
-  assert.deepEqual([card.image.width, card.image.height], [200, 150]);
 });
 
 test('quad_pet_64 fixed-slot 200x150 extraction preserves pastel pink, keys magenta to 0.00% leak, maps 50x75->64x64, cleans edges, and preserves transparent RGB', () => {

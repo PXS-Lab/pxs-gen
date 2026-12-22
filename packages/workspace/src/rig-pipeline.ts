@@ -1191,9 +1191,20 @@ async function extractAndStitchCards(
     }
     cursor += card.strip.width;
   }
+  const meanScore = (key: 'leak_pct' | 'var_score'): number => {
+    const total = cards.reduce((sum, card) => sum + card.telemetry[key], 0);
+    return Math.round((total / cards.length) * 100) / 100;
+  };
   return {
     strip: { width, height: cell, rgba },
-    telemetry: { ...cards[0]!.telemetry, frames: cards.flatMap((card) => card.telemetry.frames) },
+    telemetry: {
+      ...cards[0]!.telemetry,
+      leak_pct: meanScore('leak_pct'),
+      var_score: meanScore('var_score'),
+      floatingFootAlert: cards.some((card) => card.telemetry.floatingFootAlert),
+      frames: cards.flatMap((card, cardIndex) =>
+        card.telemetry.frames.map((frame, index) => ({ ...frame, frame: cardIndex * frames + index + 1 }))),
+    },
   };
 }
 
@@ -1368,8 +1379,8 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
 
       const sockets: FrameSockets[] = [];
       const priorIds: Uint8Array[] = [];
-      const socketsDerived = keyframes === undefined;
-      if (keyframes !== undefined) {
+      const socketsDerived = keyframes === undefined || isQuad;
+      if (keyframes !== undefined && !isQuad) {
         keyframes.frames.forEach((kf, f) => {
           const emitted = renderSide2Frame(kf, profile, f, action.id);
           sockets.push({ frame: f + 1, sockets: emitted.sockets });
