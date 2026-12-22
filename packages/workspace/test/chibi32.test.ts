@@ -131,6 +131,15 @@ test('shipped chibi_32_iso8 rig matches the iso8 contract, codecs, layers, gear,
     }
     assert.ok(hair.frames.every((frame) => decodeSpriteIndices(frame.hair_top).some((index) => index !== frame.hair_top.transparentIndex)), `${direction} hair_top non-empty`);
     assert.ok(hair.frames.every((frame) => decodeSpriteIndices(frame.hair_back).some((index) => index !== frame.hair_back.transparentIndex)), `${direction} hair_back non-empty`);
+    for (const frame of hair.frames) {
+      for (const layer of [frame.hair_back, frame.hair_bangs, frame.hair_top]) {
+        for (const index of decodeSpriteIndices(layer)) {
+          if (index === layer.transparentIndex) continue;
+          const [r, g, b] = hair.palette[index]!;
+          assert.ok(!(r > 75 && r > g + 35 && r > b + 12 && r < 210 && g < 100), `${direction} hair layer carries no burgundy scarf color`);
+        }
+      }
+    }
     if (direction === 'NE' || direction === 'N') {
       assert.ok(hair.frames.every((frame) => decodeSpriteIndices(frame.hair_bangs).every((index) => index === frame.hair_bangs.transparentIndex)), `${direction} routes back-of-head hair away from bangs`);
     } else {
