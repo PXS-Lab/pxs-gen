@@ -501,8 +501,9 @@ test('AC-5 ref resolves all iso8 profile aliases through PROFILE_ARCHETYPE and a
     const out = join(root, `out-${entry.profile}`);
     const result = assertSuccess(runCli([
       'ref', '--action', actionPath, '--profile', entry.profile, '--dir', entry.dir, '--out', out,
-    ])) as { actionId: string; direction: string; out: string };
+    ])) as { actionId: string; profile: string; direction: string; out: string };
     assert.equal(result.actionId, 'walk', entry.profile);
+    assert.equal(result.profile, entry.profile, entry.profile);
     assert.equal(result.direction, entry.dir, entry.profile);
     assert.deepEqual(readdirSync(out).sort(), [...REF_OUTPUTS].sort(), entry.profile);
     const prompts = canonicalStringify(readJson<unknown>(join(out, 'prompts.json')));
@@ -511,10 +512,17 @@ test('AC-5 ref resolves all iso8 profile aliases through PROFILE_ARCHETYPE and a
       `${entry.profile} card prompts use the aliased archetype ${entry.archetype} and layout ${entry.layout}`,
     );
     assert.ok(prompts.includes(`Camera & Facing: ${entry.dir}`), `${entry.profile} prompt preserves ${entry.dir}`);
-    const sockets = readJson<{ layout: string; frames: unknown[] }>(join(out, 'sockets.json'));
+    const sockets = readJson<{ profile: string; layout: string; frames: unknown[] }>(join(out, 'sockets.json'));
+    assert.equal(sockets.profile, entry.profile, entry.profile);
     assert.equal(sockets.layout, entry.layout, entry.profile);
     assert.equal(sockets.frames.length, entry.frames, entry.profile);
   }
+
+  const quadAction = join(root, 'quad_pet_64.json');
+  writeFileSync(quadAction, JSON.stringify(makeAction('quad_pet_64', 8)));
+  assertFailure(runCli([
+    'ref', '--action', quadAction, '--profile', 'quad_pet_64', '--dir', 'SE', '--out', join(root, 'out-quad-ref'),
+  ]), { codes: ['INPUT_INVALID'], message: /quad_iso8/ });
 
   const topdownAction = join(root, 'studio_64.json');
   writeFileSync(topdownAction, JSON.stringify(makeAction('studio_64', 8)));

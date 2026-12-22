@@ -7,17 +7,19 @@ import {
   decodePng,
   encodeRgbaPng,
   extractNb3,
+  getRigProfile,
   PROFILE_ARCHETYPE,
   RIG_PROFILES,
   type Archetype,
   type ExtractLayout,
+  type RigProfile,
 } from '@pxs-gen/workspace';
 
 import { CliError, parseCommandArgs, type WorkspaceCommandResult } from './workspace-commands.ts';
 
 const VALUE_FLAGS = ['--input', '--profile', '--layout', '--out', '--dir'];
 const BOOLEAN_FLAGS = ['--preserve-air-lift', '--auto-pitch'];
-const DIRECTIONS: Readonly<Record<string, true>> = { R: true, S: true, E: true, N: true };
+const LEGACY_DIRECTIONS: Readonly<Record<string, true>> = { R: true, S: true, E: true, N: true };
 
 function required(values: Map<string, string>, flag: string): string {
   const value = values.get(flag);
@@ -33,12 +35,12 @@ function parseLayout(value: string | undefined): ExtractLayout {
   return value;
 }
 
-function parseDirection(value: string | undefined): string {
+function parseDirection(value: string | undefined, profile: RigProfile): string {
   const direction = value ?? 'R';
-  if (!Object.hasOwn(DIRECTIONS, direction)) {
-    throw new CliError('INPUT_INVALID', `invalid direction "${direction}" (expected R, S, E or N)`);
+  if (Object.hasOwn(LEGACY_DIRECTIONS, direction) || profile.directions.codes.includes(direction)) {
+    return direction;
   }
-  return direction;
+  throw new CliError('INPUT_INVALID', `invalid direction "${direction}" for profile ${profile.id} (expected ${profile.directions.codes.join(', ')})`);
 }
 
 export async function runExtract(args: readonly string[]): Promise<WorkspaceCommandResult> {
@@ -49,11 +51,12 @@ export async function runExtract(args: readonly string[]): Promise<WorkspaceComm
   const profileId = required(values, '--profile');
   const out = required(values, '--out');
   const layout = parseLayout(values.get('--layout'));
-  const direction = parseDirection(values.get('--dir'));
   if (!Object.hasOwn(RIG_PROFILES, profileId)) {
     throw new CliError('INPUT_INVALID', `unsupported rig profile: ${profileId} (supported: ${Object.keys(RIG_PROFILES).join(', ')})`);
   }
-  const archetype = (PROFILE_ARCHETYPE[profileId as keyof typeof PROFILE_ARCHETYPE] ?? profileId) as Archetype;
+  const profile = getRigProfile(profileId);
+  const direction = parseDirection(values.get('--dir'), profile);
+  const archetype = (PROFILE_ARCHETYPE[profile.id] ?? profile.id) as Archetype;
   if (layout === '2x4' && !Object.hasOwn(ARCH_GRID_2X4, archetype)) {
     throw new CliError('INPUT_INVALID', `2x4 layout unsupported for profile ${profileId}`);
   }

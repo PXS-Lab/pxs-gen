@@ -633,8 +633,8 @@ export function emitAction(options: EmitActionOptions): EmittedAction {
     partMaskLayers: PART_MASK_LEGEND,
     partMaskSize: [gridW, gridH],
     cardSize: [card.image.width, card.image.height],
-    extractedCell: { cell, footY: layout === '1x4' ? 59 : profile.footY },
-    socketSpace: layout === '1x4' ? '64x64 extracted cell' : `${cell}x${cell} extracted cell`,
+    extractedCell: { cell, footY: profile.footY },
+    socketSpace: `${cell}x${cell} extracted cell`,
   };
   return {
     profile: profile.id,

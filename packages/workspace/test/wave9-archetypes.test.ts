@@ -804,6 +804,7 @@ test('emitAction renders chibi 2x4 eight-keyframe cards, preserves 1x4, and reje
   const ws = await workspaceModule();
   const chibi = exportedProfile(ws, 'CHIBI_32_PROFILE');
   const chibiIso8 = exportedProfile(ws, 'CHIBI_32_ISO8_PROFILE');
+  const heroic = exportedProfile(ws, 'HEROIC_128_PROFILE');
   const quad = exportedProfile(ws, 'QUAD_PET_64_PROFILE');
   const action = (profile: RigProfile['id'], count: number) => ({
     schemaVersion: 'pxs-action/1' as const,
@@ -823,8 +824,18 @@ test('emitAction renders chibi 2x4 eight-keyframe cards, preserves 1x4, and reje
     assert.equal(emitted.sockets.layout, '2x4');
     assert.equal(emitted.sockets.frames.length, 8);
     assert.deepEqual([emitted.partMask.width, emitted.partMask.height], [104, 78]);
+    assert.deepEqual(emitted.meta.extractedCell, { cell: profile.cell, footY: profile.footY });
+    assert.equal(emitted.meta.socketSpace, `${profile.cell}x${profile.cell} extracted cell`);
     assert.throws(() => emitAction({ action: action(profile.id, 4), profile }), /8 keyframes/);
   }
+  const heroicEmitted = emitAction({ action: action(heroic.id, 4), profile: heroic });
+  assert.equal(heroicEmitted.card.meta.archetype, 'heroic_128');
+  assert.equal(heroicEmitted.card.meta.layout, '1x4');
+  assert.equal(heroicEmitted.card.meta.frames, 4);
+  assert.deepEqual(heroicEmitted.meta.extractedCell, { cell: 128, footY: 110 });
+  assert.equal(heroicEmitted.meta.socketSpace, '128x128 extracted cell');
+  assert.equal(heroicEmitted.sockets.layout, '1x4');
+  assert.equal(heroicEmitted.sockets.frames.length, 4);
   assert.throws(
     () => emitAction({ action: action('quad_pet_64', 8), profile: quad }),
     /quad_iso8/,
