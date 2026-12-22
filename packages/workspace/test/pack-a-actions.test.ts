@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { inferActionRequirements } from '../../runtime/src/action-taxonomy.ts';
 import type { ActionSpec } from '../src/ik-emitter.ts';
 import type { RigCharacterBundle } from '../src/rig-pipeline.ts';
 
@@ -114,10 +115,14 @@ test('shipped rig preserves authored Pack A taxonomies', async () => {
   const rig = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
   for (const expected of PACK_A_ACTIONS) {
     assert.ok(rig.actions[expected.id], `${expected.id} must be compiled`);
+    const compiled = rig.actions[expected.id]!.taxonomy;
+    assert.ok(compiled, `${expected.id} compiled taxonomy`);
+    const { requirements, ...authored } = compiled;
+    assert.deepEqual(authored, (await loadAction(expected.id)).taxonomy, `${expected.id} compiled taxonomy`);
     assert.deepEqual(
-      rig.actions[expected.id]!.taxonomy,
-      (await loadAction(expected.id)).taxonomy,
-      `${expected.id} compiled taxonomy`,
+      requirements,
+      inferActionRequirements(expected.id, { ...compiled, requirements: undefined }),
+      `${expected.id} compiled requirements`,
     );
   }
 });

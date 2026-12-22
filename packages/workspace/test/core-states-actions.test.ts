@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { inferActionRequirements } from '../../runtime/src/action-taxonomy.ts';
 import type { VfxRef } from '../../runtime/src/vfx-types.ts';
 import { SIDE_CHIBI_64_ACTION_PRESETS } from '../src/action-presets.ts';
 import { emitAction, PART_MASK_LAYERS, renderSide2Frame, type ActionSpec, type EmittedAction } from '../src/ik-emitter.ts';
@@ -14,6 +15,18 @@ import { composeRigFrame, type RgbaSprite } from '../src/rig-compositor.ts';
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 
 const ACTIONS_DIR = fileURLToPath(new URL('../actions/side_chibi_64', import.meta.url));
+
+function withoutRequirements(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutRequirements);
+  if (value === null || typeof value !== 'object') return value;
+  const result: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'requirements') continue;
+    const next = withoutRequirements(child);
+    if (next !== undefined) result[key] = next;
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
 
 const CORE_STATES = {
   death: { category: 'reaction', loop: false, preserveAirLift: false, weaponSocket: 'weapon_float' },
@@ -455,8 +468,14 @@ test('run and cast preset, action JSON and compiled rig carry identical default 
     assert.deepEqual(SIDE_CHIBI_64_ACTION_PRESETS[id]!.taxonomy, expected[id], `${id} preset taxonomy`);
     const action = await loadAction(id);
     assert.deepEqual(action.taxonomy, expected[id], `${id} action JSON taxonomy`);
-    assert.deepEqual(rig.actions[id]!.taxonomy, expected[id], `${id} compiled rig taxonomy`);
-    assert.deepEqual(action.taxonomy, rig.actions[id]!.taxonomy, `${id} source/compiled taxonomy parity`);
+    const compiled = rig.actions[id]!.taxonomy;
+    assert.deepEqual(withoutRequirements(compiled), expected[id], `${id} compiled rig taxonomy`);
+    assert.deepEqual(
+      compiled?.requirements,
+      inferActionRequirements(id, { ...(compiled ?? { category: 'locomotion' }), requirements: undefined }),
+      `${id} compiled requirements`,
+    );
+    assert.deepEqual(action.taxonomy, withoutRequirements(compiled), `${id} source/compiled taxonomy parity`);
   }
 });
 
@@ -578,11 +597,17 @@ test('compiled rig contains thirty-three actions and preserves the seven action 
   assert.equal(Object.keys(rig.actions).length, 33);
   for (const id of Object.keys(CORE_STATES)) {
     assert.ok(rig.actions[id], `${id} must be compiled`);
-    assert.deepEqual(rig.actions[id]!.taxonomy, (await loadAction(id)).taxonomy, `${id} compiled taxonomy`);
+    const compiled = rig.actions[id]!.taxonomy;
+    assert.deepEqual(withoutRequirements(compiled), (await loadAction(id)).taxonomy, `${id} compiled taxonomy`);
+    assert.deepEqual(
+      compiled?.requirements,
+      inferActionRequirements(id, { ...(compiled ?? { category: 'locomotion' }), requirements: undefined }),
+      `${id} compiled requirements`,
+    );
   }
   for (const [id, expected] of Object.entries(EXISTING_ACTION_OBJECT_SHA256)) {
     assert.equal(
-      createHash('sha256').update(JSON.stringify(rig.actions[id])).digest('hex'),
+      createHash('sha256').update(JSON.stringify(withoutRequirements(rig.actions[id]))).digest('hex'),
       expected,
       `${id} compiled action object changed from the baseline`,
     );

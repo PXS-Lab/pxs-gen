@@ -9,7 +9,7 @@
 
 import { readFile } from 'node:fs/promises';
 
-import { decodeRigIndices, encodeRigIndices, type ActionTaxonomySpec } from '@pxs-gen/runtime';
+import { decodeRigIndices, encodeRigIndices, type ActionTaxonomySpec, type WeaponClass } from '@pxs-gen/runtime';
 
 import { decodePng } from './png.ts';
 import { extractNb3, removeMagentaAndDefringe, sampleVirtualGrid, type Archetype, type ExtractTelemetry } from './extract.ts';
@@ -159,6 +159,7 @@ export interface SerializedGear {
   id: string;
   label: string;
   kind: 'weapon' | 'hat';
+  weaponClass?: WeaponClass;
   grip?: WeaponGrip;
   compatibleSlots?: readonly EquipmentSlotId[];
   mount: MountKind;
@@ -270,6 +271,7 @@ export interface RawGearInput {
   id: string;
   label: string;
   kind: 'weapon' | 'hat';
+  weaponClass?: WeaponClass;
   rawPath: string;
   target: { width?: number; height?: number };
   /** Anchor as fraction of resized sprite dims (continuous coordinates). */
@@ -1758,6 +1760,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       id: rawGear.id,
       label: rawGear.label,
       kind: rawGear.kind,
+      ...(rawGear.weaponClass === undefined ? {} : { weaponClass: rawGear.weaponClass }),
       ...(rawGear.grip === undefined ? {} : { grip: rawGear.grip }),
       ...(rawGear.compatibleSlots === undefined ? {} : { compatibleSlots: [...rawGear.compatibleSlots] }),
       mount: rawGear.mount,

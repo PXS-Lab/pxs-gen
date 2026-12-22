@@ -156,8 +156,10 @@ function makeBundle(
 }
 
 function makeWeapon(id: string, weaponClass?: WeaponClass): SerializedGear {
+  const base = structuredClone(SIDE.weapons.iron_sword!);
+  delete base.weaponClass;
   return {
-    ...SIDE.weapons.iron_sword!,
+    ...base,
     id,
     label: id,
     ...(weaponClass === undefined ? {} : { weaponClass }),

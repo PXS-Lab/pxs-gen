@@ -1017,8 +1017,10 @@ const SIDE_CHIBI_ACTION_PIXEL_SHA256: Record<string, string> = {
   walk_exhausted: '2e92638a985c6789f6086951e04fd0127f985e0880b9d6f0b19bb4759d3b3c4c',
 };
 
-const SIDE_CHIBI_RIG_NON_TAXONOMY_SHA256 = '3d7dc8b6dcfb07c4645414ff8f986fae31e6adf30a0a2a7f753f23b28f4e2711';
-const SIDE_CHIBI_ALL_PIXEL_SHA256 = '2d84a29ab15687e63d79603845a7f6c0da597ef2ef5cd01b1a71362c200639dd';
+const SIDE_CHIBI_RIG_NON_TAXONOMY_SHA256 = '72254d92f6b709506e9a505c8960568e08e21e017c7a5a717f00c0a6746546b1';
+const SIDE_CHIBI_ALL_PIXEL_SHA256 = 'ec75f8f0e6d5a9b2ff9c75a7411cac59f5fbf9ab67fd8b2cc2d2dd3aa5407c24';
+const SIDE_CHIBI_NON_WEAPON_PIXEL_SHA256 = '2814ef2e191c40ae8005a56924c29b53c6eda3de994b13402dddcbc317b644c6';
+const SIDE_CHIBI_EXISTING_WEAPON_PIXEL_SHA256 = 'c24a30027f92065642201f2d6d1ad701c276af7014714bb3c60dfcd7308c6391';
 
 interface SideChibiActionSpec {
   frames: unknown[];
@@ -1035,6 +1037,18 @@ function withoutTaxonomy(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value)
     .filter(([key]) => key !== 'taxonomy')
     .map(([key, child]) => [key, withoutTaxonomy(child)]));
+}
+
+function withoutRequirements(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutRequirements);
+  if (value === null || typeof value !== 'object') return value;
+  const result: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'requirements') continue;
+    const next = withoutRequirements(child);
+    if (next !== undefined) result[key] = next;
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
 }
 
 function collectIndices(value: unknown, path: string, out: Array<[string, string]> = []): Array<[string, string]> {
@@ -1074,7 +1088,7 @@ test('side-chibi VFX taxonomy binds nineteen rig actions and resolves every ship
   assert.equal(boundSpecIds.length, 19);
   assert.deepEqual([...boundSpecIds].sort(), Object.keys(SIDE_CHIBI_VFX_REFS).sort());
   for (const id of Object.keys(specs)) {
-    assert.deepEqual(rig.actions[id]!.taxonomy, specs[id]!.taxonomy, `${id} source/compiled taxonomy parity`);
+    assert.deepEqual(withoutRequirements(rig.actions[id]!.taxonomy), specs[id]!.taxonomy, `${id} source/compiled taxonomy parity`);
   }
 
   const usedIds = new Set<string>();
@@ -1082,7 +1096,7 @@ test('side-chibi VFX taxonomy binds nineteen rig actions and resolves every ship
     const spec = specs[id]!;
     const rigTaxonomy = rig.actions[id]!.taxonomy;
     assert.deepEqual(spec.taxonomy?.vfxRefs, refs, `${id} action VFX refs`);
-    assert.deepEqual(rigTaxonomy, spec.taxonomy, `${id} rig/action taxonomy parity`);
+    assert.deepEqual(withoutRequirements(rigTaxonomy), spec.taxonomy, `${id} rig/action taxonomy parity`);
     for (const ref of refs) {
       usedIds.add(ref.vfxId);
       assert.ok(Object.hasOwn(ref, 'anchor'), `${id} ${ref.vfxId} anchor`);
@@ -1120,8 +1134,18 @@ test('side-chibi VFX metadata preserves every action field and indexed pixel pay
     assert.equal(sha256(payloads), SIDE_CHIBI_ACTION_PIXEL_SHA256[id], `${id} pixel payloads`);
   }
   const allPayloads = collectIndices(rig, 'rig');
-  assert.equal(allPayloads.length, 695, 'all side-chibi indexed payloads');
+  assert.equal(allPayloads.length, 704, 'all side-chibi indexed payloads');
   assert.equal(sha256(allPayloads), SIDE_CHIBI_ALL_PIXEL_SHA256, 'all side-chibi pixel payloads');
+  const allSprites = collectShippedSprites(rig);
+  const weaponSprites = new Set(Object.values(rig.weapons).map((gear) => gear.sprite));
+  const nonWeaponSprites = allSprites.filter((sprite) => !weaponSprites.has(sprite));
+  assert.equal(nonWeaponSprites.length, 693, 'preserved non-weapon indexed payloads');
+  assert.equal(sha256(nonWeaponSprites), SIDE_CHIBI_NON_WEAPON_PIXEL_SHA256, 'preserved non-weapon pixel payloads');
+  assert.equal(
+    sha256([rig.weapons.iron_sword!.sprite, rig.weapons.crystal_staff!.sprite]),
+    SIDE_CHIBI_EXISTING_WEAPON_PIXEL_SHA256,
+    'preserved existing weapon pixel payloads',
+  );
   assert.equal(sha256(withoutTaxonomy(rig)), SIDE_CHIBI_RIG_NON_TAXONOMY_SHA256, 'rig non-taxonomy fields');
 });
 
@@ -1135,6 +1159,6 @@ test('side-chibi VFX metadata keeps compact rle-b64/1 rig and Viewer bytes ident
   assert.equal(rigText, JSON.stringify(rig), 'compact rig JSON');
   assert.equal(Buffer.compare(Buffer.from(rigText), viewerBytes), 0, 'Viewer byte parity');
   const sprites = collectShippedSprites(rig);
-  assert.equal(sprites.length, 695);
+  assert.equal(sprites.length, 704);
   for (const sprite of sprites) assert.equal(sprite.codec, 'rle-b64/1');
 });

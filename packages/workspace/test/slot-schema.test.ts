@@ -50,7 +50,7 @@ test('quad_pet_64 declares only weapon_float, back, head_top sockets and no hand
   assert.equal(quad.equipmentSlots.some((slot) => (slot.id as string) === 'hair_top'), false);
 });
 
-test('compileRigCharacter serializes slotSchema deterministically and carries gear grip/compatibleSlots', async (t) => {
+test('compileRigCharacter serializes slotSchema deterministically and carries gear weaponClass/grip/compatibleSlots', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'pxs-slot-schema-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const action: ActionSpec = {
@@ -78,7 +78,7 @@ test('compileRigCharacter serializes slotSchema deterministically and carries ge
         id: 'greatsword', label: 'Greatsword', kind: 'weapon', rawPath: gearPath,
         target: { width: 4, height: 4 }, anchorFraction: { x: 0.5, y: 0.5 }, offset: { x: 0, y: 0 },
         mount: 'weapon_grip', socket: 'hand_R', rotateWithSocket: true,
-        grip: '2h', compatibleSlots: ['hand_R'],
+        weaponClass: 'heavy', grip: '2h', compatibleSlots: ['hand_R'],
       },
       {
         id: 'plain_sword', label: 'Plain Sword', kind: 'weapon', rawPath: gearPath,
@@ -96,8 +96,10 @@ test('compileRigCharacter serializes slotSchema deterministically and carries ge
     primaryWeaponSlot: 'hand_R',
     supportsSwappableHead: false,
   });
+  assert.equal(first.weapons.greatsword?.weaponClass, 'heavy');
   assert.equal(first.weapons.greatsword?.grip, '2h');
   assert.deepEqual(first.weapons.greatsword?.compatibleSlots, ['hand_R']);
+  assert.equal(Object.hasOwn(first.weapons.plain_sword!, 'weaponClass'), false);
   assert.equal(Object.hasOwn(first.weapons.plain_sword!, 'grip'), false);
   assert.equal(Object.hasOwn(first.weapons.plain_sword!, 'compatibleSlots'), false);
 });
