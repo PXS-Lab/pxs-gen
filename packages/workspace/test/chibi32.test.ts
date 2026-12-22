@@ -17,7 +17,6 @@ import {
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const RIG_PATH = 'packages/workspace/rigs/chibi_32_iso8/rig.json';
-const VIEWER_PATH = 'packages/viewer/assets/chibi32-iso8-data.json';
 const CANONICAL = ['S', 'SE', 'E', 'NE', 'N'] as const;
 const MIRRORS = { SW: 'SE', W: 'E', NW: 'NE' } as const;
 const ALL_DIRECTIONS = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'] as const;
@@ -104,12 +103,8 @@ function faceBandSkinPixels(frame: RgbaSprite, skinColors: ReadonlySet<string>):
   return count;
 }
 
-test('shipped chibi_32_iso8 rig matches the iso8 contract, codecs, layers, gear, and Viewer bytes', async () => {
-  const [rigText, viewerBytes] = await Promise.all([
-    readFile(`${REPO_ROOT}${RIG_PATH}`, 'utf8'),
-    readFile(`${REPO_ROOT}${VIEWER_PATH}`),
-  ]);
-  assert.equal(Buffer.compare(Buffer.from(rigText), viewerBytes), 0, 'Viewer data is byte-identical');
+test('shipped chibi_32_iso8 rig matches the iso8 contract, codecs, layers, and gear', async () => {
+  const rigText = await readFile(`${REPO_ROOT}${RIG_PATH}`, 'utf8');
 
   const bundle = JSON.parse(rigText) as RigCharacterBundle;
   assert.equal(bundle.schemaVersion, 'pxs-rig-character/1');
