@@ -1048,6 +1048,161 @@ test('legacy bundles without slotSchema resolve the historical humanoid schema a
   assert.deepEqual(createRigPlayer(legacy).renderFrame().rgba, createRigPlayer(structuredClone(legacy)).renderFrame().rgba);
 });
 
+test('RigPlayer renders hand_R, hand_L, and weapon_float simultaneously and reports all slots', () => {
+  const bundle = structuredClone(SIDE);
+  bundle.weapons = {
+    main_blade: {
+      ...SIDE.weapons.iron_sword!, id: 'main_blade', label: 'Main Blade', weaponClass: 'sword', grip: '1h',
+      targetSize: [11, 12], anchor: { x: 5.5, y: 6 }, offset: { x: -18, y: 0 },
+    },
+    off_dagger: {
+      ...SIDE.weapons.iron_sword!, id: 'off_dagger', label: 'Off Dagger', weaponClass: 'dual', grip: '1h',
+      targetSize: [11, 12], anchor: { x: 5.5, y: 6 }, offset: { x: 0, y: 0 },
+    },
+    float_grimoire: {
+      ...SIDE.weapons.crystal_staff!, id: 'float_grimoire', label: 'Float Grimoire', weaponClass: 'any', grip: 'float',
+      targetSize: [9, 12], anchor: { x: 4.5, y: 6 }, offset: { x: 18, y: 0 },
+    },
+  };
+  const baselinePlayer = createRigPlayer(bundle);
+  const baseline = baselinePlayer.renderFrame();
+  const deltaPixels = (frame: RgbaSprite): number => {
+    let count = 0;
+    for (let i = 0; i < frame.rgba.length; i += 4) {
+      if (frame.rgba[i] !== baseline.rgba[i] || frame.rgba[i + 1] !== baseline.rgba[i + 1]
+        || frame.rgba[i + 2] !== baseline.rgba[i + 2] || frame.rgba[i + 3] !== baseline.rgba[i + 3]) count += 1;
+    }
+    return count;
+  };
+  const renderOnly = (slotId: 'hand_R' | 'hand_L' | 'weapon_float', itemId: string): RgbaSprite => {
+    const player = createRigPlayer(structuredClone(bundle));
+    player.setSlot(slotId, itemId);
+    return player.renderFrame();
+  };
+  const single = [
+    renderOnly('hand_R', 'main_blade'),
+    renderOnly('hand_L', 'off_dagger'),
+    renderOnly('weapon_float', 'float_grimoire'),
+  ];
+  const singleDeltas = single.map(deltaPixels);
+  for (const [index, delta] of singleDeltas.entries()) {
+    assert.ok(delta > 0, `single slot ${index} renders visible pixels`);
+  }
+  assert.notDeepEqual(single[0]!.rgba, single[1]!.rgba);
+  assert.notDeepEqual(single[1]!.rgba, single[2]!.rgba);
+  assert.notDeepEqual(single[0]!.rgba, single[2]!.rgba);
+
+  const player = createRigPlayer(bundle);
+  player.setMainHand('main_blade');
+  player.setOffHand('off_dagger');
+  player.setFloatWeapon('float_grimoire');
+  assert.deepEqual(player.getSlots(), {
+    hand_R: 'main_blade',
+    hand_L: 'off_dagger',
+    weapon_float: 'float_grimoire',
+    headgear: null,
+    back: null,
+  });
+  const combined = player.renderFrame();
+  assert.equal(
+    deltaPixels(combined),
+    singleDeltas.reduce((total, delta) => total + delta, 0),
+    'all three weapons render simultaneously at disjoint positions',
+  );
+});
+
+test('2h reservation vacates the opposite hand without touching weapon_float', () => {
+  const bundle = makeBundle(undefined, true, true);
+  const sword = SIDE.weapons.iron_sword!;
+  bundle.weapons = {
+    great_blade: { ...sword, id: 'great_blade', label: 'Great Blade', weaponClass: 'heavy', grip: '2h' },
+    dagger: { ...sword, id: 'dagger', label: 'Dagger', weaponClass: 'dual', grip: '1h' },
+    float_grimoire: { ...sword, id: 'float_grimoire', label: 'Float Grimoire', weaponClass: 'any', grip: 'float' },
+  };
+  const player = createRigPlayer(bundle);
+  player.setOffHand('dagger');
+  player.setFloatWeapon('float_grimoire');
+  player.setMainHand('great_blade');
+  assert.deepEqual(player.getSlots(), {
+    hand_R: 'great_blade',
+    hand_L: null,
+    weapon_float: 'float_grimoire',
+    headgear: null,
+    back: null,
+  });
+
+  player.setMainHand('dagger');
+  player.setOffHand('great_blade');
+  assert.deepEqual(player.getSlots(), {
+    hand_R: null,
+    hand_L: 'great_blade',
+    weapon_float: 'float_grimoire',
+    headgear: null,
+    back: null,
+  });
+
+  player.setMainHand('great_blade');
+  player.setOffHand('dagger');
+  assert.equal(player.getSlots().hand_R, null);
+  assert.equal(player.getSlots().hand_L, 'dagger');
+  assert.equal(player.getSlots().weapon_float, 'float_grimoire');
+});
+
+test('slot APIs route legacy setWeapon/setHat by schema and reject undeclared slots', () => {
+  const humanoid = createRigPlayer(SIDE_WITH_HAT);
+  humanoid.setWeapon('iron_sword');
+  humanoid.setHat('cozy_hat');
+  assert.equal(humanoid.getSlots().hand_R, 'iron_sword');
+  assert.equal(humanoid.getSlots().headgear, 'cozy_hat');
+
+  const quad = makeBundle(undefined, true, true);
+  quad.profile = 'quad_pet_64';
+  quad.weapons = {
+    spirit_bell: { ...SIDE.weapons.iron_sword!, id: 'spirit_bell', label: 'Spirit Bell', socket: 'weapon_float' },
+  };
+  quad.hats = { ribbon: { ...COZY.hats.cozy_hat!, id: 'ribbon', label: 'Ribbon', socket: 'head_top' } };
+  quad.slotSchema = {
+    sockets: ['weapon_float', 'back', 'head_top'],
+    equipmentSlots: [
+      { id: 'weapon_float', label: 'Float Weapon', socket: 'weapon_float', kind: 'weapon', acceptsGrip: ['float'], defaultLayer: 'back' },
+      { id: 'back', label: 'Back', socket: 'back', kind: 'back', defaultLayer: 'back' },
+      { id: 'headgear', label: 'Headgear', socket: 'head_top', kind: 'hat', defaultLayer: 'front' },
+    ],
+    primaryWeaponSlot: 'weapon_float',
+    supportsSwappableHead: false,
+  };
+  const quadruped = createRigPlayer(quad);
+  assert.deepEqual(quadruped.getSlots(), { weapon_float: null, back: null, headgear: null });
+  quadruped.setWeapon('spirit_bell');
+  quadruped.setHat('ribbon');
+  assert.equal(quadruped.getSlots().weapon_float, 'spirit_bell');
+  assert.equal(quadruped.getSlots().headgear, 'ribbon');
+  assert.throws(() => quadruped.setMainHand('spirit_bell'), /unsupported equipment slot "hand_R"/);
+  assert.throws(() => quadruped.setOffHand('spirit_bell'), /unsupported equipment slot "hand_L"/);
+});
+
+test('legacy setWeapon carry fallback is disabled once weapon_float is occupied', () => {
+  const legacy = createRigPlayer(SIDE_WITH_HAT);
+  legacy.setOutfit(null);
+  legacy.play('idle');
+  legacy.setFloatWeapon('crystal_staff');
+  legacy.setWeapon('iron_sword');
+  const mixed = legacy.renderFrame();
+
+  const explicit = createRigPlayer(SIDE_WITH_HAT);
+  explicit.setOutfit(null);
+  explicit.play('idle');
+  explicit.setMainHand('iron_sword');
+  explicit.setFloatWeapon('crystal_staff');
+  assertSameFrame(mixed, explicit.renderFrame(), 'occupied float keeps legacy weapon in hand_R');
+
+  const legacyOnly = createRigPlayer(SIDE_WITH_HAT);
+  legacyOnly.setOutfit(null);
+  legacyOnly.play('idle');
+  legacyOnly.setWeapon('iron_sword');
+  assert.notDeepEqual(mixed.rgba, legacyOnly.renderFrame().rgba, 'legacy float carry differs from the hand_R render');
+});
+
 test('runtime slot override validation accepts hand_R, hand_L, and back and rejects unknown keys', () => {
   const valid = structuredClone(SIDE);
   valid.slotOverrides = {

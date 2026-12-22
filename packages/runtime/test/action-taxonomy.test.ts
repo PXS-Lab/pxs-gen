@@ -7,7 +7,9 @@ import {
   VFX_ID_ALIASES,
   SOCIAL_TAXONOMY,
   createRigPlayer,
+  evaluateActionAvailability,
   getComboChain,
+  inferActionRequirements,
   inferActionTaxonomy,
   listActionsByCategory,
   resolveActionId,
@@ -16,6 +18,7 @@ import {
   type ActionStyleVariant,
   type ActionTaxonomySpec,
   type ActionVfxRef,
+  type EquipmentSlotLoadout,
   type RigCharacterBundle,
   type SerializedAction,
   type SerializedGear,
@@ -558,4 +561,190 @@ test('inherited weapon IDs fall back to any during intent routing', () => {
     player.playIntent('attack');
     assert.equal(player.step(0).actionId, 'attack', id);
   }
+});
+
+test('inferActionRequirements encodes the locked Gate 0 DNF matrix', () => {
+  const infer = (actionId: string) => inferActionRequirements(actionId, inferActionTaxonomy(actionId));
+
+  assert.deepEqual(infer('attack_unarmed'), [[{ slot: 'hand_R', state: 'empty' }, { slot: 'hand_L', state: 'empty' }]]);
+  assert.deepEqual(infer('attack_dual'), [[{ slot: 'hand_R', state: 'dual' }, { slot: 'hand_L', state: 'dual' }]]);
+  assert.deepEqual(infer('cast'), [
+    [{ slot: 'weapon_float', state: 'any_equipped' }],
+    [{ slot: 'hand_R', state: ['staff', 'lantern'] }],
+    [{ slot: 'hand_L', state: 'lantern' }],
+  ]);
+  for (const lanternId of ['attack_lantern_swing', 'lantern_swing', 'attack_vera_lantern']) {
+    assert.deepEqual(
+      infer(lanternId),
+      [[{ slot: 'hand_R', state: 'lantern' }], [{ slot: 'hand_L', state: 'lantern' }]],
+      lanternId,
+    );
+  }
+  for (const swordId of ['attack_sword_1', 'attack_sword_3']) {
+    assert.deepEqual(infer(swordId), [[{ slot: 'hand_R', state: 'sword' }]], swordId);
+  }
+  assert.deepEqual(infer('attack_heavy_spin'), [[{ slot: 'hand_R', state: 'heavy' }]]);
+  assert.deepEqual(infer('attack_bow_2'), [[{ slot: 'hand_R', state: 'bow' }]]);
+  assert.deepEqual(infer('attack_polearm'), [[{ slot: 'hand_R', state: 'polearm' }]]);
+  assert.deepEqual(infer('attack_staff'), [[{ slot: 'hand_R', state: 'staff' }]]);
+  for (const rapierId of ['attack_rapier_thrust', 'rapier_thrust', 'attack_vera_rapier']) {
+    assert.deepEqual(infer(rapierId), [[{ slot: 'hand_R', state: 'rapier' }]], rapierId);
+  }
+  for (const scytheId of ['attack_scythe_cleave', 'scythe_cleave', 'attack_vera_scythe']) {
+    assert.deepEqual(infer(scytheId), [[{ slot: 'hand_R', state: 'scythe' }]], scytheId);
+  }
+  for (const whipId of ['attack_whip_arc', 'whip_arc', 'attack_vera_whip']) {
+    assert.deepEqual(infer(whipId), [[{ slot: 'hand_R', state: 'whip' }]], whipId);
+  }
+  assert.deepEqual(infer('attack'), [[{ slot: 'hand_R', state: 'any_equipped' }]]);
+  assert.deepEqual(infer('attack_stk'), [[{ slot: 'hand_R', state: 'any_equipped' }]]);
+  assert.equal(infer('idle'), undefined);
+  assert.equal(infer('guard'), undefined);
+  assert.equal(infer('uni_wave_beckon'), undefined);
+
+  const explicit = [[{ slot: 'hand_L', state: 'lantern' as const }]] as const;
+  const taxonomy = inferActionTaxonomy('attack_sword_1', { category: 'combat', requirements: explicit });
+  assert.deepEqual(taxonomy.requirements, explicit);
+  assert.deepEqual(inferActionRequirements('attack_sword_1', taxonomy), explicit);
+});
+
+test('evaluateActionAvailability resolves the full live-loadout matrix with metadata', () => {
+  const weapons: Record<string, SerializedGear> = {
+    iron_sword: { ...makeWeapon('iron_sword', 'sword'), grip: '1h' },
+    twin_dagger: { ...makeWeapon('twin_dagger', 'dual'), grip: '1h' },
+    great_blade: { ...makeWeapon('great_blade', 'heavy'), grip: '2h' },
+    hunter_bow: { ...makeWeapon('hunter_bow', 'bow'), grip: '2h' },
+    steel_halberd: { ...makeWeapon('steel_halberd', 'polearm'), grip: '2h' },
+    crystal_staff: { ...makeWeapon('crystal_staff', 'staff'), grip: '1h' },
+    silver_rapier: { ...makeWeapon('silver_rapier', 'rapier'), grip: '1h' },
+    crescent_scythe: { ...makeWeapon('crescent_scythe', 'scythe'), grip: '2h' },
+    silver_whip: { ...makeWeapon('silver_whip', 'whip'), grip: '1h' },
+    soul_lantern: { ...makeWeapon('soul_lantern', 'lantern'), grip: '1h' },
+    spirit_grimoire: { ...makeWeapon('spirit_grimoire', 'any'), grip: 'float' },
+  };
+  const bundle = makeBundle(
+    [
+      ['idle'],
+      ['guard'],
+      ['attack'],
+      ['attack_unarmed'],
+      ['attack_dual'],
+      ['attack_sword_1'],
+      ['attack_heavy'],
+      ['attack_heavy_spin'],
+      ['attack_bow'],
+      ['attack_bow_2'],
+      ['attack_polearm'],
+      ['attack_staff'],
+      ['attack_rapier_thrust'],
+      ['attack_scythe_cleave'],
+      ['attack_whip_arc'],
+      ['attack_lantern_swing'],
+      ['cast'],
+    ],
+    weapons,
+  );
+  const evaluate = (loadout: EquipmentSlotLoadout) => {
+    const result = evaluateActionAvailability(bundle, loadout);
+    return {
+      unlocked: Object.fromEntries(result.unlocked.map(({ id, matchedBySlots }) => [id, matchedBySlots])),
+      locked: Object.fromEntries(result.locked.map(({ id, missingReason }) => [id, missingReason])),
+    };
+  };
+
+  const swordAndFloat = evaluate({ hand_R: 'iron_sword', weapon_float: 'spirit_grimoire' });
+  assert.deepEqual(Object.keys(swordAndFloat.unlocked).sort(), ['attack', 'attack_sword_1', 'cast', 'guard', 'idle']);
+  assert.deepEqual(swordAndFloat.unlocked.attack, ['hand_R']);
+  assert.deepEqual(swordAndFloat.unlocked.attack_sword_1, ['hand_R']);
+  assert.deepEqual(swordAndFloat.unlocked.cast, ['weapon_float']);
+  assert.deepEqual(swordAndFloat.unlocked.idle, []);
+  assert.deepEqual(swordAndFloat.unlocked.guard, []);
+  assert.match(swordAndFloat.locked.attack_unarmed!, /hand_R must be empty \(current: iron_sword\)/);
+  assert.match(swordAndFloat.locked.attack_dual!, /hand_R must be dual \(current: iron_sword \(sword\)\)/);
+  assert.match(swordAndFloat.locked.attack_dual!, /hand_L must be dual \(current: empty\)/);
+  assert.match(swordAndFloat.locked.attack_lantern_swing!, /hand_R must be lantern \(current: iron_sword \(sword\)\) or hand_L must be lantern \(current: empty\)/);
+
+  const emptyHandsFloat = evaluate({ weapon_float: 'spirit_grimoire' });
+  assert.deepEqual(emptyHandsFloat.unlocked.attack_unarmed, ['hand_R', 'hand_L']);
+  assert.deepEqual(emptyHandsFloat.unlocked.cast, ['weapon_float']);
+  assert.match(emptyHandsFloat.locked.attack!, /hand_R must be any_equipped \(current: empty\)/);
+  assert.equal(emptyHandsFloat.unlocked.attack_sword_1, undefined);
+
+  const mixedDual = evaluate({ hand_R: 'iron_sword', hand_L: 'twin_dagger' });
+  assert.match(mixedDual.locked.attack_dual!, /hand_R must be dual/);
+  const strictDual = evaluate({ hand_R: 'twin_dagger', hand_L: 'twin_dagger' });
+  assert.deepEqual(strictDual.unlocked.attack_dual, ['hand_R', 'hand_L']);
+  assert.deepEqual(evaluate({ hand_R: 'twin_dagger', hand_L: 'iron_sword' }).locked.attack_dual !== undefined, true);
+
+  const rightLantern = evaluate({ hand_R: 'soul_lantern' });
+  assert.deepEqual(rightLantern.unlocked.attack_lantern_swing, ['hand_R']);
+  assert.deepEqual(rightLantern.unlocked.cast, ['hand_R']);
+  const leftLantern = evaluate({ hand_L: 'soul_lantern' });
+  assert.deepEqual(leftLantern.unlocked.attack_lantern_swing, ['hand_L']);
+  assert.deepEqual(leftLantern.unlocked.cast, ['hand_L']);
+  assert.deepEqual(evaluate({ hand_R: 'crystal_staff' }).unlocked.cast, ['hand_R']);
+
+  const classCases: readonly [string, readonly string[]][] = [
+    ['great_blade', ['attack_heavy', 'attack_heavy_spin']],
+    ['hunter_bow', ['attack_bow', 'attack_bow_2']],
+    ['steel_halberd', ['attack_polearm']],
+    ['crystal_staff', ['attack_staff']],
+    ['silver_rapier', ['attack_rapier_thrust']],
+    ['crescent_scythe', ['attack_scythe_cleave']],
+    ['silver_whip', ['attack_whip_arc']],
+  ];
+  for (const [itemId, expectedActions] of classCases) {
+    const evaluation = evaluate({ hand_R: itemId });
+    for (const actionId of expectedActions) {
+      assert.deepEqual(evaluation.unlocked[actionId], ['hand_R'], `${itemId} unlocks ${actionId}`);
+    }
+    assert.deepEqual(evaluation.unlocked.attack, ['hand_R'], `${itemId} unlocks generic attack`);
+    assert.equal(evaluation.unlocked.attack_sword_1, undefined, `${itemId} does not unlock sword combo`);
+  }
+
+  const explicitGuard = makeBundle([
+    ['guard', { category: 'defense', requirements: [[{ slot: 'hand_R', state: 'any_equipped' }]] }],
+  ], weapons);
+  const explicitLocked = evaluateActionAvailability(explicitGuard, {});
+  assert.deepEqual(explicitLocked.unlocked, []);
+  assert.match(explicitLocked.locked[0]!.missingReason, /hand_R must be any_equipped \(current: empty\)/);
+  const explicitUnlocked = evaluateActionAvailability(explicitGuard, { hand_R: 'iron_sword' });
+  assert.deepEqual(explicitUnlocked.unlocked, [{ id: 'guard', matchedBySlots: ['hand_R'] }]);
+  assert.deepEqual(explicitUnlocked.locked, []);
+});
+
+test('playIntent chooses unlocked actions first and keeps the legacy fallback when none unlock', () => {
+  const weapons: Record<string, SerializedGear> = {
+    iron_sword: { ...makeWeapon('iron_sword', 'sword'), grip: '1h' },
+    soul_lantern: { ...makeWeapon('soul_lantern', 'lantern'), grip: '1h' },
+    spirit_grimoire: { ...makeWeapon('spirit_grimoire', 'any'), grip: 'float' },
+  };
+  const bundle = makeBundle(
+    [['idle'], ['attack_sword_1'], ['attack_unarmed'], ['attack_lantern_swing'], ['attack'], ['cast']],
+    weapons,
+  );
+  const player = createRigPlayer(bundle);
+
+  player.setOffHand('soul_lantern');
+  player.playIntent('attack');
+  assert.equal(player.step(0).actionId, 'attack_lantern_swing');
+
+  player.setMainHand('iron_sword');
+  player.setFloatWeapon('spirit_grimoire');
+  player.setOffHand(null);
+  player.playIntent('attack');
+  assert.equal(player.step(0).actionId, 'attack_sword_1');
+  player.playIntent('cast');
+  assert.equal(player.step(0).actionId, 'cast');
+
+  const legacy = createRigPlayer(makeBundle(
+    [['attack_sword_1'], ['attack'], ['cast']],
+    weapons,
+  ));
+  legacy.playIntent('attack');
+  assert.equal(legacy.step(0).actionId, 'attack');
+  legacy.playIntent('cast');
+  assert.equal(legacy.step(0).actionId, 'cast');
+  legacy.playIntent('attack', { actionId: 'attack_sword_1' });
+  assert.equal(legacy.step(0).actionId, 'attack_sword_1');
 });

@@ -26,6 +26,7 @@ export interface PaletteLutSet {
 export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'chibi_32_iso8' | 'cozy_48' | 'cozy_48_iso8' | 'studio_64' | 'studio_64_iso8' | 'heroic_128' | 'heroic_128_iso8' | 'quad_pet_64';
 export type SocketId = 'hand_R' | 'hand_L' | 'weapon_float' | 'back' | 'head_top' | 'neck' | 'mouth';
 export type EquipmentSlotId = 'hand_R' | 'hand_L' | 'weapon_float' | 'back' | 'headgear' | 'neck' | 'mouth';
+export type EquipmentSlotLoadout = Partial<Record<EquipmentSlotId, string | null>>;
 export type WeaponGrip = '1h' | '2h' | 'offhand' | 'float';
 export type SocketLayer = 'back' | 'front';
 export type HairOcclusionMode = 'helmet' | 'hat' | 'accessory';

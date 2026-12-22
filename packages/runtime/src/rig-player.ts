@@ -19,6 +19,8 @@ import {
   type RgbaSprite,
 } from './rig-compositor.ts';
 import {
+  evaluateActionAvailability,
+  gearWeaponClass,
   inferActionTaxonomy,
   resolveActionId,
   type ActionCategory,
@@ -29,6 +31,9 @@ import {
 import type {
   ActionWeaponSocket,
   BundleSlotSchema,
+  EquipmentSlotId,
+  EquipmentSlotLoadout,
+  EquipmentSlotSpec,
   FrameSlotOverride,
   HairOcclusionMode,
   ItemAllOverride,
@@ -63,6 +68,12 @@ export interface RigPlayer {
   playIntent(intent: ActionIntent, opts?: PlayIntentOptions): void;
   setDirection(direction: string): void;
   setOutfit(outfitId: string | null): void;
+  setSlot(slotId: EquipmentSlotId, itemId: string | null): void;
+  getSlots(): EquipmentSlotLoadout;
+  setMainHand(id: string | null): void;
+  setOffHand(id: string | null): void;
+  setFloatWeapon(id: string | null): void;
+  setBack(id: string | null): void;
   setWeapon(weaponId: string | null): void;
   setHat(hatId: string | null): void;
   setPalette(preset: string): void;
@@ -198,20 +209,7 @@ const CANONICAL_INTENTS: Readonly<Record<string, true>> = {
   run: true,
   jump: true,
 } satisfies Readonly<Record<Exclude<ActionIntent, ActionCategory>, true>>;
-const WEAPON_CLASS_IDS: Readonly<Record<string, true>> = {
-  any: true,
-  unarmed: true,
-  sword: true,
-  heavy: true,
-  dual: true,
-  polearm: true,
-  bow: true,
-  staff: true,
-  rapier: true,
-  scythe: true,
-  whip: true,
-  lantern: true,
-} satisfies Readonly<Record<WeaponClass, true>>;
+const RENDER_SLOT_ORDER: readonly EquipmentSlotId[] = ['hand_R', 'hand_L', 'weapon_float', 'back', 'headgear', 'neck', 'mouth'];
 
 interface SlotValidationIssue {
   path: string;
@@ -610,13 +608,13 @@ function defaultWeaponCarry(actionSocket: ActionWeaponSocket | undefined): Weapo
 
 function resolveGearSlot(
   overrides: SlotOverrides | undefined,
-  slotId: Exclude<RigSlotId, 'hair_top'>,
+  slotId: Exclude<RigSlotId, 'hair_top'> | undefined,
   gear: SerializedGear,
   socket: SocketPose,
   actionId: string,
   frameIndex: number,
 ): ResolvedGearTransform {
-  const slot = overrides?.slots[slotId];
+  const slot = slotId === undefined ? undefined : overrides?.slots[slotId];
   const slotAll = slot?.all;
   const slotFrame = slot?.frames?.[actionId]?.[String(frameIndex)];
   const item = overrides?.items?.[gear.id];
@@ -671,12 +669,17 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
     throw new Error(`rig bundle "${bundle.id}" has no actions`);
   }
   const overrides = bundle.slotOverrides === undefined ? undefined : validateSlotOverrides(bundle.slotOverrides, actionIds);
+  const slotSchema = resolveSlotSchema(bundle);
+  const slotSpecs = new Map<EquipmentSlotId, EquipmentSlotSpec>(
+    slotSchema.equipmentSlots.map((spec) => [spec.id, spec]),
+  );
+  const slots: EquipmentSlotLoadout = {};
+  for (const spec of slotSchema.equipmentSlots) slots[spec.id] = null;
 
   let actionId = defaultAction;
   let direction = directions.canonical[0] ?? directions.codes[0]!;
   let outfitId: string | null = bundle.defaultOutfit ?? null;
-  let weaponId: string | null = null;
-  let hatId: string | null = null;
+  let legacyCarryItemId: string | null = null;
   let palette = 'original';
   let hairModeOverride: HairOcclusionMode | null = null;
   let carryModeOverride: WeaponCarryMode | null = null;
@@ -740,15 +743,19 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
     finished = false;
   }
 
+  const findGear = (itemId: string): SerializedGear | undefined => {
+    if (Object.hasOwn(bundle.weapons, itemId)) return bundle.weapons[itemId];
+    if (Object.hasOwn(bundle.hats, itemId)) return bundle.hats[itemId];
+    return undefined;
+  };
+
   function equippedWeaponClass(): WeaponClass {
-    if (weaponId === null) return 'any';
-    const weapon = Object.hasOwn(bundle.weapons, weaponId) ? bundle.weapons[weaponId] : undefined;
-    if (weapon === undefined) return 'any';
-    if (weapon.weaponClass !== undefined) return weapon.weaponClass;
-    const tokens = weapon.id.toLowerCase().split(/[^a-z0-9]+/);
-    for (let index = tokens.length - 1; index >= 0; index -= 1) {
-      const token = tokens[index]!;
-      if (WEAPON_CLASS_IDS[token] === true) return token as WeaponClass;
+    for (const slotId of ['hand_R', 'hand_L', 'weapon_float'] as const) {
+      if (!slotSpecs.has(slotId)) continue;
+      const itemId = slots[slotId] ?? null;
+      if (itemId === null) continue;
+      const gear = findGear(itemId);
+      if (gear !== undefined) return gearWeaponClass(gear);
     }
     return 'any';
   }
@@ -763,6 +770,8 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
       return;
     }
 
+    const availability = evaluateActionAvailability(bundle, slots);
+    const unlockedIds = new Set(availability.unlocked.map((entry) => entry.id));
     const candidates: { id: string; weaponClass: WeaponClass }[] = [];
     for (const [id, action] of Object.entries(bundle.actions)) {
       const taxonomy = inferActionTaxonomy(id, action.taxonomy);
@@ -780,11 +789,13 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
       throw new Error(`Unknown intent: ${intent}`);
     }
 
-    let selected = candidates[0]!;
+    const unlockedCandidates = candidates.filter((candidate) => unlockedIds.has(candidate.id));
+    const pool = unlockedCandidates.length > 0 ? unlockedCandidates : candidates;
+    let selected = pool[0]!;
     if (intent === 'attack' || intent === 'combat' || intent === 'attack_heavy' || intent === 'cast') {
       const weaponClass = equippedWeaponClass();
-      selected = candidates.find((candidate) => candidate.weaponClass === weaponClass)
-        ?? candidates.find((candidate) => candidate.weaponClass === 'any')
+      selected = pool.find((candidate) => candidate.weaponClass === weaponClass)
+        ?? pool.find((candidate) => candidate.weaponClass === 'any')
         ?? selected;
     }
     play(selected.id);
@@ -801,12 +812,56 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
     outfitId = id;
   }
 
+  const isTwoHanded = (itemId: string): boolean => findGear(itemId)?.grip === '2h';
+
+  function assignSlot(slotId: EquipmentSlotId, itemId: string | null): void {
+    if (!slotSpecs.has(slotId)) {
+      throw new Error(`unsupported equipment slot "${slotId}" for profile "${bundle.profile}"`);
+    }
+    slots[slotId] = itemId;
+    if (slotId === 'hand_R' && itemId !== null && isTwoHanded(itemId) && slotSpecs.has('hand_L')) {
+      slots.hand_L = null;
+    }
+    if (slotId === 'hand_L' && itemId !== null && slotSpecs.has('hand_R')) {
+      const mainId = slots.hand_R ?? null;
+      if (isTwoHanded(itemId) || (mainId !== null && isTwoHanded(mainId))) slots.hand_R = null;
+    }
+  }
+
+  function setSlot(slotId: EquipmentSlotId, itemId: string | null): void {
+    legacyCarryItemId = null;
+    assignSlot(slotId, itemId);
+  }
+
+  function getSlots(): EquipmentSlotLoadout {
+    return { ...slots };
+  }
+
+  function setMainHand(id: string | null): void {
+    setSlot('hand_R', id);
+  }
+
+  function setOffHand(id: string | null): void {
+    setSlot('hand_L', id);
+  }
+
+  function setFloatWeapon(id: string | null): void {
+    setSlot('weapon_float', id);
+  }
+
+  function setBack(id: string | null): void {
+    setSlot('back', id);
+  }
+
   function setWeapon(id: string | null): void {
-    weaponId = id;
+    const primarySlot = slotSchema.primaryWeaponSlot ?? (slotSpecs.has('hand_R') ? 'hand_R' : 'weapon_float');
+    legacyCarryItemId = null;
+    assignSlot(primarySlot, id);
+    if (primarySlot === 'hand_R' && id !== null) legacyCarryItemId = id;
   }
 
   function setHat(id: string | null): void {
-    hatId = id;
+    assignSlot('headgear', id);
   }
 
   function setPalette(preset: string): void {
@@ -900,32 +955,37 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
       };
     };
 
-    if (weaponId !== null) {
-      const weapon = bundle.weapons[weaponId];
-      if (weapon) {
+    for (const slotId of RENDER_SLOT_ORDER) {
+      const spec = slotSpecs.get(slotId);
+      if (spec === undefined) continue;
+      const itemId = slots[slotId] ?? null;
+      if (itemId === null) continue;
+      const gear = findGear(itemId);
+      if (gear === undefined) continue;
+      let socketId: SocketId = spec.socket;
+      let overrideSlotId: Exclude<RigSlotId, 'hair_top'> | undefined = slotId === 'neck' || slotId === 'mouth' ? undefined : slotId;
+      if (
+        slotId === 'hand_R'
+        && legacyCarryItemId !== null
+        && itemId === legacyCarryItemId
+        && slotSchema.primaryWeaponSlot === 'hand_R'
+        && (slots.weapon_float ?? null) === null
+      ) {
         const carry = carryModeOverride
-          ?? overrides?.items?.[weapon.id]?.all?.carryMode
+          ?? overrides?.items?.[gear.id]?.all?.carryMode
           ?? defaultWeaponCarry(action.weaponSocket);
-        const socketId: SocketId = carry === 'hand' ? 'hand_R' : carry === 'back' ? 'back' : 'weapon_float';
-        const slotId: Exclude<RigSlotId, 'hair_top'> = carry === 'hand' ? 'weapon' : 'weapon_float';
-        const socket = sockets[socketId];
-        if (socket) {
-          const resolvedGear = resolveGearSlot(overrides, slotId, weapon, socket, actionId, frameIndex);
-          attachments.push(toAttachment(weapon, socketId, resolvedGear, resolvedGear.hairMode));
-        }
+        socketId = carry === 'hand' ? 'hand_R' : carry === 'back' ? 'back' : 'weapon_float';
+        overrideSlotId = carry === 'hand' ? 'weapon' : 'weapon_float';
       }
-    }
-
-    if (hatId !== null) {
-      const hat = bundle.hats[hatId];
-      if (hat) {
-        const socket = sockets[hat.socket];
-        if (socket) {
-          const resolvedGear = resolveGearSlot(overrides, 'headgear', hat, socket, actionId, frameIndex);
-          hatResolvedMode = resolvedGear.hairMode;
-          const effectiveHatMode = hairModeOverride ?? resolvedGear.hairMode;
-          attachments.push(toAttachment(hat, hat.socket, resolvedGear, effectiveHatMode));
-        }
+      const socket = sockets[socketId];
+      if (!socket) continue;
+      const resolvedGear = resolveGearSlot(overrides, overrideSlotId, gear, socket, actionId, frameIndex);
+      if (spec.kind === 'hat') {
+        hatResolvedMode = resolvedGear.hairMode;
+        const effectiveHatMode = hairModeOverride ?? resolvedGear.hairMode;
+        attachments.push(toAttachment(gear, socketId, resolvedGear, effectiveHatMode));
+      } else {
+        attachments.push(toAttachment(gear, socketId, resolvedGear, resolvedGear.hairMode));
       }
     }
 
@@ -971,6 +1031,12 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
     playIntent,
     setDirection,
     setOutfit,
+    setSlot,
+    getSlots,
+    setMainHand,
+    setOffHand,
+    setFloatWeapon,
+    setBack,
     setWeapon,
     setHat,
     setPalette,
