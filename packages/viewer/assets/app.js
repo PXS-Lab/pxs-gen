@@ -1037,6 +1037,7 @@ export function slotDisplayOverrideValues({ target, slotId, scope, overrides, it
   const entry = target === 'item' ? itemEntry : slotBase;
   const all = entry?.all ?? {};
   const frame = entry?.frames?.[actionId]?.[String(frameIndex)] ?? {};
+  const itemAll = target === 'item' ? (itemEntry?.all ?? {}) : {};
   const slotAll = slotBase?.all ?? {};
   const slotFrame = slotBase?.frames?.[actionId]?.[String(frameIndex)] ?? {};
   if (scope === 'all') {
@@ -1054,10 +1055,7 @@ export function slotDisplayOverrideValues({ target, slotId, scope, overrides, it
     dx: frame.dx ?? 0,
     dy: frame.dy ?? 0,
     angleDeg: frame.angleDeg ?? 0,
-    layer: frame.layer
-      ?? (target === 'item' ? (slotFrame.layer ?? slotAll.layer) : undefined)
-      ?? all.layer
-      ?? baseLayer,
+    layer: frame.layer ?? slotFrame.layer ?? itemAll.layer ?? slotAll.layer ?? baseLayer,
   };
 }
 

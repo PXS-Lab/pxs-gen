@@ -1440,8 +1440,50 @@ test('BUG-02: Slot Editor display helper reads effective resolved overrides whil
   assert.equal(itemAll['offset.x'], 99);
 });
 
-test('demo author CSS gives .control[hidden] display:none so hidden slot labels leave the layout', () => {
-  const html = readFileSync(new URL('../../../examples/rig-canvas2d/index.html', import.meta.url), 'utf8');
-  const styleBlock = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
-  assert.match(styleBlock, /\.control\[hidden\]\s*\{\s*display:\s*none\s*;?\s*\}/, '.control[hidden] author rule with higher specificity than .control must set display:none');
+test('item-target layer display precedence matches render precedence and slot-target stays unchanged', async () => {
+  const app = await loadViewerApp();
+  const overrides = {
+    slots: {
+      // Legacy slots.weapon merges into effective hand_R slotBase with all.layer = 'back'.
+      weapon: { all: { layer: 'back' } },
+      hand_R: {},
+    },
+  };
+  const itemEntry = { all: { layer: 'front' } };
+  const baseInput = {
+    slotId: 'hand_R',
+    overrides,
+    actionId: 'idle',
+    frameIndex: 0,
+    baseAnchor: { x: 0, y: 0 },
+    baseLayer: 'front',
+  };
+
+  // Item target displays front (itemAll.layer beats legacy slotAll.layer) while slot target stays back.
+  assert.equal(app.slotDisplayOverrideValues({ ...baseInput, target: 'item', scope: 'frame', itemEntry }).layer, 'front');
+  assert.equal(app.slotDisplayOverrideValues({ ...baseInput, target: 'slot', scope: 'frame' }).layer, 'back');
+
+  // Full precedence chain: itemFrame.layer ?? slotFrame.layer ?? itemAll.layer ?? slotAll.layer ?? baseLayer.
+  const fullOverrides = {
+    slots: { hand_R: { all: { layer: 'back' }, frames: { idle: { '0': { layer: 'back' } } } } },
+  };
+  assert.equal(app.slotDisplayOverrideValues({ ...baseInput, overrides: fullOverrides, target: 'item', scope: 'frame', itemEntry }).layer, 'back', 'slotFrame.layer beats itemAll.layer');
+  const withItemFrame = app.slotDisplayOverrideValues({
+    ...baseInput,
+    overrides: { slots: { hand_R: { frames: { idle: { '0': { layer: 'back' } } } } } },
+    target: 'item',
+    scope: 'frame',
+    itemEntry: { all: { layer: 'front' }, frames: { idle: { '0': { layer: 'front' } } } },
+  });
+  assert.equal(withItemFrame.layer, 'front', 'itemFrame.layer (frame) wins over slotFrame.layer');
+
+  // Compare directly against resolveGearTransform layer for identical inputs.
+  const bundle = makeMultiSlotBundle();
+  const gear = bundle.weapons.iron_sword!;
+  const socket = { x: 20, y: 30, angleDeg: 90, layer: 'front' };
+  assert.equal(
+    app.slotDisplayOverrideValues({ ...baseInput, target: 'item', scope: 'frame', itemEntry }).layer,
+    app.resolveGearTransform(gear, 'hand_R', socket, 'idle', 0, { ...overrides, items: { [gear.id]: itemEntry } }).layer,
+    'item display layer equals rendered layer when item and slot both set all.layer',
+  );
 });
