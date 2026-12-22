@@ -24,7 +24,9 @@ export interface PaletteLutSet {
 }
 
 export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'chibi_32_iso8' | 'cozy_48' | 'cozy_48_iso8' | 'studio_64' | 'studio_64_iso8' | 'heroic_128' | 'heroic_128_iso8' | 'quad_pet_64';
-export type SocketId = 'hand_R' | 'hand_L' | 'head_top' | 'back' | 'weapon_float';
+export type SocketId = 'hand_R' | 'hand_L' | 'weapon_float' | 'back' | 'head_top' | 'neck' | 'mouth';
+export type EquipmentSlotId = 'hand_R' | 'hand_L' | 'weapon_float' | 'back' | 'headgear' | 'neck' | 'mouth';
+export type WeaponGrip = '1h' | '2h' | 'offhand' | 'float';
 export type SocketLayer = 'back' | 'front';
 export type HairOcclusionMode = 'helmet' | 'hat' | 'accessory';
 export type WeaponCarryMode = 'float' | 'back' | 'hand';
@@ -54,6 +56,25 @@ export interface SocketPose {
 export interface FrameSockets {
   frame: number;
   sockets: Record<SocketId, SocketPose>;
+}
+
+export interface EquipmentSlotSpec {
+  id: EquipmentSlotId;
+  label: string;
+  socket: SocketId;
+  kind: 'weapon' | 'hat' | 'accessory' | 'back';
+  acceptsGrip?: readonly WeaponGrip[];
+  acceptsClasses?: readonly WeaponClass[];
+  /** When true, equipping a 2h weapon in hand_R reserves/vacates this slot. */
+  reservedByTwoHand?: boolean;
+  defaultLayer: SocketLayer;
+}
+
+export interface BundleSlotSchema {
+  sockets: readonly SocketId[];
+  equipmentSlots: readonly EquipmentSlotSpec[];
+  primaryWeaponSlot: EquipmentSlotId | null;
+  supportsSwappableHead: boolean;
 }
 
 export interface SerializedIndexedSprite {
@@ -149,6 +170,8 @@ export interface SerializedGear {
   label: string;
   kind: 'weapon' | 'hat';
   weaponClass?: WeaponClass;
+  grip?: WeaponGrip;
+  compatibleSlots?: readonly EquipmentSlotId[];
   mount: MountKind;
   socket: SocketId;
   rotateWithSocket: boolean;
@@ -191,7 +214,7 @@ export interface RigTelemetry {
   };
 }
 
-export type RigSlotId = 'weapon' | 'weapon_float' | 'headgear' | 'hair_top';
+export type RigSlotId = 'weapon' | 'weapon_float' | 'headgear' | 'hair_top' | 'hand_R' | 'hand_L' | 'back';
 
 export interface SlotPoint {
   x?: number;
@@ -251,6 +274,8 @@ export interface RigCharacterBundle {
   outfits: Record<string, SerializedOutfitInfo>;
   defaultOutfit?: string;
   telemetry: RigTelemetry;
+  /** Optional anatomical socket/equipment-slot topology; absent means legacy humanoid. */
+  slotSchema?: BundleSlotSchema;
   /** Optional persisted slot calibration. */
   slotOverrides?: SlotOverrides;
   /** Optional VFX assets referenced by action taxonomy frames. */

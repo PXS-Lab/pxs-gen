@@ -223,7 +223,7 @@ test('STUDIO_64_PROFILE topdown4 contract stays unchanged', () => {
   assert.equal(p.footY, 58);
   assert.deepEqual(p.perspective, { kind: 'topdown4', pitchSin: 0.5, bodyYawDeg: 0, headYawDeg: 0 });
   assert.deepEqual(p.directions.codes, ['S', 'E', 'N', 'W']);
-  assert.deepEqual(p.sockets.head_top.offset, { x: 0, y: 0 });
+  assert.deepEqual(p.sockets.head_top!.offset, { x: 0, y: 0 });
 });
 
 const studioIso8WorkspaceProfileId: RigProfileId = 'studio_64_iso8';
@@ -231,14 +231,14 @@ const studioIso8RuntimeProfileId: RuntimeRigProfileId = studioIso8WorkspaceProfi
 
 test('STUDIO_64_ISO8_PROFILE nested field mutation cannot alter STUDIO_64_PROFILE', () => {
   const snapshot = structuredClone(STUDIO_64_PROFILE);
-  const originalX = STUDIO_64_ISO8_PROFILE.sockets.head_top.offset!.x;
+  const originalX = STUDIO_64_ISO8_PROFILE.sockets.head_top!.offset!.x;
   const originalUpperArm = STUDIO_64_ISO8_PROFILE.ikParams.upperArm;
   try {
-    STUDIO_64_ISO8_PROFILE.sockets.head_top.offset!.x = 9;
+    STUDIO_64_ISO8_PROFILE.sockets.head_top!.offset!.x = 9;
     STUDIO_64_ISO8_PROFILE.ikParams.upperArm = 999;
     assert.deepEqual(STUDIO_64_PROFILE, snapshot);
   } finally {
-    STUDIO_64_ISO8_PROFILE.sockets.head_top.offset!.x = originalX;
+    STUDIO_64_ISO8_PROFILE.sockets.head_top!.offset!.x = originalX;
     STUDIO_64_ISO8_PROFILE.ikParams.upperArm = originalUpperArm;
   }
 });

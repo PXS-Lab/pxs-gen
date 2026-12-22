@@ -28,6 +28,7 @@ import {
 } from './action-taxonomy.ts';
 import type {
   ActionWeaponSocket,
+  BundleSlotSchema,
   FrameSlotOverride,
   HairOcclusionMode,
   ItemAllOverride,
@@ -148,7 +149,24 @@ const PROFILE_DIRECTIONS: Readonly<Record<string, RigDirectionTable>> = {
   },
 };
 
-const RIG_SLOT_IDS: readonly RigSlotId[] = ['weapon', 'weapon_float', 'headgear', 'hair_top'];
+const RIG_SLOT_IDS: readonly RigSlotId[] = ['weapon', 'weapon_float', 'headgear', 'hair_top', 'hand_R', 'hand_L', 'back'];
+const LEGACY_SLOT_SCHEMA: BundleSlotSchema = {
+  sockets: ['hand_R', 'hand_L', 'weapon_float', 'back', 'head_top'],
+  equipmentSlots: [
+    { id: 'hand_R', label: 'Main Hand', socket: 'hand_R', kind: 'weapon', acceptsGrip: ['1h', '2h'], defaultLayer: 'front' },
+    { id: 'hand_L', label: 'Off Hand', socket: 'hand_L', kind: 'weapon', acceptsGrip: ['1h', 'offhand'], reservedByTwoHand: true, defaultLayer: 'back' },
+    { id: 'weapon_float', label: 'Float Weapon', socket: 'weapon_float', kind: 'weapon', acceptsGrip: ['float'], defaultLayer: 'back' },
+    { id: 'headgear', label: 'Headgear', socket: 'head_top', kind: 'hat', defaultLayer: 'front' },
+    { id: 'back', label: 'Back', socket: 'back', kind: 'back', defaultLayer: 'back' },
+  ],
+  primaryWeaponSlot: 'hand_R',
+  supportsSwappableHead: false,
+};
+
+/** Returns the serialized slot schema or the deterministic legacy humanoid fallback for pre-schema bundles. */
+export function resolveSlotSchema(bundle: Pick<RigCharacterBundle, 'slotSchema'>): BundleSlotSchema {
+  return bundle.slotSchema ?? LEGACY_SLOT_SCHEMA;
+}
 const HAIR_OCCLUSION_MODES: readonly HairOcclusionMode[] = ['helmet', 'hat', 'accessory'];
 const WEAPON_CARRY_MODES: readonly WeaponCarryMode[] = ['float', 'back', 'hand'];
 const SLOT_OVERRIDES_SCHEMA = 'pxs-slot-overrides/1' as const;

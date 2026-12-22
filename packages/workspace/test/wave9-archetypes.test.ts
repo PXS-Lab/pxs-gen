@@ -398,7 +398,8 @@ test('new Wave 9A profile constants match handoff constants and alias map', asyn
   assert.ok(quadFace, 'FACE_BUDGET.quad_pet_64 must be registered');
   assert.deepEqual(quad.faceBudget, quadFace);
   assertNormalizedSplit(quad);
-  assert.deepEqual(Object.keys(quad.sockets).sort(), ['back', 'hand_L', 'hand_R', 'head_top', 'weapon_float']);
+  assert.deepEqual(Object.keys(quad.sockets).sort(), ['back', 'head_top', 'weapon_float']);
+  assert.deepEqual(quad.equipmentSlots.map((slot) => slot.id).sort(), ['back', 'headgear', 'weapon_float']);
   assert.equal(quad.weaponFloatBob.length, 8);
 
   // Dynamic imports keep the fails-first suite loading before the new profile exports exist.
@@ -545,18 +546,18 @@ test('iso8 profile clones isolate nested fields from their base profiles', async
     const originalHeadX = iso.headHairSplit.headBox.x0;
     const originalBackY = iso.headHairSplit.backBox.y1;
     const originalUpperArm = iso.ikParams.upperArm;
-    const originalSocketBias = iso.sockets.head_top.zBias;
+    const originalSocketBias = iso.sockets.head_top!.zBias;
     try {
       iso.headHairSplit.headBox.x0 = 0.01;
       iso.headHairSplit.backBox.y1 = 0.99;
       iso.ikParams.upperArm = 999;
-      iso.sockets.head_top.zBias = 9;
+      iso.sockets.head_top!.zBias = 9;
       assert.deepEqual(base, snapshot, `${isoName} mutation must not alter ${baseName}`);
     } finally {
       iso.headHairSplit.headBox.x0 = originalHeadX;
       iso.headHairSplit.backBox.y1 = originalBackY;
       iso.ikParams.upperArm = originalUpperArm;
-      iso.sockets.head_top.zBias = originalSocketBias;
+      iso.sockets.head_top!.zBias = originalSocketBias;
     }
   }
 });
@@ -565,8 +566,13 @@ test('existing five profiles remain deep-equal to their pre-change contracts', a
   const ws = await workspaceModule();
   const profiles = ws.RIG_PROFILES as Record<string, RigProfile>;
   for (const [id, expectedHash] of Object.entries(EXISTING_PROFILE_HASHES)) {
-    assert.ok(profiles[id], `${id} must remain registered`);
-    assert.equal(fnv1a(stableStringify(profiles[id])), expectedHash, `${id} drifted from base contract`);
+    const current = profiles[id];
+    assert.ok(current, `${id} must remain registered`);
+    // Wave 10 added equipmentSlots/primaryWeaponSlot; the legacy hash intentionally excludes only those two fields.
+    const { equipmentSlots: _equipmentSlots, primaryWeaponSlot: _primaryWeaponSlot, ...preWave10 } = current;
+    assert.equal(fnv1a(stableStringify(preWave10)), expectedHash, `${id} drifted from base contract`);
+    assert.deepEqual(current.equipmentSlots.map((slot) => slot.id).sort(), ['back', 'hand_L', 'hand_R', 'headgear', 'weapon_float']);
+    assert.equal(current.primaryWeaponSlot, 'hand_R');
   }
 });
 
@@ -868,7 +874,8 @@ test('quad_pet_64 compiles eight directions with empty hair, full-frame outfit, 
     for (let frameIndex = 0; frameIndex < view.sockets.length; frameIndex += 1) {
       const frame = view.sockets[frameIndex]!;
       assert.equal(frame.frame, frameIndex + 1, `${direction} socket frame index`);
-      for (const socketId of ['hand_R', 'hand_L', 'head_top', 'back', 'weapon_float'] as const) {
+      assert.deepEqual(Object.keys(frame.sockets).sort(), ['back', 'head_top', 'weapon_float'], `${direction} frame ${frameIndex} quad sockets only`);
+      for (const socketId of ['head_top', 'back', 'weapon_float'] as const) {
         const socket = frame.sockets[socketId];
         assert.ok(socket, `${direction} frame ${frameIndex} ${socketId}`);
         assert.ok(Number.isFinite(socket.x) && Number.isFinite(socket.y), `${direction} frame ${frameIndex} ${socketId} derived finite coords`);

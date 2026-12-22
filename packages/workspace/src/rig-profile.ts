@@ -6,6 +6,8 @@
  * heroic_128, quad_pet_64) plug in additively without changing the IK solver.
  */
 
+import type { WeaponClass } from '@pxs-gen/runtime';
+
 import { FACE_BUDGET, type FaceBudget } from './ref-card.ts';
 import type { Archetype } from './extract.ts';
 
@@ -20,7 +22,10 @@ export const PROFILE_ARCHETYPE: Readonly<Partial<Record<RigProfileId, Archetype>
   quad_pet_64: 'quad_pet_64',
 };
 export type PerspectiveKind = 'side2' | 'topdown4' | 'iso8' | 'quad_iso8';
-export type SocketId = 'hand_R' | 'hand_L' | 'head_top' | 'back' | 'weapon_float';
+export type SocketId = 'hand_R' | 'hand_L' | 'weapon_float' | 'back' | 'head_top' | 'neck' | 'mouth';
+export const SOCKET_IDS: readonly SocketId[] = ['hand_R', 'hand_L', 'weapon_float', 'back', 'head_top', 'neck', 'mouth'];
+export type EquipmentSlotId = 'hand_R' | 'hand_L' | 'weapon_float' | 'back' | 'headgear' | 'neck' | 'mouth';
+export type WeaponGrip = '1h' | '2h' | 'offhand' | 'float';
 export type SocketLayer = 'back' | 'front';
 export type HairOcclusionMode = 'helmet' | 'hat' | 'accessory';
 export const HAIR_OCCLUSION_MODES: readonly HairOcclusionMode[] = ['helmet', 'hat', 'accessory'];
@@ -106,6 +111,39 @@ export interface SocketDef {
   offset?: { x?: number; y?: number };
 }
 
+export interface EquipmentSlotSpec {
+  id: EquipmentSlotId;
+  label: string;
+  socket: SocketId;
+  kind: 'weapon' | 'hat' | 'accessory' | 'back';
+  acceptsGrip?: readonly WeaponGrip[];
+  acceptsClasses?: readonly WeaponClass[];
+  /** When true, equipping a 2h weapon in hand_R reserves/vacates this slot. */
+  reservedByTwoHand?: boolean;
+  defaultLayer: SocketLayer;
+}
+
+export interface BundleSlotSchema {
+  sockets: readonly SocketId[];
+  equipmentSlots: readonly EquipmentSlotSpec[];
+  primaryWeaponSlot: EquipmentSlotId | null;
+  supportsSwappableHead: boolean;
+}
+
+const HUMANOID_EQUIPMENT_SLOTS: readonly EquipmentSlotSpec[] = [
+  { id: 'hand_R', label: 'Main Hand', socket: 'hand_R', kind: 'weapon', acceptsGrip: ['1h', '2h'], defaultLayer: 'front' },
+  { id: 'hand_L', label: 'Off Hand', socket: 'hand_L', kind: 'weapon', acceptsGrip: ['1h', 'offhand'], reservedByTwoHand: true, defaultLayer: 'back' },
+  { id: 'weapon_float', label: 'Float Weapon', socket: 'weapon_float', kind: 'weapon', acceptsGrip: ['float'], defaultLayer: 'back' },
+  { id: 'headgear', label: 'Headgear', socket: 'head_top', kind: 'hat', defaultLayer: 'front' },
+  { id: 'back', label: 'Back', socket: 'back', kind: 'back', defaultLayer: 'back' },
+];
+
+const QUAD_EQUIPMENT_SLOTS: readonly EquipmentSlotSpec[] = [
+  { id: 'weapon_float', label: 'Float Weapon', socket: 'weapon_float', kind: 'weapon', acceptsGrip: ['float'], defaultLayer: 'back' },
+  { id: 'back', label: 'Back', socket: 'back', kind: 'back', defaultLayer: 'back' },
+  { id: 'headgear', label: 'Headgear', socket: 'head_top', kind: 'hat', defaultLayer: 'front' },
+];
+
 export interface RigCapabilities {
   actions: readonly string[];
   weapons: readonly string[];
@@ -158,7 +196,9 @@ export interface RigProfile {
   weaponFloatBob: readonly number[];
   body: RigBody;
   ikParams: RigIkParams;
-  sockets: Readonly<Record<SocketId, SocketDef>>;
+  sockets: Readonly<Partial<Record<SocketId, SocketDef>>>;
+  equipmentSlots: readonly EquipmentSlotSpec[];
+  primaryWeaponSlot: EquipmentSlotId | null;
   capabilities: RigCapabilities;
 }
 
@@ -219,6 +259,8 @@ export const SIDE_CHIBI_64_PROFILE: RigProfile = {
     indexedLut: true,
     unifiedOutline: true,
   },
+  equipmentSlots: HUMANOID_EQUIPMENT_SLOTS,
+  primaryWeaponSlot: 'hand_R',
 };
 
 export const COZY_48_PROFILE: RigProfile = {
@@ -285,6 +327,8 @@ export const COZY_48_PROFILE: RigProfile = {
     indexedLut: true,
     unifiedOutline: true,
   },
+  equipmentSlots: HUMANOID_EQUIPMENT_SLOTS,
+  primaryWeaponSlot: 'hand_R',
 };
 
 export const STUDIO_64_PROFILE: RigProfile = {
@@ -352,6 +396,8 @@ export const STUDIO_64_PROFILE: RigProfile = {
     indexedLut: true,
     unifiedOutline: true,
   },
+  equipmentSlots: HUMANOID_EQUIPMENT_SLOTS,
+  primaryWeaponSlot: 'hand_R',
 };
 
 export const COZY_48_ISO8_PROFILE: RigProfile = {
@@ -387,7 +433,7 @@ export const STUDIO_64_ISO8_PROFILE: RigProfile = {
   sockets: {
     ...structuredClone(STUDIO_64_PROFILE.sockets),
     // iso8 head-top shift varies by direction; +1y is the calibrated compromise verified by C3 crown-seating across all eight directions.
-    head_top: { ...structuredClone(STUDIO_64_PROFILE.sockets.head_top), offset: { x: 0, y: 1 } },
+    head_top: { ...structuredClone(STUDIO_64_PROFILE.sockets.head_top!), offset: { x: 0, y: 1 } },
   },
 };
 
@@ -468,6 +514,8 @@ export const CHIBI_32_PROFILE: RigProfile = {
     indexedLut: true,
     unifiedOutline: true,
   },
+  equipmentSlots: HUMANOID_EQUIPMENT_SLOTS,
+  primaryWeaponSlot: 'hand_R',
 };
 
 export const CHIBI_32_ISO8_PROFILE: RigProfile = {
@@ -536,6 +584,8 @@ export const HEROIC_128_PROFILE: RigProfile = {
     indexedLut: true,
     unifiedOutline: true,
   },
+  equipmentSlots: HUMANOID_EQUIPMENT_SLOTS,
+  primaryWeaponSlot: 'hand_R',
 };
 
 export const HEROIC_128_ISO8_PROFILE: RigProfile = {
@@ -584,8 +634,6 @@ export const QUAD_PET_64_PROFILE: RigProfile = {
     ankleY0: 2.2, legRestLength: 10.6, legL1Factor: 0.535, legL2Factor: 0.495,
   },
   sockets: {
-    hand_R: { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 },
-    hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
     head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { x: 0, y: 0 } },
     back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
     weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -10, y: 4 } },
@@ -598,6 +646,8 @@ export const QUAD_PET_64_PROFILE: RigProfile = {
     indexedLut: true,
     unifiedOutline: true,
   },
+  equipmentSlots: QUAD_EQUIPMENT_SLOTS,
+  primaryWeaponSlot: 'weapon_float',
 };
 
 export const RIG_PROFILES: Readonly<Partial<Record<RigProfileId, RigProfile>>> = {

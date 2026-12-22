@@ -13,7 +13,7 @@ import { decodeRigIndices, encodeRigIndices, type ActionTaxonomySpec } from '@px
 
 import { decodePng } from './png.ts';
 import { extractNb3, removeMagentaAndDefringe, sampleVirtualGrid, type Archetype, type ExtractTelemetry } from './extract.ts';
-import { renderSide2Frame, resolveWeaponFloatSocket, type ActionSpec, type FrameSockets } from './ik-emitter.ts';
+import { renderSide2Frame, resolveWeaponFloatSocket, type ActionSpec, type FrameSockets, type SocketPose } from './ik-emitter.ts';
 import {
   buildPaletteLuts,
   encodeIndexedPng,
@@ -29,7 +29,7 @@ import {
   type SemanticGroup,
 } from './indexed-palette.ts';
 import { resizeNearest, mirrorRgbaX, type GearSprite, type HairLayerSprite, type MountKind, type RgbaSprite, type RigLayerKey } from './rig-compositor.ts';
-import { getRigProfile, PROFILE_ARCHETYPE, type ActionWeaponSocket, type HairOcclusionMode, type HeadHairSplit, type RigProfile, type RigProfileId, type SocketId } from './rig-profile.ts';
+import { getRigProfile, PROFILE_ARCHETYPE, SOCKET_IDS, type ActionWeaponSocket, type BundleSlotSchema, type EquipmentSlotId, type HairOcclusionMode, type HeadHairSplit, type RigProfile, type RigProfileId, type SocketId, type WeaponGrip } from './rig-profile.ts';
 import type { RigIndicesCodec, SerializedIndexedLayer, SerializedIndexedSprite } from './rig-types.ts';
 import type { SlotOverrides } from './rig-slots.ts';
 
@@ -152,6 +152,8 @@ export interface SerializedGear {
   id: string;
   label: string;
   kind: 'weapon' | 'hat';
+  grip?: WeaponGrip;
+  compatibleSlots?: readonly EquipmentSlotId[];
   mount: MountKind;
   socket: SocketId;
   rotateWithSocket: boolean;
@@ -206,6 +208,8 @@ export interface RigCharacterBundle {
   outfits: Record<string, SerializedOutfitInfo>;
   defaultOutfit?: string;
   telemetry: RigTelemetry;
+  /** Optional anatomical socket/equipment-slot topology; absent means legacy humanoid. */
+  slotSchema?: BundleSlotSchema;
   /** Optional persisted slot calibration (applied by Viewer/export runtime). */
   slotOverrides?: SlotOverrides;
 }
@@ -266,6 +270,8 @@ export interface RawGearInput {
   hairMode?: HairOcclusionMode;
   /** Legacy pre-hairMode flag (true -> 'hat', false -> 'accessory'). */
   hidesHairTop?: boolean;
+  grip?: WeaponGrip;
+  compatibleSlots?: readonly EquipmentSlotId[];
 }
 
 export interface CompileRigInput {
@@ -1111,25 +1117,33 @@ function deriveSilhouetteSockets(
   } else {
     handRx = cx + profile.body.shX * 0.5; handLx = cx - profile.body.shX * 0.5;
   }
-  const headOffset = profile.sockets.head_top.offset ?? {};
-  const pose = (id: SocketId, x: number, y: number): FrameSockets['sockets'][SocketId] => ({
-    x: x,
-    y: y,
-    z: profile.sockets[id].zBias,
-    angleDeg: 0,
-    layer: profile.sockets[id].layer,
-  });
-  const backSocket = pose('back', back.x, back.y);
-  return {
-    frame: 0,
-    sockets: {
-      hand_R: pose('hand_R', Math.round(handRx), Math.round(armY)),
-      hand_L: pose('hand_L', Math.round(handLx), Math.round(armY)),
-      head_top: pose('head_top', Math.round(headTop.x + (headOffset.x ?? 0)), Math.round(headTop.y + (headOffset.y ?? 0))),
-      back: backSocket,
-      weapon_float: resolveWeaponFloatSocket(profile, actionId, frameIndex, backSocket, 'silhouette'),
-    },
+  const headOffset = profile.sockets.head_top?.offset ?? {};
+  const pose = (id: SocketId, x: number, y: number): SocketPose | undefined => {
+    const def = profile.sockets[id];
+    return def === undefined ? undefined : {
+      x: x,
+      y: y,
+      z: def.zBias,
+      angleDeg: 0,
+      layer: def.layer,
+    };
   };
+  const backSocket = pose('back', back.x, back.y);
+  const built: Partial<Record<SocketId, SocketPose>> = {};
+  const handR = pose('hand_R', Math.round(handRx), Math.round(armY));
+  if (handR !== undefined) built.hand_R = handR;
+  const handL = pose('hand_L', Math.round(handLx), Math.round(armY));
+  if (handL !== undefined) built.hand_L = handL;
+  const headTopPose = pose('head_top', Math.round(headTop.x + (headOffset.x ?? 0)), Math.round(headTop.y + (headOffset.y ?? 0)));
+  if (headTopPose !== undefined) built.head_top = headTopPose;
+  if (backSocket !== undefined) {
+    built.back = backSocket;
+    if (profile.sockets.weapon_float !== undefined) {
+      built.weapon_float = resolveWeaponFloatSocket(profile, actionId, frameIndex, backSocket, 'silhouette');
+    }
+  }
+  // Quadruped frames intentionally omit undeclared sockets at runtime despite the legacy record type.
+  return { frame: 0, sockets: built as FrameSockets['sockets'] };
 }
 
 interface ActionRuntime {
@@ -1708,6 +1722,8 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       id: rawGear.id,
       label: rawGear.label,
       kind: rawGear.kind,
+      ...(rawGear.grip === undefined ? {} : { grip: rawGear.grip }),
+      ...(rawGear.compatibleSlots === undefined ? {} : { compatibleSlots: [...rawGear.compatibleSlots] }),
       mount: rawGear.mount,
       socket: rawGear.socket,
       rotateWithSocket: rawGear.rotateWithSocket,
@@ -1745,6 +1761,12 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     weapons,
     hats,
     outfits: outfitCatalog,
+    slotSchema: {
+      sockets: SOCKET_IDS.filter((id) => Object.hasOwn(profile.sockets, id)),
+      equipmentSlots: profile.equipmentSlots,
+      primaryWeaponSlot: profile.primaryWeaponSlot,
+      supportsSwappableHead: false,
+    },
     ...(defaultOutfit === undefined ? {} : { defaultOutfit }),
     telemetry: {
       extraction: extractionTelemetry,

@@ -13,6 +13,7 @@ import {
   type VfxAsset,
   type VfxBank,
 } from '../src/index.ts';
+import { resolveSlotSchema } from '../src/rig-player.ts';
 
 function loadRig(name: string): RigCharacterBundle {
   const url = new URL(`../../workspace/rigs/${name}/rig.json`, import.meta.url);
@@ -83,7 +84,7 @@ function makeBundle(vfxBank?: VfxBank, showVfx?: boolean, transparentBase = fals
   const baseFrames = transparentBase ? [3, 3, 3, 3, 3, 3, 3, 3] : [0, 3, 3, 0, 3, 0, 0, 3];
   const encoded = encodeRigIndices(Uint8Array.from(baseFrames), 'raw-b64/1');
   const socket = { x: 1, y: 1, z: 0, angleDeg: 0, layer: 'front' as const };
-  const sockets = { hand_R: socket, hand_L: socket, head_top: socket, back: socket, weapon_float: socket };
+  const sockets = { hand_R: socket, hand_L: socket, head_top: socket, back: socket, weapon_float: socket } as Record<string, typeof socket>;
   return {
     schemaVersion: 'pxs-rig-character/1',
     id: 'vfx_test_rig',
@@ -1020,4 +1021,50 @@ test('RigPlayer validates strict per-action VFX overrides and applies override p
   const disabledBundle = makeBundle(vfxBank, false);
   disabledBundle.slotOverrides = overrideBundle.slotOverrides;
   assert.deepEqual(createRigPlayer(disabledBundle).renderFrame().rgba, legacyFrame, 'disabled VFX keeps legacy bytes with overrides present');
+});
+
+test('legacy bundles without slotSchema resolve the historical humanoid schema and still render', () => {
+  const legacy = makeBundle();
+  assert.equal(Object.hasOwn(legacy, 'slotSchema'), false);
+  const schema = resolveSlotSchema(legacy);
+  assert.deepEqual(schema.sockets, ['hand_R', 'hand_L', 'weapon_float', 'back', 'head_top']);
+  assert.deepEqual(schema.equipmentSlots.map((slot) => slot.id), ['hand_R', 'hand_L', 'weapon_float', 'headgear', 'back']);
+  assert.equal(schema.primaryWeaponSlot, 'hand_R');
+  assert.equal(schema.supportsSwappableHead, false);
+  assert.strictEqual(resolveSlotSchema(legacy), resolveSlotSchema({}), 'fallback schema is deterministic');
+
+  const explicit = makeBundle();
+  explicit.slotSchema = {
+    sockets: ['weapon_float', 'back', 'head_top'],
+    equipmentSlots: [
+      { id: 'weapon_float', label: 'Float Weapon', socket: 'weapon_float', kind: 'weapon', acceptsGrip: ['float'], defaultLayer: 'back' },
+      { id: 'back', label: 'Back', socket: 'back', kind: 'back', defaultLayer: 'back' },
+      { id: 'headgear', label: 'Headgear', socket: 'head_top', kind: 'hat', defaultLayer: 'front' },
+    ],
+    primaryWeaponSlot: 'weapon_float',
+    supportsSwappableHead: false,
+  };
+  assert.equal(resolveSlotSchema(explicit), explicit.slotSchema);
+  assert.deepEqual(createRigPlayer(legacy).renderFrame().rgba, createRigPlayer(structuredClone(legacy)).renderFrame().rgba);
+});
+
+test('runtime slot override validation accepts hand_R, hand_L, and back and rejects unknown keys', () => {
+  const valid = structuredClone(SIDE);
+  valid.slotOverrides = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {
+      hand_R: { all: { rotationDeg: 4 } },
+      hand_L: { all: { offset: { x: 1 } } },
+      back: { all: { scale: 1.2 } },
+    },
+  };
+  const player = createRigPlayer(valid);
+  player.setOutfit(null);
+  assert.equal(player.renderFrame().width, SIDE.cell);
+
+  const invalid = structuredClone(SIDE);
+  invalid.slotOverrides = JSON.parse('{"schemaVersion":"pxs-slot-overrides/1","slots":{"tail":{"all":{"offset":{"x":1}}}}}') as RigCharacterBundle['slotOverrides'];
+  assert.throws(() => createRigPlayer(invalid), (error: unknown) => {
+    return error instanceof Error && 'code' in error && error.code === 'SLOTS_INVALID';
+  });
 });

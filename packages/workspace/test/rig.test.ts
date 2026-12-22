@@ -208,7 +208,7 @@ test('compileRigCharacter supports 7 actions with preserveAirLift, weaponSocket 
   ]);
   const shipped = JSON.parse(await readFile(RIG_PATH, 'utf8')) as LegacyRigBundle;
   assert.deepEqual(castFloatSockets, shipped.actions.cast!.sockets.map((frame) => frame.sockets.weapon_float!));
-  const floatDef = SIDE_CHIBI_64_PROFILE.sockets.weapon_float;
+  const floatDef = SIDE_CHIBI_64_PROFILE.sockets.weapon_float!;
   for (const id of ids) {
     if (id === 'cast') continue;
     const action = bundle.actions[id]!;
@@ -792,8 +792,8 @@ test('outfit layers stay transparent above neckY, cover Z2 below neckY, differ p
   assert.ok(new Set(ys).size > 1, 'weapon_float must bob vertically');
   assert.ok(Math.max(...ys) - Math.min(...ys) <= 2, 'weapon_float bob must stay within 1..2px');
   assert.ok(floatPoses.every((pose) => pose.angleDeg === 0 && pose.layer === 'back'));
-  const floatOffsetX = SIDE_CHIBI_64_PROFILE.sockets.weapon_float.offset?.x ?? 0;
-  const floatOffsetY = SIDE_CHIBI_64_PROFILE.sockets.weapon_float.offset?.y ?? 0;
+  const floatOffsetX = SIDE_CHIBI_64_PROFILE.sockets.weapon_float!.offset?.x ?? 0;
+  const floatOffsetY = SIDE_CHIBI_64_PROFILE.sockets.weapon_float!.offset?.y ?? 0;
   assert.ok(floatOffsetX <= -9 && floatOffsetX >= -11 && floatOffsetY >= 0 && floatOffsetY <= 5, 'weapon_float offset stays tightly tucked behind the shoulder');
   const backs = walk.sockets.map((frame) => frame.sockets.back!);
   assert.ok(
@@ -1573,8 +1573,8 @@ test('cozy_48 multi-direction compile extracts S/E/N 8-frame strips, derives soc
   const headX1 = Math.ceil(COZY_48_PROFILE.headHairSplit.headBox.x1 * 48) - 1;
   const headY0 = Math.floor(COZY_48_PROFILE.headHairSplit.headBox.y0 * 48);
   const headY1 = Math.ceil(COZY_48_PROFILE.headHairSplit.headBox.y1 * 48) - 1;
-  const floatOffset = { x: COZY_48_PROFILE.sockets.weapon_float.offset?.x ?? 0, y: COZY_48_PROFILE.sockets.weapon_float.offset?.y ?? 0 };
-  const headOffset = { x: COZY_48_PROFILE.sockets.head_top.offset?.x ?? 0, y: COZY_48_PROFILE.sockets.head_top.offset?.y ?? 0 };
+  const floatOffset = { x: COZY_48_PROFILE.sockets.weapon_float!.offset?.x ?? 0, y: COZY_48_PROFILE.sockets.weapon_float!.offset?.y ?? 0 };
+  const headOffset = { x: COZY_48_PROFILE.sockets.head_top!.offset?.x ?? 0, y: COZY_48_PROFILE.sockets.head_top!.offset?.y ?? 0 };
   for (const direction of ['S', 'E', 'N'] as const) {
     const view = multi.directions[direction]!;
     assert.equal(view.strip.width, 48 * 8, `${direction} strip width`);
