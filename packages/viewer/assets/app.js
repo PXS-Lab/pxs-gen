@@ -640,6 +640,177 @@ export function buildCombatActionTree(bundle) {
   }
   return [...families.values()];
 }
+
+const LEGACY_VIEWER_SLOT_SCHEMA = {
+  sockets: ['hand_R', 'hand_L', 'weapon_float', 'back', 'head_top'],
+  equipmentSlots: [
+    { id: 'hand_R', label: 'Main Hand', socket: 'hand_R', kind: 'weapon', acceptsGrip: ['1h', '2h'], defaultLayer: 'front' },
+    { id: 'hand_L', label: 'Off Hand', socket: 'hand_L', kind: 'weapon', acceptsGrip: ['1h', 'offhand'], reservedByTwoHand: true, defaultLayer: 'back' },
+    { id: 'weapon_float', label: 'Float Weapon', socket: 'weapon_float', kind: 'weapon', acceptsGrip: ['float'], defaultLayer: 'back' },
+    { id: 'headgear', label: 'Headgear', socket: 'head_top', kind: 'hat', defaultLayer: 'front' },
+    { id: 'back', label: 'Back', socket: 'back', kind: 'back', defaultLayer: 'back' },
+  ],
+  primaryWeaponSlot: 'hand_R',
+  supportsSwappableHead: false,
+};
+
+export function resolveSlotSchema(bundle) {
+  return bundle?.slotSchema ?? LEGACY_VIEWER_SLOT_SCHEMA;
+}
+
+const CANONICAL_SOCIAL_IDS = new Set(Object.values(SOCIAL_GROUPS).flatMap((actions) => Object.values(actions)));
+
+function taxonomyForRequirements(actionId, spec) {
+  const canonicalId = spec?.canonicalId ?? ownValue(ACTION_ALIASES, actionId) ?? actionId;
+  const category = spec?.category ?? (CANONICAL_SOCIAL_IDS.has(canonicalId)
+    ? 'social'
+    : ownValue(CATEGORY_BY_CANONICAL, canonicalId) ?? (canonicalId.startsWith('attack') || actionId.startsWith('attack') ? 'combat' : 'locomotion'));
+  const aliases = spec?.aliases ?? (actionId === canonicalId ? [actionId] : [actionId, canonicalId]);
+  return { canonicalId, category, aliases, requirements: spec?.requirements };
+}
+
+export function inferActionRequirements(actionId, taxonomy) {
+  const resolved = taxonomyForRequirements(actionId, taxonomy);
+  if (resolved.requirements !== undefined) return resolved.requirements;
+  if (resolved.category !== 'combat') return undefined;
+  const ids = new Set([actionId, resolved.canonicalId, ...resolved.aliases]);
+  const hasId = (...candidates) => candidates.some((candidate) => ids.has(candidate));
+  const matches = (pattern) => [...ids].some((candidate) => pattern.test(candidate));
+
+  if (hasId('attack_unarmed')) {
+    return [[{ slot: 'hand_R', state: 'empty' }, { slot: 'hand_L', state: 'empty' }]];
+  }
+  if (hasId('attack_dual')) {
+    return [[{ slot: 'hand_R', state: 'dual' }, { slot: 'hand_L', state: 'dual' }]];
+  }
+  if (hasId('cast')) {
+    return [
+      [{ slot: 'weapon_float', state: 'any_equipped' }],
+      [{ slot: 'hand_R', state: ['staff', 'lantern'] }],
+      [{ slot: 'hand_L', state: 'lantern' }],
+    ];
+  }
+  if (hasId('lantern_swing', 'attack_lantern_swing', 'attack_vera_lantern')) {
+    return [[{ slot: 'hand_R', state: 'lantern' }], [{ slot: 'hand_L', state: 'lantern' }]];
+  }
+  if (matches(/^attack_sword(?:_|$)/)) return [[{ slot: 'hand_R', state: 'sword' }]];
+  if (matches(/^attack_heavy/)) return [[{ slot: 'hand_R', state: 'heavy' }]];
+  if (matches(/^attack_bow(?:_|$)/)) return [[{ slot: 'hand_R', state: 'bow' }]];
+  if (hasId('attack_polearm')) return [[{ slot: 'hand_R', state: 'polearm' }]];
+  if (hasId('attack_staff')) return [[{ slot: 'hand_R', state: 'staff' }]];
+  if (hasId('attack_rapier_thrust', 'rapier_thrust', 'attack_vera_rapier')) return [[{ slot: 'hand_R', state: 'rapier' }]];
+  if (hasId('attack_scythe_cleave', 'scythe_cleave', 'attack_vera_scythe')) return [[{ slot: 'hand_R', state: 'scythe' }]];
+  if (hasId('attack_whip_arc', 'whip_arc', 'attack_vera_whip')) return [[{ slot: 'hand_R', state: 'whip' }]];
+  if (hasId('attack')) return [[{ slot: 'hand_R', state: 'any_equipped' }]];
+  return undefined;
+}
+
+function findBundleGear(bundle, itemId) {
+  if (Object.hasOwn(bundle?.weapons ?? {}, itemId)) return bundle.weapons[itemId];
+  if (Object.hasOwn(bundle?.hats ?? {}, itemId)) return bundle.hats[itemId];
+  return undefined;
+}
+
+function viewerGearClass(gear) {
+  if (gear.weaponClass !== undefined) return gear.weaponClass;
+  const tokens = gear.id.toLowerCase().split(/[^a-z0-9]+/);
+  for (let index = tokens.length - 1; index >= 0; index -= 1) {
+    if (WEAPON_CLASSES.has(tokens[index])) return tokens[index];
+  }
+  return 'any';
+}
+
+function requirementClauseSatisfied(bundle, loadout, clause) {
+  const itemId = loadout[clause.slot] ?? null;
+  if (clause.state === 'empty') return itemId === null;
+  if (itemId === null) return false;
+  if (clause.state === 'any_equipped') return true;
+  const classes = typeof clause.state === 'string' ? [clause.state] : clause.state;
+  if (classes.includes('any')) return true;
+  const gear = findBundleGear(bundle, itemId);
+  const weaponClass = gear === undefined ? 'any' : viewerGearClass(gear);
+  return classes.includes(weaponClass);
+}
+
+function describeRequirementFailure(bundle, loadout, clause) {
+  const expected = typeof clause.state === 'string' ? clause.state : clause.state.join('|');
+  const itemId = loadout[clause.slot] ?? null;
+  if (itemId === null) return `${clause.slot} must be ${expected} (current: empty)`;
+  if (clause.state === 'empty') return `${clause.slot} must be empty (current: ${itemId})`;
+  const gear = findBundleGear(bundle, itemId);
+  const weaponClass = gear === undefined ? 'any' : viewerGearClass(gear);
+  return `${clause.slot} must be ${expected} (current: ${itemId} (${weaponClass}))`;
+}
+
+function evaluateSlotRequirement(bundle, loadout, requirement) {
+  const clauseFailures = [];
+  for (const clause of requirement) {
+    const failures = clause
+      .filter((condition) => !requirementClauseSatisfied(bundle, loadout, condition))
+      .map((condition) => describeRequirementFailure(bundle, loadout, condition));
+    if (failures.length === 0) {
+      const matchedBySlots = [];
+      for (const condition of clause) {
+        if (!matchedBySlots.includes(condition.slot)) matchedBySlots.push(condition.slot);
+      }
+      return { matchedBySlots };
+    }
+    clauseFailures.push(failures.join(' and '));
+  }
+  return { missingReason: clauseFailures.length === 0 ? 'no requirement clause is declared' : clauseFailures.join(' or ') };
+}
+
+export function evaluateActionAvailability(bundle, loadout) {
+  const unlocked = [];
+  const locked = [];
+  for (const [id, action] of Object.entries(bundle.actions)) {
+    const requirements = inferActionRequirements(id, action?.taxonomy);
+    if (requirements === undefined) {
+      unlocked.push({ id, matchedBySlots: [] });
+      continue;
+    }
+    const evaluation = evaluateSlotRequirement(bundle, loadout, requirements);
+    if ('matchedBySlots' in evaluation) unlocked.push({ id, matchedBySlots: evaluation.matchedBySlots });
+    else locked.push({ id, missingReason: evaluation.missingReason });
+  }
+  return { unlocked, locked };
+}
+
+export function assignEquipmentSlot(bundle, loadout, slotId, itemId) {
+  const schema = resolveSlotSchema(bundle);
+  const slotIds = new Set(schema.equipmentSlots.map((spec) => spec.id));
+  if (!slotIds.has(slotId)) {
+    throw new Error(`unsupported equipment slot "${slotId}" for profile "${bundle.profile}"`);
+  }
+  const slots = {};
+  for (const spec of schema.equipmentSlots) slots[spec.id] = null;
+  for (const [key, value] of Object.entries(loadout ?? {})) {
+    if (value !== undefined) slots[key] = value;
+  }
+  const nextItemId = itemId ?? null;
+  slots[slotId] = nextItemId;
+  if (slotId === 'hand_R' && nextItemId !== null && findBundleGear(bundle, nextItemId)?.grip === '2h') {
+    for (const spec of schema.equipmentSlots) {
+      if (spec.reservedByTwoHand === true && spec.id !== slotId) slots[spec.id] = null;
+    }
+  }
+  if (slotId === 'hand_L' && nextItemId !== null && slotIds.has('hand_R')) {
+    const mainId = slots.hand_R ?? null;
+    const mainTwoHanded = mainId !== null && findBundleGear(bundle, mainId)?.grip === '2h';
+    if (findBundleGear(bundle, nextItemId)?.grip === '2h' || mainTwoHanded) slots.hand_R = null;
+  }
+  return slots;
+}
+
+export function resolveOutfitDefaults(outfitInfo) {
+  const coverage = outfitInfo?.coverage ?? 'body';
+  return {
+    coverage,
+    headOcclude: outfitInfo?.headOcclude ?? (coverage === 'full_head' ? 'full' : 'none'),
+    suppressesHeadgear: outfitInfo?.suppressesHeadgear ?? (coverage === 'full_head'),
+  };
+}
+
 const SLOT_IDS = ['weapon', 'weapon_float', 'headgear', 'hair_top'];
 const SLOT_SOCKET = { weapon: 'hand_R', weapon_float: 'weapon_float', headgear: 'head_top', hair_top: 'head_top' };
 const SLOT_SCHEMA = 'pxs-slot-overrides/1';
