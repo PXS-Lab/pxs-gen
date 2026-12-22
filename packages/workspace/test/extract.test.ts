@@ -472,22 +472,23 @@ test('quad_pet_64 fixed-slot 200x150 extraction preserves pastel pink, keys mage
   assert.deepEqual(res.frames.map((frame) => frame.frame), [1, 2, 3, 4, 5, 6, 7, 8]);
 
   const expectedStats = [
-    { frame: 1, w: 20, h: 21, clip: false },
-    { frame: 2, w: 2, h: 2, clip: false },
-    { frame: 3, w: 3, h: 3, clip: false },
-    { frame: 4, w: 1, h: 1, clip: false },
-    { frame: 5, w: 0, h: 0, clip: false },
-    { frame: 6, w: 5, h: 5, clip: true },
-    { frame: 7, w: 3, h: 3, clip: false },
-    { frame: 8, w: 0, h: 0, clip: false },
+    { frame: 1, w: 20, h: 21, clip: false, footY: 29 },
+    { frame: 2, w: 2, h: 2, clip: false, footY: 10 },
+    { frame: 3, w: 3, h: 3, clip: false, footY: 11 },
+    { frame: 4, w: 1, h: 1, clip: false, footY: 29 },
+    { frame: 5, w: 0, h: 0, clip: false, footY: null },
+    { frame: 6, w: 5, h: 5, clip: true, footY: 63 },
+    { frame: 7, w: 3, h: 3, clip: false, footY: 21 },
+    { frame: 8, w: 0, h: 0, clip: false, footY: null },
   ];
   for (const expected of expectedStats) {
-    const frame = res.frames[expected.frame - 1] as { frame?: number; w?: number; h?: number; clip?: boolean } | undefined;
+    const frame = res.frames[expected.frame - 1] as { frame?: number; w?: number; h?: number; clip?: boolean; footY?: number | null } | undefined;
     assert.ok(frame, `frame ${expected.frame}`);
     assert.equal(frame.frame, expected.frame);
     assert.equal(frame.w, expected.w, `frame ${expected.frame} w`);
     assert.equal(frame.h, expected.h, `frame ${expected.frame} h`);
     assert.equal(frame.clip, expected.clip, `frame ${expected.frame} clip`);
+    assert.equal(frame.footY, expected.footY, `frame ${expected.frame} footY`);
   }
 
   const pixel = (frame: number, x: number, y: number): number[] => {

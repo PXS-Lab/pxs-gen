@@ -472,7 +472,7 @@ function extract8FramesQuad2x4(img: RgbaImage): ExtractResult {
       }
     }
     totalFg += fg;
-    frames.push({ frame: f + 1, w: fg > 0 ? maxX - minX + 1 : 0, h: fg > 0 ? maxY - minY + 1 : 0, clip: clipped, footY: fg > 0 ? maxY + oySlot : null });
+    frames.push({ frame: f + 1, w: fg > 0 ? maxX - minX + 1 : 0, h: fg > 0 ? maxY - minY + 1 : 0, clip: clipped, footY: fg > 0 ? maxY : null });
     for (let y = 0; y < cell; y += 1) {
       stripRgba.set(tile.subarray(y * cell * 4, (y + 1) * cell * 4), (y * cell * 8 + f * cell) * 4);
     }
