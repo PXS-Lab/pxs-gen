@@ -1017,8 +1017,8 @@ const SIDE_CHIBI_ACTION_PIXEL_SHA256: Record<string, string> = {
   walk_exhausted: '2e92638a985c6789f6086951e04fd0127f985e0880b9d6f0b19bb4759d3b3c4c',
 };
 
-const SIDE_CHIBI_RIG_NON_TAXONOMY_SHA256 = 'ca4e7e0906be4bca1430f954ad48628412cb0a513a756570410a7a30e569fe86';
-const SIDE_CHIBI_ALL_PIXEL_SHA256 = '3a455e44a412622c5c44cec393f097950bd301d898e4f03a9a7b551dfb02fbd2';
+const SIDE_CHIBI_RIG_NON_TAXONOMY_SHA256 = '3d7dc8b6dcfb07c4645414ff8f986fae31e6adf30a0a2a7f753f23b28f4e2711';
+const SIDE_CHIBI_ALL_PIXEL_SHA256 = '2d84a29ab15687e63d79603845a7f6c0da597ef2ef5cd01b1a71362c200639dd';
 
 interface SideChibiActionSpec {
   frames: unknown[];
@@ -1120,7 +1120,7 @@ test('side-chibi VFX metadata preserves every action field and indexed pixel pay
     assert.equal(sha256(payloads), SIDE_CHIBI_ACTION_PIXEL_SHA256[id], `${id} pixel payloads`);
   }
   const allPayloads = collectIndices(rig, 'rig');
-  assert.equal(allPayloads.length, 697, 'all side-chibi indexed payloads');
+  assert.equal(allPayloads.length, 695, 'all side-chibi indexed payloads');
   assert.equal(sha256(allPayloads), SIDE_CHIBI_ALL_PIXEL_SHA256, 'all side-chibi pixel payloads');
   assert.equal(sha256(withoutTaxonomy(rig)), SIDE_CHIBI_RIG_NON_TAXONOMY_SHA256, 'rig non-taxonomy fields');
 });
@@ -1135,6 +1135,6 @@ test('side-chibi VFX metadata keeps compact rle-b64/1 rig and Viewer bytes ident
   assert.equal(rigText, JSON.stringify(rig), 'compact rig JSON');
   assert.equal(Buffer.compare(Buffer.from(rigText), viewerBytes), 0, 'Viewer byte parity');
   const sprites = collectShippedSprites(rig);
-  assert.equal(sprites.length, 697);
+  assert.equal(sprites.length, 695);
   for (const sprite of sprites) assert.equal(sprite.codec, 'rle-b64/1');
 });

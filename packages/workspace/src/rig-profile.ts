@@ -214,7 +214,7 @@ export const SIDE_CHIBI_64_PROFILE: RigProfile = {
   capabilities: {
     actions: ['idle', 'walk', 'run', 'jump', 'attack', 'hit', 'cast'],
     weapons: ['iron_sword', 'crystal_staff'],
-    hats: ['knight_helm', 'wizard_hat'],
+    hats: [],
     partIdMask: true,
     indexedLut: true,
     unifiedOutline: true,
