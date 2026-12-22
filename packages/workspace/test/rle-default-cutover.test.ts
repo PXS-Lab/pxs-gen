@@ -80,8 +80,8 @@ const RIGS = [
     id: 'quad_pet_64_shiba',
     path: 'packages/workspace/rigs/quad_pet_64_shiba/rig.json',
     viewerPath: 'packages/viewer/assets/quadpet64-shiba-data.json',
-    layers: 167,
-    rawSha256: 'ad9884cf40fbb7936ace5cd489828594fb6d2d1fd43038e142861bc07f1fb689',
+    layers: 168,
+    rawSha256: '1c6ce718fe9d409bcfa096e783e403e350cb088b1316f8d963126244ec119a28',
   },
 ] as const;
 

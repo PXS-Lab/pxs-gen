@@ -16,7 +16,7 @@ const RIGS = [
   { id: 'studio_64_iso8', path: 'packages/viewer/assets/studio64-iso8-data.json', layers: 167 },
   { id: 'chibi_32_iso8', path: 'packages/viewer/assets/chibi32-iso8-data.json', layers: 167 },
   { id: 'heroic_128_pilot', path: 'packages/viewer/assets/heroic128-pilot-data.json', layers: 125 },
-  { id: 'quad_pet_64_shiba', path: 'packages/viewer/assets/quadpet64-shiba-data.json', layers: 167 },
+  { id: 'quad_pet_64_shiba', path: 'packages/viewer/assets/quadpet64-shiba-data.json', layers: 168 },
 ] as const;
 
 interface ViewerIndexedSprite {
