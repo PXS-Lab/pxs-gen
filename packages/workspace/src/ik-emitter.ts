@@ -25,7 +25,7 @@ import { encodePng } from './png.ts';
 import { LIMB_COLORS } from './ref-card.ts';
 import { composeActionCard, type RefCardOutput } from './ref-card.ts';
 import type { ArchetypeId } from './ref-card.ts';
-import type { ActionWeaponSocket, CardLayout, RigProfile, RigProfileId, SocketId, SocketLayer } from './rig-profile.ts';
+import { PROFILE_ARCHETYPE, type ActionWeaponSocket, type CardLayout, type RigProfile, type RigProfileId, type SocketId, type SocketLayer } from './rig-profile.ts';
 
 const DEFAULT_HEAD_FOLLOW = { base: 0.15, slope: 0.002, cap: 0.35 };
 
@@ -556,25 +556,37 @@ export interface EmitActionOptions {
   scale?: number;
 }
 
-/** Emits a 1x4 ref2 card, exact semantic partIdMask, sockets.json, and meta for an action. */
+/** Emits a ref2 action card (1x4 four-keyframe or 2x4 eight-keyframe), semantic partIdMask, sockets, and meta. */
 export function emitAction(options: EmitActionOptions): EmittedAction {
   const { action, profile } = options;
   const vg = profile.virtualGrid;
-  if (vg.layout !== '1x4' || action.frames.length !== 4) {
-    throw new Error(`MVP action emitter expects a 1x4 profile and 4 keyframes, got ${vg.layout} / ${action.frames.length}`);
+  if (profile.perspective.kind === 'quad_iso8') {
+    throw new Error(`action emitter does not support quad_iso8 profile ${profile.id}`);
+  }
+  const expectedFrames = vg.layout === '2x4' ? 8 : 4;
+  if (action.frames.length !== expectedFrames) {
+    throw new Error(`action emitter expects ${vg.layout} profile with ${expectedFrames} keyframes, got ${vg.layout} / ${action.frames.length}`);
+  }
+  if (vg.layout === '1x4' && vg.baseY === undefined) {
+    throw new Error(`1x4 emitter requires virtualGrid.baseY for profile ${profile.id}`);
+  }
+  if (vg.layout === '2x4' && vg.rowBaseY === undefined) {
+    throw new Error(`2x4 emitter requires virtualGrid.rowBaseY for profile ${profile.id}`);
   }
   const gridW = vg.width, gridH = vg.height, cell = profile.cell;
   const gridRgba = new Uint8Array(gridW * gridH * 4);
   const maskIds = new Uint8Array(gridW * gridH);
   const frames: FrameSockets[] = [];
-  const origX = vg.centers[0] - cell / 2;
-  if (vg.baseY === undefined) throw new Error(`1x4 emitter requires virtualGrid.baseY for profile ${profile.id}`);
-  const origY = vg.baseY - profile.footY;
+  const origX = vg.centers[0]! - cell / 2;
 
   action.frames.forEach((kf, fi) => {
     const result = renderSide2Frame(kf, profile, fi, action.id);
     frames.push({ frame: fi + 1, sockets: result.sockets });
-    const ox = origX + fi * (vg.centers[1] - vg.centers[0]);
+    const col = fi % 4;
+    const row = Math.floor(fi / 4);
+    const rowBaseY = vg.layout === '1x4' ? vg.baseY! : vg.rowBaseY![row]!;
+    const ox = vg.layout === '1x4' ? origX + fi * (vg.centers[1]! - vg.centers[0]!) : vg.centers[col]! - cell / 2;
+    const origY = rowBaseY - profile.footY;
     for (let y = 0; y < cell; y += 1) {
       const gy = Math.round(origY) + y;
       if (gy < 0 || gy >= gridH) continue;
@@ -591,10 +603,11 @@ export function emitAction(options: EmitActionOptions): EmittedAction {
   });
 
   const scale = options.scale ?? vg.scale;
+  const layout = vg.layout;
   const card = composeActionCard({
-    archetype: profile.id as ArchetypeId,
+    archetype: (PROFILE_ARCHETYPE[profile.id] ?? profile.id) as ArchetypeId,
     actionId: action.id,
-    layout: '1x4',
+    layout,
     grid: { width: gridW, height: gridH, rgba: gridRgba },
     scale,
   });
@@ -603,7 +616,7 @@ export function emitAction(options: EmitActionOptions): EmittedAction {
     schemaVersion: 'pxs-sockets/1',
     profile: profile.id,
     actionId: action.id,
-    layout: '1x4',
+    layout,
     grid: [gridW, gridH],
     scale,
     cell,
@@ -620,8 +633,8 @@ export function emitAction(options: EmitActionOptions): EmittedAction {
     partMaskLayers: PART_MASK_LEGEND,
     partMaskSize: [gridW, gridH],
     cardSize: [card.image.width, card.image.height],
-    extractedCell: { cell, footY: 59 },
-    socketSpace: '64x64 extracted cell',
+    extractedCell: { cell, footY: layout === '1x4' ? 59 : profile.footY },
+    socketSpace: layout === '1x4' ? '64x64 extracted cell' : `${cell}x${cell} extracted cell`,
   };
   return {
     profile: profile.id,

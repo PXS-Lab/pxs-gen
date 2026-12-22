@@ -907,7 +907,7 @@ test('RigPlayer uses own VFX overrides only for prototype-named action ids like 
   };
   const toStringAction = structuredClone(baseBundle.actions.idle!);
   toStringAction.id = 'toString';
-  baseBundle.actions.toString = toStringAction;
+  baseBundle.actions['toString'] = toStringAction;
 
   const referencePlayer = createRigPlayer(structuredClone(baseBundle));
   referencePlayer.play('toString');
@@ -932,7 +932,7 @@ test('RigPlayer uses own VFX overrides only for prototype-named action ids like 
   withOwnOverride.slotOverrides = {
     schemaVersion: 'pxs-slot-overrides/1',
     slots: {},
-    vfx: { toString: [{ vfxId: 'override_arc', layer: 'front', triggerFrame: 0 }] },
+    vfx: { toString: [{ vfxId: 'override_arc', layer: 'front' as const, triggerFrame: 0 }] },
   };
   const ownOverridePlayer = createRigPlayer(withOwnOverride);
   ownOverridePlayer.play('toString');

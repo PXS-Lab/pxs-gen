@@ -29,17 +29,13 @@ import {
   type SemanticGroup,
 } from './indexed-palette.ts';
 import { resizeNearest, mirrorRgbaX, type GearSprite, type HairLayerSprite, type MountKind, type RgbaSprite, type RigLayerKey } from './rig-compositor.ts';
-import { getRigProfile, type ActionWeaponSocket, type HairOcclusionMode, type HeadHairSplit, type RigProfile, type RigProfileId, type SocketId } from './rig-profile.ts';
+import { getRigProfile, PROFILE_ARCHETYPE, type ActionWeaponSocket, type HairOcclusionMode, type HeadHairSplit, type RigProfile, type RigProfileId, type SocketId } from './rig-profile.ts';
 import type { RigIndicesCodec, SerializedIndexedLayer, SerializedIndexedSprite } from './rig-types.ts';
 import type { SlotOverrides } from './rig-slots.ts';
 
 export type { RigIndicesCodec, SerializedIndexedLayer, SerializedIndexedSprite } from './rig-types.ts';
 
-/** Maps profiles without a dedicated extractor archetype onto their base 2x4 grid. */
-export const PROFILE_ARCHETYPE: Readonly<Partial<Record<RigProfileId, Archetype>>> = {
-  cozy_48_iso8: 'cozy_48',
-  studio_64_iso8: 'studio_64',
-};
+export { PROFILE_ARCHETYPE };
 
 export interface SerializedHairFrame {
   frame: number;

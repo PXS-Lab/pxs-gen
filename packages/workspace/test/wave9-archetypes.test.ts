@@ -6,7 +6,8 @@ import test from 'node:test';
 
 import { createRigPlayer, mirrorRgbaX } from '@pxs-gen/runtime';
 
-import { ARCH_GRID } from '../src/extract.ts';
+import { ARCH_GRID, ARCH_GRID_2X4 } from '../src/extract.ts';
+import { emitAction } from '../src/ik-emitter.ts';
 import { encodePng } from '../src/png.ts';
 import { FACE_BUDGET } from '../src/ref-card.ts';
 import type { RigProfile } from '../src/rig-profile.ts';
@@ -378,6 +379,118 @@ test('new Wave 9A profile constants match handoff constants and alias map', asyn
   });
 });
 
+test('chibi_32 synthetic compile aligns face/hair, builds neck-clipped outfit, and mirror-resolves W from E', async (t) => {
+  const ws = await workspaceModule();
+  const chibi = exportedProfile(ws, 'CHIBI_32_PROFILE');
+  const root = await mkdtemp(join(tmpdir(), 'pxs-wave9-chibi32-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cfg = ARCH_GRID_2X4.chibi_32;
+  const scale = 8;
+  const SKIN = [246, 200, 160] as const;
+  const HAIR = [110, 65, 35] as const;
+  const BODY = [90, 130, 190] as const;
+  const TUNIC = [120, 150, 190] as const;
+  const EYE = [18, 18, 28] as const;
+  const makeSheet = (layer: 'base' | 'hair' | 'outfit'): Uint8Array => {
+    const width = cfg.grid[0] * scale;
+    const height = cfg.grid[1] * scale;
+    const rgba = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) rgba.set([255, 0, 255, 255], i * 4);
+    const paint = (frame: number, cx0: number, cy0: number, cx1: number, cy1: number, color: readonly [number, number, number]): void => {
+      const row = Math.floor(frame / 4);
+      const col = frame % 4;
+      for (let cy = cy0; cy <= cy1; cy += 1) {
+        for (let cx = cx0; cx <= cx1; cx += 1) {
+          const vx = cx + cfg.centers[col]! - 16;
+          const vy = cy + cfg.row_base_y[row]! - cfg.foot_y;
+          if (vx < cfg.x_bounds[col]! || vx >= cfg.x_bounds[col + 1]!) continue;
+          if (vy < cfg.y_bounds[row]! || vy >= cfg.y_bounds[row + 1]!) continue;
+          for (let y = vy * scale; y < (vy + 1) * scale; y += 1) {
+            for (let x = vx * scale; x < (vx + 1) * scale; x += 1) {
+              rgba.set([color[0], color[1], color[2], 255], (y * width + x) * 4);
+            }
+          }
+        }
+      }
+    };
+    for (let f = 0; f < 8; f += 1) {
+      paint(f, 13, 4, 18, 11, SKIN);
+      paint(f, 14, 8, 14, 9, EYE);
+      paint(f, 17, 8, 17, 9, EYE);
+      paint(f, 13, 12, 18, 24, BODY);
+      if (layer === 'hair') {
+        paint(f, 12, 3, 19, 5, HAIR);
+        paint(f, 12, 6, 12, 10, HAIR);
+        paint(f, 19, 6, 19, 10, HAIR);
+      }
+      if (layer === 'outfit') {
+        paint(f, 13, 12, 18, 24, TUNIC);
+        paint(f, 13, 12, 18, 12, [170, 200, 230]);
+      }
+    }
+    return encodePng(width, height, rgba);
+  };
+  const paths: Record<string, Record<string, string>> = { S: {}, E: {}, N: {} };
+  for (const direction of ['S', 'E', 'N']) {
+    for (const layer of ['base', 'hair', 'outfit'] as const) {
+      const path = join(root, `${direction}_${layer}.png`);
+      await writeFile(path, makeSheet(layer));
+      paths[direction]![layer] = path;
+    }
+  }
+  const bundle = await compileRigCharacter({
+    id: 'chibi_32_test',
+    profile: chibi,
+    actions: [{
+      id: 'walk',
+      frameDurationMs: 140,
+      loop: true,
+      weaponSocket: 'weapon_float',
+      directions: {
+        S: { rawPath: paths.S.hair!, baseRawPath: paths.S.base! },
+        E: { rawPath: paths.E.hair!, baseRawPath: paths.E.base! },
+        N: { rawPath: paths.N.hair!, baseRawPath: paths.N.base! },
+      },
+    }],
+    outfits: [{
+      id: 'chibi_tunic',
+      label: 'Chibi Tunic',
+      directionRawPaths: { walk: { S: paths.S.outfit!, E: paths.E.outfit!, N: paths.N.outfit! } },
+    }],
+    defaultOutfit: 'chibi_tunic',
+    gear: [],
+  });
+  assert.equal(bundle.profile, 'chibi_32');
+  assert.equal(bundle.cell, 32);
+  assert.deepEqual(bundle.viewport, { width: 32, height: 40, baseOffsetY: 6 });
+  const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
+  const neckCut = Math.ceil(chibi.neckY * 32);
+  for (const direction of ['S', 'E', 'N']) {
+    const view = action.directions[direction]!;
+    assert.deepEqual([view.strip.width, view.strip.height], [32 * 8, 32]);
+    assert.equal(view.hairLayers?.frames.length, 8);
+    assert.equal(view.outfits?.chibi_tunic?.frames.length, 8);
+    assert.equal(view.sockets.length, 8);
+    const outfitSet = view.outfits!.chibi_tunic!;
+    let belowOpaque = 0;
+    for (let f = 0; f < 8; f += 1) {
+      const indices = decodeSpriteIndices(outfitSet.frames[f]!);
+      for (let y = 0; y < 32; y += 1) {
+        for (let x = 0; x < 32; x += 1) {
+          const opaque = indices[y * 32 + x]! !== outfitSet.transparentIndex;
+          if (y < neckCut) assert.equal(opaque, false, `${direction} f${f} outfit leaks above neckY at (${x},${y})`);
+          else if (opaque && y <= 16) belowOpaque += 1;
+        }
+      }
+    }
+    assert.ok(belowOpaque > 0, `${direction} outfit covers body below neckY`);
+  }
+  const mirrored = resolveActionDirection(action, chibi, 'W');
+  assert.equal(mirrored.key, 'E');
+  assert.equal(mirrored.mirrored, true);
+  assert.equal(mirrored.view, action.directions.E);
+});
+
 test('iso8 profile clones isolate nested fields from their base profiles', async () => {
   const ws = await workspaceModule();
   const pairs: Array<[string, string]> = [
@@ -597,7 +710,7 @@ test('quad_pet_64 compiles eight directions with empty hair, full-frame outfit, 
     assert.equal(outfit.frames.length, 8, `${direction} outfit frames`);
     let topRowsOpaque = 0;
     for (let frameIndex = 0; frameIndex < outfit.frames.length; frameIndex += 1) {
-      const frame = outfit.frames[frameIndex]!;
+      const frame: SerializedIndexedLayer = outfit.frames[frameIndex]!;
       assert.equal(frame.codec, 'rle-b64/1', `${direction} outfit frame ${frameIndex} codec`);
       const indices = decodeSpriteIndices(frame);
       let opaque = 0;
@@ -662,6 +775,37 @@ test('quad_pet_64 compiles eight directions with empty hair, full-frame outfit, 
       );
     }
   }
+});
+
+test('emitAction renders chibi 2x4 eight-keyframe cards, preserves 1x4, and rejects quad_iso8', async () => {
+  const ws = await workspaceModule();
+  const chibi = exportedProfile(ws, 'CHIBI_32_PROFILE');
+  const chibiIso8 = exportedProfile(ws, 'CHIBI_32_ISO8_PROFILE');
+  const quad = exportedProfile(ws, 'QUAD_PET_64_PROFILE');
+  const action = (profile: RigProfile['id'], count: number) => ({
+    schemaVersion: 'pxs-action/1' as const,
+    id: 'walk',
+    profile,
+    frameDurationMs: 100,
+    loop: true,
+    weaponSocket: 'weapon_float' as const,
+    frames: Array.from({ length: count }, () => ({})),
+  });
+  for (const profile of [chibi, chibiIso8]) {
+    const emitted = emitAction({ action: action(profile.id, 8), profile });
+    assert.equal(emitted.card.meta.archetype, 'chibi_32');
+    assert.equal(emitted.card.meta.layout, '2x4');
+    assert.equal(emitted.card.meta.frames, 8);
+    assert.deepEqual(emitted.card.meta.grid, { width: 104, height: 78 });
+    assert.equal(emitted.sockets.layout, '2x4');
+    assert.equal(emitted.sockets.frames.length, 8);
+    assert.deepEqual([emitted.partMask.width, emitted.partMask.height], [104, 78]);
+    assert.throws(() => emitAction({ action: action(profile.id, 4), profile }), /8 keyframes/);
+  }
+  assert.throws(
+    () => emitAction({ action: action('quad_pet_64', 8), profile: quad }),
+    /quad_iso8/,
+  );
 });
 
 test('workspace slot coordinates accept 128 and reject 129', () => {

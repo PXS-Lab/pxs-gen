@@ -7,8 +7,18 @@
  */
 
 import { FACE_BUDGET, type FaceBudget } from './ref-card.ts';
+import type { Archetype } from './extract.ts';
 
-export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'cozy_48' | 'cozy_48_iso8' | 'studio_64' | 'studio_64_iso8' | 'heroic_128' | 'quad_pet_64';
+export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'chibi_32_iso8' | 'cozy_48' | 'cozy_48_iso8' | 'studio_64' | 'studio_64_iso8' | 'heroic_128' | 'heroic_128_iso8' | 'quad_pet_64';
+
+/** Maps profiles without a dedicated extractor archetype onto their base grid archetype. */
+export const PROFILE_ARCHETYPE: Readonly<Partial<Record<RigProfileId, Archetype>>> = {
+  cozy_48_iso8: 'cozy_48',
+  studio_64_iso8: 'studio_64',
+  chibi_32_iso8: 'chibi_32',
+  heroic_128_iso8: 'heroic_128',
+  quad_pet_64: 'quad_pet_64',
+};
 export type PerspectiveKind = 'side2' | 'topdown4' | 'iso8' | 'quad_iso8';
 export type SocketId = 'hand_R' | 'hand_L' | 'head_top' | 'back' | 'weapon_float';
 export type SocketLayer = 'back' | 'front';
@@ -381,12 +391,226 @@ export const STUDIO_64_ISO8_PROFILE: RigProfile = {
   },
 };
 
+const TOPDOWN4_DIRECTIONS: RigDirections = {
+  codes: ['S', 'E', 'N', 'W'],
+  canonical: ['S', 'E', 'N'],
+  mirror: [{ from: 'E', to: 'W', flipX: true }],
+  facingYawDeg: 0,
+};
+
+const ISO8_DIRECTIONS: RigDirections = {
+  codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
+  canonical: ['S', 'SE', 'E', 'NE', 'N'],
+  mirror: [
+    { from: 'SE', to: 'SW', flipX: true },
+    { from: 'E', to: 'W', flipX: true },
+    { from: 'NE', to: 'NW', flipX: true },
+  ],
+  facingYawDeg: 0,
+};
+
+export const CHIBI_32_PROFILE: RigProfile = {
+  schemaVersion: 'rig-profile/1',
+  id: 'chibi_32',
+  cell: 32,
+  footY: 27,
+  perspective: { kind: 'topdown4', pitchSin: 0.5, bodyYawDeg: 0, headYawDeg: 0 },
+  directions: structuredClone(TOPDOWN4_DIRECTIONS),
+  virtualGrid: {
+    layout: '2x4',
+    width: 104,
+    height: 78,
+    centers: [14, 39, 64, 89],
+    rowBaseY: [35, 73],
+    scale: 12,
+  },
+  viewport: { width: 32, height: 40, baseOffsetY: 6 },
+  faceBudget: FACE_BUDGET.chibi_32,
+  headHairSplit: {
+    headBox: { x0: 0.27, y0: 0.08, x1: 0.73, y1: 0.48 },
+    crownBox: { x0: 0.27, y0: 0.08, x1: 0.73, y1: 0.19 },
+    bangsBox: { x0: 0.35, y0: 0.19, x1: 0.65, y1: 0.35 },
+    backBox: { x0: 0.25, y0: 0.14, x1: 0.75, y1: 0.48 },
+  },
+  neckY: 0.46, // 15px base cut matches the chibi_32 mannequin chin/shoulder seam
+  weaponFloatBob: [1, -1, 1, -1, 1, -1, 1, -1],
+  body: {
+    headRx: 5.3, headRy: 4.9, headRz: 4.9, headY: 19.0,
+    chestRx: 3.7, chestRy: 2.9, chestRz: 3.1, chestY: 11.9,
+    waistRx: 3.6, waistRy: 1.9, waistRz: 3.0, waistY: 9.1,
+    hipY: 7.2, hipX: 1.95, shY: 12.8, shX: 3.9,
+    creaseDz: 3.6, eyeW: 1, eyeH: 2,
+    eyeRel: {
+      0: [[-2, 1], [2, 1]],
+      1: [[1, 1], [3, 0]],
+      2: [[3, 0]],
+      6: [[-3, 0]],
+      7: [[-1, 1], [-3, 0]],
+    },
+  },
+  ikParams: {
+    upperArm: 2.8, foreArm: 2.6, armRa: 1.55, armRb: 1.4, handR: 1.5,
+    legRa: 1.8, legRb: 1.6, ankleR: 1.6, footR: 1.6, toeLen: 1.2,
+    ankleY0: 1.65, legRestLength: 5.55, legL1Factor: 0.535, legL2Factor: 0.495,
+  },
+  sockets: {
+    hand_R: { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 },
+    hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
+    head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { x: 0, y: 0 } },
+    back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
+    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -5, y: 2 } },
+  },
+  capabilities: {
+    actions: ['walk'],
+    weapons: [],
+    hats: [],
+    partIdMask: true,
+    indexedLut: true,
+    unifiedOutline: true,
+  },
+};
+
+export const CHIBI_32_ISO8_PROFILE: RigProfile = {
+  ...structuredClone(CHIBI_32_PROFILE),
+  id: 'chibi_32_iso8',
+  perspective: { kind: 'iso8', pitchSin: 0.4472, bodyYawDeg: 0, headYawDeg: 0 },
+  directions: structuredClone(ISO8_DIRECTIONS),
+};
+
+export const HEROIC_128_PROFILE: RigProfile = {
+  schemaVersion: 'rig-profile/1',
+  id: 'heroic_128',
+  cell: 128,
+  footY: 110,
+  perspective: { kind: 'topdown4', pitchSin: 0.5, bodyYawDeg: 0, headYawDeg: 0 },
+  directions: structuredClone(TOPDOWN4_DIRECTIONS),
+  virtualGrid: {
+    layout: '1x4',
+    width: 256,
+    height: 144,
+    centers: [33, 96, 160, 223],
+    baseY: 127,
+    scale: 10,
+  },
+  viewport: { width: 128, height: 148, baseOffsetY: 16 },
+  faceBudget: FACE_BUDGET.heroic_128,
+  headHairSplit: {
+    headBox: { x0: 0.34, y0: 0.19, x1: 0.66, y1: 0.44 },
+    crownBox: { x0: 0.34, y0: 0.19, x1: 0.66, y1: 0.28 },
+    bangsBox: { x0: 0.41, y0: 0.28, x1: 0.59, y1: 0.38 },
+    backBox: { x0: 0.32, y0: 0.24, x1: 0.68, y1: 0.44 },
+  },
+  neckY: 0.405, // 52px base cut matches the heroic_128 mannequin chin/shoulder seam
+  weaponFloatBob: [1, -1, 1, -1, 1, -1, 1, -1],
+  body: {
+    headRx: 9.8, headRy: 11.0, headRz: 9.6, headY: 78.5,
+    chestRx: 8.3, chestRy: 9.8, chestRz: 6.0, chestY: 57.5,
+    waistRx: 6.6, waistRy: 5.4, waistRz: 5.3, waistY: 44.5,
+    hipY: 38.5, hipX: 4.7, shY: 61.5, shX: 9.0,
+    creaseDz: 2.6, eyeW: 2, eyeH: 3,
+    eyeRel: {
+      0: [[-4, 1], [2, 1]],
+      1: [[1, 1], [5, 0]],
+      2: [[6, 0]],
+      6: [[-7, 0]],
+      7: [[-2, 1], [-6, 0]],
+    },
+  },
+  ikParams: {
+    upperArm: 12.6, foreArm: 11.8, armRa: 3.05, armRb: 2.5, handR: 2.7,
+    legRa: 4.25, legRb: 3.25, ankleR: 2.55, footR: 3.05, toeLen: 4.4,
+    ankleY0: 3.4, legRestLength: 35.1, legL1Factor: 0.535, legL2Factor: 0.495,
+  },
+  sockets: {
+    hand_R: { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 },
+    hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
+    head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { x: 0, y: 0 } },
+    back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
+    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -20, y: 8 } },
+  },
+  capabilities: {
+    actions: ['walk'],
+    weapons: [],
+    hats: [],
+    partIdMask: true,
+    indexedLut: true,
+    unifiedOutline: true,
+  },
+};
+
+export const HEROIC_128_ISO8_PROFILE: RigProfile = {
+  ...structuredClone(HEROIC_128_PROFILE),
+  id: 'heroic_128_iso8',
+  perspective: { kind: 'iso8', pitchSin: 0.4472, bodyYawDeg: 0, headYawDeg: 0 },
+  directions: structuredClone(ISO8_DIRECTIONS),
+};
+
+export const QUAD_PET_64_PROFILE: RigProfile = {
+  schemaVersion: 'rig-profile/1',
+  id: 'quad_pet_64',
+  cell: 64,
+  footY: 51,
+  perspective: { kind: 'quad_iso8', pitchSin: 0.4472, bodyYawDeg: 0, headYawDeg: 0 },
+  directions: structuredClone(ISO8_DIRECTIONS),
+  virtualGrid: {
+    layout: '2x4',
+    width: 200,
+    height: 150,
+    centers: [25, 75, 125, 175],
+    rowBaseY: [62, 137],
+    scale: 11,
+  },
+  viewport: { width: 64, height: 72, baseOffsetY: 6 },
+  faceBudget: FACE_BUDGET.quad_pet_64,
+  headHairSplit: {
+    headBox: { x0: 0.25, y0: 0.08, x1: 0.75, y1: 0.45 },
+    crownBox: { x0: 0.25, y0: 0.08, x1: 0.75, y1: 0.18 },
+    bangsBox: { x0: 0.35, y0: 0.16, x1: 0.65, y1: 0.30 },
+    backBox: { x0: 0.22, y0: 0.12, x1: 0.78, y1: 0.45 },
+  },
+  neckY: 0.28,
+  weaponFloatBob: [1, -1, 1, -1, 1, -1, 1, -1],
+  body: {
+    headRx: 8.4, headRy: 7.3, headRz: 7.6, headY: 23.6,
+    chestRx: 6.6, chestRy: 5.8, chestRz: 6.2, chestY: 15.2,
+    waistRx: 6.1, waistRy: 5.3, waistRz: 5.6, waistY: 14.9,
+    hipY: 12.8, hipX: 4.5, shY: 12.6, shX: 4.4,
+    creaseDz: 2.2, eyeW: 1, eyeH: 2,
+    eyeRel: { 1: [[-3, 0], [3, 0]] },
+  },
+  ikParams: {
+    upperArm: 5.5, foreArm: 5.2, armRa: 2.5, armRb: 2.0, handR: 1.8,
+    legRa: 2.9, legRb: 2.05, ankleR: 2.0, footR: 2.0, toeLen: 1.5,
+    ankleY0: 2.2, legRestLength: 10.6, legL1Factor: 0.535, legL2Factor: 0.495,
+  },
+  sockets: {
+    hand_R: { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 },
+    hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
+    head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { x: 0, y: 0 } },
+    back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
+    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -10, y: 4 } },
+  },
+  capabilities: {
+    actions: ['walk'],
+    weapons: [],
+    hats: [],
+    partIdMask: true,
+    indexedLut: true,
+    unifiedOutline: true,
+  },
+};
+
 export const RIG_PROFILES: Readonly<Partial<Record<RigProfileId, RigProfile>>> = {
   side_chibi_64: SIDE_CHIBI_64_PROFILE,
   cozy_48: COZY_48_PROFILE,
   cozy_48_iso8: COZY_48_ISO8_PROFILE,
   studio_64: STUDIO_64_PROFILE,
   studio_64_iso8: STUDIO_64_ISO8_PROFILE,
+  chibi_32: CHIBI_32_PROFILE,
+  chibi_32_iso8: CHIBI_32_ISO8_PROFILE,
+  heroic_128: HEROIC_128_PROFILE,
+  heroic_128_iso8: HEROIC_128_ISO8_PROFILE,
+  quad_pet_64: QUAD_PET_64_PROFILE,
 };
 
 export function getRigProfile(id: string): RigProfile {
