@@ -271,3 +271,18 @@ test('chibi_32_iso8 palette LUTs keep the face-band skin and 1x2 eye budget inta
     assert.equal(faceBandSkinPixels(faceFrame, skinColors), 21, `${preset} keeps the S face-band skin pixels intact`);
   }
 });
+
+test('chibi_32_iso8 renders visible wand and beret gear on the S urban_jacket frame', async () => {
+  const bundle = JSON.parse(await readFile(`${REPO_ROOT}${RIG_PATH}`, 'utf8')) as RigCharacterBundle;
+  const player = createRigPlayer(bundle);
+  player.play('walk');
+  player.setOutfit('urban_jacket');
+  player.setDirection('S');
+  player.setWeapon(null);
+  player.setHat(null);
+  const withoutGear = player.renderFrame();
+  player.setWeapon('chibi_wand');
+  player.setHat('chibi_beret');
+  const withGear = player.renderFrame();
+  assert.notDeepEqual([...withGear.rgba], [...withoutGear.rgba], 'wand and beret must be visibly rendered');
+});
