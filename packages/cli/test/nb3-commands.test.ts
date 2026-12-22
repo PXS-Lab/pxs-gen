@@ -291,7 +291,18 @@ function expectedStats(
 test('AC-1 ref --list-profiles lists exactly the shipped profiles without writing files', (t) => {
   const cwd = makeTemp(t, 'pxs-cli-ref-list-');
   assert.deepEqual(assertSuccess(runCli(['ref', '--list-profiles'], cwd)), {
-    profiles: ['side_chibi_64', 'cozy_48', 'cozy_48_iso8', 'studio_64', 'studio_64_iso8'],
+    profiles: [
+      'side_chibi_64',
+      'cozy_48',
+      'cozy_48_iso8',
+      'studio_64',
+      'studio_64_iso8',
+      'chibi_32',
+      'chibi_32_iso8',
+      'heroic_128',
+      'heroic_128_iso8',
+      'quad_pet_64',
+    ],
   });
   assert.deepEqual(readdirSync(cwd), []);
 });
@@ -465,6 +476,89 @@ test('AC-4 extract --preserve-air-lift keeps the jump apex above its grounded fo
     '--preserve-air-lift', '--out', out,
   ]));
   assertExtractOutputs(out, lifted, 'E');
+});
+
+test('AC-5 ref resolves all iso8 profile aliases through PROFILE_ARCHETYPE and accepts SE/NE directions', (t) => {
+  const root = makeTemp(t, 'pxs-cli-ref-iso8-alias-');
+  const makeAction = (profile: string, frameCount: 4 | 8): ActionSpec => ({
+    schemaVersion: 'pxs-action/1',
+    id: 'walk',
+    profile: profile as unknown as ActionSpec['profile'],
+    frameDurationMs: 120,
+    loop: true,
+    weaponSocket: 'weapon_float',
+    frames: Array.from({ length: frameCount }, () => ({})),
+  });
+  const cases = [
+    { profile: 'cozy_48_iso8', archetype: 'cozy_48', layout: '2x4', frames: 8, dir: 'SE' },
+    { profile: 'studio_64_iso8', archetype: 'studio_64', layout: '2x4', frames: 8, dir: 'NE' },
+    { profile: 'chibi_32_iso8', archetype: 'chibi_32', layout: '2x4', frames: 8, dir: 'SE' },
+    { profile: 'heroic_128_iso8', archetype: 'heroic_128', layout: '1x4', frames: 4, dir: 'NE' },
+  ] as const;
+  for (const entry of cases) {
+    const actionPath = join(root, `${entry.profile}.json`);
+    writeFileSync(actionPath, JSON.stringify(makeAction(entry.profile, entry.frames)));
+    const out = join(root, `out-${entry.profile}`);
+    const result = assertSuccess(runCli([
+      'ref', '--action', actionPath, '--profile', entry.profile, '--dir', entry.dir, '--out', out,
+    ])) as { actionId: string; direction: string; out: string };
+    assert.equal(result.actionId, 'walk', entry.profile);
+    assert.equal(result.direction, entry.dir, entry.profile);
+    assert.deepEqual(readdirSync(out).sort(), [...REF_OUTPUTS].sort(), entry.profile);
+    const prompts = canonicalStringify(readJson<unknown>(join(out, 'prompts.json')));
+    assert.ok(
+      prompts.includes(`(${entry.archetype}, ${entry.layout})`),
+      `${entry.profile} card prompts use the aliased archetype ${entry.archetype} and layout ${entry.layout}`,
+    );
+    assert.ok(prompts.includes(`Camera & Facing: ${entry.dir}`), `${entry.profile} prompt preserves ${entry.dir}`);
+    const sockets = readJson<{ layout: string; frames: unknown[] }>(join(out, 'sockets.json'));
+    assert.equal(sockets.layout, entry.layout, entry.profile);
+    assert.equal(sockets.frames.length, entry.frames, entry.profile);
+  }
+
+  const topdownAction = join(root, 'studio_64.json');
+  writeFileSync(topdownAction, JSON.stringify(makeAction('studio_64', 8)));
+  assertFailure(runCli([
+    'ref', '--action', topdownAction, '--profile', 'studio_64', '--dir', 'SE', '--out', join(root, 'out-bad-ref'),
+  ]), { codes: ['INPUT_INVALID'], message: /SE/ });
+});
+
+test('AC-5 extract accepts valid SE/NE for iso8 profiles and rejects them for topdown4 profiles', (t) => {
+  const root = makeTemp(t, 'pxs-cli-extract-iso8-dir-');
+  const input = join(root, 'raw-studio-2x4.png');
+  writeFileSync(input, syntheticRawCard('2x4'));
+  const image = decodePng(readFileSync(input), { maxDimension: 4096 });
+  const expected = extractNb3(image, { archetype: 'studio_64', layout: '2x4' });
+  for (const direction of ['SE', 'NE'] as const) {
+    const out = join(root, `out-${direction}`);
+    assertSuccess(runCli([
+      'extract', '--input', input, '--profile', 'studio_64_iso8', '--layout', '2x4', '--dir', direction, '--out', out,
+    ]));
+    assertExtractOutputs(out, expected, direction);
+    assert.equal(readJson<ExtractResult>(join(out, 'telemetry.json')).direction, direction);
+  }
+  assertFailure(runCli([
+    'extract', '--input', input, '--profile', 'studio_64', '--layout', '2x4', '--dir', 'SE', '--out', join(root, 'out-bad'),
+  ]), { codes: ['INPUT_INVALID'], message: /SE/ });
+});
+
+test('AC-5 ref rejects null, array, and non-object action JSON with INPUT_INVALID', (t) => {
+  const root = makeTemp(t, 'pxs-cli-ref-malformed-json-');
+  const cases = [
+    ['null', 'null'],
+    ['array', '[]'],
+    ['string', '"idle"'],
+    ['number', '42'],
+  ] as const;
+  for (const [name, text] of cases) {
+    const actionPath = join(root, `${name}.json`);
+    writeFileSync(actionPath, text);
+    const out = join(root, `out-${name}`);
+    assertFailure(runCli([
+      'ref', '--action', actionPath, '--profile', 'side_chibi_64', '--out', out,
+    ]), { codes: ['INPUT_INVALID'], message: /object/i });
+    assert.equal(existsSync(out), false, `${name} action JSON writes no output`);
+  }
 });
 
 test('AC-5 extract rejects a PNG dimension above 4096 and invalid layout, direction, and profile values', (t) => {

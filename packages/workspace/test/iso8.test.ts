@@ -173,7 +173,13 @@ test('COZY_48_ISO8_PROFILE exposes the exact iso8 contract and is registered', (
   assert.deepEqual(p.ikParams, COZY_48_PROFILE.ikParams);
   assert.deepEqual(p.sockets, COZY_48_PROFILE.sockets);
   assert.deepEqual(p.capabilities, COZY_48_PROFILE.capabilities);
-  assert.deepEqual(PROFILE_ARCHETYPE, { cozy_48_iso8: 'cozy_48', studio_64_iso8: 'studio_64' });
+  assert.deepEqual(PROFILE_ARCHETYPE, {
+    cozy_48_iso8: 'cozy_48',
+    studio_64_iso8: 'studio_64',
+    chibi_32_iso8: 'chibi_32',
+    heroic_128_iso8: 'heroic_128',
+    quad_pet_64: 'quad_pet_64',
+  });
 });
 
 test('STUDIO_64_ISO8_PROFILE exposes the exact iso8 contract, calibrated head_top, and is registered', () => {

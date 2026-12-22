@@ -15,7 +15,7 @@ import {
   type Rgb,
 } from '../src/indexed-palette.ts';
 import { decodePng } from '../src/png.ts';
-import { buildPrompt, composeActionCard, composePartCard, composeRef1Card, type RgbaGrid } from '../src/ref-card.ts';
+import { buildPrompt, composeActionCard, composePartCard, composeRef1Card, FACE_BUDGET, type RgbaGrid } from '../src/ref-card.ts';
 
 const MAGENTA: Rgb = [255, 0, 255];
 
@@ -209,6 +209,47 @@ function makeAirLiftCard(): RgbaImage {
       }
     }
   }
+  return { width, height, rgba };
+}
+
+/** Renders a synthetic 200x150 2x4 quad_pet_64 card at scale 4 with distinct per-frame mapping/cleanup probes. */
+function makeQuadFixedSlotCard(): RgbaImage {
+  const scale = 4;
+  const gw = 200;
+  const gh = 150;
+  const width = gw * scale;
+  const height = gh * scale;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let index = 0; index < width * height; index += 1) rgba.set([255, 0, 255, 255], index * 4);
+  const paintVirtual = (vx0: number, vy0: number, vx1: number, vy1: number, color: Rgb): void => {
+    for (let vy = vy0; vy <= vy1; vy += 1) {
+      for (let vx = vx0; vx <= vx1; vx += 1) {
+        for (let y = vy * scale; y < (vy + 1) * scale; y += 1) {
+          for (let x = vx * scale; x < (vx + 1) * scale; x += 1) {
+            rgba.set([color[0], color[1], color[2], 255], (y * width + x) * 4);
+          }
+        }
+      }
+    }
+  };
+  const paintSlot = (frame: number, x0: number, y0: number, x1: number, y1: number, color: Rgb): void => {
+    const sx = (frame % 4) * 50;
+    const sy = Math.floor(frame / 4) * 75;
+    paintVirtual(sx + x0, sy + y0, sx + x1, sy + y1, color);
+  };
+
+  paintSlot(0, 10, 20, 19, 29, [248, 175, 195]);
+  paintSlot(0, 0, 40, 0, 40, [50, 120, 200]);
+  paintSlot(1, 10, 20, 10, 20, [140, 40, 100]);
+  paintSlot(1, 11, 20, 11, 21, [50, 120, 200]);
+  paintSlot(1, 10, 21, 10, 21, [50, 120, 200]);
+  paintSlot(2, 10, 20, 12, 22, [50, 120, 200]);
+  paintSlot(2, 10, 20, 10, 20, [150, 70, 140]);
+  paintSlot(3, 25, 40, 25, 40, [50, 120, 200]);
+  paintSlot(3, 49, 40, 49, 40, [50, 120, 200]);
+  paintSlot(4, 25, 0, 29, 5, [220, 140, 50]);
+  paintSlot(5, 45, 70, 49, 74, [70, 160, 230]);
+  paintSlot(6, 0, 30, 2, 32, [90, 200, 150]);
   return { width, height, rgba };
 }
 
@@ -413,6 +454,100 @@ test('nb3 sample card extraction telemetry stays below leak ceiling', () => {
   assert.ok(res.var_score < 3, `var_score=${res.var_score}`);
   assert.equal(res.floatingFootAlert, false);
   assert.equal(res.frames.filter((f) => f.h > 0).length, 4);
+});
+
+test('quad_pet_64 registers fixed-slot extraction geometry and ref-card geometry', () => {
+  const grid = (ARCH_GRID as Record<string, unknown>).quad_pet_64;
+  assert.ok(grid, 'ARCH_GRID.quad_pet_64 must be registered');
+  assert.deepEqual(grid, {
+    cell: 64, foot_y: 51, grid: [200, 150], centers: [25, 75, 125, 175], base_y: 62,
+  });
+  const grid2x4 = (ARCH_GRID_2X4 as Record<string, unknown>).quad_pet_64;
+  assert.ok(grid2x4, 'ARCH_GRID_2X4.quad_pet_64 must be registered');
+  assert.deepEqual(grid2x4, {
+    cell: 64, foot_y: 51, grid: [200, 150], centers: [25, 75, 125, 175],
+    row_base_y: [62, 137], x_bounds: [0, 50, 100, 150, 200], y_bounds: [0, 75, 150],
+  });
+
+  const face = (FACE_BUDGET as unknown as Record<string, unknown>).quad_pet_64 as
+    | { id: string; cell: number; grid1x4: readonly number[]; grid2x4?: readonly number[] }
+    | undefined;
+  assert.ok(face, 'FACE_BUDGET.quad_pet_64 must be registered');
+  assert.equal(face.id, 'quad_pet_64');
+  assert.equal(face.cell, 64);
+  assert.deepEqual([...face.grid1x4], [200, 150]);
+  assert.deepEqual([...(face.grid2x4 ?? [])], [200, 150]);
+
+  const card = composeActionCard({
+    archetype: 'quad_pet_64', actionId: 'walk', layout: '2x4', grid: emptyGrid(200, 150), scale: 1,
+  });
+  assert.equal(card.meta.kind, 'ref2-action');
+  assert.equal(card.meta.archetype, 'quad_pet_64');
+  assert.equal(card.meta.cell, 64);
+  assert.equal(card.meta.footY, 51);
+  assert.deepEqual(card.meta.grid, { width: 200, height: 150 });
+  assert.equal(card.meta.layout, '2x4');
+  assert.equal(card.meta.frames, 8);
+  assert.deepEqual(card.meta.centers, [25, 75, 125, 175]);
+  assert.deepEqual(card.meta.rowBaseY, [62, 137]);
+  assert.deepEqual([card.image.width, card.image.height], [200, 150]);
+});
+
+test('quad_pet_64 fixed-slot 200x150 extraction preserves pastel pink, keys magenta to 0.00% leak, maps 50x75->64x64, cleans edges, and preserves transparent RGB', () => {
+  assert.ok((ARCH_GRID as Record<string, unknown>).quad_pet_64, 'ARCH_GRID.quad_pet_64 must be registered');
+  assert.ok((ARCH_GRID_2X4 as Record<string, unknown>).quad_pet_64, 'ARCH_GRID_2X4.quad_pet_64 must be registered');
+  const res = extractNb3(makeQuadFixedSlotCard(), { archetype: 'quad_pet_64' });
+  assert.equal(res.layout, '2x4-quad-fixed-slot');
+  assert.deepEqual([...res.grid], [200, 150]);
+  assert.equal(res.cell, 64);
+  assert.equal(res.leak_pct, 0);
+  assert.equal(res.var_score, 0);
+  assert.equal(res.floatingFootAlert, false);
+  assert.deepEqual([res.strip.width, res.strip.height], [512, 64]);
+  assert.equal(res.frames.length, 8);
+  assert.deepEqual(res.frames.map((frame) => frame.frame), [0, 1, 2, 3, 4, 5, 6, 7]);
+
+  const expectedStats = [
+    { frame: 0, w: 20, h: 21, clip: false },
+    { frame: 1, w: 2, h: 2, clip: false },
+    { frame: 2, w: 3, h: 3, clip: false },
+    { frame: 3, w: 1, h: 1, clip: false },
+    { frame: 4, w: 0, h: 0, clip: false },
+    { frame: 5, w: 5, h: 5, clip: true },
+    { frame: 6, w: 3, h: 3, clip: false },
+    { frame: 7, w: 0, h: 0, clip: false },
+  ];
+  for (const expected of expectedStats) {
+    const frame = res.frames[expected.frame] as { frame?: number; w?: number; h?: number; clip?: boolean } | undefined;
+    assert.ok(frame, `frame ${expected.frame}`);
+    assert.equal(frame.frame, expected.frame);
+    assert.equal(frame.w, expected.w, `frame ${expected.frame} w`);
+    assert.equal(frame.h, expected.h, `frame ${expected.frame} h`);
+    assert.equal(frame.clip, expected.clip, `frame ${expected.frame} clip`);
+  }
+
+  const pixel = (frame: number, x: number, y: number): number[] => {
+    const index = ((y * res.strip.width) + frame * 64 + x) * 4;
+    return [...res.strip.rgba.slice(index, index + 4)];
+  };
+  // Pastel pink survives the pink-safe magenta key; magenta background is transparent and leak is 0.00%.
+  assert.deepEqual(pixel(0, 21, 13), [248, 175, 195, 255]);
+  // RGB stays intact on transparent keyed pixels; fixed-slot copied source (local 40,60) to tile (47,49).
+  assert.deepEqual(pixel(0, 47, 49), [255, 0, 255, 0]);
+  // Fixed-slot mapping: local (x,y) -> tile (x + 7, y - 11); local y 0..10 is discarded.
+  assert.deepEqual(pixel(0, 7, 29), [50, 120, 200, 255]);
+  assert.deepEqual(pixel(6, 7, 20), [90, 200, 150, 255]);
+  assert.deepEqual(pixel(5, 54, 61), [70, 160, 230, 255]);
+  // Soft-magenta fringe adjacent to background is stripped (local 10,20 -> tile 17,9).
+  assert.equal(pixel(2, 17, 9)[3], 0);
+  assert.equal(pixel(2, 17, 9)[0], 150);
+  assert.deepEqual(pixel(2, 18, 9), [50, 120, 200, 255]);
+  // Purple/hot outline despill clamps b to g+6 and r to 92 (local 10,20 -> tile 17,9).
+  assert.deepEqual(pixel(1, 17, 9), [92, 40, 46, 255]);
+  assert.deepEqual(pixel(1, 18, 9), [50, 120, 200, 255]);
+  // Isolated interior speckle is removed; wrapped grid-edge neighbors both survive (roll semantics).
+  assert.equal(pixel(3, 32, 29)[3], 0);
+  assert.deepEqual(pixel(3, 56, 29), [50, 120, 200, 255]);
 });
 
 test('indexed palette 8-24 colors, semantic groups, 3-palette swap, indexed PNG, and LUT round-trip', () => {
