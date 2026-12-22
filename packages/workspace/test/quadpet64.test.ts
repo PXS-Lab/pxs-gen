@@ -31,6 +31,18 @@ const BACK_VIEW_FACE_RGB = [
   [70, 22, 23],
   [223, 132, 122],
 ] as const;
+const QUAD_FOOT_Y = 51;
+const SPIRIT_BELL_BASE: Readonly<Record<'S' | 'SE' | 'E' | 'NE' | 'N', { x: number; y: number }>> = {
+  S: { x: 14, y: 18 },
+  SE: { x: 9, y: 14 },
+  E: { x: 11, y: 10 },
+  NE: { x: 10, y: 14 },
+  N: { x: 14, y: 16 },
+};
+const SPIRIT_BELL_BOB = [1, -1, 1, -1, 1, -1, 1, -1] as const;
+const MIRROR_SOURCE: Readonly<Record<string, 'S' | 'SE' | 'E' | 'NE' | 'N'>> = {
+  S: 'S', SE: 'SE', E: 'E', NE: 'NE', N: 'N', NW: 'NE', W: 'E', SW: 'SE',
+};
 
 type WalkAction = Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
 interface TelemetryFrame {
@@ -323,6 +335,88 @@ test('quad_pet_64_shiba preserves Wave 9 crown/pack socket calibration in every 
       }))))
       .digest('hex');
     assert.equal(digest, expected[direction], `${direction} calibrated head_top/back sockets`);
+  }
+});
+
+test('quad_pet_64_shiba weapon_float hovers with per-frame bob and clears body, crown, pack, and canvas edges', async () => {
+  const bundle = await loadBundle();
+  const action = walkAction(bundle);
+  const cell = bundle.cell;
+  const bell = bundle.weapons.spirit_bell;
+  assert.ok(bell, 'weapons.spirit_bell must exist');
+  assert.deepEqual(bell.targetSize, [12, 14]);
+  assert.deepEqual(bell.anchor, { x: 6, y: 7 });
+
+  for (const direction of ALL_DIRECTIONS) {
+    const source = MIRROR_SOURCE[direction]!;
+    const expectedBase = SPIRIT_BELL_BASE[source];
+    const view = action.directions[source]!;
+    for (let frame = 0; frame < 8; frame += 1) {
+      const pose = view.sockets[frame]!.sockets.weapon_float!;
+      assert.equal(pose.x, expectedBase.x, `${direction} frame ${frame} weapon_float.x`);
+      assert.equal(pose.y, expectedBase.y + SPIRIT_BELL_BOB[frame]!, `${direction} frame ${frame} weapon_float.y`);
+      assert.equal(pose.layer, 'back', `${direction} frame ${frame} weapon_float layer`);
+      const bellBottom = pose.y - bell.anchor.y + bell.targetSize[1] - 1;
+      assert.ok(bellBottom <= QUAD_FOOT_Y, `${direction} frame ${frame} bell bottom ${bellBottom} <= footY ${QUAD_FOOT_Y}`);
+    }
+
+    const render = (weapon: string | null, outfit: string | null): Uint8Array[] => {
+      const player = createRigPlayer(bundle);
+      player.setOutfit(outfit);
+      player.setHat(null);
+      player.setBack(null);
+      player.setWeapon(weapon);
+      player.setDirection(direction);
+      const frames: Uint8Array[] = [];
+      for (let frame = 0; frame < 8; frame += 1) {
+        frames.push(player.renderFrame().rgba);
+        player.step(115);
+      }
+      return frames;
+    };
+    const bodyFrames = render(null, 'adventure_bandana');
+    const bellFrames = render('spirit_bell', 'adventure_bandana');
+    const renderGear = (state: { hat: string | null; back: string | null; bell: string | null }): Uint8Array[] => {
+      const player = createRigPlayer(bundle);
+      player.setOutfit('adventure_bandana');
+      player.setHat(state.hat);
+      player.setBack(state.back);
+      player.setWeapon(state.bell);
+      player.setDirection(direction);
+      const frames: Uint8Array[] = [];
+      for (let frame = 0; frame < 8; frame += 1) {
+        frames.push(player.renderFrame().rgba);
+        player.step(115);
+      }
+      return frames;
+    };
+    const crownFrames = renderGear({ hat: 'tiny_crown', back: null, bell: null });
+    const packFrames = renderGear({ hat: null, back: 'mini_pack', bell: null });
+    for (let frame = 0; frame < 8; frame += 1) {
+      const body = bodyFrames[frame]!;
+      const withBell = bellFrames[frame]!;
+      const crown = crownFrames[frame]!;
+      const pack = packFrames[frame]!;
+      let bodyPixels = 0;
+      let bellPixels = 0;
+      for (let y = 0; y < cell; y += 1) {
+        for (let x = 0; x < cell; x += 1) {
+          const p = (y * cell + x) * 4;
+          const bodyOpaque = body[p + 3]! >= 128;
+          if (bodyOpaque) bodyPixels += 1;
+          const changed = (a: Uint8Array): boolean =>
+            a[p] !== body[p] || a[p + 1] !== body[p + 1] || a[p + 2] !== body[p + 2] || a[p + 3] !== body[p + 3];
+          if (!changed(withBell)) continue;
+          bellPixels += 1;
+          assert.equal(bodyOpaque, false, `${direction} frame ${frame} bell overlaps body at ${x},${y}`);
+          assert.equal(changed(crown), false, `${direction} frame ${frame} bell overlaps tiny_crown at ${x},${y}`);
+          assert.equal(changed(pack), false, `${direction} frame ${frame} bell overlaps mini_pack at ${x},${y}`);
+          assert.ok(x > 0 && x < cell - 1 && y > 0 && y < cell - 1, `${direction} frame ${frame} bell touches canvas edge at ${x},${y}`);
+        }
+      }
+      assert.ok(bodyPixels > 0, `${direction} frame ${frame} body non-empty`);
+      assert.ok(bellPixels > 0, `${direction} frame ${frame} bell renders`);
+    }
   }
 });
 
