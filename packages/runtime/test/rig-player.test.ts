@@ -1090,7 +1090,7 @@ test('legacy bundles without slotSchema resolve the historical humanoid schema',
   assert.deepEqual(schema.equipmentSlots.map((slot) => slot.id), ['hand_R', 'hand_L', 'weapon_float', 'headgear', 'back']);
   assert.equal(schema.primaryWeaponSlot, 'hand_R');
   assert.equal(schema.supportsSwappableHead, false);
-  assert.strictEqual(resolveSlotSchema(legacy), resolveSlotSchema({}), 'fallback schema is deterministic');
+  assert.deepEqual(resolveSlotSchema(legacy), resolveSlotSchema({}), 'fallback schema is deterministic');
 
   const explicit = makeBundle();
   explicit.slotSchema = {

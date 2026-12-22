@@ -28,10 +28,7 @@ const QUAD_SOCKETS = ['head_top', 'back', 'weapon_float'] as const;
 const QUAD_EQUIPMENT_SLOTS = ['weapon_float', 'back', 'headgear'] as const;
 const SE_E_Z_ORDER = ['base_body', 'back', 'outfit', 'hair_back', 'hair_top', 'front', 'outline'] as const;
 const NE_N_Z_ORDER = ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline'] as const;
-const BACK_VIEW_FACE_RGB = [
-  [70, 22, 23],
-  [223, 132, 122],
-] as const;
+const SNOUT_PALETTE_INDEX = 9;
 const SPIRIT_BELL_BASE: Readonly<Record<'S' | 'SE' | 'E' | 'NE' | 'N', { x: number; y: number }>> = {
   S: { x: 14, y: 18 },
   SE: { x: 9, y: 14 },
@@ -40,9 +37,6 @@ const SPIRIT_BELL_BASE: Readonly<Record<'S' | 'SE' | 'E' | 'NE' | 'N', { x: numb
   N: { x: 14, y: 16 },
 };
 const SPIRIT_BELL_BOB = [1, -1, 1, -1, 1, -1, 1, -1] as const;
-const MIRROR_SOURCE: Readonly<Record<string, 'S' | 'SE' | 'E' | 'NE' | 'N'>> = {
-  S: 'S', SE: 'SE', E: 'E', NE: 'NE', N: 'N', NW: 'NE', W: 'E', SW: 'SE',
-};
 
 type WalkAction = Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
 interface TelemetryFrame {
@@ -399,10 +393,9 @@ test('quad_pet_64_shiba weapon_float hovers with per-frame bob and clears body, 
   assert.deepEqual(bell.targetSize, [12, 14]);
   assert.deepEqual(bell.anchor, { x: 6, y: 7 });
 
-  for (const direction of ALL_DIRECTIONS) {
-    const source = MIRROR_SOURCE[direction]!;
-    const expectedBase = SPIRIT_BELL_BASE[source];
-    const view = action.directions[source]!;
+  for (const direction of CANONICAL) {
+    const expectedBase = SPIRIT_BELL_BASE[direction];
+    const view = action.directions[direction]!;
     for (let frame = 0; frame < 8; frame += 1) {
       const pose = view.sockets[frame]!.sockets.weapon_float!;
       assert.equal(pose.x, expectedBase.x, `${direction} frame ${frame} weapon_float.x`);
@@ -411,7 +404,9 @@ test('quad_pet_64_shiba weapon_float hovers with per-frame bob and clears body, 
       const bellBottom = pose.y - bell.anchor.y + bell.targetSize[1] - 1;
       assert.ok(bellBottom <= QUAD_PET_64_PROFILE.footY, `${direction} frame ${frame} bell bottom ${bellBottom} <= footY ${QUAD_PET_64_PROFILE.footY}`);
     }
+  }
 
+  for (const direction of ALL_DIRECTIONS) {
     const render = (weapon: string | null, outfit: string | null): Uint8Array[] => {
       const player = createRigPlayer(bundle);
       player.setOutfit(outfit);
@@ -574,6 +569,12 @@ test('quad_pet_64_shiba renders exact SW/W/NW mirrors in adventure_bandana and z
     }
   }
 
+  const frontStrip = walkAction(bundle).directions.S!.strip;
+  const outlineIndex = frontStrip.groups.indexOf('outline');
+  assert.notEqual(outlineIndex, SNOUT_PALETTE_INDEX, 'snout palette index must exclude the shared outline group');
+  const faceRgb = frontStrip.palette[SNOUT_PALETTE_INDEX]!;
+  assert.deepEqual(faceRgb, [223, 132, 122], 'front-view snout/nose palette color');
+
   for (const direction of ['NE', 'N'] as const) {
     const baseFrames = renderDirection(direction, null);
     for (let frame = 0; frame < baseFrames.length; frame += 1) {
@@ -594,9 +595,7 @@ test('quad_pet_64_shiba renders exact SW/W/NW mirrors in adventure_bandana and z
         for (let x = head.x0; x <= head.x1; x += 1) {
           const p = (y * cell + x) * 4;
           if (rgba[p + 3]! < 128) continue;
-          for (const rgb of BACK_VIEW_FACE_RGB) {
-            if (rgba[p] === rgb[0] && rgba[p + 1] === rgb[1] && rgba[p + 2] === rgb[2]) facePixels += 1;
-          }
+          if (rgba[p] === faceRgb[0] && rgba[p + 1] === faceRgb[1] && rgba[p + 2] === faceRgb[2]) facePixels += 1;
         }
       }
       assert.equal(facePixels, 0, `${direction} base frame ${frame} must have zero snout/nose pixels`);

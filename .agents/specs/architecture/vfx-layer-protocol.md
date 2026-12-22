@@ -4,7 +4,7 @@
 
 This page defines the VFX layer protocol: the `vfx-bank/1` bank and `vfx-asset/1` asset schemas and their row-major strip packing, the `VfxRef` trigger contract that actions carry, the deterministic `resolveActiveVfx` resolver and its validation/decode cache, back/front VFX composition in `composeRigFrame` and `RigPlayer`, the `<pxs-rig>` `show-vfx`, `showVfx`, `vfxBank` and `frame` surface, the Character Studio Viewer VFX toggle, standalone gallery, runtime preview and bank-load failure state, the 19 shipped assets, the legacy pixel-compatibility rules and the proof commands.
 
-It does not cover the rest of the `pxs-rig-character/1` bundle schema or the Z0–Z8 layer rules (see [NB3-Rig protocol and semantic layers](architecture/nb3-rig-protocol-and-layers.md)), action taxonomy inference or the VFX ID alias table (see [Action taxonomy and social sub-taxonomy](action-taxonomy-and-social.md)), or the Viewer server and Slot Editor (see [Character Studio Viewer and slot calibration](architecture/viewer-and-slot-calibration.md)). There is no particle editor, timeline or scripting API; VFX data is authored JSON only.
+It does not cover the rest of the `pxs-rig-character/1` bundle schema or the Z0–Z8 layer rules (see [NB3-Rig protocol and semantic layers](nb3-rig-protocol-and-layers.md)), action taxonomy inference or the VFX ID alias table (see [Action taxonomy and social sub-taxonomy](action-taxonomy-and-social.md)), or the Viewer server and Slot Editor (see [Character Studio Viewer and slot calibration](viewer-and-slot-calibration.md)). There is no particle editor, timeline or scripting API; VFX data is authored JSON only.
 
 ## Current state
 
@@ -125,7 +125,7 @@ The validation rules:
 
 ### Player
 
-`createRigPlayer` (`packages/runtime/src/rig-player.ts`) reads `bundle.vfxBank`, defaults `showVfx` to `bundle.showVfx ?? true`, and takes the refs from the current action's `taxonomy.vfxRefs`. `renderFrame()` passes the playing `actionId`, frame index, direction, `showVfx` and the active palette preset to `composeRigFrame`, so `step`, `setPalette`, `setDirection`, `play` and outfit or gear changes all reach the VFX layer in the same frame.
+`createRigPlayer` (`packages/runtime/src/rig-player.ts`) reads `bundle.vfxBank`, defaults `showVfx` to `bundle.showVfx ?? true`, and resolves refs per frame from `slotOverrides.vfx[actionId]` when `overrides.vfx` has its own property for the playing action id and otherwise from `action.taxonomy?.vfxRefs ?? []` (`bundle.slotOverrides` is validated by `validateSlotOverrides` before playback). `renderFrame()` passes the playing `actionId`, frame index, direction, `showVfx` and the active palette preset to `composeRigFrame`, so `step`, `setPalette`, `setDirection`, `play` and outfit or gear changes all reach the VFX layer in the same frame.
 
 Two methods complete the surface:
 
@@ -203,7 +203,7 @@ The Viewer never writes shipped rig, action or `*data.json` files, and shipped `
 
 `packages/viewer/assets/vfx-bank.json` is the byte-identical Viewer mirror.
 
-`silver` genericization: the four `vfx_silver_*` ids are the genericized names of the legacy `vfx_mercury_*` ids. No shipped id or label contains `mercury`, and every `vfx_silver_*` label names `Silver`. The legacy names survive only as the left-hand side of `VFX_ID_ALIASES`, whose right-hand side is now these four shipped ids; the resolver never consults the alias table, so a ref must name the `vfx_silver_*` bank key, and a legacy `vfx_mercury_*` `vfxId` matches no asset and yields no frame.
+`silver` genericization: the four `vfx_silver_*` ids are the genericized names of the legacy `vfx_mercury_*` ids. No shipped id or label contains `mercury`, and every `vfx_silver_*` label names `Silver`. The legacy names survive only as the left-hand side of `VFX_ID_ALIASES`, whose right-hand side maps to these four shipped ids; the resolver never consults the alias table, so a ref must name the `vfx_silver_*` bank key, and a legacy `vfx_mercury_*` `vfxId` matches no asset and yields no frame.
 
 Torch variant: `vfx_torch_flame_stk` is the sticker/prop-flame torch variant. It alone carries two top-level metadata fields, `kind: 'sticker-prop-flame'` and `tags: ['sticker', 'prop-flame', 'torch', 'emissive']`. `VfxAsset` does not declare them, and neither `validateAsset` nor `parseVfxBank` reads them (both check the listed fields and pass anything else through), so they affect neither validation nor rendering; a consumer that needs the variant reads them from the bank entry. `packages/workspace/test/vfx-bank.test.ts` pins both `kind` and `tags`.
 
@@ -211,7 +211,7 @@ Torch variant: `vfx_torch_flame_stk` is the sticker/prop-flame torch variant. It
 
 - A bundle without `vfxBank` and without `vfxRefs`, and a bundle whose VFX is disabled (`showVfx: false` or `show-vfx="false"`), produce byte-identical RGBA to the pre-VFX compositor, player and `<pxs-rig>`, for raw and RLE bundles alike, under the default layer order and under custom `zOrder` values.
 - The runtime stays synchronous, deterministic, DOM-free and dependency-free; the only VFX encoding is `rle-b64/1`.
-- `ActionVfxRef` mirrors the optional `anchor` and `offset` fields of `VfxRef`; `DEFAULT_Z_ORDER` is unchanged. `VFX_ID_ALIASES` remains data only: its four `vfx_mercury_*` → `vfx_silver_*` mappings are owned by the taxonomy spec, and each target is now a shipped asset (see Shipped assets).
+- `ActionVfxRef` mirrors the optional `anchor` and `offset` fields of `VfxRef`; `DEFAULT_Z_ORDER` is unchanged. `VFX_ID_ALIASES` remains data only: its four `vfx_mercury_*` → `vfx_silver_*` mappings are owned by the taxonomy spec, and each target is a shipped asset (see Shipped assets).
 - The cache changes no output: a repeated composition of one bank object is pixel-identical to its first composition, and a bundle without a bank or refs returns before any validation, so it never reaches the cache.
 
 ## Invariants
@@ -238,7 +238,7 @@ Torch variant: `vfx_torch_flame_stk` is the sticker/prop-flame torch variant. It
 - `packages/runtime/src/vfx-player.ts` — `resolveActiveVfx`: bank, asset and ref validation, frame selection, mirroring; the `validatedBanks` and `decodedAssetIndices` caches and `getCachedVfxIndices`, their accessor for the compositor.
 - `packages/runtime/src/rig-types.ts` — `RigCharacterBundle.vfxBank`, `RigCharacterBundle.showVfx`.
 - `packages/runtime/src/rig-compositor.ts` — the VFX fields on `ComposeOptions`, `drawVfx` before the `zOrder` loop and inside the `outline` step, `sliceCellFrame` (the runtime row-major frame reader), LUT application, anchoring and clipping, and the optional `cachedIndices` argument of `renderIndexedSprite` (passed for VFX, omitted by every other caller).
-- `packages/runtime/src/rig-player.ts` — `RigPlayer.setVfxBank`, `RigPlayer.setShowVfx`, the `taxonomy.vfxRefs` lookup and the `bundle.showVfx` default.
+- `packages/runtime/src/rig-player.ts` — `RigPlayer.setVfxBank`, `RigPlayer.setShowVfx`, the `slotOverrides.vfx[actionId]` / `taxonomy.vfxRefs` ref lookup and the `bundle.showVfx` default.
 - `packages/runtime/src/index.ts` — public exports of everything above except the cache internals: `getCachedVfxIndices` and the two `WeakMap`s stay internal to the runtime package.
 - `packages/runtime/src/action-taxonomy.ts` — `ActionVfxRef` (including optional `anchor` and `offset`) and `VFX_ID_ALIASES`.
 - `packages/render-canvas2d/src/rig-element.ts` — the `show-vfx` observed attribute, the `showVfx`, `vfxBank` and `frame` properties, immediate paused redraws.
