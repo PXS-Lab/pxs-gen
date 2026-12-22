@@ -38,7 +38,7 @@ The rendered layer order is `Z0` back attachments, `Z1` hair_back, `Z2` base_bod
 The Slot Editor tab (also reachable with `?tab=slots` or `?editor=1`) exposes a simplified calibration surface:
 
 - Equipment selects for Weapon (`Bare hand` plus the bundle's weapons) and Headgear (`Bare head` plus the bundle's hats). The Headgear picker is hidden when `bundle.hats` is empty (`hats: {}`). A weapon carry-mode selector (`float`, `back`, `hand`) is shown for weapons, and a headgear hair-occlusion selector (`helmet`, `hat`, `accessory`) is shown for headgear.
-- Active slot selector (`weapon`, `weapon_float`, `headgear`, `hair_top`) and Scope selector (`All` frames or current frame) outside the Advanced section, above the primary nudge controls in `#slot-controls`; arrow keys nudge the active target by 1px (Shift ±5px) when the editor is focused.
+- Active slot selector (`weapon`, `weapon_float`, `headgear`, `hair_top`) and Scope selector (`All` frames or current frame) outside the Advanced section, above the primary nudge controls in `#slot-controls`; arrow keys nudge the active target by 1px (Shift ±5px) while the Slot Editor tab is active and the event target is not an editable control.
 - A collapsed `<details id="slot-advanced">` section labeled Advanced containing the edit-target selector (`item`, `slot`, `hair`), advanced pivot/scale/slot-base/per-frame controls, and `Copy JSON`/`Download JSON` actions.
 - Layer visibility toggles for bangs, back hair and top hair, socket crosshair overlay toggle, a hair-status readout, `Reset`, and `Save`.
 

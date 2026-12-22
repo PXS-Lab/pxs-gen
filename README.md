@@ -108,12 +108,14 @@ The Character Studio Viewer ships with the CLI (`pxs-gen preview`, default port 
 | `build <dir>` | `--out <dir>` |
 | `preview` | `--port <n>` (default 4173), `--dist <dir>`, `--slots-file <path>` |
 | `simulate` | `--bundle` or `--workspace`, `--ticks`, `--action`, `--dt`, `--speed 0.25\|0.5\|1\|2`, `--facing e\|w`, `--hide-equipment`, `--seed`, `--strict` |
-| `ref` | `--list-profiles`; `--action <file> [--profile <id>] [--dir <R\|S\|E\|N>] --out <dir>`; `--id <id> --profile <id> [--dir <R\|S\|E\|N>] --out <dir>` (the CLI emitter currently supports only `side_chibi_64` 1x4 cards) |
-| `extract` | `--input <file> --profile <id> [--layout <1x4\|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <R\|S\|E\|N>]` |
+| `ref` | `--list-profiles`; `--action <file> [--profile <id>] [--dir <dir>] --out <dir>`; `--id <id> --profile <id> [--dir <dir>] --out <dir>` (see `ref` card emission contract below) |
+| `extract` | `--input <file> --profile <id> [--layout <1x4\|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]` |
 | `rig compile` | `--config <file> --out <file>` |
 | `rig stats` | `<file>` |
 | `rig transcode` | `<file> --codec <rle-b64/1\|raw-b64/1> --out <file>` |
 | `export <dir\|bundle.json>` | `--out`, `--formats`, `--actions`, `--scale 1\|2\|4`, `--padding 0..16`, `--facing e\|w`, `--hide-equipment`, `--bg transparent\|#rrggbb`, `--extension`, `--slots-file`, `--outfit <id\|none>` |
+
+`pxs-gen ref --list-profiles` lists all ten implemented `RIG_PROFILES` profiles but does not by itself promise card-emitter support. `ref --action <file>` resolves any `RIG_PROFILES` id (`--profile` defaults to `action.profile`) and calls `emitAction`, which supports every profile except `quad_pet_64` (`quad_iso8`): `1x4` profiles (`side_chibi_64`, `heroic_128`, `heroic_128_iso8`) require 4 keyframes and `2x4` profiles (`chibi_32`, `chibi_32_iso8`, `cozy_48`, `cozy_48_iso8`, `studio_64`, `studio_64_iso8`) require 8 keyframes. `ref --id <id>` accepts only `SIDE_CHIBI_64_ACTION_PRESETS` ids (side_chibi_64 presets only) and still requires `--profile <id>`. `--dir` defaults to the action's `direction` or `R` and accepts the profile's direction codes plus legacy `R`/`S`/`E`/`N`—so iso8 profiles accept `SE`/`NE`/`NW`/`SW` as well—while rejecting invalid codes. For `quad_pet_64` deterministic cards, use the NB3 submodule or workspace `composeActionCard`.
 
 Export formats: `png`, `gif`, `frames`, `indexed`, `lut`, `aseprite`, `texturepacker`, `godot`, `manifest`, `zip`. Rig exports include `indexed` and `lut` by default; passing `zip` emits an archive. Aseprite, TexturePacker and Godot exports also emit PNG.
 

@@ -108,12 +108,14 @@ Character Studio Viewer 随 CLI 提供（`pxs-gen preview`，默认端口 4173�
 | `build <dir>` | `--out <dir>` |
 | `preview` | `--port <n>`（默认 4173）、`--dist <dir>`、`--slots-file <path>` |
 | `simulate` | `--bundle` 或 `--workspace`、`--ticks`、`--action`、`--dt`、`--speed 0.25\|0.5\|1\|2`、`--facing e\|w`、`--hide-equipment`、`--seed`、`--strict` |
-| `ref` | `--list-profiles`；`--action <file> [--profile <id>] [--dir <R\|S\|E\|N>] --out <dir>`；`--id <id> --profile <id> [--dir <R\|S\|E\|N>] --out <dir>`（当前 CLI 发射器仅支持 `side_chibi_64` 1x4 卡片） |
-| `extract` | `--input <file> --profile <id> [--layout <1x4\|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <R\|S\|E\|N>]` |
+| `ref` | `--list-profiles`；`--action <file> [--profile <id>] [--dir <dir>] --out <dir>`；`--id <id> --profile <id> [--dir <dir>] --out <dir>`（见下方 `ref` 卡片发射契约） |
+| `extract` | `--input <file> --profile <id> [--layout <1x4\|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]` |
 | `rig compile` | `--config <file> --out <file>` |
 | `rig stats` | `<file>` |
 | `rig transcode` | `<file> --codec <rle-b64/1\|raw-b64/1> --out <file>` |
 | `export <dir\|bundle.json>` | `--out`、`--formats`、`--actions`、`--scale 1\|2\|4`、`--padding 0..16`、`--facing e\|w`、`--hide-equipment`、`--bg transparent\|#rrggbb`、`--extension`、`--slots-file`、`--outfit <id\|none>` |
+
+`pxs-gen ref --list-profiles` 列出全部十个已实现的 `RIG_PROFILES` profile，但其本身并不承诺卡片发射器支持。`ref --action <file>` 解析任意 `RIG_PROFILES` id（未传 `--profile` 时默认取 `action.profile`）并调用 `emitAction`，支持除 `quad_pet_64`（`quad_iso8`）以外的所有 profile：`1x4` profile（`side_chibi_64`、`heroic_128`、`heroic_128_iso8`）需要 4 个关键帧（4 keyframes），`2x4` profile（`chibi_32`、`chibi_32_iso8`、`cozy_48`、`cozy_48_iso8`、`studio_64`、`studio_64_iso8`）需要 8 个关键帧（8 keyframes）。`ref --id <id>` 仅接受 `SIDE_CHIBI_64_ACTION_PRESETS` 中的 id（仅限 side_chibi_64 presets），且仍必须提供 `--profile <id>`。`--dir` 默认为动作的 `direction` 或 `R`，接受该 profile 的方向码以及兼容的 `R`/`S`/`E`/`N`——因此 iso8 profile 也接受 `SE`/`NE`/`NW`/`SW`——无效方向码会被拒绝。`quad_pet_64` 的确定性卡片请使用 NB3 submodule 或工作区 `composeActionCard`。
 
 导出格式：`png`、`gif`、`frames`、`indexed`、`lut`、`aseprite`、`texturepacker`、`godot`、`manifest`、`zip`。角色导出默认包含 `indexed` 与 `lut`，传入 `zip` 输出归档。Aseprite、TexturePacker 与 Godot 导出同时输出 PNG。
 
