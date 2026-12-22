@@ -54,7 +54,7 @@
   <main>
     <header>
       <h1>Rig Canvas 2D adapter</h1>
-      <p class="hint">Standalone <code>&lt;pxs-rig&gt;</code> demo over the built <code>dist/</code> subpaths, with all three shipped rigs and a
+      <p class="hint">Standalone <code>&lt;pxs-rig&gt;</code> demo over the built <code>dist/</code> subpaths, with all eight shipped rigs and a
         <code>raw-b64/1</code> / <code>rle-b64/1</code> codec comparison.</p>
     </header>
 
@@ -150,11 +150,23 @@
       side_chibi_64_mvp: '../../packages/workspace/rigs/side_chibi_64_mvp/rig.json',
       cozy_48_pilot: '../../packages/workspace/rigs/cozy_48_pilot/rig.json',
       studio_64_pilot: '../../packages/workspace/rigs/studio_64_pilot/rig.json',
+      cozy_48_iso8: '../../packages/workspace/rigs/cozy_48_iso8/rig.json',
+      studio_64_iso8: '../../packages/workspace/rigs/studio_64_iso8/rig.json',
+      chibi_32_iso8: '../../packages/workspace/rigs/chibi_32_iso8/rig.json',
+      heroic_128_pilot: '../../packages/workspace/rigs/heroic_128_pilot/rig.json',
+      quad_pet_64_shiba: '../../packages/workspace/rigs/quad_pet_64_shiba/rig.json',
     };
     const PROFILE_DIRECTIONS = {
       side_chibi_64: ['R', 'L'],
+      chibi_32: ['S', 'E', 'N', 'W'],
+      chibi_32_iso8: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
       cozy_48: ['S', 'E', 'N', 'W'],
+      cozy_48_iso8: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
       studio_64: ['S', 'E', 'N', 'W'],
+      studio_64_iso8: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
+      heroic_128: ['S', 'E', 'N', 'W'],
+      heroic_128_iso8: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
+      quad_pet_64: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
     };
     const PALETTE_ORDER = ['original', 'ember', 'frost', 'forest'];
 

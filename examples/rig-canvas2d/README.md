@@ -1,7 +1,8 @@
 # Rig Canvas 2D demo
 
 Standalone page for the built `pxs-gen/runtime` and `pxs-gen/render-canvas2d` subpaths. It mounts `<pxs-rig>`
-with three shipped rigs (`side_chibi_64_mvp`, `cozy_48_pilot` and `studio_64_pilot`), exposes every player control,
+with all eight shipped rigs (`side_chibi_64_mvp`, `cozy_48_pilot`, `studio_64_pilot`, `cozy_48_iso8`,
+`studio_64_iso8`, `chibi_32_iso8`, `heroic_128_pilot` and `quad_pet_64_shiba`), exposes every player control,
 and compares a legacy `raw-b64/1` bundle with a transcoded `rle-b64/1` bundle.
 
 ## Build
@@ -21,17 +22,16 @@ python3 -m http.server 4188 --bind 127.0.0.1
 # http://127.0.0.1:4188/examples/rig-canvas2d/
 ```
 
-The page fetches rigs from `packages/workspace/rigs/side_chibi_64_mvp/rig.json`,
-`packages/workspace/rigs/cozy_48_pilot/rig.json` and `packages/workspace/rigs/studio_64_pilot/rig.json`, so the server
-root must be the repository root.
+The page fetches each shipped rig from `packages/workspace/rigs/<rig-id>/rig.json`, so the server root must be the
+repository root.
 
 ## Controls
 
 | Control | DOM id | Notes |
 | --- | --- | --- |
-| Rig | `#rig-select` | Switches profile, action list, direction set, catalog options and canvas size |
-| Action | `#action-select` | Every `actions` key of the loaded rig (`idle`, `walk`, `run`, `jump`, `attack`, `cast`, `hit`, … for side); `walk` for cozy and studio |
-| Direction | `#direction-select` | `R`/`L` for side; `S`/`E`/`N`/`W` for cozy and studio |
+| Rig | `#rig-select` | Lists all eight shipped rigs and switches profile, action list, direction set, catalog options and canvas size |
+| Action | `#action-select` | Every `actions` key of the loaded rig (`idle`, `walk`, `run`, `jump`, `attack`, `cast`, `hit`, … for side); `walk` for the pilot, iso8 and quad-pet rigs |
+| Direction | `#direction-select` | `R`/`L` for `side_chibi_64`; `S`/`E`/`N`/`W` for `chibi_32`, `cozy_48`, `studio_64` and `heroic_128`; `S`/`SE`/`E`/`NE`/`N`/`NW`/`W`/`SW` for the iso8 profiles and `quad_pet_64` |
 | Outfit | `#outfit-select` | `none` plus the rig's outfit catalog; defaults to `defaultOutfit` |
 | Weapon | `#weapon-select` | `none` plus the rig's weapon catalog |
 | Hat | `#hat-select` | `none` plus the rig's hat catalog |
