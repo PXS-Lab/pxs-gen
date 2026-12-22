@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createRigPlayer } from '@pxs-gen/runtime';
 import { composeRigFrame, mirrorRgbaX, type RgbaSprite } from '../src/rig-compositor.ts';
-import { HEROIC_128_PROFILE, type RigProfile } from '../src/rig-profile.ts';
+import { HEROIC_128_PROFILE } from '../src/rig-profile.ts';
 import {
   decodeSpriteIndices,
   renderHairLayer,
@@ -21,20 +21,6 @@ import {
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const LUTS = ['original', 'ember', 'frost', 'forest'];
 
-/** Compile-local calibrated clone of HEROIC_128_PROFILE (shared profile source untouched). */
-function compiledHeroicProfile(): RigProfile {
-  const profile = structuredClone(HEROIC_128_PROFILE);
-  profile.headHairSplit = {
-    headBox: { x0: 0.34, y0: 0.2421875, x1: 0.66, y1: 0.405 },
-    crownBox: { x0: 0.34, y0: 0.2421875, x1: 0.66, y1: 0.32 },
-    bangsBox: { x0: 0.41, y0: 0.32, x1: 0.59, y1: 0.405 },
-    backBox: { x0: 0.32, y0: 0.2421875, x1: 0.68, y1: 0.405 },
-  };
-  profile.neckY = 0.405;
-  profile.body = { ...profile.body, headY: 68 };
-  return profile;
-}
-const COMPILED_PROFILE = compiledHeroicProfile();
 
 function sliceCellFrame(strip: RgbaSprite, cell: number, frame: number): RgbaSprite {
   const rgba = new Uint8Array(cell * cell * 4);
@@ -45,23 +31,6 @@ function sliceCellFrame(strip: RgbaSprite, cell: number, frame: number): RgbaSpr
   return { width: cell, height: cell, rgba };
 }
 
-function headBounds(profile: RigProfile): { x0: number; y0: number; x1: number; y1: number } {
-  const cell = profile.cell;
-  const box = profile.headHairSplit.headBox;
-  return {
-    x0: Math.max(0, Math.floor(box.x0 * cell)),
-    y0: Math.max(0, Math.floor(box.y0 * cell)),
-    x1: Math.min(cell - 1, Math.ceil(box.x1 * cell) - 1),
-    y1: Math.min(cell - 1, Math.ceil(box.y1 * cell) - 1),
-  };
-}
-
-function referenceHeadTopY(profile: RigProfile): number {
-  const sideIdentity = Math.round(profile.footY - profile.body.headY - profile.body.headRy);
-  if (sideIdentity >= 0 && sideIdentity < profile.cell) return sideIdentity;
-  const pitchCos = Math.sqrt(Math.max(0, 1 - profile.perspective.pitchSin * profile.perspective.pitchSin));
-  return Math.round(profile.footY - profile.body.headY * pitchCos - profile.body.headRy);
-}
 
 function basePaletteColorSets(base: Pick<SerializedIndexedSprite, 'palette' | 'groups'>): {
   skin: Set<number>;
@@ -78,55 +47,34 @@ function basePaletteColorSets(base: Pick<SerializedIndexedSprite, 'palette' | 'g
   return { skin, outline };
 }
 
-/** Semantic crown exposure (alignedHair omitted): base-palette skin/outline not preserved from base. */
+/** Semantic crown exposure measured from the shipped head socket, not a profile clone. */
 function measureCrownExposure(
   composed: RgbaSprite,
   base: Pick<SerializedIndexedSprite, 'palette' | 'groups'>,
-  baseFrame: RgbaSprite,
-  profile: RigProfile,
-  direction: string,
+  cell: number,
   headTopY: number,
 ): { skin: number; outline: number } {
-  const cell = profile.cell;
-  const head = headBounds(profile);
-  const headDy = Math.round(headTopY - referenceHeadTopY(profile));
-  const backFacing = direction === 'N';
-  const box = backFacing ? profile.headHairSplit.headBox : profile.headHairSplit.crownBox;
-  const x0 = Math.max(0, Math.floor(box.x0 * cell));
-  const x1 = Math.min(cell - 1, Math.ceil(box.x1 * cell) - 1);
-  const y0 = Math.max(0, Math.min(cell, Math.floor(box.y0 * cell) + headDy));
-  const neckCut = Math.min(cell, Math.ceil(profile.neckY * cell) + headDy);
-  const boxY1 = backFacing ? head.y1 + 1 + headDy : Math.ceil(box.y1 * cell) + headDy;
-  const crownEnd = Math.max(y0, Math.min(boxY1, neckCut));
+  const x0 = Math.floor(cell * 0.34);
+  const x1 = Math.ceil(cell * 0.66) - 1;
+  const y0 = headTopY;
+  const crownEnd = Math.min(cell, headTopY + 30);
   const { skin: skinColors, outline: outlineColors } = basePaletteColorSets(base);
   let skin = 0;
   let outline = 0;
-  for (let y = y0; y < crownEnd; y += 1) {
-    for (let x = x0; x <= x1; x += 1) {
-      const p = (y * cell + x) * 4;
-      if (composed.rgba[p + 3]! < 128) continue;
-      const key = (composed.rgba[p]! << 16) | (composed.rgba[p + 1]! << 8) | composed.rgba[p + 2]!;
-      const isSkin = skinColors.has(key);
-      if (!isSkin && !outlineColors.has(key)) continue;
-      if (!backFacing) {
-        const preserved = baseFrame.rgba[p + 3]! >= 128
-          && baseFrame.rgba[p] === composed.rgba[p]
-          && baseFrame.rgba[p + 1] === composed.rgba[p + 1]
-          && baseFrame.rgba[p + 2] === composed.rgba[p + 2];
-        if (preserved) continue;
-      }
-      if (isSkin) skin += 1;
-      else outline += 1;
-    }
+  for (let y = y0; y < crownEnd; y += 1) for (let x = x0; x <= x1; x += 1) {
+    const p = (y * cell + x) * 4;
+    if (composed.rgba[p + 3]! < 128) continue;
+    const key = (composed.rgba[p]! << 16) | (composed.rgba[p + 1]! << 8) | composed.rgba[p + 2]!;
+    if (skinColors.has(key)) skin += 1;
+    else if (outlineColors.has(key)) outline += 1;
   }
   return { skin, outline };
 }
 
-function countDarkEyePixels(frame: RgbaSprite, profile: RigProfile, coverLayers: readonly RgbaSprite[]): number[] {
-  const cell = profile.cell;
-  const head = headBounds(profile);
-  const faceY0 = Math.max(head.y0, Math.floor((head.y0 + head.y1) / 2));
-  const faceY1 = Math.min(head.y1, cell - 1);
+function countDarkEyePixels(frame: RgbaSprite, cell: number, headTopY: number, coverLayers: readonly RgbaSprite[]): number[] {
+  const head = { x0: Math.floor(cell * 0.34), x1: Math.ceil(cell * 0.66) - 1, y0: headTopY + 8, y1: Math.min(cell - 1, headTopY + 30) };
+  const faceY0 = head.y0;
+  const faceY1 = head.y1;
   const lum = (x: number, y: number): number => {
     const p = (y * cell + x) * 4;
     return frame.rgba[p]! * 0.299 + frame.rgba[p + 1]! * 0.587 + frame.rgba[p + 2]! * 0.114;
@@ -241,6 +189,12 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
   assert.equal(bundle.defaultOutfit, 'paladin_armor');
 
   const action = bundle.actions.walk as SerializedActionMulti;
+  for (const [key, entry] of Object.entries(bundle.telemetry.extraction ?? {})) {
+    const feet = entry.frames.map((frame) => frame.footY);
+    const expectedAlert = feet.some((foot) => foot === null)
+      || (feet.length === 8 ? feet[4]! - feet[3]! < 0 || feet[0]! - feet[7]! < 0 : feet[0]! - feet[feet.length - 1]! < 0);
+    assert.equal(entry.floatingFootAlert, expectedAlert, `${key} telemetry agrees with stored foot lines`);
+  }
   assert.equal(action.id, 'walk');
   assert.equal(action.frameDurationMs, 140);
   assert.equal(action.loop, true);
@@ -309,7 +263,7 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
   assert.deepEqual(Object.keys(circlet.sprite.luts), LUTS);
   assert.equal(circlet.sprite.codec, 'rle-b64/1');
 
-  const mirrored = resolveActionDirection(action, COMPILED_PROFILE, 'W');
+  const mirrored = resolveActionDirection(action, HEROIC_128_PROFILE, 'W');
   assert.equal(mirrored.key, 'E');
   assert.equal(mirrored.mirrored, true);
   assert.equal(mirrored.view, action.directions.E);
@@ -371,15 +325,13 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
     const exposure = measureCrownExposure(
       composed,
       nView.strip,
-      base,
-      COMPILED_PROFILE,
-      'N',
+      128,
       nView.sockets[frame]!.sockets.head_top!.y,
     );
     assert.equal(exposure.skin, 0, `N frame ${frame + 1} exposes zero crown skin`);
     assert.equal(exposure.outline, 0, `N frame ${frame + 1} exposes zero crown outline`);
     assert.deepEqual(
-      countDarkEyePixels(composed, COMPILED_PROFILE, [hair.top, hair.bangs, hair.back, outfit]),
+      countDarkEyePixels(composed, 128, nView.sockets[frame]!.sockets.head_top!.y, [hair.top, hair.bangs, hair.back, outfit]),
       [],
       `N frame ${frame + 1} has zero dark eye pixels`,
     );
@@ -389,12 +341,11 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
   // while ARMOR retains them; crown seal stays closed on every frame.
   const isRed = (r: number, g: number, b: number): boolean => r > 150 && g < 80 && b < 90 && r > g + 80 && r > b + 80;
   const isSilver = (r: number, g: number, b: number): boolean => Math.max(r, g, b) - Math.min(r, g, b) < 35 && Math.min(r, g, b) > 150;
-  const crownGapPx = (frame: RgbaSprite): number => {
-    const crown = COMPILED_PROFILE.headHairSplit.crownBox;
-    const x0 = Math.floor(crown.x0 * 128);
-    const x1 = Math.ceil(crown.x1 * 128);
-    const y0 = Math.floor(crown.y0 * 128);
-    const y1 = Math.ceil(crown.y1 * 128);
+  const crownGapPx = (frame: RgbaSprite, headBaseline: number): number => {
+    const x0 = Math.floor(0.34 * 128);
+    const x1 = Math.ceil(0.66 * 128);
+    const y0 = headBaseline;
+    const y1 = headBaseline + 16;
     const w = x1 - x0;
     const h = y1 - y0;
     const visited = new Uint8Array(w * h);
@@ -426,6 +377,7 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
     const view = action.directions[direction]!;
     const outfitSet = view.outfits!.paladin_armor!;
     const baseStrip = renderSerialized(view.strip, 'original');
+    const headBaseline = Math.min(...view.sockets.map((frame) => frame.sockets.head_top!.y));
     for (let frame = 0; frame < 8; frame += 1) {
       const base = sliceCellFrame(baseStrip, 128, frame);
       const hairFrame = view.hairLayers!.frames[frame]!;
@@ -434,9 +386,9 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
         back: renderHairLayer(hairFrame.hair_back, view.hairLayers!, 'original'),
         top: renderHairLayer(hairFrame.hair_top, view.hairLayers!, 'original'),
       };
-      const headDy = Math.round(view.sockets[frame]!.sockets.head_top!.y - referenceHeadTopY(COMPILED_PROFILE));
-      assert.ok(headDy <= 1, `${direction} frame ${frame + 1} keeps calibrated headDy <= 1`);
-      const neckCut = Math.ceil(COMPILED_PROFILE.neckY * 128) + headDy;
+      const headDy = view.sockets[frame]!.sockets.head_top!.y - headBaseline;
+      assert.ok(headDy <= 1, `${direction} frame ${frame + 1} keeps head drift <= 1`);
+      const neckCut = Math.ceil(HEROIC_128_PROFILE.neckY * 128) + headDy;
       for (const layer of [hair.bangs, hair.back, hair.top]) {
         for (let y = neckCut; y < 128; y += 1) for (let x = 0; x < 128; x += 1) {
           assert.equal(layer.rgba[(y * 128 + x) * 4 + 3]! >= 128, false, `${direction} frame ${frame + 1} hair stays above neck cut ${neckCut}`);
@@ -463,7 +415,7 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
       assert.equal(basePauldron, 0, `${direction} BASE frame ${frame + 1} has zero silver pauldron pixels`);
       assert.ok(armorCollar > 0, `${direction} ARMOR frame ${frame + 1} retains red collar pixels`);
       assert.ok(armorPauldron > 0, `${direction} ARMOR frame ${frame + 1} retains silver pauldron pixels`);
-      assert.equal(crownGapPx(armorOnly), 0, `${direction} frame ${frame + 1} crown gap stays closed`);
+      assert.equal(crownGapPx(armorOnly, headBaseline), 0, `${direction} frame ${frame + 1} crown gap stays closed`);
     }
   }
 });

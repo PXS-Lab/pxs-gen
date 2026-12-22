@@ -6387,7 +6387,7 @@
       "walk:E": {
         "leak_pct": 0,
         "var_score": 2.19,
-        "floatingFootAlert": true,
+        "floatingFootAlert": false,
         "frames": [
           {
             "frame": 1,
