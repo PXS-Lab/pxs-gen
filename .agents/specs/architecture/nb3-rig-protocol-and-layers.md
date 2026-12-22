@@ -28,7 +28,7 @@ Humanoid profiles (`side_chibi_64`, `cozy_48`, `cozy_48_iso8`, `studio_64`, `stu
 
 ### Gear and outfit metadata
 
-`SerializedGear` holds `id`, `label`, `kind: 'weapon' | 'hat'`, optional `weaponClass?: WeaponClass`, `grip?: WeaponGrip` and `compatibleSlots?: readonly EquipmentSlotId[]`, plus `mount` (`'weapon_grip' | 'headwear' | 'back'`), `socket: SocketId`, `rotateWithSocket`, `defaultAxisDeg`, `anchor`, `offset`, `nativeSize`, `targetSize`, optional `hairMode` and `hidesHairTop`, and the indexed `sprite`. `compileRigCharacter` copies `weaponClass`, `grip` and `compatibleSlots` from the authored gear input when present. For `side_chibi_64_mvp`, the eleven `weapons` entries are:
+`SerializedGear` holds `id`, `label`, `kind: 'weapon' | 'hat'`, optional `weaponClass?: WeaponClass`, `grip?: WeaponGrip` and `compatibleSlots?: readonly EquipmentSlotId[]`, plus `mount: MountKind` (`'weapon_grip' | 'headwear' | 'back'`), `socket: SocketId`, `rotateWithSocket`, `defaultAxisDeg`, `anchor`, `offset`, `nativeSize`, `targetSize`, optional `hairMode` and `hidesHairTop`, and the indexed `sprite`. Shipped `spirit_grimoire` and `spirit_bell` serialize `mount: 'weapon_float'` outside that TypeScript union; the runtime uses `mount` for headwear suppression and default `weapon_grip` rotation, while equipped placement resolves from the equipment slot's socket rather than `mount`. `compileRigCharacter` copies `weaponClass`, `grip` and `compatibleSlots` from the authored gear input when present. For `side_chibi_64_mvp`, the eleven `weapons` entries are:
 
 | Item id | `weaponClass` | `grip` | `compatibleSlots` |
 |---|---|---|---|
