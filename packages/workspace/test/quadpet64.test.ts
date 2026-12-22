@@ -189,7 +189,7 @@ test('quad_pet_64_shiba emits empty hair, opt-in adventure_bandana, and eight so
     assertFourLuts(bandana.luts);
     assert.equal(bandana.frames.length, 8, `${direction} bandana frames`);
     for (let frameIndex = 0; frameIndex < bandana.frames.length; frameIndex += 1) {
-      const frame = bandana.frames[frameIndex]!;
+      const frame: SerializedIndexedLayer = bandana.frames[frameIndex]!;
       assert.equal(frame.codec, 'rle-b64/1', `${direction} bandana frame ${frameIndex} codec`);
       const indices = decodeRigIndices(frame, frame.width * frame.height);
       let opaque = 0;
