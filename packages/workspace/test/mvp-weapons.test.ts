@@ -6,11 +6,10 @@ import {
   evaluateActionAvailability,
   inferActionRequirements,
   inferActionTaxonomy,
-  type EquipmentSlotId,
   type WeaponClass,
 } from '../../runtime/src/action-taxonomy.ts';
 import { createRigPlayer } from '../../runtime/src/rig-player.ts';
-import type { RigCharacterBundle } from '../../runtime/src/rig-types.ts';
+import type { EquipmentSlotId, RigCharacterBundle } from '../../runtime/src/rig-types.ts';
 import { decodeSpriteIndices } from '../src/rig-pipeline.ts';
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 

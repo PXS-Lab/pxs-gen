@@ -44,7 +44,7 @@ const SHIPPED_RIGS = [
     id: 'side_chibi_64_mvp',
     profile: 'side_chibi_64',
     path: 'packages/workspace/rigs/side_chibi_64_mvp/rig.json',
-    layers: 695,
+    layers: 704,
     directions: ['R'],
     actions: [
       'attack', 'attack_bow', 'attack_bow_1', 'attack_bow_2', 'attack_bow_3', 'attack_dual', 'attack_heavy',
