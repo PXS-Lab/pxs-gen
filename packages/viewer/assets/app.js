@@ -831,7 +831,7 @@ export function resolveLoadoutUrlParams(bundle, params) {
   const primarySlot = schema.primaryWeaponSlot && slotIds.has(schema.primaryWeaponSlot) ? schema.primaryWeaponSlot : null;
   if (mainHand) {
     put('hand_R', mainHand);
-  } else if (legacyWeapon) {
+  } else if (legacyWeapon && (bundle.weapons?.[legacyWeapon] || bundle.hats?.[legacyWeapon])) {
     if (primarySlot) put(primarySlot, legacyWeapon);
     if (primarySlot === 'hand_R') legacyCarryItemId = legacyWeapon;
   }

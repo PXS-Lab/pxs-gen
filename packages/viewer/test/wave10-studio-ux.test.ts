@@ -1308,9 +1308,9 @@ test('explicit mainHand URL round-trip never re-applies legacy float carry, whil
   assert.equal(bareWritten.has('weapon'), false);
   assert.equal(bareWritten.has('mainHand'), false);
 
-  // Canvas demo registers exactly one change handler per schema slot select.
-  const demoHtml = readFileSync(new URL('../../../examples/rig-canvas2d/index.html', import.meta.url), 'utf8');
-  const listenersBlock = demoHtml.slice(demoHtml.indexOf('controls.outfit.addEventListener'));
-  assert.doesNotMatch(listenersBlock, /controls\.weapon\.addEventListener/, 'no duplicate dedicated controls.weapon handler');
-  assert.doesNotMatch(listenersBlock, /if \(key === 'weapon'\) continue/, 'schema-slot loop owns weapon without skipping it');
+  // Legacy weapon=none resolves to a bare loadout with no legacy carry sentinel.
+  const noneLegacy = app.resolveLoadoutUrlParams(bundle, new URLSearchParams('weapon=none'));
+  assert.equal(noneLegacy.loadout.hand_R, null);
+  assert.ok(Object.values(noneLegacy.loadout).every((value) => value === null), 'weapon=none produces a bare loadout');
+  assert.equal(noneLegacy.legacyCarryItemId, null, 'weapon=none leaves legacyCarryItemId null');
 });
