@@ -504,12 +504,7 @@
         updateReadouts();
       });
     }
-    controls.weapon.addEventListener('change', () => {
-      if (hasEquipmentSlot(bundleSources[controls.rig.value], 'hand_R')) stage.setAttribute('main-hand', controls.weapon.value);
-      updateReadouts();
-    });
     for (const { key, attr, slotId } of SCHEMA_SLOT_CONTROLS) {
-      if (key === 'weapon') continue;
       controls[key].addEventListener('change', () => {
         if (hasEquipmentSlot(bundleSources[controls.rig.value], slotId)) stage.setAttribute(attr, controls[key].value);
         updateReadouts();

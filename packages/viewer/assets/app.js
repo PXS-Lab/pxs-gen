@@ -810,6 +810,47 @@ export function resolveOutfitDefaults(outfitInfo) {
   };
 }
 
+function readParamValue(params, key) {
+  if (!params) return null;
+  return typeof params.get === 'function' ? params.get(key) : (params[key] ?? null);
+}
+
+export function resolveLoadoutUrlParams(bundle, params) {
+  const schema = resolveSlotSchema(bundle);
+  const slotIds = new Set(schema.equipmentSlots.map((spec) => spec.id));
+  const loadout = {};
+  for (const spec of schema.equipmentSlots) loadout[spec.id] = null;
+  let legacyCarryItemId = null;
+  const put = (slotId, itemId) => {
+    if (slotIds.has(slotId) && itemId && (bundle.weapons?.[itemId] || bundle.hats?.[itemId])) loadout[slotId] = itemId;
+  };
+
+  // Explicit mainHand always assigns hand_R without legacy float carry; legacy weapon= opts into legacy carry.
+  const mainHand = readParamValue(params, 'mainHand');
+  const legacyWeapon = readParamValue(params, 'weapon');
+  const primarySlot = schema.primaryWeaponSlot && slotIds.has(schema.primaryWeaponSlot) ? schema.primaryWeaponSlot : null;
+  if (mainHand) {
+    put('hand_R', mainHand);
+  } else if (legacyWeapon) {
+    if (primarySlot) put(primarySlot, legacyWeapon);
+    if (primarySlot === 'hand_R') legacyCarryItemId = legacyWeapon;
+  }
+  put('hand_L', readParamValue(params, 'offHand'));
+  put('weapon_float', readParamValue(params, 'floatWeapon'));
+  put('back', readParamValue(params, 'backItem'));
+  put('headgear', readParamValue(params, 'hat'));
+  return { loadout, legacyCarryItemId };
+}
+
+export function writeLoadoutUrlParams(search, { loadout = {}, legacyCarryItemId = null } = {}) {
+  if (legacyCarryItemId) search.set('weapon', legacyCarryItemId);
+  else if (loadout.hand_R) search.set('mainHand', loadout.hand_R);
+  if (loadout.hand_L) search.set('offHand', loadout.hand_L);
+  if (loadout.weapon_float) search.set('floatWeapon', loadout.weapon_float);
+  if (loadout.back) search.set('backItem', loadout.back);
+  return search;
+}
+
 export function gearCompatibleWithSlot(gear, slotId) {
   if (!gear || typeof gear !== 'object') return false;
   if (Array.isArray(gear.compatibleSlots)) return gear.compatibleSlots.includes(slotId);
@@ -1662,9 +1703,6 @@ export async function startStudio() {
     const rOutfits = [{ id: 'none', label: 'Base only' }, ...Object.values(rb.outfits ?? {})];
     const rSchema = resolveSlotSchema(rb);
     const slotChoices = slotEditorSlotChoices(rb).map((choice) => choice.id).filter((slotId) => slotAvailable(rb, slotId));
-    const primarySlot = rSchema.primaryWeaponSlot && schemaHasSlot(rb, rSchema.primaryWeaponSlot)
-      ? rSchema.primaryWeaponSlot
-      : (schemaHasSlot(rb, 'hand_R') ? 'hand_R' : null);
     const st = {
       action: rActionIds[0],
       frame: 0,
@@ -1681,7 +1719,6 @@ export async function startStudio() {
       tab: 'wardrobe',
       slot: slotChoices[0] ?? 'hair_top',
       target: 'slot',
-      lockedDrawerOpen: false,
       scope: 'all',
       crosshair: false,
       hairBangs: true,
@@ -1697,16 +1734,9 @@ export async function startStudio() {
     if (!applyParams) return st;
     const params = new URLSearchParams(location.search);
     if (rActionIds.includes(params.get('action'))) st.action = params.get('action');
-    if (primarySlot && params.get('weapon') && rb.weapons?.[params.get('weapon')]) {
-      st.loadout[primarySlot] = params.get('weapon');
-      if (primarySlot === 'hand_R') st.legacyCarryItemId = params.get('weapon');
-    }
-    const slotParamMap = { offHand: 'hand_L', floatWeapon: 'weapon_float', backItem: 'back' };
-    for (const [paramName, slotId] of Object.entries(slotParamMap)) {
-      const value = params.get(paramName);
-      if (value && schemaHasSlot(rb, slotId) && (rb.weapons?.[value] || rb.hats?.[value])) st.loadout[slotId] = value;
-    }
-    if (params.get('hat') && rb.hats?.[params.get('hat')] && schemaHasSlot(rb, 'headgear')) st.loadout.headgear = params.get('hat');
+    const urlLoadout = resolveLoadoutUrlParams(rb, params);
+    Object.assign(st.loadout, urlLoadout.loadout);
+    st.legacyCarryItemId = urlLoadout.legacyCarryItemId;
     if (rOutfits.some((outfit) => outfit.id === params.get('outfit'))) st.outfit = params.get('outfit');
     const zoomParam = Number(params.get('zoom'));
     if (zPresets.includes(zoomParam)) st.zoom = zoomParam;
@@ -2023,11 +2053,8 @@ export async function startStudio() {
   const writeUrl = () => {
     const search = new URLSearchParams();
     search.set('action', state.action);
-    search.set('weapon', state.loadout.hand_R ?? 'none');
+    writeLoadoutUrlParams(search, state);
     search.set('hat', state.loadout.headgear ?? 'none');
-    if (state.loadout.hand_L) search.set('offHand', state.loadout.hand_L);
-    if (state.loadout.weapon_float) search.set('floatWeapon', state.loadout.weapon_float);
-    if (state.loadout.back) search.set('backItem', state.loadout.back);
     search.set('outfit', state.outfit);
     search.set('palette', state.palette);
     search.set('zoom', String(state.zoom));
@@ -2723,7 +2750,11 @@ export async function startStudio() {
 
   const revealAction = (id) => {
     const taxonomy = inferViewerActionTaxonomy(id, bundle.actions[id]);
-    if (taxonomy.combo) openActionGroups.add(`combo:${taxonomy.combo.group}`);
+    if (taxonomy.combo) {
+      const comboKey = `combo:${taxonomy.combo.group}`;
+      openActionGroups.add(comboKey);
+      combatClosedFolds.delete(comboKey);
+    }
     if (taxonomy.socialGroup) openActionGroups.add(`social:${taxonomy.socialGroup}`);
   };
 

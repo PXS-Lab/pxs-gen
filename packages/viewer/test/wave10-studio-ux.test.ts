@@ -62,6 +62,14 @@ interface ViewerParityHelpers {
   combatLoadoutModel(bundle: RigCharacterBundle, loadout?: EquipmentSlotLoadout): CombatModel;
   nextActionForLoadout(bundle: RigCharacterBundle, currentActionId: string, loadout?: EquipmentSlotLoadout): string;
   firstUnlockedCombatActionId(bundle: RigCharacterBundle, loadout?: EquipmentSlotLoadout): string | null;
+  resolveLoadoutUrlParams(
+    bundle: RigCharacterBundle,
+    params: URLSearchParams | Record<string, string | undefined>,
+  ): { loadout: EquipmentSlotLoadout; legacyCarryItemId: string | null };
+  writeLoadoutUrlParams(
+    search: URLSearchParams,
+    state: { loadout: EquipmentSlotLoadout; legacyCarryItemId?: string | null },
+  ): URLSearchParams;
   compactOverrides(source: unknown): { slots: Record<string, unknown> } & Record<string, unknown>;
   headerStatsForBundle(bundle: RigCharacterBundle): { sockets: string } & Record<string, unknown>;
   resolveLoadoutAttachments(
@@ -1250,4 +1258,59 @@ test('canvas demo drops helmet option, drives schema-supported attributes, and p
     assert.ok(rigSnap.parityBytes > 0);
     assert.deepEqual(rigSnap.errors, [], `${rigId} demo records zero errors`);
   }
+});
+
+test('explicit mainHand URL round-trip never re-applies legacy float carry, while legacy weapon= stays legacy', async () => {
+  const app = await loadViewerApp();
+  const bundle = makeMultiSlotBundle();
+  const sockets = bundle.actions.idle!.sockets![0]!.sockets;
+  const swordSocket = (parsed: { loadout: EquipmentSlotLoadout; legacyCarryItemId: string | null }): string | undefined => (
+    app.resolveLoadoutAttachments(
+      bundle,
+      { loadout: parsed.loadout, action: 'idle', outfit: 'body_coat', legacyCarryItemId: parsed.legacyCarryItemId },
+      0,
+      sockets,
+    ).attachments.find((att) => att.gear.id === 'iron_sword')?.socketId
+  );
+
+  // Legacy ?weapon= link opts into legacy carry (idle has weaponSocket=weapon_float, float empty).
+  const legacy = app.resolveLoadoutUrlParams(bundle, new URLSearchParams('weapon=iron_sword'));
+  assert.equal(legacy.loadout.hand_R, 'iron_sword');
+  assert.equal(legacy.legacyCarryItemId, 'iron_sword');
+  assert.equal(swordSocket(legacy), 'weapon_float', 'legacy weapon= link still uses float carry fallback');
+
+  // Explicit UI main-hand selection writes mainHand= and never emits weapon= when explicit.
+  const explicitState = { loadout: { ...legacy.loadout }, legacyCarryItemId: null as string | null };
+  const written = app.writeLoadoutUrlParams(new URLSearchParams(), explicitState);
+  assert.equal(written.get('mainHand'), 'iron_sword');
+  assert.equal(written.has('weapon'), false, 'explicit state writeUrl never emits weapon=');
+
+  const explicitParsed = app.resolveLoadoutUrlParams(bundle, written);
+  assert.equal(explicitParsed.loadout.hand_R, 'iron_sword');
+  assert.equal(explicitParsed.legacyCarryItemId, null, 'explicit mainHand parse leaves legacyCarryItemId unset');
+  assert.equal(swordSocket(explicitParsed), 'hand_R', 'reopened explicit URL renders sword on hand_R socket');
+
+  // Legacy state round-trips preserving weapon= (and not mainHand=).
+  const legacyWritten = app.writeLoadoutUrlParams(new URLSearchParams(), { loadout: legacy.loadout, legacyCarryItemId: legacy.legacyCarryItemId });
+  assert.equal(legacyWritten.get('weapon'), 'iron_sword');
+  assert.equal(legacyWritten.has('mainHand'), false);
+  const legacyReparsed = app.resolveLoadoutUrlParams(bundle, legacyWritten);
+  assert.equal(legacyReparsed.legacyCarryItemId, 'iron_sword');
+  assert.equal(swordSocket(legacyReparsed), 'weapon_float');
+
+  // When explicit mainHand and legacy weapon both appear, explicit mainHand wins.
+  const both = app.resolveLoadoutUrlParams(bundle, new URLSearchParams('mainHand=iron_sword&weapon=great_blade'));
+  assert.equal(both.loadout.hand_R, 'iron_sword');
+  assert.equal(both.legacyCarryItemId, null);
+
+  // Bare hand (hand_R null, no legacy carry) writes neither weapon= nor mainHand=.
+  const bareWritten = app.writeLoadoutUrlParams(new URLSearchParams(), { loadout: {}, legacyCarryItemId: null });
+  assert.equal(bareWritten.has('weapon'), false);
+  assert.equal(bareWritten.has('mainHand'), false);
+
+  // Canvas demo registers exactly one change handler per schema slot select.
+  const demoHtml = readFileSync(new URL('../../../examples/rig-canvas2d/index.html', import.meta.url), 'utf8');
+  const listenersBlock = demoHtml.slice(demoHtml.indexOf('controls.outfit.addEventListener'));
+  assert.doesNotMatch(listenersBlock, /controls\.weapon\.addEventListener/, 'no duplicate dedicated controls.weapon handler');
+  assert.doesNotMatch(listenersBlock, /if \(key === 'weapon'\) continue/, 'schema-slot loop owns weapon without skipping it');
 });
