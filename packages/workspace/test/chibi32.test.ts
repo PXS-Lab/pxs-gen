@@ -163,6 +163,11 @@ test('shipped chibi_32_iso8 rig matches the iso8 contract, codecs, layers, gear,
             assert.equal(indices[y * layer.width + x], layer.transparentIndex, `${direction} ${layer === frame.hair_back ? 'hair_back' : layer === frame.hair_bangs ? 'hair_bangs' : 'hair_top'} must be transparent at (${x},${y})`);
           }
         }
+        for (const index of indices) {
+          if (index === layer.transparentIndex) continue;
+          const [r, g, b] = hair.palette[index]!;
+          assert.ok(!(r > 75 && r > g + 35 && r > b + 12 && r < 210 && g < 100), `${direction} hair layer carries no burgundy scarf color`);
+        }
       }
     }
     if (direction === 'NE' || direction === 'N') {
