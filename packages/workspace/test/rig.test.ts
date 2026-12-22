@@ -208,7 +208,7 @@ test('compileRigCharacter supports 7 actions with preserveAirLift, weaponSocket 
   ]);
   const shipped = JSON.parse(await readFile(RIG_PATH, 'utf8')) as LegacyRigBundle;
   assert.deepEqual(castFloatSockets, shipped.actions.cast!.sockets.map((frame) => frame.sockets.weapon_float!));
-  const floatDef = SIDE_CHIBI_64_PROFILE.sockets.weapon_float;
+  const floatDef = SIDE_CHIBI_64_PROFILE.sockets.weapon_float!;
   for (const id of ids) {
     if (id === 'cast') continue;
     const action = bundle.actions[id]!;
@@ -257,7 +257,7 @@ test('compileRigCharacter supports 7 actions with preserveAirLift, weaponSocket 
           if (y < minY) minY = y;
         }
       }
-      const socket = action.sockets[f]!.sockets.head_top;
+      const socket = action.sockets[f]!.sockets.head_top!;
       assert.ok(Math.abs(socket.x - Math.round((minX + maxX) / 2)) <= 1, `${id} f${f} head_top.x drift`);
       assert.ok(Math.abs(socket.y - minY) <= 1, `${id} f${f} head_top.y drift`);
     }
@@ -328,7 +328,7 @@ test('per-frame head tracking keeps airborne jump collar in outfit and crouched 
     gear: [],
   }) as LegacyRigBundle;
   const action = bundle.actions.jump!;
-  assert.deepEqual(action.sockets.map((frame) => frame.sockets.head_top.y), [8, 4, 3, 8]);
+  assert.deepEqual(action.sockets.map((frame) => frame.sockets.head_top!.y), [8, 4, 3, 8]);
   const outfitSet = action.outfits!.adventurer_tunic!;
   const staticNeck = Math.ceil(profile.neckY * cell);
   const isSkin = (r: number, g: number, b: number): boolean => r > 200 && g > 150 && b > 120;
@@ -337,7 +337,7 @@ test('per-frame head tracking keeps airborne jump collar in outfit and crouched 
     const outfit = renderOutfitLayer(outfitSet.frames[f]!, outfitSet, 'original');
     const hair = (['hair_bangs', 'hair_back', 'hair_top'] as const).map((key) =>
       renderHairLayer(action.hairLayers!.frames[f]![key], action.hairLayers!, 'original'));
-    const headTop = action.sockets[f]!.sockets.head_top;
+    const headTop = action.sockets[f]!.sockets.head_top!;
     const frameDy = Math.round(headTop.y - 6);
     let outfitSkin = 0;
     let collarInOutfit = 0;
@@ -654,7 +654,7 @@ test('Z2 base_body survives every outfit/hairMode/visibility combo with zero hol
     const action = bundle.actions[actionId]!;
     assert.equal(action.hairLayers?.frames.length, 4);
     for (let f = 0; f < 4; f += 1) {
-      const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top.y - refHeadTopY);
+      const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top!.y - refHeadTopY);
       const frameHeadCut = Math.min(cell, Math.max(0, headCut + frameHeadDy));
       const frame = action.hairLayers!.frames[f]!;
       const base = sliceFrameFromStrip(renderSerialized(action.strip, 'original'), cell, f);
@@ -738,7 +738,7 @@ test('outfit layers stay transparent above neckY, cover Z2 below neckY, differ p
       const set = action.outfits![outfitId]!;
       for (const group of expectedGroups) assert.ok(set.groups.includes(group), `${actionId} ${outfitId} palette needs ${group} group`);
       for (let f = 0; f < 4; f += 1) {
-        const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top.y - refHeadTopY);
+        const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top!.y - refHeadTopY);
         const frameNeckCut = Math.min(cell, Math.max(0, neckCut + frameHeadDy));
         const base = sliceFrameFromStrip(renderSerialized(action.strip, 'original'), cell, f);
         const layer = renderOutfitLayer(set.frames[f]!, set, 'original');
@@ -792,8 +792,8 @@ test('outfit layers stay transparent above neckY, cover Z2 below neckY, differ p
   assert.ok(new Set(ys).size > 1, 'weapon_float must bob vertically');
   assert.ok(Math.max(...ys) - Math.min(...ys) <= 2, 'weapon_float bob must stay within 1..2px');
   assert.ok(floatPoses.every((pose) => pose.angleDeg === 0 && pose.layer === 'back'));
-  const floatOffsetX = SIDE_CHIBI_64_PROFILE.sockets.weapon_float.offset?.x ?? 0;
-  const floatOffsetY = SIDE_CHIBI_64_PROFILE.sockets.weapon_float.offset?.y ?? 0;
+  const floatOffsetX = SIDE_CHIBI_64_PROFILE.sockets.weapon_float!.offset?.x ?? 0;
+  const floatOffsetY = SIDE_CHIBI_64_PROFILE.sockets.weapon_float!.offset?.y ?? 0;
   assert.ok(floatOffsetX <= -9 && floatOffsetX >= -11 && floatOffsetY >= 0 && floatOffsetY <= 5, 'weapon_float offset stays tightly tucked behind the shoulder');
   const backs = walk.sockets.map((frame) => frame.sockets.back!);
   assert.ok(
@@ -935,7 +935,7 @@ test('head_top sockets stay locked to the detected head across all 33 actions an
       assert.ok(head.bounds, `${actionId} f${frame + 1} must detect a head`);
       const targetX = Math.round((head.bounds.x0 + head.bounds.x1) / 2);
       const targetY = Math.max(0, head.bounds.y0 - 1);
-      const socket = action.sockets[frame]!.sockets.head_top;
+      const socket = action.sockets[frame]!.sockets.head_top!;
       assert.ok(Math.abs(socket.x - targetX) <= 1, `${actionId} f${frame + 1} head_top.x drift`);
       assert.ok(Math.abs(socket.y - targetY) <= 1, `${actionId} f${frame + 1} head_top.y drift`);
     }
@@ -1573,8 +1573,8 @@ test('cozy_48 multi-direction compile extracts S/E/N 8-frame strips, derives soc
   const headX1 = Math.ceil(COZY_48_PROFILE.headHairSplit.headBox.x1 * 48) - 1;
   const headY0 = Math.floor(COZY_48_PROFILE.headHairSplit.headBox.y0 * 48);
   const headY1 = Math.ceil(COZY_48_PROFILE.headHairSplit.headBox.y1 * 48) - 1;
-  const floatOffset = { x: COZY_48_PROFILE.sockets.weapon_float.offset?.x ?? 0, y: COZY_48_PROFILE.sockets.weapon_float.offset?.y ?? 0 };
-  const headOffset = { x: COZY_48_PROFILE.sockets.head_top.offset?.x ?? 0, y: COZY_48_PROFILE.sockets.head_top.offset?.y ?? 0 };
+  const floatOffset = { x: COZY_48_PROFILE.sockets.weapon_float!.offset?.x ?? 0, y: COZY_48_PROFILE.sockets.weapon_float!.offset?.y ?? 0 };
+  const headOffset = { x: COZY_48_PROFILE.sockets.head_top!.offset?.x ?? 0, y: COZY_48_PROFILE.sockets.head_top!.offset?.y ?? 0 };
   for (const direction of ['S', 'E', 'N'] as const) {
     const view = multi.directions[direction]!;
     assert.equal(view.strip.width, 48 * 8, `${direction} strip width`);
@@ -1747,7 +1747,7 @@ test('cozy_48 eye-less N with neck shading and magenta fringe aligns by contour 
   assert.deepEqual(bundle.telemetry.layerAlign!.outfits.cozy_tunic!['walk:N'], Array.from({ length: 8 }, () => ({ dx: 0, dy: 1 })));
   const outfitSet = nView.outfits!.cozy_tunic!;
   for (let f = 0; f < 8; f += 1) {
-    const headTop = nView.sockets[f]!.sockets.head_top.y;
+    const headTop = nView.sockets[f]!.sockets.head_top!.y;
     assert.ok(headTop === 8 || headTop === 9, `N frame ${f} head_top=${headTop} includes profile -1px offset`);
     const outfit = renderOutfitLayer(outfitSet.frames[f]!, outfitSet, 'original');
     let firstOpaqueY = 48;

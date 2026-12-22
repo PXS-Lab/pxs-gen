@@ -35,13 +35,15 @@ export type {
   HairTopTransform,
   ComposeOptions,
 } from './rig-compositor.ts';
-export { createRigPlayer } from './rig-player.ts';
+export { createRigPlayer, resolveSlotSchema } from './rig-player.ts';
 export type { RigPlayer } from './rig-player.ts';
 export {
   LEGACY_ACTION_ALIASES,
   VFX_ID_ALIASES,
   SOCIAL_TAXONOMY,
   inferActionTaxonomy,
+  inferActionRequirements,
+  evaluateActionAvailability,
   resolveActionId,
   listActionsByCategory,
   getComboChain,
@@ -53,6 +55,8 @@ export type {
   ActionStyleVariant,
   ActionCombo,
   ActionVfxRef,
+  ActionSlotClause,
+  ActionSlotRequirement,
   ActionTaxonomySpec,
   ActionTaxonomy,
   ActionIntent,
@@ -62,6 +66,11 @@ export type {
   RigIndicesCodec,
   RigProfileId,
   SocketId,
+  EquipmentSlotId,
+  EquipmentSlotLoadout,
+  EquipmentSlotSpec,
+  BundleSlotSchema,
+  WeaponGrip,
   SocketLayer,
   HairOcclusionMode,
   WeaponCarryMode,

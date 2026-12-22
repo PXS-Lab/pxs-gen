@@ -39,12 +39,13 @@ export {
   SEMANTIC_GROUPS,
 } from './indexed-palette.ts';
 export type { IndexedImage, PaletteEntry, PartMaskPrior, PartJson, PalettePresetName, PaletteLutSet, SemanticGroup } from './indexed-palette.ts';
-export { SIDE_CHIBI_64_PROFILE, COZY_48_PROFILE, COZY_48_ISO8_PROFILE, STUDIO_64_ISO8_PROFILE, CHIBI_32_PROFILE, CHIBI_32_ISO8_PROFILE, HEROIC_128_PROFILE, HEROIC_128_ISO8_PROFILE, QUAD_PET_64_PROFILE, RIG_PROFILES, getRigProfile, HAIR_OCCLUSION_MODES, WEAPON_CARRY_MODES, ACTION_WEAPON_SOCKETS } from './rig-profile.ts';
-export type { ActionWeaponSocket, HairOcclusionMode, HeadHairSplit, RigBoxRatios, RigProfile, RigProfileId, RigViewport, SocketId, SocketLayer, WeaponCarryMode } from './rig-profile.ts';
+export { SIDE_CHIBI_64_PROFILE, COZY_48_PROFILE, COZY_48_ISO8_PROFILE, STUDIO_64_ISO8_PROFILE, CHIBI_32_PROFILE, CHIBI_32_ISO8_PROFILE, HEROIC_128_PROFILE, HEROIC_128_ISO8_PROFILE, QUAD_PET_64_PROFILE, RIG_PROFILES, getRigProfile, HAIR_OCCLUSION_MODES, WEAPON_CARRY_MODES, ACTION_WEAPON_SOCKETS, SOCKET_IDS } from './rig-profile.ts';
+export type { ActionWeaponSocket, BundleSlotSchema, EquipmentSlotId, EquipmentSlotSpec, HairOcclusionMode, HeadHairSplit, RigBoxRatios, RigProfile, RigProfileId, RigViewport, SocketId, SocketLayer, WeaponCarryMode, WeaponGrip } from './rig-profile.ts';
 export { emitAction, renderSide2Frame, solve2BoneIkYZ, encodePartMask, PART_MASK_LAYERS, PART_MASK_LEGEND } from './ik-emitter.ts';
 export type { ActionSpec, ActionKeyframe, EmittedAction, ActionSockets, FrameSockets, SocketPose } from './ik-emitter.ts';
 export { SIDE_CHIBI_64_ACTION_PRESETS } from './action-presets.ts';
 export { composeRigFrame, composeRigStrip, applyUnifiedOutline, resizeNearest, mirrorRgbaX, drawGear } from './rig-compositor.ts';
+export { closeFullHeadSeam, occludeFullHeadBase } from './full-head-outfit.ts';
 export type { RgbaSprite, GearSprite, HairLayerSprite, HairLayerSprites, HairLayerVisibility, Attachment, ComposeOptions, HairTopTransform } from './rig-compositor.ts';
 export { compileRigCharacter, extractGearSticker, serializedToIndexed, renderSerialized, renderHairLayer, renderOutfitLayer, renderIndexedLayer, serializeIndexed, resolveActionDirection, PROFILE_ARCHETYPE } from './rig-pipeline.ts';
 export type { CompileRigInput, RawActionInput, RawActionDirectionInput, RawOutfitInput, ResolvedActionDirection, RigCharacterBundle, RigLayerKey, SerializedAction, SerializedActionDirection, SerializedActionMulti, SerializedActionSingle, SerializedGear, SerializedHairFrame, SerializedHairLayers, SerializedIndexedLayer, SerializedIndexedSprite, SerializedLayerSet, SerializedOutfitInfo, RigTelemetry } from './rig-pipeline.ts';

@@ -50,10 +50,10 @@ test('cast weapon_float hovers ahead of head_top on the front layer in all 4 fra
   for (let f = 0; f < 4; f += 1) {
     const sockets = action.sockets[f]!.sockets;
     assert.ok(
-      sockets.weapon_float.x > sockets.head_top.x,
-      `cast frame ${f} weapon_float.x=${sockets.weapon_float.x} must be ahead of head_top.x=${sockets.head_top.x}`,
+      sockets.weapon_float!.x > sockets.head_top!.x,
+      `cast frame ${f} weapon_float.x=${sockets.weapon_float!.x} must be ahead of head_top.x=${sockets.head_top!.x}`,
     );
-    assert.equal(sockets.weapon_float.layer, 'front', `cast frame ${f} weapon_float.layer must be front`);
+    assert.equal(sockets.weapon_float!.layer, 'front', `cast frame ${f} weapon_float.layer must be front`);
   }
 });
 
@@ -65,10 +65,10 @@ test('non-cast weapon_float carry positions stay behind head_top on the back lay
     for (let f = 0; f < action.sockets.length; f += 1) {
       const sockets = action.sockets[f]!.sockets;
       assert.ok(
-        sockets.weapon_float.x < sockets.head_top.x,
-        `${id} frame ${f} weapon_float.x=${sockets.weapon_float.x} must stay behind head_top.x=${sockets.head_top.x}`,
+        sockets.weapon_float!.x < sockets.head_top!.x,
+        `${id} frame ${f} weapon_float.x=${sockets.weapon_float!.x} must stay behind head_top.x=${sockets.head_top!.x}`,
       );
-      assert.equal(sockets.weapon_float.layer, 'back', `${id} frame ${f} weapon_float.layer must be back`);
+      assert.equal(sockets.weapon_float!.layer, 'back', `${id} frame ${f} weapon_float.layer must be back`);
     }
   }
 });
@@ -131,7 +131,7 @@ test('cast head_top sockets stay locked to the extracted head across all 4 frame
         if (y < minY) minY = y;
       }
     }
-    const socket = action.sockets[f]!.sockets.head_top;
+    const socket = action.sockets[f]!.sockets.head_top!;
     assert.ok(Math.abs(socket.x - Math.round((minX + maxX) / 2)) <= 1, `cast frame ${f} head_top.x drift`);
     assert.ok(Math.abs(socket.y - minY) <= 1, `cast frame ${f} head_top.y drift`);
   }
@@ -148,7 +148,7 @@ test('cast outfit layers stay transparent above tracked neckY across all frames'
     assert.ok(set, `cast ${outfitId} must have outfit layers`);
     assert.equal(set.frames.length, 4);
     for (let f = 0; f < 4; f += 1) {
-      const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top.y - refHeadTopY);
+      const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top!.y - refHeadTopY);
       const frameNeckCut = Math.min(cell, Math.max(0, Math.ceil(profile.neckY * cell) + frameHeadDy));
       const layer = renderOutfitLayer(set.frames[f]!, set, 'original');
       let opaquePixels = 0;
@@ -179,7 +179,7 @@ test('cast hair layers stay inside shifted headBox above tracked neckY', async (
   assert.ok(hair, 'cast must have hair layers');
   assert.equal(hair.frames.length, 4);
   for (let f = 0; f < 4; f += 1) {
-    const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top.y - refHeadTopY);
+    const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top!.y - refHeadTopY);
     const minY = Math.floor(headBox.y0 * cell) + frameHeadDy;
     const maxYExclusive = Math.min(
       Math.ceil(headBox.y1 * cell) + frameHeadDy,
@@ -221,7 +221,7 @@ test('cast Frame 3 iron_sword stays opaque-clear of hand sockets and inside the 
   const handMask = new Uint8Array(cell * cell);
   let handMaskPixels = 0;
   for (const hand of ['hand_R', 'hand_L'] as const) {
-    const socket = sockets[hand];
+    const socket = sockets[hand]!;
     const centerX = Math.round(socket.x);
     const centerY = Math.round(socket.y);
     for (let y = centerY - 4; y <= centerY + 4; y += 1) {
@@ -239,7 +239,7 @@ test('cast Frame 3 iron_sword stays opaque-clear of hand sockets and inside the 
     bundle.slotOverrides,
     'weapon_float',
     sword,
-    sockets.weapon_float,
+    sockets.weapon_float!,
     action.id,
     frameIndex,
     sword.id,
@@ -249,7 +249,7 @@ test('cast Frame 3 iron_sword stays opaque-clear of hand sockets and inside the 
   const weaponOnly = composeRigFrame({
     base: { width: size, height: size, rgba: new Uint8Array(size * size * 4) },
     sockets: {
-      weapon_float: { ...sockets.weapon_float, x: sockets.weapon_float.x + padding, y: sockets.weapon_float.y + padding },
+      weapon_float: { ...sockets.weapon_float!, x: sockets.weapon_float!.x + padding, y: sockets.weapon_float!.y + padding },
     },
     attachments: [{
       gear: { ...gearToSprite(sword, 'original'), anchor: { x: resolved.anchorX, y: resolved.anchorY } },

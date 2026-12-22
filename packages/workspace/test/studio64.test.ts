@@ -127,9 +127,9 @@ test('studio_64 profile contract drives the topdown4 canonical directions and so
   assert.deepEqual(p.directions.mirror, [{ from: 'E', to: 'W', flipX: true }]);
   assert.equal(p.viewport.width, p.cell);
   assert.ok(p.neckY > 0 && p.neckY < 1);
-  assert.equal(p.sockets.head_top.mount, 'headwear');
-  assert.equal(p.sockets.head_top.layer, 'front');
-  assert.equal(p.sockets.weapon_float.mount, 'weapon_float');
+  assert.equal(p.sockets.head_top!.mount, 'headwear');
+  assert.equal(p.sockets.head_top!.layer, 'front');
+  assert.equal(p.sockets.weapon_float!.mount, 'weapon_float');
   assert.ok(p.capabilities.actions.includes('walk'));
   assert.ok(p.capabilities.weapons.includes('jade_sword'));
   assert.ok(p.capabilities.hats.includes('jade_crown'));
@@ -143,7 +143,7 @@ test('side_chibi_64 and cozy_48 keep their legacy direction and cell contracts',
   assert.deepEqual(side.directions.codes, ['R', 'L']);
   assert.deepEqual(side.directions.canonical, ['R']);
   assert.ok(side.capabilities.actions.includes('walk'));
-  assert.ok(side.sockets.weapon_float.offset);
+  assert.ok(side.sockets.weapon_float!.offset);
 
   const cozy = COZY_48_PROFILE;
   assert.equal(cozy.cell, 48);
@@ -151,7 +151,7 @@ test('side_chibi_64 and cozy_48 keep their legacy direction and cell contracts',
   assert.equal(cozy.perspective.kind, 'topdown4');
   assert.deepEqual(cozy.directions.codes, ['S', 'E', 'N', 'W']);
   assert.deepEqual(cozy.directions.canonical, ['S', 'E', 'N']);
-  assert.ok(cozy.sockets.weapon_float.offset);
+  assert.ok(cozy.sockets.weapon_float!.offset);
 });
 
 test('studio_64 2x4 S/E/N compile aligns eyes/contour, routes N back hair above body, and clips outfit at neck', async (t) => {
@@ -201,8 +201,8 @@ test('studio_64 2x4 S/E/N compile aligns eyes/contour, routes N back hair above 
   const rawSilhouetteTopY = 6; // synthetic studio cards paint the grounded head from cell row 6
   const neckCut = Math.ceil(profile.neckY * cell);
   assert.equal(neckCut, 22, 'profile neck seam');
-  const headOffset = { x: profile.sockets.head_top.offset?.x ?? 0, y: profile.sockets.head_top.offset?.y ?? 0 };
-  const floatOffset = { x: profile.sockets.weapon_float.offset?.x ?? 0, y: profile.sockets.weapon_float.offset?.y ?? 0 };
+  const headOffset = { x: profile.sockets.head_top!.offset?.x ?? 0, y: profile.sockets.head_top!.offset?.y ?? 0 };
+  const floatOffset = { x: profile.sockets.weapon_float!.offset?.x ?? 0, y: profile.sockets.weapon_float!.offset?.y ?? 0 };
   const expectedZOrder = ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline'];
 
   for (const direction of ['S', 'E', 'N'] as const) {

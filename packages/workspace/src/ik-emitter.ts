@@ -93,7 +93,7 @@ export interface SocketPose {
 
 export interface FrameSockets {
   frame: number;
-  sockets: Record<SocketId, SocketPose>;
+  sockets: Partial<Record<SocketId, SocketPose>>;
 }
 
 export interface ActionSockets {
@@ -266,7 +266,7 @@ const PART_OF_PID: Readonly<Record<number, PartMaskLayer>> = {
 interface FrameResult {
   rgba: Uint8Array;
   partIds: Uint8Array;
-  sockets: Record<SocketId, SocketPose>;
+  sockets: Partial<Record<SocketId, SocketPose>>;
 }
 
 function finalizeArt(
@@ -395,7 +395,7 @@ export function resolveWeaponFloatSocket(
   back: SocketPose,
   mode: 'keyframe' | 'silhouette',
 ): SocketPose {
-  const floatDef = profile.sockets.weapon_float;
+  const floatDef = profile.sockets.weapon_float ?? { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4 };
   const keyframe = mode === 'keyframe';
   const offsetX = floatDef.offset?.x ?? 0;
   const offsetY = floatDef.offset?.y ?? 0;
@@ -497,7 +497,7 @@ export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameI
   const makeHandSocket = (arm: typeof rArm, sockId: 'hand_R' | 'hand_L'): SocketPose => {
     const sh = projectLocal(arm.hand), el = projectLocal(arm.el);
     const angle = Math.atan2(sh.sy - el.sy, sh.sx - el.sx) / DEG;
-    const def = profile.sockets[sockId];
+    const def = profile.sockets[sockId] ?? { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 };
     return {
       x: round1(sh.sx + (def.offset?.x ?? 0)),
       y: round1(sh.sy + cellShiftY + (def.offset?.y ?? 0)),
@@ -507,7 +507,7 @@ export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameI
     };
   };
   const headProj = cv.project(headWorld[0], headWorld[1], headWorld[2]);
-  const headTopDef = profile.sockets.head_top;
+  const headTopDef = profile.sockets.head_top ?? { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55 };
   const headTop: SocketPose = {
     x: round1(headProj.sx + (headTopDef.offset?.x ?? 0)),
     y: round1(headProj.sy + cellShiftY - body.headRy * 0.94 + (headTopDef.offset?.y ?? 0)),
@@ -522,7 +522,7 @@ export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameI
     y: round1(backProj.sy + cellShiftY),
     z: round1(backProj.depth),
     angleDeg: 0,
-    layer: profile.sockets.back.layer,
+    layer: profile.sockets.back?.layer ?? 'back',
   };
   const weaponFloat = resolveWeaponFloatSocket(profile, actionId, frameIndex, back, 'keyframe');
   return {

@@ -17,8 +17,8 @@ import {
   type WeaponCarryMode,
 } from './rig-profile.ts';
 
-export type RigSlotId = 'weapon' | 'weapon_float' | 'headgear' | 'hair_top';
-export const RIG_SLOT_IDS: readonly RigSlotId[] = ['weapon', 'weapon_float', 'headgear', 'hair_top'];
+export type RigSlotId = 'weapon' | 'weapon_float' | 'headgear' | 'hair_top' | 'hand_R' | 'hand_L' | 'back';
+export const RIG_SLOT_IDS: readonly RigSlotId[] = ['weapon', 'weapon_float', 'headgear', 'hair_top', 'hand_R', 'hand_L', 'back'];
 
 export interface SlotPoint {
   x?: number;

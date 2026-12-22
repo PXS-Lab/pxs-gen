@@ -541,7 +541,7 @@ test('crown seal falsifier (alignedHair-transparent definition): (a) back bare s
           ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }),
         });
         const exposure = measureCrownExposure(
-          composed, view.strip, base, rig.profile, direction, view.sockets[f]!.sockets.head_top.y, alignedHair,
+          composed, view.strip, base, rig.profile, direction, view.sockets[f]!.sockets.head_top!.y, alignedHair,
         );
         assert.equal(
           exposure.skin,
@@ -579,7 +579,7 @@ test('crown seal falsifier (alignedHair-transparent definition): (a) back bare s
         );
         let sealed = 0;
         let preservedForeheadSkin = 0;
-        const localHeadDy = Math.round(view.sockets[f]!.sockets.head_top.y - referenceHeadTopY(rig.profile));
+        const localHeadDy = Math.round(view.sockets[f]!.sockets.head_top!.y - referenceHeadTopY(rig.profile));
         const scanY0 = Math.max(0, head.y0 + localHeadDy);
         const scanY1 = Math.min(cell, head.y1 + 1 + localHeadDy);
         for (let y = scanY0; y < scanY1; y += 1) {
@@ -777,7 +777,7 @@ test('shipped multi-direction rigs expose zero back crown pixels, zero introduce
           // the exact alignedHair-transparent definition, while this artifact check
           // rejects any base-palette crown color introduced over base and any hair-skin copy.
           const exposure = measureCrownExposure(
-            composed, view.strip, base, profile, direction, view.sockets[f]!.sockets.head_top.y,
+            composed, view.strip, base, profile, direction, view.sockets[f]!.sockets.head_top!.y,
           );
           assert.equal(
             exposure.skin,

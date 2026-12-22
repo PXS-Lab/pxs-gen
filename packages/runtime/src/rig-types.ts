@@ -24,8 +24,12 @@ export interface PaletteLutSet {
 }
 
 export type RigProfileId = 'side_chibi_64' | 'chibi_32' | 'chibi_32_iso8' | 'cozy_48' | 'cozy_48_iso8' | 'studio_64' | 'studio_64_iso8' | 'heroic_128' | 'heroic_128_iso8' | 'quad_pet_64';
-export type SocketId = 'hand_R' | 'hand_L' | 'head_top' | 'back' | 'weapon_float';
+export type SocketId = 'hand_R' | 'hand_L' | 'weapon_float' | 'back' | 'head_top' | 'neck' | 'mouth';
+export type EquipmentSlotId = 'hand_R' | 'hand_L' | 'weapon_float' | 'back' | 'headgear' | 'neck' | 'mouth';
+export type EquipmentSlotLoadout = Partial<Record<EquipmentSlotId, string | null>>;
+export type WeaponGrip = '1h' | '2h' | 'offhand' | 'float';
 export type SocketLayer = 'back' | 'front';
+/** 'helmet' is deprecated and retained for decoder compatibility; prefer outfit headOcclude. */
 export type HairOcclusionMode = 'helmet' | 'hat' | 'accessory';
 export type WeaponCarryMode = 'float' | 'back' | 'hand';
 export type ActionWeaponSocket = 'weapon_float' | 'hand_R';
@@ -53,7 +57,32 @@ export interface SocketPose {
 
 export interface FrameSockets {
   frame: number;
-  sockets: Record<SocketId, SocketPose>;
+  sockets: Partial<Record<SocketId, SocketPose>>;
+}
+
+/**
+ * Equipment slot declaration. `acceptsGrip`, `acceptsClasses`, and `defaultLayer` are declarative
+ * authoring/UI metadata; the runtime enforces only the two locked 2H rules (a 2h weapon in `hand_R`
+ * vacates slots with `reservedByTwoHand`, and a 2h `hand_L` assignment vacates `hand_R`) and does
+ * not reject other grip/slot combinations.
+ */
+export interface EquipmentSlotSpec {
+  id: EquipmentSlotId;
+  label: string;
+  socket: SocketId;
+  kind: 'weapon' | 'hat' | 'accessory' | 'back';
+  acceptsGrip?: readonly WeaponGrip[];
+  acceptsClasses?: readonly WeaponClass[];
+  /** When true, a two-handed `hand_R` assignment vacates this slot. */
+  reservedByTwoHand?: boolean;
+  defaultLayer: SocketLayer;
+}
+
+export interface BundleSlotSchema {
+  sockets: readonly SocketId[];
+  equipmentSlots: readonly EquipmentSlotSpec[];
+  primaryWeaponSlot: EquipmentSlotId | null;
+  supportsSwappableHead: boolean;
 }
 
 export interface SerializedIndexedSprite {
@@ -106,6 +135,12 @@ export interface SerializedLayerSet {
 export interface SerializedOutfitInfo {
   id: string;
   label: string;
+  /** Outfit coverage; defaults to 'body'. */
+  coverage?: 'body' | 'full_head';
+  /** Hair/head occlusion; defaults to 'none' for body and 'full' for full_head. */
+  headOcclude?: 'none' | 'top' | 'full';
+  /** Suppress headwear attachments; defaults to true for full_head. */
+  suppressesHeadgear?: boolean;
 }
 
 export interface SerializedActionDirection {
@@ -149,6 +184,8 @@ export interface SerializedGear {
   label: string;
   kind: 'weapon' | 'hat';
   weaponClass?: WeaponClass;
+  grip?: WeaponGrip;
+  compatibleSlots?: readonly EquipmentSlotId[];
   mount: MountKind;
   socket: SocketId;
   rotateWithSocket: boolean;
@@ -158,7 +195,7 @@ export interface SerializedGear {
   offset: { x: number; y: number };
   nativeSize: [number, number];
   targetSize: [number, number];
-  /** Headgear hair occlusion mode; non-headwear gear is 'accessory'. */
+  /** Headgear hair occlusion mode; non-headwear gear is 'accessory'. 'helmet' is deprecated and retained for decoder compatibility. */
   hairMode?: HairOcclusionMode;
   /** Legacy pre-hairMode flag (true -> 'hat', false -> 'accessory'). */
   hidesHairTop?: boolean;
@@ -191,7 +228,7 @@ export interface RigTelemetry {
   };
 }
 
-export type RigSlotId = 'weapon' | 'weapon_float' | 'headgear' | 'hair_top';
+export type RigSlotId = 'weapon' | 'weapon_float' | 'headgear' | 'hair_top' | 'hand_R' | 'hand_L' | 'back';
 
 export interface SlotPoint {
   x?: number;
@@ -251,6 +288,8 @@ export interface RigCharacterBundle {
   outfits: Record<string, SerializedOutfitInfo>;
   defaultOutfit?: string;
   telemetry: RigTelemetry;
+  /** Optional anatomical socket/equipment-slot topology; absent means legacy humanoid. */
+  slotSchema?: BundleSlotSchema;
   /** Optional persisted slot calibration. */
   slotOverrides?: SlotOverrides;
   /** Optional VFX assets referenced by action taxonomy frames. */

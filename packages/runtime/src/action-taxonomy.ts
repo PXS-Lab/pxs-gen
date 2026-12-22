@@ -1,4 +1,4 @@
-import type { RigCharacterBundle } from './rig-types.ts';
+import type { EquipmentSlotId, RigCharacterBundle, SerializedGear } from './rig-types.ts';
 
 export type ActionCategory = 'locomotion' | 'combat' | 'defense' | 'reaction' | 'social';
 export type SocialGroup = 'greet' | 'expression' | 'activity' | 'rest';
@@ -21,6 +21,14 @@ export interface ActionVfxRef {
   anchor?: string | { x: number; y: number };
 }
 
+export interface ActionSlotClause {
+  slot: EquipmentSlotId;
+  state: 'empty' | 'any_equipped' | WeaponClass | readonly WeaponClass[];
+}
+
+/** Satisfied if ANY inner AND-clause array holds true. */
+export type ActionSlotRequirement = readonly (readonly ActionSlotClause[])[];
+
 export interface ActionTaxonomySpec {
   canonicalId?: string;
   category: ActionCategory;
@@ -30,6 +38,7 @@ export interface ActionTaxonomySpec {
   socialGroup?: SocialGroup;
   vfxRefs?: ActionVfxRef[];
   aliases?: string[];
+  requirements?: ActionSlotRequirement;
 }
 
 export interface ActionTaxonomy {
@@ -41,6 +50,7 @@ export interface ActionTaxonomy {
   combo?: ActionCombo;
   socialGroup?: SocialGroup;
   vfxRefs?: ActionVfxRef[];
+  requirements?: ActionSlotRequirement;
 }
 
 export const SOCIAL_TAXONOMY: Readonly<Record<SocialGroup, readonly { id: string; aliases: readonly string[] }[]>> = {
@@ -166,6 +176,31 @@ const CATEGORY_BY_CANONICAL: Readonly<Record<string, ActionCategory>> = {
   whip_arc: 'combat',
 };
 
+const WEAPON_CLASS_IDS: Readonly<Record<string, true>> = {
+  any: true,
+  unarmed: true,
+  sword: true,
+  heavy: true,
+  dual: true,
+  polearm: true,
+  bow: true,
+  staff: true,
+  rapier: true,
+  scythe: true,
+  whip: true,
+  lantern: true,
+};
+
+export function gearWeaponClass(gear: Pick<SerializedGear, 'id' | 'weaponClass'>): WeaponClass {
+  if (gear.weaponClass !== undefined) return gear.weaponClass;
+  const tokens = gear.id.toLowerCase().split(/[^a-z0-9]+/);
+  for (let index = tokens.length - 1; index >= 0; index -= 1) {
+    const token = tokens[index]!;
+    if (Object.hasOwn(WEAPON_CLASS_IDS, token)) return token as WeaponClass;
+  }
+  return 'any';
+}
+
 const WEAPON_CLASS_BY_ACTION: Readonly<Record<string, WeaponClass>> = {
   attack_unarmed: 'unarmed',
   attack_staff: 'staff',
@@ -216,7 +251,126 @@ export function inferActionTaxonomy(actionId: string, spec?: ActionTaxonomySpec)
     ...(combo === undefined ? {} : { combo }),
     ...(socialGroup === undefined ? {} : { socialGroup }),
     ...(spec?.vfxRefs === undefined ? {} : { vfxRefs: spec.vfxRefs }),
+    ...(spec?.requirements === undefined ? {} : { requirements: spec.requirements }),
   };
+}
+
+function gearForItem(bundle: RigCharacterBundle, itemId: string): SerializedGear | undefined {
+  if (Object.hasOwn(bundle.weapons, itemId)) return bundle.weapons[itemId];
+  if (Object.hasOwn(bundle.hats, itemId)) return bundle.hats[itemId];
+  return undefined;
+}
+
+export function inferActionRequirements(actionId: string, taxonomy: ActionTaxonomy | ActionTaxonomySpec): ActionSlotRequirement | undefined {
+  const resolved = inferActionTaxonomy(actionId, taxonomy);
+  if (resolved.requirements !== undefined) return resolved.requirements;
+  if (resolved.category !== 'combat') return undefined;
+  const ids = new Set<string>([actionId, resolved.canonicalId, ...resolved.aliases]);
+  const hasId = (...candidates: string[]): boolean => candidates.some((candidate) => ids.has(candidate));
+  const matches = (pattern: RegExp): boolean => [...ids].some((candidate) => pattern.test(candidate));
+
+  if (hasId('attack_unarmed')) {
+    return [[{ slot: 'hand_R', state: 'empty' }, { slot: 'hand_L', state: 'empty' }]];
+  }
+  if (hasId('attack_dual')) {
+    return [[{ slot: 'hand_R', state: 'dual' }, { slot: 'hand_L', state: 'dual' }]];
+  }
+  if (hasId('cast')) {
+    return [
+      [{ slot: 'weapon_float', state: 'any_equipped' }],
+      [{ slot: 'hand_R', state: ['staff', 'lantern'] }],
+      [{ slot: 'hand_L', state: 'lantern' }],
+    ];
+  }
+  if (hasId('lantern_swing', 'attack_lantern_swing', 'attack_vera_lantern')) {
+    return [[{ slot: 'hand_R', state: 'lantern' }], [{ slot: 'hand_L', state: 'lantern' }]];
+  }
+  if (matches(/^attack_sword(?:_|$)/)) return [[{ slot: 'hand_R', state: 'sword' }]];
+  if (matches(/^attack_heavy/)) return [[{ slot: 'hand_R', state: 'heavy' }]];
+  if (matches(/^attack_bow(?:_|$)/)) return [[{ slot: 'hand_R', state: 'bow' }]];
+  if (hasId('attack_polearm')) return [[{ slot: 'hand_R', state: 'polearm' }]];
+  if (hasId('attack_staff')) return [[{ slot: 'hand_R', state: 'staff' }]];
+  if (hasId('attack_rapier_thrust', 'rapier_thrust', 'attack_vera_rapier')) return [[{ slot: 'hand_R', state: 'rapier' }]];
+  if (hasId('attack_scythe_cleave', 'scythe_cleave', 'attack_vera_scythe')) return [[{ slot: 'hand_R', state: 'scythe' }]];
+  if (hasId('attack_whip_arc', 'whip_arc', 'attack_vera_whip')) return [[{ slot: 'hand_R', state: 'whip' }]];
+  if (hasId('attack')) return [[{ slot: 'hand_R', state: 'any_equipped' }]];
+  return undefined;
+}
+
+function clauseSatisfied(
+  bundle: RigCharacterBundle,
+  loadout: Partial<Record<EquipmentSlotId, string | null>>,
+  clause: ActionSlotClause,
+): boolean {
+  const itemId = loadout[clause.slot] ?? null;
+  if (clause.state === 'empty') return itemId === null;
+  if (itemId === null) return false;
+  if (clause.state === 'any_equipped') return true;
+  const classes = typeof clause.state === 'string' ? [clause.state] : clause.state;
+  if (classes.includes('any')) return true;
+  const gear = gearForItem(bundle, itemId);
+  const weaponClass = gear === undefined ? 'any' : gearWeaponClass(gear);
+  return classes.includes(weaponClass);
+}
+
+function describeExpectedState(state: ActionSlotClause['state']): string {
+  if (typeof state === 'string') return state === 'any_equipped' ? 'any_equipped' : state;
+  return state.join('|');
+}
+
+function describeClauseFailure(
+  bundle: RigCharacterBundle,
+  loadout: Partial<Record<EquipmentSlotId, string | null>>,
+  clause: ActionSlotClause,
+): string {
+  const itemId = loadout[clause.slot] ?? null;
+  if (itemId === null) return `${clause.slot} must be ${describeExpectedState(clause.state)} (current: empty)`;
+  if (clause.state === 'empty') return `${clause.slot} must be empty (current: ${itemId})`;
+  const gear = gearForItem(bundle, itemId);
+  const weaponClass = gear === undefined ? 'any' : gearWeaponClass(gear);
+  return `${clause.slot} must be ${describeExpectedState(clause.state)} (current: ${itemId} (${weaponClass}))`;
+}
+
+function evaluateRequirement(
+  bundle: RigCharacterBundle,
+  loadout: Partial<Record<EquipmentSlotId, string | null>>,
+  requirement: ActionSlotRequirement,
+): { matchedBySlots: EquipmentSlotId[] } | { missingReason: string } {
+  const clauseFailures: string[] = [];
+  for (const clause of requirement) {
+    const failures = clause
+      .filter((condition) => !clauseSatisfied(bundle, loadout, condition))
+      .map((condition) => describeClauseFailure(bundle, loadout, condition));
+    if (failures.length === 0) {
+      const matchedBySlots: EquipmentSlotId[] = [];
+      for (const condition of clause) {
+        if (!matchedBySlots.includes(condition.slot)) matchedBySlots.push(condition.slot);
+      }
+      return { matchedBySlots };
+    }
+    clauseFailures.push(failures.join(' and '));
+  }
+  return { missingReason: clauseFailures.length === 0 ? 'no requirement clause is declared' : clauseFailures.join(' or ') };
+}
+
+export function evaluateActionAvailability(
+  bundle: RigCharacterBundle,
+  loadout: Partial<Record<EquipmentSlotId, string | null>>,
+): { unlocked: { id: string; matchedBySlots: EquipmentSlotId[] }[]; locked: { id: string; missingReason: string }[] } {
+  const unlocked: { id: string; matchedBySlots: EquipmentSlotId[] }[] = [];
+  const locked: { id: string; missingReason: string }[] = [];
+  for (const [id, action] of Object.entries(bundle.actions)) {
+    const taxonomy = inferActionTaxonomy(id, action.taxonomy);
+    const requirements = inferActionRequirements(id, taxonomy);
+    if (requirements === undefined) {
+      unlocked.push({ id, matchedBySlots: [] });
+      continue;
+    }
+    const evaluation = evaluateRequirement(bundle, loadout, requirements);
+    if ('matchedBySlots' in evaluation) unlocked.push({ id, matchedBySlots: evaluation.matchedBySlots });
+    else locked.push({ id, missingReason: evaluation.missingReason });
+  }
+  return { unlocked, locked };
 }
 
 export function resolveActionId(bundle: RigCharacterBundle, idOrAlias: string): string | null {
