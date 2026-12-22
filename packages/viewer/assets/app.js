@@ -411,6 +411,10 @@ export function cycleWeaponChoice(currentWeapon, weaponIds, backwards = false) {
   const next = (index + (backwards ? -1 : 1) + choices.length) % choices.length;
   return choices[next] ?? null;
 }
+export function syncHeadgearPicker(select, bundle) {
+  const picker = select?.closest('.equipment-pick');
+  if (picker) picker.hidden = Object.keys(bundle.hats ?? {}).length === 0;
+}
 export function equipmentStatusCopy({ slotId, gearLabel, target, socketId }) {
   const bare = slotId === 'headgear' ? 'Bare head' : 'Bare hand';
   if (target === 'hair') return `Hair top · ${socketId}`;
@@ -2774,6 +2778,7 @@ export async function startStudio() {
     for (const gear of Object.values(bundle.weapons ?? {})) equipmentWeapon.append(new Option(gear.label, gear.id));
     equipmentHeadgear.replaceChildren(new Option('Bare head', ''));
     for (const gear of Object.values(bundle.hats ?? {})) equipmentHeadgear.append(new Option(gear.label, gear.id));
+    syncHeadgearPicker(equipmentHeadgear, bundle);
   }
 
   function syncEquipmentUi() {

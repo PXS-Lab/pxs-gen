@@ -154,6 +154,10 @@ interface ViewerAppModule {
   ): string;
   cycleWeaponChoice(currentWeapon: string | null, weaponIds: readonly string[], backwards?: boolean): string | null;
   equipmentStatusCopy(input: { slotId: string; gearLabel: string | null; target: string; socketId: string }): string;
+  syncHeadgearPicker(
+    select: { closest(selector: string): { hidden?: boolean } | null } | null,
+    bundle: { hats?: Record<string, unknown> },
+  ): void;
   directionModeForAction(action: unknown): 'side2' | 'topdown4' | 'iso8';
   resolveDirectionChange(action: unknown, requested: string, currentDir?: string): {
     accepted: boolean;
@@ -1405,6 +1409,19 @@ test('binder reset focus falls back to Bind when available', async () => {
   const reset = control(false);
   assert.equal(app.vfxBinderFallbackTarget(control(true), reset), reset, 'disabled Bind falls back to Reset');
   assert.equal(app.vfxBinderFallbackTarget(control(true), control(true)), null);
+});
+
+test('syncHeadgearPicker hides the Slot Editor headgear picker for hatless bundles and restores it', async () => {
+  const app = await loadViewerApp();
+  assert.equal(typeof app.syncHeadgearPicker, 'function', 'missing Viewer export: syncHeadgearPicker');
+  const picker = { hidden: false };
+  const select = { closest: (selector: string) => (selector === '.equipment-pick' ? picker : null) };
+  app.syncHeadgearPicker(select, { hats: {} });
+  assert.equal(picker.hidden, true, 'empty hats hides the headgear picker');
+  app.syncHeadgearPicker(select, { hats: { cozy_hat: { id: 'cozy_hat' } } });
+  assert.equal(picker.hidden, false, 'non-empty hats restores the headgear picker');
+  app.syncHeadgearPicker({ closest: () => null }, { hats: {} });
+  app.syncHeadgearPicker(null, { hats: {} });
 });
 
 test('headgear card pressed state sync updates selected and bare-head cards', async () => {
