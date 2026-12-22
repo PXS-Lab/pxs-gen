@@ -376,6 +376,10 @@ test('definePxsRig registers pxs-rig once with the expected observed attributes'
     'outfit',
     'weapon',
     'hat',
+    'main-hand',
+    'off-hand',
+    'float-weapon',
+    'back',
     'palette',
     'scale',
     'flip',
@@ -462,6 +466,82 @@ test('<pxs-rig> wires attributes to player state, clears nullable attributes and
   element.disconnectedCallback();
 });
 
+test('<pxs-rig> replays additive slot attributes before connect, updates them, clears on removal, and preserves legacy attributes', () => {
+  raf.reset();
+  const preConnect = mountRig(sideRigWithHat, {
+    weapon: 'iron_sword',
+    hat: 'cozy_hat',
+    'main-hand': 'crystal_staff',
+    'off-hand': 'iron_sword',
+    'float-weapon': 'crystal_staff',
+    'back': 'iron_sword',
+  });
+  const expectedReplay = expectedPlayerFor(sideRigWithHat);
+  expectedReplay.setWeapon('iron_sword');
+  expectedReplay.setHat('cozy_hat');
+  expectedReplay.setMainHand('crystal_staff');
+  expectedReplay.setOffHand('iron_sword');
+  expectedReplay.setFloatWeapon('crystal_staff');
+  expectedReplay.setBack('iron_sword');
+  raf.tick(0);
+  expectedReplay.step(0);
+  assert.deepEqual(
+    Array.from(preConnect.context.lastDraw.image.data),
+    Array.from(expectedReplay.renderFrame().rgba),
+    'pre-connect additive attributes replay after legacy weapon/hat and win on conflicts',
+  );
+  preConnect.element.disconnectedCallback();
+
+  raf.reset();
+  const legacyOnly = mountRig(sideRigWithHat, { weapon: 'iron_sword', hat: 'cozy_hat' });
+  const expectedLegacy = expectedPlayerFor(sideRigWithHat);
+  expectedLegacy.setWeapon('iron_sword');
+  expectedLegacy.setHat('cozy_hat');
+  raf.tick(0);
+  expectedLegacy.step(0);
+  assert.deepEqual(
+    Array.from(legacyOnly.context.lastDraw.image.data),
+    Array.from(expectedLegacy.renderFrame().rgba),
+    'absent additive attributes preserve legacy weapon/hat replay',
+  );
+  legacyOnly.element.disconnectedCallback();
+
+  raf.reset();
+  const { element, context } = mountRig(sideRigWithHat);
+  const expected = expectedPlayerFor(sideRigWithHat);
+  raf.tick(0);
+  expected.step(0);
+  assert.deepEqual(Array.from(context.lastDraw.image.data), Array.from(expected.renderFrame().rgba));
+
+  const steps: Array<[string, string | null, () => void]> = [
+    ['main-hand', 'iron_sword', () => expected.setMainHand('iron_sword')],
+    ['off-hand', 'crystal_staff', () => expected.setOffHand('crystal_staff')],
+    ['float-weapon', 'iron_sword', () => expected.setFloatWeapon('iron_sword')],
+    ['back', 'crystal_staff', () => expected.setBack('crystal_staff')],
+    ['main-hand', null, () => expected.setMainHand(null)],
+    ['off-hand', null, () => expected.setOffHand(null)],
+    ['float-weapon', null, () => expected.setFloatWeapon(null)],
+    ['back', null, () => expected.setBack(null)],
+    ['weapon', 'iron_sword', () => expected.setWeapon('iron_sword')],
+    ['hat', 'cozy_hat', () => expected.setHat('cozy_hat')],
+    ['weapon', null, () => expected.setWeapon(null)],
+    ['hat', null, () => expected.setHat(null)],
+  ];
+  for (const [name, value, apply] of steps) {
+    if (value === null) element.removeAttribute(name);
+    else element.setAttribute(name, value);
+    apply();
+    raf.tick(0);
+    expected.step(0);
+    assert.deepEqual(
+      Array.from(context.lastDraw.image.data),
+      Array.from(expected.renderFrame().rgba),
+      `after ${name}=${String(value)}`,
+    );
+  }
+  element.disconnectedCallback();
+});
+
 test('<pxs-rig> paused halts scheduling and disconnect stops it', () => {
   raf.reset();
   const { element, context } = mountRig(sideRig);
@@ -498,6 +578,7 @@ test('<pxs-rig> paused attribute changes render one immediate frame without extr
     ['outfit', 'mage_robe', () => expected.setOutfit('mage_robe')],
     ['palette', 'frost', () => expected.setPalette('frost')],
     ['action', 'walk', () => expected.play('walk')],
+    ['main-hand', 'iron_sword', () => expected.setMainHand('iron_sword')],
   ];
   for (const [name, value, apply] of steps) {
     const drawsBefore: number = context.draws.length;

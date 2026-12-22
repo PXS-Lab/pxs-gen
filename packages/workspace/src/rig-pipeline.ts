@@ -29,6 +29,7 @@ import {
   type SemanticGroup,
 } from './indexed-palette.ts';
 import { resizeNearest, mirrorRgbaX, type GearSprite, type HairLayerSprite, type MountKind, type RgbaSprite, type RigLayerKey } from './rig-compositor.ts';
+import { closeFullHeadSeam, occludeFullHeadBase } from './full-head-outfit.ts';
 import { getRigProfile, PROFILE_ARCHETYPE, SOCKET_IDS, type ActionWeaponSocket, type BundleSlotSchema, type EquipmentSlotId, type HairOcclusionMode, type HeadHairSplit, type RigProfile, type RigProfileId, type SocketId, type WeaponGrip } from './rig-profile.ts';
 import type { RigIndicesCodec, SerializedIndexedLayer, SerializedIndexedSprite } from './rig-types.ts';
 import type { SlotOverrides } from './rig-slots.ts';
@@ -64,6 +65,12 @@ export interface SerializedLayerSet {
 export interface SerializedOutfitInfo {
   id: string;
   label: string;
+  /** Outfit coverage; defaults to 'body'. */
+  coverage?: 'body' | 'full_head';
+  /** Hair/head occlusion; defaults to 'none' for body and 'full' for full_head. */
+  headOcclude?: 'none' | 'top' | 'full';
+  /** Suppress headwear attachments; defaults to true for full_head. */
+  suppressesHeadgear?: boolean;
 }
 
 export type { RigLayerKey } from './rig-compositor.ts';
@@ -163,7 +170,7 @@ export interface SerializedGear {
   offset: { x: number; y: number };
   nativeSize: [number, number];
   targetSize: [number, number];
-  /** Headgear hair occlusion mode; non-headwear gear is 'accessory'. */
+  /** Headgear hair occlusion mode; non-headwear gear is 'accessory'. 'helmet' is deprecated and retained for decoder compatibility. */
   hairMode: HairOcclusionMode;
   sprite: SerializedIndexedSprite;
 }
@@ -251,6 +258,12 @@ export interface RawOutfitInput {
   rawPaths?: Record<string, string>;
   /** Per-action, per-direction raw sheet path(s) for multi-direction actions. */
   directionRawPaths?: Record<string, Record<string, string | readonly string[]>>;
+  /** Outfit coverage; defaults to 'body'. */
+  coverage?: 'body' | 'full_head';
+  /** Hair/head occlusion; defaults to 'none' for body and 'full' for full_head. */
+  headOcclude?: 'none' | 'top' | 'full';
+  /** Suppress headwear attachments; defaults to true for full_head. */
+  suppressesHeadgear?: boolean;
 }
 
 export interface RawGearInput {
@@ -772,15 +785,21 @@ function buildOutfitLayerFrame(
   profile: RigProfile,
   cell: number,
   headDy = 0,
+  fullHead = false,
 ): RgbaSprite {
   const out = emptyCellFrame(cell);
   const neckCut = Math.min(cell, Math.max(0, Math.ceil(profile.neckY * cell) + headDy));
-  for (let y = neckCut; y < cell; y += 1) {
+  const copyStartY = fullHead ? 0 : neckCut;
+  for (let y = copyStartY; y < cell; y += 1) {
     for (let x = 0; x < cell; x += 1) {
       const p = (y * cell + x) * 4;
       if (alignedRaw.rgba[p + 3]! < 128) continue;
       copyPixel(out.rgba, p, alignedRaw.rgba, p);
     }
+  }
+  if (fullHead) {
+    closeFullHeadSeam(out, baseFrame, neckCut, cell);
+    occludeFullHeadBase(out, baseFrame, neckCut, cell);
   }
   const source = new Uint8Array(out.rgba);
   for (let y = neckCut; y < cell; y += 1) {
@@ -1523,7 +1542,15 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
   // --- Z3 outfit layers (independent native palette/LUT, strictly transparent above neckY) ---
   const outfitCatalog: Record<string, SerializedOutfitInfo> = {};
   for (const outfit of input.outfits ?? []) {
-    outfitCatalog[outfit.id] = { id: outfit.id, label: outfit.label };
+    const coverage = outfit.coverage ?? 'body';
+    const defaultHeadOcclude = coverage === 'full_head' ? 'full' : 'none';
+    const defaultSuppressesHeadgear = coverage === 'full_head';
+    const info: SerializedOutfitInfo = { id: outfit.id, label: outfit.label };
+    if (coverage !== 'body') info.coverage = coverage;
+    if (outfit.headOcclude !== undefined && outfit.headOcclude !== defaultHeadOcclude) info.headOcclude = outfit.headOcclude;
+    if (outfit.suppressesHeadgear !== undefined && outfit.suppressesHeadgear !== defaultSuppressesHeadgear) info.suppressesHeadgear = outfit.suppressesHeadgear;
+    outfitCatalog[outfit.id] = info;
+    const fullHead = coverage === 'full_head';
     for (const entry of runtime) {
       const rawPathValue = entry.multiDir
         ? outfit.directionRawPaths?.[entry.id]?.[entry.direction!]
@@ -1546,6 +1573,16 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         if (isQuad) {
           shifts.push({ dx: 0, dy: 0 });
           frames.push(copyQuadOutfitFrame(moving, cell));
+        } else if (fullHead) {
+          shifts.push({ dx: 0, dy: 0 });
+          frames.push(buildOutfitLayerFrame(
+            moving,
+            entry.baseFrames[f]!,
+            profile,
+            cell,
+            entry.frameHeadDys[f]!,
+            true,
+          ));
         } else {
           const shift = usesFaceAlignment(entry.direction, entry.baseFrames[f]!, profile, cell)
             ? alignFrameToReference(entry.baseFrames[f]!, moving, profile, cell)

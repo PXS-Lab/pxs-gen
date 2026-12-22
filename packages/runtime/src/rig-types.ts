@@ -29,6 +29,7 @@ export type EquipmentSlotId = 'hand_R' | 'hand_L' | 'weapon_float' | 'back' | 'h
 export type EquipmentSlotLoadout = Partial<Record<EquipmentSlotId, string | null>>;
 export type WeaponGrip = '1h' | '2h' | 'offhand' | 'float';
 export type SocketLayer = 'back' | 'front';
+/** 'helmet' is deprecated and retained for decoder compatibility; prefer outfit headOcclude. */
 export type HairOcclusionMode = 'helmet' | 'hat' | 'accessory';
 export type WeaponCarryMode = 'float' | 'back' | 'hand';
 export type ActionWeaponSocket = 'weapon_float' | 'hand_R';
@@ -128,6 +129,12 @@ export interface SerializedLayerSet {
 export interface SerializedOutfitInfo {
   id: string;
   label: string;
+  /** Outfit coverage; defaults to 'body'. */
+  coverage?: 'body' | 'full_head';
+  /** Hair/head occlusion; defaults to 'none' for body and 'full' for full_head. */
+  headOcclude?: 'none' | 'top' | 'full';
+  /** Suppress headwear attachments; defaults to true for full_head. */
+  suppressesHeadgear?: boolean;
 }
 
 export interface SerializedActionDirection {
@@ -182,7 +189,7 @@ export interface SerializedGear {
   offset: { x: number; y: number };
   nativeSize: [number, number];
   targetSize: [number, number];
-  /** Headgear hair occlusion mode; non-headwear gear is 'accessory'. */
+  /** Headgear hair occlusion mode; non-headwear gear is 'accessory'. 'helmet' is deprecated and retained for decoder compatibility. */
   hairMode?: HairOcclusionMode;
   /** Legacy pre-hairMode flag (true -> 'hat', false -> 'accessory'). */
   hidesHairTop?: boolean;

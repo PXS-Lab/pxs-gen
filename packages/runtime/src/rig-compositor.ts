@@ -42,7 +42,7 @@ export interface GearSprite extends RgbaSprite {
   rotateWithSocket?: boolean;
   /** Item's upright axis angle in screen coords; upright = -90deg (top = -Y). */
   defaultAxisDeg?: number;
-  /** Headgear hair occlusion mode: helmet hides back+top, hat hides top, accessory keeps all. */
+  /** Headgear hair occlusion mode: helmet hides back+top, hat hides top, accessory keeps all. 'helmet' is deprecated and retained for decoder compatibility. */
   hairMode?: HairOcclusionMode;
   /** Legacy pre-hairMode flag (true -> 'hat', false -> 'accessory'). */
   hidesHairTop?: boolean;
@@ -94,6 +94,10 @@ export const DEFAULT_Z_ORDER: readonly RigLayerKey[] = ['back', 'hair_back', 'ba
 export interface ComposeOptions {
   /** Z2 complete bald base_body sprite (contains full head/face/body; never dug out). */
   base: RgbaSprite;
+  /** Hair occlusion from the active outfit: 'full' hides bangs/back/top, 'top' hides hair_top. */
+  headOcclude?: 'none' | 'top' | 'full';
+  /** Drops mount:'headwear' attachments before hair-mode resolution. */
+  suppressHeadgear?: boolean;
   sockets?: Readonly<Partial<Record<SocketId, SocketPose>>>;
   attachments?: readonly Attachment[];
   unifiedOutline?: boolean;
@@ -273,7 +277,10 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
   const base = options.base;
   const w = base.width, h = base.height;
   const dest: RgbaSprite = { width: w, height: h, rgba: new Uint8Array(w * h * 4) };
-  const attachments = options.attachments ?? [];
+  const rawAttachments = options.attachments ?? [];
+  const attachments = options.suppressHeadgear
+    ? rawAttachments.filter((att) => att.gear.mount !== 'headwear')
+    : rawAttachments;
   const sockets = options.sockets ?? {};
   const vfxFrames = options.showVfx === false || options.vfxBank === undefined
     || options.vfxRefs === undefined || options.vfxRefs.length === 0
@@ -341,9 +348,10 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
   const topTransform = options.hairTop;
   const headMode = headgearHairMode(attachments);
   const manual = options.hairVisibility ?? {};
-  const showBangs = manual.bangs !== false;
-  const showBack = manual.back !== false && headMode !== 'helmet';
-  const showTop = manual.top !== false && (headMode === null || headMode === 'accessory');
+  const headOcclude = options.headOcclude ?? 'none';
+  const showBangs = manual.bangs !== false && headOcclude !== 'full';
+  const showBack = manual.back !== false && headMode !== 'helmet' && headOcclude !== 'full';
+  const showTop = manual.top !== false && (headMode === null || headMode === 'accessory') && headOcclude !== 'full' && headOcclude !== 'top';
   const topTransformed = showTop && topTransform !== undefined;
   const drawHairTop = (): void => {
     if (!hair || !showTop || topTransform === undefined) return;

@@ -45,6 +45,7 @@ export { emitAction, renderSide2Frame, solve2BoneIkYZ, encodePartMask, PART_MASK
 export type { ActionSpec, ActionKeyframe, EmittedAction, ActionSockets, FrameSockets, SocketPose } from './ik-emitter.ts';
 export { SIDE_CHIBI_64_ACTION_PRESETS } from './action-presets.ts';
 export { composeRigFrame, composeRigStrip, applyUnifiedOutline, resizeNearest, mirrorRgbaX, drawGear } from './rig-compositor.ts';
+export { closeFullHeadSeam, occludeFullHeadBase } from './full-head-outfit.ts';
 export type { RgbaSprite, GearSprite, HairLayerSprite, HairLayerSprites, HairLayerVisibility, Attachment, ComposeOptions, HairTopTransform } from './rig-compositor.ts';
 export { compileRigCharacter, extractGearSticker, serializedToIndexed, renderSerialized, renderHairLayer, renderOutfitLayer, renderIndexedLayer, serializeIndexed, resolveActionDirection, PROFILE_ARCHETYPE } from './rig-pipeline.ts';
 export type { CompileRigInput, RawActionInput, RawActionDirectionInput, RawOutfitInput, ResolvedActionDirection, RigCharacterBundle, RigLayerKey, SerializedAction, SerializedActionDirection, SerializedActionMulti, SerializedActionSingle, SerializedGear, SerializedHairFrame, SerializedHairLayers, SerializedIndexedLayer, SerializedIndexedSprite, SerializedLayerSet, SerializedOutfitInfo, RigTelemetry } from './rig-pipeline.ts';

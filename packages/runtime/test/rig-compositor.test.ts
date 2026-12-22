@@ -252,6 +252,61 @@ test('composeRigFrame applies helmet > hat > accessory occlusion and manual hair
   assert.deepEqual(pixel(manualTop, 3, 3), [...YELLOW], 'manual hairVisibility hides back/top but keeps bangs');
 });
 
+test('composeRigFrame applies headOcclude top/full and suppressHeadgear while preserving non-headwear attachments', () => {
+  const base = withHole(solid(8, 8, RED), 3, 3);
+  const hair = syntheticHair(solid(8, 8, BLUE), solid(8, 8, YELLOW), solid(8, 8, MAGENTA));
+  const sockets: Partial<Record<SocketId, SocketPose>> = {
+    head_top: { x: 0, y: 0, z: 0.5, angleDeg: 0, layer: 'front' },
+    hand_R: { x: 6, y: 6, z: 0.4, angleDeg: 0, layer: 'front' },
+  };
+  const headgear: NonNullable<ComposeOptions['attachments']>[number] = {
+    gear: gear(solid(2, 2, WHITE), 'headwear', { hairMode: 'helmet' }),
+    socket: 'head_top',
+  };
+  const weapon: NonNullable<ComposeOptions['attachments']>[number] = {
+    gear: gear(solid(2, 2, CYAN), 'weapon_grip', { rotateWithSocket: false }),
+    socket: 'hand_R',
+  };
+
+  const none = composeRigFrame({ base, hair, sockets });
+  assert.deepEqual(pixel(none, 3, 3), [...MAGENTA], 'default occlusion keeps hair_top over the base hole');
+
+  const top = composeRigFrame({ base, hair, sockets, headOcclude: 'top', hairVisibility: { top: true } });
+  assert.deepEqual(pixel(top, 3, 3), [...YELLOW], 'headOcclude top hides hair_top despite manual hairVisibility');
+
+  const full = composeRigFrame({
+    base,
+    hair,
+    sockets,
+    headOcclude: 'full',
+    hairVisibility: { bangs: true, back: true, top: true },
+  });
+  assert.deepEqual(pixel(full, 3, 3), [...CLEAR], 'headOcclude full hides every hair layer despite manual hairVisibility');
+
+  const suppressed = composeRigFrame({
+    base,
+    hair,
+    sockets,
+    attachments: [headgear, weapon],
+    suppressHeadgear: true,
+    hairVisibility: { bangs: false, top: false },
+  });
+  assert.deepEqual(pixel(suppressed, 3, 3), [...BLUE], 'suppressed helmet no longer hides hair_back');
+  assert.deepEqual(pixel(suppressed, 0, 0), [...RED], 'headwear attachment is removed before rendering');
+  assert.deepEqual(pixel(suppressed, 6, 6), [...CYAN], 'non-headwear attachment is preserved');
+
+  const active = composeRigFrame({
+    base,
+    hair,
+    sockets,
+    attachments: [headgear, weapon],
+    hairVisibility: { bangs: false, top: false },
+  });
+  assert.deepEqual(pixel(active, 3, 3), [...CLEAR], 'active helmet still hides hair_back');
+  assert.deepEqual(pixel(active, 0, 0), [...WHITE], 'active headwear renders');
+  assert.deepEqual(pixel(active, 6, 6), [...CYAN], 'weapon renders alongside headwear');
+});
+
 test('composeRigFrame applies hairTop dx/dy/scale/layer transforms', () => {
   const base = solid(8, 8, RED);
   const hair = syntheticHair(solid(8, 8, CLEAR), solid(8, 8, CLEAR), solid(4, 4, MAGENTA));

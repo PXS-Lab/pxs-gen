@@ -931,6 +931,10 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
     if (outfitSet && outfitFrame) {
       outfit = renderLayerCached(outfitFrame, outfitSet);
     }
+    const outfitInfo = outfitId === null ? undefined : bundle.outfits?.[outfitId];
+    const outfitCoverage = outfitInfo?.coverage ?? 'body';
+    const headOcclude = outfitInfo?.headOcclude ?? (outfitCoverage === 'full_head' ? 'full' : 'none');
+    const suppressHeadgear = outfitInfo?.suppressesHeadgear ?? (outfitCoverage === 'full_head');
 
     const attachments: Attachment[] = [];
     let hatResolvedMode: HairOcclusionMode | null = null;
@@ -981,6 +985,7 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
       if (!socket) continue;
       const resolvedGear = resolveGearSlot(overrides, overrideSlotId, gear, socket, actionId, frameIndex);
       if (spec.kind === 'hat') {
+        if (suppressHeadgear) continue;
         hatResolvedMode = resolvedGear.hairMode;
         const effectiveHatMode = hairModeOverride ?? resolvedGear.hairMode;
         attachments.push(toAttachment(gear, socketId, resolvedGear, effectiveHatMode));
@@ -990,6 +995,7 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
     }
 
     const effectiveHairMode = hairModeOverride ?? hatResolvedMode;
+    const fullOcclusion = headOcclude === 'full';
     const hairTop = resolveHairTopSlot(overrides, actionId, frameIndex);
     const hairTopTransform: HairTopTransform = {
       dx: hairTop.dx,
@@ -1006,10 +1012,12 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
       attachments,
       ...(outfit === undefined ? {} : { outfit }),
       ...(hair === undefined ? {} : { hair }),
+      headOcclude,
+      suppressHeadgear,
       hairVisibility: {
-        bangs: true,
-        back: effectiveHairMode !== 'helmet',
-        top: effectiveHairMode === null || effectiveHairMode === 'accessory',
+        bangs: !fullOcclusion,
+        back: !fullOcclusion && effectiveHairMode !== 'helmet',
+        top: !fullOcclusion && (effectiveHairMode === null || effectiveHairMode === 'accessory'),
       },
       ...(hair === undefined || !hairTop.active ? {} : { hairTop: hairTopTransform }),
       zOrder: view.zOrder ?? DEFAULT_Z_ORDER,

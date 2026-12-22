@@ -743,6 +743,65 @@ test('legacy hidesHairTop headgear hides hair_top unless hairMode overrides', ()
   assertSameFrame(accessoryPlayer.renderFrame(), accessoryReference, 'hairMode wins over hidesHairTop');
 });
 
+test('full_head outfits suppress selected headgear and restore it on body outfits', () => {
+  const bundle = structuredClone(SIDE_WITH_HAT);
+  bundle.outfits = {
+    ...bundle.outfits,
+    full_helm: { id: 'full_helm', label: 'Full Helm', coverage: 'full_head' },
+  };
+
+  const player = createRigPlayer(bundle);
+  player.setOutfit('adventurer_tunic');
+  player.setHat('cozy_hat');
+  const bodyWithHat = player.renderFrame();
+
+  const bodyNoHat = createRigPlayer(bundle);
+  bodyNoHat.setOutfit('adventurer_tunic');
+  bodyNoHat.setHat(null);
+  assert.notDeepEqual(bodyWithHat.rgba, bodyNoHat.renderFrame().rgba, 'body outfit renders the selected headgear');
+
+  player.setOutfit('full_helm');
+  assert.equal(player.getSlots().headgear, 'cozy_hat', 'full_head keeps the selected headgear');
+  const fullHead = player.renderFrame();
+  const fullHeadNoHat = createRigPlayer(bundle);
+  fullHeadNoHat.setOutfit('full_helm');
+  fullHeadNoHat.setHat(null);
+  assertSameFrame(fullHead, fullHeadNoHat.renderFrame(), 'full_head suppresses headgear rendering');
+
+  const noOccludeBundle = structuredClone(bundle);
+  noOccludeBundle.outfits = {
+    ...noOccludeBundle.outfits,
+    full_helm: { id: 'full_helm', label: 'Full Helm', coverage: 'full_head', headOcclude: 'none' },
+  };
+  const noOcclude = createRigPlayer(noOccludeBundle);
+  noOcclude.setOutfit('full_helm');
+  noOcclude.setHat(null);
+  assert.notDeepEqual(fullHeadNoHat.renderFrame().rgba, noOcclude.renderFrame().rgba, 'full_head defaults to full head occlusion');
+
+  player.setOutfit('adventurer_tunic');
+  assert.equal(player.getSlots().headgear, 'cozy_hat', 'headgear selection survives the outfit round trip');
+  assertSameFrame(player.renderFrame(), bodyWithHat, 'switching back to a body outfit restores the headgear');
+
+  const explicitBundle = structuredClone(SIDE_WITH_HAT);
+  explicitBundle.outfits = {
+    ...explicitBundle.outfits,
+    full_visible: {
+      id: 'full_visible',
+      label: 'Full Visible',
+      coverage: 'full_head',
+      headOcclude: 'top',
+      suppressesHeadgear: false,
+    },
+  };
+  const explicit = createRigPlayer(explicitBundle);
+  explicit.setOutfit('full_visible');
+  explicit.setHat('cozy_hat');
+  const explicitNoHat = createRigPlayer(explicitBundle);
+  explicitNoHat.setOutfit('full_visible');
+  explicitNoHat.setHat(null);
+  assert.notDeepEqual(explicit.renderFrame().rgba, explicitNoHat.renderFrame().rgba, 'suppressesHeadgear false keeps headgear visible');
+});
+
 test('RigPlayer defaults VFX on, follows action frames and palettes, and toggles without touching legacy pixels', () => {
   const vfxBank = makeVfxBank(makeVfxAsset('test_arc', [0, 0, 0, 0, 1, 1, 1, 1]));
   const player = createRigPlayer(makeBundle(vfxBank));

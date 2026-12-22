@@ -9,6 +9,10 @@ const PXS_RIG_ATTRIBUTES = [
   'outfit',
   'weapon',
   'hat',
+  'main-hand',
+  'off-hand',
+  'float-weapon',
+  'back',
   'palette',
   'scale',
   'flip',
@@ -16,7 +20,15 @@ const PXS_RIG_ATTRIBUTES = [
   'show-vfx',
 ] as const;
 
-const PXS_RIG_PLAYER_ATTRIBUTES = ['action', 'direction', 'outfit', 'weapon', 'hat', 'palette'] as const;
+const PXS_RIG_PLAYER_ATTRIBUTES = ['action', 'direction', 'outfit', 'weapon', 'hat', 'main-hand', 'off-hand', 'float-weapon', 'back', 'palette'] as const;
+
+/** Additive slot attributes are skipped during replay when absent so legacy weapon/hat survive. */
+const PXS_RIG_SLOT_ATTRIBUTES: Readonly<Record<string, true>> = {
+  'main-hand': true,
+  'off-hand': true,
+  'float-weapon': true,
+  back: true,
+};
 
 export function definePxsRig(): boolean {
   type StyleLike = {
@@ -165,6 +177,18 @@ export function definePxsRig(): boolean {
         case 'hat':
           player.setHat(present);
           return;
+        case 'main-hand':
+          player.setMainHand(present);
+          return;
+        case 'off-hand':
+          player.setOffHand(present);
+          return;
+        case 'float-weapon':
+          player.setFloatWeapon(present);
+          return;
+        case 'back':
+          player.setBack(present);
+          return;
         case 'palette':
           player.setPalette(present ?? 'original');
           return;
@@ -235,7 +259,9 @@ export function definePxsRig(): boolean {
         showVfx: this.showVfxValue,
       });
       for (const name of PXS_RIG_PLAYER_ATTRIBUTES) {
-        this.applyAttribute(controller.player, name, this.getAttribute(name));
+        const value = this.getAttribute(name);
+        if (value === null && PXS_RIG_SLOT_ATTRIBUTES[name] === true) continue;
+        this.applyAttribute(controller.player, name, value);
       }
       this.attributeChangedCallback('scale', null, this.getAttribute('scale'));
       this.context = context;
