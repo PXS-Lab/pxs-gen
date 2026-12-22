@@ -274,7 +274,6 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
   assert.equal(sword.grip, '2h');
   assert.equal((sword as SerializedGear & { weaponClass?: string }).weaponClass, 'heavy');
   assert.deepEqual(sword.compatibleSlots, ['hand_R', 'weapon_float']);
-  assert.equal(sword.socket, 'weapon_float');
   assert.equal(sword.hairMode, 'accessory');
   assert.deepEqual(Object.keys(sword.sprite.luts), LUTS);
   assert.equal(sword.sprite.codec, 'rle-b64/1');

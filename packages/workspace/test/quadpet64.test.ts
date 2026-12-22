@@ -14,6 +14,7 @@ import {
   type SerializedIndexedLayer,
 } from '../../runtime/src/index.ts';
 import { extractNb3 } from '../src/extract.ts';
+import { QUAD_PET_64_PROFILE } from '../src/rig-profile.ts';
 
 const RIG_URL = new URL('../rigs/quad_pet_64_shiba/rig.json', import.meta.url);
 const VIEWER_URL = new URL('../../viewer/assets/quadpet64-shiba-data.json', import.meta.url);
@@ -31,7 +32,6 @@ const BACK_VIEW_FACE_RGB = [
   [70, 22, 23],
   [223, 132, 122],
 ] as const;
-const QUAD_FOOT_Y = 51;
 const SPIRIT_BELL_BASE: Readonly<Record<'S' | 'SE' | 'E' | 'NE' | 'N', { x: number; y: number }>> = {
   S: { x: 14, y: 18 },
   SE: { x: 9, y: 14 },
@@ -65,6 +65,25 @@ function walkAction(bundle: RigCharacterBundle): WalkAction {
 
 function assertFourLuts(luts: object): void {
   assert.deepEqual(Object.keys(luts).sort(), LUT_KEYS);
+}
+
+function renderGearFrames(
+  bundle: RigCharacterBundle,
+  direction: string,
+  state: { hat: string | null; back: string | null; bell: string | null },
+): Uint8Array[] {
+  const player = createRigPlayer(bundle);
+  player.setOutfit('adventure_bandana');
+  player.setHat(state.hat);
+  player.setBack(state.back);
+  player.setWeapon(state.bell);
+  player.setDirection(direction);
+  const frames: Uint8Array[] = [];
+  for (let frame = 0; frame < 8; frame += 1) {
+    frames.push(player.renderFrame().rgba);
+    player.step(115);
+  }
+  return frames;
 }
 
 function assertEmptyHairLayer(layer: SerializedIndexedLayer, message: string): void {
@@ -315,6 +334,39 @@ test('quad_pet_64_shiba preserves tiny_crown and mini_pack gear and adds float-o
   assert.equal(hashSprite(pack.sprite), '99a60490b1a3f0d0286ac96a5b2df43f0b6aff8cecccbad9d5fb0c3fde8ae086', 'mini_pack Wave 9 sprite bytes');
 });
 
+test('quad_pet_64_shiba legacy setWeapon routes mini_pack to weapon_float while setBack keeps it on back', async () => {
+  const bundle = await loadBundle();
+  const cell = bundle.cell;
+  const legacy = createRigPlayer(bundle);
+  legacy.setOutfit('adventure_bandana');
+  legacy.setDirection('N');
+  legacy.setWeapon('mini_pack');
+  assert.deepEqual(legacy.getSlots(), { weapon_float: 'mini_pack', back: null, headgear: null });
+
+  const floatRoute = createRigPlayer(bundle);
+  floatRoute.setOutfit('adventure_bandana');
+  floatRoute.setDirection('N');
+  floatRoute.setFloatWeapon('mini_pack');
+
+  const backRoute = createRigPlayer(bundle);
+  backRoute.setOutfit('adventure_bandana');
+  backRoute.setDirection('N');
+  backRoute.setBack('mini_pack');
+  assert.deepEqual(backRoute.getSlots(), { weapon_float: null, back: 'mini_pack', headgear: null });
+
+  for (let frame = 0; frame < 8; frame += 1) {
+    const legacyFrame = legacy.renderFrame();
+    const floatFrame = floatRoute.renderFrame();
+    const backFrame = backRoute.renderFrame();
+    assert.equal(legacyFrame.width, cell);
+    assert.deepEqual([...legacyFrame.rgba], [...floatFrame.rgba], `frame ${frame} setWeapon matches setFloatWeapon`);
+    assert.notDeepEqual([...legacyFrame.rgba], [...backFrame.rgba], `frame ${frame} setWeapon differs from setBack`);
+    legacy.step(115);
+    floatRoute.step(115);
+    backRoute.step(115);
+  }
+});
+
 test('quad_pet_64_shiba preserves Wave 9 crown/pack socket calibration in every direction', async () => {
   const bundle = await loadBundle();
   const action = walkAction(bundle);
@@ -357,7 +409,7 @@ test('quad_pet_64_shiba weapon_float hovers with per-frame bob and clears body, 
       assert.equal(pose.y, expectedBase.y + SPIRIT_BELL_BOB[frame]!, `${direction} frame ${frame} weapon_float.y`);
       assert.equal(pose.layer, 'back', `${direction} frame ${frame} weapon_float layer`);
       const bellBottom = pose.y - bell.anchor.y + bell.targetSize[1] - 1;
-      assert.ok(bellBottom <= QUAD_FOOT_Y, `${direction} frame ${frame} bell bottom ${bellBottom} <= footY ${QUAD_FOOT_Y}`);
+      assert.ok(bellBottom <= QUAD_PET_64_PROFILE.footY, `${direction} frame ${frame} bell bottom ${bellBottom} <= footY ${QUAD_PET_64_PROFILE.footY}`);
     }
 
     const render = (weapon: string | null, outfit: string | null): Uint8Array[] => {
@@ -376,22 +428,8 @@ test('quad_pet_64_shiba weapon_float hovers with per-frame bob and clears body, 
     };
     const bodyFrames = render(null, 'adventure_bandana');
     const bellFrames = render('spirit_bell', 'adventure_bandana');
-    const renderGear = (state: { hat: string | null; back: string | null; bell: string | null }): Uint8Array[] => {
-      const player = createRigPlayer(bundle);
-      player.setOutfit('adventure_bandana');
-      player.setHat(state.hat);
-      player.setBack(state.back);
-      player.setWeapon(state.bell);
-      player.setDirection(direction);
-      const frames: Uint8Array[] = [];
-      for (let frame = 0; frame < 8; frame += 1) {
-        frames.push(player.renderFrame().rgba);
-        player.step(115);
-      }
-      return frames;
-    };
-    const crownFrames = renderGear({ hat: 'tiny_crown', back: null, bell: null });
-    const packFrames = renderGear({ hat: null, back: 'mini_pack', bell: null });
+    const crownFrames = renderGearFrames(bundle, direction, { hat: 'tiny_crown', back: null, bell: null });
+    const packFrames = renderGearFrames(bundle, direction, { hat: null, back: 'mini_pack', bell: null });
     for (let frame = 0; frame < 8; frame += 1) {
       const body = bodyFrames[frame]!;
       const withBell = bellFrames[frame]!;
@@ -454,21 +492,6 @@ test('quad_pet_64_shiba renders exact SW/W/NW mirrors in adventure_bandana and z
     return frames;
   };
 
-  const renderGear = (direction: string, state: { hat: string | null; back: string | null; bell: string | null }): Uint8Array[] => {
-    const player = createRigPlayer(bundle);
-    player.setOutfit('adventure_bandana');
-    player.setHat(state.hat);
-    player.setBack(state.back);
-    player.setWeapon(state.bell);
-    player.setDirection(direction);
-    const frames: Uint8Array[] = [];
-    for (let frame = 0; frame < 8; frame += 1) {
-      frames.push(player.renderFrame().rgba);
-      player.step(115);
-    }
-    return frames;
-  };
-
   const rendered = new Map<string, Uint8Array[]>();
   for (const direction of ALL_DIRECTIONS) rendered.set(direction, renderDirection(direction, 'adventure_bandana'));
   for (const [target, source] of MIRRORS) {
@@ -486,7 +509,7 @@ test('quad_pet_64_shiba renders exact SW/W/NW mirrors in adventure_bandana and z
 
   const gearAll = { hat: 'tiny_crown', back: 'mini_pack', bell: 'spirit_bell' };
   const gearRendered = new Map<string, Uint8Array[]>();
-  for (const direction of ALL_DIRECTIONS) gearRendered.set(direction, renderGear(direction, gearAll));
+  for (const direction of ALL_DIRECTIONS) gearRendered.set(direction, renderGearFrames(bundle, direction, gearAll));
   for (const [target, source] of MIRRORS) {
     const sourceFrames = gearRendered.get(source)!;
     const targetFrames = gearRendered.get(target)!;
@@ -526,9 +549,9 @@ test('quad_pet_64_shiba renders exact SW/W/NW mirrors in adventure_bandana and z
         `${direction} frame ${frame} renders three-slot gear`,
       );
     }
-    const crownOnly = renderGear(direction, { hat: 'tiny_crown', back: null, bell: null });
-    const packOnly = renderGear(direction, { hat: null, back: 'mini_pack', bell: null });
-    const bellOnly = renderGear(direction, { hat: null, back: null, bell: 'spirit_bell' });
+    const crownOnly = renderGearFrames(bundle, direction, { hat: 'tiny_crown', back: null, bell: null });
+    const packOnly = renderGearFrames(bundle, direction, { hat: null, back: 'mini_pack', bell: null });
+    const bellOnly = renderGearFrames(bundle, direction, { hat: null, back: null, bell: 'spirit_bell' });
     for (let frame = 0; frame < 8; frame += 1) {
       const base = baseBandana.get(direction)![frame]!;
       const packDiff = diffCount(base, packOnly[frame]!);
@@ -541,7 +564,7 @@ test('quad_pet_64_shiba renders exact SW/W/NW mirrors in adventure_bandana and z
       } else {
         assert.ok(packDiff > 0, `${direction} frame ${frame} mini_pack contributes pixels`);
       }
-      const both = renderGear(direction, { hat: 'tiny_crown', back: 'mini_pack', bell: null })[frame]!;
+      const both = renderGearFrames(bundle, direction, { hat: 'tiny_crown', back: 'mini_pack', bell: null })[frame]!;
       const bothBell = gearRendered.get(direction)![frame]!;
       assert.equal(
         diffCount(both, bothBell),

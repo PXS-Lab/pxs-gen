@@ -200,7 +200,7 @@ test('all shipped rig JSON files are compact', async () => {
   }
 });
 
-test('all 1666 shipped indexed layers use rle-b64/1 and decode at their declared size', async () => {
+test('all shipped indexed layers use rle-b64/1 and decode at their declared size', async () => {
   for (const rig of RIGS) {
     const refs = indexedLayers(await loadRig(rig.path));
     assert.equal(refs.length, rig.layers, `${rig.id} indexed layer count`);
