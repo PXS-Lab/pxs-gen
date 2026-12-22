@@ -1264,10 +1264,15 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         });
       }
     } else {
-      if (!action.rawPath) throw new Error(`action "${action.id}" is missing rawPath`);
+      if (!isQuad && !action.rawPath) throw new Error(`action "${action.id}" is missing rawPath`);
       if (!action.baseRawPath) throw new Error(`action "${action.id}" is missing baseRawPath`);
       if (!action.keyframes) throw new Error(`action "${action.id}" requires keyframes when directions is absent`);
-      directionInputs.push({ rawPath: action.rawPath, baseRawPath: action.baseRawPath, keyframes: action.keyframes, key: action.id });
+      directionInputs.push({
+        ...(action.rawPath === undefined ? {} : { rawPath: action.rawPath }),
+        baseRawPath: action.baseRawPath,
+        keyframes: action.keyframes,
+        key: action.id,
+      });
     }
     const firstKeyframes = action.keyframes ?? directionInputs.map((entry) => entry.keyframes).find((kf) => kf !== undefined);
     const frameDurationMs = action.frameDurationMs ?? firstKeyframes?.frameDurationMs ?? 150;
@@ -1275,8 +1280,11 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     const weaponSocket: ActionWeaponSocket = action.weaponSocket ?? firstKeyframes?.weaponSocket
       ?? (action.id.startsWith('attack') || action.id.startsWith('cast') ? 'hand_R' : 'weapon_float');
     const taxonomy = firstKeyframes?.taxonomy;
-    const layout = isMulti ? profile.virtualGrid.layout : '1x4';
-    let gridFrameCount = layout === '2x4' ? 8 : 4;
+    const layout = isMulti || isQuad ? profile.virtualGrid.layout : '1x4';
+    const firstBaseRawPaths = directionInputs[0]?.baseRawPaths;
+    const expectedFrameCount = isMulti
+      ? layout === '1x4' && firstBaseRawPaths !== undefined ? firstBaseRawPaths.length * 4 : layout === '2x4' ? 8 : 4
+      : isQuad ? 8 : directionInputs[0]!.keyframes!.frames.length;
 
     for (const directionInput of directionInputs) {
       const keyframes = directionInput.keyframes;
@@ -1289,7 +1297,10 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         const stitched = await extractAndStitchCards(directionInput.baseRawPaths, cell, { ...extractOptions, layout: '1x4' }, basePathLabel);
         baseStrip = stitched.strip;
         extractedBase = stitched.telemetry;
-        gridFrameCount = baseStrip.width / cell;
+        const stitchedFrameCount = baseStrip.width / cell;
+        if (stitchedFrameCount !== expectedFrameCount) {
+          throw new Error(`action "${action.id}" direction "${directionInput.direction}" base cards have ${stitchedFrameCount} frames, expected ${expectedFrameCount}`);
+        }
       } else {
         const baseRawPath = directionInput.baseRawPath;
         if (!baseRawPath) throw new Error(`action "${action.id}"${directionInput.direction === undefined ? '' : ` direction ${directionInput.direction}`} is missing baseRawPath`);
@@ -1298,8 +1309,8 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         const { strip, ...telemetry } = extracted;
         extractedBase = telemetry;
         baseStrip = strip;
-        if (baseStrip.width !== cell * gridFrameCount || baseStrip.height !== cell) {
-          throw new Error(`base strip ${baseRawPath} (${baseStrip.width}x${baseStrip.height}) does not match ${gridFrameCount}x${cell}`);
+        if (baseStrip.width !== cell * expectedFrameCount || baseStrip.height !== cell) {
+          throw new Error(`base strip ${baseRawPath} (${baseStrip.width}x${baseStrip.height}) does not match ${expectedFrameCount}x${cell}`);
         }
       }
       const frameCount = baseStrip.width / cell;
@@ -1454,40 +1465,6 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     iterations: 6,
     partIdMask: { ids: combinedBasePrior, width: totalBaseWidth, height: cell },
   });
-  if (runtime.some((entry) => entry.baseStrip.width > cell * 4)) {
-    const exactColors = new Map<string, Rgb>();
-    for (let i = 0; i < totalBaseWidth * cell; i += 1) {
-      if (combinedBase[i * 4 + 3]! < 128) continue;
-      const rgb: Rgb = [combinedBase[i * 4]!, combinedBase[i * 4 + 1]!, combinedBase[i * 4 + 2]!];
-      exactColors.set(rgb.join(','), rgb);
-    }
-    if (exactColors.size > 0 && exactColors.size <= 16) {
-      const colors = [...exactColors.values()];
-      const exactPalette = colors.map((rgb, index) => ({
-        index,
-        rgb,
-        hex: `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`,
-        group: quantizedBase.palette.reduce((best, candidate) => (
-          (candidate.rgb[0] - rgb[0]) ** 2 + (candidate.rgb[1] - rgb[1]) ** 2 + (candidate.rgb[2] - rgb[2]) ** 2
-          < (best.rgb[0] - rgb[0]) ** 2 + (best.rgb[1] - rgb[1]) ** 2 + (best.rgb[2] - rgb[2]) ** 2
-            ? candidate
-            : best
-        )).group,
-        count: 0,
-      }));
-      const exactIndex = new Map(colors.map((rgb, index) => [rgb.join(','), index]));
-      const exactIndices = new Uint8Array(totalBaseWidth * cell).fill(colors.length);
-      for (let i = 0; i < totalBaseWidth * cell; i += 1) {
-        if (combinedBase[i * 4 + 3]! < 128) continue;
-        const rgb: Rgb = [combinedBase[i * 4]!, combinedBase[i * 4 + 1]!, combinedBase[i * 4 + 2]!];
-        exactIndices[i] = exactIndex.get(rgb.join(','))!;
-      }
-      quantizedBase.palette = exactPalette;
-      quantizedBase.indices = exactIndices;
-      quantizedBase.transparentIndex = colors.length;
-      quantizedBase.groups = { hair: [], skin: [], outfit: colors.map((_, index) => index), accent: [], outline: [] };
-    }
-  }
   const baseMeta = paletteMeta(quantizedBase);
 
   // --- Z1/Z4/Z5 hair quantization (independent palette/LUT, diff-derived pixels) ---
@@ -1529,7 +1506,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       if (!rawPathValue || (Array.isArray(rawPathValue) && rawPathValue.length === 0)) {
         throw new Error(`outfit ${outfit.id} is missing raw sheet for action ${entry.key}`);
       }
-      const layout = entry.multiDir ? profile.virtualGrid.layout : '1x4';
+      const layout = entry.multiDir || isQuad ? profile.virtualGrid.layout : '1x4';
       const extractedStrip = entry.multiDir && layout === '1x4' && Array.isArray(rawPathValue)
         ? (await extractAndStitchCards(rawPathValue, cell, { archetype, layout: '1x4', autoPitch, preserveAirLift: entry.preserveAirLift }, `outfit ${outfit.id} action ${entry.key}`)).strip
         : extractNb3(decodePng(await readFile(rawPathValue as string), { maxDimension: 8192 }), { archetype, layout, autoPitch, preserveAirLift: entry.preserveAirLift }).strip;

@@ -63,9 +63,10 @@ const EXISTING_PROFILE_HASHES: Record<string, string> = {
   studio_64_iso8: 'f2898691',
 };
 
+// Eight deterministic fixture colors quantize within the lossy palette's <=3 mean-color envelope.
 const HEROIC_CARD_COLORS: readonly (readonly [RgbTuple, RgbTuple, RgbTuple, RgbTuple])[] = [
-  [[220, 70, 70], [70, 200, 90], [230, 190, 50], [70, 160, 230]],
-  [[220, 140, 50], [150, 210, 90], [200, 90, 120], [120, 170, 220]],
+  [[240, 50, 50], [236, 54, 54], [50, 50, 240], [240, 240, 50]],
+  [[240, 150, 40], [40, 200, 200], [30, 30, 30], [240, 240, 240]],
 ];
 
 const QUAD_DIRECTION_COLORS: Record<string, RgbTuple> = {
@@ -638,6 +639,28 @@ test('heroic_128 stitches two 1x4 cards into eight sequential frames, keeps scal
     /mismatch|match|count|length|card/i,
     'mismatched card counts must reject clearly',
   );
+
+  const crossDirection = {
+    S: { rawPaths: [card0, card1], baseRawPaths: [card0, card1] },
+    E: { rawPaths: [card0], baseRawPaths: [card0] },
+    N: { rawPaths: [card0, card1], baseRawPaths: [card0, card1] },
+  };
+  await assert.rejects(
+    compileRigCharacter({
+      id: 'heroic_128_cross_direction_mismatch_test',
+      profile: heroic,
+      actions: [{
+        id: 'walk',
+        frameDurationMs: 100,
+        loop: true,
+        weaponSocket: 'weapon_float',
+        directions: crossDirection,
+      }],
+      gear: [],
+    }),
+    /frame count|expected 8|has 4 frames/i,
+    'cross-direction frame count mismatch must reject clearly',
+  );
 });
 
 test('quad_pet_64 compiles eight directions with empty hair, full-frame outfit, derived sockets, four LUTs, rle-b64/1, and exact SW/W/NW mirrors', async (t) => {
@@ -806,6 +829,47 @@ test('emitAction renders chibi 2x4 eight-keyframe cards, preserves 1x4, and reje
     () => emitAction({ action: action('quad_pet_64', 8), profile: quad }),
     /quad_iso8/,
   );
+});
+
+test('quad_pet_64 single-direction compile accepts omitted hair path and emits eight transparent hair frames', async (t) => {
+  const ws = await workspaceModule();
+  const quad = exportedProfile(ws, 'QUAD_PET_64_PROFILE');
+  const root = await mkdtemp(join(tmpdir(), 'pxs-wave9-quad-single-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const basePath = join(root, 'base.png');
+  await writeFile(basePath, makeQuadBaseCard(QUAD_DIRECTION_COLORS.S!));
+
+  const bundle = await compileRigCharacter({
+    id: 'quad_pet_64_single_test',
+    profile: quad,
+    actions: [{
+      id: 'walk',
+      baseRawPath: basePath,
+      keyframes: {
+        schemaVersion: 'pxs-action/1',
+        id: 'walk',
+        profile: 'quad_pet_64',
+        frameDurationMs: 100,
+        loop: true,
+        frames: Array.from({ length: 8 }, () => ({})),
+      },
+    }],
+    gear: [],
+  });
+
+  assert.equal(bundle.profile, 'quad_pet_64');
+  const action = bundle.actions.walk!;
+  assert.equal(action.directions, undefined, 'single-direction quad remains scalar');
+  assert.deepEqual([action.strip!.width, action.strip!.height], [64 * 8, 64], 'single-direction quad keeps 2x4 eight-frame layout');
+  assert.equal(action.sockets!.length, 8, 'single-direction quad sockets');
+  const hair = action.hairLayers;
+  assert.ok(hair, 'single-direction quad emits hair containers');
+  assert.equal(hair.frames.length, 8, 'single-direction quad hair frames');
+  for (const frame of hair.frames) {
+    assertEmptyHairLayer(frame.hair_bangs, `frame ${frame.frame} hair_bangs transparent`);
+    assertEmptyHairLayer(frame.hair_back, `frame ${frame.frame} hair_back transparent`);
+    assertEmptyHairLayer(frame.hair_top, `frame ${frame.frame} hair_top transparent`);
+  }
 });
 
 test('workspace slot coordinates accept 128 and reject 129', () => {
