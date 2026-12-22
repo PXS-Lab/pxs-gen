@@ -7,7 +7,7 @@
 
 import { encodePng } from './png.ts';
 
-export type ArchetypeId = 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'side_chibi_64';
+export type ArchetypeId = 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'side_chibi_64' | 'quad_pet_64';
 export type PartKind = 'helm' | 'weapon' | 'shield' | 'cape' | 'generic';
 export type RgbTuple = readonly [number, number, number];
 
@@ -33,6 +33,7 @@ export const FACE_BUDGET: Record<ArchetypeId, FaceBudget> = {
   studio_64: { id: 'studio_64', cell: 64, grid1x4: [160, 90], grid2x4: [180, 135], proportions: '~2.7-head lush studio RPG (~54-59 virtual pixel blocks tall, head ~17-19 blocks wide on a 160x90 1x4 grid, 180x135 2x4 grid, or exact 64x64 ref1)', faceRule: 'Expressive jewel 2x3 colored pixel eyes (dark top lash + colored iris + crisp 1px white specular catchlight) framed by cheek side-locks, soft colored closed 1px outline; ZERO cartoon mouth line, ZERO heavy eyebrows, NEVER simplify to 1x2 dot eyes.' },
   heroic_128: { id: 'heroic_128', cell: 128, grid1x4: [256, 144], proportions: '~3.7-head tall heroic HD tactical pixel (~86-90 virtual pixel blocks tall, head ~21 blocks wide on a 256x144 1x4 grid)', faceRule: 'Clean HD pixel anime eyes, delicate eyebrows, and subtle composed mouth; crisp armor/garment folds.' },
   side_chibi_64: { id: 'side_chibi_64', cell: 64, grid1x4: [192, 108], proportions: '~1.8-head super-deformed 2D side-scroller chibi (~54-58 virtual pixel blocks tall, huge wide head = 50% height, slim narrow body, chubby rounded hands, flat horizontal shoes on a 192x108 1x4 grid)', faceRule: 'Bright porcelain skin with soft rosy cheeks, big glossy anime eyes with white specular shine, tiny cute 1-2px neutral closed dot mouth (NO wide teeth grin!), glossy horizontal hair highlight band, crisp 1px PURE SOLID BLACK (#000000) outer outline around all hair, head, hands, body & shoes.' },
+  quad_pet_64: { id: 'quad_pet_64', cell: 64, grid1x4: [200, 150], grid2x4: [200, 150], proportions: '~2-head stylized quadruped companion (~30-40 virtual pixel blocks wide, ~24-32 blocks tall on a 200x150 2x4 grid; compact rounded body, snout, four short legs, tail)', faceRule: 'Cute animal face: solid dark pixel eyes with 1px white catchlight, small dark nose, optional rosy cheek blush. NO humanoid face proportions, NO hair.' },
 };
 
 export const LIMB_COLORS = { rightNear: [232, 232, 236], leftFar: [70, 78, 92], mid: [150, 150, 156], outline: [0, 0, 0], background: [255, 0, 255] } as const;
@@ -53,6 +54,7 @@ const CARD_GEOMETRY: Record<ArchetypeId, CardGeometry> = {
   studio_64: { footY: 58, centers: [20, 60, 100, 140], baseY: 75, centers2x4: [23, 68, 113, 158], rowBaseY: [60, 127] },
   heroic_128: { footY: 110, centers: [33, 96, 160, 223], baseY: 127 },
   side_chibi_64: { footY: 59, centers: [24, 72, 120, 168], baseY: 92 },
+  quad_pet_64: { footY: 51, centers: [25, 75, 125, 175], baseY: 62, centers2x4: [25, 75, 125, 175], rowBaseY: [62, 137] },
 };
 
 export interface PartStickerSpec { id: string; kind: PartKind; view?: string; }

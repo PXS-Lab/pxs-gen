@@ -21,7 +21,7 @@
 
 import { decodePng, encodePng } from './png.ts';
 
-export type Archetype = 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'side_chibi_64';
+export type Archetype = 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'side_chibi_64' | 'quad_pet_64';
 export type ExtractLayout = 'auto' | '1x4' | '2x4';
 export interface RgbaImage { width: number; height: number; rgba: Uint8Array; }
 export interface GridRgb { width: number; height: number; rgb: Uint8Array; }
@@ -36,18 +36,20 @@ export const ARCH_GRID: Record<Archetype, GridConfig1x4> = {
   studio_64: { cell: 64, foot_y: 58, grid: [160, 90], centers: [20, 60, 100, 140], base_y: 75 },
   heroic_128: { cell: 128, foot_y: 110, grid: [256, 144], centers: [33, 96, 160, 223], base_y: 127 },
   side_chibi_64: { cell: 64, foot_y: 59, grid: [192, 108], centers: [24, 72, 120, 168], base_y: 92 },
+  quad_pet_64: { cell: 64, foot_y: 51, grid: [200, 150], centers: [25, 75, 125, 175], base_y: 62 },
 };
 
 /** 2x4 4:3 single-shot virtual-grid layouts (nb3 ARCH_GRID_2X4 + chibi_24). */
-export const ARCH_GRID_2X4: Record<'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64', GridConfig2x4> = {
+export const ARCH_GRID_2X4: Record<'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'quad_pet_64', GridConfig2x4> = {
   chibi_24: { cell: 24, foot_y: 20, grid: [78, 58], centers: [10, 29, 48, 67], row_base_y: [25, 54], x_bounds: [0, 20, 39, 58, 78], y_bounds: [0, 29, 58] },
   chibi_32: { cell: 32, foot_y: 27, grid: [104, 78], centers: [14, 39, 64, 89], row_base_y: [35, 73], x_bounds: [0, 26, 52, 78, 104], y_bounds: [0, 39, 78] },
   cozy_48: { cell: 48, foot_y: 40, grid: [140, 105], centers: [18, 53, 88, 123], row_base_y: [48, 100], x_bounds: [0, 35, 70, 105, 140], y_bounds: [0, 52, 105] },
   studio_64: { cell: 64, foot_y: 58, grid: [180, 135], centers: [23, 68, 113, 158], row_base_y: [60, 127], x_bounds: [0, 45, 90, 135, 180], y_bounds: [0, 67, 135] },
+  quad_pet_64: { cell: 64, foot_y: 51, grid: [200, 150], centers: [25, 75, 125, 175], row_base_y: [62, 137], x_bounds: [0, 50, 100, 150, 200], y_bounds: [0, 75, 150] },
 };
 
-export interface FrameStat { frame: number; h: number; w: number; tx?: number; ty?: number; y0?: number; y1?: number; footY?: number | null; }
-export interface ExtractTelemetry { archetype: Archetype; layout: '1x4' | '1x4-auto-pitch' | '2x4'; grid: readonly [number, number]; cell: number; leak_pct: number; var_score: number; floatingFootAlert: boolean; nativePitch?: readonly [number, number]; lockHead?: { neckY: number; appliedDx: number[] }; frames: FrameStat[]; }
+export interface FrameStat { frame: number; h: number; w: number; tx?: number; ty?: number; y0?: number; y1?: number; footY?: number | null; clip?: boolean; }
+export interface ExtractTelemetry { archetype: Archetype; layout: '1x4' | '1x4-auto-pitch' | '2x4' | '2x4-quad-fixed-slot'; grid: readonly [number, number]; cell: number; leak_pct: number; var_score: number; floatingFootAlert: boolean; nativePitch?: readonly [number, number]; lockHead?: { neckY: number; appliedDx: number[] }; frames: FrameStat[]; }
 export interface ExtractResult extends ExtractTelemetry { strip: RgbaImage; }
 export interface ExtractOptions { archetype: Archetype; layout?: ExtractLayout; autoPitch?: boolean; lockHead?: boolean; headRatio?: number; preserveAirLift?: boolean; }
 
@@ -277,6 +279,206 @@ function extract4Frames(img: RgbaImage, archetype: Archetype): ExtractResult {
     frames.push({ frame: i + 1, h: fh, w: fw, tx, ty, y0: ty, y1: footY, footY });
   }
   return { archetype, layout: '1x4', grid: cfg.grid, cell, leak_pct: round2(leak_pct), var_score: round2(var_score), floatingFootAlert: floatingFootAlert(frames.map((f) => f.footY ?? null)), frames, strip: { width: cell * 4, height: cell, rgba: stripRgba } };
+}
+
+/** NumPy `np.round` / Python `round` half-even rounding for double values. */
+function roundHalfEven(value: number): number {
+  const floor = Math.floor(value);
+  const diff = value - floor;
+  if (diff > 0.5) return floor + 1;
+  if (diff < 0.5) return floor;
+  return floor % 2 === 0 ? floor : floor + 1;
+}
+
+function roundHalfEvenDigits(value: number, digits: number): number {
+  const factor = 10 ** digits;
+  return roundHalfEven(value * factor) / factor;
+}
+
+/** Exact port of `extract_8_frames_quad_2x4` (NB3 V3 fixed-slot 200x150 quadruped extractor). */
+function extract8FramesQuad2x4(img: RgbaImage): ExtractResult {
+  const gw = 200, gh = 150, cell = 64;
+  const { width: W, height: H, rgba: arr } = img;
+  const px = W / gw, py = H / gh;
+  const f32 = Math.fround;
+
+  const gx = new Float32Array(Math.max(0, W - 1));
+  for (let x = 0; x < W - 1; x += 1) {
+    let sum = 0;
+    for (let y = 0; y < H; y += 1) {
+      const i = (y * W + x) * 4;
+      sum = f32(sum + f32(Math.abs(f32(arr[i] - arr[i + 4]))));
+      sum = f32(sum + f32(Math.abs(f32(arr[i + 1] - arr[i + 5]))));
+      sum = f32(sum + f32(Math.abs(f32(arr[i + 2] - arr[i + 6]))));
+    }
+    gx[x] = f32(sum / Math.max(1, H * 3));
+  }
+  const gy = new Float32Array(Math.max(0, H - 1));
+  for (let y = 0; y < H - 1; y += 1) {
+    let sum = 0;
+    for (let x = 0; x < W; x += 1) {
+      const i = (y * W + x) * 4;
+      sum = f32(sum + f32(Math.abs(f32(arr[i] - arr[i + W * 4]))));
+      sum = f32(sum + f32(Math.abs(f32(arr[i + 1] - arr[i + W * 4 + 1]))));
+      sum = f32(sum + f32(Math.abs(f32(arr[i + 2] - arr[i + W * 4 + 2]))));
+    }
+    gy[y] = f32(sum / Math.max(1, W * 3));
+  }
+
+  const phases = (halfSpan: number): number[] => {
+    const start = -halfSpan, stop = halfSpan, step = (stop - start) / 32;
+    return Array.from({ length: 33 }, (_, i) => (i === 32 ? stop : start + i * step));
+  };
+  let bestOx = 0, bestSx = -1;
+  for (const ox of phases(px * 0.48)) {
+    let sum = 0, count = 0;
+    for (let k = 1; k < gw; k += 1) {
+      const idx = Math.trunc(roundHalfEven(k * px + ox));
+      if (idx >= 0 && idx < gx.length) { sum = f32(sum + gx[idx]); count += 1; }
+    }
+    const s = count > 0 ? f32(sum / count) : NaN;
+    if (s > bestSx) { bestSx = s; bestOx = ox; }
+  }
+  let bestOy = 0, bestSy = -1;
+  for (const oy of phases(py * 0.48)) {
+    let sum = 0, count = 0;
+    for (let k = 1; k < gh; k += 1) {
+      const idx = Math.trunc(roundHalfEven(k * py + oy));
+      if (idx >= 0 && idx < gy.length) { sum = f32(sum + gy[idx]); count += 1; }
+    }
+    const s = count > 0 ? f32(sum / count) : NaN;
+    if (s > bestSy) { bestSy = s; bestOy = oy; }
+  }
+
+  const vgrid = new Uint8Array(gw * gh * 3);
+  const dxH = Math.max(1, Math.trunc(roundHalfEven(px * 0.22)));
+  const dyH = Math.max(1, Math.trunc(roundHalfEven(py * 0.22)));
+  for (let yI = 0; yI < gh; yI += 1) {
+    const cy = Math.trunc(roundHalfEven((yI + 0.5) * py + bestOy));
+    const y0 = Math.max(0, cy - dyH), y1 = Math.min(H, cy + dyH + 1);
+    for (let xI = 0; xI < gw; xI += 1) {
+      const cx = Math.trunc(roundHalfEven((xI + 0.5) * px + bestOx));
+      const x0 = Math.max(0, cx - dxH), x1 = Math.min(W, cx + dxH + 1);
+      const rs: number[] = [], gs: number[] = [], bs: number[] = [];
+      for (let y = y0; y < y1; y += 1) {
+        for (let x = x0; x < x1; x += 1) {
+          const i = (y * W + x) * 4;
+          rs.push(arr[i]); gs.push(arr[i + 1]); bs.push(arr[i + 2]);
+        }
+      }
+      const o = (yI * gw + xI) * 3;
+      if (rs.length === 0) continue;
+      rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
+      const mid = rs.length >> 1;
+      if (rs.length % 2 === 1) {
+        vgrid[o] = rs[mid]; vgrid[o + 1] = gs[mid]; vgrid[o + 2] = bs[mid];
+      } else {
+        vgrid[o] = Math.trunc((rs[mid - 1] + rs[mid]) / 2);
+        vgrid[o + 1] = Math.trunc((gs[mid - 1] + gs[mid]) / 2);
+        vgrid[o + 2] = Math.trunc((bs[mid - 1] + bs[mid]) / 2);
+      }
+    }
+  }
+
+  const rgba = new Uint8Array(gw * gh * 4);
+  const rCh = new Uint8Array(gw * gh), gCh = new Uint8Array(gw * gh), bCh = new Uint8Array(gw * gh);
+  for (let i = 0; i < gw * gh; i += 1) {
+    const r = vgrid[i * 3], g = vgrid[i * 3 + 1], b = vgrid[i * 3 + 2];
+    rCh[i] = r; gCh[i] = g; bCh[i] = b;
+    const mag = r > 165 && b > 155 && g < 105 && r - g > 85 && b - g > 75;
+    rgba[i * 4] = r; rgba[i * 4 + 1] = g; rgba[i * 4 + 2] = b; rgba[i * 4 + 3] = mag ? 0 : 255;
+  }
+
+  const wrapIdx = (y: number, x: number): number => ((y + gh) % gh) * gw + ((x + gw) % gw);
+  const passAdj = (snap: Uint8Array, y: number, x: number): boolean =>
+    snap[wrapIdx(y - 1, x)] === 1 || snap[wrapIdx(y + 1, x)] === 1
+    || snap[wrapIdx(y, x - 1)] === 1 || snap[wrapIdx(y, x + 1)] === 1;
+  const snapshot = (): Uint8Array => {
+    const snap = new Uint8Array(gw * gh);
+    for (let i = 0; i < gw * gh; i += 1) snap[i] = rgba[i * 4 + 3] === 0 ? 1 : 0;
+    return snap;
+  };
+
+  // Second pass: clean soft magenta fringe adjacent to transparent background.
+  let bgSnap = snapshot();
+  for (let y = 0; y < gh; y += 1) {
+    for (let x = 0; x < gw; x += 1) {
+      const i = y * gw + x;
+      if (bgSnap[i] === 1 || !passAdj(bgSnap, y, x)) continue;
+      if (rCh[i] > 135 && bCh[i] > 125 && gCh[i] < 85 && bCh[i] - gCh[i] > 55) rgba[i * 4 + 3] = 0;
+    }
+  }
+
+  // Despill purple/magenta cast on outer dark-brown / charcoal outlines.
+  bgSnap = snapshot();
+  for (let y = 0; y < gh; y += 1) {
+    for (let x = 0; x < gw; x += 1) {
+      const i = y * gw + x;
+      if (bgSnap[i] === 1 || !passAdj(bgSnap, y, x)) continue;
+      const er = rCh[i], eg = gCh[i], eb = bCh[i];
+      if (!(eb > eg + 12 && eg < 105 && er < 170)) continue;
+      rgba[i * 4 + 2] = Math.min(eb, eg + 6);
+      if (er > 115 && eg < 60) rgba[i * 4] = Math.min(er, 92);
+    }
+  }
+
+  // Remove 1px isolated speckles in background.
+  const fgSnap = new Uint8Array(gw * gh);
+  for (let i = 0; i < gw * gh; i += 1) fgSnap[i] = rgba[i * 4 + 3] > 0 ? 1 : 0;
+  for (let y = 0; y < gh; y += 1) {
+    for (let x = 0; x < gw; x += 1) {
+      const i = y * gw + x;
+      if (fgSnap[i] === 0) continue;
+      const nb = fgSnap[wrapIdx(y - 1, x)] + fgSnap[wrapIdx(y + 1, x)]
+        + fgSnap[wrapIdx(y, x - 1)] + fgSnap[wrapIdx(y, x + 1)];
+      if (nb === 0) rgba[i * 4 + 3] = 0;
+    }
+  }
+
+  const stripRgba = new Uint8Array(cell * 8 * cell * 4);
+  const frames: FrameStat[] = [];
+  let leakPx = 0, totalFg = 0;
+  const oxSlot = 7, oySlot = -11;
+  const sx0 = Math.max(0, -oxSlot), sx1 = Math.min(50, cell - oxSlot);
+  const sy0 = Math.max(0, -oySlot), sy1 = Math.min(75, cell - oySlot);
+  for (let f = 0; f < 8; f += 1) {
+    const rF = Math.floor(f / 4), cF = f % 4;
+    const slotX = cF * 50, slotY = rF * 75;
+    const tile = new Uint8Array(cell * cell * 4);
+    for (let sy = sy0; sy < sy1; sy += 1) {
+      const dy = sy + oySlot;
+      for (let sx = sx0; sx < sx1; sx += 1) {
+        const dx = sx + oxSlot;
+        const s = ((slotY + sy) * gw + slotX + sx) * 4, d = (dy * cell + dx) * 4;
+        tile[d] = rgba[s]; tile[d + 1] = rgba[s + 1]; tile[d + 2] = rgba[s + 2]; tile[d + 3] = rgba[s + 3];
+      }
+    }
+    let minX = cell, maxX = -1, minY = cell, maxY = -1, fg = 0, clipped = false;
+    for (let y = 0; y < cell; y += 1) {
+      for (let x = 0; x < cell; x += 1) {
+        const i = (y * cell + x) * 4;
+        if (tile[i + 3] === 0) continue;
+        fg += 1;
+        if (tile[i] > 180 && tile[i + 2] > 165 && tile[i + 1] < 95) leakPx += 1;
+        if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (x === 0 || x === cell - 1 || y === 0 || y === cell - 1) clipped = true;
+      }
+    }
+    totalFg += fg;
+    frames.push({ frame: f, w: fg > 0 ? maxX - minX + 1 : 0, h: fg > 0 ? maxY - minY + 1 : 0, clip: clipped });
+    for (let y = 0; y < cell; y += 1) {
+      stripRgba.set(tile.subarray(y * cell * 4, (y + 1) * cell * 4), (y * cell * 8 + f * cell) * 4);
+    }
+  }
+
+  return {
+    archetype: 'quad_pet_64', layout: '2x4-quad-fixed-slot',
+    grid: [gw, gh], cell,
+    leak_pct: roundHalfEvenDigits(100.0 * leakPx / Math.max(1, totalFg), 2),
+    var_score: 0, floatingFootAlert: false,
+    nativePitch: [roundHalfEvenDigits(px, 3), roundHalfEvenDigits(py, 3)],
+    frames, strip: { width: cell * 8, height: cell, rgba: stripRgba },
+  };
 }
 
 function extract8Frames2x4(img: RgbaImage, archetype: 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64'): ExtractResult {
@@ -784,9 +986,10 @@ export function extractNb3(img: RgbaImage, options: ExtractOptions): ExtractResu
   let layout = options.layout ?? 'auto';
   if (layout === 'auto') layout = img.width / Math.max(1, img.height) < 1.5 && archetype in ARCH_GRID_2X4 ? '2x4' : '1x4';
   let result: ExtractResult;
-  if (layout === '2x4') {
+  if (archetype === 'quad_pet_64') result = extract8FramesQuad2x4(img);
+  else if (layout === '2x4') {
     if (!(archetype in ARCH_GRID_2X4)) throw new Error(`2x4 layout unsupported for archetype ${archetype}`);
-    result = extract8Frames2x4(img, archetype as keyof typeof ARCH_GRID_2X4);
+    result = extract8Frames2x4(img, archetype as Exclude<keyof typeof ARCH_GRID_2X4, 'quad_pet_64'>);
   } else if (options.autoPitch || archetype === 'side_chibi_64') result = extract4FramesAutoPitch(img, archetype, options.preserveAirLift === true);
   else result = extract4Frames(img, archetype);
   if (options.lockHead) {
