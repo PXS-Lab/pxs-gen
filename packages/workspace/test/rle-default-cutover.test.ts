@@ -73,15 +73,15 @@ const RIGS = [
     id: 'heroic_128_pilot',
     path: 'packages/workspace/rigs/heroic_128_pilot/rig.json',
     viewerPath: 'packages/viewer/assets/heroic128-pilot-data.json',
-    layers: 101,
-    rawSha256: 'd179591c50e70b593581fc56c21ef6d99c1cb56c140bcf5dd33eaed59431d177',
+    layers: 125,
+    rawSha256: 'e962c713d7194894b23b0f8b634e87ec91f48af101f98e36ca6b2750638575f3',
   },
   {
     id: 'quad_pet_64_shiba',
     path: 'packages/workspace/rigs/quad_pet_64_shiba/rig.json',
     viewerPath: 'packages/viewer/assets/quadpet64-shiba-data.json',
-    layers: 167,
-    rawSha256: 'ad9884cf40fbb7936ace5cd489828594fb6d2d1fd43038e142861bc07f1fb689',
+    layers: 168,
+    rawSha256: 'f1bd86cd706ea34e8d480e17363a99291d6dd3c6ec30be699084da4a9639be92',
   },
 ] as const;
 
@@ -200,7 +200,7 @@ test('all shipped rig JSON files are compact', async () => {
   }
 });
 
-test('all 1666 shipped indexed layers use rle-b64/1 and decode at their declared size', async () => {
+test('all shipped indexed layers use rle-b64/1 and decode at their declared size', async () => {
   for (const rig of RIGS) {
     const refs = indexedLayers(await loadRig(rig.path));
     assert.equal(refs.length, rig.layers, `${rig.id} indexed layer count`);

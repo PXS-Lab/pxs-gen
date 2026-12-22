@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
@@ -13,6 +14,7 @@ import {
   type SerializedIndexedLayer,
 } from '../../runtime/src/index.ts';
 import { extractNb3 } from '../src/extract.ts';
+import { QUAD_PET_64_PROFILE } from '../src/rig-profile.ts';
 
 const RIG_URL = new URL('../rigs/quad_pet_64_shiba/rig.json', import.meta.url);
 const VIEWER_URL = new URL('../../viewer/assets/quadpet64-shiba-data.json', import.meta.url);
@@ -22,6 +24,25 @@ const ALL_DIRECTIONS = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'] as const;
 const MIRRORS = [['SW', 'SE'], ['W', 'E'], ['NW', 'NE']] as const;
 const LUT_KEYS = ['ember', 'forest', 'frost', 'original'];
 const QUAD_HEAD_BOX = { x0: 0.25, y0: 0.08, x1: 0.75, y1: 0.45 } as const;
+const QUAD_SOCKETS = ['head_top', 'back', 'weapon_float'] as const;
+const QUAD_EQUIPMENT_SLOTS = ['weapon_float', 'back', 'headgear'] as const;
+const SE_E_Z_ORDER = ['base_body', 'back', 'outfit', 'hair_back', 'hair_top', 'front', 'outline'] as const;
+const NE_N_Z_ORDER = ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline'] as const;
+const BACK_VIEW_FACE_RGB = [
+  [70, 22, 23],
+  [223, 132, 122],
+] as const;
+const SPIRIT_BELL_BASE: Readonly<Record<'S' | 'SE' | 'E' | 'NE' | 'N', { x: number; y: number }>> = {
+  S: { x: 14, y: 18 },
+  SE: { x: 9, y: 14 },
+  E: { x: 11, y: 10 },
+  NE: { x: 10, y: 14 },
+  N: { x: 14, y: 16 },
+};
+const SPIRIT_BELL_BOB = [1, -1, 1, -1, 1, -1, 1, -1] as const;
+const MIRROR_SOURCE: Readonly<Record<string, 'S' | 'SE' | 'E' | 'NE' | 'N'>> = {
+  S: 'S', SE: 'SE', E: 'E', NE: 'NE', N: 'N', NW: 'NE', W: 'E', SW: 'SE',
+};
 
 type WalkAction = Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
 interface TelemetryFrame {
@@ -44,6 +65,25 @@ function walkAction(bundle: RigCharacterBundle): WalkAction {
 
 function assertFourLuts(luts: object): void {
   assert.deepEqual(Object.keys(luts).sort(), LUT_KEYS);
+}
+
+function renderGearFrames(
+  bundle: RigCharacterBundle,
+  direction: string,
+  state: { hat: string | null; back: string | null; bell: string | null },
+): Uint8Array[] {
+  const player = createRigPlayer(bundle);
+  player.setOutfit('adventure_bandana');
+  player.setHat(state.hat);
+  player.setBack(state.back);
+  player.setWeapon(state.bell);
+  player.setDirection(direction);
+  const frames: Uint8Array[] = [];
+  for (let frame = 0; frame < 8; frame += 1) {
+    frames.push(player.renderFrame().rgba);
+    player.step(115);
+  }
+  return frames;
 }
 
 function assertEmptyHairLayer(layer: SerializedIndexedLayer, message: string): void {
@@ -149,6 +189,18 @@ test('shipped quad_pet_64_shiba rig is compact and carries the required identity
   assert.equal(bundle.profile, 'quad_pet_64');
   assert.equal(bundle.cell, 64);
   assert.deepEqual(bundle.viewport, { width: 64, height: 72, baseOffsetY: 6 });
+  assert.deepEqual(bundle.slotSchema, {
+    sockets: [...QUAD_SOCKETS],
+    equipmentSlots: [
+      { id: 'weapon_float', label: 'Float Weapon', socket: 'weapon_float', kind: 'weapon', acceptsGrip: ['float'], defaultLayer: 'back' },
+      { id: 'back', label: 'Back', socket: 'back', kind: 'back', defaultLayer: 'back' },
+      { id: 'headgear', label: 'Headgear', socket: 'head_top', kind: 'hat', defaultLayer: 'front' },
+    ],
+    primaryWeaponSlot: 'weapon_float',
+    supportsSwappableHead: false,
+  });
+  assert.deepEqual(bundle.slotSchema?.equipmentSlots.map((slot) => slot.id), [...QUAD_EQUIPMENT_SLOTS]);
+  assert.equal(Object.hasOwn(bundle, 'slotOverrides'), false, 'no legacy mini_pack carryMode workaround');
 });
 
 test('quad_pet_64_shiba walk uses 115ms frames, five canonical directions, rle-b64/1 strips, and four LUTs', async () => {
@@ -204,22 +256,37 @@ test('quad_pet_64_shiba emits empty hair, opt-in adventure_bandana, and eight so
 
     assert.equal(view.sockets.length, 8, `${direction} socket frames`);
     for (const frame of view.sockets) {
+      assert.deepEqual(Object.keys(frame.sockets).sort(), [...QUAD_SOCKETS].sort(), `${direction} frame ${frame.frame} sockets`);
+      assert.equal(Object.hasOwn(frame.sockets, 'hand_R'), false, `${direction} frame ${frame.frame} zero hand_R`);
+      assert.equal(Object.hasOwn(frame.sockets, 'hand_L'), false, `${direction} frame ${frame.frame} zero hand_L`);
       const headTop = frame.sockets.head_top;
       const back = frame.sockets.back;
+      const float = frame.sockets.weapon_float;
       assert.ok(headTop, `${direction} frame ${frame.frame} head_top socket`);
       assert.ok(back, `${direction} frame ${frame.frame} back socket`);
+      assert.ok(float, `${direction} frame ${frame.frame} weapon_float socket`);
       assert.ok(Number.isFinite(headTop.x) && Number.isFinite(headTop.y), `${direction} frame ${frame.frame} head_top finite`);
       assert.ok(Number.isFinite(back.x) && Number.isFinite(back.y), `${direction} frame ${frame.frame} back finite`);
+      assert.ok(Number.isFinite(float.x) && Number.isFinite(float.y), `${direction} frame ${frame.frame} weapon_float finite`);
+    }
+    if (direction === 'SE' || direction === 'E') {
+      assert.deepEqual(view.zOrder, [...SE_E_Z_ORDER], `${direction} z-order`);
+    } else if (direction === 'NE' || direction === 'N') {
+      assert.deepEqual(view.zOrder, [...NE_N_Z_ORDER], `${direction} z-order`);
     }
   }
 });
 
-test('quad_pet_64_shiba sockets tiny_crown on head_top and back-carries mini_pack', async () => {
+test('quad_pet_64_shiba preserves tiny_crown and mini_pack gear and adds float-only spirit_bell', async () => {
   const bundle = await loadBundle();
   const crown: SerializedGear | undefined = bundle.hats?.tiny_crown;
   assert.ok(crown, 'hats.tiny_crown must exist');
   assert.equal(crown.kind, 'hat');
+  assert.equal(crown.mount, 'headwear');
   assert.equal(crown.socket, 'head_top');
+  assert.equal(crown.rotateWithSocket, false);
+  assert.deepEqual(crown.targetSize, [11, 7]);
+  assert.deepEqual(crown.nativeSize, [11, 7]);
   assert.equal(crown.sprite.codec, 'rle-b64/1');
   assertFourLuts(crown.sprite.luts);
 
@@ -228,13 +295,167 @@ test('quad_pet_64_shiba sockets tiny_crown on head_top and back-carries mini_pac
   assert.equal(pack.kind, 'weapon');
   assert.equal(pack.mount, 'back');
   assert.equal(pack.socket, 'back');
+  assert.deepEqual(pack.compatibleSlots, ['back']);
+  assert.deepEqual(pack.targetSize, [8, 8]);
+  assert.deepEqual(pack.nativeSize, [8, 8]);
   assert.equal(pack.sprite.codec, 'rle-b64/1');
   assertFourLuts(pack.sprite.luts);
+  assert.equal(Object.hasOwn(bundle, 'slotOverrides'), false, 'direct back-socket rendering removes the carryMode override');
 
-  const overrides = bundle.slotOverrides;
-  assert.ok(overrides, 'slotOverrides must exist');
-  assert.equal(overrides.schemaVersion, 'pxs-slot-overrides/1');
-  assert.equal(overrides.items?.mini_pack?.all?.carryMode, 'back');
+  const bell: SerializedGear | undefined = bundle.weapons?.spirit_bell;
+  assert.ok(bell, 'weapons.spirit_bell must exist');
+  assert.equal(bell.label, 'Spirit Bell');
+  assert.equal(bell.kind, 'weapon');
+  assert.equal(bell.grip, 'float');
+  assert.deepEqual(bell.compatibleSlots, ['weapon_float']);
+  assert.equal((bell as SerializedGear & { weaponClass?: string }).weaponClass, 'any');
+  assert.equal(bell.mount, 'weapon_float');
+  assert.equal(bell.socket, 'weapon_float');
+  assert.equal(bell.rotateWithSocket, false);
+  assert.deepEqual(bell.targetSize, [12, 14]);
+  assert.equal(bell.sprite.codec, 'rle-b64/1');
+  assertFourLuts(bell.sprite.luts);
+
+  const hashSprite = (sprite: SerializedGear['sprite']): string => {
+    const indices = decodeRigIndices(sprite, sprite.width * sprite.height);
+    return createHash('sha256')
+      .update(JSON.stringify({
+        width: sprite.width,
+        height: sprite.height,
+        transparentIndex: sprite.transparentIndex,
+        indices: [...indices],
+        palette: sprite.palette,
+        groups: sprite.groups,
+        luts: sprite.luts,
+      }))
+      .digest('hex');
+  };
+  assert.equal(hashSprite(crown.sprite), '36c055bfe3dc34114e244ba24422b91c7394f19ab4f405f8cbe05d58639c0da3', 'tiny_crown Wave 9 sprite bytes');
+  assert.equal(hashSprite(pack.sprite), '99a60490b1a3f0d0286ac96a5b2df43f0b6aff8cecccbad9d5fb0c3fde8ae086', 'mini_pack Wave 9 sprite bytes');
+});
+
+test('quad_pet_64_shiba legacy setWeapon routes mini_pack to weapon_float while setBack keeps it on back', async () => {
+  const bundle = await loadBundle();
+  const cell = bundle.cell;
+  const legacy = createRigPlayer(bundle);
+  legacy.setOutfit('adventure_bandana');
+  legacy.setDirection('N');
+  legacy.setWeapon('mini_pack');
+  assert.deepEqual(legacy.getSlots(), { weapon_float: 'mini_pack', back: null, headgear: null });
+
+  const floatRoute = createRigPlayer(bundle);
+  floatRoute.setOutfit('adventure_bandana');
+  floatRoute.setDirection('N');
+  floatRoute.setFloatWeapon('mini_pack');
+
+  const backRoute = createRigPlayer(bundle);
+  backRoute.setOutfit('adventure_bandana');
+  backRoute.setDirection('N');
+  backRoute.setBack('mini_pack');
+  assert.deepEqual(backRoute.getSlots(), { weapon_float: null, back: 'mini_pack', headgear: null });
+
+  for (let frame = 0; frame < 8; frame += 1) {
+    const legacyFrame = legacy.renderFrame();
+    const floatFrame = floatRoute.renderFrame();
+    const backFrame = backRoute.renderFrame();
+    assert.equal(legacyFrame.width, cell);
+    assert.deepEqual([...legacyFrame.rgba], [...floatFrame.rgba], `frame ${frame} setWeapon matches setFloatWeapon`);
+    assert.notDeepEqual([...legacyFrame.rgba], [...backFrame.rgba], `frame ${frame} setWeapon differs from setBack`);
+    legacy.step(115);
+    floatRoute.step(115);
+    backRoute.step(115);
+  }
+});
+
+test('quad_pet_64_shiba preserves Wave 9 crown/pack socket calibration in every direction', async () => {
+  const bundle = await loadBundle();
+  const action = walkAction(bundle);
+  const expected = {
+    S: '937ec5833962187b7d521c5f60667e82fb4c8b20eb8365a9e5ffb108176cfeff',
+    SE: '6cd597f903bfa45d024fb0b31277744152ba8b29693153f7d148422036009868',
+    E: '44440af1349d12a75c1add84aa4c06807cc98e32cba2ce76aaeda2cd78ea1573',
+    NE: '2825c3c154ac0282d38278134ef28c4ef089d03418df856135db6a0d7ab019a3',
+    N: '729dc4911847ef9967de725acc280b1fa3625da78754b6de61bc8da1c7cd4e9a',
+  } as const;
+  for (const direction of CANONICAL) {
+    const view = action.directions[direction]!;
+    const digest = createHash('sha256')
+      .update(JSON.stringify(view.sockets.map((frame) => ({
+        frame: frame.frame,
+        head_top: frame.sockets.head_top,
+        back: frame.sockets.back,
+      }))))
+      .digest('hex');
+    assert.equal(digest, expected[direction], `${direction} calibrated head_top/back sockets`);
+  }
+});
+
+test('quad_pet_64_shiba weapon_float hovers with per-frame bob and clears body, crown, pack, and canvas edges', async () => {
+  const bundle = await loadBundle();
+  const action = walkAction(bundle);
+  const cell = bundle.cell;
+  const bell = bundle.weapons.spirit_bell;
+  assert.ok(bell, 'weapons.spirit_bell must exist');
+  assert.deepEqual(bell.targetSize, [12, 14]);
+  assert.deepEqual(bell.anchor, { x: 6, y: 7 });
+
+  for (const direction of ALL_DIRECTIONS) {
+    const source = MIRROR_SOURCE[direction]!;
+    const expectedBase = SPIRIT_BELL_BASE[source];
+    const view = action.directions[source]!;
+    for (let frame = 0; frame < 8; frame += 1) {
+      const pose = view.sockets[frame]!.sockets.weapon_float!;
+      assert.equal(pose.x, expectedBase.x, `${direction} frame ${frame} weapon_float.x`);
+      assert.equal(pose.y, expectedBase.y + SPIRIT_BELL_BOB[frame]!, `${direction} frame ${frame} weapon_float.y`);
+      assert.equal(pose.layer, 'back', `${direction} frame ${frame} weapon_float layer`);
+      const bellBottom = pose.y - bell.anchor.y + bell.targetSize[1] - 1;
+      assert.ok(bellBottom <= QUAD_PET_64_PROFILE.footY, `${direction} frame ${frame} bell bottom ${bellBottom} <= footY ${QUAD_PET_64_PROFILE.footY}`);
+    }
+
+    const render = (weapon: string | null, outfit: string | null): Uint8Array[] => {
+      const player = createRigPlayer(bundle);
+      player.setOutfit(outfit);
+      player.setHat(null);
+      player.setBack(null);
+      player.setWeapon(weapon);
+      player.setDirection(direction);
+      const frames: Uint8Array[] = [];
+      for (let frame = 0; frame < 8; frame += 1) {
+        frames.push(player.renderFrame().rgba);
+        player.step(115);
+      }
+      return frames;
+    };
+    const bodyFrames = render(null, 'adventure_bandana');
+    const bellFrames = render('spirit_bell', 'adventure_bandana');
+    const crownFrames = renderGearFrames(bundle, direction, { hat: 'tiny_crown', back: null, bell: null });
+    const packFrames = renderGearFrames(bundle, direction, { hat: null, back: 'mini_pack', bell: null });
+    for (let frame = 0; frame < 8; frame += 1) {
+      const body = bodyFrames[frame]!;
+      const withBell = bellFrames[frame]!;
+      const crown = crownFrames[frame]!;
+      const pack = packFrames[frame]!;
+      let bodyPixels = 0;
+      let bellPixels = 0;
+      for (let y = 0; y < cell; y += 1) {
+        for (let x = 0; x < cell; x += 1) {
+          const p = (y * cell + x) * 4;
+          const bodyOpaque = body[p + 3]! >= 128;
+          if (bodyOpaque) bodyPixels += 1;
+          const changed = (a: Uint8Array): boolean =>
+            a[p] !== body[p] || a[p + 1] !== body[p + 1] || a[p + 2] !== body[p + 2] || a[p + 3] !== body[p + 3];
+          if (!changed(withBell)) continue;
+          bellPixels += 1;
+          assert.equal(bodyOpaque, false, `${direction} frame ${frame} bell overlaps body at ${x},${y}`);
+          assert.equal(changed(crown), false, `${direction} frame ${frame} bell overlaps tiny_crown at ${x},${y}`);
+          assert.equal(changed(pack), false, `${direction} frame ${frame} bell overlaps mini_pack at ${x},${y}`);
+          assert.ok(x > 0 && x < cell - 1 && y > 0 && y < cell - 1, `${direction} frame ${frame} bell touches canvas edge at ${x},${y}`);
+        }
+      }
+      assert.ok(bodyPixels > 0, `${direction} frame ${frame} body non-empty`);
+      assert.ok(bellPixels > 0, `${direction} frame ${frame} bell renders`);
+    }
+  }
 });
 
 test('quad_pet_64_shiba compiled extraction telemetry reports low leak, zero clips, and no empty frames', async () => {
@@ -250,6 +471,10 @@ test('quad_pet_64_shiba compiled extraction telemetry reports low leak, zero cli
       assert.ok(frame.w > 0 && frame.h > 0, `walk:${direction} frame ${frame.frame} must not be empty`);
     }
   }
+  const bellTelemetry = bundle.telemetry?.gear?.spirit_bell;
+  assert.ok(bellTelemetry, 'spirit_bell gear telemetry');
+  assert.deepEqual(bellTelemetry.targetSize, [12, 14]);
+  assert.ok(bellTelemetry.leak_pct < 0.5, `spirit_bell leak_pct=${bellTelemetry.leak_pct}`);
 });
 
 test('quad_pet_64_shiba renders exact SW/W/NW mirrors in adventure_bandana and zero paired eyes on NE/N base frames', async () => {
@@ -282,6 +507,73 @@ test('quad_pet_64_shiba renders exact SW/W/NW mirrors in adventure_bandana and z
     }
   }
 
+  const gearAll = { hat: 'tiny_crown', back: 'mini_pack', bell: 'spirit_bell' };
+  const gearRendered = new Map<string, Uint8Array[]>();
+  for (const direction of ALL_DIRECTIONS) gearRendered.set(direction, renderGearFrames(bundle, direction, gearAll));
+  for (const [target, source] of MIRRORS) {
+    const sourceFrames = gearRendered.get(source)!;
+    const targetFrames = gearRendered.get(target)!;
+    for (let frame = 0; frame < 8; frame += 1) {
+      const mirrored = mirrorRgbaX({ width: cell, height: cell, rgba: sourceFrames[frame]! }).rgba;
+      assert.deepEqual(
+        [...targetFrames[frame]!],
+        [...mirrored],
+        `${target} must exactly mirror ${source} frame ${frame} with all three slots`,
+      );
+    }
+  }
+
+  const baseBandana = new Map<string, Uint8Array[]>();
+  for (const direction of ALL_DIRECTIONS) {
+    const player = createRigPlayer(bundle);
+    player.setOutfit('adventure_bandana');
+    player.setDirection(direction);
+    const frames: Uint8Array[] = [];
+    for (let frame = 0; frame < 8; frame += 1) {
+      frames.push(player.renderFrame().rgba);
+      player.step(115);
+    }
+    baseBandana.set(direction, frames);
+  }
+  const diffCount = (a: Uint8Array, b: Uint8Array): number => {
+    let count = 0;
+    for (let index = 0; index < a.length; index += 4) {
+      if (a[index] !== b[index] || a[index + 1] !== b[index + 1] || a[index + 2] !== b[index + 2] || a[index + 3] !== b[index + 3]) count += 1;
+    }
+    return count;
+  };
+  for (const direction of ALL_DIRECTIONS) {
+    for (let frame = 0; frame < 8; frame += 1) {
+      assert.ok(
+        diffCount(baseBandana.get(direction)![frame]!, gearRendered.get(direction)![frame]!) > 0,
+        `${direction} frame ${frame} renders three-slot gear`,
+      );
+    }
+    const crownOnly = renderGearFrames(bundle, direction, { hat: 'tiny_crown', back: null, bell: null });
+    const packOnly = renderGearFrames(bundle, direction, { hat: null, back: 'mini_pack', bell: null });
+    const bellOnly = renderGearFrames(bundle, direction, { hat: null, back: null, bell: 'spirit_bell' });
+    for (let frame = 0; frame < 8; frame += 1) {
+      const base = baseBandana.get(direction)![frame]!;
+      const packDiff = diffCount(base, packOnly[frame]!);
+      const crownDiff = diffCount(base, crownOnly[frame]!);
+      const bellDiff = diffCount(base, bellOnly[frame]!);
+      assert.ok(crownDiff > 0, `${direction} frame ${frame} tiny_crown contributes pixels`);
+      assert.ok(bellDiff > 0, `${direction} frame ${frame} spirit_bell contributes pixels`);
+      if (direction === 'S') {
+        assert.equal(packDiff, 0, `${direction} frame ${frame} front view occludes mini_pack behind the body`);
+      } else {
+        assert.ok(packDiff > 0, `${direction} frame ${frame} mini_pack contributes pixels`);
+      }
+      const both = renderGearFrames(bundle, direction, { hat: 'tiny_crown', back: 'mini_pack', bell: null })[frame]!;
+      const bothBell = gearRendered.get(direction)![frame]!;
+      assert.equal(
+        diffCount(both, bothBell),
+        bellDiff,
+        `${direction} frame ${frame} spirit_bell renders without clipping crown or pack`,
+      );
+    }
+  }
+
   for (const direction of ['NE', 'N'] as const) {
     const baseFrames = renderDirection(direction, null);
     for (let frame = 0; frame < baseFrames.length; frame += 1) {
@@ -290,6 +582,24 @@ test('quad_pet_64_shiba renders exact SW/W/NW mirrors in adventure_bandana and z
         0,
         `${direction} base frame ${frame} must have zero paired-eye components`,
       );
+      const rgba = baseFrames[frame]!;
+      const head = {
+        x0: Math.max(0, Math.floor(QUAD_HEAD_BOX.x0 * cell)),
+        y0: Math.max(0, Math.floor(QUAD_HEAD_BOX.y0 * cell)),
+        x1: Math.min(cell - 1, Math.ceil(QUAD_HEAD_BOX.x1 * cell) - 1),
+        y1: Math.min(cell - 1, Math.ceil(QUAD_HEAD_BOX.y1 * cell) - 1),
+      };
+      let facePixels = 0;
+      for (let y = head.y0; y <= head.y1; y += 1) {
+        for (let x = head.x0; x <= head.x1; x += 1) {
+          const p = (y * cell + x) * 4;
+          if (rgba[p + 3]! < 128) continue;
+          for (const rgb of BACK_VIEW_FACE_RGB) {
+            if (rgba[p] === rgb[0] && rgba[p + 1] === rgb[1] && rgba[p + 2] === rgb[2]) facePixels += 1;
+          }
+        }
+      }
+      assert.equal(facePixels, 0, `${direction} base frame ${frame} must have zero snout/nose pixels`);
     }
   }
 });
