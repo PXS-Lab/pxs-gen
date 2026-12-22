@@ -15,6 +15,7 @@ import {
   resolveActionDirection,
   type RigCharacterBundle,
   type SerializedActionMulti,
+  type SerializedGear,
   type SerializedIndexedSprite,
 } from '../src/rig-pipeline.ts';
 
@@ -271,7 +272,7 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
   assert.equal(sword.rotateWithSocket, false);
   assert.equal(sword.defaultAxisDeg, 0);
   assert.equal(sword.grip, '2h');
-  assert.equal(sword.weaponClass, 'heavy');
+  assert.equal((sword as SerializedGear & { weaponClass?: string }).weaponClass, 'heavy');
   assert.deepEqual(sword.compatibleSlots, ['hand_R', 'weapon_float']);
   assert.equal(sword.socket, 'weapon_float');
   assert.equal(sword.hairMode, 'accessory');
