@@ -570,8 +570,7 @@ test('quad_pet_64_shiba renders exact SW/W/NW mirrors in adventure_bandana and z
   }
 
   const frontStrip = walkAction(bundle).directions.S!.strip;
-  const outlineIndex = frontStrip.groups.indexOf('outline');
-  assert.notEqual(outlineIndex, SNOUT_PALETTE_INDEX, 'snout palette index must exclude the shared outline group');
+  assert.notEqual(frontStrip.groups[SNOUT_PALETTE_INDEX], 'outline', 'snout palette index must exclude the shared outline group');
   const faceRgb = frontStrip.palette[SNOUT_PALETTE_INDEX]!;
   assert.deepEqual(faceRgb, [223, 132, 122], 'front-view snout/nose palette color');
 
