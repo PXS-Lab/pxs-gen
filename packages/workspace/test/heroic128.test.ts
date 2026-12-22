@@ -21,6 +21,21 @@ import {
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const LUTS = ['original', 'ember', 'frost', 'forest'];
 
+/** Compile-local calibrated clone of HEROIC_128_PROFILE (shared profile source untouched). */
+function compiledHeroicProfile(): RigProfile {
+  const profile = structuredClone(HEROIC_128_PROFILE);
+  profile.headHairSplit = {
+    headBox: { x0: 0.34, y0: 0.2421875, x1: 0.66, y1: 0.405 },
+    crownBox: { x0: 0.34, y0: 0.2421875, x1: 0.66, y1: 0.32 },
+    bangsBox: { x0: 0.41, y0: 0.32, x1: 0.59, y1: 0.405 },
+    backBox: { x0: 0.32, y0: 0.2421875, x1: 0.68, y1: 0.405 },
+  };
+  profile.neckY = 0.405;
+  profile.body = { ...profile.body, headY: 68 };
+  return profile;
+}
+const COMPILED_PROFILE = compiledHeroicProfile();
+
 function sliceCellFrame(strip: RgbaSprite, cell: number, frame: number): RgbaSprite {
   const rgba = new Uint8Array(cell * cell * 4);
   for (let y = 0; y < cell; y += 1) {
@@ -296,13 +311,14 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
   assert.equal(circlet.rotateWithSocket, false);
   assert.equal(circlet.defaultAxisDeg, -90);
   assert.equal(circlet.hairMode, 'accessory');
-  assert.deepEqual(circlet.offset, { x: 0, y: 0 });
+  assert.deepEqual(circlet.targetSize, [20, 13]);
+  assert.deepEqual(circlet.offset, { x: 0, y: 10 });
   assert.equal(circlet.anchor.x, circlet.targetSize[0] * 0.5);
   assert.equal(circlet.anchor.y, circlet.targetSize[1] * 0.5);
   assert.deepEqual(Object.keys(circlet.sprite.luts), LUTS);
   assert.equal(circlet.sprite.codec, 'rle-b64/1');
 
-  const mirrored = resolveActionDirection(action, HEROIC_128_PROFILE, 'W');
+  const mirrored = resolveActionDirection(action, COMPILED_PROFILE, 'W');
   assert.equal(mirrored.key, 'E');
   assert.equal(mirrored.mirrored, true);
   assert.equal(mirrored.view, action.directions.E);
@@ -373,16 +389,100 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
       composed,
       nView.strip,
       base,
-      HEROIC_128_PROFILE,
+      COMPILED_PROFILE,
       'N',
       nView.sockets[frame]!.sockets.head_top!.y,
     );
     assert.equal(exposure.skin, 0, `N frame ${frame + 1} exposes zero crown skin`);
     assert.equal(exposure.outline, 0, `N frame ${frame + 1} exposes zero crown outline`);
     assert.deepEqual(
-      countDarkEyePixels(composed, HEROIC_128_PROFILE, [hair.top, hair.bangs, hair.back, outfit]),
+      countDarkEyePixels(composed, COMPILED_PROFILE, [hair.top, hair.bangs, hair.back, outfit]),
       [],
       `N frame ${frame + 1} has zero dark eye pixels`,
     );
+  }
+
+  // Compile-local calibration keeps red collar / silver pauldrons out of BASE (hair + base only)
+  // while ARMOR retains them; crown seal stays closed on every frame.
+  const isRed = (r: number, g: number, b: number): boolean => r > 150 && r > g + 60 && r > b + 40 && g < 110;
+  const isSilver = (r: number, g: number, b: number): boolean => Math.max(r, g, b) - Math.min(r, g, b) < 35 && Math.min(r, g, b) > 150;
+  const pixelKey = (rgba: Uint8Array, p: number): string => `${rgba[p]},${rgba[p + 1]},${rgba[p + 2]}`;
+  const crownGapPx = (frame: RgbaSprite): number => {
+    const crown = COMPILED_PROFILE.headHairSplit.crownBox;
+    const x0 = Math.floor(crown.x0 * 128);
+    const x1 = Math.ceil(crown.x1 * 128);
+    const y0 = Math.floor(crown.y0 * 128);
+    const y1 = Math.ceil(crown.y1 * 128);
+    const w = x1 - x0;
+    const h = y1 - y0;
+    const visited = new Uint8Array(w * h);
+    const queue: number[] = [];
+    const enqueue = (x: number, y: number): void => {
+      if (x < 0 || y < 0 || x >= w || y >= h) return;
+      const p = y * w + x;
+      if (visited[p] === 1 || frame.rgba[((y0 + y) * 128 + x0 + x) * 4 + 3] !== 0) return;
+      visited[p] = 1;
+      queue.push(p);
+    };
+    for (let x = 0; x < w; x += 1) { enqueue(x, 0); enqueue(x, h - 1); }
+    for (let y = 0; y < h; y += 1) { enqueue(0, y); enqueue(w - 1, y); }
+    for (let head = 0; head < queue.length; head += 1) {
+      const p = queue[head]!;
+      const x = p % w;
+      const y = Math.floor(p / w);
+      enqueue(x - 1, y); enqueue(x + 1, y); enqueue(x, y - 1); enqueue(x, y + 1);
+    }
+    let gaps = 0;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (visited[y * w + x] === 0 && frame.rgba[((y0 + y) * 128 + x0 + x) * 4 + 3] === 0) gaps += 1;
+      }
+    }
+    return gaps;
+  };
+  for (const direction of ['S', 'E', 'N'] as const) {
+    const view = action.directions[direction]!;
+    const outfitSet = view.outfits!.paladin_armor!;
+    const collarKeys = outfitSet.palette.map((rgb) => rgb.join(',')).filter((key) => {
+      const [r, g, b] = key.split(',').map(Number);
+      return isRed(r!, g!, b!);
+    });
+    const pauldronKeys = outfitSet.palette.map((rgb) => rgb.join(',')).filter((key) => {
+      const [r, g, b] = key.split(',').map(Number);
+      return isSilver(r!, g!, b!);
+    });
+    assert.ok(collarKeys.length > 0, `${direction} armor palette has red collar tones`);
+    assert.ok(pauldronKeys.length > 0, `${direction} armor palette has silver pauldron tones`);
+    const baseStrip = renderSerialized(view.strip, 'original');
+    for (let frame = 0; frame < 8; frame += 1) {
+      const base = sliceCellFrame(baseStrip, 128, frame);
+      const hairFrame = view.hairLayers!.frames[frame]!;
+      const hair = {
+        bangs: renderHairLayer(hairFrame.hair_bangs, view.hairLayers!, 'original'),
+        back: renderHairLayer(hairFrame.hair_back, view.hairLayers!, 'original'),
+        top: renderHairLayer(hairFrame.hair_top, view.hairLayers!, 'original'),
+      };
+      const outfit = renderOutfitLayer(outfitSet.frames[frame]!, outfitSet, 'original');
+      const baseOnly = composeRigFrame({ base, hair, ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }) });
+      const armorOnly = composeRigFrame({ base, outfit, hair, ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }) });
+      let baseCollar = 0, basePauldron = 0, armorCollar = 0, armorPauldron = 0;
+      for (let p = 0; p < 128 * 128 * 4; p += 4) {
+        if (baseOnly.rgba[p + 3]! >= 128) {
+          const key = pixelKey(baseOnly.rgba, p);
+          if (collarKeys.includes(key)) baseCollar += 1;
+          if (pauldronKeys.includes(key)) basePauldron += 1;
+        }
+        if (armorOnly.rgba[p + 3]! >= 128) {
+          const key = pixelKey(armorOnly.rgba, p);
+          if (collarKeys.includes(key)) armorCollar += 1;
+          if (pauldronKeys.includes(key)) armorPauldron += 1;
+        }
+      }
+      assert.equal(baseCollar, 0, `${direction} BASE frame ${frame + 1} has zero red collar pixels`);
+      assert.equal(basePauldron, 0, `${direction} BASE frame ${frame + 1} has zero silver pauldron pixels`);
+      assert.ok(armorCollar > 0, `${direction} ARMOR frame ${frame + 1} retains red collar pixels`);
+      assert.ok(armorPauldron > 0, `${direction} ARMOR frame ${frame + 1} retains silver pauldron pixels`);
+      assert.equal(crownGapPx(armorOnly), 0, `${direction} frame ${frame + 1} crown gap stays closed`);
+    }
   }
 });
