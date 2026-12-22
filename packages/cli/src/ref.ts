@@ -6,9 +6,11 @@ import {
   buildPrompt,
   emitAction,
   getRigProfile,
+  PROFILE_ARCHETYPE,
   RIG_PROFILES,
   SIDE_CHIBI_64_ACTION_PRESETS,
   type ActionSpec,
+  type Archetype,
   type EmittedAction,
   type RigProfile,
 } from '@pxs-gen/workspace';
@@ -17,7 +19,7 @@ import { CliError, parseCommandArgs, type WorkspaceCommandResult } from './works
 
 const VALUE_FLAGS = ['--action', '--id', '--profile', '--dir', '--out'];
 const BOOLEAN_FLAGS = ['--list-profiles'];
-const DIRECTIONS: Readonly<Record<string, true>> = { R: true, S: true, E: true, N: true };
+const LEGACY_DIRECTIONS: Readonly<Record<string, true>> = { R: true, S: true, E: true, N: true };
 
 function required(values: Map<string, string>, flag: string): string {
   const value = values.get(flag);
@@ -25,12 +27,12 @@ function required(values: Map<string, string>, flag: string): string {
   return value;
 }
 
-function parseDirection(value: string | undefined, fallback: string): string {
+function parseDirection(value: string | undefined, fallback: string, profile: RigProfile): string {
   const direction = value ?? fallback;
-  if (!Object.hasOwn(DIRECTIONS, direction)) {
-    throw new CliError('INPUT_INVALID', `invalid direction "${direction}" (expected R, S, E or N)`);
+  if (Object.hasOwn(LEGACY_DIRECTIONS, direction) || profile.directions.codes.includes(direction)) {
+    return direction;
   }
-  return direction;
+  throw new CliError('INPUT_INVALID', `invalid direction "${direction}" for profile ${profile.id} (expected ${profile.directions.codes.join(', ')})`);
 }
 
 function resolveProfile(id: string): RigProfile {
@@ -46,6 +48,9 @@ async function loadAction(path: string): Promise<ActionSpec> {
     action = JSON.parse(await readFile(path, 'utf8')) as unknown;
   } catch (error) {
     throw new CliError('INPUT_INVALID', `cannot read action "${path}": ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (action === null || typeof action !== 'object' || Array.isArray(action)) {
+    throw new CliError('INPUT_INVALID', `action "${path}" must be a JSON object`);
   }
   return action as ActionSpec;
 }
@@ -91,12 +96,13 @@ export async function runRef(args: readonly string[]): Promise<WorkspaceCommandR
 
   const profileId = actionId === undefined ? values.get('--profile') ?? action.profile : required(values, '--profile');
   const profile = resolveProfile(profileId);
-  const direction = parseDirection(values.get('--dir'), action.direction ?? 'R');
+  const archetype = (PROFILE_ARCHETYPE[profile.id] ?? profile.id) as Archetype;
+  const direction = parseDirection(values.get('--dir'), action.direction ?? 'R', profile);
   const emitted = emit(action, profile, actionPath ?? actionId!);
   const prompts = (['A', 'B'] as const).map((channel) => buildPrompt({
     channel,
     kind: 'action',
-    archetype: emitted.card.meta.archetype,
+    archetype,
     actionId: emitted.actionId,
     layout: emitted.sockets.layout,
     direction,

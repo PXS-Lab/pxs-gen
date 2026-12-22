@@ -75,7 +75,7 @@ export interface SlotOverrides {
 }
 
 export const SLOT_OVERRIDES_SCHEMA = 'pxs-slot-overrides/1' as const;
-const MAX_COORD = 64;
+const MAX_COORD = 128;
 const MAX_ANGLE = 360;
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 4;

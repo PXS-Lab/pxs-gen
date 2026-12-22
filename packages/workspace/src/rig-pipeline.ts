@@ -12,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { decodeRigIndices, encodeRigIndices, type ActionTaxonomySpec } from '@pxs-gen/runtime';
 
 import { decodePng } from './png.ts';
-import { extractNb3, removeMagentaAndDefringe, sampleVirtualGrid, type Archetype } from './extract.ts';
+import { extractNb3, removeMagentaAndDefringe, sampleVirtualGrid, type Archetype, type ExtractTelemetry } from './extract.ts';
 import { renderSide2Frame, resolveWeaponFloatSocket, type ActionSpec, type FrameSockets } from './ik-emitter.ts';
 import {
   buildPaletteLuts,
@@ -29,17 +29,13 @@ import {
   type SemanticGroup,
 } from './indexed-palette.ts';
 import { resizeNearest, mirrorRgbaX, type GearSprite, type HairLayerSprite, type MountKind, type RgbaSprite, type RigLayerKey } from './rig-compositor.ts';
-import { getRigProfile, type ActionWeaponSocket, type HairOcclusionMode, type HeadHairSplit, type RigProfile, type RigProfileId, type SocketId } from './rig-profile.ts';
+import { getRigProfile, PROFILE_ARCHETYPE, type ActionWeaponSocket, type HairOcclusionMode, type HeadHairSplit, type RigProfile, type RigProfileId, type SocketId } from './rig-profile.ts';
 import type { RigIndicesCodec, SerializedIndexedLayer, SerializedIndexedSprite } from './rig-types.ts';
 import type { SlotOverrides } from './rig-slots.ts';
 
 export type { RigIndicesCodec, SerializedIndexedLayer, SerializedIndexedSprite } from './rig-types.ts';
 
-/** Maps profiles without a dedicated extractor archetype onto their base 2x4 grid. */
-export const PROFILE_ARCHETYPE: Readonly<Partial<Record<RigProfileId, Archetype>>> = {
-  cozy_48_iso8: 'cozy_48',
-  studio_64_iso8: 'studio_64',
-};
+export { PROFILE_ARCHETYPE };
 
 export interface SerializedHairFrame {
   frame: number;
@@ -216,9 +212,13 @@ export interface RigCharacterBundle {
 
 export interface RawActionDirectionInput {
   /** Hair-bearing raw sheet used only to diff Z1/Z4/Z5 hair layers against baseRawPath. */
-  rawPath: string;
+  rawPath?: string;
   /** Authoritative Z2 bald base_body raw sheet (full head + body, no hair). */
-  baseRawPath: string;
+  baseRawPath?: string;
+  /** Optional per-card hair-bearing raw sheets stitched sequentially for 1x4 multi-direction profiles. */
+  rawPaths?: readonly string[];
+  /** Optional per-card bald base_body raw sheets stitched sequentially for 1x4 multi-direction profiles. */
+  baseRawPaths?: readonly string[];
   /** Optional keyframes; when present, emitter sockets/part mask replace silhouette derivation. */
   keyframes?: ActionSpec;
 }
@@ -245,8 +245,8 @@ export interface RawOutfitInput {
   label: string;
   /** Per-action raw sheet path for legacy single-direction actions. */
   rawPaths?: Record<string, string>;
-  /** Per-action, per-direction raw sheet paths for multi-direction actions. */
-  directionRawPaths?: Record<string, Record<string, string>>;
+  /** Per-action, per-direction raw sheet path(s) for multi-direction actions. */
+  directionRawPaths?: Record<string, Record<string, string | readonly string[]>>;
 }
 
 export interface RawGearInput {
@@ -1156,6 +1156,69 @@ interface ActionRuntime {
   telemetry: RigTelemetry['extraction'][string];
 }
 
+/** Extracts one raw card per path and sequentially stitches 1x4 card strips into one strip. */
+async function extractAndStitchCards(
+  paths: readonly string[],
+  cell: number,
+  options: { archetype: Archetype; layout: '1x4'; autoPitch: boolean; preserveAirLift?: boolean },
+  label: string,
+): Promise<{ strip: RgbaSprite; telemetry: ExtractTelemetry }> {
+  if (paths.length === 0) throw new Error(`${label} is missing raw sheet path`);
+  const cards: Array<{ path: string; strip: RgbaSprite; frames: number; telemetry: ExtractTelemetry }> = [];
+  for (const path of paths) {
+    const raw = decodePng(await readFile(path), { maxDimension: 8192 });
+    const { strip, ...telemetry } = extractNb3(raw, options);
+    const frames = strip.width / cell;
+    if (!Number.isInteger(frames) || frames < 1 || strip.height !== cell) {
+      throw new Error(`${label} card ${path} (${strip.width}x${strip.height}) does not match ${cell}px cell strip`);
+    }
+    cards.push({ path, strip, frames, telemetry });
+  }
+  const frames = cards[0]!.frames;
+  for (const card of cards) {
+    if (card.frames !== frames) {
+      throw new Error(`${label} card frame count mismatch: ${card.path} has ${card.frames} frames but ${cards[0]!.path} has ${frames}`);
+    }
+  }
+  if (cards.length === 1) return { strip: cards[0]!.strip, telemetry: cards[0]!.telemetry };
+  const width = cards.reduce((sum, card) => sum + card.strip.width, 0);
+  const rgba = new Uint8Array(width * cell * 4);
+  let cursor = 0;
+  for (const card of cards) {
+    const rowBytes = card.strip.width * 4;
+    for (let y = 0; y < cell; y += 1) {
+      rgba.set(card.strip.rgba.subarray(y * rowBytes, (y + 1) * rowBytes), (y * width + cursor) * 4);
+    }
+    cursor += card.strip.width;
+  }
+  const meanScore = (key: 'leak_pct' | 'var_score'): number => {
+    const total = cards.reduce((sum, card) => sum + card.telemetry[key], 0);
+    return Math.round((total / cards.length) * 100) / 100;
+  };
+  return {
+    strip: { width, height: cell, rgba },
+    telemetry: {
+      ...cards[0]!.telemetry,
+      leak_pct: meanScore('leak_pct'),
+      var_score: meanScore('var_score'),
+      floatingFootAlert: cards.some((card) => card.telemetry.floatingFootAlert),
+      frames: cards.flatMap((card, cardIndex) =>
+        card.telemetry.frames.map((frame, index) => ({ ...frame, frame: cardIndex * frames + index + 1 }))),
+    },
+  };
+}
+
+/** Full-frame Z3 outfit layer for quadrupeds; no humanoid neckY collar clipping. */
+function copyQuadOutfitFrame(frame: RgbaSprite, cell: number): RgbaSprite {
+  const out = emptyCellFrame(cell);
+  for (let p = 0; p < cell * cell; p += 1) {
+    const s = p * 4;
+    if (frame.rgba[s + 3]! < 128) continue;
+    copyPixel(out.rgba, s, frame.rgba, s);
+  }
+  return out;
+}
+
 function sliceQuantizedFrame(
   quantized: IndexedImage,
   totalWidth: number,
@@ -1177,12 +1240,21 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
   const cell = profile.cell;
   const archetype: Archetype = PROFILE_ARCHETYPE[profile.id] ?? profile.id as Archetype;
   const autoPitch = profile.perspective.kind === 'side2';
+  const isQuad = profile.perspective.kind === 'quad_iso8';
   const runtime: ActionRuntime[] = [];
   const canonicalDirections = profile.directions.canonical;
 
   for (const action of input.actions) {
     const isMulti = action.directions !== undefined;
-    const directionInputs: Array<{ direction?: string; rawPath: string; baseRawPath: string; keyframes?: ActionSpec; key: string }> = [];
+    const directionInputs: Array<{
+      direction?: string;
+      rawPath?: string;
+      baseRawPath?: string;
+      rawPaths?: readonly string[];
+      baseRawPaths?: readonly string[];
+      keyframes?: ActionSpec;
+      key: string;
+    }> = [];
     if (isMulti) {
       for (const key of Object.keys(action.directions!)) {
         if (!canonicalDirections.includes(key)) {
@@ -1196,15 +1268,22 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
           direction,
           rawPath: directionInput.rawPath,
           baseRawPath: directionInput.baseRawPath,
+          ...(directionInput.rawPaths === undefined ? {} : { rawPaths: directionInput.rawPaths }),
+          ...(directionInput.baseRawPaths === undefined ? {} : { baseRawPaths: directionInput.baseRawPaths }),
           ...(directionInput.keyframes === undefined ? {} : { keyframes: directionInput.keyframes }),
           key: `${action.id}:${direction}`,
         });
       }
     } else {
-      if (!action.rawPath) throw new Error(`action "${action.id}" is missing rawPath`);
+      if (!isQuad && !action.rawPath) throw new Error(`action "${action.id}" is missing rawPath`);
       if (!action.baseRawPath) throw new Error(`action "${action.id}" is missing baseRawPath`);
       if (!action.keyframes) throw new Error(`action "${action.id}" requires keyframes when directions is absent`);
-      directionInputs.push({ rawPath: action.rawPath, baseRawPath: action.baseRawPath, keyframes: action.keyframes, key: action.id });
+      directionInputs.push({
+        ...(action.rawPath === undefined ? {} : { rawPath: action.rawPath }),
+        baseRawPath: action.baseRawPath,
+        keyframes: action.keyframes,
+        key: action.id,
+      });
     }
     const firstKeyframes = action.keyframes ?? directionInputs.map((entry) => entry.keyframes).find((kf) => kf !== undefined);
     const frameDurationMs = action.frameDurationMs ?? firstKeyframes?.frameDurationMs ?? 150;
@@ -1212,52 +1291,96 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     const weaponSocket: ActionWeaponSocket = action.weaponSocket ?? firstKeyframes?.weaponSocket
       ?? (action.id.startsWith('attack') || action.id.startsWith('cast') ? 'hand_R' : 'weapon_float');
     const taxonomy = firstKeyframes?.taxonomy;
-    const layout = isMulti ? profile.virtualGrid.layout : '1x4';
-    const gridFrameCount = layout === '2x4' ? 8 : 4;
+    const layout = isMulti || isQuad ? profile.virtualGrid.layout : '1x4';
+    const firstBaseRawPaths = directionInputs[0]?.baseRawPaths;
+    const expectedFrameCount = isMulti
+      ? layout === '1x4' && firstBaseRawPaths !== undefined ? firstBaseRawPaths.length * 4 : layout === '2x4' ? 8 : 4
+      : isQuad ? 8 : directionInputs[0]!.keyframes!.frames.length;
 
     for (const directionInput of directionInputs) {
       const keyframes = directionInput.keyframes;
-      if (isMulti && keyframes !== undefined && keyframes.frames.length !== gridFrameCount) {
-        throw new Error(`action "${action.id}" direction "${directionInput.direction}" keyframes (${keyframes.frames.length}) do not match ${layout} frame count ${gridFrameCount}`);
-      }
-      const frameCount = isMulti ? gridFrameCount : keyframes!.frames.length;
       const preserveAirLift = action.preserveAirLift ?? keyframes?.preserveAirLift;
-      const baseRaw = decodePng(await readFile(directionInput.baseRawPath), { maxDimension: 8192 });
-      const extractedBase = extractNb3(baseRaw, { archetype, layout, autoPitch, preserveAirLift });
-      const baseStrip = extractedBase.strip;
-      if (baseStrip.width !== cell * frameCount || baseStrip.height !== cell) {
-        throw new Error(`base strip ${directionInput.baseRawPath} (${baseStrip.width}x${baseStrip.height}) does not match ${frameCount}x${cell}`);
+      const extractOptions = { archetype, layout: layout as '1x4' | '2x4', autoPitch, preserveAirLift };
+      const basePathLabel = `base strip ${action.id}${directionInput.direction === undefined ? '' : ` direction ${directionInput.direction}`}`;
+      let baseStrip: RgbaSprite;
+      let extractedBase: ExtractTelemetry;
+      if (isMulti && layout === '1x4' && directionInput.baseRawPaths !== undefined) {
+        const stitched = await extractAndStitchCards(directionInput.baseRawPaths, cell, { ...extractOptions, layout: '1x4' }, basePathLabel);
+        baseStrip = stitched.strip;
+        extractedBase = stitched.telemetry;
+        const stitchedFrameCount = baseStrip.width / cell;
+        if (stitchedFrameCount !== expectedFrameCount) {
+          throw new Error(`action "${action.id}" direction "${directionInput.direction}" base cards have ${stitchedFrameCount} frames, expected ${expectedFrameCount}`);
+        }
+      } else {
+        const baseRawPath = directionInput.baseRawPath;
+        if (!baseRawPath) throw new Error(`action "${action.id}"${directionInput.direction === undefined ? '' : ` direction ${directionInput.direction}`} is missing baseRawPath`);
+        const baseRaw = decodePng(await readFile(baseRawPath), { maxDimension: 8192 });
+        const extracted = extractNb3(baseRaw, extractOptions);
+        const { strip, ...telemetry } = extracted;
+        extractedBase = telemetry;
+        baseStrip = strip;
+        if (baseStrip.width !== cell * expectedFrameCount || baseStrip.height !== cell) {
+          throw new Error(`base strip ${baseRawPath} (${baseStrip.width}x${baseStrip.height}) does not match ${expectedFrameCount}x${cell}`);
+        }
       }
+      const frameCount = baseStrip.width / cell;
       const baseFrames = Array.from({ length: frameCount }, (_, f) => sliceFrameFromStrip(baseStrip, cell, f));
-
-      const hairRaw = decodePng(await readFile(directionInput.rawPath), { maxDimension: 8192 });
-      const extractedHair = extractNb3(hairRaw, { archetype, layout, autoPitch, preserveAirLift });
-      if (extractedHair.strip.width !== baseStrip.width || extractedHair.strip.height !== cell) {
-        throw new Error(`hair strip ${directionInput.rawPath} (${extractedHair.strip.width}x${extractedHair.strip.height}) does not match base strip`);
+      if (isMulti && keyframes !== undefined && keyframes.frames.length !== frameCount) {
+        throw new Error(`action "${action.id}" direction "${directionInput.direction}" keyframes (${keyframes.frames.length}) do not match ${layout} frame count ${frameCount}`);
       }
-      const hairShifts: Array<{ dx: number; dy: number }> = [];
-      const hairAlignedFrames: RgbaSprite[] = [];
-      for (let f = 0; f < baseFrames.length; f += 1) {
-        const moving = sliceFrameFromStrip(extractedHair.strip, cell, f);
-        const shift = usesFaceAlignment(directionInput.direction, baseFrames[f]!, profile, cell)
-          ? alignFrameToReference(baseFrames[f]!, moving, profile, cell)
-          : alignFrameContourToReference(
-              baseFrames[f]!,
-              moving,
-              profile,
-              cell,
-              4,
-              profile.directions.canonical.length > 1,
-              isBackFacingDirection(directionInput.direction),
-            );
-        hairShifts.push(shift);
-        hairAlignedFrames.push(sampleShiftedFrame(moving, shift.dx, shift.dy, cell));
+
+      let hairShifts: Array<{ dx: number; dy: number }>;
+      let hairAlignedFrames: RgbaSprite[];
+      if (isQuad) {
+        const hairPaths = directionInput.rawPaths ?? (directionInput.rawPath === undefined ? [] : [directionInput.rawPath]);
+        if (hairPaths.length > 0) {
+          const basePaths = directionInput.baseRawPaths ?? (directionInput.baseRawPath === undefined ? [] : [directionInput.baseRawPath]);
+          if (hairPaths.length !== basePaths.length || hairPaths.some((path, index) => path !== basePaths[index])) {
+            throw new Error(`quad_iso8 action "${action.id}" hair paths must be omitted or equal base paths`);
+          }
+        }
+        hairShifts = baseFrames.map(() => ({ dx: 0, dy: 0 }));
+        hairAlignedFrames = [];
+      } else {
+        const hairStripLabel = `hair strip ${action.id}${directionInput.direction === undefined ? '' : ` direction ${directionInput.direction}`}`;
+        let extractedHair: RgbaSprite;
+        if (isMulti && layout === '1x4' && directionInput.rawPaths !== undefined) {
+          const stitched = await extractAndStitchCards(directionInput.rawPaths, cell, { ...extractOptions, layout: '1x4' }, hairStripLabel);
+          extractedHair = stitched.strip;
+        } else {
+          const hairRawPath = directionInput.rawPath;
+          if (!hairRawPath) throw new Error(`action "${action.id}"${directionInput.direction === undefined ? '' : ` direction ${directionInput.direction}`} is missing rawPath`);
+          const hairRaw = decodePng(await readFile(hairRawPath), { maxDimension: 8192 });
+          extractedHair = extractNb3(hairRaw, extractOptions).strip;
+        }
+        if (extractedHair.width !== baseStrip.width || extractedHair.height !== cell) {
+          throw new Error(`${hairStripLabel} (${extractedHair.width}x${extractedHair.height}) does not match base strip (${baseStrip.width}x${cell})`);
+        }
+        hairShifts = [];
+        hairAlignedFrames = [];
+        for (let f = 0; f < baseFrames.length; f += 1) {
+          const moving = sliceFrameFromStrip(extractedHair, cell, f);
+          const shift = usesFaceAlignment(directionInput.direction, baseFrames[f]!, profile, cell)
+            ? alignFrameToReference(baseFrames[f]!, moving, profile, cell)
+            : alignFrameContourToReference(
+                baseFrames[f]!,
+                moving,
+                profile,
+                cell,
+                4,
+                profile.directions.canonical.length > 1,
+                isBackFacingDirection(directionInput.direction),
+              );
+          hairShifts.push(shift);
+          hairAlignedFrames.push(sampleShiftedFrame(moving, shift.dx, shift.dy, cell));
+        }
       }
 
       const sockets: FrameSockets[] = [];
       const priorIds: Uint8Array[] = [];
-      const socketsDerived = keyframes === undefined;
-      if (keyframes !== undefined) {
+      const socketsDerived = keyframes === undefined || isQuad;
+      if (keyframes !== undefined && !isQuad) {
         keyframes.frames.forEach((kf, f) => {
           const emitted = renderSide2Frame(kf, profile, f, action.id);
           sockets.push({ frame: f + 1, sockets: emitted.sockets });
@@ -1265,7 +1388,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         });
       } else {
         for (let f = 0; f < frameCount; f += 1) {
-          const derived = deriveSilhouetteSockets(baseFrames[f]!, profile, cell, directionInput.direction!, action.id, f);
+          const derived = deriveSilhouetteSockets(baseFrames[f]!, profile, cell, directionInput.direction ?? '', action.id, f);
           sockets.push({ ...derived, frame: f + 1 });
           priorIds.push(new Uint8Array(cell * cell));
         }
@@ -1324,8 +1447,10 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       const headTop = frame.sockets.head_top;
       return headTop ? Math.round(headTop.y - refHeadTopY) : 0;
     });
-    entry.hairLayerFrames = entry.baseFrames.map((baseFrame, f) =>
-      buildHairLayerFrames(baseFrame, entry.hairAlignedFrames[f]!, profile, cell, entry.frameHeadDys[f]!, isBackFacingDirection(entry.direction)));
+    entry.hairLayerFrames = isQuad
+      ? entry.baseFrames.map(() => ({ bangs: emptyCellFrame(cell), back: emptyCellFrame(cell), top: emptyCellFrame(cell) }))
+      : entry.baseFrames.map((baseFrame, f) =>
+          buildHairLayerFrames(baseFrame, entry.hairAlignedFrames[f]!, profile, cell, entry.frameHeadDys[f]!, isBackFacingDirection(entry.direction)));
   }
 
   // --- Z2 base_body quantization (bald body + head, authoritative raw pixels) ---
@@ -1385,37 +1510,44 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
   const outfitCatalog: Record<string, SerializedOutfitInfo> = {};
   for (const outfit of input.outfits ?? []) {
     outfitCatalog[outfit.id] = { id: outfit.id, label: outfit.label };
-    let cursor = 0;
     for (const entry of runtime) {
-      const rawPath = entry.multiDir
+      const rawPathValue = entry.multiDir
         ? outfit.directionRawPaths?.[entry.id]?.[entry.direction!]
         : outfit.rawPaths?.[entry.id];
-      if (!rawPath) throw new Error(`outfit ${outfit.id} is missing raw sheet for action ${entry.key}`);
-      const raw = decodePng(await readFile(rawPath), { maxDimension: 8192 });
-      const layout = entry.multiDir ? profile.virtualGrid.layout : '1x4';
-      const extracted = extractNb3(raw, { archetype, layout, autoPitch, preserveAirLift: entry.preserveAirLift });
-      if (extracted.strip.width !== entry.baseStrip.width || extracted.strip.height !== cell) {
-        throw new Error(`outfit ${outfit.id} action ${entry.key} raw sheet ${rawPath} (${extracted.strip.width}x${extracted.strip.height}) does not match base strip (${entry.baseStrip.width}x${cell})`);
+      if (!rawPathValue || (Array.isArray(rawPathValue) && rawPathValue.length === 0)) {
+        throw new Error(`outfit ${outfit.id} is missing raw sheet for action ${entry.key}`);
+      }
+      const layout = entry.multiDir || isQuad ? profile.virtualGrid.layout : '1x4';
+      const extractedStrip = entry.multiDir && layout === '1x4' && Array.isArray(rawPathValue)
+        ? (await extractAndStitchCards(rawPathValue, cell, { archetype, layout: '1x4', autoPitch, preserveAirLift: entry.preserveAirLift }, `outfit ${outfit.id} action ${entry.key}`)).strip
+        : extractNb3(decodePng(await readFile(rawPathValue as string), { maxDimension: 8192 }), { archetype, layout, autoPitch, preserveAirLift: entry.preserveAirLift }).strip;
+      if (extractedStrip.width !== entry.baseStrip.width || extractedStrip.height !== cell) {
+        const rawLabel = Array.isArray(rawPathValue) ? rawPathValue.join(', ') : rawPathValue;
+        throw new Error(`outfit ${outfit.id} action ${entry.key} raw sheet ${rawLabel} (${extractedStrip.width}x${extractedStrip.height}) does not match base strip (${entry.baseStrip.width}x${cell})`);
       }
       const shifts: Array<{ dx: number; dy: number }> = [];
       const frames: RgbaSprite[] = [];
       for (let f = 0; f < entry.baseFrames.length; f += 1) {
-        const moving = sliceFrameFromStrip(extracted.strip, cell, f);
-        const shift = usesFaceAlignment(entry.direction, entry.baseFrames[f]!, profile, cell)
-          ? alignFrameToReference(entry.baseFrames[f]!, moving, profile, cell)
-          : alignFrameContourToReference(entry.baseFrames[f]!, moving, profile, cell);
-        shifts.push(shift);
-        frames.push(buildOutfitLayerFrame(
-          sampleShiftedFrame(moving, shift.dx, shift.dy, cell),
-          entry.baseFrames[f]!,
-          profile,
-          cell,
-          entry.frameHeadDys[f]!,
-        ));
+        const moving = sliceFrameFromStrip(extractedStrip, cell, f);
+        if (isQuad) {
+          shifts.push({ dx: 0, dy: 0 });
+          frames.push(copyQuadOutfitFrame(moving, cell));
+        } else {
+          const shift = usesFaceAlignment(entry.direction, entry.baseFrames[f]!, profile, cell)
+            ? alignFrameToReference(entry.baseFrames[f]!, moving, profile, cell)
+            : alignFrameContourToReference(entry.baseFrames[f]!, moving, profile, cell);
+          shifts.push(shift);
+          frames.push(buildOutfitLayerFrame(
+            sampleShiftedFrame(moving, shift.dx, shift.dy, cell),
+            entry.baseFrames[f]!,
+            profile,
+            cell,
+            entry.frameHeadDys[f]!,
+          ));
+        }
       }
       entry.outfitFrames[outfit.id] = frames;
       entry.outfitShifts[outfit.id] = shifts;
-      cursor += entry.baseStrip.width;
     }
   }
 

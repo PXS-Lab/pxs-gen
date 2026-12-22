@@ -821,6 +821,128 @@ test('RigPlayer preserves pre-VFX RGBA bytes for legacy bundles and disabled VFX
   assert.deepEqual(disabled.renderFrame().rgba, second, 'disabled VFX preserves the second legacy frame');
 });
 
+test('RigPlayer registers all 10 profile direction tables', () => {
+  const expected: Record<string, { codes: readonly string[]; canonical: readonly string[] }> = {
+    side_chibi_64: { codes: ['R', 'L'], canonical: ['R'] },
+    cozy_48: { codes: ['S', 'E', 'N', 'W'], canonical: ['S', 'E', 'N'] },
+    studio_64: { codes: ['S', 'E', 'N', 'W'], canonical: ['S', 'E', 'N'] },
+    chibi_32: { codes: ['S', 'E', 'N', 'W'], canonical: ['S', 'E', 'N'] },
+    heroic_128: { codes: ['S', 'E', 'N', 'W'], canonical: ['S', 'E', 'N'] },
+    cozy_48_iso8: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'] },
+    studio_64_iso8: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'] },
+    chibi_32_iso8: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'] },
+    heroic_128_iso8: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'] },
+    quad_pet_64: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'] },
+  };
+  assert.equal(Object.keys(expected).length, 10);
+  for (const [profile, table] of Object.entries(expected)) {
+    const bundle = makeBundle();
+    bundle.profile = profile as unknown as RigCharacterBundle['profile'];
+    if (profile !== 'side_chibi_64') {
+      const baseView = { strip: bundle.actions.idle!.strip!, sockets: bundle.actions.idle!.sockets! };
+      bundle.actions.idle = {
+        id: 'idle',
+        frameDurationMs: 100,
+        loop: false,
+        weaponSocket: 'weapon_float',
+        directions: Object.fromEntries(table.canonical.map((code) => [code, baseView])),
+      } as unknown as RigCharacterBundle['actions'][string];
+    }
+    const player = createRigPlayer(bundle);
+    assert.equal(player.step(0).direction, table.canonical[0], `${profile} default direction`);
+    for (const code of table.codes) {
+      player.setDirection(code);
+      assert.equal(player.step(0).direction, code, `${profile} accepts ${code}`);
+    }
+    assert.throws(() => player.setDirection('Q'), /unknown direction "Q"/, `${profile} rejects Q`);
+  }
+});
+
+test('RigPlayer slot overrides accept coordinate 128 and reject 129', () => {
+  const withOverrides = (payload: Record<string, unknown>): RigCharacterBundle => {
+    const bundle = makeBundle();
+    bundle.slotOverrides = {
+      schemaVersion: 'pxs-slot-overrides/1',
+      slots: {},
+      ...payload,
+    } as unknown as NonNullable<RigCharacterBundle['slotOverrides']>;
+    return bundle;
+  };
+  const valid = withOverrides({
+    slots: {
+      weapon_float: {
+        all: { offset: { x: 128, y: -128 }, anchor: { x: -128, y: 128 } },
+        frames: { idle: { '0': { dx: 128, dy: -128 } } },
+      },
+    },
+  });
+  assert.doesNotThrow(() => createRigPlayer(valid));
+
+  const invalid: Array<[string, Record<string, unknown>]> = [
+    ['offset.x', { slots: { weapon_float: { all: { offset: { x: 129 } } } } }],
+    ['offset.y', { slots: { weapon_float: { all: { offset: { y: -129 } } } } }],
+    ['anchor.x', { slots: { weapon_float: { all: { anchor: { x: 129 } } } } }],
+    ['anchor.y', { slots: { weapon_float: { all: { anchor: { y: -129 } } } } }],
+    ['frames.dx', { slots: { weapon_float: { frames: { idle: { '0': { dx: 129 } } } } } }],
+    ['frames.dy', { slots: { weapon_float: { frames: { idle: { '0': { dy: -129 } } } } } }],
+  ];
+  for (const [label, payload] of invalid) {
+    assert.throws(
+      () => createRigPlayer(withOverrides(payload)),
+      (error: unknown) => (error as { code?: string }).code === 'SLOTS_INVALID',
+      label,
+    );
+  }
+});
+
+test('RigPlayer uses own VFX overrides only for prototype-named action ids like toString', () => {
+  const vfxBank = makeVfxBank(
+    makeVfxAsset('taxonomy_arc', [0, 0, 0, 0]),
+    makeVfxAsset('override_arc', [1, 1, 1, 1]),
+  );
+  const baseBundle = makeBundle(vfxBank, true, true);
+  baseBundle.actions.idle!.taxonomy = {
+    category: 'locomotion',
+    vfxRefs: [{ vfxId: 'taxonomy_arc', layer: 'front', triggerFrame: 0 }],
+  };
+  const toStringAction = structuredClone(baseBundle.actions.idle!);
+  toStringAction.id = 'toString';
+  baseBundle.actions['toString'] = toStringAction;
+
+  const referencePlayer = createRigPlayer(structuredClone(baseBundle));
+  referencePlayer.play('toString');
+  const expectedTaxonomyFrame = referencePlayer.renderFrame().rgba;
+  assert.deepEqual(expectedTaxonomyFrame, Uint8Array.from([...RED, ...RED, ...RED, ...RED]));
+
+  const withOtherOverride = structuredClone(baseBundle);
+  withOtherOverride.slotOverrides = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {},
+    vfx: { idle: [] },
+  };
+  const inheritedPlayer = createRigPlayer(withOtherOverride);
+  inheritedPlayer.play('toString');
+  assert.deepEqual(
+    inheritedPlayer.renderFrame().rgba,
+    expectedTaxonomyFrame,
+    'absent own override for toString must fall back to taxonomy VFX, not Object.prototype.toString',
+  );
+
+  const withOwnOverride = structuredClone(baseBundle);
+  withOwnOverride.slotOverrides = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: {},
+    vfx: { toString: [{ vfxId: 'override_arc', layer: 'front' as const, triggerFrame: 0 }] },
+  };
+  const ownOverridePlayer = createRigPlayer(withOwnOverride);
+  ownOverridePlayer.play('toString');
+  assert.deepEqual(
+    ownOverridePlayer.renderFrame().rgba,
+    Uint8Array.from([...GREEN, ...GREEN, ...GREEN, ...GREEN]),
+    'own toString override still takes precedence',
+  );
+});
+
 test('RigPlayer validates strict per-action VFX overrides and applies override precedence', () => {
   const vfxBank = makeVfxBank(
     makeVfxAsset('base_arc', [0, 0, 0, 0]),

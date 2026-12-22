@@ -109,13 +109,50 @@ const PROFILE_DIRECTIONS: Readonly<Record<string, RigDirectionTable>> = {
       { from: 'NE', to: 'NW', flipX: true },
     ],
   },
+  chibi_32: {
+    codes: ['S', 'E', 'N', 'W'],
+    canonical: ['S', 'E', 'N'],
+    mirror: [{ from: 'E', to: 'W', flipX: true }],
+  },
+  chibi_32_iso8: {
+    codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
+    canonical: ['S', 'SE', 'E', 'NE', 'N'],
+    mirror: [
+      { from: 'SE', to: 'SW', flipX: true },
+      { from: 'E', to: 'W', flipX: true },
+      { from: 'NE', to: 'NW', flipX: true },
+    ],
+  },
+  heroic_128: {
+    codes: ['S', 'E', 'N', 'W'],
+    canonical: ['S', 'E', 'N'],
+    mirror: [{ from: 'E', to: 'W', flipX: true }],
+  },
+  heroic_128_iso8: {
+    codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
+    canonical: ['S', 'SE', 'E', 'NE', 'N'],
+    mirror: [
+      { from: 'SE', to: 'SW', flipX: true },
+      { from: 'E', to: 'W', flipX: true },
+      { from: 'NE', to: 'NW', flipX: true },
+    ],
+  },
+  quad_pet_64: {
+    codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
+    canonical: ['S', 'SE', 'E', 'NE', 'N'],
+    mirror: [
+      { from: 'SE', to: 'SW', flipX: true },
+      { from: 'E', to: 'W', flipX: true },
+      { from: 'NE', to: 'NW', flipX: true },
+    ],
+  },
 };
 
 const RIG_SLOT_IDS: readonly RigSlotId[] = ['weapon', 'weapon_float', 'headgear', 'hair_top'];
 const HAIR_OCCLUSION_MODES: readonly HairOcclusionMode[] = ['helmet', 'hat', 'accessory'];
 const WEAPON_CARRY_MODES: readonly WeaponCarryMode[] = ['float', 'back', 'hand'];
 const SLOT_OVERRIDES_SCHEMA = 'pxs-slot-overrides/1' as const;
-const MAX_COORD = 64;
+const MAX_COORD = 128;
 const MAX_ANGLE = 360;
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 4;
@@ -901,7 +938,8 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
       unifiedOutline,
       flipX: resolved.mirrored,
       vfxBank,
-      vfxRefs: overrides?.vfx?.[actionId] ?? action.taxonomy?.vfxRefs ?? [],
+      vfxRefs: (overrides?.vfx !== undefined && Object.hasOwn(overrides.vfx, actionId) ? overrides.vfx[actionId] : undefined)
+        ?? action.taxonomy?.vfxRefs ?? [],
       actionId,
       frameIndex,
       direction,

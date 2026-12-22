@@ -111,6 +111,12 @@ async function loadBundle(path: string): Promise<{ bundle: RigCharacterBundle; b
   return { bundle: bundle as unknown as RigCharacterBundle, bytes: data.byteLength };
 }
 
+function resolvePathOrPaths(value: string | readonly string[], configDir: string): string | string[] {
+  return typeof value === 'string'
+    ? resolve(configDir, value)
+    : value.map((path) => resolve(configDir, path));
+}
+
 function resolveAction(action: RawActionInput, configDir: string): RawActionInput {
   return {
     ...action,
@@ -121,8 +127,10 @@ function resolveAction(action: RawActionInput, configDir: string): RawActionInpu
         direction,
         {
           ...input,
-          rawPath: resolve(configDir, input.rawPath),
-          baseRawPath: resolve(configDir, input.baseRawPath),
+          ...(input.rawPath === undefined ? {} : { rawPath: resolve(configDir, input.rawPath) }),
+          ...(input.baseRawPath === undefined ? {} : { baseRawPath: resolve(configDir, input.baseRawPath) }),
+          ...(input.rawPaths === undefined ? {} : { rawPaths: input.rawPaths.map((path) => resolve(configDir, path)) }),
+          ...(input.baseRawPaths === undefined ? {} : { baseRawPaths: input.baseRawPaths.map((path) => resolve(configDir, path)) }),
         },
       ])),
     }),
@@ -138,7 +146,7 @@ function resolveOutfit(outfit: RawOutfitInput, configDir: string): RawOutfitInpu
     ...(outfit.directionRawPaths === undefined ? {} : {
       directionRawPaths: Object.fromEntries(Object.entries(outfit.directionRawPaths).map(([action, paths]) => [
         action,
-        Object.fromEntries(Object.entries(paths).map(([direction, path]) => [direction, resolve(configDir, path)])),
+        Object.fromEntries(Object.entries(paths).map(([direction, path]) => [direction, resolvePathOrPaths(path, configDir)])),
       ])),
     }),
   };

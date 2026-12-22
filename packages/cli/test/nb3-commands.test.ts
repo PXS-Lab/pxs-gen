@@ -291,7 +291,18 @@ function expectedStats(
 test('AC-1 ref --list-profiles lists exactly the shipped profiles without writing files', (t) => {
   const cwd = makeTemp(t, 'pxs-cli-ref-list-');
   assert.deepEqual(assertSuccess(runCli(['ref', '--list-profiles'], cwd)), {
-    profiles: ['side_chibi_64', 'cozy_48', 'cozy_48_iso8', 'studio_64', 'studio_64_iso8'],
+    profiles: [
+      'side_chibi_64',
+      'cozy_48',
+      'cozy_48_iso8',
+      'studio_64',
+      'studio_64_iso8',
+      'chibi_32',
+      'chibi_32_iso8',
+      'heroic_128',
+      'heroic_128_iso8',
+      'quad_pet_64',
+    ],
   });
   assert.deepEqual(readdirSync(cwd), []);
 });
@@ -426,6 +437,25 @@ test('AC-4 extract supports cozy_48_iso8 through the cozy_48 archetype and rejec
   }
 });
 
+test('AC-4 extract rejects --layout 1x4 for quad_pet_64 with INPUT_INVALID', (t) => {
+  const root = makeTemp(t, 'pxs-cli-extract-quad-');
+  const input = join(root, 'raw-quad.png');
+  writePng(input, { width: 800, height: 600, rgba: (() => {
+    const rgba = new Uint8Array(800 * 600 * 4);
+    for (let offset = 0; offset < rgba.length; offset += 4) rgba.set([255, 0, 255, 255], offset);
+    return rgba;
+  })() });
+  assertFailure(runCli([
+    'extract', '--input', input, '--profile', 'quad_pet_64', '--layout', '1x4', '--out', join(root, 'out-1x4'),
+  ]), { codes: ['INPUT_INVALID'], message: /1x4/ });
+  const out = join(root, 'out-2x4');
+  assertSuccess(runCli(['extract', '--input', input, '--profile', 'quad_pet_64', '--layout', '2x4', '--out', out]));
+  const telemetry = readJson<ExtractResult>(join(out, 'telemetry.json'));
+  assert.equal(telemetry.layout, '2x4-quad-fixed-slot');
+  assert.equal(telemetry.frames.length, 8);
+  assert.deepEqual(telemetry.frames.map((frame) => frame.frame), [1, 2, 3, 4, 5, 6, 7, 8]);
+});
+
 test('AC-4 extract supports studio_64_iso8 through the studio_64 archetype', (t) => {
   const root = makeTemp(t, 'pxs-cli-extract-studio-iso8-');
   const input = join(root, 'raw-studio-2x4.png');
@@ -465,6 +495,97 @@ test('AC-4 extract --preserve-air-lift keeps the jump apex above its grounded fo
     '--preserve-air-lift', '--out', out,
   ]));
   assertExtractOutputs(out, lifted, 'E');
+});
+
+test('AC-5 ref resolves all iso8 profile aliases through PROFILE_ARCHETYPE and accepts SE/NE directions', (t) => {
+  const root = makeTemp(t, 'pxs-cli-ref-iso8-alias-');
+  const makeAction = (profile: string, frameCount: 4 | 8): ActionSpec => ({
+    schemaVersion: 'pxs-action/1',
+    id: 'walk',
+    profile: profile as unknown as ActionSpec['profile'],
+    frameDurationMs: 120,
+    loop: true,
+    weaponSocket: 'weapon_float',
+    frames: Array.from({ length: frameCount }, () => ({})),
+  });
+  const cases = [
+    { profile: 'cozy_48_iso8', archetype: 'cozy_48', layout: '2x4', frames: 8, dir: 'SE' },
+    { profile: 'studio_64_iso8', archetype: 'studio_64', layout: '2x4', frames: 8, dir: 'NE' },
+    { profile: 'chibi_32_iso8', archetype: 'chibi_32', layout: '2x4', frames: 8, dir: 'SE' },
+    { profile: 'heroic_128_iso8', archetype: 'heroic_128', layout: '1x4', frames: 4, dir: 'NE' },
+  ] as const;
+  for (const entry of cases) {
+    const actionPath = join(root, `${entry.profile}.json`);
+    writeFileSync(actionPath, JSON.stringify(makeAction(entry.profile, entry.frames)));
+    const out = join(root, `out-${entry.profile}`);
+    const result = assertSuccess(runCli([
+      'ref', '--action', actionPath, '--profile', entry.profile, '--dir', entry.dir, '--out', out,
+    ])) as { actionId: string; profile: string; direction: string; out: string };
+    assert.equal(result.actionId, 'walk', entry.profile);
+    assert.equal(result.profile, entry.profile, entry.profile);
+    assert.equal(result.direction, entry.dir, entry.profile);
+    assert.deepEqual(readdirSync(out).sort(), [...REF_OUTPUTS].sort(), entry.profile);
+    const prompts = canonicalStringify(readJson<unknown>(join(out, 'prompts.json')));
+    assert.ok(
+      prompts.includes(`(${entry.archetype}, ${entry.layout})`),
+      `${entry.profile} card prompts use the aliased archetype ${entry.archetype} and layout ${entry.layout}`,
+    );
+    assert.ok(prompts.includes(`Camera & Facing: ${entry.dir}`), `${entry.profile} prompt preserves ${entry.dir}`);
+    const sockets = readJson<{ profile: string; layout: string; frames: unknown[] }>(join(out, 'sockets.json'));
+    assert.equal(sockets.profile, entry.profile, entry.profile);
+    assert.equal(sockets.layout, entry.layout, entry.profile);
+    assert.equal(sockets.frames.length, entry.frames, entry.profile);
+  }
+
+  const quadAction = join(root, 'quad_pet_64.json');
+  writeFileSync(quadAction, JSON.stringify(makeAction('quad_pet_64', 8)));
+  assertFailure(runCli([
+    'ref', '--action', quadAction, '--profile', 'quad_pet_64', '--dir', 'SE', '--out', join(root, 'out-quad-ref'),
+  ]), { codes: ['INPUT_INVALID'], message: /quad_iso8/ });
+
+  const topdownAction = join(root, 'studio_64.json');
+  writeFileSync(topdownAction, JSON.stringify(makeAction('studio_64', 8)));
+  assertFailure(runCli([
+    'ref', '--action', topdownAction, '--profile', 'studio_64', '--dir', 'SE', '--out', join(root, 'out-bad-ref'),
+  ]), { codes: ['INPUT_INVALID'], message: /SE/ });
+});
+
+test('AC-5 extract accepts valid SE/NE for iso8 profiles and rejects them for topdown4 profiles', (t) => {
+  const root = makeTemp(t, 'pxs-cli-extract-iso8-dir-');
+  const input = join(root, 'raw-studio-2x4.png');
+  writeFileSync(input, syntheticRawCard('2x4'));
+  const image = decodePng(readFileSync(input), { maxDimension: 4096 });
+  const expected = extractNb3(image, { archetype: 'studio_64', layout: '2x4' });
+  for (const direction of ['SE', 'NE'] as const) {
+    const out = join(root, `out-${direction}`);
+    assertSuccess(runCli([
+      'extract', '--input', input, '--profile', 'studio_64_iso8', '--layout', '2x4', '--dir', direction, '--out', out,
+    ]));
+    assertExtractOutputs(out, expected, direction);
+    assert.equal(readJson<ExtractResult & { direction?: string }>(join(out, 'telemetry.json')).direction, direction);
+  }
+  assertFailure(runCli([
+    'extract', '--input', input, '--profile', 'studio_64', '--layout', '2x4', '--dir', 'SE', '--out', join(root, 'out-bad'),
+  ]), { codes: ['INPUT_INVALID'], message: /SE/ });
+});
+
+test('AC-5 ref rejects null, array, and non-object action JSON with INPUT_INVALID', (t) => {
+  const root = makeTemp(t, 'pxs-cli-ref-malformed-json-');
+  const cases = [
+    ['null', 'null'],
+    ['array', '[]'],
+    ['string', '"idle"'],
+    ['number', '42'],
+  ] as const;
+  for (const [name, text] of cases) {
+    const actionPath = join(root, `${name}.json`);
+    writeFileSync(actionPath, text);
+    const out = join(root, `out-${name}`);
+    assertFailure(runCli([
+      'ref', '--action', actionPath, '--profile', 'side_chibi_64', '--out', out,
+    ]), { codes: ['INPUT_INVALID'], message: /object/i });
+    assert.equal(existsSync(out), false, `${name} action JSON writes no output`);
+  }
 });
 
 test('AC-5 extract rejects a PNG dimension above 4096 and invalid layout, direction, and profile values', (t) => {
@@ -617,6 +738,83 @@ test('AC-6 rig compile resolves multi-direction config-relative action and outfi
   for (const direction of directions) {
     const view: SerializedActionDirection = views[direction]!;
     assert.ok(view.strip, `${direction} action strip`);
+    assert.equal(view.outfits?.test_outfit?.frames.length, 8, `${direction} outfit frames`);
+  }
+});
+
+function syntheticHeroicCard(colors: readonly (readonly [number, number, number])[]): Uint8Array {
+  const cfg = ARCH_GRID.heroic_128;
+  const scale = 4;
+  const width = cfg.grid[0] * scale;
+  const height = cfg.grid[1] * scale;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let index = 0; index < width * height; index += 1) rgba.set([255, 0, 255, 255], index * 4);
+  colors.forEach((color, frame) => {
+    const center = cfg.centers[frame]!;
+    for (let vy = cfg.base_y - 24; vy <= cfg.base_y - 1; vy += 1) {
+      for (let vx = center - 8; vx <= center + 7; vx += 1) {
+        for (let y = vy * scale; y < (vy + 1) * scale; y += 1) {
+          for (let x = vx * scale; x < (vx + 1) * scale; x += 1) {
+            rgba.set([color[0], color[1], color[2], 255], (y * width + x) * 4);
+          }
+        }
+      }
+    }
+  });
+  return encodeRgbaPng({ width, height, rgba });
+}
+
+test('AC-6 rig compile resolves config-relative path arrays for stitched heroic actions and outfits', async (t) => {
+  const root = makeTemp(t, 'pxs-cli-rig-path-arrays-');
+  const configDir = join(root, 'config', 'nested');
+  const assetDir = join(configDir, 'assets');
+  await mkdir(assetDir, { recursive: true });
+  const cards = [
+    syntheticHeroicCard([[220, 70, 70], [70, 200, 90], [230, 190, 50], [70, 160, 230]]),
+    syntheticHeroicCard([[220, 140, 50], [150, 210, 90], [200, 90, 120], [120, 170, 220]]),
+  ];
+  const relativeCards = ['assets/heroic-h0.png', 'assets/heroic-h1.png'];
+  cards.forEach((bytes, index) => writeFileSync(join(configDir, relativeCards[index]!), bytes));
+  const directions = ['S', 'E', 'N'] as const;
+  const relativeDirections = Object.fromEntries(directions.map((direction) => [direction, {
+    rawPaths: relativeCards,
+    baseRawPaths: relativeCards,
+  }]));
+  const configPath = join(configDir, 'rig.json');
+  writeFileSync(configPath, canonicalStringify({
+    id: 'cli_heroic_arrays',
+    profile: 'heroic_128',
+    actions: [{ id: 'walk', frameDurationMs: 100, loop: true, weaponSocket: 'weapon_float', directions: relativeDirections }],
+    outfits: [{ id: 'test_outfit', label: 'Test Outfit', directionRawPaths: { walk: Object.fromEntries(directions.map((direction) => [direction, relativeCards])) } }],
+    gear: [],
+  }));
+  const absoluteCards = relativeCards.map((path) => join(configDir, path));
+  const absoluteDirections = Object.fromEntries(directions.map((direction) => [direction, {
+    rawPaths: absoluteCards,
+    baseRawPaths: absoluteCards,
+  }]));
+  const compiled = await compileRigCharacter({
+    id: 'cli_heroic_arrays',
+    profile: getRigProfile('heroic_128'),
+    actions: [{ id: 'walk', frameDurationMs: 100, loop: true, weaponSocket: 'weapon_float', directions: absoluteDirections }],
+    outfits: [{
+      id: 'test_outfit',
+      label: 'Test Outfit',
+      directionRawPaths: { walk: Object.fromEntries(directions.map((direction) => [direction, absoluteCards])) },
+    }],
+    gear: [],
+  });
+  const expected = transcodeRigBundle(compiled, 'rle-b64/1');
+  const output = join(root, 'compiled', 'rig.json');
+  assertSuccess(runCli(['rig', 'compile', '--config', configPath, '--out', output], root));
+
+  const bundle = readJson<RigCharacterBundle>(output);
+  assert.deepEqual(bundle, expected, 'relative path arrays compile identically to absolute arrays');
+  const walk = bundle.actions.walk;
+  assert.ok(walk?.directions);
+  for (const direction of directions) {
+    const view: SerializedActionDirection = walk.directions[direction]!;
+    assert.equal(view.strip.width, 128 * 8, `${direction} stitched strip width`);
     assert.equal(view.outfits?.test_outfit?.frames.length, 8, `${direction} outfit frames`);
   }
 });
