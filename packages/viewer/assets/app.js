@@ -1010,9 +1010,16 @@ function mergeSlotOverrideEntry(base, over) {
     ...(left?.offset || right?.offset ? { offset: { ...left?.offset, ...right?.offset } } : {}),
     ...(left?.anchor || right?.anchor ? { anchor: { ...left?.anchor, ...right?.anchor } } : {}),
   } : undefined);
-  const frames = { ...base.frames };
-  for (const [actionId, perFrame] of Object.entries(over.frames ?? {})) {
-    frames[actionId] = { ...base.frames?.[actionId], ...perFrame };
+  const frames = {};
+  const actionIds = [...new Set([...Object.keys(base.frames ?? {}), ...Object.keys(over.frames ?? {})])];
+  for (const actionId of actionIds) {
+    const basePerFrame = base.frames?.[actionId] ?? {};
+    const overPerFrame = over.frames?.[actionId] ?? {};
+    const mergedPerFrame = {};
+    for (const frameKey of new Set([...Object.keys(basePerFrame), ...Object.keys(overPerFrame)])) {
+      mergedPerFrame[frameKey] = { ...basePerFrame[frameKey], ...overPerFrame[frameKey] };
+    }
+    frames[actionId] = mergedPerFrame;
   }
   const merged = { all: mergeAll(base.all, over.all) };
   if (Object.keys(frames).length) merged.frames = frames;
@@ -1023,6 +1030,35 @@ export function resolveSlotOverrideEntry(slotId, overrides) {
   const entry = overrides?.slots?.[slotId];
   if (slotId === 'hand_R') return mergeSlotOverrideEntry(overrides?.slots?.weapon, entry);
   return entry;
+}
+
+export function slotDisplayOverrideValues({ target, slotId, scope, overrides, itemEntry, actionId, frameIndex, baseAnchor, baseLayer }) {
+  const slotBase = resolveSlotOverrideEntry(slotId, overrides);
+  const entry = target === 'item' ? itemEntry : slotBase;
+  const all = entry?.all ?? {};
+  const frame = entry?.frames?.[actionId]?.[String(frameIndex)] ?? {};
+  const slotAll = slotBase?.all ?? {};
+  const slotFrame = slotBase?.frames?.[actionId]?.[String(frameIndex)] ?? {};
+  if (scope === 'all') {
+    return {
+      'offset.x': all.offset?.x ?? 0,
+      'offset.y': all.offset?.y ?? 0,
+      'anchor.x': all.anchor?.x ?? (target === 'item' ? slotAll.anchor?.x : undefined) ?? baseAnchor.x,
+      'anchor.y': all.anchor?.y ?? (target === 'item' ? slotAll.anchor?.y : undefined) ?? baseAnchor.y,
+      rotationDeg: all.rotationDeg ?? 0,
+      scale: all.scale ?? 1,
+      layer: all.layer ?? (target === 'item' ? slotAll.layer : undefined) ?? baseLayer,
+    };
+  }
+  return {
+    dx: frame.dx ?? 0,
+    dy: frame.dy ?? 0,
+    angleDeg: frame.angleDeg ?? 0,
+    layer: frame.layer
+      ?? (target === 'item' ? (slotFrame.layer ?? slotAll.layer) : undefined)
+      ?? all.layer
+      ?? baseLayer,
+  };
 }
 
 export function resolveGearTransform(gear, slotId, socket, actionId, frameIndex, overrides) {
@@ -3270,36 +3306,19 @@ export async function startStudio() {
   function currentOverridesForDisplay() {
     const target = activeTarget();
     const slotId = target === 'hair' ? 'hair_top' : editorSlotId();
-    const entry = overrideEntryForTarget();
-    const all = entry?.all ?? {};
-    const frame = entry?.frames?.[state.action]?.[String(state.frame)] ?? {};
-    const slotBase = state.overrides.slots?.[slotId];
-    const slotAll = slotBase?.all ?? {};
-    const slotFrame = slotBase?.frames?.[state.action]?.[String(state.frame)] ?? {};
     const gear = slotId === 'hair_top' ? null : currentGear();
     const socket = currentSocket(editorSocketId());
-    const baseAnchor = slotId === 'hair_top' ? { x: 0, y: 0 } : (gear?.anchor ?? { x: 0, y: 0 });
-    const baseLayer = socket?.layer ?? 'front';
-    if (state.scope === 'all') {
-      return {
-        'offset.x': all.offset?.x ?? 0,
-        'offset.y': all.offset?.y ?? 0,
-        'anchor.x': all.anchor?.x ?? (target === 'item' ? slotAll.anchor?.x : undefined) ?? baseAnchor.x,
-        'anchor.y': all.anchor?.y ?? (target === 'item' ? slotAll.anchor?.y : undefined) ?? baseAnchor.y,
-        rotationDeg: all.rotationDeg ?? 0,
-        scale: all.scale ?? 1,
-        layer: all.layer ?? (target === 'item' ? slotAll.layer : undefined) ?? baseLayer,
-      };
-    }
-    return {
-      dx: frame.dx ?? 0,
-      dy: frame.dy ?? 0,
-      angleDeg: frame.angleDeg ?? 0,
-      layer: frame.layer
-        ?? (target === 'item' ? (slotFrame.layer ?? slotAll.layer) : undefined)
-        ?? all.layer
-        ?? baseLayer,
-    };
+    return slotDisplayOverrideValues({
+      target,
+      slotId,
+      scope: state.scope,
+      overrides: state.overrides,
+      itemEntry: target === 'item' ? overrideEntryForTarget() : null,
+      actionId: state.action,
+      frameIndex: state.frame,
+      baseAnchor: slotId === 'hair_top' ? { x: 0, y: 0 } : (gear?.anchor ?? { x: 0, y: 0 }),
+      baseLayer: socket?.layer ?? 'front',
+    });
   }
 
   function setOverrideValue(field, value) {

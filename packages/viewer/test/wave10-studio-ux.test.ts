@@ -71,6 +71,26 @@ interface ViewerParityHelpers {
     state: { loadout: EquipmentSlotLoadout; legacyCarryItemId?: string | null },
   ): URLSearchParams;
   compactOverrides(source: unknown): { slots: Record<string, unknown> } & Record<string, unknown>;
+  resolveSlotOverrideEntry(slotId: string, overrides: unknown): { all?: Record<string, unknown>; frames?: Record<string, Record<string, Record<string, unknown>>> } | undefined;
+  resolveGearTransform(
+    gear: SerializedGear,
+    slotId: string,
+    socket: { x: number; y: number; angleDeg: number; layer?: string },
+    actionId: string,
+    frameIndex: number,
+    overrides: unknown,
+  ): { offsetX: number; offsetY: number; dx: number; dy: number; rotationDeg: number; layer: string };
+  slotDisplayOverrideValues(input: {
+    target: string;
+    slotId: string;
+    scope: string;
+    overrides: unknown;
+    itemEntry?: unknown;
+    actionId: string;
+    frameIndex: number;
+    baseAnchor: { x: number; y: number };
+    baseLayer: string;
+  }): Record<string, number | string>;
   headerStatsForBundle(bundle: RigCharacterBundle): { sockets: string } & Record<string, unknown>;
   resolveLoadoutAttachments(
     bundle: RigCharacterBundle,
@@ -1313,4 +1333,115 @@ test('explicit mainHand URL round-trip never re-applies legacy float carry, whil
   assert.equal(noneLegacy.loadout.hand_R, null);
   assert.ok(Object.values(noneLegacy.loadout).every((value) => value === null), 'weapon=none produces a bare loadout');
   assert.equal(noneLegacy.legacyCarryItemId, null, 'weapon=none leaves legacyCarryItemId null');
+});
+
+test('BUG-01: shared action/frame merges legacy slots.weapon and canonical slots.hand_R field-by-field in render path', async () => {
+  const app = await loadViewerApp();
+  const overrides = {
+    slots: {
+      weapon: {
+        all: { offset: { x: 3, y: 4 }, layer: 'back' },
+        frames: {
+          idle: { '0': { dx: 5, dy: -2, angleDeg: 15, layer: 'back' }, '1': { dx: 7, dy: 1 } },
+          attack_sword_1: { '0': { dx: 11, angleDeg: 8 } },
+        },
+      },
+      hand_R: {
+        all: { offset: { x: 10 } },
+        frames: {
+          idle: { '0': { dx: 20 }, '2': { angleDeg: 30 } },
+        },
+      },
+    },
+  };
+
+  const merged = app.resolveSlotOverrideEntry('hand_R', overrides);
+  assert.deepEqual(merged?.all?.offset, { x: 10, y: 4 });
+  assert.deepEqual(merged?.frames?.idle?.['0'], { dx: 20, dy: -2, angleDeg: 15, layer: 'back' }, 'shared frame keeps legacy dy/angleDeg/layer alongside canonical dx');
+  assert.deepEqual(merged?.frames?.idle?.['1'], { dx: 7, dy: 1 }, 'legacy-only frame unchanged');
+  assert.deepEqual(merged?.frames?.idle?.['2'], { angleDeg: 30 }, 'canonical-only frame unchanged');
+  assert.deepEqual(merged?.frames?.attack_sword_1?.['0'], { dx: 11, angleDeg: 8 }, 'legacy-only action frame unchanged');
+
+  // Rendering path (resolveGearTransform) consumes the merged frame fields.
+  const bundle = makeMultiSlotBundle();
+  const gear = bundle.weapons.iron_sword!;
+  const socket = { x: 20, y: 30, angleDeg: 90, layer: 'front' };
+  const resolved = app.resolveGearTransform(gear, 'hand_R', socket, 'idle', 0, overrides);
+  assert.equal(resolved.dx, 20);
+  assert.equal(resolved.dy, -2);
+  assert.equal(resolved.layer, 'back');
+  assert.equal(resolved.offsetX - gear.offset.x, 10 + 20, 'merged all.offset.x and frame dx both apply');
+  assert.equal(resolved.offsetY - gear.offset.y, 4 - 2, 'legacy all.offset.y (4) and frame dy (-2) both survive');
+  const canonicalOnlyRotation = app.resolveGearTransform(gear, 'hand_R', socket, 'idle', 0, {
+    slots: { hand_R: { frames: { idle: { '0': { dx: 20 } } } } },
+  }).rotationDeg;
+  assert.equal(resolved.rotationDeg, canonicalOnlyRotation + 15, 'legacy per-frame angleDeg survives in rendered rotation');
+
+  // Non-mutating merge: inputs and canonical stored entry are untouched.
+  assert.deepEqual(overrides.slots.hand_R.frames.idle['0'], { dx: 20 });
+  assert.equal(overrides.slots.weapon.frames.idle['0']?.dx, 5);
+});
+
+test('BUG-02: Slot Editor display helper reads effective resolved overrides while canonical stored entries stay clean', async () => {
+  const app = await loadViewerApp();
+  const overrides = {
+    slots: {
+      weapon: {
+        all: { offset: { x: 3, y: 4 }, rotationDeg: 2, layer: 'back' },
+        frames: { idle: { '0': { dx: 5, dy: -2, angleDeg: 15, layer: 'back' } } },
+      },
+    },
+  };
+  const base = {
+    target: 'slot',
+    slotId: 'hand_R',
+    overrides,
+    actionId: 'idle',
+    frameIndex: 0,
+    baseAnchor: { x: 12, y: 18 },
+    baseLayer: 'front',
+  };
+
+  // Legacy-only weapon override shows up on hand_R slot display/baseline for both scopes.
+  assert.deepEqual(app.slotDisplayOverrideValues({ ...base, scope: 'all' }), {
+    'offset.x': 3, 'offset.y': 4, 'anchor.x': 12, 'anchor.y': 18, rotationDeg: 2, scale: 1, layer: 'back',
+  });
+  assert.deepEqual(app.slotDisplayOverrideValues({ ...base, scope: 'frame' }), {
+    dx: 5, dy: -2, angleDeg: 15, layer: 'back',
+  });
+
+  // Adding canonical hand_R merges display values exactly like resolveSlotOverrideEntry for rendering.
+  const bothOverrides = {
+    slots: {
+      ...overrides.slots,
+      hand_R: {
+        all: { offset: { x: 10 } },
+        frames: { idle: { '0': { dx: 20 } } },
+      },
+    },
+  };
+  const bothInput = { ...base, overrides: bothOverrides };
+  const bothAll = app.slotDisplayOverrideValues({ ...bothInput, scope: 'all' });
+  assert.equal(bothAll['offset.x'], 10);
+  assert.equal(bothAll['offset.y'], 4);
+  assert.deepEqual(app.slotDisplayOverrideValues({ ...bothInput, scope: 'frame' }), {
+    dx: 20, dy: -2, angleDeg: 15, layer: 'back',
+  });
+  const resolved = app.resolveSlotOverrideEntry('hand_R', bothOverrides);
+  const resolvedOffset = resolved?.all?.offset as { x: number } | undefined;
+  assert.equal(bothAll['offset.x'], resolvedOffset?.x, 'display matches resolved slot offset used by rendering');
+
+  // Display derivation never duplicates legacy fields into the canonical stored hand_R entry.
+  assert.deepEqual(bothOverrides.slots.hand_R.all, { offset: { x: 10 } });
+  assert.deepEqual(bothOverrides.slots.hand_R.frames.idle['0'], { dx: 20 });
+
+  // Item-target display still reads item overrides, falling back to resolved slot anchor/layer.
+  const itemAll = app.slotDisplayOverrideValues({ ...bothInput, target: 'item', scope: 'all', itemEntry: { all: { offset: { x: 99 } } } });
+  assert.equal(itemAll['offset.x'], 99);
+});
+
+test('demo author CSS gives .control[hidden] display:none so hidden slot labels leave the layout', () => {
+  const html = readFileSync(new URL('../../../examples/rig-canvas2d/index.html', import.meta.url), 'utf8');
+  const styleBlock = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+  assert.match(styleBlock, /\.control\[hidden\]\s*\{\s*display:\s*none\s*;?\s*\}/, '.control[hidden] author rule with higher specificity than .control must set display:none');
 });
