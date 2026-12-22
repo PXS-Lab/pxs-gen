@@ -62,6 +62,27 @@ const RIGS = [
     layers: 167,
     rawSha256: '5d94860d06a644152cdc623c4085b43ad48e2f30a1519160efb34ffc5cf7a74f',
   },
+  {
+    id: 'chibi_32_iso8',
+    path: 'packages/workspace/rigs/chibi_32_iso8/rig.json',
+    viewerPath: 'packages/viewer/assets/chibi32-iso8-data.json',
+    layers: 167,
+    rawSha256: 'f05e14748c077842a5b48a556caa17ea2c421580a954cd5357e0180571a41ab4',
+  },
+  {
+    id: 'heroic_128_pilot',
+    path: 'packages/workspace/rigs/heroic_128_pilot/rig.json',
+    viewerPath: 'packages/viewer/assets/heroic128-pilot-data.json',
+    layers: 101,
+    rawSha256: 'd179591c50e70b593581fc56c21ef6d99c1cb56c140bcf5dd33eaed59431d177',
+  },
+  {
+    id: 'quad_pet_64_shiba',
+    path: 'packages/workspace/rigs/quad_pet_64_shiba/rig.json',
+    viewerPath: 'packages/viewer/assets/quadpet64-shiba-data.json',
+    layers: 167,
+    rawSha256: 'ad9884cf40fbb7936ace5cd489828594fb6d2d1fd43038e142861bc07f1fb689',
+  },
 ] as const;
 
 const INDICES = Uint8Array.from([0, 0, 1, 1, 1, 2, 2, 2, 2, 0]);
@@ -179,7 +200,7 @@ test('all shipped rig JSON files are compact', async () => {
   }
 });
 
-test('all 1231 shipped indexed layers use rle-b64/1 and decode at their declared size', async () => {
+test('all 1666 shipped indexed layers use rle-b64/1 and decode at their declared size', async () => {
   for (const rig of RIGS) {
     const refs = indexedLayers(await loadRig(rig.path));
     assert.equal(refs.length, rig.layers, `${rig.id} indexed layer count`);

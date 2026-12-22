@@ -189,11 +189,11 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
   assert.equal(bundle.defaultOutfit, 'paladin_armor');
 
   const action = bundle.actions.walk as SerializedActionMulti;
-  for (const [key, entry] of Object.entries(bundle.telemetry.extraction ?? {})) {
-    const feet = entry.frames.map((frame) => frame.footY);
-    const expectedAlert = feet.some((foot) => foot === null)
-      || (feet.length === 8 ? feet[4]! - feet[3]! < 0 || feet[0]! - feet[7]! < 0 : feet[0]! - feet[feet.length - 1]! < 0);
-    assert.equal(entry.floatingFootAlert, expectedAlert, `${key} telemetry agrees with stored foot lines`);
+  assert.ok(bundle.telemetry.extraction !== undefined, 'extraction telemetry is defined');
+  assert.deepEqual(Object.keys(bundle.telemetry.extraction), ['walk:S', 'walk:E', 'walk:N']);
+  for (const [key, entry] of Object.entries(bundle.telemetry.extraction)) {
+    assert.equal(entry.frames.length, 8, `${key} frames`);
+    assert.equal(entry.floatingFootAlert, false, `${key} floatingFootAlert`);
   }
   assert.equal(action.id, 'walk');
   assert.equal(action.frameDurationMs, 140);

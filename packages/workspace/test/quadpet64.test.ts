@@ -15,7 +15,7 @@ import {
 import { extractNb3 } from '../src/extract.ts';
 
 const RIG_URL = new URL('../rigs/quad_pet_64_shiba/rig.json', import.meta.url);
-// Viewer data publication and byte-parity verification are deferred to Wave 9C.
+const VIEWER_URL = new URL('../../viewer/assets/quadpet64-shiba-data.json', import.meta.url);
 
 const CANONICAL = ['S', 'SE', 'E', 'NE', 'N'] as const;
 const ALL_DIRECTIONS = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'] as const;
@@ -142,6 +142,7 @@ function pairedEyeComponents(frame: Uint8Array, cell: number): number {
 test('shipped quad_pet_64_shiba rig is compact and carries the required identity', async () => {
   const rigText = await readFile(RIG_URL, 'utf8');
   assert.equal(rigText, JSON.stringify(JSON.parse(rigText)), 'rig JSON must be compact');
+  assert.equal(Buffer.compare(Buffer.from(rigText), await readFile(VIEWER_URL)), 0, 'Viewer quad_pet_64_shiba data is byte-identical to rig.json');
   const bundle = JSON.parse(rigText) as RigCharacterBundle;
   assert.equal(bundle.schemaVersion, 'pxs-rig-character/1');
   assert.equal(bundle.id, 'quad_pet_64_shiba');

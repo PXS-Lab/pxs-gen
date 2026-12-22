@@ -31,6 +31,24 @@
       "profile": "studio_64_iso8",
       "label": "Studio 64 Iso8",
       "data": "./assets/studio64-iso8-data.json"
+    },
+    {
+      "id": "chibi_32_iso8",
+      "profile": "chibi_32_iso8",
+      "label": "Chibi 32 Iso8",
+      "data": "./assets/chibi32-iso8-data.json"
+    },
+    {
+      "id": "heroic_128_pilot",
+      "profile": "heroic_128",
+      "label": "Heroic 128",
+      "data": "./assets/heroic128-pilot-data.json"
+    },
+    {
+      "id": "quad_pet_64_shiba",
+      "profile": "quad_pet_64",
+      "label": "Quad Pet 64 Shiba",
+      "data": "./assets/quadpet64-shiba-data.json"
     }
   ]
 }
