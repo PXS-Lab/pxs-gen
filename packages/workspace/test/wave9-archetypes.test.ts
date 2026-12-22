@@ -665,7 +665,7 @@ test('quad_pet_64 compiles eight directions with empty hair, full-frame outfit, 
       loop: true,
       weaponSocket: 'weapon_float',
       directions: Object.fromEntries(canonical.map((direction) => [direction, {
-        rawPath: basePaths[direction]!,
+        ...(direction === 'S' ? {} : { rawPath: basePaths[direction]! }),
         baseRawPath: basePaths[direction]!,
       }])),
     }],

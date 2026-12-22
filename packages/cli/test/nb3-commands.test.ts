@@ -535,7 +535,7 @@ test('AC-5 extract accepts valid SE/NE for iso8 profiles and rejects them for to
       'extract', '--input', input, '--profile', 'studio_64_iso8', '--layout', '2x4', '--dir', direction, '--out', out,
     ]));
     assertExtractOutputs(out, expected, direction);
-    assert.equal(readJson<ExtractResult>(join(out, 'telemetry.json')).direction, direction);
+    assert.equal(readJson<ExtractResult & { direction?: string }>(join(out, 'telemetry.json')).direction, direction);
   }
   assertFailure(runCli([
     'extract', '--input', input, '--profile', 'studio_64', '--layout', '2x4', '--dir', 'SE', '--out', join(root, 'out-bad'),
@@ -711,6 +711,83 @@ test('AC-6 rig compile resolves multi-direction config-relative action and outfi
   for (const direction of directions) {
     const view: SerializedActionDirection = views[direction]!;
     assert.ok(view.strip, `${direction} action strip`);
+    assert.equal(view.outfits?.test_outfit?.frames.length, 8, `${direction} outfit frames`);
+  }
+});
+
+function syntheticHeroicCard(colors: readonly (readonly [number, number, number])[]): Uint8Array {
+  const cfg = ARCH_GRID.heroic_128;
+  const scale = 4;
+  const width = cfg.grid[0] * scale;
+  const height = cfg.grid[1] * scale;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let index = 0; index < width * height; index += 1) rgba.set([255, 0, 255, 255], index * 4);
+  colors.forEach((color, frame) => {
+    const center = cfg.centers[frame]!;
+    for (let vy = cfg.base_y - 24; vy <= cfg.base_y - 1; vy += 1) {
+      for (let vx = center - 8; vx <= center + 7; vx += 1) {
+        for (let y = vy * scale; y < (vy + 1) * scale; y += 1) {
+          for (let x = vx * scale; x < (vx + 1) * scale; x += 1) {
+            rgba.set([color[0], color[1], color[2], 255], (y * width + x) * 4);
+          }
+        }
+      }
+    }
+  });
+  return encodeRgbaPng({ width, height, rgba });
+}
+
+test('AC-6 rig compile resolves config-relative path arrays for stitched heroic actions and outfits', async (t) => {
+  const root = makeTemp(t, 'pxs-cli-rig-path-arrays-');
+  const configDir = join(root, 'config', 'nested');
+  const assetDir = join(configDir, 'assets');
+  await mkdir(assetDir, { recursive: true });
+  const cards = [
+    syntheticHeroicCard([[220, 70, 70], [70, 200, 90], [230, 190, 50], [70, 160, 230]]),
+    syntheticHeroicCard([[220, 140, 50], [150, 210, 90], [200, 90, 120], [120, 170, 220]]),
+  ];
+  const relativeCards = ['assets/heroic-h0.png', 'assets/heroic-h1.png'];
+  cards.forEach((bytes, index) => writeFileSync(join(configDir, relativeCards[index]!), bytes));
+  const directions = ['S', 'E', 'N'] as const;
+  const relativeDirections = Object.fromEntries(directions.map((direction) => [direction, {
+    rawPaths: relativeCards,
+    baseRawPaths: relativeCards,
+  }]));
+  const configPath = join(configDir, 'rig.json');
+  writeFileSync(configPath, canonicalStringify({
+    id: 'cli_heroic_arrays',
+    profile: 'heroic_128',
+    actions: [{ id: 'walk', frameDurationMs: 100, loop: true, weaponSocket: 'weapon_float', directions: relativeDirections }],
+    outfits: [{ id: 'test_outfit', label: 'Test Outfit', directionRawPaths: { walk: Object.fromEntries(directions.map((direction) => [direction, relativeCards])) } }],
+    gear: [],
+  }));
+  const absoluteCards = relativeCards.map((path) => join(configDir, path));
+  const absoluteDirections = Object.fromEntries(directions.map((direction) => [direction, {
+    rawPaths: absoluteCards,
+    baseRawPaths: absoluteCards,
+  }]));
+  const compiled = await compileRigCharacter({
+    id: 'cli_heroic_arrays',
+    profile: getRigProfile('heroic_128'),
+    actions: [{ id: 'walk', frameDurationMs: 100, loop: true, weaponSocket: 'weapon_float', directions: absoluteDirections }],
+    outfits: [{
+      id: 'test_outfit',
+      label: 'Test Outfit',
+      directionRawPaths: { walk: Object.fromEntries(directions.map((direction) => [direction, absoluteCards])) },
+    }],
+    gear: [],
+  });
+  const expected = transcodeRigBundle(compiled, 'rle-b64/1');
+  const output = join(root, 'compiled', 'rig.json');
+  assertSuccess(runCli(['rig', 'compile', '--config', configPath, '--out', output], root));
+
+  const bundle = readJson<RigCharacterBundle>(output);
+  assert.deepEqual(bundle, expected, 'relative path arrays compile identically to absolute arrays');
+  const walk = bundle.actions.walk;
+  assert.ok(walk?.directions);
+  for (const direction of directions) {
+    const view: SerializedActionDirection = walk.directions[direction]!;
+    assert.equal(view.strip.width, 128 * 8, `${direction} stitched strip width`);
     assert.equal(view.outfits?.test_outfit?.frames.length, 8, `${direction} outfit frames`);
   }
 });
