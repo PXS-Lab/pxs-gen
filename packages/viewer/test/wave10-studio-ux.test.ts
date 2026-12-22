@@ -224,6 +224,7 @@ test('app.js keeps zero bare pxs-gen/* static imports', () => {
 test('resolveSlotSchema matches runtime for legacy fallback and explicit handless quadruped schema', async () => {
   const app = await loadViewerApp();
   const legacy = structuredClone(SIDE);
+  delete legacy.slotSchema;
   assert.equal(Object.hasOwn(legacy, 'slotSchema'), false);
   const runtimeLegacy = runtimeResolveSlotSchema(legacy);
   assert.deepEqual(app.resolveSlotSchema(legacy), runtimeLegacy);
@@ -639,7 +640,7 @@ function makeMultiSlotBundle(): RigCharacterBundle {
     off_dagger: { ...baseWeapon, id: 'off_dagger', label: 'Dagger', grip: '1h', weaponClass: 'dual' },
     great_blade: { ...baseWeapon, id: 'great_blade', label: 'Great Blade', grip: '2h', weaponClass: 'heavy' },
     float_staff: { ...baseWeapon, id: 'float_staff', label: 'Float Staff', grip: '1h', weaponClass: 'staff', socket: 'weapon_float' },
-    pack: { ...baseWeapon, id: 'pack', label: 'Field Pack', grip: undefined, weaponClass: undefined, socket: 'back', mount: 'back' },
+    pack: { ...baseWeapon, id: 'pack', label: 'Field Pack', grip: undefined, weaponClass: undefined, compatibleSlots: ['back'], socket: 'back', mount: 'back' },
   };
   bundle.hats = { crown: makeHat('crown', 'accessory') };
   bundle.outfits = {
