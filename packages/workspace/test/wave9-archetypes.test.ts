@@ -880,10 +880,10 @@ test('quad_pet_64 compiles eight directions with empty hair, full-frame outfit, 
         assert.ok(socket, `${direction} frame ${frameIndex} ${socketId}`);
         assert.ok(Number.isFinite(socket.x) && Number.isFinite(socket.y), `${direction} frame ${frameIndex} ${socketId} derived finite coords`);
       }
-      assert.ok(frame.sockets.head_top.x >= 0 && frame.sockets.head_top.x < 64, `${direction} head_top.x in cell`);
-      assert.ok(frame.sockets.head_top.y >= 0 && frame.sockets.head_top.y < 64, `${direction} head_top.y in cell`);
-      assert.ok(frame.sockets.back.x >= 0 && frame.sockets.back.x < 64, `${direction} back.x in cell`);
-      assert.ok(frame.sockets.back.y >= 0 && frame.sockets.back.y < 64, `${direction} back.y in cell`);
+      assert.ok(frame.sockets.head_top!.x >= 0 && frame.sockets.head_top!.x < 64, `${direction} head_top.x in cell`);
+      assert.ok(frame.sockets.head_top!.y >= 0 && frame.sockets.head_top!.y < 64, `${direction} head_top.y in cell`);
+      assert.ok(frame.sockets.back!.x >= 0 && frame.sockets.back!.x < 64, `${direction} back.x in cell`);
+      assert.ok(frame.sockets.back!.y >= 0 && frame.sockets.back!.y < 64, `${direction} back.y in cell`);
     }
   }
 

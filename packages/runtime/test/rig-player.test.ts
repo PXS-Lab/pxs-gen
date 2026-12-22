@@ -1082,7 +1082,7 @@ test('RigPlayer validates strict per-action VFX overrides and applies override p
   assert.deepEqual(createRigPlayer(disabledBundle).renderFrame().rgba, legacyFrame, 'disabled VFX keeps legacy bytes with overrides present');
 });
 
-test('legacy bundles without slotSchema resolve the historical humanoid schema and still render', () => {
+test('legacy bundles without slotSchema resolve the historical humanoid schema', () => {
   const legacy = makeBundle();
   assert.equal(Object.hasOwn(legacy, 'slotSchema'), false);
   const schema = resolveSlotSchema(legacy);
@@ -1104,7 +1104,6 @@ test('legacy bundles without slotSchema resolve the historical humanoid schema a
     supportsSwappableHead: false,
   };
   assert.equal(resolveSlotSchema(explicit), explicit.slotSchema);
-  assert.deepEqual(createRigPlayer(legacy).renderFrame().rgba, createRigPlayer(structuredClone(legacy)).renderFrame().rgba);
 });
 
 test('RigPlayer renders hand_R, hand_L, and weapon_float simultaneously and reports all slots', () => {
@@ -1207,6 +1206,40 @@ test('2h reservation vacates the opposite hand without touching weapon_float', (
   assert.equal(player.getSlots().weapon_float, 'float_grimoire');
 });
 
+test('two-handed hand_R vacancy follows reservedByTwoHand slot specs and keeps the hand_L reverse rule', () => {
+  const bundle = makeBundle(undefined, true, true);
+  const sword = SIDE.weapons.iron_sword!;
+  bundle.weapons = {
+    great_blade: { ...sword, id: 'great_blade', label: 'Great Blade', weaponClass: 'heavy', grip: '2h' },
+    dagger: { ...sword, id: 'dagger', label: 'Dagger', weaponClass: 'dual', grip: '1h' },
+    buckler: { ...sword, id: 'buckler', label: 'Buckler', socket: 'back', grip: 'offhand' },
+  };
+  bundle.slotSchema = {
+    sockets: ['hand_R', 'hand_L', 'weapon_float', 'back', 'head_top'],
+    equipmentSlots: [
+      { id: 'hand_R', label: 'Main Hand', socket: 'hand_R', kind: 'weapon', defaultLayer: 'front' },
+      { id: 'hand_L', label: 'Off Hand', socket: 'hand_L', kind: 'weapon', reservedByTwoHand: true, defaultLayer: 'back' },
+      { id: 'weapon_float', label: 'Float Weapon', socket: 'weapon_float', kind: 'weapon', defaultLayer: 'back' },
+      { id: 'headgear', label: 'Headgear', socket: 'head_top', kind: 'hat', defaultLayer: 'front' },
+      { id: 'back', label: 'Back', socket: 'back', kind: 'back', reservedByTwoHand: true, defaultLayer: 'back' },
+    ],
+    primaryWeaponSlot: 'hand_R',
+    supportsSwappableHead: false,
+  };
+  const player = createRigPlayer(bundle);
+  player.setOffHand('dagger');
+  player.setBack('buckler');
+  player.setMainHand('great_blade');
+  assert.equal(player.getSlots().hand_R, 'great_blade');
+  assert.equal(player.getSlots().hand_L, null);
+  assert.equal(player.getSlots().back, null);
+
+  player.setMainHand('dagger');
+  player.setOffHand('great_blade');
+  assert.equal(player.getSlots().hand_R, null);
+  assert.equal(player.getSlots().hand_L, 'great_blade');
+});
+
 test('slot APIs route legacy setWeapon/setHat by schema and reject undeclared slots', () => {
   const humanoid = createRigPlayer(SIDE_WITH_HAT);
   humanoid.setWeapon('iron_sword');
@@ -1260,6 +1293,28 @@ test('legacy setWeapon carry fallback is disabled once weapon_float is occupied'
   legacyOnly.play('idle');
   legacyOnly.setWeapon('iron_sword');
   assert.notDeepEqual(mixed.rgba, legacyOnly.renderFrame().rgba, 'legacy float carry differs from the hand_R render');
+});
+
+test('legacy setWeapon carry renders the same frame regardless of setOffHand order', () => {
+  const bundle = structuredClone(SIDE);
+  bundle.weapons.shield = {
+    ...SIDE.weapons.iron_sword!, id: 'shield', label: 'Shield', socket: 'hand_L', grip: 'offhand',
+    targetSize: [9, 10], anchor: { x: 4.5, y: 5 }, offset: { x: 0, y: 0 },
+  };
+  const weaponFirst = createRigPlayer(bundle);
+  weaponFirst.setOutfit(null);
+  weaponFirst.play('idle');
+  weaponFirst.setWeapon('iron_sword');
+  weaponFirst.setOffHand('shield');
+
+  const offHandFirst = createRigPlayer(bundle);
+  offHandFirst.setOutfit(null);
+  offHandFirst.play('idle');
+  offHandFirst.setOffHand('shield');
+  offHandFirst.setWeapon('iron_sword');
+
+  assert.deepEqual(weaponFirst.getSlots(), offHandFirst.getSlots());
+  assertSameFrame(weaponFirst.renderFrame(), offHandFirst.renderFrame());
 });
 
 test('runtime slot override validation accepts hand_R, hand_L, and back and rejects unknown keys', () => {

@@ -93,7 +93,7 @@ export interface SocketPose {
 
 export interface FrameSockets {
   frame: number;
-  sockets: Record<SocketId, SocketPose>;
+  sockets: Partial<Record<SocketId, SocketPose>>;
 }
 
 export interface ActionSockets {
@@ -266,7 +266,7 @@ const PART_OF_PID: Readonly<Record<number, PartMaskLayer>> = {
 interface FrameResult {
   rgba: Uint8Array;
   partIds: Uint8Array;
-  sockets: Record<SocketId, SocketPose>;
+  sockets: Partial<Record<SocketId, SocketPose>>;
 }
 
 function finalizeArt(
@@ -534,7 +534,7 @@ export function renderSide2Frame(kf: ActionKeyframe, profile: RigProfile, frameI
       head_top: headTop,
       back,
       weapon_float: weaponFloat,
-    } as Record<SocketId, SocketPose>,
+    },
   };
 }
 

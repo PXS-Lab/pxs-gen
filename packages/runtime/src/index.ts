@@ -35,7 +35,7 @@ export type {
   HairTopTransform,
   ComposeOptions,
 } from './rig-compositor.ts';
-export { createRigPlayer } from './rig-player.ts';
+export { createRigPlayer, resolveSlotSchema } from './rig-player.ts';
 export type { RigPlayer } from './rig-player.ts';
 export {
   LEGACY_ACTION_ALIASES,

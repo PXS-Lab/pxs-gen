@@ -57,9 +57,15 @@ export interface SocketPose {
 
 export interface FrameSockets {
   frame: number;
-  sockets: Record<SocketId, SocketPose>;
+  sockets: Partial<Record<SocketId, SocketPose>>;
 }
 
+/**
+ * Equipment slot declaration. `acceptsGrip`, `acceptsClasses`, and `defaultLayer` are declarative
+ * authoring/UI metadata; the runtime enforces only the two locked 2H rules (a 2h weapon in `hand_R`
+ * vacates slots with `reservedByTwoHand`, and a 2h `hand_L` assignment vacates `hand_R`) and does
+ * not reject other grip/slot combinations.
+ */
 export interface EquipmentSlotSpec {
   id: EquipmentSlotId;
   label: string;
@@ -67,7 +73,7 @@ export interface EquipmentSlotSpec {
   kind: 'weapon' | 'hat' | 'accessory' | 'back';
   acceptsGrip?: readonly WeaponGrip[];
   acceptsClasses?: readonly WeaponClass[];
-  /** When true, equipping a 2h weapon in hand_R reserves/vacates this slot. */
+  /** When true, a two-handed `hand_R` assignment vacates this slot. */
   reservedByTwoHand?: boolean;
   defaultLayer: SocketLayer;
 }

@@ -1161,8 +1161,7 @@ function deriveSilhouetteSockets(
       built.weapon_float = resolveWeaponFloatSocket(profile, actionId, frameIndex, backSocket, 'silhouette');
     }
   }
-  // Quadruped frames intentionally omit undeclared sockets at runtime despite the legacy record type.
-  return { frame: 0, sockets: built as FrameSockets['sockets'] };
+  return { frame: 0, sockets: built };
 }
 
 interface ActionRuntime {

@@ -317,8 +317,8 @@ test('compileRigCharacter aliases studio_64_iso8 to studio_64, applies the +1y h
     assert.equal(view.outfits?.xianxia_robe?.frames.length, 8);
     assert.equal(view.sockets.length, 8);
     for (const frame of view.sockets) {
-      assert.equal(frame.sockets.head_top.x, 32, `${direction} frame ${frame.frame} head_top.x`);
-      assert.equal(frame.sockets.head_top.y, 7, `${direction} frame ${frame.frame} head_top.y includes +1y iso8 offset`);
+      assert.equal(frame.sockets.head_top!.x, 32, `${direction} frame ${frame.frame} head_top.x`);
+      assert.equal(frame.sockets.head_top!.y, 7, `${direction} frame ${frame.frame} head_top.y includes +1y iso8 offset`);
     }
     if (direction === 'NE' || direction === 'N') {
       assert.deepEqual(view.zOrder, ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline']);
@@ -552,7 +552,7 @@ test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses
           }
         }
       }
-      const socket = view.sockets[frame]!.sockets.head_top;
+      const socket = view.sockets[frame]!.sockets.head_top!;
       const hatOnly = { width: 48, height: 48, rgba: new Uint8Array(48 * 48 * 4) };
       drawGear(
         hatOnly,
@@ -702,7 +702,7 @@ test('shipped studio_64_iso8 rig is compact, byte-identical to Viewer data, reus
         renderHairLayer(hair.frames[frame]!.hair_bangs, hair),
         renderHairLayer(hair.frames[frame]!.hair_back, hair),
       ];
-      const socket = view.sockets[frame]!.sockets.head_top;
+      const socket = view.sockets[frame]!.sockets.head_top!;
       const hatOnly = { width: 64, height: 64, rgba: new Uint8Array(64 * 64 * 4) };
       drawGear(
         hatOnly,

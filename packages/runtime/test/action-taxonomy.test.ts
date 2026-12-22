@@ -748,3 +748,18 @@ test('playIntent chooses unlocked actions first and keeps the legacy fallback wh
   legacy.playIntent('attack', { actionId: 'attack_sword_1' });
   assert.equal(legacy.step(0).actionId, 'attack_sword_1');
 });
+
+test('playIntent attack selects attack_unarmed with empty hands even when weapon_float is occupied', () => {
+  const bundle = makeBundle(
+    [['attack'], ['attack_unarmed']],
+    { spirit_grimoire: { ...makeWeapon('spirit_grimoire', 'any'), grip: 'float' } },
+  );
+  const player = createRigPlayer(bundle);
+  player.playIntent('attack');
+  assert.equal(player.step(0).actionId, 'attack_unarmed');
+
+  player.setFloatWeapon('spirit_grimoire');
+  player.play('attack');
+  player.playIntent('attack');
+  assert.equal(player.step(0).actionId, 'attack_unarmed');
+});

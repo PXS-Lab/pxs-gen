@@ -463,11 +463,11 @@ test('run and cast preset, action JSON and compiled rig carry identical default 
 test('cast keeps the exact front-hover socket sequence', () => {
   const emitted = emitAction({ action: EXISTING_ACTIONS.cast!, profile: SIDE_CHIBI_64_PROFILE });
   assert.deepEqual(
-    emitted.sockets.frames.map((frame) => frame.sockets.weapon_float.layer),
+    emitted.sockets.frames.map((frame) => frame.sockets.weapon_float!.layer),
     ['front', 'front', 'front', 'front'],
   );
   const positions = emitted.sockets.frames
-    .map((frame) => `${frame.sockets.weapon_float.x},${frame.sockets.weapon_float.y}`)
+    .map((frame) => `${frame.sockets.weapon_float!.x},${frame.sockets.weapon_float!.y}`)
     .join('/');
   assert.equal(`${positions} front`, '50,38/50,30/54,34/50,40 front');
 });
@@ -485,10 +485,10 @@ test('fall stays airborne with tucked legs before contact', async () => {
     }
     return bottom;
   });
-  const contactHeadY = emitted.sockets.frames[3]!.sockets.head_top.y;
+  const contactHeadY = emitted.sockets.frames[3]!.sockets.head_top!.y;
   for (let frame = 0; frame < 3; frame += 1) {
     assert.ok(
-      emitted.sockets.frames[frame]!.sockets.head_top.y < contactHeadY,
+      emitted.sockets.frames[frame]!.sockets.head_top!.y < contactHeadY,
       `fall frame ${frame + 1} head must stay above the contact frame`,
     );
   }
@@ -505,15 +505,15 @@ test('roll forms a low tucked curl and death finishes horizontally', async () =>
   const rollBounds = silhouetteBounds(roll);
   const deathBounds = silhouetteBounds(death);
   assert.ok(
-    roll.sockets.frames[2]!.sockets.head_top.x - roll.sockets.frames[0]!.sockets.head_top.x > SIDE_CHIBI_64_PROFILE.cell / 16,
+    roll.sockets.frames[2]!.sockets.head_top!.x - roll.sockets.frames[0]!.sockets.head_top!.x > SIDE_CHIBI_64_PROFILE.cell / 16,
     'roll head must travel around the curl rather than stay above a diagonal lean',
   );
   assert.ok(
-    roll.sockets.frames.slice(1, 3).some((frame) => frame.sockets.head_top.y > frame.sockets.back.y),
+    roll.sockets.frames.slice(1, 3).some((frame) => frame.sockets.head_top!.y > frame.sockets.back!.y),
     'roll head must cross below the torso/back in a middle somersault frame',
   );
   assert.ok(
-    roll.sockets.frames[3]!.sockets.head_top.y < roll.sockets.frames[3]!.sockets.back.y,
+    roll.sockets.frames[3]!.sockets.head_top!.y < roll.sockets.frames[3]!.sockets.back!.y,
     'roll must finish in a low tucked pose with the head back above the torso',
   );
   assert.ok(
@@ -593,11 +593,11 @@ test('compiled cast keeps the exact front-hover socket sequence', async () => {
   const rig = await loadCompiledRig();
   const cast = rig.actions.cast as SerializedActionSingle;
   assert.deepEqual(
-    cast.sockets.map((frame) => frame.sockets.weapon_float.layer),
+    cast.sockets.map((frame) => frame.sockets.weapon_float!.layer),
     ['front', 'front', 'front', 'front'],
   );
   const positions = cast.sockets
-    .map((frame) => `${frame.sockets.weapon_float.x},${frame.sockets.weapon_float.y}`)
+    .map((frame) => `${frame.sockets.weapon_float!.x},${frame.sockets.weapon_float!.y}`)
     .join('/');
   assert.equal(`${positions} front`, '50,38/50,30/54,34/50,40 front');
 });

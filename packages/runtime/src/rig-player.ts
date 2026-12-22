@@ -174,7 +174,11 @@ const LEGACY_SLOT_SCHEMA: BundleSlotSchema = {
   supportsSwappableHead: false,
 };
 
-/** Returns the serialized slot schema or the deterministic legacy humanoid fallback for pre-schema bundles. */
+/**
+ * Returns the serialized slot schema or the deterministic legacy humanoid fallback for every
+ * pre-schema bundle. The humanoid fallback is intentional for shipped quads too until Gate 2B
+ * recompiles them with an explicit schema.
+ */
 export function resolveSlotSchema(bundle: Pick<RigCharacterBundle, 'slotSchema'>): BundleSlotSchema {
   return bundle.slotSchema ?? LEGACY_SLOT_SCHEMA;
 }
@@ -819,8 +823,10 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
       throw new Error(`unsupported equipment slot "${slotId}" for profile "${bundle.profile}"`);
     }
     slots[slotId] = itemId;
-    if (slotId === 'hand_R' && itemId !== null && isTwoHanded(itemId) && slotSpecs.has('hand_L')) {
-      slots.hand_L = null;
+    if (slotId === 'hand_R' && itemId !== null && isTwoHanded(itemId)) {
+      for (const spec of slotSchema.equipmentSlots) {
+        if (spec.reservedByTwoHand === true && spec.id !== slotId) slots[spec.id] = null;
+      }
     }
     if (slotId === 'hand_L' && itemId !== null && slotSpecs.has('hand_R')) {
       const mainId = slots.hand_R ?? null;
@@ -829,7 +835,8 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
   }
 
   function setSlot(slotId: EquipmentSlotId, itemId: string | null): void {
-    legacyCarryItemId = null;
+    if (slotId === 'hand_R' && itemId !== legacyCarryItemId) legacyCarryItemId = null;
+    if (slotId === 'hand_L' && itemId !== null && isTwoHanded(itemId)) legacyCarryItemId = null;
     assignSlot(slotId, itemId);
   }
 
