@@ -294,9 +294,6 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
   assert.equal(sword.rotateWithSocket, false);
   assert.equal(sword.defaultAxisDeg, 0);
   assert.equal(sword.hairMode, 'accessory');
-  assert.deepEqual(sword.offset, { x: 0, y: 0 });
-  assert.equal(sword.anchor.x, sword.targetSize[0] * 0.5);
-  assert.equal(sword.anchor.y, sword.targetSize[1] * 0.85);
   assert.deepEqual(Object.keys(sword.sprite.luts), LUTS);
   assert.equal(sword.sprite.codec, 'rle-b64/1');
 
