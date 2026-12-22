@@ -415,11 +415,11 @@ export function syncHeadgearPicker(select, bundle) {
   const picker = select?.closest('.equipment-pick');
   if (picker) picker.hidden = Object.keys(bundle.hats ?? {}).length === 0;
 }
-export function equipmentStatusCopy({ slotId, gearLabel, target, socketId }) {
-  const bare = slotId === 'headgear' ? 'Bare head' : 'Bare hand';
+export function equipmentStatusCopy({ slotId, gearLabel, target, socketId, bareLabel, noGearLabel }) {
+  const bare = bareLabel ?? (slotId === 'headgear' ? 'Bare head' : 'Bare hand');
   if (target === 'hair') return `Hair top · ${socketId}`;
   if (gearLabel) return target === 'item' ? `${gearLabel} · ${socketId}` : `${gearLabel} · Slot Base (${socketId})`;
-  const noGear = slotId === 'headgear' ? 'no headgear equipped' : 'no weapon equipped';
+  const noGear = noGearLabel ?? (slotId === 'headgear' ? 'no headgear equipped' : 'no weapon equipped');
   return `${bare} · ${noGear} · Slot Base (${socketId})`;
 }
 function viewForDirection(action, direction) {
@@ -455,7 +455,6 @@ export function clampPalettePreset(presets, current) {
 export function headerStatsForBundle(bundle, actionId = Object.keys(bundle?.actions ?? {})[0], direction) {
   const action = bundle.actions?.[actionId];
   const view = viewForDirection(action, direction);
-  const firstFrame = view?.sockets?.[0]?.sockets;
   const presets = palettePresetsForBundle(bundle, actionId, direction);
   return {
     profile: bundle.profile ?? '',
@@ -466,7 +465,7 @@ export function headerStatsForBundle(bundle, actionId = Object.keys(bundle?.acti
       const directions = directionsForMode(mode);
       return `${directions.length} (${directions.join('/')})`;
     })(),
-    sockets: String(firstFrame ? Object.keys(firstFrame).length : 0),
+    sockets: String(resolveSlotSchema(bundle).sockets.length),
     palettes: `${presets.length} LUT`,
     baseColors: view?.strip?.palette?.length ?? 0,
   };
@@ -811,8 +810,282 @@ export function resolveOutfitDefaults(outfitInfo) {
   };
 }
 
-const SLOT_IDS = ['weapon', 'weapon_float', 'headgear', 'hair_top'];
-const SLOT_SOCKET = { weapon: 'hand_R', weapon_float: 'weapon_float', headgear: 'head_top', hair_top: 'head_top' };
+export function gearCompatibleWithSlot(gear, slotId) {
+  if (!gear || typeof gear !== 'object') return false;
+  if (Array.isArray(gear.compatibleSlots)) return gear.compatibleSlots.includes(slotId);
+  if (slotId === 'back') return gear.socket === 'back' || gear.mount === 'back';
+  if (slotId === 'headgear') return gear.kind === 'hat' || gear.socket === 'head_top';
+  return gear.kind !== 'hat';
+}
+
+export function supportsHairCalibration(bundle) {
+  const sockets = resolveSlotSchema(bundle).sockets;
+  return sockets.includes('hand_R') || sockets.includes('hand_L');
+}
+
+export function supportsCarryMode(bundle) {
+  return resolveSlotSchema(bundle).equipmentSlots.some((spec) => spec.id === 'hand_R');
+}
+
+function slotGearPool(bundle, spec) {
+  const source = spec.kind === 'hat' ? bundle.hats : bundle.weapons;
+  return Object.values(source ?? {}).filter((gear) => gear && gearCompatibleWithSlot(gear, spec.id));
+}
+
+export function wardrobeSlotModels(bundle, loadout = {}) {
+  const schema = resolveSlotSchema(bundle);
+  return schema.equipmentSlots.map((spec) => {
+    const items = slotGearPool(bundle, spec).map((gear) => ({ id: gear.id, label: gear.label ?? gear.id, gear }));
+    const isHeadgear = spec.id === 'headgear' || spec.kind === 'hat';
+    const emptyLabel = isHeadgear ? 'Bare head' : (spec.id === 'hand_R' || spec.id === 'hand_L' ? 'Bare hand' : 'None');
+    let visible = items.length > 0;
+    if (isHeadgear) visible = Object.keys(bundle.hats ?? {}).length > 0 && spec.id === 'headgear';
+    const locked = spec.id === 'hand_L' && loadout.hand_R != null
+      && (bundle.weapons?.[loadout.hand_R] ?? bundle.hats?.[loadout.hand_R])?.grip === '2h';
+    return {
+      slotId: spec.id,
+      kind: spec.kind,
+      socket: spec.socket,
+      label: WARDROBE_SLOT_LABELS[spec.id] ?? titleCase(spec.id),
+      emptyLabel,
+      visible,
+      locked,
+      lockReason: locked ? 'Locked by two-handed weapon in Main Hand (R)' : '',
+      items,
+    };
+  });
+}
+
+export function slotEditorSlotChoices(bundle) {
+  const schema = resolveSlotSchema(bundle);
+  const choices = schema.equipmentSlots.map((spec) => ({
+    id: spec.id,
+    label: SLOT_EDITOR_LABELS[spec.id] ?? titleCase(spec.id),
+    socket: spec.socket,
+  }));
+  if (supportsHairCalibration(bundle)) choices.push({ id: 'hair_top', label: 'Hair top', socket: 'head_top' });
+  return choices;
+}
+
+export function combatSlotBadge(actionId, matchedBySlots = []) {
+  if (actionId === 'attack_unarmed') return 'Unarmed';
+  const parts = [];
+  for (const slotId of matchedBySlots) {
+    const tag = SLOT_BADGE_SHORT[slotId] ?? slotId;
+    if (tag && !parts.includes(tag)) parts.push(tag);
+  }
+  return parts.length ? parts.join('+') : 'All';
+}
+
+export function combatLoadoutModel(bundle, loadout = {}) {
+  const schema = resolveSlotSchema(bundle);
+  const equipmentIds = new Set(schema.equipmentSlots.map((spec) => spec.id));
+  const fieldDefs = [
+    { slotId: 'hand_R', label: 'Hand R', emptyLabel: 'Bare hand' },
+    { slotId: 'hand_L', label: 'Hand L', emptyLabel: 'Bare hand' },
+    { slotId: 'weapon_float', label: 'Float', emptyLabel: 'None' },
+  ];
+  const fields = fieldDefs
+    .filter((field) => equipmentIds.has(field.slotId))
+    .map((field) => ({
+      ...field,
+      value: loadout?.[field.slotId] ?? null,
+      options: [
+        { value: '', label: field.emptyLabel },
+        ...slotGearPool(bundle, { id: field.slotId, kind: 'weapon' }).map((gear) => ({ value: gear.id, label: gear.label ?? gear.id })),
+      ],
+    }));
+
+  const availability = evaluateActionAvailability(bundle, loadout ?? {});
+  const matchedById = new Map(availability.unlocked.map((entry) => [entry.id, entry.matchedBySlots]));
+  const lockedReasonById = new Map(availability.locked.map((entry) => [entry.id, entry.missingReason]));
+  const unlockedActions = [];
+  const lockedActions = [];
+  for (const [id, action] of Object.entries(bundle.actions ?? {})) {
+    const taxonomy = inferViewerActionTaxonomy(id, action);
+    if (taxonomy.category !== 'combat') continue;
+    if (matchedById.has(id)) {
+      unlockedActions.push({
+        id,
+        label: actionLabel(id, action),
+        badge: combatSlotBadge(id, matchedById.get(id)),
+        matchedBySlots: [...(matchedById.get(id) ?? [])],
+        weaponClass: taxonomy.weaponClass,
+      });
+    } else {
+      lockedActions.push({
+        id,
+        label: actionLabel(id, action),
+        missingReason: lockedReasonById.get(id) ?? 'no matching equipment',
+        weaponClass: taxonomy.weaponClass,
+      });
+    }
+  }
+  return { fields, unlockedActions, lockedActions, lockedCount: lockedActions.length };
+}
+
+function fallbackUnlockedActionId(bundle, model, availability) {
+  if (model.unlockedActions.length) return model.unlockedActions[0].id;
+  const unlockedIds = new Set(availability.unlocked.map((entry) => entry.id));
+  if (unlockedIds.has('attack_unarmed')) return 'attack_unarmed';
+  if (unlockedIds.has('idle')) return 'idle';
+  return null;
+}
+
+export function firstUnlockedCombatActionId(bundle, loadout = {}) {
+  const model = combatLoadoutModel(bundle, loadout);
+  return model.unlockedActions[0]?.id ?? fallbackUnlockedActionId(bundle, model, evaluateActionAvailability(bundle, loadout));
+}
+
+export function nextActionForLoadout(bundle, currentActionId, loadout = {}) {
+  const action = bundle.actions?.[currentActionId];
+  if (!action) return currentActionId;
+  if (inferViewerActionTaxonomy(currentActionId, action).category !== 'combat') return currentActionId;
+  const model = combatLoadoutModel(bundle, loadout);
+  if (model.unlockedActions.some((entry) => entry.id === currentActionId)) return currentActionId;
+  const availability = evaluateActionAvailability(bundle, loadout);
+  return fallbackUnlockedActionId(bundle, model, availability) ?? currentActionId;
+}
+
+export function resolveStudioHairVisibility(outfitInfo, hatMode, manual = {}) {
+  const { headOcclude, suppressesHeadgear } = resolveOutfitDefaults(outfitInfo);
+  const effectiveHatMode = suppressesHeadgear ? null : (hatMode ?? null);
+  return {
+    headOcclude,
+    suppressesHeadgear,
+    hatMode: effectiveHatMode,
+    showBangs: manual.bangs !== false && headOcclude !== 'full',
+    showBack: manual.back !== false && effectiveHatMode !== 'helmet' && headOcclude !== 'full',
+    showTop: manual.top !== false && (effectiveHatMode === null || effectiveHatMode === 'accessory') && headOcclude !== 'full' && headOcclude !== 'top',
+  };
+}
+
+function mergeSlotOverrideEntry(base, over) {
+  if (!base) return over;
+  if (!over) return base;
+  const mergeAll = (left, right) => (left || right ? {
+    ...left,
+    ...right,
+    ...(left?.offset || right?.offset ? { offset: { ...left?.offset, ...right?.offset } } : {}),
+    ...(left?.anchor || right?.anchor ? { anchor: { ...left?.anchor, ...right?.anchor } } : {}),
+  } : undefined);
+  const frames = { ...base.frames };
+  for (const [actionId, perFrame] of Object.entries(over.frames ?? {})) {
+    frames[actionId] = { ...base.frames?.[actionId], ...perFrame };
+  }
+  const merged = { all: mergeAll(base.all, over.all) };
+  if (Object.keys(frames).length) merged.frames = frames;
+  return merged;
+}
+
+export function resolveSlotOverrideEntry(slotId, overrides) {
+  const entry = overrides?.slots?.[slotId];
+  if (slotId === 'hand_R') return mergeSlotOverrideEntry(overrides?.slots?.weapon, entry);
+  return entry;
+}
+
+export function resolveGearTransform(gear, slotId, socket, actionId, frameIndex, overrides) {
+  const slotEntry = resolveSlotOverrideEntry(slotId, overrides);
+  const slotAll = slotEntry?.all;
+  const slotFrame = slotEntry?.frames?.[actionId]?.[String(frameIndex)];
+  const item = overrides?.items?.[gear.id ?? ''];
+  const itemAll = item?.all;
+  const itemFrame = item?.frames?.[actionId]?.[String(frameIndex)];
+  const offsetX = gear.offset.x + (itemAll?.offset?.x ?? 0) + (slotAll?.offset?.x ?? 0) + (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
+  const offsetY = gear.offset.y + (itemAll?.offset?.y ?? 0) + (slotAll?.offset?.y ?? 0) + (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
+  const anchor = {
+    x: itemAll?.anchor?.x ?? slotAll?.anchor?.x ?? gear.anchor.x,
+    y: itemAll?.anchor?.y ?? slotAll?.anchor?.y ?? gear.anchor.y,
+  };
+  const rotatesWithForearm = slotId !== 'weapon_float' && gear.rotateWithSocket;
+  const baseRotation = rotatesWithForearm ? socket.angleDeg - gear.defaultAxisDeg : 0;
+  const rotationDeg = baseRotation + (itemAll?.rotationDeg ?? 0) + (slotAll?.rotationDeg ?? 0) + (slotFrame?.angleDeg ?? 0) + (itemFrame?.angleDeg ?? 0);
+  const layer = itemFrame?.layer ?? slotFrame?.layer ?? itemAll?.layer ?? slotAll?.layer ?? socket.layer;
+  const scale = (gear.scale ?? 1) * (itemAll?.scale ?? 1) * (slotAll?.scale ?? 1);
+  const gearMode = gear.hairMode
+    ?? (gear.hidesHairTop === true ? 'hat' : gear.hidesHairTop === false ? 'accessory' : undefined);
+  const legacyItemMode = itemAll?.hidesHairTop === undefined ? undefined : (itemAll.hidesHairTop ? 'hat' : 'accessory');
+  const hairMode = itemAll?.hairMode ?? legacyItemMode ?? gearMode ?? 'accessory';
+  const dx = (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
+  const dy = (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
+  return { offsetX, offsetY, anchor, dx, dy, rotationDeg, layer, scale, hairMode };
+}
+
+export function resolveLoadoutAttachments(bundle, snapshot, frameIndex, sockets) {
+  const schema = resolveSlotSchema(bundle);
+  const specById = new Map(schema.equipmentSlots.map((spec) => [spec.id, spec]));
+  const orderedIds = [
+    ...RENDER_SLOT_ORDER.filter((id) => specById.has(id)),
+    ...schema.equipmentSlots.map((spec) => spec.id).filter((id) => !RENDER_SLOT_ORDER.includes(id)),
+  ];
+  const loadout = snapshot.loadout ?? {};
+  const overrides = snapshot.overrides;
+  const action = bundle.actions?.[snapshot.action];
+  const outfitInfo = snapshot.outfit && snapshot.outfit !== 'none' ? bundle.outfits?.[snapshot.outfit] : undefined;
+  const defaults = resolveOutfitDefaults(outfitInfo);
+  const attachments = [];
+  let hatMode = null;
+
+  for (const slotId of orderedIds) {
+    const spec = specById.get(slotId);
+    const itemId = loadout[slotId] ?? null;
+    if (itemId === null || itemId === undefined) continue;
+    const gear = bundle.weapons?.[itemId] ?? bundle.hats?.[itemId];
+    if (!gear) continue;
+    let socketId = spec.socket;
+    let overrideSlotId = slotId;
+    if (
+      slotId === 'hand_R' && snapshot.legacyCarryItemId != null
+      && itemId === snapshot.legacyCarryItemId
+      && schema.primaryWeaponSlot === 'hand_R'
+      && !(loadout.weapon_float)
+    ) {
+      const overrideCarry = overrides?.items?.[gear.id]?.all?.carryMode;
+      const carry = CARRY_MODES.includes(overrideCarry)
+        ? overrideCarry
+        : (action?.weaponSocket === 'hand_R' ? 'hand' : 'float');
+      socketId = carry === 'hand' ? 'hand_R' : carry === 'back' ? 'back' : 'weapon_float';
+      overrideSlotId = carry === 'hand' ? 'weapon' : 'weapon_float';
+    }
+    const socket = sockets?.[socketId];
+    if (!socket) continue;
+    const resolved = resolveGearTransform(gear, overrideSlotId, socket, snapshot.action, frameIndex, overrides);
+    if (spec.kind === 'hat') {
+      if (defaults.suppressesHeadgear) continue;
+      hatMode = resolved.hairMode;
+      attachments.push({ gear, socket, socketId, slotId, overrideSlotId, resolved, z: socket.z ?? 0 });
+    } else {
+      attachments.push({ gear, socket, socketId, slotId, overrideSlotId, resolved, z: socket.z ?? 0 });
+    }
+  }
+  attachments.sort((a, b) => a.z - b.z);
+  const hair = resolveStudioHairVisibility(outfitInfo, hatMode, {
+    bangs: snapshot.hairBangs !== false,
+    back: snapshot.hairBack !== false,
+    top: snapshot.hairTop !== false,
+  });
+  return { attachments, hair, headOcclude: hair.headOcclude, suppressesHeadgear: hair.suppressesHeadgear };
+}
+
+const SLOT_IDS = ['weapon', 'weapon_float', 'headgear', 'hair_top', 'hand_R', 'hand_L', 'back'];
+const SLOT_SOCKET = { weapon: 'hand_R', hand_R: 'hand_R', hand_L: 'hand_L', weapon_float: 'weapon_float', back: 'back', headgear: 'head_top', hair_top: 'head_top' };
+const RENDER_SLOT_ORDER = ['hand_R', 'hand_L', 'weapon_float', 'back', 'headgear', 'neck', 'mouth'];
+const WARDROBE_SLOT_LABELS = {
+  hand_R: 'Main Hand (R)',
+  hand_L: 'Off Hand (L)',
+  weapon_float: 'Float Weapon',
+  back: 'Back',
+  headgear: 'Headgear',
+};
+const SLOT_EDITOR_LABELS = {
+  hand_R: 'Main Hand',
+  hand_L: 'Off Hand',
+  weapon_float: 'Weapon Float',
+  back: 'Back',
+  headgear: 'Headgear',
+  hair_top: 'Hair top',
+};
+const SLOT_BADGE_SHORT = { hand_R: 'R', hand_L: 'L', weapon_float: 'Float', back: 'Back', headgear: 'Head' };
 const SLOT_SCHEMA = 'pxs-slot-overrides/1';
 const HAIR_MODES = ['helmet', 'hat', 'accessory'];
 const CARRY_MODES = ['float', 'back', 'hand'];
@@ -1339,9 +1612,14 @@ export async function startStudio() {
   let composeVersion = 0;
   let editorControls = new Map();
 
-  const currentGearId = (slotId = state.slot) => (
-    slotId === 'weapon' || slotId === 'weapon_float' ? state.weapon : slotId === 'headgear' ? state.hat : null
-  );
+  const currentGearId = (slotId = state.slot) => {
+    if (!state || slotId === 'hair_top') return null;
+    const schema = resolveSlotSchema(bundle);
+    const mapped = slotId === 'weapon'
+      ? (schema.equipmentSlots.some((spec) => spec.id === 'hand_R') ? 'hand_R' : schema.primaryWeaponSlot)
+      : slotId;
+    return mapped ? (state.loadout?.[mapped] ?? null) : null;
+  };
   const currentGear = (slotId = state.slot) => {
     const id = currentGearId(slotId);
     return id ? (bundle.weapons[id] ?? bundle.hats[id] ?? null) : null;
@@ -1365,10 +1643,11 @@ export async function startStudio() {
   };
 
   const slotAvailable = (rb, slotId) => {
-    if (slotId === 'weapon' || slotId === 'weapon_float') return Object.keys(rb.weapons ?? {}).length > 0;
-    if (slotId === 'headgear') return Object.keys(rb.hats ?? {}).length > 0;
-    return true;
+    if (slotId === 'hair_top') return supportsHairCalibration(rb);
+    if (slotId === 'weapon') return resolveSlotSchema(rb).equipmentSlots.some((spec) => spec.id === 'hand_R');
+    return resolveSlotSchema(rb).equipmentSlots.some((spec) => spec.id === slotId);
   };
+  const schemaHasSlot = (rb, slotId) => resolveSlotSchema(rb).equipmentSlots.some((spec) => spec.id === slotId);
 
   const createRigState = (rb, applyParams) => {
     const rActionIds = Object.keys(rb.actions ?? {});
@@ -1381,15 +1660,17 @@ export async function startStudio() {
     const zPresets = zoomPresetsForCell(rb.cell);
     const rMulti = directionModeForBundle(rb) !== 'side2';
     const rOutfits = [{ id: 'none', label: 'Base only' }, ...Object.values(rb.outfits ?? {})];
-    const weapons = Object.keys(rb.weapons ?? {});
-    const hats = Object.keys(rb.hats ?? {});
-    const slotChoices = SLOT_IDS.filter((slotId) => slotAvailable(rb, slotId));
+    const rSchema = resolveSlotSchema(rb);
+    const slotChoices = slotEditorSlotChoices(rb).map((choice) => choice.id).filter((slotId) => slotAvailable(rb, slotId));
+    const primarySlot = rSchema.primaryWeaponSlot && schemaHasSlot(rb, rSchema.primaryWeaponSlot)
+      ? rSchema.primaryWeaponSlot
+      : (schemaHasSlot(rb, 'hand_R') ? 'hand_R' : null);
     const st = {
       action: rActionIds[0],
       frame: 0,
       playing: true,
-      weapon: null,
-      hat: null,
+      loadout: {},
+      legacyCarryItemId: null,
       outfit: rb.defaultOutfit && rb.outfits?.[rb.defaultOutfit] ? rb.defaultOutfit : 'none',
       palette: rPresets[0] ?? 'original',
       outline: false,
@@ -1400,6 +1681,7 @@ export async function startStudio() {
       tab: 'wardrobe',
       slot: slotChoices[0] ?? 'hair_top',
       target: 'slot',
+      lockedDrawerOpen: false,
       scope: 'all',
       crosshair: false,
       hairBangs: true,
@@ -1411,11 +1693,20 @@ export async function startStudio() {
       apiStatus: 'read-only',
       apiError: '',
     };
+    for (const spec of rSchema.equipmentSlots) st.loadout[spec.id] = null;
     if (!applyParams) return st;
     const params = new URLSearchParams(location.search);
     if (rActionIds.includes(params.get('action'))) st.action = params.get('action');
-    if (params.get('weapon') && rb.weapons?.[params.get('weapon')]) st.weapon = params.get('weapon');
-    if (params.get('hat') && rb.hats?.[params.get('hat')]) st.hat = params.get('hat');
+    if (primarySlot && params.get('weapon') && rb.weapons?.[params.get('weapon')]) {
+      st.loadout[primarySlot] = params.get('weapon');
+      if (primarySlot === 'hand_R') st.legacyCarryItemId = params.get('weapon');
+    }
+    const slotParamMap = { offHand: 'hand_L', floatWeapon: 'weapon_float', backItem: 'back' };
+    for (const [paramName, slotId] of Object.entries(slotParamMap)) {
+      const value = params.get(paramName);
+      if (value && schemaHasSlot(rb, slotId) && (rb.weapons?.[value] || rb.hats?.[value])) st.loadout[slotId] = value;
+    }
+    if (params.get('hat') && rb.hats?.[params.get('hat')] && schemaHasSlot(rb, 'headgear')) st.loadout.headgear = params.get('hat');
     if (rOutfits.some((outfit) => outfit.id === params.get('outfit'))) st.outfit = params.get('outfit');
     const zoomParam = Number(params.get('zoom'));
     if (zPresets.includes(zoomParam)) st.zoom = zoomParam;
@@ -1435,8 +1726,9 @@ export async function startStudio() {
     if (params.get('outline') === '1' || params.get('outline') === 'true') st.outline = true;
     if (params.get('tab') === 'slots' || params.get('editor') === '1') st.tab = 'slots';
     else if (params.get('tab') === 'palette') st.tab = 'palette';
-    const slotParam = params.get('slot');
-    if (SLOT_IDS.includes(slotParam) && slotAvailable(rb, slotParam)) st.slot = slotParam;
+    const rawSlotParam = params.get('slot');
+    const slotParam = rawSlotParam === 'weapon' ? (schemaHasSlot(rb, 'hand_R') ? 'hand_R' : 'weapon_float') : rawSlotParam;
+    if (slotChoices.includes(slotParam) && slotAvailable(rb, slotParam)) st.slot = slotParam;
     st.target = st.slot === 'hair_top' ? 'hair' : 'slot';
     if (['item', 'slot', 'hair'].includes(params.get('target'))) st.target = params.get('target');
     if (params.get('scope') === 'all' || params.get('scope') === 'frame') st.scope = params.get('scope');
@@ -1457,8 +1749,19 @@ export async function startStudio() {
   const sheetBackground = ['.topbar', '.studio', '.footer'].map((selector) => document.querySelector(selector));
   const actionTabs = byId('action-tabs');
   const weaponList = byId('weapon-list');
+  const weaponGroup = byId('weapon-group');
+  const offHandGroup = byId('off-hand-group');
+  const offHandList = byId('off-hand-list');
+  const offHandLockNote = byId('off-hand-lock-note');
+  const floatWeaponGroup = byId('float-weapon-group');
+  const floatWeaponList = byId('float-weapon-list');
+  const backGroup = byId('back-group');
+  const backList = byId('back-list');
+  const wardrobeSuppressionBadge = byId('wardrobe-headgear-suppression');
+  const editorSuppressionBadge = byId('editor-headgear-suppression');
   const weaponQuickJump = byId('weapon-quick-jump');
   const outfitList = byId('outfit-list');
+  const hatGroup = byId('hat-group');
   const hatList = byId('hat-list');
   const paletteList = byId('palette-list');
   const paletteSearch = byId('palette-search');
@@ -1491,7 +1794,11 @@ export async function startStudio() {
   const slotEditor = byId('slot-editor');
   const tabButtons = [...document.querySelectorAll('.side-tab')];
   const equipmentWeapon = byId('equipment-weapon');
+  const equipmentWeaponPick = byId('equipment-weapon-pick');
+  const equipmentWeaponLabel = byId('equipment-weapon-label');
   const equipmentHeadgear = byId('equipment-headgear');
+  const equipmentHeadgearPick = byId('equipment-headgear-pick');
+  const equipmentPicks = byId('equipment-picks');
   const equipmentStatus = byId('equipment-status');
   const slotSelector = byId('slot-selector');
   const targetSelector = byId('target-selector');
@@ -1539,7 +1846,7 @@ export async function startStudio() {
   const currentSocket = (socketId) => currentView().sockets?.[state.frame]?.sockets?.[socketId] ?? null;
 
   const settingsFor = (slotId, actionId = state.action, frameIndex = state.frame, itemId = null, overrides = state.overrides) => {
-    const slot = overrides.slots?.[slotId];
+    const slot = resolveSlotOverrideEntry(slotId, overrides);
     const item = itemId ? overrides.items?.[itemId] : undefined;
     return {
       slotAll: slot?.all,
@@ -1549,29 +1856,11 @@ export async function startStudio() {
     };
   };
 
-  const resolveGear = (gear, slotId, socket, actionId = state.action, frameIndex = state.frame, overrides = state.overrides) => {
-    const { slotAll, slotFrame, itemAll, itemFrame } = settingsFor(slotId, actionId, frameIndex, gear.id ?? null, overrides);
-    const offsetX = gear.offset.x + (itemAll?.offset?.x ?? 0) + (slotAll?.offset?.x ?? 0) + (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
-    const offsetY = gear.offset.y + (itemAll?.offset?.y ?? 0) + (slotAll?.offset?.y ?? 0) + (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
-    const anchor = {
-      x: itemAll?.anchor?.x ?? slotAll?.anchor?.x ?? gear.anchor.x,
-      y: itemAll?.anchor?.y ?? slotAll?.anchor?.y ?? gear.anchor.y,
-    };
-    const rotatesWithForearm = slotId !== 'weapon_float' && gear.rotateWithSocket;
-    const baseRotation = rotatesWithForearm ? socket.angleDeg - gear.defaultAxisDeg : 0;
-    const rotationDeg = baseRotation + (itemAll?.rotationDeg ?? 0) + (slotAll?.rotationDeg ?? 0) + (slotFrame?.angleDeg ?? 0) + (itemFrame?.angleDeg ?? 0);
-    const layer = itemFrame?.layer ?? slotFrame?.layer ?? itemAll?.layer ?? slotAll?.layer ?? socket.layer;
-    const scale = (gear.scale ?? 1) * (itemAll?.scale ?? 1) * (slotAll?.scale ?? 1);
-    const gearMode = gear.hairMode
-      ?? (gear.hidesHairTop === true ? 'hat' : gear.hidesHairTop === false ? 'accessory' : undefined);
-    const legacyItemMode = itemAll?.hidesHairTop === undefined ? undefined : (itemAll.hidesHairTop ? 'hat' : 'accessory');
-    const hairMode = itemAll?.hairMode ?? legacyItemMode ?? gearMode ?? 'accessory';
-    const dx = (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
-    const dy = (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
-    return { offsetX, offsetY, anchor, dx, dy, rotationDeg, layer, scale, hairMode };
-  };
+  const resolveGear = (gear, slotId, socket, actionId = state.action, frameIndex = state.frame, overrides = state.overrides) => (
+    resolveGearTransform(gear, slotId, socket, actionId, frameIndex, overrides)
+  );
 
-  const weaponCarryMode = (weaponId = state.weapon, actionId = state.action, overrides = state.overrides) => {
+  const weaponCarryMode = (weaponId = state.loadout?.hand_R, actionId = state.action, overrides = state.overrides) => {
     if (!weaponId) return 'float';
     const override = overrides.items?.[weaponId]?.all?.carryMode;
     if (CARRY_MODES.includes(override)) return override;
@@ -1579,15 +1868,6 @@ export async function startStudio() {
   };
   const carrySocket = (carry) => carry === 'hand' ? 'hand_R' : carry === 'back' ? 'back' : 'weapon_float';
   const carrySlot = (carry) => carry === 'hand' ? 'weapon' : 'weapon_float';
-  const weaponAttach = (weaponId, actionId, frameIndex, overrides = state.overrides) => {
-    if (!weaponId) return null;
-    const gear = bundle.weapons[weaponId];
-    if (!gear) return null;
-    const carry = weaponCarryMode(weaponId, actionId, overrides);
-    const socketId = carrySocket(carry);
-    const slotId = carrySlot(carry);
-    return { gear, carry, socketId, slotId };
-  };
 
   const slotBaseOffset = (slotId, actionId = state.action, frameIndex = state.frame) => {
     const { slotAll, slotFrame } = settingsFor(slotId, actionId, frameIndex);
@@ -1619,14 +1899,8 @@ export async function startStudio() {
       sockets[key] = { ...socket, y: socket.y + vp.baseOffsetY };
     }
 
-    const hatSelected = stateSnapshot.hat ? bundle.hats[stateSnapshot.hat] : null;
-    const hatSocket = hatSelected ? sockets[hatSelected.socket] : null;
-    const hatMode = hatSelected && hatSocket
-      ? resolveGear(hatSelected, 'headgear', hatSocket, stateSnapshot.action, frameIndex, stateSnapshot.overrides).hairMode
-      : null;
-    const showBangs = stateSnapshot.hairBangs;
-    const showBack = stateSnapshot.hairBack && hatMode !== 'helmet';
-    const showTop = stateSnapshot.hairTop && (hatMode === null || hatMode === 'accessory');
+    const loadoutRender = resolveLoadoutAttachments(bundle, stateSnapshot, frameIndex, sockets);
+    const { showBangs, showBack, showTop } = loadoutRender.hair;
     const hairSet = view.hairLayers;
     const hairFrame = hairSet?.frames?.[frameIndex] ?? hairSet?.frames?.find((frame) => frame.frame === frameIndex + 1);
     const bangsCell = hairFrame && hairSet ? renderLayerSprite(hairFrame.hair_bangs, hairSet, stateSnapshot.palette) : null;
@@ -1657,26 +1931,7 @@ export async function startStudio() {
       );
     };
 
-    const attachments = [];
-    if (stateSnapshot.weapon) {
-      const weapon = weaponAttach(stateSnapshot.weapon, stateSnapshot.action, frameIndex, stateSnapshot.overrides);
-      if (weapon) {
-        const socket = sockets[weapon.socketId];
-        if (socket) {
-          const resolved = resolveGear(weapon.gear, weapon.slotId, socket, stateSnapshot.action, frameIndex, stateSnapshot.overrides);
-          attachments.push({ gear: weapon.gear, socket, slotId: weapon.slotId, resolved, z: socket.z });
-        }
-      }
-    }
-    if (stateSnapshot.hat) {
-      const gear = bundle.hats[stateSnapshot.hat];
-      const socket = sockets[gear.socket];
-      if (socket) {
-        const resolved = resolveGear(gear, 'headgear', socket, stateSnapshot.action, frameIndex, stateSnapshot.overrides);
-        attachments.push({ gear, socket, slotId: 'headgear', resolved, z: socket.z });
-      }
-    }
-    attachments.sort((a, b) => a.z - b.z);
+    const attachments = loadoutRender.attachments;
     const vfxFrames = [];
     if (vfxBank && vfxEnabled) {
       for (const ref of effectiveVfxRefs(stateSnapshot.overrides, stateSnapshot.action, action.taxonomy?.vfxRefs ?? [])) {
@@ -1768,8 +2023,11 @@ export async function startStudio() {
   const writeUrl = () => {
     const search = new URLSearchParams();
     search.set('action', state.action);
-    search.set('weapon', state.weapon ?? 'none');
-    search.set('hat', state.hat ?? 'none');
+    search.set('weapon', state.loadout.hand_R ?? 'none');
+    search.set('hat', state.loadout.headgear ?? 'none');
+    if (state.loadout.hand_L) search.set('offHand', state.loadout.hand_L);
+    if (state.loadout.weapon_float) search.set('floatWeapon', state.loadout.weapon_float);
+    if (state.loadout.back) search.set('backItem', state.loadout.back);
     search.set('outfit', state.outfit);
     search.set('palette', state.palette);
     search.set('zoom', String(state.zoom));
@@ -1781,7 +2039,7 @@ export async function startStudio() {
     if (!state.hairTop) search.set('top', '0');
     if (state.tab !== 'wardrobe') search.set('tab', state.tab);
     if (state.tab === 'slots') {
-      if (state.slot !== 'weapon') search.set('slot', state.slot);
+      if (state.slot !== slotEditorSlotChoices(bundle)[0]?.id) search.set('slot', state.slot);
       search.set('target', state.target);
       if (state.scope !== 'all') search.set('scope', state.scope);
     }
@@ -1794,9 +2052,18 @@ export async function startStudio() {
     }
   };
 
+  const outfitHeadgearSuppressed = () => {
+    const outfitInfo = state.outfit !== 'none' ? bundle.outfits?.[state.outfit] : undefined;
+    return resolveOutfitDefaults(outfitInfo).suppressesHeadgear;
+  };
+  const outfitHeadOcclude = () => {
+    const outfitInfo = state.outfit !== 'none' ? bundle.outfits?.[state.outfit] : undefined;
+    return resolveOutfitDefaults(outfitInfo).headOcclude;
+  };
+
   const currentHairMode = () => {
-    const hat = state.hat ? bundle.hats[state.hat] : null;
-    if (!hat) return null;
+    const hat = state.loadout.headgear ? bundle.hats[state.loadout.headgear] : null;
+    if (!hat || outfitHeadgearSuppressed()) return null;
     const itemAll = state.overrides.items?.[hat.id]?.all;
     const gearMode = hat.hairMode
       ?? (hat.hidesHairTop === true ? 'hat' : hat.hidesHairTop === false ? 'accessory' : undefined);
@@ -1805,21 +2072,25 @@ export async function startStudio() {
   };
 
   const hairStatusText = () => {
-    const hat = state.hat ? bundle.hats[state.hat] : null;
+    const hat = state.loadout.headgear ? bundle.hats[state.loadout.headgear] : null;
     const manualHidden = [];
     if (!state.hairBangs) manualHidden.push('bangs');
     if (!state.hairBack) manualHidden.push('back');
     if (!state.hairTop) manualHidden.push('top');
+    const manualNote = ` · manual hidden: ${manualHidden.join(', ')}`;
+    if (outfitHeadOcclude() === 'full') {
+      return `Full-head outfit occludes hair${outfitHeadgearSuppressed() ? ` · Suppressed by helmeted outfit` : ''}${manualHidden.length ? manualNote : ''}`;
+    }
     const mode = currentHairMode();
     if (!hat || mode === null) {
-      return `Bare head · all 3 layers visible${manualHidden.length ? ` · manual hidden: ${manualHidden.join(', ')}` : ''}`;
+      return `Bare head · all 3 layers visible${manualHidden.length ? manualNote : ''}`;
     }
     const copy = HAIR_MODE_COPY[mode] ?? HAIR_MODE_COPY.hat;
     const hiddenByMode = mode === 'helmet' ? ['back', 'top'] : mode === 'hat' ? ['top'] : [];
     const effectiveHidden = hiddenByMode.filter((layer) => (layer === 'bangs' ? state.hairBangs : layer === 'back' ? state.hairBack : state.hairTop));
     const modeNote = hiddenByMode.length > 0 && effectiveHidden.length === 0 ? ' (already manually off)' : '';
-    const manualNote = manualHidden.filter((layer) => !hiddenByMode.includes(layer));
-    return `${hat.label} · ${mode} hides ${copy.hides}${modeNote}${manualNote.length ? ` · manual off: ${manualNote.join(', ')}` : ''}`;
+    const keptManualNote = manualHidden.filter((layer) => !hiddenByMode.includes(layer));
+    return `${hat.label} · ${mode} hides ${copy.hides}${modeNote}${keptManualNote.length ? ` · manual off: ${keptManualNote.join(', ')}` : ''}`;
   };
 
   const applyStatusError = () => {
@@ -1832,10 +2103,17 @@ export async function startStudio() {
     return false;
   };
 
+  const primaryLoadoutWeaponId = () => {
+    const schema = resolveSlotSchema(bundle);
+    const primary = schema.primaryWeaponSlot && schemaHasSlot(bundle, schema.primaryWeaponSlot) ? schema.primaryWeaponSlot : null;
+    return (primary ? state.loadout[primary] : null) ?? state.loadout.weapon_float ?? null;
+  };
   const footerStatusText = () => {
     const multi = hasMultiDir();
-    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
-    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
+    const handWeaponId = state.loadout.hand_R ?? null;
+    const weaponLabel = handWeaponId ? (bundle.weapons[handWeaponId]?.label ?? handWeaponId) : (supportsHairCalibration(bundle) ? 'Bare hand' : (primaryLoadoutWeaponId() ? (bundle.weapons[primaryLoadoutWeaponId()]?.label ?? primaryLoadoutWeaponId()) : 'None'));
+    const hatId = state.loadout.headgear ?? null;
+    const hatLabel = hatId ? (bundle.hats[hatId]?.label ?? hatId) : 'Bare head';
     return `${bundle.id} · ${outfitLabel(state.outfit)} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${multi ? '' : (state.flip ? ' · mirrored L' : '')}`;
   };
 
@@ -1852,8 +2130,9 @@ export async function startStudio() {
     const multi = hasMultiDir();
     const dirTag = multi ? ` · ${state.dir}${info.mirrored ? ` (mirrors ${info.key})` : ''}` : '';
     const flipTag = multi ? '' : (state.flip ? ' · L' : '');
-    const weaponLabel = state.weapon ? bundle.weapons[state.weapon].label : 'Bare hand';
-    const hatLabel = state.hat ? bundle.hats[state.hat].label : 'Bare head';
+    const sheetWeaponId = state.loadout.hand_R ?? primaryLoadoutWeaponId();
+    const weaponLabel = sheetWeaponId ? (bundle.weapons[sheetWeaponId]?.label ?? sheetWeaponId) : (supportsHairCalibration(bundle) ? 'Bare hand' : 'None');
+    const hatLabel = state.loadout.headgear ? (bundle.hats[state.loadout.headgear]?.label ?? state.loadout.headgear) : 'Bare head';
     sheetMeta.textContent = `${state.action}${dirTag} · ${outfitLabel(state.outfit)} · ${weaponLabel} · ${hatLabel} · ${state.palette}${state.outline ? ' · outline' : ''}${flipTag} · ${labels.meta}`;
   };
 
@@ -1883,7 +2162,8 @@ export async function startStudio() {
 
   const stageFrameCache = new Map();
   const frameCanvas = (stateSnapshot, frameIndex) => {
-    const key = `${composeVersion}|${stateSnapshot.action}|${stateSnapshot.dir ?? ''}|${stateSnapshot.weapon ?? ''}|${stateSnapshot.hat ?? ''}|${stateSnapshot.outfit}|${stateSnapshot.palette}|${stateSnapshot.outline}|${stateSnapshot.flip}|${stateSnapshot.hairBangs}|${stateSnapshot.hairBack}|${stateSnapshot.hairTop}|${vfxEnabled}|${vfxBankVersion}|${frameIndex}`;
+    const loadoutKey = Object.keys(stateSnapshot.loadout ?? {}).sort().map((key) => `${key}=${stateSnapshot.loadout[key] ?? ''}`).join(',');
+    const key = `${composeVersion}|${stateSnapshot.action}|${stateSnapshot.dir ?? ''}|${loadoutKey}|${stateSnapshot.legacyCarryItemId ?? ''}|${stateSnapshot.outfit}|${stateSnapshot.palette}|${stateSnapshot.outline}|${stateSnapshot.flip}|${stateSnapshot.hairBangs}|${stateSnapshot.hairBack}|${stateSnapshot.hairTop}|${vfxEnabled}|${vfxBankVersion}|${frameIndex}`;
     let canvas = stageFrameCache.get(key);
     if (!canvas) {
       canvas = canvasFromRgba(composeFrame(stateSnapshot, frameIndex));
@@ -1961,12 +2241,9 @@ export async function startStudio() {
       ctx.restore();
     };
 
-    const weaponEditorSlot = state.slot === 'weapon' || state.slot === 'weapon_float';
-    const activeWeaponCarry = weaponEditorSlot && state.weapon
-      ? weaponCarryMode(state.weapon, state.action, state.overrides)
-      : null;
-    const activeSocketId = activeWeaponCarry ? carrySocket(activeWeaponCarry) : SLOT_SOCKET[state.slot];
-    const activeSlotForBase = activeWeaponCarry ? carrySlot(activeWeaponCarry) : state.slot;
+    const slotContext = editorSlotContext();
+    const activeSocketId = slotContext.socketId;
+    const activeSlotForBase = slotContext.overrideSlotId;
     for (const socketId of ['head_top', 'hand_R', 'hand_L', 'back', 'weapon_float']) {
       const socket = socketMap[socketId];
       if (!socket) continue;
@@ -2003,18 +2280,10 @@ export async function startStudio() {
     drawCross(baseX, baseY, 10, baseColor, 3);
     drawLabel(baseX, baseY, `slot base · ${activeSocketId}`, baseColor, true);
 
-    const isWeaponSlot = state.slot === 'weapon' || state.slot === 'weapon_float';
-    const gear = isWeaponSlot
-      ? (state.weapon ? bundle.weapons[state.weapon] : null)
-      : (state.hat ? bundle.hats[state.hat] : null);
+    const gear = currentGear(state.slot);
     if (!gear) return;
-    let gearSocket = activeSocket;
-    let gearSlot = state.slot;
-    if (isWeaponSlot) {
-      const carry = weaponCarryMode(state.weapon, state.action, state.overrides);
-      gearSocket = socketMap[carrySocket(carry)] ?? activeSocket;
-      gearSlot = carrySlot(carry);
-    }
+    const gearSocket = socketMap[activeSocketId] ?? activeSocket;
+    const gearSlot = activeSlotForBase;
     const resolved = resolveGear(gear, gearSlot, gearSocket, state.action, state.frame);
     const itemX = toScreenX(gearSocket.x + resolved.offsetX);
     const itemY = toScreenY(gearSocket.y + resolved.offsetY);
@@ -2039,7 +2308,7 @@ export async function startStudio() {
     ctx.clearRect(0, 0, cw, ch);
     ctx.drawImage(frame, 0, 0, vp.width, vp.height, 0, 0, cw, ch);
     if (state.crosshair) drawCrosshairOverlay(ctx, state.zoom);
-    stageCanvas.setAttribute('aria-label', `${state.action} frame ${state.frame + 1} with ${state.weapon ?? 'no weapon'} and ${state.hat ?? 'no hat'}`);
+    stageCanvas.setAttribute('aria-label', `${state.action} frame ${state.frame + 1} with ${state.loadout.hand_R ?? state.loadout.weapon_float ?? 'no weapon'} and ${state.loadout.headgear ?? 'no hat'}`);
     for (const [i, pip] of [...timeline.children].entries()) pip.classList.toggle('active', i === state.frame);
   };
 
@@ -2435,12 +2704,14 @@ export async function startStudio() {
     return { width, height, rgba };
   };
 
-  const onCharacterGearChanged = (kind) => {
+  const combatClosedFolds = new Set();
+  let lockedDrawerOpen = false;
+
+  const onLoadoutChanged = (slotId) => {
     bumpComposition();
-    if (kind === 'weapon') buildActions();
-    if (kind === 'weapon' && (state.slot === 'weapon' || state.slot === 'weapon_float')) {
-      state.target = currentGear() ? 'item' : 'slot';
-    } else if (kind === 'hat' && state.slot === 'headgear') {
+    buildActions();
+    renderWardrobeGroups();
+    if (state.slot === slotId || (slotId === 'hand_R' && state.slot === 'weapon')) {
       state.target = currentGear() ? 'item' : 'slot';
     } else if (state.slot === 'hair_top') {
       state.target = 'hair';
@@ -2456,10 +2727,48 @@ export async function startStudio() {
     if (taxonomy.socialGroup) openActionGroups.add(`social:${taxonomy.socialGroup}`);
   };
 
-  const equipWeapon = (id) => {
-    if (id === state.weapon) return;
-    state.weapon = id;
-    onCharacterGearChanged('weapon');
+  const equipSlotItem = (slotId, itemId) => {
+    if (!state || !bundle) return;
+    let nextLoadout;
+    try {
+      nextLoadout = assignEquipmentSlot(bundle, state.loadout, slotId, itemId ?? null);
+    } catch {
+      return;
+    }
+    const changed = Object.keys(nextLoadout).some((key) => (nextLoadout[key] ?? null) !== (state.loadout[key] ?? null));
+    state.loadout = nextLoadout;
+    if (slotId === 'hand_R') state.legacyCarryItemId = null;
+    if (state.legacyCarryItemId !== null && state.loadout.hand_R !== state.legacyCarryItemId) state.legacyCarryItemId = null;
+    const nextActionId = nextActionForLoadout(bundle, state.action, state.loadout);
+    if (nextActionId !== state.action && bundle.actions[nextActionId]) {
+      applyAction(nextActionId);
+      revealAction(nextActionId);
+      refreshActionUi();
+    }
+    if (!changed) {
+      syncEquipmentUi();
+      renderWardrobeGroups();
+      return;
+    }
+    onLoadoutChanged(slotId);
+  };
+
+  const equipLegacyWeapon = (id) => {
+    const schema = resolveSlotSchema(bundle);
+    const targetSlot = schema.equipmentSlots.some((spec) => spec.id === 'hand_R')
+      ? 'hand_R'
+      : (schemaHasSlot(bundle, 'weapon_float') ? 'weapon_float' : null);
+    if (!targetSlot) return;
+    const nextLoadout = assignEquipmentSlot(bundle, state.loadout, targetSlot, id ?? null);
+    state.loadout = nextLoadout;
+    state.legacyCarryItemId = targetSlot === 'hand_R' ? (id ?? null) : null;
+    const nextActionId = nextActionForLoadout(bundle, state.action, state.loadout);
+    if (nextActionId !== state.action && bundle.actions[nextActionId]) {
+      applyAction(nextActionId);
+      revealAction(nextActionId);
+      refreshActionUi();
+    }
+    onLoadoutChanged(targetSlot);
   };
 
   const renderOutfitGroup = () => {
@@ -2493,6 +2802,7 @@ export async function startStudio() {
         state.outfit = outfit.id;
         for (const [id, node] of buttons) node.setAttribute('aria-pressed', String(id === outfit.id));
         bumpComposition();
+        renderWardrobeGroups();
         renderAll();
       });
       buttons.set(outfit.id, button);
@@ -2500,51 +2810,74 @@ export async function startStudio() {
     }
   };
 
-  const renderItemGroup = (container, kind, currentId) => {
-    const pool = (kind === 'weapon' ? bundle.weapons : bundle.hats) ?? {};
-    const empty = Object.keys(pool).length === 0;
-    const group = container.closest('.group');
-    if (group) group.hidden = empty;
-    container.replaceChildren();
-    if (empty) return;
-    const items = [{ id: null, label: kind === 'weapon' ? 'Bare hand' : 'Bare head' }];
-    for (const gear of Object.values(pool)) items.push({ id: gear.id, label: gear.label, gear });
-    const buttons = new Map();
-    for (const item of items) {
-      const button = el('button', 'item-card');
-      button.type = 'button';
-      button.dataset.id = item.id ?? 'none';
-      button.setAttribute('aria-pressed', String(currentId === item.id));
-      const thumb = el('span', `item-thumb${item.gear ? '' : ' empty'}`);
-      if (item.gear) {
-        const canvas = document.createElement('canvas');
-        canvas.width = 56;
-        canvas.height = 56;
-        drawGearThumb(canvas, item.gear, state.palette);
-        thumb.append(canvas);
-      } else {
-        thumb.textContent = '—';
+  const renderWardrobeGroups = () => {
+    if (!state || !bundle) return;
+    const models = new Map(wardrobeSlotModels(bundle, state.loadout).map((model) => [model.slotId, model]));
+    const groupDefs = [
+      { slotId: 'hand_R', group: weaponGroup, list: weaponList },
+      { slotId: 'hand_L', group: offHandGroup, list: offHandList, lockNote: offHandLockNote },
+      { slotId: 'weapon_float', group: floatWeaponGroup, list: floatWeaponList },
+      { slotId: 'back', group: backGroup, list: backList },
+      { slotId: 'headgear', group: hatGroup, list: hatList },
+    ];
+    for (const { slotId, group, list, lockNote } of groupDefs) {
+      if (!group || !list) continue;
+      const model = models.get(slotId);
+      const visible = Boolean(model?.visible);
+      group.hidden = !visible;
+      group.dataset.slot = slotId;
+      group.dataset.locked = String(Boolean(model?.locked));
+      if (!visible) {
+        list.replaceChildren();
+        continue;
       }
-      button.append(thumb, el('span', 'item-label', item.label));
-      button.addEventListener('click', () => {
-          if (kind === 'weapon') {
-            equipWeapon(item.id);
-            syncPressedState(buttons.values(), item.id);
-            return;
-          }
-          state.hat = item.id;
-          syncPressedState(buttons.values(), item.id);
-          onCharacterGearChanged(kind);
-      });
-      buttons.set(item.id, button);
-      container.append(button);
+      group.dataset.suppressed = String(slotId === 'headgear' && outfitHeadgearSuppressed());
+      const heading = group.querySelector('h3');
+      if (heading) {
+        heading.replaceChildren(document.createTextNode(`${model.label} `), el('span', undefined, model.socket));
+      }
+      list.setAttribute('aria-label', model.label);
+      if (lockNote) {
+        lockNote.hidden = !model.locked;
+        lockNote.textContent = model.lockReason;
+      }
+      list.replaceChildren();
+      const cards = [{ id: null, label: model.emptyLabel, gear: null }, ...model.items];
+      for (const item of cards) {
+        const button = el('button', 'item-card');
+        button.type = 'button';
+        button.dataset.id = item.id ?? 'none';
+        button.dataset.slot = slotId;
+        button.setAttribute('aria-pressed', String((state.loadout[slotId] ?? null) === item.id));
+        if (model.locked) {
+          button.disabled = true;
+          button.title = model.lockReason;
+        }
+        const thumb = el('span', `item-thumb${item.gear ? '' : ' empty'}`);
+        if (item.gear) {
+          const canvas = document.createElement('canvas');
+          canvas.width = 56;
+          canvas.height = 56;
+          drawGearThumb(canvas, item.gear, state.palette);
+          thumb.append(canvas);
+        } else {
+          thumb.textContent = '—';
+        }
+        button.append(thumb, el('span', 'item-label', item.label));
+        button.addEventListener('click', () => equipSlotItem(slotId, item.id));
+        list.append(button);
+      }
+    }
+    const suppressed = outfitHeadgearSuppressed();
+    if (wardrobeSuppressionBadge) {
+      wardrobeSuppressionBadge.hidden = !suppressed;
+      wardrobeSuppressionBadge.textContent = 'Suppressed by helmeted outfit';
     }
   };
 
   const refreshPaletteThumbs = () => {
-    renderItemGroup(weaponList, 'weapon', state.weapon);
+    renderWardrobeGroups();
     renderOutfitGroup();
-    renderItemGroup(hatList, 'hat', state.hat);
   };
 
   const syncWeaponQuickJump = (quickJump) => {
@@ -2591,7 +2924,7 @@ export async function startStudio() {
     let focusKey;
     let focusValue;
     if (active instanceof HTMLElement && actionTabs.contains(active)) {
-      for (const key of ['action', 'primaryAction', 'weaponClass', 'socialGroup', 'comboGroup']) {
+      for (const key of ['action', 'primaryAction', 'weaponClass', 'socialGroup', 'comboGroup', 'combatSlot']) {
         if (active.dataset[key] === undefined) continue;
         focusKey = key;
         focusValue = active.dataset[key];
@@ -2602,19 +2935,30 @@ export async function startStudio() {
     const deck = buildActionDeckModel(bundle);
     const taxonomies = new Map(Object.entries(bundle.actions).map(([id, action]) => [id, inferViewerActionTaxonomy(id, action)]));
     const activeCategory = taxonomies.get(state.action)?.category ?? deck.categories[0]?.id;
-    const weaponAffordance = weaponActionAffordance(bundle, state.weapon, state.action);
+    const weaponAffordance = weaponActionAffordance(bundle, primaryLoadoutWeaponId(), state.action);
     const matchingIds = new Set(weaponAffordance.matchingActionIds);
+    const combatModel = combatLoadoutModel(bundle, state.loadout);
+    const unlockedCombatById = new Map(combatModel.unlockedActions.map((entry) => [entry.id, entry]));
     const primary = el('div', 'action-primary');
     const secondary = el('div', 'action-secondary');
-    const appendAction = (container, { id, label }) => {
+    const appendAction = (container, { id, label }, badgeText = null, matchedSlots = null) => {
       const taxonomy = taxonomies.get(id);
       const weaponMatch = taxonomy.category === 'combat' && matchingIds.has(id);
-      const button = el('button', weaponMatch ? 'weapon-match' : undefined, label);
+      const button = el('button', badgeText !== null ? (weaponMatch ? 'combat-action-btn weapon-match' : 'combat-action-btn') : (weaponMatch ? 'weapon-match' : undefined));
       button.type = 'button';
       button.dataset.action = id;
       if (taxonomy.category === 'combat') {
         button.dataset.weaponClass = taxonomy.weaponClass;
         if (weaponMatch) button.dataset.weaponMatch = 'true';
+      }
+      if (badgeText !== null) {
+        button.dataset.unlocked = 'true';
+        if (matchedSlots) button.dataset.matchedSlots = matchedSlots.join(',');
+        button.append(el('span', 'combat-action-label', label), document.createTextNode(' '));
+        const badge = el('span', 'combat-slot-badge', badgeText);
+        button.append(badge);
+      } else {
+        button.append(document.createTextNode(label));
       }
       if (id.endsWith('_stk')) {
         const badge = el('span', 'action-sticker-badge');
@@ -2636,7 +2980,7 @@ export async function startStudio() {
       button.addEventListener('click', () => {
         if (activeCategory === category.id) return;
         const id = category.id === 'combat'
-          ? combatActionsForWeapon(bundle, state.weapon)[0]
+          ? (firstUnlockedCombatActionId(bundle, state.loadout) ?? category.actions[0].id)
           : category.actions[0].id;
         if (id) selectAction(id);
       });
@@ -2644,34 +2988,90 @@ export async function startStudio() {
       if (category.id !== activeCategory) continue;
 
       if (category.id === 'combat') {
+        const bar = el('div', 'combat-loadout-bar');
+        bar.id = 'combat-loadout-bar';
+        bar.append(el('div', 'combat-loadout-title', 'Combat Loadout'));
+        const fields = el('div', 'combat-loadout-fields');
+        for (const field of combatModel.fields) {
+          const label = el('label', 'combat-loadout-field');
+          label.dataset.slot = field.slotId;
+          label.append(el('span', undefined, field.label));
+          const select = document.createElement('select');
+          select.dataset.combatSlot = field.slotId;
+          select.setAttribute('aria-label', field.label);
+          for (const option of field.options) select.append(new Option(option.label, option.value));
+          select.value = field.value ?? '';
+          select.addEventListener('change', () => equipSlotItem(field.slotId, select.value || null));
+          label.append(select);
+          fields.append(label);
+        }
+        bar.append(fields);
+        secondary.append(bar);
+
         const tree = el('div', 'action-tree');
+        tree.dataset.unlockedOnly = 'true';
         for (const family of buildCombatActionTree(bundle)) {
+          const combos = family.combos
+            .map((combo) => ({ ...combo, actions: combo.actions.filter((action) => unlockedCombatById.has(action.id)) }))
+            .filter((combo) => combo.actions.length > 0);
+          const looseActions = family.actions.filter((action) => unlockedCombatById.has(action.id));
+          if (!combos.length && !looseActions.length) continue;
           const section = el('section', 'action-family');
           section.dataset.weaponFamily = family.id;
           section.append(el('div', 'action-family-title', family.label));
-          for (const combo of family.combos) {
+          for (const combo of combos) {
             const key = `combo:${combo.id}`;
             const details = el('details', 'action-fold');
-            details.open = openActionGroups.has(key);
+            details.open = !combatClosedFolds.has(key);
             const summary = el('summary', 'action-fold-toggle', `${titleCase(combo.id)} Combo`);
             summary.dataset.comboGroup = combo.id;
             details.addEventListener('toggle', () => {
-              if (details.open) openActionGroups.add(key);
-              else openActionGroups.delete(key);
+              if (details.open) combatClosedFolds.delete(key);
+              else combatClosedFolds.add(key);
             });
             const members = el('div', 'action-fold-actions');
-            for (const action of combo.actions) appendAction(members, action);
+            for (const action of combo.actions) {
+              const modelAction = unlockedCombatById.get(action.id);
+              appendAction(members, action, modelAction?.badge ?? null, modelAction?.matchedBySlots);
+            }
             details.append(summary, members);
             section.append(details);
           }
-          if (family.actions.length) {
+          if (looseActions.length) {
             const actions = el('div', 'action-tree-actions');
-            for (const action of family.actions) appendAction(actions, action);
+            for (const action of looseActions) {
+              const modelAction = unlockedCombatById.get(action.id);
+              appendAction(actions, action, modelAction?.badge ?? null, modelAction?.matchedBySlots);
+            }
             section.append(actions);
           }
           tree.append(section);
         }
         secondary.append(tree);
+        if (combatModel.unlockedActions.length === 0) {
+          secondary.append(el('p', 'vfx-bindings-empty', 'No unlocked combat actions for this loadout.'));
+        }
+
+        const drawer = el('details', 'locked-actions-drawer');
+        drawer.id = 'locked-actions-drawer';
+        drawer.open = lockedDrawerOpen;
+        drawer.dataset.lockedCount = String(combatModel.lockedCount);
+        const summary = el('summary', 'locked-actions-summary', `Show locked actions (${combatModel.lockedCount})`);
+        drawer.append(summary);
+        drawer.addEventListener('toggle', () => { lockedDrawerOpen = drawer.open; });
+        const list = el('div', 'locked-actions-list');
+        for (const locked of combatModel.lockedActions) {
+          const row = el('div', 'locked-action-item');
+          row.dataset.action = locked.id;
+          row.title = locked.missingReason;
+          row.append(
+            el('span', 'locked-action-name', locked.label),
+            el('span', 'locked-action-reason', locked.missingReason),
+          );
+          list.append(row);
+        }
+        drawer.append(list);
+        secondary.append(drawer);
         continue;
       }
 
@@ -2705,7 +3105,7 @@ export async function startStudio() {
     actionTabs.append(primary, secondary);
     syncWeaponQuickJump(weaponAffordance.quickJump);
     if (focusKey) {
-      const controls = [...actionTabs.querySelectorAll('button, summary')];
+      const controls = [...actionTabs.querySelectorAll('button, summary, select')];
       const target = controls.find((control) => control.dataset[focusKey] === focusValue)
         ?? controls.find((control) => control.dataset.action === state.action)
         ?? controls.find((control) => control.dataset.primaryAction === activeCategory);
@@ -2784,21 +3184,29 @@ export async function startStudio() {
     return state.target;
   }
 
-  function editorWeaponEffective() {
-    if (state.slot !== 'weapon' && state.slot !== 'weapon_float') return null;
-    if (!state.weapon) return { slotId: state.slot, socketId: SLOT_SOCKET[state.slot] };
-    const carry = weaponCarryMode(state.weapon, state.action, state.overrides);
-    return { slotId: carrySlot(carry), socketId: carrySocket(carry) };
+  function editorSlotContext() {
+    if (state.slot === 'hair_top') return { slotId: 'hair_top', socketId: 'head_top', overrideSlotId: 'hair_top', carry: null };
+    const mapped = state.slot === 'weapon' ? 'hand_R' : state.slot;
+    const spec = resolveSlotSchema(bundle).equipmentSlots.find((entry) => entry.id === mapped);
+    let socketId = spec?.socket ?? SLOT_SOCKET[mapped] ?? 'head_top';
+    let overrideSlotId = state.slot === 'weapon' ? 'weapon' : mapped;
+    let carry = null;
+    const gear = currentGear(mapped);
+    const rSchema = resolveSlotSchema(bundle);
+    if (mapped === 'hand_R' && gear && !state.loadout.weapon_float && rSchema.primaryWeaponSlot === 'hand_R' && state.legacyCarryItemId === gear.id) {
+      carry = weaponCarryMode(gear.id, state.action, state.overrides);
+      socketId = carrySocket(carry);
+      overrideSlotId = carrySlot(carry);
+    }
+    return { slotId: mapped, socketId, overrideSlotId, carry };
   }
 
   function editorSlotId() {
-    if (state.slot === 'hair_top') return 'hair_top';
-    return editorWeaponEffective()?.slotId ?? state.slot;
+    return editorSlotContext().overrideSlotId;
   }
 
   function editorSocketId() {
-    if (state.slot === 'hair_top') return SLOT_SOCKET.hair_top;
-    return editorWeaponEffective()?.socketId ?? SLOT_SOCKET[state.slot];
+    return editorSlotContext().socketId;
   }
 
   function overrideEntryForTarget() {
@@ -2837,7 +3245,7 @@ export async function startStudio() {
     const slotBase = state.overrides.slots?.[slotId];
     const slotAll = slotBase?.all ?? {};
     const slotFrame = slotBase?.frames?.[state.action]?.[String(state.frame)] ?? {};
-    const gear = slotId === 'hair_top' ? null : currentGear(slotId);
+    const gear = slotId === 'hair_top' ? null : currentGear();
     const socket = currentSocket(editorSocketId());
     const baseAnchor = slotId === 'hair_top' ? { x: 0, y: 0 } : (gear?.anchor ?? { x: 0, y: 0 });
     const baseLayer = socket?.layer ?? 'front';
@@ -2940,23 +3348,91 @@ export async function startStudio() {
       gearLabel: gear ? gear.label : null,
       target: target === 'hair' ? 'hair' : target,
       socketId: socketName,
+      bareLabel: state.slot === 'headgear' ? 'Bare head' : (state.slot === 'hand_R' || state.slot === 'hand_L' || state.slot === 'weapon' ? 'Bare hand' : 'None'),
+      noGearLabel: state.slot === 'headgear' ? 'no headgear equipped' : (state.slot === 'hand_R' || state.slot === 'hand_L' || state.slot === 'weapon' ? 'no weapon equipped' : 'no item equipped'),
     });
   }
 
+  function buildSlotSelectorButtons() {
+    if (!slotSelector || !bundle) return;
+    slotSelector.replaceChildren();
+    for (const choice of slotEditorSlotChoices(bundle)) {
+      const button = el('button', undefined, choice.label);
+      button.type = 'button';
+      button.dataset.slot = choice.id;
+      button.title = `${choice.label} (${choice.socket})`;
+      button.setAttribute('aria-pressed', String(state.slot === choice.id));
+      button.addEventListener('click', () => {
+        if (state.slot === choice.id) return;
+        state.slot = choice.id;
+        state.target = defaultTargetForSlot();
+        bumpComposition();
+        buildEditorControls();
+        renderAll();
+      });
+      slotSelector.append(button);
+    }
+  }
+
   function renderEquipmentOptions() {
-    if (!equipmentWeapon || !equipmentHeadgear) return;
-    equipmentWeapon.replaceChildren(new Option('Bare hand', ''));
-    for (const gear of Object.values(bundle.weapons ?? {})) equipmentWeapon.append(new Option(gear.label, gear.id));
+    if (!equipmentWeapon || !equipmentHeadgear || !bundle) return;
+    const handRAvailable = schemaHasSlot(bundle, 'hand_R');
+    if (equipmentWeaponPick) equipmentWeaponPick.hidden = !handRAvailable;
+    if (equipmentWeaponLabel) equipmentWeaponLabel.textContent = 'Main Hand (R)';
+    equipmentWeapon.setAttribute('aria-label', handRAvailable ? 'Main Hand (R)' : 'Weapon');
+    equipmentWeapon.replaceChildren(new Option(handRAvailable ? 'Bare hand' : 'None', ''));
+    for (const gear of slotGearPoolFor('hand_R')) equipmentWeapon.append(new Option(gear.label ?? gear.id, gear.id));
+
     equipmentHeadgear.replaceChildren(new Option('Bare head', ''));
-    for (const gear of Object.values(bundle.hats ?? {})) equipmentHeadgear.append(new Option(gear.label, gear.id));
+    for (const gear of Object.values(bundle.hats ?? {})) equipmentHeadgear.append(new Option(gear.label ?? gear.id, gear.id));
+    const headgearAvailable = schemaHasSlot(bundle, 'headgear') && Object.keys(bundle.hats ?? {}).length > 0;
+    if (equipmentHeadgearPick) equipmentHeadgearPick.hidden = !headgearAvailable;
     syncHeadgearPicker(equipmentHeadgear, bundle);
+
+    if (equipmentPicks) {
+      for (const node of equipmentPicks.querySelectorAll('[data-extra-equipment-pick]')) node.remove();
+      const models = wardrobeSlotModels(bundle, state.loadout);
+      for (const model of models) {
+        if (model.slotId === 'hand_R' || model.slotId === 'headgear' || !model.visible) continue;
+        const pick = el('label', 'equipment-pick');
+        pick.dataset.extraEquipmentPick = model.slotId;
+        const inputId = `equipment-slot-${model.slotId.toLowerCase().replace(/_/g, '-')}`;
+        pick.htmlFor = inputId;
+        pick.append(el('span', undefined, model.label));
+        const select = document.createElement('select');
+        select.id = inputId;
+        select.dataset.equipmentSlot = model.slotId;
+        select.setAttribute('aria-label', model.label);
+        select.append(new Option(model.emptyLabel, ''));
+        for (const item of model.items) select.append(new Option(item.label, item.id));
+        select.addEventListener('change', () => equipSlotItem(model.slotId, select.value || null));
+        pick.append(select);
+        equipmentPicks.append(pick);
+      }
+    }
+    syncEquipmentUi();
+  }
+
+  function slotGearPoolFor(slotId) {
+    return slotGearPool(bundle, { id: slotId, kind: 'weapon' });
   }
 
   function syncEquipmentUi() {
     if (!state || !bundle) return;
-    if (equipmentWeapon) equipmentWeapon.value = state.weapon ?? '';
-    if (equipmentHeadgear) equipmentHeadgear.value = state.hat ?? '';
+    if (equipmentWeapon) equipmentWeapon.value = state.loadout.hand_R ?? '';
+    if (equipmentHeadgear) equipmentHeadgear.value = state.loadout.headgear ?? '';
+    for (const select of equipmentPicks?.querySelectorAll('[data-equipment-slot]') ?? []) {
+      select.value = state.loadout[select.dataset.equipmentSlot] ?? '';
+    }
+    for (const button of slotSelector.querySelectorAll('[data-slot]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.slot === state.slot));
+    }
     if (equipmentStatus) equipmentStatus.textContent = equipStatusText();
+    const suppressed = outfitHeadgearSuppressed();
+    if (editorSuppressionBadge) {
+      editorSuppressionBadge.hidden = !suppressed;
+      editorSuppressionBadge.textContent = 'Suppressed by helmeted outfit';
+    }
   }
 
   function updateLayerButtons(layerValue) {
@@ -2982,11 +3458,7 @@ export async function startStudio() {
     normalizeTargetState();
     const gear = currentGear();
     const socketName = editorSocketId();
-    for (const button of slotSelector.querySelectorAll('[data-slot]')) {
-      const slotId = button.dataset.slot;
-      button.disabled = !slotAvailable(bundle, slotId);
-      button.setAttribute('aria-pressed', String(slotId === state.slot));
-    }
+    buildSlotSelectorButtons();
     for (const button of targetSelector.querySelectorAll('[data-target]')) {
       const target = button.dataset.target;
       if (target === 'item') {
@@ -3012,11 +3484,12 @@ export async function startStudio() {
         button.setAttribute('aria-pressed', String(button.dataset.hairMode === mode));
       }
     }
-    const showCarryMode = (state.slot === 'weapon' || state.slot === 'weapon_float')
+    const showCarryMode = supportsCarryMode(bundle)
+      && (state.slot === 'hand_R' || state.slot === 'weapon' || state.slot === 'weapon_float')
       && activeTarget() === 'item' && Boolean(gear) && gear.kind === 'weapon';
     if (carryModeField) carryModeField.hidden = !showCarryMode;
     if (carryModeSelector) {
-      const carry = weaponCarryMode(state.weapon, state.action, state.overrides);
+      const carry = weaponCarryMode(gear?.id, state.action, state.overrides);
       for (const button of carryModeSelector.querySelectorAll('[data-carry-mode]')) {
         button.setAttribute('aria-pressed', String(button.dataset.carryMode === carry));
       }
@@ -3288,28 +3761,11 @@ export async function startStudio() {
     if (target && bundle.actions[target]) selectAction(target);
   });
   equipmentWeapon?.addEventListener('change', () => {
-    const id = equipmentWeapon.value || null;
-    if (id === state.weapon) return;
-    equipWeapon(id);
-    syncPressedState(weaponList.querySelectorAll('.item-card'), state.weapon);
+    equipSlotItem('hand_R', equipmentWeapon.value || null);
   });
   equipmentHeadgear?.addEventListener('change', () => {
-    const id = equipmentHeadgear.value || null;
-    if (id === state.hat) return;
-    state.hat = id;
-    onCharacterGearChanged('hat');
-    syncPressedState(hatList.querySelectorAll('.item-card'), state.hat);
+    equipSlotItem('headgear', equipmentHeadgear.value || null);
   });
-  for (const button of slotSelector.querySelectorAll('[data-slot]')) {
-    button.addEventListener('click', () => {
-      if (state.slot === button.dataset.slot) return;
-      state.slot = button.dataset.slot;
-      state.target = defaultTargetForSlot();
-      bumpComposition();
-      buildEditorControls();
-      renderAll();
-    });
-  }
   for (const button of targetSelector.querySelectorAll('[data-target]')) {
     button.addEventListener('click', () => {
       if (button.disabled || state.target === button.dataset.target) return;
@@ -3339,7 +3795,7 @@ export async function startStudio() {
         entry.all ??= {};
         entry.all.carryMode = mode;
         state.overrides.items[gear.id] = entry;
-        state.slot = mode === 'hand' ? 'weapon' : 'weapon_float';
+        state.slot = mode === 'hand' || !schemaHasSlot(bundle, 'weapon_float') ? 'hand_R' : 'weapon_float';
         state.target = 'item';
         bumpComposition();
         buildEditorControls();
@@ -3560,8 +4016,8 @@ export async function startStudio() {
       if (!blob) return;
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      const weapon = state.weapon ?? 'none';
-      const hat = state.hat ?? 'none';
+      const weapon = state.loadout.hand_R ?? 'none';
+      const hat = state.loadout.headgear ?? 'none';
       const multi = hasMultiDir();
       const dirTag = multi ? `-${state.dir}` : '';
       const flipTag = multi ? '' : (state.flip ? '-L' : '');
@@ -3615,10 +4071,11 @@ export async function startStudio() {
       bumpComposition();
       renderAll();
     } else if (event.key.toLowerCase() === 'q' || event.key.toLowerCase() === 'e') {
-      const nextWeapon = cycleWeaponChoice(state.weapon, Object.keys(bundle.weapons ?? {}), event.key.toLowerCase() === 'q');
-      if (nextWeapon === state.weapon) return;
-      equipWeapon(nextWeapon);
-      renderItemGroup(weaponList, 'weapon', state.weapon);
+      if (!schemaHasSlot(bundle, 'hand_R') && !schemaHasSlot(bundle, 'weapon_float')) return;
+      const currentWeapon = state.loadout.hand_R ?? primaryLoadoutWeaponId();
+      const nextWeapon = cycleWeaponChoice(currentWeapon, Object.keys(bundle.weapons ?? {}), event.key.toLowerCase() === 'q');
+      if (nextWeapon === currentWeapon) return;
+      equipLegacyWeapon(nextWeapon);
     }
   });
 
@@ -3641,6 +4098,14 @@ export async function startStudio() {
     outfitLabel = (id) => outfitCatalog.find((outfit) => outfit.id === id)?.label ?? id;
     const cached = rigStates.get(entry.id);
     state = cached ?? createRigState(bundle, applyParams);
+    const validLoadoutIds = new Set(resolveSlotSchema(bundle).equipmentSlots.map((spec) => spec.id));
+    state.loadout = Object.fromEntries(Object.entries(state.loadout ?? {}).filter(([slotId]) => validLoadoutIds.has(slotId)));
+    if (!slotEditorSlotChoices(bundle).some((choice) => choice.id === state.slot)) {
+      state.slot = slotEditorSlotChoices(bundle)[0]?.id ?? 'hair_top';
+      state.target = defaultTargetForSlot();
+    }
+    combatClosedFolds.clear();
+    lockedDrawerOpen = false;
     revealAction(state.action);
     if (cached && overridesByRig[entry.id]) state.overrides = overridesByRig[entry.id];
     rigStates.set(entry.id, state);
@@ -3656,7 +4121,7 @@ export async function startStudio() {
     if (statProfile) statProfile.textContent = stats.profile;
     if (statCell) statCell.textContent = stats.cell;
     if (statDirs) statDirs.textContent = stats.dirs;
-    if (statSockets) statSockets.textContent = stats.sockets;
+    if (statSockets) statSockets.textContent = String(resolveSlotSchema(bundle).sockets.length);
     if (statPalettes) statPalettes.textContent = stats.palettes;
     if (paletteBadge) paletteBadge.textContent = `${stats.baseColors} colors`;
   };
@@ -3711,6 +4176,7 @@ export async function startStudio() {
     buildTimeline();
     renderEquipmentOptions();
     refreshPaletteThumbs();
+    buildSlotSelectorButtons();
     buildEditorControls();
     renderAll();
   };

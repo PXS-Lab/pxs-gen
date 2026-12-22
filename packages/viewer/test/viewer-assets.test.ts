@@ -153,7 +153,23 @@ interface ViewerAppModule {
     context?: { actionCount?: number; actionId?: string; frameIndex?: number; frameTotal?: number; frameDurationMs?: number },
   ): string;
   cycleWeaponChoice(currentWeapon: string | null, weaponIds: readonly string[], backwards?: boolean): string | null;
-  equipmentStatusCopy(input: { slotId: string; gearLabel: string | null; target: string; socketId: string }): string;
+  equipmentStatusCopy(input: { slotId: string; gearLabel: string | null; target: string; socketId: string; bareLabel?: string; noGearLabel?: string }): string;
+  slotEditorSlotChoices(bundle: Record<string, unknown>): { id: string; label: string; socket: string }[];
+  wardrobeSlotModels(
+    bundle: Record<string, unknown>,
+    loadout?: Record<string, string | null>,
+  ): {
+    slotId: string;
+    label: string;
+    socket: string;
+    emptyLabel: string;
+    visible: boolean;
+    locked: boolean;
+    lockReason: string;
+    items: { id: string; label: string }[];
+  }[];
+  supportsHairCalibration(bundle: Record<string, unknown>): boolean;
+  supportsCarryMode(bundle: Record<string, unknown>): boolean;
   syncHeadgearPicker(
     select: { closest(selector: string): { hidden?: boolean } | null } | null,
     bundle: { hats?: Record<string, unknown> },
@@ -709,8 +725,20 @@ test('viewer app is manifest-driven and derives shell behavior from arbitrary ri
     actions: { idle: { strip: fakeStrip(['ember', 'original']), sockets: [{ sockets: { a: {}, b: {}, c: {} } }] } },
   };
   assert.deepEqual(app.headerStatsForBundle(sideBundle), {
-    profile: 'custom_side_profile', cell: '32 × 40', dirs: '2 (R/L)', sockets: '3', palettes: '2 LUT', baseColors: 2,
+    profile: 'custom_side_profile', cell: '32 × 40', dirs: '2 (R/L)', sockets: '5', palettes: '2 LUT', baseColors: 2,
   });
+  const quadrupedSocketBundle = {
+    ...structuredClone(sideBundle),
+    slotSchema: {
+      sockets: ['weapon_float', 'back', 'head_top'],
+      equipmentSlots: [
+        { id: 'weapon_float', label: 'Float Weapon', socket: 'weapon_float', kind: 'weapon' },
+        { id: 'back', label: 'Back', socket: 'back', kind: 'back' },
+        { id: 'headgear', label: 'Headgear', socket: 'head_top', kind: 'hat' },
+      ],
+    },
+  };
+  assert.equal(app.headerStatsForBundle(quadrupedSocketBundle).sockets, '3', '#stat-sockets reflects slotSchema.sockets.length');
   const topBundle = {
     profile: 'custom_top_profile',
     cell: 48,
@@ -726,14 +754,14 @@ test('viewer app is manifest-driven and derives shell behavior from arbitrary ri
     },
   };
   const statsFor = (direction: string) => app.headerStatsForBundle(topBundle, 'walk', direction);
-  const expectedS = { profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '4', palettes: '2 LUT', baseColors: 2 };
+  const expectedS = { profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '5', palettes: '2 LUT', baseColors: 2 };
   assert.deepEqual(app.headerStatsForBundle(topBundle), expectedS, 'default stats keep the first stored direction');
   assert.deepEqual(statsFor('S'), expectedS);
   assert.deepEqual(statsFor('E'), {
-    profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '2', palettes: '3 LUT', baseColors: 3,
+    profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '5', palettes: '3 LUT', baseColors: 3,
   });
   assert.deepEqual(statsFor('N'), {
-    profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '1', palettes: '1 LUT', baseColors: 1,
+    profile: 'custom_top_profile', cell: '48 × 60', dirs: '4 (S/E/N/W)', sockets: '5', palettes: '1 LUT', baseColors: 1,
   });
   assert.deepEqual(statsFor('W'), statsFor('E'), 'W mirrors the active E direction view');
   assert.deepEqual(statsFor('S'), expectedS, 'switching back to S restores S header stats');
@@ -949,14 +977,40 @@ test('Slot Editor exposes interactive equipment and keeps Active slot and Scope 
   assert.ok(order.indexOf(scopeSelector) < order.indexOf(advanced), 'Scope precedes Advanced');
   assert.deepEqual(
     descendants(slotSelector).filter((node) => node.tag === 'button').map((node) => node.attrs['data-slot']),
-    ['weapon', 'weapon_float', 'headgear', 'hair_top'],
+    [],
+    'Active slot buttons render dynamically from slotSchema at runtime',
   );
+  const hairModeSelector = byDomId(editor, 'hair-mode-selector');
+  assert.ok(hairModeSelector, 'Hair mode selector present');
+  const hairModeButtons = descendants(hairModeSelector).filter((node) => node.tag === 'button');
+  assert.deepEqual(hairModeButtons.map((node) => node.attrs['data-hair-mode']), ['hat', 'accessory']);
+  assert.deepEqual(hairModeButtons.map((node) => textContent(node).trim()), ['Hat', 'Accessory']);
+  assert.equal(textContent(hairModeSelector).includes('Helmet'), false, 'deprecated Helmet button removed');
   const scopeButtons = descendants(scopeSelector).filter((node) => node.tag === 'button');
   assert.deepEqual(scopeButtons.map((node) => node.attrs['data-scope']), ['all', 'frame']);
   assert.deepEqual(scopeButtons.map((node) => textContent(node).trim()), ['All', 'Frame']);
   const advancedIds = descendants(advanced).map((node) => node.attrs.id).filter(Boolean);
   assert.ok(advancedIds.includes('target-selector'), 'target selector remains in Advanced');
   assert.ok(advancedIds.includes('slot-advanced-controls'), 'pivot/scale controls remain in Advanced');
+
+  const app = await loadViewerApp();
+  const handlessBundle = {
+    slotSchema: {
+      sockets: ['weapon_float', 'back', 'head_top'],
+      equipmentSlots: [
+        { id: 'weapon_float', label: 'Float Weapon', socket: 'weapon_float', kind: 'weapon' },
+        { id: 'back', label: 'Back', socket: 'back', kind: 'back' },
+        { id: 'headgear', label: 'Headgear', socket: 'head_top', kind: 'hat' },
+      ],
+    },
+    weapons: { pack: { id: 'pack', label: 'Pack', kind: 'weapon', socket: 'back', mount: 'back' } },
+    hats: { crown: { id: 'crown', label: 'Crown', kind: 'hat', socket: 'head_top' } },
+  };
+  assert.deepEqual(app.slotEditorSlotChoices(handlessBundle).map((choice) => choice.id), ['weapon_float', 'back', 'headgear']);
+  assert.equal(app.supportsHairCalibration(handlessBundle), false, 'handless schema has no hair calibration');
+  assert.equal(app.supportsCarryMode(handlessBundle), false, 'handless schema has no Hand carry mode');
+  assert.equal(app.supportsHairCalibration({}), true, 'humanoid fallback keeps hair calibration');
+  assert.equal(app.supportsCarryMode({}), true, 'humanoid fallback keeps carry mode');
 });
 
 test('multi-direction scope copy explains all and frame override semantics', async () => {

@@ -128,20 +128,38 @@
           <span class="badge">Z0–Z8 layers</span>
         </div>
 
-        <div class="group" id="weapon-group">
-          <h3>Weapon <span>per-action socket</span></h3>
-          <div class="item-grid" id="weapon-list" role="group" aria-label="Weapon"></div>
+        <div class="group" id="weapon-group" data-equipment-group="hand_R">
+          <h3 id="weapon-group-title">Main Hand (R) <span>hand_R</span></h3>
+          <p class="group-note micro" id="weapon-group-note" hidden></p>
+          <div class="item-grid" id="weapon-list" role="group" aria-label="Main Hand (R)"></div>
           <button id="weapon-quick-jump" class="quick-jump" type="button" hidden>Try action →</button>
+        </div>
+
+        <div class="group" id="off-hand-group" data-equipment-group="hand_L" hidden>
+          <h3 id="off-hand-group-title">Off Hand (L) <span>hand_L</span></h3>
+          <p class="group-note micro lock-note" id="off-hand-lock-note" hidden></p>
+          <div class="item-grid" id="off-hand-list" role="group" aria-label="Off Hand (L)"></div>
+        </div>
+
+        <div class="group" id="float-weapon-group" data-equipment-group="weapon_float" hidden>
+          <h3 id="float-weapon-group-title">Float Weapon <span>weapon_float</span></h3>
+          <div class="item-grid" id="float-weapon-list" role="group" aria-label="Float Weapon"></div>
+        </div>
+
+        <div class="group" id="back-group" data-equipment-group="back" hidden>
+          <h3 id="back-group-title">Back <span>back</span></h3>
+          <div class="item-grid" id="back-list" role="group" aria-label="Back"></div>
+        </div>
+
+        <div class="group" id="hat-group" data-equipment-group="headgear">
+          <h3>Headgear <span>head_top · fixed</span></h3>
+          <p class="group-note micro suppression-note" id="wardrobe-headgear-suppression" role="status" hidden>Suppressed by helmeted outfit</p>
+          <div class="item-grid" id="hat-list" role="group" aria-label="Headgear"></div>
         </div>
 
         <div class="group" id="outfit-group">
           <h3>Outfit <span>Z3 · live clothing layer</span></h3>
           <div class="item-grid" id="outfit-list" role="group" aria-label="Outfit"></div>
-        </div>
-
-        <div class="group" id="hat-group">
-          <h3>Headgear <span>head_top · fixed</span></h3>
-          <div class="item-grid" id="hat-list" role="group" aria-label="Headgear"></div>
         </div>
 
         <label class="toggle" for="outline-toggle">
@@ -183,14 +201,14 @@
 
         <div class="editor-field" id="equipment-controls">
           <span class="editor-label">Equipment</span>
-          <div class="equipment-grid">
-            <label class="equipment-pick" for="equipment-weapon">
-              <span>Weapon</span>
-              <select id="equipment-weapon" aria-label="Weapon">
+          <div class="equipment-grid" id="equipment-picks">
+            <label class="equipment-pick" id="equipment-weapon-pick" for="equipment-weapon">
+              <span id="equipment-weapon-label">Hand R</span>
+              <select id="equipment-weapon" aria-label="Main Hand (R)">
                 <option value="">Bare hand</option>
               </select>
             </label>
-            <label class="equipment-pick" for="equipment-headgear">
+            <label class="equipment-pick" id="equipment-headgear-pick" for="equipment-headgear">
               <span>Headgear</span>
               <select id="equipment-headgear" aria-label="Headgear">
                 <option value="">Bare head</option>
@@ -198,6 +216,7 @@
             </label>
           </div>
           <p class="equipment-status micro" id="equipment-status" role="status">—</p>
+          <p class="group-note micro suppression-note" id="editor-headgear-suppression" role="status" hidden>Suppressed by helmeted outfit</p>
         </div>
 
         <div class="editor-field" id="carry-mode-field" hidden>
@@ -212,20 +231,14 @@
         <div class="editor-field" id="hair-mode-field" hidden>
           <span class="editor-label">Hair occlusion mode · headgear item</span>
           <div class="segmented editor-seg" id="hair-mode-selector" role="group" aria-label="Hair occlusion mode">
-            <button type="button" data-hair-mode="helmet" aria-pressed="false">Helmet (bangs)</button>
-            <button type="button" data-hair-mode="hat" aria-pressed="false">Hat (bangs+back)</button>
-            <button type="button" data-hair-mode="accessory" aria-pressed="false">Accessory (all)</button>
+            <button type="button" data-hair-mode="hat" aria-pressed="false">Hat</button>
+            <button type="button" data-hair-mode="accessory" aria-pressed="false">Accessory</button>
           </div>
         </div>
 
         <div class="editor-field">
           <span class="editor-label">Active slot</span>
-          <div class="segmented editor-seg" id="slot-selector" role="group" aria-label="Active slot">
-            <button type="button" data-slot="weapon" aria-pressed="true">Weapon · hand_R</button>
-            <button type="button" data-slot="weapon_float" aria-pressed="false">Weapon Float · weapon_float</button>
-            <button type="button" data-slot="headgear" aria-pressed="false">Headgear · head_top</button>
-            <button type="button" data-slot="hair_top" aria-pressed="false">Hair top</button>
-          </div>
+          <div class="segmented editor-seg" id="slot-selector" role="group" aria-label="Active slot"></div>
         </div>
 
         <div class="editor-field">

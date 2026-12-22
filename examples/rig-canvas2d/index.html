@@ -82,10 +82,19 @@
           <label class="control">Outfit
             <select id="outfit-select"></select>
           </label>
-          <label class="control">Weapon
+          <label class="control" id="weapon-control">Weapon
             <select id="weapon-select"></select>
           </label>
-          <label class="control">Hat
+          <label class="control" id="off-hand-control">Off hand
+            <select id="off-hand-select"></select>
+          </label>
+          <label class="control" id="float-weapon-control">Float weapon
+            <select id="float-weapon-select"></select>
+          </label>
+          <label class="control" id="back-control">Back
+            <select id="back-select"></select>
+          </label>
+          <label class="control" id="hat-control">Hat
             <select id="hat-select"></select>
           </label>
           <label class="control">Palette
@@ -94,7 +103,6 @@
           <label class="control">Hair mode
             <select id="hair-mode-select">
               <option value="" selected>default</option>
-              <option value="helmet">helmet</option>
               <option value="hat">hat</option>
               <option value="accessory">accessory</option>
             </select>
@@ -143,7 +151,7 @@
   </main>
 
   <script type="module">
-    import { createRigPlayer, transcodeRigBundle } from 'pxs-gen/runtime';
+    import { createRigPlayer, resolveSlotSchema, transcodeRigBundle } from 'pxs-gen/runtime';
     import { definePxsRig } from 'pxs-gen/render-canvas2d';
 
     const RIG_PATHS = {
@@ -177,6 +185,9 @@
       direction: byId('direction-select'),
       outfit: byId('outfit-select'),
       weapon: byId('weapon-select'),
+      offHand: byId('off-hand-select'),
+      floatWeapon: byId('float-weapon-select'),
+      back: byId('back-select'),
       hat: byId('hat-select'),
       palette: byId('palette-select'),
       hairMode: byId('hair-mode-select'),
@@ -253,6 +264,25 @@
       return PALETTE_ORDER.filter((name) => Array.isArray(luts[name]));
     }
 
+    const SCHEMA_SLOT_CONTROLS = [
+      { slotId: 'hand_R', key: 'weapon', attr: 'main-hand', controlId: 'weapon-control' },
+      { slotId: 'hand_L', key: 'offHand', attr: 'off-hand', controlId: 'off-hand-control' },
+      { slotId: 'weapon_float', key: 'floatWeapon', attr: 'float-weapon', controlId: 'float-weapon-control' },
+      { slotId: 'back', key: 'back', attr: 'back', controlId: 'back-control' },
+    ];
+
+    function hasEquipmentSlot(bundle, slotId) {
+      return resolveSlotSchema(bundle).equipmentSlots.some((spec) => spec.id === slotId);
+    }
+
+    function compatibleWeaponEntries(bundle, slotId) {
+      return Object.entries(bundle.weapons ?? {}).filter(([, gear]) => {
+        if (Array.isArray(gear.compatibleSlots)) return gear.compatibleSlots.includes(slotId);
+        if (slotId === 'back') return gear.socket === 'back' || gear.mount === 'back';
+        return gear.kind !== 'hat';
+      });
+    }
+
     function populateOptions(bundle) {
       const actionIds = Object.keys(bundle.actions);
       const defaultAction = Object.hasOwn(bundle.actions, 'idle') ? 'idle' : actionIds[0];
@@ -263,10 +293,17 @@
 
       const outfits = [['', 'none'], ...Object.entries(bundle.outfits).map(([id, info]) => [id, info.label ?? id])];
       setOptions(controls.outfit, outfits, bundle.defaultOutfit ?? '');
-      const weapons = [['', 'none'], ...Object.entries(bundle.weapons).map(([id, gear]) => [id, gear.label ?? id])];
-      setOptions(controls.weapon, weapons, '');
+      for (const { slotId, key, controlId } of SCHEMA_SLOT_CONTROLS) {
+        const supported = hasEquipmentSlot(bundle, slotId);
+        const entries = supported
+          ? [['', 'none'], ...compatibleWeaponEntries(bundle, slotId).map(([id, gear]) => [id, gear.label ?? id])]
+          : [['', 'none']];
+        setOptions(controls[key], entries, '');
+        byId(controlId).hidden = !supported;
+      }
       const hats = [['', 'none'], ...Object.entries(bundle.hats).map(([id, gear]) => [id, gear.label ?? id])];
       setOptions(controls.hat, hats, '');
+      byId('hat-control').hidden = !hasEquipmentSlot(bundle, 'headgear') || Object.keys(bundle.hats).length === 0;
 
       setOptions(controls.palette, paletteNames(bundle).map((name) => [name, name]), 'original');
     }
@@ -285,13 +322,26 @@
       player.setUnifiedOutline(controls.unifiedOutline.checked);
     }
 
+    function syncStageSlotAttributes(bundle) {
+      for (const { slotId, key, attr } of SCHEMA_SLOT_CONTROLS) {
+        if (hasEquipmentSlot(bundle, slotId)) stage.setAttribute(attr, controls[key].value);
+        else stage.removeAttribute(attr);
+      }
+      if (hasEquipmentSlot(bundle, 'headgear') && Object.keys(bundle.hats).length > 0) {
+        stage.setAttribute('hat', controls.hat.value);
+      } else {
+        stage.removeAttribute('hat');
+      }
+    }
+
     function mountStage(rigId) {
+      const bundle = bundleSources[rigId];
       stage.rig = null;
       stage.setAttribute('action', controls.action.value);
       stage.setAttribute('direction', controls.direction.value);
       stage.setAttribute('outfit', controls.outfit.value);
-      stage.setAttribute('weapon', controls.weapon.value);
-      stage.setAttribute('hat', controls.hat.value);
+      stage.removeAttribute('weapon');
+      syncStageSlotAttributes(bundle);
       stage.setAttribute('palette', controls.palette.value);
       stage.setAttribute('scale', controls.scale.value);
       setBooleanAttribute(stage, 'flip', controls.flip.checked);
@@ -306,6 +356,9 @@
         direction: controls.direction.value,
         outfit: controls.outfit.value,
         weapon: controls.weapon.value,
+        offHand: controls.offHand.value,
+        floatWeapon: controls.floatWeapon.value,
+        back: controls.back.value,
         hat: controls.hat.value,
         palette: controls.palette.value,
         hairMode: controls.hairMode.value,
@@ -319,8 +372,11 @@
       player.play(config.action);
       player.setDirection(config.direction);
       player.setOutfit(config.outfit || null);
-      player.setWeapon(config.weapon || null);
-      player.setHat(config.hat || null);
+      if (hasEquipmentSlot(bundle, 'hand_R')) player.setMainHand(config.weapon || null);
+      if (hasEquipmentSlot(bundle, 'hand_L')) player.setOffHand(config.offHand || null);
+      if (hasEquipmentSlot(bundle, 'weapon_float')) player.setFloatWeapon(config.floatWeapon || null);
+      if (hasEquipmentSlot(bundle, 'back')) player.setBack(config.back || null);
+      if (hasEquipmentSlot(bundle, 'headgear')) player.setHat(config.hat || null);
       player.setPalette(config.palette);
       player.setHairMode(config.hairMode || null);
       player.setCarryMode(config.carryMode || null);
@@ -407,6 +463,7 @@
             flip: controls.flip.checked,
             paused: controls.paused.checked,
           },
+          slots: player ? { ...player.getSlots() } : null,
           player: state
             ? {
                 action: state.actionId,
@@ -440,9 +497,21 @@
       stage.setAttribute('direction', controls.direction.value);
       updateReadouts();
     });
-    for (const [key, name] of [['outfit', 'outfit'], ['weapon', 'weapon'], ['hat', 'hat'], ['palette', 'palette']]) {
+    for (const [key, name] of [['outfit', 'outfit'], ['hat', 'hat'], ['palette', 'palette']]) {
       controls[key].addEventListener('change', () => {
+        if (key === 'hat' && !hasEquipmentSlot(bundleSources[controls.rig.value], 'headgear')) return;
         stage.setAttribute(name, controls[key].value);
+        updateReadouts();
+      });
+    }
+    controls.weapon.addEventListener('change', () => {
+      if (hasEquipmentSlot(bundleSources[controls.rig.value], 'hand_R')) stage.setAttribute('main-hand', controls.weapon.value);
+      updateReadouts();
+    });
+    for (const { key, attr, slotId } of SCHEMA_SLOT_CONTROLS) {
+      if (key === 'weapon') continue;
+      controls[key].addEventListener('change', () => {
+        if (hasEquipmentSlot(bundleSources[controls.rig.value], slotId)) stage.setAttribute(attr, controls[key].value);
         updateReadouts();
       });
     }

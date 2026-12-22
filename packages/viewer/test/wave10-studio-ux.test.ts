@@ -1,19 +1,32 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   createRigPlayer,
+  composeRigFrame,
+  DEFAULT_Z_ORDER,
   evaluateActionAvailability as runtimeEvaluateActionAvailability,
   inferActionRequirements as runtimeInferActionRequirements,
   inferActionTaxonomy,
+  renderIndexedLayer,
+  renderIndexedSprite,
   resolveSlotSchema as runtimeResolveSlotSchema,
+  sliceCellFrame,
+  transcodeRigBundle,
   type ActionTaxonomy,
   type ActionTaxonomySpec,
+  type Attachment,
   type BundleSlotSchema,
+  type ComposeOptions,
   type EquipmentSlotId,
   type EquipmentSlotLoadout,
+  type HairLayerSprites,
   type RigCharacterBundle,
+  type RgbaSprite,
+  type SocketId,
   type SerializedAction,
+  type SerializedActionDirection,
   type SerializedGear,
   type SerializedOutfitInfo,
   type WeaponClass,
@@ -42,6 +55,76 @@ interface ViewerParityHelpers {
     headOcclude: string;
     suppressesHeadgear: boolean;
   };
+  wardrobeSlotModels(bundle: RigCharacterBundle, loadout?: EquipmentSlotLoadout): WardrobeSlotModel[];
+  slotEditorSlotChoices(bundle: RigCharacterBundle): { id: string; label: string; socket: string }[];
+  supportsHairCalibration(bundle: RigCharacterBundle): boolean;
+  supportsCarryMode(bundle: RigCharacterBundle): boolean;
+  combatLoadoutModel(bundle: RigCharacterBundle, loadout?: EquipmentSlotLoadout): CombatModel;
+  nextActionForLoadout(bundle: RigCharacterBundle, currentActionId: string, loadout?: EquipmentSlotLoadout): string;
+  firstUnlockedCombatActionId(bundle: RigCharacterBundle, loadout?: EquipmentSlotLoadout): string | null;
+  compactOverrides(source: unknown): { slots: Record<string, unknown> } & Record<string, unknown>;
+  headerStatsForBundle(bundle: RigCharacterBundle): { sockets: string } & Record<string, unknown>;
+  resolveLoadoutAttachments(
+    bundle: RigCharacterBundle,
+    snapshot: {
+      loadout: EquipmentSlotLoadout;
+      action: string;
+      outfit: string;
+      overrides?: unknown;
+      hairBangs?: boolean;
+      hairBack?: boolean;
+      hairTop?: boolean;
+      legacyCarryItemId?: string | null;
+    },
+    frameIndex: number,
+    sockets: Record<string, { x: number; y: number; angleDeg: number; z?: number; layer?: string }>,
+  ): LoadoutResolution;
+}
+
+interface WardrobeSlotModel {
+  slotId: string;
+  label: string;
+  socket: string;
+  emptyLabel: string;
+  visible: boolean;
+  locked: boolean;
+  lockReason: string;
+  items: { id: string; label: string }[];
+}
+
+interface CombatModel {
+  fields: { slotId: EquipmentSlotId; label: string; value: string | null; options: { value: string; label: string }[] }[];
+  unlockedActions: { id: string; label: string; badge: string; matchedBySlots: EquipmentSlotId[] }[];
+  lockedActions: { id: string; label: string; missingReason: string }[];
+  lockedCount: number;
+}
+
+interface LoadoutResolution {
+  attachments: {
+    socketId: string;
+    slotId: string;
+    overrideSlotId: string;
+    gear: SerializedGear;
+    resolved: {
+      offsetX: number;
+      offsetY: number;
+      anchor: { x: number; y: number };
+      rotationDeg: number;
+      layer: 'back' | 'front';
+      scale: number;
+      hairMode: 'helmet' | 'hat' | 'accessory';
+    };
+  }[];
+  hair: {
+    headOcclude: string;
+    suppressesHeadgear: boolean;
+    hatMode: string | null;
+    showBangs: boolean;
+    showBack: boolean;
+    showTop: boolean;
+  };
+  suppressesHeadgear: boolean;
+  headOcclude: string;
 }
 
 async function loadViewerApp(): Promise<ViewerParityHelpers> {
@@ -504,4 +587,667 @@ test('full_head suppression and headgear restoration match createRigPlayer rende
     referenceFrame('full_visible', null).rgba,
     'unsuppressed headgear changes pixels',
   );
+});
+
+function makeHat(id: string, hairMode: 'hat' | 'accessory' = 'accessory'): SerializedGear {
+  return {
+    ...makeWeapon(id),
+    id,
+    label: id,
+    kind: 'hat',
+    socket: 'head_top',
+    mount: 'headwear',
+    hairMode,
+    grip: undefined,
+    weaponClass: undefined,
+  } as SerializedGear;
+}
+
+function makeMultiSlotBundle(): RigCharacterBundle {
+  const bundle = structuredClone(SIDE);
+  const baseWeapon = bundle.weapons.iron_sword!;
+  bundle.weapons = {
+    iron_sword: { ...baseWeapon, id: 'iron_sword', label: 'Iron Sword', grip: '1h', weaponClass: 'sword' },
+    off_dagger: { ...baseWeapon, id: 'off_dagger', label: 'Dagger', grip: '1h', weaponClass: 'dual' },
+    great_blade: { ...baseWeapon, id: 'great_blade', label: 'Great Blade', grip: '2h', weaponClass: 'heavy' },
+    float_staff: { ...baseWeapon, id: 'float_staff', label: 'Float Staff', grip: '1h', weaponClass: 'staff', socket: 'weapon_float' },
+    pack: { ...baseWeapon, id: 'pack', label: 'Field Pack', grip: undefined, weaponClass: undefined, socket: 'back', mount: 'back' },
+  };
+  bundle.hats = { crown: makeHat('crown', 'accessory') };
+  bundle.outfits = {
+    body_coat: { id: 'body_coat', label: 'Body Coat', coverage: 'body' },
+    full_helm: { id: 'full_helm', label: 'Full Helm', coverage: 'full_head' },
+    full_top: { id: 'full_top', label: 'Crest Cover', coverage: 'full_head', headOcclude: 'top', suppressesHeadgear: false },
+  };
+  for (const action of Object.values(bundle.actions)) {
+    const views: SerializedActionDirection[] = action.directions
+      ? Object.values(action.directions)
+      : [action as SerializedActionDirection]; // side_chibi_64 fixture stores single-view fields on the action
+    for (const view of views) {
+      if (view.outfits?.adventurer_tunic) {
+        view.outfits.body_coat = view.outfits.adventurer_tunic;
+        view.outfits.full_helm = view.outfits.adventurer_tunic;
+        view.outfits.full_top = view.outfits.mage_robe ?? view.outfits.adventurer_tunic;
+      }
+    }
+  }
+  bundle.defaultOutfit = undefined;
+  return bundle;
+}
+
+function studioResolvedFrameRgba(
+  resolveAttachments: ViewerParityHelpers['resolveLoadoutAttachments'],
+  bundle: RigCharacterBundle,
+  actionId: string,
+  frameIndex: number,
+  snapshot: {
+    loadout: EquipmentSlotLoadout;
+    outfit: string;
+    legacyCarryItemId?: string | null;
+  },
+  ): { rgba: Uint8Array } {
+  const action = bundle.actions[actionId]!;
+  const view = (action.directions ? action.directions.R : action) as SerializedActionDirection; // side2 fixture uses single-view layout
+  const sockets = view.sockets[frameIndex]!.sockets;
+  const resolved = resolveAttachments(bundle, { ...snapshot, action: actionId }, frameIndex, sockets);
+  const palette = 'original';
+  const base = sliceCellFrame(renderIndexedSprite(view.strip, palette), bundle.cell, frameIndex);
+  const hairSet = view.hairLayers;
+  const hairFrame = hairSet?.frames?.[frameIndex] ?? hairSet?.frames?.find((entry) => entry.frame === frameIndex + 1);
+  let hair: HairLayerSprites | undefined;
+  if (hairSet && hairFrame) {
+    hair = {
+      bangs: renderIndexedLayer(hairFrame.hair_bangs, hairSet, palette),
+      back: renderIndexedLayer(hairFrame.hair_back, hairSet, palette),
+      top: renderIndexedLayer(hairFrame.hair_top, hairSet, palette),
+    };
+  }
+  const outfitSet = snapshot.outfit && snapshot.outfit !== 'none' ? view.outfits?.[snapshot.outfit] : undefined;
+  const outfitFrame = outfitSet?.frames[frameIndex];
+  const outfit: RgbaSprite | undefined = outfitSet && outfitFrame ? renderIndexedLayer(outfitFrame, outfitSet, palette) : undefined;
+  const attachments: Attachment[] = resolved.attachments.map((att) => ({
+    gear: { ...renderIndexedSprite(att.gear.sprite, palette), anchor: att.resolved.anchor, mount: att.gear.mount },
+    socket: att.socketId as SocketId,
+    layer: att.resolved.layer,
+    offset: { x: att.resolved.offsetX, y: att.resolved.offsetY },
+    rotationDeg: att.resolved.rotationDeg,
+    scale: att.resolved.scale,
+    hairMode: att.resolved.hairMode,
+  }));
+  const options: ComposeOptions = {
+    base,
+    sockets,
+    attachments,
+    headOcclude: resolved.hair.headOcclude as ComposeOptions['headOcclude'],
+    suppressHeadgear: resolved.hair.suppressesHeadgear,
+    hairVisibility: { bangs: resolved.hair.showBangs, back: resolved.hair.showBack, top: resolved.hair.showTop },
+    zOrder: view.zOrder ?? DEFAULT_Z_ORDER,
+    unifiedOutline: false,
+    flipX: false,
+    showVfx: false,
+  };
+  if (outfit) options.outfit = outfit;
+  if (hair) options.hair = hair;
+  return { rgba: composeRigFrame(options).rgba };
+}
+
+test('wardrobe and Slot Editor expose schema-driven slots, 2H lock state, and override slot preservation', async () => {
+  const app = await loadViewerApp();
+  const bundle = makeMultiSlotBundle();
+
+  const bareHumanoid = app.wardrobeSlotModels(bundle, {});
+  const visibleHumanoidLabels = bareHumanoid.filter((model) => model.visible).map((model) => model.label);
+  assert.deepEqual(visibleHumanoidLabels, ['Main Hand (R)', 'Off Hand (L)', 'Float Weapon', 'Headgear', 'Back']);
+  const noBackWeapons = { ...bundle.weapons };
+  delete noBackWeapons.pack;
+  const noBackGearBundle: RigCharacterBundle = { ...bundle, weapons: noBackWeapons };
+  assert.equal(app.wardrobeSlotModels(noBackGearBundle, {}).find((model) => model.slotId === 'back')?.visible, false, 'Back hidden until compatible items exist');
+
+  const noHatBundle = { ...bundle, hats: {} };
+  assert.equal(app.wardrobeSlotModels(noHatBundle, {}).find((model) => model.slotId === 'headgear')?.visible, false);
+
+  const loaded = app.assignEquipmentSlot(bundle, {}, 'hand_R', 'great_blade');
+  const lockedModels = app.wardrobeSlotModels(bundle, loaded);
+  const offHand = lockedModels.find((model) => model.slotId === 'hand_L')!;
+  assert.equal(offHand.locked, true, 'Off Hand (L) reports 2H lock state when hand_R holds 2H');
+  assert.match(offHand.lockReason, /two-handed/i);
+  const afterOneHand = app.assignEquipmentSlot(bundle, loaded, 'hand_R', 'iron_sword');
+  assert.equal(app.wardrobeSlotModels(bundle, afterOneHand).find((model) => model.slotId === 'hand_L')?.locked, false);
+
+  const handless = {
+    ...structuredClone(QUAD),
+    slotSchema: structuredClone(HANDLESS_QUAD_SCHEMA),
+  };
+  const quadModels = app.wardrobeSlotModels(handless, {}).filter((model) => model.visible);
+  assert.deepEqual(quadModels.map((model) => model.slotId), ['weapon_float', 'back', 'headgear']);
+  assert.deepEqual(quadModels.map((model) => model.label), ['Float Weapon', 'Back', 'Headgear']);
+  assert.ok(quadModels.every((model) => model.emptyLabel !== 'Bare hand'), 'handless controls never label an empty pool Bare hand');
+  assert.doesNotMatch(JSON.stringify(quadModels), /Hand R|Hand L|Bare hand/);
+  assert.deepEqual(app.slotEditorSlotChoices(handless).map((choice) => choice.id), ['weapon_float', 'back', 'headgear']);
+  assert.equal(app.supportsHairCalibration(handless), false);
+  assert.equal(app.supportsCarryMode(handless), false);
+  assert.equal(app.headerStatsForBundle(handless).sockets, '3');
+  assert.equal(app.headerStatsForBundle(bundle).sockets, '5');
+
+  const compacted = app.compactOverrides({
+    slots: {
+      weapon: { all: { offset: { x: 1 } } },
+      hand_R: { all: { offset: { x: 2 } } },
+      hand_L: { all: { rotationDeg: 15 } },
+      back: { all: { offset: { y: -3 } } },
+    },
+  });
+  for (const key of ['weapon', 'hand_R', 'hand_L', 'back']) assert.ok(compacted.slots[key], `compactOverrides keeps ${key}`);
+});
+
+test('multi-slot simultaneous resolution and float carry fallback match createRigPlayer pixels', async () => {
+  const app = await loadViewerApp();
+  const bundle = makeMultiSlotBundle();
+
+  const fullLoadout: EquipmentSlotLoadout = {
+    hand_R: 'iron_sword',
+    hand_L: 'off_dagger',
+    weapon_float: 'float_staff',
+    back: 'pack',
+    headgear: 'crown',
+  };
+  const resolved = app.resolveLoadoutAttachments(
+    bundle,
+    { loadout: fullLoadout, action: 'idle', outfit: 'body_coat' },
+    0,
+    bundle.actions.idle!.sockets![0]!.sockets,
+  );
+  assert.deepEqual(
+    resolved.attachments.map((att) => att.gear.id).sort(),
+    ['crown', 'float_staff', 'iron_sword', 'off_dagger', 'pack'],
+    'all five equipment slots resolve into simultaneous attachments',
+  );
+
+  for (const [actionId, frameIndex] of [['idle', 0], ['walk', 1]] as const) {
+    const player = createRigPlayer(bundle);
+    player.play(actionId);
+    player.setShowVfx(false);
+    player.setOutfit('body_coat');
+    for (const slotId of ['hand_R', 'hand_L', 'weapon_float', 'back', 'headgear'] as const) {
+      player.setSlot(slotId, fullLoadout[slotId] ?? null);
+    }
+    let playerState = player.step(0);
+    for (let guard = 0; playerState.frameIndex !== frameIndex && guard < 64; guard += 1) playerState = player.step(100);
+    assert.equal(playerState.frameIndex, frameIndex);
+    const actualFrame = playerState.frameIndex;
+    const studioRgba = studioResolvedFrameRgba(app.resolveLoadoutAttachments, bundle, actionId, actualFrame, { loadout: fullLoadout, outfit: 'body_coat' });
+    assertRgbaEqual(studioRgba, player.renderFrame(), `5-slot simultaneous render parity on ${actionId}`);
+  }
+
+  const bareRender = studioResolvedFrameRgba(app.resolveLoadoutAttachments, bundle, 'idle', 0, { loadout: {}, outfit: 'body_coat' });
+  assert.notDeepEqual(bareRender, studioResolvedFrameRgba(app.resolveLoadoutAttachments, bundle, 'idle', 0, { loadout: fullLoadout, outfit: 'body_coat' }), 'equipped items change rendered pixels');
+
+  // Legacy float-carry fallback: applies only while weapon_float is empty.
+  const legacyPlayer = createRigPlayer(bundle);
+  legacyPlayer.play('idle');
+  legacyPlayer.setShowVfx(false);
+  legacyPlayer.setOutfit('body_coat');
+  legacyPlayer.setWeapon('iron_sword');
+  legacyPlayer.step(0);
+  const carryLoadout: EquipmentSlotLoadout = { hand_R: 'iron_sword', weapon_float: null };
+  const carryResolution = app.resolveLoadoutAttachments(
+    bundle,
+    { loadout: carryLoadout, action: 'idle', outfit: 'body_coat', legacyCarryItemId: 'iron_sword' },
+    0,
+    bundle.actions.idle!.sockets![0]!.sockets,
+  );
+  assert.equal(carryResolution.attachments.find((att) => att.gear.id === 'iron_sword')?.socketId, 'weapon_float');
+  assertRgbaEqual(
+    studioResolvedFrameRgba(app.resolveLoadoutAttachments, bundle, 'idle', 0, { loadout: carryLoadout, outfit: 'body_coat', legacyCarryItemId: 'iron_sword' }),
+    legacyPlayer.renderFrame(),
+    'legacy float carry parity while weapon_float is empty',
+  );
+
+  legacyPlayer.setFloatWeapon('float_staff');
+  legacyPlayer.step(0);
+  const occupiedCarryLoadout: EquipmentSlotLoadout = { hand_R: 'iron_sword', weapon_float: 'float_staff' };
+  const occupiedResolution = app.resolveLoadoutAttachments(
+    bundle,
+    { loadout: occupiedCarryLoadout, action: 'idle', outfit: 'body_coat', legacyCarryItemId: 'iron_sword' },
+    0,
+    bundle.actions.idle!.sockets![0]!.sockets,
+  );
+  assert.equal(occupiedResolution.attachments.find((att) => att.gear.id === 'iron_sword')?.socketId, 'hand_R', 'hand_R returns to hand socket once float slot is occupied');
+  assert.equal(occupiedResolution.attachments.find((att) => att.gear.id === 'float_staff')?.socketId, 'weapon_float');
+  assertRgbaEqual(
+    studioResolvedFrameRgba(app.resolveLoadoutAttachments, bundle, 'idle', 0, { loadout: occupiedCarryLoadout, outfit: 'body_coat', legacyCarryItemId: 'iron_sword' }),
+    legacyPlayer.renderFrame(),
+    'hand_R and weapon_float render simultaneously without fallback conflict',
+  );
+});
+
+test('two-handed reservation matches createRigPlayer and never disturbs weapon_float', async () => {
+  const app = await loadViewerApp();
+  const bundle = makeMultiSlotBundle();
+  const player = createRigPlayer(bundle);
+  let loadout: EquipmentSlotLoadout = {};
+
+  const steps: [EquipmentSlotId, string | null, string | null][] = [
+    ['weapon_float', 'float_staff', 'float_staff'],
+    ['hand_R', 'iron_sword', 'float_staff'],
+    ['hand_L', 'off_dagger', 'float_staff'],
+    ['hand_R', 'great_blade', 'float_staff'],
+    ['hand_L', 'off_dagger', 'float_staff'],
+    ['hand_R', 'iron_sword', 'float_staff'],
+    ['hand_L', 'great_blade', 'float_staff'],
+    ['hand_R', 'iron_sword', 'float_staff'],
+    ['hand_L', 'iron_sword', 'float_staff'],
+    ['back', 'pack', 'float_staff'],
+    ['weapon_float', 'float_orb_b', 'float_orb_b'],
+  ];
+  bundle.weapons.float_orb_b = { ...makeWeapon('float_orb_b', 'staff', '1h'), socket: 'weapon_float' };
+  for (const [slotId, itemId, expectedFloat] of steps) {
+    loadout = app.assignEquipmentSlot(bundle, loadout, slotId, itemId);
+    player.setSlot(slotId, itemId);
+    const playerSlots = player.getSlots();
+    for (const id of ['hand_R', 'hand_L', 'weapon_float', 'back'] as const) {
+      assert.equal(loadout[id] ?? null, playerSlots[id] ?? null, `slot ${id} matches runtime after ${slotId}=${String(itemId)}`);
+    }
+    assert.equal(loadout.weapon_float ?? null, expectedFloat, 'weapon_float only changes when explicitly assigned');
+    const offHandModel = app.wardrobeSlotModels(bundle, loadout).find((model) => model.slotId === 'hand_L')!;
+    assert.equal(offHandModel.locked, loadout.hand_R === 'great_blade');
+  }
+});
+
+function makeCombatBundle(): RigCharacterBundle {
+  return makeBundle([
+    ['idle'],
+    ['attack_unarmed', { category: 'combat', weaponClass: 'unarmed' }],
+    ['attack_sword_1', { category: 'combat', weaponClass: 'sword' }],
+    ['attack_sword_2', { category: 'combat', weaponClass: 'sword' }],
+    ['attack_dual', { category: 'combat', weaponClass: 'dual' }],
+    ['attack_staff', { category: 'combat', weaponClass: 'staff' }],
+    ['cast', { category: 'combat' }],
+  ], {
+    iron_sword: { ...makeWeapon('iron_sword', 'sword', '1h'), socket: 'hand_R' },
+    twin_blade: { ...makeWeapon('twin_blade', 'dual', '1h'), id: 'twin_blade', socket: 'hand_R' },
+    other_dual: { ...makeWeapon('other_dual', 'dual', '1h'), socket: 'hand_L' },
+    staff: { ...makeWeapon('staff', 'staff', '1h'), id: 'staff', socket: 'hand_R' },
+    lantern: { ...makeWeapon('lantern', 'lantern', '1h'), socket: 'hand_L' },
+    float_orb: { ...makeWeapon('float_orb', 'staff', '1h'), socket: 'weapon_float' },
+  });
+}
+
+test('combat loadout model enforces strict DNF, badges, locked drawer model, and auto-switch', async () => {
+  const app = await loadViewerApp();
+  const bundle = makeCombatBundle();
+  const unlockedIds = (loadout: EquipmentSlotLoadout) => app.combatLoadoutModel(bundle, loadout).unlockedActions.map((a) => a.id);
+  const lockedById = (loadout: EquipmentSlotLoadout, id: string) => app.combatLoadoutModel(bundle, loadout).lockedActions.find((a) => a.id === id);
+
+  // Bare hands: Unarmed unlocked with Unarmed badge, dual and sword locked with reason copy.
+  const bare = app.combatLoadoutModel(bundle, {});
+  assert.ok(unlockedIds({}).includes('attack_unarmed'));
+  assert.equal(bare.unlockedActions.find((a) => a.id === 'attack_unarmed')?.badge, 'Unarmed');
+  assert.ok(!unlockedIds({}).includes('attack_dual'));
+  assert.ok(!unlockedIds({}).includes('attack_sword_1'));
+  assert.match(lockedById({}, 'attack_dual')?.missingReason ?? '', /hand_[LR] must be dual/);
+  assert.equal(bare.lockedCount, bare.lockedActions.length);
+  assert.equal(bare.lockedActions.length > 0, true);
+  assert.deepEqual(bare.fields.map((f) => [f.label, f.options[0]?.label]), [
+    ['Hand R', 'Bare hand'],
+    ['Hand L', 'Bare hand'],
+    ['Float', 'None'],
+  ]);
+
+  // Sword in R: Sword combo unlocked with R badge; Unarmed now locked.
+  const swordOnly = { hand_R: 'iron_sword' };
+  assert.ok(unlockedIds(swordOnly).includes('attack_sword_1'));
+  assert.equal(app.combatLoadoutModel(bundle, swordOnly).unlockedActions.find((a) => a.id === 'attack_sword_1')?.badge, 'R');
+  assert.ok(!unlockedIds(swordOnly).includes('attack_unarmed'));
+
+  // Iron Sword + Float: Sword Combo and Cast unlocked simultaneously; Cast badge Float.
+  const swordAndFloat = { hand_R: 'iron_sword', weapon_float: 'float_orb' };
+  assert.ok(unlockedIds(swordAndFloat).includes('attack_sword_1'));
+  assert.ok(unlockedIds(swordAndFloat).includes('cast'));
+  assert.equal(app.combatLoadoutModel(bundle, swordAndFloat).unlockedActions.find((a) => a.id === 'cast')?.badge, 'Float');
+
+  // Strict dual: dual + sword stays locked; dual + dual unlocks with R+L badge.
+  assert.ok(!unlockedIds({ hand_R: 'twin_blade', hand_L: 'iron_sword' }).includes('attack_dual'));
+  const bothDual = { hand_R: 'twin_blade', hand_L: 'other_dual' };
+  assert.ok(unlockedIds(bothDual).includes('attack_dual'));
+  assert.equal(app.combatLoadoutModel(bundle, bothDual).unlockedActions.find((a) => a.id === 'attack_dual')?.badge, 'R+L');
+
+  // Cast three runtime OR branches: float alone (also keeps Unarmed unlocked), R staff, L lantern.
+  assert.ok(unlockedIds({ weapon_float: 'float_orb' }).includes('attack_unarmed'), 'unarmed stays unlocked with equipped float');
+  assert.ok(unlockedIds({ weapon_float: 'float_orb' }).includes('cast'));
+  assert.ok(unlockedIds({ hand_R: 'staff' }).includes('cast'));
+  assert.ok(unlockedIds({ hand_L: 'lantern' }).includes('cast'));
+  assert.ok(!unlockedIds({}).includes('cast'));
+
+  // Non-combat action is untouched by combat loadout filtering.
+  assert.equal(app.nextActionForLoadout(bundle, 'idle', swordOnly), 'idle');
+
+  // Invalid current combat action auto-switches to first unlocked combat action.
+  const afterInvalidDual = app.nextActionForLoadout(bundle, 'attack_dual', swordOnly);
+  assert.equal(afterInvalidDual, app.combatLoadoutModel(bundle, swordOnly).unlockedActions[0]?.id);
+  assert.notEqual(afterInvalidDual, 'attack_dual');
+
+  // Action with no remaining unlocked combat choices falls back to unlocked attack_unarmed.
+  const onlyUnarmedBundle = makeBundle([
+    ['attack_unarmed', { category: 'combat', weaponClass: 'unarmed' }],
+    ['attack_sword_1', { category: 'combat', weaponClass: 'sword' }],
+  ], { iron_sword: { ...makeWeapon('iron_sword', 'sword', '1h'), socket: 'hand_R' } });
+  assert.equal(app.nextActionForLoadout(onlyUnarmedBundle, 'attack_sword_1', {}), 'attack_unarmed');
+  assert.equal(app.firstUnlockedCombatActionId(bundle, {}), bare.unlockedActions[0]?.id);
+});
+
+test('full-head outfit defaults suppress hair/headgear in compose path and restore on body outfit', async () => {
+  const app = await loadViewerApp();
+  const bundle = makeMultiSlotBundle();
+  const loadout: EquipmentSlotLoadout = { hand_R: 'iron_sword', headgear: 'crown' };
+  const sockets = bundle.actions.idle!.sockets![0]!.sockets;
+
+  const bodyFirst = app.resolveLoadoutAttachments(bundle, { loadout, action: 'idle', outfit: 'body_coat' }, 0, sockets);
+  assert.ok(bodyFirst.attachments.some((att) => att.gear.id === 'crown'));
+  assert.equal(bodyFirst.hair.showBangs, true);
+  assert.equal(bodyFirst.hair.showBack, true);
+  assert.equal(bodyFirst.hair.showTop, true, 'accessory hairMode keeps top hair visible under body outfit');
+  assert.equal(loadout.headgear, 'crown');
+
+  const suppressed = app.resolveLoadoutAttachments(bundle, { loadout, action: 'idle', outfit: 'full_helm' }, 0, sockets);
+  assert.equal(suppressed.suppressesHeadgear, true);
+  assert.equal(suppressed.attachments.some((att) => att.gear.id === 'crown'), false, 'headgear omitted from compose attachments');
+  assert.equal(suppressed.hair.hatMode, null);
+  assert.deepEqual([suppressed.hair.showBangs, suppressed.hair.showBack, suppressed.hair.showTop], [false, false, false]);
+  assert.equal(loadout.headgear, 'crown', 'selected headgear is preserved in loadout');
+
+  const player = createRigPlayer(bundle);
+  player.play('idle');
+  player.setShowVfx(false);
+  player.setSlot('hand_R', 'iron_sword');
+  player.setSlot('headgear', 'crown');
+  player.setOutfit('full_helm');
+  player.step(0);
+  assertRgbaEqual(
+    studioResolvedFrameRgba(app.resolveLoadoutAttachments, bundle, 'idle', 0, { loadout, outfit: 'full_helm' }),
+    player.renderFrame(),
+    'full-head suppression pixel parity with runtime player',
+  );
+  player.setOutfit('body_coat');
+  player.step(0);
+  assertRgbaEqual(
+    studioResolvedFrameRgba(app.resolveLoadoutAttachments, bundle, 'idle', 0, { loadout, outfit: 'body_coat' }),
+    player.renderFrame(),
+    'switching back to body outfit restores headgear and hair pixels',
+  );
+
+  const customFull = app.resolveOutfitDefaults(bundle.outfits!.full_top);
+  assert.equal(customFull.headOcclude, 'top');
+  assert.equal(customFull.suppressesHeadgear, false);
+
+  const indexHtml = readFileSync(new URL('../assets/index.html', import.meta.url), 'utf8');
+  assert.match(indexHtml, /id="wardrobe-headgear-suppression"[^>]*>Suppressed by helmeted outfit</);
+  assert.match(indexHtml, /id="editor-headgear-suppression"[^>]*>Suppressed by helmeted outfit</);
+});
+
+interface DemoStubElement {
+  id: string;
+  value: string;
+  textContent: string;
+  checked: boolean;
+  hidden: boolean;
+  disabled: boolean;
+  dataset: Record<string, string>;
+  style: Record<string, string>;
+  children: DemoStubElement[];
+  attrs: Record<string, string>;
+  listeners: Record<string, ((event: unknown) => void)[]>;
+  htmlFor: string;
+  setAttribute(name: string, value: string): void;
+  getAttribute(name: string): string | null;
+  hasAttribute(name: string): boolean;
+  removeAttribute(name: string): void;
+  append(...nodes: DemoStubElement[]): void;
+  appendChild(node: DemoStubElement): void;
+  replaceChildren(...nodes: DemoStubElement[]): void;
+  addEventListener(type: string, fn: (event: unknown) => void): void;
+  dispatch(type: string): void;
+  querySelector(selector: string): DemoStubElement | null;
+  rig?: unknown;
+  controller?: { player: ReturnType<typeof createRigPlayer> } | null;
+  setAttributeLog: [string, string][];
+  _controller: { player: ReturnType<typeof createRigPlayer> } | null;
+  _canvas: DemoStubElement;
+}
+
+function applyStubAttribute(
+  player: ReturnType<typeof createRigPlayer>,
+  name: string,
+  value: string | null,
+  el: DemoStubElement,
+): void {
+  const present = value !== null && value !== '' ? value : null;
+  if (name === 'action') { if (present) player.play(present); }
+  else if (name === 'direction') {
+    const dir = present ?? player.step(0).direction;
+    player.setDirection(dir);
+  } else if (name === 'outfit') player.setOutfit(present);
+  else if (name === 'weapon') player.setWeapon(present);
+  else if (name === 'hat') player.setHat(present);
+  else if (name === 'main-hand') player.setMainHand(present);
+  else if (name === 'off-hand') player.setOffHand(present);
+  else if (name === 'float-weapon') player.setFloatWeapon(present);
+  else if (name === 'back') player.setBack(present);
+  else if (name === 'palette') player.setPalette(present ?? 'original');
+}
+
+async function runDemoScript(options: { handlessQuadSchema: BundleSlotSchema }): Promise<{
+  snapshot(): Record<string, unknown>;
+  stage: DemoStubElement;
+  byId(id: string): DemoStubElement;
+}> {
+  const demoUrl = new URL('../../../examples/rig-canvas2d/index.html', import.meta.url);
+  const html = readFileSync(demoUrl, 'utf8');
+  const match = html.match(/<script type="module">([\s\S]*?)<\/script>/);
+  if (!match) throw new Error('demo module script missing');
+  const body = match[1].replace(/^\s*import\s+[\s\S]*?from\s+'[^']+';\s*$/gm, '');
+
+  const elements = new Map<string, DemoStubElement>();
+  const createStub = (id: string, tag = 'div'): DemoStubElement => {
+    const el: DemoStubElement = {
+      id,
+      value: '',
+      textContent: '',
+      checked: false,
+      hidden: false,
+      disabled: false,
+      dataset: {},
+      style: {},
+      children: [],
+      attrs: {},
+      listeners: {},
+      htmlFor: '',
+      setAttributeLog: [],
+      _controller: null,
+      _canvas: { width: 64, height: 64, style: {} } as unknown as DemoStubElement,
+      setAttribute(name, value) {
+        this.attrs[name] = String(value);
+        this.setAttributeLog.push([name, String(value)]);
+        if (this._controller && name !== 'scale' && name !== 'flip' && name !== 'paused' && name !== 'show-vfx') {
+          applyStubAttribute(this._controller.player, name, String(value), this);
+          this._controller.player.step(0);
+        }
+      },
+      getAttribute(name) { return Object.hasOwn(this.attrs, name) ? this.attrs[name] : null; },
+      hasAttribute(name) { return Object.hasOwn(this.attrs, name); },
+      removeAttribute(name) {
+        delete this.attrs[name];
+        if (this._controller && name !== 'scale' && name !== 'flip' && name !== 'paused' && name !== 'show-vfx') {
+          applyStubAttribute(this._controller.player, name, null, this);
+          this._controller.player.step(0);
+        }
+      },
+      append(...nodes) { this.children.push(...nodes); },
+      appendChild(node) { this.children.push(node); },
+      replaceChildren(...nodes) { this.children = [...nodes]; },
+      addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); },
+      dispatch(type) { for (const fn of this.listeners[type] ?? []) fn({ target: this, preventDefault() {} }); },
+      querySelector(selector) { return selector === 'canvas' ? this._canvas : null; },
+    };
+    if (tag === 'pxs-rig') {
+      let storedRig: RigCharacterBundle | null = null;
+      Object.defineProperty(el, 'controller', { get: () => el._controller });
+      Object.defineProperty(el, 'rig', {
+        get: () => storedRig,
+        set(bundle: RigCharacterBundle | null) {
+          storedRig = bundle;
+          if (!bundle) { el._controller = null; return; }
+          const player = createRigPlayer(bundle);
+          const order = ['action', 'direction', 'outfit', 'weapon', 'hat', 'main-hand', 'off-hand', 'float-weapon', 'back', 'palette'];
+          for (const name of order) {
+            const value = el.getAttribute(name);
+            if (name === 'weapon' || name === 'hat' || name === 'main-hand' || name === 'off-hand' || name === 'float-weapon' || name === 'back') {
+              if (value !== null) applyStubAttribute(player, name, value, el);
+            } else {
+              applyStubAttribute(player, name, value, el);
+            }
+          }
+          player.step(0);
+          el._controller = { player };
+        },
+      });
+    }
+    return el;
+  };
+  const byId = (id: string): DemoStubElement => {
+    let node = elements.get(id);
+    if (!node) {
+      node = createStub(id, id === 'stage' ? 'pxs-rig' : 'div');
+      elements.set(id, node);
+    }
+    return node;
+  };
+  byId('unified-outline').checked = true;
+  byId('codec-select').value = 'raw-b64/1';
+  byId('scale-select').value = '2';
+
+  const documentStub = {
+    getElementById: byId,
+    createElement: (tag: string) => createStub('', tag),
+  };
+  const windowStub: { addEventListener(): void; __rigDemo?: { snapshot(): Record<string, unknown> } } = { addEventListener() {} };
+  const fetchStub = async (path: string) => {
+    const url = new URL(path, demoUrl);
+    const parsed = JSON.parse(readFileSync(fileURLToPath(url), 'utf8')) as RigCharacterBundle;
+    const rigId = path.split('/').at(-2);
+    if (rigId === 'quad_pet_64_shiba') {
+      parsed.slotSchema = structuredClone(options.handlessQuadSchema);
+    }
+    return { ok: true, status: 200, json: async () => parsed };
+  };
+
+  const execute = new Function(
+    'createRigPlayer',
+    'resolveSlotSchema',
+    'transcodeRigBundle',
+    'definePxsRig',
+    'document',
+    'window',
+    'fetch',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    body,
+  );
+  execute(
+    createRigPlayer,
+    runtimeResolveSlotSchema,
+    transcodeRigBundle,
+    () => true,
+    documentStub,
+    windowStub,
+    fetchStub,
+    (cb: (ts: number) => void) => { cb(0); return 0; },
+    () => {},
+  );
+
+  const status = byId('state-readout');
+  for (let turn = 0; turn < 500 && status.dataset.ready !== 'true' && status.dataset.ready !== 'error'; turn += 1) {
+    await Promise.resolve();
+  }
+  const api = windowStub.__rigDemo;
+  if (status.dataset.ready !== 'true' || !api) {
+    throw new Error(`demo failed to initialize: ready=${String(status.dataset.ready)} text=${status.textContent}`);
+  }
+  return { snapshot: () => api.snapshot(), stage: byId('stage'), byId };
+}
+
+test('canvas demo drops helmet option, drives schema-supported attributes, and preserves eight-rig raw/RLE parity', async () => {
+  const demoUrl = new URL('../../../examples/rig-canvas2d/index.html', import.meta.url);
+  const html = readFileSync(demoUrl, 'utf8');
+  const hairSelect = html.match(/<select id="hair-mode-select">[\s\S]*?<\/select>/)?.[0] ?? '';
+  assert.ok(hairSelect.length > 0, 'demo hair-mode-select present');
+  assert.doesNotMatch(hairSelect, /helmet/);
+
+  const harness = await runDemoScript({ handlessQuadSchema: HANDLESS_QUAD_SCHEMA });
+  const initial = harness.snapshot() as { ready: boolean; parity: boolean; errors: string[]; slots: Record<string, string | null> };
+  assert.equal(initial.ready, true);
+  assert.deepEqual(initial.errors, []);
+  assert.equal(initial.parity, true);
+
+  // Humanoid: drive additive main-hand / off-hand / float-weapon / back attributes and expose slots.
+  const weaponSelect = harness.byId('weapon-select');
+  weaponSelect.value = 'iron_sword';
+  weaponSelect.dispatch('change');
+  const offHandSelect = harness.byId('off-hand-select');
+  offHandSelect.value = 'iron_sword';
+  offHandSelect.dispatch('change');
+  let snap = harness.snapshot() as { parity: boolean; slots: Record<string, string | null>; errors: string[] };
+  assert.equal(harness.stage.attrs['main-hand'], 'iron_sword');
+  assert.equal(harness.stage.attrs['off-hand'], 'iron_sword');
+  assert.equal(harness.stage.attrs.weapon, undefined, 'demo drives additive main-hand instead of legacy weapon attribute');
+  assert.equal(snap.slots.hand_R, 'iron_sword');
+  assert.equal(snap.slots.hand_L, 'iron_sword');
+  assert.equal(snap.parity, true);
+
+  // Switch to handless quadruped schema: no hand attributes or hand controls, only float/back/headgear.
+  harness.stage.setAttributeLog.length = 0;
+  const rigSelect = harness.byId('rig-select');
+  rigSelect.value = 'quad_pet_64_shiba';
+  rigSelect.dispatch('change');
+  assert.equal(harness.stage.attrs['main-hand'], undefined, 'handless bundle has no main-hand attribute');
+  assert.equal(harness.stage.attrs['off-hand'], undefined, 'handless bundle has no off-hand attribute');
+  assert.ok(
+    harness.stage.setAttributeLog.every(([name]) => name !== 'main-hand' && name !== 'off-hand'),
+    'demo never writes hand attributes while mounting handless bundle',
+  );
+  assert.equal(harness.byId('weapon-control').hidden, true);
+  assert.equal(harness.byId('off-hand-control').hidden, true);
+  assert.equal(harness.byId('float-weapon-control').hidden, false);
+  assert.equal(harness.byId('back-control').hidden, false);
+  assert.equal(harness.byId('hat-control').hidden, false);
+
+  const backSelect = harness.byId('back-select');
+  backSelect.value = 'mini_pack';
+  backSelect.dispatch('change');
+  const floatSelect = harness.byId('float-weapon-select');
+  floatSelect.value = 'mini_pack';
+  floatSelect.dispatch('change');
+  snap = harness.snapshot() as typeof snap;
+  assert.deepEqual(Object.keys(snap.slots).sort(), ['back', 'headgear', 'weapon_float']);
+  assert.equal(snap.slots.back, 'mini_pack');
+  assert.equal(snap.slots.weapon_float, 'mini_pack');
+  assert.equal(harness.stage.attrs.back, 'mini_pack');
+  assert.equal(harness.stage.attrs['float-weapon'], 'mini_pack');
+  assert.equal(snap.parity, true);
+  assert.deepEqual(snap.errors, []);
+
+  // Every shipped rig keeps raw-b64/1 vs rle-b64/1 pixel parity inside the demo.
+  const rigIds = (rigSelect.children as { value: string }[]).map((option) => option.value);
+  assert.equal(rigIds.length, 8);
+  for (const rigId of rigIds) {
+    rigSelect.value = rigId;
+    rigSelect.dispatch('change');
+    const codecSelect = harness.byId('codec-select');
+    codecSelect.value = 'rle-b64/1';
+    codecSelect.dispatch('change');
+    const rigSnap = harness.snapshot() as { parity: boolean; parityBytes: number; errors: string[] };
+    assert.equal(rigSnap.parity, true, `${rigId} raw/RLE pixel parity holds`);
+    assert.ok(rigSnap.parityBytes > 0);
+    assert.deepEqual(rigSnap.errors, [], `${rigId} demo records zero errors`);
+  }
 });
