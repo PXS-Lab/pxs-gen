@@ -62,7 +62,7 @@ const SIDE = loadRig('side_chibi_64_mvp');
 const COZY = loadRig('cozy_48_pilot');
 const STUDIO = loadRig('studio_64_pilot');
 const RIGS: ReadonlyArray<[string, RigCharacterBundle, number]> = [
-  ['side_chibi_64_mvp', SIDE, 697],
+  ['side_chibi_64_mvp', SIDE, 695],
   ['cozy_48_pilot', COZY, 101],
   ['studio_64_pilot', STUDIO, 101],
 ];
@@ -75,7 +75,7 @@ test('enumerates every indexed layer in all three shipped rigs', () => {
   assert.equal(indexedLayers(SIDE).filter((ref) => ref.path.startsWith('actions.') && ref.path.endsWith('.strip')).length, 33);
   assert.equal(indexedLayers(COZY).filter((ref) => ref.path.endsWith('.strip')).length, 3);
   assert.equal(indexedLayers(SIDE).filter((ref) => ref.path.startsWith('weapons.')).length, 2);
-  assert.equal(indexedLayers(SIDE).filter((ref) => ref.path.startsWith('hats.')).length, 2);
+  assert.equal(indexedLayers(SIDE).filter((ref) => ref.path.startsWith('hats.')).length, 0);
   assert.equal(indexedLayers(COZY).filter((ref) => ref.path.startsWith('weapons.')).length, 1);
   assert.equal(indexedLayers(COZY).filter((ref) => ref.path.startsWith('hats.')).length, 1);
   assert.equal(indexedLayers(STUDIO).filter((ref) => ref.path.endsWith('.strip')).length, 3);

@@ -46,6 +46,7 @@ import {
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RIG_PATH = join(REPO_ROOT, 'packages/workspace/rigs/side_chibi_64_mvp/rig.json');
+const COZY_RIG_PATH = join(REPO_ROOT, 'packages/workspace/rigs/cozy_48_pilot/rig.json');
 type LegacyRigBundle = Omit<RigCharacterBundle, 'actions'> & { actions: Record<string, SerializedActionSingle> };
 
 function decodeIndexedPng(bytes: Uint8Array): { width: number; height: number; indices: Uint8Array } {
@@ -983,6 +984,11 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
   assert.throws(() => validateSlotOverrides({ schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { frames: { attack: { '0': { dx: 1 } } } } } }, { actionIds: ['walk'] }), { code: 'SLOTS_INVALID' });
 
   const bundle = JSON.parse(await readFile(RIG_PATH, 'utf8')) as LegacyRigBundle;
+  const cozyHat = (JSON.parse(await readFile(COZY_RIG_PATH, 'utf8')) as RigCharacterBundle).hats.cozy_hat!;
+  bundle.hats = {
+    knight_helm: { ...structuredClone(cozyHat), id: 'knight_helm', label: 'Knight Helm', hairMode: 'helmet' },
+    wizard_hat: { ...structuredClone(cozyHat), id: 'wizard_hat', label: 'Wizard Hat', hairMode: 'hat' },
+  };
   const sword = bundle.weapons.iron_sword!;
   const walkSocket = bundle.actions.walk!.sockets[0]!.sockets.hand_R!;
   const resolved = resolveGearSlot(valid, 'weapon', sword, walkSocket, 'walk', 0);
@@ -1028,8 +1034,10 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
   t.after(() => rm(root, { recursive: true, force: true }));
   const slotsFile = join(root, 'slot-overrides.json');
   await writeFile(slotsFile, JSON.stringify(valid), 'utf8');
+  const tempRigPath = join(root, 'side_chibi_64_mvp.json');
+  await writeFile(tempRigPath, JSON.stringify(bundle), 'utf8');
   const out = join(root, 'out');
-  const result = await exportRigCharacter(RIG_PATH, {
+  const result = await exportRigCharacter(tempRigPath, {
     out, formats: ['manifest', 'zip'], scale: 1, padding: 0, facing: 'e', hideEquipment: false,
     background: 'transparent', extensions: [], slotsFile,
   });
@@ -1149,7 +1157,7 @@ test('preview is read-only by default; --slots-file enables strict validated loo
   const payload = {
     schemaVersion: 'pxs-slot-overrides/1',
     slots: { weapon: { all: { offset: { x: 2, y: -1 } } } },
-    items: { knight_helm: { all: { offset: { x: -2, y: -2 }, hairMode: 'helmet' } } },
+    items: { cozy_hat: { all: { offset: { x: -2, y: -2 }, hairMode: 'helmet' } } },
     vfx: {
       idle: [],
       attack: [{ vfxId: 'slash_arc', layer: 'front', triggerFrame: 0, endFrame: 2, offset: { x: 1, y: -1 }, anchor: { x: 3, y: 4 } }],
@@ -1163,7 +1171,7 @@ test('preview is read-only by default; --slots-file enables strict validated loo
   assert.deepEqual(JSON.parse(await readFile(slotsFile, 'utf8')), payload);
   const badHairMode = await fetch(`${live.url}api/slots`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', items: { knight_helm: { all: { hairMode: 'crown' } } } }),
+    body: JSON.stringify({ schemaVersion: 'pxs-slot-overrides/1', items: { cozy_hat: { all: { hairMode: 'crown' } } } }),
   });
   assert.equal(badHairMode.status, 400);
   assert.equal((await badHairMode.json() as { code?: string }).code, 'VIEWER_SLOTS_INVALID');

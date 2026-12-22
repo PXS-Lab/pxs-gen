@@ -21,6 +21,11 @@ function loadRig(name: string): RigCharacterBundle {
 
 const SIDE = loadRig('side_chibi_64_mvp');
 const COZY = loadRig('cozy_48_pilot');
+const SIDE_WITH_HAT = (() => {
+  const next = structuredClone(SIDE);
+  next.hats.cozy_hat = structuredClone(COZY.hats.cozy_hat!);
+  return next;
+})();
 const COZY_ISO8 = loadRig('cozy_48_iso8');
 const STUDIO = loadRig('studio_64_pilot');
 const STUDIO_ISO8 = loadRig('studio_64_iso8');
@@ -300,7 +305,7 @@ test('step clamps non-looping actions on the last frame and reports finished', (
 });
 
 test('setters update outfit, weapon, hat, palette, hairMode, carryMode, outline and direction', () => {
-  const player = createRigPlayer(SIDE);
+  const player = createRigPlayer(SIDE_WITH_HAT);
   player.setOutfit(null);
   const baseline = player.renderFrame();
   assertSameFrame(player.renderFrame(), baseline, 'repeated renders are deterministic');
@@ -330,12 +335,9 @@ test('setters update outfit, weapon, hat, palette, hairMode, carryMode, outline 
   player.setWeapon(null);
   assertSameFrame(player.renderFrame(), baseline);
 
-  player.setHat('knight_helm');
-  const helm = player.renderFrame();
-  assert.notDeepEqual(helm.rgba, baseline.rgba);
-  player.setHat('wizard_hat');
-  const wizard = player.renderFrame();
-  assert.notDeepEqual(wizard.rgba, helm.rgba);
+  player.setHat('cozy_hat');
+  const singleHat = player.renderFrame();
+  assert.notDeepEqual(singleHat.rgba, baseline.rgba);
   player.setHat(null);
   assertSameFrame(player.renderFrame(), baseline);
 
@@ -351,7 +353,7 @@ test('setters update outfit, weapon, hat, palette, hairMode, carryMode, outline 
   player.setPalette('original');
   assertSameFrame(player.renderFrame(), baseline);
 
-  player.setHat('wizard_hat');
+  player.setHat('cozy_hat');
   const hatFrame = player.renderFrame();
   player.setHairMode('helmet');
   const helmetOverride = player.renderFrame();
@@ -401,10 +403,10 @@ test('setters update outfit, weapon, hat, palette, hairMode, carryMode, outline 
 });
 
 test('renders all 33 side actions with outfit, weapon, hat and LUT deterministically', () => {
-  const player = createRigPlayer(SIDE);
+  const player = createRigPlayer(SIDE_WITH_HAT);
   player.setOutfit('adventurer_tunic');
   player.setWeapon('iron_sword');
-  player.setHat('wizard_hat');
+  player.setHat('cozy_hat');
   player.setPalette('ember');
   const actionIds = Object.keys(SIDE.actions).sort();
   assert.deepEqual(actionIds, ['attack', 'attack_bow', 'attack_bow_1', 'attack_bow_2', 'attack_bow_3', 'attack_dual', 'attack_heavy', 'attack_heavy_1', 'attack_heavy_2', 'attack_heavy_spin', 'attack_lantern_swing', 'attack_polearm', 'attack_rapier_thrust', 'attack_scythe_cleave', 'attack_staff', 'attack_sword_1', 'attack_sword_2', 'attack_sword_3', 'attack_unarmed', 'attack_whip_arc', 'cast', 'death', 'fall', 'guard', 'hit', 'idle', 'jump', 'parry_recoil', 'roll', 'run', 'skid', 'walk', 'walk_exhausted']);
@@ -532,16 +534,16 @@ test('plays the shipped studio_64_iso8 bundle across all 8 directions with exact
 });
 
 test('explicit raw fixtures and shipped rle bundles render pixel-identical frames on all three rigs', () => {
-  const sideRaw = transcodeRigBundle(SIDE, 'raw-b64/1');
+  const sideRaw = transcodeRigBundle(SIDE_WITH_HAT, 'raw-b64/1');
   const sideRawPlayer = createRigPlayer(sideRaw);
-  const sideRlePlayer = createRigPlayer(SIDE);
+  const sideRlePlayer = createRigPlayer(SIDE_WITH_HAT);
   for (const actionId of ['attack', 'cast', 'hit', 'idle', 'jump', 'run', 'walk']) {
     for (const player of [sideRawPlayer, sideRlePlayer]) {
       player.play(actionId);
       player.setDirection('L');
       player.setOutfit('mage_robe');
       player.setWeapon('crystal_staff');
-      player.setHat('knight_helm');
+      player.setHat('cozy_hat');
       player.setPalette('forest');
       player.setSpeed(1);
       player.step(0);
@@ -636,19 +638,19 @@ test('validates slot overrides and resolves item carryMode/hairMode and frame ov
   carryReference.setCarryMode('hand');
   assertSameFrame(carryFrame, carryReference.renderFrame(), 'item carryMode override');
 
-  const hairBundle = structuredClone(SIDE);
+  const hairBundle = structuredClone(SIDE_WITH_HAT);
   hairBundle.slotOverrides = {
     schemaVersion: 'pxs-slot-overrides/1',
     slots: {},
-    items: { knight_helm: { all: { hairMode: 'accessory' } } },
+    items: { cozy_hat: { all: { hairMode: 'accessory' } } },
   };
   const hairPlayer = createRigPlayer(hairBundle);
   hairPlayer.setOutfit(null);
-  hairPlayer.setHat('knight_helm');
+  hairPlayer.setHat('cozy_hat');
   const hairFrame = hairPlayer.renderFrame();
-  const hairReference = createRigPlayer(SIDE);
+  const hairReference = createRigPlayer(SIDE_WITH_HAT);
   hairReference.setOutfit(null);
-  hairReference.setHat('knight_helm');
+  hairReference.setHat('cozy_hat');
   hairReference.setHairMode('accessory');
   assertSameFrame(hairFrame, hairReference.renderFrame(), 'item hairMode override');
 
@@ -707,18 +709,18 @@ test('single-direction custom zOrder is honored by renderFrame', () => {
 });
 
 test('legacy hidesHairTop headgear hides hair_top unless hairMode overrides', () => {
-  const legacy = structuredClone(SIDE);
-  const legacyHat = legacy.hats.wizard_hat!;
+  const legacy = structuredClone(SIDE_WITH_HAT);
+  const legacyHat = legacy.hats.cozy_hat!;
   delete legacyHat.hairMode;
   legacyHat.hidesHairTop = true;
-  assert.equal(legacy.hats.wizard_hat!.hairMode, undefined);
+  assert.equal(legacy.hats.cozy_hat!.hairMode, undefined);
 
   const renderHat = (mutate: (hat: RigCharacterBundle['hats'][string]) => void): RgbaSprite => {
-    const bundle = structuredClone(SIDE);
-    mutate(bundle.hats.wizard_hat!);
+    const bundle = structuredClone(SIDE_WITH_HAT);
+    mutate(bundle.hats.cozy_hat!);
     const player = createRigPlayer(bundle);
     player.setOutfit(null);
-    player.setHat('wizard_hat');
+    player.setHat('cozy_hat');
     return player.renderFrame();
   };
   const hatReference = renderHat((hat) => { hat.hairMode = 'hat'; });
@@ -727,16 +729,16 @@ test('legacy hidesHairTop headgear hides hair_top unless hairMode overrides', ()
 
   const legacyPlayer = createRigPlayer(legacy);
   legacyPlayer.setOutfit(null);
-  legacyPlayer.setHat('wizard_hat');
+  legacyPlayer.setHat('cozy_hat');
   assertSameFrame(legacyPlayer.renderFrame(), hatReference, 'hidesHairTop true matches hat occlusion');
 
-  const accessoryLegacy = structuredClone(SIDE);
-  const accessoryHat = accessoryLegacy.hats.wizard_hat!;
+  const accessoryLegacy = structuredClone(SIDE_WITH_HAT);
+  const accessoryHat = accessoryLegacy.hats.cozy_hat!;
   accessoryHat.hairMode = 'accessory';
   accessoryHat.hidesHairTop = true;
   const accessoryPlayer = createRigPlayer(accessoryLegacy);
   accessoryPlayer.setOutfit(null);
-  accessoryPlayer.setHat('wizard_hat');
+  accessoryPlayer.setHat('cozy_hat');
   assertSameFrame(accessoryPlayer.renderFrame(), accessoryReference, 'hairMode wins over hidesHairTop');
 });
 

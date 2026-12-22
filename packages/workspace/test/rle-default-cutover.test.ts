@@ -31,8 +31,8 @@ const RIGS = [
     id: 'side_chibi_64_mvp',
     path: 'packages/workspace/rigs/side_chibi_64_mvp/rig.json',
     viewerPath: 'packages/viewer/assets/mvp-data.json',
-    layers: 697,
-    rawSha256: 'b8f9ee645f431566c49a87106156d0365b1f3ef8eb978de5d563111a6ee1008c',
+    layers: 695,
+    rawSha256: '86b8c669457798e87d7ee149a14e439b25c6a19384a70fdf3d06ae208dca4f1e',
   },
   {
     id: 'cozy_48_pilot',
@@ -179,7 +179,7 @@ test('all shipped rig JSON files are compact', async () => {
   }
 });
 
-test('all 1233 shipped indexed layers use rle-b64/1 and decode at their declared size', async () => {
+test('all 1231 shipped indexed layers use rle-b64/1 and decode at their declared size', async () => {
   for (const rig of RIGS) {
     const refs = indexedLayers(await loadRig(rig.path));
     assert.equal(refs.length, rig.layers, `${rig.id} indexed layer count`);

@@ -185,6 +185,8 @@ function loadRig(name: string): RigCharacterBundle {
 
 const sideRig = loadRig('side_chibi_64_mvp');
 const cozyRig = loadRig('cozy_48_pilot');
+const sideRigWithHat = structuredClone(sideRig);
+sideRigWithHat.hats.cozy_hat = structuredClone(cozyRig.hats.cozy_hat!);
 const studioRig = loadRig('studio_64_pilot');
 
 interface MockRigElement extends MockHTMLElement {
@@ -413,8 +415,8 @@ for (const [name, bundle] of [
 
 test('<pxs-rig> wires attributes to player state, clears nullable attributes and applies flip', () => {
   raf.reset();
-  const { element, context } = mountRig(sideRig);
-  const expected = expectedPlayerFor(sideRig);
+  const { element, context } = mountRig(sideRigWithHat);
+  const expected = expectedPlayerFor(sideRigWithHat);
   raf.tick(0);
   expected.step(0);
   assert.deepEqual(Array.from(context.lastDraw.image.data), Array.from(expected.renderFrame().rgba));
@@ -423,7 +425,7 @@ test('<pxs-rig> wires attributes to player state, clears nullable attributes and
     ['direction', 'L', () => expected.setDirection('L')],
     ['outfit', 'mage_robe', () => expected.setOutfit('mage_robe')],
     ['weapon', 'iron_sword', () => expected.setWeapon('iron_sword')],
-    ['hat', 'wizard_hat', () => expected.setHat('wizard_hat')],
+    ['hat', 'cozy_hat', () => expected.setHat('cozy_hat')],
     ['palette', 'frost', () => expected.setPalette('frost')],
     ['action', 'walk', () => expected.play('walk')],
     ['outfit', null, () => expected.setOutfit(null)],

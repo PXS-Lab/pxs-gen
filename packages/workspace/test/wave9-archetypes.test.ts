@@ -56,7 +56,7 @@ const ISO8_DIRECTIONS = {
 };
 
 const EXISTING_PROFILE_HASHES: Record<string, string> = {
-  side_chibi_64: 'ace372df',
+  side_chibi_64: '3d73be16',
   cozy_48: '602d6a18',
   cozy_48_iso8: '3ddf2607',
   studio_64: '46cfe303',
