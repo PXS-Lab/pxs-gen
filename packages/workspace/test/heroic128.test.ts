@@ -312,7 +312,7 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
   assert.equal(circlet.defaultAxisDeg, -90);
   assert.equal(circlet.hairMode, 'accessory');
   assert.deepEqual(circlet.targetSize, [20, 13]);
-  assert.deepEqual(circlet.offset, { x: 0, y: 10 });
+  assert.deepEqual(circlet.offset, { x: 0, y: 6 });
   assert.equal(circlet.anchor.x, circlet.targetSize[0] * 0.5);
   assert.equal(circlet.anchor.y, circlet.targetSize[1] * 0.5);
   assert.deepEqual(Object.keys(circlet.sprite.luts), LUTS);
