@@ -73,8 +73,8 @@ const RIGS = [
     id: 'heroic_128_pilot',
     path: 'packages/workspace/rigs/heroic_128_pilot/rig.json',
     viewerPath: 'packages/viewer/assets/heroic128-pilot-data.json',
-    layers: 101,
-    rawSha256: 'd179591c50e70b593581fc56c21ef6d99c1cb56c140bcf5dd33eaed59431d177',
+    layers: 125,
+    rawSha256: 'e962c713d7194894b23b0f8b634e87ec91f48af101f98e36ca6b2750638575f3',
   },
   {
     id: 'quad_pet_64_shiba',
