@@ -1295,6 +1295,26 @@ test('legacy setWeapon carry fallback is disabled once weapon_float is occupied'
   assert.notDeepEqual(mixed.rgba, legacyOnly.renderFrame().rgba, 'legacy float carry differs from the hand_R render');
 });
 
+test('explicit setMainHand clears legacy carry even when the item id equals the legacy weapon', () => {
+  const explicit = createRigPlayer(SIDE_WITH_HAT);
+  explicit.setOutfit(null);
+  explicit.play('idle');
+  explicit.setMainHand('iron_sword');
+
+  const sameItem = createRigPlayer(SIDE_WITH_HAT);
+  sameItem.setOutfit(null);
+  sameItem.play('idle');
+  sameItem.setWeapon('iron_sword');
+  sameItem.setMainHand('iron_sword');
+  assertSameFrame(sameItem.renderFrame(), explicit.renderFrame(), 'setMainHand after setWeapon clears legacy carry on the same item id');
+
+  const legacy = createRigPlayer(SIDE_WITH_HAT);
+  legacy.setOutfit(null);
+  legacy.play('idle');
+  legacy.setWeapon('iron_sword');
+  assert.notDeepEqual(legacy.renderFrame().rgba, explicit.renderFrame().rgba, 'setWeapon alone retains legacy float carry');
+});
+
 test('legacy setWeapon carry renders the same frame regardless of setOffHand order', () => {
   const bundle = structuredClone(SIDE);
   bundle.weapons.shield = {

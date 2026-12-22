@@ -835,7 +835,7 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
   }
 
   function setSlot(slotId: EquipmentSlotId, itemId: string | null): void {
-    if (slotId === 'hand_R' && itemId !== legacyCarryItemId) legacyCarryItemId = null;
+    if (slotId === 'hand_R') legacyCarryItemId = null;
     if (slotId === 'hand_L' && itemId !== null && isTwoHanded(itemId)) legacyCarryItemId = null;
     assignSlot(slotId, itemId);
   }
