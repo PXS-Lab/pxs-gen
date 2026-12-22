@@ -351,6 +351,7 @@ function extract8FramesQuad2x4(img: RgbaImage): ExtractResult {
   }
 
   const vgrid = new Uint8Array(gw * gh * 3);
+  let varSum = 0, varCells = 0;
   const dxH = Math.max(1, Math.trunc(roundHalfEven(px * 0.22)));
   const dyH = Math.max(1, Math.trunc(roundHalfEven(py * 0.22)));
   for (let yI = 0; yI < gh; yI += 1) {
@@ -377,6 +378,12 @@ function extract8FramesQuad2x4(img: RgbaImage): ExtractResult {
         vgrid[o + 1] = Math.trunc((gs[mid - 1] + gs[mid]) / 2);
         vgrid[o + 2] = Math.trunc((bs[mid - 1] + bs[mid]) / 2);
       }
+      let madSum = 0;
+      for (let j = 0; j < rs.length; j += 1) {
+        madSum += Math.abs(rs[j] - vgrid[o]) + Math.abs(gs[j] - vgrid[o + 1]) + Math.abs(bs[j] - vgrid[o + 2]);
+      }
+      varSum += madSum / (rs.length * 3);
+      varCells += 1;
     }
   }
 
@@ -465,7 +472,7 @@ function extract8FramesQuad2x4(img: RgbaImage): ExtractResult {
       }
     }
     totalFg += fg;
-    frames.push({ frame: f, w: fg > 0 ? maxX - minX + 1 : 0, h: fg > 0 ? maxY - minY + 1 : 0, clip: clipped });
+    frames.push({ frame: f + 1, w: fg > 0 ? maxX - minX + 1 : 0, h: fg > 0 ? maxY - minY + 1 : 0, clip: clipped, footY: fg > 0 ? maxY + oySlot : null });
     for (let y = 0; y < cell; y += 1) {
       stripRgba.set(tile.subarray(y * cell * 4, (y + 1) * cell * 4), (y * cell * 8 + f * cell) * 4);
     }
@@ -475,7 +482,8 @@ function extract8FramesQuad2x4(img: RgbaImage): ExtractResult {
     archetype: 'quad_pet_64', layout: '2x4-quad-fixed-slot',
     grid: [gw, gh], cell,
     leak_pct: roundHalfEvenDigits(100.0 * leakPx / Math.max(1, totalFg), 2),
-    var_score: 0, floatingFootAlert: false,
+    var_score: roundHalfEvenDigits(varCells > 0 ? varSum / varCells : 0, 2),
+    floatingFootAlert: floatingFootAlert(frames.map((frame) => frame.footY ?? null)),
     nativePitch: [roundHalfEvenDigits(px, 3), roundHalfEvenDigits(py, 3)],
     frames, strip: { width: cell * 8, height: cell, rgba: stripRgba },
   };
@@ -984,6 +992,7 @@ function stabilizeStrip(strip: RgbaImage, cell: number, lockHead: boolean, headR
 export function extractNb3(img: RgbaImage, options: ExtractOptions): ExtractResult {
   const { archetype } = options;
   let layout = options.layout ?? 'auto';
+  if (archetype === 'quad_pet_64' && layout === '1x4') throw new Error('1x4 layout unsupported for archetype quad_pet_64 (use auto or 2x4)');
   if (layout === 'auto') layout = img.width / Math.max(1, img.height) < 1.5 && archetype in ARCH_GRID_2X4 ? '2x4' : '1x4';
   let result: ExtractResult;
   if (archetype === 'quad_pet_64') result = extract8FramesQuad2x4(img);

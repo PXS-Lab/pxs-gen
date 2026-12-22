@@ -60,6 +60,9 @@ export async function runExtract(args: readonly string[]): Promise<WorkspaceComm
   if (layout === '2x4' && !Object.hasOwn(ARCH_GRID_2X4, archetype)) {
     throw new CliError('INPUT_INVALID', `2x4 layout unsupported for profile ${profileId}`);
   }
+  if (layout === '1x4' && archetype === 'quad_pet_64') {
+    throw new CliError('INPUT_INVALID', `1x4 layout unsupported for profile ${profileId}`);
+  }
 
   let bytes: Uint8Array;
   try {

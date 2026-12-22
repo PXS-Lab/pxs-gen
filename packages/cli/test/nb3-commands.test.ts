@@ -437,6 +437,25 @@ test('AC-4 extract supports cozy_48_iso8 through the cozy_48 archetype and rejec
   }
 });
 
+test('AC-4 extract rejects --layout 1x4 for quad_pet_64 with INPUT_INVALID', (t) => {
+  const root = makeTemp(t, 'pxs-cli-extract-quad-');
+  const input = join(root, 'raw-quad.png');
+  writePng(input, { width: 800, height: 600, rgba: (() => {
+    const rgba = new Uint8Array(800 * 600 * 4);
+    for (let offset = 0; offset < rgba.length; offset += 4) rgba.set([255, 0, 255, 255], offset);
+    return rgba;
+  })() });
+  assertFailure(runCli([
+    'extract', '--input', input, '--profile', 'quad_pet_64', '--layout', '1x4', '--out', join(root, 'out-1x4'),
+  ]), { codes: ['INPUT_INVALID'], message: /1x4/ });
+  const out = join(root, 'out-2x4');
+  assertSuccess(runCli(['extract', '--input', input, '--profile', 'quad_pet_64', '--layout', '2x4', '--out', out]));
+  const telemetry = readJson<ExtractResult>(join(out, 'telemetry.json'));
+  assert.equal(telemetry.layout, '2x4-quad-fixed-slot');
+  assert.equal(telemetry.frames.length, 8);
+  assert.deepEqual(telemetry.frames.map((frame) => frame.frame), [1, 2, 3, 4, 5, 6, 7, 8]);
+});
+
 test('AC-4 extract supports studio_64_iso8 through the studio_64 archetype', (t) => {
   const root = makeTemp(t, 'pxs-cli-extract-studio-iso8-');
   const input = join(root, 'raw-studio-2x4.png');

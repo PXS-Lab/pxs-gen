@@ -465,23 +465,24 @@ test('quad_pet_64 fixed-slot 200x150 extraction preserves pastel pink, keys mage
   assert.equal(res.cell, 64);
   assert.equal(res.leak_pct, 0);
   assert.equal(res.var_score, 0);
-  assert.equal(res.floatingFootAlert, false);
+  assert.equal(res.floatingFootAlert, true);
   assert.deepEqual([res.strip.width, res.strip.height], [512, 64]);
+  assert.equal(fnv1a(res.strip.rgba), '0d736a73');
   assert.equal(res.frames.length, 8);
-  assert.deepEqual(res.frames.map((frame) => frame.frame), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(res.frames.map((frame) => frame.frame), [1, 2, 3, 4, 5, 6, 7, 8]);
 
   const expectedStats = [
-    { frame: 0, w: 20, h: 21, clip: false },
-    { frame: 1, w: 2, h: 2, clip: false },
-    { frame: 2, w: 3, h: 3, clip: false },
-    { frame: 3, w: 1, h: 1, clip: false },
-    { frame: 4, w: 0, h: 0, clip: false },
-    { frame: 5, w: 5, h: 5, clip: true },
-    { frame: 6, w: 3, h: 3, clip: false },
-    { frame: 7, w: 0, h: 0, clip: false },
+    { frame: 1, w: 20, h: 21, clip: false },
+    { frame: 2, w: 2, h: 2, clip: false },
+    { frame: 3, w: 3, h: 3, clip: false },
+    { frame: 4, w: 1, h: 1, clip: false },
+    { frame: 5, w: 0, h: 0, clip: false },
+    { frame: 6, w: 5, h: 5, clip: true },
+    { frame: 7, w: 3, h: 3, clip: false },
+    { frame: 8, w: 0, h: 0, clip: false },
   ];
   for (const expected of expectedStats) {
-    const frame = res.frames[expected.frame] as { frame?: number; w?: number; h?: number; clip?: boolean } | undefined;
+    const frame = res.frames[expected.frame - 1] as { frame?: number; w?: number; h?: number; clip?: boolean } | undefined;
     assert.ok(frame, `frame ${expected.frame}`);
     assert.equal(frame.frame, expected.frame);
     assert.equal(frame.w, expected.w, `frame ${expected.frame} w`);
@@ -511,6 +512,25 @@ test('quad_pet_64 fixed-slot 200x150 extraction preserves pastel pink, keys mage
   // Isolated interior speckle is removed; wrapped grid-edge neighbors both survive (roll semantics).
   assert.equal(pixel(3, 32, 29)[3], 0);
   assert.deepEqual(pixel(3, 56, 29), [50, 120, 200, 255]);
+
+  const auto = extractNb3(makeQuadFixedSlotCard(), { archetype: 'quad_pet_64', layout: 'auto' });
+  const explicit = extractNb3(makeQuadFixedSlotCard(), { archetype: 'quad_pet_64', layout: '2x4' });
+  assert.equal(auto.layout, '2x4-quad-fixed-slot');
+  assert.equal(explicit.layout, '2x4-quad-fixed-slot');
+  assert.equal(fnv1a(auto.strip.rgba), fnv1a(explicit.strip.rgba));
+  assert.throws(() => extractNb3(makeQuadFixedSlotCard(), { archetype: 'quad_pet_64', layout: '1x4' }), /1x4 layout unsupported/);
+});
+
+test('quad_pet_64 var_score reflects real sampled deviation on a noisy fixture', () => {
+  const card = makeQuadFixedSlotCard();
+  for (let y = 80; y < 120; y += 1) {
+    for (let x = 40; x < 80; x += 1) {
+      const v = (x + y) % 2 === 0 ? 255 : 0;
+      card.rgba.set([v, v, v, 255], (y * card.width + x) * 4);
+    }
+  }
+  const res = extractNb3(card, { archetype: 'quad_pet_64', layout: '2x4' });
+  assert.ok(res.var_score > 0, `var_score=${res.var_score}`);
 });
 
 test('indexed palette 8-24 colors, semantic groups, 3-palette swap, indexed PNG, and LUT round-trip', () => {
@@ -646,6 +666,10 @@ test('Track A hue-clustering maps an extracted part to 1/2/3 + # JSON; card comp
   assert.throws(() => composeActionCard({ archetype: 'studio_64', layout: '1x4', grid: emptyGrid(10, 10) }));
   assert.throws(() => composeActionCard({ archetype: 'heroic_128', layout: '2x4', grid: emptyGrid(256, 144) }));
   assert.throws(() => composeRef1Card({ grid: emptyGrid(64, 32) }));
+  assert.throws(() => composeActionCard({ archetype: 'quad_pet_64', layout: '1x4', grid: emptyGrid(200, 150) }), /1x4/);
+  const quadAction = composeActionCard({ archetype: 'quad_pet_64', actionId: 'walk_1', layout: '2x4', grid: emptyGrid(200, 150) });
+  assert.equal(quadAction.meta.frames, 8);
+  assert.equal(quadAction.meta.limbColors, undefined);
 
   const promptA = buildPrompt({ channel: 'A', kind: 'action', archetype: 'studio_64', actionId: 'attack_sword_1', layout: '1x4' });
   assert.equal(promptA.settings.aspectRatio, '16:9');
@@ -661,6 +685,15 @@ test('Track A hue-clustering maps an extracted part to 1/2/3 + # JSON; card comp
   const prompt2x4 = buildPrompt({ channel: 'A', kind: 'action', archetype: 'studio_64', actionId: 'attack_sword_1', layout: '2x4' });
   assert.equal(prompt2x4.settings.aspectRatio, '4:3');
   assert.ok(prompt2x4.prompt.includes('ALL 8'));
+  assert.throws(() => buildPrompt({ channel: 'A', kind: 'action', archetype: 'quad_pet_64', actionId: 'walk_1', layout: '1x4' }), /1x4/);
+  assert.throws(() => buildPrompt({ channel: 'A', kind: 'action', archetype: 'quad_pet_64', actionId: 'walk_1' }), /1x4/);
+  const quadPrompt = buildPrompt({ channel: 'A', kind: 'action', archetype: 'quad_pet_64', actionId: 'walk_1', layout: '2x4' });
+  assert.equal(quadPrompt.settings.aspectRatio, '4:3');
+  assert.ok(quadPrompt.prompt.includes('quadruped'));
+  assert.ok(!quadPrompt.prompt.includes('mannequin'));
+  assert.ok(!quadPrompt.prompt.includes('RIGHT arm'));
+  assert.ok(!quadPrompt.prompt.includes('LEFT arm'));
+  assert.ok(!quadPrompt.prompt.includes('head & waist'));
   const partPrompt = buildPrompt({ channel: 'A', kind: 'part', archetype: 'studio_64', part: 'helm' });
   assert.ok(partPrompt.prompt.includes('isolated greyscale helm'));
   assert.equal(partPrompt.settings.aspectRatio, '16:9');

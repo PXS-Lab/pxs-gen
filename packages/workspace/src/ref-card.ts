@@ -157,6 +157,7 @@ export interface ComposeActionOptions {
 export function composeActionCard(options: ComposeActionOptions): RefCardOutput {
   const archetype = options.archetype ?? 'studio_64';
   const layout = options.layout ?? '1x4';
+  if (archetype === 'quad_pet_64' && layout !== '2x4') throw new Error(`layout ${layout} is unsupported for archetype quad_pet_64 (use 2x4)`);
   const face = FACE_BUDGET[archetype];
   const geom = CARD_GEOMETRY[archetype];
   const expected = layout === '2x4' ? face.grid2x4 : face.grid1x4;
@@ -170,7 +171,8 @@ export function composeActionCard(options: ComposeActionOptions): RefCardOutput 
     layout, actionId: options.actionId ?? 'attack_sword_1', frames: layout === '2x4' ? 8 : 4,
     centers: layout === '2x4' ? geom.centers2x4 : geom.centers, baseY: geom.baseY,
     ...(layout === '2x4' ? { rowBaseY: geom.rowBaseY } : {}),
-    limbColors: LIMB_HEX, background: '#ff00ff', faceBudget: face,
+    ...(archetype === 'quad_pet_64' ? {} : { limbColors: LIMB_HEX }),
+    background: '#ff00ff', faceBudget: face,
   });
 }
 
@@ -269,8 +271,10 @@ export function buildPrompt(req: PromptRequest): BuiltPrompt {
       `- Keep wide solid magenta gaps (zero-occlusion sticker sheet), ZERO drop shadow, ZERO text, ZERO labels.`,
     ].join('\n');
   } else {
+    if (req.archetype === 'quad_pet_64' && layout !== '2x4') throw new Error(`layout ${layout} is unsupported for action prompt archetype quad_pet_64 (use 2x4)`);
     const actionId = req.actionId ?? 'attack_sword_1';
     const is2x4 = layout === '2x4';
+    const isQuad = req.archetype === 'quad_pet_64';
     const actionLabel = req.actionLabel ?? actionId;
     title = `ref2 action — ${actionLabel} (${req.archetype}, ${layout})`;
     settings = {
@@ -284,7 +288,21 @@ export function buildPrompt(req: PromptRequest): BuiltPrompt {
     const prop = req.propScope === 'handheld'
       ? 'PROP SCOPE: handheld only — draw ONLY the tiny handheld prop in the hand; ZERO furniture, tables, chairs or room props.'
       : 'PROP SCOPE: body and clothing only — ZERO furniture, props, ground lines or environment.';
-    if (is2x4) {
+    if (is2x4 && isQuad) {
+      prompt = [
+        `Dress ALL 8 greyscale pixel-art quadruped poses in Image 2 (2 rows x 4 columns: Top row = Frames 1-4, Bottom row = Frames 5-8 opposite gait) as the exact companion animal from Image 1 performing "${actionLabel}", preserving EVERY pixel block position, paw placement, tail position, and body silhouette from Image 2.`,
+        `STRICT 2x4 GRID & STYLE LOCK:`,
+        `- Output a 4:3 image (2 rows x 4 columns = 8 frames) on a 100% flat solid #FF00FF magenta background.`,
+        `- Match Image 2's EXACT coarse virtual pixel grid (${face.grid2x4?.[0] ?? face.grid1x4[0]}x${face.grid2x4?.[1] ?? face.grid1x4[1]} blocks: ${face.proportions}).`,
+        `  Each virtual pixel must be a crisp solid square block — ZERO sub-pixel fine lines, ZERO blur, ZERO anti-aliasing, ZERO magenta halo, ZERO ground shadow, ZERO text, ZERO grid lines.`,
+        `- Keep all 8 frames strictly inside their slots with clean magenta separation between rows and columns (no ears, tail, or paws touching an adjacent frame).`,
+        `- Color guide in Image 2: Bright Silver (#e8e8ec) = quadruped body & head highlight; Deep Slate (#464e5c) = far-side legs and shadow; Mid Grey (#96969c) = torso midtone; 1px PURE BLACK outline. Follow the exact far/near leg swap across Top Row (F1-F4) and Bottom Row (F5-F8 opposite gait) pixel-for-pixel.`,
+        `- Camera & Facing: ${direction}.`,
+        `- NATURAL QUADRUPED MOTION: Keep identity, fur pattern, ears, snout, tail and body proportions 100% consistent across all 8 frames while letting ears, tail and body move naturally following Image 2's gait.`,
+        `- ${prop}`,
+        `- Face rule: ${back}`,
+      ].join('\n');
+    } else if (is2x4) {
       prompt = [
         `Dress ALL 8 greyscale pixel-art mannequin poses in Image 2 (2 rows x 4 columns: Top row = Frames 1-4, Bottom row = Frames 5-8 opposite stride) as the exact character from Image 1 performing "${actionLabel}", preserving EVERY pixel block position, limb angle, foot placement, and body silhouette from Image 2.`,
         `STRICT 2x4 GRID & STYLE LOCK:`,
