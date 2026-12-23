@@ -115,7 +115,7 @@ const parsed = ts.getParsedCommandLineOfConfigFile(CONFIG_PATH, {}, {
 if (!parsed) throw new Error(`failed to parse ${CONFIG_PATH}`);
 
 rmSync(DIST_DIR, { recursive: true, force: true });
-const program = ts.createProgram(parsed.fileNames, { ...parsed.options, outDir: DIST_DIR });
+const program = ts.createProgram(parsed.fileNames, { ...parsed.options, outDir: DIST_DIR, removeComments: true });
 const emitResult = program.emit();
 const diagnostics = ts.getPreEmitDiagnostics(program).concat(emitResult.diagnostics);
 if (diagnostics.length > 0 || emitResult.emitSkipped) {
