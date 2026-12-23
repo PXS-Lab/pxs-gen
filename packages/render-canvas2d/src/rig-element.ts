@@ -62,6 +62,10 @@ const PXS_RIG_SLOT_ATTRIBUTES: Readonly<Record<string, true>> = {
   back: true,
 };
 
+function supportsSlot(schema: ReturnType<RigPlayer['getSchema']>, id: string): boolean {
+  return schema.equipmentSlots.some((slot) => slot.id === id);
+}
+
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
@@ -245,31 +249,32 @@ export function definePxsRig(): boolean {
           const schema = player.getSchema();
           if (
             schema.primaryWeaponSlot === null
-            && !schema.equipmentSlots.some((slot) => slot.id === 'hand_R' || slot.id === 'weapon_float')
+            && !supportsSlot(schema, 'hand_R')
+            && !supportsSlot(schema, 'weapon_float')
           ) {
             return;
           }
           player.setWeapon(present);
           return;
         }
-        case 'hat': {
-          const schema = player.getSchema();
-          if (!schema.equipmentSlots.some((slot) => slot.id === 'headgear')) {
-            return;
-          }
+        case 'hat':
+          if (!supportsSlot(player.getSchema(), 'headgear')) return;
           player.setHat(present);
           return;
-        }
         case 'main-hand':
+          if (!supportsSlot(player.getSchema(), 'hand_R')) return;
           player.setMainHand(present);
           return;
         case 'off-hand':
+          if (!supportsSlot(player.getSchema(), 'hand_L')) return;
           player.setOffHand(present);
           return;
         case 'float-weapon':
+          if (!supportsSlot(player.getSchema(), 'weapon_float')) return;
           player.setFloatWeapon(present);
           return;
         case 'back':
+          if (!supportsSlot(player.getSchema(), 'back')) return;
           player.setBack(present);
           return;
         case 'palette':
