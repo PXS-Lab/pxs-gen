@@ -853,26 +853,55 @@ export function createRigPlayer(bundle: RigCharacterBundle, options?: RigPlayerO
 
   const isTwoHanded = (itemId: string): boolean => findGear(itemId)?.grip === '2h';
 
-  function assignSlot(slotId: EquipmentSlotId, itemId: string | null): void {
-    if (!slotSpecs.has(slotId)) {
-      throw new Error(`unsupported equipment slot "${slotId}" for profile "${bundle.profile}"`);
-    }
-    slots[slotId] = itemId;
-    if (slotId === 'hand_R' && itemId !== null && isTwoHanded(itemId)) {
-      for (const spec of slotSchema.equipmentSlots) {
-        if (spec.reservedByTwoHand === true && spec.id !== slotId) slots[spec.id] = null;
-      }
-    }
-    if (slotId === 'hand_L' && itemId !== null && slotSpecs.has('hand_R')) {
-      const mainId = slots.hand_R ?? null;
-      if (isTwoHanded(itemId) || (mainId !== null && isTwoHanded(mainId))) slots.hand_R = null;
+  function assertCompatibleSlot(slotId: EquipmentSlotId, itemId: string | null): void {
+    if (itemId === null) return;
+    const gear = findGear(itemId);
+    if (gear?.compatibleSlots !== undefined && !gear.compatibleSlots.includes(slotId)) {
+      throw new Error(`item "${itemId}" is not compatible with slot "${slotId}" (allowed: ${gear.compatibleSlots.join('/')})`);
     }
   }
 
+  function assertNoDuplicateNonDualItems(candidateSlots: EquipmentSlotLoadout): void {
+    const slotsByItem = new Map<string, EquipmentSlotId[]>();
+    for (const [slotId, itemId] of Object.entries(candidateSlots) as [EquipmentSlotId, string | null | undefined][]) {
+      if (itemId === null || itemId === undefined) continue;
+      const list = slotsByItem.get(itemId);
+      if (list === undefined) slotsByItem.set(itemId, [slotId]);
+      else list.push(slotId);
+    }
+    for (const [itemId, matchingSlots] of slotsByItem) {
+      if (matchingSlots.length < 2) continue;
+      const gear = findGear(itemId);
+      if (gear === undefined || gearWeaponClass(gear) !== 'dual') {
+        throw new Error(`item "${itemId}" cannot be equipped simultaneously in multiple slots (${matchingSlots.join(', ')})`);
+      }
+    }
+  }
+
+  function applySlotAssignment(candidate: EquipmentSlotLoadout, slotId: EquipmentSlotId, itemId: string | null): void {
+    if (!slotSpecs.has(slotId)) {
+      throw new Error(`unsupported equipment slot "${slotId}" for profile "${bundle.profile}"`);
+    }
+    assertCompatibleSlot(slotId, itemId);
+    candidate[slotId] = itemId;
+    if (slotId === 'hand_R' && itemId !== null && isTwoHanded(itemId)) {
+      for (const spec of slotSchema.equipmentSlots) {
+        if (spec.reservedByTwoHand === true && spec.id !== slotId) candidate[spec.id] = null;
+      }
+    }
+    if (slotId === 'hand_L' && itemId !== null && slotSpecs.has('hand_R')) {
+      const mainId = candidate.hand_R ?? null;
+      if (isTwoHanded(itemId) || (mainId !== null && isTwoHanded(mainId))) candidate.hand_R = null;
+    }
+    assertNoDuplicateNonDualItems(candidate);
+  }
+
   function setSlot(slotId: EquipmentSlotId, itemId: string | null): RigPlayer {
+    const candidate: EquipmentSlotLoadout = { ...slots };
+    applySlotAssignment(candidate, slotId, itemId);
+    Object.assign(slots, candidate);
     if (slotId === 'hand_R') legacyCarryItemId = null;
     if (slotId === 'hand_L' && itemId !== null && isTwoHanded(itemId)) legacyCarryItemId = null;
-    assignSlot(slotId, itemId);
     return player;
   }
 
@@ -884,30 +913,38 @@ export function createRigPlayer(bundle: RigCharacterBundle, options?: RigPlayerO
       }
     }
     for (const [slotId, itemId] of entries) {
+      assertCompatibleSlot(slotId, itemId ?? null);
+    }
+    const candidate: EquipmentSlotLoadout = { ...slots };
+    let nextLegacyCarryItemId = legacyCarryItemId;
+    for (const [slotId, itemId] of entries) {
       if (slotId === 'hand_R' || slotId === 'hand_L') continue;
-      slots[slotId] = itemId ?? null;
+      candidate[slotId] = itemId ?? null;
     }
     for (const slotId of ['hand_R', 'hand_L'] as const) {
-      if (Object.hasOwn(loadout, slotId)) slots[slotId] = loadout[slotId] ?? null;
+      if (Object.hasOwn(loadout, slotId)) candidate[slotId] = loadout[slotId] ?? null;
     }
-    if (Object.hasOwn(loadout, 'hand_R')) legacyCarryItemId = null;
+    if (Object.hasOwn(loadout, 'hand_R')) nextLegacyCarryItemId = null;
     if (Object.hasOwn(loadout, 'hand_L')) {
-      const offId = slots.hand_L ?? null;
-      if (offId !== null && isTwoHanded(offId)) legacyCarryItemId = null;
+      const offId = candidate.hand_L ?? null;
+      if (offId !== null && isTwoHanded(offId)) nextLegacyCarryItemId = null;
     }
-    const mainId = slots.hand_R ?? null;
+    const mainId = candidate.hand_R ?? null;
     if (mainId !== null && isTwoHanded(mainId)) {
       for (const spec of slotSchema.equipmentSlots) {
-        if (spec.reservedByTwoHand === true && spec.id !== 'hand_R') slots[spec.id] = null;
+        if (spec.reservedByTwoHand === true && spec.id !== 'hand_R') candidate[spec.id] = null;
       }
-      legacyCarryItemId = null;
+      nextLegacyCarryItemId = null;
     } else {
-      const offId = slots.hand_L ?? null;
+      const offId = candidate.hand_L ?? null;
       if (offId !== null && isTwoHanded(offId)) {
-        slots.hand_R = null;
-        legacyCarryItemId = null;
+        candidate.hand_R = null;
+        nextLegacyCarryItemId = null;
       }
     }
+    assertNoDuplicateNonDualItems(candidate);
+    Object.assign(slots, candidate);
+    legacyCarryItemId = nextLegacyCarryItemId;
     return player;
   }
 
@@ -933,14 +970,17 @@ export function createRigPlayer(bundle: RigCharacterBundle, options?: RigPlayerO
 
   function setWeapon(id: string | null): RigPlayer {
     const primarySlot = slotSchema.primaryWeaponSlot ?? (slotSpecs.has('hand_R') ? 'hand_R' : 'weapon_float');
-    legacyCarryItemId = null;
-    assignSlot(primarySlot, id);
-    if (primarySlot === 'hand_R' && id !== null) legacyCarryItemId = id;
+    const candidate: EquipmentSlotLoadout = { ...slots };
+    applySlotAssignment(candidate, primarySlot, id);
+    Object.assign(slots, candidate);
+    legacyCarryItemId = primarySlot === 'hand_R' && id !== null ? id : null;
     return player;
   }
 
   function setHat(id: string | null): RigPlayer {
-    assignSlot('headgear', id);
+    const candidate: EquipmentSlotLoadout = { ...slots };
+    applySlotAssignment(candidate, 'headgear', id);
+    Object.assign(slots, candidate);
     return player;
   }
 
@@ -1041,17 +1081,6 @@ export function createRigPlayer(bundle: RigCharacterBundle, options?: RigPlayerO
     const baseCell = sliceCellFrame(renderSpriteCached(view.strip), cell, frameIndex);
     const sockets = frame.sockets;
 
-    let hair: HairLayerSprites | undefined;
-    const hairSet = view.hairLayers;
-    const hairFrame = hairSet?.frames?.[frameIndex] ?? hairSet?.frames?.find((entry) => entry.frame === frameIndex + 1);
-    if (hairSet && hairFrame) {
-      hair = {
-        bangs: renderLayerCached(hairFrame.hair_bangs, hairSet),
-        back: renderLayerCached(hairFrame.hair_back, hairSet),
-        top: renderLayerCached(hairFrame.hair_top, hairSet),
-      };
-    }
-
     let outfit: RgbaSprite | undefined;
     const outfitSet = outfitId === null ? undefined : view.outfits?.[outfitId];
     const outfitFrame = outfitSet?.frames[frameIndex];
@@ -1059,9 +1088,23 @@ export function createRigPlayer(bundle: RigCharacterBundle, options?: RigPlayerO
       outfit = renderLayerCached(outfitFrame, outfitSet);
     }
     const outfitInfo = outfitId === null ? undefined : bundle.outfits?.[outfitId];
+    const isCompleteSkin = outfit !== undefined && outfitInfo?.composition === 'complete';
     const outfitCoverage = outfitInfo?.coverage ?? 'body';
     const headOcclude = outfitInfo?.headOcclude ?? (outfitCoverage === 'full_head' ? 'full' : 'none');
     const suppressHeadgear = outfitInfo?.suppressesHeadgear ?? (outfitCoverage === 'full_head');
+
+    let hair: HairLayerSprites | undefined;
+    if (!isCompleteSkin) {
+      const hairSet = view.hairLayers;
+      const hairFrame = hairSet?.frames?.[frameIndex] ?? hairSet?.frames?.find((entry) => entry.frame === frameIndex + 1);
+      if (hairSet && hairFrame) {
+        hair = {
+          bangs: renderLayerCached(hairFrame.hair_bangs, hairSet),
+          back: renderLayerCached(hairFrame.hair_back, hairSet),
+          top: renderLayerCached(hairFrame.hair_top, hairSet),
+        };
+      }
+    }
 
     const attachments: Attachment[] = [];
     let hatResolvedMode: HairOcclusionMode | null = null;
@@ -1138,6 +1181,7 @@ export function createRigPlayer(bundle: RigCharacterBundle, options?: RigPlayerO
       sockets,
       attachments,
       ...(outfit === undefined ? {} : { outfit }),
+      ...(isCompleteSkin ? { completeSkin: true } : {}),
       ...(hair === undefined ? {} : { hair }),
       headOcclude,
       suppressHeadgear,

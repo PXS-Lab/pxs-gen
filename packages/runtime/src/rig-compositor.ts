@@ -104,8 +104,10 @@ export interface ComposeOptions {
   outlineColor?: Rgb3;
   /** Mirrors final cell horizontally (Left-facing auto-mirror). */
   flipX?: boolean;
-  /** Z3 independent outfit layer (transparent above neckY). */
+  /** Z3 independent outfit layer (transparent above neckY), or full character frame when `completeSkin` is true. */
   outfit?: RgbaSprite;
+  /** When true and `outfit` is provided, skips `hair_back`, `base_body`, `hair_bangs`, and `hair_top`. Defaults to false. */
+  completeSkin?: boolean;
   /** Explicit Z1/Z4/Z5 three-layer hair sprites; omit to render base only. */
   hair?: HairLayerSprites;
   /** Manual per-layer visibility toggles (headgear occlusion still applies). */
@@ -368,30 +370,33 @@ export function composeRigFrame(options: ComposeOptions): RgbaSprite {
     };
     drawGear(dest, gear, topTransform.dx ?? 0, topTransform.dy ?? 0, topTransform.rotationDeg ?? 0);
   };
+  const isCompleteSkin = options.outfit !== undefined && options.completeSkin === true;
   const zOrder = options.zOrder ?? DEFAULT_Z_ORDER;
   const hasOutline = zOrder.includes('outline');
   drawVfx('back');
   for (const layer of zOrder) {
     switch (layer) {
       case 'back':
-        if (topTransformed && topTransform?.layer === 'back') drawHairTop();
+        if (!isCompleteSkin && topTransformed && topTransform?.layer === 'back') drawHairTop();
         drawAttachments('back');
         break;
       case 'hair_back':
-        if (showBack && hair) blitSprite(dest, hair.back, 0, 0);
+        if (!isCompleteSkin && showBack && hair) blitSprite(dest, hair.back, 0, 0);
         break;
       case 'base_body':
-        blitSprite(dest, base, 0, 0);
+        if (!isCompleteSkin) blitSprite(dest, base, 0, 0);
         break;
       case 'outfit':
         if (options.outfit) blitSprite(dest, options.outfit, 0, 0);
         break;
       case 'hair_bangs':
-        if (showBangs && hair) blitSprite(dest, hair.bangs, 0, 0);
+        if (!isCompleteSkin && showBangs && hair) blitSprite(dest, hair.bangs, 0, 0);
         break;
       case 'hair_top':
-        if (showTop && hair && !topTransformed) blitSprite(dest, hair.top, 0, 0);
-        else if (topTransformed && topTransform?.layer !== 'back') drawHairTop();
+        if (!isCompleteSkin) {
+          if (showTop && hair && !topTransformed) blitSprite(dest, hair.top, 0, 0);
+          else if (topTransformed && topTransform?.layer !== 'back') drawHairTop();
+        }
         break;
       case 'front':
         drawAttachments('front');

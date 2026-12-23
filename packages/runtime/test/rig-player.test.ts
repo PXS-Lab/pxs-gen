@@ -1212,7 +1212,7 @@ test('two-handed hand_R vacancy follows reservedByTwoHand slot specs and keeps t
   bundle.weapons = {
     great_blade: { ...sword, id: 'great_blade', label: 'Great Blade', weaponClass: 'heavy', grip: '2h' },
     dagger: { ...sword, id: 'dagger', label: 'Dagger', weaponClass: 'dual', grip: '1h' },
-    buckler: { ...sword, id: 'buckler', label: 'Buckler', socket: 'back', grip: 'offhand' },
+    buckler: { ...sword, id: 'buckler', label: 'Buckler', socket: 'back', grip: 'offhand', compatibleSlots: ['back'] },
   };
   bundle.slotSchema = {
     sockets: ['hand_R', 'hand_L', 'weapon_float', 'back', 'head_top'],
