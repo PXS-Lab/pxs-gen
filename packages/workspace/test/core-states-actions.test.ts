@@ -634,7 +634,9 @@ test('compiled core-state payloads use rle-b64/1 and decode at their declared si
     const spec = await loadAction(id);
     assert.equal(action.frameDurationMs, spec.frameDurationMs, `${id}.frameDurationMs`);
     assert.equal(action.loop, spec.loop, `${id}.loop`);
-    assert.equal(action.weaponSocket, 'weapon_float', `${id}.weaponSocket`);
+    // Shipped float-only MVP overrides guard's legacy hand_R socket to weapon_float without mutating shared guard.json.
+    const expectedSocket = id === 'guard' ? 'weapon_float' : spec.weaponSocket;
+    assert.equal(action.weaponSocket, expectedSocket, `${id}.weaponSocket`);
     assert.equal(action.hairLayers, undefined, `${id}.hairLayers omitted`);
     assert.deepEqual(Object.keys(action.outfits ?? {}), ['adventurer_tunic'], `${id}.outfits`);
     assert.equal(action.outfits!.adventurer_tunic!.palette.length, 24, `${id}.palette length`);

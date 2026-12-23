@@ -220,6 +220,15 @@ const sideRigWithHat = (() => {
       grip: '1h',
       compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
     },
+    twin_dagger: {
+      ...structuredClone(grimoire),
+      id: 'twin_dagger',
+      label: 'Twin Dagger',
+      socket: 'hand_R',
+      weaponClass: 'dual',
+      grip: '1h',
+      compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
+    },
     mini_pack: structuredClone(quadRig.weapons.mini_pack!),
   };
   next.outfits = {

@@ -6,6 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { emitAction, type ActionSpec } from '../src/ik-emitter.ts';
+import { decodePng, encodePng } from '../src/png.ts';
 import { composeRigFrame } from '../src/rig-compositor.ts';
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 import {
@@ -164,13 +165,42 @@ test('synthetic layered cast keeps outfit below tracked neckY and hair inside sh
   t.after(() => rm(root, { recursive: true, force: true }));
   const profile = SIDE_CHIBI_64_PROFILE;
   const cast = await loadAction('cast');
-  const rawPath = join(root, 'cast.png');
-  await writeFile(rawPath, emitAction({ action: cast, profile }).card.png);
+  const baseRawPath = join(root, 'cast-base.png');
+  const hairRawPath = join(root, 'cast-hair.png');
+  const cardPng = emitAction({ action: cast, profile }).card.png;
+  await writeFile(baseRawPath, cardPng);
+  // Paint distinct brown hair pixels around the crown/bangs on each card slot so hair diffing is non-empty.
+  const card = decodePng(cardPng, { maxDimension: 8192 });
+  const slotW = Math.floor(card.width / 4);
+  for (let i = 0; i < 4; i += 1) {
+    let minX = slotW, maxX = -1, minY = card.height;
+    for (let y = 0; y < card.height; y += 1) {
+      for (let x = 0; x < slotW; x += 1) {
+        const k = (y * card.width + i * slotW + x) * 4;
+        if (card.rgba[k]! > 200 && card.rgba[k + 2]! > 200 && card.rgba[k + 1]! < 60) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+      }
+    }
+    if (maxX < minX) continue;
+    const cx = Math.floor((minX + maxX) / 2);
+    for (let y = Math.max(0, minY - 6); y < Math.min(card.height, minY + 14); y += 1) {
+      for (let x = Math.max(0, cx - 28); x < Math.min(slotW, cx + 28); x += 1) {
+        const k = (y * card.width + i * slotW + x) * 4;
+        card.rgba[k] = 150;
+        card.rgba[k + 1] = 88;
+        card.rgba[k + 2] = 48;
+        card.rgba[k + 3] = 255;
+      }
+    }
+  }
+  await writeFile(hairRawPath, encodePng(card.width, card.height, card.rgba));
   const compiled = await compileRigCharacter({
     id: 'synthetic_cast_layered',
     profile,
-    actions: [{ id: 'cast', rawPath, baseRawPath: rawPath, keyframes: cast, preserveAirLift: true }],
-    outfits: [{ id: 'layered_tunic', label: 'Layered Tunic', rawPaths: { cast: rawPath } }],
+    actions: [{ id: 'cast', rawPath: hairRawPath, baseRawPath, keyframes: cast, preserveAirLift: true }],
+    outfits: [{ id: 'layered_tunic', label: 'Layered Tunic', rawPaths: { cast: baseRawPath } }],
     gear: [],
   }) as LegacyRigBundle;
 
@@ -189,27 +219,36 @@ test('synthetic layered cast keeps outfit below tracked neckY and hair inside sh
     const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top!.y - refHeadTopY);
     const frameNeckCut = Math.min(cell, Math.max(0, Math.ceil(profile.neckY * cell) + frameHeadDy));
     const layer = renderOutfitLayer(set.frames[f]!, set, 'original');
-    for (let y = 0; y < frameNeckCut; y += 1) {
+    let outfitOpaque = 0;
+    for (let y = 0; y < cell; y += 1) {
       for (let x = 0; x < cell; x += 1) {
-        assert.ok(layer.rgba[(y * cell + x) * 4 + 3]! < 128, `cast layered_tunic f${f} leaks above frameNeckCut=${frameNeckCut} at (${x},${y})`);
+        if (layer.rgba[(y * cell + x) * 4 + 3]! < 128) continue;
+        outfitOpaque += 1;
+        assert.ok(y >= frameNeckCut, `cast layered_tunic f${f} leaks above frameNeckCut=${frameNeckCut} at (${x},${y})`);
       }
     }
+    assert.ok(outfitOpaque > 0, `cast layered_tunic f${f} must contain opaque outfit pixels`);
     const minY = Math.floor(headBox.y0 * cell) + frameHeadDy;
     const maxYExclusive = Math.min(
       Math.ceil(headBox.y1 * cell) + frameHeadDy,
       Math.ceil(profile.neckY * cell) + frameHeadDy,
     );
     const frame = hair.frames[f]!;
+    let frameHairOpaque = 0;
     for (const layerKey of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
       const hairLayer = renderHairLayer(frame[layerKey], hair, 'original');
+      let layerOpaque = 0;
       for (let y = 0; y < cell; y += 1) {
         for (let x = 0; x < cell; x += 1) {
           if (hairLayer.rgba[(y * cell + x) * 4 + 3]! < 128) continue;
+          layerOpaque += 1;
           assert.ok(x >= minX && x <= maxX, `cast ${layerKey} f${f} x=${x} outside headBox [${minX},${maxX}]`);
           assert.ok(y >= minY && y < maxYExclusive, `cast ${layerKey} f${f} y=${y} outside [${minY},${maxYExclusive})`);
         }
       }
+      frameHairOpaque += layerOpaque;
     }
+    assert.ok(frameHairOpaque > 0, `cast hairLayers f${f} must contain opaque hair pixels`);
   }
 });
 
