@@ -4,7 +4,7 @@
 
 This page covers the action taxonomy of `@pxs-gen/runtime`: the five action categories, the four social groups, the orthogonal metadata axes, the alias tables, the inference, resolution, listing and combo-chain helpers, DNF slot requirements (`ActionSlotClause`, `ActionSlotRequirement`, `inferActionRequirements`, `evaluateActionAvailability`), the alias-aware `RigPlayer.play` and the unlocked-first, slot-aware `RigPlayer.playIntent`, and the optional `taxonomy` / `weaponClass` / `grip` metadata on `pxs-rig-character/1` bundles. It also covers the Character Studio Viewer Combat Loadout Bar, unlocked-only combat tree and locked-action drawer, and the pure action-deck model that mirrors this contract.
 
-It does not cover the rest of the bundle schema, gear composition or carry rules (see [NB3-Rig protocol and semantic layers](nb3-rig-protocol-and-layers.md)), nor the Viewer server, Slot Editor and `/api/slots` (see [Character Studio Viewer and slot calibration](viewer-and-slot-calibration.md)). `VFX_ID_ALIASES` is alias data only and is never consulted by the VFX resolver; VFX asset and playback rules live in [VFX layer protocol](vfx-layer-protocol.md).
+It does not cover the rest of the bundle schema, gear composition or carry rules (see [PXS-Rig protocol and semantic layers](nb3-rig-protocol-and-layers.md)), nor the Viewer server, Slot Editor and `/api/slots` (see [Character Studio Viewer and slot calibration](viewer-and-slot-calibration.md)). `VFX_ID_ALIASES` is alias data only and is never consulted by the VFX resolver; VFX asset and playback rules live in [VFX layer protocol](vfx-layer-protocol.md).
 
 ## Current state
 
@@ -208,7 +208,7 @@ On `side_chibi_64_mvp`: with `iron_sword` in `hand_R` and `spirit_grimoire` in `
 - `SerializedActionCommon.taxonomy?: ActionTaxonomySpec` on an action, including optional `taxonomy.requirements?: ActionSlotRequirement`.
 - `SerializedGear.weaponClass?: WeaponClass` and `SerializedGear.grip?: WeaponGrip` on a gear item (`grip` is read by the `2h` slot-assignment rules; `weaponClass` by `gearWeaponClass`).
 
-These fields are optional. When absent, every taxonomy value is inferred from the ID and combat slot requirements from `inferActionRequirements`, so a bundle without taxonomy or requirements needs no migration and keeps exact-key `play` behavior. `setWeapon(id)` routes to `slotSchema.primaryWeaponSlot` (resolved via `slotSpecs`, defaulting to `hand_R` when present and otherwise `weapon_float`) and preserves legacy carry behavior on `hand_R` as described in [NB3-Rig protocol and semantic layers](nb3-rig-protocol-and-layers.md). The workspace compiler preserves authored `ActionSpec.taxonomy` on `SerializedActionCommon.taxonomy` (including `requirements`), while absent metadata retains inference behavior.
+These fields are optional. When absent, every taxonomy value is inferred from the ID and combat slot requirements from `inferActionRequirements`, so a bundle without taxonomy or requirements needs no migration and keeps exact-key `play` behavior. `setWeapon(id)` routes to `slotSchema.primaryWeaponSlot` (resolved via `slotSpecs`, defaulting to `hand_R` when present and otherwise `weapon_float`) and preserves legacy carry behavior on `hand_R` as described in [PXS-Rig protocol and semantic layers](nb3-rig-protocol-and-layers.md). The workspace compiler preserves authored `ActionSpec.taxonomy` on `SerializedActionCommon.taxonomy` (including `requirements`), while absent metadata retains inference behavior.
 
 ### Viewer action deck
 

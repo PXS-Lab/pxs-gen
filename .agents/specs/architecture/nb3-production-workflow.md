@@ -1,8 +1,8 @@
-# Architecture: NB3-Rig production workflow
+# Architecture: PXS-Rig production workflow
 
 ## Scope
 
-This page covers how NB3-Rig raw character assets are authored and compiled: Dual-Channel Mode A/B cards and prompts, the 2-Bone IK Z-buffer emitter, the native-pitch lossless extractor, pilot-gate/falsifier discipline, rig bundle compilation and the skill submodule and licensing model. It does not describe runtime compositing rules or export formats.
+This page covers how PXS-Rig raw character assets are authored and compiled: Dual-Channel Mode A/B cards and prompts, the 2-Bone IK Z-buffer emitter, the native-pitch lossless extractor, pilot-gate/falsifier discipline, rig bundle compilation and the skill submodule and licensing model. It does not describe runtime compositing rules or export formats.
 
 ## Current state
 
@@ -45,7 +45,7 @@ Production runs follow a pilot-first workflow:
 
 ### Skill submodule and licensing
 
-`skills/nb3-pixel-character-craft` is a git submodule tracking the upstream `nb3-pixel-character-craft` repository, pinned at commit `519beae`. Its `SKILL.md` defines the NB3 generation protocol (archetypes, perspectives, Pilot Gate, Mode A/B execution, extraction and assembly workflows). Core packages, CLI and tests build without checking out the submodule.
+`skills/nb3-pixel-character-craft` is an optional, read-only git submodule tracking the upstream `nb3-pixel-character-craft` repository, pinned at commit `519beae`. Its `SKILL.md` defines the NB3 generation protocol (archetypes, perspectives, Pilot Gate, Mode A/B execution, extraction and assembly workflows). Core packages, CLI and tests build without checking out the submodule.
 
 The repository is dual-licensed via `LICENSE`: code, tools, Viewer and documentation are MIT (including NB3-ported code with its upstream copyright notice), while original art assets, mannequins, pose cards and sample sprites are CC0 1.0 Universal.
 
@@ -67,7 +67,7 @@ The repository is dual-licensed via `LICENSE`: code, tools, Viewer and documenta
 - `packages/workspace/src/rig-pipeline.ts` — `compileRigCharacter`, hair/outfit layer derivation, face alignment and indexing.
 - `packages/cli/src/cli.ts`, `packages/cli/src/ref.ts`, `packages/cli/src/extract.ts`, `packages/cli/src/rig.ts` — `pxs-gen ref`, `pxs-gen extract` and `pxs-gen rig compile|stats|transcode` over the workspace card, extraction and compilation modules.
 - `packages/workspace/test/extract.test.ts`, `packages/workspace/test/rig.test.ts` — card, extraction, alignment and pipeline tests.
-- `skills/nb3-pixel-character-craft/SKILL.md` — NB3 generation protocol, archetypes, pilot gate and mode workflows.
+- `skills/nb3-pixel-character-craft/SKILL.md` — optional read-only submodule's NB3 generation protocol, archetypes, pilot gate and mode workflows.
 - `.gitmodules`, `LICENSE` — submodule declaration and dual-license terms.
 
 ## Change obligations
