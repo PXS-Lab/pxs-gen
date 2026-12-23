@@ -4,11 +4,11 @@
   <strong>简体中文</strong> | <a href="./README.md">English</a>
 </p>
 
-保留源层的 `Z0–Z8` 分层像素角色与运行时（`NB3-Rig`），支持运行时的服装、多槽位装备、LUT 与 VFX 合成，可在浏览器（Canvas 2D）或无头 Node.js 中运行。
+保留源层的 `Z0–Z8` 分层像素角色与运行时（`PXS-Rig`），支持运行时的服装、多槽位装备、LUT 与 VFX 合成，可在浏览器（Canvas 2D）或无头 Node.js 中运行。
 
 ![Character Studio 中 side_chibi_64 同时持有 Iron Sword、Silver Rapier 与悬浮 Spirit Grimoire，左侧为 Combat Loadout Bar](./docs/assets/studio-combat-loadout.png)
 
-零 DOM 播放器核心 · 同步 `mountRig` · `<pxs-rig>` 自定义元素 · 纯 NB3-Rig CLI · Character Studio Viewer。
+零 DOM 播放器核心 · 同步 `mountRig` · `<pxs-rig>` 自定义元素 · 纯 PXS-Rig CLI · Character Studio Viewer。
 
 ## 快速上手
 
@@ -260,7 +260,7 @@ const sprite = player.renderFrame();     // { width, height, rgba }
 
 ## CLI
 
-纯 NB3-Rig CLI：npm 包 `@pxs-gen/cli`，二进制名 `pxs-gen`。通过 `npx -y @pxs-gen/cli <command>` 运行，或 `npm install -g @pxs-gen/cli` 后运行 `pxs-gen <command>`。
+纯 PXS-Rig CLI：npm 包 `@pxs-gen/cli`，二进制名 `pxs-gen`。通过 `npx -y @pxs-gen/cli <command>` 运行，或 `npm install -g @pxs-gen/cli` 后运行 `pxs-gen <command>`。
 
 | 命令 | 参数 |
 |---|---|
@@ -302,7 +302,7 @@ npm test
 
 - `npm run build` 输出到 `dist/`；`npm run build:packages` 在 `dist-packages/cli` 下暂存 `@pxs-gen/cli`。在仓库根目录与 `dist-packages/cli` 分别运行 `npm pack --dry-run` 可查看发布压缩包内容。
 - 发布脚本：`npm run release:publish`（npm OIDC Trusted Publishing 锁步发布）与 `npm run release:bootstrap`（首次本地发布）。CI 运行 `npm run typecheck`、`npm run build` 与 `npm test`。
-- `skills/nb3-pixel-character-craft` 是 git 子模块，提供 CC0 人偶与起始模板（发射器/提取器为 MIT 移植）；核心包与 CLI 不依赖它即可构建运行。拉取命令：`git clone --recurse-submodules` 或 `git submodule update --init --recursive`。
+- `skills/nb3-pixel-character-craft` 是可选的只读 git 子模块，提供 CC0 人偶与起始模板（发射器/提取器为 MIT 移植）；核心包与 CLI 不依赖它即可构建运行。拉取命令：`git clone --recurse-submodules` 或 `git submodule update --init --recursive`。
 
 ## 许可
 

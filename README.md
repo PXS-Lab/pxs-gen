@@ -4,11 +4,11 @@
   <a href="./README.zh-CN.md">简体中文</a> | <strong>English</strong>
 </p>
 
-Source-preserving `Z0–Z8` layered pixel-art character rigs and runtime (`NB3-Rig`), with runtime outfit, multi-slot gear, LUT, and VFX compositing in browsers (Canvas 2D) or headless Node.js.
+Source-preserving `Z0–Z8` layered pixel-art character rigs and runtime (`PXS-Rig`), with runtime outfit, multi-slot gear, LUT, and VFX compositing in browsers (Canvas 2D) or headless Node.js.
 
 ![Character Studio showing side_chibi_64 holding an Iron Sword, Silver Rapier and floating Spirit Grimoire beside the Combat Loadout Bar](./docs/assets/studio-combat-loadout.png)
 
-Zero-DOM player core · synchronous `mountRig` · `<pxs-rig>` custom element · pure NB3-Rig CLI · Character Studio Viewer.
+Zero-DOM player core · synchronous `mountRig` · `<pxs-rig>` custom element · pure PXS-Rig CLI · Character Studio Viewer.
 
 ## Quick Start
 
@@ -262,7 +262,7 @@ Run `npx -y @pxs-gen/cli preview` (or `pxs-gen preview` after a global CLI insta
 
 ## CLI
 
-Pure NB3-Rig CLI: package `@pxs-gen/cli`, binary `pxs-gen`. Run via `npx -y @pxs-gen/cli <command>` or `npm install -g @pxs-gen/cli` then `pxs-gen <command>`.
+Pure PXS-Rig CLI: package `@pxs-gen/cli`, binary `pxs-gen`. Run via `npx -y @pxs-gen/cli <command>` or `npm install -g @pxs-gen/cli` then `pxs-gen <command>`.
 
 | Command | Flags |
 |---|---|
@@ -304,7 +304,7 @@ npm test
 
 - `npm run build` writes `dist/`; `npm run build:packages` stages `@pxs-gen/cli` under `dist-packages/cli`. Run `npm pack --dry-run` at the root and in `dist-packages/cli` to inspect publish tarballs.
 - Release scripts: `npm run release:publish` (npm OIDC Trusted Publishing, lockstep) and `npm run release:bootstrap` (initial local publish). CI runs `npm run typecheck`, `npm run build`, `npm test`.
-- `skills/nb3-pixel-character-craft` is a git submodule with CC0 mannequins/starters (emitter/extractor are MIT ports); core packages and CLI build and run without it. Fetch with `git clone --recurse-submodules` or `git submodule update --init --recursive`.
+- `skills/nb3-pixel-character-craft` is an optional, read-only git submodule with CC0 mannequins/starters (emitter/extractor are MIT ports); core packages and CLI build and run without it. Fetch with `git clone --recurse-submodules` or `git submodule update --init --recursive`.
 
 ## License
 
