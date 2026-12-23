@@ -71,5 +71,44 @@ export async function loadVfxBank(input: string | URL, init?: RequestInit, fetch
   if (!isRecord(body.assets)) {
     throw new Error(`invalid VFX bank shape from ${url}: required "assets" must be an object keyed by asset id`);
   }
+  for (const [key, asset] of Object.entries(body.assets)) {
+    validateVfxAsset(asset, key, url);
+  }
   return body as unknown as VfxBank;
+}
+
+function isPositiveNumber(value: unknown): boolean {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function validateVfxAsset(value: unknown, key: string, url: string): void {
+  if (!isRecord(value)) {
+    throw new Error(`invalid VFX bank shape from ${url}: asset "${key}" field "asset" must be an object`);
+  }
+  const label = typeof value.id === 'string' && value.id.length > 0 ? value.id : key;
+  const fail = (field: string): never => {
+    throw new Error(`invalid VFX bank shape from ${url}: asset "${label}" field "${field}" is invalid`);
+  };
+  if (value.schemaVersion !== 'vfx-asset/1') fail('schemaVersion');
+  if (typeof value.id !== 'string' || value.id.length === 0) fail('id');
+  if (typeof value.label !== 'string' || value.label.length === 0) fail('label');
+  if (!isPositiveNumber(value.frameDurationMs)) fail('frameDurationMs');
+  if (!isPositiveNumber(value.cell)) fail('cell');
+  if (typeof value.loop !== 'boolean') fail('loop');
+  if (!isRecord(value.strip)) fail('strip');
+  const strip = value.strip as Record<string, unknown>;
+  if (!isPositiveNumber(strip.width)) fail('strip.width');
+  if (!isPositiveNumber(strip.height)) fail('strip.height');
+  if (
+    typeof strip.transparentIndex !== 'number' ||
+    !Number.isInteger(strip.transparentIndex) ||
+    strip.transparentIndex < 0
+  ) {
+    fail('strip.transparentIndex');
+  }
+  if (typeof strip.indices !== 'string') fail('strip.indices');
+  if (strip.codec !== 'rle-b64/1') fail('strip.codec');
+  if (!Array.isArray(strip.palette)) fail('strip.palette');
+  if (!Array.isArray(strip.groups)) fail('strip.groups');
+  if (!isRecord(strip.luts)) fail('strip.luts');
 }

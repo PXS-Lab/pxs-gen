@@ -697,6 +697,39 @@ test('<pxs-rig> dispatches pxs-error during VFX fulfillment for a running rig wi
   }
 });
 
+test('<pxs-rig> dispatches pxs-error when vfx-src resolves before any rig or controller', async () => {
+  installFetch();
+  raf.reset();
+  const rejections: unknown[] = [];
+  const onRejection = (reason: unknown): void => {
+    rejections.push(reason);
+  };
+  process.on('unhandledRejection', onRejection);
+  try {
+    const malformed = structuredClone(vfxBank);
+    malformed.assets.vfx_slash_arc!.frameDurationMs = 0;
+    const element = createElement({ 'vfx-src': 'https://pxs.test/vfx/malformed-before-rig.json' });
+    connect(element);
+    assert.equal(fetchCalls.length, 1);
+    assert.equal(element.controller, null, 'no rig is mounted yet');
+    fetchCalls[0]!.resolveJson(malformed);
+    await flush();
+    await flush();
+
+    assert.equal(element.vfxBank, null, 'malformed bank must not be retained');
+    assert.equal(element.controller, null);
+    const errors = eventDetails(element, 'pxs-error');
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0]!.source, 'vfx');
+    assert.ok(errors[0]!.error instanceof Error);
+    assert.equal(eventDetails(element, 'pxs-load').length, 0);
+    assert.equal(rejections.length, 0, 'malformed VFX load must not produce an unhandled rejection');
+    element.disconnectedCallback();
+  } finally {
+    process.off('unhandledRejection', onRejection);
+  }
+});
+
 test('<pxs-rig> play, playIntent and setLoadout delegate to the player', () => {
   raf.reset();
   const element = createElement({ paused: 'true' });

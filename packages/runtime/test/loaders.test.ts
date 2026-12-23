@@ -135,3 +135,50 @@ test('loadVfxBank rejects a malformed core bank shape', async () => {
       error instanceof Error && /(shape|required|missing|assets|object)/i.test(error.message),
   );
 });
+
+test('loadVfxBank rejects an empty VFX asset object with the asset id and field', async () => {
+  const loadVfxBank = requireLoader<VfxBank>('loadVfxBank');
+  const body = { schemaVersion: 'vfx-bank/1', assets: { empty_asset: {} } };
+  const fetchImpl = stubFetch(() => jsonResponse(body), []);
+  await assert.rejects(
+    loadVfxBank('https://pxs.test/vfx/empty-asset.json', undefined, fetchImpl),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message.includes('invalid VFX bank shape from https://pxs.test/vfx/empty-asset.json') &&
+      error.message.includes('"empty_asset"') &&
+      error.message.includes('schemaVersion'),
+  );
+});
+
+test('loadVfxBank rejects a VFX asset with zero frame duration', async () => {
+  const loadVfxBank = requireLoader<VfxBank>('loadVfxBank');
+  const body = structuredClone(VFX_FIXTURE);
+  const assets = body.assets as Record<string, Record<string, unknown>>;
+  assets.vfx_slash_arc!.frameDurationMs = 0;
+  const fetchImpl = stubFetch(() => jsonResponse(body), []);
+  await assert.rejects(
+    loadVfxBank('https://pxs.test/vfx/zero-duration.json', undefined, fetchImpl),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message.includes('invalid VFX bank shape from https://pxs.test/vfx/zero-duration.json') &&
+      error.message.includes('"vfx_slash_arc"') &&
+      error.message.includes('frameDurationMs'),
+  );
+});
+
+test('loadVfxBank rejects a VFX asset with a malformed strip', async () => {
+  const loadVfxBank = requireLoader<VfxBank>('loadVfxBank');
+  const body = structuredClone(VFX_FIXTURE);
+  const assets = body.assets as Record<string, Record<string, unknown>>;
+  const strip = assets.vfx_slash_arc!.strip as Record<string, unknown>;
+  strip.width = 0;
+  const fetchImpl = stubFetch(() => jsonResponse(body), []);
+  await assert.rejects(
+    loadVfxBank('https://pxs.test/vfx/malformed-strip.json', undefined, fetchImpl),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message.includes('invalid VFX bank shape from https://pxs.test/vfx/malformed-strip.json') &&
+      error.message.includes('"vfx_slash_arc"') &&
+      error.message.includes('strip.width'),
+  );
+});
