@@ -1233,14 +1233,14 @@ test('canvas demo drops helmet option, drives schema-supported attributes, and p
   weaponSelect.value = 'iron_sword';
   weaponSelect.dispatch('change');
   const offHandSelect = harness.byId('off-hand-select');
-  offHandSelect.value = 'iron_sword';
+  offHandSelect.value = 'silver_rapier';
   offHandSelect.dispatch('change');
   let snap = harness.snapshot() as { parity: boolean; slots: Record<string, string | null>; errors: string[] };
   assert.equal(harness.stage.attrs['main-hand'], 'iron_sword');
-  assert.equal(harness.stage.attrs['off-hand'], 'iron_sword');
+  assert.equal(harness.stage.attrs['off-hand'], 'silver_rapier');
   assert.equal(harness.stage.attrs.weapon, undefined, 'demo drives additive main-hand instead of legacy weapon attribute');
   assert.equal(snap.slots.hand_R, 'iron_sword');
-  assert.equal(snap.slots.hand_L, 'iron_sword');
+  assert.equal(snap.slots.hand_L, 'silver_rapier');
   assert.equal(snap.parity, true);
 
   // Switch to handless quadruped schema: no hand attributes or hand controls, only float/back/headgear.
@@ -1264,14 +1264,14 @@ test('canvas demo drops helmet option, drives schema-supported attributes, and p
   backSelect.value = 'mini_pack';
   backSelect.dispatch('change');
   const floatSelect = harness.byId('float-weapon-select');
-  floatSelect.value = 'mini_pack';
+  floatSelect.value = 'spirit_bell';
   floatSelect.dispatch('change');
   snap = harness.snapshot() as typeof snap;
   assert.deepEqual(Object.keys(snap.slots).sort(), ['back', 'headgear', 'weapon_float']);
   assert.equal(snap.slots.back, 'mini_pack');
-  assert.equal(snap.slots.weapon_float, 'mini_pack');
+  assert.equal(snap.slots.weapon_float, 'spirit_bell');
   assert.equal(harness.stage.attrs.back, 'mini_pack');
-  assert.equal(harness.stage.attrs['float-weapon'], 'mini_pack');
+  assert.equal(harness.stage.attrs['float-weapon'], 'spirit_bell');
   assert.equal(snap.parity, true);
   assert.deepEqual(snap.errors, []);
 
