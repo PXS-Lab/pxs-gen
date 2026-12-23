@@ -8,8 +8,7 @@
     "rewriteRelativeImportExtensions": true
   },
   "include": [
-    "packages/protocol/src/**/*.ts",
-    "packages/pixel/src/**/*.ts",
+    "packages/index.ts",
     "packages/runtime/src/**/*.ts",
     "packages/render-canvas2d/src/**/*.ts"
   ]

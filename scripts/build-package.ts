@@ -1,6 +1,6 @@
 /**
- * Emits the four publishable subpath trees to dist/ (or PXS_GEN_DIST_DIR) and
- * rewrites workspace specifiers and .ts relative extensions for external ESM consumption.
+ * Emits the root package barrel and core subpath trees to dist/ (or PXS_GEN_DIST_DIR)
+ * and rewrites workspace specifiers and .ts relative extensions for external ESM consumption.
  */
 
 import {
@@ -18,6 +18,8 @@ import {
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+
+import { CORE_SUBPATHS } from './release-packages.ts';
 
 const REPO_ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const CONFIG_PATH = join(REPO_ROOT, 'tsconfig.build.json');
@@ -102,7 +104,6 @@ if (isWithin(DIST_DIR, VIEWER_DIST_DIR) || isWithin(VIEWER_DIST_DIR, DIST_DIR)) 
     `unsafe build output roots: PXS_GEN_DIST_DIR "${DIST_DIR}" and PXS_GEN_VIEWER_DIST_DIR "${VIEWER_DIST_DIR}" must not coincide or be nested`,
   );
 }
-const SUBPATHS = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
 
 const parsed = ts.getParsedCommandLineOfConfigFile(CONFIG_PATH, {}, {
   ...ts.sys,
@@ -137,7 +138,7 @@ function emittedFiles(dir: string): string[] {
   return out.sort();
 }
 
-const SPECIFIER_RE = /(['"])(@pxs-gen\/(?:protocol|pixel|runtime|render-canvas2d))(['"])/g;
+const SPECIFIER_RE = /(['"])(@pxs-gen\/(?:runtime|render-canvas2d))(['"])/g;
 const RELATIVE_TS_RE = /(['"])(\.[^'"\n]*?)\.ts(['"])/g;
 
 for (const file of emittedFiles(DIST_DIR)) {
@@ -150,18 +151,15 @@ for (const file of emittedFiles(DIST_DIR)) {
   if (after !== before) writeFileSync(file, after);
 }
 
-for (const name of SUBPATHS) {
+for (const suffix of ['index.js', 'index.d.ts']) {
+  readFileSync(join(DIST_DIR, suffix), 'utf8');
+}
+for (const name of CORE_SUBPATHS) {
   for (const suffix of ['index.js', 'index.d.ts']) {
     const expected = join(DIST_DIR, name, 'src', suffix);
     readFileSync(expected, 'utf8');
   }
 }
-
-cpSync(
-  join(REPO_ROOT, 'packages', 'protocol', 'src', 'v2-assets'),
-  join(DIST_DIR, 'protocol', 'src', 'v2-assets'),
-  { recursive: true },
-);
 
 if (BUILD_VIEWER_DIST) {
   rmSync(VIEWER_DIST_DIR, { recursive: true, force: true });
@@ -171,7 +169,10 @@ if (BUILD_VIEWER_DIST) {
     filter: (source) => !source.endsWith('.d.ts'),
   });
   copyFileSync(join(VIEWER_ASSETS_DIR, 'index.html'), join(VIEWER_DIST_DIR, 'index.html'));
-  for (const name of SUBPATHS) {
-    cpSync(join(DIST_DIR, name), join(VIEWER_DIST_DIR, 'vendor', name), { recursive: true });
+  const vendorDir = join(VIEWER_DIST_DIR, 'vendor');
+  mkdirSync(vendorDir, { recursive: true });
+  copyFileSync(join(DIST_DIR, 'index.js'), join(vendorDir, 'index.js'));
+  for (const name of CORE_SUBPATHS) {
+    cpSync(join(DIST_DIR, name), join(vendorDir, name), { recursive: true });
   }
 }
