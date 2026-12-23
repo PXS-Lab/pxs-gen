@@ -212,7 +212,7 @@ function expectedPlayerFor(bundle: RigCharacterBundle) {
   const player = createRigPlayer(bundle);
   player.setDirection(bundle.profile === 'side_chibi_64' ? 'R' : 'S');
   player.setOutfit(null);
-  player.setWeapon(null);
+  if (player.getSchema().primaryWeaponSlot !== null) player.setWeapon(null);
   player.setHat(null);
   player.setPalette('original');
   return player;

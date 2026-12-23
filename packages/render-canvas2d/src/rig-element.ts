@@ -52,8 +52,10 @@ const PXS_RIG_PLAYER_ATTRIBUTES = [
   'unified-outline',
 ] as const;
 
-/** Additive slot attributes are skipped during replay when absent so legacy weapon/hat survive. */
+/** Slot attributes are skipped during replay when absent so legacy weapon/hat survive and weaponless/hatless rigs mount cleanly. */
 const PXS_RIG_SLOT_ATTRIBUTES: Readonly<Record<string, true>> = {
+  weapon: true,
+  hat: true,
   'main-hand': true,
   'off-hand': true,
   'float-weapon': true,

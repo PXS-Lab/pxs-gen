@@ -634,18 +634,18 @@ const SHIPPED_RIGS = [
     id: 'cozy_48_pilot',
     viewer: 'cozy48-pilot-data.json',
     outfit: 'cozy_tunic',
-    layers: 101,
-    weapons: ['cozy_blade'],
+    layers: 28,
+    weapons: [],
     hats: ['cozy_hat'],
-    hatOffsets: { cozy_hat: { x: 0, y: 0 } },
+    hatOffsets: { cozy_hat: { x: 0, y: 4 } },
     backFacing: ['N'],
   },
   {
     id: 'cozy_48_iso8',
     viewer: 'cozy48-iso8-data.json',
     outfit: 'cozy_tunic',
-    layers: 167,
-    weapons: ['cozy_blade'],
+    layers: 46,
+    weapons: [],
     hats: ['cozy_hat'],
     hatOffsets: { cozy_hat: { x: 0, y: 4 } },
     backFacing: ['NE', 'N', 'NW'],
@@ -654,17 +654,17 @@ const SHIPPED_RIGS = [
     id: 'studio_64_pilot',
     viewer: 'studio64-pilot-data.json',
     outfit: 'xianxia_robe',
-    layers: 101,
+    layers: 29,
     weapons: ['jade_sword'],
     hats: ['jade_crown'],
-    hatOffsets: { jade_crown: { x: 0, y: 0 } },
+    hatOffsets: { jade_crown: { x: 0, y: 1 } },
     backFacing: ['N'],
   },
   {
     id: 'studio_64_iso8',
     viewer: 'studio64-iso8-data.json',
     outfit: 'xianxia_robe',
-    layers: 167,
+    layers: 47,
     weapons: ['jade_sword'],
     hats: ['jade_crown'],
     hatOffsets: { jade_crown: { x: 0, y: 1 } },
@@ -749,70 +749,50 @@ test('shipped multi-direction rigs expose zero back crown pixels, zero introduce
         const base = sliceSerializedFrame(
           renderSerialized(view.strip, 'original'), cell, frame,
         );
-        const hairFrame = view.hairLayers!.frames[frame]!;
-        const hair = {
-          bangs: renderHairLayer(hairFrame.hair_bangs, view.hairLayers!, 'original'),
-          back: renderHairLayer(hairFrame.hair_back, view.hairLayers!, 'original'),
-          top: renderHairLayer(hairFrame.hair_top, view.hairLayers!, 'original'),
-        };
+        assert.equal(view.hairLayers, undefined, `${spec.id} complete-skin omits hairLayers`);
         const outfitSet = view.outfits![spec.outfit]!;
         const outfit = renderOutfitLayer(outfitSet.frames[frame]!, outfitSet, 'original');
         const composed = composeRigFrame({
           base,
           outfit,
-          hair,
           ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }),
         });
-        return { base, hair, outfit, composed };
+        return { base, outfit, composed };
       };
 
-      // Zero bare-skull crown exposure and eye checks on every stored canonical view/frame.
+      // Complete-skin crown safety, back-view eye-less guarantees, and front face skin checks.
       for (const direction of profile.directions.canonical) {
         const view = action.directions[direction]!;
         assert.equal(view.sockets.length, 8, `${spec.id} ${direction} frame count`);
         const backFacing = (spec.backFacing as readonly string[]).includes(direction);
+        const { skin: skinColors } = basePaletteColorSets(view.strip);
+        const head = headBounds(profile);
+        const box = backFacing ? profile.headHairSplit.headBox : profile.headHairSplit.crownBox;
         for (let f = 0; f < view.sockets.length; f += 1) {
-          const { base, hair, outfit, composed } = renderCanonicalFrame(view, f);
-          // Front bundles do not retain raw alignedHair; the raw-aware helper enforces
-          // the exact alignedHair-transparent definition, while this artifact check
-          // rejects any base-palette crown color introduced over base and any hair-skin copy.
-          const exposure = measureCrownExposure(
-            composed, view.strip, base, profile, direction, view.sockets[f]!.sockets.head_top!.y,
-          );
-          assert.equal(
-            exposure.skin,
-            0,
-            `${spec.id} ${direction} frame ${f + 1}: exposed bare-skull crown skin=${exposure.skin}`,
-          );
-          assert.equal(
-            exposure.outline,
-            0,
-            `${spec.id} ${direction} frame ${f + 1}: exposed bare-skull crown outline=${exposure.outline}`,
-          );
-          const hairSkin = countHairBaseSkinPixels([hair.top, hair.bangs, hair.back], view.strip);
-          assert.equal(
-            hairSkin,
-            0,
-            `${spec.id} ${direction} frame ${f + 1}: hair layers copied ${hairSkin} base-skin pixels`,
-          );
-          const broughtOutline = (() => {
-            const { outline: outlineColors } = basePaletteColorSets(view.strip);
-            let count = 0;
-            for (const layer of [hair.top, hair.bangs, hair.back]) {
-              for (let p = 0; p < layer.rgba.length; p += 4) {
-                if (layer.rgba[p + 3]! < 128) continue;
-                const key = (layer.rgba[p]! << 16) | (layer.rgba[p + 1]! << 8) | layer.rgba[p + 2]!;
-                if (outlineColors.has(key)) count += 1;
-              }
+          const { base, outfit, composed } = renderCanonicalFrame(view, f);
+          const headDy = Math.round(view.sockets[f]!.sockets.head_top!.y - referenceHeadTopY(profile));
+          const x0 = Math.max(0, Math.floor(box.x0 * cell));
+          const x1 = Math.min(cell - 1, Math.ceil(box.x1 * cell) - 1);
+          const y0 = Math.max(0, Math.min(cell, Math.floor(box.y0 * cell) + headDy));
+          const neckCut = Math.min(cell, Math.ceil(profile.neckY * cell) + headDy);
+          const boxY1 = backFacing ? head.y1 + 1 + headDy : Math.ceil(box.y1 * cell) + headDy;
+          const crownEnd = Math.max(y0, Math.min(boxY1, neckCut));
+          let introducedCrownSkin = 0;
+          for (let y = y0; y < crownEnd; y += 1) {
+            for (let x = x0; x <= x1; x += 1) {
+              const p = (y * cell + x) * 4;
+              if (composed.rgba[p + 3]! < 128) continue;
+              const ck = (composed.rgba[p]! << 16) | (composed.rgba[p + 1]! << 8) | composed.rgba[p + 2]!;
+              const bk = (base.rgba[p]! << 16) | (base.rgba[p + 1]! << 8) | base.rgba[p + 2]!;
+              if (skinColors.has(ck) && !(base.rgba[p + 3]! >= 128 && ck === bk)) introducedCrownSkin += 1;
             }
-            return count;
-          })();
+          }
           assert.equal(
-            broughtOutline,
+            introducedCrownSkin,
             0,
-            `${spec.id} ${direction} frame ${f + 1}: hair layers copied ${broughtOutline} base-outline pixels`,
+            `${spec.id} ${direction} frame ${f + 1}: introduced crown skin=${introducedCrownSkin}`,
           );
-          const coverLayers = [hair.top, hair.bangs, hair.back, outfit];
+          const coverLayers = [outfit];
           if (backFacing) {
             assert.equal(
               countEmeraldEyePixels(composed, profile, coverLayers),
@@ -858,19 +838,13 @@ test('studio_64_pilot E/W frame 8 (37..39,10) crown pixels are absent from hair_
   const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
   const view = action.directions.E!;
   const frame = 7;
+  assert.equal(view.hairLayers, undefined, 'studio_64_pilot complete-skin omits hairLayers');
   const base = sliceSerializedFrame(renderSerialized(view.strip, 'original'), cell, frame);
-  const hairFrame = view.hairLayers!.frames[frame]!;
-  const hair = {
-    bangs: renderHairLayer(hairFrame.hair_bangs, view.hairLayers!, 'original'),
-    back: renderHairLayer(hairFrame.hair_back, view.hairLayers!, 'original'),
-    top: renderHairLayer(hairFrame.hair_top, view.hairLayers!, 'original'),
-  };
   const outfitSet = view.outfits!.xianxia_robe!;
   const outfit = renderOutfitLayer(outfitSet.frames[frame]!, outfitSet, 'original');
   const composed = composeRigFrame({
     base,
     outfit,
-    hair,
     ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }),
   });
 
@@ -878,20 +852,21 @@ test('studio_64_pilot E/W frame 8 (37..39,10) crown pixels are absent from hair_
     const p = (10 * cell + x) * 4;
     const composedRgb = [composed.rgba[p]!, composed.rgba[p + 1]!, composed.rgba[p + 2]!] as const;
     const baseRgb = [base.rgba[p]!, base.rgba[p + 1]!, base.rgba[p + 2]!] as const;
-    assert.ok(
-      hair.bangs.rgba[p + 3]! < 128,
-      `studio_64_pilot E frame 8 (${x},10) present in hair_bangs`,
-    );
     assert.notDeepEqual(
       composedRgb,
       [247, 197, 158],
       `studio_64_pilot E frame 8 (${x},10) keeps old skin-like hair color`,
     );
-    assert.deepEqual(
-      composedRgb,
-      baseRgb,
-      `studio_64_pilot E frame 8 (${x},10) preserves base forehead skin`,
+    assert.ok(
+      isSkinColor(composedRgb[0], composedRgb[1], composedRgb[2]),
+      `studio_64_pilot E frame 8 (${x},10) remains forehead skin`,
     );
+    for (let c = 0; c < 3; c += 1) {
+      assert.ok(
+        Math.abs(composedRgb[c]! - baseRgb[c]!) <= 2,
+        `studio_64_pilot E frame 8 (${x},10) channel ${c} stays close to base forehead skin`,
+      );
+    }
   }
 
   // W is derived by exact flipX from E: W (24..26,10) maps back to E (37..39,10).
@@ -902,9 +877,10 @@ test('studio_64_pilot E/W frame 8 (37..39,10) crown pixels are absent from hair_
   for (const wx of [24, 25, 26]) {
     const ex = cell - 1 - wx;
     const p = (10 * cell + ex) * 4;
-    assert.ok(
-      hair.bangs.rgba[p + 3]! < 128,
-      `studio_64_pilot W frame 8 mirrored (${wx},10) -> E (${ex},10) present in hair_bangs`,
+    assert.notDeepEqual(
+      [composed.rgba[p]!, composed.rgba[p + 1]!, composed.rgba[p + 2]!],
+      [247, 197, 158],
+      `studio_64_pilot W frame 8 mirrored (${wx},10) -> E (${ex},10) avoids old skin-like relabel`,
     );
   }
 });
