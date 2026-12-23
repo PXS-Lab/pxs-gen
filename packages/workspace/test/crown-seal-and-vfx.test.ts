@@ -755,6 +755,7 @@ test('shipped multi-direction rigs expose zero back crown pixels, zero introduce
         const composed = composeRigFrame({
           base,
           outfit,
+          completeSkin: true,
           ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }),
         });
         return { base, outfit, composed };
@@ -845,6 +846,7 @@ test('studio_64_pilot E/W frame 8 (37..39,10) crown pixels are absent from hair_
   const composed = composeRigFrame({
     base,
     outfit,
+    completeSkin: true,
     ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }),
   });
 

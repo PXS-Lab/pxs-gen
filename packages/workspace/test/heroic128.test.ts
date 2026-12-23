@@ -304,6 +304,7 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
     const composed = composeRigFrame({
       base,
       outfit,
+      completeSkin: true,
       ...(nView.zOrder === undefined ? {} : { zOrder: nView.zOrder }),
     });
     const completeFrame = nPlayer.renderFrame();
@@ -320,6 +321,7 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
       [],
       `N frame ${frame + 1} has zero uncovered base dark eye pixels`,
     );
+    assert.deepEqual(composed.rgba, completeFrame.rgba, `N frame ${frame + 1} matches runtime complete-skin render`);
     nPlayer.step(action.frameDurationMs);
   }
 

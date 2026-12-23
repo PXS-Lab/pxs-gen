@@ -434,7 +434,7 @@ test('real cozy N zOrder draws hair_back/hair_top above base/outfit and omits ha
   const markerOutfit = solid(COZY.cell, COZY.cell, GREEN);
   const clearHair = solid(COZY.cell, COZY.cell, CLEAR);
   const backMarker = solid(COZY.cell, COZY.cell, CLEAR);
-  backMarker.rgba.set(BLUE, (20 * COZY.cell + 20) * 4);
+  backMarker.rgba.set(BLUE, (18 * COZY.cell + 18) * 4);
   const topMarker = solid(COZY.cell, COZY.cell, CLEAR);
   topMarker.rgba.set(BLUE, (20 * COZY.cell + 20) * 4);
   topMarker.rgba.set(MAGENTA, (22 * COZY.cell + 22) * 4);
@@ -446,7 +446,8 @@ test('real cozy N zOrder draws hair_back/hair_top above base/outfit and omits ha
     hair: { bangs: bangsMarker, back: backMarker, top: topMarker },
     zOrder,
   });
-  assert.deepEqual(pixel(omittedMarker, 20, 20), [...BLUE], 'synthetic hair_back/hair_top draw above base/outfit in N zOrder');
+  assert.deepEqual(pixel(omittedMarker, 18, 18), [...BLUE], 'synthetic hair_back draws independently above base/outfit in N zOrder');
+  assert.deepEqual(pixel(omittedMarker, 20, 20), [...BLUE], 'synthetic hair_top draws above base/outfit in N zOrder');
   assert.deepEqual(pixel(omittedMarker, 22, 22), [...MAGENTA], 'synthetic hair_top draws above base/outfit in N zOrder');
   assert.deepEqual(pixel(omittedMarker, 24, 24), [...GREEN], 'synthetic hair_bangs marker suppressed by N zOrder');
   const defaultMarker = composeRigFrame({
