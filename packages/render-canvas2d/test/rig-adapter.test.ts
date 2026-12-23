@@ -185,8 +185,10 @@ function loadRig(name: string): RigCharacterBundle {
 
 const sideRig = loadRig('side_chibi_64_mvp');
 const cozyRig = loadRig('cozy_48_pilot');
+const quadRig = loadRig('quad_pet_64_shiba');
 const sideRigWithHat = structuredClone(sideRig);
 sideRigWithHat.hats.cozy_hat = structuredClone(cozyRig.hats.cozy_hat!);
+sideRigWithHat.weapons.mini_pack = structuredClone(quadRig.weapons.mini_pack!);
 const studioRig = loadRig('studio_64_pilot');
 
 interface MockRigElement extends MockHTMLElement {
@@ -477,17 +479,17 @@ test('<pxs-rig> replays additive slot attributes before connect, updates them, c
     weapon: 'iron_sword',
     hat: 'cozy_hat',
     'main-hand': 'crystal_staff',
-    'off-hand': 'iron_sword',
-    'float-weapon': 'crystal_staff',
-    'back': 'iron_sword',
+    'off-hand': 'silver_rapier',
+    'float-weapon': 'spirit_grimoire',
+    'back': 'mini_pack',
   });
   const expectedReplay = expectedPlayerFor(sideRigWithHat);
   expectedReplay.setWeapon('iron_sword');
   expectedReplay.setHat('cozy_hat');
   expectedReplay.setMainHand('crystal_staff');
-  expectedReplay.setOffHand('iron_sword');
-  expectedReplay.setFloatWeapon('crystal_staff');
-  expectedReplay.setBack('iron_sword');
+  expectedReplay.setOffHand('silver_rapier');
+  expectedReplay.setFloatWeapon('spirit_grimoire');
+  expectedReplay.setBack('mini_pack');
   raf.tick(0);
   expectedReplay.step(0);
   assert.deepEqual(
@@ -520,9 +522,9 @@ test('<pxs-rig> replays additive slot attributes before connect, updates them, c
 
   const steps: Array<[string, string | null, () => void]> = [
     ['main-hand', 'iron_sword', () => expected.setMainHand('iron_sword')],
-    ['off-hand', 'crystal_staff', () => expected.setOffHand('crystal_staff')],
-    ['float-weapon', 'iron_sword', () => expected.setFloatWeapon('iron_sword')],
-    ['back', 'crystal_staff', () => expected.setBack('crystal_staff')],
+    ['off-hand', 'silver_rapier', () => expected.setOffHand('silver_rapier')],
+    ['float-weapon', 'spirit_grimoire', () => expected.setFloatWeapon('spirit_grimoire')],
+    ['back', 'mini_pack', () => expected.setBack('mini_pack')],
     ['main-hand', null, () => expected.setMainHand(null)],
     ['off-hand', null, () => expected.setOffHand(null)],
     ['float-weapon', null, () => expected.setFloatWeapon(null)],

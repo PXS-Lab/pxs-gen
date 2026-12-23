@@ -168,7 +168,8 @@ export function quantizeToIndexed(
   options: QuantizeOptions = {},
 ): IndexedImage {
   const total = width * height;
-  const targetK = Math.max(8, Math.min(24, Math.round(options.colors ?? 16)));
+  const rawColors = options.colors !== undefined && Number.isFinite(options.colors) ? options.colors : 16;
+  const targetK = Math.max(8, Math.min(24, Math.round(rawColors)));
   const iterations = Math.max(0, Math.min(12, options.iterations ?? 4));
   const sampleLimit = Math.max(256, options.sampleLimit ?? 24000);
   const opaque: number[] = [];

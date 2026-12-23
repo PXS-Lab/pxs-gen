@@ -150,6 +150,14 @@ test('setLoadout applies non-hand slots then hand_R then hand_L with 2H reservat
       spec.id === 'back' ? { ...spec, reservedByTwoHand: true } : spec,
     ),
   };
+  bundle.weapons.iron_sword = {
+    ...bundle.weapons.iron_sword!,
+    compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
+  };
+  bundle.weapons.knight_greatsword = {
+    ...bundle.weapons.knight_greatsword!,
+    compatibleSlots: ['hand_R', 'hand_L'],
+  };
 
   const mainTwoHand = createRigPlayer(bundle);
   assert.equal(mainTwoHand.setLoadout({
@@ -182,10 +190,10 @@ test('setLoadout applies non-hand slots then hand_R then hand_L with 2H reservat
 
   const bothOneHand = createRigPlayer(bundle);
   bothOneHand.setLoadout({ weapon_float: 'spirit_grimoire' });
-  bothOneHand.setLoadout({ hand_R: 'iron_sword', hand_L: 'silver_whip' });
+  bothOneHand.setLoadout({ hand_R: 'iron_sword', hand_L: 'twin_dagger' });
   assert.deepEqual(bothOneHand.getSlots(), {
     hand_R: 'iron_sword',
-    hand_L: 'silver_whip',
+    hand_L: 'twin_dagger',
     weapon_float: 'spirit_grimoire',
     headgear: null,
     back: null,
@@ -273,9 +281,9 @@ test('mutating setters are chainable and return the same player', () => {
     player.setDirection('L'),
     player.setOutfit('mage_robe'),
     player.setSlot('hand_R', 'iron_sword'),
-    player.setLoadout({ hand_L: 'silver_whip', weapon_float: 'spirit_grimoire' }),
+    player.setLoadout({ hand_L: 'twin_dagger', weapon_float: 'spirit_grimoire' }),
     player.setMainHand('iron_sword'),
-    player.setOffHand('silver_whip'),
+    player.setOffHand('twin_dagger'),
     player.setFloatWeapon('spirit_grimoire'),
     player.setBack(null),
     player.setWeapon('crystal_staff'),

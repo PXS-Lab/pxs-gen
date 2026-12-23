@@ -65,6 +65,8 @@ export interface SerializedLayerSet {
 export interface SerializedOutfitInfo {
   id: string;
   label: string;
+  /** Outfit composition mode; absent defaults to 'layered' for backward compatibility. */
+  composition?: 'complete' | 'layered';
   /** Outfit coverage; defaults to 'body'. */
   coverage?: 'body' | 'full_head';
   /** Hair/head occlusion; defaults to 'none' for body and 'full' for full_head. */
@@ -259,6 +261,10 @@ export interface RawOutfitInput {
   rawPaths?: Record<string, string>;
   /** Per-action, per-direction raw sheet path(s) for multi-direction actions. */
   directionRawPaths?: Record<string, Record<string, string | readonly string[]>>;
+  /** Outfit composition mode; defaults to 'layered'. */
+  composition?: 'complete' | 'layered';
+  /** Target palette size for this outfit (clamped to [8, 24]). Defaults to 24 for 'complete', 16 for 'layered'. */
+  paletteColors?: number;
   /** Outfit coverage; defaults to 'body'. */
   coverage?: 'body' | 'full_head';
   /** Hair/head occlusion; defaults to 'none' for body and 'full' for full_head. */
@@ -296,6 +302,12 @@ export interface CompileRigInput {
   outfits?: readonly RawOutfitInput[];
   defaultOutfit?: string;
   gear: readonly RawGearInput[];
+  /** Omit hair layer extraction, diffing, quantization, and serialization. Defaults to baseComposition === 'complete'. */
+  omitHairLayers?: boolean;
+  /** Base strip composition mode. 'complete' defaults base quantization cap to 24 and omits hair layers unless overridden. */
+  baseComposition?: 'complete' | 'layered';
+  /** Outfit id used to derive silhouette sockets when keyframes are omitted (defaults to first complete outfit). */
+  socketReferenceOutfitId?: string;
 }
 
 export function decodeSpriteIndices(sprite: Pick<SerializedIndexedSprite, 'width' | 'height' | 'indices' | 'codec'>): Uint8Array {
@@ -1183,6 +1195,7 @@ interface ActionRuntime {
   hairLayerFrames: Array<{ bangs: RgbaSprite; back: RgbaSprite; top: RgbaSprite }>;
   frameHeadDys: number[];
   priorIds: Uint8Array[];
+  rawPartIds?: Uint8Array[];
   outfitFrames: Record<string, RgbaSprite[]>;
   outfitShifts: Record<string, Array<{ dx: number; dy: number }>>;
   hairShifts: Array<{ dx: number; dy: number }>;
@@ -1242,8 +1255,8 @@ async function extractAndStitchCards(
   };
 }
 
-/** Full-frame Z3 outfit layer for quadrupeds; no humanoid neckY collar clipping. */
-function copyQuadOutfitFrame(frame: RgbaSprite, cell: number): RgbaSprite {
+/** Full-frame copy for complete skins and quadrupeds; zero dilation or neckY clipping. */
+function copyCompleteOutfitFrame(frame: RgbaSprite, cell: number): RgbaSprite {
   const out = emptyCellFrame(cell);
   for (let p = 0; p < cell * cell; p += 1) {
     const s = p * 4;
@@ -1251,6 +1264,35 @@ function copyQuadOutfitFrame(frame: RgbaSprite, cell: number): RgbaSprite {
     copyPixel(out.rgba, s, frame.rgba, s);
   }
   return out;
+}
+
+const copyQuadOutfitFrame = copyCompleteOutfitFrame;
+
+/** Extracts one outfit's raw strip for an action/direction and validates dimensions against the base strip. */
+async function extractOutfitRawStrip(
+  outfit: RawOutfitInput,
+  entry: ActionRuntime,
+  profile: RigProfile,
+  archetype: Archetype,
+  cell: number,
+  autoPitch: boolean,
+  isQuad: boolean,
+): Promise<RgbaSprite> {
+  const rawPathValue = entry.multiDir
+    ? outfit.directionRawPaths?.[entry.id]?.[entry.direction!]
+    : outfit.rawPaths?.[entry.id];
+  if (!rawPathValue || (Array.isArray(rawPathValue) && rawPathValue.length === 0)) {
+    throw new Error(`outfit ${outfit.id} is missing raw sheet for action ${entry.key}`);
+  }
+  const layout = entry.multiDir || isQuad ? profile.virtualGrid.layout : '1x4';
+  const extractedStrip = entry.multiDir && layout === '1x4' && Array.isArray(rawPathValue)
+    ? (await extractAndStitchCards(rawPathValue, cell, { archetype, layout: '1x4', autoPitch, preserveAirLift: entry.preserveAirLift }, `outfit ${outfit.id} action ${entry.key}`)).strip
+    : extractNb3(decodePng(await readFile(rawPathValue as string), { maxDimension: 8192 }), { archetype, layout, autoPitch, preserveAirLift: entry.preserveAirLift }).strip;
+  if (extractedStrip.width !== entry.baseStrip.width || extractedStrip.height !== cell) {
+    const rawLabel = Array.isArray(rawPathValue) ? rawPathValue.join(', ') : rawPathValue;
+    throw new Error(`outfit ${outfit.id} action ${entry.key} raw sheet ${rawLabel} (${extractedStrip.width}x${extractedStrip.height}) does not match base strip (${entry.baseStrip.width}x${cell})`);
+  }
+  return extractedStrip;
 }
 
 function sliceQuantizedFrame(
@@ -1275,6 +1317,50 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
   const archetype: Archetype = PROFILE_ARCHETYPE[profile.id] ?? profile.id as Archetype;
   const autoPitch = profile.perspective.kind === 'side2';
   const isQuad = profile.perspective.kind === 'quad_iso8';
+  if (
+    input.baseComposition !== undefined
+    && input.baseComposition !== 'complete'
+    && input.baseComposition !== 'layered'
+  ) {
+    throw new Error(`baseComposition must be "complete" or "layered" (got ${String(input.baseComposition)})`);
+  }
+  const omitHairLayers = input.omitHairLayers ?? (input.baseComposition === 'complete');
+  const basePaletteColors = input.baseComposition === 'complete' ? 24 : 16;
+  const outfitsInput = input.outfits ?? [];
+  const seenOutfitIds = new Set<string>();
+  for (const outfit of outfitsInput) {
+    if (seenOutfitIds.has(outfit.id)) {
+      throw new Error(`duplicate outfit id "${outfit.id}"`);
+    }
+    seenOutfitIds.add(outfit.id);
+    if (
+      outfit.composition !== undefined
+      && outfit.composition !== 'complete'
+      && outfit.composition !== 'layered'
+    ) {
+      throw new Error(`outfit "${outfit.id}" composition must be "complete" or "layered" (got ${String(outfit.composition)})`);
+    }
+    if (
+      outfit.paletteColors !== undefined
+      && (
+        typeof outfit.paletteColors !== 'number'
+        || !Number.isFinite(outfit.paletteColors)
+        || !Number.isInteger(outfit.paletteColors)
+        || outfit.paletteColors < 8
+        || outfit.paletteColors > 24
+      )
+    ) {
+      throw new Error(`outfit "${outfit.id}" paletteColors must be an integer between 8 and 24 (got ${String(outfit.paletteColors)})`);
+    }
+  }
+  if (input.socketReferenceOutfitId !== undefined) {
+    const matched = outfitsInput.some((outfit) => outfit.id === input.socketReferenceOutfitId);
+    if (!matched) {
+      throw new Error(`socketReferenceOutfitId "${input.socketReferenceOutfitId}" does not match any outfit in input.outfits`);
+    }
+  }
+  const socketRefOutfitId = input.socketReferenceOutfitId
+    ?? outfitsInput.find((outfit) => (outfit.composition ?? 'layered') === 'complete')?.id;
   const runtime: ActionRuntime[] = [];
   const canonicalDirections = profile.directions.canonical;
 
@@ -1309,7 +1395,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         });
       }
     } else {
-      if (!isQuad && !action.rawPath) throw new Error(`action "${action.id}" is missing rawPath`);
+      if (!isQuad && !omitHairLayers && !action.rawPath) throw new Error(`action "${action.id}" is missing rawPath`);
       if (!action.baseRawPath) throw new Error(`action "${action.id}" is missing baseRawPath`);
       if (!action.keyframes) throw new Error(`action "${action.id}" requires keyframes when directions is absent`);
       directionInputs.push({
@@ -1366,7 +1452,10 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
 
       let hairShifts: Array<{ dx: number; dy: number }>;
       let hairAlignedFrames: RgbaSprite[];
-      if (isQuad) {
+      if (omitHairLayers) {
+        hairShifts = baseFrames.map(() => ({ dx: 0, dy: 0 }));
+        hairAlignedFrames = [];
+      } else if (isQuad) {
         const hairPaths = directionInput.rawPaths ?? (directionInput.rawPath === undefined ? [] : [directionInput.rawPath]);
         if (hairPaths.length > 0) {
           const basePaths = directionInput.baseRawPaths ?? (directionInput.baseRawPath === undefined ? [] : [directionInput.baseRawPath]);
@@ -1413,17 +1502,25 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
 
       const sockets: FrameSockets[] = [];
       const priorIds: Uint8Array[] = [];
+      let rawPartIds: Uint8Array[] | undefined;
       const socketsDerived = keyframes === undefined || isQuad;
       if (keyframes !== undefined && !isQuad) {
+        rawPartIds = [];
         keyframes.frames.forEach((kf, f) => {
           const emitted = renderSide2Frame(kf, profile, f, action.id);
           sockets.push({ frame: f + 1, sockets: emitted.sockets });
+          rawPartIds!.push(emitted.partIds);
           priorIds.push(alignPriorMask(emitted.partIds, baseFrames[f]!.rgba, cell));
         });
       } else {
         for (let f = 0; f < frameCount; f += 1) {
-          const derived = deriveSilhouetteSockets(baseFrames[f]!, profile, cell, directionInput.direction ?? '', action.id, f);
-          sockets.push({ ...derived, frame: f + 1 });
+          if (socketRefOutfitId === undefined) {
+            const derived = deriveSilhouetteSockets(baseFrames[f]!, profile, cell, directionInput.direction ?? '', action.id, f);
+            sockets.push({ ...derived, frame: f + 1 });
+          } else {
+            // Overwritten below once the socket reference outfit is extracted.
+            sockets.push({ frame: f + 1, sockets: {} });
+          }
           priorIds.push(new Uint8Array(cell * cell));
         }
       }
@@ -1445,6 +1542,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         hairLayerFrames: [],
         frameHeadDys: [],
         priorIds,
+        ...(rawPartIds === undefined ? {} : { rawPartIds }),
         outfitFrames: {},
         outfitShifts: {},
         hairShifts,
@@ -1473,6 +1571,68 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     lockHeadTopSockets(group.map((entry) => ({ strip: entry.baseStrip, sockets: entry.sockets })), profile, cell);
   }
 
+  const outfitCatalog: Record<string, SerializedOutfitInfo> = {};
+  for (const outfit of outfitsInput) {
+    const composition = outfit.composition ?? 'layered';
+    const coverage = outfit.coverage ?? 'body';
+    const defaultHeadOcclude = coverage === 'full_head' ? 'full' : 'none';
+    const defaultSuppressesHeadgear = coverage === 'full_head';
+    const info: SerializedOutfitInfo = { id: outfit.id, label: outfit.label };
+    if (composition !== 'layered') info.composition = composition;
+    if (coverage !== 'body') info.coverage = coverage;
+    if (outfit.headOcclude !== undefined && outfit.headOcclude !== defaultHeadOcclude) info.headOcclude = outfit.headOcclude;
+    if (outfit.suppressesHeadgear !== undefined && outfit.suppressesHeadgear !== defaultSuppressesHeadgear) info.suppressesHeadgear = outfit.suppressesHeadgear;
+    outfitCatalog[outfit.id] = info;
+  }
+
+  // Extract complete outfits (and cache raw strip for a layered socketReferenceOutfitId) before socket derivation.
+  const preExtractedOutfitStrips = new Map<string, Map<string, RgbaSprite>>();
+  for (const outfit of outfitsInput) {
+    const isComplete = (outfit.composition ?? 'layered') === 'complete';
+    if (!isComplete && outfit.id !== socketRefOutfitId) continue;
+    for (const entry of runtime) {
+      const extractedStrip = await extractOutfitRawStrip(outfit, entry, profile, archetype, cell, autoPitch, isQuad);
+      if (isComplete) {
+        const shifts: Array<{ dx: number; dy: number }> = [];
+        const frames: RgbaSprite[] = [];
+        for (let f = 0; f < entry.baseFrames.length; f += 1) {
+          shifts.push({ dx: 0, dy: 0 });
+          frames.push(copyCompleteOutfitFrame(sliceFrameFromStrip(extractedStrip, cell, f), cell));
+        }
+        entry.outfitFrames[outfit.id] = frames;
+        entry.outfitShifts[outfit.id] = shifts;
+      } else {
+        let stripsForOutfit = preExtractedOutfitStrips.get(outfit.id);
+        if (stripsForOutfit === undefined) {
+          stripsForOutfit = new Map<string, RgbaSprite>();
+          preExtractedOutfitStrips.set(outfit.id, stripsForOutfit);
+        }
+        stripsForOutfit.set(entry.key, extractedStrip);
+      }
+    }
+  }
+
+  // Derive silhouette sockets from the socket reference outfit (when present) before computing frameHeadDys.
+  if (socketRefOutfitId !== undefined) {
+    for (const entry of runtime) {
+      if (!entry.socketsDerived) continue;
+      const refOutfitFrames = entry.outfitFrames[socketRefOutfitId];
+      const cachedStrip = preExtractedOutfitStrips.get(socketRefOutfitId)?.get(entry.key);
+      if (refOutfitFrames && refOutfitFrames.length === entry.baseFrames.length) {
+        for (let f = 0; f < entry.baseFrames.length; f += 1) {
+          const derived = deriveSilhouetteSockets(refOutfitFrames[f]!, profile, cell, entry.direction ?? '', entry.id, f);
+          entry.sockets[f] = { ...derived, frame: f + 1 };
+        }
+      } else if (cachedStrip) {
+        for (let f = 0; f < entry.baseFrames.length; f += 1) {
+          const refFrame = sliceFrameFromStrip(cachedStrip, cell, f);
+          const derived = deriveSilhouetteSockets(refFrame, profile, cell, entry.direction ?? '', entry.id, f);
+          entry.sockets[f] = { ...derived, frame: f + 1 };
+        }
+      }
+    }
+  }
+
   // Per-frame head tracking: hair/outfit splits follow each frame's locked head_top.y
   // so airborne/crouched frames keep the collar and chin on the correct side of neckY.
   const refHeadTopY = referenceHeadTopY(profile);
@@ -1481,10 +1641,14 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       const headTop = frame.sockets.head_top;
       return headTop ? Math.round(headTop.y - refHeadTopY) : 0;
     });
-    entry.hairLayerFrames = isQuad
-      ? entry.baseFrames.map(() => ({ bangs: emptyCellFrame(cell), back: emptyCellFrame(cell), top: emptyCellFrame(cell) }))
-      : entry.baseFrames.map((baseFrame, f) =>
-          buildHairLayerFrames(baseFrame, entry.hairAlignedFrames[f]!, profile, cell, entry.frameHeadDys[f]!, isBackFacingDirection(entry.direction)));
+    if (omitHairLayers) {
+      entry.hairLayerFrames = [];
+    } else {
+      entry.hairLayerFrames = isQuad
+        ? entry.baseFrames.map(() => ({ bangs: emptyCellFrame(cell), back: emptyCellFrame(cell), top: emptyCellFrame(cell) }))
+        : entry.baseFrames.map((baseFrame, f) =>
+            buildHairLayerFrames(baseFrame, entry.hairAlignedFrames[f]!, profile, cell, entry.frameHeadDys[f]!, isBackFacingDirection(entry.direction)));
+    }
   }
 
   // --- Z2 base_body quantization (bald body + head, authoritative raw pixels) ---
@@ -1506,67 +1670,52 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     baseCursor += entry.baseStrip.width;
   }
   const quantizedBase = quantizeToIndexed(combinedBase, totalBaseWidth, cell, {
-    colors: 16,
+    colors: basePaletteColors,
     iterations: 6,
     partIdMask: { ids: combinedBasePrior, width: totalBaseWidth, height: cell },
   });
   const baseMeta = paletteMeta(quantizedBase);
 
   // --- Z1/Z4/Z5 hair quantization (independent palette/LUT, diff-derived pixels) ---
-  const combinedHair = new Uint8Array(totalBaseWidth * cell * 4);
-  const combinedHairPrior = new Uint8Array(totalBaseWidth * cell);
-  let hairCursor = 0;
-  for (const entry of runtime) {
-    for (let f = 0; f < entry.hairLayerFrames.length; f += 1) {
-      const layers = entry.hairLayerFrames[f]!;
-      for (const layer of [layers.bangs, layers.back, layers.top]) {
-        for (let p = 0; p < cell * cell; p += 1) {
-          const s = p * 4;
-          if (layer.rgba[s + 3]! < 128) continue;
-          const x = p % cell;
-          const y = (p - x) / cell;
-          const dst = (y * totalBaseWidth + hairCursor + f * cell + x) * 4;
-          combinedHair.set(layer.rgba.subarray(s, s + 4), dst);
-          combinedHairPrior[y * totalBaseWidth + hairCursor + f * cell + x] = 1;
+  let quantizedHair: IndexedImage | null = null;
+  let hairMeta: ReturnType<typeof paletteMeta> | null = null;
+  if (!omitHairLayers) {
+    const combinedHair = new Uint8Array(totalBaseWidth * cell * 4);
+    const combinedHairPrior = new Uint8Array(totalBaseWidth * cell);
+    let hairCursor = 0;
+    for (const entry of runtime) {
+      for (let f = 0; f < entry.hairLayerFrames.length; f += 1) {
+        const layers = entry.hairLayerFrames[f]!;
+        for (const layer of [layers.bangs, layers.back, layers.top]) {
+          for (let p = 0; p < cell * cell; p += 1) {
+            const s = p * 4;
+            if (layer.rgba[s + 3]! < 128) continue;
+            const x = p % cell;
+            const y = (p - x) / cell;
+            const dst = (y * totalBaseWidth + hairCursor + f * cell + x) * 4;
+            combinedHair.set(layer.rgba.subarray(s, s + 4), dst);
+            combinedHairPrior[y * totalBaseWidth + hairCursor + f * cell + x] = 1;
+          }
         }
       }
+      hairCursor += entry.baseStrip.width;
     }
-    hairCursor += entry.baseStrip.width;
+    quantizedHair = quantizeToIndexed(combinedHair, totalBaseWidth, cell, {
+      colors: 12,
+      iterations: 6,
+      partIdMask: { ids: combinedHairPrior, width: totalBaseWidth, height: cell, layers: ['bg', 'hair'], map: { hair: 'hair' } },
+    });
+    hairMeta = paletteMeta(quantizedHair);
   }
-  const quantizedHair = quantizeToIndexed(combinedHair, totalBaseWidth, cell, {
-    colors: 12,
-    iterations: 6,
-    partIdMask: { ids: combinedHairPrior, width: totalBaseWidth, height: cell, layers: ['bg', 'hair'], map: { hair: 'hair' } },
-  });
-  const hairMeta = paletteMeta(quantizedHair);
 
-  // --- Z3 outfit layers (independent native palette/LUT, strictly transparent above neckY) ---
-  const outfitCatalog: Record<string, SerializedOutfitInfo> = {};
-  for (const outfit of input.outfits ?? []) {
+  // --- Legacy layered Z3 outfit layers (independent native palette/LUT, strictly transparent above neckY) ---
+  for (const outfit of outfitsInput) {
+    if ((outfit.composition ?? 'layered') === 'complete') continue;
     const coverage = outfit.coverage ?? 'body';
-    const defaultHeadOcclude = coverage === 'full_head' ? 'full' : 'none';
-    const defaultSuppressesHeadgear = coverage === 'full_head';
-    const info: SerializedOutfitInfo = { id: outfit.id, label: outfit.label };
-    if (coverage !== 'body') info.coverage = coverage;
-    if (outfit.headOcclude !== undefined && outfit.headOcclude !== defaultHeadOcclude) info.headOcclude = outfit.headOcclude;
-    if (outfit.suppressesHeadgear !== undefined && outfit.suppressesHeadgear !== defaultSuppressesHeadgear) info.suppressesHeadgear = outfit.suppressesHeadgear;
-    outfitCatalog[outfit.id] = info;
     const fullHead = coverage === 'full_head';
     for (const entry of runtime) {
-      const rawPathValue = entry.multiDir
-        ? outfit.directionRawPaths?.[entry.id]?.[entry.direction!]
-        : outfit.rawPaths?.[entry.id];
-      if (!rawPathValue || (Array.isArray(rawPathValue) && rawPathValue.length === 0)) {
-        throw new Error(`outfit ${outfit.id} is missing raw sheet for action ${entry.key}`);
-      }
-      const layout = entry.multiDir || isQuad ? profile.virtualGrid.layout : '1x4';
-      const extractedStrip = entry.multiDir && layout === '1x4' && Array.isArray(rawPathValue)
-        ? (await extractAndStitchCards(rawPathValue, cell, { archetype, layout: '1x4', autoPitch, preserveAirLift: entry.preserveAirLift }, `outfit ${outfit.id} action ${entry.key}`)).strip
-        : extractNb3(decodePng(await readFile(rawPathValue as string), { maxDimension: 8192 }), { archetype, layout, autoPitch, preserveAirLift: entry.preserveAirLift }).strip;
-      if (extractedStrip.width !== entry.baseStrip.width || extractedStrip.height !== cell) {
-        const rawLabel = Array.isArray(rawPathValue) ? rawPathValue.join(', ') : rawPathValue;
-        throw new Error(`outfit ${outfit.id} action ${entry.key} raw sheet ${rawLabel} (${extractedStrip.width}x${extractedStrip.height}) does not match base strip (${entry.baseStrip.width}x${cell})`);
-      }
+      const extractedStrip = preExtractedOutfitStrips.get(outfit.id)?.get(entry.key)
+        ?? await extractOutfitRawStrip(outfit, entry, profile, archetype, cell, autoPitch, isQuad);
       const shifts: Array<{ dx: number; dy: number }> = [];
       const frames: RgbaSprite[] = [];
       for (let f = 0; f < entry.baseFrames.length; f += 1) {
@@ -1611,7 +1760,8 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     meta: { palette: Rgb[]; groups: SemanticGroup[]; luts: PaletteLutSet };
     perAction: Record<string, SerializedLayerSet>;
   }> = {};
-  for (const outfit of input.outfits ?? []) {
+  for (const outfit of outfitsInput) {
+    const isComplete = (outfit.composition ?? 'layered') === 'complete';
     const combinedOutfit = new Uint8Array(totalBaseWidth * cell * 4);
     const combinedOutfitPrior = new Uint8Array(totalBaseWidth * cell);
     let cursor = 0;
@@ -1619,20 +1769,29 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       const frames = entry.outfitFrames[outfit.id] ?? [];
       for (let f = 0; f < frames.length; f += 1) {
         const frame = frames[f]!;
+        const alignedPrior = isComplete && entry.rawPartIds?.[f]
+          ? alignPriorMask(entry.rawPartIds[f]!, frame.rgba, cell)
+          : undefined;
         for (let y = 0; y < cell; y += 1) {
           for (let x = 0; x < cell; x += 1) {
             const s = (y * cell + x) * 4;
             if (frame.rgba[s + 3]! < 128) continue;
             const idx = y * totalBaseWidth + cursor + f * cell + x;
             combinedOutfit.set(frame.rgba.subarray(s, s + 4), idx * 4);
-            combinedOutfitPrior[idx] = combinedBasePrior[idx]!;
+            if (isComplete) {
+              if (alignedPrior !== undefined) {
+                combinedOutfitPrior[idx] = alignedPrior[y * cell + x]!;
+              }
+            } else {
+              combinedOutfitPrior[idx] = combinedBasePrior[idx]!;
+            }
           }
         }
       }
       cursor += entry.baseStrip.width;
     }
     const quantizedOutfit = quantizeToIndexed(combinedOutfit, totalBaseWidth, cell, {
-      colors: 16,
+      colors: outfit.paletteColors ?? (isComplete ? 24 : 16),
       iterations: 6,
       partIdMask: { ids: combinedOutfitPrior, width: totalBaseWidth, height: cell },
     });
@@ -1651,7 +1810,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     quantizedOutfits[outfit.id] = { meta, perAction };
   }
   for (const entry of runtime) {
-    for (const outfit of input.outfits ?? []) {
+    for (const outfit of outfitsInput) {
       const shifts = entry.outfitShifts[outfit.id] ?? [];
       layerAlign.outfits[outfit.id] ??= {};
       layerAlign.outfits[outfit.id]![entry.key] = shifts.map((s) => ({ dx: s.dx, dy: s.dy }));
@@ -1677,39 +1836,40 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
       },
       baseMeta.luts,
     );
-    const hairFrames: SerializedHairFrame[] = entry.hairLayerFrames.map((layers, f) => {
-      const toLayer = (rgba: Uint8Array): SerializedIndexedLayer => {
-        const indices = new Uint8Array(cell * cell).fill(quantizedHair.transparentIndex);
-        for (let y = 0; y < cell; y += 1) {
-          for (let x = 0; x < cell; x += 1) {
-            const p = y * cell + x;
-            if (rgba[p * 4 + 3]! < 128) continue;
-            indices[p] = quantizedHair.indices[y * totalBaseWidth + actionCursor + f * cell + x]!;
-          }
+    const hairLayers: SerializedHairLayers | undefined = quantizedHair && hairMeta
+      ? {
+          transparentIndex: quantizedHair.transparentIndex,
+          ...hairMeta,
+          frames: entry.hairLayerFrames.map((layers, f) => {
+            const toLayer = (rgba: Uint8Array): SerializedIndexedLayer => {
+              const indices = new Uint8Array(cell * cell).fill(quantizedHair!.transparentIndex);
+              for (let y = 0; y < cell; y += 1) {
+                for (let x = 0; x < cell; x += 1) {
+                  const p = y * cell + x;
+                  if (rgba[p * 4 + 3]! < 128) continue;
+                  indices[p] = quantizedHair!.indices[y * totalBaseWidth + actionCursor + f * cell + x]!;
+                }
+              }
+              return makeIndexedLayer(indices, cell, cell, quantizedHair!.transparentIndex);
+            };
+            return {
+              frame: f + 1,
+              hair_bangs: toLayer(layers.bangs.rgba),
+              hair_back: toLayer(layers.back.rgba),
+              hair_top: toLayer(layers.top.rgba),
+            };
+          }),
         }
-        return makeIndexedLayer(indices, cell, cell, quantizedHair.transparentIndex);
-      };
-      return {
-        frame: f + 1,
-        hair_bangs: toLayer(layers.bangs.rgba),
-        hair_back: toLayer(layers.back.rgba),
-        hair_top: toLayer(layers.top.rgba),
-      };
-    });
-    const hairLayers: SerializedHairLayers = {
-      transparentIndex: quantizedHair.transparentIndex,
-      ...hairMeta,
-      frames: hairFrames,
-    };
+      : undefined;
     const outfits: Record<string, SerializedLayerSet> = {};
-    for (const outfit of input.outfits ?? []) {
+    for (const outfit of outfitsInput) {
       const set = quantizedOutfits[outfit.id]?.perAction[entry.key];
       if (set) outfits[outfit.id] = set;
     }
     if (entry.multiDir) {
       const directionView: SerializedActionDirection = {
         strip,
-        hairLayers,
+        ...(hairLayers === undefined ? {} : { hairLayers }),
         ...(Object.keys(outfits).length > 0 ? { outfits } : {}),
         sockets: entry.sockets,
         ...(isBackFacingDirection(entry.direction) ? { zOrder: BACK_VIEW_Z_ORDER } : {}),
@@ -1733,7 +1893,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         frameDurationMs: entry.frameDurationMs,
         loop: entry.loop,
         strip,
-        hairLayers,
+        ...(hairLayers === undefined ? {} : { hairLayers }),
         ...(Object.keys(outfits).length > 0 ? { outfits } : {}),
         weaponSocket: entry.weaponSocket,
         ...(entry.taxonomy === undefined ? {} : { taxonomy: entry.taxonomy }),

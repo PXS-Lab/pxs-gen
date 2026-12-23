@@ -62,9 +62,10 @@ export interface FrameSockets {
 
 /**
  * Equipment slot declaration. `acceptsGrip`, `acceptsClasses`, and `defaultLayer` are declarative
- * authoring/UI metadata; the runtime enforces only the two locked 2H rules (a 2h weapon in `hand_R`
- * vacates slots with `reservedByTwoHand`, and a 2h `hand_L` assignment vacates `hand_R`) and does
- * not reject other grip/slot combinations.
+ * authoring/UI metadata. At runtime, the player enforces `gear.compatibleSlots` when declared,
+ * rejects equipping the same non-dual item ID in multiple slots simultaneously, and applies the
+ * two locked 2H rules (a 2h weapon in `hand_R` vacates slots with `reservedByTwoHand`, and a 2h
+ * `hand_L` assignment vacates `hand_R`).
  */
 export interface EquipmentSlotSpec {
   id: EquipmentSlotId;
@@ -135,6 +136,8 @@ export interface SerializedLayerSet {
 export interface SerializedOutfitInfo {
   id: string;
   label: string;
+  /** Outfit composition mode; absent defaults to 'layered' for backward compatibility. */
+  composition?: 'complete' | 'layered';
   /** Outfit coverage; defaults to 'body'. */
   coverage?: 'body' | 'full_head';
   /** Hair/head occlusion; defaults to 'none' for body and 'full' for full_head. */

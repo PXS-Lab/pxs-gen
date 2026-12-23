@@ -864,7 +864,8 @@ function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype, preserveA
   for (let i = 0; i < 4; i += 1) {
     const entry = pending[i];
     if (!entry) continue;
-    const dy = preserveAirLift ? footY - maxY1 : footY - entry.y1s;
+    const rawDy = preserveAirLift ? footY - maxY1 : footY - entry.y1s;
+    const dy = Math.max(rawDy, -entry.y0s);
     const cellRgba = new Uint8Array(cell * cell * 4);
     for (let y = entry.y0s; y <= entry.y1s; y += 1) {
       const ty = y + dy;

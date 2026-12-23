@@ -344,6 +344,10 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
   if (selectedOutfit !== 'none' && !outfitIds.includes(selectedOutfit)) {
     throw new WorkspaceError('WORKSPACE_INVALID', `unknown outfit "${selectedOutfit}"`, { outfit: selectedOutfit, available: ['none', ...outfitIds] });
   }
+  const outfitInfo = selectedOutfit !== 'none' ? bundle.outfits?.[selectedOutfit] : undefined;
+  const outfitCoverage = outfitInfo?.coverage ?? 'body';
+  const headOcclude = outfitInfo?.headOcclude ?? (outfitCoverage === 'full_head' ? 'full' : 'none');
+  const suppressHeadgear = outfitInfo?.suppressesHeadgear ?? (outfitCoverage === 'full_head');
   const profile = getRigProfile(bundle.profile);
   const selectedDirection = options.direction ?? profile.directions.canonical[0];
   if (selectedDirection === undefined) {
@@ -383,18 +387,22 @@ export async function exportRigCharacter(sourcePath: string, options: ExportOpti
     const composedFrames: RgbaSprite[] = [];
     for (let f = 0; f < view.sockets.length; f += 1) {
       const baseCell = sliceCellFrame(strip, cell, f);
-      const hairFrame = view.hairLayers?.frames?.[f];
+      const outfitSet = selectedOutfit !== 'none' ? view.outfits?.[selectedOutfit] : undefined;
+      const outfit = outfitSet?.frames[f] ? renderOutfitLayer(outfitSet.frames[f]!, outfitSet, 'original') : undefined;
+      const isCompleteSkin = outfit !== undefined && outfitInfo?.composition === 'complete';
+      const hairFrame = isCompleteSkin ? undefined : view.hairLayers?.frames?.[f];
       const hair = hairFrame && view.hairLayers ? {
         bangs: renderHairLayer(hairFrame.hair_bangs, view.hairLayers, 'original'),
         back: renderHairLayer(hairFrame.hair_back, view.hairLayers, 'original'),
         top: renderHairLayer(hairFrame.hair_top, view.hairLayers, 'original'),
       } : undefined;
-      const outfitSet = selectedOutfit !== 'none' ? view.outfits?.[selectedOutfit] : undefined;
-      const outfit = outfitSet?.frames[f] ? renderOutfitLayer(outfitSet.frames[f]!, outfitSet, 'original') : undefined;
       const composedCell = composeRigFrame({
         base: baseCell,
         ...(outfit === undefined ? {} : { outfit }),
+        ...(isCompleteSkin ? { completeSkin: true } : {}),
         ...(hair === undefined ? {} : { hair }),
+        headOcclude,
+        suppressHeadgear,
         ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }),
       });
       let viewportFrame = composeViewportBase(composedCell, vp);
