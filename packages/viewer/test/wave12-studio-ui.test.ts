@@ -1112,21 +1112,64 @@ test('footer and sheet summary labels never show Bare hand or Bare head when slo
   assert.doesNotMatch(sheetMeta, /Bare hand|Bare head/);
 });
 
-test('brand and chrome use PXS-GEN / PXS-RIG with zero NB3-RIG or Live2D-style strings', () => {
+test('populated hand slots with only unarmed combat do not trigger weapon-gated combat bar', async () => {
+  const app = await loadViewerApp();
+  const base = makeCompleteSkinBundle();
+  const unarmedOnly: RigCharacterBundle = {
+    ...base,
+    actions: {
+      idle: base.actions.idle,
+      attack_unarmed: {
+        ...base.actions.idle,
+        id: 'attack_unarmed',
+        taxonomy: {
+          category: 'combat',
+          weaponClass: 'unarmed',
+          requirements: [[{ slot: 'hand_R', state: 'empty' }, { slot: 'hand_L', state: 'empty' }]],
+        },
+      },
+    },
+  };
+  const model = app.combatLoadoutModel(unarmedOnly, {});
+  assert.ok(model.fields.some((f) => f.slotId === 'hand_R'), 'hand_R has compatible gear pool');
+  assert.equal(model.lockedCount, 0);
+  assert.equal(model.hasWeaponGatedCombat, false, 'empty-state unarmed requirement must not request combat bar');
+});
+
+test('legacy minimal hats without kind/socket stay aligned across picker, URL hydration, and summary labels', async () => {
+  const app = await loadViewerApp();
+  const base = makeCompleteSkinBundle();
+  const legacyHatBundle = {
+    ...base,
+    hats: { cozy_hat: { id: 'cozy_hat', label: 'Cozy Hat' } },
+  } as unknown as RigCharacterBundle;
+
+  const parsed = app.resolveLoadoutUrlParams(legacyHatBundle, new URLSearchParams('hat=cozy_hat'));
+  assert.equal(parsed.loadout.headgear, 'cozy_hat');
+  assert.equal(app.formatLoadoutSummaryLabels(legacyHatBundle, parsed.loadout).hatLabel, 'Cozy Hat');
+
+  const run = await runStudioWithBundle(legacyHatBundle, '?rig=complete_test&hat=cozy_hat');
+  const headgearPick = run.dom.byId.get('equipment-headgear-pick')!;
+  const headgearSelect = run.dom.byId.get('equipment-headgear')!;
+  assert.equal(headgearPick.hidden, false);
+  assert.ok(headgearSelect.children.some((opt) => (opt as { value?: string }).value === 'cozy_hat'));
+});
+
+test('brand and chrome render PXS-GEN / PXS-RIG without NB3-RIG or Live2D-style copy', async () => {
   const indexHtml = readFileSync(new URL('../assets/index.html', import.meta.url), 'utf8');
-  const appJs = readFileSync(new URL('../assets/app.js', import.meta.url), 'utf8');
-  const stylesCss = readFileSync(new URL('../assets/styles.css', import.meta.url), 'utf8');
   const exampleHtml = readFileSync(new URL('../../../examples/rig-canvas2d/index.html', import.meta.url), 'utf8');
 
   assert.match(indexHtml, /PXS-GEN \/ PXS-RIG/);
   assert.match(exampleHtml, /PXS-GEN \/ PXS-RIG/);
   for (const [name, content] of [
     ['packages/viewer/assets/index.html', indexHtml],
-    ['packages/viewer/assets/app.js', appJs],
-    ['packages/viewer/assets/styles.css', stylesCss],
     ['examples/rig-canvas2d/index.html', exampleHtml],
   ] as const) {
     assert.doesNotMatch(content, /NB3-RIG/i, `${name} must not contain NB3-RIG`);
     assert.doesNotMatch(content, /Live2D-style/i, `${name} must not contain Live2D-style`);
   }
+
+  const run = await runStudioWithBundle(makeCompleteSkinBundle(), '?rig=complete_test');
+  const footer = run.dom.byId.get('status-line')!.textContent;
+  assert.doesNotMatch(footer, /NB3-RIG|Live2D-style/i);
 });

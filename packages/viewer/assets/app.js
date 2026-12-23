@@ -415,10 +415,7 @@ export function syncHeadgearPicker(select, bundle) {
   const picker = select?.closest('.equipment-pick');
   if (!picker) return;
   const hasSlot = resolveSlotSchema(bundle).equipmentSlots.some((spec) => spec.id === 'headgear');
-  const hats = Object.values(bundle.hats ?? {}).filter((gear) => (
-    gearCompatibleWithSlot(gear, 'headgear')
-      || (gear && typeof gear === 'object' && !Array.isArray(gear.compatibleSlots) && gear.kind === undefined && gear.socket === undefined)
-  ));
+  const hats = slotGearPool(bundle, { id: 'headgear', kind: 'hat' });
   picker.hidden = !hasSlot || hats.length === 0;
 }
 export function equipmentStatusCopy({ slotId, gearLabel, target, socketId, bareLabel, noGearLabel }) {
@@ -870,7 +867,8 @@ export function resolveLoadoutUrlParams(bundle, params) {
     if (!slotIds.has(slotId) || !itemId) return false;
     const gear = findBundleGear(bundle, itemId);
     if (!gear) return false;
-    if (!gearCompatibleWithSlot(gear, slotId)) return false;
+    const poolKind = Object.hasOwn(bundle.hats ?? {}, itemId) ? 'hat' : 'weapon';
+    if (!gearCompatibleWithSlot(gear, slotId, poolKind)) return false;
     if (!isDualGear(gear)) {
       for (const [otherSlotId, otherItemId] of Object.entries(loadout)) {
         if (otherSlotId !== slotId && otherItemId === itemId) return false;
@@ -907,11 +905,15 @@ export function writeLoadoutUrlParams(search, { loadout = {}, legacyCarryItemId 
   return search;
 }
 
-export function gearCompatibleWithSlot(gear, slotId) {
+export function gearCompatibleWithSlot(gear, slotId, poolKind) {
   if (!gear || typeof gear !== 'object') return false;
   if (Array.isArray(gear.compatibleSlots)) return gear.compatibleSlots.includes(slotId);
   if (slotId === 'back') return gear.socket === 'back' || gear.mount === 'back';
-  if (slotId === 'headgear') return gear.kind === 'hat' || gear.socket === 'head_top';
+  if (slotId === 'headgear') {
+    return gear.kind === 'hat'
+      || gear.socket === 'head_top'
+      || (poolKind === 'hat' && gear.kind === undefined && gear.socket === undefined);
+  }
   return gear.kind !== 'hat';
 }
 
@@ -929,7 +931,7 @@ export function supportsCarryMode(bundle) {
 
 function slotGearPool(bundle, spec) {
   const source = spec.kind === 'hat' ? bundle.hats : bundle.weapons;
-  return Object.values(source ?? {}).filter((gear) => gear && gearCompatibleWithSlot(gear, spec.id));
+  return Object.values(source ?? {}).filter((gear) => gear && gearCompatibleWithSlot(gear, spec.id, spec.kind));
 }
 
 export function wardrobeSlotModels(bundle, loadout = {}) {
@@ -1030,7 +1032,7 @@ export function combatLoadoutModel(bundle, loadout = {}) {
     if (inferViewerActionTaxonomy(id, action).category !== 'combat') return false;
     const reqs = inferActionRequirements(id, action?.taxonomy);
     return Array.isArray(reqs) && reqs.length > 0
-      && reqs.some((clause) => clause.some((cond) => populatedFieldIds.has(cond.slot)));
+      && reqs.some((clause) => clause.some((cond) => cond.state !== 'empty' && populatedFieldIds.has(cond.slot)));
   });
 
   const availability = evaluateActionAvailability(bundle, loadout ?? {});
