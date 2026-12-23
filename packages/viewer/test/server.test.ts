@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 import { createViewerServer, type ViewerServer } from '../src/index.ts';
 
-const VENDORS = ['protocol', 'pixel', 'runtime', 'render-canvas2d'] as const;
+const VENDORS = ['runtime', 'render-canvas2d'] as const;
+const RETIRED_VENDORS = ['protocol', 'pixel'] as const;
 
 interface RawResponse {
   status: number;
@@ -28,7 +29,7 @@ async function makeServer(
     await rm(root, { recursive: true, force: true });
   });
   await writeFile(join(root, 'secret.txt'), 'TOP SECRET', 'utf8');
-  for (const vendor of VENDORS) {
+  for (const vendor of [...VENDORS, ...RETIRED_VENDORS]) {
     await mkdir(join(distDir, vendor, 'src'), { recursive: true });
     await writeFile(join(distDir, vendor, 'src/index.js'), `export const vendor = '${vendor}';\n`, 'utf8');
   }
@@ -83,7 +84,7 @@ test('binds 127.0.0.1 for every accepted option set', async (t) => {
   }
 });
 
-test('GET and HEAD serve root, assets and all four vendor subtrees over loopback', async (t) => {
+test('GET and HEAD serve root, assets and only runtime/render-canvas2d vendor subtrees over loopback', async (t) => {
   const { server } = await makeServer(t);
   const port = server.port;
   const indexHtml = await readFile(fileURLToPath(new URL('../assets/index.html', import.meta.url)), 'utf8');
@@ -117,6 +118,13 @@ test('GET and HEAD serve root, assets and all four vendor subtrees over loopback
     const response = await rawRequest(port, `/vendor/${vendor}/src/index.js`);
     assert.equal(response.status, 200, vendor);
     assert.equal(response.body, `export const vendor = '${vendor}';\n`);
+  }
+
+  for (const retired of RETIRED_VENDORS) {
+    for (const method of ['GET', 'HEAD'] as const) {
+      const response = await rawRequest(port, `/vendor/${retired}/src/index.js`, { method });
+      assert.equal(response.status, 404, `${method} /vendor/${retired}/src/index.js`);
+    }
   }
 
   for (const missing of [

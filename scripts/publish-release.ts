@@ -10,6 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  CORE_SUBPATHS,
   MIN_OIDC_NPM_VERSION,
   PUBLIC_PACKAGES,
   compareSemver,
@@ -57,10 +58,18 @@ function parseArgs(argv: readonly string[]): PublishOptions {
 
 function assertPreparedArtifacts(version: string, targets: readonly PublicPackageMeta[]): void {
   const coreDist = join(REPO_ROOT, 'dist');
-  for (const subpath of ['protocol', 'pixel', 'runtime', 'render-canvas2d']) {
-    const entry = join(coreDist, subpath, 'src', 'index.js');
+  for (const artifact of ['index.js', 'index.d.ts']) {
+    const entry = join(coreDist, artifact);
     if (!existsSync(entry)) {
-      throw new Error(`missing built core subpath ${entry}; run "npm run build" first`);
+      throw new Error(`missing built root package artifact ${entry}; run "npm run build" first`);
+    }
+  }
+  for (const subpath of CORE_SUBPATHS) {
+    for (const suffix of ['index.js', 'index.d.ts']) {
+      const entry = join(coreDist, subpath, 'src', suffix);
+      if (!existsSync(entry)) {
+        throw new Error(`missing built core subpath ${entry}; run "npm run build" first`);
+      }
     }
   }
 

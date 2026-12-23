@@ -1,7 +1,7 @@
 /**
  * Stages the publishable companion package (cli)
  * under dist-packages/<id>/ (or PXS_GEN_PACKAGES_DIR) with compiled ESM, .d.ts
- * declarations, rewritten module specifiers, bundled internal assets/templates,
+ * declarations, rewritten module specifiers, bundled Viewer assets,
  * and lockstep package manifests linked to the root pxs-gen version.
  */
 
@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 import {
+  CORE_SUBPATHS,
   PUBLIC_PACKAGES,
   REPO_BUGS,
   REPO_HOMEPAGE,
@@ -32,7 +33,6 @@ import {
 
 const REPO_ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const BASE_TSCONFIG_PATH = join(REPO_ROOT, 'tsconfig.base.json');
-const CORE_SUBPATHS = new Set(['protocol', 'pixel', 'runtime', 'render-canvas2d']);
 const VIEWER_ASSETS_DIR = join(REPO_ROOT, 'packages', 'viewer', 'assets');
 const VIEWER_DIST_DIR = join(REPO_ROOT, 'packages', 'viewer', 'dist');
 
@@ -100,6 +100,12 @@ function relativeFiles(root: string): string[] {
 }
 
 function assertFreshViewerDist(): void {
+  for (const artifact of ['index.js', 'index.d.ts']) {
+    const path = join(REPO_ROOT, 'dist', artifact);
+    if (!existsSync(path)) {
+      throw new Error(`root package artifact is missing at ${path}; run "npm run build" first`);
+    }
+  }
   if (!existsSync(VIEWER_DIST_DIR)) {
     throw new Error(`viewer static distribution is missing at ${VIEWER_DIST_DIR}; run "npm run build" first`);
   }
@@ -141,12 +147,24 @@ function assertFreshViewerDist(): void {
     throw new Error(`missing Viewer dist vendor at ${viewerVendorDir}; run "npm run build" first`);
   }
   const vendorEntries = readdirSync(viewerVendorDir, { withFileTypes: true });
-  const vendorRoots = vendorEntries.map((entry) => entry.name).sort();
+  const vendorRoots = vendorEntries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  const vendorFiles = vendorEntries
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
   if (
     JSON.stringify(vendorRoots) !== JSON.stringify([...CORE_SUBPATHS].sort()) ||
-    vendorEntries.some((entry) => !entry.isDirectory())
+    JSON.stringify(vendorFiles) !== JSON.stringify(['index.js'])
   ) {
-    throw new Error(`Viewer dist vendor roots ${JSON.stringify(vendorRoots)} != four core subpaths; run "npm run build" first`);
+    throw new Error(
+      `Viewer dist vendor layout ${JSON.stringify([...vendorFiles, ...vendorRoots])} != root index + two core subpaths; run "npm run build" first`,
+    );
+  }
+  if (!readFileSync(join(viewerVendorDir, 'index.js')).equals(readFileSync(join(REPO_ROOT, 'dist', 'index.js')))) {
+    throw new Error('Viewer dist vendor/index.js differs from root dist/index.js; run "npm run build" first');
   }
   for (const name of CORE_SUBPATHS) {
     compareTree(
@@ -197,7 +215,6 @@ interface CompanionBuildSpec {
   readonly peerDependencies?: Readonly<Record<string, string>>;
   readonly peerDependenciesMeta?: Readonly<Record<string, { readonly optional?: boolean }>>;
   readonly copyViewerAssets?: boolean;
-  readonly copyTemplates?: boolean;
   readonly readmeBody: (version: string) => string;
 }
 
@@ -209,28 +226,28 @@ const COMPANION_SPECS: readonly CompanionBuildSpec[] = [
     bundledPackages: new Set(['workspace', 'viewer', 'cli']),
     bin: { 'pxs-gen': './dist/cli/src/bin.js' },
     exportsTarget: './dist/cli/src/index',
-    files: ['dist', 'templates'],
+    files: ['dist'],
     copyViewerAssets: true,
-    copyTemplates: true,
     readmeBody: () => `# @pxs-gen/cli
 
-Command-line workspace tools, deterministic simulation, and the static browser Viewer for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
+Command-line NB3-Rig workspace tools, deterministic rig runtime, Canvas 2D adapter, exporter and static Viewer for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
 
 ## Commands
 
 \`\`\`bash
 # Run directly with npx
-npx -y @pxs-gen/cli init ./my-hero --template humanoid-64
+npx -y @pxs-gen/cli preview --port 4173
+npx -y @pxs-gen/cli ref --list-profiles
+npx -y @pxs-gen/cli ref --action card.json --out ./out/action
+npx -y @pxs-gen/cli extract --input sheet.png --profile studio_64 --layout 2x4 --out ./out/extract
+npx -y @pxs-gen/cli rig compile --config rig.config.json --out ./rig.json
+npx -y @pxs-gen/cli rig stats ./rig.json
+npx -y @pxs-gen/cli rig transcode ./rig.json --codec rle-b64/1 --out ./rig-rle.json
+npx -y @pxs-gen/cli export ./rig.json --out ./out/export
 
 # Or install globally
 npm install -g @pxs-gen/cli
-pxs-gen init ./my-hero --template humanoid-64
-pxs-gen validate ./my-hero --strict
-pxs-gen simulate --workspace ./my-hero --ticks 120 --action idle
-pxs-gen render ./my-hero --action idle --frame 0 --out ./preview.png
-pxs-gen build ./my-hero --out ./dist/my-hero
 pxs-gen preview --port 4173
-pxs-gen export ./my-hero --out ./dist/my-hero-export
 \`\`\`
 
 See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for full command reference and workflows.
@@ -322,7 +339,7 @@ function rewriteEmittedSpecifiers(
     const workspaceMatch = /^@pxs-gen\/([a-z0-9-]+)$/.exec(spec.text);
     if (workspaceMatch && rewritableNames.has(workspaceMatch[1])) {
       const pkgName = workspaceMatch[1];
-      const replacement = CORE_SUBPATHS.has(pkgName)
+      const replacement = CORE_SUBPATHS.some((subpath) => subpath === pkgName)
         ? `pxs-gen/${pkgName}`
         : toRelativeJsImport(file, join(distDir, pkgName, 'src', 'index.js'));
       edits.push({ start: spec.start, end: spec.end, replacement });
@@ -419,16 +436,6 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
 
   if (spec.copyViewerAssets) {
     cpSync(VIEWER_DIST_DIR, join(distDir, 'viewer'), { recursive: true });
-  }
-
-  if (spec.copyTemplates) {
-    const templatesDir = join(stageDir, 'templates');
-    mkdirSync(templatesDir, { recursive: true });
-    cpSync(
-      join(REPO_ROOT, 'fixtures', 'starter-humanoid'),
-      join(templatesDir, 'starter-humanoid'),
-      { recursive: true },
-    );
   }
 
   const manifest: Record<string, unknown> = {

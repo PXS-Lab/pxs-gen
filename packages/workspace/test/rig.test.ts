@@ -8,7 +8,7 @@ import { inflateSync } from 'node:zlib';
 
 import { createViewerServer } from '../../viewer/src/static-server.ts';
 import { decodePng, encodePng, type DecodedPng } from '../src/png.ts';
-import { exportCharacter } from '../src/export.ts';
+
 import { ARCH_GRID, ARCH_GRID_2X4, extractNb3 } from '../src/extract.ts';
 import { emitAction, PART_MASK_LAYERS, renderSide2Frame, resolveWeaponFloatSocket, type ActionSpec } from '../src/ik-emitter.ts';
 import { buildPaletteLuts, encodeIndexedPng, PALETTE_PRESET_NAMES, quantizeToIndexed } from '../src/indexed-palette.ts';
@@ -1051,12 +1051,14 @@ test('slot overrides validate strictly, resolve gear/hair placement, and round-t
   const zipEntries = readZipEntries(await readFile(join(out, 'side_chibi_64_mvp.zip')));
   const zippedRig = JSON.parse(zipEntries['rig.json']!.toString('utf8')) as LegacyRigBundle;
   assert.deepEqual(zippedRig.slotOverrides, valid);
+  const nonRigPath = join(root, 'not-a-rig.json');
+  await writeFile(nonRigPath, JSON.stringify({ schemaVersion: 'pxs-gen/2.0', id: 'legacy' }), 'utf8');
   await assert.rejects(
-    () => exportCharacter({ kind: 'bundle', path: join(root, 'not-a-rig.json') }, {
+    () => exportRigCharacter(nonRigPath, {
       out: join(root, 'non-rig-out'), formats: ['manifest'], scale: 1, padding: 0, facing: 'e',
       hideEquipment: false, background: 'transparent', extensions: [], slotsFile,
     }),
-    { code: 'WORKSPACE_INVALID', message: '--slots-file is only supported for rig character exports' },
+    { code: 'WORKSPACE_INVALID', message: /is not a pxs-rig-character\/1 bundle/ },
   );
 });
 

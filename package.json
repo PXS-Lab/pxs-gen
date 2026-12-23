@@ -2,7 +2,7 @@
   "name": "pxs-gen",
   "version": "0.1.0-alpha.1",
   "type": "module",
-  "description": "Pixel-only 64x64 pxs-gen/2.0 character protocol, deterministic compiler, runtime, Canvas 2D renderer, CLI and static Viewer",
+  "description": "NB3-Rig pixel character pipeline with layered rig runtime, Canvas 2D adapter, CLI, exporter and static Viewer",
   "license": "MIT",
   "homepage": "https://github.com/PXS-Lab/pxs-gen#readme",
   "bugs": {
@@ -13,13 +13,13 @@
     "url": "git+https://github.com/PXS-Lab/pxs-gen.git"
   },
   "keywords": [
+    "nb3-rig",
     "pixel-art",
-    "pixel-character",
     "character",
+    "rig",
     "sprite",
     "animation",
     "canvas2d",
-    "64x64",
     "pxs-gen"
   ],
   "publishConfig": {
@@ -32,13 +32,9 @@
     "dist"
   ],
   "exports": {
-    "./protocol": {
-      "types": "./dist/protocol/src/index.d.ts",
-      "import": "./dist/protocol/src/index.js"
-    },
-    "./pixel": {
-      "types": "./dist/pixel/src/index.d.ts",
-      "import": "./dist/pixel/src/index.js"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     },
     "./runtime": {
       "types": "./dist/runtime/src/index.d.ts",
@@ -53,7 +49,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test \"packages/protocol/test/*.test.ts\" \"packages/pixel/test/*.test.ts\" \"packages/runtime/test/*.test.ts\" \"packages/render-canvas2d/test/*.test.ts\" \"packages/viewer/test/*.test.ts\" \"packages/workspace/test/*.test.ts\" \"packages/cli/test/*.test.ts\"",
+    "test": "node --test \"packages/runtime/test/*.test.ts\" \"packages/render-canvas2d/test/*.test.ts\" \"packages/viewer/test/*.test.ts\" \"packages/workspace/test/*.test.ts\" \"packages/cli/test/*.test.ts\"",
     "build": "node scripts/build-package.ts",
     "build:packages": "node scripts/build-release-packages.ts",
     "release:publish": "node scripts/publish-release.ts",
@@ -62,6 +58,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3"
   }
 }

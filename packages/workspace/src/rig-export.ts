@@ -9,7 +9,7 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { canonicalStringify } from '@pxs-gen/protocol';
+import { canonicalStringify } from './canonical-json.ts';
 
 import { encodeGif } from './gif.ts';
 import { encodeIndexedPng, encodePaletteLut, type IndexedImage, type PalettePresetName, type SemanticGroup } from './indexed-palette.ts';
@@ -21,7 +21,7 @@ import { blitSprite, composeRigFrame, mirrorRgbaX, type RgbaSprite } from './rig
 import { encodeZip } from './zip.ts';
 import { sha256, WorkspaceError } from './errors.ts';
 import { applySlotOverrides, validateSlotOverrides, type SlotOverrides } from './rig-slots.ts';
-import type { ExportFile, ExportFormat, ExportOptions } from './export.ts';
+import type { ExportFile, ExportFormat, ExportOptions } from './export-types.ts';
 
 export interface RigExportManifest {
   schema: 'pxs-gen/rig-export-manifest/1';

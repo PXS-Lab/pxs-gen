@@ -8,8 +8,7 @@
   <script type="importmap">
     {
       "imports": {
-        "pxs-gen/protocol": "../../dist/protocol/src/index.js",
-        "pxs-gen/pixel": "../../dist/pixel/src/index.js",
+        "pxs-gen": "../../dist/index.js",
         "pxs-gen/runtime": "../../dist/runtime/src/index.js",
         "pxs-gen/render-canvas2d": "../../dist/render-canvas2d/src/index.js"
       }
@@ -152,8 +151,7 @@
   </main>
 
   <script type="module">
-    import { createRigPlayer, resolveSlotSchema, transcodeRigBundle } from 'pxs-gen/runtime';
-    import { definePxsRig } from 'pxs-gen/render-canvas2d';
+    import { createRigPlayer, definePxsRig, resolveSlotSchema, transcodeRigBundle } from 'pxs-gen';
 
     const RIG_PATHS = {
       side_chibi_64_mvp: '../../packages/workspace/rigs/side_chibi_64_mvp/rig.json',
@@ -165,19 +163,6 @@
       heroic_128_pilot: '../../packages/workspace/rigs/heroic_128_pilot/rig.json',
       quad_pet_64_shiba: '../../packages/workspace/rigs/quad_pet_64_shiba/rig.json',
     };
-    const PROFILE_DIRECTIONS = {
-      side_chibi_64: ['R', 'L'],
-      chibi_32: ['S', 'E', 'N', 'W'],
-      chibi_32_iso8: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
-      cozy_48: ['S', 'E', 'N', 'W'],
-      cozy_48_iso8: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
-      studio_64: ['S', 'E', 'N', 'W'],
-      studio_64_iso8: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
-      heroic_128: ['S', 'E', 'N', 'W'],
-      heroic_128_iso8: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
-      quad_pet_64: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'],
-    };
-    const PALETTE_ORDER = ['original', 'ember', 'frost', 'forest'];
 
     const byId = (id) => document.getElementById(id);
     const controls = {
@@ -258,13 +243,6 @@
       select.value = entries.some(([optionValue]) => optionValue === value) ? value : (entries[0]?.[0] ?? '');
     }
 
-    function paletteNames(bundle) {
-      const action = Object.values(bundle.actions)[0];
-      const view = action?.directions ? Object.values(action.directions)[0] : action;
-      const luts = view?.strip?.luts ?? {};
-      return PALETTE_ORDER.filter((name) => Array.isArray(luts[name]));
-    }
-
     const SCHEMA_SLOT_CONTROLS = [
       { slotId: 'hand_R', key: 'weapon', attr: 'main-hand', controlId: 'weapon-control' },
       { slotId: 'hand_L', key: 'offHand', attr: 'off-hand', controlId: 'off-hand-control' },
@@ -289,7 +267,8 @@
       const defaultAction = Object.hasOwn(bundle.actions, 'idle') ? 'idle' : actionIds[0];
       setOptions(controls.action, actionIds.map((id) => [id, id]), defaultAction);
 
-      const directions = PROFILE_DIRECTIONS[bundle.profile] ?? ['R'];
+      const player = createRigPlayer(bundle);
+      const directions = player.getDirections();
       setOptions(controls.direction, directions.map((id) => [id, id]), directions[0]);
 
       const outfits = [['', 'none'], ...Object.entries(bundle.outfits).map(([id, info]) => [id, info.label ?? id])];
@@ -306,7 +285,8 @@
       setOptions(controls.hat, hats, '');
       byId('hat-control').hidden = !hasEquipmentSlot(bundle, 'headgear') || Object.keys(bundle.hats).length === 0;
 
-      setOptions(controls.palette, paletteNames(bundle).map((name) => [name, name]), 'original');
+      const palettes = player.getPalettes();
+      setOptions(controls.palette, palettes.map((name) => [name, name]), 'original');
     }
 
     function setBooleanAttribute(element, name, on) {
@@ -314,13 +294,9 @@
       else element.removeAttribute(name);
     }
 
-    // hairMode/carryMode/unifiedOutline are player-only options with no <pxs-rig> attributes.
-    function applyPlayerExtras() {
-      const player = stage.controller?.player;
-      if (!player) return;
-      player.setHairMode(controls.hairMode.value || null);
-      player.setCarryMode(controls.carryMode.value || null);
-      player.setUnifiedOutline(controls.unifiedOutline.checked);
+    function setOptionalAttribute(element, name, value) {
+      if (value) element.setAttribute(name, value);
+      else element.removeAttribute(name);
     }
 
     function syncStageSlotAttributes(bundle) {
@@ -347,8 +323,10 @@
       stage.setAttribute('scale', controls.scale.value);
       setBooleanAttribute(stage, 'flip', controls.flip.checked);
       setBooleanAttribute(stage, 'paused', controls.paused.checked);
+      setOptionalAttribute(stage, 'hair-mode', controls.hairMode.value);
+      setOptionalAttribute(stage, 'carry-mode', controls.carryMode.value);
+      setBooleanAttribute(stage, 'unified-outline', controls.unifiedOutline.checked);
       stage.rig = transcode(rigId, controls.codec.value);
-      applyPlayerExtras();
     }
 
     function currentConfig() {
@@ -423,7 +401,7 @@
         ? `Pixel parity: raw-b64/1 and rle-b64/1 frames are identical (${parity.bytes} RGBA bytes, ${config.action}/${config.direction}).`
         : `Pixel parity: MISMATCH between raw-b64/1 and rle-b64/1 at ${config.action}/${config.direction}.`;
 
-      const player = stage.controller?.player;
+      const player = stage.player;
       const playerState = player ? player.step(0) : null;
       const canvas = stage.querySelector('canvas');
       statusEl.dataset.rig = rigId;
@@ -451,7 +429,7 @@
     window.__rigDemo = {
       snapshot() {
         const config = currentConfig();
-        const player = stage.controller?.player;
+        const player = stage.player;
         const state = player ? player.step(0) : null;
         const canvas = stage.querySelector('canvas');
         return {
@@ -511,12 +489,16 @@
         updateReadouts();
       });
     }
-    for (const key of ['hairMode', 'carryMode', 'unifiedOutline']) {
+    for (const [key, attr] of [['hairMode', 'hair-mode'], ['carryMode', 'carry-mode']]) {
       controls[key].addEventListener('change', () => {
-        applyPlayerExtras();
+        setOptionalAttribute(stage, attr, controls[key].value);
         updateReadouts();
       });
     }
+    controls.unifiedOutline.addEventListener('change', () => {
+      setBooleanAttribute(stage, 'unified-outline', controls.unifiedOutline.checked);
+      updateReadouts();
+    });
     controls.scale.addEventListener('change', () => {
       stage.setAttribute('scale', controls.scale.value);
       updateReadouts();

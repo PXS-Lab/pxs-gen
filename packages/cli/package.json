@@ -3,11 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "CLI workspace commands, deterministic rendering, simulation and static Viewer server for pxs-gen/2.0 64x64 pixel characters",
+  "description": "NB3-Rig character pipeline CLI: action cards, sprite extraction, rig compilation, export, and static Viewer server",
   "keywords": [
+    "nb3-rig",
+    "rig-character",
+    "pxs-rig-character",
     "pixel-art",
-    "pixel-character",
-    "64x64",
     "character",
     "cli",
     "viewer",
@@ -20,8 +21,6 @@
     "pxs-gen": "./src/bin.ts"
   },
   "dependencies": {
-    "@pxs-gen/pixel": "0.0.0",
-    "@pxs-gen/protocol": "0.0.0",
     "@pxs-gen/runtime": "0.0.0",
     "@pxs-gen/viewer": "0.0.0",
     "@pxs-gen/workspace": "0.0.0"

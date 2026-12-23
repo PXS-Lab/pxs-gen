@@ -1,21 +1,25 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 
-import { canonicalStringify } from '@pxs-gen/protocol';
-import type { ExportManifest } from '@pxs-gen/workspace';
+import * as workspace from '@pxs-gen/workspace';
+import type { RigExportManifest } from '@pxs-gen/workspace';
 
-import { fixtureBundle } from '../../workspace/test/fixtures.ts';
-import { initWorkspace } from '../src/init.ts';
+function canonicalStringify(value: unknown): string {
+  const fn: unknown = Reflect.get(workspace, 'canonicalStringify');
+  assert.equal(typeof fn, 'function', 'missing @pxs-gen/workspace export: canonicalStringify');
+  return (fn as (value: unknown) => string)(value);
+}
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
+const RIG_PATH = resolve(REPO_ROOT, 'packages/workspace/rigs/cozy_48_pilot/rig.json');
 
 function runCli(args: string[]): SpawnSyncReturns<string> {
   return spawnSync(process.execPath, [CLI_BIN, ...args], { cwd: REPO_ROOT, encoding: 'utf8' });
@@ -27,57 +31,83 @@ function tempDir(t: TestContext): string {
   return root;
 }
 
-function assertSuccess(child: SpawnSyncReturns<string>): ExportManifest {
+function errorCode(stderr: string): string {
+  const parsed: unknown = JSON.parse(stderr);
+  assert.ok(parsed !== null && typeof parsed === 'object' && 'code' in parsed && typeof parsed.code === 'string', stderr);
+  return parsed.code;
+}
+
+function assertSuccess(child: SpawnSyncReturns<string>): RigExportManifest {
   assert.equal(child.status, 0, child.stderr || child.stdout);
   assert.equal(child.stderr, '');
   const result: unknown = JSON.parse(child.stdout);
   assert.equal(child.stdout, `${canonicalStringify(result)}\n`);
-  return result as ExportManifest;
+  return result as RigExportManifest;
 }
 
-test('export on an init workspace writes PNG, GIF, engine metadata and manifest', async (t: TestContext) => {
-  const root = join(tempDir(t), 'workspace');
-  await initWorkspace([root]);
+test('rig export defaults to indexed and lut outputs and returns the rig manifest', (t: TestContext) => {
   const out = join(tempDir(t), 'out');
-  const manifest = assertSuccess(runCli([
-    'export', root, '--out', out, '--formats', 'png,gif,aseprite,texturepacker,godot,manifest', '--actions', 'idle',
-  ]));
-  assert.equal(manifest.schema, 'pxs-gen/export-manifest/1');
-  assert.equal(manifest.bundleId, 'starter-humanoid');
-  assert.equal(readFileSync(join(out, 'starter-humanoid.export.json'), 'utf8'), canonicalStringify(manifest));
-  for (const file of [
-    'starter-humanoid-idle.png',
-    'starter-humanoid-idle.gif',
-    'starter-humanoid.aseprite.json',
-    'starter-humanoid.texturepacker.json',
-    'starter-humanoid.godot.tres',
-    'starter-humanoid.export.json',
-  ]) {
-    assert.equal(existsSync(join(out, file)), true, `export writes ${file}`);
+  const manifest = assertSuccess(runCli(['export', RIG_PATH, '--out', out]));
+  assert.equal(manifest.schema, 'pxs-gen/rig-export-manifest/1');
+  assert.equal(manifest.rigId, 'cozy_48_pilot');
+  assert.equal(manifest.sheet, null);
+  assert.equal(manifest.actions.length, 1);
+  assert.equal(manifest.actions[0]!.strip, null);
+  assert.equal(manifest.actions[0]!.gif, null);
+  assert.equal(manifest.palettes.original!.lut, 'cozy_48_pilot-palette-S-original.png');
+  assert.equal(manifest.palettes.original!.indexed.walk, 'cozy_48_pilot-walk-S-original-indexed.png');
+  assert.ok(manifest.files.length > 0);
+  for (const file of manifest.files) {
+    assert.equal(existsSync(join(out, file.path)), true, file.path);
+    assert.ok(file.path.endsWith('-indexed.png') || file.path.includes('-palette'), file.path);
   }
+  assert.equal(existsSync(join(out, 'cozy_48_pilot-S.export.json')), false);
 });
 
-test('export reads a bundle file without creating .pxs-gen state', (t: TestContext) => {
+test('rig export reads a bundle file without creating .pxs-gen state', (t: TestContext) => {
   const root = tempDir(t);
-  const bundlePath = join(root, 'test-hero.json');
+  const bundlePath = join(root, 'cozy_48_pilot.json');
+  writeFileSync(bundlePath, readFileSync(RIG_PATH));
   const out = join(root, 'out');
-  writeFileSync(bundlePath, canonicalStringify(fixtureBundle()), 'utf8');
   const manifest = assertSuccess(runCli(['export', bundlePath, '--out', out, '--formats', 'png,manifest']));
-  assert.equal(manifest.bundleId, 'test-hero');
-  assert.equal(existsSync(join(out, 'test-hero.png')), true);
+  assert.equal(manifest.schema, 'pxs-gen/rig-export-manifest/1');
+  assert.equal(manifest.rigId, 'cozy_48_pilot');
+  assert.equal(manifest.sheet?.file, 'cozy_48_pilot-S-sheet.png');
+  assert.equal(existsSync(join(out, 'cozy_48_pilot-S-sheet.png')), true);
+  assert.equal(readFileSync(join(out, 'cozy_48_pilot-S.export.json'), 'utf8'), canonicalStringify(manifest));
   assert.equal(existsSync(join(root, '.pxs-gen')), false);
 });
 
-test('export rejects unknown options and writes nothing on action errors', (t: TestContext) => {
+test('rig export rejects non-rig bundles and workspaces with INPUT_INVALID', (t: TestContext) => {
   const root = tempDir(t);
-  const bundlePath = join(root, 'test-hero.json');
-  writeFileSync(bundlePath, canonicalStringify(fixtureBundle()), 'utf8');
-  const usage = runCli(['export', bundlePath, '--out', join(root, 'a'), '--bogus']);
-  assert.equal(usage.status, 1, usage.stderr);
-  assert.equal((JSON.parse(usage.stderr) as { code: string }).code, 'USAGE');
+  const bundlePath = join(root, 'legacy.json');
+  writeFileSync(bundlePath, canonicalStringify({ id: 'legacy', schemaVersion: 'pxs-gen/2.0' }), 'utf8');
+  const bundleOut = join(root, 'bundle-out');
+  const bundle = runCli(['export', bundlePath, '--out', bundleOut]);
+  assert.equal(bundle.status, 2, bundle.stderr || bundle.stdout);
+  assert.equal(bundle.stdout, '');
+  assert.equal(errorCode(bundle.stderr), 'INPUT_INVALID');
+  assert.equal(existsSync(bundleOut), false);
 
-  const unknown = runCli(['export', bundlePath, '--out', join(root, 'b'), '--formats', 'manifest', '--actions', 'fly']);
+  const dirPath = join(root, 'workspace');
+  mkdirSync(dirPath);
+  const dirOut = join(root, 'dir-out');
+  const dir = runCli(['export', dirPath, '--out', dirOut]);
+  assert.equal(dir.status, 2, dir.stderr || dir.stdout);
+  assert.equal(dir.stdout, '');
+  assert.equal(errorCode(dir.stderr), 'INPUT_INVALID');
+  assert.equal(existsSync(dirOut), false);
+});
+
+test('export rejects unknown options with USAGE and unknown rig actions with ACTION_UNKNOWN without writing output', (t: TestContext) => {
+  const root = tempDir(t);
+  const usage = runCli(['export', RIG_PATH, '--out', join(root, 'a'), '--bogus']);
+  assert.equal(usage.status, 1, usage.stderr);
+  assert.equal(errorCode(usage.stderr), 'USAGE');
+  assert.equal(existsSync(join(root, 'a')), false);
+
+  const unknown = runCli(['export', RIG_PATH, '--out', join(root, 'b'), '--formats', 'manifest', '--actions', 'fly']);
   assert.equal(unknown.status, 2, unknown.stderr);
-  const error = JSON.parse(unknown.stderr) as { code: string };
-  assert.equal(error.code, 'ACTION_UNKNOWN');
+  assert.equal(errorCode(unknown.stderr), 'ACTION_UNKNOWN');
+  assert.equal(existsSync(join(root, 'b')), false);
 });

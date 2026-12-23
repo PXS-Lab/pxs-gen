@@ -37,14 +37,8 @@ export const PUBLIC_PACKAGES: readonly PublicPackageMeta[] = [
   },
 ] as const;
 
-export const INTERNAL_PACKAGES: readonly string[] = [
-  'protocol',
-  'pixel',
-  'runtime',
-  'render-canvas2d',
-  'workspace',
-  'viewer',
-] as const;
+export const CORE_SUBPATHS = ['runtime', 'render-canvas2d'] as const;
+export const INTERNAL_PACKAGES: readonly string[] = ['runtime', 'render-canvas2d'] as const;
 
 export interface ParsedSemver {
   readonly major: number;
