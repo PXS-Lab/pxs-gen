@@ -36,8 +36,6 @@ export type ViewerRequestGate =
   | { ok: false; status: 403 | 404 | 405; code: 'VIEWER_HOST' | 'VIEWER_ORIGIN' | 'VIEWER_NOT_FOUND' | 'VIEWER_METHOD' };
 
 const VENDOR_SUBPATHS: Record<string, true> = {
-  protocol: true,
-  pixel: true,
   runtime: true,
   'render-canvas2d': true,
 };
@@ -68,7 +66,8 @@ function isKnownPath(pathname: string): boolean {
     || pathname === '/favicon.ico'
     || pathname === '/api/slots'
     || pathname.startsWith('/assets/')
-    || /^\/vendor\/(?:protocol|pixel|runtime|render-canvas2d)\//.test(pathname);
+    || pathname === '/vendor/index.js'
+    || /^\/vendor\/(?:runtime|render-canvas2d)\//.test(pathname);
 }
 
 export function isAllowedRequest(request: ViewerRequest, context: ViewerSecurityContext): ViewerRequestGate {
@@ -198,6 +197,7 @@ async function serveStatic(response: ServerResponse, pathname: string, head: boo
   let file: string | null;
   if (pathname === '/') file = layout.indexFile;
   else if (pathname.startsWith('/assets/')) file = safeFile(layout.assetsDir, pathname.slice('/assets/'.length));
+  else if (pathname === '/vendor/index.js') file = safeFile(layout.vendorRoot, 'index.js');
   else {
     const match = /^\/vendor\/([^/]+)\/(.+)$/.exec(pathname);
     if (match === null || VENDOR_SUBPATHS[match[1]] !== true) {
@@ -434,6 +434,11 @@ export async function createViewerServer(options: ViewerServerOptions = {}): Pro
       headers: requestHeaders(request),
     }, { port: (server.address() as AddressInfo | null)?.port ?? requestedPort });
     if (!gate.ok) {
+      if (gate.status === 404) {
+        response.writeHead(404, { 'Cache-Control': 'no-store' });
+        response.end();
+        return;
+      }
       sendJson(response, gate.status, { code: gate.code });
       return;
     }
