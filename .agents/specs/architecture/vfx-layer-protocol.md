@@ -4,7 +4,7 @@
 
 This page defines the VFX layer protocol: the `vfx-bank/1` bank and `vfx-asset/1` asset schemas and their row-major strip packing, the `VfxRef` trigger contract that actions carry, the deterministic `resolveActiveVfx` resolver and its validation/decode cache, back/front VFX composition in `composeRigFrame` and `RigPlayer`, the `<pxs-rig>` `show-vfx`, `showVfx`, `vfxBank` and `frame` surface, the Character Studio Viewer VFX toggle, standalone gallery, runtime preview and bank-load failure state, the 19 shipped assets, the legacy pixel-compatibility rules and the proof commands.
 
-It does not cover the rest of the `pxs-rig-character/1` bundle schema or the Z0–Z8 layer rules (see [NB3-Rig protocol and semantic layers](nb3-rig-protocol-and-layers.md)), action taxonomy inference or the VFX ID alias table (see [Action taxonomy and social sub-taxonomy](action-taxonomy-and-social.md)), or the Viewer server and Slot Editor (see [Character Studio Viewer and slot calibration](viewer-and-slot-calibration.md)). There is no particle editor, timeline or scripting API; VFX data is authored JSON only.
+It does not cover the rest of the `pxs-rig-character/1` bundle schema or the Z0–Z8 layer rules (see [PXS-Rig protocol and semantic layers](nb3-rig-protocol-and-layers.md)), action taxonomy inference or the VFX ID alias table (see [Action taxonomy and social sub-taxonomy](action-taxonomy-and-social.md)), or the Viewer server and Slot Editor (see [Character Studio Viewer and slot calibration](viewer-and-slot-calibration.md)). There is no particle editor, timeline or scripting API; VFX data is authored JSON only.
 
 ## Current state
 
@@ -132,19 +132,23 @@ Two methods complete the surface:
 - `setVfxBank(bank: VfxBank | undefined)` attaches a separately loaded bank, or detaches the current one with `undefined`; it applies immediately, including while paused.
 - `setShowVfx(on)` toggles the layer and overrides the bundle default; it applies immediately without a `step`.
 
-### `<pxs-rig>` (`@pxs-gen/render-canvas2d`)
+### `<pxs-rig>` (`pxs-gen/render-canvas2d` and root `pxs-gen`)
 
-- `show-vfx` is an observed attribute. `false` and `0` disable the layer; any other value enables it; an absent attribute falls back to the bundle default (`showVfx ?? true`).
-- `showVfx` is a boolean property: the getter returns the effective state, the setter writes `show-vfx`.
-- `vfxBank` is a `VfxBank | null` property; assigning a bank calls `setVfxBank` on the controller's player, `null` detaches, and an unchanged value is a no-op.
-- `frame` is a read-only property that returns the player's current `renderFrame()` output (`RgbaSprite`), or `null` before a controller exists. It is the surface the Viewer mirrors into its visible preview canvas.
-- `show-vfx` changes and `vfxBank` assignments redraw one frame immediately while paused, without scheduling a `requestAnimationFrame`.
+`definePxsRig` is exported from both `pxs-gen/render-canvas2d` and the root `pxs-gen` barrel. Alongside `show-vfx`, the element observes `src`, `vfx-src`, `hair-mode`, `carry-mode` and `unified-outline` (full attribute list in [Export adapters, CLI and release](export-adapters-and-release.md)). `hair-mode`, `carry-mode` and `unified-outline` delegate to `player.setHairMode`, `player.setCarryMode` and `player.setUnifiedOutline` (affecting the unified outline pass that runs after front VFX).
+
+- `show-vfx` is an observed attribute. `false` and `0` disable the layer; any other non-null value enables it; an absent attribute (`null`) falls back to the bundle default (`showVfx ?? true`).
+- `showVfx` is a boolean property: the getter returns `showVfxValue ?? rigValue?.showVfx ?? true` (the effective state), the setter writes `show-vfx` (`'true'`/`'false'`).
+- `vfxBank` is a `VfxBank | null` property; assigning a bank calls `setVfxBank` on the controller's player (and stores it in `vfxBankValue` so later controllers receive it), `null` detaches, and an unchanged value is a no-op.
+- URL loading (`vfx-src` and `src`): while connected, `vfx-src` loads a bank through `loadVfxBank` and `src` loads a rig bundle through `loadRig` (both with `AbortController` cancellation on replacement, removal or disconnect and monotonic-token guards against stale completions). On `vfx-src` success the element sets `vfxBank` and calls `controller?.player.renderFrame()` to validate the active render path immediately; if that throws, it restores the previous bank and dispatches `pxs-error`. Successful loads dispatch `pxs-load` (`detail: { rig, vfxBank }`); fetch or validation failures dispatch `pxs-error` (`detail: { error, source: 'rig' | 'vfx' }`). Both are `CustomEvent`s that do not bubble and are not composed.
+- Public handles and methods: read-only `controller` (`RigController | null`), read-only `player` (`RigPlayer | null`, `controller?.player ?? null`), and `rig` (`RigCharacterBundle | null` getter/setter). The element methods `play(actionId)`, `playIntent(intent, opts?)` and `setLoadout(loadout)` forward to `this.controller?.player` when a controller exists.
+- `frame` is a read-only property that returns `this.controller?.player.renderFrame() ?? null` (the player's current `renderFrame()` output `RgbaSprite`, or `null` before a controller exists). It is the surface the Viewer mirrors into its visible preview canvas.
+- `show-vfx` changes, `hair-mode`/`carry-mode`/`unified-outline` attribute changes and `vfxBank` assignments redraw one frame immediately while paused, without scheduling a `requestAnimationFrame`.
 - `RigController` accepts `vfxBank` and `showVfx` options and forwards them to its player.
-- Without a bank, or with the layer disabled, the element draws the legacy pixels.
+- Without a bank, or with the layer disabled, the element composes rig pixels byte-identical to a player with no VFX active.
 
 ### Viewer
 
-The Viewer stage keeps its own compositor; `<pxs-rig>` is defined lazily, only for the standalone preview, from the vendored `@pxs-gen/render-canvas2d` build (`definePxsRig()` after a dynamic import). Both paths read the same bank, but only the preview goes through the runtime: the stage resolves refs itself and renders through the Viewer's own `renderSprite`, which keeps its own decoded-index (`indexPathCache`) and per-preset RGBA (`renderCache`) caches, so the runtime's validation/decode cache does not cover it.
+The Viewer stage keeps its own compositor; `<pxs-rig>` is defined lazily, only for the standalone preview, from the vendored `pxs-gen/render-canvas2d` build (`definePxsRig()` after `await import('../vendor/render-canvas2d/src/index.js')`). Both paths read the same bank, but only the preview goes through the runtime: the stage resolves refs itself and renders through the Viewer's own `renderSprite`, which keeps its own decoded-index (`indexPathCache`) and per-preset RGBA (`renderCache`) caches, so the runtime's validation/decode cache does not cover it.
 
 Bank loading: `packages/viewer/assets/app.js` fetches `VFX_BANK_URL` (`./assets/vfx-bank.json`) once per page load through `fetchVfxBank(fetchImpl?, url?)` with `cache: 'no-store'`. `parseVfxBank(data)` performs the structural check: `vfx-bank/1`, a non-empty `assets` object, and per asset `vfx-asset/1`, an `id` equal to its key, a non-empty `label`, finite positive `frameDurationMs`, boolean `loop`, positive integer `cell`, `rle-b64/1`, a `width` that is a positive multiple of `cell` and a `height` equal to `cell`. A non-`ok` response or a parse failure rejects with a message that contains `VFX bank` (`invalid VFX bank` is rethrown as is, anything else is wrapped as `VFX bank unavailable: …`). The static file is a byte-identical copy of `packages/workspace/vfx/vfx-bank.json`: the Viewer server serves only `assets/` and `vendor/`, and the build copies the whole `packages/viewer/assets/` directory.
 
@@ -241,14 +245,14 @@ Torch variant: `vfx_torch_flame_stk` is the sticker/prop-flame torch variant. It
 - `packages/runtime/src/rig-player.ts` — `RigPlayer.setVfxBank`, `RigPlayer.setShowVfx`, the `slotOverrides.vfx[actionId]` / `taxonomy.vfxRefs` ref lookup and the `bundle.showVfx` default.
 - `packages/runtime/src/index.ts` — public exports of everything above except the cache internals: `getCachedVfxIndices` and the two `WeakMap`s stay internal to the runtime package.
 - `packages/runtime/src/action-taxonomy.ts` — `ActionVfxRef` (including optional `anchor` and `offset`) and `VFX_ID_ALIASES`.
-- `packages/render-canvas2d/src/rig-element.ts` — the `show-vfx` observed attribute, the `showVfx`, `vfxBank` and `frame` properties, immediate paused redraws.
+- `packages/render-canvas2d/src/rig-element.ts` — the `show-vfx`, `src` and `vfx-src` observed attributes (`loadVfxFromSrc`, `loadRigFromSrc`), `pxs-load`/`pxs-error` dispatch, `vfxBank` restoration on failed render validation, the `showVfx`, `vfxBank`, `controller`, `player`, `rig` and `frame` properties, and immediate paused redraws.
 - `packages/render-canvas2d/src/rig-renderer.ts` — `RigControllerOptions.vfxBank`, `RigControllerOptions.showVfx`.
 - `packages/workspace/vfx/vfx-bank.json`, `packages/workspace/vfx/<id>.json` — the 19 row-major assets, one standalone file per id, and their bank.
 - `packages/viewer/assets/vfx-bank.json` — the static Viewer mirror of the workspace bank.
 - `packages/viewer/assets/app.js` — `VFX_BANK_URL`, `parseVfxBank`, `fetchVfxBank`, `vfxGalleryItems`, `vfxToggleState`, `applyVfxUnavailableState`, `vfxActionFrameIndex`, `vfxPreviewFrameIndex`, `vfxPreviewBundle`, `vfxStageAnchorPosition` (the stage's cell-to-viewport anchor mapping), `sliceFrame` (the Viewer row-major frame reader shared by the stage and the gallery), the stage `drawVfx` with its cell-rectangle clip, and `drawVfxPreview`, which mirrors `#vfx-preview-rig.frame` into `#vfx-preview`.
 - `packages/viewer/assets/index.html`, `packages/viewer/assets/styles.css` — `#vfx-toggle`, `#vfx-gallery`, `#vfx-preview-rig`, `#vfx-preview`, `#vfx-preview-toggle`, `#vfx-preview-meta`, `#vfx-status`, the rule that hides the preview rig's own canvas, and the shared `.btn:disabled` rule that presents the unavailable toggles.
 - `packages/runtime/test/vfx-player.test.ts`, `packages/runtime/test/rig-compositor.test.ts`, `packages/runtime/test/rig-player.test.ts` — resolver, composition (including the custom `zOrder` regression), player and legacy RGBA identity, plus the cache: validated-asset and decoded-index reuse for one bank object, no recording of a failed first-use validation, the compositor's cached-index consumption and its malformed first-use throw.
-- `packages/render-canvas2d/test/vfx-adapter.test.ts`, `packages/render-canvas2d/test/rig-adapter.test.ts` — the `frame` getter, `show-vfx`, `vfxBank`, `RigController` VFX options, legacy pixels.
+- `packages/render-canvas2d/test/vfx-adapter.test.ts`, `packages/render-canvas2d/test/rig-adapter.test.ts` — the `frame` getter, `show-vfx`, `vfxBank`, `RigController` VFX options and non-VFX RGBA identity.
 - `packages/viewer/test/viewer-assets.test.ts` — bank fetch/parse, gallery, toggle state, `applyVfxUnavailableState`, `vfxPreviewBundle`, `vfxActionFrameIndex`, `vfxPreviewFrameIndex`, `vfxStageAnchorPosition`, the VFX DOM.
 - `packages/workspace/test/vfx-bank.test.ts` — 19-asset validation against `REQUIRED_IDS` (exact id set, no `mercury`, `Silver` labels, torch `kind`/`tags`), the row-major packing regression (`VFX frames are packed as horizontal row-major cells`, `EXPECTED_FRAME_HASHES` for every frame of all 19), mirror parity.
 

@@ -1,4 +1,4 @@
-# Architecture: NB3-Rig protocol and semantic layers
+# Architecture: PXS-Rig protocol and semantic layers
 
 ## Scope
 
@@ -93,9 +93,50 @@ Manual `hairVisibility` toggles and outfit `headOcclude` can hide any layer addi
 
 In `RigPlayer`, each equipped slot resolves against `overrides.slots[overrideSlotId]` (where `overrideSlotId` is the slot id for `hand_R`, `hand_L`, `weapon_float`, `back` and `headgear`, `undefined` for `neck`/`mouth`, and the legacy carry override id `'weapon'` or `'weapon_float'` when the legacy carry branch below applies) and `overrides.items[gear.id]`. Offsets accumulate additively (`gear.offset` plus `slotAll`/`itemAll` offsets plus `slotFrame`/`itemFrame` `dx`/`dy`), scales multiply (`(itemAll.scale ?? 1) * (slotAll.scale ?? 1)`), `anchor` picks `itemAll ?? slotAll ?? gear.anchor`, `rotationDeg` sums gear forearm rotation (when `overrideSlotId !== 'weapon_float'` and `gear.rotateWithSocket`) with all override `rotationDeg`/`angleDeg` values, and `layer` resolves `itemFrame.layer ?? slotFrame.layer ?? itemAll.layer ?? slotAll.layer ?? socket.layer`. The removable `hair_top` transform resolves separately from `overrides.slots.hair_top` via `resolveHairTopSlot`. When `overrides.vfx` has an entry for the playing action id, `RigPlayer` passes it to `composeRigFrame` instead of `action.taxonomy.vfxRefs`.
 
+### Player options, chainable setters and introspection
+
+`createRigPlayer(bundle: RigCharacterBundle, options?: RigPlayerOptions): RigPlayer` is exported from `packages/runtime/src/index.ts` and re-exported from the root `pxs-gen` barrel. It is zero-DOM and dependency-free, gates `bundle.profile` on `PROFILE_DIRECTIONS` (throwing `Error('unsupported rig profile: "<profile>"')` otherwise), requires a non-empty `actions` object and validates `options.slotOverrides ?? bundle.slotOverrides` (when non-`undefined`) with `validateSlotOverrides` against `Object.keys(bundle.actions)`.
+
+`RigPlayerOptions` fields are `action?: string`, `direction?: string`, `outfit?: string | null`, `loadout?: EquipmentSlotLoadout`, `weapon?: string | null`, `hat?: string | null`, `palette?: string`, `hairMode?: HairOcclusionMode | null`, `carryMode?: WeaponCarryMode | null`, `unifiedOutline?: boolean`, `vfxBank?: VfxBank`, `showVfx?: boolean`, `speed?: number` and `slotOverrides?: SlotOverrides`. Built-in defaults are action `bundle.actions.idle` when key `idle` exists (else `Object.keys(bundle.actions)[0]`), direction `directions.canonical[0]`, outfit `bundle.defaultOutfit ?? null`, palette `'original'`, speed `1`, `unifiedOutline` `false`, `hairModeOverride`/`carryModeOverride` `null`, `vfxBank` `bundle.vfxBank` and `showVfx` `bundle.showVfx ?? true`. After state initialization, supplied option keys are applied in this order through their player methods: `action` (`play`), `direction` (`setDirection`), `outfit` (`setOutfit`), `loadout` (`setLoadout`), `weapon` (`setWeapon`), `hat` (`setHat`), `palette` (`setPalette`), `hairMode` (`setHairMode`), `carryMode` (`setCarryMode`), `unifiedOutline` (`setUnifiedOutline`), `vfxBank` (`setVfxBank`), `showVfx` (`setShowVfx`) and `speed` (`setSpeed`). Because `loadout` is applied before `weapon` and `hat`, passing both applies `weapon`/`hat` assignments on top of `loadout`.
+
+Every setter below returns the `RigPlayer` instance for chaining; `play` and `playIntent` return `void`:
+
+| Method signature | Effect |
+|---|---|
+| `setDirection(direction: string): RigPlayer` | Validates against `directions.codes` and sets playback direction |
+| `setOutfit(outfitId: string \| null): RigPlayer` | Sets the active `outfitId` (`null` clears it) |
+| `setSlot(slotId: EquipmentSlotId, itemId: string \| null): RigPlayer` | Assigns one declared equipment slot |
+| `setLoadout(loadout: EquipmentSlotLoadout): RigPlayer` | Partial-patch merge of supplied slot keys (rules below) |
+| `setMainHand(id: string \| null): RigPlayer` / `setOffHand(id: string \| null): RigPlayer` | Aliases for `setSlot('hand_R', id)` / `setSlot('hand_L', id)` |
+| `setFloatWeapon(id: string \| null): RigPlayer` / `setBack(id: string \| null): RigPlayer` | Aliases for `setSlot('weapon_float', id)` / `setSlot('back', id)` |
+| `setWeapon(weaponId: string \| null): RigPlayer` / `setHat(hatId: string \| null): RigPlayer` | Assigns `primaryWeaponSlot` (with carry remap) / `headgear` |
+| `setPalette(preset: string): RigPlayer` | Sets the active LUT preset |
+| `setHairMode(mode: HairOcclusionMode \| null): RigPlayer` | Sets `hairModeOverride` (`null` clears it) |
+| `setCarryMode(mode: WeaponCarryMode \| null): RigPlayer` | Sets `carryModeOverride` (`null` clears it) |
+| `setUnifiedOutline(on: boolean): RigPlayer` | Toggles the unified 1px outer outline |
+| `setVfxBank(bank: VfxBank \| undefined): RigPlayer` | Attaches or detaches the VFX bank reference |
+| `setShowVfx(on: boolean): RigPlayer` | Overrides the bundle `showVfx` default |
+| `setSpeed(speed: number): RigPlayer` | Sets playback time multiplier; throws `RangeError` unless `speed` is a positive finite number |
+
+`setLoadout(loadout)` mutates a partial set of slots rather than resetting undeclared or omitted slots to `null`:
+
+1. It validates every `Object.entries(loadout)` key against `slotSpecs` (`equipmentSlots` ids) before writing anything, throwing `Error('unsupported equipment slot "<slotId>" for profile "<profile>"')` on the first undeclared key.
+2. It writes non-hand entries (`slots[slotId] = itemId ?? null`) first, then applies `hand_R` and `hand_L` in that order when each is an own key of `loadout` (`loadout[slotId] ?? null`).
+3. `legacyCarryItemId` is cleared when `hand_R` is an own key, or when `hand_L` is an own key whose resulting item has `grip === '2h'`.
+4. Two-handed rules then run on the merged loadout: a `2h` item in `hand_R` sets every other `reservedByTwoHand` slot to `null` and clears `legacyCarryItemId`; otherwise a `2h` item in `hand_L` sets `hand_R` to `null` and clears `legacyCarryItemId`. `weapon_float` is never cleared by these rules.
+
+The non-setter methods on `RigPlayer` are playback `play(actionId: string): void` and `playIntent(intent: ActionIntent, opts?: PlayIntentOptions): void`, time/frame methods `step(dtMs: number): RigRenderState` and `renderFrame(): RgbaSprite`, and the introspection methods:
+
+- `getState(): RigRenderState` returns `{ actionId, direction, frameIndex, frameCount, elapsedMs, finished }` computed from current elapsed time without advancing it (`finished` is true for non-looping actions once `elapsedMs >= frameCount * action.frameDurationMs`).
+- `getSlots(): EquipmentSlotLoadout` returns a shallow copy (`{ ...slots }`) of the current loadout.
+- `getSchema(): BundleSlotSchema` returns the `slotSchema` resolved once at construction via `resolveSlotSchema(bundle)`.
+- `getDirections(): readonly RigDirection[]` returns a new array copy of the profile `directions.codes`.
+- `getPalettes(): readonly PalettePresetName[]` returns a new array copy of `PALETTE_PRESETS` (`['original', 'ember', 'frost', 'forest']`).
+- `getAvailableActions(): Record<string, ActionAvailability>` maps every bundle action id through `evaluateActionAvailability(bundle, slots)` to `{ available: true, matchedBySlots }` (unlocked) or `{ available: false, matchedBySlots: [], missingReason }` (locked), where `ActionAvailability` is `{ available: boolean; matchedBySlots: EquipmentSlotId[]; missingReason?: string }`.
+
 ### Simultaneous multi-slot rendering
 
-`createRigPlayer` resolves `slotSchema` once through `resolveSlotSchema(bundle)` and initializes an internal loadout (`EquipmentSlotLoadout`) with every declared `equipmentSlots` id set to `null`. `setSlot(slotId, itemId)` and its aliases `setMainHand` (`hand_R`), `setOffHand` (`hand_L`), `setFloatWeapon` (`weapon_float`) and `setBack` (`back`) assign an item id or `null` into that slot; `getSlots()` returns a shallow copy of the current loadout. Assigning to a slot id absent from `slotSchema.equipmentSlots` throws `Error('unsupported equipment slot "<slotId>" for profile "<profile>"')`. Item existence is checked at render time through `findGear` (`bundle.weapons` then `bundle.hats`): an unknown item id or an item missing from the current frame's socket table simply renders nothing for that slot.
+`createRigPlayer` resolves `slotSchema` once through `resolveSlotSchema(bundle)` and initializes an internal loadout (`EquipmentSlotLoadout`) with every declared `equipmentSlots` id set to `null` (before applying `options.loadout`, `options.weapon` or `options.hat`). `setSlot(slotId, itemId)` and its chainable aliases `setMainHand` (`hand_R`), `setOffHand` (`hand_L`), `setFloatWeapon` (`weapon_float`) and `setBack` (`back`) assign an item id or `null` into that slot and return the player; `setLoadout` applies a multi-slot patch (see above) and `getSlots()` returns a shallow copy of the current loadout. Assigning to a slot id absent from `slotSchema.equipmentSlots` throws `Error('unsupported equipment slot "<slotId>" for profile "<profile>"')`. Item existence is checked at render time through `findGear` (`bundle.weapons` then `bundle.hats`): an unknown item id or an item missing from the current frame's socket table simply renders nothing for that slot.
 
 Two two-handed assignment rules run inside `assignSlot` for `RigPlayer` (and `assignEquipmentSlot` in the Viewer applies the same rules):
 
@@ -137,7 +178,7 @@ The `weapon_float` socket pose is generated per frame by `resolveWeaponFloatSock
 - `packages/workspace/src/rig-profile.ts` — profile schema, `SOCKET_IDS`, `EquipmentSlotSpec`, `HUMANOID_EQUIPMENT_SLOTS`, `QUAD_EQUIPMENT_SLOTS`, the ten `RIG_PROFILES` profiles (with `equipmentSlots` and `primaryWeaponSlot`), `RIG_PROFILES` and `getRigProfile`.
 - `packages/workspace/src/rig-compositor.ts` and `packages/runtime/src/rig-compositor.ts` — `composeRigFrame`, `composeRigStrip`, `applyUnifiedOutline`, `blitSprite`, `drawGear`, `resizeNearest`, `mirrorRgbaX`, `DEFAULT_Z_ORDER`, `headOcclude`, `suppressHeadgear`, hair visibility and occlusion logic.
 - `packages/workspace/src/rig-slots.ts` — `pxs-slot-overrides/1` schema (`RigSlotId`, `RIG_SLOT_IDS`, `SlotOverrides` including `vfx`), `validateSlotOverrides`, `resolveGearSlot`, gear/hair/carry resolution and `resolveHairTopSlot`.
-- `packages/runtime/src/rig-player.ts` — `createRigPlayer`, `resolveSlotSchema`, `LEGACY_SLOT_SCHEMA`, `EquipmentSlotLoadout` state, `assignSlot` and 2H rules, `setSlot`/`getSlots`/`setMainHand`/`setOffHand`/`setFloatWeapon`/`setBack`/`setWeapon`/`setHat`, `renderFrame` slot loop and legacy carry branch.
+- `packages/runtime/src/rig-player.ts` — `createRigPlayer`, `RigPlayerOptions` application order, `resolveSlotSchema`, `LEGACY_SLOT_SCHEMA`, `EquipmentSlotLoadout` state, `assignSlot` and 2H rules, chainable setters (`setSlot`/`setLoadout`/`setMainHand`/`setOffHand`/`setFloatWeapon`/`setBack`/`setWeapon`/`setHat`/`setDirection`/`setOutfit`/`setPalette`/`setHairMode`/`setCarryMode`/`setUnifiedOutline`/`setVfxBank`/`setShowVfx`/`setSpeed`), introspection methods (`getState`/`getSlots`/`getSchema`/`getDirections`/`getPalettes`/`getAvailableActions`), `renderFrame` slot loop and carry remap branch.
 - `packages/runtime/src/rig-types.ts` and `packages/runtime/src/action-taxonomy.ts` — runtime `SerializedGear`, `SerializedOutfitInfo`, `BundleSlotSchema`, `EquipmentSlotSpec`, `SlotOverrides` types, and `WeaponClass` / `gearWeaponClass` used by gear metadata and action requirements.
 - `packages/workspace/src/ik-emitter.ts` — `renderSide2Frame` and `resolveWeaponFloatSocket(profile, actionId, frameIndex, back, mode)`, the shared `weapon_float` generator helper whose `'keyframe' | 'silhouette'` mode keeps each derivation path's default and that owns the `CAST_FRONT_HOVER_XY` cast coordinates.
 - `packages/workspace/src/rig-pipeline.ts` — `RigCharacterBundle`, serialized layer types, layer rendering, `compileRigCharacter` and `deriveSilhouetteSockets` (the keyframe-free socket derivation path).
@@ -148,6 +189,6 @@ The `weapon_float` socket pose is generated per frame by `resolveWeaponFloatSock
 
 ## Change obligations
 
-Changes to the profile schema, `slotSchema`/`equipmentSlots` or 2H slot rules, layer order, simultaneous slot rendering or legacy carry remapping, `SerializedGear`/`SerializedOutfitInfo` fields, occlusion rules, palette/LUT format, slot-override schema or shipped rig bundle must update this page and the corresponding tests in `packages/workspace/test/` and `packages/runtime/test/rig-player.test.ts` in the same change. Adding a profile or action must update the profile tables, validation options and this page; do not document profiles outside `RIG_PROFILES` as available.
+Changes to the profile schema, `slotSchema`/`equipmentSlots` or 2H slot rules, `RigPlayerOptions` defaults/apply order, chainable setter signatures or `setLoadout` semantics, introspection return shapes, layer order, simultaneous slot rendering or carry remapping, `SerializedGear`/`SerializedOutfitInfo` fields, occlusion rules, palette/LUT format, slot-override schema or shipped rig bundle must update this page and the corresponding tests in `packages/workspace/test/` and `packages/runtime/test/rig-player.test.ts` in the same change. Adding a profile or action must update the profile tables, validation options and this page; do not document profiles outside `RIG_PROFILES` as available.
 
 The cast front-hover coordinates, their `front` layer and the per-mode non-cast `weapon_float` derivation are generator rules: changing any of them must change `resolveWeaponFloatSocket` in `packages/workspace/src/ik-emitter.ts`, this page and the `weapon_float` socket assertions in `packages/workspace/test/rig.test.ts` in the same change. Those assertions live in the `compileRigCharacter supports 7 actions with preserveAirLift, weaponSocket defaults, and head_top drift <= 1px` test: they deep-equal the compiled `cast` `weapon_float` poses against the four front-layer sockets and against the shipped bundle, re-derive every non-cast `weapon_float` from its frame's `back` socket, the profile offset, `weaponFloatBob`, the one-decimal `back.z - 0.4` depth and the profile layer, and call `resolveWeaponFloatSocket(…, 'silhouette')` directly to pin the silhouette default (unrounded `back + offset`, no bob, `z = profile.sockets.weapon_float.zBias`, profile layer).
