@@ -22,7 +22,7 @@ import {
   PROFILE_ARCHETYPE,
   compileRigCharacter,
   decodeSpriteIndices,
-  renderHairLayer,
+  renderOutfitLayer,
   renderSerialized,
   resolveActionDirection,
   type RigCharacterBundle,
@@ -482,19 +482,19 @@ test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses
   assert.equal(bundle.profile, 'cozy_48_iso8');
   assert.equal(bundle.cell, 48);
   assert.deepEqual(bundle.viewport, { width: 48, height: 60, baseOffsetY: 10 });
-  assert.deepEqual(bundle.weapons, pilot.weapons, 'cozy_blade is reused unchanged');
+  assert.deepEqual(bundle.weapons, pilot.weapons, 'weapons remain empty across pilot and iso8');
   assert.deepEqual(bundle.hats.cozy_hat.sprite, pilot.hats.cozy_hat.sprite, 'cozy_hat art is reused unchanged');
-  assert.deepEqual(
-    { ...bundle.hats.cozy_hat, offset: { x: 0, y: 0 } },
-    pilot.hats.cozy_hat,
-    'cozy_hat differs only by the iso8 seating offset',
-  );
+  assert.deepEqual(bundle.hats.cozy_hat, pilot.hats.cozy_hat, 'cozy_hat matches pilot including seating offset');
   assert.deepEqual(bundle.hats.cozy_hat.offset, { x: 0, y: 4 }, 'iso8 hat seating calibration');
+  assert.equal(bundle.hats.cozy_hat.hairMode, 'accessory');
+  assert.deepEqual(bundle.hats.cozy_hat.compatibleSlots, ['headgear']);
   assert.deepEqual(bundle.telemetry.gear, pilot.telemetry.gear, 'shipped gear telemetry is reused unchanged');
-  assert.deepEqual(Object.keys(bundle.weapons), ['cozy_blade']);
+  assert.deepEqual(Object.keys(bundle.weapons), []);
   assert.deepEqual(Object.keys(bundle.hats), ['cozy_hat']);
-  assert.deepEqual(bundle.outfits, { cozy_tunic: { id: 'cozy_tunic', label: 'Cozy Tunic' } });
+  assert.deepEqual(bundle.outfits, { cozy_tunic: { id: 'cozy_tunic', label: 'Cozy Tunic', composition: 'complete' } });
   assert.equal(bundle.defaultOutfit, 'cozy_tunic');
+  assert.deepEqual(bundle.slotSchema?.sockets, ['back', 'head_top']);
+  assert.equal(bundle.slotSchema?.primaryWeaponSlot, null);
 
   const sprites: SerializedIndexedSprite[] = [];
   const collect = (value: unknown): void => {
@@ -508,7 +508,7 @@ test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses
     else Object.values(object).forEach(collect);
   };
   collect(bundle);
-  assert.equal(sprites.length, 167);
+  assert.equal(sprites.length, 46);
   for (const sprite of sprites) {
     assert.equal(sprite.codec, 'rle-b64/1');
     assert.equal(decodeSpriteIndices(sprite).byteLength, sprite.width * sprite.height);
@@ -524,7 +524,8 @@ test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses
   for (const direction of canonical) {
     const view = action.directions[direction]!;
     assert.deepEqual([view.strip.width, view.strip.height], [384, 48]);
-    assert.equal(view.hairLayers?.frames.length, 8);
+    assert.equal(view.hairLayers, undefined, `${direction} omits hairLayers under complete-skin composition`);
+    assert.equal(view.outfits?.cozy_tunic?.palette.length, 24, `${direction} complete outfit palette size`);
     assert.equal(view.outfits?.cozy_tunic?.frames.length, 8);
     assert.equal(view.sockets.length, 8);
     if (direction === 'N' || direction === 'NE') {
@@ -538,18 +539,13 @@ test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses
   const hatSprite = renderSerialized(hat.sprite);
   for (const direction of COZY_48_ISO8_PROFILE.directions.codes) {
     const { view } = resolveActionDirection(action, COZY_48_ISO8_PROFILE, direction);
+    const outfitSet = view.outfits!.cozy_tunic!;
     for (let frame = 0; frame < view.sockets.length; frame += 1) {
-      const hair = view.hairLayers!;
-      const visibleHair = [
-        renderHairLayer(hair.frames[frame]!.hair_bangs, hair),
-        renderHairLayer(hair.frames[frame]!.hair_back, hair),
-      ];
-      let hairTop = 48;
-      for (const layer of visibleHair) {
-        for (let y = 0; y < 48; y += 1) {
-          for (let x = 21; x <= 26; x += 1) {
-            if (layer.rgba[(y * 48 + x) * 4 + 3]! >= 128) hairTop = Math.min(hairTop, y);
-          }
+      const outfit = renderOutfitLayer(outfitSet.frames[frame]!, outfitSet);
+      let headTop = 48;
+      for (let y = 0; y < 48; y += 1) {
+        for (let x = 21; x <= 26; x += 1) {
+          if (outfit.rgba[(y * 48 + x) * 4 + 3]! >= 128) headTop = Math.min(headTop, y);
         }
       }
       const socket = view.sockets[frame]!.sockets.head_top!;
@@ -568,8 +564,8 @@ test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses
         }
       }
       assert.ok(
-        hatBottom >= hairTop,
-        `${direction} frame ${frame + 1}: hat brim ${hatBottom} must meet visible hair at ${hairTop}`,
+        hatBottom >= headTop,
+        `${direction} frame ${frame + 1}: hat brim ${hatBottom} must meet visible complete outfit head at ${headTop}`,
       );
     }
   }
@@ -599,7 +595,7 @@ test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses
     const exported = result.manifest.actions[0]!;
     assert.equal(exported.direction, direction);
     assert.equal(exported.frames.length, 8);
-    assert.deepEqual(result.manifest.gear, ['cozy_blade', 'cozy_hat']);
+    assert.deepEqual(result.manifest.gear, ['cozy_hat']);
     const strip = decodePng(await readFile(join(out, exported.strip!)), { maxDimension: 512 });
     assert.deepEqual([strip.width, strip.height], [384, 60]);
     strips.set(direction, strip);
@@ -639,18 +635,19 @@ test('shipped studio_64_iso8 rig is compact, byte-identical to Viewer data, reus
   assert.equal(bundle.cell, 64);
   assert.deepEqual(bundle.viewport, { width: 64, height: 80, baseOffsetY: 14 });
   assert.deepEqual(bundle.weapons, pilot.weapons, 'jade_sword is reused unchanged');
+  assert.equal(bundle.weapons.jade_sword!.grip, 'float');
+  assert.deepEqual(bundle.weapons.jade_sword!.compatibleSlots, ['weapon_float']);
   assert.deepEqual(bundle.hats.jade_crown.sprite, pilot.hats.jade_crown.sprite, 'jade_crown art is reused unchanged');
-  assert.deepEqual(
-    { ...bundle.hats.jade_crown, offset: { x: 0, y: 0 } },
-    pilot.hats.jade_crown,
-    'jade_crown differs only by the iso8 seating offset',
-  );
+  assert.deepEqual(bundle.hats.jade_crown, pilot.hats.jade_crown, 'jade_crown matches pilot including seating offset');
   assert.deepEqual(bundle.hats.jade_crown.offset, { x: 0, y: 1 }, 'iso8 crown seating calibration');
+  assert.deepEqual(bundle.hats.jade_crown.compatibleSlots, ['headgear']);
   assert.deepEqual(bundle.telemetry.gear, pilot.telemetry.gear, 'shipped gear telemetry is reused unchanged');
   assert.deepEqual(Object.keys(bundle.weapons), ['jade_sword']);
   assert.deepEqual(Object.keys(bundle.hats), ['jade_crown']);
-  assert.deepEqual(bundle.outfits, { xianxia_robe: { id: 'xianxia_robe', label: 'Xianxia Robe' } });
+  assert.deepEqual(bundle.outfits, { xianxia_robe: { id: 'xianxia_robe', label: 'Xianxia Robe', composition: 'complete' } });
   assert.equal(bundle.defaultOutfit, 'xianxia_robe');
+  assert.deepEqual(bundle.slotSchema?.sockets, ['weapon_float', 'back', 'head_top']);
+  assert.equal(bundle.slotSchema?.primaryWeaponSlot, 'weapon_float');
 
   const sprites: SerializedIndexedSprite[] = [];
   const collect = (value: unknown): void => {
@@ -664,7 +661,7 @@ test('shipped studio_64_iso8 rig is compact, byte-identical to Viewer data, reus
     else Object.values(object).forEach(collect);
   };
   collect(bundle);
-  assert.equal(sprites.length, 167);
+  assert.equal(sprites.length, 47);
   for (const sprite of sprites) {
     assert.equal(sprite.codec, 'rle-b64/1');
     assert.equal(decodeSpriteIndices(sprite).byteLength, sprite.width * sprite.height);
@@ -680,7 +677,8 @@ test('shipped studio_64_iso8 rig is compact, byte-identical to Viewer data, reus
   for (const direction of canonical) {
     const view = action.directions[direction]!;
     assert.deepEqual([view.strip.width, view.strip.height], [512, 64]);
-    assert.equal(view.hairLayers?.frames.length, 8);
+    assert.equal(view.hairLayers, undefined, `${direction} omits hairLayers under complete-skin composition`);
+    assert.equal(view.outfits?.xianxia_robe?.palette.length, 24, `${direction} complete outfit palette size`);
     assert.equal(view.outfits?.xianxia_robe?.frames.length, 8);
     assert.equal(view.sockets.length, 8);
     if (direction === 'N' || direction === 'NE') {
@@ -695,13 +693,9 @@ test('shipped studio_64_iso8 rig is compact, byte-identical to Viewer data, reus
   // Mirrored SW/W/NW crown seating is covered by the all-eight-direction runtime and export parity checks.
   for (const direction of STUDIO_64_ISO8_PROFILE.directions.canonical) {
     const { view } = resolveActionDirection(action, STUDIO_64_ISO8_PROFILE, direction);
+    const outfitSet = view.outfits!.xianxia_robe!;
     for (let frame = 0; frame < view.sockets.length; frame += 1) {
-      const hair = view.hairLayers!;
-      const visibleHair = [
-        renderHairLayer(hair.frames[frame]!.hair_top, hair),
-        renderHairLayer(hair.frames[frame]!.hair_bangs, hair),
-        renderHairLayer(hair.frames[frame]!.hair_back, hair),
-      ];
+      const outfit = renderOutfitLayer(outfitSet.frames[frame]!, outfitSet);
       const socket = view.sockets[frame]!.sockets.head_top!;
       const hatOnly = { width: 64, height: 64, rgba: new Uint8Array(64 * 64 * 4) };
       drawGear(
@@ -711,22 +705,23 @@ test('shipped studio_64_iso8 rig is compact, byte-identical to Viewer data, reus
         socket.y + hat.offset.y,
         0,
       );
+      let maxOverlap = -999;
       for (let x = 29; x <= 35; x += 1) {
-        let hairTop = 64;
-        for (const layer of visibleHair) {
-          for (let y = 0; y < 64; y += 1) {
-            if (layer.rgba[(y * 64 + x) * 4 + 3]! >= 128) hairTop = Math.min(hairTop, y);
-          }
+        let headTop = 64;
+        for (let y = 0; y < 64; y += 1) {
+          if (outfit.rgba[(y * 64 + x) * 4 + 3]! >= 128) headTop = Math.min(headTop, y);
         }
         let hatBottom = -1;
         for (let y = 0; y < 64; y += 1) {
           if (hatOnly.rgba[(y * 64 + x) * 4 + 3]! >= 128) hatBottom = Math.max(hatBottom, y);
         }
         assert.ok(
-          hatBottom >= hairTop && hairTop < 64,
-          `${direction} frame ${frame + 1} x=${x}: hat brim ${hatBottom} must meet visible hair at ${hairTop}`,
+          hatBottom >= headTop - 1 && headTop < 64,
+          `${direction} frame ${frame + 1} x=${x}: hat brim ${hatBottom} must sit within 1px of complete outfit head at ${headTop}`,
         );
+        maxOverlap = Math.max(maxOverlap, hatBottom - headTop);
       }
+      assert.ok(maxOverlap >= 0, `${direction} frame ${frame + 1}: jade_crown seats onto complete outfit head`);
     }
   }
 

@@ -151,7 +151,9 @@ test('side_chibi_64 and cozy_48 keep their legacy direction and cell contracts',
   assert.equal(cozy.perspective.kind, 'topdown4');
   assert.deepEqual(cozy.directions.codes, ['S', 'E', 'N', 'W']);
   assert.deepEqual(cozy.directions.canonical, ['S', 'E', 'N']);
-  assert.ok(cozy.sockets.weapon_float!.offset);
+  assert.equal(cozy.primaryWeaponSlot, null);
+  assert.deepEqual(Object.keys(cozy.sockets), ['head_top', 'back']);
+  assert.deepEqual(cozy.capabilities.weapons, []);
 });
 
 test('studio_64 2x4 S/E/N compile aligns eyes/contour, routes N back hair above body, and clips outfit at neck', async (t) => {
@@ -565,21 +567,15 @@ test('shipped studio_64_pilot rig matches Viewer data, manifest, and S/E/N/W exp
     const view = action.directions[direction]!;
     assert.deepEqual([view.strip.width, view.strip.height], [512, 64], `${direction} 8-frame strip`);
     assert.equal(decodeSpriteIndices(view.strip).byteLength, 512 * 64);
-    assert.equal(view.hairLayers?.frames.length, 8, `${direction} hair frames`);
+    assert.equal(view.hairLayers, undefined, `${direction} omits hairLayers under complete-skin composition`);
+    assert.equal(view.outfits?.xianxia_robe?.palette.length, 24, `${direction} complete outfit palette size`);
     assert.equal(view.outfits?.xianxia_robe?.frames.length, 8, `${direction} outfit frames`);
     assert.equal(view.sockets.length, 8, `${direction} sockets`);
     for (let frame = 0; frame < 8; frame += 1) {
       assert.equal(view.sockets[frame]!.frame, frame + 1);
-      const layers: SerializedIndexedLayer[] = [
-        view.hairLayers!.frames[frame]!.hair_bangs,
-        view.hairLayers!.frames[frame]!.hair_back,
-        view.hairLayers!.frames[frame]!.hair_top,
-        view.outfits!.xianxia_robe!.frames[frame]!,
-      ];
-      for (const layer of layers) {
-        assert.deepEqual([layer.width, layer.height], [64, 64]);
-        assert.equal(decodeSpriteIndices(layer).byteLength, 64 * 64);
-      }
+      const layer: SerializedIndexedLayer = view.outfits!.xianxia_robe!.frames[frame]!;
+      assert.deepEqual([layer.width, layer.height], [64, 64]);
+      assert.equal(decodeSpriteIndices(layer).byteLength, 64 * 64);
     }
     if (direction === 'N') {
       assert.deepEqual(view.zOrder, expectedZOrder, 'N back-view z-order');
@@ -587,31 +583,23 @@ test('shipped studio_64_pilot rig matches Viewer data, manifest, and S/E/N/W exp
       assert.equal(view.zOrder, undefined);
     }
   }
-  const nView = action.directions.N!;
-  for (let frame = 0; frame < 8; frame += 1) {
-    const layerFrame = nView.hairLayers!.frames[frame]!;
-    const bangs = renderHairLayer(layerFrame.hair_bangs, nView.hairLayers!, 'original');
-    const back = renderHairLayer(layerFrame.hair_back, nView.hairLayers!, 'original');
-    let bangsOpaque = 0;
-    let backOpaque = 0;
-    for (let p = 0; p < 64 * 64; p += 1) {
-      if (bangs.rgba[p * 4 + 3]! >= 128) bangsOpaque += 1;
-      if (back.rgba[p * 4 + 3]! >= 128) backOpaque += 1;
-    }
-    assert.equal(bangsOpaque, 0, `N frame ${frame} bangs stay empty`);
-    assert.ok(backOpaque > 50, `N frame ${frame} hair_back carries back-of-head hair`);
-  }
   const mirrored = resolveActionDirection(action, STUDIO_64_PROFILE, 'W');
   assert.equal(mirrored.key, 'E');
   assert.equal(mirrored.mirrored, true);
   assert.equal(mirrored.view, action.directions.E);
-  assert.deepEqual(bundle.outfits, { xianxia_robe: { id: 'xianxia_robe', label: 'Xianxia Robe' } });
+  assert.deepEqual(bundle.outfits, {
+    xianxia_robe: { id: 'xianxia_robe', label: 'Xianxia Robe', composition: 'complete' },
+  });
   assert.equal(bundle.defaultOutfit, 'xianxia_robe');
+  assert.deepEqual(bundle.slotSchema?.sockets, ['weapon_float', 'back', 'head_top']);
+  assert.equal(bundle.slotSchema?.primaryWeaponSlot, 'weapon_float');
   assert.deepEqual(Object.keys(bundle.weapons), ['jade_sword']);
   assert.deepEqual(Object.keys(bundle.hats), ['jade_crown']);
   const sword = bundle.weapons.jade_sword!;
   assert.equal(sword.label, 'Jade Sword');
   assert.equal(sword.kind, 'weapon');
+  assert.equal(sword.grip, 'float');
+  assert.deepEqual(sword.compatibleSlots, ['weapon_float']);
   assert.equal(sword.mount, 'weapon_grip');
   assert.equal(sword.socket, 'weapon_float');
   assert.equal(sword.rotateWithSocket, false);
@@ -624,12 +612,13 @@ test('shipped studio_64_pilot rig matches Viewer data, manifest, and S/E/N/W exp
   const crown = bundle.hats.jade_crown!;
   assert.equal(crown.label, 'Jade Crown');
   assert.equal(crown.kind, 'hat');
+  assert.deepEqual(crown.compatibleSlots, ['headgear']);
   assert.equal(crown.mount, 'headwear');
   assert.equal(crown.socket, 'head_top');
   assert.equal(crown.rotateWithSocket, false);
   assert.equal(crown.hairMode, 'accessory');
   assert.equal(crown.targetSize[1], 8);
-  assert.deepEqual(crown.offset, { x: 0, y: 0 });
+  assert.deepEqual(crown.offset, { x: 0, y: 1 });
   assert.equal(crown.anchor.x, crown.targetSize[0] * 0.5);
   assert.equal(crown.anchor.y, crown.targetSize[1] * 0.5);
   assert.deepEqual(Object.keys(bundle.telemetry.extraction), ['walk:S', 'walk:E', 'walk:N']);
@@ -686,17 +675,17 @@ test('shipped studio_64_pilot rig matches Viewer data, manifest, and S/E/N/W exp
       const lut = decodePng(await readFile(join(out, palette.lut!)), { maxDimension: 256 });
       assert.equal(lut.height, 1, `${direction} ${preset} 1D LUT`);
       assert.equal(lut.width, action.directions[baseDirection]!.strip.palette.length);
-      const hairLut = decodePng(await readFile(join(out, result.manifest.hairLuts.walk![preset]!)), { maxDimension: 256 });
-      assert.equal(hairLut.height, 1, `${direction} ${preset} hair LUT`);
-      assert.equal(hairLut.width, action.directions[baseDirection]!.hairLayers!.palette.length);
     }
-    for (const layer of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
-      const file = result.manifest.hairLayers.walk![layer]!;
-      const png = await readFile(join(out, file));
-      assert.equal(png[25], 3, `${direction} ${layer} indexed PNG`);
-      assert.equal(png.readUInt32BE(16), 512);
-      assert.equal(png.readUInt32BE(20), 64);
-    }
+    assert.deepEqual(
+      result.manifest.hairLuts.walk,
+      { original: null, ember: null, frost: null, forest: null },
+      `${direction} exports null hairLuts when hairLayers are absent`,
+    );
+    assert.deepEqual(
+      result.manifest.hairLayers.walk,
+      { hair_bangs: null, hair_back: null, hair_top: null },
+      `${direction} exports null hairLayers when hairLayers are absent`,
+    );
     for (const gear of ['jade_sword', 'jade_crown']) {
       await access(join(out, 'gear', `${gear}.png`));
       await access(join(out, 'gear', `${gear}-original-indexed.png`));

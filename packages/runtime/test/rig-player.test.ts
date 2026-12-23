@@ -359,10 +359,10 @@ test('setters update outfit, weapon, hat, palette, hairMode, carryMode, outline 
   player.setHairMode('helmet');
   const helmetOverride = player.renderFrame();
   assert.notDeepEqual(helmetOverride.rgba, hatFrame.rgba);
-  player.setHairMode('accessory');
-  const accessoryOverride = player.renderFrame();
-  assert.notDeepEqual(accessoryOverride.rgba, helmetOverride.rgba);
-  assert.notDeepEqual(accessoryOverride.rgba, hatFrame.rgba);
+  player.setHairMode('hat');
+  const hatOverride = player.renderFrame();
+  assert.notDeepEqual(hatOverride.rgba, helmetOverride.rgba);
+  assert.notDeepEqual(hatOverride.rgba, hatFrame.rgba);
   player.setHairMode(null);
   assertSameFrame(player.renderFrame(), hatFrame);
   player.setHat(null);
@@ -428,7 +428,6 @@ test('renders all 33 side actions with outfit, weapon, hat and LUT deterministic
 test('renders all 4 cozy directions and mirrors W from E', () => {
   const player = createRigPlayer(COZY);
   player.setOutfit('cozy_tunic');
-  player.setWeapon('cozy_blade');
   player.setHat('cozy_hat');
   player.setPalette('frost');
   const frames = new Map<string, RgbaSprite>();
@@ -465,7 +464,6 @@ test('plays the shipped cozy_48_iso8 bundle across all 8 directions with exact m
     finished: false,
   });
   player.setOutfit('cozy_tunic');
-  player.setWeapon('cozy_blade');
   player.setHat('cozy_hat');
   player.setPalette('frost');
   const frames = new Map<string, RgbaSprite>();
@@ -562,7 +560,6 @@ test('explicit raw fixtures and shipped rle bundles render pixel-identical frame
       player.play('walk');
       player.setDirection(direction);
       player.setOutfit('cozy_tunic');
-      player.setWeapon('cozy_blade');
       player.setHat('cozy_hat');
       player.setPalette('frost');
       player.setHairMode('accessory');

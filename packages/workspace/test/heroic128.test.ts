@@ -9,13 +9,11 @@ import { composeRigFrame, mirrorRgbaX, type RgbaSprite } from '../src/rig-compos
 import { HEROIC_128_PROFILE } from '../src/rig-profile.ts';
 import {
   decodeSpriteIndices,
-  renderHairLayer,
   renderOutfitLayer,
   renderSerialized,
   resolveActionDirection,
   type RigCharacterBundle,
   type SerializedActionMulti,
-  type SerializedGear,
   type SerializedIndexedSprite,
 } from '../src/rig-pipeline.ts';
 
@@ -186,21 +184,24 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
   assert.deepEqual(bundle.viewport, { width: 128, height: 148, baseOffsetY: 16 });
   assert.deepEqual(Object.keys(bundle.actions), ['walk']);
   assert.deepEqual(Object.keys(bundle.outfits), ['paladin_armor', 'paladin_helm_armor']);
-  assert.deepEqual(bundle.outfits.paladin_armor, { id: 'paladin_armor', label: 'Paladin Armor' });
+  assert.deepEqual(bundle.outfits.paladin_armor, {
+    id: 'paladin_armor',
+    label: 'Paladin Armor',
+    composition: 'complete',
+  });
   assert.deepEqual(bundle.outfits.paladin_helm_armor, {
     id: 'paladin_helm_armor',
     label: 'Paladin Helm Armor',
+    composition: 'complete',
     coverage: 'full_head',
-    headOcclude: 'full',
-    suppressesHeadgear: true,
   });
   assert.equal(bundle.defaultOutfit, 'paladin_armor');
-  assert.deepEqual(bundle.slotSchema?.sockets, ['hand_R', 'hand_L', 'weapon_float', 'back', 'head_top']);
+  assert.deepEqual(bundle.slotSchema?.sockets, ['back', 'head_top']);
   assert.deepEqual(
     bundle.slotSchema?.equipmentSlots.map((slot) => slot.id),
-    ['hand_R', 'hand_L', 'weapon_float', 'headgear', 'back'],
+    ['back', 'headgear'],
   );
-  assert.equal(bundle.slotSchema?.primaryWeaponSlot, 'hand_R');
+  assert.equal(bundle.slotSchema?.primaryWeaponSlot, null);
 
   const action = bundle.actions.walk as SerializedActionMulti;
   assert.ok(bundle.telemetry.extraction !== undefined, 'extraction telemetry is defined');
@@ -215,10 +216,9 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
   assert.equal(action.weaponSocket, 'weapon_float');
   assert.deepEqual(Object.keys(action.directions), ['S', 'E', 'N']);
   assert.equal(Object.hasOwn(action.directions, 'W'), false, 'W is derived, never stored');
-  const viewport = bundle.viewport;
 
   const sprites = collectIndexedSprites(bundle);
-  assert.ok(sprites.length > 0, 'expected shipped indexed sprites');
+  assert.equal(sprites.length, 52, 'expected shipped complete-skin indexed sprite count');
   for (const sprite of sprites) {
     assert.equal(sprite.codec, 'rle-b64/1');
     assert.equal(decodeSpriteIndices(sprite).byteLength, sprite.width * sprite.height);
@@ -229,11 +229,10 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
     assert.deepEqual([view.strip.width, view.strip.height], [1024, 128], `${direction} eight-frame strip`);
     assert.equal(view.strip.codec, 'rle-b64/1');
     assert.deepEqual(Object.keys(view.strip.luts), LUTS, `${direction} base LUTs`);
-    const hairLayers = view.hairLayers!;
-    assert.deepEqual(Object.keys(hairLayers.luts), LUTS, `${direction} hair LUTs`);
-    assert.equal(hairLayers.frames.length, 8, `${direction} hair frames`);
+    assert.equal(view.hairLayers, undefined, `${direction} omits hairLayers under complete-skin composition`);
     for (const outfitId of ['paladin_armor', 'paladin_helm_armor'] as const) {
       const outfitSet = view.outfits![outfitId]!;
+      assert.equal(outfitSet.palette.length, 24, `${direction} ${outfitId} complete outfit palette size`);
       assert.deepEqual(Object.keys(outfitSet.luts), LUTS, `${direction} ${outfitId} outfit LUTs`);
       assert.equal(outfitSet.frames.length, 8, `${direction} ${outfitId} outfit frames`);
     }
@@ -242,15 +241,7 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
     assert.equal(view.sockets.length, 8, `${direction} sockets`);
     for (let frame = 0; frame < 8; frame += 1) {
       assert.equal(view.sockets[frame]!.frame, frame + 1);
-      const hairFrame = hairLayers.frames[frame]!;
-      assert.equal(hairFrame.frame, frame + 1);
-      for (const layer of [
-        hairFrame.hair_bangs,
-        hairFrame.hair_back,
-        hairFrame.hair_top,
-        outfitSet.frames[frame]!,
-        helmOutfitSet.frames[frame]!,
-      ]) {
+      for (const layer of [outfitSet.frames[frame]!, helmOutfitSet.frames[frame]!]) {
         assert.deepEqual([layer.width, layer.height], [128, 128]);
         assert.equal(layer.codec, 'rle-b64/1');
         assert.equal(decodeSpriteIndices(layer).byteLength, 128 * 128);
@@ -263,25 +254,13 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
     }
   }
 
-  assert.deepEqual(Object.keys(bundle.weapons), ['paladin_greatsword']);
-  const sword = bundle.weapons.paladin_greatsword!;
-  assert.equal(sword.label, 'Paladin Greatsword');
-  assert.equal(sword.kind, 'weapon');
-  assert.equal(sword.mount, 'weapon_grip');
-  assert.equal(sword.socket, 'weapon_float');
-  assert.equal(sword.rotateWithSocket, false);
-  assert.equal(sword.defaultAxisDeg, 0);
-  assert.equal(sword.grip, '2h');
-  assert.equal((sword as SerializedGear & { weaponClass?: string }).weaponClass, 'heavy');
-  assert.deepEqual(sword.compatibleSlots, ['hand_R', 'weapon_float']);
-  assert.equal(sword.hairMode, 'accessory');
-  assert.deepEqual(Object.keys(sword.sprite.luts), LUTS);
-  assert.equal(sword.sprite.codec, 'rle-b64/1');
+  assert.deepEqual(Object.keys(bundle.weapons), [], 'paladin_greatsword pruned in Wave 12');
 
   assert.deepEqual(Object.keys(bundle.hats), ['paladin_circlet']);
   const circlet = bundle.hats.paladin_circlet!;
   assert.equal(circlet.label, 'Paladin Circlet');
   assert.equal(circlet.kind, 'hat');
+  assert.deepEqual(circlet.compatibleSlots, ['headgear']);
   assert.equal(circlet.mount, 'headwear');
   assert.equal(circlet.socket, 'head_top');
   assert.equal(circlet.rotateWithSocket, false);
@@ -311,47 +290,26 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
     player.step(action.frameDurationMs);
   }
 
-  for (const direction of ['S', 'E', 'N'] as const) {
-    const view = action.directions[direction]!;
-    let bangsOpaque = 0, backOpaque = 0, topOpaque = 0;
-    for (let frame = 0; frame < 8; frame += 1) {
-      const hairFrame = view.hairLayers!.frames[frame]!;
-      const bangs = renderHairLayer(hairFrame.hair_bangs, view.hairLayers!, 'original');
-      const back = renderHairLayer(hairFrame.hair_back, view.hairLayers!, 'original');
-      const top = renderHairLayer(hairFrame.hair_top, view.hairLayers!, 'original');
-      for (let p = 0; p < 128 * 128; p += 1) {
-        if (bangs.rgba[p * 4 + 3]! >= 128) bangsOpaque += 1;
-        if (back.rgba[p * 4 + 3]! >= 128) backOpaque += 1;
-        if (top.rgba[p * 4 + 3]! >= 128) topOpaque += 1;
-      }
-    }
-    if (direction === 'N') {
-      assert.equal(bangsOpaque, 0, 'N keeps hair_bangs empty');
-      assert.ok(backOpaque + topOpaque > 100, 'N carries back-of-head and crown hair');
-    } else {
-      assert.ok(bangsOpaque + backOpaque + topOpaque > 100, `${direction} carries visible hair`);
-    }
-  }
-
+  // Complete-skin runtime suppresses base_body on N: zero base skin/outline RGB collisions and zero uncovered base eyes.
   const nView = action.directions.N!;
+  const nPlayer = createRigPlayer(bundle);
+  nPlayer.setOutfit('paladin_armor');
+  nPlayer.setHat(null);
+  nPlayer.setDirection('N');
+  nPlayer.play('walk');
   for (let frame = 0; frame < 8; frame += 1) {
     const base = sliceCellFrame(renderSerialized(nView.strip, 'original'), 128, frame);
-    const hairFrame = nView.hairLayers!.frames[frame]!;
-    const hair = {
-      bangs: renderHairLayer(hairFrame.hair_bangs, nView.hairLayers!, 'original'),
-      back: renderHairLayer(hairFrame.hair_back, nView.hairLayers!, 'original'),
-      top: renderHairLayer(hairFrame.hair_top, nView.hairLayers!, 'original'),
-    };
     const outfitSet = nView.outfits!.paladin_armor!;
     const outfit = renderOutfitLayer(outfitSet.frames[frame]!, outfitSet, 'original');
     const composed = composeRigFrame({
       base,
       outfit,
-      hair,
+      completeSkin: true,
       ...(nView.zOrder === undefined ? {} : { zOrder: nView.zOrder }),
     });
+    const completeFrame = nPlayer.renderFrame();
     const exposure = measureCrownExposure(
-      composed,
+      completeFrame,
       nView.strip,
       128,
       nView.sockets[frame]!.sockets.head_top!.y,
@@ -359,14 +317,16 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
     assert.equal(exposure.skin, 0, `N frame ${frame + 1} exposes zero crown skin`);
     assert.equal(exposure.outline, 0, `N frame ${frame + 1} exposes zero crown outline`);
     assert.deepEqual(
-      countDarkEyePixels(composed, 128, nView.sockets[frame]!.sockets.head_top!.y, [hair.top, hair.bangs, hair.back, outfit]),
+      countDarkEyePixels(composed, 128, nView.sockets[frame]!.sockets.head_top!.y, [outfit]),
       [],
-      `N frame ${frame + 1} has zero dark eye pixels`,
+      `N frame ${frame + 1} has zero uncovered base dark eye pixels`,
     );
+    assert.deepEqual(composed.rgba, completeFrame.rgba, `N frame ${frame + 1} matches runtime complete-skin render`);
+    nPlayer.step(action.frameDurationMs);
   }
 
-  // Compile-local calibration keeps red collar / silver pauldrons out of BASE (hair + base only)
-  // while ARMOR retains them; crown seal stays closed on every frame.
+  // Compile-local calibration keeps red collar / silver pauldrons inside ARMOR (complete skin)
+  // while crown seal stays closed on every frame and head drift remains <= 1px.
   const isRed = (r: number, g: number, b: number): boolean => r > 150 && g < 80 && b < 90 && r > g + 80 && r > b + 80;
   const isSilver = (r: number, g: number, b: number): boolean => Math.max(r, g, b) - Math.min(r, g, b) < 35 && Math.min(r, g, b) > 150;
   const crownGapPx = (frame: RgbaSprite, headBaseline: number): number => {
@@ -404,46 +364,32 @@ test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer
   for (const direction of ['S', 'E', 'N'] as const) {
     const view = action.directions[direction]!;
     const outfitSet = view.outfits!.paladin_armor!;
-    const baseStrip = renderSerialized(view.strip, 'original');
     const headBaseline = Math.min(...view.sockets.map((frame) => frame.sockets.head_top!.y));
+    const armorPlayer = createRigPlayer(bundle);
+    armorPlayer.setOutfit('paladin_armor');
+    armorPlayer.setHat(null);
+    armorPlayer.setDirection(direction);
+    armorPlayer.play('walk');
     for (let frame = 0; frame < 8; frame += 1) {
-      const base = sliceCellFrame(baseStrip, 128, frame);
-      const hairFrame = view.hairLayers!.frames[frame]!;
-      const hair = {
-        bangs: renderHairLayer(hairFrame.hair_bangs, view.hairLayers!, 'original'),
-        back: renderHairLayer(hairFrame.hair_back, view.hairLayers!, 'original'),
-        top: renderHairLayer(hairFrame.hair_top, view.hairLayers!, 'original'),
-      };
       const headDy = view.sockets[frame]!.sockets.head_top!.y - headBaseline;
       assert.ok(headDy <= 1, `${direction} frame ${frame + 1} keeps head drift <= 1`);
       const neckCut = Math.ceil(HEROIC_128_PROFILE.neckY * 128) + headDy;
-      for (const layer of [hair.bangs, hair.back, hair.top]) {
-        for (let y = neckCut; y < 128; y += 1) for (let x = 0; x < 128; x += 1) {
-          assert.equal(layer.rgba[(y * 128 + x) * 4 + 3]! >= 128, false, `${direction} frame ${frame + 1} hair stays above neck cut ${neckCut}`);
-        }
-      }
       const outfit = renderOutfitLayer(outfitSet.frames[frame]!, outfitSet, 'original');
-      const baseOnly = composeRigFrame({ base, hair, ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }) });
-      const armorOnly = composeRigFrame({ base, outfit, hair, ...(view.zOrder === undefined ? {} : { zOrder: view.zOrder }) });
-      let baseCollar = 0, basePauldron = 0, armorCollar = 0, armorPauldron = 0;
+      const armorOnly = armorPlayer.renderFrame();
+      assert.deepEqual([...armorOnly.rgba], [...outfit.rgba], `${direction} frame ${frame + 1} complete skin renders outfit directly`);
+      let armorCollar = 0, armorPauldron = 0;
       for (let y = neckCut; y < neckCut + 24; y += 1) for (let x = 0; x < 128; x += 1) {
         const p = (y * 128 + x) * 4;
-        if (baseOnly.rgba[p + 3]! >= 128) {
-          const r = baseOnly.rgba[p]!, g = baseOnly.rgba[p + 1]!, b = baseOnly.rgba[p + 2]!;
-          if (y < neckCut + 16 && isRed(r, g, b)) baseCollar += 1;
-          if (isSilver(r, g, b)) basePauldron += 1;
-        }
         if (armorOnly.rgba[p + 3]! >= 128) {
           const r = armorOnly.rgba[p]!, g = armorOnly.rgba[p + 1]!, b = armorOnly.rgba[p + 2]!;
           if (y < neckCut + 16 && isRed(r, g, b)) armorCollar += 1;
           if (isSilver(r, g, b)) armorPauldron += 1;
         }
       }
-      assert.equal(baseCollar, 0, `${direction} BASE frame ${frame + 1} has zero red collar pixels`);
-      assert.equal(basePauldron, 0, `${direction} BASE frame ${frame + 1} has zero silver pauldron pixels`);
       assert.ok(armorCollar > 0, `${direction} ARMOR frame ${frame + 1} retains red collar pixels`);
       assert.ok(armorPauldron > 0, `${direction} ARMOR frame ${frame + 1} retains silver pauldron pixels`);
       assert.equal(crownGapPx(armorOnly, headBaseline), 0, `${direction} frame ${frame + 1} crown gap stays closed`);
+      armorPlayer.step(action.frameDurationMs);
     }
   }
 });
@@ -453,13 +399,6 @@ test('heroic_128_pilot full_head outfit hides hair, skin, and circlet and restor
   const bundle = JSON.parse(await readFile(rigPath, 'utf8')) as RigCharacterBundle;
   const action = bundle.actions.walk as SerializedActionMulti;
   const key = (r: number, g: number, b: number): number => (r << 16) | (g << 8) | b;
-  const hairColors = new Set<number>();
-  for (const direction of ['S', 'E', 'N'] as const) {
-    const hairLayers = action.directions[direction]!.hairLayers!;
-    hairLayers.palette.forEach((rgb, index) => {
-      if (hairLayers.groups[index] === 'hair') hairColors.add(key(...rgb));
-    });
-  }
   const skinColors = new Set<number>();
   const basePalette = action.directions.S!.strip;
   basePalette.palette.forEach((rgb, index) => {
@@ -494,18 +433,15 @@ test('heroic_128_pilot full_head outfit hides hair, skin, and circlet and restor
     );
     for (let frame = 0; frame < 8; frame += 1) {
       const rendered = helm[frame]!;
-      let blondeLeak = 0;
       let skinLeak = 0;
-      for (let y = 0; y < bundle.cell; y += 1) {
+      for (let y = 0; y < neckCut; y += 1) {
         for (let x = 0; x < bundle.cell; x += 1) {
           const p = (y * bundle.cell + x) * 4;
           if (rendered.rgba[p + 3]! < 128) continue;
           const color = key(rendered.rgba[p]!, rendered.rgba[p + 1]!, rendered.rgba[p + 2]!);
-          if (hairColors.has(color)) blondeLeak += 1;
-          if (y < neckCut && skinColors.has(color)) skinLeak += 1;
+          if (skinColors.has(color)) skinLeak += 1;
         }
       }
-      assert.equal(blondeLeak, 0, `${direction} frame ${frame + 1} zero blonde hair leak`);
       assert.equal(skinLeak, 0, `${direction} frame ${frame + 1} zero base skin leak`);
       assert.deepEqual([...helm[frame]!.rgba], [...helmNoHat[frame]!.rgba], `${direction} frame ${frame + 1} zero circlet pixels`);
       assert.deepEqual([...restored[frame]!.rgba], [...pre[frame]!.rgba], `${direction} frame ${frame + 1} restore exact`);

@@ -417,55 +417,39 @@ test('real cozy N zOrder draws hair_back/hair_top above base/outfit and omits ha
   assert.ok(zOrder.indexOf('hair_back') > zOrder.indexOf('base_body'));
   assert.ok(zOrder.indexOf('hair_back') > zOrder.indexOf('outfit'));
   assert.ok(zOrder.indexOf('hair_top') > zOrder.indexOf('base_body'));
+  assert.equal(view.hairLayers, undefined, 'complete-skin cozy_48_pilot omits hairLayers');
 
   const player = createRigPlayer(COZY);
   player.setDirection('N');
   const frame = player.renderFrame();
 
-  const hairSet = view.hairLayers!;
-  const hairFrame = hairSet.frames[0]!;
   const base = sliceCellFrame(renderIndexedSprite(view.strip, 'original'), COZY.cell, 0);
   const outfitSet = view.outfits!.cozy_tunic!;
   const outfit = renderIndexedLayer(outfitSet.frames[0]!, outfitSet, 'original');
-  const back = renderIndexedLayer(hairFrame.hair_back, hairSet, 'original');
-  const top = renderIndexedLayer(hairFrame.hair_top, hairSet, 'original');
+  const composedWithZOrder = composeRigFrame({ base, outfit, completeSkin: true, zOrder });
+  assert.deepEqual(composedWithZOrder.rgba, frame.rgba, 'player composes the complete-skin N zOrder path');
 
-  let topVerified = 0;
-  let backVerified = 0;
-  for (let y = 0; y < COZY.cell; y += 1) {
-    for (let x = 0; x < COZY.cell; x += 1) {
-      const t = pixel(top, x, y);
-      const b = pixel(base, x, y);
-      const bk = pixel(back, x, y);
-      if (t[3]! >= 128 && b[3]! >= 128 && pixel(frame, x, y).join() === t.join()) topVerified += 1;
-      if (bk[3]! >= 128 && t[3]! < 128 && b[3]! >= 128 && pixel(frame, x, y).join() === bk.join()) backVerified += 1;
-    }
-  }
-  assert.ok(topVerified > 0, 'hair_top overwrites base pixels in N view');
-  assert.ok(backVerified > 0, 'hair_back overwrites base pixels in N view');
-
-  const sHairSet = multiView(COZY, 'walk', 'S').hairLayers!;
-  const bangsSource = renderIndexedLayer(sHairSet.frames[0]!.hair_bangs, sHairSet, 'original');
-  const composedWithZOrder = composeRigFrame({
-    base,
-    outfit,
-    hair: { bangs: bangsSource, back, top },
-    zOrder,
-  });
-  assert.deepEqual(composedWithZOrder.rgba, frame.rgba, 'player composes the N zOrder path');
-
-  // Crown sealing intentionally covers every real scalp pixel, so prove the
-  // zOrder omission with a synthetic marker instead of requiring exposed scalp.
+  // Verify synthetic hair_back/hair_top draw above base/outfit and hair_bangs is omitted under N zOrder.
   const markerBase = solid(COZY.cell, COZY.cell, RED);
+  const markerOutfit = solid(COZY.cell, COZY.cell, GREEN);
   const clearHair = solid(COZY.cell, COZY.cell, CLEAR);
+  const backMarker = solid(COZY.cell, COZY.cell, CLEAR);
+  backMarker.rgba.set(BLUE, (18 * COZY.cell + 18) * 4);
+  const topMarker = solid(COZY.cell, COZY.cell, CLEAR);
+  topMarker.rgba.set(BLUE, (20 * COZY.cell + 20) * 4);
+  topMarker.rgba.set(MAGENTA, (22 * COZY.cell + 22) * 4);
   const bangsMarker = solid(COZY.cell, COZY.cell, CLEAR);
   bangsMarker.rgba.set(MAGENTA, (24 * COZY.cell + 24) * 4);
   const omittedMarker = composeRigFrame({
     base: markerBase,
-    hair: { bangs: bangsMarker, back: clearHair, top: clearHair },
+    outfit: markerOutfit,
+    hair: { bangs: bangsMarker, back: backMarker, top: topMarker },
     zOrder,
   });
-  assert.deepEqual(pixel(omittedMarker, 24, 24), [...RED], 'synthetic hair_bangs marker suppressed by N zOrder');
+  assert.deepEqual(pixel(omittedMarker, 18, 18), [...BLUE], 'synthetic hair_back draws independently above base/outfit in N zOrder');
+  assert.deepEqual(pixel(omittedMarker, 20, 20), [...BLUE], 'synthetic hair_top draws above base/outfit in N zOrder');
+  assert.deepEqual(pixel(omittedMarker, 22, 22), [...MAGENTA], 'synthetic hair_top draws above base/outfit in N zOrder');
+  assert.deepEqual(pixel(omittedMarker, 24, 24), [...GREEN], 'synthetic hair_bangs marker suppressed by N zOrder');
   const defaultMarker = composeRigFrame({
     base: markerBase,
     hair: { bangs: bangsMarker, back: clearHair, top: clearHair },

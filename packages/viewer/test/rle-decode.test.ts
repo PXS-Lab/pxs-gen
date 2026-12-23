@@ -10,13 +10,13 @@ import { decodeViewerIndices } from '../assets/app.js';
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const RIGS = [
   { id: 'side_chibi_64_mvp', path: 'packages/viewer/assets/mvp-data.json', layers: 704 },
-  { id: 'cozy_48_pilot', path: 'packages/viewer/assets/cozy48-pilot-data.json', layers: 101 },
-  { id: 'studio_64_pilot', path: 'packages/viewer/assets/studio64-pilot-data.json', layers: 101 },
-  { id: 'cozy_48_iso8', path: 'packages/viewer/assets/cozy48-iso8-data.json', layers: 167 },
-  { id: 'studio_64_iso8', path: 'packages/viewer/assets/studio64-iso8-data.json', layers: 167 },
-  { id: 'chibi_32_iso8', path: 'packages/viewer/assets/chibi32-iso8-data.json', layers: 167 },
-  { id: 'heroic_128_pilot', path: 'packages/viewer/assets/heroic128-pilot-data.json', layers: 125 },
-  { id: 'quad_pet_64_shiba', path: 'packages/viewer/assets/quadpet64-shiba-data.json', layers: 168 },
+  { id: 'cozy_48_pilot', path: 'packages/viewer/assets/cozy48-pilot-data.json', layers: 28 },
+  { id: 'studio_64_pilot', path: 'packages/viewer/assets/studio64-pilot-data.json', layers: 29 },
+  { id: 'cozy_48_iso8', path: 'packages/viewer/assets/cozy48-iso8-data.json', layers: 46 },
+  { id: 'studio_64_iso8', path: 'packages/viewer/assets/studio64-iso8-data.json', layers: 47 },
+  { id: 'chibi_32_iso8', path: 'packages/viewer/assets/chibi32-iso8-data.json', layers: 47 },
+  { id: 'heroic_128_pilot', path: 'packages/viewer/assets/heroic128-pilot-data.json', layers: 52 },
+  { id: 'quad_pet_64_shiba', path: 'packages/viewer/assets/quadpet64-shiba-data.json', layers: 48 },
 ] as const;
 
 interface ViewerIndexedSprite {

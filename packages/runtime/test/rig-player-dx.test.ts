@@ -247,7 +247,8 @@ test('introspection exposes schema, directions, palettes, and loadout-aware acti
 
   const cozy = createRigPlayer(COZY);
   assert.deepEqual(cozy.getSchema(), resolveSlotSchema(COZY));
-  assert.equal(cozy.getSchema().primaryWeaponSlot, 'hand_R');
+  assert.equal(cozy.getSchema().primaryWeaponSlot, null);
+  assert.equal(createRigPlayer(QUAD).getSchema().primaryWeaponSlot, 'weapon_float');
 
   assert.deepEqual(side.getDirections(), ['R', 'L']);
   assert.deepEqual(cozy.getDirections(), ['S', 'E', 'N', 'W']);

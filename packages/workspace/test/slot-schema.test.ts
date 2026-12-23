@@ -11,8 +11,13 @@ import { compileRigCharacter } from '../src/rig-pipeline.ts';
 import { validateSlotOverrides } from '../src/rig-slots.ts';
 
 const HUMANOID_IDS: readonly RigProfileId[] = [
-  'side_chibi_64', 'cozy_48', 'cozy_48_iso8', 'studio_64', 'studio_64_iso8',
-  'chibi_32', 'chibi_32_iso8', 'heroic_128', 'heroic_128_iso8',
+  'side_chibi_64', 'chibi_32',
+];
+const NO_WEAPON_IDS: readonly RigProfileId[] = [
+  'cozy_48', 'cozy_48_iso8', 'heroic_128', 'heroic_128_iso8',
+];
+const FLOAT_WEAPON_IDS: readonly RigProfileId[] = [
+  'studio_64', 'studio_64_iso8', 'chibi_32_iso8',
 ];
 const HUMANOID_SOCKETS: readonly SocketId[] = ['hand_R', 'hand_L', 'weapon_float', 'back', 'head_top'];
 const HUMANOID_SLOTS = ['hand_R', 'hand_L', 'weapon_float', 'headgear', 'back'];
@@ -34,6 +39,24 @@ test('humanoid profiles declare anatomical sockets and equipment slots', () => {
     }
     const offHand = p.equipmentSlots.find((slot) => slot.id === 'hand_L');
     assert.equal(offHand?.reservedByTwoHand, true, `${id} hand_L reserved by two-hand`);
+  }
+  for (const id of NO_WEAPON_IDS) {
+    const p = profile(id);
+    assert.deepEqual(Object.keys(p.sockets).sort(), ['back', 'head_top'], `${id} sockets`);
+    assert.deepEqual(p.equipmentSlots.map((slot) => slot.id).sort(), ['back', 'headgear'], `${id} equipment slots`);
+    assert.equal(p.primaryWeaponSlot, null, `${id} primaryWeaponSlot`);
+    for (const slot of p.equipmentSlots) {
+      assert.ok(Object.hasOwn(p.sockets, slot.socket), `${id} slot ${slot.id} socket ${slot.socket} declared`);
+    }
+  }
+  for (const id of FLOAT_WEAPON_IDS) {
+    const p = profile(id);
+    assert.deepEqual(Object.keys(p.sockets).sort(), ['back', 'head_top', 'weapon_float'], `${id} sockets`);
+    assert.deepEqual(p.equipmentSlots.map((slot) => slot.id).sort(), ['back', 'headgear', 'weapon_float'], `${id} equipment slots`);
+    assert.equal(p.primaryWeaponSlot, 'weapon_float', `${id} primaryWeaponSlot`);
+    for (const slot of p.equipmentSlots) {
+      assert.ok(Object.hasOwn(p.sockets, slot.socket), `${id} slot ${slot.id} socket ${slot.socket} declared`);
+    }
   }
 });
 

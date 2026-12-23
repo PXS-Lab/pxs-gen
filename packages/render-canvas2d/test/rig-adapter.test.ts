@@ -210,10 +210,11 @@ function mountRig(bundle: RigCharacterBundle, attributes: Record<string, string>
 
 function expectedPlayerFor(bundle: RigCharacterBundle) {
   const player = createRigPlayer(bundle);
+  const schema = player.getSchema();
   player.setDirection(bundle.profile === 'side_chibi_64' ? 'R' : 'S');
   player.setOutfit(null);
-  player.setWeapon(null);
-  player.setHat(null);
+  if (schema.primaryWeaponSlot !== null) player.setWeapon(null);
+  if (schema.equipmentSlots.some((slot) => slot.id === 'headgear')) player.setHat(null);
   player.setPalette('original');
   return player;
 }
@@ -696,4 +697,99 @@ test('<pxs-rig> sizes canvas from cell and scale and rejects invalid scale', () 
   element.removeAttribute('scale');
   assert.equal(canvas.style.width, `${sideRig.cell}px`);
   element.disconnectedCallback();
+});
+
+test('<pxs-rig> ignores unsupported slot attributes on mount and post-mount and applies them when supported', () => {
+  raf.reset();
+  const assertNoOpSlotAttr = (
+    bundle: RigCharacterBundle,
+    attr: string,
+    sampleValue: string,
+  ): void => {
+    const baseline = expectedPlayerFor(bundle);
+    baseline.step(0);
+    const expectedPixels = Array.from(baseline.renderFrame().rgba);
+
+    for (const attrValue of [sampleValue, '']) {
+      const mounted = mountRig(bundle, { paused: 'true', [attr]: attrValue });
+      assert.deepEqual(Array.from(mounted.context.lastDraw.image.data), expectedPixels, `mount ${bundle.id} ${attr}=${attrValue}`);
+      mounted.element.disconnectedCallback();
+    }
+
+    const postMount = mountRig(bundle, { paused: 'true' });
+    postMount.element.setAttribute(attr, sampleValue);
+    postMount.element.setAttribute(attr, '');
+    postMount.element.removeAttribute(attr);
+    assert.deepEqual(Array.from(postMount.context.lastDraw.image.data), expectedPixels, `post-mount ${bundle.id} ${attr}`);
+    postMount.element.disconnectedCallback();
+  };
+
+  for (const [attr, sampleValue] of [
+    ['weapon', 'iron_sword'],
+    ['main-hand', 'iron_sword'],
+    ['off-hand', 'twin_dagger'],
+    ['float-weapon', 'spirit_grimoire'],
+  ] as const) {
+    assertNoOpSlotAttr(cozyRig, attr, sampleValue);
+  }
+
+  for (const [attr, sampleValue] of [
+    ['main-hand', 'iron_sword'],
+    ['off-hand', 'twin_dagger'],
+  ] as const) {
+    assertNoOpSlotAttr(studioRig, attr, sampleValue);
+  }
+
+  const slotlessCozyRig = structuredClone(cozyRig);
+  slotlessCozyRig.slotSchema = {
+    ...cozyRig.slotSchema!,
+    equipmentSlots: cozyRig.slotSchema!.equipmentSlots.filter(
+      (slot) => slot.id !== 'headgear' && slot.id !== 'back',
+    ),
+  };
+  assertNoOpSlotAttr(slotlessCozyRig, 'hat', 'cozy_hat');
+  assertNoOpSlotAttr(slotlessCozyRig, 'back', 'mini_pack');
+
+  const supported = mountRig(sideRigWithHat, {
+    paused: 'true',
+    weapon: 'iron_sword',
+    hat: 'cozy_hat',
+  });
+  const expectedEquipped = expectedPlayerFor(sideRigWithHat);
+  expectedEquipped.setWeapon('iron_sword');
+  expectedEquipped.setHat('cozy_hat');
+  expectedEquipped.step(0);
+  assert.deepEqual(Array.from(supported.context.lastDraw.image.data), Array.from(expectedEquipped.renderFrame().rgba));
+  supported.element.removeAttribute('weapon');
+  supported.element.removeAttribute('hat');
+  expectedEquipped.setWeapon(null);
+  expectedEquipped.setHat(null);
+  expectedEquipped.step(0);
+  assert.deepEqual(Array.from(supported.context.lastDraw.image.data), Array.from(expectedEquipped.renderFrame().rgba));
+  supported.element.disconnectedCallback();
+
+  const supportedSlots = mountRig(sideRigWithHat, {
+    paused: 'true',
+    'main-hand': 'iron_sword',
+    'off-hand': 'twin_dagger',
+    'float-weapon': 'spirit_grimoire',
+    back: 'mini_pack',
+  });
+  const expectedSlots = expectedPlayerFor(sideRigWithHat);
+  expectedSlots.setMainHand('iron_sword');
+  expectedSlots.setOffHand('twin_dagger');
+  expectedSlots.setFloatWeapon('spirit_grimoire');
+  expectedSlots.setBack('mini_pack');
+  expectedSlots.step(0);
+  assert.deepEqual(Array.from(supportedSlots.context.lastDraw.image.data), Array.from(expectedSlots.renderFrame().rgba));
+  for (const attr of ['main-hand', 'off-hand', 'float-weapon', 'back'] as const) {
+    supportedSlots.element.removeAttribute(attr);
+  }
+  expectedSlots.setMainHand(null);
+  expectedSlots.setOffHand(null);
+  expectedSlots.setFloatWeapon(null);
+  expectedSlots.setBack(null);
+  expectedSlots.step(0);
+  assert.deepEqual(Array.from(supportedSlots.context.lastDraw.image.data), Array.from(expectedSlots.renderFrame().rgba));
+  supportedSlots.element.disconnectedCallback();
 });

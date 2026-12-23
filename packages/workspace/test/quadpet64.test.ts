@@ -24,11 +24,11 @@ const ALL_DIRECTIONS = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'] as const;
 const MIRRORS = [['SW', 'SE'], ['W', 'E'], ['NW', 'NE']] as const;
 const LUT_KEYS = ['ember', 'forest', 'frost', 'original'];
 const QUAD_HEAD_BOX = { x0: 0.25, y0: 0.08, x1: 0.75, y1: 0.45 } as const;
-const QUAD_SOCKETS = ['head_top', 'back', 'weapon_float'] as const;
+const QUAD_SOCKETS = ['weapon_float', 'back', 'head_top'] as const;
 const QUAD_EQUIPMENT_SLOTS = ['weapon_float', 'back', 'headgear'] as const;
 const SE_E_Z_ORDER = ['base_body', 'back', 'outfit', 'hair_back', 'hair_top', 'front', 'outline'] as const;
 const NE_N_Z_ORDER = ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline'] as const;
-const SNOUT_PALETTE_INDEX = 9;
+const SNOUT_PALETTE_INDEX = 13;
 const SPIRIT_BELL_BASE: Readonly<Record<'S' | 'SE' | 'E' | 'NE' | 'N', { x: number; y: number }>> = {
   S: { x: 14, y: 18 },
   SE: { x: 9, y: 14 },
@@ -211,24 +211,22 @@ test('quad_pet_64_shiba walk uses 115ms frames, five canonical directions, rle-b
   }
 });
 
-test('quad_pet_64_shiba emits empty hair, opt-in adventure_bandana, and eight socket frames per direction', async () => {
+test('quad_pet_64_shiba omits hairLayers, ships complete adventure_bandana default, and eight socket frames per direction', async () => {
   const bundle = await loadBundle();
   const action = walkAction(bundle);
-  assert.ok(bundle.outfits?.adventure_bandana, 'adventure_bandana outfit catalog entry');
-  assert.equal(Object.hasOwn(bundle, 'defaultOutfit'), false, 'adventure_bandana is opt-in; defaultOutfit must be absent');
+  assert.deepEqual(bundle.outfits?.adventure_bandana, {
+    id: 'adventure_bandana',
+    label: 'Adventure Bandana',
+    composition: 'complete',
+  });
+  assert.equal(bundle.defaultOutfit, 'adventure_bandana', 'adventure_bandana is the default complete outfit');
   for (const direction of CANONICAL) {
     const view = action.directions[direction]!;
-    const hair = view.hairLayers;
-    assert.ok(hair, `${direction} hair layers`);
-    assert.equal(hair.frames.length, 8, `${direction} hair frames`);
-    for (const frame of hair.frames) {
-      assertEmptyHairLayer(frame.hair_bangs, `${direction} frame ${frame.frame} hair_bangs transparent`);
-      assertEmptyHairLayer(frame.hair_back, `${direction} frame ${frame.frame} hair_back transparent`);
-      assertEmptyHairLayer(frame.hair_top, `${direction} frame ${frame.frame} hair_top transparent`);
-    }
+    assert.equal(view.hairLayers, undefined, `${direction} omits hairLayers under complete-skin composition`);
 
     const bandana = view.outfits?.adventure_bandana;
     assert.ok(bandana, `${direction} adventure_bandana layer set`);
+    assert.equal(bandana.palette.length, 24, `${direction} complete outfit palette size`);
     assertFourLuts(bandana.luts);
     assert.equal(bandana.frames.length, 8, `${direction} bandana frames`);
     for (let frameIndex = 0; frameIndex < bandana.frames.length; frameIndex += 1) {
@@ -302,7 +300,7 @@ test('quad_pet_64_shiba preserves tiny_crown and mini_pack gear and adds float-o
   assert.equal(bell.kind, 'weapon');
   assert.equal(bell.grip, 'float');
   assert.deepEqual(bell.compatibleSlots, ['weapon_float']);
-  assert.equal((bell as SerializedGear & { weaponClass?: string }).weaponClass, 'any');
+  assert.equal((bell as SerializedGear & { weaponClass?: string }).weaponClass, undefined);
   assert.equal(bell.mount, 'weapon_float');
   assert.equal(bell.socket, 'weapon_float');
   assert.equal(bell.rotateWithSocket, false);
@@ -575,7 +573,7 @@ test('quad_pet_64_shiba renders exact SW/W/NW mirrors in adventure_bandana and z
   const frontStrip = walkAction(bundle).directions.S!.strip;
   assert.notEqual(frontStrip.groups[SNOUT_PALETTE_INDEX], 'outline', 'snout palette index must exclude the shared outline group');
   const faceRgb = frontStrip.palette[SNOUT_PALETTE_INDEX]!;
-  assert.deepEqual(faceRgb, [223, 132, 122], 'front-view snout/nose palette color');
+  assert.deepEqual(faceRgb, [219, 124, 111], 'front-view snout/nose palette color');
 
   for (const direction of ['NE', 'N'] as const) {
     const baseFrames = renderDirection(direction, null);

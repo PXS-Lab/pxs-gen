@@ -57,10 +57,18 @@ const ISO8_DIRECTIONS = {
 
 const EXISTING_PROFILE_HASHES: Record<string, string> = {
   side_chibi_64: '3d73be16',
-  cozy_48: '602d6a18',
-  cozy_48_iso8: '3ddf2607',
-  studio_64: '46cfe303',
-  studio_64_iso8: 'f2898691',
+  cozy_48: '121fd4c4',
+  cozy_48_iso8: 'f84fd757',
+  studio_64: 'ec246054',
+  studio_64_iso8: '001db078',
+};
+
+const EXISTING_PROFILE_SLOTS: Record<string, { slots: string[]; primary: string | null }> = {
+  side_chibi_64: { slots: ['back', 'hand_L', 'hand_R', 'headgear', 'weapon_float'], primary: 'hand_R' },
+  cozy_48: { slots: ['back', 'headgear'], primary: null },
+  cozy_48_iso8: { slots: ['back', 'headgear'], primary: null },
+  studio_64: { slots: ['back', 'headgear', 'weapon_float'], primary: 'weapon_float' },
+  studio_64_iso8: { slots: ['back', 'headgear', 'weapon_float'], primary: 'weapon_float' },
 };
 
 // Eight deterministic fixture colors quantize within the lossy palette's <=3 mean-color envelope.
@@ -346,6 +354,22 @@ test('new Wave 9A profile constants match handoff constants and alias map', asyn
   chibiIsoExpected.id = 'chibi_32_iso8';
   chibiIsoExpected.perspective = { kind: 'iso8', pitchSin: 0.4472, bodyYawDeg: 0, headYawDeg: 0 };
   chibiIsoExpected.directions = structuredClone(ISO8_DIRECTIONS);
+  chibiIsoExpected.sockets = {
+    head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { x: 0, y: 0 } },
+    back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
+    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -5, y: 2 } },
+  };
+  chibiIsoExpected.capabilities = {
+    ...structuredClone(chibi.capabilities),
+    weapons: ['chibi_wand'],
+    hats: ['chibi_beret'],
+  };
+  chibiIsoExpected.equipmentSlots = [
+    { id: 'weapon_float', label: 'Float Weapon', socket: 'weapon_float', kind: 'weapon', acceptsGrip: ['float'], defaultLayer: 'back' },
+    { id: 'back', label: 'Back', socket: 'back', kind: 'back', defaultLayer: 'back' },
+    { id: 'headgear', label: 'Headgear', socket: 'head_top', kind: 'hat', defaultLayer: 'front' },
+  ];
+  chibiIsoExpected.primaryWeaponSlot = 'weapon_float';
   assert.deepEqual(chibiIso8, chibiIsoExpected);
 
   assert.equal(heroic.id, 'heroic_128');
@@ -571,8 +595,9 @@ test('existing five profiles remain deep-equal to their pre-change contracts', a
     // Wave 10 added equipmentSlots/primaryWeaponSlot; the legacy hash intentionally excludes only those two fields.
     const { equipmentSlots: _equipmentSlots, primaryWeaponSlot: _primaryWeaponSlot, ...preWave10 } = current;
     assert.equal(fnv1a(stableStringify(preWave10)), expectedHash, `${id} drifted from base contract`);
-    assert.deepEqual(current.equipmentSlots.map((slot) => slot.id).sort(), ['back', 'hand_L', 'hand_R', 'headgear', 'weapon_float']);
-    assert.equal(current.primaryWeaponSlot, 'hand_R');
+    const expectedSlotSpec = EXISTING_PROFILE_SLOTS[id]!;
+    assert.deepEqual(current.equipmentSlots.map((slot) => slot.id).sort(), expectedSlotSpec.slots);
+    assert.equal(current.primaryWeaponSlot, expectedSlotSpec.primary);
   }
 });
 

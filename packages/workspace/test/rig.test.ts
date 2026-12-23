@@ -1510,14 +1510,11 @@ test('COZY_48_PROFILE matches the topdown4 contract and is registered in RIG_PRO
     ankleY0: 2.0, legRestLength: 8.7, legL1Factor: 0.535, legL2Factor: 0.495,
   });
   assert.deepEqual(p.sockets, {
-    hand_R: { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 },
-    hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
     head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { y: -1 } },
     back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
-    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -8, y: 4 } },
   });
   assert.deepEqual(p.capabilities, {
-    actions: ['walk'], weapons: ['cozy_blade'], hats: ['cozy_hat'],
+    actions: ['walk'], weapons: [], hats: ['cozy_hat'],
     partIdMask: true, indexedLut: true, unifiedOutline: true,
   });
   assert.equal(SIDE_CHIBI_64_PROFILE.cell, 64);
@@ -1575,7 +1572,6 @@ test('cozy_48 multi-direction compile extracts S/E/N 8-frame strips, derives soc
   const headX1 = Math.ceil(COZY_48_PROFILE.headHairSplit.headBox.x1 * 48) - 1;
   const headY0 = Math.floor(COZY_48_PROFILE.headHairSplit.headBox.y0 * 48);
   const headY1 = Math.ceil(COZY_48_PROFILE.headHairSplit.headBox.y1 * 48) - 1;
-  const floatOffset = { x: COZY_48_PROFILE.sockets.weapon_float!.offset?.x ?? 0, y: COZY_48_PROFILE.sockets.weapon_float!.offset?.y ?? 0 };
   const headOffset = { x: COZY_48_PROFILE.sockets.head_top!.offset?.x ?? 0, y: COZY_48_PROFILE.sockets.head_top!.offset?.y ?? 0 };
   for (const direction of ['S', 'E', 'N'] as const) {
     const view = multi.directions[direction]!;
@@ -1621,8 +1617,7 @@ test('cozy_48 multi-direction compile extracts S/E/N 8-frame strips, derives soc
       assert.equal(sockets.head_top!.x, Math.round((minX + maxX) / 2) + headOffset.x, `${direction} f${f} head_top.x follows silhouette + profile offset`);
       assert.equal(sockets.head_top!.y, minY + headOffset.y, `${direction} f${f} head_top.y follows silhouette + profile offset`);
       assert.ok(sockets.back!.y > sockets.head_top!.y, `${direction} f${f} back below head_top`);
-      assert.equal(sockets.weapon_float!.x, sockets.back!.x + floatOffset.x);
-      assert.equal(sockets.weapon_float!.y, sockets.back!.y + floatOffset.y);
+      assert.equal(sockets.weapon_float, undefined, `${direction} f${f} omits weapon_float on weaponless cozy_48`);
     }
   }
   assert.deepEqual(Object.keys(bundle.telemetry.extraction).sort(), ['walk:E', 'walk:N', 'walk:S']);
@@ -1963,21 +1958,14 @@ test('compiled cozy_48_pilot bundle and S/E/N/W exports preserve the legacy rig 
     const view = action.directions[direction]!;
     assert.deepEqual([view.strip.width, view.strip.height], [384, 48], `${direction} 8-frame strip`);
     assert.equal(decodeSpriteIndices(view.strip).byteLength, 384 * 48);
-    assert.equal(view.hairLayers?.frames.length, 8, `${direction} hair layers`);
+    assert.equal(view.hairLayers, undefined, `${direction} complete-skin omits hair layers`);
     assert.equal(view.outfits?.cozy_tunic?.frames.length, 8, `${direction} tunic layers`);
     assert.equal(view.sockets.length, 8, `${direction} sockets`);
     for (let frame = 0; frame < 8; frame += 1) {
       assert.equal(view.sockets[frame]!.frame, frame + 1);
-      const layers: SerializedIndexedLayer[] = [
-        view.hairLayers!.frames[frame]!.hair_bangs,
-        view.hairLayers!.frames[frame]!.hair_back,
-        view.hairLayers!.frames[frame]!.hair_top,
-        view.outfits!.cozy_tunic!.frames[frame]!,
-      ];
-      for (const layer of layers) {
-        assert.deepEqual([layer.width, layer.height], [48, 48]);
-        assert.equal(decodeSpriteIndices(layer).byteLength, 48 * 48);
-      }
+      const layer: SerializedIndexedLayer = view.outfits!.cozy_tunic!.frames[frame]!;
+      assert.deepEqual([layer.width, layer.height], [48, 48]);
+      assert.equal(decodeSpriteIndices(layer).byteLength, 48 * 48);
     }
     if (direction === 'N') {
       assert.deepEqual(view.zOrder, ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline']);
@@ -1985,44 +1973,21 @@ test('compiled cozy_48_pilot bundle and S/E/N/W exports preserve the legacy rig 
       assert.equal(view.zOrder, undefined);
     }
   }
-  for (let frame = 0; frame < 8; frame += 1) {
-    const nView = action.directions.N!;
-    const layerFrame = nView.hairLayers!.frames[frame]!;
-    const bangs = renderHairLayer(layerFrame.hair_bangs, nView.hairLayers!, 'original');
-    const back = renderHairLayer(layerFrame.hair_back, nView.hairLayers!, 'original');
-    let bangsOpaque = 0;
-    let backOpaque = 0;
-    for (let p = 0; p < 48 * 48; p += 1) {
-      if (bangs.rgba[p * 4 + 3]! >= 128) bangsOpaque += 1;
-      if (back.rgba[p * 4 + 3]! >= 128) backOpaque += 1;
-    }
-    assert.equal(bangsOpaque, 0, `N frame ${frame} bangs stay empty`);
-    assert.ok(backOpaque > 50, `N frame ${frame} hair_back carries golden back-of-head hair`);
-  }
   const mirrored = resolveActionDirection(action, COZY_48_PROFILE, 'W');
   assert.equal(mirrored.key, 'E');
   assert.equal(mirrored.mirrored, true);
   assert.equal(mirrored.view, action.directions.E);
-  assert.deepEqual(bundle.outfits, { cozy_tunic: { id: 'cozy_tunic', label: 'Cozy Tunic' } });
+  assert.deepEqual(bundle.outfits, { cozy_tunic: { id: 'cozy_tunic', label: 'Cozy Tunic', composition: 'complete' } });
   assert.equal(bundle.defaultOutfit, 'cozy_tunic');
-  assert.deepEqual(Object.keys(bundle.weapons), ['cozy_blade']);
+  assert.deepEqual(Object.keys(bundle.weapons), []);
   assert.deepEqual(Object.keys(bundle.hats), ['cozy_hat']);
-  const blade = bundle.weapons.cozy_blade!;
-  assert.equal(blade.mount, 'weapon_grip');
-  assert.equal(blade.socket, 'weapon_float');
-  assert.equal(blade.rotateWithSocket, false);
-  assert.equal(blade.defaultAxisDeg, 0);
-  assert.equal(blade.targetSize[1], 22);
-  assert.deepEqual(blade.offset, { x: 0, y: 0 });
-  assert.equal(blade.anchor.x, blade.targetSize[0] * 0.5);
-  assert.equal(blade.anchor.y, blade.targetSize[1] * 0.85);
   const hat = bundle.hats.cozy_hat!;
   assert.equal(hat.mount, 'headwear');
   assert.equal(hat.socket, 'head_top');
   assert.equal(hat.rotateWithSocket, false);
-  assert.equal(hat.hairMode, 'hat');
+  assert.equal(hat.hairMode, 'accessory');
   assert.equal(hat.targetSize[1], 12);
-  assert.deepEqual(hat.offset, { x: 0, y: 0 });
+  assert.deepEqual(hat.offset, { x: 0, y: 4 });
   assert.equal(hat.anchor.x, hat.targetSize[0] * 0.5);
   assert.equal(hat.anchor.y, hat.targetSize[1] * 0.75);
   assert.deepEqual(Object.keys(bundle.telemetry.extraction), ['walk:S', 'walk:E', 'walk:N']);
@@ -2076,17 +2041,18 @@ test('compiled cozy_48_pilot bundle and S/E/N/W exports preserve the legacy rig 
       const lut = decodePng(await readFile(join(out, palette.lut!)), { maxDimension: 256 });
       assert.equal(lut.height, 1, `${direction} ${preset} 1D LUT`);
       assert.equal(lut.width, action.directions[direction === 'W' ? 'E' : direction]!.strip.palette.length);
-      const hairLut = decodePng(await readFile(join(out, result.manifest.hairLuts.walk![preset]!)), { maxDimension: 256 });
-      assert.equal(hairLut.height, 1, `${direction} ${preset} hair LUT`);
-      assert.equal(hairLut.width, action.directions[direction === 'W' ? 'E' : direction]!.hairLayers!.palette.length);
     }
-    for (const layer of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
-      const file = result.manifest.hairLayers.walk![layer]!;
-      const png = await readFile(join(out, file));
-      assert.equal(png[25], 3, `${direction} ${layer} indexed PNG`);
-      await access(join(out, file));
-    }
-    for (const gear of ['cozy_blade', 'cozy_hat']) {
+    assert.deepEqual(
+      result.manifest.hairLuts.walk,
+      { original: null, ember: null, frost: null, forest: null },
+      `${direction} complete-skin omits hair LUTs`,
+    );
+    assert.deepEqual(
+      result.manifest.hairLayers.walk,
+      { hair_bangs: null, hair_back: null, hair_top: null },
+      `${direction} complete-skin omits hair layer exports`,
+    );
+    for (const gear of ['cozy_hat']) {
       await access(join(out, 'gear', `${gear}.png`));
       await access(join(out, 'gear', `${gear}-original-indexed.png`));
       await access(join(out, 'gear', `${gear}-palette-original.png`));

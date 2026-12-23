@@ -21,7 +21,6 @@ const CANONICAL = ['S', 'SE', 'E', 'NE', 'N'] as const;
 const MIRRORS = { SW: 'SE', W: 'E', NW: 'NE' } as const;
 const ALL_DIRECTIONS = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'] as const;
 const PRESETS = ['original', 'ember', 'frost', 'forest'] as const;
-const HAIR_MAX_Y = 14;
 
 type IndexedRef = { path: string; sprite: SerializedIndexedSprite | SerializedIndexedLayer };
 
@@ -45,7 +44,7 @@ function luminance(r: number, g: number, b: number): number {
   return 0.299 * r + 0.587 * g + 0.114 * b;
 }
 
-/** Builds the skin-color set a preset can paint from base/hair skin palette+group metadata. */
+/** Builds the skin-color set a preset can paint from base/complete-outfit skin palette+group metadata. */
 function skinColorsFor(bundle: RigCharacterBundle, preset: (typeof PRESETS)[number]): Set<string> {
   const colors = new Set<string>();
   const action = bundle.actions.walk as Extract<SerializedAction, { directions: Record<string, SerializedActionDirection> }>;
@@ -54,10 +53,10 @@ function skinColorsFor(bundle: RigCharacterBundle, preset: (typeof PRESETS)[numb
       if (view.strip.groups[index] !== 'skin') return;
       colors.add(view.strip.luts[preset]![index]!.join(','));
     });
-    const hair = view.hairLayers!;
-    hair.palette.forEach((_, index) => {
-      if (hair.groups[index] !== 'skin') return;
-      colors.add(hair.luts[preset]![index]!.join(','));
+    const outfit = view.outfits!.urban_jacket!;
+    outfit.palette.forEach((_, index) => {
+      if (outfit.groups[index] !== 'skin') return;
+      colors.add(outfit.luts[preset]![index]!.join(','));
     });
   }
   return colors;
@@ -117,8 +116,14 @@ test('shipped chibi_32_iso8 rig matches the iso8 contract, codecs, layers, and g
   assert.equal(bundle.profile, 'chibi_32_iso8');
   assert.equal(bundle.cell, 32);
   assert.deepEqual(bundle.viewport, { width: 32, height: 40, baseOffsetY: 6 });
-  assert.equal(bundle.outfits.urban_jacket?.id, 'urban_jacket');
+  assert.deepEqual(bundle.outfits.urban_jacket, {
+    id: 'urban_jacket',
+    label: 'Urban Jacket',
+    composition: 'complete',
+  });
   assert.equal(bundle.defaultOutfit, 'urban_jacket');
+  assert.deepEqual(bundle.slotSchema?.sockets, ['weapon_float', 'back', 'head_top']);
+  assert.equal(bundle.slotSchema?.primaryWeaponSlot, 'weapon_float');
 
   const profile = CHIBI_32_ISO8_PROFILE;
   assert.equal(profile.directions.canonical.join(','), CANONICAL.join(','));
@@ -128,7 +133,7 @@ test('shipped chibi_32_iso8 rig matches the iso8 contract, codecs, layers, and g
 
   const sprites: IndexedRef[] = [];
   collectIndexed(bundle, '', sprites);
-  assert.ok(sprites.length > 0);
+  assert.equal(sprites.length, 47);
   for (const { path, sprite } of sprites) {
     assert.equal(sprite.codec, 'rle-b64/1', `${path} codec`);
     assert.equal(decodeSpriteIndices(sprite).byteLength, sprite.width * sprite.height, `${path} decoded size`);
@@ -143,39 +148,15 @@ test('shipped chibi_32_iso8 rig matches the iso8 contract, codecs, layers, and g
   for (const direction of CANONICAL) {
     const view = action.directions[direction]!;
     assert.deepEqual([view.strip.width, view.strip.height], [32 * 8, 32], `${direction} base strip size`);
-    const hair = view.hairLayers!;
-    assert.deepEqual(Object.keys(hair.luts).sort(), ['ember', 'forest', 'frost', 'original']);
     assert.deepEqual(Object.keys(view.strip.luts).sort(), ['ember', 'forest', 'frost', 'original']);
-    assert.equal(hair.frames.length, 8, `${direction} hair frames`);
-    for (const frame of hair.frames) {
-      for (const layer of [frame.hair_back, frame.hair_bangs, frame.hair_top]) {
-        assert.deepEqual([layer.width, layer.height], [32, 32]);
-        assert.equal(layer.codec, 'rle-b64/1');
-      }
-    }
-    assert.ok(hair.frames.every((frame) => decodeSpriteIndices(frame.hair_top).some((index) => index !== frame.hair_top.transparentIndex)), `${direction} hair_top non-empty`);
-    assert.ok(hair.frames.every((frame) => decodeSpriteIndices(frame.hair_back).some((index) => index !== frame.hair_back.transparentIndex)), `${direction} hair_back non-empty`);
-    for (const frame of hair.frames) {
-      for (const layer of [frame.hair_back, frame.hair_bangs, frame.hair_top]) {
-        const indices = decodeSpriteIndices(layer);
-        for (let y = HAIR_MAX_Y; y < layer.height; y += 1) {
-          for (let x = 0; x < layer.width; x += 1) {
-            assert.equal(indices[y * layer.width + x], layer.transparentIndex, `${direction} ${layer === frame.hair_back ? 'hair_back' : layer === frame.hair_bangs ? 'hair_bangs' : 'hair_top'} must be transparent at (${x},${y})`);
-          }
-        }
-        for (const index of indices) {
-          if (index === layer.transparentIndex) continue;
-          const [r, g, b] = hair.palette[index]!;
-          assert.ok(!(r > 75 && r > g + 35 && r > b + 12 && r < 210 && g < 100), `${direction} hair layer carries no burgundy scarf color`);
-        }
-      }
-    }
+    assert.equal(view.hairLayers, undefined, `${direction} omits hairLayers under complete-skin composition`);
     if (direction === 'NE' || direction === 'N') {
-      assert.ok(hair.frames.every((frame) => decodeSpriteIndices(frame.hair_bangs).every((index) => index === frame.hair_bangs.transparentIndex)), `${direction} routes back-of-head hair away from bangs`);
+      assert.deepEqual(view.zOrder, ['base_body', 'outfit', 'hair_back', 'hair_top', 'back', 'front', 'outline']);
     } else {
-      assert.ok(hair.frames.every((frame) => decodeSpriteIndices(frame.hair_bangs).some((index) => index !== frame.hair_bangs.transparentIndex)), `${direction} hair_bangs non-empty`);
+      assert.equal(view.zOrder, undefined);
     }
     const outfit = view.outfits!.urban_jacket!;
+    assert.equal(outfit.palette.length, 24, `${direction} complete outfit palette size`);
     assert.deepEqual(Object.keys(outfit.luts).sort(), ['ember', 'forest', 'frost', 'original']);
     assert.equal(outfit.frames.length, 8, `${direction} outfit frames`);
     for (const frame of outfit.frames) {
@@ -187,10 +168,13 @@ test('shipped chibi_32_iso8 rig matches the iso8 contract, codecs, layers, and g
 
   assert.deepEqual(Object.keys(bundle.weapons), ['chibi_wand']);
   assert.equal(bundle.weapons.chibi_wand!.kind, 'weapon');
+  assert.equal(bundle.weapons.chibi_wand!.grip, 'float');
   assert.equal(bundle.weapons.chibi_wand!.socket, 'weapon_float');
+  assert.deepEqual(bundle.weapons.chibi_wand!.compatibleSlots, ['weapon_float']);
   assert.deepEqual(Object.keys(bundle.hats), ['chibi_beret']);
   assert.equal(bundle.hats.chibi_beret!.kind, 'hat');
   assert.equal(bundle.hats.chibi_beret!.socket, 'head_top');
+  assert.deepEqual(bundle.hats.chibi_beret!.compatibleSlots, ['headgear']);
   for (const gear of [bundle.weapons.chibi_wand!, bundle.hats.chibi_beret!]) {
     assert.equal(gear.sprite.codec, 'rle-b64/1');
     assert.deepEqual(Object.keys(gear.sprite.luts).sort(), ['ember', 'forest', 'frost', 'original']);
