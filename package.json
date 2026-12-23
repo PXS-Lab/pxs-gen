@@ -1,6 +1,6 @@
 {
   "name": "pxs-gen",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-rc.1",
   "type": "module",
   "description": "PXS-Rig pixel character pipeline with layered rig runtime, Canvas 2D adapter, CLI, exporter and static Viewer",
   "license": "MIT",
