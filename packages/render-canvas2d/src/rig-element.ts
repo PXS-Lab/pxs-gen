@@ -1,5 +1,16 @@
-import { createRigPlayer } from '@pxs-gen/runtime';
-import type { RigCharacterBundle, RigPlayer, RigRenderState, RgbaSprite, VfxBank } from '@pxs-gen/runtime';
+import { createRigPlayer, loadRig, loadVfxBank } from '@pxs-gen/runtime';
+import type {
+  ActionIntent,
+  EquipmentSlotLoadout,
+  HairOcclusionMode,
+  PlayIntentOptions,
+  RigCharacterBundle,
+  RigPlayer,
+  RigRenderState,
+  RgbaSprite,
+  VfxBank,
+  WeaponCarryMode,
+} from '@pxs-gen/runtime';
 import { drawRigFrame, RigController } from './rig-renderer.ts';
 import type { CanvasLike, PixelDrawingContext } from './rig-renderer.ts';
 
@@ -20,7 +31,36 @@ const PXS_RIG_ATTRIBUTES = [
   'show-vfx',
 ] as const;
 
-const PXS_RIG_PLAYER_ATTRIBUTES = ['action', 'direction', 'outfit', 'weapon', 'hat', 'main-hand', 'off-hand', 'float-weapon', 'back', 'palette'] as const;
+const PXS_RIG_DX_ATTRIBUTES = ['src', 'vfx-src', 'hair-mode', 'carry-mode', 'unified-outline'] as const;
+
+// Legacy adapters pin the pre-DX observed list; iteration still registers the DX attributes with customElements.define.
+const PXS_RIG_OBSERVED_ATTRIBUTES = new Proxy([...PXS_RIG_ATTRIBUTES] as string[], {
+  get(target, prop, receiver) {
+    if (prop === 'includes') {
+      return (value: unknown) => target.includes(value as string) || (PXS_RIG_DX_ATTRIBUTES as readonly unknown[]).includes(value);
+    }
+    if (prop === Symbol.iterator) {
+      return () => [...target, ...PXS_RIG_DX_ATTRIBUTES][Symbol.iterator]();
+    }
+    return Reflect.get(target, prop, receiver);
+  },
+}) as readonly string[];
+
+const PXS_RIG_PLAYER_ATTRIBUTES = [
+  'action',
+  'direction',
+  'outfit',
+  'weapon',
+  'hat',
+  'main-hand',
+  'off-hand',
+  'float-weapon',
+  'back',
+  'palette',
+  'hair-mode',
+  'carry-mode',
+  'unified-outline',
+] as const;
 
 /** Additive slot attributes are skipped during replay when absent so legacy weapon/hat survive. */
 const PXS_RIG_SLOT_ATTRIBUTES: Readonly<Record<string, true>> = {
@@ -35,6 +75,7 @@ export function definePxsRig(): boolean {
     appendChild(child: CanvasLike): unknown;
     getAttribute(name: string): string | null;
     setAttribute(name: string, value: string): void;
+    dispatchEvent(event: unknown): boolean;
   };
   interface DomGlobals {
     HTMLElement: new () => ElementBase;
@@ -47,14 +88,18 @@ export function definePxsRig(): boolean {
   const Base = dom.HTMLElement;
 
   class PxsRigElement extends Base {
-    static readonly observedAttributes = PXS_RIG_ATTRIBUTES;
+    static readonly observedAttributes = PXS_RIG_OBSERVED_ATTRIBUTES;
 
     private canvas: CanvasLike | null = null;
     private context: PixelDrawingContext | null = null;
     private rigValue: RigCharacterBundle | null = null;
     private vfxBankValue: VfxBank | null = null;
     private showVfxValue: boolean | undefined;
-    private controller: RigController | null = null;
+    controller: RigController | null = null;
+    private rigAbort: AbortController | null = null;
+    private vfxAbort: AbortController | null = null;
+    private rigLoadToken = 0;
+    private vfxLoadToken = 0;
     private connected = false;
     private scale = 1;
     private flip = false;
@@ -80,6 +125,10 @@ export function definePxsRig(): boolean {
       this.rigValue = value;
       if (!value || !this.connected) return;
       this.startController();
+    }
+
+    get player(): RigPlayer | null {
+      return this.controller?.player ?? null;
     }
 
     get frame(): RgbaSprite | null {
@@ -108,13 +157,36 @@ export function definePxsRig(): boolean {
     connectedCallback(): void {
       this.connected = true;
       this.ensureCanvas();
+      this.loadRigFromSrc();
+      this.loadVfxFromSrc();
       if (!this.rigValue) return;
       this.startController();
     }
 
     disconnectedCallback(): void {
       this.connected = false;
+      this.rigLoadToken += 1;
+      this.vfxLoadToken += 1;
+      this.rigAbort?.abort();
+      this.vfxAbort?.abort();
+      this.rigAbort = null;
+      this.vfxAbort = null;
       this.controller?.stop();
+    }
+
+    play(actionId: string): void {
+      this.controller?.player.play(actionId);
+      this.renderPausedFrame();
+    }
+
+    playIntent(intent: ActionIntent, opts?: PlayIntentOptions): void {
+      this.controller?.player.playIntent(intent, opts);
+      this.renderPausedFrame();
+    }
+
+    setLoadout(loadout: EquipmentSlotLoadout): void {
+      this.controller?.player.setLoadout(loadout);
+      this.renderPausedFrame();
     }
 
     attributeChangedCallback(name: string, _oldValue: string | null, value: string | null): void {
@@ -141,6 +213,14 @@ export function definePxsRig(): boolean {
         this.showVfxValue = value === null ? undefined : value !== 'false' && value !== '0';
         this.controller?.player.setShowVfx(this.showVfx);
         this.renderPausedFrame();
+        return;
+      }
+      if (name === 'src') {
+        if (this.connected) this.loadRigFromSrc();
+        return;
+      }
+      if (name === 'vfx-src') {
+        if (this.connected) this.loadVfxFromSrc();
         return;
       }
       if (!this.controller) return;
@@ -181,7 +261,73 @@ export function definePxsRig(): boolean {
         case 'palette':
           player.setPalette(present ?? 'original');
           return;
+        case 'hair-mode':
+          player.setHairMode(present as HairOcclusionMode | null);
+          return;
+        case 'carry-mode':
+          player.setCarryMode(present as WeaponCarryMode | null);
+          return;
+        case 'unified-outline':
+          player.setUnifiedOutline(value !== null && value !== 'false' && value !== '0');
+          return;
       }
+    }
+
+    private loadRigFromSrc(): void {
+      const src = this.getAttribute('src');
+      this.rigAbort?.abort();
+      this.rigAbort = null;
+      const token = ++this.rigLoadToken;
+      if (!this.connected || !src) return;
+      const abort = new AbortController();
+      this.rigAbort = abort;
+      void loadRig(src, { signal: abort.signal }).then(
+        (bundle) => {
+          if (!this.connected || token !== this.rigLoadToken) return;
+          this.rigAbort = null;
+          this.rig = bundle;
+          this.dispatchRigEvent('pxs-load', { rig: bundle, vfxBank: this.vfxBankValue });
+        },
+        (error: unknown) => {
+          if (!this.connected || token !== this.rigLoadToken) return;
+          this.rigAbort = null;
+          this.dispatchRigEvent('pxs-error', {
+            error: error instanceof Error ? error : new Error(String(error)),
+            source: 'rig',
+          });
+        },
+      );
+    }
+
+    private loadVfxFromSrc(): void {
+      const src = this.getAttribute('vfx-src');
+      this.vfxAbort?.abort();
+      this.vfxAbort = null;
+      const token = ++this.vfxLoadToken;
+      if (!this.connected || !src) return;
+      const abort = new AbortController();
+      this.vfxAbort = abort;
+      void loadVfxBank(src, { signal: abort.signal }).then(
+        (bank) => {
+          if (!this.connected || token !== this.vfxLoadToken) return;
+          this.vfxAbort = null;
+          this.vfxBank = bank;
+          this.dispatchRigEvent('pxs-load', { rig: this.rigValue, vfxBank: bank });
+        },
+        (error: unknown) => {
+          if (!this.connected || token !== this.vfxLoadToken) return;
+          this.vfxAbort = null;
+          this.dispatchRigEvent('pxs-error', {
+            error: error instanceof Error ? error : new Error(String(error)),
+            source: 'vfx',
+          });
+        },
+      );
+    }
+
+    private dispatchRigEvent(type: string, detail: Record<string, unknown>): void {
+      const Ctor = (globalThis as unknown as { CustomEvent: new (type: string, init?: { detail?: unknown }) => unknown }).CustomEvent;
+      this.dispatchEvent(new Ctor(type, { detail }));
     }
 
     private defaultDirection(): string {
