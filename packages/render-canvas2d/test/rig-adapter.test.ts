@@ -210,10 +210,11 @@ function mountRig(bundle: RigCharacterBundle, attributes: Record<string, string>
 
 function expectedPlayerFor(bundle: RigCharacterBundle) {
   const player = createRigPlayer(bundle);
+  const schema = player.getSchema();
   player.setDirection(bundle.profile === 'side_chibi_64' ? 'R' : 'S');
   player.setOutfit(null);
-  if (player.getSchema().primaryWeaponSlot !== null) player.setWeapon(null);
-  player.setHat(null);
+  if (schema.primaryWeaponSlot !== null) player.setWeapon(null);
+  if (schema.equipmentSlots.some((slot) => slot.id === 'headgear')) player.setHat(null);
   player.setPalette('original');
   return player;
 }
@@ -696,4 +697,60 @@ test('<pxs-rig> sizes canvas from cell and scale and rejects invalid scale', () 
   element.removeAttribute('scale');
   assert.equal(canvas.style.width, `${sideRig.cell}px`);
   element.disconnectedCallback();
+});
+
+test('<pxs-rig> ignores legacy weapon/hat attributes on rigs without those slots and applies them when supported', () => {
+  raf.reset();
+  const cozyBaseline = expectedPlayerFor(cozyRig);
+  cozyBaseline.step(0);
+  const cozyExpectedPixels = Array.from(cozyBaseline.renderFrame().rgba);
+
+  for (const attrValue of ['iron_sword', '']) {
+    const mounted = mountRig(cozyRig, { paused: 'true', weapon: attrValue });
+    assert.deepEqual(Array.from(mounted.context.lastDraw.image.data), cozyExpectedPixels);
+    mounted.element.disconnectedCallback();
+  }
+
+  const weaponless = mountRig(cozyRig, { paused: 'true' });
+  weaponless.element.setAttribute('weapon', 'iron_sword');
+  weaponless.element.setAttribute('weapon', '');
+  weaponless.element.removeAttribute('weapon');
+  assert.deepEqual(Array.from(weaponless.context.lastDraw.image.data), cozyExpectedPixels);
+  weaponless.element.disconnectedCallback();
+
+  const hatlessCozyRig = structuredClone(cozyRig);
+  hatlessCozyRig.slotSchema = {
+    ...cozyRig.slotSchema!,
+    equipmentSlots: cozyRig.slotSchema!.equipmentSlots.filter((slot) => slot.id !== 'headgear'),
+  };
+  const hatlessBaseline = expectedPlayerFor(hatlessCozyRig);
+  hatlessBaseline.step(0);
+  const hatlessExpectedPixels = Array.from(hatlessBaseline.renderFrame().rgba);
+
+  for (const attrValue of ['cozy_hat', '']) {
+    const mounted = mountRig(hatlessCozyRig, { paused: 'true', hat: attrValue });
+    assert.deepEqual(Array.from(mounted.context.lastDraw.image.data), hatlessExpectedPixels);
+    mounted.element.disconnectedCallback();
+  }
+
+  const hatless = mountRig(hatlessCozyRig, { paused: 'true' });
+  hatless.element.setAttribute('hat', 'cozy_hat');
+  hatless.element.setAttribute('hat', '');
+  hatless.element.removeAttribute('hat');
+  assert.deepEqual(Array.from(hatless.context.lastDraw.image.data), hatlessExpectedPixels);
+  hatless.element.disconnectedCallback();
+
+  const supported = mountRig(sideRigWithHat, { paused: 'true', weapon: 'iron_sword', hat: 'cozy_hat' });
+  const expectedEquipped = expectedPlayerFor(sideRigWithHat);
+  expectedEquipped.setWeapon('iron_sword');
+  expectedEquipped.setHat('cozy_hat');
+  expectedEquipped.step(0);
+  assert.deepEqual(Array.from(supported.context.lastDraw.image.data), Array.from(expectedEquipped.renderFrame().rgba));
+  supported.element.removeAttribute('weapon');
+  supported.element.removeAttribute('hat');
+  expectedEquipped.setWeapon(null);
+  expectedEquipped.setHat(null);
+  expectedEquipped.step(0);
+  assert.deepEqual(Array.from(supported.context.lastDraw.image.data), Array.from(expectedEquipped.renderFrame().rgba));
+  supported.element.disconnectedCallback();
 });

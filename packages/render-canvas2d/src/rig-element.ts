@@ -241,12 +241,25 @@ export function definePxsRig(): boolean {
         case 'outfit':
           player.setOutfit(present);
           return;
-        case 'weapon':
+        case 'weapon': {
+          const schema = player.getSchema();
+          if (
+            schema.primaryWeaponSlot === null
+            && !schema.equipmentSlots.some((slot) => slot.id === 'hand_R' || slot.id === 'weapon_float')
+          ) {
+            return;
+          }
           player.setWeapon(present);
           return;
-        case 'hat':
+        }
+        case 'hat': {
+          const schema = player.getSchema();
+          if (!schema.equipmentSlots.some((slot) => slot.id === 'headgear')) {
+            return;
+          }
           player.setHat(present);
           return;
+        }
         case 'main-hand':
           player.setMainHand(present);
           return;
