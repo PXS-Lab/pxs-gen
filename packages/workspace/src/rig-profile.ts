@@ -150,6 +150,11 @@ const QUAD_EQUIPMENT_SLOTS: readonly EquipmentSlotSpec[] = [
   { id: 'headgear', label: 'Headgear', socket: 'head_top', kind: 'hat', defaultLayer: 'front' },
 ];
 
+const NO_WEAPON_EQUIPMENT_SLOTS: readonly EquipmentSlotSpec[] = [
+  { id: 'back', label: 'Back', socket: 'back', kind: 'back', defaultLayer: 'back' },
+  { id: 'headgear', label: 'Headgear', socket: 'head_top', kind: 'hat', defaultLayer: 'front' },
+];
+
 export interface RigCapabilities {
   actions: readonly string[];
   weapons: readonly string[];
@@ -319,22 +324,19 @@ export const COZY_48_PROFILE: RigProfile = {
     ankleY0: 2.0, legRestLength: 8.7, legL1Factor: 0.535, legL2Factor: 0.495,
   },
   sockets: {
-    hand_R: { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 },
-    hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
     head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { y: -1 } },
     back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
-    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -8, y: 4 } },
   },
   capabilities: {
     actions: ['walk'],
-    weapons: ['cozy_blade'],
+    weapons: [],
     hats: ['cozy_hat'],
     partIdMask: true,
     indexedLut: true,
     unifiedOutline: true,
   },
-  equipmentSlots: HUMANOID_EQUIPMENT_SLOTS,
-  primaryWeaponSlot: 'hand_R',
+  equipmentSlots: NO_WEAPON_EQUIPMENT_SLOTS,
+  primaryWeaponSlot: null,
 };
 
 export const STUDIO_64_PROFILE: RigProfile = {
@@ -387,8 +389,6 @@ export const STUDIO_64_PROFILE: RigProfile = {
     ankleY0: 3.1, legRestLength: 17.7, legL1Factor: 0.535, legL2Factor: 0.495,
   },
   sockets: {
-    hand_R: { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 },
-    hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
     // Raw silhouette anchor keeps derived-socket frameHeadDys grounded at the neckY seam.
     head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { x: 0, y: 0 } },
     back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
@@ -402,8 +402,8 @@ export const STUDIO_64_PROFILE: RigProfile = {
     indexedLut: true,
     unifiedOutline: true,
   },
-  equipmentSlots: HUMANOID_EQUIPMENT_SLOTS,
-  primaryWeaponSlot: 'hand_R',
+  equipmentSlots: QUAD_EQUIPMENT_SLOTS,
+  primaryWeaponSlot: 'weapon_float',
 };
 
 export const COZY_48_ISO8_PROFILE: RigProfile = {
@@ -529,6 +529,18 @@ export const CHIBI_32_ISO8_PROFILE: RigProfile = {
   id: 'chibi_32_iso8',
   perspective: { kind: 'iso8', pitchSin: 0.4472, bodyYawDeg: 0, headYawDeg: 0 },
   directions: structuredClone(ISO8_DIRECTIONS),
+  sockets: {
+    head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { x: 0, y: 0 } },
+    back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
+    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -5, y: 2 } },
+  },
+  capabilities: {
+    ...structuredClone(CHIBI_32_PROFILE.capabilities),
+    weapons: ['chibi_wand'],
+    hats: ['chibi_beret'],
+  },
+  equipmentSlots: QUAD_EQUIPMENT_SLOTS,
+  primaryWeaponSlot: 'weapon_float',
 };
 
 export const HEROIC_128_PROFILE: RigProfile = {
@@ -576,11 +588,8 @@ export const HEROIC_128_PROFILE: RigProfile = {
     ankleY0: 3.4, legRestLength: 35.1, legL1Factor: 0.535, legL2Factor: 0.495,
   },
   sockets: {
-    hand_R: { layer: 'front', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.35 },
-    hand_L: { layer: 'back', mount: 'weapon_grip', rotationSource: 'forearm', zBias: 0.16 },
     head_top: { layer: 'front', mount: 'headwear', rotationSource: 'fixed', zBias: 0.55, offset: { x: 0, y: 0 } },
     back: { layer: 'back', mount: 'back', rotationSource: 'fixed', zBias: -0.2 },
-    weapon_float: { layer: 'back', mount: 'weapon_float', rotationSource: 'fixed', zBias: -0.4, offset: { x: -20, y: 8 } },
   },
   capabilities: {
     actions: ['walk'],
@@ -590,8 +599,8 @@ export const HEROIC_128_PROFILE: RigProfile = {
     indexedLut: true,
     unifiedOutline: true,
   },
-  equipmentSlots: HUMANOID_EQUIPMENT_SLOTS,
-  primaryWeaponSlot: 'hand_R',
+  equipmentSlots: NO_WEAPON_EQUIPMENT_SLOTS,
+  primaryWeaponSlot: null,
 };
 
 export const HEROIC_128_ISO8_PROFILE: RigProfile = {
