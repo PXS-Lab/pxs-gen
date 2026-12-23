@@ -1,9 +1,9 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { canonicalStringify } from '@pxs-gen/protocol';
 import {
   buildPrompt,
+  canonicalStringify,
   emitAction,
   getRigProfile,
   PROFILE_ARCHETYPE,

@@ -1,7 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
-
-import { CharacterWorkspace, WorkspaceError, writeBuild } from '@pxs-gen/workspace';
+import { WorkspaceError } from '@pxs-gen/workspace';
 
 export interface CliFailure {
   code: string;
@@ -20,12 +17,6 @@ export interface ParsedCommandArgs {
   values: Map<string, string>;
   booleans: Set<string>;
 }
-
-const COMMAND_FLAGS: Record<string, { values: string[]; booleans?: string[] }> = {
-  validate: { values: [], booleans: ['--strict'] },
-  render: { values: ['--action', '--frame', '--out'] },
-  build: { values: ['--out'] },
-};
 
 export class CliError extends Error {
   readonly code: string;
@@ -116,50 +107,4 @@ export function parseCommandArgs(
     positionals.push(argument);
   }
   return { positionals, values, booleans };
-}
-
-function required(values: Map<string, string>, flag: string): string {
-  const value = values.get(flag);
-  if (value === undefined) throw new CliError('USAGE', `missing required flag ${flag}`, null, 1);
-  return value;
-}
-
-function requiredNumber(values: Map<string, string>, flag: string, integer = false): number {
-  const text = required(values, flag);
-  const value = Number(text);
-  if ((integer && !Number.isSafeInteger(value)) || !Number.isFinite(value)) {
-    throw new CliError('INPUT_INVALID', `${flag} must be ${integer ? 'a safe integer' : 'a finite number'}`);
-  }
-  return value;
-}
-
-export async function runWorkspaceCommand(command: string, args: readonly string[]): Promise<WorkspaceCommandResult> {
-  const flags = COMMAND_FLAGS[command];
-  if (flags === undefined) throw new CliError('USAGE', `unknown command "${command}"`, null, 1);
-  const { positionals, values, booleans } = parseCommandArgs(args, flags);
-  if (positionals.length !== 1) {
-    throw new CliError('USAGE', `${command} requires exactly one workspace directory`, null, 1);
-  }
-  const workspace = await CharacterWorkspace.open(positionals[0]!);
-
-  switch (command) {
-    case 'validate': {
-      const validation = workspace.validate({ strict: booleans.has('--strict') });
-      return { result: validation, exitCode: validation.ok ? 0 : 3 };
-    }
-    case 'render': {
-      const action = required(values, '--action');
-      const frame = requiredNumber(values, '--frame', true);
-      if (frame < 0) throw new CliError('INPUT_INVALID', '--frame must be a non-negative safe integer');
-      const out = required(values, '--out');
-      const preview = workspace.renderPreview({ mode: 'single', actionId: action, frameIndex: frame });
-      await mkdir(dirname(out), { recursive: true });
-      await writeFile(out, preview.png);
-      return { result: preview.manifest, exitCode: 0 };
-    }
-    case 'build':
-      return { result: await writeBuild(workspace, required(values, '--out')), exitCode: 0 };
-    default:
-      throw new CliError('USAGE', `unknown command "${command}"`, null, 1);
-  }
 }
