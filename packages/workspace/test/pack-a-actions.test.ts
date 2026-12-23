@@ -131,30 +131,24 @@ test('shipped MVP rig retains only weapon-independent attack_unarmed from Pack A
   }
 });
 
-test('synthetic Pack A bundle preserves all nine authored taxonomies and inferred requirements', async () => {
-  const baseRig = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
-  const templateAction = baseRig.actions.attack_unarmed!;
-  const actions: RigCharacterBundle['actions'] = {};
+test('Pack A authored taxonomies map to expected runtime slot requirements', async () => {
+  const expectedRequirements: Record<string, unknown> = {
+    attack_sword_1: [[{ slot: 'hand_R', state: 'sword' }]],
+    attack_sword_2: [[{ slot: 'hand_R', state: 'sword' }]],
+    attack_sword_3: [[{ slot: 'hand_R', state: 'sword' }]],
+    attack_heavy: [[{ slot: 'hand_R', state: 'heavy' }]],
+    attack_heavy_1: [[{ slot: 'hand_R', state: 'heavy' }]],
+    attack_heavy_2: [[{ slot: 'hand_R', state: 'heavy' }]],
+    attack_heavy_spin: [[{ slot: 'hand_R', state: 'heavy' }]],
+    attack_dual: [[{ slot: 'hand_R', state: 'dual' }, { slot: 'hand_L', state: 'dual' }]],
+    attack_unarmed: [[{ slot: 'hand_R', state: 'empty' }, { slot: 'hand_L', state: 'empty' }]],
+  };
   for (const expected of PACK_A_ACTIONS) {
     const spec = await loadAction(expected.id);
-    const taxonomy = spec.taxonomy as NonNullable<typeof templateAction.taxonomy>;
-    const requirements = inferActionRequirements(expected.id, { ...taxonomy, requirements: undefined });
-    actions[expected.id] = {
-      ...structuredClone(templateAction),
-      id: expected.id,
-      taxonomy: { ...taxonomy, ...(requirements === undefined ? {} : { requirements }) },
-    };
-  }
-  const synthetic: RigCharacterBundle = { ...structuredClone(baseRig), id: 'synthetic_pack_a', actions };
-  for (const expected of PACK_A_ACTIONS) {
-    const compiled = synthetic.actions[expected.id]!.taxonomy;
-    assert.ok(compiled, `${expected.id} synthetic taxonomy`);
-    const { requirements, ...authored } = compiled;
-    assert.deepEqual(authored, (await loadAction(expected.id)).taxonomy, `${expected.id} authored parity`);
     assert.deepEqual(
-      requirements,
-      inferActionRequirements(expected.id, { ...compiled, requirements: undefined }),
-      `${expected.id} inferred requirements parity`,
+      inferActionRequirements(expected.id, spec.taxonomy as Parameters<typeof inferActionRequirements>[1]),
+      expectedRequirements[expected.id],
+      `${expected.id} expected inferred requirements`,
     );
   }
 });

@@ -185,16 +185,6 @@ const EXISTING_ACTIONS: Record<string, ActionSpec> = {
   },
 };
 
-const EXISTING_ACTION_OBJECT_SHA256: Record<string, string> = {
-  idle: 'e8f7d110775d88fefc22bfdfdce82567fe5907c8a2515d64367a7bbcc535be20',
-  walk: '2542ed1fd49ac24eccd46c9cb1860bde2652d2be0f4ac4ac35e14ddaa6165f1b',
-  run: 'de448fb3de86c97d43f6f763c69681fdb1bbd5a89d80ffd43915ab11629468ac',
-  jump: '8ef7d0e3a2bf539a62314a67cee09b10f056692e6a4021deb4eaf27191d4fd2d',
-  attack: '2fa96e598d35a45c2a00504e2b84f22cad84fa0617fc833ff1bd0f212cf4ae5d',
-  hit: '5426859fcf45019b8ea147bc65185a70da3444dcc89e1a4ee255a3238daf84bd',
-  cast: '22ef0e39facecd13b5f76455e8e37d21442f8bd066118ab93f35f2c27716a7c1',
-};
-
 const EXISTING_FRAME_BASELINES: Record<string, string[]> = {
   idle: [
     '44bfb50d9f30b7bff8d0c53e067e3a9c822dda1a82eed12009bb3cb09cabb5cd',
@@ -472,10 +462,18 @@ test('run and cast preset, action JSON and compiled rig carry identical default 
     const action = await loadAction(id);
     assert.deepEqual(action.taxonomy, expected[id], `${id} action JSON taxonomy`);
     const compiled = rig.actions[id]!.taxonomy;
+    assert.ok(compiled, `${id} compiled taxonomy`);
     assert.deepEqual(withoutRequirements(compiled), expected[id], `${id} compiled rig taxonomy`);
-    assert.ok(
-      inferActionRequirements(id, { ...(compiled ?? { category: 'locomotion' }), requirements: undefined }) === undefined
-        || (id === 'cast' && inferActionRequirements(id, { ...(compiled ?? { category: 'combat' }), requirements: undefined })!.length > 0),
+    assert.equal(compiled?.requirements, undefined, `${id} omits serialized requirements`);
+    assert.deepEqual(
+      inferActionRequirements(id, compiled),
+      id === 'cast'
+        ? [
+          [{ slot: 'weapon_float', state: 'any_equipped' }],
+          [{ slot: 'hand_R', state: ['staff', 'lantern'] }],
+          [{ slot: 'hand_L', state: 'lantern' }],
+        ]
+        : undefined,
       `${id} inferred requirements`,
     );
     assert.deepEqual(action.taxonomy, withoutRequirements(compiled), `${id} source/compiled taxonomy parity`);
@@ -614,7 +612,6 @@ test('compiled MVP rig contains fourteen weapon-independent actions, complete ad
     assert.deepEqual(withoutRequirements(compiled), (await loadAction(id)).taxonomy, `${id} compiled taxonomy`);
     assert.equal(compiled?.requirements, undefined, `${id} omits serialized requirements`);
   }
-  assert.equal(EXISTING_ACTION_OBJECT_SHA256.idle?.length, 64, 'baseline constants retained');
 });
 
 test('compiled cast keeps the exact front-hover socket sequence', async () => {
