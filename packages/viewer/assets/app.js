@@ -415,8 +415,9 @@ export function syncHeadgearPicker(select, bundle) {
   const picker = select?.closest('.equipment-pick');
   if (!picker) return;
   const hasSlot = resolveSlotSchema(bundle).equipmentSlots.some((spec) => spec.id === 'headgear');
-  const hats = Object.values(bundle.hats ?? {}).filter((gear) => gear && (
-    Array.isArray(gear.compatibleSlots) ? gear.compatibleSlots.includes('headgear') : (gear.kind === undefined || gear.kind === 'hat' || gear.socket === 'head_top')
+  const hats = Object.values(bundle.hats ?? {}).filter((gear) => (
+    gearCompatibleWithSlot(gear, 'headgear')
+      || (gear && typeof gear === 'object' && !Array.isArray(gear.compatibleSlots) && gear.kind === undefined && gear.socket === undefined)
   ));
   picker.hidden = !hasSlot || hats.length === 0;
 }
@@ -789,8 +790,7 @@ export function outfitComposition(outfitInfo) {
 }
 
 function hasHairLayerSet(hairLayers) {
-  if (!hairLayers) return false;
-  return Array.isArray(hairLayers.frames) ? hairLayers.frames.length > 0 : Boolean(hairLayers);
+  return Boolean(hairLayers && typeof hairLayers === 'object' && Array.isArray(hairLayers.frames) && hairLayers.frames.length > 0);
 }
 
 export function bundleHasHairLayers(bundle) {
@@ -867,16 +867,17 @@ export function resolveLoadoutUrlParams(bundle, params) {
   for (const spec of schema.equipmentSlots) loadout[spec.id] = null;
   let legacyCarryItemId = null;
   const put = (slotId, itemId) => {
-    if (!slotIds.has(slotId) || !itemId) return;
+    if (!slotIds.has(slotId) || !itemId) return false;
     const gear = findBundleGear(bundle, itemId);
-    if (!gear) return;
-    if (!gearCompatibleWithSlot(gear, slotId)) return;
+    if (!gear) return false;
+    if (!gearCompatibleWithSlot(gear, slotId)) return false;
     if (!isDualGear(gear)) {
       for (const [otherSlotId, otherItemId] of Object.entries(loadout)) {
-        if (otherSlotId !== slotId && otherItemId === itemId) return;
+        if (otherSlotId !== slotId && otherItemId === itemId) return false;
       }
     }
     loadout[slotId] = itemId;
+    return true;
   };
 
   // Explicit mainHand always assigns hand_R without legacy float carry; legacy weapon= opts into legacy carry.
@@ -885,9 +886,10 @@ export function resolveLoadoutUrlParams(bundle, params) {
   const primarySlot = schema.primaryWeaponSlot && slotIds.has(schema.primaryWeaponSlot) ? schema.primaryWeaponSlot : null;
   if (mainHand) {
     put('hand_R', mainHand);
-  } else if (legacyWeapon && (bundle.weapons?.[legacyWeapon] || bundle.hats?.[legacyWeapon])) {
-    if (primarySlot) put(primarySlot, legacyWeapon);
-    if (primarySlot === 'hand_R') legacyCarryItemId = legacyWeapon;
+  } else if (legacyWeapon && findBundleGear(bundle, legacyWeapon)) {
+    if (primarySlot && put(primarySlot, legacyWeapon) && primarySlot === 'hand_R') {
+      legacyCarryItemId = legacyWeapon;
+    }
   }
   put('hand_L', readParamValue(params, 'offHand'));
   put('weapon_float', readParamValue(params, 'floatWeapon'));
@@ -1023,11 +1025,12 @@ export function combatLoadoutModel(bundle, loadout = {}) {
       ],
     }));
 
+  const populatedFieldIds = new Set(fields.map((field) => field.slotId));
   const hasWeaponGatedCombat = Object.entries(bundle.actions ?? {}).some(([id, action]) => {
     if (inferViewerActionTaxonomy(id, action).category !== 'combat') return false;
     const reqs = inferActionRequirements(id, action?.taxonomy);
     return Array.isArray(reqs) && reqs.length > 0
-      && reqs.some((clause) => clause.some((cond) => equipmentIds.has(cond.slot)));
+      && reqs.some((clause) => clause.some((cond) => populatedFieldIds.has(cond.slot)));
   });
 
   const availability = evaluateActionAvailability(bundle, loadout ?? {});
@@ -2914,6 +2917,12 @@ export async function startStudio() {
     if (taxonomy.socialGroup) openActionGroups.add(`social:${taxonomy.socialGroup}`);
   };
 
+  const syncCombatSelects = () => {
+    for (const select of actionTabs?.querySelectorAll('[data-combat-slot]') ?? []) {
+      select.value = state.loadout[select.dataset.combatSlot] ?? '';
+    }
+  };
+
   const equipSlotItem = (slotId, itemId) => {
     if (!state || !bundle) return;
     let nextLoadout;
@@ -2922,6 +2931,7 @@ export async function startStudio() {
     } catch {
       syncEquipmentUi();
       renderWardrobeGroups();
+      syncCombatSelects();
       return;
     }
     const changed = Object.keys(nextLoadout).some((key) => (nextLoadout[key] ?? null) !== (state.loadout[key] ?? null));
@@ -2937,6 +2947,7 @@ export async function startStudio() {
     if (!changed) {
       syncEquipmentUi();
       renderWardrobeGroups();
+      syncCombatSelects();
       return;
     }
     onLoadoutChanged(slotId);
@@ -2948,7 +2959,15 @@ export async function startStudio() {
       ? 'hand_R'
       : (schemaHasSlot(bundle, 'weapon_float') ? 'weapon_float' : null);
     if (!targetSlot) return;
-    const nextLoadout = assignEquipmentSlot(bundle, state.loadout, targetSlot, id ?? null);
+    let nextLoadout;
+    try {
+      nextLoadout = assignEquipmentSlot(bundle, state.loadout, targetSlot, id ?? null);
+    } catch {
+      syncEquipmentUi();
+      renderWardrobeGroups();
+      syncCombatSelects();
+      return;
+    }
     state.loadout = nextLoadout;
     state.legacyCarryItemId = targetSlot === 'hand_R' ? (id ?? null) : null;
     const nextActionId = nextActionForLoadout(bundle, state.action, state.loadout);
@@ -2960,20 +2979,22 @@ export async function startStudio() {
     onLoadoutChanged(targetSlot);
   };
 
+  const syncOutfitSubtitle = () => {
+    const group = outfitList?.closest('.group');
+    const subtitleSpan = group?.querySelector('h3 span');
+    if (!subtitleSpan) return;
+    const activeInfo = state.outfit !== 'none' ? bundle.outfits?.[state.outfit] : undefined;
+    subtitleSpan.textContent = outfitComposition(activeInfo) === 'complete'
+      ? 'Complete skin · baked body + hair'
+      : 'Z3 · live clothing layer';
+  };
+
   const renderOutfitGroup = () => {
     if (!outfitList) return;
     const hasOutfits = Object.keys(bundle.outfits ?? {}).length > 0;
     const group = outfitList.closest('.group');
-    if (group) {
-      group.hidden = !hasOutfits;
-      const subtitleSpan = group.querySelector('h3 span');
-      if (subtitleSpan) {
-        const activeInfo = state.outfit !== 'none' ? bundle.outfits?.[state.outfit] : undefined;
-        subtitleSpan.textContent = outfitComposition(activeInfo) === 'complete'
-          ? 'Complete skin · baked body + hair'
-          : 'Z3 · live clothing layer';
-      }
-    }
+    if (group) group.hidden = !hasOutfits;
+    syncOutfitSubtitle();
     outfitList.replaceChildren();
     if (!hasOutfits) return;
     const buttons = new Map();
@@ -2999,13 +3020,7 @@ export async function startStudio() {
         if (state.outfit === outfit.id) return;
         state.outfit = outfit.id;
         for (const [id, node] of buttons) node.setAttribute('aria-pressed', String(id === outfit.id));
-        const subtitleSpan = group?.querySelector('h3 span');
-        if (subtitleSpan) {
-          const activeInfo = state.outfit !== 'none' ? bundle.outfits?.[state.outfit] : undefined;
-          subtitleSpan.textContent = outfitComposition(activeInfo) === 'complete'
-            ? 'Complete skin · baked body + hair'
-            : 'Z3 · live clothing layer';
-        }
+        syncOutfitSubtitle();
         bumpComposition();
         renderWardrobeGroups();
         renderAll();
@@ -3400,6 +3415,7 @@ export async function startStudio() {
   }
 
   function editorSlotContext() {
+    if (!state.slot) return null;
     if (state.slot === 'hair_top') return { slotId: 'hair_top', socketId: 'head_top', overrideSlotId: 'hair_top', carry: null };
     const mapped = state.slot === 'weapon' ? 'hand_R' : state.slot;
     const spec = resolveSlotSchema(bundle).equipmentSlots.find((entry) => entry.id === mapped);
@@ -3417,24 +3433,27 @@ export async function startStudio() {
   }
 
   function editorSlotId() {
-    return editorSlotContext().overrideSlotId;
+    return editorSlotContext()?.overrideSlotId ?? '';
   }
 
   function editorSocketId() {
-    return editorSlotContext().socketId;
+    return editorSlotContext()?.socketId ?? '';
   }
 
   function overrideEntryForTarget() {
+    if (!state.slot) return null;
     const target = activeTarget();
     if (target === 'item') {
       const gear = currentGear();
       return gear ? (state.overrides.items?.[gear.id] ?? null) : null;
     }
     const slotId = target === 'hair' ? 'hair_top' : editorSlotId();
+    if (!slotId) return null;
     return state.overrides.slots?.[slotId] ?? null;
   }
 
   function ensureOverrideEntry() {
+    if (!state.slot) return null;
     const target = activeTarget();
     if (target === 'item') {
       const gear = currentGear();
@@ -3445,6 +3464,7 @@ export async function startStudio() {
       return entry;
     }
     const slotId = target === 'hair' ? 'hair_top' : editorSlotId();
+    if (!slotId) return null;
     state.overrides.slots ??= {};
     const entry = state.overrides.slots[slotId] ?? {};
     state.overrides.slots[slotId] = entry;
@@ -3452,6 +3472,20 @@ export async function startStudio() {
   }
 
   function currentOverridesForDisplay() {
+    if (!state.slot) {
+      return {
+        'offset.x': 0,
+        'offset.y': 0,
+        'anchor.x': 0,
+        'anchor.y': 0,
+        rotationDeg: 0,
+        scale: 1,
+        dx: 0,
+        dy: 0,
+        angleDeg: 0,
+        layer: 'front',
+      };
+    }
     const target = activeTarget();
     const slotId = target === 'hair' ? 'hair_top' : editorSlotId();
     const gear = slotId === 'hair_top' ? null : currentGear();
@@ -3499,8 +3533,8 @@ export async function startStudio() {
     const normalized = JSON.stringify(compactOverrides(state.overrides));
     const baseline = JSON.stringify(compactOverrides(state.baselineOverrides));
     const dirty = normalized !== baseline;
-    slotSave.disabled = !state.saveEnabled || !dirty;
-    slotReset.disabled = !dirty;
+    slotSave.disabled = !state.slot || !state.saveEnabled || !dirty;
+    slotReset.disabled = !state.slot || !dirty;
     slotSave.textContent = 'Save';
     if (state.apiStatus === 'error') {
       slotBadge.textContent = 'error';
@@ -3526,6 +3560,11 @@ export async function startStudio() {
   }
 
   function updateEditorHelp() {
+    if (!state.slot) {
+      if (equipmentStatus) equipmentStatus.textContent = 'No editable slots on this rig.';
+      slotHelp.textContent = 'No editable slots on this rig.';
+      return;
+    }
     const target = activeTarget();
     const gear = currentGear();
     const socketName = editorSocketId();
@@ -3541,6 +3580,7 @@ export async function startStudio() {
   }
 
   function equipStatusText(target = activeTarget(), gear = currentGear(), socketName = editorSocketId()) {
+    if (!state.slot) return 'No editable slots on this rig.';
     return equipmentStatusCopy({
       slotId: state.slot,
       gearLabel: gear ? gear.label : null,
@@ -3669,6 +3709,33 @@ export async function startStudio() {
     const socketName = editorSocketId();
     buildSlotSelectorButtons();
     const showHairTarget = supportsHairCalibration(bundle);
+    if (!state.slot) {
+      slotControls.replaceChildren();
+      slotAdvancedControls.replaceChildren();
+      editorControls = new Map();
+      if (hairModeField) hairModeField.hidden = true;
+      if (carryModeField) carryModeField.hidden = true;
+      for (const button of targetSelector.querySelectorAll('[data-target]')) {
+        button.disabled = true;
+        button.setAttribute('aria-pressed', 'false');
+        if (button.dataset.target === 'hair') button.hidden = !showHairTarget;
+        else button.hidden = false;
+      }
+      for (const button of scopeSelector.querySelectorAll('[data-scope]')) {
+        button.disabled = true;
+      }
+      if (slotCopy) slotCopy.disabled = true;
+      if (slotDownload) slotDownload.disabled = true;
+      if (slotReset) slotReset.disabled = true;
+      if (slotSave) slotSave.disabled = true;
+      updateEditorHelp();
+      return;
+    }
+    for (const button of scopeSelector.querySelectorAll('[data-scope]')) {
+      button.disabled = false;
+    }
+    if (slotCopy) slotCopy.disabled = false;
+    if (slotDownload) slotDownload.disabled = false;
     for (const button of targetSelector.querySelectorAll('[data-target]')) {
       const target = button.dataset.target;
       if (target === 'item') {
@@ -3981,7 +4048,7 @@ export async function startStudio() {
   });
   for (const button of targetSelector.querySelectorAll('[data-target]')) {
     button.addEventListener('click', () => {
-      if (button.disabled || button.hidden || state.target === button.dataset.target) return;
+      if (!state.slot || button.disabled || button.hidden || state.target === button.dataset.target) return;
       state.target = button.dataset.target;
       if (state.target === 'hair') state.slot = 'hair_top';
       bumpComposition();
@@ -4284,9 +4351,19 @@ export async function startStudio() {
       bumpComposition();
       renderAll();
     } else if (event.key.toLowerCase() === 'q' || event.key.toLowerCase() === 'e') {
-      if (!schemaHasSlot(bundle, 'hand_R') && !schemaHasSlot(bundle, 'weapon_float')) return;
-      const currentWeapon = state.loadout.hand_R ?? primaryLoadoutWeaponId();
-      const nextWeapon = cycleWeaponChoice(currentWeapon, Object.keys(bundle.weapons ?? {}), event.key.toLowerCase() === 'q');
+      const targetSlot = schemaHasSlot(bundle, 'hand_R')
+        ? 'hand_R'
+        : (schemaHasSlot(bundle, 'weapon_float') ? 'weapon_float' : null);
+      if (!targetSlot) return;
+      const currentWeapon = state.loadout[targetSlot] ?? null;
+      const eligibleIds = slotGearPoolFor(targetSlot)
+        .filter((gear) => (
+          isDualGear(gear)
+            || !Object.entries(state.loadout).some(([otherSlot, otherId]) => otherSlot !== targetSlot && otherId === gear.id)
+        ))
+        .map((gear) => gear.id);
+      if (eligibleIds.length === 0) return;
+      const nextWeapon = cycleWeaponChoice(currentWeapon, eligibleIds, event.key.toLowerCase() === 'q');
       if (nextWeapon === currentWeapon) return;
       equipLegacyWeapon(nextWeapon);
     }

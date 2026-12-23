@@ -497,6 +497,7 @@ function matchesSimpleSelector(el: FakeEl, selector: string): boolean {
 
 function createStudioDom() {
   const byId = new Map<string, FakeEl>();
+  const docListeners: Record<string, ((event?: unknown) => void)[]> = {};
   const register = (tag: string, id: string, className = '', parent?: FakeEl): FakeEl => {
     const node = createFakeEl(tag, id, className);
     if (id) byId.set(id, node);
@@ -571,6 +572,13 @@ function createStudioDom() {
   }
   byId.set('target-selector', targetSelector);
 
+  // Empty scope-selector button stub so disabled toggle can be asserted.
+  const scopeSelector = byId.get('scope-selector')!;
+  for (const s of ['all', 'frame']) {
+    const b = register('button', '', '', scopeSelector);
+    b.setAttribute('data-scope', s);
+  }
+
   // Hair toggles inside <label>
   const hairToggleLabels: Record<string, FakeEl> = {};
   for (const id of ['bangs-toggle', 'back-hair-toggle', 'top-hair-toggle']) {
@@ -601,15 +609,21 @@ function createStudioDom() {
       createTextNode(text: string) { return text; },
       querySelector(sel: string) { return body.querySelector(sel); },
       querySelectorAll(sel: string) { return body.querySelectorAll(sel); },
-      addEventListener() {},
+      addEventListener(type: string, fn: (event?: unknown) => void) {
+        (docListeners[type] ??= []).push(fn);
+      },
+    },
+    dispatchDocument(type: string, event: Record<string, unknown>) {
+      for (const fn of docListeners[type] ?? []) fn(event);
     },
   };
 }
 
-async function runStudioWithBundle(
+async function runStudioWithBundle<T = void>(
   bundle: RigCharacterBundle,
   search = '',
   vfxBank: Record<string, unknown> | null = null,
+  afterStart?: (ctx: { dom: ReturnType<typeof createStudioDom>; replacedUrls: string[]; dispatchWindow(type: string, event: Record<string, unknown>): void }) => T,
 ) {
   const app = await loadViewerApp();
   const dom = createStudioDom();
@@ -626,8 +640,11 @@ async function runStudioWithBundle(
     Option: (globalThis as Record<string, unknown>).Option,
   };
   const replacedUrls: string[] = [];
+  const winListeners: Record<string, ((event?: unknown) => void)[]> = {};
   (globalThis as Record<string, unknown>).window = {
-    addEventListener() {},
+    addEventListener(type: string, fn: (event?: unknown) => void) {
+      (winListeners[type] ??= []).push(fn);
+    },
     removeEventListener() {},
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   };
@@ -671,7 +688,7 @@ async function runStudioWithBundle(
       return { ok: true, status: 200, json: async () => vfxBank };
     }
     if (String(url).includes('/api/slots')) {
-      return { ok: false, status: 404, json: async () => ({}) };
+      return { ok: false, status: 403, json: async () => ({ code: 'VIEWER_SLOTS_READ_ONLY' }) };
     }
     return { ok: true, status: 200, json: async () => bundle };
   };
@@ -679,7 +696,11 @@ async function runStudioWithBundle(
   try {
     await app.startStudio();
     await new Promise((resolve) => setTimeout(resolve, 10));
-    return { dom, replacedUrls };
+    const dispatchWindow = (type: string, event: Record<string, unknown>) => {
+      for (const fn of winListeners[type] ?? []) fn(event);
+    };
+    if (afterStart) afterStart({ dom, replacedUrls, dispatchWindow });
+    return { dom, replacedUrls, dispatchWindow };
   } finally {
     (globalThis as Record<string, unknown>).window = prev.window;
     (globalThis as Record<string, unknown>).HTMLElement = prev.HTMLElement;
@@ -886,6 +907,119 @@ test('dynamic slot and combat cleanup hides empty/unused slots, incompatible hat
   const weaponlessRun = await runStudioWithBundle(weaponlessBundle);
   assert.equal(weaponlessRun.dom.byId.get('equipment-controls')!.hidden, true, '#equipment-controls hidden when zero equipment picks visible');
   assert.equal(weaponlessRun.dom.byId.get('slot-selector-field')!.hidden, true, 'Active slot field hidden when zero visible slot choices');
+  assert.equal(weaponlessRun.dom.byId.get('slot-help')!.textContent, 'No editable slots on this rig.');
+  assert.equal(weaponlessRun.dom.byId.get('equipment-status')!.textContent, 'No editable slots on this rig.');
+  assert.equal(weaponlessRun.dom.byId.get('slot-copy')!.disabled, true);
+  assert.equal(weaponlessRun.dom.byId.get('slot-download')!.disabled, true);
+  assert.equal(weaponlessRun.dom.byId.get('slot-reset')!.disabled, true);
+  assert.equal(weaponlessRun.dom.byId.get('slot-save')!.disabled, true);
+  for (const b of weaponlessRun.dom.byId.get('target-selector')!.querySelectorAll('[data-target]')) {
+    assert.equal(b.disabled, true, 'target button disabled when rig has zero editable slots');
+  }
+  for (const b of weaponlessRun.dom.byId.get('scope-selector')!.querySelectorAll('[data-scope]')) {
+    assert.equal(b.disabled, true, 'scope button disabled when rig has zero editable slots');
+  }
+
+  // Empty hand_R / hand_L schema slots with zero compatible items must not set hasWeaponGatedCombat.
+  const emptyHandSchemaBundle = makeCompleteSkinBundle({
+    includeHairLayers: false,
+    slotSchema: {
+      sockets: ['hand_R', 'hand_L', 'weapon_float'],
+      equipmentSlots: [
+        { id: 'hand_R', label: 'Main Hand', socket: 'hand_R', kind: 'weapon', defaultLayer: 'front' },
+        { id: 'hand_L', label: 'Off Hand', socket: 'hand_L', kind: 'weapon', defaultLayer: 'back' },
+        { id: 'weapon_float', label: 'Float Weapon', socket: 'weapon_float', kind: 'weapon', defaultLayer: 'back' },
+      ],
+      primaryWeaponSlot: 'hand_R',
+      supportsSwappableHead: false,
+    },
+    weapons: {
+      back_only: makeGear('back_only', [255, 165, 0], { socket: 'back', mount: 'back', compatibleSlots: ['back'] }),
+    },
+    hats: {},
+    actions: {
+      attack_unarmed: {
+        id: 'attack_unarmed',
+        label: 'Attack Unarmed',
+        frameDurationMs: 100,
+        loop: false,
+        strip: makeSprite(CELL, CELL, [[0, 0, 1]]),
+        sockets: [{ frame: 1, sockets: { weapon_float: { x: 2, y: 2, angleDeg: 0, layer: 'back', z: 0 } } }],
+        taxonomy: { category: 'combat', weaponClass: 'unarmed' },
+      },
+    },
+  });
+  const emptyHandModel = app.combatLoadoutModel(emptyHandSchemaBundle, {});
+  assert.equal(emptyHandModel.lockedCount, 0);
+  assert.equal(emptyHandModel.fields.length, 0);
+  assert.equal(emptyHandModel.hasWeaponGatedCombat, false, 'empty schema hand slots do not count as populated weapon-gated combat');
+});
+
+test('Q/E cycling skips incompatible or occupied non-dual items, and combat selects roll back on rejection', async () => {
+  // Handless float-only rig where mini_pack (non-dual) is equipped in back.
+  const quadBundle = makeCompleteSkinBundle({
+    includeHairLayers: false,
+    slotSchema: {
+      sockets: ['weapon_float', 'back'],
+      equipmentSlots: [
+        { id: 'weapon_float', label: 'Float Weapon', socket: 'weapon_float', kind: 'weapon', defaultLayer: 'back' },
+        { id: 'back', label: 'Back', socket: 'back', kind: 'back', defaultLayer: 'back' },
+      ],
+      primaryWeaponSlot: 'weapon_float',
+      supportsSwappableHead: false,
+    },
+    weapons: {
+      mini_pack: makeGear('mini_pack', [255, 165, 0], { socket: 'back', mount: 'back', weaponClass: 'any' }),
+      spirit_orb: makeGear('spirit_orb', [0, 255, 255], { socket: 'weapon_float', weaponClass: 'staff', compatibleSlots: ['weapon_float'] }),
+    },
+    hats: {},
+  });
+  await runStudioWithBundle(quadBundle, '?backItem=mini_pack', null, ({ dom, dispatchWindow }) => {
+    // Press E twice: must equip spirit_orb (skipping mini_pack already in back), then return to null without throwing.
+    assert.doesNotThrow(() => {
+      dispatchWindow('keydown', { key: 'e', target: dom.document.body, preventDefault() {} });
+      assert.match(dom.byId.get('status-line')!.textContent, /spirit_orb/);
+      dispatchWindow('keydown', { key: 'e', target: dom.document.body, preventDefault() {} });
+      assert.doesNotMatch(dom.byId.get('status-line')!.textContent, /spirit_orb|mini_pack/);
+    });
+  });
+
+  // Combat <select> rolls back when user attempts to equip a duplicate non-dual sword into hand_L.
+  const combatBundle = makeCompleteSkinBundle({
+    includeHairLayers: false,
+    weapons: {
+      iron_sword: makeGear('iron_sword', [0, 255, 255], { weaponClass: 'sword', grip: '1h', compatibleSlots: ['hand_R', 'hand_L'] }),
+      great_axe: makeGear('great_axe', [255, 0, 0], { weaponClass: 'heavy', grip: '2h', compatibleSlots: ['hand_R'] }),
+    },
+    hats: {},
+    actions: {
+      attack_sword_1: {
+        id: 'attack_sword_1',
+        label: 'Sword Slash',
+        frameDurationMs: 100,
+        loop: false,
+        strip: makeSprite(CELL, CELL, [[0, 0, 1]]),
+        sockets: [{ frame: 1, sockets: { hand_R: { x: 0, y: 2, angleDeg: 0, layer: 'front', z: 2 } } }],
+        taxonomy: { category: 'combat', weaponClass: 'sword' },
+      },
+      attack_heavy_1: {
+        id: 'attack_heavy_1',
+        label: 'Heavy Cleave',
+        frameDurationMs: 100,
+        loop: false,
+        strip: makeSprite(CELL, CELL, [[0, 0, 1]]),
+        sockets: [{ frame: 1, sockets: { hand_R: { x: 0, y: 2, angleDeg: 0, layer: 'front', z: 2 } } }],
+        taxonomy: { category: 'combat', weaponClass: 'heavy' },
+      },
+    },
+  });
+  await runStudioWithBundle(combatBundle, '?action=attack_sword_1&mainHand=iron_sword', null, ({ dom }) => {
+    const offHandSelect = dom.byId.get('action-tabs')!.querySelector('[data-combat-slot="hand_L"]');
+    assert.ok(offHandSelect, 'combat hand_L select rendered');
+    offHandSelect.value = 'iron_sword';
+    for (const fn of offHandSelect.listeners.change ?? []) fn({ target: offHandSelect });
+    assert.equal(offHandSelect.value, '', 'combat hand_L select reverts cleanly after non-dual duplicate rejection');
+  });
 });
 
 test('assignEquipmentSlot and resolveLoadoutUrlParams enforce compatibleSlots and non-dual duplicate rejection', async () => {
@@ -936,6 +1070,17 @@ test('assignEquipmentSlot and resolveLoadoutUrlParams enforce compatibleSlots an
   assert.equal(parsed.loadout.hand_L, null, 'duplicate non-dual offHand skipped');
   assert.equal(parsed.loadout.weapon_float, null, 'incompatible floatWeapon skipped');
   assert.equal(parsed.loadout.back, 'back_pack');
+
+  // Legacy weapon= param rejected by compatibleSlots leaves legacyCarryItemId null.
+  const rejectedLegacy = app.resolveLoadoutUrlParams(
+    bundle,
+    new URLSearchParams('weapon=back_pack'),
+  );
+  assert.equal(rejectedLegacy.loadout.hand_R, null);
+  assert.equal(rejectedLegacy.legacyCarryItemId, null, 'rejected legacy weapon= never sets legacyCarryItemId');
+
+  // Non-array hairLayers stub reports false.
+  assert.equal(app.bundleHasHairLayers({ actions: { idle: { hairLayers: {} } } } as unknown as RigCharacterBundle), false);
 });
 
 test('footer and sheet summary labels never show Bare hand or Bare head when slots or items are absent', async () => {
