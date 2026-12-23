@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { canonicalStringify } from '@pxs-gen/workspace';
+import * as workspace from '@pxs-gen/workspace';
+
+function canonicalStringify(value: unknown): string {
+  const fn: unknown = Reflect.get(workspace, 'canonicalStringify');
+  assert.equal(typeof fn, 'function', 'missing @pxs-gen/workspace export: canonicalStringify');
+  return (fn as (value: unknown) => string)(value);
+}
 
 test('canonicalStringify sorts object keys recursively and preserves array order', () => {
   const value = { z: 1, a: { d: 4, b: [3, { y: 2, x: 1 }] }, m: null };

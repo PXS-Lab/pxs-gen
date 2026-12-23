@@ -8,7 +8,14 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 
-import { canonicalStringify, type RigExportManifest } from '@pxs-gen/workspace';
+import * as workspace from '@pxs-gen/workspace';
+import type { RigExportManifest } from '@pxs-gen/workspace';
+
+function canonicalStringify(value: unknown): string {
+  const fn: unknown = Reflect.get(workspace, 'canonicalStringify');
+  assert.equal(typeof fn, 'function', 'missing @pxs-gen/workspace export: canonicalStringify');
+  return (fn as (value: unknown) => string)(value);
+}
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');

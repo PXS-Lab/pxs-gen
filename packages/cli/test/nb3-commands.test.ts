@@ -10,9 +10,9 @@ import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { decodeRigIndices, transcodeRigBundle } from '@pxs-gen/runtime';
+import * as workspace from '@pxs-gen/workspace';
 import {
   ARCH_GRID,
-  canonicalStringify,
   ARCH_GRID_2X4,
   compileRigCharacter,
   decodePng,
@@ -31,6 +31,12 @@ import type {
   SerializedIndexedLayer,
   SerializedIndexedSprite,
 } from '@pxs-gen/workspace';
+
+function canonicalStringify(value: unknown): string {
+  const fn: unknown = Reflect.get(workspace, 'canonicalStringify');
+  assert.equal(typeof fn, 'function', 'missing @pxs-gen/workspace export: canonicalStringify');
+  return (fn as (value: unknown) => string)(value);
+}
 
 type RawGearInput = NonNullable<CompileRigInput['gear']>[number];
 
