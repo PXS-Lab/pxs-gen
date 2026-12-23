@@ -1317,9 +1317,42 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
   const archetype: Archetype = PROFILE_ARCHETYPE[profile.id] ?? profile.id as Archetype;
   const autoPitch = profile.perspective.kind === 'side2';
   const isQuad = profile.perspective.kind === 'quad_iso8';
+  if (
+    input.baseComposition !== undefined
+    && input.baseComposition !== 'complete'
+    && input.baseComposition !== 'layered'
+  ) {
+    throw new Error(`baseComposition must be "complete" or "layered" (got ${String(input.baseComposition)})`);
+  }
   const omitHairLayers = input.omitHairLayers ?? (input.baseComposition === 'complete');
   const basePaletteColors = input.baseComposition === 'complete' ? 24 : 16;
   const outfitsInput = input.outfits ?? [];
+  const seenOutfitIds = new Set<string>();
+  for (const outfit of outfitsInput) {
+    if (seenOutfitIds.has(outfit.id)) {
+      throw new Error(`duplicate outfit id "${outfit.id}"`);
+    }
+    seenOutfitIds.add(outfit.id);
+    if (
+      outfit.composition !== undefined
+      && outfit.composition !== 'complete'
+      && outfit.composition !== 'layered'
+    ) {
+      throw new Error(`outfit "${outfit.id}" composition must be "complete" or "layered" (got ${String(outfit.composition)})`);
+    }
+    if (
+      outfit.paletteColors !== undefined
+      && (
+        typeof outfit.paletteColors !== 'number'
+        || !Number.isFinite(outfit.paletteColors)
+        || !Number.isInteger(outfit.paletteColors)
+        || outfit.paletteColors < 8
+        || outfit.paletteColors > 24
+      )
+    ) {
+      throw new Error(`outfit "${outfit.id}" paletteColors must be an integer between 8 and 24 (got ${String(outfit.paletteColors)})`);
+    }
+  }
   if (input.socketReferenceOutfitId !== undefined) {
     const matched = outfitsInput.some((outfit) => outfit.id === input.socketReferenceOutfitId);
     if (!matched) {
@@ -1481,8 +1514,13 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         });
       } else {
         for (let f = 0; f < frameCount; f += 1) {
-          const derived = deriveSilhouetteSockets(baseFrames[f]!, profile, cell, directionInput.direction ?? '', action.id, f);
-          sockets.push({ ...derived, frame: f + 1 });
+          if (socketRefOutfitId === undefined) {
+            const derived = deriveSilhouetteSockets(baseFrames[f]!, profile, cell, directionInput.direction ?? '', action.id, f);
+            sockets.push({ ...derived, frame: f + 1 });
+          } else {
+            // Overwritten below once the socket reference outfit is extracted.
+            sockets.push({ frame: f + 1, sockets: {} });
+          }
           priorIds.push(new Uint8Array(cell * cell));
         }
       }
@@ -1548,7 +1586,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
   }
 
   // Extract complete outfits (and cache raw strip for a layered socketReferenceOutfitId) before socket derivation.
-  const preExtractedOutfitStrips = new Map<string, RgbaSprite>();
+  const preExtractedOutfitStrips = new Map<string, Map<string, RgbaSprite>>();
   for (const outfit of outfitsInput) {
     const isComplete = (outfit.composition ?? 'layered') === 'complete';
     if (!isComplete && outfit.id !== socketRefOutfitId) continue;
@@ -1564,7 +1602,12 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         entry.outfitFrames[outfit.id] = frames;
         entry.outfitShifts[outfit.id] = shifts;
       } else {
-        preExtractedOutfitStrips.set(`${outfit.id}:${entry.key}`, extractedStrip);
+        let stripsForOutfit = preExtractedOutfitStrips.get(outfit.id);
+        if (stripsForOutfit === undefined) {
+          stripsForOutfit = new Map<string, RgbaSprite>();
+          preExtractedOutfitStrips.set(outfit.id, stripsForOutfit);
+        }
+        stripsForOutfit.set(entry.key, extractedStrip);
       }
     }
   }
@@ -1574,7 +1617,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     for (const entry of runtime) {
       if (!entry.socketsDerived) continue;
       const refOutfitFrames = entry.outfitFrames[socketRefOutfitId];
-      const cachedStrip = preExtractedOutfitStrips.get(`${socketRefOutfitId}:${entry.key}`);
+      const cachedStrip = preExtractedOutfitStrips.get(socketRefOutfitId)?.get(entry.key);
       if (refOutfitFrames && refOutfitFrames.length === entry.baseFrames.length) {
         for (let f = 0; f < entry.baseFrames.length; f += 1) {
           const derived = deriveSilhouetteSockets(refOutfitFrames[f]!, profile, cell, entry.direction ?? '', entry.id, f);
@@ -1671,7 +1714,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     const coverage = outfit.coverage ?? 'body';
     const fullHead = coverage === 'full_head';
     for (const entry of runtime) {
-      const extractedStrip = preExtractedOutfitStrips.get(`${outfit.id}:${entry.key}`)
+      const extractedStrip = preExtractedOutfitStrips.get(outfit.id)?.get(entry.key)
         ?? await extractOutfitRawStrip(outfit, entry, profile, archetype, cell, autoPitch, isQuad);
       const shifts: Array<{ dx: number; dy: number }> = [];
       const frames: RgbaSprite[] = [];
@@ -1767,7 +1810,7 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     quantizedOutfits[outfit.id] = { meta, perAction };
   }
   for (const entry of runtime) {
-    for (const outfit of input.outfits ?? []) {
+    for (const outfit of outfitsInput) {
       const shifts = entry.outfitShifts[outfit.id] ?? [];
       layerAlign.outfits[outfit.id] ??= {};
       layerAlign.outfits[outfit.id]![entry.key] = shifts.map((s) => ({ dx: s.dx, dy: s.dy }));

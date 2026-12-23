@@ -137,6 +137,7 @@ function makeBundle(opts: {
   composition?: 'complete' | 'layered';
   omitComposition?: boolean;
   suppressesHeadgear?: boolean;
+  weaponSocket?: 'hand_R' | 'weapon_float';
   vfxBank?: VfxBank;
 } = {}): RigCharacterBundle {
   const w = 6;
@@ -185,7 +186,7 @@ function makeBundle(opts: {
         id: 'idle',
         frameDurationMs: 100,
         loop: true,
-        weaponSocket: 'hand_R',
+        weaponSocket: opts.weaponSocket ?? 'hand_R',
         ...(opts.vfxBank ? {
           taxonomy: {
             category: 'locomotion' as const,
@@ -440,7 +441,7 @@ test('omitted hairLayers works cleanly through transcodeRigBundle, composeRigFra
 });
 
 test('compatibleSlots rejects incompatible slots atomically across setSlot, setLoadout, setWeapon, and setHat', () => {
-  const bundle = makeBundle({ includeHair: false });
+  const bundle = makeBundle({ includeHair: false, weaponSocket: 'weapon_float' });
   const player = createRigPlayer(bundle);
 
   // Establish valid initial state (including legacyCarryItemId via setWeapon)
@@ -448,6 +449,9 @@ test('compatibleSlots rejects incompatible slots atomically across setSlot, setL
   player.setHat('hat_ok');
   const beforeSlots = player.getSlots();
   const beforeFrame = player.renderFrame();
+  // With weaponSocket='weapon_float', legacyCarryItemId moves the weapon to weapon_float (3,5) instead of hand_R (5,2).
+  assert.deepEqual(pixel(beforeFrame, 3, 5), [...CYAN], 'legacyCarryItemId renders weapon at weapon_float');
+  assert.deepEqual(pixel(beforeFrame, 5, 2), [...CLEAR], 'weapon is not rendered at hand_R while legacyCarryItemId is active');
 
   // Rejected setSlot / setOffHand / setBack must not mutate slots or legacyCarryItemId
   assert.throws(() => player.setOffHand('whip_r'), /not compatible with slot "hand_L"/);

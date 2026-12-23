@@ -72,6 +72,35 @@ function parseCompileConfig(value: unknown): RigCompileConfig {
   ) {
     throw new CliError('INPUT_INVALID', 'rig compile config socketReferenceOutfitId must be a non-empty string');
   }
+  if (config.outfits !== undefined) {
+    const outfits = config.outfits as unknown[];
+    for (let i = 0; i < outfits.length; i += 1) {
+      const outfit = outfits[i];
+      if (outfit === null || typeof outfit !== 'object' || Array.isArray(outfit)) {
+        throw new CliError('INPUT_INVALID', `rig compile config outfits[${i}] must be an object`);
+      }
+      const entry = outfit as Record<string, unknown>;
+      if (
+        entry.composition !== undefined
+        && entry.composition !== 'complete'
+        && entry.composition !== 'layered'
+      ) {
+        throw new CliError('INPUT_INVALID', `rig compile config outfits[${i}].composition must be "complete" or "layered"`);
+      }
+      if (
+        entry.paletteColors !== undefined
+        && (
+          typeof entry.paletteColors !== 'number'
+          || !Number.isFinite(entry.paletteColors)
+          || !Number.isInteger(entry.paletteColors)
+          || entry.paletteColors < 8
+          || entry.paletteColors > 24
+        )
+      ) {
+        throw new CliError('INPUT_INVALID', `rig compile config outfits[${i}].paletteColors must be an integer between 8 and 24`);
+      }
+    }
+  }
   return config as unknown as RigCompileConfig;
 }
 

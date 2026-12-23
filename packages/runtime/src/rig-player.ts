@@ -1082,12 +1082,16 @@ export function createRigPlayer(bundle: RigCharacterBundle, options?: RigPlayerO
     const sockets = frame.sockets;
 
     let outfit: RgbaSprite | undefined;
-    const outfitSet = outfitId === null ? undefined : view.outfits?.[outfitId];
+    const outfitSet = outfitId !== null && view.outfits !== undefined && Object.hasOwn(view.outfits, outfitId)
+      ? view.outfits[outfitId]
+      : undefined;
     const outfitFrame = outfitSet?.frames[frameIndex];
     if (outfitSet && outfitFrame) {
       outfit = renderLayerCached(outfitFrame, outfitSet);
     }
-    const outfitInfo = outfitId === null ? undefined : bundle.outfits?.[outfitId];
+    const outfitInfo = outfitId !== null && bundle.outfits !== undefined && Object.hasOwn(bundle.outfits, outfitId)
+      ? bundle.outfits[outfitId]
+      : undefined;
     const isCompleteSkin = outfit !== undefined && outfitInfo?.composition === 'complete';
     const outfitCoverage = outfitInfo?.coverage ?? 'body';
     const headOcclude = outfitInfo?.headOcclude ?? (outfitCoverage === 'full_head' ? 'full' : 'none');

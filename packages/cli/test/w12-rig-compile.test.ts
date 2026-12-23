@@ -118,6 +118,13 @@ test('rig compile rejects invalid omitHairLayers, baseComposition, and socketRef
       { name: 'invalid baseComposition', extra: { baseComposition: 'hybrid' }, expected: /baseComposition/ },
       { name: 'empty socketReferenceOutfitId', extra: { socketReferenceOutfitId: '' }, expected: /socketReferenceOutfitId/ },
       { name: 'non-string socketReferenceOutfitId', extra: { socketReferenceOutfitId: 42 }, expected: /socketReferenceOutfitId/ },
+      { name: 'non-object outfit entry', extra: { outfits: ['bad'] }, expected: /outfits\[0\]/ },
+      { name: 'invalid outfit composition', extra: { outfits: [{ id: 'a', label: 'A', composition: 'hybrid' }] }, expected: /outfits\[0\]\.composition/ },
+      { name: 'string outfit paletteColors', extra: { outfits: [{ id: 'a', label: 'A', paletteColors: '20' }] }, expected: /outfits\[0\]\.paletteColors/ },
+      { name: 'non-integer outfit paletteColors', extra: { outfits: [{ id: 'a', label: 'A', paletteColors: 12.5 }] }, expected: /outfits\[0\]\.paletteColors/ },
+      { name: 'null outfit paletteColors', extra: { outfits: [{ id: 'a', label: 'A', paletteColors: null }] }, expected: /outfits\[0\]\.paletteColors/ },
+      { name: 'too-small outfit paletteColors', extra: { outfits: [{ id: 'a', label: 'A', paletteColors: 4 }] }, expected: /outfits\[0\]\.paletteColors/ },
+      { name: 'too-large outfit paletteColors', extra: { outfits: [{ id: 'a', label: 'A', paletteColors: 30 }] }, expected: /outfits\[0\]\.paletteColors/ },
     ];
 
     for (const tc of cases) {

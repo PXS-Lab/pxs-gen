@@ -549,3 +549,67 @@ test('multi-direction socketsDerived derives head_top from complete outfit (auto
     );
   });
 });
+
+test('compileRigCharacter rejects invalid baseComposition, outfit options, and duplicate outfit ids', async () => {
+  await withTempDir(async (dir) => {
+    const basePath = join(dir, 'base.png');
+    await writeFile(basePath, make2x4StudioSheet((_f, p) => {
+      for (let y = 16; y < 58; y += 1) {
+        for (let x = 22; x < 42; x += 1) p(x, y, SKIN_MID);
+      }
+    }));
+
+    const baseInput = {
+      id: 'w12_invalid_opts',
+      profile: STUDIO_64_PROFILE,
+      omitHairLayers: true,
+      actions: [{
+        id: 'walk',
+        directions: {
+          S: { baseRawPath: basePath },
+          E: { baseRawPath: basePath },
+          N: { baseRawPath: basePath },
+        },
+      }],
+      gear: [],
+    };
+
+    await assert.rejects(
+      () => compileRigCharacter({
+        ...baseInput,
+        baseComposition: 'hybrid' as 'complete',
+        outfits: [],
+      }),
+      /baseComposition/,
+    );
+
+    await assert.rejects(
+      () => compileRigCharacter({
+        ...baseInput,
+        outfits: [{ id: 'a', label: 'A', composition: 'hybrid' as 'complete' }],
+      }),
+      /composition/,
+    );
+
+    for (const badColors of ['20', Number.NaN, 12.5, 4, 30]) {
+      await assert.rejects(
+        () => compileRigCharacter({
+          ...baseInput,
+          outfits: [{ id: 'a', label: 'A', paletteColors: badColors as number }],
+        }),
+        /paletteColors/,
+      );
+    }
+
+    await assert.rejects(
+      () => compileRigCharacter({
+        ...baseInput,
+        outfits: [
+          { id: 'dup', label: 'Dup 1' },
+          { id: 'dup', label: 'Dup 2' },
+        ],
+      }),
+      /duplicate outfit id.*"dup"/,
+    );
+  });
+});
