@@ -56,6 +56,22 @@ function parseCompileConfig(value: unknown): RigCompileConfig {
   ) {
     throw new CliError('INPUT_INVALID', 'rig compile config must contain id, profile, actions, and gear');
   }
+  if (config.omitHairLayers !== undefined && typeof config.omitHairLayers !== 'boolean') {
+    throw new CliError('INPUT_INVALID', 'rig compile config omitHairLayers must be a boolean');
+  }
+  if (
+    config.baseComposition !== undefined
+    && config.baseComposition !== 'complete'
+    && config.baseComposition !== 'layered'
+  ) {
+    throw new CliError('INPUT_INVALID', 'rig compile config baseComposition must be "complete" or "layered"');
+  }
+  if (
+    config.socketReferenceOutfitId !== undefined
+    && (typeof config.socketReferenceOutfitId !== 'string' || config.socketReferenceOutfitId.length === 0)
+  ) {
+    throw new CliError('INPUT_INVALID', 'rig compile config socketReferenceOutfitId must be a non-empty string');
+  }
   return config as unknown as RigCompileConfig;
 }
 
@@ -182,6 +198,9 @@ async function runCompile(args: readonly string[]): Promise<WorkspaceCommandResu
       actions: config.actions.map((action) => resolveAction(action, configDir)),
       ...(config.outfits === undefined ? {} : { outfits: config.outfits.map((outfit) => resolveOutfit(outfit, configDir)) }),
       ...(config.defaultOutfit === undefined ? {} : { defaultOutfit: config.defaultOutfit }),
+      ...(config.omitHairLayers === undefined ? {} : { omitHairLayers: config.omitHairLayers }),
+      ...(config.baseComposition === undefined ? {} : { baseComposition: config.baseComposition }),
+      ...(config.socketReferenceOutfitId === undefined ? {} : { socketReferenceOutfitId: config.socketReferenceOutfitId }),
       gear: config.gear.map((item) => ({ ...item, rawPath: resolve(configDir, item.rawPath) })),
     });
     bundle = transcodeRigBundle(compiled, 'rle-b64/1');
