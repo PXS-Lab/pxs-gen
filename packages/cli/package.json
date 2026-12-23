@@ -3,9 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "NB3-Rig character pipeline CLI: action cards, sprite extraction, rig compilation, export, and static Viewer server",
+  "description": "PXS-Rig character pipeline CLI: action cards, sprite extraction, rig compilation, export, and static Viewer server",
   "keywords": [
-    "nb3-rig",
+    "pxs-rig",
     "rig-character",
     "pxs-rig-character",
     "pixel-art",

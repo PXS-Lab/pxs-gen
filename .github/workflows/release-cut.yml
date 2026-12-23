@@ -90,26 +90,11 @@ jobs:
           else
             dist_tag="latest"
           fi
-          if [[ -f CHANGELOG.md ]]; then
-            changelog_args="--tag $tag --unreleased --prepend CHANGELOG.md"
-          else
-            changelog_args="--tag $tag --unreleased --output CHANGELOG.md"
-          fi
           {
             echo "version=$version"
             echo "tag=$tag"
             echo "dist_tag=$dist_tag"
-            echo "changelog_args=$changelog_args"
           } >> "$GITHUB_OUTPUT"
-
-      - name: Update CHANGELOG.md with git-cliff
-        uses: orhun/git-cliff-action@v4
-        with:
-          config: cliff.toml
-          args: ${{ steps.ver.outputs.changelog_args }}
-          github_token: ${{ github.token }}
-        env:
-          OUTPUT: CHANGELOG.md
 
       - name: Generate single-release notes for PR body
         id: notes
@@ -121,10 +106,53 @@ jobs:
         env:
           OUTPUT: /tmp/release-pr-notes.md
 
+      - name: Update CHANGELOG.md
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          node --input-type=module <<'EOF'
+          import fs from "node:fs";
+
+          const version = (process.env.VERSION ?? "").trim();
+          if (!version) {
+            throw new Error("VERSION env var is required");
+          }
+          const heading = `## [${version}]`;
+          const notesPath = "/tmp/release-pr-notes.md";
+          const changelogPath = "CHANGELOG.md";
+          const entry = fs.readFileSync(notesPath, "utf8").trim();
+          if (!entry || !entry.includes(heading)) {
+            throw new Error(`Release notes in ${notesPath} are empty or missing ${heading}`);
+          }
+
+          if (fs.existsSync(changelogPath)) {
+            const existing = fs.readFileSync(changelogPath, "utf8");
+            if (existing.includes(heading)) {
+              throw new Error(`${changelogPath} already contains ${heading}`);
+            }
+            const firstSection = /^## \[/m.exec(existing);
+            let next;
+            if (firstSection) {
+              next = `${existing.slice(0, firstSection.index)}${entry}\n\n${existing.slice(firstSection.index)}`;
+            } else {
+              const sep = existing.endsWith("\n\n") ? "" : existing.endsWith("\n") ? "\n" : "\n\n";
+              next = `${existing}${sep}${entry}\n`;
+            }
+            fs.writeFileSync(changelogPath, next, "utf8");
+          } else {
+            const header = "# Changelog\n\nAll notable changes to `pxs-gen` and its companion packages are documented in this file.\n\n";
+            fs.writeFileSync(changelogPath, `${header}${entry}\n`, "utf8");
+          }
+          EOF
+
       - name: Build and verify packages
         run: |
           if [[ -e git-cliff ]]; then
             echo "::error::Unexpected git-cliff/ artifact directory in workspace"
+            exit 1
+          fi
+          if ! grep -Fq "## [${{ steps.ver.outputs.version }}]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md was not updated with version ${{ steps.ver.outputs.version }}"
             exit 1
           fi
           npm run typecheck
