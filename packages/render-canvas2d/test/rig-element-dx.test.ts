@@ -784,3 +784,60 @@ test('<pxs-rig> play, playIntent and setLoadout delegate to the player', () => {
   assertSameFrame(element.frame, expected.renderFrame(), 'playIntent(intent, opts)');
   element.disconnectedCallback();
 });
+
+test('<pxs-rig> ignores empty/removed hat attribute on float-only rigs', () => {
+  raf.reset();
+  const element = createElement({ hat: '', paused: 'true' });
+  element.rig = sideRig;
+  const { context } = connect(element);
+  assert.ok(element.player, 'float-only rig mounts cleanly with hat=""');
+  assert.equal(element.player.getSlots().headgear, undefined);
+  assert.equal(context.draws.length, 1);
+
+  assert.doesNotThrow(() => element.setAttribute('hat', ''));
+  assert.equal(element.player.getSlots().headgear, undefined);
+  assert.doesNotThrow(() => element.removeAttribute('hat'));
+  assert.equal(element.player.getSlots().headgear, undefined);
+  element.disconnectedCallback();
+});
+
+test('<pxs-rig> keeps previous rig, player, controller and canvas live when rig swap replay throws', () => {
+  raf.reset();
+  const element = createElement();
+  element.rig = sideRig;
+  const { canvas, context } = connect(element);
+  raf.tick(0);
+
+  element.setAttribute('action', 'skid');
+  const prevPlayer = element.player!;
+  const prevController = element.controller!;
+  const prevFrame = element.frame!;
+  const prevWidth = canvas.width;
+  const prevHeight = canvas.height;
+  const prevClears = context.clears.length;
+  const prevRafPending = raf.pending.size;
+  assert.ok(prevRafPending > 0, 'unpaused rig has an active RAF callback');
+
+  const otherRig = structuredClone(sideRig);
+  delete otherRig.actions.skid;
+
+  assert.throws(() => {
+    element.rig = otherRig;
+  });
+
+  assert.equal(element.rig, sideRig, 'previous rig bundle is preserved');
+  assert.equal(element.player, prevPlayer, 'previous player handle is preserved');
+  assert.equal(element.controller, prevController, 'previous controller handle is preserved');
+  assert.equal(element.controller!.paused, false, 'previous controller stays unpaused');
+  assert.equal(context.clears.length, prevClears, 'canvas was not cleared on failed swap');
+  assert.equal(canvas.width, prevWidth, 'canvas width unchanged on failed swap');
+  assert.equal(canvas.height, prevHeight, 'canvas height unchanged on failed swap');
+  assert.equal(raf.pending.size, prevRafPending, 'previous RAF loop stays live');
+  assertSameFrame(element.frame, prevFrame, 'previous frame remains intact');
+
+  // Verify the preserved controller still advances cleanly on the next RAF tick.
+  const drawsBeforeTick = context.draws.length;
+  raf.tick(500);
+  assert.ok(context.draws.length > drawsBeforeTick, 'preserved controller continues rendering');
+  element.disconnectedCallback();
+});

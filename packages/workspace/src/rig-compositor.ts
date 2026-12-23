@@ -11,7 +11,7 @@ import type { HairOcclusionMode, SocketId, SocketLayer } from './rig-profile.ts'
 import type { SocketPose } from './ik-emitter.ts';
 
 export type Rgb3 = readonly [number, number, number];
-export type MountKind = 'weapon_grip' | 'headwear' | 'back';
+export type MountKind = 'weapon_grip' | 'weapon_float' | 'headwear' | 'back';
 
 export interface RgbaSprite {
   width: number;

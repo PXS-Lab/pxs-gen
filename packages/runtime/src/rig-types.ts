@@ -33,7 +33,7 @@ export type SocketLayer = 'back' | 'front';
 export type HairOcclusionMode = 'helmet' | 'hat' | 'accessory';
 export type WeaponCarryMode = 'float' | 'back' | 'hand';
 export type ActionWeaponSocket = 'weapon_float' | 'hand_R';
-export type MountKind = 'weapon_grip' | 'headwear' | 'back';
+export type MountKind = 'weapon_grip' | 'weapon_float' | 'headwear' | 'back';
 export type RigLayerKey =
   | 'back'
   | 'hair_back'
