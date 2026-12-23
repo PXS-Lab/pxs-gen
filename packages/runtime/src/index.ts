@@ -1,4 +1,3 @@
-export { createV2Playback } from './v2.ts';
 export { resolveActiveVfx } from './vfx-player.ts';
 export type {
   VfxLayer,
@@ -9,7 +8,6 @@ export type {
   VfxRef,
   ResolvedVfxFrame,
 } from './vfx-types.ts';
-export type { V2PlaybackSample, V2Runtime } from './v2.ts';
 export { encodeRigIndices, decodeRigIndices, transcodeRigBundle } from './rig-codec.ts';
 export {
   DEFAULT_Z_ORDER,
@@ -36,7 +34,8 @@ export type {
   ComposeOptions,
 } from './rig-compositor.ts';
 export { createRigPlayer, resolveSlotSchema } from './rig-player.ts';
-export type { RigPlayer } from './rig-player.ts';
+export type { RigPlayer, RigPlayerOptions } from './rig-player.ts';
+export { loadRig, loadVfxBank } from './loaders.ts';
 export {
   LEGACY_ACTION_ALIASES,
   VFX_ID_ALIASES,

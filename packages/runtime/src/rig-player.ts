@@ -39,6 +39,7 @@ import type {
   ItemAllOverride,
   ItemOverride,
   PaletteLutSet,
+  PalettePresetName,
   ResolvedActionDirection,
   ResolvedGearTransform,
   ResolvedHairTopTransform,
@@ -63,26 +64,49 @@ import type {
 } from './rig-types.ts';
 import type { VfxBank, VfxRef } from './vfx-types.ts';
 
+export interface RigPlayerOptions {
+  action?: string;
+  direction?: string;
+  outfit?: string | null;
+  loadout?: EquipmentSlotLoadout;
+  weapon?: string | null;
+  hat?: string | null;
+  palette?: string;
+  hairMode?: HairOcclusionMode | null;
+  carryMode?: WeaponCarryMode | null;
+  unifiedOutline?: boolean;
+  vfxBank?: VfxBank;
+  showVfx?: boolean;
+  speed?: number;
+  slotOverrides?: SlotOverrides;
+}
+
 export interface RigPlayer {
   play(actionId: string): void;
   playIntent(intent: ActionIntent, opts?: PlayIntentOptions): void;
-  setDirection(direction: string): void;
-  setOutfit(outfitId: string | null): void;
-  setSlot(slotId: EquipmentSlotId, itemId: string | null): void;
+  setDirection(direction: string): RigPlayer;
+  setOutfit(outfitId: string | null): RigPlayer;
+  setSlot(slotId: EquipmentSlotId, itemId: string | null): RigPlayer;
+  setLoadout(loadout: EquipmentSlotLoadout): RigPlayer;
   getSlots(): EquipmentSlotLoadout;
-  setMainHand(id: string | null): void;
-  setOffHand(id: string | null): void;
-  setFloatWeapon(id: string | null): void;
-  setBack(id: string | null): void;
-  setWeapon(weaponId: string | null): void;
-  setHat(hatId: string | null): void;
-  setPalette(preset: string): void;
-  setHairMode(mode: HairOcclusionMode | null): void;
-  setCarryMode(mode: WeaponCarryMode | null): void;
-  setUnifiedOutline(on: boolean): void;
-  setVfxBank(bank: VfxBank | undefined): void;
-  setShowVfx(on: boolean): void;
-  setSpeed(speed: number): void;
+  setMainHand(id: string | null): RigPlayer;
+  setOffHand(id: string | null): RigPlayer;
+  setFloatWeapon(id: string | null): RigPlayer;
+  setBack(id: string | null): RigPlayer;
+  setWeapon(weaponId: string | null): RigPlayer;
+  setHat(hatId: string | null): RigPlayer;
+  setPalette(preset: string): RigPlayer;
+  setHairMode(mode: HairOcclusionMode | null): RigPlayer;
+  setCarryMode(mode: WeaponCarryMode | null): RigPlayer;
+  setUnifiedOutline(on: boolean): RigPlayer;
+  setVfxBank(bank: VfxBank | undefined): RigPlayer;
+  setShowVfx(on: boolean): RigPlayer;
+  setSpeed(speed: number): RigPlayer;
+  getState(): RigRenderState;
+  getSchema(): BundleSlotSchema;
+  getDirections(): string[];
+  getPalettes(): PalettePresetName[];
+  getAvailableActions(): Record<string, { available: boolean; matchedBySlots: EquipmentSlotId[]; missingReason?: string }>;
   step(dtMs: number): RigRenderState;
   renderFrame(): RgbaSprite;
 }
@@ -184,6 +208,7 @@ export function resolveSlotSchema(bundle: Pick<RigCharacterBundle, 'slotSchema'>
 }
 const HAIR_OCCLUSION_MODES: readonly HairOcclusionMode[] = ['helmet', 'hat', 'accessory'];
 const WEAPON_CARRY_MODES: readonly WeaponCarryMode[] = ['float', 'back', 'hand'];
+const PALETTE_PRESETS: readonly PalettePresetName[] = ['original', 'ember', 'frost', 'forest'];
 const SLOT_OVERRIDES_SCHEMA = 'pxs-slot-overrides/1' as const;
 const MAX_COORD = 128;
 const MAX_ANGLE = 360;
@@ -662,7 +687,7 @@ function resolveHairTopSlot(
   return { dx, dy, anchor, rotationDeg, layer, scale, active };
 }
 
-export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
+export function createRigPlayer(bundle: RigCharacterBundle, options?: RigPlayerOptions): RigPlayer {
   const directions = PROFILE_DIRECTIONS[bundle.profile];
   if (!directions) {
     throw new Error(`unsupported rig profile: "${bundle.profile}"`);
@@ -672,7 +697,8 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
   if (defaultAction === undefined) {
     throw new Error(`rig bundle "${bundle.id}" has no actions`);
   }
-  const overrides = bundle.slotOverrides === undefined ? undefined : validateSlotOverrides(bundle.slotOverrides, actionIds);
+  const rawOverrides = options?.slotOverrides ?? bundle.slotOverrides;
+  const overrides = rawOverrides === undefined ? undefined : validateSlotOverrides(rawOverrides, actionIds);
   const slotSchema = resolveSlotSchema(bundle);
   const slotSpecs = new Map<EquipmentSlotId, EquipmentSlotSpec>(
     slotSchema.equipmentSlots.map((spec) => [spec.id, spec]),
@@ -805,15 +831,17 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
     play(selected.id);
   }
 
-  function setDirection(nextDirection: string): void {
+  function setDirection(nextDirection: string): RigPlayer {
     if (!directions.codes.includes(nextDirection)) {
       throw new Error(`unknown direction "${nextDirection}" for profile "${bundle.profile}" (expected ${directions.codes.join('/')})`);
     }
     direction = nextDirection;
+    return player;
   }
 
-  function setOutfit(id: string | null): void {
+  function setOutfit(id: string | null): RigPlayer {
     outfitId = id;
+    return player;
   }
 
   const isTwoHanded = (itemId: string): boolean => findGear(itemId)?.grip === '2h';
@@ -834,81 +862,166 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
     }
   }
 
-  function setSlot(slotId: EquipmentSlotId, itemId: string | null): void {
+  function setSlot(slotId: EquipmentSlotId, itemId: string | null): RigPlayer {
     if (slotId === 'hand_R') legacyCarryItemId = null;
     if (slotId === 'hand_L' && itemId !== null && isTwoHanded(itemId)) legacyCarryItemId = null;
     assignSlot(slotId, itemId);
+    return player;
+  }
+
+  function setLoadout(loadout: EquipmentSlotLoadout): RigPlayer {
+    const entries = Object.entries(loadout) as [EquipmentSlotId, string | null | undefined][];
+    for (const [slotId] of entries) {
+      if (!slotSpecs.has(slotId)) {
+        throw new Error(`unsupported equipment slot "${slotId}" for profile "${bundle.profile}"`);
+      }
+    }
+    for (const [slotId, itemId] of entries) {
+      if (slotId === 'hand_R' || slotId === 'hand_L') continue;
+      slots[slotId] = itemId ?? null;
+    }
+    for (const slotId of ['hand_R', 'hand_L'] as const) {
+      if (Object.hasOwn(loadout, slotId)) slots[slotId] = loadout[slotId] ?? null;
+    }
+    if (Object.hasOwn(loadout, 'hand_R')) legacyCarryItemId = null;
+    if (Object.hasOwn(loadout, 'hand_L')) {
+      const offId = slots.hand_L ?? null;
+      if (offId !== null && isTwoHanded(offId)) legacyCarryItemId = null;
+    }
+    const mainId = slots.hand_R ?? null;
+    if (mainId !== null && isTwoHanded(mainId)) {
+      for (const spec of slotSchema.equipmentSlots) {
+        if (spec.reservedByTwoHand === true && spec.id !== 'hand_R') slots[spec.id] = null;
+      }
+      legacyCarryItemId = null;
+    } else {
+      const offId = slots.hand_L ?? null;
+      if (offId !== null && isTwoHanded(offId)) {
+        slots.hand_R = null;
+        legacyCarryItemId = null;
+      }
+    }
+    return player;
   }
 
   function getSlots(): EquipmentSlotLoadout {
     return { ...slots };
   }
 
-  function setMainHand(id: string | null): void {
-    setSlot('hand_R', id);
+  function setMainHand(id: string | null): RigPlayer {
+    return setSlot('hand_R', id);
   }
 
-  function setOffHand(id: string | null): void {
-    setSlot('hand_L', id);
+  function setOffHand(id: string | null): RigPlayer {
+    return setSlot('hand_L', id);
   }
 
-  function setFloatWeapon(id: string | null): void {
-    setSlot('weapon_float', id);
+  function setFloatWeapon(id: string | null): RigPlayer {
+    return setSlot('weapon_float', id);
   }
 
-  function setBack(id: string | null): void {
-    setSlot('back', id);
+  function setBack(id: string | null): RigPlayer {
+    return setSlot('back', id);
   }
 
-  function setWeapon(id: string | null): void {
+  function setWeapon(id: string | null): RigPlayer {
     const primarySlot = slotSchema.primaryWeaponSlot ?? (slotSpecs.has('hand_R') ? 'hand_R' : 'weapon_float');
     legacyCarryItemId = null;
     assignSlot(primarySlot, id);
     if (primarySlot === 'hand_R' && id !== null) legacyCarryItemId = id;
+    return player;
   }
 
-  function setHat(id: string | null): void {
+  function setHat(id: string | null): RigPlayer {
     assignSlot('headgear', id);
+    return player;
   }
 
-  function setPalette(preset: string): void {
+  function setPalette(preset: string): RigPlayer {
     palette = preset;
+    return player;
   }
 
-  function setHairMode(mode: HairOcclusionMode | null): void {
+  function setHairMode(mode: HairOcclusionMode | null): RigPlayer {
     hairModeOverride = mode;
+    return player;
   }
 
-  function setCarryMode(mode: WeaponCarryMode | null): void {
+  function setCarryMode(mode: WeaponCarryMode | null): RigPlayer {
     carryModeOverride = mode;
+    return player;
   }
 
-  function setUnifiedOutline(on: boolean): void {
+  function setUnifiedOutline(on: boolean): RigPlayer {
     unifiedOutline = on;
+    return player;
   }
 
-  function setVfxBank(bank: VfxBank | undefined): void {
+  function setVfxBank(bank: VfxBank | undefined): RigPlayer {
     vfxBank = bank;
+    return player;
   }
 
-  function setShowVfx(on: boolean): void {
+  function setShowVfx(on: boolean): RigPlayer {
     showVfx = on;
+    return player;
   }
 
-  function setSpeed(nextSpeed: number): void {
+  function setSpeed(nextSpeed: number): RigPlayer {
     if (typeof nextSpeed !== 'number' || !Number.isFinite(nextSpeed) || nextSpeed <= 0) {
       throw new RangeError(`speed must be a positive finite number (got ${String(nextSpeed)})`);
     }
     speed = nextSpeed;
+    return player;
+  }
+
+  function currentState(): RigRenderState {
+    const { action, frameCount } = resolveView();
+    const frameIndex = frameIndexFor(elapsedMs, action.frameDurationMs, frameCount, action.loop);
+    return {
+      actionId,
+      direction,
+      frameIndex,
+      frameCount,
+      elapsedMs,
+      finished: !action.loop && elapsedMs >= frameCount * action.frameDurationMs,
+    };
+  }
+
+  function getState(): RigRenderState {
+    return currentState();
+  }
+
+  function getSchema(): BundleSlotSchema {
+    return slotSchema;
+  }
+
+  function getDirections(): string[] {
+    return [...directions.codes];
+  }
+
+  function getPalettes(): PalettePresetName[] {
+    return [...PALETTE_PRESETS];
+  }
+
+  function getAvailableActions(): Record<string, { available: boolean; matchedBySlots: EquipmentSlotId[]; missingReason?: string }> {
+    const availability = evaluateActionAvailability(bundle, slots);
+    const result: Record<string, { available: boolean; matchedBySlots: EquipmentSlotId[]; missingReason?: string }> = {};
+    for (const entry of availability.unlocked) {
+      result[entry.id] = { available: true, matchedBySlots: entry.matchedBySlots };
+    }
+    for (const entry of availability.locked) {
+      result[entry.id] = { available: false, matchedBySlots: [], missingReason: entry.missingReason };
+    }
+    return result;
   }
 
   function step(dtMs: number): RigRenderState {
-    const { action, frameCount } = resolveView();
     const delta = Number.isFinite(dtMs) ? Math.max(0, dtMs) * speed : 0;
     elapsedMs += delta;
-    const frameIndex = frameIndexFor(elapsedMs, action.frameDurationMs, frameCount, action.loop);
-    finished = !action.loop && elapsedMs >= frameCount * action.frameDurationMs;
-    return { actionId, direction, frameIndex, frameCount, elapsedMs, finished };
+    const state = currentState();
+    finished = state.finished;
+    return state;
   }
 
   function renderFrame(): RgbaSprite {
@@ -1041,12 +1154,13 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
     });
   }
 
-  return {
+  const player: RigPlayer = {
     play,
     playIntent,
     setDirection,
     setOutfit,
     setSlot,
+    setLoadout,
     getSlots,
     setMainHand,
     setOffHand,
@@ -1061,7 +1175,29 @@ export function createRigPlayer(bundle: RigCharacterBundle): RigPlayer {
     setVfxBank,
     setShowVfx,
     setSpeed,
+    getState,
+    getSchema,
+    getDirections,
+    getPalettes,
+    getAvailableActions,
     step,
     renderFrame,
   };
+
+  if (options !== undefined) {
+    if (options.action !== undefined) play(options.action);
+    if (options.direction !== undefined) setDirection(options.direction);
+    if (options.outfit !== undefined) setOutfit(options.outfit);
+    if (options.loadout !== undefined) setLoadout(options.loadout);
+    if (options.weapon !== undefined) setWeapon(options.weapon);
+    if (options.hat !== undefined) setHat(options.hat);
+    if (options.palette !== undefined) setPalette(options.palette);
+    if (options.hairMode !== undefined) setHairMode(options.hairMode);
+    if (options.carryMode !== undefined) setCarryMode(options.carryMode);
+    if (options.unifiedOutline !== undefined) setUnifiedOutline(options.unifiedOutline);
+    if (options.vfxBank !== undefined) setVfxBank(options.vfxBank);
+    if (options.showVfx !== undefined) setShowVfx(options.showVfx);
+    if (options.speed !== undefined) setSpeed(options.speed);
+  }
+  return player;
 }
