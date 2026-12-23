@@ -476,8 +476,55 @@ test('cozy W equals horizontally mirrored E and side L equals mirrored R', () =>
 });
 
 test('slot override offsets shift weapon and hair_top attachments', () => {
-  const baseBundle = structuredClone(SIDE);
-  const overrideBundle = structuredClone(SIDE);
+  const makeLayeredSide = (): RigCharacterBundle => {
+    const next = structuredClone(SIDE);
+    delete next.slotSchema;
+    delete next.outfits.adventurer_tunic!.composition;
+    const grimoire = next.weapons.spirit_grimoire!;
+    next.weapons = {
+      ...next.weapons,
+      iron_sword: {
+        ...structuredClone(grimoire),
+        id: 'iron_sword',
+        label: 'Iron Sword',
+        socket: 'hand_R',
+        weaponClass: 'sword',
+        grip: '1h',
+        compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
+      },
+    };
+    const makeHairFrames = (frameCount: number) => {
+      const encoded = encodeRigIndices(new Uint8Array(64 * 64).fill(24), 'raw-b64/1');
+      const topBytes = new Uint8Array(64 * 64).fill(24);
+      for (let y = 8; y < 14; y += 1) {
+        for (let x = 28; x < 36; x += 1) topBytes[y * 64 + x] = 4;
+      }
+      const topEncoded = encodeRigIndices(topBytes, 'raw-b64/1');
+      const empty = { width: 64, height: 64, transparentIndex: 24, codec: 'raw-b64/1' as const, indices: encoded.data };
+      const top = { width: 64, height: 64, transparentIndex: 24, codec: 'raw-b64/1' as const, indices: topEncoded.data };
+      return Array.from({ length: frameCount }, (_, index) => ({ frame: index + 1, hair_bangs: empty, hair_back: empty, hair_top: top }));
+    };
+    for (const action of Object.values(next.actions)) {
+      if (action.strip) {
+        action.hairLayers = {
+          transparentIndex: action.strip.transparentIndex,
+          palette: structuredClone(action.strip.palette),
+          groups: [...action.strip.groups],
+          luts: structuredClone(action.strip.luts),
+          frames: makeHairFrames(action.sockets?.length ?? 4),
+        };
+      }
+    }
+    const attack = structuredClone(next.actions.attack_unarmed!);
+    attack.id = 'attack';
+    delete attack.taxonomy;
+    attack.weaponSocket = 'hand_R';
+    next.actions.attack = attack;
+    return next;
+  };
+
+  const baseBundle = makeLayeredSide();
+  const overrideBundle = structuredClone(baseBundle);
   overrideBundle.slotOverrides = {
     schemaVersion: 'pxs-slot-overrides/1',
     slots: { weapon_float: { all: { offset: { x: 5, y: -2 } } } },
@@ -494,7 +541,7 @@ test('slot override offsets shift weapon and hair_top attachments', () => {
   const overriddenFrame = overridden.renderFrame();
   assert.notDeepEqual(Array.from(overriddenFrame.rgba), Array.from(baselineFrame.rgba));
 
-  const shiftedBundle = structuredClone(SIDE);
+  const shiftedBundle = structuredClone(baseBundle);
   const originalOffset = shiftedBundle.weapons.iron_sword!.offset;
   shiftedBundle.weapons.iron_sword!.offset = { x: originalOffset.x + 5, y: originalOffset.y - 2 };
   const reference = createRigPlayer(shiftedBundle);
@@ -502,7 +549,7 @@ test('slot override offsets shift weapon and hair_top attachments', () => {
   reference.setWeapon('iron_sword');
   assert.deepEqual(overriddenFrame.rgba, reference.renderFrame().rgba);
 
-  const handBundle = structuredClone(SIDE);
+  const handBundle = structuredClone(baseBundle);
   handBundle.slotOverrides = {
     schemaVersion: 'pxs-slot-overrides/1',
     slots: { weapon: { frames: { attack: { '1': { dx: 3, dy: 1 } } } } },
@@ -513,7 +560,7 @@ test('slot override offsets shift weapon and hair_top attachments', () => {
   handPlayer.play('attack');
   handPlayer.step(110);
   const handFrame = handPlayer.renderFrame();
-  const handBase = createRigPlayer(SIDE);
+  const handBase = createRigPlayer(baseBundle);
   handBase.setOutfit(null);
   handBase.setWeapon('iron_sword');
   handBase.play('attack');
@@ -522,7 +569,7 @@ test('slot override offsets shift weapon and hair_top attachments', () => {
 
   const hairBase = createRigPlayer(baseBundle);
   const hairBaseline = hairBase.renderFrame();
-  const hairOverrideBundle = structuredClone(SIDE);
+  const hairOverrideBundle = structuredClone(baseBundle);
   hairOverrideBundle.slotOverrides = {
     schemaVersion: 'pxs-slot-overrides/1',
     slots: { hair_top: { all: { offset: { x: 2, y: 0 } } } },

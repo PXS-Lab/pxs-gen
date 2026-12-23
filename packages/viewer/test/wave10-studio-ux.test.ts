@@ -181,7 +181,7 @@ const HANDLESS_QUAD_SCHEMA: BundleSlotSchema = {
 };
 
 function makeWeapon(id: string, weaponClass?: WeaponClass, grip?: SerializedGear['grip']): SerializedGear {
-  const base = structuredClone(SIDE.weapons.iron_sword!);
+  const base = structuredClone(SIDE.weapons.spirit_grimoire!);
   delete base.weaponClass;
   delete base.grip;
   delete base.compatibleSlots;
@@ -189,6 +189,7 @@ function makeWeapon(id: string, weaponClass?: WeaponClass, grip?: SerializedGear
     ...base,
     id,
     label: id,
+    socket: 'hand_R',
     ...(weaponClass === undefined ? {} : { weaponClass }),
     ...(grip === undefined ? {} : { grip }),
   };
@@ -199,8 +200,10 @@ function makeBundle(
   weapons: Record<string, SerializedGear> = {},
   base: RigCharacterBundle = SIDE,
 ): RigCharacterBundle {
+  const next = structuredClone(base);
+  if (base === SIDE) delete next.slotSchema;
   return {
-    ...structuredClone(base),
+    ...next,
     id: 'viewer-parity-fixture',
     actions: Object.fromEntries(entries.map(([id, taxonomy]) => [
       id,
@@ -406,6 +409,7 @@ test('evaluateActionAvailability matches runtime for strict dual, cast OR clause
 test('assignEquipmentSlot matches createRigPlayer two-handed reservation and preserves weapon_float', async () => {
   const app = await loadViewerApp();
   const bundle = structuredClone(SIDE);
+  delete bundle.slotSchema;
   bundle.weapons = {
     iron_sword: makeWeapon('iron_sword', 'sword', '1h'),
     off_sword: makeWeapon('off_sword', 'sword', '1h'),
@@ -562,13 +566,21 @@ test('resolveOutfitDefaults matches runtime defaults and explicit overrides', as
 test('full_head suppression and headgear restoration match createRigPlayer rendering', async () => {
   const app = await loadViewerApp();
   const bundle = structuredClone(SIDE);
+  delete bundle.slotSchema;
+  delete bundle.outfits.adventurer_tunic?.composition;
   bundle.hats.cozy_hat = structuredClone(COZY.hats.cozy_hat!);
   bundle.outfits = {
     ...bundle.outfits,
+    mage_robe: { id: 'mage_robe', label: 'Mage Robe' },
     full_helm: { id: 'full_helm', label: 'Full Helm', coverage: 'full_head' },
     full_visible: { id: 'full_visible', label: 'Full Visible', coverage: 'full_head', headOcclude: 'top', suppressesHeadgear: false },
     body_full_occlude: { id: 'body_full_occlude', label: 'Body Full Occlude', coverage: 'body', headOcclude: 'full', suppressesHeadgear: false },
   };
+  for (const action of Object.values(bundle.actions)) {
+    if (action.outfits?.adventurer_tunic) {
+      action.outfits.mage_robe = structuredClone(action.outfits.adventurer_tunic);
+    }
+  }
 
   const referenceFrame = (outfitId: string | null, hatId: string | null) => {
     const player = createRigPlayer(bundle);
@@ -642,7 +654,11 @@ function makeHat(id: string, hairMode: 'hat' | 'accessory' = 'accessory'): Seria
 
 function makeMultiSlotBundle(): RigCharacterBundle {
   const bundle = structuredClone(SIDE);
-  const baseWeapon = bundle.weapons.iron_sword!;
+  delete bundle.slotSchema;
+  const baseWeapon = { ...structuredClone(SIDE.weapons.spirit_grimoire!), socket: 'hand_R' as const };
+  delete baseWeapon.weaponClass;
+  delete baseWeapon.grip;
+  delete baseWeapon.compatibleSlots;
   bundle.weapons = {
     iron_sword: { ...baseWeapon, id: 'iron_sword', label: 'Iron Sword', grip: '1h', weaponClass: 'sword' },
     off_dagger: { ...baseWeapon, id: 'off_dagger', label: 'Dagger', grip: '1h', weaponClass: 'dual' },
@@ -1074,7 +1090,10 @@ function applyStubAttribute(
   else if (name === 'palette') player.setPalette(present ?? 'original');
 }
 
-async function runDemoScript(options: { handlessQuadSchema: BundleSlotSchema }): Promise<{
+async function runDemoScript(options: {
+  handlessQuadSchema: BundleSlotSchema;
+  sideOverride?: RigCharacterBundle;
+}): Promise<{
   snapshot(): Record<string, unknown>;
   stage: DemoStubElement;
   byId(id: string): DemoStubElement;
@@ -1172,8 +1191,11 @@ async function runDemoScript(options: { handlessQuadSchema: BundleSlotSchema }):
   const windowStub: { addEventListener(): void; __rigDemo?: { snapshot(): Record<string, unknown> } } = { addEventListener() {} };
   const fetchStub = async (path: string) => {
     const url = new URL(path, demoUrl);
-    const parsed = JSON.parse(readFileSync(fileURLToPath(url), 'utf8')) as RigCharacterBundle;
     const rigId = path.split('/').at(-2);
+    if (rigId === 'side_chibi_64_mvp' && options.sideOverride) {
+      return { ok: true, status: 200, json: async () => structuredClone(options.sideOverride) };
+    }
+    const parsed = JSON.parse(readFileSync(fileURLToPath(url), 'utf8')) as RigCharacterBundle;
     if (rigId === 'quad_pet_64_shiba') {
       parsed.slotSchema = structuredClone(options.handlessQuadSchema);
     }
@@ -1222,26 +1244,58 @@ test('canvas demo drops helmet option, drives schema-supported attributes, and p
   assert.ok(hairSelect.length > 0, 'demo hair-mode-select present');
   assert.doesNotMatch(hairSelect, /helmet/);
 
+  // Synthetic humanoid multi-slot fixture: drive additive main-hand / off-hand attributes and expose slots.
+  const humanoidSide = structuredClone(SIDE);
+  delete humanoidSide.slotSchema;
+  const demoBaseWeapon = { ...structuredClone(SIDE.weapons.spirit_grimoire!), socket: 'hand_R' as const };
+  delete demoBaseWeapon.weaponClass;
+  delete demoBaseWeapon.grip;
+  delete demoBaseWeapon.compatibleSlots;
+  humanoidSide.weapons = {
+    spirit_grimoire: structuredClone(SIDE.weapons.spirit_grimoire!),
+    iron_sword: { ...demoBaseWeapon, id: 'iron_sword', label: 'Iron Sword', grip: '1h', weaponClass: 'sword' },
+    silver_rapier: { ...demoBaseWeapon, id: 'silver_rapier', label: 'Silver Rapier', grip: '1h', weaponClass: 'rapier' },
+  };
+  const humanoidHarness = await runDemoScript({
+    handlessQuadSchema: HANDLESS_QUAD_SCHEMA,
+    sideOverride: humanoidSide,
+  });
+  const humanoidInitial = humanoidHarness.snapshot() as { ready: boolean; parity: boolean; errors: string[]; slots: Record<string, string | null> };
+  assert.equal(humanoidInitial.ready, true);
+  assert.deepEqual(humanoidInitial.errors, []);
+  assert.equal(humanoidInitial.parity, true);
+
+  const weaponSelect = humanoidHarness.byId('weapon-select');
+  weaponSelect.value = 'iron_sword';
+  weaponSelect.dispatch('change');
+  const offHandSelect = humanoidHarness.byId('off-hand-select');
+  offHandSelect.value = 'silver_rapier';
+  offHandSelect.dispatch('change');
+  let snap = humanoidHarness.snapshot() as { parity: boolean; slots: Record<string, string | null>; errors: string[] };
+  assert.equal(humanoidHarness.stage.attrs['main-hand'], 'iron_sword');
+  assert.equal(humanoidHarness.stage.attrs['off-hand'], 'silver_rapier');
+  assert.equal(humanoidHarness.stage.attrs.weapon, undefined, 'demo drives additive main-hand instead of legacy weapon attribute');
+  assert.equal(snap.slots.hand_R, 'iron_sword');
+  assert.equal(snap.slots.hand_L, 'silver_rapier');
+  assert.equal(snap.parity, true);
+
+  // Real shipped float-only side_chibi_64_mvp: hand controls hidden, float weapon active.
   const harness = await runDemoScript({ handlessQuadSchema: HANDLESS_QUAD_SCHEMA });
   const initial = harness.snapshot() as { ready: boolean; parity: boolean; errors: string[]; slots: Record<string, string | null> };
   assert.equal(initial.ready, true);
   assert.deepEqual(initial.errors, []);
   assert.equal(initial.parity, true);
-
-  // Humanoid: drive additive main-hand / off-hand / float-weapon / back attributes and expose slots.
-  const weaponSelect = harness.byId('weapon-select');
-  weaponSelect.value = 'iron_sword';
-  weaponSelect.dispatch('change');
-  const offHandSelect = harness.byId('off-hand-select');
-  offHandSelect.value = 'silver_rapier';
-  offHandSelect.dispatch('change');
-  let snap = harness.snapshot() as { parity: boolean; slots: Record<string, string | null>; errors: string[] };
-  assert.equal(harness.stage.attrs['main-hand'], 'iron_sword');
-  assert.equal(harness.stage.attrs['off-hand'], 'silver_rapier');
-  assert.equal(harness.stage.attrs.weapon, undefined, 'demo drives additive main-hand instead of legacy weapon attribute');
-  assert.equal(snap.slots.hand_R, 'iron_sword');
-  assert.equal(snap.slots.hand_L, 'silver_rapier');
-  assert.equal(snap.parity, true);
+  assert.deepEqual(Object.keys(initial.slots), ['weapon_float']);
+  assert.equal(harness.byId('weapon-control').hidden, true);
+  assert.equal(harness.byId('off-hand-control').hidden, true);
+  assert.equal(harness.byId('float-weapon-control').hidden, false);
+  const sideFloatSelect = harness.byId('float-weapon-select');
+  sideFloatSelect.value = 'spirit_grimoire';
+  sideFloatSelect.dispatch('change');
+  const sideSnap = harness.snapshot() as { parity: boolean; slots: Record<string, string | null>; errors: string[] };
+  assert.equal(sideSnap.slots.weapon_float, 'spirit_grimoire');
+  assert.equal(harness.stage.attrs['float-weapon'], 'spirit_grimoire');
+  assert.equal(sideSnap.parity, true);
 
   // Switch to handless quadruped schema: no hand attributes or hand controls, only float/back/headgear.
   harness.stage.setAttributeLog.length = 0;

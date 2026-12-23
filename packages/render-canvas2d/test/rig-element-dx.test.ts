@@ -258,8 +258,30 @@ function loadRig(name: string): RigCharacterBundle {
 
 const sideRig = loadRig('side_chibi_64_mvp');
 const cozyRig = loadRig('cozy_48_pilot');
-const sideRigWithHat = structuredClone(sideRig);
-sideRigWithHat.hats.cozy_hat = structuredClone(cozyRig.hats.cozy_hat!);
+const sideRigWithHat = (() => {
+  const next = structuredClone(sideRig);
+  delete next.slotSchema;
+  const grimoire = next.weapons.spirit_grimoire!;
+  next.weapons = {
+    spirit_grimoire: structuredClone(grimoire),
+    iron_sword: {
+      ...structuredClone(grimoire),
+      id: 'iron_sword',
+      label: 'Iron Sword',
+      socket: 'hand_R',
+      weaponClass: 'sword',
+      grip: '1h',
+      compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
+    },
+  };
+  const bow = structuredClone(next.actions.attack_unarmed!);
+  bow.id = 'attack_bow_1';
+  delete bow.taxonomy;
+  bow.weaponSocket = 'hand_R';
+  next.actions.attack_bow_1 = bow;
+  next.hats.cozy_hat = structuredClone(cozyRig.hats.cozy_hat!);
+  return next;
+})();
 const vfxBank = JSON.parse(
   readFileSync(new URL('../../workspace/vfx/vfx-bank.json', import.meta.url), 'utf8'),
 ) as VfxBank;
@@ -300,8 +322,9 @@ function expectedPlayerFor(bundle: RigCharacterBundle): RigPlayer {
   const player = createRigPlayer(bundle);
   player.setDirection(bundle.profile === 'side_chibi_64' ? 'R' : 'S');
   player.setOutfit(null);
-  player.setWeapon(null);
-  player.setHat(null);
+  const slotIds = player.getSchema().equipmentSlots.map((slot) => slot.id);
+  if (player.getSchema().primaryWeaponSlot !== null) player.setWeapon(null);
+  if (slotIds.includes('headgear')) player.setHat(null);
   player.setPalette('original');
   return player;
 }
@@ -355,6 +378,9 @@ test('<pxs-rig> exposes public player and controller handles once a rig is mount
   assert.equal(typeof element.player.play, 'function');
   assert.equal(canvas.style.imageRendering, 'pixelated');
   assert.equal(context.draws.length, 1);
+  // PR #103 guards unsupported slot attributes as no-ops on mounted <pxs-rig> elements.
+  assert.doesNotThrow(() => element.setAttribute('hat', 'x'));
+  assert.equal(element.player.getSlots().headgear, undefined);
   element.disconnectedCallback();
 });
 
@@ -733,9 +759,9 @@ test('<pxs-rig> dispatches pxs-error when vfx-src resolves before any rig or con
 test('<pxs-rig> play, playIntent and setLoadout delegate to the player', () => {
   raf.reset();
   const element = createElement({ paused: 'true' });
-  element.rig = sideRig;
+  element.rig = sideRigWithHat;
   connect(element);
-  const expected = expectedPlayerFor(sideRig);
+  const expected = expectedPlayerFor(sideRigWithHat);
 
   element.play('walk');
   expected.play('walk');

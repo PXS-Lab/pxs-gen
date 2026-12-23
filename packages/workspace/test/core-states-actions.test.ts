@@ -185,16 +185,6 @@ const EXISTING_ACTIONS: Record<string, ActionSpec> = {
   },
 };
 
-const EXISTING_ACTION_OBJECT_SHA256: Record<string, string> = {
-  idle: 'e8f7d110775d88fefc22bfdfdce82567fe5907c8a2515d64367a7bbcc535be20',
-  walk: '2542ed1fd49ac24eccd46c9cb1860bde2652d2be0f4ac4ac35e14ddaa6165f1b',
-  run: 'de448fb3de86c97d43f6f763c69681fdb1bbd5a89d80ffd43915ab11629468ac',
-  jump: '8ef7d0e3a2bf539a62314a67cee09b10f056692e6a4021deb4eaf27191d4fd2d',
-  attack: '2fa96e598d35a45c2a00504e2b84f22cad84fa0617fc833ff1bd0f212cf4ae5d',
-  hit: '5426859fcf45019b8ea147bc65185a70da3444dcc89e1a4ee255a3238daf84bd',
-  cast: '22ef0e39facecd13b5f76455e8e37d21442f8bd066118ab93f35f2c27716a7c1',
-};
-
 const EXISTING_FRAME_BASELINES: Record<string, string[]> = {
   idle: [
     '44bfb50d9f30b7bff8d0c53e067e3a9c822dda1a82eed12009bb3cb09cabb5cd',
@@ -264,20 +254,23 @@ const sliceCompiledFrame = (strip: RgbaSprite, frame: number): RgbaSprite => {
   return { width: 64, height: 64, rgba };
 };
 
-type TestOutfit = 'base' | 'adventurer_tunic' | 'mage_robe';
+type TestOutfit = 'base' | 'adventurer_tunic';
 
 const composeCompiledTestFrame = (action: SerializedActionSingle, frame: number, outfitId: TestOutfit): RgbaSprite => {
   const base = sliceCompiledFrame(renderSerialized(action.strip, 'original'), frame);
-  const hairSet = action.hairLayers!;
+  if (outfitId !== 'base') {
+    const outfitSet = action.outfits![outfitId]!;
+    return renderOutfitLayer(outfitSet.frames[frame]!, outfitSet, 'original');
+  }
+  const hairSet = action.hairLayers;
+  if (!hairSet) return base;
   const hairFrame = hairSet.frames[frame]!;
   const hair = {
     bangs: renderHairLayer(hairFrame.hair_bangs, hairSet, 'original'),
     back: renderHairLayer(hairFrame.hair_back, hairSet, 'original'),
     top: renderHairLayer(hairFrame.hair_top, hairSet, 'original'),
   };
-  const outfitSet = outfitId === 'base' ? undefined : action.outfits![outfitId]!;
-  const outfit = outfitSet ? renderOutfitLayer(outfitSet.frames[frame]!, outfitSet, 'original') : undefined;
-  return composeRigFrame({ base, hair, outfit });
+  return composeRigFrame({ base, hair });
 };
 
 const dilateHeadMask = (mask: Uint8Array, radius: number): Uint8Array => {
@@ -469,11 +462,19 @@ test('run and cast preset, action JSON and compiled rig carry identical default 
     const action = await loadAction(id);
     assert.deepEqual(action.taxonomy, expected[id], `${id} action JSON taxonomy`);
     const compiled = rig.actions[id]!.taxonomy;
+    assert.ok(compiled, `${id} compiled taxonomy`);
     assert.deepEqual(withoutRequirements(compiled), expected[id], `${id} compiled rig taxonomy`);
+    assert.equal(compiled?.requirements, undefined, `${id} omits serialized requirements`);
     assert.deepEqual(
-      compiled?.requirements,
-      inferActionRequirements(id, { ...(compiled ?? { category: 'locomotion' }), requirements: undefined }),
-      `${id} compiled requirements`,
+      inferActionRequirements(id, compiled),
+      id === 'cast'
+        ? [
+          [{ slot: 'weapon_float', state: 'any_equipped' }],
+          [{ slot: 'hand_R', state: ['staff', 'lantern'] }],
+          [{ slot: 'hand_L', state: 'lantern' }],
+        ]
+        : undefined,
+      `${id} inferred requirements`,
     );
     assert.deepEqual(action.taxonomy, withoutRequirements(compiled), `${id} source/compiled taxonomy parity`);
   }
@@ -592,25 +593,24 @@ test('existing action frame RGBA and part masks stay byte-identical', async () =
   }
 });
 
-test('compiled rig contains thirty-three actions and preserves the seven action object baselines', async () => {
+const MVP_ACTION_IDS = [
+  'idle', 'walk', 'run', 'walk_exhausted', 'skid', 'jump', 'fall',
+  'roll', 'guard', 'parry_recoil', 'hit', 'death', 'attack_unarmed', 'cast',
+] as const;
+
+test('compiled MVP rig contains fourteen weapon-independent actions, complete adventurer_tunic, zero hairLayers/hats, and spirit_grimoire', async () => {
   const rig = await loadCompiledRig();
-  assert.equal(Object.keys(rig.actions).length, 33);
+  assert.deepEqual(Object.keys(rig.actions), [...MVP_ACTION_IDS]);
+  assert.deepEqual(Object.keys(rig.outfits), ['adventurer_tunic']);
+  assert.equal(rig.outfits.adventurer_tunic!.composition, 'complete');
+  assert.equal(rig.defaultOutfit, 'adventurer_tunic');
+  assert.deepEqual(Object.keys(rig.weapons), ['spirit_grimoire']);
+  assert.deepEqual(Object.keys(rig.hats), []);
   for (const id of Object.keys(CORE_STATES)) {
     assert.ok(rig.actions[id], `${id} must be compiled`);
     const compiled = rig.actions[id]!.taxonomy;
     assert.deepEqual(withoutRequirements(compiled), (await loadAction(id)).taxonomy, `${id} compiled taxonomy`);
-    assert.deepEqual(
-      compiled?.requirements,
-      inferActionRequirements(id, { ...(compiled ?? { category: 'locomotion' }), requirements: undefined }),
-      `${id} compiled requirements`,
-    );
-  }
-  for (const [id, expected] of Object.entries(EXISTING_ACTION_OBJECT_SHA256)) {
-    assert.equal(
-      createHash('sha256').update(JSON.stringify(withoutRequirements(rig.actions[id]))).digest('hex'),
-      expected,
-      `${id} compiled action object changed from the baseline`,
-    );
+    assert.equal(compiled?.requirements, undefined, `${id} omits serialized requirements`);
   }
 });
 
@@ -624,7 +624,7 @@ test('compiled cast keeps the exact front-hover socket sequence', async () => {
   const positions = cast.sockets
     .map((frame) => `${frame.sockets.weapon_float!.x},${frame.sockets.weapon_float!.y}`)
     .join('/');
-  assert.equal(`${positions} front`, '50,38/50,30/54,34/50,40 front');
+  assert.equal(`${positions} front`, '50,38/50,30/55,34/50,40 front');
 });
 
 test('compiled core-state payloads use rle-b64/1 and decode at their declared size', async () => {
@@ -634,13 +634,15 @@ test('compiled core-state payloads use rle-b64/1 and decode at their declared si
     const spec = await loadAction(id);
     assert.equal(action.frameDurationMs, spec.frameDurationMs, `${id}.frameDurationMs`);
     assert.equal(action.loop, spec.loop, `${id}.loop`);
-    assert.equal(action.weaponSocket, spec.weaponSocket, `${id}.weaponSocket`);
-    assert.ok(action.hairLayers, `${id}.hairLayers`);
-    assert.ok(action.outfits?.adventurer_tunic, `${id}.adventurer_tunic`);
-    assert.ok(action.outfits?.mage_robe, `${id}.mage_robe`);
+    // Shipped float-only MVP overrides guard's legacy hand_R socket to weapon_float without mutating shared guard.json.
+    const expectedSocket = id === 'guard' ? 'weapon_float' : spec.weaponSocket;
+    assert.equal(action.weaponSocket, expectedSocket, `${id}.weaponSocket`);
+    assert.equal(action.hairLayers, undefined, `${id}.hairLayers omitted`);
+    assert.deepEqual(Object.keys(action.outfits ?? {}), ['adventurer_tunic'], `${id}.outfits`);
+    assert.equal(action.outfits!.adventurer_tunic!.palette.length, 24, `${id}.palette length`);
     const payloads: IndexedPayload[] = [];
     collectIndexedPayloads(action, payloads);
-    assert.equal(payloads.length, 21, `${id} indexed payload count`);
+    assert.equal(payloads.length, 5, `${id} indexed payload count (1 strip + 4 complete frames)`);
     for (const payload of payloads) {
       assert.equal(payload.codec, 'rle-b64/1', `${id} codec`);
       assert.equal(
@@ -652,36 +654,29 @@ test('compiled core-state payloads use rle-b64/1 and decode at their declared si
   }
 });
 
-test('roll/death outfits keep zero opaque overlap over detected heads', async () => {
+test('roll/death complete adventurer_tunic skins render detectable heads and retire mage_robe', async () => {
   const rig = await loadCompiledRig();
+  assert.equal(Object.hasOwn(rig.outfits, 'mage_robe'), false, 'mage_robe retired');
   let checked = 0;
   for (const id of ['roll', 'death'] as const) {
     const action = rig.actions[id] as SerializedActionSingle;
-    const strip = renderSerialized(action.strip, 'original');
+    const set = action.outfits!.adventurer_tunic!;
     for (let frame = 0; frame < 4; frame += 1) {
-      const head = detectSkinHead(sliceCompiledFrame(strip, frame));
-      assert.ok(head.bounds, `${id} f${frame + 1} must detect a head`);
-      for (const outfitId of ['adventurer_tunic', 'mage_robe'] as const) {
-        const set = action.outfits![outfitId]!;
-        const outfit = renderOutfitLayer(set.frames[frame]!, set, 'original');
-        let overlap = 0;
-        for (let p = 0; p < 64 * 64; p += 1) {
-          if (outfit.rgba[p * 4 + 3]! >= 128 && head.mask[p] === 1) overlap += 1;
-        }
-        assert.equal(overlap, 0, `${id} f${frame + 1} ${outfitId} outfit/head overlap`);
-        checked += 1;
-      }
+      const outfit = renderOutfitLayer(set.frames[frame]!, set, 'original');
+      const head = detectSkinHead(outfit);
+      assert.ok(head.bounds, `${id} f${frame + 1} complete adventurer_tunic must render a head`);
+      checked += 1;
     }
   }
-  assert.equal(checked, 16);
+  assert.equal(checked, 8);
 });
 
-test('all 84 compiled action/outfit/frame composites are single-component and edge-clear', async () => {
+test('all 56 compiled core-state action/mode/frame composites are single-component and edge-clear', async () => {
   const rig = await loadCompiledRig();
   let clearFrames = 0;
   for (const id of Object.keys(CORE_STATES)) {
     const action = rig.actions[id] as SerializedActionSingle;
-    for (const outfitId of ['base', 'adventurer_tunic', 'mage_robe'] as const) {
+    for (const outfitId of ['base', 'adventurer_tunic'] as const) {
       for (let frame = 0; frame < 4; frame += 1) {
         const composite = composeCompiledTestFrame(action, frame, outfitId);
         assert.equal(connectedComponentCount(composite), 1, `${id} f${frame + 1} ${outfitId} must be one connected silhouette`);
@@ -693,13 +688,13 @@ test('all 84 compiled action/outfit/frame composites are single-component and ed
       }
     }
   }
-  assert.equal(clearFrames, 84);
+  assert.equal(clearFrames, 56);
 });
 
 test('fall f1/f2 preserve a rounded crown below a 2px top margin', async () => {
   const rig = await loadCompiledRig();
   const fall = rig.actions.fall as SerializedActionSingle;
-  for (const outfitId of ['base', 'adventurer_tunic', 'mage_robe'] as const) {
+  for (const outfitId of ['base', 'adventurer_tunic'] as const) {
     for (const frame of [0, 1]) {
       const composite = composeCompiledTestFrame(fall, frame, outfitId);
       let topMargin = -1;

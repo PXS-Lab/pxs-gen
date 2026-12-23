@@ -31,8 +31,8 @@ const RIGS = [
     id: 'side_chibi_64_mvp',
     path: 'packages/workspace/rigs/side_chibi_64_mvp/rig.json',
     viewerPath: 'packages/viewer/assets/mvp-data.json',
-    layers: 704,
-    rawSha256: '14548228eba12766b7257399bdc25671e4cbb2e314bafebf4987a8efac5ee3de',
+    layers: 71,
+    rawSha256: '4746104e80dc544e6381868739a92378caf5e100ec41fee21998e0f51bd878fe',
   },
   {
     id: 'cozy_48_pilot',

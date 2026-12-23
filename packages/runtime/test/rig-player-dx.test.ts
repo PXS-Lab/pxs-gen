@@ -22,6 +22,61 @@ const COZY_ISO8 = readJson<RigCharacterBundle>('../../workspace/rigs/cozy_48_iso
 const QUAD = readJson<RigCharacterBundle>('../../workspace/rigs/quad_pet_64_shiba/rig.json');
 const SIDE_WITH_HAT = (() => {
   const next = structuredClone(SIDE);
+  delete next.slotSchema;
+  const grimoire = next.weapons.spirit_grimoire!;
+  next.weapons = {
+    spirit_grimoire: structuredClone(grimoire),
+    iron_sword: {
+      ...structuredClone(grimoire),
+      id: 'iron_sword',
+      label: 'Iron Sword',
+      socket: 'hand_R',
+      weaponClass: 'sword',
+      grip: '1h',
+      compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
+    },
+    crystal_staff: {
+      ...structuredClone(grimoire),
+      id: 'crystal_staff',
+      label: 'Crystal Staff',
+      socket: 'hand_R',
+      weaponClass: 'staff',
+      grip: '1h',
+      compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
+    },
+    knight_greatsword: {
+      ...structuredClone(grimoire),
+      id: 'knight_greatsword',
+      label: 'Knight Greatsword',
+      socket: 'hand_R',
+      weaponClass: 'heavy',
+      grip: '2h',
+      compatibleSlots: ['hand_R', 'hand_L'],
+    },
+    twin_dagger: {
+      ...structuredClone(grimoire),
+      id: 'twin_dagger',
+      label: 'Twin Dagger',
+      socket: 'hand_R',
+      weaponClass: 'dual',
+      grip: '1h',
+      compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
+    },
+  };
+  next.outfits = {
+    ...next.outfits,
+    mage_robe: { id: 'mage_robe', label: 'Mage Robe' },
+  };
+  for (const action of Object.values(next.actions)) {
+    if (action.outfits?.adventurer_tunic) {
+      action.outfits.mage_robe = structuredClone(action.outfits.adventurer_tunic);
+    }
+  }
+  const attack = structuredClone(next.actions.attack_unarmed!);
+  attack.id = 'attack';
+  delete attack.taxonomy;
+  attack.weaponSocket = 'hand_R';
+  next.actions.attack = attack;
   next.hats.cozy_hat = structuredClone(COZY.hats.cozy_hat!);
   return next;
 })();
@@ -143,10 +198,11 @@ test('createRigPlayer applies initial vfxBank and showVfx options', () => {
 });
 
 test('setLoadout applies non-hand slots then hand_R then hand_L with 2H reservation invariants', () => {
-  const bundle = structuredClone(SIDE);
+  const bundle = structuredClone(SIDE_WITH_HAT);
+  const schema = resolveSlotSchema(bundle);
   bundle.slotSchema = {
-    ...bundle.slotSchema!,
-    equipmentSlots: bundle.slotSchema!.equipmentSlots.map((spec) =>
+    ...schema,
+    equipmentSlots: schema.equipmentSlots.map((spec) =>
       spec.id === 'back' ? { ...spec, reservedByTwoHand: true } : spec,
     ),
   };
@@ -244,6 +300,8 @@ test('introspection exposes schema, directions, palettes, and loadout-aware acti
   const side = createRigPlayer(SIDE);
   assert.deepEqual(side.getSchema(), SIDE.slotSchema);
   assert.deepEqual(side.getSchema(), resolveSlotSchema(SIDE));
+  assert.equal(side.getSchema().primaryWeaponSlot, 'weapon_float');
+  assert.deepEqual(side.getSchema().equipmentSlots.map((slot) => slot.id), ['weapon_float']);
 
   const cozy = createRigPlayer(COZY);
   assert.deepEqual(cozy.getSchema(), resolveSlotSchema(COZY));
@@ -257,8 +315,9 @@ test('introspection exposes schema, directions, palettes, and loadout-aware acti
   assert.deepEqual([...side.getPalettes()].sort(), ['ember', 'forest', 'frost', 'original']);
   assert.deepEqual([...cozy.getPalettes()].sort(), ['ember', 'forest', 'frost', 'original']);
 
-  const idleActions = side.getAvailableActions();
-  assert.deepEqual(Object.keys(idleActions).sort(), Object.keys(SIDE.actions).sort());
+  const legacySide = createRigPlayer(SIDE_WITH_HAT);
+  const idleActions = legacySide.getAvailableActions();
+  assert.deepEqual(Object.keys(idleActions).sort(), Object.keys(SIDE_WITH_HAT.actions).sort());
   assert.equal(idleActions.idle!.available, true);
   assert.deepEqual(idleActions.idle!.matchedBySlots, []);
   assert.equal(idleActions.attack!.available, false);
@@ -266,8 +325,8 @@ test('introspection exposes schema, directions, palettes, and loadout-aware acti
   assert.equal(idleActions.attack_unarmed!.available, true);
   assert.deepEqual(idleActions.attack_unarmed!.matchedBySlots, ['hand_R', 'hand_L']);
 
-  side.setLoadout({ hand_R: 'iron_sword', weapon_float: 'spirit_grimoire' });
-  const armedActions = side.getAvailableActions();
+  legacySide.setLoadout({ hand_R: 'iron_sword', weapon_float: 'spirit_grimoire' });
+  const armedActions = legacySide.getAvailableActions();
   assert.equal(armedActions.attack!.available, true);
   assert.deepEqual(armedActions.attack!.matchedBySlots, ['hand_R']);
   assert.equal(armedActions.cast!.available, true);

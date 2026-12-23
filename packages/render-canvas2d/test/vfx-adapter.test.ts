@@ -145,7 +145,9 @@ test('<pxs-rig> frame getter returns the current VFX runtime frame while paused'
     expected.setDirection('R');
     expected.setOutfit(null);
     expected.setWeapon(null);
-    expected.setHat(null);
+    if (expected.getSchema().equipmentSlots.some((slot) => slot.id === 'headgear')) {
+      expected.setHat(null);
+    }
     expected.setPalette('original');
     assert.ok(element.frame, '<pxs-rig> exposes its current frame');
     assert.deepEqual(element.frame, expected.renderFrame());

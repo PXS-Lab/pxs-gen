@@ -111,18 +111,44 @@ test('Pack A actions declare exact Taxonomy v1 metadata with combo.group chains'
   }
 });
 
-test('shipped rig preserves authored Pack A taxonomies', async () => {
+test('shipped MVP rig retains only weapon-independent attack_unarmed from Pack A with authored taxonomy', async () => {
   const rig = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
   for (const expected of PACK_A_ACTIONS) {
-    assert.ok(rig.actions[expected.id], `${expected.id} must be compiled`);
-    const compiled = rig.actions[expected.id]!.taxonomy;
-    assert.ok(compiled, `${expected.id} compiled taxonomy`);
-    const { requirements, ...authored } = compiled;
-    assert.deepEqual(authored, (await loadAction(expected.id)).taxonomy, `${expected.id} compiled taxonomy`);
+    if (expected.id === 'attack_unarmed') {
+      assert.ok(rig.actions[expected.id], `${expected.id} must be compiled`);
+      const compiled = rig.actions[expected.id]!.taxonomy;
+      assert.ok(compiled, `${expected.id} compiled taxonomy`);
+      const { requirements, ...authored } = compiled;
+      assert.deepEqual(authored, (await loadAction(expected.id)).taxonomy, `${expected.id} compiled taxonomy`);
+      assert.equal(requirements, undefined, `${expected.id} omits serialized requirements`);
+      assert.ok(
+        inferActionRequirements(expected.id, { ...compiled, requirements: undefined })?.length,
+        `${expected.id} inferred requirements`,
+      );
+    } else {
+      assert.equal(Object.hasOwn(rig.actions, expected.id), false, `${expected.id} retired from MVP rig`);
+    }
+  }
+});
+
+test('Pack A authored taxonomies map to expected runtime slot requirements', async () => {
+  const expectedRequirements: Record<string, unknown> = {
+    attack_sword_1: [[{ slot: 'hand_R', state: 'sword' }]],
+    attack_sword_2: [[{ slot: 'hand_R', state: 'sword' }]],
+    attack_sword_3: [[{ slot: 'hand_R', state: 'sword' }]],
+    attack_heavy: [[{ slot: 'hand_R', state: 'heavy' }]],
+    attack_heavy_1: [[{ slot: 'hand_R', state: 'heavy' }]],
+    attack_heavy_2: [[{ slot: 'hand_R', state: 'heavy' }]],
+    attack_heavy_spin: [[{ slot: 'hand_R', state: 'heavy' }]],
+    attack_dual: [[{ slot: 'hand_R', state: 'dual' }, { slot: 'hand_L', state: 'dual' }]],
+    attack_unarmed: [[{ slot: 'hand_R', state: 'empty' }, { slot: 'hand_L', state: 'empty' }]],
+  };
+  for (const expected of PACK_A_ACTIONS) {
+    const spec = await loadAction(expected.id);
     assert.deepEqual(
-      requirements,
-      inferActionRequirements(expected.id, { ...compiled, requirements: undefined }),
-      `${expected.id} compiled requirements`,
+      inferActionRequirements(expected.id, spec.taxonomy as Parameters<typeof inferActionRequirements>[1]),
+      expectedRequirements[expected.id],
+      `${expected.id} expected inferred requirements`,
     );
   }
 });
