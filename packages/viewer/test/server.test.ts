@@ -124,7 +124,6 @@ test('GET and HEAD serve root, assets and only runtime/render-canvas2d vendor su
     for (const method of ['GET', 'HEAD'] as const) {
       const response = await rawRequest(port, `/vendor/${retired}/src/index.js`, { method });
       assert.equal(response.status, 404, `${method} /vendor/${retired}/src/index.js`);
-      assert.equal(response.body, '', retired);
     }
   }
 

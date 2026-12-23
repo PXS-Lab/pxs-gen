@@ -434,11 +434,6 @@ export async function createViewerServer(options: ViewerServerOptions = {}): Pro
       headers: requestHeaders(request),
     }, { port: (server.address() as AddressInfo | null)?.port ?? requestedPort });
     if (!gate.ok) {
-      if (gate.status === 404) {
-        response.writeHead(404, { 'Cache-Control': 'no-store' });
-        response.end();
-        return;
-      }
       sendJson(response, gate.status, { code: gate.code });
       return;
     }
