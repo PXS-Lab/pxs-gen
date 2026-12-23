@@ -152,10 +152,24 @@ interface FetchCall {
 let fetchCalls: FetchCall[] = [];
 const originalFetch = globalThis.fetch;
 
+function deferred<T>(): {
+  promise: Promise<T>;
+  resolve(value: T | PromiseLike<T>): void;
+  reject(reason?: unknown): void;
+} {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 function installFetch(): void {
   fetchCalls = [];
   globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    const { promise, resolve, reject } = Promise.withResolvers<Response>();
+    const { promise, resolve, reject } = deferred<Response>();
     const call: FetchCall = {
       url: String(input),
       init,
@@ -179,7 +193,7 @@ function installFetch(): void {
 }
 
 function flush(): Promise<void> {
-  const { promise, resolve } = Promise.withResolvers<void>();
+  const { promise, resolve } = deferred<void>();
   setImmediate(resolve);
   return promise;
 }
@@ -310,8 +324,10 @@ test('definePxsRig observes URL loading and mode attributes alongside legacy att
 test('<pxs-rig> exposes public player and controller handles once a rig is mounted', () => {
   raf.reset();
   const element = createElement({ paused: 'true' });
-  assert.equal(element.player, null);
-  assert.equal(element.controller, null);
+  const initialPlayer = element.player;
+  const initialController = element.controller;
+  assert.equal(initialPlayer, null);
+  assert.equal(initialController, null);
 
   element.rig = sideRig;
   const { canvas, context } = connect(element);
