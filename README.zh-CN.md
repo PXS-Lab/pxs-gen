@@ -136,7 +136,7 @@ const sprite = player.renderFrame();     // 返回 { width, height, rgba }
 | `pxs-gen/render-canvas2d` | `mountRig`、`RigController`、`drawRigFrame`、`definePxsRig` 与 Canvas 类型 | 导入安全；仅浏览器调用 |
 
 - **加载器：**`loadRig(input, init?, fetchImpl?)` 检查 `schemaVersion === 'pxs-rig-character/1'`、必填字段（`id`、`profile`、`cell`、`viewport`、`actions`、`weapons`、`hats`、`outfits`、`telemetry`）和非空 `actions`；非 2xx 或结构错误会 reject 并给出 `Error`。`loadVfxBank` 检查 `schemaVersion === 'vfx-bank/1'`、`assets` 对象，以及每个 `vfx-asset/1` 条目的 `rle-b64/1` 图条。
-- **参数：**`createRigPlayer(bundle, options?)` 接收 `RigPlayerOptions`：`action`、`direction`、`outfit`、`loadout`、`weapon`、`hat`、`palette`、`hairMode`、`carryMode`、`unifiedOutline`、`vfxBank`、`showVfx`、`speed`。`getAvailableActions()` 返回 `Record<string, { available, matchedBySlots, missingReason? }>`。
+- **参数：**`createRigPlayer(bundle, options?)` 接收 `RigPlayerOptions`：`action`、`direction`、`outfit`、`loadout`、`weapon`、`hat`、`palette`、`hairMode`、`carryMode`、`unifiedOutline`、`vfxBank`、`showVfx`、`speed`、`slotOverrides`。`getAvailableActions()` 返回 `Record<string, { available, matchedBySlots, missingReason? }>`。
 
 | 方法分组 | 方法 |
 |---|---|
@@ -173,15 +173,15 @@ const sprite = player.renderFrame();     // 返回 { width, height, rgba }
 | `rig compile` | `--config <file> --out <file>`（输出不能与配置同路径；写出 `rle-b64/1`） |
 | `rig stats` | `<file>`（以 JSON 输出 `layerCount`、`codecs`、`directions`、`actions`、`bytes`） |
 | `rig transcode` | `<file> --codec <rle-b64/1\|raw-b64/1> --out <file>`（输出不能与输入同路径） |
-| `export <dir\|rig.json>` | `--out <dir>`，可选 `--formats`、`--actions`、`--scale 1\|2\|4`、`--padding 0..16`、`--facing e\|w`、`--hide-equipment`、`--bg transparent\|#rrggbb`、`--extension`、`--slots-file`、`--outfit <id\|none>` |
+| `export <dir\|rig.json>` | `--out <dir>`，可选 `--formats`、`--actions`、`--scale 1\|2\|4`、`--padding 0..16`、`--facing e\|w`、`--bg transparent\|#rrggbb`、`--slots-file`、`--outfit <id\|none>` |
 
 - **`ref` 预设：**`--list-profiles` 列出全部十个 `RIG_PROFILES` id。`--action <file>` 对除 `quad_pet_64` 外的 profile 调用 `emitAction`（`--profile` 默认取 `action.profile`）；`1x4` profile（`side_chibi_64`、`heroic_128`、`heroic_128_iso8`）需 4 个关键帧，`2x4` profile（`chibi_32`、`chibi_32_iso8`、`cozy_48`、`cozy_48_iso8`、`studio_64`、`studio_64_iso8`）需 8 个。
 - **`ref --id <id>`：**仅接受 `SIDE_CHIBI_64_ACTION_PRESETS` 的 id 且必须带 `--profile`。`--dir` 默认取 `action.direction` 或 `R`，接受 profile 方向码与 `R`/`S`/`E`/`N`。`quad_pet_64` 卡片请用内部 `packages/workspace` 的 `composeActionCard` 或可选的 nb3-pixel-character-craft 子模块。
-- **`export` 格式：**`png`、`gif`、`frames`、`aseprite`、`texturepacker`、`godot`、`indexed`、`lut`、`manifest`、`zip`。默认 `indexed,lut`；Aseprite、TexturePacker、Godot 同时输出 PNG。
+- **`export` 格式：**`png`、`gif`、`frames`、`aseprite`、`texturepacker`、`godot`、`indexed`、`lut`、`manifest`、`zip`。默认 `indexed,lut`；Aseprite、TexturePacker、Godot 同时输出 PNG。CLI 虽接受 `--hide-equipment` 和 `--extension <list>`，但两者均不影响导出输出。
 
 ## 包结构
 
-两个 npm 包按锁步版本发布，`packages/*` 模块是内部构建输入。带 import map 和编解码对比的独立八角色浏览器示例：[`examples/rig-canvas2d/`](./examples/rig-canvas2d/)。
+发布管线按锁步版本发布两个 npm 包，`packages/*` 模块是内部构建输入。带 import map 和编解码对比的独立八角色浏览器示例：[`examples/rig-canvas2d/`](./examples/rig-canvas2d/)。
 
 | 包 | 内容 |
 |---|---|

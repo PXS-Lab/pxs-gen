@@ -8,7 +8,7 @@ This page covers the shipped loopback Character Studio Viewer, its live rig cont
 
 ### Viewer server and security boundary
 
-`@pxs-gen/viewer` exports `createViewerServer` and `isAllowedRequest`. `pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]` loads the server lazily and prints the bound URL; default port is 4173. The server binds only `127.0.0.1`; requesting any other host fails with `VIEWER_HOST_INVALID`.
+`@pxs-gen/viewer` exports `createViewerServer` and `isAllowedRequest`. `pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]` loads the server lazily and prints the bound URL; default port is 4173. The server binds only `127.0.0.1`: a startup `host` option other than `127.0.0.1` fails with `VIEWER_HOST_INVALID`, whereas a request with any other `Host` fails with `403 VIEWER_HOST`.
 
 Every request is gated before serving:
 

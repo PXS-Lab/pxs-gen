@@ -136,7 +136,7 @@ Non-destructive `Z0–Z8` compositing keeps indexed base and outfit layers separ
 | `pxs-gen/render-canvas2d` | `mountRig`, `RigController`, `drawRigFrame`, `definePxsRig`, Canvas types | Safe to import; call in browser only |
 
 - **Loaders:** `loadRig(input, init?, fetchImpl?)` checks `schemaVersion === 'pxs-rig-character/1'`, required fields (`id`, `profile`, `cell`, `viewport`, `actions`, `weapons`, `hats`, `outfits`, `telemetry`), and non-empty `actions`; non-2xx or bad shapes reject with `Error`. `loadVfxBank` checks `schemaVersion === 'vfx-bank/1'`, an `assets` object, and each `vfx-asset/1` entry with an `rle-b64/1` strip.
-- **Options:** `createRigPlayer(bundle, options?)` accepts `RigPlayerOptions`: `action`, `direction`, `outfit`, `loadout`, `weapon`, `hat`, `palette`, `hairMode`, `carryMode`, `unifiedOutline`, `vfxBank`, `showVfx`, `speed`. `getAvailableActions()` returns `Record<string, { available, matchedBySlots, missingReason? }>`.
+- **Options:** `createRigPlayer(bundle, options?)` accepts `RigPlayerOptions`: `action`, `direction`, `outfit`, `loadout`, `weapon`, `hat`, `palette`, `hairMode`, `carryMode`, `unifiedOutline`, `vfxBank`, `showVfx`, `speed`, `slotOverrides`. `getAvailableActions()` returns `Record<string, { available, matchedBySlots, missingReason? }>`.
 
 | Method group | Methods |
 |---|---|
@@ -173,15 +173,15 @@ Pure PXS-Rig CLI: package `@pxs-gen/cli`, binary `pxs-gen`. Run via `npx -y @pxs
 | `rig compile` | `--config <file> --out <file>` (output must differ from config; writes `rle-b64/1`) |
 | `rig stats` | `<file>` (prints `layerCount`, `codecs`, `directions`, `actions`, `bytes` as JSON) |
 | `rig transcode` | `<file> --codec <rle-b64/1\|raw-b64/1> --out <file>` (output must differ from input) |
-| `export <dir\|rig.json>` | `--out <dir>` + optional `--formats`, `--actions`, `--scale 1\|2\|4`, `--padding 0..16`, `--facing e\|w`, `--hide-equipment`, `--bg transparent\|#rrggbb`, `--extension`, `--slots-file`, `--outfit <id\|none>` |
+| `export <dir\|rig.json>` | `--out <dir>` + optional `--formats`, `--actions`, `--scale 1\|2\|4`, `--padding 0..16`, `--facing e\|w`, `--bg transparent\|#rrggbb`, `--slots-file`, `--outfit <id\|none>` |
 
 - **`ref` presets:** `--list-profiles` lists all ten `RIG_PROFILES` ids. `--action <file>` calls `emitAction` for all profiles except `quad_pet_64` (`--profile` defaults to `action.profile`); `1x4` profiles (`side_chibi_64`, `heroic_128`, `heroic_128_iso8`) need 4 keyframes and `2x4` profiles (`chibi_32`, `chibi_32_iso8`, `cozy_48`, `cozy_48_iso8`, `studio_64`, `studio_64_iso8`) need 8.
 - **`ref --id <id>`:** accepts only `SIDE_CHIBI_64_ACTION_PRESETS` ids and still requires `--profile`. `--dir` defaults to `action.direction` or `R` and accepts profile codes plus `R`/`S`/`E`/`N`. For `quad_pet_64` cards use `composeActionCard` from internal `packages/workspace` or the optional nb3-pixel-character-craft submodule.
-- **`export` formats:** `png`, `gif`, `frames`, `aseprite`, `texturepacker`, `godot`, `indexed`, `lut`, `manifest`, `zip`. Default: `indexed,lut`. Aseprite, TexturePacker, and Godot also emit PNG.
+- **`export` formats:** `png`, `gif`, `frames`, `aseprite`, `texturepacker`, `godot`, `indexed`, `lut`, `manifest`, `zip`. Default: `indexed,lut`. Aseprite, TexturePacker, and Godot also emit PNG. The CLI accepts `--hide-equipment` and `--extension <list>`, but neither has any effect on rig export output.
 
 ## Packages
 
-Two npm packages are published in lockstep; `packages/*` modules are internal build inputs. Standalone eight-rig browser demo with import map and codec comparison: [`examples/rig-canvas2d/`](./examples/rig-canvas2d/).
+The release pipeline publishes two npm packages in lockstep; `packages/*` modules are internal build inputs. Standalone eight-rig browser demo with import map and codec comparison: [`examples/rig-canvas2d/`](./examples/rig-canvas2d/).
 
 | Package | Contents |
 |---|---|
