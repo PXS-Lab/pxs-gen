@@ -108,7 +108,7 @@ const sprite = player.renderFrame();     // { width, height, rgba }
 
 ## Shipped Catalog & Compression
 
-Eight rigs ship in `rigs-manifest.json` (`side_chibi_64_mvp` is default) across ten `RIG_PROFILES`: `side_chibi_64`, `chibi_32`, `chibi_32_iso8`, `cozy_48`, `cozy_48_iso8`, `studio_64`, `studio_64_iso8`, `heroic_128`, `heroic_128_iso8`, `quad_pet_64`. Direction modes: `side2` (`R`/`L`), `topdown4` (`S`/`E`/`N`/`W`), `iso8` and `quad_iso8` (eight directions, mirrored from five canonical directions). The Character Studio bank [`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) ships 19 `rle-b64/1` VFX assets.
+Eight rigs ship in `rigs-manifest.json` (`side_chibi_64_mvp` is default) using eight shipped profiles, while `RIG_PROFILES` defines ten profiles: `side_chibi_64`, `chibi_32`, `chibi_32_iso8`, `cozy_48`, `cozy_48_iso8`, `studio_64`, `studio_64_iso8`, `heroic_128`, `heroic_128_iso8`, `quad_pet_64`. Direction modes: `side2` (`R`/`L`), `topdown4` (`S`/`E`/`N`/`W`), `iso8` and `quad_iso8` (eight directions, mirrored from five canonical directions). The Character Studio bank [`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) ships 19 `rle-b64/1` VFX assets.
 
 | Rig id | Profile | Layers | `rle-b64/1` bytes | Actions |
 |---|---|---:|---:|---:|
@@ -120,7 +120,7 @@ Eight rigs ship in `rigs-manifest.json` (`side_chibi_64_mvp` is default) across 
 | `chibi_32_iso8` | `chibi_32_iso8` | 167 | 88,519 | 1 |
 | `heroic_128_pilot` | `heroic_128` | 125 | 255,627 | 1 |
 | `quad_pet_64_shiba` | `quad_pet_64` | 168 | 149,300 | 1 |
-| **Total** | **8 rigs / 10 profiles** | **1,700** | **1,765,404** | |
+| **Total** | **8 rigs / 8 shipped profiles** | **1,700** | **1,765,404** | |
 
 - **`side_chibi_64_mvp`:** outfits `adventurer_tunic` (default) and `mage_robe`; 11 weapons (`iron_sword`, `crystal_staff`, `twin_dagger`, `knight_greatsword`, `hunter_bow`, `steel_halberd`, `silver_rapier`, `crescent_scythe`, `silver_whip`, `soul_lantern`, plus floating `spirit_grimoire` with `weaponClass: 'any'`, `grip: 'float'`); hatless (`hats: {}`); 21 combat actions with explicit `taxonomy.requirements`. `heroic_128_pilot` has `paladin_armor` and `paladin_helm_armor`; on `quad_pet_64_shiba`, `mini_pack` mounts on `back` and `spirit_bell` floats on `weapon_float` (both in `weapons`).
 - **`rle-b64/1` codec:** zero-dependency and synchronous, encoding palette index bytes as base64 of `[run 1..255, value]` byte pairs with no `Buffer`, zlib, or `CompressionStream`. `raw-b64/1` (plain base64 of indices) is also supported for decode/transcode via `decodeRigIndices`, `encodeRigIndices`, `transcodeRigBundle`, or `pxs-gen rig transcode`. All **1,700** layers use `rle-b64/1`; the byte column is each `rig.json` size reported by `rig stats` (`bytes`), totaling **1,765,404 bytes** on disk — not unpacked RGBA memory or npm tarball size.

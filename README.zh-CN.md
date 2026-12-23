@@ -108,7 +108,7 @@ const sprite = player.renderFrame();     // 返回 { width, height, rgba }
 
 ## 已发布角色目录与压缩
 
-`rigs-manifest.json` 注册了 **8 套角色**（默认 `side_chibi_64_mvp`），`RIG_PROFILES` 定义了 **10 个 profile**：`side_chibi_64`、`chibi_32`、`chibi_32_iso8`、`cozy_48`、`cozy_48_iso8`、`studio_64`、`studio_64_iso8`、`heroic_128`、`heroic_128_iso8`、`quad_pet_64`。方向模式：`side2`（`R`/`L`）、`topdown4`（`S`/`E`/`N`/`W`）、`iso8` 与 `quad_iso8`（八方向，由五个规范方向镜像生成）。Character Studio 的 [`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) 包含 19 个 `rle-b64/1` VFX 资产。
+`rigs-manifest.json` 注册了 **8 套角色**（默认 `side_chibi_64_mvp`），使用 **8 个已发布 profile**；`RIG_PROFILES` 共定义了 **10 个 profile**：`side_chibi_64`、`chibi_32`、`chibi_32_iso8`、`cozy_48`、`cozy_48_iso8`、`studio_64`、`studio_64_iso8`、`heroic_128`、`heroic_128_iso8`、`quad_pet_64`。方向模式：`side2`（`R`/`L`）、`topdown4`（`S`/`E`/`N`/`W`）、`iso8` 与 `quad_iso8`（八方向，由五个规范方向镜像生成）。Character Studio 的 [`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) 包含 19 个 `rle-b64/1` VFX 资产。
 
 | 角色 id | Profile | 图层数 | `rle-b64/1` 字节数 | 动作数 |
 |---|---|---:|---:|---:|
@@ -120,7 +120,7 @@ const sprite = player.renderFrame();     // 返回 { width, height, rgba }
 | `chibi_32_iso8` | `chibi_32_iso8` | 167 | 88,519 | 1 |
 | `heroic_128_pilot` | `heroic_128` | 125 | 255,627 | 1 |
 | `quad_pet_64_shiba` | `quad_pet_64` | 168 | 149,300 | 1 |
-| **合计** | **8 套角色 / 10 个 profile** | **1,700** | **1,765,404** | |
+| **合计** | **8 套角色 / 8 个已发布 profile** | **1,700** | **1,765,404** | |
 
 - **`side_chibi_64_mvp`：**服装 `adventurer_tunic`（默认）与 `mage_robe`；11 件武器（`iron_sword`、`crystal_staff`、`twin_dagger`、`knight_greatsword`、`hunter_bow`、`steel_halberd`、`silver_rapier`、`crescent_scythe`、`silver_whip`、`soul_lantern`，以及悬浮的 `spirit_grimoire`，其 `weaponClass: 'any'`、`grip: 'float'`）；无头饰（`hats: {}`）；21 个战斗动作均带显式 `taxonomy.requirements`。`heroic_128_pilot` 有 `paladin_armor` 和 `paladin_helm_armor` 两套服装；`quad_pet_64_shiba` 的 `mini_pack` 挂在 `back` 插槽，`spirit_bell` 悬浮在 `weapon_float` 插槽，两者都在 `weapons` 表中。
 - **`rle-b64/1` 编解码：**零依赖、同步格式，将调色板索引字节编码为 `[run 1..255, value]` 字节对的 base64 字符串，不依赖 `Buffer`、zlib 或 `CompressionStream`。解码与转码同时支持 `raw-b64/1`（索引字节直接做 base64），接口为 `decodeRigIndices`、`encodeRigIndices`、`transcodeRigBundle` 或 `pxs-gen rig transcode`。全部 **1,700** 个内置图层都使用 `rle-b64/1`；字节列是 `rig stats` 报告的各 `rig.json` 文件大小（`bytes`），磁盘合计 **1,765,404 字节**，不是解压后的 RGBA 内存占用，也不是 npm 压缩包大小。
