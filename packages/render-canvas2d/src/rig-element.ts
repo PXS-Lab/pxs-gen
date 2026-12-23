@@ -1,7 +1,7 @@
 import { createRigPlayer } from '@pxs-gen/runtime';
 import type { RigCharacterBundle, RigPlayer, RigRenderState, RgbaSprite, VfxBank } from '@pxs-gen/runtime';
 import { drawRigFrame, RigController } from './rig-renderer.ts';
-import type { PixelDrawingContext } from './renderer.ts';
+import type { CanvasLike, PixelDrawingContext } from './rig-renderer.ts';
 
 const PXS_RIG_ATTRIBUTES = [
   'action',
@@ -31,17 +31,6 @@ const PXS_RIG_SLOT_ATTRIBUTES: Readonly<Record<string, true>> = {
 };
 
 export function definePxsRig(): boolean {
-  type StyleLike = {
-    width: string;
-    height: string;
-    imageRendering: string;
-  };
-  type CanvasLike = {
-    width: number;
-    height: number;
-    style: StyleLike;
-    getContext(contextId: '2d'): PixelDrawingContext | null;
-  };
   type ElementBase = {
     appendChild(child: CanvasLike): unknown;
     getAttribute(name: string): string | null;

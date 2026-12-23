@@ -6,8 +6,16 @@ import type {
   RgbaSprite,
   VfxBank,
 } from '@pxs-gen/runtime';
-import type { FrameScheduler } from './controller.ts';
-import type { PixelDrawingContext } from './renderer.ts';
+export interface PixelDrawingContext {
+  createImageData(width: number, height: number): { data: Uint8ClampedArray };
+  putImageData(imageData: unknown, x: number, y: number): void;
+  clearRect(x: number, y: number, width: number, height: number): void;
+}
+
+export interface FrameScheduler {
+  requestAnimationFrame(callback: (timestamp: number) => number): number;
+  cancelAnimationFrame(handle: number): void;
+}
 
 export interface RigFrameOptions {
   x?: number;
@@ -187,4 +195,78 @@ export class RigController {
     handle = request.call(globalThis, callback);
     this.handle = handle;
   }
+}
+
+export interface CanvasLike {
+  width: number;
+  height: number;
+  style: { width: string; height: string; imageRendering: string };
+  getContext(contextId: '2d'): PixelDrawingContext | null;
+}
+
+export interface MountRigOptions {
+  scale?: number;
+  flip?: boolean;
+  paused?: boolean;
+  scheduler?: FrameScheduler;
+  onFrame?: (frame: RgbaSprite, state: RigRenderState) => void;
+}
+
+export interface MountedRig {
+  player: RigPlayer;
+  controller: RigController;
+  setScale(scale: number): void;
+  setFlip(flip: boolean): void;
+  destroy(): void;
+}
+
+export function mountRig(
+  canvas: CanvasLike,
+  bundle: RigCharacterBundle,
+  options: MountRigOptions = {},
+): MountedRig {
+  const context = canvas.getContext('2d');
+  if (canvas.width !== bundle.cell) canvas.width = bundle.cell;
+  if (canvas.height !== bundle.cell) canvas.height = bundle.cell;
+  canvas.style.imageRendering = 'pixelated';
+  let scale = options.scale ?? 1;
+  let flip = options.flip ?? false;
+  const applyScale = (): void => {
+    canvas.style.width = `${canvas.width * scale}px`;
+    canvas.style.height = `${canvas.height * scale}px`;
+  };
+  const paint = (frame: RgbaSprite): void => {
+    if (!context) return;
+    drawRigFrame(context, frame, { flip });
+  };
+  applyScale();
+  const controller = new RigController({
+    bundle,
+    scheduler: options.scheduler,
+    paused: options.paused,
+    onFrame: (frame, state) => {
+      paint(frame);
+      options.onFrame?.(frame, state);
+    },
+  });
+  if (controller.paused) {
+    paint(controller.player.renderFrame());
+  } else {
+    controller.start();
+  }
+  return {
+    player: controller.player,
+    controller,
+    setScale(scaleValue: number): void {
+      scale = scaleValue;
+      applyScale();
+    },
+    setFlip(flipValue: boolean): void {
+      flip = flipValue;
+      if (controller.paused) paint(controller.player.renderFrame());
+    },
+    destroy(): void {
+      controller.stop();
+    },
+  };
 }
