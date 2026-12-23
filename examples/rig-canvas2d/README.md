@@ -1,6 +1,6 @@
 # Rig Canvas 2D demo
 
-Standalone page for `pxs-gen` (source-preserving `Z0–Z8` layered pixel-art character rig and runtime, PXS-Rig). It mounts `<pxs-rig>` with all eight shipped rigs (`side_chibi_64_mvp`, `cozy_48_pilot`, `studio_64_pilot`, `cozy_48_iso8`, `studio_64_iso8`, `chibi_32_iso8`, `heroic_128_pilot` and `quad_pet_64_shiba`), drives its controls through `<pxs-rig>` attributes and player APIs, and compares a `raw-b64/1` bundle with a transcoded `rle-b64/1` bundle.
+Standalone page for `pxs-gen` (source-preserving `Z0–Z8` pixel-art character rig and runtime, PXS-Rig). It mounts `<pxs-rig>` with all eight shipped complete-skin rigs (`side_chibi_64_mvp`, `cozy_48_pilot`, `studio_64_pilot`, `cozy_48_iso8`, `studio_64_iso8`, `chibi_32_iso8`, `heroic_128_pilot` and `quad_pet_64_shiba`), drives controls through `<pxs-rig>` attributes and player APIs, and compares a `raw-b64/1` bundle with a transcoded `rle-b64/1` bundle.
 
 ## Build and imports
 
@@ -37,15 +37,15 @@ The page fetches each shipped rig from `packages/workspace/rigs/<rig-id>/rig.jso
 
 | Control | DOM id | Element attribute / effect |
 | --- | --- | --- |
-| Rig | `#rig-select` | Switches rig, repopulates all options, and calls `mountStage` with the selected codec |
-| Action | `#action-select` | `action`; defaults to `idle` when present, else the first `actions` key (`walk` on the seven non-`side_chibi_64_mvp` bundles) |
+| Rig | `#rig-select` | Switches rig (`applySelectedRig` clears `stage.rig`, repopulates options from the new bundle's `slotSchema`, and calls `mountStage` with the selected codec) |
+| Action | `#action-select` | `action`; defaults to `idle` when present (`side_chibi_64_mvp`, which has 14 actions), else the first `actions` key (`walk` on the other seven shipped bundles) |
 | Direction | `#direction-select` | `direction`; from `player.getDirections()` — `R`/`L` for `side_chibi_64`, `S`/`E`/`N`/`W` for `topdown4` profiles (`cozy_48`, `studio_64`, `chibi_32` and `heroic_128` families), and `S`/`SE`/`E`/`NE`/`N`/`NW`/`W`/`SW` for iso8 profiles and `quad_pet_64` |
-| Outfit | `#outfit-select` | `outfit`; `none` (value `''` → `setOutfit(null)`) plus `bundle.outfits`, defaulting to `bundle.defaultOutfit ?? ''` |
-| Weapon (Main Hand R) | `#weapon-select` | `main-hand` (`''` for `none`); hidden when `hand_R` is not in `equipmentSlots` |
-| Off hand | `#off-hand-select` | `off-hand` (`''` for `none`); hidden when `hand_L` is not in `equipmentSlots` |
-| Float weapon | `#float-weapon-select` | `float-weapon` (`''` for `none`); hidden when `weapon_float` is not in `equipmentSlots` |
+| Outfit | `#outfit-select` | `outfit`; `none` (value `''` → `setOutfit(null)`) plus `bundle.outfits` (all shipped outfits use `composition: 'complete'` with 24-color palettes), defaulting to `bundle.defaultOutfit ?? ''` |
+| Weapon (Main Hand R) | `#weapon-select` | `main-hand` (`''` for `none`); hidden when `hand_R` is not in `equipmentSlots` (hidden on all eight shipped rigs, shown for custom humanoid rigs) |
+| Off hand | `#off-hand-select` | `off-hand` (`''` for `none`); hidden when `hand_L` is not in `equipmentSlots` (hidden on all eight shipped rigs, shown for custom humanoid rigs) |
+| Float weapon | `#float-weapon-select` | `float-weapon` (`''` for `none`); hidden when `weapon_float` is not in `equipmentSlots` (shown on `side_chibi_64_mvp`, `studio_64_pilot`, `studio_64_iso8`, `chibi_32_iso8` and `quad_pet_64_shiba`) |
 | Back | `#back-select` | `back` (`''` for `none`); hidden when the `back` slot is not in `equipmentSlots` |
-| Hat | `#hat-select` | `hat` (`''` for `none`); hidden when `headgear` is not in `equipmentSlots` or `bundle.hats` is empty |
+| Hat | `#hat-select` | `hat` (`''` for `none`); hidden when `headgear` is not in `equipmentSlots` or `bundle.hats` is empty (hidden on `side_chibi_64_mvp`) |
 | Palette | `#palette-select` | `palette`; from `player.getPalettes()` (`original`, `ember`, `frost`, `forest`), defaulting to `original` |
 | Hair mode | `#hair-mode-select` | `hair-mode` attribute (`setOptionalAttribute`: sets non-empty value or removes attribute); options `default` (`''`), `hat`, `accessory` |
 | Carry mode | `#carry-mode-select` | `carry-mode` attribute (sets or removes); options `default` (`''`), `float`, `back`, `hand` |
@@ -63,7 +63,7 @@ Besides the property-driven mounting above, `<pxs-rig>` supports declarative loa
 
 - URL attributes: `src` fetches a `pxs-rig-character/1` bundle with `loadRig` and assigns `this.rig`; `vfx-src` fetches a `vfx-bank/1` bank with `loadVfxBank` and assigns `this.vfxBank`. Both abort superseded requests and ignore stale completions.
 - Events: `pxs-load` (`CustomEvent`, `detail: { rig, vfxBank }`) after a URL load succeeds and `pxs-error` (`CustomEvent`, `detail: { error, source: 'rig' | 'vfx' }`) on load or validation failure. Neither event bubbles or is composed.
-- Public handles and properties: `.rig` (`RigCharacterBundle | null`), read-only `.controller` (`RigController | null`), read-only `.player` (`RigPlayer | null`, `controller?.player ?? null`), read-only `.frame` (`RgbaSprite | null`), `.vfxBank` (`VfxBank | null`) and `.showVfx` (`boolean`).
+- Public handles and properties: `.rig` (`RigCharacterBundle | null`; assigning a non-null bundle while connected swaps atomically — it builds the candidate controller, replays attributes, validates `scale`, and renders the initial frame before releasing the previous controller), read-only `.controller` (`RigController | null`), read-only `.player` (`RigPlayer | null`, `controller?.player ?? null`), read-only `.frame` (`RgbaSprite | null`), `.vfxBank` (`VfxBank | null`) and `.showVfx` (`boolean`).
 - Public methods: `.play(actionId)`, `.playIntent(intent, opts?)` and `.setLoadout(loadout)` forward to `.player` and redraw one frame while paused. The demo reads `stage.player` directly (`player.step(0)` for readout state and `player.getSlots()` in the snapshot).
 
 ## Readouts and headless hooks

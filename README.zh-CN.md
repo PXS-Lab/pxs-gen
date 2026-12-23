@@ -4,9 +4,9 @@
   <strong>简体中文</strong> | <a href="./README.md">English</a>
 </p>
 
-保留源层的 `Z0–Z8` 分层像素角色与运行时（`PXS-Rig`），支持运行时的服装、多槽位装备、LUT 与 VFX 合成，可在浏览器（Canvas 2D）或无头 Node.js 中运行。零 DOM 播放器核心 · 同步 `mountRig` · `<pxs-rig>` 自定义元素 · 纯 PXS-Rig CLI · Character Studio Viewer。
+保留源层的 `Z0–Z8` 像素角色与运行时（`PXS-Rig`），内置零重影的 24 色完整皮肤角色，同时保持对多层、多槽位装备、LUT 与 VFX 合成的向后兼容，可在浏览器（Canvas 2D）或无头 Node.js 中运行。零 DOM 播放器核心 · 同步 `mountRig` · `<pxs-rig>` 自定义元素 · 纯 PXS-Rig CLI · Character Studio Viewer。
 
-![Character Studio 中 side_chibi_64 同时持有 Iron Sword、Silver Rapier 与悬浮 Spirit Grimoire，左侧为 Combat Loadout Bar](./docs/assets/studio-combat-loadout.png)
+![Character Studio 中 side_chibi_64_mvp 身着完整皮肤 Adventurer Tunic 施法，悬浮 Spirit Grimoire 并叠加施法 VFX，左侧为 Combat Loadout，右侧为 Wardrobe](./docs/assets/studio-complete-showcase.png)
 
 ## 快速上手
 
@@ -14,32 +14,33 @@
 npm install pxs-gen
 ```
 
-`pxs-gen` 只包含运行时代码，不包含角色 JSON。请自行托管 `pxs-rig-character/1` 角色包（仓库示例：[`side_chibi_64_mvp/rig.json`](./packages/workspace/rigs/side_chibi_64_mvp/rig.json)）以及可选的 `vfx-bank/1` VFX 库（[`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json)），并提供可访问的 URL。
+`pxs-gen` 只发布运行时代码，不包含角色 JSON。请自行托管 `pxs-rig-character/1` 角色包（仓库示例：[`side_chibi_64_mvp/rig.json`](./packages/workspace/rigs/side_chibi_64_mvp/rig.json)）和可选的 `vfx-bank/1` VFX 库（[`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json)），并提供可访问的 URL。
 
-- **运行环境：**`pxs-gen`、`pxs-gen/runtime`、`pxs-gen/render-canvas2d` 三个入口在 Node/SSR 中均可安全导入，模块求值不会访问 `window`、`document` 或 `customElements`。
-- **无头 / Node 安全：**`createRigPlayer`、`composeRigFrame`、`evaluateActionAvailability` 不需要 DOM；`loadRig` 与 `loadVfxBank` 只需要 `fetch`（Node.js 内置，也可传入 `fetchImpl`）。
-- **仅浏览器调用时可用：**`mountRig` 需要 `<canvas>`（未设 `paused: true` 时还需 `requestAnimationFrame`）；`definePxsRig()` 与 `<pxs-rig>` 需要 DOM `customElements`。请在 `useEffect`、`onMounted` 等客户端生命周期中调用。
+- **运行环境：** `pxs-gen`、`pxs-gen/runtime`、`pxs-gen/render-canvas2d` 三个入口均可安全在 Node/SSR 中导入，模块求值不会访问 `window`、`document` 或 `customElements`。
+- **无头 / Node 安全：** `createRigPlayer`、`composeRigFrame`、`evaluateActionAvailability` 不依赖 DOM；`loadRig` 与 `loadVfxBank` 只需要 `fetch`（Node.js 内置，也可传入 `fetchImpl`）。
+- **仅浏览器调用时可用：** `mountRig` 需要 `<canvas>`（未设 `paused: true` 时还需 `requestAnimationFrame`）；`definePxsRig()` 与 `<pxs-rig>` 需要 DOM `customElements`。请在 `useEffect`、`onMounted` 等客户端生命周期中调用。
 
-**声明式 `<pxs-rig>`：**先调用 `definePxsRig()` 注册一次，再从 URL 加载。打包器按 `package.json` 的 `exports` 解析子路径；不使用打包器的原生浏览器 ESM 场景通过 import map 映射 `pxs-gen`、`pxs-gen/runtime`、`pxs-gen/render-canvas2d`（见 [`examples/rig-canvas2d/index.html`](./examples/rig-canvas2d/index.html)）。
+**声明式 `<pxs-rig>`：** 先调用 `definePxsRig()` 注册一次，再从 URL 加载。打包器按 `package.json` 的 `exports` 解析子路径；原生浏览器 ESM 通过 import map 映射 `pxs-gen`、`pxs-gen/runtime`、`pxs-gen/render-canvas2d`（见 [`examples/rig-canvas2d/index.html`](./examples/rig-canvas2d/index.html)）。
 
 ```html
 <script type="module">
   import { definePxsRig } from 'pxs-gen/render-canvas2d';
   definePxsRig();
 </script>
-<pxs-rig src="/rigs/side_chibi_64_mvp/rig.json" vfx-src="/vfx/vfx-bank.json" action="idle" direction="R" scale="4" main-hand="iron_sword" off-hand="silver_rapier" float-weapon="spirit_grimoire"></pxs-rig>
+<pxs-rig src="/rigs/side_chibi_64_mvp/rig.json" vfx-src="/vfx/vfx-bank.json" action="cast" direction="R" scale="4" float-weapon="spirit_grimoire"></pxs-rig>
 ```
 
-- `src` 通过 `loadRig` 加载，`vfx-src` 通过 `loadVfxBank` 加载；修改任一属性会触发重载，从 DOM 移除元素会中止未完成的请求并停止播放。事件：`pxs-load`（`detail: { rig, vfxBank }`）与 `pxs-error`（`detail: { error, source: 'rig' | 'vfx' }`）。句柄：`.rig`、`.vfxBank`、`.player`、`.controller`、`.frame`。
+- `src` 通过 `loadRig` 加载，`vfx-src` 通过 `loadVfxBank` 加载；修改任一属性会触发重载，从 DOM 移除会中止未完成请求并停止播放。事件：`pxs-load`（`detail: { rig, vfxBank }`）与 `pxs-error`（`detail: { error, source: 'rig' | 'vfx' }`）。句柄：`.rig`、`.vfxBank`、`.player`、`.controller`、`.frame`。
+- 为 `.rig` 赋值执行原子切换：先完成新角色包创建、属性回放、`scale` 解析和首帧渲染，全部成功后才替换当前控制器与角色包。
 - 属性覆盖 URL（`src`、`vfx-src`）、状态（`action`、`direction`、`outfit`、`palette`）、槽位（`weapon`、`hat`、`main-hand`、`off-hand`、`float-weapon`、`back`）与显示（`scale`、`flip`、`paused`、`show-vfx`、`hair-mode`、`carry-mode`、`unified-outline`）。初始化时缺省的槽位属性会跳过，不影响 `weapon`（写入 `primaryWeaponSlot`）和 `hat`（写入 `headgear`）生效。
 
-**原生 JavaScript：**`mountRig(canvas, bundle, options?)` 同步将画布尺寸设为 `bundle.cell`、启用像素化缩放、启动 `RigController`（`paused: true` 时只画一帧），并返回 `{ player, controller, setScale, setFlip, destroy }`。已有的 JSON 对象可直接作为 `bundle` 传入，无需 `loadRig`。
+**原生 JavaScript：** `mountRig(canvas, bundle, options?)` 同步将画布尺寸设为 `bundle.cell`、启用像素化缩放、启动 `RigController`（`paused: true` 时只绘制一帧），返回 `{ player, controller, setScale, setFlip, destroy }`。已解析的 JSON 对象可直接传入，无需 `loadRig`。
 
 ```js
 import { loadRig, mountRig } from 'pxs-gen';
 const bundle = await loadRig('/rigs/side_chibi_64_mvp/rig.json');
-const rig = mountRig(document.querySelector('canvas'), bundle, { scale: 4, action: 'attack_sword_1' });
-rig.player.setLoadout({ hand_R: 'iron_sword', hand_L: 'silver_rapier', weapon_float: 'spirit_grimoire' });
+const rig = mountRig(document.querySelector('canvas'), bundle, { scale: 4, action: 'cast' });
+rig.player.setLoadout({ weapon_float: 'spirit_grimoire' });
 // 卸载时调用 rig.destroy() 停止动画循环。
 ```
 
@@ -78,56 +79,57 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => mounted?.destroy());
 </script>
-<template><canvas ref="canvasRef" /></template>
+<template><canvas ref={canvasRef} /></template>
 ```
 </details>
 
-**无头模式：**`createRigPlayer(bundle, options?)` 返回零 DOM 播放器，`renderFrame()` 生成 `RgbaSprite`（`{ width, height, rgba }`），用 `step(dtMs)` 推进时间，可在浏览器、Web Worker 和 Node.js 中运行。
+**无头模式：** `createRigPlayer(bundle, options?)` 返回零 DOM 播放器，`renderFrame()` 生成 `RgbaSprite`（`{ width, height, rgba }`），用 `step(dtMs)` 推进时间，可在浏览器、Web Worker 和 Node.js 中运行。
 
 ```ts
 import { createRigPlayer } from 'pxs-gen/runtime';
-const player = createRigPlayer(bundle, { action: 'attack_sword_1', direction: 'R', loadout: { hand_R: 'iron_sword', hand_L: 'silver_rapier', weapon_float: 'spirit_grimoire' } });
-player.setHat(null).setPalette('ember'); // 链式 setter 返回播放器实例
-player.step(100);                        // 推进 100 ms
-const sprite = player.renderFrame();     // 返回 { width, height, rgba }
+const player = createRigPlayer(bundle, { action: 'cast', direction: 'R', loadout: { weapon_float: 'spirit_grimoire' } });
+player.setPalette('ember'); // 链式 setter 返回播放器实例
+player.step(100);          // 推进 100 ms
+const sprite = player.renderFrame(); // 返回 { width, height, rgba }
 ```
 
 ## 视觉展示
 
-**`side_chibi_64_mvp` 的 11 件武器** —— 同一角色身体承载 11 套武器装备组合。
+**`side_chibi_64_mvp` 的 14 个动作** —— 共 56 帧武器无关动作，覆盖移动、防御、受击与战斗，配备悬浮 `spirit_grimoire` 与施法 VFX。
 
-![side_chibi_64_mvp 手持全部 11 件内置武器的武器矩阵](./docs/assets/mvp-11-weapons-matrix.png)
+![side_chibi_64_mvp 全部 14 个动作各 4 帧的矩阵图，使用 24 色 adventurer_tunic、悬浮 spirit_grimoire 与动作 VFX](./docs/assets/mvp-14-actions-matrix.png)
 
-| `full_head` 服装抑制 —— `paladin_helm_armor` 遮挡头发并抑制头饰，保留选中状态 | 四足三槽位装备 —— `quad_pet_64_shiba` 在非手部插槽同时装备 |
+| `full_head` 抑制 —— `paladin_helm_armor` 抑制 `paladin_circlet` 显示并保留选中状态 | 四足三槽位装备 —— `quad_pet_64_shiba` 在 `weapon_float`、`back` 与 `head_top` 同时装备 |
 |---|---|
-| ![Character Studio 中 heroic_128_pilot 穿着 paladin_helm_armor 并显示头饰抑制提示](./docs/assets/studio-heroic-full-head.png) | ![Character Studio 中 quad_pet_64_shiba 装备三个装备槽位](./docs/assets/studio-quadpet-3slot.png) |
+| ![Character Studio 中 heroic_128_pilot 身着完整皮肤 Paladin Helm Armor 朝 S 方向，显示头饰抑制提示与 19 个资产的 VFX Gallery](./docs/assets/studio-heroic-full-head.png) | ![Character Studio 中 quad_pet_64_shiba 朝 SE 方向，同时装备 Spirit Bell、Mini Pack、Tiny Crown 与 Adventure Bandana](./docs/assets/studio-quadpet-3slot.png) |
 
-| 四足八方向矩阵 —— `quad_pet_64_shiba` 的全部八个方向 | 等距八方向展示 —— Character Studio 中的 `studio_64_iso8` |
+| 四足八方向矩阵 —— `quad_pet_64_shiba` 的 Base、Bandana 与三槽位全装对比 | 等距八方向展示 —— Character Studio 中的 `studio_64_iso8` |
 |---|---|
-| ![quad_pet_64_shiba 的八方向精灵矩阵](./docs/assets/quadpet-8dir-matrix.png) | ![Character Studio 展示 studio_64_iso8](./docs/assets/studio-iso8-showcase.png) |
+| ![quad_pet_64_shiba 在 S、SE、E、NE、N、NW、W、SW 八个方向上的 Base、adventure_bandana 与三槽位全装对比矩阵](./docs/assets/quadpet-8dir-matrix.png) | ![Character Studio 展示 studio_64_iso8 朝 S 方向，装备 Jade Sword、Jade Crown 与完整皮肤 Xianxia Robe](./docs/assets/studio-iso8-showcase.png) |
 
 ## 已发布角色目录与压缩
 
-`rigs-manifest.json` 注册了 **8 套角色**（默认 `side_chibi_64_mvp`），使用 **8 个已发布 profile**；`RIG_PROFILES` 共定义了 **10 个 profile**：`side_chibi_64`、`chibi_32`、`chibi_32_iso8`、`cozy_48`、`cozy_48_iso8`、`studio_64`、`studio_64_iso8`、`heroic_128`、`heroic_128_iso8`、`quad_pet_64`。方向模式：`side2`（`R`/`L`）、`topdown4`（`S`/`E`/`N`/`W`）、`iso8` 与 `quad_iso8`（八方向，由五个规范方向镜像生成）。Character Studio 的 [`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) 包含 19 个 `rle-b64/1` VFX 资产。
+`rigs-manifest.json` 注册了 **8 套角色**（默认 `side_chibi_64_mvp`），使用 **8 个已发布 profile**；`RIG_PROFILES` 共定义 **10 个 profile**：`side_chibi_64`、`chibi_32`、`chibi_32_iso8`、`cozy_48`、`cozy_48_iso8`、`studio_64`、`studio_64_iso8`、`heroic_128`、`heroic_128_iso8`、`quad_pet_64`。全部内置角色包都采用 `composition: 'complete'` 完整皮肤与 24 色服装调色板，省略 `hairLayers` 并显式声明 `slotSchema`（`base` 条带调色板在 `side_chibi_64_mvp` 与 `quad_pet_64_shiba` 上为 24 色，其余六套为 16 色）。方向模式：`side2`（`R`/`L`）、`topdown4`（`S`/`E`/`N`/`W`）、`iso8` 与 `quad_iso8`（八方向，由五个规范方向镜像生成）。Character Studio 的 [`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) 包含 19 个 `rle-b64/1` VFX 资产（50,024 字节）。
 
-| 角色 id | Profile | 图层数 | `rle-b64/1` 字节数 | 动作数 |
-|---|---|---:|---:|---:|
-| `side_chibi_64_mvp` | `side_chibi_64` | 704 | 782,465 | 33 |
-| `cozy_48_pilot` | `cozy_48` | 101 | 72,031 | 1 |
-| `studio_64_pilot` | `studio_64` | 101 | 117,328 | 1 |
-| `cozy_48_iso8` | `cozy_48_iso8` | 167 | 118,018 | 1 |
-| `studio_64_iso8` | `studio_64_iso8` | 167 | 182,116 | 1 |
-| `chibi_32_iso8` | `chibi_32_iso8` | 167 | 88,519 | 1 |
-| `heroic_128_pilot` | `heroic_128` | 125 | 255,627 | 1 |
-| `quad_pet_64_shiba` | `quad_pet_64` | 168 | 149,300 | 1 |
-| **合计** | **8 套角色 / 8 个已发布 profile** | **1,700** | **1,765,404** | |
+| 角色 id | Profile | 单元格 | 图层数 | `rle-b64/1` 字节数 | 动作数 | 显式 `slotSchema` 插槽 |
+|---|---|---|---:|---:|---:|---|
+| `side_chibi_64_mvp` | `side_chibi_64` | `64×64` | 71 | 251,976 | 14 | `weapon_float` |
+| `cozy_48_pilot` | `cozy_48` | `48×48` | 28 | 56,818 | 1 | `back`、`head_top` |
+| `studio_64_pilot` | `studio_64` | `64×64` | 29 | 104,192 | 1 | `weapon_float`、`back`、`head_top` |
+| `cozy_48_iso8` | `cozy_48_iso8` | `48×48` | 46 | 92,218 | 1 | `back`、`head_top` |
+| `studio_64_iso8` | `studio_64_iso8` | `64×64` | 47 | 159,350 | 1 | `weapon_float`、`back`、`head_top` |
+| `chibi_32_iso8` | `chibi_32_iso8` | `32×32` | 47 | 71,362 | 1 | `weapon_float`、`back`、`head_top` |
+| `heroic_128_pilot` | `heroic_128` | `128×128` | 52 | 234,496 | 1 | `back`、`head_top` |
+| `quad_pet_64_shiba` | `quad_pet_64` | `64×64` | 48 | 141,885 | 1 | `weapon_float`、`back`、`head_top` |
+| **合计** | **8 套角色 / 8 个已发布 profile** | — | **368** | **1,112,297** | — | — |
 
-- **`side_chibi_64_mvp`：**服装 `adventurer_tunic`（默认）与 `mage_robe`；11 件武器（`iron_sword`、`crystal_staff`、`twin_dagger`、`knight_greatsword`、`hunter_bow`、`steel_halberd`、`silver_rapier`、`crescent_scythe`、`silver_whip`、`soul_lantern`，以及悬浮的 `spirit_grimoire`，其 `weaponClass: 'any'`、`grip: 'float'`）；无头饰（`hats: {}`）；21 个战斗动作均带显式 `taxonomy.requirements`。`heroic_128_pilot` 有 `paladin_armor` 和 `paladin_helm_armor` 两套服装；`quad_pet_64_shiba` 的 `mini_pack` 挂在 `back` 插槽，`spirit_bell` 悬浮在 `weapon_float` 插槽，两者都在 `weapons` 表中。
-- **`rle-b64/1` 编解码：**零依赖、同步格式，将调色板索引字节编码为 `[run 1..255, value]` 字节对的 base64 字符串，不依赖 `Buffer`、zlib 或 `CompressionStream`。解码与转码同时支持 `raw-b64/1`（索引字节直接做 base64），接口为 `decodeRigIndices`、`encodeRigIndices`、`transcodeRigBundle` 或 `pxs-gen rig transcode`。全部 **1,700** 个内置图层都使用 `rle-b64/1`；字节列是 `rig stats` 报告的各 `rig.json` 文件大小（`bytes`），磁盘合计 **1,765,404 字节**，不是解压后的 RGBA 内存占用，也不是 npm 压缩包大小。
+- **`side_chibi_64_mvp`：** 服装 `adventurer_tunic`（默认，`composition: 'complete'`，`body`）；悬浮武器 `spirit_grimoire`（`socket: 'weapon_float'`、`mount: 'weapon_float'`、`grip: 'float'`、`weaponClass: 'any'`）；无头饰（`hats: {}`）；14 个武器无关动作（56 帧）：`idle`、`walk`、`run`、`walk_exhausted`、`skid`、`jump`、`fall`、`roll`、`guard`、`parry_recoil`、`hit`、`death`、`attack_unarmed` 与 `cast`。其中 6 个动作带 `taxonomy.vfxRefs`（`run`、`walk_exhausted`、`skid`、`roll`、`attack_unarmed`、`cast`）。
+- **其余内置角色（均只含 `walk`）：** `cozy_48_pilot`/`cozy_48_iso8`（`cozy_tunic`、`cozy_hat` `accessory`、无武器），`studio_64_pilot`/`studio_64_iso8`（`xianxia_robe`、`jade_sword` 挂 `weapon_float`、`jade_crown` `accessory`），`chibi_32_iso8`（`urban_jacket`、`chibi_wand` 挂 `weapon_float`、`chibi_beret` `accessory`），`heroic_128_pilot`（`paladin_armor` 默认与 `paladin_helm_armor` `full_head`、`paladin_circlet` `accessory`、无武器），`quad_pet_64_shiba`（`adventure_bandana`、`mini_pack` 挂 `back`、`spirit_bell` 挂 `weapon_float`、`tiny_crown` `accessory`）。
+- **`rle-b64/1` 编解码：** 零依赖、同步格式，将调色板索引字节编码为 `[run 1..255, value]` 字节对的 base64 字符串，不依赖 `Buffer`、zlib 或 `CompressionStream`。解码与转码同时支持 `raw-b64/1`，接口为 `decodeRigIndices`、`encodeRigIndices`、`transcodeRigBundle` 或 `pxs-gen rig transcode`。全部 **368** 个图层都使用 `rle-b64/1`；字节列为 `rig stats` 报告的各 `rig.json` 文件大小（`bytes`），磁盘合计 **1,112,297 字节**。
 
 ## 运行时架构与 API
 
-非破坏式 `Z0–Z8` 合成保持基础层与服装层分离：`Z0` 背部附件、`Z1` `hair_back`、`Z2` `base_body`、`Z3` 服装、`Z4` `hair_bangs`、`Z5` `hair_top`、`Z6` 头饰/前景附件、`Z7` 手持武器，以及可选的 `Z8` 统一外轮廓。隐藏头发或装备不会挖空 `base_body` 像素。完整协议、槽位、动作分类、VFX 与 CLI 约定见 [`.agents/specs/`](./.agents/specs/README.md) 规范文档。
+`pxs-gen` 支持两种服装合成模式。全部内置角色包使用 **`composition: 'complete'`**，每层服装都是 24 色调色板的完整零重影角色帧（烘焙了身体、头发与服装，省略 `hairLayers`），合成器为该服装跳过 `base_body` 与拆分头发层。自定义角色包仍可使用向后兼容的 **`'layered'`** 模式（`Z0` 背部附件、`Z1` `hair_back`、`Z2` `base_body`、`Z3` 服装、`Z4` `hair_bangs`、`Z5` `hair_top`、`Z6` 头饰/前景附件、`Z7` 手持武器，以及可选的 `Z8` 统一外轮廓），隐藏头发或装备不会挖空 `base_body` 像素。完整约定见 [`.agents/specs/`](./.agents/specs/README.md)。
 
 | 导入标识符 | 导出内容 | 环境要求 |
 |---|---|---|
@@ -135,35 +137,33 @@ const sprite = player.renderFrame();     // 返回 { width, height, rgba }
 | `pxs-gen/runtime` | `createRigPlayer`、`loadRig`、`loadVfxBank`、`resolveSlotSchema`、`evaluateActionAvailability`、合成/编解码/分类辅助函数与类型 | 可无头导入和运行 |
 | `pxs-gen/render-canvas2d` | `mountRig`、`RigController`、`drawRigFrame`、`definePxsRig` 与 Canvas 类型 | 导入安全；仅浏览器调用 |
 
-- **加载器：**`loadRig(input, init?, fetchImpl?)` 检查 `schemaVersion === 'pxs-rig-character/1'`、必填字段（`id`、`profile`、`cell`、`viewport`、`actions`、`weapons`、`hats`、`outfits`、`telemetry`）和非空 `actions`；非 2xx 或结构错误会 reject 并给出 `Error`。`loadVfxBank` 检查 `schemaVersion === 'vfx-bank/1'`、`assets` 对象，以及每个 `vfx-asset/1` 条目的 `rle-b64/1` 图条。
-- **参数：**`createRigPlayer(bundle, options?)` 接收 `RigPlayerOptions`：`action`、`direction`、`outfit`、`loadout`、`weapon`、`hat`、`palette`、`hairMode`、`carryMode`、`unifiedOutline`、`vfxBank`、`showVfx`、`speed`、`slotOverrides`。`getAvailableActions()` 返回 `Record<string, { available, matchedBySlots, missingReason? }>`。
+- **加载器：** `loadRig(input, init?, fetchImpl?)` 校验 `schemaVersion === 'pxs-rig-character/1'`、必填字段（`id`、`profile`、`cell`、`viewport`、`actions`、`weapons`、`hats`、`outfits`、`telemetry`）和非空 `actions`。`loadVfxBank` 校验 `schemaVersion === 'vfx-bank/1'`、`assets` 以及每个 `vfx-asset/1` 条目的 `rle-b64/1` 图条。
+- **参数：** `createRigPlayer(bundle, options?)` 接收 `action`、`direction`、`outfit`、`loadout`、`weapon`、`hat`、`palette`、`hairMode`、`carryMode`、`unifiedOutline`、`vfxBank`、`showVfx`、`speed` 与 `slotOverrides`。
 
 | 方法分组 | 方法 |
 |---|---|
-| 播放 | `play(actionId)`（别名感知的直接切换，未知 id 抛错）、`playIntent(intent, opts?)`（优先已解锁，`attack` 不含 `cast`）、`step(dtMs)`、`renderFrame()` |
+| 播放 | `play(actionId)`（别名感知切换，未知 id 抛错）、`playIntent(intent, opts?)`（优先已解锁，`attack` 不含 `cast`）、`step(dtMs)`、`renderFrame()` |
 | 装备（链式） | `setSlot`、`setLoadout`（仅更新传入键的部分更新）、`setMainHand`、`setOffHand`、`setFloatWeapon`、`setBack`、`setWeapon`（写入 `primaryWeaponSlot`）、`setHat`（写入 `headgear`） |
 | 外观 / VFX（链式） | `setDirection`、`setOutfit`、`setPalette`、`setHairMode`、`setCarryMode`、`setUnifiedOutline`、`setVfxBank`、`setShowVfx`、`setSpeed` |
-| 自省查询 | `getState()`（`actionId`、`direction`、`frameIndex`、`frameCount`、`elapsedMs`、`finished`）、`getSlots()`（副本）、`getSchema()`、`getDirections()`、`getPalettes()`、`getAvailableActions()` |
+| 自省查询 | `getState()`、`getSlots()`、`getSchema()`、`getDirections()`、`getPalettes()`、`getAvailableActions()` |
 
-- **`slotSchema`：**`resolveSlotSchema(bundle)` / `player.getSchema()` 返回角色包的 `slotSchema`（`sockets`、`equipmentSlots`、`primaryWeaponSlot`、`supportsSwappableHead`），未声明时返回五插槽人形回退结构（三套显式声明，五套使用回退）。`side_chibi_64_mvp` 与 `heroic_128_pilot` 的插槽为 `hand_R`、`hand_L`、`weapon_float`、`back`、`head_top`，装备槽位为 `hand_R`、`hand_L`、`weapon_float`、`headgear`（`head_top`）、`back`，`primaryWeaponSlot` 为 `'hand_R'`；`quad_pet_64_shiba` 的插槽为 `weapon_float`、`back`、`head_top`，装备槽位为 `weapon_float`、`back`、`headgear`，`primaryWeaponSlot` 为 `'weapon_float'`。
-- **三武器并发与 `2h` 规则：**`hand_R`、`hand_L` 与 `weapon_float` 按各自插槽位姿同时合成，三件武器可同时绘制。`hand_R` 中的 `2h` 武器清空标记 `reservedByTwoHand` 的槽位（`hand_L`），不影响 `weapon_float`；`hand_L` 中的 `2h` 装备、或在 `hand_R` 持有 `2h` 时向 `hand_L` 放入装备，都会清空 `hand_R`。
-- **DNF 可用性：**`ActionSlotRequirement` 是析取范式（外层 OR、内层 AND），第一个全部满足的内层子句生效并提供 `matchedBySlots`。显式 `taxonomy.requirements` 优先于 `inferActionRequirements` 推导；无需求的动作一律可用。`evaluateActionAvailability(bundle, loadout)` 返回 `{ unlocked: [{ id, matchedBySlots }], locked: [{ id, missingReason }] }`。`playIntent` 优先选已解锁候选（全部匹配项锁定时才回退到被锁定项）；`play(actionId)` 不做可用性拦截，请自行控制 UI 按钮状态。
-- **`full_head` 与发型模式：**带 `coverage: 'full_head'` 的服装默认 `headOcclude: 'full'`、`suppressesHeadgear: true`：不在 `neckY` 处裁切、遮挡头发、抑制头饰（如 `paladin_circlet`）绘制但保留已选头饰 id；设 `suppressesHeadgear: false` 可关闭。内置头饰只用 `hairMode` `'hat'` 或 `'accessory'`；`'helmet'` 仍可被旧角色包和槽位覆盖数据解码，但 Slot Editor 无对应按钮。
-- **VFX Bank：**`vfx-bank/1` 的 `assets` 存放 `vfx-asset/1` 条目（`rle-b64/1` 图条、`frameDurationMs`、`cell`、`loop`、调色板与 LUT）。通过 `loadVfxBank`、`createRigPlayer` 参数、`player.setVfxBank` / `setShowVfx`、`mountRig` 参数或 `<pxs-rig vfx-src show-vfx>` 接入。绑定取自 `action.taxonomy.vfxRefs`（槽位覆盖 `vfx[actionId]` 优先）；`pxs-gen/runtime` 导出 `resolveActiveVfx`；`showVfx` 默认为 `bundle.showVfx ?? true`。
+- **`slotSchema`：** `resolveSlotSchema(bundle)` / `player.getSchema()` 返回角色包的 `slotSchema`（`sockets`、`equipmentSlots`、`primaryWeaponSlot`、`supportsSwappableHead`），未声明时返回五插槽人形回退结构（`LEGACY_SLOT_SCHEMA`）。8 套内置角色包均显式声明 `slotSchema`：`side_chibi_64_mvp`、`studio_64_pilot`、`studio_64_iso8`、`chibi_32_iso8` 与 `quad_pet_64_shiba` 的 `primaryWeaponSlot` 为 `'weapon_float'`；`cozy_48_pilot`、`cozy_48_iso8` 与 `heroic_128_pilot` 为 `null`。
+- **自定义多槽位与 DNF 支持：** 自定义角色包继续支持 `hand_R`/`hand_L`/`weapon_float`/`back`/`headgear` 多槽位同时合成、`2h` 槽位清空（`reservedByTwoHand` 作用于 `hand_L`，不清 `weapon_float`）、`dual` 类型装备与基于 `evaluateActionAvailability(bundle, loadout)` 的 DNF `taxonomy.requirements`。8 套内置角色包均未设置 `taxonomy.requirements`，全部动作在任意装备组合下都可用。
+- **`full_head` 与发型模式：** 带 `coverage: 'full_head'` 的服装默认 `headOcclude: 'full'` 与 `suppressesHeadgear: true`：不在 `neckY` 处裁切，抑制头饰（如 `paladin_helm_armor` 抑制 `paladin_circlet`）绘制并保留已选 id。全部 5 件内置头饰都使用 `hairMode: 'accessory'`；`'hat'` 与已弃用的 `'helmet'` 仍保留给自定义角色包与槽位覆盖数据。
+- **VFX Bank：** `vfx-bank/1` 的 `assets` 存放 `vfx-asset/1` 条目（`rle-b64/1` 图条、`frameDurationMs`、`cell`、`loop`、调色板与 LUT）。绑定取自 `action.taxonomy.vfxRefs`（槽位覆盖 `vfx[actionId]` 优先）；`showVfx` 默认为 `bundle.showVfx ?? true`。`MountKind` 包含 `'weapon_grip' | 'weapon_float' | 'headwear' | 'back'`。
 
 ## Character Studio Viewer
 
-运行 `npx -y @pxs-gen/cli preview`（全局安装 CLI 后可直接运行 `pxs-gen preview`），默认端口 `4173`，绑定回环地址 `127.0.0.1`，并提供覆盖 19 个内置 VFX 资产的 VFX 图库与按动作绑定器。
+运行 `npx -y @pxs-gen/cli preview`（全局安装后直接运行 `pxs-gen preview`），默认端口 `4173`，绑定回环地址 `127.0.0.1`，提供覆盖 19 个内置资产的 VFX 图库。
 
-- **角色与动作：**`rigs-manifest.json` 驱动的八角色切换器（默认 `side_chibi_64_mvp`），动作浏览器覆盖五个分类（社交折叠，战斗按武器类别与连招分组）。
-- **战斗装备：**Combat Loadout Bar 与 Wardrobe 同步，默认只显示带槽位徽标（`R`、`R+L`、`Float`、`Unarmed`）的已解锁战斗动作，折叠抽屉列出被锁定动作及 `missingReason`；换装导致当前动作被锁定时自动切到第一个已解锁战斗动作（回退顺序：已解锁 `attack_unarmed` → 已解锁 `idle`）；`hand_R` 的 `2h` 武器禁用副手选择。
-- **方向、调色板与标签页：**按动作的方向模式（`side2` 带 `Flip L`、`topdown4` 的 `S`/`E`/`N`/`W`、`iso8`/`quad_iso8` 八方向），支持搜索的 LUT 色板（`original`、`ember`、`frost`、`forest`），以及 Wardrobe / Palette / Slot Editor 标签页（`?tab=palette`、`?tab=slots` 深链）。
-- **Wardrobe 与 Slot Editor：**按 `slotSchema.equipmentSlots` 和 `compatibleSlots` 动态分组，`none`（仅 Base）服装选项、统一外轮廓开关、`full_head` 抑制提示保留已选头饰、无头饰角色隐藏头饰控件。可用槽位装备选择器；仅在含 `hand_R`/`hand_L` 时提供 `Hair top`；发型遮挡仅 `Hat`/`Accessory`；携带方式仅在有 `hand_R` 时显示；pivot/scale/slot-base/逐帧参数在 Advanced 区域。
-- **URL 与持久化：**URL 状态同步覆盖角色、动作、各装备槽位、服装、调色板、缩放/视图与当前标签页（读取时 `mainHand` 优先于 `weapon`；`back=0` 隐藏 `hair_back` 而非 `back` 装备槽位）。默认只读：`/api/slots` 返回 `403 VIEWER_SLOTS_READ_ONLY`；在 `127.0.0.1` 传 `--slots-file <path>` 启用经过检查的 `GET`/`PUT` 持久化。
+- **角色与动作：** `rigs-manifest.json` 驱动的八角色切换器（默认 `side_chibi_64_mvp`），动作浏览器按五个分类分组（社交折叠，战斗由 Combat Loadout Bar、已解锁动作树与折叠的锁定抽屉构成）。
+- **方向、调色板与标签页：** 按动作的方向模式（`side2` 带 `Flip L`、`topdown4` 的 `S`/`E`/`N`/`W`、`iso8`/`quad_iso8` 八方向），可搜索的 LUT 色板（`original`、`ember`、`frost`、`forest`），以及 Wardrobe / Palette / Slot Editor 标签页（`?tab=palette`、`?tab=slots` 深链）。
+- **Wardrobe 与 Slot Editor：** 按 `slotSchema.equipmentSlots` 与 `compatibleSlots` 动态分组，提供 `none`（仅 Base）服装、统一外轮廓开关、`full_head` 抑制提示（保留已选头饰）；当角色包不含对应槽位或 `hairLayers` 时自动隐藏手部、头饰或头发校准控件。
+- **URL 与持久化：** URL 同步覆盖角色、动作、装备槽位、服装、调色板、视图缩放与标签页（读取时 `mainHand` 优先于 `weapon`；`back=0` 隐藏 `hair_back` 而非 `back` 装备槽位）。默认只读：`/api/slots` 返回 `403 VIEWER_SLOTS_READ_ONLY`；在 `127.0.0.1` 传 `--slots-file <path>` 启用经过检查的 `GET`/`PUT` 持久化。
 
 ## CLI
 
-纯 PXS-Rig CLI：npm 包 `@pxs-gen/cli`，二进制名 `pxs-gen`。通过 `npx -y @pxs-gen/cli <command>` 运行，或 `npm install -g @pxs-gen/cli` 后运行 `pxs-gen <command>`。
+纯 PXS-Rig CLI：npm 包 `@pxs-gen/cli`，二进制名 `pxs-gen`。
 
 | 命令 | 参数 |
 |---|---|
@@ -175,18 +175,20 @@ const sprite = player.renderFrame();     // 返回 { width, height, rgba }
 | `rig transcode` | `<file> --codec <rle-b64/1\|raw-b64/1> --out <file>`（输出不能与输入同路径） |
 | `export <dir\|rig.json>` | `--out <dir>`，可选 `--formats`、`--actions`、`--scale 1\|2\|4`、`--padding 0..16`、`--facing e\|w`、`--bg transparent\|#rrggbb`、`--slots-file`、`--outfit <id\|none>` |
 
-- **`ref` 预设：**`--list-profiles` 列出全部十个 `RIG_PROFILES` id。`--action <file>` 对除 `quad_pet_64` 外的 profile 调用 `emitAction`（`--profile` 默认取 `action.profile`）；`1x4` profile（`side_chibi_64`、`heroic_128`、`heroic_128_iso8`）需 4 个关键帧，`2x4` profile（`chibi_32`、`chibi_32_iso8`、`cozy_48`、`cozy_48_iso8`、`studio_64`、`studio_64_iso8`）需 8 个。
-- **`ref --id <id>`：**仅接受 `SIDE_CHIBI_64_ACTION_PRESETS` 的 id 且必须带 `--profile`。`--dir` 默认取 `action.direction` 或 `R`，接受 profile 方向码与 `R`/`S`/`E`/`N`。`quad_pet_64` 卡片请用内部 `packages/workspace` 的 `composeActionCard` 或可选的 nb3-pixel-character-craft 子模块。
-- **`export` 格式：**`png`、`gif`、`frames`、`aseprite`、`texturepacker`、`godot`、`indexed`、`lut`、`manifest`、`zip`。默认 `indexed,lut`；Aseprite、TexturePacker、Godot 同时输出 PNG。CLI 虽接受 `--hide-equipment` 和 `--extension <list>`，但两者均不影响导出输出。
+- **`ref` 预设：** `--list-profiles` 列出全部十个 `RIG_PROFILES` id。`--action <file>` 对除 `quad_pet_64` 外的 profile 调用 `emitAction`（`1x4` 需 4 个关键帧，`2x4` 需 8 个）。`ref --id` 仅接受 `SIDE_CHIBI_64_ACTION_PRESETS` id 且必须传 `--profile`。
+- **`extract`：** 开启 `--preserve-air-lift` 时，`extract4FramesAutoPitch` 先在各帧自身纵向包围盒内采样，再施加受钳制的采样后偏移，避免高空帧在采样前被裁切。
+- **`export` 格式：** `png`、`gif`、`frames`、`aseprite`、`texturepacker`、`godot`、`indexed`、`lut`、`manifest`、`zip`（默认 `indexed,lut`；引擎格式同时输出 PNG）。`--hide-equipment` 与 `--extension` 会被接受，但不影响导出结果。
 
-## 包结构
+## 包结构与路线图
 
-发布管线按锁步版本发布两个 npm 包，`packages/*` 模块是内部构建输入。带 import map 和编解码对比的独立八角色浏览器示例：[`examples/rig-canvas2d/`](./examples/rig-canvas2d/)。
+发布管线按锁步版本发布两个 npm 包；带 import map 与编解码对比的独立八角色浏览器示例见 [`examples/rig-canvas2d/`](./examples/rig-canvas2d/)。
 
 | 包 | 内容 |
 |---|---|
 | `pxs-gen` | `dist/` 下的库代码，导出 `.`（`pxs-gen`）、`./runtime`（`pxs-gen/runtime`）、`./render-canvas2d`（`pxs-gen/render-canvas2d`）。 |
-| `@pxs-gen/cli` | `pxs-gen` CLI 二进制与静态 Character Studio Viewer 资源（内置 workspace 与 viewer 模块）。 |
+| `@pxs-gen/cli` | `pxs-gen` CLI 二进制与静态 Character Studio Viewer 资源。 |
+
+**后续规划（尚未发布）：** v0.2 武器烘焙皮肤与动作包（跟踪于 `I-000137`）和 v2 独立可替换头部管线（`I-000131`）。
 
 ## 开发
 
@@ -198,9 +200,9 @@ npm run build:packages
 npm test
 ```
 
-- Node.js 版本要求见 [`package.json`](./package.json) 的 `engines.node` 字段。`npm run build` 输出到 `dist/`；`npm run build:packages` 在 `dist-packages/cli` 下暂存 `@pxs-gen/cli`。在仓库根目录与 `dist-packages/cli` 分别运行 `npm pack --dry-run` 可查看发布压缩包内容。
+- Node.js 版本要求见 [`package.json`](./package.json) 的 `engines.node` 字段。`npm run build` 输出到 `dist/`；`npm run build:packages` 在 `dist-packages/cli` 下暂存 `@pxs-gen/cli`。
 - 发布脚本：`npm run release:publish`（npm OIDC Trusted Publishing 锁步发布）与 `npm run release:bootstrap`（首次本地发布）。CI 运行 `npm run typecheck`、`npm run build` 与 `npm test`。
-- `skills/nb3-pixel-character-craft` 是可选的只读 git 子模块，提供 CC0 人偶与起始模板（发射器/提取器为 MIT 移植）；核心包与 CLI 不依赖它即可构建运行。拉取命令：`git clone --recurse-submodules` 或 `git submodule update --init --recursive`。
+- `skills/nb3-pixel-character-craft` 是可选的只读 git 子模块，提供 CC0 人偶与起始模板（发射器/提取器为 MIT 移植）；核心包与 CLI 不依赖它即可构建运行。
 
 ## 许可
 
