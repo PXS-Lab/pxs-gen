@@ -328,19 +328,22 @@ test('quad_pet_64_shiba preserves tiny_crown and mini_pack gear and adds float-o
   assert.equal(hashSprite(pack.sprite), '99a60490b1a3f0d0286ac96a5b2df43f0b6aff8cecccbad9d5fb0c3fde8ae086', 'mini_pack Wave 9 sprite bytes');
 });
 
-test('quad_pet_64_shiba legacy setWeapon routes mini_pack to weapon_float while setBack keeps it on back', async () => {
+test('quad_pet_64_shiba legacy setWeapon routes spirit_bell to weapon_float, setBack keeps mini_pack on back, and rejects incompatible mini_pack', async () => {
   const bundle = await loadBundle();
   const cell = bundle.cell;
   const legacy = createRigPlayer(bundle);
   legacy.setOutfit('adventure_bandana');
   legacy.setDirection('N');
-  legacy.setWeapon('mini_pack');
-  assert.deepEqual(legacy.getSlots(), { weapon_float: 'mini_pack', back: null, headgear: null });
+  assert.throws(() => legacy.setWeapon('mini_pack'), /not compatible with slot "weapon_float"/);
+  assert.throws(() => legacy.setFloatWeapon('mini_pack'), /not compatible with slot "weapon_float"/);
+  assert.deepEqual(legacy.getSlots(), { weapon_float: null, back: null, headgear: null });
+  legacy.setWeapon('spirit_bell');
+  assert.deepEqual(legacy.getSlots(), { weapon_float: 'spirit_bell', back: null, headgear: null });
 
   const floatRoute = createRigPlayer(bundle);
   floatRoute.setOutfit('adventure_bandana');
   floatRoute.setDirection('N');
-  floatRoute.setFloatWeapon('mini_pack');
+  floatRoute.setFloatWeapon('spirit_bell');
 
   const backRoute = createRigPlayer(bundle);
   backRoute.setOutfit('adventure_bandana');
