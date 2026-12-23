@@ -316,6 +316,8 @@ export function definePxsRig(): boolean {
           const previousBank = this.vfxBankValue;
           try {
             this.vfxBank = bank;
+            // Validate the active render path now so running rigs fail during fulfillment.
+            this.controller?.player.renderFrame();
           } catch (error) {
             this.vfxBankValue = previousBank;
             this.controller?.player.setVfxBank(previousBank ?? undefined);
