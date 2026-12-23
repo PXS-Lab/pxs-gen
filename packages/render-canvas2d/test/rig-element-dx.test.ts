@@ -264,6 +264,24 @@ const vfxBank = JSON.parse(
   readFileSync(new URL('../../workspace/vfx/vfx-bank.json', import.meta.url), 'utf8'),
 ) as VfxBank;
 
+function bundleWithVfx(bundle: RigCharacterBundle, actionId = 'idle'): RigCharacterBundle {
+  const next = structuredClone(bundle);
+  const action = next.actions[actionId]!;
+  action.taxonomy = {
+    ...action.taxonomy,
+    category: action.taxonomy?.category ?? 'social',
+    vfxRefs: [
+      {
+        vfxId: 'vfx_slash_arc',
+        layer: 'front',
+        triggerFrame: 0,
+        anchor: { x: next.cell / 2, y: next.cell / 2 },
+      },
+    ],
+  } as typeof action.taxonomy;
+  return next;
+}
+
 function createElement(attributes: Record<string, string> = {}): MockRigElement {
   const Constructor = registry.get('pxs-rig') as new () => MockRigElement;
   const element = new Constructor();
@@ -542,6 +560,103 @@ test('<pxs-rig> applies hair-mode, carry-mode and unified-outline attributes to 
   element.removeAttribute('unified-outline');
   expected.setUnifiedOutline(false);
   assertSameFrame(element.frame, expected.renderFrame(), 'unified-outline removed');
+  element.disconnectedCallback();
+});
+
+test('<pxs-rig> exposes a read-only controller handle that external assignment cannot replace', () => {
+  raf.reset();
+  const element = createElement();
+  element.rig = sideRig;
+  const { context } = connect(element);
+  const original = element.controller;
+  assert.ok(original, '<pxs-rig> must expose .controller');
+  assert.equal(original.running, true);
+
+  assert.throws(() => {
+    (element as unknown as { controller: RigController | null }).controller = null;
+  }, TypeError);
+
+  assert.equal(element.controller, original, 'external assignment must not replace the handle');
+  assert.equal(element.controller.player, element.player);
+  assert.equal(original.running, true, 'the running controller must not be orphaned');
+  raf.tick(0);
+  assert.equal(context.draws.length, 1);
+  assert.equal(element.controller, original);
+  element.disconnectedCallback();
+  assert.equal(original.running, false);
+});
+
+test('<pxs-rig> loads and mounts a rig without throwing when CustomEvent is unavailable', async () => {
+  installFetch();
+  raf.reset();
+  const element = createElement({ src: 'https://pxs.test/rigs/side.json', paused: 'true' });
+  const savedCustomEvent = globalScope.CustomEvent;
+  delete globalScope.CustomEvent;
+  try {
+    const { canvas, context } = connect(element);
+    assert.equal(fetchCalls.length, 1);
+    fetchCalls[0]!.resolveJson(sideRig);
+    await flush();
+
+    assert.deepEqual(element.rig, sideRig);
+    assert.ok(element.controller, 'rig must still mount without CustomEvent');
+    assert.equal(element.controller.player, element.player);
+    assert.equal(canvas.style.imageRendering, 'pixelated');
+    assert.equal(context.draws.length, 1, 'paused src load renders the initial frame');
+    assert.equal(element.events.length, 0, 'no events are dispatched without CustomEvent');
+  } finally {
+    globalScope.CustomEvent = savedCustomEvent;
+  }
+  element.disconnectedCallback();
+});
+
+test('<pxs-rig> dispatches pxs-error when a loaded rig has an unsupported profile', async () => {
+  installFetch();
+  raf.reset();
+  const unsupported = structuredClone(sideRig);
+  unsupported.profile = 'unsupported_profile' as RigCharacterBundle['profile'];
+  const element = createElement({ src: 'https://pxs.test/rigs/unsupported.json' });
+  const { context } = connect(element);
+  assert.equal(fetchCalls.length, 1);
+  fetchCalls[0]!.resolveJson(unsupported);
+  await flush();
+
+  assert.equal(element.rig, null, 'failed application must not retain the broken rig');
+  assert.equal(element.player, null);
+  assert.equal(element.controller, null);
+  const errors = eventDetails(element, 'pxs-error');
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0]!.source, 'rig');
+  assert.ok(errors[0]!.error instanceof Error);
+  assert.equal(eventDetails(element, 'pxs-load').length, 0);
+  assert.equal(context.draws.length, 0);
+  element.disconnectedCallback();
+});
+
+test('<pxs-rig> dispatches pxs-error when a loaded VFX bank has a malformed asset', async () => {
+  installFetch();
+  raf.reset();
+  const malformed = structuredClone(vfxBank);
+  malformed.assets.vfx_slash_arc!.frameDurationMs = 0;
+  const bundle = bundleWithVfx(sideRig);
+  const element = createElement({
+    'vfx-src': 'https://pxs.test/vfx/malformed.json',
+    paused: 'true',
+  });
+  element.rig = bundle;
+  connect(element);
+  assert.equal(fetchCalls.length, 1);
+  fetchCalls[0]!.resolveJson(malformed);
+  await flush();
+
+  assert.equal(element.vfxBank, null, 'failed application must not retain the malformed bank');
+  assert.ok(element.player, 'rig must stay mounted after VFX application failure');
+  assert.equal(element.rig, bundle);
+  const errors = eventDetails(element, 'pxs-error');
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0]!.source, 'vfx');
+  assert.ok(errors[0]!.error instanceof Error);
+  assert.equal(eventDetails(element, 'pxs-load').length, 0);
   element.disconnectedCallback();
 });
 

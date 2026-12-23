@@ -2,9 +2,9 @@ import { createRigPlayer } from '@pxs-gen/runtime';
 import type {
   RigCharacterBundle,
   RigPlayer,
+  RigPlayerOptions,
   RigRenderState,
   RgbaSprite,
-  VfxBank,
 } from '@pxs-gen/runtime';
 export interface PixelDrawingContext {
   createImageData(width: number, height: number): { data: Uint8ClampedArray };
@@ -49,14 +49,11 @@ export function drawRigFrame(
   ctx.putImageData(image, options.x ?? 0, options.y ?? 0);
 }
 
-export interface RigControllerOptions {
+export interface RigControllerOptions extends RigPlayerOptions {
   bundle: RigCharacterBundle;
   scheduler?: FrameScheduler;
   onFrame?: (frame: RgbaSprite, state: RigRenderState) => void;
-  speed?: number;
   paused?: boolean;
-  vfxBank?: VfxBank;
-  showVfx?: boolean;
 }
 
 interface GlobalFrameHooks {
@@ -74,13 +71,10 @@ export class RigController {
   private lastTimestamp: number | null = null;
 
   constructor(options: RigControllerOptions) {
-    this.player = createRigPlayer(options.bundle);
+    this.player = createRigPlayer(options.bundle, options);
     this.scheduler = options.scheduler;
     this.onFrame = options.onFrame;
     this.isPaused = options.paused ?? false;
-    if (options.speed !== undefined) this.player.setSpeed(options.speed);
-    if (options.vfxBank !== undefined) this.player.setVfxBank(options.vfxBank);
-    if (options.showVfx !== undefined) this.player.setShowVfx(options.showVfx);
   }
 
   get running(): boolean {
@@ -204,12 +198,9 @@ export interface CanvasLike {
   getContext(contextId: '2d'): PixelDrawingContext | null;
 }
 
-export interface MountRigOptions {
+export interface MountRigOptions extends Omit<RigControllerOptions, 'bundle'> {
   scale?: number;
   flip?: boolean;
-  paused?: boolean;
-  scheduler?: FrameScheduler;
-  onFrame?: (frame: RgbaSprite, state: RigRenderState) => void;
 }
 
 export interface MountedRig {
@@ -241,9 +232,8 @@ export function mountRig(
   };
   applyScale();
   const controller = new RigController({
+    ...options,
     bundle,
-    scheduler: options.scheduler,
-    paused: options.paused,
     onFrame: (frame, state) => {
       paint(frame);
       options.onFrame?.(frame, state);

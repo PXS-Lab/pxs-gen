@@ -3,25 +3,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { createRigPlayer } from '@pxs-gen/runtime';
-import type { RigCharacterBundle, RigPlayer, RigRenderState, RgbaSprite } from '@pxs-gen/runtime';
+import type {
+  RigCharacterBundle,
+  RigPlayerOptions,
+  RigRenderState,
+  RgbaSprite,
+  VfxBank,
+} from '@pxs-gen/runtime';
 import * as canvas2d from '../src/index.ts';
-import type { FrameScheduler, RigController } from '../src/index.ts';
-
-interface MountedRig {
-  player: RigPlayer;
-  controller: RigController;
-  setScale(scale: number): void;
-  setFlip(flip: boolean): void;
-  destroy(): void;
-}
-
-type MountRigOptions = {
-  scale?: number;
-  flip?: boolean;
-  paused?: boolean;
-  scheduler?: FrameScheduler;
-  onFrame?: (frame: RgbaSprite, state: RigRenderState) => void;
-};
+import type { FrameScheduler, MountedRig, MountRigOptions } from '../src/index.ts';
 
 type MountRig = (canvas: MockCanvas, bundle: RigCharacterBundle, options?: MountRigOptions) => MountedRig;
 
@@ -99,6 +89,27 @@ function requireMountRig(): MountRig {
 const sideRig = JSON.parse(
   readFileSync(new URL('../../workspace/rigs/side_chibi_64_mvp/rig.json', import.meta.url), 'utf8'),
 ) as RigCharacterBundle;
+const workspaceVfxBank = JSON.parse(
+  readFileSync(new URL('../../workspace/vfx/vfx-bank.json', import.meta.url), 'utf8'),
+) as VfxBank;
+
+function withVfxRef(bundle: RigCharacterBundle, actionId: string): RigCharacterBundle {
+  const next = structuredClone(bundle);
+  const action = next.actions[actionId]!;
+  action.taxonomy = {
+    ...action.taxonomy,
+    category: action.taxonomy?.category ?? 'social',
+    vfxRefs: [
+      {
+        vfxId: 'vfx_slash_arc',
+        layer: 'front',
+        triggerFrame: 0,
+        anchor: { x: next.cell / 2, y: next.cell / 2 },
+      },
+    ],
+  } as typeof action.taxonomy;
+  return next;
+}
 
 function flipHorizontally(sprite: RgbaSprite): RgbaSprite {
   const rgba = new Uint8Array(sprite.rgba.length);
@@ -163,6 +174,59 @@ test('mountRig sizes, scales, flips, renders a paused initial frame and tears do
   const drawsAfterDestroy = canvas.context.draws.length;
   scheduler.tick(220);
   assert.equal(canvas.context.draws.length, drawsAfterDestroy);
+});
+
+test('mountRig applies initial action, direction, loadout, speed, vfxBank and showVfx options', () => {
+  const mountRig = requireMountRig();
+  const scheduler = new MockScheduler();
+  const canvas = new MockCanvas();
+  const seen: { frame: RgbaSprite; state: RigRenderState }[] = [];
+  const bundle = withVfxRef(sideRig, 'walk');
+  const playerOptions: RigPlayerOptions = {
+    action: 'walk',
+    direction: 'L',
+    loadout: { hand_R: 'iron_sword', weapon_float: 'spirit_grimoire' },
+    speed: 2,
+    vfxBank: workspaceVfxBank,
+    showVfx: true,
+  };
+  const options: MountRigOptions = {
+    ...playerOptions,
+    scheduler,
+    onFrame: (frame, state) => seen.push({ frame, state }),
+  };
+  const mounted = mountRig(canvas, bundle, options);
+  assert.equal(mounted.player.getSlots().hand_R, 'iron_sword');
+  assert.equal(mounted.player.getSlots().weapon_float, 'spirit_grimoire');
+
+  scheduler.tick(0);
+  scheduler.tick(100);
+  assert.equal(seen.length, 2);
+  assert.equal(seen[1]!.state.elapsedMs, 200, 'speed option scales elapsed time');
+  const expected = createRigPlayer(bundle, playerOptions);
+  expected.step(0);
+  expected.step(100);
+  assert.deepEqual(Array.from(seen[1]!.frame.rgba), Array.from(expected.renderFrame().rgba));
+
+  const withoutVfx = createRigPlayer(bundle, { ...playerOptions, showVfx: false });
+  withoutVfx.step(0);
+  withoutVfx.step(100);
+  assert.notDeepEqual(
+    Array.from(seen[1]!.frame.rgba),
+    Array.from(withoutVfx.renderFrame().rgba),
+    'showVfx: true renders VFX from the forwarded vfxBank',
+  );
+
+  const pausedCanvas = new MockCanvas();
+  const paused = mountRig(pausedCanvas, bundle, { ...options, showVfx: false, paused: true });
+  const pausedExpected = createRigPlayer(bundle, { ...playerOptions, showVfx: false });
+  assert.deepEqual(
+    Array.from(pausedCanvas.context.lastDraw.image.data),
+    Array.from(pausedExpected.renderFrame().rgba),
+    'showVfx: false suppresses VFX from the forwarded vfxBank',
+  );
+  mounted.destroy();
+  paused.destroy();
 });
 
 test('mountRig starts the scheduler, forwards onFrame, applies flip on frames and stops on destroy', () => {

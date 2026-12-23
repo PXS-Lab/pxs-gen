@@ -60,17 +60,22 @@ const PXS_RIG_SLOT_ATTRIBUTES: Readonly<Record<string, true>> = {
   back: true,
 };
 
+function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
 export function definePxsRig(): boolean {
   type ElementBase = {
     appendChild(child: CanvasLike): unknown;
     getAttribute(name: string): string | null;
     setAttribute(name: string, value: string): void;
-    dispatchEvent(event: unknown): boolean;
+    dispatchEvent?(event: unknown): boolean;
   };
   interface DomGlobals {
     HTMLElement: new () => ElementBase;
     customElements: { get(name: string): unknown; define(name: string, constructor: unknown): void };
     document: { createElement(tagName: 'canvas'): CanvasLike };
+    CustomEvent?: new (type: string, init?: { detail?: unknown }) => unknown;
   }
 
   const dom = globalThis as unknown as DomGlobals;
@@ -85,7 +90,7 @@ export function definePxsRig(): boolean {
     private rigValue: RigCharacterBundle | null = null;
     private vfxBankValue: VfxBank | null = null;
     private showVfxValue: boolean | undefined;
-    controller: RigController | null = null;
+    private controllerValue: RigController | null = null;
     private rigAbort: AbortController | null = null;
     private vfxAbort: AbortController | null = null;
     private rigLoadToken = 0;
@@ -115,6 +120,10 @@ export function definePxsRig(): boolean {
       this.rigValue = value;
       if (!value || !this.connected) return;
       this.startController();
+    }
+
+    get controller(): RigController | null {
+      return this.controllerValue;
     }
 
     get player(): RigPlayer | null {
@@ -275,16 +284,19 @@ export function definePxsRig(): boolean {
         (bundle) => {
           if (!this.connected || token !== this.rigLoadToken) return;
           this.rigAbort = null;
-          this.rig = bundle;
+          try {
+            this.rig = bundle;
+          } catch (error) {
+            this.rig = null;
+            this.dispatchRigEvent('pxs-error', { error: asError(error), source: 'rig' });
+            return;
+          }
           this.dispatchRigEvent('pxs-load', { rig: bundle, vfxBank: this.vfxBankValue });
         },
         (error: unknown) => {
           if (!this.connected || token !== this.rigLoadToken) return;
           this.rigAbort = null;
-          this.dispatchRigEvent('pxs-error', {
-            error: error instanceof Error ? error : new Error(String(error)),
-            source: 'rig',
-          });
+          this.dispatchRigEvent('pxs-error', { error: asError(error), source: 'rig' });
         },
       );
     }
@@ -301,23 +313,31 @@ export function definePxsRig(): boolean {
         (bank) => {
           if (!this.connected || token !== this.vfxLoadToken) return;
           this.vfxAbort = null;
-          this.vfxBank = bank;
+          const previousBank = this.vfxBankValue;
+          try {
+            this.vfxBank = bank;
+          } catch (error) {
+            this.vfxBankValue = previousBank;
+            this.controller?.player.setVfxBank(previousBank ?? undefined);
+            this.dispatchRigEvent('pxs-error', { error: asError(error), source: 'vfx' });
+            return;
+          }
           this.dispatchRigEvent('pxs-load', { rig: this.rigValue, vfxBank: bank });
         },
         (error: unknown) => {
           if (!this.connected || token !== this.vfxLoadToken) return;
           this.vfxAbort = null;
-          this.dispatchRigEvent('pxs-error', {
-            error: error instanceof Error ? error : new Error(String(error)),
-            source: 'vfx',
-          });
+          this.dispatchRigEvent('pxs-error', { error: asError(error), source: 'vfx' });
         },
       );
     }
 
     private dispatchRigEvent(type: string, detail: Record<string, unknown>): void {
-      const Ctor = (globalThis as unknown as { CustomEvent: new (type: string, init?: { detail?: unknown }) => unknown }).CustomEvent;
-      this.dispatchEvent(new Ctor(type, { detail }));
+      const Ctor = dom.CustomEvent;
+      if (typeof Ctor !== 'function') return;
+      const dispatch = this.dispatchEvent;
+      if (typeof dispatch !== 'function') return;
+      dispatch.call(this, new Ctor(type, { detail }));
     }
 
     private defaultDirection(): string {
@@ -339,7 +359,7 @@ export function definePxsRig(): boolean {
 
     private releaseController(): void {
       this.controller?.stop();
-      this.controller = null;
+      this.controllerValue = null;
       this.drawCurrentFrame = null;
       if (this.context && this.canvas) {
         this.context.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -366,7 +386,7 @@ export function definePxsRig(): boolean {
       if (canvas.height !== bundle.cell) canvas.height = bundle.cell;
       this.applyScale();
       const paint = (frame: RgbaSprite): void => {
-        if (this.controller !== controller || this.context !== context) return;
+        if (this.controllerValue !== controller || this.context !== context) return;
         if (!context) return;
         if (canvas.width !== frame.width) canvas.width = frame.width;
         if (canvas.height !== frame.height) canvas.height = frame.height;
@@ -390,9 +410,9 @@ export function definePxsRig(): boolean {
       }
       this.attributeChangedCallback('scale', null, this.getAttribute('scale'));
       this.context = context;
-      this.controller = controller;
+      this.controllerValue = controller;
       this.drawCurrentFrame = () => {
-        if (this.controller !== controller || this.context !== context) return;
+        if (this.controllerValue !== controller || this.context !== context) return;
         paint(controller.player.renderFrame());
       };
     }

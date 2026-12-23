@@ -646,6 +646,37 @@ test('<pxs-rig> vfxBank and show-vfx redraw paused frames and preserve legacy pi
   element.disconnectedCallback();
 });
 
+test('<pxs-rig> show-vfx removal restores a bundle default of false', () => {
+  raf.reset();
+  const bundle = bundleWithVfx(sideRig);
+  bundle.showVfx = false;
+  const { element, context } = mountRig(bundle, { paused: 'true' });
+  const legacyPixels = Uint8ClampedArray.from(context.lastDraw.image.data);
+  assert.equal(context.draws.length, 1, 'paused mount renders one legacy frame');
+
+  element.vfxBank = makeVfxBank(sideRig.cell);
+  assert.equal(context.draws.length, 2, 'attaching a bank redraws immediately while paused');
+  assert.deepEqual(
+    Array.from(context.lastDraw.image.data),
+    Array.from(legacyPixels),
+    'bundle showVfx: false keeps the attached VFX hidden',
+  );
+
+  element.setAttribute('show-vfx', 'true');
+  assert.equal(context.draws.length, 3, 'enabling VFX redraws immediately while paused');
+  assert.deepEqual(Array.from(context.lastDraw.image.data.slice(0, 4)), [255, 32, 16, 255]);
+
+  element.removeAttribute('show-vfx');
+  assert.equal(context.draws.length, 4, 'removing the attribute redraws immediately');
+  assert.deepEqual(
+    Array.from(context.lastDraw.image.data),
+    Array.from(legacyPixels),
+    'removing show-vfx restores the bundle default of false',
+  );
+  assert.equal(raf.requests, 0);
+  element.disconnectedCallback();
+});
+
 test('<pxs-rig> sizes canvas from cell and scale and rejects invalid scale', () => {
   raf.reset();
   const { element, canvas } = mountRig(sideRig, { scale: '2' });
