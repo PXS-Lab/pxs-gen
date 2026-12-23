@@ -34,7 +34,7 @@ export type {
   ComposeOptions,
 } from './rig-compositor.ts';
 export { createRigPlayer, resolveSlotSchema } from './rig-player.ts';
-export type { RigPlayer, RigPlayerOptions } from './rig-player.ts';
+export type { ActionAvailability, RigPlayer, RigPlayerOptions } from './rig-player.ts';
 export { loadRig, loadVfxBank } from './loaders.ts';
 export {
   LEGACY_ACTION_ALIASES,

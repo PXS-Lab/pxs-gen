@@ -44,6 +44,7 @@ import type {
   ResolvedGearTransform,
   ResolvedHairTopTransform,
   RigCharacterBundle,
+  RigDirection,
   RigDirectionTable,
   RigRenderState,
   RigSlotId,
@@ -81,6 +82,12 @@ export interface RigPlayerOptions {
   slotOverrides?: SlotOverrides;
 }
 
+export interface ActionAvailability {
+  available: boolean;
+  matchedBySlots: EquipmentSlotId[];
+  missingReason?: string;
+}
+
 export interface RigPlayer {
   play(actionId: string): void;
   playIntent(intent: ActionIntent, opts?: PlayIntentOptions): void;
@@ -104,9 +111,9 @@ export interface RigPlayer {
   setSpeed(speed: number): RigPlayer;
   getState(): RigRenderState;
   getSchema(): BundleSlotSchema;
-  getDirections(): string[];
-  getPalettes(): PalettePresetName[];
-  getAvailableActions(): Record<string, { available: boolean; matchedBySlots: EquipmentSlotId[]; missingReason?: string }>;
+  getDirections(): readonly RigDirection[];
+  getPalettes(): readonly PalettePresetName[];
+  getAvailableActions(): Record<string, ActionAvailability>;
   step(dtMs: number): RigRenderState;
   renderFrame(): RgbaSprite;
 }
@@ -996,17 +1003,17 @@ export function createRigPlayer(bundle: RigCharacterBundle, options?: RigPlayerO
     return slotSchema;
   }
 
-  function getDirections(): string[] {
+  function getDirections(): readonly RigDirection[] {
     return [...directions.codes];
   }
 
-  function getPalettes(): PalettePresetName[] {
+  function getPalettes(): readonly PalettePresetName[] {
     return [...PALETTE_PRESETS];
   }
 
-  function getAvailableActions(): Record<string, { available: boolean; matchedBySlots: EquipmentSlotId[]; missingReason?: string }> {
+  function getAvailableActions(): Record<string, ActionAvailability> {
     const availability = evaluateActionAvailability(bundle, slots);
-    const result: Record<string, { available: boolean; matchedBySlots: EquipmentSlotId[]; missingReason?: string }> = {};
+    const result: Record<string, ActionAvailability> = {};
     for (const entry of availability.unlocked) {
       result[entry.id] = { available: true, matchedBySlots: entry.matchedBySlots };
     }
