@@ -697,6 +697,46 @@ function collectShippedSprites(value: unknown): SerializedIndexedSprite[] {
   return out;
 }
 
+function assertCrownCoverage(
+  base: RgbaSprite,
+  composed: RgbaSprite,
+  x0: number,
+  x1: number,
+  y0: number,
+  crownEnd: number,
+  label: string,
+): { baseOpaque: number; composedOpaque: number; baseBackedHoles: number } {
+  const cell = base.width;
+  let baseOpaque = 0;
+  let composedOpaque = 0;
+  let baseBackedHoles = 0;
+  for (let y = y0; y < crownEnd; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const p = (y * cell + x) * 4 + 3;
+      const bOn = base.rgba[p]! >= 128;
+      const cOn = composed.rgba[p]! >= 128;
+      if (bOn) baseOpaque += 1;
+      if (cOn) composedOpaque += 1;
+      if (!cOn && bOn && y > 0 && y < cell - 1 && x > 0 && x < cell - 1) {
+        const cN = composed.rgba[((y - 1) * cell + x) * 4 + 3]! >= 128;
+        const cS = composed.rgba[((y + 1) * cell + x) * 4 + 3]! >= 128;
+        const cW = composed.rgba[(y * cell + x - 1) * 4 + 3]! >= 128;
+        const cE = composed.rgba[(y * cell + x + 1) * 4 + 3]! >= 128;
+        if (cN && cS && cW && cE) baseBackedHoles += 1;
+      }
+    }
+  }
+  if (baseOpaque > 0) {
+    const minExpected = Math.max(1, Math.floor(baseOpaque * 0.5));
+    assert.ok(
+      composedOpaque >= minExpected,
+      `${label}: composed crown opaque=${composedOpaque} < min=${minExpected} (base=${baseOpaque})`,
+    );
+  }
+  assert.equal(baseBackedHoles, 0, `${label}: base-backed interior crown holes=${baseBackedHoles}`);
+  return { baseOpaque, composedOpaque, baseBackedHoles };
+}
+
 test('shipped multi-direction rigs expose zero back crown pixels, zero introduced front crown pixels, zero copied hair skin, keep back views eye-less, mirrors exact, and gear contracts unchanged', async (t) => {
   for (const spec of SHIPPED_RIGS) {
     await t.test(spec.id, async () => {
@@ -762,6 +802,7 @@ test('shipped multi-direction rigs expose zero back crown pixels, zero introduce
       };
 
       // Complete-skin crown safety, back-view eye-less guarantees, and front face skin checks.
+      let verifiedCrownHoleGuard = false;
       for (const direction of profile.directions.canonical) {
         const view = action.directions[direction]!;
         assert.equal(view.sockets.length, 8, `${spec.id} ${direction} frame count`);
@@ -788,11 +829,38 @@ test('shipped multi-direction rigs expose zero back crown pixels, zero introduce
               if (skinColors.has(ck) && !(base.rgba[p + 3]! >= 128 && ck === bk)) introducedCrownSkin += 1;
             }
           }
+          const crownLabel = `${spec.id} ${direction} frame ${f + 1}`;
           assert.equal(
             introducedCrownSkin,
             0,
-            `${spec.id} ${direction} frame ${f + 1}: introduced crown skin=${introducedCrownSkin}`,
+            `${crownLabel}: introduced crown skin=${introducedCrownSkin}`,
           );
+          assertCrownCoverage(base, composed, x0, x1, y0, crownEnd, crownLabel);
+          if (!verifiedCrownHoleGuard) {
+            for (let y = Math.max(1, y0); y < Math.min(cell - 1, crownEnd) && !verifiedCrownHoleGuard; y += 1) {
+              for (let x = Math.max(1, x0); x <= Math.min(cell - 2, x1); x += 1) {
+                const p = (y * cell + x) * 4 + 3;
+                if (
+                  base.rgba[p]! >= 128
+                  && composed.rgba[p]! >= 128
+                  && composed.rgba[((y - 1) * cell + x) * 4 + 3]! >= 128
+                  && composed.rgba[((y + 1) * cell + x) * 4 + 3]! >= 128
+                  && composed.rgba[(y * cell + x - 1) * 4 + 3]! >= 128
+                  && composed.rgba[(y * cell + x + 1) * 4 + 3]! >= 128
+                ) {
+                  const holed: RgbaSprite = { width: composed.width, height: composed.height, rgba: composed.rgba.slice() };
+                  holed.rgba[p] = 0;
+                  assert.throws(
+                    () => assertCrownCoverage(base, holed, x0, x1, y0, crownEnd, crownLabel),
+                    /interior crown holes=1/,
+                    `${crownLabel}: clearing a single crown pixel must fail coverage check`,
+                  );
+                  verifiedCrownHoleGuard = true;
+                  break;
+                }
+              }
+            }
+          }
           const coverLayers = [outfit];
           if (backFacing) {
             assert.equal(
@@ -818,6 +886,7 @@ test('shipped multi-direction rigs expose zero back crown pixels, zero introduce
           }
         }
       }
+      assert.equal(verifiedCrownHoleGuard, true, `${spec.id}: exercised crown hole guard`);
 
       // Exact mirrors: every declared mirror target resolves to its canonical source with flipX.
       for (const mirror of profile.directions.mirror) {

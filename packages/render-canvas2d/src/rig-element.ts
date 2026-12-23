@@ -122,10 +122,12 @@ export function definePxsRig(): boolean {
         if (value && this.connected) this.startController();
         return;
       }
-      this.releaseController();
-      this.rigValue = value;
-      if (!value || !this.connected) return;
-      this.startController();
+      if (!value || !this.connected) {
+        this.releaseController();
+        this.rigValue = value;
+        return;
+      }
+      this.mountController(value);
     }
 
     get controller(): RigController | null {
@@ -196,11 +198,7 @@ export function definePxsRig(): boolean {
 
     attributeChangedCallback(name: string, _oldValue: string | null, value: string | null): void {
       if (name === 'scale') {
-        const parsed = value === null || value === '' ? 1 : Number(value);
-        if (!Number.isFinite(parsed) || parsed <= 0) {
-          throw new RangeError(`scale must be a positive finite number, got "${String(value)}"`);
-        }
-        this.scale = parsed;
+        this.scale = this.parseScale(value);
         this.applyScale();
         return;
       }
@@ -233,14 +231,27 @@ export function definePxsRig(): boolean {
       this.renderPausedFrame();
     }
 
-    private applyAttribute(player: RigPlayer, name: string, value: string | null): void {
+    private parseScale(value: string | null): number {
+      const parsed = value === null || value === '' ? 1 : Number(value);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new RangeError(`scale must be a positive finite number, got "${String(value)}"`);
+      }
+      return parsed;
+    }
+
+    private applyAttribute(
+      player: RigPlayer,
+      name: string,
+      value: string | null,
+      bundle: RigCharacterBundle | null = this.rigValue,
+    ): void {
       const present = value !== null && value !== '' ? value : null;
       switch (name) {
         case 'action':
           if (present) player.play(present);
           return;
         case 'direction':
-          player.setDirection(present ?? this.defaultDirection());
+          player.setDirection(present ?? this.defaultDirection(bundle));
           return;
         case 'outfit':
           player.setOutfit(present);
@@ -362,16 +373,19 @@ export function definePxsRig(): boolean {
       dispatch.call(this, new Ctor(type, { detail }));
     }
 
-    private defaultDirection(): string {
-      const bundle = this.rigValue;
+    private defaultDirection(bundle: RigCharacterBundle | null = this.rigValue): string {
       if (!bundle) return 'R';
       return createRigPlayer(bundle).step(0).direction;
     }
 
     private startController(): void {
-      this.ensureController();
-      this.controller?.start();
-      this.renderPausedFrame();
+      if (!this.rigValue) return;
+      if (this.controllerValue) {
+        this.controllerValue.start();
+        this.renderPausedFrame();
+        return;
+      }
+      this.mountController(this.rigValue);
     }
 
     private renderPausedFrame(): void {
@@ -399,14 +413,9 @@ export function definePxsRig(): boolean {
       return this.canvas;
     }
 
-    private ensureController(): void {
-      if (this.controller || !this.rigValue) return;
-      const bundle = this.rigValue;
+    private mountController(bundle: RigCharacterBundle): void {
       const canvas = this.ensureCanvas();
       const context = canvas.getContext('2d');
-      if (canvas.width !== bundle.cell) canvas.width = bundle.cell;
-      if (canvas.height !== bundle.cell) canvas.height = bundle.cell;
-      this.applyScale();
       const paint = (frame: RgbaSprite): void => {
         if (this.controllerValue !== controller || this.context !== context) return;
         if (!context) return;
@@ -425,18 +434,35 @@ export function definePxsRig(): boolean {
         vfxBank: this.vfxBankValue ?? undefined,
         showVfx: this.showVfxValue,
       });
-      for (const name of PXS_RIG_PLAYER_ATTRIBUTES) {
-        const value = this.getAttribute(name);
-        if (value === null && PXS_RIG_SLOT_ATTRIBUTES[name] === true) continue;
-        this.applyAttribute(controller.player, name, value);
+      let nextScale: number;
+      let initialFrame: RgbaSprite;
+      try {
+        for (const name of PXS_RIG_PLAYER_ATTRIBUTES) {
+          const value = this.getAttribute(name);
+          if (value === null && PXS_RIG_SLOT_ATTRIBUTES[name] === true) continue;
+          this.applyAttribute(controller.player, name, value, bundle);
+        }
+        nextScale = this.parseScale(this.getAttribute('scale'));
+        initialFrame = controller.player.renderFrame();
+      } catch (error) {
+        controller.stop();
+        throw error;
       }
-      this.attributeChangedCallback('scale', null, this.getAttribute('scale'));
+      // Commit only after candidate build, attribute replay, scale check, and initial frame succeed.
+      this.releaseController();
+      this.rigValue = bundle;
+      this.scale = nextScale;
       this.context = context;
       this.controllerValue = controller;
       this.drawCurrentFrame = () => {
         if (this.controllerValue !== controller || this.context !== context) return;
         paint(controller.player.renderFrame());
       };
+      if (canvas.width !== initialFrame.width) canvas.width = initialFrame.width;
+      if (canvas.height !== initialFrame.height) canvas.height = initialFrame.height;
+      this.applyScale();
+      controller.start();
+      this.renderPausedFrame();
     }
 
     private applyScale(): void {

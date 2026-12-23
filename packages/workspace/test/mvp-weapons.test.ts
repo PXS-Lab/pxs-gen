@@ -71,7 +71,7 @@ async function buildMultiSlotFixture(): Promise<RigCharacterBundle> {
       grip: spec.grip,
       compatibleSlots: [...spec.compatibleSlots],
       socket: spec.grip === 'float' ? 'weapon_float' : 'hand_R',
-      mount: spec.grip === 'float' ? 'weapon_float' as SerializedGear['mount'] : 'weapon_grip',
+      mount: spec.grip === 'float' ? 'weapon_float' : 'weapon_grip',
     };
   }
   const actions: Record<string, SerializedActionSingle> = {};

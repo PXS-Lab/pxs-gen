@@ -779,9 +779,9 @@ function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype, preserveA
   const stripRgba = new Uint8Array(cell * 4 * cell * 4), leaks: number[] = [], vars: number[] = [];
   const frameStats: Array<FrameStat | undefined> = new Array(4);
   const pending: Array<{
-    slot: Uint8Array; bg: Uint8Array; x0s: number; x1s: number; y0s: number; y1s: number; dx: number;
+    slot: Uint8Array; bg: Uint8Array; x0s: number; x1s: number; y0s: number; y1s: number; dx: number; liftVpx: number;
   } | null> = new Array(4).fill(null);
-  // Air-lifted cards keep a shared vertical anchor so airborne frames stay above the grounded baseline.
+  // Air-lifted cards record each frame's offset above the strip baseline while sampling inside its own bbox so tall frames are never pre-cropped.
   let stripMaxY = -Infinity;
   if (preserveAirLift) {
     for (let i = 0; i < 4; i += 1) {
@@ -803,8 +803,7 @@ function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype, preserveA
       if (lx < minX) minX = lx; if (lx > maxX) maxX = lx; if (y < minY) minY = y; if (y > maxY) maxY = y;
     }
     if (maxX < minX) { frameStats[i] = { frame: i + 1, h: 0, w: 0, footY: null }; continue; }
-    const anchorMaxY = preserveAirLift ? stripMaxY : maxY;
-    const xOrigin = sxLo + 0.5 * (minX + maxX) - vw * 0.5 * stepX, yOrigin = anchorMaxY + 0.5 - (vh - 2) * stepY;
+    const xOrigin = sxLo + 0.5 * (minX + maxX) - vw * 0.5 * stepX, yOrigin = maxY + 0.5 - (vh - 2) * stepY;
     const xsByIx = Array.from({ length: 16 }, (_, ix) => Int32Array.from({ length: vw }, (_, x) => clamp(Math.round(xOrigin + (x + (ix + 0.5) / 16) * stepX), sxLo, sxHi)));
     const ysByIy = Array.from({ length: 16 }, (_, iy) => Int32Array.from({ length: vh }, (_, y) => clamp(Math.round(yOrigin + (y + (iy + 0.5) / 16) * stepY), 0, H - 1)));
     let bestScore = -Infinity, bestIx = 8, bestIy = 8;
@@ -858,13 +857,13 @@ function extract4FramesAutoPitch(img: RgbaImage, archetype: Archetype, preserveA
     let hxSum = 0, hxCount = 0;
     for (let y = y0s; y < Math.min(vh, y0s + bandH); y += 1) for (let x = x0s; x <= x1s; x += 1) if (!bg[y * vw + x]) { hxSum += x; hxCount += 1; }
     const dx = Math.round(cell * 0.5 - (hxCount > 0 ? hxSum / hxCount : 0));
-    pending[i] = { slot, bg, x0s, x1s, y0s, y1s, dx };
+    const liftVpx = preserveAirLift ? Math.round((stripMaxY - maxY) / stepY) : 0;
+    pending[i] = { slot, bg, x0s, x1s, y0s, y1s, dx, liftVpx };
   }
-  const maxY1 = pending.reduce((max, entry) => (entry && entry.y1s > max ? entry.y1s : max), -Infinity);
   for (let i = 0; i < 4; i += 1) {
     const entry = pending[i];
     if (!entry) continue;
-    const rawDy = preserveAirLift ? footY - maxY1 : footY - entry.y1s;
+    const rawDy = preserveAirLift ? footY - entry.y1s - entry.liftVpx : footY - entry.y1s;
     const dy = Math.max(rawDy, -entry.y0s);
     const cellRgba = new Uint8Array(cell * cell * 4);
     for (let y = entry.y0s; y <= entry.y1s; y += 1) {

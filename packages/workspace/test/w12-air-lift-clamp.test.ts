@@ -136,3 +136,78 @@ test('preserveAirLift clamps dy so top-edge airborne crown pixels are never clip
   assert.equal(bounds[3]!.y1 - bounds[2]!.y1, 3, 'non-clamped frames preserve exact relative air-lift');
   assert.ok(bounds[2]!.y1 < bounds[0]!.y1, 'frame 2 stays lifted above grounded frame 0');
 });
+
+test('preserveAirLift samples tall airborne frames inside their own bbox without pre-cropping', () => {
+  const cfg = ARCH_GRID.side_chibi_64;
+  const [gw, gh] = cfg.grid;
+  const s = 10;
+  const width = gw * s;
+  const height = gh * s;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) {
+    rgba[i * 4] = MAGENTA[0];
+    rgba[i * 4 + 1] = MAGENTA[1];
+    rgba[i * 4 + 2] = MAGENTA[2];
+    rgba[i * 4 + 3] = 255;
+  }
+
+  const paintVirtual = (vx: number, vy: number, color: Rgb): void => {
+    const x0 = vx * s;
+    const x1 = (vx + 1) * s - 1;
+    const y0 = vy * s;
+    const y1 = (vy + 1) * s - 1;
+    for (let y = Math.max(0, y0); y <= Math.min(height - 1, y1); y += 1) {
+      for (let x = Math.max(0, x0); x <= Math.min(width - 1, x1); x += 1) {
+        const idx = (y * width + x) * 4;
+        rgba[idx] = color[0];
+        rgba[idx + 1] = color[1];
+        rgba[idx + 2] = color[2];
+        rgba[idx + 3] = 255;
+      }
+    }
+  };
+
+  // Frame 1 spans vy 32..87 (56vpx tall) lifted 20vpx above stripMaxY=107 -> total span 76vpx (> 62vpx).
+  const specs: Array<{ top: number; bottom: number; crownMarker?: boolean }> = [
+    { top: 83, bottom: 107 }, // grounded low at H-1
+    { top: 32, bottom: 87, crownMarker: true }, // tall 56vpx lifted by 20vpx (span 76vpx)
+    { top: 78, bottom: 102 }, // airborne mid, not top-clamped (lift=5)
+    { top: 81, bottom: 105 }, // airborne low, not top-clamped (lift=2)
+  ];
+
+  for (let f = 0; f < 4; f += 1) {
+    const cx = cfg.centers[f]!;
+    const spec = specs[f]!;
+    for (let vy = spec.top; vy <= spec.bottom; vy += 1) {
+      for (let vx = cx - 5; vx <= cx + 5; vx += 1) {
+        const border = vx === cx - 5 || vx === cx + 5 || vy === spec.top || vy === spec.bottom;
+        const color = border ? INK : spec.crownMarker && vy === spec.top + 1 ? CROWN : BODY;
+        paintVirtual(vx, vy, color);
+      }
+    }
+  }
+
+  const res = extractNb3({ width, height, rgba }, {
+    archetype: 'side_chibi_64',
+    layout: '1x4',
+    autoPitch: true,
+    preserveAirLift: true,
+  });
+
+  const bounds = [0, 1, 2, 3].map((i) => opaqueRowsOfFrame(res.strip, res.cell, i));
+  for (let i = 0; i < 4; i += 1) {
+    assert.ok(bounds[i]!.y0 >= 0, `frame ${i + 1} y0=${bounds[i]!.y0} must be >= 0`);
+    assert.equal(res.frames[i]!.y0, bounds[i]!.y0);
+    assert.equal(res.frames[i]!.y1, bounds[i]!.y1);
+  }
+
+  assert.equal(bounds[0]!.y1, cfg.foot_y, 'grounded frame remains at foot_y');
+  assert.equal(bounds[1]!.y0, 0, 'tall airborne frame clamps cleanly to y0=0');
+  assert.equal(bounds[1]!.h, 56, 'tall airborne frame keeps full 56px height without pre-cropping');
+  assert.deepEqual(centerPixelOfRow(res.strip, res.cell, 1, 0), [...INK, 255], 'top outline crown row preserved');
+  assert.deepEqual(centerPixelOfRow(res.strip, res.cell, 1, 1), [...CROWN, 255], 'crown marker row preserved');
+  assert.ok(bounds[2]!.y0 > 0 && bounds[3]!.y0 > 0, 'frames 2 and 3 are not top-clamped');
+  assert.equal(bounds[0]!.y1 - bounds[2]!.y1, 5, 'frame 2 preserves exact 5px air lift');
+  assert.equal(bounds[0]!.y1 - bounds[3]!.y1, 2, 'frame 3 preserves exact 2px air lift');
+  assert.equal(bounds[3]!.y1 - bounds[2]!.y1, 3, 'non-clamped frames preserve exact relative air lift');
+});

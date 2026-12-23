@@ -263,7 +263,7 @@ export interface RawOutfitInput {
   directionRawPaths?: Record<string, Record<string, string | readonly string[]>>;
   /** Outfit composition mode; defaults to 'layered'. */
   composition?: 'complete' | 'layered';
-  /** Target palette size for this outfit (clamped to [8, 24]). Defaults to 24 for 'complete', 16 for 'layered'. */
+  /** Target palette size for this outfit; must be an integer in [8, 24] (values outside the range are rejected). Defaults to 24 for 'complete', 16 for 'layered'. */
   paletteColors?: number;
   /** Outfit coverage; defaults to 'body'. */
   coverage?: 'body' | 'full_head';
