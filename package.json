@@ -2,7 +2,7 @@
   "name": "pxs-gen",
   "version": "0.1.0-alpha.1",
   "type": "module",
-  "description": "NB3-Rig pixel character pipeline with layered rig runtime, Canvas 2D adapter, CLI, exporter and static Viewer",
+  "description": "PXS-Rig pixel character pipeline with layered rig runtime, Canvas 2D adapter, CLI, exporter and static Viewer",
   "license": "MIT",
   "homepage": "https://github.com/PXS-Lab/pxs-gen#readme",
   "bugs": {
@@ -13,7 +13,7 @@
     "url": "git+https://github.com/PXS-Lab/pxs-gen.git"
   },
   "keywords": [
-    "nb3-rig",
+    "pxs-rig",
     "pixel-art",
     "character",
     "rig",

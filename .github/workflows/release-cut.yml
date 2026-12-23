@@ -92,14 +92,17 @@ jobs:
           fi
           if [[ -f CHANGELOG.md ]]; then
             changelog_args="--tag $tag --unreleased --prepend CHANGELOG.md"
+            changelog_output="/tmp/release-changelog-new.md"
           else
-            changelog_args="--tag $tag --unreleased --output CHANGELOG.md"
+            changelog_args="--tag $tag --unreleased"
+            changelog_output="CHANGELOG.md"
           fi
           {
             echo "version=$version"
             echo "tag=$tag"
             echo "dist_tag=$dist_tag"
             echo "changelog_args=$changelog_args"
+            echo "changelog_output=$changelog_output"
           } >> "$GITHUB_OUTPUT"
 
       - name: Update CHANGELOG.md with git-cliff
@@ -109,7 +112,7 @@ jobs:
           args: ${{ steps.ver.outputs.changelog_args }}
           github_token: ${{ github.token }}
         env:
-          OUTPUT: CHANGELOG.md
+          OUTPUT: ${{ steps.ver.outputs.changelog_output }}
 
       - name: Generate single-release notes for PR body
         id: notes
@@ -125,6 +128,10 @@ jobs:
         run: |
           if [[ -e git-cliff ]]; then
             echo "::error::Unexpected git-cliff/ artifact directory in workspace"
+            exit 1
+          fi
+          if ! grep -Fq "## [${{ steps.ver.outputs.version }}]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md was not updated with version ${{ steps.ver.outputs.version }}"
             exit 1
           fi
           npm run typecheck
