@@ -23,6 +23,7 @@ import {
   type EquipmentSlotLoadout,
   type HairLayerSprites,
   type RigCharacterBundle,
+  type RigPlayer,
   type RgbaSprite,
   type SocketId,
   type SerializedAction,
@@ -1043,6 +1044,7 @@ interface DemoStubElement {
   querySelector(selector: string): DemoStubElement | null;
   rig?: unknown;
   controller?: { player: ReturnType<typeof createRigPlayer> } | null;
+  readonly player: RigPlayer | null;
   setAttributeLog: [string, string][];
   _controller: { player: ReturnType<typeof createRigPlayer> } | null;
   _canvas: DemoStubElement;
@@ -1098,6 +1100,7 @@ async function runDemoScript(options: { handlessQuadSchema: BundleSlotSchema }):
       setAttributeLog: [],
       _controller: null,
       _canvas: { width: 64, height: 64, style: {} } as unknown as DemoStubElement,
+      get player() { return this._controller?.player ?? null; },
       setAttribute(name, value) {
         this.attrs[name] = String(value);
         this.setAttributeLog.push([name, String(value)]);
