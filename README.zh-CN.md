@@ -105,7 +105,7 @@ const sprite = player.renderFrame();
 
 ## 已发布角色目录与压缩
 
-8 套内置角色（默认 `side_chibi_64_mvp`）覆盖 10 个 `RIG_PROFILES` 中的 8 个：`side_chibi_64`、`chibi_32`、`chibi_32_iso8`、`cozy_48`、`cozy_48_iso8`、`studio_64`、`studio_64_iso8`、`heroic_128`、`heroic_128_iso8`、`quad_pet_64`。全部采用 `composition: 'complete'`（24 色服装、省略 `hairLayers`、显式 `slotSchema`、`rle-b64/1`）；`base` 在 `side_chibi_64_mvp`/`quad_pet_64_shiba` 为 24 色，其余六套为 16 色。方向：`side2`（`R`/`L`）、`topdown4`（`S`/`E`/`N`/`W`）、`iso8`/`quad_iso8`（五方向镜像八方向）。[`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) 含 19 个 `rle-b64/1` VFX 资产（50,024 B）。
+8 套内置角色（默认 `side_chibi_64_mvp`）使用 8 个已发布 profile（`side_chibi_64`、`cozy_48`、`studio_64`、`cozy_48_iso8`、`studio_64_iso8`、`chibi_32_iso8`、`heroic_128`、`quad_pet_64`）；`RIG_PROFILES` 另定义 2 个未随包发布角色的 profile（`chibi_32`、`heroic_128_iso8`）。全部采用 `composition: 'complete'`（24 色服装、省略 `hairLayers`、显式 `slotSchema`、`rle-b64/1`）；`base` 在 `side_chibi_64_mvp`/`quad_pet_64_shiba` 为 24 色，其余六套为 16 色。方向：`side2`（`R`/`L`）、`topdown4`（`S`/`E`/`N`/`W`）、`iso8`/`quad_iso8`（五方向镜像八方向）。[`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) 含 19 个 `rle-b64/1` VFX 资产（50,024 B）。
 
 | 角色 id | Profile | 单元格 | 图层数 | `rle-b64/1` 字节数 | 动作数 | 服装 / 装备 / `slotSchema` 插槽 |
 |---|---|---|---:|---:|---:|---|
@@ -140,7 +140,7 @@ const sprite = player.renderFrame();
 | 自省查询 | `getState()`、`getSlots()`、`getSchema()`、`getDirections()`、`getPalettes()`、`getAvailableActions()` |
 
 - **加载与参数：** `loadRig` 校验 `pxs-rig-character/1` 与非空 `actions`；`loadVfxBank` 校验 `vfx-bank/1`（`rle-b64/1` 图条）。`createRigPlayer` 支持 `action`、`direction`、`outfit`、`loadout`、`weapon`、`hat`、`palette`、`hairMode`、`carryMode`、`unifiedOutline`、`vfxBank`、`showVfx`、`speed`、`slotOverrides`。
-- **槽位、DNF 与 `full_head`：** `resolveSlotSchema(bundle)` 为未声明角色回退五插槽人形 `LEGACY_SLOT_SCHEMA`。8 套内置角色均无 `taxonomy.requirements`（`primaryWeaponSlot` 在 5 套为 `'weapon_float'`，其余 `cozy_48_*` 与 `heroic_128_pilot` 为 `null`）。自定义角色保留 `hand_R`/`hand_L`/`weapon_float` 并发、`2h` 清空（`reservedByTwoHand`，不清 `weapon_float`）、`dual` 与 DNF `evaluateActionAvailability`。`coverage: 'full_head'` 默认 `headOcclude: 'full'` 与 `suppressesHeadgear: true`（保留已选 id）。内置头饰全用 `hairMode: 'accessory'`，仍支持 `'hat'` 与已弃用 `'helmet'`。
+- **槽位、DNF 与 `full_head`：** `resolveSlotSchema(bundle)` 为未声明角色回退五插槽人形 `LEGACY_SLOT_SCHEMA`。8 套内置角色均省略 `taxonomy.requirements`，但默认战斗规则推导仍生效（`side_chibi_64_mvp` 的 `cast` 需装备 `weapon_float` 后解锁）；`primaryWeaponSlot` 在 5 套为 `'weapon_float'`，其余 `cozy_48_*` 与 `heroic_128_pilot` 为 `null`。自定义角色保留 `hand_R`/`hand_L`/`weapon_float` 并发、`2h` 清空（`reservedByTwoHand`，不清 `weapon_float`）、`dual` 与 DNF `evaluateActionAvailability`。`coverage: 'full_head'` 默认 `headOcclude: 'full'` 与 `suppressesHeadgear: true`（保留已选 id）。内置头饰全用 `hairMode: 'accessory'`，仍支持 `'hat'` 与已弃用 `'helmet'`。
 - **VFX 与 `MountKind`：** 绑定取自 `action.taxonomy.vfxRefs`（覆盖项 `vfx[actionId]` 优先）；`showVfx` 默认 `bundle.showVfx ?? true`。`MountKind` 含 `'weapon_grip' | 'weapon_float' | 'headwear' | 'back'`。
 
 ## Character Studio Viewer

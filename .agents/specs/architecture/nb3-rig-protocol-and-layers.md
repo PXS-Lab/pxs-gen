@@ -29,7 +29,7 @@ The shipped `side_chibi_64` profile uses a 64×64 cell, a 64×80 viewport with `
 | `heroic_128_pilot` | `heroic_128` | 128×128 | 52 | 234,496 | 1 (`walk`) | `paladin_armor` (default, `body`), `paladin_helm_armor` (`full_head`) | none (`{}`) | `paladin_circlet` (`accessory`) | `['back', 'head_top']` / `null` |
 | `quad_pet_64_shiba` | `quad_pet_64` | 64×64 | 48 | 141,885 | 1 (`walk`) | `adventure_bandana` (`body`) | `mini_pack` (`back`), `spirit_bell` (`weapon_float`) | `tiny_crown` (`accessory`) | `['weapon_float', 'back', 'head_top']` / `'weapon_float'` |
 
-`side_chibi_64_mvp` declares 14 weapon-independent actions (56 frames): `idle`, `walk`, `run`, `walk_exhausted`, `skid`, `jump`, `fall`, `roll`, `guard`, `parry_recoil`, `hit`, `death`, `attack_unarmed` and `cast`. None of the eight shipped bundles serialize `taxonomy.requirements` (`reqActions: []`).
+`side_chibi_64_mvp` declares 14 actions (56 frames): `idle`, `walk`, `run`, `walk_exhausted`, `skid`, `jump`, `fall`, `roll`, `guard`, `parry_recoil`, `hit`, `death`, `attack_unarmed` and `cast`. None of the eight shipped bundles serialize `taxonomy.requirements`, though `inferActionRequirements` still applies to combat actions (`attack_unarmed` stays unlocked on `side_chibi_64_mvp` with no hand slots; `cast` requires `weapon_float` equipped).
 
 ### Equipment slots and `slotSchema`
 
