@@ -89,6 +89,24 @@ function requireMountRig(): MountRig {
 const sideRig = JSON.parse(
   readFileSync(new URL('../../workspace/rigs/side_chibi_64_mvp/rig.json', import.meta.url), 'utf8'),
 ) as RigCharacterBundle;
+const legacySideRig = (() => {
+  const next = structuredClone(sideRig);
+  delete next.slotSchema;
+  const grimoire = next.weapons.spirit_grimoire!;
+  next.weapons = {
+    spirit_grimoire: structuredClone(grimoire),
+    iron_sword: {
+      ...structuredClone(grimoire),
+      id: 'iron_sword',
+      label: 'Iron Sword',
+      socket: 'hand_R',
+      weaponClass: 'sword',
+      grip: '1h',
+      compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
+    },
+  };
+  return next;
+})();
 const workspaceVfxBank = JSON.parse(
   readFileSync(new URL('../../workspace/vfx/vfx-bank.json', import.meta.url), 'utf8'),
 ) as VfxBank;
@@ -181,7 +199,7 @@ test('mountRig applies initial action, direction, loadout, speed, vfxBank and sh
   const scheduler = new MockScheduler();
   const canvas = new MockCanvas();
   const seen: { frame: RgbaSprite; state: RigRenderState }[] = [];
-  const bundle = withVfxRef(sideRig, 'walk');
+  const bundle = withVfxRef(legacySideRig, 'walk');
   const playerOptions: RigPlayerOptions = {
     action: 'walk',
     direction: 'L',

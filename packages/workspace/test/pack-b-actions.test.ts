@@ -128,11 +128,32 @@ test('Pack B action IDs are character-neutral and Vera source names appear only 
   }
 });
 
-test('shipped rig preserves authored Pack B taxonomies', async () => {
+test('shipped MVP rig retires all weapon-locked Pack B actions', async () => {
   const rig = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
   for (const expected of PACK_B_ACTIONS) {
-    assert.ok(rig.actions[expected.id], `${expected.id} must be compiled`);
-    const compiled = rig.actions[expected.id]!.taxonomy;
+    assert.equal(Object.hasOwn(rig.actions, expected.id), false, `${expected.id} retired from MVP rig`);
+  }
+});
+
+test('synthetic Pack B bundle preserves authored taxonomies and resolves canonical IDs and Vera aliases', async () => {
+  const baseRig = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
+  const templateAction = baseRig.actions.cast!;
+  const actions: RigCharacterBundle['actions'] = {};
+  for (const expected of PACK_B_ACTIONS) {
+    const spec = await loadAction(expected.id);
+    const taxonomy = spec.taxonomy as NonNullable<typeof templateAction.taxonomy>;
+    const requirements = inferActionRequirements(expected.id, { ...taxonomy, requirements: undefined });
+    actions[expected.id] = {
+      ...structuredClone(templateAction),
+      id: expected.id,
+      taxonomy: { ...taxonomy, ...(requirements === undefined ? {} : { requirements }) },
+    };
+  }
+  const synthetic: RigCharacterBundle = { ...structuredClone(baseRig), id: 'synthetic_pack_b', actions };
+
+  for (const expected of PACK_B_ACTIONS) {
+    assert.ok(synthetic.actions[expected.id], `${expected.id} must be present`);
+    const compiled = synthetic.actions[expected.id]!.taxonomy;
     assert.ok(compiled, `${expected.id} compiled taxonomy`);
     const { requirements, ...authored } = compiled;
     assert.deepEqual(authored, (await loadAction(expected.id)).taxonomy, `${expected.id} compiled taxonomy`);
@@ -141,16 +162,10 @@ test('shipped rig preserves authored Pack B taxonomies', async () => {
       inferActionRequirements(expected.id, { ...compiled, requirements: undefined }),
       `${expected.id} compiled requirements`,
     );
-  }
-});
-
-test('runtime canonical IDs, action keys, and Vera aliases resolve to Pack B actions', async () => {
-  const rig = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
-  for (const expected of PACK_B_ACTIONS) {
     if (expected.canonicalId === undefined) continue;
     assert.ok(expected.veraSource, `${expected.id} must declare its Vera source alias`);
-    assert.equal(resolveActionId(rig, expected.canonicalId), expected.id, `${expected.canonicalId} canonical resolution`);
-    assert.equal(resolveActionId(rig, expected.id), expected.id, `${expected.id} exact-key resolution`);
-    assert.equal(resolveActionId(rig, expected.veraSource), expected.id, `${expected.veraSource} legacy-alias resolution`);
+    assert.equal(resolveActionId(synthetic, expected.canonicalId), expected.id, `${expected.canonicalId} canonical resolution`);
+    assert.equal(resolveActionId(synthetic, expected.id), expected.id, `${expected.id} exact-key resolution`);
+    assert.equal(resolveActionId(synthetic, expected.veraSource), expected.id, `${expected.veraSource} legacy-alias resolution`);
   }
 });

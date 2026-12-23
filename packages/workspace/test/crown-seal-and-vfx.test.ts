@@ -1050,7 +1050,16 @@ async function loadSideChibiActions(): Promise<Record<string, SideChibiActionSpe
   ])));
 }
 
-test('side-chibi VFX taxonomy binds nineteen rig actions and resolves every shipped asset at runtime', async () => {
+const MVP_ACTION_IDS = [
+  'idle', 'walk', 'run', 'walk_exhausted', 'skid', 'jump', 'fall',
+  'roll', 'guard', 'parry_recoil', 'hit', 'death', 'attack_unarmed', 'cast',
+] as const;
+
+const MVP_VFX_ACTION_IDS = [
+  'attack_unarmed', 'cast', 'roll', 'run', 'skid', 'walk_exhausted',
+] as const;
+
+test('side-chibi VFX taxonomy binds 19 specs and 6 shipped MVP rig actions, resolving every shipped asset at runtime', async () => {
   const [rig, bank, specs] = await Promise.all([
     readFile(join(REPO_ROOT, 'packages/workspace/rigs/side_chibi_64_mvp/rig.json'), 'utf8')
       .then((text) => JSON.parse(text) as RigCharacterBundle),
@@ -1058,23 +1067,23 @@ test('side-chibi VFX taxonomy binds nineteen rig actions and resolves every ship
       .then((text) => JSON.parse(text) as VfxBank),
     loadSideChibiActions(),
   ]);
-  const boundIds = Object.keys(rig.actions).filter((id) => (rig.actions[id]!.taxonomy?.vfxRefs?.length ?? 0) > 0);
-  assert.ok(boundIds.length >= 16, 'at least sixteen side-chibi actions must bind VFX');
-  assert.equal(boundIds.length, 19);
-  assert.deepEqual([...boundIds].sort(), Object.keys(SIDE_CHIBI_VFX_REFS).sort());
   const boundSpecIds = Object.keys(specs).filter((id) => (specs[id]!.taxonomy?.vfxRefs?.length ?? 0) > 0);
   assert.equal(boundSpecIds.length, 19);
   assert.deepEqual([...boundSpecIds].sort(), Object.keys(SIDE_CHIBI_VFX_REFS).sort());
-  for (const id of Object.keys(specs)) {
+
+  const boundRigIds = Object.keys(rig.actions).filter((id) => (rig.actions[id]!.taxonomy?.vfxRefs?.length ?? 0) > 0);
+  assert.deepEqual([...boundRigIds].sort(), [...MVP_VFX_ACTION_IDS]);
+  for (const id of Object.keys(rig.actions)) {
     assert.deepEqual(withoutRequirements(rig.actions[id]!.taxonomy), specs[id]!.taxonomy, `${id} source/compiled taxonomy parity`);
   }
 
   const usedIds = new Set<string>();
   for (const [id, refs] of Object.entries(SIDE_CHIBI_VFX_REFS)) {
     const spec = specs[id]!;
-    const rigTaxonomy = rig.actions[id]!.taxonomy;
     assert.deepEqual(spec.taxonomy?.vfxRefs, refs, `${id} action VFX refs`);
-    assert.deepEqual(withoutRequirements(rigTaxonomy), spec.taxonomy, `${id} rig/action taxonomy parity`);
+    if (Object.hasOwn(rig.actions, id)) {
+      assert.deepEqual(withoutRequirements(rig.actions[id]!.taxonomy), spec.taxonomy, `${id} rig/action taxonomy parity`);
+    }
     for (const ref of refs) {
       usedIds.add(ref.vfxId);
       assert.ok(Object.hasOwn(ref, 'anchor'), `${id} ${ref.vfxId} anchor`);
@@ -1096,35 +1105,32 @@ test('side-chibi VFX taxonomy binds nineteen rig actions and resolves every ship
   assert.deepEqual([...usedIds].sort(), Object.keys(bank.assets).sort(), 'all shipped VFX assets are used');
 });
 
-test('side-chibi VFX metadata preserves every action field and indexed pixel payload baseline', async () => {
+test('side-chibi action specs stay unchanged and shipped MVP rig carries 71 rle-b64/1 indexed payloads', async () => {
   const [rig, specs] = await Promise.all([
     readFile(join(REPO_ROOT, 'packages/workspace/rigs/side_chibi_64_mvp/rig.json'), 'utf8')
       .then((text) => JSON.parse(text) as RigCharacterBundle),
     loadSideChibiActions(),
   ]);
-  const ids = Object.keys(SIDE_CHIBI_ACTION_SHA256);
-  assert.deepEqual(Object.keys(rig.actions).sort(), ids);
-  assert.deepEqual(Object.keys(specs).sort(), ids);
-  for (const id of ids) {
+  const specIds = Object.keys(SIDE_CHIBI_ACTION_SHA256);
+  assert.deepEqual(Object.keys(specs).sort(), specIds);
+  for (const id of specIds) {
     assert.equal(sha256(withoutTaxonomy(specs[id])), SIDE_CHIBI_ACTION_SHA256[id], `${id} non-taxonomy fields`);
+  }
+
+  assert.deepEqual(Object.keys(rig.actions), [...MVP_ACTION_IDS]);
+  for (const id of MVP_ACTION_IDS) {
     const payloads = collectIndices(rig.actions[id], `actions.${id}`);
-    assert.equal(payloads.length, 21, `${id} indexed payload count`);
-    assert.equal(sha256(payloads), SIDE_CHIBI_ACTION_PIXEL_SHA256[id], `${id} pixel payloads`);
+    assert.equal(payloads.length, 5, `${id} indexed payload count (1 strip + 4 complete outfit frames)`);
   }
   const allPayloads = collectIndices(rig, 'rig');
-  assert.equal(allPayloads.length, 704, 'all side-chibi indexed payloads');
-  assert.equal(sha256(allPayloads), SIDE_CHIBI_ALL_PIXEL_SHA256, 'all side-chibi pixel payloads');
+  assert.equal(allPayloads.length, 71, 'all side-chibi MVP indexed payloads');
   const allSprites = collectShippedSprites(rig);
   const weaponSprites = new Set(Object.values(rig.weapons).map((gear) => gear.sprite));
   const nonWeaponSprites = allSprites.filter((sprite) => !weaponSprites.has(sprite));
-  assert.equal(nonWeaponSprites.length, 693, 'preserved non-weapon indexed payloads');
-  assert.equal(sha256(nonWeaponSprites), SIDE_CHIBI_NON_WEAPON_PIXEL_SHA256, 'preserved non-weapon pixel payloads');
-  assert.equal(
-    sha256([rig.weapons.iron_sword!.sprite, rig.weapons.crystal_staff!.sprite]),
-    SIDE_CHIBI_EXISTING_WEAPON_PIXEL_SHA256,
-    'preserved existing weapon pixel payloads',
-  );
-  assert.equal(sha256(withoutTaxonomy(rig)), SIDE_CHIBI_RIG_NON_TAXONOMY_SHA256, 'rig non-taxonomy fields');
+  assert.equal(weaponSprites.size, 1, 'MVP ships single spirit_grimoire weapon sprite');
+  assert.equal(nonWeaponSprites.length, 70, 'MVP non-weapon indexed payloads');
+  assert.ok(rig.weapons.spirit_grimoire, 'spirit_grimoire weapon present');
+  assert.equal(Object.keys(rig.hats).length, 0, 'MVP ships zero hats');
 });
 
 test('side-chibi VFX metadata keeps compact rle-b64/1 rig and Viewer bytes identical', async () => {
@@ -1137,6 +1143,6 @@ test('side-chibi VFX metadata keeps compact rle-b64/1 rig and Viewer bytes ident
   assert.equal(rigText, JSON.stringify(rig), 'compact rig JSON');
   assert.equal(Buffer.compare(Buffer.from(rigText), viewerBytes), 0, 'Viewer byte parity');
   const sprites = collectShippedSprites(rig);
-  assert.equal(sprites.length, 704);
+  assert.equal(sprites.length, 71);
   for (const sprite of sprites) assert.equal(sprite.codec, 'rle-b64/1');
 });

@@ -186,9 +186,54 @@ function loadRig(name: string): RigCharacterBundle {
 const sideRig = loadRig('side_chibi_64_mvp');
 const cozyRig = loadRig('cozy_48_pilot');
 const quadRig = loadRig('quad_pet_64_shiba');
-const sideRigWithHat = structuredClone(sideRig);
-sideRigWithHat.hats.cozy_hat = structuredClone(cozyRig.hats.cozy_hat!);
-sideRigWithHat.weapons.mini_pack = structuredClone(quadRig.weapons.mini_pack!);
+const sideRigWithHat = (() => {
+  const next = structuredClone(sideRig);
+  delete next.slotSchema;
+  delete next.outfits.adventurer_tunic?.composition;
+  const grimoire = next.weapons.spirit_grimoire!;
+  next.weapons = {
+    spirit_grimoire: structuredClone(grimoire),
+    iron_sword: {
+      ...structuredClone(grimoire),
+      id: 'iron_sword',
+      label: 'Iron Sword',
+      socket: 'hand_R',
+      weaponClass: 'sword',
+      grip: '1h',
+      compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
+    },
+    crystal_staff: {
+      ...structuredClone(grimoire),
+      id: 'crystal_staff',
+      label: 'Crystal Staff',
+      socket: 'hand_R',
+      weaponClass: 'staff',
+      grip: '1h',
+      compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
+    },
+    silver_rapier: {
+      ...structuredClone(grimoire),
+      id: 'silver_rapier',
+      label: 'Silver Rapier',
+      socket: 'hand_R',
+      weaponClass: 'rapier',
+      grip: '1h',
+      compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
+    },
+    mini_pack: structuredClone(quadRig.weapons.mini_pack!),
+  };
+  next.outfits = {
+    ...next.outfits,
+    mage_robe: { id: 'mage_robe', label: 'Mage Robe' },
+  };
+  for (const action of Object.values(next.actions)) {
+    if (action.outfits?.adventurer_tunic) {
+      action.outfits.mage_robe = structuredClone(action.outfits.adventurer_tunic);
+    }
+  }
+  next.hats.cozy_hat = structuredClone(cozyRig.hats.cozy_hat!);
+  return next;
+})();
 const studioRig = loadRig('studio_64_pilot');
 
 interface MockRigElement extends MockHTMLElement {
@@ -575,8 +620,8 @@ test('<pxs-rig> paused halts scheduling and disconnect stops it', () => {
 
 test('<pxs-rig> paused attribute changes render one immediate frame without extra rAF', () => {
   raf.reset();
-  const { element, context } = mountRig(sideRig, { paused: 'true' });
-  const expected = expectedPlayerFor(sideRig);
+  const { element, context } = mountRig(sideRigWithHat, { paused: 'true' });
+  const expected = expectedPlayerFor(sideRigWithHat);
   assert.equal(context.draws.length, 1, 'paused mount renders one initial frame');
   assert.deepEqual(Array.from(context.lastDraw.image.data), Array.from(expected.renderFrame().rgba));
   assert.equal(raf.requests, 0);
@@ -614,7 +659,7 @@ test('<pxs-rig> paused attribute changes render one immediate frame without extr
   element.disconnectedCallback();
 
   raf.reset();
-  const running = mountRig(sideRig);
+  const running = mountRig(sideRigWithHat);
   assert.equal(raf.requests, 1);
   running.element.setAttribute('outfit', 'mage_robe');
   assert.equal(running.context.draws.length, 0, 'pending rAF owns the next draw');

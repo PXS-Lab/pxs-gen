@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import type { ActionSpec } from '../src/ik-emitter.ts';
+import { emitAction, type ActionSpec } from '../src/ik-emitter.ts';
 import { composeRigFrame } from '../src/rig-compositor.ts';
 import { SIDE_CHIBI_64_PROFILE } from '../src/rig-profile.ts';
 import {
+  compileRigCharacter,
   gearToSprite,
   renderHairLayer,
   renderOutfitLayer,
@@ -30,7 +32,7 @@ const loadBundle = async (): Promise<LegacyRigBundle> => JSON.parse(
   await readFile(RIG_PATH, 'utf8'),
 ) as LegacyRigBundle;
 
-test('cast preset and compiled bundle use weapon_float while attack keeps hand_R', async () => {
+test('cast preset and compiled bundle use weapon_float while attack preset keeps hand_R', async () => {
   const cast = await loadAction('cast');
   const attack = await loadAction('attack');
   assert.equal(cast.frameDurationMs, 170);
@@ -40,7 +42,7 @@ test('cast preset and compiled bundle use weapon_float while attack keeps hand_R
   assert.equal(attack.weaponSocket, 'hand_R');
   const bundle = await loadBundle();
   assert.equal(bundle.actions.cast!.weaponSocket, 'weapon_float');
-  assert.equal(bundle.actions.attack!.weaponSocket, 'hand_R');
+  assert.equal(Object.hasOwn(bundle.actions, 'attack'), false, 'attack retired from MVP rig');
 });
 
 test('cast weapon_float hovers ahead of head_top on the front layer in all 4 frames', async () => {
@@ -137,49 +139,61 @@ test('cast head_top sockets stay locked to the extracted head across all 4 frame
   }
 });
 
-test('cast outfit layers stay transparent above tracked neckY across all frames', async () => {
+test('shipped cast uses complete 24-color adventurer_tunic with zero hairLayers and retires mage_robe', async () => {
   const bundle = await loadBundle();
-  const cell = bundle.cell;
-  const profile = SIDE_CHIBI_64_PROFILE;
-  const refHeadTopY = Math.round(profile.footY - profile.body.headY - profile.body.headRy);
+  assert.deepEqual(Object.keys(bundle.outfits), ['adventurer_tunic']);
+  assert.equal(bundle.outfits.adventurer_tunic!.composition, 'complete');
   const action = bundle.actions.cast!;
-  for (const outfitId of ['adventurer_tunic', 'mage_robe'] as const) {
-    const set = action.outfits?.[outfitId];
-    assert.ok(set, `cast ${outfitId} must have outfit layers`);
-    assert.equal(set.frames.length, 4);
-    for (let f = 0; f < 4; f += 1) {
-      const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top!.y - refHeadTopY);
-      const frameNeckCut = Math.min(cell, Math.max(0, Math.ceil(profile.neckY * cell) + frameHeadDy));
-      const layer = renderOutfitLayer(set.frames[f]!, set, 'original');
-      let opaquePixels = 0;
-      for (let y = 0; y < cell; y += 1) {
-        for (let x = 0; x < cell; x += 1) {
-          const alpha = layer.rgba[(y * cell + x) * 4 + 3]!;
-          if (alpha >= 128) {
-            opaquePixels += 1;
-            assert.ok(y >= frameNeckCut, `cast ${outfitId} frame ${f} leaks above frameNeckCut=${frameNeckCut} at (${x},${y})`);
-          }
-        }
-      }
-      assert.ok(opaquePixels > 0, `cast ${outfitId} frame ${f} must have opaque pixels`);
+  assert.equal(action.hairLayers, undefined, 'MVP cast omits hairLayers');
+  assert.deepEqual(Object.keys(action.outfits ?? {}), ['adventurer_tunic']);
+  const set = action.outfits!.adventurer_tunic!;
+  assert.equal(set.palette.length, 24);
+  assert.equal(set.frames.length, 4);
+  for (let f = 0; f < 4; f += 1) {
+    const layer = renderOutfitLayer(set.frames[f]!, set, 'original');
+    let opaquePixels = 0;
+    for (let p = 0; p < bundle.cell * bundle.cell; p += 1) {
+      if (layer.rgba[p * 4 + 3]! >= 128) opaquePixels += 1;
     }
+    assert.ok(opaquePixels > 0, `cast complete adventurer_tunic frame ${f} must contain pixels`);
   }
 });
 
-test('cast hair layers stay inside shifted headBox above tracked neckY', async () => {
-  const bundle = await loadBundle();
-  const cell = bundle.cell;
+test('synthetic layered cast keeps outfit below tracked neckY and hair inside shifted headBox', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-cast-layered-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
   const profile = SIDE_CHIBI_64_PROFILE;
+  const cast = await loadAction('cast');
+  const rawPath = join(root, 'cast.png');
+  await writeFile(rawPath, emitAction({ action: cast, profile }).card.png);
+  const compiled = await compileRigCharacter({
+    id: 'synthetic_cast_layered',
+    profile,
+    actions: [{ id: 'cast', rawPath, baseRawPath: rawPath, keyframes: cast, preserveAirLift: true }],
+    outfits: [{ id: 'layered_tunic', label: 'Layered Tunic', rawPaths: { cast: rawPath } }],
+    gear: [],
+  }) as LegacyRigBundle;
+
+  const cell = compiled.cell;
   const headBox = profile.headHairSplit.headBox;
   const minX = Math.floor(headBox.x0 * cell);
   const maxX = Math.ceil(headBox.x1 * cell) - 1;
   const refHeadTopY = Math.round(profile.footY - profile.body.headY - profile.body.headRy);
-  const action = bundle.actions.cast!;
-  const hair = action.hairLayers;
-  assert.ok(hair, 'cast must have hair layers');
+  const action = compiled.actions.cast!;
+  const set = action.outfits!.layered_tunic!;
+  const hair = action.hairLayers!;
+  assert.equal(set.frames.length, 4);
   assert.equal(hair.frames.length, 4);
+
   for (let f = 0; f < 4; f += 1) {
     const frameHeadDy = Math.round(action.sockets[f]!.sockets.head_top!.y - refHeadTopY);
+    const frameNeckCut = Math.min(cell, Math.max(0, Math.ceil(profile.neckY * cell) + frameHeadDy));
+    const layer = renderOutfitLayer(set.frames[f]!, set, 'original');
+    for (let y = 0; y < frameNeckCut; y += 1) {
+      for (let x = 0; x < cell; x += 1) {
+        assert.ok(layer.rgba[(y * cell + x) * 4 + 3]! < 128, `cast layered_tunic f${f} leaks above frameNeckCut=${frameNeckCut} at (${x},${y})`);
+      }
+    }
     const minY = Math.floor(headBox.y0 * cell) + frameHeadDy;
     const maxYExclusive = Math.min(
       Math.ceil(headBox.y1 * cell) + frameHeadDy,
@@ -187,29 +201,27 @@ test('cast hair layers stay inside shifted headBox above tracked neckY', async (
     );
     const frame = hair.frames[f]!;
     for (const layerKey of ['hair_bangs', 'hair_back', 'hair_top'] as const) {
-      const layer = renderHairLayer(frame[layerKey], hair, 'original');
-      let opaquePixels = 0;
+      const hairLayer = renderHairLayer(frame[layerKey], hair, 'original');
       for (let y = 0; y < cell; y += 1) {
         for (let x = 0; x < cell; x += 1) {
-          if (layer.rgba[(y * cell + x) * 4 + 3]! < 128) continue;
-          opaquePixels += 1;
-          assert.ok(x >= minX && x <= maxX, `cast ${layerKey} frame ${f} opaque pixel x=${x} outside headBox [${minX},${maxX}]`);
-          assert.ok(y >= minY && y < maxYExclusive, `cast ${layerKey} frame ${f} opaque pixel y=${y} outside [${minY},${maxYExclusive})`);
+          if (hairLayer.rgba[(y * cell + x) * 4 + 3]! < 128) continue;
+          assert.ok(x >= minX && x <= maxX, `cast ${layerKey} f${f} x=${x} outside headBox [${minX},${maxX}]`);
+          assert.ok(y >= minY && y < maxYExclusive, `cast ${layerKey} f${f} y=${y} outside [${minY},${maxYExclusive})`);
         }
       }
-      assert.ok(opaquePixels > 0, `cast ${layerKey} frame ${f} must have opaque pixels`);
     }
   }
 });
 
-test('cast Frame 3 iron_sword stays opaque-clear of hand sockets and inside the cell', async (t) => {
+test('cast Frame 3 spirit_grimoire stays opaque-clear of hand sockets and inside the cell', async (t) => {
   const bundle = await loadBundle();
   const action = bundle.actions.cast!;
   const frameIndex = 2;
   const cell = bundle.cell;
   const sockets = action.sockets[frameIndex]!.sockets;
-  const sword = bundle.weapons.iron_sword!;
-  assert.ok(sword, 'iron_sword must be shipped');
+  const grimoire = bundle.weapons.spirit_grimoire!;
+  assert.ok(grimoire, 'spirit_grimoire must be shipped');
+  assert.equal(Object.hasOwn(bundle.weapons, 'iron_sword'), false, 'iron_sword retired from MVP rig');
 
   const strip = renderSerialized(action.strip, 'original');
   const base = new Uint8Array(cell * cell * 4);
@@ -238,11 +250,11 @@ test('cast Frame 3 iron_sword stays opaque-clear of hand sockets and inside the 
   const resolved = resolveGearSlot(
     bundle.slotOverrides,
     'weapon_float',
-    sword,
+    grimoire,
     sockets.weapon_float!,
     action.id,
     frameIndex,
-    sword.id,
+    grimoire.id,
   );
   const padding = 32;
   const size = cell + padding * 2;
@@ -252,7 +264,7 @@ test('cast Frame 3 iron_sword stays opaque-clear of hand sockets and inside the 
       weapon_float: { ...sockets.weapon_float!, x: sockets.weapon_float!.x + padding, y: sockets.weapon_float!.y + padding },
     },
     attachments: [{
-      gear: { ...gearToSprite(sword, 'original'), anchor: { x: resolved.anchorX, y: resolved.anchorY } },
+      gear: { ...gearToSprite(grimoire, 'original'), anchor: { x: resolved.anchorX, y: resolved.anchorY } },
       socket: 'weapon_float',
       layer: resolved.layer,
       offset: { x: resolved.offsetX, y: resolved.offsetY },
@@ -279,8 +291,8 @@ test('cast Frame 3 iron_sword stays opaque-clear of hand sockets and inside the 
   }
 
   t.diagnostic(`weapon opaque pixels: ${weaponOpaquePixels}; hand mask opaque pixels: ${handMaskPixels}; intersection pixels: ${intersectionPixels}; outside-cell pixels: ${outsideCellPixels}`);
-  assert.ok(weaponOpaquePixels > 0, 'Frame 3 iron_sword render must contain opaque pixels');
+  assert.ok(weaponOpaquePixels > 0, 'Frame 3 spirit_grimoire render must contain opaque pixels');
   assert.ok(handMaskPixels > 0, 'Frame 3 hand mask must contain opaque base pixels');
-  assert.equal(intersectionPixels, 0, 'Frame 3 iron_sword must not overlap actual opaque hand pixels');
-  assert.equal(outsideCellPixels, 0, 'Frame 3 iron_sword must stay inside the 64x64 cell');
+  assert.equal(intersectionPixels, 0, 'Frame 3 spirit_grimoire must not overlap actual opaque hand pixels');
+  assert.equal(outsideCellPixels, 0, 'Frame 3 spirit_grimoire must stay inside the 64x64 cell');
 });

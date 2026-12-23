@@ -111,18 +111,50 @@ test('Pack A actions declare exact Taxonomy v1 metadata with combo.group chains'
   }
 });
 
-test('shipped rig preserves authored Pack A taxonomies', async () => {
+test('shipped MVP rig retains only weapon-independent attack_unarmed from Pack A with authored taxonomy', async () => {
   const rig = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
   for (const expected of PACK_A_ACTIONS) {
-    assert.ok(rig.actions[expected.id], `${expected.id} must be compiled`);
-    const compiled = rig.actions[expected.id]!.taxonomy;
-    assert.ok(compiled, `${expected.id} compiled taxonomy`);
+    if (expected.id === 'attack_unarmed') {
+      assert.ok(rig.actions[expected.id], `${expected.id} must be compiled`);
+      const compiled = rig.actions[expected.id]!.taxonomy;
+      assert.ok(compiled, `${expected.id} compiled taxonomy`);
+      const { requirements, ...authored } = compiled;
+      assert.deepEqual(authored, (await loadAction(expected.id)).taxonomy, `${expected.id} compiled taxonomy`);
+      assert.equal(requirements, undefined, `${expected.id} omits serialized requirements`);
+      assert.ok(
+        inferActionRequirements(expected.id, { ...compiled, requirements: undefined })?.length,
+        `${expected.id} inferred requirements`,
+      );
+    } else {
+      assert.equal(Object.hasOwn(rig.actions, expected.id), false, `${expected.id} retired from MVP rig`);
+    }
+  }
+});
+
+test('synthetic Pack A bundle preserves all nine authored taxonomies and inferred requirements', async () => {
+  const baseRig = JSON.parse(await readFile(RIG_PATH, 'utf8')) as RigCharacterBundle;
+  const templateAction = baseRig.actions.attack_unarmed!;
+  const actions: RigCharacterBundle['actions'] = {};
+  for (const expected of PACK_A_ACTIONS) {
+    const spec = await loadAction(expected.id);
+    const taxonomy = spec.taxonomy as NonNullable<typeof templateAction.taxonomy>;
+    const requirements = inferActionRequirements(expected.id, { ...taxonomy, requirements: undefined });
+    actions[expected.id] = {
+      ...structuredClone(templateAction),
+      id: expected.id,
+      taxonomy: { ...taxonomy, ...(requirements === undefined ? {} : { requirements }) },
+    };
+  }
+  const synthetic: RigCharacterBundle = { ...structuredClone(baseRig), id: 'synthetic_pack_a', actions };
+  for (const expected of PACK_A_ACTIONS) {
+    const compiled = synthetic.actions[expected.id]!.taxonomy;
+    assert.ok(compiled, `${expected.id} synthetic taxonomy`);
     const { requirements, ...authored } = compiled;
-    assert.deepEqual(authored, (await loadAction(expected.id)).taxonomy, `${expected.id} compiled taxonomy`);
+    assert.deepEqual(authored, (await loadAction(expected.id)).taxonomy, `${expected.id} authored parity`);
     assert.deepEqual(
       requirements,
       inferActionRequirements(expected.id, { ...compiled, requirements: undefined }),
-      `${expected.id} compiled requirements`,
+      `${expected.id} inferred requirements parity`,
     );
   }
 });

@@ -24,6 +24,107 @@ const SIDE = loadRig('side_chibi_64_mvp');
 const COZY = loadRig('cozy_48_pilot');
 const SIDE_WITH_HAT = (() => {
   const next = structuredClone(SIDE);
+  delete next.slotSchema;
+  const grimoire = next.weapons.spirit_grimoire!;
+  const makeSpriteVariant = (shiftIndex: number) => {
+    const raw = new Uint8Array(12 * 12).fill(grimoire.sprite.transparentIndex);
+    for (let y = 2; y < 10; y += 1) {
+      for (let x = 2; x < 10; x += 1) raw[y * 12 + x] = ((x + y + shiftIndex) % 3) + 1;
+    }
+    const encoded = encodeRigIndices(raw, 'rle-b64/1');
+    return {
+      ...structuredClone(grimoire.sprite),
+      width: 12,
+      height: 12,
+      codec: 'rle-b64/1' as const,
+      indices: encoded.data,
+    };
+  };
+  next.weapons = {
+    spirit_grimoire: structuredClone(grimoire),
+    iron_sword: {
+      ...structuredClone(grimoire),
+      id: 'iron_sword',
+      label: 'Iron Sword',
+      socket: 'hand_R',
+      weaponClass: 'sword',
+      grip: '1h',
+      compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
+      sprite: makeSpriteVariant(0),
+      targetSize: [12, 12],
+      anchor: { x: 6, y: 6 },
+      offset: { x: 0, y: 0 },
+    },
+    crystal_staff: {
+      ...structuredClone(grimoire),
+      id: 'crystal_staff',
+      label: 'Crystal Staff',
+      socket: 'hand_R',
+      weaponClass: 'staff',
+      grip: '1h',
+      compatibleSlots: ['hand_R', 'hand_L', 'weapon_float', 'back'],
+      sprite: makeSpriteVariant(2),
+      targetSize: [12, 12],
+      anchor: { x: 6, y: 6 },
+      offset: { x: 0, y: 0 },
+    },
+  };
+  next.outfits = {
+    adventurer_tunic: { id: 'adventurer_tunic', label: 'Adventurer Tunic' },
+    mage_robe: { id: 'mage_robe', label: 'Mage Robe' },
+  };
+  const topHairBytes = new Uint8Array(64 * 64).fill(24);
+  for (let y = 2; y < 10; y += 1) {
+    for (let x = 22; x < 42; x += 1) topHairBytes[y * 64 + x] = 4;
+  }
+  const topHairEncoded = encodeRigIndices(topHairBytes, 'raw-b64/1');
+  const bangsHairBytes = new Uint8Array(64 * 64).fill(24);
+  for (let y = 18; y < 26; y += 1) {
+    for (let x = 18; x < 46; x += 1) bangsHairBytes[y * 64 + x] = 5;
+  }
+  const bangsHairEncoded = encodeRigIndices(bangsHairBytes, 'raw-b64/1');
+  const backHairBytes = new Uint8Array(64 * 64).fill(24);
+  for (let y = 20; y < 32; y += 1) {
+    for (let x = 14; x < 50; x += 1) backHairBytes[y * 64 + x] = 6;
+  }
+  const backHairEncoded = encodeRigIndices(backHairBytes, 'raw-b64/1');
+  const backHair = { width: 64, height: 64, transparentIndex: 24, codec: 'raw-b64/1' as const, indices: backHairEncoded.data };
+  const topHair = { width: 64, height: 64, transparentIndex: 24, codec: 'raw-b64/1' as const, indices: topHairEncoded.data };
+  const bangsHair = { width: 64, height: 64, transparentIndex: 24, codec: 'raw-b64/1' as const, indices: bangsHairEncoded.data };
+  const mageFrameBytes = new Uint8Array(64 * 64).fill(24);
+  for (let y = 24; y < 56; y += 1) {
+    for (let x = 22; x < 42; x += 1) mageFrameBytes[y * 64 + x] = 7;
+  }
+  const mageFrameEncoded = encodeRigIndices(mageFrameBytes, 'raw-b64/1');
+  const mageFrame = { width: 64, height: 64, transparentIndex: 24, codec: 'raw-b64/1' as const, indices: mageFrameEncoded.data };
+  for (const action of Object.values(next.actions)) {
+    const frameCount = action.sockets?.length ?? 4;
+    if (action.strip) {
+      action.hairLayers = {
+        transparentIndex: action.strip.transparentIndex,
+        palette: structuredClone(action.strip.palette),
+        groups: [...action.strip.groups],
+        luts: structuredClone(action.strip.luts),
+        frames: Array.from({ length: frameCount }, (_, index) => ({
+          frame: index + 1,
+          hair_bangs: bangsHair,
+          hair_back: backHair,
+          hair_top: topHair,
+        })),
+      };
+    }
+    if (action.outfits?.adventurer_tunic) {
+      action.outfits.mage_robe = {
+        ...structuredClone(action.outfits.adventurer_tunic),
+        frames: Array.from({ length: frameCount }, () => mageFrame),
+      };
+    }
+  }
+  const attack = structuredClone(next.actions.attack_unarmed!);
+  attack.id = 'attack';
+  delete attack.taxonomy;
+  attack.weaponSocket = 'hand_R';
+  next.actions.attack = attack;
   next.hats.cozy_hat = structuredClone(COZY.hats.cozy_hat!);
   return next;
 })();
@@ -403,15 +504,33 @@ test('setters update outfit, weapon, hat, palette, hairMode, carryMode, outline 
   assertSameFrame(player.renderFrame(), plain);
 });
 
-test('renders all 33 side actions with outfit, weapon, hat and LUT deterministically', () => {
-  const player = createRigPlayer(SIDE_WITH_HAT);
+test('renders all 14 shipped side_chibi_64_mvp actions with complete adventurer_tunic and float spirit_grimoire', () => {
+  assert.deepEqual(Object.keys(SIDE.outfits), ['adventurer_tunic']);
+  assert.equal(SIDE.defaultOutfit, 'adventurer_tunic');
+  assert.equal(SIDE.outfits.adventurer_tunic!.composition, 'complete');
+  assert.equal(Object.hasOwn(SIDE.outfits.adventurer_tunic!, 'palette'), false);
+  assert.equal(Object.keys(SIDE.weapons).length, 1);
+  assert.equal(SIDE.weapons.spirit_grimoire!.grip, 'float');
+  assert.deepEqual(SIDE.weapons.spirit_grimoire!.compatibleSlots, ['weapon_float']);
+  assert.equal(Object.keys(SIDE.hats).length, 0);
+  assert.deepEqual(SIDE.slotSchema?.sockets, ['weapon_float']);
+  assert.equal(SIDE.slotSchema?.primaryWeaponSlot, 'weapon_float');
+  assert.equal(SIDE.slotSchema?.supportsSwappableHead, false);
+
+  const player = createRigPlayer(SIDE);
   player.setOutfit('adventurer_tunic');
-  player.setWeapon('iron_sword');
-  player.setHat('cozy_hat');
+  player.setFloatWeapon('spirit_grimoire');
   player.setPalette('ember');
   const actionIds = Object.keys(SIDE.actions).sort();
-  assert.deepEqual(actionIds, ['attack', 'attack_bow', 'attack_bow_1', 'attack_bow_2', 'attack_bow_3', 'attack_dual', 'attack_heavy', 'attack_heavy_1', 'attack_heavy_2', 'attack_heavy_spin', 'attack_lantern_swing', 'attack_polearm', 'attack_rapier_thrust', 'attack_scythe_cleave', 'attack_staff', 'attack_sword_1', 'attack_sword_2', 'attack_sword_3', 'attack_unarmed', 'attack_whip_arc', 'cast', 'death', 'fall', 'guard', 'hit', 'idle', 'jump', 'parry_recoil', 'roll', 'run', 'skid', 'walk', 'walk_exhausted']);
+  assert.deepEqual(actionIds, [
+    'attack_unarmed', 'cast', 'death', 'fall', 'guard', 'hit', 'idle',
+    'jump', 'parry_recoil', 'roll', 'run', 'skid', 'walk', 'walk_exhausted',
+  ]);
   for (const actionId of actionIds) {
+    assert.equal(SIDE.actions[actionId]!.hairLayers, undefined, `${actionId} omits hairLayers`);
+    assert.equal(SIDE.actions[actionId]!.weaponSocket, 'weapon_float', `${actionId} uses weapon_float`);
+    assert.equal(SIDE.actions[actionId]!.strip?.palette.length, 24, `${actionId} strip has 24-color palette`);
+    assert.equal(SIDE.actions[actionId]!.outfits?.adventurer_tunic?.palette?.length, 24, `${actionId} outfit has 24-color palette`);
     player.play(actionId);
     const state = player.step(0);
     assert.equal(state.actionId, actionId);
@@ -620,7 +739,7 @@ test('validates slot overrides and resolves item carryMode/hairMode and frame ov
     return candidate.code === 'SLOTS_INVALID' && Array.isArray(candidate.issues) && candidate.issues.length > 0;
   });
 
-  const carryBundle = structuredClone(SIDE);
+  const carryBundle = structuredClone(SIDE_WITH_HAT);
   carryBundle.slotOverrides = {
     schemaVersion: 'pxs-slot-overrides/1',
     slots: {},
@@ -630,7 +749,7 @@ test('validates slot overrides and resolves item carryMode/hairMode and frame ov
   carryPlayer.setOutfit(null);
   carryPlayer.setWeapon('iron_sword');
   const carryFrame = carryPlayer.renderFrame();
-  const carryReference = createRigPlayer(SIDE);
+  const carryReference = createRigPlayer(SIDE_WITH_HAT);
   carryReference.setOutfit(null);
   carryReference.setWeapon('iron_sword');
   carryReference.setCarryMode('hand');
@@ -652,7 +771,7 @@ test('validates slot overrides and resolves item carryMode/hairMode and frame ov
   hairReference.setHairMode('accessory');
   assertSameFrame(hairFrame, hairReference.renderFrame(), 'item hairMode override');
 
-  const frameBundle = structuredClone(SIDE);
+  const frameBundle = structuredClone(SIDE_WITH_HAT);
   frameBundle.slotOverrides = {
     schemaVersion: 'pxs-slot-overrides/1',
     slots: { weapon_float: { frames: { idle: { '1': { dx: 4, dy: -1 } } } } },
@@ -662,7 +781,7 @@ test('validates slot overrides and resolves item carryMode/hairMode and frame ov
   framePlayer.setWeapon('iron_sword');
   framePlayer.step(220);
   const frameOverride = framePlayer.renderFrame();
-  const frameShiftBundle = structuredClone(SIDE);
+  const frameShiftBundle = structuredClone(SIDE_WITH_HAT);
   const weaponOffset = frameShiftBundle.weapons.iron_sword!.offset;
   frameShiftBundle.weapons.iron_sword!.offset = { x: weaponOffset.x + 4, y: weaponOffset.y - 1 };
   const frameReference = createRigPlayer(frameShiftBundle);
@@ -693,14 +812,14 @@ test('single-direction custom zOrder is honored by renderFrame', () => {
   const customOrder: RigCharacterBundle['actions'][string]['zOrder'] = [
     'back', 'hair_back', 'outfit', 'base_body', 'hair_bangs', 'hair_top', 'front', 'outline',
   ];
-  const bundle = structuredClone(SIDE);
+  const bundle = structuredClone(SIDE_WITH_HAT);
   const idle = bundle.actions.idle!;
   assert.equal(idle.directions, undefined, 'fixture idle action is single-direction');
   idle.zOrder = customOrder;
   for (const candidate of [bundle, transcodeRigBundle(bundle, 'rle-b64/1')]) {
     const custom = createRigPlayer(candidate);
     custom.setOutfit('mage_robe');
-    const ordered = createRigPlayer(SIDE);
+    const ordered = createRigPlayer(SIDE_WITH_HAT);
     ordered.setOutfit('mage_robe');
     assert.notDeepEqual(custom.renderFrame().rgba, ordered.renderFrame().rgba, 'custom zOrder changes pixels');
   }
@@ -1104,18 +1223,18 @@ test('legacy bundles without slotSchema resolve the historical humanoid schema',
 });
 
 test('RigPlayer renders hand_R, hand_L, and weapon_float simultaneously and reports all slots', () => {
-  const bundle = structuredClone(SIDE);
+  const bundle = structuredClone(SIDE_WITH_HAT);
   bundle.weapons = {
     main_blade: {
-      ...SIDE.weapons.iron_sword!, id: 'main_blade', label: 'Main Blade', weaponClass: 'sword', grip: '1h',
+      ...SIDE_WITH_HAT.weapons.iron_sword!, id: 'main_blade', label: 'Main Blade', weaponClass: 'sword', grip: '1h',
       targetSize: [11, 12], anchor: { x: 5.5, y: 6 }, offset: { x: -18, y: 0 },
     },
     off_dagger: {
-      ...SIDE.weapons.iron_sword!, id: 'off_dagger', label: 'Off Dagger', weaponClass: 'dual', grip: '1h',
+      ...SIDE_WITH_HAT.weapons.iron_sword!, id: 'off_dagger', label: 'Off Dagger', weaponClass: 'dual', grip: '1h',
       targetSize: [11, 12], anchor: { x: 5.5, y: 6 }, offset: { x: 0, y: 0 },
     },
     float_grimoire: {
-      ...SIDE.weapons.crystal_staff!, id: 'float_grimoire', label: 'Float Grimoire', weaponClass: 'any', grip: 'float',
+      ...SIDE_WITH_HAT.weapons.crystal_staff!, id: 'float_grimoire', label: 'Float Grimoire', weaponClass: 'any', grip: 'float',
       targetSize: [9, 12], anchor: { x: 4.5, y: 6 }, offset: { x: 18, y: 0 },
     },
   };
@@ -1168,7 +1287,7 @@ test('RigPlayer renders hand_R, hand_L, and weapon_float simultaneously and repo
 
 test('2h reservation vacates the opposite hand without touching weapon_float', () => {
   const bundle = makeBundle(undefined, true, true);
-  const sword = SIDE.weapons.iron_sword!;
+  const sword = SIDE_WITH_HAT.weapons.iron_sword!;
   bundle.weapons = {
     great_blade: { ...sword, id: 'great_blade', label: 'Great Blade', weaponClass: 'heavy', grip: '2h' },
     dagger: { ...sword, id: 'dagger', label: 'Dagger', weaponClass: 'dual', grip: '1h' },
@@ -1205,7 +1324,7 @@ test('2h reservation vacates the opposite hand without touching weapon_float', (
 
 test('two-handed hand_R vacancy follows reservedByTwoHand slot specs and keeps the hand_L reverse rule', () => {
   const bundle = makeBundle(undefined, true, true);
-  const sword = SIDE.weapons.iron_sword!;
+  const sword = SIDE_WITH_HAT.weapons.iron_sword!;
   bundle.weapons = {
     great_blade: { ...sword, id: 'great_blade', label: 'Great Blade', weaponClass: 'heavy', grip: '2h' },
     dagger: { ...sword, id: 'dagger', label: 'Dagger', weaponClass: 'dual', grip: '1h' },
@@ -1247,7 +1366,7 @@ test('slot APIs route legacy setWeapon/setHat by schema and reject undeclared sl
   const quad = makeBundle(undefined, true, true);
   quad.profile = 'quad_pet_64';
   quad.weapons = {
-    spirit_bell: { ...SIDE.weapons.iron_sword!, id: 'spirit_bell', label: 'Spirit Bell', socket: 'weapon_float' },
+    spirit_bell: { ...SIDE_WITH_HAT.weapons.iron_sword!, id: 'spirit_bell', label: 'Spirit Bell', socket: 'weapon_float' },
   };
   quad.hats = { ribbon: { ...COZY.hats.cozy_hat!, id: 'ribbon', label: 'Ribbon', socket: 'head_top' } };
   quad.slotSchema = {
@@ -1313,9 +1432,9 @@ test('explicit setMainHand clears legacy carry even when the item id equals the 
 });
 
 test('legacy setWeapon carry renders the same frame regardless of setOffHand order', () => {
-  const bundle = structuredClone(SIDE);
+  const bundle = structuredClone(SIDE_WITH_HAT);
   bundle.weapons.shield = {
-    ...SIDE.weapons.iron_sword!, id: 'shield', label: 'Shield', socket: 'hand_L', grip: 'offhand',
+    ...SIDE_WITH_HAT.weapons.iron_sword!, id: 'shield', label: 'Shield', socket: 'hand_L', grip: 'offhand',
     targetSize: [9, 10], anchor: { x: 4.5, y: 5 }, offset: { x: 0, y: 0 },
   };
   const weaponFirst = createRigPlayer(bundle);

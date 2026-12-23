@@ -152,16 +152,20 @@ function makeBundle(
     defaultOutfit: undefined,
     telemetry: {},
     slotOverrides: undefined,
+    slotSchema: undefined,
   };
 }
 
 function makeWeapon(id: string, weaponClass?: WeaponClass): SerializedGear {
-  const base = structuredClone(SIDE.weapons.iron_sword!);
+  const base = structuredClone(SIDE.weapons.spirit_grimoire!);
   delete base.weaponClass;
+  delete base.grip;
+  delete base.compatibleSlots;
   return {
     ...base,
     id,
     label: id,
+    socket: 'hand_R',
     ...(weaponClass === undefined ? {} : { weaponClass }),
   };
 }

@@ -270,12 +270,12 @@ test('weapon combat choices put the matching weapon class before generic attacks
   }
 });
 
-test('shipped thirty-three-action and one-action bundles omit every empty category', async () => {
+test('shipped fourteen-action and one-action bundles omit every empty category', async () => {
   const app = await loadViewerApp();
   assert.equal(typeof app.buildActionDeckModel, 'function', 'missing Viewer export: buildActionDeckModel');
 
   const cases = [
-    { rigId: 'side_chibi_64_mvp', actionCount: 33, categories: ['locomotion', 'combat', 'defense', 'reaction'] },
+    { rigId: 'side_chibi_64_mvp', actionCount: 14, categories: ['locomotion', 'combat', 'defense', 'reaction'] },
     { rigId: 'cozy_48_pilot', actionCount: 1, categories: ['locomotion'] },
     { rigId: 'studio_64_pilot', actionCount: 1, categories: ['locomotion'] },
   ];
