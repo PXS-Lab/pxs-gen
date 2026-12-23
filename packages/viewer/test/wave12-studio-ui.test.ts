@@ -841,6 +841,32 @@ test('dynamic slot and combat cleanup hides empty/unused slots, incompatible hat
   assert.equal(floatRun.dom.byId.get('equipment-weapon-pick')!.hidden, true);
   assert.equal(floatRun.dom.byId.get('equipment-headgear-pick')!.hidden, true);
 
+  // Handless float-only rig with attack_unarmed (requires hand_R/hand_L empty, neither in slotSchema)
+  // must NOT falsely flag hasWeaponGatedCombat or show combat loadout bar / locked drawer.
+  const handlessUnarmedBundle = makeCompleteSkinBundle({
+    includeHairLayers: false,
+    slotSchema: floatOnlySchema,
+    weapons: { orb: makeGear('orb', [0, 255, 255], { socket: 'weapon_float', weaponClass: 'staff' }) },
+    hats: {},
+    actions: {
+      attack_unarmed: {
+        id: 'attack_unarmed',
+        label: 'Attack Unarmed',
+        frameDurationMs: 100,
+        loop: false,
+        strip: makeSprite(CELL, CELL, [[0, 0, 1]]),
+        sockets: [{ frame: 1, sockets: { weapon_float: { x: 2, y: 2, angleDeg: 0, layer: 'back', z: 0 } } }],
+        taxonomy: { category: 'combat', weaponClass: 'unarmed' },
+      },
+    },
+  });
+  const handlessUnarmedModel = app.combatLoadoutModel(handlessUnarmedBundle, {});
+  assert.equal(handlessUnarmedModel.lockedCount, 0);
+  assert.equal(handlessUnarmedModel.hasWeaponGatedCombat, false, 'unarmed hand_R/hand_L requirement ignored when hand slots absent from schema');
+  const handlessUnarmedRun = await runStudioWithBundle(handlessUnarmedBundle, '?action=attack_unarmed');
+  assert.equal(handlessUnarmedRun.dom.byId.get('action-tabs')!.querySelector('#combat-loadout-bar'), null, 'combat loadout bar hidden for handless float-only attack_unarmed');
+  assert.equal(handlessUnarmedRun.dom.byId.get('action-tabs')!.querySelector('#locked-actions-drawer'), null, 'locked actions drawer hidden for handless float-only attack_unarmed');
+
   // Weaponless rig with hat excluded from headgear -> hides entire #equipment-controls & Active slot field.
   const weaponlessBundle = makeCompleteSkinBundle({
     includeHairLayers: false,

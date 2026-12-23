@@ -1023,10 +1023,12 @@ export function combatLoadoutModel(bundle, loadout = {}) {
       ],
     }));
 
-  const hasWeaponGatedCombat = Object.entries(bundle.actions ?? {}).some(([id, action]) => (
-    inferViewerActionTaxonomy(id, action).category === 'combat'
-      && inferActionRequirements(id, action?.taxonomy) !== undefined
-  ));
+  const hasWeaponGatedCombat = Object.entries(bundle.actions ?? {}).some(([id, action]) => {
+    if (inferViewerActionTaxonomy(id, action).category !== 'combat') return false;
+    const reqs = inferActionRequirements(id, action?.taxonomy);
+    return Array.isArray(reqs) && reqs.length > 0
+      && reqs.some((clause) => clause.some((cond) => equipmentIds.has(cond.slot)));
+  });
 
   const availability = evaluateActionAvailability(bundle, loadout ?? {});
   const matchedById = new Map(availability.unlocked.map((entry) => [entry.id, entry.matchedBySlots]));
