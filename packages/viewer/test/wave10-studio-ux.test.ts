@@ -408,26 +408,29 @@ test('assignEquipmentSlot matches createRigPlayer two-handed reservation and pre
   const bundle = structuredClone(SIDE);
   bundle.weapons = {
     iron_sword: makeWeapon('iron_sword', 'sword', '1h'),
+    off_sword: makeWeapon('off_sword', 'sword', '1h'),
+    back_blade: makeWeapon('back_blade', 'sword', '1h'),
     dagger: makeWeapon('dagger', 'dual', '1h'),
     great_blade: makeWeapon('great_blade', 'heavy', '2h'),
     hunter_bow: makeWeapon('hunter_bow', 'bow', '2h'),
     float_grimoire: makeWeapon('float_grimoire', 'any', 'float'),
     float_two_hander: makeWeapon('float_two_hander', 'heavy', '2h'),
+    back_two_hander: makeWeapon('back_two_hander', 'heavy', '2h'),
   };
 
   const steps: [EquipmentSlotId, string | null][] = [
     ['hand_L', 'dagger'],
     ['weapon_float', 'float_grimoire'],
-    ['back', 'iron_sword'],
+    ['back', 'back_blade'],
     ['hand_R', 'great_blade'],
     ['hand_R', 'iron_sword'],
     ['hand_L', 'dagger'],
     ['hand_R', 'hunter_bow'],
-    ['hand_L', 'iron_sword'],
+    ['hand_L', 'off_sword'],
     ['hand_R', 'iron_sword'],
     ['hand_L', 'hunter_bow'],
     ['weapon_float', 'float_two_hander'],
-    ['back', 'float_two_hander'],
+    ['back', 'back_two_hander'],
     ['hand_R', 'dagger'],
     ['weapon_float', 'float_grimoire'],
     ['hand_L', null],
@@ -870,7 +873,7 @@ test('two-handed reservation matches createRigPlayer and never disturbs weapon_f
     ['hand_R', 'iron_sword', 'float_staff'],
     ['hand_L', 'great_blade', 'float_staff'],
     ['hand_R', 'iron_sword', 'float_staff'],
-    ['hand_L', 'iron_sword', 'float_staff'],
+    ['hand_L', 'off_dagger', 'float_staff'],
     ['back', 'pack', 'float_staff'],
     ['weapon_float', 'float_orb_b', 'float_orb_b'],
   ];

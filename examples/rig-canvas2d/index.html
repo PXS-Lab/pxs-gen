@@ -19,6 +19,7 @@
     * { box-sizing: border-box; }
     body { margin: 0; padding: 2rem; background: #15151c; color: #f4f4f5; font: 15px/1.5 system-ui, sans-serif; }
     main { max-width: 1040px; margin: 0 auto; display: grid; gap: 1.25rem; }
+    .eyebrow { display: block; margin-bottom: 0.2rem; font: 600 0.72rem/1 ui-monospace, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: #a1a1aa; }
     h1 { margin: 0; font-size: 1.6rem; }
     h2 { margin: 0 0 0.5rem; font-size: 1rem; text-transform: uppercase; letter-spacing: 0.06em; color: #a1a1aa; }
     p { margin: 0; }
@@ -53,8 +54,9 @@
 <body>
   <main>
     <header>
+      <span class="eyebrow">PXS-GEN / PXS-RIG</span>
       <h1>Rig Canvas 2D adapter</h1>
-      <p class="hint">Standalone <code>&lt;pxs-rig&gt;</code> demo over the built <code>dist/</code> subpaths, with all eight shipped rigs and a
+      <p class="hint">Standalone <code>&lt;pxs-rig&gt;</code> demo over the built <code>dist/</code> subpaths, supporting layered &amp; complete-skin rigs across all eight shipped rigs with a
         <code>raw-b64/1</code> / <code>rle-b64/1</code> codec comparison.</p>
     </header>
 

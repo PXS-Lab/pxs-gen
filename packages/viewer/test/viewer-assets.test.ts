@@ -960,7 +960,7 @@ test('Slot Editor exposes interactive equipment and keeps Active slot and Scope 
   const headgear = byDomId(equipment, 'equipment-headgear');
   assert.equal(weapon?.tag, 'select');
   assert.equal(headgear?.tag, 'select');
-  assert.ok(descendants(weapon!).some((node) => node.tag === 'option' && /Bare hand/.test(textContent(node))), 'Bare hand option present');
+  assert.ok(descendants(weapon!).some((node) => node.tag === 'option' && /^None$/.test(textContent(node).trim())), 'static fallback weapon option is rig-agnostic None');
   assert.ok(descendants(headgear!).some((node) => node.tag === 'option' && /Bare head/.test(textContent(node))), 'Bare head option present');
   const status = byDomId(editor, 'equipment-status');
   assert.ok(status && status.attrs.role === 'status', 'visible equipment status present');
