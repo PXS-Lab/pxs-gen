@@ -385,6 +385,11 @@ test('definePxsRig registers pxs-rig once with the expected observed attributes'
     'flip',
     'paused',
     'show-vfx',
+    'src',
+    'vfx-src',
+    'hair-mode',
+    'carry-mode',
+    'unified-outline',
   ]);
 });
 

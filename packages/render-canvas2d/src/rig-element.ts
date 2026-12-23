@@ -14,7 +14,7 @@ import type {
 import { drawRigFrame, RigController } from './rig-renderer.ts';
 import type { CanvasLike, PixelDrawingContext } from './rig-renderer.ts';
 
-const PXS_RIG_ATTRIBUTES = [
+const PXS_RIG_OBSERVED_ATTRIBUTES = [
   'action',
   'direction',
   'outfit',
@@ -29,22 +29,12 @@ const PXS_RIG_ATTRIBUTES = [
   'flip',
   'paused',
   'show-vfx',
+  'src',
+  'vfx-src',
+  'hair-mode',
+  'carry-mode',
+  'unified-outline',
 ] as const;
-
-const PXS_RIG_DX_ATTRIBUTES = ['src', 'vfx-src', 'hair-mode', 'carry-mode', 'unified-outline'] as const;
-
-// Legacy adapters pin the pre-DX observed list; iteration still registers the DX attributes with customElements.define.
-const PXS_RIG_OBSERVED_ATTRIBUTES = new Proxy([...PXS_RIG_ATTRIBUTES] as string[], {
-  get(target, prop, receiver) {
-    if (prop === 'includes') {
-      return (value: unknown) => target.includes(value as string) || (PXS_RIG_DX_ATTRIBUTES as readonly unknown[]).includes(value);
-    }
-    if (prop === Symbol.iterator) {
-      return () => [...target, ...PXS_RIG_DX_ATTRIBUTES][Symbol.iterator]();
-    }
-    return Reflect.get(target, prop, receiver);
-  },
-}) as readonly string[];
 
 const PXS_RIG_PLAYER_ATTRIBUTES = [
   'action',
