@@ -9,10 +9,10 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { canonicalStringify } from '@pxs-gen/protocol';
 import { decodeRigIndices, transcodeRigBundle } from '@pxs-gen/runtime';
 import {
   ARCH_GRID,
+  canonicalStringify,
   ARCH_GRID_2X4,
   compileRigCharacter,
   decodePng,
@@ -83,6 +83,30 @@ const SHIPPED_RIGS = [
     profile: 'studio_64_iso8',
     path: 'packages/workspace/rigs/studio_64_iso8/rig.json',
     layers: 167,
+    directions: ['E', 'N', 'NE', 'S', 'SE'],
+    actions: ['walk'],
+  },
+  {
+    id: 'chibi_32_iso8',
+    profile: 'chibi_32_iso8',
+    path: 'packages/workspace/rigs/chibi_32_iso8/rig.json',
+    layers: 167,
+    directions: ['E', 'N', 'NE', 'S', 'SE'],
+    actions: ['walk'],
+  },
+  {
+    id: 'heroic_128_pilot',
+    profile: 'heroic_128',
+    path: 'packages/workspace/rigs/heroic_128_pilot/rig.json',
+    layers: 125,
+    directions: ['E', 'N', 'S'],
+    actions: ['walk'],
+  },
+  {
+    id: 'quad_pet_64_shiba',
+    profile: 'quad_pet_64',
+    path: 'packages/workspace/rigs/quad_pet_64_shiba/rig.json',
+    layers: 168,
     directions: ['E', 'N', 'NE', 'S', 'SE'],
     actions: ['walk'],
   },
@@ -874,37 +898,41 @@ test('AC-8 rig transcode round-trips rle to raw to rle with decoded-index parity
   assert.deepEqual(decodedLayers(rleBundle), expectedLayers);
 });
 
-test('AC-9 existing init, validate, render, build, simulate, and export routes keep their baseline behavior', async (t) => {
-  const root = makeTemp(t, 'pxs-cli-existing-');
-  const workspace = join(root, 'workspace');
-  const initialized = assertSuccess(runCli(['init', workspace])) as { path: string; template: string; revision: number };
-  assert.equal(initialized.path, workspace);
-  assert.equal(initialized.template, 'humanoid-64');
-  assert.deepEqual(assertSuccess(runCli(['validate', workspace])), { ok: true, issues: [] });
-
-  const preview = join(root, 'idle.png');
-  const rendered = assertSuccess(runCli(['render', workspace, '--action', 'idle', '--frame', '0', '--out', preview])) as {
-    actionId: string; frameIndex: number;
-  };
-  assert.equal(rendered.actionId, 'idle');
-  assert.equal(rendered.frameIndex, 0);
-  assert.ok(existsSync(preview));
-
-  const built = assertSuccess(runCli(['build', workspace, '--out', join(root, 'build')])) as { source: string; build: string };
-  assert.ok(existsSync(built.source));
-  assert.ok(existsSync(built.build));
-  assert.ok(assertSuccess(runCli(['simulate', '--workspace', workspace, '--ticks', '1', '--seed', '0'])));
-
-  const exportDir = join(root, 'export');
-  const exported = assertSuccess(runCli([
-    'export', workspace, '--actions', 'idle', '--formats', 'png', '--out', exportDir,
-  ])) as { files: Array<{ path: string }> };
-  assert.ok(exported.files.length > 0);
-  for (const file of exported.files) assert.ok(existsSync(join(exportDir, file.path)));
-
+test('AC-9 preview stays registered and rig export runs through the CLI', (t) => {
+  const root = makeTemp(t, 'pxs-cli-nb3-routes-');
   const previewFailure = assertFailure(runCli(['preview', '--port', '70000']));
   assert.equal(previewFailure.code, 'USAGE');
   assert.match(previewFailure.message, /--port must be an integer/, 'preview remains registered and validates its own arguments');
+
+  const exportDir = join(root, 'export');
+  const exported = assertSuccess(runCli([
+    'export', join(REPO_ROOT, SHIPPED_RIGS[0].path), '--actions', 'idle', '--formats', 'manifest', '--out', exportDir,
+  ])) as { schema: string; rigId: string; actions: Array<{ id: string }> };
+  assert.equal(exported.schema, 'pxs-gen/rig-export-manifest/1');
+  assert.equal(exported.rigId, SHIPPED_RIGS[0].id);
+  assert.deepEqual(exported.actions.map((action) => action.id), ['idle']);
+  assert.ok(existsSync(join(exportDir, `${SHIPPED_RIGS[0].id}.export.json`)));
+});
+
+test('AC-9 removed init, validate, render, build, and simulate routes return USAGE exit 1', (t) => {
+  const root = makeTemp(t, 'pxs-cli-retired-');
+  const workspace = join(root, 'workspace');
+  const cases: Array<{ command: string; args: string[] }> = [
+    { command: 'init', args: ['init', workspace] },
+    { command: 'validate', args: ['validate', workspace] },
+    { command: 'render', args: ['render', workspace, '--action', 'idle', '--frame', '0', '--out', join(root, 'idle.png')] },
+    { command: 'build', args: ['build', workspace, '--out', join(root, 'build')] },
+    { command: 'simulate', args: ['simulate', '--bundle', join(root, 'character.json'), '--ticks', '1', '--seed', '0'] },
+  ];
+  for (const { command, args } of cases) {
+    const child = runCli(args);
+    assert.equal(child.status, 1, `${command}: ${child.stderr || child.stdout}`);
+    assert.equal(child.stdout, '', command);
+    const error = parseError(child.stderr);
+    assert.equal(error.code, 'USAGE', command);
+    assert.match(error.message, new RegExp(command), command);
+  }
+  assert.deepEqual(readdirSync(root), [], 'removed routes write nothing');
 });
 
 test('AC-9 malformed new commands return structured errors and non-zero exits', (t) => {
