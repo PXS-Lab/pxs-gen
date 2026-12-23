@@ -1151,8 +1151,11 @@ test('legacy minimal hats without kind/socket stay aligned across picker, URL hy
   const run = await runStudioWithBundle(legacyHatBundle, '?rig=complete_test&hat=cozy_hat');
   const headgearPick = run.dom.byId.get('equipment-headgear-pick')!;
   const headgearSelect = run.dom.byId.get('equipment-headgear')!;
+  const statusLine = run.dom.byId.get('status-line')!.textContent;
   assert.equal(headgearPick.hidden, false);
   assert.ok(headgearSelect.children.some((opt) => (opt as { value?: string }).value === 'cozy_hat'));
+  assert.doesNotMatch(statusLine, /Rig data unavailable/i, 'minimal hat without geometry/sprite must not crash rendering');
+  assert.match(statusLine, /Cozy Hat/);
 });
 
 test('brand and chrome render PXS-GEN / PXS-RIG without NB3-RIG or Live2D-style copy', async () => {

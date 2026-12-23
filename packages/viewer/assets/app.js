@@ -1164,14 +1164,14 @@ export function resolveGearTransform(gear, slotId, socket, actionId, frameIndex,
   const item = overrides?.items?.[gear.id ?? ''];
   const itemAll = item?.all;
   const itemFrame = item?.frames?.[actionId]?.[String(frameIndex)];
-  const offsetX = gear.offset.x + (itemAll?.offset?.x ?? 0) + (slotAll?.offset?.x ?? 0) + (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
-  const offsetY = gear.offset.y + (itemAll?.offset?.y ?? 0) + (slotAll?.offset?.y ?? 0) + (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
+  const offsetX = (gear.offset?.x ?? 0) + (itemAll?.offset?.x ?? 0) + (slotAll?.offset?.x ?? 0) + (slotFrame?.dx ?? 0) + (itemFrame?.dx ?? 0);
+  const offsetY = (gear.offset?.y ?? 0) + (itemAll?.offset?.y ?? 0) + (slotAll?.offset?.y ?? 0) + (slotFrame?.dy ?? 0) + (itemFrame?.dy ?? 0);
   const anchor = {
-    x: itemAll?.anchor?.x ?? slotAll?.anchor?.x ?? gear.anchor.x,
-    y: itemAll?.anchor?.y ?? slotAll?.anchor?.y ?? gear.anchor.y,
+    x: itemAll?.anchor?.x ?? slotAll?.anchor?.x ?? gear.anchor?.x ?? 0,
+    y: itemAll?.anchor?.y ?? slotAll?.anchor?.y ?? gear.anchor?.y ?? 0,
   };
   const rotatesWithForearm = slotId !== 'weapon_float' && gear.rotateWithSocket;
-  const baseRotation = rotatesWithForearm ? socket.angleDeg - gear.defaultAxisDeg : 0;
+  const baseRotation = rotatesWithForearm ? socket.angleDeg - (gear.defaultAxisDeg ?? 0) : 0;
   const rotationDeg = baseRotation + (itemAll?.rotationDeg ?? 0) + (slotAll?.rotationDeg ?? 0) + (slotFrame?.angleDeg ?? 0) + (itemFrame?.angleDeg ?? 0);
   const layer = itemFrame?.layer ?? slotFrame?.layer ?? itemAll?.layer ?? slotAll?.layer ?? socket.layer;
   const scale = (gear.scale ?? 1) * (itemAll?.scale ?? 1) * (slotAll?.scale ?? 1);
@@ -2135,6 +2135,7 @@ export async function startStudio() {
       for (const att of attachments) {
         if (att.resolved.layer !== layer) continue;
         const { gear, socket, resolved } = att;
+        if (!gear?.sprite) continue;
         drawGear(
           camera,
           gear,
@@ -2568,7 +2569,10 @@ export async function startStudio() {
       Math.round((canvas.width - dw) / 2), Math.round((canvas.height - dh) / 2), dw, dh,
     );
   };
-  const drawGearThumb = (canvas, gear, preset) => drawSpriteThumb(canvas, renderSprite(gear.sprite, preset));
+  const drawGearThumb = (canvas, gear, preset) => {
+    if (!gear?.sprite) return;
+    drawSpriteThumb(canvas, renderSprite(gear.sprite, preset));
+  };
   const currentVfxAsset = () => (selectedVfxId ? vfxBank?.assets[selectedVfxId] ?? null : null);
   const vfxAssetLabel = (vfxId) => vfxBank?.assets?.[vfxId]?.label ?? vfxId;
   const vfxBinderBaseline = () => currentAction().taxonomy?.vfxRefs ?? [];
