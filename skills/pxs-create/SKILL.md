@@ -53,17 +53,17 @@ Each step ends at a stated criterion; start the next one only when it holds.
 
    - Treat the folder as scratch and keep it out of version control; the copies made in step 7 are what ships.
 3. **Emit the reference card and pass the Pilot Gate.** Done when the user has approved `ref1.png`.
-   - `npx -y @pxs-gen/cli@next ref --ref1 --profile <id> [--species <species>] --out ./.pxs-gen/<char-id>/ref1` writes `prompts.json` (the `ref1` prompt derived from `FACE_BUDGET`) and, when the profile or species has a pose template, `ref1_pose.png`.
+   - `npx -y @pxs-gen/cli@next ref --ref1 --profile <id> [--species <species>] --out ./.pxs-gen/<char-id>/ref1` writes `prompts.json` (the `ref1` prompt derived from `FACE_BUDGET`) and, when the profile or species has a pose template, `ref1_pose.png`. `--species` is accepted only with `quad_pet_64`; any other profile rejects it.
    - Generate the `ref1` portrait with `image-generator`: pass the `ref1` prompt, plus `ref1_pose.png` and the user's reference image as references when present. Save the result as `./.pxs-gen/<char-id>/ref1.png`.
    - **Pilot Gate — stop here.** Show the portrait (inline in the Chat Canvas, or its path), ask for approval or edits, and wait. No action sheet is generated before this approval, because every sheet inherits `ref1.png` as its identity and style reference. After an edit, regenerate `ref1.png` and ask again.
 4. **Emit action cards and generate the raw sheets.** Done when every approved action has one sheet per canonical direction under `raw/`.
    - Per action: `npx -y @pxs-gen/cli@next ref --id <actionId> --profile <id> [--dir <dir|all>] [--species <species>] --out ./.pxs-gen/<char-id>/cards` emits the grey-model reference card(s) and `prompts.json`. `--dir all` writes each canonical direction to `cards/<DIR>/`; without it only the default direction is emitted.
-   - `heroic_128` and `heroic_128_iso8` emit two cards per direction (`ref2_h0.png`, `ref2_h1.png`) plus `prompts.json`; `quad_pet_64` defaults to `--species dog_shiba`.
+   - `--species` is accepted only with `quad_pet_64` (which defaults to `dog_shiba`); any other profile rejects it. `heroic_128` and `heroic_128_iso8` emit two cards per direction (`ref2_h0.png`, `ref2_h1.png`) plus `prompts.json`.
    - Per card, call `image-generator` with the grey-model card, the card's prompt and `ref1.png`. Ask for a rough pixel sheet on a pure `#FF00FF` background that keeps the card's `1x4` or `2x4` grid, pose order and cell size.
    - Save as `raw/<actionId>.png` (single direction), `raw/<actionId>_<DIR>.png` (multi-direction) or `raw/<actionId>_<DIR>_h0.png` / `_h1.png` (`heroic_128*`). The look is already approved, so generate the set as one batch and check quality in step 5.
 5. **Compile and check quality.** Done when one `rig pack` run reports zero `floatingFootAlerts` and a `maxLeakPct` within the extraction acceptance threshold.
    - `pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] --out ./.pxs-gen/<char-id>/rig.json`
-   - Pass one `--action <spec>` per action and direction. The four `<spec>` forms (`<ws>` below is `./.pxs-gen/<char-id>/`):
+   - Pass one `--action <spec>` per action and canonical direction. A multi-direction action must supply every canonical direction of the profile; a missing direction fails the run. The four `<spec>` forms (`<ws>` below is `./.pxs-gen/<char-id>/`):
 
      | Form | Use it for | Example |
      |---|---|---|
@@ -79,7 +79,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
    - `pxs-gen preview --bundle ./.pxs-gen/<char-id>/rig.json --out-html ./.pxs-gen/<char-id>/preview.html [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` writes one self-contained HTML file: embedded Canvas 2D player, bundle and optional VFX bank, no external request.
    - Open `preview.html` in the AGY Desktop App Auxiliary Pane. It needs no port or server, so it opens without the sandbox friction a localhost server causes.
    - Controls: action, direction, the 4 LUTs `original`/`ember`/`frost`/`forest`, zoom, play/pause/step, outfit/weapon/headgear toggles and a VFX toggle; the theme follows light/dark.
-   - `--with-default-vfx` embeds the bundled `vfx-bank/1`; `--vfx` embeds a bank of the user's choosing; `--title` labels the page.
+   - `--with-default-vfx` embeds the bundled `vfx-bank/1`; `--vfx` embeds a bank of the user's choosing; the two are mutually exclusive. `--title` labels the page. The `--out-html` form cannot be mixed with the server flags (`--port`, `--dist`, `--slots-file`).
    - For the full Character Studio (rig switcher, slot editor), run the local server instead: `pxs-gen preview` on `127.0.0.1:4173`.
 7. **Integrate into the project.** Done when the character plays in the user's own page or process with the default action, direction and outfit.
    - `npm install pxs-gen@next`.

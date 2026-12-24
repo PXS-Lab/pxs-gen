@@ -22,7 +22,7 @@ Image channel: the AGY built-in `image-generator` (Nano Banana, zero API key) is
 Each step ends at a stated criterion; start the next one only when it holds.
 
 1. **Lock the profile and pass the Pilot Gate.** Done when the user has approved the `ref1` portrait.
-   - `pxs-gen ref --list-profiles` prints the inventory to select from: the ten `RIG_PROFILES`, the preset action ids each one supports, and the quadruped species `["cat_chibi", "dog_shiba", "fox_spirit", "teacup_piggy"]`. Commands that accept `--profile` (`ref`, `extract`, `rig compile`, `rig stats`, `rig pack`) reject profile ids outside `RIG_PROFILES`.
+   - `pxs-gen ref --list-profiles` prints the inventory to select from: the ten `RIG_PROFILES`, the preset action ids each one supports, and the quadruped species `["cat_chibi", "dog_shiba", "fox_spirit", "teacup_piggy"]`. `ref`, `extract` and `rig pack` reject `--profile` ids outside `RIG_PROFILES`; `rig compile` validates the config's `profile` and `rig stats` validates the bundle's `profile` against the same table.
 
      | `profile` | Perspective | Cell | Canonical directions | Preset actions |
      |---|---|---|---|---|
@@ -32,14 +32,14 @@ Each step ends at a stated criterion; start the next one only when it holds.
      | `heroic_128`, `heroic_128_iso8` | `topdown4`, `iso8` | 128 | as the two rows above | `idle`, `walk`, `run` |
      | `quad_pet_64` | `quad_iso8` | 64 | isometric 8-direction | `idle`, `walk`, `run` |
 
-   - `pxs-gen ref --ref1 --profile <id> [--species <species>] --out <dir>` writes `prompts.json` (the `ref1` prompt derived from `FACE_BUDGET`) and `ref1_pose.png` when the profile or species has a pose template.
+   - `pxs-gen ref --ref1 --profile <id> [--species <species>] --out <dir>` writes `prompts.json` (the `ref1` prompt derived from `FACE_BUDGET`) and `ref1_pose.png` when the profile or species has a pose template. `--species` is accepted only with `quad_pet_64`; any other profile rejects it.
    - Generate the portrait with `image-generator`, passing `ref1_pose.png` and any user reference image along with the prompt. Show it to the user and wait for approval or edits before any action sheet is generated.
 2. **Emit the action cards and generate the raw sheets.** Done when every approved action has one sheet per canonical direction.
-   - `pxs-gen ref --id <actionId> --profile <id> [--dir <dir|all>] [--species <species>] --out <dir>` emits the grey-model reference card(s) and `prompts.json`. `--dir all` writes each canonical direction to `<out>/<DIR>/`; `heroic_128` and `heroic_128_iso8` emit two cards per direction (`ref2_h0.png`, `ref2_h1.png`); `quad_pet_64` defaults to `--species dog_shiba`.
+   - `pxs-gen ref --id <actionId> --profile <id> [--dir <dir|all>] [--species <species>] --out <dir>` emits the grey-model reference card(s) and `prompts.json`. `--dir all` writes each canonical direction to `<out>/<DIR>/`; `heroic_128` and `heroic_128_iso8` emit two cards per direction (`ref2_h0.png`, `ref2_h1.png`); `--species` is accepted only with `quad_pet_64`, which defaults to `dog_shiba`, and any other profile rejects it.
    - Per card, ask `image-generator` for a rough pixel sheet on a pure `#FF00FF` background that keeps the card grid, pose order and cell size, with the approved `ref1` portrait as the identity reference.
 3. **Compile with `rig pack`.** Done when the summary JSON reports no floating-foot alert and a `maxLeakPct` within the extraction acceptance threshold.
    - `pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] --out <rig.json>`
-   - Pass one `--action <spec>` per action and direction. `rig pack` accepts canonical directions only; the mirrored ones are produced at playback. A `side_chibi_64` preset action loads its own keyframes, taxonomy and `preserveAirLift`; a custom `pxs-action/1` spec is attached with `@` (see `../pxs-action-create/SKILL.md`).
+   - Pass one `--action <spec>` per action and canonical direction. A multi-direction action must supply every canonical direction of the profile; a missing direction fails the run. `rig pack` accepts canonical directions only; the mirrored ones are produced at playback. A `side_chibi_64` preset action loads its own keyframes, taxonomy and `preserveAirLift`; a custom `pxs-action/1` spec is attached with `@` (see `../pxs-action-create/SKILL.md`).
 
      | `<spec>` form | Use it for |
      |---|---|
@@ -55,7 +55,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
    - `pxs-gen rig stats <file>` prints `schemaVersion`, `id`, `profile`, `codecs`, `layerCount`, `directions`, `actions`, `bytes`; `codecs` contains `rle-b64/1`.
    - `pxs-gen rig transcode <file> --codec <rle-b64/1|raw-b64/1> --out <file>` switches the index codec; the output path must differ from the input path.
 5. **Preview.** Done when the user has seen every action play.
-   - `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` writes one self-contained HTML file with an embedded Canvas 2D player, the bundle and an optional VFX bank. It needs no port or server.
+   - `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` writes one self-contained HTML file with an embedded Canvas 2D player, the bundle and an optional VFX bank. It needs no port or server; `--vfx` and `--with-default-vfx` are mutually exclusive, and the `--out-html` form cannot be mixed with the server flags.
    - `pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]` starts the local Character Studio on `127.0.0.1` (default port `4173`). It is read-only without `--slots-file`; with it, slot calibration is saved as `pxs-slot-overrides/1` to that file.
 6. **Hand off.** Done when the next skill has its input.
    - Export: `../pxs-character-export/SKILL.md`. When actions carry `vfxRefs`, write the bank first: `pxs-gen rig vfx-bank --out <file.json>` writes the bundled `vfx-bank/1` JSON to the target path.
@@ -65,7 +65,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
 
 Take this path only when the user asks for swappable hair layers or must maintain a rig compiled that way. It is the manual route: one `pxs-gen extract` per sheet, a compile config, then `pxs-gen rig compile`.
 
-1. Extract each sheet: `pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]` writes `strip.png` and `telemetry.json`. Check `leak_pct`, `floatingFootAlert` and `nativePitch` before batching. The layout auto-detects; pass `1x4` or `2x4` for an explicit grid, and a `2x4` layout needs a profile with a 2x4 grid.
+1. Extract each sheet: `pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]` writes `strip.png` and `telemetry.json`. Check `leak_pct`, `floatingFootAlert` and `nativePitch` before batching. The layout auto-detects; pass `1x4` or `2x4` for an explicit grid. A `2x4` layout needs a profile with a 2x4 grid, and a `1x4` layout is refused for `quad_pet_64`.
 2. Write the compile config. `id`, `profile`, `actions` and `gear` are required; `outfits`, `defaultOutfit`, `baseComposition`, `omitHairLayers` and `socketReferenceOutfitId` are optional.
    - A single-direction action carries `id`, `rawPath` (hair-bearing sheet), `baseRawPath` (authoritative bald base), `preserveAirLift` and `keyframes`. `keyframes` is required when `directions` is absent and sets the frame count.
    - A multi-direction action carries `directions.<dir>` entries, one per canonical direction, each with its own `rawPath`, `baseRawPath` and optional `keyframes`; without `keyframes`, sockets are derived from silhouettes.
