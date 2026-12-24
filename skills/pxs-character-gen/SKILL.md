@@ -7,13 +7,13 @@ description: Use when driving a PXS-Rig pixel character (`pxs-rig-character/1`) 
 
 ## Load Order
 
-Use this skill to run the PXS-Rig character pipeline command by command: reference cards and prompts (`pxs-gen ref`), raw sheet generation, zero-ghosting compilation (`pxs-gen rig pack`), inspection (`pxs-gen rig stats`, `pxs-gen rig transcode`), preview (`pxs-gen preview --out-html`, loopback server) and hand-off to `pxs-gen export`. It also owns the optional `layered` compatibility path: manual `pxs-gen extract` plus `pxs-gen rig compile` with swappable hair layers.
+Use this skill to run the PXS-Rig character pipeline command by command: zero-image starters and bundle inspection (`pxs-gen rig starter`, `pxs-gen rig inspect`), reference cards and prompts (`pxs-gen ref`), raw sheet generation, zero-ghosting compilation (`pxs-gen rig pack`, incremental `rig pack --base`), inspection (`pxs-gen rig stats`, `pxs-gen rig transcode`), preview (AGY MCP App `pxs_preview_rig` / `pxs_open_studio`, `pxs-gen preview --out-html`, `preview --bundle` / `--dir` loopback Studio) and hand-off to `pxs-gen export`. It also owns the optional `layered` compatibility path: manual `pxs-gen extract` plus `pxs-gen rig compile` with swappable hair layers.
 
 `../pxs-create/SKILL.md` is the master entry. Read it when the user wants a character created and wired into a project from one prompt; it owns brief detection, the `./.pxs-gen/<char-id>/` workspace layout, the Pilot Gate and project integration. This file is the manual reference it hands the single commands to.
 
-Open `../pxs-action-create/SKILL.md` when an action needs a custom `pxs-action/1` spec, and `../pxs-character-export/SKILL.md` for export flags and outputs.
+Open `../pxs-action-create/SKILL.md` when an action needs a custom `pxs-action/1` spec, `../pxs-character-export/SKILL.md` for export flags and outputs, and `../pxs-use/SKILL.md` for project integration and game loops.
 
-Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships as `0.1.0-rc.1` under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. Node `>= 22.18.0` is required; run every command from the project root.
+Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. The runtime package follows the same rule: `pxs-gen@next` under the `next` dist-tag, `pxs-gen` at GA. Node `>= 22.18.0` is required; run every command from the project root.
 
 Image channel: the AGY built-in `image-generator` (Nano Banana, zero API key) is the default. Without it, fall back to the `gemini-api` CLI, then to Mode B (the user generates the image in a chat UI and uploads it). Every channel is fed the prompts that `pxs-gen ref` writes to `prompts.json`.
 
@@ -21,6 +21,11 @@ Image channel: the AGY built-in `image-generator` (Nano Banana, zero API key) is
 
 Each step ends at a stated criterion; start the next one only when it holds.
 
+0. **Optional zero-image start or existing bundle.** Done when a `pxs-rig-character/1` bundle exists at a known path and its contents are known.
+   - `pxs-gen rig starter --list` prints the eight bundled starters (`side_chibi_64_mvp`, `cozy_48_pilot`, `studio_64_pilot`, `cozy_48_iso8`, `studio_64_iso8`, `chibi_32_iso8`, `heroic_128_pilot`, `quad_pet_64_shiba`) as `{ id, profile, label, cell, actions, directions }`; `--list` cannot be combined with `--id`, `--out` or `--with-vfx`.
+   - `pxs-gen rig starter --id <id> --out <dir> --with-vfx` writes `<dir>/rig.json` plus `<dir>/vfx-bank.json` (drop `--with-vfx` for the bundle alone; an `--out` ending in `.json` or `.pxsrig` is the output file path). No image generation is needed on this path; skip to step 4 to inspect it or step 5 to preview it.
+   - `pxs-gen rig inspect <file>` prints the bundle inventory as JSON: `schemaVersion`, `id`, `profile`, `cell`, `viewport`, `defaultOutfit`, `outfits`, `actions`, `directions` (`{ canonical, all }`), `weapons`, `hats`, `palettes`, `codecs`, `bytes` and a `snippet` (`{ html, js }`) pre-filled for `mountRig`. Use it before previewing or integrating a bundle from elsewhere.
+   - `.pxsrig`, `.json` and `.rig.json` are the same UTF-8 `pxs-rig-character/1` JSON and are accepted identically by `rig inspect`, `rig pack`, `rig pack --base`, `rig compile`, `rig stats`, `rig transcode`, `preview --bundle/--dir`, `export` and the Viewer/Studio. `.pxsrig` is only an extension; do not convert between them.
 1. **Lock the profile and pass the Pilot Gate.** Done when the user has approved the `ref1` portrait.
    - `pxs-gen ref --list-profiles` prints the inventory to select from: the ten `RIG_PROFILES`, the preset action ids each one supports, and the quadruped species `["cat_chibi", "dog_shiba", "fox_spirit", "teacup_piggy"]`. `ref`, `extract` and `rig pack` reject `--profile` ids outside `RIG_PROFILES`; `rig compile` validates the config's `profile` and `rig stats` validates the bundle's `profile` against the same table.
 
@@ -51,15 +56,17 @@ Each step ends at a stated criterion; start the next one only when it holds.
    - `--outfit-id <id>` and `--outfit-label <label>` wrap the same raw sheets into one outfit and make it the `defaultOutfit`; the id defaults to `outfit` and the label to the id. Without them the bundle has no outfit.
    - The output is a `pxs-rig-character/1` bundle with `rle-b64/1` indices, compiled with `baseComposition: 'complete'` and `omitHairLayers: true`. Each 24-color outfit carries complete frames and reports `composition: 'complete'`, and no `hairLayers` are serialized; playback then skips the base body and hair layers, which is what removes ghosting.
    - Stdout is the summary JSON `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`. Read `maxLeakPct` and `floatingFootAlerts` first. On a failed check, regenerate only the offending sheet and run `rig pack` again, with at most 2 redraws per sheet.
-4. **Inspect the bundle.** Done when `rig stats` lists the expected actions, directions and codec.
-   - `pxs-gen rig stats <file>` prints `schemaVersion`, `id`, `profile`, `codecs`, `layerCount`, `directions`, `actions`, `bytes`; `codecs` contains `rle-b64/1`.
+   - Incremental add or update: `pxs-gen rig pack --base <existing.rig.json|.pxsrig> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] --out <rig.json>` compiles only the supplied actions and outfit into an existing bundle, leaving untouched actions and outfits byte-identical. `--id` and `--profile` default to the base bundle's; the base must be `composition: 'complete'` with zero `hairLayers`. On a multi-outfit base pass `--outfit-id` to select the target outfit; adding a new outfit requires an `--action` spec for every action already in the bundle.
+4. **Inspect the bundle.** Done when `rig stats` and `rig inspect` list the expected actions, directions and codec.
+   - `pxs-gen rig stats <file>` prints `schemaVersion`, `id`, `profile`, `codecs`, `layerCount`, `directions`, `actions`, `bytes`; `codecs` contains `rle-b64/1`. `pxs-gen rig inspect <file>` adds `outfits`, `weapons`, `hats`, `palettes`, `cell`, `viewport`, `defaultOutfit` and `snippet` (`{ html, js }`) to the bundle inventory; it reports `directions` as `{ canonical, all }` and no `layerCount`.
    - `pxs-gen rig transcode <file> --codec <rle-b64/1|raw-b64/1> --out <file>` switches the index codec; the output path must differ from the input path.
 5. **Preview.** Done when the user has seen every action play.
-   - `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` writes one self-contained HTML file with an embedded Canvas 2D player, the bundle and an optional VFX bank. It needs no port or server; `--vfx` and `--with-default-vfx` are mutually exclusive, and the `--out-html` form cannot be mixed with the server flags.
-   - `pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]` starts the local Character Studio on `127.0.0.1` (default port `4173`). It is read-only without `--slots-file`; with it, slot calibration is saved as `pxs-slot-overrides/1` to that file.
+   - AGY Desktop App native MCP App when the plugin's `studio` MCP server is connected: `pxs_preview_rig` opens an inline preview card for a `.json`, `.rig.json` or `.pxsrig` bundle (action, direction, the 4 LUTs, outfit, zoom, play/pause/step); `pxs_open_studio` opens the full PXS Studio workbench in the side panel or full page; double-clicking a `.pxsrig` file opens the custom file viewer.
+   - CLI fallback single file: `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` writes one self-contained HTML file with an embedded Canvas 2D player, the bundle and an optional VFX bank. It needs no port or server; `--vfx` and `--with-default-vfx` are mutually exclusive.
+   - CLI fallback live Studio: `pxs-gen preview --bundle <rig.json> [--dir <dir>] [--port <n>] [--dist <dir>] [--slots-file <path>]` starts on `127.0.0.1` (default port `4173`). `--bundle` is the primary user rig; `--dir` is scanned at its root and one level down for `rig.json`, `*.rig.json` and `*.pxsrig`; both are served through `/api/rigs` and `/api/rigs/<id>`. Read-only without `--slots-file`; with it, slot calibration is saved as `pxs-slot-overrides/1` to that file. The `--out-html` form cannot be mixed with the server flags (`--port`, `--dist`, `--slots-file`, `--dir`).
 6. **Hand off.** Done when the next skill has its input.
    - Export: `../pxs-character-export/SKILL.md`. When actions carry `vfxRefs`, write the bank first: `pxs-gen rig vfx-bank --out <file.json>` writes the bundled `vfx-bank/1` JSON to the target path.
-   - Project integration: `../pxs-create/SKILL.md`.
+   - Project integration: `../pxs-use/SKILL.md` (consumer integration, `.pxsrig` dual compatibility, `<pxs-rig>`, `mountRig`, framework and Node usage, game loops); the one-prompt entry is `../pxs-create/SKILL.md`.
 
 ### `layered` compatibility path (optional)
 
@@ -76,7 +83,9 @@ When `baseComposition` is absent the result is `layered`: the base body is quant
 
 ## Decision Rules
 
-- `rig pack` is the default compiler. Its result is 24-color zero-ghosting: `composition: 'complete'` plus `omitHairLayers: true`. Choose `layered` for swappable hair layers or an existing layered rig.
+- `rig pack` is the default compiler. Its result is 24-color zero-ghosting: `composition: 'complete'` plus `omitHairLayers: true`. Choose `layered` for swappable hair layers or an existing layered rig. Use `rig pack --base` to add or update actions or outfits without recompiling the rest of the bundle.
+- `.pxsrig`, `.json` and `.rig.json` are interchangeable for every command and the Viewer/Studio; `.pxsrig` is only a file extension. Use `rig inspect` to read a bundle's `actions`, `directions`, `outfits`, `palettes`, `weapons` and `hats` before integrating it.
+- `rig starter` is the zero-image path: no `image-generator`, `gemini-api` or `pxs-gen ref` call is needed to get a playable bundle.
 - The approved `ref1` portrait is the identity reference for every action sheet; a change to it restarts step 2.
 - Raw sheets keep a pure `#FF00FF` background and the card grid, and every frame enters the rig through the native-pitch extractor: inside `rig pack` and `rig compile`, or by hand as `pxs-gen extract`. Fix a sheet by regenerating it, not by editing its pixels.
 - A `pxs-rig-character/1` bundle carries `id`, `profile`, `cell`, `viewport`, `actions`, `weapons`, `hats`, `outfits`, `defaultOutfit`, `telemetry` and optional `slotOverrides`. Each action carries `weaponSocket`, optional `taxonomy`, and a single direction view or per-direction views; each layer family keeps its own palette and four LUTs (`original`, `ember`, `frost`, `forest`).
@@ -87,14 +96,14 @@ When `baseComposition` is absent the result is `layered`: the base body is quant
 
 ## Evidence
 
-Retain each command's exit code and stdout: the `ref` outputs (`prompts.json`, `ref1_pose.png`, the reference cards), the `rig pack` summary JSON with `maxLeakPct` and `floatingFootAlerts`, `rig stats` output with `rle-b64/1` in `codecs` and the expected actions, directions and layer count, the bundle path, the `preview --out-html` file or the Viewer URL, and any saved `pxs-slot-overrides/1` file. On the `layered` path, also retain each `telemetry.json` within the extraction acceptance threshold.
+Retain each command's exit code and stdout: the `rig starter` or `rig inspect` output when used, the `ref` outputs (`prompts.json`, `ref1_pose.png`, the reference cards), the `rig pack` summary JSON with `maxLeakPct` and `floatingFootAlerts`, `rig stats` output with `rle-b64/1` in `codecs` and the expected actions, directions and layer count, the bundle path, the preview path used (MCP App card or Studio, `preview --bundle ... --dir ...`, or the `preview --out-html` file), and any saved `pxs-slot-overrides/1` file. On the `layered` path, also retain each `telemetry.json` within the extraction acceptance threshold.
 
 Errors print canonical JSON `{ code, message, details }` to stderr. Exit codes: `0` success, `1` usage, `2` input error or an unexpected internal error (`INTERNAL_ERROR`), `3` validation failure (`VALIDATION_FAILED`), `4` a `WorkspaceError` whose code is not an input error.
 
 ## References
 
-- Master entry: `../pxs-create/SKILL.md`.
+- Master entry: `../pxs-create/SKILL.md`; consumer integration: `../pxs-use/SKILL.md`.
 - Sibling skills: `../pxs-action-create/SKILL.md`, `../pxs-character-export/SKILL.md`.
 - Specs: `.agents/specs/architecture/nb3-production-workflow.md`, `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/architecture/viewer-and-slot-calibration.md`, `.agents/specs/architecture/export-adapters-and-release.md`.
 - Generation protocol detail for the fallback channels: skill `nb3-pixel-character-craft` → `SKILL.md` (read-only submodule at `skills/nb3-pixel-character-craft`; it is empty in a plugin install, so treat it as optional).
-- Shipped rigs: `packages/workspace/rigs/`; shipped action specs: `packages/workspace/actions/side_chibi_64/`; runtime demo: `examples/rig-canvas2d/`.
+- Shipped rigs: `packages/workspace/rigs/`; shipped action specs: `packages/workspace/actions/side_chibi_64/`; runtime demo: `examples/rig-canvas2d/`; playable game loop: `examples/game-loop-canvas2d/`.

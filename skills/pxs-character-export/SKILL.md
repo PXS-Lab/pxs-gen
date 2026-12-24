@@ -11,7 +11,9 @@ Use this skill after a `pxs-rig-character/1` bundle exists: written by `pxs-gen 
 
 Creating the bundle belongs to other skills. `../pxs-create/SKILL.md` is the master entry (brief, `pxs-gen ref --list-profiles` and `--ref1`, `image-generator` generation, integration), `../pxs-character-gen/SKILL.md` the command-by-command pipeline and `../pxs-action-create/SKILL.md` action authoring. The normative export contract is `.agents/specs/architecture/export-adapters-and-release.md`.
 
-Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships as `0.1.0-rc.1` under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. Run every command from the project root.
+Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. The runtime package follows the same rule: `pxs-gen@next` under the `next` dist-tag, `pxs-gen` at GA. Run every command from the project root.
+
+Bundle compatibility: `.pxsrig`, `.json` and `.rig.json` are the same UTF-8 `pxs-rig-character/1` JSON and are accepted identically by `pxs-gen export`, `preview --bundle/--dir`, `rig inspect`, `rig stats`, `rig pack --base`, `rig compile` and the Viewer/Studio. `.pxsrig` is only a file extension; serve any of them as JSON.
 
 This skill generates no images. The image channel is the AGY built-in `image-generator` (Nano Banana, zero API key) by default, with the `gemini-api` CLI and then Mode B as fallbacks, all owned by `../pxs-create/SKILL.md`.
 
@@ -20,7 +22,7 @@ This skill generates no images. The image channel is the AGY built-in `image-gen
 Each step ends at a stated criterion; start the next one only when it holds.
 
 1. **Confirm the source and the output directory.** Done when the source resolves to a rig bundle and `--out` is absent or empty.
-   - The source is a bundle file (`rig.json` or any `*.json` path) or a workspace directory containing `rig.json`. It is treated as a rig bundle only when `schemaVersion` is `pxs-rig-character/1`; anything else fails with `INPUT_INVALID`.
+   - The source is a bundle file (`rig.json`, `*.rig.json`, `*.pxsrig` or any `*.json` path) or a workspace directory containing `rig.json`, otherwise a single top-level `*.pxsrig`. All extensions load the same UTF-8 `pxs-rig-character/1` JSON; it is treated as a rig bundle only when `schemaVersion` is `pxs-rig-character/1`; anything else fails with `INPUT_INVALID`.
    - A non-empty `--out` fails with `EXPORT_OUT_NOT_EMPTY` and writes nothing.
 2. **Run the export.** Done when the command exits `0` and the manifest is on stdout.
 
@@ -38,8 +40,8 @@ Each step ends at a stated criterion; start the next one only when it holds.
    - When slot overrides are active (from `--slots-file` or the bundle), `slot-overrides.json` is written and recorded in the manifest.
 5. **Produce the downstream artifacts.** Done when each requested file exists.
    - `pxs-gen rig vfx-bank --out <file.json>` writes the bundled `vfx-bank/1` JSON (source `packages/viewer/assets/vfx-bank.json`) to the target path. Serve it next to the exported bundle for consumers whose actions carry `vfxRefs`.
-   - `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` writes one self-contained HTML file: an embedded Canvas 2D player, the bundle and an optional VFX bank, with no port, server or external request. Controls: action, direction, the 4 LUTs `original`/`ember`/`frost`/`forest`, zoom, play/pause/step, outfit/weapon/headgear toggles and a VFX toggle; the theme follows light/dark.
-   - `--with-default-vfx` embeds the bundled `vfx-bank/1`; `--vfx` embeds a bank of the user's choosing; the two are mutually exclusive, and the `--out-html` form cannot be mixed with the server flags (`--port`, `--dist`, `--slots-file`).
+   - In the AGY Desktop App with the plugin's `studio` MCP server connected, `pxs_preview_rig` previews the same bundle inline and `pxs_open_studio` opens the PXS Studio workbench (side panel or full page); CLI fallback is `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]`, which writes one self-contained HTML file: an embedded Canvas 2D player, the bundle and an optional VFX bank, with no port, server or external request. Controls: action, direction, the 4 LUTs `original`/`ember`/`frost`/`forest`, zoom, play/pause/step, outfit/weapon/headgear toggles and a VFX toggle; the theme follows light/dark.
+   - `--with-default-vfx` embeds the bundled `vfx-bank/1`; `--vfx` embeds a bank of the user's choosing; the two are mutually exclusive, and the `--out-html` form cannot be mixed with the server flags (`--port`, `--dist`, `--slots-file`, `--dir`).
 
 ## Decision Rules
 
@@ -55,11 +57,12 @@ Each step ends at a stated criterion; start the next one only when it holds.
 - The manifest (`pxs-gen/rig-export-manifest/1`) carries `rigId`, `profile`, `contentHash`, `viewport`, `options` (`facing`, `scale`, `padding`, `background`, `actions`, `palettes`, `outfit`), `sheet`, per-action `frames` with `durationMs` and rects, `palettes`, `hairLayers`, `hairLuts`, `gear`, `files[]` (`{ path, bytes, sha256 }`) and optional `slotOverrides`. Outputs are deterministic, so each `sha256` matches the written bytes.
 - All four LUT presets apply by index without moving the transparent index; `--facing w` mirrors composed frames and indexed cells horizontally.
 - Exports write only inside the empty `--out` directory. Formats, actions, outfit, direction and slots are validated before any output is written.
+- `.pxsrig`, `.json` and `.rig.json` inputs are interchangeable for export, preview and the Viewer/Studio; `.pxsrig` is only an extension, never a different format, and exports still write `rig.json` inside `zip`.
 - `--slots-file` replaces the bundle's `slotOverrides` and is strictly validated as `pxs-slot-overrides/1` before export. Slot and layer rules: `.agents/specs/architecture/nb3-rig-protocol-and-layers.md` and `.agents/specs/architecture/viewer-and-slot-calibration.md`.
 
 ## Evidence
 
-Retain the command's exit code, the stdout manifest (`schema: "pxs-gen/rig-export-manifest/1"`), every `files[].path` with `bytes` and `sha256`, and for a preview check the `preview --out-html` file or the loopback URL and loaded bundle.
+Retain the command's exit code, the stdout manifest (`schema: "pxs-gen/rig-export-manifest/1"`), every `files[].path` with `bytes` and `sha256`, and for a preview check the preview path used (MCP App card or Studio, or the `preview --out-html` file).
 
 Error codes include `INPUT_INVALID`, `WORKSPACE_INVALID`, `PNG_INVALID`, `GIF_PALETTE_EXCEEDED`, `EXTENSION_INVALID`, `ACTION_UNKNOWN`, `EXPORT_OUT_NOT_EMPTY`, `ZIP_TOO_LARGE` and `VALIDATION_FAILED`. Errors print canonical JSON `{ code, message, details }` to stderr. Exit codes: `0` success, `1` usage, `2` input error or an unexpected internal error (`INTERNAL_ERROR`), `3` validation failure (`VALIDATION_FAILED`), `4` a `WorkspaceError` whose code is not an input error.
 
@@ -67,5 +70,5 @@ Error codes include `INPUT_INVALID`, `WORKSPACE_INVALID`, `PNG_INVALID`, `GIF_PA
 
 - Exporter and CLI contract: `.agents/specs/architecture/export-adapters-and-release.md`.
 - Rig scheme, layers and slots: `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/architecture/viewer-and-slot-calibration.md`. VFX: `.agents/specs/vfx-layer-protocol.md`.
-- Master entry: `../pxs-create/SKILL.md`. Sibling skills: `../pxs-character-gen/SKILL.md`, `../pxs-action-create/SKILL.md`.
+- Master entry: `../pxs-create/SKILL.md`. Sibling skills: `../pxs-character-gen/SKILL.md`, `../pxs-action-create/SKILL.md`; consumer integration: `../pxs-use/SKILL.md`.
 - Shipped rigs: `packages/workspace/rigs/`; runtime demo: `examples/rig-canvas2d/`.

@@ -17,14 +17,25 @@ agy plugin install https://github.com/PXS-Lab/pxs-gen
 ```
 
 - **前置条件：** Node `>= 22.18.0` 与 AGY 内置的 `image-generator`（零配置，无需 API Key）。非 AGY 环境可降级使用 `gemini-api` CLI 或 Mode B 手动投图。
-- **Skill：** `pxs-create`（一句话从需求到接入项目的总入口）、`pxs-character-gen`、`pxs-action-create` 与 `pxs-character-export`。
-- **Desktop App 工作流：** 中间产物统一写入项目工作区内的 `./.pxs-gen/<char-id>/`；`pxs-gen preview --bundle <rig.json> --out-html <file.html>` 输出单文件交互预览，可直接在 Auxiliary Pane 打开，无需本地端口。
+- **Skill（共五个）：** `pxs-create`（一句话从需求到接入项目的总入口）、`pxs-use`（已有角色包接入与 60 秒零生图内置模板）、`pxs-character-gen`、`pxs-action-create` 与 `pxs-character-export`。
+- **原生 PXS Studio MCP App：** 在 AGY Desktop App 中，`pxs_preview_rig` 打开内嵌预览卡片，`pxs_open_studio` 在侧栏或全页打开 PXS Studio 工作台，双击 `.pxsrig` 文件则打开其查看器。该 `studio` 服务共声明五个工具：上述三个用户工具，以及仅应用内可见（`visibility: ["app"]`）的 `pxs_read_rig` 与 `pxs_list_rigs` 辅助工具。`.pxsrig`、`.json` 与 `.rig.json` 均为同一种 `pxs-rig-character/1` JSON，CLI、Studio、Export 与 `loadRig` 一致接受。
+- **Desktop App 工作流：** 中间产物统一写入项目工作区内的 `./.pxs-gen/<char-id>/`。CLI 回退方式为 `pxs-gen preview --bundle <rig.json> --dir <dir>`（实时 Studio）或 `pxs-gen preview --bundle <rig.json> --out-html <file.html>`（单文件预览，可直接在 Auxiliary Pane 打开，无需本地端口）。
 
 ## 快速上手
 
 ```bash
 npm install pxs-gen
 ```
+
+从内置模板零生图起步，并在接入前检查角色包：
+
+```bash
+npx -y @pxs-gen/cli@next rig starter --list
+npx -y @pxs-gen/cli@next rig starter --id side_chibi_64_mvp --out public/rigs/side_chibi_64_mvp --with-vfx
+npx -y @pxs-gen/cli@next rig inspect public/rigs/side_chibi_64_mvp/rig.json
+```
+
+`.pxsrig`、`.json` 与 `.rig.json` 是可互换的 `pxs-rig-character/1` 角色包：`loadRig`、CLI、Studio 与 Export 均接受三者，`.pxsrig` 仅是扩展名。
 
 请自行托管 `pxs-rig-character/1` 角色包（[`side_chibi_64_mvp/rig.json`](./packages/workspace/rigs/side_chibi_64_mvp/rig.json)）和可选 `vfx-bank/1` 库（[`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json)）。
 
@@ -165,24 +176,26 @@ npm 包 `@pxs-gen/cli`，二进制 `pxs-gen`：
 
 | 命令 | 参数 |
 |---|---|
-| `preview` | `--port <n>`（`4173`）、`--dist <dir>`、`--slots-file <path>`；`--bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` |
+| `preview` | `--port <n>`（`4173`）、`--dist <dir>`、`--slots-file <path>`；`--bundle <rig.json> [--dir <dir>]`（实时 Studio；`--dir` 扫描 `rig.json`、`*.rig.json` 与 `*.pxsrig`）；`--bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` |
 | `ref` | `--list-profiles`；`--ref1 --profile <id> [--species <species>] --out <dir>`；`--id <actionId> --profile <id> [--dir <code\|all>] [--species <species>] --out <dir>`；`--action <file> [--profile <id>] [--dir <dir>] --out <dir>` |
 | `extract` | `--input <file> --profile <id> [--layout <1x4\|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]` |
 | `rig compile` | `--config <file> --out <file>`（写出 `rle-b64/1`；输出 ≠ 配置） |
 | `rig stats` | `<file>`（JSON：`layerCount`、`codecs`、`directions`、`actions`、`bytes`） |
 | `rig transcode` | `<file> --codec <rle-b64/1\|raw-b64/1> --out <file>`（输出 ≠ 输入） |
-| `rig pack` | `--id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>]` |
+| `rig starter` | `--list`；`--id <id> --out <dir> [--with-vfx]` |
+| `rig inspect` | `<file>`（JSON：`schemaVersion`、`id`、`profile`、`cell`、`outfits`、`actions`、`directions`、`weapons`、`hats`、`palettes`、`codecs`、`bytes` 与集成 `snippet`） |
+| `rig pack` | `--id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>]`；`--base <existing.rig.json\|.pxsrig> --action <spec> [...]`（增量新增或更新） |
 | `rig vfx-bank` | `--out <file.json>` |
-| `export <dir\|rig.json>` | `--out <dir>`、`--formats`、`--actions`、`--scale 1\|2\|4`、`--padding 0..16`、`--facing e\|w`、`--bg`、`--slots-file`、`--outfit <id\|none>` |
+| `export <dir\|rig.json\|.pxsrig>` | `--out <dir>`、`--formats`、`--actions`、`--scale 1\|2\|4`、`--padding 0..16`、`--facing e\|w`、`--bg`、`--slots-file`、`--outfit <id\|none>` |
 
 - `ref --list-profiles` 返回全部 10 个 `RIG_PROFILES`、各 profile 预设动作与四足 `--species` 列表（`cat_chibi`、`dog_shiba`、`fox_spirit`、`teacup_piggy`；`quad_pet_64` 默认 `dog_shiba`）。`ref --id` 在无子模块、无 Python 下覆盖全部 10 个 profile（`side_chibi_64` 为预设动作加 `attack`，其余为 `idle`、`walk`、`run`），`--dir all` 写入 `<DIR>/` 子目录，`heroic_128*` 输出 `ref2_h0.png` + `ref2_h1.png`；`ref --action` 支持除 `quad_pet_64` 外的所有 `RIG_PROFILES`（`1x4` 需 4 帧，`2x4` 需 8 帧）。
-- `rig pack` 按 `baseComposition: 'complete'` + `omitHairLayers: true` 编译，`--action <spec>` 支持四种写法（`<actionId>=<rawPath>`、`<actionId>=<rawPath>@<action.json>`、`<actionId>:<DIR>=<rawPath>`、`<actionId>:<DIR>=<h0.png>,<h1.png>`），并输出 `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`；`rig vfx-bank` 导出随包 `vfx-bank/1` JSON。
+- `rig pack` 按 `baseComposition: 'complete'` + `omitHairLayers: true` 编译，`--action <spec>` 支持四种写法（`<actionId>=<rawPath>`、`<actionId>=<rawPath>@<action.json>`、`<actionId>:<DIR>=<rawPath>`、`<actionId>:<DIR>=<h0.png>,<h1.png>`），并输出 `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`；`rig pack --base` 仅向已有 `.rig.json` 或 `.pxsrig` 角色包新增或更新指定的动作与套装，其余条目保持字节一致；`rig starter` 导出随包零生图模板，`rig inspect` 输出角色包清单与集成片段；`rig vfx-bank` 导出随包 `vfx-bank/1` JSON。
 - `extract4FramesAutoPitch`（`--preserve-air-lift`）先在各帧自身纵向包围盒内采样，再施加受钳制的采样后偏移。
 - `export` 格式：`png`、`gif`、`frames`、`aseprite`、`texturepacker`、`godot`、`indexed`、`lut`、`manifest`、`zip`（默认 `indexed,lut`；引擎格式同时输出 PNG）。`--hide-equipment`/`--extension` 不影响导出结果。
 
 ## 包结构与路线图
 
-锁步发布两个 npm 包（独立八角色浏览器示例见 [`examples/rig-canvas2d/`](./examples/rig-canvas2d/)）：
+锁步发布两个 npm 包（独立八角色浏览器示例见 [`examples/rig-canvas2d/`](./examples/rig-canvas2d/)；可玩的 Canvas 2D 游戏循环示例见 [`examples/game-loop-canvas2d/`](./examples/game-loop-canvas2d/)，支持 WASD 移动、`Space` 一次性动作与 LUT 切换）：
 
 | 包 | 内容 |
 |---|---|
