@@ -7,3 +7,5 @@
 # Small PNG test fixtures must be raw blobs so non-LFS CI checkouts can read them.
 packages/workspace/test/fixtures/import/*.png -filter -diff -merge -text
 packages/workspace/test/fixtures/*.png -filter -diff -merge -text
+# Bundled mannequin strips must be raw blobs so non-LFS CI checkouts can read them.
+packages/workspace/mannequins/**/*.png -filter -diff -merge -text
