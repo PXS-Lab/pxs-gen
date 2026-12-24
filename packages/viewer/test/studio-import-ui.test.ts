@@ -516,6 +516,8 @@ test('startStudio integrates open-file/drag-drop validation, immediate rig switc
   assert.equal(byId.get('stat-profile')!.textContent, 'dropped_profile_test');
   assert.doesNotMatch(status.textContent, /Cannot open rig/);
   assert.ok(byId.get('snippet-html')!.textContent.includes('dropped_hero'), 'snippet updates to current rig id');
+  assert.ok(byId.get('snippet-html')!.textContent.includes('src="./dropped.pxsrig"'), 'local rig snippet uses a relative file path');
+  assert.ok(!byId.get('snippet-html')!.textContent.includes('/api/rigs/dropped_hero'), 'local rig snippet omits the Studio-only API endpoint');
 
   // Open-file button opens the hidden file input and change imports the selected file.
   let inputClicked = false;
@@ -529,6 +531,7 @@ test('startStudio integrates open-file/drag-drop validation, immediate rig switc
   await settle(() => rigSelect.value === 'opened_hero');
   assert.equal(rigSelect.children.length, 3);
   assert.equal(byId.get('stat-profile')!.textContent, 'opened_profile_test');
+  assert.ok(byId.get('snippet-html')!.textContent.includes('src="./opened.rig.json"'), 'opened rig snippet uses the selected file name');
 
   await t.test('rejects structurally thin local rigs before mutating state or breaking the render loop', async () => {
     const previousId = rigSelect.value;
@@ -584,5 +587,19 @@ test('startStudio integrates open-file/drag-drop validation, immediate rig switc
       assert.match(id, /^[a-z0-9_]{1,64}$/);
     }
     assert.equal(rigSelect.value, importedIds[1], 'latest repeated import is selected');
+  });
+  await t.test('surfaces local file read errors in the import status', async () => {
+    const previousId = rigSelect.value;
+    const previousOptionCount = rigSelect.children.length;
+    for (const fn of dropzone.listeners.drop ?? []) {
+      fn({
+        preventDefault() {},
+        dataTransfer: { files: [{ name: 'unreadable.pxsrig', text: () => Promise.reject(new Error('disk read failed')) }] },
+      });
+    }
+    await settle(() => status.classList.contains('error'));
+    assert.match(status.textContent, /^Cannot open rig: disk read failed$/);
+    assert.equal(rigSelect.value, previousId, 'unreadable drop keeps previous rig selected');
+    assert.equal(rigSelect.children.length, previousOptionCount, 'unreadable drop adds no switcher entry');
   });
 });

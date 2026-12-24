@@ -853,6 +853,11 @@
     const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
     if (actions.length === 0) {
       state.loaded = false;
+      if (player) {
+        player.pause();
+        player.stop();
+        player = null;
+      }
       setStatus('Error: rig has no actions', true);
       return;
     }

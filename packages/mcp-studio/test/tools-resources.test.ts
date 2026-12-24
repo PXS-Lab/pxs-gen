@@ -498,3 +498,57 @@ test('workspace scans stop gracefully at file-count and total-byte budgets', asy
     rmSync(bytesWorkspace, { recursive: true, force: true });
   }
 });
+
+test('oversized non-rig json files are skipped without aborting the workspace scan', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'pxs-mcp-huge-'));
+  const client = startServer(workspace);
+  try {
+    writeFileSync(join(workspace, 'a-huge.json'), Buffer.alloc(10 * 1024 * 1024 + 1, 0x7b));
+    copyFileSync(SAMPLE_RIG_PATH, join(workspace, 'zzz.pxsrig'));
+    await initializeClient(client);
+
+    const listed = await callTool(client, 'pxs_list_rigs', { dir: '.' });
+    assert.equal(listed.isError, undefined);
+    assert.deepEqual(workspaceRigsOf(listed).map((rig) => rig.path), ['zzz.pxsrig']);
+  } finally {
+    await client.close();
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('deep workspace rig paths and file URIs stay exact in structuredContent', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'pxs-mcp-deep-'));
+  const client = startServer(workspace);
+  try {
+    const segment = 'd'.repeat(60);
+    const deepDir = join(workspace, segment, segment, segment, segment);
+    mkdirSync(deepDir, { recursive: true });
+    copyFileSync(SAMPLE_RIG_PATH, join(deepDir, 'deep.pxsrig'));
+    const deepRel = `${segment}/${segment}/${segment}/${segment}/deep.pxsrig`;
+    assert.ok(deepRel.length > 200, 'fixture path must exceed the display path cap');
+    await initializeClient(client);
+
+    const listed = await callTool(client, 'pxs_list_rigs', { dir: '.' });
+    assert.equal(listed.isError, undefined);
+    assert.deepEqual(workspaceRigsOf(listed).map((rig) => rig.path), [deepRel]);
+
+    const studio = await callTool(client, 'pxs_open_studio', { path: deepRel });
+    assert.equal(studio.isError, undefined);
+    const studioStructured = structuredOf(studio);
+    assert.equal(studioStructured.path, deepRel);
+    assert.equal((studioStructured.focus as Record<string, unknown>).path, deepRel);
+    assert.equal(workspaceRigsOf(studio)[0]?.path, deepRel);
+
+    const read = await callTool(client, 'pxs_read_rig', { path: deepRel });
+    assert.equal(read.isError, undefined);
+    assert.equal((structuredOf(read).source as Record<string, unknown>).path, deepRel);
+
+    const deepUri = `antigravity-file://uuid/${'a'.repeat(300)}.pxsrig`;
+    const viewed = await callTool(client, 'pxs_view_rig_file', { file: { name: 'deep.pxsrig', resourceUri: deepUri } });
+    assert.equal(viewed.isError, undefined);
+    assert.equal((structuredOf(viewed).file as Record<string, unknown>).resourceUri, deepUri);
+  } finally {
+    await client.close();
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});

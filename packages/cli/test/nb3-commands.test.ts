@@ -934,6 +934,18 @@ test('AC-9 preview stays registered and rig export runs through the CLI', (t) =>
   assert.ok(existsSync(join(exportDir, `${SHIPPED_RIGS[0].id}.export.json`)));
 });
 
+test('top-level USAGE documents Wave 14 preview, rig inspect and rig pack --base commands', () => {
+  const failure = assertFailure(runCli([]), { codes: ['USAGE'] });
+  for (const expected of [
+    'pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>] [--dir <dir>]',
+    'pxs-gen preview --bundle <rig.json|file.pxsrig> --out-html <file.html>',
+    'pxs-gen rig inspect <file>',
+    'pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--base <file>]',
+  ]) {
+    assert.ok(failure.message.includes(expected), `USAGE must include: ${expected}`);
+  }
+});
+
 test('AC-9 removed init, validate, render, build, and simulate routes return USAGE exit 1', (t) => {
   const root = makeTemp(t, 'pxs-cli-retired-');
   const workspace = join(root, 'workspace');

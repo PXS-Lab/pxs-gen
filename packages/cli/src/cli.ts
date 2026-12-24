@@ -8,8 +8,8 @@ import { runRig } from './rig.ts';
 import { CliError, cliError, type WorkspaceCommandResult } from './workspace-commands.ts';
 
 const USAGE = [
-  'Usage: pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]',
-  '       pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]',
+  'Usage: pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>] [--dir <dir>]',
+  '       pxs-gen preview --bundle <rig.json|file.pxsrig> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]',
   '       pxs-gen ref --list-profiles',
   '       pxs-gen ref --ref1 --profile <id> [--species <species>] --out <dir>',
   '       pxs-gen ref --id <id> --profile <id> [--dir <code|all>] [--species <species>] --out <dir>',
@@ -17,8 +17,9 @@ const USAGE = [
   '       pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <R|S|E|N>]',
   '       pxs-gen rig compile --config <file> --out <file>',
   '       pxs-gen rig stats <file>',
+  '       pxs-gen rig inspect <file>',
   '       pxs-gen rig transcode <file> --codec <rle-b64/1|raw-b64/1> --out <file>',
-  '       pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>] (default: <id>.rig.json in cwd)',
+  '       pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--base <file>] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>] (default: <id>.rig.json in cwd)',
   '       pxs-gen rig vfx-bank --out <file.json>',
   '       pxs-gen rig starter --list',
   '       pxs-gen rig starter --id <rigId> --out <file-or-dir> [--with-vfx]',

@@ -1459,6 +1459,35 @@ test('studio reuses one RigPlayer when selecting a second library rig', async ()
   assert.equal(harness.elements.get('canvas')!.height, cozyGeom.canvasH);
 });
 
+test('studio stops and clears the previous player when a selected rig has no actions', async () => {
+  const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  const emptyRig: RigBundle = { ...sideRig, id: 'empty_rig', actions: {} };
+  const harness = await runStudio({
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane' },
+    builtinRigs: [
+      { id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true },
+      { id: 'empty_rig', label: 'Empty Rig' },
+    ],
+    onRequest(method, params) {
+      if (method === 'tools/call' && params.name === 'pxs_read_rig') {
+        const args = asRecord(params.arguments);
+        const rig = args.rigId === 'empty_rig' ? emptyRig : sideRig;
+        return { result: rigToolResult(rig, String(args.rigId || rig.id || 'rig')) };
+      }
+      return undefined;
+    },
+  });
+  harness.flushRaf(1);
+  assert.equal(harness.rafPending(), 1, 'initial rig should have exactly one RAF loop');
+  const emptyButton = harness.elements.get('builtin-list')!.children.find((button) => button.title === 'empty_rig');
+  assert.ok(emptyButton, 'expected empty rig library button');
+  emptyButton.dispatch('click');
+  await harness.flush();
+  assert.equal(harness.elements.get('status')!.textContent, 'Error: rig has no actions');
+  assert.equal(harness.rafPending(), 0, 'no-actions rig must stop the previous animation loop');
+});
+
 test('studio ignores stale load responses and stale errors after a newer selection wins', async () => {
   const cozyRig = loadRig(COZY_PILOT_RIG_PATH);
   const studioRig = loadRig(STUDIO_PILOT_RIG_PATH);

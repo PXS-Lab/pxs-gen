@@ -55,7 +55,7 @@
     "build:mcp": "node scripts/build-mcp-studio.ts",
     "release:publish": "node scripts/publish-release.ts",
     "release:bootstrap": "node scripts/publish-release.ts --bootstrap",
-    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json"
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json && tsc -p packages/mcp-studio/tsconfig.json && node scripts/build-mcp-studio.ts --check"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

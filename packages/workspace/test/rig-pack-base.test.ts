@@ -359,3 +359,18 @@ test('buildRigPack --base rejects profile or cell mismatches and incomplete base
     );
   });
 });
+
+test('buildRigPack rejects reserved prototype keys as outfit ids', async () => {
+  await withTemp('pxs-rig-pack-reserved-outfit-', async (root) => {
+    await writeFile(join(root, 'side.png'), makeSideSheet(0));
+    const actions = parseRigPackSpecs(['idle=side.png'], 'side_chibi_64', (path) => join(root, path));
+    const out = join(root, 'reserved.rig.json');
+    for (const outfitId of ['__proto__', 'constructor', 'prototype']) {
+      await assert.rejects(
+        () => buildRigPack({ id: 'reserved_outfit', profile: 'side_chibi_64', actions, outfitId, out }),
+        new RegExp(`rig pack: outfit id "${outfitId}" is reserved`),
+      );
+    }
+    await assert.rejects(() => readFile(out));
+  });
+});
