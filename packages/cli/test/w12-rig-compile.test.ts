@@ -107,6 +107,11 @@ test('rig compile forwards omitHairLayers, baseComposition, socketReferenceOutfi
     assert.equal(viewS.outfits!.skin_a!.frames[0]!.codec, 'rle-b64/1');
     // skin_b has head top at y=8 (vs skin_a at y=12 and base at y=16), proving socketReferenceOutfitId was forwarded.
     assert.equal(viewS.sockets[0]!.sockets.head_top!.y, 8);
+
+    const pxsrigOutPath = join(dir, 'rig.pxsrig');
+    const pxsrigRes = runCli(['rig', 'compile', '--config', configPath, '--out', pxsrigOutPath]);
+    assert.equal(pxsrigRes.status, 0, `expected exit 0, got ${pxsrigRes.status}: ${pxsrigRes.stderr}`);
+    assert.deepEqual(JSON.parse(readFileSync(pxsrigOutPath, 'utf8')), bundle, '.pxsrig output matches .json output');
   });
 });
 

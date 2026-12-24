@@ -23,7 +23,8 @@ async function fetchJson(
     throw new Error(`failed to load ${label} from ${url}: HTTP ${status}`);
   }
   try {
-    return await response.json();
+    // Parse the body directly so `.pxsrig` and `.json` loads ignore response Content-Type.
+    return JSON.parse(await response.text()) as unknown;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(`failed to parse ${label} JSON from ${url}: ${reason}`);

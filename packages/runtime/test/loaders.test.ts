@@ -182,3 +182,30 @@ test('loadVfxBank rejects a VFX asset with a malformed strip', async () => {
       error.message.includes('strip.width'),
   );
 });
+
+test('loadRig parses .json and .pxsrig URLs regardless of response Content-Type', async () => {
+  const loadRig = requireLoader<RigCharacterBundle>('loadRig');
+  const urls = [
+    'https://pxs.test/rigs/cozy_48_pilot/rig.json',
+    'https://pxs.test/rigs/cozy_48_pilot/rig.pxsrig',
+  ];
+  for (const url of urls) {
+    for (const contentType of ['application/json', 'application/octet-stream', 'text/plain']) {
+      const fetchImpl = stubFetch(
+        () => new Response(JSON.stringify(RIG_FIXTURE), { status: 200, headers: { 'content-type': contentType } }),
+        [],
+      );
+      const bundle = await loadRig(url, undefined, fetchImpl);
+      assert.deepEqual(bundle, RIG_FIXTURE, `${url} with ${contentType}`);
+    }
+  }
+  const wrongSchema = { ...RIG_FIXTURE, schemaVersion: 'pxs-rig-character/2' };
+  const fetchImpl = stubFetch(
+    () => new Response(JSON.stringify(wrongSchema), { status: 200, headers: { 'content-type': 'application/octet-stream' } }),
+    [],
+  );
+  await assert.rejects(
+    loadRig('https://pxs.test/rigs/wrong-schema.pxsrig', undefined, fetchImpl),
+    (error: unknown) => error instanceof Error && /(schema|pxs-rig-character\/1)/i.test(error.message),
+  );
+});
