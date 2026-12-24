@@ -382,9 +382,14 @@ interface PackOutfitPlan {
   targetId?: string;
 }
 
+const RESERVED_OUTFIT_IDS: Record<string, boolean> = { ['__proto__']: true, constructor: true, prototype: true };
+
 function buildPackOutfits(options: RigPackOptions): PackOutfitPlan {
   if (options.outfitId !== undefined && (typeof options.outfitId !== 'string' || options.outfitId.length === 0)) {
     fail('outfit id must be a non-empty string');
+  }
+  if (options.outfitId !== undefined && Object.hasOwn(RESERVED_OUTFIT_IDS, options.outfitId)) {
+    fail(`outfit id "${options.outfitId}" is reserved`);
   }
   if (options.outfitLabel !== undefined && (typeof options.outfitLabel !== 'string' || options.outfitLabel.length === 0)) {
     fail('outfit label must be a non-empty string');
@@ -497,6 +502,9 @@ function validatePackBase(base: RigCharacterBundle): void {
     }
   }
   for (const [outfitId, info] of Object.entries(base.outfits as Record<string, unknown>)) {
+    if (Object.hasOwn(RESERVED_OUTFIT_IDS, outfitId)) {
+      fail(`base bundle outfit "${outfitId}" uses a reserved outfit id`);
+    }
     if (info === null || typeof info !== 'object' || Array.isArray(info)) {
       fail(`base bundle outfit "${outfitId}" must be an object`);
     }

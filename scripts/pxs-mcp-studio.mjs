@@ -5366,6 +5366,11 @@ var PXSPlayer = (() => {
     const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
     if (actions.length === 0) {
       state.loaded = false;
+      if (player) {
+        player.pause();
+        player.stop();
+        player = null;
+      }
       setStatus('Error: rig has no actions', true);
       return;
     }
@@ -5771,6 +5776,9 @@ function loadBuiltin(rigId, pluginRoot) {
   return parseRigFile(realTarget, { kind: "builtin", id: rigId, label });
 }
 function loadWorkspacePath(rawPath, workspaceRoot) {
+  if (/[\u0000-\u001f\u007f]/.test(rawPath)) {
+    return failure("INVALID_INPUT", "path must not contain control characters");
+  }
   if (hasTraversalSegment(rawPath)) {
     return failure("OUT_OF_BOUNDS", "path traversal is not allowed");
   }
@@ -5831,6 +5839,9 @@ function loadRigSource(input2 = {}) {
   return loadBuiltin(hasRigId ? rawRigId : DEFAULT_RIG_ID, pluginRoot);
 }
 function validateRigSourcePath(rawPath, workspaceRoot) {
+  if (/[\u0000-\u001f\u007f]/.test(rawPath)) {
+    return failure("INVALID_INPUT", "path must not contain control characters");
+  }
   if (hasTraversalSegment(rawPath)) {
     return failure("OUT_OF_BOUNDS", "path traversal is not allowed");
   }
@@ -5868,6 +5879,7 @@ var MAX_SCAN_FILES = 200;
 var MAX_SCAN_BYTES = 50 * 1024 * 1024;
 var MAX_IDENTIFIER_CHARS = 80;
 var MAX_PATH_CHARS = 200;
+var MAX_STRUCTURED_PATH_CHARS = 4096;
 var MAX_ACTION_NAMES = 24;
 var MAX_ACTION_NAME_CHARS = 48;
 var RIG_SOURCE_INPUT_SCHEMA = {
@@ -6000,11 +6012,16 @@ function boundIdentifier(value) {
 function boundPath(value) {
   return boundText(value, MAX_PATH_CHARS);
 }
+function exactPath(value) {
+  const raw = typeof value === "string" ? value : String(value ?? "");
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]+/g, "");
+  return cleaned.length <= MAX_STRUCTURED_PATH_CHARS ? cleaned : cleaned.slice(0, MAX_STRUCTURED_PATH_CHARS);
+}
 function boundSource(source) {
   return {
     kind: source.kind,
     id: boundIdentifier(source.id),
-    ...source.path !== void 0 ? { path: boundPath(source.path) } : {},
+    ...source.path !== void 0 ? { path: exactPath(source.path) } : {},
     ...source.label !== void 0 ? { label: boundIdentifier(source.label) } : {}
   };
 }
@@ -6217,6 +6234,7 @@ function scanWorkspaceRigs(scan, workspaceRoot, options = {}) {
       } catch {
         continue;
       }
+      if (fileSize > MAX_RIG_BYTES) continue;
       if (budget.bytes + fileSize > MAX_SCAN_BYTES) {
         capped = true;
         break;
@@ -6227,7 +6245,7 @@ function scanWorkspaceRigs(scan, workspaceRoot, options = {}) {
       if (!loaded.ok) continue;
       rigs.push({
         id: boundIdentifier(loaded.source.id),
-        path: boundPath(relPath),
+        path: exactPath(relPath),
         schemaVersion: loaded.schemaVersion,
         bytes: loaded.bytes,
         ...loaded.source.label ? { label: boundIdentifier(loaded.source.label) } : {}
@@ -6240,7 +6258,7 @@ function scanWorkspaceRigs(scan, workspaceRoot, options = {}) {
 function summarizeWorkspaceRig(loaded, path) {
   return {
     id: boundIdentifier(loaded.source.id),
-    path: boundPath(path),
+    path: exactPath(path),
     schemaVersion: loaded.schemaVersion,
     bytes: loaded.bytes
   };
@@ -6304,14 +6322,14 @@ function callOpenStudio(args, ctx) {
     `Resource: ${UI_RESOURCE_URIS.studio}`,
     `Built-in demo rigs (${builtinRigs.length}): ${builtinShown}${builtinRigs.length > 12 ? ", ..." : ""} (default ${DEFAULT_RIG_ID}).`
   ];
-  if (focus) lines.push(`Focused rig: ${focus.path}`);
+  if (focus) lines.push(`Focused rig: ${boundPath(focus.path)}`);
   if (explicitDir) {
     lines.push(`Workspace rig directory: ${boundPath(args.dir)} (${workspaceRigs.length} rig(s))`);
   } else {
     lines.push(`Workspace rigs auto-scanned from ${DEFAULT_WORKSPACE_SCAN_DIRS.join(", ")} (${workspaceRigs.length} rig(s)).`);
   }
   if (workspaceRigs.length > 0) {
-    const shown = workspaceRigs.slice(0, 12).map((rig) => rig.path).join(", ");
+    const shown = workspaceRigs.slice(0, 12).map((rig) => boundPath(rig.path)).join(", ");
     lines.push(`Workspace rigs: ${shown}${workspaceRigs.length > 12 ? ", ..." : ""}`);
   }
   return textResult(lines.join("\n"), {
@@ -6320,8 +6338,8 @@ function callOpenStudio(args, ctx) {
     builtinRigs,
     workspaceRigs,
     ...focus ? { focus } : {},
-    ...typeof args.path === "string" ? { path: boundPath(args.path) } : {},
-    ...typeof args.dir === "string" ? { dir: boundPath(args.dir) } : {}
+    ...typeof args.path === "string" ? { path: exactPath(args.path) } : {},
+    ...typeof args.dir === "string" ? { dir: exactPath(args.dir) } : {}
   });
 }
 function callListRigs(args, ctx) {
@@ -6349,7 +6367,7 @@ function callListRigs(args, ctx) {
   return textResult(lines.join("\n"), {
     builtinRigs,
     workspaceRigs,
-    ...typeof args.dir === "string" ? { dir: boundPath(args.dir) } : {}
+    ...typeof args.dir === "string" ? { dir: exactPath(args.dir) } : {}
   });
 }
 function callViewRigFile(args) {
@@ -6364,7 +6382,10 @@ function callViewRigFile(args) {
     if (typeof raw.name !== "string" || raw.name.length === 0 || typeof raw.resourceUri !== "string" || raw.resourceUri.length === 0) {
       return errorResult("INVALID_INPUT", "file must include string name and resourceUri");
     }
-    file = { name: boundPath(raw.name), resourceUri: boundText(raw.resourceUri, 512) };
+    if (/[\u0000-\u001f\u007f]/.test(raw.resourceUri)) {
+      return errorResult("INVALID_INPUT", "file.resourceUri must not contain control characters");
+    }
+    file = { name: boundPath(raw.name), resourceUri: exactPath(raw.resourceUri) };
   }
   const text = file ? `PXS-Rig Viewer is ready for ${file.name} (${RIG_SCHEMA}).` : `PXS-Rig Viewer is ready. Open a .pxsrig file to inspect it.`;
   return textResult(text, {

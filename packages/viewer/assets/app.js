@@ -4662,6 +4662,8 @@ export async function startStudio() {
         profile: typeof parsed.profile === 'string' ? parsed.profile : '',
         label,
         data: `/api/rigs/${encodeURIComponent(entryId)}`,
+        local: true,
+        fileName: typeof fileName === 'string' && fileName.length > 0 ? fileName : undefined,
       };
       bundleCache.set(entry.id, parsed);
       rigs.push(entry);
@@ -4696,7 +4698,9 @@ export async function startStudio() {
     try {
       const text = await readLocalFileText(file);
       return await importLocalRigText(text, file.name || 'local rig');
-    } catch {
+    } catch (error) {
+      const message = `Cannot open rig: ${error instanceof Error ? error.message : String(error)}`;
+      setRigImportStatus(message, true);
       return null;
     }
   };
@@ -4732,7 +4736,9 @@ export async function startStudio() {
     palette: state.palette,
     outfit: state.outfit,
     scale: state.zoom,
-    src: rigEntry?.data || undefined,
+    src: rigEntry?.local
+      ? `./${rigEntry.fileName || `${rigEntry.id}.pxsrig`}`
+      : rigEntry?.data || undefined,
   });
   syncSnippet = () => {
     if (!state || !bundle) return;
