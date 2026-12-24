@@ -10,8 +10,9 @@ import { CliError, cliError, type WorkspaceCommandResult } from './workspace-com
 const USAGE = [
   'Usage: pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]',
   '       pxs-gen ref --list-profiles',
+  '       pxs-gen ref --ref1 --profile <id> [--species <species>] --out <dir>',
+  '       pxs-gen ref --id <id> --profile <id> [--dir <code|all>] [--species <species>] --out <dir>',
   '       pxs-gen ref --action <file> [--profile <id>] [--dir <R|S|E|N>] --out <dir>',
-  '       pxs-gen ref --id <id> --profile <id> [--dir <R|S|E|N>] --out <dir>',
   '       pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <R|S|E|N>]',
   '       pxs-gen rig compile --config <file> --out <file>',
   '       pxs-gen rig stats <file>',

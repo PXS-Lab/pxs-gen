@@ -6,20 +6,24 @@ import {
   canonicalStringify,
   emitAction,
   getRigProfile,
+  listRefProfiles,
   PROFILE_ARCHETYPE,
   RIG_PROFILES,
-  SIDE_CHIBI_64_ACTION_PRESETS,
+  synthesizeRef1,
+  synthesizeRefAction,
   type ActionSpec,
   type Archetype,
   type EmittedAction,
+  type RefProfileCatalog,
   type RigProfile,
 } from '@pxs-gen/workspace';
 
 import { CliError, parseCommandArgs, type WorkspaceCommandResult } from './workspace-commands.ts';
 
-const VALUE_FLAGS = ['--action', '--id', '--profile', '--dir', '--out'];
-const BOOLEAN_FLAGS = ['--list-profiles'];
+const VALUE_FLAGS = ['--action', '--id', '--profile', '--dir', '--out', '--species'];
+const BOOLEAN_FLAGS = ['--list-profiles', '--ref1'];
 const LEGACY_DIRECTIONS: Readonly<Record<string, true>> = { R: true, S: true, E: true, N: true };
+const DEFAULT_QUAD_SPECIES = 'dog_shiba';
 
 function required(values: Map<string, string>, flag: string): string {
   const value = values.get(flag);
@@ -35,11 +39,36 @@ function parseDirection(value: string | undefined, fallback: string, profile: Ri
   throw new CliError('INPUT_INVALID', `invalid direction "${direction}" for profile ${profile.id} (expected ${profile.directions.codes.join(', ')})`);
 }
 
+function parseIdDirections(value: string | undefined, profile: RigProfile): string[] {
+  if (value === undefined) return [profile.directions.canonical[0] ?? profile.directions.codes[0]!];
+  if (value === 'all') return [...profile.directions.canonical];
+  if (!profile.directions.codes.includes(value)) {
+    throw new CliError('INPUT_INVALID', `invalid direction "${value}" for profile ${profile.id} (expected ${profile.directions.codes.join(', ')} or all)`);
+  }
+  return [value];
+}
+
 function resolveProfile(id: string): RigProfile {
   if (!Object.hasOwn(RIG_PROFILES, id)) {
     throw new CliError('INPUT_INVALID', `unsupported rig profile: ${id} (supported: ${Object.keys(RIG_PROFILES).join(', ')})`);
   }
   return getRigProfile(id);
+}
+
+function validateSpecies(value: string | undefined, catalog: RefProfileCatalog): string | undefined {
+  if (value === undefined) return undefined;
+  if (!catalog.species.includes(value)) {
+    throw new CliError('INPUT_INVALID', `unknown quad species "${value}" (supported: ${catalog.species.join(', ')})`);
+  }
+  return value;
+}
+
+function validateActionId(actionId: string, profile: RigProfile, catalog: RefProfileCatalog): string {
+  const supported = catalog.actions[profile.id] ?? [];
+  if (!supported.includes(actionId)) {
+    throw new CliError('INPUT_INVALID', `unknown action "${actionId}" for profile ${profile.id} (supported: ${supported.join(', ')})`);
+  }
+  return actionId;
 }
 
 async function loadAction(path: string): Promise<ActionSpec> {
@@ -65,55 +94,93 @@ function emit(action: ActionSpec, profile: RigProfile, actionPath: string): Emit
 
 export async function runRef(args: readonly string[]): Promise<WorkspaceCommandResult> {
   const { positionals, values, booleans } = parseCommandArgs(args, { values: VALUE_FLAGS, booleans: BOOLEAN_FLAGS });
+  const catalog = listRefProfiles();
   if (booleans.has('--list-profiles')) {
-    if (positionals.length !== 0 || values.size !== 0) {
+    if (positionals.length !== 0 || values.size !== 0 || booleans.size > 1) {
       throw new CliError('USAGE', '--list-profiles cannot be combined with other ref arguments', null, 1);
     }
-    return { result: { profiles: Object.keys(RIG_PROFILES) }, exitCode: 0 };
+    return { result: catalog, exitCode: 0 };
   }
   if (positionals.length !== 0) throw new CliError('USAGE', `ref does not accept positional arguments: ${positionals.join(' ')}`, null, 1);
 
   const actionPath = values.get('--action');
   const actionId = values.get('--id');
+  const ref1 = booleans.has('--ref1');
+  if (ref1) {
+    if (actionPath !== undefined || actionId !== undefined) {
+      throw new CliError('USAGE', 'ref --ref1 cannot be combined with --action or --id', null, 1);
+    }
+    if (values.has('--dir')) throw new CliError('USAGE', 'ref --ref1 does not accept --dir', null, 1);
+    const profile = resolveProfile(required(values, '--profile'));
+    const requestedSpecies = validateSpecies(values.get('--species'), catalog);
+    const species = requestedSpecies ?? (profile.id === 'quad_pet_64' ? DEFAULT_QUAD_SPECIES : undefined);
+    const out = required(values, '--out');
+    const { files } = await synthesizeRef1(profile.id, species, out);
+    return {
+      result: { profile: profile.id, ...(species === undefined ? {} : { species }), out, files },
+      exitCode: 0,
+    };
+  }
+
   if (actionPath === undefined && actionId === undefined) {
-    throw new CliError('USAGE', 'ref requires --action, --id, or --list-profiles', null, 1);
+    throw new CliError('USAGE', 'ref requires --action, --id, --ref1, or --list-profiles', null, 1);
   }
   if (actionPath !== undefined && actionId !== undefined) {
     throw new CliError('USAGE', 'ref accepts only one of --action or --id', null, 1);
   }
 
-  const out = required(values, '--out');
-  let action: ActionSpec;
   if (actionPath !== undefined) {
-    action = await loadAction(actionPath);
-  } else {
-    const id = actionId!;
-    if (!Object.hasOwn(SIDE_CHIBI_64_ACTION_PRESETS, id)) {
-      throw new CliError('INPUT_INVALID', `unknown side_chibi_64 action "${id}" (supported: ${Object.keys(SIDE_CHIBI_64_ACTION_PRESETS).join(', ')})`);
-    }
-    action = SIDE_CHIBI_64_ACTION_PRESETS[id]!;
+    if (values.has('--species')) throw new CliError('USAGE', 'ref --action does not accept --species', null, 1);
+    const out = required(values, '--out');
+    const action = await loadAction(actionPath);
+    const profileId = values.get('--profile') ?? action.profile;
+    const profile = resolveProfile(profileId);
+    const archetype = (PROFILE_ARCHETYPE[profile.id] ?? profile.id) as Archetype;
+    const direction = parseDirection(values.get('--dir'), action.direction ?? 'R', profile);
+    const emitted = emit(action, profile, actionPath);
+    const prompts = (['A', 'B'] as const).map((channel) => buildPrompt({
+      channel,
+      kind: 'action',
+      archetype,
+      actionId: emitted.actionId,
+      layout: emitted.sockets.layout,
+      direction,
+    }));
+
+    await mkdir(out, { recursive: true });
+    await Promise.all([
+      writeFile(join(out, 'ref2.png'), emitted.card.png),
+      writeFile(join(out, 'partIdMask.png'), emitted.partMask.png),
+      writeFile(join(out, 'sockets.json'), canonicalStringify(emitted.sockets)),
+      writeFile(join(out, 'prompts.json'), canonicalStringify(prompts)),
+    ]);
+    return { result: { actionId: emitted.actionId, profile: emitted.profile, direction, out }, exitCode: 0 };
   }
 
-  const profileId = actionId === undefined ? values.get('--profile') ?? action.profile : required(values, '--profile');
-  const profile = resolveProfile(profileId);
-  const archetype = (PROFILE_ARCHETYPE[profile.id] ?? profile.id) as Archetype;
-  const direction = parseDirection(values.get('--dir'), action.direction ?? 'R', profile);
-  const emitted = emit(action, profile, actionPath ?? actionId!);
-  const prompts = (['A', 'B'] as const).map((channel) => buildPrompt({
-    channel,
-    kind: 'action',
-    archetype,
-    actionId: emitted.actionId,
-    layout: emitted.sockets.layout,
-    direction,
-  }));
+  const profile = resolveProfile(required(values, '--profile'));
+  const id = validateActionId(actionId!, profile, catalog);
+  const requestedSpecies = validateSpecies(values.get('--species'), catalog);
+  const species = requestedSpecies ?? (profile.id === 'quad_pet_64' ? DEFAULT_QUAD_SPECIES : undefined);
+  const directions = parseIdDirections(values.get('--dir'), profile);
+  const out = required(values, '--out');
+  const speciesField = species === undefined ? {} : { species };
 
-  await mkdir(out, { recursive: true });
-  await Promise.all([
-    writeFile(join(out, 'ref2.png'), emitted.card.png),
-    writeFile(join(out, 'partIdMask.png'), emitted.partMask.png),
-    writeFile(join(out, 'sockets.json'), canonicalStringify(emitted.sockets)),
-    writeFile(join(out, 'prompts.json'), canonicalStringify(prompts)),
-  ]);
-  return { result: { actionId: emitted.actionId, profile: emitted.profile, direction, out }, exitCode: 0 };
+  if (directions.length > 1 || values.get('--dir') === 'all') {
+    const files: string[] = [];
+    for (const direction of directions) {
+      const result = await synthesizeRefAction(profile.id, id, direction, species, join(out, direction));
+      for (const file of result.files) files.push(join(direction, file));
+    }
+    return {
+      result: { actionId: id, profile: profile.id, direction: 'all', ...speciesField, out, files },
+      exitCode: 0,
+    };
+  }
+
+  const direction = directions[0]!;
+  const { files } = await synthesizeRefAction(profile.id, id, direction, species, out);
+  return {
+    result: { actionId: id, profile: profile.id, direction, ...speciesField, out, files },
+    exitCode: 0,
+  };
 }
