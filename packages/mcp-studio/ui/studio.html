@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>PXS Studio</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --pxs-bg: #ffffff;
+    --pxs-surface: #f4f5f8;
+    --pxs-fg: #16181d;
+    --pxs-muted: #5a6373;
+    --pxs-border: #d7dbe3;
+    --pxs-accent: #6d28d9;
+    --pxs-accent-fg: #ffffff;
+    --pxs-danger: #b42318;
+    --pxs-radius: 10px;
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --pxs-bg: #15171c;
+      --pxs-surface: #1d2028;
+      --pxs-fg: #eef1f6;
+      --pxs-muted: #9aa4b5;
+      --pxs-border: #2e3340;
+      --pxs-accent: #a78bfa;
+      --pxs-accent-fg: #14121f;
+      --pxs-danger: #fda29b;
+    }
+  }
+  :root[data-theme="dark"] {
+    --pxs-bg: #15171c;
+    --pxs-surface: #1d2028;
+    --pxs-fg: #eef1f6;
+    --pxs-muted: #9aa4b5;
+    --pxs-border: #2e3340;
+    --pxs-accent: #a78bfa;
+    --pxs-accent-fg: #14121f;
+    --pxs-danger: #fda29b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; }
+  body {
+    min-height: 100vh;
+    font-family: var(--font-sans);
+    color: var(--pxs-fg);
+    background: var(--pxs-bg);
+  }
+  #app {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    height: 100%;
+    min-height: 100vh;
+    padding: 12px;
+    background: var(--pxs-bg);
+    color: var(--pxs-fg);
+    border: 1px solid var(--pxs-border);
+    border-radius: var(--pxs-radius);
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  #app-title { font-size: 15px; font-weight: 600; }
+  #rig-sub { margin-left: 8px; font-size: 12px; color: var(--pxs-muted); font-family: var(--font-mono); }
+  #status { font-size: 12px; color: var(--pxs-muted); }
+  #status.error { color: var(--pxs-danger); }
+  #layout {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 10px;
+    align-items: stretch;
+    flex: 1;
+    min-height: 0;
+  }
+  @media (max-width: 640px) {
+    #layout { grid-template-columns: minmax(0, 1fr); }
+  }
+  #sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 8px;
+    background: var(--pxs-surface);
+    border: 1px solid var(--pxs-border);
+    border-radius: 8px;
+    overflow: auto;
+  }
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  #sidebar h2, #snippet-panel h2 {
+    margin: 0;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--pxs-muted);
+  }
+  .rig-list { display: flex; flex-direction: column; gap: 4px; }
+  .rig-item {
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    color: var(--pxs-fg);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 5px 7px;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+  .rig-item:hover { border-color: var(--pxs-border); }
+  .rig-item.active {
+    background: var(--pxs-bg);
+    border-color: var(--pxs-accent);
+    font-weight: 600;
+  }
+  .empty { margin: 0; font-size: 12px; color: var(--pxs-muted); }
+  #viewer { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  #stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    min-height: 240px;
+    padding: 8px;
+    background: var(--pxs-surface);
+    border: 1px solid var(--pxs-border);
+    border-radius: 8px;
+    overflow: auto;
+  }
+  #canvas {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+  #timeline-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  #timeline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+  }
+  .timeline-frame {
+    min-width: 26px;
+    padding: 2px 6px;
+    font-family: var(--font-mono);
+    font-weight: 500;
+  }
+  .timeline-frame.active {
+    background: var(--pxs-accent);
+    color: var(--pxs-accent-fg);
+    border-color: transparent;
+  }
+  #frame-label { font-size: 12px; color: var(--pxs-muted); font-family: var(--font-mono); }
+  #controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--pxs-muted);
+  }
+  select, button {
+    font: inherit;
+    font-size: 12px;
+    color: var(--pxs-fg);
+    background: var(--pxs-surface);
+    border: 1px solid var(--pxs-border);
+    border-radius: 6px;
+    padding: 4px 8px;
+  }
+  select:disabled { opacity: 0.55; }
+  button { cursor: pointer; font-weight: 600; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  #play { min-width: 64px; }
+  #snippet-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    background: var(--pxs-surface);
+    border: 1px solid var(--pxs-border);
+    border-radius: 8px;
+  }
+  .snippet {
+    margin: 0;
+    padding: 6px 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--pxs-bg);
+    border: 1px solid var(--pxs-border);
+    border-radius: 6px;
+  }
+  #copy-status { font-size: 12px; color: var(--pxs-muted); }
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  #feedback {
+    background: var(--pxs-accent);
+    color: var(--pxs-accent-fg);
+    border-color: transparent;
+  }
+  #feedback-status { font-size: 12px; color: var(--pxs-muted); }
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <div>
+      <strong id="app-title">PXS Studio</strong><span id="rig-sub">connecting</span>
+    </div>
+    <span id="status" role="status" aria-live="polite">Connecting to host…</span>
+  </header>
+  <div id="layout">
+    <nav id="sidebar" aria-label="Rig library">
+      <section>
+        <div class="section-head"><h2>Demo rigs</h2></div>
+        <div id="builtin-list" class="rig-list"></div>
+      </section>
+      <section>
+        <div class="section-head"><h2>Workspace rigs</h2><button id="refresh" type="button">Refresh</button></div>
+        <div id="workspace-list" class="rig-list"></div>
+      </section>
+    </nav>
+    <section id="viewer" aria-label="Rig preview">
+      <div id="stage">
+        <canvas id="canvas" width="192" height="240" aria-label="Animated PXS-Rig character preview"></canvas>
+      </div>
+      <div id="timeline-wrap">
+        <div id="timeline" role="group" aria-label="Frame Timeline"></div>
+        <span id="frame-label">Frame 0 / 0</span>
+      </div>
+      <div id="controls">
+        <label for="action">Action
+          <select id="action" aria-label="Action selector"></select>
+        </label>
+        <label for="direction">Direction
+          <select id="direction" aria-label="Direction selector"></select>
+        </label>
+        <label for="lut">LUT
+          <select id="lut" aria-label="Color LUT selector">
+            <option value="original">original</option>
+            <option value="ember">ember</option>
+            <option value="frost">frost</option>
+            <option value="forest">forest</option>
+          </select>
+        </label>
+        <label for="outfit">Outfit
+          <select id="outfit" aria-label="Outfit selector" disabled></select>
+        </label>
+        <label for="scale">Zoom
+          <select id="scale" aria-label="Zoom selector">
+            <option value="1">1x</option>
+            <option value="2">2x</option>
+            <option value="3">3x</option>
+            <option value="4">4x</option>
+            <option value="5">5x</option>
+            <option value="6">6x</option>
+            <option value="7">7x</option>
+            <option value="8">8x</option>
+          </select>
+        </label>
+        <button id="play" type="button" aria-label="Toggle play or pause">Pause</button>
+        <button id="step" type="button" aria-label="Step to next frame">Step</button>
+        <button id="flip" type="button" aria-label="Flip left or right">Flip L/R</button>
+        <label><input type="checkbox" id="show-weapon" /> Weapon</label>
+        <label><input type="checkbox" id="show-headgear" /> Headgear</label>
+        <label><input type="checkbox" id="show-vfx" /> VFX</label>
+      </div>
+      <section id="snippet-panel" aria-label="Integration Snippet">
+        <div class="section-head">
+          <h2>Integration Snippet</h2>
+          <button id="copy-snippet" type="button">Copy</button>
+          <span id="copy-status" role="status" aria-live="polite"></span>
+        </div>
+        <pre id="snippet-html" class="snippet"></pre>
+        <pre id="snippet-js" class="snippet"></pre>
+      </section>
+    </section>
+  </div>
+  <footer>
+    <button id="feedback" type="button" hidden disabled>Request redraw</button>
+    <button id="integrate" type="button" hidden disabled>Integrate into project</button>
+    <span id="feedback-status" role="status" aria-live="polite"></span>
+  </footer>
+</main>
+<!-- __PXS_PLAYER__ -->
+<script>
+(() => {
+  'use strict';
+
+  const PROTOCOL_VERSION = '2026-01-26';
+  const DEFAULT_RIG_ID = 'side_chibi_64_mvp';
+  const REQUEST_TIMEOUT_MS = 15000;
+  const INLINED_VFX_BANK = __PXS_VFX_BANK__;
+  const VFX_BANK = INLINED_VFX_BANK && typeof INLINED_VFX_BANK === 'object' && INLINED_VFX_BANK.schemaVersion === 'vfx-bank/1'
+    ? INLINED_VFX_BANK
+    : null;
+
+  const els = {
+    app: document.getElementById('app'),
+    canvas: document.getElementById('canvas'),
+    title: document.getElementById('app-title'),
+    sub: document.getElementById('rig-sub'),
+    status: document.getElementById('status'),
+    builtinList: document.getElementById('builtin-list'),
+    workspaceList: document.getElementById('workspace-list'),
+    refresh: document.getElementById('refresh'),
+    timeline: document.getElementById('timeline'),
+    frameLabel: document.getElementById('frame-label'),
+    action: document.getElementById('action'),
+    direction: document.getElementById('direction'),
+    lut: document.getElementById('lut'),
+    outfit: document.getElementById('outfit'),
+    scale: document.getElementById('scale'),
+    play: document.getElementById('play'),
+    step: document.getElementById('step'),
+    flip: document.getElementById('flip'),
+    weapon: document.getElementById('show-weapon'),
+    headgear: document.getElementById('show-headgear'),
+    vfx: document.getElementById('show-vfx'),
+    snippetHtml: document.getElementById('snippet-html'),
+    snippetJs: document.getElementById('snippet-js'),
+    copySnippet: document.getElementById('copy-snippet'),
+    copyStatus: document.getElementById('copy-status'),
+    feedback: document.getElementById('feedback'),
+    integrate: document.getElementById('integrate'),
+    feedbackStatus: document.getElementById('feedback-status'),
+  };
+
+  const state = {
+    rig: null,
+    source: null,
+    actionName: null,
+    directionKey: null,
+    lut: 'original',
+    outfit: '',
+    flipped: false,
+    canMessage: false,
+    hostCapabilities: null,
+    displayMode: null,
+    ready: false,
+    loading: false,
+    loadToken: 0,
+    selectedKey: null,
+    builtinRigs: [],
+    workspaceRigs: [],
+    dir: null,
+    dirError: null,
+    focusPath: null,
+    listRequested: false,
+    loaded: false,
+    timelineCount: 0,
+    snippet: null,
+  };
+  let player = null;
+
+  // Host bridge (JSON-RPC 2.0 over postMessage).
+  const pending = new Map();
+  let nextId = 1;
+
+  function post(message) {
+    window.parent.postMessage(message, '*');
+  }
+
+  function request(method, params) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error('Host request timed out: ' + method));
+      }, REQUEST_TIMEOUT_MS);
+      pending.set(id, {
+        resolve: (value) => { clearTimeout(timer); resolve(value); },
+        reject: (error) => { clearTimeout(timer); reject(error); },
+      });
+      post({ jsonrpc: '2.0', id, method, params });
+    });
+  }
+
+  function notify(method, params) {
+    post({ jsonrpc: '2.0', method, params });
+  }
+
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (!data || typeof data !== 'object' || data.jsonrpc !== '2.0') return;
+    if (data.id !== undefined && data.id !== null && pending.has(data.id)) {
+      const entry = pending.get(data.id);
+      pending.delete(data.id);
+      if (data.error) {
+        entry.reject(new Error(String(data.error.message || 'Host error')));
+      } else {
+        entry.resolve(data.result);
+      }
+      return;
+    }
+    const method = data.method;
+    const params = data.params && typeof data.params === 'object' ? data.params : {};
+    if (method === 'ui/notifications/tool-input') {
+      onToolInput(params);
+    } else if (method === 'ui/notifications/tool-result') {
+      onToolResult(params);
+    } else if (method === 'ui/notifications/host-context-changed') {
+      applyHostContext(params);
+    }
+  });
+
+  function applyHostContext(context) {
+    if (!context || typeof context !== 'object') return;
+    if (context.theme === 'dark' || context.theme === 'light') {
+      document.documentElement.dataset.theme = context.theme;
+    }
+    const styles = context.styles;
+    const variables = styles && styles.variables && typeof styles.variables === 'object' ? styles.variables : null;
+    if (variables) {
+      for (const key of Object.keys(variables)) {
+        if (key.indexOf('--') === 0) {
+          document.documentElement.style.setProperty(key, String(variables[key]));
+        }
+      }
+    }
+    if (typeof context.displayMode === 'string') state.displayMode = context.displayMode;
+    updateFeedbackAvailability();
+  }
+
+  function updateFeedbackAvailability() {
+    const hostCapabilities = state.hostCapabilities;
+    const blocked = !Boolean(hostCapabilities?.message) || state.displayMode === 'global';
+    if (blocked) {
+      state.canMessage = false;
+      for (const button of [els.feedback, els.integrate]) {
+        button.hidden = true;
+        button.disabled = true;
+      }
+      els.feedbackStatus.textContent = 'Chat feedback is unavailable in this view.';
+    } else if (!state.canMessage || els.feedback.hidden) {
+      state.canMessage = true;
+      for (const button of [els.feedback, els.integrate]) {
+        button.hidden = false;
+        button.disabled = false;
+      }
+      if (els.feedbackStatus.textContent === 'Chat feedback is unavailable in this view.') {
+        els.feedbackStatus.textContent = '';
+      }
+    }
+  }
+
+  function setStatus(text, isError) {
+    els.status.textContent = text;
+    els.status.classList.toggle('error', Boolean(isError));
+  }
+
+  function safeIdentifier(value, max) {
+    const text = String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return text.length > max ? text.slice(0, max - 3) + '...' : text;
+  }
+
+  function liveStatus() {
+    return state.dirError ? 'Directory scan error: ' + state.dirError + ' — showing built-in demo rigs.' : 'Live preview';
+  }
+
+  function sendSizeChanged() {
+    const rect = els.app.getBoundingClientRect();
+    const width = Math.ceil(rect.width) || Math.ceil(document.documentElement.scrollWidth) || 360;
+    const height = Math.ceil(rect.height) || Math.ceil(document.body.scrollHeight) || 240;
+    notify('ui/notifications/size-changed', { width, height });
+  }
+
+  let sizeRaf = 0;
+  function scheduleSizeChanged() {
+    if (sizeRaf) return;
+    sizeRaf = requestAnimationFrame(() => {
+      sizeRaf = 0;
+      sendSizeChanged();
+    });
+  }
+
+  function startBridge() {
+    const initPromise = request('ui/initialize', {
+      protocolVersion: PROTOCOL_VERSION,
+      appInfo: { name: 'pxs-studio', version: __PXS_VERSION__ },
+      appCapabilities: { availableDisplayModes: ['inline', 'fullscreen', 'pip'] },
+    }).then((result) => {
+      state.hostCapabilities = result && result.hostCapabilities ? result.hostCapabilities : null;
+      if (result && result.hostContext) applyHostContext(result.hostContext);
+      updateFeedbackAvailability();
+      notify('ui/notifications/initialized', {});
+      state.ready = true;
+      sendSizeChanged();
+      refreshListings();
+      return result;
+    }).catch((error) => {
+      setStatus('Host bridge unavailable: ' + (error && error.message ? error.message : 'unknown error'), true);
+      return null;
+    });
+
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(() => scheduleSizeChanged());
+      observer.observe(els.app);
+    }
+    window.addEventListener('resize', scheduleSizeChanged);
+
+    setTimeout(() => {
+      if (!state.rig && !state.loading && !state.selectedKey) {
+        setStatus('No rigs available. Host listings are unavailable.', true);
+      }
+    }, 1800);
+
+    return initPromise;
+  }
+
+  startBridge();
+
+  function onToolInput(params) {
+    const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+    if (typeof args.dir === 'string' && args.dir.length > 0) state.dir = args.dir;
+    if (typeof args.path === 'string' && args.path.length > 0) state.focusPath = args.path;
+  }
+
+  function onToolResult(params) {
+    const sc = params && params.structuredContent && typeof params.structuredContent === 'object' ? params.structuredContent : null;
+    if (!sc) return;
+    if (typeof sc.dir === 'string' && sc.dir.length > 0) state.dir = sc.dir;
+    if (typeof sc.path === 'string' && sc.path.length > 0) state.focusPath = sc.path;
+    applyListings(sc.builtinRigs, sc.workspaceRigs);
+  }
+
+  async function refreshListings(force) {
+    if (state.listRequested && !force) return;
+    state.listRequested = true;
+    try {
+      const args = {};
+      if (state.dir) args.dir = state.dir;
+      let result = await request('tools/call', { name: 'pxs_list_rigs', arguments: args });
+      let dirError = null;
+      if (result && result.isError && args.dir) {
+        dirError = result.content && result.content[0] && typeof result.content[0].text === 'string'
+          ? result.content[0].text
+          : 'directory scan failed';
+        result = await request('tools/call', { name: 'pxs_list_rigs', arguments: {} });
+      }
+      if (!result || result.isError) return;
+      state.dirError = dirError;
+      if (dirError) setStatus(liveStatus(), true);
+      else if (state.rig) setStatus(liveStatus(), false);
+      const sc = result.structuredContent && typeof result.structuredContent === 'object' ? result.structuredContent : {};
+      applyListings(sc.builtinRigs, sc.workspaceRigs);
+    } catch (error) {
+      // Fall back to listings delivered through ui/notifications/tool-result.
+    }
+  }
+
+  function normalizeBuiltin(raw) {
+    if (!Array.isArray(raw)) return null;
+    const out = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      if (typeof item.id !== 'string' || item.id.length === 0) continue;
+      out.push({
+        id: item.id,
+        label: typeof item.label === 'string' && item.label.length > 0 ? item.label : item.id,
+        default: item.default === true,
+      });
+    }
+    return out;
+  }
+
+  function normalizeWorkspace(raw) {
+    if (!Array.isArray(raw)) return null;
+    const out = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      if (typeof item.path !== 'string' || item.path.length === 0) continue;
+      out.push({
+        id: typeof item.id === 'string' && item.id.length > 0 ? item.id : item.path,
+        path: item.path,
+      });
+    }
+    return out;
+  }
+
+  function applyListings(builtinRaw, workspaceRaw) {
+    const builtin = normalizeBuiltin(builtinRaw);
+    const workspace = normalizeWorkspace(workspaceRaw);
+    if (builtin) state.builtinRigs = builtin;
+    if (workspace) state.workspaceRigs = workspace;
+    if (state.focusPath && !state.workspaceRigs.some((rig) => rig.path === state.focusPath)) {
+      state.workspaceRigs = [{ id: state.focusPath, path: state.focusPath }, ...state.workspaceRigs];
+    }
+    renderLists();
+    pickSelection();
+  }
+
+  function renderRigList(container, items, kind, emptyText) {
+    container.replaceChildren();
+    if (items.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'empty';
+      empty.textContent = emptyText;
+      container.appendChild(empty);
+      return;
+    }
+    for (const item of items) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'rig-item';
+      const key = kind === 'builtin' ? 'builtin:' + item.id : 'path:' + item.path;
+      if (state.selectedKey === key) button.classList.add('active');
+      button.textContent = kind === 'builtin' ? item.label || item.id : item.path;
+      if (kind === 'builtin') button.title = item.id;
+      button.addEventListener('click', () => {
+        if (kind === 'builtin') selectEntry({ kind: 'builtin', id: item.id, label: item.label || item.id });
+        else selectEntry({ kind: 'path', id: item.id, path: item.path, label: item.path });
+      });
+      container.appendChild(button);
+    }
+  }
+
+  function renderLists() {
+    renderRigList(els.builtinList, state.builtinRigs, 'builtin', 'No demo rigs found.');
+    renderRigList(els.workspaceList, state.workspaceRigs, 'path', 'No workspace rigs scanned.');
+  }
+
+  function pickSelection() {
+    if (state.focusPath) {
+      const focusedKey = 'path:' + state.focusPath;
+      if (state.selectedKey !== focusedKey) {
+        const entry = state.workspaceRigs.find((rig) => rig.path === state.focusPath);
+        if (entry) {
+          selectEntry({ kind: 'path', id: entry.id, path: entry.path, label: entry.path });
+          return;
+        }
+      }
+    }
+    if (state.selectedKey && (state.loading || state.rig)) return;
+    if (state.builtinRigs.length > 0) {
+      const preferred = state.builtinRigs.find((rig) => rig.default)
+        || state.builtinRigs.find((rig) => rig.id === DEFAULT_RIG_ID)
+        || state.builtinRigs[0];
+      selectEntry({ kind: 'builtin', id: preferred.id, label: preferred.label || preferred.id });
+    } else if (state.workspaceRigs.length > 0) {
+      const first = state.workspaceRigs[0];
+      selectEntry({ kind: 'path', id: first.id, path: first.path, label: first.path });
+    }
+  }
+
+  function selectEntry(entry) {
+    const key = entry.kind === 'builtin' ? 'builtin:' + entry.id : 'path:' + entry.path;
+    if (state.selectedKey === key && (state.loading || state.rig)) return;
+    state.selectedKey = key;
+    renderLists();
+    loadRig(entry);
+  }
+
+  async function loadRig(entry) {
+    const token = ++state.loadToken;
+    state.loading = true;
+    setStatus('Loading rig…', false);
+    const args = entry.kind === 'builtin' ? { rigId: entry.id } : { path: entry.path };
+    try {
+      const result = await request('tools/call', { name: 'pxs_read_rig', arguments: args });
+      if (token !== state.loadToken) return;
+      if (!result || result.isError) {
+        const text = result && result.content && result.content[0] && typeof result.content[0].text === 'string'
+          ? result.content[0].text
+          : 'pxs_read_rig failed';
+        throw new Error(text);
+      }
+      const rig = result.structuredContent && result.structuredContent.rig ? result.structuredContent.rig : null;
+      if (!rig || typeof rig !== 'object' || rig.schemaVersion !== 'pxs-rig-character/1') {
+        throw new Error('Invalid rig payload: schemaVersion pxs-rig-character/1 required');
+      }
+      renderRig(rig, result.structuredContent && result.structuredContent.source ? result.structuredContent.source : null);
+    } catch (error) {
+      if (token !== state.loadToken) return;
+      state.loading = false;
+      state.rig = null;
+      state.loaded = false;
+      if (player) {
+        player.pause();
+        player.stop();
+        player = null;
+      }
+      setStatus('Error: ' + (error && error.message ? error.message : 'failed to load rig'), true);
+    }
+  }
+
+  function syncActionOptions() {
+    const actions = player ? player.actions() : [];
+    els.action.replaceChildren();
+    for (const name of actions) {
+      const option = document.createElement('option');
+      option.value = name;
+      option.textContent = name;
+      els.action.appendChild(option);
+    }
+    els.action.value = player && player.actionName ? player.actionName : '';
+  }
+
+  function syncDirectionOptions() {
+    const dirs = player ? player.directions() : [];
+    state.directionKey = player ? player.directionKey : null;
+    els.direction.replaceChildren();
+    if (dirs.length === 0) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = 'single';
+      els.direction.appendChild(option);
+      els.direction.disabled = true;
+    } else {
+      for (const dir of dirs) {
+        const option = document.createElement('option');
+        option.value = dir;
+        option.textContent = dir;
+        els.direction.appendChild(option);
+      }
+      els.direction.disabled = false;
+      els.direction.value = state.directionKey || dirs[0];
+    }
+  }
+
+  function syncOutfitOptions() {
+    const rig = state.rig;
+    const ids = player ? player.outfits() : [];
+    els.outfit.replaceChildren();
+    const base = document.createElement('option');
+    base.value = 'base';
+    base.textContent = 'Base';
+    els.outfit.appendChild(base);
+    for (const id of ids) {
+      const option = document.createElement('option');
+      option.value = id;
+      const info = rig && rig.outfits ? rig.outfits[id] : null;
+      option.textContent = info && typeof info.label === 'string' && info.label.length > 0 ? info.label : id;
+      els.outfit.appendChild(option);
+    }
+    const resolved = player ? player.resolvedOutfit() : '';
+    let selected = 'base';
+    if (state.outfit === 'base') selected = 'base';
+    else if (state.outfit && ids.includes(state.outfit)) selected = state.outfit;
+    else if (resolved && ids.includes(resolved)) selected = resolved;
+    els.outfit.value = selected;
+    els.outfit.disabled = ids.length === 0;
+  }
+
+  function setTimelineActive(index) {
+    const children = els.timeline.children || [];
+    for (let i = 0; i < children.length; i++) {
+      if (children[i] && children[i].classList) children[i].classList.toggle('active', i === index);
+    }
+  }
+
+  function selectTimelineFrame(index) {
+    if (!player) return;
+    try {
+      player.seekFrame(index);
+      els.play.textContent = 'Play';
+      els.frameLabel.textContent = 'Frame ' + (index + 1) + ' / ' + player.frameCount();
+      setTimelineActive(index);
+      setStatus('Paused on frame ' + (index + 1), false);
+    } catch (error) {
+      setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
+    }
+  }
+
+  function renderTimeline(count) {
+    state.timelineCount = count;
+    els.timeline.replaceChildren();
+    for (let index = 0; index < count; index++) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'timeline-frame';
+      button.textContent = String(index + 1);
+      button.title = 'Frame ' + (index + 1);
+      button.addEventListener('click', () => selectTimelineFrame(index));
+      els.timeline.appendChild(button);
+    }
+  }
+
+  function onPlayerFrame(index, count) {
+    if (player) els.play.textContent = player.playing ? 'Pause' : 'Play';
+    if (state.timelineCount !== count || (els.timeline.children || []).length !== count) renderTimeline(count);
+    els.frameLabel.textContent = 'Frame ' + (index + 1) + ' / ' + count;
+    setTimelineActive(index);
+  }
+
+  function currentRigId() {
+    if (state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0) return safeIdentifier(state.rig.id, 64) || DEFAULT_RIG_ID;
+    if (state.source && typeof state.source.id === 'string' && state.source.id.length > 0) return safeIdentifier(state.source.id, 64) || DEFAULT_RIG_ID;
+    return DEFAULT_RIG_ID;
+  }
+
+  function updateSnippet() {
+    if (!player || !state.rig) {
+      state.snippet = null;
+      els.snippetHtml.textContent = '';
+      els.snippetJs.textContent = '';
+      return;
+    }
+    const snippet = PXSPlayer.buildIntegrationSnippet({
+      id: currentRigId(),
+      action: safeIdentifier(player.actionName || 'idle', 48),
+      direction: safeIdentifier(player.directionKey || 'S', 16),
+      palette: safeIdentifier(player.lut, 16),
+      outfit: safeIdentifier(player.resolvedOutfit() || 'none', 64),
+      scale: player.scale,
+    });
+    state.snippet = snippet;
+    els.snippetHtml.textContent = snippet.html;
+    els.snippetJs.textContent = snippet.js;
+  }
+
+  function renderRig(rig, source) {
+    state.rig = rig;
+    state.source = source || null;
+    state.loaded = true;
+    state.loading = false;
+    state.outfit = '';
+    const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
+    if (actions.length === 0) {
+      state.loaded = false;
+      setStatus('Error: rig has no actions', true);
+      return;
+    }
+    try {
+      if (!player) {
+        player = new PXSPlayer.RigPlayer(els.canvas, {
+          maxScale: 8,
+          minScale: 1,
+          vfxBank: VFX_BANK,
+          onFrame: onPlayerFrame,
+        });
+      }
+      player.showWeapon = Boolean(els.weapon.checked);
+      player.showHeadgear = Boolean(els.headgear.checked);
+      player.showVfx = Boolean(els.vfx.checked);
+      player.flipped = Boolean(state.flipped);
+      player.setRig(rig, { lutName: 'original' });
+    } catch (error) {
+      if (player) {
+        player.pause();
+        player.stop();
+        player = null;
+      }
+      state.loaded = false;
+      setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
+      return;
+    }
+    state.actionName = player.actionName;
+    state.directionKey = player.directionKey;
+    state.lut = player.lut;
+    syncActionOptions();
+    syncDirectionOptions();
+    syncOutfitOptions();
+    els.lut.value = state.lut;
+    els.scale.value = String(player.scale);
+
+    els.title.textContent = typeof rig.id === 'string' && rig.id.length > 0
+      ? rig.id
+      : (source && source.id ? String(source.id) : 'PXS Studio');
+    els.sub.textContent = (typeof rig.profile === 'string' ? rig.profile : 'rig')
+      + ' · ' + (typeof rig.cell === 'number' ? rig.cell : '?') + 'px · ' + actions.length + ' actions';
+
+    els.play.textContent = player.playing ? 'Pause' : 'Play';
+    renderTimeline(player.frameCount());
+    setTimelineActive(player.currentFrameIndex());
+    updateSnippet();
+    player.play();
+    setStatus(liveStatus(), Boolean(state.dirError));
+    scheduleSizeChanged();
+    sendSizeChanged();
+  }
+
+  function applyPlayerChange(action) {
+    if (!player) return;
+    try {
+      action();
+      state.actionName = player.actionName;
+      state.directionKey = player.directionKey;
+      state.lut = player.lut;
+      els.play.textContent = player.playing ? 'Pause' : 'Play';
+      setStatus(liveStatus(), Boolean(state.dirError));
+      updateSnippet();
+    } catch (error) {
+      setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
+    }
+  }
+
+  els.action.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => {
+      player.selectAction(els.action.value);
+      syncDirectionOptions();
+      syncOutfitOptions();
+    });
+  });
+
+  els.direction.addEventListener('change', () => {
+    if (!player || els.direction.disabled) return;
+    applyPlayerChange(() => {
+      player.selectDirection(els.direction.value);
+      syncOutfitOptions();
+    });
+  });
+
+  els.lut.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.selectLut(els.lut.value));
+  });
+
+  els.outfit.addEventListener('change', () => {
+    if (!player) return;
+    state.outfit = els.outfit.value;
+    applyPlayerChange(() => {
+      player.selectOutfit(state.outfit);
+      syncOutfitOptions();
+    });
+  });
+
+  els.scale.addEventListener('change', () => {
+    if (!player) return;
+    const parsed = Number(els.scale.value);
+    if (!Number.isFinite(parsed) || parsed < 1) return;
+    applyPlayerChange(() => player.setScale(parsed));
+    scheduleSizeChanged();
+  });
+
+  els.play.addEventListener('click', () => {
+    if (!player) return;
+    player.toggle();
+    els.play.textContent = player.playing ? 'Pause' : 'Play';
+  });
+
+  els.step.addEventListener('click', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.stepFrame(1));
+  });
+
+  els.flip.addEventListener('click', () => {
+    if (!player) return;
+    applyPlayerChange(() => {
+      state.flipped = player.toggleFlip();
+    });
+  });
+
+  els.weapon.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.setShowWeapon(Boolean(els.weapon.checked)));
+  });
+
+  els.headgear.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.setShowHeadgear(Boolean(els.headgear.checked)));
+  });
+
+  els.vfx.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.setShowVfx(Boolean(els.vfx.checked)));
+  });
+
+  els.refresh.addEventListener('click', () => {
+    refreshListings(true);
+  });
+
+  els.copySnippet.addEventListener('click', async () => {
+    if (!state.snippet) return;
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+        throw new Error('clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(state.snippet.html + '\n' + state.snippet.js);
+      els.copyStatus.textContent = 'Copied integration snippet.';
+    } catch (error) {
+      els.copyStatus.textContent = 'Copy failed: ' + (error && error.message ? error.message : 'unknown error');
+    }
+  });
+
+  function feedbackMessage() {
+    const outfit = player && player.resolvedOutfit() ? safeIdentifier(player.resolvedOutfit(), 64) : 'base';
+    const scale = player && Number.isFinite(Number(player.scale)) ? Math.max(1, Math.min(8, Math.round(Number(player.scale)))) : 1;
+    return 'Request redraw: rigId=' + currentRigId()
+      + ' action=' + safeIdentifier(state.actionName || 'idle', 32)
+      + ' direction=' + safeIdentifier(state.directionKey || 'single', 16)
+      + ' LUT=' + safeIdentifier(state.lut, 16)
+      + ' outfit=' + outfit
+      + ' scale=' + scale + 'x';
+  }
+
+  function integrateMessage() {
+    const snippet = state.snippet;
+    const html = snippet ? snippet.html : '';
+    return 'Integrate into project: rigId=' + currentRigId()
+      + (html ? ' — embed ' + html : ' — embed a <pxs-rig> element')
+      + ' or call mountRig(canvas, bundle, options); see the Integration Snippet panel.';
+  }
+
+  async function sendChatMessage(text) {
+    if (!state.canMessage) return;
+    els.feedback.disabled = true;
+    els.integrate.disabled = true;
+    els.feedbackStatus.textContent = 'Sending…';
+    try {
+      await request('ui/message', {
+        role: 'user',
+        content: [{ type: 'text', text }],
+      });
+      els.feedbackStatus.textContent = 'Sent to chat.';
+    } catch (error) {
+      els.feedbackStatus.textContent = 'Failed to send feedback: ' + (error && error.message ? error.message : 'unknown error');
+    } finally {
+      if (state.canMessage) {
+        els.feedback.disabled = false;
+        els.integrate.disabled = false;
+      }
+    }
+  }
+
+  els.feedback.addEventListener('click', () => sendChatMessage(feedbackMessage()));
+  els.integrate.addEventListener('click', () => sendChatMessage(integrateMessage()));
+})();
+</script>
+</body>
+</html>

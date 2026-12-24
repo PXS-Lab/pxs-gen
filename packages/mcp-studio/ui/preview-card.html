@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>PXS Rig Preview</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --pxs-bg: #ffffff;
+    --pxs-surface: #f4f5f8;
+    --pxs-fg: #16181d;
+    --pxs-muted: #5a6373;
+    --pxs-border: #d7dbe3;
+    --pxs-accent: #6d28d9;
+    --pxs-accent-fg: #ffffff;
+    --pxs-danger: #b42318;
+    --pxs-radius: 10px;
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --pxs-bg: #15171c;
+      --pxs-surface: #1d2028;
+      --pxs-fg: #eef1f6;
+      --pxs-muted: #9aa4b5;
+      --pxs-border: #2e3340;
+      --pxs-accent: #a78bfa;
+      --pxs-accent-fg: #14121f;
+      --pxs-danger: #fda29b;
+    }
+  }
+  :root[data-theme="dark"] {
+    --pxs-bg: #15171c;
+    --pxs-surface: #1d2028;
+    --pxs-fg: #eef1f6;
+    --pxs-muted: #9aa4b5;
+    --pxs-border: #2e3340;
+    --pxs-accent: #a78bfa;
+    --pxs-accent-fg: #14121f;
+    --pxs-danger: #fda29b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 100%; background: transparent; }
+  body {
+    font-family: var(--font-sans);
+    color: var(--pxs-fg);
+    background: var(--pxs-bg);
+  }
+  #card {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    padding: 12px;
+    background: var(--pxs-bg);
+    color: var(--pxs-fg);
+    border: 1px solid var(--pxs-border);
+    border-radius: var(--pxs-radius);
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  #rig-title { font-size: 14px; font-weight: 600; }
+  #rig-sub { margin-left: 8px; font-size: 12px; color: var(--pxs-muted); font-family: var(--font-mono); }
+  #status { font-size: 12px; color: var(--pxs-muted); }
+  #status.error { color: var(--pxs-danger); }
+  #stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 224px;
+    padding: 8px;
+    background: var(--pxs-surface);
+    border: 1px solid var(--pxs-border);
+    border-radius: 8px;
+  }
+  #canvas {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+  #controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--pxs-muted);
+  }
+  select, button {
+    font: inherit;
+    font-size: 12px;
+    color: var(--pxs-fg);
+    background: var(--pxs-surface);
+    border: 1px solid var(--pxs-border);
+    border-radius: 6px;
+    padding: 4px 8px;
+  }
+  select:disabled { opacity: 0.55; }
+  button {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  #play { min-width: 64px; }
+  #frame-label { font-size: 12px; color: var(--pxs-muted); font-family: var(--font-mono); }
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  #feedback {
+    background: var(--pxs-accent);
+    color: var(--pxs-accent-fg);
+    border-color: transparent;
+  }
+  #feedback-status { font-size: 12px; color: var(--pxs-muted); }
+</style>
+</head>
+<body>
+<main id="card">
+  <header>
+    <div>
+      <strong id="rig-title">PXS Rig</strong><span id="rig-sub">connecting</span>
+    </div>
+    <span id="status" role="status" aria-live="polite">Connecting to host…</span>
+  </header>
+  <div id="stage">
+    <canvas id="canvas" width="192" height="240" aria-label="Animated PXS-Rig character preview"></canvas>
+  </div>
+  <div id="controls">
+    <label for="action">Action
+      <select id="action" aria-label="Action selector"></select>
+    </label>
+    <label for="direction">Direction
+      <select id="direction" aria-label="Direction selector"></select>
+    </label>
+    <label for="lut">LUT
+      <select id="lut" aria-label="Color LUT selector">
+        <option value="original">original</option>
+        <option value="ember">ember</option>
+        <option value="frost">frost</option>
+        <option value="forest">forest</option>
+      </select>
+    </label>
+    <label for="outfit">Outfit
+      <select id="outfit" aria-label="Outfit selector" disabled></select>
+    </label>
+    <label for="scale">Zoom
+      <select id="scale" aria-label="Zoom selector">
+        <option value="1">1x</option>
+        <option value="2">2x</option>
+        <option value="3">3x</option>
+        <option value="4">4x</option>
+        <option value="5">5x</option>
+        <option value="6">6x</option>
+        <option value="7">7x</option>
+        <option value="8">8x</option>
+      </select>
+    </label>
+    <button id="play" type="button" aria-label="Toggle play or pause">Pause</button>
+    <button id="step" type="button" aria-label="Step to next frame">Step</button>
+    <span id="frame-label">Frame 0 / 0</span>
+  </div>
+  <footer>
+    <button id="feedback" type="button">Request redraw for this action</button>
+    <button id="integrate" type="button">Integrate into project</button>
+    <span id="feedback-status" role="status" aria-live="polite"></span>
+  </footer>
+</main>
+<!-- __PXS_PLAYER__ -->
+<script>
+(() => {
+  'use strict';
+
+  const PROTOCOL_VERSION = '2026-01-26';
+  const DEFAULT_RIG_ID = 'side_chibi_64_mvp';
+  const REQUEST_TIMEOUT_MS = 15000;
+
+  const els = {
+    card: document.getElementById('card'),
+    canvas: document.getElementById('canvas'),
+    title: document.getElementById('rig-title'),
+    sub: document.getElementById('rig-sub'),
+    status: document.getElementById('status'),
+    action: document.getElementById('action'),
+    direction: document.getElementById('direction'),
+    lut: document.getElementById('lut'),
+    outfit: document.getElementById('outfit'),
+    scale: document.getElementById('scale'),
+    play: document.getElementById('play'),
+    step: document.getElementById('step'),
+    frameLabel: document.getElementById('frame-label'),
+    feedback: document.getElementById('feedback'),
+    integrate: document.getElementById('integrate'),
+    feedbackStatus: document.getElementById('feedback-status'),
+  };
+
+  const state = {
+    rig: null,
+    source: null,
+    actionName: null,
+    directionKey: null,
+    lut: 'original',
+    outfit: '',
+    canMessage: false,
+    hostCapabilities: null,
+    displayMode: null,
+    handshakeDone: false,
+    pendingArgs: null,
+    pendingResult: null,
+    loadStarted: false,
+    loaded: false,
+  };
+  let player = null;
+
+  // Host bridge (JSON-RPC 2.0 over postMessage).
+  const pending = new Map();
+  let nextId = 1;
+
+  function post(message) {
+    window.parent.postMessage(message, '*');
+  }
+
+  function request(method, params) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error('Host request timed out: ' + method));
+      }, REQUEST_TIMEOUT_MS);
+      pending.set(id, {
+        resolve: (value) => { clearTimeout(timer); resolve(value); },
+        reject: (error) => { clearTimeout(timer); reject(error); },
+      });
+      post({ jsonrpc: '2.0', id, method, params });
+    });
+  }
+
+  function notify(method, params) {
+    post({ jsonrpc: '2.0', method, params });
+  }
+
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (!data || typeof data !== 'object' || data.jsonrpc !== '2.0') return;
+    if (data.id !== undefined && data.id !== null && pending.has(data.id)) {
+      const entry = pending.get(data.id);
+      pending.delete(data.id);
+      if (data.error) {
+        entry.reject(new Error(String(data.error.message || 'Host error')));
+      } else {
+        entry.resolve(data.result);
+      }
+      return;
+    }
+    const method = data.method;
+    const params = data.params && typeof data.params === 'object' ? data.params : {};
+    if (method === 'ui/notifications/tool-input') {
+      onToolInput(params);
+    } else if (method === 'ui/notifications/tool-result') {
+      onToolResult(params);
+    } else if (method === 'ui/notifications/host-context-changed') {
+      applyHostContext(params);
+    }
+  });
+
+  function applyHostContext(context) {
+    if (!context || typeof context !== 'object') return;
+    if (context.theme === 'dark' || context.theme === 'light') {
+      document.documentElement.dataset.theme = context.theme;
+    }
+    const styles = context.styles;
+    const variables = styles && styles.variables && typeof styles.variables === 'object' ? styles.variables : null;
+    if (variables) {
+      for (const key of Object.keys(variables)) {
+        if (key.indexOf('--') === 0) {
+          document.documentElement.style.setProperty(key, String(variables[key]));
+        }
+      }
+    }
+    if (typeof context.displayMode === 'string') {
+      state.displayMode = context.displayMode;
+    }
+    updateFeedbackAvailability();
+  }
+
+  function updateFeedbackAvailability() {
+    const canMessage = Boolean(state.hostCapabilities?.message) && state.displayMode !== 'global';
+    state.canMessage = canMessage;
+    els.feedback.disabled = !canMessage;
+    els.integrate.disabled = !canMessage;
+    if (!canMessage) {
+      els.feedbackStatus.textContent = 'Chat feedback is unavailable in this view.';
+    } else if (els.feedbackStatus.textContent === 'Chat feedback is unavailable in this view.') {
+      els.feedbackStatus.textContent = '';
+    }
+  }
+
+  function setStatus(text, isError) {
+    els.status.textContent = text;
+    els.status.classList.toggle('error', Boolean(isError));
+  }
+
+  function safeIdentifier(value, max) {
+    const text = String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return text.length > max ? text.slice(0, max - 3) + '...' : text;
+  }
+
+  function setSub(text) {
+    els.sub.textContent = text;
+  }
+
+  function sendSizeChanged() {
+    const rect = els.card.getBoundingClientRect();
+    const width = Math.ceil(rect.width) || Math.ceil(document.documentElement.scrollWidth) || 360;
+    const height = Math.ceil(rect.height) || Math.ceil(document.body.scrollHeight) || 240;
+    notify('ui/notifications/size-changed', { width, height });
+  }
+
+  let sizeRaf = 0;
+  function scheduleSizeChanged() {
+    if (sizeRaf) return;
+    sizeRaf = requestAnimationFrame(() => {
+      sizeRaf = 0;
+      sendSizeChanged();
+    });
+  }
+
+  function startBridge() {
+    const initPromise = request('ui/initialize', {
+      protocolVersion: PROTOCOL_VERSION,
+      appInfo: { name: 'pxs-preview-card', version: __PXS_VERSION__ },
+      appCapabilities: { availableDisplayModes: ['inline', 'fullscreen', 'pip'] },
+    }).then((result) => {
+      state.hostCapabilities = result && result.hostCapabilities ? result.hostCapabilities : null;
+      if (result && result.hostContext) applyHostContext(result.hostContext);
+      updateFeedbackAvailability();
+      notify('ui/notifications/initialized', {});
+      state.handshakeDone = true;
+      sendSizeChanged();
+      maybeLoad();
+      return result;
+    }).catch((error) => {
+      setStatus('Host bridge unavailable: ' + (error && error.message ? error.message : 'unknown error'), true);
+      return null;
+    });
+
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(() => scheduleSizeChanged());
+      observer.observe(els.card);
+    }
+    window.addEventListener('resize', scheduleSizeChanged);
+
+    // If the host never delivers tool input/result, fall back to the default demo rig.
+    setTimeout(() => {
+      if (state.handshakeDone && !state.pendingArgs && !state.pendingResult && !state.loaded && !state.loadStarted) {
+        state.pendingArgs = { rigId: DEFAULT_RIG_ID };
+        maybeLoad();
+      }
+    }, 1200);
+
+    return initPromise;
+  }
+
+  startBridge();
+
+  function onToolInput(params) {
+    const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+    state.pendingArgs = args;
+    maybeLoad();
+  }
+
+  function onToolResult(params) {
+    state.pendingResult = params;
+    const sc = params.structuredContent && typeof params.structuredContent === 'object' ? params.structuredContent : null;
+    if (sc) {
+      if (sc.rig && typeof sc.rig === 'object') {
+        renderRig(sc.rig, sc.source || null);
+        return;
+      }
+      if (sc.source && typeof sc.source === 'object') {
+        state.pendingArgs = sc.source.kind === 'path' && typeof sc.source.path === 'string'
+          ? { path: sc.source.path }
+          : { rigId: typeof sc.source.id === 'string' ? sc.source.id : DEFAULT_RIG_ID };
+      }
+    }
+    maybeLoad();
+  }
+
+  async function maybeLoad() {
+    if (state.loaded || state.loadStarted || !state.handshakeDone) return;
+    state.loadStarted = true;
+    let args = state.pendingArgs;
+    if (!args) {
+      const sc = state.pendingResult && state.pendingResult.structuredContent ? state.pendingResult.structuredContent : null;
+      if (sc && sc.source && typeof sc.source === 'object') {
+        args = sc.source.kind === 'path' && typeof sc.source.path === 'string'
+          ? { path: sc.source.path }
+          : { rigId: typeof sc.source.id === 'string' ? sc.source.id : DEFAULT_RIG_ID };
+      }
+    }
+    if (!args) args = { rigId: DEFAULT_RIG_ID };
+    setStatus('Loading rig…', false);
+    try {
+      const result = await request('tools/call', { name: 'pxs_read_rig', arguments: args });
+      if (!result || result.isError) {
+        const text = result && result.content && result.content[0] && typeof result.content[0].text === 'string'
+          ? result.content[0].text
+          : 'pxs_read_rig failed';
+        throw new Error(text);
+      }
+      let rig = result.structuredContent && result.structuredContent.rig ? result.structuredContent.rig : null;
+      if (!rig && result.content && result.content[0] && typeof result.content[0].text === 'string') {
+        try { rig = JSON.parse(result.content[0].text); } catch (error) { rig = null; }
+      }
+      if (!rig || typeof rig !== 'object' || rig.schemaVersion !== 'pxs-rig-character/1') {
+        throw new Error('Invalid rig payload: schemaVersion pxs-rig-character/1 required');
+      }
+      renderRig(rig, result.structuredContent && result.structuredContent.source ? result.structuredContent.source : null);
+    } catch (error) {
+      state.loadStarted = false;
+      setStatus('Error: ' + (error && error.message ? error.message : 'failed to load rig'), true);
+    }
+  }
+
+  function syncDirectionOptions() {
+    const dirs = player ? player.directions() : [];
+    state.directionKey = player ? player.directionKey : null;
+    els.direction.replaceChildren();
+    if (dirs.length === 0) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = 'single';
+      els.direction.appendChild(option);
+      els.direction.disabled = true;
+    } else {
+      for (const dir of dirs) {
+        const option = document.createElement('option');
+        option.value = dir;
+        option.textContent = dir;
+        els.direction.appendChild(option);
+      }
+      els.direction.disabled = false;
+      els.direction.value = state.directionKey || dirs[0];
+    }
+  }
+
+  function syncOutfitOptions() {
+    const rig = state.rig;
+    const ids = player ? player.outfits() : [];
+    els.outfit.replaceChildren();
+    const base = document.createElement('option');
+    base.value = 'base';
+    base.textContent = 'Base';
+    els.outfit.appendChild(base);
+    for (const id of ids) {
+      const option = document.createElement('option');
+      option.value = id;
+      const info = rig && rig.outfits ? rig.outfits[id] : null;
+      option.textContent = info && typeof info.label === 'string' && info.label.length > 0 ? info.label : id;
+      els.outfit.appendChild(option);
+    }
+    const resolved = player ? player.resolvedOutfit() : '';
+    let selected = 'base';
+    if (state.outfit === 'base') selected = 'base';
+    else if (state.outfit && ids.includes(state.outfit)) selected = state.outfit;
+    else if (resolved && ids.includes(resolved)) selected = resolved;
+    els.outfit.value = selected;
+    els.outfit.disabled = ids.length === 0;
+  }
+
+  function updatePlayLabel() {
+    els.play.textContent = player && player.playing ? 'Pause' : 'Play';
+  }
+
+  function onPlayerFrame(index, count) {
+    updatePlayLabel();
+    els.frameLabel.textContent = 'Frame ' + (index + 1) + ' / ' + count;
+  }
+
+  function renderRig(rig, source) {
+    state.rig = rig;
+    state.source = source || null;
+    state.loaded = true;
+    state.loadStarted = true;
+    state.outfit = '';
+    const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
+    if (actions.length === 0) {
+      setStatus('Error: rig has no actions', true);
+      return;
+    }
+    try {
+      if (!player) {
+        player = new PXSPlayer.RigPlayer(els.canvas, {
+          maxScale: 8,
+          minScale: 1,
+          onFrame: onPlayerFrame,
+        });
+      }
+      player.setRig(rig, { lutName: 'original' });
+    } catch (error) {
+      if (player) {
+        player.pause();
+        player.stop();
+        player = null;
+      }
+      setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
+      return;
+    }
+    state.actionName = player.actionName;
+    state.directionKey = player.directionKey;
+    state.lut = player.lut;
+    els.action.replaceChildren();
+    for (const name of player.actions()) {
+      const option = document.createElement('option');
+      option.value = name;
+      option.textContent = name;
+      els.action.appendChild(option);
+    }
+    els.action.value = state.actionName || '';
+    els.lut.value = state.lut;
+    syncDirectionOptions();
+    syncOutfitOptions();
+    els.scale.value = String(player.scale);
+
+    els.title.textContent = typeof rig.id === 'string' && rig.id.length > 0
+      ? rig.id
+      : (source && source.id ? String(source.id) : 'PXS Rig');
+    setSub((typeof rig.profile === 'string' ? rig.profile : 'rig')
+      + ' · ' + (typeof rig.cell === 'number' ? rig.cell : '?') + 'px · ' + actions.length + ' actions');
+
+    updatePlayLabel();
+    player.play();
+    setStatus('Live preview', false);
+    scheduleSizeChanged();
+    sendSizeChanged();
+  }
+
+  function applyPlayerChange(action) {
+    if (!player) return;
+    try {
+      action();
+      state.actionName = player.actionName;
+      state.directionKey = player.directionKey;
+      state.lut = player.lut;
+      updatePlayLabel();
+      setStatus('Live preview', false);
+    } catch (error) {
+      setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
+    }
+  }
+
+  els.action.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => {
+      player.selectAction(els.action.value);
+      syncDirectionOptions();
+      syncOutfitOptions();
+    });
+  });
+
+  els.direction.addEventListener('change', () => {
+    if (!player || els.direction.disabled) return;
+    applyPlayerChange(() => player.selectDirection(els.direction.value));
+  });
+
+  els.lut.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.selectLut(els.lut.value));
+  });
+
+  els.outfit.addEventListener('change', () => {
+    if (!player) return;
+    state.outfit = els.outfit.value;
+    applyPlayerChange(() => {
+      player.selectOutfit(state.outfit);
+      syncOutfitOptions();
+    });
+  });
+
+  els.scale.addEventListener('change', () => {
+    if (!player) return;
+    const parsed = Number(els.scale.value);
+    if (!Number.isFinite(parsed) || parsed < 1) return;
+    applyPlayerChange(() => player.setScale(parsed));
+    scheduleSizeChanged();
+  });
+
+  els.play.addEventListener('click', () => {
+    if (!player) return;
+    player.toggle();
+    updatePlayLabel();
+  });
+
+  els.step.addEventListener('click', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.stepFrame(1));
+  });
+
+  function currentRigId() {
+    if (!state.rig || typeof state.rig.id !== 'string' || state.rig.id.length === 0) return DEFAULT_RIG_ID;
+    return safeIdentifier(state.rig.id, 64) || DEFAULT_RIG_ID;
+  }
+
+  function currentOutfit() {
+    return player && player.resolvedOutfit() ? safeIdentifier(player.resolvedOutfit(), 64) : 'base';
+  }
+
+  function redrawMessage() {
+    return 'Request redraw for this action: rigId=' + currentRigId()
+      + ' action=' + safeIdentifier(state.actionName || 'idle', 32)
+      + ' direction=' + safeIdentifier(state.directionKey || 'single', 16)
+      + ' LUT=' + safeIdentifier(state.lut, 16)
+      + ' outfit=' + currentOutfit();
+  }
+
+  function integrateMessage() {
+    const scale = player && Number.isFinite(Number(player.scale)) ? Math.max(1, Math.min(8, Math.round(Number(player.scale)))) : 4;
+    return 'Integrate into project: rigId=' + currentRigId()
+      + ' action=' + safeIdentifier(state.actionName || 'idle', 32)
+      + ' direction=' + safeIdentifier(state.directionKey || 'S', 16)
+      + ' palette=' + safeIdentifier(state.lut, 16)
+      + ' outfit=' + (player && player.resolvedOutfit() ? safeIdentifier(player.resolvedOutfit(), 64) : 'none')
+      + ' scale=' + scale
+      + ' — embed a <pxs-rig> element or call mountRig(canvas, bundle, options) with these settings.';
+  }
+
+  async function sendChatMessage(text) {
+    if (!state.canMessage) return;
+    els.feedback.disabled = true;
+    els.integrate.disabled = true;
+    els.feedbackStatus.textContent = 'Sending…';
+    try {
+      await request('ui/message', {
+        role: 'user',
+        content: [{ type: 'text', text }],
+      });
+      els.feedbackStatus.textContent = 'Sent to chat.';
+    } catch (error) {
+      els.feedbackStatus.textContent = 'Failed to send feedback: ' + (error && error.message ? error.message : 'unknown error');
+    } finally {
+      if (state.canMessage) {
+        els.feedback.disabled = false;
+        els.integrate.disabled = false;
+      }
+    }
+  }
+
+  els.feedback.addEventListener('click', () => sendChatMessage(redrawMessage()));
+  els.integrate.addEventListener('click', () => sendChatMessage(integrateMessage()));
+})();
+</script>
+</body>
+</html>
