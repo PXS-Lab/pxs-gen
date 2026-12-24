@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pxs-gen game loop Canvas 2D demo</title>
+  <link rel="icon" href="data:,">
+  <script type="importmap">
+    {
+      "imports": {
+        "pxs-gen": "../../dist/index.js",
+        "pxs-gen/runtime": "../../dist/runtime/src/index.js",
+        "pxs-gen/render-canvas2d": "../../dist/render-canvas2d/src/index.js"
+      }
+    }
+  </script>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; background: #15151c; color: #f4f4f5; font: 15px/1.5 system-ui, sans-serif; }
+    main { max-width: 1180px; margin: 0 auto; display: grid; gap: 1.25rem; }
+    .eyebrow { display: block; margin-bottom: 0.2rem; font: 600 0.72rem/1 ui-monospace, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: #a1a1aa; }
+    h1 { margin: 0; font-size: 1.6rem; }
+    h2 { margin: 0 0 0.6rem; font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.06em; color: #a1a1aa; }
+    p { margin: 0; }
+    code { background: #27272a; padding: 0.1rem 0.3rem; border-radius: 4px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 1.25rem; align-items: start; }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+    .panel { background: #1d1d26; border: 1px solid #3f3f46; border-radius: 10px; padding: 1rem; }
+    #arena {
+      position: relative; width: 720px; max-width: 100%; height: 420px; overflow: hidden;
+      border-radius: 8px; border: 1px solid #3f3f46;
+      background-color: #101016;
+      background-image:
+        linear-gradient(rgba(82, 82, 91, 0.22) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(82, 82, 91, 0.22) 1px, transparent 1px);
+      background-size: 32px 32px;
+      outline: none;
+    }
+    #arena:focus-visible { border-color: #38bdf8; }
+    pxs-rig { position: absolute; left: 0; top: 0; display: block; line-height: 0; will-change: transform; }
+    .hud-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 0.5rem; margin-top: 0.75rem; }
+    .hud-item { background: #101016; border: 1px solid #27272a; border-radius: 6px; padding: 0.4rem 0.55rem; }
+    .hud-item span { display: block; font-size: 0.72rem; color: #a1a1aa; text-transform: uppercase; letter-spacing: 0.05em; }
+    .hud-item strong { font: 600 0.82rem/1.4 ui-monospace, monospace; color: #f4f4f5; overflow-wrap: anywhere; }
+    .button-row { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.85rem; }
+    button { background: #27272a; color: #f4f4f5; border: 1px solid #52525b; border-radius: 6px; padding: 0.35rem 0.65rem; font: inherit; font-size: 0.85rem; cursor: pointer; }
+    button:hover { background: #3f3f46; }
+    button[aria-pressed="true"], button.active { background: #0c4a6e; border-color: #38bdf8; }
+    kbd { background: #27272a; border: 1px solid #52525b; border-bottom-width: 2px; border-radius: 4px; padding: 0 0.35rem; font: 600 0.8rem ui-monospace, monospace; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-bottom: 0.85rem; }
+    td { padding: 0.28rem 0.2rem; border-bottom: 1px solid #27272a; vertical-align: top; }
+    td:first-child { white-space: nowrap; padding-right: 0.6rem; }
+    #availability-readout { font: 12px/1.5 ui-monospace, monospace; color: #d4d4d8; white-space: pre-wrap; }
+    #state-readout, #intent-feedback, #demo-errors { font: 12px/1.5 ui-monospace, monospace; margin-top: 0.6rem; }
+    #intent-feedback { color: #93c5fd; }
+    #demo-errors { color: #a1a1aa; }
+    #demo-errors[data-error-count]:not([data-error-count="0"]) { color: #fca5a5; }
+    .hint { color: #a1a1aa; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="eyebrow">pxs-gen / Canvas 2D / game loop</span>
+      <h1>Playable game-loop prototype</h1>
+      <p class="hint">WASD or arrow keys to move, L/R to flip, Space for a one-shot, 1-4 for LUT palettes. Intent mapping uses <code>resolveActionId</code> and <code>evaluateActionAvailability</code>.</p>
+    </header>
+
+    <div class="layout">
+      <section class="panel" aria-label="Stage">
+        <div id="arena" tabindex="0" aria-label="Game stage (click to focus keyboard controls)">
+          <pxs-rig id="actor" action="idle" direction="R" palette="original" scale="3"></pxs-rig>
+        </div>
+        <div class="hud-grid" id="hud">
+          <div class="hud-item"><span>Action</span><strong id="hud-action">loading</strong></div>
+          <div class="hud-item"><span>Position</span><strong id="hud-position">-</strong></div>
+          <div class="hud-item"><span>Facing</span><strong id="hud-facing">right</strong></div>
+          <div class="hud-item"><span>LUT palette</span><strong id="hud-palette">original</strong></div>
+          <div class="hud-item"><span>Float weapon</span><strong id="hud-weapon">spirit_grimoire</strong></div>
+          <div class="hud-item"><span>One-shot</span><strong id="hud-oneshot">idle</strong></div>
+        </div>
+        <div id="state-readout" data-ready="loading" data-errors="0">Loading rig...</div>
+        <div id="intent-feedback" aria-live="polite"></div>
+        <div id="demo-errors" data-error-count="0">Errors (0): none</div>
+      </section>
+
+      <aside class="panel" aria-label="Controls and action availability">
+        <h2>Keyboard controls</h2>
+        <table>
+          <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>&uarr;</kbd><kbd>&larr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd></td><td>Move (plays <code>run</code>)</td></tr>
+          <tr><td><kbd>L</kbd> / <kbd>R</kbd></td><td>Flip to face left / right</td></tr>
+          <tr><td><kbd>Space</kbd></td><td>One-shot (<code>cast</code>, fallback <code>attack</code>)</td></tr>
+          <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td>LUT <code>original</code> / <code>ember</code> / <code>frost</code> / <code>forest</code></td></tr>
+          <tr><td><kbd>E</kbd></td><td>Equip / unequip float grimoire</td></tr>
+        </table>
+
+        <h2>LUT palette (1-4)</h2>
+        <div class="button-row" id="palette-buttons">
+          <button type="button" data-palette="original" aria-pressed="true">1 original</button>
+          <button type="button" data-palette="ember" aria-pressed="false">2 ember</button>
+          <button type="button" data-palette="frost" aria-pressed="false">3 frost</button>
+          <button type="button" data-palette="forest" aria-pressed="false">4 forest</button>
+        </div>
+
+        <h2>Actions &amp; loadout</h2>
+        <div class="button-row">
+          <button type="button" id="btn-cast">Space / Cast</button>
+          <button type="button" id="btn-attack">Attack intent</button>
+          <button type="button" id="btn-flip-left">Flip L</button>
+          <button type="button" id="btn-flip-right">Flip R</button>
+          <button type="button" id="btn-toggle-weapon">Toggle grimoire (E)</button>
+        </div>
+
+        <h2>evaluateActionAvailability</h2>
+        <div id="availability-readout">Checking...</div>
+      </aside>
+    </div>
+  </main>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
