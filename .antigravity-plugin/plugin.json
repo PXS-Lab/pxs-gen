@@ -1,0 +1,29 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "pxs-gen",
+  "displayName": "PXS-Gen",
+  "version": "0.1.0-rc.1",
+  "description": "PXS-Rig pixel character generation and runtime SDK plugin: author rigged sprites, compile characters, and ship them to web and game projects.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Create a side-scroller pixel character and integrate it into my game page",
+    "Generate an 8-direction quadruped pet sprite character",
+    "Export my existing character and integrate it into the current project"
+  ],
+  "author": {
+    "name": "PXS-Lab",
+    "url": "https://github.com/PXS-Lab"
+  },
+  "homepage": "https://github.com/PXS-Lab/pxs-gen#readme",
+  "repository": "https://github.com/PXS-Lab/pxs-gen.git",
+  "license": "MIT",
+  "keywords": [
+    "pxs-gen",
+    "pxs-rig",
+    "pixel-art",
+    "character",
+    "rig",
+    "sprite",
+    "antigravity"
+  ]
+}
