@@ -29,6 +29,8 @@ export type { ActionWeaponSocket, BundleSlotSchema, EquipmentSlotId, EquipmentSl
 export { emitAction, renderSide2Frame, solve2BoneIkYZ, encodePartMask, PART_MASK_LAYERS, PART_MASK_LEGEND } from './ik-emitter.ts';
 export type { ActionSpec, ActionKeyframe, EmittedAction, ActionSockets, FrameSockets, SocketPose } from './ik-emitter.ts';
 export { SIDE_CHIBI_64_ACTION_PRESETS } from './action-presets.ts';
+export { QUAD_PET_SPECIES, listRefProfiles, synthesizeRef1, synthesizeRefAction } from './mannequin-assets.ts';
+export type { QuadPetSpecies, RefProfileCatalog, RefSynthesisResult } from './mannequin-assets.ts';
 export { composeRigFrame, composeRigStrip, applyUnifiedOutline, resizeNearest, mirrorRgbaX, drawGear } from './rig-compositor.ts';
 export { closeFullHeadSeam, occludeFullHeadBase } from './full-head-outfit.ts';
 export type { RgbaSprite, GearSprite, HairLayerSprite, HairLayerSprites, HairLayerVisibility, Attachment, ComposeOptions, HairTopTransform } from './rig-compositor.ts';
