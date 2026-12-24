@@ -156,6 +156,9 @@ function loadBuiltin(rigId: string, pluginRoot: string): RigLoadResult {
 }
 
 function loadWorkspacePath(rawPath: string, workspaceRoot: string): RigLoadResult {
+  if (/[\u0000-\u001f\u007f]/.test(rawPath)) {
+    return failure('INVALID_INPUT', 'path must not contain control characters');
+  }
   if (hasTraversalSegment(rawPath)) {
     return failure('OUT_OF_BOUNDS', 'path traversal is not allowed');
   }
@@ -218,6 +221,9 @@ export function loadRigSource(input: LoadRigInput = {}): RigLoadResult {
 }
 
 export function validateRigSourcePath(rawPath: string, workspaceRoot: string): RigLoadFailure | null {
+  if (/[\u0000-\u001f\u007f]/.test(rawPath)) {
+    return failure('INVALID_INPUT', 'path must not contain control characters');
+  }
   if (hasTraversalSegment(rawPath)) {
     return failure('OUT_OF_BOUNDS', 'path traversal is not allowed');
   }

@@ -362,7 +362,7 @@ test('buildRigPack --base rejects profile or cell mismatches and incomplete base
 
 test('buildRigPack rejects reserved prototype keys as outfit ids', async () => {
   await withTemp('pxs-rig-pack-reserved-outfit-', async (root) => {
-    await writeFile(join(root, 'side.png'), makeSideSheet(0));
+    const { bundle: base } = await makeBasePack(root);
     const actions = parseRigPackSpecs(['idle=side.png'], 'side_chibi_64', (path) => join(root, path));
     const out = join(root, 'reserved.rig.json');
     for (const outfitId of ['__proto__', 'constructor', 'prototype']) {
@@ -372,5 +372,11 @@ test('buildRigPack rejects reserved prototype keys as outfit ids', async () => {
       );
     }
     await assert.rejects(() => readFile(out));
+
+    const poisonedOutfits = JSON.parse(`{"__proto__":${JSON.stringify(base.outfits.tunic)}}`) as RigCharacterBundle['outfits'];
+    await assert.rejects(
+      () => buildRigPack({ base: { ...base, outfits: poisonedOutfits }, actions, out }),
+      /base bundle outfit "__proto__" uses a reserved outfit id/,
+    );
   });
 });

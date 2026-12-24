@@ -543,10 +543,15 @@ test('deep workspace rig paths and file URIs stay exact in structuredContent', a
     assert.equal(read.isError, undefined);
     assert.equal((structuredOf(read).source as Record<string, unknown>).path, deepRel);
 
-    const deepUri = `antigravity-file://uuid/${'a'.repeat(300)}.pxsrig`;
+    const deepUri = `antigravity-file://uuid/${'a'.repeat(600)}.pxsrig`;
+    assert.ok(deepUri.length > 512, 'URI fixture must exceed the old 512-char cap');
     const viewed = await callTool(client, 'pxs_view_rig_file', { file: { name: 'deep.pxsrig', resourceUri: deepUri } });
     assert.equal(viewed.isError, undefined);
     assert.equal((structuredOf(viewed).file as Record<string, unknown>).resourceUri, deepUri);
+
+    const controlPath = await callTool(client, 'pxs_read_rig', { path: `${segment}\n/evil.pxsrig` });
+    assert.equal(controlPath.isError, true);
+    assert.match(textOf(controlPath), /control characters/);
   } finally {
     await client.close();
     rmSync(workspace, { recursive: true, force: true });

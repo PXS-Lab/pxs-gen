@@ -5776,6 +5776,9 @@ function loadBuiltin(rigId, pluginRoot) {
   return parseRigFile(realTarget, { kind: "builtin", id: rigId, label });
 }
 function loadWorkspacePath(rawPath, workspaceRoot) {
+  if (/[\u0000-\u001f\u007f]/.test(rawPath)) {
+    return failure("INVALID_INPUT", "path must not contain control characters");
+  }
   if (hasTraversalSegment(rawPath)) {
     return failure("OUT_OF_BOUNDS", "path traversal is not allowed");
   }
@@ -5836,6 +5839,9 @@ function loadRigSource(input2 = {}) {
   return loadBuiltin(hasRigId ? rawRigId : DEFAULT_RIG_ID, pluginRoot);
 }
 function validateRigSourcePath(rawPath, workspaceRoot) {
+  if (/[\u0000-\u001f\u007f]/.test(rawPath)) {
+    return failure("INVALID_INPUT", "path must not contain control characters");
+  }
   if (hasTraversalSegment(rawPath)) {
     return failure("OUT_OF_BOUNDS", "path traversal is not allowed");
   }
@@ -6375,6 +6381,9 @@ function callViewRigFile(args) {
     const raw = args.file;
     if (typeof raw.name !== "string" || raw.name.length === 0 || typeof raw.resourceUri !== "string" || raw.resourceUri.length === 0) {
       return errorResult("INVALID_INPUT", "file must include string name and resourceUri");
+    }
+    if (/[\u0000-\u001f\u007f]/.test(raw.resourceUri)) {
+      return errorResult("INVALID_INPUT", "file.resourceUri must not contain control characters");
     }
     file = { name: boundPath(raw.name), resourceUri: exactPath(raw.resourceUri) };
   }

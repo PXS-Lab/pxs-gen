@@ -617,6 +617,9 @@ function callViewRigFile(args: Record<string, unknown>): ToolCallResult {
     if (typeof raw.name !== 'string' || raw.name.length === 0 || typeof raw.resourceUri !== 'string' || raw.resourceUri.length === 0) {
       return errorResult('INVALID_INPUT', 'file must include string name and resourceUri');
     }
+    if (/[\u0000-\u001f\u007f]/.test(raw.resourceUri)) {
+      return errorResult('INVALID_INPUT', 'file.resourceUri must not contain control characters');
+    }
     file = { name: boundPath(raw.name), resourceUri: exactPath(raw.resourceUri) };
   }
   const text = file
