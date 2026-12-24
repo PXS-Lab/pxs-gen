@@ -186,7 +186,7 @@ npm 包 `@pxs-gen/cli`，二进制 `pxs-gen`：
 | `rig inspect` | `<file>`（JSON：`schemaVersion`、`id`、`profile`、`cell`、`outfits`、`actions`、`directions`、`weapons`、`hats`、`palettes`、`codecs`、`bytes` 与集成 `snippet`） |
 | `rig pack` | `--id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>]`；`--base <existing.rig.json\|.pxsrig> --action <spec> [...]`（增量新增或更新） |
 | `rig vfx-bank` | `--out <file.json>` |
-| `export <dir\|rig.json>` | `--out <dir>`、`--formats`、`--actions`、`--scale 1\|2\|4`、`--padding 0..16`、`--facing e\|w`、`--bg`、`--slots-file`、`--outfit <id\|none>` |
+| `export <dir\|rig.json\|.pxsrig>` | `--out <dir>`、`--formats`、`--actions`、`--scale 1\|2\|4`、`--padding 0..16`、`--facing e\|w`、`--bg`、`--slots-file`、`--outfit <id\|none>` |
 
 - `ref --list-profiles` 返回全部 10 个 `RIG_PROFILES`、各 profile 预设动作与四足 `--species` 列表（`cat_chibi`、`dog_shiba`、`fox_spirit`、`teacup_piggy`；`quad_pet_64` 默认 `dog_shiba`）。`ref --id` 在无子模块、无 Python 下覆盖全部 10 个 profile（`side_chibi_64` 为预设动作加 `attack`，其余为 `idle`、`walk`、`run`），`--dir all` 写入 `<DIR>/` 子目录，`heroic_128*` 输出 `ref2_h0.png` + `ref2_h1.png`；`ref --action` 支持除 `quad_pet_64` 外的所有 `RIG_PROFILES`（`1x4` 需 4 帧，`2x4` 需 8 帧）。
 - `rig pack` 按 `baseComposition: 'complete'` + `omitHairLayers: true` 编译，`--action <spec>` 支持四种写法（`<actionId>=<rawPath>`、`<actionId>=<rawPath>@<action.json>`、`<actionId>:<DIR>=<rawPath>`、`<actionId>:<DIR>=<h0.png>,<h1.png>`），并输出 `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`；`rig pack --base` 仅向已有 `.rig.json` 或 `.pxsrig` 角色包新增或更新指定的动作与套装，其余条目保持字节一致；`rig starter` 导出随包零生图模板，`rig inspect` 输出角色包清单与集成片段；`rig vfx-bank` 导出随包 `vfx-bank/1` JSON。

@@ -41,7 +41,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
 5. **Produce the downstream artifacts.** Done when each requested file exists.
    - `pxs-gen rig vfx-bank --out <file.json>` writes the bundled `vfx-bank/1` JSON (source `packages/viewer/assets/vfx-bank.json`) to the target path. Serve it next to the exported bundle for consumers whose actions carry `vfxRefs`.
    - In the AGY Desktop App with the plugin's `studio` MCP server connected, `pxs_preview_rig` previews the same bundle inline and `pxs_open_studio` opens the PXS Studio workbench (side panel or full page); CLI fallback is `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]`, which writes one self-contained HTML file: an embedded Canvas 2D player, the bundle and an optional VFX bank, with no port, server or external request. Controls: action, direction, the 4 LUTs `original`/`ember`/`frost`/`forest`, zoom, play/pause/step, outfit/weapon/headgear toggles and a VFX toggle; the theme follows light/dark.
-   - `--with-default-vfx` embeds the bundled `vfx-bank/1`; `--vfx` embeds a bank of the user's choosing; the two are mutually exclusive, and the `--out-html` form cannot be mixed with the server flags (`--port`, `--dist`, `--slots-file`).
+   - `--with-default-vfx` embeds the bundled `vfx-bank/1`; `--vfx` embeds a bank of the user's choosing; the two are mutually exclusive, and the `--out-html` form cannot be mixed with the server flags (`--port`, `--dist`, `--slots-file`, `--dir`).
 
 ## Decision Rules
 

@@ -62,7 +62,7 @@ const { selected, attempts } = mapActionIntent(bundle, player.getSlots(), ['cast
 if (selected) player.play(selected.actionId);
 ```
 
-- Pass intents in priority order: the first unlocked match wins, and the rejected intents report their `missingReason` (for example `weapon_float must be any_equipped (current: empty)`).
+- Pass intents in priority order: the first unlocked match wins, and the rejected intents report their `missingReason` — the ` or `-joined clause failures (for `cast` with empty hands: `weapon_float must be any_equipped (current: empty) or hand_R must be staff|lantern (current: empty) or hand_L must be lantern (current: empty)`).
 - For a combo, call `getComboChain(bundle, mapped.actionId)` and advance the index on each press while the previous step is playing; wrap back to the first id when the chain ends.
 - A non-loop action reports `finished: true` from `player.getState()` once `elapsedMs >= frameCount * frameDurationMs`; loop actions never finish.
 
@@ -116,12 +116,12 @@ definePxsRig();
 const bundle = await loadRig('/rigs/side_chibi_64_mvp/rig.json');
 
 for (const el of document.querySelectorAll('pxs-rig')) {
-  el.rig = bundle; // skips the per-element src fetch; replays attributes on connect
+  el.rig = bundle; // no src attr: skips the per-element fetch; replays attributes on assignment
   el.player.setLoadout({ weapon_float: 'spirit_grimoire' });
 }
 ```
 
-- `<pxs-rig>` elements can also use `src` on their own; they fetch independently. Assign `.rig` when many actors share one bundle.
+- `<pxs-rig>` elements can also use `src` on their own; they fetch independently. Assign `.rig` when many actors share one bundle, only to elements without `src` (or remove `src` first), because a `src` load already in flight re-mounts the fetched bundle when it resolves.
 - With `mountRig(canvas, bundle, options)` or `createRigPlayer(bundle, options)` each call builds a fresh `RigPlayer` over the shared bundle, so `play`, `setPalette`, `setLoadout`, `step` and `renderFrame` never interfere between actors.
 - `loadRig(url, init?, fetchImpl?)` returns the parsed bundle after checking `schemaVersion === 'pxs-rig-character/1'`, `id`, `profile`, `cell`, the required objects and a non-empty `actions`.
 
@@ -133,7 +133,7 @@ Both engines can consume the rig as a canvas texture. Keep one offscreen `<canva
 import { createRigPlayer } from 'pxs-gen/runtime';
 import { drawRigFrame } from 'pxs-gen/render-canvas2d';
 
-export function createOffscreenActor(bundle, { action = 'idle', direction = 'R', scale = 1 } = {}) {
+export function createOffscreenActor(bundle, { action = 'idle', direction = 'R' } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = bundle.cell;
   canvas.height = bundle.cell;
@@ -161,8 +161,7 @@ const texture = this.textures.addCanvas('pxs-actor', this.actor.canvas);
 this.sprite = this.add.image(320, 240, 'pxs-actor').setScale(3);
 
 // scene.update(time, delta)
-this.actor.step(delta);
-this.actor.paint();          // step() already paints; call paint() alone when changing state without stepping
+this.actor.step(delta);      // steps and paints the offscreen canvas
 texture.refresh();
 ```
 
@@ -183,7 +182,6 @@ texture.source.update();
 ```
 
 - Match the texture update call to the installed PixiJS major version; the PXS side (`createRigPlayer`, `step`, `renderFrame`, `drawRigFrame`) is identical across engines.
-- Alternative for both engines: keep `mountRig(canvas, bundle, { paused: true, ... })` on the offscreen canvas and drive the shared `player` manually (`player.step(dtMs)` then `paint` via `player.renderFrame()`), calling `destroy()` when the actor is removed. Use `createRigPlayer` + `drawRigFrame` when the engine owns the ticker and no `requestAnimationFrame` loop should run.
 - Keep one offscreen canvas and one player per actor; share only the `bundle`.
 
 ## Runnable example

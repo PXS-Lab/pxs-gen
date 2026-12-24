@@ -24,6 +24,11 @@ const README_DOCS = [
 
 const PXS_USE_REFERENCE = 'skills/pxs-use/references/game-loop-and-engines.md';
 
+const REFERENCE_DOCS = [
+  PXS_USE_REFERENCE,
+  'skills/pxs-create/references/integration.md',
+] as const;
+
 const REFRESHED_SKILLS = {
   character: SKILLS.character,
   action: SKILLS.action,
@@ -64,6 +69,12 @@ test('all five skills stay under 24000 bytes and exclude retired paper-doll guid
       assert.equal(text.includes(token), false, `${name} skill must not mention ${token}`);
     }
   }
+  for (const path of REFERENCE_DOCS) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    for (const token of RETIRED_SKILL_GUIDANCE) {
+      assert.equal(text.includes(token), false, `${path} must not mention ${token}`);
+    }
+  }
 });
 
 test('all five skills use PXS-Rig terminology with zero NB3-Rig or Live2D-style', () => {
@@ -73,15 +84,18 @@ test('all five skills use PXS-Rig terminology with zero NB3-Rig or Live2D-style'
     assert.equal(text.includes('Live2D-style'), false, `${name} skill must not mention Live2D-style`);
     assert.equal(text.includes('PXS-Rig'), true, `${name} skill must mention PXS-Rig`);
   }
+  for (const path of REFERENCE_DOCS) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    assert.equal(text.includes('NB3-Rig'), false, `${path} must not mention NB3-Rig`);
+    assert.equal(text.includes('Live2D-style'), false, `${path} must not mention Live2D-style`);
+  }
 });
 
-test('skills and READMEs do not hardcode release candidate versions', () => {
-  const docs = [...Object.values(SKILLS), ...README_DOCS];
+test('skills, references and READMEs do not hardcode release versions', () => {
+  const docs = [...Object.values(SKILLS), ...README_DOCS, ...REFERENCE_DOCS];
   for (const path of docs) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
-    for (const token of ['0.1.0-rc.1', '0.1.0-rc.2']) {
-      assert.equal(text.includes(token), false, `${path} must not hardcode ${token}`);
-    }
+    assert.equal(/0\.1\.0(?:-rc\.\d+)?/.test(text), false, `${path} must not hardcode a 0.1.0 version`);
   }
 });
 
@@ -121,6 +135,15 @@ test('pxs-use game-loop reference covers controls and engine bridges', () => {
   assert.match(text, /1-4|`1` `2` `3` `4`/, 'reference must document 1-4 LUT switching');
   assert.equal(text.includes('Phaser'), true, 'reference must document the Phaser bridge');
   assert.equal(text.includes('PixiJS'), true, 'reference must document the PixiJS bridge');
+  for (const token of [
+    'resolveActionId',
+    'evaluateActionAvailability',
+    'getComboChain',
+    '`L` / `R`',
+    'Multi-rig',
+  ]) {
+    assert.equal(text.includes(token), true, `reference must mention ${token}`);
+  }
 });
 
 test('pxs-create skill teaches the one-prompt workflow', () => {
@@ -139,7 +162,6 @@ test('pxs-create skill teaches the one-prompt workflow', () => {
     'pxs_preview_rig',
     'pxs_open_studio',
     '../pxs-use/SKILL.md',
-    '--out-html',
     'preview --bundle',
   ]) {
     assert.equal(text.includes(token), true, `pxs-create skill must mention ${token}`);
@@ -166,10 +188,10 @@ test('character skill teaches the PXS-Rig pipeline', () => {
     'pxs-gen preview',
     'pxs-gen export',
     'rig starter',
-    'rig inspect',
+    'pxs-gen rig inspect',
     'rig pack --base',
-    'preview --bundle',
-    '--dir',
+    'preview --bundle/--dir',
+    'preview --bundle <rig.json> [--dir <dir>]',
     '.pxsrig',
     'pxs_preview_rig',
     'pxs_open_studio',

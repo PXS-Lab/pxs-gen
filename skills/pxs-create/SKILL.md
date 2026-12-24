@@ -9,7 +9,7 @@ description: Use when a user wants a PXS-Rig pixel character created or integrat
 
 Entry skill for the one-prompt path from a character brief to a rigged `pxs-rig-character/1` character playing inside the user's project. Read this file top to bottom, then open a reference only when its step names it:
 
-- `references/integration.md` — optional short per-project-type snippets (`<pxs-rig>`, `mountRig`, React, Vue, headless) and the static-directory layout; step 7 hands the full integration workflow to `../pxs-use/SKILL.md`.
+- `references/integration.md` — static-directory layout, package entry points and a post-write checklist; canonical per-project snippets live in `../pxs-use/SKILL.md` step 5.
 - `../pxs-use/SKILL.md` — consumer integration skill: `.pxsrig` / `.json` / `.rig.json` dual compatibility, `rig inspect`, `<pxs-rig>` with TS/JSX types, `mountRig`, React, Next.js, Vue, Node headless `createRigPlayer`, and game-loop / engine bridges.
 - `../pxs-action-create/SKILL.md` — authoring a custom `pxs-action/1` spec for an action no preset covers.
 - `../pxs-character-export/SKILL.md` — PNG, GIF, sprite-sheet and engine-metadata export of the finished rig.
@@ -85,7 +85,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
 7. **Hand off integration.** Done when the bundle path is final and the user is pointed at the integration skill.
    - The bundle is `./.pxs-gen/<char-id>/rig.json`. When the actions carry `vfxRefs` or the user wants VFX, run `pxs-gen rig vfx-bank --out public/vfx/vfx-bank.json` to write the bundled `vfx-bank/1` bank, then copy the bundle to a static directory the app serves (`public/rigs/<charId>/rig.json`; `.pxsrig`, `.json` and `.rig.json` are interchangeable).
    - Hand off to `../pxs-use/SKILL.md` for the full integration workflow: `rig inspect`, `<pxs-rig>` with `definePxsRig()` and TS/JSX types, `mountRig` for plain HTML, React, Next.js and Vue, Node headless `createRigPlayer`, and the game-loop / engine bridges. Install once with `npm install pxs-gen@next` (plain `pxs-gen` at GA).
-   - `references/integration.md` keeps short per-project-type snippets for an inline reply; it mirrors `../pxs-use/SKILL.md` and is not a second workflow.
+   - `references/integration.md` keeps the static-directory layout and a short per-project checklist for an inline reply; the canonical snippets stay in `../pxs-use/SKILL.md` step 5.
 
 ## Decision Rules
 
@@ -118,7 +118,7 @@ Errors print canonical JSON `{ code, message, details }` to stderr; exit codes a
 
 ## References
 
-- `references/integration.md` — short per-project-type snippets (`<pxs-rig>`, `mountRig`, React, Vue, headless) and the static-directory layout.
+- `references/integration.md` — static-directory layout, package entry points and post-write checklist.
 - Consumer integration: `../pxs-use/SKILL.md` and `../pxs-use/references/game-loop-and-engines.md`.
 - Sibling skills: `../pxs-action-create/SKILL.md`, `../pxs-character-export/SKILL.md`, `../pxs-character-gen/SKILL.md`.
 - Specs inside the pxs-gen repository: `.agents/specs/architecture/nb3-production-workflow.md`, `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/architecture/export-adapters-and-release.md`, `.agents/specs/vfx-layer-protocol.md`.
