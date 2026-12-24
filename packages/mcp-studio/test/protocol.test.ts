@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { SERVER_VERSION } from '../src/version.ts';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const BUNDLE_PATH = join(REPO_ROOT, 'scripts', 'pxs-mcp-studio.mjs');
@@ -234,13 +235,24 @@ test('bundle has only node: builtin imports and mcp_config.json declares the stu
   });
 });
 
+test('committed MCP bundle matches a fresh build', () => {
+  const result = spawnSync(process.execPath, [join(REPO_ROOT, 'scripts', 'build-mcp-studio.ts'), '--check'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, `build --check failed: ${result.stderr || result.stdout}`);
+});
+
 test('initialize negotiates UI capabilities for UI clients and stays compatible with non-UI CLI clients', async () => {
   const uiClient = startServer(REPO_ROOT);
   try {
     const result = await initializeClient(uiClient, 'ui');
     assert.equal(result.protocolVersion, '2025-11-25');
     assert.equal(result.serverInfo.name, 'pxs-mcp-studio');
-    assert.equal(result.serverInfo.version, '0.1.0-rc.2');
+    const rootPackage: unknown = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
+    assert.ok(rootPackage !== null && typeof rootPackage === 'object' && 'version' in rootPackage);
+    assert.equal(SERVER_VERSION, rootPackage.version);
+    assert.equal(result.serverInfo.version, SERVER_VERSION);
     assert.equal(typeof result.capabilities.tools, 'object');
     assert.equal(typeof result.capabilities.resources, 'object');
     assert.deepEqual(result.capabilities.extensions?.['io.modelcontextprotocol/ui'], { mimeTypes: [UI_MIME] });

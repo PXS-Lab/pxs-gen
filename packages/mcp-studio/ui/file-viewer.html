@@ -322,6 +322,7 @@
 
   const state = {
     pendingFile: null,
+    loadToken: 0,
     ready: false,
     loading: false,
     loaded: false,
@@ -504,12 +505,16 @@
       return;
     }
     const file = { name: raw.name, resourceUri: raw.resourceUri };
-    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri && (state.loading || state.loaded)) return;
-    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri && state.errored) return;
+    // Duplicate delivery is ignored only while the same URI is still in flight;
+    // an explicit reopen after load or error restarts the read.
+    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri && state.loading) return;
+    state.loadToken += 1;
     state.pendingFile = file;
     state.loading = false;
     state.loaded = false;
     state.rig = null;
+    state.rawText = null;
+    state.fileBytes = 0;
     els.fileName.textContent = file.name;
     clearError();
     maybeLoad();
@@ -541,11 +546,13 @@
       setError('Missing file: invalid ' + FILE_URI_PREFIX + ' resourceUri.');
       return;
     }
+    const token = state.loadToken;
     state.loading = true;
     clearError();
     setStatus('Loading ' + file.name + '…', false);
     try {
       const text = await readFileText(file.resourceUri);
+      if (state.loadToken !== token || state.pendingFile !== file) return;
       let rig;
       try {
         rig = JSON.parse(text);
@@ -563,6 +570,7 @@
       state.fileBytes = new TextEncoder().encode(text).byteLength;
       renderRig(rig, file);
     } catch (error) {
+      if (state.loadToken !== token || state.pendingFile !== file) return;
       state.loading = false;
       setError('Failed to open ' + file.name + ': ' + (error && error.message ? error.message : 'unknown error'));
     }

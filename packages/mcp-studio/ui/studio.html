@@ -374,6 +374,7 @@
     displayMode: null,
     ready: false,
     loading: false,
+    loadToken: 0,
     selectedKey: null,
     builtinRigs: [],
     workspaceRigs: [],
@@ -686,11 +687,13 @@
   }
 
   async function loadRig(entry) {
+    const token = ++state.loadToken;
     state.loading = true;
     setStatus('Loading rig…', false);
     const args = entry.kind === 'builtin' ? { rigId: entry.id } : { path: entry.path };
     try {
       const result = await request('tools/call', { name: 'pxs_read_rig', arguments: args });
+      if (token !== state.loadToken) return;
       if (!result || result.isError) {
         const text = result && result.content && result.content[0] && typeof result.content[0].text === 'string'
           ? result.content[0].text
@@ -703,6 +706,7 @@
       }
       renderRig(rig, result.structuredContent && result.structuredContent.source ? result.structuredContent.source : null);
     } catch (error) {
+      if (token !== state.loadToken) return;
       state.loading = false;
       state.rig = null;
       state.loaded = false;

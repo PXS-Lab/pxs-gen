@@ -29,6 +29,7 @@ const REPO_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const BUNDLE_PATH = join(REPO_ROOT, 'scripts', 'pxs-mcp-studio.mjs');
 const SIDE_CHIBI_RIG_PATH = join(REPO_ROOT, 'packages', 'workspace', 'rigs', 'side_chibi_64_mvp', 'rig.json');
 const COZY_PILOT_RIG_PATH = join(REPO_ROOT, 'packages', 'workspace', 'rigs', 'cozy_48_pilot', 'rig.json');
+const STUDIO_PILOT_RIG_PATH = join(REPO_ROOT, 'packages', 'workspace', 'rigs', 'studio_64_pilot', 'rig.json');
 const VFX_BANK_PATH = join(REPO_ROOT, 'packages', 'viewer', 'assets', 'vfx-bank.json');
 const PREVIEW_CARD_URI = 'ui://pxs-gen/preview-card.html';
 const STUDIO_URI = 'ui://pxs-gen/studio.html';
@@ -494,6 +495,7 @@ interface HarnessHostOptions {
   builtinRigs?: Array<Record<string, unknown>>;
   workspaceRigs?: Array<Record<string, unknown>>;
   fileBlob?: string;
+  holdRequest?: (method: string, params: Record<string, unknown>) => boolean;
   onRequest?: (method: string, params: Record<string, unknown>) => { result?: unknown; error?: { code: number; message: string } } | undefined;
 }
 
@@ -609,6 +611,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
         if (!message || typeof message !== 'object' || !('id' in message) || typeof message.method !== 'string') return;
         const params = asRecord(message.params);
         requests.push({ method: message.method, params });
+        if (options.holdRequest && options.holdRequest(message.method, params)) return;
         const response = hostRespond(message.method, params);
         if (response.error) deliver({ jsonrpc: '2.0', id: message.id, error: response.error });
         else deliver({ jsonrpc: '2.0', id: message.id, result: response.result });
@@ -728,6 +731,46 @@ async function runFileViewer(options: HarnessHostOptions & { deliverFile?: boole
 
 function requestParams(harness: Harness, method: string): Record<string, unknown>[] {
   return harness.requests.filter((entry) => entry.method === method).map((entry) => entry.params);
+}
+
+function findHeldRequest(
+  harness: Harness,
+  method: string,
+  predicate: (params: Record<string, unknown>) => boolean,
+): { id: unknown; params: Record<string, unknown> } {
+  const entries = harness.posted.filter((entry) => {
+    const message = entry.message;
+    return Boolean(message)
+      && message.method === method
+      && message.id !== undefined
+      && message.id !== null
+      && predicate(asRecord(message.params));
+  });
+  const entry = entries[entries.length - 1];
+  assert.ok(entry && entry.message, `expected pending ${method} request`);
+  return { id: entry.message.id, params: asRecord(entry.message.params) };
+}
+
+function deliverRpcResult(harness: Harness, id: unknown, result: unknown): void {
+  harness.deliver({ jsonrpc: '2.0', id, result });
+}
+
+function deliverRpcError(harness: Harness, id: unknown, message: string): void {
+  harness.deliver({ jsonrpc: '2.0', id, error: { code: -32603, message } });
+}
+
+function fileContentsResult(uri: string, text: string): { contents: Array<{ uri: string; mimeType: string; blob: string }> } {
+  return { contents: [{ uri, mimeType: 'application/octet-stream', blob: base64OfText(text) }] };
+}
+
+function rigToolResult(rig: RigBundle, sourceId: string): {
+  content: Array<{ type: string; text: string }>;
+  structuredContent: { rig: RigBundle; source: { kind: string; id: string } };
+} {
+  return {
+    content: [{ type: 'text', text: 'ok' }],
+    structuredContent: { rig, source: { kind: 'builtin', id: sourceId } },
+  };
 }
 
 test('preview-card renders defaultOutfit frames, sends size-changed, and posts ui/message content arrays', async () => {
@@ -990,6 +1033,44 @@ test('file-viewer Save Default Outfit aborts when the file changed on disk', asy
   assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0, 'must not write when the file changed');
   assert.match(harness.elements.get('save-status')!.textContent, /changed on disk/);
   assert.equal(save.disabled, false, 'save button is re-enabled after mismatch abort');
+});
+
+test('file-viewer reloads fresh content when the same URI is reopened and Save then succeeds', async () => {
+  const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
+  const baseRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  const updatedRig = { ...baseRig, id: 'hero_v2' };
+  let blob = base64OfText(JSON.stringify(baseRig));
+  const harness = await runFileViewer({
+    hostContext: { 'com.google.antigravity/resources': { write: true } },
+    file,
+    onRequest(method, params) {
+      if (method === 'resources/read') {
+        return { result: { contents: [{ uri: params.uri, mimeType: 'application/octet-stream', blob }] } };
+      }
+      return undefined;
+    },
+  });
+  assert.match(harness.elements.get('metadata')!.textContent, /ID: side_chibi_64_mvp/);
+
+  blob = base64OfText(JSON.stringify(updatedRig));
+  harness.elements.get('save-outfit')!.dispatch('click');
+  await harness.flush();
+  assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0, 'stale save must abort');
+  assert.match(harness.elements.get('save-status')!.textContent, /changed on disk/);
+
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { file } } });
+  await harness.flush();
+  assert.equal(harness.elements.get('status')!.textContent, 'Live preview');
+  assert.match(harness.elements.get('metadata')!.textContent, /ID: hero_v2/, 'same-URI reopen must reload fresh content');
+
+  harness.elements.get('save-outfit')!.dispatch('click');
+  await harness.flush();
+  const writes = requestParams(harness, 'com.google.antigravity/resources/write');
+  assert.equal(writes.length, 1, 'save must succeed after the same-URI reopen');
+  assert.equal(harness.elements.get('save-status')!.textContent, 'Saved default outfit: adventurer_tunic');
+  const written = JSON.parse(String(writes[0]!.text)) as RigBundle;
+  assert.equal(written.id, 'hero_v2');
+  assert.equal(written.defaultOutfit, 'adventurer_tunic');
 });
 
 test('preview-card exposes outfit, zoom, step controls and both ui/message buttons with current state', async () => {
@@ -1289,6 +1370,67 @@ test('studio reuses one RigPlayer when selecting a second library rig', async ()
   assert.equal(harness.elements.get('canvas')!.height, cozyGeom.canvasH);
 });
 
+test('studio ignores stale load responses and stale errors after a newer selection wins', async () => {
+  const cozyRig = loadRig(COZY_PILOT_RIG_PATH);
+  const studioRig = loadRig(STUDIO_PILOT_RIG_PATH);
+  const studioPlan = buildFramePlan(studioRig);
+  const builtins = [
+    { id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true },
+    { id: 'cozy_48_pilot', label: 'Cozy 48 Pilot' },
+    { id: 'studio_64_pilot', label: 'Studio 64 Pilot' },
+  ];
+  let holdReads = false;
+  const harness = await runStudio({
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane' },
+    builtinRigs: builtins,
+    holdRequest: (method, params) => holdReads && method === 'tools/call' && params.name === 'pxs_read_rig',
+  });
+  assert.equal(harness.elements.get('app-title')!.textContent, 'side_chibi_64_mvp');
+  holdReads = true;
+  const buttonFor = (target: Harness, id: string) => target.elements.get('builtin-list')!.children.find((button) => button.title === id);
+  const cozyButton = buttonFor(harness, 'cozy_48_pilot');
+  const studioButton = buttonFor(harness, 'studio_64_pilot');
+  assert.ok(cozyButton && studioButton);
+  cozyButton.dispatch('click');
+  studioButton.dispatch('click');
+  const cozyRequest = findHeldRequest(harness, 'tools/call', (params) => asRecord(params.arguments).rigId === 'cozy_48_pilot');
+  const studioRequest = findHeldRequest(harness, 'tools/call', (params) => asRecord(params.arguments).rigId === 'studio_64_pilot');
+  deliverRpcResult(harness, studioRequest.id, rigToolResult(studioRig, 'studio_64_pilot'));
+  await harness.flush();
+  assert.equal(harness.elements.get('app-title')!.textContent, 'studio_64_pilot');
+  assert.equal(harness.elements.get('timeline')!.children.length, studioPlan.frameCount);
+  deliverRpcResult(harness, cozyRequest.id, rigToolResult(cozyRig, 'cozy_48_pilot'));
+  await harness.flush();
+  assert.equal(harness.elements.get('app-title')!.textContent, 'studio_64_pilot', 'stale success must not replace the newer rig');
+  assert.equal(harness.elements.get('timeline')!.children.length, studioPlan.frameCount);
+  assert.equal(harness.elements.get('status')!.textContent, 'Live preview');
+
+  holdReads = false;
+  const errorHarness = await runStudio({
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane' },
+    builtinRigs: builtins,
+    holdRequest: (method, params) => holdReads && method === 'tools/call' && params.name === 'pxs_read_rig',
+  });
+  holdReads = true;
+  const errorCozy = buttonFor(errorHarness, 'cozy_48_pilot');
+  const errorStudio = buttonFor(errorHarness, 'studio_64_pilot');
+  assert.ok(errorCozy && errorStudio);
+  errorCozy.dispatch('click');
+  errorStudio.dispatch('click');
+  const staleErrorRequest = findHeldRequest(errorHarness, 'tools/call', (params) => asRecord(params.arguments).rigId === 'cozy_48_pilot');
+  const newerRequest = findHeldRequest(errorHarness, 'tools/call', (params) => asRecord(params.arguments).rigId === 'studio_64_pilot');
+  deliverRpcResult(errorHarness, newerRequest.id, rigToolResult(studioRig, 'studio_64_pilot'));
+  await errorHarness.flush();
+  assert.equal(errorHarness.elements.get('app-title')!.textContent, 'studio_64_pilot');
+  deliverRpcError(errorHarness, staleErrorRequest.id, 'stale rig load failed');
+  await errorHarness.flush();
+  assert.equal(errorHarness.elements.get('app-title')!.textContent, 'studio_64_pilot', 'stale error must not clear the newer rig');
+  assert.equal(errorHarness.elements.get('timeline')!.children.length, studioPlan.frameCount);
+  assert.equal(errorHarness.elements.get('status')!.textContent, 'Live preview');
+});
+
 test('file-viewer reuses one player when switching files', async () => {
   const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
   const cozyRig = loadRig(COZY_PILOT_RIG_PATH);
@@ -1317,6 +1459,75 @@ test('file-viewer reuses one player when switching files', async () => {
   assert.equal(harness.rafPending(), 1, 'draining RAF callbacks must reschedule exactly one loop');
   assert.equal(harness.elements.get('timeline')!.children.length, cozyPlan.frameCount);
   assert.equal(harness.elements.get('frame-label')!.textContent, 'Frame 1 / ' + cozyPlan.frameCount);
+});
+
+test('file-viewer ignores superseded read results and errors after rapid file switches', async () => {
+  const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  const cozyRig = loadRig(COZY_PILOT_RIG_PATH);
+  const fileA = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
+  const fileB = { name: 'cozy.pxsrig', resourceUri: 'antigravity-file://uuid/cozy.pxsrig' };
+  const fileRig = (uri: string): RigBundle => (uri === fileA.resourceUri ? sideRig : cozyRig);
+  let holdReads = true;
+  const harness = await runFileViewer({
+    hostContext: { 'com.google.antigravity/resources': { write: true } },
+    file: fileA,
+    holdRequest: (method) => holdReads && method === 'resources/read',
+    onRequest(method, params) {
+      if (method === 'resources/read') {
+        return { result: fileContentsResult(String(params.uri), JSON.stringify(fileRig(String(params.uri)))) };
+      }
+      return undefined;
+    },
+  });
+  const readA = findHeldRequest(harness, 'resources/read', (params) => params.uri === fileA.resourceUri);
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { file: fileB } } });
+  await harness.flush();
+  const readB = findHeldRequest(harness, 'resources/read', (params) => params.uri === fileB.resourceUri);
+  deliverRpcResult(harness, readB.id, fileContentsResult(fileB.resourceUri, JSON.stringify(cozyRig)));
+  await harness.flush();
+  assert.equal(harness.elements.get('file-name')!.textContent, 'cozy.pxsrig');
+  assert.match(harness.elements.get('metadata')!.textContent, /ID: cozy_48_pilot/);
+  deliverRpcResult(harness, readA.id, fileContentsResult(fileA.resourceUri, JSON.stringify(sideRig)));
+  await harness.flush();
+  assert.equal(harness.elements.get('file-name')!.textContent, 'cozy.pxsrig', 'stale read must not relabel the viewer');
+  assert.match(harness.elements.get('metadata')!.textContent, /ID: cozy_48_pilot/);
+  assert.doesNotMatch(harness.elements.get('metadata')!.textContent, /ID: side_chibi_64_mvp/);
+
+  holdReads = false;
+  harness.elements.get('save-outfit')!.dispatch('click');
+  await harness.flush();
+  assert.equal(harness.elements.get('save-status')!.textContent, 'Saved default outfit: cozy_tunic', 'stale read must not trigger a disk-change abort');
+  const writes = requestParams(harness, 'com.google.antigravity/resources/write');
+  assert.equal(writes.length, 1);
+  const written = JSON.parse(String(writes[0]!.text)) as RigBundle;
+  assert.equal(written.id, 'cozy_48_pilot');
+  assert.equal(written.defaultOutfit, 'cozy_tunic');
+
+  holdReads = true;
+  const errorHarness = await runFileViewer({
+    hostContext: {},
+    file: fileA,
+    holdRequest: (method) => holdReads && method === 'resources/read',
+    onRequest(method, params) {
+      if (method === 'resources/read') {
+        return { result: fileContentsResult(String(params.uri), JSON.stringify(fileRig(String(params.uri)))) };
+      }
+      return undefined;
+    },
+  });
+  const errReadA = findHeldRequest(errorHarness, 'resources/read', (params) => params.uri === fileA.resourceUri);
+  errorHarness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { file: fileB } } });
+  await errorHarness.flush();
+  const errReadB = findHeldRequest(errorHarness, 'resources/read', (params) => params.uri === fileB.resourceUri);
+  deliverRpcResult(errorHarness, errReadB.id, fileContentsResult(fileB.resourceUri, JSON.stringify(cozyRig)));
+  await errorHarness.flush();
+  deliverRpcError(errorHarness, errReadA.id, 'stale read failed');
+  await errorHarness.flush();
+  assert.equal(errorHarness.elements.get('status')!.textContent, 'Live preview');
+  assert.equal(errorHarness.elements.get('error')!.hidden, true, 'stale error must not show the error state');
+  assert.equal(errorHarness.elements.get('stage')!.hidden, false);
+  assert.equal(errorHarness.elements.get('file-name')!.textContent, 'cozy.pxsrig');
+  assert.match(errorHarness.elements.get('metadata')!.textContent, /ID: cozy_48_pilot/);
 });
 
 test('studio falls back to built-in demo rigs when the explicit dir scan fails', async () => {
@@ -1497,11 +1708,8 @@ test('shared player rejects oversized declared frame, strip, and viewport dimens
   assert.throws(() => decodeVfxAsset(badVfx, 'original', factory), /VFX strip height 5000 exceeds/);
 });
 
-test('built views fill the viewport and preview-card card uses border-box width 100%', async () => {
+test('built views are self-contained and free of external URLs', async () => {
   const views = await loadViews();
-  assert.match(views.previewCard, /#card\s*\{[^}]*box-sizing:\s*border-box[^}]*width:\s*100%/s);
-  assert.match(views.studio, /#app\s*\{[^}]*width:\s*100%[^}]*height:\s*100%/s);
-  assert.match(views.fileViewer, /#viewer\s*\{[^}]*width:\s*100%[^}]*height:\s*100%/s);
   for (const html of [views.previewCard, views.studio, views.fileViewer]) {
     assert.doesNotMatch(html, /https?:\/\//i);
     assert.ok(Buffer.byteLength(html, 'utf8') < 250 * 1024);

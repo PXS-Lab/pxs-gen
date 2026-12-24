@@ -19,6 +19,7 @@ const VFX_BANK_PATH = join(REPO_ROOT, 'packages', 'viewer', 'assets', 'vfx-bank.
 const PLAYER_PLACEHOLDER = '<!-- __PXS_PLAYER__ -->';
 const VERSION_TOKEN = '__PXS_VERSION__';
 const VFX_BANK_TOKEN = '__PXS_VFX_BANK__';
+const CHECK = process.argv.includes('--check');
 
 function fail(message: string): never {
   console.error(`build-mcp-studio: ${message}`);
@@ -105,10 +106,22 @@ if (bareImports.length > 0) {
   fail(`bundle contains non-node: imports: ${bareImports.join(', ')}`);
 }
 
-writeFileSync(OUT_FILE, output, 'utf8');
 const importSummary = [...specifiers].sort().join(', ') || 'none';
-console.log(
-  `Built ${relative(REPO_ROOT, OUT_FILE)} (${Buffer.byteLength(output, 'utf8')} bytes, ` +
-    `${Object.keys(uiHtml).length} UI asset(s), player ${Buffer.byteLength(playerBundle, 'utf8')} bytes, ` +
-    `imports: ${importSummary})`,
-);
+const summary =
+  `(${Buffer.byteLength(output, 'utf8')} bytes, ` +
+  `${Object.keys(uiHtml).length} UI asset(s), player ${Buffer.byteLength(playerBundle, 'utf8')} bytes, ` +
+  `imports: ${importSummary})`;
+if (CHECK) {
+  let existing: string | null = null;
+  try {
+    existing = readFileSync(OUT_FILE, 'utf8');
+  } catch {
+    existing = null;
+  }
+  if (existing === null) fail(`${relative(REPO_ROOT, OUT_FILE)} is missing; run node scripts/build-mcp-studio.ts`);
+  if (existing !== output) fail(`${relative(REPO_ROOT, OUT_FILE)} is stale; run node scripts/build-mcp-studio.ts`);
+  console.log(`Checked ${relative(REPO_ROOT, OUT_FILE)} is up to date ${summary}`);
+} else {
+  writeFileSync(OUT_FILE, output, 'utf8');
+  console.log(`Built ${relative(REPO_ROOT, OUT_FILE)} ${summary}`);
+}

@@ -1292,6 +1292,7 @@ var PXSPlayer = (() => {
 
   const state = {
     pendingFile: null,
+    loadToken: 0,
     ready: false,
     loading: false,
     loaded: false,
@@ -1474,12 +1475,16 @@ var PXSPlayer = (() => {
       return;
     }
     const file = { name: raw.name, resourceUri: raw.resourceUri };
-    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri && (state.loading || state.loaded)) return;
-    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri && state.errored) return;
+    // Duplicate delivery is ignored only while the same URI is still in flight;
+    // an explicit reopen after load or error restarts the read.
+    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri && state.loading) return;
+    state.loadToken += 1;
     state.pendingFile = file;
     state.loading = false;
     state.loaded = false;
     state.rig = null;
+    state.rawText = null;
+    state.fileBytes = 0;
     els.fileName.textContent = file.name;
     clearError();
     maybeLoad();
@@ -1511,11 +1516,13 @@ var PXSPlayer = (() => {
       setError('Missing file: invalid ' + FILE_URI_PREFIX + ' resourceUri.');
       return;
     }
+    const token = state.loadToken;
     state.loading = true;
     clearError();
     setStatus('Loading ' + file.name + '…', false);
     try {
       const text = await readFileText(file.resourceUri);
+      if (state.loadToken !== token || state.pendingFile !== file) return;
       let rig;
       try {
         rig = JSON.parse(text);
@@ -1533,6 +1540,7 @@ var PXSPlayer = (() => {
       state.fileBytes = new TextEncoder().encode(text).byteLength;
       renderRig(rig, file);
     } catch (error) {
+      if (state.loadToken !== token || state.pendingFile !== file) return;
       state.loading = false;
       setError('Failed to open ' + file.name + ': ' + (error && error.message ? error.message : 'unknown error'));
     }
@@ -4876,6 +4884,7 @@ var PXSPlayer = (() => {
     displayMode: null,
     ready: false,
     loading: false,
+    loadToken: 0,
     selectedKey: null,
     builtinRigs: [],
     workspaceRigs: [],
@@ -5188,11 +5197,13 @@ var PXSPlayer = (() => {
   }
 
   async function loadRig(entry) {
+    const token = ++state.loadToken;
     state.loading = true;
     setStatus('Loading rig…', false);
     const args = entry.kind === 'builtin' ? { rigId: entry.id } : { path: entry.path };
     try {
       const result = await request('tools/call', { name: 'pxs_read_rig', arguments: args });
+      if (token !== state.loadToken) return;
       if (!result || result.isError) {
         const text = result && result.content && result.content[0] && typeof result.content[0].text === 'string'
           ? result.content[0].text
@@ -5205,6 +5216,7 @@ var PXSPlayer = (() => {
       }
       renderRig(rig, result.structuredContent && result.structuredContent.source ? result.structuredContent.source : null);
     } catch (error) {
+      if (token !== state.loadToken) return;
       state.loading = false;
       state.rig = null;
       state.loaded = false;
@@ -5556,9 +5568,9 @@ var PXSPlayer = (() => {
 ` };
 
 // packages/mcp-studio/src/server.ts
-import { dirname as dirname2, resolve as resolve3 } from "node:path";
+import { dirname as dirname3, resolve as resolve3 } from "node:path";
 import { createInterface } from "node:readline";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // packages/mcp-studio/src/resources.ts
 var UI_RESOURCE_MIME = "text/html;profile=mcp-app";
@@ -6351,10 +6363,31 @@ function callTool(name, rawArgs, ctx) {
 }
 
 // packages/mcp-studio/src/version.ts
-var SERVER_VERSION = "0.1.0-rc.2";
+import { readFileSync as readFileSync3 } from "node:fs";
+import { dirname as dirname2, join as join3 } from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+function readRootVersion() {
+  let dir = dirname2(fileURLToPath2(import.meta.url));
+  for (; ; ) {
+    const candidate = join3(dir, "package.json");
+    try {
+      const parsed = JSON.parse(readFileSync3(candidate, "utf8"));
+      if (parsed !== null && typeof parsed === "object" && "name" in parsed && "version" in parsed) {
+        if (parsed.name === "pxs-gen" && typeof parsed.version === "string" && parsed.version.length > 0) {
+          return parsed.version;
+        }
+      }
+    } catch {
+    }
+    const parent = dirname2(dir);
+    if (parent === dir) throw new Error("Unable to resolve pxs-gen package.json version");
+    dir = parent;
+  }
+}
+var SERVER_VERSION = readRootVersion();
 
 // packages/mcp-studio/src/server.ts
-var PLUGIN_ROOT = resolve3(dirname2(fileURLToPath2(import.meta.url)), "..");
+var PLUGIN_ROOT = resolve3(dirname3(fileURLToPath3(import.meta.url)), "..");
 var SERVER_NAME = "pxs-mcp-studio";
 var LATEST_PROTOCOL_VERSION = "2025-11-25";
 var SUPPORTED_PROTOCOL_VERSIONS = [LATEST_PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
