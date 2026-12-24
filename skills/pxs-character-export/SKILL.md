@@ -43,15 +43,15 @@ Each step ends at a stated criterion; start the next one only when it holds.
 
 ## Decision Rules
 
-- File naming uses `<rig>` = the bundle `id` followed by `-<direction>` on a multi-direction bundle (the profile's first canonical direction) and by nothing on a single-direction one:
-  - `png`: per-action strips `<rig>-<action>.png`, grid sheet `<rig>-sheet.png`, gear PNGs `gear/<gear-id>.png`.
-  - `gif`: one `<rig>-<action>.gif` per action with per-frame duration and the bundle loop mode, honoring `--bg`.
-  - `frames`: zero-padded `000.png`, `001.png`, ... in a `<action>` directory (`<action>-<direction>` on a multi-direction bundle), at the viewport size scaled by `--scale`. `--padding` spaces frames within strips and sheets and does not pad individual frame PNGs.
-  - `indexed`: true palette-indexed PNGs `<rig>-<action>-<preset>-indexed.png` for `original`, `ember`, `frost`, `forest`; gear `gear/<gear-id>-<preset>-indexed.png`.
-  - `lut`: 1D palette LUT PNGs from the first selected action's base strip, `<id>-palette-<preset>.png` with `-<direction>` inserted after `palette` on a multi-direction bundle; gear `gear/<gear-id>-palette-<preset>.png`.
-  - `aseprite`: `<rig>.aseprite.json`; `texturepacker`: `<rig>.texturepacker.json`; `godot`: `<rig>.godot.tres`.
-  - `manifest`: `<rig>.export.json`; `zip`: `<rig>.zip` containing `rig.json` plus every other generated output.
-- Hair-layer strips (`<rig>-<action>-<layer>-indexed.png`) and hair LUTs (`<rig>-<action>-hair-palette-<preset>.png`) are written only for an action view that has `hairLayers`. A `rig pack` bundle has none (`omitHairLayers: true`), so those files are absent and the manifest's `hairLayers` and `hairLuts` entries are `null` for it.
+- File naming uses `<id>` = the bundle `id` and inserts `-<direction>` (the profile's first canonical direction) on a multi-direction bundle; a single-direction bundle omits the `-<direction>` segment everywhere:
+  - `png`: per-action strips `<id>-<action>-<direction>.png`, grid sheet `<id>-<direction>-sheet.png`, gear PNGs `gear/<gear-id>.png`.
+  - `gif`: one `<id>-<action>-<direction>.gif` per action with per-frame duration and the bundle loop mode, honoring `--bg`.
+  - `frames`: zero-padded `000.png`, `001.png`, ... in an `<action>-<direction>/` directory (`<action>/` on a single-direction bundle), at the viewport size scaled by `--scale`. `--padding` spaces frames within strips and sheets and does not pad individual frame PNGs.
+  - `indexed`: true palette-indexed PNGs `<id>-<action>-<direction>-<preset>-indexed.png` for `original`, `ember`, `frost`, `forest`; gear `gear/<gear-id>-<preset>-indexed.png`.
+  - `lut`: 1D palette LUT PNGs from the first selected action's base strip, `<id>-palette-<direction>-<preset>.png`; gear `gear/<gear-id>-palette-<preset>.png`.
+  - `aseprite`: `<id>-<direction>.aseprite.json`; `texturepacker`: `<id>-<direction>.texturepacker.json`; `godot`: `<id>-<direction>.godot.tres`.
+  - `manifest`: `<id>-<direction>.export.json`; `zip`: `<id>-<direction>.zip` containing `rig.json` plus every other generated output.
+- Hair-layer strips (`<id>-<action>-<direction>-<layer>-indexed.png`) and hair LUTs (`<id>-<action>-<direction>-hair-palette-<preset>.png`) are written only for an action view that has `hairLayers`. A `rig pack` bundle has none (`omitHairLayers: true`), so those files are absent and the manifest's `hairLayers` and `hairLuts` entries are `null` for it.
 - The manifest (`pxs-gen/rig-export-manifest/1`) carries `rigId`, `profile`, `contentHash`, `viewport`, `options` (`facing`, `scale`, `padding`, `background`, `actions`, `palettes`, `outfit`), `sheet`, per-action `frames` with `durationMs` and rects, `palettes`, `hairLayers`, `hairLuts`, `gear`, `files[]` (`{ path, bytes, sha256 }`) and optional `slotOverrides`. Outputs are deterministic, so each `sha256` matches the written bytes.
 - All four LUT presets apply by index without moving the transparent index; `--facing w` mirrors composed frames and indexed cells horizontally.
 - Exports write only inside the empty `--out` directory. Formats, actions, outfit, direction and slots are validated before any output is written.
