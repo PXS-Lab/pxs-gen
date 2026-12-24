@@ -2140,24 +2140,24 @@ export async function startStudio() {
     return { dx, dy, anchor, rotationDeg, layer, scale, active };
   };
 
-  const composeFrame = (stateSnapshot, frameIndex) => {
-    const action = bundle.actions[stateSnapshot.action];
+  const composeFrame = (stateSnapshot, frameIndex, rb = bundle, rvp = vp) => {
+    const action = rb.actions[stateSnapshot.action];
     const { view, mirrored } = resolveActionDirection(action, stateSnapshot.dir);
     const baseStrip = renderSprite(view.strip, stateSnapshot.palette);
-    const baseCell = sliceFrame(baseStrip, frameIndex);
+    const baseCell = sliceFrame(baseStrip, frameIndex, rb.cell);
     const sockets = {};
     for (const [key, socket] of Object.entries(view.sockets?.[frameIndex]?.sockets ?? {})) {
-      sockets[key] = { ...socket, y: socket.y + vp.baseOffsetY };
+      sockets[key] = { ...socket, y: socket.y + rvp.baseOffsetY };
     }
 
-    const loadoutRender = resolveLoadoutAttachments(bundle, stateSnapshot, frameIndex, sockets);
+    const loadoutRender = resolveLoadoutAttachments(rb, stateSnapshot, frameIndex, sockets);
     const { showBangs, showBack, showTop } = loadoutRender.hair;
     const hairSet = view.hairLayers;
     const hairFrame = hairSet?.frames?.[frameIndex] ?? hairSet?.frames?.find((frame) => frame.frame === frameIndex + 1);
     const bangsCell = hairFrame?.hair_bangs && hairSet ? renderLayerSprite(hairFrame.hair_bangs, hairSet, stateSnapshot.palette) : null;
     const backCell = hairFrame?.hair_back && hairSet ? renderLayerSprite(hairFrame.hair_back, hairSet, stateSnapshot.palette) : null;
     const topCell = hairFrame?.hair_top && hairSet ? renderLayerSprite(hairFrame.hair_top, hairSet, stateSnapshot.palette) : null;
-    const outfitInfo = stateSnapshot.outfit !== 'none' ? bundle.outfits?.[stateSnapshot.outfit] : undefined;
+    const outfitInfo = stateSnapshot.outfit !== 'none' ? rb.outfits?.[stateSnapshot.outfit] : undefined;
     const outfitSet = stateSnapshot.outfit !== 'none' ? view.outfits?.[stateSnapshot.outfit] : null;
     const outfitFrame = outfitSet?.frames?.[frameIndex];
     const outfitCell = outfitFrame ? renderLayerSprite(outfitFrame, outfitSet, stateSnapshot.palette) : null;
@@ -2165,9 +2165,9 @@ export async function startStudio() {
     const hairTop = resolveHairTop(stateSnapshot.action, frameIndex);
     const topTransformed = !isCompleteSkin && showTop && hairTop.active && Boolean(topCell);
 
-    const camera = { width: vp.width, height: vp.height, rgba: new Uint8Array(vp.width * vp.height * 4) };
+    const camera = { width: rvp.width, height: rvp.height, rgba: new Uint8Array(rvp.width * rvp.height * 4) };
     const drawCell = (sprite) => {
-      if (sprite) blit(camera, sprite, 0, vp.baseOffsetY);
+      if (sprite) blit(camera, sprite, 0, rvp.baseOffsetY);
     };
     const drawHairTop = () => {
       if (!topCell) return;
@@ -2177,7 +2177,7 @@ export async function startStudio() {
         { anchor, mount: 'headwear' },
         topCell,
         hairTop.dx,
-        vp.baseOffsetY + hairTop.dy,
+        rvp.baseOffsetY + hairTop.dy,
         hairTop.rotationDeg,
         anchor,
         hairTop.scale,
@@ -2203,7 +2203,7 @@ export async function startStudio() {
     const drawVfx = (layer) => {
       for (const vfx of vfxFrames) {
         if (vfx.layer !== layer) continue;
-        const anchor = vfxStageAnchorPosition(vfx.anchor, bundle.cell, vp, sockets);
+        const anchor = vfxStageAnchorPosition(vfx.anchor, rb.cell, rvp, sockets);
         if (!anchor) continue;
         const sprite = sliceFrame(renderSprite(vfx.asset.strip, stateSnapshot.palette), vfx.frame, vfx.asset.cell);
         blit(
@@ -2211,7 +2211,7 @@ export async function startStudio() {
           sprite,
           Math.round(anchor.x - sprite.width / 2 + vfx.offset.x),
           Math.round(anchor.y - sprite.height / 2 + vfx.offset.y),
-          { x: 0, y: vp.baseOffsetY, width: bundle.cell, height: bundle.cell },
+          { x: 0, y: rvp.baseOffsetY, width: rb.cell, height: rb.cell },
         );
       }
     };
@@ -4627,9 +4627,33 @@ export async function startStudio() {
     }
   };
 
+  const assertLocalRigMountable = (candidate) => {
+    const candidateVp = candidate.viewport;
+    if (
+      !candidateVp || typeof candidateVp !== 'object'
+      || !Number.isInteger(candidateVp.width) || candidateVp.width <= 0 || candidateVp.width > 2048
+      || !Number.isInteger(candidateVp.height) || candidateVp.height <= 0 || candidateVp.height > 2048
+      || !Number.isFinite(candidateVp.baseOffsetY)
+      || !Number.isInteger(candidate.cell) || candidate.cell <= 0 || candidate.cell > 2048
+    ) {
+      throw new Error('invalid cell or viewport dimensions');
+    }
+    const candidateState = createRigState(candidate, false);
+    const { view } = resolveActionDirection(candidate.actions[candidateState.action], candidateState.dir);
+    if (!Array.isArray(view?.sockets) || view.sockets.length === 0) {
+      throw new Error('active view has no frame sockets');
+    }
+    composeFrame(candidateState, 0, candidate, candidateVp);
+  };
+
   const importLocalRigText = async (text, fileName) => {
     try {
       const parsed = parseLocalRigBundle(text);
+      try {
+        assertLocalRigMountable(parsed);
+      } catch (mountError) {
+        throw new Error(`bundle cannot be mounted in Studio: ${mountError instanceof Error ? mountError.message : String(mountError)} (re-export it from pxs-gen)`);
+      }
       const entryId = uniqueLocalRigId(parsed.id);
       const label = typeof parsed.label === 'string' && parsed.label.length > 0 ? parsed.label : String(parsed.id ?? fileName);
       const entry = {

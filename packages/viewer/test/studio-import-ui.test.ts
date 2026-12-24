@@ -394,7 +394,13 @@ test('startStudio integrates open-file/drag-drop validation, immediate rig switc
   stubGlobal('HTMLElement', class {});
   stubGlobal('location', { search: '', pathname: '/', protocol: 'http:', hostname: '127.0.0.1' });
   stubGlobal('history', { replaceState() {} });
-  stubGlobal('requestAnimationFrame', () => 1);
+  let pendingRaf: ((ts: number) => void) | null = null;
+  let rafCount = 0;
+  stubGlobal('requestAnimationFrame', (cb: (ts: number) => void) => {
+    pendingRaf = cb;
+    rafCount += 1;
+    return rafCount;
+  });
   stubGlobal('cancelAnimationFrame', () => {});
   stubGlobal('ImageData', class {
     data: Uint8ClampedArray;
@@ -523,4 +529,38 @@ test('startStudio integrates open-file/drag-drop validation, immediate rig switc
   await settle(() => rigSelect.value === 'opened_hero');
   assert.equal(rigSelect.children.length, 3);
   assert.equal(byId.get('stat-profile')!.textContent, 'opened_profile_test');
+
+  await t.test('rejects structurally thin local rigs before mutating state or breaking the render loop', async () => {
+    const previousId = rigSelect.value;
+    const previousOptionCount = rigSelect.children.length;
+    const previousProfile = byId.get('stat-profile')!.textContent;
+    assert.equal(previousId, openedBundle.id);
+
+    const thinBundle = { schemaVersion: 'pxs-rig-character/1', id: 'my_rig', actions: { idle: {} } };
+    for (const fn of dropzone.listeners.drop ?? []) {
+      fn({
+        preventDefault() {},
+        dataTransfer: { files: [new File([JSON.stringify(thinBundle)], 'thin-drop.pxsrig')] },
+      });
+    }
+    await settle(() => status.classList.contains('error'));
+    assert.equal(rigSelect.value, previousId, 'thin drop keeps previous rig selected');
+    assert.equal(rigSelect.children.length, previousOptionCount, 'thin drop adds no switcher entry');
+    assert.equal(byId.get('stat-profile')!.textContent, previousProfile, 'thin drop keeps previous rig active');
+    assert.match(status.textContent, /Cannot open rig: .*cannot be mounted in Studio.*re-export/s);
+
+    status.classList.remove('error');
+    fileInput.files = [new File([JSON.stringify({ ...thinBundle, id: 'thin_open' })], 'thin-open.rig.json')];
+    for (const fn of fileInput.listeners.change ?? []) fn({ target: fileInput });
+    await settle(() => status.classList.contains('error'));
+    assert.equal(rigSelect.value, previousId, 'thin file picker keeps previous rig selected');
+    assert.equal(rigSelect.children.length, previousOptionCount, 'thin file picker adds no switcher entry');
+    assert.equal(byId.get('stat-profile')!.textContent, previousProfile, 'thin file picker keeps previous rig active');
+    assert.ok(!rigSelect.children.some((option) => option.value === 'my_rig' || option.value === 'thin_open'));
+
+    const scheduledBefore = rafCount;
+    assert.ok(pendingRaf, 'render loop still has a pending frame callback');
+    assert.doesNotThrow(() => pendingRaf!(16), 'scheduled tick still renders the previous rig');
+    assert.ok(rafCount > scheduledBefore, 'render loop schedules the next frame after rejected import');
+  });
 });
