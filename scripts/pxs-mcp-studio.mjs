@@ -106,6 +106,43 @@ var define_PXS_UI_HTML_default = { "file-viewer.html": `<!DOCTYPE html>
     line-height: 1.45;
     overflow-wrap: anywhere;
   }
+  #metadata {
+    margin: 0;
+    padding: 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--pxs-surface);
+    border: 1px solid var(--pxs-border);
+    border-radius: 8px;
+  }
+  #timeline-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  #timeline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+  }
+  .timeline-frame {
+    min-width: 26px;
+    padding: 2px 6px;
+    font-family: var(--font-mono);
+    font-weight: 500;
+  }
+  .timeline-frame.active {
+    background: var(--pxs-accent);
+    color: var(--pxs-accent-fg);
+    border-color: transparent;
+  }
+  #frame-label { font-size: 12px; color: var(--pxs-muted); font-family: var(--font-mono); }
   #controls {
     display: flex;
     flex-wrap: wrap;
@@ -132,6 +169,41 @@ var define_PXS_UI_HTML_default = { "file-viewer.html": `<!DOCTYPE html>
   button { cursor: pointer; font-weight: 600; }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   #play { min-width: 64px; }
+  #snippet-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    background: var(--pxs-surface);
+    border: 1px solid var(--pxs-border);
+    border-radius: 8px;
+  }
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  #snippet-panel h2 {
+    margin: 0;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--pxs-muted);
+  }
+  .snippet {
+    margin: 0;
+    padding: 6px 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--pxs-bg);
+    border: 1px solid var(--pxs-border);
+    border-radius: 6px;
+  }
+  #copy-status { font-size: 12px; color: var(--pxs-muted); }
   footer {
     display: flex;
     flex-wrap: wrap;
@@ -158,6 +230,10 @@ var define_PXS_UI_HTML_default = { "file-viewer.html": `<!DOCTYPE html>
     <canvas id="canvas" width="192" height="240" aria-label="Animated PXS-Rig character preview"></canvas>
   </div>
   <div id="error" role="alert" hidden></div>
+  <div id="timeline-wrap">
+    <div id="timeline" role="group" aria-label="Frame Timeline"></div>
+    <span id="frame-label">Frame 0 / 0</span>
+  </div>
   <div id="controls">
     <label for="action">Action
       <select id="action" aria-label="Action selector"></select>
@@ -176,8 +252,31 @@ var define_PXS_UI_HTML_default = { "file-viewer.html": `<!DOCTYPE html>
     <label for="outfit">Outfit
       <select id="outfit" aria-label="Outfit selector" disabled></select>
     </label>
+    <label for="scale">Zoom
+      <select id="scale" aria-label="Zoom selector">
+        <option value="1">1x</option>
+        <option value="2">2x</option>
+        <option value="3">3x</option>
+        <option value="4">4x</option>
+        <option value="5">5x</option>
+        <option value="6">6x</option>
+        <option value="7">7x</option>
+        <option value="8">8x</option>
+      </select>
+    </label>
     <button id="play" type="button" aria-label="Toggle play or pause">Pause</button>
+    <button id="step" type="button" aria-label="Step to next frame">Step</button>
   </div>
+  <pre id="metadata" aria-label="Metadata summary"></pre>
+  <section id="snippet-panel" aria-label="Integration Snippet">
+    <div class="section-head">
+      <h2>Integration Snippet</h2>
+      <button id="copy-snippet" type="button">Copy</button>
+      <span id="copy-status" role="status" aria-live="polite"></span>
+    </div>
+    <pre id="snippet-html" class="snippet"></pre>
+    <pre id="snippet-js" class="snippet"></pre>
+  </section>
   <footer>
     <button id="save-outfit" type="button" hidden disabled>Save Default Outfit</button>
     <span id="save-status" role="status" aria-live="polite"></span>
@@ -372,6 +471,98 @@ var PXSPlayer = (() => {
     }
     return out;
   }
+  function socketForFrame(entry, action, frameIndex) {
+    const list = Array.isArray(entry.sockets) && entry.sockets.length > 0 ? entry.sockets : Array.isArray(action.sockets) ? action.sockets : [];
+    if (list.length === 0) return {};
+    const match = list.find((candidate) => candidate && candidate.frame === frameIndex + 1) || list.find((candidate) => candidate && candidate.frame === frameIndex) || list[frameIndex] || list[0];
+    return match && match.sockets && typeof match.sockets === "object" ? match.sockets : {};
+  }
+  function pickGear(rig, action, pool, kind) {
+    if (!pool) return null;
+    const items = Object.keys(pool).map((key) => pool[key]).filter((item) => Boolean(item && item.sprite && typeof item.sprite.indices === "string"));
+    if (items.length === 0) return null;
+    if (kind === "weapon") {
+      const preferredSocket = typeof action.weaponSocket === "string" ? action.weaponSocket : null;
+      if (preferredSocket) {
+        const match = items.find((item) => item.socket === preferredSocket);
+        if (match) return match;
+      }
+      const slotSchema = rig.slotSchema;
+      const primary = slotSchema && typeof slotSchema.primaryWeaponSlot === "string" ? slotSchema.primaryWeaponSlot : null;
+      if (primary) {
+        const match = items.find((item) => item.socket === primary);
+        if (match) return match;
+      }
+    }
+    return items[0];
+  }
+  function buildGearLayer(gear, sockets, lutName, fallback) {
+    const sprite = gear.sprite;
+    if (!sprite || typeof sprite.indices !== "string") return null;
+    const socketId = typeof gear.socket === "string" ? gear.socket : "";
+    const pose = socketId ? sockets[socketId] : void 0;
+    if (!pose) return null;
+    const decoded = decodeLayerSprite(sprite, typeof sprite.transparentIndex === "number" ? sprite.transparentIndex : -1);
+    const anchorX = gear.anchor && typeof gear.anchor.x === "number" ? gear.anchor.x : 0;
+    const anchorY = gear.anchor && typeof gear.anchor.y === "number" ? gear.anchor.y : 0;
+    const offsetX = gear.offset && typeof gear.offset.x === "number" ? gear.offset.x : 0;
+    const offsetY = gear.offset && typeof gear.offset.y === "number" ? gear.offset.y : 0;
+    const layer = pose.layer ?? (gear.mount === "headwear" ? "front" : "back");
+    return {
+      kind: "gear",
+      width: decoded.width,
+      height: decoded.height,
+      indices: decoded.indices,
+      palette: selectPalette(lutName, sprite, fallback),
+      transparentIndex: decoded.transparentIndex,
+      x: Math.round(pose.x + offsetX - anchorX),
+      y: Math.round(pose.y + offsetY - anchorY),
+      z: layer
+    };
+  }
+  function buildVfxLayers(vfxBank, action, frameIndex, sockets, lutName, frameW, frameH) {
+    if (!vfxBank || !vfxBank.assets) return [];
+    const layers = [];
+    for (const ref of vfxRefsForFrame(action, frameIndex)) {
+      const asset = vfxBank.assets[ref.vfxId];
+      const strip = asset && asset.strip;
+      if (!asset || !strip || typeof strip.indices !== "string") continue;
+      const cell = typeof asset.cell === "number" && asset.cell > 0 ? Math.floor(asset.cell) : typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : 32;
+      const stripWidth = typeof strip.width === "number" && strip.width > 0 ? Math.floor(strip.width) : cell;
+      const stripHeight = typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : cell;
+      const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+      const triggerFrame = typeof ref.triggerFrame === "number" ? ref.triggerFrame : 0;
+      const localFrame = frameIndex - triggerFrame;
+      const assetFrame = asset.loop !== false ? (localFrame % frameCount + frameCount) % frameCount : Math.max(0, Math.min(frameCount - 1, localFrame));
+      let anchorX = frameW / 2;
+      let anchorY = frameH / 2;
+      if (typeof ref.anchor === "string") {
+        const pose = sockets[ref.anchor];
+        if (!pose) continue;
+        anchorX = pose.x;
+        anchorY = pose.y;
+      } else if (ref.anchor && typeof ref.anchor === "object") {
+        const anchor = ref.anchor;
+        if (typeof anchor.x === "number") anchorX = anchor.x;
+        if (typeof anchor.y === "number") anchorY = anchor.y;
+      }
+      const offsetX = ref.offset && typeof ref.offset.x === "number" ? ref.offset.x : 0;
+      const offsetY = ref.offset && typeof ref.offset.y === "number" ? ref.offset.y : 0;
+      const indices = decodeIndices(strip, stripWidth * stripHeight);
+      layers.push({
+        kind: "vfx",
+        width: cell,
+        height: stripHeight,
+        indices: sliceIndices(indices, stripWidth, assetFrame * cell, cell, stripHeight),
+        palette: selectPalette(lutName, strip, null),
+        transparentIndex: typeof strip.transparentIndex === "number" ? strip.transparentIndex : -1,
+        x: Math.round(anchorX - cell / 2 + offsetX),
+        y: Math.round(anchorY - stripHeight / 2 + offsetY),
+        z: ref.layer === "front" ? "front" : "back"
+      });
+    }
+    return layers;
+  }
   function buildFramePlan(rig, options = {}) {
     const view = resolveView(rig, options.actionName, options.directionName);
     if (!view) {
@@ -388,29 +579,55 @@ var PXSPlayer = (() => {
     const outfitIds = Object.keys(view.outfitSource || {});
     const frameDuration = typeof action.frameDurationMs === "number" && action.frameDurationMs > 0 ? action.frameDurationMs : 180;
     const loop = action.loop !== false;
+    const weapon = options.showWeapon === true ? pickGear(rig, action, rig.weapons, "weapon") : null;
+    const headgear = options.showHeadgear === true ? pickGear(rig, action, rig.hats, "hat") : null;
+    const showVfx = options.showVfx === true && Boolean(options.vfxBank);
+    const buildOverlays = (frameIndex, width, height) => {
+      const sockets = socketForFrame(view.entry, action, frameIndex);
+      const back = [];
+      const front = [];
+      if (showVfx) {
+        for (const layer of buildVfxLayers(options.vfxBank, action, frameIndex, sockets, lutName, width, height)) {
+          (layer.z === "front" ? front : back).push(layer);
+        }
+      }
+      for (const gear of [weapon, headgear]) {
+        if (!gear) continue;
+        const layer = buildGearLayer(gear, sockets, lutName, strip);
+        if (layer) (layer.z === "front" ? front : back).push(layer);
+      }
+      return { back, front };
+    };
     if (outfit.id && outfit.composition === "complete" && outfit.set && Array.isArray(outfit.set.frames) && outfit.set.frames.length > 0) {
       const palette = selectPalette(lutName, outfit.set, strip);
       const frames2 = [];
       let frameW = cell;
       let frameH = stripHeight;
       const fallbackTransparent = typeof outfit.set.transparentIndex === "number" ? outfit.set.transparentIndex : -1;
+      let frameIndex = 0;
       for (const frame of outfit.set.frames) {
         if (!frame || typeof frame.indices !== "string") continue;
         const decoded = decodeLayerSprite(frame, fallbackTransparent);
         frameW = decoded.width;
         frameH = decoded.height;
+        const overlays = buildOverlays(frameIndex, decoded.width, decoded.height);
         frames2.push({
           width: decoded.width,
           height: decoded.height,
-          layers: [{
-            kind: "outfit",
-            width: decoded.width,
-            height: decoded.height,
-            indices: decoded.indices,
-            palette,
-            transparentIndex: decoded.transparentIndex
-          }]
+          layers: [
+            ...overlays.back,
+            {
+              kind: "outfit",
+              width: decoded.width,
+              height: decoded.height,
+              indices: decoded.indices,
+              palette,
+              transparentIndex: decoded.transparentIndex
+            },
+            ...overlays.front
+          ]
         });
+        frameIndex++;
       }
       if (frames2.length > 0) {
         return {
@@ -448,6 +665,7 @@ var PXSPlayer = (() => {
       const layers = [];
       let frameW = cell;
       let frameH = stripHeight;
+      const overlays = buildOverlays(frameIndex, cell, stripHeight);
       const track = (width, height) => {
         if (width > frameW) frameW = width;
         if (height > frameH) frameH = height;
@@ -466,6 +684,7 @@ var PXSPlayer = (() => {
         });
         track(decoded.width, decoded.height);
       };
+      for (const layer of overlays.back) layers.push(layer);
       if (hairFrame) pushHair("hair_back", hairFrame.hair_back);
       layers.push({
         kind: "base",
@@ -491,6 +710,7 @@ var PXSPlayer = (() => {
         pushHair("hair_bangs", hairFrame.hair_bangs);
         pushHair("hair_top", hairFrame.hair_top);
       }
+      for (const layer of overlays.front) layers.push(layer);
       if (frameW > planW) planW = frameW;
       if (frameH > planH) planH = frameH;
       frames.push({ width: frameW, height: frameH, layers });
@@ -531,15 +751,19 @@ var PXSPlayer = (() => {
       const rgba = new Uint8ClampedArray(frame.width * frame.height * 4);
       for (const layer of frame.layers) {
         const { indices, width, height, palette, transparentIndex } = layer;
-        const limitY = Math.min(height, frame.height);
-        const limitX = Math.min(width, frame.width);
-        for (let y = 0; y < limitY; y++) {
-          for (let x = 0; x < limitX; x++) {
+        const offX = typeof layer.x === "number" ? Math.round(layer.x) : 0;
+        const offY = typeof layer.y === "number" ? Math.round(layer.y) : 0;
+        const startY = Math.max(0, -offY);
+        const endY = Math.min(height, frame.height - offY);
+        const startX = Math.max(0, -offX);
+        const endX = Math.min(width, frame.width - offX);
+        for (let y = startY; y < endY; y++) {
+          for (let x = startX; x < endX; x++) {
             const index = indices[y * width + x];
             if (index === transparentIndex || index >= palette.length) continue;
             const rgb = palette[index];
             if (!rgb) continue;
-            const offset = (y * frame.width + x) * 4;
+            const offset = ((y + offY) * frame.width + (x + offX)) * 4;
             rgba[offset] = rgb[0];
             rgba[offset + 1] = rgb[1];
             rgba[offset + 2] = rgb[2];
@@ -715,6 +939,11 @@ var PXSPlayer = (() => {
       __publicField(this, "lut", DEFAULT_LUT);
       __publicField(this, "scale", 1);
       __publicField(this, "playing", true);
+      __publicField(this, "flipped", false);
+      __publicField(this, "showWeapon", false);
+      __publicField(this, "showHeadgear", false);
+      __publicField(this, "showVfx", false);
+      __publicField(this, "vfxBank", null);
       __publicField(this, "elapsed", 0);
       __publicField(this, "lastTs", 0);
       __publicField(this, "raf", 0);
@@ -736,6 +965,7 @@ var PXSPlayer = (() => {
       this.maxScale = typeof options.maxScale === "number" && options.maxScale > 0 ? options.maxScale : 6;
       this.minScale = typeof options.minScale === "number" && options.minScale > 0 ? options.minScale : 1;
       this.scale = typeof options.scale === "number" && options.scale > 0 ? options.scale : 1;
+      this.vfxBank = options.vfxBank ?? null;
       this.onFrame = options.onFrame;
     }
     setRig(rig, options = {}) {
@@ -827,16 +1057,55 @@ var PXSPlayer = (() => {
       this.scale = Math.min(this.maxScale, parsed);
       this.draw();
     }
+    setShowWeapon(value) {
+      this.showWeapon = Boolean(value);
+      this.refreshFrames();
+    }
+    setShowHeadgear(value) {
+      this.showHeadgear = Boolean(value);
+      this.refreshFrames();
+    }
+    setShowVfx(value) {
+      this.showVfx = Boolean(value);
+      this.refreshFrames();
+    }
+    setFlip(value) {
+      this.flipped = Boolean(value);
+      this.draw();
+    }
+    toggleFlip() {
+      this.flipped = !this.flipped;
+      this.draw();
+      return this.flipped;
+    }
+    refreshFrames() {
+      this.elapsed = 0;
+      this.lastTs = 0;
+      this.applyFrames();
+      this.draw();
+    }
     applyFrames() {
       if (!this.rig || !this.actionName) return;
-      const key = [this.actionName, this.directionKey || "-", this.lut, this.requestedOutfit || "-"].join("|");
+      const key = [
+        this.actionName,
+        this.directionKey || "-",
+        this.lut,
+        this.requestedOutfit || "-",
+        this.showWeapon ? "w" : "-",
+        this.showHeadgear ? "h" : "-",
+        this.showVfx ? "v" : "-"
+      ].join("|");
       let entry = this.cache.get(key);
       if (!entry) {
         const plan = buildFramePlan(this.rig, {
           actionName: this.actionName,
           directionName: this.directionKey,
           outfitName: this.requestedOutfit,
-          lutName: this.lut
+          lutName: this.lut,
+          showWeapon: this.showWeapon,
+          showHeadgear: this.showHeadgear,
+          showVfx: this.showVfx,
+          vfxBank: this.vfxBank
         });
         const frames = renderFramePlan(plan, this.createCanvas);
         entry = { plan, frames };
@@ -866,7 +1135,14 @@ var PXSPlayer = (() => {
       }
       this.ctx.imageSmoothingEnabled = false;
       this.ctx.clearRect(0, 0, geom.canvasW, geom.canvasH);
+      const canFlip = this.flipped && typeof this.ctx.save === "function" && typeof this.ctx.translate === "function" && typeof this.ctx.scale === "function" && typeof this.ctx.restore === "function";
+      if (canFlip) {
+        this.ctx.save();
+        this.ctx.translate(geom.canvasW, 0);
+        this.ctx.scale(-1, 1);
+      }
       this.ctx.drawImage(frame, geom.drawX, geom.drawY, geom.drawW, geom.drawH);
+      if (canFlip) this.ctx.restore();
       if (this.onFrame) this.onFrame(index, this.frames.length);
     }
     play() {
@@ -893,6 +1169,15 @@ var PXSPlayer = (() => {
       const current = this.currentFrameIndex();
       const next = ((current + delta) % count + count) % count;
       this.elapsed = next * this.frameDuration;
+      this.lastTs = 0;
+      this.draw();
+    }
+    seekFrame(index) {
+      this.playing = false;
+      const count = this.frames.length;
+      if (count === 0) return;
+      const target = Math.max(0, Math.min(count - 1, Math.floor(index)));
+      this.elapsed = target * this.frameDuration;
       this.lastTs = 0;
       this.draw();
     }
@@ -946,11 +1231,20 @@ var PXSPlayer = (() => {
     stage: document.getElementById('stage'),
     error: document.getElementById('error'),
     canvas: document.getElementById('canvas'),
+    timeline: document.getElementById('timeline'),
+    frameLabel: document.getElementById('frame-label'),
     action: document.getElementById('action'),
     direction: document.getElementById('direction'),
     lut: document.getElementById('lut'),
     outfit: document.getElementById('outfit'),
+    scale: document.getElementById('scale'),
     play: document.getElementById('play'),
+    step: document.getElementById('step'),
+    metadata: document.getElementById('metadata'),
+    snippetHtml: document.getElementById('snippet-html'),
+    snippetJs: document.getElementById('snippet-js'),
+    copySnippet: document.getElementById('copy-snippet'),
+    copyStatus: document.getElementById('copy-status'),
     save: document.getElementById('save-outfit'),
     saveStatus: document.getElementById('save-status'),
   };
@@ -967,6 +1261,9 @@ var PXSPlayer = (() => {
     lut: 'original',
     outfit: '',
     writeCapable: false,
+    fileBytes: 0,
+    timelineCount: 0,
+    snippet: null,
   };
   let player = null;
 
@@ -1182,6 +1479,7 @@ var PXSPlayer = (() => {
         throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
       }
       state.loading = false;
+      state.fileBytes = new TextEncoder().encode(text).byteLength;
       renderRig(rig, file);
     } catch (error) {
       state.loading = false;
@@ -1247,6 +1545,91 @@ var PXSPlayer = (() => {
     els.outfit.disabled = ids.length === 0;
   }
 
+  function setTimelineActive(index) {
+    const children = els.timeline.children || [];
+    for (let i = 0; i < children.length; i++) {
+      if (children[i] && children[i].classList) children[i].classList.toggle('active', i === index);
+    }
+  }
+
+  function selectTimelineFrame(index) {
+    if (!player) return;
+    try {
+      player.seekFrame(index);
+      els.play.textContent = 'Play';
+      els.frameLabel.textContent = 'Frame ' + (index + 1) + ' / ' + player.frameCount();
+      setTimelineActive(index);
+      setStatus('Paused on frame ' + (index + 1), false);
+    } catch (error) {
+      setError('Failed to render: ' + (error && error.message ? error.message : 'decode failed'));
+    }
+  }
+
+  function renderTimeline(count) {
+    state.timelineCount = count;
+    els.timeline.replaceChildren();
+    for (let index = 0; index < count; index++) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'timeline-frame';
+      button.textContent = String(index + 1);
+      button.title = 'Frame ' + (index + 1);
+      button.addEventListener('click', () => selectTimelineFrame(index));
+      els.timeline.appendChild(button);
+    }
+  }
+
+  function onPlayerFrame(index, count) {
+    if (player) els.play.textContent = player.playing ? 'Pause' : 'Play';
+    if (state.timelineCount !== count || (els.timeline.children || []).length !== count) renderTimeline(count);
+    els.frameLabel.textContent = 'Frame ' + (index + 1) + ' / ' + count;
+    setTimelineActive(index);
+  }
+
+  function currentRigId() {
+    return state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0 ? state.rig.id : 'rig';
+  }
+
+  function renderMetadata(rig, file) {
+    const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
+    const outfits = rig.outfits && typeof rig.outfits === 'object' ? Object.keys(rig.outfits) : [];
+    const viewport = rig.viewport && typeof rig.viewport === 'object' ? rig.viewport : {};
+    const lines = [
+      'File: ' + file.name,
+      'ID: ' + (typeof rig.id === 'string' ? rig.id : 'unknown'),
+      'Schema: ' + String(rig.schemaVersion),
+      'Profile: ' + (typeof rig.profile === 'string' ? rig.profile : 'unknown'),
+      'Cell: ' + (typeof rig.cell === 'number' ? rig.cell : '?') + 'px',
+      'Viewport: ' + (typeof viewport.width === 'number' ? viewport.width : '?')
+        + 'x' + (typeof viewport.height === 'number' ? viewport.height : '?'),
+      'Actions (' + actions.length + '): ' + (actions.join(', ') || 'none'),
+      'Outfits (' + outfits.length + '): ' + (outfits.join(', ') || 'none'),
+      'Default outfit: ' + (typeof rig.defaultOutfit === 'string' ? rig.defaultOutfit : 'none'),
+      'Bytes: ' + state.fileBytes,
+    ];
+    els.metadata.textContent = lines.join('\\n');
+  }
+
+  function updateSnippet() {
+    if (!player || !state.rig) {
+      state.snippet = null;
+      els.snippetHtml.textContent = '';
+      els.snippetJs.textContent = '';
+      return;
+    }
+    const snippet = PXSPlayer.buildIntegrationSnippet({
+      id: currentRigId(),
+      action: player.actionName || 'idle',
+      direction: player.directionKey || 'S',
+      palette: player.lut,
+      outfit: player.resolvedOutfit() || 'none',
+      scale: player.scale,
+    });
+    state.snippet = snippet;
+    els.snippetHtml.textContent = snippet.html;
+    els.snippetJs.textContent = snippet.js;
+  }
+
   function renderRig(rig, file) {
     state.rig = rig;
     state.loaded = true;
@@ -1261,10 +1644,9 @@ var PXSPlayer = (() => {
     }
     try {
       player = new PXSPlayer.RigPlayer(els.canvas, {
-        maxScale: 6,
-        onFrame: () => {
-          if (player) els.play.textContent = player.playing ? 'Pause' : 'Play';
-        },
+        maxScale: 8,
+        minScale: 1,
+        onFrame: onPlayerFrame,
       });
       player.setRig(rig, { lutName: 'original' });
     } catch (error) {
@@ -1280,13 +1662,18 @@ var PXSPlayer = (() => {
     syncDirectionOptions();
     syncOutfitOptions();
     els.lut.value = state.lut;
+    els.scale.value = String(player.scale);
 
     els.fileName.textContent = file.name;
     els.sub.textContent = (typeof rig.id === 'string' ? rig.id : 'rig')
       + ' · ' + (typeof rig.profile === 'string' ? rig.profile : 'profile')
       + ' · ' + (typeof rig.cell === 'number' ? rig.cell : '?') + 'px · ' + actions.length + ' actions';
 
+    renderMetadata(rig, file);
     els.play.textContent = player.playing ? 'Pause' : 'Play';
+    renderTimeline(player.frameCount());
+    setTimelineActive(player.currentFrameIndex());
+    updateSnippet();
     player.play();
     setStatus('Live preview', false);
     updateSaveAvailability();
@@ -1303,6 +1690,7 @@ var PXSPlayer = (() => {
       state.lut = player.lut;
       els.play.textContent = player.playing ? 'Pause' : 'Play';
       setStatus('Live preview', false);
+      updateSnippet();
     } catch (error) {
       setError('Failed to render: ' + (error && error.message ? error.message : 'decode failed'));
     }
@@ -1339,10 +1727,36 @@ var PXSPlayer = (() => {
     });
   });
 
+  els.scale.addEventListener('change', () => {
+    if (!player) return;
+    const parsed = Number(els.scale.value);
+    if (!Number.isFinite(parsed) || parsed < 1) return;
+    applyPlayerChange(() => player.setScale(parsed));
+    scheduleSizeChanged();
+  });
+
   els.play.addEventListener('click', () => {
     if (!player) return;
     player.toggle();
     els.play.textContent = player.playing ? 'Pause' : 'Play';
+  });
+
+  els.step.addEventListener('click', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.stepFrame(1));
+  });
+
+  els.copySnippet.addEventListener('click', async () => {
+    if (!state.snippet) return;
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+        throw new Error('clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(state.snippet.html + '\\n' + state.snippet.js);
+      els.copyStatus.textContent = 'Copied integration snippet.';
+    } catch (error) {
+      els.copyStatus.textContent = 'Copy failed: ' + (error && error.message ? error.message : 'unknown error');
+    }
   });
 
   els.save.addEventListener('click', async () => {
@@ -1380,6 +1794,7 @@ var PXSPlayer = (() => {
     try {
       await request('com.google.antigravity/resources/write', { uri: state.pendingFile.resourceUri, text });
       state.rig = updated;
+      renderMetadata(updated, state.pendingFile);
       els.saveStatus.textContent = 'Saved default outfit: ' + chosen;
     } catch (error) {
       els.saveStatus.textContent = 'Failed to save default outfit: ' + (error && error.message ? error.message : 'unknown error');
@@ -1511,6 +1926,7 @@ var PXSPlayer = (() => {
   }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   #play { min-width: 64px; }
+  #frame-label { font-size: 12px; color: var(--pxs-muted); font-family: var(--font-mono); }
   footer {
     display: flex;
     flex-wrap: wrap;
@@ -1551,10 +1967,28 @@ var PXSPlayer = (() => {
         <option value="forest">forest</option>
       </select>
     </label>
+    <label for="outfit">Outfit
+      <select id="outfit" aria-label="Outfit selector" disabled></select>
+    </label>
+    <label for="scale">Zoom
+      <select id="scale" aria-label="Zoom selector">
+        <option value="1">1x</option>
+        <option value="2">2x</option>
+        <option value="3">3x</option>
+        <option value="4">4x</option>
+        <option value="5">5x</option>
+        <option value="6">6x</option>
+        <option value="7">7x</option>
+        <option value="8">8x</option>
+      </select>
+    </label>
     <button id="play" type="button" aria-label="Toggle play or pause">Pause</button>
+    <button id="step" type="button" aria-label="Step to next frame">Step</button>
+    <span id="frame-label">Frame 0 / 0</span>
   </div>
   <footer>
-    <button id="feedback" type="button">Send feedback to chat</button>
+    <button id="feedback" type="button">Request redraw for this action</button>
+    <button id="integrate" type="button">Integrate into project</button>
     <span id="feedback-status" role="status" aria-live="polite"></span>
   </footer>
 </main>
@@ -1747,6 +2181,98 @@ var PXSPlayer = (() => {
     }
     return out;
   }
+  function socketForFrame(entry, action, frameIndex) {
+    const list = Array.isArray(entry.sockets) && entry.sockets.length > 0 ? entry.sockets : Array.isArray(action.sockets) ? action.sockets : [];
+    if (list.length === 0) return {};
+    const match = list.find((candidate) => candidate && candidate.frame === frameIndex + 1) || list.find((candidate) => candidate && candidate.frame === frameIndex) || list[frameIndex] || list[0];
+    return match && match.sockets && typeof match.sockets === "object" ? match.sockets : {};
+  }
+  function pickGear(rig, action, pool, kind) {
+    if (!pool) return null;
+    const items = Object.keys(pool).map((key) => pool[key]).filter((item) => Boolean(item && item.sprite && typeof item.sprite.indices === "string"));
+    if (items.length === 0) return null;
+    if (kind === "weapon") {
+      const preferredSocket = typeof action.weaponSocket === "string" ? action.weaponSocket : null;
+      if (preferredSocket) {
+        const match = items.find((item) => item.socket === preferredSocket);
+        if (match) return match;
+      }
+      const slotSchema = rig.slotSchema;
+      const primary = slotSchema && typeof slotSchema.primaryWeaponSlot === "string" ? slotSchema.primaryWeaponSlot : null;
+      if (primary) {
+        const match = items.find((item) => item.socket === primary);
+        if (match) return match;
+      }
+    }
+    return items[0];
+  }
+  function buildGearLayer(gear, sockets, lutName, fallback) {
+    const sprite = gear.sprite;
+    if (!sprite || typeof sprite.indices !== "string") return null;
+    const socketId = typeof gear.socket === "string" ? gear.socket : "";
+    const pose = socketId ? sockets[socketId] : void 0;
+    if (!pose) return null;
+    const decoded = decodeLayerSprite(sprite, typeof sprite.transparentIndex === "number" ? sprite.transparentIndex : -1);
+    const anchorX = gear.anchor && typeof gear.anchor.x === "number" ? gear.anchor.x : 0;
+    const anchorY = gear.anchor && typeof gear.anchor.y === "number" ? gear.anchor.y : 0;
+    const offsetX = gear.offset && typeof gear.offset.x === "number" ? gear.offset.x : 0;
+    const offsetY = gear.offset && typeof gear.offset.y === "number" ? gear.offset.y : 0;
+    const layer = pose.layer ?? (gear.mount === "headwear" ? "front" : "back");
+    return {
+      kind: "gear",
+      width: decoded.width,
+      height: decoded.height,
+      indices: decoded.indices,
+      palette: selectPalette(lutName, sprite, fallback),
+      transparentIndex: decoded.transparentIndex,
+      x: Math.round(pose.x + offsetX - anchorX),
+      y: Math.round(pose.y + offsetY - anchorY),
+      z: layer
+    };
+  }
+  function buildVfxLayers(vfxBank, action, frameIndex, sockets, lutName, frameW, frameH) {
+    if (!vfxBank || !vfxBank.assets) return [];
+    const layers = [];
+    for (const ref of vfxRefsForFrame(action, frameIndex)) {
+      const asset = vfxBank.assets[ref.vfxId];
+      const strip = asset && asset.strip;
+      if (!asset || !strip || typeof strip.indices !== "string") continue;
+      const cell = typeof asset.cell === "number" && asset.cell > 0 ? Math.floor(asset.cell) : typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : 32;
+      const stripWidth = typeof strip.width === "number" && strip.width > 0 ? Math.floor(strip.width) : cell;
+      const stripHeight = typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : cell;
+      const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+      const triggerFrame = typeof ref.triggerFrame === "number" ? ref.triggerFrame : 0;
+      const localFrame = frameIndex - triggerFrame;
+      const assetFrame = asset.loop !== false ? (localFrame % frameCount + frameCount) % frameCount : Math.max(0, Math.min(frameCount - 1, localFrame));
+      let anchorX = frameW / 2;
+      let anchorY = frameH / 2;
+      if (typeof ref.anchor === "string") {
+        const pose = sockets[ref.anchor];
+        if (!pose) continue;
+        anchorX = pose.x;
+        anchorY = pose.y;
+      } else if (ref.anchor && typeof ref.anchor === "object") {
+        const anchor = ref.anchor;
+        if (typeof anchor.x === "number") anchorX = anchor.x;
+        if (typeof anchor.y === "number") anchorY = anchor.y;
+      }
+      const offsetX = ref.offset && typeof ref.offset.x === "number" ? ref.offset.x : 0;
+      const offsetY = ref.offset && typeof ref.offset.y === "number" ? ref.offset.y : 0;
+      const indices = decodeIndices(strip, stripWidth * stripHeight);
+      layers.push({
+        kind: "vfx",
+        width: cell,
+        height: stripHeight,
+        indices: sliceIndices(indices, stripWidth, assetFrame * cell, cell, stripHeight),
+        palette: selectPalette(lutName, strip, null),
+        transparentIndex: typeof strip.transparentIndex === "number" ? strip.transparentIndex : -1,
+        x: Math.round(anchorX - cell / 2 + offsetX),
+        y: Math.round(anchorY - stripHeight / 2 + offsetY),
+        z: ref.layer === "front" ? "front" : "back"
+      });
+    }
+    return layers;
+  }
   function buildFramePlan(rig, options = {}) {
     const view = resolveView(rig, options.actionName, options.directionName);
     if (!view) {
@@ -1763,29 +2289,55 @@ var PXSPlayer = (() => {
     const outfitIds = Object.keys(view.outfitSource || {});
     const frameDuration = typeof action.frameDurationMs === "number" && action.frameDurationMs > 0 ? action.frameDurationMs : 180;
     const loop = action.loop !== false;
+    const weapon = options.showWeapon === true ? pickGear(rig, action, rig.weapons, "weapon") : null;
+    const headgear = options.showHeadgear === true ? pickGear(rig, action, rig.hats, "hat") : null;
+    const showVfx = options.showVfx === true && Boolean(options.vfxBank);
+    const buildOverlays = (frameIndex, width, height) => {
+      const sockets = socketForFrame(view.entry, action, frameIndex);
+      const back = [];
+      const front = [];
+      if (showVfx) {
+        for (const layer of buildVfxLayers(options.vfxBank, action, frameIndex, sockets, lutName, width, height)) {
+          (layer.z === "front" ? front : back).push(layer);
+        }
+      }
+      for (const gear of [weapon, headgear]) {
+        if (!gear) continue;
+        const layer = buildGearLayer(gear, sockets, lutName, strip);
+        if (layer) (layer.z === "front" ? front : back).push(layer);
+      }
+      return { back, front };
+    };
     if (outfit.id && outfit.composition === "complete" && outfit.set && Array.isArray(outfit.set.frames) && outfit.set.frames.length > 0) {
       const palette = selectPalette(lutName, outfit.set, strip);
       const frames2 = [];
       let frameW = cell;
       let frameH = stripHeight;
       const fallbackTransparent = typeof outfit.set.transparentIndex === "number" ? outfit.set.transparentIndex : -1;
+      let frameIndex = 0;
       for (const frame of outfit.set.frames) {
         if (!frame || typeof frame.indices !== "string") continue;
         const decoded = decodeLayerSprite(frame, fallbackTransparent);
         frameW = decoded.width;
         frameH = decoded.height;
+        const overlays = buildOverlays(frameIndex, decoded.width, decoded.height);
         frames2.push({
           width: decoded.width,
           height: decoded.height,
-          layers: [{
-            kind: "outfit",
-            width: decoded.width,
-            height: decoded.height,
-            indices: decoded.indices,
-            palette,
-            transparentIndex: decoded.transparentIndex
-          }]
+          layers: [
+            ...overlays.back,
+            {
+              kind: "outfit",
+              width: decoded.width,
+              height: decoded.height,
+              indices: decoded.indices,
+              palette,
+              transparentIndex: decoded.transparentIndex
+            },
+            ...overlays.front
+          ]
         });
+        frameIndex++;
       }
       if (frames2.length > 0) {
         return {
@@ -1823,6 +2375,7 @@ var PXSPlayer = (() => {
       const layers = [];
       let frameW = cell;
       let frameH = stripHeight;
+      const overlays = buildOverlays(frameIndex, cell, stripHeight);
       const track = (width, height) => {
         if (width > frameW) frameW = width;
         if (height > frameH) frameH = height;
@@ -1841,6 +2394,7 @@ var PXSPlayer = (() => {
         });
         track(decoded.width, decoded.height);
       };
+      for (const layer of overlays.back) layers.push(layer);
       if (hairFrame) pushHair("hair_back", hairFrame.hair_back);
       layers.push({
         kind: "base",
@@ -1866,6 +2420,7 @@ var PXSPlayer = (() => {
         pushHair("hair_bangs", hairFrame.hair_bangs);
         pushHair("hair_top", hairFrame.hair_top);
       }
+      for (const layer of overlays.front) layers.push(layer);
       if (frameW > planW) planW = frameW;
       if (frameH > planH) planH = frameH;
       frames.push({ width: frameW, height: frameH, layers });
@@ -1906,15 +2461,19 @@ var PXSPlayer = (() => {
       const rgba = new Uint8ClampedArray(frame.width * frame.height * 4);
       for (const layer of frame.layers) {
         const { indices, width, height, palette, transparentIndex } = layer;
-        const limitY = Math.min(height, frame.height);
-        const limitX = Math.min(width, frame.width);
-        for (let y = 0; y < limitY; y++) {
-          for (let x = 0; x < limitX; x++) {
+        const offX = typeof layer.x === "number" ? Math.round(layer.x) : 0;
+        const offY = typeof layer.y === "number" ? Math.round(layer.y) : 0;
+        const startY = Math.max(0, -offY);
+        const endY = Math.min(height, frame.height - offY);
+        const startX = Math.max(0, -offX);
+        const endX = Math.min(width, frame.width - offX);
+        for (let y = startY; y < endY; y++) {
+          for (let x = startX; x < endX; x++) {
             const index = indices[y * width + x];
             if (index === transparentIndex || index >= palette.length) continue;
             const rgb = palette[index];
             if (!rgb) continue;
-            const offset = (y * frame.width + x) * 4;
+            const offset = ((y + offY) * frame.width + (x + offX)) * 4;
             rgba[offset] = rgb[0];
             rgba[offset + 1] = rgb[1];
             rgba[offset + 2] = rgb[2];
@@ -2090,6 +2649,11 @@ var PXSPlayer = (() => {
       __publicField(this, "lut", DEFAULT_LUT);
       __publicField(this, "scale", 1);
       __publicField(this, "playing", true);
+      __publicField(this, "flipped", false);
+      __publicField(this, "showWeapon", false);
+      __publicField(this, "showHeadgear", false);
+      __publicField(this, "showVfx", false);
+      __publicField(this, "vfxBank", null);
       __publicField(this, "elapsed", 0);
       __publicField(this, "lastTs", 0);
       __publicField(this, "raf", 0);
@@ -2111,6 +2675,7 @@ var PXSPlayer = (() => {
       this.maxScale = typeof options.maxScale === "number" && options.maxScale > 0 ? options.maxScale : 6;
       this.minScale = typeof options.minScale === "number" && options.minScale > 0 ? options.minScale : 1;
       this.scale = typeof options.scale === "number" && options.scale > 0 ? options.scale : 1;
+      this.vfxBank = options.vfxBank ?? null;
       this.onFrame = options.onFrame;
     }
     setRig(rig, options = {}) {
@@ -2202,16 +2767,55 @@ var PXSPlayer = (() => {
       this.scale = Math.min(this.maxScale, parsed);
       this.draw();
     }
+    setShowWeapon(value) {
+      this.showWeapon = Boolean(value);
+      this.refreshFrames();
+    }
+    setShowHeadgear(value) {
+      this.showHeadgear = Boolean(value);
+      this.refreshFrames();
+    }
+    setShowVfx(value) {
+      this.showVfx = Boolean(value);
+      this.refreshFrames();
+    }
+    setFlip(value) {
+      this.flipped = Boolean(value);
+      this.draw();
+    }
+    toggleFlip() {
+      this.flipped = !this.flipped;
+      this.draw();
+      return this.flipped;
+    }
+    refreshFrames() {
+      this.elapsed = 0;
+      this.lastTs = 0;
+      this.applyFrames();
+      this.draw();
+    }
     applyFrames() {
       if (!this.rig || !this.actionName) return;
-      const key = [this.actionName, this.directionKey || "-", this.lut, this.requestedOutfit || "-"].join("|");
+      const key = [
+        this.actionName,
+        this.directionKey || "-",
+        this.lut,
+        this.requestedOutfit || "-",
+        this.showWeapon ? "w" : "-",
+        this.showHeadgear ? "h" : "-",
+        this.showVfx ? "v" : "-"
+      ].join("|");
       let entry = this.cache.get(key);
       if (!entry) {
         const plan = buildFramePlan(this.rig, {
           actionName: this.actionName,
           directionName: this.directionKey,
           outfitName: this.requestedOutfit,
-          lutName: this.lut
+          lutName: this.lut,
+          showWeapon: this.showWeapon,
+          showHeadgear: this.showHeadgear,
+          showVfx: this.showVfx,
+          vfxBank: this.vfxBank
         });
         const frames = renderFramePlan(plan, this.createCanvas);
         entry = { plan, frames };
@@ -2241,7 +2845,14 @@ var PXSPlayer = (() => {
       }
       this.ctx.imageSmoothingEnabled = false;
       this.ctx.clearRect(0, 0, geom.canvasW, geom.canvasH);
+      const canFlip = this.flipped && typeof this.ctx.save === "function" && typeof this.ctx.translate === "function" && typeof this.ctx.scale === "function" && typeof this.ctx.restore === "function";
+      if (canFlip) {
+        this.ctx.save();
+        this.ctx.translate(geom.canvasW, 0);
+        this.ctx.scale(-1, 1);
+      }
       this.ctx.drawImage(frame, geom.drawX, geom.drawY, geom.drawW, geom.drawH);
+      if (canFlip) this.ctx.restore();
       if (this.onFrame) this.onFrame(index, this.frames.length);
     }
     play() {
@@ -2268,6 +2879,15 @@ var PXSPlayer = (() => {
       const current = this.currentFrameIndex();
       const next = ((current + delta) % count + count) % count;
       this.elapsed = next * this.frameDuration;
+      this.lastTs = 0;
+      this.draw();
+    }
+    seekFrame(index) {
+      this.playing = false;
+      const count = this.frames.length;
+      if (count === 0) return;
+      const target = Math.max(0, Math.min(count - 1, Math.floor(index)));
+      this.elapsed = target * this.frameDuration;
       this.lastTs = 0;
       this.draw();
     }
@@ -2319,8 +2939,13 @@ var PXSPlayer = (() => {
     action: document.getElementById('action'),
     direction: document.getElementById('direction'),
     lut: document.getElementById('lut'),
+    outfit: document.getElementById('outfit'),
+    scale: document.getElementById('scale'),
     play: document.getElementById('play'),
+    step: document.getElementById('step'),
+    frameLabel: document.getElementById('frame-label'),
     feedback: document.getElementById('feedback'),
+    integrate: document.getElementById('integrate'),
     feedbackStatus: document.getElementById('feedback-status'),
   };
 
@@ -2330,6 +2955,7 @@ var PXSPlayer = (() => {
     actionName: null,
     directionKey: null,
     lut: 'original',
+    outfit: '',
     canMessage: false,
     hostCapabilities: null,
     displayMode: null,
@@ -2416,6 +3042,7 @@ var PXSPlayer = (() => {
     const canMessage = Boolean(state.hostCapabilities?.message) && state.displayMode !== 'global';
     state.canMessage = canMessage;
     els.feedback.disabled = !canMessage;
+    els.integrate.disabled = !canMessage;
     if (!canMessage) {
       els.feedbackStatus.textContent = 'Chat feedback is unavailable in this view.';
     } else if (els.feedbackStatus.textContent === 'Chat feedback is unavailable in this view.') {
@@ -2567,11 +3194,45 @@ var PXSPlayer = (() => {
     }
   }
 
+  function syncOutfitOptions() {
+    const rig = state.rig;
+    const ids = player ? player.outfits() : [];
+    els.outfit.replaceChildren();
+    const base = document.createElement('option');
+    base.value = 'base';
+    base.textContent = 'Base';
+    els.outfit.appendChild(base);
+    for (const id of ids) {
+      const option = document.createElement('option');
+      option.value = id;
+      const info = rig && rig.outfits ? rig.outfits[id] : null;
+      option.textContent = info && typeof info.label === 'string' && info.label.length > 0 ? info.label : id;
+      els.outfit.appendChild(option);
+    }
+    const resolved = player ? player.resolvedOutfit() : '';
+    let selected = 'base';
+    if (state.outfit === 'base') selected = 'base';
+    else if (state.outfit && ids.includes(state.outfit)) selected = state.outfit;
+    else if (resolved && ids.includes(resolved)) selected = resolved;
+    els.outfit.value = selected;
+    els.outfit.disabled = ids.length === 0;
+  }
+
+  function updatePlayLabel() {
+    els.play.textContent = player && player.playing ? 'Pause' : 'Play';
+  }
+
+  function onPlayerFrame(index, count) {
+    updatePlayLabel();
+    els.frameLabel.textContent = 'Frame ' + (index + 1) + ' / ' + count;
+  }
+
   function renderRig(rig, source) {
     state.rig = rig;
     state.source = source || null;
     state.loaded = true;
     state.loadStarted = true;
+    state.outfit = '';
     const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
     if (actions.length === 0) {
       setStatus('Error: rig has no actions', true);
@@ -2579,10 +3240,9 @@ var PXSPlayer = (() => {
     }
     try {
       player = new PXSPlayer.RigPlayer(els.canvas, {
-        maxScale: 6,
-        onFrame: () => {
-          if (player) els.play.textContent = player.playing ? 'Pause' : 'Play';
-        },
+        maxScale: 8,
+        minScale: 1,
+        onFrame: onPlayerFrame,
       });
       player.setRig(rig, { lutName: 'original' });
     } catch (error) {
@@ -2603,6 +3263,8 @@ var PXSPlayer = (() => {
     els.action.value = state.actionName || '';
     els.lut.value = state.lut;
     syncDirectionOptions();
+    syncOutfitOptions();
+    els.scale.value = String(player.scale);
 
     els.title.textContent = typeof rig.id === 'string' && rig.id.length > 0
       ? rig.id
@@ -2610,7 +3272,7 @@ var PXSPlayer = (() => {
     setSub((typeof rig.profile === 'string' ? rig.profile : 'rig')
       + ' · ' + (typeof rig.cell === 'number' ? rig.cell : '?') + 'px · ' + actions.length + ' actions');
 
-    els.play.textContent = player.playing ? 'Pause' : 'Play';
+    updatePlayLabel();
     player.play();
     setStatus('Live preview', false);
     scheduleSizeChanged();
@@ -2624,7 +3286,7 @@ var PXSPlayer = (() => {
       state.actionName = player.actionName;
       state.directionKey = player.directionKey;
       state.lut = player.lut;
-      els.play.textContent = player.playing ? 'Pause' : 'Play';
+      updatePlayLabel();
       setStatus('Live preview', false);
     } catch (error) {
       setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
@@ -2636,6 +3298,7 @@ var PXSPlayer = (() => {
     applyPlayerChange(() => {
       player.selectAction(els.action.value);
       syncDirectionOptions();
+      syncOutfitOptions();
     });
   });
 
@@ -2649,37 +3312,83 @@ var PXSPlayer = (() => {
     applyPlayerChange(() => player.selectLut(els.lut.value));
   });
 
+  els.outfit.addEventListener('change', () => {
+    if (!player) return;
+    state.outfit = els.outfit.value;
+    applyPlayerChange(() => {
+      player.selectOutfit(state.outfit);
+      syncOutfitOptions();
+    });
+  });
+
+  els.scale.addEventListener('change', () => {
+    if (!player) return;
+    const parsed = Number(els.scale.value);
+    if (!Number.isFinite(parsed) || parsed < 1) return;
+    applyPlayerChange(() => player.setScale(parsed));
+    scheduleSizeChanged();
+  });
+
   els.play.addEventListener('click', () => {
     if (!player) return;
     player.toggle();
-    els.play.textContent = player.playing ? 'Pause' : 'Play';
+    updatePlayLabel();
   });
 
-  function feedbackMessage() {
-    const rigId = state.rig && typeof state.rig.id === 'string' ? state.rig.id : DEFAULT_RIG_ID;
-    const action = state.actionName || 'idle';
-    const direction = state.directionKey || 'single';
-    const outfit = player && player.resolvedOutfit() ? player.resolvedOutfit() : 'base';
-    return 'PXS-Rig preview feedback: ' + rigId + ' · action=' + action + ' · direction=' + direction
-      + ' · LUT=' + state.lut + ' · outfit=' + outfit;
+  els.step.addEventListener('click', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.stepFrame(1));
+  });
+
+  function currentRigId() {
+    return state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0 ? state.rig.id : DEFAULT_RIG_ID;
   }
 
-  els.feedback.addEventListener('click', async () => {
+  function currentOutfit() {
+    return player && player.resolvedOutfit() ? player.resolvedOutfit() : 'base';
+  }
+
+  function redrawMessage() {
+    return 'Request redraw for this action: rigId=' + currentRigId()
+      + ' action=' + (state.actionName || 'idle')
+      + ' direction=' + (state.directionKey || 'single')
+      + ' LUT=' + state.lut
+      + ' outfit=' + currentOutfit();
+  }
+
+  function integrateMessage() {
+    return 'Integrate into project: rigId=' + currentRigId()
+      + ' action=' + (state.actionName || 'idle')
+      + ' direction=' + (state.directionKey || 'S')
+      + ' palette=' + state.lut
+      + ' outfit=' + (player && player.resolvedOutfit() ? player.resolvedOutfit() : 'none')
+      + ' scale=' + (player ? player.scale : 4)
+      + ' — embed a <pxs-rig> element or call mountRig(canvas, bundle, options) with these settings.';
+  }
+
+  async function sendChatMessage(text) {
     if (!state.canMessage) return;
     els.feedback.disabled = true;
+    els.integrate.disabled = true;
     els.feedbackStatus.textContent = 'Sending…';
     try {
       await request('ui/message', {
         role: 'user',
-        content: [{ type: 'text', text: feedbackMessage() }],
+        content: [{ type: 'text', text }],
       });
       els.feedbackStatus.textContent = 'Sent to chat.';
-      if (state.canMessage) els.feedback.disabled = false;
     } catch (error) {
       els.feedbackStatus.textContent = 'Failed to send feedback: ' + (error && error.message ? error.message : 'unknown error');
-      if (state.canMessage) els.feedback.disabled = false;
+    } finally {
+      if (state.canMessage) {
+        els.feedback.disabled = false;
+        els.integrate.disabled = false;
+      }
     }
-  });
+  }
+
+  els.feedback.addEventListener('click', () => sendChatMessage(redrawMessage()));
+  els.integrate.addEventListener('click', () => sendChatMessage(integrateMessage()));
 })();
 </script>
 </body>
@@ -2781,8 +3490,15 @@ var PXSPlayer = (() => {
     border-radius: 8px;
     overflow: auto;
   }
-  #sidebar h2 {
-    margin: 0 0 4px;
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  #sidebar h2, #snippet-panel h2 {
+    margin: 0;
     font-size: 11px;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -2828,6 +3544,31 @@ var PXSPlayer = (() => {
     max-width: 100%;
     height: auto;
   }
+  #timeline-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  #timeline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+  }
+  .timeline-frame {
+    min-width: 26px;
+    padding: 2px 6px;
+    font-family: var(--font-mono);
+    font-weight: 500;
+  }
+  .timeline-frame.active {
+    background: var(--pxs-accent);
+    color: var(--pxs-accent-fg);
+    border-color: transparent;
+  }
+  #frame-label { font-size: 12px; color: var(--pxs-muted); font-family: var(--font-mono); }
   #controls {
     display: flex;
     flex-wrap: wrap;
@@ -2854,6 +3595,28 @@ var PXSPlayer = (() => {
   button { cursor: pointer; font-weight: 600; }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   #play { min-width: 64px; }
+  #snippet-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    background: var(--pxs-surface);
+    border: 1px solid var(--pxs-border);
+    border-radius: 8px;
+  }
+  .snippet {
+    margin: 0;
+    padding: 6px 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--pxs-bg);
+    border: 1px solid var(--pxs-border);
+    border-radius: 6px;
+  }
+  #copy-status { font-size: 12px; color: var(--pxs-muted); }
   footer {
     display: flex;
     flex-wrap: wrap;
@@ -2879,17 +3642,21 @@ var PXSPlayer = (() => {
   <div id="layout">
     <nav id="sidebar" aria-label="Rig library">
       <section>
-        <h2>Demo rigs</h2>
+        <div class="section-head"><h2>Demo rigs</h2></div>
         <div id="builtin-list" class="rig-list"></div>
       </section>
       <section>
-        <h2>Workspace rigs</h2>
+        <div class="section-head"><h2>Workspace rigs</h2><button id="refresh" type="button">Refresh</button></div>
         <div id="workspace-list" class="rig-list"></div>
       </section>
     </nav>
     <section id="viewer" aria-label="Rig preview">
       <div id="stage">
         <canvas id="canvas" width="192" height="240" aria-label="Animated PXS-Rig character preview"></canvas>
+      </div>
+      <div id="timeline-wrap">
+        <div id="timeline" role="group" aria-label="Frame Timeline"></div>
+        <span id="frame-label">Frame 0 / 0</span>
       </div>
       <div id="controls">
         <label for="action">Action
@@ -2909,8 +3676,8 @@ var PXSPlayer = (() => {
         <label for="outfit">Outfit
           <select id="outfit" aria-label="Outfit selector" disabled></select>
         </label>
-        <label for="scale">Scale
-          <select id="scale" aria-label="Preview scale selector">
+        <label for="scale">Zoom
+          <select id="scale" aria-label="Zoom selector">
             <option value="1">1x</option>
             <option value="2">2x</option>
             <option value="3">3x</option>
@@ -2922,11 +3689,26 @@ var PXSPlayer = (() => {
           </select>
         </label>
         <button id="play" type="button" aria-label="Toggle play or pause">Pause</button>
+        <button id="step" type="button" aria-label="Step to next frame">Step</button>
+        <button id="flip" type="button" aria-label="Flip left or right">Flip L/R</button>
+        <label><input type="checkbox" id="show-weapon" /> Weapon</label>
+        <label><input type="checkbox" id="show-headgear" /> Headgear</label>
+        <label><input type="checkbox" id="show-vfx" /> VFX</label>
       </div>
+      <section id="snippet-panel" aria-label="Integration Snippet">
+        <div class="section-head">
+          <h2>Integration Snippet</h2>
+          <button id="copy-snippet" type="button">Copy</button>
+          <span id="copy-status" role="status" aria-live="polite"></span>
+        </div>
+        <pre id="snippet-html" class="snippet"></pre>
+        <pre id="snippet-js" class="snippet"></pre>
+      </section>
     </section>
   </div>
   <footer>
-    <button id="feedback" type="button" hidden disabled>Send feedback to chat</button>
+    <button id="feedback" type="button" hidden disabled>Request redraw</button>
+    <button id="integrate" type="button" hidden disabled>Integrate into project</button>
     <span id="feedback-status" role="status" aria-live="polite"></span>
   </footer>
 </main>
@@ -3119,6 +3901,98 @@ var PXSPlayer = (() => {
     }
     return out;
   }
+  function socketForFrame(entry, action, frameIndex) {
+    const list = Array.isArray(entry.sockets) && entry.sockets.length > 0 ? entry.sockets : Array.isArray(action.sockets) ? action.sockets : [];
+    if (list.length === 0) return {};
+    const match = list.find((candidate) => candidate && candidate.frame === frameIndex + 1) || list.find((candidate) => candidate && candidate.frame === frameIndex) || list[frameIndex] || list[0];
+    return match && match.sockets && typeof match.sockets === "object" ? match.sockets : {};
+  }
+  function pickGear(rig, action, pool, kind) {
+    if (!pool) return null;
+    const items = Object.keys(pool).map((key) => pool[key]).filter((item) => Boolean(item && item.sprite && typeof item.sprite.indices === "string"));
+    if (items.length === 0) return null;
+    if (kind === "weapon") {
+      const preferredSocket = typeof action.weaponSocket === "string" ? action.weaponSocket : null;
+      if (preferredSocket) {
+        const match = items.find((item) => item.socket === preferredSocket);
+        if (match) return match;
+      }
+      const slotSchema = rig.slotSchema;
+      const primary = slotSchema && typeof slotSchema.primaryWeaponSlot === "string" ? slotSchema.primaryWeaponSlot : null;
+      if (primary) {
+        const match = items.find((item) => item.socket === primary);
+        if (match) return match;
+      }
+    }
+    return items[0];
+  }
+  function buildGearLayer(gear, sockets, lutName, fallback) {
+    const sprite = gear.sprite;
+    if (!sprite || typeof sprite.indices !== "string") return null;
+    const socketId = typeof gear.socket === "string" ? gear.socket : "";
+    const pose = socketId ? sockets[socketId] : void 0;
+    if (!pose) return null;
+    const decoded = decodeLayerSprite(sprite, typeof sprite.transparentIndex === "number" ? sprite.transparentIndex : -1);
+    const anchorX = gear.anchor && typeof gear.anchor.x === "number" ? gear.anchor.x : 0;
+    const anchorY = gear.anchor && typeof gear.anchor.y === "number" ? gear.anchor.y : 0;
+    const offsetX = gear.offset && typeof gear.offset.x === "number" ? gear.offset.x : 0;
+    const offsetY = gear.offset && typeof gear.offset.y === "number" ? gear.offset.y : 0;
+    const layer = pose.layer ?? (gear.mount === "headwear" ? "front" : "back");
+    return {
+      kind: "gear",
+      width: decoded.width,
+      height: decoded.height,
+      indices: decoded.indices,
+      palette: selectPalette(lutName, sprite, fallback),
+      transparentIndex: decoded.transparentIndex,
+      x: Math.round(pose.x + offsetX - anchorX),
+      y: Math.round(pose.y + offsetY - anchorY),
+      z: layer
+    };
+  }
+  function buildVfxLayers(vfxBank, action, frameIndex, sockets, lutName, frameW, frameH) {
+    if (!vfxBank || !vfxBank.assets) return [];
+    const layers = [];
+    for (const ref of vfxRefsForFrame(action, frameIndex)) {
+      const asset = vfxBank.assets[ref.vfxId];
+      const strip = asset && asset.strip;
+      if (!asset || !strip || typeof strip.indices !== "string") continue;
+      const cell = typeof asset.cell === "number" && asset.cell > 0 ? Math.floor(asset.cell) : typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : 32;
+      const stripWidth = typeof strip.width === "number" && strip.width > 0 ? Math.floor(strip.width) : cell;
+      const stripHeight = typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : cell;
+      const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+      const triggerFrame = typeof ref.triggerFrame === "number" ? ref.triggerFrame : 0;
+      const localFrame = frameIndex - triggerFrame;
+      const assetFrame = asset.loop !== false ? (localFrame % frameCount + frameCount) % frameCount : Math.max(0, Math.min(frameCount - 1, localFrame));
+      let anchorX = frameW / 2;
+      let anchorY = frameH / 2;
+      if (typeof ref.anchor === "string") {
+        const pose = sockets[ref.anchor];
+        if (!pose) continue;
+        anchorX = pose.x;
+        anchorY = pose.y;
+      } else if (ref.anchor && typeof ref.anchor === "object") {
+        const anchor = ref.anchor;
+        if (typeof anchor.x === "number") anchorX = anchor.x;
+        if (typeof anchor.y === "number") anchorY = anchor.y;
+      }
+      const offsetX = ref.offset && typeof ref.offset.x === "number" ? ref.offset.x : 0;
+      const offsetY = ref.offset && typeof ref.offset.y === "number" ? ref.offset.y : 0;
+      const indices = decodeIndices(strip, stripWidth * stripHeight);
+      layers.push({
+        kind: "vfx",
+        width: cell,
+        height: stripHeight,
+        indices: sliceIndices(indices, stripWidth, assetFrame * cell, cell, stripHeight),
+        palette: selectPalette(lutName, strip, null),
+        transparentIndex: typeof strip.transparentIndex === "number" ? strip.transparentIndex : -1,
+        x: Math.round(anchorX - cell / 2 + offsetX),
+        y: Math.round(anchorY - stripHeight / 2 + offsetY),
+        z: ref.layer === "front" ? "front" : "back"
+      });
+    }
+    return layers;
+  }
   function buildFramePlan(rig, options = {}) {
     const view = resolveView(rig, options.actionName, options.directionName);
     if (!view) {
@@ -3135,29 +4009,55 @@ var PXSPlayer = (() => {
     const outfitIds = Object.keys(view.outfitSource || {});
     const frameDuration = typeof action.frameDurationMs === "number" && action.frameDurationMs > 0 ? action.frameDurationMs : 180;
     const loop = action.loop !== false;
+    const weapon = options.showWeapon === true ? pickGear(rig, action, rig.weapons, "weapon") : null;
+    const headgear = options.showHeadgear === true ? pickGear(rig, action, rig.hats, "hat") : null;
+    const showVfx = options.showVfx === true && Boolean(options.vfxBank);
+    const buildOverlays = (frameIndex, width, height) => {
+      const sockets = socketForFrame(view.entry, action, frameIndex);
+      const back = [];
+      const front = [];
+      if (showVfx) {
+        for (const layer of buildVfxLayers(options.vfxBank, action, frameIndex, sockets, lutName, width, height)) {
+          (layer.z === "front" ? front : back).push(layer);
+        }
+      }
+      for (const gear of [weapon, headgear]) {
+        if (!gear) continue;
+        const layer = buildGearLayer(gear, sockets, lutName, strip);
+        if (layer) (layer.z === "front" ? front : back).push(layer);
+      }
+      return { back, front };
+    };
     if (outfit.id && outfit.composition === "complete" && outfit.set && Array.isArray(outfit.set.frames) && outfit.set.frames.length > 0) {
       const palette = selectPalette(lutName, outfit.set, strip);
       const frames2 = [];
       let frameW = cell;
       let frameH = stripHeight;
       const fallbackTransparent = typeof outfit.set.transparentIndex === "number" ? outfit.set.transparentIndex : -1;
+      let frameIndex = 0;
       for (const frame of outfit.set.frames) {
         if (!frame || typeof frame.indices !== "string") continue;
         const decoded = decodeLayerSprite(frame, fallbackTransparent);
         frameW = decoded.width;
         frameH = decoded.height;
+        const overlays = buildOverlays(frameIndex, decoded.width, decoded.height);
         frames2.push({
           width: decoded.width,
           height: decoded.height,
-          layers: [{
-            kind: "outfit",
-            width: decoded.width,
-            height: decoded.height,
-            indices: decoded.indices,
-            palette,
-            transparentIndex: decoded.transparentIndex
-          }]
+          layers: [
+            ...overlays.back,
+            {
+              kind: "outfit",
+              width: decoded.width,
+              height: decoded.height,
+              indices: decoded.indices,
+              palette,
+              transparentIndex: decoded.transparentIndex
+            },
+            ...overlays.front
+          ]
         });
+        frameIndex++;
       }
       if (frames2.length > 0) {
         return {
@@ -3195,6 +4095,7 @@ var PXSPlayer = (() => {
       const layers = [];
       let frameW = cell;
       let frameH = stripHeight;
+      const overlays = buildOverlays(frameIndex, cell, stripHeight);
       const track = (width, height) => {
         if (width > frameW) frameW = width;
         if (height > frameH) frameH = height;
@@ -3213,6 +4114,7 @@ var PXSPlayer = (() => {
         });
         track(decoded.width, decoded.height);
       };
+      for (const layer of overlays.back) layers.push(layer);
       if (hairFrame) pushHair("hair_back", hairFrame.hair_back);
       layers.push({
         kind: "base",
@@ -3238,6 +4140,7 @@ var PXSPlayer = (() => {
         pushHair("hair_bangs", hairFrame.hair_bangs);
         pushHair("hair_top", hairFrame.hair_top);
       }
+      for (const layer of overlays.front) layers.push(layer);
       if (frameW > planW) planW = frameW;
       if (frameH > planH) planH = frameH;
       frames.push({ width: frameW, height: frameH, layers });
@@ -3278,15 +4181,19 @@ var PXSPlayer = (() => {
       const rgba = new Uint8ClampedArray(frame.width * frame.height * 4);
       for (const layer of frame.layers) {
         const { indices, width, height, palette, transparentIndex } = layer;
-        const limitY = Math.min(height, frame.height);
-        const limitX = Math.min(width, frame.width);
-        for (let y = 0; y < limitY; y++) {
-          for (let x = 0; x < limitX; x++) {
+        const offX = typeof layer.x === "number" ? Math.round(layer.x) : 0;
+        const offY = typeof layer.y === "number" ? Math.round(layer.y) : 0;
+        const startY = Math.max(0, -offY);
+        const endY = Math.min(height, frame.height - offY);
+        const startX = Math.max(0, -offX);
+        const endX = Math.min(width, frame.width - offX);
+        for (let y = startY; y < endY; y++) {
+          for (let x = startX; x < endX; x++) {
             const index = indices[y * width + x];
             if (index === transparentIndex || index >= palette.length) continue;
             const rgb = palette[index];
             if (!rgb) continue;
-            const offset = (y * frame.width + x) * 4;
+            const offset = ((y + offY) * frame.width + (x + offX)) * 4;
             rgba[offset] = rgb[0];
             rgba[offset + 1] = rgb[1];
             rgba[offset + 2] = rgb[2];
@@ -3462,6 +4369,11 @@ var PXSPlayer = (() => {
       __publicField(this, "lut", DEFAULT_LUT);
       __publicField(this, "scale", 1);
       __publicField(this, "playing", true);
+      __publicField(this, "flipped", false);
+      __publicField(this, "showWeapon", false);
+      __publicField(this, "showHeadgear", false);
+      __publicField(this, "showVfx", false);
+      __publicField(this, "vfxBank", null);
       __publicField(this, "elapsed", 0);
       __publicField(this, "lastTs", 0);
       __publicField(this, "raf", 0);
@@ -3483,6 +4395,7 @@ var PXSPlayer = (() => {
       this.maxScale = typeof options.maxScale === "number" && options.maxScale > 0 ? options.maxScale : 6;
       this.minScale = typeof options.minScale === "number" && options.minScale > 0 ? options.minScale : 1;
       this.scale = typeof options.scale === "number" && options.scale > 0 ? options.scale : 1;
+      this.vfxBank = options.vfxBank ?? null;
       this.onFrame = options.onFrame;
     }
     setRig(rig, options = {}) {
@@ -3574,16 +4487,55 @@ var PXSPlayer = (() => {
       this.scale = Math.min(this.maxScale, parsed);
       this.draw();
     }
+    setShowWeapon(value) {
+      this.showWeapon = Boolean(value);
+      this.refreshFrames();
+    }
+    setShowHeadgear(value) {
+      this.showHeadgear = Boolean(value);
+      this.refreshFrames();
+    }
+    setShowVfx(value) {
+      this.showVfx = Boolean(value);
+      this.refreshFrames();
+    }
+    setFlip(value) {
+      this.flipped = Boolean(value);
+      this.draw();
+    }
+    toggleFlip() {
+      this.flipped = !this.flipped;
+      this.draw();
+      return this.flipped;
+    }
+    refreshFrames() {
+      this.elapsed = 0;
+      this.lastTs = 0;
+      this.applyFrames();
+      this.draw();
+    }
     applyFrames() {
       if (!this.rig || !this.actionName) return;
-      const key = [this.actionName, this.directionKey || "-", this.lut, this.requestedOutfit || "-"].join("|");
+      const key = [
+        this.actionName,
+        this.directionKey || "-",
+        this.lut,
+        this.requestedOutfit || "-",
+        this.showWeapon ? "w" : "-",
+        this.showHeadgear ? "h" : "-",
+        this.showVfx ? "v" : "-"
+      ].join("|");
       let entry = this.cache.get(key);
       if (!entry) {
         const plan = buildFramePlan(this.rig, {
           actionName: this.actionName,
           directionName: this.directionKey,
           outfitName: this.requestedOutfit,
-          lutName: this.lut
+          lutName: this.lut,
+          showWeapon: this.showWeapon,
+          showHeadgear: this.showHeadgear,
+          showVfx: this.showVfx,
+          vfxBank: this.vfxBank
         });
         const frames = renderFramePlan(plan, this.createCanvas);
         entry = { plan, frames };
@@ -3613,7 +4565,14 @@ var PXSPlayer = (() => {
       }
       this.ctx.imageSmoothingEnabled = false;
       this.ctx.clearRect(0, 0, geom.canvasW, geom.canvasH);
+      const canFlip = this.flipped && typeof this.ctx.save === "function" && typeof this.ctx.translate === "function" && typeof this.ctx.scale === "function" && typeof this.ctx.restore === "function";
+      if (canFlip) {
+        this.ctx.save();
+        this.ctx.translate(geom.canvasW, 0);
+        this.ctx.scale(-1, 1);
+      }
       this.ctx.drawImage(frame, geom.drawX, geom.drawY, geom.drawW, geom.drawH);
+      if (canFlip) this.ctx.restore();
       if (this.onFrame) this.onFrame(index, this.frames.length);
     }
     play() {
@@ -3640,6 +4599,15 @@ var PXSPlayer = (() => {
       const current = this.currentFrameIndex();
       const next = ((current + delta) % count + count) % count;
       this.elapsed = next * this.frameDuration;
+      this.lastTs = 0;
+      this.draw();
+    }
+    seekFrame(index) {
+      this.playing = false;
+      const count = this.frames.length;
+      if (count === 0) return;
+      const target = Math.max(0, Math.min(count - 1, Math.floor(index)));
+      this.elapsed = target * this.frameDuration;
       this.lastTs = 0;
       this.draw();
     }
@@ -3681,6 +4649,10 @@ var PXSPlayer = (() => {
   const PROTOCOL_VERSION = '2026-01-26';
   const DEFAULT_RIG_ID = 'side_chibi_64_mvp';
   const REQUEST_TIMEOUT_MS = 15000;
+  const INLINED_VFX_BANK = {"schemaVersion":"vfx-bank/1","assets":{"vfx_slash_arc":{"schemaVersion":"vfx-asset/1","id":"vfx_slash_arc","label":"Slash Arc","frameDurationMs":70,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"indices":"BgAOARIABgEIAwYBDAAGAQgDBgEMAAQBDgMGAQgADgESAAYBCAMGAQwABgEIAwYBDAAEAQ4DBgEGAAQBCgMEAQ4ABAEEAwgGBAMEAQgABAEEAwgGBAMEAQgABAECAw4GBAMEAQQABAEKAwQBDgAEAQQDCAYEAwQBCAAEAQQDCAYEAwQBCAAEAQIDDgYEAwQBAgAEAQIDCgYCAwIBDAAEAQIDBgYEAwYGAgMCAQYABAECAwYGBgMEBgIDBAEEAAQBAgMEBgoDBgYCAwIBAgAEAQIDCgYCAwIBDAAEAQIDBgYEAwYGAgMCAQYABAECAwYGBgMEBgIDBAEEAAQBAgMEBgoDBgYCAwYBAgMEBggDBAEKAAQBAgMEBgQDBAEEAwIGAgMCAQQABAECAwQGBAMGAQIDBAYCAwgBAgMCBgQDCgEEAwIGAgMGAQIDBAYIAwQBCgAEAQIDBAYEAwQBBAMCBgIDAgEEAAQBAgMEBgQDBgECAwQGAgMIAQIDAgYEAwoBBAMCBgIDBAECAwQGAgMKAQwAAgECAwQGAgMMAQIDBAEEAAIBAgMEBgIDBgECAAQBBAMCBgIDBAECAwQGAgMEAQYABgECAwIGAgMCAQIDBAYCAwoBDAACAQIDBAYCAwwBAgMEAQQAAgECAwQGAgMGAQIABAEEAwIGAgMEAQIDBAYCAwQBBgAGAQIDAgYCAwIBAgMCBgIDBAEUAAIDBAYCAwQBCAAGAQYAAgECAwIGAgMEAQgABgECAwYBAgMCBgIDBAEMAAIBAgMCBgIDAgECAwIGAgMEARQAAgMEBgIDBAEIAAYBBgACAQIDAgYCAwQBCAAGAQIDBgECAwIGAgMEAQwAAgECAwIGBAMCBgIDBAEWAAIDAgYCAwQBFgACAwIGAgMEAQ4ABgECAAIBAgMCBgIDAgEOAAIBAgMCBgQDAgYCAwQBFgACAwIGAgMEARYAAgMCBgIDBAEOAAYBAgACAQIDAgYCAwIBDgACAQIDAgYEAwIGAgMCARgAAgMCBgIDAgEYAAIDAgYCAwIBGAACAQIDAgYCAwIBDgAEAQIDAgECAwIGAgMCARgAAgMCBgIDAgEYAAIDAgYCAwIBGAACAQIDAgYCAwIBDgAEAQIDAgECAwIGAgMEARYAAgMCBgIDAgEYAAIDAgYCAwIBGAACAQIDAgYCAwIBEAAGAQIDAgYCAwQBFgACAwIGAgMCARgAAgMCBgIDAgEYAAIBAgMCBgIDAgEQAAYBAgMEBgIDAgEWAAIDAgYCAwQBFgACAwIGAgMEARYAAgECAwIGAgMCARYAAgMEBgIDAgEWAAIDAgYCAwQBFgACAwIGAgMEARYAAgECAwIGAgMCARYAAgECAwIGAgMEARQAAgMEBgIDBAEUAAIDBAYCAwIBFgACAQIDAgYCAwQBFAACAQIDAgYCAwQBFAACAwQGAgMEARQAAgMEBgIDAgEWAAIBAgMCBgIDBAEUAAIHAgMEBgIDAgEUAAIBAgMCBgQDBAESAAIBAgMCBgIDBgESAAIBAgMEBgIDBgEQAAIHAgMEBgIDAgEUAAIBAgMCBgQDBAESAAIBAgMCBgIDBgESAAIBAgMEBgIDBgEQAAIBAgcEAwQBFAAEAQIDBAYCAwIBEgACAQIDBAYEAwYBDgAEAQIDBAYEAwoBCAACAQIHBAMEARQABAECAwQGAgMCARIAAgECAwQGBAMGAQ4ABAECAwQGBAMKAQgABAECBwQBGAAEAQIDAgYCAwIBEgAEAQIDBgYEAwQBDgAEAQIDBgYIAwQBBgAEAQIHBAEYAAQBAgMCBgIDAgESAAQBAgMGBgQDBAEOAAQBAgMGBggDBAEIAAYBHAACAQQHBAEUAAQBBAMGBgIDAgEQAAQBBAMKBgIDAgEIAAYBHAACAQQHBAEUAAQBBAMGBgIDAgEQAAQBBAMKBgIDAgEqAAgBGAAGAQQDAgcEARIABgEIAwIHBAEqAAgBGAAGAQQDAgcEARIABgEIAwIHBAEGAA==","codec":"rle-b64/1","palette":[[0,0,0],[8,16,34],[16,67,92],[32,183,208],[93,238,242],[170,248,250],[255,255,255],[77,116,255]],"groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[8,16,34],[16,67,92],[32,183,208],[93,238,242],[170,248,250],[255,255,255],[77,116,255]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_slash_after":{"schemaVersion":"vfx-asset/1","id":"vfx_slash_after","label":"Slash Afterimage","frameDurationMs":60,"loop":false,"cell":32,"strip":{"width":96,"height":32,"transparentIndex":0,"indices":"DAAMARQADAEUAAwBFAAMARQADAEUAAwBEAAGAQgDBgEMAAYBCAMGAQwABgEIAwYBDAAGAQgDBgEMAAYBCAMGAQwABgEIAwYBCgAEAQQDCAYEAwQBCAAEAQQDCAYCAwIHAgEKAAQBAgcCAwgGAgMCBwQBCAAEAQQDCAYEAwQBCAAEAQQDCAYCAwIHAgEKAAQBAgcCAwgGAgMCBwQBBgAEAQIDBgYEAwYGAgMCAQYABAECAwYGBAMCBgIDBAEIAAQBAgMCBgIDAgYEAwYGAgMCAQYABAECAwYGBAMGBgIDAgEGAAQBAgMGBgQDAgYCAwQBCAAEAQIDAgYCAwIGBAMGBgIDAgEEAAQBAgMEBgQDBAEGAwQBBAAEAQIDAgcCBgQDBAECAwQBCAAEAQIDAgYCAwIBAgMEAQYDBAEEAAQBAgMEBgQDBAEGAwQBBAAEAQIDAgcCBgQDBAECAwQBCAAEAQIDAgYCAwIBAgMEAQYDBAECAAQBAgMCBgQDEAEEAAQBCAMMAQgABAECBwIGAgMUAQIABAECAwIGBAMQAQQABAEIAwwBCAAEAQIHAgYCAxQBAgACAQIDBAYCAwQBEgACAQIDBAYCAwQBEgACAQIDBAYCAwIBDAACAQIHAgECAAIBAgMEBgIDBAESAAIBAgMEBgIDBAESAAIBAgMEBgIDAgEMAAIBAgcCAQIAAgECAwIGAgMEARQAAgECAwIHAgMEARQAAgECAwIGAgMEAQwABgECAAIBAgMCBgIDBAEUAAIBAgMCBwIDBAEUAAIBAgMCBgIDBAEMAAYBAgACAQIDAgYCAwIBFgACAQIDAgYCAwIBFgAEAQIDBAEWAAIBAgMCBgIDAgEWAAIBAgMCBgIDAgEWAAQBAgMEARYAAgECAwIGAgMCARYAAgECAwIGAgMCARYABAECAwQBFgACAQIDAgYCAwIBFgACAQIDAgYCAwIBFgAEAQIDBAEWAAIBAgMCBwIDBAEUAAIBAgMCBgIDBAEUAAIBAgMCBgIDBAEUAAIBAgMCBwIDBAEUAAIBAgMCBgIDBAEUAAIBAgMCBgIDBAEUAAIBAgMCBgIHAgMCARQAAgECAwQGAgMCARQAAgECAwQGAgMCARQAAgECAwIGAgcCAwIBFAACAQIDBAYCAwIBFAACAQIDBAYCAwIBFAAEAQIDAgYCAwIBFAAEAQIDAgYCAwQBEgAEAQIDAgYCAwQBEgAEAQIDAgYCAwIBFAAEAQIDAgYCAwQBEgAEAQIDAgYCAwQBFAAEAQIDBAEWAAQBAgMCBgIDAgEUAAQBAgMCBgIDBAESAAQBAgMEARYABAECAwIGAgMCARQABAECAwIGAgMEARQABgEaAAQBAgMEARYABAECAwIGAgMCARQABgEaAAQBAgMEARYABAECAwIGAgMCATYABgEaAAQBAgMEATYABgEaAAQBAgMEARAA","codec":"rle-b64/1","palette":[[0,0,0],[15,17,38],[38,45,89],[70,83,148],[112,148,190],[190,225,238],[250,253,255],[93,201,225]],"groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[15,17,38],[38,45,89],[70,83,148],[112,148,190],[190,225,238],[250,253,255],[93,201,225]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_cast_charge":{"schemaVersion":"vfx-asset/1","id":"vfx_cast_charge","label":"Cast Charge","frameDurationMs":90,"loop":true,"cell":32,"strip":{"width":160,"height":32,"transparentIndex":0,"indices":"/wBLAAgBFgAQARIADgEUAAoBGAAKARIACAEWABABEgAOARQACgEYAAoBDgAGAQQCCAEOAAQBDAICAQ4ABgEKAgYBEAACAQYCBgEMAAoBBgIGAQoABgEEAggBDgAEAQwCAgEOAAYBCgIGARAAAgEGAgYBDAAKAQYCBgEIAAQBBAIKBAIBDAAEAQICAgEKBAQBCgAEAQQCAgECBAIHBAQEAgQBDgAGAQIEAgcCAgQBCAAEAQQCBAMGAQQCBAEGAAQBBAIKBAIBDAAEAQICAgEKBAQBCgAEAQQCAgECBAIHBAQEAgQBDgAGAQIEAgcCAgQBCAAEAQQCBAMGAQQCBAEGAAIBAgICAQIEDAEKAAQBAgICAQIHCgECBAIBCgACAQICBgECAwIBAgMCAQIEAgECAgIBBgAMAQIDBAECBAICBAEGAAIBAgICAQIDDgECAgIBBgACAQICAgECBAwBCgAEAQICAgECBwoBAgQCAQoAAgECAgYBAgMCAQIDAgECBAIBAgICAQYADAECAwQBAgQCAgQBBgACAQICAgECAw4BAgICAQQABAECBwIEBgECAwIBAgMGAQYAAgECAgwBAgMGAQoAFAECBAQBBgACAQQDAgECAwYBAgMCAQIEAgICAQQABAECAgIDBAECAwIBBAMCAQIHAgIEAQIABAECBwIEBgECAwIBAgMGAQYAAgECAgwBAgMGAQoAFAECBAQBBgACAQQDAgECAwYBAgMCAQIEAgICAQQABAECAgIDBAECAwIBBAMCAQIHAgIEAQIAAgECAgIEBgECAwIFBgECAwIBBgACAQICAgECAwYBAgMCAQIDBAEKAAYBAgMEAQQDBgECBAIBBAAEAQIDEAECAwIEBAECAAIBAgICAxIBAgQCAgIBAgACAQICAgQGAQIDAgUGAQIDAgEGAAIBAgICAQIDBgECAwIBAgMEAQoABgECAwQBBAMGAQIEAgEEAAQBAgMQAQIDAgQEAQIAAgECAgIDEgECBAICAgECAAIBAgIGAQIDAgUCBgIFCAEGAAIBAgIIAQIFAgYCBQIBAgMCAQgABAECAwYBAgUCBgIFAgMIAQQAAgECAgIDBAECAwIFAgYCBQYBAgQCAgIBAgACAQICBAMCAQIDAgUCBgIFBAECAwIEAgICAQIAAgECAgYBAgMCBQIGAgUIAQYAAgECAggBAgUCBgIFAgECAwIBCAAEAQIDBgECBQIGAgUCAwgBBAACAQICAgMEAQIDAgUCBgIFBgECBAICAgECAAIBAgIEAwIBAgMCBQIGAgUEAQIDAgQCAgIBAgACAQICAgECAwIBAgUGBgIFAgECAwIBBgAMAQYGBgEIAAIBAgICAwIBAgMCAQYGAgECAwIBCAACAQICAgMEAQIDBgYCAwQBAgQEAQIAAgECAgIDBAECAwYGAgMEAQIEAgICAQIAAgECAgIBAgMCAQIFBgYCBQIBAgMCAQYADAEGBgYBCAACAQICAgMCAQIDAgEGBgIBAgMCAQgAAgECAgIDBAECAwYGAgMEAQIEBAECAAIBAgICAwQBAgMGBgIDBAECBAICAgECAAIBAgIIAQIFAgYCBQIDCgEEAAIBAgMCAQIDAgECBQIGAgUIAQYAAgECAgIDBAECAwIFAgYCBQYBCAACAQICAgMGAQIFAgYCBQIDBAECBAIBBAACAQICBAMEAQIFAgYCBQIDAgECAwIEAgICAQIAAgECAggBAgUCBgIFAgMKAQQAAgECAwIBAgMCAQIFAgYCBQgBBgACAQICAgMEAQIDAgUCBgIFBgEIAAIBAgICAwYBAgUCBgIFAgMEAQIEAgEEAAIBAgIEAwQBAgUCBgIFAgMCAQIDAgQCAgIBAgACAQICAgECAwYBAgUCAwgBAgcCAQIABAECAwQBAgMCAQIDBgECAwIBBgACAQICAgMGAQQDBAECAwIBCAAEAQQDFAEEAAIBAgICAxIBAgQCAgIBAgACAQICAgECAwYBAgUCAwgBAgcCAQIABAECAwQBAgMCAQIDBgECAwIBBgACAQICAgMGAQQDBAECAwIBCAAEAQQDFAEEAAIBAgICAxIBAgQCAgIBAgAKAQIDAgECAwYBAgMCAgQBAgACAQICAgECAwQBAgMMAQYABAECAgIDEAEKAAIBAgICAwIBAgMGAQIDBAECAwIBBAAEAQICAgMCAQQDAgECAwQBAgQGAQIACgECAwIBAgMGAQIDAgIEAQIAAgECAgIBAgMEAQIDDAEGAAQBAgICAxABCgACAQICAgMCAQIDBgECAwQBAgMCAQQABAECAgIDAgEEAwIBAgMEAQIEBgEIAAIBAgMKAQIDAgECAgIBBAAEAQICAgECAwoBAgMEAQgAAgECAgIBAgMCAQIDAgECAwIBDgAEAQICAgMEAQIDDAEGAAIBAgIOAQIDBAEMAAIBAgMKAQIDAgECAgIBBAAEAQICAgECAwoBAgMEAQgAAgECAgIBAgMCAQIDAgECAwIBDgAEAQICAgMEAQIDDAEGAAIBAgIOAQIDBAEMAAIBAgIKAwQCBAEGAAQBAgICAQoDAgECBwIBCAAEAQQCBgMGAQ4ABAECAggBEAAEAQIHAgEEAAIBAgMGAQ4AAgECAgoDBAIEAQYABAECAgIBCgMCAQIHAgEIAAQBBAIGAwYBDgAEAQICCAEQAAQBAgcCAQQAAgECAwYBDgAEAQoCBgEKAAQBDgIEAQoABgEGAgIHAgICARAABgECBwIBFAAGAQQABgESAAQBCgIGAQoABAEOAgQBCgAGAQYCAgcCAgIBEAAGAQIHAgEUAAYBBAAGARQADgEQABIBEAAOARQABgE4AA4BEAASARAADgEUAAYBLgA=","codec":"rle-b64/1","palette":[[0,0,0],[18,10,35],[55,26,91],[120,55,178],[49,174,202],[153,231,240],[255,255,255],[224,112,250]],"groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[18,10,35],[55,26,91],[120,55,178],[49,174,202],[153,231,240],[255,255,255],[224,112,250]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_cast_burst":{"schemaVersion":"vfx-asset/1","id":"vfx_cast_burst","label":"Cast Burst","frameDurationMs":55,"loop":false,"cell":32,"strip":{"width":160,"height":32,"transparentIndex":0,"indices":"TgAGAZoABgF6AAYBGgACAQIHAgEeAAYBVgAGARoAAgECBwIBHgAGAVYAAgECBwIBGgACAQIDAgEeAAIBAgcCAQoABgFGAAIBAgcCARoAAgECAwIBHgACAQIHAgEKAAYBRgACAQIDAgESAAYBAgACAQIEAgECAAYBDgAKAQIDAgEKAAIBAgcCAQYABgEEAAYBMAACAQIDAgESAAYBAgACAQIEAgECAAYBDgAKAQIDAgEKAAIBAgcCAQYABgEEAAYBMAACAQIEAgESAAIBAgcGAQIEBgECBwIBBgAKAQIHBAECAwIEAgEKAAYBBgACAQIDAgEEAAIBAgcCATAAAgECBAIBEgACAQIHBgECBAYBAgcCAQYACgECBwQBAgMCBAIBCgAGAQYAAgECAwIBBAACAQIHAgEQAAYBFgAGAQIEBgEOAAQBAgMEAQIEBAECAwQBBgACAQIHAgMEAQIDBAECAwIEBgESAAIBAgMCAQQABgEQAAYBFgAGAQIEBgEOAAQBAgMEAQIEBAECAwQBBgACAQIHAgMEAQIDBAECAwIEBgESAAIBAgMCAQQABgEOAAQBAgcEARQAAgECBwIBAgUCAQIHAgEQAAQBAgQGBQIEBAEIAAQBBAQCAwIBAgQCBQIEAgECAwIHAgESAAIBAgMCARgABAECBwQBFAACAQIHAgECBQIBAgcCARAABAECBAYFAgQEAQgABAEEBAIDAgECBAIFAgQCAQIDAgcCARIAAgECAwIBFgAEAQIHAgUCBwQBDAAKAQIFAgYCBQoBAgAMAQIFBgYCBQoBBAAGAQQEAgUCBgIFAgQGAQgADAECBQwBDAAEAQIHAgUCBwQBDAAKAQIFAgYCBQoBAgAMAQIFBgYCBQoBBAAGAQQEAgUCBgIFAgQGAQgADAECBQwBDAACAQIHAgUCBgIFAgcCAQwAAgECBwIDAgQCBQYGAgUCBAIDAgcCAQIAAgECBwIDBgQCBQYGAgUGBAIDAgcIAAQBAgUGBgIFBAEKAAIBCAMCBQIGAgUIAwIBDAACAQIHAgUCBgIFAgcCAQwAAgECBwIDAgQCBQYGAgUCBAIDAgcCAQIAAgECBwIDBgQCBQYGAgUGBAIDAgcIAAQBAgUGBgIFBAEKAAIBCAMCBQIGAgUIAwIBDAAEAQIHAgUCBwQBDAAKAQIFAgYCBQoBAgAMAQIFBgYCBQoBBgAGAQIEAgUCBgIFBAQGAQYADAECBQwBDAAEAQIHAgUCBwQBDAAKAQIFAgYCBQoBAgAMAQIFBgYCBQoBBgAGAQIEAgUCBgIFBAQGAQYADAECBQwBDgAEAQIHBAEUAAIBAgcCAQIFAgECBwIBEAAEAQIEBgUCBAQBDAACAQIHAgMCAQIEAgUCBAIBAgMEBAQBDgACAQIDAgEYAAQBAgcEARQAAgECBwIBAgUCAQIHAgEQAAQBAgQGBQIEBAEMAAIBAgcCAwIBAgQCBQIEAgECAwQEBAEOAAIBAgMCARoABgEWAAYBAgQGAQ4ABAECAwQBAgQEAQIDBAEKAAYBAgQCAwQBAgMEAQIDAgcCAQQABgEEAAIBAgMCAQIABgESAAYBFgAGAQIEBgEOAAQBAgMEAQIEBAECAwQBCgAGAQIEAgMEAQIDBAECAwIHAgEEAAYBBAACAQIDAgECAAYBMgACAQIEAgESAAIBAgcGAQIEBgECBwIBDgACAQIEAgMEAQIHCgEEAAIBAgcCAQQAAgECAwIBAgACAQIHAgEyAAIBAgQCARIAAgECBwYBAgQGAQIHAgEOAAIBAgQCAwQBAgcKAQQAAgECBwIBBAACAQIDAgECAAIBAgcCATIAAgECAwIBEgAGAQIAAgECBAIBAgAGAQ4AAgECAwoBDAAGAQQABgECAAYBMgACAQIDAgESAAYBAgACAQIEAgECAAYBDgACAQIDCgEMAAYBBAAGAQIABgEyAAIBAgcCARoAAgECAwIBFgACAQIHAgFeAAIBAgcCARoAAgECAwIBFgACAQIHAgFeAAYBGgACAQIHAgEWAAYBXgAGARoAAgECBwIBFgAGATAA","codec":"rle-b64/1","palette":[[0,0,0],[24,12,36],[76,32,110],[161,64,196],[59,196,214],[255,221,128],[255,255,255],[255,143,92]],"groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[24,12,36],[76,32,110],[161,64,196],[59,196,214],[255,221,128],[255,255,255],[255,143,92]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_roll_ball":{"schemaVersion":"vfx-asset/1","id":"vfx_roll_ball","label":"Roll Ball","frameDurationMs":80,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"indices":"/wD/ABAACgEWAAoBFgAKARYACgEWAAoBFgAKARYACgEWAAoBEgAGAQYCBgEOAAYBBgIGAQ4ABgEGAgYBDgAGAQYCBgEOAAYBBgIGAQ4ABgEGAgYBDgAGAQYCBgEOAAYBBgIGAQwABAECAgQEAgMCBAIDAgIEAQoABAECAgQEAgMEBAICBAEKAAQBBgICAwQEAgIEAQoABAECAgQDCAIEAQoABAECAgQEAgMCBAIDAgIEAQoABAECAgQEAgMEBAICBAEKAAQBBgICAwQEAgIEAQoABAECAgQDCAIEAQoAAgECAgIEAgIGBQICAgMCAgIBCgACAQICAgMCAgYFAgICBAICAgEKAAIBCgICBQICAgQCAgIBCgACAQICAgMKAgIDAgICAQoAAgECAgIEAgIGBQICAgMCAgIBCgACAQICAgMCAgYFAgICBAICAgEKAAIBCgICBQICAgQCAgIBCgACAQICAgMKAgIDAgICAQIACgECBAICAgUCBgoCDgEGAgIGAgIEBQICAgMOAQIDBAICBgICBAUCAgIEDgECAwQCAgYIAgIEDgECBAICAgUCBgoCDgEGAgIGAgIEBQICAgMOAQIDBAICBgICBAUCAgIEDgECAwQCAgYIAgIEBgECBwQBAgICAwICBgYKAgQBAgcEAQYCBgYGAgIDAgIEAQIHBAECAgIDAgIGBgICBAUCBAICBAECBwQBAgICAwICBgYCAgQFAgQCAgQBAgcEAQICAgMCAgYGCgIEAQIHBAEGAgYGBgICAwICBAECBwQBAgICAwICBgYCAgQFAgQCAgQBAgcEAQICAgMCAgYGAgIEBQIEAgIGAQIHAgEIAgIGDAIGAQIHAgECAgIDBAICBgwCBgECBwIBAgICAwQCAgYGAgIFAgMCAgYBAgcCAQICAgMEAgIGBgICBQIDAgIGAQIHAgEIAgIGDAIGAQIHAgECAgIDBAICBgwCBgECBwIBAgICAwQCAgYGAgIFAgMCAgYBAgcCAQICAgMEAgIGBgICBQIDAgICAQIABgEWAgIBAgACAQIHAgECAgIDEgIKAQICAgMOAgIDAgICAQIAAgECBwIBAgICAwoCBAUCBAICAgECAAYBFgICAQIAAgECBwIBAgICAxICCgECAgIDDgICAwICAgECAAIBAgcCAQICAgMKAgQFAgQCAgIBBAACAQIHAgEQAgIDBAECAAYBBAcQAgYBAgcGAQIDDgICAwgBAgcEAQIDAgICBwYCAgUCAgIEBAEEAAIBAgcCARACAgMEAQIABgEEBxACBgECBwYBAgMOAgIDCAECBwQBAgMCAgIHBgICBQICAgQEAQIABAECBwIBAgICBwoCAgMCAgIBBgACAQgHDgICAQIABgECBwIBAgICBw4CAgECAAIBCAcCAgIDCgICAwICAgEEAAQBAgcCAQICAgcKAgIDAgICAQYAAgEIBw4CAgECAAYBAgcCAQICAgcOAgIBAgACAQgHAgICAwoCAgMCAgIBBAACAQYHAgECBwoDAgIEAQYABAEIBwgDAgIEAQQAAgEGBwIBAgIEAwgCBAECAAQBCAcKAgIDAgIEAQQAAgEGBwIBAgcKAwICBAEGAAQBCAcIAwICBAEEAAIBBgcCAQICBAMIAgQBAgAEAQgHCgICAwICBAEEAAQBAgcCAQYHBgIGAQoABgECBwIBBgIGAQYABAEGBwQBBgIGAQYABgECBwYBBgIGAQYABAECBwIBBgcGAgYBCgAGAQIHAgEGAgYBBgAEAQYHBAEGAgYBBgAGAQIHBgEGAgYBCAAIAQIHCgESAA4BDAAEAQIHDgEOAAYBAgAKAQwACAECBwoBEgAOAQwABAECBw4BDgAGAQIACgESAAYBNgAGAT4ABgE2AAYBNAA=","codec":"rle-b64/1","palette":[[0,0,0],[13,24,38],[28,65,89],[44,130,153],[99,202,203],[190,235,220],[255,255,255],[235,170,94]],"groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[13,24,38],[28,65,89],[44,130,153],[99,202,203],[190,235,220],[255,255,255],[235,170,94]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_skid_dust":{"schemaVersion":"vfx-asset/1","id":"vfx_skid_dust","label":"Skid Dust","frameDurationMs":70,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"indices":"/wD/AP8A/wD/AP8A/wARAA4BUAAOARQADgFQAA4BEgAEAQQDAgUEAwgBDAAKAQIACgECABABFAAEAQQDAgUEAwQBEAAEAQQDAgUEAwgBDAAKAQIACgECABABFAAEAQQDAgUEAwQBDgAEAQIDAgUEBwQFBgMEAQIACgECAwIFAgMGAQYDBgECAwQBAgMCBQIDDgEEAAYBAgMCBQQHBAUCAwYBCgAEAQIDAgUEBwQFBgMEAQIACgECAwIFAgMGAQYDBgECAwQBAgMCBQIDDgEEAAYBAgMCBQQHBAUCAwYBCAAEAQQDCAcCBQQGAgUCAwYBAgMEAQIDBAcCBQIDAgECAwQGAgUEAwYFAgMEBwIFAgMEAQYDBAECAAIBAgMEBQgHAgUGAwQBBgAEAQQDCAcCBQQGAgUCAwYBAgMEAQIDBAcCBQIDAgECAwQGAgUEAwYFAgMEBwIFAgMEAQYDBAECAAIBAgMEBQgHAgUGAwQBBAAEAQIDBAUQBwIFAgMCAQIDAgUCAwIBAgUGBwIFAgMCBQYHBAUEBwQFBgcCBQIBAgMEBQIHAgMGAQIFDgcGBQIHBAECAAQBAgMEBRAHAgUCAwIBAgMCBQIDAgECBQYHAgUCAwIFBgcEBQQHBAUGBwIFAgECAwQFAgcCAwYBAgUOBwYFAgcIAQIDBAcCBRIHBAMEBwIFBAMEBwIFBAMIBwIFCAcCBQQHAgUCAwIBAgMEBwIFAgcEAQIDFAcCBQIDAgcGAQIDBAcCBRIHBAMEBwIFBAMEBwIFBAMIBwIFCAcCBQQHAgUCAwIBAgMEBwIFAgcEAQIDFAcCBQIDAgcEAQYEAgcCBBAHAgUCAwIBAgQCBwgEAgUGBAgHAgUIBwIFAgQCBQgEBAcCBQIDBAECBA4HAgUEBwIFAgQGAQYEAgcCBBAHAgUCAwIBAgQCBwgEAgUGBAgHAgUIBwIFAgQCBQgEBAcCBQIDBAECBA4HAgUEBwIFAgQMAQIDAgEEAwIFBAMEBwIFAgMGAQIDEAECAwQHAgUEAwQHAgUCAwwBBgMIAQIDBAcCBQIDAgUKAwQBAgAIAQIDAgEEAwIFBAMEBwIFAgMGAQIDEAECAwQHAgUEAwQHAgUCAwwBBgMIAQIDBAcCBQIDAgUKAwQBCAAQAQYDBAECAAYBDAAEAQYDBgECAwYBCAAKAQQABgECAxIBCgAQAQYDBAECAAYBDAAEAQYDBgECAwYBCAAKAQQABgECAxIBBAA=","codec":"rle-b64/1","palette":[[0,0,0],[25,34,54],[55,82,111],[104,140,164],[166,195,205],[246,222,182],[255,249,227],[230,149,82]],"groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[25,34,54],[55,82,111],[104,140,164],[166,195,205],[246,222,182],[255,249,227],[230,149,82]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_arrow_shot":{"schemaVersion":"vfx-asset/1","id":"vfx_arrow_shot","label":"Wind Arrow Trail","frameDurationMs":60,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"indices":"/wD/AP8A/wAaAAQBHQAEAR0ABAE5AAEBAgICAwEBGwABAQICAgMBARsAAQECAgIDAQEaAAQBEAALAQICAgMCARAACwECAgIDAgEQAAsBAgICAwIBGAABAQICAgMBAQ4AAQECAgQDBQQCAQIDAgQBAQ4AAQECAgQDBQQCAQIDAgQBAQ4AAQECAgQDBQQCAQIDAgQBAQ0ACwECAgIDAgEHAAcBAgIEAwQGAQQCAQIDAQYBBAIBBwAHAQICBAMEBgEEAgECAwEGAQQCAQcABwECAgQDBAYBBAIBAgMBBgEEAgELAAEBAgIEAwUEAgECAwIEAQEFAAEBAgIFAwsGAgQEBgIEAQEFAAEBAgIFAwsGAgQEBgIEAQEFAAEBAgIFAwsGAgQEBgIEBQAHAQICBAMEBgEEAgECAwEGAQQCAQEABAECAgUDEgYBBAEBAgAEAQICBQMSBgEEAQECAAQBAgIFAxIGAQQEAAEBAgIFAwsGAgQEBgIEAQECAgcDFAYBBAEBAQABAQICBwMUBgEEAQEBAAEBAgIHAxQGAQQBAAQBAgIFAxIGAQQBAQICBwMUBgEEAQEBAAEBAgIHAxQGAQQBAQEAAQECAgcDFAYBBAEBAgIHAxQGAQQFAQICBQMSBgEEAQECAAQBAgIFAxIGAQQBAQIABAECAgUDEgYBBAEBAgIHAxQGAQQBAQMAAQECAgUDCwYCBAQGAgQBAQUAAQECAgUDCwYCBAQGAgQBAQUAAQECAgUDCwYCBAQGAgQBAAQBAgIFAxIGAQQBAQQABwECAgQDBAYBBAIBAgMBBgEEAgEHAAcBAgIEAwQGAQQCAQIDAQYBBAIBBwAHAQICBAMEBgEEAgECAwEGAQQCAQQAAQECAgUDCwYCBAQGAgQBAQoAAQECAgQDBQQCAQIDAgQBAQ4AAQECAgQDBQQCAQIDAgQBAQ4AAQECAgQDBQQCAQIDAgQBAQYABwECAgQDBAYBBAIBAgMBBgEEAgEMAAsBAgICAwIBEAALAQICAgMCARAACwECAgIDAgENAAEBAgIEAwUEAgECAwIEAQEXAAEBAgICAwEBGwABAQICAgMBARsAAQECAgIDAQEPAAsBAgICAwIBGQAEAR0ABAEdAAQBGgABAQICAgMBAXsABAH/AP8A/wCIAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_dual_cross":{"schemaVersion":"vfx-asset/1","id":"vfx_dual_cross","label":"Twin Cross Slash","frameDurationMs":55,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"indices":"/wD/AAcAAwEPAAQBaQABAQICAQMBAQ0AAQECAgIDAQEKAAMBDwAEASgAAwEPAAQBCgABAQICAQMEAQgAAwECAgIDAQEJAAEBAgIBAwEBDQABAQICAgMBAQgAAwEPAAQBCAABAQICAQMBAQ0AAQECAgIDAQEKAAIBAQMEBAIBBAACAQMEAgMCAQoAAQECAgEDBAEIAAMBAgICAwEBBwABAQICAQMBAQ0AAQECAgIDAQEHAAEBAgIBAwQBCAADAQICAgMBAQwAAQECAwIGAgQBAQIAAQECBAIGAQMCAQ0AAgEBAwQEAgEEAAIBAwQCAwIBCAABAQICAQMEAQgAAwECAgIDAQEIAAIBAQMEBAIBBAACAQMEAgMCAQ0AAQECAwMGAQQEAQEEAwYBAwEBEAABAQIDAgYCBAEBAgABAQIEAgYBAwIBCwACAQEDBAQCAQQAAgEDBAIDAgELAAEBAgMCBgIEAQECAAEBAgQCBgEDAgEQAAIBAgMCBgQEAgYCAwEBEQABAQIDAwYBBAQBAQQDBgEDAQEOAAEBAgMCBgIEAQECAAEBAgQCBgEDAgENAAEBAgMDBgEEBAEBBAMGAQMBARIAAQECAwgGAgMBARIAAgECAwIGBAQCBgIDAQEPAAEBAgMDBgEEBAEBBAMGAQMBAQ8AAgECAwIGBAQCBgIDAQEUAAIBAQQGBgEEAgEUAAEBAgMIBgIDAQEQAAIBAgMCBgQEAgYCAwEBEQABAQIDCAYCAwEBFAACAQEEBgYBBAIBFQACAQEEBgYBBAIBEgABAQIDCAYCAwEBEgACAQEEBgYBBAIBFAABAQIDCAYCAwEBFAACAQEEBgYBBAIBEwACAQEEBgYBBAIBEwACAQEEBgYBBAIBEwACAQIDAgYEBAIGAgMBARMAAQECAwgGAgMBARIAAgEBBAYGAQQCARIAAQECAwgGAgMBAREAAQECAwMGAQQEAQEEAwYBAwEBEQACAQIDAgYEBAIGAgMBAREAAQECAwgGAgMBARAAAgECAwIGBAQCBgIDAQERAAEBAgMCBgIEAQECAAEBAgQCBgEDAgEPAAEBAgMDBgEEBAEBBAMGAQMBAQ8AAgECAwIGBAQCBgIDAQEPAAEBAgMDBgEEBAEBBAMGAQMBAQ8AAQEBAwMGAQQCAQQAAgEBBAIGAgMBAQ4AAQECAwIGAgQBAQIAAQECBAIGAQMCAQ0AAQECAwMGAQQEAQEEAwYBAwEBDgABAQIDAgYCBAEBAgABAQIEAgYBAwIBDQACAQEDAgYCBAEBBgABAQIEAQYCAwIBDAABAQEDAwYBBAIBBAACAQEEAgYCAwEBDAABAQIDAgYCBAEBAgABAQIEAgYBAwIBDAABAQEDAwYBBAIBBAACAQEEAgYCAwEBCwABAQICAQMBBgEEAgEIAAIBAQQCAwICAQEKAAIBAQMCBgIEAQEGAAEBAgQBBgIDAgEKAAEBAQMDBgEEAgEEAAIBAQQCBgIDAQEKAAIBAQMCBgIEAQEGAAEBAgQBBgIDAgEJAAIBAgIBAwIEAQEKAAEBAQQCAwICAgEIAAEBAgIBAwEGAQQCAQgAAgEBBAIDAgIBAQgAAgEBAwIGAgQBAQYAAQECBAEGAgMCAQgAAQECAgEDAQYBBAIBCAACAQEEAgMCAgEBBgACAQICAgMDAQwAAwECAwICAgEFAAIBAgIBAwIEAQEKAAEBAQQCAwICAgEGAAEBAgIBAwEGAQQCAQgAAgEBBAIDAgIBAQYAAgECAgEDAgQBAQoAAQEBBAIDAgICAQQAAQECAgQBEgAEAQICAQECAAIBAgICAwMBDAADAQIDAgICAQMAAgECAgEDAgQBAQoAAQEBBAIDAgICAQMAAgECAgIDAwEMAAMBAgMCAgIBAgABAQICAQEYAAEBAgIBAQEAAQECAgQBEgAEAQICAQACAQICAgMDAQwAAwECAwICAgEBAAICBAESAAQBAgIBAQIAAgEaAAIBAgABAQICAQEYAAEBAgIBAQICBAESAAQBAgIBAQICAQEYAAEBAgIBASMAAgEaAAMBAgIBARgAAQECAgMBGgACAUMAAgEaAAIB/wD/ACMA","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_exhaust_sweat":{"schemaVersion":"vfx-asset/1","id":"vfx_exhaust_sweat","label":"Exhausted Sweat & Puff","frameDurationMs":90,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[20,26,44],[54,82,130],[110,150,200],[170,205,240],[220,240,255],[255,255,255],[255,190,120]],"indices":"/wD/AAcABwE3AAcBOgABAQMCBAQBATUAAQEEAgMEAQE5AAEBAwIDBgEEAQE1AAEBBAICBgEEAQE2AAQBAwIDBgEEBAEVAAcBFAADAQQCAgYBBAQBFQAHARYABQEHBgUBEwABAQMCBAQBARMAAwEHBgUBEwABAQQCAwQBARUABQEHBgUBEwABAQMCAwYBBAEBEwADAQcGBQETAAEBBAICBgEEAQEVAAUBBwYFARMAAQEDAgMGAQQBARMAAwEHBgUBEwABAQQCAgYBBAEBFQAFAQcGBQEQAAQBAwIDBgEEBAEQAAMBBwYFAREAAwEEAgIGAQQEARMADwEQAAUBBwYFAQ8ADgESAAMBBwYFARUACQETAAUBBwYFAREACQEVAAMBBwYFARUACQETAAUBBwYFAREACQEVAAMBBwYFARUACQEHAAcBBQAFAQcGBQEGAAgBAwAJAQsABwEDAAMBBwYFARYABwEHAAEBAwIEBAEBBQAPAQYAAQEEAgQDAQEDAAcBCwABAQMCBAQBAQIADgElAAEBAwIDBgEEAQEIAAkBCQABAQQCBAMBARUAAQEDAgMGAQQBAQQACQEoAAEBAwIDBgEEAQEIAAkBCQABAQQCBAMBARUAAQEDAgMGAQQBAQQACQElAAQBAwIDBgEEBAEFAAkBCQABAQQCBAMBARIABAEDAgMGAQQDAQIACQEOAAcBDwABAQQCBwYEAgEBBQAHAQoAAQEIAgEBEQABAQQCBwYDAgMABwEOAAEBBAIDAw8AAQEEAgcGBAIBARYAAQEIAgEBEQABAQQCBwYDAhgAAQEEAgMDDwABAQQCBwYEAgEBFgABAQgCAQERAAEBBAIHBgMCGAABAQQCAwMQAAQBBwIEARgACAETAAQBBwIDARkABwETAAEBBwIBATkAAQEHAgEBNQABAQcCAQE5AAEBBwIBATUAAQEHAgEBOQABAQcCAQE2AAcBOwAHAf8A/wAlAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[20,26,44],[54,82,130],[110,150,200],[170,205,240],[220,240,255],[255,255,255],[255,190,120]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_heavy_smash":{"schemaVersion":"vfx-asset/1","id":"vfx_heavy_smash","label":"Heavy Cleave Impact","frameDurationMs":70,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[30,16,10],[86,38,18],[170,84,26],[240,150,60],[255,220,150],[255,252,235],[255,90,120]],"indices":"hQAHARoABwFXAAEBAgIFAwEBGAABAQICBQMBARgABwEYAAcBGAABAQICBQMGARMAAQECAgUDBgESAAEBAgIFAwEBFgABAQICBQMBARgAAwECAgQDBAQBARMAAwECAgQDBAQBAREAAQECAgUDBgERAAEBAgIFAwYBFQABAQICBAMDBgEEBQERAAEBAgIEAwMGAQQFAQ4AAwECAgQDBAQBAREAAwECAgQDBAQBARUABAECAgQDBQQBAREABAECAgQDBQQBAQ8AAQECAgQDAwYBBAUBDwABAQICBAMDBgEEBQEUAAEBAgIEAwQGAQQEAREAAQECAgQDBAYBBAQBDQAEAQICBAMFBAEBDwAEAQICBAMFBAEBFAACAQICBAMDBgQEAgEQAAIBAgIEAwMGBAQCAQ4AAQECAgQDBAYBBAQBDwABAQICBAMEBgEEBAETAAIBBAMHBgIEAQERAAIBBAMHBgIEAQEOAAIBAgIEAwMGBAQCAQ4AAgECAgQDAwYEBAIBEgABAQQDCAYBBAIBEQABAQQDCAYBBAIBDwACAQQDBwYCBAEBDwACAQQDBwYCBAEBEgACAQQDBwYCBAEBEQACAQQDBwYCBBAAAQEEAwgGAQQCAQ8AAQEEAwgGAQQCARIAAQEEAwgGAQQBARIAAQEEAwgGAQQRAAIBBAMHBgIEEAACAQQDBwYCBAEBEQABAQQDCAYBBAEBEgABAQQDCAYBBBIAAQEEAwgGAQQRAAEBBAMIBgEEAQERAAEBBAMIBgEEAQESAAEBBAMIBgEEEgABAQQDCAYBBBEAAQEEAwgGAQQBAREAAQEEAwgGAQQBARIAAQEEAwgGAQQSAAEBBAMIBgEEEQABAQQDCAYBBAEBEAACAQQDCAYBBAEBEQACAQQDCAYBBBIAAQEEAwgGAQQRAAEBBAMIBgEEAQEPAAEBBAMKBgEEAQEQAAEBBAMKBgEEEQACAQQDCAYBBBAAAgEEAwgGAQQBAQ4AAgEEAwkGAgQBAQ8AAgEEAwkGAgQQAAEBBAMKBgEEDwABAQQDCgYBBAEBDQABAQICBAMIBgEEAgEPAAEBAgIEAwgGAQQCAQ8AAgEEAwkGAgQOAAIBBAMJBgIEAQEMAAIBAgIEAwcGAgQBAQ8AAgECAgQDBwYCBAEBDwABAQICBAMIBgEEAgENAAEBAgIEAwgGAQQCAQwAAQECAgQDCAYBBAIBDwABAQICBAMIBgEEAgEPAAIBAgIEAwcGAgQBAQ0AAgECAgQDBwYCBAEBCgAEAQICBAMFBgQEAQENAAQBAgIEAwUGBAQBAQ8AAQECAgQDCAYBBAIBDQABAQICBAMIBgEEAgEIAAMBBAIEAwQGAwQGAQkAAwEEAgQDBAYDBAYBCwAEAQICBAMFBgQEAQELAAQBAgIEAwUGBAQBAQgAAQEDAgYDBQYBBAMBAQABAQICAgMBAQcAAQEDAgYDBQYBBAMBAQABAQICAgMBAQcAAwEEAgQDBAYDBAYBBwADAQQCBAMEBgMEBgEGAAIBAwIGAwYEAQEBAAMBAgICAwEBBgACAQMCBgMGBAEBAQADAQICAgMBAQYAAQEDAgYDBQYBBAMBAQABAQICAgMBAQUAAQEDAgYDBQYBBAMBAQABAQICAgMBAQQAAQECAgMDAwYBBAgBAQABAQECAgMDBgEEAQEFAAEBAgIDAwMGAQQIAQEAAQEBAgIDAwYBBAEBBQACAQMCBgMGBAEBAQADAQICAgMBAQQAAgEDAgYDBgQBAQEAAwECAgIDAQEDAAIBAgIDAwQEAQEHAAIBAQICAwQEAQEEAAIBAgIDAwQEAQEHAAIBAQICAwQEAQEEAAEBAgIDAwMGAQQIAQEAAQEBAgIDAwYBBAEBAwABAQICAwMDBgEECAEBAAEBAQICAwMGAQQBAQIAAQECAgMGAQQFAQcAAQEDAwEGAQQEAQQAAQECAgMGAQQFAQcAAQEDAwEGAQQEAQQAAgECAgMDBAQBAQcAAgEBAgIDBAQBAQIAAgECAgMDBAQBAQcAAgEBAgIDBAQBAQIAAQECAgQEAQELAAEBAwMCBAEBBwABAQICBAQBAQsAAQEDAwIEAQEGAAEBAgIDBgEEBQEHAAEBAwMBBgEEBAECAAEBAgIDBgEEBQEHAAEBAwMBBgEEBAEEAAYBDQAFAQkABgENAAUBBwABAQICBAQBAQsAAQEDAwIEAQEFAAEBAgIEBAEBCwABAQMDAgQBAUgABgENAAUBBwAGAQ0ABQEHAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[30,16,10],[86,38,18],[170,84,26],[240,150,60],[255,220,150],[255,252,235],[255,90,120]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_lance_thrust":{"schemaVersion":"vfx-asset/1","id":"vfx_lance_thrust","label":"Piercing Lance Spiral","frameDurationMs":55,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"indices":"/wD/AP8A/wAPAAMBHgADAR4AAwE4AAMBAgIBAwIBGQADAQICAQMCARkAAwECAgEDAgEaAAMBGAABAQECBAMBBgIEAQEXAAEBAQIEAwEGAgQBARcAAQEBAgQDAQYCBAEBFgADAQICAQMCARIABQEBAgQDAgYBBAUBDwAFAQECBAMCBgEEBQEPAAUBAQIEAwIGAQQFAREAAQEBAgQDAQYCBAEBEAABAQICBAMFBgMDBAQBAQ0AAQECAgQDBQYDAwQEAQENAAEBAgIEAwUGAwMEBAEBDAAFAQECBAMCBgEEBQEKAAMBAgIEAwUGAwMDBgEEBAEIAAMBAgIEAwUGAwMDBgEEBAEIAAMBAgIEAwUGAwMDBgEEBAEIAAEBAgIEAwUGAwMEBAEBCQACAgMDEAYEBAUBAgABAQICAwMQBgQEBQECAAEBAgIDAxAGBAQFAQEAAwECAgQDBQYDAwMGAQQEAQYAAwMWBgUEAQEBAAEBAwMWBgUEAQEBAAEBAwMWBgUEAQECAgMDEAYEBAUBAQADAxYGBQQBAQEAAQEDAxYGBQQBAQEAAQEDAxYGBQQBAQMDFgYFBAEBAgIDAxAGBAQFAQIAAQECAgMDEAYEBAUBAgABAQICAwMQBgQEBgEDAxYGBQQEAQICBAMFBgMDAwYBBAQBCAADAQICBAMFBgMDAwYBBAQBCAADAQICBAMFBgMDAwYBBAQBBQABAQICAwMQBgQEBQEDAAEBAgIEAwUGAwMEBAEBDQABAQICBAMFBgMDBAQBAQ0AAQECAgQDBQYDAwQEAQEJAAMBAgIEAwUGAwMDBgEEBAEJAAUBAQIEAwIGAQQFAQ8ABQEBAgQDAgYBBAUBDwAFAQECBAMCBgEEBQEMAAEBAgIEAwUGAwMEBAEBEAABAQECBAMBBgIEAQEXAAEBAQIEAwEGAgQBARcAAQEBAgQDAQYCBAEBEQAFAQECBAMCBgEEBQESAAMBAgIBAwIBGQADAQICAQMCARkAAwECAgEDAgEWAAEBAQIEAwEGAgQBARkAAwEeAAMBHgADARkAAwECAgEDAgF7AAMB/wD/AP8AlAA=","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_punch_burst":{"schemaVersion":"vfx-asset/1","id":"vfx_punch_burst","label":"Quick Punch Impact","frameDurationMs":55,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[30,16,10],[86,38,18],[170,84,26],[240,150,60],[255,220,150],[255,252,235],[255,90,120]],"indices":"CAAHARoABwEaAAcBNgABAQQCAwMBARgAAQEEAgMDAQEYAAEBBAIDAwEBFwAHARcAAQEEAgMDAQEYAAEBBAIDAwEBGAABAQQCAwMBARYAAQEEAgMDAQEWAAEBBAIDAwMBFgABAQQCAwMDARYAAQEEAgMDAwEUAAEBBAIDAwEBFwAEAQMDAwQBARYABAEDAwMEAQEWAAQBAwMDBAEBEwABAQQCAwMDARgAAQEDAwIGAQQBARkAAQEDAwIGAQQBARkAAQEDAwIGAQQBARQABAEDAwMEAQEXAAEBAwMCBgEEAQEZAAEBAwMCBgEEAQEZAAEBAwMCBgEEAQEXAAEBAwMCBgEEAQEOAAYBAwABAQMDAgYBBAQBDQAGAQMAAQEDAwIGAQQEAQ0ABgEDAAEBAwMCBgEEBAEUAAEBAwMCBgEEAQENAAEBAwIDAwEBAwADAQEEAgYEBAEBCwABAQMCAwMBAQMAAwEBBAIGBAQBAQsAAQEDAgMDAQEDAAMBAQQCBgQEAQEKAAYBAwABAQMDAgYBBAQBCgABAQMCAwMBAQUAAQEBBAUGAQQBAQsAAQEDAgMDAQEFAAEBAQQFBgEEAQELAAEBAwIDAwEBBQABAQEEBQYBBAEBCQABAQMCAwMBAQMAAwEBBAIGBAQBAQkAAQEDAgMDAQEFAAEBAwQDBgEEAwEJAAEBAwIDAwEBBQABAQMEAwYBBAMBCQABAQMCAwMBAQUAAQEDBAMGAQQDAQcAAQEDAgMDAQEFAAEBAQQFBgEEAQEKAAMBAwMBAQYAAwEBBAMGAwQBAQkAAwEDAwEBBgADAQEEAwYDBAEBCQADAQMDAQEGAAMBAQQDBgMEAQEGAAEBAwIDAwEBBQABAQMEAwYBBAMBCgABAQMDAQEIAAEBAQQFBgEEAQELAAEBAwMBAQgAAQEBBAUGAQQBAQsAAQEDAwEBCAABAQEEBQYBBAEBBwADAQMDAQEGAAMBAQQDBgMEAQEJAAEBAwMBAQgAAQEBBAUGAQQDAQkAAQEDAwEBCAABAQEEBQYBBAMBCQABAQMDAQEIAAEBAQQFBgEEAwEHAAEBAwMBAQgAAQEBBAUGAQQBAQkAAQEBBAEGAQQBAQgAAQEBBAYGAwQBAQgAAQEBBAEGAQQBAQgAAQEBBAYGAwQBAQgAAQEBBAEGAQQBAQgAAQEBBAYGAwQBAQYAAQEDAwEBCAABAQEEBQYBBAMBBwABAQEEAQYBBAEBCAABAQEECAYBBAEBCAABAQEEAQYBBAEBCAABAQEECAYBBAEBCAABAQEEAQYBBAEBCAABAQEECAYBBAEBBgABAQEEAQYBBAEBCAABAQEEBgYDBAEBBgABAQEEAQYBBAEBCAABAQEECAYBBAEBCAABAQEEAQYBBAEBCAABAQEECAYBBAEBCAABAQEEAQYBBAEBCAABAQEECAYBBAEBBgABAQEEAQYBBAEBCAABAQEECAYBBAEBBgABAQEEAQYBBAEBCAABAQEEBgYDBAEBCAABAQEEAQYBBAEBCAABAQEEBgYDBAEBCAABAQEEAQYBBAEBCAABAQEEBgYDBAEBBgABAQEEAQYBBAEBCAABAQEECAYBBAEBBgABAQMDAQEIAAEBAQQFBgEEAwEJAAEBAwMBAQgAAQEBBAUGAQQDAQkAAQEDAwEBCAABAQEEBQYBBAMBBwABAQEEAQYBBAEBCAABAQEEBgYDBAEBBgABAQMDAQEIAAEBAQQFBgEEAQELAAEBAwMBAQgAAQEBBAUGAQQBAQsAAQEDAwEBCAABAQEEBQYBBAEBCQABAQMDAQEIAAEBAQQFBgEEAwEFAAMBAwMBAQYAAwEBBAMGAwQBAQkAAwEDAwEBBgADAQEEAwYDBAEBCQADAQMDAQEGAAMBAQQDBgMEAQEJAAEBAwMBAQgAAQEBBAUGAQQBAQYAAQEDAgMDAQEFAAEBAwQDBgEEAwEJAAEBAwIDAwEBBQABAQMEAwYBBAMBCQABAQMCAwMBAQUAAQEDBAMGAQQDAQgAAwEDAwEBBgADAQEEAwYDBAEBBgABAQMCAwMBAQUAAQEBBAUGAQQBAQsAAQEDAgMDAQEFAAEBAQQFBgEEAQELAAEBAwIDAwEBBQABAQEEBQYBBAEBCQABAQMCAwMBAQUAAQEDBAMGAQQDAQcAAQEDAgMDAQEDAAMBAQQCBgQEAQELAAEBAwIDAwEBAwADAQEEAgYEBAEBCwABAQMCAwMBAQMAAwEBBAIGBAQBAQkAAQEDAgMDAQEFAAEBAQQFBgEEAQEKAAYBAwABAQMDAgYBBAQBDQAGAQMAAQEDAwIGAQQEAQ0ABgEDAAEBAwMCBgEEBAEKAAEBAwIDAwEBAwADAQEEAgYEBAEBEwABAQMDAgYBBAEBGQABAQMDAgYBBAEBGQABAQMDAgYBBAEBDgAGAQMAAQEDAwIGAQQEARQAAQEDAwIGAQQBARkAAQEDAwIGAQQBARkAAQEDAwIGAQQBARcAAQEDAwIGAQQBARQABAEDAwMEAQEWAAQBAwMDBAEBFgAEAQMDAwQBARcAAQEDAwIGAQQBARMAAQEEAgMDAwEWAAEBBAIDAwMBFgABAQQCAwMDARUABAEDAwMEAQETAAEBBAIDAwEBGAABAQQCAwMBARgAAQEEAgMDAQEWAAEBBAIDAwMBFAABAQQCAwMBARgAAQEEAgMDAQEYAAEBBAIDAwEBFgABAQQCAwMBARcABwEaAAcBGgAHARcAAQEEAgMDAQEPAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[30,16,10],[86,38,18],[170,84,26],[240,150,60],[255,220,150],[255,252,235],[255,90,120]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_sprint_legs":{"schemaVersion":"vfx-asset/1","id":"vfx_sprint_legs","label":"Cartoon Speed-Legs Wheel","frameDurationMs":80,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[8,20,38],[22,70,110],[42,140,190],[110,210,240],[190,240,255],[255,255,255],[255,225,120]],"indices":"/wD/AP8A/wALABIBDgASAQ4AEgEOABIBDQAFAQkEBgEMAAEBAwIMAQMCAQEMAAUBCQQGAQwAAQEDAgMBAQIDAwUBAwIBAQoABwEJBggBCAADAQMCDAEDAgMBCAAHAQMGAwQDBggBCAADAQMCAwEBAgMDBQEDAgMBBgAFAQEGAgQBAQICAwMBAQMCBQYEAQUABQEBBgIEBAIFAQECAwMCAQMEAQEFAAUBBAYDAgMBAwIFBgQBBQAFAQEGAgQBAgIBAQICAwEGAgIBAQICAwQEAQQAAwEDBgECAwECAgEDAgYBAgMBAgIBAwUGAgEDAAMBAwYBAgUBAQICAwEEAgEBAgIDAQYCAwEBAgYCAQMAAwEDBgEBAgIDAwEBAgIBAwMBAgIBAwUGAgEDAAMBAwYBAgYBAgIBAwIBAQICAwMBAQICBgIBAwADAQMGAQIDAQICAQMCBgECAwECAgEDBQYDAQIAAwEDBgECAgECAAEBAQICAwEGAgEBAgIDAQYCAwEBAgYDAQIAAwEDBgEBAgIDAwEBAgIBAwMBAgIBAwUGAwECAAMBAwYBAgEBAQAEAQICAQMCAQECAgMBAQEAAQEBAgIGAwEBAAIBAwYCAgEBAgAEAQICAQMCAgEDAwECAgQGBQEDBgIEAwIDAQECAgYBAwICAQMGAQICAQYFAQMGAgIBAQICAQMCBgECAgEBBgIDAQIDAQICBAYEAQEEAwYCAgEBAQABAQECAgMBBgIEAQIDAQMCAwECBAEGAgQDAQIGAwIBAQMAAgEBAgIDAwYBAgEBAgACAQMCAQYEAQEEAgYBAgMBAgIBAwMBAgIDBgECAwEDAgQGAQQDAQIGAwIGAQECAgMDBgEBAgIBAwIGAQECAgEGBAEBAgIGAQICAQIAAQEBBAIDAQIDAQICAQMDBgICAwEBAgEGAQQDAQIGAwIBAQIAAwEBAgIDAwYBAgEBAgACAQMCAQYEAQEEAgYBAgMBAgIBAwMBAgIDBgECAQEBAAEBAwIEBgEEAwECBgMCAQEBAAQBAQICAwMGAQECAgEDAgYBAQICAQYEAQECAgYBAgMBAQABAQEEAgMBAgEBAQABAQICAQMCBgEEAgIDAQECAQYBBAMBAwYCAgMBAQICAwECAgMEAQIAAQECAgQGBQECBgECAgEBAgIDAQYCAgEBAgIBAwIEAQIDAQMCAwYFAQMGAgIEAQICAQMCAgEDAwECAgMDAQEDBgUBAwYDAgMBAwIDAQICAQMFAQECAgQBBgMBAQADAQMGAQQCAwMBAQICAwEGAgMDAQECBQYDAQIAAwEBBgMBAwICAQECAgMDAQECAgMBBAMGBQECAAMBAwYBBAIDAwEBAgIDAQECAgEDAwECAgMGAwECAAMBBAYCAwYBAQICAwEGAgMBAQICAwYDAQIAAwEEBgIDAwEBAgIDAQYCAwMBAQIFBgIBAwADAQEGAwEDAgIBAQICAwEBAQABAQECAgMEBgQBAwADAQQGAgMDAQECAgMBAQICAQMDAQICAwYCAQMAAwEEBgIDBgEBAgIDAQYCAwEBAgIDBgIBBAAFAQMGAQQDAgIBAwMBAgIBAwYEAQUABQEGBgMCAwEDAgMGBAEFAAUBAwYBBAkCAgYBBAIGBAEFAAUBAwYBBAMCAgEBAgMDAgEDBgQBBwAHAQkGCAEIAAMBAwIMAQMCAwEIAAcBCQYIAQgAAwEDAgwBAwIDAQoABQEJBAYBDAABAQMCDAEDAgEBDAAFAQkEBgEMAAEBAwIMAQMCAQENABIBDgASAQ4AEgEOABIB/wD/AP8A/wALAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[8,20,38],[22,70,110],[42,140,190],[110,210,240],[190,240,255],[255,255,255],[255,225,120]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_sprint_wind":{"schemaVersion":"vfx-asset/1","id":"vfx_sprint_wind","label":"Cartoon Sprint Speed Lines","frameDurationMs":70,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"indices":"/wCJABcBAgAUARYAFAECABcBDwABAQMCBwMNBAIBAwIHAwoEAQEUAAEBAwIEAw0EAgEDAgcDDQQBAQ4AAQEDAgcDDAYBBAIBAwIHAwkGAQQBARQAAQEDAgQDDAYBBAIBAwIHAwwGAQQBAQ4AAQEDAgcDDAYBBAIBAwIHAwkGAQQBARQAAQEDAgQDDAYBBAIBAwIHAwwGAQQBAQ4AAQEDAgcDDQQCAQMCBwMKBAEBFAABAQMCBAMNBAIBAwIHAw0EAQEPABcBAgAUARYAFAECABcB/wD/AAsAGwEMABcBBQAYAQ8AFAEBAAEBAwIHAxEEAQEKAAEBAwIHAw0EAQEDAAEBBAIGAw4EAQENAAEBAwIEAw0EAgEDAgcDEAYBBAEBCgABAQMCBwMMBgEEAQEDAAEBBAIGAw0GAQQBAQ0AAQEDAgQDDAYBBAIBAwIHAxAGAQQBAQoAAQEDAgcDDAYBBAEBAwABAQQCBgMNBgEEAQENAAEBAwIEAwwGAQQCAQMCBwMRBAEBCgABAQMCBwMNBAEBAwABAQQCBgMOBAEBDQABAQMCBAMNBAEBAQAbAQwAFwEFABgBDwAUAf8A/wAOABEBBQAUAQwAFAEPABQBEgABAQMCBAMKBAEBAwABAQMCBAMNBAEBCgABAQMCBwMKBAEBDQABAQQCBgMKBAEBEQABAQMCBAMJBgEEAQEDAAEBAwIEAwwGAQQBAQoAAQEDAgcDCQYBBAEBDQABAQQCBgMJBgEEAQERAAEBAwIEAwkGAQQBAQMAAQEDAgQDDAYBBAEBCgABAQMCBwMJBgEEAQENAAEBBAIGAwkGAQQBAREAAQEDAgQDCgQBAQMAAQEDAgQDDQQBAQoAAQEDAgcDCgQBAQ0AAQEEAgYDCgQBARIAEQEFABQBDAAUAQ8AFAH/AIkA","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_torch_flame_stk":{"schemaVersion":"vfx-asset/1","id":"vfx_torch_flame_stk","label":"Sticker Torch Flame (No Outline)","kind":"sticker-prop-flame","tags":["sticker","prop-flame","torch","emissive"],"frameDurationMs":100,"loop":true,"cell":32,"strip":{"width":160,"height":32,"transparentIndex":0,"palette":[[0,0,0],[34,14,14],[110,30,20],[200,70,20],[250,150,40],[255,220,120],[255,252,230],[255,80,60]],"indices":"DAAEASAABAEUAAQBIAAEATsAAQEEAwEBHgABAQQDAQESAAEBBAMBAR4AAQEEAwEBOgABAQQDAQEeAAEBBAMBARIAAQEEAwEBHgABAQQDAQE6AAEBBAMBAR4AAQEEAwEBEgABAQQDAQEeAAEBBAMBAToAAQEEAwQBFAAEAQMAAQEEAwEBEgABAQQDBAEbAAEBBAMEATgABAEEAwEBEgABAQQDAQEDAAQBFAAEAQQDAQEbAAQBBAMBAToAAQEEAwEBEgABAQQDAQEeAAEBBAMBAR4AAQEEAwEBMwAEAQMAAQEEAwEBEgABAQQDAQEDAAQBFAAEAQQDAQEbAAQBBAMBARMADwEQAAEBBAMBAQMABAEUAAQBAwABAQQDAQESAAEBBAMEARsAAQEEAwQBEwABAQQCCAMDAgEBDwABAQQDAQEiAAEBBAMBARIAAQEEAwEBHgABAQQDAQEWAAEBBAIIAwMCAQEPAAEBBAMBASIAAQEEAwEBEgABAQQDAQEeAAEBBAMBARYAAQEEAggDAwIBAQ8AAQEEAwQBHAAEAQQDAQESAAEBBAMEARsAAQEEAwQBEQADAQQCCAMDAgQBDQAEAQQDAQEaAAEBCAMBARIAAQEIAwEBGgABAQgDAQEPAAEBAwIEAwgGAwMEAgEBDwABAQQDAQEaAAEBCAMBARIAAQEIAwEBGgABAQgDAQEPAAEBAwIEAwgGAwMEAgEBDwABAQQDAQEaAAEBCAMBARIAAQEIAwEBGgABAQgDAQEPAAEBAwIEAwgGAwMEAgEBDwABAQQDBAEUAAQBCAMBARIAAQEIAwQBFwABAQgDAwENAAEBAwIEAwgGAwMEAgEBDwABAQgDAQESAAEBCAMDBgEEAQESAAEBCAMEBAEBFgABAQQDBAYDAgEBDAABAQMDDwYEAwEBDwABAQgDAQESAAEBCAMDBgEEAQESAAEBCAMDBgEEAQEWAAEBBAMEBgMCAQEMAAEBAwMPBgQDAQEPAAEBCAMBARIAAQEIAwMGAQQBARIAAQEIAwMGAQQBARYAAQEEAwQGAwIBAQwAAQEDAw8GBAMBAQwABAEIAwMBEAABAQgDAwYBBAMBEAABAQgDAwYBBAMBEQAEAQQDBAYDAgEBDAABAQMDDwYEAwEBCwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDQADAQQCCAMDAgQBDAABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQQCCAMDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQQCCAMDAgEBDwABAQgDBAYDAgEBDwABAQQCBAMEBgMCAQEPAAEBBAIEAwQGAwIBAQ8AAQEEAgQDBAYDAgEBEAAPARAAAQEIAwQGAwIBAQ8AAQEEAgQDBAYDAgEBDwABAQQCBAMEBgMCAQEPAAEBBAIEAwQGAwIBAS8AAQEIAwQGAwIBAQ8AAQEEAgQDBAYDAgEBDwABAQQCBAMEBgMCAQEPAAEBBAIEAwQGAwIBAS8AAQEIAwQGAwIBAQ8AAQEEAgQDBAYDAgEBDwABAQQCBAMEBgMCAQEPAAEBBAIEAwQGAwIBAS8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAS8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAS8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAS8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBATAADwERAA8BEQAPAREADwEpAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[34,14,14],[110,30,20],[200,70,20],[250,150,40],[255,220,120],[255,252,230],[255,80,60]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_silver_rapier_thrust":{"schemaVersion":"vfx-asset/1","id":"vfx_silver_rapier_thrust","label":"Silver Mirror Rapier Thrust Jet","frameDurationMs":55,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"indices":"/wD/AP8A/wCNAAUBHAAFARwABQEzAAYBAgICAwEEAQEIAAMBCgAGAQICAgMBBAEBCAADAQoABgECAgIDAQQBAQgAAwEOAAUBEwABAQMCAwMBBgEECAEDAAEBAQICAwEBCAABAQMCAwMBBgEECAEDAAEBAQICAwEBCAABAQMCAwMBBgEECAEDAAEBAQICAwEBBwAGAQICAgMBBAEBCAADAQgABgECAgMDBQQBAQMAAwEKAAYBAgIDAwUEAQEDAAMBCgAGAQICAwMFBAEBAwADAQcAAQEDAgMDAQYBBAgBAwABAQECAgMBAQUACAECAgMDBAYBBAIBAwAFAQUACAECAgMDBAYBBAIBAwAFAQUACAECAgMDBAYBBAIBAwAFAQUABgECAgMDBQQBAQMAAwEFAAEBAwIFAwoGAgQDAQICAQMCBAEBAwABAQMCBQMKBgIEAwECAgEDAgQBAQMAAQEDAgUDCgYCBAMBAgIBAwIEAQECAAgBAgIDAwQGAQQCAQMABQECAAMCAwMPBgMEAwECAgEEAQEBAAEBAwIDAw8GAwQDAQICAQQBAQEAAQEDAgMDDwYDBAMBAgIBBAEAAQEDAgUDCgYCBAMBAgIBAwIEAQEBAAMCAwMPBgMEAwECAgEEAQEBAAEBAwIDAw8GAwQDAQICAQQBAQEAAQEDAgMDDwYDBAMBAgIBBAEBAwIDAw8GAwQDAQICAQQCAQMCBQMKBgIEAwECAgEDAgQBAQMAAQEDAgUDCgYCBAMBAgIBAwIEAQEDAAEBAwIFAwoGAgQDAQICAQMCBAIBAwIDAw8GAwQDAQICAQQBAQEACAECAgMDBAYBBAIBAwAFAQUACAECAgMDBAYBBAIBAwAFAQUACAECAgMDBAYBBAIBAwAFAQIAAQEDAgUDCgYCBAMBAgIBAwIEAQEEAAYBAgIDAwUEAQEDAAMBCgAGAQICAwMFBAEBAwADAQoABgECAgMDBQQBAQMAAwEGAAgBAgIDAwQGAQQCAQMABQEEAAEBAwIDAwEGAQQIAQMAAQEBAgIDAQEIAAEBAwIDAwEGAQQIAQMAAQEBAgIDAQEIAAEBAwIDAwEGAQQIAQMAAQEBAgIDAQEHAAYBAgIDAwUEAQEDAAMBCAAGAQICAgMBBAEBCAADAQoABgECAgIDAQQBAQgAAwEKAAYBAgICAwEEAQEIAAMBBwABAQMCAwMBBgEECAEDAAEBAQICAwEBDQAFARwABQEcAAUBFAAGAQICAgMBBAEBCAADAW8ABQH/AP8A/wD/ABUA","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_silver_scythe_cleave":{"schemaVersion":"vfx-asset/1","id":"vfx_silver_scythe_cleave","label":"Silver Crescent Scythe Cleave Wave","frameDurationMs":70,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"indices":"hgADAXwAAQEBAgIEBQEZAAMBHgADATsAAwECAgMEAwEVAAEBAQICBAUBGAABAQECAgQFARgAAwEeAAIBAwIBAwIEAQEVAAMBAgIDBAMBFgADAQICAwQDARQAAQEBAgIEBQEaAAEBAwIBAwEGAQQDAQIAAwERAAIBAwIBAwIEAQEYAAIBAwIBAwIEAQEUAAMBAgIDBAMBGAADAQECAgMDBAIBAgIBBAEBEQABAQMCAQMBBgEEAwECAAMBEgABAQMCAQMBBgEEAwECAAMBEAACAQMCAQMCBAEBGgABAQECAwMBBgIEAwETAAMBAQICAwMEAgECAgEEAQESAAMBAQICAwMEAgECAgEEAQEQAAEBAwIBAwEGAQQDAQIAAwEUAAEBAQIEAwEGAwQBARUAAQEBAgMDAQYCBAMBFgABAQECAwMBBgIEAwESAAMBAQICAwMEAgECAgEEAQEUAAEBAgIDAwMGAQQBARUAAQEBAgQDAQYDBAEBFgABAQECBAMBBgMEAQEUAAEBAQIDAwEGAgQDARUAAQECAgMDAwYBBAEBFgABAQICAwMDBgEEAQEWAAEBAgIDAwMGAQQBARQAAQEBAgQDAQYDBAEBFQACAQECBAMCBgEEAQEBAAEBEwABAQICAwMDBgEEAQEWAAEBAgIDAwMGAQQBARUAAQECAgMDAwYBBAEBFQABAQECBAMCBgEEAgEBBAEBEwACAQECBAMCBgEEAQEBAAEBFAACAQECBAMCBgEEAQEBAAEBEgABAQICAwMDBgEEAQEUAAIBAQIEAwIGAQQBAQEAAQEVAAEBAQIEAwIGAQQCAQEEAQEUAAEBAQIEAwIGAQQCAQEEEwACAQECBAMCBgEEAQEBAAEBEAABAQICAwMDBgEEAQEXAAIBAQIEAwIGAQQBAQEAAQEUAAIBAQIEAwIGAQQBAQEAAQEUAAEBAQIEAwIGAQQCAQEEEAABAQICAwMDBgEEAQEWAAEBAgIDAwMGAQQBARYAAQECAgMDAwYBBAEBFgACAQECBAMCBgEEAQEBAAEBDwABAQECBAMDBgEEBAEUAAEBAgIDAwMGAQQBARYAAQECAgMDAwYBBAEBFQABAQICAwMDBgEEAQERAAEBAQIEAwIGAgQCAQECAgMBARIAAQEBAgQDAwYBBAQBEwABAQECBAMDBgEEBAETAAEBAgIDAwMGAQQBAQ4AAwEBAgQDAgYBBAIBAgADARIAAQEBAgQDAgYCBAIBAQICAwEBEQABAQECBAMCBgIEAgEBAgIDAQERAAEBAQIEAwMGAQQEAQsAAQEDAgMDAwYBBAEBFgADAQECBAMCBgEEAgECAAMBDwADAQECBAMCBgEEAgECAAMBEQABAQECBAMCBgIEAgEBAgIDAQEJAAIBAwIDAwIGAgQBARUAAQEDAgMDAwYBBAEBFQABAQMCAwMDBgEEAQEVAAMBAQIEAwIGAQQCAQIAAwEHAAMBAQIFAwEGAwQCARUAAgEDAgMDAgYCBAEBFAACAQMCAwMCBgIEAQEUAAEBAwIDAwMGAQQBAQoABAEDAgMDBAQDARQAAwEBAgUDAQYDBAIBEgADAQECBQMBBgMEAgEUAAIBAwIDAwIGAgQBAQgAAgECAgUDAwQEAQEAAwEPAAQBAwIDAwQEAwEQAAQBAwIDAwQEAwETAAMBAQIFAwEGAwQCAQkAAgICAwIGAQQFAQQAAQECAgEEAQEMAAIBAgIFAwMEBAEBAAMBDQACAQICBQMDBAQBAQADAQ4ABAEDAgMDBAQDAQsAAgICAwMEAQEIAAEBAgIBBAEBCwABAQICAgMCBgEEBQEEAAEBAgIBBAEBCwABAQICAgMCBgEEBQEEAAEBAgIBBAEBCwACAQICBQMDBAQBAQADAQoAAQIDBAMBCgADAQwAAQECAgIDAwQBAQgAAQECAgEEAQELAAEBAgICAwMEAQEIAAEBAgIBBAEBCgABAQICAgMCBgEEBQEEAAEBAgIBBAEBCQAFAQECAQMBARgAAQEBAgMEAwEKAAMBDAABAQECAwQDAQoAAwELAAEBAgICAwMEAQEIAAEBAgIBBAEBDgACARoABQEBAgEDAQEZAAUBAQIBAwEBFwABAQECAwQDAQoAAwEwAAIBHwACARkABQEBAgEDAQF9AAIBlwA=","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_silver_whip_arc":{"schemaVersion":"vfx-asset/1","id":"vfx_silver_whip_arc","label":"Silver Centrifugal Whip Ribbon Arc","frameDurationMs":65,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"indices":"/wD/AP8A/wA+AAEBXgABAQoAAgERAAMBAQQBAR8AAQEnAAIBEQADAQEEAQEHAAIBAQIBAwEBDwABAQECAQMCAQMAAQEGAAIBEQADAQEEAQEdAAEBBgACAQECAQMBAQ8AAQEBAgEDAgEDAAEBAwABAQEEAwERAAIBBAABAQEEAQEDAAIBAQIBAwEBDwABAQECAQMCAQMAAQEEAAIBEQADAQEEAQEEAAEBAQQDAREAAgEEAAEBAQQBAQEAAQEBAwEBGwABAQMAAQEBBAMBEQACAQQAAQEBBAIAAgEBAgEDAQEPAAEBAQIBAwIBAwABAQEAAQMBARsAAQECAAEBAQMBAR4AAQEBAwEBGwABAQEAAQEBBAMBEQACAQQAAQEBBAEBAQMBAR4AAQEBAgIBHQABAQEDAQEcAAEBAQMBARsAAQEBAAECAgEeAAIBAQQCAREAAQEJAAEBAQICARsAAQEBAwEBHQACAQEEAgERAAEBDAABAQEDAQQBAQ8AAQEBAgEBCQACAQEEAgERAAEBBwABAQECAgEeAAEBAQMBBAEBDwABAQECAQEMAAIBAQMCAQoAAwEBBAEBDAABAQEDAQQBAQ8AAQEBAgEBBwACAQEEAgERAAEBCwACAQEDAgEKAAMBAQQBAQ8AAQEBAwEEAQEBAAYBAQABAQECAQMBBAEBDgACAQEDAgEKAAMBAQQBAQoAAQEBAwEEAQEPAAEBAQIBAQwAAQEBAwEEAQEBAAYBAQABAQECAQMBBAEBDQABAQMAAgEBAAEBAQMEBAEDAQEBAAMBEQABAQEDAQQBAQEABgEBAAEBAQIBAwEEAQEMAAIBAQMCAQoAAwEBBAEBCgABAQMAAgEBAAEBAQMEBAEDAQEBAAMBDQABAQEEAQEGAAYBEwABAQMAAgEBAAEBAQMEBAEDAQEBAAMBDwABAQEDAQQBAQEABgEBAAEBAQIBAwEEAQEKAAEBAQQBAQYABgETAAEBHwABAQEEAQEGAAYBEQABAQMAAgEBAAEBAQMEBAEDAQEBAAMBDAABAUEAAQEdAAEBAQQBAQYABgFyAAEB/wD/AP8A/wAgAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_silver_reabsorb":{"schemaVersion":"vfx-asset/1","id":"vfx_silver_reabsorb","label":"Silver Reabsorb Filaments","frameDurationMs":70,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"indices":"1gAEAVsABAEcAAEBAgICBAEBHAAEARsABAEaAAEBAgICBAEBGwABAQICAQYBBAEBGwABAQICAgQBARkAAQECAgIEAQEZAAEBAgIBBgEEAQEJAAMBDQADAQICAQYBBAEBGwABAQICAQYBBAEBGQABAQICAQYBBAEBBwADAQ0AAwECAgEGAQQBAQgAAQEDAgEBCwABAQUCAQYBBAEBCQADAQ0AAwECAgEGAQQBAQcAAwENAAMBAgIBBgEEAQEGAAEBAwIBAQsAAQEFAgEGAQQBAQgAAQEDAgQBBwACAQUCAgQBAQgAAQEDAgEBCwABAQUCAQYBBAEBBgABAQMCAQELAAEBBQIBBgEEAQEGAAEBAwIEAQcAAgEFAgIEAQEJAAMBAgMCBAEBBQABAQUCAgMCAQkAAQEDAgQBBwACAQUCAgQBAQYAAQEDAgQBBwACAQUCAgQBAQcAAwECAwIEAQEFAAEBBQICAwIBDAABAQIDAQYBBAMBAgACAQUCAgMBAQsAAwECAwIEAQEFAAEBBQICAwIBCAADAQIDAgQBAQUAAQEFAgIDAgEKAAEBAgMBBgEEAwECAAIBBQICAwEBDgACAQICAwQCAQICBQMCAQ4AAQECAwEGAQQDAQIAAgEFAgIDAQELAAEBAgMBBgEEAwECAAIBBQICAwEBDAACAQICAwQCAQICBQMCARAAAQECAgIGAQQCAQICBQMBARAAAgECAgMEAgECAgUDAgENAAIBAgIDBAIBAgIFAwIBDgABAQICAgYBBAIBAgIFAwEBEQABAQICAgYBBAIBAgIFAwEBEQABAQICAgYBBAIBAgIFAwEBDwABAQICAgYBBAIBAgIFAwEBDwABAQICAgYBBAIBAgIFAwEBEgACAQUDAQYBBAUBEgABAQICAgYBBAIBAgIFAwEBDwABAQICAgYBBAIBAgIFAwEBEAACAQUDAQYBBAUBDAAFAQMAAQEFAwIEAQEBAAwBCgACAQUDAQYBBAUBEQACAQUDAQYBBAUBCgAFAQMAAQEFAwIEAQEBAAwBAgABAQUCAQECAAEBAQQDBgEEAgEBAAEBBQICAwUEAQECAAUBAwABAQUDAgQBAQEADAEBAAUBAwABAQUDAgQBAQEADAEBAAUCAQECAAEBAQQDBgEEAgEBAAEBBQICAwUEAQEBAAEBBQIBAQEAAgEBBAMGAQQEAQUCAgMFBAEBAQABAQUCAQECAAEBAQQDBgEEAgEBAAEBBQICAwUEAQEFAgEBAgABAQEEAwYBBAIBAQABAQUCAgMFBAEBBQIBAQEAAgEBBAMGAQQEAQUCAgMFBAEBAgAFAQEAAQECAgUGBAQMAQIAAQEFAgEBAQACAQEEAwYBBAQBBQICAwUEAQEFAgEBAQACAQEEAwYBBAQBBQICAwUEBgEBAAEBAgIFBgQEDAEJAAEBAgIHBgIEAQEOAAUBAQABAQICBQYEBAwBAQAFAQEAAQECAgUGBAQMAQcAAQECAgcGAgQBARUAAgEDAgIDAQYBBAIBFQABAQICBwYCBAEBEgABAQICBwYCBAEBEwACAQMCAgMBBgEEAgEXAAEBAwICAwEGAQQBARcAAgEDAgIDAQYBBAIBFAACAQMCAgMBBgEEAgEVAAEBAwICAwEGAQQBARUABAEDAgIDAgQFARQAAQEDAgIDAQYBBAEBFgABAQMCAgMBBgEEAQETAAQBAwICAwIEBQEQAAEBBAIDAwQBAgIDBAEBEAAEAQMCAgMCBAUBDwAEAQMCAgMCBAUBDgABAQQCAwMEAQICAwQBAQ0AAwEEAgMDAQECAAEBAgICBgEEAgEOAAEBBAIDAwQBAgIDBAEBDQABAQQCAwMEAQICAwQBAQsAAwEEAgMDAQECAAEBAgICBgEEAgELAAEBAwIBBgEEBQEDAAEBBQICAwEBCwADAQQCAwMBAQIAAQECAgIGAQQCAQoAAwEEAgMDAQECAAEBAgICBgEEAgEJAAEBAwIBBgEEBQEDAAEBBQICAwEBCgABAQMCAgQBAQcAAQEFAgIDAgEJAAEBAwIBBgEEBQEDAAEBBQICAwEBCAABAQMCAQYBBAUBAwABAQUCAgMBAQgAAQEDAgIEAQEHAAEBBQICAwIBCgAFAQkABQECAgIEAQEIAAEBAwICBAEBBwABAQUCAgMCAQcAAQEDAgIEAQEHAAEBBQICAwIBCAAFAQkABQECAgIEAQEbAAEBAgIBBgEEAQEJAAUBCQAFAQICAgQBAQcABQEJAAUBAgICBAEBGQABAQICAQYBBAEBGwABAQICAgQBARsAAQECAgEGAQQBARkAAQECAgEGAQQBARkAAQECAgIEAQEcAAQBHAABAQICAgQBARkAAQECAgIEAQEaAAQBPgAEARsABAHmAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}}}};
+  const VFX_BANK = INLINED_VFX_BANK && typeof INLINED_VFX_BANK === 'object' && INLINED_VFX_BANK.schemaVersion === 'vfx-bank/1'
+    ? INLINED_VFX_BANK
+    : null;
 
   const els = {
     app: document.getElementById('app'),
@@ -3690,13 +4662,26 @@ var PXSPlayer = (() => {
     status: document.getElementById('status'),
     builtinList: document.getElementById('builtin-list'),
     workspaceList: document.getElementById('workspace-list'),
+    refresh: document.getElementById('refresh'),
+    timeline: document.getElementById('timeline'),
+    frameLabel: document.getElementById('frame-label'),
     action: document.getElementById('action'),
     direction: document.getElementById('direction'),
     lut: document.getElementById('lut'),
     outfit: document.getElementById('outfit'),
     scale: document.getElementById('scale'),
     play: document.getElementById('play'),
+    step: document.getElementById('step'),
+    flip: document.getElementById('flip'),
+    weapon: document.getElementById('show-weapon'),
+    headgear: document.getElementById('show-headgear'),
+    vfx: document.getElementById('show-vfx'),
+    snippetHtml: document.getElementById('snippet-html'),
+    snippetJs: document.getElementById('snippet-js'),
+    copySnippet: document.getElementById('copy-snippet'),
+    copyStatus: document.getElementById('copy-status'),
     feedback: document.getElementById('feedback'),
+    integrate: document.getElementById('integrate'),
     feedbackStatus: document.getElementById('feedback-status'),
   };
 
@@ -3707,6 +4692,7 @@ var PXSPlayer = (() => {
     directionKey: null,
     lut: 'original',
     outfit: '',
+    flipped: false,
     canMessage: false,
     hostCapabilities: null,
     displayMode: null,
@@ -3719,6 +4705,8 @@ var PXSPlayer = (() => {
     focusPath: null,
     listRequested: false,
     loaded: false,
+    timelineCount: 0,
+    snippet: null,
   };
   let player = null;
 
@@ -3796,13 +4784,17 @@ var PXSPlayer = (() => {
     const blocked = !Boolean(hostCapabilities?.message) || state.displayMode === 'global';
     if (blocked) {
       state.canMessage = false;
-      els.feedback.hidden = true;
-      els.feedback.disabled = true;
+      for (const button of [els.feedback, els.integrate]) {
+        button.hidden = true;
+        button.disabled = true;
+      }
       els.feedbackStatus.textContent = 'Chat feedback is unavailable in this view.';
     } else if (!state.canMessage || els.feedback.hidden) {
       state.canMessage = true;
-      els.feedback.hidden = false;
-      els.feedback.disabled = false;
+      for (const button of [els.feedback, els.integrate]) {
+        button.hidden = false;
+        button.disabled = false;
+      }
       if (els.feedbackStatus.textContent === 'Chat feedback is unavailable in this view.') {
         els.feedbackStatus.textContent = '';
       }
@@ -3880,8 +4872,8 @@ var PXSPlayer = (() => {
     applyListings(sc.builtinRigs, sc.workspaceRigs);
   }
 
-  async function refreshListings() {
-    if (state.listRequested) return;
+  async function refreshListings(force) {
+    if (state.listRequested && !force) return;
     state.listRequested = true;
     try {
       const args = {};
@@ -4080,6 +5072,73 @@ var PXSPlayer = (() => {
     els.outfit.disabled = ids.length === 0;
   }
 
+  function setTimelineActive(index) {
+    const children = els.timeline.children || [];
+    for (let i = 0; i < children.length; i++) {
+      if (children[i] && children[i].classList) children[i].classList.toggle('active', i === index);
+    }
+  }
+
+  function selectTimelineFrame(index) {
+    if (!player) return;
+    try {
+      player.seekFrame(index);
+      els.play.textContent = 'Play';
+      els.frameLabel.textContent = 'Frame ' + (index + 1) + ' / ' + player.frameCount();
+      setTimelineActive(index);
+      setStatus('Paused on frame ' + (index + 1), false);
+    } catch (error) {
+      setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
+    }
+  }
+
+  function renderTimeline(count) {
+    state.timelineCount = count;
+    els.timeline.replaceChildren();
+    for (let index = 0; index < count; index++) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'timeline-frame';
+      button.textContent = String(index + 1);
+      button.title = 'Frame ' + (index + 1);
+      button.addEventListener('click', () => selectTimelineFrame(index));
+      els.timeline.appendChild(button);
+    }
+  }
+
+  function onPlayerFrame(index, count) {
+    if (player) els.play.textContent = player.playing ? 'Pause' : 'Play';
+    if (state.timelineCount !== count || (els.timeline.children || []).length !== count) renderTimeline(count);
+    els.frameLabel.textContent = 'Frame ' + (index + 1) + ' / ' + count;
+    setTimelineActive(index);
+  }
+
+  function currentRigId() {
+    if (state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0) return state.rig.id;
+    if (state.source && typeof state.source.id === 'string' && state.source.id.length > 0) return state.source.id;
+    return DEFAULT_RIG_ID;
+  }
+
+  function updateSnippet() {
+    if (!player || !state.rig) {
+      state.snippet = null;
+      els.snippetHtml.textContent = '';
+      els.snippetJs.textContent = '';
+      return;
+    }
+    const snippet = PXSPlayer.buildIntegrationSnippet({
+      id: currentRigId(),
+      action: player.actionName || 'idle',
+      direction: player.directionKey || 'S',
+      palette: player.lut,
+      outfit: player.resolvedOutfit() || 'none',
+      scale: player.scale,
+    });
+    state.snippet = snippet;
+    els.snippetHtml.textContent = snippet.html;
+    els.snippetJs.textContent = snippet.js;
+  }
+
   function renderRig(rig, source) {
     state.rig = rig;
     state.source = source || null;
@@ -4096,10 +5155,13 @@ var PXSPlayer = (() => {
       player = new PXSPlayer.RigPlayer(els.canvas, {
         maxScale: 8,
         minScale: 1,
-        onFrame: () => {
-          if (player) els.play.textContent = player.playing ? 'Pause' : 'Play';
-        },
+        vfxBank: VFX_BANK,
+        onFrame: onPlayerFrame,
       });
+      player.showWeapon = Boolean(els.weapon.checked);
+      player.showHeadgear = Boolean(els.headgear.checked);
+      player.showVfx = Boolean(els.vfx.checked);
+      player.flipped = Boolean(state.flipped);
       player.setRig(rig, { lutName: 'original' });
     } catch (error) {
       player = null;
@@ -4123,6 +5185,9 @@ var PXSPlayer = (() => {
       + ' · ' + (typeof rig.cell === 'number' ? rig.cell : '?') + 'px · ' + actions.length + ' actions';
 
     els.play.textContent = player.playing ? 'Pause' : 'Play';
+    renderTimeline(player.frameCount());
+    setTimelineActive(player.currentFrameIndex());
+    updateSnippet();
     player.play();
     setStatus('Live preview', false);
     scheduleSizeChanged();
@@ -4138,6 +5203,7 @@ var PXSPlayer = (() => {
       state.lut = player.lut;
       els.play.textContent = player.playing ? 'Pause' : 'Play';
       setStatus('Live preview', false);
+      updateSnippet();
     } catch (error) {
       setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
     }
@@ -4178,7 +5244,7 @@ var PXSPlayer = (() => {
     if (!player) return;
     const parsed = Number(els.scale.value);
     if (!Number.isFinite(parsed) || parsed < 1) return;
-    player.setScale(parsed);
+    applyPlayerChange(() => player.setScale(parsed));
     scheduleSizeChanged();
   });
 
@@ -4188,33 +5254,91 @@ var PXSPlayer = (() => {
     els.play.textContent = player.playing ? 'Pause' : 'Play';
   });
 
+  els.step.addEventListener('click', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.stepFrame(1));
+  });
+
+  els.flip.addEventListener('click', () => {
+    if (!player) return;
+    applyPlayerChange(() => {
+      state.flipped = player.toggleFlip();
+    });
+  });
+
+  els.weapon.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.setShowWeapon(Boolean(els.weapon.checked)));
+  });
+
+  els.headgear.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.setShowHeadgear(Boolean(els.headgear.checked)));
+  });
+
+  els.vfx.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.setShowVfx(Boolean(els.vfx.checked)));
+  });
+
+  els.refresh.addEventListener('click', () => {
+    refreshListings(true);
+  });
+
+  els.copySnippet.addEventListener('click', async () => {
+    if (!state.snippet) return;
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+        throw new Error('clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(state.snippet.html + '\\n' + state.snippet.js);
+      els.copyStatus.textContent = 'Copied integration snippet.';
+    } catch (error) {
+      els.copyStatus.textContent = 'Copy failed: ' + (error && error.message ? error.message : 'unknown error');
+    }
+  });
+
   function feedbackMessage() {
-    const rigId = state.rig && typeof state.rig.id === 'string' ? state.rig.id : DEFAULT_RIG_ID;
     const outfit = player && player.resolvedOutfit() ? player.resolvedOutfit() : 'base';
-    return 'PXS Studio feedback: ' + rigId
-      + ' · action=' + (state.actionName || 'idle')
-      + ' · direction=' + (state.directionKey || 'single')
-      + ' · LUT=' + state.lut
-      + ' · outfit=' + outfit
-      + ' · scale=' + (player ? player.scale : state.scale || 1) + 'x';
+    return 'Request redraw: rigId=' + currentRigId()
+      + ' action=' + (state.actionName || 'idle')
+      + ' direction=' + (state.directionKey || 'single')
+      + ' LUT=' + state.lut
+      + ' outfit=' + outfit
+      + ' scale=' + (player ? player.scale : 1) + 'x';
   }
 
-  els.feedback.addEventListener('click', async () => {
+  function integrateMessage() {
+    const snippet = state.snippet;
+    const html = snippet ? snippet.html : '';
+    return 'Integrate into project: rigId=' + currentRigId()
+      + (html ? ' — embed ' + html : ' — embed a <pxs-rig> element')
+      + ' or call mountRig(canvas, bundle, options); see the Integration Snippet panel.';
+  }
+
+  async function sendChatMessage(text) {
     if (!state.canMessage) return;
     els.feedback.disabled = true;
+    els.integrate.disabled = true;
     els.feedbackStatus.textContent = 'Sending…';
     try {
       await request('ui/message', {
         role: 'user',
-        content: [{ type: 'text', text: feedbackMessage() }],
+        content: [{ type: 'text', text }],
       });
       els.feedbackStatus.textContent = 'Sent to chat.';
-      if (state.canMessage) els.feedback.disabled = false;
     } catch (error) {
       els.feedbackStatus.textContent = 'Failed to send feedback: ' + (error && error.message ? error.message : 'unknown error');
-      if (state.canMessage) els.feedback.disabled = false;
+    } finally {
+      if (state.canMessage) {
+        els.feedback.disabled = false;
+        els.integrate.disabled = false;
+      }
     }
-  });
+  }
+
+  els.feedback.addEventListener('click', () => sendChatMessage(feedbackMessage()));
+  els.integrate.addEventListener('click', () => sendChatMessage(integrateMessage()));
 })();
 </script>
 </body>
@@ -4484,6 +5608,7 @@ function validateRigSourcePath(rawPath, workspaceRoot) {
 
 // packages/mcp-studio/src/tools.ts
 var RIG_SCAN_EXTENSIONS = [".json", ".rig.json", ".pxsrig"];
+var DEFAULT_WORKSPACE_SCAN_DIRS = [".pxs-gen", "public/rigs", "packages/workspace/rigs"];
 var MAX_SCAN_DEPTH = 4;
 var MAX_WORKSPACE_RIGS = 50;
 var RIG_SOURCE_INPUT_SCHEMA = {
@@ -4793,6 +5918,29 @@ function summarizeWorkspaceRig(loaded, path) {
     bytes: loaded.bytes
   };
 }
+function scanDefaultWorkspaceRigs(workspaceRoot) {
+  const rigs = [];
+  const seenPaths = /* @__PURE__ */ new Set();
+  const seenDirs = /* @__PURE__ */ new Set();
+  for (const relDir of DEFAULT_WORKSPACE_SCAN_DIRS) {
+    let resolved;
+    try {
+      resolved = resolveWorkspaceDir(relDir, workspaceRoot);
+    } catch {
+      continue;
+    }
+    if (!resolved.ok || seenDirs.has(resolved.dir)) continue;
+    seenDirs.add(resolved.dir);
+    for (const rig of scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, workspaceRoot)) {
+      if (seenPaths.has(rig.path)) continue;
+      seenPaths.add(rig.path);
+      rigs.push(rig);
+      if (rigs.length >= MAX_WORKSPACE_RIGS) break;
+    }
+  }
+  rigs.sort((a, b) => a.path.localeCompare(b.path));
+  return rigs;
+}
 function callOpenStudio(args, ctx) {
   const invalid = rejectUnknownArgs(args, ["path", "dir"]);
   if (invalid) return invalid;
@@ -4807,16 +5955,19 @@ function callOpenStudio(args, ctx) {
     focus = summarizeWorkspaceRig(loaded, args.path);
   }
   let workspaceRigs = [];
-  if (typeof args.dir === "string") {
+  const explicitDir = typeof args.dir === "string";
+  if (explicitDir) {
     const err = validateStudioArg(args.dir, "dir", ctx.workspaceRoot);
     if (err) return err;
     const resolved = resolveWorkspaceDir(args.dir, ctx.workspaceRoot);
     if (!resolved.ok) return errorResult(resolved.code, resolved.message);
     workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot);
+  } else {
+    workspaceRigs = scanDefaultWorkspaceRigs(ctx.workspaceRoot);
   }
   if (focus) {
     const focused = focus;
-    if (!workspaceRigs.some((rig) => rig.path === focused.path)) workspaceRigs.unshift(focused);
+    workspaceRigs = [focused, ...workspaceRigs.filter((rig) => rig.path !== focused.path)];
   }
   const builtinRigs = listBuiltinRigs(ctx.pluginRoot);
   const lines = [
@@ -4825,12 +5976,14 @@ function callOpenStudio(args, ctx) {
     `Built-in demo rigs (${builtinRigs.length}): ${builtinRigs.map((rig) => rig.id).join(", ") || "none"} (default ${DEFAULT_RIG_ID}).`
   ];
   if (focus) lines.push(`Focused rig: ${focus.path}`);
-  if (typeof args.dir === "string") {
+  if (explicitDir) {
     lines.push(`Workspace rig directory: ${args.dir} (${workspaceRigs.length} rig(s))`);
-    if (workspaceRigs.length > 0) {
-      const shown = workspaceRigs.slice(0, 12).map((rig) => rig.path).join(", ");
-      lines.push(`Workspace rigs: ${shown}${workspaceRigs.length > 12 ? ", ..." : ""}`);
-    }
+  } else {
+    lines.push(`Workspace rigs auto-scanned from ${DEFAULT_WORKSPACE_SCAN_DIRS.join(", ")} (${workspaceRigs.length} rig(s)).`);
+  }
+  if (workspaceRigs.length > 0) {
+    const shown = workspaceRigs.slice(0, 12).map((rig) => rig.path).join(", ");
+    lines.push(`Workspace rigs: ${shown}${workspaceRigs.length > 12 ? ", ..." : ""}`);
   }
   return textResult(lines.join("\n"), {
     resourceUri: UI_RESOURCE_URIS.studio,
@@ -4848,17 +6001,20 @@ function callListRigs(args, ctx) {
   const typeError = validateStringArgs(args, ["dir"]);
   if (typeError) return typeError;
   let workspaceRigs = [];
-  if (typeof args.dir === "string") {
+  const explicitDir = typeof args.dir === "string";
+  if (explicitDir) {
     const err = validateStudioArg(args.dir, "dir", ctx.workspaceRoot);
     if (err) return err;
     const resolved = resolveWorkspaceDir(args.dir, ctx.workspaceRoot);
     if (!resolved.ok) return errorResult(resolved.code, resolved.message);
     workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot);
+  } else {
+    workspaceRigs = scanDefaultWorkspaceRigs(ctx.workspaceRoot);
   }
   const builtinRigs = listBuiltinRigs(ctx.pluginRoot);
   const lines = [
     `Built-in demo rigs (${builtinRigs.length}): ${builtinRigs.map((rig) => rig.id).join(", ") || "none"}.`,
-    `Workspace rigs (${workspaceRigs.length})${typeof args.dir === "string" ? ` in ${args.dir}` : ""}.`
+    explicitDir ? `Workspace rigs (${workspaceRigs.length}) in ${args.dir}.` : `Workspace rigs (${workspaceRigs.length}) auto-scanned from ${DEFAULT_WORKSPACE_SCAN_DIRS.join(", ")}.`
   ];
   return textResult(lines.join("\n"), {
     builtinRigs,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const BUNDLE_PATH = join(REPO_ROOT, 'scripts', 'pxs-mcp-studio.mjs');
 const SAMPLE_RIG_PATH = join(REPO_ROOT, 'packages', 'workspace', 'rigs', 'side_chibi_64_mvp', 'rig.json');
+const PREVIEW_CARD_URI = 'ui://pxs-gen/preview-card.html';
 const STUDIO_URI = 'ui://pxs-gen/studio.html';
 const FILE_VIEWER_URI = 'ui://pxs-gen/file-viewer.html';
 const UI_MIME = 'text/html;profile=mcp-app';
-const MAX_UI_HTML_BYTES = 200 * 1024;
+const MAX_UI_HTML_BYTES = 250 * 1024;
 const MAX_TEXT_BYTES = 4 * 1024;
 const BUILTIN_RIG_IDS = [
   'chibi_32_iso8',
@@ -202,9 +203,10 @@ test('pxs_open_studio scans workspace rigs for { path } and { dir } and rejects 
     assert.ok(defaultRig && typeof defaultRig === 'object' && !Array.isArray(defaultRig) && 'default' in defaultRig);
     assert.equal(defaultRig.default, true);
     const focusedRigs = workspaceRigsOf(focused);
-    assert.equal(focusedRigs.length, 1);
+    assert.equal(focusedRigs.length, 8);
     assert.equal(focusedRigs[0]?.path, samplePath);
     assert.equal(focusedRigs[0]?.id, 'side_chibi_64_mvp');
+    assert.ok(focusedRigs.every((rig) => typeof rig.path === 'string' && rig.path.endsWith('/rig.json')));
     const focusedRig = focusedStructured.rig;
     assert.ok(focusedRig && typeof focusedRig === 'object' && !Array.isArray(focusedRig));
     assert.equal('path' in focusedRig ? focusedRig.path : undefined, samplePath);
@@ -226,7 +228,12 @@ test('pxs_open_studio scans workspace rigs for { path } and { dir } and rejects 
     const listDefaultBuiltin = structuredOf(listDefault).builtinRigs;
     assert.ok(Array.isArray(listDefaultBuiltin));
     assert.equal(listDefaultBuiltin.length, 8);
-    assert.deepEqual(structuredOf(listDefault).workspaceRigs, []);
+    assert.equal(structuredOf(listDefault).dir, undefined);
+    const defaultScanned = workspaceRigsOf(listDefault);
+    assert.equal(defaultScanned.length, 8);
+    assert.ok(defaultScanned.every((rig) =>
+      typeof rig.path === 'string' && rig.path.startsWith('packages/workspace/rigs/') && rig.path.endsWith('/rig.json')));
+    assert.match(textOf(listDefault), /auto-scanned from \.pxs-gen, public\/rigs, packages\/workspace\/rigs/);
 
     const listDir = await callTool(client, 'pxs_list_rigs', { dir: 'packages/workspace/rigs' });
     assert.equal(listDir.isError, undefined);
@@ -315,6 +322,54 @@ test('pxs_open_studio rejects invalid schema and skips unsafe or invalid files d
   }
 });
 
+test('studio and list auto-scan default workspace directories when dir is omitted', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'pxs-mcp-studio-auto-'));
+  const client = startServer(workspace);
+  try {
+    mkdirSync(join(workspace, '.pxs-gen'), { recursive: true });
+    mkdirSync(join(workspace, 'public', 'rigs'), { recursive: true });
+    mkdirSync(join(workspace, 'packages', 'workspace', 'rigs', 'gamma'), { recursive: true });
+    mkdirSync(join(workspace, 'custom'), { recursive: true });
+    copyFileSync(SAMPLE_RIG_PATH, join(workspace, '.pxs-gen', 'alpha.pxsrig'));
+    copyFileSync(SAMPLE_RIG_PATH, join(workspace, 'public', 'rigs', 'beta.rig.json'));
+    copyFileSync(SAMPLE_RIG_PATH, join(workspace, 'packages', 'workspace', 'rigs', 'gamma', 'rig.json'));
+    copyFileSync(SAMPLE_RIG_PATH, join(workspace, 'custom', 'delta.pxsrig'));
+    await initializeClient(client);
+
+    const expectedDefault = [
+      '.pxs-gen/alpha.pxsrig',
+      'packages/workspace/rigs/gamma/rig.json',
+      'public/rigs/beta.rig.json',
+    ];
+    const listed = await callTool(client, 'pxs_list_rigs', {});
+    assert.equal(listed.isError, undefined);
+    assert.equal(structuredOf(listed).dir, undefined);
+    assert.deepEqual(workspaceRigsOf(listed).map((rig) => rig.path), expectedDefault);
+
+    const studio = await callTool(client, 'pxs_open_studio', {});
+    assert.equal(studio.isError, undefined);
+    assert.deepEqual(workspaceRigsOf(studio).map((rig) => rig.path), expectedDefault);
+    assert.match(textOf(studio), /auto-scanned from \.pxs-gen, public\/rigs, packages\/workspace\/rigs/);
+
+    // Explicit dir scans skip dot-directories such as .pxs-gen but include other folders.
+    const explicit = await callTool(client, 'pxs_list_rigs', { dir: '.' });
+    assert.equal(explicit.isError, undefined);
+    assert.deepEqual(
+      workspaceRigsOf(explicit).map((rig) => rig.path).sort(),
+      ['custom/delta.pxsrig', 'packages/workspace/rigs/gamma/rig.json', 'public/rigs/beta.rig.json'],
+    );
+
+    const focused = await callTool(client, 'pxs_open_studio', { path: 'custom/delta.pxsrig' });
+    assert.equal(focused.isError, undefined);
+    const focusedPaths = workspaceRigsOf(focused).map((rig) => rig.path);
+    assert.equal(focusedPaths[0], 'custom/delta.pxsrig');
+    assert.equal(focusedPaths.length, 4);
+  } finally {
+    await client.close();
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
 test('pxs_view_rig_file keeps exact file-entrypoint metadata and returns concise file results', async () => {
   const client = startServer(REPO_ROOT);
   try {
@@ -374,14 +429,14 @@ test('pxs_view_rig_file keeps exact file-entrypoint metadata and returns concise
   }
 });
 
-test('studio.html and file-viewer.html resources are complete, self-contained, and under 200 KB', async () => {
+test('studio.html and file-viewer.html resources are complete, self-contained, and under 250 KB', async () => {
   const client = startServer(REPO_ROOT);
   try {
     await initializeClient(client);
     const listed = resultOf<{
       resources: Array<{ uri: string; mimeType: string; _meta: { ui: { csp: Csp } } }>;
     }>(await client.request('resources/list', {}));
-    for (const uri of [STUDIO_URI, FILE_VIEWER_URI]) {
+    for (const uri of [PREVIEW_CARD_URI, STUDIO_URI, FILE_VIEWER_URI]) {
       const resource = listed.resources.find((candidate) => candidate.uri === uri);
       assert.ok(resource, `resources/list must include ${uri}`);
       assert.equal(resource.mimeType, UI_MIME);
@@ -397,10 +452,33 @@ test('studio.html and file-viewer.html resources are complete, self-contained, a
       assert.deepEqual(content._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
       assert.equal(typeof content.text, 'string');
       assert.match(content.text, /<!DOCTYPE html>/i);
-      assert.ok(Buffer.byteLength(content.text, 'utf8') < MAX_UI_HTML_BYTES, `${uri} must be < 200 KB`);
+      assert.ok(Buffer.byteLength(content.text, 'utf8') < MAX_UI_HTML_BYTES, `${uri} must be < 250 KB`);
       assert.doesNotMatch(content.text, /https?:\/\//i, `${uri} must not reference external URLs`);
       return content.text;
     };
+
+    const previewCard = await readHtml(PREVIEW_CARD_URI);
+    for (const marker of [
+      '<canvas',
+      'rle-b64/1',
+      'ui/initialize',
+      'ui/notifications/initialized',
+      'ui/notifications/size-changed',
+      'ui/message',
+      'Request redraw for this action',
+      'Integrate into project',
+      'Outfit',
+      'Zoom',
+      'Step',
+      'pxs_read_rig',
+      'original',
+      'ember',
+      'frost',
+      'forest',
+    ]) {
+      assert.ok(previewCard.includes(marker), `preview-card.html must include ${marker}`);
+    }
+    assert.match(previewCard, /hostCapabilities/);
 
     const studio = await readHtml(STUDIO_URI);
     for (const marker of [
@@ -410,7 +488,7 @@ test('studio.html and file-viewer.html resources are complete, self-contained, a
       'ui/notifications/initialized',
       'ui/notifications/size-changed',
       'ui/message',
-      'Send feedback to chat',
+      'Refresh',
       'pxs_list_rigs',
       'pxs_read_rig',
       'original',
@@ -421,6 +499,18 @@ test('studio.html and file-viewer.html resources are complete, self-contained, a
       'scale',
       'global',
       'hidden',
+      'Frame Timeline',
+      'Flip L/R',
+      'Weapon',
+      'Headgear',
+      'VFX',
+      'Integration Snippet',
+      'Copy',
+      'Request redraw',
+      'Integrate into project',
+      'buildIntegrationSnippet',
+      'vfx-bank/1',
+      'vfx_slash_arc',
     ]) {
       assert.ok(studio.includes(marker), `studio.html must include ${marker}`);
     }
@@ -445,6 +535,17 @@ test('studio.html and file-viewer.html resources are complete, self-contained, a
       'ember',
       'frost',
       'forest',
+      'Frame Timeline',
+      'Step',
+      'Zoom',
+      'Metadata summary',
+      'Integration Snippet',
+      'Copy',
+      'buildIntegrationSnippet',
+      'Save Default Outfit',
+      'com.google.antigravity/resources/write',
+      'defaultOutfit',
+      '10 MiB',
     ]) {
       assert.ok(fileViewer.includes(marker), `file-viewer.html must include ${marker}`);
     }

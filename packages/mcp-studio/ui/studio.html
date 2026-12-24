@@ -95,8 +95,15 @@
     border-radius: 8px;
     overflow: auto;
   }
-  #sidebar h2 {
-    margin: 0 0 4px;
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  #sidebar h2, #snippet-panel h2 {
+    margin: 0;
     font-size: 11px;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -142,6 +149,31 @@
     max-width: 100%;
     height: auto;
   }
+  #timeline-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  #timeline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+  }
+  .timeline-frame {
+    min-width: 26px;
+    padding: 2px 6px;
+    font-family: var(--font-mono);
+    font-weight: 500;
+  }
+  .timeline-frame.active {
+    background: var(--pxs-accent);
+    color: var(--pxs-accent-fg);
+    border-color: transparent;
+  }
+  #frame-label { font-size: 12px; color: var(--pxs-muted); font-family: var(--font-mono); }
   #controls {
     display: flex;
     flex-wrap: wrap;
@@ -168,6 +200,28 @@
   button { cursor: pointer; font-weight: 600; }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   #play { min-width: 64px; }
+  #snippet-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    background: var(--pxs-surface);
+    border: 1px solid var(--pxs-border);
+    border-radius: 8px;
+  }
+  .snippet {
+    margin: 0;
+    padding: 6px 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--pxs-bg);
+    border: 1px solid var(--pxs-border);
+    border-radius: 6px;
+  }
+  #copy-status { font-size: 12px; color: var(--pxs-muted); }
   footer {
     display: flex;
     flex-wrap: wrap;
@@ -193,17 +247,21 @@
   <div id="layout">
     <nav id="sidebar" aria-label="Rig library">
       <section>
-        <h2>Demo rigs</h2>
+        <div class="section-head"><h2>Demo rigs</h2></div>
         <div id="builtin-list" class="rig-list"></div>
       </section>
       <section>
-        <h2>Workspace rigs</h2>
+        <div class="section-head"><h2>Workspace rigs</h2><button id="refresh" type="button">Refresh</button></div>
         <div id="workspace-list" class="rig-list"></div>
       </section>
     </nav>
     <section id="viewer" aria-label="Rig preview">
       <div id="stage">
         <canvas id="canvas" width="192" height="240" aria-label="Animated PXS-Rig character preview"></canvas>
+      </div>
+      <div id="timeline-wrap">
+        <div id="timeline" role="group" aria-label="Frame Timeline"></div>
+        <span id="frame-label">Frame 0 / 0</span>
       </div>
       <div id="controls">
         <label for="action">Action
@@ -223,8 +281,8 @@
         <label for="outfit">Outfit
           <select id="outfit" aria-label="Outfit selector" disabled></select>
         </label>
-        <label for="scale">Scale
-          <select id="scale" aria-label="Preview scale selector">
+        <label for="scale">Zoom
+          <select id="scale" aria-label="Zoom selector">
             <option value="1">1x</option>
             <option value="2">2x</option>
             <option value="3">3x</option>
@@ -236,11 +294,26 @@
           </select>
         </label>
         <button id="play" type="button" aria-label="Toggle play or pause">Pause</button>
+        <button id="step" type="button" aria-label="Step to next frame">Step</button>
+        <button id="flip" type="button" aria-label="Flip left or right">Flip L/R</button>
+        <label><input type="checkbox" id="show-weapon" /> Weapon</label>
+        <label><input type="checkbox" id="show-headgear" /> Headgear</label>
+        <label><input type="checkbox" id="show-vfx" /> VFX</label>
       </div>
+      <section id="snippet-panel" aria-label="Integration Snippet">
+        <div class="section-head">
+          <h2>Integration Snippet</h2>
+          <button id="copy-snippet" type="button">Copy</button>
+          <span id="copy-status" role="status" aria-live="polite"></span>
+        </div>
+        <pre id="snippet-html" class="snippet"></pre>
+        <pre id="snippet-js" class="snippet"></pre>
+      </section>
     </section>
   </div>
   <footer>
-    <button id="feedback" type="button" hidden disabled>Send feedback to chat</button>
+    <button id="feedback" type="button" hidden disabled>Request redraw</button>
+    <button id="integrate" type="button" hidden disabled>Integrate into project</button>
     <span id="feedback-status" role="status" aria-live="polite"></span>
   </footer>
 </main>
@@ -252,6 +325,10 @@
   const PROTOCOL_VERSION = '2026-01-26';
   const DEFAULT_RIG_ID = 'side_chibi_64_mvp';
   const REQUEST_TIMEOUT_MS = 15000;
+  const INLINED_VFX_BANK = __PXS_VFX_BANK__;
+  const VFX_BANK = INLINED_VFX_BANK && typeof INLINED_VFX_BANK === 'object' && INLINED_VFX_BANK.schemaVersion === 'vfx-bank/1'
+    ? INLINED_VFX_BANK
+    : null;
 
   const els = {
     app: document.getElementById('app'),
@@ -261,13 +338,26 @@
     status: document.getElementById('status'),
     builtinList: document.getElementById('builtin-list'),
     workspaceList: document.getElementById('workspace-list'),
+    refresh: document.getElementById('refresh'),
+    timeline: document.getElementById('timeline'),
+    frameLabel: document.getElementById('frame-label'),
     action: document.getElementById('action'),
     direction: document.getElementById('direction'),
     lut: document.getElementById('lut'),
     outfit: document.getElementById('outfit'),
     scale: document.getElementById('scale'),
     play: document.getElementById('play'),
+    step: document.getElementById('step'),
+    flip: document.getElementById('flip'),
+    weapon: document.getElementById('show-weapon'),
+    headgear: document.getElementById('show-headgear'),
+    vfx: document.getElementById('show-vfx'),
+    snippetHtml: document.getElementById('snippet-html'),
+    snippetJs: document.getElementById('snippet-js'),
+    copySnippet: document.getElementById('copy-snippet'),
+    copyStatus: document.getElementById('copy-status'),
     feedback: document.getElementById('feedback'),
+    integrate: document.getElementById('integrate'),
     feedbackStatus: document.getElementById('feedback-status'),
   };
 
@@ -278,6 +368,7 @@
     directionKey: null,
     lut: 'original',
     outfit: '',
+    flipped: false,
     canMessage: false,
     hostCapabilities: null,
     displayMode: null,
@@ -290,6 +381,8 @@
     focusPath: null,
     listRequested: false,
     loaded: false,
+    timelineCount: 0,
+    snippet: null,
   };
   let player = null;
 
@@ -367,13 +460,17 @@
     const blocked = !Boolean(hostCapabilities?.message) || state.displayMode === 'global';
     if (blocked) {
       state.canMessage = false;
-      els.feedback.hidden = true;
-      els.feedback.disabled = true;
+      for (const button of [els.feedback, els.integrate]) {
+        button.hidden = true;
+        button.disabled = true;
+      }
       els.feedbackStatus.textContent = 'Chat feedback is unavailable in this view.';
     } else if (!state.canMessage || els.feedback.hidden) {
       state.canMessage = true;
-      els.feedback.hidden = false;
-      els.feedback.disabled = false;
+      for (const button of [els.feedback, els.integrate]) {
+        button.hidden = false;
+        button.disabled = false;
+      }
       if (els.feedbackStatus.textContent === 'Chat feedback is unavailable in this view.') {
         els.feedbackStatus.textContent = '';
       }
@@ -451,8 +548,8 @@
     applyListings(sc.builtinRigs, sc.workspaceRigs);
   }
 
-  async function refreshListings() {
-    if (state.listRequested) return;
+  async function refreshListings(force) {
+    if (state.listRequested && !force) return;
     state.listRequested = true;
     try {
       const args = {};
@@ -651,6 +748,73 @@
     els.outfit.disabled = ids.length === 0;
   }
 
+  function setTimelineActive(index) {
+    const children = els.timeline.children || [];
+    for (let i = 0; i < children.length; i++) {
+      if (children[i] && children[i].classList) children[i].classList.toggle('active', i === index);
+    }
+  }
+
+  function selectTimelineFrame(index) {
+    if (!player) return;
+    try {
+      player.seekFrame(index);
+      els.play.textContent = 'Play';
+      els.frameLabel.textContent = 'Frame ' + (index + 1) + ' / ' + player.frameCount();
+      setTimelineActive(index);
+      setStatus('Paused on frame ' + (index + 1), false);
+    } catch (error) {
+      setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
+    }
+  }
+
+  function renderTimeline(count) {
+    state.timelineCount = count;
+    els.timeline.replaceChildren();
+    for (let index = 0; index < count; index++) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'timeline-frame';
+      button.textContent = String(index + 1);
+      button.title = 'Frame ' + (index + 1);
+      button.addEventListener('click', () => selectTimelineFrame(index));
+      els.timeline.appendChild(button);
+    }
+  }
+
+  function onPlayerFrame(index, count) {
+    if (player) els.play.textContent = player.playing ? 'Pause' : 'Play';
+    if (state.timelineCount !== count || (els.timeline.children || []).length !== count) renderTimeline(count);
+    els.frameLabel.textContent = 'Frame ' + (index + 1) + ' / ' + count;
+    setTimelineActive(index);
+  }
+
+  function currentRigId() {
+    if (state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0) return state.rig.id;
+    if (state.source && typeof state.source.id === 'string' && state.source.id.length > 0) return state.source.id;
+    return DEFAULT_RIG_ID;
+  }
+
+  function updateSnippet() {
+    if (!player || !state.rig) {
+      state.snippet = null;
+      els.snippetHtml.textContent = '';
+      els.snippetJs.textContent = '';
+      return;
+    }
+    const snippet = PXSPlayer.buildIntegrationSnippet({
+      id: currentRigId(),
+      action: player.actionName || 'idle',
+      direction: player.directionKey || 'S',
+      palette: player.lut,
+      outfit: player.resolvedOutfit() || 'none',
+      scale: player.scale,
+    });
+    state.snippet = snippet;
+    els.snippetHtml.textContent = snippet.html;
+    els.snippetJs.textContent = snippet.js;
+  }
+
   function renderRig(rig, source) {
     state.rig = rig;
     state.source = source || null;
@@ -667,10 +831,13 @@
       player = new PXSPlayer.RigPlayer(els.canvas, {
         maxScale: 8,
         minScale: 1,
-        onFrame: () => {
-          if (player) els.play.textContent = player.playing ? 'Pause' : 'Play';
-        },
+        vfxBank: VFX_BANK,
+        onFrame: onPlayerFrame,
       });
+      player.showWeapon = Boolean(els.weapon.checked);
+      player.showHeadgear = Boolean(els.headgear.checked);
+      player.showVfx = Boolean(els.vfx.checked);
+      player.flipped = Boolean(state.flipped);
       player.setRig(rig, { lutName: 'original' });
     } catch (error) {
       player = null;
@@ -694,6 +861,9 @@
       + ' · ' + (typeof rig.cell === 'number' ? rig.cell : '?') + 'px · ' + actions.length + ' actions';
 
     els.play.textContent = player.playing ? 'Pause' : 'Play';
+    renderTimeline(player.frameCount());
+    setTimelineActive(player.currentFrameIndex());
+    updateSnippet();
     player.play();
     setStatus('Live preview', false);
     scheduleSizeChanged();
@@ -709,6 +879,7 @@
       state.lut = player.lut;
       els.play.textContent = player.playing ? 'Pause' : 'Play';
       setStatus('Live preview', false);
+      updateSnippet();
     } catch (error) {
       setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
     }
@@ -749,7 +920,7 @@
     if (!player) return;
     const parsed = Number(els.scale.value);
     if (!Number.isFinite(parsed) || parsed < 1) return;
-    player.setScale(parsed);
+    applyPlayerChange(() => player.setScale(parsed));
     scheduleSizeChanged();
   });
 
@@ -759,33 +930,91 @@
     els.play.textContent = player.playing ? 'Pause' : 'Play';
   });
 
+  els.step.addEventListener('click', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.stepFrame(1));
+  });
+
+  els.flip.addEventListener('click', () => {
+    if (!player) return;
+    applyPlayerChange(() => {
+      state.flipped = player.toggleFlip();
+    });
+  });
+
+  els.weapon.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.setShowWeapon(Boolean(els.weapon.checked)));
+  });
+
+  els.headgear.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.setShowHeadgear(Boolean(els.headgear.checked)));
+  });
+
+  els.vfx.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.setShowVfx(Boolean(els.vfx.checked)));
+  });
+
+  els.refresh.addEventListener('click', () => {
+    refreshListings(true);
+  });
+
+  els.copySnippet.addEventListener('click', async () => {
+    if (!state.snippet) return;
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+        throw new Error('clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(state.snippet.html + '\n' + state.snippet.js);
+      els.copyStatus.textContent = 'Copied integration snippet.';
+    } catch (error) {
+      els.copyStatus.textContent = 'Copy failed: ' + (error && error.message ? error.message : 'unknown error');
+    }
+  });
+
   function feedbackMessage() {
-    const rigId = state.rig && typeof state.rig.id === 'string' ? state.rig.id : DEFAULT_RIG_ID;
     const outfit = player && player.resolvedOutfit() ? player.resolvedOutfit() : 'base';
-    return 'PXS Studio feedback: ' + rigId
-      + ' · action=' + (state.actionName || 'idle')
-      + ' · direction=' + (state.directionKey || 'single')
-      + ' · LUT=' + state.lut
-      + ' · outfit=' + outfit
-      + ' · scale=' + (player ? player.scale : state.scale || 1) + 'x';
+    return 'Request redraw: rigId=' + currentRigId()
+      + ' action=' + (state.actionName || 'idle')
+      + ' direction=' + (state.directionKey || 'single')
+      + ' LUT=' + state.lut
+      + ' outfit=' + outfit
+      + ' scale=' + (player ? player.scale : 1) + 'x';
   }
 
-  els.feedback.addEventListener('click', async () => {
+  function integrateMessage() {
+    const snippet = state.snippet;
+    const html = snippet ? snippet.html : '';
+    return 'Integrate into project: rigId=' + currentRigId()
+      + (html ? ' — embed ' + html : ' — embed a <pxs-rig> element')
+      + ' or call mountRig(canvas, bundle, options); see the Integration Snippet panel.';
+  }
+
+  async function sendChatMessage(text) {
     if (!state.canMessage) return;
     els.feedback.disabled = true;
+    els.integrate.disabled = true;
     els.feedbackStatus.textContent = 'Sending…';
     try {
       await request('ui/message', {
         role: 'user',
-        content: [{ type: 'text', text: feedbackMessage() }],
+        content: [{ type: 'text', text }],
       });
       els.feedbackStatus.textContent = 'Sent to chat.';
-      if (state.canMessage) els.feedback.disabled = false;
     } catch (error) {
       els.feedbackStatus.textContent = 'Failed to send feedback: ' + (error && error.message ? error.message : 'unknown error');
-      if (state.canMessage) els.feedback.disabled = false;
+    } finally {
+      if (state.canMessage) {
+        els.feedback.disabled = false;
+        els.integrate.disabled = false;
+      }
     }
-  });
+  }
+
+  els.feedback.addEventListener('click', () => sendChatMessage(feedbackMessage()));
+  els.integrate.addEventListener('click', () => sendChatMessage(integrateMessage()));
 })();
 </script>
 </body>

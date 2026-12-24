@@ -108,6 +108,17 @@ function assertOutfitPixels(imageData: ImageData | undefined, label: string): vo
   );
 }
 
+function imageSignature(imageData: ImageData | undefined): string {
+  if (!imageData) return '';
+  let hash = 2166136261;
+  const data = imageData.data;
+  for (let i = 0; i < data.length; i++) {
+    hash ^= data[i]!;
+    hash = Math.imul(hash, 16777619);
+  }
+  return String(hash >>> 0);
+}
+
 test('shared player decodes raw-b64/1 and rle-b64/1 indices', () => {
   const raw = decodeIndices({ codec: 'raw-b64/1', indices: base64OfBytes([1, 2, 3, 4]) }, 4);
   assert.deepEqual([...raw], [1, 2, 3, 4]);
@@ -379,6 +390,10 @@ interface StubContext {
   drawImage: (source: StubElement, dx: number, dy: number, dw: number, dh: number) => void;
   createImageData: (width: number, height: number) => ImageData;
   putImageData: (image: ImageData) => void;
+  save: () => void;
+  restore: () => void;
+  translate: (x: number, y: number) => void;
+  scale: (x: number, y: number) => void;
 }
 
 class StubElement {
@@ -390,6 +405,7 @@ class StubElement {
   value = '';
   disabled = false;
   hidden = false;
+  checked = false;
   width = 0;
   height = 0;
   title = '';
@@ -401,6 +417,7 @@ class StubElement {
   scrollWidth = 360;
   scrollHeight = 240;
   draws: Array<{ source: StubElement; dx: number; dy: number; dw: number; dh: number }> = [];
+  ops: string[] = [];
   lastSource: StubElement | null = null;
   imageData: ImageData | null = null;
   private ctx: StubContext | null = null;
@@ -450,6 +467,18 @@ class StubElement {
         putImageData(image: ImageData) {
           canvas.imageData = image;
         },
+        save() {
+          canvas.ops.push('save');
+        },
+        restore() {
+          canvas.ops.push('restore');
+        },
+        translate(x: number, y: number) {
+          canvas.ops.push(`translate:${x},${y}`);
+        },
+        scale(x: number, y: number) {
+          canvas.ops.push(`scale:${x},${y}`);
+        },
       };
     }
     return this.ctx;
@@ -477,6 +506,7 @@ interface Harness {
   elements: Map<string, StubElement>;
   posted: Array<{ message: PostedMessage; at: number }>;
   requests: Array<{ method: string; params: Record<string, unknown> }>;
+  clipboard: string[];
   deliver: (data: unknown) => void;
   flush: () => Promise<void>;
   flushRaf: (steps?: number) => void;
@@ -587,6 +617,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
   };
 
   const rafQueue: Array<{ id: number; cb: (timestamp: number) => void }> = [];
+  const clipboard: string[] = [];
   let rafId = 1;
   let timeoutId = 1;
   const sandbox: Record<string, unknown> = {
@@ -613,7 +644,13 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
       observe(): void {}
       disconnect(): void {}
     },
-    navigator: { clipboard: { writeText: async () => {} } },
+    navigator: {
+      clipboard: {
+        writeText: async (text: string) => {
+          clipboard.push(String(text));
+        },
+      },
+    },
     console,
   };
   const context = vm.createContext(sandbox);
@@ -638,7 +675,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
     }
   }
 
-  return { elements, posted, requests, deliver, flush, flushRaf, context };
+  return { elements, posted, requests, clipboard, deliver, flush, flushRaf, context };
 }
 
 async function runPreview(options: HarnessHostOptions & { rig?: RigBundle } = {}): Promise<Harness> {
@@ -754,6 +791,7 @@ test('preview-card gates chat feedback on hostCapabilities.message object and di
     });
     const feedback = harness.elements.get('feedback')!;
     assert.equal(feedback.disabled, !entry.enabled, JSON.stringify(entry));
+    assert.equal(harness.elements.get('integrate')!.disabled, !entry.enabled, JSON.stringify(entry));
     if (!entry.enabled) {
       assert.equal(harness.elements.get('feedback-status')!.textContent, 'Chat feedback is unavailable in this view.');
     }
@@ -769,6 +807,8 @@ test('studio renders defaultOutfit frames, gates feedback in aux_pane vs global,
   const feedback = aux.elements.get('feedback')!;
   assert.equal(feedback.hidden, false, 'aux_pane with message object shows feedback');
   assert.equal(feedback.disabled, false);
+  assert.equal(aux.elements.get('integrate')!.hidden, false, 'aux_pane shows Integrate into project');
+  assert.equal(aux.elements.get('integrate')!.disabled, false);
   feedback.dispatch('click');
   await aux.flush();
   const messages = requestParams(aux, 'ui/message');
@@ -783,11 +823,15 @@ test('studio renders defaultOutfit frames, gates feedback in aux_pane vs global,
   const global = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'global' } });
   assert.equal(global.elements.get('feedback')!.hidden, true);
   assert.equal(global.elements.get('feedback')!.disabled, true);
+  assert.equal(global.elements.get('integrate')!.hidden, true);
+  assert.equal(global.elements.get('integrate')!.disabled, true);
 
   const missing = await runStudio({ hostCapabilities: {}, hostContext: { displayMode: 'aux_pane' } });
   assert.equal(missing.elements.get('feedback')!.hidden, true);
+  assert.equal(missing.elements.get('integrate')!.hidden, true);
   const falseCap = await runStudio({ hostCapabilities: { message: false }, hostContext: { displayMode: 'aux_pane' } });
   assert.equal(falseCap.elements.get('feedback')!.hidden, true);
+  assert.equal(falseCap.elements.get('integrate')!.hidden, true);
 
   // Studio falls back to tool-result listings and still loads the default rig via pxs_read_rig.
   const init = requestParams(aux, 'ui/initialize')[0]!;
@@ -858,11 +902,282 @@ test('file-viewer reads base64 via resources/read, renders defaultOutfit, and ga
   const gated = await runFileViewer({ hostContext: { displayMode: 'inline' }, file });
   assert.equal(gated.elements.get('save-outfit')!.hidden, true);
   assert.equal(gated.elements.get('save-outfit')!.disabled, true);
+  const writeFalse = await runFileViewer({ hostContext: { 'com.google.antigravity/resources': { write: false } }, file });
+  assert.equal(writeFalse.elements.get('save-outfit')!.hidden, true);
+  assert.equal(writeFalse.elements.get('save-outfit')!.disabled, true);
+
+  // Write failures surface the real host error text.
+  const failedWrite = await runFileViewer({
+    hostContext: { 'com.google.antigravity/resources': { write: true } },
+    file,
+    onRequest(method) {
+      if (method === 'com.google.antigravity/resources/write') {
+        return { error: { code: -32603, message: 'disk is read-only' } };
+      }
+      return undefined;
+    },
+  });
+  failedWrite.elements.get('save-outfit')!.dispatch('click');
+  await failedWrite.flush();
+  assert.match(failedWrite.elements.get('save-status')!.textContent, /disk is read-only/);
 
   // Base64/JSON error handling keeps the real error text.
   const bad = await runFileViewer({ hostContext: {}, file, fileBlob: base64OfText('{not-json') });
   assert.equal(bad.elements.get('error')!.hidden, false);
   assert.match(bad.elements.get('error')!.textContent, /Invalid JSON/);
+});
+
+test('preview-card exposes outfit, zoom, step controls and both ui/message buttons with current state', async () => {
+  const harness = await runPreview({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'inline' } });
+  const { elements } = harness;
+  const canvas = elements.get('canvas')!;
+  assert.equal(elements.get('outfit')!.value, 'adventurer_tunic', 'outfit select starts on the resolved defaultOutfit');
+  assert.equal(elements.get('outfit')!.disabled, false);
+
+  const originalColors = [...uniqueOpaqueRgb(canvas.lastSource?.imageData || undefined)].sort().join('|');
+  elements.get('lut')!.value = 'ember';
+  elements.get('lut')!.dispatch('change');
+  await harness.flush();
+  const emberColors = [...uniqueOpaqueRgb(canvas.lastSource?.imageData || undefined)].sort().join('|');
+  assert.notEqual(emberColors, originalColors, 'LUT change must alter the rendered palette');
+  elements.get('lut')!.value = 'original';
+  elements.get('lut')!.dispatch('change');
+  await harness.flush();
+
+  elements.get('outfit')!.value = 'base';
+  elements.get('outfit')!.dispatch('change');
+  await harness.flush();
+  const baseColors = uniqueOpaqueRgb(canvas.lastSource?.imageData || undefined);
+  assert.ok(baseColors.has(BASE_ONLY_RGB.join(',')), 'base outfit shows base strip palette');
+  assert.ok(!baseColors.has(OUTFIT_RGB.join(',')), 'base outfit must not show outfit palette');
+  elements.get('outfit')!.value = 'adventurer_tunic';
+  elements.get('outfit')!.dispatch('change');
+  await harness.flush();
+  assertOutfitPixels(canvas.lastSource?.imageData || undefined, 'preview-card outfit restore');
+
+  const sizesBefore = harness.posted.filter((entry) => entry.message?.method === 'ui/notifications/size-changed').length;
+  elements.get('scale')!.value = '8';
+  elements.get('scale')!.dispatch('change');
+  harness.flushRaf(1);
+  assert.equal(canvas.width, 64 * 8);
+  assert.equal(canvas.height, 80 * 8);
+  assert.ok(harness.posted.filter((entry) => entry.message?.method === 'ui/notifications/size-changed').length > sizesBefore);
+
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 1 / 4');
+  elements.get('step')!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('play')!.textContent, 'Play');
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4');
+  elements.get('play')!.dispatch('click');
+  assert.equal(elements.get('play')!.textContent, 'Pause');
+
+  elements.get('action')!.value = 'run';
+  elements.get('action')!.dispatch('change');
+  await harness.flush();
+  elements.get('lut')!.value = 'frost';
+  elements.get('lut')!.dispatch('change');
+  await harness.flush();
+  elements.get('feedback')!.dispatch('click');
+  await harness.flush();
+  let messages = requestParams(harness, 'ui/message');
+  assert.equal(messages.length, 1);
+  assert.ok(Array.isArray(messages[0]!.content));
+  const redrawText = String(asRecord((messages[0]!.content as unknown[])[0]).text);
+  assert.match(redrawText, /Request redraw for this action/);
+  assert.match(redrawText, /rigId=side_chibi_64_mvp/);
+  assert.match(redrawText, /action=run/);
+  assert.match(redrawText, /direction=single/);
+  assert.match(redrawText, /LUT=frost/);
+  assert.match(redrawText, /outfit=adventurer_tunic/);
+
+  elements.get('integrate')!.dispatch('click');
+  await harness.flush();
+  messages = requestParams(harness, 'ui/message');
+  assert.equal(messages.length, 2);
+  assert.ok(Array.isArray(messages[1]!.content));
+  const integrateText = String(asRecord((messages[1]!.content as unknown[])[0]).text);
+  assert.match(integrateText, /Integrate into project/);
+  assert.match(integrateText, /rigId=side_chibi_64_mvp/);
+  assert.match(integrateText, /<pxs-rig>|mountRig/);
+  assert.equal(elements.get('feedback-status')!.textContent, 'Sent to chat.');
+});
+
+test('studio timeline pauses on frame click, supports step/flip/zoom, refresh, snippet copy, and integrate chat', async () => {
+  const harness = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'aux_pane' } });
+  const { elements } = harness;
+  const canvas = elements.get('canvas')!;
+  const timeline = elements.get('timeline')!;
+  assert.equal(timeline.children.length, 4, 'timeline renders one button per frame');
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 1 / 4');
+
+  timeline.children[2]!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('play')!.textContent, 'Play', 'timeline click pauses playback');
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 3 / 4', 'timeline click jumps to the selected frame');
+  assert.equal(elements.get('status')!.textContent, 'Paused on frame 3');
+
+  elements.get('step')!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 4 / 4');
+  assert.equal(elements.get('play')!.textContent, 'Play');
+
+  elements.get('play')!.dispatch('click');
+  assert.equal(elements.get('play')!.textContent, 'Pause');
+
+  canvas.ops.length = 0;
+  elements.get('flip')!.dispatch('click');
+  await harness.flush();
+  assert.ok(canvas.ops.includes('scale:-1,1'), 'Flip L/R must mirror the canvas horizontally');
+  canvas.ops.length = 0;
+  elements.get('flip')!.dispatch('click');
+  await harness.flush();
+  assert.ok(!canvas.ops.includes('scale:-1,1'), 'second Flip L/R restores normal orientation');
+
+  elements.get('scale')!.value = '8';
+  elements.get('scale')!.dispatch('change');
+  await harness.flush();
+  assert.equal(canvas.width, 64 * 8);
+  assert.equal(canvas.height, 80 * 8);
+
+  const listCallsBefore = requestParams(harness, 'tools/call').filter((params) => params.name === 'pxs_list_rigs').length;
+  elements.get('refresh')!.dispatch('click');
+  await harness.flush();
+  const listCallsAfter = requestParams(harness, 'tools/call').filter((params) => params.name === 'pxs_list_rigs').length;
+  assert.equal(listCallsAfter, listCallsBefore + 1, 'Refresh calls app-only pxs_list_rigs');
+
+  const snippetHtml = elements.get('snippet-html')!.textContent;
+  assert.match(
+    snippetHtml,
+    /<pxs-rig id="pxs-rig-side_chibi_64_mvp" src="\/api\/rigs\/side_chibi_64_mvp" action="idle" direction="S" palette="original" outfit="adventurer_tunic" scale="8"><\/pxs-rig>/,
+  );
+  const snippetJs = elements.get('snippet-js')!.textContent;
+  assert.match(snippetJs, /import \{ loadRig, mountRig \} from 'pxs-gen';/);
+  assert.match(snippetJs, /mountRig\(canvas, bundle, \{ action: "idle", direction: "S", palette: "original", outfit: "adventurer_tunic", scale: 8 \}\);/);
+
+  elements.get('copy-snippet')!.dispatch('click');
+  await harness.flush();
+  assert.equal(harness.clipboard.length, 1);
+  assert.ok(harness.clipboard[0]!.includes(snippetHtml));
+  assert.ok(harness.clipboard[0]!.includes(snippetJs));
+  assert.equal(elements.get('copy-status')!.textContent, 'Copied integration snippet.');
+
+  elements.get('action')!.value = 'run';
+  elements.get('action')!.dispatch('change');
+  await harness.flush();
+  elements.get('lut')!.value = 'ember';
+  elements.get('lut')!.dispatch('change');
+  await harness.flush();
+  elements.get('outfit')!.value = 'base';
+  elements.get('outfit')!.dispatch('change');
+  await harness.flush();
+  assert.match(elements.get('snippet-html')!.textContent, /action="run" direction="S" palette="ember" outfit="none" scale="8"/);
+
+  elements.get('integrate')!.dispatch('click');
+  await harness.flush();
+  const messages = requestParams(harness, 'ui/message');
+  assert.equal(messages.length, 1);
+  assert.ok(Array.isArray(messages[0]!.content));
+  const integrateText = String(asRecord((messages[0]!.content as unknown[])[0]).text);
+  assert.match(integrateText, /Integrate into project/);
+  assert.match(integrateText, /rigId=side_chibi_64_mvp/);
+  assert.match(integrateText, /<pxs-rig/);
+});
+
+test('studio Weapon, Headgear, and VFX toggles render gear and taxonomy.vfxRefs overlays', async () => {
+  const harness = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'aux_pane' } });
+  const { elements } = harness;
+  const canvas = elements.get('canvas')!;
+  assertOutfitPixels(canvas.lastSource?.imageData || undefined, 'studio before weapon');
+  const baseSignature = imageSignature(canvas.lastSource?.imageData || undefined);
+  const weapon = elements.get('show-weapon')!;
+  weapon.checked = true;
+  weapon.dispatch('change');
+  await harness.flush();
+  const weaponSignature = imageSignature(canvas.lastSource?.imageData || undefined);
+  assert.notEqual(weaponSignature, baseSignature, 'Weapon toggle must render the rig weapon overlay');
+  weapon.checked = false;
+  weapon.dispatch('change');
+  await harness.flush();
+  assert.equal(imageSignature(canvas.lastSource?.imageData || undefined), baseSignature);
+
+  elements.get('action')!.value = 'cast';
+  elements.get('action')!.dispatch('change');
+  await harness.flush();
+  const castSignature = imageSignature(canvas.lastSource?.imageData || undefined);
+  const vfx = elements.get('show-vfx')!;
+  vfx.checked = true;
+  vfx.dispatch('change');
+  await harness.flush();
+  assert.notEqual(imageSignature(canvas.lastSource?.imageData || undefined), castSignature, 'VFX toggle must render taxonomy.vfxRefs overlays');
+
+  const cozy = await runStudio({
+    rig: loadRig(COZY_PILOT_RIG_PATH),
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane' },
+  });
+  const cozyCanvas = cozy.elements.get('canvas')!;
+  const cozyBase = imageSignature(cozyCanvas.lastSource?.imageData || undefined);
+  const headgear = cozy.elements.get('show-headgear')!;
+  headgear.checked = true;
+  headgear.dispatch('change');
+  await cozy.flush();
+  assert.notEqual(imageSignature(cozyCanvas.lastSource?.imageData || undefined), cozyBase, 'Headgear toggle must render the rig hat overlay');
+});
+
+test('file-viewer renders metadata, timeline, zoom, step, and copyable integration snippet', async () => {
+  const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
+  const harness = await runFileViewer({ hostContext: { displayMode: 'inline' }, file });
+  const { elements } = harness;
+  assert.equal(elements.get('status')!.textContent, 'Live preview');
+  const metadata = elements.get('metadata')!.textContent;
+  assert.match(metadata, /File: hero\.pxsrig/);
+  assert.match(metadata, /ID: side_chibi_64_mvp/);
+  assert.match(metadata, /Schema: pxs-rig-character\/1/);
+  assert.match(metadata, /Profile: /);
+  assert.match(metadata, /Cell: 64px/);
+  assert.match(metadata, /Viewport: 64x80/);
+  assert.match(metadata, /Actions \(14\): idle, walk/);
+  assert.match(metadata, /Outfits \(1\): adventurer_tunic/);
+  assert.match(metadata, /Default outfit: adventurer_tunic/);
+
+  const canvas = elements.get('canvas')!;
+  const timeline = elements.get('timeline')!;
+  assert.equal(timeline.children.length, 4);
+  timeline.children[1]!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('play')!.textContent, 'Play');
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4');
+  elements.get('step')!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 3 / 4');
+  elements.get('play')!.dispatch('click');
+  assert.equal(elements.get('play')!.textContent, 'Pause');
+
+  elements.get('scale')!.value = '8';
+  elements.get('scale')!.dispatch('change');
+  await harness.flush();
+  assert.equal(canvas.width, 64 * 8);
+  assert.equal(canvas.height, 80 * 8);
+
+  const snippetHtml = elements.get('snippet-html')!.textContent;
+  assert.match(
+    snippetHtml,
+    /<pxs-rig id="pxs-rig-side_chibi_64_mvp" src="\/api\/rigs\/side_chibi_64_mvp" action="idle" direction="S" palette="original" outfit="adventurer_tunic" scale="8"><\/pxs-rig>/,
+  );
+  assert.match(
+    elements.get('snippet-js')!.textContent,
+    /mountRig\(canvas, bundle, \{ action: "idle", direction: "S", palette: "original", outfit: "adventurer_tunic", scale: 8 \}\);/,
+  );
+  elements.get('copy-snippet')!.dispatch('click');
+  await harness.flush();
+  assert.equal(harness.clipboard.length, 1);
+  assert.ok(harness.clipboard[0]!.includes(snippetHtml));
+  assert.equal(elements.get('copy-status')!.textContent, 'Copied integration snippet.');
+
+  elements.get('lut')!.value = 'forest';
+  elements.get('lut')!.dispatch('change');
+  await harness.flush();
+  assert.match(elements.get('snippet-html')!.textContent, /palette="forest"/);
 });
 
 test('built views fill the viewport and preview-card card uses border-box width 100%', async () => {

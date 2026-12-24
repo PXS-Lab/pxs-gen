@@ -118,6 +118,7 @@
   }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   #play { min-width: 64px; }
+  #frame-label { font-size: 12px; color: var(--pxs-muted); font-family: var(--font-mono); }
   footer {
     display: flex;
     flex-wrap: wrap;
@@ -158,10 +159,28 @@
         <option value="forest">forest</option>
       </select>
     </label>
+    <label for="outfit">Outfit
+      <select id="outfit" aria-label="Outfit selector" disabled></select>
+    </label>
+    <label for="scale">Zoom
+      <select id="scale" aria-label="Zoom selector">
+        <option value="1">1x</option>
+        <option value="2">2x</option>
+        <option value="3">3x</option>
+        <option value="4">4x</option>
+        <option value="5">5x</option>
+        <option value="6">6x</option>
+        <option value="7">7x</option>
+        <option value="8">8x</option>
+      </select>
+    </label>
     <button id="play" type="button" aria-label="Toggle play or pause">Pause</button>
+    <button id="step" type="button" aria-label="Step to next frame">Step</button>
+    <span id="frame-label">Frame 0 / 0</span>
   </div>
   <footer>
-    <button id="feedback" type="button">Send feedback to chat</button>
+    <button id="feedback" type="button">Request redraw for this action</button>
+    <button id="integrate" type="button">Integrate into project</button>
     <span id="feedback-status" role="status" aria-live="polite"></span>
   </footer>
 </main>
@@ -183,8 +202,13 @@
     action: document.getElementById('action'),
     direction: document.getElementById('direction'),
     lut: document.getElementById('lut'),
+    outfit: document.getElementById('outfit'),
+    scale: document.getElementById('scale'),
     play: document.getElementById('play'),
+    step: document.getElementById('step'),
+    frameLabel: document.getElementById('frame-label'),
     feedback: document.getElementById('feedback'),
+    integrate: document.getElementById('integrate'),
     feedbackStatus: document.getElementById('feedback-status'),
   };
 
@@ -194,6 +218,7 @@
     actionName: null,
     directionKey: null,
     lut: 'original',
+    outfit: '',
     canMessage: false,
     hostCapabilities: null,
     displayMode: null,
@@ -280,6 +305,7 @@
     const canMessage = Boolean(state.hostCapabilities?.message) && state.displayMode !== 'global';
     state.canMessage = canMessage;
     els.feedback.disabled = !canMessage;
+    els.integrate.disabled = !canMessage;
     if (!canMessage) {
       els.feedbackStatus.textContent = 'Chat feedback is unavailable in this view.';
     } else if (els.feedbackStatus.textContent === 'Chat feedback is unavailable in this view.') {
@@ -431,11 +457,45 @@
     }
   }
 
+  function syncOutfitOptions() {
+    const rig = state.rig;
+    const ids = player ? player.outfits() : [];
+    els.outfit.replaceChildren();
+    const base = document.createElement('option');
+    base.value = 'base';
+    base.textContent = 'Base';
+    els.outfit.appendChild(base);
+    for (const id of ids) {
+      const option = document.createElement('option');
+      option.value = id;
+      const info = rig && rig.outfits ? rig.outfits[id] : null;
+      option.textContent = info && typeof info.label === 'string' && info.label.length > 0 ? info.label : id;
+      els.outfit.appendChild(option);
+    }
+    const resolved = player ? player.resolvedOutfit() : '';
+    let selected = 'base';
+    if (state.outfit === 'base') selected = 'base';
+    else if (state.outfit && ids.includes(state.outfit)) selected = state.outfit;
+    else if (resolved && ids.includes(resolved)) selected = resolved;
+    els.outfit.value = selected;
+    els.outfit.disabled = ids.length === 0;
+  }
+
+  function updatePlayLabel() {
+    els.play.textContent = player && player.playing ? 'Pause' : 'Play';
+  }
+
+  function onPlayerFrame(index, count) {
+    updatePlayLabel();
+    els.frameLabel.textContent = 'Frame ' + (index + 1) + ' / ' + count;
+  }
+
   function renderRig(rig, source) {
     state.rig = rig;
     state.source = source || null;
     state.loaded = true;
     state.loadStarted = true;
+    state.outfit = '';
     const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
     if (actions.length === 0) {
       setStatus('Error: rig has no actions', true);
@@ -443,10 +503,9 @@
     }
     try {
       player = new PXSPlayer.RigPlayer(els.canvas, {
-        maxScale: 6,
-        onFrame: () => {
-          if (player) els.play.textContent = player.playing ? 'Pause' : 'Play';
-        },
+        maxScale: 8,
+        minScale: 1,
+        onFrame: onPlayerFrame,
       });
       player.setRig(rig, { lutName: 'original' });
     } catch (error) {
@@ -467,6 +526,8 @@
     els.action.value = state.actionName || '';
     els.lut.value = state.lut;
     syncDirectionOptions();
+    syncOutfitOptions();
+    els.scale.value = String(player.scale);
 
     els.title.textContent = typeof rig.id === 'string' && rig.id.length > 0
       ? rig.id
@@ -474,7 +535,7 @@
     setSub((typeof rig.profile === 'string' ? rig.profile : 'rig')
       + ' · ' + (typeof rig.cell === 'number' ? rig.cell : '?') + 'px · ' + actions.length + ' actions');
 
-    els.play.textContent = player.playing ? 'Pause' : 'Play';
+    updatePlayLabel();
     player.play();
     setStatus('Live preview', false);
     scheduleSizeChanged();
@@ -488,7 +549,7 @@
       state.actionName = player.actionName;
       state.directionKey = player.directionKey;
       state.lut = player.lut;
-      els.play.textContent = player.playing ? 'Pause' : 'Play';
+      updatePlayLabel();
       setStatus('Live preview', false);
     } catch (error) {
       setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
@@ -500,6 +561,7 @@
     applyPlayerChange(() => {
       player.selectAction(els.action.value);
       syncDirectionOptions();
+      syncOutfitOptions();
     });
   });
 
@@ -513,37 +575,83 @@
     applyPlayerChange(() => player.selectLut(els.lut.value));
   });
 
+  els.outfit.addEventListener('change', () => {
+    if (!player) return;
+    state.outfit = els.outfit.value;
+    applyPlayerChange(() => {
+      player.selectOutfit(state.outfit);
+      syncOutfitOptions();
+    });
+  });
+
+  els.scale.addEventListener('change', () => {
+    if (!player) return;
+    const parsed = Number(els.scale.value);
+    if (!Number.isFinite(parsed) || parsed < 1) return;
+    applyPlayerChange(() => player.setScale(parsed));
+    scheduleSizeChanged();
+  });
+
   els.play.addEventListener('click', () => {
     if (!player) return;
     player.toggle();
-    els.play.textContent = player.playing ? 'Pause' : 'Play';
+    updatePlayLabel();
   });
 
-  function feedbackMessage() {
-    const rigId = state.rig && typeof state.rig.id === 'string' ? state.rig.id : DEFAULT_RIG_ID;
-    const action = state.actionName || 'idle';
-    const direction = state.directionKey || 'single';
-    const outfit = player && player.resolvedOutfit() ? player.resolvedOutfit() : 'base';
-    return 'PXS-Rig preview feedback: ' + rigId + ' · action=' + action + ' · direction=' + direction
-      + ' · LUT=' + state.lut + ' · outfit=' + outfit;
+  els.step.addEventListener('click', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.stepFrame(1));
+  });
+
+  function currentRigId() {
+    return state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0 ? state.rig.id : DEFAULT_RIG_ID;
   }
 
-  els.feedback.addEventListener('click', async () => {
+  function currentOutfit() {
+    return player && player.resolvedOutfit() ? player.resolvedOutfit() : 'base';
+  }
+
+  function redrawMessage() {
+    return 'Request redraw for this action: rigId=' + currentRigId()
+      + ' action=' + (state.actionName || 'idle')
+      + ' direction=' + (state.directionKey || 'single')
+      + ' LUT=' + state.lut
+      + ' outfit=' + currentOutfit();
+  }
+
+  function integrateMessage() {
+    return 'Integrate into project: rigId=' + currentRigId()
+      + ' action=' + (state.actionName || 'idle')
+      + ' direction=' + (state.directionKey || 'S')
+      + ' palette=' + state.lut
+      + ' outfit=' + (player && player.resolvedOutfit() ? player.resolvedOutfit() : 'none')
+      + ' scale=' + (player ? player.scale : 4)
+      + ' — embed a <pxs-rig> element or call mountRig(canvas, bundle, options) with these settings.';
+  }
+
+  async function sendChatMessage(text) {
     if (!state.canMessage) return;
     els.feedback.disabled = true;
+    els.integrate.disabled = true;
     els.feedbackStatus.textContent = 'Sending…';
     try {
       await request('ui/message', {
         role: 'user',
-        content: [{ type: 'text', text: feedbackMessage() }],
+        content: [{ type: 'text', text }],
       });
       els.feedbackStatus.textContent = 'Sent to chat.';
-      if (state.canMessage) els.feedback.disabled = false;
     } catch (error) {
       els.feedbackStatus.textContent = 'Failed to send feedback: ' + (error && error.message ? error.message : 'unknown error');
-      if (state.canMessage) els.feedback.disabled = false;
+    } finally {
+      if (state.canMessage) {
+        els.feedback.disabled = false;
+        els.integrate.disabled = false;
+      }
     }
-  });
+  }
+
+  els.feedback.addEventListener('click', () => sendChatMessage(redrawMessage()));
+  els.integrate.addEventListener('click', () => sendChatMessage(integrateMessage()));
 })();
 </script>
 </body>

@@ -47,6 +47,7 @@ interface WorkspaceRigSummary {
 }
 
 const RIG_SCAN_EXTENSIONS = ['.json', '.rig.json', '.pxsrig'];
+const DEFAULT_WORKSPACE_SCAN_DIRS = ['.pxs-gen', 'public/rigs', 'packages/workspace/rigs'];
 const MAX_SCAN_DEPTH = 4;
 const MAX_WORKSPACE_RIGS = 50;
 
@@ -386,6 +387,30 @@ function summarizeWorkspaceRig(loaded: RigLoadSuccess, path: string): WorkspaceR
   };
 }
 
+function scanDefaultWorkspaceRigs(workspaceRoot: string): WorkspaceRigSummary[] {
+  const rigs: WorkspaceRigSummary[] = [];
+  const seenPaths = new Set<string>();
+  const seenDirs = new Set<string>();
+  for (const relDir of DEFAULT_WORKSPACE_SCAN_DIRS) {
+    let resolved: { ok: true; root: string; dir: string } | RigLoadFailure;
+    try {
+      resolved = resolveWorkspaceDir(relDir, workspaceRoot);
+    } catch {
+      continue;
+    }
+    if (!resolved.ok || seenDirs.has(resolved.dir)) continue;
+    seenDirs.add(resolved.dir);
+    for (const rig of scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, workspaceRoot)) {
+      if (seenPaths.has(rig.path)) continue;
+      seenPaths.add(rig.path);
+      rigs.push(rig);
+      if (rigs.length >= MAX_WORKSPACE_RIGS) break;
+    }
+  }
+  rigs.sort((a, b) => a.path.localeCompare(b.path));
+  return rigs;
+}
+
 function callOpenStudio(args: Record<string, unknown>, ctx: ToolCallContext): ToolCallResult {
   const invalid = rejectUnknownArgs(args, ['path', 'dir']);
   if (invalid) return invalid;
@@ -400,16 +425,19 @@ function callOpenStudio(args: Record<string, unknown>, ctx: ToolCallContext): To
     focus = summarizeWorkspaceRig(loaded, args.path);
   }
   let workspaceRigs: WorkspaceRigSummary[] = [];
-  if (typeof args.dir === 'string') {
+  const explicitDir = typeof args.dir === 'string';
+  if (explicitDir) {
     const err = validateStudioArg(args.dir, 'dir', ctx.workspaceRoot);
     if (err) return err;
-    const resolved = resolveWorkspaceDir(args.dir, ctx.workspaceRoot);
+    const resolved = resolveWorkspaceDir(args.dir as string, ctx.workspaceRoot);
     if (!resolved.ok) return errorResult(resolved.code, resolved.message);
     workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot);
+  } else {
+    workspaceRigs = scanDefaultWorkspaceRigs(ctx.workspaceRoot);
   }
   if (focus) {
     const focused = focus;
-    if (!workspaceRigs.some((rig) => rig.path === focused.path)) workspaceRigs.unshift(focused);
+    workspaceRigs = [focused, ...workspaceRigs.filter((rig) => rig.path !== focused.path)];
   }
   const builtinRigs = listBuiltinRigs(ctx.pluginRoot);
   const lines = [
@@ -418,12 +446,14 @@ function callOpenStudio(args: Record<string, unknown>, ctx: ToolCallContext): To
     `Built-in demo rigs (${builtinRigs.length}): ${builtinRigs.map((rig) => rig.id).join(', ') || 'none'} (default ${DEFAULT_RIG_ID}).`,
   ];
   if (focus) lines.push(`Focused rig: ${focus.path}`);
-  if (typeof args.dir === 'string') {
+  if (explicitDir) {
     lines.push(`Workspace rig directory: ${args.dir} (${workspaceRigs.length} rig(s))`);
-    if (workspaceRigs.length > 0) {
-      const shown = workspaceRigs.slice(0, 12).map((rig) => rig.path).join(', ');
-      lines.push(`Workspace rigs: ${shown}${workspaceRigs.length > 12 ? ', ...' : ''}`);
-    }
+  } else {
+    lines.push(`Workspace rigs auto-scanned from ${DEFAULT_WORKSPACE_SCAN_DIRS.join(', ')} (${workspaceRigs.length} rig(s)).`);
+  }
+  if (workspaceRigs.length > 0) {
+    const shown = workspaceRigs.slice(0, 12).map((rig) => rig.path).join(', ');
+    lines.push(`Workspace rigs: ${shown}${workspaceRigs.length > 12 ? ', ...' : ''}`);
   }
   return textResult(lines.join('\n'), {
     resourceUri: UI_RESOURCE_URIS.studio,
@@ -443,17 +473,22 @@ function callListRigs(args: Record<string, unknown>, ctx: ToolCallContext): Tool
   const typeError = validateStringArgs(args, ['dir']);
   if (typeError) return typeError;
   let workspaceRigs: WorkspaceRigSummary[] = [];
-  if (typeof args.dir === 'string') {
+  const explicitDir = typeof args.dir === 'string';
+  if (explicitDir) {
     const err = validateStudioArg(args.dir, 'dir', ctx.workspaceRoot);
     if (err) return err;
-    const resolved = resolveWorkspaceDir(args.dir, ctx.workspaceRoot);
+    const resolved = resolveWorkspaceDir(args.dir as string, ctx.workspaceRoot);
     if (!resolved.ok) return errorResult(resolved.code, resolved.message);
     workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot);
+  } else {
+    workspaceRigs = scanDefaultWorkspaceRigs(ctx.workspaceRoot);
   }
   const builtinRigs = listBuiltinRigs(ctx.pluginRoot);
   const lines = [
     `Built-in demo rigs (${builtinRigs.length}): ${builtinRigs.map((rig) => rig.id).join(', ') || 'none'}.`,
-    `Workspace rigs (${workspaceRigs.length})${typeof args.dir === 'string' ? ` in ${args.dir}` : ''}.`,
+    explicitDir
+      ? `Workspace rigs (${workspaceRigs.length}) in ${args.dir}.`
+      : `Workspace rigs (${workspaceRigs.length}) auto-scanned from ${DEFAULT_WORKSPACE_SCAN_DIRS.join(', ')}.`,
   ];
   return textResult(lines.join('\n'), {
     builtinRigs,

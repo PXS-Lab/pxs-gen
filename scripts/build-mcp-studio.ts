@@ -15,8 +15,10 @@ const UI_DIR = join(STUDIO_DIR, 'ui');
 const SERVER_ENTRY = join(STUDIO_DIR, 'src', 'server.ts');
 const PLAYER_ENTRY = join(STUDIO_DIR, 'src', 'ui', 'player.ts');
 const OUT_FILE = join(REPO_ROOT, 'scripts', 'pxs-mcp-studio.mjs');
+const VFX_BANK_PATH = join(REPO_ROOT, 'packages', 'viewer', 'assets', 'vfx-bank.json');
 const PLAYER_PLACEHOLDER = '<!-- __PXS_PLAYER__ -->';
 const VERSION_TOKEN = '__PXS_VERSION__';
+const VFX_BANK_TOKEN = '__PXS_VFX_BANK__';
 
 function fail(message: string): never {
   console.error(`build-mcp-studio: ${message}`);
@@ -41,14 +43,32 @@ if (typeof playerBundle !== 'string' || playerBundle.length === 0) {
 }
 const safePlayerBundle = playerBundle.replace(/<\/script/gi, '<\\/script');
 
+let vfxBankJson: string | undefined;
+try {
+  const bank: unknown = JSON.parse(readFileSync(VFX_BANK_PATH, 'utf8'));
+  if (bank === null || typeof bank !== 'object' || Array.isArray(bank)) {
+    fail('vfx-bank.json must be a JSON object');
+  }
+  const record = bank as Record<string, unknown>;
+  if (record.schemaVersion !== 'vfx-bank/1' || record.assets === null || typeof record.assets !== 'object' || Array.isArray(record.assets)) {
+    fail('vfx-bank.json must use schemaVersion "vfx-bank/1" with an assets object');
+  }
+  vfxBankJson = JSON.stringify(bank).replace(/</g, '\\u003c');
+} catch (error) {
+  fail(`unable to read vfx-bank.json: ${error instanceof Error ? error.message : String(error)}`);
+}
+if (vfxBankJson === undefined) fail('vfx-bank.json could not be loaded');
+
 const uiHtml: Record<string, string> = {};
 for (const name of readdirSync(UI_DIR).filter((entry) => entry.endsWith('.html')).sort()) {
   const source = readFileSync(join(UI_DIR, name), 'utf8');
   if (!source.includes(PLAYER_PLACEHOLDER)) fail(`${name} is missing the player placeholder`);
   if (!source.includes(VERSION_TOKEN)) fail(`${name} is missing the version token`);
+  if (name === 'studio.html' && !source.includes(VFX_BANK_TOKEN)) fail(`${name} is missing the VFX bank token`);
   uiHtml[name] = source
     .replace(PLAYER_PLACEHOLDER, () => `<script>\n${safePlayerBundle}\n</script>`)
-    .replaceAll(VERSION_TOKEN, JSON.stringify(SERVER_VERSION));
+    .replaceAll(VERSION_TOKEN, JSON.stringify(SERVER_VERSION))
+    .replaceAll(VFX_BANK_TOKEN, () => vfxBankJson);
 }
 
 const result = await build({
