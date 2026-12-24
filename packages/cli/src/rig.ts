@@ -6,11 +6,13 @@ import {
   buildRigPack,
   compileRigCharacter,
   getRigProfile,
+  PALETTE_PRESET_NAMES,
   parseRigPackSpecs,
   RIG_PROFILES,
   type CompileRigInput,
   type RawActionInput,
   type RawOutfitInput,
+  type RigCharacterBundle as PackRigCharacterBundle,
   type RigProfile,
 } from '@pxs-gen/workspace';
 
@@ -145,6 +147,12 @@ async function loadBundle(path: string): Promise<{ bundle: RigCharacterBundle; b
     bundle.schemaVersion !== 'pxs-rig-character/1'
     || typeof bundle.id !== 'string'
     || typeof bundle.profile !== 'string'
+    || typeof bundle.cell !== 'number'
+    || !Number.isFinite(bundle.cell)
+    || bundle.cell <= 0
+    || typeof bundle.viewport !== 'object'
+    || bundle.viewport === null
+    || Array.isArray(bundle.viewport)
     || typeof bundle.actions !== 'object'
     || bundle.actions === null
     || Array.isArray(bundle.actions)
@@ -154,6 +162,9 @@ async function loadBundle(path: string): Promise<{ bundle: RigCharacterBundle; b
     || typeof bundle.hats !== 'object'
     || bundle.hats === null
     || Array.isArray(bundle.hats)
+    || typeof bundle.outfits !== 'object'
+    || bundle.outfits === null
+    || Array.isArray(bundle.outfits)
   ) {
     throw new CliError('INPUT_INVALID', `rig bundle "${path}" has an invalid shape`);
   }
@@ -310,6 +321,7 @@ const RIG_PACK_VALUE_FLAGS: Readonly<Record<string, true>> = {
   '--outfit-id': true,
   '--outfit-label': true,
   '--out': true,
+  '--base': true,
 };
 
 /** Pack-local parser: `--action` may repeat, every other value flag may not. */
@@ -339,8 +351,18 @@ function parseRigPackArgs(args: readonly string[]): { values: Map<string, string
 
 async function runPack(args: readonly string[]): Promise<WorkspaceCommandResult> {
   const { values, actions: specs } = parseRigPackArgs(args);
-  const id = required(values, '--id');
-  const profile = required(values, '--profile');
+  const basePath = values.get('--base');
+  const base = basePath === undefined
+    ? undefined
+    : (await loadBundle(basePath)).bundle as unknown as PackRigCharacterBundle;
+  const id = values.get('--id') ?? base?.id;
+  if (id === undefined || id.length === 0) {
+    throw new CliError('USAGE', 'missing required flag --id', null, 1);
+  }
+  const profile = values.get('--profile') ?? base?.profile;
+  if (profile === undefined || profile.length === 0) {
+    throw new CliError('USAGE', 'missing required flag --profile', null, 1);
+  }
   if (specs.length === 0) throw new CliError('USAGE', 'rig pack requires at least one --action spec', null, 1);
   const out = values.get('--out') ?? `${id}.rig.json`;
   const outfitId = values.get('--outfit-id');
@@ -352,6 +374,7 @@ async function runPack(args: readonly string[]): Promise<WorkspaceCommandResult>
       profile,
       actions,
       out,
+      ...(base === undefined ? {} : { base }),
       ...(outfitId === undefined ? {} : { outfitId }),
       ...(outfitLabel === undefined ? {} : { outfitLabel }),
     });
@@ -360,6 +383,92 @@ async function runPack(args: readonly string[]): Promise<WorkspaceCommandResult>
     if (error instanceof CliError) throw error;
     throw new CliError('INPUT_INVALID', errorMessage(error));
   }
+}
+
+function collectLutNames(value: unknown, names: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) collectLutNames(item, names);
+    return;
+  }
+  if (value === null || typeof value !== 'object') return;
+  const record = value as Record<string, unknown>;
+  if (record.luts !== null && typeof record.luts === 'object' && !Array.isArray(record.luts)) {
+    for (const name of Object.keys(record.luts as Record<string, unknown>)) names.add(name);
+  }
+  for (const child of Object.values(record)) collectLutNames(child, names);
+}
+
+function escapeSnippetAttribute(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function buildRigSnippet(bundle: RigCharacterBundle, profile: RigProfile): { html: string; js: string } {
+  const actionId = Object.hasOwn(bundle.actions, 'idle') ? 'idle' : Object.keys(bundle.actions).sort()[0] ?? 'idle';
+  const direction = profile.directions.canonical[0] ?? profile.directions.codes[0] ?? '';
+  const canvasId = `pxs-rig-${bundle.id}`;
+  const src = `/rigs/${encodeURIComponent(bundle.id)}/rig.json`;
+  const html = `<canvas id="${escapeSnippetAttribute(canvasId)}" width="${escapeSnippetAttribute(String(bundle.cell))}" height="${escapeSnippetAttribute(String(bundle.cell))}"></canvas>`;
+  const mountOptions = [
+    `action: ${JSON.stringify(actionId)}`,
+    `direction: ${JSON.stringify(direction)}`,
+    ...(bundle.defaultOutfit === undefined ? [] : [`outfit: ${JSON.stringify(bundle.defaultOutfit)}`]),
+    `palette: ${JSON.stringify('original')}`,
+    'scale: 4',
+  ].join(', ');
+  const js = [
+    "import { loadRig, mountRig } from 'pxs-gen';",
+    `const bundle = await loadRig(${JSON.stringify(src)});`,
+    `mountRig(document.getElementById(${JSON.stringify(canvasId)}), bundle, { ${mountOptions} });`,
+  ].join('\n');
+  return { html, js };
+}
+
+async function runInspect(args: readonly string[]): Promise<WorkspaceCommandResult> {
+  const { positionals } = parseCommandArgs(args);
+  if (positionals.length !== 1) throw new CliError('USAGE', 'rig inspect requires exactly one bundle file', null, 1);
+  const path = positionals[0]!;
+  const { bundle, bytes } = await loadBundle(path);
+  const profile = resolveProfile(bundle.profile);
+  const codecs = new Set<string>();
+  countIndexedPayloads(bundle, codecs);
+  const lutNames = new Set<string>();
+  collectLutNames(bundle, lutNames);
+  const presetOrder = new Map<string, number>(PALETTE_PRESET_NAMES.map((name, index) => [name, index]));
+  const palettes = [...lutNames].sort((left, right) => {
+    const leftOrder = presetOrder.get(left);
+    const rightOrder = presetOrder.get(right);
+    if (leftOrder !== undefined && rightOrder !== undefined) return leftOrder - rightOrder;
+    if (leftOrder !== undefined) return -1;
+    if (rightOrder !== undefined) return 1;
+    return left.localeCompare(right);
+  });
+  return {
+    result: {
+      schemaVersion: bundle.schemaVersion,
+      id: bundle.id,
+      profile: bundle.profile,
+      cell: bundle.cell,
+      viewport: bundle.viewport,
+      defaultOutfit: bundle.defaultOutfit ?? null,
+      outfits: Object.keys(bundle.outfits).sort(),
+      actions: Object.keys(bundle.actions).sort(),
+      directions: {
+        canonical: [...profile.directions.canonical],
+        all: [...profile.directions.codes],
+      },
+      weapons: Object.keys(bundle.weapons).sort(),
+      hats: Object.keys(bundle.hats).sort(),
+      palettes,
+      codecs: [...codecs].sort(),
+      bytes,
+      snippet: buildRigSnippet(bundle, profile),
+    },
+    exitCode: 0,
+  };
 }
 
 async function runVfxBank(args: readonly string[]): Promise<WorkspaceCommandResult> {
@@ -523,8 +632,9 @@ export async function runRig(args: readonly string[]): Promise<WorkspaceCommandR
   if (subcommand === 'pack') return runPack(rest);
   if (subcommand === 'vfx-bank') return runVfxBank(rest);
   if (subcommand === 'starter') return runRigStarter(rest);
+  if (subcommand === 'inspect') return runInspect(rest);
   if (subcommand === undefined) {
-    throw new CliError('USAGE', 'rig requires compile, stats, transcode, pack, vfx-bank, or starter', null, 1);
+    throw new CliError('USAGE', 'rig requires compile, stats, transcode, pack, inspect, vfx-bank, or starter', null, 1);
   }
-  throw new CliError('USAGE', `unknown rig subcommand "${subcommand}" (expected compile, stats, transcode, pack, vfx-bank, or starter)`, null, 1);
+  throw new CliError('USAGE', `unknown rig subcommand "${subcommand}" (expected compile, stats, transcode, pack, inspect, vfx-bank, or starter)`, null, 1);
 }
