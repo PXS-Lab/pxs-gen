@@ -10,10 +10,19 @@ const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 const SKILLS = {
   create: 'skills/pxs-create/SKILL.md',
+  use: 'skills/pxs-use/SKILL.md',
   character: 'skills/pxs-character-gen/SKILL.md',
   action: 'skills/pxs-action-create/SKILL.md',
   export: 'skills/pxs-character-export/SKILL.md',
 } as const;
+
+const README_DOCS = [
+  'README.md',
+  'README.zh-CN.md',
+  '.antigravity-plugin/README.md',
+] as const;
+
+const PXS_USE_REFERENCE = 'skills/pxs-use/references/game-loop-and-engines.md';
 
 const REFRESHED_SKILLS = {
   character: SKILLS.character,
@@ -46,7 +55,7 @@ const RETIRED_SKILL_GUIDANCE = [
   'starter-humanoid',
 ] as const;
 
-test('all four skills stay under 24000 bytes and exclude retired paper-doll guidance', () => {
+test('all five skills stay under 24000 bytes and exclude retired paper-doll guidance', () => {
   for (const [name, path] of Object.entries(SKILLS)) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
     const bytes = Buffer.byteLength(text);
@@ -57,12 +66,61 @@ test('all four skills stay under 24000 bytes and exclude retired paper-doll guid
   }
 });
 
-test('all four skills use PXS-Rig terminology with zero NB3-Rig', () => {
+test('all five skills use PXS-Rig terminology with zero NB3-Rig or Live2D-style', () => {
   for (const [name, path] of Object.entries(SKILLS)) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
     assert.equal(text.includes('NB3-Rig'), false, `${name} skill must not mention NB3-Rig`);
+    assert.equal(text.includes('Live2D-style'), false, `${name} skill must not mention Live2D-style`);
     assert.equal(text.includes('PXS-Rig'), true, `${name} skill must mention PXS-Rig`);
   }
+});
+
+test('skills and READMEs do not hardcode release candidate versions', () => {
+  const docs = [...Object.values(SKILLS), ...README_DOCS];
+  for (const path of docs) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    for (const token of ['0.1.0-rc.1', '0.1.0-rc.2']) {
+      assert.equal(text.includes(token), false, `${path} must not hardcode ${token}`);
+    }
+  }
+});
+
+test('pxs-use skill teaches the consumer integration surface', () => {
+  const text = readFileSync(join(REPO_ROOT, SKILLS.use), 'utf8');
+  for (const token of [
+    'rig starter',
+    'rig inspect',
+    '.pxsrig',
+    'definePxsRig',
+    'PxsRigElement',
+    'PxsRigElementAttributes',
+    'PxsRigIntrinsicElements',
+    'HTMLElementTagNameMap',
+    'mountRig',
+    'createRigPlayer',
+    'pxs_preview_rig',
+    'pxs_open_studio',
+    'preview --bundle',
+    '--dir',
+    '--out-html',
+    'resolveActionId',
+    'evaluateActionAvailability',
+    'getComboChain',
+    'examples/game-loop-canvas2d/',
+  ]) {
+    assert.equal(text.includes(token), true, `pxs-use skill must mention ${token}`);
+  }
+});
+
+test('pxs-use game-loop reference covers controls and engine bridges', () => {
+  const referencePath = join(REPO_ROOT, PXS_USE_REFERENCE);
+  assert.equal(existsSync(referencePath), true, 'pxs-use game-loop reference must exist');
+  const text = readFileSync(referencePath, 'utf8');
+  assert.match(text, /WASD|`W` `A` `S` `D`/, 'reference must document WASD movement');
+  assert.equal(text.includes('Space'), true, 'reference must document Space one-shot');
+  assert.match(text, /1-4|`1` `2` `3` `4`/, 'reference must document 1-4 LUT switching');
+  assert.equal(text.includes('Phaser'), true, 'reference must document the Phaser bridge');
+  assert.equal(text.includes('PixiJS'), true, 'reference must document the PixiJS bridge');
 });
 
 test('pxs-create skill teaches the one-prompt workflow', () => {
@@ -78,6 +136,11 @@ test('pxs-create skill teaches the one-prompt workflow', () => {
     '.pxs-gen/',
     'Pilot Gate',
     'Auxiliary Pane',
+    'pxs_preview_rig',
+    'pxs_open_studio',
+    '../pxs-use/SKILL.md',
+    '--out-html',
+    'preview --bundle',
   ]) {
     assert.equal(text.includes(token), true, `pxs-create skill must mention ${token}`);
   }
@@ -102,6 +165,14 @@ test('character skill teaches the PXS-Rig pipeline', () => {
     'rig compile',
     'pxs-gen preview',
     'pxs-gen export',
+    'rig starter',
+    'rig inspect',
+    'rig pack --base',
+    'preview --bundle',
+    '--dir',
+    '.pxsrig',
+    'pxs_preview_rig',
+    'pxs_open_studio',
   ]) {
     assert.equal(text.includes(token), true, `character skill must mention ${token}`);
   }
@@ -116,6 +187,8 @@ test('action skill teaches pxs-action/1 authoring and compilation', () => {
     'rig compile',
     'taxonomy',
     'weaponSocket',
+    '.pxsrig',
+    '.rig.json',
   ]) {
     assert.equal(text.includes(token), true, `action skill must mention ${token}`);
   }
@@ -129,6 +202,8 @@ test('export skill documents rig export formats and overrides', () => {
     'lut',
     '--slots-file',
     '--outfit',
+    '.pxsrig',
+    '.rig.json',
   ]) {
     assert.equal(text.includes(token), true, `export skill must mention ${token}`);
   }
@@ -166,6 +241,7 @@ test('AGY plugin manifest and logo satisfy the packaging invariants', () => {
   }
   assert.equal(existsSync(join(REPO_ROOT, '.antigravity-plugin/mcp_config.json')), false);
   assert.equal(existsSync(join(REPO_ROOT, '.antigravity-plugin/sidecars')), false);
+  // CP2 (after TRACK 2 MERGED): assert root mcp_config.json exists and declares mcpServers.studio.
 
   const logoSvg = readFileSync(join(REPO_ROOT, 'assets/logo.svg'), 'utf8');
   assert.equal(logoSvg.includes('viewBox="0 0 128 128"'), true, 'logo must use a 128x128 viewBox');
