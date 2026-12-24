@@ -1292,6 +1292,7 @@ var PXSPlayer = (() => {
 
   const state = {
     pendingFile: null,
+    inputFileUri: null,
     loadToken: 0,
     ready: false,
     loading: false,
@@ -1354,10 +1355,10 @@ var PXSPlayer = (() => {
     const params = data.params && typeof data.params === 'object' ? data.params : {};
     if (method === 'ui/notifications/tool-input') {
       const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
-      adoptFile(args.file);
+      adoptFile(args.file, 'input');
     } else if (method === 'ui/notifications/tool-result') {
       const sc = params.structuredContent && typeof params.structuredContent === 'object' ? params.structuredContent : {};
-      adoptFile(sc.file);
+      adoptFile(sc.file, 'result');
     } else if (method === 'ui/notifications/host-context-changed') {
       applyHostContext(params);
     }
@@ -1437,7 +1438,7 @@ var PXSPlayer = (() => {
   function startBridge() {
     const initPromise = request('ui/initialize', {
       protocolVersion: PROTOCOL_VERSION,
-      appInfo: { name: 'pxs-file-viewer', version: "0.1.0-rc.2" },
+      appInfo: { name: 'pxs-file-viewer', version: __PXS_VERSION__ },
       appCapabilities: { availableDisplayModes: ['inline', 'fullscreen', 'pip'] },
     }).then((result) => {
       if (result && result.hostContext) applyHostContext(result.hostContext);
@@ -1468,18 +1469,25 @@ var PXSPlayer = (() => {
 
   startBridge();
 
-  function adoptFile(raw) {
+  function adoptFile(raw, kind) {
     if (!raw || typeof raw !== 'object') return;
     if (typeof raw.name !== 'string' || raw.name.length === 0 || typeof raw.resourceUri !== 'string' || raw.resourceUri.length === 0) {
       setError('Missing file: file name and ' + FILE_URI_PREFIX + ' resourceUri are required.');
       return;
     }
     const file = { name: raw.name, resourceUri: raw.resourceUri };
-    // Duplicate delivery is ignored only while the same URI is still in flight;
-    // an explicit reopen after load or error restarts the read.
-    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri && state.loading) return;
+    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri) {
+      // Same-URI duplicates must not reset an in-flight or settled view.
+      if (state.loading) return;
+      if (state.loaded && !state.errored && state.rawText !== null) {
+        // A repeat tool-result is always a duplicate; a tool-input is only a
+        // duplicate when this load was already started by a tool-input.
+        if (kind !== 'input' || state.inputFileUri === file.resourceUri) return;
+      }
+    }
     state.loadToken += 1;
     state.pendingFile = file;
+    state.inputFileUri = kind === 'input' ? file.resourceUri : null;
     state.loading = false;
     state.loaded = false;
     state.rig = null;
@@ -1844,6 +1852,8 @@ var PXSPlayer = (() => {
         throw new Error('unable to re-read file: ' + (error && error.message ? error.message : 'read failed'));
       }
       if (state.rawText !== null && freshText !== state.rawText) {
+        // Let the next tool-input reopen recover even if this load came from one.
+        state.inputFileUri = null;
         throw new Error('file changed on disk since it was opened; reopen it before saving.');
       }
       let updated;
@@ -3216,7 +3226,7 @@ var PXSPlayer = (() => {
   function startBridge() {
     const initPromise = request('ui/initialize', {
       protocolVersion: PROTOCOL_VERSION,
-      appInfo: { name: 'pxs-preview-card', version: "0.1.0-rc.2" },
+      appInfo: { name: 'pxs-preview-card', version: __PXS_VERSION__ },
       appCapabilities: { availableDisplayModes: ['inline', 'fullscreen', 'pip'] },
     }).then((result) => {
       state.hostCapabilities = result && result.hostCapabilities ? result.hostCapabilities : null;
@@ -5022,7 +5032,7 @@ var PXSPlayer = (() => {
   function startBridge() {
     const initPromise = request('ui/initialize', {
       protocolVersion: PROTOCOL_VERSION,
-      appInfo: { name: 'pxs-studio', version: "0.1.0-rc.2" },
+      appInfo: { name: 'pxs-studio', version: __PXS_VERSION__ },
       appCapabilities: { availableDisplayModes: ['inline', 'fullscreen', 'pip'] },
     }).then((result) => {
       state.hostCapabilities = result && result.hostCapabilities ? result.hostCapabilities : null;
@@ -5572,6 +5582,30 @@ import { dirname as dirname3, resolve as resolve3 } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
+// packages/mcp-studio/src/version.ts
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+function readRootVersion() {
+  let dir = dirname(fileURLToPath(import.meta.url));
+  for (; ; ) {
+    const candidate = join(dir, "package.json");
+    try {
+      const parsed = JSON.parse(readFileSync(candidate, "utf8"));
+      if (parsed !== null && typeof parsed === "object" && "name" in parsed && "version" in parsed) {
+        if (parsed.name === "pxs-gen" && typeof parsed.version === "string" && parsed.version.length > 0) {
+          return parsed.version;
+        }
+      }
+    } catch {
+    }
+    const parent = dirname(dir);
+    if (parent === dir) throw new Error("Unable to resolve pxs-gen package.json version");
+    dir = parent;
+  }
+}
+var SERVER_VERSION = readRootVersion();
+
 // packages/mcp-studio/src/resources.ts
 var UI_RESOURCE_MIME = "text/html;profile=mcp-app";
 var UI_RESOURCE_URIS = {
@@ -5582,9 +5616,11 @@ var UI_RESOURCE_URIS = {
 var STUDIO_FALLBACK_HTML = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><title>PXS Studio</title></head><body><p>PXS Studio unavailable.</p></body></html>\n';
 var FILE_VIEWER_FALLBACK_HTML = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><title>PXS-Rig Viewer</title></head><body><p>PXS-Rig Viewer unavailable.</p></body></html>\n';
 var UI_HTML = define_PXS_UI_HTML_default;
+var VERSION_TOKEN = "__PXS_VERSION__";
 function htmlAsset(name, fallback) {
   const inlined = UI_HTML[name];
-  return typeof inlined === "string" && inlined.length > 0 ? inlined : fallback;
+  const html = typeof inlined === "string" && inlined.length > 0 ? inlined : fallback;
+  return html.replaceAll(VERSION_TOKEN, () => JSON.stringify(SERVER_VERSION));
 }
 var RESOURCE_DEFINITIONS = [
   {
@@ -5634,19 +5670,19 @@ function readUiResource(uri) {
 }
 
 // packages/mcp-studio/src/tools.ts
-import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync2, realpathSync as realpathSync2, statSync as statSync2 } from "node:fs";
-import { isAbsolute as isAbsolute2, join as join2, relative as relative2, resolve as resolve2 } from "node:path";
+import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync3, realpathSync as realpathSync2, statSync as statSync2 } from "node:fs";
+import { isAbsolute as isAbsolute2, join as join3, relative as relative2, resolve as resolve2 } from "node:path";
 
 // packages/mcp-studio/src/rig-source.ts
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync, readFileSync as readFileSync2, realpathSync, statSync } from "node:fs";
+import { dirname as dirname2, isAbsolute, join as join2, relative, resolve } from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 var RIG_SCHEMA = "pxs-rig-character/1";
 var RIGS_MANIFEST_SCHEMA = "pxs-rigs-manifest/1";
 var MAX_RIG_BYTES = 10 * 1024 * 1024;
 var DEFAULT_RIG_ID = "side_chibi_64_mvp";
 var RIG_EXTENSIONS = [".json", ".rig.json", ".pxsrig"];
-var DEFAULT_PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+var DEFAULT_PLUGIN_ROOT = resolve(dirname2(fileURLToPath2(import.meta.url)), "..");
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -5676,7 +5712,7 @@ function parseRigFile(absolutePath, source) {
   }
   let buffer;
   try {
-    buffer = readFileSync(absolutePath);
+    buffer = readFileSync2(absolutePath);
   } catch {
     return failure("NOT_FOUND", "rig file could not be read");
   }
@@ -5702,14 +5738,14 @@ function parseRigFile(absolutePath, source) {
   };
 }
 function loadBuiltin(rigId, pluginRoot) {
-  const viewerRoot = join(pluginRoot, "packages", "viewer");
-  const manifestPath = join(viewerRoot, "assets", "rigs-manifest.json");
+  const viewerRoot = join2(pluginRoot, "packages", "viewer");
+  const manifestPath = join2(viewerRoot, "assets", "rigs-manifest.json");
   if (!existsSync(manifestPath)) {
     return failure("NOT_FOUND", "built-in rigs manifest is missing");
   }
   let manifest;
   try {
-    manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    manifest = JSON.parse(readFileSync2(manifestPath, "utf8"));
   } catch {
     return failure("INVALID_JSON", "built-in rigs manifest is not valid JSON");
   }
@@ -6082,10 +6118,10 @@ function validateStudioArg(value, key, workspaceRoot) {
   return failure2 ? errorResult(failure2.code, `${key}: ${failure2.message}`) : null;
 }
 function listBuiltinRigs(pluginRoot) {
-  const manifestPath = join2(resolve2(pluginRoot), "packages", "viewer", "assets", "rigs-manifest.json");
+  const manifestPath = join3(resolve2(pluginRoot), "packages", "viewer", "assets", "rigs-manifest.json");
   let manifest;
   try {
-    manifest = JSON.parse(readFileSync2(manifestPath, "utf8"));
+    manifest = JSON.parse(readFileSync3(manifestPath, "utf8"));
   } catch {
     return [];
   }
@@ -6168,7 +6204,7 @@ function scanWorkspaceRigs(scan, workspaceRoot, options = {}) {
       budget.entries++;
       const keepPxsGen = includePxsGen && entry.name === ".pxs-gen";
       if (!keepPxsGen && (entry.name.startsWith(".") || entry.name === "node_modules")) continue;
-      const full = join2(current.dir, entry.name);
+      const full = join3(current.dir, entry.name);
       if (entry.isDirectory()) {
         if (current.depth < MAX_SCAN_DEPTH) pending.push({ dir: full, depth: current.depth + 1 });
         continue;
@@ -6361,30 +6397,6 @@ function callTool(name, rawArgs, ctx) {
       return null;
   }
 }
-
-// packages/mcp-studio/src/version.ts
-import { readFileSync as readFileSync3 } from "node:fs";
-import { dirname as dirname2, join as join3 } from "node:path";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
-function readRootVersion() {
-  let dir = dirname2(fileURLToPath2(import.meta.url));
-  for (; ; ) {
-    const candidate = join3(dir, "package.json");
-    try {
-      const parsed = JSON.parse(readFileSync3(candidate, "utf8"));
-      if (parsed !== null && typeof parsed === "object" && "name" in parsed && "version" in parsed) {
-        if (parsed.name === "pxs-gen" && typeof parsed.version === "string" && parsed.version.length > 0) {
-          return parsed.version;
-        }
-      }
-    } catch {
-    }
-    const parent = dirname2(dir);
-    if (parent === dir) throw new Error("Unable to resolve pxs-gen package.json version");
-    dir = parent;
-  }
-}
-var SERVER_VERSION = readRootVersion();
 
 // packages/mcp-studio/src/server.ts
 var PLUGIN_ROOT = resolve3(dirname3(fileURLToPath3(import.meta.url)), "..");

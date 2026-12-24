@@ -7,7 +7,6 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { SERVER_VERSION } from '../packages/mcp-studio/src/version.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STUDIO_DIR = join(REPO_ROOT, 'packages', 'mcp-studio');
@@ -68,7 +67,6 @@ for (const name of readdirSync(UI_DIR).filter((entry) => entry.endsWith('.html')
   if (name === 'studio.html' && !source.includes(VFX_BANK_TOKEN)) fail(`${name} is missing the VFX bank token`);
   uiHtml[name] = source
     .replace(PLAYER_PLACEHOLDER, () => `<script>\n${safePlayerBundle}\n</script>`)
-    .replaceAll(VERSION_TOKEN, JSON.stringify(SERVER_VERSION))
     .replaceAll(VFX_BANK_TOKEN, () => vfxBankJson);
 }
 

@@ -724,7 +724,9 @@ async function runFileViewer(options: HarnessHostOptions & { deliverFile?: boole
     ...options,
   });
   const file = options.file || { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
-  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { file } } });
+  if (options.deliverFile !== false) {
+    harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { file } } });
+  }
   await harness.flush();
   return harness;
 }
@@ -1058,7 +1060,7 @@ test('file-viewer reloads fresh content when the same URI is reopened and Save t
   assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0, 'stale save must abort');
   assert.match(harness.elements.get('save-status')!.textContent, /changed on disk/);
 
-  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { file } } });
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { arguments: { file } } });
   await harness.flush();
   assert.equal(harness.elements.get('status')!.textContent, 'Live preview');
   assert.match(harness.elements.get('metadata')!.textContent, /ID: hero_v2/, 'same-URI reopen must reload fresh content');
@@ -1071,6 +1073,47 @@ test('file-viewer reloads fresh content when the same URI is reopened and Save t
   const written = JSON.parse(String(writes[0]!.text)) as RigBundle;
   assert.equal(written.id, 'hero_v2');
   assert.equal(written.defaultOutfit, 'adventurer_tunic');
+});
+
+test('file-viewer ignores duplicate same-URI tool notifications after a settled load', async () => {
+  const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
+  const harness = await runFileViewer({ hostContext: { displayMode: 'inline' }, file, deliverFile: false });
+  const deliverPair = () => {
+    harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { arguments: { file } } });
+    harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { file } } });
+  };
+  deliverPair();
+  await harness.flush();
+  assert.equal(harness.elements.get('status')!.textContent, 'Live preview');
+  assert.equal(requestParams(harness, 'resources/read').length, 1);
+
+  const { elements } = harness;
+  elements.get('lut')!.value = 'ember';
+  elements.get('lut')!.dispatch('change');
+  await harness.flush();
+  elements.get('scale')!.value = '4';
+  elements.get('scale')!.dispatch('change');
+  await harness.flush();
+  elements.get('timeline')!.children[1]!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('play')!.textContent, 'Play');
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4');
+  const drawsBefore = elements.get('canvas')!.draws.length;
+
+  deliverPair();
+  await harness.flush();
+
+  assert.equal(requestParams(harness, 'resources/read').length, 1, 'duplicate pair must not issue another resources/read');
+  assert.equal(elements.get('status')!.textContent, 'Paused on frame 2');
+  assert.equal(elements.get('stage')!.hidden, false);
+  assert.equal(elements.get('error')!.hidden, true);
+  assert.equal(elements.get('lut')!.value, 'ember', 'LUT selection must be retained');
+  assert.equal(elements.get('scale')!.value, '4', 'zoom selection must be retained');
+  assert.match(elements.get('snippet-html')!.textContent, /palette="ember"/);
+  assert.match(elements.get('snippet-html')!.textContent, /scale="4"/);
+  assert.equal(elements.get('play')!.textContent, 'Play', 'playback must not restart');
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4', 'frame position must be retained');
+  assert.equal(elements.get('canvas')!.draws.length, drawsBefore, 'settled view must not re-render');
 });
 
 test('preview-card exposes outfit, zoom, step controls and both ui/message buttons with current state', async () => {

@@ -243,6 +243,17 @@ test('committed MCP bundle matches a fresh build', () => {
   assert.equal(result.status, 0, `build --check failed: ${result.stderr || result.stdout}`);
 });
 
+test('committed MCP bundle carries the runtime version token instead of the package version', () => {
+  const bundle = readFileSync(join(REPO_ROOT, 'scripts', 'pxs-mcp-studio.mjs'), 'utf8');
+  for (const name of ['pxs-preview-card', 'pxs-studio', 'pxs-file-viewer']) {
+    assert.ok(
+      bundle.includes(`name: '${name}', version: __PXS_VERSION__`),
+      `${name} must substitute the version at runtime`,
+    );
+  }
+  assert.ok(!bundle.includes(SERVER_VERSION), 'bundle must not embed the literal package version');
+});
+
 test('initialize negotiates UI capabilities for UI clients and stays compatible with non-UI CLI clients', async () => {
   const uiClient = startServer(REPO_ROOT);
   try {
@@ -616,6 +627,8 @@ test('resources/list and resources/read expose three self-contained UI resources
       assert.equal(typeof content.text, 'string');
       const html = content.text;
       assert.match(html, /<!DOCTYPE html>/i);
+      assert.ok(html.includes(`version: ${JSON.stringify(SERVER_VERSION)}`), `${uri} must substitute the current package version`);
+      assert.ok(!html.includes('__PXS_VERSION__'), `${uri} must not leave the version token`);
       assert.ok(Buffer.byteLength(html, 'utf8') < MAX_UI_HTML_BYTES, `${uri} must be < 200 KB`);
       assert.doesNotMatch(html, /https?:\/\//i, `${uri} must not reference external URLs`);
     }

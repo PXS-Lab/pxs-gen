@@ -1,3 +1,5 @@
+import { SERVER_VERSION } from './version.ts';
+
 declare const __PXS_UI_HTML__: Record<string, string>;
 
 export const UI_RESOURCE_MIME = 'text/html;profile=mcp-app';
@@ -44,10 +46,12 @@ const FILE_VIEWER_FALLBACK_HTML =
   '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><title>PXS-Rig Viewer</title></head><body><p>PXS-Rig Viewer unavailable.</p></body></html>\n';
 
 const UI_HTML: Record<string, string> = __PXS_UI_HTML__;
+const VERSION_TOKEN = '__PXS_VERSION__';
 
 function htmlAsset(name: string, fallback: string): string {
   const inlined = UI_HTML[name];
-  return typeof inlined === 'string' && inlined.length > 0 ? inlined : fallback;
+  const html = typeof inlined === 'string' && inlined.length > 0 ? inlined : fallback;
+  return html.replaceAll(VERSION_TOKEN, () => JSON.stringify(SERVER_VERSION));
 }
 
 const RESOURCE_DEFINITIONS: ReadonlyArray<{

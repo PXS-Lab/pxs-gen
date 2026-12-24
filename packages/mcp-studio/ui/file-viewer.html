@@ -322,6 +322,7 @@
 
   const state = {
     pendingFile: null,
+    inputFileUri: null,
     loadToken: 0,
     ready: false,
     loading: false,
@@ -384,10 +385,10 @@
     const params = data.params && typeof data.params === 'object' ? data.params : {};
     if (method === 'ui/notifications/tool-input') {
       const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
-      adoptFile(args.file);
+      adoptFile(args.file, 'input');
     } else if (method === 'ui/notifications/tool-result') {
       const sc = params.structuredContent && typeof params.structuredContent === 'object' ? params.structuredContent : {};
-      adoptFile(sc.file);
+      adoptFile(sc.file, 'result');
     } else if (method === 'ui/notifications/host-context-changed') {
       applyHostContext(params);
     }
@@ -498,18 +499,25 @@
 
   startBridge();
 
-  function adoptFile(raw) {
+  function adoptFile(raw, kind) {
     if (!raw || typeof raw !== 'object') return;
     if (typeof raw.name !== 'string' || raw.name.length === 0 || typeof raw.resourceUri !== 'string' || raw.resourceUri.length === 0) {
       setError('Missing file: file name and ' + FILE_URI_PREFIX + ' resourceUri are required.');
       return;
     }
     const file = { name: raw.name, resourceUri: raw.resourceUri };
-    // Duplicate delivery is ignored only while the same URI is still in flight;
-    // an explicit reopen after load or error restarts the read.
-    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri && state.loading) return;
+    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri) {
+      // Same-URI duplicates must not reset an in-flight or settled view.
+      if (state.loading) return;
+      if (state.loaded && !state.errored && state.rawText !== null) {
+        // A repeat tool-result is always a duplicate; a tool-input is only a
+        // duplicate when this load was already started by a tool-input.
+        if (kind !== 'input' || state.inputFileUri === file.resourceUri) return;
+      }
+    }
     state.loadToken += 1;
     state.pendingFile = file;
+    state.inputFileUri = kind === 'input' ? file.resourceUri : null;
     state.loading = false;
     state.loaded = false;
     state.rig = null;
@@ -874,6 +882,8 @@
         throw new Error('unable to re-read file: ' + (error && error.message ? error.message : 'read failed'));
       }
       if (state.rawText !== null && freshText !== state.rawText) {
+        // Let the next tool-input reopen recover even if this load came from one.
+        state.inputFileUri = null;
         throw new Error('file changed on disk since it was opened; reopen it before saving.');
       }
       let updated;
