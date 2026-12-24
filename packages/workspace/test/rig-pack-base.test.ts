@@ -179,6 +179,22 @@ async function makeBasePack(root: string): Promise<{ bundle: RigCharacterBundle;
   return { bundle, bytes: await readFile(out, 'utf8'), sidePath };
 }
 
+async function makeMultiOutfitBasePack(root: string): Promise<{ bundle: RigCharacterBundle }> {
+  const { bundle: single } = await makeBasePack(root);
+  await writeFile(join(root, 'shadow.png'), makeSideSheet(8));
+  const resolvePath = (path: string): string => join(root, path);
+  const actions = parseRigPackSpecs(['idle=shadow.png', 'walk=shadow.png'], 'side_chibi_64', resolvePath);
+  const out = join(root, 'multi.rig.json');
+  const { bundle } = await buildRigPack({
+    base: single,
+    actions,
+    outfitId: 'shadow',
+    outfitLabel: 'Shadow',
+    out,
+  });
+  return { bundle };
+}
+
 test('buildRigPack --base updates an action and preserves untouched actions and outfits byte-for-byte', async () => {
   await withTemp('pxs-rig-pack-base-update-', async (root) => {
     const { bundle: base, bytes } = await makeBasePack(root);
@@ -204,11 +220,16 @@ test('buildRigPack --base updates an action and preserves untouched actions and 
   });
 });
 
-test('buildRigPack --base adds a new action and a new complete outfit while preserving untouched entries', async () => {
+test('buildRigPack --base adds a new action and a complete outfit covering every bundle action', async () => {
   await withTemp('pxs-rig-pack-base-outfit-', async (root) => {
     const { bundle: base } = await makeBasePack(root);
+    await writeFile(join(root, 'shadow.png'), makeSideSheet(8));
     const resolvePath = (path: string): string => join(root, path);
-    const actions = parseRigPackSpecs(['run=side.png'], 'side_chibi_64', resolvePath);
+    const actions = parseRigPackSpecs(
+      ['idle=shadow.png', 'walk=shadow.png', 'run=shadow.png'],
+      'side_chibi_64',
+      resolvePath,
+    );
     const out = join(root, 'shadowed.rig.json');
     const { bundle } = await buildRigPack({
       base,
@@ -219,13 +240,87 @@ test('buildRigPack --base adds a new action and a new complete outfit while pres
     });
 
     assert.deepEqual(Object.keys(bundle.actions).sort(), ['idle', 'run', 'walk']);
-    assert.equal(canonicalStringify(bundle.actions.idle), canonicalStringify(base.actions.idle));
-    assert.equal(canonicalStringify(bundle.actions.walk), canonicalStringify(base.actions.walk));
     assert.equal(canonicalStringify(bundle.outfits.tunic), canonicalStringify(base.outfits.tunic));
     assert.deepEqual(bundle.outfits.shadow, { id: 'shadow', label: 'Shadow', composition: 'complete' });
-    assert.deepEqual(Object.keys(bundle.actions.run!.outfits ?? {}).sort(), ['shadow', 'tunic']);
+    for (const actionId of ['idle', 'walk', 'run']) {
+      assert.ok(bundle.actions[actionId]!.outfits?.shadow !== undefined, `${actionId} must include the shadow outfit`);
+    }
+    assert.equal(
+      canonicalStringify(bundle.actions.idle!.outfits?.tunic),
+      canonicalStringify(base.actions.idle!.outfits?.tunic),
+    );
+    assert.equal(
+      canonicalStringify(bundle.actions.walk!.outfits?.tunic),
+      canonicalStringify(base.actions.walk!.outfits?.tunic),
+    );
+    assert.deepEqual(Object.keys(bundle.actions.run!.outfits ?? {}).sort(), ['shadow']);
     assert.equal(bundle.defaultOutfit, 'tunic');
     assertCompletePack(bundle);
+    assert.equal(await readFile(out, 'utf8'), canonicalStringify(bundle));
+  });
+});
+
+test('buildRigPack --base refuses a new outfit when base actions have no supplied art', async () => {
+  await withTemp('pxs-rig-pack-base-outfit-missing-', async (root) => {
+    const { bundle: base } = await makeBasePack(root);
+    const resolvePath = (path: string): string => join(root, path);
+    const out = join(root, 'incomplete.rig.json');
+    await assert.rejects(
+      () => buildRigPack({
+        base,
+        actions: parseRigPackSpecs(['run=side.png'], 'side_chibi_64', resolvePath),
+        outfitId: 'shadow',
+        outfitLabel: 'Shadow',
+        out,
+      }),
+      /cannot add complete outfit "shadow": no art supplied for bundle action\(s\) idle, walk/,
+    );
+    await assert.rejects(() => readFile(out, 'utf8'));
+  });
+});
+
+test('buildRigPack --base multi-outfit action updates only re-skin the target outfit', async () => {
+  await withTemp('pxs-rig-pack-base-multi-', async (root) => {
+    const { bundle: base } = await makeMultiOutfitBasePack(root);
+    await writeFile(join(root, 'side2.png'), makeSideSheet(4));
+    const resolvePath = (path: string): string => join(root, path);
+
+    const { bundle } = await buildRigPack({
+      base,
+      actions: parseRigPackSpecs(['idle=side2.png'], 'side_chibi_64', resolvePath),
+      outfitId: 'tunic',
+      out: join(root, 'multi-update.rig.json'),
+    });
+    assert.equal(
+      canonicalStringify(bundle.actions.idle!.outfits?.shadow),
+      canonicalStringify(base.actions.idle!.outfits?.shadow),
+    );
+    assert.notEqual(
+      canonicalStringify(bundle.actions.idle!.outfits?.tunic),
+      canonicalStringify(base.actions.idle!.outfits?.tunic),
+    );
+    assert.equal(canonicalStringify(bundle.actions.walk), canonicalStringify(base.actions.walk));
+    assert.equal(canonicalStringify(bundle.outfits), canonicalStringify(base.outfits));
+    assertCompletePack(bundle);
+
+    const { bundle: added } = await buildRigPack({
+      base,
+      actions: parseRigPackSpecs(['run=side2.png'], 'side_chibi_64', resolvePath),
+      outfitId: 'tunic',
+      out: join(root, 'multi-add.rig.json'),
+    });
+    assert.deepEqual(Object.keys(added.actions.run!.outfits ?? {}).sort(), ['tunic']);
+    assert.equal(canonicalStringify(added.actions.idle), canonicalStringify(base.actions.idle));
+    assert.equal(canonicalStringify(added.outfits), canonicalStringify(base.outfits));
+
+    await assert.rejects(
+      () => buildRigPack({
+        base,
+        actions: parseRigPackSpecs(['idle=side2.png'], 'side_chibi_64', resolvePath),
+        out: join(root, 'ambiguous.rig.json'),
+      }),
+      /base bundle has multiple outfits \(shadow, tunic\); pass --outfit-id to select the target outfit/,
+    );
   });
 });
 

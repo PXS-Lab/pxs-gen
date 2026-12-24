@@ -257,25 +257,110 @@ test('rig pack --base updates an action from a .pxsrig base while keeping other 
   assertCompletePack(updated);
 });
 
-test('rig pack --base adds a new complete outfit and preserves untouched actions and outfits', (t) => {
-  const root = makeTemp(t, 'pxs-cli-pack-base-outfit-');
-  const { basePath, sidePath, base } = createBase(root);
+test('rig pack --base exits 2 for a new outfit when base actions have no supplied art', (t) => {
+  const root = makeTemp(t, 'pxs-cli-pack-base-outfit-missing-');
+  const { basePath, sidePath } = createBase(root);
   const outPath = join(root, 'shadow.rig.json');
-  assertSuccess(runCli([
+  const child = runCli([
     'rig', 'pack',
     '--base', basePath,
     '--action', `idle=${sidePath}`,
     '--outfit-id', 'shadow',
     '--outfit-label', 'Shadow',
     '--out', outPath,
-  ]));
+  ], root);
+  assert.equal(child.status, 2);
+  const error = parseError(child.stderr);
+  assert.equal(error.code, 'INPUT_INVALID');
+  assert.match(error.message, /cannot add complete outfit "shadow": no art supplied for bundle action\(s\) walk/);
+  assert.equal(existsSync(outPath), false);
+});
+
+test('rig pack --base adds a new complete outfit covering every bundle action', (t) => {
+  const root = makeTemp(t, 'pxs-cli-pack-base-outfit-');
+  const { basePath, base } = createBase(root);
+  const shadowPath = join(root, 'shadow.png');
+  writeFileSync(shadowPath, makeSideSheet(8));
+  const outPath = join(root, 'shadow.rig.json');
+  assertSuccess(runCli([
+    'rig', 'pack',
+    '--base', basePath,
+    '--action', `idle=${shadowPath}`,
+    '--action', `walk=${shadowPath}`,
+    '--outfit-id', 'shadow',
+    '--outfit-label', 'Shadow',
+    '--out', outPath,
+  ], root));
   const shadowed = JSON.parse(readFileSync(outPath, 'utf8')) as RigCharacterBundle;
-  assert.equal(canonicalStringify(shadowed.actions.walk), canonicalStringify(base.actions.walk));
   assert.equal(canonicalStringify(shadowed.outfits.tunic), canonicalStringify(base.outfits.tunic));
   assert.deepEqual(shadowed.outfits.shadow, { id: 'shadow', label: 'Shadow', composition: 'complete' });
-  assert.deepEqual(Object.keys(shadowed.actions.idle!.outfits ?? {}).sort(), ['shadow', 'tunic']);
+  for (const actionId of ['idle', 'walk']) {
+    assert.ok(shadowed.actions[actionId]!.outfits?.shadow !== undefined, `${actionId} must include the shadow outfit`);
+  }
+  assert.equal(
+    canonicalStringify(shadowed.actions.idle!.outfits?.tunic),
+    canonicalStringify(base.actions.idle!.outfits?.tunic),
+  );
+  assert.equal(
+    canonicalStringify(shadowed.actions.walk!.outfits?.tunic),
+    canonicalStringify(base.actions.walk!.outfits?.tunic),
+  );
   assert.equal(shadowed.defaultOutfit, 'tunic');
   assertCompletePack(shadowed);
+});
+
+test('rig pack --base multi-outfit updates only the selected outfit and refuses ambiguous targets', (t) => {
+  const root = makeTemp(t, 'pxs-cli-pack-base-multi-');
+  const { basePath } = createBase(root);
+  const shadowPath = join(root, 'shadow.png');
+  writeFileSync(shadowPath, makeSideSheet(8));
+  const multiPath = join(root, 'multi.rig.json');
+  assertSuccess(runCli([
+    'rig', 'pack',
+    '--base', basePath,
+    '--action', `idle=${shadowPath}`,
+    '--action', `walk=${shadowPath}`,
+    '--outfit-id', 'shadow',
+    '--outfit-label', 'Shadow',
+    '--out', multiPath,
+  ], root));
+  const multi = JSON.parse(readFileSync(multiPath, 'utf8')) as RigCharacterBundle;
+
+  const side2Path = join(root, 'side2.png');
+  writeFileSync(side2Path, makeSideSheet(4));
+  const outPath = join(root, 'updated.rig.json');
+  assertSuccess(runCli([
+    'rig', 'pack',
+    '--base', multiPath,
+    '--action', `idle=${side2Path}`,
+    '--outfit-id', 'tunic',
+    '--out', outPath,
+  ], root));
+  const updated = JSON.parse(readFileSync(outPath, 'utf8')) as RigCharacterBundle;
+  assert.equal(
+    canonicalStringify(updated.actions.idle!.outfits?.shadow),
+    canonicalStringify(multi.actions.idle!.outfits?.shadow),
+  );
+  assert.notEqual(
+    canonicalStringify(updated.actions.idle!.outfits?.tunic),
+    canonicalStringify(multi.actions.idle!.outfits?.tunic),
+  );
+  assert.equal(canonicalStringify(updated.actions.walk), canonicalStringify(multi.actions.walk));
+  assert.equal(canonicalStringify(updated.outfits), canonicalStringify(multi.outfits));
+  assertCompletePack(updated);
+
+  const ambiguousOut = join(root, 'ambiguous.rig.json');
+  const ambiguous = runCli([
+    'rig', 'pack',
+    '--base', multiPath,
+    '--action', `idle=${side2Path}`,
+    '--out', ambiguousOut,
+  ], root);
+  assert.equal(ambiguous.status, 2);
+  const ambiguousError = parseError(ambiguous.stderr);
+  assert.equal(ambiguousError.code, 'INPUT_INVALID');
+  assert.match(ambiguousError.message, /base bundle has multiple outfits \(shadow, tunic\); pass --outfit-id/);
+  assert.equal(existsSync(ambiguousOut), false);
 });
 
 test('rig pack --base exits 2 when the base profile or cell mismatches', (t) => {
