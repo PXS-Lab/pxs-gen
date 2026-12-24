@@ -1,39 +1,65 @@
 ---
 name: pxs-action-create
-description: Use when authoring or revising a `pxs-action/1` action keyframe spec for a pxs-gen NB3-Rig profile, including card emission, extraction, compile integration, taxonomy metadata, and weapon-socket choices.
+description: Use when authoring or revising a custom `pxs-action/1` keyframe spec for a PXS-Rig profile — action id and taxonomy metadata, weapon socket, card emission, raw sheet generation and extraction, and compile integration through `rig pack` or `rig compile`. Not for the end-to-end character pipeline (`pxs-create`, `pxs-character-gen`) or export formats (`pxs-character-export`).
 ---
 
 # pxs-action-create
 
 ## Load Order
 
-Use this skill when creating or iterating an action for a `pxs-rig-character/1` rig: authoring `pxs-action/1` keyframes, emitting its card (`pxs-gen ref`), extracting the raw frame sheet (`pxs-gen extract`), and adding it to `pxs-gen rig compile`. Use `../pxs-character-gen/SKILL.md` for the surrounding character pipeline, `../pxs-character-export/SKILL.md` for `pxs-gen export`, and skill `nb3-pixel-character-craft` for the generation protocol and prompt execution.
+Use this skill when an action no preset covers has to exist on a `pxs-rig-character/1` rig: define it, author the `pxs-action/1` keyframes, emit its card (`pxs-gen ref --action`), generate and extract the raw sheet (`pxs-gen extract`), compile it (`pxs-gen rig pack`, or `pxs-gen rig compile` on the layered path) and verify it.
 
-Implemented profiles (`RIG_PROFILES`): `side_chibi_64`, `chibi_32`, `chibi_32_iso8`, `cozy_48`, `cozy_48_iso8`, `studio_64`, `studio_64_iso8`, `heroic_128`, `heroic_128_iso8` and `quad_pet_64`; `pxs-gen ref --list-profiles` lists all ten implemented profiles but does not by itself promise card-emitter support. `ref --action` supports all profiles except `quad_pet_64` (`quad_iso8`): `1x4` profiles (`side_chibi_64`, `heroic_128`, `heroic_128_iso8`) require 4 keyframes and `2x4` profiles (`chibi_32`, `chibi_32_iso8`, `cozy_48`, `cozy_48_iso8`, `studio_64`, `studio_64_iso8`) require 8 keyframes. `ref --id` accepts only `SIDE_CHIBI_64_ACTION_PRESETS` (side_chibi_64 presets only) and requires `--profile`. `--dir` accepts the profile's direction codes plus legacy `R`/`S`/`E`/`N` (iso8 profiles accept `SE`/`NE`/`NW`/`SW`) and rejects invalid codes. Only `quad_pet_64` deterministic cards need the read-only `nb3-pixel-character-craft` submodule or the workspace `composeActionCard` library instead of `pxs-gen ref`. Shipped `pxs-action/1` references live in `packages/workspace/actions/side_chibi_64/`.
+`../pxs-create/SKILL.md` is the master entry for creating a character from one prompt. `../pxs-character-gen/SKILL.md` holds the surrounding command-by-command pipeline, the image channels, `extract` telemetry and the full compile-config rules. Open `../pxs-character-export/SKILL.md` for `pxs-gen export`.
+
+Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships as `0.1.0-rc.1` under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. Run every command from the project root.
 
 ## Workflow
 
-1. Define the action's identity and metadata: an `id`, its taxonomy (`category` one of `locomotion`/`combat`/`defense`/`reaction`/`social`, optional `weaponClass`, `combo`, `socialGroup`, `styleVariant`, `vfxRefs`, `aliases`) and its weapon socket. Taxonomy values are metadata axes; keep weapon class, combo step, style variant and social group out of the action id. Resolution, alias tables and inference live in `.agents/specs/action-taxonomy-and-social.md`.
-2. Author the `pxs-action/1` JSON: `schemaVersion`, `id`, `profile`, optional `direction`, `frameDurationMs`, optional `loop`, optional `weaponSocket`, optional `preserveAirLift`, optional `taxonomy`, and `frames` (keyframes using `bob`, `airLift`, `leanDeg`, `legRFwd`, `legLFwd`, `footRLift`, `footLLift`, `toeRPitch`, `toeLPitch`, `armRSwing`, `armLSwing`, `elbowRBend`, `elbowLBend`, `headYawDeg`, `bodyYawDeg`, optional `headFollow`). The emitter expects 4 keyframes for a 1x4 profile and 8 keyframes for a 2x4 profile; see the shipped presets for concrete poses.
-3. Emit the card, mask and sockets: `pxs-gen ref --action <file> --profile <id> [--dir <dir>] --out <dir>` writes `ref2.png`, `partIdMask.png`, `sockets.json` and `prompts.json` (except for `quad_pet_64`, which `emitAction` rejects). Generate the frame sheet with NB3 using those prompts, then extract: `pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]`, which writes `strip.png` and `telemetry.json`.
-4. Integrate into compilation: add an `actions[]` entry to the rig compile config with `id`, `rawPath` (hair-bearing sheet), `baseRawPath` (bald base sheet), `keyframes` for single-direction actions, and `directions` for multi-direction profiles (each `directions.<dir>` entry carries its own `rawPath`, `baseRawPath` and optional `keyframes`); then run `pxs-gen rig compile --config <file> --out <file>`. The compile preserves authored `taxonomy` and emits a `pxs-rig-character/1` bundle with `rle-b64/1` indices. Verify with `pxs-gen rig stats <file>`.
-5. Check playback and layout: run `pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]`, load the bundle and play the action; use `--slots-file` to persist `pxs-slot-overrides/1` calibration. When the action carries `vfxRefs`, see `.agents/specs/vfx-layer-protocol.md`. Export selected actions with `pxs-gen export ... --actions <id>` (see `../pxs-character-export/SKILL.md`).
+Each step ends at a stated criterion; start the next one only when it holds.
+
+1. **Confirm the action needs authoring.** Done when the action is either a preset or confirmed missing.
+   - `pxs-gen ref --list-profiles` prints the preset action ids per profile. `side_chibi_64` ships `idle`, `walk`, `run`, `walk_exhausted`, `skid`, `jump`, `fall`, `roll`, `guard`, `parry_recoil`, `hit`, `death`, `attack_unarmed`, `cast` and `attack`; every other profile ships `idle`, `walk`, `run`. A preset action is emitted with `pxs-gen ref --id <actionId> --profile <id> ...` and needs no spec.
+2. **Define the action's identity.** Done when it has an `id`, taxonomy metadata and a weapon socket.
+   - Taxonomy: `category` is one of `locomotion`, `combat`, `defense`, `reaction`, `social`; `weaponClass`, `combo`, `socialGroup`, `styleVariant`, `vfxRefs` and `aliases` are optional.
+   - `weaponSocket`: among the shipped `side_chibi_64` presets only `attack` uses `hand_R`; the other fourteen (including `guard`, `attack_unarmed` and `cast`) use `weapon_float`. For a custom spec, pick `hand_R` for a gripped weapon or `weapon_float` for a floating or passive carry.
+   - Resolution, alias tables and inference: `.agents/specs/action-taxonomy-and-social.md`.
+3. **Author the `pxs-action/1` JSON.** Done when it matches the shape of the shipped presets.
+   - Fields: `schemaVersion`, `id`, `profile`, optional `direction`, `frameDurationMs`, optional `loop`, optional `weaponSocket`, optional `preserveAirLift`, optional `taxonomy`, and `frames`.
+   - Keyframe fields: `bob`, `airLift`, `leanDeg`, `legRFwd`, `legLFwd`, `footRLift`, `footLLift`, `toeRPitch`, `toeLPitch`, `armRSwing`, `armLSwing`, `elbowRBend`, `elbowLBend`, `headYawDeg`, `bodyYawDeg`, optional `headFollow`.
+   - Count: 4 keyframes for a `1x4` profile (`side_chibi_64`, `heroic_128`, `heroic_128_iso8`), 8 for a `2x4` profile (`chibi_32`, `chibi_32_iso8`, `cozy_48`, `cozy_48_iso8`, `studio_64`, `studio_64_iso8`). Start from a shipped preset in `packages/workspace/actions/side_chibi_64/`.
+4. **Emit the card.** Done when `<out>` holds `ref2.png`, `partIdMask.png`, `sockets.json` and `prompts.json`.
+   - `pxs-gen ref --action <file> --profile <id> [--dir <dir>] --out <dir>`. `--profile` defaults to the spec's `profile`; `--dir` defaults to the spec's `direction` or `R` and accepts the profile's direction codes plus legacy `R`/`S`/`E`/`N`.
+   - The card is deterministic: `#FF00FF` background, limb color guides, a semantic `partIdMask`, `pxs-sockets/1` sockets and Mode A/B prompts. The emitter rejects `quad_pet_64` (`quad_iso8`); its preset cards come from `pxs-gen ref --id` instead.
+5. **Generate and extract the raw sheet.** Done when `telemetry.json` passes.
+   - Feed the card and prompts to `image-generator`, the AGY built-in generator (Nano Banana, zero API key), with the character's approved `ref1` portrait (from `pxs-gen ref --ref1`) as the identity reference. Without it, use the `gemini-api` CLI or Mode B (the user generates the image in a chat UI and uploads it).
+   - `pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]` writes `strip.png` and `telemetry.json`. The layout auto-detects; an explicit `2x4` needs a profile with a 2x4 grid and an explicit `1x4` is refused for `quad_pet_64`. Check that `leak_pct` stays within the extraction acceptance threshold, `floatingFootAlert` is `false` and `nativePitch` is as expected.
+6. **Compile.** Done when the bundle contains the new action id.
+   - Default, `side_chibi_64`: `pxs-gen rig pack --id <charId> --profile side_chibi_64 --action <actionId>=<rawPath>@<action.json> --out <rig.json>`. The spec file is a `pxs-action/1` object whose `profile` equals `--profile`, with a positive `frameDurationMs`, an optional boolean `loop` and 4 `frames`. The result is a 24-color zero-ghosting bundle: `composition: 'complete'` plus `omitHairLayers: true`, `rle-b64/1` indices, no `hairLayers`.
+   - Layered path, or any profile other than `side_chibi_64` (the `@` spec form is single-direction `side_chibi_64` only): add an `actions[]` entry to the compile config and run `pxs-gen rig compile --config <file> --out <file>`. A single-direction entry carries `id`, `rawPath`, `baseRawPath` and `keyframes`; a multi-direction entry carries `directions.<dir>` with per-direction `rawPath`, `baseRawPath` and optional `keyframes`. Setting `baseComposition: 'complete'` in the config gives the 24-color zero-ghosting result. Rules: `../pxs-character-gen/SKILL.md` → `layered` compatibility path.
+7. **Verify.** Done when the action plays with the intended socket carry.
+   - `pxs-gen rig stats <file>` lists the action id with `rle-b64/1` in `codecs`.
+   - `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--title <str>]` gives a self-contained HTML preview of the action. When the action carries `vfxRefs`, first write a bank with `pxs-gen rig vfx-bank --out <file.json>` and pass it with `--vfx`, or use `--with-default-vfx`.
+   - Slot calibration the action needs is saved through the local server: `pxs-gen preview --slots-file <path>` (`pxs-slot-overrides/1`).
 
 ## Decision Rules
 
-- `weaponSocket` is `hand_R` or `weapon_float`: combat/grip actions use `hand_R`; locomotion and floating-carrier actions such as `walk`/`cast` use `weapon_float`. Passive carries (`weapon_float`/`back`) stay screen-upright; the `side_chibi_64` `cast` front-hover is the single profile-defined exception and lives in `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`. Per-item carry overrides and calibration use `pxs-slot-overrides/1`, validated before use (`SLOTS_INVALID`).
-- Keep the action's canonical ID free of character names and keep metadata in `taxonomy`; explicit `taxonomy` fields win over inference from aliases. An action without taxonomy metadata resolves from its id, and the `attack` intent excludes `cast` (see the taxonomy spec).
-- Keyframe fields belong to the `ActionSpec`/`ActionKeyframe` contract; start from shipped presets and preserve exact field names. `pxs-gen ref --action` writes deterministic `1x4` (4-keyframe) or `2x4` (8-keyframe) `ref2` cards for all profiles except `quad_pet_64` (`quad_iso8`); `--id` is limited to `SIDE_CHIBI_64_ACTION_PRESETS` presets and requires `--profile`. Cards render on `#FF00FF` with limb color guides, a semantic `partIdMask`, `pxs-sockets/1` sockets and dual-channel prompts; frames originate from these cards (or the NB3 submodule / `composeActionCard` for `quad_pet_64`) and `pxs-gen extract`, not from freehand sheets.
-- Compile-config `keyframes` is required when `directions` is absent (including `side_chibi_64`) and determines the frame count; only multi-direction entries using `directions.<dir>` may omit it, in which case sockets are derived from silhouettes (supply `keyframes` when authored sockets and part-mask priors matter). The compile config resolves asset paths relative to the config file and requires an output path different from the input config.
-- Preview stays read-only loopback unless `--slots-file` is supplied; slot writes are confined to that file.
+- Keep the action id free of character names, and keep weapon class, combo step, style variant and social group in `taxonomy`, not in the id. Explicit `taxonomy` fields win over inference from aliases; an action without taxonomy resolves from its id, and the `attack` intent excludes `cast`.
+- Passive carries (`weapon_float`/`back`) stay screen-upright. The `side_chibi_64` `cast` front-hover is the single profile-defined exception (`.agents/specs/architecture/nb3-rig-protocol-and-layers.md`).
+- Keyframe fields belong to the `ActionSpec`/`ActionKeyframe` contract: keep the exact field names of the shipped presets.
+- Frames originate from an emitted card and the extractor (`pxs-gen extract` by hand, or inside `rig pack` and `rig compile`), never from a freehand sheet. `ref --action` supports every profile except `quad_pet_64`; `ref --id` covers the presets of all ten profiles.
+- In a compile config, `keyframes` is required when `directions` is absent and sets the frame count. Only a multi-direction entry may omit it, in which case sockets are derived from silhouettes; supply it when authored sockets and part-mask priors matter.
+- Per-item carry overrides and calibration use `pxs-slot-overrides/1`, validated before use (`SLOTS_INVALID`).
+- `rig pack` accepts canonical directions only; the mirrored ones are produced at playback.
 
 ## Evidence
 
-Retain the `pxs-action/1` JSON, `ref` outputs (`sockets.json` is `pxs-sockets/1` with per-frame sockets and `layout`/`grid`/`scale`), `telemetry.json` (`leak_pct`, `floatingFootAlert`, `nativePitch` within threshold), `rig stats` output showing the new action id with `rle-b64/1` in `codecs`, Viewer playback of the action, and the export manifest when exported. Exit codes: `0` success, `1` usage, `2` input error, `3` validation failure, `4` internal error; errors print canonical JSON `{ code, message, details }` to stderr.
+Retain the `pxs-action/1` JSON, the `ref` outputs (`sockets.json` is `pxs-sockets/1` with per-frame sockets and `layout`/`grid`/`scale`), `telemetry.json`, the `rig pack` summary JSON or `rig stats` output showing the new action id with `rle-b64/1` in `codecs`, the `preview --out-html` file or Viewer playback of the action, and the export manifest when the action is exported (`pxs-gen export ... --actions <id>`).
+
+Errors print canonical JSON `{ code, message, details }` to stderr. Exit codes: `0` success, `1` usage, `2` input error or an unexpected internal error (`INTERNAL_ERROR`), `3` validation failure (`VALIDATION_FAILED`), `4` a `WorkspaceError` whose code is not an input error.
 
 ## References
 
-- Generation protocol owner: skill `nb3-pixel-character-craft` → `SKILL.md` (`skills/nb3-pixel-character-craft`).
+- Master entry: `../pxs-create/SKILL.md`. Sibling skills: `../pxs-character-gen/SKILL.md`, `../pxs-character-export/SKILL.md`.
 - Specs: `.agents/specs/action-taxonomy-and-social.md`, `.agents/specs/architecture/nb3-production-workflow.md`, `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/vfx-layer-protocol.md`, `.agents/specs/architecture/viewer-and-slot-calibration.md`.
 - Shipped `pxs-action/1` presets: `packages/workspace/actions/side_chibi_64/`; compiled rigs: `packages/workspace/rigs/`.
-- Sibling skills: `../pxs-character-gen/SKILL.md`, `../pxs-character-export/SKILL.md`.
+- Generation protocol detail for the fallback channels: skill `nb3-pixel-character-craft` → `SKILL.md` (read-only submodule at `skills/nb3-pixel-character-craft`; it is empty in a plugin install, so treat it as optional).

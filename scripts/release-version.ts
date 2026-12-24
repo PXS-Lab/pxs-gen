@@ -1,6 +1,6 @@
 /**
  * Computes and optionally applies the next lockstep release version across
- * root package.json and package-lock.json.
+ * root package.json, package-lock.json and the AGY plugin manifest.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -117,6 +117,7 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   const opts = parseCliArgs(process.argv.slice(2));
   const pkgPath = join(REPO_ROOT, 'package.json');
   const lockPath = join(REPO_ROOT, 'package-lock.json');
+  const pluginPath = join(REPO_ROOT, '.antigravity-plugin/plugin.json');
 
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version: string; [key: string]: unknown };
   const previousVersion = pkg.version;
@@ -139,19 +140,31 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   }
 
   if (opts.apply) {
+    const lock = existsSync(lockPath)
+      ? (JSON.parse(readFileSync(lockPath, 'utf8')) as {
+          version?: string;
+          packages?: Record<string, { version?: string; [key: string]: unknown }>;
+          [key: string]: unknown;
+        })
+      : undefined;
+    const plugin = existsSync(pluginPath)
+      ? (JSON.parse(readFileSync(pluginPath, 'utf8')) as {
+          version?: string;
+          [key: string]: unknown;
+        })
+      : undefined;
     pkg.version = nextVersion;
     writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
-    if (existsSync(lockPath)) {
-      const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as {
-        version?: string;
-        packages?: Record<string, { version?: string; [key: string]: unknown }>;
-        [key: string]: unknown;
-      };
+    if (lock) {
       lock.version = nextVersion;
       if (lock.packages?.['']) {
         lock.packages[''].version = nextVersion;
       }
       writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+    }
+    if (plugin) {
+      plugin.version = nextVersion;
+      writeFileSync(pluginPath, `${JSON.stringify(plugin, null, 2)}\n`);
     }
   }
 

@@ -1,44 +1,100 @@
 ---
 name: pxs-character-gen
-description: Use when building, compiling, previewing, or calibrating a layered NB3-Rig pixel character (`pxs-rig-character/1`) with the pxs-gen CLI, including ref cards, rig profiles, extraction, outfits, gear, and slot overrides.
+description: Use when driving a PXS-Rig pixel character (`pxs-rig-character/1`) through the pxs-gen CLI one command at a time — ref cards and prompts, image generation, `rig pack` zero-ghosting compilation, the manual `extract` plus `rig compile` layered compatibility path, rig inspection and preview. Not for the one-prompt path with project integration (`pxs-create`), a custom action spec alone (`pxs-action-create`) or export formats alone (`pxs-character-export`).
 ---
 
 # pxs-character-gen
 
 ## Load Order
 
-Use this skill for the NB3-Rig character pipeline: action cards (`pxs-gen ref`), lossless extraction (`pxs-gen extract`), rig compilation (`pxs-gen rig compile`), inspection and transcoding (`pxs-gen rig stats`, `pxs-gen rig transcode`), Viewer preview and calibration (`pxs-gen preview`), then hand-off to `pxs-gen export`.
+Use this skill to run the PXS-Rig character pipeline command by command: reference cards and prompts (`pxs-gen ref`), raw sheet generation, zero-ghosting compilation (`pxs-gen rig pack`), inspection (`pxs-gen rig stats`, `pxs-gen rig transcode`), preview (`pxs-gen preview --out-html`, loopback server) and hand-off to `pxs-gen export`. It also owns the optional `layered` compatibility path: manual `pxs-gen extract` plus `pxs-gen rig compile` with swappable hair layers.
 
-Run the CLI as `pxs-gen` (or `node packages/cli/src/bin.ts` in a checkout). Load `../pxs-action-create/SKILL.md` when authoring `pxs-action/1` keyframes and `../pxs-character-export/SKILL.md` for export flags and outputs. The NB3 generation protocol (archetypes, Pilot Gate, Mode A/B) is owned by skill `nb3-pixel-character-craft`; open it before generating cards or prompts.
+`../pxs-create/SKILL.md` is the master entry. Read it when the user wants a character created and wired into a project from one prompt; it owns brief detection, the `./.pxs-gen/<char-id>/` workspace layout, the Pilot Gate and project integration. This file is the manual reference it hands the single commands to.
 
-Implemented profiles (`RIG_PROFILES`): `side_chibi_64` (`side2`, `R`; `L` mirrors `R`), `chibi_32`, `cozy_48`, `heroic_128` and `studio_64` (`topdown4`, `S`/`E`/`N`; `W` mirrors `E`), `chibi_32_iso8`, `cozy_48_iso8`, `heroic_128_iso8` and `studio_64_iso8` (`iso8`, `S`/`SE`/`E`/`NE`/`N`; `SW`/`W`/`NW` mirrored), and `quad_pet_64` (`quad_iso8`, 8 directions). Confirm the list with `pxs-gen ref --list-profiles`; it lists all ten implemented profiles but does not by itself promise card-emitter support (`quad_pet_64` is listed yet rejected by `emitAction`), and ids outside `RIG_PROFILES` are unsupported.
+Open `../pxs-action-create/SKILL.md` when an action needs a custom `pxs-action/1` spec, and `../pxs-character-export/SKILL.md` for export flags and outputs.
+
+Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships as `0.1.0-rc.1` under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. Node `>= 22.18.0` is required; run every command from the project root.
+
+Image channel: the AGY built-in `image-generator` (Nano Banana, zero API key) is the default. Without it, fall back to the `gemini-api` CLI, then to Mode B (the user generates the image in a chat UI and uploads it). Every channel is fed the prompts that `pxs-gen ref` writes to `prompts.json`.
 
 ## Workflow
 
-1. Pick the profile and run a pilot: confirm the `ref1` character design and one canonical direction with the owner before batch generation (see `nb3-pixel-character-craft`). For an existing action, start from a `pxs-action/1` spec (`packages/workspace/actions/side_chibi_64/*.json` are shipped references) or choose a shipped id.
-2. Emit the action card, masks and sockets: `pxs-gen ref --action <file> --profile <id> [--dir <dir>] --out <dir>` (or `pxs-gen ref --id <id> --profile <id> ...`). `--action` resolves any `RIG_PROFILES` id (`--profile` defaults to `action.profile`) and calls `emitAction`, which supports all profiles except `quad_pet_64` (`quad_iso8`): `1x4` profiles require 4 keyframes (`side_chibi_64`, `heroic_128`, `heroic_128_iso8`) and `2x4` profiles require 8 keyframes (the other six supported profiles). `--id` accepts only `SIDE_CHIBI_64_ACTION_PRESETS` (side_chibi_64 presets only) and still requires `--profile`. `--dir` defaults to `action.direction` or `R` and accepts the profile's direction codes plus legacy `R`/`S`/`E`/`N` (iso8 profiles therefore accept `SE`/`NE`/`NW`/`SW`), rejecting invalid codes. The command writes `ref2.png`, `partIdMask.png`, `sockets.json` and `prompts.json` (Mode A/B prompts). Only `quad_pet_64` cards must come from the read-only `nb3-pixel-character-craft` submodule or the workspace `composeActionCard` library instead of `pxs-gen ref`.
-3. Generate raw sheets with NB3 using the emitted card and prompts (Mode A multimodal API or Mode B manual chat; see `nb3-pixel-character-craft`), keeping the authoritative bald base sheet, the hair-bearing sheet, outfit sheets and gear stickers per direction.
-4. Extract and inspect telemetry: `pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]`. It writes `strip.png` and `telemetry.json`; check `leak_pct`, `floatingFootAlert` and `nativePitch` before batching. Layout auto-detects; pass `1x4` or `2x4` for an explicit grid (a `2x4` layout needs a profile with a 2x4 grid).
-5. Write the rig compile config JSON and compile: `pxs-gen rig compile --config <file> --out <file>`. Config requires `id`, `profile`, `actions`, `gear`; optional `outfits`, `defaultOutfit`. Each action entry carries `id`, `rawPath` (hair-bearing sheet), `baseRawPath` (authoritative bald base), `preserveAirLift`, and `directions` for multi-direction profiles. `keyframes` (`pxs-action/1`) is required when `directions` is absent (including `side_chibi_64`) and determines the frame count; only multi-direction entries using `directions.<dir>` may omit it, in which case sockets are derived from silhouettes. Asset paths resolve relative to the config directory. The output is a compact `pxs-rig-character/1` bundle whose indexed payloads use `rle-b64/1`; keep the output path distinct from the config path.
-6. Inspect and transcode: `pxs-gen rig stats <file>` prints `schemaVersion`, `id`, `profile`, `codecs`, `layerCount`, `directions`, `actions`, `bytes`; `pxs-gen rig transcode <file> --codec <rle-b64/1|raw-b64/1> --out <file>` switches the index codec.
-7. Preview and calibrate: `pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]`. The Viewer binds `127.0.0.1` only (default port `4173`), loads shipped rigs and accepts local rig bundles; without `--slots-file` it is read-only (`/api/slots` returns `403 VIEWER_SLOTS_READ_ONLY`), with `--slots-file` it saves `pxs-slot-overrides/1` calibration to that file.
-8. Export: `pxs-gen export <dir|rig.json> --out <dir> ...`; see `../pxs-character-export/SKILL.md` for formats, defaults and naming.
+Each step ends at a stated criterion; start the next one only when it holds.
+
+1. **Lock the profile and pass the Pilot Gate.** Done when the user has approved the `ref1` portrait.
+   - `pxs-gen ref --list-profiles` prints the inventory to select from: the ten `RIG_PROFILES`, the preset action ids each one supports, and the quadruped species `["cat_chibi", "dog_shiba", "fox_spirit", "teacup_piggy"]`. `ref`, `extract` and `rig pack` reject `--profile` ids outside `RIG_PROFILES`; `rig compile` validates the config's `profile` and `rig stats` validates the bundle's `profile` against the same table.
+
+     | `profile` | Perspective | Cell | Canonical directions | Preset actions |
+     |---|---|---|---|---|
+     | `side_chibi_64` | `side2` | 64 | `R` (`L` mirrored) | `idle`, `walk`, `run`, `walk_exhausted`, `skid`, `jump`, `fall`, `roll`, `guard`, `parry_recoil`, `hit`, `death`, `attack_unarmed`, `cast`, plus `attack` |
+     | `chibi_32`, `cozy_48`, `studio_64` | `topdown4` | 32 / 48 / 64 | `S`, `E`, `N` (`W` mirrored) | `idle`, `walk`, `run` |
+     | `chibi_32_iso8`, `cozy_48_iso8`, `studio_64_iso8` | `iso8` | 32 / 48 / 64 | `S`, `SE`, `E`, `NE`, `N` (`SW`, `W`, `NW` mirrored) | `idle`, `walk`, `run` |
+     | `heroic_128`, `heroic_128_iso8` | `topdown4`, `iso8` | 128 | as the two rows above | `idle`, `walk`, `run` |
+     | `quad_pet_64` | `quad_iso8` | 64 | isometric 8-direction | `idle`, `walk`, `run` |
+
+   - `pxs-gen ref --ref1 --profile <id> [--species <species>] --out <dir>` writes `prompts.json` (the `ref1` prompt derived from `FACE_BUDGET`) and `ref1_pose.png` when the profile or species has a pose template. `--species` is accepted only with `quad_pet_64`; any other profile rejects it.
+   - Generate the portrait with `image-generator`, passing `ref1_pose.png` and any user reference image along with the prompt. Show it to the user and wait for approval or edits before any action sheet is generated.
+2. **Emit the action cards and generate the raw sheets.** Done when every approved action has one sheet per canonical direction.
+   - `pxs-gen ref --id <actionId> --profile <id> [--dir <dir|all>] [--species <species>] --out <dir>` emits the grey-model reference card(s) and `prompts.json`. `--dir all` writes each canonical direction to `<out>/<DIR>/`; `heroic_128` and `heroic_128_iso8` emit two cards per direction (`ref2_h0.png`, `ref2_h1.png`); `--species` is accepted only with `quad_pet_64`, which defaults to `dog_shiba`, and any other profile rejects it.
+   - Per card, ask `image-generator` for a rough pixel sheet on a pure `#FF00FF` background that keeps the card grid, pose order and cell size, with the approved `ref1` portrait as the identity reference.
+3. **Compile with `rig pack`.** Done when the summary JSON reports no floating-foot alert and a `maxLeakPct` within the extraction acceptance threshold.
+   - `pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] --out <rig.json>`
+   - Pass one `--action <spec>` per action and canonical direction. A multi-direction action must supply every canonical direction of the profile; a missing direction fails the run. `rig pack` accepts canonical directions only; the mirrored ones are produced at playback. A `side_chibi_64` preset action loads its own keyframes, taxonomy and `preserveAirLift`; a custom `pxs-action/1` spec is attached with `@` (see `../pxs-action-create/SKILL.md`).
+
+     | `<spec>` form | Use it for |
+     |---|---|
+     | `<actionId>=<rawPath>` | a `side_chibi_64` preset action |
+     | `<actionId>=<rawPath>@<action.json>` | a `side_chibi_64` action with a custom `pxs-action/1` spec |
+     | `<actionId>:<DIR>=<rawPath>` | a multi-direction `2x4` profile, one spec per canonical direction |
+     | `<actionId>:<DIR>=<h0.png>,<h1.png>` | the `heroic_128` and `heroic_128_iso8` dual-card cycle |
+
+   - `--outfit-id <id>` and `--outfit-label <label>` wrap the same raw sheets into one outfit and make it the `defaultOutfit`; the id defaults to `outfit` and the label to the id. Without them the bundle has no outfit.
+   - The output is a `pxs-rig-character/1` bundle with `rle-b64/1` indices, compiled with `baseComposition: 'complete'` and `omitHairLayers: true`. Each 24-color outfit carries complete frames and reports `composition: 'complete'`, and no `hairLayers` are serialized; playback then skips the base body and hair layers, which is what removes ghosting.
+   - Stdout is the summary JSON `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`. Read `maxLeakPct` and `floatingFootAlerts` first. On a failed check, regenerate only the offending sheet and run `rig pack` again, with at most 2 redraws per sheet.
+4. **Inspect the bundle.** Done when `rig stats` lists the expected actions, directions and codec.
+   - `pxs-gen rig stats <file>` prints `schemaVersion`, `id`, `profile`, `codecs`, `layerCount`, `directions`, `actions`, `bytes`; `codecs` contains `rle-b64/1`.
+   - `pxs-gen rig transcode <file> --codec <rle-b64/1|raw-b64/1> --out <file>` switches the index codec; the output path must differ from the input path.
+5. **Preview.** Done when the user has seen every action play.
+   - `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` writes one self-contained HTML file with an embedded Canvas 2D player, the bundle and an optional VFX bank. It needs no port or server; `--vfx` and `--with-default-vfx` are mutually exclusive, and the `--out-html` form cannot be mixed with the server flags.
+   - `pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]` starts the local Character Studio on `127.0.0.1` (default port `4173`). It is read-only without `--slots-file`; with it, slot calibration is saved as `pxs-slot-overrides/1` to that file.
+6. **Hand off.** Done when the next skill has its input.
+   - Export: `../pxs-character-export/SKILL.md`. When actions carry `vfxRefs`, write the bank first: `pxs-gen rig vfx-bank --out <file.json>` writes the bundled `vfx-bank/1` JSON to the target path.
+   - Project integration: `../pxs-create/SKILL.md`.
+
+### `layered` compatibility path (optional)
+
+Take this path only when the user asks for swappable hair layers or must maintain a rig compiled that way. It is the manual route: one `pxs-gen extract` per sheet, a compile config, then `pxs-gen rig compile`.
+
+1. Extract each sheet: `pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]` writes `strip.png` and `telemetry.json`. Check `leak_pct`, `floatingFootAlert` and `nativePitch` before batching. The layout auto-detects; pass `1x4` or `2x4` for an explicit grid. A `2x4` layout needs a profile with a 2x4 grid, and a `1x4` layout is refused for `quad_pet_64`.
+2. Write the compile config. `id`, `profile`, `actions` and `gear` are required; `outfits`, `defaultOutfit`, `baseComposition`, `omitHairLayers` and `socketReferenceOutfitId` are optional.
+   - A single-direction action carries `id`, `rawPath` (hair-bearing sheet), `baseRawPath` (authoritative bald base), `preserveAirLift` and `keyframes`. `keyframes` is required when `directions` is absent and sets the frame count.
+   - A multi-direction action carries `directions.<dir>` entries, one per canonical direction, each with its own `rawPath`, `baseRawPath` and optional `keyframes`; without `keyframes`, sockets are derived from silhouettes.
+3. Compile: `pxs-gen rig compile --config <file> --out <file>` writes a `pxs-rig-character/1` bundle with `rle-b64/1` indices. Asset paths resolve relative to the config file, and the output path must differ from the config path.
+4. Inspect and preview as in steps 4 and 5 above.
+
+When `baseComposition` is absent the result is `layered`: the base body is quantized to 16 colors, hair is diffed from the bald base into `hairLayers` (`hair_bangs`, `hair_back`, `hair_top`) and each outfit defaults to `composition: 'layered'`. With `baseComposition: 'complete'` the compile gives the same 24-color zero-ghosting result as `rig pack` (`omitHairLayers` then defaults to `true`), so prefer `rig pack` for that.
 
 ## Decision Rules
 
-- A `pxs-rig-character/1` bundle is the artifact of record: `id`, `profile`, `cell`, `viewport`, `actions`, `weapons`, `hats`, `outfits`, `defaultOutfit`, `telemetry`, optional `slotOverrides`. Each action carries `weaponSocket`, optional `taxonomy`, and either a single direction view or per-direction views; each layer family keeps its own palette and four LUTs (`original`, `ember`, `frost`, `forest`). Full schema and compositor order live in `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`.
-- Keep the `Z0–Z8` compositor invariants from that spec: `Z2` base body stays intact, outfit pixels above `neckY` stay transparent, hair occlusion follows `helmet` > `hat` > `accessory`, and compositing is nearest-neighbor with no blending.
-- Generate raw frames only from the deterministic `ref2` card and extract losslessly at native pitch; no freehand sheet bypasses `pxs-gen extract`. The bald base sheet is authoritative; hair and outfit layers are derived against aligned base frames. Run a small falsifier (one new action or direction through extraction and socket checks) before an expensive batch, and stop the batch when telemetry fails.
-- `pxs-gen rig compile` accepts only profiles in `RIG_PROFILES` (`side_chibi_64`, `chibi_32`, `chibi_32_iso8`, `cozy_48`, `cozy_48_iso8`, `studio_64`, `studio_64_iso8`, `heroic_128`, `heroic_128_iso8`, `quad_pet_64`); ids outside that table are rejected. `pxs-gen preview` stays loopback and read-only unless started with `--slots-file`.
-- Treat `skills/nb3-pixel-character-craft` as a read-only submodule: generation outputs go to your workspace, and upstream notices stay intact.
+- `rig pack` is the default compiler. Its result is 24-color zero-ghosting: `composition: 'complete'` plus `omitHairLayers: true`. Choose `layered` for swappable hair layers or an existing layered rig.
+- The approved `ref1` portrait is the identity reference for every action sheet; a change to it restarts step 2.
+- Raw sheets keep a pure `#FF00FF` background and the card grid, and every frame enters the rig through the native-pitch extractor: inside `rig pack` and `rig compile`, or by hand as `pxs-gen extract`. Fix a sheet by regenerating it, not by editing its pixels.
+- A `pxs-rig-character/1` bundle carries `id`, `profile`, `cell`, `viewport`, `actions`, `weapons`, `hats`, `outfits`, `defaultOutfit`, `telemetry` and optional `slotOverrides`. Each action carries `weaponSocket`, optional `taxonomy`, and a single direction view or per-direction views; each layer family keeps its own palette and four LUTs (`original`, `ember`, `frost`, `forest`).
+- Compositing follows the `Z0–Z8` invariants of the protocol spec: the `Z2` base body stays intact, a `layered` outfit keeps its pixels above `neckY` transparent, hair occlusion follows `helmet` > `hat` > `accessory`, and pixels are placed nearest-neighbor with no blending.
+- Run one new action or direction through extraction and the socket checks before an expensive batch, and stop the batch when telemetry fails.
+- `pxs-gen preview` stays on loopback and is read-only unless it is started with `--slots-file`.
+- `skills/nb3-pixel-character-craft` is a read-only git submodule: generation outputs go to the workspace.
 
 ## Evidence
 
-Retain each command's exit code and stdout: `ref` artifacts (`ref2.png`, `partIdMask.png`, `sockets.json`, `prompts.json`), `extract` `telemetry.json` metrics within the extraction acceptance threshold, `rig stats` output with `rle-b64/1` in `codecs` and the expected actions, directions and layer count, the compiled bundle JSON, the Viewer URL plus loaded bundle, and any saved `pxs-slot-overrides/1` file. Errors print canonical JSON `{ code, message, details }` to stderr; exit codes are `0` success, `1` usage, `2` input error, `3` validation failure, `4` internal error.
+Retain each command's exit code and stdout: the `ref` outputs (`prompts.json`, `ref1_pose.png`, the reference cards), the `rig pack` summary JSON with `maxLeakPct` and `floatingFootAlerts`, `rig stats` output with `rle-b64/1` in `codecs` and the expected actions, directions and layer count, the bundle path, the `preview --out-html` file or the Viewer URL, and any saved `pxs-slot-overrides/1` file. On the `layered` path, also retain each `telemetry.json` within the extraction acceptance threshold.
+
+Errors print canonical JSON `{ code, message, details }` to stderr. Exit codes: `0` success, `1` usage, `2` input error or an unexpected internal error (`INTERNAL_ERROR`), `3` validation failure (`VALIDATION_FAILED`), `4` a `WorkspaceError` whose code is not an input error.
 
 ## References
 
-- NB3 generation protocol: skill `nb3-pixel-character-craft` → `SKILL.md` (read-only submodule at `skills/nb3-pixel-character-craft`).
-- Specs: `.agents/specs/architecture/nb3-production-workflow.md`, `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/architecture/viewer-and-slot-calibration.md`, `.agents/specs/action-taxonomy-and-social.md`.
-- Shipped rigs: `packages/workspace/rigs/`; shipped action specs: `packages/workspace/actions/side_chibi_64/`; runtime demo: `examples/rig-canvas2d/`.
+- Master entry: `../pxs-create/SKILL.md`.
 - Sibling skills: `../pxs-action-create/SKILL.md`, `../pxs-character-export/SKILL.md`.
+- Specs: `.agents/specs/architecture/nb3-production-workflow.md`, `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/architecture/viewer-and-slot-calibration.md`, `.agents/specs/architecture/export-adapters-and-release.md`.
+- Generation protocol detail for the fallback channels: skill `nb3-pixel-character-craft` → `SKILL.md` (read-only submodule at `skills/nb3-pixel-character-craft`; it is empty in a plugin install, so treat it as optional).
+- Shipped rigs: `packages/workspace/rigs/`; shipped action specs: `packages/workspace/actions/side_chibi_64/`; runtime demo: `examples/rig-canvas2d/`.

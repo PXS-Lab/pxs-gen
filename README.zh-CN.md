@@ -8,6 +8,18 @@
 
 ![Character Studio 展示 side_chibi_64_mvp 施法与 Spirit Grimoire](./docs/assets/studio-complete-showcase.png)
 
+## Antigravity（AGY）插件
+
+本仓库同时是单仓 Antigravity 插件（[`.antigravity-plugin/`](./.antigravity-plugin/README.md)），适配 AGY Desktop App。
+
+```bash
+agy plugin install https://github.com/PXS-Lab/pxs-gen
+```
+
+- **前置条件：** Node `>= 22.18.0` 与 AGY 内置的 `image-generator`（零配置，无需 API Key）。非 AGY 环境可降级使用 `gemini-api` CLI 或 Mode B 手动投图。
+- **Skill：** `pxs-create`（一句话从需求到接入项目的总入口）、`pxs-character-gen`、`pxs-action-create` 与 `pxs-character-export`。
+- **Desktop App 工作流：** 中间产物统一写入项目工作区内的 `./.pxs-gen/<char-id>/`；`pxs-gen preview --bundle <rig.json> --out-html <file.html>` 输出单文件交互预览，可直接在 Auxiliary Pane 打开，无需本地端口。
+
 ## 快速上手
 
 ```bash
@@ -153,15 +165,18 @@ npm 包 `@pxs-gen/cli`，二进制 `pxs-gen`：
 
 | 命令 | 参数 |
 |---|---|
-| `preview` | `--port <n>`（`4173`）、`--dist <dir>`、`--slots-file <path>` |
-| `ref` | `--list-profiles`；`--action <file> [--profile <id>] [--dir <dir>] --out <dir>`；`--id <id> --profile <id> [--dir <dir>] --out <dir>` |
+| `preview` | `--port <n>`（`4173`）、`--dist <dir>`、`--slots-file <path>`；`--bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` |
+| `ref` | `--list-profiles`；`--ref1 --profile <id> [--species <species>] --out <dir>`；`--id <actionId> --profile <id> [--dir <code\|all>] [--species <species>] --out <dir>`；`--action <file> [--profile <id>] [--dir <dir>] --out <dir>` |
 | `extract` | `--input <file> --profile <id> [--layout <1x4\|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]` |
 | `rig compile` | `--config <file> --out <file>`（写出 `rle-b64/1`；输出 ≠ 配置） |
 | `rig stats` | `<file>`（JSON：`layerCount`、`codecs`、`directions`、`actions`、`bytes`） |
 | `rig transcode` | `<file> --codec <rle-b64/1\|raw-b64/1> --out <file>`（输出 ≠ 输入） |
+| `rig pack` | `--id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>]` |
+| `rig vfx-bank` | `--out <file.json>` |
 | `export <dir\|rig.json>` | `--out <dir>`、`--formats`、`--actions`、`--scale 1\|2\|4`、`--padding 0..16`、`--facing e\|w`、`--bg`、`--slots-file`、`--outfit <id\|none>` |
 
-- `ref --action` 支持除 `quad_pet_64` 外的所有 `RIG_PROFILES`（`1x4` 需 4 帧，`2x4` 需 8 帧）；`ref --id` 接收 `SIDE_CHIBI_64_ACTION_PRESETS` 与 `--profile`。
+- `ref --list-profiles` 返回全部 10 个 `RIG_PROFILES`、各 profile 预设动作与四足 `--species` 列表（`cat_chibi`、`dog_shiba`、`fox_spirit`、`teacup_piggy`；`quad_pet_64` 默认 `dog_shiba`）。`ref --id` 在无子模块、无 Python 下覆盖全部 10 个 profile（`side_chibi_64` 为预设动作加 `attack`，其余为 `idle`、`walk`、`run`），`--dir all` 写入 `<DIR>/` 子目录，`heroic_128*` 输出 `ref2_h0.png` + `ref2_h1.png`；`ref --action` 支持除 `quad_pet_64` 外的所有 `RIG_PROFILES`（`1x4` 需 4 帧，`2x4` 需 8 帧）。
+- `rig pack` 按 `baseComposition: 'complete'` + `omitHairLayers: true` 编译，`--action <spec>` 支持四种写法（`<actionId>=<rawPath>`、`<actionId>=<rawPath>@<action.json>`、`<actionId>:<DIR>=<rawPath>`、`<actionId>:<DIR>=<h0.png>,<h1.png>`），并输出 `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`；`rig vfx-bank` 导出随包 `vfx-bank/1` JSON。
 - `extract4FramesAutoPitch`（`--preserve-air-lift`）先在各帧自身纵向包围盒内采样，再施加受钳制的采样后偏移。
 - `export` 格式：`png`、`gif`、`frames`、`aseprite`、`texturepacker`、`godot`、`indexed`、`lut`、`manifest`、`zip`（默认 `indexed,lut`；引擎格式同时输出 PNG）。`--hide-equipment`/`--extension` 不影响导出结果。
 
@@ -182,7 +197,7 @@ npm 包 `@pxs-gen/cli`，二进制 `pxs-gen`：
 npm install && npm run typecheck && npm run build && npm run build:packages && npm test
 ```
 
-Node 版本见 [`package.json`](./package.json) `engines.node`。发布使用 `npm run release:publish`（OIDC Trusted Publishing）与 `npm run release:bootstrap`。可选只读子模块 `skills/nb3-pixel-character-craft` 提供 CC0 人偶与模板（发射器/提取器为 MIT 移植），核心构建不依赖它。
+Node 版本见 [`package.json`](./package.json) `engines.node`。发布使用 `npm run release:publish`（OIDC Trusted Publishing）与 `npm run release:bootstrap`；`scripts/release-version.ts` 锁步更新 `package.json`、`package-lock.json` 与 `.antigravity-plugin/plugin.json`。可选只读子模块 `skills/nb3-pixel-character-craft` 提供 CC0 人偶与模板（发射器/提取器为 MIT 移植），核心构建不依赖它。
 
 ## 许可
 

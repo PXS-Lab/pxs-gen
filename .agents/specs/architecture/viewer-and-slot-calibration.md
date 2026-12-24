@@ -2,13 +2,15 @@
 
 ## Scope
 
-This page covers the shipped loopback Character Studio Viewer, its live rig controls, dynamic Wardrobe and slot-driven Combat Loadout Bar controls, the Slot Editor UI and the `/api/slots` persistence contract, including the read-only default and the opt-in `--slots-file` mode. It does not cover character bundle schemas or export formats.
+This page covers the shipped loopback Character Studio Viewer, its live rig controls, dynamic Wardrobe and slot-driven Combat Loadout Bar controls, the Slot Editor UI and the `/api/slots` persistence contract, including the read-only default and the opt-in `--slots-file` mode, plus the portless single-file HTML preview (`preview --out-html`). It does not cover character bundle schemas or export formats.
 
 ## Current state
 
 ### Viewer server and security boundary
 
 `@pxs-gen/viewer` exports `createViewerServer` and `isAllowedRequest`. `pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]` loads the server lazily and prints the bound URL; default port is 4173. The server binds only `127.0.0.1`: a startup `host` option other than `127.0.0.1` fails with `VIEWER_HOST_INVALID`, whereas a request with any other `Host` fails with `403 VIEWER_HOST`.
+
+`pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` is the portless alternative: it writes one self-contained interactive HTML file (embedded Canvas 2D player, rig bundle and optional `vfx-bank/1`, no external requests, light/dark theme aware) for the AGY Desktop App Auxiliary Pane, with action, direction, LUT (`original`/`ember`/`frost`/`forest`), zoom, play/pause/step, outfit/weapon/hat and VFX controls, and prints `{ out, bytes, title }` JSON. HTML flags cannot be mixed with server flags (`--port`/`--dist`/`--slots-file`), and this mode does not bind a port or touch `/api/slots`.
 
 Every request is gated before serving:
 
@@ -84,7 +86,8 @@ With `--slots-file <path>`:
 
 ## Invariants
 
-- The server binds `127.0.0.1` only and rejects foreign `Host`/`Origin`/cross-site requests before routing.
+- The server binds `127.0.0.1` only and rejects foreign `Host`/`Origin`/cross-site requests before routing; the `--bundle`/`--out-html` preview instead writes a single portless HTML file and never mixes with server flags.
+- The portless HTML preview embeds the rig bundle (and optional VFX bank) with no external requests and follows the runtime compositor's action, direction, LUT, slot and VFX behavior; the loopback Viewer contract above is unchanged.
 - Default `pxs-gen preview` is read-only: `GET`/`PUT /api/slots` return `403 VIEWER_SLOTS_READ_ONLY` (other methods return `405 VIEWER_METHOD`), and no file is created or modified.
 - Slot saving requires both `--slots-file` on loopback and valid `pxs-slot-overrides/1` payloads; symlinks and directory targets are rejected throughout the file's lifetime.
 - The Viewer never mutates the character bundle or repository assets; UI state is reflected through URL query parameters and optional slot JSON. Full-head outfit suppression hides headgear and updates badges without deleting `state.loadout.headgear` or overrides.
@@ -99,9 +102,9 @@ With `--slots-file <path>`:
 - `packages/viewer/assets/index.html` — Character Studio layout, grouped Action Browser (`#action-tabs`), `Wardrobe | Palette | Slot Editor` tabs, equipment groups (`#weapon-group`, `#off-hand-group`, `#float-weapon-group`, `#back-group`, `#hat-group`), suppression notes (`#wardrobe-headgear-suppression`, `#editor-headgear-suppression`), Slot Editor controls (`#equipment-picks`, `#carry-mode-field`, `#hair-mode-selector`, `#slot-selector`) and collapsed Advanced `<details id="slot-advanced">`.
 - `packages/viewer/assets/app.js` — composition and `resolveLoadoutAttachments`/`resolveStudioHairVisibility`/`resolveOutfitDefaults`, `resolveSlotSchema` and `LEGACY_VIEWER_SLOT_SCHEMA`, `wardrobeSlotModels`/`gearCompatibleWithSlot`/`slotEditorSlotChoices`/`supportsHairCalibration`/`supportsCarryMode`, `assignEquipmentSlot`/`equipSlotItem`/`equipLegacyWeapon`, `inferActionRequirements`/`evaluateActionAvailability`/`combatLoadoutModel`/`combatSlotBadge`/`buildCombatActionTree`/`nextActionForLoadout`/`firstUnlockedCombatActionId`, `buildActions` rendering of the Combat Loadout Bar, unlocked tree and `#locked-actions-drawer`, Slot Editor bindings, slot API client and URL sync (`resolveLoadoutUrlParams`/`writeLoadoutUrlParams`/`writeUrl`).
 - `packages/viewer/assets/styles.css`, `packages/viewer/assets/rigs-manifest.json` and the eight rig data assets (`mvp-data.json`, `cozy48-pilot-data.json`, `studio64-pilot-data.json`, `cozy48-iso8-data.json`, `studio64-iso8-data.json`, `chibi32-iso8-data.json`, `heroic128-pilot-data.json`, `quadpet64-shiba-data.json`) — Viewer styling, eight-rig manifest and shipped rig bundle data.
-- `packages/cli/src/preview.ts` — `pxs-gen preview` flags including `--slots-file`.
+- `packages/cli/src/preview.ts`, `packages/cli/src/preview-html.ts` — `pxs-gen preview` flags including `--slots-file` and the portless `--bundle ... --out-html` renderer (`renderPreviewHtml`, `previewTitle`).
 - `packages/viewer/test/server.test.ts`, `packages/viewer/test/rle-decode.test.ts`, `packages/viewer/test/viewer-assets.test.ts`, `packages/viewer/test/action-taxonomy-ui.test.ts`, `packages/viewer/test/wave10-studio-ux.test.ts`, `packages/workspace/test/studio64.test.ts` and `packages/workspace/test/rig.test.ts` — server security, manifest/asset, decode, deck/loadout/slot schema, Studio UX (loadout bar, locked drawer, 2H lock, suppression badges, quadruped layout, URL params) and slot calibration tests.
 
 ## Change obligations
 
-Changes to server routes, request guards, `/api/slots` behavior, Wardrobe or Slot Editor controls, Combat Loadout Bar or locked-drawer behavior, `slotSchema` handling or 2H/suppression rules, Action Browser grouping or direction modes, URL parameters (including `mainHand`, `offHand`, `floatWeapon` and `backItem`), `rigs-manifest.json`, default rig data or preview flags must update this page and the Viewer/workspace tests in the same change. Any change that makes preview writable by default contradicts this spec and the read-only preview invariant.
+Changes to server routes, request guards, `/api/slots` behavior, Wardrobe or Slot Editor controls, Combat Loadout Bar or locked-drawer behavior, `slotSchema` handling or 2H/suppression rules, Action Browser grouping or direction modes, URL parameters (including `mainHand`, `offHand`, `floatWeapon` and `backItem`), `rigs-manifest.json`, default rig data, preview flags (including the `--out-html` flags and embedded controls) must update this page and the Viewer/workspace tests in the same change. Any change that makes preview writable by default contradicts this spec and the read-only preview invariant.

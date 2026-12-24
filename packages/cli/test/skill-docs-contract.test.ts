@@ -1,16 +1,36 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 const SKILLS = {
+  create: 'skills/pxs-create/SKILL.md',
   character: 'skills/pxs-character-gen/SKILL.md',
   action: 'skills/pxs-action-create/SKILL.md',
   export: 'skills/pxs-character-export/SKILL.md',
 } as const;
+
+const REFRESHED_SKILLS = {
+  character: SKILLS.character,
+  action: SKILLS.action,
+  export: SKILLS.export,
+} as const;
+
+const FROZEN_CLI_CONTRACT = [
+  'ref --list-profiles',
+  '--ref1',
+  'rig pack',
+  'rig vfx-bank',
+  '--out-html',
+  'image-generator',
+  "composition: 'complete'",
+  'omitHairLayers',
+] as const;
 
 const SPECS = {
   export: '.agents/specs/architecture/export-adapters-and-release.md',
@@ -26,16 +46,53 @@ const RETIRED_SKILL_GUIDANCE = [
   'starter-humanoid',
 ] as const;
 
-test('all three skills exclude retired paper-doll guidance', () => {
+test('all four skills stay under 24000 bytes and exclude retired paper-doll guidance', () => {
   for (const [name, path] of Object.entries(SKILLS)) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    const bytes = Buffer.byteLength(text);
+    assert.equal(bytes < 24000, true, `${name} skill must stay under 24000 bytes (got ${bytes})`);
     for (const token of RETIRED_SKILL_GUIDANCE) {
       assert.equal(text.includes(token), false, `${name} skill must not mention ${token}`);
     }
   }
 });
 
-test('character skill teaches the NB3-Rig pipeline', () => {
+test('all four skills use PXS-Rig terminology with zero NB3-Rig', () => {
+  for (const [name, path] of Object.entries(SKILLS)) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    assert.equal(text.includes('NB3-Rig'), false, `${name} skill must not mention NB3-Rig`);
+    assert.equal(text.includes('PXS-Rig'), true, `${name} skill must mention PXS-Rig`);
+  }
+});
+
+test('pxs-create skill teaches the one-prompt workflow', () => {
+  const text = readFileSync(join(REPO_ROOT, SKILLS.create), 'utf8');
+  for (const token of [
+    'pxs-create',
+    'image-generator',
+    'rig pack',
+    'rig vfx-bank',
+    '--out-html',
+    "composition: 'complete'",
+    'omitHairLayers',
+    '.pxs-gen/',
+    'Pilot Gate',
+    'Auxiliary Pane',
+  ]) {
+    assert.equal(text.includes(token), true, `pxs-create skill must mention ${token}`);
+  }
+});
+
+test('refreshed skills teach the frozen CLI contract', () => {
+  for (const [name, path] of Object.entries(REFRESHED_SKILLS)) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    for (const token of FROZEN_CLI_CONTRACT) {
+      assert.equal(text.includes(token), true, `${name} skill must mention ${token}`);
+    }
+  }
+});
+
+test('character skill teaches the PXS-Rig pipeline', () => {
   const text = readFileSync(join(REPO_ROOT, SKILLS.character), 'utf8');
   for (const token of [
     'pxs-rig-character/1',
@@ -77,6 +134,45 @@ test('export skill documents rig export formats and overrides', () => {
   }
 });
 
+test('AGY plugin manifest and logo satisfy the packaging invariants', () => {
+  const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string };
+  const pluginPath = join(REPO_ROOT, '.antigravity-plugin/plugin.json');
+  assert.equal(existsSync(pluginPath), true, 'plugin manifest must exist');
+  const plugin = JSON.parse(readFileSync(pluginPath, 'utf8')) as {
+    $schema: string;
+    version: string;
+    name: string;
+    displayName: string;
+    description: string;
+    logo: string;
+    suggestedPrompts: unknown[];
+  };
+  assert.equal(plugin.$schema, 'https://antigravity.google/schemas/v1/plugin.json');
+  assert.equal(plugin.version, pkg.version, 'plugin version must match root package.json version');
+  assert.equal(plugin.name, 'pxs-gen');
+  assert.equal(plugin.displayName, 'PXS-Gen');
+  assert.equal(
+    typeof plugin.description === 'string' && plugin.description.length >= 120 && plugin.description.length <= 160,
+    true,
+    'plugin description must be 120-160 characters',
+  );
+  assert.equal(plugin.logo, 'assets/logo.svg');
+  assert.equal(Array.isArray(plugin.suggestedPrompts), true);
+  assert.equal(plugin.suggestedPrompts.length, 3, 'plugin must define exactly 3 suggestedPrompts');
+  for (const prompt of plugin.suggestedPrompts) {
+    if (typeof prompt !== 'string' || prompt.trim().length === 0) {
+      assert.fail('suggestedPrompts entries must be non-empty strings');
+    }
+  }
+  assert.equal(existsSync(join(REPO_ROOT, '.antigravity-plugin/mcp_config.json')), false);
+  assert.equal(existsSync(join(REPO_ROOT, '.antigravity-plugin/sidecars')), false);
+
+  const logoSvg = readFileSync(join(REPO_ROOT, 'assets/logo.svg'), 'utf8');
+  assert.equal(logoSvg.includes('viewBox="0 0 128 128"'), true, 'logo must use a 128x128 viewBox');
+  assert.equal(logoSvg.includes('width="128"'), true, 'logo must be 1:1 with width 128');
+  assert.equal(logoSvg.includes('height="128"'), true, 'logo must be 1:1 with height 128');
+});
+
 test('export and adapter spec reflects the shipped CLI and rig adapters', () => {
   const text = readFileSync(join(REPO_ROOT, SPECS.export), 'utf8');
   for (const token of [
@@ -93,6 +189,10 @@ test('export and adapter spec reflects the shipped CLI and rig adapters', () => 
     'pxs-gen/rig-export-manifest/1',
     'indexed',
     'lut',
+    'rig pack',
+    'rig vfx-bank',
+    '--out-html',
+    '.antigravity-plugin/plugin.json',
   ]) {
     assert.equal(text.includes(token), true, `export spec must mention ${token}`);
   }
@@ -145,4 +245,62 @@ test('production workflow spec exposes the NB3-Rig pipeline through the CLI', ()
     false,
     'workflow spec must not describe CLI-exposed pipeline as workspace-library-only',
   );
+});
+
+test('release-version --apply updates package.json, package-lock.json and plugin.json in lockstep', () => {
+  const copiedFiles = [
+    'scripts/release-version.ts',
+    'scripts/release-packages.ts',
+    'package.json',
+    'package-lock.json',
+    '.antigravity-plugin/plugin.json',
+  ] as const;
+  const realPkgText = readFileSync(join(REPO_ROOT, 'package.json'), 'utf8');
+  const realLockText = readFileSync(join(REPO_ROOT, 'package-lock.json'), 'utf8');
+  const realPluginText = readFileSync(join(REPO_ROOT, '.antigravity-plugin/plugin.json'), 'utf8');
+  const realPkg = JSON.parse(realPkgText) as { version: string };
+  const realPlugin = JSON.parse(realPluginText) as { version: string };
+  const nextVersion = realPkg.version === '9.9.9' ? '9.9.8' : '9.9.9';
+
+  const tempRoot = mkdtempSync(join(tmpdir(), 'pxs-release-version-'));
+  try {
+    for (const file of copiedFiles) {
+      const dest = join(tempRoot, file);
+      mkdirSync(dirname(dest), { recursive: true });
+      cpSync(join(REPO_ROOT, file), dest);
+    }
+
+    const result = spawnSync(
+      process.execPath,
+      ['scripts/release-version.ts', '--version', nextVersion, '--apply', '--json'],
+      { cwd: tempRoot, encoding: 'utf8' },
+    );
+    assert.equal(result.status, 0, result.stderr);
+
+    const pkg = JSON.parse(readFileSync(join(tempRoot, 'package.json'), 'utf8')) as { version: string };
+    const lock = JSON.parse(readFileSync(join(tempRoot, 'package-lock.json'), 'utf8')) as {
+      version: string;
+      packages?: Record<string, { version?: string }>;
+    };
+    const pluginText = readFileSync(join(tempRoot, '.antigravity-plugin/plugin.json'), 'utf8');
+    const plugin = JSON.parse(pluginText) as { version: string };
+
+    assert.equal(pkg.version, nextVersion);
+    assert.equal(lock.version, nextVersion);
+    assert.equal(lock.packages?.['']?.version, nextVersion);
+    assert.equal(plugin.version, nextVersion);
+    assert.equal(
+      pluginText,
+      realPluginText.replace(`"version": "${realPlugin.version}"`, `"version": "${nextVersion}"`),
+      'plugin.json must keep its formatting and every other field intact',
+    );
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+
+  assert.equal(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'), realPkgText);
+  assert.equal(readFileSync(join(REPO_ROOT, 'package-lock.json'), 'utf8'), realLockText);
+  assert.equal(readFileSync(join(REPO_ROOT, '.antigravity-plugin/plugin.json'), 'utf8'), realPluginText);
+  const realPkgAfter = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string };
+  assert.equal(realPkgAfter.version, realPlugin.version);
 });
