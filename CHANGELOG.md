@@ -1,6 +1,18 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.1.0-rc.3] - 2026-12-24
+
+### Features
+
+- **skills:** Add pxs-use consumer skill, five-skill alignment, and PXS Studio docs ([#113](https://github.com/PXS-Lab/pxs-gen/pull/113)) ([`e703aaa`](https://github.com/PXS-Lab/pxs-gen/commit/e703aaad42337a056160a03170666962a4945c6d))
+- **mcp-studio:** Production PXS Studio MCP App with Gate 1 fixes and dual QC hardening ([#112](https://github.com/PXS-Lab/pxs-gen/pull/112)) ([`95a192f`](https://github.com/PXS-Lab/pxs-gen/commit/95a192fac59d2dd0659339aeb3e3ce0d37299393))
+- **cli,viewer:** .pxsrig dual compat, Studio user rigs, CLI starter/inspect/pack --base, and pxs-rig types ([#111](https://github.com/PXS-Lab/pxs-gen/pull/111)) ([`0ca96d3`](https://github.com/PXS-Lab/pxs-gen/commit/0ca96d3047ea1ee868cdc11b82e76bcc87fef7b1))
+
+### Bug Fixes
+
+- Wave 14 rc3 hardening hotfix ([#114](https://github.com/PXS-Lab/pxs-gen/pull/114)) ([`67a69af`](https://github.com/PXS-Lab/pxs-gen/commit/67a69af9808e22a90f66925635eea2d63a901fdf))
+
 ## [0.1.0-rc.2] - 2026-12-24
 
 ### Features
