@@ -177,8 +177,6 @@ function assertFreshViewerDist(): void {
   }
 }
 
-assertFreshViewerDist();
-
 interface RootManifest {
   version: string;
   license?: string;
@@ -221,6 +219,41 @@ interface CompanionBuildSpec {
   readonly readmeBody: (version: string) => string;
 }
 
+export function readmeBody(): string {
+  return `# @pxs-gen/cli
+
+Command-line PXS-Rig workspace tools, deterministic rig runtime, Canvas 2D adapter, exporter and static Viewer for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
+
+## Commands
+
+\`\`\`bash
+# Run directly with npx
+npx -y @pxs-gen/cli preview --port 4173
+npx -y @pxs-gen/cli preview --dir ./rigs --port 4173
+npx -y @pxs-gen/cli preview --bundle ./rig.pxsrig --out-html ./preview.html
+npx -y @pxs-gen/cli ref --list-profiles
+npx -y @pxs-gen/cli ref --action card.json --out ./out/action
+npx -y @pxs-gen/cli extract --input sheet.png --profile studio_64 --layout 2x4 --out ./out/extract
+npx -y @pxs-gen/cli rig compile --config rig.config.json --out ./rig.json
+npx -y @pxs-gen/cli rig stats ./rig.json
+npx -y @pxs-gen/cli rig transcode ./rig.json --codec rle-b64/1 --out ./rig-rle.json
+npx -y @pxs-gen/cli rig pack --id hero --profile side_chibi_64 --action idle=./idle --out ./hero.rig.json
+npx -y @pxs-gen/cli rig pack --base ./hero.rig.json --action cast=./cast --out ./hero-next.rig.json
+npx -y @pxs-gen/cli rig inspect ./hero.rig.json
+npx -y @pxs-gen/cli rig starter --list
+npx -y @pxs-gen/cli rig starter --id side_chibi_64_mvp --out ./starter --with-vfx
+npx -y @pxs-gen/cli rig vfx-bank --out ./vfx-bank.json
+npx -y @pxs-gen/cli export ./hero.rig.json --out ./out/export
+
+# Or install globally
+npm install -g @pxs-gen/cli
+pxs-gen preview --port 4173
+\`\`\`
+
+See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for full command reference and workflows.
+`;
+}
+
 const COMPANION_SPECS: readonly CompanionBuildSpec[] = [
   {
     id: 'cli',
@@ -232,30 +265,7 @@ const COMPANION_SPECS: readonly CompanionBuildSpec[] = [
     files: ['dist'],
     copyViewerAssets: true,
     copyCliAssets: true,
-    readmeBody: () => `# @pxs-gen/cli
-
-Command-line NB3-Rig workspace tools, deterministic rig runtime, Canvas 2D adapter, exporter and static Viewer for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
-
-## Commands
-
-\`\`\`bash
-# Run directly with npx
-npx -y @pxs-gen/cli preview --port 4173
-npx -y @pxs-gen/cli ref --list-profiles
-npx -y @pxs-gen/cli ref --action card.json --out ./out/action
-npx -y @pxs-gen/cli extract --input sheet.png --profile studio_64 --layout 2x4 --out ./out/extract
-npx -y @pxs-gen/cli rig compile --config rig.config.json --out ./rig.json
-npx -y @pxs-gen/cli rig stats ./rig.json
-npx -y @pxs-gen/cli rig transcode ./rig.json --codec rle-b64/1 --out ./rig-rle.json
-npx -y @pxs-gen/cli export ./rig.json --out ./out/export
-
-# Or install globally
-npm install -g @pxs-gen/cli
-pxs-gen preview --port 4173
-\`\`\`
-
-See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for full command reference and workflows.
-`,
+    readmeBody,
   },
 ];
 
@@ -484,14 +494,28 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
   copyFileSync(join(REPO_ROOT, 'LICENSE'), join(stageDir, 'LICENSE'));
 }
 
-const rootManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as RootManifest;
-if (!rootManifest.version || rootManifest.version === '0.0.0') {
-  throw new Error(`root package.json version must be set to a release version, got "${rootManifest.version}"`);
+function isEntrypoint(): boolean {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
 }
 
-rmSync(OUT_ROOT, { recursive: true, force: true });
-mkdirSync(OUT_ROOT, { recursive: true });
+if (isEntrypoint()) {
+  assertFreshViewerDist();
 
-for (const spec of COMPANION_SPECS) {
-  buildCompanionPackage(spec, rootManifest);
+  const rootManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as RootManifest;
+  if (!rootManifest.version || rootManifest.version === '0.0.0') {
+    throw new Error(`root package.json version must be set to a release version, got "${rootManifest.version}"`);
+  }
+
+  rmSync(OUT_ROOT, { recursive: true, force: true });
+  mkdirSync(OUT_ROOT, { recursive: true });
+
+  for (const spec of COMPANION_SPECS) {
+    buildCompanionPackage(spec, rootManifest);
+  }
 }

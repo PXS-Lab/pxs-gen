@@ -14,6 +14,60 @@ import type {
 import { drawRigFrame, RigController } from './rig-renderer.ts';
 import type { CanvasLike, PixelDrawingContext } from './rig-renderer.ts';
 
+/** JSX attributes and properties accepted by `<pxs-rig>`. */
+export interface PxsRigElementAttributes {
+  id?: string;
+  src?: string;
+  'vfx-src'?: string;
+  rig?: RigCharacterBundle | null;
+  action?: string;
+  direction?: string;
+  outfit?: string | null;
+  weapon?: string | null;
+  hat?: string | null;
+  'main-hand'?: string | null;
+  'off-hand'?: string | null;
+  'float-weapon'?: string | null;
+  back?: string | null;
+  palette?: string | null;
+  scale?: number | string;
+  flip?: boolean | string;
+  paused?: boolean | string;
+  'show-vfx'?: boolean | string;
+  'hair-mode'?: HairOcclusionMode | null;
+  'carry-mode'?: WeaponCarryMode | null;
+  'unified-outline'?: boolean | string;
+  class?: string;
+  className?: string;
+  style?: string;
+  role?: string;
+  children?: unknown;
+}
+
+export interface PxsRigElement extends HTMLElement {
+  rig: RigCharacterBundle | null;
+  vfxBank: VfxBank | null;
+  showVfx: boolean;
+  readonly controller: RigController | null;
+  readonly player: RigPlayer | null;
+  readonly frame: RgbaSprite | null;
+  play(actionId: string): void;
+  playIntent(intent: ActionIntent, opts?: PlayIntentOptions): void;
+  setLoadout(loadout: EquipmentSlotLoadout): void;
+}
+
+export interface PxsRigIntrinsicElements {
+  'pxs-rig': PxsRigElementAttributes;
+}
+
+declare global {
+  /** DOM-free fallback; merges with lib.dom when a DOM library is present. */
+  interface HTMLElement {}
+  interface HTMLElementTagNameMap {
+    'pxs-rig': PxsRigElement;
+  }
+}
+
 const PXS_RIG_OBSERVED_ATTRIBUTES = [
   'action',
   'direction',
