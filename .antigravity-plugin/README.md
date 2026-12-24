@@ -35,7 +35,8 @@ In the AGY Desktop App, the plugin's `studio` MCP server provides a native previ
 
 - **Inline card** — `pxs_preview_rig` opens a preview card in the conversation with action, direction, LUT, outfit, zoom and play/pause/step controls.
 - **Side panel or full page** — `pxs_open_studio` opens the PXS Studio workbench with the rig library, frame timeline, VFX toggle, loadout controls and a copyable Integration Snippet.
-- **`.pxsrig` file viewer** — double-clicking a `.pxsrig` file opens the custom viewer with the same playback controls, metadata summary and Integration Snippet.
+- **`.pxsrig` file viewer** — `pxs_view_rig_file` opens when double-clicking a `.pxsrig` file, showing the same playback controls, metadata summary and Integration Snippet.
+- **Five-tool server** — the `studio` server declares these three user-facing tools plus the app-only helpers `pxs_read_rig` (bundle reader) and `pxs_list_rigs` (rig lister), both `_meta.ui.visibility: ["app"]`, with three `ui://pxs-gen/*` resources (`preview-card.html`, `studio.html`, `file-viewer.html`).
 
 ## CLI Fallback
 

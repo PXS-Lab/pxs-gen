@@ -50,6 +50,7 @@ const SPECS = {
   export: '.agents/specs/architecture/export-adapters-and-release.md',
   protocol: '.agents/specs/architecture/nb3-rig-protocol-and-layers.md',
   workflow: '.agents/specs/architecture/nb3-production-workflow.md',
+  viewer: '.agents/specs/architecture/viewer-and-slot-calibration.md',
 } as const;
 
 const RETIRED_SKILL_GUIDANCE = [
@@ -114,6 +115,9 @@ test('pxs-use skill teaches the consumer integration surface', () => {
     'createRigPlayer',
     'pxs_preview_rig',
     'pxs_open_studio',
+    'pxs_view_rig_file',
+    'pxs_read_rig',
+    'pxs_list_rigs',
     'preview --bundle',
     '--dir',
     '--out-html',
@@ -140,6 +144,7 @@ test('pxs-use game-loop reference covers controls and engine bridges', () => {
     'evaluateActionAvailability',
     'getComboChain',
     '`L` / `R`',
+    'Space one-shot returning to idle/run',
     'Multi-rig',
   ]) {
     assert.equal(text.includes(token), true, `reference must mention ${token}`);
@@ -189,6 +194,8 @@ test('character skill teaches the PXS-Rig pipeline', () => {
     'pxs-gen export',
     'rig starter',
     'pxs-gen rig inspect',
+    '`pxs-gen rig inspect <file>` prints the bundle inventory',
+    '`pxs-gen rig inspect <file>` adds `outfits`',
     'rig pack --base',
     'preview --bundle/--dir',
     'preview --bundle <rig.json> [--dir <dir>]',
@@ -263,12 +270,71 @@ test('AGY plugin manifest and logo satisfy the packaging invariants', () => {
   }
   assert.equal(existsSync(join(REPO_ROOT, '.antigravity-plugin/mcp_config.json')), false);
   assert.equal(existsSync(join(REPO_ROOT, '.antigravity-plugin/sidecars')), false);
-  // CP2 (after TRACK 2 MERGED): assert root mcp_config.json exists and declares mcpServers.studio.
+  assert.equal(existsSync(join(REPO_ROOT, 'sidecars')), false, 'root sidecars/ must not exist');
+  const mcpConfigPath = join(REPO_ROOT, 'mcp_config.json');
+  assert.equal(existsSync(mcpConfigPath), true, 'root mcp_config.json must exist');
+  const mcpConfig = JSON.parse(readFileSync(mcpConfigPath, 'utf8')) as {
+    mcpServers?: { studio?: { command?: string; args?: unknown } };
+    sidecars?: unknown;
+  };
+  assert.equal(mcpConfig.sidecars, undefined, 'root mcp_config.json must not declare sidecars');
+  const studio = mcpConfig.mcpServers?.studio;
+  assert.equal(studio?.command, 'node', 'mcpServers.studio.command must be "node"');
+  assert.equal(Array.isArray(studio?.args), true, 'mcpServers.studio.args must be an array');
+  assert.equal(
+    (studio?.args as unknown[]).includes('${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs'),
+    true,
+    'mcpServers.studio.args must include ${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs',
+  );
 
   const logoSvg = readFileSync(join(REPO_ROOT, 'assets/logo.svg'), 'utf8');
   assert.equal(logoSvg.includes('viewBox="0 0 128 128"'), true, 'logo must use a 128x128 viewBox');
   assert.equal(logoSvg.includes('width="128"'), true, 'logo must be 1:1 with width 128');
   assert.equal(logoSvg.includes('height="128"'), true, 'logo must be 1:1 with height 128');
+});
+
+test('MCP Studio docs match the merged five-tool surface and root mcp_config.json', () => {
+  const specDocs = [SPECS.export, SPECS.workflow, SPECS.viewer] as const;
+  for (const path of specDocs) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    assert.equal(text.includes('(Track 2 surface)'), false, `${path} must not retain Track 2 surface qualifiers`);
+    assert.equal(text.includes('four tools'), false, `${path} must not claim four tools`);
+    for (const token of [
+      'mcp_config.json',
+      'mcpServers.studio',
+      '${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs',
+      'pxs_preview_rig',
+      'pxs_open_studio',
+      'pxs_view_rig_file',
+      'pxs_read_rig',
+      'pxs_list_rigs',
+      'visibility: ["app"]',
+      'sidecars/',
+    ]) {
+      assert.equal(text.includes(token), true, `${path} must mention ${token}`);
+    }
+  }
+  const userDocs = [...README_DOCS, SKILLS.use] as const;
+  for (const path of userDocs) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    assert.equal(text.includes('(Track 2 surface)'), false, `${path} must not retain Track 2 surface qualifiers`);
+    assert.equal(text.includes('four tools'), false, `${path} must not claim four tools`);
+    for (const token of ['pxs_preview_rig', 'pxs_open_studio', 'pxs_read_rig', 'pxs_list_rigs']) {
+      assert.equal(text.includes(token), true, `${path} must mention ${token}`);
+    }
+  }
+  const viewerSpec = readFileSync(join(REPO_ROOT, SPECS.viewer), 'utf8');
+  for (const token of [
+    'ui://pxs-gen/preview-card.html',
+    'ui://pxs-gen/studio.html',
+    'ui://pxs-gen/file-viewer.html',
+    'Request redraw for this action',
+    'Integrate into project',
+    'Save Default Outfit',
+    '[".pxsrig"]',
+  ]) {
+    assert.equal(viewerSpec.includes(token), true, `viewer spec must mention ${token}`);
+  }
 });
 
 test('export and adapter spec reflects the shipped CLI and rig adapters', () => {

@@ -18,7 +18,7 @@ agy plugin install https://github.com/PXS-Lab/pxs-gen
 
 - **Prerequisites:** Node `>= 22.18.0` and the AGY built-in `image-generator` provider (zero configuration, no API key). Outside AGY, fall back to the `gemini-api` CLI or Mode B manual image upload.
 - **Skills (five):** `pxs-create` (master entry from one prompt to a character in your project), `pxs-use` (consumer integration for existing rigs and 60-second zero-image starters), `pxs-character-gen`, `pxs-action-create`, and `pxs-character-export`.
-- **Native PXS Studio MCP App:** in the AGY Desktop App, `pxs_preview_rig` opens an inline preview card, `pxs_open_studio` opens the PXS Studio workbench in the side panel or full page, and double-clicking a `.pxsrig` file opens its viewer. `.pxsrig`, `.json` and `.rig.json` are the same `pxs-rig-character/1` JSON across the CLI, Studio, Export and `loadRig`.
+- **Native PXS Studio MCP App:** in the AGY Desktop App, `pxs_preview_rig` opens an inline preview card, `pxs_open_studio` opens the PXS Studio workbench in the side panel or full page, and double-clicking a `.pxsrig` file opens its viewer. The `studio` server declares five tools: those three plus the app-only helpers `pxs_read_rig` and `pxs_list_rigs` (`visibility: ["app"]`). `.pxsrig`, `.json` and `.rig.json` are the same `pxs-rig-character/1` JSON across the CLI, Studio, Export and `loadRig`.
 - **Desktop App workflow:** intermediates stay in `./.pxs-gen/<char-id>/` inside the project workspace. The CLI fallback is `pxs-gen preview --bundle <rig.json> --dir <dir>` for the live Studio, or `pxs-gen preview --bundle <rig.json> --out-html <file.html>` for a single-file preview in the Auxiliary Pane with no localhost port.
 
 ## Quick Start

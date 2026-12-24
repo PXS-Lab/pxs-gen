@@ -18,7 +18,7 @@ agy plugin install https://github.com/PXS-Lab/pxs-gen
 
 - **前置条件：** Node `>= 22.18.0` 与 AGY 内置的 `image-generator`（零配置，无需 API Key）。非 AGY 环境可降级使用 `gemini-api` CLI 或 Mode B 手动投图。
 - **Skill（共五个）：** `pxs-create`（一句话从需求到接入项目的总入口）、`pxs-use`（已有角色包接入与 60 秒零生图内置模板）、`pxs-character-gen`、`pxs-action-create` 与 `pxs-character-export`。
-- **原生 PXS Studio MCP App：** 在 AGY Desktop App 中，`pxs_preview_rig` 打开内嵌预览卡片，`pxs_open_studio` 在侧栏或全页打开 PXS Studio 工作台，双击 `.pxsrig` 文件则打开其查看器。`.pxsrig`、`.json` 与 `.rig.json` 均为同一种 `pxs-rig-character/1` JSON，CLI、Studio、Export 与 `loadRig` 一致接受。
+- **原生 PXS Studio MCP App：** 在 AGY Desktop App 中，`pxs_preview_rig` 打开内嵌预览卡片，`pxs_open_studio` 在侧栏或全页打开 PXS Studio 工作台，双击 `.pxsrig` 文件则打开其查看器。该 `studio` 服务共声明五个工具：上述三个用户工具，以及仅应用内可见（`visibility: ["app"]`）的 `pxs_read_rig` 与 `pxs_list_rigs` 辅助工具。`.pxsrig`、`.json` 与 `.rig.json` 均为同一种 `pxs-rig-character/1` JSON，CLI、Studio、Export 与 `loadRig` 一致接受。
 - **Desktop App 工作流：** 中间产物统一写入项目工作区内的 `./.pxs-gen/<char-id>/`。CLI 回退方式为 `pxs-gen preview --bundle <rig.json> --dir <dir>`（实时 Studio）或 `pxs-gen preview --bundle <rig.json> --out-html <file.html>`（单文件预览，可直接在 Auxiliary Pane 打开，无需本地端口）。
 
 ## 快速上手
