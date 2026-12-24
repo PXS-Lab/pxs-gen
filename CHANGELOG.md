@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.1.0-rc.2] - 2026-12-24
+
+### Features
+
+- **plugin:** AGY single-repo plugin, PXS-Rig skills, and release version lockstep ([#109](https://github.com/PXS-Lab/pxs-gen/pull/109)) ([`532499f`](https://github.com/PXS-Lab/pxs-gen/commit/532499feea07fd3097ff807b9348ea54a1b80c9b))
+- **cli:** Self-contained ref, rig pack, and zero-port HTML preview ([#108](https://github.com/PXS-Lab/pxs-gen/pull/108)) ([`6f7745c`](https://github.com/PXS-Lab/pxs-gen/commit/6f7745c0b6ce896a4db9d70f7fcb2cbdaeb164a8))
+
 ## [0.1.0-rc.1] - 2026-12-23
 
 ### Features
