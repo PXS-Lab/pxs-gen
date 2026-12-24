@@ -17,14 +17,25 @@ agy plugin install https://github.com/PXS-Lab/pxs-gen
 ```
 
 - **Prerequisites:** Node `>= 22.18.0` and the AGY built-in `image-generator` provider (zero configuration, no API key). Outside AGY, fall back to the `gemini-api` CLI or Mode B manual image upload.
-- **Skills:** `pxs-create` (master entry from one prompt to a character in your project), `pxs-character-gen`, `pxs-action-create`, and `pxs-character-export`.
-- **Desktop App workflow:** intermediates stay in `./.pxs-gen/<char-id>/` inside the project workspace, and `pxs-gen preview --bundle <rig.json> --out-html <file.html>` writes a single-file interactive preview for the Auxiliary Pane with no localhost port.
+- **Skills (five):** `pxs-create` (master entry from one prompt to a character in your project), `pxs-use` (consumer integration for existing rigs and 60-second zero-image starters), `pxs-character-gen`, `pxs-action-create`, and `pxs-character-export`.
+- **Native PXS Studio MCP App:** in the AGY Desktop App, `pxs_preview_rig` opens an inline preview card, `pxs_open_studio` opens the PXS Studio workbench in the side panel or full page, and double-clicking a `.pxsrig` file opens its viewer. `.pxsrig`, `.json` and `.rig.json` are the same `pxs-rig-character/1` JSON across the CLI, Studio, Export and `loadRig`.
+- **Desktop App workflow:** intermediates stay in `./.pxs-gen/<char-id>/` inside the project workspace. The CLI fallback is `pxs-gen preview --bundle <rig.json> --dir <dir>` for the live Studio, or `pxs-gen preview --bundle <rig.json> --out-html <file.html>` for a single-file preview in the Auxiliary Pane with no localhost port.
 
 ## Quick Start
 
 ```bash
 npm install pxs-gen
 ```
+
+Zero-image start from a built-in starter, then inspect the bundle before integrating:
+
+```bash
+npx -y @pxs-gen/cli@next rig starter --list
+npx -y @pxs-gen/cli@next rig starter --id side_chibi_64_mvp --out public/rigs/side_chibi_64_mvp --with-vfx
+npx -y @pxs-gen/cli@next rig inspect public/rigs/side_chibi_64_mvp/rig.json
+```
+
+`.pxsrig`, `.json` and `.rig.json` are interchangeable `pxs-rig-character/1` bundles: `loadRig`, the CLI, Studio and Export accept all three, and `.pxsrig` is only an extension.
 
 Host a `pxs-rig-character/1` bundle ([`side_chibi_64_mvp/rig.json`](./packages/workspace/rigs/side_chibi_64_mvp/rig.json)) and optional `vfx-bank/1` bank ([`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json)).
 
@@ -165,24 +176,26 @@ Package `@pxs-gen/cli`, binary `pxs-gen`:
 
 | Command | Flags |
 |---|---|
-| `preview` | `--port <n>` (`4173`), `--dist <dir>`, `--slots-file <path>`; `--bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` |
+| `preview` | `--port <n>` (`4173`), `--dist <dir>`, `--slots-file <path>`; `--bundle <rig.json> [--dir <dir>]` (live Studio; `--dir` scans for `rig.json`, `*.rig.json` and `*.pxsrig`); `--bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` |
 | `ref` | `--list-profiles`; `--ref1 --profile <id> [--species <species>] --out <dir>`; `--id <actionId> --profile <id> [--dir <code\|all>] [--species <species>] --out <dir>`; `--action <file> [--profile <id>] [--dir <dir>] --out <dir>` |
 | `extract` | `--input <file> --profile <id> [--layout <1x4\|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]` |
 | `rig compile` | `--config <file> --out <file>` (writes `rle-b64/1`; `out` ≠ `config`) |
 | `rig stats` | `<file>` (JSON: `layerCount`, `codecs`, `directions`, `actions`, `bytes`) |
 | `rig transcode` | `<file> --codec <rle-b64/1\|raw-b64/1> --out <file>` (`out` ≠ input) |
-| `rig pack` | `--id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>]` |
+| `rig starter` | `--list`; `--id <id> --out <dir> [--with-vfx]` |
+| `rig inspect` | `<file>` (JSON: `schemaVersion`, `id`, `profile`, `cell`, `outfits`, `actions`, `directions`, `weapons`, `hats`, `palettes`, `codecs`, `bytes`, and an integration `snippet`) |
+| `rig pack` | `--id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>]`; `--base <existing.rig.json\|.pxsrig> --action <spec> [...]` (incremental add or update) |
 | `rig vfx-bank` | `--out <file.json>` |
 | `export <dir\|rig.json>` | `--out <dir>`, `--formats`, `--actions`, `--scale 1\|2\|4`, `--padding 0..16`, `--facing e\|w`, `--bg`, `--slots-file`, `--outfit <id\|none>` |
 
 - `ref --list-profiles` returns all ten `RIG_PROFILES`, per-profile preset actions, and the quadruped `--species` list (`cat_chibi`, `dog_shiba`, `fox_spirit`, `teacup_piggy`; `quad_pet_64` defaults to `dog_shiba`). `ref --id` runs all ten profiles without the submodule or Python (`side_chibi_64` presets plus `attack`; other profiles `idle`, `walk`, `run`), `--dir all` writes `<DIR>/` subdirectories, and `heroic_128*` emits `ref2_h0.png` + `ref2_h1.png`; `ref --action` supports all `RIG_PROFILES` except `quad_pet_64` (`1x4`: 4 keyframes, `2x4`: 8).
-- `rig pack` compiles `baseComposition: 'complete'` + `omitHairLayers: true` from four `--action <spec>` forms (`<actionId>=<rawPath>`, `<actionId>=<rawPath>@<action.json>`, `<actionId>:<DIR>=<rawPath>`, `<actionId>:<DIR>=<h0.png>,<h1.png>`) and prints `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`; `rig vfx-bank` exports the bundled `vfx-bank/1` JSON.
+- `rig pack` compiles `baseComposition: 'complete'` + `omitHairLayers: true` from four `--action <spec>` forms (`<actionId>=<rawPath>`, `<actionId>=<rawPath>@<action.json>`, `<actionId>:<DIR>=<rawPath>`, `<actionId>:<DIR>=<h0.png>,<h1.png>`) and prints `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`; `rig pack --base` adds or updates only the supplied actions and outfits in an existing `.rig.json` or `.pxsrig` bundle, leaving untouched entries byte-identical; `rig starter` exports a bundled zero-image starter and `rig inspect` prints the bundle inventory and integration snippet; `rig vfx-bank` exports the bundled `vfx-bank/1` JSON.
 - `extract4FramesAutoPitch` (`--preserve-air-lift`) samples each frame inside its own vertical bbox before a clamped post-sample shift.
 - `export` formats: `png`, `gif`, `frames`, `aseprite`, `texturepacker`, `godot`, `indexed`, `lut`, `manifest`, `zip` (default `indexed,lut`; engine formats also emit PNG). `--hide-equipment`/`--extension` are no-ops on rig export.
 
 ## Packages & Roadmap
 
-Lockstep npm packages (`examples/rig-canvas2d/` hosts the standalone 8-rig import-map demo):
+Lockstep npm packages (`examples/rig-canvas2d/` hosts the standalone 8-rig import-map demo; `examples/game-loop-canvas2d/` is a playable Canvas 2D game loop with WASD movement, `Space` one-shots and LUT switching):
 
 | Package | Contents |
 |---|---|
