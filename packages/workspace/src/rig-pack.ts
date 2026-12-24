@@ -411,9 +411,6 @@ function buildPackOutfits(options: RigPackOptions): PackOutfitPlan {
     fail(`base bundle has multiple outfits (${[...baseOutfitIds].sort().join(', ')}); pass --outfit-id to select the target outfit`);
   }
   if (targetId === undefined) return { outfits: [] };
-  if (Object.hasOwn(RESERVED_OUTFIT_IDS, targetId)) {
-    fail(`outfit id "${targetId}" is reserved`);
-  }
 
   const existing = Object.hasOwn(baseOutfits, targetId) ? baseOutfits[targetId] : undefined;
   if (existing === undefined) {
