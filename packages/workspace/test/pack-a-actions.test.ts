@@ -88,7 +88,7 @@ test('nine Pack A action files exist with four frames and playback semantics', a
     assert.ok(Number.isFinite(action.frameDurationMs) && action.frameDurationMs > 0, `${expected.id}.frameDurationMs`);
     assert.ok(Number.isInteger(action.frameDurationMs), `${expected.id}.frameDurationMs must be an integer`);
     assert.equal(action.loop, expected.loop, `${expected.id}.loop`);
-    assert.equal(action.weaponSocket, 'hand_R', `${expected.id}.weaponSocket`);
+    assert.equal(action.weaponSocket, expected.id === 'attack_unarmed' ? 'weapon_float' : 'hand_R', `${expected.id}.weaponSocket`);
     assert.equal(action.preserveAirLift, false, `${expected.id}.preserveAirLift`);
   }
 });

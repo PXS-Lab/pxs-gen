@@ -5,7 +5,7 @@
   "direction": "R",
   "frameDurationMs": 220,
   "loop": true,
-  "weaponSocket": "hand_R",
+  "weaponSocket": "weapon_float",
   "preserveAirLift": false,
   "taxonomy": {
     "canonicalId": "guard",

@@ -42,7 +42,11 @@ type RawGearInput = NonNullable<CompileRigInput['gear']>[number];
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');
-const ACTION_IDS = ['idle', 'walk', 'run', 'jump', 'attack', 'hit', 'cast'] as const;
+const ACTION_IDS = [
+  'idle', 'walk', 'run', 'walk_exhausted', 'skid', 'jump', 'fall', 'roll',
+  'guard', 'parry_recoil', 'hit', 'death', 'attack_unarmed', 'cast', 'attack',
+] as const;
+const SIMPLE_ACTION_IDS = ['idle', 'walk', 'run'] as const;
 const ACTION_DIR = join(REPO_ROOT, 'packages/workspace/actions/side_chibi_64');
 const REF_OUTPUTS = ['ref2.png', 'partIdMask.png', 'sockets.json', 'prompts.json'] as const;
 const SHIPPED_RIGS = [
@@ -330,6 +334,19 @@ test('AC-1 ref --list-profiles lists exactly the shipped profiles without writin
       'heroic_128_iso8',
       'quad_pet_64',
     ],
+    actions: {
+      side_chibi_64: [...ACTION_IDS],
+      cozy_48: [...SIMPLE_ACTION_IDS],
+      cozy_48_iso8: [...SIMPLE_ACTION_IDS],
+      studio_64: [...SIMPLE_ACTION_IDS],
+      studio_64_iso8: [...SIMPLE_ACTION_IDS],
+      chibi_32: [...SIMPLE_ACTION_IDS],
+      chibi_32_iso8: [...SIMPLE_ACTION_IDS],
+      heroic_128: [...SIMPLE_ACTION_IDS],
+      heroic_128_iso8: [...SIMPLE_ACTION_IDS],
+      quad_pet_64: [...SIMPLE_ACTION_IDS],
+    },
+    species: ['cat_chibi', 'dog_shiba', 'fox_spirit', 'teacup_piggy'],
   });
   assert.deepEqual(readdirSync(cwd), []);
 });
@@ -374,11 +391,11 @@ test('AC-3 exported side_chibi_64 action presets deep-equal every shipped action
   assert.ok(presets, 'SIDE_CHIBI_64_ACTION_PRESETS must be exported by @pxs-gen/workspace');
   assert.deepEqual(Object.keys(presets).sort(), [...ACTION_IDS].sort());
   for (const id of ACTION_IDS) {
-    assert.deepEqual(presets[id], readJson(join(ACTION_DIR, `${id}.json`)), `${id} preset drift`);
+    assert.deepEqual(presets[id], readJson<ActionSpec>(join(ACTION_DIR, `${id}.json`)), `${id} preset drift`);
   }
 });
 
-test('AC-3 ref --id emits all seven approved action presets through the CLI', async (t) => {
+test('AC-3 ref --id emits all fifteen approved action presets through the CLI', async (t) => {
   const root = makeTemp(t, 'pxs-cli-ref-id-');
   // A static named import would abort the whole fails-first suite before the preset export exists.
   const workspace = await import('@pxs-gen/workspace') as {

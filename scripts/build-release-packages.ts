@@ -35,6 +35,8 @@ const REPO_ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), 
 const BASE_TSCONFIG_PATH = join(REPO_ROOT, 'tsconfig.base.json');
 const VIEWER_ASSETS_DIR = join(REPO_ROOT, 'packages', 'viewer', 'assets');
 const VIEWER_DIST_DIR = join(REPO_ROOT, 'packages', 'viewer', 'dist');
+const WORKSPACE_MANNEQUINS_DIR = join(REPO_ROOT, 'packages', 'workspace', 'mannequins');
+const VFX_BANK_ASSET_PATH = join(VIEWER_ASSETS_DIR, 'vfx-bank.json');
 
 function canonicalPath(path: string): string {
   let existing = path;
@@ -215,6 +217,7 @@ interface CompanionBuildSpec {
   readonly peerDependencies?: Readonly<Record<string, string>>;
   readonly peerDependenciesMeta?: Readonly<Record<string, { readonly optional?: boolean }>>;
   readonly copyViewerAssets?: boolean;
+  readonly copyCliAssets?: boolean;
   readonly readmeBody: (version: string) => string;
 }
 
@@ -228,6 +231,7 @@ const COMPANION_SPECS: readonly CompanionBuildSpec[] = [
     exportsTarget: './dist/cli/src/index',
     files: ['dist'],
     copyViewerAssets: true,
+    copyCliAssets: true,
     readmeBody: () => `# @pxs-gen/cli
 
 Command-line NB3-Rig workspace tools, deterministic rig runtime, Canvas 2D adapter, exporter and static Viewer for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
@@ -436,6 +440,12 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
 
   if (spec.copyViewerAssets) {
     cpSync(VIEWER_DIST_DIR, join(distDir, 'viewer'), { recursive: true });
+  }
+
+  // CLI-only runtime assets live under dist/ so the root pxs-gen package stays asset-free.
+  if (spec.copyCliAssets) {
+    cpSync(WORKSPACE_MANNEQUINS_DIR, join(distDir, 'mannequins'), { recursive: true });
+    copyFileSync(VFX_BANK_ASSET_PATH, join(distDir, 'vfx-bank.json'));
   }
 
   const manifest: Record<string, unknown> = {

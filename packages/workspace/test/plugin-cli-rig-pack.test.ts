@@ -1,0 +1,568 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import {
+  ARCH_GRID,
+  ARCH_GRID_2X4,
+  SIDE_CHIBI_64_ACTION_PRESETS,
+  buildRigPack,
+  canonicalStringify,
+  encodePng,
+  parseRigPackSpecs,
+  type ActionSpec,
+  type RawActionInput,
+  type RigCharacterBundle,
+  type RigPackSummary,
+  type SerializedActionDirection,
+} from '../src/index.ts';
+
+type RgbTuple = readonly [number, number, number];
+type Rgba4 = readonly [number, number, number, number];
+
+const MAGENTA: Rgba4 = [255, 0, 255, 255];
+const SKIN_MID: Rgba4 = [224, 174, 138, 255];
+const EYE_DARK: Rgba4 = [24, 24, 34, 255];
+const EYE_WHITE: Rgba4 = [250, 250, 248, 255];
+const COMPLETE_COLORS: Rgba4[] = Array.from({ length: 20 }, (_, i) => {
+  const r = 20 + ((i * 37) % 190);
+  const g = 55 + ((i * 53) % 175);
+  const b = 30 + ((i * 71) % 160);
+  // Avoid the soft-magenta key so every fixture color survives extraction.
+  const safeG = r > 130 && b > 120 && g < Math.min(r, b) - 20 ? Math.min(240, Math.max(r, b)) : g;
+  return [r, safeG, b, 255] as const;
+});
+
+function blank(width: number, height: number): { width: number; height: number; rgba: Uint8Array } {
+  return { width, height, rgba: new Uint8Array(width * height * 4) };
+}
+
+function solid(width: number, height: number, color: Rgba4): { width: number; height: number; rgba: Uint8Array } {
+  const img = blank(width, height);
+  for (let i = 0; i < width * height; i += 1) img.rgba.set(color, i * 4);
+  return img;
+}
+
+/** Paints a crisp 1x4 side_chibi_64 sheet with 20+ colors upscaled so autoPitch recovers exact cells. */
+function makeSideSheet(): Buffer {
+  const cfg = ARCH_GRID.side_chibi_64;
+  const [gw, gh] = cfg.grid;
+  const scale = 6;
+  const img = solid(gw, gh, MAGENTA);
+  const paint = (frame: number, cx: number, cy: number, color: Rgba4): void => {
+    const center = cfg.centers[frame]!;
+    const gx = center - Math.floor(cfg.cell / 2) + cx;
+    const gy = cfg.base_y - cfg.foot_y + cy;
+    if (gx < 0 || gx >= gw || gy < 0 || gy >= gh) return;
+    img.rgba.set(color, (gy * gw + gx) * 4);
+  };
+  for (let frame = 0; frame < 4; frame += 1) {
+    for (let y = 14; y < 60; y += 1) {
+      for (let x = 22; x < 42; x += 1) paint(frame, x, y, SKIN_MID);
+    }
+    paint(frame, 28, 25, EYE_WHITE);
+    paint(frame, 34, 25, EYE_WHITE);
+    for (let y = 26; y <= 28; y += 1) {
+      paint(frame, 28, y, EYE_DARK);
+      paint(frame, 34, y, EYE_DARK);
+    }
+    let colorIndex = 0;
+    for (let y = 32; y < 60; y += 2) {
+      for (let x = 24; x < 40; x += 2) {
+        const color = COMPLETE_COLORS[colorIndex % COMPLETE_COLORS.length]!;
+        colorIndex += 1;
+        for (let dy = 0; dy < 2; dy += 1) {
+          for (let dx = 0; dx < 2; dx += 1) paint(frame, x + dx, y + dy, color);
+        }
+      }
+    }
+  }
+  const width = gw * scale;
+  const height = gh * scale;
+  const scaled = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    const sy = Math.floor(y / scale);
+    for (let x = 0; x < width; x += 1) {
+      const sx = Math.floor(x / scale);
+      const source = (sy * gw + sx) * 4;
+      scaled.set(img.rgba.subarray(source, source + 4), (y * width + x) * 4);
+    }
+  }
+  return Buffer.from(encodePng(width, height, scaled));
+}
+
+/** Paints a crisp 2x4 studio_64 sheet at native virtual-grid pitch. */
+function makeStudioSheet(): Buffer {
+  const cfg = ARCH_GRID_2X4.studio_64;
+  const [gw, gh] = cfg.grid;
+  const img = solid(gw, gh, MAGENTA);
+  for (let frame = 0; frame < 8; frame += 1) {
+    const row = Math.floor(frame / 4);
+    const col = frame % 4;
+    const center = cfg.centers[col]!;
+    const left = center - Math.floor(cfg.cell / 2);
+    const top = cfg.row_base_y[row]! - cfg.foot_y;
+    const paint = (cx: number, cy: number, color: Rgba4): void => {
+      const gx = left + cx;
+      const gy = top + cy;
+      if (gx < 0 || gx >= gw || gy < 0 || gy >= gh) return;
+      img.rgba.set(color, (gy * gw + gx) * 4);
+    };
+    for (let y = 16; y < 58; y += 1) {
+      for (let x = 22; x < 42; x += 1) paint(x, y, SKIN_MID);
+    }
+    paint(28, 25, EYE_DARK);
+    paint(35, 25, EYE_DARK);
+    for (let y = 30; y < 58; y += 2) {
+      for (let x = 24; x < 40; x += 2) {
+        paint(x, y, COMPLETE_COLORS[((x + y) / 2) % COMPLETE_COLORS.length]!);
+      }
+    }
+  }
+  return Buffer.from(encodePng(img.width, img.height, img.rgba));
+}
+
+/** Paints a heroic_128 1x4 card with one distinct color block per frame. */
+function makeHeroicCard(colors: readonly RgbTuple[]): Buffer {
+  const cfg = ARCH_GRID.heroic_128;
+  const [gw, gh] = cfg.grid;
+  const scale = 4;
+  const width = gw * scale;
+  const height = gh * scale;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) rgba.set(MAGENTA, i * 4);
+  const fill = (x0: number, y0: number, x1: number, y1: number, color: RgbTuple): void => {
+    for (let vy = y0; vy <= y1; vy += 1) {
+      for (let vx = x0; vx <= x1; vx += 1) {
+        for (let y = vy * scale; y < (vy + 1) * scale; y += 1) {
+          for (let x = vx * scale; x < (vx + 1) * scale; x += 1) {
+            rgba.set([color[0], color[1], color[2], 255], (y * width + x) * 4);
+          }
+        }
+      }
+    }
+  };
+  colors.forEach((color, frame) => {
+    const center = cfg.centers[frame]!;
+    fill(center - 8, cfg.base_y - 24, center + 7, cfg.base_y - 1, color);
+  });
+  return Buffer.from(encodePng(width, height, rgba));
+}
+
+function customActionSpec(): ActionSpec {
+  const spec = structuredClone(SIDE_CHIBI_64_ACTION_PRESETS.idle!);
+  spec.id = 'dash';
+  spec.frameDurationMs = 175;
+  spec.loop = false;
+  spec.preserveAirLift = true;
+  return spec;
+}
+
+function collectIndexedLayers(value: unknown): Array<Record<string, unknown>> {
+  const layers: Array<Record<string, unknown>> = [];
+  const visit = (node: unknown): void => {
+    if (node === null || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    const record = node as Record<string, unknown>;
+    if (typeof record.indices === 'string') {
+      layers.push(record);
+      return;
+    }
+    for (const child of Object.values(record)) visit(child);
+  };
+  visit(value);
+  return layers;
+}
+
+function assertRleLayers(bundle: RigCharacterBundle): void {
+  const layers = collectIndexedLayers(bundle);
+  assert.ok(layers.length > 0, 'bundle must contain indexed layers');
+  for (const layer of layers) assert.equal(layer.codec, 'rle-b64/1');
+}
+
+async function withTemp<T>(prefix: string, fn: (root: string) => Promise<T>): Promise<T> {
+  const root = await mkdtemp(join(tmpdir(), prefix));
+  try {
+    return await fn(root);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+test('parseRigPackSpecs supports all four frozen spec forms', async () => {
+  await withTemp('pxs-rig-pack-parse-', async (root) => {
+    const resolvePath = (path: string): string => join(root, path);
+    const sidePath = join(root, 'side.png');
+    const studioPath = join(root, 'studio.png');
+    const h0Path = join(root, 'h0.png');
+    const h1Path = join(root, 'h1.png');
+    const actionPath = join(root, 'dash.json');
+    const customSpec = customActionSpec();
+    await Promise.all([
+      writeFile(sidePath, makeSideSheet()),
+      writeFile(studioPath, makeStudioSheet()),
+      writeFile(h0Path, makeHeroicCard([[240, 50, 50], [236, 54, 54], [50, 50, 240], [240, 240, 50]])),
+      writeFile(h1Path, makeHeroicCard([[240, 150, 40], [40, 200, 200], [30, 30, 30], [240, 240, 240]])),
+      writeFile(actionPath, JSON.stringify(customSpec)),
+    ]);
+
+    const preset = SIDE_CHIBI_64_ACTION_PRESETS.idle!;
+    const [presetAction] = parseRigPackSpecs(['idle=side.png'], 'side_chibi_64', resolvePath);
+    assert.equal(presetAction?.id, 'idle');
+    assert.equal(presetAction?.baseRawPath, sidePath);
+    assert.deepEqual(presetAction?.keyframes, preset);
+    assert.equal(presetAction?.preserveAirLift, preset.preserveAirLift);
+    assert.equal(presetAction?.directions, undefined);
+
+    const [customAction] = parseRigPackSpecs(['dash=side.png@dash.json'], 'side_chibi_64', resolvePath);
+    assert.equal(customAction?.id, 'dash');
+    assert.equal(customAction?.baseRawPath, sidePath);
+    assert.deepEqual(customAction?.keyframes, customSpec);
+    assert.equal(customAction?.preserveAirLift, true);
+
+    const studioActions = parseRigPackSpecs(
+      ['walk:N=studio.png', 'walk:S=studio.png', 'walk:E=studio.png'],
+      'studio_64',
+      resolvePath,
+    );
+    assert.equal(studioActions.length, 1);
+    const studioAction = studioActions[0]!;
+    assert.equal(studioAction.id, 'walk');
+    assert.deepEqual(Object.keys(studioAction.directions ?? {}), ['S', 'E', 'N']);
+    for (const direction of ['S', 'E', 'N']) {
+      const input = studioAction.directions![direction]!;
+      assert.equal(input.baseRawPath, studioPath);
+      assert.equal(input.baseRawPaths, undefined);
+    }
+
+    const isoCanonical = ['S', 'SE', 'E', 'NE', 'N'];
+    const heroicActions = parseRigPackSpecs(
+      isoCanonical.map((direction) => `walk:${direction}=h0.png,h1.png`),
+      'heroic_128_iso8',
+      resolvePath,
+    );
+    assert.equal(heroicActions.length, 1);
+    const heroicAction = heroicActions[0]!;
+    assert.deepEqual(Object.keys(heroicAction.directions ?? {}), isoCanonical);
+    for (const direction of isoCanonical) {
+      const input = heroicAction.directions![direction]!;
+      assert.deepEqual(input.baseRawPaths, [h0Path, h1Path]);
+      assert.equal(input.baseRawPath, undefined);
+    }
+  });
+});
+
+test('buildRigPack compiles a complete 24-color side pack with outfit mapping and deterministic canonical JSON', async () => {
+  await withTemp('pxs-rig-pack-side-', async (root) => {
+    const resolvePath = (path: string): string => join(root, path);
+    const sidePath = join(root, 'side.png');
+    const actionPath = join(root, 'dash.json');
+    await Promise.all([
+      writeFile(sidePath, makeSideSheet()),
+      writeFile(actionPath, JSON.stringify(customActionSpec())),
+    ]);
+
+    const specs = ['idle=side.png', 'dash=side.png@dash.json'];
+    const actions = parseRigPackSpecs(specs, 'side_chibi_64', resolvePath);
+    const out = join(root, 'nested', 'dir', 'rig.json');
+    const { bundle, summary } = await buildRigPack({
+      id: 'rig_pack_side',
+      profile: 'side_chibi_64',
+      actions,
+      out,
+      outfitId: 'knight',
+      outfitLabel: 'Knight',
+    });
+
+    const fileText = await readFile(out, 'utf8');
+    assert.equal(fileText, canonicalStringify(bundle));
+    assert.equal(summary.bytes, Buffer.byteLength(fileText, 'utf8'));
+    assert.deepEqual(Object.keys(summary), [
+      'id',
+      'profile',
+      'out',
+      'bytes',
+      'layerCount',
+      'actions',
+      'directions',
+      'maxLeakPct',
+      'floatingFootAlerts',
+    ]);
+    assert.equal(summary.id, 'rig_pack_side');
+    assert.equal(summary.profile, 'side_chibi_64');
+    assert.equal(summary.out, out);
+    assert.deepEqual(summary.actions, ['dash', 'idle']);
+    assert.deepEqual(summary.directions, ['R']);
+    assert.equal(summary.maxLeakPct, 0);
+    assert.equal(summary.floatingFootAlerts, 0);
+    assert.equal(summary.layerCount, 10, 'two base strips + two actions x four outfit frames');
+    assert.equal(summary.layerCount, collectIndexedLayers(bundle).length);
+
+    assert.equal(bundle.schemaVersion, 'pxs-rig-character/1');
+    assert.deepEqual(Object.keys(bundle.actions), ['dash', 'idle']);
+    assert.deepEqual(bundle.outfits.knight, { id: 'knight', label: 'Knight', composition: 'complete' });
+    assert.equal(bundle.defaultOutfit, 'knight');
+    assert.ok(bundle.telemetry.palette.colors > 16 && bundle.telemetry.palette.colors <= 24);
+    assertRleLayers(bundle);
+
+    for (const action of Object.values(bundle.actions)) {
+      assert.equal('hairLayers' in action, false);
+      assert.equal(action.directions, undefined);
+      const outfitSet = action.outfits!.knight!;
+      assert.equal(outfitSet.frames.length, 4);
+      assert.ok(outfitSet.palette.length > 16 && outfitSet.palette.length <= 24);
+    }
+    const idleAction = bundle.actions.idle!;
+    assert.equal(idleAction.frameDurationMs, SIDE_CHIBI_64_ACTION_PRESETS.idle!.frameDurationMs);
+    assert.equal(idleAction.loop, SIDE_CHIBI_64_ACTION_PRESETS.idle!.loop);
+    assert.deepEqual(idleAction.taxonomy, SIDE_CHIBI_64_ACTION_PRESETS.idle!.taxonomy);
+    const dashAction = bundle.actions.dash!;
+    assert.equal(dashAction.frameDurationMs, 175);
+    assert.equal(dashAction.loop, false);
+    if (dashAction.directions !== undefined) throw new Error('dash must be single-direction');
+    assert.equal(dashAction.strip.codec, 'rle-b64/1');
+
+    // Reversing spec order must still write byte-identical canonical JSON and deep-equal bundles.
+    const reversedActions = parseRigPackSpecs([...specs].reverse(), 'side_chibi_64', resolvePath);
+    const secondOut = join(root, 'second.json');
+    const second = await buildRigPack({
+      id: 'rig_pack_side',
+      profile: 'side_chibi_64',
+      actions: reversedActions,
+      out: secondOut,
+      outfitId: 'knight',
+      outfitLabel: 'Knight',
+    });
+    assert.deepEqual(second.bundle, bundle);
+    assert.equal(await readFile(secondOut, 'utf8'), fileText);
+    assert.equal(second.summary.bytes, summary.bytes);
+    assert.deepEqual(second.summary.actions, summary.actions);
+  });
+});
+
+test('buildRigPack compiles a multi-direction 2x4 studio_64 action', async () => {
+  await withTemp('pxs-rig-pack-studio-', async (root) => {
+    const resolvePath = (path: string): string => join(root, path);
+    const studioPath = join(root, 'studio.png');
+    await writeFile(studioPath, makeStudioSheet());
+    const actions = parseRigPackSpecs(
+      ['walk:N=studio.png', 'walk:S=studio.png', 'walk:E=studio.png'],
+      'studio_64',
+      resolvePath,
+    );
+    const out = join(root, 'studio-rig.json');
+    const { bundle, summary } = await buildRigPack({
+      id: 'rig_pack_studio',
+      profile: 'studio_64',
+      actions,
+      out,
+    });
+
+    const action = bundle.actions.walk!;
+    const actionDirections = action.directions;
+    assert.ok(actionDirections, 'studio_64 walk must serialize as multi-direction');
+    assert.deepEqual(Object.keys(actionDirections), ['S', 'E', 'N']);
+    assert.equal('hairLayers' in action, false);
+    for (const direction of ['S', 'E', 'N']) {
+      const view: SerializedActionDirection = actionDirections[direction]!;
+      assert.deepEqual([view.strip.width, view.strip.height], [64 * 8, 64]);
+      assert.equal(view.strip.codec, 'rle-b64/1');
+      assert.equal(view.sockets.length, 8);
+    }
+    assert.equal(bundle.telemetry.palette.colors <= 24, true);
+    assertRleLayers(bundle);
+
+    const summaryShape: RigPackSummary = summary;
+    assert.equal(summaryShape.id, 'rig_pack_studio');
+    assert.equal(summaryShape.profile, 'studio_64');
+    assert.equal(summaryShape.out, out);
+    assert.equal(summaryShape.bytes, Buffer.byteLength(await readFile(out, 'utf8'), 'utf8'));
+    assert.deepEqual(summaryShape.actions, ['walk']);
+    assert.deepEqual(summaryShape.directions, ['E', 'N', 'S']);
+    assert.equal(summaryShape.layerCount, 3);
+    assert.equal(typeof summaryShape.maxLeakPct, 'number');
+    assert.ok(summaryShape.maxLeakPct >= 0);
+    assert.equal(typeof summaryShape.floatingFootAlerts, 'number');
+    assert.ok(Number.isInteger(summaryShape.floatingFootAlerts));
+    assert.equal(await readFile(out, 'utf8'), canonicalStringify(bundle));
+  });
+});
+
+test('buildRigPack stitches heroic_128 and heroic_128_iso8 dual-card periods into eight frames', async () => {
+  await withTemp('pxs-rig-pack-heroic-', async (root) => {
+    const resolvePath = (path: string): string => join(root, path);
+    const h0 = join(root, 'h0.png');
+    const h1 = join(root, 'h1.png');
+    await Promise.all([
+      writeFile(h0, makeHeroicCard([[240, 50, 50], [236, 54, 54], [50, 50, 240], [240, 240, 50]])),
+      writeFile(h1, makeHeroicCard([[240, 150, 40], [40, 200, 200], [30, 30, 30], [240, 240, 240]])),
+    ]);
+    const canonicalByProfile: Record<string, string[]> = {
+      heroic_128: ['S', 'E', 'N'],
+      heroic_128_iso8: ['S', 'SE', 'E', 'NE', 'N'],
+    };
+
+    for (const [profileId, canonical] of Object.entries(canonicalByProfile)) {
+      const actions = parseRigPackSpecs(
+        canonical.map((direction) => `walk:${direction}=h0.png,h1.png`),
+        profileId,
+        resolvePath,
+      );
+      const out = join(root, `${profileId}.json`);
+      const { bundle, summary } = await buildRigPack({
+        id: `rig_pack_${profileId}`,
+        profile: profileId,
+        actions,
+        out,
+      });
+      const action = bundle.actions.walk!;
+      const actionDirections = action.directions;
+      assert.ok(actionDirections, `${profileId} walk must be multi-direction`);
+      assert.deepEqual(Object.keys(actionDirections), canonical);
+      assert.equal('hairLayers' in action, false);
+      for (const direction of canonical) {
+        const view: SerializedActionDirection = actionDirections[direction]!;
+        assert.deepEqual([view.strip.width, view.strip.height], [128 * 8, 128]);
+        assert.equal(view.strip.codec, 'rle-b64/1');
+        assert.equal(view.sockets.length, 8);
+      }
+      assertRleLayers(bundle);
+      assert.deepEqual(summary.actions, ['walk']);
+      assert.deepEqual(summary.directions, [...canonical].sort());
+      assert.equal(summary.layerCount, canonical.length);
+      assert.equal(summary.bytes, Buffer.byteLength(await readFile(out, 'utf8'), 'utf8'));
+      assert.equal(typeof summary.maxLeakPct, 'number');
+      assert.ok(Number.isFinite(summary.maxLeakPct) && summary.maxLeakPct >= 0);
+      assert.equal(typeof summary.floatingFootAlerts, 'number');
+      assert.ok(Number.isInteger(summary.floatingFootAlerts) && summary.floatingFootAlerts >= 0);
+    }
+  });
+});
+
+test('parseRigPackSpecs and buildRigPack reject malformed specs, unknown actions, missing files, and unsupported directions', async () => {
+  await withTemp('pxs-rig-pack-errors-', async (root) => {
+    const resolvePath = (path: string): string => join(root, path);
+    await Promise.all([
+      writeFile(join(root, 'side.png'), makeSideSheet()),
+      writeFile(join(root, 'studio.png'), makeStudioSheet()),
+      writeFile(join(root, 'h0.png'), makeHeroicCard([[240, 50, 50], [236, 54, 54], [50, 50, 240], [240, 240, 50]])),
+      writeFile(join(root, 'bad.json'), '{not json'),
+      writeFile(join(root, 'wrong-schema.json'), JSON.stringify({ ...customActionSpec(), schemaVersion: 'pxs-action/2' })),
+      writeFile(join(root, 'wrong-profile.json'), JSON.stringify({ ...customActionSpec(), profile: 'studio_64' })),
+      writeFile(join(root, 'wrong-frames.json'), JSON.stringify({ ...customActionSpec(), frames: [] })),
+    ]);
+
+    const malformedCases: Array<[string, RegExp]> = [
+      ['idle', /malformed action spec/],
+      ['=side.png', /malformed action spec/],
+      ['idle=', /malformed action spec/],
+      ['idle=side.png@', /malformed action spec/],
+      ['idle:R=side.png', /requires a multi-direction 2x4 profile/],
+    ];
+    for (const [spec, pattern] of malformedCases) {
+      assert.throws(() => parseRigPackSpecs([spec], 'side_chibi_64', resolvePath), pattern, spec);
+    }
+
+    assert.throws(
+      () => parseRigPackSpecs(['idle=side.png'], 'unknown_profile', resolvePath),
+      /unsupported rig profile: unknown_profile/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(['nope=side.png'], 'side_chibi_64', resolvePath),
+      /unknown action "nope" for profile side_chibi_64/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(['idle=missing.png'], 'side_chibi_64', resolvePath),
+      /missing raw sheet "missing\.png"/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(['idle=side.png@missing.json'], 'side_chibi_64', resolvePath),
+      /missing action spec "missing\.json"/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(['dash=side.png@bad.json'], 'side_chibi_64', resolvePath),
+      /invalid action spec "bad\.json": not valid JSON/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(['dash=side.png@wrong-schema.json'], 'side_chibi_64', resolvePath),
+      /invalid action spec "wrong-schema\.json": schemaVersion must be "pxs-action\/1"/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(['dash=side.png@wrong-profile.json'], 'side_chibi_64', resolvePath),
+      /invalid action spec "wrong-profile\.json": profile must be "side_chibi_64"/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(['dash=side.png@wrong-frames.json'], 'side_chibi_64', resolvePath),
+      /invalid action spec "wrong-frames\.json": frames must be a non-empty array/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(['idle=side.png', 'idle=side.png'], 'side_chibi_64', resolvePath),
+      /duplicate action spec for action "idle"/,
+    );
+
+    assert.throws(
+      () => parseRigPackSpecs(['walk:S=studio.png'], 'studio_64', resolvePath),
+      /action "walk" is missing canonical direction\(s\) E, N/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(['walk:W=studio.png', 'walk:S=studio.png', 'walk:E=studio.png', 'walk:N=studio.png'], 'studio_64', resolvePath),
+      /direction "W" is not canonical for profile studio_64/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(['walk:Q=studio.png'], 'studio_64', resolvePath),
+      /unsupported direction "Q" for profile studio_64/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(['walk:S=missing.png', 'walk:E=studio.png', 'walk:N=studio.png'], 'studio_64', resolvePath),
+      /missing raw sheet "missing\.png"/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(
+        ['walk:S=studio.png', 'walk:E=studio.png', 'walk:N=studio.png', 'walk:S=studio.png'],
+        'studio_64',
+        resolvePath,
+      ),
+      /duplicate action spec for action "walk" direction "S"/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(
+        ['walk:S=h0.png,h0.png', 'walk:E=studio.png', 'walk:N=studio.png'],
+        'studio_64',
+        resolvePath,
+      ),
+      /dual-card action spec .* is only supported for heroic_128 and heroic_128_iso8/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(['walk:S=h0.png', 'walk:E=h0.png', 'walk:N=h0.png'], 'heroic_128', resolvePath),
+      /requires a multi-direction 2x4 profile/,
+    );
+    const validActions = parseRigPackSpecs(['idle=side.png'], 'side_chibi_64', resolvePath);
+    await assert.rejects(
+      () => buildRigPack({ id: 'bad', profile: 'unknown_profile', actions: validActions, out: join(root, 'x.json') }),
+      /unsupported rig profile: unknown_profile/,
+    );
+    await assert.rejects(
+      () => buildRigPack({ id: '', profile: 'side_chibi_64', actions: validActions, out: join(root, 'x.json') }),
+      /character id must be a non-empty string/,
+    );
+    await assert.rejects(
+      () => buildRigPack({ id: 'bad', profile: 'side_chibi_64', actions: [], out: join(root, 'x.json') }),
+      /at least one action is required/,
+    );
+    await assert.rejects(
+      () => buildRigPack({
+        id: 'bad',
+        profile: 'side_chibi_64',
+        actions: validActions as RawActionInput[],
+        out: join(root, 'x.json'),
+        outfitId: '',
+      }),
+      /outfit id must be a non-empty string/,
+    );
+  });
+});

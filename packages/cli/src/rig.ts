@@ -1,10 +1,12 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { transcodeRigBundle, type RigCharacterBundle, type RigIndicesCodec } from '@pxs-gen/runtime';
 import {
+  buildRigPack,
   compileRigCharacter,
   getRigProfile,
+  parseRigPackSpecs,
   RIG_PROFILES,
   type CompileRigInput,
   type RawActionInput,
@@ -12,6 +14,7 @@ import {
   type RigProfile,
 } from '@pxs-gen/workspace';
 
+import { resolveBundledVfxBankPath } from './vfx-bank-asset.ts';
 import { CliError, parseCommandArgs, type WorkspaceCommandResult } from './workspace-commands.ts';
 
 type RigCompileConfig = Omit<CompileRigInput, 'profile'> & { profile: string };
@@ -299,11 +302,111 @@ async function runTranscode(args: readonly string[]): Promise<WorkspaceCommandRe
   return { result: { codec, out }, exitCode: 0 };
 }
 
+const RIG_PACK_VALUE_FLAGS: Readonly<Record<string, true>> = {
+  '--id': true,
+  '--profile': true,
+  '--action': true,
+  '--outfit-id': true,
+  '--outfit-label': true,
+  '--out': true,
+};
+
+/** Pack-local parser: `--action` may repeat, every other value flag may not. */
+function parseRigPackArgs(args: readonly string[]): { values: Map<string, string>; actions: string[] } {
+  const values = new Map<string, string>();
+  const actions: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const flag = args[index]!;
+    if (!Object.hasOwn(RIG_PACK_VALUE_FLAGS, flag)) {
+      if (flag.startsWith('--')) throw new CliError('USAGE', `unknown flag "${flag}"`, null, 1);
+      throw new CliError('USAGE', `rig pack does not accept positional arguments: ${flag}`, null, 1);
+    }
+    const value = args[index + 1];
+    if (value === undefined || value.length === 0 || value.startsWith('--')) {
+      throw new CliError('USAGE', `missing value for ${flag}`, null, 1);
+    }
+    index += 1;
+    if (flag === '--action') {
+      actions.push(value);
+      continue;
+    }
+    if (values.has(flag)) throw new CliError('USAGE', `duplicate flag ${flag}`, null, 1);
+    values.set(flag, value);
+  }
+  return { values, actions };
+}
+
+async function runPack(args: readonly string[]): Promise<WorkspaceCommandResult> {
+  const { values, actions: specs } = parseRigPackArgs(args);
+  const id = required(values, '--id');
+  const profile = required(values, '--profile');
+  if (specs.length === 0) throw new CliError('USAGE', 'rig pack requires at least one --action spec', null, 1);
+  const out = values.get('--out') ?? `${id}.rig.json`;
+  const outfitId = values.get('--outfit-id');
+  const outfitLabel = values.get('--outfit-label');
+  try {
+    const actions = parseRigPackSpecs(specs, profile, (path) => resolve(path));
+    const { summary } = await buildRigPack({
+      id,
+      profile,
+      actions,
+      out,
+      ...(outfitId === undefined ? {} : { outfitId }),
+      ...(outfitLabel === undefined ? {} : { outfitLabel }),
+    });
+    return { result: summary, exitCode: 0 };
+  } catch (error) {
+    if (error instanceof CliError) throw error;
+    throw new CliError('INPUT_INVALID', errorMessage(error));
+  }
+}
+
+async function runVfxBank(args: readonly string[]): Promise<WorkspaceCommandResult> {
+  const { positionals, values } = parseCommandArgs(args, { values: ['--out'] });
+  if (positionals.length !== 0) {
+    throw new CliError('USAGE', `rig vfx-bank does not accept positional arguments: ${positionals.join(' ')}`, null, 1);
+  }
+  const out = required(values, '--out');
+  const source = resolveBundledVfxBankPath();
+  let text: string;
+  try {
+    text = await readFile(source, 'utf8');
+  } catch (error) {
+    throw new CliError('INPUT_INVALID', `cannot read bundled vfx-bank "${source}": ${errorMessage(error)}`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch (error) {
+    throw new CliError('INPUT_INVALID', `bundled vfx-bank "${source}" is not valid JSON: ${errorMessage(error)}`);
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new CliError('INPUT_INVALID', `bundled vfx-bank "${source}" is not a vfx-bank/1 document`);
+  }
+  if (!('schemaVersion' in parsed) || parsed.schemaVersion !== 'vfx-bank/1') {
+    throw new CliError('INPUT_INVALID', `bundled vfx-bank "${source}" is not a vfx-bank/1 document`);
+  }
+  const assets = 'assets' in parsed ? parsed.assets : undefined;
+  const assetCount = assets !== null && typeof assets === 'object' && !Array.isArray(assets)
+    ? Object.keys(assets).length
+    : 0;
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, text, 'utf8');
+  return {
+    result: { out, bytes: Buffer.byteLength(text, 'utf8'), schemaVersion: 'vfx-bank/1', assetCount },
+    exitCode: 0,
+  };
+}
+
 export async function runRig(args: readonly string[]): Promise<WorkspaceCommandResult> {
   const [subcommand, ...rest] = args;
   if (subcommand === 'compile') return runCompile(rest);
   if (subcommand === 'stats') return runStats(rest);
   if (subcommand === 'transcode') return runTranscode(rest);
-  if (subcommand === undefined) throw new CliError('USAGE', 'rig requires compile, stats, or transcode', null, 1);
-  throw new CliError('USAGE', `unknown rig subcommand "${subcommand}" (expected compile, stats, or transcode)`, null, 1);
+  if (subcommand === 'pack') return runPack(rest);
+  if (subcommand === 'vfx-bank') return runVfxBank(rest);
+  if (subcommand === undefined) {
+    throw new CliError('USAGE', 'rig requires compile, stats, transcode, pack, or vfx-bank', null, 1);
+  }
+  throw new CliError('USAGE', `unknown rig subcommand "${subcommand}" (expected compile, stats, transcode, pack, or vfx-bank)`, null, 1);
 }
