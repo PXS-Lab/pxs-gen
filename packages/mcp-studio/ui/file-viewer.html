@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>PXS-Rig Viewer</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --pxs-bg: #ffffff;
+    --pxs-surface: #f4f5f8;
+    --pxs-fg: #16181d;
+    --pxs-muted: #5a6373;
+    --pxs-border: #d7dbe3;
+    --pxs-accent: #6d28d9;
+    --pxs-accent-fg: #ffffff;
+    --pxs-danger: #b42318;
+    --pxs-danger-bg: #fef3f2;
+    --pxs-radius: 10px;
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --pxs-bg: #15171c;
+      --pxs-surface: #1d2028;
+      --pxs-fg: #eef1f6;
+      --pxs-muted: #9aa4b5;
+      --pxs-border: #2e3340;
+      --pxs-accent: #a78bfa;
+      --pxs-accent-fg: #14121f;
+      --pxs-danger: #fda29b;
+      --pxs-danger-bg: #2a1717;
+    }
+  }
+  :root[data-theme="dark"] {
+    --pxs-bg: #15171c;
+    --pxs-surface: #1d2028;
+    --pxs-fg: #eef1f6;
+    --pxs-muted: #9aa4b5;
+    --pxs-border: #2e3340;
+    --pxs-accent: #a78bfa;
+    --pxs-accent-fg: #14121f;
+    --pxs-danger: #fda29b;
+    --pxs-danger-bg: #2a1717;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; }
+  body {
+    min-height: 100vh;
+    font-family: var(--font-sans);
+    color: var(--pxs-fg);
+    background: var(--pxs-bg);
+  }
+  #viewer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    height: 100%;
+    min-height: 100vh;
+    padding: 12px;
+    background: var(--pxs-bg);
+    color: var(--pxs-fg);
+    border: 1px solid var(--pxs-border);
+    border-radius: var(--pxs-radius);
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  #file-name { font-size: 14px; font-weight: 600; }
+  #rig-sub { margin-left: 8px; font-size: 12px; color: var(--pxs-muted); font-family: var(--font-mono); }
+  #status { font-size: 12px; color: var(--pxs-muted); }
+  #status.error { color: var(--pxs-danger); }
+  #stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    min-height: 224px;
+    padding: 8px;
+    background: var(--pxs-surface);
+    border: 1px solid var(--pxs-border);
+    border-radius: 8px;
+  }
+  #canvas {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+  #error {
+    padding: 12px;
+    border: 1px solid var(--pxs-danger);
+    border-radius: 8px;
+    background: var(--pxs-danger-bg);
+    color: var(--pxs-danger);
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  #controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--pxs-muted);
+  }
+  select, button {
+    font: inherit;
+    font-size: 12px;
+    color: var(--pxs-fg);
+    background: var(--pxs-surface);
+    border: 1px solid var(--pxs-border);
+    border-radius: 6px;
+    padding: 4px 8px;
+  }
+  select:disabled { opacity: 0.55; }
+  button { cursor: pointer; font-weight: 600; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  #play { min-width: 64px; }
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  #save-outfit {
+    background: var(--pxs-accent);
+    color: var(--pxs-accent-fg);
+    border-color: transparent;
+  }
+  #save-status { font-size: 12px; color: var(--pxs-muted); }
+</style>
+</head>
+<body>
+<main id="viewer">
+  <header>
+    <div>
+      <strong id="file-name">PXS-Rig Viewer</strong><span id="rig-sub">connecting</span>
+    </div>
+    <span id="status" role="status" aria-live="polite">Connecting to host…</span>
+  </header>
+  <div id="stage">
+    <canvas id="canvas" width="192" height="240" aria-label="Animated PXS-Rig character preview"></canvas>
+  </div>
+  <div id="error" role="alert" hidden></div>
+  <div id="controls">
+    <label for="action">Action
+      <select id="action" aria-label="Action selector"></select>
+    </label>
+    <label for="direction">Direction
+      <select id="direction" aria-label="Direction selector"></select>
+    </label>
+    <label for="lut">LUT
+      <select id="lut" aria-label="Color LUT selector">
+        <option value="original">original</option>
+        <option value="ember">ember</option>
+        <option value="frost">frost</option>
+        <option value="forest">forest</option>
+      </select>
+    </label>
+    <label for="outfit">Outfit
+      <select id="outfit" aria-label="Outfit selector" disabled></select>
+    </label>
+    <button id="play" type="button" aria-label="Toggle play or pause">Pause</button>
+  </div>
+  <footer>
+    <button id="save-outfit" type="button" hidden disabled>Save Default Outfit</button>
+    <span id="save-status" role="status" aria-live="polite"></span>
+  </footer>
+</main>
+<!-- __PXS_PLAYER__ -->
+<script>
+(() => {
+  'use strict';
+
+  const PROTOCOL_VERSION = '2026-01-26';
+  const RIG_SCHEMA = 'pxs-rig-character/1';
+  const FILE_URI_PREFIX = 'antigravity-file://';
+  const RESOURCES_EXTENSION = 'com.google.antigravity/resources';
+  const MAX_RIG_BYTES = 10 * 1024 * 1024;
+  const REQUEST_TIMEOUT_MS = 15000;
+
+  const els = {
+    viewer: document.getElementById('viewer'),
+    fileName: document.getElementById('file-name'),
+    sub: document.getElementById('rig-sub'),
+    status: document.getElementById('status'),
+    stage: document.getElementById('stage'),
+    error: document.getElementById('error'),
+    canvas: document.getElementById('canvas'),
+    action: document.getElementById('action'),
+    direction: document.getElementById('direction'),
+    lut: document.getElementById('lut'),
+    outfit: document.getElementById('outfit'),
+    play: document.getElementById('play'),
+    save: document.getElementById('save-outfit'),
+    saveStatus: document.getElementById('save-status'),
+  };
+
+  const state = {
+    pendingFile: null,
+    ready: false,
+    loading: false,
+    loaded: false,
+    errored: false,
+    rig: null,
+    actionName: null,
+    directionKey: null,
+    lut: 'original',
+    outfit: '',
+    writeCapable: false,
+  };
+  let player = null;
+
+  // Host bridge (JSON-RPC 2.0 over postMessage).
+  const pending = new Map();
+  let nextId = 1;
+
+  function post(message) {
+    window.parent.postMessage(message, '*');
+  }
+
+  function request(method, params) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error('Host request timed out: ' + method));
+      }, REQUEST_TIMEOUT_MS);
+      pending.set(id, {
+        resolve: (value) => { clearTimeout(timer); resolve(value); },
+        reject: (error) => { clearTimeout(timer); reject(error); },
+      });
+      post({ jsonrpc: '2.0', id, method, params });
+    });
+  }
+
+  function notify(method, params) {
+    post({ jsonrpc: '2.0', method, params });
+  }
+
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (!data || typeof data !== 'object' || data.jsonrpc !== '2.0') return;
+    if (data.id !== undefined && data.id !== null && pending.has(data.id)) {
+      const entry = pending.get(data.id);
+      pending.delete(data.id);
+      if (data.error) {
+        entry.reject(new Error(String(data.error.message || 'Host error')));
+      } else {
+        entry.resolve(data.result);
+      }
+      return;
+    }
+    const method = data.method;
+    const params = data.params && typeof data.params === 'object' ? data.params : {};
+    if (method === 'ui/notifications/tool-input') {
+      const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+      adoptFile(args.file);
+    } else if (method === 'ui/notifications/tool-result') {
+      const sc = params.structuredContent && typeof params.structuredContent === 'object' ? params.structuredContent : {};
+      adoptFile(sc.file);
+    } else if (method === 'ui/notifications/host-context-changed') {
+      applyHostContext(params);
+    }
+  });
+
+  function applyHostContext(context) {
+    if (!context || typeof context !== 'object') return;
+    if (context.theme === 'dark' || context.theme === 'light') {
+      document.documentElement.dataset.theme = context.theme;
+    }
+    const styles = context.styles;
+    const variables = styles && styles.variables && typeof styles.variables === 'object' ? styles.variables : null;
+    if (variables) {
+      for (const key of Object.keys(variables)) {
+        if (key.indexOf('--') === 0) {
+          document.documentElement.style.setProperty(key, String(variables[key]));
+        }
+      }
+    }
+    const resources = context[RESOURCES_EXTENSION];
+    if (resources && typeof resources === 'object') {
+      state.writeCapable = Boolean(resources.write);
+    }
+    updateSaveAvailability();
+  }
+
+  function updateSaveAvailability() {
+    const enabled = state.writeCapable;
+    els.save.hidden = !enabled;
+    els.save.disabled = !enabled || !state.rig;
+  }
+
+  function setStatus(text, isError) {
+    els.status.textContent = text;
+    els.status.classList.toggle('error', Boolean(isError));
+  }
+
+  function setError(message) {
+    state.errored = true;
+    state.loaded = false;
+    els.stage.hidden = true;
+    els.error.hidden = false;
+    els.error.textContent = message;
+    setStatus(message, true);
+    updateSaveAvailability();
+    scheduleSizeChanged();
+  }
+
+  function clearError() {
+    state.errored = false;
+    els.error.hidden = true;
+    els.error.textContent = '';
+    els.stage.hidden = false;
+  }
+
+  function sendSizeChanged() {
+    const rect = els.viewer.getBoundingClientRect();
+    const width = Math.ceil(rect.width) || Math.ceil(document.documentElement.scrollWidth) || 360;
+    const height = Math.ceil(rect.height) || Math.ceil(document.body.scrollHeight) || 240;
+    notify('ui/notifications/size-changed', { width, height });
+  }
+
+  let sizeRaf = 0;
+  function scheduleSizeChanged() {
+    if (sizeRaf) return;
+    sizeRaf = requestAnimationFrame(() => {
+      sizeRaf = 0;
+      sendSizeChanged();
+    });
+  }
+
+  function startBridge() {
+    const initPromise = request('ui/initialize', {
+      protocolVersion: PROTOCOL_VERSION,
+      appInfo: { name: 'pxs-file-viewer', version: __PXS_VERSION__ },
+      appCapabilities: { availableDisplayModes: ['inline', 'fullscreen', 'pip'] },
+    }).then((result) => {
+      if (result && result.hostContext) applyHostContext(result.hostContext);
+      notify('ui/notifications/initialized', {});
+      state.ready = true;
+      sendSizeChanged();
+      maybeLoad();
+      return result;
+    }).catch((error) => {
+      setError('Host bridge unavailable: ' + (error && error.message ? error.message : 'unknown error'));
+      return null;
+    });
+
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(() => scheduleSizeChanged());
+      observer.observe(els.viewer);
+    }
+    window.addEventListener('resize', scheduleSizeChanged);
+
+    setTimeout(() => {
+      if (state.ready && !state.pendingFile && !state.loading && !state.loaded && !state.errored) {
+        setError('Missing file: no file information was provided by the host.');
+      }
+    }, 1500);
+
+    return initPromise;
+  }
+
+  startBridge();
+
+  function adoptFile(raw) {
+    if (!raw || typeof raw !== 'object') return;
+    if (typeof raw.name !== 'string' || raw.name.length === 0 || typeof raw.resourceUri !== 'string' || raw.resourceUri.length === 0) {
+      setError('Missing file: file name and ' + FILE_URI_PREFIX + ' resourceUri are required.');
+      return;
+    }
+    const file = { name: raw.name, resourceUri: raw.resourceUri };
+    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri && (state.loading || state.loaded)) return;
+    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri && state.errored) return;
+    state.pendingFile = file;
+    state.loading = false;
+    state.loaded = false;
+    state.rig = null;
+    els.fileName.textContent = file.name;
+    clearError();
+    maybeLoad();
+  }
+
+  async function maybeLoad() {
+    if (!state.ready || state.loading || state.loaded || !state.pendingFile) return;
+    const file = state.pendingFile;
+    if (!file.resourceUri.startsWith(FILE_URI_PREFIX) || file.resourceUri.length <= FILE_URI_PREFIX.length) {
+      setError('Missing file: invalid ' + FILE_URI_PREFIX + ' resourceUri.');
+      return;
+    }
+    state.loading = true;
+    clearError();
+    setStatus('Loading ' + file.name + '…', false);
+    try {
+      const result = await request('resources/read', { uri: file.resourceUri });
+      const contents = result && Array.isArray(result.contents) ? result.contents : null;
+      if (!contents || contents.length === 0) throw new Error('Missing file contents in resources/read response.');
+      const content = contents[0];
+      if (!content || typeof content !== 'object') throw new Error('Missing file contents in resources/read response.');
+      if (typeof content.mimeType === 'string' && !content.mimeType.toLowerCase().startsWith('application/octet-stream')) {
+        throw new Error('Unsupported file MIME type: ' + content.mimeType);
+      }
+      if (typeof content.blob !== 'string' || content.blob.length === 0) {
+        throw new Error('Missing base64 blob in file resource (expected application/octet-stream).');
+      }
+      let text;
+      try {
+        text = PXSPlayer.decodeBase64Text(content.blob, MAX_RIG_BYTES);
+      } catch (error) {
+        throw new Error('Invalid base64 file data: ' + (error && error.message ? error.message : 'decode failed'));
+      }
+      let rig;
+      try {
+        rig = JSON.parse(text);
+      } catch (error) {
+        throw new Error('Invalid JSON: ' + (error && error.message ? error.message : 'parse failed'));
+      }
+      if (!rig || typeof rig !== 'object' || Array.isArray(rig)) {
+        throw new Error('Invalid rig schema: expected a JSON object.');
+      }
+      if (rig.schemaVersion !== RIG_SCHEMA) {
+        throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
+      }
+      state.loading = false;
+      renderRig(rig, file);
+    } catch (error) {
+      state.loading = false;
+      setError('Failed to open ' + file.name + ': ' + (error && error.message ? error.message : 'unknown error'));
+    }
+  }
+
+  function syncActionOptions() {
+    const actions = player ? player.actions() : [];
+    els.action.replaceChildren();
+    for (const name of actions) {
+      const option = document.createElement('option');
+      option.value = name;
+      option.textContent = name;
+      els.action.appendChild(option);
+    }
+    els.action.value = player && player.actionName ? player.actionName : '';
+  }
+
+  function syncDirectionOptions() {
+    const dirs = player ? player.directions() : [];
+    state.directionKey = player ? player.directionKey : null;
+    els.direction.replaceChildren();
+    if (dirs.length === 0) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = 'single';
+      els.direction.appendChild(option);
+      els.direction.disabled = true;
+    } else {
+      for (const dir of dirs) {
+        const option = document.createElement('option');
+        option.value = dir;
+        option.textContent = dir;
+        els.direction.appendChild(option);
+      }
+      els.direction.disabled = false;
+      els.direction.value = state.directionKey || dirs[0];
+    }
+  }
+
+  function syncOutfitOptions() {
+    const rig = state.rig;
+    const ids = player ? player.outfits() : [];
+    els.outfit.replaceChildren();
+    const base = document.createElement('option');
+    base.value = 'base';
+    base.textContent = 'Base';
+    els.outfit.appendChild(base);
+    for (const id of ids) {
+      const option = document.createElement('option');
+      option.value = id;
+      const info = rig && rig.outfits ? rig.outfits[id] : null;
+      option.textContent = info && typeof info.label === 'string' && info.label.length > 0 ? info.label : id;
+      els.outfit.appendChild(option);
+    }
+    const resolved = player ? player.resolvedOutfit() : '';
+    let selected = 'base';
+    if (state.outfit === 'base') selected = 'base';
+    else if (state.outfit && ids.includes(state.outfit)) selected = state.outfit;
+    else if (resolved && ids.includes(resolved)) selected = resolved;
+    els.outfit.value = selected;
+    els.outfit.disabled = ids.length === 0;
+  }
+
+  function renderRig(rig, file) {
+    state.rig = rig;
+    state.loaded = true;
+    state.loading = false;
+    state.outfit = '';
+    clearError();
+    const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
+    if (actions.length === 0) {
+      state.loaded = false;
+      setError('Invalid rig schema: rig has no actions.');
+      return;
+    }
+    try {
+      player = new PXSPlayer.RigPlayer(els.canvas, {
+        maxScale: 6,
+        onFrame: () => {
+          if (player) els.play.textContent = player.playing ? 'Pause' : 'Play';
+        },
+      });
+      player.setRig(rig, { lutName: 'original' });
+    } catch (error) {
+      player = null;
+      state.loaded = false;
+      setError('Failed to render ' + file.name + ': ' + (error && error.message ? error.message : 'decode failed'));
+      return;
+    }
+    state.actionName = player.actionName;
+    state.directionKey = player.directionKey;
+    state.lut = player.lut;
+    syncActionOptions();
+    syncDirectionOptions();
+    syncOutfitOptions();
+    els.lut.value = state.lut;
+
+    els.fileName.textContent = file.name;
+    els.sub.textContent = (typeof rig.id === 'string' ? rig.id : 'rig')
+      + ' · ' + (typeof rig.profile === 'string' ? rig.profile : 'profile')
+      + ' · ' + (typeof rig.cell === 'number' ? rig.cell : '?') + 'px · ' + actions.length + ' actions';
+
+    els.play.textContent = player.playing ? 'Pause' : 'Play';
+    player.play();
+    setStatus('Live preview', false);
+    updateSaveAvailability();
+    scheduleSizeChanged();
+    sendSizeChanged();
+  }
+
+  function applyPlayerChange(action) {
+    if (!player) return;
+    try {
+      action();
+      state.actionName = player.actionName;
+      state.directionKey = player.directionKey;
+      state.lut = player.lut;
+      els.play.textContent = player.playing ? 'Pause' : 'Play';
+      setStatus('Live preview', false);
+    } catch (error) {
+      setError('Failed to render: ' + (error && error.message ? error.message : 'decode failed'));
+    }
+  }
+
+  els.action.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => {
+      player.selectAction(els.action.value);
+      syncDirectionOptions();
+      syncOutfitOptions();
+    });
+  });
+
+  els.direction.addEventListener('change', () => {
+    if (!player || els.direction.disabled) return;
+    applyPlayerChange(() => {
+      player.selectDirection(els.direction.value);
+      syncOutfitOptions();
+    });
+  });
+
+  els.lut.addEventListener('change', () => {
+    if (!player) return;
+    applyPlayerChange(() => player.selectLut(els.lut.value));
+  });
+
+  els.outfit.addEventListener('change', () => {
+    if (!player) return;
+    state.outfit = els.outfit.value;
+    applyPlayerChange(() => {
+      player.selectOutfit(state.outfit);
+      syncOutfitOptions();
+    });
+  });
+
+  els.play.addEventListener('click', () => {
+    if (!player) return;
+    player.toggle();
+    els.play.textContent = player.playing ? 'Pause' : 'Play';
+  });
+
+  els.save.addEventListener('click', async () => {
+    if (!state.writeCapable || !state.rig || !state.pendingFile) return;
+    const chosen = player ? player.resolvedOutfit() : '';
+    if (!chosen) {
+      els.saveStatus.textContent = 'Failed to save default outfit: select an outfit first.';
+      return;
+    }
+    let updated;
+    try {
+      updated = JSON.parse(JSON.stringify(state.rig));
+    } catch (error) {
+      els.saveStatus.textContent = 'Failed to save default outfit: ' + (error && error.message ? error.message : 'invalid rig');
+      return;
+    }
+    if (!updated || typeof updated !== 'object' || Array.isArray(updated) || updated.schemaVersion !== RIG_SCHEMA) {
+      els.saveStatus.textContent = 'Failed to save default outfit: Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.';
+      return;
+    }
+    updated.defaultOutfit = chosen;
+    let text;
+    try {
+      text = JSON.stringify(updated);
+    } catch (error) {
+      els.saveStatus.textContent = 'Failed to save default outfit: ' + (error && error.message ? error.message : 'serialize failed');
+      return;
+    }
+    if (new TextEncoder().encode(text).byteLength > MAX_RIG_BYTES) {
+      els.saveStatus.textContent = 'Failed to save default outfit: rig exceeds the 10 MiB limit.';
+      return;
+    }
+    els.save.disabled = true;
+    els.saveStatus.textContent = 'Saving…';
+    try {
+      await request('com.google.antigravity/resources/write', { uri: state.pendingFile.resourceUri, text });
+      state.rig = updated;
+      els.saveStatus.textContent = 'Saved default outfit: ' + chosen;
+    } catch (error) {
+      els.saveStatus.textContent = 'Failed to save default outfit: ' + (error && error.message ? error.message : 'unknown error');
+    } finally {
+      updateSaveAvailability();
+    }
+  });
+})();
+</script>
+</body>
+</html>

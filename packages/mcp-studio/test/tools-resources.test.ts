@@ -1,0 +1,454 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const REPO_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
+const BUNDLE_PATH = join(REPO_ROOT, 'scripts', 'pxs-mcp-studio.mjs');
+const SAMPLE_RIG_PATH = join(REPO_ROOT, 'packages', 'workspace', 'rigs', 'side_chibi_64_mvp', 'rig.json');
+const STUDIO_URI = 'ui://pxs-gen/studio.html';
+const FILE_VIEWER_URI = 'ui://pxs-gen/file-viewer.html';
+const UI_MIME = 'text/html;profile=mcp-app';
+const MAX_UI_HTML_BYTES = 200 * 1024;
+const MAX_TEXT_BYTES = 4 * 1024;
+const BUILTIN_RIG_IDS = [
+  'chibi_32_iso8',
+  'cozy_48_iso8',
+  'cozy_48_pilot',
+  'heroic_128_pilot',
+  'quad_pet_64_shiba',
+  'side_chibi_64_mvp',
+  'studio_64_iso8',
+  'studio_64_pilot',
+];
+
+interface RpcError {
+  code: number;
+  message: string;
+}
+
+interface RpcResponse {
+  jsonrpc?: string;
+  id?: number | string | null;
+  result?: unknown;
+  error?: RpcError;
+}
+
+interface ServerClient {
+  request: (method: string, params?: unknown) => Promise<RpcResponse>;
+  notify: (method: string, params?: unknown) => void;
+  close: () => Promise<void>;
+}
+
+interface ToolCallResult {
+  isError?: boolean;
+  content: Array<{ type: string; text?: string }>;
+  structuredContent?: Record<string, unknown>;
+}
+
+interface Csp {
+  connectDomains: string[];
+  resourceDomains: string[];
+}
+
+interface ResourceReadResult {
+  contents: Array<{
+    uri: string;
+    mimeType: string;
+    text: string;
+    _meta: { ui: { csp: Csp } };
+  }>;
+}
+
+function startServer(cwd: string): ServerClient {
+  const child = spawn(process.execPath, [BUNDLE_PATH], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+  let buffer = '';
+  let stderr = '';
+  let nextId = 1;
+  const pending = new Map<number, { resolve: (value: RpcResponse) => void; reject: (error: Error) => void }>();
+
+  child.stderr.on('data', (chunk) => {
+    stderr += String(chunk);
+  });
+  child.stdout.on('data', (chunk) => {
+    buffer += String(chunk);
+    let newline = buffer.indexOf('\n');
+    while (newline !== -1) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (line.length > 0) {
+        const message = JSON.parse(line) as RpcResponse;
+        if (typeof message.id === 'number' && pending.has(message.id)) {
+          const entry = pending.get(message.id)!;
+          pending.delete(message.id);
+          entry.resolve(message);
+        }
+      }
+      newline = buffer.indexOf('\n');
+    }
+  });
+  child.on('exit', () => {
+    for (const entry of pending.values()) entry.reject(new Error(`server exited early; stderr=${stderr}`));
+    pending.clear();
+  });
+
+  function request(method: string, params?: unknown): Promise<RpcResponse> {
+    const id = nextId++;
+    // The package tsconfig targets ES2023, whose lib lacks Promise.withResolvers.
+    return new Promise<RpcResponse>((resolvePromise, rejectPromise) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        rejectPromise(new Error(`timeout waiting for ${method}; stderr=${stderr}`));
+      }, 15000);
+      pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolvePromise(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          rejectPromise(error);
+        },
+      });
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    });
+  }
+
+  function notify(method: string, params?: unknown): void {
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`);
+  }
+
+  async function close(): Promise<void> {
+    child.stdin.end();
+    if (child.exitCode === null) {
+      child.kill();
+      await new Promise<void>((resolvePromise) => child.once('exit', () => resolvePromise()));
+    }
+  }
+
+  return { request, notify, close };
+}
+
+function resultOf<T>(response: RpcResponse): T {
+  assert.equal(response.error, undefined, `unexpected JSON-RPC error: ${JSON.stringify(response.error)}`);
+  assert.notEqual(response.result, undefined, 'expected a result payload');
+  return response.result as T;
+}
+
+async function initializeClient(client: ServerClient): Promise<void> {
+  resultOf(
+    await client.request('initialize', {
+      protocolVersion: '2025-11-25',
+      capabilities: {
+        extensions: {
+          'io.modelcontextprotocol/ui': { mimeTypes: [UI_MIME] },
+          'com.google.antigravity/ui': { entrypoints: ['aux_pane', 'global', 'file'] },
+        },
+      },
+      clientInfo: { name: 'antigravity-app', version: '2.34.0' },
+    }),
+  );
+  client.notify('notifications/initialized', {});
+}
+
+async function callTool(client: ServerClient, name: string, args?: unknown): Promise<ToolCallResult> {
+  return resultOf<ToolCallResult>(await client.request('tools/call', { name, arguments: args ?? {} }));
+}
+
+function textOf(toolResult: ToolCallResult): string {
+  assert.ok(Array.isArray(toolResult.content) && toolResult.content.length > 0, 'expected content blocks');
+  assert.equal(toolResult.content[0].type, 'text');
+  const text = toolResult.content[0].text;
+  assert.equal(typeof text, 'string');
+  return text as string;
+}
+
+function structuredOf(result: ToolCallResult): Record<string, unknown> {
+  assert.ok(result.structuredContent && typeof result.structuredContent === 'object');
+  return result.structuredContent;
+}
+
+function workspaceRigsOf(result: ToolCallResult): Array<Record<string, unknown>> {
+  const rigs = structuredOf(result).workspaceRigs;
+  assert.ok(Array.isArray(rigs), 'expected workspaceRigs array');
+  const out: Array<Record<string, unknown>> = [];
+  for (const rig of rigs) {
+    if (rig && typeof rig === 'object' && !Array.isArray(rig)) out.push(rig as Record<string, unknown>);
+  }
+  return out;
+}
+
+test('pxs_open_studio scans workspace rigs for { path } and { dir } and rejects invalid paths', async () => {
+  const client = startServer(REPO_ROOT);
+  try {
+    await initializeClient(client);
+
+    const samplePath = 'packages/workspace/rigs/side_chibi_64_mvp/rig.json';
+    const focused = await callTool(client, 'pxs_open_studio', { path: samplePath });
+    assert.equal(focused.isError, undefined);
+    assert.ok(Buffer.byteLength(textOf(focused), 'utf8') < MAX_TEXT_BYTES);
+    const focusedStructured = structuredOf(focused);
+    assert.equal(focusedStructured.resourceUri, STUDIO_URI);
+    assert.deepEqual(focusedStructured.entrypoints, ['aux_pane', 'global']);
+    assert.equal(focusedStructured.path, samplePath);
+    const builtin = focusedStructured.builtinRigs;
+    assert.ok(Array.isArray(builtin));
+    const builtinIds = builtin.map((rig) => (rig && typeof rig === 'object' && !Array.isArray(rig) && 'id' in rig && typeof rig.id === 'string' ? rig.id : null));
+    assert.deepEqual(builtinIds.sort(), BUILTIN_RIG_IDS);
+    const defaultRig = builtin.find((rig) => rig && typeof rig === 'object' && !Array.isArray(rig) && 'id' in rig && rig.id === 'side_chibi_64_mvp');
+    assert.ok(defaultRig && typeof defaultRig === 'object' && !Array.isArray(defaultRig) && 'default' in defaultRig);
+    assert.equal(defaultRig.default, true);
+    const focusedRigs = workspaceRigsOf(focused);
+    assert.equal(focusedRigs.length, 1);
+    assert.equal(focusedRigs[0]?.path, samplePath);
+    assert.equal(focusedRigs[0]?.id, 'side_chibi_64_mvp');
+    const focusedRig = focusedStructured.rig;
+    assert.ok(focusedRig && typeof focusedRig === 'object' && !Array.isArray(focusedRig));
+    assert.equal('path' in focusedRig ? focusedRig.path : undefined, samplePath);
+
+    const scanned = await callTool(client, 'pxs_open_studio', { dir: 'packages/workspace/rigs' });
+    assert.equal(scanned.isError, undefined);
+    assert.ok(Buffer.byteLength(textOf(scanned), 'utf8') < MAX_TEXT_BYTES);
+    assert.equal(structuredOf(scanned).dir, 'packages/workspace/rigs');
+    const scannedRigs = workspaceRigsOf(scanned);
+    assert.deepEqual(scannedRigs.map((rig) => rig.id).sort(), BUILTIN_RIG_IDS);
+    assert.ok(scannedRigs.every((rig) => typeof rig.path === 'string' && rig.path.endsWith('/rig.json')));
+
+    const both = await callTool(client, 'pxs_open_studio', { path: samplePath, dir: 'packages/workspace/rigs' });
+    assert.equal(both.isError, undefined);
+    assert.equal(workspaceRigsOf(both).length, 8);
+
+    const listDefault = await callTool(client, 'pxs_list_rigs', {});
+    assert.equal(listDefault.isError, undefined);
+    const listDefaultBuiltin = structuredOf(listDefault).builtinRigs;
+    assert.ok(Array.isArray(listDefaultBuiltin));
+    assert.equal(listDefaultBuiltin.length, 8);
+    assert.deepEqual(structuredOf(listDefault).workspaceRigs, []);
+
+    const listDir = await callTool(client, 'pxs_list_rigs', { dir: 'packages/workspace/rigs' });
+    assert.equal(listDir.isError, undefined);
+    assert.equal(workspaceRigsOf(listDir).length, 8);
+    assert.deepEqual(structuredOf(listDir).dir, 'packages/workspace/rigs');
+
+    const traversalPath = await callTool(client, 'pxs_open_studio', { path: '../outside.json' });
+    assert.equal(traversalPath.isError, true);
+    assert.match(textOf(traversalPath), /OUT_OF_BOUNDS/);
+
+    const traversalDir = await callTool(client, 'pxs_open_studio', { dir: '../outside' });
+    assert.equal(traversalDir.isError, true);
+    assert.match(textOf(traversalDir), /OUT_OF_BOUNDS/);
+
+    const missingPath = await callTool(client, 'pxs_open_studio', { path: 'missing.pxsrig' });
+    assert.equal(missingPath.isError, true);
+    assert.match(textOf(missingPath), /NOT_FOUND/);
+
+    const fileAsDir = await callTool(client, 'pxs_open_studio', { dir: samplePath });
+    assert.equal(fileAsDir.isError, true);
+    assert.match(textOf(fileAsDir), /INVALID_INPUT/);
+
+    const emptyPath = await callTool(client, 'pxs_open_studio', { path: '' });
+    assert.equal(emptyPath.isError, true);
+    assert.match(textOf(emptyPath), /INVALID_INPUT/);
+
+    const unknownArg = await callTool(client, 'pxs_open_studio', { rigId: 'side_chibi_64_mvp' });
+    assert.equal(unknownArg.isError, true);
+    assert.match(textOf(unknownArg), /INVALID_INPUT/);
+
+    const nonStringPath = await callTool(client, 'pxs_open_studio', { path: 123 });
+    assert.equal(nonStringPath.isError, true);
+    assert.match(textOf(nonStringPath), /INVALID_INPUT/);
+    assert.match(textOf(nonStringPath), /path must be a string/);
+
+    const nonStringDir = await callTool(client, 'pxs_open_studio', { dir: 123 });
+    assert.equal(nonStringDir.isError, true);
+    assert.match(textOf(nonStringDir), /INVALID_INPUT/);
+    assert.match(textOf(nonStringDir), /dir must be a string/);
+
+    const listNonStringDir = await callTool(client, 'pxs_list_rigs', { dir: ['packages/workspace/rigs'] });
+    assert.equal(listNonStringDir.isError, true);
+    assert.match(textOf(listNonStringDir), /INVALID_INPUT/);
+    assert.match(textOf(listNonStringDir), /dir must be a string/);
+  } finally {
+    await client.close();
+  }
+});
+
+test('pxs_open_studio rejects invalid schema and skips unsafe or invalid files during scans', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'pxs-mcp-studio-ws-'));
+  const outsideDir = mkdtempSync(join(tmpdir(), 'pxs-mcp-studio-outside-'));
+  const client = startServer(workspace);
+  try {
+    copyFileSync(SAMPLE_RIG_PATH, join(workspace, 'hero.pxsrig'));
+    copyFileSync(SAMPLE_RIG_PATH, join(workspace, 'nested.rig.json'));
+    writeFileSync(join(workspace, 'bad-schema.json'), JSON.stringify({ schemaVersion: 'other/1', id: 'bad' }));
+    writeFileSync(join(workspace, 'bad-json.json'), '{not-json');
+    const outsideRig = join(outsideDir, 'outside.json');
+    copyFileSync(SAMPLE_RIG_PATH, outsideRig);
+    symlinkSync(outsideRig, join(workspace, 'escape.json'));
+    await initializeClient(client);
+
+    const badSchema = await callTool(client, 'pxs_open_studio', { path: 'bad-schema.json' });
+    assert.equal(badSchema.isError, true);
+    assert.match(textOf(badSchema), /INVALID_SCHEMA/);
+    assert.match(textOf(badSchema), /pxs-rig-character\/1/);
+
+    const badJson = await callTool(client, 'pxs_open_studio', { path: 'bad-json.json' });
+    assert.equal(badJson.isError, true);
+    assert.match(textOf(badJson), /INVALID_JSON/);
+
+    const symlinkEscape = await callTool(client, 'pxs_open_studio', { path: 'escape.json' });
+    assert.equal(symlinkEscape.isError, true);
+    assert.match(textOf(symlinkEscape), /SYMLINK_ESCAPE/);
+
+    const scan = await callTool(client, 'pxs_open_studio', { dir: '.' });
+    assert.equal(scan.isError, undefined);
+    const rigs = workspaceRigsOf(scan);
+    assert.deepEqual(rigs.map((rig) => rig.path).sort(), ['hero.pxsrig', 'nested.rig.json']);
+    assert.ok(rigs.every((rig) => rig.id === 'side_chibi_64_mvp'));
+  } finally {
+    await client.close();
+    rmSync(workspace, { recursive: true, force: true });
+    rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test('pxs_view_rig_file keeps exact file-entrypoint metadata and returns concise file results', async () => {
+  const client = startServer(REPO_ROOT);
+  try {
+    await initializeClient(client);
+    const listed = resultOf<{ tools: Array<{ name: string; _meta: Record<string, unknown> }> }>(
+      await client.request('tools/list', {}),
+    );
+    assert.deepEqual(
+      listed.tools.map((tool) => tool.name).sort(),
+      ['pxs_list_rigs', 'pxs_open_studio', 'pxs_preview_rig', 'pxs_read_rig', 'pxs_view_rig_file'],
+    );
+    const listRigs = listed.tools.find((tool) => tool.name === 'pxs_list_rigs')!;
+    assert.deepEqual(listRigs._meta, { ui: { visibility: ['app'] } });
+    const viewer = listed.tools.find((tool) => tool.name === 'pxs_view_rig_file')!;
+    assert.deepEqual(viewer._meta, {
+      ui: { resourceUri: FILE_VIEWER_URI },
+      'com.google.antigravity/ui': {
+        entrypoints: [{ type: 'file', title: 'PXS-Rig Viewer', extensions: ['.pxsrig'] }],
+      },
+    });
+    assert.doesNotMatch(JSON.stringify(viewer._meta), /\.json"/);
+
+    const file = { name: 'sample_hero.pxsrig', resourceUri: 'antigravity-file://uuid/sample_hero.pxsrig' };
+    const result = await callTool(client, 'pxs_view_rig_file', { file });
+    assert.equal(result.isError, undefined);
+    assert.ok(Buffer.byteLength(textOf(result), 'utf8') < MAX_TEXT_BYTES);
+    assert.match(textOf(result), /sample_hero\.pxsrig/);
+    assert.match(textOf(result), /pxs-rig-character\/1/);
+    const structured = structuredOf(result);
+    assert.equal(structured.resourceUri, FILE_VIEWER_URI);
+    assert.deepEqual(structured.file, file);
+
+    const empty = await callTool(client, 'pxs_view_rig_file', {});
+    assert.equal(empty.isError, undefined);
+    assert.equal(structuredOf(empty).resourceUri, FILE_VIEWER_URI);
+    assert.equal(structuredOf(empty).file, undefined);
+
+    const badFile = await callTool(client, 'pxs_view_rig_file', { file: { name: 'only-name.pxsrig' } });
+    assert.equal(badFile.isError, true);
+    assert.match(textOf(badFile), /INVALID_INPUT/);
+
+    const arrayFile = await callTool(client, 'pxs_view_rig_file', { file: [] });
+    assert.equal(arrayFile.isError, true);
+    assert.match(textOf(arrayFile), /INVALID_INPUT/);
+
+    const stringFile = await callTool(client, 'pxs_view_rig_file', { file: 'sample_hero.pxsrig' });
+    assert.equal(stringFile.isError, true);
+    assert.match(textOf(stringFile), /INVALID_INPUT/);
+
+    const nonStringFileFields = await callTool(client, 'pxs_view_rig_file', {
+      file: { name: 123, resourceUri: 'antigravity-file://uuid/sample_hero.pxsrig' },
+    });
+    assert.equal(nonStringFileFields.isError, true);
+    assert.match(textOf(nonStringFileFields), /INVALID_INPUT/);
+  } finally {
+    await client.close();
+  }
+});
+
+test('studio.html and file-viewer.html resources are complete, self-contained, and under 200 KB', async () => {
+  const client = startServer(REPO_ROOT);
+  try {
+    await initializeClient(client);
+    const listed = resultOf<{
+      resources: Array<{ uri: string; mimeType: string; _meta: { ui: { csp: Csp } } }>;
+    }>(await client.request('resources/list', {}));
+    for (const uri of [STUDIO_URI, FILE_VIEWER_URI]) {
+      const resource = listed.resources.find((candidate) => candidate.uri === uri);
+      assert.ok(resource, `resources/list must include ${uri}`);
+      assert.equal(resource.mimeType, UI_MIME);
+      assert.deepEqual(resource._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
+    }
+
+    const readHtml = async (uri: string): Promise<string> => {
+      const read = resultOf<ResourceReadResult>(await client.request('resources/read', { uri }));
+      assert.equal(read.contents.length, 1);
+      const content = read.contents[0]!;
+      assert.equal(content.uri, uri);
+      assert.equal(content.mimeType, UI_MIME);
+      assert.deepEqual(content._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
+      assert.equal(typeof content.text, 'string');
+      assert.match(content.text, /<!DOCTYPE html>/i);
+      assert.ok(Buffer.byteLength(content.text, 'utf8') < MAX_UI_HTML_BYTES, `${uri} must be < 200 KB`);
+      assert.doesNotMatch(content.text, /https?:\/\//i, `${uri} must not reference external URLs`);
+      return content.text;
+    };
+
+    const studio = await readHtml(STUDIO_URI);
+    for (const marker of [
+      '<canvas',
+      'rle-b64/1',
+      'ui/initialize',
+      'ui/notifications/initialized',
+      'ui/notifications/size-changed',
+      'ui/message',
+      'Send feedback to chat',
+      'pxs_list_rigs',
+      'pxs_read_rig',
+      'original',
+      'ember',
+      'frost',
+      'forest',
+      'outfit',
+      'scale',
+      'global',
+      'hidden',
+    ]) {
+      assert.ok(studio.includes(marker), `studio.html must include ${marker}`);
+    }
+    assert.match(studio, /hostCapabilities/);
+
+    const fileViewer = await readHtml(FILE_VIEWER_URI);
+    for (const marker of [
+      '<canvas',
+      'rle-b64/1',
+      'ui/initialize',
+      'ui/notifications/initialized',
+      'ui/notifications/size-changed',
+      'antigravity-file://',
+      'resources/read',
+      'application/octet-stream',
+      'blob',
+      'pxs-rig-character/1',
+      'Invalid JSON',
+      'Invalid rig schema',
+      'Missing file',
+      'original',
+      'ember',
+      'frost',
+      'forest',
+    ]) {
+      assert.ok(fileViewer.includes(marker), `file-viewer.html must include ${marker}`);
+    }
+  } finally {
+    await client.close();
+  }
+});

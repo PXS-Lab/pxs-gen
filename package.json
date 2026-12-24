@@ -49,9 +49,10 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test \"packages/runtime/test/*.test.ts\" \"packages/render-canvas2d/test/*.test.ts\" \"packages/viewer/test/*.test.ts\" \"packages/workspace/test/*.test.ts\" \"packages/cli/test/*.test.ts\"",
+    "test": "node --test \"packages/runtime/test/*.test.ts\" \"packages/render-canvas2d/test/*.test.ts\" \"packages/viewer/test/*.test.ts\" \"packages/workspace/test/*.test.ts\" \"packages/cli/test/*.test.ts\" \"packages/mcp-studio/test/*.test.ts\"",
     "build": "node scripts/build-package.ts",
     "build:packages": "node scripts/build-release-packages.ts",
+    "build:mcp": "node scripts/build-mcp-studio.ts",
     "release:publish": "node scripts/publish-release.ts",
     "release:bootstrap": "node scripts/publish-release.ts --bootstrap",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json"
