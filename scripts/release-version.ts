@@ -140,25 +140,29 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   }
 
   if (opts.apply) {
+    const lock = existsSync(lockPath)
+      ? (JSON.parse(readFileSync(lockPath, 'utf8')) as {
+          version?: string;
+          packages?: Record<string, { version?: string; [key: string]: unknown }>;
+          [key: string]: unknown;
+        })
+      : undefined;
+    const plugin = existsSync(pluginPath)
+      ? (JSON.parse(readFileSync(pluginPath, 'utf8')) as {
+          version?: string;
+          [key: string]: unknown;
+        })
+      : undefined;
     pkg.version = nextVersion;
     writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
-    if (existsSync(lockPath)) {
-      const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as {
-        version?: string;
-        packages?: Record<string, { version?: string; [key: string]: unknown }>;
-        [key: string]: unknown;
-      };
+    if (lock) {
       lock.version = nextVersion;
       if (lock.packages?.['']) {
         lock.packages[''].version = nextVersion;
       }
       writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
     }
-    if (existsSync(pluginPath)) {
-      const plugin = JSON.parse(readFileSync(pluginPath, 'utf8')) as {
-        version?: string;
-        [key: string]: unknown;
-      };
+    if (plugin) {
       plugin.version = nextVersion;
       writeFileSync(pluginPath, `${JSON.stringify(plugin, null, 2)}\n`);
     }

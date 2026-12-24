@@ -117,7 +117,7 @@ const sprite = player.renderFrame();
 
 ## 已发布角色目录与压缩
 
-8 套内置角色（默认 `side_chibi_64_mvp`）使用 8 个已发布 profile（`side_chibi_64`、`cozy_48`、`studio_64`、`cozy_48_iso8`、`studio_64_iso8`、`chibi_32_iso8`、`heroic_128`、`quad_pet_64`）；`RIG_PROFILES` 另定义 2 个未随包发布角色的 profile（`chibi_32`、`heroic_128_iso8`）。全部采用 `composition: 'complete'`（24 色服装、默认 `omitHairLayers: true`、显式 `slotSchema`、`rle-b64/1`）；`base` 在 `side_chibi_64_mvp`/`quad_pet_64_shiba` 为 24 色，其余六套为 16 色。方向：`side2`（`R`/`L`）、`topdown4`（`S`/`E`/`N`/`W`）、`iso8`/`quad_iso8`（五方向镜像八方向）。[`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) 含 19 个 `rle-b64/1` VFX 资产（50,024 B）。
+8 套内置角色（默认 `side_chibi_64_mvp`）使用 8 个已发布 profile（`side_chibi_64`、`cozy_48`、`studio_64`、`cozy_48_iso8`、`studio_64_iso8`、`chibi_32_iso8`、`heroic_128`、`quad_pet_64`）；`RIG_PROFILES` 另定义 2 个未随包发布角色的 profile（`chibi_32`、`heroic_128_iso8`）。全部采用 `composition: 'complete'`（24 色服装、省略 `hairLayers`、显式 `slotSchema`、`rle-b64/1`）；`base` 在 `side_chibi_64_mvp`/`quad_pet_64_shiba` 为 24 色，其余六套为 16 色。方向：`side2`（`R`/`L`）、`topdown4`（`S`/`E`/`N`/`W`）、`iso8`/`quad_iso8`（五方向镜像八方向）。[`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) 含 19 个 `rle-b64/1` VFX 资产（50,024 B）。
 
 | 角色 id | Profile | 单元格 | 图层数 | `rle-b64/1` 字节数 | 动作数 | 服装 / 装备 / `slotSchema` 插槽 |
 |---|---|---|---:|---:|---:|---|

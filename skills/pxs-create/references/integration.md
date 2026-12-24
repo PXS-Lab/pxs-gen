@@ -54,7 +54,7 @@ Register once, then declare the character as markup. With a bundler (Vite, Next)
 import { loadRig, mountRig } from 'pxs-gen';
 const bundle = await loadRig('/rigs/<charId>/rig.json');
 const rig = mountRig(document.querySelector('canvas'), bundle, { scale: 4, action: 'idle' });
-rig.player.setLoadout({ weapon_float: 'spirit_grimoire' });
+// Optional: set gear ids compiled into this bundle (only when the bundle defines them).
 // rig.destroy() stops playback.
 ```
 

@@ -22,7 +22,7 @@ Image channel: the AGY built-in `image-generator` (Nano Banana, zero API key) is
 Each step ends at a stated criterion; start the next one only when it holds.
 
 1. **Lock the profile and pass the Pilot Gate.** Done when the user has approved the `ref1` portrait.
-   - `pxs-gen ref --list-profiles` prints the inventory to select from: the ten `RIG_PROFILES`, the preset action ids each one supports, and the quadruped species `["cat_chibi", "dog_shiba", "fox_spirit", "teacup_piggy"]`. Every command rejects a profile id outside `RIG_PROFILES`.
+   - `pxs-gen ref --list-profiles` prints the inventory to select from: the ten `RIG_PROFILES`, the preset action ids each one supports, and the quadruped species `["cat_chibi", "dog_shiba", "fox_spirit", "teacup_piggy"]`. Commands that accept `--profile` (`ref`, `extract`, `rig compile`, `rig stats`, `rig pack`) reject profile ids outside `RIG_PROFILES`.
 
      | `profile` | Perspective | Cell | Canonical directions | Preset actions |
      |---|---|---|---|---|

@@ -2,6 +2,12 @@
 
 Single-repo Antigravity plugin for the PXS-Rig pixel character pipeline: generate layered pixel characters, compile rigs, export sprite assets, and integrate them with the runtime SDK.
 
+## Installation
+
+```bash
+agy plugin install https://github.com/PXS-Lab/pxs-gen
+```
+
 ## Prerequisites
 
 - Node.js `>= 22.18.0`

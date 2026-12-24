@@ -117,7 +117,7 @@ const sprite = player.renderFrame();
 
 ## Shipped Catalog & Compression
 
-Eight shipped rigs (`side_chibi_64_mvp` default) ship eight profiles (`side_chibi_64`, `cozy_48`, `studio_64`, `cozy_48_iso8`, `studio_64_iso8`, `chibi_32_iso8`, `heroic_128`, `quad_pet_64`); `RIG_PROFILES` defines two additional profiles with no shipped rig (`chibi_32`, `heroic_128_iso8`). All use `composition: 'complete'` (24-color outfits, `omitHairLayers: true` default, explicit `slotSchema`, `rle-b64/1`); `base` is 24 colors on `side_chibi_64_mvp`/`quad_pet_64_shiba` and 16 on the other six. Directions: `side2` (`R`/`L`), `topdown4` (`S`/`E`/`N`/`W`), `iso8`/`quad_iso8` (8 dirs from 5 canonical). [`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) ships 19 `rle-b64/1` VFX assets (50,024 B).
+Eight shipped rigs (`side_chibi_64_mvp` default) ship eight profiles (`side_chibi_64`, `cozy_48`, `studio_64`, `cozy_48_iso8`, `studio_64_iso8`, `chibi_32_iso8`, `heroic_128`, `quad_pet_64`); `RIG_PROFILES` defines two additional profiles with no shipped rig (`chibi_32`, `heroic_128_iso8`). All use `composition: 'complete'` (24-color outfits, omitted `hairLayers`, explicit `slotSchema`, `rle-b64/1`); `base` is 24 colors on `side_chibi_64_mvp`/`quad_pet_64_shiba` and 16 on the other six. Directions: `side2` (`R`/`L`), `topdown4` (`S`/`E`/`N`/`W`), `iso8`/`quad_iso8` (8 dirs from 5 canonical). [`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) ships 19 `rle-b64/1` VFX assets (50,024 B).
 
 | Rig id | Profile | Cell | Layers | `rle-b64/1` bytes | Actions | Outfits / Gear / `slotSchema` sockets |
 |---|---|---|---:|---:|---:|---|

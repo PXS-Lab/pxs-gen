@@ -61,20 +61,20 @@ Each step ends at a stated criterion; start the next one only when it holds.
    - `heroic_128` and `heroic_128_iso8` emit two cards per direction (`ref2_h0.png`, `ref2_h1.png`) plus `prompts.json`; `quad_pet_64` defaults to `--species dog_shiba`.
    - Per card, call `image-generator` with the grey-model card, the card's prompt and `ref1.png`. Ask for a rough pixel sheet on a pure `#FF00FF` background that keeps the card's `1x4` or `2x4` grid, pose order and cell size.
    - Save as `raw/<actionId>.png` (single direction), `raw/<actionId>_<DIR>.png` (multi-direction) or `raw/<actionId>_<DIR>_h0.png` / `_h1.png` (`heroic_128*`). The look is already approved, so generate the set as one batch and check quality in step 5.
-5. **Compile and check quality.** Done when one `rig pack` run reports an empty `floatingFootAlerts` and a `maxLeakPct` within the extraction acceptance threshold.
+5. **Compile and check quality.** Done when one `rig pack` run reports zero `floatingFootAlerts` and a `maxLeakPct` within the extraction acceptance threshold.
    - `pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] --out ./.pxs-gen/<char-id>/rig.json`
    - Pass one `--action <spec>` per action and direction. The four `<spec>` forms (`<ws>` below is `./.pxs-gen/<char-id>/`):
 
      | Form | Use it for | Example |
      |---|---|---|
      | `<actionId>=<rawPath>` | single-direction `side_chibi_64`; the preset keyframes, taxonomy and `preserveAirLift` load by themselves | `--action walk=<ws>/raw/walk.png` |
-     | `<actionId>=<rawPath>@<action.json>` | any profile with a custom `pxs-action/1` spec | `--action slash=<ws>/raw/slash.png@<ws>/actions/slash.json` |
+     | `<actionId>=<rawPath>@<action.json>` | a `side_chibi_64` action with a custom `pxs-action/1` spec | `--action slash=<ws>/raw/slash.png@<ws>/actions/slash.json` |
      | `<actionId>:<DIR>=<rawPath>` | multi-direction `2x4` profiles | `--action walk:S=<ws>/raw/walk_S.png` |
      | `<actionId>:<DIR>=<h0.png>,<h1.png>` | `heroic_128` and `heroic_128_iso8` dual-card cycle | `--action walk:S=<ws>/raw/walk_S_h0.png,<ws>/raw/walk_S_h1.png` |
 
    - The output is a `pxs-rig-character/1` bundle with `rle-b64/1` indices, compiled with `baseComposition: 'complete'` and `omitHairLayers: true`: each 24-color outfit carries complete zero-ghosting frames and the bundle reports `composition: 'complete'`.
    - Stdout is the summary JSON `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`. Read `maxLeakPct` and `floatingFootAlerts` before anything else.
-   - On a failed check, redraw only the sheet behind each `floatingFootAlerts` entry and the sheet that drives `maxLeakPct`, then run `rig pack` again. Each sheet gets at most 2 redraw retries; a sheet that still fails ends the run, and the reply names its `<spec>` and metrics.
+   - On a failed check, redraw only the sheet behind each floating-foot alert and the sheet that drives `maxLeakPct`, then run `rig pack` again. Each sheet gets at most 2 redraw retries; a sheet that still fails ends the run, and the reply names its `<spec>` and metrics.
 6. **Preview in the Auxiliary Pane.** Done when the user has the interactive preview open and has seen every action play.
    - `pxs-gen preview --bundle ./.pxs-gen/<char-id>/rig.json --out-html ./.pxs-gen/<char-id>/preview.html [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` writes one self-contained HTML file: embedded Canvas 2D player, bundle and optional VFX bank, no external request.
    - Open `preview.html` in the AGY Desktop App Auxiliary Pane. It needs no port or server, so it opens without the sandbox friction a localhost server causes.
