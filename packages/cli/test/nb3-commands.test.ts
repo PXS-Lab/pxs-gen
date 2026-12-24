@@ -391,11 +391,7 @@ test('AC-3 exported side_chibi_64 action presets deep-equal every shipped action
   assert.ok(presets, 'SIDE_CHIBI_64_ACTION_PRESETS must be exported by @pxs-gen/workspace');
   assert.deepEqual(Object.keys(presets).sort(), [...ACTION_IDS].sort());
   for (const id of ACTION_IDS) {
-    assert.deepEqual(presets[id], {
-      ...readJson<ActionSpec>(join(ACTION_DIR, `${id}.json`)),
-      // Shipped guard/attack_unarmed JSON keeps a legacy hand_R socket; Wave 12 presets are weapon-independent.
-      weaponSocket: id === 'attack' ? 'hand_R' : 'weapon_float',
-    }, `${id} preset drift`);
+    assert.deepEqual(presets[id], readJson<ActionSpec>(join(ACTION_DIR, `${id}.json`)), `${id} preset drift`);
   }
 });
 

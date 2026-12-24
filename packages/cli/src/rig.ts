@@ -1,7 +1,5 @@
-import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { transcodeRigBundle, type RigCharacterBundle, type RigIndicesCodec } from '@pxs-gen/runtime';
 import {
@@ -16,6 +14,7 @@ import {
   type RigProfile,
 } from '@pxs-gen/workspace';
 
+import { resolveBundledVfxBankPath } from './vfx-bank-asset.ts';
 import { CliError, parseCommandArgs, type WorkspaceCommandResult } from './workspace-commands.ts';
 
 type RigCompileConfig = Omit<CompileRigInput, 'profile'> & { profile: string };
@@ -362,37 +361,13 @@ async function runPack(args: readonly string[]): Promise<WorkspaceCommandResult>
   }
 }
 
-const VFX_BANK_CANDIDATES = [
-  'vfx-bank.json',
-  join('assets', 'vfx-bank.json'),
-  join('viewer', 'assets', 'vfx-bank.json'),
-  join('viewer', 'vfx-bank.json'),
-  join('packages', 'viewer', 'assets', 'vfx-bank.json'),
-];
-
-/** Finds the bundled vfx bank from source or staged CLI layouts, mirroring mannequin asset lookup. */
-function resolveVfxBankPath(): string {
-  const start = dirname(fileURLToPath(import.meta.url));
-  let dir = start;
-  for (let depth = 0; depth < 10; depth += 1) {
-    for (const relative of VFX_BANK_CANDIDATES) {
-      const candidate = join(dir, relative);
-      if (existsSync(candidate)) return candidate;
-    }
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  throw new CliError('INPUT_INVALID', `bundled vfx-bank asset not found near ${start} (expected vfx-bank.json)`);
-}
-
 async function runVfxBank(args: readonly string[]): Promise<WorkspaceCommandResult> {
   const { positionals, values } = parseCommandArgs(args, { values: ['--out'] });
   if (positionals.length !== 0) {
     throw new CliError('USAGE', `rig vfx-bank does not accept positional arguments: ${positionals.join(' ')}`, null, 1);
   }
   const out = required(values, '--out');
-  const source = resolveVfxBankPath();
+  const source = resolveBundledVfxBankPath();
   let text: string;
   try {
     text = await readFile(source, 'utf8');

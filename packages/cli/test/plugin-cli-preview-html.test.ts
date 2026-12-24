@@ -8,7 +8,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { canonicalStringify } from '@pxs-gen/workspace';
+import { canonicalStringify, RIG_PROFILES } from '@pxs-gen/workspace';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');
@@ -206,6 +206,17 @@ test('preview --out-html writes one self-contained HTML file with controls and e
   assert.match(html, /createImageData|putImageData/);
   assert.match(html, />Pause</);
   assert.match(html, />Step</);
+
+  const directionsMatch = /var PROFILE_DIRECTIONS = (\{[^\n]*\});/.exec(html);
+  assert.ok(directionsMatch, 'preview HTML must embed PROFILE_DIRECTIONS');
+  const expectedDirections = Object.fromEntries(Object.entries(RIG_PROFILES).flatMap(([id, profile]) => (
+    profile === undefined ? [] : [[id, {
+      codes: profile.directions.codes,
+      canonical: profile.directions.canonical,
+      mirror: profile.directions.mirror,
+    }]]
+  )));
+  assert.deepEqual(JSON.parse(directionsMatch[1]!), expectedDirections);
 });
 
 test('preview --out-html defaults the title and escapes script-breaking title text', (t) => {

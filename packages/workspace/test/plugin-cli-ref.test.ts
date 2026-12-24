@@ -129,11 +129,7 @@ test('side_chibi_64 presets cover 15 Wave 12 actions and emit deterministically'
     assert.equal(preset.weaponSocket, id === 'attack' ? 'hand_R' : 'weapon_float', `${id}.weaponSocket`);
 
     const shipped = await readJson<ActionSpec>(join(ACTION_DIR, `${id}.json`));
-    assert.deepEqual(preset, {
-      ...shipped,
-      // Shipped guard/attack_unarmed JSON keeps a legacy hand_R socket; the Wave 12 presets are weapon-independent.
-      weaponSocket: id === 'attack' ? 'hand_R' : 'weapon_float',
-    }, `${id} must mirror shipped keyframes/taxonomy`);
+    assert.deepEqual(preset, shipped, `${id} must mirror shipped keyframes/taxonomy`);
 
     const first = emitAction({ action: preset, profile });
     const second = emitAction({ action: preset, profile });

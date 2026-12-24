@@ -5,7 +5,7 @@
   "direction": "R",
   "frameDurationMs": 103,
   "loop": true,
-  "weaponSocket": "hand_R",
+  "weaponSocket": "weapon_float",
   "preserveAirLift": false,
   "taxonomy": {
     "canonicalId": "attack_unarmed",

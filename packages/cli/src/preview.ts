@@ -1,13 +1,12 @@
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
 
 import type { RigCharacterBundle, VfxBank } from '@pxs-gen/runtime';
 import { canonicalStringify } from '@pxs-gen/workspace';
 
 import { previewTitle, renderPreviewHtml } from './preview-html.ts';
+import { resolveBundledVfxBankPath } from './vfx-bank-asset.ts';
 import { CliError } from './workspace-commands.ts';
 
 const USAGE = [
@@ -33,14 +32,6 @@ interface PreviewArgs {
   seenDist: boolean;
   seenSlots: boolean;
 }
-
-const VFX_BANK_CANDIDATES = [
-  'vfx-bank.json',
-  join('assets', 'vfx-bank.json'),
-  join('viewer', 'assets', 'vfx-bank.json'),
-  join('viewer', 'vfx-bank.json'),
-  join('packages', 'viewer', 'assets', 'vfx-bank.json'),
-];
 
 function usage(message: string): CliError {
   return new CliError('USAGE', `${message}\n${USAGE}`, null, 1);
@@ -111,22 +102,6 @@ function parsePreviewArgs(args: readonly string[]): PreviewArgs {
   return parsed;
 }
 
-/** Finds the bundled vfx bank from source or staged CLI layouts, mirroring the rig vfx-bank lookup. */
-function resolveDefaultVfxBankPath(): string {
-  const start = dirname(fileURLToPath(import.meta.url));
-  let dir = start;
-  for (let depth = 0; depth < 10; depth += 1) {
-    for (const relative of VFX_BANK_CANDIDATES) {
-      const candidate = join(dir, relative);
-      if (existsSync(candidate)) return candidate;
-    }
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  throw new CliError('INPUT_INVALID', `bundled vfx-bank asset not found near ${start} (expected vfx-bank.json)`);
-}
-
 async function readJsonFile(path: string, label: string): Promise<unknown> {
   let text: string;
   try {
@@ -180,7 +155,7 @@ async function runPreviewHtml(args: PreviewArgs): Promise<number> {
   if (args.vfx !== undefined) {
     vfxBank = await loadVfxBank(args.vfx);
   } else if (args.withDefaultVfx) {
-    vfxBank = await loadVfxBank(resolveDefaultVfxBankPath());
+    vfxBank = await loadVfxBank(resolveBundledVfxBankPath());
   }
   const title = previewTitle(bundle, args.title);
   const html = renderPreviewHtml({

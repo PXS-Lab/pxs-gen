@@ -1,4 +1,5 @@
 import type { RigCharacterBundle, VfxBank } from '@pxs-gen/runtime';
+import { RIG_PROFILES } from '@pxs-gen/workspace';
 
 export interface PreviewHtmlOptions {
   bundle: RigCharacterBundle;
@@ -31,6 +32,23 @@ function scriptJson(value: unknown): string {
     .replace(/https:\/\//g, 'https\\u003a//');
 }
 
+interface EmbeddedDirectionTable {
+  codes: readonly string[];
+  canonical: readonly string[];
+  mirror: readonly { from: string; to: string; flipX: boolean }[];
+}
+
+/** Projects bundled profile direction tables into the preview's embedded JSON. */
+function embeddedProfileDirections(): Readonly<Record<string, EmbeddedDirectionTable>> {
+  const directions: Record<string, EmbeddedDirectionTable> = {};
+  for (const [id, profile] of Object.entries(RIG_PROFILES)) {
+    if (profile === undefined) continue;
+    const { codes, canonical, mirror } = profile.directions;
+    directions[id] = { codes, canonical, mirror };
+  }
+  return directions;
+}
+
 export function previewTitle(bundle: RigCharacterBundle, title?: string): string {
   return title ?? `${bundle.id} preview`;
 }
@@ -42,6 +60,7 @@ export function renderPreviewHtml(options: PreviewHtmlOptions): string {
   const vfxBank = options.vfxBank ?? bundle.vfxBank ?? null;
   const embeddedBundle = scriptJson(bundle);
   const embeddedVfx = scriptJson(vfxBank);
+  const embeddedDirections = scriptJson(embeddedProfileDirections());
   const safeTitle = escapeHtml(title);
 
   const html = `<!doctype html>
@@ -192,18 +211,7 @@ button[aria-pressed="true"], button.active {
   var BUNDLE = ${embeddedBundle};
   var EMBEDDED_VFX_BANK = ${embeddedVfx};
   var PALETTE_PRESETS = ['original', 'ember', 'frost', 'forest'];
-  var PROFILE_DIRECTIONS = {
-    side_chibi_64: { codes: ['R', 'L'], canonical: ['R'], mirror: [{ from: 'R', to: 'L', flipX: true }] },
-    cozy_48: { codes: ['S', 'E', 'N', 'W'], canonical: ['S', 'E', 'N'], mirror: [{ from: 'E', to: 'W', flipX: true }] },
-    cozy_48_iso8: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'], mirror: [{ from: 'SE', to: 'SW', flipX: true }, { from: 'E', to: 'W', flipX: true }, { from: 'NE', to: 'NW', flipX: true }] },
-    studio_64: { codes: ['S', 'E', 'N', 'W'], canonical: ['S', 'E', 'N'], mirror: [{ from: 'E', to: 'W', flipX: true }] },
-    studio_64_iso8: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'], mirror: [{ from: 'SE', to: 'SW', flipX: true }, { from: 'E', to: 'W', flipX: true }, { from: 'NE', to: 'NW', flipX: true }] },
-    chibi_32: { codes: ['S', 'E', 'N', 'W'], canonical: ['S', 'E', 'N'], mirror: [{ from: 'E', to: 'W', flipX: true }] },
-    chibi_32_iso8: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'], mirror: [{ from: 'SE', to: 'SW', flipX: true }, { from: 'E', to: 'W', flipX: true }, { from: 'NE', to: 'NW', flipX: true }] },
-    heroic_128: { codes: ['S', 'E', 'N', 'W'], canonical: ['S', 'E', 'N'], mirror: [{ from: 'E', to: 'W', flipX: true }] },
-    heroic_128_iso8: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'], mirror: [{ from: 'SE', to: 'SW', flipX: true }, { from: 'E', to: 'W', flipX: true }, { from: 'NE', to: 'NW', flipX: true }] },
-    quad_pet_64: { codes: ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'], canonical: ['S', 'SE', 'E', 'NE', 'N'], mirror: [{ from: 'SE', to: 'SW', flipX: true }, { from: 'E', to: 'W', flipX: true }, { from: 'NE', to: 'NW', flipX: true }] }
-  };
+  var PROFILE_DIRECTIONS = ${embeddedDirections};
   var LEGACY_SLOT_SCHEMA = {
     sockets: ['hand_R', 'hand_L', 'weapon_float', 'back', 'head_top'],
     equipmentSlots: [

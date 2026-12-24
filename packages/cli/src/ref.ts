@@ -55,8 +55,11 @@ function resolveProfile(id: string): RigProfile {
   return getRigProfile(id);
 }
 
-function validateSpecies(value: string | undefined, catalog: RefProfileCatalog): string | undefined {
+function validateSpecies(value: string | undefined, profile: RigProfile, catalog: RefProfileCatalog): string | undefined {
   if (value === undefined) return undefined;
+  if (profile.id !== 'quad_pet_64') {
+    throw new CliError('INPUT_INVALID', `--species is only supported for profile quad_pet_64 (got ${profile.id})`);
+  }
   if (!catalog.species.includes(value)) {
     throw new CliError('INPUT_INVALID', `unknown quad species "${value}" (supported: ${catalog.species.join(', ')})`);
   }
@@ -112,7 +115,7 @@ export async function runRef(args: readonly string[]): Promise<WorkspaceCommandR
     }
     if (values.has('--dir')) throw new CliError('USAGE', 'ref --ref1 does not accept --dir', null, 1);
     const profile = resolveProfile(required(values, '--profile'));
-    const requestedSpecies = validateSpecies(values.get('--species'), catalog);
+    const requestedSpecies = validateSpecies(values.get('--species'), profile, catalog);
     const species = requestedSpecies ?? (profile.id === 'quad_pet_64' ? DEFAULT_QUAD_SPECIES : undefined);
     const out = required(values, '--out');
     const { files } = await synthesizeRef1(profile.id, species, out);
@@ -159,7 +162,7 @@ export async function runRef(args: readonly string[]): Promise<WorkspaceCommandR
 
   const profile = resolveProfile(required(values, '--profile'));
   const id = validateActionId(actionId!, profile, catalog);
-  const requestedSpecies = validateSpecies(values.get('--species'), catalog);
+  const requestedSpecies = validateSpecies(values.get('--species'), profile, catalog);
   const species = requestedSpecies ?? (profile.id === 'quad_pet_64' ? DEFAULT_QUAD_SPECIES : undefined);
   const directions = parseIdDirections(values.get('--dir'), profile);
   const out = required(values, '--out');
