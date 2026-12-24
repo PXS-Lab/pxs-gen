@@ -127,6 +127,40 @@ export interface VfxBank {
 
 export const DIRECTION_ORDER = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'] as const;
 export const DEFAULT_LUT = 'original';
+export const MAX_FRAME_DIMENSION = 4096;
+export const MAX_STRIP_PIXELS = 16 * 1024 * 1024;
+export const MAX_FRAME_COUNT = 4096;
+export const MAX_VIEWPORT_DIMENSION = 4096;
+
+function boundedDimension(value: unknown, fallback: number, label: string, max: number): number {
+  const parsed = typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+  if (parsed > max) throw new Error(`${label} ${parsed} exceeds the ${max} pixel limit`);
+  return parsed;
+}
+
+interface StripGeometry {
+  cell: number;
+  stripWidth: number;
+  stripHeight: number;
+  frameCount: number;
+}
+
+function resolveStripGeometry(rawCell: unknown, strip: IndexedSprite, defaultCell: number, label: string): StripGeometry {
+  const fallbackHeight = typeof strip.height === 'number' && Number.isFinite(strip.height) && strip.height > 0 && strip.height <= MAX_FRAME_DIMENSION
+    ? Math.floor(strip.height)
+    : defaultCell;
+  const cell = boundedDimension(rawCell, fallbackHeight, `${label} cell`, MAX_FRAME_DIMENSION);
+  const stripWidth = boundedDimension(strip.width, cell, `${label} strip width`, MAX_STRIP_PIXELS);
+  const stripHeight = boundedDimension(strip.height, cell, `${label} strip height`, MAX_FRAME_DIMENSION);
+  if (stripWidth * stripHeight > MAX_STRIP_PIXELS) {
+    throw new Error(`${label} strip dimensions ${stripWidth}x${stripHeight} exceed the ${MAX_STRIP_PIXELS} pixel limit`);
+  }
+  const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+  if (frameCount > MAX_FRAME_COUNT) {
+    throw new Error(`${label} frame count ${frameCount} exceeds the ${MAX_FRAME_COUNT} frame limit`);
+  }
+  return { cell, stripWidth, stripHeight, frameCount };
+}
 
 export interface Canvas2DContextLike {
   imageSmoothingEnabled: boolean;
@@ -170,11 +204,25 @@ export function decodeIndices(sprite: IndexedSprite, expectedLength?: number): U
     if (typeof expectedLength === 'number' && raw.length !== expectedLength) {
       throw new Error('raw-b64/1 length mismatch');
     }
+    if (raw.length > MAX_STRIP_PIXELS) {
+      throw new Error(`decoded sprite length ${raw.length} exceeds the ${MAX_STRIP_PIXELS} pixel limit`);
+    }
     return raw;
   }
   if (codec !== 'rle-b64/1') throw new Error('Unsupported indices codec: ' + String(codec));
   if (raw.length % 2 !== 0) throw new Error('rle-b64/1 truncated run/value pair');
-  const length = typeof expectedLength === 'number' ? expectedLength : rleDecodedLength(raw);
+  let length: number;
+  if (typeof expectedLength === 'number') {
+    if (!Number.isInteger(expectedLength) || expectedLength < 0 || expectedLength > MAX_STRIP_PIXELS) {
+      throw new Error(`declared sprite length ${expectedLength} exceeds the ${MAX_STRIP_PIXELS} pixel limit`);
+    }
+    length = expectedLength;
+  } else {
+    length = rleDecodedLength(raw);
+    if (length > MAX_STRIP_PIXELS) {
+      throw new Error(`RLE decoded length ${length} exceeds the ${MAX_STRIP_PIXELS} pixel limit`);
+    }
+  }
   const out = new Uint8Array(length);
   let cursor = 0;
   for (let i = 0; i < raw.length; i += 2) {
@@ -363,8 +411,8 @@ interface DecodedLayerSprite {
 }
 
 function decodeLayerSprite(sprite: IndexedSprite, fallbackTransparent: number): DecodedLayerSprite {
-  const width = typeof sprite.width === 'number' && sprite.width > 0 ? Math.floor(sprite.width) : 0;
-  const height = typeof sprite.height === 'number' && sprite.height > 0 ? Math.floor(sprite.height) : 0;
+  const width = boundedDimension(sprite.width, 0, 'sprite width', MAX_FRAME_DIMENSION);
+  const height = boundedDimension(sprite.height, 0, 'sprite height', MAX_FRAME_DIMENSION);
   if (!width || !height) throw new Error('indexed sprite is missing width or height');
   if (typeof sprite.indices !== 'string') throw new Error('indexed sprite is missing indices');
   const indices = decodeIndices(sprite, width * height);
@@ -474,12 +522,7 @@ function buildVfxLayers(
     const asset = vfxBank.assets[ref.vfxId];
     const strip = asset && asset.strip;
     if (!asset || !strip || typeof strip.indices !== 'string') continue;
-    const cell = typeof asset.cell === 'number' && asset.cell > 0
-      ? Math.floor(asset.cell)
-      : (typeof strip.height === 'number' && strip.height > 0 ? Math.floor(strip.height) : 32);
-    const stripWidth = typeof strip.width === 'number' && strip.width > 0 ? Math.floor(strip.width) : cell;
-    const stripHeight = typeof strip.height === 'number' && strip.height > 0 ? Math.floor(strip.height) : cell;
-    const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+    const { cell, stripWidth, stripHeight, frameCount } = resolveStripGeometry(asset.cell, strip, 32, 'VFX');
     const triggerFrame = typeof ref.triggerFrame === 'number' ? ref.triggerFrame : 0;
     const localFrame = frameIndex - triggerFrame;
     const assetFrame = asset.loop !== false
@@ -524,12 +567,7 @@ export function buildFramePlan(rig: RigBundle, options: FramePlanOptions = {}): 
   const strip = view.strip;
   const lutName = typeof options.lutName === 'string' && options.lutName.length > 0 ? options.lutName : DEFAULT_LUT;
   const outfit = resolveOutfit(rig, view, options.outfitName);
-  const cell = typeof rig.cell === 'number' && rig.cell > 0
-    ? Math.floor(rig.cell)
-    : (typeof strip.height === 'number' && strip.height > 0 ? Math.floor(strip.height) : 64);
-  const stripWidth = typeof strip.width === 'number' && strip.width > 0 ? Math.floor(strip.width) : cell;
-  const stripHeight = typeof strip.height === 'number' && strip.height > 0 ? Math.floor(strip.height) : cell;
-  const stripFrameCount = Math.max(1, Math.floor(stripWidth / cell));
+  const { cell, stripWidth, stripHeight, frameCount: stripFrameCount } = resolveStripGeometry(rig.cell, strip, 64, 'rig');
   const outfitIds = Object.keys(view.outfitSource || {});
   const frameDuration = typeof action.frameDurationMs === 'number' && action.frameDurationMs > 0 ? action.frameDurationMs : 180;
   const loop = action.loop !== false;
@@ -554,6 +592,9 @@ export function buildFramePlan(rig: RigBundle, options: FramePlanOptions = {}): 
   };
 
   if (outfit.id && outfit.composition === 'complete' && outfit.set && Array.isArray(outfit.set.frames) && outfit.set.frames.length > 0) {
+    if (outfit.set.frames.length > MAX_FRAME_COUNT) {
+      throw new Error(`rig frame count ${outfit.set.frames.length} exceeds the ${MAX_FRAME_COUNT} frame limit`);
+    }
     const palette = selectPalette(lutName, outfit.set, strip);
     const frames: FrameSpec[] = [];
     let frameW = cell;
@@ -705,6 +746,8 @@ export function documentCanvasFactory(doc?: Document): CanvasFactory {
 
 export function renderFramePlan(plan: FramePlan, createCanvas: CanvasFactory): CanvasLike[] {
   return plan.frames.map((frame) => {
+    boundedDimension(frame.width, 0, 'frame width', MAX_FRAME_DIMENSION);
+    boundedDimension(frame.height, 0, 'frame height', MAX_FRAME_DIMENSION);
     const canvas = createCanvas(frame.width, frame.height);
     canvas.width = frame.width;
     canvas.height = frame.height;
@@ -755,12 +798,7 @@ export interface DecodedVfx {
 export function decodeVfxAsset(asset: VfxAsset, lutName: string | undefined, createCanvas: CanvasFactory): DecodedVfx {
   const strip = asset.strip;
   if (!strip || typeof strip.indices !== 'string') throw new Error('VFX asset is missing strip');
-  const cell = typeof asset.cell === 'number' && asset.cell > 0
-    ? Math.floor(asset.cell)
-    : (typeof strip.height === 'number' && strip.height > 0 ? Math.floor(strip.height) : 32);
-  const stripWidth = typeof strip.width === 'number' && strip.width > 0 ? Math.floor(strip.width) : cell;
-  const stripHeight = typeof strip.height === 'number' && strip.height > 0 ? Math.floor(strip.height) : cell;
-  const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+  const { cell, stripWidth, stripHeight, frameCount } = resolveStripGeometry(asset.cell, strip, 32, 'VFX');
   const indices = decodeIndices(strip, stripWidth * stripHeight);
   const palette = selectPalette(lutName || DEFAULT_LUT, strip, null);
   const transparentIndex = typeof strip.transparentIndex === 'number' ? strip.transparentIndex : -1;
@@ -913,10 +951,15 @@ export interface ViewportSize {
 
 export function computeViewport(rig: RigBundle): ViewportSize {
   const viewport = rig.viewport && typeof rig.viewport === 'object' ? rig.viewport : {};
-  const cell = typeof rig.cell === 'number' && rig.cell > 0 ? Math.floor(rig.cell) : 64;
-  const viewportW = typeof viewport.width === 'number' && viewport.width > 0 ? viewport.width : cell;
-  const viewportH = typeof viewport.height === 'number' && viewport.height > 0 ? viewport.height : viewportW;
-  const offsetY = typeof viewport.baseOffsetY === 'number' ? viewport.baseOffsetY : 0;
+  const cell = typeof rig.cell === 'number' && Number.isFinite(rig.cell) && rig.cell > 0
+    ? Math.min(MAX_FRAME_DIMENSION, Math.floor(rig.cell))
+    : 64;
+  const rawWidth = typeof viewport.width === 'number' && Number.isFinite(viewport.width) && viewport.width > 0 ? viewport.width : cell;
+  const rawHeight = typeof viewport.height === 'number' && Number.isFinite(viewport.height) && viewport.height > 0 ? viewport.height : rawWidth;
+  const viewportW = Math.min(MAX_VIEWPORT_DIMENSION, rawWidth);
+  const viewportH = Math.min(MAX_VIEWPORT_DIMENSION, rawHeight);
+  const rawOffset = typeof viewport.baseOffsetY === 'number' && Number.isFinite(viewport.baseOffsetY) ? viewport.baseOffsetY : 0;
+  const offsetY = Math.max(-MAX_VIEWPORT_DIMENSION, Math.min(MAX_VIEWPORT_DIMENSION, rawOffset));
   return { viewportW, viewportH, offsetY };
 }
 

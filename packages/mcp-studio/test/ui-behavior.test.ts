@@ -17,6 +17,8 @@ import {
   decodeVfxAsset,
   defaultScaleForViewport,
   frameIndexAt,
+  MAX_STRIP_PIXELS,
+  MAX_VIEWPORT_DIMENSION,
   renderFramePlan,
   vfxRefsForFrame,
 } from '../src/ui/player.ts';
@@ -507,9 +509,11 @@ interface Harness {
   posted: Array<{ message: PostedMessage; at: number }>;
   requests: Array<{ method: string; params: Record<string, unknown> }>;
   clipboard: string[];
+  scriptStartedAt: number;
   deliver: (data: unknown) => void;
   flush: () => Promise<void>;
   flushRaf: (steps?: number) => void;
+  rafPending: () => number;
   context: vm.Context;
 }
 
@@ -660,6 +664,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
   let scriptMatch: RegExpExecArray | null;
   while ((scriptMatch = scriptRe.exec(html))) scripts.push(scriptMatch[1]!);
   assert.ok(scripts.length >= 2, 'expected injected player bundle plus view script');
+  const scriptStartedAt = Date.now();
   for (const script of scripts) {
     vm.runInContext(script, context);
   }
@@ -675,7 +680,18 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
     }
   }
 
-  return { elements, posted, requests, clipboard, deliver, flush, flushRaf, context };
+  return {
+    elements,
+    posted,
+    requests,
+    clipboard,
+    scriptStartedAt,
+    deliver,
+    flush,
+    flushRaf,
+    rafPending: () => rafQueue.length,
+    context,
+  };
 }
 
 async function runPreview(options: HarnessHostOptions & { rig?: RigBundle } = {}): Promise<Harness> {
@@ -715,7 +731,6 @@ function requestParams(harness: Harness, method: string): Record<string, unknown
 }
 
 test('preview-card renders defaultOutfit frames, sends size-changed, and posts ui/message content arrays', async () => {
-  const started = Date.now();
   const harness = await runPreview({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'inline' } });
   const { elements } = harness;
   assert.equal(elements.get('status')!.textContent, 'Live preview');
@@ -731,7 +746,7 @@ test('preview-card renders defaultOutfit frames, sends size-changed, and posts u
   assert.equal(typeof sizeParams.width, 'number');
   assert.equal(typeof sizeParams.height, 'number');
   assert.ok(Number(sizeParams.width) > 0 && Number(sizeParams.height) > 0);
-  assert.ok(sizeMessages[0]!.at - started < 100, 'size-changed must be sent within 100 ms');
+  assert.ok(sizeMessages[0]!.at - harness.scriptStartedAt < 100, 'size-changed must be sent within 100 ms of view script evaluation');
 
   const init = requestParams(harness, 'ui/initialize')[0]!;
   assert.equal(asRecord(init.appInfo).version, SERVER_VERSION);
@@ -897,6 +912,9 @@ test('file-viewer reads base64 via resources/read, renders defaultOutfit, and ga
   assert.ok(typeof updatedText === 'string');
   const updatedRig = JSON.parse(updatedText) as RigBundle;
   assert.equal(updatedRig.defaultOutfit, 'adventurer_tunic');
+  assert.equal(writeHarness.elements.get('outfit')!.value, 'adventurer_tunic', 'saved default outfit becomes the resolved outfit');
+  assert.match(writeHarness.elements.get('metadata')!.textContent, /Default outfit: adventurer_tunic/);
+  assert.match(writeHarness.elements.get('snippet-html')!.textContent, /outfit="adventurer_tunic"/);
 
   // Capability gating: no write capability hides and disables the save button.
   const gated = await runFileViewer({ hostContext: { displayMode: 'inline' }, file });
@@ -921,10 +939,57 @@ test('file-viewer reads base64 via resources/read, renders defaultOutfit, and ga
   await failedWrite.flush();
   assert.match(failedWrite.elements.get('save-status')!.textContent, /disk is read-only/);
 
-  // Base64/JSON error handling keeps the real error text.
-  const bad = await runFileViewer({ hostContext: {}, file, fileBlob: base64OfText('{not-json') });
+  // Base64/JSON error handling keeps the real error text and hides the stage.
+  let badReads = 0;
+  const bad = await runFileViewer({
+    hostContext: {},
+    file,
+    onRequest(method, params) {
+      if (method === 'resources/read') {
+        badReads++;
+        if (badReads === 1) {
+          return { result: { contents: [{ uri: params.uri, mimeType: 'application/octet-stream', blob: base64OfText('{not-json') }] } };
+        }
+      }
+      return undefined;
+    },
+  });
   assert.equal(bad.elements.get('error')!.hidden, false);
   assert.match(bad.elements.get('error')!.textContent, /Invalid JSON/);
+  assert.equal(bad.elements.get('stage')!.hidden, true, 'error state must hide the stage');
+  bad.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-result',
+    params: { structuredContent: { file: { name: 'fixed.pxsrig', resourceUri: 'antigravity-file://uuid/fixed.pxsrig' } } },
+  });
+  await bad.flush();
+  assert.equal(bad.elements.get('stage')!.hidden, false, 'successful load restores the stage');
+  assert.equal(bad.elements.get('error')!.hidden, true);
+});
+
+test('file-viewer Save Default Outfit aborts when the file changed on disk', async () => {
+  const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
+  let reads = 0;
+  const changedBlob = base64OfText(JSON.stringify({ ...loadRig(SIDE_CHIBI_RIG_PATH), defaultOutfit: 'other_outfit' }));
+  const harness = await runFileViewer({
+    hostContext: { 'com.google.antigravity/resources': { write: true } },
+    file,
+    onRequest(method, params) {
+      if (method === 'resources/read') {
+        reads++;
+        if (reads > 1) {
+          return { result: { contents: [{ uri: params.uri, mimeType: 'application/octet-stream', blob: changedBlob }] } };
+        }
+      }
+      return undefined;
+    },
+  });
+  const save = harness.elements.get('save-outfit')!;
+  save.dispatch('click');
+  await harness.flush();
+  assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0, 'must not write when the file changed');
+  assert.match(harness.elements.get('save-status')!.textContent, /changed on disk/);
+  assert.equal(save.disabled, false, 'save button is re-enabled after mismatch abort');
 });
 
 test('preview-card exposes outfit, zoom, step controls and both ui/message buttons with current state', async () => {
@@ -1178,6 +1243,258 @@ test('file-viewer renders metadata, timeline, zoom, step, and copyable integrati
   elements.get('lut')!.dispatch('change');
   await harness.flush();
   assert.match(elements.get('snippet-html')!.textContent, /palette="forest"/);
+});
+
+test('studio reuses one RigPlayer when selecting a second library rig', async () => {
+  const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  const cozyRig = loadRig(COZY_PILOT_RIG_PATH);
+  const cozyPlan = buildFramePlan(cozyRig);
+  const harness = await runStudio({
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane' },
+    builtinRigs: [
+      { id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true },
+      { id: 'cozy_48_pilot', label: 'Cozy 48 Pilot' },
+    ],
+    onRequest(method, params) {
+      if (method === 'tools/call' && params.name === 'pxs_read_rig') {
+        const args = asRecord(params.arguments);
+        const rig = args.rigId === 'cozy_48_pilot' ? cozyRig : sideRig;
+        return {
+          result: {
+            content: [{ type: 'text', text: 'ok' }],
+            structuredContent: { rig, source: { kind: 'builtin', id: String(args.rigId || rig.id || 'rig') } },
+          },
+        };
+      }
+      return undefined;
+    },
+  });
+  harness.flushRaf(1);
+  assert.equal(harness.rafPending(), 1, 'initial rig should have exactly one RAF loop');
+  const cozyButton = harness.elements.get('builtin-list')!.children.find((button) => button.title === 'cozy_48_pilot');
+  assert.ok(cozyButton, 'expected cozy library button');
+  cozyButton.dispatch('click');
+  await harness.flush();
+  harness.flushRaf(1);
+  assert.equal(harness.rafPending(), 1, 'switching rigs must not leave the previous RAF loop running');
+  harness.flushRaf(2);
+  assert.equal(harness.rafPending(), 1, 'draining RAF callbacks must reschedule exactly one loop');
+  assert.equal(harness.elements.get('timeline')!.children.length, cozyPlan.frameCount);
+  assert.equal(harness.elements.get('frame-label')!.textContent, 'Frame 1 / ' + cozyPlan.frameCount);
+  const cozyViewport = computeViewport(cozyRig);
+  const cozyScale = defaultScaleForViewport(cozyViewport.viewportW, cozyViewport.viewportH, 240, 8);
+  const cozyGeom = computeDrawGeometry(cozyViewport.viewportW, cozyViewport.viewportH, cozyViewport.offsetY, cozyScale, cozyPlan.frameW, cozyPlan.frameH);
+  assert.equal(harness.elements.get('canvas')!.width, cozyGeom.canvasW, 'stale player must not redraw old geometry');
+  assert.equal(harness.elements.get('canvas')!.height, cozyGeom.canvasH);
+});
+
+test('file-viewer reuses one player when switching files', async () => {
+  const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  const cozyRig = loadRig(COZY_PILOT_RIG_PATH);
+  const cozyPlan = buildFramePlan(cozyRig);
+  const fileA = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
+  const fileB = { name: 'cozy.pxsrig', resourceUri: 'antigravity-file://uuid/cozy.pxsrig' };
+  const harness = await runFileViewer({
+    hostContext: { displayMode: 'inline' },
+    file: fileA,
+    onRequest(method, params) {
+      if (method === 'resources/read') {
+        const rig = params.uri === fileB.resourceUri ? cozyRig : sideRig;
+        return { result: { contents: [{ uri: params.uri, mimeType: 'application/octet-stream', blob: base64OfText(JSON.stringify(rig)) }] } };
+      }
+      return undefined;
+    },
+  });
+  harness.flushRaf(1);
+  assert.equal(harness.rafPending(), 1);
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { file: fileB } } });
+  await harness.flush();
+  assert.equal(harness.elements.get('file-name')!.textContent, 'cozy.pxsrig');
+  harness.flushRaf(1);
+  assert.equal(harness.rafPending(), 1, 'switching files must not leave the previous RAF loop running');
+  harness.flushRaf(2);
+  assert.equal(harness.rafPending(), 1, 'draining RAF callbacks must reschedule exactly one loop');
+  assert.equal(harness.elements.get('timeline')!.children.length, cozyPlan.frameCount);
+  assert.equal(harness.elements.get('frame-label')!.textContent, 'Frame 1 / ' + cozyPlan.frameCount);
+});
+
+test('studio falls back to built-in demo rigs when the explicit dir scan fails', async () => {
+  const builtins = [
+    { id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true },
+    { id: 'cozy_48_pilot', label: 'Cozy 48 Pilot' },
+    { id: 'studio_64_pilot', label: 'Studio 64 Pilot' },
+    { id: 'cozy_48_iso8', label: 'Cozy 48 ISO8' },
+    { id: 'studio_64_iso8', label: 'Studio 64 ISO8' },
+    { id: 'chibi_32_iso8', label: 'Chibi 32 ISO8' },
+    { id: 'heroic_128_pilot', label: 'Heroic 128 Pilot' },
+    { id: 'quad_pet_64_shiba', label: 'Quad Pet 64 Shiba' },
+  ];
+  let dirFailed = false;
+  const harness = await runStudio({
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane' },
+    onRequest(method, params) {
+      if (method === 'tools/call' && params.name === 'pxs_list_rigs') {
+        const args = asRecord(params.arguments);
+        if (typeof args.dir === 'string') {
+          dirFailed = true;
+          return {
+            result: {
+              isError: true,
+              content: [{ type: 'text', text: 'ERROR NOT_FOUND: dir: workspace rig directory not found' }],
+            },
+          };
+        }
+        const builtinRigs = dirFailed ? builtins : [];
+        return { result: { content: [{ type: 'text', text: 'ok' }], structuredContent: { builtinRigs, workspaceRigs: [] } } };
+      }
+      return undefined;
+    },
+  });
+  assert.equal(harness.elements.get('builtin-list')!.children[0]!.textContent, 'No demo rigs found.');
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { arguments: { dir: 'missing-dir' } } });
+  harness.elements.get('refresh')!.dispatch('click');
+  await harness.flush();
+  const listCalls = requestParams(harness, 'tools/call').filter((params) => params.name === 'pxs_list_rigs');
+  assert.equal(listCalls.filter((params) => asRecord(params.arguments).dir === 'missing-dir').length, 1);
+  assert.equal(listCalls.filter((params) => asRecord(params.arguments).dir === undefined).length, 2, 'failed dir scan retries without dir');
+  assert.equal(harness.elements.get('builtin-list')!.children.length, 8, 'built-in demo rigs still populate after dir error');
+  const statusText = harness.elements.get('status')!.textContent;
+  assert.match(statusText, /Directory scan error/);
+  assert.match(statusText, /showing built-in demo rigs/);
+});
+
+test('ui/message payloads bound rig-controlled identifiers and strip control characters', async () => {
+  const longAction = 'idle\n' + 'a'.repeat(400);
+  const crafted: RigBundle = {
+    schemaVersion: 'pxs-rig-character/1',
+    id: 'evil\n\t' + 'x'.repeat(500),
+    cell: 2,
+    viewport: { width: 2, height: 2, baseOffsetY: 0 },
+    actions: {
+      [longAction]: {
+        id: longAction,
+        frameDurationMs: 100,
+        loop: true,
+        strip: {
+          ...rawSprite(2, 2, [1, 0, 0, 0]),
+          palette: [[0, 0, 0], [10, 20, 30]],
+          luts: { original: [[0, 0, 0], [10, 20, 30]] },
+        },
+      },
+    },
+  };
+  const preview = await runPreview({
+    rig: crafted,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'inline' },
+  });
+  preview.elements.get('feedback')!.dispatch('click');
+  await preview.flush();
+  preview.elements.get('integrate')!.dispatch('click');
+  await preview.flush();
+  const previewMessages = requestParams(preview, 'ui/message');
+  assert.equal(previewMessages.length, 2);
+  for (const payload of previewMessages) {
+    const text = String(asRecord((payload.content as unknown[])[0]).text);
+    assert.ok(text.length < 512, `preview message must stay short, got ${text.length}`);
+    assert.doesNotMatch(text, /[\u0000-\u001f]/);
+  }
+  const redrawText = String(asRecord((previewMessages[0]!.content as unknown[])[0]).text);
+  assert.match(redrawText, /rigId=evil x/);
+  assert.match(redrawText, /action=idle a/);
+
+  const studio = await runStudio({
+    rig: crafted,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane' },
+  });
+  studio.elements.get('feedback')!.dispatch('click');
+  await studio.flush();
+  studio.elements.get('integrate')!.dispatch('click');
+  await studio.flush();
+  const studioMessages = requestParams(studio, 'ui/message');
+  assert.equal(studioMessages.length, 2);
+  for (const payload of studioMessages) {
+    const text = String(asRecord((payload.content as unknown[])[0]).text);
+    assert.ok(text.length < 1024, `studio message must stay short, got ${text.length}`);
+    assert.doesNotMatch(text, /[\u0000-\u001f]/);
+  }
+});
+
+test('shared player rejects oversized declared frame, strip, and viewport dimensions', () => {
+  const pair = base64OfBytes([1, 1]);
+  assert.throws(
+    () => decodeIndices({ codec: 'rle-b64/1', indices: pair }, MAX_STRIP_PIXELS + 1),
+    /exceeds the .* pixel limit/,
+  );
+  const runs = Buffer.alloc(140000);
+  for (let i = 0; i < runs.length; i += 2) {
+    runs[i] = 255;
+    runs[i + 1] = 1;
+  }
+  assert.throws(
+    () => decodeIndices({ codec: 'rle-b64/1', indices: runs.toString('base64') }),
+    /RLE decoded length .* exceeds/,
+  );
+  const huge = base64OfBytes([1]);
+  const oversizedRig: RigBundle = {
+    schemaVersion: 'pxs-rig-character/1',
+    cell: 5000,
+    actions: { idle: { strip: { width: 5000, height: 5000, codec: 'raw-b64/1', indices: huge } } },
+  };
+  assert.throws(() => buildFramePlan(oversizedRig), /exceeds the 4096 pixel limit/);
+  const tooManyFrames: RigBundle = {
+    schemaVersion: 'pxs-rig-character/1',
+    cell: 1,
+    actions: { idle: { strip: { width: 5000, height: 1, codec: 'raw-b64/1', indices: huge } } },
+  };
+  assert.throws(() => buildFramePlan(tooManyFrames), /frame count 5000 exceeds/);
+  const hugeOutfitFrame: RigBundle = {
+    schemaVersion: 'pxs-rig-character/1',
+    cell: 2,
+    outfits: { tunic: { id: 'tunic', composition: 'complete' } },
+    defaultOutfit: 'tunic',
+    actions: {
+      idle: {
+        strip: { width: 2, height: 2, codec: 'raw-b64/1', indices: base64OfBytes([0, 0, 0, 0]) },
+        outfits: { tunic: { frames: [{ width: 5000, height: 2, codec: 'raw-b64/1', indices: huge }] } },
+      },
+    },
+  };
+  assert.throws(() => buildFramePlan(hugeOutfitFrame), /sprite width 5000 exceeds the 4096 pixel limit/);
+  assert.deepEqual(computeViewport({ viewport: { width: 999999, height: 999999, baseOffsetY: 999999 } }), {
+    viewportW: MAX_VIEWPORT_DIMENSION,
+    viewportH: MAX_VIEWPORT_DIMENSION,
+    offsetY: MAX_VIEWPORT_DIMENSION,
+  });
+  const { factory } = createMemoryCanvasFactory();
+  assert.throws(
+    () => renderFramePlan({
+      actionName: 'idle',
+      directionKey: null,
+      outfit: '',
+      composition: 'layered',
+      lut: 'original',
+      frameCount: 1,
+      frameDuration: 100,
+      loop: true,
+      frameW: 5000,
+      frameH: 2,
+      source: 'base',
+      outfitIds: [],
+      frames: [{ width: 5000, height: 2, layers: [] }],
+    }, factory),
+    /frame width 5000 exceeds/,
+  );
+  const badVfx: VfxAsset = {
+    schemaVersion: 'vfx-asset/1',
+    id: 'bad',
+    cell: 2,
+    strip: { width: 2, height: 5000, codec: 'raw-b64/1', indices: huge },
+  };
+  assert.throws(() => decodeVfxAsset(badVfx, 'original', factory), /VFX strip height 5000 exceeds/);
 });
 
 test('built views fill the viewport and preview-card card uses border-box width 100%', async () => {

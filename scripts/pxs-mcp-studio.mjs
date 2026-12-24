@@ -89,6 +89,7 @@ var define_PXS_UI_HTML_default = { "file-viewer.html": `<!DOCTYPE html>
     border: 1px solid var(--pxs-border);
     border-radius: 8px;
   }
+  #stage[hidden] { display: none; }
   #canvas {
     image-rendering: pixelated;
     image-rendering: crisp-edges;
@@ -310,6 +311,10 @@ var PXSPlayer = (() => {
   __export(player_exports, {
     DEFAULT_LUT: () => DEFAULT_LUT,
     DIRECTION_ORDER: () => DIRECTION_ORDER,
+    MAX_FRAME_COUNT: () => MAX_FRAME_COUNT,
+    MAX_FRAME_DIMENSION: () => MAX_FRAME_DIMENSION,
+    MAX_STRIP_PIXELS: () => MAX_STRIP_PIXELS,
+    MAX_VIEWPORT_DIMENSION: () => MAX_VIEWPORT_DIMENSION,
     RigPlayer: () => RigPlayer,
     actionNames: () => actionNames,
     advancePlayback: () => advancePlayback,
@@ -333,6 +338,29 @@ var PXSPlayer = (() => {
   });
   var DIRECTION_ORDER = ["S", "SE", "E", "NE", "N", "NW", "W", "SW"];
   var DEFAULT_LUT = "original";
+  var MAX_FRAME_DIMENSION = 4096;
+  var MAX_STRIP_PIXELS = 16 * 1024 * 1024;
+  var MAX_FRAME_COUNT = 4096;
+  var MAX_VIEWPORT_DIMENSION = 4096;
+  function boundedDimension(value, fallback, label, max) {
+    const parsed = typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+    if (parsed > max) throw new Error(\`\${label} \${parsed} exceeds the \${max} pixel limit\`);
+    return parsed;
+  }
+  function resolveStripGeometry(rawCell, strip, defaultCell, label) {
+    const fallbackHeight = typeof strip.height === "number" && Number.isFinite(strip.height) && strip.height > 0 && strip.height <= MAX_FRAME_DIMENSION ? Math.floor(strip.height) : defaultCell;
+    const cell = boundedDimension(rawCell, fallbackHeight, \`\${label} cell\`, MAX_FRAME_DIMENSION);
+    const stripWidth = boundedDimension(strip.width, cell, \`\${label} strip width\`, MAX_STRIP_PIXELS);
+    const stripHeight = boundedDimension(strip.height, cell, \`\${label} strip height\`, MAX_FRAME_DIMENSION);
+    if (stripWidth * stripHeight > MAX_STRIP_PIXELS) {
+      throw new Error(\`\${label} strip dimensions \${stripWidth}x\${stripHeight} exceed the \${MAX_STRIP_PIXELS} pixel limit\`);
+    }
+    const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+    if (frameCount > MAX_FRAME_COUNT) {
+      throw new Error(\`\${label} frame count \${frameCount} exceeds the \${MAX_FRAME_COUNT} frame limit\`);
+    }
+    return { cell, stripWidth, stripHeight, frameCount };
+  }
   function decodeBase64(text) {
     const binary = atob(String(text || ""));
     const out = new Uint8Array(binary.length);
@@ -353,11 +381,25 @@ var PXSPlayer = (() => {
       if (typeof expectedLength === "number" && raw.length !== expectedLength) {
         throw new Error("raw-b64/1 length mismatch");
       }
+      if (raw.length > MAX_STRIP_PIXELS) {
+        throw new Error(\`decoded sprite length \${raw.length} exceeds the \${MAX_STRIP_PIXELS} pixel limit\`);
+      }
       return raw;
     }
     if (codec !== "rle-b64/1") throw new Error("Unsupported indices codec: " + String(codec));
     if (raw.length % 2 !== 0) throw new Error("rle-b64/1 truncated run/value pair");
-    const length = typeof expectedLength === "number" ? expectedLength : rleDecodedLength(raw);
+    let length;
+    if (typeof expectedLength === "number") {
+      if (!Number.isInteger(expectedLength) || expectedLength < 0 || expectedLength > MAX_STRIP_PIXELS) {
+        throw new Error(\`declared sprite length \${expectedLength} exceeds the \${MAX_STRIP_PIXELS} pixel limit\`);
+      }
+      length = expectedLength;
+    } else {
+      length = rleDecodedLength(raw);
+      if (length > MAX_STRIP_PIXELS) {
+        throw new Error(\`RLE decoded length \${length} exceeds the \${MAX_STRIP_PIXELS} pixel limit\`);
+      }
+    }
     const out = new Uint8Array(length);
     let cursor = 0;
     for (let i = 0; i < raw.length; i += 2) {
@@ -453,8 +495,8 @@ var PXSPlayer = (() => {
     return [];
   }
   function decodeLayerSprite(sprite, fallbackTransparent) {
-    const width = typeof sprite.width === "number" && sprite.width > 0 ? Math.floor(sprite.width) : 0;
-    const height = typeof sprite.height === "number" && sprite.height > 0 ? Math.floor(sprite.height) : 0;
+    const width = boundedDimension(sprite.width, 0, "sprite width", MAX_FRAME_DIMENSION);
+    const height = boundedDimension(sprite.height, 0, "sprite height", MAX_FRAME_DIMENSION);
     if (!width || !height) throw new Error("indexed sprite is missing width or height");
     if (typeof sprite.indices !== "string") throw new Error("indexed sprite is missing indices");
     const indices = decodeIndices(sprite, width * height);
@@ -527,10 +569,7 @@ var PXSPlayer = (() => {
       const asset = vfxBank.assets[ref.vfxId];
       const strip = asset && asset.strip;
       if (!asset || !strip || typeof strip.indices !== "string") continue;
-      const cell = typeof asset.cell === "number" && asset.cell > 0 ? Math.floor(asset.cell) : typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : 32;
-      const stripWidth = typeof strip.width === "number" && strip.width > 0 ? Math.floor(strip.width) : cell;
-      const stripHeight = typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : cell;
-      const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+      const { cell, stripWidth, stripHeight, frameCount } = resolveStripGeometry(asset.cell, strip, 32, "VFX");
       const triggerFrame = typeof ref.triggerFrame === "number" ? ref.triggerFrame : 0;
       const localFrame = frameIndex - triggerFrame;
       const assetFrame = asset.loop !== false ? (localFrame % frameCount + frameCount) % frameCount : Math.max(0, Math.min(frameCount - 1, localFrame));
@@ -572,10 +611,7 @@ var PXSPlayer = (() => {
     const strip = view.strip;
     const lutName = typeof options.lutName === "string" && options.lutName.length > 0 ? options.lutName : DEFAULT_LUT;
     const outfit = resolveOutfit(rig, view, options.outfitName);
-    const cell = typeof rig.cell === "number" && rig.cell > 0 ? Math.floor(rig.cell) : typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : 64;
-    const stripWidth = typeof strip.width === "number" && strip.width > 0 ? Math.floor(strip.width) : cell;
-    const stripHeight = typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : cell;
-    const stripFrameCount = Math.max(1, Math.floor(stripWidth / cell));
+    const { cell, stripWidth, stripHeight, frameCount: stripFrameCount } = resolveStripGeometry(rig.cell, strip, 64, "rig");
     const outfitIds = Object.keys(view.outfitSource || {});
     const frameDuration = typeof action.frameDurationMs === "number" && action.frameDurationMs > 0 ? action.frameDurationMs : 180;
     const loop = action.loop !== false;
@@ -599,6 +635,9 @@ var PXSPlayer = (() => {
       return { back, front };
     };
     if (outfit.id && outfit.composition === "complete" && outfit.set && Array.isArray(outfit.set.frames) && outfit.set.frames.length > 0) {
+      if (outfit.set.frames.length > MAX_FRAME_COUNT) {
+        throw new Error(\`rig frame count \${outfit.set.frames.length} exceeds the \${MAX_FRAME_COUNT} frame limit\`);
+      }
       const palette = selectPalette(lutName, outfit.set, strip);
       const frames2 = [];
       let frameW = cell;
@@ -743,6 +782,8 @@ var PXSPlayer = (() => {
   }
   function renderFramePlan(plan, createCanvas) {
     return plan.frames.map((frame) => {
+      boundedDimension(frame.width, 0, "frame width", MAX_FRAME_DIMENSION);
+      boundedDimension(frame.height, 0, "frame height", MAX_FRAME_DIMENSION);
       const canvas = createCanvas(frame.width, frame.height);
       canvas.width = frame.width;
       canvas.height = frame.height;
@@ -780,10 +821,7 @@ var PXSPlayer = (() => {
   function decodeVfxAsset(asset, lutName, createCanvas) {
     const strip = asset.strip;
     if (!strip || typeof strip.indices !== "string") throw new Error("VFX asset is missing strip");
-    const cell = typeof asset.cell === "number" && asset.cell > 0 ? Math.floor(asset.cell) : typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : 32;
-    const stripWidth = typeof strip.width === "number" && strip.width > 0 ? Math.floor(strip.width) : cell;
-    const stripHeight = typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : cell;
-    const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+    const { cell, stripWidth, stripHeight, frameCount } = resolveStripGeometry(asset.cell, strip, 32, "VFX");
     const indices = decodeIndices(strip, stripWidth * stripHeight);
     const palette = selectPalette(lutName || DEFAULT_LUT, strip, null);
     const transparentIndex = typeof strip.transparentIndex === "number" ? strip.transparentIndex : -1;
@@ -898,10 +936,13 @@ var PXSPlayer = (() => {
   }
   function computeViewport(rig) {
     const viewport = rig.viewport && typeof rig.viewport === "object" ? rig.viewport : {};
-    const cell = typeof rig.cell === "number" && rig.cell > 0 ? Math.floor(rig.cell) : 64;
-    const viewportW = typeof viewport.width === "number" && viewport.width > 0 ? viewport.width : cell;
-    const viewportH = typeof viewport.height === "number" && viewport.height > 0 ? viewport.height : viewportW;
-    const offsetY = typeof viewport.baseOffsetY === "number" ? viewport.baseOffsetY : 0;
+    const cell = typeof rig.cell === "number" && Number.isFinite(rig.cell) && rig.cell > 0 ? Math.min(MAX_FRAME_DIMENSION, Math.floor(rig.cell)) : 64;
+    const rawWidth = typeof viewport.width === "number" && Number.isFinite(viewport.width) && viewport.width > 0 ? viewport.width : cell;
+    const rawHeight = typeof viewport.height === "number" && Number.isFinite(viewport.height) && viewport.height > 0 ? viewport.height : rawWidth;
+    const viewportW = Math.min(MAX_VIEWPORT_DIMENSION, rawWidth);
+    const viewportH = Math.min(MAX_VIEWPORT_DIMENSION, rawHeight);
+    const rawOffset = typeof viewport.baseOffsetY === "number" && Number.isFinite(viewport.baseOffsetY) ? viewport.baseOffsetY : 0;
+    const offsetY = Math.max(-MAX_VIEWPORT_DIMENSION, Math.min(MAX_VIEWPORT_DIMENSION, rawOffset));
     return { viewportW, viewportH, offsetY };
   }
   function defaultScaleForViewport(viewportW, viewportH, maxCanvas = 240, maxScale = 6) {
@@ -1256,6 +1297,7 @@ var PXSPlayer = (() => {
     loaded: false,
     errored: false,
     rig: null,
+    rawText: null,
     actionName: null,
     directionKey: null,
     lut: 'original',
@@ -1352,6 +1394,11 @@ var PXSPlayer = (() => {
     els.status.classList.toggle('error', Boolean(isError));
   }
 
+  function safeIdentifier(value, max) {
+    const text = String(value == null ? '' : value).replace(/[\\u0000-\\u001f\\u007f]+/g, ' ').replace(/\\s+/g, ' ').trim();
+    return text.length > max ? text.slice(0, max - 3) + '...' : text;
+  }
+
   function setError(message) {
     state.errored = true;
     state.loaded = false;
@@ -1438,6 +1485,25 @@ var PXSPlayer = (() => {
     maybeLoad();
   }
 
+  async function readFileText(uri) {
+    const result = await request('resources/read', { uri });
+    const contents = result && Array.isArray(result.contents) ? result.contents : null;
+    if (!contents || contents.length === 0) throw new Error('Missing file contents in resources/read response.');
+    const content = contents[0];
+    if (!content || typeof content !== 'object') throw new Error('Missing file contents in resources/read response.');
+    if (typeof content.mimeType === 'string' && !content.mimeType.toLowerCase().startsWith('application/octet-stream')) {
+      throw new Error('Unsupported file MIME type: ' + content.mimeType);
+    }
+    if (typeof content.blob !== 'string' || content.blob.length === 0) {
+      throw new Error('Missing base64 blob in file resource (expected application/octet-stream).');
+    }
+    try {
+      return PXSPlayer.decodeBase64Text(content.blob, MAX_RIG_BYTES);
+    } catch (error) {
+      throw new Error('Invalid base64 file data: ' + (error && error.message ? error.message : 'decode failed'));
+    }
+  }
+
   async function maybeLoad() {
     if (!state.ready || state.loading || state.loaded || !state.pendingFile) return;
     const file = state.pendingFile;
@@ -1449,23 +1515,7 @@ var PXSPlayer = (() => {
     clearError();
     setStatus('Loading ' + file.name + '…', false);
     try {
-      const result = await request('resources/read', { uri: file.resourceUri });
-      const contents = result && Array.isArray(result.contents) ? result.contents : null;
-      if (!contents || contents.length === 0) throw new Error('Missing file contents in resources/read response.');
-      const content = contents[0];
-      if (!content || typeof content !== 'object') throw new Error('Missing file contents in resources/read response.');
-      if (typeof content.mimeType === 'string' && !content.mimeType.toLowerCase().startsWith('application/octet-stream')) {
-        throw new Error('Unsupported file MIME type: ' + content.mimeType);
-      }
-      if (typeof content.blob !== 'string' || content.blob.length === 0) {
-        throw new Error('Missing base64 blob in file resource (expected application/octet-stream).');
-      }
-      let text;
-      try {
-        text = PXSPlayer.decodeBase64Text(content.blob, MAX_RIG_BYTES);
-      } catch (error) {
-        throw new Error('Invalid base64 file data: ' + (error && error.message ? error.message : 'decode failed'));
-      }
+      const text = await readFileText(file.resourceUri);
       let rig;
       try {
         rig = JSON.parse(text);
@@ -1479,6 +1529,7 @@ var PXSPlayer = (() => {
         throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
       }
       state.loading = false;
+      state.rawText = text;
       state.fileBytes = new TextEncoder().encode(text).byteLength;
       renderRig(rig, file);
     } catch (error) {
@@ -1587,7 +1638,9 @@ var PXSPlayer = (() => {
   }
 
   function currentRigId() {
-    return state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0 ? state.rig.id : 'rig';
+    return state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0
+      ? (safeIdentifier(state.rig.id, 64) || 'rig')
+      : 'rig';
   }
 
   function renderMetadata(rig, file) {
@@ -1619,10 +1672,10 @@ var PXSPlayer = (() => {
     }
     const snippet = PXSPlayer.buildIntegrationSnippet({
       id: currentRigId(),
-      action: player.actionName || 'idle',
-      direction: player.directionKey || 'S',
-      palette: player.lut,
-      outfit: player.resolvedOutfit() || 'none',
+      action: safeIdentifier(player.actionName || 'idle', 48),
+      direction: safeIdentifier(player.directionKey || 'S', 16),
+      palette: safeIdentifier(player.lut, 16),
+      outfit: safeIdentifier(player.resolvedOutfit() || 'none', 64),
       scale: player.scale,
     });
     state.snippet = snippet;
@@ -1643,14 +1696,20 @@ var PXSPlayer = (() => {
       return;
     }
     try {
-      player = new PXSPlayer.RigPlayer(els.canvas, {
-        maxScale: 8,
-        minScale: 1,
-        onFrame: onPlayerFrame,
-      });
+      if (!player) {
+        player = new PXSPlayer.RigPlayer(els.canvas, {
+          maxScale: 8,
+          minScale: 1,
+          onFrame: onPlayerFrame,
+        });
+      }
       player.setRig(rig, { lutName: 'original' });
     } catch (error) {
-      player = null;
+      if (player) {
+        player.pause();
+        player.stop();
+        player = null;
+      }
       state.loaded = false;
       setError('Failed to render ' + file.name + ': ' + (error && error.message ? error.message : 'decode failed'));
       return;
@@ -1685,6 +1744,7 @@ var PXSPlayer = (() => {
     if (!player) return;
     try {
       action();
+      clearError();
       state.actionName = player.actionName;
       state.directionKey = player.directionKey;
       state.lut = player.lut;
@@ -1766,34 +1826,59 @@ var PXSPlayer = (() => {
       els.saveStatus.textContent = 'Failed to save default outfit: select an outfit first.';
       return;
     }
-    let updated;
-    try {
-      updated = JSON.parse(JSON.stringify(state.rig));
-    } catch (error) {
-      els.saveStatus.textContent = 'Failed to save default outfit: ' + (error && error.message ? error.message : 'invalid rig');
-      return;
-    }
-    if (!updated || typeof updated !== 'object' || Array.isArray(updated) || updated.schemaVersion !== RIG_SCHEMA) {
-      els.saveStatus.textContent = 'Failed to save default outfit: Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.';
-      return;
-    }
-    updated.defaultOutfit = chosen;
-    let text;
-    try {
-      text = JSON.stringify(updated);
-    } catch (error) {
-      els.saveStatus.textContent = 'Failed to save default outfit: ' + (error && error.message ? error.message : 'serialize failed');
-      return;
-    }
-    if (new TextEncoder().encode(text).byteLength > MAX_RIG_BYTES) {
-      els.saveStatus.textContent = 'Failed to save default outfit: rig exceeds the 10 MiB limit.';
-      return;
-    }
     els.save.disabled = true;
     els.saveStatus.textContent = 'Saving…';
     try {
+      let freshText;
+      try {
+        freshText = await readFileText(state.pendingFile.resourceUri);
+      } catch (error) {
+        throw new Error('unable to re-read file: ' + (error && error.message ? error.message : 'read failed'));
+      }
+      if (state.rawText !== null && freshText !== state.rawText) {
+        throw new Error('file changed on disk since it was opened; reopen it before saving.');
+      }
+      let updated;
+      try {
+        updated = JSON.parse(JSON.stringify(state.rig));
+      } catch (error) {
+        throw new Error(error && error.message ? error.message : 'invalid rig');
+      }
+      if (!updated || typeof updated !== 'object' || Array.isArray(updated) || updated.schemaVersion !== RIG_SCHEMA) {
+        throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
+      }
+      updated.defaultOutfit = chosen;
+      let text;
+      try {
+        text = JSON.stringify(updated);
+      } catch (error) {
+        throw new Error(error && error.message ? error.message : 'serialize failed');
+      }
+      if (new TextEncoder().encode(text).byteLength > MAX_RIG_BYTES) {
+        throw new Error('rig exceeds the 10 MiB limit.');
+      }
       await request('com.google.antigravity/resources/write', { uri: state.pendingFile.resourceUri, text });
       state.rig = updated;
+      state.rawText = text;
+      state.fileBytes = new TextEncoder().encode(text).byteLength;
+      if (player) {
+        state.outfit = '';
+        player.setRig(updated, {
+          actionName: player.actionName,
+          directionName: player.directionKey,
+          outfitName: '',
+          lutName: player.lut,
+          keepScale: true,
+        });
+        player.play();
+        state.actionName = player.actionName;
+        state.directionKey = player.directionKey;
+        state.lut = player.lut;
+        syncActionOptions();
+        syncDirectionOptions();
+        syncOutfitOptions();
+        updateSnippet();
+      }
       renderMetadata(updated, state.pendingFile);
       els.saveStatus.textContent = 'Saved default outfit: ' + chosen;
     } catch (error) {
@@ -2020,6 +2105,10 @@ var PXSPlayer = (() => {
   __export(player_exports, {
     DEFAULT_LUT: () => DEFAULT_LUT,
     DIRECTION_ORDER: () => DIRECTION_ORDER,
+    MAX_FRAME_COUNT: () => MAX_FRAME_COUNT,
+    MAX_FRAME_DIMENSION: () => MAX_FRAME_DIMENSION,
+    MAX_STRIP_PIXELS: () => MAX_STRIP_PIXELS,
+    MAX_VIEWPORT_DIMENSION: () => MAX_VIEWPORT_DIMENSION,
     RigPlayer: () => RigPlayer,
     actionNames: () => actionNames,
     advancePlayback: () => advancePlayback,
@@ -2043,6 +2132,29 @@ var PXSPlayer = (() => {
   });
   var DIRECTION_ORDER = ["S", "SE", "E", "NE", "N", "NW", "W", "SW"];
   var DEFAULT_LUT = "original";
+  var MAX_FRAME_DIMENSION = 4096;
+  var MAX_STRIP_PIXELS = 16 * 1024 * 1024;
+  var MAX_FRAME_COUNT = 4096;
+  var MAX_VIEWPORT_DIMENSION = 4096;
+  function boundedDimension(value, fallback, label, max) {
+    const parsed = typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+    if (parsed > max) throw new Error(\`\${label} \${parsed} exceeds the \${max} pixel limit\`);
+    return parsed;
+  }
+  function resolveStripGeometry(rawCell, strip, defaultCell, label) {
+    const fallbackHeight = typeof strip.height === "number" && Number.isFinite(strip.height) && strip.height > 0 && strip.height <= MAX_FRAME_DIMENSION ? Math.floor(strip.height) : defaultCell;
+    const cell = boundedDimension(rawCell, fallbackHeight, \`\${label} cell\`, MAX_FRAME_DIMENSION);
+    const stripWidth = boundedDimension(strip.width, cell, \`\${label} strip width\`, MAX_STRIP_PIXELS);
+    const stripHeight = boundedDimension(strip.height, cell, \`\${label} strip height\`, MAX_FRAME_DIMENSION);
+    if (stripWidth * stripHeight > MAX_STRIP_PIXELS) {
+      throw new Error(\`\${label} strip dimensions \${stripWidth}x\${stripHeight} exceed the \${MAX_STRIP_PIXELS} pixel limit\`);
+    }
+    const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+    if (frameCount > MAX_FRAME_COUNT) {
+      throw new Error(\`\${label} frame count \${frameCount} exceeds the \${MAX_FRAME_COUNT} frame limit\`);
+    }
+    return { cell, stripWidth, stripHeight, frameCount };
+  }
   function decodeBase64(text) {
     const binary = atob(String(text || ""));
     const out = new Uint8Array(binary.length);
@@ -2063,11 +2175,25 @@ var PXSPlayer = (() => {
       if (typeof expectedLength === "number" && raw.length !== expectedLength) {
         throw new Error("raw-b64/1 length mismatch");
       }
+      if (raw.length > MAX_STRIP_PIXELS) {
+        throw new Error(\`decoded sprite length \${raw.length} exceeds the \${MAX_STRIP_PIXELS} pixel limit\`);
+      }
       return raw;
     }
     if (codec !== "rle-b64/1") throw new Error("Unsupported indices codec: " + String(codec));
     if (raw.length % 2 !== 0) throw new Error("rle-b64/1 truncated run/value pair");
-    const length = typeof expectedLength === "number" ? expectedLength : rleDecodedLength(raw);
+    let length;
+    if (typeof expectedLength === "number") {
+      if (!Number.isInteger(expectedLength) || expectedLength < 0 || expectedLength > MAX_STRIP_PIXELS) {
+        throw new Error(\`declared sprite length \${expectedLength} exceeds the \${MAX_STRIP_PIXELS} pixel limit\`);
+      }
+      length = expectedLength;
+    } else {
+      length = rleDecodedLength(raw);
+      if (length > MAX_STRIP_PIXELS) {
+        throw new Error(\`RLE decoded length \${length} exceeds the \${MAX_STRIP_PIXELS} pixel limit\`);
+      }
+    }
     const out = new Uint8Array(length);
     let cursor = 0;
     for (let i = 0; i < raw.length; i += 2) {
@@ -2163,8 +2289,8 @@ var PXSPlayer = (() => {
     return [];
   }
   function decodeLayerSprite(sprite, fallbackTransparent) {
-    const width = typeof sprite.width === "number" && sprite.width > 0 ? Math.floor(sprite.width) : 0;
-    const height = typeof sprite.height === "number" && sprite.height > 0 ? Math.floor(sprite.height) : 0;
+    const width = boundedDimension(sprite.width, 0, "sprite width", MAX_FRAME_DIMENSION);
+    const height = boundedDimension(sprite.height, 0, "sprite height", MAX_FRAME_DIMENSION);
     if (!width || !height) throw new Error("indexed sprite is missing width or height");
     if (typeof sprite.indices !== "string") throw new Error("indexed sprite is missing indices");
     const indices = decodeIndices(sprite, width * height);
@@ -2237,10 +2363,7 @@ var PXSPlayer = (() => {
       const asset = vfxBank.assets[ref.vfxId];
       const strip = asset && asset.strip;
       if (!asset || !strip || typeof strip.indices !== "string") continue;
-      const cell = typeof asset.cell === "number" && asset.cell > 0 ? Math.floor(asset.cell) : typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : 32;
-      const stripWidth = typeof strip.width === "number" && strip.width > 0 ? Math.floor(strip.width) : cell;
-      const stripHeight = typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : cell;
-      const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+      const { cell, stripWidth, stripHeight, frameCount } = resolveStripGeometry(asset.cell, strip, 32, "VFX");
       const triggerFrame = typeof ref.triggerFrame === "number" ? ref.triggerFrame : 0;
       const localFrame = frameIndex - triggerFrame;
       const assetFrame = asset.loop !== false ? (localFrame % frameCount + frameCount) % frameCount : Math.max(0, Math.min(frameCount - 1, localFrame));
@@ -2282,10 +2405,7 @@ var PXSPlayer = (() => {
     const strip = view.strip;
     const lutName = typeof options.lutName === "string" && options.lutName.length > 0 ? options.lutName : DEFAULT_LUT;
     const outfit = resolveOutfit(rig, view, options.outfitName);
-    const cell = typeof rig.cell === "number" && rig.cell > 0 ? Math.floor(rig.cell) : typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : 64;
-    const stripWidth = typeof strip.width === "number" && strip.width > 0 ? Math.floor(strip.width) : cell;
-    const stripHeight = typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : cell;
-    const stripFrameCount = Math.max(1, Math.floor(stripWidth / cell));
+    const { cell, stripWidth, stripHeight, frameCount: stripFrameCount } = resolveStripGeometry(rig.cell, strip, 64, "rig");
     const outfitIds = Object.keys(view.outfitSource || {});
     const frameDuration = typeof action.frameDurationMs === "number" && action.frameDurationMs > 0 ? action.frameDurationMs : 180;
     const loop = action.loop !== false;
@@ -2309,6 +2429,9 @@ var PXSPlayer = (() => {
       return { back, front };
     };
     if (outfit.id && outfit.composition === "complete" && outfit.set && Array.isArray(outfit.set.frames) && outfit.set.frames.length > 0) {
+      if (outfit.set.frames.length > MAX_FRAME_COUNT) {
+        throw new Error(\`rig frame count \${outfit.set.frames.length} exceeds the \${MAX_FRAME_COUNT} frame limit\`);
+      }
       const palette = selectPalette(lutName, outfit.set, strip);
       const frames2 = [];
       let frameW = cell;
@@ -2453,6 +2576,8 @@ var PXSPlayer = (() => {
   }
   function renderFramePlan(plan, createCanvas) {
     return plan.frames.map((frame) => {
+      boundedDimension(frame.width, 0, "frame width", MAX_FRAME_DIMENSION);
+      boundedDimension(frame.height, 0, "frame height", MAX_FRAME_DIMENSION);
       const canvas = createCanvas(frame.width, frame.height);
       canvas.width = frame.width;
       canvas.height = frame.height;
@@ -2490,10 +2615,7 @@ var PXSPlayer = (() => {
   function decodeVfxAsset(asset, lutName, createCanvas) {
     const strip = asset.strip;
     if (!strip || typeof strip.indices !== "string") throw new Error("VFX asset is missing strip");
-    const cell = typeof asset.cell === "number" && asset.cell > 0 ? Math.floor(asset.cell) : typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : 32;
-    const stripWidth = typeof strip.width === "number" && strip.width > 0 ? Math.floor(strip.width) : cell;
-    const stripHeight = typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : cell;
-    const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+    const { cell, stripWidth, stripHeight, frameCount } = resolveStripGeometry(asset.cell, strip, 32, "VFX");
     const indices = decodeIndices(strip, stripWidth * stripHeight);
     const palette = selectPalette(lutName || DEFAULT_LUT, strip, null);
     const transparentIndex = typeof strip.transparentIndex === "number" ? strip.transparentIndex : -1;
@@ -2608,10 +2730,13 @@ var PXSPlayer = (() => {
   }
   function computeViewport(rig) {
     const viewport = rig.viewport && typeof rig.viewport === "object" ? rig.viewport : {};
-    const cell = typeof rig.cell === "number" && rig.cell > 0 ? Math.floor(rig.cell) : 64;
-    const viewportW = typeof viewport.width === "number" && viewport.width > 0 ? viewport.width : cell;
-    const viewportH = typeof viewport.height === "number" && viewport.height > 0 ? viewport.height : viewportW;
-    const offsetY = typeof viewport.baseOffsetY === "number" ? viewport.baseOffsetY : 0;
+    const cell = typeof rig.cell === "number" && Number.isFinite(rig.cell) && rig.cell > 0 ? Math.min(MAX_FRAME_DIMENSION, Math.floor(rig.cell)) : 64;
+    const rawWidth = typeof viewport.width === "number" && Number.isFinite(viewport.width) && viewport.width > 0 ? viewport.width : cell;
+    const rawHeight = typeof viewport.height === "number" && Number.isFinite(viewport.height) && viewport.height > 0 ? viewport.height : rawWidth;
+    const viewportW = Math.min(MAX_VIEWPORT_DIMENSION, rawWidth);
+    const viewportH = Math.min(MAX_VIEWPORT_DIMENSION, rawHeight);
+    const rawOffset = typeof viewport.baseOffsetY === "number" && Number.isFinite(viewport.baseOffsetY) ? viewport.baseOffsetY : 0;
+    const offsetY = Math.max(-MAX_VIEWPORT_DIMENSION, Math.min(MAX_VIEWPORT_DIMENSION, rawOffset));
     return { viewportW, viewportH, offsetY };
   }
   function defaultScaleForViewport(viewportW, viewportH, maxCanvas = 240, maxScale = 6) {
@@ -3055,6 +3180,11 @@ var PXSPlayer = (() => {
     els.status.classList.toggle('error', Boolean(isError));
   }
 
+  function safeIdentifier(value, max) {
+    const text = String(value == null ? '' : value).replace(/[\\u0000-\\u001f\\u007f]+/g, ' ').replace(/\\s+/g, ' ').trim();
+    return text.length > max ? text.slice(0, max - 3) + '...' : text;
+  }
+
   function setSub(text) {
     els.sub.textContent = text;
   }
@@ -3239,14 +3369,20 @@ var PXSPlayer = (() => {
       return;
     }
     try {
-      player = new PXSPlayer.RigPlayer(els.canvas, {
-        maxScale: 8,
-        minScale: 1,
-        onFrame: onPlayerFrame,
-      });
+      if (!player) {
+        player = new PXSPlayer.RigPlayer(els.canvas, {
+          maxScale: 8,
+          minScale: 1,
+          onFrame: onPlayerFrame,
+        });
+      }
       player.setRig(rig, { lutName: 'original' });
     } catch (error) {
-      player = null;
+      if (player) {
+        player.pause();
+        player.stop();
+        player = null;
+      }
       setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
       return;
     }
@@ -3341,28 +3477,30 @@ var PXSPlayer = (() => {
   });
 
   function currentRigId() {
-    return state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0 ? state.rig.id : DEFAULT_RIG_ID;
+    if (!state.rig || typeof state.rig.id !== 'string' || state.rig.id.length === 0) return DEFAULT_RIG_ID;
+    return safeIdentifier(state.rig.id, 64) || DEFAULT_RIG_ID;
   }
 
   function currentOutfit() {
-    return player && player.resolvedOutfit() ? player.resolvedOutfit() : 'base';
+    return player && player.resolvedOutfit() ? safeIdentifier(player.resolvedOutfit(), 64) : 'base';
   }
 
   function redrawMessage() {
     return 'Request redraw for this action: rigId=' + currentRigId()
-      + ' action=' + (state.actionName || 'idle')
-      + ' direction=' + (state.directionKey || 'single')
-      + ' LUT=' + state.lut
+      + ' action=' + safeIdentifier(state.actionName || 'idle', 32)
+      + ' direction=' + safeIdentifier(state.directionKey || 'single', 16)
+      + ' LUT=' + safeIdentifier(state.lut, 16)
       + ' outfit=' + currentOutfit();
   }
 
   function integrateMessage() {
+    const scale = player && Number.isFinite(Number(player.scale)) ? Math.max(1, Math.min(8, Math.round(Number(player.scale)))) : 4;
     return 'Integrate into project: rigId=' + currentRigId()
-      + ' action=' + (state.actionName || 'idle')
-      + ' direction=' + (state.directionKey || 'S')
-      + ' palette=' + state.lut
-      + ' outfit=' + (player && player.resolvedOutfit() ? player.resolvedOutfit() : 'none')
-      + ' scale=' + (player ? player.scale : 4)
+      + ' action=' + safeIdentifier(state.actionName || 'idle', 32)
+      + ' direction=' + safeIdentifier(state.directionKey || 'S', 16)
+      + ' palette=' + safeIdentifier(state.lut, 16)
+      + ' outfit=' + (player && player.resolvedOutfit() ? safeIdentifier(player.resolvedOutfit(), 64) : 'none')
+      + ' scale=' + scale
       + ' — embed a <pxs-rig> element or call mountRig(canvas, bundle, options) with these settings.';
   }
 
@@ -3740,6 +3878,10 @@ var PXSPlayer = (() => {
   __export(player_exports, {
     DEFAULT_LUT: () => DEFAULT_LUT,
     DIRECTION_ORDER: () => DIRECTION_ORDER,
+    MAX_FRAME_COUNT: () => MAX_FRAME_COUNT,
+    MAX_FRAME_DIMENSION: () => MAX_FRAME_DIMENSION,
+    MAX_STRIP_PIXELS: () => MAX_STRIP_PIXELS,
+    MAX_VIEWPORT_DIMENSION: () => MAX_VIEWPORT_DIMENSION,
     RigPlayer: () => RigPlayer,
     actionNames: () => actionNames,
     advancePlayback: () => advancePlayback,
@@ -3763,6 +3905,29 @@ var PXSPlayer = (() => {
   });
   var DIRECTION_ORDER = ["S", "SE", "E", "NE", "N", "NW", "W", "SW"];
   var DEFAULT_LUT = "original";
+  var MAX_FRAME_DIMENSION = 4096;
+  var MAX_STRIP_PIXELS = 16 * 1024 * 1024;
+  var MAX_FRAME_COUNT = 4096;
+  var MAX_VIEWPORT_DIMENSION = 4096;
+  function boundedDimension(value, fallback, label, max) {
+    const parsed = typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+    if (parsed > max) throw new Error(\`\${label} \${parsed} exceeds the \${max} pixel limit\`);
+    return parsed;
+  }
+  function resolveStripGeometry(rawCell, strip, defaultCell, label) {
+    const fallbackHeight = typeof strip.height === "number" && Number.isFinite(strip.height) && strip.height > 0 && strip.height <= MAX_FRAME_DIMENSION ? Math.floor(strip.height) : defaultCell;
+    const cell = boundedDimension(rawCell, fallbackHeight, \`\${label} cell\`, MAX_FRAME_DIMENSION);
+    const stripWidth = boundedDimension(strip.width, cell, \`\${label} strip width\`, MAX_STRIP_PIXELS);
+    const stripHeight = boundedDimension(strip.height, cell, \`\${label} strip height\`, MAX_FRAME_DIMENSION);
+    if (stripWidth * stripHeight > MAX_STRIP_PIXELS) {
+      throw new Error(\`\${label} strip dimensions \${stripWidth}x\${stripHeight} exceed the \${MAX_STRIP_PIXELS} pixel limit\`);
+    }
+    const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+    if (frameCount > MAX_FRAME_COUNT) {
+      throw new Error(\`\${label} frame count \${frameCount} exceeds the \${MAX_FRAME_COUNT} frame limit\`);
+    }
+    return { cell, stripWidth, stripHeight, frameCount };
+  }
   function decodeBase64(text) {
     const binary = atob(String(text || ""));
     const out = new Uint8Array(binary.length);
@@ -3783,11 +3948,25 @@ var PXSPlayer = (() => {
       if (typeof expectedLength === "number" && raw.length !== expectedLength) {
         throw new Error("raw-b64/1 length mismatch");
       }
+      if (raw.length > MAX_STRIP_PIXELS) {
+        throw new Error(\`decoded sprite length \${raw.length} exceeds the \${MAX_STRIP_PIXELS} pixel limit\`);
+      }
       return raw;
     }
     if (codec !== "rle-b64/1") throw new Error("Unsupported indices codec: " + String(codec));
     if (raw.length % 2 !== 0) throw new Error("rle-b64/1 truncated run/value pair");
-    const length = typeof expectedLength === "number" ? expectedLength : rleDecodedLength(raw);
+    let length;
+    if (typeof expectedLength === "number") {
+      if (!Number.isInteger(expectedLength) || expectedLength < 0 || expectedLength > MAX_STRIP_PIXELS) {
+        throw new Error(\`declared sprite length \${expectedLength} exceeds the \${MAX_STRIP_PIXELS} pixel limit\`);
+      }
+      length = expectedLength;
+    } else {
+      length = rleDecodedLength(raw);
+      if (length > MAX_STRIP_PIXELS) {
+        throw new Error(\`RLE decoded length \${length} exceeds the \${MAX_STRIP_PIXELS} pixel limit\`);
+      }
+    }
     const out = new Uint8Array(length);
     let cursor = 0;
     for (let i = 0; i < raw.length; i += 2) {
@@ -3883,8 +4062,8 @@ var PXSPlayer = (() => {
     return [];
   }
   function decodeLayerSprite(sprite, fallbackTransparent) {
-    const width = typeof sprite.width === "number" && sprite.width > 0 ? Math.floor(sprite.width) : 0;
-    const height = typeof sprite.height === "number" && sprite.height > 0 ? Math.floor(sprite.height) : 0;
+    const width = boundedDimension(sprite.width, 0, "sprite width", MAX_FRAME_DIMENSION);
+    const height = boundedDimension(sprite.height, 0, "sprite height", MAX_FRAME_DIMENSION);
     if (!width || !height) throw new Error("indexed sprite is missing width or height");
     if (typeof sprite.indices !== "string") throw new Error("indexed sprite is missing indices");
     const indices = decodeIndices(sprite, width * height);
@@ -3957,10 +4136,7 @@ var PXSPlayer = (() => {
       const asset = vfxBank.assets[ref.vfxId];
       const strip = asset && asset.strip;
       if (!asset || !strip || typeof strip.indices !== "string") continue;
-      const cell = typeof asset.cell === "number" && asset.cell > 0 ? Math.floor(asset.cell) : typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : 32;
-      const stripWidth = typeof strip.width === "number" && strip.width > 0 ? Math.floor(strip.width) : cell;
-      const stripHeight = typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : cell;
-      const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+      const { cell, stripWidth, stripHeight, frameCount } = resolveStripGeometry(asset.cell, strip, 32, "VFX");
       const triggerFrame = typeof ref.triggerFrame === "number" ? ref.triggerFrame : 0;
       const localFrame = frameIndex - triggerFrame;
       const assetFrame = asset.loop !== false ? (localFrame % frameCount + frameCount) % frameCount : Math.max(0, Math.min(frameCount - 1, localFrame));
@@ -4002,10 +4178,7 @@ var PXSPlayer = (() => {
     const strip = view.strip;
     const lutName = typeof options.lutName === "string" && options.lutName.length > 0 ? options.lutName : DEFAULT_LUT;
     const outfit = resolveOutfit(rig, view, options.outfitName);
-    const cell = typeof rig.cell === "number" && rig.cell > 0 ? Math.floor(rig.cell) : typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : 64;
-    const stripWidth = typeof strip.width === "number" && strip.width > 0 ? Math.floor(strip.width) : cell;
-    const stripHeight = typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : cell;
-    const stripFrameCount = Math.max(1, Math.floor(stripWidth / cell));
+    const { cell, stripWidth, stripHeight, frameCount: stripFrameCount } = resolveStripGeometry(rig.cell, strip, 64, "rig");
     const outfitIds = Object.keys(view.outfitSource || {});
     const frameDuration = typeof action.frameDurationMs === "number" && action.frameDurationMs > 0 ? action.frameDurationMs : 180;
     const loop = action.loop !== false;
@@ -4029,6 +4202,9 @@ var PXSPlayer = (() => {
       return { back, front };
     };
     if (outfit.id && outfit.composition === "complete" && outfit.set && Array.isArray(outfit.set.frames) && outfit.set.frames.length > 0) {
+      if (outfit.set.frames.length > MAX_FRAME_COUNT) {
+        throw new Error(\`rig frame count \${outfit.set.frames.length} exceeds the \${MAX_FRAME_COUNT} frame limit\`);
+      }
       const palette = selectPalette(lutName, outfit.set, strip);
       const frames2 = [];
       let frameW = cell;
@@ -4173,6 +4349,8 @@ var PXSPlayer = (() => {
   }
   function renderFramePlan(plan, createCanvas) {
     return plan.frames.map((frame) => {
+      boundedDimension(frame.width, 0, "frame width", MAX_FRAME_DIMENSION);
+      boundedDimension(frame.height, 0, "frame height", MAX_FRAME_DIMENSION);
       const canvas = createCanvas(frame.width, frame.height);
       canvas.width = frame.width;
       canvas.height = frame.height;
@@ -4210,10 +4388,7 @@ var PXSPlayer = (() => {
   function decodeVfxAsset(asset, lutName, createCanvas) {
     const strip = asset.strip;
     if (!strip || typeof strip.indices !== "string") throw new Error("VFX asset is missing strip");
-    const cell = typeof asset.cell === "number" && asset.cell > 0 ? Math.floor(asset.cell) : typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : 32;
-    const stripWidth = typeof strip.width === "number" && strip.width > 0 ? Math.floor(strip.width) : cell;
-    const stripHeight = typeof strip.height === "number" && strip.height > 0 ? Math.floor(strip.height) : cell;
-    const frameCount = Math.max(1, Math.floor(stripWidth / cell));
+    const { cell, stripWidth, stripHeight, frameCount } = resolveStripGeometry(asset.cell, strip, 32, "VFX");
     const indices = decodeIndices(strip, stripWidth * stripHeight);
     const palette = selectPalette(lutName || DEFAULT_LUT, strip, null);
     const transparentIndex = typeof strip.transparentIndex === "number" ? strip.transparentIndex : -1;
@@ -4328,10 +4503,13 @@ var PXSPlayer = (() => {
   }
   function computeViewport(rig) {
     const viewport = rig.viewport && typeof rig.viewport === "object" ? rig.viewport : {};
-    const cell = typeof rig.cell === "number" && rig.cell > 0 ? Math.floor(rig.cell) : 64;
-    const viewportW = typeof viewport.width === "number" && viewport.width > 0 ? viewport.width : cell;
-    const viewportH = typeof viewport.height === "number" && viewport.height > 0 ? viewport.height : viewportW;
-    const offsetY = typeof viewport.baseOffsetY === "number" ? viewport.baseOffsetY : 0;
+    const cell = typeof rig.cell === "number" && Number.isFinite(rig.cell) && rig.cell > 0 ? Math.min(MAX_FRAME_DIMENSION, Math.floor(rig.cell)) : 64;
+    const rawWidth = typeof viewport.width === "number" && Number.isFinite(viewport.width) && viewport.width > 0 ? viewport.width : cell;
+    const rawHeight = typeof viewport.height === "number" && Number.isFinite(viewport.height) && viewport.height > 0 ? viewport.height : rawWidth;
+    const viewportW = Math.min(MAX_VIEWPORT_DIMENSION, rawWidth);
+    const viewportH = Math.min(MAX_VIEWPORT_DIMENSION, rawHeight);
+    const rawOffset = typeof viewport.baseOffsetY === "number" && Number.isFinite(viewport.baseOffsetY) ? viewport.baseOffsetY : 0;
+    const offsetY = Math.max(-MAX_VIEWPORT_DIMENSION, Math.min(MAX_VIEWPORT_DIMENSION, rawOffset));
     return { viewportW, viewportH, offsetY };
   }
   function defaultScaleForViewport(viewportW, viewportH, maxCanvas = 240, maxScale = 6) {
@@ -4702,6 +4880,7 @@ var PXSPlayer = (() => {
     builtinRigs: [],
     workspaceRigs: [],
     dir: null,
+    dirError: null,
     focusPath: null,
     listRequested: false,
     loaded: false,
@@ -4806,6 +4985,15 @@ var PXSPlayer = (() => {
     els.status.classList.toggle('error', Boolean(isError));
   }
 
+  function safeIdentifier(value, max) {
+    const text = String(value == null ? '' : value).replace(/[\\u0000-\\u001f\\u007f]+/g, ' ').replace(/\\s+/g, ' ').trim();
+    return text.length > max ? text.slice(0, max - 3) + '...' : text;
+  }
+
+  function liveStatus() {
+    return state.dirError ? 'Directory scan error: ' + state.dirError + ' — showing built-in demo rigs.' : 'Live preview';
+  }
+
   function sendSizeChanged() {
     const rect = els.app.getBoundingClientRect();
     const width = Math.ceil(rect.width) || Math.ceil(document.documentElement.scrollWidth) || 360;
@@ -4878,8 +5066,18 @@ var PXSPlayer = (() => {
     try {
       const args = {};
       if (state.dir) args.dir = state.dir;
-      const result = await request('tools/call', { name: 'pxs_list_rigs', arguments: args });
+      let result = await request('tools/call', { name: 'pxs_list_rigs', arguments: args });
+      let dirError = null;
+      if (result && result.isError && args.dir) {
+        dirError = result.content && result.content[0] && typeof result.content[0].text === 'string'
+          ? result.content[0].text
+          : 'directory scan failed';
+        result = await request('tools/call', { name: 'pxs_list_rigs', arguments: {} });
+      }
       if (!result || result.isError) return;
+      state.dirError = dirError;
+      if (dirError) setStatus(liveStatus(), true);
+      else if (state.rig) setStatus(liveStatus(), false);
       const sc = result.structuredContent && typeof result.structuredContent === 'object' ? result.structuredContent : {};
       applyListings(sc.builtinRigs, sc.workspaceRigs);
     } catch (error) {
@@ -5010,6 +5208,11 @@ var PXSPlayer = (() => {
       state.loading = false;
       state.rig = null;
       state.loaded = false;
+      if (player) {
+        player.pause();
+        player.stop();
+        player = null;
+      }
       setStatus('Error: ' + (error && error.message ? error.message : 'failed to load rig'), true);
     }
   }
@@ -5114,8 +5317,8 @@ var PXSPlayer = (() => {
   }
 
   function currentRigId() {
-    if (state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0) return state.rig.id;
-    if (state.source && typeof state.source.id === 'string' && state.source.id.length > 0) return state.source.id;
+    if (state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0) return safeIdentifier(state.rig.id, 64) || DEFAULT_RIG_ID;
+    if (state.source && typeof state.source.id === 'string' && state.source.id.length > 0) return safeIdentifier(state.source.id, 64) || DEFAULT_RIG_ID;
     return DEFAULT_RIG_ID;
   }
 
@@ -5128,10 +5331,10 @@ var PXSPlayer = (() => {
     }
     const snippet = PXSPlayer.buildIntegrationSnippet({
       id: currentRigId(),
-      action: player.actionName || 'idle',
-      direction: player.directionKey || 'S',
-      palette: player.lut,
-      outfit: player.resolvedOutfit() || 'none',
+      action: safeIdentifier(player.actionName || 'idle', 48),
+      direction: safeIdentifier(player.directionKey || 'S', 16),
+      palette: safeIdentifier(player.lut, 16),
+      outfit: safeIdentifier(player.resolvedOutfit() || 'none', 64),
       scale: player.scale,
     });
     state.snippet = snippet;
@@ -5152,19 +5355,25 @@ var PXSPlayer = (() => {
       return;
     }
     try {
-      player = new PXSPlayer.RigPlayer(els.canvas, {
-        maxScale: 8,
-        minScale: 1,
-        vfxBank: VFX_BANK,
-        onFrame: onPlayerFrame,
-      });
+      if (!player) {
+        player = new PXSPlayer.RigPlayer(els.canvas, {
+          maxScale: 8,
+          minScale: 1,
+          vfxBank: VFX_BANK,
+          onFrame: onPlayerFrame,
+        });
+      }
       player.showWeapon = Boolean(els.weapon.checked);
       player.showHeadgear = Boolean(els.headgear.checked);
       player.showVfx = Boolean(els.vfx.checked);
       player.flipped = Boolean(state.flipped);
       player.setRig(rig, { lutName: 'original' });
     } catch (error) {
-      player = null;
+      if (player) {
+        player.pause();
+        player.stop();
+        player = null;
+      }
       state.loaded = false;
       setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
       return;
@@ -5189,7 +5398,7 @@ var PXSPlayer = (() => {
     setTimelineActive(player.currentFrameIndex());
     updateSnippet();
     player.play();
-    setStatus('Live preview', false);
+    setStatus(liveStatus(), Boolean(state.dirError));
     scheduleSizeChanged();
     sendSizeChanged();
   }
@@ -5202,7 +5411,7 @@ var PXSPlayer = (() => {
       state.directionKey = player.directionKey;
       state.lut = player.lut;
       els.play.textContent = player.playing ? 'Pause' : 'Play';
-      setStatus('Live preview', false);
+      setStatus(liveStatus(), Boolean(state.dirError));
       updateSnippet();
     } catch (error) {
       setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
@@ -5299,13 +5508,14 @@ var PXSPlayer = (() => {
   });
 
   function feedbackMessage() {
-    const outfit = player && player.resolvedOutfit() ? player.resolvedOutfit() : 'base';
+    const outfit = player && player.resolvedOutfit() ? safeIdentifier(player.resolvedOutfit(), 64) : 'base';
+    const scale = player && Number.isFinite(Number(player.scale)) ? Math.max(1, Math.min(8, Math.round(Number(player.scale)))) : 1;
     return 'Request redraw: rigId=' + currentRigId()
-      + ' action=' + (state.actionName || 'idle')
-      + ' direction=' + (state.directionKey || 'single')
-      + ' LUT=' + state.lut
+      + ' action=' + safeIdentifier(state.actionName || 'idle', 32)
+      + ' direction=' + safeIdentifier(state.directionKey || 'single', 16)
+      + ' LUT=' + safeIdentifier(state.lut, 16)
       + ' outfit=' + outfit
-      + ' scale=' + (player ? player.scale : 1) + 'x';
+      + ' scale=' + scale + 'x';
   }
 
   function integrateMessage() {
@@ -5611,6 +5821,14 @@ var RIG_SCAN_EXTENSIONS = [".json", ".rig.json", ".pxsrig"];
 var DEFAULT_WORKSPACE_SCAN_DIRS = [".pxs-gen", "public/rigs", "packages/workspace/rigs"];
 var MAX_SCAN_DEPTH = 4;
 var MAX_WORKSPACE_RIGS = 50;
+var MAX_SCAN_ENTRIES = 5e3;
+var MAX_SCAN_DIRS = 200;
+var MAX_SCAN_FILES = 200;
+var MAX_SCAN_BYTES = 50 * 1024 * 1024;
+var MAX_IDENTIFIER_CHARS = 80;
+var MAX_PATH_CHARS = 200;
+var MAX_ACTION_NAMES = 24;
+var MAX_ACTION_NAME_CHARS = 48;
 var RIG_SOURCE_INPUT_SCHEMA = {
   type: "object",
   properties: {
@@ -5729,17 +5947,57 @@ function validateStringArgs(args, keys) {
   }
   return null;
 }
+function boundText(value, maxChars) {
+  const raw = typeof value === "string" ? value : String(value ?? "");
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+  if (cleaned.length <= maxChars) return cleaned;
+  return `${cleaned.slice(0, Math.max(0, maxChars - 3))}...`;
+}
+function boundIdentifier(value) {
+  return boundText(value, MAX_IDENTIFIER_CHARS);
+}
+function boundPath(value) {
+  return boundText(value, MAX_PATH_CHARS);
+}
+function boundSource(source) {
+  return {
+    kind: source.kind,
+    id: boundIdentifier(source.id),
+    ...source.path !== void 0 ? { path: boundPath(source.path) } : {},
+    ...source.label !== void 0 ? { label: boundIdentifier(source.label) } : {}
+  };
+}
+function summarizeActions(rig) {
+  const keys = rig.actions && typeof rig.actions === "object" ? Object.keys(rig.actions) : [];
+  return {
+    names: keys.slice(0, MAX_ACTION_NAMES).map((name) => boundText(name, MAX_ACTION_NAME_CHARS)),
+    total: keys.length
+  };
+}
+function sanitizeViewport(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const viewport = raw;
+  const out = {};
+  for (const key of ["width", "height", "baseOffsetY"]) {
+    const value = viewport[key];
+    if (typeof value === "number" && Number.isFinite(value)) out[key] = value;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
 function summarizeRig(rig, loaded) {
-  const actions = rig.actions && typeof rig.actions === "object" ? Object.keys(rig.actions) : [];
+  const { names, total } = summarizeActions(rig);
   const viewport = rig.viewport && typeof rig.viewport === "object" && !Array.isArray(rig.viewport) ? rig.viewport : {};
+  const width = typeof viewport.width === "number" && Number.isFinite(viewport.width) ? viewport.width : "?";
+  const height = typeof viewport.height === "number" && Number.isFinite(viewport.height) ? viewport.height : "?";
+  const actionList = names.length > 0 ? names.join(", ") + (total > names.length ? `, ... (+${total - names.length} more)` : "") : "none";
   const lines = [
-    `PXS-Rig: ${loaded.source.id} (${loaded.schemaVersion})`,
-    `Source: ${loaded.source.kind}${loaded.source.kind === "path" ? ` (${loaded.source.path ?? loaded.source.id})` : ` (${loaded.source.id})`}`,
-    `Profile: ${typeof rig.profile === "string" ? rig.profile : "unknown"} | Cell: ${typeof rig.cell === "number" ? rig.cell : "unknown"} | Viewport: ${typeof viewport.width === "number" ? viewport.width : "?"}x${typeof viewport.height === "number" ? viewport.height : "?"}`,
-    `Actions (${actions.length}): ${actions.join(", ") || "none"}`,
+    `PXS-Rig: ${boundIdentifier(loaded.source.id)} (${loaded.schemaVersion})`,
+    `Source: ${loaded.source.kind}${loaded.source.kind === "path" ? ` (${boundPath(loaded.source.path ?? loaded.source.id)})` : ` (${boundIdentifier(loaded.source.id)})`}`,
+    `Profile: ${boundText(typeof rig.profile === "string" ? rig.profile : "unknown", MAX_IDENTIFIER_CHARS)} | Cell: ${typeof rig.cell === "number" && Number.isFinite(rig.cell) ? rig.cell : "unknown"} | Viewport: ${width}x${height}`,
+    `Actions (${total}): ${actionList}`,
     `Bytes: ${loaded.bytes}`
   ];
-  if (loaded.source.label) lines.push(`Label: ${loaded.source.label}`);
+  if (loaded.source.label) lines.push(`Label: ${boundIdentifier(loaded.source.label)}`);
   return lines.join("\n");
 }
 function loadRigArgs(args, ctx) {
@@ -5758,16 +6016,17 @@ function callPreviewRig(args, ctx) {
   const loaded = loadRigArgs(args, ctx);
   if (!loaded.ok) return errorResult(loaded.code, loaded.message);
   const { rig } = loaded;
-  const actions = rig.actions && typeof rig.actions === "object" ? Object.keys(rig.actions) : [];
+  const { names, total } = summarizeActions(rig);
   return textResult(summarizeRig(rig, loaded), {
-    rigId: loaded.source.id,
+    rigId: boundIdentifier(loaded.source.id),
     schemaVersion: loaded.schemaVersion,
-    profile: typeof rig.profile === "string" ? rig.profile : null,
-    cell: typeof rig.cell === "number" ? rig.cell : null,
-    viewport: rig.viewport ?? null,
-    actions,
+    profile: typeof rig.profile === "string" ? boundIdentifier(rig.profile) : null,
+    cell: typeof rig.cell === "number" && Number.isFinite(rig.cell) ? rig.cell : null,
+    viewport: sanitizeViewport(rig.viewport),
+    actions: names,
+    actionCount: total,
     bytes: loaded.bytes,
-    source: loaded.source,
+    source: boundSource(loaded.source),
     resourceUri: UI_RESOURCE_URIS.previewCard,
     defaultRigId: DEFAULT_RIG_ID
   });
@@ -5784,10 +6043,10 @@ function callReadRig(args, ctx) {
 Full rig JSON is in structuredContent.rig.` : `${summarizeRig(loaded.rig, loaded)}
 Full rig JSON is omitted for non-UI peers.`;
   return textResult(summary, {
-    id: loaded.source.id,
+    id: boundIdentifier(loaded.source.id),
     schemaVersion: loaded.schemaVersion,
     bytes: loaded.bytes,
-    source: loaded.source,
+    source: boundSource(loaded.source),
     ...includeRig ? { rig: loaded.rig } : {}
   });
 }
@@ -5827,9 +6086,9 @@ function listBuiltinRigs(pluginRoot) {
     const candidate = entry;
     if (typeof candidate.id !== "string" || candidate.id.length === 0) continue;
     rigs.push({
-      id: candidate.id,
-      label: typeof candidate.label === "string" ? candidate.label : candidate.id,
-      ...typeof candidate.profile === "string" ? { profile: candidate.profile } : {},
+      id: boundIdentifier(candidate.id),
+      label: boundIdentifier(typeof candidate.label === "string" ? candidate.label : candidate.id),
+      ...typeof candidate.profile === "string" ? { profile: boundIdentifier(candidate.profile) } : {},
       ...candidate.default === true ? { default: true } : {}
     });
   }
@@ -5871,11 +6130,16 @@ function resolveWorkspaceDir(rawDir, workspaceRoot) {
   }
   return { ok: true, root: realRoot, dir: realDir };
 }
-function scanWorkspaceRigs(scan, workspaceRoot) {
+function scanWorkspaceRigs(scan, workspaceRoot, options = {}) {
   const rigs = [];
+  const budget = options.budget || { entries: 0, dirs: 0, files: 0, bytes: 0 };
+  const includePxsGen = options.includePxsGen === true;
   const pending = [{ dir: scan.dir, depth: 0 }];
-  while (pending.length > 0 && rigs.length < MAX_WORKSPACE_RIGS) {
+  let capped = false;
+  while (pending.length > 0 && rigs.length < MAX_WORKSPACE_RIGS && !capped) {
+    if (budget.dirs >= MAX_SCAN_DIRS) break;
     const current = pending.pop();
+    budget.dirs++;
     let entries;
     try {
       entries = readdirSync(current.dir, { withFileTypes: true });
@@ -5885,7 +6149,13 @@ function scanWorkspaceRigs(scan, workspaceRoot) {
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       if (rigs.length >= MAX_WORKSPACE_RIGS) break;
-      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      if (budget.entries >= MAX_SCAN_ENTRIES) {
+        capped = true;
+        break;
+      }
+      budget.entries++;
+      const keepPxsGen = includePxsGen && entry.name === ".pxs-gen";
+      if (!keepPxsGen && (entry.name.startsWith(".") || entry.name === "node_modules")) continue;
       const full = join2(current.dir, entry.name);
       if (entry.isDirectory()) {
         if (current.depth < MAX_SCAN_DEPTH) pending.push({ dir: full, depth: current.depth + 1 });
@@ -5896,14 +6166,30 @@ function scanWorkspaceRigs(scan, workspaceRoot) {
       if (!RIG_SCAN_EXTENSIONS.some((extension) => lower.endsWith(extension))) continue;
       const relPath = relative2(scan.root, full);
       if (relPath.length === 0 || relPath.startsWith("..") || isAbsolute2(relPath)) continue;
+      if (budget.files >= MAX_SCAN_FILES) {
+        capped = true;
+        break;
+      }
+      let fileSize;
+      try {
+        fileSize = statSync2(full).size;
+      } catch {
+        continue;
+      }
+      if (budget.bytes + fileSize > MAX_SCAN_BYTES) {
+        capped = true;
+        break;
+      }
+      budget.files++;
+      budget.bytes += fileSize;
       const loaded = loadRigSource({ path: relPath, workspaceRoot });
       if (!loaded.ok) continue;
       rigs.push({
-        id: loaded.source.id,
-        path: relPath,
+        id: boundIdentifier(loaded.source.id),
+        path: boundPath(relPath),
         schemaVersion: loaded.schemaVersion,
         bytes: loaded.bytes,
-        ...loaded.source.label ? { label: loaded.source.label } : {}
+        ...loaded.source.label ? { label: boundIdentifier(loaded.source.label) } : {}
       });
     }
   }
@@ -5912,8 +6198,8 @@ function scanWorkspaceRigs(scan, workspaceRoot) {
 }
 function summarizeWorkspaceRig(loaded, path) {
   return {
-    id: loaded.source.id,
-    path,
+    id: boundIdentifier(loaded.source.id),
+    path: boundPath(path),
     schemaVersion: loaded.schemaVersion,
     bytes: loaded.bytes
   };
@@ -5922,6 +6208,7 @@ function scanDefaultWorkspaceRigs(workspaceRoot) {
   const rigs = [];
   const seenPaths = /* @__PURE__ */ new Set();
   const seenDirs = /* @__PURE__ */ new Set();
+  const budget = { entries: 0, dirs: 0, files: 0, bytes: 0 };
   for (const relDir of DEFAULT_WORKSPACE_SCAN_DIRS) {
     let resolved;
     try {
@@ -5931,7 +6218,7 @@ function scanDefaultWorkspaceRigs(workspaceRoot) {
     }
     if (!resolved.ok || seenDirs.has(resolved.dir)) continue;
     seenDirs.add(resolved.dir);
-    for (const rig of scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, workspaceRoot)) {
+    for (const rig of scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, workspaceRoot, { budget })) {
       if (seenPaths.has(rig.path)) continue;
       seenPaths.add(rig.path);
       rigs.push(rig);
@@ -5961,7 +6248,7 @@ function callOpenStudio(args, ctx) {
     if (err) return err;
     const resolved = resolveWorkspaceDir(args.dir, ctx.workspaceRoot);
     if (!resolved.ok) return errorResult(resolved.code, resolved.message);
-    workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot);
+    workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot, { includePxsGen: true });
   } else {
     workspaceRigs = scanDefaultWorkspaceRigs(ctx.workspaceRoot);
   }
@@ -5970,14 +6257,15 @@ function callOpenStudio(args, ctx) {
     workspaceRigs = [focused, ...workspaceRigs.filter((rig) => rig.path !== focused.path)];
   }
   const builtinRigs = listBuiltinRigs(ctx.pluginRoot);
+  const builtinShown = builtinRigs.slice(0, 12).map((rig) => rig.id).join(", ") || "none";
   const lines = [
     "PXS Studio is ready in the side panel (aux_pane) and full page (global).",
     `Resource: ${UI_RESOURCE_URIS.studio}`,
-    `Built-in demo rigs (${builtinRigs.length}): ${builtinRigs.map((rig) => rig.id).join(", ") || "none"} (default ${DEFAULT_RIG_ID}).`
+    `Built-in demo rigs (${builtinRigs.length}): ${builtinShown}${builtinRigs.length > 12 ? ", ..." : ""} (default ${DEFAULT_RIG_ID}).`
   ];
   if (focus) lines.push(`Focused rig: ${focus.path}`);
   if (explicitDir) {
-    lines.push(`Workspace rig directory: ${args.dir} (${workspaceRigs.length} rig(s))`);
+    lines.push(`Workspace rig directory: ${boundPath(args.dir)} (${workspaceRigs.length} rig(s))`);
   } else {
     lines.push(`Workspace rigs auto-scanned from ${DEFAULT_WORKSPACE_SCAN_DIRS.join(", ")} (${workspaceRigs.length} rig(s)).`);
   }
@@ -5990,9 +6278,9 @@ function callOpenStudio(args, ctx) {
     entrypoints: ["aux_pane", "global"],
     builtinRigs,
     workspaceRigs,
-    ...focus ? { rig: focus } : {},
-    ...typeof args.path === "string" ? { path: args.path } : {},
-    ...typeof args.dir === "string" ? { dir: args.dir } : {}
+    ...focus ? { focus } : {},
+    ...typeof args.path === "string" ? { path: boundPath(args.path) } : {},
+    ...typeof args.dir === "string" ? { dir: boundPath(args.dir) } : {}
   });
 }
 function callListRigs(args, ctx) {
@@ -6007,19 +6295,20 @@ function callListRigs(args, ctx) {
     if (err) return err;
     const resolved = resolveWorkspaceDir(args.dir, ctx.workspaceRoot);
     if (!resolved.ok) return errorResult(resolved.code, resolved.message);
-    workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot);
+    workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot, { includePxsGen: true });
   } else {
     workspaceRigs = scanDefaultWorkspaceRigs(ctx.workspaceRoot);
   }
   const builtinRigs = listBuiltinRigs(ctx.pluginRoot);
+  const builtinShown = builtinRigs.slice(0, 12).map((rig) => rig.id).join(", ") || "none";
   const lines = [
-    `Built-in demo rigs (${builtinRigs.length}): ${builtinRigs.map((rig) => rig.id).join(", ") || "none"}.`,
-    explicitDir ? `Workspace rigs (${workspaceRigs.length}) in ${args.dir}.` : `Workspace rigs (${workspaceRigs.length}) auto-scanned from ${DEFAULT_WORKSPACE_SCAN_DIRS.join(", ")}.`
+    `Built-in demo rigs (${builtinRigs.length}): ${builtinShown}${builtinRigs.length > 12 ? ", ..." : ""}.`,
+    explicitDir ? `Workspace rigs (${workspaceRigs.length}) in ${boundPath(args.dir)}.` : `Workspace rigs (${workspaceRigs.length}) auto-scanned from ${DEFAULT_WORKSPACE_SCAN_DIRS.join(", ")}.`
   ];
   return textResult(lines.join("\n"), {
     builtinRigs,
     workspaceRigs,
-    ...typeof args.dir === "string" ? { dir: args.dir } : {}
+    ...typeof args.dir === "string" ? { dir: boundPath(args.dir) } : {}
   });
 }
 function callViewRigFile(args) {
@@ -6034,7 +6323,7 @@ function callViewRigFile(args) {
     if (typeof raw.name !== "string" || raw.name.length === 0 || typeof raw.resourceUri !== "string" || raw.resourceUri.length === 0) {
       return errorResult("INVALID_INPUT", "file must include string name and resourceUri");
     }
-    file = { name: raw.name, resourceUri: raw.resourceUri };
+    file = { name: boundPath(raw.name), resourceUri: boundText(raw.resourceUri, 512) };
   }
   const text = file ? `PXS-Rig Viewer is ready for ${file.name} (${RIG_SCHEMA}).` : `PXS-Rig Viewer is ready. Open a .pxsrig file to inspect it.`;
   return textResult(text, {

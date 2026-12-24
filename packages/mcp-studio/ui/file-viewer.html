@@ -88,6 +88,7 @@
     border: 1px solid var(--pxs-border);
     border-radius: 8px;
   }
+  #stage[hidden] { display: none; }
   #canvas {
     image-rendering: pixelated;
     image-rendering: crisp-edges;
@@ -326,6 +327,7 @@
     loaded: false,
     errored: false,
     rig: null,
+    rawText: null,
     actionName: null,
     directionKey: null,
     lut: 'original',
@@ -422,6 +424,11 @@
     els.status.classList.toggle('error', Boolean(isError));
   }
 
+  function safeIdentifier(value, max) {
+    const text = String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return text.length > max ? text.slice(0, max - 3) + '...' : text;
+  }
+
   function setError(message) {
     state.errored = true;
     state.loaded = false;
@@ -508,6 +515,25 @@
     maybeLoad();
   }
 
+  async function readFileText(uri) {
+    const result = await request('resources/read', { uri });
+    const contents = result && Array.isArray(result.contents) ? result.contents : null;
+    if (!contents || contents.length === 0) throw new Error('Missing file contents in resources/read response.');
+    const content = contents[0];
+    if (!content || typeof content !== 'object') throw new Error('Missing file contents in resources/read response.');
+    if (typeof content.mimeType === 'string' && !content.mimeType.toLowerCase().startsWith('application/octet-stream')) {
+      throw new Error('Unsupported file MIME type: ' + content.mimeType);
+    }
+    if (typeof content.blob !== 'string' || content.blob.length === 0) {
+      throw new Error('Missing base64 blob in file resource (expected application/octet-stream).');
+    }
+    try {
+      return PXSPlayer.decodeBase64Text(content.blob, MAX_RIG_BYTES);
+    } catch (error) {
+      throw new Error('Invalid base64 file data: ' + (error && error.message ? error.message : 'decode failed'));
+    }
+  }
+
   async function maybeLoad() {
     if (!state.ready || state.loading || state.loaded || !state.pendingFile) return;
     const file = state.pendingFile;
@@ -519,23 +545,7 @@
     clearError();
     setStatus('Loading ' + file.name + '…', false);
     try {
-      const result = await request('resources/read', { uri: file.resourceUri });
-      const contents = result && Array.isArray(result.contents) ? result.contents : null;
-      if (!contents || contents.length === 0) throw new Error('Missing file contents in resources/read response.');
-      const content = contents[0];
-      if (!content || typeof content !== 'object') throw new Error('Missing file contents in resources/read response.');
-      if (typeof content.mimeType === 'string' && !content.mimeType.toLowerCase().startsWith('application/octet-stream')) {
-        throw new Error('Unsupported file MIME type: ' + content.mimeType);
-      }
-      if (typeof content.blob !== 'string' || content.blob.length === 0) {
-        throw new Error('Missing base64 blob in file resource (expected application/octet-stream).');
-      }
-      let text;
-      try {
-        text = PXSPlayer.decodeBase64Text(content.blob, MAX_RIG_BYTES);
-      } catch (error) {
-        throw new Error('Invalid base64 file data: ' + (error && error.message ? error.message : 'decode failed'));
-      }
+      const text = await readFileText(file.resourceUri);
       let rig;
       try {
         rig = JSON.parse(text);
@@ -549,6 +559,7 @@
         throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
       }
       state.loading = false;
+      state.rawText = text;
       state.fileBytes = new TextEncoder().encode(text).byteLength;
       renderRig(rig, file);
     } catch (error) {
@@ -657,7 +668,9 @@
   }
 
   function currentRigId() {
-    return state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0 ? state.rig.id : 'rig';
+    return state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0
+      ? (safeIdentifier(state.rig.id, 64) || 'rig')
+      : 'rig';
   }
 
   function renderMetadata(rig, file) {
@@ -689,10 +702,10 @@
     }
     const snippet = PXSPlayer.buildIntegrationSnippet({
       id: currentRigId(),
-      action: player.actionName || 'idle',
-      direction: player.directionKey || 'S',
-      palette: player.lut,
-      outfit: player.resolvedOutfit() || 'none',
+      action: safeIdentifier(player.actionName || 'idle', 48),
+      direction: safeIdentifier(player.directionKey || 'S', 16),
+      palette: safeIdentifier(player.lut, 16),
+      outfit: safeIdentifier(player.resolvedOutfit() || 'none', 64),
       scale: player.scale,
     });
     state.snippet = snippet;
@@ -713,14 +726,20 @@
       return;
     }
     try {
-      player = new PXSPlayer.RigPlayer(els.canvas, {
-        maxScale: 8,
-        minScale: 1,
-        onFrame: onPlayerFrame,
-      });
+      if (!player) {
+        player = new PXSPlayer.RigPlayer(els.canvas, {
+          maxScale: 8,
+          minScale: 1,
+          onFrame: onPlayerFrame,
+        });
+      }
       player.setRig(rig, { lutName: 'original' });
     } catch (error) {
-      player = null;
+      if (player) {
+        player.pause();
+        player.stop();
+        player = null;
+      }
       state.loaded = false;
       setError('Failed to render ' + file.name + ': ' + (error && error.message ? error.message : 'decode failed'));
       return;
@@ -755,6 +774,7 @@
     if (!player) return;
     try {
       action();
+      clearError();
       state.actionName = player.actionName;
       state.directionKey = player.directionKey;
       state.lut = player.lut;
@@ -836,34 +856,59 @@
       els.saveStatus.textContent = 'Failed to save default outfit: select an outfit first.';
       return;
     }
-    let updated;
-    try {
-      updated = JSON.parse(JSON.stringify(state.rig));
-    } catch (error) {
-      els.saveStatus.textContent = 'Failed to save default outfit: ' + (error && error.message ? error.message : 'invalid rig');
-      return;
-    }
-    if (!updated || typeof updated !== 'object' || Array.isArray(updated) || updated.schemaVersion !== RIG_SCHEMA) {
-      els.saveStatus.textContent = 'Failed to save default outfit: Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.';
-      return;
-    }
-    updated.defaultOutfit = chosen;
-    let text;
-    try {
-      text = JSON.stringify(updated);
-    } catch (error) {
-      els.saveStatus.textContent = 'Failed to save default outfit: ' + (error && error.message ? error.message : 'serialize failed');
-      return;
-    }
-    if (new TextEncoder().encode(text).byteLength > MAX_RIG_BYTES) {
-      els.saveStatus.textContent = 'Failed to save default outfit: rig exceeds the 10 MiB limit.';
-      return;
-    }
     els.save.disabled = true;
     els.saveStatus.textContent = 'Saving…';
     try {
+      let freshText;
+      try {
+        freshText = await readFileText(state.pendingFile.resourceUri);
+      } catch (error) {
+        throw new Error('unable to re-read file: ' + (error && error.message ? error.message : 'read failed'));
+      }
+      if (state.rawText !== null && freshText !== state.rawText) {
+        throw new Error('file changed on disk since it was opened; reopen it before saving.');
+      }
+      let updated;
+      try {
+        updated = JSON.parse(JSON.stringify(state.rig));
+      } catch (error) {
+        throw new Error(error && error.message ? error.message : 'invalid rig');
+      }
+      if (!updated || typeof updated !== 'object' || Array.isArray(updated) || updated.schemaVersion !== RIG_SCHEMA) {
+        throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
+      }
+      updated.defaultOutfit = chosen;
+      let text;
+      try {
+        text = JSON.stringify(updated);
+      } catch (error) {
+        throw new Error(error && error.message ? error.message : 'serialize failed');
+      }
+      if (new TextEncoder().encode(text).byteLength > MAX_RIG_BYTES) {
+        throw new Error('rig exceeds the 10 MiB limit.');
+      }
       await request('com.google.antigravity/resources/write', { uri: state.pendingFile.resourceUri, text });
       state.rig = updated;
+      state.rawText = text;
+      state.fileBytes = new TextEncoder().encode(text).byteLength;
+      if (player) {
+        state.outfit = '';
+        player.setRig(updated, {
+          actionName: player.actionName,
+          directionName: player.directionKey,
+          outfitName: '',
+          lutName: player.lut,
+          keepScale: true,
+        });
+        player.play();
+        state.actionName = player.actionName;
+        state.directionKey = player.directionKey;
+        state.lut = player.lut;
+        syncActionOptions();
+        syncDirectionOptions();
+        syncOutfitOptions();
+        updateSnippet();
+      }
       renderMetadata(updated, state.pendingFile);
       els.saveStatus.textContent = 'Saved default outfit: ' + chosen;
     } catch (error) {

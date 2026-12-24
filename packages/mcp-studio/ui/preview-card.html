@@ -318,6 +318,11 @@
     els.status.classList.toggle('error', Boolean(isError));
   }
 
+  function safeIdentifier(value, max) {
+    const text = String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return text.length > max ? text.slice(0, max - 3) + '...' : text;
+  }
+
   function setSub(text) {
     els.sub.textContent = text;
   }
@@ -502,14 +507,20 @@
       return;
     }
     try {
-      player = new PXSPlayer.RigPlayer(els.canvas, {
-        maxScale: 8,
-        minScale: 1,
-        onFrame: onPlayerFrame,
-      });
+      if (!player) {
+        player = new PXSPlayer.RigPlayer(els.canvas, {
+          maxScale: 8,
+          minScale: 1,
+          onFrame: onPlayerFrame,
+        });
+      }
       player.setRig(rig, { lutName: 'original' });
     } catch (error) {
-      player = null;
+      if (player) {
+        player.pause();
+        player.stop();
+        player = null;
+      }
       setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
       return;
     }
@@ -604,28 +615,30 @@
   });
 
   function currentRigId() {
-    return state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0 ? state.rig.id : DEFAULT_RIG_ID;
+    if (!state.rig || typeof state.rig.id !== 'string' || state.rig.id.length === 0) return DEFAULT_RIG_ID;
+    return safeIdentifier(state.rig.id, 64) || DEFAULT_RIG_ID;
   }
 
   function currentOutfit() {
-    return player && player.resolvedOutfit() ? player.resolvedOutfit() : 'base';
+    return player && player.resolvedOutfit() ? safeIdentifier(player.resolvedOutfit(), 64) : 'base';
   }
 
   function redrawMessage() {
     return 'Request redraw for this action: rigId=' + currentRigId()
-      + ' action=' + (state.actionName || 'idle')
-      + ' direction=' + (state.directionKey || 'single')
-      + ' LUT=' + state.lut
+      + ' action=' + safeIdentifier(state.actionName || 'idle', 32)
+      + ' direction=' + safeIdentifier(state.directionKey || 'single', 16)
+      + ' LUT=' + safeIdentifier(state.lut, 16)
       + ' outfit=' + currentOutfit();
   }
 
   function integrateMessage() {
+    const scale = player && Number.isFinite(Number(player.scale)) ? Math.max(1, Math.min(8, Math.round(Number(player.scale)))) : 4;
     return 'Integrate into project: rigId=' + currentRigId()
-      + ' action=' + (state.actionName || 'idle')
-      + ' direction=' + (state.directionKey || 'S')
-      + ' palette=' + state.lut
-      + ' outfit=' + (player && player.resolvedOutfit() ? player.resolvedOutfit() : 'none')
-      + ' scale=' + (player ? player.scale : 4)
+      + ' action=' + safeIdentifier(state.actionName || 'idle', 32)
+      + ' direction=' + safeIdentifier(state.directionKey || 'S', 16)
+      + ' palette=' + safeIdentifier(state.lut, 16)
+      + ' outfit=' + (player && player.resolvedOutfit() ? safeIdentifier(player.resolvedOutfit(), 64) : 'none')
+      + ' scale=' + scale
       + ' — embed a <pxs-rig> element or call mountRig(canvas, bundle, options) with these settings.';
   }
 

@@ -50,6 +50,14 @@ const RIG_SCAN_EXTENSIONS = ['.json', '.rig.json', '.pxsrig'];
 const DEFAULT_WORKSPACE_SCAN_DIRS = ['.pxs-gen', 'public/rigs', 'packages/workspace/rigs'];
 const MAX_SCAN_DEPTH = 4;
 const MAX_WORKSPACE_RIGS = 50;
+const MAX_SCAN_ENTRIES = 5000;
+const MAX_SCAN_DIRS = 200;
+const MAX_SCAN_FILES = 200;
+const MAX_SCAN_BYTES = 50 * 1024 * 1024;
+const MAX_IDENTIFIER_CHARS = 80;
+const MAX_PATH_CHARS = 200;
+const MAX_ACTION_NAMES = 24;
+const MAX_ACTION_NAME_CHARS = 48;
 
 const RIG_SOURCE_INPUT_SCHEMA = {
   type: 'object',
@@ -182,18 +190,66 @@ function validateStringArgs(args: Record<string, unknown>, keys: string[]): Tool
   return null;
 }
 
+function boundText(value: unknown, maxChars: number): string {
+  const raw = typeof value === 'string' ? value : String(value ?? '');
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (cleaned.length <= maxChars) return cleaned;
+  return `${cleaned.slice(0, Math.max(0, maxChars - 3))}...`;
+}
+
+function boundIdentifier(value: unknown): string {
+  return boundText(value, MAX_IDENTIFIER_CHARS);
+}
+
+function boundPath(value: unknown): string {
+  return boundText(value, MAX_PATH_CHARS);
+}
+
+function boundSource(source: RigLoadSuccess['source']): RigLoadSuccess['source'] {
+  return {
+    kind: source.kind,
+    id: boundIdentifier(source.id),
+    ...(source.path !== undefined ? { path: boundPath(source.path) } : {}),
+    ...(source.label !== undefined ? { label: boundIdentifier(source.label) } : {}),
+  };
+}
+
+function summarizeActions(rig: Record<string, unknown>): { names: string[]; total: number } {
+  const keys = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions as Record<string, unknown>) : [];
+  return {
+    names: keys.slice(0, MAX_ACTION_NAMES).map((name) => boundText(name, MAX_ACTION_NAME_CHARS)),
+    total: keys.length,
+  };
+}
+
+function sanitizeViewport(raw: unknown): Record<string, number> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const viewport = raw as Record<string, unknown>;
+  const out: Record<string, number> = {};
+  for (const key of ['width', 'height', 'baseOffsetY']) {
+    const value = viewport[key];
+    if (typeof value === 'number' && Number.isFinite(value)) out[key] = value;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function summarizeRig(rig: Record<string, unknown>, loaded: RigLoadSuccess): string {
-  const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions as Record<string, unknown>) : [];
+  const { names, total } = summarizeActions(rig);
   const viewport: Record<string, unknown> =
     rig.viewport && typeof rig.viewport === 'object' && !Array.isArray(rig.viewport) ? (rig.viewport as Record<string, unknown>) : {};
+  const width = typeof viewport.width === 'number' && Number.isFinite(viewport.width) ? viewport.width : '?';
+  const height = typeof viewport.height === 'number' && Number.isFinite(viewport.height) ? viewport.height : '?';
+  const actionList = names.length > 0
+    ? names.join(', ') + (total > names.length ? `, ... (+${total - names.length} more)` : '')
+    : 'none';
   const lines = [
-    `PXS-Rig: ${loaded.source.id} (${loaded.schemaVersion})`,
-    `Source: ${loaded.source.kind}${loaded.source.kind === 'path' ? ` (${loaded.source.path ?? loaded.source.id})` : ` (${loaded.source.id})`}`,
-    `Profile: ${typeof rig.profile === 'string' ? rig.profile : 'unknown'} | Cell: ${typeof rig.cell === 'number' ? rig.cell : 'unknown'} | Viewport: ${typeof viewport.width === 'number' ? viewport.width : '?'}x${typeof viewport.height === 'number' ? viewport.height : '?'}`,
-    `Actions (${actions.length}): ${actions.join(', ') || 'none'}`,
+    `PXS-Rig: ${boundIdentifier(loaded.source.id)} (${loaded.schemaVersion})`,
+    `Source: ${loaded.source.kind}${loaded.source.kind === 'path' ? ` (${boundPath(loaded.source.path ?? loaded.source.id)})` : ` (${boundIdentifier(loaded.source.id)})`}`,
+    `Profile: ${boundText(typeof rig.profile === 'string' ? rig.profile : 'unknown', MAX_IDENTIFIER_CHARS)} | Cell: ${typeof rig.cell === 'number' && Number.isFinite(rig.cell) ? rig.cell : 'unknown'} | Viewport: ${width}x${height}`,
+    `Actions (${total}): ${actionList}`,
     `Bytes: ${loaded.bytes}`,
   ];
-  if (loaded.source.label) lines.push(`Label: ${loaded.source.label}`);
+  if (loaded.source.label) lines.push(`Label: ${boundIdentifier(loaded.source.label)}`);
   return lines.join('\n');
 }
 
@@ -214,16 +270,17 @@ function callPreviewRig(args: Record<string, unknown>, ctx: ToolCallContext): To
   const loaded = loadRigArgs(args, ctx);
   if (!loaded.ok) return errorResult(loaded.code, loaded.message);
   const { rig } = loaded;
-  const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions as Record<string, unknown>) : [];
+  const { names, total } = summarizeActions(rig);
   return textResult(summarizeRig(rig, loaded), {
-    rigId: loaded.source.id,
+    rigId: boundIdentifier(loaded.source.id),
     schemaVersion: loaded.schemaVersion,
-    profile: typeof rig.profile === 'string' ? rig.profile : null,
-    cell: typeof rig.cell === 'number' ? rig.cell : null,
-    viewport: rig.viewport ?? null,
-    actions,
+    profile: typeof rig.profile === 'string' ? boundIdentifier(rig.profile) : null,
+    cell: typeof rig.cell === 'number' && Number.isFinite(rig.cell) ? rig.cell : null,
+    viewport: sanitizeViewport(rig.viewport),
+    actions: names,
+    actionCount: total,
     bytes: loaded.bytes,
-    source: loaded.source,
+    source: boundSource(loaded.source),
     resourceUri: UI_RESOURCE_URIS.previewCard,
     defaultRigId: DEFAULT_RIG_ID,
   });
@@ -241,10 +298,10 @@ function callReadRig(args: Record<string, unknown>, ctx: ToolCallContext): ToolC
     ? `${summarizeRig(loaded.rig, loaded)}\nFull rig JSON is in structuredContent.rig.`
     : `${summarizeRig(loaded.rig, loaded)}\nFull rig JSON is omitted for non-UI peers.`;
   return textResult(summary, {
-    id: loaded.source.id,
+    id: boundIdentifier(loaded.source.id),
     schemaVersion: loaded.schemaVersion,
     bytes: loaded.bytes,
-    source: loaded.source,
+    source: boundSource(loaded.source),
     ...(includeRig ? { rig: loaded.rig } : {}),
   });
 }
@@ -288,9 +345,9 @@ function listBuiltinRigs(pluginRoot: string): BuiltinRigSummary[] {
     const candidate = entry as Record<string, unknown>;
     if (typeof candidate.id !== 'string' || candidate.id.length === 0) continue;
     rigs.push({
-      id: candidate.id,
-      label: typeof candidate.label === 'string' ? candidate.label : candidate.id,
-      ...(typeof candidate.profile === 'string' ? { profile: candidate.profile } : {}),
+      id: boundIdentifier(candidate.id),
+      label: boundIdentifier(typeof candidate.label === 'string' ? candidate.label : candidate.id),
+      ...(typeof candidate.profile === 'string' ? { profile: boundIdentifier(candidate.profile) } : {}),
       ...(candidate.default === true ? { default: true } : {}),
     });
   }
@@ -337,11 +394,27 @@ function resolveWorkspaceDir(
   return { ok: true, root: realRoot, dir: realDir };
 }
 
-function scanWorkspaceRigs(scan: { root: string; dir: string }, workspaceRoot: string): WorkspaceRigSummary[] {
+interface ScanBudget {
+  entries: number;
+  dirs: number;
+  files: number;
+  bytes: number;
+}
+
+function scanWorkspaceRigs(
+  scan: { root: string; dir: string },
+  workspaceRoot: string,
+  options: { includePxsGen?: boolean; budget?: ScanBudget } = {},
+): WorkspaceRigSummary[] {
   const rigs: WorkspaceRigSummary[] = [];
+  const budget: ScanBudget = options.budget || { entries: 0, dirs: 0, files: 0, bytes: 0 };
+  const includePxsGen = options.includePxsGen === true;
   const pending: Array<{ dir: string; depth: number }> = [{ dir: scan.dir, depth: 0 }];
-  while (pending.length > 0 && rigs.length < MAX_WORKSPACE_RIGS) {
+  let capped = false;
+  while (pending.length > 0 && rigs.length < MAX_WORKSPACE_RIGS && !capped) {
+    if (budget.dirs >= MAX_SCAN_DIRS) break;
     const current = pending.pop()!;
+    budget.dirs++;
     let entries: Dirent[];
     try {
       entries = readdirSync(current.dir, { withFileTypes: true });
@@ -351,7 +424,13 @@ function scanWorkspaceRigs(scan: { root: string; dir: string }, workspaceRoot: s
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       if (rigs.length >= MAX_WORKSPACE_RIGS) break;
-      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      if (budget.entries >= MAX_SCAN_ENTRIES) {
+        capped = true;
+        break;
+      }
+      budget.entries++;
+      const keepPxsGen = includePxsGen && entry.name === '.pxs-gen';
+      if (!keepPxsGen && (entry.name.startsWith('.') || entry.name === 'node_modules')) continue;
       const full = join(current.dir, entry.name);
       if (entry.isDirectory()) {
         if (current.depth < MAX_SCAN_DEPTH) pending.push({ dir: full, depth: current.depth + 1 });
@@ -362,15 +441,31 @@ function scanWorkspaceRigs(scan: { root: string; dir: string }, workspaceRoot: s
       if (!RIG_SCAN_EXTENSIONS.some((extension) => lower.endsWith(extension))) continue;
       const relPath = relative(scan.root, full);
       if (relPath.length === 0 || relPath.startsWith('..') || isAbsolute(relPath)) continue;
+      if (budget.files >= MAX_SCAN_FILES) {
+        capped = true;
+        break;
+      }
+      let fileSize: number;
+      try {
+        fileSize = statSync(full).size;
+      } catch {
+        continue;
+      }
+      if (budget.bytes + fileSize > MAX_SCAN_BYTES) {
+        capped = true;
+        break;
+      }
+      budget.files++;
+      budget.bytes += fileSize;
       const loaded = loadRigSource({ path: relPath, workspaceRoot });
       // Invalid schema/JSON, oversize files, and escaping symlinks are skipped during scans.
       if (!loaded.ok) continue;
       rigs.push({
-        id: loaded.source.id,
-        path: relPath,
+        id: boundIdentifier(loaded.source.id),
+        path: boundPath(relPath),
         schemaVersion: loaded.schemaVersion,
         bytes: loaded.bytes,
-        ...(loaded.source.label ? { label: loaded.source.label } : {}),
+        ...(loaded.source.label ? { label: boundIdentifier(loaded.source.label) } : {}),
       });
     }
   }
@@ -380,8 +475,8 @@ function scanWorkspaceRigs(scan: { root: string; dir: string }, workspaceRoot: s
 
 function summarizeWorkspaceRig(loaded: RigLoadSuccess, path: string): WorkspaceRigSummary {
   return {
-    id: loaded.source.id,
-    path,
+    id: boundIdentifier(loaded.source.id),
+    path: boundPath(path),
     schemaVersion: loaded.schemaVersion,
     bytes: loaded.bytes,
   };
@@ -391,6 +486,7 @@ function scanDefaultWorkspaceRigs(workspaceRoot: string): WorkspaceRigSummary[] 
   const rigs: WorkspaceRigSummary[] = [];
   const seenPaths = new Set<string>();
   const seenDirs = new Set<string>();
+  const budget: ScanBudget = { entries: 0, dirs: 0, files: 0, bytes: 0 };
   for (const relDir of DEFAULT_WORKSPACE_SCAN_DIRS) {
     let resolved: { ok: true; root: string; dir: string } | RigLoadFailure;
     try {
@@ -400,7 +496,7 @@ function scanDefaultWorkspaceRigs(workspaceRoot: string): WorkspaceRigSummary[] 
     }
     if (!resolved.ok || seenDirs.has(resolved.dir)) continue;
     seenDirs.add(resolved.dir);
-    for (const rig of scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, workspaceRoot)) {
+    for (const rig of scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, workspaceRoot, { budget })) {
       if (seenPaths.has(rig.path)) continue;
       seenPaths.add(rig.path);
       rigs.push(rig);
@@ -431,7 +527,7 @@ function callOpenStudio(args: Record<string, unknown>, ctx: ToolCallContext): To
     if (err) return err;
     const resolved = resolveWorkspaceDir(args.dir as string, ctx.workspaceRoot);
     if (!resolved.ok) return errorResult(resolved.code, resolved.message);
-    workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot);
+    workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot, { includePxsGen: true });
   } else {
     workspaceRigs = scanDefaultWorkspaceRigs(ctx.workspaceRoot);
   }
@@ -440,14 +536,15 @@ function callOpenStudio(args: Record<string, unknown>, ctx: ToolCallContext): To
     workspaceRigs = [focused, ...workspaceRigs.filter((rig) => rig.path !== focused.path)];
   }
   const builtinRigs = listBuiltinRigs(ctx.pluginRoot);
+  const builtinShown = builtinRigs.slice(0, 12).map((rig) => rig.id).join(', ') || 'none';
   const lines = [
     'PXS Studio is ready in the side panel (aux_pane) and full page (global).',
     `Resource: ${UI_RESOURCE_URIS.studio}`,
-    `Built-in demo rigs (${builtinRigs.length}): ${builtinRigs.map((rig) => rig.id).join(', ') || 'none'} (default ${DEFAULT_RIG_ID}).`,
+    `Built-in demo rigs (${builtinRigs.length}): ${builtinShown}${builtinRigs.length > 12 ? ', ...' : ''} (default ${DEFAULT_RIG_ID}).`,
   ];
   if (focus) lines.push(`Focused rig: ${focus.path}`);
   if (explicitDir) {
-    lines.push(`Workspace rig directory: ${args.dir} (${workspaceRigs.length} rig(s))`);
+    lines.push(`Workspace rig directory: ${boundPath(args.dir)} (${workspaceRigs.length} rig(s))`);
   } else {
     lines.push(`Workspace rigs auto-scanned from ${DEFAULT_WORKSPACE_SCAN_DIRS.join(', ')} (${workspaceRigs.length} rig(s)).`);
   }
@@ -460,9 +557,9 @@ function callOpenStudio(args: Record<string, unknown>, ctx: ToolCallContext): To
     entrypoints: ['aux_pane', 'global'],
     builtinRigs,
     workspaceRigs,
-    ...(focus ? { rig: focus } : {}),
-    ...(typeof args.path === 'string' ? { path: args.path } : {}),
-    ...(typeof args.dir === 'string' ? { dir: args.dir } : {}),
+    ...(focus ? { focus } : {}),
+    ...(typeof args.path === 'string' ? { path: boundPath(args.path) } : {}),
+    ...(typeof args.dir === 'string' ? { dir: boundPath(args.dir) } : {}),
   });
 }
 
@@ -479,21 +576,22 @@ function callListRigs(args: Record<string, unknown>, ctx: ToolCallContext): Tool
     if (err) return err;
     const resolved = resolveWorkspaceDir(args.dir as string, ctx.workspaceRoot);
     if (!resolved.ok) return errorResult(resolved.code, resolved.message);
-    workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot);
+    workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot, { includePxsGen: true });
   } else {
     workspaceRigs = scanDefaultWorkspaceRigs(ctx.workspaceRoot);
   }
   const builtinRigs = listBuiltinRigs(ctx.pluginRoot);
+  const builtinShown = builtinRigs.slice(0, 12).map((rig) => rig.id).join(', ') || 'none';
   const lines = [
-    `Built-in demo rigs (${builtinRigs.length}): ${builtinRigs.map((rig) => rig.id).join(', ') || 'none'}.`,
+    `Built-in demo rigs (${builtinRigs.length}): ${builtinShown}${builtinRigs.length > 12 ? ', ...' : ''}.`,
     explicitDir
-      ? `Workspace rigs (${workspaceRigs.length}) in ${args.dir}.`
+      ? `Workspace rigs (${workspaceRigs.length}) in ${boundPath(args.dir)}.`
       : `Workspace rigs (${workspaceRigs.length}) auto-scanned from ${DEFAULT_WORKSPACE_SCAN_DIRS.join(', ')}.`,
   ];
   return textResult(lines.join('\n'), {
     builtinRigs,
     workspaceRigs,
-    ...(typeof args.dir === 'string' ? { dir: args.dir } : {}),
+    ...(typeof args.dir === 'string' ? { dir: boundPath(args.dir) } : {}),
   });
 }
 
@@ -509,7 +607,7 @@ function callViewRigFile(args: Record<string, unknown>): ToolCallResult {
     if (typeof raw.name !== 'string' || raw.name.length === 0 || typeof raw.resourceUri !== 'string' || raw.resourceUri.length === 0) {
       return errorResult('INVALID_INPUT', 'file must include string name and resourceUri');
     }
-    file = { name: raw.name, resourceUri: raw.resourceUri };
+    file = { name: boundPath(raw.name), resourceUri: boundText(raw.resourceUri, 512) };
   }
   const text = file
     ? `PXS-Rig Viewer is ready for ${file.name} (${RIG_SCHEMA}).`

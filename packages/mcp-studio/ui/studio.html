@@ -378,6 +378,7 @@
     builtinRigs: [],
     workspaceRigs: [],
     dir: null,
+    dirError: null,
     focusPath: null,
     listRequested: false,
     loaded: false,
@@ -482,6 +483,15 @@
     els.status.classList.toggle('error', Boolean(isError));
   }
 
+  function safeIdentifier(value, max) {
+    const text = String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return text.length > max ? text.slice(0, max - 3) + '...' : text;
+  }
+
+  function liveStatus() {
+    return state.dirError ? 'Directory scan error: ' + state.dirError + ' — showing built-in demo rigs.' : 'Live preview';
+  }
+
   function sendSizeChanged() {
     const rect = els.app.getBoundingClientRect();
     const width = Math.ceil(rect.width) || Math.ceil(document.documentElement.scrollWidth) || 360;
@@ -554,8 +564,18 @@
     try {
       const args = {};
       if (state.dir) args.dir = state.dir;
-      const result = await request('tools/call', { name: 'pxs_list_rigs', arguments: args });
+      let result = await request('tools/call', { name: 'pxs_list_rigs', arguments: args });
+      let dirError = null;
+      if (result && result.isError && args.dir) {
+        dirError = result.content && result.content[0] && typeof result.content[0].text === 'string'
+          ? result.content[0].text
+          : 'directory scan failed';
+        result = await request('tools/call', { name: 'pxs_list_rigs', arguments: {} });
+      }
       if (!result || result.isError) return;
+      state.dirError = dirError;
+      if (dirError) setStatus(liveStatus(), true);
+      else if (state.rig) setStatus(liveStatus(), false);
       const sc = result.structuredContent && typeof result.structuredContent === 'object' ? result.structuredContent : {};
       applyListings(sc.builtinRigs, sc.workspaceRigs);
     } catch (error) {
@@ -686,6 +706,11 @@
       state.loading = false;
       state.rig = null;
       state.loaded = false;
+      if (player) {
+        player.pause();
+        player.stop();
+        player = null;
+      }
       setStatus('Error: ' + (error && error.message ? error.message : 'failed to load rig'), true);
     }
   }
@@ -790,8 +815,8 @@
   }
 
   function currentRigId() {
-    if (state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0) return state.rig.id;
-    if (state.source && typeof state.source.id === 'string' && state.source.id.length > 0) return state.source.id;
+    if (state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0) return safeIdentifier(state.rig.id, 64) || DEFAULT_RIG_ID;
+    if (state.source && typeof state.source.id === 'string' && state.source.id.length > 0) return safeIdentifier(state.source.id, 64) || DEFAULT_RIG_ID;
     return DEFAULT_RIG_ID;
   }
 
@@ -804,10 +829,10 @@
     }
     const snippet = PXSPlayer.buildIntegrationSnippet({
       id: currentRigId(),
-      action: player.actionName || 'idle',
-      direction: player.directionKey || 'S',
-      palette: player.lut,
-      outfit: player.resolvedOutfit() || 'none',
+      action: safeIdentifier(player.actionName || 'idle', 48),
+      direction: safeIdentifier(player.directionKey || 'S', 16),
+      palette: safeIdentifier(player.lut, 16),
+      outfit: safeIdentifier(player.resolvedOutfit() || 'none', 64),
       scale: player.scale,
     });
     state.snippet = snippet;
@@ -828,19 +853,25 @@
       return;
     }
     try {
-      player = new PXSPlayer.RigPlayer(els.canvas, {
-        maxScale: 8,
-        minScale: 1,
-        vfxBank: VFX_BANK,
-        onFrame: onPlayerFrame,
-      });
+      if (!player) {
+        player = new PXSPlayer.RigPlayer(els.canvas, {
+          maxScale: 8,
+          minScale: 1,
+          vfxBank: VFX_BANK,
+          onFrame: onPlayerFrame,
+        });
+      }
       player.showWeapon = Boolean(els.weapon.checked);
       player.showHeadgear = Boolean(els.headgear.checked);
       player.showVfx = Boolean(els.vfx.checked);
       player.flipped = Boolean(state.flipped);
       player.setRig(rig, { lutName: 'original' });
     } catch (error) {
-      player = null;
+      if (player) {
+        player.pause();
+        player.stop();
+        player = null;
+      }
       state.loaded = false;
       setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
       return;
@@ -865,7 +896,7 @@
     setTimelineActive(player.currentFrameIndex());
     updateSnippet();
     player.play();
-    setStatus('Live preview', false);
+    setStatus(liveStatus(), Boolean(state.dirError));
     scheduleSizeChanged();
     sendSizeChanged();
   }
@@ -878,7 +909,7 @@
       state.directionKey = player.directionKey;
       state.lut = player.lut;
       els.play.textContent = player.playing ? 'Pause' : 'Play';
-      setStatus('Live preview', false);
+      setStatus(liveStatus(), Boolean(state.dirError));
       updateSnippet();
     } catch (error) {
       setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
@@ -975,13 +1006,14 @@
   });
 
   function feedbackMessage() {
-    const outfit = player && player.resolvedOutfit() ? player.resolvedOutfit() : 'base';
+    const outfit = player && player.resolvedOutfit() ? safeIdentifier(player.resolvedOutfit(), 64) : 'base';
+    const scale = player && Number.isFinite(Number(player.scale)) ? Math.max(1, Math.min(8, Math.round(Number(player.scale)))) : 1;
     return 'Request redraw: rigId=' + currentRigId()
-      + ' action=' + (state.actionName || 'idle')
-      + ' direction=' + (state.directionKey || 'single')
-      + ' LUT=' + state.lut
+      + ' action=' + safeIdentifier(state.actionName || 'idle', 32)
+      + ' direction=' + safeIdentifier(state.directionKey || 'single', 16)
+      + ' LUT=' + safeIdentifier(state.lut, 16)
       + ' outfit=' + outfit
-      + ' scale=' + (player ? player.scale : 1) + 'x';
+      + ' scale=' + scale + 'x';
   }
 
   function integrateMessage() {

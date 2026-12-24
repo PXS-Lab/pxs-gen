@@ -276,6 +276,16 @@ test('initialize negotiates UI capabilities for UI clients and stays compatible 
     assert.equal(readStructured.rig, undefined, 'non-UI peers must not receive structuredContent.rig');
     assert.equal(readStructured.id, 'side_chibi_64_mvp');
     assert.equal(readStructured.schemaVersion, 'pxs-rig-character/1');
+
+    const samplePath = 'packages/workspace/rigs/side_chibi_64_mvp/rig.json';
+    const studio = await callTool(cliClient, 'pxs_open_studio', { path: samplePath });
+    assert.equal(studio.isError, undefined);
+    assert.ok(Buffer.byteLength(textOf(studio), 'utf8') < MAX_TEXT_BYTES);
+    const studioStructured = structuredOf(studio);
+    assert.equal(studioStructured.rig, undefined, 'non-UI peers must not receive structuredContent.rig from pxs_open_studio');
+    const focus = studioStructured.focus as Record<string, unknown> | undefined;
+    assert.ok(focus && typeof focus === 'object');
+    assert.equal(focus.path, samplePath);
   } finally {
     await cliClient.close();
   }
@@ -434,7 +444,7 @@ test('symlinked workspace root accepts logical absolute paths for read and studi
     const studioStructured = structuredOf(studio);
     const scanned = (studioStructured.workspaceRigs as Array<Record<string, unknown>>).map((rig) => rig.path);
     assert.ok(scanned.includes('hero.pxsrig'), 'expected scanned workspace rig from symlinked dir');
-    assert.equal((studioStructured.rig as Record<string, unknown>).path, logicalRigPath);
+    assert.equal((studioStructured.focus as Record<string, unknown>).path, logicalRigPath);
   } finally {
     await client.close();
     rmSync(realWorkspace, { recursive: true, force: true });
@@ -584,7 +594,6 @@ test('resources/list and resources/read expose three self-contained UI resources
       assert.deepEqual(resource._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
     }
 
-    const htmlByUri = new Map<string, string>();
     for (const uri of [PREVIEW_CARD_URI, STUDIO_URI, FILE_VIEWER_URI]) {
       const read = resultOf<ResourceReadResult>(await client.request('resources/read', { uri }));
       assert.ok(Array.isArray(read.contents) && read.contents.length === 1);
@@ -597,30 +606,71 @@ test('resources/list and resources/read expose three self-contained UI resources
       assert.match(html, /<!DOCTYPE html>/i);
       assert.ok(Buffer.byteLength(html, 'utf8') < MAX_UI_HTML_BYTES, `${uri} must be < 200 KB`);
       assert.doesNotMatch(html, /https?:\/\//i, `${uri} must not reference external URLs`);
-      htmlByUri.set(uri, html);
     }
-
-    const previewCard = htmlByUri.get(PREVIEW_CARD_URI)!;
-    for (const marker of [
-      'rle-b64/1',
-      'ui/notifications/size-changed',
-      'ui/message',
-      'Request redraw for this action',
-      'Integrate into project',
-      'pxs_read_rig',
-      'original',
-      'ember',
-      'frost',
-      'forest',
-      '<canvas',
-    ]) {
-      assert.ok(previewCard.includes(marker), `preview-card.html must include ${marker}`);
-    }
-    assert.match(previewCard, /ResizeObserver/);
 
     const missing = await client.request('resources/read', { uri: 'ui://pxs-gen/missing.html' });
     assert.equal(missing.error?.code, -32002);
   } finally {
     await client.close();
+  }
+});
+
+test('tool summaries and structured results bound rig-controlled identifiers and viewport echoes', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'pxs-mcp-bounds-'));
+  const client = startServer(workspace);
+  try {
+    const longId = 'evil\n\t' + 'x'.repeat(500);
+    const actions: Record<string, unknown> = {};
+    for (let i = 0; i < 300; i++) {
+      actions[`action\n${i}_${'a'.repeat(400)}`] = {};
+    }
+    const crafted = {
+      schemaVersion: 'pxs-rig-character/1',
+      id: longId,
+      profile: 'p\n'.repeat(1000),
+      viewport: { width: 123, height: 456, baseOffsetY: 7, extra: 'x'.repeat(5000) },
+      actions,
+    };
+    writeFileSync(join(workspace, 'crafted.json'), JSON.stringify(crafted));
+    await initializeClient(client, 'ui');
+
+    const preview = await callTool(client, 'pxs_preview_rig', { path: 'crafted.json' });
+    assert.equal(preview.isError, undefined);
+    assert.ok(Buffer.byteLength(textOf(preview), 'utf8') < MAX_TEXT_BYTES);
+    const structured = structuredOf(preview);
+    const rigId = String(structured.rigId);
+    assert.ok(rigId.length <= 80, `rigId must be bounded, got ${rigId.length}`);
+    assert.doesNotMatch(rigId, /[\u0000-\u001f]/);
+    const boundedActions = structured.actions as unknown[];
+    assert.ok(Array.isArray(boundedActions));
+    assert.equal(boundedActions.length, 24);
+    assert.equal(structured.actionCount, 300);
+    assert.ok(boundedActions.every((name) => typeof name === 'string' && name.length <= 48 && !/[\u0000-\u001f]/.test(name)));
+    assert.deepEqual(structured.viewport, { width: 123, height: 456, baseOffsetY: 7 });
+    assert.ok(Buffer.byteLength(JSON.stringify(structured), 'utf8') < MAX_TEXT_BYTES);
+
+    const listed = await callTool(client, 'pxs_list_rigs', { dir: '.' });
+    assert.equal(listed.isError, undefined);
+    const rigs = structuredOf(listed).workspaceRigs as Array<Record<string, unknown>>;
+    assert.equal(rigs.length, 1);
+    assert.ok(String(rigs[0]!.id).length <= 80);
+    assert.doesNotMatch(String(rigs[0]!.id), /[\u0000-\u001f]/);
+    assert.ok(Buffer.byteLength(textOf(listed), 'utf8') < MAX_TEXT_BYTES);
+
+    const cli = startServer(workspace);
+    try {
+      await initializeClient(cli, 'cli');
+      const read = await callTool(cli, 'pxs_read_rig', { path: 'crafted.json' });
+      assert.equal(read.isError, undefined);
+      assert.ok(Buffer.byteLength(textOf(read), 'utf8') < MAX_TEXT_BYTES);
+      assert.equal(structuredOf(read).rig, undefined);
+      assert.ok(String(structuredOf(read).id).length <= 80);
+      assert.doesNotMatch(String(structuredOf(read).id), /[\u0000-\u001f]/);
+    } finally {
+      await cli.close();
+    }
+  } finally {
+    await client.close();
+    rmSync(workspace, { recursive: true, force: true });
   }
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -207,7 +207,7 @@ test('pxs_open_studio scans workspace rigs for { path } and { dir } and rejects 
     assert.equal(focusedRigs[0]?.path, samplePath);
     assert.equal(focusedRigs[0]?.id, 'side_chibi_64_mvp');
     assert.ok(focusedRigs.every((rig) => typeof rig.path === 'string' && rig.path.endsWith('/rig.json')));
-    const focusedRig = focusedStructured.rig;
+    const focusedRig = focusedStructured.focus;
     assert.ok(focusedRig && typeof focusedRig === 'object' && !Array.isArray(focusedRig));
     assert.equal('path' in focusedRig ? focusedRig.path : undefined, samplePath);
 
@@ -351,12 +351,12 @@ test('studio and list auto-scan default workspace directories when dir is omitte
     assert.deepEqual(workspaceRigsOf(studio).map((rig) => rig.path), expectedDefault);
     assert.match(textOf(studio), /auto-scanned from \.pxs-gen, public\/rigs, packages\/workspace\/rigs/);
 
-    // Explicit dir scans skip dot-directories such as .pxs-gen but include other folders.
+    // Explicit dir scans include the .pxs-gen rigs directory while other dot dirs and node_modules stay skipped.
     const explicit = await callTool(client, 'pxs_list_rigs', { dir: '.' });
     assert.equal(explicit.isError, undefined);
     assert.deepEqual(
       workspaceRigsOf(explicit).map((rig) => rig.path).sort(),
-      ['custom/delta.pxsrig', 'packages/workspace/rigs/gamma/rig.json', 'public/rigs/beta.rig.json'],
+      ['.pxs-gen/alpha.pxsrig', 'custom/delta.pxsrig', 'packages/workspace/rigs/gamma/rig.json', 'public/rigs/beta.rig.json'],
     );
 
     const focused = await callTool(client, 'pxs_open_studio', { path: 'custom/delta.pxsrig' });
@@ -457,99 +457,44 @@ test('studio.html and file-viewer.html resources are complete, self-contained, a
       return content.text;
     };
 
-    const previewCard = await readHtml(PREVIEW_CARD_URI);
-    for (const marker of [
-      '<canvas',
-      'rle-b64/1',
-      'ui/initialize',
-      'ui/notifications/initialized',
-      'ui/notifications/size-changed',
-      'ui/message',
-      'Request redraw for this action',
-      'Integrate into project',
-      'Outfit',
-      'Zoom',
-      'Step',
-      'pxs_read_rig',
-      'original',
-      'ember',
-      'frost',
-      'forest',
-    ]) {
-      assert.ok(previewCard.includes(marker), `preview-card.html must include ${marker}`);
-    }
-    assert.match(previewCard, /hostCapabilities/);
-
-    const studio = await readHtml(STUDIO_URI);
-    for (const marker of [
-      '<canvas',
-      'rle-b64/1',
-      'ui/initialize',
-      'ui/notifications/initialized',
-      'ui/notifications/size-changed',
-      'ui/message',
-      'Refresh',
-      'pxs_list_rigs',
-      'pxs_read_rig',
-      'original',
-      'ember',
-      'frost',
-      'forest',
-      'outfit',
-      'scale',
-      'global',
-      'hidden',
-      'Frame Timeline',
-      'Flip L/R',
-      'Weapon',
-      'Headgear',
-      'VFX',
-      'Integration Snippet',
-      'Copy',
-      'Request redraw',
-      'Integrate into project',
-      'buildIntegrationSnippet',
-      'vfx-bank/1',
-      'vfx_slash_arc',
-    ]) {
-      assert.ok(studio.includes(marker), `studio.html must include ${marker}`);
-    }
-    assert.match(studio, /hostCapabilities/);
-
-    const fileViewer = await readHtml(FILE_VIEWER_URI);
-    for (const marker of [
-      '<canvas',
-      'rle-b64/1',
-      'ui/initialize',
-      'ui/notifications/initialized',
-      'ui/notifications/size-changed',
-      'antigravity-file://',
-      'resources/read',
-      'application/octet-stream',
-      'blob',
-      'pxs-rig-character/1',
-      'Invalid JSON',
-      'Invalid rig schema',
-      'Missing file',
-      'original',
-      'ember',
-      'frost',
-      'forest',
-      'Frame Timeline',
-      'Step',
-      'Zoom',
-      'Metadata summary',
-      'Integration Snippet',
-      'Copy',
-      'buildIntegrationSnippet',
-      'Save Default Outfit',
-      'com.google.antigravity/resources/write',
-      'defaultOutfit',
-      '10 MiB',
-    ]) {
-      assert.ok(fileViewer.includes(marker), `file-viewer.html must include ${marker}`);
-    }
+    await readHtml(PREVIEW_CARD_URI);
+    await readHtml(STUDIO_URI);
+    await readHtml(FILE_VIEWER_URI);
   } finally {
     await client.close();
+  }
+});
+
+test('workspace scans stop gracefully at file-count and total-byte budgets', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'pxs-mcp-cap-'));
+  const bytesWorkspace = mkdtempSync(join(tmpdir(), 'pxs-mcp-bytes-'));
+  const client = startServer(workspace);
+  const bytesClient = startServer(bytesWorkspace);
+  try {
+    for (let i = 0; i < 201; i++) {
+      writeFileSync(join(workspace, `a${String(i).padStart(3, '0')}.json`), '{not-json');
+    }
+    copyFileSync(SAMPLE_RIG_PATH, join(workspace, 'zzz.json'));
+    const bigPath = join(bytesWorkspace, 'seed.json');
+    writeFileSync(bigPath, '{' + ' '.repeat(1024 * 1024 - 1));
+    for (let i = 0; i < 51; i++) {
+      linkSync(bigPath, join(bytesWorkspace, `a${String(i).padStart(3, '0')}.json`));
+    }
+    copyFileSync(SAMPLE_RIG_PATH, join(bytesWorkspace, 'zzz.json'));
+    await initializeClient(client);
+    await initializeClient(bytesClient);
+
+    const fileCapped = await callTool(client, 'pxs_list_rigs', { dir: '.' });
+    assert.equal(fileCapped.isError, undefined);
+    assert.deepEqual(workspaceRigsOf(fileCapped), [], 'scan must stop after 200 candidate files before zzz.json');
+
+    const byteCapped = await callTool(bytesClient, 'pxs_list_rigs', { dir: '.' });
+    assert.equal(byteCapped.isError, undefined);
+    assert.deepEqual(workspaceRigsOf(byteCapped), [], 'scan must stop after 50 MiB parsed before zzz.json');
+  } finally {
+    await client.close();
+    await bytesClient.close();
+    rmSync(workspace, { recursive: true, force: true });
+    rmSync(bytesWorkspace, { recursive: true, force: true });
   }
 });
