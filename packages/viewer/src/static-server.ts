@@ -1,4 +1,4 @@
-import { constants as fsConstants, existsSync, lstatSync, realpathSync } from 'node:fs';
+import { constants as fsConstants, existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { lstat, open, readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -13,6 +13,10 @@ export interface ViewerServerOptions {
   distDir?: string;
   /** Opt-in slot calibration file; omitted keeps preview strictly read-only. */
   slotsFile?: string;
+  /** Primary user rig file served ahead of built-in demo rigs. */
+  bundlePath?: string;
+  /** Directory scanned (root and one level down) for additional user rigs. */
+  rigsDir?: string;
 }
 
 export interface ViewerServer {
@@ -32,7 +36,7 @@ export interface ViewerSecurityContext {
 }
 
 export type ViewerRequestGate =
-  | { ok: true; route: 'static' | 'favicon' | 'api-slots' }
+  | { ok: true; route: 'static' | 'favicon' | 'api-slots' | 'api-rigs' }
   | { ok: false; status: 403 | 404 | 405; code: 'VIEWER_HOST' | 'VIEWER_ORIGIN' | 'VIEWER_NOT_FOUND' | 'VIEWER_METHOD' };
 
 const VENDOR_SUBPATHS: Record<string, true> = {
@@ -65,6 +69,8 @@ function isKnownPath(pathname: string): boolean {
   return pathname === '/'
     || pathname === '/favicon.ico'
     || pathname === '/api/slots'
+    || pathname === '/api/rigs'
+    || pathname.startsWith('/api/rigs/')
     || pathname.startsWith('/assets/')
     || pathname === '/vendor/index.js'
     || /^\/vendor\/(?:runtime|render-canvas2d)\//.test(pathname);
@@ -98,6 +104,9 @@ export function isAllowedRequest(request: ViewerRequest, context: ViewerSecurity
     return { ok: false, status: 405, code: 'VIEWER_METHOD' };
   }
 
+  if (pathname === '/api/rigs' || pathname.startsWith('/api/rigs/')) {
+    return { ok: true, route: 'api-rigs' };
+  }
   return { ok: true, route: pathname === '/favicon.ico' ? 'favicon' : 'static' };
 }
 
@@ -165,7 +174,8 @@ function contentType(path: string): string {
     case '.html': return 'text/html; charset=utf-8';
     case '.js': return 'text/javascript; charset=utf-8';
     case '.css': return 'text/css; charset=utf-8';
-    case '.json': return 'application/json; charset=utf-8';
+    case '.json':
+    case '.pxsrig': return 'application/json; charset=utf-8';
     case '.svg': return 'image/svg+xml';
     case '.png': return 'image/png';
     case '.wasm': return 'application/wasm';
@@ -245,6 +255,9 @@ interface SlotsFileState {
 
 const MAX_SLOTS_BODY_BYTES = 64 * 1024;
 const MAX_SLOTS_FILE_BYTES = 1024 * 1024;
+const MAX_USER_RIG_BYTES = 10 * 1024 * 1024;
+const USER_RIG_SCHEMA = 'pxs-rig-character/1';
+const RIGS_MANIFEST_SCHEMA = 'pxs-rigs-manifest/1';
 const SLOTS_STORE_SCHEMA = 'pxs-slot-overrides-store/1';
 const RIG_ID_RE = /^[a-z0-9_]{1,64}$/;
 
@@ -256,6 +269,218 @@ function isValidRigId(rigId: string): boolean {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isViewerError(error: unknown, code: string): boolean {
+  return error instanceof Error && 'code' in error && error.code === code;
+}
+
+interface UserRigRecord {
+  id: string;
+  rootReal: string;
+  realPath: string;
+}
+
+function isUserRigCandidateName(name: string): boolean {
+  return name === 'rig.json' || name.endsWith('.rig.json') || name.endsWith('.pxsrig');
+}
+
+function resolveRegularRigPath(requested: string, rootReal?: string): { rootReal: string; realPath: string } {
+  const abs = resolve(requested);
+  try {
+    const parentReal = realpathSync(dirname(abs));
+    const baseRoot = rootReal ?? parentReal;
+    const candidate = join(parentReal, basename(abs));
+    const fromRoot = relative(baseRoot, candidate);
+    if (fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) {
+      throw viewerError('VIEWER_RIG_PATH_INVALID', 'rig path escapes its registered directory');
+    }
+    if (realpathSync(candidate) !== candidate) {
+      throw viewerError('VIEWER_RIG_PATH_INVALID', 'rig file must not be a symbolic link');
+    }
+    const stat = lstatSync(candidate);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw viewerError('VIEWER_RIG_PATH_INVALID', 'rig file must be a regular file');
+    }
+    return { rootReal: baseRoot, realPath: candidate };
+  } catch (error) {
+    if (isViewerError(error, 'VIEWER_RIG_PATH_INVALID')) throw error;
+    throw viewerError('VIEWER_RIG_PATH_INVALID', `cannot access rig file "${requested}"`);
+  }
+}
+
+async function readUserRigBundle(location: { rootReal: string; realPath: string }): Promise<Record<string, unknown>> {
+  try {
+    const [parentReal, currentReal, stat] = await Promise.all([
+      realpath(dirname(location.realPath)),
+      realpath(location.realPath),
+      lstat(location.realPath),
+    ]);
+    const fromRoot = relative(location.rootReal, location.realPath);
+    if (parentReal !== dirname(location.realPath) || currentReal !== location.realPath
+      || stat.isSymbolicLink() || !stat.isFile()
+      || fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) {
+      throw viewerError('VIEWER_RIG_PATH_INVALID', 'rig file identity changed or is not a regular file');
+    }
+    if (stat.size > MAX_USER_RIG_BYTES) {
+      throw viewerError('VIEWER_RIG_TOO_LARGE', 'rig bundle exceeds 10 MiB limit');
+    }
+  } catch (error) {
+    if (isViewerError(error, 'VIEWER_RIG_PATH_INVALID') || isViewerError(error, 'VIEWER_RIG_TOO_LARGE')) throw error;
+    throw viewerError('VIEWER_RIG_PATH_INVALID', 'rig file is no longer accessible');
+  }
+
+  let handle;
+  try {
+    handle = await open(location.realPath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+  } catch {
+    throw viewerError('VIEWER_RIG_PATH_INVALID', 'cannot open rig file safely');
+  }
+  try {
+    const openedStat = await handle.stat();
+    if (!openedStat.isFile()) {
+      throw viewerError('VIEWER_RIG_PATH_INVALID', 'rig path is not a regular file');
+    }
+    if (openedStat.size > MAX_USER_RIG_BYTES) {
+      throw viewerError('VIEWER_RIG_TOO_LARGE', 'rig bundle exceeds 10 MiB limit');
+    }
+    const buffer = await handle.readFile();
+    if (buffer.byteLength > MAX_USER_RIG_BYTES) {
+      throw viewerError('VIEWER_RIG_TOO_LARGE', 'rig bundle exceeds 10 MiB limit');
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(buffer.toString('utf8')) as unknown;
+    } catch {
+      throw viewerError('VIEWER_RIG_INVALID', 'rig bundle is not valid JSON');
+    }
+    if (!isPlainObject(parsed) || parsed.schemaVersion !== USER_RIG_SCHEMA) {
+      throw viewerError('VIEWER_RIG_INVALID', 'rig bundle is not a pxs-rig-character/1 document');
+    }
+    return parsed;
+  } finally {
+    await handle.close();
+  }
+}
+
+interface UserRigCollection {
+  manifest: Record<string, unknown>;
+  allowlist: Map<string, UserRigRecord>;
+}
+
+async function buildUserRigCollection(
+  options: ViewerServerOptions,
+  assetsDir: string,
+): Promise<UserRigCollection> {
+  let builtInRigs: unknown[] = [];
+  for (const dir of [assetsDir, ASSETS_DIR]) {
+    try {
+      const parsed = JSON.parse(await readFile(join(dir, 'rigs-manifest.json'), 'utf8')) as unknown;
+      if (isPlainObject(parsed) && Array.isArray(parsed.rigs)) {
+        builtInRigs = parsed.rigs;
+        break;
+      }
+    } catch {
+      // Try the packaged assets manifest next.
+    }
+  }
+
+  const usedIds = new Set<string>(builtInRigs.map((rig) => (isPlainObject(rig) && typeof rig.id === 'string' ? rig.id : '')));
+  const locations: { location: { rootReal: string; realPath: string }; required: boolean }[] = [];
+  const seenPaths = new Set<string>();
+
+  if (options.bundlePath !== undefined) {
+    const location = resolveRegularRigPath(options.bundlePath);
+    locations.push({ location, required: true });
+    seenPaths.add(location.realPath);
+  }
+
+  if (options.rigsDir !== undefined) {
+    let rigsDirReal: string;
+    try {
+      rigsDirReal = realpathSync(resolve(options.rigsDir));
+      if (!lstatSync(rigsDirReal).isDirectory()) throw new Error('not a directory');
+    } catch {
+      throw viewerError('VIEWER_RIG_PATH_INVALID', `rigs directory does not exist: ${options.rigsDir}`);
+    }
+    const candidatePaths: string[] = [];
+    const collectFrom = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isFile() && isUserRigCandidateName(entry.name)) {
+          candidatePaths.push(join(dir, entry.name));
+        }
+      }
+    };
+    collectFrom(rigsDirReal);
+    for (const entry of readdirSync(rigsDirReal, { withFileTypes: true })) {
+      if (entry.isDirectory()) collectFrom(join(rigsDirReal, entry.name));
+    }
+    candidatePaths.sort((left, right) => {
+      const leftRootRig = basename(left) === 'rig.json' ? 0 : 1;
+      const rightRootRig = basename(right) === 'rig.json' ? 0 : 1;
+      if (leftRootRig !== rightRootRig) return leftRootRig - rightRootRig;
+      return left < right ? -1 : left > right ? 1 : 0;
+    });
+    for (const candidate of candidatePaths) {
+      try {
+        const location = resolveRegularRigPath(candidate, rigsDirReal);
+        if (seenPaths.has(location.realPath)) continue;
+        seenPaths.add(location.realPath);
+        locations.push({ location, required: false });
+      } catch {
+        // Non-regular or escaping entries inside --dir are ignored.
+      }
+    }
+  }
+
+  const records: { record: UserRigRecord; parsed: Record<string, unknown> }[] = [];
+  for (const item of locations) {
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = await readUserRigBundle(item.location);
+    } catch (error) {
+      if (item.required) throw error;
+      continue;
+    }
+    const baseId = typeof parsed.id === 'string' ? parsed.id : '';
+    if (!isValidRigId(baseId)) {
+      if (item.required) throw viewerError('VIEWER_RIG_INVALID', `rig bundle has invalid id: ${String(parsed.id)}`);
+      continue;
+    }
+    let id = baseId;
+    for (let suffix = 1; usedIds.has(id); suffix += 1) {
+      const suffixText = suffix === 1 ? '_user' : `_user_${suffix}`;
+      id = `${baseId.slice(0, 64 - suffixText.length)}${suffixText}`;
+    }
+    usedIds.add(id);
+    records.push({ record: { id, ...item.location }, parsed });
+  }
+
+  const userManifest = records.map(({ record, parsed }, index) => {
+    const label = typeof parsed.label === 'string' && parsed.label.length > 0 ? parsed.label : String(parsed.id);
+    return {
+      id: record.id,
+      profile: typeof parsed.profile === 'string' ? parsed.profile : '',
+      label,
+      data: `/api/rigs/${encodeURIComponent(record.id)}`,
+      ...(index === 0 ? { default: true } : {}),
+    };
+  });
+  const builtIns = userManifest.length === 0
+    ? builtInRigs
+    : builtInRigs.map((rig) => {
+      if (!isPlainObject(rig)) return rig;
+      const copy = { ...rig };
+      delete copy.default;
+      return copy;
+    });
+
+  const allowlist = new Map<string, UserRigRecord>();
+  for (const { record } of records) allowlist.set(record.id, record);
+  return {
+    manifest: { schemaVersion: RIGS_MANIFEST_SCHEMA, rigs: [...userManifest, ...builtIns] },
+    allowlist,
+  };
 }
 
 function parseSlotsStore(raw: unknown): Record<string, SlotOverrides> {
@@ -415,6 +640,7 @@ export async function createViewerServer(options: ViewerServerOptions = {}): Pro
     throw viewerError('VIEWER_DIST_MISSING', `viewer build is missing ${join(distDir, 'runtime/src/index.js')}`);
   }
   const layout = resolveLayout(distDir);
+  const rigCollection = await buildUserRigCollection(options, layout.assetsDir);
   const requestedPort = options.port ?? 4173;
   const slotsState = options.slotsFile === undefined ? null : resolveSlotsFile(options.slotsFile);
   let closePromise: Promise<void> | undefined;
@@ -456,8 +682,43 @@ export async function createViewerServer(options: ViewerServerOptions = {}): Pro
       }
       return;
     }
+    if (gate.route === 'api-rigs') {
+      await handleRigsApi(request, response);
+      return;
+    }
     const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
     await serveStatic(response, pathname, request.method === 'HEAD', layout);
+  }
+
+  async function handleRigsApi(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+    if (pathname === '/api/rigs') {
+      sendJson(response, 200, rigCollection.manifest);
+      return;
+    }
+    let id: string;
+    try {
+      id = decodeURIComponent(pathname.slice('/api/rigs/'.length));
+    } catch {
+      sendJson(response, 404, { code: 'VIEWER_NOT_FOUND' });
+      return;
+    }
+    const record = id.length > 0 && !id.includes('/') ? rigCollection.allowlist.get(id) : undefined;
+    if (record === undefined) {
+      sendJson(response, 404, { code: 'VIEWER_NOT_FOUND' });
+      return;
+    }
+    try {
+      const bundle = await readUserRigBundle(record);
+      sendJson(response, 200, bundle);
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? String(error.code) : '';
+      const message = error instanceof Error ? error.message : String(error);
+      if (code === 'VIEWER_RIG_TOO_LARGE') sendJson(response, 413, { code, message });
+      else if (code === 'VIEWER_RIG_INVALID') sendJson(response, 400, { code, message });
+      else if (code === 'VIEWER_RIG_PATH_INVALID') sendJson(response, 403, { code, message });
+      else sendJson(response, 500, { code: 'VIEWER_INTERNAL', message });
+    }
   }
 
   async function handleSlotsApi(request: IncomingMessage, response: ServerResponse): Promise<void> {

@@ -166,6 +166,27 @@ test('serves the rigs manifest and bundle assets from /assets', async (t) => {
   assert.ok(JSON.parse(bundleResponse.body).actions);
 });
 
+test('serves .pxsrig rig bundles from /assets as application/json', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-viewer-pxsrig-'));
+  const distDir = join(root, 'dist');
+  let server: ViewerServer | undefined;
+  t.after(async () => {
+    await server?.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  await mkdir(join(distDir, 'vendor', 'runtime', 'src'), { recursive: true });
+  await writeFile(join(distDir, 'vendor', 'runtime', 'src', 'index.js'), 'export {};\n', 'utf8');
+  await mkdir(join(distDir, 'assets'), { recursive: true });
+  await writeFile(join(distDir, 'index.html'), '<!doctype html>\n', 'utf8');
+  const bundle = '{"schemaVersion":"pxs-rig-character/1"}';
+  await writeFile(join(distDir, 'assets', 'user.pxsrig'), bundle, 'utf8');
+  server = await createViewerServer({ distDir, port: 0 });
+  const response = await rawRequest(server.port, '/assets/user.pxsrig');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers['content-type'], 'application/json; charset=utf-8');
+  assert.equal(response.body, bundle);
+});
+
 test('GET and HEAD are the only served methods', async (t) => {
   const { server } = await makeServer(t);
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {

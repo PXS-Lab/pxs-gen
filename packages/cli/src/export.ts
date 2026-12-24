@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import {
@@ -94,7 +94,7 @@ export function parseExportArgs(args: readonly string[]): ExportRequest {
   const target = positionals[0]!;
 
   return {
-    source: target.endsWith('.json') ? { kind: 'bundle', path: target } : { kind: 'workspace', path: target },
+    source: target.endsWith('.json') || target.endsWith('.pxsrig') ? { kind: 'bundle', path: target } : { kind: 'workspace', path: target },
     options: {
       out,
       formats,
@@ -113,8 +113,32 @@ export function parseExportArgs(args: readonly string[]): ExportRequest {
   };
 }
 
+async function resolveWorkspaceBundle(dir: string): Promise<string> {
+  const preferred = join(dir, 'rig.json');
+  try {
+    await stat(preferred);
+    return preferred;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw new CliError('INPUT_INVALID', `cannot read rig bundle "${preferred}": ${error instanceof Error ? error.message : String(error)}`, null, 2);
+    }
+  }
+  const entries = await readdir(dir, { withFileTypes: true }).catch((error: unknown) => {
+    throw new CliError('INPUT_INVALID', `cannot read rig bundle "${preferred}": ${error instanceof Error ? error.message : String(error)}`, null, 2);
+  });
+  const candidates = entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.pxsrig'))
+    .map((entry) => entry.name)
+    .sort();
+  if (candidates.length === 1) return join(dir, candidates[0]!);
+  if (candidates.length === 0) {
+    throw new CliError('INPUT_INVALID', `no rig bundle found in "${dir}": expected rig.json or a single top-level *.pxsrig; pass the explicit bundle file path`, null, 2);
+  }
+  throw new CliError('INPUT_INVALID', `multiple .pxsrig bundles found in "${dir}" (${candidates.join(', ')}); pass the explicit bundle file path`, null, 2);
+}
+
 async function rigSourcePath(source: ExportRequest['source']): Promise<string> {
-  const candidate = source.kind === 'bundle' ? source.path : join(source.path, 'rig.json');
+  const candidate = source.kind === 'bundle' ? source.path : await resolveWorkspaceBundle(source.path);
   let text: string;
   try {
     text = await readFile(candidate, 'utf8');

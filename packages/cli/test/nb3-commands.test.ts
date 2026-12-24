@@ -1025,3 +1025,20 @@ test('AC-9 rig maps missing compile assets to INPUT_INVALID without writing outp
   assertFailure(child, { codes: ['INPUT_INVALID'], message: /cannot compile rig/ });
   assert.equal(existsSync(output), false, 'failed compile writes no output file');
 });
+
+test('rig stats and transcode accept .pxsrig inputs and outputs', (t) => {
+  const root = makeTemp(t, 'pxs-cli-rig-pxsrig-');
+  const source = readFileSync(join(REPO_ROOT, 'packages/workspace/rigs/cozy_48_pilot/rig.json'));
+  const input = join(root, 'cozy_48_pilot.pxsrig');
+  writeFileSync(input, source);
+
+  const stats = assertSuccess(runCli(['rig', 'stats', input])) as { id: string; bytes: number };
+  assert.equal(stats.id, 'cozy_48_pilot');
+  assert.equal(stats.bytes, source.byteLength);
+
+  const out = join(root, 'out', 'cozy.pxsrig');
+  assertSuccess(runCli(['rig', 'transcode', input, '--codec', 'raw-b64/1', '--out', out]));
+  const bundle = readJson<RigCharacterBundle>(out);
+  assert.equal(bundle.schemaVersion, 'pxs-rig-character/1');
+  assert.equal(bundle.id, 'cozy_48_pilot');
+});

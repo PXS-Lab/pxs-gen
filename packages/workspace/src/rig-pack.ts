@@ -19,6 +19,9 @@ import {
   type RawActionInput,
   type RawOutfitInput,
   type RigCharacterBundle,
+  type RigTelemetry,
+  type SerializedActionDirection,
+  type SerializedLayerSet,
 } from './rig-pipeline.ts';
 import { RIG_PROFILES, getRigProfile, type RigProfile, type RigProfileId } from './rig-profile.ts';
 
@@ -35,13 +38,17 @@ export interface RigPackSummary {
 }
 
 export interface RigPackOptions {
-  id: string;
-  profile: string;
+  /** Character id; required unless `base` supplies it. */
+  id?: string;
+  /** Profile id; required unless `base` supplies it. */
+  profile?: string;
   /** Parsed action inputs, typically from `parseRigPackSpecs`. */
   actions: readonly RawActionInput[];
   out: string;
   outfitId?: string;
   outfitLabel?: string;
+  /** Existing complete bundle to extend incrementally; untouched actions and outfits stay byte-identical. */
+  base?: RigCharacterBundle;
 }
 
 export type RigPackPathResolver = (path: string) => string;
@@ -335,22 +342,11 @@ export function parseRigPackSpecs(
   return actions;
 }
 
-function buildPackOutfit(options: RigPackOptions): RawOutfitInput | undefined {
-  const hasId = options.outfitId !== undefined;
-  const hasLabel = options.outfitLabel !== undefined;
-  if (!hasId && !hasLabel) return undefined;
-  if (hasId && (typeof options.outfitId !== 'string' || options.outfitId.length === 0)) {
-    fail('outfit id must be a non-empty string');
-  }
-  if (hasLabel && (typeof options.outfitLabel !== 'string' || options.outfitLabel.length === 0)) {
-    fail('outfit label must be a non-empty string');
-  }
-  const id = options.outfitId ?? 'outfit';
-  const label = options.outfitLabel ?? id;
+function buildPackOutfit(id: string, label: string, actions: readonly RawActionInput[]): RawOutfitInput {
   const rawPaths: Record<string, string> = {};
   const directionRawPaths: Record<string, Record<string, string | readonly string[]>> = {};
 
-  for (const action of options.actions) {
+  for (const action of actions) {
     if (action.directions !== undefined) {
       const perDirection: Record<string, string | readonly string[]> = {};
       for (const [direction, input] of Object.entries(action.directions)) {
@@ -378,6 +374,149 @@ function buildPackOutfit(options: RigPackOptions): RawOutfitInput | undefined {
     ...(Object.keys(rawPaths).length === 0 ? {} : { rawPaths }),
     ...(Object.keys(directionRawPaths).length === 0 ? {} : { directionRawPaths }),
   };
+}
+
+interface PackOutfitPlan {
+  /** Target outfit only; base outfits not targeted stay untouched in the merged bundle. */
+  outfits: RawOutfitInput[];
+  targetId?: string;
+}
+
+function buildPackOutfits(options: RigPackOptions): PackOutfitPlan {
+  if (options.outfitId !== undefined && (typeof options.outfitId !== 'string' || options.outfitId.length === 0)) {
+    fail('outfit id must be a non-empty string');
+  }
+  if (options.outfitLabel !== undefined && (typeof options.outfitLabel !== 'string' || options.outfitLabel.length === 0)) {
+    fail('outfit label must be a non-empty string');
+  }
+  if (options.base === undefined) {
+    if (options.outfitId === undefined && options.outfitLabel === undefined) return { outfits: [] };
+    const id = options.outfitId ?? 'outfit';
+    const label = options.outfitLabel ?? id;
+    return { outfits: [buildPackOutfit(id, label, options.actions)], targetId: id };
+  }
+
+  const baseOutfits = options.base.outfits;
+  const baseOutfitIds = Object.keys(baseOutfits);
+  let targetId: string | undefined;
+  if (options.outfitId !== undefined) targetId = options.outfitId;
+  else if (options.outfitLabel !== undefined) targetId = 'outfit';
+  else if (baseOutfitIds.length === 1) targetId = baseOutfitIds[0];
+  else if (baseOutfitIds.length > 1) {
+    fail(`base bundle has multiple outfits (${[...baseOutfitIds].sort().join(', ')}); pass --outfit-id to select the target outfit`);
+  }
+  if (targetId === undefined) return { outfits: [] };
+
+  const existing = Object.hasOwn(baseOutfits, targetId) ? baseOutfits[targetId] : undefined;
+  if (existing === undefined) {
+    const supplied = new Set(options.actions.map((action) => action.id));
+    const missing = Object.keys(options.base.actions).filter((actionId) => !supplied.has(actionId)).sort();
+    if (missing.length > 0) {
+      fail(
+        `cannot add complete outfit "${targetId}": no art supplied for bundle action(s) ${missing.join(', ')}; `
+        + 'pass --action for every action in the bundle',
+      );
+    }
+  }
+  const label = options.outfitLabel ?? existing?.label ?? targetId;
+  const built = buildPackOutfit(targetId, label, options.actions);
+  return { outfits: [existing === undefined ? built : { ...existing, ...built }], targetId };
+}
+
+/** Replaces only the target outfit's layer set inside a compiled action's outfit map. */
+function mergePackActionOutfits(
+  baseOutfits: NonNullable<SerializedActionDirection['outfits']>,
+  compiledOutfits: NonNullable<SerializedActionDirection['outfits']> | undefined,
+  targetOutfitId: string,
+): { outfits: Record<string, SerializedLayerSet>; changed: boolean } {
+  const outfits: Record<string, SerializedLayerSet> = { ...baseOutfits };
+  const targetSet = compiledOutfits?.[targetOutfitId];
+  if (targetSet === undefined) return { outfits, changed: false };
+  outfits[targetOutfitId] = targetSet;
+  return { outfits, changed: true };
+}
+
+function mergePackAction(
+  baseAction: RigCharacterBundle['actions'][string],
+  compiledAction: RigCharacterBundle['actions'][string],
+  targetOutfitId: string,
+): RigCharacterBundle['actions'][string] {
+  if (compiledAction.directions !== undefined) {
+    const directions: Record<string, SerializedActionDirection> = { ...compiledAction.directions };
+    for (const [direction, view] of Object.entries(compiledAction.directions)) {
+      const merged = mergePackActionOutfits(
+        baseAction.directions?.[direction]?.outfits ?? {},
+        view.outfits,
+        targetOutfitId,
+      );
+      const { outfits: _compiledOutfits, ...rest } = view;
+      directions[direction] = merged.changed ? { ...rest, outfits: merged.outfits } : rest;
+    }
+    return { ...compiledAction, directions };
+  }
+  const merged = mergePackActionOutfits(baseAction.outfits ?? {}, compiledAction.outfits, targetOutfitId);
+  const { outfits: _compiledOutfits, ...rest } = compiledAction;
+  return merged.changed ? { ...rest, outfits: merged.outfits } : rest;
+}
+
+function validatePackBase(base: RigCharacterBundle): void {
+  if (base === null || typeof base !== 'object' || Array.isArray(base) || base.schemaVersion !== 'pxs-rig-character/1') {
+    fail('base bundle must be a pxs-rig-character/1 document');
+  }
+  if (typeof base.profile !== 'string' || base.profile.length === 0) {
+    fail('base bundle profile must be a non-empty string');
+  }
+  if (!Number.isInteger(base.cell) || base.cell <= 0) {
+    fail('base bundle cell must be a positive integer');
+  }
+  for (const field of ['viewport', 'actions', 'weapons', 'hats', 'outfits', 'telemetry'] as const) {
+    const value: unknown = base[field];
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) fail(`base bundle ${field} must be an object`);
+  }
+  for (const [actionId, action] of Object.entries(base.actions as Record<string, unknown>)) {
+    if (action === null || typeof action !== 'object' || Array.isArray(action)) {
+      fail(`base bundle action "${actionId}" must be an object`);
+    }
+    const actionRecord = action as Record<string, unknown>;
+    if (actionRecord.hairLayers !== undefined) {
+      fail(`base action "${actionId}" contains hairLayers; rig pack --base requires zero hairLayers`);
+    }
+    if (actionRecord.directions !== undefined) {
+      const directions = actionRecord.directions;
+      if (directions === null || typeof directions !== 'object' || Array.isArray(directions)) {
+        fail(`base bundle action "${actionId}" directions must be an object`);
+      }
+      for (const [direction, view] of Object.entries(directions as Record<string, unknown>)) {
+        if (view === null || typeof view !== 'object' || Array.isArray(view)) {
+          fail(`base bundle action "${actionId}" direction "${direction}" must be an object`);
+        }
+        if ((view as Record<string, unknown>).hairLayers !== undefined) {
+          fail(`base action "${actionId}" direction "${direction}" contains hairLayers; rig pack --base requires zero hairLayers`);
+        }
+      }
+    }
+  }
+  for (const [outfitId, info] of Object.entries(base.outfits as Record<string, unknown>)) {
+    if (info === null || typeof info !== 'object' || Array.isArray(info)) {
+      fail(`base bundle outfit "${outfitId}" must be an object`);
+    }
+    if (((info as Record<string, unknown>).composition ?? 'layered') !== 'complete') {
+      fail(`base outfit "${outfitId}" must have composition "complete"`);
+    }
+  }
+}
+
+function mergeLayerAlign(
+  baseAlign: RigTelemetry['layerAlign'],
+  compiledAlign: RigTelemetry['layerAlign'],
+): RigTelemetry['layerAlign'] {
+  if (baseAlign === undefined && compiledAlign === undefined) return undefined;
+  const hair = { ...(baseAlign?.hair ?? {}) };
+  for (const [key, shifts] of Object.entries(compiledAlign?.hair ?? {})) hair[key] = shifts;
+  const outfits: NonNullable<RigTelemetry['layerAlign']>['outfits'] = {};
+  for (const [outfitId, byKey] of Object.entries(baseAlign?.outfits ?? {})) outfits[outfitId] = { ...byKey };
+  for (const [outfitId, byKey] of Object.entries(compiledAlign?.outfits ?? {})) outfits[outfitId] = { ...outfits[outfitId], ...byKey };
+  return { hair, outfits };
 }
 
 function countSerializedLayers(value: unknown): number {
@@ -443,26 +582,79 @@ export async function buildRigPack(
   if (options === null || typeof options !== 'object') {
     fail('buildRigPack options must be an object');
   }
-  if (typeof options.id !== 'string' || options.id.length === 0) {
-    fail('character id must be a non-empty string');
-  }
   if (typeof options.out !== 'string' || options.out.length === 0) {
     fail('output path must be a non-empty string');
   }
-  const profile = resolveProfile(options.profile);
+  if (options.base !== undefined) validatePackBase(options.base);
+  const id = options.id ?? options.base?.id;
+  if (typeof id !== 'string' || id.length === 0) {
+    fail('character id must be a non-empty string');
+  }
+  const profileId = options.profile ?? options.base?.profile;
+  if (typeof profileId !== 'string' || profileId.length === 0) {
+    fail('rig profile must be a non-empty string');
+  }
+  const profile = resolveProfile(profileId);
+  if (options.base !== undefined) {
+    if (options.base.profile !== profile.id) {
+      fail(`base profile "${options.base.profile}" does not match profile "${profile.id}"`);
+    }
+    if (options.base.cell !== profile.cell) {
+      fail(`base cell ${String(options.base.cell)} does not match profile ${profile.id} cell ${profile.cell}`);
+    }
+  }
   if (!Array.isArray(options.actions) || options.actions.length === 0) {
     fail('at least one action is required');
   }
-  const outfit = buildPackOutfit(options);
-  const bundle = await compileRigCharacter({
-    id: options.id,
+  const plan = buildPackOutfits(options);
+  const compileDefaultOutfit = options.base === undefined
+    ? plan.outfits[0]?.id
+    : options.base.defaultOutfit ?? Object.keys(options.base.outfits)[0] ?? plan.outfits[0]?.id;
+  const compiled = await compileRigCharacter({
+    id,
     profile,
     actions: options.actions,
     gear: [],
     baseComposition: 'complete',
     omitHairLayers: true,
-    ...(outfit === undefined ? {} : { outfits: [outfit], defaultOutfit: outfit.id }),
+    ...(plan.outfits.length === 0 ? {} : { outfits: plan.outfits }),
+    ...(compileDefaultOutfit === undefined ? {} : { defaultOutfit: compileDefaultOutfit }),
   });
+  let bundle = compiled;
+  if (options.base !== undefined) {
+    const base = options.base;
+    const mergedOutfits: RigCharacterBundle['outfits'] = { ...base.outfits };
+    for (const outfit of plan.outfits) {
+      const info = compiled.outfits[outfit.id];
+      if (info !== undefined) mergedOutfits[outfit.id] = info;
+    }
+    const mergedActions: RigCharacterBundle['actions'] = { ...base.actions };
+    for (const [actionId, action] of Object.entries(compiled.actions)) {
+      const baseAction = base.actions[actionId];
+      mergedActions[actionId] = baseAction === undefined || plan.targetId === undefined
+        ? action
+        : mergePackAction(baseAction, action, plan.targetId);
+    }
+    const layerAlign = mergeLayerAlign(base.telemetry.layerAlign, compiled.telemetry.layerAlign);
+    const defaultOutfit = base.defaultOutfit ?? compiled.defaultOutfit;
+    bundle = {
+      ...base,
+      id,
+      profile: profile.id,
+      cell: profile.cell,
+      actions: mergedActions,
+      outfits: mergedOutfits,
+      ...(defaultOutfit === undefined ? {} : { defaultOutfit }),
+      telemetry: {
+        ...base.telemetry,
+        extraction: { ...base.telemetry.extraction, ...compiled.telemetry.extraction },
+        gear: base.telemetry.gear,
+        palette: base.telemetry.palette,
+        ...(layerAlign === undefined ? {} : { layerAlign }),
+      },
+      ...(base.slotSchema === undefined && compiled.slotSchema !== undefined ? { slotSchema: compiled.slotSchema } : {}),
+    };
+  }
   const serialized = canonicalStringify(bundle);
   const bytes = Buffer.byteLength(serialized, 'utf8');
   await mkdir(dirname(options.out), { recursive: true });

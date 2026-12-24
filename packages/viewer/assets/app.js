@@ -140,6 +140,78 @@ export async function fetchRigsManifest(fetchImpl = fetch, url = RIGS_MANIFEST_U
     return [{ ...LEGACY_RIG_ENTRY }];
   }
 }
+export const RIGS_API_URL = '/api/rigs';
+export async function fetchStudioRigs(fetchImpl = fetch, apiUrl = RIGS_API_URL, fallbackUrl = RIGS_MANIFEST_URL) {
+  for (const url of [apiUrl, fallbackUrl]) {
+    try {
+      const response = await fetchImpl(url, { cache: 'no-store' });
+      if (!response.ok) continue;
+      return parseRigsManifest(await response.json());
+    } catch {
+      // Try the static manifest next when /api/rigs is unavailable or invalid.
+    }
+  }
+  return [{ ...LEGACY_RIG_ENTRY }];
+}
+
+export const LOCAL_RIG_SCHEMA = 'pxs-rig-character/1';
+export function validateLocalRigBundle(data) {
+  if (data === null || typeof data !== 'object' || Array.isArray(data) || data.schemaVersion !== LOCAL_RIG_SCHEMA) {
+    throw new Error(`Rig must have schemaVersion "${LOCAL_RIG_SCHEMA}"`);
+  }
+  if (data.actions === null || typeof data.actions !== 'object' || Array.isArray(data.actions) || Object.keys(data.actions).length === 0) {
+    throw new Error('Rig bundle has no actions to preview');
+  }
+  return data;
+}
+
+export function parseLocalRigBundle(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('Selected file is not valid JSON');
+  }
+  return validateLocalRigBundle(parsed);
+}
+
+const escapeSnippetAttribute = (value) => String(value)
+  .replace(/&/g, '&amp;')
+  .replace(/"/g, '&quot;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;');
+
+export function buildIntegrationSnippet({ id, action, direction, palette, outfit, scale, src }) {
+  const rigId = String(id ?? 'rig');
+  const source = src || `/api/rigs/${encodeURIComponent(rigId)}`;
+  const domId = `pxs-rig-${rigId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+  const scaleValue = Number.isFinite(Number(scale)) && Number(scale) > 0 ? Number(scale) : 4;
+  const htmlAttrs = [
+    `id="${escapeSnippetAttribute(domId)}"`,
+    `src="${escapeSnippetAttribute(source)}"`,
+    `action="${escapeSnippetAttribute(action)}"`,
+    `direction="${escapeSnippetAttribute(direction)}"`,
+    `palette="${escapeSnippetAttribute(palette)}"`,
+    `outfit="${escapeSnippetAttribute(outfit)}"`,
+    `scale="${escapeSnippetAttribute(scaleValue)}"`,
+  ].join(' ');
+  const mountOptions = [
+    `action: ${JSON.stringify(String(action))}`,
+    `direction: ${JSON.stringify(String(direction))}`,
+    `palette: ${JSON.stringify(String(palette))}`,
+    `outfit: ${JSON.stringify(String(outfit))}`,
+    `scale: ${scaleValue}`,
+  ].join(', ');
+  const js = [
+    "import { loadRig, mountRig } from 'pxs-gen';",
+    `const bundle = await loadRig(${JSON.stringify(source)});`,
+    "const canvas = document.createElement('canvas');",
+    `canvas.id = ${JSON.stringify(`${domId}-canvas`)};`,
+    'document.body.append(canvas);',
+    `mountRig(canvas, bundle, { ${mountOptions} });`,
+  ].join('\n');
+  return { html: `<pxs-rig ${htmlAttrs}></pxs-rig>`, js };
+}
 export const VFX_BANK_URL = './assets/vfx-bank.json';
 const VFX_BANK_UNAVAILABLE_PREFIX = 'VFX bank unavailable: ';
 export function parseVfxBank(data) {
@@ -2002,6 +2074,18 @@ export async function startStudio() {
   const vfxResetButton = byId('vfx-reset-btn');
   const vfxBindings = byId('vfx-bindings');
   const vfxBinderStatus = byId('vfx-binder-status');
+  const openRigButton = byId('open-rig-btn');
+  const rigFileInput = byId('rig-file-input');
+  const rigImportStatus = byId('rig-import-status');
+  const stageDropzone = byId('stage-dropzone');
+  const snippetToggle = byId('snippet-toggle');
+  const snippetPanel = byId('snippet-panel');
+  const snippetHtmlCode = byId('snippet-html');
+  const snippetJsCode = byId('snippet-js');
+  const snippetCopyHtml = byId('snippet-copy-html');
+  const snippetCopyJs = byId('snippet-copy-js');
+  const snippetStatus = byId('snippet-status');
+  let syncSnippet = () => {};
   let vfxBinderRenderedAction = null;
 
   let rafId = null;
@@ -2056,24 +2140,24 @@ export async function startStudio() {
     return { dx, dy, anchor, rotationDeg, layer, scale, active };
   };
 
-  const composeFrame = (stateSnapshot, frameIndex) => {
-    const action = bundle.actions[stateSnapshot.action];
+  const composeFrame = (stateSnapshot, frameIndex, rb = bundle, rvp = vp) => {
+    const action = rb.actions[stateSnapshot.action];
     const { view, mirrored } = resolveActionDirection(action, stateSnapshot.dir);
     const baseStrip = renderSprite(view.strip, stateSnapshot.palette);
-    const baseCell = sliceFrame(baseStrip, frameIndex);
+    const baseCell = sliceFrame(baseStrip, frameIndex, rb.cell);
     const sockets = {};
     for (const [key, socket] of Object.entries(view.sockets?.[frameIndex]?.sockets ?? {})) {
-      sockets[key] = { ...socket, y: socket.y + vp.baseOffsetY };
+      sockets[key] = { ...socket, y: socket.y + rvp.baseOffsetY };
     }
 
-    const loadoutRender = resolveLoadoutAttachments(bundle, stateSnapshot, frameIndex, sockets);
+    const loadoutRender = resolveLoadoutAttachments(rb, stateSnapshot, frameIndex, sockets);
     const { showBangs, showBack, showTop } = loadoutRender.hair;
     const hairSet = view.hairLayers;
     const hairFrame = hairSet?.frames?.[frameIndex] ?? hairSet?.frames?.find((frame) => frame.frame === frameIndex + 1);
     const bangsCell = hairFrame?.hair_bangs && hairSet ? renderLayerSprite(hairFrame.hair_bangs, hairSet, stateSnapshot.palette) : null;
     const backCell = hairFrame?.hair_back && hairSet ? renderLayerSprite(hairFrame.hair_back, hairSet, stateSnapshot.palette) : null;
     const topCell = hairFrame?.hair_top && hairSet ? renderLayerSprite(hairFrame.hair_top, hairSet, stateSnapshot.palette) : null;
-    const outfitInfo = stateSnapshot.outfit !== 'none' ? bundle.outfits?.[stateSnapshot.outfit] : undefined;
+    const outfitInfo = stateSnapshot.outfit !== 'none' ? rb.outfits?.[stateSnapshot.outfit] : undefined;
     const outfitSet = stateSnapshot.outfit !== 'none' ? view.outfits?.[stateSnapshot.outfit] : null;
     const outfitFrame = outfitSet?.frames?.[frameIndex];
     const outfitCell = outfitFrame ? renderLayerSprite(outfitFrame, outfitSet, stateSnapshot.palette) : null;
@@ -2081,9 +2165,9 @@ export async function startStudio() {
     const hairTop = resolveHairTop(stateSnapshot.action, frameIndex);
     const topTransformed = !isCompleteSkin && showTop && hairTop.active && Boolean(topCell);
 
-    const camera = { width: vp.width, height: vp.height, rgba: new Uint8Array(vp.width * vp.height * 4) };
+    const camera = { width: rvp.width, height: rvp.height, rgba: new Uint8Array(rvp.width * rvp.height * 4) };
     const drawCell = (sprite) => {
-      if (sprite) blit(camera, sprite, 0, vp.baseOffsetY);
+      if (sprite) blit(camera, sprite, 0, rvp.baseOffsetY);
     };
     const drawHairTop = () => {
       if (!topCell) return;
@@ -2093,7 +2177,7 @@ export async function startStudio() {
         { anchor, mount: 'headwear' },
         topCell,
         hairTop.dx,
-        vp.baseOffsetY + hairTop.dy,
+        rvp.baseOffsetY + hairTop.dy,
         hairTop.rotationDeg,
         anchor,
         hairTop.scale,
@@ -2119,7 +2203,7 @@ export async function startStudio() {
     const drawVfx = (layer) => {
       for (const vfx of vfxFrames) {
         if (vfx.layer !== layer) continue;
-        const anchor = vfxStageAnchorPosition(vfx.anchor, bundle.cell, vp, sockets);
+        const anchor = vfxStageAnchorPosition(vfx.anchor, rb.cell, rvp, sockets);
         if (!anchor) continue;
         const sprite = sliceFrame(renderSprite(vfx.asset.strip, stateSnapshot.palette), vfx.frame, vfx.asset.cell);
         blit(
@@ -2127,7 +2211,7 @@ export async function startStudio() {
           sprite,
           Math.round(anchor.x - sprite.width / 2 + vfx.offset.x),
           Math.round(anchor.y - sprite.height / 2 + vfx.offset.y),
-          { x: 0, y: vp.baseOffsetY, width: bundle.cell, height: bundle.cell },
+          { x: 0, y: rvp.baseOffsetY, width: rb.cell, height: rb.cell },
         );
       }
     };
@@ -2547,6 +2631,7 @@ export async function startStudio() {
     writeUrl();
     updateSaveUi();
     renderVfxBinder();
+    syncSnippet();
   };
 
   const buildTimeline = () => {
@@ -4524,11 +4609,168 @@ export async function startStudio() {
     setPlaying(state.playing);
   }
 
+  const setRigImportStatus = (message, isError = false) => {
+    if (rigImportStatus) {
+      rigImportStatus.textContent = message;
+      rigImportStatus.classList.toggle('error', isError);
+    }
+    statusLine.classList.toggle('error', isError);
+  };
+
+  const uniqueLocalRigId = (baseId) => {
+    const base = isValidRigId(baseId) ? baseId : 'local_rig';
+    const taken = new Set(rigs.map((rig) => rig.id));
+    if (!taken.has(base)) return base;
+    for (let n = 2; ; n += 1) {
+      const suffix = `_${n}`;
+      const candidate = `${base.slice(0, 64 - suffix.length)}${suffix}`;
+      if (isValidRigId(candidate) && !taken.has(candidate)) return candidate;
+    }
+  };
+
+  const assertLocalRigMountable = (candidate) => {
+    const candidateVp = candidate.viewport;
+    if (
+      !candidateVp || typeof candidateVp !== 'object'
+      || !Number.isInteger(candidateVp.width) || candidateVp.width <= 0 || candidateVp.width > 2048
+      || !Number.isInteger(candidateVp.height) || candidateVp.height <= 0 || candidateVp.height > 2048
+      || !Number.isFinite(candidateVp.baseOffsetY)
+      || !Number.isInteger(candidate.cell) || candidate.cell <= 0 || candidate.cell > 2048
+    ) {
+      throw new Error('invalid cell or viewport dimensions');
+    }
+    const candidateState = createRigState(candidate, false);
+    const { view } = resolveActionDirection(candidate.actions[candidateState.action], candidateState.dir);
+    if (!Array.isArray(view?.sockets) || view.sockets.length === 0) {
+      throw new Error('active view has no frame sockets');
+    }
+    composeFrame(candidateState, 0, candidate, candidateVp);
+  };
+
+  const importLocalRigText = async (text, fileName) => {
+    try {
+      const parsed = parseLocalRigBundle(text);
+      try {
+        assertLocalRigMountable(parsed);
+      } catch (mountError) {
+        throw new Error(`bundle cannot be mounted in Studio: ${mountError instanceof Error ? mountError.message : String(mountError)} (re-export it from pxs-gen)`);
+      }
+      const entryId = uniqueLocalRigId(parsed.id);
+      const label = typeof parsed.label === 'string' && parsed.label.length > 0 ? parsed.label : String(parsed.id ?? fileName);
+      const entry = {
+        id: entryId,
+        profile: typeof parsed.profile === 'string' ? parsed.profile : '',
+        label,
+        data: `/api/rigs/${encodeURIComponent(entryId)}`,
+      };
+      bundleCache.set(entry.id, parsed);
+      rigs.push(entry);
+      if (rigSelect) {
+        const option = el('option', undefined, label);
+        option.value = entry.id;
+        rigSelect.append(option);
+      }
+      if (snippetStatus) snippetStatus.textContent = '';
+      await switchRig(entry.id);
+      setRigImportStatus(`Loaded ${label} from ${fileName}`);
+      return entry;
+    } catch (error) {
+      const message = `Cannot open rig: ${error instanceof Error ? error.message : String(error)}`;
+      setRigImportStatus(message, true);
+      throw error;
+    }
+  };
+
+  const readLocalFileText = (file) => {
+    if (typeof FileReader === 'undefined' && typeof file.text === 'function') return file.text();
+    return new Promise((resolveRead, rejectRead) => {
+      const reader = new FileReader();
+      reader.onload = () => resolveRead(String(reader.result ?? ''));
+      reader.onerror = () => rejectRead(reader.error ?? new Error('FileReader failed'));
+      reader.readAsText(file);
+    });
+  };
+
+  const importLocalRigFile = async (file) => {
+    if (!file) return null;
+    try {
+      const text = await readLocalFileText(file);
+      return await importLocalRigText(text, file.name || 'local rig');
+    } catch {
+      return null;
+    }
+  };
+
+  openRigButton?.addEventListener('click', () => {
+    rigFileInput?.click();
+  });
+  rigFileInput?.addEventListener('change', () => {
+    const file = rigFileInput.files?.[0];
+    if (file) void importLocalRigFile(file);
+    rigFileInput.value = '';
+  });
+  if (stageDropzone) {
+    stageDropzone.addEventListener('dragover', (event) => {
+      event?.preventDefault?.();
+      stageDropzone.classList.add('drag-over');
+    });
+    stageDropzone.addEventListener('dragleave', () => {
+      stageDropzone.classList.remove('drag-over');
+    });
+    stageDropzone.addEventListener('drop', (event) => {
+      event?.preventDefault?.();
+      stageDropzone.classList.remove('drag-over');
+      const file = event?.dataTransfer?.files?.[0];
+      if (file) void importLocalRigFile(file);
+    });
+  }
+
+  const currentIntegrationSnippet = () => buildIntegrationSnippet({
+    id: bundle.id ?? rigEntry?.id ?? 'rig',
+    action: state.action,
+    direction: state.dir,
+    palette: state.palette,
+    outfit: state.outfit,
+    scale: state.zoom,
+    src: rigEntry?.data || undefined,
+  });
+  syncSnippet = () => {
+    if (!state || !bundle) return;
+    const snippet = currentIntegrationSnippet();
+    if (snippetHtmlCode) snippetHtmlCode.textContent = snippet.html;
+    if (snippetJsCode) snippetJsCode.textContent = snippet.js;
+  };
+
+  const copySnippetText = async (kind) => {
+    syncSnippet();
+    const snippet = currentIntegrationSnippet();
+    const text = kind === 'html' ? snippet.html : snippet.js;
+    try {
+      if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+      await navigator.clipboard.writeText(text);
+      if (snippetStatus) snippetStatus.textContent = kind === 'html' ? 'Copied <pxs-rig> HTML snippet' : 'Copied mountRig JS snippet';
+    } catch {
+      if (snippetStatus) snippetStatus.textContent = 'Clipboard unavailable — select and copy the snippet text above.';
+    }
+  };
+
+  snippetToggle?.addEventListener('click', () => {
+    if (!snippetPanel) return;
+    snippetPanel.hidden = !snippetPanel.hidden;
+    snippetToggle.setAttribute('aria-pressed', String(!snippetPanel.hidden));
+    if (!snippetPanel.hidden) {
+      if (snippetStatus) snippetStatus.textContent = '';
+      syncSnippet();
+    }
+  });
+  snippetCopyHtml?.addEventListener('click', () => { void copySnippetText('html'); });
+  snippetCopyJs?.addEventListener('click', () => { void copySnippetText('js'); });
+
   // Initial UI build
   stageCanvas.closest('.stage-panel')?.setAttribute('aria-busy', 'false');
   void loadVfx();
   try {
-    rigs = await fetchRigsManifest();
+    rigs = await fetchStudioRigs();
     const defaultRig = rigs.find((rig) => rig.default === true) ?? rigs[0];
     defaultRigId = defaultRig.id;
     if (rigSelect) {

@@ -111,3 +111,49 @@ test('export rejects unknown options with USAGE and unknown rig actions with ACT
   assert.equal(errorCode(unknown.stderr), 'ACTION_UNKNOWN');
   assert.equal(existsSync(join(root, 'b')), false);
 });
+
+test('rig export accepts .pxsrig bundles and resolves workspace directories with rig.json or one top-level .pxsrig', (t: TestContext) => {
+  const root = tempDir(t);
+  const bundleBytes = readFileSync(RIG_PATH);
+  const bundleText = bundleBytes.toString('utf8');
+
+  const pxsrigPath = join(root, 'cozy_48_pilot.pxsrig');
+  writeFileSync(pxsrigPath, bundleBytes);
+  const direct = assertSuccess(runCli(['export', pxsrigPath, '--out', join(root, 'out-pxsrig'), '--formats', 'manifest']));
+  assert.equal(direct.rigId, 'cozy_48_pilot');
+
+  const singleDir = join(root, 'single-workspace');
+  mkdirSync(join(singleDir, 'nested'), { recursive: true });
+  writeFileSync(join(singleDir, 'cozy_48_pilot.pxsrig'), bundleBytes);
+  writeFileSync(join(singleDir, 'nested', 'ignored.pxsrig'), bundleBytes);
+  const single = assertSuccess(runCli(['export', singleDir, '--out', join(root, 'out-single'), '--formats', 'manifest']));
+  assert.equal(single.rigId, 'cozy_48_pilot', 'directory mode uses the single top-level .pxsrig');
+
+  const preferDir = join(root, 'prefer-workspace');
+  mkdirSync(preferDir, { recursive: true });
+  const variant = { ...(JSON.parse(bundleText) as Record<string, unknown>), id: 'pxsrig_variant' };
+  writeFileSync(join(preferDir, 'rig.json'), bundleBytes);
+  writeFileSync(join(preferDir, 'variant.pxsrig'), JSON.stringify(variant));
+  const preferred = assertSuccess(runCli(['export', preferDir, '--out', join(root, 'out-prefer'), '--formats', 'manifest']));
+  assert.equal(preferred.rigId, 'cozy_48_pilot', 'directory mode prefers rig.json over *.pxsrig');
+
+  const multiDir = join(root, 'multi-workspace');
+  mkdirSync(multiDir, { recursive: true });
+  writeFileSync(join(multiDir, 'a.pxsrig'), bundleBytes);
+  writeFileSync(join(multiDir, 'b.pxsrig'), bundleBytes);
+  const multi = runCli(['export', multiDir, '--out', join(root, 'out-multi')]);
+  assert.equal(multi.status, 2, multi.stderr || multi.stdout);
+  assert.equal(multi.stdout, '');
+  assert.equal(errorCode(multi.stderr), 'INPUT_INVALID');
+  assert.match(multi.stderr, /multiple \.pxsrig/);
+  assert.match(multi.stderr, /explicit/);
+  assert.equal(existsSync(join(root, 'out-multi')), false);
+
+  const emptyDir = join(root, 'empty-workspace');
+  mkdirSync(emptyDir, { recursive: true });
+  const empty = runCli(['export', emptyDir, '--out', join(root, 'out-empty')]);
+  assert.equal(empty.status, 2, empty.stderr || empty.stdout);
+  assert.equal(errorCode(empty.stderr), 'INPUT_INVALID');
+  assert.match(empty.stderr, /explicit/);
+  assert.equal(existsSync(join(root, 'out-empty')), false);
+});

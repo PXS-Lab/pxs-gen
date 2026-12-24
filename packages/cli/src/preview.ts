@@ -10,9 +10,17 @@ import { resolveBundledVfxBankPath } from './vfx-bank-asset.ts';
 import { CliError } from './workspace-commands.ts';
 
 const USAGE = [
-  'Usage: pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]',
+  'Usage: pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>] [--bundle <file>] [--dir <dir>]',
   '       pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]',
 ].join('\n');
+
+const VIEWER_CLI_ERROR_CODES: Record<string, true> = {
+  VIEWER_DIST_MISSING: true,
+  VIEWER_SLOTS_PATH_INVALID: true,
+  VIEWER_RIG_INVALID: true,
+  VIEWER_RIG_PATH_INVALID: true,
+  VIEWER_RIG_TOO_LARGE: true,
+};
 
 interface PreviewServer {
   url: string;
@@ -24,6 +32,7 @@ interface PreviewArgs {
   distDir?: string;
   slotsFile?: string;
   bundle?: string;
+  dir?: string;
   outHtml?: string;
   vfx?: string;
   withDefaultVfx: boolean;
@@ -31,6 +40,7 @@ interface PreviewArgs {
   seenPort: boolean;
   seenDist: boolean;
   seenSlots: boolean;
+  seenDir: boolean;
 }
 
 function usage(message: string): CliError {
@@ -48,7 +58,7 @@ function readFlagValue(args: readonly string[], index: number, flag: string): st
 }
 
 function parsePreviewArgs(args: readonly string[]): PreviewArgs {
-  const parsed: PreviewArgs = { port: 4173, withDefaultVfx: false, seenPort: false, seenDist: false, seenSlots: false };
+  const parsed: PreviewArgs = { port: 4173, withDefaultVfx: false, seenPort: false, seenDist: false, seenSlots: false, seenDir: false };
   const seen = new Set<string>();
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index]!;
@@ -67,6 +77,13 @@ function parsePreviewArgs(args: readonly string[]): PreviewArgs {
       if (parsed.seenSlots) throw usage('duplicate flag --slots-file');
       parsed.seenSlots = true;
       parsed.slotsFile = readFlagValue(args, index, '--slots-file');
+      index += 1;
+      continue;
+    }
+    if (argument === '--dir') {
+      if (parsed.seenDir) throw usage('duplicate flag --dir');
+      parsed.seenDir = true;
+      parsed.dir = readFlagValue(args, index, '--dir');
       index += 1;
       continue;
     }
@@ -172,18 +189,20 @@ async function runPreviewHtml(args: PreviewArgs): Promise<number> {
 
 export async function runPreview(args: readonly string[], optionDistDir?: string): Promise<number> {
   const parsed = parsePreviewArgs(args);
-  const htmlFlagsUsed = parsed.bundle !== undefined
-    || parsed.outHtml !== undefined
-    || parsed.vfx !== undefined
-    || parsed.withDefaultVfx
-    || parsed.title !== undefined;
-  const serverFlagsUsed = parsed.seenPort || parsed.seenDist || parsed.seenSlots;
-  if (htmlFlagsUsed && serverFlagsUsed) {
-    throw usage('cannot mix --out-html preview flags with server flags (--port/--dist/--slots-file)');
+  const htmlOnlyFlagsUsed = parsed.vfx !== undefined || parsed.withDefaultVfx || parsed.title !== undefined;
+  if (parsed.outHtml !== undefined) {
+    if (parsed.seenPort || parsed.seenDist || parsed.seenSlots || parsed.dir !== undefined) {
+      throw usage('cannot mix --out-html preview flags with server flags (--port/--dist/--slots-file/--dir)');
+    }
+    return await runPreviewHtml(parsed);
   }
-  if (htmlFlagsUsed) return await runPreviewHtml(parsed);
+  if (htmlOnlyFlagsUsed) {
+    throw usage(parsed.bundle === undefined
+      ? 'missing required flag --bundle for HTML-only flags (--vfx, --with-default-vfx, --title also require --out-html)'
+      : 'missing required flag --out-html for HTML-only flags (--vfx, --with-default-vfx, --title)');
+  }
 
-  const { port, distDir, slotsFile } = parsed;
+  const { port, distDir, slotsFile, bundle, dir } = parsed;
   const resolvedDistDir = distDir ?? optionDistDir;
   // Load the Viewer lazily so other CLI commands stay independent.
   const { createViewerServer } = await import('@pxs-gen/viewer');
@@ -193,10 +212,12 @@ export async function runPreview(args: readonly string[], optionDistDir?: string
       port,
       ...(resolvedDistDir === undefined ? {} : { distDir: resolvedDistDir }),
       ...(slotsFile === undefined ? {} : { slotsFile }),
+      ...(bundle === undefined ? {} : { bundlePath: bundle }),
+      ...(dir === undefined ? {} : { rigsDir: dir }),
     });
   } catch (error) {
-    if (error instanceof Error && 'code' in error && (error.code === 'VIEWER_DIST_MISSING' || error.code === 'VIEWER_SLOTS_PATH_INVALID')) {
-      throw new CliError(String(error.code), error.message);
+    if (error instanceof Error && 'code' in error && VIEWER_CLI_ERROR_CODES[String(error.code)] === true) {
+      throw new CliError(String(error.code), error.message, null, 1);
     }
     throw error;
   }

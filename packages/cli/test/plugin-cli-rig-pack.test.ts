@@ -482,3 +482,22 @@ test('rig vfx-bank writes the bundled vfx-bank/1 JSON and creates parent directo
     message: /positional arguments/,
   });
 });
+
+test('rig pack writes a .pxsrig output file', (t) => {
+  const root = makeTemp(t, 'pxs-cli-rig-pack-pxsrig-');
+  writeFileSync(join(root, 'side.png'), makeSideSheet());
+  const out = join(root, 'packed.pxsrig');
+  const summary = assertSuccess<PackSummary>(runCli([
+    'rig', 'pack',
+    '--id', 'rig_pack_pxsrig',
+    '--profile', 'side_chibi_64',
+    '--action', 'idle=side.png',
+    '--out', out,
+  ], root));
+  assert.equal(summary.id, 'rig_pack_pxsrig');
+  assert.equal(summary.out, out);
+  assert.ok(existsSync(out), 'pack output .pxsrig must exist');
+  const bundle = JSON.parse(readFileSync(out, 'utf8')) as RigCharacterBundle;
+  assert.equal(bundle.schemaVersion, 'pxs-rig-character/1');
+  assertRleLayers(bundle);
+});

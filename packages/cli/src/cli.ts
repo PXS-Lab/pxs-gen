@@ -20,6 +20,8 @@ const USAGE = [
   '       pxs-gen rig transcode <file> --codec <rle-b64/1|raw-b64/1> --out <file>',
   '       pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>] (default: <id>.rig.json in cwd)',
   '       pxs-gen rig vfx-bank --out <file.json>',
+  '       pxs-gen rig starter --list',
+  '       pxs-gen rig starter --id <rigId> --out <file-or-dir> [--with-vfx]',
   '       pxs-gen export <dir|rig.json> --out <dir> [...]',
 ].join('\n');
 

@@ -21,6 +21,11 @@
       <span class="eyebrow">RIG / TEMPLATE</span>
       <select id="rig-select" aria-label="Rig / template"></select>
     </label>
+    <div class="rig-loader" role="group" aria-label="Load or embed rig">
+      <input id="rig-file-input" type="file" accept=".json,.rig.json,.pxsrig,application/json" hidden>
+      <button id="open-rig-btn" class="btn" type="button">Open .rig.json / .pxsrig</button>
+      <button id="snippet-toggle" class="btn" type="button" aria-pressed="false" aria-controls="snippet-panel">Copy Integration Snippet</button>
+    </div>
     <div class="top-stats" aria-label="Rig summary">
       <div class="stat"><span>Profile</span><strong id="stat-profile">—</strong></div>
       <div class="stat"><span>Cell</span><strong id="stat-cell">—</strong></div>
@@ -61,7 +66,7 @@
         <div id="direction-control" class="segmented direction-control" role="group" aria-label="Direction" hidden></div>
       </div>
 
-      <div class="stage-wrap">
+      <div class="stage-wrap" id="stage-dropzone">
         <div class="stage-paper">
           <div class="paper-ground" aria-hidden="true"></div>
           <canvas id="stage-canvas" width="512" height="640" role="img" aria-label="Animated sprite preview"></canvas>
@@ -73,9 +78,28 @@
             <div class="segmented stage-zoom" id="zoom-list" role="group" aria-label="Zoom"></div>
           </div>
         </div>
+        <p id="rig-import-status" class="micro rig-import-status" role="status" aria-live="polite">Drop a .rig.json or .pxsrig file on the stage to preview it</p>
       </div>
 
       <div class="timeline" id="timeline" aria-label="Frame timeline"></div>
+
+      <section id="snippet-panel" class="card snippet-panel" aria-labelledby="snippet-title" hidden>
+        <div class="card-head">
+          <div>
+            <span class="eyebrow">INTEGRATE YOUR RIG</span>
+            <h2 id="snippet-title">Integration Snippet</h2>
+          </div>
+          <div class="snippet-actions">
+            <button id="snippet-copy-html" class="btn" type="button">Copy HTML</button>
+            <button id="snippet-copy-js" class="btn accent" type="button">Copy JS</button>
+          </div>
+        </div>
+        <h3 class="snippet-label">&lt;pxs-rig&gt; HTML</h3>
+        <pre class="snippet-code"><code id="snippet-html"></code></pre>
+        <h3 class="snippet-label">mountRig JS</h3>
+        <pre class="snippet-code"><code id="snippet-js"></code></pre>
+        <p id="snippet-status" class="micro" role="status" aria-live="polite"></p>
+      </section>
 
       <section class="card vfx-card" aria-labelledby="vfx-title">
         <div class="card-head">

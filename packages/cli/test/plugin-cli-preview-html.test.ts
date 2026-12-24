@@ -298,7 +298,7 @@ test('preview rejects missing, conflicting, mixed, and invalid HTML flags or inp
     codes: ['USAGE'],
     message: /missing required flag --bundle/,
   });
-  assertFailure(runCli(['preview', '--bundle', bundlePath]), {
+  assertFailure(runCli(['preview', '--bundle', bundlePath, '--title', 'Solo']), {
     codes: ['USAGE'],
     message: /missing required flag --out-html/,
   });
@@ -353,4 +353,19 @@ test('preview rejects missing, conflicting, mixed, and invalid HTML flags or inp
     message: /missing required flag --bundle/,
   });
   assert.equal(existsSync(outPath), false, 'failed inputs must not write the output HTML');
+});
+
+test('preview --bundle accepts .pxsrig bundles identically to .json', (t) => {
+  const root = makeTemp(t, 'pxs-preview-pxsrig-');
+  const bundlePath = join(root, 'test.pxsrig');
+  const outPath = join(root, 'preview.html');
+  writeJson(bundlePath, makeBundle('pxsrig_rig'));
+  const result = assertSuccess<{ out: string; bytes: number; title: string }>(runCli([
+    'preview', '--bundle', bundlePath, '--out-html', outPath,
+  ]));
+  assert.equal(result.out, outPath);
+  assert.equal(result.title, 'pxsrig_rig preview');
+  const html = readFileSync(outPath, 'utf8');
+  assert.equal(result.bytes, Buffer.byteLength(html, 'utf8'));
+  assert.ok(html.includes('pxsrig_rig'));
 });
