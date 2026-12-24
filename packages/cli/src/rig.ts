@@ -15,6 +15,7 @@ import {
 } from '@pxs-gen/workspace';
 
 import { resolveBundledVfxBankPath } from './vfx-bank-asset.ts';
+import { loadBundledStarterAssets, type BundledStarterAsset } from './starter-asset.ts';
 import { CliError, parseCommandArgs, type WorkspaceCommandResult } from './workspace-commands.ts';
 
 type RigCompileConfig = Omit<CompileRigInput, 'profile'> & { profile: string };
@@ -398,6 +399,122 @@ async function runVfxBank(args: readonly string[]): Promise<WorkspaceCommandResu
   };
 }
 
+interface StarterListing {
+  id: string;
+  profile: string;
+  label: string;
+  cell: number;
+  actions: string[];
+  directions: string[];
+}
+
+async function readStarterData(asset: BundledStarterAsset): Promise<Buffer> {
+  try {
+    return await readFile(asset.dataPath);
+  } catch (error) {
+    throw new CliError(
+      'INPUT_INVALID',
+      `cannot read bundled starter "${asset.id}" at "${asset.dataPath}": ${errorMessage(error)}`,
+    );
+  }
+}
+
+function summarizeStarter(asset: BundledStarterAsset, data: Buffer): StarterListing {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(data.toString('utf8')) as unknown;
+  } catch (error) {
+    throw new CliError('INPUT_INVALID', `bundled starter "${asset.id}" is not valid JSON: ${errorMessage(error)}`);
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new CliError('INPUT_INVALID', `bundled starter "${asset.id}" has an invalid rig bundle shape`);
+  }
+  const bundle = parsed as Record<string, unknown>;
+  const cell = bundle.cell;
+  const actions = bundle.actions;
+  if (
+    bundle.id !== asset.id
+    || bundle.profile !== asset.profile
+    || !Number.isInteger(cell)
+    || (cell as number) <= 0
+    || actions === null
+    || typeof actions !== 'object'
+    || Array.isArray(actions)
+  ) {
+    throw new CliError('INPUT_INVALID', `bundled starter "${asset.id}" has an invalid rig bundle shape`);
+  }
+  const profile = resolveProfile(asset.profile);
+  return {
+    id: asset.id,
+    profile: asset.profile,
+    label: asset.label,
+    cell: cell as number,
+    actions: Object.keys(actions as Record<string, unknown>).sort(),
+    directions: [...profile.directions.codes],
+  };
+}
+
+/** Exports a bundled starter rig, or lists the built-in starter catalog. */
+export async function runRigStarter(args: readonly string[]): Promise<WorkspaceCommandResult> {
+  const { positionals, values, booleans } = parseCommandArgs(args, {
+    values: ['--id', '--out'],
+    booleans: ['--list', '--with-vfx'],
+  });
+  if (positionals.length !== 0) {
+    throw new CliError('USAGE', `rig starter does not accept positional arguments: ${positionals.join(' ')}`, null, 1);
+  }
+  const assets = loadBundledStarterAssets();
+  if (booleans.has('--list')) {
+    if (values.has('--id') || values.has('--out') || booleans.has('--with-vfx')) {
+      throw new CliError('USAGE', 'rig starter --list cannot be combined with --id, --out, or --with-vfx', null, 1);
+    }
+    const starters: StarterListing[] = [];
+    for (const asset of assets) {
+      starters.push(summarizeStarter(asset, await readStarterData(asset)));
+    }
+    return { result: starters, exitCode: 0 };
+  }
+  const id = required(values, '--id');
+  const outArg = required(values, '--out');
+  const asset = assets.find((candidate) => candidate.id === id);
+  if (asset === undefined) {
+    throw new CliError(
+      'INPUT_INVALID',
+      `unknown starter "${id}" (available: ${assets.map((candidate) => candidate.id).join(', ')})`,
+    );
+  }
+  const data = await readStarterData(asset);
+  const fileMode = outArg.endsWith('.json') || outArg.endsWith('.pxsrig');
+  const out = fileMode ? outArg : join(outArg, 'rig.json');
+  let vfxData: Buffer | undefined;
+  let vfxOut: string | undefined;
+  if (booleans.has('--with-vfx')) {
+    const vfxSource = resolveBundledVfxBankPath();
+    try {
+      vfxData = await readFile(vfxSource);
+    } catch (error) {
+      throw new CliError('INPUT_INVALID', `cannot read bundled vfx-bank "${vfxSource}": ${errorMessage(error)}`);
+    }
+    vfxOut = join(dirname(out), 'vfx-bank.json');
+  }
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, data);
+  if (vfxOut !== undefined && vfxData !== undefined) {
+    await mkdir(dirname(vfxOut), { recursive: true });
+    await writeFile(vfxOut, vfxData);
+  }
+  return {
+    result: {
+      id: asset.id,
+      profile: asset.profile,
+      out,
+      bytes: data.byteLength,
+      ...(vfxOut === undefined ? {} : { vfxOut }),
+    },
+    exitCode: 0,
+  };
+}
+
 export async function runRig(args: readonly string[]): Promise<WorkspaceCommandResult> {
   const [subcommand, ...rest] = args;
   if (subcommand === 'compile') return runCompile(rest);
@@ -405,8 +522,9 @@ export async function runRig(args: readonly string[]): Promise<WorkspaceCommandR
   if (subcommand === 'transcode') return runTranscode(rest);
   if (subcommand === 'pack') return runPack(rest);
   if (subcommand === 'vfx-bank') return runVfxBank(rest);
+  if (subcommand === 'starter') return runRigStarter(rest);
   if (subcommand === undefined) {
-    throw new CliError('USAGE', 'rig requires compile, stats, transcode, pack, or vfx-bank', null, 1);
+    throw new CliError('USAGE', 'rig requires compile, stats, transcode, pack, vfx-bank, or starter', null, 1);
   }
-  throw new CliError('USAGE', `unknown rig subcommand "${subcommand}" (expected compile, stats, transcode, pack, or vfx-bank)`, null, 1);
+  throw new CliError('USAGE', `unknown rig subcommand "${subcommand}" (expected compile, stats, transcode, pack, vfx-bank, or starter)`, null, 1);
 }
