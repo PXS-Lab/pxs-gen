@@ -4622,8 +4622,9 @@ export async function startStudio() {
     const taken = new Set(rigs.map((rig) => rig.id));
     if (!taken.has(base)) return base;
     for (let n = 2; ; n += 1) {
-      const candidate = `${base}_${n}`;
-      if (candidate.length <= 64 && !taken.has(candidate)) return candidate;
+      const suffix = `_${n}`;
+      const candidate = `${base.slice(0, 64 - suffix.length)}${suffix}`;
+      if (isValidRigId(candidate) && !taken.has(candidate)) return candidate;
     }
   };
 

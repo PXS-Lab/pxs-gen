@@ -449,7 +449,8 @@ async function buildUserRigCollection(
     }
     let id = baseId;
     for (let suffix = 1; usedIds.has(id); suffix += 1) {
-      id = `${baseId}_user${suffix === 1 ? '' : `_${suffix}`}`;
+      const suffixText = suffix === 1 ? '_user' : `_user_${suffix}`;
+      id = `${baseId.slice(0, 64 - suffixText.length)}${suffixText}`;
     }
     usedIds.add(id);
     records.push({ record: { id, ...item.location }, parsed });

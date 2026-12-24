@@ -141,6 +141,38 @@ test('GET /api/rigs merges user rigs first with one default and collision-safe I
   assert.equal(primaryDetail.label, 'My Primary');
 });
 
+test('GET /api/rigs caps collision suffixes so 64-char rig ids stay client-valid', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-rigs-long-'));
+  const distDir = await makeDist(root);
+  const bundlePath = join(root, 'primary.pxsrig');
+  const rigsDir = join(root, 'rigs');
+  const longId = 'a'.repeat(64);
+  await mkdir(rigsDir, { recursive: true });
+  await writeFile(bundlePath, JSON.stringify(makeRig(longId, { label: 'Primary long' })), 'utf8');
+  await writeFile(join(rigsDir, 'rig.json'), JSON.stringify(makeRig(longId, { label: 'First long' })), 'utf8');
+  await writeFile(join(rigsDir, 'z.rig.json'), JSON.stringify(makeRig(longId, { label: 'Second long' })), 'utf8');
+
+  const server = await createViewerServer({ distDir, port: 0, bundlePath, rigsDir });
+  t.after(async () => {
+    await server.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const rigs = await fetchManifest(server.port);
+  const userRigs = rigs.slice(0, -8);
+  assert.equal(userRigs.length, 3, 'primary plus two colliding directory rigs');
+  assert.equal(new Set(rigs.map((rig) => rig.id)).size, rigs.length, 'all manifest IDs unique');
+  for (const rig of rigs) {
+    assert.match(rig.id, /^[a-z0-9_]{1,64}$/, `manifest id satisfies the client rule: ${rig.id}`);
+    assert.ok(rig.id.length <= 64, `manifest id stays within 64 chars: ${rig.id}`);
+  }
+  assert.equal(userRigs[0]!.id, longId, 'primary rig keeps its original 64-char id');
+  for (const entry of userRigs) {
+    const detail = await rawRequest(server.port, new URL(entry.data, `http://127.0.0.1:${server.port}`).pathname);
+    assert.equal(detail.status, 200, entry.data);
+  }
+});
+
 test('directory-only mode marks first directory rig as default and no-dir mode serves built-in manifest', async (t) => {
   const { server, root } = await startServer(t);
   const plain = await fetchManifest(server.port);

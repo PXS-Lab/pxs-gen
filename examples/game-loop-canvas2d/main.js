@@ -22,8 +22,8 @@ export function mapActionIntent(bundle, loadout, intents) {
 
   for (const intent of intents) {
     const resolvedId = resolveActionId(bundle, intent);
-    if (resolvedId !== null && unlocked.has(resolvedId) && selected === null) {
-      selected = { intent, actionId: resolvedId };
+    if (resolvedId !== null && unlocked.has(resolvedId)) {
+      if (selected === null) selected = { intent, actionId: resolvedId };
       attempts.push({ intent, resolvedId, available: true, missingReason: null });
     } else {
       attempts.push({

@@ -563,4 +563,26 @@ test('startStudio integrates open-file/drag-drop validation, immediate rig switc
     assert.doesNotThrow(() => pendingRaf!(16), 'scheduled tick still renders the previous rig');
     assert.ok(rafCount > scheduledBefore, 'render loop schedules the next frame after rejected import');
   });
+  await t.test('repeating a 64-char local rig import yields unique valid ids <=64 chars without hanging', async () => {
+    const longId = 'r'.repeat(64);
+    const longBundle = { ...mvpBundle, id: longId };
+    const beforeCount = rigSelect.children.length;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      for (const fn of dropzone.listeners.drop ?? []) {
+        fn({
+          preventDefault() {},
+          dataTransfer: { files: [new File([JSON.stringify(longBundle)], `long-${attempt}.pxsrig`)] },
+        });
+      }
+      await settle(() => rigSelect.children.length === beforeCount + attempt + 1 && !status.classList.contains('error'));
+    }
+    const importedIds = rigSelect.children.slice(-2).map((option) => option.value);
+    assert.equal(importedIds[0], longId, 'first import keeps the original 64-char id');
+    assert.notEqual(importedIds[1], importedIds[0], 'repeated import gets a unique id');
+    for (const id of importedIds) {
+      assert.ok(id.length <= 64, `id stays within 64 chars: ${id.length}`);
+      assert.match(id, /^[a-z0-9_]{1,64}$/);
+    }
+    assert.equal(rigSelect.value, importedIds[1], 'latest repeated import is selected');
+  });
 });
