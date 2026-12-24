@@ -1037,7 +1037,7 @@ test('file-viewer Save Default Outfit aborts when the file changed on disk', asy
   assert.equal(save.disabled, false, 'save button is re-enabled after mismatch abort');
 });
 
-test('file-viewer reloads fresh content when the same URI is reopened and Save then succeeds', async () => {
+test('file-viewer reloads fresh content when the same URI is reopened through a tool-input/tool-result pair and Save then succeeds', async () => {
   const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
   const baseRig = loadRig(SIDE_CHIBI_RIG_PATH);
   const updatedRig = { ...baseRig, id: 'hero_v2' };
@@ -1045,6 +1045,7 @@ test('file-viewer reloads fresh content when the same URI is reopened and Save t
   const harness = await runFileViewer({
     hostContext: { 'com.google.antigravity/resources': { write: true } },
     file,
+    deliverFile: false,
     onRequest(method, params) {
       if (method === 'resources/read') {
         return { result: { contents: [{ uri: params.uri, mimeType: 'application/octet-stream', blob }] } };
@@ -1052,16 +1053,26 @@ test('file-viewer reloads fresh content when the same URI is reopened and Save t
       return undefined;
     },
   });
+  const deliverPair = () => {
+    harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { arguments: { file } } });
+    harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { file } } });
+  };
+  deliverPair();
+  await harness.flush();
+  assert.equal(harness.elements.get('status')!.textContent, 'Live preview');
   assert.match(harness.elements.get('metadata')!.textContent, /ID: side_chibi_64_mvp/);
+  assert.equal(requestParams(harness, 'resources/read').length, 1);
 
   blob = base64OfText(JSON.stringify(updatedRig));
   harness.elements.get('save-outfit')!.dispatch('click');
   await harness.flush();
   assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0, 'stale save must abort');
   assert.match(harness.elements.get('save-status')!.textContent, /changed on disk/);
+  assert.equal(requestParams(harness, 'resources/read').length, 2, 'save mismatch re-reads the file before aborting');
 
-  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { arguments: { file } } });
+  deliverPair();
   await harness.flush();
+  assert.equal(requestParams(harness, 'resources/read').length, 3, 'fresh pair must reload the same URI');
   assert.equal(harness.elements.get('status')!.textContent, 'Live preview');
   assert.match(harness.elements.get('metadata')!.textContent, /ID: hero_v2/, 'same-URI reopen must reload fresh content');
 
@@ -1075,7 +1086,7 @@ test('file-viewer reloads fresh content when the same URI is reopened and Save t
   assert.equal(written.defaultOutfit, 'adventurer_tunic');
 });
 
-test('file-viewer ignores duplicate same-URI tool notifications after a settled load', async () => {
+test('file-viewer ignores duplicate same-URI tool-result notifications after a settled load', async () => {
   const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
   const harness = await runFileViewer({ hostContext: { displayMode: 'inline' }, file, deliverFile: false });
   const deliverPair = () => {
@@ -1100,10 +1111,14 @@ test('file-viewer ignores duplicate same-URI tool notifications after a settled 
   assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4');
   const drawsBefore = elements.get('canvas')!.draws.length;
 
-  deliverPair();
+  const deliverResult = () => {
+    harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { file } } });
+  };
+  deliverResult();
+  deliverResult();
   await harness.flush();
 
-  assert.equal(requestParams(harness, 'resources/read').length, 1, 'duplicate pair must not issue another resources/read');
+  assert.equal(requestParams(harness, 'resources/read').length, 1, 'duplicate tool-result must not issue another resources/read');
   assert.equal(elements.get('status')!.textContent, 'Paused on frame 2');
   assert.equal(elements.get('stage')!.hidden, false);
   assert.equal(elements.get('error')!.hidden, true);
@@ -1114,6 +1129,37 @@ test('file-viewer ignores duplicate same-URI tool notifications after a settled 
   assert.equal(elements.get('play')!.textContent, 'Play', 'playback must not restart');
   assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4', 'frame position must be retained');
   assert.equal(elements.get('canvas')!.draws.length, drawsBefore, 'settled view must not re-render');
+});
+
+test('file-viewer ignores duplicate same-URI notifications while a load is in flight', async () => {
+  const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
+  const rig = loadRig(SIDE_CHIBI_RIG_PATH);
+  let holdReads = true;
+  const harness = await runFileViewer({
+    hostContext: { displayMode: 'inline' },
+    file,
+    deliverFile: false,
+    holdRequest: (method) => holdReads && method === 'resources/read',
+    onRequest(method, params) {
+      if (method === 'resources/read') {
+        return { result: fileContentsResult(String(params.uri), JSON.stringify(rig)) };
+      }
+      return undefined;
+    },
+  });
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { arguments: { file } } });
+  await harness.flush();
+  const read = findHeldRequest(harness, 'resources/read', (params) => params.uri === file.resourceUri);
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { arguments: { file } } });
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { file } } });
+  await harness.flush();
+  assert.equal(requestParams(harness, 'resources/read').length, 1, 'in-flight duplicates must not issue another resources/read');
+
+  holdReads = false;
+  deliverRpcResult(harness, read.id, fileContentsResult(file.resourceUri, JSON.stringify(rig)));
+  await harness.flush();
+  assert.equal(harness.elements.get('status')!.textContent, 'Live preview');
+  assert.match(harness.elements.get('metadata')!.textContent, /ID: side_chibi_64_mvp/);
 });
 
 test('preview-card exposes outfit, zoom, step controls and both ui/message buttons with current state', async () => {

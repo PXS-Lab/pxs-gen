@@ -1292,7 +1292,6 @@ var PXSPlayer = (() => {
 
   const state = {
     pendingFile: null,
-    inputFileUri: null,
     loadToken: 0,
     ready: false,
     loading: false,
@@ -1477,17 +1476,13 @@ var PXSPlayer = (() => {
     }
     const file = { name: raw.name, resourceUri: raw.resourceUri };
     if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri) {
-      // Same-URI duplicates must not reset an in-flight or settled view.
+      // Ignore redundant same-URI delivery while loading or a repeat tool-result
+      // after settling; a fresh tool-input is an explicit reopen.
       if (state.loading) return;
-      if (state.loaded && !state.errored && state.rawText !== null) {
-        // A repeat tool-result is always a duplicate; a tool-input is only a
-        // duplicate when this load was already started by a tool-input.
-        if (kind !== 'input' || state.inputFileUri === file.resourceUri) return;
-      }
+      if (kind === 'result' && state.loaded && !state.errored && state.rawText !== null) return;
     }
     state.loadToken += 1;
     state.pendingFile = file;
-    state.inputFileUri = kind === 'input' ? file.resourceUri : null;
     state.loading = false;
     state.loaded = false;
     state.rig = null;
@@ -1852,8 +1847,6 @@ var PXSPlayer = (() => {
         throw new Error('unable to re-read file: ' + (error && error.message ? error.message : 'read failed'));
       }
       if (state.rawText !== null && freshText !== state.rawText) {
-        // Let the next tool-input reopen recover even if this load came from one.
-        state.inputFileUri = null;
         throw new Error('file changed on disk since it was opened; reopen it before saving.');
       }
       let updated;
