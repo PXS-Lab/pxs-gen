@@ -71,6 +71,7 @@ if (selected) player.play(selected.actionId);
 ```js
 const ONE_SHOT_CANDIDATES = ['cast', 'attack', 'attack_unarmed'];
 let oneShot = null; // { actionId, elapsedMs, durationMs }
+let moving = false; // updated from the movement keys each frame
 
 function oneShotDurationMs(bundle, player, actionId) {
   const action = bundle.actions[actionId];
