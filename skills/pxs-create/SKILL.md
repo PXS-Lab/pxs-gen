@@ -9,12 +9,13 @@ description: Use when a user wants a PXS-Rig pixel character created or integrat
 
 Entry skill for the one-prompt path from a character brief to a rigged `pxs-rig-character/1` character playing inside the user's project. Read this file top to bottom, then open a reference only when its step names it:
 
-- `references/integration.md` — full `<pxs-rig>`, `mountRig`, React, Vue and headless code plus the static-directory layout (step 7).
+- `references/integration.md` — optional short per-project-type snippets (`<pxs-rig>`, `mountRig`, React, Vue, headless) and the static-directory layout; step 7 hands the full integration workflow to `../pxs-use/SKILL.md`.
+- `../pxs-use/SKILL.md` — consumer integration skill: `.pxsrig` / `.json` / `.rig.json` dual compatibility, `rig inspect`, `<pxs-rig>` with TS/JSX types, `mountRig`, React, Next.js, Vue, Node headless `createRigPlayer`, and game-loop / engine bridges.
 - `../pxs-action-create/SKILL.md` — authoring a custom `pxs-action/1` spec for an action no preset covers.
 - `../pxs-character-export/SKILL.md` — PNG, GIF, sprite-sheet and engine-metadata export of the finished rig.
 - `../pxs-character-gen/SKILL.md` — the manual extraction and layered compilation path.
 
-Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships as `0.1.0-rc.1` under the `next` dist-tag; call it plain `pxs-gen` at GA. The runtime package follows the same rule: `pxs-gen@next` under the `next` dist-tag, `pxs-gen` at GA. Node `>= 22.18.0` is required, and every command runs from the project root.
+Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. The runtime package follows the same rule: `pxs-gen@next` under the `next` dist-tag, `pxs-gen` at GA. Node `>= 22.18.0` is required, and every command runs from the project root.
 
 Image channel: the AGY built-in `image-generator` (Nano Banana, zero API key) is the default. Without it, fall back to the `gemini-api` CLI, then to Mode B (the user generates the image in a chat UI and uploads it).
 
@@ -75,20 +76,16 @@ Each step ends at a stated criterion; start the next one only when it holds.
    - The output is a `pxs-rig-character/1` bundle with `rle-b64/1` indices, compiled with `baseComposition: 'complete'` and `omitHairLayers: true`: each 24-color outfit carries complete zero-ghosting frames and the bundle reports `composition: 'complete'`.
    - Stdout is the summary JSON `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`. Read `maxLeakPct` and `floatingFootAlerts` before anything else.
    - On a failed check, redraw only the sheet behind each floating-foot alert and the sheet that drives `maxLeakPct`, then run `rig pack` again. Each sheet gets at most 2 redraw retries; a sheet that still fails ends the run, and the reply names its `<spec>` and metrics.
-6. **Preview in the Auxiliary Pane.** Done when the user has the interactive preview open and has seen every action play.
-   - `pxs-gen preview --bundle ./.pxs-gen/<char-id>/rig.json --out-html ./.pxs-gen/<char-id>/preview.html [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` writes one self-contained HTML file: embedded Canvas 2D player, bundle and optional VFX bank, no external request.
-   - Open `preview.html` in the AGY Desktop App Auxiliary Pane. It needs no port or server, so it opens without the sandbox friction a localhost server causes.
+6. **Preview.** Done when the user has the interactive preview open and has seen every action play.
+   - Preferred in the AGY Desktop App when the plugin's `studio` MCP server is connected: call `pxs_preview_rig` on `./.pxs-gen/<char-id>/rig.json` for an inline preview card (action, direction, the 4 LUTs, outfit, zoom, play/pause/step; accepts `.json`, `.rig.json` and `.pxsrig`), or `pxs_open_studio` for the full PXS Studio workbench in the side panel or full page (rig library, frame timeline, VFX toggle, loadout controls and a copyable Integration Snippet).
+   - CLI fallback when no MCP App host is available: `pxs-gen preview --bundle ./.pxs-gen/<char-id>/rig.json --out-html ./.pxs-gen/<char-id>/preview.html [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` writes one self-contained HTML file (embedded Canvas 2D player, bundle and optional VFX bank, no external request); open `preview.html` in the AGY Desktop App Auxiliary Pane. It needs no port or server, so it opens without the sandbox friction a localhost server causes.
+   - Live Studio with the user rig loaded: `pxs-gen preview --bundle ./.pxs-gen/<char-id>/rig.json [--dir <dir>] [--port <n>] [--dist <dir>] [--slots-file <path>]` runs on loopback `127.0.0.1` (default port `4173`); `--dir` is scanned for `rig.json`, `*.rig.json` and `*.pxsrig`. Read-only unless `--slots-file` is passed.
    - Controls: action, direction, the 4 LUTs `original`/`ember`/`frost`/`forest`, zoom, play/pause/step, outfit/weapon/headgear toggles and a VFX toggle; the theme follows light/dark.
-   - `--with-default-vfx` embeds the bundled `vfx-bank/1`; `--vfx` embeds a bank of the user's choosing; the two are mutually exclusive. `--title` labels the page. The `--out-html` form cannot be mixed with the server flags (`--port`, `--dist`, `--slots-file`).
-   - For the full Character Studio (rig switcher, slot editor), run the local server instead: `pxs-gen preview` on `127.0.0.1:4173`.
-7. **Integrate into the project.** Done when the character plays in the user's own page or process with the default action, direction and outfit.
-   - `npm install pxs-gen@next`.
-   - Copy `rig.json` to a static directory the app serves (`public/rigs/<charId>/rig.json`). When the actions carry `vfxRefs` or the user wants VFX, run `pxs-gen rig vfx-bank --out public/vfx/vfx-bank.json` to write the bundled `vfx-bank/1` bank.
-   - Write the integration for the project type from step 1; full code is in `references/integration.md`:
-     - Plain HTML — call `definePxsRig()` once, then declare `<pxs-rig src="/rigs/<charId>/rig.json" vfx-src="/vfx/vfx-bank.json" action="idle" direction="R" scale="4"></pxs-rig>`.
-     - React, Vue or a hand-managed `<canvas>` — `loadRig(url)`, then `mountRig(canvas, bundle, { scale, action })` inside `useEffect`/`onMounted`, and `mounted.destroy()` on unmount.
-     - Node headless — `createRigPlayer(bundle, { action, direction })` from `pxs-gen/runtime`, then `step(dtMs)` and `renderFrame()` for an `{ width, height, rgba }` sprite.
-   - `mountRig` and `definePxsRig()` touch the DOM: call them in the browser only (client component, `useEffect`, `onMounted`), never at module top level of an SSR build.
+   - `--with-default-vfx` embeds the bundled `vfx-bank/1`; `--vfx` embeds a bank of the user's choosing; the two are mutually exclusive. `--title` labels the page. The `--out-html` form cannot be mixed with the server flags (`--port`, `--dist`, `--slots-file`, `--dir`).
+7. **Hand off integration.** Done when the bundle path is final and the user is pointed at the integration skill.
+   - The bundle is `./.pxs-gen/<char-id>/rig.json`. When the actions carry `vfxRefs` or the user wants VFX, run `pxs-gen rig vfx-bank --out public/vfx/vfx-bank.json` to write the bundled `vfx-bank/1` bank, then copy the bundle to a static directory the app serves (`public/rigs/<charId>/rig.json`; `.pxsrig`, `.json` and `.rig.json` are interchangeable).
+   - Hand off to `../pxs-use/SKILL.md` for the full integration workflow: `rig inspect`, `<pxs-rig>` with `definePxsRig()` and TS/JSX types, `mountRig` for plain HTML, React, Next.js and Vue, Node headless `createRigPlayer`, and the game-loop / engine bridges. Install once with `npm install pxs-gen@next` (plain `pxs-gen` at GA).
+   - `references/integration.md` keeps short per-project-type snippets for an inline reply; it mirrors `../pxs-use/SKILL.md` and is not a second workflow.
 
 ## Decision Rules
 
@@ -111,17 +108,18 @@ This workflow uses exactly these commands and flags; do not add a flag to any of
 | `pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>]` | `pxs-rig-character/1` bundle (`rle-b64/1`) and the summary JSON `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }` |
 | `pxs-gen rig vfx-bank --out <file.json>` | The bundled `vfx-bank/1` JSON written to the target path |
 | `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` | One self-contained interactive HTML file |
-| `pxs-gen preview` | Local Character Studio server on `127.0.0.1:4173` |
+| `pxs-gen preview --bundle <rig.json> [--dir <dir>] [--port <n>] [--dist <dir>] [--slots-file <path>]` | Local PXS Studio server on `127.0.0.1:4173` with the user rig loaded |
 
 ## Evidence
 
-The final reply reports: the confirmed brief (project type, `profile`, actions, reference image); the image channel and the user's approval of `ref1.png`; the `rig pack` summary JSON with `maxLeakPct`, `floatingFootAlerts`, `actions` and `directions`, plus every redraw retry; the `preview.html` path; and the paths of the copied bundle and the written integration files, with confirmation that the page renders the character.
+The final reply reports: the confirmed brief (project type, `profile`, actions, reference image); the image channel and the user's approval of `ref1.png`; the `rig pack` summary JSON with `maxLeakPct`, `floatingFootAlerts`, `actions` and `directions`, plus every redraw retry; the preview path used (MCP App card or Studio, `preview --bundle ... --dir ...`, or the `preview.html` file); and the paths of the copied bundle and the written integration files (or the hand-off to `../pxs-use/SKILL.md`), with confirmation that the page renders the character.
 
 Errors print canonical JSON `{ code, message, details }` to stderr; exit codes are `0` success, `1` usage, `2` input error, `3` validation failure (`VALIDATION_FAILED`) and `4` other workspace failures.
 
 ## References
 
-- `references/integration.md` — per-project-type code (`<pxs-rig>`, `mountRig`, React, Vue, headless) and the static-directory layout.
+- `references/integration.md` — short per-project-type snippets (`<pxs-rig>`, `mountRig`, React, Vue, headless) and the static-directory layout.
+- Consumer integration: `../pxs-use/SKILL.md` and `../pxs-use/references/game-loop-and-engines.md`.
 - Sibling skills: `../pxs-action-create/SKILL.md`, `../pxs-character-export/SKILL.md`, `../pxs-character-gen/SKILL.md`.
 - Specs inside the pxs-gen repository: `.agents/specs/architecture/nb3-production-workflow.md`, `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/architecture/export-adapters-and-release.md`, `.agents/specs/vfx-layer-protocol.md`.
 - Runnable `<pxs-rig>` demo with import map: `examples/rig-canvas2d/index.html`; shipped rigs for comparison: `packages/workspace/rigs/`.

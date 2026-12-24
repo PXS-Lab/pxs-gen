@@ -11,7 +11,9 @@ Use this skill when an action no preset covers has to exist on a `pxs-rig-charac
 
 `../pxs-create/SKILL.md` is the master entry for creating a character from one prompt. `../pxs-character-gen/SKILL.md` holds the surrounding command-by-command pipeline, the image channels, `extract` telemetry and the full compile-config rules. Open `../pxs-character-export/SKILL.md` for `pxs-gen export`.
 
-Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships as `0.1.0-rc.1` under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. Run every command from the project root.
+Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. The runtime package follows the same rule: `pxs-gen@next` under the `next` dist-tag, `pxs-gen` at GA. Run every command from the project root.
+
+Bundle compatibility: `.pxsrig`, `.json` and `.rig.json` are the same UTF-8 `pxs-rig-character/1` JSON and are accepted identically by `rig pack`, `rig pack --base`, `rig compile`, `rig stats`, `rig inspect`, `rig transcode`, `preview --bundle/--dir`, `pxs-gen export` and the Viewer/Studio. `.pxsrig` is only a file extension; serve any of them as JSON.
 
 ## Workflow
 
@@ -35,10 +37,11 @@ Each step ends at a stated criterion; start the next one only when it holds.
    - `pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]` writes `strip.png` and `telemetry.json`. The layout auto-detects; an explicit `2x4` needs a profile with a 2x4 grid and an explicit `1x4` is refused for `quad_pet_64`. Check that `leak_pct` stays within the extraction acceptance threshold, `floatingFootAlert` is `false` and `nativePitch` is as expected.
 6. **Compile.** Done when the bundle contains the new action id.
    - Default, `side_chibi_64`: `pxs-gen rig pack --id <charId> --profile side_chibi_64 --action <actionId>=<rawPath>@<action.json> --out <rig.json>`. The spec file is a `pxs-action/1` object whose `profile` equals `--profile`, with a positive `frameDurationMs`, an optional boolean `loop` and 4 `frames`. The result is a 24-color zero-ghosting bundle: `composition: 'complete'` plus `omitHairLayers: true`, `rle-b64/1` indices, no `hairLayers`.
+   - Adding to an existing bundle: `pxs-gen rig pack --base <existing.rig.json|.pxsrig> --action <actionId>=<rawPath>@<action.json> [--outfit-id <id>] --out <rig.json>` merges the new action while leaving untouched actions and outfits byte-identical; `--id` and `--profile` default to the base bundle's.
    - Layered path, or any profile other than `side_chibi_64` (the `@` spec form is single-direction `side_chibi_64` only): add an `actions[]` entry to the compile config and run `pxs-gen rig compile --config <file> --out <file>`. A single-direction entry carries `id`, `rawPath`, `baseRawPath` and `keyframes`; a multi-direction entry carries `directions.<dir>` with per-direction `rawPath`, `baseRawPath` and optional `keyframes`. Setting `baseComposition: 'complete'` in the config gives the 24-color zero-ghosting result. Rules: `../pxs-character-gen/SKILL.md` → `layered` compatibility path.
 7. **Verify.** Done when the action plays with the intended socket carry.
-   - `pxs-gen rig stats <file>` lists the action id with `rle-b64/1` in `codecs`.
-   - `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--title <str>]` gives a self-contained HTML preview of the action. When the action carries `vfxRefs`, first write a bank with `pxs-gen rig vfx-bank --out <file.json>` and pass it with `--vfx`, or use `--with-default-vfx`.
+   - `pxs-gen rig stats <file>` and `pxs-gen rig inspect <file>` list the action id with `rle-b64/1` in `codecs`; both accept `.json`, `.rig.json` and `.pxsrig`.
+   - In the AGY Desktop App with the plugin's `studio` MCP server connected, `pxs_preview_rig` previews the bundle inline and `pxs_open_studio` opens the PXS Studio workbench (side panel or full page); CLI fallback is `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--title <str>]`, a self-contained HTML preview of the action. When the action carries `vfxRefs`, first write a bank with `pxs-gen rig vfx-bank --out <file.json>` and pass it with `--vfx`, or use `--with-default-vfx`.
    - Slot calibration the action needs is saved through the local server: `pxs-gen preview --slots-file <path>` (`pxs-slot-overrides/1`).
 
 ## Decision Rules
@@ -50,16 +53,18 @@ Each step ends at a stated criterion; start the next one only when it holds.
 - In a compile config, `keyframes` is required when `directions` is absent and sets the frame count. Only a multi-direction entry may omit it, in which case sockets are derived from silhouettes; supply it when authored sockets and part-mask priors matter.
 - Per-item carry overrides and calibration use `pxs-slot-overrides/1`, validated before use (`SLOTS_INVALID`).
 - `rig pack` accepts canonical directions only; the mirrored ones are produced at playback.
+- `.pxsrig`, `.json` and `.rig.json` are interchangeable inputs and outputs for compile, preview and the Viewer/Studio; `.pxsrig` is only an extension, never a different format.
+- `rig inspect` before integrating: only use action ids present in the bundle's `actions`.
 
 ## Evidence
 
-Retain the `pxs-action/1` JSON, the `ref` outputs (`sockets.json` is `pxs-sockets/1` with per-frame sockets and `layout`/`grid`/`scale`), `telemetry.json`, the `rig pack` summary JSON or `rig stats` output showing the new action id with `rle-b64/1` in `codecs`, the `preview --out-html` file or Viewer playback of the action, and the export manifest when the action is exported (`pxs-gen export ... --actions <id>`).
+Retain the `pxs-action/1` JSON, the `ref` outputs (`sockets.json` is `pxs-sockets/1` with per-frame sockets and `layout`/`grid`/`scale`), `telemetry.json`, the `rig pack` summary JSON or `rig stats` / `rig inspect` output showing the new action id with `rle-b64/1` in `codecs`, the preview path used (MCP App card or Studio, or the `preview --out-html` file), and the export manifest when the action is exported (`pxs-gen export ... --actions <id>`).
 
 Errors print canonical JSON `{ code, message, details }` to stderr. Exit codes: `0` success, `1` usage, `2` input error or an unexpected internal error (`INTERNAL_ERROR`), `3` validation failure (`VALIDATION_FAILED`), `4` a `WorkspaceError` whose code is not an input error.
 
 ## References
 
-- Master entry: `../pxs-create/SKILL.md`. Sibling skills: `../pxs-character-gen/SKILL.md`, `../pxs-character-export/SKILL.md`.
+- Master entry: `../pxs-create/SKILL.md`. Sibling skills: `../pxs-character-gen/SKILL.md`, `../pxs-character-export/SKILL.md`; consumer integration: `../pxs-use/SKILL.md`.
 - Specs: `.agents/specs/action-taxonomy-and-social.md`, `.agents/specs/architecture/nb3-production-workflow.md`, `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/vfx-layer-protocol.md`, `.agents/specs/architecture/viewer-and-slot-calibration.md`.
 - Shipped `pxs-action/1` presets: `packages/workspace/actions/side_chibi_64/`; compiled rigs: `packages/workspace/rigs/`.
 - Generation protocol detail for the fallback channels: skill `nb3-pixel-character-craft` → `SKILL.md` (read-only submodule at `skills/nb3-pixel-character-craft`; it is empty in a plugin install, so treat it as optional).
