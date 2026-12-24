@@ -1,6 +1,6 @@
 # Integration patterns
 
-Open from `../SKILL.md` step 7. This reference holds the static-directory layout, the package entry points and a short post-write checklist; the canonical integration snippets for every project type live in `../pxs-use/SKILL.md` step 5 and are not duplicated here.
+Open from `../SKILL.md` step 7. This reference holds the static-directory layout, the package entry points and a short post-write checklist; the canonical integration snippets for every project type live in `../../pxs-use/SKILL.md` step 5 and are not duplicated here.
 
 ## Entry points
 
@@ -28,14 +28,14 @@ The `src`, `vfx-src` and the `loadRig` URLs are root-relative and must match the
 
 ## Per-project-type snippets
 
-Pick the surface from `../pxs-use/SKILL.md` step 3 and copy its snippet from step 5:
+Pick the surface from `../../pxs-use/SKILL.md` step 3 and copy its snippet from step 5:
 
 - Plain HTML or static site: declarative `<pxs-rig>` after `definePxsRig()` (step 5 "Declarative `<pxs-rig>`" and the import-map note).
 - Hand-managed `<canvas>`: `mountRig(canvas, bundle, options?)` (step 5 "Vanilla JS `mountRig`").
 - React and Next.js: `mountRig` inside `useEffect` with `destroy()` cleanup; Next.js adds `'use client'` (step 5 "React" and "Next.js (SSR-safe)").
 - Vue: `mountRig` in `onMounted`, `destroy()` in `onBeforeUnmount` (step 5 "Vue").
 - Node headless: `createRigPlayer(bundle, options?)` with `step(dtMs)` and `renderFrame()` (step 5 "Node headless").
-- Game loop, Phaser or PixiJS: `../pxs-use/references/game-loop-and-engines.md`.
+- Game loop, Phaser or PixiJS: `../../pxs-use/references/game-loop-and-engines.md`.
 
 pxs-create-specific notes: the bundle written in step 5 is `./.pxs-gen/<char-id>/rig.json`; copy it as `public/rigs/<charId>/rig.json`, and write the VFX bank with `pxs-gen rig vfx-bank --out public/vfx/vfx-bank.json` when actions carry `vfxRefs`. Inspect the bundle with `pxs-gen rig inspect <file>` before wiring ids.
 
