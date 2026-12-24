@@ -8,6 +8,18 @@ Source-preserving `Z0–Z8` pixel-art character rigs and runtime (`PXS-Rig`), sh
 
 ![Character Studio showing side_chibi_64_mvp casting with Spirit Grimoire and VFX](./docs/assets/studio-complete-showcase.png)
 
+## Antigravity (AGY) Plugin
+
+This repository is also a single-repo Antigravity plugin ([`.antigravity-plugin/`](./.antigravity-plugin/README.md)) with AGY Desktop App support.
+
+```bash
+agy plugin install https://github.com/PXS-Lab/pxs-gen
+```
+
+- **Prerequisites:** Node `>= 22.18.0` and the AGY built-in `image-generator` provider (zero configuration, no API key). Outside AGY, fall back to the `gemini-api` CLI or Mode B manual image upload.
+- **Skills:** `pxs-create` (master entry from one prompt to a character in your project), `pxs-character-gen`, `pxs-action-create`, and `pxs-character-export`.
+- **Desktop App workflow:** intermediates stay in `./.pxs-gen/<char-id>/` inside the project workspace, and `pxs-gen preview --bundle <rig.json> --out-html <file.html>` writes a single-file interactive preview for the Auxiliary Pane with no localhost port.
+
 ## Quick Start
 
 ```bash
@@ -105,7 +117,7 @@ const sprite = player.renderFrame();
 
 ## Shipped Catalog & Compression
 
-Eight shipped rigs (`side_chibi_64_mvp` default) ship eight profiles (`side_chibi_64`, `cozy_48`, `studio_64`, `cozy_48_iso8`, `studio_64_iso8`, `chibi_32_iso8`, `heroic_128`, `quad_pet_64`); `RIG_PROFILES` defines two additional profiles with no shipped rig (`chibi_32`, `heroic_128_iso8`). All use `composition: 'complete'` (24-color outfits, omitted `hairLayers`, explicit `slotSchema`, `rle-b64/1`); `base` is 24 colors on `side_chibi_64_mvp`/`quad_pet_64_shiba` and 16 on the other six. Directions: `side2` (`R`/`L`), `topdown4` (`S`/`E`/`N`/`W`), `iso8`/`quad_iso8` (8 dirs from 5 canonical). [`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) ships 19 `rle-b64/1` VFX assets (50,024 B).
+Eight shipped rigs (`side_chibi_64_mvp` default) ship eight profiles (`side_chibi_64`, `cozy_48`, `studio_64`, `cozy_48_iso8`, `studio_64_iso8`, `chibi_32_iso8`, `heroic_128`, `quad_pet_64`); `RIG_PROFILES` defines two additional profiles with no shipped rig (`chibi_32`, `heroic_128_iso8`). All use `composition: 'complete'` (24-color outfits, `omitHairLayers: true` default, explicit `slotSchema`, `rle-b64/1`); `base` is 24 colors on `side_chibi_64_mvp`/`quad_pet_64_shiba` and 16 on the other six. Directions: `side2` (`R`/`L`), `topdown4` (`S`/`E`/`N`/`W`), `iso8`/`quad_iso8` (8 dirs from 5 canonical). [`vfx-bank.json`](./packages/viewer/assets/vfx-bank.json) ships 19 `rle-b64/1` VFX assets (50,024 B).
 
 | Rig id | Profile | Cell | Layers | `rle-b64/1` bytes | Actions | Outfits / Gear / `slotSchema` sockets |
 |---|---|---|---:|---:|---:|---|
@@ -153,15 +165,18 @@ Package `@pxs-gen/cli`, binary `pxs-gen`:
 
 | Command | Flags |
 |---|---|
-| `preview` | `--port <n>` (`4173`), `--dist <dir>`, `--slots-file <path>` |
-| `ref` | `--list-profiles`; `--action <file> [--profile <id>] [--dir <dir>] --out <dir>`; `--id <id> --profile <id> [--dir <dir>] --out <dir>` |
+| `preview` | `--port <n>` (`4173`), `--dist <dir>`, `--slots-file <path>`; `--bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` |
+| `ref` | `--list-profiles`; `--ref1 --profile <id> [--species <species>] --out <dir>`; `--id <actionId> --profile <id> [--dir <code\|all>] [--species <species>] --out <dir>`; `--action <file> [--profile <id>] [--dir <dir>] --out <dir>` |
 | `extract` | `--input <file> --profile <id> [--layout <1x4\|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]` |
 | `rig compile` | `--config <file> --out <file>` (writes `rle-b64/1`; `out` ≠ `config`) |
 | `rig stats` | `<file>` (JSON: `layerCount`, `codecs`, `directions`, `actions`, `bytes`) |
 | `rig transcode` | `<file> --codec <rle-b64/1\|raw-b64/1> --out <file>` (`out` ≠ input) |
+| `rig pack` | `--id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>]` |
+| `rig vfx-bank` | `--out <file.json>` |
 | `export <dir\|rig.json>` | `--out <dir>`, `--formats`, `--actions`, `--scale 1\|2\|4`, `--padding 0..16`, `--facing e\|w`, `--bg`, `--slots-file`, `--outfit <id\|none>` |
 
-- `ref --action` supports all `RIG_PROFILES` except `quad_pet_64` (`1x4`: 4 keyframes, `2x4`: 8); `ref --id` takes `SIDE_CHIBI_64_ACTION_PRESETS` + `--profile`.
+- `ref --list-profiles` returns all ten `RIG_PROFILES`, per-profile preset actions, and the quadruped `--species` list (`cat_chibi`, `dog_shiba`, `fox_spirit`, `teacup_piggy`; `quad_pet_64` defaults to `dog_shiba`). `ref --id` runs all ten profiles without the submodule or Python (`side_chibi_64` presets plus `attack`; other profiles `idle`, `walk`, `run`), `--dir all` writes `<DIR>/` subdirectories, and `heroic_128*` emits `ref2_h0.png` + `ref2_h1.png`; `ref --action` supports all `RIG_PROFILES` except `quad_pet_64` (`1x4`: 4 keyframes, `2x4`: 8).
+- `rig pack` compiles `baseComposition: 'complete'` + `omitHairLayers: true` from four `--action <spec>` forms (`<actionId>=<rawPath>`, `<actionId>=<rawPath>@<action.json>`, `<actionId>:<DIR>=<rawPath>`, `<actionId>:<DIR>=<h0.png>,<h1.png>`) and prints `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`; `rig vfx-bank` exports the bundled `vfx-bank/1` JSON.
 - `extract4FramesAutoPitch` (`--preserve-air-lift`) samples each frame inside its own vertical bbox before a clamped post-sample shift.
 - `export` formats: `png`, `gif`, `frames`, `aseprite`, `texturepacker`, `godot`, `indexed`, `lut`, `manifest`, `zip` (default `indexed,lut`; engine formats also emit PNG). `--hide-equipment`/`--extension` are no-ops on rig export.
 
@@ -182,7 +197,7 @@ Lockstep npm packages (`examples/rig-canvas2d/` hosts the standalone 8-rig impor
 npm install && npm run typecheck && npm run build && npm run build:packages && npm test
 ```
 
-Node requirement: [`package.json`](./package.json) `engines.node`. Releases use `npm run release:publish` (OIDC Trusted Publishing) and `npm run release:bootstrap`. Optional read-only submodule `skills/nb3-pixel-character-craft` provides CC0 mannequins/starters (emitter/extractor are MIT ports); core builds run without it.
+Node requirement: [`package.json`](./package.json) `engines.node`. Releases use `npm run release:publish` (OIDC Trusted Publishing) and `npm run release:bootstrap`; `scripts/release-version.ts` bumps `package.json`, `package-lock.json`, and `.antigravity-plugin/plugin.json` in lockstep. Optional read-only submodule `skills/nb3-pixel-character-craft` provides CC0 mannequins/starters (emitter/extractor are MIT ports); core builds run without it.
 
 ## License
 
