@@ -298,7 +298,7 @@ test('preview rejects missing, conflicting, mixed, and invalid HTML flags or inp
     codes: ['USAGE'],
     message: /missing required flag --bundle/,
   });
-  assertFailure(runCli(['preview', '--bundle', bundlePath]), {
+  assertFailure(runCli(['preview', '--bundle', bundlePath, '--title', 'Solo']), {
     codes: ['USAGE'],
     message: /missing required flag --out-html/,
   });

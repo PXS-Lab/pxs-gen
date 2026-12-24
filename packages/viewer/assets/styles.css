@@ -475,6 +475,32 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--ice); outli
 .keys { color: #7d8799; }
 #status-line.error { color: var(--danger); }
 
+.rig-loader { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; flex: 0 0 auto; }
+.rig-import-status { margin: 0.25rem 0 0; color: var(--muted); text-align: center; }
+.rig-import-status.error { color: var(--danger); }
+.stage-wrap.drag-over .stage-paper {
+  outline: 2px dashed var(--gold);
+  outline-offset: 4px;
+}
+.snippet-panel { margin-top: 0.75rem; }
+.snippet-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.snippet-label { margin: 0.55rem 0 0.3rem; font-size: 0.72rem; font-weight: 600; color: var(--muted); }
+.snippet-code {
+  margin: 0;
+  padding: 0.6rem 0.7rem;
+  max-height: 10rem;
+  overflow: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 @media (min-width: 1200px) {
   .topbar { flex-wrap: nowrap; }
   .brand { flex: 1 1 0; min-width: 0; }
