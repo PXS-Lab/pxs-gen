@@ -9,6 +9,7 @@ import { CliError, cliError, type WorkspaceCommandResult } from './workspace-com
 
 const USAGE = [
   'Usage: pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>]',
+  '       pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]',
   '       pxs-gen ref --list-profiles',
   '       pxs-gen ref --ref1 --profile <id> [--species <species>] --out <dir>',
   '       pxs-gen ref --id <id> --profile <id> [--dir <code|all>] [--species <species>] --out <dir>',
