@@ -10,7 +10,7 @@ import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { decodeRigIndices, transcodeRigBundle } from '@pxs-gen/runtime';
-import * as workspace from '@pxs-gen/workspace';
+import * as workspace from '@pxs-gen/pipeline';
 import {
   ARCH_GRID,
   ARCH_GRID_2X4,
@@ -20,7 +20,7 @@ import {
   encodeRgbaPng,
   extractNb3,
   getRigProfile,
-} from '@pxs-gen/workspace';
+} from '@pxs-gen/pipeline';
 import type {
   ActionSpec,
   CompileRigInput,
@@ -30,11 +30,11 @@ import type {
   SerializedActionDirection,
   SerializedIndexedLayer,
   SerializedIndexedSprite,
-} from '@pxs-gen/workspace';
+} from '@pxs-gen/pipeline';
 
 function canonicalStringify(value: unknown): string {
   const fn: unknown = Reflect.get(workspace, 'canonicalStringify');
-  assert.equal(typeof fn, 'function', 'missing @pxs-gen/workspace export: canonicalStringify');
+  assert.equal(typeof fn, 'function', 'missing @pxs-gen/pipeline export: canonicalStringify');
   return (fn as (value: unknown) => string)(value);
 }
 
@@ -47,13 +47,13 @@ const ACTION_IDS = [
   'guard', 'parry_recoil', 'hit', 'death', 'attack_unarmed', 'cast', 'attack',
 ] as const;
 const SIMPLE_ACTION_IDS = ['idle', 'walk', 'run'] as const;
-const ACTION_DIR = join(REPO_ROOT, 'packages/workspace/actions/side_chibi_64');
+const ACTION_DIR = join(REPO_ROOT, 'packages/pipeline/actions/side_chibi_64');
 const REF_OUTPUTS = ['ref2.png', 'partIdMask.png', 'sockets.json', 'prompts.json'] as const;
 const SHIPPED_RIGS = [
   {
     id: 'side_chibi_64_mvp',
     profile: 'side_chibi_64',
-    path: 'packages/workspace/rigs/side_chibi_64_mvp/rig.json',
+    path: 'packages/pipeline/rigs/side_chibi_64_mvp/rig.json',
     layers: 71,
     directions: ['R'],
     actions: [
@@ -64,7 +64,7 @@ const SHIPPED_RIGS = [
   {
     id: 'cozy_48_pilot',
     profile: 'cozy_48',
-    path: 'packages/workspace/rigs/cozy_48_pilot/rig.json',
+    path: 'packages/pipeline/rigs/cozy_48_pilot/rig.json',
     layers: 28,
     directions: ['E', 'N', 'S'],
     actions: ['walk'],
@@ -72,7 +72,7 @@ const SHIPPED_RIGS = [
   {
     id: 'studio_64_pilot',
     profile: 'studio_64',
-    path: 'packages/workspace/rigs/studio_64_pilot/rig.json',
+    path: 'packages/pipeline/rigs/studio_64_pilot/rig.json',
     layers: 29,
     directions: ['E', 'N', 'S'],
     actions: ['walk'],
@@ -80,7 +80,7 @@ const SHIPPED_RIGS = [
   {
     id: 'cozy_48_iso8',
     profile: 'cozy_48_iso8',
-    path: 'packages/workspace/rigs/cozy_48_iso8/rig.json',
+    path: 'packages/pipeline/rigs/cozy_48_iso8/rig.json',
     layers: 46,
     directions: ['E', 'N', 'NE', 'S', 'SE'],
     actions: ['walk'],
@@ -88,7 +88,7 @@ const SHIPPED_RIGS = [
   {
     id: 'studio_64_iso8',
     profile: 'studio_64_iso8',
-    path: 'packages/workspace/rigs/studio_64_iso8/rig.json',
+    path: 'packages/pipeline/rigs/studio_64_iso8/rig.json',
     layers: 47,
     directions: ['E', 'N', 'NE', 'S', 'SE'],
     actions: ['walk'],
@@ -96,7 +96,7 @@ const SHIPPED_RIGS = [
   {
     id: 'chibi_32_iso8',
     profile: 'chibi_32_iso8',
-    path: 'packages/workspace/rigs/chibi_32_iso8/rig.json',
+    path: 'packages/pipeline/rigs/chibi_32_iso8/rig.json',
     layers: 47,
     directions: ['E', 'N', 'NE', 'S', 'SE'],
     actions: ['walk'],
@@ -104,7 +104,7 @@ const SHIPPED_RIGS = [
   {
     id: 'heroic_128_pilot',
     profile: 'heroic_128',
-    path: 'packages/workspace/rigs/heroic_128_pilot/rig.json',
+    path: 'packages/pipeline/rigs/heroic_128_pilot/rig.json',
     layers: 52,
     directions: ['E', 'N', 'S'],
     actions: ['walk'],
@@ -112,7 +112,7 @@ const SHIPPED_RIGS = [
   {
     id: 'quad_pet_64_shiba',
     profile: 'quad_pet_64',
-    path: 'packages/workspace/rigs/quad_pet_64_shiba/rig.json',
+    path: 'packages/pipeline/rigs/quad_pet_64_shiba/rig.json',
     layers: 48,
     directions: ['E', 'N', 'NE', 'S', 'SE'],
     actions: ['walk'],
@@ -384,11 +384,11 @@ test('AC-3 exported side_chibi_64 action presets deep-equal every shipped action
     return;
   }
   // A static named import would abort the whole fails-first suite before the preset export exists.
-  const workspace = await import('@pxs-gen/workspace') as {
+  const workspace = await import('@pxs-gen/pipeline') as {
     SIDE_CHIBI_64_ACTION_PRESETS?: Record<string, ActionSpec>;
   };
   const presets = workspace.SIDE_CHIBI_64_ACTION_PRESETS;
-  assert.ok(presets, 'SIDE_CHIBI_64_ACTION_PRESETS must be exported by @pxs-gen/workspace');
+  assert.ok(presets, 'SIDE_CHIBI_64_ACTION_PRESETS must be exported by @pxs-gen/pipeline');
   assert.deepEqual(Object.keys(presets).sort(), [...ACTION_IDS].sort());
   for (const id of ACTION_IDS) {
     assert.deepEqual(presets[id], readJson<ActionSpec>(join(ACTION_DIR, `${id}.json`)), `${id} preset drift`);
@@ -398,11 +398,11 @@ test('AC-3 exported side_chibi_64 action presets deep-equal every shipped action
 test('AC-3 ref --id emits all fifteen approved action presets through the CLI', async (t) => {
   const root = makeTemp(t, 'pxs-cli-ref-id-');
   // A static named import would abort the whole fails-first suite before the preset export exists.
-  const workspace = await import('@pxs-gen/workspace') as {
+  const workspace = await import('@pxs-gen/pipeline') as {
     SIDE_CHIBI_64_ACTION_PRESETS?: Record<string, ActionSpec>;
   };
   const presets = workspace.SIDE_CHIBI_64_ACTION_PRESETS;
-  assert.ok(presets, 'SIDE_CHIBI_64_ACTION_PRESETS must be exported by @pxs-gen/workspace');
+  assert.ok(presets, 'SIDE_CHIBI_64_ACTION_PRESETS must be exported by @pxs-gen/pipeline');
   assert.deepEqual(Object.keys(presets).sort(), [...ACTION_IDS].sort());
 
   for (const id of ACTION_IDS) {
@@ -1040,7 +1040,7 @@ test('AC-9 rig maps missing compile assets to INPUT_INVALID without writing outp
 
 test('rig stats and transcode accept .pxsrig inputs and outputs', (t) => {
   const root = makeTemp(t, 'pxs-cli-rig-pxsrig-');
-  const source = readFileSync(join(REPO_ROOT, 'packages/workspace/rigs/cozy_48_pilot/rig.json'));
+  const source = readFileSync(join(REPO_ROOT, 'packages/pipeline/rigs/cozy_48_pilot/rig.json'));
   const input = join(root, 'cozy_48_pilot.pxsrig');
   writeFileSync(input, source);
 

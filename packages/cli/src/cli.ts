@@ -1,4 +1,4 @@
-import { canonicalStringify } from '@pxs-gen/workspace';
+import { canonicalStringify } from '@pxs-gen/pipeline';
 
 import { runExtract } from './extract.ts';
 import { parseExportArgs, runExport } from './export.ts';

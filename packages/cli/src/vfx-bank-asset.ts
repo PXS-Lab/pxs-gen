@@ -6,6 +6,8 @@ import { CliError } from './workspace-commands.ts';
 
 const VFX_BANK_CANDIDATES = [
   'vfx-bank.json',
+  join('vfx', 'vfx-bank.json'),
+  join('packages', 'pipeline', 'vfx', 'vfx-bank.json'),
   join('assets', 'vfx-bank.json'),
   join('viewer', 'assets', 'vfx-bank.json'),
   join('viewer', 'vfx-bank.json'),

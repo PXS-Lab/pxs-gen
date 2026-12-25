@@ -13,7 +13,7 @@ import {
   type Archetype,
   type ExtractLayout,
   type RigProfile,
-} from '@pxs-gen/workspace';
+} from '@pxs-gen/pipeline';
 
 import { CliError, parseCommandArgs, type WorkspaceCommandResult } from './workspace-commands.ts';
 

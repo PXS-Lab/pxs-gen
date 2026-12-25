@@ -87,7 +87,7 @@ function requireMountRig(): MountRig {
 }
 
 const sideRig = JSON.parse(
-  readFileSync(new URL('../../workspace/rigs/side_chibi_64_mvp/rig.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../pipeline/rigs/side_chibi_64_mvp/rig.json', import.meta.url), 'utf8'),
 ) as RigCharacterBundle;
 const legacySideRig = (() => {
   const next = structuredClone(sideRig);
@@ -108,7 +108,7 @@ const legacySideRig = (() => {
   return next;
 })();
 const workspaceVfxBank = JSON.parse(
-  readFileSync(new URL('../../workspace/vfx/vfx-bank.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../pipeline/vfx/vfx-bank.json', import.meta.url), 'utf8'),
 ) as VfxBank;
 
 function withVfxRef(bundle: RigCharacterBundle, actionId: string): RigCharacterBundle {

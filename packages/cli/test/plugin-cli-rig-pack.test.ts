@@ -17,7 +17,7 @@ import {
   type ActionSpec,
   type RigCharacterBundle,
   type SerializedActionDirection,
-} from '@pxs-gen/workspace';
+} from '@pxs-gen/pipeline';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');

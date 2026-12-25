@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import type { RigCharacterBundle } from '@pxs-gen/runtime';
-import { ARCH_GRID_2X4, encodePng } from '@pxs-gen/workspace';
+import { ARCH_GRID_2X4, encodePng } from '@pxs-gen/pipeline';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');

@@ -161,7 +161,7 @@ async function loadViewerApp(): Promise<ViewerParityHelpers> {
 }
 
 function loadRig(name: string): RigCharacterBundle {
-  return JSON.parse(readFileSync(new URL(`../../workspace/rigs/${name}/rig.json`, import.meta.url), 'utf8')) as RigCharacterBundle;
+  return JSON.parse(readFileSync(new URL(`../../pipeline/rigs/${name}/rig.json`, import.meta.url), 'utf8')) as RigCharacterBundle;
 }
 
 const SIDE = loadRig('side_chibi_64_mvp');

@@ -16,10 +16,10 @@ function readJson<T>(relativePath: string): T {
   return JSON.parse(readFileSync(new URL(relativePath, import.meta.url), 'utf8')) as T;
 }
 
-const SIDE = readJson<RigCharacterBundle>('../../workspace/rigs/side_chibi_64_mvp/rig.json');
-const COZY = readJson<RigCharacterBundle>('../../workspace/rigs/cozy_48_pilot/rig.json');
-const COZY_ISO8 = readJson<RigCharacterBundle>('../../workspace/rigs/cozy_48_iso8/rig.json');
-const QUAD = readJson<RigCharacterBundle>('../../workspace/rigs/quad_pet_64_shiba/rig.json');
+const SIDE = readJson<RigCharacterBundle>('../../pipeline/rigs/side_chibi_64_mvp/rig.json');
+const COZY = readJson<RigCharacterBundle>('../../pipeline/rigs/cozy_48_pilot/rig.json');
+const COZY_ISO8 = readJson<RigCharacterBundle>('../../pipeline/rigs/cozy_48_iso8/rig.json');
+const QUAD = readJson<RigCharacterBundle>('../../pipeline/rigs/quad_pet_64_shiba/rig.json');
 const SIDE_WITH_HAT = (() => {
   const next = structuredClone(SIDE);
   delete next.slotSchema;
@@ -80,7 +80,7 @@ const SIDE_WITH_HAT = (() => {
   next.hats.cozy_hat = structuredClone(COZY.hats.cozy_hat!);
   return next;
 })();
-const VFX_BANK = readJson<VfxBank>('../../workspace/vfx/vfx-bank.json');
+const VFX_BANK = readJson<VfxBank>('../../pipeline/vfx/vfx-bank.json');
 
 function assertSameFrame(actual: RgbaSprite, expected: RgbaSprite, message?: string): void {
   assert.equal(actual.width, expected.width, message);

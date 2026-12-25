@@ -1,6 +1,6 @@
 import { definePxsRig, evaluateActionAvailability, loadRig, resolveActionId } from 'pxs-gen';
 
-export const RIG_URL = '../../packages/workspace/rigs/side_chibi_64_mvp/rig.json';
+export const RIG_URL = '../../packages/pipeline/rigs/side_chibi_64_mvp/rig.json';
 export const LUT_PRESETS = ['original', 'ember', 'frost', 'forest'];
 export const ONE_SHOT_CANDIDATES = ['cast', 'attack', 'attack_unarmed'];
 export const ARENA_WIDTH = 720;

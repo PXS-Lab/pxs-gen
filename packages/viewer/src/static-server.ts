@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { emptySlotOverrides, validateSlotOverrides, type SlotOverrides } from '@pxs-gen/workspace';
+import { emptySlotOverrides, validateSlotOverrides, type SlotOverrides } from '@pxs-gen/pipeline';
 
 export interface ViewerServerOptions {
   host?: '127.0.0.1';

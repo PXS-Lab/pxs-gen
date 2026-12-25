@@ -187,15 +187,21 @@ importers:
 
   packages/cli:
     dependencies:
+      '@pxs-gen/pipeline':
+        specifier: workspace:*
+        version: link:../pipeline
       '@pxs-gen/runtime':
         specifier: workspace:*
         version: link:../runtime
       '@pxs-gen/viewer':
         specifier: workspace:*
         version: link:../viewer
-      '@pxs-gen/workspace':
+
+  packages/pipeline:
+    dependencies:
+      '@pxs-gen/runtime':
         specifier: workspace:*
-        version: link:../workspace
+        version: link:../runtime
 
   packages/render-canvas2d:
     dependencies:
@@ -205,18 +211,21 @@ importers:
 
   packages/runtime: {}
 
-  packages/viewer:
+  packages/studio:
     dependencies:
-      '@pxs-gen/workspace':
+      '@pxs-gen/pipeline':
         specifier: workspace:*
-        version: link:../workspace
-    devDependencies:
+        version: link:../pipeline
       '@pxs-gen/runtime':
         specifier: workspace:*
         version: link:../runtime
 
-  packages/workspace:
+  packages/viewer:
     dependencies:
+      '@pxs-gen/pipeline':
+        specifier: workspace:*
+        version: link:../pipeline
+    devDependencies:
       '@pxs-gen/runtime':
         specifier: workspace:*
         version: link:../runtime

@@ -35,8 +35,8 @@ const REPO_ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), 
 const BASE_TSCONFIG_PATH = join(REPO_ROOT, 'tsconfig.base.json');
 const VIEWER_ASSETS_DIR = join(REPO_ROOT, 'packages', 'viewer', 'assets');
 const VIEWER_DIST_DIR = join(REPO_ROOT, 'packages', 'viewer', 'dist');
-const WORKSPACE_MANNEQUINS_DIR = join(REPO_ROOT, 'packages', 'workspace', 'mannequins');
-const VFX_BANK_ASSET_PATH = join(VIEWER_ASSETS_DIR, 'vfx-bank.json');
+const PIPELINE_MANNEQUINS_DIR = join(REPO_ROOT, 'packages', 'pipeline', 'mannequins');
+const VFX_BANK_ASSET_PATH = join(REPO_ROOT, 'packages', 'pipeline', 'vfx', 'vfx-bank.json');
 
 function canonicalPath(path: string): string {
   let existing = path;
@@ -257,9 +257,9 @@ See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for f
 const COMPANION_SPECS: readonly CompanionBuildSpec[] = [
   {
     id: 'cli',
-    sourceTrees: ['workspace', 'viewer', 'cli'],
+    sourceTrees: ['pipeline', 'viewer', 'cli'],
     rootDir: join(REPO_ROOT, 'packages'),
-    bundledPackages: new Set(['workspace', 'viewer', 'cli']),
+    bundledPackages: new Set(['pipeline', 'viewer', 'cli']),
     bin: { 'pxs-gen': './dist/cli/src/bin.js' },
     exportsTarget: './dist/cli/src/index',
     files: ['dist'],
@@ -454,7 +454,7 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
 
   // CLI-only runtime assets live under dist/ so the root pxs-gen package stays asset-free.
   if (spec.copyCliAssets) {
-    cpSync(WORKSPACE_MANNEQUINS_DIR, join(distDir, 'mannequins'), { recursive: true });
+    cpSync(PIPELINE_MANNEQUINS_DIR, join(distDir, 'mannequins'), { recursive: true });
     copyFileSync(VFX_BANK_ASSET_PATH, join(distDir, 'vfx-bank.json'));
   }
 

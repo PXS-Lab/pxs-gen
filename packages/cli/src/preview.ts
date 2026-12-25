@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
 import type { RigCharacterBundle, VfxBank } from '@pxs-gen/runtime';
-import { canonicalStringify } from '@pxs-gen/workspace';
+import { canonicalStringify } from '@pxs-gen/pipeline';
 
 import { previewTitle, renderPreviewHtml } from './preview-html.ts';
 import { resolveBundledVfxBankPath } from './vfx-bank-asset.ts';

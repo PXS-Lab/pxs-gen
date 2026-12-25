@@ -1,5 +1,5 @@
 import type { RigCharacterBundle, VfxBank } from '@pxs-gen/runtime';
-import { RIG_PROFILES } from '@pxs-gen/workspace';
+import { RIG_PROFILES } from '@pxs-gen/pipeline';
 
 export interface PreviewHtmlOptions {
   bundle: RigCharacterBundle;

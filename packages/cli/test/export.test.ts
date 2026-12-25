@@ -8,18 +8,18 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 
-import * as workspace from '@pxs-gen/workspace';
-import type { RigExportManifest } from '@pxs-gen/workspace';
+import * as workspace from '@pxs-gen/pipeline';
+import type { RigExportManifest } from '@pxs-gen/pipeline';
 
 function canonicalStringify(value: unknown): string {
   const fn: unknown = Reflect.get(workspace, 'canonicalStringify');
-  assert.equal(typeof fn, 'function', 'missing @pxs-gen/workspace export: canonicalStringify');
+  assert.equal(typeof fn, 'function', 'missing @pxs-gen/pipeline export: canonicalStringify');
   return (fn as (value: unknown) => string)(value);
 }
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI_BIN = resolve(REPO_ROOT, 'packages/cli/src/bin.ts');
-const RIG_PATH = resolve(REPO_ROOT, 'packages/workspace/rigs/cozy_48_pilot/rig.json');
+const RIG_PATH = resolve(REPO_ROOT, 'packages/pipeline/rigs/cozy_48_pilot/rig.json');
 
 function runCli(args: string[]): SpawnSyncReturns<string> {
   return spawnSync(process.execPath, [CLI_BIN, ...args], { cwd: REPO_ROOT, encoding: 'utf8' });

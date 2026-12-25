@@ -1,0 +1,33 @@
+Bundled Pixel-Art Mannequin Strips — Attribution Notice
+=====================================================
+
+The PNG strips in this directory are original clean-room pixel-art works
+dedicated to the public domain under CC0 1.0 Universal (Public Domain
+Dedication):
+
+  https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+You can copy, modify, distribute and perform the work, even for commercial
+purposes, all without asking permission.
+
+Source project
+--------------
+
+These strips were copied unmodified from the native-resolution, non-card
+mannequin library of the `nb3-pixel-character-craft` project
+(https://github.com/cayden970207/nb3-pixel-character-craft),
+Copyright (c) 2026 nb3-pixel-character-craft contributors.
+
+Included content
+----------------
+
+- chibi_32/{iso8,topdown4}/{idle,walk,run}.png
+- cozy_48/{iso8,topdown4}/{idle,walk,run}.png
+- studio_64/{iso8,topdown4}/{idle,walk,run}.png
+- heroic_128/{iso8,topdown4}/{idle,walk,run}.png
+- side_chibi_64/side2/{idle,walk,run}.png
+- quad_pet_64/{cat_chibi,dog_shiba,fox_spirit,teacup_piggy}/iso8/{idle,walk,run,ref1_pose_SE}.png
+
+Pre-rendered `cards/`, action cards, and catalog JSON from the source project
+are intentionally not bundled here. Reference cards are composed at runtime
+from these strips by `@pxs-gen/pipeline`.
