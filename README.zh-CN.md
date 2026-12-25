@@ -1,12 +1,21 @@
 # pxs-gen
 
+![深色中文空间画布工作台编辑 side_chibi_64_mvp 并叠加公共特效](./docs/assets/studio-workbench-vfx-zh.png)
+
 <p align="center">
-  <strong>简体中文</strong> | <a href="./README.md">English</a>
+  <a href="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/PXS-Lab/pxs-gen/ci.yml?branch=main&style=flat-square&label=CI&logo=githubactions&logoColor=white" /></a>
+  <a href="https://www.npmjs.com/package/pxs-gen"><img alt="pxs-gen npm next" src="https://img.shields.io/npm/v/pxs-gen/next?style=flat-square&label=pxs-gen&logo=npm&logoColor=white&color=d99b42" /></a>
+  <a href="https://www.npmjs.com/package/@pxs-gen/cli"><img alt="@pxs-gen/cli npm next" src="https://img.shields.io/npm/v/%40pxs-gen%2Fcli/next?style=flat-square&label=%40pxs-gen%2Fcli&logo=npm&logoColor=white&color=4f86c6" /></a>
+  <img alt="Node >= 22.18.0" src="https://img.shields.io/badge/node-%3E%3D22.18.0-339933?style=flat-square&logo=node.js&logoColor=white" />
+  <img alt="pnpm 12" src="https://img.shields.io/badge/pnpm-12-f69220?style=flat-square&logo=pnpm&logoColor=white" />
+  <a href="./LICENSE"><img alt="License MIT / CC0-1.0" src="https://img.shields.io/badge/license-MIT%20%2F%20CC0--1.0-6e7681?style=flat-square" /></a>
+</p>
+
+<p align="center">
+  <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="./docs/zh-CN/antigravity-plugin.md">Antigravity 插件</a> · <a href="./docs/zh-CN/README.md">文档索引</a> · <a href="./docs/zh-CN/catalog.md">内置目录</a>
 </p>
 
 `pxs-gen` 提供像素角色骨架（`PXS-Rig`）以及适用于浏览器和 Node.js 的运行时。仓库内置 8 套 24 色完整皮肤角色，支持零重影播放，并兼容多层合成、多槽位装备、调色板 LUT 与 VFX。
-
-![AGY Desktop App 中运行的中文版 PXS 全局工具箱](./docs/assets/studio-global-hub-live-zh.png)
 
 ## 最快上手（Antigravity 插件）
 
@@ -43,19 +52,25 @@ Create a side-scroller pixel character and integrate it into my game page
 
 ## PXS Studio 与内置角色展示
 
-下图展示 Wave 16 Pixel Atelier v2 中文深色工作台界面以及内置角色动作和方向矩阵。
+下图展示 Wave 16 Pixel Atelier v2 深色中文工作台视图以及内置角色动作和方向矩阵。
 
-![深色中文工作台展开公共特效库并实时叠加斩击弧光](./docs/assets/studio-workbench-vfx-zh.png)
+| 对话内嵌预览卡片（`pxs_preview_rig`） | `.pxsrig` 文件查看器（`heroic_128_pilot.pxsrig`） |
+| --- | --- |
+| ![深色中文内嵌预览卡片](./docs/assets/studio-inline-card-zh.png) | ![深色中文文件查看器展示 heroic_128_pilot.pxsrig 与 8 方向罗盘](./docs/assets/studio-file-viewer-zh.png) |
 
 | 洋葱皮与审片辅助叠加层 | `quad_pet_64_shiba` 组件微调与 8 方向罗盘 |
 | --- | --- |
 | ![深色中文工作台开启洋葱皮、挂点引线标注与像素网格](./docs/assets/studio-workbench-inspect-zh.png) | ![四足柴犬 8 方向罗盘与组件微调抽屉及 1px 外描边](./docs/assets/studio-workbench-tweak-shiba-zh.png) |
 
-| 对话内嵌预览卡片（`pxs_preview_rig`） | `side_chibi_64_mvp` 14 动作矩阵（56 帧） |
+| `side_chibi_64_mvp` 14 动作矩阵（56 帧） | `quad_pet_64_shiba` 八方向矩阵 |
 | --- | --- |
-| ![深色中文内嵌预览卡片](./docs/assets/studio-inline-card-zh.png) | ![side_chibi_64_mvp 14 动作矩阵](./docs/assets/mvp-14-actions-matrix.png) |
+| ![side_chibi_64_mvp 14 动作矩阵](./docs/assets/mvp-14-actions-matrix.png) | ![quad_pet_64_shiba 八方向矩阵](./docs/assets/quadpet-8dir-matrix.png) |
 
-![quad_pet_64_shiba 八方向矩阵](./docs/assets/quadpet-8dir-matrix.png)
+### PXS 全局工具箱（`pxs_open_studio`）
+
+在任意工作区打开全宽 PXS 全局工具箱，即可集中浏览 5 个技能、19 个实时特效预览、8 套内置模板、14 类动作说明和 4 条共享调色板 LUT 色带。
+
+![AGY Desktop App 中运行的中文版 PXS 全局工具箱](./docs/assets/studio-global-hub-live-zh.png)
 
 ## 独立使用 SDK 与 CLI
 

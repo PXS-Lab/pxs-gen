@@ -55,7 +55,7 @@ All Wave 16 Pixel Atelier v2 views follow the host locale automatically (`hostCo
 
 The inline card renders a `346px` preview without embedding `vfx-bank.json` and keeps resting controls minimal.
 
-![Inline chat preview card in light English mode](./assets/studio-inline-card-en.png)
+![Inline chat preview card in dark English mode](./assets/studio-inline-card-en.png)
 
 - Hover or focus the stage to reveal **Play** or **Pause** and **Flip**.
 - Click **Use in Project** to send the rig path (`./<path>` or `builtin:<id>`) back to the chat.
@@ -66,7 +66,7 @@ The inline card renders a `346px` preview without embedding `vfx-bank.json` and 
 
 `pxs_open_studio` routes to Global Hub (`data-mode="global"`) when `displayMode` is `global` or `fullscreen`, when `viewportWidth >= 800` and chat messaging is unavailable, or when `displayMode` is omitted and `viewportWidth >= 800`. Global Hub works in empty workspaces and displays:
 
-![PXS Studio Global Hub displaying 5 skills and 19 live VFX previews](./assets/studio-global-hub-en.png)
+![Dark-theme PXS Studio Global Hub displaying 5 skills and 19 live VFX previews](./assets/studio-global-hub-en.png)
 
 - The 5 skills with copyable starter prompts.
 - All 19 live VFX previews with filter pills (`all`, `loop`, `once`, `combat`, `move`), a `4x` slow-motion modal, and copy buttons for `vfxId` or bind JSON.
@@ -77,7 +77,7 @@ The inline card renders a `346px` preview without embedding `vfx-bank.json` and 
 
 In side panels (`aux_pane`) or narrow panes, `pxs_open_studio` routes to the Spatial Canvas Workbench (`data-mode="aux_pane"`).
 
-![PXS Studio Spatial Canvas Workbench on Warm Paper backdrop](./assets/studio-workbench-en.png)
+![PXS Studio dark-theme Spatial Canvas Workbench editing side_chibi_64_mvp with live slash VFX](./assets/studio-workbench-en.png)
 
 - Zoom from `1x` to `6x` and switch backdrops between **Darkroom**, **Warm Paper**, and **Alpha Grid** (shortcut `B`).
 - Switch actions and directions with the bottom-left action menu and 8-direction compass.
@@ -85,15 +85,15 @@ In side panels (`aux_pane`) or narrow panes, `pxs_open_studio` routes to the Spa
 - Open the right vertical tool rail for the **VFX Library** drawer (19 overlays with socket, layer, trigger, `dx`, and `dy` controls) or the **Component Tweak** drawer (multi-weapon selector, `±32px` nudge, `back` or `front` layer toggle, `1px` outline presets `auto`, `charcoal`, `umber`, `chalk`, and `hairLayers` status).
 - Toggle **Onion Skin**, open the **Review** inspect overlay (leader-line capsules, pixel grid at `>= 4x`, foot ground line), and export `1x`, `2x`, or `4x` PNG sprite strips.
 
-| Onion Skin and Inspect overlay (Chinese UI) | Component Tweak on `quad_pet_64_shiba` (Chinese UI) |
+| Onion Skin and Inspect overlay | Component Tweak on `quad_pet_64_shiba` |
 | --- | --- |
-| ![Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid (Chinese UI)](./assets/studio-workbench-inspect-zh.png) | ![Quadruped Shiba 8-direction compass and Component Tweak drawer with 1px outline (Chinese UI)](./assets/studio-workbench-tweak-shiba-zh.png) |
+| ![Dark-theme Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid](./assets/studio-workbench-inspect-en.png) | ![Dark-theme quadruped Shiba 8-direction compass and Component Tweak drawer with 1px outline](./assets/studio-workbench-tweak-shiba-en.png) |
 
 ### `.pxsrig` File Viewer (`pxs_view_rig_file`)
 
 Double-click a `.pxsrig` file in the AGY Desktop App to open `pxs_view_rig_file`. It shares the Spatial Canvas Workbench and adds safe default-outfit saving.
 
-![File viewer displaying heroic_128_pilot.pxsrig with 8-direction compass](./assets/studio-file-viewer-en.png)
+![Dark-theme file viewer displaying heroic_128_pilot.pxsrig with 8-direction compass](./assets/studio-file-viewer-en.png)
 
 - When you select a named outfit different from `defaultOutfit` and the host grants write access, click **Save as Default Outfit** to update the file.
 - Selecting the base body (`""`) disables saving and displays `Base body cannot be saved as default` so the base sprite is never overwritten as default.
