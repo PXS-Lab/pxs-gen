@@ -573,37 +573,41 @@
     if (!state.rig || !player) return false;
     const current = normalizeOutfit(player.resolvedOutfit());
     const savedDefault = normalizeOutfit(typeof state.rig.defaultOutfit === 'string' ? state.rig.defaultOutfit : '');
-    return current !== savedDefault;
+    return Boolean(current) && current !== savedDefault;
   }
 
   function renderSaveBar() {
     const loadedOk = Boolean(state.rig && state.loaded && !state.errored);
+    const chosen = loadedOk && player ? normalizeOutfit(player.resolvedOutfit()) : '';
     const dirty = loadedOk && isDirtyOutfit();
+    const basePreview = loadedOk && chosen === '';
     els.conflictBanner.hidden = !state.conflict;
     els.conflictTitle.textContent = t('conflictTitle');
     els.reloadFile.textContent = t('reloadFile');
     els.reloadFile.disabled = state.reloading;
     els.saveBar.hidden = !loadedOk || state.conflict;
-    els.dirtyDot.hidden = !dirty;
-    els.dirtyLabel.textContent = dirty ? t('dirtyOutfitLabel') : t('defaultOutfitClean');
-    const chosen = loadedOk && player ? normalizeOutfit(player.resolvedOutfit()) : '';
-    const canSave = loadedOk && !state.conflict && state.writeCapable && dirty;
+    els.dirtyDot.hidden = !dirty || state.conflict;
+    const canSave = loadedOk && !state.conflict && state.writeCapable && dirty && Boolean(chosen);
     els.save.hidden = !canSave;
     els.save.disabled = !canSave || state.saving;
     els.save.textContent = state.saving ? t('saving') : t('saveDefaultOutfit');
-    if (dirty && !state.writeCapable && !state.conflict) {
-      els.saveStatus.textContent = t('readOnlySaveHint');
-      els.saveStatus.dataset.readOnlyHint = '1';
-    } else if (els.saveStatus.dataset.readOnlyHint) {
+    if (state.conflict) {
+      els.dirtyLabel.textContent = dirty ? t('dirtyOutfitLabel') : t('defaultOutfitClean');
       els.saveStatus.textContent = '';
       delete els.saveStatus.dataset.readOnlyHint;
-    }
-    if (dirty && chosen === '' && state.writeCapable && !state.conflict) {
-      els.saveStatus.textContent = t('selectOutfitFirst');
-      els.saveStatus.dataset.outfitHint = '1';
-    } else if (els.saveStatus.dataset.outfitHint) {
+    } else if (basePreview) {
+      els.dirtyLabel.textContent = t('baseBodyCannotSave');
       els.saveStatus.textContent = '';
-      delete els.saveStatus.dataset.outfitHint;
+      delete els.saveStatus.dataset.readOnlyHint;
+    } else {
+      els.dirtyLabel.textContent = dirty ? t('dirtyOutfitLabel') : t('defaultOutfitClean');
+      if (dirty && !state.writeCapable) {
+        els.saveStatus.textContent = t('readOnlySaveHint');
+        els.saveStatus.dataset.readOnlyHint = '1';
+      } else if (els.saveStatus.dataset.readOnlyHint) {
+        els.saveStatus.textContent = '';
+        delete els.saveStatus.dataset.readOnlyHint;
+      }
     }
   }
 
@@ -1237,11 +1241,7 @@
   async function saveDefaultOutfit() {
     if (!state.rig || !player || !state.pendingFile || !state.writeCapable || state.conflict || state.saving) return;
     const chosen = normalizeOutfit(player.resolvedOutfit());
-    if (!chosen) {
-      els.saveStatus.textContent = t('selectOutfitFirst');
-      return;
-    }
-    if (els.save.disabled) return;
+    if (!chosen || els.save.disabled) return;
     const file = state.pendingFile;
     state.saving = true;
     renderSaveBar();
@@ -1258,6 +1258,7 @@
       }
       if (state.rawText !== null && freshText !== state.rawText) {
         state.conflict = true;
+        els.saveStatus.textContent = '';
         els.conflictDetail.textContent = zh()
           ? '文件自打开后已在磁盘上更改，请先重新加载再保存。'
           : 'File changed on disk since it was opened; reload the latest version before saving.';

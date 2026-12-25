@@ -1114,27 +1114,28 @@ test('file-viewer reads base64 via resources/read and saves defaultOutfit only w
   const init = requestParams(harness, 'ui/initialize')[0]!;
   assert.equal(asRecord(init.appInfo).version, SERVER_VERSION);
 
-  // Selecting Base body is dirty: save stays visible+active with an immediate hint, and clicking never writes.
+  // Previewing Base body never enables save: dot hidden, save hidden+disabled, quiet secondary note, zero writes.
   const outfitSelect = elements.get('outfit')!;
   outfitSelect.value = 'base';
   outfitSelect.dispatch('change');
   await harness.flush();
-  assert.equal(save.hidden, false, 'base body save button stays visible');
-  assert.equal(save.disabled, false, 'base body save button is active');
-  assert.equal(elements.get('save-status')!.textContent, 'Select an outfit first', 'base body hint appears before click');
-  assert.equal(elements.get('dirty-dot')!.hidden, false);
-  assert.equal(elements.get('dirty-label')!.textContent, 'Unsaved default outfit change');
+  assert.equal(save.hidden, true, 'base body save button stays hidden');
+  assert.equal(save.disabled, true, 'base body save button is disabled');
+  assert.equal(elements.get('save-status')!.textContent, '', 'base body shows no outfit rejection prompt');
+  assert.equal(elements.get('dirty-dot')!.hidden, true);
+  assert.equal(elements.get('dirty-label')!.textContent, 'Base body cannot be saved as default');
   save.dispatch('click');
   await harness.flush();
   assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0, 'base body click never writes');
-  assert.equal(elements.get('save-status')!.textContent, 'Select an outfit first');
-  assert.equal(save.disabled, false, 'base body stays dirty and save stays active after blocked click');
+  assert.equal(save.hidden, true);
+  assert.equal(save.disabled, true);
   outfitSelect.value = 'adventurer_tunic';
   outfitSelect.dispatch('change');
   await harness.flush();
   assert.equal(save.hidden, true, 'returning to defaultOutfit returns to clean');
   assert.equal(save.disabled, true);
-  assert.equal(elements.get('save-status')!.textContent, '', 'returning to clean clears the outfit hint');
+  assert.equal(elements.get('save-status')!.textContent, '', 'returning to clean keeps save status clear');
+  assert.equal(elements.get('dirty-label')!.textContent, 'Matches saved default outfit');
   save.dispatch('click');
   await harness.flush();
   assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0, 'clean save click never writes');
@@ -1175,9 +1176,11 @@ test('file-viewer reads base64 via resources/read and saves defaultOutfit only w
 
   // Capability gating: dirty outfit without write capability never exposes an active save control.
   for (const hostContext of [{ displayMode: 'inline' }, { 'com.google.antigravity/resources': { write: false } }]) {
-    const gated = await runFileViewer({ hostContext, file });
+    const readOnlyRig = loadRig(SIDE_CHIBI_RIG_PATH);
+    delete readOnlyRig.defaultOutfit;
+    const gated = await runFileViewer({ rig: readOnlyRig, hostContext, file });
     const gOutfit = gated.elements.get('outfit')!;
-    gOutfit.value = 'base';
+    gOutfit.value = 'adventurer_tunic';
     gOutfit.dispatch('change');
     await gated.flush();
     assert.equal(gated.elements.get('dirty-dot')!.hidden, false, 'dirty indicator still shown when read-only');
@@ -1187,6 +1190,15 @@ test('file-viewer reads base64 via resources/read and saves defaultOutfit only w
     gated.elements.get('save-outfit')!.dispatch('click');
     await gated.flush();
     assert.equal(requestParams(gated, 'com.google.antigravity/resources/write').length, 0);
+
+    gOutfit.value = 'base';
+    gOutfit.dispatch('change');
+    await gated.flush();
+    assert.equal(gated.elements.get('dirty-dot')!.hidden, true, 'base body never lights dirty dot even when read-only');
+    assert.equal(gated.elements.get('save-outfit')!.hidden, true);
+    assert.equal(gated.elements.get('save-outfit')!.disabled, true);
+    assert.equal(gated.elements.get('dirty-label')!.textContent, 'Base body cannot be saved as default');
+    assert.equal(gated.elements.get('save-status')!.textContent, '');
   }
 
   // Write failures surface the real host error text and allow retry while still dirty.
@@ -1282,6 +1294,7 @@ test('file-viewer Save aborts when the file changed on disk and recovers via Rel
   assert.equal(harness.elements.get('conflict-banner')!.hidden, false, 'conflict banner shown on disk mismatch');
   assert.equal(harness.elements.get('save-bar')!.hidden, true, 'conflict banner replaces save bar');
   assert.match(harness.elements.get('conflict-detail')!.textContent, /changed on disk/i);
+  assert.equal(harness.elements.get('save-status')!.textContent, '', 'conflict state clears stale Saving… status text');
   assert.equal(save.disabled, true);
 
   harness.elements.get('reload-file')!.dispatch('click');
@@ -2518,6 +2531,10 @@ test('relative path builder and Get Code drawer produce real relative HTML/JS/Re
   assert.equal(buildRelativeRigPath({ source: { kind: 'path', id: 'rigs/hero.pxsrig', path: 'rigs/hero.pxsrig' } }), './rigs/hero.pxsrig');
   assert.equal(buildRelativeRigPath({ file: { name: 'sample_hero.pxsrig', resourceUri: 'antigravity-file://id/sample_hero.pxsrig' } }), './sample_hero.pxsrig');
   assert.equal(buildRelativeRigPath({ path: '../escape/rig.pxsrig' }), './escape/rig.pxsrig');
+  assert.equal(
+    buildCodeSnippets({ source: { kind: 'builtin', id: 'side_chibi_64_mvp' }, rigId: 'side_chibi_64_mvp', id: 'side_chibi_64_mvp' }).src,
+    'builtin:side_chibi_64_mvp',
+  );
   for (const input of [{ path: 'public/rigs/hero.pxsrig' }, { file: { name: 'hero.pxsrig' } }]) {
     const snippets = buildCodeSnippets({ ...input, id: 'hero', action: 'run', direction: 'E', palette: 'frost', outfit: 'adventurer_tunic', scale: 3 });
     assert.equal(snippets.html.includes('src="./'), true);
@@ -2729,11 +2746,20 @@ test('inline Get Code drawer is collapsed by default, relative-path synced acros
   harness.dispatchKey('Escape');
   assert.equal(drawer.hidden, true, 'Esc closes Get Code');
 
-  // Builtin rigs also emit ./ relative paths, and .pxsrig file.name paths resolve to ./<name>.
-  const builtin = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
+  // Builtin demo rigs are labeled as built-in (not a workspace file) instead of a nonexistent ./<id>.pxsrig path.
+  const builtin = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline', locale: 'en-US' } });
   builtin.elements.get('code-toggle')!.dispatch('click');
-  assert.match(builtin.elements.get('code-path')!.textContent, /^\.\/[^/]+$/);
-  assert.doesNotMatch(builtin.elements.get('code-snippet')!.textContent, /\/api\/rigs\//);
+  const builtinPathLabel = builtin.elements.get('code-path')!.textContent;
+  assert.doesNotMatch(builtinPathLabel, /\.\//);
+  assert.match(builtinPathLabel, /Built-in demo \(not a workspace file\)/);
+  assert.match(builtinPathLabel, /builtin:side_chibi_64_mvp/);
+  assert.doesNotMatch(builtin.elements.get('code-snippet')!.textContent, /\.\/side_chibi_64_mvp\.pxsrig|\/api\/rigs\//);
+  assert.match(builtin.elements.get('code-snippet')!.textContent, /builtin:side_chibi_64_mvp/);
+
+  builtin.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'zh-CN' } });
+  await builtin.flush();
+  assert.match(builtin.elements.get('code-path')!.textContent, /内置示例（非工作区文件）/);
+  assert.doesNotMatch(builtin.elements.get('code-path')!.textContent, /\.\//);
 
   const fileHarness = await runPreview({
     hostCapabilities: { message: {} },
@@ -3306,6 +3332,35 @@ test('studio Get Code drawer is collapsed by default and emits synced ./ relativ
   assert.equal(drawer.hidden, true, 'Esc closes Get Code drawer');
 });
 
+test('studio Get Code labels builtin demo rigs without claiming a workspace-relative file', async () => {
+  const harness = await runStudio({
+    hostContext: { displayMode: 'inline', locale: 'en-US' },
+    builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true }],
+  });
+  harness.elements.get('code-toggle')!.dispatch('click');
+  await harness.flush();
+  assert.equal(harness.elements.get('code-path')!.textContent, 'builtin:side_chibi_64_mvp');
+  assert.equal(harness.elements.get('code-rel-note')!.textContent, 'Built-in demo (not a workspace file)');
+  assert.doesNotMatch(harness.elements.get('code-snippet')!.textContent, /\.\/side_chibi_64_mvp\.pxsrig/);
+
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'zh-CN' } });
+  await harness.flush();
+  assert.equal(harness.elements.get('code-rel-note')!.textContent, '内置示例（非工作区文件）');
+});
+
+test('preview-card size-changed height matches document client height when card rect is shorter (355 vs 356)', async () => {
+  const harness = await runPreview({ hostContext: { displayMode: 'inline' } });
+  harness.context.document.documentElement.clientHeight = 356;
+  harness.context.document.documentElement.scrollHeight = 356;
+  harness.elements.get('backdrop-paper')!.dispatch('click');
+  harness.flushRaf();
+  await harness.flush();
+  const sizeMessages = harness.posted.filter((entry) => entry.message?.method === 'ui/notifications/size-changed');
+  assert.ok(sizeMessages.length > 0);
+  const lastSize = asRecord(sizeMessages[sizeMessages.length - 1]!.message.params);
+  assert.equal(lastSize.height, 356, 'reported size-changed height equals document clientHeight 356, not card 355/240');
+});
+
 test('studio ⓘ Details popover reveals technical specs on 1 click and closes via Esc or scrim', async () => {
   const harness = await runStudio({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'global' } });
   const { elements } = harness;
@@ -3806,7 +3861,7 @@ test('file-viewer switches zh-CN/en-US from hostContext, navigator, and host-con
   await zh.flush();
   assert.equal(ze.get('conflict-banner')!.hidden, true);
   assert.equal(ze.get('toast')!.textContent, '已重新加载最新文件');
-  assert.equal(ze.get('dirty-label')!.textContent, '当前与默认装扮一致');
+  assert.equal(ze.get('dirty-label')!.textContent, '基础素体不可设为默认装扮');
 
   const navZh = await runFileViewer({ hostContext: {}, navigatorLanguages: ['zh-Hant', 'en-US'], navigatorLanguage: 'en-US' });
   assert.equal(navZh.elements.get('code-toggle')!.textContent, '获取代码');
@@ -4039,41 +4094,34 @@ test('T7 Use in Project keeps >117-char workspace paths complete and identical t
   assert.ok(studioText.includes(`src="${expectedPath}"`), `studio src= must be complete: ${studioText}`);
 });
 
-test('T8 File Viewer Base body save is active with immediate localized hint and zero writes; read-only stays gated', async () => {
+test('T9 File Viewer Base body preview shows quiet non-save note, zero writes, and named dirty outfits still save', async () => {
   const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
 
-  for (const [locale, expectedHint] of [['zh-CN', '请先选择装扮'], ['en-US', 'Select an outfit first']] as const) {
+  for (const [locale, expectedNote, cleanLabel] of [
+    ['zh-CN', '基础素体不可设为默认装扮', '当前与默认装扮一致'],
+    ['en-US', 'Base body cannot be saved as default', 'Matches saved default outfit'],
+  ] as const) {
     const writable = await runFileViewer({
       hostContext: { locale, 'com.google.antigravity/resources': { write: true } },
       file,
     });
     const saveBtn = writable.elements.get('save-outfit')!;
     assert.equal(saveBtn.hidden, true, 'clean outfit hides save');
+    assert.equal(writable.elements.get('dirty-label')!.textContent, cleanLabel);
+
     writable.elements.get('outfit')!.value = 'base';
     writable.elements.get('outfit')!.dispatch('change');
     await writable.flush();
-    assert.equal(saveBtn.hidden, false, `${locale} base body save button is visible`);
-    assert.equal(saveBtn.disabled, false, `${locale} base body save button is active`);
-    assert.equal(writable.elements.get('save-status')!.textContent, expectedHint, `${locale} hint appears immediately before click`);
-    assert.equal(writable.elements.get('dirty-dot')!.hidden, false);
+    assert.equal(saveBtn.hidden, true, `${locale} base body save button stays hidden`);
+    assert.equal(saveBtn.disabled, true, `${locale} base body save button stays disabled`);
+    assert.equal(writable.elements.get('dirty-dot')!.hidden, true, `${locale} base body never shows orange dirty dot`);
+    assert.equal(writable.elements.get('dirty-label')!.textContent, expectedNote, `${locale} footer shows quiet secondary note`);
+    assert.equal(writable.elements.get('save-status')!.textContent, '', `${locale} no rejection prompt in save-status`);
     saveBtn.dispatch('click');
     await writable.flush();
     assert.equal(requestParams(writable, 'com.google.antigravity/resources/write').length, 0, `${locale} base body click writes nothing`);
-    assert.equal(writable.elements.get('save-status')!.textContent, expectedHint, `${locale} hint stays after blocked click`);
-    assert.equal(writable.elements.get('dirty-dot')!.hidden, false, `${locale} stays dirty after blocked click`);
-    assert.equal(saveBtn.hidden, false);
-    assert.equal(saveBtn.disabled, false);
+    assert.equal(writable.elements.get('dirty-label')!.textContent, expectedNote);
 
-    // Switching to a non-empty outfit clears the hint and saves normally.
-    writable.elements.get('outfit')!.value = 'adventurer_tunic';
-    writable.elements.get('outfit')!.dispatch('change');
-    await writable.flush();
-    assert.equal(writable.elements.get('save-status')!.textContent, '', 'leaving base body clears outfit hint');
-    assert.equal(saveBtn.hidden, true, 'adventurer_tunic is defaultOutfit so view returns to clean');
-
-    writable.elements.get('outfit')!.value = 'base';
-    writable.elements.get('outfit')!.dispatch('change');
-    await writable.flush();
     writable.deliver({
       jsonrpc: '2.0',
       method: 'ui/notifications/host-context-changed',
@@ -4081,10 +4129,24 @@ test('T8 File Viewer Base body save is active with immediate localized hint and 
     });
     await writable.flush();
     assert.equal(
-      writable.elements.get('save-status')!.textContent,
-      locale === 'zh-CN' ? 'Select an outfit first' : '请先选择装扮',
-      'base body hint re-localizes on host-context-changed',
+      writable.elements.get('dirty-label')!.textContent,
+      locale === 'zh-CN' ? 'Base body cannot be saved as default' : '基础素体不可设为默认装扮',
+      'base body note re-localizes on host-context-changed',
     );
+    assert.equal(saveBtn.hidden, true);
+    assert.equal(saveBtn.disabled, true);
+    assert.equal(writable.elements.get('dirty-dot')!.hidden, true);
+
+    writable.elements.get('outfit')!.value = 'adventurer_tunic';
+    writable.elements.get('outfit')!.dispatch('change');
+    await writable.flush();
+    assert.equal(
+      writable.elements.get('dirty-label')!.textContent,
+      locale === 'zh-CN' ? 'Matches saved default outfit' : '当前与默认装扮一致',
+      'returning to default named outfit shows clean label',
+    );
+    assert.equal(saveBtn.hidden, true);
+    assert.equal(saveBtn.disabled, true);
   }
 
   const rigNoDefault = loadRig(SIDE_CHIBI_RIG_PATH);
@@ -4095,28 +4157,50 @@ test('T8 File Viewer Base body save is active with immediate localized hint and 
     file,
   });
   assert.equal(noDefault.elements.get('outfit')!.value, 'base');
-  assert.equal(noDefault.elements.get('save-outfit')!.hidden, true, 'base equals missing defaultOutfit so initial state is clean');
+  assert.equal(noDefault.elements.get('dirty-dot')!.hidden, true, 'base body initial preview has no dirty dot');
+  assert.equal(noDefault.elements.get('dirty-label')!.textContent, 'Base body cannot be saved as default');
+  assert.equal(noDefault.elements.get('save-outfit')!.hidden, true);
+  assert.equal(noDefault.elements.get('save-outfit')!.disabled, true);
+
   noDefault.elements.get('outfit')!.value = 'adventurer_tunic';
   noDefault.elements.get('outfit')!.dispatch('change');
   await noDefault.flush();
+  assert.equal(noDefault.elements.get('dirty-dot')!.hidden, false, 'different named outfit lights dirty dot');
+  assert.equal(noDefault.elements.get('dirty-label')!.textContent, 'Unsaved default outfit change');
   assert.equal(noDefault.elements.get('save-status')!.textContent, '');
   assert.equal(noDefault.elements.get('save-outfit')!.hidden, false);
   assert.equal(noDefault.elements.get('save-outfit')!.disabled, false);
   noDefault.elements.get('save-outfit')!.dispatch('click');
   await noDefault.flush();
   const nonEmptyWrites = requestParams(noDefault, 'com.google.antigravity/resources/write');
-  assert.equal(nonEmptyWrites.length, 1, 'non-empty outfit save writes once');
+  assert.equal(nonEmptyWrites.length, 1, 'different named outfit save writes once');
   assert.equal((JSON.parse(String(nonEmptyWrites[0]!.text)) as RigBundle).defaultOutfit, 'adventurer_tunic');
+  assert.equal(noDefault.elements.get('dirty-dot')!.hidden, true);
+  assert.equal(noDefault.elements.get('save-outfit')!.hidden, true);
 
-  for (const [locale, expectedHint] of [['en-US', 'Host is read-only — cannot save'], ['zh-CN', '宿主为只读，无法保存']] as const) {
-    const readOnly = await runFileViewer({ hostContext: { locale }, file });
-    readOnly.elements.get('outfit')!.value = 'base';
+  for (const [locale, expectedHint, expectedNote] of [
+    ['en-US', 'Host is read-only — cannot save', 'Base body cannot be saved as default'],
+    ['zh-CN', '宿主为只读，无法保存', '基础素体不可设为默认装扮'],
+  ] as const) {
+    const roRig = loadRig(SIDE_CHIBI_RIG_PATH);
+    delete roRig.defaultOutfit;
+    const readOnly = await runFileViewer({ rig: roRig, hostContext: { locale }, file });
+    readOnly.elements.get('outfit')!.value = 'adventurer_tunic';
     readOnly.elements.get('outfit')!.dispatch('change');
     await readOnly.flush();
     assert.equal(readOnly.elements.get('dirty-dot')!.hidden, false);
     assert.equal(readOnly.elements.get('save-outfit')!.hidden, true);
     assert.equal(readOnly.elements.get('save-outfit')!.disabled, true);
     assert.equal(readOnly.elements.get('save-status')!.textContent, expectedHint);
+
+    readOnly.elements.get('outfit')!.value = 'base';
+    readOnly.elements.get('outfit')!.dispatch('change');
+    await readOnly.flush();
+    assert.equal(readOnly.elements.get('dirty-dot')!.hidden, true);
+    assert.equal(readOnly.elements.get('save-outfit')!.hidden, true);
+    assert.equal(readOnly.elements.get('save-outfit')!.disabled, true);
+    assert.equal(readOnly.elements.get('dirty-label')!.textContent, expectedNote);
+    assert.equal(readOnly.elements.get('save-status')!.textContent, '');
     readOnly.elements.get('save-outfit')!.dispatch('click');
     await readOnly.flush();
     assert.equal(requestParams(readOnly, 'com.google.antigravity/resources/write').length, 0);

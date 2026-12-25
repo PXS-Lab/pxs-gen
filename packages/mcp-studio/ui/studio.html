@@ -1089,9 +1089,10 @@
       btn.setAttribute('aria-selected', String(tab.active));
     }
     els.codeCopy.textContent = t('copy');
-    els.codeRelNote.textContent = t('relPathNote');
+    const input = codeInput();
+    els.codeRelNote.textContent = UI.isBuiltinRigSource(input) ? t('builtinCodeNote') : t('relPathNote');
     if (!state.rig) return;
-    const snippets = codeDrawer.snippets(codeInput());
+    const snippets = codeDrawer.snippets(input);
     els.codePath.textContent = snippets.src;
     els.codeSnippet.textContent = snippets[codeDrawer.activeTab];
   }

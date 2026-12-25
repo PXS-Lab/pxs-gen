@@ -603,6 +603,7 @@ test('resources/list and resources/read expose three self-contained UI resources
     for (const resource of resources) {
       assert.equal(resource.mimeType, UI_MIME);
       assert.equal(typeof resource.name, 'string');
+      assert.doesNotMatch(resource.description, /LUT/, 'resources/list description must not mention LUT');
       assert.deepEqual(resource._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
     }
 

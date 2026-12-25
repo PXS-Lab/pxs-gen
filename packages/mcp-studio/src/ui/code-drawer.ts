@@ -47,6 +47,15 @@ function cleanRelative(raw: string): string {
   return parts.join('/');
 }
 
+export function isBuiltinRigSource(input: RelativePathInput = {}): boolean {
+  const fromSource = input.source && input.source.kind === 'path' ? (input.source.path || input.source.id) : input.source?.path;
+  const candidatePath = input.path || fromSource;
+  if (candidatePath && candidatePath.trim()) return false;
+  const fileName = input.fileName || (isRecord(input.file) && typeof input.file.name === 'string' ? input.file.name : '');
+  if (fileName) return false;
+  return Boolean(input.source && input.source.kind === 'builtin');
+}
+
 /**
  * Builds `./<path>` or `./<file.name>` from workspace source metadata or `.pxsrig` file info.
  * Always relative (starts with `./`), never a leading slash or server endpoint path.
@@ -87,7 +96,8 @@ export interface CodeSnippets {
 }
 
 export function buildCodeSnippets(input: CodeSnippetInput): CodeSnippets {
-  const src = buildRelativeRigPath(input);
+  const builtinId = sanitizeIdentifier(basename(input.rigId || input.source?.id || input.id || 'rig'), 64) || 'rig';
+  const src = isBuiltinRigSource(input) ? `builtin:${builtinId}` : buildRelativeRigPath(input);
   const id = sanitizeIdentifier(input.id || input.rig?.id || 'rig', 64) || 'rig';
   const action = sanitizeIdentifier(input.action || 'idle', 64) || 'idle';
   const direction = input.direction ? sanitizeIdentifier(input.direction, 16) || 'S' : 'S';

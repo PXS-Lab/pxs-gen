@@ -457,8 +457,11 @@
   const bridge = UI.createBridge({ window: window });
 
   function sendSizeChanged() {
-    const rect = els.card && typeof els.card.getBoundingClientRect === 'function' ? els.card.getBoundingClientRect() : { width: 420, height: 360 };
-    bridge.sendSizeChanged(rect.width || 420, rect.height || 360);
+    const rect = els.card && typeof els.card.getBoundingClientRect === 'function' ? els.card.getBoundingClientRect() : { width: 420, height: 356 };
+    const docClientHeight = document.documentElement && typeof document.documentElement.clientHeight === 'number'
+      ? document.documentElement.clientHeight
+      : 0;
+    bridge.sendSizeChanged(rect.width || 420, Math.max(rect.height || 0, docClientHeight) || 356);
   }
 
   let sizeRaf = 0;
@@ -862,8 +865,11 @@
     }
     els.codeCopy.textContent = t('copy');
     if (!state.rig) return;
-    const snippets = codeSnippetsNow();
-    els.codePath.textContent = snippets.src;
+    const input = codeInput();
+    const snippets = codeDrawer.snippets(input);
+    const label = UI.isBuiltinRigSource(input) ? `${t('builtinCodeNote')} · ${snippets.src}` : snippets.src;
+    els.codePath.textContent = label;
+    els.codePath.title = label;
     els.codeSnippet.textContent = snippets[codeDrawer.activeTab];
   }
 
