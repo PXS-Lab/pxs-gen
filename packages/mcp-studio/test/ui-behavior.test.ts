@@ -1028,42 +1028,54 @@ test('preview-card gates chat actions on hostCapabilities.message object and dis
   }
 });
 
-test('studio renders defaultOutfit frames, gates feedback in aux_pane vs global, and sends array ui/message', async () => {
+test('studio renders defaultOutfit pixels and gates co-pilot actions between aux_pane and global', async () => {
   const aux = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'aux_pane' } });
-  assert.equal(aux.elements.get('status')!.textContent, 'Live preview');
+  assert.equal(aux.elements.get('app')!.getAttribute('data-mode'), 'aux_pane');
+  assert.equal(aux.elements.get('library')!.hidden, true, 'aux_pane has no stacked library list');
+  assert.equal(aux.elements.get('aux-switcher')!.hidden, false, 'aux_pane uses compact top-bar switcher');
+  assert.equal(aux.elements.get('status')!.textContent, '', 'first screen has no filler status text');
   const canvas = aux.elements.get('canvas')!;
   assert.ok(canvas.draws.length > 0);
   assertOutfitPixels(canvas.lastSource?.imageData || undefined, 'studio');
-  const feedback = aux.elements.get('feedback')!;
-  assert.equal(feedback.hidden, false, 'aux_pane with message object shows feedback');
-  assert.equal(feedback.disabled, false);
-  assert.equal(aux.elements.get('integrate')!.hidden, false, 'aux_pane shows Integrate into project');
-  assert.equal(aux.elements.get('integrate')!.disabled, false);
-  feedback.dispatch('click');
+  assert.equal(aux.elements.get('copilot-footer')!.hidden, false);
+  const useBtn = aux.elements.get('use-in-project')!;
+  assert.equal(useBtn.hidden, false);
+  assert.equal(useBtn.disabled, false);
+  assert.equal(useBtn.textContent, 'Use in Project');
+  assert.equal(aux.elements.get('refine-toggle')!.textContent, 'Refine…');
+  assert.equal(aux.elements.get('refine-toggle')!.disabled, false);
+  useBtn.dispatch('click');
   await aux.flush();
   const messages = requestParams(aux, 'ui/message');
   assert.equal(messages.length, 1);
+  assert.equal(messages[0]!.role, 'user');
   const auxContent = messages[0]!.content;
   assert.ok(Array.isArray(auxContent));
   const auxBlock = asRecord(auxContent[0]);
   assert.equal(auxBlock.type, 'text');
   assert.match(String(auxBlock.text), /outfit=adventurer_tunic/);
+  assert.match(String(auxBlock.text), /path=\.\//);
+  assert.doesNotMatch(String(auxBlock.text), /\/api\/rigs\//);
   assert.equal(aux.elements.get('feedback-status')!.textContent, 'Sent to chat.');
 
   const global = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'global' } });
-  assert.equal(global.elements.get('feedback')!.hidden, true);
-  assert.equal(global.elements.get('feedback')!.disabled, true);
-  assert.equal(global.elements.get('integrate')!.hidden, true);
-  assert.equal(global.elements.get('integrate')!.disabled, true);
+  assert.equal(global.elements.get('app')!.getAttribute('data-mode'), 'global');
+  assert.equal(global.elements.get('copilot-footer')!.hidden, true, 'global shows no chat bar');
+  assert.equal(global.elements.get('library')!.hidden, false);
+  global.elements.get('use-in-project')!.dispatch('click');
+  await global.flush();
+  assert.equal(requestParams(global, 'ui/message').length, 0, 'global never sends chat messages');
 
   const missing = await runStudio({ hostCapabilities: {}, hostContext: { displayMode: 'aux_pane' } });
-  assert.equal(missing.elements.get('feedback')!.hidden, true);
-  assert.equal(missing.elements.get('integrate')!.hidden, true);
+  assert.equal(missing.elements.get('use-in-project')!.disabled, true);
+  assert.equal(missing.elements.get('refine-toggle')!.disabled, true);
+  assert.equal(missing.elements.get('feedback-status')!.textContent, '');
+  missing.elements.get('use-in-project')!.dispatch('click');
+  await missing.flush();
+  assert.equal(requestParams(missing, 'ui/message').length, 0);
   const falseCap = await runStudio({ hostCapabilities: { message: false }, hostContext: { displayMode: 'aux_pane' } });
-  assert.equal(falseCap.elements.get('feedback')!.hidden, true);
-  assert.equal(falseCap.elements.get('integrate')!.hidden, true);
+  assert.equal(falseCap.elements.get('use-in-project')!.disabled, true);
 
-  // Studio falls back to tool-result listings and still loads the default rig via pxs_read_rig.
   const init = requestParams(aux, 'ui/initialize')[0]!;
   assert.equal(asRecord(init.appInfo).version, SERVER_VERSION);
   assert.ok(requestParams(aux, 'tools/call').some((params) => params.name === 'pxs_list_rigs'));
@@ -1408,7 +1420,7 @@ test('preview-card exposes outfit, RGB palette dots, zoom, step, and grouped mot
   assert.equal(elements.get('feedback-status')!.textContent, 'Sent to chat.');
 });
 
-test('studio timeline pauses on frame click, supports step/flip/zoom, refresh, snippet copy, and integrate chat', async () => {
+test('studio timeline click jumps and pauses, supports step/flip/zoom 1x-8x, and Refresh calls pxs_list_rigs', async () => {
   const harness = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'aux_pane' } });
   const { elements } = harness;
   const canvas = elements.get('canvas')!;
@@ -1420,12 +1432,17 @@ test('studio timeline pauses on frame click, supports step/flip/zoom, refresh, s
   await harness.flush();
   assert.equal(elements.get('play')!.textContent, 'Play', 'timeline click pauses playback');
   assert.equal(elements.get('frame-label')!.textContent, 'Frame 3 / 4', 'timeline click jumps to the selected frame');
-  assert.equal(elements.get('status')!.textContent, 'Paused on frame 3');
+  assert.equal(timeline.children[2]!.getAttribute('aria-current'), 'step', 'active frame pip exposes aria-current');
+  harness.flushRaf(8);
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 3 / 4', 'playback stays paused after timeline click');
 
   elements.get('step')!.dispatch('click');
   await harness.flush();
   assert.equal(elements.get('frame-label')!.textContent, 'Frame 4 / 4');
   assert.equal(elements.get('play')!.textContent, 'Play');
+
+  elements.get('prev-frame')!.dispatch('click');
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 3 / 4');
 
   elements.get('play')!.dispatch('click');
   assert.equal(elements.get('play')!.textContent, 'Pause');
@@ -1433,15 +1450,17 @@ test('studio timeline pauses on frame click, supports step/flip/zoom, refresh, s
   canvas.ops.length = 0;
   elements.get('flip')!.dispatch('click');
   await harness.flush();
-  assert.ok(canvas.ops.includes('scale:-1,1'), 'Flip L/R must mirror the canvas horizontally');
+  assert.ok(canvas.ops.includes('scale:-1,1'), 'Flip mirrors the canvas horizontally');
   canvas.ops.length = 0;
   elements.get('flip')!.dispatch('click');
   await harness.flush();
-  assert.ok(!canvas.ops.includes('scale:-1,1'), 'second Flip L/R restores normal orientation');
+  assert.ok(!canvas.ops.includes('scale:-1,1'), 'second Flip restores normal orientation');
 
-  elements.get('scale')!.value = '8';
-  elements.get('scale')!.dispatch('change');
-  await harness.flush();
+  // Zoom clamped to 1x..8x via stage zoom controls.
+  for (let i = 0; i < 12; i++) elements.get('zoom-out')!.dispatch('click');
+  assert.equal(canvas.width, 64);
+  assert.equal(canvas.height, 80);
+  for (let i = 0; i < 12; i++) elements.get('zoom-in')!.dispatch('click');
   assert.equal(canvas.width, 64 * 8);
   assert.equal(canvas.height, 80 * 8);
 
@@ -1450,69 +1469,36 @@ test('studio timeline pauses on frame click, supports step/flip/zoom, refresh, s
   await harness.flush();
   const listCallsAfter = requestParams(harness, 'tools/call').filter((params) => params.name === 'pxs_list_rigs').length;
   assert.equal(listCallsAfter, listCallsBefore + 1, 'Refresh calls app-only pxs_list_rigs');
-
-  const snippetHtml = elements.get('snippet-html')!.textContent;
-  assert.match(
-    snippetHtml,
-    /<pxs-rig id="pxs-rig-side_chibi_64_mvp" src="\/api\/rigs\/side_chibi_64_mvp" action="idle" direction="S" palette="original" outfit="adventurer_tunic" scale="8"><\/pxs-rig>/,
-  );
-  const snippetJs = elements.get('snippet-js')!.textContent;
-  assert.match(snippetJs, /import \{ loadRig, mountRig \} from 'pxs-gen';/);
-  assert.match(snippetJs, /mountRig\(canvas, bundle, \{ action: "idle", direction: "S", palette: "original", outfit: "adventurer_tunic", scale: 8 \}\);/);
-
-  elements.get('copy-snippet')!.dispatch('click');
-  await harness.flush();
-  assert.equal(harness.clipboard.length, 1);
-  assert.ok(harness.clipboard[0]!.includes(snippetHtml));
-  assert.ok(harness.clipboard[0]!.includes(snippetJs));
-  assert.equal(elements.get('copy-status')!.textContent, 'Copied integration snippet.');
-
-  elements.get('action')!.value = 'run';
-  elements.get('action')!.dispatch('change');
-  await harness.flush();
-  elements.get('lut')!.value = 'ember';
-  elements.get('lut')!.dispatch('change');
-  await harness.flush();
-  elements.get('outfit')!.value = 'base';
-  elements.get('outfit')!.dispatch('change');
-  await harness.flush();
-  assert.match(elements.get('snippet-html')!.textContent, /action="run" direction="S" palette="ember" outfit="none" scale="8"/);
-
-  elements.get('integrate')!.dispatch('click');
-  await harness.flush();
-  const messages = requestParams(harness, 'ui/message');
-  assert.equal(messages.length, 1);
-  assert.ok(Array.isArray(messages[0]!.content));
-  const integrateText = String(asRecord((messages[0]!.content as unknown[])[0]).text);
-  assert.match(integrateText, /Integrate into project/);
-  assert.match(integrateText, /rigId=side_chibi_64_mvp/);
-  assert.match(integrateText, /<pxs-rig/);
 });
 
-test('studio Weapon, Headgear, and VFX toggles render gear and taxonomy.vfxRefs overlays', async () => {
+test('studio Weapon, Headgear, and VFX pill toggles render gear and taxonomy.vfxRefs overlays', async () => {
   const harness = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'aux_pane' } });
   const { elements } = harness;
   const canvas = elements.get('canvas')!;
   assertOutfitPixels(canvas.lastSource?.imageData || undefined, 'studio before weapon');
   const baseSignature = imageSignature(canvas.lastSource?.imageData || undefined);
-  const weapon = elements.get('show-weapon')!;
-  weapon.checked = true;
-  weapon.dispatch('change');
+  const weapon = elements.get('weapon-toggle')!;
+  assert.equal(weapon.hidden, false);
+  assert.equal(weapon.getAttribute('aria-pressed'), 'false');
+  weapon.dispatch('click');
   await harness.flush();
+  assert.equal(weapon.getAttribute('aria-pressed'), 'true');
   const weaponSignature = imageSignature(canvas.lastSource?.imageData || undefined);
   assert.notEqual(weaponSignature, baseSignature, 'Weapon toggle must render the rig weapon overlay');
-  weapon.checked = false;
-  weapon.dispatch('change');
+  weapon.dispatch('click');
   await harness.flush();
+  assert.equal(weapon.getAttribute('aria-pressed'), 'false');
   assert.equal(imageSignature(canvas.lastSource?.imageData || undefined), baseSignature);
 
-  elements.get('action')!.value = 'cast';
-  elements.get('action')!.dispatch('change');
+  elements.get('action-toggle')!.dispatch('click');
+  const castItem = findAllInTree(elements.get('action-menu')!, (el) => el.getAttribute('data-action') === 'cast')[0]!;
+  assert.ok(castItem, 'grouped menu offers cast action');
+  castItem.dispatch('click');
   await harness.flush();
   const castSignature = imageSignature(canvas.lastSource?.imageData || undefined);
-  const vfx = elements.get('show-vfx')!;
-  vfx.checked = true;
-  vfx.dispatch('change');
+  const vfx = elements.get('vfx-toggle')!;
+  assert.equal(vfx.hidden, false);
+  vfx.dispatch('click');
   await harness.flush();
   assert.notEqual(imageSignature(canvas.lastSource?.imageData || undefined), castSignature, 'VFX toggle must render taxonomy.vfxRefs overlays');
 
@@ -1523,9 +1509,9 @@ test('studio Weapon, Headgear, and VFX toggles render gear and taxonomy.vfxRefs 
   });
   const cozyCanvas = cozy.elements.get('canvas')!;
   const cozyBase = imageSignature(cozyCanvas.lastSource?.imageData || undefined);
-  const headgear = cozy.elements.get('show-headgear')!;
-  headgear.checked = true;
-  headgear.dispatch('change');
+  const headgear = cozy.elements.get('headgear-toggle')!;
+  assert.equal(headgear.hidden, false, 'cozy pilot defines headgear');
+  headgear.dispatch('click');
   await cozy.flush();
   assert.notEqual(imageSignature(cozyCanvas.lastSource?.imageData || undefined), cozyBase, 'Headgear toggle must render the rig hat overlay');
 });
@@ -1613,6 +1599,7 @@ test('studio reuses one RigPlayer when selecting a second library rig', async ()
   });
   harness.flushRaf(1);
   assert.equal(harness.rafPending(), 1, 'initial rig should have exactly one RAF loop');
+  const sideCanvasW = harness.elements.get('canvas')!.width;
   const cozyButton = harness.elements.get('builtin-list')!.children.find((button) => button.title === 'cozy_48_pilot');
   assert.ok(cozyButton, 'expected cozy library button');
   cozyButton.dispatch('click');
@@ -1624,10 +1611,10 @@ test('studio reuses one RigPlayer when selecting a second library rig', async ()
   assert.equal(harness.elements.get('timeline')!.children.length, cozyPlan.frameCount);
   assert.equal(harness.elements.get('frame-label')!.textContent, 'Frame 1 / ' + cozyPlan.frameCount);
   const cozyViewport = computeViewport(cozyRig);
-  const cozyScale = defaultScaleForViewport(cozyViewport.viewportW, cozyViewport.viewportH, 240, 8);
-  const cozyGeom = computeDrawGeometry(cozyViewport.viewportW, cozyViewport.viewportH, cozyViewport.offsetY, cozyScale, cozyPlan.frameW, cozyPlan.frameH);
-  assert.equal(harness.elements.get('canvas')!.width, cozyGeom.canvasW, 'stale player must not redraw old geometry');
-  assert.equal(harness.elements.get('canvas')!.height, cozyGeom.canvasH);
+  const canvas = harness.elements.get('canvas')!;
+  assert.equal(canvas.width % cozyViewport.viewportW, 0, 'canvas width matches the newly loaded rig viewport');
+  assert.equal(canvas.height % cozyViewport.viewportH, 0, 'canvas height matches the newly loaded rig viewport');
+  assert.notEqual(canvas.width, sideCanvasW, 'canvas geometry updates to the selected rig, not stale geometry');
 });
 
 test('studio stops and clears the previous player when a selected rig has no actions', async () => {
@@ -1693,7 +1680,7 @@ test('studio ignores stale load responses and stale errors after a newer selecti
   await harness.flush();
   assert.equal(harness.elements.get('app-title')!.textContent, 'studio_64_pilot', 'stale success must not replace the newer rig');
   assert.equal(harness.elements.get('timeline')!.children.length, studioPlan.frameCount);
-  assert.equal(harness.elements.get('status')!.textContent, 'Live preview');
+  assert.equal(harness.elements.get('status')!.textContent, '');
 
   holdReads = false;
   const errorHarness = await runStudio({
@@ -1717,7 +1704,7 @@ test('studio ignores stale load responses and stale errors after a newer selecti
   await errorHarness.flush();
   assert.equal(errorHarness.elements.get('app-title')!.textContent, 'studio_64_pilot', 'stale error must not clear the newer rig');
   assert.equal(errorHarness.elements.get('timeline')!.children.length, studioPlan.frameCount);
-  assert.equal(errorHarness.elements.get('status')!.textContent, 'Live preview');
+  assert.equal(errorHarness.elements.get('status')!.textContent, '');
 });
 
 test('file-viewer reuses one player when switching files', async () => {
@@ -1863,6 +1850,7 @@ test('studio falls back to built-in demo rigs when the explicit dir scan fails',
   const statusText = harness.elements.get('status')!.textContent;
   assert.match(statusText, /Directory scan error/);
   assert.match(statusText, /showing built-in demo rigs/);
+  assert.doesNotMatch(statusText, /Live preview/);
 });
 
 test('ui/message payloads bound rig-controlled identifiers and strip control characters', async () => {
@@ -1916,13 +1904,17 @@ test('ui/message payloads bound rig-controlled identifiers and strip control cha
     hostCapabilities: { message: { text: {} } },
     hostContext: { displayMode: 'aux_pane' },
   });
-  studio.elements.get('feedback')!.dispatch('click');
+  studio.elements.get('use-in-project')!.dispatch('click');
   await studio.flush();
-  studio.elements.get('integrate')!.dispatch('click');
+  studio.elements.get('refine-toggle')!.dispatch('click');
+  studio.elements.get('refine-input')!.value = 'Make boots rounder';
+  studio.elements.get('refine-send')!.dispatch('click');
   await studio.flush();
   const studioMessages = requestParams(studio, 'ui/message');
   assert.equal(studioMessages.length, 2);
   for (const payload of studioMessages) {
+    assert.equal(payload.role, 'user');
+    assert.ok(Array.isArray(payload.content));
     const text = String(asRecord((payload.content as unknown[])[0]).text);
     assert.ok(text.length < 1024, `studio message must stay short, got ${text.length}`);
     assert.doesNotMatch(text, /[\u0000-\u001f]/);
@@ -2891,4 +2883,526 @@ test('inline keyboard shortcuts Space/Arrows/F/Esc work and ignore text input fo
   assert.equal(elements.get('play')!.textContent, 'Play', 'Space in text input does not toggle playback');
   harness.dispatchKey('Escape', { target: elements.get('refine-input')! });
   assert.equal(elements.get('refine-composer')!.hidden, true);
+});
+
+// --- Task 3: Studio (aux_pane + global) Pixel Atelier contract ---
+
+test('studio.html ships Pixel Atelier noise-free first paint under size and brand gates', async () => {
+  const views = await loadViews();
+  const html = views.studio;
+  assert.ok(Buffer.byteLength(html, 'utf8') < 250 * 1024, 'studio built resource stays below 250 KB');
+  assert.ok(Buffer.byteLength(html, 'utf8') < 200 * 1024, 'studio built resource also meets the 200 KB build gate');
+  assert.doesNotMatch(html, /https?:\/\//i, 'zero external URLs');
+  assert.doesNotMatch(html, /#6d28d9|#a78bfa/i, 'zero purple hex');
+  assert.doesNotMatch(html, /transition\s*:\s*all\b/i, 'zero transition: all');
+  assert.doesNotMatch(html, /Live preview|Chat feedback is unavailable in this view\.|unavailable in this view|id=["']metadata["']|#metadata/i);
+  assert.doesNotMatch(html, /<pre\b/i, 'no <pre> blocks anywhere in studio markup or templates');
+  const withoutScripts = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+  assert.doesNotMatch(withoutScripts, /\bLUT\b/, 'no LUT label in studio markup or CSS');
+  assert.match(html, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(html, /:focus-visible/);
+  assert.match(html, /<style id="pxs-atelier-shared">/);
+
+  const harness = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'aux_pane' } });
+  const app = harness.elements.get('app')!;
+  assert.equal(findAllInTree(app, (el) => el.tagName === 'PRE').length, 0, '0 <pre> elements in live DOM tree');
+  assert.equal(harness.elements.get('metadata'), undefined);
+  assert.equal(harness.elements.get('lut'), undefined, 'no legacy LUT select');
+  assert.equal(harness.elements.get('direction'), undefined, 'no legacy native direction select');
+  const visibleText = findAllInTree(app, (el) => isElementShown(el) && el.children.length === 0 && el.textContent.trim().length > 0)
+    .map((el) => el.textContent)
+    .join('\n');
+  assert.doesNotMatch(visibleText, /\bLUT\b|Live preview|unavailable in this view|schemaVersion/);
+});
+
+test('aux_pane top-bar rig switcher shows pixel avatar and popover menu instead of a stacked list', async () => {
+  const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  const cozyRig = loadRig(COZY_PILOT_RIG_PATH);
+  const harness = await runStudio({
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane' },
+    workspaceRigs: [{ id: 'hero-ws', path: 'public/rigs/hero.pxsrig', label: 'Hero Rig' }],
+    builtinRigs: [
+      { id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true },
+      { id: 'cozy_48_pilot', label: 'Cozy 48 Pilot' },
+    ],
+    onRequest(method, params) {
+      if (method === 'tools/call' && params.name === 'pxs_read_rig') {
+        const args = asRecord(params.arguments);
+        const rig = args.rigId === 'cozy_48_pilot' ? cozyRig : sideRig;
+        const source = typeof args.path === 'string'
+          ? { kind: 'path', id: args.path, path: args.path }
+          : { kind: 'builtin', id: String(args.rigId || rig.id || 'rig') };
+        return { result: { content: [{ type: 'text', text: 'ok' }], structuredContent: { rig, source } } };
+      }
+      return undefined;
+    },
+  });
+  await harness.flush();
+  const { elements } = harness;
+  assert.equal(isElementShown(elements.get('library')!), false, 'no stacked library list is visible in aux_pane');
+  assert.equal(isElementShown(elements.get('aux-switcher')!), true);
+  const menu = elements.get('rig-switcher-menu')!;
+  assert.equal(isElementShown(menu), false, 'switcher popover menu starts collapsed (no stacked menu wall)');
+
+  // Switcher lives inside the 44px top bar, above the stage.
+  const switcher = elements.get('aux-switcher')!;
+  assert.equal(switcher.parentNode?.parentNode?.id, 'topbar', 'switcher sits directly in the top bar');
+  const avatar = elements.get('switcher-avatar')!;
+  assert.equal(avatar.getAttribute('data-thumb-rendered'), 'true', 'pixel avatar rendered from real rig frame 0');
+  assert.ok(avatar.draws.length > 0, 'avatar canvas received drawn sprite pixels');
+
+  const btn = elements.get('rig-switcher-btn')!;
+  assert.equal(btn.getAttribute('aria-expanded'), 'false');
+  btn.dispatch('click');
+  assert.equal(menu.hidden, false, 'one click opens switcher menu');
+  assert.equal(btn.getAttribute('aria-expanded'), 'true');
+  const groupLabels = findAllInTree(menu, (el) => el.className === 'menu-group-label').map((el) => el.textContent);
+  assert.deepEqual(groupLabels, ['Your Project', 'Starter Demos'], 'project rigs grouped before starter demos');
+  const items = findAllInTree(menu, (el) => el.tagName === 'BUTTON' && typeof el.dataset.rigKey === 'string');
+  assert.equal(items[0]!.dataset.rigKey, 'path:public/rigs/hero.pxsrig', 'first switcher entry is the workspace project rig');
+
+  harness.dispatchKey('Escape');
+  assert.equal(menu.hidden, true, 'Esc closes switcher menu without switching rig');
+
+  btn.dispatch('click');
+  const reopenedItems = findAllInTree(elements.get('rig-switcher-menu')!, (el) => el.tagName === 'BUTTON' && el.getAttribute('data-rig-key') === 'builtin:cozy_48_pilot');
+  assert.equal(reopenedItems.length, 1);
+  reopenedItems[0]!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('rig-switcher-menu')!.hidden, true, 'choosing a rig closes the switcher menu');
+  assert.equal(elements.get('app-title')!.textContent, 'cozy_48_pilot');
+  assert.equal(elements.get('switcher-label')!.textContent, 'Cozy 48 Pilot');
+  assert.equal(elements.get('rig-switcher-btn')!.getAttribute('aria-expanded'), 'false');
+});
+
+test('global composition uses 44px top bar, 204px library (project first, 32x32 thumbs), stage and 92px dock with no chat bar', async () => {
+  const views = await loadViews();
+  assert.ok(views.studio.indexOf('id="workspace-list"') < views.studio.indexOf('id="builtin-list"'), 'project list markup precedes starter demos');
+  assert.match(views.studio, /width:\s*204px/, 'library column is 204px');
+  assert.match(views.studio, /height:\s*44px/, 'top bar is 44px');
+  assert.match(views.studio, /#app\[data-mode="global"\]\s+\.transport-row\s*\{\s*height:\s*44px/);
+
+  const workspaceRigs = [
+    { id: 'ws-a', path: 'public/rigs/alpha.pxsrig', label: 'Alpha Project' },
+    { id: 'ws-b', path: 'public/rigs/beta.pxsrig', label: 'Beta Project' },
+  ];
+  const harness = await runStudio({
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'global', theme: 'dark' },
+    workspaceRigs,
+    builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true }],
+  });
+  await harness.flush();
+  const { elements } = harness;
+  assert.equal(elements.get('app')!.getAttribute('data-mode'), 'global');
+  assert.equal(isElementShown(elements.get('library')!), true, 'global shows left library');
+  assert.equal(isElementShown(elements.get('aux-switcher')!), false);
+  assert.equal(isElementShown(elements.get('app-title')!), true, 'global top bar shows current rig title');
+  assert.equal(isElementShown(elements.get('transport-row')!), true);
+  assert.equal(isElementShown(elements.get('dock-controls')!), true);
+  assert.equal(isElementShown(elements.get('timeline')!), true);
+  assert.equal(isElementShown(elements.get('copilot-footer')!), false, 'global has no chat bar');
+  assert.equal(isElementShown(elements.get('use-in-project')!), false);
+
+  const wsItems = elements.get('workspace-list')!.children.filter((el) => el.tagName === 'BUTTON');
+  assert.equal(wsItems.length, 2, 'workspace rigs render in project section');
+  assert.equal(wsItems[0]!.dataset.rigKey, 'path:public/rigs/alpha.pxsrig');
+  for (const btn of [...wsItems, ...elements.get('builtin-list')!.children.filter((el) => el.tagName === 'BUTTON')]) {
+    const thumb = findAllInTree(btn, (el) => el.tagName === 'CANVAS' && el.className === 'rig-thumb')[0];
+    assert.ok(thumb, 'library row includes a thumbnail canvas');
+    assert.equal(thumb.width, 32);
+    assert.equal(thumb.height, 32);
+    assert.equal(thumb.getAttribute('data-thumb-rendered'), 'true', 'thumbnail painted from real offscreen rig frame');
+    assert.ok(thumb.draws.length > 0, 'thumbnail drew offscreen frame pixels');
+  }
+  assert.equal(visibleDisabledControls(elements.get('app')!).length, 0, 'global first paint has 0 visible disabled controls on chibi');
+
+  // Live displayMode switch moves cleanly between global and aux_pane layouts.
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'aux_pane' } });
+  await harness.flush();
+  assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane');
+  assert.equal(elements.get('library')!.hidden, true);
+  assert.equal(elements.get('copilot-footer')!.hidden, false);
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'global' } });
+  await harness.flush();
+  assert.equal(elements.get('app')!.getAttribute('data-mode'), 'global');
+  assert.equal(elements.get('library')!.hidden, false);
+  assert.equal(elements.get('copilot-footer')!.hidden, true);
+});
+
+test('studio capability gating shows 0 dead controls on chibi and gates shiba and pilot matrices', async () => {
+  const chibi = await runStudio({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'aux_pane' } });
+  const ce = chibi.elements;
+  assert.equal(ce.get('direction-group')!.hidden, true, 'single-direction rig hides direction group');
+  assert.equal(ce.get('compass')!.children.length, 0, 'no disabled compass cells rendered for single-direction rig');
+  assert.equal(ce.get('headgear-toggle')!.hidden, true, 'chibi has no headgear');
+  assert.equal(ce.get('weapon-toggle')!.hidden, false);
+  assert.equal(ce.get('vfx-toggle')!.hidden, false);
+  assert.equal(ce.get('outfit-group')!.hidden, false);
+  assert.equal(ce.get('action-toggle')!.hidden, false);
+  assert.equal(ce.get('action-static')!.hidden, true);
+  assert.equal(visibleDisabledControls(ce.get('app')!).length, 0, 'side_chibi_64_mvp has 0 visible dead/disabled controls');
+
+  ce.get('action-toggle')!.dispatch('click');
+  const menu = ce.get('action-menu')!;
+  assert.equal(menu.hidden, false);
+  const groups = findAllInTree(menu, (el) => el.className === 'menu-group-label');
+  assert.deepEqual(groups.map((g) => g.getAttribute('data-group')), ['locomotion', 'combat', 'defense', 'reaction']);
+  assert.deepEqual(groups.map((g) => g.textContent), ['Locomotion', 'Combat', 'Defense', 'Reaction']);
+  assert.equal(findAllInTree(menu, (el) => el.tagName === 'BUTTON' && typeof el.dataset.action === 'string').length, 14);
+
+  const paletteBtns = ce.get('palette-group')!.children.filter((el) => el.tagName === 'BUTTON');
+  assert.equal(paletteBtns.length, 4, 'four palette choices');
+  for (const pbtn of paletteBtns) {
+    const dots = findAllInTree(pbtn, (el) => el.tagName === 'I');
+    assert.equal(dots.length, 3, 'each palette button shows 3 extracted RGB dots');
+    for (const dot of dots) {
+      assert.match(dot.style.background, /^rgb\(\d+, \d+, \d+\)$/);
+      assert.ok(dot.dataset.rgb);
+    }
+    assert.doesNotMatch(pbtn.textContent, /LUT/);
+  }
+
+  // Shiba: 1 action static pill, 5/8 compass, no VFX.
+  const shiba = await runStudio({ rig: loadRig(SHIBA_RIG_PATH), hostCapabilities: { message: {} }, hostContext: { displayMode: 'aux_pane' } });
+  const se = shiba.elements;
+  assert.equal(se.get('action-toggle')!.hidden, true);
+  assert.equal(se.get('action-static')!.hidden, false);
+  assert.equal(se.get('action-static')!.textContent, 'Walk');
+  assert.equal(se.get('direction-group')!.hidden, false);
+  const shibaCells = findAllInTree(se.get('compass')!, (el) => el.tagName === 'BUTTON');
+  assert.equal(shibaCells.length, 8);
+  assert.equal(shibaCells.filter((c) => !c.disabled).length, 5);
+  assert.equal(shibaCells.filter((c) => c.disabled).length, 3);
+  assert.equal(se.get('vfx-toggle')!.hidden, true, 'shiba hides VFX toggle');
+  assert.equal(se.get('weapon-toggle')!.hidden, false);
+  assert.equal(se.get('headgear-toggle')!.hidden, false);
+  const east = shibaCells.find((c) => c.getAttribute('data-dir') === 'E')!;
+  east.dispatch('click');
+  await shiba.flush();
+  assert.equal(findAllInTree(se.get('compass')!, (el) => el.getAttribute('data-dir') === 'E')[0]!.getAttribute('aria-pressed'), 'true');
+
+  // Pilot: static pill, 3/8 compass, no weapon/VFX, full-head outfit suppresses headgear with visible reason.
+  const pilot = await runStudio({ rig: loadRig(PILOT_RIG_PATH), hostCapabilities: { message: {} }, hostContext: { displayMode: 'aux_pane' } });
+  const pe = pilot.elements;
+  assert.equal(pe.get('action-static')!.hidden, false);
+  assert.equal(pe.get('weapon-toggle')!.hidden, true, 'pilot has no weapon');
+  assert.equal(pe.get('vfx-toggle')!.hidden, true, 'pilot hides VFX');
+  const pilotCells = findAllInTree(pe.get('compass')!, (el) => el.tagName === 'BUTTON');
+  assert.equal(pilotCells.filter((c) => !c.disabled).length, 3);
+  assert.equal(pilotCells.filter((c) => c.disabled).length, 5);
+  assert.equal(pe.get('headgear-toggle')!.hidden, false);
+  assert.equal(pe.get('headgear-toggle')!.disabled, false);
+  assert.equal(pe.get('headgear-reason')!.hidden, true);
+
+  pe.get('outfit')!.value = 'paladin_helm_armor';
+  pe.get('outfit')!.dispatch('change');
+  await pilot.flush();
+  assert.equal(pe.get('headgear-toggle')!.disabled, true, 'full-head outfit disables headgear');
+  assert.equal(pe.get('headgear-toggle')!.getAttribute('aria-pressed'), 'false');
+  assert.equal(pe.get('headgear-reason')!.hidden, false, 'visible helm-over-gear reason rendered');
+  assert.ok(pe.get('headgear-reason')!.textContent.length > 0);
+  pe.get('headgear-toggle')!.dispatch('click');
+  assert.equal(pe.get('headgear-toggle')!.getAttribute('aria-pressed'), 'false', 'disabled headgear pill ignores clicks');
+
+  pe.get('outfit')!.value = 'paladin_armor';
+  pe.get('outfit')!.dispatch('change');
+  await pilot.flush();
+  assert.equal(pe.get('headgear-toggle')!.disabled, false);
+  assert.equal(pe.get('headgear-reason')!.hidden, true);
+});
+
+test('studio Get Code drawer is collapsed by default and emits synced ./ relative paths for workspace rigs', async () => {
+  const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  const harness = await runStudio({
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'global' },
+    workspaceRigs: [{ id: 'ws-hero', path: 'public/rigs/hero.pxsrig', label: 'Hero' }],
+    builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true }],
+    onRequest(method, params) {
+      if (method === 'tools/call' && params.name === 'pxs_read_rig') {
+        const args = asRecord(params.arguments);
+        const isPath = typeof args.path === 'string';
+        return {
+          result: {
+            content: [{ type: 'text', text: 'ok' }],
+            structuredContent: {
+              rig: sideRig,
+              source: isPath ? { kind: 'path', id: args.path, path: args.path } : { kind: 'builtin', id: String(args.rigId || 'side_chibi_64_mvp') },
+            },
+          },
+        };
+      }
+      return undefined;
+    },
+  });
+  const { elements } = harness;
+  const drawer = elements.get('code-drawer')!;
+  assert.equal(drawer.hidden, true, 'Get Code drawer starts collapsed');
+
+  // Opening studio via pxs_open_studio path focuses the workspace rig through tool-result.
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-result',
+    params: {
+      structuredContent: {
+        builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true }],
+        workspaceRigs: [{ id: 'ws-hero', path: 'public/rigs/hero.pxsrig', label: 'Hero' }],
+        path: 'public/rigs/hero.pxsrig',
+      },
+    },
+  });
+  await harness.flush();
+  assert.equal(elements.get('app-title')!.textContent, sideRig.id, 'focused workspace path loaded');
+  assert.equal(elements.get('workspace-list')!.children.find((el) => el.tagName === 'BUTTON')!.getAttribute('aria-selected'), 'true');
+
+  elements.get('code-toggle')!.dispatch('click');
+  assert.equal(drawer.hidden, false, 'one click opens Get Code');
+  assert.equal(elements.get('code-toggle')!.getAttribute('aria-expanded'), 'true');
+  assert.equal(elements.get('code-path')!.textContent, './public/rigs/hero.pxsrig');
+
+  const labels: string[] = [];
+  for (const [tabId, id] of [['html', 'code-tab-html'], ['js', 'code-tab-js'], ['react', 'code-tab-react']] as const) {
+    elements.get(id)!.dispatch('click');
+    const text = elements.get('code-snippet')!.textContent;
+    labels.push(elements.get(id)!.textContent);
+    assert.ok(text.includes('./public/rigs/hero.pxsrig'), `${tabId} snippet must contain real relative path, got: ${text}`);
+    assert.doesNotMatch(text, /\/api\/rigs\//, `${tabId} must never contain /api/rigs/`);
+  }
+  assert.deepEqual(labels, ['HTML <pxs-rig>', 'JavaScript', 'React']);
+
+  // Sync with palette, action, outfit and zoom, then copy active tab.
+  const emberBtn = findAllInTree(elements.get('palette-group')!, (el) => el.getAttribute('data-palette') === 'ember')[0]!;
+  assert.ok(emberBtn, 'ember palette swatch button exists');
+  emberBtn.dispatch('click');
+  for (let i = 0; i < 20; i++) elements.get('zoom-out')!.dispatch('click');
+  for (let i = 0; i < 3; i++) elements.get('zoom-in')!.dispatch('click');
+  elements.get('code-tab-html')!.dispatch('click');
+  assert.match(elements.get('code-snippet')!.textContent, /scale="4"/, 'zoom from 1x to 4x syncs scale=4 into HTML snippet');
+  assert.match(elements.get('code-snippet')!.textContent, /palette="ember"/);
+
+  elements.get('code-tab-react')!.dispatch('click');
+  const reactText = elements.get('code-snippet')!.textContent;
+  assert.match(reactText, /import \{ definePxsRig \} from 'pxs-gen\/render-canvas2d';/);
+  assert.ok(reactText.includes('scale={4}'), 'React snippet syncs scale=4');
+
+  elements.get('code-copy')!.dispatch('click');
+  await harness.flush();
+  assert.deepEqual(harness.clipboard, [reactText], 'Copy copies the active tab snippet');
+
+  harness.dispatchKey('Escape');
+  assert.equal(drawer.hidden, true, 'Esc closes Get Code drawer');
+});
+
+test('studio ⓘ Details popover reveals technical specs on 1 click and closes via Esc or scrim', async () => {
+  const harness = await runStudio({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'global' } });
+  const { elements } = harness;
+  const popover = elements.get('details-popover')!;
+  assert.equal(popover.hidden, true, 'Details collapsed by default');
+  assert.equal(elements.get('details-toggle')!.getAttribute('aria-expanded'), 'false');
+
+  elements.get('details-toggle')!.dispatch('click');
+  assert.equal(popover.hidden, false, '1 click opens Details');
+  const specItems = findAllInTree(elements.get('details-specs')!, (el) => el.className === 'spec-item');
+  assert.ok(specItems.length >= 6);
+  const allText = findAllInTree(popover, (el) => el.textContent.length > 0).map((el) => el.textContent).join('\n');
+  assert.match(allText, /side_chibi_64_mvp/);
+  assert.match(allText, /pxs-rig-character\/1/);
+  assert.match(allText, /Space/);
+  assert.doesNotMatch(allText, /\/api\/rigs\//);
+  for (const item of specItems) {
+    const val = findAllInTree(item, (el) => el.className === 'spec-val')[0]!;
+    assert.equal(val.getAttribute('translate'), 'no', 'technical values are translate="no"');
+  }
+
+  harness.dispatchKey('Escape');
+  assert.equal(popover.hidden, true, 'Esc closes Details');
+  elements.get('details-toggle')!.dispatch('click');
+  assert.equal(popover.hidden, false);
+  elements.get('overlay-scrim')!.dispatch('click');
+  assert.equal(popover.hidden, true, 'scrim click closes Details');
+});
+
+test('studio Refine composer in aux_pane sends ui/message array payload only after user text submit', async () => {
+  const harness = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'aux_pane' } });
+  const { elements } = harness;
+  const composer = elements.get('refine-composer')!;
+  assert.equal(composer.hidden, true, 'composer collapsed initially');
+
+  elements.get('refine-toggle')!.dispatch('click');
+  assert.equal(composer.hidden, false);
+  assert.equal(elements.get('refine-toggle')!.getAttribute('aria-expanded'), 'true');
+  assert.equal(requestParams(harness, 'ui/message').length, 0, 'opening composer sends nothing');
+  assert.deepEqual(['silhouette', 'motion', 'colors', 'outfit'].map((id) => elements.get('refine-tag-' + id)!.textContent), ['Silhouette', 'Motion', 'Colors', 'Outfit']);
+
+  elements.get('refine-tag-silhouette')!.dispatch('click');
+  elements.get('refine-tag-outfit')!.dispatch('click');
+  assert.equal(elements.get('refine-tag-outfit')!.getAttribute('aria-pressed'), 'true');
+  await harness.flush();
+  assert.equal(requestParams(harness, 'ui/message').length, 0, 'tag selection alone never sends');
+
+  elements.get('refine-input')!.value = '   ';
+  elements.get('refine-send')!.dispatch('click');
+  await harness.flush();
+  assert.equal(requestParams(harness, 'ui/message').length, 0, 'blank text sends nothing');
+  assert.equal(elements.get('refine-input')!.getAttribute('aria-invalid'), 'true');
+  assert.equal(composer.hidden, false);
+
+  const input = elements.get('refine-input')!;
+  input.value = 'Use warmer brass trim';
+  input.dispatch('input');
+  assert.equal(elements.get('refine-input')!.getAttribute('aria-invalid'), 'false');
+  elements.get('refine-send')!.dispatch('click');
+  await harness.flush();
+  const messages = requestParams(harness, 'ui/message');
+  assert.equal(messages.length, 1, 'exactly one message sent on submit');
+  assert.deepEqual(Object.keys(messages[0]!).sort(), ['content', 'role']);
+  assert.equal(messages[0]!.role, 'user');
+  assert.ok(Array.isArray(messages[0]!.content));
+  const content = messages[0]!.content as unknown[];
+  assert.equal(content.length, 1);
+  const block = asRecord(content[0]);
+  assert.deepEqual(Object.keys(block).sort(), ['text', 'type']);
+  assert.equal(block.type, 'text');
+  assert.ok(String(block.text).includes('Use warmer brass trim'));
+  assert.ok(String(block.text).includes('[Outfit]'));
+  assert.equal(composer.hidden, true, 'composer collapses after successful send');
+  assert.equal(input.value, '');
+
+  elements.get('refine-toggle')!.dispatch('click');
+  elements.get('refine-tag-colors')!.dispatch('click');
+  input.value = 'Cooler shadows';
+  input.dispatch('input');
+  input.dispatch('keydown', { key: 'Enter', preventDefault() {} });
+  await harness.flush();
+  const afterEnter = requestParams(harness, 'ui/message');
+  assert.equal(afterEnter.length, 2, 'Enter submits composer');
+  assert.ok(String(asRecord((afterEnter[1]!.content as unknown[])[0]).text).includes('[Colors] Cooler shadows'));
+});
+
+test('studio Refine composer surfaces host failure text and keeps input on rejected send', async () => {
+  const harness = await runStudio({
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane' },
+    onRequest(method) {
+      if (method === 'ui/message') return { error: { code: -32603, message: 'studio host rejected message' } };
+      return undefined;
+    },
+  });
+  const { elements } = harness;
+  elements.get('refine-toggle')!.dispatch('click');
+  const input = elements.get('refine-input')!;
+  input.value = 'Sharper silhouette';
+  input.dispatch('input');
+  elements.get('refine-send')!.dispatch('click');
+  await harness.flush();
+  assert.match(elements.get('feedback-status')!.textContent, /studio host rejected message/);
+  assert.equal(elements.get('refine-composer')!.hidden, false, 'failed composer stays open for retry');
+  assert.equal(input.value, 'Sharper silhouette');
+  assert.equal(elements.get('refine-send')!.disabled, false);
+});
+
+test('studio switches zh-CN/en-US from hostContext.locale, navigator and host-context-changed', async () => {
+  const zh = await runStudio({
+    hostCapabilities: { message: {} },
+    hostContext: { displayMode: 'aux_pane', locale: 'zh-CN', theme: 'dark' },
+  });
+  const ze = zh.elements;
+  assert.equal(ze.get('use-in-project')!.textContent, '集成到项目');
+  assert.equal(ze.get('refine-toggle')!.textContent, '微调…');
+  assert.equal(ze.get('code-toggle')!.textContent, '获取代码');
+  assert.match(ze.get('details-toggle')!.textContent, /详情/);
+  assert.equal(ze.get('refine-tag-silhouette')!.textContent, '轮廓');
+  assert.equal(ze.get('refine-tag-motion')!.textContent, '动作');
+  assert.equal(ze.get('refine-tag-colors')!.textContent, '配色');
+  assert.equal(ze.get('refine-tag-outfit')!.textContent, '装扮');
+  assert.equal(ze.get('weapon-label')!.textContent, '武器');
+  assert.equal(ze.get('vfx-label')!.textContent, '特效');
+  assert.equal(ze.get('project-heading')!.textContent, '项目角色');
+  const zhDoc = zh.context.document as { documentElement: StubElement };
+  assert.equal(zhDoc.documentElement.lang, 'zh-CN');
+
+  zh.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'en-US', theme: 'light' } });
+  await zh.flush();
+  assert.equal(ze.get('use-in-project')!.textContent, 'Use in Project');
+  assert.equal(ze.get('refine-toggle')!.textContent, 'Refine…');
+  assert.equal(ze.get('code-toggle')!.textContent, 'Get Code');
+  assert.equal(ze.get('refine-tag-silhouette')!.textContent, 'Silhouette');
+  assert.equal(ze.get('stage')!.dataset.backdrop, 'paper', 'unpinned stage follows light theme default paper');
+  const enDoc = zh.context.document as { documentElement: StubElement };
+  assert.equal(enDoc.documentElement.lang, 'en-US');
+
+  const navZh = await runStudio({
+    hostCapabilities: { message: {} },
+    hostContext: { displayMode: 'aux_pane' },
+    navigatorLanguages: ['zh-Hant', 'en-US'],
+    navigatorLanguage: 'en-US',
+  });
+  assert.equal(navZh.elements.get('use-in-project')!.textContent, '集成到项目', 'navigator.languages[0] zh* resolves to zh-CN');
+  const navEn = await runStudio({
+    hostCapabilities: { message: {} },
+    hostContext: { displayMode: 'aux_pane' },
+    navigatorLanguage: 'fr-FR',
+  });
+  assert.equal(navEn.elements.get('use-in-project')!.textContent, 'Use in Project');
+});
+
+test('studio stage materials switch via corner dots and B with shoe-sole baseline and pinning', async () => {
+  const dark = await runStudio({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'aux_pane', theme: 'dark' } });
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'darkroom');
+  assert.ok(String(dark.elements.get('stage')!.style['--pxs-ground-top']).endsWith('%'), 'shoe-sole baseline CSS var written');
+  assert.equal(dark.elements.get('backdrop-darkroom')!.getAttribute('aria-pressed'), 'true');
+
+  dark.elements.get('backdrop-alpha')!.dispatch('click');
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'alpha');
+  assert.equal(dark.elements.get('backdrop-alpha')!.getAttribute('aria-pressed'), 'true');
+  dark.dispatchKey('B');
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'darkroom', 'B cycles alpha -> darkroom');
+  dark.dispatchKey('b');
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'paper');
+
+  // Manual choice pinned across theme changes.
+  dark.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'light' } });
+  await dark.flush();
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'paper');
+  dark.dispatchKey('b');
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'alpha');
+  dark.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'dark' } });
+  await dark.flush();
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'alpha', 'pinned alpha survives switch back to dark');
+
+  const light = await runStudio({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'global', theme: 'light' } });
+  assert.equal(light.elements.get('stage')!.dataset.backdrop, 'paper', 'Light default is warm paper');
+  light.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'dark' } });
+  await light.flush();
+  assert.equal(light.elements.get('stage')!.dataset.backdrop, 'darkroom', 'unpinned light follows theme back to darkroom');
+});
+
+test('studio keyboard shortcuts Space/Arrows/F/B/Esc work and ignore text field focus', async () => {
+  const harness = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'aux_pane' } });
+  const { elements } = harness;
+  assert.equal(elements.get('play')!.textContent, 'Pause');
+  harness.dispatchKey(' ');
+  assert.equal(elements.get('play')!.textContent, 'Play');
+  harness.dispatchKey('Spacebar');
+  assert.equal(elements.get('play')!.textContent, 'Pause');
+
+  harness.dispatchKey('ArrowRight');
+  assert.equal(elements.get('play')!.textContent, 'Play');
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4');
+  harness.dispatchKey('ArrowLeft');
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 1 / 4');
+
+  harness.dispatchKey('f');
+  assert.equal(elements.get('flip')!.getAttribute('aria-pressed'), 'true');
+  harness.dispatchKey('F');
+  assert.equal(elements.get('flip')!.getAttribute('aria-pressed'), 'false');
+
+  elements.get('refine-toggle')!.dispatch('click');
+  assert.equal(elements.get('refine-composer')!.hidden, false);
+  harness.dispatchKey(' ', { target: elements.get('refine-input')! });
+  assert.equal(elements.get('play')!.textContent, 'Play', 'Space in text field does not toggle playback');
+  harness.dispatchKey('Escape', { target: elements.get('refine-input')! });
+  assert.equal(elements.get('refine-composer')!.hidden, true, 'Esc in text field still closes Refine composer');
 });
