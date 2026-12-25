@@ -1082,14 +1082,14 @@ test('studio renders defaultOutfit pixels and gates co-pilot actions between aux
   assert.ok(requestParams(aux, 'tools/call').some((params) => params.name === 'pxs_read_rig'));
 });
 
-test('file-viewer reads base64 via resources/read, renders defaultOutfit, and gates/writes Save Default Outfit', async () => {
+test('file-viewer reads base64 via resources/read and saves defaultOutfit only when writable and dirty', async () => {
   const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
   const harness = await runFileViewer({
     hostContext: { displayMode: 'inline', 'com.google.antigravity/resources': { write: true } },
     file,
   });
   const { elements } = harness;
-  assert.equal(elements.get('status')!.textContent, 'Live preview');
+  assert.equal(elements.get('status')!.textContent, '', 'clean first paint has no filler status text');
   assert.equal(elements.get('file-name')!.textContent, 'hero.pxsrig');
   const canvas = elements.get('canvas')!;
   assert.ok(canvas.draws.length > 0);
@@ -1099,24 +1099,32 @@ test('file-viewer reads base64 via resources/read, renders defaultOutfit, and ga
   assert.equal(reads.length, 1);
   assert.equal(reads[0]!.uri, file.resourceUri);
   const save = elements.get('save-outfit')!;
-  assert.equal(save.hidden, false, 'Save Default Outfit appears when resources.write is truthy');
-  assert.equal(save.disabled, false);
+  assert.equal(save.hidden, true, 'save button hidden while outfit equals defaultOutfit');
+  assert.equal(save.disabled, true, 'save button inactive while outfit equals defaultOutfit');
+  assert.equal(elements.get('dirty-label')!.textContent, 'Matches saved default outfit');
+  assert.equal(elements.get('dirty-dot')!.hidden, true);
   const init = requestParams(harness, 'ui/initialize')[0]!;
   assert.equal(asRecord(init.appInfo).version, SERVER_VERSION);
 
+  // Switching back and forth between base and defaultOutfit toggles dirty state without writing.
+  const outfitSelect = elements.get('outfit')!;
+  outfitSelect.value = 'base';
+  outfitSelect.dispatch('change');
+  await harness.flush();
+  assert.equal(save.hidden, false, 'dirty writable save becomes visible');
+  assert.equal(save.disabled, false, 'dirty writable save activates');
+  assert.equal(elements.get('dirty-dot')!.hidden, false);
+  assert.equal(elements.get('dirty-label')!.textContent, 'Unsaved default outfit change');
+  outfitSelect.value = 'adventurer_tunic';
+  outfitSelect.dispatch('change');
+  await harness.flush();
+  assert.equal(save.hidden, true, 'returning to defaultOutfit returns to clean');
+  assert.equal(save.disabled, true);
   save.dispatch('click');
   await harness.flush();
-  const writes = requestParams(harness, 'com.google.antigravity/resources/write');
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0]!.uri, file.resourceUri);
-  const writtenText = writes[0]!.text;
-  assert.ok(typeof writtenText === 'string');
-  const written = JSON.parse(writtenText) as RigBundle;
-  assert.equal(written.schemaVersion, 'pxs-rig-character/1');
-  assert.equal(written.defaultOutfit, 'adventurer_tunic');
-  assert.equal(elements.get('save-status')!.textContent, 'Saved default outfit: adventurer_tunic');
+  assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0, 'clean save click never writes');
 
-  // Write-back actually updates defaultOutfit when an outfit is selected explicitly.
+  // Write-back updates defaultOutfit only on explicit dirty selection.
   const rigNoDefault = loadRig(SIDE_CHIBI_RIG_PATH);
   delete rigNoDefault.defaultOutfit;
   const writeHarness = await runFileViewer({
@@ -1124,35 +1132,52 @@ test('file-viewer reads base64 via resources/read, renders defaultOutfit, and ga
     hostContext: { 'com.google.antigravity/resources': { write: true } },
     file,
   });
-  assert.equal(writeHarness.elements.get('status')!.textContent, 'Live preview');
-  const outfitSelect = writeHarness.elements.get('outfit')!;
-  assert.equal(outfitSelect.value, 'base');
-  outfitSelect.value = 'adventurer_tunic';
-  outfitSelect.dispatch('change');
+  const whOutfit = writeHarness.elements.get('outfit')!;
+  assert.equal(whOutfit.value, 'base');
+  assert.equal(writeHarness.elements.get('save-outfit')!.disabled, true);
+  whOutfit.value = 'adventurer_tunic';
+  whOutfit.dispatch('change');
   await writeHarness.flush();
   assertOutfitPixels(writeHarness.elements.get('canvas')!.lastSource?.imageData || undefined, 'file-viewer outfit select');
+  assert.equal(writeHarness.elements.get('save-outfit')!.disabled, false);
   writeHarness.elements.get('save-outfit')!.dispatch('click');
   await writeHarness.flush();
   const updatedWrites = requestParams(writeHarness, 'com.google.antigravity/resources/write');
   assert.equal(updatedWrites.length, 1);
+  assert.deepEqual(Object.keys(updatedWrites[0]!).sort(), ['text', 'uri'], 'write payload carries exactly { uri, text }');
+  assert.equal(updatedWrites[0]!.uri, file.resourceUri);
   const updatedText = updatedWrites[0]!.text;
   assert.ok(typeof updatedText === 'string');
   const updatedRig = JSON.parse(updatedText) as RigBundle;
+  assert.equal(updatedRig.schemaVersion, 'pxs-rig-character/1');
   assert.equal(updatedRig.defaultOutfit, 'adventurer_tunic');
   assert.equal(writeHarness.elements.get('outfit')!.value, 'adventurer_tunic', 'saved default outfit becomes the resolved outfit');
-  assert.match(writeHarness.elements.get('metadata')!.textContent, /Default outfit: adventurer_tunic/);
-  assert.match(writeHarness.elements.get('snippet-html')!.textContent, /outfit="adventurer_tunic"/);
+  assert.equal(writeHarness.elements.get('save-outfit')!.hidden, true, 'view returns to clean after saving');
+  assert.equal(writeHarness.elements.get('save-outfit')!.disabled, true);
+  assert.equal(writeHarness.elements.get('save-status')!.textContent, 'Saved as default outfit');
+  assert.match(writeHarness.elements.get('code-snippet')!.textContent, /outfit="adventurer_tunic"/);
+  assert.match(writeHarness.elements.get('code-snippet')!.textContent, /src="\.\/hero\.pxsrig"/);
 
-  // Capability gating: no write capability hides and disables the save button.
-  const gated = await runFileViewer({ hostContext: { displayMode: 'inline' }, file });
-  assert.equal(gated.elements.get('save-outfit')!.hidden, true);
-  assert.equal(gated.elements.get('save-outfit')!.disabled, true);
-  const writeFalse = await runFileViewer({ hostContext: { 'com.google.antigravity/resources': { write: false } }, file });
-  assert.equal(writeFalse.elements.get('save-outfit')!.hidden, true);
-  assert.equal(writeFalse.elements.get('save-outfit')!.disabled, true);
+  // Capability gating: dirty outfit without write capability never exposes an active save control.
+  for (const hostContext of [{ displayMode: 'inline' }, { 'com.google.antigravity/resources': { write: false } }]) {
+    const gated = await runFileViewer({ hostContext, file });
+    const gOutfit = gated.elements.get('outfit')!;
+    gOutfit.value = 'base';
+    gOutfit.dispatch('change');
+    await gated.flush();
+    assert.equal(gated.elements.get('dirty-dot')!.hidden, false, 'dirty indicator still shown when read-only');
+    assert.equal(gated.elements.get('save-outfit')!.hidden, true);
+    assert.equal(gated.elements.get('save-outfit')!.disabled, true);
+    gated.elements.get('save-outfit')!.dispatch('click');
+    await gated.flush();
+    assert.equal(requestParams(gated, 'com.google.antigravity/resources/write').length, 0);
+  }
 
-  // Write failures surface the real host error text.
+  // Write failures surface the real host error text and allow retry while still dirty.
+  const rigForFail = loadRig(SIDE_CHIBI_RIG_PATH);
+  delete rigForFail.defaultOutfit;
   const failedWrite = await runFileViewer({
+    rig: rigForFail,
     hostContext: { 'com.google.antigravity/resources': { write: true } },
     file,
     onRequest(method) {
@@ -1162,11 +1187,16 @@ test('file-viewer reads base64 via resources/read, renders defaultOutfit, and ga
       return undefined;
     },
   });
+  failedWrite.elements.get('outfit')!.value = 'adventurer_tunic';
+  failedWrite.elements.get('outfit')!.dispatch('change');
+  await failedWrite.flush();
   failedWrite.elements.get('save-outfit')!.dispatch('click');
   await failedWrite.flush();
   assert.match(failedWrite.elements.get('save-status')!.textContent, /disk is read-only/);
+  assert.equal(failedWrite.elements.get('save-outfit')!.hidden, false);
+  assert.equal(failedWrite.elements.get('save-outfit')!.disabled, false, 'failed save stays retryable while dirty');
 
-  // Base64/JSON error handling keeps the real error text and hides the stage.
+  // Base64/JSON and schema validation keep real error text and hide the stage on load errors.
   let badReads = 0;
   const bad = await runFileViewer({
     hostContext: {},
@@ -1184,6 +1214,7 @@ test('file-viewer reads base64 via resources/read, renders defaultOutfit, and ga
   assert.equal(bad.elements.get('error')!.hidden, false);
   assert.match(bad.elements.get('error')!.textContent, /Invalid JSON/);
   assert.equal(bad.elements.get('stage')!.hidden, true, 'error state must hide the stage');
+  assert.equal(bad.elements.get('save-bar')!.hidden, true);
   bad.deliver({
     jsonrpc: '2.0',
     method: 'ui/notifications/tool-result',
@@ -1192,12 +1223,22 @@ test('file-viewer reads base64 via resources/read, renders defaultOutfit, and ga
   await bad.flush();
   assert.equal(bad.elements.get('stage')!.hidden, false, 'successful load restores the stage');
   assert.equal(bad.elements.get('error')!.hidden, true);
+
+  const wrongSchema = await runView((await loadViews()).fileViewer, {
+    fileBlob: base64OfText(JSON.stringify({ schemaVersion: 'pxs-rig-character/0', actions: {} })),
+    hostContext: {},
+  });
+  wrongSchema.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { file } } });
+  await wrongSchema.flush();
+  assert.equal(wrongSchema.elements.get('stage')!.hidden, true);
+  assert.match(wrongSchema.elements.get('error')!.textContent, /schemaVersion must be pxs-rig-character\/1/);
 });
 
-test('file-viewer Save Default Outfit aborts when the file changed on disk', async () => {
+test('file-viewer Save aborts when the file changed on disk and recovers via Reload File', async () => {
   const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
   let reads = 0;
-  const changedBlob = base64OfText(JSON.stringify({ ...loadRig(SIDE_CHIBI_RIG_PATH), defaultOutfit: 'other_outfit' }));
+  const externalRig = { ...loadRig(SIDE_CHIBI_RIG_PATH), id: 'external_edit', defaultOutfit: 'adventurer_tunic' };
+  const changedBlob = base64OfText(JSON.stringify(externalRig));
   const harness = await runFileViewer({
     hostContext: { 'com.google.antigravity/resources': { write: true } },
     file,
@@ -1211,17 +1252,36 @@ test('file-viewer Save Default Outfit aborts when the file changed on disk', asy
       return undefined;
     },
   });
+  harness.elements.get('outfit')!.value = 'base';
+  harness.elements.get('outfit')!.dispatch('change');
+  await harness.flush();
   const save = harness.elements.get('save-outfit')!;
+  assert.equal(save.disabled, false);
   save.dispatch('click');
   await harness.flush();
   assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0, 'must not write when the file changed');
-  assert.match(harness.elements.get('save-status')!.textContent, /changed on disk/);
-  assert.equal(save.disabled, false, 'save button is re-enabled after mismatch abort');
+  assert.equal(harness.elements.get('conflict-banner')!.hidden, false, 'conflict banner shown on disk mismatch');
+  assert.equal(harness.elements.get('save-bar')!.hidden, true, 'conflict banner replaces save bar');
+  assert.match(harness.elements.get('conflict-detail')!.textContent, /changed on disk/i);
+  assert.equal(save.disabled, true);
+
+  harness.elements.get('reload-file')!.dispatch('click');
+  await harness.flush();
+  assert.equal(harness.elements.get('conflict-banner')!.hidden, true, 'Reload File clears conflict banner');
+  assert.equal(harness.elements.get('save-bar')!.hidden, false, 'save bar returns after reload');
+  assert.equal(harness.elements.get('error')!.hidden, true);
+  assert.equal(harness.elements.get('stage')!.hidden, false);
+  assert.equal(harness.elements.get('toast')!.hidden, false, 'Reload File shows confirmation toast');
+  assert.equal(harness.elements.get('toast')!.textContent, 'Reloaded latest file from disk');
+  assert.equal(harness.elements.get('dirty-label')!.textContent, 'Matches saved default outfit');
+  assert.equal(save.hidden, true, 'reloaded file starts clean');
+  assert.equal(specValue(harness, 'id'), 'external_edit', 'reload pulled the latest disk content');
 });
 
 test('file-viewer reloads fresh content when the same URI is reopened through a tool-input/tool-result pair and Save then succeeds', async () => {
   const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
   const baseRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  delete baseRig.defaultOutfit;
   const updatedRig = { ...baseRig, id: 'hero_v2' };
   let blob = base64OfText(JSON.stringify(baseRig));
   const harness = await runFileViewer({
@@ -1241,28 +1301,36 @@ test('file-viewer reloads fresh content when the same URI is reopened through a 
   };
   deliverPair();
   await harness.flush();
-  assert.equal(harness.elements.get('status')!.textContent, 'Live preview');
-  assert.match(harness.elements.get('metadata')!.textContent, /ID: side_chibi_64_mvp/);
+  assert.equal(harness.elements.get('status')!.textContent, '');
+  assert.equal(specValue(harness, 'id'), 'side_chibi_64_mvp');
   assert.equal(requestParams(harness, 'resources/read').length, 1);
 
+  harness.elements.get('outfit')!.value = 'adventurer_tunic';
+  harness.elements.get('outfit')!.dispatch('change');
+  await harness.flush();
   blob = base64OfText(JSON.stringify(updatedRig));
   harness.elements.get('save-outfit')!.dispatch('click');
   await harness.flush();
   assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0, 'stale save must abort');
-  assert.match(harness.elements.get('save-status')!.textContent, /changed on disk/);
+  assert.equal(harness.elements.get('conflict-banner')!.hidden, false);
+  assert.match(harness.elements.get('conflict-detail')!.textContent, /changed on disk/);
   assert.equal(requestParams(harness, 'resources/read').length, 2, 'save mismatch re-reads the file before aborting');
 
   deliverPair();
   await harness.flush();
   assert.equal(requestParams(harness, 'resources/read').length, 3, 'fresh pair must reload the same URI');
-  assert.equal(harness.elements.get('status')!.textContent, 'Live preview');
-  assert.match(harness.elements.get('metadata')!.textContent, /ID: hero_v2/, 'same-URI reopen must reload fresh content');
+  assert.equal(harness.elements.get('conflict-banner')!.hidden, true);
+  assert.equal(specValue(harness, 'id'), 'hero_v2', 'same-URI reopen must reload fresh content');
 
+  harness.elements.get('outfit')!.value = 'adventurer_tunic';
+  harness.elements.get('outfit')!.dispatch('change');
+  await harness.flush();
   harness.elements.get('save-outfit')!.dispatch('click');
   await harness.flush();
   const writes = requestParams(harness, 'com.google.antigravity/resources/write');
   assert.equal(writes.length, 1, 'save must succeed after the same-URI reopen');
-  assert.equal(harness.elements.get('save-status')!.textContent, 'Saved default outfit: adventurer_tunic');
+  assert.equal(harness.elements.get('save-status')!.textContent, 'Saved as default outfit');
+  assert.equal(harness.elements.get('save-outfit')!.hidden, true);
   const written = JSON.parse(String(writes[0]!.text)) as RigBundle;
   assert.equal(written.id, 'hero_v2');
   assert.equal(written.defaultOutfit, 'adventurer_tunic');
@@ -1277,20 +1345,20 @@ test('file-viewer ignores duplicate same-URI tool-result notifications after a s
   };
   deliverPair();
   await harness.flush();
-  assert.equal(harness.elements.get('status')!.textContent, 'Live preview');
+  assert.equal(harness.elements.get('status')!.textContent, '');
   assert.equal(requestParams(harness, 'resources/read').length, 1);
 
   const { elements } = harness;
-  elements.get('lut')!.value = 'ember';
-  elements.get('lut')!.dispatch('change');
+  findInTreeById(elements.get('viewer')!, 'palette-btn-ember').dispatch('click');
   await harness.flush();
-  elements.get('scale')!.value = '4';
-  elements.get('scale')!.dispatch('change');
+  elements.get('zoom-in')!.dispatch('click');
+  elements.get('zoom-in')!.dispatch('click');
   await harness.flush();
   elements.get('timeline')!.children[1]!.dispatch('click');
   await harness.flush();
   assert.equal(elements.get('play')!.textContent, 'Play');
   assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4');
+  assert.equal(elements.get('timeline')!.children[1]!.getAttribute('aria-current'), 'step');
   const drawsBefore = elements.get('canvas')!.draws.length;
 
   const deliverResult = () => {
@@ -1301,13 +1369,11 @@ test('file-viewer ignores duplicate same-URI tool-result notifications after a s
   await harness.flush();
 
   assert.equal(requestParams(harness, 'resources/read').length, 1, 'duplicate tool-result must not issue another resources/read');
-  assert.equal(elements.get('status')!.textContent, 'Paused on frame 2');
   assert.equal(elements.get('stage')!.hidden, false);
   assert.equal(elements.get('error')!.hidden, true);
-  assert.equal(elements.get('lut')!.value, 'ember', 'LUT selection must be retained');
-  assert.equal(elements.get('scale')!.value, '4', 'zoom selection must be retained');
-  assert.match(elements.get('snippet-html')!.textContent, /palette="ember"/);
-  assert.match(elements.get('snippet-html')!.textContent, /scale="4"/);
+  assert.equal(findInTreeById(elements.get('viewer')!, 'palette-btn-ember').getAttribute('aria-pressed'), 'true', 'palette selection must be retained');
+  assert.match(elements.get('code-snippet')!.textContent, /palette="ember"/);
+  assert.match(elements.get('code-snippet')!.textContent, /scale="4"/);
   assert.equal(elements.get('play')!.textContent, 'Play', 'playback must not restart');
   assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4', 'frame position must be retained');
   assert.equal(elements.get('canvas')!.draws.length, drawsBefore, 'settled view must not re-render');
@@ -1340,8 +1406,9 @@ test('file-viewer ignores duplicate same-URI notifications while a load is in fl
   holdReads = false;
   deliverRpcResult(harness, read.id, fileContentsResult(file.resourceUri, JSON.stringify(rig)));
   await harness.flush();
-  assert.equal(harness.elements.get('status')!.textContent, 'Live preview');
-  assert.match(harness.elements.get('metadata')!.textContent, /ID: side_chibi_64_mvp/);
+  assert.equal(harness.elements.get('status')!.textContent, '');
+  assert.equal(harness.elements.get('stage')!.hidden, false);
+  assert.equal(specValue(harness, 'id'), 'side_chibi_64_mvp');
 });
 
 test('preview-card exposes outfit, RGB palette dots, zoom, step, and grouped motion controls', async () => {
@@ -1516,21 +1583,26 @@ test('studio Weapon, Headgear, and VFX pill toggles render gear and taxonomy.vfx
   assert.notEqual(imageSignature(cozyCanvas.lastSource?.imageData || undefined), cozyBase, 'Headgear toggle must render the rig hat overlay');
 });
 
-test('file-viewer renders metadata, timeline, zoom, step, and copyable integration snippet', async () => {
+test('file-viewer keeps technical specs in Details and renders timeline, zoom, step, and copyable relative snippet', async () => {
   const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
   const harness = await runFileViewer({ hostContext: { displayMode: 'inline' }, file });
   const { elements } = harness;
-  assert.equal(elements.get('status')!.textContent, 'Live preview');
-  const metadata = elements.get('metadata')!.textContent;
-  assert.match(metadata, /File: hero\.pxsrig/);
-  assert.match(metadata, /ID: side_chibi_64_mvp/);
-  assert.match(metadata, /Schema: pxs-rig-character\/1/);
-  assert.match(metadata, /Profile: /);
-  assert.match(metadata, /Cell: 64px/);
-  assert.match(metadata, /Viewport: 64x80/);
-  assert.match(metadata, /Actions \(14\): idle, walk/);
-  assert.match(metadata, /Outfits \(1\): adventurer_tunic/);
-  assert.match(metadata, /Default outfit: adventurer_tunic/);
+  assert.equal(elements.get('status')!.textContent, '');
+  assert.equal(elements.get('metadata'), undefined);
+  assert.equal(elements.get('lut'), undefined);
+  elements.get('details-toggle')!.dispatch('click');
+  assert.equal(elements.get('details-popover')!.hidden, false, 'Details opens on one click');
+  const specsText = findAllInTree(elements.get('details-specs')!, (el) => el.textContent.length > 0)
+    .map((el) => el.textContent).join('\n');
+  assert.match(specsText, /side_chibi_64_mvp/);
+  assert.match(specsText, /pxs-rig-character\/1/);
+  assert.match(specsText, /64×80/);
+  assert.match(specsText, /\.\/hero\.pxsrig/);
+  const shortcutsText = findAllInTree(elements.get('details-shortcuts')!, (el) => el.textContent.length > 0)
+    .map((el) => el.textContent).join('\n');
+  assert.match(shortcutsText, /Space/);
+  harness.dispatchKey('Escape');
+  assert.equal(elements.get('details-popover')!.hidden, true);
 
   const canvas = elements.get('canvas')!;
   const timeline = elements.get('timeline')!;
@@ -1545,31 +1617,30 @@ test('file-viewer renders metadata, timeline, zoom, step, and copyable integrati
   elements.get('play')!.dispatch('click');
   assert.equal(elements.get('play')!.textContent, 'Pause');
 
-  elements.get('scale')!.value = '8';
-  elements.get('scale')!.dispatch('change');
+  for (let i = 0; i < 8; i++) elements.get('zoom-in')!.dispatch('click');
   await harness.flush();
   assert.equal(canvas.width, 64 * 8);
   assert.equal(canvas.height, 80 * 8);
 
-  const snippetHtml = elements.get('snippet-html')!.textContent;
+  assert.equal(elements.get('code-drawer')!.hidden, true, 'Get Code drawer starts collapsed');
+  elements.get('code-toggle')!.dispatch('click');
+  assert.equal(elements.get('code-drawer')!.hidden, false);
+  assert.equal(elements.get('code-path')!.textContent, './hero.pxsrig');
+  const snippetHtml = elements.get('code-snippet')!.textContent;
   assert.match(
     snippetHtml,
-    /<pxs-rig id="pxs-rig-side_chibi_64_mvp" src="\/api\/rigs\/side_chibi_64_mvp" action="idle" direction="S" palette="original" outfit="adventurer_tunic" scale="8"><\/pxs-rig>/,
+    /<pxs-rig id="pxs-rig-side_chibi_64_mvp" src="\.\/hero\.pxsrig" action="idle" direction="S" palette="original" outfit="adventurer_tunic" scale="8"><\/pxs-rig>/,
   );
-  assert.match(
-    elements.get('snippet-js')!.textContent,
-    /mountRig\(canvas, bundle, \{ action: "idle", direction: "S", palette: "original", outfit: "adventurer_tunic", scale: 8 \}\);/,
-  );
-  elements.get('copy-snippet')!.dispatch('click');
+  assert.doesNotMatch(snippetHtml, /\/api\/rigs\//);
+  elements.get('code-copy')!.dispatch('click');
   await harness.flush();
   assert.equal(harness.clipboard.length, 1);
-  assert.ok(harness.clipboard[0]!.includes(snippetHtml));
-  assert.equal(elements.get('copy-status')!.textContent, 'Copied integration snippet.');
+  assert.equal(harness.clipboard[0], snippetHtml);
+  assert.equal(elements.get('code-copy')!.textContent, 'Copied');
 
-  elements.get('lut')!.value = 'forest';
-  elements.get('lut')!.dispatch('change');
+  findInTreeById(elements.get('viewer')!, 'palette-btn-forest').dispatch('click');
   await harness.flush();
-  assert.match(elements.get('snippet-html')!.textContent, /palette="forest"/);
+  assert.match(elements.get('code-snippet')!.textContent, /palette="forest"/);
 });
 
 test('studio reuses one RigPlayer when selecting a second library rig', async () => {
@@ -1762,22 +1833,26 @@ test('file-viewer ignores superseded read results and errors after rapid file sw
   deliverRpcResult(harness, readB.id, fileContentsResult(fileB.resourceUri, JSON.stringify(cozyRig)));
   await harness.flush();
   assert.equal(harness.elements.get('file-name')!.textContent, 'cozy.pxsrig');
-  assert.match(harness.elements.get('metadata')!.textContent, /ID: cozy_48_pilot/);
+  assert.equal(specValue(harness, 'id'), 'cozy_48_pilot');
   deliverRpcResult(harness, readA.id, fileContentsResult(fileA.resourceUri, JSON.stringify(sideRig)));
   await harness.flush();
   assert.equal(harness.elements.get('file-name')!.textContent, 'cozy.pxsrig', 'stale read must not relabel the viewer');
-  assert.match(harness.elements.get('metadata')!.textContent, /ID: cozy_48_pilot/);
-  assert.doesNotMatch(harness.elements.get('metadata')!.textContent, /ID: side_chibi_64_mvp/);
+  assert.equal(specValue(harness, 'id'), 'cozy_48_pilot');
+  assert.notEqual(specValue(harness, 'id'), 'side_chibi_64_mvp');
 
   holdReads = false;
+  assert.equal(harness.elements.get('save-outfit')!.disabled, true, 'cozy default outfit starts clean');
+  harness.elements.get('outfit')!.value = 'base';
+  harness.elements.get('outfit')!.dispatch('change');
+  await harness.flush();
   harness.elements.get('save-outfit')!.dispatch('click');
   await harness.flush();
-  assert.equal(harness.elements.get('save-status')!.textContent, 'Saved default outfit: cozy_tunic', 'stale read must not trigger a disk-change abort');
+  assert.equal(harness.elements.get('save-status')!.textContent, 'Saved as default outfit', 'stale read must not trigger a disk-change abort');
   const writes = requestParams(harness, 'com.google.antigravity/resources/write');
   assert.equal(writes.length, 1);
   const written = JSON.parse(String(writes[0]!.text)) as RigBundle;
   assert.equal(written.id, 'cozy_48_pilot');
-  assert.equal(written.defaultOutfit, 'cozy_tunic');
+  assert.equal(written.defaultOutfit, '');
 
   holdReads = true;
   const errorHarness = await runFileViewer({
@@ -1799,11 +1874,11 @@ test('file-viewer ignores superseded read results and errors after rapid file sw
   await errorHarness.flush();
   deliverRpcError(errorHarness, errReadA.id, 'stale read failed');
   await errorHarness.flush();
-  assert.equal(errorHarness.elements.get('status')!.textContent, 'Live preview');
+  assert.equal(errorHarness.elements.get('status')!.textContent, '');
   assert.equal(errorHarness.elements.get('error')!.hidden, true, 'stale error must not show the error state');
   assert.equal(errorHarness.elements.get('stage')!.hidden, false);
   assert.equal(errorHarness.elements.get('file-name')!.textContent, 'cozy.pxsrig');
-  assert.match(errorHarness.elements.get('metadata')!.textContent, /ID: cozy_48_pilot/);
+  assert.equal(specValue(errorHarness, 'id'), 'cozy_48_pilot');
 });
 
 test('studio falls back to built-in demo rigs when the explicit dir scan fails', async () => {
@@ -3405,4 +3480,367 @@ test('studio keyboard shortcuts Space/Arrows/F/B/Esc work and ignore text field 
   assert.equal(elements.get('play')!.textContent, 'Play', 'Space in text field does not toggle playback');
   harness.dispatchKey('Escape', { target: elements.get('refine-input')! });
   assert.equal(elements.get('refine-composer')!.hidden, true, 'Esc in text field still closes Refine composer');
+});
+
+// --- Task 4: File viewer (.pxsrig quick-look) Pixel Atelier contract ---
+
+function specValue(harness: Harness, key: string): string {
+  if (harness.elements.get('details-popover')!.hidden) harness.elements.get('details-toggle')!.dispatch('click');
+  const items = findAllInTree(harness.elements.get('details-specs')!, (el) => el.dataset.spec === key);
+  if (!items.length) return '';
+  const val = findAllInTree(items[0]!, (el) => el.className === 'spec-val')[0];
+  return val ? val.textContent : '';
+}
+
+test('file-viewer.html ships Pixel Atelier quick-look without legacy noise, purple hex, or external URLs', async () => {
+  const views = await loadViews();
+  const html = views.fileViewer;
+  const bytes = Buffer.byteLength(html, 'utf8');
+  assert.ok(bytes < 200 * 1024, `file-viewer built resource ${bytes} B must stay below the 200 KiB build gate`);
+  assert.ok(bytes < 250 * 1024, 'file-viewer built resource stays below 250 KB');
+  assert.doesNotMatch(html, /https?:\/\//i, 'zero external URLs');
+  assert.doesNotMatch(html, /#6d28d9|#a78bfa/i, 'zero purple hex');
+  assert.doesNotMatch(html, /transition\s*:\s*all\b/i, 'zero transition: all');
+  assert.doesNotMatch(html, /Live preview|Chat feedback is unavailable in this view\.|unavailable in this view|id=["']metadata["']|#metadata/i);
+  assert.doesNotMatch(html, /<pre\b/i, 'no <pre> blocks in file viewer');
+  const withoutScripts = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+  assert.doesNotMatch(withoutScripts, /\bLUT\b/, 'no LUT label in markup or CSS');
+  const viewScript = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].pop()![1]!;
+  assert.doesNotMatch(viewScript, /\/api\/rigs\//, 'view script never constructs server API rig paths');
+  assert.match(html, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(html, /:focus-visible/);
+  assert.match(html, /<style id="pxs-atelier-shared">/);
+
+  const harness = await runFileViewer({
+    hostContext: { theme: 'dark', 'com.google.antigravity/resources': { write: true } },
+  });
+  const viewer = harness.elements.get('viewer')!;
+  assert.equal(findAllInTree(viewer, (el) => el.tagName === 'PRE').length, 0, '0 <pre> in live DOM');
+  assert.equal(harness.elements.get('metadata'), undefined);
+  assert.equal(harness.elements.get('lut'), undefined);
+  assert.equal(harness.elements.get('direction'), undefined);
+  assert.equal(harness.elements.get('action'), undefined, 'no legacy action select');
+  assert.equal(harness.elements.get('use-in-project'), undefined, 'file viewer has no chat bar');
+  assert.equal(harness.elements.get('refine-toggle'), undefined);
+  assert.equal(harness.elements.get('code-drawer')!.hidden, true, 'Get Code collapsed on first screen');
+  assert.equal(harness.elements.get('details-popover')!.hidden, true, 'Details collapsed on first screen');
+  assert.equal(visibleDisabledControls(viewer).length, 0, '0 visible disabled controls on clean writable chibi');
+  const visibleText = findAllInTree(viewer, (el) => isElementShown(el) && el.children.length === 0 && el.textContent.trim().length > 0)
+    .map((el) => el.textContent).join('\n');
+  assert.doesNotMatch(visibleText, /\bLUT\b|Live preview|unavailable in this view|schemaVersion|\/api\/rigs\//);
+  assert.equal(requestParams(harness, 'ui/message').length, 0, 'file viewer never sends chat messages');
+});
+
+test('file-viewer Get Code emits ./file.name across HTML/JS/React synced with action, direction, palette, outfit, and scale', async () => {
+  const file = { name: 'shiba.pxsrig', resourceUri: 'antigravity-file://uuid/shiba.pxsrig' };
+  const harness = await runFileViewer({
+    rig: loadRig(SHIBA_RIG_PATH),
+    hostContext: { displayMode: 'inline' },
+    file,
+  });
+  const { elements } = harness;
+  const drawer = elements.get('code-drawer')!;
+  assert.equal(drawer.hidden, true);
+  elements.get('code-toggle')!.dispatch('click');
+  assert.equal(drawer.hidden, false);
+  assert.equal(elements.get('code-path')!.textContent, './shiba.pxsrig');
+
+  const labels: string[] = [];
+  const tabTexts: Record<string, string> = {};
+  for (const [tabId, id] of [['html', 'code-tab-html'], ['js', 'code-tab-js'], ['react', 'code-tab-react']] as const) {
+    elements.get(id)!.dispatch('click');
+    assert.equal(elements.get(id)!.getAttribute('aria-selected'), 'true');
+    labels.push(elements.get(id)!.textContent);
+    tabTexts[tabId] = elements.get('code-snippet')!.textContent;
+    assert.ok(tabTexts[tabId]!.includes('./shiba.pxsrig'), `${tabId} uses ./<file.name>`);
+    assert.doesNotMatch(tabTexts[tabId]!, /\/api\/rigs\//);
+  }
+  assert.deepEqual(labels, ['HTML <pxs-rig>', 'JavaScript', 'React']);
+
+  const east = findAllInTree(elements.get('compass')!, (el) => el.getAttribute('data-dir') === 'E')[0]!;
+  east.dispatch('click');
+  findInTreeById(elements.get('viewer')!, 'palette-btn-ember').dispatch('click');
+  for (let i = 0; i < 10; i++) elements.get('zoom-out')!.dispatch('click');
+  elements.get('zoom-in')!.dispatch('click');
+  elements.get('zoom-in')!.dispatch('click');
+  await harness.flush();
+
+  elements.get('outfit')!.value = 'base';
+  elements.get('outfit')!.dispatch('change');
+  await harness.flush();
+  assert.match(elements.get('code-snippet')!.textContent, /outfit="none"/, 'code tracks base outfit selection');
+  elements.get('outfit')!.value = 'adventure_bandana';
+  elements.get('outfit')!.dispatch('change');
+  await harness.flush();
+
+  elements.get('code-tab-html')!.dispatch('click');
+  const html = elements.get('code-snippet')!.textContent;
+  assert.match(html, /src="\.\/shiba\.pxsrig"/);
+  assert.match(html, /direction="E"/);
+  assert.match(html, /palette="ember"/);
+  assert.match(html, /outfit="adventure_bandana"/);
+  assert.match(html, /scale="3"/);
+
+  elements.get('code-tab-js')!.dispatch('click');
+  const js = elements.get('code-snippet')!.textContent;
+  assert.ok(js.includes('./shiba.pxsrig'));
+  assert.ok(js.includes('direction: "E"') && js.includes('palette: "ember"') && js.includes('scale: 3'), `js syncs state: ${js}`);
+
+  elements.get('code-tab-react')!.dispatch('click');
+  const react = elements.get('code-snippet')!.textContent;
+  assert.ok(react.includes('src="./shiba.pxsrig"') && react.includes('direction="E"') && react.includes('palette="ember"'));
+  assert.ok(react.includes('scale={3}') && react.includes('outfit="adventure_bandana"'));
+
+  elements.get('code-copy')!.dispatch('click');
+  await harness.flush();
+  assert.deepEqual(harness.clipboard, [react], 'copy copies the active React tab');
+
+  // Path-shaped file names reduce to a clean ./<basename> without leaking server routes.
+  const nested = await runFileViewer({ file: { name: 'nested/hero.pxsrig', resourceUri: 'antigravity-file://uuid/nested.pxsrig' } });
+  assert.equal(nested.elements.get('code-path')!.textContent, './hero.pxsrig');
+
+  harness.dispatchKey('Escape');
+  assert.equal(drawer.hidden, true);
+});
+
+test('file-viewer Reload File surfaces real validation failure text and keeps conflict banner until recovery', async () => {
+  const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
+  let mode: 'initial' | 'external' | 'bad-schema' = 'initial';
+  const harness = await runFileViewer({
+    hostContext: { 'com.google.antigravity/resources': { write: true } },
+    file,
+    onRequest(method, params) {
+      if (method === 'resources/read') {
+        const base = loadRig(SIDE_CHIBI_RIG_PATH);
+        const payload = mode === 'bad-schema'
+          ? { ...base, schemaVersion: 'corrupted/9' }
+          : mode === 'external'
+            ? { ...base, id: 'disk_version_2' }
+            : base;
+        return { result: { contents: [{ uri: params.uri, mimeType: 'application/octet-stream', blob: base64OfText(JSON.stringify(payload)) }] } };
+      }
+      return undefined;
+    },
+  });
+  mode = 'external';
+  harness.elements.get('outfit')!.value = 'base';
+  harness.elements.get('outfit')!.dispatch('change');
+  await harness.flush();
+  harness.elements.get('save-outfit')!.dispatch('click');
+  await harness.flush();
+  assert.equal(harness.elements.get('conflict-banner')!.hidden, false);
+
+  mode = 'bad-schema';
+  harness.elements.get('reload-file')!.dispatch('click');
+  await harness.flush();
+  assert.equal(harness.elements.get('conflict-banner')!.hidden, false, 'failed reload keeps conflict banner open');
+  assert.match(harness.elements.get('conflict-detail')!.textContent, /schemaVersion must be pxs-rig-character\/1/);
+  assert.equal(harness.elements.get('reload-file')!.disabled, false, 'reload button re-enabled for retry');
+
+  mode = 'external';
+  harness.elements.get('reload-file')!.dispatch('click');
+  await harness.flush();
+  assert.equal(harness.elements.get('conflict-banner')!.hidden, true);
+  assert.equal(specValue(harness, 'id'), 'disk_version_2');
+  assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0);
+});
+
+test('file-viewer capability gating covers chibi, shiba compass, and pilot helm-over-gear', async () => {
+  const chibi = await runFileViewer({
+    hostContext: { theme: 'dark', 'com.google.antigravity/resources': { write: true } },
+  });
+  const ce = chibi.elements;
+  assert.equal(ce.get('direction-group')!.hidden, true);
+  assert.equal(ce.get('compass')!.children.length, 0);
+  assert.equal(ce.get('headgear-toggle')!.hidden, true);
+  assert.equal(ce.get('weapon-toggle')!.hidden, false);
+  assert.equal(ce.get('vfx-toggle')!.hidden, false);
+  assert.equal(ce.get('outfit-group')!.hidden, false);
+  assert.equal(ce.get('action-toggle')!.hidden, false);
+  assert.equal(ce.get('action-static')!.hidden, true);
+  ce.get('action-toggle')!.dispatch('click');
+  assert.deepEqual(
+    findAllInTree(ce.get('action-menu')!, (el) => el.className === 'menu-group-label').map((g) => g.textContent),
+    ['Locomotion', 'Combat', 'Defense', 'Reaction'],
+  );
+  assert.equal(findAllInTree(ce.get('action-menu')!, (el) => typeof el.dataset.action === 'string').length, 14);
+  const paletteBtns = ce.get('palette-group')!.children.filter((el) => el.tagName === 'BUTTON');
+  assert.equal(paletteBtns.length, 4);
+  for (const pbtn of paletteBtns) {
+    const dots = findAllInTree(pbtn, (el) => el.tagName === 'I');
+    assert.equal(dots.length, 3);
+    for (const dot of dots) assert.match(String(dot.style.background), /^rgb\(\d+, \d+, \d+\)$/);
+  }
+  assert.equal(visibleDisabledControls(ce.get('viewer')!).length, 0, 'chibi has 0 visible disabled controls');
+  assert.match(chibi.elements.get('stage')!.style['--pxs-ground-top'], /%$/);
+
+  const shiba = await runFileViewer({ rig: loadRig(SHIBA_RIG_PATH), hostContext: { theme: 'dark' } });
+  const se = shiba.elements;
+  assert.equal(se.get('action-toggle')!.hidden, true);
+  assert.equal(se.get('action-static')!.hidden, false);
+  assert.equal(se.get('action-static')!.textContent, 'Walk');
+  assert.equal(se.get('direction-group')!.hidden, false);
+  const shibaCells = findAllInTree(se.get('compass')!, (el) => el.tagName === 'BUTTON');
+  assert.equal(shibaCells.length, 8);
+  assert.equal(shibaCells.filter((c) => !c.disabled).length, 5);
+  assert.equal(shibaCells.filter((c) => c.disabled).length, 3);
+  assert.equal(se.get('vfx-toggle')!.hidden, true);
+  assert.equal(se.get('weapon-toggle')!.hidden, false);
+  assert.equal(se.get('headgear-toggle')!.hidden, false);
+  shibaCells.find((c) => c.getAttribute('data-dir') === 'E')!.dispatch('click');
+  await shiba.flush();
+  assert.match(shiba.elements.get('code-snippet')!.textContent, /direction="E"/);
+  const disabledCell = shibaCells.find((c) => c.disabled)!;
+  const beforeDisabled = shiba.elements.get('code-snippet')!.textContent;
+  disabledCell.dispatch('click');
+  await shiba.flush();
+  assert.equal(shiba.elements.get('code-snippet')!.textContent, beforeDisabled, 'disabled compass cells do not switch direction');
+
+  const pilot = await runFileViewer({ rig: loadRig(PILOT_RIG_PATH), hostContext: { theme: 'dark', 'com.google.antigravity/resources': { write: true } } });
+  const pe = pilot.elements;
+  assert.equal(pe.get('weapon-toggle')!.hidden, true);
+  assert.equal(pe.get('vfx-toggle')!.hidden, true);
+  const pilotCells = findAllInTree(pe.get('compass')!, (el) => el.tagName === 'BUTTON');
+  assert.equal(pilotCells.filter((c) => !c.disabled).length, 3);
+  assert.equal(pilotCells.filter((c) => c.disabled).length, 5);
+  assert.equal(pe.get('headgear-toggle')!.disabled, false);
+  assert.equal(pe.get('save-outfit')!.hidden, true, 'pilot default outfit starts clean');
+
+  pe.get('outfit')!.value = 'paladin_helm_armor';
+  pe.get('outfit')!.dispatch('change');
+  await pilot.flush();
+  assert.equal(pe.get('headgear-toggle')!.disabled, true);
+  assert.equal(pe.get('headgear-toggle')!.getAttribute('aria-pressed'), 'false');
+  assert.equal(pe.get('headgear-reason')!.hidden, false);
+  assert.match(pe.get('headgear-reason')!.textContent, /full-head outfit covers/i);
+  assert.equal(pe.get('save-outfit')!.hidden, false, 'different outfit activates writable save');
+
+  pe.get('outfit')!.value = 'paladin_armor';
+  pe.get('outfit')!.dispatch('change');
+  await pilot.flush();
+  assert.equal(pe.get('headgear-toggle')!.disabled, false);
+  assert.equal(pe.get('headgear-reason')!.hidden, true);
+  assert.equal(pe.get('save-outfit')!.hidden, true, 'returning to defaultOutfit clears save');
+});
+
+test('file-viewer switches zh-CN/en-US from hostContext, navigator, and host-context-changed preserving write state', async () => {
+  let diskVersion = 0;
+  const zh = await runFileViewer({
+    hostContext: { locale: 'zh-CN', theme: 'dark', 'com.google.antigravity/resources': { write: true } },
+    onRequest(method, params) {
+      if (method === 'resources/read') {
+        diskVersion++;
+        const rig = loadRig(SIDE_CHIBI_RIG_PATH);
+        const text = diskVersion === 1 ? JSON.stringify(rig) : JSON.stringify({ ...rig, id: 'external_zh' });
+        return { result: { contents: [{ uri: params.uri, mimeType: 'application/octet-stream', blob: base64OfText(text) }] } };
+      }
+      return undefined;
+    },
+  });
+  const ze = zh.elements;
+  ze.get('outfit')!.value = 'base';
+  ze.get('outfit')!.dispatch('change');
+  await zh.flush();
+  assert.equal(ze.get('save-outfit')!.textContent, '设为默认装扮');
+  assert.equal(ze.get('dirty-label')!.textContent, '默认装扮尚未保存');
+  assert.equal(ze.get('code-toggle')!.textContent, '获取代码');
+  assert.match(ze.get('details-toggle')!.textContent, /详情/);
+  assert.equal(ze.get('weapon-label')!.textContent, '武器');
+  assert.equal(ze.get('vfx-label')!.textContent, '特效');
+  const zhDocument = zh.context.document as { documentElement: StubElement };
+  assert.equal(zhDocument.documentElement.lang, 'zh-CN');
+
+  // Partial locale-only context update must keep write capability and dirty save active.
+  zh.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'en-US' } });
+  await zh.flush();
+  assert.equal(ze.get('save-outfit')!.textContent, 'Save as Default Outfit');
+  assert.equal(ze.get('code-toggle')!.textContent, 'Get Code');
+  assert.equal(ze.get('save-outfit')!.hidden, false);
+  assert.equal(ze.get('save-outfit')!.disabled, false);
+
+  zh.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'zh-CN' } });
+  await zh.flush();
+  ze.get('save-outfit')!.dispatch('click');
+  await zh.flush();
+  assert.equal(ze.get('conflict-banner')!.hidden, false);
+  assert.equal(ze.get('conflict-title')!.textContent, '文件在打开后已被磁盘上的其他修改更新。');
+  assert.equal(ze.get('reload-file')!.textContent, '重新加载');
+  ze.get('reload-file')!.dispatch('click');
+  await zh.flush();
+  assert.equal(ze.get('conflict-banner')!.hidden, true);
+  assert.equal(ze.get('toast')!.textContent, '已重新加载最新文件');
+  assert.equal(ze.get('dirty-label')!.textContent, '当前与默认装扮一致');
+
+  const navZh = await runFileViewer({ hostContext: {}, navigatorLanguages: ['zh-Hant', 'en-US'], navigatorLanguage: 'en-US' });
+  assert.equal(navZh.elements.get('code-toggle')!.textContent, '获取代码');
+  const navLang = await runFileViewer({ hostContext: {}, navigatorLanguage: 'zh-CN' });
+  assert.match(navLang.elements.get('details-toggle')!.textContent, /详情/);
+  const navFr = await runFileViewer({ hostContext: {}, navigatorLanguage: 'fr-FR' });
+  assert.equal(navFr.elements.get('code-toggle')!.textContent, 'Get Code');
+});
+
+test('file-viewer stage materials switch via corner dots and B with shoe-sole baseline and pinning', async () => {
+  const dark = await runFileViewer({ hostContext: { theme: 'dark' } });
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'darkroom');
+  assert.match(dark.elements.get('stage')!.style['--pxs-ground-top'], /%$/);
+  assert.match(String(dark.elements.get('canvas')!.style.top), /px$/);
+  assert.equal(dark.elements.get('backdrop-darkroom')!.getAttribute('aria-pressed'), 'true');
+
+  dark.elements.get('backdrop-paper')!.dispatch('click');
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'paper');
+  dark.elements.get('backdrop-alpha')!.dispatch('click');
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'alpha');
+  dark.dispatchKey('B');
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'darkroom');
+  dark.dispatchKey('b');
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'paper');
+
+  dark.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'light' } });
+  await dark.flush();
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'paper', 'manual choice pinned across theme changes');
+
+  const light = await runFileViewer({ hostContext: { theme: 'light' } });
+  assert.equal(light.elements.get('stage')!.dataset.backdrop, 'paper');
+  light.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'dark' } });
+  await light.flush();
+  assert.equal(light.elements.get('stage')!.dataset.backdrop, 'darkroom', 'unpinned material follows theme');
+});
+
+test('file-viewer keyboard shortcuts Space/Arrows/F/B/Esc work and modal layers close cleanly', async () => {
+  const harness = await runFileViewer({ hostContext: { displayMode: 'inline' } });
+  const { elements } = harness;
+  assert.equal(elements.get('play')!.textContent, 'Pause');
+  harness.dispatchKey(' ');
+  assert.equal(elements.get('play')!.textContent, 'Play');
+  harness.dispatchKey('Spacebar');
+  assert.equal(elements.get('play')!.textContent, 'Pause');
+
+  harness.dispatchKey('ArrowRight');
+  assert.equal(elements.get('play')!.textContent, 'Play');
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4');
+  harness.dispatchKey('ArrowLeft');
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 1 / 4');
+
+  harness.dispatchKey('f');
+  assert.equal(elements.get('flip')!.getAttribute('aria-pressed'), 'true');
+  harness.dispatchKey('F');
+  assert.equal(elements.get('flip')!.getAttribute('aria-pressed'), 'false');
+
+  harness.dispatchKey('b');
+  assert.equal(elements.get('stage')!.dataset.backdrop, 'paper');
+
+  // Space focused on the outfit select is ignored as a text/form control target.
+  harness.dispatchKey(' ', { target: elements.get('outfit')! });
+  assert.equal(elements.get('play')!.textContent, 'Play');
+
+  elements.get('details-toggle')!.dispatch('click');
+  assert.equal(elements.get('details-popover')!.hidden, false);
+  elements.get('details-close')!.dispatch('click');
+  assert.equal(elements.get('details-popover')!.hidden, true);
+
+  elements.get('code-toggle')!.dispatch('click');
+  assert.equal(elements.get('code-drawer')!.hidden, false);
+  elements.get('overlay-scrim')!.dispatch('click');
+  assert.equal(elements.get('code-drawer')!.hidden, true, 'scrim click closes Get Code');
+  assert.equal(requestParams(harness, 'ui/message').length, 0);
 });

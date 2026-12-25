@@ -1,222 +1,278 @@
 // <define:__PXS_UI_HTML__>
 var define_PXS_UI_HTML_default = { "file-viewer.html": `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="color-scheme" content="light dark" />
 <title>PXS-Rig Viewer</title>
 <style>
-  :root {
-    color-scheme: light dark;
-    --pxs-bg: #ffffff;
-    --pxs-surface: #f4f5f8;
-    --pxs-fg: #16181d;
-    --pxs-muted: #5a6373;
-    --pxs-border: #d7dbe3;
-    --pxs-accent: #6d28d9;
-    --pxs-accent-fg: #ffffff;
-    --pxs-danger: #b42318;
-    --pxs-danger-bg: #fef3f2;
-    --pxs-radius: 10px;
-    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --pxs-bg: #15171c;
-      --pxs-surface: #1d2028;
-      --pxs-fg: #eef1f6;
-      --pxs-muted: #9aa4b5;
-      --pxs-border: #2e3340;
-      --pxs-accent: #a78bfa;
-      --pxs-accent-fg: #14121f;
-      --pxs-danger: #fda29b;
-      --pxs-danger-bg: #2a1717;
-    }
-  }
-  :root[data-theme="dark"] {
-    --pxs-bg: #15171c;
-    --pxs-surface: #1d2028;
-    --pxs-fg: #eef1f6;
-    --pxs-muted: #9aa4b5;
-    --pxs-border: #2e3340;
-    --pxs-accent: #a78bfa;
-    --pxs-accent-fg: #14121f;
-    --pxs-danger: #fda29b;
-    --pxs-danger-bg: #2a1717;
-  }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; }
-  body {
-    min-height: 100vh;
-    font-family: var(--font-sans);
-    color: var(--pxs-fg);
-    background: var(--pxs-bg);
-  }
-  #viewer {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+  [hidden] { display: none !important; }
+  html, body {
+    margin: 0;
+    padding: 0;
     width: 100%;
     height: 100%;
-    min-height: 100vh;
-    padding: 12px;
-    background: var(--pxs-bg);
-    color: var(--pxs-fg);
-    border: 1px solid var(--pxs-border);
-    border-radius: var(--pxs-radius);
+    overflow: hidden;
+    background: var(--shell);
   }
-  header {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  #file-name { font-size: 14px; font-weight: 600; }
-  #rig-sub { margin-left: 8px; font-size: 12px; color: var(--pxs-muted); font-family: var(--font-mono); }
-  #status { font-size: 12px; color: var(--pxs-muted); }
-  #status.error { color: var(--pxs-danger); }
-  #stage {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: 1;
-    min-height: 224px;
-    padding: 8px;
-    background: var(--pxs-surface);
-    border: 1px solid var(--pxs-border);
-    border-radius: 8px;
-  }
-  #stage[hidden] { display: none; }
-  #canvas {
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-    display: block;
-    max-width: 100%;
-    height: auto;
-  }
-  #error {
-    padding: 12px;
-    border: 1px solid var(--pxs-danger);
-    border-radius: 8px;
-    background: var(--pxs-danger-bg);
-    color: var(--pxs-danger);
-    font-size: 13px;
+  body {
+    font-family: var(--font-sans);
+    color: var(--ink);
+    font-size: 12px;
     line-height: 1.45;
-    overflow-wrap: anywhere;
   }
-  #metadata {
-    margin: 0;
-    padding: 8px;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    line-height: 1.5;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    background: var(--pxs-surface);
-    border: 1px solid var(--pxs-border);
-    border-radius: 8px;
-  }
-  #timeline-wrap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  #timeline {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    flex: 1;
-    min-width: 0;
-  }
-  .timeline-frame {
-    min-width: 26px;
-    padding: 2px 6px;
-    font-family: var(--font-mono);
-    font-weight: 500;
-  }
-  .timeline-frame.active {
-    background: var(--pxs-accent);
-    color: var(--pxs-accent-fg);
-    border-color: transparent;
-  }
-  #frame-label { font-size: 12px; color: var(--pxs-muted); font-family: var(--font-mono); }
-  #controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-  }
-  label {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--pxs-muted);
-  }
-  select, button {
-    font: inherit;
-    font-size: 12px;
-    color: var(--pxs-fg);
-    background: var(--pxs-surface);
-    border: 1px solid var(--pxs-border);
-    border-radius: 6px;
-    padding: 4px 8px;
-  }
-  select:disabled { opacity: 0.55; }
-  button { cursor: pointer; font-weight: 600; }
-  button:disabled { opacity: 0.5; cursor: not-allowed; }
-  #play { min-width: 64px; }
-  #snippet-panel {
+  button, select { font-family: inherit; }
+  button:disabled, select:disabled { cursor: not-allowed; opacity: 0.42; }
+  .pxs-btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--line-strong); }
+  .pxs-btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+  #viewer {
+    position: relative;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 8px;
-    background: var(--pxs-surface);
-    border: 1px solid var(--pxs-border);
-    border-radius: 8px;
+    width: 100%;
+    height: 100vh;
+    margin: 0;
+    padding: 0;
+    background: var(--shell);
+    color: var(--ink);
+    overflow: hidden;
   }
-  .section-head {
+  .file-header {
+    height: 44px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--line);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    gap: 8px;
+    flex-shrink: 0;
   }
-  #snippet-panel h2 {
-    margin: 0;
-    font-size: 11px;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--pxs-muted);
+  .header-left { min-width: 0; display: flex; align-items: center; gap: 8px; flex: 1 1 auto; }
+  #file-name { font-size: 13px; font-weight: 600; min-width: 0; }
+  #status { font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status.error { color: var(--danger); }
+  .header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .header-btn { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; white-space: nowrap; }
+  #code-toggle.pxs-btn-outline[aria-expanded="false"] { background: transparent; border-color: transparent; color: var(--ink-2); }
+
+  #stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    border-bottom: 1px solid var(--line);
   }
-  .snippet {
-    margin: 0;
-    padding: 6px 8px;
+  #canvas {
+    position: absolute;
+    z-index: 2;
+    left: 50%;
+    transform: translateX(-50%);
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .stage-tl { top: 12px; left: 12px; }
+  .stage-tr { top: 12px; right: 12px; }
+  .stage-bl { bottom: 12px; left: 12px; }
+  .stage-br { bottom: 12px; right: 12px; padding: 0 8px; height: 28px; font-size: 11px; color: var(--float-ink); }
+  .stage-transport { opacity: 0.92; transition: opacity var(--dur-btn) var(--ease); }
+  #stage:hover .stage-transport, #stage:focus-within .stage-transport { opacity: 1; }
+  .bd-swatch { width: 14px; height: 14px; border-radius: 50%; display: block; border: 1px solid var(--float-line); }
+  .bd-darkroom { background: radial-gradient(circle at 35% 35%, var(--darkroom-center), var(--darkroom-edge)); }
+  .bd-paper { background: radial-gradient(circle at 35% 35%, var(--paper-center), var(--paper-edge)); }
+  .bd-alpha {
+    background-color: var(--alpha-a);
+    background-image: linear-gradient(45deg, var(--alpha-b) 25%, transparent 25%), linear-gradient(-45deg, var(--alpha-b) 25%, transparent 25%);
+    background-size: 6px 6px;
+  }
+  .zoom-btn, .transport-btn {
+    height: 24px;
+    min-width: 24px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: transparent;
+    color: var(--float-ink);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color var(--dur-btn) var(--ease), color var(--dur-btn) var(--ease);
+  }
+  .zoom-btn:hover, .transport-btn:hover { background: var(--surface-hover); }
+  .zoom-readout { font-family: var(--font-mono); font-weight: 400; min-width: 32px; font-variant-numeric: tabular-nums; }
+  #play { min-width: 48px; font-weight: 400; font-size: 11px; }
+  #flip[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+  #frame-label { font-size: 11px; font-variant-numeric: tabular-nums; }
+
+  .timeline-row {
+    height: 40px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  #timeline { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; overflow-x: auto; }
+  .timeline-frame {
+    min-width: 28px;
+    height: 24px;
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: var(--r-xs);
+    background: var(--surface);
+    color: var(--ink-2);
     font-family: var(--font-mono);
     font-size: 11px;
-    line-height: 1.45;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    background: var(--pxs-bg);
-    border: 1px solid var(--pxs-border);
-    border-radius: 6px;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
   }
-  #copy-status { font-size: 12px; color: var(--pxs-muted); }
-  footer {
+  .timeline-frame:hover { background: var(--surface-hover); color: var(--ink); }
+  .timeline-frame.active { background: var(--accent); color: var(--on-accent); }
+
+  #controls {
+    padding: 8px 16px;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .control-item { position: relative; display: inline-flex; align-items: center; }
+  .picker-btn { height: 28px; padding: 0 8px; font-weight: 400; }
+  .action-static { cursor: default; height: 28px; color: var(--ink); }
+  .action-menu {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 0;
+    z-index: 30;
+    width: 216px;
+    max-height: 280px;
+    overflow-y: auto;
+    padding: 4px;
+  }
+  .menu-group-label { padding: 4px 8px; font-size: 11px; font-weight: 600; color: var(--ink-3); }
+  .menu-item {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: transparent;
+    color: var(--ink);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  }
+  .menu-item:hover { background: var(--surface-hover); }
+  .menu-item[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+
+  .pxs-select {
+    height: 28px;
+    padding: 0 8px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color var(--dur-btn) var(--ease), background-color var(--dur-btn) var(--ease);
+  }
+  .pxs-select:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-hover); }
+
+  .palette-row { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .palette-btn { height: 28px; padding: 0 6px; }
+  .layer-row { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); display: inline-block; }
+  .layer-pill[aria-pressed="true"] .pill-dot { background: var(--accent); }
+  .headgear-reason { flex-basis: 100%; font-size: 11px; color: var(--ink-2); }
+
+  #error {
+    margin: 16px;
+    padding: 12px;
+    border: 1px solid var(--danger);
+    border-radius: var(--r-md);
+    background: var(--danger-soft);
+    color: var(--ink);
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    flex-shrink: 0;
+  }
+
+  #conflict-banner { flex-shrink: 0; border-bottom: 1px solid var(--line); }
+  .conflict-copy { display: flex; align-items: flex-start; gap: 8px; min-width: 0; flex: 1 1 auto; }
+  .conflict-copy-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  #conflict-detail { font-size: 11px; color: var(--ink-2); overflow-wrap: anywhere; }
+  .reload-btn { flex-shrink: 0; }
+
+  .save-bar {
+    min-height: 48px;
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .save-status-group { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; font-size: 12px; color: var(--ink-2); flex-wrap: wrap; }
+  .dirty-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; flex-shrink: 0; }
+  #save-status { font-size: 11px; color: var(--ink-2); overflow-wrap: anywhere; }
+  #save-outfit { flex-shrink: 0; }
+
+  #overlay-scrim { position: absolute; inset: 0; z-index: 18; background: rgba(0, 0, 0, 0.34); }
+  .details-popover, .code-drawer {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(560px, calc(100% - 32px));
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100% - 64px);
+    overflow: hidden;
+  }
+  .popover-head {
+    min-height: 44px;
+    padding: 4px 8px 4px 16px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
+    flex-shrink: 0;
   }
-  #save-outfit {
-    background: var(--pxs-accent);
-    color: var(--pxs-accent-fg);
-    border-color: transparent;
-  }
-  #save-status { font-size: 12px; color: var(--pxs-muted); }
+  .popover-title { font-size: 14px; font-weight: 600; }
+  .popover-close { width: 26px; height: 26px; padding: 0; font-size: 14px; font-weight: 400; }
+  .popover-body { padding: 12px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .spec-grid { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; }
+  .spec-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .spec-key { font-size: 11px; color: var(--ink-2); }
+  .spec-val { font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--ink); overflow-wrap: anywhere; }
+  .shortcuts-title { font-size: 11px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
+  .shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 11px; color: var(--ink-2); }
+  .kbd { font-family: var(--font-mono); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xs); padding: 0 4px; }
+
+  .code-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .code-tab { height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font-size: 12px; cursor: pointer; transition: background-color var(--dur-btn) var(--ease), color var(--dur-btn) var(--ease), border-color var(--dur-btn) var(--ease); }
+  .code-tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-ring); }
+  .code-meta { padding: 8px 16px 0; font-size: 11px; color: var(--ink-3); }
+  #code-path { font-size: 11px; color: var(--ink-2); display: block; }
+  .code-body { padding: 8px 16px; overflow-y: auto; }
+  #code-snippet { display: block; max-height: 240px; overflow: auto; margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .code-foot { padding: 0 16px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #code-status { font-size: 11px; color: var(--ink-2); }
 </style>
 <style id="pxs-atelier-shared">
 :root, [data-theme="dark"] {
@@ -384,67 +440,116 @@ var define_PXS_UI_HTML_default = { "file-viewer.html": `<!DOCTYPE html>
 </head>
 <body>
 <main id="viewer">
-  <header>
-    <div>
-      <strong id="file-name">PXS-Rig Viewer</strong><span id="rig-sub">connecting</span>
+  <header class="file-header">
+    <div class="header-left">
+      <strong id="file-name" class="pxs-truncate" translate="no">PXS-Rig</strong>
+      <span id="status" role="status" aria-live="polite"></span>
     </div>
-    <span id="status" role="status" aria-live="polite">Connecting to host…</span>
+    <div class="header-actions">
+      <button id="details-toggle" type="button" class="pxs-btn pxs-btn-ghost header-btn" aria-expanded="false" aria-controls="details-popover">ⓘ Details</button>
+      <button id="code-toggle" type="button" class="pxs-btn pxs-btn-outline header-btn" aria-expanded="false" aria-controls="code-drawer">Get Code</button>
+    </div>
   </header>
-  <div id="stage">
-    <canvas id="canvas" width="192" height="240" aria-label="Animated PXS-Rig character preview"></canvas>
-  </div>
-  <div id="error" role="alert" hidden></div>
-  <div id="timeline-wrap">
-    <div id="timeline" role="group" aria-label="Frame Timeline"></div>
-    <span id="frame-label">Frame 0 / 0</span>
-  </div>
-  <div id="controls">
-    <label for="action">Action
-      <select id="action" aria-label="Action selector"></select>
-    </label>
-    <label for="direction">Direction
-      <select id="direction" aria-label="Direction selector"></select>
-    </label>
-    <label for="lut">LUT
-      <select id="lut" aria-label="Color LUT selector">
-        <option value="original">original</option>
-        <option value="ember">ember</option>
-        <option value="frost">frost</option>
-        <option value="forest">forest</option>
-      </select>
-    </label>
-    <label for="outfit">Outfit
-      <select id="outfit" aria-label="Outfit selector" disabled></select>
-    </label>
-    <label for="scale">Zoom
-      <select id="scale" aria-label="Zoom selector">
-        <option value="1">1x</option>
-        <option value="2">2x</option>
-        <option value="3">3x</option>
-        <option value="4">4x</option>
-        <option value="5">5x</option>
-        <option value="6">6x</option>
-        <option value="7">7x</option>
-        <option value="8">8x</option>
-      </select>
-    </label>
-    <button id="play" type="button" aria-label="Toggle play or pause">Pause</button>
-    <button id="step" type="button" aria-label="Step to next frame">Step</button>
-  </div>
-  <pre id="metadata" aria-label="Metadata summary"></pre>
-  <section id="snippet-panel" aria-label="Integration Snippet">
-    <div class="section-head">
-      <h2>Integration Snippet</h2>
-      <button id="copy-snippet" type="button">Copy</button>
-      <span id="copy-status" role="status" aria-live="polite"></span>
+
+  <div id="stage" class="pxs-stage" data-backdrop="darkroom">
+    <div class="pxs-ground-line" aria-hidden="true"></div>
+    <canvas id="canvas" class="pxs-canvas" width="192" height="240" aria-label="PXS-Rig character canvas"></canvas>
+    <div id="backdrop-group" class="pxs-float stage-tl" role="group" aria-label="Backdrop">
+      <button id="backdrop-darkroom" type="button" class="pxs-backdrop-btn" data-material="darkroom" aria-pressed="true" title="Darkroom"><span class="bd-swatch bd-darkroom" aria-hidden="true"></span></button>
+      <button id="backdrop-paper" type="button" class="pxs-backdrop-btn" data-material="paper" aria-pressed="false" title="Warm paper"><span class="bd-swatch bd-paper" aria-hidden="true"></span></button>
+      <button id="backdrop-alpha" type="button" class="pxs-backdrop-btn" data-material="alpha" aria-pressed="false" title="Alpha grid"><span class="bd-swatch bd-alpha" aria-hidden="true"></span></button>
     </div>
-    <pre id="snippet-html" class="snippet"></pre>
-    <pre id="snippet-js" class="snippet"></pre>
-  </section>
-  <footer>
-    <button id="save-outfit" type="button" hidden disabled>Save Default Outfit</button>
-    <span id="save-status" role="status" aria-live="polite"></span>
+    <div id="zoom-group" class="pxs-float stage-tr" role="group" aria-label="Zoom">
+      <button id="zoom-out" type="button" class="zoom-btn" aria-label="Zoom out">−</button>
+      <button id="zoom-auto" type="button" class="zoom-btn zoom-readout" title="Auto fit"><span id="zoom-label" class="pxs-mono" translate="no">2×</span></button>
+      <button id="zoom-in" type="button" class="zoom-btn" aria-label="Zoom in">+</button>
+    </div>
+    <div class="pxs-float stage-bl stage-transport" role="group" aria-label="Playback">
+      <button id="prev-frame" type="button" class="transport-btn" title="←" aria-label="Previous frame">←</button>
+      <button id="play" type="button" class="transport-btn" aria-label="Pause">Pause</button>
+      <button id="step" type="button" class="transport-btn" title="→" aria-label="Next frame">→</button>
+      <button id="flip" type="button" class="transport-btn" aria-pressed="false" aria-label="Flip horizontal">⇋</button>
+    </div>
+    <div class="pxs-float stage-br stage-transport"><span id="frame-label" class="pxs-mono" translate="no">Frame 1 / 1</span></div>
+  </div>
+
+  <div id="error" role="alert" hidden></div>
+
+  <div class="timeline-row">
+    <div id="timeline" role="group" aria-label="Frame timeline"></div>
+  </div>
+
+  <div id="controls">
+    <div id="motion-group" class="control-item">
+      <button id="action-toggle" type="button" class="pxs-btn picker-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="action-menu">Idle</button>
+      <span id="action-static" class="pxs-pill action-static" translate="no" hidden></span>
+      <div id="action-menu" class="pxs-popover action-menu" role="listbox" hidden></div>
+    </div>
+    <div id="direction-group" class="control-item" hidden>
+      <div id="compass" class="pxs-compass" role="group"></div>
+    </div>
+    <div id="palette-group" class="palette-row" role="group"></div>
+    <div id="outfit-group" class="control-item" hidden>
+      <select id="outfit" class="pxs-select" aria-label="Outfit"></select>
+    </div>
+    <div id="layer-group" class="layer-row">
+      <button id="weapon-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" hidden><span class="pill-dot" aria-hidden="true"></span><span id="weapon-label">Weapon</span></button>
+      <button id="headgear-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" title="" hidden><span class="pill-dot" aria-hidden="true"></span><span id="headgear-label">Headgear</span></button>
+      <button id="vfx-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" title="" hidden><span class="pill-dot" aria-hidden="true"></span><span id="vfx-label">VFX</span></button>
+    </div>
+    <span id="headgear-reason" class="headgear-reason" hidden></span>
+  </div>
+
+  <div id="conflict-banner" class="pxs-conflict-banner" role="alert" hidden>
+    <div class="conflict-copy">
+      <div class="conflict-copy-text">
+        <span id="conflict-title">File changed on disk since you opened it.</span>
+        <span id="conflict-detail"></span>
+      </div>
+    </div>
+    <button id="reload-file" type="button" class="pxs-btn reload-btn">Reload File</button>
+  </div>
+
+  <footer id="save-bar" class="save-bar" hidden>
+    <div class="save-status-group">
+      <span id="dirty-dot" class="dirty-dot" aria-hidden="true" hidden></span>
+      <span id="dirty-label">Matches saved default outfit</span>
+      <span id="save-status" role="status" aria-live="polite"></span>
+    </div>
+    <button id="save-outfit" type="button" class="pxs-btn pxs-btn-primary" hidden disabled>Save as Default Outfit</button>
   </footer>
+
+  <div id="overlay-scrim" hidden></div>
+
+  <div id="details-popover" class="pxs-popover details-popover" role="dialog" aria-labelledby="details-title" hidden>
+    <div class="popover-head">
+      <strong id="details-title" class="popover-title">Details</strong>
+      <button id="details-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
+    </div>
+    <div class="popover-body">
+      <dl id="details-specs" class="spec-grid"></dl>
+      <div id="details-shortcuts"></div>
+    </div>
+  </div>
+
+  <div id="code-drawer" class="pxs-popover code-drawer" role="dialog" aria-label="Get Code" hidden>
+    <div class="popover-head">
+      <div id="code-tabs" class="code-tabs" role="tablist">
+        <button id="code-tab-html" type="button" class="code-tab" role="tab" data-code-tab="html" aria-selected="true">HTML &lt;pxs-rig&gt;</button>
+        <button id="code-tab-js" type="button" class="code-tab" role="tab" data-code-tab="js" aria-selected="false">JavaScript</button>
+        <button id="code-tab-react" type="button" class="code-tab" role="tab" data-code-tab="react" aria-selected="false">React</button>
+      </div>
+      <button id="code-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
+    </div>
+    <div class="code-meta"><span id="code-path" class="pxs-truncate" translate="no"></span></div>
+    <div class="code-body"><code id="code-snippet" class="pxs-code-block" translate="no"></code></div>
+    <div class="code-foot">
+      <span id="code-status" role="status" aria-live="polite"></span>
+      <button id="code-copy" type="button" class="pxs-btn" style="height:26px;padding:0 8px">Copy</button>
+    </div>
+  </div>
+
+  <div id="toast" class="pxs-toast" role="status" aria-live="polite" hidden></div>
 </main>
 <script>
 var PXSStudioUI=(()=>{var J=Object.defineProperty;var St=Object.getOwnPropertyDescriptor;var Rt=Object.getOwnPropertyNames;var Mt=Object.prototype.hasOwnProperty;var It=(t,e,n)=>e in t?J(t,e,{enumerable:!0,configurable:!0,writable:!0,value:n}):t[e]=n;var Ct=(t,e)=>{for(var n in e)J(t,n,{get:e[n],enumerable:!0})},Nt=(t,e,n,r)=>{if(e&&typeof e=="object"||typeof e=="function")for(let i of Rt(e))!Mt.call(t,i)&&i!==n&&J(t,i,{get:()=>e[i],enumerable:!(r=St(e,i))||r.enumerable});return t};var At=t=>Nt(J({},"__esModule",{value:!0}),t);var u=(t,e,n)=>It(t,typeof e!="symbol"?e+"":e,n);var bn={};Ct(bn,{ACTION_CATEGORY:()=>it,BRIDGE_PROTOCOL_VERSION:()=>ze,CATEGORY_ORDER:()=>ce,CODE_TABS:()=>ht,COMPASS_SLOTS:()=>nt,DARK_TOKENS:()=>$e,DEFAULT_FALLBACK_SWATCHES:()=>le,DEFAULT_LOCALE:()=>ve,DEFAULT_LUT:()=>w,DICTIONARIES:()=>xe,DIRECTION_ORDER:()=>ie,HOST_CONTEXT_CHANGED_METHOD:()=>Q,ICON_PATHS:()=>Z,JsonRpcBridge:()=>ee,LIGHT_TOKENS:()=>He,MAX_FRAME_COUNT:()=>An,MAX_FRAME_DIMENSION:()=>Cn,MAX_STRIP_PIXELS:()=>Nn,MAX_VIEWPORT_DIMENSION:()=>On,PALETTE_KEYS:()=>se,REFINE_TAGS:()=>pe,RESOURCES_EXTENSION:()=>je,RigPlayer:()=>Se,SHARED_TOKENS_CSS:()=>Tt,STAGE_LABEL_KEYS:()=>qt,STAGE_MATERIALS:()=>ae,STAGE_SHORTCUT_KEY:()=>Jt,SUPPORTED_LOCALES:()=>Dt,UI_MESSAGE_METHOD:()=>te,actionDisplayName:()=>G,actionHasVfx:()=>de,actionNames:()=>F,advancePlayback:()=>Ge,applyStageToElement:()=>en,availablePaletteKeys:()=>Oe,buildCapabilityGating:()=>cn,buildCodeSnippets:()=>ue,buildCompassModel:()=>Fe,buildDetailsModel:()=>pn,buildDetailsSpecs:()=>xt,buildFramePlan:()=>_,buildHeadgearGate:()=>dt,buildIntegrationSnippet:()=>Ce,buildMotionModel:()=>lt,buildOutfitGate:()=>ut,buildRefineMessage:()=>Le,buildRelativeRigPath:()=>fe,buildShortcutHints:()=>yt,buildUserMessagePayload:()=>ne,canSendChatMessage:()=>jt,categoryForAction:()=>at,computeDrawGeometry:()=>qe,computeShoeSoleBaseline:()=>Qt,computeThumbnailFit:()=>ft,computeViewport:()=>X,createBridge:()=>Ut,createCodeDrawer:()=>fn,createDetailsPopover:()=>mn,createI18n:()=>zt,createRefineComposer:()=>gn,createStageModel:()=>Zt,decodeBase64:()=>Me,decodeBase64Text:()=>Kt,decodeIndices:()=>Y,decodeVfxAsset:()=>Yt,defaultScaleForViewport:()=>Ye,defaultStageMaterial:()=>Ne,directionKeys:()=>z,documentCanvasFactory:()=>oe,extractPaletteSwatchCss:()=>an,extractPaletteSwatches:()=>tt,formatByteSize:()=>bt,frameIndexAt:()=>Xe,groupActions:()=>st,iconSvg:()=>Lt,isHostWritableContext:()=>Ue,isRecord:()=>y,isRefineTagId:()=>De,isStageMaterial:()=>Ae,isTextInputTarget:()=>Ze,markUntranslated:()=>Bt,nextStageMaterial:()=>Je,outfitDisplayName:()=>ke,paletteDisplayName:()=>$t,pickSalientIndices:()=>et,renderCompassHtml:()=>ln,renderFramePlan:()=>q,renderRigThumbnailCanvas:()=>pt,renderRigThumbnailDataUrl:()=>dn,resolveLocale:()=>we,resolveLocaleFromContext:()=>ye,resolveOutfit:()=>Ve,resolveShortcutAction:()=>tn,resolveView:()=>j,rgbToCss:()=>Qe,rgbToHex:()=>on,rigHasAnyVfx:()=>ot,sanitizeIdentifier:()=>v,selectCompassDirection:()=>sn,selectPalette:()=>E,translate:()=>f,vfxRefsForFrame:()=>We});function y(t){return t!==null&&typeof t=="object"&&!Array.isArray(t)}var He={canvas:"#f6f5f2",shell:"#ffffff",surface:"#efede8","surface-hover":"#e6e3dc","surface-active":"#dcd8cf",line:"#14161c17","line-strong":"#14161c29",ink:"#17191f","ink-2":"#5c6370","ink-3":"#7d8492",accent:"#b87014","accent-hover":"#9c5c0c","accent-soft":"#b870141a","accent-ring":"#b870145c","on-accent":"#ffffff",ok:"#267c4b","ok-soft":"#267c4b1a",warn:"#b87014","warn-soft":"#b870141a",danger:"#c0392b","danger-soft":"#c0392b17","float-bg":"#ffffffd6","float-line":"#14161c1f","float-ink":"#17191f","darkroom-center":"#222735","darkroom-mid":"#141720","darkroom-edge":"#0c0e13","darkroom-horizon":"#ffffff38","paper-base":"#ebe1cd","paper-center":"#f4ecdc","paper-mid":"#e4d6bd","paper-edge":"#d8c7aa","paper-grid":"#5c432224","paper-horizon":"#5c43225c","alpha-a":"#f0eee9","alpha-b":"#dedad1","background-100":"#ffffff","background-200":"#efede8","background-300":"#e6e3dc","gray-1000":"#17191f","gray-900":"#5c6370","amber-700":"#b87014","red-700":"#c0392b"},$e={canvas:"#0d0f13",shell:"#13161c",surface:"#1a1e26","surface-hover":"#232833","surface-active":"#2a303d",line:"#ffffff14","line-strong":"#ffffff24",ink:"#eef0f4","ink-2":"#98a1b2","ink-3":"#697386",accent:"#e5a94c","accent-hover":"#f0be6e","accent-soft":"#e5a94c24","accent-ring":"#e5a94c6b","on-accent":"#181207",ok:"#5bbd82","ok-soft":"#5bbd8221",warn:"#e5a94c","warn-soft":"#e5a94c21",danger:"#e06c65","danger-soft":"#e06c6521","float-bg":"#101319c7","float-line":"#ffffff1c","float-ink":"#eef0f4","darkroom-center":"#222735","darkroom-mid":"#141720","darkroom-edge":"#0c0e13","darkroom-horizon":"#ffffff38","paper-base":"#ebe1cd","paper-center":"#f4ecdc","paper-mid":"#e4d6bd","paper-edge":"#d8c7aa","paper-grid":"#5c432224","paper-horizon":"#5c43225c","alpha-a":"#1a1e26","alpha-b":"#252a35","background-100":"#13161c","background-200":"#1a1e26","background-300":"#232833","gray-1000":"#eef0f4","gray-900":"#98a1b2","amber-700":"#e5a94c","red-700":"#e06c65"},Ot='ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',Et="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";function _e(t,e,n=""){let r=Object.entries(e).map(([i,o])=>\`  --\${i}: \${o};\`);return\`\${t} {
@@ -475,38 +580,97 @@ globalThis.PXSPlayer = PXSStudioUI;
 (() => {
   'use strict';
 
-  const PROTOCOL_VERSION = '2026-01-26';
+  const UI = PXSStudioUI;
   const RIG_SCHEMA = 'pxs-rig-character/1';
   const FILE_URI_PREFIX = 'antigravity-file://';
   const RESOURCES_EXTENSION = 'com.google.antigravity/resources';
+  const WRITE_METHOD = RESOURCES_EXTENSION + '/write';
   const MAX_RIG_BYTES = 10 * 1024 * 1024;
-  const REQUEST_TIMEOUT_MS = 15000;
+  const INLINED_VFX_BANK = {"schemaVersion":"vfx-bank/1","assets":{"vfx_slash_arc":{"schemaVersion":"vfx-asset/1","id":"vfx_slash_arc","label":"Slash Arc","frameDurationMs":70,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"indices":"BgAOARIABgEIAwYBDAAGAQgDBgEMAAQBDgMGAQgADgESAAYBCAMGAQwABgEIAwYBDAAEAQ4DBgEGAAQBCgMEAQ4ABAEEAwgGBAMEAQgABAEEAwgGBAMEAQgABAECAw4GBAMEAQQABAEKAwQBDgAEAQQDCAYEAwQBCAAEAQQDCAYEAwQBCAAEAQIDDgYEAwQBAgAEAQIDCgYCAwIBDAAEAQIDBgYEAwYGAgMCAQYABAECAwYGBgMEBgIDBAEEAAQBAgMEBgoDBgYCAwIBAgAEAQIDCgYCAwIBDAAEAQIDBgYEAwYGAgMCAQYABAECAwYGBgMEBgIDBAEEAAQBAgMEBgoDBgYCAwYBAgMEBggDBAEKAAQBAgMEBgQDBAEEAwIGAgMCAQQABAECAwQGBAMGAQIDBAYCAwgBAgMCBgQDCgEEAwIGAgMGAQIDBAYIAwQBCgAEAQIDBAYEAwQBBAMCBgIDAgEEAAQBAgMEBgQDBgECAwQGAgMIAQIDAgYEAwoBBAMCBgIDBAECAwQGAgMKAQwAAgECAwQGAgMMAQIDBAEEAAIBAgMEBgIDBgECAAQBBAMCBgIDBAECAwQGAgMEAQYABgECAwIGAgMCAQIDBAYCAwoBDAACAQIDBAYCAwwBAgMEAQQAAgECAwQGAgMGAQIABAEEAwIGAgMEAQIDBAYCAwQBBgAGAQIDAgYCAwIBAgMCBgIDBAEUAAIDBAYCAwQBCAAGAQYAAgECAwIGAgMEAQgABgECAwYBAgMCBgIDBAEMAAIBAgMCBgIDAgECAwIGAgMEARQAAgMEBgIDBAEIAAYBBgACAQIDAgYCAwQBCAAGAQIDBgECAwIGAgMEAQwAAgECAwIGBAMCBgIDBAEWAAIDAgYCAwQBFgACAwIGAgMEAQ4ABgECAAIBAgMCBgIDAgEOAAIBAgMCBgQDAgYCAwQBFgACAwIGAgMEARYAAgMCBgIDBAEOAAYBAgACAQIDAgYCAwIBDgACAQIDAgYEAwIGAgMCARgAAgMCBgIDAgEYAAIDAgYCAwIBGAACAQIDAgYCAwIBDgAEAQIDAgECAwIGAgMCARgAAgMCBgIDAgEYAAIDAgYCAwIBGAACAQIDAgYCAwIBDgAEAQIDAgECAwIGAgMEARYAAgMCBgIDAgEYAAIDAgYCAwIBGAACAQIDAgYCAwIBEAAGAQIDAgYCAwQBFgACAwIGAgMCARgAAgMCBgIDAgEYAAIBAgMCBgIDAgEQAAYBAgMEBgIDAgEWAAIDAgYCAwQBFgACAwIGAgMEARYAAgECAwIGAgMCARYAAgMEBgIDAgEWAAIDAgYCAwQBFgACAwIGAgMEARYAAgECAwIGAgMCARYAAgECAwIGAgMEARQAAgMEBgIDBAEUAAIDBAYCAwIBFgACAQIDAgYCAwQBFAACAQIDAgYCAwQBFAACAwQGAgMEARQAAgMEBgIDAgEWAAIBAgMCBgIDBAEUAAIHAgMEBgIDAgEUAAIBAgMCBgQDBAESAAIBAgMCBgIDBgESAAIBAgMEBgIDBgEQAAIHAgMEBgIDAgEUAAIBAgMCBgQDBAESAAIBAgMCBgIDBgESAAIBAgMEBgIDBgEQAAIBAgcEAwQBFAAEAQIDBAYCAwIBEgACAQIDBAYEAwYBDgAEAQIDBAYEAwoBCAACAQIHBAMEARQABAECAwQGAgMCARIAAgECAwQGBAMGAQ4ABAECAwQGBAMKAQgABAECBwQBGAAEAQIDAgYCAwIBEgAEAQIDBgYEAwQBDgAEAQIDBgYIAwQBBgAEAQIHBAEYAAQBAgMCBgIDAgESAAQBAgMGBgQDBAEOAAQBAgMGBggDBAEIAAYBHAACAQQHBAEUAAQBBAMGBgIDAgEQAAQBBAMKBgIDAgEIAAYBHAACAQQHBAEUAAQBBAMGBgIDAgEQAAQBBAMKBgIDAgEqAAgBGAAGAQQDAgcEARIABgEIAwIHBAEqAAgBGAAGAQQDAgcEARIABgEIAwIHBAEGAA==","codec":"rle-b64/1","palette":[[0,0,0],[8,16,34],[16,67,92],[32,183,208],[93,238,242],[170,248,250],[255,255,255],[77,116,255]],"groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[8,16,34],[16,67,92],[32,183,208],[93,238,242],[170,248,250],[255,255,255],[77,116,255]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_slash_after":{"schemaVersion":"vfx-asset/1","id":"vfx_slash_after","label":"Slash Afterimage","frameDurationMs":60,"loop":false,"cell":32,"strip":{"width":96,"height":32,"transparentIndex":0,"indices":"DAAMARQADAEUAAwBFAAMARQADAEUAAwBEAAGAQgDBgEMAAYBCAMGAQwABgEIAwYBDAAGAQgDBgEMAAYBCAMGAQwABgEIAwYBCgAEAQQDCAYEAwQBCAAEAQQDCAYCAwIHAgEKAAQBAgcCAwgGAgMCBwQBCAAEAQQDCAYEAwQBCAAEAQQDCAYCAwIHAgEKAAQBAgcCAwgGAgMCBwQBBgAEAQIDBgYEAwYGAgMCAQYABAECAwYGBAMCBgIDBAEIAAQBAgMCBgIDAgYEAwYGAgMCAQYABAECAwYGBAMGBgIDAgEGAAQBAgMGBgQDAgYCAwQBCAAEAQIDAgYCAwIGBAMGBgIDAgEEAAQBAgMEBgQDBAEGAwQBBAAEAQIDAgcCBgQDBAECAwQBCAAEAQIDAgYCAwIBAgMEAQYDBAEEAAQBAgMEBgQDBAEGAwQBBAAEAQIDAgcCBgQDBAECAwQBCAAEAQIDAgYCAwIBAgMEAQYDBAECAAQBAgMCBgQDEAEEAAQBCAMMAQgABAECBwIGAgMUAQIABAECAwIGBAMQAQQABAEIAwwBCAAEAQIHAgYCAxQBAgACAQIDBAYCAwQBEgACAQIDBAYCAwQBEgACAQIDBAYCAwIBDAACAQIHAgECAAIBAgMEBgIDBAESAAIBAgMEBgIDBAESAAIBAgMEBgIDAgEMAAIBAgcCAQIAAgECAwIGAgMEARQAAgECAwIHAgMEARQAAgECAwIGAgMEAQwABgECAAIBAgMCBgIDBAEUAAIBAgMCBwIDBAEUAAIBAgMCBgIDBAEMAAYBAgACAQIDAgYCAwIBFgACAQIDAgYCAwIBFgAEAQIDBAEWAAIBAgMCBgIDAgEWAAIBAgMCBgIDAgEWAAQBAgMEARYAAgECAwIGAgMCARYAAgECAwIGAgMCARYABAECAwQBFgACAQIDAgYCAwIBFgACAQIDAgYCAwIBFgAEAQIDBAEWAAIBAgMCBwIDBAEUAAIBAgMCBgIDBAEUAAIBAgMCBgIDBAEUAAIBAgMCBwIDBAEUAAIBAgMCBgIDBAEUAAIBAgMCBgIDBAEUAAIBAgMCBgIHAgMCARQAAgECAwQGAgMCARQAAgECAwQGAgMCARQAAgECAwIGAgcCAwIBFAACAQIDBAYCAwIBFAACAQIDBAYCAwIBFAAEAQIDAgYCAwIBFAAEAQIDAgYCAwQBEgAEAQIDAgYCAwQBEgAEAQIDAgYCAwIBFAAEAQIDAgYCAwQBEgAEAQIDAgYCAwQBFAAEAQIDBAEWAAQBAgMCBgIDAgEUAAQBAgMCBgIDBAESAAQBAgMEARYABAECAwIGAgMCARQABAECAwIGAgMEARQABgEaAAQBAgMEARYABAECAwIGAgMCARQABgEaAAQBAgMEARYABAECAwIGAgMCATYABgEaAAQBAgMEATYABgEaAAQBAgMEARAA","codec":"rle-b64/1","palette":[[0,0,0],[15,17,38],[38,45,89],[70,83,148],[112,148,190],[190,225,238],[250,253,255],[93,201,225]],"groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[15,17,38],[38,45,89],[70,83,148],[112,148,190],[190,225,238],[250,253,255],[93,201,225]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_cast_charge":{"schemaVersion":"vfx-asset/1","id":"vfx_cast_charge","label":"Cast Charge","frameDurationMs":90,"loop":true,"cell":32,"strip":{"width":160,"height":32,"transparentIndex":0,"indices":"/wBLAAgBFgAQARIADgEUAAoBGAAKARIACAEWABABEgAOARQACgEYAAoBDgAGAQQCCAEOAAQBDAICAQ4ABgEKAgYBEAACAQYCBgEMAAoBBgIGAQoABgEEAggBDgAEAQwCAgEOAAYBCgIGARAAAgEGAgYBDAAKAQYCBgEIAAQBBAIKBAIBDAAEAQICAgEKBAQBCgAEAQQCAgECBAIHBAQEAgQBDgAGAQIEAgcCAgQBCAAEAQQCBAMGAQQCBAEGAAQBBAIKBAIBDAAEAQICAgEKBAQBCgAEAQQCAgECBAIHBAQEAgQBDgAGAQIEAgcCAgQBCAAEAQQCBAMGAQQCBAEGAAIBAgICAQIEDAEKAAQBAgICAQIHCgECBAIBCgACAQICBgECAwIBAgMCAQIEAgECAgIBBgAMAQIDBAECBAICBAEGAAIBAgICAQIDDgECAgIBBgACAQICAgECBAwBCgAEAQICAgECBwoBAgQCAQoAAgECAgYBAgMCAQIDAgECBAIBAgICAQYADAECAwQBAgQCAgQBBgACAQICAgECAw4BAgICAQQABAECBwIEBgECAwIBAgMGAQYAAgECAgwBAgMGAQoAFAECBAQBBgACAQQDAgECAwYBAgMCAQIEAgICAQQABAECAgIDBAECAwIBBAMCAQIHAgIEAQIABAECBwIEBgECAwIBAgMGAQYAAgECAgwBAgMGAQoAFAECBAQBBgACAQQDAgECAwYBAgMCAQIEAgICAQQABAECAgIDBAECAwIBBAMCAQIHAgIEAQIAAgECAgIEBgECAwIFBgECAwIBBgACAQICAgECAwYBAgMCAQIDBAEKAAYBAgMEAQQDBgECBAIBBAAEAQIDEAECAwIEBAECAAIBAgICAxIBAgQCAgIBAgACAQICAgQGAQIDAgUGAQIDAgEGAAIBAgICAQIDBgECAwIBAgMEAQoABgECAwQBBAMGAQIEAgEEAAQBAgMQAQIDAgQEAQIAAgECAgIDEgECBAICAgECAAIBAgIGAQIDAgUCBgIFCAEGAAIBAgIIAQIFAgYCBQIBAgMCAQgABAECAwYBAgUCBgIFAgMIAQQAAgECAgIDBAECAwIFAgYCBQYBAgQCAgIBAgACAQICBAMCAQIDAgUCBgIFBAECAwIEAgICAQIAAgECAgYBAgMCBQIGAgUIAQYAAgECAggBAgUCBgIFAgECAwIBCAAEAQIDBgECBQIGAgUCAwgBBAACAQICAgMEAQIDAgUCBgIFBgECBAICAgECAAIBAgIEAwIBAgMCBQIGAgUEAQIDAgQCAgIBAgACAQICAgECAwIBAgUGBgIFAgECAwIBBgAMAQYGBgEIAAIBAgICAwIBAgMCAQYGAgECAwIBCAACAQICAgMEAQIDBgYCAwQBAgQEAQIAAgECAgIDBAECAwYGAgMEAQIEAgICAQIAAgECAgIBAgMCAQIFBgYCBQIBAgMCAQYADAEGBgYBCAACAQICAgMCAQIDAgEGBgIBAgMCAQgAAgECAgIDBAECAwYGAgMEAQIEBAECAAIBAgICAwQBAgMGBgIDBAECBAICAgECAAIBAgIIAQIFAgYCBQIDCgEEAAIBAgMCAQIDAgECBQIGAgUIAQYAAgECAgIDBAECAwIFAgYCBQYBCAACAQICAgMGAQIFAgYCBQIDBAECBAIBBAACAQICBAMEAQIFAgYCBQIDAgECAwIEAgICAQIAAgECAggBAgUCBgIFAgMKAQQAAgECAwIBAgMCAQIFAgYCBQgBBgACAQICAgMEAQIDAgUCBgIFBgEIAAIBAgICAwYBAgUCBgIFAgMEAQIEAgEEAAIBAgIEAwQBAgUCBgIFAgMCAQIDAgQCAgIBAgACAQICAgECAwYBAgUCAwgBAgcCAQIABAECAwQBAgMCAQIDBgECAwIBBgACAQICAgMGAQQDBAECAwIBCAAEAQQDFAEEAAIBAgICAxIBAgQCAgIBAgACAQICAgECAwYBAgUCAwgBAgcCAQIABAECAwQBAgMCAQIDBgECAwIBBgACAQICAgMGAQQDBAECAwIBCAAEAQQDFAEEAAIBAgICAxIBAgQCAgIBAgAKAQIDAgECAwYBAgMCAgQBAgACAQICAgECAwQBAgMMAQYABAECAgIDEAEKAAIBAgICAwIBAgMGAQIDBAECAwIBBAAEAQICAgMCAQQDAgECAwQBAgQGAQIACgECAwIBAgMGAQIDAgIEAQIAAgECAgIBAgMEAQIDDAEGAAQBAgICAxABCgACAQICAgMCAQIDBgECAwQBAgMCAQQABAECAgIDAgEEAwIBAgMEAQIEBgEIAAIBAgMKAQIDAgECAgIBBAAEAQICAgECAwoBAgMEAQgAAgECAgIBAgMCAQIDAgECAwIBDgAEAQICAgMEAQIDDAEGAAIBAgIOAQIDBAEMAAIBAgMKAQIDAgECAgIBBAAEAQICAgECAwoBAgMEAQgAAgECAgIBAgMCAQIDAgECAwIBDgAEAQICAgMEAQIDDAEGAAIBAgIOAQIDBAEMAAIBAgIKAwQCBAEGAAQBAgICAQoDAgECBwIBCAAEAQQCBgMGAQ4ABAECAggBEAAEAQIHAgEEAAIBAgMGAQ4AAgECAgoDBAIEAQYABAECAgIBCgMCAQIHAgEIAAQBBAIGAwYBDgAEAQICCAEQAAQBAgcCAQQAAgECAwYBDgAEAQoCBgEKAAQBDgIEAQoABgEGAgIHAgICARAABgECBwIBFAAGAQQABgESAAQBCgIGAQoABAEOAgQBCgAGAQYCAgcCAgIBEAAGAQIHAgEUAAYBBAAGARQADgEQABIBEAAOARQABgE4AA4BEAASARAADgEUAAYBLgA=","codec":"rle-b64/1","palette":[[0,0,0],[18,10,35],[55,26,91],[120,55,178],[49,174,202],[153,231,240],[255,255,255],[224,112,250]],"groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[18,10,35],[55,26,91],[120,55,178],[49,174,202],[153,231,240],[255,255,255],[224,112,250]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_cast_burst":{"schemaVersion":"vfx-asset/1","id":"vfx_cast_burst","label":"Cast Burst","frameDurationMs":55,"loop":false,"cell":32,"strip":{"width":160,"height":32,"transparentIndex":0,"indices":"TgAGAZoABgF6AAYBGgACAQIHAgEeAAYBVgAGARoAAgECBwIBHgAGAVYAAgECBwIBGgACAQIDAgEeAAIBAgcCAQoABgFGAAIBAgcCARoAAgECAwIBHgACAQIHAgEKAAYBRgACAQIDAgESAAYBAgACAQIEAgECAAYBDgAKAQIDAgEKAAIBAgcCAQYABgEEAAYBMAACAQIDAgESAAYBAgACAQIEAgECAAYBDgAKAQIDAgEKAAIBAgcCAQYABgEEAAYBMAACAQIEAgESAAIBAgcGAQIEBgECBwIBBgAKAQIHBAECAwIEAgEKAAYBBgACAQIDAgEEAAIBAgcCATAAAgECBAIBEgACAQIHBgECBAYBAgcCAQYACgECBwQBAgMCBAIBCgAGAQYAAgECAwIBBAACAQIHAgEQAAYBFgAGAQIEBgEOAAQBAgMEAQIEBAECAwQBBgACAQIHAgMEAQIDBAECAwIEBgESAAIBAgMCAQQABgEQAAYBFgAGAQIEBgEOAAQBAgMEAQIEBAECAwQBBgACAQIHAgMEAQIDBAECAwIEBgESAAIBAgMCAQQABgEOAAQBAgcEARQAAgECBwIBAgUCAQIHAgEQAAQBAgQGBQIEBAEIAAQBBAQCAwIBAgQCBQIEAgECAwIHAgESAAIBAgMCARgABAECBwQBFAACAQIHAgECBQIBAgcCARAABAECBAYFAgQEAQgABAEEBAIDAgECBAIFAgQCAQIDAgcCARIAAgECAwIBFgAEAQIHAgUCBwQBDAAKAQIFAgYCBQoBAgAMAQIFBgYCBQoBBAAGAQQEAgUCBgIFAgQGAQgADAECBQwBDAAEAQIHAgUCBwQBDAAKAQIFAgYCBQoBAgAMAQIFBgYCBQoBBAAGAQQEAgUCBgIFAgQGAQgADAECBQwBDAACAQIHAgUCBgIFAgcCAQwAAgECBwIDAgQCBQYGAgUCBAIDAgcCAQIAAgECBwIDBgQCBQYGAgUGBAIDAgcIAAQBAgUGBgIFBAEKAAIBCAMCBQIGAgUIAwIBDAACAQIHAgUCBgIFAgcCAQwAAgECBwIDAgQCBQYGAgUCBAIDAgcCAQIAAgECBwIDBgQCBQYGAgUGBAIDAgcIAAQBAgUGBgIFBAEKAAIBCAMCBQIGAgUIAwIBDAAEAQIHAgUCBwQBDAAKAQIFAgYCBQoBAgAMAQIFBgYCBQoBBgAGAQIEAgUCBgIFBAQGAQYADAECBQwBDAAEAQIHAgUCBwQBDAAKAQIFAgYCBQoBAgAMAQIFBgYCBQoBBgAGAQIEAgUCBgIFBAQGAQYADAECBQwBDgAEAQIHBAEUAAIBAgcCAQIFAgECBwIBEAAEAQIEBgUCBAQBDAACAQIHAgMCAQIEAgUCBAIBAgMEBAQBDgACAQIDAgEYAAQBAgcEARQAAgECBwIBAgUCAQIHAgEQAAQBAgQGBQIEBAEMAAIBAgcCAwIBAgQCBQIEAgECAwQEBAEOAAIBAgMCARoABgEWAAYBAgQGAQ4ABAECAwQBAgQEAQIDBAEKAAYBAgQCAwQBAgMEAQIDAgcCAQQABgEEAAIBAgMCAQIABgESAAYBFgAGAQIEBgEOAAQBAgMEAQIEBAECAwQBCgAGAQIEAgMEAQIDBAECAwIHAgEEAAYBBAACAQIDAgECAAYBMgACAQIEAgESAAIBAgcGAQIEBgECBwIBDgACAQIEAgMEAQIHCgEEAAIBAgcCAQQAAgECAwIBAgACAQIHAgEyAAIBAgQCARIAAgECBwYBAgQGAQIHAgEOAAIBAgQCAwQBAgcKAQQAAgECBwIBBAACAQIDAgECAAIBAgcCATIAAgECAwIBEgAGAQIAAgECBAIBAgAGAQ4AAgECAwoBDAAGAQQABgECAAYBMgACAQIDAgESAAYBAgACAQIEAgECAAYBDgACAQIDCgEMAAYBBAAGAQIABgEyAAIBAgcCARoAAgECAwIBFgACAQIHAgFeAAIBAgcCARoAAgECAwIBFgACAQIHAgFeAAYBGgACAQIHAgEWAAYBXgAGARoAAgECBwIBFgAGATAA","codec":"rle-b64/1","palette":[[0,0,0],[24,12,36],[76,32,110],[161,64,196],[59,196,214],[255,221,128],[255,255,255],[255,143,92]],"groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[24,12,36],[76,32,110],[161,64,196],[59,196,214],[255,221,128],[255,255,255],[255,143,92]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_roll_ball":{"schemaVersion":"vfx-asset/1","id":"vfx_roll_ball","label":"Roll Ball","frameDurationMs":80,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"indices":"/wD/ABAACgEWAAoBFgAKARYACgEWAAoBFgAKARYACgEWAAoBEgAGAQYCBgEOAAYBBgIGAQ4ABgEGAgYBDgAGAQYCBgEOAAYBBgIGAQ4ABgEGAgYBDgAGAQYCBgEOAAYBBgIGAQwABAECAgQEAgMCBAIDAgIEAQoABAECAgQEAgMEBAICBAEKAAQBBgICAwQEAgIEAQoABAECAgQDCAIEAQoABAECAgQEAgMCBAIDAgIEAQoABAECAgQEAgMEBAICBAEKAAQBBgICAwQEAgIEAQoABAECAgQDCAIEAQoAAgECAgIEAgIGBQICAgMCAgIBCgACAQICAgMCAgYFAgICBAICAgEKAAIBCgICBQICAgQCAgIBCgACAQICAgMKAgIDAgICAQoAAgECAgIEAgIGBQICAgMCAgIBCgACAQICAgMCAgYFAgICBAICAgEKAAIBCgICBQICAgQCAgIBCgACAQICAgMKAgIDAgICAQIACgECBAICAgUCBgoCDgEGAgIGAgIEBQICAgMOAQIDBAICBgICBAUCAgIEDgECAwQCAgYIAgIEDgECBAICAgUCBgoCDgEGAgIGAgIEBQICAgMOAQIDBAICBgICBAUCAgIEDgECAwQCAgYIAgIEBgECBwQBAgICAwICBgYKAgQBAgcEAQYCBgYGAgIDAgIEAQIHBAECAgIDAgIGBgICBAUCBAICBAECBwQBAgICAwICBgYCAgQFAgQCAgQBAgcEAQICAgMCAgYGCgIEAQIHBAEGAgYGBgICAwICBAECBwQBAgICAwICBgYCAgQFAgQCAgQBAgcEAQICAgMCAgYGAgIEBQIEAgIGAQIHAgEIAgIGDAIGAQIHAgECAgIDBAICBgwCBgECBwIBAgICAwQCAgYGAgIFAgMCAgYBAgcCAQICAgMEAgIGBgICBQIDAgIGAQIHAgEIAgIGDAIGAQIHAgECAgIDBAICBgwCBgECBwIBAgICAwQCAgYGAgIFAgMCAgYBAgcCAQICAgMEAgIGBgICBQIDAgICAQIABgEWAgIBAgACAQIHAgECAgIDEgIKAQICAgMOAgIDAgICAQIAAgECBwIBAgICAwoCBAUCBAICAgECAAYBFgICAQIAAgECBwIBAgICAxICCgECAgIDDgICAwICAgECAAIBAgcCAQICAgMKAgQFAgQCAgIBBAACAQIHAgEQAgIDBAECAAYBBAcQAgYBAgcGAQIDDgICAwgBAgcEAQIDAgICBwYCAgUCAgIEBAEEAAIBAgcCARACAgMEAQIABgEEBxACBgECBwYBAgMOAgIDCAECBwQBAgMCAgIHBgICBQICAgQEAQIABAECBwIBAgICBwoCAgMCAgIBBgACAQgHDgICAQIABgECBwIBAgICBw4CAgECAAIBCAcCAgIDCgICAwICAgEEAAQBAgcCAQICAgcKAgIDAgICAQYAAgEIBw4CAgECAAYBAgcCAQICAgcOAgIBAgACAQgHAgICAwoCAgMCAgIBBAACAQYHAgECBwoDAgIEAQYABAEIBwgDAgIEAQQAAgEGBwIBAgIEAwgCBAECAAQBCAcKAgIDAgIEAQQAAgEGBwIBAgcKAwICBAEGAAQBCAcIAwICBAEEAAIBBgcCAQICBAMIAgQBAgAEAQgHCgICAwICBAEEAAQBAgcCAQYHBgIGAQoABgECBwIBBgIGAQYABAEGBwQBBgIGAQYABgECBwYBBgIGAQYABAECBwIBBgcGAgYBCgAGAQIHAgEGAgYBBgAEAQYHBAEGAgYBBgAGAQIHBgEGAgYBCAAIAQIHCgESAA4BDAAEAQIHDgEOAAYBAgAKAQwACAECBwoBEgAOAQwABAECBw4BDgAGAQIACgESAAYBNgAGAT4ABgE2AAYBNAA=","codec":"rle-b64/1","palette":[[0,0,0],[13,24,38],[28,65,89],[44,130,153],[99,202,203],[190,235,220],[255,255,255],[235,170,94]],"groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[13,24,38],[28,65,89],[44,130,153],[99,202,203],[190,235,220],[255,255,255],[235,170,94]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_skid_dust":{"schemaVersion":"vfx-asset/1","id":"vfx_skid_dust","label":"Skid Dust","frameDurationMs":70,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"indices":"/wD/AP8A/wD/AP8A/wARAA4BUAAOARQADgFQAA4BEgAEAQQDAgUEAwgBDAAKAQIACgECABABFAAEAQQDAgUEAwQBEAAEAQQDAgUEAwgBDAAKAQIACgECABABFAAEAQQDAgUEAwQBDgAEAQIDAgUEBwQFBgMEAQIACgECAwIFAgMGAQYDBgECAwQBAgMCBQIDDgEEAAYBAgMCBQQHBAUCAwYBCgAEAQIDAgUEBwQFBgMEAQIACgECAwIFAgMGAQYDBgECAwQBAgMCBQIDDgEEAAYBAgMCBQQHBAUCAwYBCAAEAQQDCAcCBQQGAgUCAwYBAgMEAQIDBAcCBQIDAgECAwQGAgUEAwYFAgMEBwIFAgMEAQYDBAECAAIBAgMEBQgHAgUGAwQBBgAEAQQDCAcCBQQGAgUCAwYBAgMEAQIDBAcCBQIDAgECAwQGAgUEAwYFAgMEBwIFAgMEAQYDBAECAAIBAgMEBQgHAgUGAwQBBAAEAQIDBAUQBwIFAgMCAQIDAgUCAwIBAgUGBwIFAgMCBQYHBAUEBwQFBgcCBQIBAgMEBQIHAgMGAQIFDgcGBQIHBAECAAQBAgMEBRAHAgUCAwIBAgMCBQIDAgECBQYHAgUCAwIFBgcEBQQHBAUGBwIFAgECAwQFAgcCAwYBAgUOBwYFAgcIAQIDBAcCBRIHBAMEBwIFBAMEBwIFBAMIBwIFCAcCBQQHAgUCAwIBAgMEBwIFAgcEAQIDFAcCBQIDAgcGAQIDBAcCBRIHBAMEBwIFBAMEBwIFBAMIBwIFCAcCBQQHAgUCAwIBAgMEBwIFAgcEAQIDFAcCBQIDAgcEAQYEAgcCBBAHAgUCAwIBAgQCBwgEAgUGBAgHAgUIBwIFAgQCBQgEBAcCBQIDBAECBA4HAgUEBwIFAgQGAQYEAgcCBBAHAgUCAwIBAgQCBwgEAgUGBAgHAgUIBwIFAgQCBQgEBAcCBQIDBAECBA4HAgUEBwIFAgQMAQIDAgEEAwIFBAMEBwIFAgMGAQIDEAECAwQHAgUEAwQHAgUCAwwBBgMIAQIDBAcCBQIDAgUKAwQBAgAIAQIDAgEEAwIFBAMEBwIFAgMGAQIDEAECAwQHAgUEAwQHAgUCAwwBBgMIAQIDBAcCBQIDAgUKAwQBCAAQAQYDBAECAAYBDAAEAQYDBgECAwYBCAAKAQQABgECAxIBCgAQAQYDBAECAAYBDAAEAQYDBgECAwYBCAAKAQQABgECAxIBBAA=","codec":"rle-b64/1","palette":[[0,0,0],[25,34,54],[55,82,111],[104,140,164],[166,195,205],[246,222,182],[255,249,227],[230,149,82]],"groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[25,34,54],[55,82,111],[104,140,164],[166,195,205],[246,222,182],[255,249,227],[230,149,82]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_arrow_shot":{"schemaVersion":"vfx-asset/1","id":"vfx_arrow_shot","label":"Wind Arrow Trail","frameDurationMs":60,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"indices":"/wD/AP8A/wAaAAQBHQAEAR0ABAE5AAEBAgICAwEBGwABAQICAgMBARsAAQECAgIDAQEaAAQBEAALAQICAgMCARAACwECAgIDAgEQAAsBAgICAwIBGAABAQICAgMBAQ4AAQECAgQDBQQCAQIDAgQBAQ4AAQECAgQDBQQCAQIDAgQBAQ4AAQECAgQDBQQCAQIDAgQBAQ0ACwECAgIDAgEHAAcBAgIEAwQGAQQCAQIDAQYBBAIBBwAHAQICBAMEBgEEAgECAwEGAQQCAQcABwECAgQDBAYBBAIBAgMBBgEEAgELAAEBAgIEAwUEAgECAwIEAQEFAAEBAgIFAwsGAgQEBgIEAQEFAAEBAgIFAwsGAgQEBgIEAQEFAAEBAgIFAwsGAgQEBgIEBQAHAQICBAMEBgEEAgECAwEGAQQCAQEABAECAgUDEgYBBAEBAgAEAQICBQMSBgEEAQECAAQBAgIFAxIGAQQEAAEBAgIFAwsGAgQEBgIEAQECAgcDFAYBBAEBAQABAQICBwMUBgEEAQEBAAEBAgIHAxQGAQQBAAQBAgIFAxIGAQQBAQICBwMUBgEEAQEBAAEBAgIHAxQGAQQBAQEAAQECAgcDFAYBBAEBAgIHAxQGAQQFAQICBQMSBgEEAQECAAQBAgIFAxIGAQQBAQIABAECAgUDEgYBBAEBAgIHAxQGAQQBAQMAAQECAgUDCwYCBAQGAgQBAQUAAQECAgUDCwYCBAQGAgQBAQUAAQECAgUDCwYCBAQGAgQBAAQBAgIFAxIGAQQBAQQABwECAgQDBAYBBAIBAgMBBgEEAgEHAAcBAgIEAwQGAQQCAQIDAQYBBAIBBwAHAQICBAMEBgEEAgECAwEGAQQCAQQAAQECAgUDCwYCBAQGAgQBAQoAAQECAgQDBQQCAQIDAgQBAQ4AAQECAgQDBQQCAQIDAgQBAQ4AAQECAgQDBQQCAQIDAgQBAQYABwECAgQDBAYBBAIBAgMBBgEEAgEMAAsBAgICAwIBEAALAQICAgMCARAACwECAgIDAgENAAEBAgIEAwUEAgECAwIEAQEXAAEBAgICAwEBGwABAQICAgMBARsAAQECAgIDAQEPAAsBAgICAwIBGQAEAR0ABAEdAAQBGgABAQICAgMBAXsABAH/AP8A/wCIAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_dual_cross":{"schemaVersion":"vfx-asset/1","id":"vfx_dual_cross","label":"Twin Cross Slash","frameDurationMs":55,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"indices":"/wD/AAcAAwEPAAQBaQABAQICAQMBAQ0AAQECAgIDAQEKAAMBDwAEASgAAwEPAAQBCgABAQICAQMEAQgAAwECAgIDAQEJAAEBAgIBAwEBDQABAQICAgMBAQgAAwEPAAQBCAABAQICAQMBAQ0AAQECAgIDAQEKAAIBAQMEBAIBBAACAQMEAgMCAQoAAQECAgEDBAEIAAMBAgICAwEBBwABAQICAQMBAQ0AAQECAgIDAQEHAAEBAgIBAwQBCAADAQICAgMBAQwAAQECAwIGAgQBAQIAAQECBAIGAQMCAQ0AAgEBAwQEAgEEAAIBAwQCAwIBCAABAQICAQMEAQgAAwECAgIDAQEIAAIBAQMEBAIBBAACAQMEAgMCAQ0AAQECAwMGAQQEAQEEAwYBAwEBEAABAQIDAgYCBAEBAgABAQIEAgYBAwIBCwACAQEDBAQCAQQAAgEDBAIDAgELAAEBAgMCBgIEAQECAAEBAgQCBgEDAgEQAAIBAgMCBgQEAgYCAwEBEQABAQIDAwYBBAQBAQQDBgEDAQEOAAEBAgMCBgIEAQECAAEBAgQCBgEDAgENAAEBAgMDBgEEBAEBBAMGAQMBARIAAQECAwgGAgMBARIAAgECAwIGBAQCBgIDAQEPAAEBAgMDBgEEBAEBBAMGAQMBAQ8AAgECAwIGBAQCBgIDAQEUAAIBAQQGBgEEAgEUAAEBAgMIBgIDAQEQAAIBAgMCBgQEAgYCAwEBEQABAQIDCAYCAwEBFAACAQEEBgYBBAIBFQACAQEEBgYBBAIBEgABAQIDCAYCAwEBEgACAQEEBgYBBAIBFAABAQIDCAYCAwEBFAACAQEEBgYBBAIBEwACAQEEBgYBBAIBEwACAQEEBgYBBAIBEwACAQIDAgYEBAIGAgMBARMAAQECAwgGAgMBARIAAgEBBAYGAQQCARIAAQECAwgGAgMBAREAAQECAwMGAQQEAQEEAwYBAwEBEQACAQIDAgYEBAIGAgMBAREAAQECAwgGAgMBARAAAgECAwIGBAQCBgIDAQERAAEBAgMCBgIEAQECAAEBAgQCBgEDAgEPAAEBAgMDBgEEBAEBBAMGAQMBAQ8AAgECAwIGBAQCBgIDAQEPAAEBAgMDBgEEBAEBBAMGAQMBAQ8AAQEBAwMGAQQCAQQAAgEBBAIGAgMBAQ4AAQECAwIGAgQBAQIAAQECBAIGAQMCAQ0AAQECAwMGAQQEAQEEAwYBAwEBDgABAQIDAgYCBAEBAgABAQIEAgYBAwIBDQACAQEDAgYCBAEBBgABAQIEAQYCAwIBDAABAQEDAwYBBAIBBAACAQEEAgYCAwEBDAABAQIDAgYCBAEBAgABAQIEAgYBAwIBDAABAQEDAwYBBAIBBAACAQEEAgYCAwEBCwABAQICAQMBBgEEAgEIAAIBAQQCAwICAQEKAAIBAQMCBgIEAQEGAAEBAgQBBgIDAgEKAAEBAQMDBgEEAgEEAAIBAQQCBgIDAQEKAAIBAQMCBgIEAQEGAAEBAgQBBgIDAgEJAAIBAgIBAwIEAQEKAAEBAQQCAwICAgEIAAEBAgIBAwEGAQQCAQgAAgEBBAIDAgIBAQgAAgEBAwIGAgQBAQYAAQECBAEGAgMCAQgAAQECAgEDAQYBBAIBCAACAQEEAgMCAgEBBgACAQICAgMDAQwAAwECAwICAgEFAAIBAgIBAwIEAQEKAAEBAQQCAwICAgEGAAEBAgIBAwEGAQQCAQgAAgEBBAIDAgIBAQYAAgECAgEDAgQBAQoAAQEBBAIDAgICAQQAAQECAgQBEgAEAQICAQECAAIBAgICAwMBDAADAQIDAgICAQMAAgECAgEDAgQBAQoAAQEBBAIDAgICAQMAAgECAgIDAwEMAAMBAgMCAgIBAgABAQICAQEYAAEBAgIBAQEAAQECAgQBEgAEAQICAQACAQICAgMDAQwAAwECAwICAgEBAAICBAESAAQBAgIBAQIAAgEaAAIBAgABAQICAQEYAAEBAgIBAQICBAESAAQBAgIBAQICAQEYAAEBAgIBASMAAgEaAAMBAgIBARgAAQECAgMBGgACAUMAAgEaAAIB/wD/ACMA","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_exhaust_sweat":{"schemaVersion":"vfx-asset/1","id":"vfx_exhaust_sweat","label":"Exhausted Sweat & Puff","frameDurationMs":90,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[20,26,44],[54,82,130],[110,150,200],[170,205,240],[220,240,255],[255,255,255],[255,190,120]],"indices":"/wD/AAcABwE3AAcBOgABAQMCBAQBATUAAQEEAgMEAQE5AAEBAwIDBgEEAQE1AAEBBAICBgEEAQE2AAQBAwIDBgEEBAEVAAcBFAADAQQCAgYBBAQBFQAHARYABQEHBgUBEwABAQMCBAQBARMAAwEHBgUBEwABAQQCAwQBARUABQEHBgUBEwABAQMCAwYBBAEBEwADAQcGBQETAAEBBAICBgEEAQEVAAUBBwYFARMAAQEDAgMGAQQBARMAAwEHBgUBEwABAQQCAgYBBAEBFQAFAQcGBQEQAAQBAwIDBgEEBAEQAAMBBwYFAREAAwEEAgIGAQQEARMADwEQAAUBBwYFAQ8ADgESAAMBBwYFARUACQETAAUBBwYFAREACQEVAAMBBwYFARUACQETAAUBBwYFAREACQEVAAMBBwYFARUACQEHAAcBBQAFAQcGBQEGAAgBAwAJAQsABwEDAAMBBwYFARYABwEHAAEBAwIEBAEBBQAPAQYAAQEEAgQDAQEDAAcBCwABAQMCBAQBAQIADgElAAEBAwIDBgEEAQEIAAkBCQABAQQCBAMBARUAAQEDAgMGAQQBAQQACQEoAAEBAwIDBgEEAQEIAAkBCQABAQQCBAMBARUAAQEDAgMGAQQBAQQACQElAAQBAwIDBgEEBAEFAAkBCQABAQQCBAMBARIABAEDAgMGAQQDAQIACQEOAAcBDwABAQQCBwYEAgEBBQAHAQoAAQEIAgEBEQABAQQCBwYDAgMABwEOAAEBBAIDAw8AAQEEAgcGBAIBARYAAQEIAgEBEQABAQQCBwYDAhgAAQEEAgMDDwABAQQCBwYEAgEBFgABAQgCAQERAAEBBAIHBgMCGAABAQQCAwMQAAQBBwIEARgACAETAAQBBwIDARkABwETAAEBBwIBATkAAQEHAgEBNQABAQcCAQE5AAEBBwIBATUAAQEHAgEBOQABAQcCAQE2AAcBOwAHAf8A/wAlAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[20,26,44],[54,82,130],[110,150,200],[170,205,240],[220,240,255],[255,255,255],[255,190,120]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_heavy_smash":{"schemaVersion":"vfx-asset/1","id":"vfx_heavy_smash","label":"Heavy Cleave Impact","frameDurationMs":70,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[30,16,10],[86,38,18],[170,84,26],[240,150,60],[255,220,150],[255,252,235],[255,90,120]],"indices":"hQAHARoABwFXAAEBAgIFAwEBGAABAQICBQMBARgABwEYAAcBGAABAQICBQMGARMAAQECAgUDBgESAAEBAgIFAwEBFgABAQICBQMBARgAAwECAgQDBAQBARMAAwECAgQDBAQBAREAAQECAgUDBgERAAEBAgIFAwYBFQABAQICBAMDBgEEBQERAAEBAgIEAwMGAQQFAQ4AAwECAgQDBAQBAREAAwECAgQDBAQBARUABAECAgQDBQQBAREABAECAgQDBQQBAQ8AAQECAgQDAwYBBAUBDwABAQICBAMDBgEEBQEUAAEBAgIEAwQGAQQEAREAAQECAgQDBAYBBAQBDQAEAQICBAMFBAEBDwAEAQICBAMFBAEBFAACAQICBAMDBgQEAgEQAAIBAgIEAwMGBAQCAQ4AAQECAgQDBAYBBAQBDwABAQICBAMEBgEEBAETAAIBBAMHBgIEAQERAAIBBAMHBgIEAQEOAAIBAgIEAwMGBAQCAQ4AAgECAgQDAwYEBAIBEgABAQQDCAYBBAIBEQABAQQDCAYBBAIBDwACAQQDBwYCBAEBDwACAQQDBwYCBAEBEgACAQQDBwYCBAEBEQACAQQDBwYCBBAAAQEEAwgGAQQCAQ8AAQEEAwgGAQQCARIAAQEEAwgGAQQBARIAAQEEAwgGAQQRAAIBBAMHBgIEEAACAQQDBwYCBAEBEQABAQQDCAYBBAEBEgABAQQDCAYBBBIAAQEEAwgGAQQRAAEBBAMIBgEEAQERAAEBBAMIBgEEAQESAAEBBAMIBgEEEgABAQQDCAYBBBEAAQEEAwgGAQQBAREAAQEEAwgGAQQBARIAAQEEAwgGAQQSAAEBBAMIBgEEEQABAQQDCAYBBAEBEAACAQQDCAYBBAEBEQACAQQDCAYBBBIAAQEEAwgGAQQRAAEBBAMIBgEEAQEPAAEBBAMKBgEEAQEQAAEBBAMKBgEEEQACAQQDCAYBBBAAAgEEAwgGAQQBAQ4AAgEEAwkGAgQBAQ8AAgEEAwkGAgQQAAEBBAMKBgEEDwABAQQDCgYBBAEBDQABAQICBAMIBgEEAgEPAAEBAgIEAwgGAQQCAQ8AAgEEAwkGAgQOAAIBBAMJBgIEAQEMAAIBAgIEAwcGAgQBAQ8AAgECAgQDBwYCBAEBDwABAQICBAMIBgEEAgENAAEBAgIEAwgGAQQCAQwAAQECAgQDCAYBBAIBDwABAQICBAMIBgEEAgEPAAIBAgIEAwcGAgQBAQ0AAgECAgQDBwYCBAEBCgAEAQICBAMFBgQEAQENAAQBAgIEAwUGBAQBAQ8AAQECAgQDCAYBBAIBDQABAQICBAMIBgEEAgEIAAMBBAIEAwQGAwQGAQkAAwEEAgQDBAYDBAYBCwAEAQICBAMFBgQEAQELAAQBAgIEAwUGBAQBAQgAAQEDAgYDBQYBBAMBAQABAQICAgMBAQcAAQEDAgYDBQYBBAMBAQABAQICAgMBAQcAAwEEAgQDBAYDBAYBBwADAQQCBAMEBgMEBgEGAAIBAwIGAwYEAQEBAAMBAgICAwEBBgACAQMCBgMGBAEBAQADAQICAgMBAQYAAQEDAgYDBQYBBAMBAQABAQICAgMBAQUAAQEDAgYDBQYBBAMBAQABAQICAgMBAQQAAQECAgMDAwYBBAgBAQABAQECAgMDBgEEAQEFAAEBAgIDAwMGAQQIAQEAAQEBAgIDAwYBBAEBBQACAQMCBgMGBAEBAQADAQICAgMBAQQAAgEDAgYDBgQBAQEAAwECAgIDAQEDAAIBAgIDAwQEAQEHAAIBAQICAwQEAQEEAAIBAgIDAwQEAQEHAAIBAQICAwQEAQEEAAEBAgIDAwMGAQQIAQEAAQEBAgIDAwYBBAEBAwABAQICAwMDBgEECAEBAAEBAQICAwMGAQQBAQIAAQECAgMGAQQFAQcAAQEDAwEGAQQEAQQAAQECAgMGAQQFAQcAAQEDAwEGAQQEAQQAAgECAgMDBAQBAQcAAgEBAgIDBAQBAQIAAgECAgMDBAQBAQcAAgEBAgIDBAQBAQIAAQECAgQEAQELAAEBAwMCBAEBBwABAQICBAQBAQsAAQEDAwIEAQEGAAEBAgIDBgEEBQEHAAEBAwMBBgEEBAECAAEBAgIDBgEEBQEHAAEBAwMBBgEEBAEEAAYBDQAFAQkABgENAAUBBwABAQICBAQBAQsAAQEDAwIEAQEFAAEBAgIEBAEBCwABAQMDAgQBAUgABgENAAUBBwAGAQ0ABQEHAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[30,16,10],[86,38,18],[170,84,26],[240,150,60],[255,220,150],[255,252,235],[255,90,120]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_lance_thrust":{"schemaVersion":"vfx-asset/1","id":"vfx_lance_thrust","label":"Piercing Lance Spiral","frameDurationMs":55,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"indices":"/wD/AP8A/wAPAAMBHgADAR4AAwE4AAMBAgIBAwIBGQADAQICAQMCARkAAwECAgEDAgEaAAMBGAABAQECBAMBBgIEAQEXAAEBAQIEAwEGAgQBARcAAQEBAgQDAQYCBAEBFgADAQICAQMCARIABQEBAgQDAgYBBAUBDwAFAQECBAMCBgEEBQEPAAUBAQIEAwIGAQQFAREAAQEBAgQDAQYCBAEBEAABAQICBAMFBgMDBAQBAQ0AAQECAgQDBQYDAwQEAQENAAEBAgIEAwUGAwMEBAEBDAAFAQECBAMCBgEEBQEKAAMBAgIEAwUGAwMDBgEEBAEIAAMBAgIEAwUGAwMDBgEEBAEIAAMBAgIEAwUGAwMDBgEEBAEIAAEBAgIEAwUGAwMEBAEBCQACAgMDEAYEBAUBAgABAQICAwMQBgQEBQECAAEBAgIDAxAGBAQFAQEAAwECAgQDBQYDAwMGAQQEAQYAAwMWBgUEAQEBAAEBAwMWBgUEAQEBAAEBAwMWBgUEAQECAgMDEAYEBAUBAQADAxYGBQQBAQEAAQEDAxYGBQQBAQEAAQEDAxYGBQQBAQMDFgYFBAEBAgIDAxAGBAQFAQIAAQECAgMDEAYEBAUBAgABAQICAwMQBgQEBgEDAxYGBQQEAQICBAMFBgMDAwYBBAQBCAADAQICBAMFBgMDAwYBBAQBCAADAQICBAMFBgMDAwYBBAQBBQABAQICAwMQBgQEBQEDAAEBAgIEAwUGAwMEBAEBDQABAQICBAMFBgMDBAQBAQ0AAQECAgQDBQYDAwQEAQEJAAMBAgIEAwUGAwMDBgEEBAEJAAUBAQIEAwIGAQQFAQ8ABQEBAgQDAgYBBAUBDwAFAQECBAMCBgEEBQEMAAEBAgIEAwUGAwMEBAEBEAABAQECBAMBBgIEAQEXAAEBAQIEAwEGAgQBARcAAQEBAgQDAQYCBAEBEQAFAQECBAMCBgEEBQESAAMBAgIBAwIBGQADAQICAQMCARkAAwECAgEDAgEWAAEBAQIEAwEGAgQBARkAAwEeAAMBHgADARkAAwECAgEDAgF7AAMB/wD/AP8AlAA=","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_punch_burst":{"schemaVersion":"vfx-asset/1","id":"vfx_punch_burst","label":"Quick Punch Impact","frameDurationMs":55,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[30,16,10],[86,38,18],[170,84,26],[240,150,60],[255,220,150],[255,252,235],[255,90,120]],"indices":"CAAHARoABwEaAAcBNgABAQQCAwMBARgAAQEEAgMDAQEYAAEBBAIDAwEBFwAHARcAAQEEAgMDAQEYAAEBBAIDAwEBGAABAQQCAwMBARYAAQEEAgMDAQEWAAEBBAIDAwMBFgABAQQCAwMDARYAAQEEAgMDAwEUAAEBBAIDAwEBFwAEAQMDAwQBARYABAEDAwMEAQEWAAQBAwMDBAEBEwABAQQCAwMDARgAAQEDAwIGAQQBARkAAQEDAwIGAQQBARkAAQEDAwIGAQQBARQABAEDAwMEAQEXAAEBAwMCBgEEAQEZAAEBAwMCBgEEAQEZAAEBAwMCBgEEAQEXAAEBAwMCBgEEAQEOAAYBAwABAQMDAgYBBAQBDQAGAQMAAQEDAwIGAQQEAQ0ABgEDAAEBAwMCBgEEBAEUAAEBAwMCBgEEAQENAAEBAwIDAwEBAwADAQEEAgYEBAEBCwABAQMCAwMBAQMAAwEBBAIGBAQBAQsAAQEDAgMDAQEDAAMBAQQCBgQEAQEKAAYBAwABAQMDAgYBBAQBCgABAQMCAwMBAQUAAQEBBAUGAQQBAQsAAQEDAgMDAQEFAAEBAQQFBgEEAQELAAEBAwIDAwEBBQABAQEEBQYBBAEBCQABAQMCAwMBAQMAAwEBBAIGBAQBAQkAAQEDAgMDAQEFAAEBAwQDBgEEAwEJAAEBAwIDAwEBBQABAQMEAwYBBAMBCQABAQMCAwMBAQUAAQEDBAMGAQQDAQcAAQEDAgMDAQEFAAEBAQQFBgEEAQEKAAMBAwMBAQYAAwEBBAMGAwQBAQkAAwEDAwEBBgADAQEEAwYDBAEBCQADAQMDAQEGAAMBAQQDBgMEAQEGAAEBAwIDAwEBBQABAQMEAwYBBAMBCgABAQMDAQEIAAEBAQQFBgEEAQELAAEBAwMBAQgAAQEBBAUGAQQBAQsAAQEDAwEBCAABAQEEBQYBBAEBBwADAQMDAQEGAAMBAQQDBgMEAQEJAAEBAwMBAQgAAQEBBAUGAQQDAQkAAQEDAwEBCAABAQEEBQYBBAMBCQABAQMDAQEIAAEBAQQFBgEEAwEHAAEBAwMBAQgAAQEBBAUGAQQBAQkAAQEBBAEGAQQBAQgAAQEBBAYGAwQBAQgAAQEBBAEGAQQBAQgAAQEBBAYGAwQBAQgAAQEBBAEGAQQBAQgAAQEBBAYGAwQBAQYAAQEDAwEBCAABAQEEBQYBBAMBBwABAQEEAQYBBAEBCAABAQEECAYBBAEBCAABAQEEAQYBBAEBCAABAQEECAYBBAEBCAABAQEEAQYBBAEBCAABAQEECAYBBAEBBgABAQEEAQYBBAEBCAABAQEEBgYDBAEBBgABAQEEAQYBBAEBCAABAQEECAYBBAEBCAABAQEEAQYBBAEBCAABAQEECAYBBAEBCAABAQEEAQYBBAEBCAABAQEECAYBBAEBBgABAQEEAQYBBAEBCAABAQEECAYBBAEBBgABAQEEAQYBBAEBCAABAQEEBgYDBAEBCAABAQEEAQYBBAEBCAABAQEEBgYDBAEBCAABAQEEAQYBBAEBCAABAQEEBgYDBAEBBgABAQEEAQYBBAEBCAABAQEECAYBBAEBBgABAQMDAQEIAAEBAQQFBgEEAwEJAAEBAwMBAQgAAQEBBAUGAQQDAQkAAQEDAwEBCAABAQEEBQYBBAMBBwABAQEEAQYBBAEBCAABAQEEBgYDBAEBBgABAQMDAQEIAAEBAQQFBgEEAQELAAEBAwMBAQgAAQEBBAUGAQQBAQsAAQEDAwEBCAABAQEEBQYBBAEBCQABAQMDAQEIAAEBAQQFBgEEAwEFAAMBAwMBAQYAAwEBBAMGAwQBAQkAAwEDAwEBBgADAQEEAwYDBAEBCQADAQMDAQEGAAMBAQQDBgMEAQEJAAEBAwMBAQgAAQEBBAUGAQQBAQYAAQEDAgMDAQEFAAEBAwQDBgEEAwEJAAEBAwIDAwEBBQABAQMEAwYBBAMBCQABAQMCAwMBAQUAAQEDBAMGAQQDAQgAAwEDAwEBBgADAQEEAwYDBAEBBgABAQMCAwMBAQUAAQEBBAUGAQQBAQsAAQEDAgMDAQEFAAEBAQQFBgEEAQELAAEBAwIDAwEBBQABAQEEBQYBBAEBCQABAQMCAwMBAQUAAQEDBAMGAQQDAQcAAQEDAgMDAQEDAAMBAQQCBgQEAQELAAEBAwIDAwEBAwADAQEEAgYEBAEBCwABAQMCAwMBAQMAAwEBBAIGBAQBAQkAAQEDAgMDAQEFAAEBAQQFBgEEAQEKAAYBAwABAQMDAgYBBAQBDQAGAQMAAQEDAwIGAQQEAQ0ABgEDAAEBAwMCBgEEBAEKAAEBAwIDAwEBAwADAQEEAgYEBAEBEwABAQMDAgYBBAEBGQABAQMDAgYBBAEBGQABAQMDAgYBBAEBDgAGAQMAAQEDAwIGAQQEARQAAQEDAwIGAQQBARkAAQEDAwIGAQQBARkAAQEDAwIGAQQBARcAAQEDAwIGAQQBARQABAEDAwMEAQEWAAQBAwMDBAEBFgAEAQMDAwQBARcAAQEDAwIGAQQBARMAAQEEAgMDAwEWAAEBBAIDAwMBFgABAQQCAwMDARUABAEDAwMEAQETAAEBBAIDAwEBGAABAQQCAwMBARgAAQEEAgMDAQEWAAEBBAIDAwMBFAABAQQCAwMBARgAAQEEAgMDAQEYAAEBBAIDAwEBFgABAQQCAwMBARcABwEaAAcBGgAHARcAAQEEAgMDAQEPAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[30,16,10],[86,38,18],[170,84,26],[240,150,60],[255,220,150],[255,252,235],[255,90,120]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_sprint_legs":{"schemaVersion":"vfx-asset/1","id":"vfx_sprint_legs","label":"Cartoon Speed-Legs Wheel","frameDurationMs":80,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[8,20,38],[22,70,110],[42,140,190],[110,210,240],[190,240,255],[255,255,255],[255,225,120]],"indices":"/wD/AP8A/wALABIBDgASAQ4AEgEOABIBDQAFAQkEBgEMAAEBAwIMAQMCAQEMAAUBCQQGAQwAAQEDAgMBAQIDAwUBAwIBAQoABwEJBggBCAADAQMCDAEDAgMBCAAHAQMGAwQDBggBCAADAQMCAwEBAgMDBQEDAgMBBgAFAQEGAgQBAQICAwMBAQMCBQYEAQUABQEBBgIEBAIFAQECAwMCAQMEAQEFAAUBBAYDAgMBAwIFBgQBBQAFAQEGAgQBAgIBAQICAwEGAgIBAQICAwQEAQQAAwEDBgECAwECAgEDAgYBAgMBAgIBAwUGAgEDAAMBAwYBAgUBAQICAwEEAgEBAgIDAQYCAwEBAgYCAQMAAwEDBgEBAgIDAwEBAgIBAwMBAgIBAwUGAgEDAAMBAwYBAgYBAgIBAwIBAQICAwMBAQICBgIBAwADAQMGAQIDAQICAQMCBgECAwECAgEDBQYDAQIAAwEDBgECAgECAAEBAQICAwEGAgEBAgIDAQYCAwEBAgYDAQIAAwEDBgEBAgIDAwEBAgIBAwMBAgIBAwUGAwECAAMBAwYBAgEBAQAEAQICAQMCAQECAgMBAQEAAQEBAgIGAwEBAAIBAwYCAgEBAgAEAQICAQMCAgEDAwECAgQGBQEDBgIEAwIDAQECAgYBAwICAQMGAQICAQYFAQMGAgIBAQICAQMCBgECAgEBBgIDAQIDAQICBAYEAQEEAwYCAgEBAQABAQECAgMBBgIEAQIDAQMCAwECBAEGAgQDAQIGAwIBAQMAAgEBAgIDAwYBAgEBAgACAQMCAQYEAQEEAgYBAgMBAgIBAwMBAgIDBgECAwEDAgQGAQQDAQIGAwIGAQECAgMDBgEBAgIBAwIGAQECAgEGBAEBAgIGAQICAQIAAQEBBAIDAQIDAQICAQMDBgICAwEBAgEGAQQDAQIGAwIBAQIAAwEBAgIDAwYBAgEBAgACAQMCAQYEAQEEAgYBAgMBAgIBAwMBAgIDBgECAQEBAAEBAwIEBgEEAwECBgMCAQEBAAQBAQICAwMGAQECAgEDAgYBAQICAQYEAQECAgYBAgMBAQABAQEEAgMBAgEBAQABAQICAQMCBgEEAgIDAQECAQYBBAMBAwYCAgMBAQICAwECAgMEAQIAAQECAgQGBQECBgECAgEBAgIDAQYCAgEBAgIBAwIEAQIDAQMCAwYFAQMGAgIEAQICAQMCAgEDAwECAgMDAQEDBgUBAwYDAgMBAwIDAQICAQMFAQECAgQBBgMBAQADAQMGAQQCAwMBAQICAwEGAgMDAQECBQYDAQIAAwEBBgMBAwICAQECAgMDAQECAgMBBAMGBQECAAMBAwYBBAIDAwEBAgIDAQECAgEDAwECAgMGAwECAAMBBAYCAwYBAQICAwEGAgMBAQICAwYDAQIAAwEEBgIDAwEBAgIDAQYCAwMBAQIFBgIBAwADAQEGAwEDAgIBAQICAwEBAQABAQECAgMEBgQBAwADAQQGAgMDAQECAgMBAQICAQMDAQICAwYCAQMAAwEEBgIDBgEBAgIDAQYCAwEBAgIDBgIBBAAFAQMGAQQDAgIBAwMBAgIBAwYEAQUABQEGBgMCAwEDAgMGBAEFAAUBAwYBBAkCAgYBBAIGBAEFAAUBAwYBBAMCAgEBAgMDAgEDBgQBBwAHAQkGCAEIAAMBAwIMAQMCAwEIAAcBCQYIAQgAAwEDAgwBAwIDAQoABQEJBAYBDAABAQMCDAEDAgEBDAAFAQkEBgEMAAEBAwIMAQMCAQENABIBDgASAQ4AEgEOABIB/wD/AP8A/wALAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[8,20,38],[22,70,110],[42,140,190],[110,210,240],[190,240,255],[255,255,255],[255,225,120]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_sprint_wind":{"schemaVersion":"vfx-asset/1","id":"vfx_sprint_wind","label":"Cartoon Sprint Speed Lines","frameDurationMs":70,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"indices":"/wCJABcBAgAUARYAFAECABcBDwABAQMCBwMNBAIBAwIHAwoEAQEUAAEBAwIEAw0EAgEDAgcDDQQBAQ4AAQEDAgcDDAYBBAIBAwIHAwkGAQQBARQAAQEDAgQDDAYBBAIBAwIHAwwGAQQBAQ4AAQEDAgcDDAYBBAIBAwIHAwkGAQQBARQAAQEDAgQDDAYBBAIBAwIHAwwGAQQBAQ4AAQEDAgcDDQQCAQMCBwMKBAEBFAABAQMCBAMNBAIBAwIHAw0EAQEPABcBAgAUARYAFAECABcB/wD/AAsAGwEMABcBBQAYAQ8AFAEBAAEBAwIHAxEEAQEKAAEBAwIHAw0EAQEDAAEBBAIGAw4EAQENAAEBAwIEAw0EAgEDAgcDEAYBBAEBCgABAQMCBwMMBgEEAQEDAAEBBAIGAw0GAQQBAQ0AAQEDAgQDDAYBBAIBAwIHAxAGAQQBAQoAAQEDAgcDDAYBBAEBAwABAQQCBgMNBgEEAQENAAEBAwIEAwwGAQQCAQMCBwMRBAEBCgABAQMCBwMNBAEBAwABAQQCBgMOBAEBDQABAQMCBAMNBAEBAQAbAQwAFwEFABgBDwAUAf8A/wAOABEBBQAUAQwAFAEPABQBEgABAQMCBAMKBAEBAwABAQMCBAMNBAEBCgABAQMCBwMKBAEBDQABAQQCBgMKBAEBEQABAQMCBAMJBgEEAQEDAAEBAwIEAwwGAQQBAQoAAQEDAgcDCQYBBAEBDQABAQQCBgMJBgEEAQERAAEBAwIEAwkGAQQBAQMAAQEDAgQDDAYBBAEBCgABAQMCBwMJBgEEAQENAAEBBAIGAwkGAQQBAREAAQEDAgQDCgQBAQMAAQEDAgQDDQQBAQoAAQEDAgcDCgQBAQ0AAQEEAgYDCgQBARIAEQEFABQBDAAUAQ8AFAH/AIkA","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[8,18,30],[16,66,86],[32,150,170],[100,220,220],[180,245,235],[255,255,255],[255,210,110]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_torch_flame_stk":{"schemaVersion":"vfx-asset/1","id":"vfx_torch_flame_stk","label":"Sticker Torch Flame (No Outline)","kind":"sticker-prop-flame","tags":["sticker","prop-flame","torch","emissive"],"frameDurationMs":100,"loop":true,"cell":32,"strip":{"width":160,"height":32,"transparentIndex":0,"palette":[[0,0,0],[34,14,14],[110,30,20],[200,70,20],[250,150,40],[255,220,120],[255,252,230],[255,80,60]],"indices":"DAAEASAABAEUAAQBIAAEATsAAQEEAwEBHgABAQQDAQESAAEBBAMBAR4AAQEEAwEBOgABAQQDAQEeAAEBBAMBARIAAQEEAwEBHgABAQQDAQE6AAEBBAMBAR4AAQEEAwEBEgABAQQDAQEeAAEBBAMBAToAAQEEAwQBFAAEAQMAAQEEAwEBEgABAQQDBAEbAAEBBAMEATgABAEEAwEBEgABAQQDAQEDAAQBFAAEAQQDAQEbAAQBBAMBAToAAQEEAwEBEgABAQQDAQEeAAEBBAMBAR4AAQEEAwEBMwAEAQMAAQEEAwEBEgABAQQDAQEDAAQBFAAEAQQDAQEbAAQBBAMBARMADwEQAAEBBAMBAQMABAEUAAQBAwABAQQDAQESAAEBBAMEARsAAQEEAwQBEwABAQQCCAMDAgEBDwABAQQDAQEiAAEBBAMBARIAAQEEAwEBHgABAQQDAQEWAAEBBAIIAwMCAQEPAAEBBAMBASIAAQEEAwEBEgABAQQDAQEeAAEBBAMBARYAAQEEAggDAwIBAQ8AAQEEAwQBHAAEAQQDAQESAAEBBAMEARsAAQEEAwQBEQADAQQCCAMDAgQBDQAEAQQDAQEaAAEBCAMBARIAAQEIAwEBGgABAQgDAQEPAAEBAwIEAwgGAwMEAgEBDwABAQQDAQEaAAEBCAMBARIAAQEIAwEBGgABAQgDAQEPAAEBAwIEAwgGAwMEAgEBDwABAQQDAQEaAAEBCAMBARIAAQEIAwEBGgABAQgDAQEPAAEBAwIEAwgGAwMEAgEBDwABAQQDBAEUAAQBCAMBARIAAQEIAwQBFwABAQgDAwENAAEBAwIEAwgGAwMEAgEBDwABAQgDAQESAAEBCAMDBgEEAQESAAEBCAMEBAEBFgABAQQDBAYDAgEBDAABAQMDDwYEAwEBDwABAQgDAQESAAEBCAMDBgEEAQESAAEBCAMDBgEEAQEWAAEBBAMEBgMCAQEMAAEBAwMPBgQDAQEPAAEBCAMBARIAAQEIAwMGAQQBARIAAQEIAwMGAQQBARYAAQEEAwQGAwIBAQwAAQEDAw8GBAMBAQwABAEIAwMBEAABAQgDAwYBBAMBEAABAQgDAwYBBAMBEQAEAQQDBAYDAgEBDAABAQMDDwYEAwEBCwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDQADAQQCCAMDAgQBDAABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQQCCAMDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQgDBAYDAgEBDwABAQQCCAMDAgEBDwABAQgDBAYDAgEBDwABAQQCBAMEBgMCAQEPAAEBBAIEAwQGAwIBAQ8AAQEEAgQDBAYDAgEBEAAPARAAAQEIAwQGAwIBAQ8AAQEEAgQDBAYDAgEBDwABAQQCBAMEBgMCAQEPAAEBBAIEAwQGAwIBAS8AAQEIAwQGAwIBAQ8AAQEEAgQDBAYDAgEBDwABAQQCBAMEBgMCAQEPAAEBBAIEAwQGAwIBAS8AAQEIAwQGAwIBAQ8AAQEEAgQDBAYDAgEBDwABAQQCBAMEBgMCAQEPAAEBBAIEAwQGAwIBAS8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAS8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAS8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAS8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBAQ8AAQEEAggDAwIBATAADwERAA8BEQAPAREADwEpAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[34,14,14],[110,30,20],[200,70,20],[250,150,40],[255,220,120],[255,252,230],[255,80,60]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_silver_rapier_thrust":{"schemaVersion":"vfx-asset/1","id":"vfx_silver_rapier_thrust","label":"Silver Mirror Rapier Thrust Jet","frameDurationMs":55,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"indices":"/wD/AP8A/wCNAAUBHAAFARwABQEzAAYBAgICAwEEAQEIAAMBCgAGAQICAgMBBAEBCAADAQoABgECAgIDAQQBAQgAAwEOAAUBEwABAQMCAwMBBgEECAEDAAEBAQICAwEBCAABAQMCAwMBBgEECAEDAAEBAQICAwEBCAABAQMCAwMBBgEECAEDAAEBAQICAwEBBwAGAQICAgMBBAEBCAADAQgABgECAgMDBQQBAQMAAwEKAAYBAgIDAwUEAQEDAAMBCgAGAQICAwMFBAEBAwADAQcAAQEDAgMDAQYBBAgBAwABAQECAgMBAQUACAECAgMDBAYBBAIBAwAFAQUACAECAgMDBAYBBAIBAwAFAQUACAECAgMDBAYBBAIBAwAFAQUABgECAgMDBQQBAQMAAwEFAAEBAwIFAwoGAgQDAQICAQMCBAEBAwABAQMCBQMKBgIEAwECAgEDAgQBAQMAAQEDAgUDCgYCBAMBAgIBAwIEAQECAAgBAgIDAwQGAQQCAQMABQECAAMCAwMPBgMEAwECAgEEAQEBAAEBAwIDAw8GAwQDAQICAQQBAQEAAQEDAgMDDwYDBAMBAgIBBAEAAQEDAgUDCgYCBAMBAgIBAwIEAQEBAAMCAwMPBgMEAwECAgEEAQEBAAEBAwIDAw8GAwQDAQICAQQBAQEAAQEDAgMDDwYDBAMBAgIBBAEBAwIDAw8GAwQDAQICAQQCAQMCBQMKBgIEAwECAgEDAgQBAQMAAQEDAgUDCgYCBAMBAgIBAwIEAQEDAAEBAwIFAwoGAgQDAQICAQMCBAIBAwIDAw8GAwQDAQICAQQBAQEACAECAgMDBAYBBAIBAwAFAQUACAECAgMDBAYBBAIBAwAFAQUACAECAgMDBAYBBAIBAwAFAQIAAQEDAgUDCgYCBAMBAgIBAwIEAQEEAAYBAgIDAwUEAQEDAAMBCgAGAQICAwMFBAEBAwADAQoABgECAgMDBQQBAQMAAwEGAAgBAgIDAwQGAQQCAQMABQEEAAEBAwIDAwEGAQQIAQMAAQEBAgIDAQEIAAEBAwIDAwEGAQQIAQMAAQEBAgIDAQEIAAEBAwIDAwEGAQQIAQMAAQEBAgIDAQEHAAYBAgIDAwUEAQEDAAMBCAAGAQICAgMBBAEBCAADAQoABgECAgIDAQQBAQgAAwEKAAYBAgICAwEEAQEIAAMBBwABAQMCAwMBBgEECAEDAAEBAQICAwEBDQAFARwABQEcAAUBFAAGAQICAgMBBAEBCAADAW8ABQH/AP8A/wD/ABUA","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_silver_scythe_cleave":{"schemaVersion":"vfx-asset/1","id":"vfx_silver_scythe_cleave","label":"Silver Crescent Scythe Cleave Wave","frameDurationMs":70,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"indices":"hgADAXwAAQEBAgIEBQEZAAMBHgADATsAAwECAgMEAwEVAAEBAQICBAUBGAABAQECAgQFARgAAwEeAAIBAwIBAwIEAQEVAAMBAgIDBAMBFgADAQICAwQDARQAAQEBAgIEBQEaAAEBAwIBAwEGAQQDAQIAAwERAAIBAwIBAwIEAQEYAAIBAwIBAwIEAQEUAAMBAgIDBAMBGAADAQECAgMDBAIBAgIBBAEBEQABAQMCAQMBBgEEAwECAAMBEgABAQMCAQMBBgEEAwECAAMBEAACAQMCAQMCBAEBGgABAQECAwMBBgIEAwETAAMBAQICAwMEAgECAgEEAQESAAMBAQICAwMEAgECAgEEAQEQAAEBAwIBAwEGAQQDAQIAAwEUAAEBAQIEAwEGAwQBARUAAQEBAgMDAQYCBAMBFgABAQECAwMBBgIEAwESAAMBAQICAwMEAgECAgEEAQEUAAEBAgIDAwMGAQQBARUAAQEBAgQDAQYDBAEBFgABAQECBAMBBgMEAQEUAAEBAQIDAwEGAgQDARUAAQECAgMDAwYBBAEBFgABAQICAwMDBgEEAQEWAAEBAgIDAwMGAQQBARQAAQEBAgQDAQYDBAEBFQACAQECBAMCBgEEAQEBAAEBEwABAQICAwMDBgEEAQEWAAEBAgIDAwMGAQQBARUAAQECAgMDAwYBBAEBFQABAQECBAMCBgEEAgEBBAEBEwACAQECBAMCBgEEAQEBAAEBFAACAQECBAMCBgEEAQEBAAEBEgABAQICAwMDBgEEAQEUAAIBAQIEAwIGAQQBAQEAAQEVAAEBAQIEAwIGAQQCAQEEAQEUAAEBAQIEAwIGAQQCAQEEEwACAQECBAMCBgEEAQEBAAEBEAABAQICAwMDBgEEAQEXAAIBAQIEAwIGAQQBAQEAAQEUAAIBAQIEAwIGAQQBAQEAAQEUAAEBAQIEAwIGAQQCAQEEEAABAQICAwMDBgEEAQEWAAEBAgIDAwMGAQQBARYAAQECAgMDAwYBBAEBFgACAQECBAMCBgEEAQEBAAEBDwABAQECBAMDBgEEBAEUAAEBAgIDAwMGAQQBARYAAQECAgMDAwYBBAEBFQABAQICAwMDBgEEAQERAAEBAQIEAwIGAgQCAQECAgMBARIAAQEBAgQDAwYBBAQBEwABAQECBAMDBgEEBAETAAEBAgIDAwMGAQQBAQ4AAwEBAgQDAgYBBAIBAgADARIAAQEBAgQDAgYCBAIBAQICAwEBEQABAQECBAMCBgIEAgEBAgIDAQERAAEBAQIEAwMGAQQEAQsAAQEDAgMDAwYBBAEBFgADAQECBAMCBgEEAgECAAMBDwADAQECBAMCBgEEAgECAAMBEQABAQECBAMCBgIEAgEBAgIDAQEJAAIBAwIDAwIGAgQBARUAAQEDAgMDAwYBBAEBFQABAQMCAwMDBgEEAQEVAAMBAQIEAwIGAQQCAQIAAwEHAAMBAQIFAwEGAwQCARUAAgEDAgMDAgYCBAEBFAACAQMCAwMCBgIEAQEUAAEBAwIDAwMGAQQBAQoABAEDAgMDBAQDARQAAwEBAgUDAQYDBAIBEgADAQECBQMBBgMEAgEUAAIBAwIDAwIGAgQBAQgAAgECAgUDAwQEAQEAAwEPAAQBAwIDAwQEAwEQAAQBAwIDAwQEAwETAAMBAQIFAwEGAwQCAQkAAgICAwIGAQQFAQQAAQECAgEEAQEMAAIBAgIFAwMEBAEBAAMBDQACAQICBQMDBAQBAQADAQ4ABAEDAgMDBAQDAQsAAgICAwMEAQEIAAEBAgIBBAEBCwABAQICAgMCBgEEBQEEAAEBAgIBBAEBCwABAQICAgMCBgEEBQEEAAEBAgIBBAEBCwACAQICBQMDBAQBAQADAQoAAQIDBAMBCgADAQwAAQECAgIDAwQBAQgAAQECAgEEAQELAAEBAgICAwMEAQEIAAEBAgIBBAEBCgABAQICAgMCBgEEBQEEAAEBAgIBBAEBCQAFAQECAQMBARgAAQEBAgMEAwEKAAMBDAABAQECAwQDAQoAAwELAAEBAgICAwMEAQEIAAEBAgIBBAEBDgACARoABQEBAgEDAQEZAAUBAQIBAwEBFwABAQECAwQDAQoAAwEwAAIBHwACARkABQEBAgEDAQF9AAIBlwA=","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_silver_whip_arc":{"schemaVersion":"vfx-asset/1","id":"vfx_silver_whip_arc","label":"Silver Centrifugal Whip Ribbon Arc","frameDurationMs":65,"loop":false,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"indices":"/wD/AP8A/wA+AAEBXgABAQoAAgERAAMBAQQBAR8AAQEnAAIBEQADAQEEAQEHAAIBAQIBAwEBDwABAQECAQMCAQMAAQEGAAIBEQADAQEEAQEdAAEBBgACAQECAQMBAQ8AAQEBAgEDAgEDAAEBAwABAQEEAwERAAIBBAABAQEEAQEDAAIBAQIBAwEBDwABAQECAQMCAQMAAQEEAAIBEQADAQEEAQEEAAEBAQQDAREAAgEEAAEBAQQBAQEAAQEBAwEBGwABAQMAAQEBBAMBEQACAQQAAQEBBAIAAgEBAgEDAQEPAAEBAQIBAwIBAwABAQEAAQMBARsAAQECAAEBAQMBAR4AAQEBAwEBGwABAQEAAQEBBAMBEQACAQQAAQEBBAEBAQMBAR4AAQEBAgIBHQABAQEDAQEcAAEBAQMBARsAAQEBAAECAgEeAAIBAQQCAREAAQEJAAEBAQICARsAAQEBAwEBHQACAQEEAgERAAEBDAABAQEDAQQBAQ8AAQEBAgEBCQACAQEEAgERAAEBBwABAQECAgEeAAEBAQMBBAEBDwABAQECAQEMAAIBAQMCAQoAAwEBBAEBDAABAQEDAQQBAQ8AAQEBAgEBBwACAQEEAgERAAEBCwACAQEDAgEKAAMBAQQBAQ8AAQEBAwEEAQEBAAYBAQABAQECAQMBBAEBDgACAQEDAgEKAAMBAQQBAQoAAQEBAwEEAQEPAAEBAQIBAQwAAQEBAwEEAQEBAAYBAQABAQECAQMBBAEBDQABAQMAAgEBAAEBAQMEBAEDAQEBAAMBEQABAQEDAQQBAQEABgEBAAEBAQIBAwEEAQEMAAIBAQMCAQoAAwEBBAEBCgABAQMAAgEBAAEBAQMEBAEDAQEBAAMBDQABAQEEAQEGAAYBEwABAQMAAgEBAAEBAQMEBAEDAQEBAAMBDwABAQEDAQQBAQEABgEBAAEBAQIBAwEEAQEKAAEBAQQBAQYABgETAAEBHwABAQEEAQEGAAYBEQABAQMAAgEBAAEBAQMEBAEDAQEBAAMBDAABAUEAAQEdAAEBAQQBAQYABgFyAAEB/wD/AP8A/wAgAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}},"vfx_silver_reabsorb":{"schemaVersion":"vfx-asset/1","id":"vfx_silver_reabsorb","label":"Silver Reabsorb Filaments","frameDurationMs":70,"loop":true,"cell":32,"strip":{"width":128,"height":32,"transparentIndex":0,"palette":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"indices":"1gAEAVsABAEcAAEBAgICBAEBHAAEARsABAEaAAEBAgICBAEBGwABAQICAQYBBAEBGwABAQICAgQBARkAAQECAgIEAQEZAAEBAgIBBgEEAQEJAAMBDQADAQICAQYBBAEBGwABAQICAQYBBAEBGQABAQICAQYBBAEBBwADAQ0AAwECAgEGAQQBAQgAAQEDAgEBCwABAQUCAQYBBAEBCQADAQ0AAwECAgEGAQQBAQcAAwENAAMBAgIBBgEEAQEGAAEBAwIBAQsAAQEFAgEGAQQBAQgAAQEDAgQBBwACAQUCAgQBAQgAAQEDAgEBCwABAQUCAQYBBAEBBgABAQMCAQELAAEBBQIBBgEEAQEGAAEBAwIEAQcAAgEFAgIEAQEJAAMBAgMCBAEBBQABAQUCAgMCAQkAAQEDAgQBBwACAQUCAgQBAQYAAQEDAgQBBwACAQUCAgQBAQcAAwECAwIEAQEFAAEBBQICAwIBDAABAQIDAQYBBAMBAgACAQUCAgMBAQsAAwECAwIEAQEFAAEBBQICAwIBCAADAQIDAgQBAQUAAQEFAgIDAgEKAAEBAgMBBgEEAwECAAIBBQICAwEBDgACAQICAwQCAQICBQMCAQ4AAQECAwEGAQQDAQIAAgEFAgIDAQELAAEBAgMBBgEEAwECAAIBBQICAwEBDAACAQICAwQCAQICBQMCARAAAQECAgIGAQQCAQICBQMBARAAAgECAgMEAgECAgUDAgENAAIBAgIDBAIBAgIFAwIBDgABAQICAgYBBAIBAgIFAwEBEQABAQICAgYBBAIBAgIFAwEBEQABAQICAgYBBAIBAgIFAwEBDwABAQICAgYBBAIBAgIFAwEBDwABAQICAgYBBAIBAgIFAwEBEgACAQUDAQYBBAUBEgABAQICAgYBBAIBAgIFAwEBDwABAQICAgYBBAIBAgIFAwEBEAACAQUDAQYBBAUBDAAFAQMAAQEFAwIEAQEBAAwBCgACAQUDAQYBBAUBEQACAQUDAQYBBAUBCgAFAQMAAQEFAwIEAQEBAAwBAgABAQUCAQECAAEBAQQDBgEEAgEBAAEBBQICAwUEAQECAAUBAwABAQUDAgQBAQEADAEBAAUBAwABAQUDAgQBAQEADAEBAAUCAQECAAEBAQQDBgEEAgEBAAEBBQICAwUEAQEBAAEBBQIBAQEAAgEBBAMGAQQEAQUCAgMFBAEBAQABAQUCAQECAAEBAQQDBgEEAgEBAAEBBQICAwUEAQEFAgEBAgABAQEEAwYBBAIBAQABAQUCAgMFBAEBBQIBAQEAAgEBBAMGAQQEAQUCAgMFBAEBAgAFAQEAAQECAgUGBAQMAQIAAQEFAgEBAQACAQEEAwYBBAQBBQICAwUEAQEFAgEBAQACAQEEAwYBBAQBBQICAwUEBgEBAAEBAgIFBgQEDAEJAAEBAgIHBgIEAQEOAAUBAQABAQICBQYEBAwBAQAFAQEAAQECAgUGBAQMAQcAAQECAgcGAgQBARUAAgEDAgIDAQYBBAIBFQABAQICBwYCBAEBEgABAQICBwYCBAEBEwACAQMCAgMBBgEEAgEXAAEBAwICAwEGAQQBARcAAgEDAgIDAQYBBAIBFAACAQMCAgMBBgEEAgEVAAEBAwICAwEGAQQBARUABAEDAgIDAgQFARQAAQEDAgIDAQYBBAEBFgABAQMCAgMBBgEEAQETAAQBAwICAwIEBQEQAAEBBAIDAwQBAgIDBAEBEAAEAQMCAgMCBAUBDwAEAQMCAgMCBAUBDgABAQQCAwMEAQICAwQBAQ0AAwEEAgMDAQECAAEBAgICBgEEAgEOAAEBBAIDAwQBAgIDBAEBDQABAQQCAwMEAQICAwQBAQsAAwEEAgMDAQECAAEBAgICBgEEAgELAAEBAwIBBgEEBQEDAAEBBQICAwEBCwADAQQCAwMBAQIAAQECAgIGAQQCAQoAAwEEAgMDAQECAAEBAgICBgEEAgEJAAEBAwIBBgEEBQEDAAEBBQICAwEBCgABAQMCAgQBAQcAAQEFAgIDAgEJAAEBAwIBBgEEBQEDAAEBBQICAwEBCAABAQMCAQYBBAUBAwABAQUCAgMBAQgAAQEDAgIEAQEHAAEBBQICAwIBCgAFAQkABQECAgIEAQEIAAEBAwICBAEBBwABAQUCAgMCAQcAAQEDAgIEAQEHAAEBBQICAwIBCAAFAQkABQECAgIEAQEbAAEBAgIBBgEEAQEJAAUBCQAFAQICAgQBAQcABQEJAAUBAgICBAEBGQABAQICAQYBBAEBGwABAQICAgQBARsAAQECAgEGAQQBARkAAQECAgEGAQQBARkAAQECAgIEAQEcAAQBHAABAQICAgQBARkAAQECAgIEAQEaAAQBPgAEARsABAHmAA==","codec":"rle-b64/1","groups":["outline","outline","glow","glow","glow","core","core","accent"],"luts":{"original":[[0,0,0],[22,24,32],[70,78,92],[130,142,160],[190,202,220],[232,240,250],[255,255,255],[140,200,255]],"ember":[[0,0,0],[28,12,20],[90,28,38],[190,62,38],[244,128,52],[255,220,150],[255,255,255],[255,190,70]],"frost":[[0,0,0],[10,18,38],[26,70,120],[44,140,190],[92,220,240],[200,250,255],[255,255,255],[170,160,255]],"forest":[[0,0,0],[10,24,20],[28,74,54],[50,132,86],[110,196,120],[214,255,214],[255,255,255],[236,214,104]]}}}}};
+  const VFX_BANK = INLINED_VFX_BANK && typeof INLINED_VFX_BANK === 'object' && INLINED_VFX_BANK.schemaVersion === 'vfx-bank/1'
+    ? INLINED_VFX_BANK
+    : null;
 
   const els = {
     viewer: document.getElementById('viewer'),
     fileName: document.getElementById('file-name'),
-    sub: document.getElementById('rig-sub'),
     status: document.getElementById('status'),
     stage: document.getElementById('stage'),
-    error: document.getElementById('error'),
     canvas: document.getElementById('canvas'),
-    timeline: document.getElementById('timeline'),
-    frameLabel: document.getElementById('frame-label'),
-    action: document.getElementById('action'),
-    direction: document.getElementById('direction'),
-    lut: document.getElementById('lut'),
-    outfit: document.getElementById('outfit'),
-    scale: document.getElementById('scale'),
+    backdropGroup: document.getElementById('backdrop-group'),
+    backdropDarkroom: document.getElementById('backdrop-darkroom'),
+    backdropPaper: document.getElementById('backdrop-paper'),
+    backdropAlpha: document.getElementById('backdrop-alpha'),
+    zoomOut: document.getElementById('zoom-out'),
+    zoomAuto: document.getElementById('zoom-auto'),
+    zoomIn: document.getElementById('zoom-in'),
+    zoomLabel: document.getElementById('zoom-label'),
+    prevFrame: document.getElementById('prev-frame'),
     play: document.getElementById('play'),
     step: document.getElementById('step'),
-    metadata: document.getElementById('metadata'),
-    snippetHtml: document.getElementById('snippet-html'),
-    snippetJs: document.getElementById('snippet-js'),
-    copySnippet: document.getElementById('copy-snippet'),
-    copyStatus: document.getElementById('copy-status'),
+    flip: document.getElementById('flip'),
+    frameLabel: document.getElementById('frame-label'),
+    error: document.getElementById('error'),
+    timeline: document.getElementById('timeline'),
+    motionGroup: document.getElementById('motion-group'),
+    actionToggle: document.getElementById('action-toggle'),
+    actionStatic: document.getElementById('action-static'),
+    actionMenu: document.getElementById('action-menu'),
+    directionGroup: document.getElementById('direction-group'),
+    compass: document.getElementById('compass'),
+    paletteGroup: document.getElementById('palette-group'),
+    outfitGroup: document.getElementById('outfit-group'),
+    outfit: document.getElementById('outfit'),
+    weaponToggle: document.getElementById('weapon-toggle'),
+    weaponLabel: document.getElementById('weapon-label'),
+    headgearToggle: document.getElementById('headgear-toggle'),
+    headgearLabel: document.getElementById('headgear-label'),
+    vfxToggle: document.getElementById('vfx-toggle'),
+    vfxLabel: document.getElementById('vfx-label'),
+    headgearReason: document.getElementById('headgear-reason'),
+    conflictBanner: document.getElementById('conflict-banner'),
+    conflictTitle: document.getElementById('conflict-title'),
+    conflictDetail: document.getElementById('conflict-detail'),
+    reloadFile: document.getElementById('reload-file'),
+    saveBar: document.getElementById('save-bar'),
+    dirtyDot: document.getElementById('dirty-dot'),
+    dirtyLabel: document.getElementById('dirty-label'),
     save: document.getElementById('save-outfit'),
     saveStatus: document.getElementById('save-status'),
+    scrim: document.getElementById('overlay-scrim'),
+    detailsToggle: document.getElementById('details-toggle'),
+    detailsPopover: document.getElementById('details-popover'),
+    detailsTitle: document.getElementById('details-title'),
+    detailsClose: document.getElementById('details-close'),
+    detailsSpecs: document.getElementById('details-specs'),
+    detailsShortcuts: document.getElementById('details-shortcuts'),
+    codeToggle: document.getElementById('code-toggle'),
+    codeDrawerEl: document.getElementById('code-drawer'),
+    codeTabs: {
+      html: document.getElementById('code-tab-html'),
+      js: document.getElementById('code-tab-js'),
+      react: document.getElementById('code-tab-react'),
+    },
+    codeClose: document.getElementById('code-close'),
+    codePath: document.getElementById('code-path'),
+    codeSnippet: document.getElementById('code-snippet'),
+    codeStatus: document.getElementById('code-status'),
+    codeCopy: document.getElementById('code-copy'),
+    toast: document.getElementById('toast'),
   };
+
+  const navLike = typeof navigator !== 'undefined' ? navigator : undefined;
+  const i18n = UI.createI18n({ navigatorLike: navLike });
+  const t = (key, vars) => i18n.t(key, vars);
+  const zh = () => i18n.locale === 'zh-CN';
+  const stageModel = UI.createStageModel({ theme: 'dark' });
+  const codeDrawer = UI.createCodeDrawer();
+  const detailsPopover = UI.createDetailsPopover();
+  const bridge = UI.createBridge({ idPrefix: 'pxs-file', window: window });
+
+  let player = null;
+  let lastFrame = { index: 0, count: 1 };
+  let toastTimer = 0;
 
   const state = {
     pendingFile: null,
@@ -524,108 +688,59 @@ globalThis.PXSPlayer = PXSStudioUI;
     writeCapable: false,
     fileBytes: 0,
     timelineCount: 0,
-    snippet: null,
+    conflict: false,
+    saving: false,
+    reloading: false,
+    actionMenuOpen: false,
   };
-  let player = null;
 
-  // Host bridge (JSON-RPC 2.0 over postMessage).
-  const pending = new Map();
-  let nextId = 1;
-
-  function post(message) {
-    window.parent.postMessage(message, '*');
+  function setAttr(el, name, value) {
+    if (el && typeof el.setAttribute === 'function') el.setAttribute(name, String(value));
   }
 
-  function request(method, params) {
-    const id = nextId++;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error('Host request timed out: ' + method));
-      }, REQUEST_TIMEOUT_MS);
-      pending.set(id, {
-        resolve: (value) => { clearTimeout(timer); resolve(value); },
-        reject: (error) => { clearTimeout(timer); reject(error); },
-      });
-      post({ jsonrpc: '2.0', id, method, params });
+  function clearNode(node) {
+    if (node) node.replaceChildren();
+  }
+
+  function sendSizeChanged() {
+    const rect = els.viewer && typeof els.viewer.getBoundingClientRect === 'function'
+      ? els.viewer.getBoundingClientRect()
+      : { width: 680, height: 760 };
+    bridge.sendSizeChanged(rect.width || 680, rect.height || 760);
+  }
+
+  let sizeRaf = 0;
+  function scheduleSizeChanged() {
+    if (sizeRaf || typeof requestAnimationFrame !== 'function') return;
+    sizeRaf = requestAnimationFrame(() => {
+      sizeRaf = 0;
+      sendSizeChanged();
     });
   }
 
-  function notify(method, params) {
-    post({ jsonrpc: '2.0', method, params });
-  }
-
-  window.addEventListener('message', (event) => {
-    const data = event.data;
-    if (!data || typeof data !== 'object' || data.jsonrpc !== '2.0') return;
-    if (data.id !== undefined && data.id !== null && pending.has(data.id)) {
-      const entry = pending.get(data.id);
-      pending.delete(data.id);
-      if (data.error) {
-        entry.reject(new Error(String(data.error.message || 'Host error')));
-      } else {
-        entry.resolve(data.result);
-      }
-      return;
-    }
-    const method = data.method;
-    const params = data.params && typeof data.params === 'object' ? data.params : {};
-    if (method === 'ui/notifications/tool-input') {
-      const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
-      adoptFile(args.file, 'input');
-    } else if (method === 'ui/notifications/tool-result') {
-      const sc = params.structuredContent && typeof params.structuredContent === 'object' ? params.structuredContent : {};
-      adoptFile(sc.file, 'result');
-    } else if (method === 'ui/notifications/host-context-changed') {
-      applyHostContext(params);
-    }
-  });
-
-  function applyHostContext(context) {
-    if (!context || typeof context !== 'object') return;
-    if (context.theme === 'dark' || context.theme === 'light') {
-      document.documentElement.dataset.theme = context.theme;
-    }
-    const styles = context.styles;
-    const variables = styles && styles.variables && typeof styles.variables === 'object' ? styles.variables : null;
-    if (variables) {
-      for (const key of Object.keys(variables)) {
-        if (key.indexOf('--') === 0) {
-          document.documentElement.style.setProperty(key, String(variables[key]));
-        }
-      }
-    }
-    const resources = context[RESOURCES_EXTENSION];
-    if (resources && typeof resources === 'object') {
-      state.writeCapable = Boolean(resources.write);
-    }
-    updateSaveAvailability();
-  }
-
-  function updateSaveAvailability() {
-    const enabled = state.writeCapable;
-    els.save.hidden = !enabled;
-    els.save.disabled = !enabled || !state.rig;
-  }
-
   function setStatus(text, isError) {
-    els.status.textContent = text;
+    els.status.textContent = text || '';
     els.status.classList.toggle('error', Boolean(isError));
   }
 
-  function safeIdentifier(value, max) {
-    const text = String(value == null ? '' : value).replace(/[\\u0000-\\u001f\\u007f]+/g, ' ').replace(/\\s+/g, ' ').trim();
-    return text.length > max ? text.slice(0, max - 3) + '...' : text;
+  function showToast(message) {
+    els.toast.textContent = message;
+    els.toast.hidden = false;
+    if (toastTimer && typeof clearTimeout === 'function') clearTimeout(toastTimer);
+    if (typeof setTimeout === 'function') {
+      toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2400);
+    }
   }
 
   function setError(message) {
     state.errored = true;
     state.loaded = false;
+    state.conflict = false;
     els.stage.hidden = true;
     els.error.hidden = false;
     els.error.textContent = message;
-    setStatus(message, true);
-    updateSaveAvailability();
+    setStatus('', false);
+    renderSaveBar();
     scheduleSizeChanged();
   }
 
@@ -636,83 +751,585 @@ globalThis.PXSPlayer = PXSStudioUI;
     els.stage.hidden = false;
   }
 
-  function sendSizeChanged() {
-    const rect = els.viewer.getBoundingClientRect();
-    const width = Math.ceil(rect.width) || Math.ceil(document.documentElement.scrollWidth) || 360;
-    const height = Math.ceil(rect.height) || Math.ceil(document.body.scrollHeight) || 240;
-    notify('ui/notifications/size-changed', { width, height });
+  function normalizeOutfit(value) {
+    return value && value !== 'base' && value !== 'none' ? String(value) : '';
   }
 
-  let sizeRaf = 0;
-  function scheduleSizeChanged() {
-    if (sizeRaf) return;
-    sizeRaf = requestAnimationFrame(() => {
-      sizeRaf = 0;
-      sendSizeChanged();
-    });
+  function isDirtyOutfit() {
+    if (!state.rig || !player) return false;
+    const current = normalizeOutfit(player.resolvedOutfit());
+    const savedDefault = normalizeOutfit(typeof state.rig.defaultOutfit === 'string' ? state.rig.defaultOutfit : '');
+    return current !== savedDefault;
   }
 
-  function startBridge() {
-    const initPromise = request('ui/initialize', {
-      protocolVersion: PROTOCOL_VERSION,
-      appInfo: { name: 'pxs-file-viewer', version: __PXS_VERSION__ },
-      appCapabilities: { availableDisplayModes: ['inline', 'fullscreen', 'pip'] },
-    }).then((result) => {
-      if (result && result.hostContext) applyHostContext(result.hostContext);
-      notify('ui/notifications/initialized', {});
-      state.ready = true;
-      sendSizeChanged();
-      maybeLoad();
-      return result;
-    }).catch((error) => {
-      setError('Host bridge unavailable: ' + (error && error.message ? error.message : 'unknown error'));
-      return null;
-    });
+  function renderSaveBar() {
+    const loadedOk = Boolean(state.rig && state.loaded && !state.errored);
+    const dirty = loadedOk && isDirtyOutfit();
+    els.conflictBanner.hidden = !state.conflict;
+    els.conflictTitle.textContent = t('conflictTitle');
+    els.reloadFile.textContent = t('reloadFile');
+    els.reloadFile.disabled = state.reloading;
+    els.saveBar.hidden = !loadedOk || state.conflict;
+    els.dirtyDot.hidden = !dirty;
+    els.dirtyLabel.textContent = dirty ? t('dirtyOutfitLabel') : t('defaultOutfitClean');
+    const canSave = loadedOk && !state.conflict && state.writeCapable && dirty;
+    els.save.hidden = !canSave;
+    els.save.disabled = !canSave || state.saving;
+    els.save.textContent = state.saving ? t('saving') : t('saveDefaultOutfit');
+  }
 
-    if (typeof ResizeObserver === 'function') {
-      const observer = new ResizeObserver(() => scheduleSizeChanged());
-      observer.observe(els.viewer);
+  function codeInput() {
+    const rig = state.rig;
+    const fileName = state.pendingFile && typeof state.pendingFile.name === 'string' ? state.pendingFile.name : undefined;
+    return {
+      rig,
+      id: rig && rig.id ? UI.sanitizeIdentifier(rig.id, 64) : undefined,
+      action: state.actionName || 'idle',
+      direction: state.directionKey || undefined,
+      palette: state.lut || 'original',
+      outfit: player ? (player.resolvedOutfit() || 'none') : undefined,
+      scale: player && Number.isFinite(Number(player.scale)) ? player.scale : 1,
+      fileName,
+      file: state.pendingFile || undefined,
+      rigId: fileName || (rig && rig.id) || 'rig',
+    };
+  }
+
+  function renderCode() {
+    const tabs = codeDrawer.tabs(i18n.locale);
+    for (const tab of tabs) {
+      const btn = els.codeTabs[tab.id];
+      if (!btn) continue;
+      btn.textContent = tab.label;
+      btn.setAttribute('aria-selected', String(tab.active));
     }
-    window.addEventListener('resize', scheduleSizeChanged);
-
-    setTimeout(() => {
-      if (state.ready && !state.pendingFile && !state.loading && !state.loaded && !state.errored) {
-        setError('Missing file: no file information was provided by the host.');
-      }
-    }, 1500);
-
-    return initPromise;
-  }
-
-  startBridge();
-
-  function adoptFile(raw, kind) {
-    if (!raw || typeof raw !== 'object') return;
-    if (typeof raw.name !== 'string' || raw.name.length === 0 || typeof raw.resourceUri !== 'string' || raw.resourceUri.length === 0) {
-      setError('Missing file: file name and ' + FILE_URI_PREFIX + ' resourceUri are required.');
+    els.codeCopy.textContent = t('copy');
+    if (!state.rig) {
+      els.codePath.textContent = '';
+      els.codeSnippet.textContent = '';
       return;
     }
-    const file = { name: raw.name, resourceUri: raw.resourceUri };
-    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri) {
-      // Ignore redundant same-URI delivery while loading or a repeat tool-result
-      // after settling; a fresh tool-input is an explicit reopen.
-      if (state.loading) return;
-      if (kind === 'result' && state.loaded && !state.errored && state.rawText !== null) return;
+    const snippets = codeDrawer.snippets(codeInput());
+    els.codePath.textContent = snippets.src;
+    els.codeSnippet.textContent = snippets[codeDrawer.activeTab];
+  }
+
+  function renderDetails() {
+    els.detailsTitle.textContent = t('details');
+    clearNode(els.detailsSpecs);
+    clearNode(els.detailsShortcuts);
+    if (!state.rig) return;
+    const specs = UI.buildDetailsSpecs({
+      rig: state.rig,
+      fileName: state.pendingFile ? state.pendingFile.name : undefined,
+      file: state.pendingFile || undefined,
+      bytes: state.fileBytes,
+      locale: i18n.locale,
+    });
+    for (const spec of specs) {
+      const item = document.createElement('div');
+      item.className = 'spec-item';
+      item.setAttribute('data-spec', spec.key);
+      const dt = document.createElement('dt');
+      dt.className = 'spec-key';
+      dt.textContent = spec.label;
+      const dd = document.createElement('dd');
+      dd.className = 'spec-val';
+      dd.style.margin = '0';
+      dd.textContent = spec.value;
+      UI.markUntranslated(dd);
+      item.appendChild(dt);
+      item.appendChild(dd);
+      els.detailsSpecs.appendChild(item);
     }
-    state.loadToken += 1;
-    state.pendingFile = file;
+    const title = document.createElement('div');
+    title.className = 'shortcuts-title';
+    title.textContent = t('shortcutsTitle');
+    els.detailsShortcuts.appendChild(title);
+    for (const hint of UI.buildShortcutHints(i18n.locale)) {
+      const row = document.createElement('div');
+      row.className = 'shortcut-row';
+      const keys = document.createElement('span');
+      keys.className = 'kbd';
+      keys.textContent = hint.keys.join(' ');
+      UI.markUntranslated(keys);
+      const label = document.createElement('span');
+      label.textContent = hint.label;
+      row.appendChild(keys);
+      row.appendChild(label);
+      els.detailsShortcuts.appendChild(row);
+    }
+  }
+
+  function renderOverlays() {
+    els.scrim.hidden = !(detailsPopover.isOpen || codeDrawer.isOpen || state.actionMenuOpen);
+    els.detailsPopover.hidden = !detailsPopover.isOpen;
+    els.detailsToggle.setAttribute('aria-expanded', String(detailsPopover.isOpen));
+    els.codeDrawerEl.hidden = !codeDrawer.isOpen;
+    els.codeToggle.setAttribute('aria-expanded', String(codeDrawer.isOpen));
+    if (detailsPopover.isOpen) renderDetails();
+    renderCode();
+    scheduleSizeChanged();
+  }
+
+  function closeFloatingPanels() {
+    detailsPopover.close();
+    codeDrawer.close();
+    if (state.actionMenuOpen) {
+      state.actionMenuOpen = false;
+      renderActionMenu();
+    }
+    renderOverlays();
+  }
+
+  function updatePlayLabel() {
+    if (!player) return;
+    els.play.textContent = player.playing ? t('pause') : t('play');
+    els.play.setAttribute('aria-label', player.playing ? t('pause') : t('play'));
+    els.flip.setAttribute('aria-pressed', String(Boolean(player.flipped)));
+  }
+
+  function setTimelineActive(index) {
+    const children = els.timeline.children || [];
+    for (let i = 0; i < children.length; i++) {
+      if (!children[i]) continue;
+      children[i].classList.toggle('active', i === index);
+      if (i === index) setAttr(children[i], 'aria-current', 'step');
+      else if (typeof children[i].removeAttribute === 'function') children[i].removeAttribute('aria-current');
+    }
+  }
+
+  function renderTimeline(count) {
+    state.timelineCount = count;
+    clearNode(els.timeline);
+    for (let index = 0; index < count; index++) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'timeline-frame';
+      button.textContent = String(index + 1);
+      button.setAttribute('aria-label', t('frameOf', { i: index + 1, n: count }));
+      button.addEventListener('click', () => {
+        if (!player) return;
+        try {
+          player.seekFrame(index);
+          updatePlayLabel();
+          lastFrame = { index: player.currentFrameIndex(), count: player.frameCount() };
+          els.frameLabel.textContent = t('frameOf', { i: lastFrame.index + 1, n: lastFrame.count });
+          setTimelineActive(lastFrame.index);
+        } catch (error) {
+          setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
+        }
+      });
+      els.timeline.appendChild(button);
+    }
+  }
+
+  function onPlayerFrame(index, count) {
+    lastFrame = { index, count };
+    if (state.timelineCount !== count || (els.timeline.children || []).length !== count) renderTimeline(count);
+    els.frameLabel.textContent = t('frameOf', { i: index + 1, n: count });
+    setTimelineActive(index);
+    if (player) els.play.textContent = player.playing ? t('pause') : t('play');
+  }
+
+  function computeFitScale(rig) {
+    try {
+      const vp = UI.computeViewport(rig);
+      const rect = els.stage && typeof els.stage.getBoundingClientRect === 'function'
+        ? els.stage.getBoundingClientRect()
+        : { width: 0, height: 0 };
+      const stageW = rect.width && rect.width > 120 ? rect.width : 680;
+      const stageH = rect.height && rect.height > 120 ? rect.height : 520;
+      const byW = Math.floor((stageW - 64) / Math.max(1, vp.viewportW));
+      const byH = Math.floor((stageH * 0.68) / Math.max(1, vp.viewportH));
+      return Math.max(1, Math.min(8, Math.min(byW, byH) || 1));
+    } catch {
+      return 2;
+    }
+  }
+
+  function positionCanvasOnBaseline(baseline) {
+    if (!els.canvas || !els.canvas.style || !baseline || !player) return;
+    const rect = els.stage && typeof els.stage.getBoundingClientRect === 'function'
+      ? els.stage.getBoundingClientRect()
+      : { height: 0 };
+    els.canvas.style.position = 'absolute';
+    els.canvas.style.left = '50%';
+    els.canvas.style.transform = 'translateX(-50%)';
+    const stageH = els.stage.clientHeight || rect.height;
+    if (stageH > 0) {
+      const groundY = (baseline.footPct / 100) * stageH;
+      els.canvas.style.top = Math.round(groundY - baseline.footY * player.scale) + 'px';
+    }
+  }
+
+  function applyStageMaterial() {
+    const baseline = state.rig
+      ? UI.computeShoeSoleBaseline(state.rig, {
+          actionName: state.actionName,
+          directionName: state.directionKey,
+          outfitName: player ? player.requestedOutfit : undefined,
+          lutName: state.lut,
+        })
+      : undefined;
+    UI.applyStageToElement(els.stage, stageModel.material, baseline);
+    if (baseline) positionCanvasOnBaseline(baseline);
+    const current = stageModel.material;
+    const map = [
+      [els.backdropDarkroom, 'darkroom', 'bdDarkroom'],
+      [els.backdropPaper, 'paper', 'bdPaper'],
+      [els.backdropAlpha, 'alpha', 'bdAlpha'],
+    ];
+    for (const [btn, mat, key] of map) {
+      btn.setAttribute('aria-pressed', String(current === mat));
+      btn.setAttribute('aria-label', t(key));
+      btn.title = t(key);
+    }
+    els.backdropGroup.setAttribute('aria-label', t('backdrop'));
+    setAttr(els.zoomLabel, 'aria-label', t('zoomAuto'));
+  }
+
+  function renderActionControl() {
+    const motion = UI.buildMotionModel(state.rig, { actionName: state.actionName, locale: i18n.locale });
+    if (motion.kind === 'static') {
+      els.actionToggle.hidden = true;
+      els.actionStatic.hidden = false;
+      els.actionStatic.textContent = motion.label;
+      state.actionMenuOpen = false;
+    } else if (motion.kind === 'menu') {
+      els.actionToggle.hidden = false;
+      els.actionStatic.hidden = true;
+      els.actionToggle.textContent = UI.actionDisplayName(state.actionName || motion.groups[0].items[0].id, i18n.locale);
+      els.actionToggle.setAttribute('aria-label', t('switchAction'));
+      els.actionToggle.title = t('switchAction');
+    } else {
+      els.actionToggle.hidden = true;
+      els.actionStatic.hidden = true;
+    }
+    els.motionGroup.hidden = motion.kind === 'hidden';
+    renderActionMenu(motion);
+  }
+
+  function renderActionMenu(motionModel) {
+    const motion = motionModel || UI.buildMotionModel(state.rig, { actionName: state.actionName, locale: i18n.locale });
+    els.actionMenu.hidden = !state.actionMenuOpen || motion.kind !== 'menu';
+    els.actionToggle.setAttribute('aria-expanded', String(state.actionMenuOpen && motion.kind === 'menu'));
+    clearNode(els.actionMenu);
+    if (!state.actionMenuOpen || motion.kind !== 'menu') return;
+    els.actionMenu.setAttribute('aria-label', t('motion'));
+    for (const group of motion.groups) {
+      if (motion.grouped) {
+        const heading = document.createElement('div');
+        heading.className = 'menu-group-label';
+        heading.setAttribute('data-group', group.id);
+        heading.textContent = group.label;
+        els.actionMenu.appendChild(heading);
+      }
+      for (const item of group.items) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'menu-item';
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('data-action', item.id);
+        btn.setAttribute('aria-selected', String(item.id === state.actionName));
+        btn.textContent = item.label;
+        btn.addEventListener('click', () => {
+          state.actionMenuOpen = false;
+          applyPlayerChange(() => player.selectAction(item.id));
+          renderOverlays();
+        });
+        els.actionMenu.appendChild(btn);
+      }
+    }
+  }
+
+  function renderDirectionControl() {
+    const dirs = player ? player.directions() : [];
+    const model = UI.buildCompassModel(dirs, player ? player.directionKey : state.directionKey);
+    els.directionGroup.hidden = model.hidden;
+    els.compass.setAttribute('aria-label', t('direction'));
+    if (model.hidden) {
+      clearNode(els.compass);
+      return;
+    }
+    const existing = els.compass.children || [];
+    if (existing.length !== model.cells.length) clearNode(els.compass);
+    for (let i = 0; i < model.cells.length; i++) {
+      const cell = model.cells[i];
+      let node = els.compass.children[i] || null;
+      if (cell.center || cell.key === null) {
+        if (!node || node.tagName !== 'SPAN') {
+          const dot = document.createElement('span');
+          dot.className = 'pxs-compass-center';
+          dot.setAttribute('aria-hidden', 'true');
+          if (node) els.compass.replaceChild(dot, node); else els.compass.appendChild(dot);
+          node = dot;
+        }
+        continue;
+      }
+      let btn = node && node.tagName === 'BUTTON' ? node : null;
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pxs-compass-cell';
+        const key = cell.key;
+        btn.addEventListener('click', () => {
+          if (!btn.disabled) applyPlayerChange(() => player.selectDirection(key));
+        });
+        if (node) els.compass.replaceChild(btn, node); else els.compass.appendChild(btn);
+      }
+      btn.setAttribute('data-dir', cell.key);
+      btn.textContent = cell.key;
+      btn.disabled = cell.disabled;
+      btn.setAttribute('aria-pressed', String(cell.available && player && cell.key === player.directionKey));
+      btn.setAttribute('aria-label', cell.available ? t('direction') + ' ' + cell.key : cell.key);
+      UI.markUntranslated(btn);
+    }
+  }
+
+  function renderPalette() {
+    if (!state.rig) return;
+    const keys = UI.availablePaletteKeys(state.rig);
+    els.paletteGroup.setAttribute('aria-label', t('palette'));
+    const existing = els.paletteGroup.children || [];
+    const reusable = existing.length === keys.length && keys.every((key, i) => existing[i].dataset && existing[i].dataset.palette === key);
+    if (!reusable) clearNode(els.paletteGroup);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const label = UI.paletteDisplayName(key, i18n.locale);
+      let btn = reusable ? existing[i] : null;
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pxs-pill palette-btn';
+        btn.id = 'palette-btn-' + key;
+        btn.setAttribute('data-palette', key);
+        btn.addEventListener('click', () => applyPlayerChange(() => player.selectLut(key)));
+        els.paletteGroup.appendChild(btn);
+      }
+      btn.setAttribute('aria-pressed', String(state.lut === key));
+      btn.setAttribute('aria-label', t('palette') + ': ' + label);
+      btn.title = label;
+      const dotsWrap = document.createElement('span');
+      dotsWrap.className = 'pxs-swatch-dots';
+      dotsWrap.setAttribute('aria-hidden', 'true');
+      const swatches = UI.extractPaletteSwatches(state.rig, {
+        actionName: state.actionName,
+        directionName: state.directionKey,
+        outfitName: player ? player.requestedOutfit : undefined,
+        lutName: key,
+      });
+      for (const rgb of swatches) {
+        const dot = document.createElement('i');
+        dot.style.background = UI.rgbToCss(rgb);
+        dot.setAttribute('data-rgb', rgb.join(','));
+        dotsWrap.appendChild(dot);
+      }
+      btn.replaceChildren(dotsWrap);
+    }
+  }
+
+  function syncOutfitOptions() {
+    const gate = UI.buildOutfitGate(state.rig, {
+      outfitName: state.outfit || undefined,
+      locale: i18n.locale,
+    });
+    els.outfitGroup.hidden = !gate.visible;
+    els.outfit.setAttribute('aria-label', t('outfit'));
+    clearNode(els.outfit);
+    if (!gate.visible) {
+      state.outfit = '';
+      return;
+    }
+    for (const choice of gate.options) {
+      const option = document.createElement('option');
+      option.value = choice.id === '' ? 'base' : choice.id;
+      option.textContent = choice.label;
+      els.outfit.appendChild(option);
+    }
+    const resolved = player ? player.resolvedOutfit() : '';
+    const selected = state.outfit === 'base'
+      ? 'base'
+      : (state.outfit && gate.options.some((o) => o.id === state.outfit) ? state.outfit : (resolved || 'base'));
+    state.outfit = selected;
+    els.outfit.value = selected;
+  }
+
+  function renderLayerToggles() {
+    const gating = UI.buildCapabilityGating(state.rig, {
+      actionName: state.actionName,
+      directionName: state.directionKey,
+      outfitName: state.outfit || undefined,
+      locale: i18n.locale,
+    });
+    els.weaponLabel.textContent = t('weapon');
+    els.headgearLabel.textContent = t('headgear');
+    els.vfxLabel.textContent = t('vfx');
+
+    els.weaponToggle.hidden = !gating.weapon.visible;
+    els.weaponToggle.disabled = false;
+    els.weaponToggle.setAttribute('aria-pressed', String(Boolean(player && player.showWeapon)));
+    els.weaponToggle.setAttribute('aria-label', t('weapon'));
+    els.weaponToggle.title = t('weapon');
+
+    if (gating.headgear.forceOff && player) player.setShowHeadgear(false);
+    els.headgearToggle.hidden = !gating.headgear.visible;
+    els.headgearToggle.disabled = gating.headgear.disabled;
+    els.headgearToggle.setAttribute('aria-pressed', String(Boolean(player && player.showHeadgear) && !gating.headgear.forceOff));
+    els.headgearToggle.setAttribute('aria-label', t('headgear'));
+    els.headgearToggle.title = gating.headgear.tip || t('headgear');
+    els.headgearReason.hidden = !gating.headgear.disabled;
+    els.headgearReason.textContent = gating.headgear.disabled ? gating.headgear.reasonText : '';
+
+    els.vfxToggle.hidden = !gating.vfx.visible;
+    els.vfxToggle.disabled = false;
+    els.vfxToggle.setAttribute('aria-pressed', String(Boolean(player && player.showVfx)));
+    els.vfxToggle.setAttribute('aria-label', t('vfx'));
+    els.vfxToggle.title = gating.vfx.tip;
+  }
+
+  function renderText() {
+    document.documentElement.lang = i18n.locale;
+    els.detailsToggle.textContent = 'ⓘ ' + t('details');
+    els.detailsToggle.setAttribute('aria-label', t('details'));
+    els.codeToggle.textContent = t('getCode');
+    els.codeToggle.setAttribute('aria-label', t('getCode'));
+    els.detailsClose.setAttribute('aria-label', t('close'));
+    els.codeClose.setAttribute('aria-label', t('close'));
+    els.zoomOut.setAttribute('aria-label', t('zoomOut'));
+    els.zoomOut.title = t('zoomOut');
+    els.zoomIn.setAttribute('aria-label', t('zoomIn'));
+    els.zoomIn.title = t('zoomIn');
+    els.zoomAuto.setAttribute('aria-label', t('zoomAuto'));
+    els.zoomAuto.title = t('zoomAuto');
+    els.prevFrame.setAttribute('aria-label', t('prevFrame'));
+    els.prevFrame.title = t('prevFrame');
+    els.step.setAttribute('aria-label', t('nextFrame'));
+    els.step.title = t('nextFrame');
+    els.flip.setAttribute('aria-label', t('flip'));
+    els.flip.title = t('flip');
+    els.canvas.setAttribute('aria-label', 'PXS-Rig canvas');
+    els.timeline.setAttribute('aria-label', zh() ? '帧时间轴' : 'Timeline');
+    els.frameLabel.textContent = t('frameOf', { i: lastFrame.index + 1, n: lastFrame.count });
+    applyStageMaterial();
+    if (state.rig) {
+      renderActionControl();
+      renderDirectionControl();
+      renderPalette();
+      syncOutfitOptions();
+      renderLayerToggles();
+    }
+    updatePlayLabel();
+    renderCode();
+    renderDetails();
+    renderSaveBar();
+    renderOverlays();
+  }
+
+  function syncFromPlayer() {
+    if (!player) return;
+    state.actionName = player.actionName;
+    state.directionKey = player.directionKey;
+    state.lut = player.lut;
+  }
+
+  function refreshAfterPlayerChange() {
+    syncFromPlayer();
+    renderActionControl();
+    renderDirectionControl();
+    renderPalette();
+    syncOutfitOptions();
+    renderLayerToggles();
+    applyStageMaterial();
+    updatePlayLabel();
+    renderCode();
+    if (detailsPopover.isOpen) renderDetails();
+    renderSaveBar();
+    scheduleSizeChanged();
+  }
+
+  function applyPlayerChange(fn) {
+    if (!player) return;
+    try {
+      fn();
+      refreshAfterPlayerChange();
+    } catch (error) {
+      setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
+    }
+  }
+
+  function applyScale(scale) {
+    if (!player) return;
+    player.setScale(scale);
+    els.zoomLabel.textContent = String(player.scale) + '×';
+    applyStageMaterial();
+    renderCode();
+    scheduleSizeChanged();
+  }
+
+  function stopPlayerLoop() {
+    if (!player) return;
+    player.pause();
+    player.stop();
+  }
+
+  function renderRig(rig, file) {
+    state.rig = rig;
+    state.loaded = true;
     state.loading = false;
-    state.loaded = false;
-    state.rig = null;
-    state.rawText = null;
-    state.fileBytes = 0;
-    els.fileName.textContent = file.name;
+    state.outfit = '';
+    state.conflict = false;
     clearError();
-    maybeLoad();
+    const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
+    if (actions.length === 0) {
+      stopPlayerLoop();
+      state.loaded = false;
+      setError('Invalid rig schema: rig has no actions.');
+      return;
+    }
+    try {
+      if (!player) {
+        player = new PXSPlayer.RigPlayer(els.canvas, {
+          maxScale: 8,
+          minScale: 1,
+          vfxBank: VFX_BANK,
+          onFrame: onPlayerFrame,
+        });
+      } else {
+        player.stop();
+        player.vfxBank = VFX_BANK;
+      }
+      player.setRig(rig, { lutName: 'original' });
+      if (player.showWeapon) player.setShowWeapon(false);
+      if (player.showHeadgear) player.setShowHeadgear(false);
+      if (player.showVfx) player.setShowVfx(false);
+      applyScale(computeFitScale(rig));
+    } catch (error) {
+      stopPlayerLoop();
+      state.loaded = false;
+      setError('Failed to render ' + file.name + ': ' + (error && error.message ? error.message : 'decode failed'));
+      return;
+    }
+    syncFromPlayer();
+    els.fileName.textContent = file.name;
+    setStatus('', false);
+    els.saveStatus.textContent = '';
+    els.conflictDetail.textContent = '';
+    els.toast.hidden = true;
+    renderText();
+    renderTimeline(player.frameCount());
+    lastFrame = { index: player.currentFrameIndex(), count: player.frameCount() };
+    setTimelineActive(lastFrame.index);
+    els.frameLabel.textContent = t('frameOf', { i: lastFrame.index + 1, n: lastFrame.count });
+    player.play();
+    updatePlayLabel();
+    applyStageMaterial();
+    sendSizeChanged();
+    scheduleSizeChanged();
   }
 
   async function readFileText(uri) {
-    const result = await request('resources/read', { uri });
+    const result = await bridge.request('resources/read', { uri });
     const contents = result && Array.isArray(result.contents) ? result.contents : null;
     if (!contents || contents.length === 0) throw new Error('Missing file contents in resources/read response.');
     const content = contents[0];
@@ -730,6 +1347,22 @@ globalThis.PXSPlayer = PXSStudioUI;
     }
   }
 
+  function parseRigText(text) {
+    let rig;
+    try {
+      rig = JSON.parse(text);
+    } catch (error) {
+      throw new Error('Invalid JSON: ' + (error && error.message ? error.message : 'parse failed'));
+    }
+    if (!rig || typeof rig !== 'object' || Array.isArray(rig)) {
+      throw new Error('Invalid rig schema: expected a JSON object.');
+    }
+    if (rig.schemaVersion !== RIG_SCHEMA) {
+      throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
+    }
+    return rig;
+  }
+
   async function maybeLoad() {
     if (!state.ready || state.loading || state.loaded || !state.pendingFile) return;
     const file = state.pendingFile;
@@ -740,22 +1373,11 @@ globalThis.PXSPlayer = PXSStudioUI;
     const token = state.loadToken;
     state.loading = true;
     clearError();
-    setStatus('Loading ' + file.name + '…', false);
+    setStatus(zh() ? '载入 ' + file.name + '…' : 'Loading ' + file.name + '…', false);
     try {
       const text = await readFileText(file.resourceUri);
       if (state.loadToken !== token || state.pendingFile !== file) return;
-      let rig;
-      try {
-        rig = JSON.parse(text);
-      } catch (error) {
-        throw new Error('Invalid JSON: ' + (error && error.message ? error.message : 'parse failed'));
-      }
-      if (!rig || typeof rig !== 'object' || Array.isArray(rig)) {
-        throw new Error('Invalid rig schema: expected a JSON object.');
-      }
-      if (rig.schemaVersion !== RIG_SCHEMA) {
-        throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
-      }
+      const rig = parseRigText(text);
       state.loading = false;
       state.rawText = text;
       state.fileBytes = new TextEncoder().encode(text).byteLength;
@@ -767,355 +1389,302 @@ globalThis.PXSPlayer = PXSStudioUI;
     }
   }
 
-  function syncActionOptions() {
-    const actions = player ? player.actions() : [];
-    els.action.replaceChildren();
-    for (const name of actions) {
-      const option = document.createElement('option');
-      option.value = name;
-      option.textContent = name;
-      els.action.appendChild(option);
-    }
-    els.action.value = player && player.actionName ? player.actionName : '';
-  }
-
-  function syncDirectionOptions() {
-    const dirs = player ? player.directions() : [];
-    state.directionKey = player ? player.directionKey : null;
-    els.direction.replaceChildren();
-    if (dirs.length === 0) {
-      const option = document.createElement('option');
-      option.value = '';
-      option.textContent = 'single';
-      els.direction.appendChild(option);
-      els.direction.disabled = true;
-    } else {
-      for (const dir of dirs) {
-        const option = document.createElement('option');
-        option.value = dir;
-        option.textContent = dir;
-        els.direction.appendChild(option);
-      }
-      els.direction.disabled = false;
-      els.direction.value = state.directionKey || dirs[0];
-    }
-  }
-
-  function syncOutfitOptions() {
-    const rig = state.rig;
-    const ids = player ? player.outfits() : [];
-    els.outfit.replaceChildren();
-    const base = document.createElement('option');
-    base.value = 'base';
-    base.textContent = 'Base';
-    els.outfit.appendChild(base);
-    for (const id of ids) {
-      const option = document.createElement('option');
-      option.value = id;
-      const info = rig && rig.outfits ? rig.outfits[id] : null;
-      option.textContent = info && typeof info.label === 'string' && info.label.length > 0 ? info.label : id;
-      els.outfit.appendChild(option);
-    }
-    const resolved = player ? player.resolvedOutfit() : '';
-    let selected = 'base';
-    if (state.outfit === 'base') selected = 'base';
-    else if (state.outfit && ids.includes(state.outfit)) selected = state.outfit;
-    else if (resolved && ids.includes(resolved)) selected = resolved;
-    els.outfit.value = selected;
-    els.outfit.disabled = ids.length === 0;
-  }
-
-  function setTimelineActive(index) {
-    const children = els.timeline.children || [];
-    for (let i = 0; i < children.length; i++) {
-      if (children[i] && children[i].classList) children[i].classList.toggle('active', i === index);
-    }
-  }
-
-  function selectTimelineFrame(index) {
-    if (!player) return;
-    try {
-      player.seekFrame(index);
-      els.play.textContent = 'Play';
-      els.frameLabel.textContent = 'Frame ' + (index + 1) + ' / ' + player.frameCount();
-      setTimelineActive(index);
-      setStatus('Paused on frame ' + (index + 1), false);
-    } catch (error) {
-      setError('Failed to render: ' + (error && error.message ? error.message : 'decode failed'));
-    }
-  }
-
-  function renderTimeline(count) {
-    state.timelineCount = count;
-    els.timeline.replaceChildren();
-    for (let index = 0; index < count; index++) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'timeline-frame';
-      button.textContent = String(index + 1);
-      button.title = 'Frame ' + (index + 1);
-      button.addEventListener('click', () => selectTimelineFrame(index));
-      els.timeline.appendChild(button);
-    }
-  }
-
-  function onPlayerFrame(index, count) {
-    if (player) els.play.textContent = player.playing ? 'Pause' : 'Play';
-    if (state.timelineCount !== count || (els.timeline.children || []).length !== count) renderTimeline(count);
-    els.frameLabel.textContent = 'Frame ' + (index + 1) + ' / ' + count;
-    setTimelineActive(index);
-  }
-
-  function currentRigId() {
-    return state.rig && typeof state.rig.id === 'string' && state.rig.id.length > 0
-      ? (safeIdentifier(state.rig.id, 64) || 'rig')
-      : 'rig';
-  }
-
-  function renderMetadata(rig, file) {
-    const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
-    const outfits = rig.outfits && typeof rig.outfits === 'object' ? Object.keys(rig.outfits) : [];
-    const viewport = rig.viewport && typeof rig.viewport === 'object' ? rig.viewport : {};
-    const lines = [
-      'File: ' + file.name,
-      'ID: ' + (typeof rig.id === 'string' ? rig.id : 'unknown'),
-      'Schema: ' + String(rig.schemaVersion),
-      'Profile: ' + (typeof rig.profile === 'string' ? rig.profile : 'unknown'),
-      'Cell: ' + (typeof rig.cell === 'number' ? rig.cell : '?') + 'px',
-      'Viewport: ' + (typeof viewport.width === 'number' ? viewport.width : '?')
-        + 'x' + (typeof viewport.height === 'number' ? viewport.height : '?'),
-      'Actions (' + actions.length + '): ' + (actions.join(', ') || 'none'),
-      'Outfits (' + outfits.length + '): ' + (outfits.join(', ') || 'none'),
-      'Default outfit: ' + (typeof rig.defaultOutfit === 'string' ? rig.defaultOutfit : 'none'),
-      'Bytes: ' + state.fileBytes,
-    ];
-    els.metadata.textContent = lines.join('\\n');
-  }
-
-  function updateSnippet() {
-    if (!player || !state.rig) {
-      state.snippet = null;
-      els.snippetHtml.textContent = '';
-      els.snippetJs.textContent = '';
+  function adoptFile(raw, kind) {
+    if (!raw || typeof raw !== 'object') return;
+    if (typeof raw.name !== 'string' || raw.name.length === 0 || typeof raw.resourceUri !== 'string' || raw.resourceUri.length === 0) {
+      setError('Missing file: file name and ' + FILE_URI_PREFIX + ' resourceUri are required.');
       return;
     }
-    const snippet = PXSPlayer.buildIntegrationSnippet({
-      id: currentRigId(),
-      action: safeIdentifier(player.actionName || 'idle', 48),
-      direction: safeIdentifier(player.directionKey || 'S', 16),
-      palette: safeIdentifier(player.lut, 16),
-      outfit: safeIdentifier(player.resolvedOutfit() || 'none', 64),
-      scale: player.scale,
-    });
-    state.snippet = snippet;
-    els.snippetHtml.textContent = snippet.html;
-    els.snippetJs.textContent = snippet.js;
-  }
-
-  function renderRig(rig, file) {
-    state.rig = rig;
-    state.loaded = true;
+    const file = { name: raw.name, resourceUri: raw.resourceUri };
+    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri) {
+      // Ignore redundant same-URI delivery while loading or a repeat result after settling.
+      if (state.loading) return;
+      if (kind === 'result' && state.loaded && !state.errored && state.rawText !== null) return;
+    }
+    state.loadToken += 1;
+    state.pendingFile = file;
     state.loading = false;
+    state.loaded = false;
+    state.conflict = false;
+    state.saving = false;
+    state.rig = null;
+    state.rawText = null;
+    state.fileBytes = 0;
     state.outfit = '';
-    clearError();
-    const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
-    if (actions.length === 0) {
-      state.loaded = false;
-      setError('Invalid rig schema: rig has no actions.');
-      return;
-    }
-    try {
-      if (!player) {
-        player = new PXSPlayer.RigPlayer(els.canvas, {
-          maxScale: 8,
-          minScale: 1,
-          onFrame: onPlayerFrame,
-        });
-      }
-      player.setRig(rig, { lutName: 'original' });
-    } catch (error) {
-      if (player) {
-        player.pause();
-        player.stop();
-        player = null;
-      }
-      state.loaded = false;
-      setError('Failed to render ' + file.name + ': ' + (error && error.message ? error.message : 'decode failed'));
-      return;
-    }
-    state.actionName = player.actionName;
-    state.directionKey = player.directionKey;
-    state.lut = player.lut;
-    syncActionOptions();
-    syncDirectionOptions();
-    syncOutfitOptions();
-    els.lut.value = state.lut;
-    els.scale.value = String(player.scale);
-
+    state.timelineCount = 0;
     els.fileName.textContent = file.name;
-    els.sub.textContent = (typeof rig.id === 'string' ? rig.id : 'rig')
-      + ' · ' + (typeof rig.profile === 'string' ? rig.profile : 'profile')
-      + ' · ' + (typeof rig.cell === 'number' ? rig.cell : '?') + 'px · ' + actions.length + ' actions';
-
-    renderMetadata(rig, file);
-    els.play.textContent = player.playing ? 'Pause' : 'Play';
-    renderTimeline(player.frameCount());
-    setTimelineActive(player.currentFrameIndex());
-    updateSnippet();
-    player.play();
-    setStatus('Live preview', false);
-    updateSaveAvailability();
-    scheduleSizeChanged();
-    sendSizeChanged();
+    els.saveStatus.textContent = '';
+    els.conflictDetail.textContent = '';
+    els.toast.hidden = true;
+    clearError();
+    renderSaveBar();
+    maybeLoad();
   }
 
-  function applyPlayerChange(action) {
-    if (!player) return;
+  async function saveDefaultOutfit() {
+    if (!state.rig || !player || !state.pendingFile || !state.writeCapable || state.conflict || state.saving || els.save.disabled) return;
+    const file = state.pendingFile;
+    state.saving = true;
+    renderSaveBar();
+    els.saveStatus.textContent = t('saving');
     try {
-      action();
-      clearError();
-      state.actionName = player.actionName;
-      state.directionKey = player.directionKey;
-      state.lut = player.lut;
-      els.play.textContent = player.playing ? 'Pause' : 'Play';
-      setStatus('Live preview', false);
-      updateSnippet();
-    } catch (error) {
-      setError('Failed to render: ' + (error && error.message ? error.message : 'decode failed'));
-    }
-  }
-
-  els.action.addEventListener('change', () => {
-    if (!player) return;
-    applyPlayerChange(() => {
-      player.selectAction(els.action.value);
-      syncDirectionOptions();
-      syncOutfitOptions();
-    });
-  });
-
-  els.direction.addEventListener('change', () => {
-    if (!player || els.direction.disabled) return;
-    applyPlayerChange(() => {
-      player.selectDirection(els.direction.value);
-      syncOutfitOptions();
-    });
-  });
-
-  els.lut.addEventListener('change', () => {
-    if (!player) return;
-    applyPlayerChange(() => player.selectLut(els.lut.value));
-  });
-
-  els.outfit.addEventListener('change', () => {
-    if (!player) return;
-    state.outfit = els.outfit.value;
-    applyPlayerChange(() => {
-      player.selectOutfit(state.outfit);
-      syncOutfitOptions();
-    });
-  });
-
-  els.scale.addEventListener('change', () => {
-    if (!player) return;
-    const parsed = Number(els.scale.value);
-    if (!Number.isFinite(parsed) || parsed < 1) return;
-    applyPlayerChange(() => player.setScale(parsed));
-    scheduleSizeChanged();
-  });
-
-  els.play.addEventListener('click', () => {
-    if (!player) return;
-    player.toggle();
-    els.play.textContent = player.playing ? 'Pause' : 'Play';
-  });
-
-  els.step.addEventListener('click', () => {
-    if (!player) return;
-    applyPlayerChange(() => player.stepFrame(1));
-  });
-
-  els.copySnippet.addEventListener('click', async () => {
-    if (!state.snippet) return;
-    try {
-      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
-        throw new Error('clipboard unavailable');
+      if (state.rig.schemaVersion !== RIG_SCHEMA) {
+        throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
       }
-      await navigator.clipboard.writeText(state.snippet.html + '\\n' + state.snippet.js);
-      els.copyStatus.textContent = 'Copied integration snippet.';
-    } catch (error) {
-      els.copyStatus.textContent = 'Copy failed: ' + (error && error.message ? error.message : 'unknown error');
-    }
-  });
-
-  els.save.addEventListener('click', async () => {
-    if (!state.writeCapable || !state.rig || !state.pendingFile) return;
-    const chosen = player ? player.resolvedOutfit() : '';
-    if (!chosen) {
-      els.saveStatus.textContent = 'Failed to save default outfit: select an outfit first.';
-      return;
-    }
-    els.save.disabled = true;
-    els.saveStatus.textContent = 'Saving…';
-    try {
       let freshText;
       try {
-        freshText = await readFileText(state.pendingFile.resourceUri);
+        freshText = await readFileText(file.resourceUri);
       } catch (error) {
-        throw new Error('unable to re-read file: ' + (error && error.message ? error.message : 'read failed'));
+        throw new Error((zh() ? '重新读取文件失败：' : 'unable to re-read file: ') + (error && error.message ? error.message : 'read failed'));
       }
       if (state.rawText !== null && freshText !== state.rawText) {
-        throw new Error('file changed on disk since it was opened; reopen it before saving.');
+        state.conflict = true;
+        els.conflictDetail.textContent = zh()
+          ? '文件自打开后已在磁盘上更改，请先重新加载再保存。'
+          : 'File changed on disk since it was opened; reload the latest version before saving.';
+        return;
       }
-      let updated;
-      try {
-        updated = JSON.parse(JSON.stringify(state.rig));
-      } catch (error) {
-        throw new Error(error && error.message ? error.message : 'invalid rig');
-      }
+      const updated = JSON.parse(JSON.stringify(state.rig));
       if (!updated || typeof updated !== 'object' || Array.isArray(updated) || updated.schemaVersion !== RIG_SCHEMA) {
         throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
       }
+      const chosen = normalizeOutfit(player.resolvedOutfit());
       updated.defaultOutfit = chosen;
-      let text;
-      try {
-        text = JSON.stringify(updated);
-      } catch (error) {
-        throw new Error(error && error.message ? error.message : 'serialize failed');
+      const text = JSON.stringify(updated);
+      const byteLength = new TextEncoder().encode(text).byteLength;
+      if (byteLength > MAX_RIG_BYTES) {
+        throw new Error('rig exceeds the 10 MiB limit (' + byteLength + ' bytes).');
       }
-      if (new TextEncoder().encode(text).byteLength > MAX_RIG_BYTES) {
-        throw new Error('rig exceeds the 10 MiB limit.');
-      }
-      await request('com.google.antigravity/resources/write', { uri: state.pendingFile.resourceUri, text });
+      await bridge.request(WRITE_METHOD, { uri: file.resourceUri, text });
       state.rig = updated;
       state.rawText = text;
-      state.fileBytes = new TextEncoder().encode(text).byteLength;
+      state.fileBytes = byteLength;
       if (player) {
-        state.outfit = '';
+        const keepScale = player.scale;
         player.setRig(updated, {
-          actionName: player.actionName,
-          directionName: player.directionKey,
+          actionName: state.actionName,
+          directionName: state.directionKey,
           outfitName: '',
-          lutName: player.lut,
+          lutName: state.lut,
           keepScale: true,
         });
-        player.play();
-        state.actionName = player.actionName;
-        state.directionKey = player.directionKey;
-        state.lut = player.lut;
-        syncActionOptions();
-        syncDirectionOptions();
+        player.setScale(keepScale);
+        syncFromPlayer();
         syncOutfitOptions();
-        updateSnippet();
+        renderActionControl();
+        renderDirectionControl();
+        renderPalette();
+        renderLayerToggles();
+        applyStageMaterial();
+        renderTimeline(player.frameCount());
+        setTimelineActive(player.currentFrameIndex());
+        player.play();
+        updatePlayLabel();
       }
-      renderMetadata(updated, state.pendingFile);
-      els.saveStatus.textContent = 'Saved default outfit: ' + chosen;
+      els.saveStatus.textContent = t('savedDefaultOutfit');
+      renderCode();
     } catch (error) {
-      els.saveStatus.textContent = 'Failed to save default outfit: ' + (error && error.message ? error.message : 'unknown error');
+      els.saveStatus.textContent = (zh() ? '保存默认装扮失败：' : 'Failed to save default outfit: ')
+        + (error && error.message ? error.message : String(error || 'unknown error'));
     } finally {
-      updateSaveAvailability();
+      state.saving = false;
+      renderSaveBar();
+      scheduleSizeChanged();
+    }
+  }
+
+  async function reloadFileFromDisk() {
+    if (!state.pendingFile || state.reloading) return;
+    const file = state.pendingFile;
+    state.reloading = true;
+    renderSaveBar();
+    try {
+      const text = await readFileText(file.resourceUri);
+      const rig = parseRigText(text);
+      state.rawText = text;
+      state.fileBytes = new TextEncoder().encode(text).byteLength;
+      state.conflict = false;
+      renderRig(rig, file);
+      showToast(t('conflictReloaded'));
+    } catch (error) {
+      const detail = error && error.message ? error.message : String(error);
+      if (state.conflict) els.conflictDetail.textContent = detail;
+      else els.saveStatus.textContent = detail;
+    } finally {
+      state.reloading = false;
+      renderSaveBar();
+      scheduleSizeChanged();
+    }
+  }
+
+  function applyHostContext(context) {
+    if (!context || typeof context !== 'object') return;
+    if (context.theme === 'dark' || context.theme === 'light') {
+      document.documentElement.dataset.theme = context.theme;
+      stageModel.setTheme(context.theme);
+    }
+    const styles = context.styles;
+    const variables = styles && styles.variables && typeof styles.variables === 'object' ? styles.variables : null;
+    if (variables) {
+      for (const key of Object.keys(variables)) {
+        if (key.indexOf('--') === 0) document.documentElement.style.setProperty(key, String(variables[key]));
+      }
+    }
+    state.writeCapable = UI.isHostWritableContext(bridge.hostContext && Object.keys(bridge.hostContext).length > 0 ? bridge.hostContext : context);
+    i18n.applyHostContext(context, navLike);
+    renderText();
+  }
+
+  // Event wiring
+  els.detailsToggle.addEventListener('click', () => {
+    detailsPopover.toggle();
+    if (detailsPopover.isOpen) {
+      codeDrawer.close();
+      state.actionMenuOpen = false;
+      renderActionMenu();
+    }
+    renderOverlays();
+  });
+  els.detailsClose.addEventListener('click', () => { detailsPopover.close(); renderOverlays(); });
+  els.codeToggle.addEventListener('click', () => {
+    codeDrawer.toggle();
+    if (codeDrawer.isOpen) {
+      detailsPopover.close();
+      state.actionMenuOpen = false;
+      renderActionMenu();
+      els.codeStatus.textContent = '';
+    }
+    renderOverlays();
+  });
+  els.codeClose.addEventListener('click', () => { codeDrawer.close(); renderOverlays(); });
+  els.scrim.addEventListener('click', () => closeFloatingPanels());
+  for (const tabId of ['html', 'js', 'react']) {
+    els.codeTabs[tabId].addEventListener('click', () => {
+      codeDrawer.setTab(tabId);
+      els.codeStatus.textContent = '';
+      renderCode();
+    });
+  }
+  els.codeCopy.addEventListener('click', async () => {
+    if (!state.rig) return;
+    try {
+      await codeDrawer.copy(codeInput());
+      els.codeCopy.textContent = t('copied');
+      els.codeStatus.textContent = '';
+    } catch (error) {
+      els.codeStatus.textContent = error && error.message ? error.message : String(error);
     }
   });
+
+  els.actionToggle.addEventListener('click', () => {
+    state.actionMenuOpen = !state.actionMenuOpen;
+    renderActionMenu();
+    renderOverlays();
+  });
+  els.outfit.addEventListener('change', () => {
+    if (!player) return;
+    const value = els.outfit.value === 'base' || els.outfit.value === '' ? 'base' : els.outfit.value;
+    state.outfit = value;
+    applyPlayerChange(() => player.selectOutfit(value));
+  });
+
+  els.weaponToggle.addEventListener('click', () => {
+    if (!player || els.weaponToggle.disabled || els.weaponToggle.hidden) return;
+    player.setShowWeapon(!player.showWeapon);
+    renderLayerToggles();
+    renderCode();
+  });
+  els.headgearToggle.addEventListener('click', () => {
+    if (!player || els.headgearToggle.disabled || els.headgearToggle.hidden) return;
+    player.setShowHeadgear(!player.showHeadgear);
+    renderLayerToggles();
+    renderCode();
+  });
+  els.vfxToggle.addEventListener('click', () => {
+    if (!player || els.vfxToggle.disabled || els.vfxToggle.hidden) return;
+    player.setShowVfx(!player.showVfx);
+    renderLayerToggles();
+  });
+
+  els.backdropDarkroom.addEventListener('click', () => { stageModel.setMaterial('darkroom'); applyStageMaterial(); });
+  els.backdropPaper.addEventListener('click', () => { stageModel.setMaterial('paper'); applyStageMaterial(); });
+  els.backdropAlpha.addEventListener('click', () => { stageModel.setMaterial('alpha'); applyStageMaterial(); });
+  els.zoomOut.addEventListener('click', () => applyScale(Math.max(1, (player ? player.scale : 2) - 1)));
+  els.zoomIn.addEventListener('click', () => applyScale(Math.min(8, (player ? player.scale : 2) + 1)));
+  els.zoomAuto.addEventListener('click', () => { if (state.rig) applyScale(computeFitScale(state.rig)); });
+
+  els.play.addEventListener('click', () => { if (!player) return; player.toggle(); updatePlayLabel(); });
+  els.prevFrame.addEventListener('click', () => { if (!player) return; applyPlayerChange(() => player.stepFrame(-1)); });
+  els.step.addEventListener('click', () => { if (!player) return; applyPlayerChange(() => player.stepFrame(1)); });
+  els.flip.addEventListener('click', () => { if (!player) return; player.toggleFlip(); updatePlayLabel(); });
+
+  els.save.addEventListener('click', () => { saveDefaultOutfit(); });
+  els.reloadFile.addEventListener('click', () => { reloadFileFromDisk(); });
+
+  window.addEventListener('keydown', (event) => {
+    const action = UI.resolveShortcutAction(event);
+    if (!action) return;
+    if (action === 'close') {
+      closeFloatingPanels();
+      return;
+    }
+    if (!player) return;
+    if (action === 'play-pause') {
+      if (typeof event.preventDefault === 'function') event.preventDefault();
+      player.toggle();
+      updatePlayLabel();
+    } else if (action === 'step-prev') {
+      if (typeof event.preventDefault === 'function') event.preventDefault();
+      applyPlayerChange(() => player.stepFrame(-1));
+    } else if (action === 'step-next') {
+      if (typeof event.preventDefault === 'function') event.preventDefault();
+      applyPlayerChange(() => player.stepFrame(1));
+    } else if (action === 'flip') {
+      player.toggleFlip();
+      updatePlayLabel();
+    } else if (action === 'backdrop') {
+      stageModel.cycle();
+      applyStageMaterial();
+      scheduleSizeChanged();
+    }
+  });
+
+  bridge.on('ui/notifications/tool-input', (params) => {
+    const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+    adoptFile(args.file, 'input');
+  });
+  bridge.on('ui/notifications/tool-result', (params) => {
+    const sc = params.structuredContent && typeof params.structuredContent === 'object' ? params.structuredContent : {};
+    adoptFile(sc.file, 'result');
+  });
+  bridge.onHostContextChanged((context) => applyHostContext(context));
+  i18n.subscribe(() => renderText());
+
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(() => scheduleSizeChanged());
+    observer.observe(els.viewer);
+  }
+  window.addEventListener('resize', scheduleSizeChanged);
+
+  applyStageMaterial();
+  renderText();
+  sendSizeChanged();
+
+  const appInfo = { name: 'pxs-file-viewer', version: __PXS_VERSION__ };
+  bridge.initialize(appInfo.name, appInfo.version, ['inline', 'fullscreen', 'pip']).then(() => {
+    applyHostContext(bridge.hostContext || {});
+    state.ready = true;
+    sendSizeChanged();
+    maybeLoad();
+  }).catch((error) => {
+    setError('Host bridge unavailable: ' + (error && error.message ? error.message : 'unknown error'));
+  });
+
+  setTimeout(() => {
+    if (state.ready && !state.pendingFile && !state.loading && !state.loaded && !state.errored) {
+      setError(zh() ? '未收到宿主提供的 .pxsrig 文件。' : 'Missing file: no file information was provided by the host.');
+    }
+  }, 1500);
 })();
 </script>
 </body>
