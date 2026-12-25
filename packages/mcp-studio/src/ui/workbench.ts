@@ -106,6 +106,7 @@ export interface WorkbenchController {
   computeFitScale(rig?: RigBundle | null): number;
   applyStageMaterial(): void;
   syncLayout(): void;
+  syncPlayback(): void;
   renderAll(): void;
   updateChatHint(): void;
   stop(): void;
@@ -759,7 +760,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
   const endCmp = () => { if (player && player.comparingOriginal) { player.setComparingOriginal(false); renderTweakPanel(); } };
   on(tCmp, 'pointerdown', () => { if (player) { player.setComparingOriginal(true); renderTweakPanel(); } });
   for (const e of ['pointerup', 'pointerleave', 'pointercancel']) on(tCmp, e, endCmp);
-  on(tReset, 'click', () => { if (!player) return; if (tweakId) player.resetGearTweak(tweakId); outlineOn = false; outlinePreset = 'auto'; player.setOutlinePreset('none', stageModel.material); player.hairVisibility = {}; player.setComparingOriginal(false); player.setVfxOverlay(player.vfxOverlay); drawInspect(); renderTweakPanel(); syncRail(); opts.onStateChange && opts.onStateChange(); });
+  on(tReset, 'click', () => { if (!player) return; player.clearGearTweaks(); outlineOn = false; outlinePreset = 'auto'; player.setOutlinePreset('none', stageModel.material); player.hairVisibility = {}; player.setComparingOriginal(false); player.setVfxOverlay(player.vfxOverlay); drawInspect(); renderTweakPanel(); syncRail(); opts.onStateChange && opts.onStateChange(); });
   on(tCopy, 'click', async () => { const s = formatJsonCompact(deltaJson()); const r = await copyTextWithFallback(s); toast(r === 'unavailable' ? s : t('copiedItem', { item: 'Delta JSON' })); });
   on(tSend, 'click', () => { void sendChatAction(formatTweakDeltaMessage(deltaJson(), opts.getRigLabel())); });
   on(expClose, 'click', () => { exportOpen = false; renderExport(); syncRail(); opts.onOverlayChange && opts.onOverlayChange(); });
@@ -804,6 +805,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     computeFitScale,
     applyStageMaterial,
     syncLayout: () => { syncRail(); renderAppearance(); drawInspect(); },
+    syncPlayback: () => { updatePlay(); },
     renderAll,
     updateChatHint: () => { renderVfxCtrl(); renderTweakPanel(); },
     stop: () => { stopVfxAnim(); if (player) player.stop(); },

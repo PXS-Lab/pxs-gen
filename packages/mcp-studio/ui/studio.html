@@ -374,7 +374,7 @@
     selectedKey: null, builtinRigs: [], workspaceRigs: [],
     dir: null, dirError: null, focusPath: null, listRequested: false,
     hubFilter: 'all', hubVfxId: null, hubVfxSlow: false, hubVfxPaper: false,
-    hubTmplId: null,
+    hubTmplId: null, resumeOnAuxPane: false,
   };
 
   const hubVfxCache = new Map(), hubTmplCache = new Map(), hubTmplInflight = new Map(), hubTmplCanvases = new Map();
@@ -582,13 +582,25 @@
     useInProject.disabled = blocked; refineToggle.disabled = blocked; refineSend.disabled = blocked; refineInput.disabled = !state.canMessage;
     wb.updateChatHint();
     if (isG) {
-      if (wb.player) wb.player.pause();
+      if (wb.player) {
+        if (prev !== 'global' || wb.player.playing) state.resumeOnAuxPane = Boolean(wb.player.playing);
+        wb.player.pause();
+        wb.syncPlayback();
+      } else if (prev !== 'global') {
+        state.resumeOnAuxPane = false;
+      }
       if (state.switcherMenuOpen) { state.switcherMenuOpen = false; renderSwitcherMenu(); }
       wb.closeDrawer(); wb.closeExport(); composer.close(); renderRefine(); setStatus('', false);
       if (prev !== 'global' || !hubSkillsGrid.children.length) renderHub();
       startHubLoop(); if (state.handshakeDone) loadHubTemplates();
     } else {
       stopHubLoop(); closeHubModals();
+      if (prev === 'global') {
+        const shouldResume = state.resumeOnAuxPane && Boolean(wb.player && state.rig);
+        state.resumeOnAuxPane = false;
+        if (shouldResume) wb.player.play();
+        wb.syncPlayback();
+      }
       if (prev === 'global' && state.handshakeDone) { if (!state.listRequested) refreshListings(false); else if (!state.rig && !state.loading) pickSelection(); }
     }
   }

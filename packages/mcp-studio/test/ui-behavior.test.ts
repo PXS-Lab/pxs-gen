@@ -5150,3 +5150,110 @@ test('W16 QC2-4: pointercancel and non-primary button guards plus clearRig reset
   assert.equal(el.get('export-modal')!.hidden, true, 'clearRig closes export modal on load error');
   assert.equal(el.get('rail-export')!.getAttribute('aria-pressed'), 'false', 'clearRig clears rail-export aria-pressed');
 });
+
+test('W16 BUG-01: aux_pane playback resumes after global round-trip and preserves user pause', async () => {
+  const starterRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  const harness = await runStudio({
+    rig: starterRig,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane', locale: 'en-US', theme: 'dark' },
+    innerWidth: 760,
+  });
+  const el = harness.elements;
+  const playBtn = el.get('play')!;
+
+  // Case A: playing -> global -> repeated updateChatAvailability in global -> aux_pane resumes.
+  harness.flushRaf(1);
+  assert.equal(harness.rafPending(), 1, 'initial aux_pane playback schedules one RAF');
+  assert.equal(playBtn.textContent, 'Pause');
+
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'global' } });
+  await harness.flush();
+  assert.equal(el.get('app')!.getAttribute('data-mode'), 'global');
+  assert.equal(playBtn.textContent, 'Play', 'play button reflects paused state in global');
+  // Drain one RAF tick: player tick does not reschedule while paused, leaving only the Hub loop.
+  harness.flushRaf(1);
+  assert.equal(harness.rafPending(), 1, 'entering global pauses player loop leaving only Hub loop');
+
+  // Repeated host-context update while already in global must not overwrite resumeOnAuxPane.
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'global', theme: 'light' } });
+  await harness.flush();
+  assert.equal(playBtn.textContent, 'Play', 'play button stays Play while in global');
+  harness.flushRaf(1);
+  assert.equal(harness.rafPending(), 1, 'player remains paused while in global');
+
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'aux_pane', theme: 'dark' } });
+  await harness.flush();
+  assert.equal(el.get('app')!.getAttribute('data-mode'), 'aux_pane');
+  assert.equal(playBtn.textContent, 'Pause', 'play button syncs back to Pause after resume');
+  harness.flushRaf(1);
+  assert.equal(harness.rafPending(), 1, 'returning to aux_pane resumes playback that was playing before global');
+
+  // Case B: user-initiated pause stays paused across aux_pane -> global -> aux_pane.
+  playBtn.dispatch('click');
+  assert.equal(playBtn.textContent, 'Play');
+  harness.flushRaf(1);
+  assert.equal(harness.rafPending(), 0, 'manual pause stops playback');
+
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'global' } });
+  await harness.flush();
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'global', theme: 'light' } });
+  await harness.flush();
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'aux_pane', theme: 'dark' } });
+  await harness.flush();
+  assert.equal(playBtn.textContent, 'Play', 'play button stays Play when user paused before entering global');
+  harness.flushRaf(1);
+  assert.equal(harness.rafPending(), 0, 'user-initiated pause remains paused after global round-trip');
+});
+
+test('W16 BUG-02: Tweak Reset clears all tweaked gear items and rail-tweak-dot on multi-weapon rig', async () => {
+  const shibaRig = loadRig(SHIBA_RIG_PATH);
+  const harness = await runStudio({
+    rig: shibaRig,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane', locale: 'en-US', theme: 'dark' },
+    innerWidth: 760,
+  });
+  const el = harness.elements;
+  el.get('rail-tweak')!.dispatch('click');
+  const gearSel = el.get('wb-tweak-gear')!;
+  const dxIn = el.get('wb-tweak-dx')!;
+  const dyIn = el.get('wb-tweak-dy')!;
+  const tweakDot = el.get('rail-tweak-dot')!;
+  const jsonEl = el.get('wb-tweak-json')!;
+
+  gearSel.value = 'mini_pack';
+  gearSel.dispatch('change');
+  dxIn.value = '3';
+  dxIn.dispatch('input');
+  const packDelta = JSON.parse(jsonEl.textContent) as { gear?: string; dx?: number };
+  assert.equal(packDelta.gear, 'mini_pack');
+  assert.equal(packDelta.dx, 3, 'mini_pack dx tweak recorded');
+
+  gearSel.value = 'spirit_bell';
+  gearSel.dispatch('change');
+  dyIn.value = '-2';
+  dyIn.dispatch('input');
+  const bellDelta = JSON.parse(jsonEl.textContent) as { gear?: string; dy?: number };
+  assert.equal(bellDelta.gear, 'spirit_bell');
+  assert.equal(bellDelta.dy, -2, 'spirit_bell dy tweak recorded');
+  assert.equal(tweakDot.hidden, false, 'rail-tweak-dot visible when tweaks are dirty');
+
+  // Switch back to mini_pack so Reset runs while only mini_pack is selected.
+  gearSel.value = 'mini_pack';
+  gearSel.dispatch('change');
+  assert.equal(dxIn.value, '3', 'mini_pack tweak preserved when switching target');
+
+  el.get('wb-tweak-reset')!.dispatch('click');
+  assert.equal(tweakDot.hidden, true, 'Reset clears rail-tweak-dot even with multiple tweaked gears');
+  assert.equal(dxIn.value, '0', 'mini_pack dx input resets to 0');
+  const afterPackReset = JSON.parse(jsonEl.textContent) as { dx?: number; dy?: number };
+  assert.equal(afterPackReset.dx, undefined, 'mini_pack dx cleared in delta JSON');
+
+  gearSel.value = 'spirit_bell';
+  gearSel.dispatch('change');
+  assert.equal(dyIn.value, '0', 'spirit_bell dy input also resets to 0');
+  const afterBellReset = JSON.parse(jsonEl.textContent) as { dx?: number; dy?: number };
+  assert.equal(afterBellReset.dy, undefined, 'spirit_bell dy cleared in delta JSON');
+  assert.equal(tweakDot.hidden, true, 'rail-tweak-dot remains hidden after switching to spirit_bell');
+});
