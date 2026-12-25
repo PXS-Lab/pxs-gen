@@ -4080,7 +4080,7 @@ globalThis.PXSPlayer = PXSStudioUI;
     canMessage: false,
     sending: false,
     hostCapabilities: {},
-    displayMode: 'aux_pane',
+    displayMode: '',
     layoutMode: 'aux_pane',
     handshakeDone: false,
     ready: false,
@@ -4100,12 +4100,29 @@ globalThis.PXSPlayer = PXSStudioUI;
   const thumbQueue = [];
   let thumbPumpRunning = false;
 
-  function layoutModeFromContext(context) {
+  function currentViewportWidth() {
+    if (typeof window.innerWidth === 'number' && Number.isFinite(window.innerWidth) && window.innerWidth > 0) {
+      return window.innerWidth;
+    }
+    const docEl = document && document.documentElement;
+    if (docEl && typeof docEl.clientWidth === 'number' && Number.isFinite(docEl.clientWidth) && docEl.clientWidth > 0) {
+      return docEl.clientWidth;
+    }
+    return 0;
+  }
+
+  function layoutModeFromContext(context, hostCapabilities) {
     const mode = context && typeof context.displayMode === 'string' ? context.displayMode : '';
     if (mode === 'global' || mode === 'fullscreen') return 'global';
-    if (mode === 'aux_pane' || mode === 'inline' || mode === 'pip') return 'aux_pane';
-    if (typeof window.innerWidth === 'number' && window.innerWidth >= 800) return 'global';
-    return state.layoutMode || 'aux_pane';
+    if (mode === 'pip') return 'aux_pane';
+    const width = currentViewportWidth();
+    const hasChatMessage = UI.canSendChatMessage(hostCapabilities, 'inline');
+    if (mode === 'aux_pane') {
+      if (width >= 800 && !hasChatMessage) return 'global';
+      return 'aux_pane';
+    }
+    if (width >= 800) return 'global';
+    return 'aux_pane';
   }
 
   function setStatus(text, isError) {
@@ -4192,7 +4209,7 @@ globalThis.PXSPlayer = PXSStudioUI;
   }
 
   function updateChatAvailability() {
-    state.layoutMode = layoutModeFromContext({ displayMode: state.displayMode });
+    state.layoutMode = layoutModeFromContext({ displayMode: state.displayMode }, state.hostCapabilities);
     const isGlobal = state.layoutMode === 'global';
     els.app.setAttribute('data-mode', state.layoutMode);
     if (els.app.dataset) els.app.dataset.mode = state.layoutMode;
@@ -4209,9 +4226,26 @@ globalThis.PXSPlayer = PXSStudioUI;
     els.refineSend.disabled = blocked;
     els.refineInput.disabled = !state.canMessage;
     if (isGlobal) {
+      if (state.switcherMenuOpen) {
+        state.switcherMenuOpen = false;
+        renderSwitcherMenu();
+      }
       composer.close();
       renderRefine();
     }
+  }
+
+  function syncLayoutOnResize() {
+    const prevMode = state.layoutMode;
+    updateChatAvailability();
+    if (state.layoutMode !== prevMode) {
+      if (state.rig) applyScale(computeFitScale(state.rig));
+      else applyStageMaterial();
+      renderLibrary();
+    } else {
+      applyStageMaterial();
+    }
+    sendSizeChanged();
   }
 
   function sentLabel() { return i18n.locale === 'zh-CN' ? '已发送到对话' : 'Sent to chat.'; }
@@ -5342,14 +5376,12 @@ globalThis.PXSPlayer = PXSStudioUI;
 
   if (typeof ResizeObserver === 'function') {
     const observer = new ResizeObserver(() => {
-      applyStageMaterial();
-      sendSizeChanged();
+      syncLayoutOnResize();
     });
     observer.observe(els.stage);
   }
   window.addEventListener('resize', () => {
-    applyStageMaterial();
-    sendSizeChanged();
+    syncLayoutOnResize();
   });
 
   applyStageMaterial();
