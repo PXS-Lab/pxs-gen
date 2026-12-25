@@ -733,15 +733,13 @@
       state.rawText = text;
       state.fileBytes = byteLength;
       if (wb.player) {
-        wb.player.setRig(updated, {
+        wb.reloadRig(updated, {
           actionName: wb.player.actionName,
           directionName: wb.player.directionKey,
-          outfitName: '',
+          outfitName: chosen,
           lutName: wb.player.lut,
           keepScale: true,
         });
-        wb.renderAll();
-        wb.player.play();
       }
       els.saveStatus.textContent = t('savedDefaultOutfit');
       renderCode();

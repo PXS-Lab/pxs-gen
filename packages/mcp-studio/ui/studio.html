@@ -374,7 +374,7 @@
     selectedKey: null, builtinRigs: [], workspaceRigs: [],
     dir: null, dirError: null, focusPath: null, listRequested: false,
     hubFilter: 'all', hubVfxId: null, hubVfxSlow: false, hubVfxPaper: false,
-    hubTmplId: null, hubTemplatesStarted: false,
+    hubTmplId: null,
   };
 
   const hubVfxCache = new Map(), hubTmplCache = new Map(), hubTmplInflight = new Map(), hubTmplCanvases = new Map();
@@ -529,8 +529,8 @@
     if (state.hubVfxId) renderVfxModal(); if (state.hubTmplId) renderTmplModal(); drawHubFrame(Date.now());
   }
   async function loadHubTemplates() {
-    if (!state.handshakeDone || state.hubTemplatesStarted) return;
-    state.hubTemplatesStarted = true;
+    if (!state.handshakeDone || state.layoutMode !== 'global') return;
+    const tasks = [];
     for (const s of UI.STARTER_TEMPLATE_SPECS) {
       if (hubTmplCache.has(s.id) || hubTmplInflight.has(s.id)) continue;
       const p = bridge.request('tools/call', { name: 'pxs_read_rig', arguments: { rigId: s.id } }).then((res) => {
@@ -541,11 +541,12 @@
         if (frames.length) {
           hubTmplCache.set(s.id, { frames, duration: plan.frameDuration || 180 });
           const e = hubTmplCanvases.get(s.id); if (e) { e.c.hidden = false; e.ph.hidden = true; }
-          drawHubFrame(Date.now());
+          if (state.layoutMode === 'global') drawHubFrame(Date.now());
         }
       }).catch(() => {}).finally(() => hubTmplInflight.delete(s.id));
-      hubTmplInflight.set(s.id, p); await p;
+      hubTmplInflight.set(s.id, p); tasks.push(p);
     }
+    if (tasks.length) await Promise.allSettled(tasks);
   }
 
   function layoutMode(ctx, caps) {

@@ -400,7 +400,7 @@ The MCP App renders in four host surfaces across five reference container widths
 - **Pure Preview-First Inline Card (`inline`)**:
   - Explicitly omits palette swatches, outfit dropdown, weapon/headgear/VFX pills, zoom `−/+`, frame-step `‹/›` and the `Details` modal. Production `preview-card.html` excludes `vfx-bank.json` (`< 140 KB` target).
   - `global` has no chat bar. `inline` and `aux_pane` end with or expose the co-pilot action row.
-  - The Inline transport overlay stays legible without a pointer (near-opaque at rest, fully opaque on hover or focus-within).
+  - The Inline transport capsule rests hidden (`opacity: 0; pointer-events: none`) for an unobstructed preview and reveals on hover, focus-within, or touch tap (`.is-controls-visible`).
   - `Refine…` on `inline` expands upward over the card anchored to the footer with zero container height jump (`scrollHeight === clientHeight`).
 
 ### Shapes
@@ -516,7 +516,7 @@ A control appears only when the asset gives it something to do. No dead or disab
 |---------|------|
 | Motion | More than 6 actions → grouped menu (Move / Battle / Guard / Hit). Exactly 1 action → static pill. None → hidden |
 | Direction | Single direction → compass hidden. Otherwise an 8-cell compass: available cells highlighted, missing cells dimmed and disabled. No mirror-fill toggle |
-| Palette | Always the live 3-swatch row |
+| Palette | Workbench-only (`aux_pane` / `file`): always the live 3-swatch row (omitted on `inline`) |
 | Outfit, Weapon, Headgear, VFX | Listed when the rig defines them, hidden otherwise. An outfit with `coverage: full_head` or `suppressesHeadgear` disables Headgear with a visible reason |
 | Save | Only in the `file` view, only when the host grants write access and the outfit differs from `defaultOutfit` |
 
@@ -584,7 +584,7 @@ Unchanged: no card inside a card and no extra divider — one surface level per 
 - Do keep one hairline between regions and let tonal steps carry hierarchy.
 - Do hide a control the asset cannot use instead of disabling it.
 - Do switch backdrop instantly and keep the choice pinned.
-- Do cap `aux_pane` and `.pxsrig` `file` zoom at `6×`, auto-collapse the Appearance panel on `< 520px` narrow panes and when a right drawer opens on `760px` wide panes, and place socket review labels outward on hairline leader lines with zero sprite occlusion.
+- Do cap `aux_pane` and `.pxsrig` `file` zoom at `6×`, keep `inline ≥ 74%` stage height share, auto-collapse the Appearance panel on `< 520px` narrow panes and when a right drawer opens on `760px` wide panes, and place socket review labels outward on hairline leader lines with zero sprite occlusion.
 - Do keep `inline` at `<= 6` visible primary controls, `>= 74%` stage height share, zero overflow, and free of `vfx-bank.json`.
 - Don't use any purple or lavender value, in either theme.
 - Don't nest a bordered or shadowed box inside another, and don't add a frame around the QuickLook preview.

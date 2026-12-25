@@ -86,6 +86,16 @@ export interface WorkbenchController {
   readonly lastInspectLayout: InspectOverlayLayout | null;
   readonly lastFrame: { index: number; count: number };
   setRig(rig: RigBundle, options?: { keepScale?: boolean }): void;
+  reloadRig(
+    rig: RigBundle,
+    options?: {
+      actionName?: string | null;
+      directionName?: string | null;
+      outfitName?: string;
+      lutName?: string;
+      keepScale?: boolean;
+    },
+  ): void;
   clearRig(): void;
   setDrawer(next: WorkbenchDrawer): void;
   closeDrawer(): void;
@@ -180,6 +190,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
   let lastFrame = { index: 0, count: 1 };
   let lastLayout: InspectOverlayLayout | null = null;
   let dragging = false, dStartX = 0, dStartY = 0, dStartDx = 0, dStartDy = 0, scrubbing = false;
+  let sending = false;
   let vfxRaf = 0;
   const vCache = new Map<string, DecodedVfx | null>();
   const vThumbs: Array<{ d: DecodedVfx; c: HTMLCanvasElement }> = [];
@@ -458,7 +469,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     vDxVal.textContent = `${vfxDx}px`; vDxIn.value = String(vfxDx); vDyVal.textContent = `${vfxDy}px`; vDyIn.value = String(vfxDy);
     vClear.textContent = t('vfxClear'); vCopy.textContent = t('vfxCopyBind'); vSend.textContent = t('vfxSendBind');
     vJson.textContent = active ? formatJsonCompact(buildVfxBindJson({ vfxId, socket: vfxSock, layer: vfxLayer, triggerFrame: vfxTrig, dx: vfxDx, dy: vfxDy })) : '';
-    const ok = opts.canSendChat(); vSend.hidden = !ok; vSend.disabled = !ok || !active; vHint.hidden = ok;
+    const ok = opts.canSendChat(); vSend.hidden = !ok; vSend.disabled = !ok || !active || sending; vHint.hidden = ok;
     vHint.textContent = zh() ? '可复制 JSON 粘贴到对话中使用。' : 'Copy JSON to paste into chat.';
   }
   const syncVfx = () => {
@@ -552,7 +563,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     tCmp.textContent = cmp ? t('tweakComparing') : t('tweakCompare'); attr(tCmp, 'aria-pressed', cmp);
     tReset.textContent = t('tweakReset'); tJson.textContent = formatJsonCompact(deltaJson());
     tCopy.textContent = t('tweakCopyDelta'); tSend.textContent = t('tweakSendDelta');
-    const ok = opts.canSendChat(); tSend.hidden = !ok; tSend.disabled = !ok; tHint.hidden = ok;
+    const ok = opts.canSendChat(); tSend.hidden = !ok; tSend.disabled = !ok || sending; tHint.hidden = ok;
     tHint.textContent = zh() ? '可复制 Delta JSON 粘贴到对话中使用。' : 'Copy Delta JSON to paste into chat.';
   }
 
@@ -612,6 +623,52 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     renderAll(); player.play(); updatePlay();
   }
 
+  function reloadRig(
+    nextRig: RigBundle,
+    options: {
+      actionName?: string | null;
+      directionName?: string | null;
+      outfitName?: string;
+      lutName?: string;
+      keepScale?: boolean;
+    } = {},
+  ): void {
+    if (!player) { setRig(nextRig, { keepScale: options.keepScale }); return; }
+    const prevAction = options.actionName !== undefined ? options.actionName : player.actionName;
+    const prevDir = options.directionName !== undefined ? options.directionName : player.directionKey;
+    const prevLut = options.lutName !== undefined ? options.lutName : player.lut;
+    const nextOutfit = options.outfitName !== undefined ? options.outfitName : outfitVal;
+    const keepScale = options.keepScale !== undefined ? options.keepScale : true;
+    rig = nextRig;
+    outfitVal = nextOutfit;
+    vfxId = ''; vfxDx = 0; vfxDy = 0; vfxTrig = 0;
+    outlineOn = false; outlinePreset = 'auto';
+    player.stop();
+    player.vfxBank = vfxBank;
+    player.showWeapon = false; player.showHeadgear = false; player.showVfx = false;
+    player.setOutlinePreset('none', stageModel.material);
+    player.setOnionSkin(onionOn);
+    player.setRig(nextRig, { actionName: prevAction, directionName: prevDir, outfitName: nextOutfit, lutName: prevLut, keepScale });
+    const gList = allGear();
+    if (!tweakId || !gList.some((x) => x.id === tweakId)) tweakId = gList.length ? gList[0]!.id : '';
+    applyScale(keepScale ? player.scale : computeFitScale(nextRig));
+    renderAll(); player.play(); updatePlay();
+  }
+
+  async function sendChatAction(msg: string): Promise<void> {
+    if (sending || !opts.canSendChat() || !opts.onSendChat) return;
+    sending = true; renderVfxCtrl(); renderTweakPanel();
+    try {
+      await opts.onSendChat(msg);
+      toast(t('sentToChat'));
+    } catch (e) {
+      const f = (zh() ? '发送失败：' : 'Failed to send: ') + (e instanceof Error ? e.message : String(e || 'unknown error'));
+      err(f); toast(f);
+    } finally {
+      sending = false; renderVfxCtrl(); renderTweakPanel();
+    }
+  }
+
   function handleKeydown(ev: { key?: string; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; target?: unknown; preventDefault?: () => void }): boolean {
     if (!ev || typeof ev.key !== 'string' || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
     const tgt = ev.target as { tagName?: string; isContentEditable?: boolean } | null;
@@ -658,15 +715,17 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
   on(flipBtn, 'click', () => { if (player) { player.toggleFlip(); updatePlay(); drawInspect(); } });
   on(spdSel, 'change', () => { const v = Number(spdSel.value) as PlaybackSpeed; if (player && Number.isFinite(v) && v > 0) player.setPlaybackSpeed(v); });
   on(loopBtn, 'click', () => { if (player) { player.setForceLoop(!player.forceLoop); updatePlay(); } });
-  on(scrubBar, 'pointerdown', (e) => { scrubbing = true; scrubAt((e as PointerEvent).clientX); });
-  on(canvas, 'pointerdown', (e) => { if (drawer !== 'tweak' || !tweakId || !player) return; const p = e as PointerEvent; const c = curTw(); dragging = true; dStartX = p.clientX; dStartY = p.clientY; dStartDx = c.dx; dStartDy = c.dy; syncRail(); });
+  on(scrubBar, 'pointerdown', (e) => { const p = e as PointerEvent; if (typeof p.button === 'number' && p.button !== 0) return; scrubbing = true; scrubAt(p.clientX); });
+  on(canvas, 'pointerdown', (e) => { if (drawer !== 'tweak' || !tweakId || !player) return; const p = e as PointerEvent; if (typeof p.button === 'number' && p.button !== 0) return; const c = curTw(); dragging = true; dStartX = p.clientX; dStartY = p.clientY; dStartDx = c.dx; dStartDy = c.dy; syncRail(); });
+  const endPointer = () => { scrubbing = false; if (dragging) { dragging = false; syncRail(); } if (player && player.comparingOriginal) { player.setComparingOriginal(false); renderTweakPanel(); } };
   if (typeof window !== 'undefined') {
     on(window, 'pointermove', (e) => {
       const p = e as PointerEvent;
       if (scrubbing) scrubAt(p.clientX);
       if (dragging && player && tweakId) setTw({ dx: Math.max(-32, Math.min(32, dStartDx + Math.round(((p.clientX - dStartX) / Math.max(1, player.scale)) * (player.flipped ? -1 : 1)))), dy: Math.max(-32, Math.min(32, dStartDy + Math.round((p.clientY - dStartY) / Math.max(1, player.scale)))) });
     });
-    on(window, 'pointerup', () => { scrubbing = false; if (dragging) { dragging = false; syncRail(); } if (player && player.comparingOriginal) { player.setComparingOriginal(false); renderTweakPanel(); } });
+    on(window, 'pointerup', endPointer);
+    on(window, 'pointercancel', endPointer);
   }
   on(rVfx, 'click', () => setDrawer('vfx'));
   on(rTweak, 'click', () => setDrawer('tweak'));
@@ -686,7 +745,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
   on(g('wb-vfx-dy-plus'), 'click', () => { vfxDy = Math.min(32, vfxDy + 1); syncVfx(); });
   on(vClear, 'click', () => { vfxId = ''; syncVfx(); renderVfxPanel(); });
   on(vCopy, 'click', async () => { if (!vfxId) return; const s = formatJsonCompact(buildVfxBindJson({ vfxId, socket: vfxSock, layer: vfxLayer, triggerFrame: vfxTrig, dx: vfxDx, dy: vfxDy })); const r = await copyTextWithFallback(s); toast(r === 'unavailable' ? s : t('copiedItem', { item: vfxId })); });
-  on(vSend, 'click', async () => { if (vfxId && opts.canSendChat() && opts.onSendChat) { await opts.onSendChat(formatVfxBindMessage({ vfxId, socket: vfxSock, layer: vfxLayer, triggerFrame: vfxTrig, dx: vfxDx, dy: vfxDy }, opts.getRigLabel())); toast(t('sentToChat')); } });
+  on(vSend, 'click', () => { if (vfxId) void sendChatAction(formatVfxBindMessage({ vfxId, socket: vfxSock, layer: vfxLayer, triggerFrame: vfxTrig, dx: vfxDx, dy: vfxDy }, opts.getRigLabel())); });
   on(tGearSel, 'change', () => { tweakId = tGearSel.value; equipGear(tweakId); renderAppearance(); renderTweakPanel(); drawInspect(); });
   on(tDxIn, 'input', () => setTw({ dx: Math.round(Number(tDxIn.value) || 0) }));
   on(g('wb-tweak-dx-minus'), 'click', () => nudge(-1, 0));
@@ -702,7 +761,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
   for (const e of ['pointerup', 'pointerleave', 'pointercancel']) on(tCmp, e, endCmp);
   on(tReset, 'click', () => { if (!player) return; if (tweakId) player.resetGearTweak(tweakId); outlineOn = false; outlinePreset = 'auto'; player.setOutlinePreset('none', stageModel.material); player.hairVisibility = {}; player.setComparingOriginal(false); player.setVfxOverlay(player.vfxOverlay); drawInspect(); renderTweakPanel(); syncRail(); opts.onStateChange && opts.onStateChange(); });
   on(tCopy, 'click', async () => { const s = formatJsonCompact(deltaJson()); const r = await copyTextWithFallback(s); toast(r === 'unavailable' ? s : t('copiedItem', { item: 'Delta JSON' })); });
-  on(tSend, 'click', async () => { if (opts.canSendChat() && opts.onSendChat) { await opts.onSendChat(formatTweakDeltaMessage(deltaJson(), opts.getRigLabel())); toast(t('sentToChat')); } });
+  on(tSend, 'click', () => { void sendChatAction(formatTweakDeltaMessage(deltaJson(), opts.getRigLabel())); });
   on(expClose, 'click', () => { exportOpen = false; renderExport(); syncRail(); opts.onOverlayChange && opts.onOverlayChange(); });
   for (const s of ['1', '2', '4'] as const) on(g(`export-scale-${s}`), 'click', () => { exportScale = Number(s) as 1 | 2 | 4; renderExport(); });
   on(expDl, 'click', () => {
@@ -726,7 +785,16 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     get lastInspectLayout() { return lastLayout; },
     get lastFrame() { return lastFrame; },
     setRig,
-    clearRig: () => { if (player) { player.pause(); player.stop(); } rig = null; stopVfxAnim(); drawInspect(); },
+    reloadRig,
+    clearRig: () => {
+      if (player) { player.pause(); player.stop(); }
+      rig = null; dragging = false; scrubbing = false; exportOpen = false; actionMenuOpen = false;
+      stopVfxAnim();
+      if (expModal) expModal.hidden = true;
+      if (actMenu) actMenu.hidden = true;
+      attr(actToggle, 'aria-expanded', false);
+      drawInspect(); syncRail();
+    },
     setDrawer,
     closeDrawer: () => { if (drawer !== 'none') setDrawer('none'); },
     closeExport: () => { if (exportOpen) { exportOpen = false; renderExport(); syncRail(); opts.onOverlayChange && opts.onOverlayChange(); } },

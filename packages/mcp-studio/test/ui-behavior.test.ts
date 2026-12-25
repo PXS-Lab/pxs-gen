@@ -604,6 +604,7 @@ interface Harness {
   deliver: (data: unknown) => void;
   dispatchKey: (key: string, init?: Record<string, unknown>) => void;
   dispatchResize: (width?: number) => void;
+  dispatchWindow: (type: string, event?: Record<string, unknown>) => void;
   flush: () => Promise<void>;
   flushRaf: (steps?: number) => void;
   rafPending: () => number;
@@ -665,6 +666,12 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
   const messageListeners: Array<(event: { data: unknown }) => void> = [];
   const keyListeners: Array<(event: Record<string, unknown>) => void> = [];
   const resizeListeners: Array<() => void> = [];
+  const windowListeners = new Map<string, Array<(event: Record<string, unknown>) => void>>();
+
+  function dispatchWindow(type: string, event: Record<string, unknown> = {}): void {
+    const list = windowListeners.get(type) || [];
+    for (const listener of list) listener(event);
+  }
 
   function deliver(data: unknown): void {
     for (const listener of messageListeners) listener({ data });
@@ -750,6 +757,11 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
       if (type === 'message') messageListeners.push(listener);
       else if (type === 'keydown') keyListeners.push(listener as (event: Record<string, unknown>) => void);
       else if (type === 'resize') resizeListeners.push(listener as () => void);
+      else {
+        const list = windowListeners.get(type) || [];
+        list.push(listener as (event: Record<string, unknown>) => void);
+        windowListeners.set(type, list);
+      }
     },
     removeEventListener(): void {},
   };
@@ -825,6 +837,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
     deliver,
     dispatchKey,
     dispatchResize,
+    dispatchWindow,
     flush,
     flushRaf,
     rafPending: () => rafQueue.length,
@@ -4973,4 +4986,167 @@ test('W16 Spatial Canvas Workbench: Onion Skin, Review Overlay (>=4x grid + oute
   assert.match(elements.get('export-meta')!.textContent, /@ 4×$/);
   harness.dispatchKey('Escape');
   assert.equal(elements.get('export-modal')!.hidden, true, 'Esc closes export modal');
+});
+
+test('W16 QC1-F1/QC2-2: file-viewer saveDefaultOutfit reloads workbench cleanly via wb.reloadRig', async () => {
+  const baseRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  delete baseRig.defaultOutfit;
+  const nextOutfit = 'adventurer_tunic';
+  let diskText = JSON.stringify(baseRig);
+  const fv = await runFileViewer({
+    hostContext: { locale: 'en-US', theme: 'dark', 'com.google.antigravity/resources': { write: true } },
+    innerWidth: 720,
+    onRequest: (method, params) => {
+      if (method === 'resources/read') {
+        return { result: { contents: [{ uri: String(params.uri || ''), mimeType: 'application/octet-stream', blob: Buffer.from(diskText, 'utf8').toString('base64') }] } };
+      }
+      if (method === 'com.google.antigravity/resources/write') {
+        diskText = String(params.text || diskText);
+        return { result: {} };
+      }
+      return undefined;
+    },
+  });
+  const el = fv.elements;
+  // Activate VFX overlay and outline tweak so both rail dots are lit before saving.
+  el.get('rail-vfx')!.dispatch('click');
+  el.get('wb-vfx-grid')!.children[0]!.dispatch('click');
+  el.get('rail-tweak')!.dispatch('click');
+  el.get('wb-tweak-outline-toggle')!.dispatch('click');
+  assert.equal(el.get('rail-vfx-dot')!.hidden, false, 'VFX dot lit before save');
+  assert.equal(el.get('rail-tweak-dot')!.hidden, false, 'tweak dot lit before save');
+
+  el.get('outfit')!.value = nextOutfit;
+  el.get('outfit')!.dispatch('change');
+  await fv.flush();
+  assert.equal(el.get('save-outfit')!.hidden, false);
+  el.get('save-outfit')!.dispatch('click');
+  await fv.flush();
+
+  assert.equal(el.get('rail-vfx-dot')!.hidden, true, 'wb.reloadRig clears stale VFX dot after save');
+  assert.equal(el.get('rail-tweak-dot')!.hidden, true, 'wb.reloadRig clears stale tweak dot after save');
+  assert.equal(el.get('outfit')!.value, nextOutfit, 'saved outfit stays selected');
+  assert.equal(el.get('wb-tweak-outline-toggle')!.getAttribute('aria-pressed'), 'false', 'outline toggle synced after save');
+});
+
+test('W16 QC2-1: vSend and tSend catch rejections, surface real error, and lock while in flight', async () => {
+  const shibaRig = loadRig(SHIBA_RIG_PATH);
+  const harness = await runStudio({
+    rig: shibaRig,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane', locale: 'en-US', theme: 'dark' },
+    innerWidth: 760,
+    onRequest: (method) => {
+      if (method === 'ui/message') {
+        return { error: { code: -32000, message: 'chat channel down' } };
+      }
+      return undefined;
+    },
+  });
+  const el = harness.elements;
+
+  // Test vSend rejection handling and in-flight lock.
+  el.get('rail-vfx')!.dispatch('click');
+  el.get('wb-vfx-grid')!.children[0]!.dispatch('click');
+  const vSend = el.get('wb-vfx-send')!;
+  vSend.dispatch('click');
+  assert.equal(vSend.disabled, true, 'vSend disabled while request is in flight');
+  vSend.dispatch('click');
+  await harness.flush();
+  assert.equal(vSend.disabled, false, 'vSend re-enabled in finally after rejection');
+  assert.equal(requestParams(harness, 'ui/message').length, 1, 'in-flight lock suppresses duplicate vSend');
+  assert.match(el.get('status')!.textContent, /chat channel down/, 'vSend error surfaces in status');
+
+  // Test tSend rejection handling and in-flight lock.
+  el.get('rail-tweak')!.dispatch('click');
+  const tSend = el.get('wb-tweak-send')!;
+  tSend.dispatch('click');
+  assert.equal(tSend.disabled, true, 'tSend disabled while request is in flight');
+  tSend.dispatch('click');
+  await harness.flush();
+  assert.equal(tSend.disabled, false, 'tSend re-enabled in finally after rejection');
+  assert.equal(requestParams(harness, 'ui/message').length, 2, 'in-flight lock suppresses duplicate tSend');
+  assert.match(el.get('status')!.textContent, /chat channel down/, 'tSend error surfaces in status');
+});
+
+test('W16 QC2-3: loadHubTemplates fetches in parallel and retries after transient failure', async () => {
+  const starterRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  const parallelHarness = await runStudio({
+    rig: starterRig,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'global', locale: 'en-US', theme: 'dark' },
+    innerWidth: 1200,
+    holdRequest: (method, params) => method === 'tools/call' && params.name === 'pxs_read_rig',
+  });
+  const parallelCalls = requestParams(parallelHarness, 'tools/call').filter((p) => p.name === 'pxs_read_rig').length;
+  assert.ok(parallelCalls >= 2, `parallel loadHubTemplates dispatches multiple template fetches while held (got ${parallelCalls})`);
+
+  let attempts = 0;
+  let shouldFail = true;
+  const retryHarness = await runStudio({
+    rig: starterRig,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'global', locale: 'en-US', theme: 'dark' },
+    innerWidth: 1200,
+    onRequest: (method, params) => {
+      if (method === 'tools/call' && params.name === 'pxs_read_rig') {
+        attempts += 1;
+        if (shouldFail) return { error: { code: -32000, message: 'transient' } };
+        return { result: { content: [{ type: 'text', text: 'ok' }], structuredContent: { rig: starterRig } } };
+      }
+      return undefined;
+    },
+  });
+  const afterFailAttempts = attempts;
+  assert.ok(afterFailAttempts >= 2, 'initial global entry attempts starter template fetches');
+  shouldFail = false;
+  retryHarness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'aux_pane' } });
+  await retryHarness.flush();
+  retryHarness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'global' } });
+  await retryHarness.flush();
+  assert.ok(attempts > afterFailAttempts, 'failed template fetches retry when re-entering global mode');
+});
+
+test('W16 QC2-4: pointercancel and non-primary button guards plus clearRig resets overlay state', async () => {
+  const shibaRig = loadRig(SHIBA_RIG_PATH);
+  let returnEmptyRig = false;
+  const harness = await runStudio({
+    rig: shibaRig,
+    builtinRigs: [{ id: 'shiba', label: 'Shiba' }, { id: 'bad', label: 'Bad' }],
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane', locale: 'en-US', theme: 'dark' },
+    innerWidth: 760,
+    onRequest: (method, params) => {
+      if (returnEmptyRig && method === 'tools/call' && params.name === 'pxs_read_rig') {
+        return { result: { content: [{ type: 'text', text: 'ok' }], structuredContent: { rig: { schemaVersion: 'pxs-rig-character/1', actions: {} } } } };
+      }
+      return undefined;
+    },
+  });
+  const el = harness.elements;
+  const canvas = el.get('canvas')!;
+  el.get('rail-tweak')!.dispatch('click');
+
+  // Non-primary button (right click) must not start dragging.
+  canvas.dispatch('pointerdown', { button: 2, clientX: 20, clientY: 20 });
+  assert.equal(canvas.getAttribute('data-dragging'), 'false', 'right-click does not enter dragging state');
+
+  // Primary button starts dragging, window pointercancel cleans it up.
+  canvas.dispatch('pointerdown', { button: 0, clientX: 20, clientY: 20 });
+  assert.equal(canvas.getAttribute('data-dragging'), 'true', 'primary pointerdown enters dragging state');
+  harness.dispatchWindow('pointercancel', {});
+  assert.equal(canvas.getAttribute('data-dragging'), 'false', 'window pointercancel clears dragging state');
+
+  // Open export modal, then select a rig with empty actions so clearRig runs and resets exportOpen.
+  el.get('rail-export')!.dispatch('click');
+  assert.equal(el.get('export-modal')!.hidden, false, 'export modal opened');
+  assert.equal(el.get('rail-export')!.getAttribute('aria-pressed'), 'true');
+  returnEmptyRig = true;
+  el.get('rig-switcher-btn')!.dispatch('click');
+  const buttons = el.get('rig-switcher-menu')!.children.filter((c) => c.tagName === 'BUTTON');
+  assert.ok(buttons.length >= 2, 'switcher menu lists both rig buttons');
+  buttons[buttons.length - 1]!.dispatch('click');
+  await harness.flush();
+  assert.equal(el.get('export-modal')!.hidden, true, 'clearRig closes export modal on load error');
+  assert.equal(el.get('rail-export')!.getAttribute('aria-pressed'), 'false', 'clearRig clears rail-export aria-pressed');
 });
