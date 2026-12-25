@@ -262,9 +262,9 @@ Torch variant: `vfx_torch_flame_stk` is the sticker/prop-flame torch variant. It
 node --test packages/runtime/test/vfx-player.test.ts packages/runtime/test/rig-compositor.test.ts packages/runtime/test/rig-player.test.ts
 node --test packages/render-canvas2d/test/vfx-adapter.test.ts packages/render-canvas2d/test/rig-adapter.test.ts
 node --test packages/viewer/test/viewer-assets.test.ts packages/workspace/test/vfx-bank.test.ts
-npm run typecheck
-npm run build
-npm test
+pnpm run typecheck
+pnpm run build
+pnpm test
 mstar lint .agents/specs --type specs --profile mstar
 ```
 

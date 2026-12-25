@@ -226,7 +226,7 @@ test('rig starter resolves assets from a staged dist-packages/cli layout', (t) =
   cpSync(VIEWER_ASSETS, join(distDir, 'viewer', 'assets'), { recursive: true });
   copyFileSync(VFX_BANK_SOURCE, join(distDir, 'vfx-bank.json'));
   writeFileSync(join(packageRoot, 'package.json'), `${JSON.stringify({ type: 'module' })}\n`);
-  symlinkSync(join(REPO_ROOT, 'node_modules'), join(packageRoot, 'node_modules'), 'dir');
+  symlinkSync(join(REPO_ROOT, 'packages/cli/node_modules'), join(packageRoot, 'node_modules'), 'dir');
   const stagedBin = join(distDir, 'cli', 'src', 'bin.ts');
 
   const checkoutList = assertSuccess<StarterEntry[]>(runCli(['rig', 'starter', '--list']));

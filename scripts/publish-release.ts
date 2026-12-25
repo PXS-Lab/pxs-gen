@@ -61,14 +61,14 @@ function assertPreparedArtifacts(version: string, targets: readonly PublicPackag
   for (const artifact of ['index.js', 'index.d.ts']) {
     const entry = join(coreDist, artifact);
     if (!existsSync(entry)) {
-      throw new Error(`missing built root package artifact ${entry}; run "npm run build" first`);
+      throw new Error(`missing built root package artifact ${entry}; run "pnpm run build" first`);
     }
   }
   for (const subpath of CORE_SUBPATHS) {
     for (const suffix of ['index.js', 'index.d.ts']) {
       const entry = join(coreDist, subpath, 'src', suffix);
       if (!existsSync(entry)) {
-        throw new Error(`missing built core subpath ${entry}; run "npm run build" first`);
+        throw new Error(`missing built core subpath ${entry}; run "pnpm run build" first`);
       }
     }
   }
@@ -78,7 +78,7 @@ function assertPreparedArtifacts(version: string, targets: readonly PublicPackag
     const pkgDir = resolve(REPO_ROOT, pkg.dir);
     const manifestPath = join(pkgDir, 'package.json');
     if (!existsSync(manifestPath)) {
-      throw new Error(`missing staged manifest ${manifestPath}; run "npm run build:packages" first`);
+      throw new Error(`missing staged manifest ${manifestPath}; run "pnpm run build:packages" first`);
     }
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
       name?: string;
@@ -90,7 +90,7 @@ function assertPreparedArtifacts(version: string, targets: readonly PublicPackag
     }
     if (manifest.version !== version) {
       throw new Error(
-        `staged manifest ${manifestPath} version=${String(manifest.version)}, expected lockstep version ${version}; run "npm run build:packages"`,
+        `staged manifest ${manifestPath} version=${String(manifest.version)}, expected lockstep version ${version}; run "pnpm run build:packages"`,
       );
     }
     if (manifest.dependencies?.['pxs-gen'] !== version) {

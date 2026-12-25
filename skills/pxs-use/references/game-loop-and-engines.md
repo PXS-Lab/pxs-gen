@@ -1,6 +1,6 @@
 # Game loop and engine bridges
 
-Open from `../SKILL.md` step 6. The runnable reference is `examples/game-loop-canvas2d/` (`index.html` and `main.js`): a Canvas 2D arena driving `<pxs-rig>` with keyboard movement, flipping, a one-shot action, LUT switching and intent mapping. It imports `pxs-gen`, `pxs-gen/runtime` and `pxs-gen/render-canvas2d` through an import map pointing at `../../dist/...`, so build the repo (`npm run build`) and serve the repository root before opening it.
+Open from `../SKILL.md` step 6. The runnable reference is `examples/game-loop-canvas2d/` (`index.html` and `main.js`): a Canvas 2D arena driving `<pxs-rig>` with keyboard movement, flipping, a one-shot action, LUT switching and intent mapping. It imports `pxs-gen`, `pxs-gen/runtime` and `pxs-gen/render-canvas2d` through an import map pointing at `../../dist/...`, so build the repo (`pnpm run build`) and serve the repository root before opening it.
 
 ## Controls
 
@@ -192,4 +192,4 @@ texture.source.update();
 - `index.html` — import map, arena, HUD, keyboard help, palette buttons and the `pxs-rig#actor` element.
 - `main.js` — `mapActionIntent` (`resolveActionId` + `evaluateActionAvailability`), `oneShotDurationMs`, `bootstrap()`, the `requestAnimationFrame` loop, key handlers and the `window.__gameLoopDemo` test handle.
 
-Open it through a static server rooted at the repository after `npm run build`; `../../dist/index.js`, `../../dist/runtime/src/index.js` and `../../dist/render-canvas2d/src/index.js` must resolve. Serve it on a temporary loopback port other than `4173` (the example README uses `4189`). `examples/game-loop-canvas2d/README.md` documents the full key table, the `mapActionIntent` / `oneShotDurationMs` return shapes and the `window.__gameLoopDemo` hooks.
+Open it through a static server rooted at the repository after `pnpm run build`; `../../dist/index.js`, `../../dist/runtime/src/index.js` and `../../dist/render-canvas2d/src/index.js` must resolve. Serve it on a temporary loopback port other than `4173` (the example README uses `4189`). `examples/game-loop-canvas2d/README.md` documents the full key table, the `mapActionIntent` / `oneShotDurationMs` return shapes and the `window.__gameLoopDemo` hooks.

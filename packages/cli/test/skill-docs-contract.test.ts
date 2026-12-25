@@ -411,20 +411,29 @@ test('production workflow spec exposes the NB3-Rig pipeline through the CLI', ()
   );
 });
 
-test('release-version --apply updates package.json, package-lock.json and plugin.json in lockstep', () => {
+test('release-version --apply updates package.json and plugin.json in lockstep', () => {
   const copiedFiles = [
     'scripts/release-version.ts',
     'scripts/release-packages.ts',
     'package.json',
-    'package-lock.json',
     '.antigravity-plugin/plugin.json',
   ] as const;
   const realPkgText = readFileSync(join(REPO_ROOT, 'package.json'), 'utf8');
-  const realLockText = readFileSync(join(REPO_ROOT, 'package-lock.json'), 'utf8');
   const realPluginText = readFileSync(join(REPO_ROOT, '.antigravity-plugin/plugin.json'), 'utf8');
-  const realPkg = JSON.parse(realPkgText) as { version: string };
+  const realPkg = JSON.parse(realPkgText) as { version: string; packageManager?: string };
   const realPlugin = JSON.parse(realPluginText) as { version: string };
   const nextVersion = realPkg.version === '9.9.9' ? '9.9.8' : '9.9.9';
+
+  assert.equal(existsSync(join(REPO_ROOT, 'package-lock.json')), false, 'package-lock.json must be removed');
+  assert.equal(existsSync(join(REPO_ROOT, 'pnpm-workspace.yaml')), true, 'pnpm-workspace.yaml must exist');
+  assert.equal(existsSync(join(REPO_ROOT, 'pnpm-lock.yaml')), true, 'pnpm-lock.yaml must exist');
+  assert.match(realPkg.packageManager ?? '', /^pnpm@12\./, 'packageManager must pin pnpm v12');
+  const lockText = readFileSync(join(REPO_ROOT, 'pnpm-lock.yaml'), 'utf8');
+  assert.equal(
+    lockText.includes(realPkg.version),
+    false,
+    `pnpm-lock.yaml must not contain the root package version ${realPkg.version}`,
+  );
 
   const tempRoot = mkdtempSync(join(tmpdir(), 'pxs-release-version-'));
   try {
@@ -442,16 +451,10 @@ test('release-version --apply updates package.json, package-lock.json and plugin
     assert.equal(result.status, 0, result.stderr);
 
     const pkg = JSON.parse(readFileSync(join(tempRoot, 'package.json'), 'utf8')) as { version: string };
-    const lock = JSON.parse(readFileSync(join(tempRoot, 'package-lock.json'), 'utf8')) as {
-      version: string;
-      packages?: Record<string, { version?: string }>;
-    };
     const pluginText = readFileSync(join(tempRoot, '.antigravity-plugin/plugin.json'), 'utf8');
     const plugin = JSON.parse(pluginText) as { version: string };
 
     assert.equal(pkg.version, nextVersion);
-    assert.equal(lock.version, nextVersion);
-    assert.equal(lock.packages?.['']?.version, nextVersion);
     assert.equal(plugin.version, nextVersion);
     assert.equal(
       pluginText,
@@ -463,7 +466,6 @@ test('release-version --apply updates package.json, package-lock.json and plugin
   }
 
   assert.equal(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'), realPkgText);
-  assert.equal(readFileSync(join(REPO_ROOT, 'package-lock.json'), 'utf8'), realLockText);
   assert.equal(readFileSync(join(REPO_ROOT, '.antigravity-plugin/plugin.json'), 'utf8'), realPluginText);
   const realPkgAfter = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string };
   assert.equal(realPkgAfter.version, realPlugin.version);

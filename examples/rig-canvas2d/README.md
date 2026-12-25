@@ -4,10 +4,10 @@ Standalone page for `pxs-gen` (source-preserving `Z0–Z8` pixel-art character r
 
 ## Build and imports
 
-The page imports built ES modules from `dist/` through an import map in `index.html`, so build first from the repository root (`npm run build` emits `dist/index.js`, `dist/runtime/src/index.js` and `dist/render-canvas2d/src/index.js`):
+The page imports built ES modules from `dist/` through an import map in `index.html`, so build first from the repository root (`pnpm run build` emits `dist/index.js`, `dist/runtime/src/index.js` and `dist/render-canvas2d/src/index.js`):
 
 ```sh
-npm run build
+pnpm run build
 ```
 
 The import map in `index.html` declares:

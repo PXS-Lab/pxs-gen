@@ -7,7 +7,7 @@ A small browser game-loop prototype built on `<pxs-rig>` and `@pxs-gen/runtime` 
 The page loads built ES modules from `dist/` via an import map and fetches `rig.json` relative to the repository root, so build once and serve the repository root on a temporary loopback port other than `4173`:
 
 ```sh
-npm run build
+pnpm run build
 python3 -m http.server 4189 --bind 127.0.0.1
 # Open http://127.0.0.1:4189/examples/game-loop-canvas2d/
 ```

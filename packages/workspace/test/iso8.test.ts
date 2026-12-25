@@ -358,7 +358,7 @@ test('COZY_48_PROFILE topdown4 contract stays unchanged', () => {
   assert.equal(p.capabilities.actions[0], 'walk');
 });
 
-// Compile-only assertion: `npm run typecheck` verifies workspace and runtime RigProfileId agree.
+// Compile-only assertion: `pnpm run typecheck` verifies workspace and runtime RigProfileId agree.
 const workspaceProfileId: RigProfileId = 'cozy_48_iso8';
 const runtimeProfileId: RuntimeRigProfileId = workspaceProfileId;
 
