@@ -12,350 +12,87 @@
   body { font-family: var(--font-sans); font-size: 12px; line-height: 1.45; color: var(--ink); }
   button, select, input { font-family: inherit; }
   button:disabled, select:disabled { cursor: not-allowed; opacity: 0.42; }
-  .pxs-btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--line-strong); }
-  .pxs-btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-  .pxs-btn-outline:hover:not(:disabled) { border-color: var(--accent); }
-
-  #app {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    height: 100vh;
-    min-height: 0;
-    background: var(--shell);
-    color: var(--ink);
-    overflow: hidden;
-  }
-  .topbar {
-    height: 44px;
-    flex: 0 0 44px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 0 12px;
-    border-bottom: 1px solid var(--line);
-    background: var(--shell);
-  }
+  #app { position: relative; display: flex; flex-direction: column; width: 100%; height: 100vh; min-height: 0; background: var(--shell); color: var(--ink); overflow: hidden; }
+  .topbar { height: 44px; flex: 0 0 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--shell); }
   .topbar-left { min-width: 0; flex: 1 1 auto; display: flex; align-items: center; gap: 8px; position: relative; }
-  #app-title { font-size: 14px; font-weight: 600; color: var(--ink); }
   .topbar-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-  #status { font-size: 11px; color: var(--ink-2); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #status { font-size: 11px; color: var(--ink-2); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #status.error { color: var(--danger); }
   .header-btn { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; white-space: nowrap; }
-  .icon-btn { width: 26px; height: 26px; padding: 0; }
   .pxs-btn.icon-btn { width: 26px; height: 26px; padding: 0; flex-shrink: 0; }
-  .icon-btn svg, .header-btn svg { display: block; }
-
   .aux-switcher { position: relative; min-width: 0; }
-  .switcher-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    max-width: 256px;
-    height: 32px;
-    padding: 0 8px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-sm);
-    background: var(--surface);
-    color: var(--ink);
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background-color var(--dur-btn) var(--ease), border-color var(--dur-btn) var(--ease);
-  }
+  .switcher-btn { display: inline-flex; align-items: center; gap: 8px; max-width: 240px; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font-size: 12px; font-weight: 500; cursor: pointer; }
   .switcher-btn:hover { background: var(--surface-hover); border-color: var(--line-strong); }
-  #switcher-avatar { width: 24px; height: 24px; flex-shrink: 0; image-rendering: pixelated; background: var(--shell); border-radius: var(--r-xs); }
-  #switcher-label { min-width: 0; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #switcher-avatar { width: 22px; height: 22px; flex-shrink: 0; image-rendering: pixelated; background: var(--shell); border-radius: var(--r-xs); }
+  #switcher-label { min-width: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .switcher-chevron { display: inline-flex; color: var(--ink-3); flex-shrink: 0; }
-  .switcher-menu {
-    position: absolute;
-    top: calc(100% + 4px);
-    left: 0;
-    z-index: 40;
-    width: 280px;
-    max-height: 420px;
-    overflow-y: auto;
-    padding: 4px;
-  }
-
-  .body-wrap { flex: 1 1 auto; min-height: 0; display: flex; }
-  .library {
-    width: 204px;
-    flex: 0 0 204px;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    border-right: 1px solid var(--line);
-    background: var(--shell);
-  }
-  .library-scroll { flex: 1 1 auto; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 12px; }
-  .lib-section-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 0 8px 4px;
-  }
-  .lib-section-head h2 { margin: 0; font-size: 11px; font-weight: 600; color: var(--ink-3); }
-  .rig-list { display: flex; flex-direction: column; gap: 2px; }
-  .rig-item {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 44px;
-    padding: 4px 8px;
-    border: 0;
-    border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--ink);
-    text-align: left;
-    cursor: pointer;
-    transition: background-color var(--dur-btn) var(--ease), color var(--dur-btn) var(--ease);
-  }
-  .rig-item:hover { background: var(--surface); }
-  .rig-item[aria-selected="true"] { background: var(--accent-soft); }
-  .rig-item[aria-selected="true"] .rig-item-name { color: var(--accent); }
-  .rig-thumb {
-    width: 32px;
-    height: 32px;
-    flex-shrink: 0;
-    border-radius: var(--r-xs);
-    background: var(--surface);
-    image-rendering: pixelated;
-  }
-  .rig-item-name { min-width: 0; flex: 1 1 auto; font-size: 12px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lib-empty { margin: 0; padding: 4px 8px; font-size: 11px; color: var(--ink-3); }
-
-  .viewer { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  .stage { flex: 1 1 auto; min-height: 0; }
-  #canvas {
-    position: relative;
-    z-index: 2;
-    display: block;
-    width: auto;
-    height: auto;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-  }
-  .stage-tl { top: 8px; left: 8px; }
-  .stage-tr { top: 8px; right: 8px; }
-  .bd-swatch { width: 14px; height: 14px; border-radius: 50%; display: block; border: 1px solid var(--float-line); }
-  .bd-darkroom { background: radial-gradient(circle at 35% 35%, var(--darkroom-center), var(--darkroom-edge)); }
-  .bd-paper { background: radial-gradient(circle at 35% 35%, var(--paper-center), var(--paper-edge)); }
-  .bd-alpha {
-    background-color: var(--alpha-a);
-    background-image: linear-gradient(45deg, var(--alpha-b) 25%, transparent 25%), linear-gradient(-45deg, var(--alpha-b) 25%, transparent 25%);
-    background-size: 6px 6px;
-  }
-  .zoom-btn {
-    height: 24px;
-    min-width: 24px;
-    padding: 0 4px;
-    border: 0;
-    border-radius: var(--r-xs);
-    background: transparent;
-    color: var(--float-ink);
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: background-color var(--dur-btn) var(--ease), color var(--dur-btn) var(--ease);
-  }
-  .zoom-btn:hover { background: var(--surface-hover); }
-  .zoom-readout { font-family: var(--font-mono); font-weight: 400; min-width: 28px; text-align: center; font-variant-numeric: tabular-nums; }
-
-  .transport-row {
-    height: 40px;
-    flex: 0 0 40px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0 12px;
-    border-top: 1px solid var(--line);
-    border-bottom: 1px solid var(--line);
-    background: var(--shell);
-  }
-  #app[data-mode="global"] .transport-row { height: 44px; flex-basis: 44px; }
-  .transport-btns { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
-  .t-btn {
-    height: 26px;
-    min-width: 26px;
-    padding: 0 6px;
-    border: 1px solid transparent;
-    border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--ink-2);
-    font-size: 11px;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: background-color var(--dur-btn) var(--ease), color var(--dur-btn) var(--ease);
-  }
-  .t-btn:hover { background: var(--surface); color: var(--ink); }
-  #play { min-width: 46px; color: var(--ink); }
-  #flip[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-ring); }
-  #timeline { flex: 1 1 auto; display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  #timeline::-webkit-scrollbar { display: none; }
-  .timeline-frame {
-    flex: 1 1 18px;
-    min-width: 18px;
-    max-width: 36px;
-    height: 22px;
-    padding: 0 4px;
-    border: 0;
-    border-radius: var(--r-xs);
-    background: var(--surface);
-    color: var(--ink-3);
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    font-variant-numeric: tabular-nums;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-  }
-  .timeline-frame:hover { background: var(--surface-hover); color: var(--ink-2); }
-  .timeline-frame[aria-current="step"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
-  #frame-label { font-size: 11px; color: var(--ink-2); white-space: nowrap; flex-shrink: 0; min-width: 58px; text-align: right; }
-
-  .dock-controls {
-    min-height: 48px;
-    flex: 0 0 auto;
-    padding: 4px 12px;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-    background: var(--shell);
-  }
-  #app[data-mode="global"] .dock-controls { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 12px; }
-  #app[data-mode="global"] .dock-controls::-webkit-scrollbar { display: none; }
-  .control-item { position: relative; display: inline-flex; align-items: center; flex-shrink: 0; }
-  .picker-btn { height: 28px; padding: 0 8px; font-weight: 400; gap: 6px; }
-  .action-static { cursor: default; color: var(--ink); }
-  .action-menu {
-    position: absolute;
-    bottom: calc(100% + 4px);
-    left: 0;
-    z-index: 35;
-    width: 216px;
-    max-height: 280px;
-    overflow-y: auto;
-    padding: 4px;
-  }
-  .menu-group-label { padding: 4px 8px; font-size: 11px; font-weight: 600; color: var(--ink-3); }
-  .menu-item {
-    display: flex;
-    width: 100%;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 4px 8px;
-    border: 0;
-    border-radius: var(--r-xs);
-    background: transparent;
-    color: var(--ink);
-    font-size: 12px;
-    text-align: left;
-    cursor: pointer;
-    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-  }
-  .menu-item:hover { background: var(--surface-hover); }
-  .menu-item[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+  .switcher-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; width: 272px; max-height: 400px; overflow-y: auto; padding: 4px; }
   .switcher-item { justify-content: flex-start; }
-  .switcher-item canvas { width: 20px; height: 20px; flex-shrink: 0; image-rendering: pixelated; }
-
-  .pxs-select {
-    height: 28px;
-    max-width: 168px;
-    padding: 0 8px;
-    border-radius: var(--r-sm);
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--ink);
-    font-size: 12px;
-    cursor: pointer;
-    transition: border-color var(--dur-btn) var(--ease), background-color var(--dur-btn) var(--ease);
-  }
-  .pxs-select:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-hover); }
-
-  .palette-row { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; flex-shrink: 0; }
-  .palette-btn { height: 28px; padding: 0 8px; }
-  .layer-row { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; flex-shrink: 0; }
-  .pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); display: inline-block; }
-  .layer-pill[aria-pressed="true"] .pill-dot { background: var(--accent); }
-  .headgear-reason { flex-basis: 100%; font-size: 11px; color: var(--ink-2); line-height: 1.3; }
-
-  .copilot-footer {
-    flex: 0 0 auto;
-    padding: 8px 12px;
-    border-top: 1px solid var(--line);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    background: var(--shell);
-  }
-  #app[data-mode="global"] .copilot-footer { display: none; }
-  .copilot-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .rig-thumb { width: 24px; height: 24px; flex-shrink: 0; border-radius: var(--r-xs); background: var(--surface); image-rendering: pixelated; }
+  .rig-item-name { min-width: 0; flex: 1 1 auto; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .copilot-footer { flex: 0 0 auto; padding: 8px 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; background: var(--shell); }
+  #app[data-mode="global"] .copilot-footer, #app[data-mode="global"] #body-wrap, #app[data-mode="global"] #aux-switcher, #app[data-mode="global"] #refresh, #app[data-mode="global"] #details-toggle, #app[data-mode="global"] #code-toggle { display: none; }
+  .copilot-actions, .refine-chips, .refine-input-row, .hub-filters, .hub-modal-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .refine-chips, .refine-input-row, .hub-filters { gap: 4px; }
   #feedback-status { font-size: 11px; color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
   .refine-composer { display: flex; flex-direction: column; gap: 4px; }
-  .refine-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-  .refine-chip { height: 26px; font-size: 11px; }
-  .refine-input-row { display: flex; align-items: center; gap: 4px; }
+  .refine-chip { height: 24px; font-size: 11px; }
   #refine-input { flex: 1 1 auto; min-width: 0; }
   #refine-input[aria-invalid="true"] { border-color: var(--danger); }
-
   #overlay-scrim { position: fixed; inset: 0; z-index: 18; background: rgba(0, 0, 0, 0.34); }
-  .details-popover, .code-drawer {
-    position: fixed;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    z-index: 20;
-    display: flex;
-    flex-direction: column;
-    width: min(480px, calc(100% - 32px));
-    max-height: min(560px, calc(100% - 32px));
-    overflow: hidden;
-  }
+  .details-popover, .code-drawer, .hub-modal { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 26; display: flex; flex-direction: column; width: min(480px, calc(100% - 32px)); max-height: min(580px, calc(100% - 32px)); overflow: hidden; }
   #code-drawer { width: min(560px, calc(100% - 32px)); }
-  .popover-head {
-    min-height: 44px;
-    padding: 4px 8px 4px 16px;
-    border-bottom: 1px solid var(--line);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-shrink: 0;
-  }
-  .popover-title { font-size: 14px; font-weight: 600; }
-  .popover-close { width: 26px; height: 26px; padding: 0; font-size: 14px; font-weight: 400; }
-  .popover-body { padding: 12px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-  .spec-grid { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 16px; }
-  .spec-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 4px 0; border-bottom: 1px solid var(--line); }
-  .spec-key { font-size: 11px; color: var(--ink-2); }
-  .spec-val { margin: 0; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--ink); overflow-wrap: anywhere; }
-  .shortcuts-title { font-size: 11px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
-  .shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 11px; color: var(--ink-2); }
-  .kbd { font-family: var(--font-mono); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xs); padding: 0 4px; }
-
-  .code-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-  .code-tab { height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font-size: 12px; cursor: pointer; transition: background-color var(--dur-btn) var(--ease), color var(--dur-btn) var(--ease), border-color var(--dur-btn) var(--ease); }
-  .code-tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-ring); }
-  .code-body { padding: 12px 16px 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-  #code-path { font-size: 11px; color: var(--ink-2); font-family: var(--font-mono); overflow-wrap: anywhere; }
-  #code-snippet { display: block; max-height: 240px; overflow: auto; margin: 0; font-size: 11.5px; }
-  .code-foot { padding: 0 16px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .rel-note { font-size: 11px; color: var(--ink-3); }
-  #code-status { font-size: 11px; color: var(--ink-2); }
+  .hub-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .hub-mark { width: 24px; height: 24px; flex: 0 0 24px; border-radius: var(--r-sm); background: var(--accent-soft); border: 1px solid var(--accent-ring); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; }
+  .hub-title { font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .hub-ver { padding: 0 6px; height: 20px; border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); font-size: 10.5px; display: inline-flex; align-items: center; flex-shrink: 0; }
+  .hub-subtitle { font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hub-view { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 20px 24px 28px; display: flex; flex-direction: column; gap: 24px; background: var(--canvas); }
+  .hub-sec { display: flex; flex-direction: column; gap: 12px; max-width: 1240px; width: 100%; margin: 0 auto; }
+  .hub-sec-head, .hub-modal-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .hub-sec-title { display: flex; align-items: baseline; gap: 8px; }
+  .hub-sec-title h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .hub-sec-desc { font-size: 11px; color: var(--ink-3); }
+  .hub-skills-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .hub-vfx-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+  .hub-tmpl-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .hub-ref-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; }
+  .hub-skill-card, .hub-vfx-card, .hub-tmpl-card, .hub-ref-card { display: flex; flex-direction: column; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); color: var(--ink); text-align: left; }
+  .hub-skill-card, .hub-vfx-card, .hub-tmpl-card, .switcher-btn { transition: border-color var(--dur-btn) var(--ease), background-color var(--dur-btn) var(--ease); }
+  .hub-skill-card, .hub-ref-card { gap: 8px; padding: 12px; }
+  .hub-vfx-card, .hub-tmpl-card { padding: 0; overflow: hidden; cursor: pointer; }
+  .hub-skill-card:hover { border-color: var(--line-strong); background: var(--surface-hover); }
+  .hub-vfx-card:hover, .hub-tmpl-card:hover { border-color: var(--accent-ring); background: var(--surface-hover); }
+  .hub-skill-id { font-size: 11.5px; font-weight: 600; }
+  .hub-skill-desc { font-size: 11px; color: var(--ink-2); line-height: 1.4; flex: 1 1 auto; }
+  .hub-copy-sm { width: 100%; height: 26px; font-size: 11px; padding: 0 8px; }
+  .hub-vfx-stage { height: 64px; position: relative; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--line); }
+  .hub-tmpl-stage { height: 112px; position: relative; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .hub-vfx-stage canvas, .hub-tmpl-stage canvas, .hub-modal-stage canvas { image-rendering: pixelated; position: relative; z-index: 2; }
+  .hub-pill-tag, .hub-tmpl-badge, .hub-tmpl-ph { position: absolute; z-index: 3; background: var(--float-bg); border: 1px solid var(--float-line); color: var(--float-ink); font-size: 10px; display: inline-flex; align-items: center; gap: 4px; }
+  .hub-pill-tag { top: 4px; right: 4px; height: 18px; padding: 0 6px; border-radius: var(--r-pill); }
+  .hub-tmpl-badge { top: 8px; left: 8px; height: 20px; padding: 0 6px; border-radius: var(--r-xs); }
+  .hub-tmpl-ph { position: relative; padding: 4px 8px; border-radius: var(--r-xs); font-size: 11px; margin-bottom: 24px; }
+  .hub-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--ok); }
+  .hub-dot.once { background: var(--accent); }
+  .hub-card-meta { padding: 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .hub-card-name { font-size: 11.5px; font-weight: 500; }
+  .hub-card-sub { font-size: 10.5px; color: var(--ink-3); display: flex; justify-content: space-between; gap: 4px; }
+  .hub-ref-card h3 { margin: 0; font-size: 12px; font-weight: 600; }
+  .hub-actions-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+  .hub-act-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 11px; }
+  .hub-act-id { font-weight: 500; flex-shrink: 0; }
+  .hub-act-desc { color: var(--ink-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hub-lut-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border-radius: var(--r-sm); background: var(--canvas); border: 1px solid var(--line); }
+  .hub-lut-swatches { display: inline-flex; border-radius: var(--r-xs); overflow: hidden; border: 1px solid var(--line); flex-shrink: 0; }
+  .hub-lut-swatches i { width: 16px; height: 16px; display: block; }
+  .hub-lut-meta { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+  .hub-lut-name { font-size: 12px; font-weight: 500; }
+  .hub-lut-desc { font-size: 10.5px; color: var(--ink-3); }
+  .hub-modal-stage { height: 168px; border-radius: var(--r-md); border: 1px solid var(--line); }
+  .hub-ref-pill { height: 22px; padding: 0 8px; border-radius: var(--r-pill); background: var(--accent-soft); border: 1px solid var(--accent-ring); color: var(--accent); font-size: 10.5px; font-weight: 600; display: inline-flex; align-items: center; }
+  .hub-toast { z-index: 60; }
 </style>
 </head>
 <body>
@@ -370,79 +107,83 @@
         </button>
         <div id="rig-switcher-menu" class="pxs-popover switcher-menu" role="listbox" hidden></div>
       </div>
-      <strong id="app-title" translate="no" hidden>PXS Studio</strong>
+      <div id="hub-brand" class="hub-brand" hidden>
+        <span class="hub-mark" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="4" height="4" rx="0.5"></rect><rect x="9" y="3" width="4" height="4" rx="0.5"></rect><rect x="3" y="9" width="4" height="4" rx="0.5"></rect><rect x="9" y="9" width="4" height="4" rx="0.5"></rect></svg></span>
+        <strong id="hub-title" class="hub-title">PXS Global Hub</strong>
+        <span id="hub-version" class="hub-ver pxs-mono" translate="no"></span>
+        <span id="hub-subtitle" class="hub-subtitle"></span>
+      </div>
       <span id="status" role="status" aria-live="polite"></span>
     </div>
     <div class="topbar-right">
-      <button id="refresh" type="button" class="pxs-btn pxs-btn-ghost icon-btn" title="Refresh">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.3-3.4"></path><polyline points="13 2.5 13 5.5 10 5.5"></polyline></svg>
-      </button>
+      <button id="refresh" type="button" class="pxs-btn pxs-btn-ghost icon-btn"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.3-3.4"></path><polyline points="13 2.5 13 5.5 10 5.5"></polyline></svg></button>
       <button id="details-toggle" type="button" class="pxs-btn pxs-btn-ghost header-btn" aria-expanded="false">ⓘ Details</button>
       <button id="code-toggle" type="button" class="pxs-btn header-btn" aria-expanded="false">Get Code</button>
     </div>
   </header>
 
-  <div id="body-wrap" class="body-wrap">
-    <aside id="library" class="library" aria-label="Character library" hidden>
-      <div class="library-scroll">
-        <section aria-labelledby="project-heading">
-          <div class="lib-section-head"><h2 id="project-heading">Your Project</h2></div>
-          <div id="workspace-list" class="rig-list" role="listbox"></div>
-        </section>
-        <section aria-labelledby="demo-heading">
-          <div class="lib-section-head"><h2 id="demo-heading">Starter Demos</h2></div>
-          <div id="builtin-list" class="rig-list" role="listbox"></div>
-        </section>
-      </div>
-    </aside>
-
-    <section id="viewer" class="viewer" aria-label="Character stage">
-      <div id="stage" class="pxs-stage stage" data-backdrop="darkroom">
+  <div id="body-wrap" class="wb-main">
+    <div class="wb-stage-col">
+      <div id="stage" class="pxs-stage wb-stage" data-backdrop="darkroom">
         <div id="stage-rig-wrap" class="pxs-stage-rig-wrap">
-          <canvas id="canvas" class="pxs-canvas" width="192" height="240" aria-label="PXS-Rig character canvas"></canvas>
+          <canvas id="canvas" class="pxs-canvas" width="192" height="240"></canvas>
           <div class="pxs-ground-line" aria-hidden="true"></div>
         </div>
-        <div id="backdrop-group" class="pxs-float stage-tl" role="group">
-          <button id="backdrop-darkroom" type="button" class="pxs-backdrop-btn" aria-pressed="true"><span class="bd-swatch bd-darkroom"></span></button>
-          <button id="backdrop-paper" type="button" class="pxs-backdrop-btn" aria-pressed="false"><span class="bd-swatch bd-paper"></span></button>
-          <button id="backdrop-alpha" type="button" class="pxs-backdrop-btn" aria-pressed="false"><span class="bd-swatch bd-alpha"></span></button>
-        </div>
-        <div id="zoom-group" class="pxs-float stage-tr" role="group" aria-label="Zoom">
-          <button id="zoom-out" type="button" class="zoom-btn" aria-label="Zoom out">−</button>
-          <button id="zoom-auto" type="button" class="zoom-btn zoom-readout" aria-label="Auto fit">1×</button>
-          <button id="zoom-in" type="button" class="zoom-btn" aria-label="Zoom in">+</button>
-        </div>
-      </div>
+        <canvas id="inspect-canvas" class="wb-inspect-canvas" width="640" height="560" aria-hidden="true" hidden></canvas>
 
-      <div id="transport-row" class="transport-row">
-        <div class="transport-btns" role="group" aria-label="Playback">
-          <button id="play" type="button" class="t-btn">Pause</button>
-          <button id="prev-frame" type="button" class="t-btn" aria-label="Previous frame">‹</button>
-          <button id="step" type="button" class="t-btn" aria-label="Next frame">›</button>
-          <button id="flip" type="button" class="t-btn" aria-label="Flip horizontal" aria-pressed="false">⇄</button>
+        <div id="appearance-panel" class="pxs-appearance-panel" data-collapsed="false">
+          <button id="appearance-chip" type="button" class="pxs-float-capsule wb-app-chip" aria-expanded="true" hidden><span id="appearance-chip-label">Appearance</span><span id="appearance-chip-swatches" class="pxs-swatch-dots" aria-hidden="true"></span><span aria-hidden="true">▸</span></button>
+          <div id="appearance-body" class="wb-app-body">
+            <div class="wb-app-head"><span id="appearance-title" class="wb-app-title">Appearance</span><button id="appearance-collapse" type="button" class="wb-app-collapse">‹</button></div>
+            <div class="wb-app-row"><span id="palette-label" class="wb-app-label">Palette</span><div id="palette-group" class="wb-pal-grid" role="group"></div></div>
+            <div id="outfit-group" class="wb-app-row" hidden><label id="outfit-label" class="wb-app-label" for="outfit">Outfit</label><select id="outfit" class="wb-app-select"></select></div>
+            <div id="weapon-group" class="wb-app-row" hidden><label id="weapon-label" class="wb-app-label" for="weapon-select">Weapon</label><select id="weapon-select" class="wb-app-select"></select></div>
+            <div id="headgear-group" class="wb-app-row" hidden><label id="headgear-label" class="wb-app-label" for="headgear-select">Headgear</label><select id="headgear-select" class="wb-app-select"></select><span id="headgear-reason" class="wb-headgear-reason" hidden></span></div>
+            <button id="vfx-toggle" type="button" class="pxs-pill wb-vfx-pill" aria-pressed="false" hidden><span id="vfx-label">VFX</span><span class="wb-pill-dot" aria-hidden="true"></span></button>
+          </div>
         </div>
-        <div id="timeline" role="group" aria-label="Frame timeline"></div>
-        <span id="frame-label" class="pxs-mono" translate="no">Frame 1 / 1</span>
-      </div>
 
-      <div id="dock-controls" class="dock-controls">
-        <div id="motion-group" class="control-item">
-          <button id="action-toggle" type="button" class="pxs-btn picker-btn" aria-haspopup="listbox" aria-expanded="false"></button>
-          <span id="action-static" class="pxs-pill action-static" translate="no" hidden></span>
-          <div id="action-menu" class="pxs-popover action-menu" role="listbox" hidden></div>
+        <div id="scene-capsule" class="pxs-float wb-scene-capsule">
+          <div id="backdrop-group" class="wb-bd-row" role="group">
+            <button id="backdrop-darkroom" type="button" class="pxs-backdrop-btn" aria-pressed="true"><span class="bd-swatch bd-darkroom"></span></button>
+            <button id="backdrop-paper" type="button" class="pxs-backdrop-btn" aria-pressed="false"><span class="bd-swatch bd-paper"></span></button>
+            <button id="backdrop-alpha" type="button" class="pxs-backdrop-btn" aria-pressed="false"><span class="bd-swatch bd-alpha"></span></button>
+          </div>
+          <span class="wb-sep" aria-hidden="true"></span>
+          <div id="zoom-group" class="wb-zoom-row" role="group">
+            <button id="zoom-out" type="button" class="zoom-btn">−</button>
+            <button id="zoom-auto" type="button" class="zoom-btn zoom-readout"><span id="zoom-label" class="pxs-mono" translate="no">2×</span></button>
+            <button id="zoom-in" type="button" class="zoom-btn">+</button>
+          </div>
         </div>
-        <div id="direction-group" class="control-item">
-          <div id="compass" class="pxs-compass" role="group"></div>
-        </div>
-        <div id="palette-group" class="palette-row" role="group"></div>
-        <div id="outfit-group" class="control-item">
-          <select id="outfit" class="pxs-select" aria-label="Outfit"></select>
-        </div>
-        <div id="layers-group" class="layer-row">
-          <button id="weapon-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false"><span class="pill-dot" aria-hidden="true"></span><span id="weapon-label">Weapon</span></button>
-          <button id="headgear-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false"><span class="pill-dot" aria-hidden="true"></span><span id="headgear-label">Headgear</span></button>
-          <button id="vfx-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false"><span class="pill-dot" aria-hidden="true"></span><span id="vfx-label">VFX</span></button>
-          <span id="headgear-reason" class="headgear-reason" hidden></span>
+
+        <div id="wb-bottom-stack" class="wb-bottom-stack">
+          <div id="wb-action-compass" class="wb-action-compass">
+            <div id="motion-group" class="wb-motion-item">
+              <button id="action-toggle" type="button" class="pxs-btn wb-action-btn" aria-haspopup="listbox" aria-expanded="false">Idle</button>
+              <span id="action-static" class="pxs-float-capsule" translate="no" hidden></span>
+              <div id="action-menu" class="pxs-popover wb-action-menu" role="listbox" hidden></div>
+            </div>
+            <div id="direction-group" class="wb-motion-item" hidden><div id="compass-wrap" class="wb-compass-wrap"><div id="compass" class="pxs-compass" role="group"></div></div></div>
+          </div>
+          <div id="transport-bar" class="wb-transport" role="group">
+            <div class="wb-t-btns">
+              <button id="play" type="button" class="wb-t-btn">Pause</button>
+              <button id="prev-frame" type="button" class="wb-t-btn">‹</button>
+              <button id="step" type="button" class="wb-t-btn">›</button>
+              <button id="flip" type="button" class="wb-t-btn" aria-pressed="false">⇄</button>
+              <select id="speed-select" class="wb-speed-select"></select>
+              <button id="loop-toggle" type="button" class="wb-t-btn" aria-pressed="false">↻</button>
+            </div>
+            <div class="wb-scrub-wrap">
+              <div id="scrub-bar" class="pxs-scrub-bar wb-scrub-bar" role="slider" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1">
+                <div class="pxs-scrub-track"><div id="scrub-fill" class="pxs-scrub-fill" style="width:0%"></div></div>
+                <span id="scrub-thumb" class="pxs-scrub-thumb" style="left:0%"></span>
+                <div id="timeline" class="wb-scrub-ticks" role="group"></div>
+              </div>
+              <span id="frame-label" class="pxs-mono wb-frame-label" translate="no">Frame 1 / 1</span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -457,7 +198,7 @@
           <div class="refine-input-row">
             <input id="refine-input" class="pxs-refine-input" type="text" maxlength="300" aria-invalid="false" />
             <button id="refine-send" type="button" class="pxs-btn pxs-btn-primary">Send</button>
-            <button id="refine-close" type="button" class="pxs-btn pxs-btn-ghost icon-btn" aria-label="Close">×</button>
+            <button id="refine-close" type="button" class="pxs-btn pxs-btn-ghost icon-btn">×</button>
           </div>
         </div>
         <div class="copilot-actions">
@@ -466,40 +207,115 @@
           <span id="feedback-status" role="status" aria-live="polite"></span>
         </div>
       </footer>
-    </section>
+    </div>
+
+    <aside id="wb-drawer" class="pxs-drawer" data-drawer="none" data-floating="false" hidden>
+      <div class="pxs-drawer-head"><strong id="wb-drawer-title" class="pxs-drawer-title"></strong><button id="wb-drawer-close" type="button" class="pxs-btn pxs-btn-ghost popover-close">×</button></div>
+      <div id="wb-panel-vfx" class="pxs-drawer-body" hidden>
+        <div id="wb-vfx-filters" class="wb-vfx-filters" role="group"></div>
+        <div id="wb-vfx-grid" class="wb-vfx-grid"></div>
+        <div id="wb-vfx-empty" class="wb-hint"></div>
+        <div id="wb-vfx-controls" class="pxs-drawer-sec" hidden>
+          <div class="wb-field-row"><label id="wb-vfx-socket-label" for="wb-vfx-socket">Socket</label><select id="wb-vfx-socket" class="wb-app-select" style="width:120px"></select></div>
+          <div class="wb-field-row"><span id="wb-vfx-layer-label">Layer</span><div class="pxs-seg" style="width:120px"><button id="wb-vfx-layer-back" type="button" aria-pressed="false">Back</button><button id="wb-vfx-layer-front" type="button" aria-pressed="true">Front</button></div></div>
+          <div class="wb-field-row"><span id="wb-vfx-trigger-label">Trigger</span><span id="wb-vfx-trigger-val" class="wb-field-val">0</span></div>
+          <div class="pxs-slider-row"><input id="wb-vfx-trigger" type="range" min="0" max="3" step="1" value="0" /></div>
+          <div class="wb-field-row"><span>dx</span><span id="wb-vfx-dx-val" class="wb-field-val">0px</span></div>
+          <div class="pxs-slider-row"><button id="wb-vfx-dx-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-vfx-dx" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-vfx-dx-plus" type="button" class="pxs-nudge-btn">+</button></div>
+          <div class="wb-field-row"><span>dy</span><span id="wb-vfx-dy-val" class="wb-field-val">0px</span></div>
+          <div class="pxs-slider-row"><button id="wb-vfx-dy-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-vfx-dy" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-vfx-dy-plus" type="button" class="pxs-nudge-btn">+</button></div>
+          <button id="wb-vfx-clear" type="button" class="pxs-btn" style="height:26px;font-size:11px">Clear</button>
+          <code id="wb-vfx-json" class="pxs-json-box" translate="no"></code>
+          <div class="wb-btn-row"><button id="wb-vfx-copy" type="button" class="pxs-btn pxs-btn-outline">Copy JSON</button><button id="wb-vfx-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button></div>
+          <span id="wb-vfx-send-hint" class="wb-hint"></span>
+        </div>
+      </div>
+      <div id="wb-panel-tweak" class="pxs-drawer-body" hidden>
+        <div id="wb-tweak-empty" class="wb-hint" hidden></div>
+        <div id="wb-tweak-body" style="display:flex;flex-direction:column;gap:8px">
+          <div class="pxs-drawer-sec"><label id="wb-tweak-gear-label" class="wb-app-label" for="wb-tweak-gear">Target gear</label><select id="wb-tweak-gear" class="wb-app-select"></select><span id="wb-tweak-drag-hint" class="wb-hint"></span></div>
+          <div class="pxs-drawer-sec">
+            <div class="wb-field-row"><span>dx</span><span id="wb-tweak-dx-val" class="wb-field-val">0px</span></div>
+            <div class="pxs-slider-row"><button id="wb-tweak-dx-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-tweak-dx" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-tweak-dx-plus" type="button" class="pxs-nudge-btn">+</button></div>
+            <div class="wb-field-row"><span>dy</span><span id="wb-tweak-dy-val" class="wb-field-val">0px</span></div>
+            <div class="pxs-slider-row"><button id="wb-tweak-dy-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-tweak-dy" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-tweak-dy-plus" type="button" class="pxs-nudge-btn">+</button></div>
+            <div class="wb-field-row"><span id="wb-tweak-layer-label">Layer</span><div class="pxs-seg" style="width:120px"><button id="wb-tweak-layer-back" type="button" aria-pressed="false">Back</button><button id="wb-tweak-layer-front" type="button" aria-pressed="false">Front</button></div></div>
+          </div>
+          <div class="pxs-drawer-sec"><div class="wb-field-row"><span id="wb-tweak-outline-title">1px Outline</span><button id="wb-tweak-outline-toggle" type="button" class="pxs-pill" style="height:22px;font-size:10.5px" aria-pressed="false">Off</button></div><div id="wb-tweak-outline-presets" class="wb-outline-grid" role="group"></div></div>
+          <div class="pxs-drawer-sec"><span id="wb-tweak-hair-title" class="wb-app-label">Hair Layers</span><span id="wb-tweak-hair-empty" class="wb-hint"></span><div id="wb-tweak-hair-row" class="wb-hair-row" hidden></div></div>
+          <div class="wb-btn-row"><button id="wb-tweak-compare" type="button" class="pxs-btn" aria-pressed="false">Compare</button><button id="wb-tweak-reset" type="button" class="pxs-btn">Reset</button></div>
+          <code id="wb-tweak-json" class="pxs-json-box" translate="no"></code>
+          <div class="wb-btn-row"><button id="wb-tweak-copy" type="button" class="pxs-btn pxs-btn-outline">Copy Delta</button><button id="wb-tweak-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button></div>
+          <span id="wb-tweak-send-hint" class="wb-hint"></span>
+        </div>
+      </div>
+    </aside>
+
+    <nav id="wb-rail" class="pxs-rail">
+      <button id="rail-vfx" type="button" class="pxs-rail-btn" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 9.2 6.2 13.2 7.4 9.2 8.6 8 12.6 6.8 8.6 2.8 7.4 6.8 6.2Z"></path><circle cx="12.5" cy="3.5" r="0.7" fill="currentColor" stroke="none"></circle></svg><span id="rail-vfx-dot" class="pxs-rail-dot" hidden></span></button>
+      <button id="rail-tweak" type="button" class="pxs-rail-btn" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2.5" y1="4.5" x2="13.5" y2="4.5"></line><circle cx="6" cy="4.5" r="1.5" fill="var(--shell)"></circle><line x1="2.5" y1="8" x2="13.5" y2="8"></line><circle cx="10.5" cy="8" r="1.5" fill="var(--shell)"></circle><line x1="2.5" y1="11.5" x2="13.5" y2="11.5"></line><circle cx="5" cy="11.5" r="1.5" fill="var(--shell)"></circle></svg><span id="rail-tweak-dot" class="pxs-rail-dot" hidden></span></button>
+      <button id="rail-onion" type="button" class="pxs-rail-btn" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.2" cy="8" r="4"></circle><circle cx="9.8" cy="8" r="4"></circle></svg></button>
+      <button id="rail-inspect" type="button" class="pxs-rail-btn" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="4.5"></circle><line x1="8" y1="1.8" x2="8" y2="4"></line><line x1="8" y1="12" x2="8" y2="14.2"></line><line x1="1.8" y1="8" x2="4" y2="8"></line><line x1="12" y1="8" x2="14.2" y2="8"></line></svg></button>
+      <button id="rail-export" type="button" class="pxs-rail-btn" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5h2l1.2-2h4.6l1.2 2h2a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1Z"></path><circle cx="8" cy="9" r="2.2"></circle></svg></button>
+    </nav>
   </div>
+
+  <section id="hub" class="hub-view" hidden>
+    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-skills-title"></h2><span id="hub-skills-desc" class="hub-sec-desc"></span></div></div><div id="hub-skills-grid" class="hub-skills-grid"></div></div>
+    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-vfx-title"></h2><span id="hub-vfx-desc" class="hub-sec-desc"></span></div><div id="hub-vfx-filters" class="hub-filters" role="group"></div></div><div id="hub-vfx-grid" class="hub-vfx-grid"></div></div>
+    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-tmpl-title"></h2><span id="hub-tmpl-desc" class="hub-sec-desc"></span></div></div><div id="hub-tmpl-grid" class="hub-tmpl-grid"></div></div>
+    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-ref-title"></h2></div></div><div class="hub-ref-grid"><div class="hub-ref-card"><h3 id="hub-actions-title"></h3><div id="hub-actions-list" class="hub-actions-grid"></div></div><div class="hub-ref-card"><h3 id="hub-luts-title"></h3><div id="hub-luts-list" style="display:flex;flex-direction:column;gap:8px"></div></div></div></div>
+  </section>
 
   <div id="overlay-scrim" hidden></div>
 
-  <div id="details-popover" class="pxs-popover details-popover" role="dialog" aria-labelledby="details-title" hidden>
-    <div class="popover-head">
-      <span id="details-title" class="popover-title">Details</span>
-      <button id="details-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
-    </div>
+  <div id="export-modal" class="pxs-popover wb-export-modal" role="dialog" hidden>
+    <div class="popover-head"><strong id="export-title" class="popover-title"></strong><button id="export-close" type="button" class="pxs-btn pxs-btn-ghost popover-close">×</button></div>
     <div class="popover-body">
-      <dl id="details-specs" class="spec-grid"></dl>
-      <div id="details-shortcuts"></div>
+      <div class="wb-field-row"><span id="export-scale-label"></span><div class="pxs-seg" style="width:140px"><button id="export-scale-1" type="button" aria-pressed="false">1×</button><button id="export-scale-2" type="button" aria-pressed="true">2×</button><button id="export-scale-4" type="button" aria-pressed="false">4×</button></div></div>
+      <div id="export-stage" class="pxs-stage wb-export-stage" data-backdrop="darkroom"><canvas id="export-canvas" class="pxs-canvas" width="128" height="64"></canvas></div>
+      <div class="wb-field-row"><span id="export-meta" class="pxs-mono" translate="no"></span><button id="export-download" type="button" class="pxs-btn pxs-btn-primary"></button></div>
     </div>
   </div>
 
-  <div id="code-drawer" class="pxs-popover code-drawer" role="dialog" aria-label="Get Code" hidden>
+  <div id="vfx-modal" class="pxs-popover hub-modal" role="dialog" hidden>
+    <div class="popover-head"><span id="vfx-modal-title" class="popover-title"></span><button id="vfx-modal-close" type="button" class="pxs-btn pxs-btn-ghost popover-close">×</button></div>
+    <div class="popover-body">
+      <div id="vfx-modal-stage" class="pxs-stage hub-modal-stage" data-backdrop="darkroom"><canvas id="vfx-modal-canvas" class="pxs-canvas" width="128" height="128"></canvas></div>
+      <div class="hub-modal-row"><span id="vfx-modal-meta" class="pxs-mono" style="font-size:11px;color:var(--ink-2)" translate="no"></span><div class="hub-modal-actions"><button id="vfx-speed-toggle" type="button" class="pxs-pill" aria-pressed="false">0.5×</button><button id="vfx-bd-toggle" type="button" class="pxs-pill" aria-pressed="false"></button></div></div>
+      <code id="vfx-modal-json" class="pxs-json-box" style="display:block" translate="no"></code>
+      <div class="hub-modal-actions"><button id="vfx-copy-id" type="button" class="pxs-btn"></button><button id="vfx-copy-bind" type="button" class="pxs-btn pxs-btn-primary"></button></div>
+    </div>
+  </div>
+
+  <div id="tmpl-modal" class="pxs-popover hub-modal" role="dialog" hidden>
+    <div class="popover-head"><div style="display:flex;align-items:center;gap:8px;min-width:0"><span id="tmpl-modal-title" class="popover-title pxs-truncate"></span><span id="tmpl-modal-badge" class="hub-ref-pill"></span></div><button id="tmpl-modal-close" type="button" class="pxs-btn pxs-btn-ghost popover-close">×</button></div>
+    <div class="popover-body">
+      <div id="tmpl-modal-stage" class="pxs-stage hub-modal-stage" data-backdrop="darkroom"><canvas id="tmpl-modal-canvas" class="pxs-canvas" width="128" height="148"></canvas><div class="pxs-ground-line" aria-hidden="true"></div></div>
+      <div id="tmpl-modal-caps" style="font-size:11.5px;color:var(--ink-2)"></div>
+      <code id="tmpl-modal-cli" class="pxs-code-block" translate="no" style="padding:8px;font-size:11px"></code>
+      <div class="hub-modal-actions"><button id="tmpl-copy-prompt" type="button" class="pxs-btn pxs-btn-primary"></button><button id="tmpl-copy-cli" type="button" class="pxs-btn"></button></div>
+    </div>
+  </div>
+
+  <div id="hub-toast" class="pxs-toast hub-toast" role="status" aria-live="polite" hidden></div>
+
+  <div id="details-popover" class="pxs-popover details-popover" role="dialog" hidden>
+    <div class="popover-head"><span id="details-title" class="popover-title">Details</span><button id="details-close" type="button" class="pxs-btn pxs-btn-ghost popover-close">×</button></div>
+    <div class="popover-body"><dl id="details-specs" class="spec-grid"></dl><div id="details-shortcuts"></div></div>
+  </div>
+
+  <div id="code-drawer" class="pxs-popover code-drawer" role="dialog" hidden>
     <div class="popover-head">
       <div class="code-tabs" role="tablist">
         <button id="code-tab-html" type="button" class="code-tab" role="tab" aria-selected="true">HTML &lt;pxs-rig&gt;</button>
         <button id="code-tab-js" type="button" class="code-tab" role="tab" aria-selected="false">JavaScript</button>
         <button id="code-tab-react" type="button" class="code-tab" role="tab" aria-selected="false">React</button>
       </div>
-      <button id="code-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
+      <button id="code-close" type="button" class="pxs-btn pxs-btn-ghost popover-close">×</button>
     </div>
-    <div class="code-body">
-      <span id="code-path" translate="no"></span>
-      <code id="code-snippet" class="pxs-code-block" translate="no"></code>
-    </div>
-    <div class="code-foot">
-      <span class="rel-note" id="code-rel-note">Relative path from workspace</span>
-      <span id="code-status" role="status" aria-live="polite"></span>
-      <button id="code-copy" type="button" class="pxs-btn pxs-btn-outline header-btn">Copy</button>
-    </div>
+    <div class="code-body"><span id="code-path" translate="no"></span><code id="code-snippet" class="pxs-code-block" translate="no"></code></div>
+    <div class="code-foot"><span class="rel-note" id="code-rel-note"></span><span id="code-status" role="status" aria-live="polite"></span><button id="code-copy" type="button" class="pxs-btn pxs-btn-outline header-btn">Copy</button></div>
   </div>
 </main>
 <!-- __PXS_PLAYER__ -->
@@ -507,1441 +323,512 @@
 (() => {
   'use strict';
 
-  const UI = PXSStudioUI;
-  const DEFAULT_RIG_ID = 'side_chibi_64_mvp';
-  const INLINED_VFX_BANK = __PXS_VFX_BANK__;
-  const VFX_BANK = INLINED_VFX_BANK && typeof INLINED_VFX_BANK === 'object' && INLINED_VFX_BANK.schemaVersion === 'vfx-bank/1'
-    ? INLINED_VFX_BANK
-    : null;
+  const UI = PXSStudioUI, DEFAULT_RIG_ID = 'side_chibi_64_mvp';
+  const appInfo = { name: 'pxs-studio', version: __PXS_VERSION__ };
+  const RAW_VFX = __PXS_VFX_BANK__;
+  const VFX_BANK = RAW_VFX && typeof RAW_VFX === 'object' && RAW_VFX.schemaVersion === 'vfx-bank/1' ? RAW_VFX : null;
+  const $ = (id) => document.getElementById(id);
+  const mk = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt) n.textContent = txt; return n; };
+  const sa = (el, k, v) => el.setAttribute(k, String(v));
+  const ap = (p, ...c) => { for (const x of c) p.appendChild(x); };
+  const ev = (el, t, f) => el.addEventListener(t, f);
+  const cl = (el) => el.replaceChildren();
+  const makeCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
-  const els = {
-    app: document.getElementById('app'),
-    canvas: document.getElementById('canvas'),
-    title: document.getElementById('app-title'),
-    status: document.getElementById('status'),
-    auxSwitcher: document.getElementById('aux-switcher'),
-    switcherBtn: document.getElementById('rig-switcher-btn'),
-    switcherAvatar: document.getElementById('switcher-avatar'),
-    switcherLabel: document.getElementById('switcher-label'),
-    switcherMenu: document.getElementById('rig-switcher-menu'),
-    refresh: document.getElementById('refresh'),
-    library: document.getElementById('library'),
-    workspaceList: document.getElementById('workspace-list'),
-    builtinList: document.getElementById('builtin-list'),
-    projectHeading: document.getElementById('project-heading'),
-    demoHeading: document.getElementById('demo-heading'),
-    stage: document.getElementById('stage'),
-    backdropGroup: document.getElementById('backdrop-group'),
-    backdropDarkroom: document.getElementById('backdrop-darkroom'),
-    backdropPaper: document.getElementById('backdrop-paper'),
-    backdropAlpha: document.getElementById('backdrop-alpha'),
-    zoomGroup: document.getElementById('zoom-group'),
-    zoomOut: document.getElementById('zoom-out'),
-    zoomAuto: document.getElementById('zoom-auto'),
-    zoomIn: document.getElementById('zoom-in'),
-    zoomLabel: document.getElementById('zoom-auto'),
-    play: document.getElementById('play'),
-    prevFrame: document.getElementById('prev-frame'),
-    step: document.getElementById('step'),
-    flip: document.getElementById('flip'),
-    timeline: document.getElementById('timeline'),
-    frameLabel: document.getElementById('frame-label'),
-    motionGroup: document.getElementById('motion-group'),
-    actionToggle: document.getElementById('action-toggle'),
-    actionStatic: document.getElementById('action-static'),
-    actionMenu: document.getElementById('action-menu'),
-    directionGroup: document.getElementById('direction-group'),
-    compass: document.getElementById('compass'),
-    paletteGroup: document.getElementById('palette-group'),
-    outfitGroup: document.getElementById('outfit-group'),
-    outfit: document.getElementById('outfit'),
-    weaponToggle: document.getElementById('weapon-toggle'),
-    weaponLabel: document.getElementById('weapon-label'),
-    headgearToggle: document.getElementById('headgear-toggle'),
-    headgearLabel: document.getElementById('headgear-label'),
-    vfxToggle: document.getElementById('vfx-toggle'),
-    vfxLabel: document.getElementById('vfx-label'),
-    headgearReason: document.getElementById('headgear-reason'),
-    copilotFooter: document.getElementById('copilot-footer'),
-    refineComposerEl: document.getElementById('refine-composer'),
-    refineInput: document.getElementById('refine-input'),
-    refineSend: document.getElementById('refine-send'),
-    refineClose: document.getElementById('refine-close'),
-    useInProject: document.getElementById('use-in-project'),
-    refineToggle: document.getElementById('refine-toggle'),
-    feedbackStatus: document.getElementById('feedback-status'),
-    scrim: document.getElementById('overlay-scrim'),
-    detailsToggle: document.getElementById('details-toggle'),
-    detailsPopoverEl: document.getElementById('details-popover'),
-    detailsTitle: document.getElementById('details-title'),
-    detailsClose: document.getElementById('details-close'),
-    detailsSpecs: document.getElementById('details-specs'),
-    detailsShortcuts: document.getElementById('details-shortcuts'),
-    codeToggle: document.getElementById('code-toggle'),
-    codeDrawerEl: document.getElementById('code-drawer'),
-    codeTabs: {
-      html: document.getElementById('code-tab-html'),
-      js: document.getElementById('code-tab-js'),
-      react: document.getElementById('code-tab-react'),
-    },
-    codeClose: document.getElementById('code-close'),
-    codeRelNote: document.getElementById('code-rel-note'),
-    codePath: document.getElementById('code-path'),
-    codeSnippet: document.getElementById('code-snippet'),
-    codeCopy: document.getElementById('code-copy'),
-    codeStatus: document.getElementById('code-status'),
-  };
+  const app = $('app'), statusEl = $('status'), auxSwitcher = $('aux-switcher');
+  const switcherBtn = $('rig-switcher-btn'), switcherAvatar = $('switcher-avatar'), switcherLabel = $('switcher-label'), switcherMenu = $('rig-switcher-menu');
+  const refreshBtn = $('refresh'), bodyWrap = $('body-wrap'), copilotFooter = $('copilot-footer');
+  const refineComposerEl = $('refine-composer'), refineInput = $('refine-input'), refineSend = $('refine-send'), refineClose = $('refine-close');
+  const useInProject = $('use-in-project'), refineToggle = $('refine-toggle'), feedbackStatus = $('feedback-status');
+  const scrim = $('overlay-scrim'), detailsToggle = $('details-toggle'), detailsPopoverEl = $('details-popover');
+  const detailsTitle = $('details-title'), detailsClose = $('details-close'), detailsSpecs = $('details-specs'), detailsShortcuts = $('details-shortcuts');
+  const codeToggle = $('code-toggle'), codeDrawerEl = $('code-drawer'), codeClose = $('code-close'), codeRelNote = $('code-rel-note');
+  const codePath = $('code-path'), codeSnippet = $('code-snippet'), codeCopy = $('code-copy'), codeStatus = $('code-status');
+  const codeTabs = { html: $('code-tab-html'), js: $('code-tab-js'), react: $('code-tab-react') };
+  const hub = $('hub'), hubBrand = $('hub-brand'), hubTitle = $('hub-title'), hubVersion = $('hub-version'), hubSubtitle = $('hub-subtitle');
+  const hubSkillsTitle = $('hub-skills-title'), hubSkillsDesc = $('hub-skills-desc'), hubSkillsGrid = $('hub-skills-grid');
+  const hubVfxTitle = $('hub-vfx-title'), hubVfxDesc = $('hub-vfx-desc'), hubVfxFilters = $('hub-vfx-filters'), hubVfxGrid = $('hub-vfx-grid');
+  const hubTmplTitle = $('hub-tmpl-title'), hubTmplDesc = $('hub-tmpl-desc'), hubTmplGrid = $('hub-tmpl-grid');
+  const hubRefTitle = $('hub-ref-title'), hubActionsTitle = $('hub-actions-title'), hubActionsList = $('hub-actions-list');
+  const hubLutsTitle = $('hub-luts-title'), hubLutsList = $('hub-luts-list');
+  const vfxModal = $('vfx-modal'), vfxModalTitle = $('vfx-modal-title'), vfxModalClose = $('vfx-modal-close');
+  const vfxModalStage = $('vfx-modal-stage'), vfxModalCanvas = $('vfx-modal-canvas'), vfxModalMeta = $('vfx-modal-meta');
+  const vfxSpeedToggle = $('vfx-speed-toggle'), vfxBdToggle = $('vfx-bd-toggle'), vfxModalJson = $('vfx-modal-json');
+  const vfxCopyId = $('vfx-copy-id'), vfxCopyBind = $('vfx-copy-bind');
+  const tmplModal = $('tmpl-modal'), tmplModalTitle = $('tmpl-modal-title'), tmplModalBadge = $('tmpl-modal-badge');
+  const tmplModalClose = $('tmpl-modal-close'), tmplModalStage = $('tmpl-modal-stage'), tmplModalCanvas = $('tmpl-modal-canvas');
+  const tmplModalCaps = $('tmpl-modal-caps'), tmplModalCli = $('tmpl-modal-cli'), tmplCopyPrompt = $('tmpl-copy-prompt'), tmplCopyCli = $('tmpl-copy-cli');
+  const hubToast = $('hub-toast');
 
   const navLike = typeof navigator !== 'undefined' ? navigator : undefined;
-  const i18n = UI.createI18n({ navigatorLike: navLike });
-  const t = (key, vars) => i18n.t(key, vars);
+  const i18n = UI.createI18n({ navigatorLike: navLike }), t = (k, v) => i18n.t(k, v);
   const stageModel = UI.createStageModel({ theme: 'dark' });
-  const codeDrawer = UI.createCodeDrawer();
-  const detailsPopover = UI.createDetailsPopover();
+  const codeDrawer = UI.createCodeDrawer(), detailsPopover = UI.createDetailsPopover();
   const bridge = UI.createBridge({ window: window });
-  let player = null;
-  let lastFrame = { index: 0, count: 1 };
 
   const state = {
-    rig: null,
-    source: null,
-    activeEntry: null,
-    bytes: null,
-    actionName: null,
-    directionKey: null,
-    lut: 'original',
-    outfit: '',
-    actionMenuOpen: false,
-    switcherMenuOpen: false,
-    canMessage: false,
-    sending: false,
-    hostCapabilities: {},
-    displayMode: '',
-    layoutMode: 'aux_pane',
-    handshakeDone: false,
-    ready: false,
-    loading: false,
-    loadToken: 0,
-    selectedKey: null,
-    builtinRigs: [],
-    workspaceRigs: [],
-    dir: null,
-    dirError: null,
-    focusPath: null,
-    listRequested: false,
+    rig: null, source: null, activeEntry: null, bytes: null,
+    switcherMenuOpen: false, canMessage: false, sending: false,
+    hostCapabilities: {}, displayMode: '', layoutMode: 'aux_pane',
+    handshakeDone: false, ready: false, loading: false, loadToken: 0,
+    selectedKey: null, builtinRigs: [], workspaceRigs: [],
+    dir: null, dirError: null, focusPath: null, listRequested: false,
+    hubFilter: 'all', hubVfxId: null, hubVfxSlow: false, hubVfxPaper: false,
+    hubTmplId: null, resumeOnAuxPane: false,
   };
 
-  const thumbRigCache = new Map();
-  const thumbCanvases = new Map();
-  const thumbQueue = [];
-  let thumbPumpRunning = false;
+  const hubVfxCache = new Map(), hubTmplCache = new Map(), hubTmplInflight = new Map(), hubTmplCanvases = new Map();
+  const hubVfxCanvases = [], thumbRigCache = new Map(), thumbCanvases = new Map(), thumbQueue = [];
+  let hubRafId = 0, hubToastTimer = null, thumbPumpRunning = false;
 
-  function currentViewportWidth() {
-    if (typeof window.innerWidth === 'number' && Number.isFinite(window.innerWidth) && window.innerWidth > 0) {
-      return window.innerWidth;
+  const reduced = () => { try { return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return false; } };
+  const vpW = () => (typeof window.innerWidth === 'number' && window.innerWidth > 0) ? window.innerWidth : ((document.documentElement && document.documentElement.clientWidth) || 0);
+  const showToast = (txt) => { hubToast.textContent = txt; hubToast.hidden = false; clearTimeout(hubToastTimer); hubToastTimer = setTimeout(() => { hubToastTimer = null; hubToast.hidden = true; }, 1800); };
+  const copyHubText = async (txt, lbl) => { const r = await UI.copyTextWithFallback(txt); showToast(r === 'unavailable' ? txt : t('copiedItem', { item: lbl })); };
+  const setStatus = (txt, isErr) => { statusEl.textContent = txt || ''; statusEl.classList.toggle('error', Boolean(isErr)); sa(statusEl, 'data-error', isErr ? 'true' : 'false'); };
+  const sendUiMessage = (txt) => bridge.request('ui/message', UI.buildUserMessagePayload(txt));
+
+  const wb = UI.createWorkbench({
+    doc: document, i18n, stageModel, vfxBank: VFX_BANK,
+    getViewportWidth: () => vpW() || 760,
+    getRigLabel: () => currentRigTitle(),
+    canSendChat: () => state.canMessage && !state.sending && state.layoutMode === 'aux_pane',
+    onSendChat: async (msg) => { await sendUiMessage(msg); },
+    onToast: showToast,
+    onError: (msg) => setStatus(msg, true),
+    onStateChange: () => { renderCode(); if (detailsPopover.isOpen) renderDetails(); },
+    onOverlayChange: () => renderOverlays(),
+  });
+
+  function decodeHubVfx(id) {
+    if (hubVfxCache.has(id)) return hubVfxCache.get(id);
+    const a = VFX_BANK && VFX_BANK.assets ? VFX_BANK.assets[id] : null;
+    if (!a) return null;
+    try { const d = UI.decodeVfxAsset(a, 'original', makeCanvas); hubVfxCache.set(id, d); return d; } catch { hubVfxCache.set(id, null); return null; }
+  }
+  function paintFit(c, f, tw, th, force) {
+    if (!c || !f || !c.getContext) return;
+    const sc = force || Math.max(1, Math.min(4, Math.floor(Math.min(tw / Math.max(1, f.width), th / Math.max(1, f.height))) || 1));
+    const dw = Math.max(1, f.width) * sc, dh = Math.max(1, f.height) * sc;
+    if (c.width !== dw) c.width = dw; if (c.height !== dh) c.height = dh;
+    const ctx = c.getContext('2d');
+    if (ctx) { ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, dw, dh); ctx.drawImage(f, 0, 0, dw, dh); }
+  }
+  function drawHubFrame(now) {
+    const frz = reduced();
+    for (const it of hubVfxCanvases) if (it.d && it.d.frames.length) paintFit(it.c, it.d.frames[frz ? 0 : Math.floor(now / it.d.frameDuration) % it.d.frames.length], 88, 52);
+    for (const [id, e] of hubTmplCanvases) { const c = hubTmplCache.get(id); if (c && c.frames.length) paintFit(e.c, c.frames[frz ? 0 : Math.floor(now / c.duration) % c.frames.length], 96, 84); }
+    if (state.hubVfxId && !vfxModal.hidden) { const d = decodeHubVfx(state.hubVfxId); if (d && d.frames.length) paintFit(vfxModalCanvas, d.frames[frz ? 0 : Math.floor(now / (state.hubVfxSlow ? d.frameDuration * 2 : d.frameDuration)) % d.frames.length], 160, 140, 4); }
+    if (state.hubTmplId && !tmplModal.hidden) { const c = hubTmplCache.get(state.hubTmplId); if (c && c.frames.length) paintFit(tmplModalCanvas, c.frames[frz ? 0 : Math.floor(now / c.duration) % c.frames.length], 160, 140); }
+  }
+  const stopHubLoop = () => { if (hubRafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(hubRafId); hubRafId = 0; };
+  function startHubLoop() {
+    stopHubLoop(); drawHubFrame(Date.now());
+    if (state.layoutMode !== 'global' || reduced() || typeof requestAnimationFrame !== 'function') return;
+    const tick = (ts) => { if (state.layoutMode !== 'global') { hubRafId = 0; return; } drawHubFrame(ts); hubRafId = requestAnimationFrame(tick); };
+    hubRafId = requestAnimationFrame(tick);
+  }
+  function renderVfxModal() {
+    const id = state.hubVfxId; if (!id) { vfxModal.hidden = true; return; }
+    const a = VFX_BANK && VFX_BANK.assets ? VFX_BANK.assets[id] : null, d = decodeHubVfx(id);
+    vfxModalTitle.textContent = UI.vfxDisplayName(id, a, i18n.locale);
+    sa(vfxModalClose, 'aria-label', t('close'));
+    sa(vfxModalStage, 'data-backdrop', state.hubVfxPaper ? 'paper' : 'darkroom');
+    vfxSpeedToggle.textContent = state.hubVfxSlow ? '0.5×' : '1×'; sa(vfxSpeedToggle, 'aria-pressed', state.hubVfxSlow);
+    vfxBdToggle.textContent = state.hubVfxPaper ? t('bdPaper') : t('bdDarkroom'); sa(vfxBdToggle, 'aria-pressed', state.hubVfxPaper);
+    vfxModalMeta.textContent = `${id} · ${a && a.loop === false ? t('vfxOnce') : t('vfxLoop')} · ${t('vfxFrames', { n: d ? d.frameCount : 0 })} · ${t('vfxDuration', { ms: d ? d.frameDuration : 0 })}`;
+    vfxModalJson.textContent = UI.formatJsonCompact(UI.buildVfxBindJson({ vfxId: id, socket: 'center', layer: 'front', triggerFrame: 0 }));
+    vfxCopyId.textContent = t('vfxCopyId'); vfxCopyBind.textContent = t('vfxCopyBind');
+    vfxModal.hidden = false; drawHubFrame(Date.now());
+  }
+  function renderTmplModal() {
+    const s = state.hubTmplId ? UI.STARTER_TEMPLATE_SPECS.find((x) => x.id === state.hubTmplId) : null;
+    if (!s) { tmplModal.hidden = true; return; }
+    const zh = i18n.locale === 'zh-CN', p = UI.PERSPECTIVE_LABELS[s.persp];
+    tmplModalTitle.textContent = zh ? s.labelZh : s.labelEn; tmplModalBadge.textContent = t('starterRefBadge');
+    sa(tmplModalClose, 'aria-label', t('close'));
+    const parts = [zh ? p.zh : p.en, `${s.viewportW}×${s.viewportH}`, `${s.actionCount} ${zh ? '动作' : 'actions'}`];
+    if (s.directions.length) parts.push(s.directions.join('/'));
+    if (s.outfits.length) parts.push(`${s.outfits.length} ${zh ? '装扮' : 'outfits'}`);
+    if (s.weapons.length) parts.push(`${s.weapons.length} ${zh ? '武器' : 'weapons'}`);
+    if (s.hats.length) parts.push(`${s.hats.length} ${zh ? '头饰' : 'hats'}`);
+    tmplModalCaps.textContent = parts.join(' · '); tmplModalCli.textContent = s.cliCommand;
+    tmplCopyPrompt.textContent = t('copyPrompt'); tmplCopyCli.textContent = t('copyCliCmd');
+    tmplModal.hidden = false; drawHubFrame(Date.now());
+  }
+  const closeHubModals = () => { state.hubVfxId = null; state.hubTmplId = null; vfxModal.hidden = true; tmplModal.hidden = true; };
+  function renderHubVfx() {
+    hubVfxCanvases.length = 0; cl(hubVfxFilters); cl(hubVfxGrid);
+    const assets = (VFX_BANK && VFX_BANK.assets) || {}, n = Object.keys(assets).length;
+    for (const k of UI.VFX_FILTER_KEYS) {
+      const b = mk('button', 'pxs-pill', k === 'all' ? t('vfxFilterAll') + ' ' + n : t(k === 'loop' ? 'vfxFilterLoop' : k === 'once' ? 'vfxFilterOnce' : k === 'combat' ? 'vfxFilterCombat' : 'vfxFilterMove'));
+      b.type = 'button'; sa(b, 'data-vfx-filter', k); sa(b, 'aria-pressed', state.hubFilter === k);
+      ev(b, 'click', () => { state.hubFilter = k; renderHubVfx(); drawHubFrame(Date.now()); });
+      ap(hubVfxFilters, b);
     }
-    const docEl = document && document.documentElement;
-    if (docEl && typeof docEl.clientWidth === 'number' && Number.isFinite(docEl.clientWidth) && docEl.clientWidth > 0) {
-      return docEl.clientWidth;
+    const bg = stageModel.theme === 'light' ? 'paper' : 'darkroom';
+    for (const id of Object.keys(assets)) {
+      const a = assets[id]; if (!UI.vfxMatchesFilter(id, a, state.hubFilter)) continue;
+      const d = decodeHubVfx(id), card = mk('button', 'hub-vfx-card'); card.type = 'button'; sa(card, 'data-vfx-id', id);
+      const st = mk('div', 'pxs-stage hub-vfx-stage'); sa(st, 'data-backdrop', bg);
+      const c = makeCanvas(64, 48); sa(c, 'aria-hidden', true);
+      const tag = mk('span', 'hub-pill-tag'); ap(tag, mk('i', 'hub-dot' + (a.loop === false ? ' once' : '')), mk('span', '', a.loop === false ? t('vfxOnce') : t('vfxLoop')));
+      ap(st, c, tag);
+      const meta = mk('div', 'hub-card-meta'), sub = mk('span', 'hub-card-sub pxs-mono', d ? `${d.frameCount}f · ${d.frameDuration}ms` : id); sa(sub, 'translate', 'no');
+      ap(meta, mk('span', 'hub-card-name pxs-truncate', UI.vfxDisplayName(id, a, i18n.locale)), sub);
+      ap(card, st, meta);
+      ev(card, 'click', () => { state.hubTmplId = null; tmplModal.hidden = true; state.hubVfxId = id; renderVfxModal(); renderOverlays(); });
+      ap(hubVfxGrid, card); if (d) hubVfxCanvases.push({ d, c });
     }
-    return 0;
   }
-
-  function layoutModeFromContext(context, hostCapabilities) {
-    const mode = context && typeof context.displayMode === 'string' ? context.displayMode : '';
-    if (mode === 'global' || mode === 'fullscreen') return 'global';
-    if (mode === 'pip') return 'aux_pane';
-    const width = currentViewportWidth();
-    const hasChatMessage = UI.canSendChatMessage(hostCapabilities, 'inline');
-    if (mode === 'aux_pane' || mode === 'inline') {
-      if (width >= 800 && !hasChatMessage) return 'global';
-      return 'aux_pane';
+  function renderHubTemplates() {
+    hubTmplCanvases.clear(); cl(hubTmplGrid);
+    const zh = i18n.locale === 'zh-CN';
+    for (const s of UI.STARTER_TEMPLATE_SPECS) {
+      const card = mk('button', 'hub-tmpl-card'); card.type = 'button'; sa(card, 'data-template-id', s.id);
+      const st = mk('div', 'pxs-stage hub-tmpl-stage'); sa(st, 'data-backdrop', 'darkroom');
+      const cached = hubTmplCache.get(s.id), c = makeCanvas(96, 84); sa(c, 'aria-hidden', true); c.hidden = !cached;
+      const ph = mk('span', 'hub-tmpl-ph pxs-mono', `${s.viewportW}×${s.viewportH}`); sa(ph, 'translate', 'no'); ph.hidden = Boolean(cached);
+      const gl = mk('div', 'pxs-ground-line'); sa(gl, 'aria-hidden', true);
+      ap(st, mk('span', 'hub-tmpl-badge', zh ? UI.PERSPECTIVE_LABELS[s.persp].zh : UI.PERSPECTIVE_LABELS[s.persp].en), c, ph, gl);
+      const meta = mk('div', 'hub-card-meta'), desc = mk('span', 'hub-card-sub pxs-mono', `${s.viewportW}×${s.viewportH} · ${s.actionCount}a · ${s.id}`); sa(desc, 'translate', 'no');
+      ap(meta, mk('span', 'hub-card-name pxs-truncate', zh ? s.labelZh : s.labelEn), desc);
+      ap(card, st, meta);
+      ev(card, 'click', () => { state.hubVfxId = null; vfxModal.hidden = true; state.hubTmplId = s.id; renderTmplModal(); renderOverlays(); });
+      ap(hubTmplGrid, card); hubTmplCanvases.set(s.id, { c, ph });
     }
-    if (width >= 800) return 'global';
-    return 'aux_pane';
+  }
+  function renderHub() {
+    const zh = i18n.locale === 'zh-CN';
+    hubTitle.textContent = t('hubTitle'); hubVersion.textContent = appInfo.version; hubSubtitle.textContent = t('hubSubtitle');
+    hubSkillsTitle.textContent = t('secSkills'); hubSkillsDesc.textContent = t('secSkillsDesc');
+    hubVfxTitle.textContent = t('secVfx'); hubVfxDesc.textContent = t('secVfxDesc');
+    hubTmplTitle.textContent = t('secProfiles'); hubTmplDesc.textContent = t('secProfilesDesc');
+    hubRefTitle.textContent = t('secRef'); hubActionsTitle.textContent = t('secActions'); hubLutsTitle.textContent = t('secPalettes');
+    cl(hubSkillsGrid);
+    for (const sk of UI.HUB_SKILLS) {
+      const card = mk('div', 'hub-skill-card'); sa(card, 'data-skill-id', sk.id);
+      const idEl = mk('strong', 'hub-skill-id pxs-mono', sk.id); sa(idEl, 'translate', 'no');
+      const b = mk('button', 'pxs-btn hub-copy-sm', t('copyPrompt')); b.type = 'button'; ev(b, 'click', () => copyHubText(zh ? sk.promptZh : sk.promptEn, sk.id));
+      ap(card, idEl, mk('span', 'hub-skill-desc', zh ? sk.descZh : sk.descEn), b); ap(hubSkillsGrid, card);
+    }
+    renderHubVfx(); renderHubTemplates();
+    cl(hubActionsList);
+    for (const act of UI.ACTION_CATEGORY_SPECS) {
+      const row = mk('div', 'hub-act-row'); sa(row, 'data-action-cat', act.id);
+      const idEl = mk('span', 'hub-act-id pxs-mono', act.id); sa(idEl, 'translate', 'no');
+      ap(row, idEl, mk('span', 'hub-act-desc', zh ? act.descZh : act.descEn)); ap(hubActionsList, row);
+    }
+    cl(hubLutsList);
+    for (const lut of UI.SHARED_LUT_STRIPS) {
+      const row = mk('div', 'hub-lut-row'); sa(row, 'data-lut-key', lut.key);
+      const sw = mk('span', 'hub-lut-swatches'); for (const hex of lut.swatches) { const i = mk('i'); i.style.background = hex; ap(sw, i); }
+      const meta = mk('div', 'hub-lut-meta'); ap(meta, mk('span', 'hub-lut-name', UI.paletteDisplayName(lut.key, i18n.locale)), mk('span', 'hub-lut-desc', zh ? lut.descZh : lut.descEn));
+      ap(row, sw, meta); ap(hubLutsList, row);
+    }
+    if (state.hubVfxId) renderVfxModal(); if (state.hubTmplId) renderTmplModal(); drawHubFrame(Date.now());
+  }
+  async function loadHubTemplates() {
+    if (!state.handshakeDone || state.layoutMode !== 'global') return;
+    const tasks = [];
+    for (const s of UI.STARTER_TEMPLATE_SPECS) {
+      if (hubTmplCache.has(s.id) || hubTmplInflight.has(s.id)) continue;
+      const p = bridge.request('tools/call', { name: 'pxs_read_rig', arguments: { rigId: s.id } }).then((res) => {
+        const rig = res && !res.isError && res.structuredContent ? res.structuredContent.rig : null;
+        if (!rig || rig.schemaVersion !== 'pxs-rig-character/1') return;
+        const plan = UI.buildFramePlan(rig, { actionName: 'idle', directionName: 'S', lutName: 'original' });
+        const frames = UI.renderFramePlan(plan, makeCanvas);
+        if (frames.length) {
+          hubTmplCache.set(s.id, { frames, duration: plan.frameDuration || 180 });
+          const e = hubTmplCanvases.get(s.id); if (e) { e.c.hidden = false; e.ph.hidden = true; }
+          if (state.layoutMode === 'global') drawHubFrame(Date.now());
+        }
+      }).catch(() => {}).finally(() => hubTmplInflight.delete(s.id));
+      hubTmplInflight.set(s.id, p); tasks.push(p);
+    }
+    if (tasks.length) await Promise.allSettled(tasks);
   }
 
-  function setStatus(text, isError) {
-    els.status.textContent = text || '';
-    els.status.classList.toggle('error', Boolean(isError));
-    els.status.setAttribute('data-error', isError ? 'true' : 'false');
+  function layoutMode(ctx, caps) {
+    const m = ctx && typeof ctx.displayMode === 'string' ? ctx.displayMode : '';
+    if (m === 'global' || m === 'fullscreen') return 'global';
+    if (m === 'pip') return 'aux_pane';
+    const w = vpW(), chat = UI.canSendChatMessage(caps, 'inline');
+    if (m === 'aux_pane' || m === 'inline') return (w >= 800 && !chat) ? 'global' : 'aux_pane';
+    return w >= 800 ? 'global' : 'aux_pane';
   }
-
-  function setAttr(el, name, value) {
-    if (el && typeof el.setAttribute === 'function') el.setAttribute(name, String(value));
-  }
-
-  function clearNode(node) {
-    if (node) node.replaceChildren();
-  }
-
-  function sendSizeChanged() {
-    const rect = els.app && typeof els.app.getBoundingClientRect === 'function'
-      ? els.app.getBoundingClientRect()
-      : { width: 480, height: 760 };
-    const fallbackW = state.layoutMode === 'global' ? 1240 : 480;
-    const fallbackH = 760;
-    bridge.sendSizeChanged(rect.width || fallbackW, rect.height || fallbackH);
-  }
-
-  function currentOutfitId() {
-    return player && player.resolvedOutfit ? player.resolvedOutfit() : '';
-  }
-
-  function currentWorkspacePath() {
-    if (state.activeEntry && state.activeEntry.kind === 'path') return state.activeEntry.path;
-    if (state.source && typeof state.source.path === 'string') return state.source.path;
-    return undefined;
-  }
-
+  const sendSizeChanged = () => { const r = app.getBoundingClientRect ? app.getBoundingClientRect() : { width: 480, height: 760 }; bridge.sendSizeChanged(r.width || (state.layoutMode === 'global' ? 1240 : 480), r.height || 760); };
+  const currentOutfitId = () => (wb.player && wb.player.resolvedOutfit ? wb.player.resolvedOutfit() : '');
+  const currentWorkspacePath = () => (state.activeEntry && state.activeEntry.kind === 'path' ? state.activeEntry.path : (state.source && typeof state.source.path === 'string' ? state.source.path : undefined));
+  const currentRigTitle = () => state.rig ? UI.rigDisplayTitle({ source: state.source, entryLabel: state.activeEntry && state.activeEntry.label, entryPath: state.activeEntry && state.activeEntry.path, rigId: state.rig.id, fallback: 'PXS Studio' }) : 'PXS Studio';
   function codeInput() {
-    const rig = state.rig;
-    const safeRigId = rig && rig.id ? UI.sanitizeIdentifier(rig.id, 64) : undefined;
-    return {
-      rig,
-      id: safeRigId,
-      action: state.actionName || 'idle',
-      direction: state.directionKey || undefined,
-      palette: state.lut || 'original',
-      outfit: currentOutfitId() || undefined,
-      scale: player && Number.isFinite(Number(player.scale)) ? player.scale : 1,
-      path: currentWorkspacePath(),
-      fileName: state.activeEntry && state.activeEntry.kind === 'path'
-        ? String(state.activeEntry.path).split('/').pop()
-        : undefined,
-      source: state.source,
-      rigId: safeRigId || DEFAULT_RIG_ID,
-    };
+    const id = state.rig && state.rig.id ? UI.sanitizeIdentifier(state.rig.id, 64) : undefined;
+    return { rig: state.rig, id, action: (wb.player && wb.player.actionName) || 'idle', direction: (wb.player && wb.player.directionKey) || undefined, palette: (wb.player && wb.player.lut) || 'original', outfit: currentOutfitId() || undefined, scale: wb.player && Number.isFinite(Number(wb.player.scale)) ? wb.player.scale : 1, path: currentWorkspacePath(), fileName: state.activeEntry && state.activeEntry.kind === 'path' ? String(state.activeEntry.path).split('/').pop() : undefined, source: state.source, rigId: id || DEFAULT_RIG_ID };
   }
-
-  function refineContext() {
-    const rigId = state.rig && state.rig.id ? UI.sanitizeIdentifier(state.rig.id, 80) : DEFAULT_RIG_ID;
-    return {
-      rigLabel: currentRigTitle(),
-      rigId,
-      action: state.actionName || 'idle',
-      direction: state.directionKey || undefined,
-      palette: state.lut || 'original',
-      outfit: currentOutfitId() || 'base',
-    };
-  }
-
   function useInProjectMessage() {
-    const input = codeInput();
-    const rigId = UI.sanitizeIdentifier(input.id || input.rigId || DEFAULT_RIG_ID, 64) || DEFAULT_RIG_ID;
-    const srcRef = UI.buildRigSourceRef(input);
-    const action = UI.sanitizeIdentifier(input.action, 64) || 'idle';
-    const dirPart = input.direction ? ' direction=' + UI.sanitizeIdentifier(input.direction, 16) : '';
-    const palette = UI.sanitizeIdentifier(input.palette, 64) || 'original';
-    const outfit = UI.sanitizeIdentifier(currentOutfitId() || 'none', 64) || 'none';
-    const scale = Math.max(1, Math.min(8, Math.round(Number(input.scale) || 1)));
-    return 'Use in Project: rigId=' + rigId + ' path=' + srcRef
-      + ' action=' + action + dirPart + ' palette=' + palette + ' outfit=' + outfit + ' scale=' + scale
-      + ' — embed a <pxs-rig> element with src="' + srcRef + '" or call mountRig(canvas, bundle, options) with these settings.';
-  }
-
-  function sendUiMessage(text) {
-    return bridge.request('ui/message', UI.buildUserMessagePayload(text));
+    const inp = codeInput(), rigId = UI.sanitizeIdentifier(inp.id || inp.rigId || DEFAULT_RIG_ID, 64) || DEFAULT_RIG_ID, src = UI.buildRigSourceRef(inp);
+    const dir = inp.direction ? ' direction=' + UI.sanitizeIdentifier(inp.direction, 16) : '';
+    return `Use in Project: rigId=${rigId} path=${src} action=${UI.sanitizeIdentifier(inp.action, 64) || 'idle'}${dir} palette=${UI.sanitizeIdentifier(inp.palette, 64) || 'original'} outfit=${UI.sanitizeIdentifier(currentOutfitId() || 'none', 64) || 'none'} scale=${UI.clampZoom(Number(inp.scale) || 1, 1, UI.MAX_ZOOM)} — embed a <pxs-rig> element with src="${src}" or call mountRig(canvas, bundle, options) with these settings.`;
   }
 
   function updateChatAvailability() {
-    state.layoutMode = layoutModeFromContext({ displayMode: state.displayMode }, state.hostCapabilities);
-    const isGlobal = state.layoutMode === 'global';
-    els.app.setAttribute('data-mode', state.layoutMode);
-    if (els.app.dataset) els.app.dataset.mode = state.layoutMode;
-    els.codeToggle.className = isGlobal ? 'pxs-btn pxs-btn-outline header-btn' : 'pxs-btn header-btn';
-    els.library.hidden = !isGlobal;
-    els.auxSwitcher.hidden = isGlobal;
-    els.title.hidden = isGlobal ? false : true;
-    els.copilotFooter.hidden = isGlobal;
-
-    state.canMessage = UI.canSendChatMessage(state.hostCapabilities, state.displayMode) && !isGlobal;
+    const prev = state.layoutMode; state.layoutMode = layoutMode({ displayMode: state.displayMode }, state.hostCapabilities);
+    const isG = state.layoutMode === 'global';
+    sa(app, 'data-mode', state.layoutMode); if (app.dataset) app.dataset.mode = state.layoutMode;
+    hub.hidden = !isG; hubBrand.hidden = !isG; bodyWrap.hidden = isG; auxSwitcher.hidden = isG; copilotFooter.hidden = isG;
+    refreshBtn.hidden = isG; detailsToggle.hidden = isG; codeToggle.hidden = isG;
+    state.canMessage = UI.canSendChatMessage(state.hostCapabilities, state.displayMode) && !isG;
     const blocked = !state.canMessage || state.sending;
-    els.useInProject.disabled = blocked;
-    els.refineToggle.disabled = blocked;
-    els.refineSend.disabled = blocked;
-    els.refineInput.disabled = !state.canMessage;
-    if (isGlobal) {
-      if (state.switcherMenuOpen) {
-        state.switcherMenuOpen = false;
-        renderSwitcherMenu();
+    useInProject.disabled = blocked; refineToggle.disabled = blocked; refineSend.disabled = blocked; refineInput.disabled = !state.canMessage;
+    wb.updateChatHint();
+    if (isG) {
+      if (wb.player) {
+        if (prev !== 'global' || wb.player.playing) state.resumeOnAuxPane = Boolean(wb.player.playing);
+        wb.player.pause();
+        wb.syncPlayback();
+      } else if (prev !== 'global') {
+        state.resumeOnAuxPane = false;
       }
-      composer.close();
-      renderRefine();
+      if (state.switcherMenuOpen) { state.switcherMenuOpen = false; renderSwitcherMenu(); }
+      wb.closeDrawer(); wb.closeExport(); composer.close(); renderRefine(); setStatus('', false);
+      if (prev !== 'global' || !hubSkillsGrid.children.length) renderHub();
+      startHubLoop(); if (state.handshakeDone) loadHubTemplates();
+    } else {
+      stopHubLoop(); closeHubModals();
+      if (prev === 'global') {
+        const shouldResume = state.resumeOnAuxPane && Boolean(wb.player && state.rig);
+        state.resumeOnAuxPane = false;
+        if (shouldResume) wb.player.play();
+        wb.syncPlayback();
+      }
+      if (prev === 'global' && state.handshakeDone) { if (!state.listRequested) refreshListings(false); else if (!state.rig && !state.loading) pickSelection(); }
     }
   }
-
   function syncLayoutOnResize() {
-    const prevMode = state.layoutMode;
-    updateChatAvailability();
-    if (state.layoutMode !== prevMode) {
-      if (state.rig) applyScale(computeFitScale(state.rig));
-      else applyStageMaterial();
-      renderLibrary();
-    } else {
-      applyStageMaterial();
-    }
+    const prev = state.layoutMode; updateChatAvailability(); wb.syncLayout();
+    if (state.layoutMode !== prev) { if (state.rig && state.layoutMode !== 'global') wb.applyScale(wb.computeFitScale(state.rig)); renderSwitcherMenu(); }
     sendSizeChanged();
   }
-
-  function sentLabel() { return i18n.locale === 'zh-CN' ? '已发送到对话' : 'Sent to chat.'; }
-  function sendingLabel() { return i18n.locale === 'zh-CN' ? '发送中…' : 'Sending…'; }
-  function failLabel(error) {
-    const prefix = i18n.locale === 'zh-CN' ? '发送失败：' : 'Failed to send: ';
-    return prefix + (error && error.message ? error.message : String(error || 'unknown error'));
+  const sentTxt = () => (i18n.locale === 'zh-CN' ? '已发送到对话' : 'Sent to chat.');
+  const sendingTxt = () => (i18n.locale === 'zh-CN' ? '发送中…' : 'Sending…');
+  const failTxt = (e) => (i18n.locale === 'zh-CN' ? '发送失败：' : 'Failed to send: ') + (e && e.message ? e.message : String(e || 'unknown error'));
+  async function sendPrimaryText(txt) {
+    if (!state.canMessage || state.sending || !txt) return;
+    state.sending = true; updateChatAvailability(); feedbackStatus.textContent = sendingTxt();
+    try { await sendUiMessage(txt); feedbackStatus.textContent = sentTxt(); } catch (e) { feedbackStatus.textContent = failTxt(e); }
+    finally { state.sending = false; updateChatAvailability(); sendSizeChanged(); }
   }
-
-  async function sendPrimaryText(text) {
-    if (!state.canMessage || state.sending || !text) return;
-    state.sending = true;
-    updateChatAvailability();
-    els.feedbackStatus.textContent = sendingLabel();
-    try {
-      await sendUiMessage(text);
-      els.feedbackStatus.textContent = sentLabel();
-    } catch (error) {
-      els.feedbackStatus.textContent = failLabel(error);
-    } finally {
-      state.sending = false;
-      updateChatAvailability();
-      sendSizeChanged();
-    }
-  }
-
-  const composer = UI.createRefineComposer({
-    sendMessage: (text) => sendUiMessage(text),
-    onStateChange: () => {
-      renderRefine();
-    },
-  });
-
+  const composer = UI.createRefineComposer({ sendMessage: sendUiMessage, onStateChange: () => renderRefine() });
+  const refineCtx = () => ({ rigLabel: currentRigTitle(), rigId: state.rig && state.rig.id ? UI.sanitizeIdentifier(state.rig.id, 80) : DEFAULT_RIG_ID, action: (wb.player && wb.player.actionName) || 'idle', direction: (wb.player && wb.player.directionKey) || undefined, palette: (wb.player && wb.player.lut) || 'original', outfit: currentOutfitId() || 'base' });
   async function submitRefine() {
     if (!state.canMessage || state.sending || state.layoutMode !== 'aux_pane') return;
-    composer.setText(els.refineInput.value);
-    const context = refineContext();
-    if (!composer.buildMessage(context)) {
-      els.refineInput.setAttribute('aria-invalid', 'true');
-      if (typeof els.refineInput.focus === 'function') els.refineInput.focus();
-      return;
-    }
-    els.refineInput.setAttribute('aria-invalid', 'false');
-    state.sending = true;
-    updateChatAvailability();
-    els.feedbackStatus.textContent = sendingLabel();
-    try {
-      await composer.submit(context);
-      els.feedbackStatus.textContent = sentLabel();
-    } catch (error) {
-      els.feedbackStatus.textContent = failLabel(error);
-    } finally {
-      state.sending = false;
-      updateChatAvailability();
-      renderRefine();
-      sendSizeChanged();
-    }
+    composer.setText(refineInput.value); const ctx = refineCtx();
+    if (!composer.buildMessage(ctx)) { sa(refineInput, 'aria-invalid', true); refineInput.focus && refineInput.focus(); return; }
+    sa(refineInput, 'aria-invalid', false); state.sending = true; updateChatAvailability(); feedbackStatus.textContent = sendingTxt();
+    try { await composer.submit(ctx); feedbackStatus.textContent = sentTxt(); } catch (e) { feedbackStatus.textContent = failTxt(e); }
+    finally { state.sending = false; updateChatAvailability(); renderRefine(); sendSizeChanged(); }
   }
-
-  function updatePlayLabel() {
-    if (!player) return;
-    const label = player.playing ? t('pause') : t('play');
-    els.play.textContent = label;
-    els.play.setAttribute('aria-label', label);
-    els.flip.setAttribute('aria-pressed', String(Boolean(player.flipped)));
-    els.flip.setAttribute('aria-label', t('flip'));
-  }
-
-  function setTimelineActive(index) {
-    const children = els.timeline.children || [];
-    for (let i = 0; i < children.length; i++) {
-      if (children[i] && typeof children[i].setAttribute === 'function') {
-        if (i === index) children[i].setAttribute('aria-current', 'step');
-        else children[i].removeAttribute('aria-current');
-      }
-    }
-  }
-
-  function onPlayerFrame(index, count) {
-    lastFrame = { index, count };
-    els.frameLabel.textContent = t('frameOf', { i: index + 1, n: count });
-    if (els.timeline.children.length !== count) renderTimeline(count);
-    setTimelineActive(index);
-    updatePlayLabel();
-  }
-
-  function renderTimeline(count) {
-    els.timeline.replaceChildren();
-    for (let index = 0; index < count; index++) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'timeline-frame';
-      button.setAttribute('data-frame-index', String(index));
-      const frameLabel = t('frameLabel', { n: index + 1 });
-      button.textContent = String(index + 1);
-      button.title = frameLabel;
-      button.setAttribute('aria-label', frameLabel);
-      button.addEventListener('click', () => selectTimelineFrame(index));
-      els.timeline.appendChild(button);
-    }
-    setTimelineActive(lastFrame.index);
-  }
-
-  function selectTimelineFrame(index) {
-    if (!player) return;
-    try {
-      player.seekFrame(index);
-      els.frameLabel.textContent = t('frameOf', { i: index + 1, n: player.frameCount() });
-      setTimelineActive(index);
-      updatePlayLabel();
-    } catch (error) {
-      setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
-    }
-  }
-
-  function applyStageMaterial() {
-    const baseline = state.rig
-      ? UI.computeShoeSoleBaseline(state.rig, {
-          actionName: state.actionName,
-          directionName: state.directionKey,
-          outfitName: player ? player.requestedOutfit : undefined,
-          lutName: state.lut,
-        })
-      : undefined;
-    UI.applyStageToElement(els.stage, stageModel.material, baseline);
-    const current = stageModel.material;
-    const map = [
-      [els.backdropDarkroom, 'darkroom', 'bdDarkroom'],
-      [els.backdropPaper, 'paper', 'bdPaper'],
-      [els.backdropAlpha, 'alpha', 'bdAlpha'],
-    ];
-    for (const [btn, mat, key] of map) {
-      btn.setAttribute('aria-pressed', String(current === mat));
-      btn.setAttribute('aria-label', t(key));
-      btn.title = t(key);
-    }
-    els.backdropGroup.setAttribute('aria-label', t('backdrop'));
-  }
-
-  function renderActionControl() {
-    const motion = UI.buildMotionModel(state.rig, { actionName: state.actionName, locale: i18n.locale });
-    if (motion.kind === 'static') {
-      els.actionToggle.hidden = true;
-      els.actionStatic.hidden = false;
-      els.actionStatic.textContent = motion.label;
-      state.actionMenuOpen = false;
-    } else if (motion.kind === 'menu') {
-      els.actionToggle.hidden = false;
-      els.actionStatic.hidden = true;
-      els.actionToggle.textContent = UI.actionDisplayName(state.actionName || motion.groups[0].items[0].id, i18n.locale);
-      els.actionToggle.setAttribute('aria-label', t('switchAction'));
-      els.actionToggle.title = t('switchAction');
-    } else {
-      els.actionToggle.hidden = true;
-      els.actionStatic.hidden = true;
-      state.actionMenuOpen = false;
-    }
-    els.motionGroup.hidden = motion.kind === 'hidden';
-    renderActionMenu(motion);
-  }
-
-  function renderActionMenu(motionModel) {
-    const motion = motionModel || UI.buildMotionModel(state.rig, { actionName: state.actionName, locale: i18n.locale });
-    const open = state.actionMenuOpen && motion.kind === 'menu';
-    els.actionMenu.hidden = !open;
-    els.actionToggle.setAttribute('aria-expanded', String(open));
-    clearNode(els.actionMenu);
-    if (!open || motion.kind !== 'menu') return;
-    els.actionMenu.setAttribute('aria-label', t('motion'));
-    for (const group of motion.groups) {
-      if (motion.grouped) {
-        const heading = document.createElement('div');
-        heading.className = 'menu-group-label';
-        heading.setAttribute('data-group', group.id);
-        heading.textContent = group.label;
-        els.actionMenu.appendChild(heading);
-      }
-      for (const item of group.items) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'menu-item';
-        btn.setAttribute('role', 'option');
-        btn.setAttribute('data-action', item.id);
-        btn.setAttribute('aria-selected', String(item.id === state.actionName));
-        btn.textContent = item.label;
-        btn.addEventListener('click', () => {
-          state.actionMenuOpen = false;
-          applyPlayerChange(() => player.selectAction(item.id));
-        });
-        els.actionMenu.appendChild(btn);
-      }
-    }
-  }
-
-  function renderDirectionControl() {
-    const dirs = player ? player.directions() : [];
-    const model = UI.buildCompassModel(dirs, player ? player.directionKey : state.directionKey);
-    els.directionGroup.hidden = model.hidden;
-    els.compass.setAttribute('aria-label', t('direction'));
-    if (model.hidden) {
-      clearNode(els.compass);
-      return;
-    }
-    const existing = els.compass.children || [];
-    if (existing.length !== model.cells.length) clearNode(els.compass);
-    for (let i = 0; i < model.cells.length; i++) {
-      const cell = model.cells[i];
-      let node = els.compass.children[i] || null;
-      if (cell.center || cell.key === null) {
-        if (!node || node.tagName !== 'SPAN') {
-          const dot = document.createElement('span');
-          dot.className = 'pxs-compass-center';
-          dot.setAttribute('aria-hidden', 'true');
-          if (node) els.compass.replaceChild(dot, node); else els.compass.appendChild(dot);
-        }
-        continue;
-      }
-      let btn = node && node.tagName === 'BUTTON' ? node : null;
-      if (!btn) {
-        btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'pxs-compass-cell';
-        btn.setAttribute('translate', 'no');
-        const key = cell.key;
-        btn.addEventListener('click', () => {
-          if (!btn.disabled) applyPlayerChange(() => player.selectDirection(key));
-        });
-        if (node) els.compass.replaceChild(btn, node); else els.compass.appendChild(btn);
-      }
-      btn.setAttribute('data-dir', cell.key);
-      btn.textContent = cell.key;
-      btn.disabled = cell.disabled;
-      btn.setAttribute('aria-pressed', String(cell.available && player && cell.key === player.directionKey));
-      btn.setAttribute('aria-label', cell.available ? t('direction') + ' ' + cell.key : cell.key);
-    }
-  }
-
-  function renderPalette() {
-    if (!state.rig) return;
-    const keys = UI.availablePaletteKeys(state.rig);
-    els.paletteGroup.setAttribute('aria-label', t('palette'));
-    const existing = els.paletteGroup.children || [];
-    const reusable = existing.length === keys.length && keys.every((key, i) => existing[i].dataset && existing[i].dataset.palette === key);
-    if (!reusable) clearNode(els.paletteGroup);
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i];
-      const label = UI.paletteDisplayName(key, i18n.locale);
-      let btn = reusable ? existing[i] : null;
-      if (!btn) {
-        btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'pxs-pill palette-btn';
-        btn.id = 'palette-btn-' + key;
-        btn.setAttribute('data-palette', key);
-        btn.addEventListener('click', () => applyPlayerChange(() => player.selectLut(key)));
-        els.paletteGroup.appendChild(btn);
-      }
-      btn.setAttribute('aria-pressed', String(state.lut === key));
-      btn.setAttribute('aria-label', t('palette') + ': ' + label);
-      btn.title = label;
-      const dotsWrap = document.createElement('span');
-      dotsWrap.className = 'pxs-swatch-dots';
-      dotsWrap.setAttribute('aria-hidden', 'true');
-      const swatches = UI.extractPaletteSwatches(state.rig, {
-        actionName: state.actionName,
-        directionName: state.directionKey,
-        outfitName: player ? player.requestedOutfit : undefined,
-        lutName: key,
-      });
-      for (const rgb of swatches) {
-        const dot = document.createElement('i');
-        dot.style.background = UI.rgbToCss(rgb);
-        dot.setAttribute('data-rgb', rgb.join(','));
-        dotsWrap.appendChild(dot);
-      }
-      btn.replaceChildren(dotsWrap);
-    }
-  }
-
-  function syncOutfitOptions() {
-    const gate = UI.buildOutfitGate(state.rig, { outfitName: state.outfit || undefined, locale: i18n.locale });
-    els.outfitGroup.hidden = !gate.visible;
-    els.outfit.disabled = false;
-    els.outfit.setAttribute('aria-label', t('outfit'));
-    clearNode(els.outfit);
-    if (!gate.visible) return;
-    for (const choice of gate.options) {
-      const option = document.createElement('option');
-      option.value = choice.id === '' ? 'base' : choice.id;
-      option.textContent = choice.label;
-      els.outfit.appendChild(option);
-    }
-    const resolved = player ? player.resolvedOutfit() : '';
-    const selected = state.outfit === 'base'
-      ? 'base'
-      : (state.outfit && gate.options.some((o) => o.id === state.outfit) ? state.outfit : (resolved || 'base'));
-    state.outfit = selected;
-    els.outfit.value = selected;
-  }
-
-  function renderLayerToggles() {
-    const gating = UI.buildCapabilityGating(state.rig, {
-      actionName: state.actionName,
-      directionName: state.directionKey,
-      outfitName: state.outfit || undefined,
-      locale: i18n.locale,
-    });
-    els.weaponLabel.textContent = t('weapon');
-    els.headgearLabel.textContent = t('headgear');
-    els.vfxLabel.textContent = t('vfx');
-
-    els.weaponToggle.hidden = !gating.weapon.visible;
-    els.weaponToggle.disabled = false;
-    els.weaponToggle.setAttribute('aria-pressed', String(Boolean(player && player.showWeapon)));
-    els.weaponToggle.setAttribute('aria-label', t('weapon'));
-    els.weaponToggle.title = t('weapon');
-
-    if (gating.headgear.forceOff && player && player.showHeadgear) player.setShowHeadgear(false);
-    els.headgearToggle.hidden = !gating.headgear.visible;
-    els.headgearToggle.disabled = gating.headgear.disabled;
-    els.headgearToggle.setAttribute('aria-pressed', String(Boolean(player && player.showHeadgear) && !gating.headgear.forceOff));
-    els.headgearToggle.setAttribute('aria-label', t('headgear'));
-    els.headgearToggle.title = gating.headgear.tip || t('headgear');
-    els.headgearReason.hidden = !gating.headgear.disabled;
-    els.headgearReason.textContent = gating.headgear.disabled ? gating.headgear.reasonText : '';
-
-    els.vfxToggle.hidden = !gating.vfx.visible;
-    els.vfxToggle.disabled = false;
-    els.vfxToggle.setAttribute('aria-pressed', String(Boolean(player && player.showVfx)));
-    els.vfxToggle.setAttribute('aria-label', t('vfx'));
-    els.vfxToggle.title = gating.vfx.tip;
-  }
-
-  function renderCode() {
-    const tabs = codeDrawer.tabs(i18n.locale);
-    for (const tab of tabs) {
-      const btn = els.codeTabs[tab.id];
-      if (!btn) continue;
-      btn.textContent = tab.label;
-      btn.setAttribute('aria-selected', String(tab.active));
-    }
-    els.codeCopy.textContent = t('copy');
-    const input = codeInput();
-    els.codeRelNote.textContent = UI.isBuiltinRigSource(input) ? t('builtinCodeNote') : t('relPathNote');
-    if (!state.rig) return;
-    const snippets = codeDrawer.snippets(input);
-    els.codePath.textContent = snippets.src;
-    els.codeSnippet.textContent = snippets[codeDrawer.activeTab];
-  }
-
-  function renderDetails() {
-    els.detailsTitle.textContent = t('details');
-    clearNode(els.detailsSpecs);
-    clearNode(els.detailsShortcuts);
-    if (!state.rig) return;
-    const specs = UI.buildDetailsSpecs({
-      rig: state.rig,
-      source: state.source,
-      path: currentWorkspacePath(),
-      bytes: state.bytes,
-      locale: i18n.locale,
-    });
-    for (const spec of specs) {
-      const item = document.createElement('div');
-      item.className = 'spec-item';
-      item.setAttribute('data-spec', spec.key);
-      const dt = document.createElement('dt');
-      dt.className = 'spec-key';
-      dt.textContent = spec.label;
-      const dd = document.createElement('dd');
-      dd.className = 'spec-val';
-      dd.textContent = spec.value;
-      UI.markUntranslated(dd);
-      item.appendChild(dt);
-      item.appendChild(dd);
-      els.detailsSpecs.appendChild(item);
-    }
-    const title = document.createElement('div');
-    title.className = 'shortcuts-title';
-    title.textContent = t('shortcutsTitle');
-    els.detailsShortcuts.appendChild(title);
-    for (const hint of UI.buildShortcutHints(i18n.locale)) {
-      const row = document.createElement('div');
-      row.className = 'shortcut-row';
-      const keys = document.createElement('span');
-      keys.className = 'kbd';
-      keys.textContent = hint.keys.join(' ');
-      UI.markUntranslated(keys);
-      const label = document.createElement('span');
-      label.textContent = hint.label;
-      row.appendChild(keys);
-      row.appendChild(label);
-      els.detailsShortcuts.appendChild(row);
-    }
-  }
-
-  function renderOverlays() {
-    const modalOpen = detailsPopover.isOpen || codeDrawer.isOpen;
-    els.scrim.hidden = !modalOpen;
-    els.detailsPopoverEl.hidden = !detailsPopover.isOpen;
-    els.detailsToggle.setAttribute('aria-expanded', String(detailsPopover.isOpen));
-    els.codeDrawerEl.hidden = !codeDrawer.isOpen;
-    els.codeToggle.setAttribute('aria-expanded', String(codeDrawer.isOpen));
-    if (detailsPopover.isOpen) renderDetails();
-    if (codeDrawer.isOpen) renderCode();
-  }
-
-  function closeMenus() {
-    state.actionMenuOpen = false;
-    state.switcherMenuOpen = false;
-    renderActionMenu();
-    els.switcherMenu.hidden = true;
-    els.switcherBtn.setAttribute('aria-expanded', 'false');
-  }
-
-  function closeFloatingPanels() {
-    detailsPopover.close();
-    codeDrawer.close();
-    closeMenus();
-    renderOverlays();
-  }
-
   function renderRefine() {
-    els.refineComposerEl.hidden = !composer.isOpen || state.layoutMode !== 'aux_pane';
-    els.refineToggle.setAttribute('aria-expanded', String(composer.isOpen && state.layoutMode === 'aux_pane'));
-    els.refineInput.placeholder = t('refinePlaceholder');
-    els.refineInput.setAttribute('aria-label', t('refinePlaceholder'));
-    els.refineSend.textContent = t('send');
-    els.refineClose.setAttribute('aria-label', t('close'));
-    for (const chip of composer.chips(i18n.locale)) {
-      const btn = document.getElementById('refine-tag-' + chip.id);
-      if (!btn) continue;
-      btn.textContent = chip.label;
-      btn.setAttribute('aria-pressed', String(chip.selected));
+    refineComposerEl.hidden = !composer.isOpen || state.layoutMode !== 'aux_pane';
+    sa(refineToggle, 'aria-expanded', composer.isOpen && state.layoutMode === 'aux_pane');
+    refineInput.placeholder = t('refinePlaceholder'); sa(refineInput, 'aria-label', t('refinePlaceholder'));
+    refineSend.textContent = t('send'); sa(refineClose, 'aria-label', t('close'));
+    for (const c of composer.chips(i18n.locale)) { const b = $('refine-tag-' + c.id); if (b) { b.textContent = c.label; sa(b, 'aria-pressed', c.selected); } }
+    if (refineInput.value !== composer.text) refineInput.value = composer.text;
+  }
+  function renderCode() {
+    for (const tab of codeDrawer.tabs(i18n.locale)) { const b = codeTabs[tab.id]; if (b) { b.textContent = tab.label; sa(b, 'aria-selected', tab.active); } }
+    codeCopy.textContent = t('copy'); const inp = codeInput();
+    codeRelNote.textContent = UI.isBuiltinRigSource(inp) ? t('builtinCodeNote') : t('relPathNote');
+    if (!state.rig) return; const sn = codeDrawer.snippets(inp); codePath.textContent = sn.src; codeSnippet.textContent = sn[codeDrawer.activeTab];
+  }
+  function renderDetails() {
+    detailsTitle.textContent = t('details'); cl(detailsSpecs); cl(detailsShortcuts); if (!state.rig) return;
+    for (const s of UI.buildDetailsSpecs({ rig: state.rig, source: state.source, path: currentWorkspacePath(), bytes: state.bytes, locale: i18n.locale })) {
+      const it = mk('div', 'spec-item'), dd = mk('dd', 'spec-val', s.value); sa(it, 'data-spec', s.key); UI.markUntranslated(dd);
+      ap(it, mk('dt', 'spec-key', s.label), dd); ap(detailsSpecs, it);
     }
-    if (els.refineInput.value !== composer.text) els.refineInput.value = composer.text;
-  }
-
-  function renderText() {
-    document.documentElement.lang = i18n.locale;
-    els.detailsToggle.textContent = 'ⓘ ' + t('details');
-    els.detailsToggle.setAttribute('aria-label', t('details'));
-    els.codeToggle.textContent = t('getCode');
-    els.codeToggle.setAttribute('aria-label', t('getCode'));
-    els.refresh.setAttribute('aria-label', t('refresh'));
-    els.refresh.title = t('refresh');
-    els.library.setAttribute('aria-label', t('library'));
-    els.projectHeading.textContent = t('yourProject');
-    els.demoHeading.textContent = t('starterDemos');
-    els.switcherBtn.setAttribute('aria-label', t('switchChar'));
-    els.useInProject.textContent = t('useInProject');
-    els.refineToggle.textContent = t('refine');
-    els.timeline.setAttribute('aria-label', t('timelineLabel'));
-    els.prevFrame.setAttribute('aria-label', t('prevFrame'));
-    els.prevFrame.title = t('prevFrame');
-    els.step.setAttribute('aria-label', t('nextFrame'));
-    els.step.title = t('nextFrame');
-    els.flip.setAttribute('title', t('flip'));
-    els.zoomOut.setAttribute('aria-label', t('zoomOut'));
-    els.zoomOut.title = t('zoomOut');
-    els.zoomIn.setAttribute('aria-label', t('zoomIn'));
-    els.zoomIn.title = t('zoomIn');
-    els.zoomAuto.setAttribute('aria-label', t('zoomAuto'));
-    els.zoomAuto.title = t('zoomAuto');
-    applyStageMaterial();
-    renderLibrary();
-    if (state.rig) {
-      renderActionControl();
-      renderDirectionControl();
-      renderPalette();
-      syncOutfitOptions();
-      renderLayerToggles();
-      updatePlayLabel();
-      renderTimelineIfNeeded();
-    }
-    updateChatAvailability();
-    renderRefine();
-    renderCode();
-    if (detailsPopover.isOpen) renderDetails();
-    renderOverlays();
-  }
-
-  function renderTimelineIfNeeded() {
-    if (!player) return;
-    if (els.timeline.children.length !== player.frameCount()) renderTimeline(player.frameCount());
-    else {
-      for (let index = 0; index < els.timeline.children.length; index++) {
-        const frameLabel = t('frameLabel', { n: index + 1 });
-        els.timeline.children[index].setAttribute('aria-label', frameLabel);
-        els.timeline.children[index].title = frameLabel;
-      }
-    }
-    setTimelineActive(player.currentFrameIndex());
-    els.frameLabel.textContent = t('frameOf', { i: player.currentFrameIndex() + 1, n: player.frameCount() });
-  }
-
-  function syncFromPlayer() {
-    if (!player) return;
-    state.actionName = player.actionName;
-    state.directionKey = player.directionKey;
-    state.lut = player.lut;
-  }
-
-  function refreshAfterPlayerChange() {
-    syncFromPlayer();
-    renderActionControl();
-    renderDirectionControl();
-    renderPalette();
-    syncOutfitOptions();
-    renderLayerToggles();
-    applyStageMaterial();
-    updatePlayLabel();
-    renderTimelineIfNeeded();
-    renderCode();
-    if (detailsPopover.isOpen) renderDetails();
-  }
-
-  function applyPlayerChange(fn) {
-    if (!player) return;
-    try {
-      fn();
-      refreshAfterPlayerChange();
-    } catch (error) {
-      setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
+    ap(detailsShortcuts, mk('div', 'shortcuts-title', t('shortcutsTitle')));
+    for (const h of [...UI.buildShortcutHints(i18n.locale), { keys: ['↑↓←→'], label: t('kbNudge') }, { keys: ['Shift', '↑↓←→'], label: t('kbNudgeFast') }]) {
+      const r = mk('div', 'shortcut-row'), k = mk('span', 'kbd', h.keys.join(' ')); UI.markUntranslated(k); ap(r, k, mk('span', '', h.label)); ap(detailsShortcuts, r);
     }
   }
-
-  function computeFitScale(rig) {
-    try {
-      const vp = UI.computeViewport(rig);
-      const rect = els.stage && typeof els.stage.getBoundingClientRect === 'function'
-        ? els.stage.getBoundingClientRect()
-        : { width: 0, height: 0 };
-      const stageW = rect.width && rect.width > 120 ? rect.width : (state.layoutMode === 'global' ? 1036 : 478);
-      const stageH = rect.height && rect.height > 120 ? rect.height : 520;
-      const byW = Math.floor((stageW - 64) / Math.max(1, vp.viewportW));
-      const byH = Math.floor((stageH * 0.68) / Math.max(1, vp.viewportH));
-      return Math.max(1, Math.min(8, Math.min(byW, byH) || 1));
-    } catch {
-      return 2;
-    }
+  function renderOverlays() {
+    scrim.hidden = !(detailsPopover.isOpen || codeDrawer.isOpen || Boolean(state.hubVfxId) || Boolean(state.hubTmplId) || wb.exportOpen);
+    detailsPopoverEl.hidden = !detailsPopover.isOpen; sa(detailsToggle, 'aria-expanded', detailsPopover.isOpen);
+    codeDrawerEl.hidden = !codeDrawer.isOpen; sa(codeToggle, 'aria-expanded', codeDrawer.isOpen);
+    vfxModal.hidden = !state.hubVfxId; tmplModal.hidden = !state.hubTmplId;
+    if (detailsPopover.isOpen) renderDetails(); if (codeDrawer.isOpen) renderCode();
   }
+  const closeMenus = () => { state.switcherMenuOpen = false; wb.closeActionMenu(); switcherMenu.hidden = true; sa(switcherBtn, 'aria-expanded', false); };
+  const closeFloatingPanels = () => { detailsPopover.close(); codeDrawer.close(); wb.closeExport(); closeHubModals(); closeMenus(); renderOverlays(); };
 
-
-  function applyScale(scale) {
-    if (!player) return;
-    player.setScale(scale);
-    els.zoomLabel.textContent = String(player.scale) + '×';
-    applyStageMaterial();
-    renderCode();
+  function paintThumb(c, rig, sz) {
+    if (!c || !rig || !c.getContext) return;
+    const off = UI.renderRigThumbnailCanvas(rig, { size: 32 }), ctx = off && c.getContext('2d');
+    if (ctx) { ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, sz, sz); ctx.drawImage(off, 0, 0, sz, sz); sa(c, 'data-thumb-rendered', true); }
   }
-
-  function paintThumbCanvas(canvasEl, rig, size) {
-    if (!canvasEl || !rig || typeof canvasEl.getContext !== 'function') return false;
-    const targetSize = size || canvasEl.width || 32;
-    const off = UI.renderRigThumbnailCanvas(rig, { size: 32 });
-    if (!off) return false;
-    const ctx = canvasEl.getContext('2d');
-    if (!ctx) return false;
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, targetSize, targetSize);
-    ctx.drawImage(off, 0, 0, targetSize, targetSize);
-    canvasEl.setAttribute('data-thumb-rendered', 'true');
-    return true;
+  function queueThumbs() {
+    if (state.layoutMode === 'global') return;
+    for (const e of [...state.workspaceRigs, ...state.builtinRigs]) if (!thumbRigCache.has(e.key) && !thumbQueue.includes(e.key)) thumbQueue.push(e.key);
+    if (!thumbPumpRunning && thumbQueue.length) pumpThumbs();
   }
-
-  function registerThumbCanvas(key, canvasEl) {
-    const list = thumbCanvases.get(key) || [];
-    list.push(canvasEl);
-    thumbCanvases.set(key, list);
-    if (thumbRigCache.has(key)) paintThumbCanvas(canvasEl, thumbRigCache.get(key), 32);
-  }
-
-  function queueThumbLoads() {
-    const all = [...state.workspaceRigs, ...state.builtinRigs];
-    for (const entry of all) {
-      if (thumbRigCache.has(entry.key) || thumbQueue.includes(entry.key)) continue;
-      thumbQueue.push(entry.key);
-    }
-    if (!thumbPumpRunning && thumbQueue.length > 0) pumpThumbQueue();
-  }
-
-  async function pumpThumbQueue() {
-    if (thumbPumpRunning) return;
+  async function pumpThumbs() {
     thumbPumpRunning = true;
     try {
-      while (thumbQueue.length > 0) {
-        const key = thumbQueue.shift();
-        if (!key || thumbRigCache.has(key)) continue;
-        const entry = [...state.workspaceRigs, ...state.builtinRigs].find((item) => item.key === key);
-        if (!entry) continue;
-        const args = entry.kind === 'builtin' ? { rigId: entry.id } : { path: entry.path };
+      while (thumbQueue.length) {
+        const key = thumbQueue.shift(); if (!key || thumbRigCache.has(key)) continue;
+        const e = [...state.workspaceRigs, ...state.builtinRigs].find((x) => x.key === key); if (!e) continue;
         try {
-          const result = await bridge.request('tools/call', { name: 'pxs_read_rig', arguments: args });
-          const rig = result && !result.isError && result.structuredContent ? result.structuredContent.rig : null;
-          if (rig && typeof rig === 'object' && rig.schemaVersion === 'pxs-rig-character/1') {
-            thumbRigCache.set(key, rig);
-            for (const canvasEl of thumbCanvases.get(key) || []) paintThumbCanvas(canvasEl, rig, 32);
-          }
-        } catch {
-        }
+          const r = await bridge.request('tools/call', { name: 'pxs_read_rig', arguments: e.kind === 'builtin' ? { rigId: e.id } : { path: e.path } });
+          const rig = r && !r.isError && r.structuredContent ? r.structuredContent.rig : null;
+          if (rig && rig.schemaVersion === 'pxs-rig-character/1') { thumbRigCache.set(key, rig); for (const c of thumbCanvases.get(key) || []) paintThumb(c, rig, 32); }
+        } catch {}
       }
-    } finally {
-      thumbPumpRunning = false;
-    }
+    } finally { thumbPumpRunning = false; }
   }
-
-  function paintCurrentAvatar() {
-    const rigForThumb = state.rig || (state.activeEntry && thumbRigCache.get(state.activeEntry.key)) || null;
-    if (rigForThumb) paintThumbCanvas(els.switcherAvatar, rigForThumb, 24);
-  }
-
-  function allEntries() {
-    return [...state.workspaceRigs, ...state.builtinRigs];
-  }
-
-  function entryDisplayLabel(entry) {
-    return UI.rigDisplayTitle({
-      entryLabel: entry.label,
-      entryPath: entry.kind === 'path' ? entry.path : undefined,
-      rigId: entry.kind === 'path' ? undefined : entry.id,
-      fallback: 'PXS Rig',
-    });
-  }
-
-  function currentRigTitle() {
-    if (!state.rig) return 'PXS Studio';
-    return UI.rigDisplayTitle({
-      source: state.source,
-      entryLabel: state.activeEntry ? state.activeEntry.label : undefined,
-      entryPath: state.activeEntry && state.activeEntry.path ? state.activeEntry.path : undefined,
-      rigId: state.rig.id,
-      fallback: 'PXS Studio',
-    });
-  }
-
-  function buildEntryButton(entry, extraClass) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = extraClass || 'rig-item';
-    btn.setAttribute('data-rig-key', entry.key);
-    btn.setAttribute('aria-selected', String(state.selectedKey === entry.key));
-    btn.title = entry.kind === 'path' ? entry.path : entry.id;
-    const thumb = document.createElement('canvas');
-    thumb.className = 'rig-thumb';
-    thumb.width = 32;
-    thumb.height = 32;
-    thumb.setAttribute('width', '32');
-    thumb.setAttribute('height', '32');
-    thumb.setAttribute('aria-hidden', 'true');
-    registerThumbCanvas(entry.key, thumb);
-    btn.appendChild(thumb);
-    const name = document.createElement('span');
-    name.className = 'rig-item-name pxs-truncate';
-    name.textContent = entryDisplayLabel(entry);
-    UI.markUntranslated(name);
-    btn.appendChild(name);
-    btn.addEventListener('click', () => selectEntry(entry));
-    return btn;
-  }
-
-  function renderListInto(container, items, emptyLabel) {
-    container.replaceChildren();
-    if (items.length === 0) {
-      const empty = document.createElement('p');
-      empty.className = 'lib-empty';
-      empty.textContent = emptyLabel;
-      container.appendChild(empty);
-      return;
-    }
-    for (const item of items) container.appendChild(buildEntryButton(item, 'rig-item'));
-  }
-
+  const entryLabel = (e) => UI.rigDisplayTitle({ entryLabel: e.label, entryPath: e.kind === 'path' ? e.path : undefined, rigId: e.kind === 'path' ? undefined : e.id, fallback: 'PXS Rig' });
   function renderSwitcherMenu() {
-    els.switcherMenu.hidden = !state.switcherMenuOpen || state.layoutMode !== 'aux_pane';
-    els.switcherBtn.setAttribute('aria-expanded', String(state.switcherMenuOpen && state.layoutMode === 'aux_pane'));
-    clearNode(els.switcherMenu);
-    if (els.switcherMenu.hidden) return;
-    els.switcherMenu.setAttribute('aria-label', t('switchChar'));
-    const groups = [
-      { label: t('yourProject'), items: state.workspaceRigs },
-      { label: t('starterDemos'), items: state.builtinRigs },
-    ];
-    for (const group of groups) {
-      const heading = document.createElement('div');
-      heading.className = 'menu-group-label';
-      heading.textContent = group.label;
-      els.switcherMenu.appendChild(heading);
-      for (const item of group.items) {
-        els.switcherMenu.appendChild(buildEntryButton(item, 'menu-item switcher-item'));
+    switcherMenu.hidden = !state.switcherMenuOpen || state.layoutMode !== 'aux_pane';
+    sa(switcherBtn, 'aria-expanded', !switcherMenu.hidden); cl(switcherMenu); if (switcherMenu.hidden) return;
+    sa(switcherMenu, 'aria-label', t('switchChar'));
+    for (const grp of [{ label: t('yourProject'), items: state.workspaceRigs }, { label: t('starterDemos'), items: state.builtinRigs }]) {
+      ap(switcherMenu, mk('div', 'menu-group-label', grp.label));
+      for (const it of grp.items) {
+        const b = mk('button', 'menu-item switcher-item'); b.type = 'button'; sa(b, 'data-rig-key', it.key); sa(b, 'aria-selected', state.selectedKey === it.key);
+        const th = makeCanvas(32, 32); th.className = 'rig-thumb'; sa(th, 'aria-hidden', true);
+        const list = thumbCanvases.get(it.key) || []; list.push(th); thumbCanvases.set(it.key, list);
+        if (thumbRigCache.has(it.key)) paintThumb(th, thumbRigCache.get(it.key), 32);
+        const nm = mk('span', 'rig-item-name pxs-truncate', entryLabel(it)); UI.markUntranslated(nm);
+        ap(b, th, nm); ev(b, 'click', () => selectEntry(it)); ap(switcherMenu, b);
       }
     }
   }
-
   function renderLibrary() {
     thumbCanvases.clear();
-    renderListInto(els.workspaceList, state.workspaceRigs, t('emptyTitle'));
-    renderListInto(els.builtinList, state.builtinRigs, i18n.locale === 'zh-CN' ? '暂无内置示例' : 'No demo rigs found.');
-    const label = state.rig ? currentRigTitle() : (state.activeEntry ? entryDisplayLabel(state.activeEntry) : 'PXS Studio');
-    els.switcherLabel.textContent = label;
-    els.switcherLabel.setAttribute('title', label);
-    paintCurrentAvatar();
-    renderSwitcherMenu();
-    queueThumbLoads();
+    const lbl = state.rig ? currentRigTitle() : (state.activeEntry ? entryLabel(state.activeEntry) : 'PXS Studio');
+    switcherLabel.textContent = lbl; sa(switcherLabel, 'title', lbl);
+    const r = state.rig || (state.activeEntry && thumbRigCache.get(state.activeEntry.key)) || null;
+    if (r) paintThumb(switcherAvatar, r, 24);
+    renderSwitcherMenu(); queueThumbs();
   }
-
-  function normalizeBuiltin(raw) {
-    if (!Array.isArray(raw)) return null;
-    const out = [];
-    for (const item of raw) {
-      if (!item || typeof item !== 'object') continue;
-      if (typeof item.id !== 'string' || item.id.length === 0) continue;
-      out.push({
-        kind: 'builtin',
-        id: item.id,
-        label: typeof item.label === 'string' && item.label.length > 0 ? item.label : item.id,
-        default: item.default === true,
-        key: 'builtin:' + item.id,
-      });
-    }
-    return out;
+  function applyListings(bRaw, wRaw) {
+    if (Array.isArray(bRaw)) state.builtinRigs = bRaw.filter((x) => x && x.id).map((x) => ({ kind: 'builtin', id: x.id, label: x.label || x.id, default: x.default === true, key: 'builtin:' + x.id }));
+    if (Array.isArray(wRaw)) state.workspaceRigs = wRaw.filter((x) => x && x.path).map((x) => ({ kind: 'path', id: x.id || x.path, path: x.path, label: UI.rigDisplayTitle({ entryLabel: x.label, entryPath: x.path, fallback: x.path.split('/').pop() || x.path }), key: 'path:' + x.path }));
+    if (state.focusPath && !state.workspaceRigs.some((r) => r.path === state.focusPath)) state.workspaceRigs.unshift({ kind: 'path', id: state.focusPath, path: state.focusPath, label: UI.rigDisplayTitle({ entryPath: state.focusPath, fallback: state.focusPath }), key: 'path:' + state.focusPath });
+    renderLibrary(); if (state.layoutMode !== 'global') pickSelection();
   }
-
-  function normalizeWorkspace(raw) {
-    if (!Array.isArray(raw)) return null;
-    const out = [];
-    for (const item of raw) {
-      if (!item || typeof item !== 'object') continue;
-      if (typeof item.path !== 'string' || item.path.length === 0) continue;
-      const baseName = item.path.split('/').pop() || item.path;
-      out.push({
-        kind: 'path',
-        id: typeof item.id === 'string' && item.id.length > 0 ? item.id : item.path,
-        path: item.path,
-        label: UI.rigDisplayTitle({
-          entryLabel: typeof item.label === 'string' ? item.label : undefined,
-          entryPath: item.path,
-          fallback: baseName,
-        }),
-        key: 'path:' + item.path,
-      });
-    }
-    return out;
-  }
-
-  function applyListings(builtinRaw, workspaceRaw) {
-    const builtin = normalizeBuiltin(builtinRaw);
-    const workspace = normalizeWorkspace(workspaceRaw);
-    if (builtin) state.builtinRigs = builtin;
-    if (workspace) state.workspaceRigs = workspace;
-    if (state.focusPath && !state.workspaceRigs.some((rig) => rig.path === state.focusPath)) {
-      const baseName = state.focusPath.split('/').pop() || state.focusPath;
-      const label = UI.rigDisplayTitle({ entryPath: state.focusPath, fallback: baseName });
-      state.workspaceRigs = [{ kind: 'path', id: state.focusPath, path: state.focusPath, label, key: 'path:' + state.focusPath }, ...state.workspaceRigs];
-    }
-    renderLibrary();
-    pickSelection();
-  }
-
   function pickSelection() {
     if (state.focusPath) {
-      const focusedKey = 'path:' + state.focusPath;
-      if (state.selectedKey !== focusedKey || (!state.loading && !state.rig)) {
-        const entry = state.workspaceRigs.find((rig) => rig.path === state.focusPath);
-        if (entry) {
-          selectEntry(entry);
-          return;
-        }
-      }
+      const e = state.workspaceRigs.find((r) => r.path === state.focusPath);
+      if (e && (state.selectedKey !== e.key || (!state.loading && !state.rig))) { selectEntry(e); return; }
     }
     if (state.selectedKey && (state.loading || state.rig)) return;
-    if (state.builtinRigs.length > 0) {
-      const preferred = state.builtinRigs.find((rig) => rig.default)
-        || state.builtinRigs.find((rig) => rig.id === DEFAULT_RIG_ID)
-        || state.builtinRigs[0];
-      selectEntry(preferred);
-    } else if (state.workspaceRigs.length > 0) {
-      selectEntry(state.workspaceRigs[0]);
-    }
+    const pick = state.builtinRigs.find((r) => r.default) || state.builtinRigs.find((r) => r.id === DEFAULT_RIG_ID) || state.builtinRigs[0] || state.workspaceRigs[0];
+    if (pick) selectEntry(pick);
   }
-
-  function selectEntry(entry) {
-    if (!entry) return;
-    if (state.selectedKey === entry.key && (state.loading || state.rig)) return;
-    state.selectedKey = entry.key;
-    state.activeEntry = entry;
-    state.switcherMenuOpen = false;
-    renderLibrary();
-    loadRig(entry);
+  function selectEntry(e) {
+    if (!e || (state.selectedKey === e.key && (state.loading || state.rig))) return;
+    state.selectedKey = e.key; state.activeEntry = e; state.switcherMenuOpen = false; renderLibrary(); loadRig(e);
   }
-
+  const dirErrTxt = (m) => i18n.locale === 'zh-CN' ? '目录扫描失败：' + m + '，已显示内置示例' : 'Directory scan error: ' + m + ' — showing built-in demo rigs';
   function renderRig(rig, source, entry) {
-    state.rig = rig;
-    state.source = source || null;
-    state.activeEntry = entry || state.activeEntry;
-    state.outfit = '';
-    state.actionMenuOpen = false;
-    state.switcherMenuOpen = false;
-    try {
-      state.bytes = new TextEncoder().encode(JSON.stringify(rig)).length;
-    } catch {
-      state.bytes = null;
-    }
-    const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
-    if (actions.length === 0) {
-      if (player) {
-        player.pause();
-        player.stop();
-        player = null;
-      }
-      state.loading = false;
-      state.rig = null;
-      setStatus('Error: rig has no actions', true);
-      sendSizeChanged();
-      return;
-    }
-    try {
-      if (!player) {
-        player = new PXSPlayer.RigPlayer(els.canvas, {
-          maxScale: 8,
-          minScale: 1,
-          vfxBank: VFX_BANK,
-          onFrame: onPlayerFrame,
-        });
-      } else {
-        player.stop();
-      }
-      player.vfxBank = VFX_BANK;
-      player.showWeapon = false;
-      player.showHeadgear = false;
-      player.showVfx = false;
-      player.flipped = false;
-      player.setRig(rig, { lutName: 'original' });
-      applyScale(computeFitScale(rig));
-    } catch (error) {
-      if (player) {
-        player.stop();
-        player = null;
-      }
-      state.loading = false;
-      state.rig = null;
-      setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
-      return;
-    }
-    state.loading = false;
-    syncFromPlayer();
-    const titleText = currentRigTitle();
-    els.title.textContent = titleText;
-    els.title.setAttribute('title', titleText);
-    els.switcherLabel.setAttribute('title', titleText);
-    setStatus(state.dirError ? dirErrorText(state.dirError) : '', Boolean(state.dirError));
-    renderLibrary();
-    renderActionControl();
-    renderDirectionControl();
-    renderPalette();
-    syncOutfitOptions();
-    renderLayerToggles();
-    applyStageMaterial();
-    renderTimeline(player.frameCount());
-    setTimelineActive(player.currentFrameIndex());
-    els.frameLabel.textContent = t('frameOf', { i: player.currentFrameIndex() + 1, n: player.frameCount() });
-    updatePlayLabel();
-    renderRefine();
-    renderCode();
-    renderOverlays();
-    updateChatAvailability();
-    player.play();
-    updatePlayLabel();
-    sendSizeChanged();
+    state.rig = rig; state.source = source || null; state.activeEntry = entry || state.activeEntry; state.switcherMenuOpen = false;
+    try { state.bytes = new TextEncoder().encode(JSON.stringify(rig)).length; } catch { state.bytes = null; }
+    if (!rig.actions || !Object.keys(rig.actions).length) { wb.clearRig(); state.loading = false; state.rig = null; setStatus('Error: rig has no actions', true); sendSizeChanged(); return; }
+    try { wb.setRig(rig); } catch (e) { wb.clearRig(); state.loading = false; state.rig = null; setStatus('Error: ' + (e && e.message ? e.message : 'decode failed'), true); return; }
+    state.loading = false; setStatus(state.dirError ? dirErrTxt(state.dirError) : '', Boolean(state.dirError));
+    renderLibrary(); renderRefine(); renderCode(); renderOverlays(); updateChatAvailability(); sendSizeChanged();
   }
-
   async function loadRig(entry) {
-    const token = ++state.loadToken;
-    state.loading = true;
-    setStatus(i18n.locale === 'zh-CN' ? '载入角色…' : 'Loading rig…', false);
-    const args = entry.kind === 'builtin' ? { rigId: entry.id } : { path: entry.path };
+    const tok = ++state.loadToken; state.loading = true; setStatus(i18n.locale === 'zh-CN' ? '载入角色…' : 'Loading rig…', false);
     try {
-      const result = await bridge.request('tools/call', { name: 'pxs_read_rig', arguments: args });
-      if (token !== state.loadToken) return;
-      if (!result || result.isError) {
-        const text = result && result.content && result.content[0] && typeof result.content[0].text === 'string'
-          ? result.content[0].text
-          : 'pxs_read_rig failed';
-        throw new Error(text);
-      }
-      const rig = result.structuredContent && result.structuredContent.rig ? result.structuredContent.rig : null;
-      if (!rig || typeof rig !== 'object' || rig.schemaVersion !== 'pxs-rig-character/1') {
-        throw new Error('Invalid rig payload');
-      }
-      renderRig(rig, result.structuredContent && result.structuredContent.source ? result.structuredContent.source : null, entry);
-    } catch (error) {
-      if (token !== state.loadToken) return;
-      state.loading = false;
-      state.rig = null;
-      if (player) {
-        player.pause();
-        player.stop();
-        player = null;
-      }
-      setStatus('Error: ' + (error && error.message ? error.message : 'failed to load rig'), true);
-    }
+      const res = await bridge.request('tools/call', { name: 'pxs_read_rig', arguments: entry.kind === 'builtin' ? { rigId: entry.id } : { path: entry.path } });
+      if (tok !== state.loadToken) return;
+      if (!res || res.isError) throw new Error((res && res.content && res.content[0] && res.content[0].text) || 'pxs_read_rig failed');
+      const rig = res.structuredContent && res.structuredContent.rig;
+      if (!rig || rig.schemaVersion !== 'pxs-rig-character/1') throw new Error('Invalid rig payload');
+      renderRig(rig, res.structuredContent.source || null, entry);
+    } catch (e) { if (tok !== state.loadToken) return; state.loading = false; state.rig = null; wb.clearRig(); setStatus('Error: ' + (e && e.message ? e.message : 'failed to load rig'), true); }
   }
-
-  function dirErrorText(message) {
-    if (i18n.locale === 'zh-CN') return '目录扫描失败：' + message + '，已显示内置示例';
-    return 'Directory scan error: ' + message + ' — showing built-in demo rigs';
-  }
-
   async function refreshListings(force) {
-    if (state.listRequested && !force) return;
-    state.listRequested = true;
+    if (state.listRequested && !force) return; state.listRequested = true;
     try {
-      const args = {};
-      if (state.dir) args.dir = state.dir;
-      let result = await bridge.request('tools/call', { name: 'pxs_list_rigs', arguments: args });
-      let dirError = null;
-      if (result && result.isError && args.dir) {
-        dirError = result.content && result.content[0] && typeof result.content[0].text === 'string'
-          ? result.content[0].text
-          : 'directory scan failed';
-        result = await bridge.request('tools/call', { name: 'pxs_list_rigs', arguments: {} });
-      }
-      if (!result || result.isError) return;
-      state.dirError = dirError;
-      if (dirError) setStatus(dirErrorText(dirError), true);
-      else if (!state.loading) setStatus('', false);
-      const sc = result.structuredContent && typeof result.structuredContent === 'object' ? result.structuredContent : {};
-      applyListings(sc.builtinRigs, sc.workspaceRigs);
-    } catch {
-    }
+      const args = state.dir ? { dir: state.dir } : {};
+      let res = await bridge.request('tools/call', { name: 'pxs_list_rigs', arguments: args }), err = null;
+      if (res && res.isError && args.dir) { err = (res.content && res.content[0] && res.content[0].text) || 'directory scan failed'; res = await bridge.request('tools/call', { name: 'pxs_list_rigs', arguments: {} }); }
+      if (!res || res.isError) return;
+      state.dirError = err; if (err) setStatus(dirErrTxt(err), true); else if (!state.loading) setStatus('', false);
+      const sc = res.structuredContent || {}; applyListings(sc.builtinRigs, sc.workspaceRigs);
+    } catch {}
+  }
+  function renderText() {
+    document.documentElement.lang = i18n.locale;
+    detailsToggle.textContent = 'ⓘ ' + t('details'); sa(detailsToggle, 'aria-label', t('details'));
+    codeToggle.textContent = t('getCode'); sa(codeToggle, 'aria-label', t('getCode'));
+    sa(refreshBtn, 'aria-label', t('refresh')); refreshBtn.title = t('refresh'); sa(switcherBtn, 'aria-label', t('switchChar'));
+    useInProject.textContent = t('useInProject'); refineToggle.textContent = t('refine');
+    wb.renderAll(); renderLibrary(); updateChatAvailability();
+    if (state.layoutMode === 'global') renderHub(); renderRefine(); renderCode(); if (detailsPopover.isOpen) renderDetails(); renderOverlays();
+  }
+  function applyHostContext(ctx) {
+    if (!ctx || typeof ctx !== 'object') return;
+    if (ctx.theme === 'dark' || ctx.theme === 'light') { document.documentElement.dataset.theme = ctx.theme; sa(document.documentElement, 'data-theme', ctx.theme); stageModel.setTheme(ctx.theme); }
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars && typeof vars === 'object') for (const k of Object.keys(vars)) if (k.startsWith('--')) document.documentElement.style.setProperty(k, String(vars[k]));
+    if (typeof ctx.displayMode === 'string') state.displayMode = ctx.displayMode;
+    i18n.applyHostContext(ctx, navLike); renderText();
   }
 
-  function applyHostContext(context) {
-    if (!context || typeof context !== 'object') return;
-    if (context.theme === 'dark' || context.theme === 'light') {
-      document.documentElement.dataset.theme = context.theme;
-      document.documentElement.setAttribute('data-theme', context.theme);
-      stageModel.setTheme(context.theme);
-    }
-    const styles = context.styles;
-    const variables = styles && styles.variables && typeof styles.variables === 'object' ? styles.variables : null;
-    if (variables) {
-      for (const key of Object.keys(variables)) {
-        if (key.indexOf('--') === 0) document.documentElement.style.setProperty(key, String(variables[key]));
-      }
-    }
-    if (typeof context.displayMode === 'string') state.displayMode = context.displayMode;
-    i18n.applyHostContext(context, navLike);
-    renderText();
-    applyStageMaterial();
-  }
-
-  function onToolInput(params) {
-    const args = params && params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
-    if (typeof args.dir === 'string' && args.dir.length > 0) state.dir = args.dir;
-    if (typeof args.path === 'string' && args.path.length > 0) state.focusPath = args.path;
-    if (state.handshakeDone) applyListings(state.builtinRigs, state.workspaceRigs);
-  }
-
-  function onToolResult(params) {
-    const sc = params && params.structuredContent && typeof params.structuredContent === 'object' ? params.structuredContent : null;
-    if (!sc) return;
-    if (typeof sc.dir === 'string' && sc.dir.length > 0) state.dir = sc.dir;
-    if (typeof sc.path === 'string' && sc.path.length > 0) state.focusPath = sc.path;
-    if (sc.focus && typeof sc.focus === 'object' && typeof sc.focus.path === 'string') state.focusPath = sc.focus.path;
-    applyListings(sc.builtinRigs, sc.workspaceRigs);
-  }
-
-  els.detailsToggle.addEventListener('click', () => {
-    detailsPopover.toggle();
-    if (detailsPopover.isOpen) {
-      codeDrawer.close();
-      closeMenus();
-    }
-    renderOverlays();
-  });
-  els.detailsClose.addEventListener('click', () => { detailsPopover.close(); renderOverlays(); });
-  els.codeToggle.addEventListener('click', () => {
-    codeDrawer.toggle();
-    if (codeDrawer.isOpen) {
-      detailsPopover.close();
-      closeMenus();
-      els.codeStatus.textContent = '';
-    }
-    renderOverlays();
-  });
-  els.codeClose.addEventListener('click', () => { codeDrawer.close(); renderOverlays(); });
-  els.scrim.addEventListener('click', () => {
-    closeFloatingPanels();
-    if (composer.isOpen) composer.close();
-    renderRefine();
-  });
-  for (const tabId of ['html', 'js', 'react']) {
-    els.codeTabs[tabId].addEventListener('click', () => {
-      codeDrawer.setTab(tabId);
-      els.codeStatus.textContent = '';
-      renderCode();
-    });
-  }
-  els.codeCopy.addEventListener('click', async () => {
-    if (!state.rig) return;
-    try {
-      await codeDrawer.copy(codeInput());
-      els.codeCopy.textContent = t('copied');
-      els.codeStatus.textContent = '';
-    } catch (error) {
-      els.codeStatus.textContent = error && error.message ? error.message : String(error);
-    }
-  });
-
-  els.switcherBtn.addEventListener('click', () => {
-    state.switcherMenuOpen = !state.switcherMenuOpen;
-    if (state.switcherMenuOpen) {
-      state.actionMenuOpen = false;
-      renderActionMenu();
-    }
-    renderSwitcherMenu();
-  });
-  els.actionToggle.addEventListener('click', () => {
-    state.actionMenuOpen = !state.actionMenuOpen;
-    if (state.actionMenuOpen) {
-      state.switcherMenuOpen = false;
-      renderSwitcherMenu();
-    }
-    renderActionMenu();
-  });
-  els.outfit.addEventListener('change', () => {
-    if (!player) return;
-    const value = els.outfit.value === 'base' || els.outfit.value === '' ? 'base' : els.outfit.value;
-    state.outfit = value;
-    applyPlayerChange(() => player.selectOutfit(value));
-  });
-
-  els.weaponToggle.addEventListener('click', () => {
-    if (!player || els.weaponToggle.disabled || els.weaponToggle.hidden) return;
-    player.setShowWeapon(!player.showWeapon);
-    renderLayerToggles();
-    renderCode();
-  });
-  els.headgearToggle.addEventListener('click', () => {
-    if (!player || els.headgearToggle.disabled || els.headgearToggle.hidden) return;
-    player.setShowHeadgear(!player.showHeadgear);
-    renderLayerToggles();
-    renderCode();
-  });
-  els.vfxToggle.addEventListener('click', () => {
-    if (!player || els.vfxToggle.disabled || els.vfxToggle.hidden) return;
-    player.setShowVfx(!player.showVfx);
-    renderLayerToggles();
-  });
-
-  els.backdropDarkroom.addEventListener('click', () => { stageModel.setMaterial('darkroom'); applyStageMaterial(); });
-  els.backdropPaper.addEventListener('click', () => { stageModel.setMaterial('paper'); applyStageMaterial(); });
-  els.backdropAlpha.addEventListener('click', () => { stageModel.setMaterial('alpha'); applyStageMaterial(); });
-  els.zoomOut.addEventListener('click', () => applyScale(Math.max(1, (player ? player.scale : 2) - 1)));
-  els.zoomIn.addEventListener('click', () => applyScale(Math.min(8, (player ? player.scale : 2) + 1)));
-  els.zoomAuto.addEventListener('click', () => { if (state.rig) applyScale(computeFitScale(state.rig)); });
-
-  els.play.addEventListener('click', () => { if (!player) return; player.toggle(); updatePlayLabel(); });
-  els.prevFrame.addEventListener('click', () => { if (!player) return; applyPlayerChange(() => player.stepFrame(-1)); });
-  els.step.addEventListener('click', () => { if (!player) return; applyPlayerChange(() => player.stepFrame(1)); });
-  els.flip.addEventListener('click', () => { if (!player) return; player.toggleFlip(); updatePlayLabel(); });
-  els.refresh.addEventListener('click', () => { refreshListings(true); });
-
-  els.useInProject.addEventListener('click', () => {
-    if (!state.canMessage || state.sending || !state.rig || state.layoutMode !== 'aux_pane') return;
-    sendPrimaryText(useInProjectMessage());
-  });
-  els.refineToggle.addEventListener('click', () => {
-    if (!state.canMessage || state.layoutMode !== 'aux_pane') return;
-    composer.toggle();
-    renderRefine();
-    sendSizeChanged();
-    if (composer.isOpen && typeof els.refineInput.focus === 'function') els.refineInput.focus();
-  });
-  els.refineClose.addEventListener('click', () => { composer.close(); renderRefine(); });
-  els.refineSend.addEventListener('click', () => { submitRefine(); });
-  els.refineInput.addEventListener('input', () => {
-    composer.setText(els.refineInput.value);
-    els.refineInput.setAttribute('aria-invalid', 'false');
-  });
-  els.refineInput.addEventListener('keydown', (event) => {
-    if (event && event.key === 'Enter') {
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      submitRefine();
-    }
-  });
-
-  for (const tagId of ['silhouette', 'motion', 'colors', 'outfit']) {
-    const btn = document.getElementById('refine-tag-' + tagId);
-    if (btn) btn.addEventListener('click', () => composer.toggleTag(tagId));
-  }
-
-  window.addEventListener('keydown', (event) => {
-    const action = UI.resolveShortcutAction(event);
-    if (!action) return;
-    if (action === 'close') {
-      if (detailsPopover.isOpen || codeDrawer.isOpen) closeFloatingPanels();
-      else if (state.actionMenuOpen || state.switcherMenuOpen) closeMenus();
-      else if (composer.isOpen) { composer.close(); renderRefine(); }
-      renderOverlays();
+  ev(detailsToggle, 'click', () => { detailsPopover.toggle(); if (detailsPopover.isOpen) { codeDrawer.close(); wb.closeExport(); closeMenus(); } renderOverlays(); });
+  ev(detailsClose, 'click', () => { detailsPopover.close(); renderOverlays(); });
+  ev(codeToggle, 'click', () => { codeDrawer.toggle(); if (codeDrawer.isOpen) { detailsPopover.close(); wb.closeExport(); closeMenus(); codeStatus.textContent = ''; } renderOverlays(); });
+  ev(codeClose, 'click', () => { codeDrawer.close(); renderOverlays(); });
+  ev(vfxModalClose, 'click', () => { closeHubModals(); renderOverlays(); });
+  ev(tmplModalClose, 'click', () => { closeHubModals(); renderOverlays(); });
+  ev(vfxSpeedToggle, 'click', () => { state.hubVfxSlow = !state.hubVfxSlow; renderVfxModal(); });
+  ev(vfxBdToggle, 'click', () => { state.hubVfxPaper = !state.hubVfxPaper; renderVfxModal(); });
+  ev(vfxCopyId, 'click', () => state.hubVfxId && copyHubText(state.hubVfxId, state.hubVfxId));
+  ev(vfxCopyBind, 'click', () => state.hubVfxId && copyHubText(UI.formatJsonCompact(UI.buildVfxBindJson({ vfxId: state.hubVfxId, socket: 'center', layer: 'front', triggerFrame: 0 })), t('vfxCopyBind')));
+  ev(tmplCopyPrompt, 'click', () => { const s = UI.STARTER_TEMPLATE_SPECS.find((x) => x.id === state.hubTmplId); if (s) copyHubText(UI.buildStarterPrompt(s, i18n.locale), s.id); });
+  ev(tmplCopyCli, 'click', () => { const s = UI.STARTER_TEMPLATE_SPECS.find((x) => x.id === state.hubTmplId); if (s) copyHubText(s.cliCommand, t('copyCliCmd')); });
+  ev(scrim, 'click', () => { closeFloatingPanels(); if (composer.isOpen) composer.close(); renderRefine(); });
+  for (const id of ['html', 'js', 'react']) ev(codeTabs[id], 'click', () => { codeDrawer.setTab(id); codeStatus.textContent = ''; renderCode(); });
+  ev(codeCopy, 'click', async () => { if (!state.rig) return; try { await codeDrawer.copy(codeInput()); codeCopy.textContent = t('copied'); codeStatus.textContent = ''; } catch (e) { codeStatus.textContent = e && e.message ? e.message : String(e); } });
+  ev(switcherBtn, 'click', () => { state.switcherMenuOpen = !state.switcherMenuOpen; if (state.switcherMenuOpen) wb.closeActionMenu(); renderSwitcherMenu(); });
+  ev(refreshBtn, 'click', () => refreshListings(true));
+  ev(useInProject, 'click', () => state.canMessage && !state.sending && state.rig && state.layoutMode === 'aux_pane' && sendPrimaryText(useInProjectMessage()));
+  ev(refineToggle, 'click', () => { if (!state.canMessage || state.layoutMode !== 'aux_pane') return; composer.toggle(); renderRefine(); sendSizeChanged(); if (composer.isOpen && refineInput.focus) refineInput.focus(); });
+  ev(refineClose, 'click', () => { composer.close(); renderRefine(); });
+  ev(refineSend, 'click', submitRefine);
+  ev(refineInput, 'input', () => { composer.setText(refineInput.value); sa(refineInput, 'aria-invalid', false); });
+  ev(refineInput, 'keydown', (e) => { if (e && e.key === 'Enter') { e.preventDefault && e.preventDefault(); submitRefine(); } });
+  for (const id of ['silhouette', 'motion', 'colors', 'outfit']) { const b = $('refine-tag-' + id); if (b) ev(b, 'click', () => composer.toggleTag(id)); }
+  ev(window, 'keydown', (e) => {
+    if (e && e.key === 'Escape') {
+      if (detailsPopover.isOpen || codeDrawer.isOpen || state.hubVfxId || state.hubTmplId) { closeFloatingPanels(); return; }
+      if (state.switcherMenuOpen) { closeMenus(); return; }
+      if (wb.handleKeydown(e)) { renderOverlays(); return; }
+      if (composer.isOpen) { composer.close(); renderRefine(); }
       return;
     }
-    if (!player) return;
-    if (action === 'play-pause') {
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      player.toggle();
-      updatePlayLabel();
-    } else if (action === 'step-prev') {
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      applyPlayerChange(() => player.stepFrame(-1));
-    } else if (action === 'step-next') {
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      applyPlayerChange(() => player.stepFrame(1));
-    } else if (action === 'flip') {
-      player.toggleFlip();
-      updatePlayLabel();
-    } else if (action === 'backdrop') {
-      stageModel.cycle();
-      applyStageMaterial();
-    }
+    if (state.layoutMode !== 'global') wb.handleKeydown(e);
   });
+  bridge.on('ui/notifications/tool-input', (p) => { const a = (p && p.arguments) || {}; if (a.dir) state.dir = a.dir; if (a.path) state.focusPath = a.path; if (state.handshakeDone) applyListings(state.builtinRigs, state.workspaceRigs); });
+  bridge.on('ui/notifications/tool-result', (p) => { const s = p && p.structuredContent; if (!s) return; if (s.dir) state.dir = s.dir; if (s.path) state.focusPath = s.path; if (s.focus && s.focus.path) state.focusPath = s.focus.path; applyListings(s.builtinRigs, s.workspaceRigs); });
+  bridge.onHostContextChanged(applyHostContext);
+  i18n.subscribe(renderText);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(syncLayoutOnResize).observe($('stage'));
+  ev(window, 'resize', syncLayoutOnResize);
 
-  bridge.on('ui/notifications/tool-input', (params) => onToolInput(params));
-  bridge.on('ui/notifications/tool-result', (params) => onToolResult(params));
-  bridge.onHostContextChanged((context) => applyHostContext(context));
-  i18n.subscribe(() => renderText());
-
-  if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(() => {
-      syncLayoutOnResize();
-    });
-    observer.observe(els.stage);
-  }
-  window.addEventListener('resize', () => {
-    syncLayoutOnResize();
-  });
-
-  applyStageMaterial();
-  renderText();
-  updateChatAvailability();
-  sendSizeChanged();
-
-  const appInfo = { name: 'pxs-studio', version: __PXS_VERSION__ };
-  bridge.initialize(appInfo.name, appInfo.version).then((result) => {
-    state.hostCapabilities = bridge.hostCapabilities || (result && result.hostCapabilities) || {};
+  renderText(); updateChatAvailability(); sendSizeChanged();
+  bridge.initialize(appInfo.name, appInfo.version).then((res) => {
+    state.hostCapabilities = bridge.hostCapabilities || (res && res.hostCapabilities) || {};
     applyHostContext(bridge.hostContext || {});
-    state.handshakeDone = true;
-    state.ready = true;
-    sendSizeChanged();
-    refreshListings(false);
-  }).catch((error) => {
-    setStatus('Host bridge unavailable: ' + (error && error.message ? error.message : 'unknown error'), true);
-  });
-
-  setTimeout(() => {
-    if (state.handshakeDone && !state.rig && !state.loading && state.builtinRigs.length === 0 && state.workspaceRigs.length === 0) {
-      selectEntry({ kind: 'builtin', id: DEFAULT_RIG_ID, label: DEFAULT_RIG_ID, default: true, key: 'builtin:' + DEFAULT_RIG_ID });
-    }
-  }, 1500);
+    state.handshakeDone = true; state.ready = true; sendSizeChanged();
+    if (state.layoutMode === 'global') { renderHub(); startHubLoop(); loadHubTemplates(); } else refreshListings(false);
+  }).catch((e) => setStatus('Host bridge unavailable: ' + (e && e.message ? e.message : 'unknown error'), true));
+  setTimeout(() => { if (state.layoutMode === 'aux_pane' && state.handshakeDone && !state.rig && !state.loading && !state.builtinRigs.length && !state.workspaceRigs.length) selectEntry({ kind: 'builtin', id: DEFAULT_RIG_ID, label: DEFAULT_RIG_ID, default: true, key: 'builtin:' + DEFAULT_RIG_ID }); }, 1500);
 })();
 </script>
 </body>

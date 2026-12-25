@@ -1,10 +1,37 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { copyFileSync, linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import {
+  ACTION_CATEGORY_SPECS,
+  DICTIONARIES,
+  HUB_SKILLS,
+  SHARED_LUT_STRIPS,
+  STARTER_TEMPLATE_SPECS,
+  VFX_FILTER_KEYS,
+  buildCapabilityGating,
+  buildStarterPrompt,
+  listWeaponOptions,
+  resolveAtelierDrawerMode,
+  shouldAutoCollapseAppearance,
+  vfxMatchesFilter,
+} from '../src/ui/index.ts';
+import {
+  MAX_ZOOM,
+  OUTLINE_PRESETS,
+  PLAYBACK_SPEEDS,
+  buildTweakDeltaJson,
+  buildVfxBindJson,
+  clampZoom,
+  computeInspectOverlayLayout,
+  computeInspectPoints,
+  resolveOutlineHex,
+  type RigBundle,
+  type VfxBank,
+} from '../src/ui/player.ts';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const BUNDLE_PATH = join(REPO_ROOT, 'scripts', 'pxs-mcp-studio.mjs');
@@ -13,6 +40,7 @@ const PREVIEW_CARD_URI = 'ui://pxs-gen/preview-card.html';
 const STUDIO_URI = 'ui://pxs-gen/studio.html';
 const FILE_VIEWER_URI = 'ui://pxs-gen/file-viewer.html';
 const UI_MIME = 'text/html;profile=mcp-app';
+const MAX_PREVIEW_CARD_BYTES = 140 * 1024;
 const MAX_UI_HTML_BYTES = 250 * 1024;
 const MAX_TEXT_BYTES = 4 * 1024;
 const BUILTIN_RIG_IDS = [
@@ -453,7 +481,11 @@ test('studio.html and file-viewer.html resources are complete, self-contained, a
       assert.deepEqual(content._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
       assert.equal(typeof content.text, 'string');
       assert.match(content.text, /<!DOCTYPE html>/i);
-      assert.ok(Buffer.byteLength(content.text, 'utf8') < MAX_UI_HTML_BYTES, `${uri} must be < 250 KB`);
+      const byteCap = uri === PREVIEW_CARD_URI ? MAX_PREVIEW_CARD_BYTES : MAX_UI_HTML_BYTES;
+      assert.ok(Buffer.byteLength(content.text, 'utf8') < byteCap, `${uri} must be < ${Math.round(byteCap / 1024)} KB`);
+      if (uri === PREVIEW_CARD_URI) {
+        assert.ok(!content.text.includes('"vfx-bank/1"'), 'preview-card.html must exclude vfx-bank.json');
+      }
       assert.doesNotMatch(content.text, /https?:\/\//i, `${uri} must not reference external URLs`);
       return content.text;
     };
@@ -557,4 +589,69 @@ test('deep workspace rig paths and file URIs stay exact in structuredContent', a
     await client.close();
     rmSync(workspace, { recursive: true, force: true });
   }
+});
+
+test('shared Wave 16 atelier foundation exports player, gating, i18n, and Hub metadata contracts', () => {
+  assert.equal(MAX_ZOOM, 6);
+  assert.equal(clampZoom(0), 1);
+  assert.equal(clampZoom(4.4), 4);
+  assert.equal(clampZoom(99), 6);
+  assert.deepEqual(PLAYBACK_SPEEDS, [0.25, 0.5, 1, 1.5, 2]);
+  assert.deepEqual(OUTLINE_PRESETS, ['auto', 'charcoal', 'umber', 'chalk']);
+  assert.equal(resolveOutlineHex('none', 'darkroom'), null);
+  assert.equal(resolveOutlineHex('auto', 'paper'), '#231a10');
+  assert.equal(resolveOutlineHex('auto', 'darkroom'), '#090b10');
+  assert.equal(resolveOutlineHex('chalk', 'darkroom'), '#f1efe9');
+
+  assert.equal(shouldAutoCollapseAppearance(480, false), true);
+  assert.equal(shouldAutoCollapseAppearance(760, true), true);
+  assert.equal(shouldAutoCollapseAppearance(760, false), false);
+  assert.equal(resolveAtelierDrawerMode(480), 'floating');
+  assert.equal(resolveAtelierDrawerMode(760), 'docked');
+
+  assert.deepEqual(Object.keys(DICTIONARIES['en-US']).sort(), Object.keys(DICTIONARIES['zh-CN']).sort());
+  assert.equal(HUB_SKILLS.length, 5);
+  assert.equal(STARTER_TEMPLATE_SPECS.length, 8);
+  assert.equal(ACTION_CATEGORY_SPECS.length, 14);
+  assert.equal(SHARED_LUT_STRIPS.length, 4);
+  assert.deepEqual(VFX_FILTER_KEYS, ['all', 'loop', 'once', 'combat', 'move']);
+  assert.match(buildStarterPrompt(STARTER_TEMPLATE_SPECS[0]!, 'en-US'), /side_chibi_64/);
+
+  const vfxBank = JSON.parse(readFileSync(join(REPO_ROOT, 'packages', 'viewer', 'assets', 'vfx-bank.json'), 'utf8')) as VfxBank;
+  const vfxEntries = Object.entries(vfxBank.assets || {});
+  assert.equal(vfxEntries.length, 19);
+  assert.equal(vfxEntries.filter(([id, a]) => vfxMatchesFilter(id, a, 'all')).length, 19);
+  assert.ok(vfxEntries.some(([id, a]) => vfxMatchesFilter(id, a, 'loop')));
+  assert.ok(vfxEntries.some(([id, a]) => vfxMatchesFilter(id, a, 'once')));
+  assert.ok(vfxEntries.some(([id, a]) => vfxMatchesFilter(id, a, 'combat')));
+  assert.ok(vfxEntries.some(([id, a]) => vfxMatchesFilter(id, a, 'move')));
+
+  const shiba = JSON.parse(readFileSync(join(REPO_ROOT, 'packages', 'viewer', 'assets', 'quadpet64-shiba-data.json'), 'utf8')) as RigBundle;
+  const shibaWeapons = listWeaponOptions(shiba, { locale: 'en-US' });
+  assert.deepEqual(shibaWeapons.map((w) => w.id), ['mini_pack', 'spirit_bell']);
+  assert.equal(buildCapabilityGating(shiba, { locale: 'en-US' }).weapon.count, 2);
+
+  const heroic = JSON.parse(readFileSync(join(REPO_ROOT, 'packages', 'viewer', 'assets', 'heroic128-pilot-data.json'), 'utf8')) as RigBundle;
+  const heroicHelm = buildCapabilityGating(heroic, { outfitName: 'paladin_helm_armor', locale: 'en-US' });
+  assert.equal(heroicHelm.headgear.disabled, true);
+  assert.equal(heroicHelm.headgear.reason, 'helm-over-gear');
+
+  assert.deepEqual(buildTweakDeltaJson({ gearId: 'mini_pack', dx: 0, dy: 0, layer: null, outline: 'auto' }), { gear: 'mini_pack' });
+  assert.deepEqual(
+    buildTweakDeltaJson({ gearId: 'mini_pack', dx: 3, dy: -2, layer: 'front', outline: 'umber', hairLayers: { hair_back: false } }),
+    { gear: 'mini_pack', dx: 3, dy: -2, layer: 'front', outline: 'umber', hiddenHairLayers: ['hair_back'] },
+  );
+  assert.deepEqual(buildVfxBindJson({ vfxId: 'vfx_slash_arc', socket: 'weapon_tip', layer: 'front', triggerFrame: 1, dx: 4, dy: -2 }), {
+    vfxId: 'vfx_slash_arc',
+    anchor: 'weapon_tip',
+    layer: 'front',
+    triggerFrame: 1,
+    offset: { x: 4, y: -2 },
+  });
+
+  const pts = computeInspectPoints(shiba, { showWeapon: true, weaponId: 'mini_pack', gearTweaks: { mini_pack: { dx: 2, dy: -1 } } });
+  const layout = computeInspectOverlayLayout(pts, { viewportW: 64, viewportH: 72, offsetY: 6, scale: 4, canvasW: 480, canvasH: 480 });
+  assert.equal(layout.pixelGrid, true);
+  const lowZoom = computeInspectOverlayLayout(pts, { viewportW: 64, viewportH: 72, offsetY: 6, scale: 3, canvasW: 480, canvasH: 480 });
+  assert.equal(lowZoom.pixelGrid, false);
 });

@@ -8,269 +8,32 @@
 <style>
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    background: var(--shell);
-  }
-  body {
-    font-family: var(--font-sans);
-    color: var(--ink);
-    font-size: 12px;
-    line-height: 1.45;
-  }
-  button, select { font-family: inherit; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--shell); }
+  body { font-family: var(--font-sans); color: var(--ink); font-size: 12px; line-height: 1.45; }
+  button, select, input { font-family: inherit; }
   button:disabled, select:disabled { cursor: not-allowed; opacity: 0.42; }
-  .pxs-btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--line-strong); }
-  .pxs-btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-
-  #viewer {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    height: 100vh;
-    margin: 0;
-    padding: 0;
-    background: var(--shell);
-    color: var(--ink);
-    overflow: hidden;
-  }
-  .file-header {
-    height: 44px;
-    padding: 0 16px;
-    border-bottom: 1px solid var(--line);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-shrink: 0;
-  }
+  #viewer { position: relative; display: flex; flex-direction: column; width: 100%; height: 100vh; margin: 0; padding: 0; background: var(--shell); color: var(--ink); overflow: hidden; }
+  .file-header { height: 44px; padding: 0 12px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
   .header-left { min-width: 0; display: flex; align-items: center; gap: 8px; flex: 1 1 auto; }
   #file-name { font-size: 13px; font-weight: 600; min-width: 0; }
   #status { font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #status.error { color: var(--danger); }
   .header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
   .header-btn { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; white-space: nowrap; }
-
-  #stage {
-    flex: 1 1 auto;
-    min-height: 0;
-    width: 100%;
-    border-bottom: 1px solid var(--line);
-  }
-  #canvas {
-    position: relative;
-    z-index: 2;
-    display: block;
-    width: auto;
-    height: auto;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-  }
-  .stage-tl { top: 12px; left: 12px; }
-  .stage-tr { top: 12px; right: 12px; }
-  .stage-bl { bottom: 12px; left: 12px; }
-  .stage-br { bottom: 12px; right: 12px; padding: 0 8px; height: 28px; font-size: 11px; color: var(--float-ink); }
-  .stage-transport { opacity: 0.92; transition: opacity var(--dur-btn) var(--ease); }
-  #stage:hover .stage-transport, #stage:focus-within .stage-transport { opacity: 1; }
-  .bd-swatch { width: 14px; height: 14px; border-radius: 50%; display: block; border: 1px solid var(--float-line); }
-  .bd-darkroom { background: radial-gradient(circle at 35% 35%, var(--darkroom-center), var(--darkroom-edge)); }
-  .bd-paper { background: radial-gradient(circle at 35% 35%, var(--paper-center), var(--paper-edge)); }
-  .bd-alpha {
-    background-color: var(--alpha-a);
-    background-image: linear-gradient(45deg, var(--alpha-b) 25%, transparent 25%), linear-gradient(-45deg, var(--alpha-b) 25%, transparent 25%);
-    background-size: 6px 6px;
-  }
-  .zoom-btn, .transport-btn {
-    height: 24px;
-    min-width: 24px;
-    padding: 0 4px;
-    border: 0;
-    border-radius: var(--r-xs);
-    background: transparent;
-    color: var(--float-ink);
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: background-color var(--dur-btn) var(--ease), color var(--dur-btn) var(--ease);
-  }
-  .zoom-btn:hover, .transport-btn:hover { background: var(--surface-hover); }
-  .zoom-readout { font-family: var(--font-mono); font-weight: 400; min-width: 32px; font-variant-numeric: tabular-nums; }
-  #play { min-width: 48px; font-weight: 400; font-size: 11px; }
-  #flip[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
-  #frame-label { font-size: 11px; font-variant-numeric: tabular-nums; }
-
-  .timeline-row {
-    height: 40px;
-    padding: 0 16px;
-    display: flex;
-    align-items: center;
-    border-bottom: 1px solid var(--line);
-    flex-shrink: 0;
-  }
-  #timeline { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; overflow-x: auto; }
-  .timeline-frame {
-    min-width: 28px;
-    height: 24px;
-    padding: 0 6px;
-    border: 1px solid transparent;
-    border-radius: var(--r-xs);
-    background: var(--surface);
-    color: var(--ink-2);
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-  }
-  .timeline-frame:hover { background: var(--surface-hover); color: var(--ink); }
-  .timeline-frame.active { background: var(--accent); color: var(--on-accent); }
-
-  #controls {
-    padding: 8px 16px;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 4px 8px;
-    border-bottom: 1px solid var(--line);
-    flex-shrink: 0;
-  }
-  .control-item { position: relative; display: inline-flex; align-items: center; }
-  .picker-btn { height: 28px; padding: 0 8px; font-weight: 400; }
-  .action-static { cursor: default; height: 28px; color: var(--ink); }
-  .action-menu {
-    position: absolute;
-    bottom: calc(100% + 4px);
-    left: 0;
-    z-index: 30;
-    width: 216px;
-    max-height: 280px;
-    overflow-y: auto;
-    padding: 4px;
-  }
-  .menu-group-label { padding: 4px 8px; font-size: 11px; font-weight: 600; color: var(--ink-3); }
-  .menu-item {
-    display: flex;
-    width: 100%;
-    align-items: center;
-    justify-content: space-between;
-    padding: 4px 8px;
-    border: 0;
-    border-radius: var(--r-xs);
-    background: transparent;
-    color: var(--ink);
-    font-size: 12px;
-    text-align: left;
-    cursor: pointer;
-    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-  }
-  .menu-item:hover { background: var(--surface-hover); }
-  .menu-item[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
-
-  .pxs-select {
-    height: 28px;
-    padding: 0 8px;
-    border-radius: var(--r-sm);
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--ink);
-    font-size: 12px;
-    cursor: pointer;
-    transition: border-color var(--dur-btn) var(--ease), background-color var(--dur-btn) var(--ease);
-  }
-  .pxs-select:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-hover); }
-
-  .palette-row { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-  .palette-btn { height: 28px; padding: 0 6px; }
-  .layer-row { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-  .pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); display: inline-block; }
-  .layer-pill[aria-pressed="true"] .pill-dot { background: var(--accent); }
-  .headgear-reason { flex-basis: 100%; font-size: 11px; color: var(--ink-2); }
-
-  #error {
-    margin: 16px;
-    padding: 12px;
-    border: 1px solid var(--danger);
-    border-radius: var(--r-md);
-    background: var(--danger-soft);
-    color: var(--ink);
-    font-size: 12px;
-    line-height: 1.45;
-    overflow-wrap: anywhere;
-    flex-shrink: 0;
-  }
-
+  #error { margin: 16px; padding: 12px; border: 1px solid var(--danger); border-radius: var(--r-md); background: var(--danger-soft); color: var(--ink); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; flex-shrink: 0; }
   #conflict-banner { flex-shrink: 0; border-bottom: 1px solid var(--line); }
   .conflict-copy { display: flex; align-items: flex-start; gap: 8px; min-width: 0; flex: 1 1 auto; }
   .conflict-copy-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   #conflict-detail { font-size: 11px; color: var(--ink-2); overflow-wrap: anywhere; }
   .reload-btn { flex-shrink: 0; }
-
-  .save-bar {
-    min-height: 48px;
-    padding: 8px 16px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-shrink: 0;
-  }
+  .save-bar { min-height: 44px; padding: 6px 12px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; background: var(--shell); }
   .save-status-group { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; font-size: 12px; color: var(--ink-2); flex-wrap: wrap; }
   .dirty-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; flex-shrink: 0; }
   #save-status { font-size: 11px; color: var(--ink-2); overflow-wrap: anywhere; }
   #save-outfit { flex-shrink: 0; }
-
   #overlay-scrim { position: absolute; inset: 0; z-index: 18; background: rgba(0, 0, 0, 0.34); }
-  .details-popover, .code-drawer {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: min(560px, calc(100% - 32px));
-    z-index: 20;
-    display: flex;
-    flex-direction: column;
-    max-height: calc(100% - 64px);
-    overflow: hidden;
-  }
-  .popover-head {
-    min-height: 44px;
-    padding: 4px 8px 4px 16px;
-    border-bottom: 1px solid var(--line);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-shrink: 0;
-  }
-  .popover-title { font-size: 14px; font-weight: 600; }
-  .popover-close { width: 26px; height: 26px; padding: 0; font-size: 14px; font-weight: 400; }
-  .popover-body { padding: 12px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-  .spec-grid { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; }
-  .spec-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 4px 0; border-bottom: 1px solid var(--line); }
-  .spec-key { font-size: 11px; color: var(--ink-2); }
-  .spec-val { font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--ink); overflow-wrap: anywhere; }
-  .shortcuts-title { font-size: 11px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
-  .shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 11px; color: var(--ink-2); }
-  .kbd { font-family: var(--font-mono); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xs); padding: 0 4px; }
-
-  .code-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-  .code-tab { height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font-size: 12px; cursor: pointer; transition: background-color var(--dur-btn) var(--ease), color var(--dur-btn) var(--ease), border-color var(--dur-btn) var(--ease); }
-  .code-tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-ring); }
+  .details-popover, .code-drawer { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100% - 32px)); z-index: 20; display: flex; flex-direction: column; max-height: calc(100% - 64px); overflow: hidden; }
   .code-meta { padding: 8px 16px 0; font-size: 11px; color: var(--ink-3); }
-  #code-path { font-size: 11px; color: var(--ink-2); display: block; }
-  .code-body { padding: 8px 16px; overflow-y: auto; }
-  #code-snippet { display: block; max-height: 240px; overflow: auto; margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-  .code-foot { padding: 0 16px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  #code-status { font-size: 11px; color: var(--ink-2); }
 </style>
 </head>
 <body>
@@ -286,57 +49,6 @@
     </div>
   </header>
 
-  <div id="stage" class="pxs-stage" data-backdrop="darkroom">
-    <div id="stage-rig-wrap" class="pxs-stage-rig-wrap">
-      <canvas id="canvas" class="pxs-canvas" width="192" height="240" aria-label="PXS-Rig character canvas"></canvas>
-      <div class="pxs-ground-line" aria-hidden="true"></div>
-    </div>
-    <div id="backdrop-group" class="pxs-float stage-tl" role="group" aria-label="Backdrop">
-      <button id="backdrop-darkroom" type="button" class="pxs-backdrop-btn" data-material="darkroom" aria-pressed="true" title="Darkroom"><span class="bd-swatch bd-darkroom" aria-hidden="true"></span></button>
-      <button id="backdrop-paper" type="button" class="pxs-backdrop-btn" data-material="paper" aria-pressed="false" title="Warm paper"><span class="bd-swatch bd-paper" aria-hidden="true"></span></button>
-      <button id="backdrop-alpha" type="button" class="pxs-backdrop-btn" data-material="alpha" aria-pressed="false" title="Alpha grid"><span class="bd-swatch bd-alpha" aria-hidden="true"></span></button>
-    </div>
-    <div id="zoom-group" class="pxs-float stage-tr" role="group" aria-label="Zoom">
-      <button id="zoom-out" type="button" class="zoom-btn" aria-label="Zoom out">−</button>
-      <button id="zoom-auto" type="button" class="zoom-btn zoom-readout" title="Auto fit"><span id="zoom-label" class="pxs-mono" translate="no">2×</span></button>
-      <button id="zoom-in" type="button" class="zoom-btn" aria-label="Zoom in">+</button>
-    </div>
-    <div class="pxs-float stage-bl stage-transport" role="group" aria-label="Playback">
-      <button id="prev-frame" type="button" class="transport-btn" title="←" aria-label="Previous frame">←</button>
-      <button id="play" type="button" class="transport-btn" aria-label="Pause">Pause</button>
-      <button id="step" type="button" class="transport-btn" title="→" aria-label="Next frame">→</button>
-      <button id="flip" type="button" class="transport-btn" aria-pressed="false" aria-label="Flip horizontal">⇋</button>
-    </div>
-    <div class="pxs-float stage-br stage-transport"><span id="frame-label" class="pxs-mono" translate="no">Frame 1 / 1</span></div>
-  </div>
-
-  <div id="error" role="alert" hidden></div>
-
-  <div class="timeline-row">
-    <div id="timeline" role="group" aria-label="Frame timeline"></div>
-  </div>
-
-  <div id="controls">
-    <div id="motion-group" class="control-item">
-      <button id="action-toggle" type="button" class="pxs-btn picker-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="action-menu">Idle</button>
-      <span id="action-static" class="pxs-pill action-static" translate="no" hidden></span>
-      <div id="action-menu" class="pxs-popover action-menu" role="listbox" hidden></div>
-    </div>
-    <div id="direction-group" class="control-item" hidden>
-      <div id="compass" class="pxs-compass" role="group"></div>
-    </div>
-    <div id="palette-group" class="palette-row" role="group"></div>
-    <div id="outfit-group" class="control-item" hidden>
-      <select id="outfit" class="pxs-select" aria-label="Outfit"></select>
-    </div>
-    <div id="layer-group" class="layer-row">
-      <button id="weapon-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" hidden><span class="pill-dot" aria-hidden="true"></span><span id="weapon-label">Weapon</span></button>
-      <button id="headgear-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" title="" hidden><span class="pill-dot" aria-hidden="true"></span><span id="headgear-label">Headgear</span></button>
-      <button id="vfx-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" title="" hidden><span class="pill-dot" aria-hidden="true"></span><span id="vfx-label">VFX</span></button>
-    </div>
-    <span id="headgear-reason" class="headgear-reason" hidden></span>
-  </div>
-
   <div id="conflict-banner" class="pxs-conflict-banner" role="alert" hidden>
     <div class="conflict-copy">
       <div class="conflict-copy-text">
@@ -347,16 +59,184 @@
     <button id="reload-file" type="button" class="pxs-btn reload-btn">Reload File</button>
   </div>
 
-  <footer id="save-bar" class="save-bar" hidden>
-    <div class="save-status-group">
-      <span id="dirty-dot" class="dirty-dot" aria-hidden="true" hidden></span>
-      <span id="dirty-label">Matches saved default outfit</span>
-      <span id="save-status" role="status" aria-live="polite"></span>
+  <div id="error" role="alert" hidden></div>
+
+  <div id="wb-main" class="wb-main">
+    <div class="wb-stage-col">
+      <div id="stage" class="pxs-stage wb-stage" data-backdrop="darkroom">
+        <div id="stage-rig-wrap" class="pxs-stage-rig-wrap">
+          <canvas id="canvas" class="pxs-canvas" width="192" height="240" aria-label="PXS-Rig character canvas"></canvas>
+          <div class="pxs-ground-line" aria-hidden="true"></div>
+        </div>
+        <canvas id="inspect-canvas" class="wb-inspect-canvas" width="640" height="560" aria-hidden="true" hidden></canvas>
+
+        <div id="appearance-panel" class="pxs-appearance-panel" data-collapsed="false">
+          <button id="appearance-chip" type="button" class="pxs-float-capsule wb-app-chip" aria-expanded="true" hidden>
+            <span id="appearance-chip-label">Appearance</span>
+            <span id="appearance-chip-swatches" class="pxs-swatch-dots" aria-hidden="true"></span>
+            <span aria-hidden="true">▸</span>
+          </button>
+          <div id="appearance-body" class="wb-app-body">
+            <div class="wb-app-head">
+              <span id="appearance-title" class="wb-app-title">Appearance</span>
+              <button id="appearance-collapse" type="button" class="wb-app-collapse" aria-label="Collapse">‹</button>
+            </div>
+            <div class="wb-app-row">
+              <span id="palette-label" class="wb-app-label">Palette</span>
+              <div id="palette-group" class="wb-pal-grid" role="group"></div>
+            </div>
+            <div id="outfit-group" class="wb-app-row" hidden>
+              <label id="outfit-label" class="wb-app-label" for="outfit">Outfit</label>
+              <select id="outfit" class="wb-app-select" aria-label="Outfit"></select>
+            </div>
+            <div id="weapon-group" class="wb-app-row" hidden>
+              <label id="weapon-label" class="wb-app-label" for="weapon-select">Weapon</label>
+              <select id="weapon-select" class="wb-app-select" aria-label="Weapon"></select>
+            </div>
+            <div id="headgear-group" class="wb-app-row" hidden>
+              <label id="headgear-label" class="wb-app-label" for="headgear-select">Headgear</label>
+              <select id="headgear-select" class="wb-app-select" aria-label="Headgear"></select>
+              <span id="headgear-reason" class="wb-headgear-reason" hidden></span>
+            </div>
+            <button id="vfx-toggle" type="button" class="pxs-pill wb-vfx-pill" aria-pressed="false" hidden><span id="vfx-label">VFX</span><span class="wb-pill-dot" aria-hidden="true"></span></button>
+          </div>
+        </div>
+
+        <div id="scene-capsule" class="pxs-float wb-scene-capsule">
+          <div id="backdrop-group" class="wb-bd-row" role="group" aria-label="Backdrop">
+            <button id="backdrop-darkroom" type="button" class="pxs-backdrop-btn" data-material="darkroom" aria-pressed="true"><span class="bd-swatch bd-darkroom" aria-hidden="true"></span></button>
+            <button id="backdrop-paper" type="button" class="pxs-backdrop-btn" data-material="paper" aria-pressed="false"><span class="bd-swatch bd-paper" aria-hidden="true"></span></button>
+            <button id="backdrop-alpha" type="button" class="pxs-backdrop-btn" data-material="alpha" aria-pressed="false"><span class="bd-swatch bd-alpha" aria-hidden="true"></span></button>
+          </div>
+          <span class="wb-sep" aria-hidden="true"></span>
+          <div id="zoom-group" class="wb-zoom-row" role="group" aria-label="Zoom">
+            <button id="zoom-out" type="button" class="zoom-btn" aria-label="Zoom out">−</button>
+            <button id="zoom-auto" type="button" class="zoom-btn zoom-readout"><span id="zoom-label" class="pxs-mono" translate="no">2×</span></button>
+            <button id="zoom-in" type="button" class="zoom-btn" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+
+        <div id="wb-bottom-stack" class="wb-bottom-stack">
+          <div id="wb-action-compass" class="wb-action-compass">
+            <div id="motion-group" class="wb-motion-item">
+              <button id="action-toggle" type="button" class="pxs-btn wb-action-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="action-menu">Idle</button>
+              <span id="action-static" class="pxs-float-capsule" translate="no" hidden></span>
+              <div id="action-menu" class="pxs-popover wb-action-menu" role="listbox" hidden></div>
+            </div>
+            <div id="direction-group" class="wb-motion-item" hidden>
+              <div id="compass-wrap" class="wb-compass-wrap"><div id="compass" class="pxs-compass" role="group"></div></div>
+            </div>
+          </div>
+
+          <div id="transport-bar" class="wb-transport" role="group" aria-label="Playback">
+            <div class="wb-t-btns">
+              <button id="play" type="button" class="wb-t-btn">Pause</button>
+              <button id="prev-frame" type="button" class="wb-t-btn" aria-label="Previous frame">‹</button>
+              <button id="step" type="button" class="wb-t-btn" aria-label="Next frame">›</button>
+              <button id="flip" type="button" class="wb-t-btn" aria-pressed="false" aria-label="Flip horizontal">⇄</button>
+              <select id="speed-select" class="wb-speed-select" aria-label="Speed"></select>
+              <button id="loop-toggle" type="button" class="wb-t-btn" aria-pressed="false" aria-label="Loop">↻</button>
+            </div>
+            <div class="wb-scrub-wrap">
+              <div id="scrub-bar" class="pxs-scrub-bar wb-scrub-bar" role="slider" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1">
+                <div class="pxs-scrub-track"><div id="scrub-fill" class="pxs-scrub-fill" style="width:0%"></div></div>
+                <span id="scrub-thumb" class="pxs-scrub-thumb" style="left:0%"></span>
+                <div id="timeline" class="wb-scrub-ticks" role="group"></div>
+              </div>
+              <span id="frame-label" class="pxs-mono wb-frame-label" translate="no">Frame 1 / 1</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer id="save-bar" class="save-bar" hidden>
+        <div class="save-status-group">
+          <span id="dirty-dot" class="dirty-dot" aria-hidden="true" hidden></span>
+          <span id="dirty-label">Matches saved default outfit</span>
+          <span id="save-status" role="status" aria-live="polite"></span>
+        </div>
+        <button id="save-outfit" type="button" class="pxs-btn pxs-btn-primary" hidden disabled>Save as Default Outfit</button>
+      </footer>
     </div>
-    <button id="save-outfit" type="button" class="pxs-btn pxs-btn-primary" hidden disabled>Save as Default Outfit</button>
-  </footer>
+
+    <aside id="wb-drawer" class="pxs-drawer" data-drawer="none" data-floating="false" hidden>
+      <div class="pxs-drawer-head">
+        <strong id="wb-drawer-title" class="pxs-drawer-title"></strong>
+        <button id="wb-drawer-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
+      </div>
+      <div id="wb-panel-vfx" class="pxs-drawer-body" hidden>
+        <div id="wb-vfx-filters" class="wb-vfx-filters" role="group"></div>
+        <div id="wb-vfx-grid" class="wb-vfx-grid"></div>
+        <div id="wb-vfx-empty" class="wb-hint"></div>
+        <div id="wb-vfx-controls" class="pxs-drawer-sec" hidden>
+          <div class="wb-field-row"><label id="wb-vfx-socket-label" for="wb-vfx-socket">Socket</label><select id="wb-vfx-socket" class="wb-app-select" style="width:120px"></select></div>
+          <div class="wb-field-row"><span id="wb-vfx-layer-label">Layer</span><div class="pxs-seg" style="width:120px"><button id="wb-vfx-layer-back" type="button" aria-pressed="false">Back</button><button id="wb-vfx-layer-front" type="button" aria-pressed="true">Front</button></div></div>
+          <div class="wb-field-row"><span id="wb-vfx-trigger-label">Trigger</span><span id="wb-vfx-trigger-val" class="wb-field-val">0</span></div>
+          <div class="pxs-slider-row"><input id="wb-vfx-trigger" type="range" min="0" max="3" step="1" value="0" /></div>
+          <div class="wb-field-row"><span>dx</span><span id="wb-vfx-dx-val" class="wb-field-val">0px</span></div>
+          <div class="pxs-slider-row"><button id="wb-vfx-dx-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-vfx-dx" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-vfx-dx-plus" type="button" class="pxs-nudge-btn">+</button></div>
+          <div class="wb-field-row"><span>dy</span><span id="wb-vfx-dy-val" class="wb-field-val">0px</span></div>
+          <div class="pxs-slider-row"><button id="wb-vfx-dy-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-vfx-dy" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-vfx-dy-plus" type="button" class="pxs-nudge-btn">+</button></div>
+          <button id="wb-vfx-clear" type="button" class="pxs-btn" style="height:26px;font-size:11px">Clear</button>
+          <code id="wb-vfx-json" class="pxs-json-box" translate="no"></code>
+          <div class="wb-btn-row"><button id="wb-vfx-copy" type="button" class="pxs-btn pxs-btn-outline">Copy JSON</button><button id="wb-vfx-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button></div>
+          <span id="wb-vfx-send-hint" class="wb-hint"></span>
+        </div>
+      </div>
+      <div id="wb-panel-tweak" class="pxs-drawer-body" hidden>
+        <div id="wb-tweak-empty" class="wb-hint" hidden></div>
+        <div id="wb-tweak-body" style="display:flex;flex-direction:column;gap:8px">
+          <div class="pxs-drawer-sec">
+            <label id="wb-tweak-gear-label" class="wb-app-label" for="wb-tweak-gear">Target gear</label>
+            <select id="wb-tweak-gear" class="wb-app-select"></select>
+            <span id="wb-tweak-drag-hint" class="wb-hint"></span>
+          </div>
+          <div class="pxs-drawer-sec">
+            <div class="wb-field-row"><span>dx</span><span id="wb-tweak-dx-val" class="wb-field-val">0px</span></div>
+            <div class="pxs-slider-row"><button id="wb-tweak-dx-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-tweak-dx" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-tweak-dx-plus" type="button" class="pxs-nudge-btn">+</button></div>
+            <div class="wb-field-row"><span>dy</span><span id="wb-tweak-dy-val" class="wb-field-val">0px</span></div>
+            <div class="pxs-slider-row"><button id="wb-tweak-dy-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-tweak-dy" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-tweak-dy-plus" type="button" class="pxs-nudge-btn">+</button></div>
+            <div class="wb-field-row"><span id="wb-tweak-layer-label">Layer</span><div class="pxs-seg" style="width:120px"><button id="wb-tweak-layer-back" type="button" aria-pressed="false">Back</button><button id="wb-tweak-layer-front" type="button" aria-pressed="false">Front</button></div></div>
+          </div>
+          <div class="pxs-drawer-sec">
+            <div class="wb-field-row"><span id="wb-tweak-outline-title">1px Outline</span><button id="wb-tweak-outline-toggle" type="button" class="pxs-pill" style="height:22px;font-size:10.5px" aria-pressed="false">Off</button></div>
+            <div id="wb-tweak-outline-presets" class="wb-outline-grid" role="group"></div>
+          </div>
+          <div class="pxs-drawer-sec">
+            <span id="wb-tweak-hair-title" class="wb-app-label">Hair Layers</span>
+            <span id="wb-tweak-hair-empty" class="wb-hint"></span>
+            <div id="wb-tweak-hair-row" class="wb-hair-row" hidden></div>
+          </div>
+          <div class="wb-btn-row"><button id="wb-tweak-compare" type="button" class="pxs-btn" aria-pressed="false">Compare</button><button id="wb-tweak-reset" type="button" class="pxs-btn">Reset</button></div>
+          <code id="wb-tweak-json" class="pxs-json-box" translate="no"></code>
+          <div class="wb-btn-row"><button id="wb-tweak-copy" type="button" class="pxs-btn pxs-btn-outline">Copy Delta</button><button id="wb-tweak-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button></div>
+          <span id="wb-tweak-send-hint" class="wb-hint"></span>
+        </div>
+      </div>
+    </aside>
+
+    <nav id="wb-rail" class="pxs-rail" aria-label="Workbench tools">
+      <button id="rail-vfx" type="button" class="pxs-rail-btn" aria-pressed="false" aria-label="Shared VFX Library"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 9.2 6.2 13.2 7.4 9.2 8.6 8 12.6 6.8 8.6 2.8 7.4 6.8 6.2Z"></path><circle cx="12.5" cy="3.5" r="0.7" fill="currentColor" stroke="none"></circle></svg><span id="rail-vfx-dot" class="pxs-rail-dot" hidden></span></button>
+      <button id="rail-tweak" type="button" class="pxs-rail-btn" aria-pressed="false" aria-label="Socket &amp; Layer Tweak"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2.5" y1="4.5" x2="13.5" y2="4.5"></line><circle cx="6" cy="4.5" r="1.5" fill="var(--shell)"></circle><line x1="2.5" y1="8" x2="13.5" y2="8"></line><circle cx="10.5" cy="8" r="1.5" fill="var(--shell)"></circle><line x1="2.5" y1="11.5" x2="13.5" y2="11.5"></line><circle cx="5" cy="11.5" r="1.5" fill="var(--shell)"></circle></svg><span id="rail-tweak-dot" class="pxs-rail-dot" hidden></span></button>
+      <button id="rail-onion" type="button" class="pxs-rail-btn" aria-pressed="false" aria-label="Onion Skin"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.2" cy="8" r="4"></circle><circle cx="9.8" cy="8" r="4"></circle></svg></button>
+      <button id="rail-inspect" type="button" class="pxs-rail-btn" aria-pressed="false" aria-label="Inspect Overlay"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="4.5"></circle><line x1="8" y1="1.8" x2="8" y2="4"></line><line x1="8" y1="12" x2="8" y2="14.2"></line><line x1="1.8" y1="8" x2="4" y2="8"></line><line x1="12" y1="8" x2="14.2" y2="8"></line></svg></button>
+      <button id="rail-export" type="button" class="pxs-rail-btn" aria-pressed="false" aria-label="PNG Export"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5h2l1.2-2h4.6l1.2 2h2a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1Z"></path><circle cx="8" cy="9" r="2.2"></circle></svg></button>
+    </nav>
+  </div>
 
   <div id="overlay-scrim" hidden></div>
+
+  <div id="export-modal" class="pxs-popover wb-export-modal" role="dialog" aria-labelledby="export-title" hidden>
+    <div class="popover-head">
+      <strong id="export-title" class="popover-title">PNG Snapshot &amp; Sprite Strip</strong>
+      <button id="export-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
+    </div>
+    <div class="popover-body">
+      <div class="wb-field-row"><span id="export-scale-label">Scale</span><div class="pxs-seg" style="width:140px"><button id="export-scale-1" type="button" aria-pressed="false">1×</button><button id="export-scale-2" type="button" aria-pressed="true">2×</button><button id="export-scale-4" type="button" aria-pressed="false">4×</button></div></div>
+      <div id="export-stage" class="pxs-stage wb-export-stage" data-backdrop="darkroom"><canvas id="export-canvas" class="pxs-canvas" width="128" height="64" aria-label="Sprite strip preview"></canvas></div>
+      <div class="wb-field-row"><span id="export-meta" class="pxs-mono" translate="no"></span><button id="export-download" type="button" class="pxs-btn pxs-btn-primary">Download PNG Strip</button></div>
+    </div>
+  </div>
 
   <div id="details-popover" class="pxs-popover details-popover" role="dialog" aria-labelledby="details-title" hidden>
     <div class="popover-head">
@@ -396,8 +276,7 @@
   const UI = PXSStudioUI;
   const RIG_SCHEMA = 'pxs-rig-character/1';
   const FILE_URI_PREFIX = 'antigravity-file://';
-  const RESOURCES_EXTENSION = 'com.google.antigravity/resources';
-  const WRITE_METHOD = RESOURCES_EXTENSION + '/write';
+  const WRITE_METHOD = 'com.google.antigravity/resources/write';
   const MAX_RIG_BYTES = 10 * 1024 * 1024;
   const INLINED_VFX_BANK = __PXS_VFX_BANK__;
   const VFX_BANK = INLINED_VFX_BANK && typeof INLINED_VFX_BANK === 'object' && INLINED_VFX_BANK.schemaVersion === 'vfx-bank/1'
@@ -406,41 +285,10 @@
 
   const els = {
     viewer: document.getElementById('viewer'),
+    wbMain: document.getElementById('wb-main'),
     fileName: document.getElementById('file-name'),
     status: document.getElementById('status'),
-    stage: document.getElementById('stage'),
-    canvas: document.getElementById('canvas'),
-    backdropGroup: document.getElementById('backdrop-group'),
-    backdropDarkroom: document.getElementById('backdrop-darkroom'),
-    backdropPaper: document.getElementById('backdrop-paper'),
-    backdropAlpha: document.getElementById('backdrop-alpha'),
-    zoomOut: document.getElementById('zoom-out'),
-    zoomAuto: document.getElementById('zoom-auto'),
-    zoomIn: document.getElementById('zoom-in'),
-    zoomLabel: document.getElementById('zoom-label'),
-    prevFrame: document.getElementById('prev-frame'),
-    play: document.getElementById('play'),
-    step: document.getElementById('step'),
-    flip: document.getElementById('flip'),
-    frameLabel: document.getElementById('frame-label'),
     error: document.getElementById('error'),
-    timeline: document.getElementById('timeline'),
-    motionGroup: document.getElementById('motion-group'),
-    actionToggle: document.getElementById('action-toggle'),
-    actionStatic: document.getElementById('action-static'),
-    actionMenu: document.getElementById('action-menu'),
-    directionGroup: document.getElementById('direction-group'),
-    compass: document.getElementById('compass'),
-    paletteGroup: document.getElementById('palette-group'),
-    outfitGroup: document.getElementById('outfit-group'),
-    outfit: document.getElementById('outfit'),
-    weaponToggle: document.getElementById('weapon-toggle'),
-    weaponLabel: document.getElementById('weapon-label'),
-    headgearToggle: document.getElementById('headgear-toggle'),
-    headgearLabel: document.getElementById('headgear-label'),
-    vfxToggle: document.getElementById('vfx-toggle'),
-    vfxLabel: document.getElementById('vfx-label'),
-    headgearReason: document.getElementById('headgear-reason'),
     conflictBanner: document.getElementById('conflict-banner'),
     conflictTitle: document.getElementById('conflict-title'),
     conflictDetail: document.getElementById('conflict-detail'),
@@ -480,9 +328,6 @@
   const codeDrawer = UI.createCodeDrawer();
   const detailsPopover = UI.createDetailsPopover();
   const bridge = UI.createBridge({ window: window });
-
-  let player = null;
-  let lastFrame = { index: 0, count: 1 };
   let toastTimer = 0;
 
   const state = {
@@ -494,41 +339,25 @@
     errored: false,
     rig: null,
     rawText: null,
-    actionName: null,
-    directionKey: null,
-    lut: 'original',
-    outfit: '',
     writeCapable: false,
     fileBytes: 0,
-    timelineCount: 0,
     conflict: false,
     saving: false,
     reloading: false,
-    actionMenuOpen: false,
   };
 
-  function setAttr(el, name, value) {
-    if (el && typeof el.setAttribute === 'function') el.setAttribute(name, String(value));
+  function viewportWidth() {
+    if (typeof window.innerWidth === 'number' && Number.isFinite(window.innerWidth) && window.innerWidth > 0) return window.innerWidth;
+    const d = document && document.documentElement;
+    if (d && typeof d.clientWidth === 'number' && d.clientWidth > 0) return d.clientWidth;
+    return 720;
   }
 
-  function clearNode(node) {
-    if (node) node.replaceChildren();
-  }
-
-  function sendSizeChanged() {
-    const rect = els.viewer && typeof els.viewer.getBoundingClientRect === 'function'
-      ? els.viewer.getBoundingClientRect()
-      : { width: 680, height: 760 };
-    bridge.sendSizeChanged(rect.width || 680, rect.height || 760);
-  }
-
-  let sizeRaf = 0;
-  function scheduleSizeChanged() {
-    if (sizeRaf || typeof requestAnimationFrame !== 'function') return;
-    sizeRaf = requestAnimationFrame(() => {
-      sizeRaf = 0;
-      sendSizeChanged();
-    });
+  function showToast(message) {
+    els.toast.textContent = message;
+    els.toast.hidden = false;
+    if (toastTimer && typeof clearTimeout === 'function') clearTimeout(toastTimer);
+    if (typeof setTimeout === 'function') toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2200);
   }
 
   function setStatus(text, isError) {
@@ -536,20 +365,44 @@
     els.status.classList.toggle('error', Boolean(isError));
   }
 
-  function showToast(message) {
-    els.toast.textContent = message;
-    els.toast.hidden = false;
-    if (toastTimer && typeof clearTimeout === 'function') clearTimeout(toastTimer);
-    if (typeof setTimeout === 'function') {
-      toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2400);
-    }
+  const wb = UI.createWorkbench({
+    doc: document,
+    i18n,
+    stageModel,
+    vfxBank: VFX_BANK,
+    getViewportWidth: viewportWidth,
+    getRigLabel: () => (state.pendingFile && state.pendingFile.name) || (state.rig && state.rig.id) || 'PXS-Rig',
+    canSendChat: () => false,
+    onToast: showToast,
+    onError: (msg) => setStatus(msg, true),
+    onStateChange: () => {
+      renderCode();
+      if (detailsPopover.isOpen) renderDetails();
+      renderSaveBar();
+      scheduleSizeChanged();
+    },
+    onOverlayChange: () => renderOverlays(),
+  });
+
+  function sendSizeChanged() {
+    const rect = els.viewer && typeof els.viewer.getBoundingClientRect === 'function'
+      ? els.viewer.getBoundingClientRect()
+      : { width: 720, height: 760 };
+    bridge.sendSizeChanged(rect.width || 720, rect.height || 760);
+  }
+
+  let sizeRaf = 0;
+  function scheduleSizeChanged() {
+    if (sizeRaf || typeof requestAnimationFrame !== 'function') return;
+    sizeRaf = requestAnimationFrame(() => { sizeRaf = 0; sendSizeChanged(); });
   }
 
   function setError(message) {
     state.errored = true;
     state.loaded = false;
     state.conflict = false;
-    els.stage.hidden = true;
+    els.wbMain.hidden = true;
+    document.getElementById('stage').hidden = true;
     els.error.hidden = false;
     els.error.textContent = message;
     setStatus('', false);
@@ -561,7 +414,8 @@
     state.errored = false;
     els.error.hidden = true;
     els.error.textContent = '';
-    els.stage.hidden = false;
+    els.wbMain.hidden = false;
+    document.getElementById('stage').hidden = false;
   }
 
   function normalizeOutfit(value) {
@@ -569,15 +423,15 @@
   }
 
   function isDirtyOutfit() {
-    if (!state.rig || !player) return false;
-    const current = normalizeOutfit(player.resolvedOutfit());
+    if (!state.rig || !wb.player) return false;
+    const current = normalizeOutfit(wb.player.resolvedOutfit());
     const savedDefault = normalizeOutfit(typeof state.rig.defaultOutfit === 'string' ? state.rig.defaultOutfit : '');
     return Boolean(current) && current !== savedDefault;
   }
 
   function renderSaveBar() {
     const loadedOk = Boolean(state.rig && state.loaded && !state.errored);
-    const chosen = loadedOk && player ? normalizeOutfit(player.resolvedOutfit()) : '';
+    const chosen = loadedOk && wb.player ? normalizeOutfit(wb.player.resolvedOutfit()) : '';
     const dirty = loadedOk && isDirtyOutfit();
     const basePreview = loadedOk && chosen === '';
     els.conflictBanner.hidden = !state.conflict;
@@ -616,11 +470,11 @@
     return {
       rig,
       id: rig && rig.id ? UI.sanitizeIdentifier(rig.id, 64) : undefined,
-      action: state.actionName || 'idle',
-      direction: state.directionKey || undefined,
-      palette: state.lut || 'original',
-      outfit: player ? (player.resolvedOutfit() || 'none') : undefined,
-      scale: player && Number.isFinite(Number(player.scale)) ? player.scale : 1,
+      action: (wb.player && wb.player.actionName) || 'idle',
+      direction: (wb.player && wb.player.directionKey) || undefined,
+      palette: (wb.player && wb.player.lut) || 'original',
+      outfit: wb.player ? (wb.player.resolvedOutfit() || 'none') : undefined,
+      scale: wb.player && Number.isFinite(Number(wb.player.scale)) ? wb.player.scale : 1,
       fileName,
       file: state.pendingFile || undefined,
       rigId: fileName || (rig && rig.id) || 'rig',
@@ -628,8 +482,7 @@
   }
 
   function renderCode() {
-    const tabs = codeDrawer.tabs(i18n.locale);
-    for (const tab of tabs) {
+    for (const tab of codeDrawer.tabs(i18n.locale)) {
       const btn = els.codeTabs[tab.id];
       if (!btn) continue;
       btn.textContent = tab.label;
@@ -648,8 +501,8 @@
 
   function renderDetails() {
     els.detailsTitle.textContent = t('details');
-    clearNode(els.detailsSpecs);
-    clearNode(els.detailsShortcuts);
+    els.detailsSpecs.replaceChildren();
+    els.detailsShortcuts.replaceChildren();
     if (!state.rig) return;
     const specs = UI.buildDetailsSpecs({
       rig: state.rig,
@@ -678,7 +531,12 @@
     title.className = 'shortcuts-title';
     title.textContent = t('shortcutsTitle');
     els.detailsShortcuts.appendChild(title);
-    for (const hint of UI.buildShortcutHints(i18n.locale)) {
+    const hints = [
+      ...UI.buildShortcutHints(i18n.locale),
+      { keys: ['↑↓←→'], label: t('kbNudge') },
+      { keys: ['Shift', '↑↓←→'], label: t('kbNudgeFast') },
+    ];
+    for (const hint of hints) {
       const row = document.createElement('div');
       row.className = 'shortcut-row';
       const keys = document.createElement('span');
@@ -694,7 +552,7 @@
   }
 
   function renderOverlays() {
-    els.scrim.hidden = !(detailsPopover.isOpen || codeDrawer.isOpen || state.actionMenuOpen);
+    els.scrim.hidden = !(detailsPopover.isOpen || codeDrawer.isOpen || wb.actionMenuOpen || wb.exportOpen);
     els.detailsPopover.hidden = !detailsPopover.isOpen;
     els.detailsToggle.setAttribute('aria-expanded', String(detailsPopover.isOpen));
     els.codeDrawerEl.hidden = !codeDrawer.isOpen;
@@ -707,301 +565,9 @@
   function closeFloatingPanels() {
     detailsPopover.close();
     codeDrawer.close();
-    if (state.actionMenuOpen) {
-      state.actionMenuOpen = false;
-      renderActionMenu();
-    }
+    wb.closeActionMenu();
+    wb.closeExport();
     renderOverlays();
-  }
-
-  function updatePlayLabel() {
-    if (!player) return;
-    els.play.textContent = player.playing ? t('pause') : t('play');
-    els.play.setAttribute('aria-label', player.playing ? t('pause') : t('play'));
-    els.flip.setAttribute('aria-pressed', String(Boolean(player.flipped)));
-  }
-
-  function setTimelineActive(index) {
-    const children = els.timeline.children || [];
-    for (let i = 0; i < children.length; i++) {
-      if (!children[i]) continue;
-      children[i].classList.toggle('active', i === index);
-      if (i === index) setAttr(children[i], 'aria-current', 'step');
-      else if (typeof children[i].removeAttribute === 'function') children[i].removeAttribute('aria-current');
-    }
-  }
-
-  function renderTimeline(count) {
-    state.timelineCount = count;
-    clearNode(els.timeline);
-    for (let index = 0; index < count; index++) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'timeline-frame';
-      button.textContent = String(index + 1);
-      button.setAttribute('aria-label', t('frameOf', { i: index + 1, n: count }));
-      button.addEventListener('click', () => {
-        if (!player) return;
-        try {
-          player.seekFrame(index);
-          updatePlayLabel();
-          lastFrame = { index: player.currentFrameIndex(), count: player.frameCount() };
-          els.frameLabel.textContent = t('frameOf', { i: lastFrame.index + 1, n: lastFrame.count });
-          setTimelineActive(lastFrame.index);
-        } catch (error) {
-          setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
-        }
-      });
-      els.timeline.appendChild(button);
-    }
-  }
-
-  function onPlayerFrame(index, count) {
-    lastFrame = { index, count };
-    if (state.timelineCount !== count || (els.timeline.children || []).length !== count) renderTimeline(count);
-    els.frameLabel.textContent = t('frameOf', { i: index + 1, n: count });
-    setTimelineActive(index);
-    if (player) els.play.textContent = player.playing ? t('pause') : t('play');
-  }
-
-  function computeFitScale(rig) {
-    try {
-      const vp = UI.computeViewport(rig);
-      const rect = els.stage && typeof els.stage.getBoundingClientRect === 'function'
-        ? els.stage.getBoundingClientRect()
-        : { width: 0, height: 0 };
-      const stageW = rect.width && rect.width > 120 ? rect.width : 680;
-      const stageH = rect.height && rect.height > 120 ? rect.height : 520;
-      const byW = Math.floor((stageW - 64) / Math.max(1, vp.viewportW));
-      const byH = Math.floor((stageH * 0.68) / Math.max(1, vp.viewportH));
-      return Math.max(1, Math.min(8, Math.min(byW, byH) || 1));
-    } catch {
-      return 2;
-    }
-  }
-
-  function applyStageMaterial() {
-    const baseline = state.rig
-      ? UI.computeShoeSoleBaseline(state.rig, {
-          actionName: state.actionName,
-          directionName: state.directionKey,
-          outfitName: player ? player.requestedOutfit : undefined,
-          lutName: state.lut,
-        })
-      : undefined;
-    UI.applyStageToElement(els.stage, stageModel.material, baseline);
-    const current = stageModel.material;
-    const map = [
-      [els.backdropDarkroom, 'darkroom', 'bdDarkroom'],
-      [els.backdropPaper, 'paper', 'bdPaper'],
-      [els.backdropAlpha, 'alpha', 'bdAlpha'],
-    ];
-    for (const [btn, mat, key] of map) {
-      btn.setAttribute('aria-pressed', String(current === mat));
-      btn.setAttribute('aria-label', t(key));
-      btn.title = t(key);
-    }
-    els.backdropGroup.setAttribute('aria-label', t('backdrop'));
-    setAttr(els.zoomLabel, 'aria-label', t('zoomAuto'));
-  }
-
-  function renderActionControl() {
-    const motion = UI.buildMotionModel(state.rig, { actionName: state.actionName, locale: i18n.locale });
-    if (motion.kind === 'static') {
-      els.actionToggle.hidden = true;
-      els.actionStatic.hidden = false;
-      els.actionStatic.textContent = motion.label;
-      state.actionMenuOpen = false;
-    } else if (motion.kind === 'menu') {
-      els.actionToggle.hidden = false;
-      els.actionStatic.hidden = true;
-      els.actionToggle.textContent = UI.actionDisplayName(state.actionName || motion.groups[0].items[0].id, i18n.locale);
-      els.actionToggle.setAttribute('aria-label', t('switchAction'));
-      els.actionToggle.title = t('switchAction');
-    } else {
-      els.actionToggle.hidden = true;
-      els.actionStatic.hidden = true;
-    }
-    els.motionGroup.hidden = motion.kind === 'hidden';
-    renderActionMenu(motion);
-  }
-
-  function renderActionMenu(motionModel) {
-    const motion = motionModel || UI.buildMotionModel(state.rig, { actionName: state.actionName, locale: i18n.locale });
-    els.actionMenu.hidden = !state.actionMenuOpen || motion.kind !== 'menu';
-    els.actionToggle.setAttribute('aria-expanded', String(state.actionMenuOpen && motion.kind === 'menu'));
-    clearNode(els.actionMenu);
-    if (!state.actionMenuOpen || motion.kind !== 'menu') return;
-    els.actionMenu.setAttribute('aria-label', t('motion'));
-    for (const group of motion.groups) {
-      if (motion.grouped) {
-        const heading = document.createElement('div');
-        heading.className = 'menu-group-label';
-        heading.setAttribute('data-group', group.id);
-        heading.textContent = group.label;
-        els.actionMenu.appendChild(heading);
-      }
-      for (const item of group.items) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'menu-item';
-        btn.setAttribute('role', 'option');
-        btn.setAttribute('data-action', item.id);
-        btn.setAttribute('aria-selected', String(item.id === state.actionName));
-        btn.textContent = item.label;
-        btn.addEventListener('click', () => {
-          state.actionMenuOpen = false;
-          applyPlayerChange(() => player.selectAction(item.id));
-          renderOverlays();
-        });
-        els.actionMenu.appendChild(btn);
-      }
-    }
-  }
-
-  function renderDirectionControl() {
-    const dirs = player ? player.directions() : [];
-    const model = UI.buildCompassModel(dirs, player ? player.directionKey : state.directionKey);
-    els.directionGroup.hidden = model.hidden;
-    els.compass.setAttribute('aria-label', t('direction'));
-    if (model.hidden) {
-      clearNode(els.compass);
-      return;
-    }
-    const existing = els.compass.children || [];
-    if (existing.length !== model.cells.length) clearNode(els.compass);
-    for (let i = 0; i < model.cells.length; i++) {
-      const cell = model.cells[i];
-      let node = els.compass.children[i] || null;
-      if (cell.center || cell.key === null) {
-        if (!node || node.tagName !== 'SPAN') {
-          const dot = document.createElement('span');
-          dot.className = 'pxs-compass-center';
-          dot.setAttribute('aria-hidden', 'true');
-          if (node) els.compass.replaceChild(dot, node); else els.compass.appendChild(dot);
-          node = dot;
-        }
-        continue;
-      }
-      let btn = node && node.tagName === 'BUTTON' ? node : null;
-      if (!btn) {
-        btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'pxs-compass-cell';
-        const key = cell.key;
-        btn.addEventListener('click', () => {
-          if (!btn.disabled) applyPlayerChange(() => player.selectDirection(key));
-        });
-        if (node) els.compass.replaceChild(btn, node); else els.compass.appendChild(btn);
-      }
-      btn.setAttribute('data-dir', cell.key);
-      btn.textContent = cell.key;
-      btn.disabled = cell.disabled;
-      btn.setAttribute('aria-pressed', String(cell.available && player && cell.key === player.directionKey));
-      btn.setAttribute('aria-label', cell.available ? t('direction') + ' ' + cell.key : cell.key);
-      UI.markUntranslated(btn);
-    }
-  }
-
-  function renderPalette() {
-    if (!state.rig) return;
-    const keys = UI.availablePaletteKeys(state.rig);
-    els.paletteGroup.setAttribute('aria-label', t('palette'));
-    const existing = els.paletteGroup.children || [];
-    const reusable = existing.length === keys.length && keys.every((key, i) => existing[i].dataset && existing[i].dataset.palette === key);
-    if (!reusable) clearNode(els.paletteGroup);
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i];
-      const label = UI.paletteDisplayName(key, i18n.locale);
-      let btn = reusable ? existing[i] : null;
-      if (!btn) {
-        btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'pxs-pill palette-btn';
-        btn.id = 'palette-btn-' + key;
-        btn.setAttribute('data-palette', key);
-        btn.addEventListener('click', () => applyPlayerChange(() => player.selectLut(key)));
-        els.paletteGroup.appendChild(btn);
-      }
-      btn.setAttribute('aria-pressed', String(state.lut === key));
-      btn.setAttribute('aria-label', t('palette') + ': ' + label);
-      btn.title = label;
-      const dotsWrap = document.createElement('span');
-      dotsWrap.className = 'pxs-swatch-dots';
-      dotsWrap.setAttribute('aria-hidden', 'true');
-      const swatches = UI.extractPaletteSwatches(state.rig, {
-        actionName: state.actionName,
-        directionName: state.directionKey,
-        outfitName: player ? player.requestedOutfit : undefined,
-        lutName: key,
-      });
-      for (const rgb of swatches) {
-        const dot = document.createElement('i');
-        dot.style.background = UI.rgbToCss(rgb);
-        dot.setAttribute('data-rgb', rgb.join(','));
-        dotsWrap.appendChild(dot);
-      }
-      btn.replaceChildren(dotsWrap);
-    }
-  }
-
-  function syncOutfitOptions() {
-    const gate = UI.buildOutfitGate(state.rig, {
-      outfitName: state.outfit || undefined,
-      locale: i18n.locale,
-    });
-    els.outfitGroup.hidden = !gate.visible;
-    els.outfit.setAttribute('aria-label', t('outfit'));
-    clearNode(els.outfit);
-    if (!gate.visible) {
-      state.outfit = '';
-      return;
-    }
-    for (const choice of gate.options) {
-      const option = document.createElement('option');
-      option.value = choice.id === '' ? 'base' : choice.id;
-      option.textContent = choice.label;
-      els.outfit.appendChild(option);
-    }
-    const resolved = player ? player.resolvedOutfit() : '';
-    const selected = state.outfit === 'base'
-      ? 'base'
-      : (state.outfit && gate.options.some((o) => o.id === state.outfit) ? state.outfit : (resolved || 'base'));
-    state.outfit = selected;
-    els.outfit.value = selected;
-  }
-
-  function renderLayerToggles() {
-    const gating = UI.buildCapabilityGating(state.rig, {
-      actionName: state.actionName,
-      directionName: state.directionKey,
-      outfitName: state.outfit || undefined,
-      locale: i18n.locale,
-    });
-    els.weaponLabel.textContent = t('weapon');
-    els.headgearLabel.textContent = t('headgear');
-    els.vfxLabel.textContent = t('vfx');
-
-    els.weaponToggle.hidden = !gating.weapon.visible;
-    els.weaponToggle.disabled = false;
-    els.weaponToggle.setAttribute('aria-pressed', String(Boolean(player && player.showWeapon)));
-    els.weaponToggle.setAttribute('aria-label', t('weapon'));
-    els.weaponToggle.title = t('weapon');
-
-    if (gating.headgear.forceOff && player) player.setShowHeadgear(false);
-    els.headgearToggle.hidden = !gating.headgear.visible;
-    els.headgearToggle.disabled = gating.headgear.disabled;
-    els.headgearToggle.setAttribute('aria-pressed', String(Boolean(player && player.showHeadgear) && !gating.headgear.forceOff));
-    els.headgearToggle.setAttribute('aria-label', t('headgear'));
-    els.headgearToggle.title = gating.headgear.tip || t('headgear');
-    els.headgearReason.hidden = !gating.headgear.disabled;
-    els.headgearReason.textContent = gating.headgear.disabled ? gating.headgear.reasonText : '';
-
-    els.vfxToggle.hidden = !gating.vfx.visible;
-    els.vfxToggle.disabled = false;
-    els.vfxToggle.setAttribute('aria-pressed', String(Boolean(player && player.showVfx)));
-    els.vfxToggle.setAttribute('aria-label', t('vfx'));
-    els.vfxToggle.title = gating.vfx.tip;
   }
 
   function renderText() {
@@ -1012,134 +578,40 @@
     els.codeToggle.setAttribute('aria-label', t('getCode'));
     els.detailsClose.setAttribute('aria-label', t('close'));
     els.codeClose.setAttribute('aria-label', t('close'));
-    els.zoomOut.setAttribute('aria-label', t('zoomOut'));
-    els.zoomOut.title = t('zoomOut');
-    els.zoomIn.setAttribute('aria-label', t('zoomIn'));
-    els.zoomIn.title = t('zoomIn');
-    els.zoomAuto.setAttribute('aria-label', t('zoomAuto'));
-    els.zoomAuto.title = t('zoomAuto');
-    els.prevFrame.setAttribute('aria-label', t('prevFrame'));
-    els.prevFrame.title = t('prevFrame');
-    els.step.setAttribute('aria-label', t('nextFrame'));
-    els.step.title = t('nextFrame');
-    els.flip.setAttribute('aria-label', t('flip'));
-    els.flip.title = t('flip');
-    els.canvas.setAttribute('aria-label', 'PXS-Rig canvas');
-    els.timeline.setAttribute('aria-label', zh() ? '帧时间轴' : 'Timeline');
-    els.frameLabel.textContent = t('frameOf', { i: lastFrame.index + 1, n: lastFrame.count });
-    applyStageMaterial();
-    if (state.rig) {
-      renderActionControl();
-      renderDirectionControl();
-      renderPalette();
-      syncOutfitOptions();
-      renderLayerToggles();
-    }
-    updatePlayLabel();
+    wb.renderAll();
     renderCode();
     renderDetails();
     renderSaveBar();
     renderOverlays();
   }
 
-  function syncFromPlayer() {
-    if (!player) return;
-    state.actionName = player.actionName;
-    state.directionKey = player.directionKey;
-    state.lut = player.lut;
-  }
-
-  function refreshAfterPlayerChange() {
-    syncFromPlayer();
-    renderActionControl();
-    renderDirectionControl();
-    renderPalette();
-    syncOutfitOptions();
-    renderLayerToggles();
-    applyStageMaterial();
-    updatePlayLabel();
-    renderCode();
-    if (detailsPopover.isOpen) renderDetails();
-    renderSaveBar();
-    scheduleSizeChanged();
-  }
-
-  function applyPlayerChange(fn) {
-    if (!player) return;
-    try {
-      fn();
-      refreshAfterPlayerChange();
-    } catch (error) {
-      setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
-    }
-  }
-
-  function applyScale(scale) {
-    if (!player) return;
-    player.setScale(scale);
-    els.zoomLabel.textContent = String(player.scale) + '×';
-    applyStageMaterial();
-    renderCode();
-    scheduleSizeChanged();
-  }
-
-  function stopPlayerLoop() {
-    if (!player) return;
-    player.pause();
-    player.stop();
-  }
-
   function renderRig(rig, file) {
     state.rig = rig;
     state.loaded = true;
     state.loading = false;
-    state.outfit = '';
     state.conflict = false;
     clearError();
     const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
     if (actions.length === 0) {
-      stopPlayerLoop();
+      wb.clearRig();
       state.loaded = false;
       setError('Invalid rig schema: rig has no actions.');
       return;
     }
     try {
-      if (!player) {
-        player = new PXSPlayer.RigPlayer(els.canvas, {
-          maxScale: 8,
-          minScale: 1,
-          vfxBank: VFX_BANK,
-          onFrame: onPlayerFrame,
-        });
-      } else {
-        player.stop();
-        player.vfxBank = VFX_BANK;
-      }
-      player.setRig(rig, { lutName: 'original' });
-      if (player.showWeapon) player.setShowWeapon(false);
-      if (player.showHeadgear) player.setShowHeadgear(false);
-      if (player.showVfx) player.setShowVfx(false);
-      applyScale(computeFitScale(rig));
+      wb.setRig(rig);
     } catch (error) {
-      stopPlayerLoop();
+      wb.clearRig();
       state.loaded = false;
       setError('Failed to render ' + file.name + ': ' + (error && error.message ? error.message : 'decode failed'));
       return;
     }
-    syncFromPlayer();
     els.fileName.textContent = file.name;
     setStatus('', false);
     els.saveStatus.textContent = '';
     els.conflictDetail.textContent = '';
     els.toast.hidden = true;
     renderText();
-    renderTimeline(player.frameCount());
-    lastFrame = { index: player.currentFrameIndex(), count: player.frameCount() };
-    setTimelineActive(lastFrame.index);
-    els.frameLabel.textContent = t('frameOf', { i: lastFrame.index + 1, n: lastFrame.count });
-    player.play();
-    updatePlayLabel();
-    applyStageMaterial();
     sendSizeChanged();
     scheduleSizeChanged();
   }
@@ -1165,17 +637,9 @@
 
   function parseRigText(text) {
     let rig;
-    try {
-      rig = JSON.parse(text);
-    } catch (error) {
-      throw new Error('Invalid JSON: ' + (error && error.message ? error.message : 'parse failed'));
-    }
-    if (!rig || typeof rig !== 'object' || Array.isArray(rig)) {
-      throw new Error('Invalid rig schema: expected a JSON object.');
-    }
-    if (rig.schemaVersion !== RIG_SCHEMA) {
-      throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
-    }
+    try { rig = JSON.parse(text); } catch (error) { throw new Error('Invalid JSON: ' + (error && error.message ? error.message : 'parse failed')); }
+    if (!rig || typeof rig !== 'object' || Array.isArray(rig)) throw new Error('Invalid rig schema: expected a JSON object.');
+    if (rig.schemaVersion !== RIG_SCHEMA) throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
     return rig;
   }
 
@@ -1213,7 +677,6 @@
     }
     const file = { name: raw.name, resourceUri: raw.resourceUri };
     if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri) {
-      // Ignore redundant same-URI delivery while loading or a repeat result after settling.
       if (state.loading) return;
       if (kind === 'result' && state.loaded && !state.errored && state.rawText !== null) return;
     }
@@ -1226,8 +689,6 @@
     state.rig = null;
     state.rawText = null;
     state.fileBytes = 0;
-    state.outfit = '';
-    state.timelineCount = 0;
     els.fileName.textContent = file.name;
     els.saveStatus.textContent = '';
     els.conflictDetail.textContent = '';
@@ -1238,21 +699,17 @@
   }
 
   async function saveDefaultOutfit() {
-    if (!state.rig || !player || !state.pendingFile || !state.writeCapable || state.conflict || state.saving) return;
-    const chosen = normalizeOutfit(player.resolvedOutfit());
+    if (!state.rig || !wb.player || !state.pendingFile || !state.writeCapable || state.conflict || state.saving) return;
+    const chosen = normalizeOutfit(wb.player.resolvedOutfit());
     if (!chosen || els.save.disabled) return;
     const file = state.pendingFile;
     state.saving = true;
     renderSaveBar();
     els.saveStatus.textContent = t('saving');
     try {
-      if (state.rig.schemaVersion !== RIG_SCHEMA) {
-        throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
-      }
+      if (state.rig.schemaVersion !== RIG_SCHEMA) throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
       let freshText;
-      try {
-        freshText = await readFileText(file.resourceUri);
-      } catch (error) {
+      try { freshText = await readFileText(file.resourceUri); } catch (error) {
         throw new Error((zh() ? '重新读取文件失败：' : 'unable to re-read file: ') + (error && error.message ? error.message : 'read failed'));
       }
       if (state.rawText !== null && freshText !== state.rawText) {
@@ -1270,34 +727,19 @@
       updated.defaultOutfit = chosen;
       const text = JSON.stringify(updated);
       const byteLength = new TextEncoder().encode(text).byteLength;
-      if (byteLength > MAX_RIG_BYTES) {
-        throw new Error('rig exceeds the 10 MiB limit (' + byteLength + ' bytes).');
-      }
+      if (byteLength > MAX_RIG_BYTES) throw new Error('rig exceeds the 10 MiB limit (' + byteLength + ' bytes).');
       await bridge.request(WRITE_METHOD, { uri: file.resourceUri, text });
       state.rig = updated;
       state.rawText = text;
       state.fileBytes = byteLength;
-      if (player) {
-        const keepScale = player.scale;
-        player.setRig(updated, {
-          actionName: state.actionName,
-          directionName: state.directionKey,
-          outfitName: '',
-          lutName: state.lut,
+      if (wb.player) {
+        wb.reloadRig(updated, {
+          actionName: wb.player.actionName,
+          directionName: wb.player.directionKey,
+          outfitName: chosen,
+          lutName: wb.player.lut,
           keepScale: true,
         });
-        player.setScale(keepScale);
-        syncFromPlayer();
-        syncOutfitOptions();
-        renderActionControl();
-        renderDirectionControl();
-        renderPalette();
-        renderLayerToggles();
-        applyStageMaterial();
-        renderTimeline(player.frameCount());
-        setTimelineActive(player.currentFrameIndex());
-        player.play();
-        updatePlayLabel();
       }
       els.saveStatus.textContent = t('savedDefaultOutfit');
       renderCode();
@@ -1353,118 +795,37 @@
     renderText();
   }
 
-  // Event wiring
   els.detailsToggle.addEventListener('click', () => {
     detailsPopover.toggle();
-    if (detailsPopover.isOpen) {
-      codeDrawer.close();
-      state.actionMenuOpen = false;
-      renderActionMenu();
-    }
+    if (detailsPopover.isOpen) { codeDrawer.close(); wb.closeActionMenu(); wb.closeExport(); }
     renderOverlays();
   });
   els.detailsClose.addEventListener('click', () => { detailsPopover.close(); renderOverlays(); });
   els.codeToggle.addEventListener('click', () => {
     codeDrawer.toggle();
-    if (codeDrawer.isOpen) {
-      detailsPopover.close();
-      state.actionMenuOpen = false;
-      renderActionMenu();
-      els.codeStatus.textContent = '';
-    }
+    if (codeDrawer.isOpen) { detailsPopover.close(); wb.closeActionMenu(); wb.closeExport(); els.codeStatus.textContent = ''; }
     renderOverlays();
   });
   els.codeClose.addEventListener('click', () => { codeDrawer.close(); renderOverlays(); });
   els.scrim.addEventListener('click', () => closeFloatingPanels());
   for (const tabId of ['html', 'js', 'react']) {
-    els.codeTabs[tabId].addEventListener('click', () => {
-      codeDrawer.setTab(tabId);
-      els.codeStatus.textContent = '';
-      renderCode();
-    });
+    els.codeTabs[tabId].addEventListener('click', () => { codeDrawer.setTab(tabId); els.codeStatus.textContent = ''; renderCode(); });
   }
   els.codeCopy.addEventListener('click', async () => {
     if (!state.rig) return;
-    try {
-      await codeDrawer.copy(codeInput());
-      els.codeCopy.textContent = t('copied');
-      els.codeStatus.textContent = '';
-    } catch (error) {
-      els.codeStatus.textContent = error && error.message ? error.message : String(error);
-    }
+    try { await codeDrawer.copy(codeInput()); els.codeCopy.textContent = t('copied'); els.codeStatus.textContent = ''; }
+    catch (error) { els.codeStatus.textContent = error && error.message ? error.message : String(error); }
   });
-
-  els.actionToggle.addEventListener('click', () => {
-    state.actionMenuOpen = !state.actionMenuOpen;
-    renderActionMenu();
-    renderOverlays();
-  });
-  els.outfit.addEventListener('change', () => {
-    if (!player) return;
-    const value = els.outfit.value === 'base' || els.outfit.value === '' ? 'base' : els.outfit.value;
-    state.outfit = value;
-    applyPlayerChange(() => player.selectOutfit(value));
-  });
-
-  els.weaponToggle.addEventListener('click', () => {
-    if (!player || els.weaponToggle.disabled || els.weaponToggle.hidden) return;
-    player.setShowWeapon(!player.showWeapon);
-    renderLayerToggles();
-    renderCode();
-  });
-  els.headgearToggle.addEventListener('click', () => {
-    if (!player || els.headgearToggle.disabled || els.headgearToggle.hidden) return;
-    player.setShowHeadgear(!player.showHeadgear);
-    renderLayerToggles();
-    renderCode();
-  });
-  els.vfxToggle.addEventListener('click', () => {
-    if (!player || els.vfxToggle.disabled || els.vfxToggle.hidden) return;
-    player.setShowVfx(!player.showVfx);
-    renderLayerToggles();
-  });
-
-  els.backdropDarkroom.addEventListener('click', () => { stageModel.setMaterial('darkroom'); applyStageMaterial(); });
-  els.backdropPaper.addEventListener('click', () => { stageModel.setMaterial('paper'); applyStageMaterial(); });
-  els.backdropAlpha.addEventListener('click', () => { stageModel.setMaterial('alpha'); applyStageMaterial(); });
-  els.zoomOut.addEventListener('click', () => applyScale(Math.max(1, (player ? player.scale : 2) - 1)));
-  els.zoomIn.addEventListener('click', () => applyScale(Math.min(8, (player ? player.scale : 2) + 1)));
-  els.zoomAuto.addEventListener('click', () => { if (state.rig) applyScale(computeFitScale(state.rig)); });
-
-  els.play.addEventListener('click', () => { if (!player) return; player.toggle(); updatePlayLabel(); });
-  els.prevFrame.addEventListener('click', () => { if (!player) return; applyPlayerChange(() => player.stepFrame(-1)); });
-  els.step.addEventListener('click', () => { if (!player) return; applyPlayerChange(() => player.stepFrame(1)); });
-  els.flip.addEventListener('click', () => { if (!player) return; player.toggleFlip(); updatePlayLabel(); });
-
   els.save.addEventListener('click', () => { saveDefaultOutfit(); });
   els.reloadFile.addEventListener('click', () => { reloadFileFromDisk(); });
 
   window.addEventListener('keydown', (event) => {
-    const action = UI.resolveShortcutAction(event);
-    if (!action) return;
-    if (action === 'close') {
-      closeFloatingPanels();
+    if (event && event.key === 'Escape') {
+      if (detailsPopover.isOpen || codeDrawer.isOpen) { closeFloatingPanels(); return; }
+      if (wb.handleKeydown(event)) { renderOverlays(); return; }
       return;
     }
-    if (!player) return;
-    if (action === 'play-pause') {
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      player.toggle();
-      updatePlayLabel();
-    } else if (action === 'step-prev') {
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      applyPlayerChange(() => player.stepFrame(-1));
-    } else if (action === 'step-next') {
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      applyPlayerChange(() => player.stepFrame(1));
-    } else if (action === 'flip') {
-      player.toggleFlip();
-      updatePlayLabel();
-    } else if (action === 'backdrop') {
-      stageModel.cycle();
-      applyStageMaterial();
-      scheduleSizeChanged();
-    }
+    wb.handleKeydown(event);
   });
 
   bridge.on('ui/notifications/tool-input', (params) => {
@@ -1479,18 +840,11 @@
   i18n.subscribe(() => renderText());
 
   if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(() => {
-      applyStageMaterial();
-      scheduleSizeChanged();
-    });
-    observer.observe(els.stage);
+    const observer = new ResizeObserver(() => { wb.syncLayout(); scheduleSizeChanged(); });
+    observer.observe(document.getElementById('stage'));
   }
-  window.addEventListener('resize', () => {
-    applyStageMaterial();
-    scheduleSizeChanged();
-  });
+  window.addEventListener('resize', () => { wb.syncLayout(); scheduleSizeChanged(); });
 
-  applyStageMaterial();
   renderText();
   sendSizeChanged();
 

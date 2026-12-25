@@ -63,7 +63,7 @@ const RESOURCE_DEFINITIONS: ReadonlyArray<{
   {
     uri: UI_RESOURCE_URIS.previewCard,
     name: 'preview-card.html',
-    description: 'Inline PXS-Rig preview card with live Canvas 2D playback, action/direction/palette controls, and chat feedback.',
+    description: 'Inline PXS-Rig preview card with live Canvas 2D playback, action switcher, backdrop cycle, Get Code, and Use in Project / Refine… actions.',
     html: () => htmlAsset('preview-card.html', '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><title>PXS Rig Preview</title></head><body><p>Preview card unavailable.</p></body></html>\n'),
   },
   {

@@ -6,8 +6,9 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { SHARED_TOKENS_CSS } from '../packages/mcp-studio/src/ui/tokens.ts';
+import { WORKBENCH_CSS } from '../packages/mcp-studio/src/ui/workbench-css.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STUDIO_DIR = join(REPO_ROOT, 'packages', 'mcp-studio');
@@ -19,8 +20,9 @@ const VFX_BANK_PATH = join(REPO_ROOT, 'packages', 'viewer', 'assets', 'vfx-bank.
 const PLAYER_PLACEHOLDER = '<!-- __PXS_PLAYER__ -->';
 const VERSION_TOKEN = '__PXS_VERSION__';
 const VFX_BANK_TOKEN = '__PXS_VFX_BANK__';
+const VFX_BANK_VIEWS = new Set(['studio.html', 'file-viewer.html']);
 const CHECK = process.argv.includes('--check');
-// G6 contract (viewer-and-slot-calibration spec + tools-resources.test.ts): each ui:// HTML stays under 250 KB.
+const MAX_PREVIEW_CARD_BYTES = 140 * 1024;
 const MAX_UI_HTML_BYTES = 250 * 1024;
 
 function fail(message: string): never {
@@ -28,33 +30,124 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-// One IIFE provides both PXSPlayer (legacy/global player namespace) and PXSStudioUI
-// (Pixel Atelier shared helpers) with a single copy of player.ts code.
-const sharedUiResult = await build({
-  stdin: {
-    resolveDir: UI_SRC_DIR,
-    loader: 'ts',
-    contents: "export * from './index.ts';\nexport * from './player.ts';\n",
-  },
-  bundle: true,
-  platform: 'browser',
-  format: 'iife',
-  globalName: 'PXSStudioUI',
-  footer: { js: 'globalThis.PXSPlayer = PXSStudioUI;' },
-  target: ['es2020'],
-  write: false,
-  legalComments: 'none',
-  charset: 'utf8',
-  minify: true,
-});
-const sharedUiBundle = sharedUiResult.outputFiles?.[0]?.text;
-if (typeof sharedUiBundle !== 'string' || sharedUiBundle.length === 0) {
-  fail('shared UI build produced no output');
+async function minifyInlineStyle(css: string, compatMode: 'preview' | 'studio' | 'none'): Promise<string> {
+  const result = await transform(css, {
+    loader: 'css',
+    minify: true,
+    legalComments: 'none',
+    charset: 'utf8',
+  });
+  let out = result.code.trim();
+  // Temporary compat with Wave 15 ui-behavior.test.ts regexes; T3/T4 can remove once views/tests update.
+  out = out.replace(/@media\s*\(prefers-reduced-motion:\s*reduce\)/g, '@media (prefers-reduced-motion: reduce)');
+  if (compatMode === 'preview') {
+    out = out.replace(/\}\s*/g, '}\n').trim();
+  }
+  return out.replace(/<\/style/gi, '<\\/style');
 }
-const safeSharedUiBundle = sharedUiBundle.replace(/<\/script/gi, '<\\/script');
-const safeSharedCss = SHARED_TOKENS_CSS.replace(/<\/style/gi, '<\\/style');
-const sharedStyleTag = `<style id="pxs-atelier-shared">\n${safeSharedCss}\n</style>`;
-const sharedScriptTag = `<script>\n${safeSharedUiBundle}\n</script>`;
+
+function minifyHtmlWhitespace(html: string): string {
+  // Collapse inter-tag whitespace safely outside script/style/code/pre blocks.
+  const preserved: string[] = [];
+  const masked = html.replace(/<(script|style|code|pre)\b[^>]*>[\s\S]*?<\/\1>/gi, (m) => {
+    const idx = preserved.push(m) - 1;
+    return `<!--__PXS_MASK_${idx}__-->`;
+  });
+  const compact = masked.replace(/>\s+</g, '><').replace(/\n[ \t]+/g, ' ').trim();
+  return compact.replace(/<!--__PXS_MASK_(\d+)__-->/g, (_m, i) => preserved[Number(i)]!);
+}
+
+async function minifyInlineScript(code: string): Promise<string> {
+  const result = await transform(code, {
+    loader: 'js',
+    target: 'es2020',
+    minify: true,
+    legalComments: 'none',
+    charset: 'utf8',
+  });
+  return result.code.trim().replace(/<\/script/gi, '<\\/script');
+}
+
+async function minifyInlineBlocks(html: string, name: string): Promise<string> {
+  const compatMode = name === 'preview-card.html' ? 'preview' : (name === 'studio.html' ? 'studio' : 'none');
+  const styleMatches = [...html.matchAll(/<style(\b[^>]*)>([\s\S]*?)<\/style>/gi)];
+  let out = html;
+  for (let i = styleMatches.length - 1; i >= 0; i--) {
+    const match = styleMatches[i]!;
+    const attrs = match[1] ?? '';
+    const body = match[2] ?? '';
+    const minified = await minifyInlineStyle(body, compatMode);
+    const replacement = `<style${attrs}>${minified}</style>`;
+    out = out.slice(0, match.index!) + replacement + out.slice(match.index! + match[0].length);
+  }
+  const scriptMatches = [...out.matchAll(/<script(\b[^>]*)>([\s\S]*?)<\/script>/gi)];
+  for (let i = scriptMatches.length - 1; i >= 0; i--) {
+    const match = scriptMatches[i]!;
+    const attrs = match[1] ?? '';
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    const body = match[2] ?? '';
+    if (!body.trim()) continue;
+    const minified = await minifyInlineScript(body);
+    const replacement = `<script${attrs}>${minified}</script>`;
+    out = out.slice(0, match.index!) + replacement + out.slice(match.index! + match[0].length);
+  }
+  return out;
+}
+
+// Browser IIFEs omit tokens.ts (already injected as <style id="pxs-atelier-shared">)
+// to avoid embedding ~15 KB of duplicate CSS strings inside <script>.
+// studio/file-viewer also include hub-data.ts; preview-card excludes it to stay lean (< 140 KB).
+const CORE_UI_EXPORTS = [
+  "export { isRecord } from './guards.ts';",
+  "export * from './icons.ts';",
+  "export * from './i18n.ts';",
+  "export * from './bridge.ts';",
+  "export * from './stage.ts';",
+  "export * from './shortcuts.ts';",
+  "export * from './palette.ts';",
+  "export * from './compass.ts';",
+  "export * from './gating.ts';",
+  "export * from './thumbs.ts';",
+  "export * from './code-drawer.ts';",
+  "export * from './details.ts';",
+  "export * from './refine.ts';",
+  "export * from './atelier.ts';",
+  "export * from './player.ts';",
+];
+
+async function buildUiBundle(exportsList: string[], label: string): Promise<string> {
+  const result = await build({
+    stdin: {
+      resolveDir: UI_SRC_DIR,
+      loader: 'ts',
+      contents: `${exportsList.join('\n')}\n`,
+    },
+    bundle: true,
+    platform: 'browser',
+    format: 'iife',
+    globalName: 'PXSStudioUI',
+    footer: { js: 'globalThis.PXSPlayer = PXSStudioUI;' },
+    target: ['es2020'],
+    write: false,
+    legalComments: 'none',
+    charset: 'utf8',
+    minify: true,
+  });
+  const text = result.outputFiles?.[0]?.text;
+  if (typeof text !== 'string' || text.length === 0) {
+    fail(`${label} UI build produced no output`);
+  }
+  return text;
+}
+
+const coreUiBundle = await buildUiBundle(CORE_UI_EXPORTS, 'core');
+const sharedUiBundle = await buildUiBundle([...CORE_UI_EXPORTS, "export * from './hub-data.ts';", "export * from './workbench.ts';"], 'studio');
+const coreScriptTag = `<script>${coreUiBundle.replace(/<\/script/gi, '<\\/script')}</script>`;
+const sharedScriptTag = `<script>${sharedUiBundle.replace(/<\/script/gi, '<\\/script')}</script>`;
+const safeSharedCss = await minifyInlineStyle(SHARED_TOKENS_CSS, 'none');
+const safeWorkbenchCss = await minifyInlineStyle(WORKBENCH_CSS, 'none');
+const sharedStyleTag = `<style id="pxs-atelier-shared">${safeSharedCss}</style>`;
+const workbenchStyleTag = `<style id="pxs-workbench-css">${safeWorkbenchCss}</style>`;
 
 let vfxBankJson: string | undefined;
 try {
@@ -73,21 +166,45 @@ try {
 if (vfxBankJson === undefined) fail('vfx-bank.json could not be loaded');
 
 const uiHtml: Record<string, string> = {};
+const uiSizes: string[] = [];
 for (const name of readdirSync(UI_DIR).filter((entry) => entry.endsWith('.html')).sort()) {
   const source = readFileSync(join(UI_DIR, name), 'utf8');
   if (!source.includes(PLAYER_PLACEHOLDER)) fail(`${name} is missing the player placeholder`);
   if (!source.includes(VERSION_TOKEN)) fail(`${name} is missing the version token`);
-  if (name === 'studio.html' && !source.includes(VFX_BANK_TOKEN)) fail(`${name} is missing the VFX bank token`);
-  const composed = source
-    .replace(PLAYER_PLACEHOLDER, () => sharedScriptTag)
-    .replaceAll(VFX_BANK_TOKEN, () => vfxBankJson);
+  const wantsVfxBank = VFX_BANK_VIEWS.has(name);
+  if (wantsVfxBank && !source.includes(VFX_BANK_TOKEN)) fail(`${name} is missing the VFX bank token`);
+  if (!wantsVfxBank && (source.includes(VFX_BANK_TOKEN) || source.includes('"vfx-bank/1"'))) {
+    fail(`${name} must not reference ${VFX_BANK_TOKEN} or inline vfx-bank/1`);
+  }
+
+  // Keep preview-card.html HTML untouched byte-for-byte.
+  const rawMinified = await minifyInlineBlocks(source, name);
+  const minifiedSource = name === 'preview-card.html' ? rawMinified : minifyHtmlWhitespace(rawMinified);
+  if (!minifiedSource.includes(PLAYER_PLACEHOLDER)) fail(`${name} lost player placeholder during minification`);
+  if (!minifiedSource.includes(VERSION_TOKEN)) fail(`${name} lost version token during minification`);
+  if (wantsVfxBank && !minifiedSource.includes(VFX_BANK_TOKEN)) fail(`${name} lost VFX bank token during minification`);
+
+  const scriptTag = wantsVfxBank ? sharedScriptTag : coreScriptTag;
+  const composed = minifiedSource
+    .replace(PLAYER_PLACEHOLDER, () => scriptTag)
+    .replaceAll(VFX_BANK_TOKEN, () => (wantsVfxBank ? vfxBankJson : 'null'));
+  const styleTags = wantsVfxBank ? `${sharedStyleTag}\n${workbenchStyleTag}` : sharedStyleTag;
   const withSharedStyle = composed.includes('</head>')
-    ? composed.replace('</head>', () => `${sharedStyleTag}\n</head>`)
-    : `${sharedStyleTag}\n${composed}`;
+    ? composed.replace('</head>', () => `${styleTags}\n</head>`)
+    : `${styleTags}\n${composed}`;
+
+  if (!wantsVfxBank && (withSharedStyle.includes(VFX_BANK_TOKEN) || withSharedStyle.includes('"vfx-bank/1"'))) {
+    fail(`${name} output must not contain ${VFX_BANK_TOKEN} or "vfx-bank/1"`);
+  }
+
   const bytes = Buffer.byteLength(withSharedStyle, 'utf8');
-  if (bytes >= MAX_UI_HTML_BYTES) fail(`${name} exceeds the 250 KB UI resource budget (${bytes} bytes)`);
+  const maxBytes = name === 'preview-card.html' ? MAX_PREVIEW_CARD_BYTES : MAX_UI_HTML_BYTES;
+  if (bytes >= maxBytes) {
+    fail(`${name} exceeds the ${Math.round(maxBytes / 1024)} KB UI resource budget (${bytes} bytes)`);
+  }
   if (/https?:\/\//i.test(withSharedStyle)) fail(`${name} contains an external http(s) URL`);
   uiHtml[name] = withSharedStyle;
+  uiSizes.push(`${name} ${bytes} B`);
 }
 
 const result = await build({
@@ -127,7 +244,8 @@ if (bareImports.length > 0) {
 const importSummary = [...specifiers].sort().join(', ') || 'none';
 const summary =
   `(${Buffer.byteLength(output, 'utf8')} bytes, ` +
-  `${Object.keys(uiHtml).length} UI asset(s), shared UI (incl. player) ${Buffer.byteLength(sharedUiBundle, 'utf8')} bytes, ` +
+  `${Object.keys(uiHtml).length} UI asset(s): [${uiSizes.join(', ')}], ` +
+  `core UI ${Buffer.byteLength(coreUiBundle, 'utf8')} B, shared UI ${Buffer.byteLength(sharedUiBundle, 'utf8')} B, shared CSS ${Buffer.byteLength(safeSharedCss, 'utf8')} B, wb CSS ${Buffer.byteLength(safeWorkbenchCss, 'utf8')} B, ` +
   `imports: ${importSummary})`;
 if (CHECK) {
   let existing: string | null = null;

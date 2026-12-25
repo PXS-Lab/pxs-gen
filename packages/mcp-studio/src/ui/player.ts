@@ -127,10 +127,96 @@ export interface VfxBank {
 
 export const DIRECTION_ORDER = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'] as const;
 export const DEFAULT_LUT = 'original';
+export const MAX_ZOOM = 6;
+export const PLAYBACK_SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const;
+export const OUTLINE_PRESETS = ['auto', 'charcoal', 'umber', 'chalk'] as const;
 export const MAX_FRAME_DIMENSION = 4096;
 export const MAX_STRIP_PIXELS = 16 * 1024 * 1024;
 export const MAX_FRAME_COUNT = 4096;
 export const MAX_VIEWPORT_DIMENSION = 4096;
+
+export type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number];
+export type OutlinePreset = (typeof OUTLINE_PRESETS)[number] | 'none';
+export type GearLayerOverride = 'back' | 'front';
+export type HairLayerName = 'hair_back' | 'hair_bangs' | 'hair_top';
+
+export interface GearTweakState {
+  dx: number;
+  dy: number;
+  layer: GearLayerOverride | null;
+}
+
+export type HairLayerVisibility = Partial<Record<HairLayerName, boolean>>;
+
+export interface VfxOverlaySpec {
+  vfxId: string;
+  socket?: string | null;
+  layer?: 'back' | 'front';
+  triggerFrame?: number;
+  dx?: number;
+  dy?: number;
+}
+
+export interface GearListEntry {
+  id: string;
+  label: string;
+  socket: string;
+  kind: 'weapon' | 'hat';
+  item: GearItem;
+}
+
+export interface InspectPoint {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  layer: 'back' | 'front';
+  isGear: boolean;
+}
+
+export interface InspectLeaderLabel {
+  id: string;
+  tag: string;
+  side: 'left' | 'right';
+  isGear: boolean;
+  crossX: number;
+  crossY: number;
+  elbowX: number;
+  anchorX: number;
+  pillX: number;
+  pillY: number;
+  pillW: number;
+  pillH: number;
+  centerY: number;
+}
+
+export interface InspectOverlayLayout {
+  pixelGrid: boolean;
+  baselineY: number;
+  frameX: number;
+  frameY: number;
+  frameW: number;
+  frameH: number;
+  labels: InspectLeaderLabel[];
+}
+
+export const OUTLINE_HEX_MAP: Record<string, string> = {
+  charcoal: '#1c1f26',
+  umber: '#3b2616',
+  chalk: '#f1efe9',
+};
+
+export function clampZoom(value: number, minZoom = 1, maxZoom = MAX_ZOOM): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return minZoom;
+  return Math.max(minZoom, Math.min(maxZoom, Math.round(num)));
+}
+
+export function resolveOutlineHex(preset: OutlinePreset | null | undefined, backdrop?: string | null): string | null {
+  if (!preset || preset === 'none') return null;
+  if (preset === 'auto') return backdrop === 'paper' ? '#231a10' : '#090b10';
+  return OUTLINE_HEX_MAP[preset] ?? null;
+}
 
 function boundedDimension(value: unknown, fallback: number, label: string, max: number): number {
   const parsed = typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
@@ -164,9 +250,11 @@ function resolveStripGeometry(rawCell: unknown, strip: IndexedSprite, defaultCel
 
 export interface Canvas2DContextLike {
   imageSmoothingEnabled: boolean;
+  globalAlpha?: number;
   clearRect(x: number, y: number, w: number, h: number): void;
   drawImage(image: CanvasImageSource, dx: number, dy: number, dw: number, dh: number): void;
   createImageData(width: number, height: number): ImageData;
+  getImageData?(sx: number, sy: number, sw: number, sh: number): ImageData;
   putImageData(image: ImageData, dx: number, dy: number): void;
   save?(): void;
   restore?(): void;
@@ -178,6 +266,8 @@ export interface CanvasLike {
   width: number;
   height: number;
   getContext(type: '2d'): Canvas2DContextLike | null;
+  toDataURL?(type?: string): string;
+  toBlob?(callback: (blob: Blob | null) => void, type?: string): void;
 }
 
 export type CanvasFactory = (width: number, height: number) => CanvasLike;
@@ -385,6 +475,12 @@ export interface FramePlanOptions {
   showHeadgear?: boolean;
   showVfx?: boolean;
   vfxBank?: VfxBank | null;
+  weaponId?: string | null;
+  hatId?: string | null;
+  gearTweaks?: Record<string, Partial<GearTweakState>> | null;
+  hairVisibility?: HairLayerVisibility | null;
+  vfxOverlay?: VfxOverlaySpec | null;
+  vfxOverlayFrame?: number | null;
 }
 
 export interface FramePlan {
@@ -449,31 +545,79 @@ function socketForFrame(entry: ActionDirection, action: RigAction, frameIndex: n
   return match && match.sockets && typeof match.sockets === 'object' ? match.sockets : {};
 }
 
-function pickGear(
+function listRenderableGear(
+  pool: Record<string, GearItem> | undefined,
+  kind: 'weapon' | 'hat',
+): GearListEntry[] {
+  if (!pool || typeof pool !== 'object') return [];
+  const entries: GearListEntry[] = [];
+  for (const key of Object.keys(pool)) {
+    const item = pool[key];
+    if (!item || !item.sprite || typeof item.sprite.indices !== 'string') continue;
+    const id = typeof item.id === 'string' && item.id.length > 0 ? item.id : key;
+    const label = typeof item.label === 'string' && item.label.trim().length > 0 ? item.label : id;
+    const socket = typeof item.socket === 'string' ? item.socket : '';
+    entries.push({ id, label, socket, kind, item });
+  }
+  return entries;
+}
+
+/** Returns all renderable weapon items in `rig.weapons` (including multi-weapon rigs). */
+export function listWeapons(rig: RigBundle | null | undefined): GearListEntry[] {
+  return listRenderableGear(rig?.weapons, 'weapon');
+}
+
+/** Returns all renderable headgear items in `rig.hats`. */
+export function listHats(rig: RigBundle | null | undefined): GearListEntry[] {
+  return listRenderableGear(rig?.hats, 'hat');
+}
+
+/** Lists independent hair layers present on the resolved action/direction view. */
+export function listRigHairLayers(
+  rig: RigBundle | null | undefined,
+  actionName?: string | null,
+  directionName?: string | null,
+): HairLayerName[] {
+  if (!rig) return [];
+  const view = resolveView(rig, actionName, directionName);
+  const frames = view?.entry.hairLayers?.frames;
+  if (!Array.isArray(frames) || frames.length === 0) return [];
+  const found: HairLayerName[] = [];
+  for (const key of ['hair_back', 'hair_bangs', 'hair_top'] as const) {
+    if (frames.some((frame) => Boolean(frame && frame[key] && typeof frame[key]!.indices === 'string'))) {
+      found.push(key);
+    }
+  }
+  return found;
+}
+
+function pickGearEntry(
   rig: RigBundle,
   action: RigAction,
   pool: Record<string, GearItem> | undefined,
   kind: 'weapon' | 'hat',
-): GearItem | null {
-  if (!pool) return null;
-  const items = Object.keys(pool)
-    .map((key) => pool[key])
-    .filter((item): item is GearItem => Boolean(item && item.sprite && typeof item.sprite.indices === 'string'));
-  if (items.length === 0) return null;
+  requestedId?: string | null,
+): GearListEntry | null {
+  const entries = listRenderableGear(pool, kind);
+  if (entries.length === 0) return null;
+  if (typeof requestedId === 'string' && requestedId.length > 0) {
+    const exact = entries.find((entry) => entry.id === requestedId || entry.item === pool?.[requestedId]);
+    if (exact) return exact;
+  }
   if (kind === 'weapon') {
     const preferredSocket = typeof action.weaponSocket === 'string' ? action.weaponSocket : null;
     if (preferredSocket) {
-      const match = items.find((item) => item.socket === preferredSocket);
+      const match = entries.find((entry) => entry.socket === preferredSocket);
       if (match) return match;
     }
     const slotSchema = rig.slotSchema;
     const primary = slotSchema && typeof slotSchema.primaryWeaponSlot === 'string' ? slotSchema.primaryWeaponSlot : null;
     if (primary) {
-      const match = items.find((item) => item.socket === primary);
+      const match = entries.find((entry) => entry.socket === primary);
       if (match) return match;
     }
   }
-  return items[0]!;
+  return entries[0]!;
 }
 
 // shortcut: gear rotation is ignored; all built-in gear declares rotateWithSocket=false. Apply socket angleDeg when a rotating-grip rig ships.
@@ -482,6 +626,7 @@ function buildGearLayer(
   sockets: Record<string, SocketPose>,
   lutName: string,
   fallback: IndexedSprite,
+  tweak?: Partial<GearTweakState> | null,
 ): FrameLayer | null {
   const sprite = gear.sprite;
   if (!sprite || typeof sprite.indices !== 'string') return null;
@@ -493,7 +638,11 @@ function buildGearLayer(
   const anchorY = gear.anchor && typeof gear.anchor.y === 'number' ? gear.anchor.y : 0;
   const offsetX = gear.offset && typeof gear.offset.x === 'number' ? gear.offset.x : 0;
   const offsetY = gear.offset && typeof gear.offset.y === 'number' ? gear.offset.y : 0;
-  const layer = pose.layer ?? (gear.mount === 'headwear' ? 'front' : 'back');
+  const tweakDx = tweak && typeof tweak.dx === 'number' && Number.isFinite(tweak.dx) ? tweak.dx : 0;
+  const tweakDy = tweak && typeof tweak.dy === 'number' && Number.isFinite(tweak.dy) ? tweak.dy : 0;
+  const layer = (tweak && (tweak.layer === 'back' || tweak.layer === 'front'))
+    ? tweak.layer
+    : (pose.layer ?? (gear.mount === 'headwear' ? 'front' : 'back'));
   return {
     kind: 'gear',
     width: decoded.width,
@@ -501,9 +650,77 @@ function buildGearLayer(
     indices: decoded.indices,
     palette: selectPalette(lutName, sprite, fallback),
     transparentIndex: decoded.transparentIndex,
-    x: Math.round(pose.x + offsetX - anchorX),
-    y: Math.round(pose.y + offsetY - anchorY),
+    x: Math.round(pose.x + offsetX + tweakDx - anchorX),
+    y: Math.round(pose.y + offsetY + tweakDy - anchorY),
     z: layer,
+  };
+}
+
+function resolveVfxAnchor(
+  anchor: unknown,
+  sockets: Record<string, SocketPose>,
+  frameW: number,
+  frameH: number,
+): { x: number; y: number } | null {
+  if (typeof anchor === 'string') {
+    if (anchor === 'origin' || anchor === 'center') return { x: frameW / 2, y: frameH / 2 };
+    if (anchor === 'head_top') return sockets.head_top ? { x: sockets.head_top.x, y: sockets.head_top.y } : { x: frameW / 2, y: frameH * 0.22 };
+    if (anchor === 'feet') return sockets.feet ? { x: sockets.feet.x, y: sockets.feet.y } : { x: frameW / 2, y: frameH * 0.88 };
+    const pose = sockets[anchor];
+    if (pose) return { x: pose.x, y: pose.y };
+    if (anchor === 'weapon_tip') {
+      const fallback = sockets.hand_main || sockets.main_hand || sockets.weapon || sockets.back;
+      return fallback ? { x: fallback.x, y: fallback.y } : { x: frameW * 0.65, y: frameH * 0.52 };
+    }
+    return null;
+  }
+  if (anchor && typeof anchor === 'object') {
+    const pos = anchor as { x?: unknown; y?: unknown };
+    return {
+      x: typeof pos.x === 'number' ? pos.x : frameW / 2,
+      y: typeof pos.y === 'number' ? pos.y : frameH / 2,
+    };
+  }
+  return { x: frameW / 2, y: frameH / 2 };
+}
+
+function buildSingleVfxLayer(
+  vfxBank: VfxBank | null | undefined,
+  ref: VfxRef,
+  frameIndex: number,
+  sockets: Record<string, SocketPose>,
+  lutName: string,
+  frameW: number,
+  frameH: number,
+  explicitFrame?: number | null,
+): FrameLayer | null {
+  if (!vfxBank || !vfxBank.assets) return null;
+  const asset = vfxBank.assets[ref.vfxId];
+  const strip = asset && asset.strip;
+  if (!asset || !strip || typeof strip.indices !== 'string') return null;
+  const { cell, stripWidth, stripHeight, frameCount } = resolveStripGeometry(asset.cell, strip, 32, 'VFX');
+  const triggerFrame = typeof ref.triggerFrame === 'number' ? ref.triggerFrame : 0;
+  const localFrame = typeof explicitFrame === 'number' && Number.isFinite(explicitFrame)
+    ? Math.floor(explicitFrame) - triggerFrame
+    : frameIndex - triggerFrame;
+  const assetFrame = asset.loop !== false
+    ? ((localFrame % frameCount) + frameCount) % frameCount
+    : Math.max(0, Math.min(frameCount - 1, localFrame));
+  const anchorPos = resolveVfxAnchor(ref.anchor, sockets, frameW, frameH);
+  if (!anchorPos) return null;
+  const offsetX = ref.offset && typeof ref.offset.x === 'number' ? ref.offset.x : 0;
+  const offsetY = ref.offset && typeof ref.offset.y === 'number' ? ref.offset.y : 0;
+  const indices = decodeIndices(strip, stripWidth * stripHeight);
+  return {
+    kind: 'vfx',
+    width: cell,
+    height: stripHeight,
+    indices: sliceIndices(indices, stripWidth, assetFrame * cell, cell, stripHeight),
+    palette: selectPalette(lutName, strip, null),
+    transparentIndex: typeof strip.transparentIndex === 'number' ? strip.transparentIndex : -1,
+    x: Math.round(anchorPos.x - cell / 2 + offsetX),
+    y: Math.round(anchorPos.y - stripHeight / 2 + offsetY),
+    z: ref.layer === 'front' ? 'front' : 'back',
   };
 }
 
@@ -519,41 +736,8 @@ function buildVfxLayers(
   if (!vfxBank || !vfxBank.assets) return [];
   const layers: FrameLayer[] = [];
   for (const ref of vfxRefsForFrame(action, frameIndex)) {
-    const asset = vfxBank.assets[ref.vfxId];
-    const strip = asset && asset.strip;
-    if (!asset || !strip || typeof strip.indices !== 'string') continue;
-    const { cell, stripWidth, stripHeight, frameCount } = resolveStripGeometry(asset.cell, strip, 32, 'VFX');
-    const triggerFrame = typeof ref.triggerFrame === 'number' ? ref.triggerFrame : 0;
-    const localFrame = frameIndex - triggerFrame;
-    const assetFrame = asset.loop !== false
-      ? ((localFrame % frameCount) + frameCount) % frameCount
-      : Math.max(0, Math.min(frameCount - 1, localFrame));
-    let anchorX = frameW / 2;
-    let anchorY = frameH / 2;
-    if (typeof ref.anchor === 'string') {
-      const pose = sockets[ref.anchor];
-      if (!pose) continue;
-      anchorX = pose.x;
-      anchorY = pose.y;
-    } else if (ref.anchor && typeof ref.anchor === 'object') {
-      const anchor = ref.anchor as { x?: unknown; y?: unknown };
-      if (typeof anchor.x === 'number') anchorX = anchor.x;
-      if (typeof anchor.y === 'number') anchorY = anchor.y;
-    }
-    const offsetX = ref.offset && typeof ref.offset.x === 'number' ? ref.offset.x : 0;
-    const offsetY = ref.offset && typeof ref.offset.y === 'number' ? ref.offset.y : 0;
-    const indices = decodeIndices(strip, stripWidth * stripHeight);
-    layers.push({
-      kind: 'vfx',
-      width: cell,
-      height: stripHeight,
-      indices: sliceIndices(indices, stripWidth, assetFrame * cell, cell, stripHeight),
-      palette: selectPalette(lutName, strip, null),
-      transparentIndex: typeof strip.transparentIndex === 'number' ? strip.transparentIndex : -1,
-      x: Math.round(anchorX - cell / 2 + offsetX),
-      y: Math.round(anchorY - stripHeight / 2 + offsetY),
-      z: ref.layer === 'front' ? 'front' : 'back',
-    });
+    const layer = buildSingleVfxLayer(vfxBank, ref, frameIndex, sockets, lutName, frameW, frameH);
+    if (layer) layers.push(layer);
   }
   return layers;
 }
@@ -571,9 +755,11 @@ export function buildFramePlan(rig: RigBundle, options: FramePlanOptions = {}): 
   const outfitIds = Object.keys(view.outfitSource || {});
   const frameDuration = typeof action.frameDurationMs === 'number' && action.frameDurationMs > 0 ? action.frameDurationMs : 180;
   const loop = action.loop !== false;
-  const weapon = options.showWeapon === true ? pickGear(rig, action, rig.weapons, 'weapon') : null;
-  const headgear = options.showHeadgear === true ? pickGear(rig, action, rig.hats, 'hat') : null;
+  const weapon = options.showWeapon === true ? pickGearEntry(rig, action, rig.weapons, 'weapon', options.weaponId) : null;
+  const headgear = options.showHeadgear === true ? pickGearEntry(rig, action, rig.hats, 'hat', options.hatId) : null;
   const showVfx = options.showVfx === true && Boolean(options.vfxBank);
+  const overlaySpec = options.vfxOverlay && options.vfxOverlay.vfxId && options.vfxBank ? options.vfxOverlay : null;
+  const hairVis = options.hairVisibility || null;
   const buildOverlays = (frameIndex: number, width: number, height: number): { back: FrameLayer[]; front: FrameLayer[] } => {
     const sockets = socketForFrame(view.entry, action, frameIndex);
     const back: FrameLayer[] = [];
@@ -583,9 +769,29 @@ export function buildFramePlan(rig: RigBundle, options: FramePlanOptions = {}): 
         (layer.z === 'front' ? front : back).push(layer);
       }
     }
-    for (const gear of [weapon, headgear]) {
-      if (!gear) continue;
-      const layer = buildGearLayer(gear, sockets, lutName, strip);
+    if (overlaySpec) {
+      const ovLayer = buildSingleVfxLayer(
+        options.vfxBank,
+        {
+          vfxId: overlaySpec.vfxId,
+          layer: overlaySpec.layer === 'back' ? 'back' : 'front',
+          triggerFrame: typeof overlaySpec.triggerFrame === 'number' ? overlaySpec.triggerFrame : 0,
+          anchor: overlaySpec.socket || 'center',
+          offset: { x: overlaySpec.dx ?? 0, y: overlaySpec.dy ?? 0 },
+        },
+        frameIndex,
+        sockets,
+        lutName,
+        width,
+        height,
+        options.vfxOverlayFrame,
+      );
+      if (ovLayer) (ovLayer.z === 'front' ? front : back).push(ovLayer);
+    }
+    for (const gearEntry of [weapon, headgear]) {
+      if (!gearEntry) continue;
+      const tweak = options.gearTweaks ? options.gearTweaks[gearEntry.id] : null;
+      const layer = buildGearLayer(gearEntry.item, sockets, lutName, strip, tweak);
       if (layer) (layer.z === 'front' ? front : back).push(layer);
     }
     return { back, front };
@@ -670,8 +876,9 @@ export function buildFramePlan(rig: RigBundle, options: FramePlanOptions = {}): 
     };
     const hairFrame = hairFrames[frameIndex]
       || hairFrames.find((candidate) => candidate && candidate.frame === frameIndex + 1);
-    const pushHair = (kind: FrameLayerKind, sprite: IndexedSprite | undefined): void => {
+    const pushHair = (kind: HairLayerName, sprite: IndexedSprite | undefined): void => {
       if (!sprite || typeof sprite.indices !== 'string') return;
+      if (hairVis && hairVis[kind] === false) return;
       const decoded = decodeLayerSprite(sprite, hairTransparent);
       layers.push({
         kind,
@@ -780,6 +987,351 @@ export function renderFramePlan(plan: FramePlan, createCanvas: CanvasFactory): C
     image.data.set(rgba);
     ctx.putImageData(image, 0, 0);
     return canvas;
+  });
+}
+
+function parseHexRgb(hex: string): Rgb {
+  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
+  if (clean.length < 6) return [9, 11, 16];
+  return [
+    parseInt(clean.slice(0, 2), 16) || 0,
+    parseInt(clean.slice(2, 4), 16) || 0,
+    parseInt(clean.slice(4, 6), 16) || 0,
+  ];
+}
+
+/** 1px unified 4-neighbor alpha outline pass (OD-001 Q3). */
+export function applyUnifiedOutline(
+  source: CanvasLike,
+  colorHex: string,
+  createCanvas: CanvasFactory,
+): CanvasLike {
+  const ctx = source.getContext('2d');
+  if (!ctx || typeof ctx.getImageData !== 'function') return source;
+  const w = source.width;
+  const h = source.height;
+  const src = ctx.getImageData(0, 0, w, h).data;
+  const out = createCanvas(w, h);
+  out.width = w;
+  out.height = h;
+  const octx = out.getContext('2d');
+  if (!octx) return source;
+  const dstImg = octx.createImageData(w, h);
+  const dst = dstImg.data;
+  const [r, g, b] = parseHexRgb(colorHex);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (src[i + 3]! > 0) {
+        dst[i] = src[i]!;
+        dst[i + 1] = src[i + 1]!;
+        dst[i + 2] = src[i + 2]!;
+        dst[i + 3] = src[i + 3]!;
+      } else {
+        const hasNeighbor =
+          (x > 0 && src[i - 4 + 3]! > 0) ||
+          (x < w - 1 && src[i + 4 + 3]! > 0) ||
+          (y > 0 && src[i - w * 4 + 3]! > 0) ||
+          (y < h - 1 && src[i + w * 4 + 3]! > 0);
+        if (hasNeighbor) {
+          dst[i] = r;
+          dst[i + 1] = g;
+          dst[i + 2] = b;
+          dst[i + 3] = 255;
+        }
+      }
+    }
+  }
+  octx.putImageData(dstImg, 0, 0);
+  return out;
+}
+
+/** Tints all opaque pixels of `source` with `colorHex`, preserving alpha (used by Onion Skin). */
+export function tintCanvas(
+  source: CanvasLike,
+  colorHex: string,
+  createCanvas: CanvasFactory,
+): CanvasLike {
+  const ctx = source.getContext('2d');
+  if (!ctx || typeof ctx.getImageData !== 'function') return source;
+  const w = source.width;
+  const h = source.height;
+  const src = ctx.getImageData(0, 0, w, h).data;
+  const out = createCanvas(w, h);
+  out.width = w;
+  out.height = h;
+  const octx = out.getContext('2d');
+  if (!octx) return source;
+  const dstImg = octx.createImageData(w, h);
+  const dst = dstImg.data;
+  const [r, g, b] = parseHexRgb(colorHex);
+  for (let i = 0; i < src.length; i += 4) {
+    if (src[i + 3]! > 0) {
+      dst[i] = r;
+      dst[i + 1] = g;
+      dst[i + 2] = b;
+      dst[i + 3] = src[i + 3]!;
+    }
+  }
+  octx.putImageData(dstImg, 0, 0);
+  return out;
+}
+
+/** Builds a clean structured delta JSON object omitting unmodified defaults. */
+export function buildTweakDeltaJson(input: {
+  gearId?: string | null;
+  dx?: number;
+  dy?: number;
+  layer?: GearLayerOverride | null;
+  outline?: OutlinePreset | null;
+  hairLayers?: HairLayerVisibility | null;
+}): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (input.gearId) out.gear = input.gearId;
+  const dx = typeof input.dx === 'number' && Number.isFinite(input.dx) ? Math.round(input.dx) : 0;
+  const dy = typeof input.dy === 'number' && Number.isFinite(input.dy) ? Math.round(input.dy) : 0;
+  if (dx !== 0) out.dx = dx;
+  if (dy !== 0) out.dy = dy;
+  if (input.layer === 'back' || input.layer === 'front') out.layer = input.layer;
+  if (input.outline && input.outline !== 'none' && input.outline !== 'auto') out.outline = input.outline;
+  if (input.hairLayers) {
+    const hidden = (['hair_back', 'hair_bangs', 'hair_top'] as const).filter((k) => input.hairLayers![k] === false);
+    if (hidden.length > 0) out.hiddenHairLayers = hidden;
+  }
+  return out;
+}
+
+/** Builds a clean structured VFX binding JSON payload. */
+export function buildVfxBindJson(spec: VfxOverlaySpec): Record<string, unknown> {
+  const dx = typeof spec.dx === 'number' && Number.isFinite(spec.dx) ? Math.round(spec.dx) : 0;
+  const dy = typeof spec.dy === 'number' && Number.isFinite(spec.dy) ? Math.round(spec.dy) : 0;
+  const out: Record<string, unknown> = {
+    vfxId: spec.vfxId,
+    anchor: spec.socket || 'center',
+    layer: spec.layer === 'back' ? 'back' : 'front',
+    triggerFrame: typeof spec.triggerFrame === 'number' && Number.isFinite(spec.triggerFrame) ? Math.max(0, Math.floor(spec.triggerFrame)) : 0,
+  };
+  if (dx !== 0 || dy !== 0) out.offset = { x: dx, y: dy };
+  return out;
+}
+
+/** Computes socket crosshair points in frame pixels for the Review Overlay. */
+export function computeInspectPoints(
+  rig: RigBundle,
+  options: {
+    actionName?: string | null;
+    directionName?: string | null;
+    frameIndex?: number;
+    weaponId?: string | null;
+    hatId?: string | null;
+    showWeapon?: boolean;
+    showHeadgear?: boolean;
+    gearTweaks?: Record<string, Partial<GearTweakState>> | null;
+  } = {},
+): InspectPoint[] {
+  const view = resolveView(rig, options.actionName, options.directionName);
+  if (!view) return [];
+  const sockets = socketForFrame(view.entry, view.action, options.frameIndex ?? 0);
+  const activeGearSockets = new Map<string, { gearId: string; tweak?: Partial<GearTweakState> }>();
+  if (options.showWeapon) {
+    const w = pickGearEntry(rig, view.action, rig.weapons, 'weapon', options.weaponId);
+    if (w && w.socket) activeGearSockets.set(w.socket, { gearId: w.id, tweak: options.gearTweaks?.[w.id] });
+  }
+  if (options.showHeadgear) {
+    const h = pickGearEntry(rig, view.action, rig.hats, 'hat', options.hatId);
+    if (h && h.socket) activeGearSockets.set(h.socket, { gearId: h.id, tweak: options.gearTweaks?.[h.id] });
+  }
+  const points: InspectPoint[] = [];
+  for (const socketId of Object.keys(sockets)) {
+    const pose = sockets[socketId];
+    if (!pose) continue;
+    const attached = activeGearSockets.get(socketId);
+    const dx = attached?.tweak?.dx ?? 0;
+    const dy = attached?.tweak?.dy ?? 0;
+    points.push({
+      id: socketId,
+      label: socketId,
+      x: pose.x + dx,
+      y: pose.y + dy,
+      layer: attached?.tweak?.layer ?? (pose.layer === 'back' ? 'back' : 'front'),
+      isGear: Boolean(attached),
+    });
+  }
+  return points;
+}
+
+/**
+ * Computes outer non-overlapping capsule positions with elbow leader lines outside the sprite
+ * bounding box (left & right margins), plus >= 4x pixel grid flag and foot baseline Y.
+ */
+export function computeInspectOverlayLayout(
+  points: readonly InspectPoint[],
+  params: {
+    viewportW: number;
+    viewportH: number;
+    offsetY: number;
+    scale: number;
+    canvasW?: number;
+    canvasH?: number;
+    frameW?: number;
+    frameH?: number;
+    footPixelY?: number;
+    flipped?: boolean;
+    minTop?: number;
+    maxBottom?: number;
+    minGap?: number;
+    pillHeight?: number;
+    margin?: number;
+    measureLabel?: (tag: string) => number;
+  },
+): InspectOverlayLayout {
+  const scale = Math.max(0.1, params.scale);
+  const frameW = params.frameW ?? params.viewportW;
+  const frameH = params.frameH ?? params.viewportH;
+  const geom = computeDrawGeometry(params.viewportW, params.viewportH, params.offsetY, scale, frameW, frameH);
+  const drawW = params.canvasW ?? geom.canvasW;
+  const drawH = params.canvasH ?? geom.canvasH;
+  const frameX = Math.round((drawW - geom.drawW) / 2);
+  const frameY = Math.round((drawH - geom.canvasH) / 2) + geom.drawY;
+  const pillH = params.pillHeight ?? 16;
+  const minGap = params.minGap ?? 20;
+  const minTop = params.minTop ?? 48;
+  const maxBottom = Math.max(minTop + 40, params.maxBottom ?? (drawH - 96));
+  const margin = params.margin ?? 8;
+  const baselineY = Math.round(frameY + (params.footPixelY ?? frameH) * scale);
+  const measure = params.measureLabel ?? ((tag: string) => Math.round(tag.length * 6 + 10));
+
+  const items = points.map((pt) => {
+    const localX = params.flipped ? (frameW - pt.x) : pt.x;
+    const crossX = Math.round(frameX + localX * scale);
+    const crossY = Math.round(frameY + pt.y * scale);
+    const tag = `${pt.label} (${Math.round(pt.x)},${Math.round(pt.y)})`;
+    const pillW = Math.max(24, Math.round(measure(tag)));
+    const side: 'left' | 'right' = localX < frameW / 2 ? 'left' : 'right';
+    return { pt, crossX, crossY, tag, pillW, side, centerY: crossY };
+  });
+
+  const labels: InspectLeaderLabel[] = [];
+  for (const side of ['left', 'right'] as const) {
+    const group = items.filter((item) => item.side === side).sort((a, b) => a.crossY - b.crossY);
+    if (group.length === 0) continue;
+    let prevY = minTop - minGap;
+    for (const item of group) {
+      item.centerY = Math.max(minTop, Math.max(prevY + minGap, item.crossY));
+      prevY = item.centerY;
+    }
+    let nextY = maxBottom + minGap;
+    for (let i = group.length - 1; i >= 0; i--) {
+      group[i]!.centerY = Math.min(maxBottom, Math.min(nextY - minGap, group[i]!.centerY));
+      nextY = group[i]!.centerY;
+    }
+    for (const item of group) {
+      const pillY = Math.round(item.centerY - pillH / 2);
+      const pillX = side === 'left'
+        ? Math.max(margin, frameX - 14 - item.pillW)
+        : Math.min(drawW - margin - item.pillW, frameX + geom.drawW + 14);
+      const anchorX = side === 'left' ? pillX + item.pillW : pillX;
+      const elbowX = side === 'left'
+        ? Math.max(anchorX + 3, item.crossX - 6)
+        : Math.min(anchorX - 3, item.crossX + 6);
+      labels.push({
+        id: item.pt.id,
+        tag: item.tag,
+        side,
+        isGear: item.pt.isGear,
+        crossX: item.crossX,
+        crossY: item.crossY,
+        elbowX,
+        anchorX,
+        pillX,
+        pillY,
+        pillW: item.pillW,
+        pillH,
+        centerY: item.centerY,
+      });
+    }
+  }
+
+  return {
+    pixelGrid: scale >= 4,
+    baselineY,
+    frameX,
+    frameY,
+    frameW: geom.drawW,
+    frameH: geom.drawH,
+    labels,
+  };
+}
+
+/** Renders frames side-by-side into a horizontal PNG sprite strip canvas at 1x / 2x / 4x. */
+export function renderSpriteStripCanvas(
+  frames: readonly CanvasLike[],
+  options: {
+    scale?: number;
+    outlineHex?: string | null;
+    flipped?: boolean;
+    createCanvas?: CanvasFactory;
+  } = {},
+): CanvasLike {
+  if (frames.length === 0) throw new Error('No frames available to export');
+  const scale = Math.max(1, Math.min(4, Math.round(options.scale ?? 1)));
+  const factory = options.createCanvas || documentCanvasFactory();
+  const processed = options.outlineHex
+    ? frames.map((frame) => applyUnifiedOutline(frame, options.outlineHex!, factory))
+    : frames;
+  const frameW = Math.max(...processed.map((f) => f.width));
+  const frameH = Math.max(...processed.map((f) => f.height));
+  const strip = factory(frameW * processed.length * scale, frameH * scale);
+  strip.width = frameW * processed.length * scale;
+  strip.height = frameH * scale;
+  const ctx = strip.getContext('2d');
+  if (!ctx) throw new Error('2D canvas context is unavailable');
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, strip.width, strip.height);
+  for (let i = 0; i < processed.length; i++) {
+    const frame = processed[i]!;
+    const dx = i * frameW * scale;
+    const canFlip = options.flipped
+      && typeof ctx.save === 'function'
+      && typeof ctx.translate === 'function'
+      && typeof ctx.scale === 'function'
+      && typeof ctx.restore === 'function';
+    if (canFlip) {
+      ctx.save!();
+      ctx.translate!(dx + frameW * scale, 0);
+      ctx.scale!(-1, 1);
+      ctx.drawImage(frame as unknown as CanvasImageSource, 0, 0, frame.width * scale, frame.height * scale);
+      ctx.restore!();
+    } else {
+      ctx.drawImage(frame as unknown as CanvasImageSource, dx, 0, frame.width * scale, frame.height * scale);
+    }
+  }
+  return strip;
+}
+
+export function exportSpriteStripDataUrl(
+  frames: readonly CanvasLike[],
+  options: { scale?: number; outlineHex?: string | null; flipped?: boolean; createCanvas?: CanvasFactory } = {},
+): string {
+  const strip = renderSpriteStripCanvas(frames, options);
+  if (typeof strip.toDataURL !== 'function') throw new Error('Canvas toDataURL is unavailable');
+  return strip.toDataURL('image/png');
+}
+
+export function exportSpriteStripBlob(
+  frames: readonly CanvasLike[],
+  options: { scale?: number; outlineHex?: string | null; flipped?: boolean; createCanvas?: CanvasFactory } = {},
+): Promise<Blob> {
+  const strip = renderSpriteStripCanvas(frames, options);
+  return new Promise<Blob>((resolve, reject) => {
+    if (typeof strip.toBlob !== 'function') {
+      reject(new Error('Canvas toBlob is unavailable'));
+      return;
+    }
+    strip.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('PNG export returned empty blob'));
+    }, 'image/png');
   });
 }
 
@@ -1042,9 +1594,23 @@ export class RigPlayer {
   scale = 1;
   playing = true;
   flipped = false;
+  playbackSpeed = 1;
+  forceLoop = false;
   showWeapon = false;
   showHeadgear = false;
   showVfx = false;
+  weaponId: string | null = null;
+  hatId: string | null = null;
+  onionSkin = false;
+  onionPrevColor = '#38bdf8';
+  onionNextColor = '#f59e0b';
+  outlinePreset: OutlinePreset = 'none';
+  outlineBackdrop = 'darkroom';
+  gearTweaks: Record<string, GearTweakState> = {};
+  comparingOriginal = false;
+  hairVisibility: HairLayerVisibility = {};
+  vfxOverlay: VfxOverlaySpec | null = null;
+  vfxOverlayFrame: number | null = null;
   vfxBank: VfxBank | null = null;
   elapsed = 0;
   lastTs = 0;
@@ -1059,6 +1625,7 @@ export class RigPlayer {
   viewportH = 64;
   offsetY = 0;
   private cache = new Map<string, CachedFrames>();
+  private postCache = new Map<string, CanvasLike>();
 
   constructor(canvas: CanvasLike, options: RigPlayerOptions = {}) {
     this.canvas = canvas;
@@ -1066,7 +1633,7 @@ export class RigPlayer {
     if (!ctx) throw new Error('2D canvas context is unavailable');
     this.ctx = ctx;
     this.createCanvas = options.createCanvas || documentCanvasFactory(options.document);
-    this.maxScale = typeof options.maxScale === 'number' && options.maxScale > 0 ? options.maxScale : 6;
+    this.maxScale = typeof options.maxScale === 'number' && options.maxScale > 0 ? options.maxScale : MAX_ZOOM;
     this.minScale = typeof options.minScale === 'number' && options.minScale > 0 ? options.minScale : 1;
     this.scale = typeof options.scale === 'number' && options.scale > 0 ? options.scale : 1;
     this.vfxBank = options.vfxBank ?? null;
@@ -1079,6 +1646,14 @@ export class RigPlayer {
     this.stop();
     this.rig = rig;
     this.cache.clear();
+    this.postCache.clear();
+    this.weaponId = null;
+    this.hatId = null;
+    this.gearTweaks = {};
+    this.comparingOriginal = false;
+    this.hairVisibility = {};
+    this.vfxOverlay = null;
+    this.vfxOverlayFrame = null;
     const actionName = options.actionName && actions.includes(options.actionName)
       ? options.actionName
       : (actions.includes('idle') ? 'idle' : actions[0]!);
@@ -1192,6 +1767,140 @@ export class RigPlayer {
     this.refreshFrames();
   }
 
+  listWeapons(): GearListEntry[] {
+    return listWeapons(this.rig);
+  }
+
+  setWeaponId(id: string | null): void {
+    this.weaponId = id && id.length > 0 ? id : null;
+    this.showWeapon = Boolean(this.weaponId);
+    this.refreshFrames(true);
+  }
+
+  setHatId(id: string | null): void {
+    this.hatId = id && id.length > 0 ? id : null;
+    this.showHeadgear = Boolean(this.hatId);
+    this.refreshFrames(true);
+  }
+
+  setPlaybackSpeed(speed: number): void {
+    const num = Number(speed);
+    if (!Number.isFinite(num) || num <= 0) return;
+    this.playbackSpeed = Math.max(0.1, Math.min(4, num));
+  }
+
+  setForceLoop(enabled: boolean): void {
+    this.forceLoop = Boolean(enabled);
+  }
+
+  effectiveLoop(): boolean {
+    return this.loop || this.forceLoop;
+  }
+
+  setOnionSkin(enabled: boolean): void {
+    this.onionSkin = Boolean(enabled);
+    this.draw();
+  }
+
+  setOnionColors(prevHex: string, nextHex: string): void {
+    if (prevHex) this.onionPrevColor = prevHex;
+    if (nextHex) this.onionNextColor = nextHex;
+    this.postCache.clear();
+    if (this.onionSkin) this.draw();
+  }
+
+  setOutlinePreset(preset: OutlinePreset, backdrop?: string): void {
+    this.outlinePreset = preset;
+    if (backdrop) this.outlineBackdrop = backdrop;
+    this.postCache.clear();
+    this.draw();
+  }
+
+  setOutlineBackdrop(backdrop: string): void {
+    if (this.outlineBackdrop === backdrop) return;
+    this.outlineBackdrop = backdrop;
+    if (this.outlinePreset === 'auto') {
+      this.postCache.clear();
+      this.draw();
+    }
+  }
+
+  setGearTweak(gearId: string, tweak: Partial<GearTweakState>): void {
+    const prev = this.gearTweaks[gearId] || { dx: 0, dy: 0, layer: null };
+    this.gearTweaks[gearId] = {
+      dx: typeof tweak.dx === 'number' && Number.isFinite(tweak.dx) ? Math.round(tweak.dx) : prev.dx,
+      dy: typeof tweak.dy === 'number' && Number.isFinite(tweak.dy) ? Math.round(tweak.dy) : prev.dy,
+      layer: tweak.layer !== undefined ? tweak.layer : prev.layer,
+    };
+    this.refreshFrames(true);
+  }
+
+  resetGearTweak(gearId: string): void {
+    delete this.gearTweaks[gearId];
+    this.refreshFrames(true);
+  }
+
+  clearGearTweaks(): void {
+    this.gearTweaks = {};
+    this.refreshFrames(true);
+  }
+
+  setComparingOriginal(comparing: boolean): void {
+    const next = Boolean(comparing);
+    if (this.comparingOriginal === next) return;
+    this.comparingOriginal = next;
+    this.refreshFrames(true);
+  }
+
+  setHairLayerVisibility(layer: HairLayerName, visible: boolean): void {
+    this.hairVisibility[layer] = Boolean(visible);
+    this.refreshFrames(true);
+  }
+
+  setVfxOverlay(spec: VfxOverlaySpec | null): void {
+    this.vfxOverlay = spec && spec.vfxId ? { ...spec } : null;
+    this.refreshFrames(true);
+  }
+
+  setVfxOverlayFrame(frame: number | null): void {
+    this.vfxOverlayFrame = typeof frame === 'number' && Number.isFinite(frame) ? Math.floor(frame) : null;
+    if (this.vfxOverlay) this.refreshFrames(true);
+  }
+
+  getInspectPoints(): InspectPoint[] {
+    if (!this.rig) return [];
+    return computeInspectPoints(this.rig, {
+      actionName: this.actionName,
+      directionName: this.directionKey,
+      frameIndex: this.currentFrameIndex(),
+      weaponId: this.weaponId,
+      hatId: this.hatId,
+      showWeapon: this.showWeapon,
+      showHeadgear: this.showHeadgear,
+      gearTweaks: this.comparingOriginal ? null : this.gearTweaks,
+    });
+  }
+
+  exportSpriteStrip(scale: 1 | 2 | 4 = 1): CanvasLike {
+    const outlineHex = this.comparingOriginal ? null : resolveOutlineHex(this.outlinePreset, this.outlineBackdrop);
+    return renderSpriteStripCanvas(this.frames, {
+      scale,
+      outlineHex,
+      flipped: this.flipped,
+      createCanvas: this.createCanvas,
+    });
+  }
+
+  exportSpriteStripDataUrl(scale: 1 | 2 | 4 = 1): string {
+    const outlineHex = this.comparingOriginal ? null : resolveOutlineHex(this.outlinePreset, this.outlineBackdrop);
+    return exportSpriteStripDataUrl(this.frames, {
+      scale,
+      outlineHex,
+      flipped: this.flipped,
+      createCanvas: this.createCanvas,
+    });
+  }
+
   setFlip(value: boolean): void {
     this.flipped = Boolean(value);
     this.draw();
@@ -1203,26 +1912,40 @@ export class RigPlayer {
     return this.flipped;
   }
 
-  private refreshFrames(): void {
-    this.elapsed = 0;
-    this.lastTs = 0;
+  private refreshFrames(preserveElapsed = false): void {
+    if (!preserveElapsed) {
+      this.elapsed = 0;
+      this.lastTs = 0;
+    }
+    this.postCache.clear();
     this.applyFrames();
     this.draw();
   }
 
-  private applyFrames(): void {
-    if (!this.rig || !this.actionName) return;
-    const key = [
+  private currentCacheKey(): string {
+    const tweakKey = this.comparingOriginal ? 'orig' : JSON.stringify(this.gearTweaks);
+    const hairKey = JSON.stringify(this.hairVisibility);
+    const ovKey = this.vfxOverlay ? `${this.vfxOverlay.vfxId}:${this.vfxOverlay.socket || ''}:${this.vfxOverlay.layer || ''}:${this.vfxOverlay.triggerFrame || 0}:${this.vfxOverlay.dx || 0}:${this.vfxOverlay.dy || 0}:${this.vfxOverlayFrame ?? ''}` : '-';
+    return [
       this.actionName,
       this.directionKey || '-',
       this.lut,
       this.requestedOutfit || '-',
-      this.showWeapon ? 'w' : '-',
-      this.showHeadgear ? 'h' : '-',
+      this.showWeapon ? `w:${this.weaponId || '*'}` : '-',
+      this.showHeadgear ? `h:${this.hatId || '*'}` : '-',
       this.showVfx ? 'v' : '-',
+      tweakKey,
+      hairKey,
+      ovKey,
     ].join('|');
+  }
+
+  private applyFrames(): void {
+    if (!this.rig || !this.actionName) return;
+    const key = this.currentCacheKey();
     let entry = this.cache.get(key);
     if (!entry) {
+      if (this.cache.size > 24) this.cache.clear();
       const plan = buildFramePlan(this.rig, {
         actionName: this.actionName,
         directionName: this.directionKey,
@@ -1232,6 +1955,12 @@ export class RigPlayer {
         showHeadgear: this.showHeadgear,
         showVfx: this.showVfx,
         vfxBank: this.vfxBank,
+        weaponId: this.weaponId,
+        hatId: this.hatId,
+        gearTweaks: this.comparingOriginal ? null : this.gearTweaks,
+        hairVisibility: this.hairVisibility,
+        vfxOverlay: this.vfxOverlay,
+        vfxOverlayFrame: this.vfxOverlayFrame,
       });
       const frames = renderFramePlan(plan, this.createCanvas);
       entry = { plan, frames };
@@ -1249,13 +1978,28 @@ export class RigPlayer {
   }
 
   currentFrameIndex(): number {
-    return frameIndexAt(this.elapsed, this.frameDuration, this.frames.length, this.loop);
+    return frameIndexAt(this.elapsed, this.frameDuration, this.frames.length, this.effectiveLoop());
+  }
+
+  private postFrame(kind: 'outline' | 'prev' | 'next', index: number, source: CanvasLike, colorHex: string): CanvasLike {
+    const cacheKey = `${kind}|${this.currentCacheKey()}|${index}|${colorHex}`;
+    const hit = this.postCache.get(cacheKey);
+    if (hit) return hit;
+    if (this.postCache.size > 48) this.postCache.clear();
+    const out = kind === 'outline'
+      ? applyUnifiedOutline(source, colorHex, this.createCanvas)
+      : tintCanvas(source, colorHex, this.createCanvas);
+    this.postCache.set(cacheKey, out);
+    return out;
   }
 
   draw(): void {
     if (this.frames.length === 0) return;
-    const index = Math.max(0, Math.min(this.frames.length - 1, this.currentFrameIndex()));
-    const frame = this.frames[index]!;
+    const count = this.frames.length;
+    const index = Math.max(0, Math.min(count - 1, this.currentFrameIndex()));
+    const rawFrame = this.frames[index]!;
+    const outlineHex = this.comparingOriginal ? null : resolveOutlineHex(this.outlinePreset, this.outlineBackdrop);
+    const frame = outlineHex ? this.postFrame('outline', index, rawFrame, outlineHex) : rawFrame;
     const geom = computeDrawGeometry(this.viewportW, this.viewportH, this.offsetY, this.scale, this.frameW, this.frameH);
     if (this.canvas.width !== geom.canvasW || this.canvas.height !== geom.canvasH) {
       this.canvas.width = geom.canvasW;
@@ -1273,15 +2017,27 @@ export class RigPlayer {
       this.ctx.translate!(geom.canvasW, 0);
       this.ctx.scale!(-1, 1);
     }
+    const hasAlpha = typeof this.ctx.globalAlpha === 'number';
+    if (this.onionSkin && count > 1) {
+      const prevIdx = (index - 1 + count) % count;
+      const nextIdx = (index + 1) % count;
+      const prevTinted = this.postFrame('prev', prevIdx, this.frames[prevIdx]!, this.onionPrevColor);
+      const nextTinted = this.postFrame('next', nextIdx, this.frames[nextIdx]!, this.onionNextColor);
+      if (hasAlpha) this.ctx.globalAlpha = 0.34;
+      this.ctx.drawImage(prevTinted as unknown as CanvasImageSource, geom.drawX, geom.drawY, geom.drawW, geom.drawH);
+      if (hasAlpha) this.ctx.globalAlpha = 0.28;
+      this.ctx.drawImage(nextTinted as unknown as CanvasImageSource, geom.drawX, geom.drawY, geom.drawW, geom.drawH);
+      if (hasAlpha) this.ctx.globalAlpha = 1;
+    }
     this.ctx.drawImage(frame as unknown as CanvasImageSource, geom.drawX, geom.drawY, geom.drawW, geom.drawH);
     if (canFlip) this.ctx.restore!();
-    if (this.onFrame) this.onFrame(index, this.frames.length);
+    if (this.onFrame) this.onFrame(index, count);
   }
 
   play(): boolean {
     if (!this.playing) {
       const count = this.frames.length;
-      if (!this.loop && this.elapsed >= this.frameDuration * Math.max(0, count - 1)) this.elapsed = 0;
+      if (!this.effectiveLoop() && this.elapsed >= this.frameDuration * Math.max(0, count - 1)) this.elapsed = 0;
       this.lastTs = 0;
     }
     this.playing = true;
@@ -1309,14 +2065,18 @@ export class RigPlayer {
     this.draw();
   }
 
-  seekFrame(index: number): void {
-    this.playing = false;
+  seekFrame(index: number, keepPlaying = false): void {
+    if (!keepPlaying) this.playing = false;
     const count = this.frames.length;
     if (count === 0) return;
     const target = Math.max(0, Math.min(count - 1, Math.floor(index)));
     this.elapsed = target * this.frameDuration;
     this.lastTs = 0;
     this.draw();
+  }
+
+  setFrameIndex(index: number, keepPlaying = false): void {
+    this.seekFrame(index, keepPlaying);
   }
 
   startLoop(): void {
@@ -1332,7 +2092,14 @@ export class RigPlayer {
     this.lastTs = timestamp;
     if (this.playing && this.frames.length > 0) {
       const before = this.currentFrameIndex();
-      const step = advancePlayback(this.elapsed, delta, this.frameDuration, this.frames.length, this.loop, this.playing);
+      const step = advancePlayback(
+        this.elapsed,
+        delta * this.playbackSpeed,
+        this.frameDuration,
+        this.frames.length,
+        this.effectiveLoop(),
+        this.playing,
+      );
       this.elapsed = step.elapsed;
       this.playing = step.playing;
       const after = this.currentFrameIndex();

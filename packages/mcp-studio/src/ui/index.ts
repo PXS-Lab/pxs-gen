@@ -17,3 +17,6 @@ export * from './thumbs.ts';
 export * from './code-drawer.ts';
 export * from './details.ts';
 export * from './refine.ts';
+export * from './hub-data.ts';
+export * from './atelier.ts';
+export * from './workbench.ts';
