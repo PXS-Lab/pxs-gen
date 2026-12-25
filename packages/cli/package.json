@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "PXS-Rig character pipeline CLI: action cards, sprite extraction, rig compilation, export, and static Viewer server",
+  "description": "PXS-Rig character pipeline CLI: action cards, sprite extraction, rig compilation, export, and PXS Studio",
   "keywords": [
     "pxs-rig",
     "rig-character",
@@ -11,7 +11,7 @@
     "pixel-art",
     "character",
     "cli",
-    "viewer",
+    "studio",
     "pxs-gen"
   ],
   "exports": {

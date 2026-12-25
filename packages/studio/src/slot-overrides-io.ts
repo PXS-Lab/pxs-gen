@@ -1,12 +1,15 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   closeSync,
   constants as fsConstants,
   fstatSync,
+  fsyncSync,
   lstatSync,
   openSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  unlinkSync,
   writeSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -257,7 +260,18 @@ function verifyTargetNoFollow(target: SafeTargetSuccess, requireExists: boolean)
   return null;
 }
 
-function readRegularFileNoFollow(filePath: string, maxBytes: number): { ok: true; buffer: Buffer } | OverridesIoFailure {
+interface PreWriteSnapshot {
+  existed: boolean;
+  dev?: number;
+  ino?: number;
+  sha256?: string;
+  maxBytes: number;
+}
+
+function readRegularFileNoFollow(
+  filePath: string,
+  maxBytes: number,
+): { ok: true; buffer: Buffer; dev: number; ino: number } | OverridesIoFailure {
   let fd: number;
   try {
     fd = openSync(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
@@ -276,37 +290,92 @@ function readRegularFileNoFollow(filePath: string, maxBytes: number): { ok: true
     if (buffer.byteLength > maxBytes) {
       return fail('TOO_LARGE', `file is ${buffer.byteLength} bytes, exceeding the ${maxBytes}-byte limit`);
     }
-    return { ok: true, buffer };
+    return { ok: true, buffer, dev: stat.dev, ino: stat.ino };
   } finally {
     closeSync(fd);
   }
 }
 
-function writeRegularFileNoFollow(target: SafeTargetSuccess, payload: Buffer): OverridesIoFailure | null {
+function writeRegularFileNoFollow(
+  target: SafeTargetSuccess,
+  payload: Buffer,
+  snapshot: PreWriteSnapshot,
+): OverridesIoFailure | null {
   const recheck = verifyTargetNoFollow(target, false);
   if (recheck) return recheck;
-  let fd: number;
+  const tmpPath = join(target.parentReal, `.${basename(target.targetPath)}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`);
+  let fd: number | undefined;
+  let renamed = false;
   try {
-    fd = openSync(
-      target.targetPath,
-      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW,
-      0o600,
-    );
-  } catch (error) {
-    if (isErrno(error, 'ELOOP')) return fail('SYMLINK_ESCAPE', 'target file must not be a symbolic link');
-    return fail('WRITE_FAILED', `cannot open file for writing: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  try {
+    try {
+      fd = openSync(
+        tmpPath,
+        fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW,
+        0o600,
+      );
+    } catch (error) {
+      if (isErrno(error, 'ELOOP')) return fail('SYMLINK_ESCAPE', 'temp file must not be a symbolic link');
+      return fail('WRITE_FAILED', `cannot create temp file for writing: ${error instanceof Error ? error.message : String(error)}`);
+    }
     let offset = 0;
     while (offset < payload.byteLength) {
       offset += writeSync(fd, payload, offset, payload.byteLength - offset);
     }
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = undefined;
+
+    const commitCheck = verifyTargetNoFollow(target, snapshot.existed);
+    if (commitCheck) {
+      if (snapshot.existed && commitCheck.code === 'NOT_FOUND') {
+        return fail('CONFLICT', 'target file was removed concurrently before commit');
+      }
+      return commitCheck;
+    }
+
+    if (!snapshot.existed) {
+      const created = readRegularFileNoFollow(target.targetPath, snapshot.maxBytes);
+      if (created.ok) {
+        return fail('CONFLICT', 'target file was created concurrently before commit', sha256Hex(created.buffer));
+      }
+      if (created.code !== 'NOT_FOUND') return created;
+    } else {
+      const currentStat = lstatSync(target.targetPath);
+      if (currentStat.dev !== snapshot.dev || currentStat.ino !== snapshot.ino) {
+        const currentRead = readRegularFileNoFollow(target.targetPath, snapshot.maxBytes);
+        return fail(
+          'CONFLICT',
+          'target file changed concurrently before commit',
+          currentRead.ok ? sha256Hex(currentRead.buffer) : undefined,
+        );
+      }
+      const currentRead = readRegularFileNoFollow(target.targetPath, snapshot.maxBytes);
+      if (!currentRead.ok) {
+        if (currentRead.code === 'NOT_FOUND') {
+          return fail('CONFLICT', 'target file was removed concurrently before commit');
+        }
+        return currentRead;
+      }
+      const currentSha = sha256Hex(currentRead.buffer);
+      if (currentRead.dev !== snapshot.dev || currentRead.ino !== snapshot.ino || currentSha !== snapshot.sha256) {
+        return fail('CONFLICT', 'target file changed concurrently before commit', currentSha);
+      }
+    }
+
+    renameSync(tmpPath, target.targetPath);
+    renamed = true;
+    return null;
   } catch (error) {
+    if (isErrno(error, 'ELOOP')) return fail('SYMLINK_ESCAPE', 'target file must not be a symbolic link');
     return fail('WRITE_FAILED', `failed writing file: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
-    closeSync(fd);
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch { /* ignore close error */ }
+    }
+    if (!renamed) {
+      try { unlinkSync(tmpPath); } catch { /* ignore unlink error */ }
+    }
   }
-  return null;
 }
 
 function checkExpectedSha256(expectedSha256: string | undefined, currentSha256: string, label: string): OverridesIoFailure | null {
@@ -398,7 +467,13 @@ export function writeRigSlotOverrides(options: WriteRigSlotOverridesOptions): Wr
     return fail('SYMLINK_ESCAPE', 'rig file path identity changed before write');
   }
 
-  const writeError = writeRegularFileNoFollow(recheckTarget, payload);
+  const writeError = writeRegularFileNoFollow(recheckTarget, payload, {
+    existed: true,
+    dev: read.dev,
+    ino: read.ino,
+    sha256: currentSha256,
+    maxBytes: MAX_RIG_BYTES,
+  });
   if (writeError) return writeError;
 
   return {
@@ -493,6 +568,7 @@ export function writeSlotsFileOverrides(options: WriteSlotsFileOverridesOptions)
 
   const maxBytes = options.rigId === undefined ? MAX_SINGLE_SLOTS_BYTES : MAX_SLOTS_STORE_BYTES;
   let existingRaw: unknown = undefined;
+  let snapshot: PreWriteSnapshot = { existed: false, maxBytes };
   const existingRead = readRegularFileNoFollow(target.targetPath, maxBytes);
   if (!existingRead.ok) {
     if (existingRead.code !== 'NOT_FOUND') return existingRead;
@@ -503,6 +579,13 @@ export function writeSlotsFileOverrides(options: WriteSlotsFileOverridesOptions)
     const currentSha256 = sha256Hex(existingRead.buffer);
     const conflict = checkExpectedSha256(options.expectedSha256, currentSha256, 'slots file');
     if (conflict) return conflict;
+    snapshot = {
+      existed: true,
+      dev: existingRead.dev,
+      ino: existingRead.ino,
+      sha256: currentSha256,
+      maxBytes,
+    };
     try {
       existingRaw = JSON.parse(existingRead.buffer.toString('utf8'));
     } catch {
@@ -514,8 +597,11 @@ export function writeSlotsFileOverrides(options: WriteSlotsFileOverridesOptions)
   if (options.rigId === undefined) {
     payloadText = `${JSON.stringify(validated.value)}\n`;
   } else {
+    if (isPlainObject(existingRaw) && existingRaw.schemaVersion === 'pxs-slot-overrides/1') {
+      return fail('INVALID_SCHEMA', 'cannot write rigId entry into a single-rig pxs-slot-overrides/1 file');
+    }
     let store: Record<string, SlotOverrides>;
-    if (existingRaw === undefined || (isPlainObject(existingRaw) && existingRaw.schemaVersion === 'pxs-slot-overrides/1')) {
+    if (existingRaw === undefined) {
       store = Object.create(null);
     } else {
       try {
@@ -543,7 +629,7 @@ export function writeSlotsFileOverrides(options: WriteSlotsFileOverridesOptions)
     return fail('SYMLINK_ESCAPE', 'slots file path identity changed before write');
   }
 
-  const writeError = writeRegularFileNoFollow(recheckTarget, payload);
+  const writeError = writeRegularFileNoFollow(recheckTarget, payload, snapshot);
   if (writeError) return writeError;
 
   return {

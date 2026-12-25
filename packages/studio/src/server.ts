@@ -61,7 +61,8 @@ function handleInitialize(params: unknown): unknown {
   const requestParams = objectOrEmpty(params);
   const capabilities = objectOrEmpty(requestParams.capabilities);
   const extensions = objectOrEmpty(capabilities.extensions);
-  const hasUiExtension = extensions[UI_EXTENSION] !== undefined;
+  const uiExt = extensions[UI_EXTENSION];
+  const hasUiExtension = typeof uiExt === 'object' && uiExt !== null && !Array.isArray(uiExt);
   peerUiCapable = hasUiExtension;
 
   const serverCapabilities: Record<string, unknown> = {

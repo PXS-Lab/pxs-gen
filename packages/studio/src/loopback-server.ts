@@ -132,6 +132,7 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
     'Cache-Control': 'no-store',
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(content),
+    'X-Content-Type-Options': 'nosniff',
   });
   response.end(content);
 }
@@ -492,6 +493,10 @@ function mapSlotsIoError(code: OverridesIoErrorCode | string, message: string): 
     case 'NOT_FOUND':
     case 'VIEWER_SLOTS_PATH_INVALID':
       return { status: 403, code: 'VIEWER_SLOTS_PATH_INVALID', message };
+    case 'CONFLICT':
+      return { status: 409, code: 'VIEWER_SLOTS_CONFLICT', message };
+    case 'WRITE_FAILED':
+      return { status: 500, code: 'VIEWER_SLOTS_WRITE_FAILED', message };
     default:
       return { status: 500, code: 'VIEWER_INTERNAL', message };
   }
@@ -575,6 +580,7 @@ export async function createStudioServer(options: StudioServerOptions = {}): Pro
       'Cache-Control': 'no-store',
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Length': content.byteLength,
+      'X-Content-Type-Options': 'nosniff',
     });
     response.end(request.method === 'HEAD' ? undefined : content);
   }
@@ -587,6 +593,7 @@ export async function createStudioServer(options: StudioServerOptions = {}): Pro
         'Cache-Control': 'no-store',
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Length': Buffer.byteLength(body),
+        'X-Content-Type-Options': 'nosniff',
       });
       response.end(request.method === 'HEAD' ? undefined : body);
       return;
@@ -611,6 +618,7 @@ export async function createStudioServer(options: StudioServerOptions = {}): Pro
         'Cache-Control': 'no-store',
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Length': buffer.byteLength,
+        'X-Content-Type-Options': 'nosniff',
       });
       response.end(request.method === 'HEAD' ? undefined : buffer);
     } catch (error) {

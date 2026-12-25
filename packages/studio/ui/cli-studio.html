@@ -231,6 +231,7 @@
   'use strict';
 
   const UI = PXSStudioUI;
+  const BUILTIN_IDS = new Set((UI.STARTER_TEMPLATE_SPECS || []).map((s) => s.id));
   const VERSION = __PXS_VERSION__;
   const RAW_VFX = __PXS_VFX_BANK__;
   const VFX_BANK = RAW_VFX && typeof RAW_VFX === 'object' && RAW_VFX.schemaVersion === 'vfx-bank/1' ? RAW_VFX : null;
@@ -338,6 +339,7 @@
     }
     codeCopy.textContent = t('copy');
     if (!state.activeRig) { codePath.textContent = ''; codeSnippet.textContent = ''; return; }
+    const isBuiltin = !state.localFileName && Boolean(state.activeId) && BUILTIN_IDS.has(state.activeId);
     const sn = codeDrawer.snippets({
       rig: state.activeRig,
       id: UI.sanitizeIdentifier(state.activeRig.id || state.activeId || 'rig', 64),
@@ -348,6 +350,7 @@
       scale: wb.player ? wb.player.scale : 1,
       fileName: state.localFileName || undefined,
       rigId: state.activeId || state.activeRig.id || 'rig',
+      source: isBuiltin ? { kind: 'builtin', id: state.activeId } : undefined,
     });
     codePath.textContent = sn.src;
     codeSnippet.textContent = sn[codeDrawer.activeTab];
@@ -441,9 +444,14 @@
     }
   }
 
-  async function probeSlots() {
+  async function probeSlots(rigId) {
+    if (!rigId) {
+      state.slotsWritable = false;
+      wb.updateChatHint();
+      return;
+    }
     try {
-      const res = await fetch('/api/slots');
+      const res = await fetch('/api/slots?rig=' + encodeURIComponent(rigId));
       state.slotsWritable = res.ok;
     } catch {
       state.slotsWritable = false;
@@ -485,7 +493,6 @@
   }
 
   async function refreshAll(preferId) {
-    await probeSlots();
     try {
       const res = await fetch('/api/rigs');
       if (!res.ok) throw new Error('GET /api/rigs returned ' + res.status);
@@ -495,8 +502,13 @@
       const target = (preferId && state.manifest.find((r) => r.id === preferId))
         || state.manifest.find((r) => r.default)
         || state.manifest[0];
-      if (target) await loadRigById(target.id);
-      else setError('No rigs available from /api/rigs.');
+      if (target) {
+        await probeSlots(target.id);
+        await loadRigById(target.id);
+      } else {
+        await probeSlots('');
+        setError('No rigs available from /api/rigs.');
+      }
     } catch (e) {
       setError('Unable to load rig manifest: ' + (e && e.message ? e.message : String(e)));
     }

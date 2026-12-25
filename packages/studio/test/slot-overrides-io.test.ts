@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -308,6 +308,60 @@ test('slot-overrides-io rejects invalid SlotOverrides schemas and enforces size 
     });
     assert.equal(rigTooBig.ok, false);
     if (!rigTooBig.ok) assert.equal(rigTooBig.code, 'TOO_LARGE');
+  } finally {
+    cleanup();
+  }
+});
+
+test('slot-overrides-io replaces files atomically with zero leftover temp files and refuses rigId overwrite of single-rig file', () => {
+  const { ws, cleanup } = makeTempWs();
+  try {
+    const slotsPath = join(ws, 'single.json');
+    const ov = {
+      schemaVersion: 'pxs-slot-overrides/1',
+      slots: { headgear: { all: { offset: { x: 1, y: 2 } } } },
+    };
+    const w1 = writeSlotsFileOverrides({ workspaceRoot: ws, path: 'single.json', overrides: ov });
+    assert.equal(w1.ok, true);
+    const ino1 = statSync(slotsPath).ino;
+    assert.deepEqual(readdirSync(ws).filter((f) => f.endsWith('.tmp')), []);
+
+    const beforeText = readFileSync(slotsPath, 'utf8');
+    const refuseOverwrite = writeSlotsFileOverrides({
+      workspaceRoot: ws,
+      path: 'single.json',
+      rigId: 'hero_a',
+      overrides: { schemaVersion: 'pxs-slot-overrides/1', slots: { weapon: { all: { offset: { x: 5 } } } } },
+    });
+    assert.equal(refuseOverwrite.ok, false);
+    if (!refuseOverwrite.ok) {
+      assert.equal(refuseOverwrite.code, 'INVALID_SCHEMA');
+      assert.match(refuseOverwrite.message, /cannot write rigId entry into a single-rig pxs-slot-overrides\/1 file/);
+    }
+    assert.equal(readFileSync(slotsPath, 'utf8'), beforeText, 'single-rig file must remain untouched');
+    assert.deepEqual(readdirSync(ws).filter((f) => f.endsWith('.tmp')), []);
+
+    const conflict = writeSlotsFileOverrides({
+      workspaceRoot: ws,
+      path: 'single.json',
+      overrides: { schemaVersion: 'pxs-slot-overrides/1', slots: {} },
+      expectedSha256: 'b'.repeat(64),
+    });
+    assert.equal(conflict.ok, false);
+    if (!conflict.ok) assert.equal(conflict.code, 'CONFLICT');
+    assert.equal(readFileSync(slotsPath, 'utf8'), beforeText);
+    assert.deepEqual(readdirSync(ws).filter((f) => f.endsWith('.tmp')), []);
+
+    const w2 = writeSlotsFileOverrides({
+      workspaceRoot: ws,
+      path: 'single.json',
+      overrides: { schemaVersion: 'pxs-slot-overrides/1', slots: { headgear: { all: { offset: { x: 3, y: 4 } } } } },
+      expectedSha256: w1.ok ? w1.sha256 : undefined,
+    });
+    assert.equal(w2.ok, true);
+    const ino2 = statSync(slotsPath).ino;
+    assert.notEqual(ino2, ino1, 'atomic renameSync must replace the target inode');
+    assert.deepEqual(readdirSync(ws).filter((f) => f.endsWith('.tmp')), []);
   } finally {
     cleanup();
   }

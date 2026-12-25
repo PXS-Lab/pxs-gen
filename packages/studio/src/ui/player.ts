@@ -621,6 +621,47 @@ function pickGearEntry(
   return entries[0]!;
 }
 
+interface SlotOvAll {
+  offset?: { x?: number; y?: number };
+  anchor?: { x?: number; y?: number };
+  layer?: GearLayerOverride;
+}
+interface SlotOvMap {
+  schemaVersion?: string;
+  slots?: Record<string, { all?: SlotOvAll }>;
+  items?: Record<string, { all?: SlotOvAll }>;
+  vfx?: Record<string, VfxRef[]>;
+}
+interface ResolvedGearOv {
+  dx: number;
+  dy: number;
+  ax?: number;
+  ay?: number;
+  layer?: GearLayerOverride;
+}
+
+const asOv = (rig: RigBundle | null | undefined): SlotOvMap | null => {
+  const o = rig?.slotOverrides;
+  return o && typeof o === 'object' && o.schemaVersion === 'pxs-slot-overrides/1' ? (o as SlotOvMap) : null;
+};
+
+const fin = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const layOf = (v: unknown): GearLayerOverride | undefined => (v === 'back' || v === 'front' ? v : undefined);
+
+function resolveGearOv(ov: SlotOvMap | null, entry: GearListEntry): ResolvedGearOv {
+  if (!ov) return { dx: 0, dy: 0 };
+  const slotId = entry.kind === 'hat' ? 'headgear' : (entry.socket === 'hand_R' ? 'hand_R' : (entry.socket || 'weapon'));
+  const sAll = ov.slots?.[slotId]?.all ?? (entry.kind === 'weapon' && slotId === 'hand_R' ? ov.slots?.weapon?.all : undefined);
+  const iAll = ov.items?.[entry.id]?.all;
+  return {
+    dx: fin(sAll?.offset?.x) + fin(iAll?.offset?.x),
+    dy: fin(sAll?.offset?.y) + fin(iAll?.offset?.y),
+    ax: typeof iAll?.anchor?.x === 'number' ? iAll.anchor.x : (typeof sAll?.anchor?.x === 'number' ? sAll.anchor.x : undefined),
+    ay: typeof iAll?.anchor?.y === 'number' ? iAll.anchor.y : (typeof sAll?.anchor?.y === 'number' ? sAll.anchor.y : undefined),
+    layer: layOf(iAll?.layer) ?? layOf(sAll?.layer),
+  };
+}
+
 // shortcut: gear rotation is ignored; all built-in gear declares rotateWithSocket=false. Apply socket angleDeg when a rotating-grip rig ships.
 function buildGearLayer(
   gear: GearItem,
@@ -628,6 +669,7 @@ function buildGearLayer(
   lutName: string,
   fallback: IndexedSprite,
   tweak?: Partial<GearTweakState> | null,
+  ov?: ResolvedGearOv | null,
 ): FrameLayer | null {
   const sprite = gear.sprite;
   if (!sprite || typeof sprite.indices !== 'string') return null;
@@ -635,15 +677,13 @@ function buildGearLayer(
   const pose = socketId ? sockets[socketId] : undefined;
   if (!pose) return null;
   const decoded = decodeLayerSprite(sprite, typeof sprite.transparentIndex === 'number' ? sprite.transparentIndex : -1);
-  const anchorX = gear.anchor && typeof gear.anchor.x === 'number' ? gear.anchor.x : 0;
-  const anchorY = gear.anchor && typeof gear.anchor.y === 'number' ? gear.anchor.y : 0;
-  const offsetX = gear.offset && typeof gear.offset.x === 'number' ? gear.offset.x : 0;
-  const offsetY = gear.offset && typeof gear.offset.y === 'number' ? gear.offset.y : 0;
-  const tweakDx = tweak && typeof tweak.dx === 'number' && Number.isFinite(tweak.dx) ? tweak.dx : 0;
-  const tweakDy = tweak && typeof tweak.dy === 'number' && Number.isFinite(tweak.dy) ? tweak.dy : 0;
-  const layer = (tweak && (tweak.layer === 'back' || tweak.layer === 'front'))
-    ? tweak.layer
-    : (pose.layer ?? (gear.mount === 'headwear' ? 'front' : 'back'));
+  const anchorX = ov?.ax ?? (gear.anchor && typeof gear.anchor.x === 'number' ? gear.anchor.x : 0);
+  const anchorY = ov?.ay ?? (gear.anchor && typeof gear.anchor.y === 'number' ? gear.anchor.y : 0);
+  const offsetX = (gear.offset && typeof gear.offset.x === 'number' ? gear.offset.x : 0) + (ov?.dx ?? 0);
+  const offsetY = (gear.offset && typeof gear.offset.y === 'number' ? gear.offset.y : 0) + (ov?.dy ?? 0);
+  const tweakDx = fin(tweak?.dx);
+  const tweakDy = fin(tweak?.dy);
+  const layer = layOf(tweak?.layer) ?? ov?.layer ?? pose.layer ?? (gear.mount === 'headwear' ? 'front' : 'back');
   return {
     kind: 'gear',
     width: decoded.width,
@@ -733,10 +773,14 @@ function buildVfxLayers(
   lutName: string,
   frameW: number,
   frameH: number,
+  actionId?: string,
+  ov?: SlotOvMap | null,
+  skipVfxId?: string | null,
 ): FrameLayer[] {
   if (!vfxBank || !vfxBank.assets) return [];
   const layers: FrameLayer[] = [];
-  for (const ref of vfxRefsForFrame(action, frameIndex)) {
+  for (const ref of vfxRefsForFrame(action, frameIndex, ov, actionId)) {
+    if (skipVfxId && ref.vfxId === skipVfxId) continue;
     const layer = buildSingleVfxLayer(vfxBank, ref, frameIndex, sockets, lutName, frameW, frameH);
     if (layer) layers.push(layer);
   }
@@ -756,6 +800,7 @@ export function buildFramePlan(rig: RigBundle, options: FramePlanOptions = {}): 
   const outfitIds = Object.keys(view.outfitSource || {});
   const frameDuration = typeof action.frameDurationMs === 'number' && action.frameDurationMs > 0 ? action.frameDurationMs : 180;
   const loop = action.loop !== false;
+  const ov = asOv(rig);
   const weapon = options.showWeapon === true ? pickGearEntry(rig, action, rig.weapons, 'weapon', options.weaponId) : null;
   const headgear = options.showHeadgear === true ? pickGearEntry(rig, action, rig.hats, 'hat', options.hatId) : null;
   const showVfx = options.showVfx === true && Boolean(options.vfxBank);
@@ -766,7 +811,7 @@ export function buildFramePlan(rig: RigBundle, options: FramePlanOptions = {}): 
     const back: FrameLayer[] = [];
     const front: FrameLayer[] = [];
     if (showVfx) {
-      for (const layer of buildVfxLayers(options.vfxBank, action, frameIndex, sockets, lutName, width, height)) {
+      for (const layer of buildVfxLayers(options.vfxBank, action, frameIndex, sockets, lutName, width, height, view.actionName, ov, overlaySpec?.vfxId)) {
         (layer.z === 'front' ? front : back).push(layer);
       }
     }
@@ -792,7 +837,7 @@ export function buildFramePlan(rig: RigBundle, options: FramePlanOptions = {}): 
     for (const gearEntry of [weapon, headgear]) {
       if (!gearEntry) continue;
       const tweak = options.gearTweaks ? options.gearTweaks[gearEntry.id] : null;
-      const layer = buildGearLayer(gearEntry.item, sockets, lutName, strip, tweak);
+      const layer = buildGearLayer(gearEntry.item, sockets, lutName, strip, tweak, resolveGearOv(ov, gearEntry));
       if (layer) (layer.z === 'front' ? front : back).push(layer);
     }
     return { back, front };
@@ -1133,28 +1178,29 @@ export function computeInspectPoints(
   const view = resolveView(rig, options.actionName, options.directionName);
   if (!view) return [];
   const sockets = socketForFrame(view.entry, view.action, options.frameIndex ?? 0);
-  const activeGearSockets = new Map<string, { gearId: string; tweak?: Partial<GearTweakState> }>();
+  const ov = asOv(rig);
+  const activeGearSockets = new Map<string, { gearId: string; ov: ResolvedGearOv; tweak?: Partial<GearTweakState> }>();
   if (options.showWeapon) {
     const w = pickGearEntry(rig, view.action, rig.weapons, 'weapon', options.weaponId);
-    if (w && w.socket) activeGearSockets.set(w.socket, { gearId: w.id, tweak: options.gearTweaks?.[w.id] });
+    if (w && w.socket) activeGearSockets.set(w.socket, { gearId: w.id, ov: resolveGearOv(ov, w), tweak: options.gearTweaks?.[w.id] });
   }
   if (options.showHeadgear) {
     const h = pickGearEntry(rig, view.action, rig.hats, 'hat', options.hatId);
-    if (h && h.socket) activeGearSockets.set(h.socket, { gearId: h.id, tweak: options.gearTweaks?.[h.id] });
+    if (h && h.socket) activeGearSockets.set(h.socket, { gearId: h.id, ov: resolveGearOv(ov, h), tweak: options.gearTweaks?.[h.id] });
   }
   const points: InspectPoint[] = [];
   for (const socketId of Object.keys(sockets)) {
     const pose = sockets[socketId];
     if (!pose) continue;
     const attached = activeGearSockets.get(socketId);
-    const dx = attached?.tweak?.dx ?? 0;
-    const dy = attached?.tweak?.dy ?? 0;
+    const dx = (attached?.ov.dx ?? 0) + (attached?.tweak?.dx ?? 0);
+    const dy = (attached?.ov.dy ?? 0) + (attached?.tweak?.dy ?? 0);
     points.push({
       id: socketId,
       label: socketId,
       x: pose.x + dx,
       y: pose.y + dy,
-      layer: attached?.tweak?.layer ?? (pose.layer === 'back' ? 'back' : 'front'),
+      layer: layOf(attached?.tweak?.layer) ?? attached?.ov.layer ?? (pose.layer === 'back' ? 'back' : 'front'),
       isGear: Boolean(attached),
     });
   }
@@ -1398,8 +1444,16 @@ export function decodeVfxAsset(asset: VfxAsset, lutName: string | undefined, cre
   };
 }
 
-export function vfxRefsForFrame(action: RigAction | null | undefined, frameIndex: number): VfxRef[] {
-  const refs = action && action.taxonomy && Array.isArray(action.taxonomy.vfxRefs) ? action.taxonomy.vfxRefs : [];
+export function vfxRefsForFrame(
+  action: RigAction | null | undefined,
+  frameIndex: number,
+  ov?: SlotOvMap | null,
+  actionId?: string,
+): VfxRef[] {
+  const ovVfx = ov?.vfx;
+  const refs = actionId && ovVfx && Object.hasOwn(ovVfx, actionId) && Array.isArray(ovVfx[actionId])
+    ? ovVfx[actionId]!
+    : (action && action.taxonomy && Array.isArray(action.taxonomy.vfxRefs) ? action.taxonomy.vfxRefs : []);
   return refs.filter((ref) => {
     if (!ref || typeof ref.vfxId !== 'string') return false;
     if (typeof ref.triggerFrame === 'number' && frameIndex < ref.triggerFrame) return false;

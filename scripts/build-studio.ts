@@ -44,7 +44,6 @@ async function minifyInlineStyle(css: string, compatMode: 'preview' | 'studio' |
     charset: 'utf8',
   });
   let out = result.code.trim();
-  // Temporary compat with Wave 15 ui-behavior.test.ts regexes; T3/T4 can remove once views/tests update.
   out = out.replace(/@media\s*\(prefers-reduced-motion:\s*reduce\)/g, '@media (prefers-reduced-motion: reduce)');
   if (compatMode === 'preview') {
     out = out.replace(/\}\s*/g, '}\n').trim();

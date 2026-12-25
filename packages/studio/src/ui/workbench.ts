@@ -705,6 +705,11 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     const prevLut = options.lutName !== undefined ? options.lutName : player.lut;
     const nextOutfit = options.outfitName !== undefined ? options.outfitName : outfitVal;
     const keepScale = options.keepScale !== undefined ? options.keepScale : true;
+    const prevShowWeapon = player.showWeapon;
+    const prevWeaponId = player.weaponId;
+    const prevShowHeadgear = player.showHeadgear;
+    const prevHatId = player.hatId;
+    const prevShowVfx = player.showVfx;
     rig = nextRig;
     outfitVal = nextOutfit;
     vfxId = ''; vfxDx = 0; vfxDy = 0; vfxTrig = 0;
@@ -715,6 +720,19 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     player.setOutlinePreset('none', stageModel.material);
     player.setOnionSkin(onionOn);
     player.setRig(nextRig, { actionName: prevAction, directionName: prevDir, outfitName: nextOutfit, lutName: prevLut, keepScale });
+    const nextWeapons = listWeapons(nextRig);
+    const nextHats = listHats(nextRig);
+    if (prevWeaponId && nextWeapons.some((w) => w.id === prevWeaponId)) {
+      player.setWeaponId(prevWeaponId);
+    } else if (prevShowWeapon && !prevWeaponId && nextWeapons.length > 0) {
+      player.setShowWeapon(true);
+    }
+    if (prevHatId && nextHats.some((h) => h.id === prevHatId)) {
+      player.setHatId(prevHatId);
+    } else if (prevShowHeadgear && !prevHatId && nextHats.length > 0) {
+      player.setShowHeadgear(true);
+    }
+    if (prevShowVfx) player.setShowVfx(true);
     const gList = allGear();
     if (!tweakId || !gList.some((x) => x.id === tweakId)) tweakId = gList.length ? gList[0]!.id : '';
     applyScale(keepScale ? player.scale : computeFitScale(nextRig));

@@ -10,6 +10,7 @@ import {
   buildFramePlan,
   buildIntegrationSnippet,
   computeDrawGeometry,
+  computeInspectPoints,
   computeViewport,
   decodeBase64,
   decodeBase64Text,
@@ -5449,5 +5450,115 @@ test('W17 T2 file-viewer saves slotOverrides + named defaultOutfit, protects R2-
   assert.ok(afterReloadSave.slotOverrides?.vfx, 'slotOverrides written after reload');
   if (altOutfit) {
     assert.equal(afterReloadSave.defaultOutfit, altOutfit, 'named outfit selection persisted alongside slotOverrides');
+  }
+});
+
+test('L3 QC: player renders persisted rig.slotOverrides (slots, items, vfx) with transient precedence and reloadRig preserves equipped gear/VFX', async () => {
+  const baseRig = loadRig(STUDIO_PILOT_RIG_PATH);
+  const actionId = Object.keys(baseRig.actions || {})[0]!;
+  const vfxBank = JSON.parse(readFileSync(VFX_BANK_PATH, 'utf8')) as VfxBank;
+  const vfxId = Object.keys(vfxBank.assets || {})[0]!;
+  const weaponId = Object.keys(baseRig.weapons || {})[0]!;
+  const hatId = Object.keys(baseRig.hats || {})[0]!;
+  assert.ok(actionId && vfxId && weaponId && hatId);
+
+  const baselinePlan = buildFramePlan(baseRig, {
+    actionName: actionId,
+    showWeapon: true,
+    showHeadgear: true,
+    showVfx: true,
+    vfxBank,
+    weaponId,
+    hatId,
+  });
+  const baseGearLayers = baselinePlan.frames[0]!.layers.filter((l) => l.kind === 'gear');
+  assert.equal(baseGearLayers.length, 2);
+  const baseInspect = computeInspectPoints(baseRig, { actionName: actionId, showWeapon: true, showHeadgear: true, weaponId, hatId });
+  const baseWeaponPt = baseInspect.find((p) => p.id === baseRig.weapons![weaponId]!.socket)!;
+
+  const ovRig: RigBundle = {
+    ...baseRig,
+    slotOverrides: {
+      schemaVersion: 'pxs-slot-overrides/1',
+      slots: { weapon_float: { all: { offset: { x: 4, y: -2 }, layer: 'back' } } },
+      items: { [weaponId]: { all: { offset: { x: 3, y: 1 }, layer: 'front' } } },
+      vfx: { [actionId]: [{ vfxId, layer: 'front', triggerFrame: 0, anchor: 'center', offset: { x: 5, y: -3 } }] },
+    },
+  };
+  const ovPlan = buildFramePlan(ovRig, {
+    actionName: actionId,
+    showWeapon: true,
+    showHeadgear: true,
+    showVfx: true,
+    vfxBank,
+    weaponId,
+    hatId,
+  });
+  const ovWeaponLayer = ovPlan.frames[0]!.layers.find((l) => l.kind === 'gear' && l.x === (baseGearLayers[0]!.x ?? 0) + 7);
+  assert.ok(ovWeaponLayer, 'slot + item offsets must sum (4 + 3 = 7)');
+  assert.equal(ovWeaponLayer!.y, (baseGearLayers[0]!.y ?? 0) - 1, 'slot + item y offsets must sum (-2 + 1 = -1)');
+  assert.equal(ovWeaponLayer!.z, 'front', 'item.all.layer overrides slot.all.layer');
+  const ovVfxLayers = ovPlan.frames[0]!.layers.filter((l) => l.kind === 'vfx');
+  assert.equal(ovVfxLayers.length, 1, 'persisted slotOverrides.vfx[actionId] renders when showVfx is true');
+  assert.equal(ovVfxLayers[0]!.z, 'front');
+  const ovInspect = computeInspectPoints(ovRig, { actionName: actionId, showWeapon: true, showHeadgear: true, weaponId, hatId });
+  const ovWeaponPt = ovInspect.find((p) => p.id === baseRig.weapons![weaponId]!.socket)!;
+  assert.equal(ovWeaponPt.x, baseWeaponPt.x + 7, 'inspect crosshair stays aligned with persisted gear offset');
+  assert.equal(ovWeaponPt.y, baseWeaponPt.y - 1);
+  assert.equal(ovWeaponPt.layer, 'front');
+
+  // Transient gearTweaks and vfxOverlay take precedence over persisted slotOverrides.
+  const transientPlan = buildFramePlan(ovRig, {
+    actionName: actionId,
+    showWeapon: true,
+    showHeadgear: true,
+    showVfx: true,
+    vfxBank,
+    weaponId,
+    hatId,
+    gearTweaks: { [weaponId]: { dx: 2, dy: 3, layer: 'back' } },
+    vfxOverlay: { vfxId, socket: 'center', layer: 'back', triggerFrame: 0, dx: 0, dy: 0 },
+  });
+  const trWeapon = transientPlan.frames[0]!.layers.find((l) => l.kind === 'gear' && l.x === (baseGearLayers[0]!.x ?? 0) + 9);
+  assert.ok(trWeapon, 'transient tweak dx adds on top of persisted offset');
+  assert.equal(trWeapon!.y, (baseGearLayers[0]!.y ?? 0) + 2);
+  assert.equal(trWeapon!.z, 'back', 'transient tweak layer overrides persisted layer');
+  const trVfxLayers = transientPlan.frames[0]!.layers.filter((l) => l.kind === 'vfx');
+  assert.equal(trVfxLayers.length, 1, 'transient vfxOverlay replaces same persisted vfxId without duplicating');
+  assert.equal(trVfxLayers[0]!.z, 'back');
+
+  // File-viewer save triggers reloadRig: equipped weapon, headgear, and VFX visibility must be preserved.
+  const file = { name: 'studio.pxsrig', resourceUri: 'antigravity-file://uuid/studio.pxsrig' };
+  let diskText = JSON.stringify(baseRig);
+  const harness = await runFileViewer({
+    rig: baseRig,
+    file,
+    hostContext: { locale: 'en-US', theme: 'dark', 'com.google.antigravity/resources': { write: true } },
+    onRequest(method, params) {
+      if (method === 'resources/read') return { result: fileContentsResult(file.resourceUri, diskText) };
+      if (method === 'com.google.antigravity/resources/write') { diskText = String(params.text); return { result: {} }; }
+      return undefined;
+    },
+  });
+  const el = harness.elements;
+  const wSel = el.get('weapon-select')!;
+  wSel.value = weaponId;
+  wSel.dispatch('change');
+  const hSel = el.get('headgear-select')!;
+  hSel.value = hatId;
+  hSel.dispatch('change');
+  const vfxBtn = el.get('vfx-toggle')!;
+  if (!vfxBtn.hidden) vfxBtn.dispatch('click');
+  const wasVfxOn = vfxBtn.getAttribute('aria-pressed') === 'true';
+
+  el.get('rail-tweak')!.dispatch('click');
+  el.get('wb-tweak-dx-plus')!.dispatch('click');
+  el.get('wb-tweak-save')!.dispatch('click');
+  await harness.flush();
+
+  assert.equal(el.get('weapon-select')!.value, weaponId, 'reloadRig preserves equipped weaponId');
+  assert.equal(el.get('headgear-select')!.value, hatId, 'reloadRig preserves equipped hatId');
+  if (!vfxBtn.hidden && wasVfxOn) {
+    assert.equal(el.get('vfx-toggle')!.getAttribute('aria-pressed'), 'true', 'reloadRig preserves showVfx');
   }
 });

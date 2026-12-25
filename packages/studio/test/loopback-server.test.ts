@@ -117,12 +117,14 @@ test('GET and HEAD serve unified cli-studio.html with zero external URLs and 204
   const page = await rawRequest(server.port, '/');
   assert.equal(page.status, 200);
   assert.equal(page.headers['cache-control'], 'no-store');
+  assert.equal(page.headers['x-content-type-options'], 'nosniff');
   assert.equal(page.headers['access-control-allow-origin'], undefined);
   assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
   assert.equal(/https?:\/\//i.test(page.body), false, 'cli-studio.html must have zero external http(s) URLs');
   assert.ok(page.body.includes('PXSStudioUI'));
   assert.ok(page.body.includes('rig-switcher-btn'));
   assert.ok(page.body.includes('drop-overlay'));
+  assert.ok(page.body.includes('/api/slots?rig='), 'cli-studio.html must probe /api/slots?rig=');
 
   const head = await rawRequest(server.port, '/', { method: 'HEAD' });
   assert.equal(head.status, 200);
@@ -372,6 +374,38 @@ test('rigsDir symlinks are ignored and /api/slots enforces read-only, size caps,
   } finally {
     await live.close();
   }
+});
+
+test('rig-scoped /api/slots probe stays 200 with saved overrides after PUT writes multi-rig store', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'pxs-studio-probe-'));
+  const distDir = await makeDist(root);
+  const slotsFile = join(root, 'slots.json');
+  const server = await createStudioServer({ distDir, port: 0, slotsFile });
+  t.after(async () => {
+    await server.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const initialProbe = await rawRequest(server.port, '/api/slots?rig=side_chibi_64_mvp');
+  assert.equal(initialProbe.status, 200);
+  assert.equal(initialProbe.headers['x-content-type-options'], 'nosniff');
+  assert.deepEqual(JSON.parse(initialProbe.body), { schemaVersion: 'pxs-slot-overrides/1', slots: {} });
+
+  const payload = {
+    schemaVersion: 'pxs-slot-overrides/1',
+    slots: { weapon_float: { all: { offset: { x: 4, y: -2 } } } },
+  };
+  const saved = await rawRequest(server.port, '/api/slots?rig=side_chibi_64_mvp', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(JSON.parse(saved.body), payload);
+
+  const reProbe = await rawRequest(server.port, '/api/slots?rig=side_chibi_64_mvp');
+  assert.equal(reProbe.status, 200, 're-probing after first save must return 200, not 400');
+  assert.deepEqual(JSON.parse(reProbe.body), payload);
 });
 
 test('close is idempotent and stops accepting connections', async (t) => {
