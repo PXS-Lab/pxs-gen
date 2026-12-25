@@ -640,8 +640,8 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
   on(appCollapse, 'click', () => { appManual = true; renderAppearance(); drawInspect(); });
   on(appChip, 'click', () => { appManual = false; renderAppearance(); drawInspect(); });
   on(outfitSel, 'change', () => { if (player) { outfitVal = outfitSel.value || 'base'; applyChange(() => player!.selectOutfit(outfitVal)); } });
-  on(weapSel, 'change', () => { if (player) { const id = weapSel.value || null; applyChange(() => player!.setWeaponId(id)); if (id && drawer === 'tweak') { tweakId = id; renderTweakPanel(); } } });
-  on(hatSel, 'change', () => { if (player && !hatSel.disabled) { const id = hatSel.value || null; applyChange(() => player!.setHatId(id)); if (id && drawer === 'tweak') { tweakId = id; renderTweakPanel(); } } });
+  on(weapSel, 'change', () => { if (player) { const id = weapSel.value || null; applyChange(() => { player!.setWeaponId(id); if (id) tweakId = id; }); } });
+  on(hatSel, 'change', () => { if (player && !hatSel.disabled) { const id = hatSel.value || null; applyChange(() => { player!.setHatId(id); if (id) tweakId = id; }); } });
   on(vfxBtn, 'click', () => { if (player) { player.setShowVfx(!player.showVfx); renderAppearance(); } });
   on(bdDark, 'click', () => { stageModel.setMaterial('darkroom'); applyStageMaterial(); });
   on(bdPaper, 'click', () => { stageModel.setMaterial('paper'); applyStageMaterial(); });

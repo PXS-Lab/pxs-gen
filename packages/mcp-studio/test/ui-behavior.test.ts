@@ -4887,6 +4887,62 @@ test('W16 Spatial Canvas Workbench: Component Tweak (Shiba multi-weapon, nudge, 
   assert.equal(elements.get('rail-tweak-dot')!.hidden, true);
 });
 
+test('W16 Spatial Canvas Workbench: selecting weapon/hat before opening Tweak preserves selection and other slot', async () => {
+  const shibaRig = loadRig(SHIBA_RIG_PATH);
+  const harness = await runStudio({
+    rig: shibaRig,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane', theme: 'dark' },
+    innerWidth: 760,
+  });
+  const { elements } = harness;
+  const wSel = elements.get('weapon-select')!;
+  const hSel = elements.get('headgear-select')!;
+  const tGear = elements.get('wb-tweak-gear')!;
+  assert.equal(elements.get('wb-panel-tweak')!.hidden, true, 'tweak drawer starts closed');
+
+  // Select spirit_bell while drawer is closed, then open Component Tweak.
+  wSel.value = 'spirit_bell';
+  wSel.dispatch('change');
+  await harness.flush();
+  const bellBeforeSig = imageSignature(elements.get('canvas')!.lastSource?.imageData || undefined);
+  assert.equal(wSel.value, 'spirit_bell');
+
+  elements.get('rail-tweak')!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('wb-panel-tweak')!.hidden, false, 'tweak drawer opened');
+  assert.equal(wSel.value, 'spirit_bell', 'Appearance weapon select preserves spirit_bell');
+  assert.equal(tGear.value, 'spirit_bell', 'Tweak target selector syncs to spirit_bell');
+  assert.equal(
+    (JSON.parse(elements.get('wb-tweak-json')!.textContent) as Record<string, unknown>).gear,
+    'spirit_bell',
+    'Delta JSON targets spirit_bell',
+  );
+  assert.equal(
+    imageSignature(elements.get('canvas')!.lastSource?.imageData || undefined),
+    bellBeforeSig,
+    'Opening Tweak does not revert rendered spirit_bell pixels',
+  );
+
+  // Close drawer, also select tiny_crown, then reopen Tweak: both slots remain equipped.
+  elements.get('rail-tweak')!.dispatch('click');
+  assert.equal(elements.get('wb-panel-tweak')!.hidden, true);
+  hSel.value = 'tiny_crown';
+  hSel.dispatch('change');
+  await harness.flush();
+  const bothBeforeSig = imageSignature(elements.get('canvas')!.lastSource?.imageData || undefined);
+  elements.get('rail-tweak')!.dispatch('click');
+  await harness.flush();
+  assert.equal(wSel.value, 'spirit_bell', 'spirit_bell remains equipped when opening Tweak for tiny_crown');
+  assert.equal(hSel.value, 'tiny_crown', 'tiny_crown remains equipped');
+  assert.equal(tGear.value, 'tiny_crown', 'Tweak target selector syncs to most recently selected gear');
+  assert.equal(
+    imageSignature(elements.get('canvas')!.lastSource?.imageData || undefined),
+    bothBeforeSig,
+    'Opening Tweak preserves combined spirit_bell + tiny_crown pixels',
+  );
+});
+
 test('W16 Spatial Canvas Workbench: Onion Skin, Review Overlay (>=4x grid + outer leader labels + baseline), and PNG strip export (1x/2x/4x)', async () => {
   const harness = await runFileViewer({
     rig: loadRig(SIDE_CHIBI_RIG_PATH),
