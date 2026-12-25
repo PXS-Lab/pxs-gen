@@ -300,7 +300,7 @@
   ev(detailsClose, 'click', function () { detailsPopover.close(); renderOverlays(); });
   ev(codeToggle, 'click', function () { detailsPopover.close(); codeDrawer.toggle(); renderOverlays(); });
   ev(codeClose, 'click', function () { codeDrawer.close(); renderOverlays(); });
-  Object.keys(codeTabs).forEach(function (id) { ev(codeTabs[id], 'click', function () { codeDrawer.selectTab(id); renderCode(); }); });
+  Object.keys(codeTabs).forEach(function (id) { ev(codeTabs[id], 'click', function () { codeDrawer.setTab(id); renderCode(); }); });
   ev(codeCopy, 'click', function () {
     UI.copyTextWithFallback(codeSnippet.textContent || '').then(function (r) {
       codeStatus.textContent = r === 'unavailable' ? '' : t('copied');

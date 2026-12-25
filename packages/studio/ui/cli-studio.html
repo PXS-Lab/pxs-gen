@@ -549,7 +549,7 @@
   ev(detailsClose, 'click', () => { detailsPopover.close(); renderOverlays(); });
   ev(codeToggle, 'click', () => { detailsPopover.close(); codeDrawer.toggle(); renderOverlays(); });
   ev(codeClose, 'click', () => { codeDrawer.close(); renderOverlays(); });
-  for (const [id, btn] of Object.entries(codeTabs)) ev(btn, 'click', () => { codeDrawer.selectTab(id); renderCode(); });
+  for (const [id, btn] of Object.entries(codeTabs)) ev(btn, 'click', () => { codeDrawer.setTab(id); renderCode(); });
   ev(codeCopy, 'click', async () => {
     const r = await UI.copyTextWithFallback(codeSnippet.textContent || '');
     codeStatus.textContent = r === 'unavailable' ? '' : t('copied');
