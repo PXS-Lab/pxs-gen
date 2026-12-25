@@ -12,7 +12,9 @@
     margin: 0;
     padding: 0;
     width: 100%;
+    height: 100%;
     background: transparent;
+    overflow: hidden;
   }
   body {
     font-family: var(--font-sans);
@@ -21,12 +23,8 @@
     font-size: 12px;
     line-height: 1.45;
   }
-  button, select, input { font-family: inherit; }
-  button:disabled, select:disabled { cursor: not-allowed; opacity: 0.42; }
-  .pxs-btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--line-strong); }
-  .pxs-btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-  .pxs-btn-primary { font-weight: 600; }
-  .pxs-btn-outline:hover:not(:disabled) { border-color: var(--accent); }
+  button, input { font-family: inherit; }
+  button:disabled, input:disabled { cursor: not-allowed; opacity: 0.42; }
 
   #card {
     position: relative;
@@ -34,6 +32,7 @@
     flex-direction: column;
     width: 100%;
     max-width: 420px;
+    height: 346px;
     margin: 0;
     background: var(--shell);
     color: var(--ink);
@@ -41,92 +40,43 @@
     border-radius: var(--r-lg);
     overflow: hidden;
   }
+
   .inline-header {
     height: 36px;
-    padding: 0 12px;
+    flex: 0 0 36px;
+    padding: 0 8px 0 12px;
     border-bottom: 1px solid var(--line);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    flex-shrink: 0;
   }
-  .header-left { min-width: 0; display: flex; align-items: center; gap: 8px; flex: 1 1 auto; }
-  #rig-title { font-size: 13px; font-weight: 600; min-width: 0; }
-  #status { font-size: 11px; color: var(--ink-2); }
+  .header-left { min-width: 0; flex: 1 1 auto; display: flex; align-items: center; gap: 8px; }
+  #rig-title { font-size: 12.5px; font-weight: 600; min-width: 0; }
+  #status { font-size: 11px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #status.error { color: var(--danger); }
-  .header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-  .header-btn { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; white-space: nowrap; }
 
-  .inline-stage { height: 228px; flex-shrink: 0; border-bottom: 1px solid var(--line); }
-  #canvas {
-    position: relative;
-    z-index: 2;
-    display: block;
-    width: auto;
-    height: auto;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-  }
-  .stage-tl { top: 8px; left: 8px; }
-  .stage-tr { top: 8px; right: 8px; }
-  .stage-bl { bottom: 8px; left: 8px; }
-  .stage-br { bottom: 8px; right: 8px; padding: 0 8px; height: 28px; font-size: 11px; color: var(--float-ink); }
-  .stage-transport { opacity: 0.92; transition: opacity var(--dur-btn) var(--ease); }
-  .inline-stage:hover .stage-transport, .inline-stage:focus-within .stage-transport { opacity: 1; }
-  .bd-swatch { width: 14px; height: 14px; border-radius: 50%; display: block; border: 1px solid var(--float-line); }
-  .bd-darkroom { background: radial-gradient(circle at 35% 35%, var(--darkroom-center), var(--darkroom-edge)); }
-  .bd-paper { background: radial-gradient(circle at 35% 35%, var(--paper-center), var(--paper-edge)); }
-  .bd-alpha {
-    background-color: var(--alpha-a);
-    background-image: linear-gradient(45deg, var(--alpha-b) 25%, transparent 25%), linear-gradient(-45deg, var(--alpha-b) 25%, transparent 25%);
-    background-size: 6px 6px;
-  }
-  .zoom-btn, .transport-btn {
+  .motion-wrap { position: relative; display: inline-flex; align-items: center; flex-shrink: 0; }
+  .action-pill {
     height: 24px;
-    min-width: 24px;
-    padding: 0 4px;
-    border: 0;
-    border-radius: var(--r-xs);
-    background: transparent;
-    color: var(--float-ink);
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: background-color var(--dur-btn) var(--ease), color var(--dur-btn) var(--ease);
+    padding: 0 8px;
+    font-size: 11px;
+    font-weight: 500;
+    gap: 4px;
+    border-radius: var(--r-pill);
   }
-  .zoom-btn:hover, .transport-btn:hover { background: var(--surface-hover); }
-  .zoom-readout { font-family: var(--font-mono); font-weight: 400; min-width: 32px; font-variant-numeric: tabular-nums; }
-  #play { min-width: 44px; font-weight: 400; font-size: 11px; }
-  #flip[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
-  #frame-label { font-size: 11px; font-variant-numeric: tabular-nums; }
-
-  .inline-controls {
-    position: relative;
-    padding: 8px 12px;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 4px 8px;
-    border-bottom: 1px solid var(--line);
-  }
-  .control-item { position: relative; display: inline-flex; align-items: center; }
-  .inline-controls .picker-btn { height: 28px; padding: 0 8px; font-weight: 400; gap: 8px; }
-  .action-static { cursor: default; height: 28px; color: var(--ink); }
+  .action-static { cursor: default; color: var(--ink-2); }
   .action-menu {
     position: absolute;
     top: calc(100% + 4px);
     left: 0;
     z-index: 30;
-    width: 216px;
-    max-height: 256px;
+    width: 204px;
+    max-height: 232px;
     overflow-y: auto;
     padding: 4px;
   }
-  .menu-group-label { padding: 4px 8px 4px; font-size: 11px; font-weight: 600; color: var(--ink-3); }
+  .menu-group-label { padding: 4px 8px; font-size: 11px; font-weight: 600; color: var(--ink-3); }
   .menu-item {
     display: flex;
     width: 100%;
@@ -145,57 +95,170 @@
   .menu-item:hover { background: var(--surface-hover); }
   .menu-item[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
 
-  .pxs-select {
-    height: 28px;
+  .code-btn {
+    height: 26px;
     padding: 0 8px;
-    border-radius: var(--r-sm);
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--ink);
-    font-size: 12px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink-2);
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .code-btn:hover:not(:disabled) { background: var(--surface); color: var(--ink); }
+
+  .inline-stage {
+    height: 264px;
+    flex: 0 0 264px;
+    position: relative;
+  }
+  #canvas {
+    position: relative;
+    z-index: 2;
+    display: block;
+    width: auto;
+    height: auto;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  .bd-cycle {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 6;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: var(--r-pill);
+    background: var(--float-bg);
+    border: 1px solid var(--float-line);
+    backdrop-filter: blur(8px);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
     transition: border-color var(--dur-btn) var(--ease), background-color var(--dur-btn) var(--ease);
   }
-  .pxs-select:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-hover); }
+  .bd-cycle:hover { border-color: var(--accent-ring); }
+  .bd-swatch { width: 14px; height: 14px; border-radius: 50%; display: block; border: 1px solid var(--float-line); }
+  .bd-darkroom { background: radial-gradient(circle at 35% 35%, var(--darkroom-center), var(--darkroom-edge)); }
+  .bd-paper { background: radial-gradient(circle at 35% 35%, var(--paper-center), var(--paper-edge)); }
+  .bd-alpha {
+    background-color: var(--alpha-a);
+    background-image: linear-gradient(45deg, var(--alpha-b) 25%, transparent 25%), linear-gradient(-45deg, var(--alpha-b) 25%, transparent 25%);
+    background-size: 6px 6px;
+  }
 
-  .palette-row { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-  .palette-btn { height: 28px; padding: 0 6px; }
+  .stage-transport {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    z-index: 6;
+    height: 28px;
+    padding: 0 4px;
+    border-radius: var(--r-pill);
+    background: var(--float-bg);
+    border: 1px solid var(--float-line);
+    backdrop-filter: blur(8px);
+    color: var(--float-ink);
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    opacity: 0.90;
+    transition: opacity var(--dur-btn) var(--ease);
+  }
+  .inline-stage:hover .stage-transport,
+  .inline-stage:focus-within .stage-transport { opacity: 1; }
+  .t-btn {
+    height: 22px;
+    min-width: 24px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--r-pill);
+    background: transparent;
+    color: var(--float-ink);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color var(--dur-btn) var(--ease), color var(--dur-btn) var(--ease);
+  }
+  .t-btn:hover { background: var(--surface-hover); }
+  #flip[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+  #dir-cycle { font-family: var(--font-mono); font-size: 10px; font-weight: 600; min-width: 26px; }
 
-  .layer-row { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-  .pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); display: inline-block; }
-  .layer-pill[aria-pressed="true"] .pill-dot { background: var(--accent); }
-  .headgear-reason { flex-basis: 100%; font-size: 11px; color: var(--ink-2); }
+  .frame-badge {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    z-index: 5;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: var(--r-pill);
+    background: var(--float-bg);
+    border: 1px solid var(--float-line);
+    backdrop-filter: blur(8px);
+    color: var(--float-ink);
+    font-size: 10.5px;
+    display: inline-flex;
+    align-items: center;
+    pointer-events: none;
+    opacity: 0.85;
+  }
 
   .inline-footer {
+    height: 44px;
+    flex: 0 0 44px;
+    padding: 0 10px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 8px;
     position: relative;
-    flex-shrink: 0;
-    padding: 8px 12px;
+    background: var(--shell);
+  }
+  .inline-footer .pxs-btn { height: 28px; flex-shrink: 0; padding: 0 10px; }
+  #feedback-status {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 10.5px;
+    color: var(--ok);
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #feedback-status.error { color: var(--danger); }
+
+  .refine-composer {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: calc(100% + 8px);
+    z-index: 20;
+    padding: 8px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
   }
-  .copilot-actions { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; min-height: 28px; }
-  .copilot-actions .pxs-btn { height: 28px; flex-shrink: 0; padding: 0 9px; }
-  .copilot-actions .layer-row { margin-left: auto; flex-shrink: 0; flex-wrap: nowrap; gap: 3px; }
-  .copilot-actions .layer-pill { padding: 0 6px; }
-  #feedback-status { font-size: 11px; color: var(--ink-2); min-width: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .refine-composer { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 8px); z-index: 20; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
   .refine-chips { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; }
-  .refine-chip { height: 28px; font-size: 11px; transition: background-color var(--dur-cell) var(--ease), color var(--dur-cell) var(--ease), border-color var(--dur-cell) var(--ease); }
+  .refine-chip { height: 24px; padding: 0 8px; font-size: 11px; }
   .refine-input-row { display: flex; align-items: center; gap: 4px; }
   #refine-input { flex: 1 1 auto; min-width: 0; }
   #refine-input.invalid { border-color: var(--danger); }
 
   #overlay-scrim { position: absolute; inset: 0; z-index: 18; background: transparent; }
-  .details-popover, .code-drawer {
+  .code-drawer {
     position: absolute;
     left: 8px;
     right: 8px;
-    top: 44px;
+    top: 40px;
     z-index: 20;
     display: flex;
     flex-direction: column;
-    max-height: 320px;
+    max-height: 294px;
     overflow: hidden;
   }
   .popover-head {
@@ -208,26 +271,25 @@
     gap: 8px;
     flex-shrink: 0;
   }
-  .popover-title { font-size: 14px; font-weight: 600; }
   .popover-close { width: 26px; height: 26px; padding: 0; font-size: 14px; font-weight: 400; }
-  .popover-body { padding: 8px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-  .spec-grid { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; }
-  .spec-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 4px 0; border-bottom: 1px solid var(--line); }
-  .spec-key { font-size: 11px; color: var(--ink-2); }
-  .spec-val { font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--ink); overflow-wrap: anywhere; }
-  .shortcuts-title { font-size: 11px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
-  .shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 11px; color: var(--ink-2); }
-  .kbd { font-family: var(--font-mono); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xs); padding: 0 4px; }
-
   .code-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-  .code-tab { height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font-size: 12px; cursor: pointer; transition: background-color var(--dur-btn) var(--ease), color var(--dur-btn) var(--ease), border-color var(--dur-btn) var(--ease); }
+  .code-tab {
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--ink-2);
+    font-size: 11.5px;
+    cursor: pointer;
+    transition: background-color var(--dur-btn) var(--ease), color var(--dur-btn) var(--ease), border-color var(--dur-btn) var(--ease);
+  }
   .code-tab[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-ring); }
   .code-meta { padding: 4px 12px 0; font-size: 11px; color: var(--ink-3); }
   #code-path { font-size: 11px; color: var(--ink-2); display: block; }
   .code-body { padding: 8px 12px; overflow-y: auto; }
-  #code-snippet { display: block; max-height: 136px; overflow: auto; margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  #code-snippet { display: block; max-height: 132px; overflow: auto; margin: 0; font-size: 11px; }
   .code-foot { padding: 0 12px 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .rel-note { font-size: 11px; color: var(--ink-3); }
   #code-status { font-size: 11px; color: var(--ink-2); }
 </style>
 </head>
@@ -236,57 +298,30 @@
   <header class="inline-header">
     <div class="header-left">
       <strong id="rig-title" class="pxs-truncate" translate="no">PXS Rig</strong>
+      <div id="motion-group" class="motion-wrap" hidden>
+        <button id="action-toggle" type="button" class="pxs-btn action-pill" aria-haspopup="listbox" aria-expanded="false" aria-controls="action-menu">Idle</button>
+        <span id="action-static" class="pxs-pill action-pill action-static" translate="no" hidden></span>
+        <div id="action-menu" class="pxs-popover action-menu" role="listbox" hidden></div>
+      </div>
       <span id="status" role="status" aria-live="polite"></span>
     </div>
-    <div class="header-actions">
-      <button id="details-toggle" type="button" class="pxs-btn pxs-btn-ghost header-btn" aria-expanded="false" aria-controls="details-popover">ⓘ Details</button>
-      <button id="code-toggle" type="button" class="pxs-btn header-btn" aria-expanded="false" aria-controls="code-drawer">Get Code</button>
-    </div>
+    <button id="code-toggle" type="button" class="pxs-btn pxs-btn-ghost code-btn" aria-expanded="false" aria-controls="code-drawer">Get Code</button>
   </header>
 
   <div id="stage" class="pxs-stage inline-stage" data-backdrop="darkroom">
     <div id="stage-rig-wrap" class="pxs-stage-rig-wrap">
-      <canvas id="canvas" class="pxs-canvas" width="128" height="160" aria-label="PXS-Rig character canvas"></canvas>
+      <canvas id="canvas" class="pxs-canvas" width="192" height="240" aria-label="PXS-Rig character canvas"></canvas>
       <div class="pxs-ground-line" aria-hidden="true"></div>
     </div>
-    <div id="backdrop-group" class="pxs-float stage-tl" role="group">
-      <button id="backdrop-darkroom" type="button" class="pxs-backdrop-btn" data-material="darkroom" aria-pressed="true" title="Darkroom"><span class="bd-swatch bd-darkroom" aria-hidden="true"></span></button>
-      <button id="backdrop-paper" type="button" class="pxs-backdrop-btn" data-material="paper" aria-pressed="false" title="Warm paper"><span class="bd-swatch bd-paper" aria-hidden="true"></span></button>
-      <button id="backdrop-alpha" type="button" class="pxs-backdrop-btn" data-material="alpha" aria-pressed="false" title="Alpha grid"><span class="bd-swatch bd-alpha" aria-hidden="true"></span></button>
+    <button id="backdrop-cycle" type="button" class="bd-cycle" data-material="darkroom" aria-label="Darkroom backdrop" title="Darkroom backdrop">
+      <span id="backdrop-swatch" class="bd-swatch bd-darkroom" aria-hidden="true"></span>
+    </button>
+    <div id="transport-capsule" class="stage-transport" role="group" aria-label="Playback">
+      <button id="play" type="button" class="t-btn" aria-label="Pause">Pause</button>
+      <button id="flip" type="button" class="t-btn" aria-pressed="false" aria-label="Flip horizontal">⇋</button>
+      <button id="dir-cycle" type="button" class="t-btn" translate="no" hidden>S</button>
     </div>
-    <div id="zoom-group" class="pxs-float stage-tr" role="group" aria-label="Zoom">
-      <button id="zoom-out" type="button" class="zoom-btn" aria-label="Zoom out">−</button>
-      <button id="zoom-auto" type="button" class="zoom-btn zoom-readout" title="Auto fit"><span id="zoom-label" class="pxs-mono">2×</span></button>
-      <button id="zoom-in" type="button" class="zoom-btn" aria-label="Zoom in">+</button>
-    </div>
-    <div class="pxs-float stage-bl stage-transport" role="group" aria-label="Playback">
-      <button id="prev-frame" type="button" class="transport-btn" title="←">←</button>
-      <button id="play" type="button" class="transport-btn" aria-label="Pause">Pause</button>
-      <button id="step" type="button" class="transport-btn" title="→">→</button>
-      <button id="flip" type="button" class="transport-btn" aria-pressed="false">⇋</button>
-    </div>
-    <div class="pxs-float stage-br stage-transport">
-      <span id="frame-label" class="pxs-mono" translate="no">Frame 1 / 4</span>
-    </div>
-  </div>
-
-  <div id="controls" class="inline-controls">
-    <div id="motion-group" class="control-item">
-      <button id="action-toggle" type="button" class="pxs-btn picker-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="action-menu">Idle</button>
-      <span id="action-static" class="pxs-pill action-static" translate="no" hidden></span>
-      <div id="action-menu" class="pxs-popover action-menu" role="listbox" hidden></div>
-    </div>
-
-    <div id="direction-group" class="control-item" hidden>
-      <div id="compass" class="pxs-compass" role="group"></div>
-    </div>
-
-    <div id="palette-group" class="palette-row" role="group"></div>
-
-    <div id="outfit-group" class="control-item" hidden>
-      <select id="outfit" class="pxs-select" aria-label="Outfit"></select>
-    </div>
-
+    <span id="frame-label" class="frame-badge pxs-mono" translate="no">Frame 1 / 1</span>
   </div>
 
   <footer class="inline-footer">
@@ -303,31 +338,12 @@
         <button id="refine-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
       </div>
     </div>
-    <div class="copilot-actions">
-      <button id="use-in-project" type="button" class="pxs-btn pxs-btn-primary">Use in Project</button>
-      <button id="refine-toggle" type="button" class="pxs-btn" aria-expanded="false" aria-controls="refine-composer">Refine…</button>
-      <span id="feedback-status" role="status" aria-live="polite"></span>
-      <div id="layer-group" class="layer-row">
-        <button id="weapon-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" hidden><span class="pill-dot" aria-hidden="true"></span><span id="weapon-label">Weapon</span></button>
-        <button id="headgear-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" title="" hidden><span class="pill-dot" aria-hidden="true"></span><span id="headgear-label">Headgear</span></button>
-        <button id="vfx-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" title="" hidden><span class="pill-dot" aria-hidden="true"></span><span id="vfx-label">VFX</span></button>
-      </div>
-      <span id="headgear-reason" class="headgear-reason" hidden></span>
-    </div>
+    <button id="use-in-project" type="button" class="pxs-btn pxs-btn-primary">Use in Project</button>
+    <button id="refine-toggle" type="button" class="pxs-btn" aria-expanded="false" aria-controls="refine-composer">Refine…</button>
+    <span id="feedback-status" role="status" aria-live="polite"></span>
   </footer>
 
   <div id="overlay-scrim" hidden></div>
-
-  <div id="details-popover" class="pxs-popover details-popover" role="dialog" aria-labelledby="details-title" hidden>
-    <div class="popover-head">
-      <strong id="details-title" class="popover-title">Specs</strong>
-      <button id="details-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
-    </div>
-    <div class="popover-body">
-      <dl id="details-specs" class="spec-grid"></dl>
-      <div id="details-shortcuts"></div>
-    </div>
-  </div>
 
   <div id="code-drawer" class="pxs-popover code-drawer" role="dialog" aria-label="Get Code" hidden>
     <div class="popover-head">
@@ -353,7 +369,7 @@
 
   const UI = PXSStudioUI;
   const DEFAULT_RIG_ID = 'side_chibi_64_mvp';
-  const VFX_BANK = null;
+  const CARD_HEIGHT = 346;
 
   const els = {
     card: document.getElementById('card'),
@@ -361,38 +377,17 @@
     title: document.getElementById('rig-title'),
     status: document.getElementById('status'),
     stage: document.getElementById('stage'),
-    backdropGroup: document.getElementById('backdrop-group'),
-    backdropDarkroom: document.getElementById('backdrop-darkroom'),
-    backdropPaper: document.getElementById('backdrop-paper'),
-    backdropAlpha: document.getElementById('backdrop-alpha'),
-    zoomGroup: document.getElementById('zoom-group'),
-    zoomOut: document.getElementById('zoom-out'),
-    zoomAuto: document.getElementById('zoom-auto'),
-    zoomIn: document.getElementById('zoom-in'),
-    zoomLabel: document.getElementById('zoom-label'),
-    prevFrame: document.getElementById('prev-frame'),
+    backdropCycle: document.getElementById('backdrop-cycle'),
+    backdropSwatch: document.getElementById('backdrop-swatch'),
     play: document.getElementById('play'),
-    step: document.getElementById('step'),
     flip: document.getElementById('flip'),
+    dirCycle: document.getElementById('dir-cycle'),
     frameLabel: document.getElementById('frame-label'),
     motionGroup: document.getElementById('motion-group'),
     actionToggle: document.getElementById('action-toggle'),
     actionStatic: document.getElementById('action-static'),
     actionMenu: document.getElementById('action-menu'),
-    directionGroup: document.getElementById('direction-group'),
-    compass: document.getElementById('compass'),
-    paletteGroup: document.getElementById('palette-group'),
-    outfitGroup: document.getElementById('outfit-group'),
-    outfit: document.getElementById('outfit'),
-    weaponToggle: document.getElementById('weapon-toggle'),
-    weaponLabel: document.getElementById('weapon-label'),
-    headgearToggle: document.getElementById('headgear-toggle'),
-    headgearLabel: document.getElementById('headgear-label'),
-    vfxToggle: document.getElementById('vfx-toggle'),
-    vfxLabel: document.getElementById('vfx-label'),
-    headgearReason: document.getElementById('headgear-reason'),
     refineComposerEl: document.getElementById('refine-composer'),
-    refineTags: document.getElementById('refine-tags'),
     refineInput: document.getElementById('refine-input'),
     refineSend: document.getElementById('refine-send'),
     refineClose: document.getElementById('refine-close'),
@@ -400,12 +395,6 @@
     refineToggle: document.getElementById('refine-toggle'),
     feedbackStatus: document.getElementById('feedback-status'),
     scrim: document.getElementById('overlay-scrim'),
-    detailsToggle: document.getElementById('details-toggle'),
-    detailsPopover: document.getElementById('details-popover'),
-    detailsTitle: document.getElementById('details-title'),
-    detailsClose: document.getElementById('details-close'),
-    detailsSpecs: document.getElementById('details-specs'),
-    detailsShortcuts: document.getElementById('details-shortcuts'),
     codeToggle: document.getElementById('code-toggle'),
     codeDrawerEl: document.getElementById('code-drawer'),
     codeTabs: {
@@ -425,7 +414,7 @@
   const t = (key, vars) => i18n.t(key, vars);
   const stageModel = UI.createStageModel({ theme: 'dark' });
   const codeDrawer = UI.createCodeDrawer();
-  const detailsPopover = UI.createDetailsPopover();
+  const bridge = UI.createBridge({ window: window });
   let player = null;
   let lastFrame = { index: 0, count: 1 };
 
@@ -433,11 +422,9 @@
     rig: null,
     source: null,
     fileName: null,
-    bytes: null,
     actionName: null,
     directionKey: null,
     lut: 'original',
-    outfit: '',
     actionMenuOpen: false,
     canMessage: false,
     sending: false,
@@ -450,14 +437,14 @@
     loaded: false,
   };
 
-  const bridge = UI.createBridge({ window: window });
-
   function sendSizeChanged() {
-    const rect = els.card && typeof els.card.getBoundingClientRect === 'function' ? els.card.getBoundingClientRect() : { width: 420, height: 356 };
+    const rect = els.card && typeof els.card.getBoundingClientRect === 'function'
+      ? els.card.getBoundingClientRect()
+      : { width: 420, height: CARD_HEIGHT };
     const docClientHeight = document.documentElement && typeof document.documentElement.clientHeight === 'number'
       ? document.documentElement.clientHeight
       : 0;
-    bridge.sendSizeChanged(rect.width || 420, Math.max(rect.height || 0, docClientHeight) || 356);
+    bridge.sendSizeChanged(rect.width || 420, Math.max(rect.height || 0, docClientHeight) || CARD_HEIGHT);
   }
 
   let sizeRaf = 0;
@@ -472,14 +459,6 @@
   function setStatus(text, isError) {
     els.status.textContent = text || '';
     els.status.classList.toggle('error', Boolean(isError));
-  }
-
-  function setAttr(el, name, value) {
-    if (el && typeof el.setAttribute === 'function') el.setAttribute(name, String(value));
-  }
-
-  function clearNode(node) {
-    if (node) node.replaceChildren();
   }
 
   function currentOutfitId() {
@@ -530,7 +509,7 @@
     const dirPart = input.direction ? ' direction=' + UI.sanitizeIdentifier(input.direction, 16) : '';
     const palette = UI.sanitizeIdentifier(input.palette, 64) || 'original';
     const outfit = UI.sanitizeIdentifier(currentOutfitId() || 'none', 64) || 'none';
-    const scale = Math.max(1, Math.min(8, Math.round(Number(input.scale) || 1)));
+    const scale = UI.clampZoom(Number(input.scale) || 1);
     return 'Use in Project: rigId=' + rigId + ' path=' + srcRef
       + ' action=' + action + dirPart + ' palette=' + palette + ' outfit=' + outfit + ' scale=' + scale
       + ' — embed a <pxs-rig> element with src="' + srcRef + '" or call mountRig(canvas, bundle, options) with these settings.';
@@ -549,28 +528,27 @@
     return bridge.request('ui/message', UI.buildUserMessagePayload(text));
   }
 
-  function setFeedback(text) {
+  function setFeedback(text, isError) {
     els.feedbackStatus.textContent = text;
     els.feedbackStatus.title = text;
+    els.feedbackStatus.classList.toggle('error', Boolean(isError));
   }
 
   const sentLabel = () => (i18n.locale === 'zh-CN' ? '已发送到对话' : 'Sent to chat.');
   const sendingLabel = () => (i18n.locale === 'zh-CN' ? '发送中…' : 'Sending…');
-  const failLabel = (error) => {
-    const prefix = i18n.locale === 'zh-CN' ? '发送失败：' : 'Failed to send: ';
-    return prefix + (error && error.message ? error.message : String(error || 'unknown error'));
-  };
+  const failLabel = (error) => (i18n.locale === 'zh-CN' ? '发送失败：' : 'Failed to send: ')
+    + (error && error.message ? error.message : String(error || 'unknown error'));
 
   async function sendPrimaryText(text) {
     if (!state.canMessage || state.sending || !text) return;
     state.sending = true;
     updateChatAvailability();
-    setFeedback(sendingLabel());
+    setFeedback(sendingLabel(), false);
     try {
       await sendUiMessage(text);
-      setFeedback(sentLabel());
+      setFeedback(sentLabel(), false);
     } catch (error) {
-      setFeedback(failLabel(error));
+      setFeedback(failLabel(error), true);
     } finally {
       state.sending = false;
       updateChatAvailability();
@@ -598,12 +576,12 @@
     els.refineInput.classList.toggle('invalid', false);
     state.sending = true;
     updateChatAvailability();
-    setFeedback(sendingLabel());
+    setFeedback(sendingLabel(), false);
     try {
       await composer.submit(context);
-      setFeedback(sentLabel());
+      setFeedback(sentLabel(), false);
     } catch (error) {
-      setFeedback(failLabel(error));
+      setFeedback(failLabel(error), true);
     } finally {
       state.sending = false;
       updateChatAvailability();
@@ -612,11 +590,23 @@
     }
   }
 
-  function updatePlayLabel() {
+  function updateTransportLabels() {
     if (!player) return;
-    els.play.textContent = player.playing ? t('pause') : t('play');
-    els.play.setAttribute('aria-label', player.playing ? t('pause') : t('play'));
+    const playText = player.playing ? t('pause') : t('play');
+    els.play.textContent = playText;
+    els.play.setAttribute('aria-label', playText);
     els.flip.setAttribute('aria-pressed', String(Boolean(player.flipped)));
+    els.flip.setAttribute('aria-label', t('flip'));
+    els.flip.title = t('flip');
+    const dirs = player.directions ? player.directions() : [];
+    const multi = dirs.length > 1;
+    els.dirCycle.hidden = !multi;
+    if (multi) {
+      const cur = player.directionKey || dirs[0];
+      els.dirCycle.textContent = cur;
+      els.dirCycle.setAttribute('aria-label', t('direction') + ' ' + cur);
+      els.dirCycle.title = t('direction') + ': ' + cur;
+    }
   }
 
   function onPlayerFrame(index, count) {
@@ -635,19 +625,13 @@
         })
       : undefined;
     UI.applyStageToElement(els.stage, stageModel.material, baseline);
-    const current = stageModel.material;
-    const map = [
-      [els.backdropDarkroom, 'darkroom', 'bdDarkroom'],
-      [els.backdropPaper, 'paper', 'bdPaper'],
-      [els.backdropAlpha, 'alpha', 'bdAlpha'],
-    ];
-    for (const [btn, mat, key] of map) {
-      btn.setAttribute('aria-pressed', String(current === mat));
-      btn.setAttribute('aria-label', t(key));
-      btn.title = t(key);
-    }
-    els.backdropGroup.setAttribute('aria-label', t('backdrop'));
-    setAttr(els.zoomLabel, 'aria-label', t('zoomAuto'));
+    const mat = stageModel.material;
+    const key = mat === 'paper' ? 'bdPaper' : (mat === 'alpha' ? 'bdAlpha' : 'bdDarkroom');
+    const label = t(key);
+    els.backdropCycle.setAttribute('data-material', mat);
+    els.backdropCycle.setAttribute('aria-label', label);
+    els.backdropCycle.title = label + ' (B)';
+    els.backdropSwatch.className = 'bd-swatch bd-' + mat;
   }
 
   function renderActionControl() {
@@ -666,6 +650,7 @@
     } else {
       els.actionToggle.hidden = true;
       els.actionStatic.hidden = true;
+      state.actionMenuOpen = false;
     }
     els.motionGroup.hidden = motion.kind === 'hidden';
     renderActionMenu(motion);
@@ -673,10 +658,11 @@
 
   function renderActionMenu(motionModel) {
     const motion = motionModel || UI.buildMotionModel(state.rig, { actionName: state.actionName, locale: i18n.locale });
-    els.actionMenu.hidden = !state.actionMenuOpen || motion.kind !== 'menu';
-    els.actionToggle.setAttribute('aria-expanded', String(state.actionMenuOpen && motion.kind === 'menu'));
-    clearNode(els.actionMenu);
-    if (!state.actionMenuOpen || motion.kind !== 'menu') return;
+    const open = state.actionMenuOpen && motion.kind === 'menu';
+    els.actionMenu.hidden = !open;
+    els.actionToggle.setAttribute('aria-expanded', String(open));
+    els.actionMenu.replaceChildren();
+    if (!open || motion.kind !== 'menu') return;
     els.actionMenu.setAttribute('aria-label', t('motion'));
     for (const group of motion.groups) {
       if (motion.grouped) {
@@ -703,154 +689,6 @@
     }
   }
 
-  function renderDirectionControl() {
-    const gating = UI.buildCapabilityGating(state.rig, {
-      actionName: state.actionName,
-      directionName: state.directionKey,
-      outfitName: state.outfit || undefined,
-      locale: i18n.locale,
-    });
-    const dirs = player ? player.directions() : gating.direction.available;
-    const model = UI.buildCompassModel(dirs, player ? player.directionKey : state.directionKey);
-    els.directionGroup.hidden = model.hidden;
-    els.compass.setAttribute('aria-label', t('direction'));
-    if (model.hidden) {
-      clearNode(els.compass);
-      return;
-    }
-    const existing = els.compass.children || [];
-    if (existing.length !== model.cells.length) clearNode(els.compass);
-    for (let i = 0; i < model.cells.length; i++) {
-      const cell = model.cells[i];
-      let node = els.compass.children[i] || null;
-      if (cell.center || cell.key === null) {
-        if (!node || node.tagName !== 'SPAN') {
-          const dot = document.createElement('span');
-          dot.className = 'pxs-compass-center';
-          dot.setAttribute('aria-hidden', 'true');
-          if (node) els.compass.replaceChild(dot, node); else els.compass.appendChild(dot);
-          node = dot;
-        }
-        continue;
-      }
-      let btn = node && node.tagName === 'BUTTON' ? node : null;
-      if (!btn) {
-        btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'pxs-compass-cell';
-        const key = cell.key;
-        btn.addEventListener('click', () => {
-          if (!btn.disabled) applyPlayerChange(() => player.selectDirection(key));
-        });
-        if (node) els.compass.replaceChild(btn, node); else els.compass.appendChild(btn);
-      }
-      btn.setAttribute('data-dir', cell.key);
-      btn.textContent = cell.key;
-      btn.disabled = cell.disabled;
-      btn.setAttribute('aria-pressed', String(cell.available && cell.key === player.directionKey));
-      btn.setAttribute('aria-label', cell.available ? t('direction') + ' ' + cell.key : cell.key + ' — N/A');
-    }
-  }
-
-  function renderPalette() {
-    if (!state.rig) return;
-    const keys = UI.availablePaletteKeys(state.rig);
-    els.paletteGroup.setAttribute('aria-label', t('palette'));
-    const existing = els.paletteGroup.children || [];
-    const reusable = existing.length === keys.length && keys.every((key, i) => existing[i].dataset && existing[i].dataset.palette === key);
-    if (!reusable) clearNode(els.paletteGroup);
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i];
-      const label = UI.paletteDisplayName(key, i18n.locale);
-      let btn = reusable ? existing[i] : null;
-      if (!btn) {
-        btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'pxs-pill palette-btn';
-        btn.id = 'palette-btn-' + key;
-        btn.setAttribute('data-palette', key);
-        btn.addEventListener('click', () => applyPlayerChange(() => player.selectLut(key)));
-        els.paletteGroup.appendChild(btn);
-      }
-      btn.setAttribute('aria-pressed', String(state.lut === key));
-      btn.setAttribute('aria-label', t('palette') + ': ' + label);
-      btn.title = label;
-      const dotsWrap = document.createElement('span');
-      dotsWrap.className = 'pxs-swatch-dots';
-      dotsWrap.setAttribute('aria-hidden', 'true');
-      const swatches = UI.extractPaletteSwatches(state.rig, {
-        actionName: state.actionName,
-        directionName: state.directionKey,
-        outfitName: player ? player.requestedOutfit : undefined,
-        lutName: key,
-      });
-      for (const rgb of swatches) {
-        const dot = document.createElement('i');
-        dot.style.background = UI.rgbToCss(rgb);
-        dot.setAttribute('data-rgb', rgb.join(','));
-        dotsWrap.appendChild(dot);
-      }
-      btn.replaceChildren(dotsWrap);
-    }
-  }
-
-  function syncOutfitOptions() {
-    const gate = UI.buildOutfitGate(state.rig, { outfitName: state.outfit || undefined, locale: i18n.locale });
-    els.outfitGroup.hidden = !gate.visible;
-    els.outfit.setAttribute('aria-label', t('outfit'));
-    clearNode(els.outfit);
-    if (!gate.visible) return;
-    for (const choice of gate.options) {
-      const option = document.createElement('option');
-      option.value = choice.id === '' ? 'base' : choice.id;
-      option.textContent = choice.label;
-      els.outfit.appendChild(option);
-    }
-    const resolved = player ? player.resolvedOutfit() : '';
-    const selected = state.outfit === 'base'
-      ? 'base'
-      : (state.outfit && gate.options.some((o) => o.id === state.outfit) ? state.outfit : (resolved || 'base'));
-    state.outfit = selected;
-    els.outfit.value = selected;
-  }
-
-  function renderLayerToggles() {
-    const gating = UI.buildCapabilityGating(state.rig, {
-      actionName: state.actionName,
-      directionName: state.directionKey,
-      outfitName: state.outfit || undefined,
-      locale: i18n.locale,
-    });
-    els.weaponLabel.textContent = t('weapon');
-    els.headgearLabel.textContent = t('headgear');
-    els.vfxLabel.textContent = t('vfx');
-
-    els.weaponToggle.hidden = !gating.weapon.visible;
-    els.weaponToggle.disabled = false;
-    els.weaponToggle.setAttribute('aria-pressed', String(Boolean(player && player.showWeapon)));
-    els.weaponToggle.setAttribute('aria-label', t('weapon'));
-    els.weaponToggle.title = t('weapon');
-
-    if (gating.headgear.forceOff) player.setShowHeadgear(false);
-    els.headgearToggle.hidden = !gating.headgear.visible;
-    els.headgearToggle.disabled = gating.headgear.disabled;
-    els.headgearToggle.setAttribute('aria-pressed', String(Boolean(player && player.showHeadgear) && !gating.headgear.forceOff));
-    els.headgearToggle.setAttribute('aria-label', t('headgear'));
-    els.headgearToggle.title = gating.headgear.tip || t('headgear');
-    els.headgearReason.hidden = !gating.headgear.disabled;
-    els.headgearReason.textContent = gating.headgear.disabled ? gating.headgear.reasonText : '';
-
-    els.vfxToggle.hidden = !gating.vfx.visible;
-    els.vfxToggle.disabled = false;
-    els.vfxToggle.setAttribute('aria-pressed', String(Boolean(player && player.showVfx)));
-    els.vfxToggle.setAttribute('aria-label', t('vfx'));
-    els.vfxToggle.title = gating.vfx.tip;
-  }
-
-  function codeSnippetsNow() {
-    return codeDrawer.snippets(codeInput());
-  }
-
   function renderCode() {
     const tabs = codeDrawer.tabs(i18n.locale);
     for (const tab of tabs) {
@@ -869,68 +707,16 @@
     els.codeSnippet.textContent = snippets[codeDrawer.activeTab];
   }
 
-  function renderDetails() {
-    els.detailsTitle.textContent = t('details');
-    clearNode(els.detailsSpecs);
-    clearNode(els.detailsShortcuts);
-    if (!state.rig) return;
-    const specs = UI.buildDetailsSpecs({
-      rig: state.rig,
-      source: state.source,
-      fileName: state.fileName,
-      bytes: state.bytes,
-      path: state.source && typeof state.source.path === 'string' ? state.source.path : undefined,
-      locale: i18n.locale,
-    });
-    for (const spec of specs) {
-      const item = document.createElement('div');
-      item.className = 'spec-item';
-      item.setAttribute('data-spec', spec.key);
-      const dt = document.createElement('dt');
-      dt.className = 'spec-key';
-      dt.textContent = spec.label;
-      const dd = document.createElement('dd');
-      dd.className = 'spec-val';
-      dd.style.margin = '0';
-      dd.textContent = spec.value;
-      UI.markUntranslated(dd);
-      item.appendChild(dt);
-      item.appendChild(dd);
-      els.detailsSpecs.appendChild(item);
-    }
-    const title = document.createElement('div');
-    title.className = 'shortcuts-title';
-    title.textContent = t('shortcutsTitle');
-    els.detailsShortcuts.appendChild(title);
-    for (const hint of UI.buildShortcutHints(i18n.locale)) {
-      const row = document.createElement('div');
-      row.className = 'shortcut-row';
-      const keys = document.createElement('span');
-      keys.className = 'kbd';
-      keys.textContent = hint.keys.join(' ');
-      UI.markUntranslated(keys);
-      const label = document.createElement('span');
-      label.textContent = hint.label;
-      row.appendChild(keys);
-      row.appendChild(label);
-      els.detailsShortcuts.appendChild(row);
-    }
-  }
-
   function renderOverlays() {
-    const anyOpen = detailsPopover.isOpen || codeDrawer.isOpen || state.actionMenuOpen || composer.isOpen;
+    const anyOpen = codeDrawer.isOpen || state.actionMenuOpen || composer.isOpen;
     els.scrim.hidden = !anyOpen;
-    els.detailsPopover.hidden = !detailsPopover.isOpen;
-    els.detailsToggle.setAttribute('aria-expanded', String(detailsPopover.isOpen));
     els.codeDrawerEl.hidden = !codeDrawer.isOpen;
     els.codeToggle.setAttribute('aria-expanded', String(codeDrawer.isOpen));
-    if (detailsPopover.isOpen) renderDetails();
     if (codeDrawer.isOpen) renderCode();
     scheduleSizeChanged();
   }
 
   function closeFloatingPanels() {
-    detailsPopover.close();
     codeDrawer.close();
     if (state.actionMenuOpen) {
       state.actionMenuOpen = false;
@@ -946,52 +732,29 @@
     els.refineInput.setAttribute('aria-label', t('refinePlaceholder'));
     els.refineSend.textContent = t('send');
     els.refineClose.setAttribute('aria-label', t('close'));
-    const chips = composer.chips(i18n.locale);
-    for (const chip of chips) {
+    for (const chip of composer.chips(i18n.locale)) {
       const btn = document.getElementById('refine-tag-' + chip.id);
       if (!btn) continue;
       btn.textContent = chip.label;
       btn.setAttribute('aria-pressed', String(chip.selected));
     }
     if (els.refineInput.value !== composer.text) els.refineInput.value = composer.text;
-    els.scrim.hidden = !(detailsPopover.isOpen || codeDrawer.isOpen || state.actionMenuOpen || composer.isOpen);
+    els.scrim.hidden = !(codeDrawer.isOpen || state.actionMenuOpen || composer.isOpen);
   }
 
   function renderText() {
     document.documentElement.lang = i18n.locale;
-    els.detailsToggle.textContent = 'ⓘ ' + t('details');
-    els.detailsToggle.setAttribute('aria-label', t('details'));
     els.codeToggle.textContent = t('getCode');
     els.codeToggle.setAttribute('aria-label', t('getCode'));
     els.useInProject.textContent = t('useInProject');
     els.refineToggle.textContent = t('refine');
-    els.codeStatus.textContent = els.codeStatus.textContent || '';
-    els.zoomOut.setAttribute('aria-label', t('zoomOut'));
-    els.zoomOut.title = t('zoomOut');
-    els.zoomIn.setAttribute('aria-label', t('zoomIn'));
-    els.zoomIn.title = t('zoomIn');
-    els.zoomAuto.setAttribute('aria-label', t('zoomAuto'));
-    els.zoomAuto.title = t('zoomAuto');
-    els.prevFrame.setAttribute('aria-label', t('prevFrame'));
-    els.prevFrame.title = t('prevFrame');
-    els.step.setAttribute('aria-label', t('nextFrame'));
-    els.step.title = t('nextFrame');
-    els.flip.setAttribute('aria-label', t('flip'));
-    els.flip.title = t('flip');
     els.canvas.setAttribute('aria-label', 'PXS-Rig canvas');
     els.frameLabel.textContent = t('frameOf', { i: lastFrame.index + 1, n: lastFrame.count });
     applyStageMaterial();
-    if (state.rig) {
-      renderActionControl();
-      renderDirectionControl();
-      renderPalette();
-      syncOutfitOptions();
-      renderLayerToggles();
-    }
-    updatePlayLabel();
+    if (state.rig) renderActionControl();
+    updateTransportLabels();
     renderRefine();
     renderCode();
-    renderDetails();
     renderOverlays();
   }
 
@@ -1002,38 +765,30 @@
     state.lut = player.lut;
   }
 
-  function refreshAfterPlayerChange() {
-    syncFromPlayer();
-    renderActionControl();
-    renderDirectionControl();
-    renderPalette();
-    syncOutfitOptions();
-    renderLayerToggles();
-    applyStageMaterial();
-    updatePlayLabel();
-    renderCode();
-    if (detailsPopover.isOpen) renderDetails();
-    scheduleSizeChanged();
-  }
-
   function applyPlayerChange(fn) {
     if (!player) return;
     try {
       fn();
-      refreshAfterPlayerChange();
+      syncFromPlayer();
+      renderActionControl();
+      applyStageMaterial();
+      updateTransportLabels();
+      renderCode();
+      scheduleSizeChanged();
     } catch (error) {
       setStatus('Error: ' + (error && error.message ? error.message : 'decode failed'), true);
     }
   }
 
-
-  function applyScale(scale) {
-    if (!player) return;
-    player.setScale(scale);
-    els.zoomLabel.textContent = String(player.scale) + '×';
-    applyStageMaterial();
-    renderCode();
-    scheduleSizeChanged();
+  function computeFitScale(rig) {
+    try {
+      const vp = UI.computeViewport(rig);
+      const byW = Math.floor(380 / Math.max(1, vp.viewportW));
+      const byH = Math.floor(240 / Math.max(1, vp.viewportH));
+      return UI.clampZoom(Math.min(byW, byH) || 1);
+    } catch {
+      return 3;
+    }
   }
 
   function renderRig(rig, source, suppliedFileName) {
@@ -1042,14 +797,8 @@
     state.fileName = source && typeof source.fileName === 'string'
       ? source.fileName
       : (typeof suppliedFileName === 'string' && suppliedFileName ? suppliedFileName : null);
-    try {
-      state.bytes = new TextEncoder().encode(JSON.stringify(rig)).length;
-    } catch {
-      state.bytes = null;
-    }
     state.loaded = true;
     state.loadStarted = true;
-    state.outfit = '';
     const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
     if (actions.length === 0) {
       setStatus('Error: rig has no actions', true);
@@ -1058,17 +807,17 @@
     try {
       if (!player) {
         player = new PXSPlayer.RigPlayer(els.canvas, {
-          maxScale: 8,
+          maxScale: UI.MAX_ZOOM,
           minScale: 1,
-          vfxBank: VFX_BANK,
+          vfxBank: null,
           onFrame: onPlayerFrame,
         });
       } else {
         player.stop();
       }
-      player.vfxBank = VFX_BANK;
+      player.vfxBank = null;
       player.setRig(rig, { lutName: 'original' });
-      applyScale(computeFitScale(rig));
+      player.setScale(computeFitScale(rig));
       if (player.showWeapon) player.setShowWeapon(false);
       if (player.showHeadgear) player.setShowHeadgear(false);
       if (player.showVfx) player.setShowVfx(false);
@@ -1085,24 +834,13 @@
     });
     els.title.setAttribute('title', els.title.textContent);
     setStatus('', false);
-    els.feedbackStatus.textContent = '';
+    setFeedback('', false);
     updateChatAvailability();
     renderText();
     player.play();
-    updatePlayLabel();
+    updateTransportLabels();
     sendSizeChanged();
     scheduleSizeChanged();
-  }
-
-  function computeFitScale(rig) {
-    try {
-      const vp = UI.computeViewport(rig);
-      const byW = Math.floor(380 / Math.max(1, vp.viewportW));
-      const byH = Math.floor(172 / Math.max(1, vp.viewportH));
-      return Math.max(1, Math.min(8, Math.min(byW, byH) || 1));
-    } catch {
-      return 2;
-    }
   }
 
   function applyHostContext(context) {
@@ -1161,7 +899,7 @@
       }
     }
     if (!args) args = { rigId: DEFAULT_RIG_ID };
-    setStatus(i18n.locale === 'zh-CN' ? '载入角色…' : 'Loading rig…', false);
+    setStatus(i18n.locale === 'zh-CN' ? '载入中…' : 'Loading…', false);
     try {
       const result = await bridge.request('tools/call', { name: 'pxs_read_rig', arguments: args });
       if (!result || result.isError) {
@@ -1172,7 +910,7 @@
       }
       let rig = result.structuredContent && result.structuredContent.rig ? result.structuredContent.rig : null;
       if (!rig && result.content && result.content[0] && typeof result.content[0].text === 'string') {
-        try { rig = JSON.parse(result.content[0].text); } catch (error) { rig = null; }
+        try { rig = JSON.parse(result.content[0].text); } catch { rig = null; }
       }
       if (!rig || typeof rig !== 'object' || rig.schemaVersion !== 'pxs-rig-character/1') {
         throw new Error('Invalid rig payload: schemaVersion pxs-rig-character/1 required');
@@ -1187,21 +925,9 @@
     }
   }
 
-  // Event wiring
-  els.detailsToggle.addEventListener('click', () => {
-    detailsPopover.toggle();
-    if (detailsPopover.isOpen) {
-      codeDrawer.close();
-      state.actionMenuOpen = false;
-      renderActionMenu();
-    }
-    renderOverlays();
-  });
-  els.detailsClose.addEventListener('click', () => { detailsPopover.close(); renderOverlays(); });
   els.codeToggle.addEventListener('click', () => {
     codeDrawer.toggle();
     if (codeDrawer.isOpen) {
-      detailsPopover.close();
       state.actionMenuOpen = false;
       renderActionMenu();
       els.codeStatus.textContent = '';
@@ -1236,42 +962,29 @@
     renderActionMenu();
     renderOverlays();
   });
-  els.outfit.addEventListener('change', () => {
+
+  els.backdropCycle.addEventListener('click', () => {
+    stageModel.cycle();
+    applyStageMaterial();
+  });
+  els.play.addEventListener('click', () => {
     if (!player) return;
-    const value = els.outfit.value === 'base' || els.outfit.value === '' ? 'base' : els.outfit.value;
-    state.outfit = value;
-    applyPlayerChange(() => player.selectOutfit(value));
+    player.toggle();
+    updateTransportLabels();
   });
-
-  els.weaponToggle.addEventListener('click', () => {
-    if (!player || els.weaponToggle.disabled) return;
-    player.setShowWeapon(!player.showWeapon);
-    renderLayerToggles();
-    renderCode();
+  els.flip.addEventListener('click', () => {
+    if (!player) return;
+    player.toggleFlip();
+    updateTransportLabels();
   });
-  els.headgearToggle.addEventListener('click', () => {
-    if (!player || els.headgearToggle.disabled) return;
-    player.setShowHeadgear(!player.showHeadgear);
-    renderLayerToggles();
-    renderCode();
+  els.dirCycle.addEventListener('click', () => {
+    if (!player || !player.directions) return;
+    const dirs = player.directions();
+    if (dirs.length <= 1) return;
+    const idx = dirs.indexOf(player.directionKey);
+    const next = dirs[(idx + 1) % dirs.length];
+    applyPlayerChange(() => player.selectDirection(next));
   });
-  els.vfxToggle.addEventListener('click', () => {
-    if (!player || els.vfxToggle.disabled) return;
-    player.setShowVfx(!player.showVfx);
-    renderLayerToggles();
-  });
-
-  els.backdropDarkroom.addEventListener('click', () => { stageModel.setMaterial('darkroom'); applyStageMaterial(); });
-  els.backdropPaper.addEventListener('click', () => { stageModel.setMaterial('paper'); applyStageMaterial(); });
-  els.backdropAlpha.addEventListener('click', () => { stageModel.setMaterial('alpha'); applyStageMaterial(); });
-  els.zoomOut.addEventListener('click', () => applyScale(Math.max(1, (player ? player.scale : 2) - 1)));
-  els.zoomIn.addEventListener('click', () => applyScale(Math.min(8, (player ? player.scale : 2) + 1)));
-  els.zoomAuto.addEventListener('click', () => { if (state.rig) applyScale(computeFitScale(state.rig)); });
-
-  els.play.addEventListener('click', () => { if (!player) return; player.toggle(); updatePlayLabel(); });
-  els.prevFrame.addEventListener('click', () => { if (!player) return; applyPlayerChange(() => player.stepFrame(-1)); });
-  els.step.addEventListener('click', () => { if (!player) return; applyPlayerChange(() => player.stepFrame(1)); });
-  els.flip.addEventListener('click', () => { if (!player) return; player.toggleFlip(); updatePlayLabel(); });
 
   els.useInProject.addEventListener('click', () => {
     if (!state.canMessage || state.sending || !state.rig) return;
@@ -1296,9 +1009,7 @@
       submitRefine();
     }
   });
-
-  const REFINE_TAG_IDS = ['silhouette', 'motion', 'colors', 'outfit'];
-  for (const tagId of REFINE_TAG_IDS) {
+  for (const tagId of ['silhouette', 'motion', 'colors', 'outfit']) {
     const btn = document.getElementById('refine-tag-' + tagId);
     if (btn) btn.addEventListener('click', () => composer.toggleTag(tagId));
   }
@@ -1307,12 +1018,8 @@
     const action = UI.resolveShortcutAction(event);
     if (!action) return;
     if (action === 'close') {
-      if (detailsPopover.isOpen || codeDrawer.isOpen || state.actionMenuOpen) {
-        closeFloatingPanels();
-      } else if (composer.isOpen) {
-        composer.close();
-        renderRefine();
-      }
+      if (codeDrawer.isOpen || state.actionMenuOpen) closeFloatingPanels();
+      else if (composer.isOpen) { composer.close(); renderRefine(); }
       renderOverlays();
       return;
     }
@@ -1320,16 +1027,10 @@
     if (action === 'play-pause') {
       if (typeof event.preventDefault === 'function') event.preventDefault();
       player.toggle();
-      updatePlayLabel();
-    } else if (action === 'step-prev') {
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      applyPlayerChange(() => player.stepFrame(-1));
-    } else if (action === 'step-next') {
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      applyPlayerChange(() => player.stepFrame(1));
+      updateTransportLabels();
     } else if (action === 'flip') {
       player.toggleFlip();
-      updatePlayLabel();
+      updateTransportLabels();
     } else if (action === 'backdrop') {
       stageModel.cycle();
       applyStageMaterial();

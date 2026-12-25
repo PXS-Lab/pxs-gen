@@ -356,6 +356,70 @@
   .code-foot { padding: 0 16px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .rel-note { font-size: 11px; color: var(--ink-3); }
   #code-status { font-size: 11px; color: var(--ink-2); }
+
+  /* Global Hub (data-mode="global") */
+  #app[data-mode="global"] #body-wrap,
+  #app[data-mode="global"] #aux-switcher,
+  #app[data-mode="global"] #app-title,
+  #app[data-mode="global"] #refresh,
+  #app[data-mode="global"] #details-toggle,
+  #app[data-mode="global"] #code-toggle { display: none; }
+  .hub-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .hub-mark { width: 24px; height: 24px; flex: 0 0 24px; border-radius: var(--r-sm); background: var(--accent-soft); border: 1px solid var(--accent-ring); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; }
+  .hub-title { font-size: 14px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+  .hub-ver { padding: 0 6px; height: 20px; border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); font-size: 10.5px; display: inline-flex; align-items: center; flex-shrink: 0; }
+  .hub-subtitle { font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hub-view { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 20px 24px 28px; display: flex; flex-direction: column; gap: 24px; background: var(--canvas); }
+  .hub-sec { display: flex; flex-direction: column; gap: 12px; max-width: 1240px; width: 100%; margin: 0 auto; }
+  .hub-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .hub-sec-title { display: flex; align-items: baseline; gap: 8px; }
+  .hub-sec-title h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .hub-sec-desc { font-size: 11px; color: var(--ink-3); }
+  .hub-filters { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .hub-skills-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .hub-skill-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); transition: border-color var(--dur-btn) var(--ease), background-color var(--dur-btn) var(--ease); }
+  .hub-skill-card:hover { border-color: var(--line-strong); background: var(--surface-hover); }
+  .hub-skill-id { font-size: 11.5px; font-weight: 600; color: var(--ink); }
+  .hub-skill-desc { font-size: 11px; color: var(--ink-2); line-height: 1.4; flex: 1 1 auto; }
+  .hub-copy-sm { width: 100%; height: 26px; font-size: 11px; padding: 0 8px; }
+  .hub-vfx-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+  .hub-vfx-card { display: flex; flex-direction: column; padding: 0; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); overflow: hidden; cursor: pointer; text-align: left; color: var(--ink); transition: border-color var(--dur-btn) var(--ease), background-color var(--dur-btn) var(--ease); }
+  .hub-vfx-card:hover { border-color: var(--accent-ring); background: var(--surface-hover); }
+  .hub-vfx-stage { height: 64px; position: relative; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--line); }
+  .hub-vfx-stage canvas { image-rendering: pixelated; }
+  .hub-pill-tag { position: absolute; top: 4px; right: 4px; height: 18px; padding: 0 6px; border-radius: var(--r-pill); background: var(--float-bg); border: 1px solid var(--float-line); color: var(--float-ink); font-size: 10px; display: inline-flex; align-items: center; gap: 4px; }
+  .hub-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--ok); }
+  .hub-dot.once { background: var(--accent); }
+  .hub-card-meta { padding: 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .hub-card-name { font-size: 11.5px; font-weight: 500; color: var(--ink); }
+  .hub-card-sub { font-size: 10.5px; color: var(--ink-3); display: flex; justify-content: space-between; gap: 4px; }
+  .hub-tmpl-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .hub-tmpl-card { display: flex; flex-direction: column; padding: 0; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); overflow: hidden; cursor: pointer; text-align: left; color: var(--ink); transition: border-color var(--dur-btn) var(--ease), background-color var(--dur-btn) var(--ease); }
+  .hub-tmpl-card:hover { border-color: var(--accent-ring); background: var(--surface-hover); }
+  .hub-tmpl-stage { height: 112px; position: relative; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .hub-tmpl-stage canvas { position: relative; z-index: 2; image-rendering: pixelated; }
+  .hub-tmpl-badge { position: absolute; top: 8px; left: 8px; z-index: 3; height: 20px; padding: 0 6px; border-radius: var(--r-xs); background: var(--float-bg); border: 1px solid var(--float-line); color: var(--float-ink); font-size: 10px; display: inline-flex; align-items: center; }
+  .hub-tmpl-ph { position: relative; z-index: 2; padding: 4px 8px; border-radius: var(--r-xs); background: var(--float-bg); border: 1px solid var(--float-line); color: var(--float-ink); font-size: 11px; margin-bottom: 24px; }
+  .hub-ref-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; }
+  .hub-ref-card { padding: 12px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+  .hub-ref-card h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--ink); }
+  .hub-actions-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+  .hub-act-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 11px; }
+  .hub-act-id { color: var(--ink); font-weight: 500; flex-shrink: 0; }
+  .hub-act-desc { color: var(--ink-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hub-lut-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border-radius: var(--r-sm); background: var(--canvas); border: 1px solid var(--line); }
+  .hub-lut-swatches { display: inline-flex; align-items: center; border-radius: var(--r-xs); overflow: hidden; border: 1px solid var(--line); flex-shrink: 0; }
+  .hub-lut-swatches i { width: 16px; height: 16px; display: block; }
+  .hub-lut-meta { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+  .hub-lut-name { font-size: 12px; font-weight: 500; color: var(--ink); }
+  .hub-lut-desc { font-size: 10.5px; color: var(--ink-3); }
+  .hub-modal { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 22; width: min(500px, calc(100% - 32px)); max-height: min(620px, calc(100% - 32px)); display: flex; flex-direction: column; overflow: hidden; }
+  .hub-modal-stage { height: 168px; border-radius: var(--r-md); border: 1px solid var(--line); }
+  .hub-modal-stage canvas { position: relative; z-index: 2; image-rendering: pixelated; }
+  .hub-modal-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .hub-modal-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .hub-ref-pill { height: 22px; padding: 0 8px; border-radius: var(--r-pill); background: var(--accent-soft); border: 1px solid var(--accent-ring); color: var(--accent); font-size: 10.5px; font-weight: 600; display: inline-flex; align-items: center; }
+  .hub-toast { z-index: 60; }
 </style>
 </head>
 <body>
@@ -369,6 +433,12 @@
           <span class="switcher-chevron"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 6 8 10 12 6"></polyline></svg></span>
         </button>
         <div id="rig-switcher-menu" class="pxs-popover switcher-menu" role="listbox" hidden></div>
+      </div>
+      <div id="hub-brand" class="hub-brand" hidden>
+        <span class="hub-mark" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="4" height="4" rx="0.5"></rect><rect x="9" y="3" width="4" height="4" rx="0.5"></rect><rect x="3" y="9" width="4" height="4" rx="0.5"></rect><rect x="9" y="9" width="4" height="4" rx="0.5"></rect></svg></span>
+        <strong id="hub-title" class="hub-title">PXS Global Hub</strong>
+        <span id="hub-version" class="hub-ver pxs-mono" translate="no"></span>
+        <span id="hub-subtitle" class="hub-subtitle"></span>
       </div>
       <strong id="app-title" translate="no" hidden>PXS Studio</strong>
       <span id="status" role="status" aria-live="polite"></span>
@@ -469,7 +539,86 @@
     </section>
   </div>
 
+  <section id="hub" class="hub-view" aria-label="PXS Global Hub" hidden>
+    <div class="hub-sec">
+      <div class="hub-sec-head">
+        <div class="hub-sec-title"><h2 id="hub-skills-title">Skills Quick Start</h2><span id="hub-skills-desc" class="hub-sec-desc"></span></div>
+      </div>
+      <div id="hub-skills-grid" class="hub-skills-grid"></div>
+    </div>
+    <div class="hub-sec">
+      <div class="hub-sec-head">
+        <div class="hub-sec-title"><h2 id="hub-vfx-title">Shared VFX Library</h2><span id="hub-vfx-desc" class="hub-sec-desc"></span></div>
+        <div id="hub-vfx-filters" class="hub-filters" role="group"></div>
+      </div>
+      <div id="hub-vfx-grid" class="hub-vfx-grid"></div>
+    </div>
+    <div class="hub-sec">
+      <div class="hub-sec-head">
+        <div class="hub-sec-title"><h2 id="hub-tmpl-title">Profiles &amp; Starter Templates</h2><span id="hub-tmpl-desc" class="hub-sec-desc"></span></div>
+      </div>
+      <div id="hub-tmpl-grid" class="hub-tmpl-grid"></div>
+    </div>
+    <div class="hub-sec">
+      <div class="hub-sec-head">
+        <div class="hub-sec-title"><h2 id="hub-ref-title">Shared Reference</h2></div>
+      </div>
+      <div class="hub-ref-grid">
+        <div class="hub-ref-card"><h3 id="hub-actions-title">Action Categories (14)</h3><div id="hub-actions-list" class="hub-actions-grid"></div></div>
+        <div class="hub-ref-card"><h3 id="hub-luts-title">Shared Palettes (4)</h3><div id="hub-luts-list" style="display:flex;flex-direction:column;gap:8px"></div></div>
+      </div>
+    </div>
+  </section>
+
   <div id="overlay-scrim" hidden></div>
+
+  <div id="vfx-modal" class="pxs-popover hub-modal" role="dialog" aria-labelledby="vfx-modal-title" hidden>
+    <div class="popover-head">
+      <span id="vfx-modal-title" class="popover-title">VFX</span>
+      <button id="vfx-modal-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
+    </div>
+    <div class="popover-body">
+      <div id="vfx-modal-stage" class="pxs-stage hub-modal-stage" data-backdrop="darkroom">
+        <canvas id="vfx-modal-canvas" class="pxs-canvas" width="128" height="128" aria-label="VFX preview"></canvas>
+      </div>
+      <div class="hub-modal-row">
+        <span id="vfx-modal-meta" class="pxs-mono" style="font-size:11px;color:var(--ink-2)" translate="no"></span>
+        <div class="hub-modal-actions">
+          <button id="vfx-speed-toggle" type="button" class="pxs-pill" aria-pressed="false">0.5×</button>
+          <button id="vfx-bd-toggle" type="button" class="pxs-pill" aria-pressed="false">Paper</button>
+        </div>
+      </div>
+      <code id="vfx-modal-json" class="pxs-json-box" style="display:block" translate="no"></code>
+      <div class="hub-modal-actions">
+        <button id="vfx-copy-id" type="button" class="pxs-btn"></button>
+        <button id="vfx-copy-bind" type="button" class="pxs-btn pxs-btn-primary"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tmpl-modal" class="pxs-popover hub-modal" role="dialog" aria-labelledby="tmpl-modal-title" hidden>
+    <div class="popover-head">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0">
+        <span id="tmpl-modal-title" class="popover-title pxs-truncate">Template</span>
+        <span id="tmpl-modal-badge" class="hub-ref-pill">Starter reference</span>
+      </div>
+      <button id="tmpl-modal-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
+    </div>
+    <div class="popover-body">
+      <div id="tmpl-modal-stage" class="pxs-stage hub-modal-stage" data-backdrop="darkroom">
+        <canvas id="tmpl-modal-canvas" class="pxs-canvas" width="128" height="148" aria-label="Starter template preview"></canvas>
+        <div class="pxs-ground-line" aria-hidden="true"></div>
+      </div>
+      <div id="tmpl-modal-caps" style="font-size:11.5px;color:var(--ink-2)"></div>
+      <code id="tmpl-modal-cli" class="pxs-code-block" translate="no" style="padding:8px;font-size:11px"></code>
+      <div class="hub-modal-actions">
+        <button id="tmpl-copy-prompt" type="button" class="pxs-btn pxs-btn-primary"></button>
+        <button id="tmpl-copy-cli" type="button" class="pxs-btn"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="hub-toast" class="pxs-toast hub-toast" role="status" aria-live="polite" hidden></div>
 
   <div id="details-popover" class="pxs-popover details-popover" role="dialog" aria-labelledby="details-title" hidden>
     <div class="popover-head">
@@ -590,6 +739,49 @@
     codeSnippet: document.getElementById('code-snippet'),
     codeCopy: document.getElementById('code-copy'),
     codeStatus: document.getElementById('code-status'),
+    bodyWrap: document.getElementById('body-wrap'),
+    hub: document.getElementById('hub'),
+    hubBrand: document.getElementById('hub-brand'),
+    hubTitle: document.getElementById('hub-title'),
+    hubVersion: document.getElementById('hub-version'),
+    hubSubtitle: document.getElementById('hub-subtitle'),
+    hubSkillsTitle: document.getElementById('hub-skills-title'),
+    hubSkillsDesc: document.getElementById('hub-skills-desc'),
+    hubSkillsGrid: document.getElementById('hub-skills-grid'),
+    hubVfxTitle: document.getElementById('hub-vfx-title'),
+    hubVfxDesc: document.getElementById('hub-vfx-desc'),
+    hubVfxFilters: document.getElementById('hub-vfx-filters'),
+    hubVfxGrid: document.getElementById('hub-vfx-grid'),
+    hubTmplTitle: document.getElementById('hub-tmpl-title'),
+    hubTmplDesc: document.getElementById('hub-tmpl-desc'),
+    hubTmplGrid: document.getElementById('hub-tmpl-grid'),
+    hubRefTitle: document.getElementById('hub-ref-title'),
+    hubActionsTitle: document.getElementById('hub-actions-title'),
+    hubActionsList: document.getElementById('hub-actions-list'),
+    hubLutsTitle: document.getElementById('hub-luts-title'),
+    hubLutsList: document.getElementById('hub-luts-list'),
+    vfxModal: document.getElementById('vfx-modal'),
+    vfxModalTitle: document.getElementById('vfx-modal-title'),
+    vfxModalClose: document.getElementById('vfx-modal-close'),
+    vfxModalStage: document.getElementById('vfx-modal-stage'),
+    vfxModalCanvas: document.getElementById('vfx-modal-canvas'),
+    vfxModalMeta: document.getElementById('vfx-modal-meta'),
+    vfxSpeedToggle: document.getElementById('vfx-speed-toggle'),
+    vfxBdToggle: document.getElementById('vfx-bd-toggle'),
+    vfxModalJson: document.getElementById('vfx-modal-json'),
+    vfxCopyId: document.getElementById('vfx-copy-id'),
+    vfxCopyBind: document.getElementById('vfx-copy-bind'),
+    tmplModal: document.getElementById('tmpl-modal'),
+    tmplModalTitle: document.getElementById('tmpl-modal-title'),
+    tmplModalBadge: document.getElementById('tmpl-modal-badge'),
+    tmplModalClose: document.getElementById('tmpl-modal-close'),
+    tmplModalStage: document.getElementById('tmpl-modal-stage'),
+    tmplModalCanvas: document.getElementById('tmpl-modal-canvas'),
+    tmplModalCaps: document.getElementById('tmpl-modal-caps'),
+    tmplModalCli: document.getElementById('tmpl-modal-cli'),
+    tmplCopyPrompt: document.getElementById('tmpl-copy-prompt'),
+    tmplCopyCli: document.getElementById('tmpl-copy-cli'),
+    hubToast: document.getElementById('hub-toast'),
   };
 
   const navLike = typeof navigator !== 'undefined' ? navigator : undefined;
@@ -629,7 +821,436 @@
     dirError: null,
     focusPath: null,
     listRequested: false,
+    hubFilter: 'all',
+    hubVfxId: null,
+    hubVfxSlow: false,
+    hubVfxPaper: false,
+    hubTmplId: null,
+    hubTemplatesStarted: false,
   };
+
+  const HUB_VERSION = __PXS_VERSION__;
+  const hubVfxCache = new Map();
+  const hubTmplCache = new Map();
+  const hubVfxCanvases = [];
+  const hubTmplCanvases = new Map();
+  let hubRafId = 0;
+  let hubToastTimer = null;
+
+  function reducedMotion() {
+    try {
+      return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch {
+      return false;
+    }
+  }
+
+  function makeCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  function showToast(text) {
+    if (!els.hubToast) return;
+    els.hubToast.textContent = text;
+    els.hubToast.hidden = false;
+    if (hubToastTimer) clearTimeout(hubToastTimer);
+    hubToastTimer = setTimeout(() => {
+      hubToastTimer = null;
+      els.hubToast.hidden = true;
+    }, 1800);
+  }
+
+  async function copyHubText(text, label) {
+    const res = await UI.copyTextWithFallback(text);
+    showToast(res === 'unavailable' ? text : t('copiedItem', { item: label }));
+  }
+
+  function decodeHubVfx(id) {
+    if (hubVfxCache.has(id)) return hubVfxCache.get(id);
+    const asset = VFX_BANK && VFX_BANK.assets ? VFX_BANK.assets[id] : null;
+    if (!asset) return null;
+    try {
+      const decoded = UI.decodeVfxAsset(asset, 'original', makeCanvas);
+      hubVfxCache.set(id, decoded);
+      return decoded;
+    } catch {
+      hubVfxCache.set(id, null);
+      return null;
+    }
+  }
+
+  function paintFrameFit(canvasEl, frame, targetW, targetH, forceScale) {
+    if (!canvasEl || !frame || typeof canvasEl.getContext !== 'function') return;
+    const fw = Math.max(1, frame.width || 1);
+    const fh = Math.max(1, frame.height || 1);
+    const scale = forceScale || Math.max(1, Math.min(4, Math.floor(Math.min(targetW / fw, targetH / fh)) || 1));
+    const dw = fw * scale;
+    const dh = fh * scale;
+    if (canvasEl.width !== dw) canvasEl.width = dw;
+    if (canvasEl.height !== dh) canvasEl.height = dh;
+    const ctx = canvasEl.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, dw, dh);
+    ctx.drawImage(frame, 0, 0, dw, dh);
+  }
+
+  function drawHubFrame(nowMs) {
+    const frozen = reducedMotion();
+    for (const item of hubVfxCanvases) {
+      const d = item.decoded;
+      if (!d || !d.frames.length) continue;
+      const idx = frozen ? 0 : Math.floor(nowMs / d.frameDuration) % d.frames.length;
+      paintFrameFit(item.canvas, d.frames[idx], 88, 52);
+    }
+    for (const [id, entry] of hubTmplCanvases) {
+      const cached = hubTmplCache.get(id);
+      if (!cached || !cached.frames.length) continue;
+      const idx = frozen ? 0 : Math.floor(nowMs / cached.duration) % cached.frames.length;
+      paintFrameFit(entry.canvas, cached.frames[idx], 96, 84);
+    }
+    if (state.hubVfxId && !els.vfxModal.hidden) {
+      const d = decodeHubVfx(state.hubVfxId);
+      if (d && d.frames.length) {
+        const dur = state.hubVfxSlow ? d.frameDuration * 2 : d.frameDuration;
+        const idx = frozen ? 0 : Math.floor(nowMs / dur) % d.frames.length;
+        paintFrameFit(els.vfxModalCanvas, d.frames[idx], 160, 140, 4);
+      }
+    }
+    if (state.hubTmplId && !els.tmplModal.hidden) {
+      const cached = hubTmplCache.get(state.hubTmplId);
+      if (cached && cached.frames.length) {
+        const idx = frozen ? 0 : Math.floor(nowMs / cached.duration) % cached.frames.length;
+        paintFrameFit(els.tmplModalCanvas, cached.frames[idx], 160, 140);
+      }
+    }
+  }
+
+  function stopHubLoop() {
+    if (hubRafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(hubRafId);
+    hubRafId = 0;
+  }
+
+  function startHubLoop() {
+    stopHubLoop();
+    drawHubFrame(Date.now());
+    if (state.layoutMode !== 'global' || reducedMotion() || typeof requestAnimationFrame !== 'function') return;
+    const tick = (ts) => {
+      if (state.layoutMode !== 'global') { hubRafId = 0; return; }
+      drawHubFrame(ts);
+      hubRafId = requestAnimationFrame(tick);
+    };
+    hubRafId = requestAnimationFrame(tick);
+  }
+
+  function renderVfxModal() {
+    const id = state.hubVfxId;
+    if (!id) { els.vfxModal.hidden = true; return; }
+    const asset = VFX_BANK && VFX_BANK.assets ? VFX_BANK.assets[id] : null;
+    const decoded = decodeHubVfx(id);
+    els.vfxModalTitle.textContent = UI.vfxDisplayName(id, asset, i18n.locale);
+    els.vfxModalClose.setAttribute('aria-label', t('close'));
+    els.vfxModalStage.setAttribute('data-backdrop', state.hubVfxPaper ? 'paper' : 'darkroom');
+    els.vfxSpeedToggle.textContent = state.hubVfxSlow ? '0.5×' : '1×';
+    els.vfxSpeedToggle.setAttribute('aria-pressed', String(state.hubVfxSlow));
+    els.vfxBdToggle.textContent = state.hubVfxPaper ? t('bdPaper') : t('bdDarkroom');
+    els.vfxBdToggle.setAttribute('aria-pressed', String(state.hubVfxPaper));
+    const loopTxt = asset && asset.loop === false ? t('vfxOnce') : t('vfxLoop');
+    const frames = decoded ? decoded.frameCount : 0;
+    const ms = decoded ? decoded.frameDuration : 0;
+    els.vfxModalMeta.textContent = `${id} · ${loopTxt} · ${t('vfxFrames', { n: frames })} · ${t('vfxDuration', { ms })}`;
+    els.vfxModalJson.textContent = UI.formatJsonCompact(UI.buildVfxBindJson({ vfxId: id, socket: 'center', layer: 'front', triggerFrame: 0 }));
+    els.vfxCopyId.textContent = t('vfxCopyId');
+    els.vfxCopyBind.textContent = t('vfxCopyBind');
+    els.vfxModal.hidden = false;
+    drawHubFrame(Date.now());
+  }
+
+  function renderTmplModal() {
+    const id = state.hubTmplId;
+    const spec = id ? UI.STARTER_TEMPLATE_SPECS.find((item) => item.id === id) : null;
+    if (!spec) { els.tmplModal.hidden = true; return; }
+    const zh = i18n.locale === 'zh-CN';
+    const persp = UI.PERSPECTIVE_LABELS[spec.persp];
+    els.tmplModalTitle.textContent = zh ? spec.labelZh : spec.labelEn;
+    els.tmplModalBadge.textContent = t('starterRefBadge');
+    els.tmplModalClose.setAttribute('aria-label', t('close'));
+    const parts = [
+      zh ? persp.zh : persp.en,
+      `${spec.viewportW}×${spec.viewportH}`,
+      `${spec.actionCount} ${zh ? '动作' : 'actions'}`,
+    ];
+    if (spec.directions.length) parts.push(spec.directions.join('/'));
+    if (spec.outfits.length) parts.push(`${spec.outfits.length} ${zh ? '装扮' : 'outfits'}`);
+    if (spec.weapons.length) parts.push(`${spec.weapons.length} ${zh ? '武器' : 'weapons'}`);
+    if (spec.hats.length) parts.push(`${spec.hats.length} ${zh ? '头饰' : 'hats'}`);
+    els.tmplModalCaps.textContent = parts.join(' · ');
+    els.tmplModalCli.textContent = spec.cliCommand;
+    els.tmplCopyPrompt.textContent = t('copyPrompt');
+    els.tmplCopyCli.textContent = t('copyCliCmd');
+    els.tmplModal.hidden = false;
+    if (!hubTmplCache.has(spec.id) && typeof els.tmplModalCanvas.getContext === 'function') {
+      const ctx = els.tmplModalCanvas.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, els.tmplModalCanvas.width || 128, els.tmplModalCanvas.height || 148);
+    }
+    drawHubFrame(Date.now());
+  }
+
+  function closeHubModals() {
+    state.hubVfxId = null;
+    state.hubTmplId = null;
+    els.vfxModal.hidden = true;
+    els.tmplModal.hidden = true;
+  }
+
+  function vfxFilterLabel(key) {
+    if (key === 'all') return t('vfxFilterAll') + ' ' + Object.keys((VFX_BANK && VFX_BANK.assets) || {}).length;
+    if (key === 'loop') return t('vfxFilterLoop');
+    if (key === 'once') return t('vfxFilterOnce');
+    if (key === 'combat') return t('vfxFilterCombat');
+    return t('vfxFilterMove');
+  }
+
+  function renderHubVfx() {
+    hubVfxCanvases.length = 0;
+    els.hubVfxFilters.replaceChildren();
+    for (const key of UI.VFX_FILTER_KEYS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pxs-pill';
+      btn.setAttribute('data-vfx-filter', key);
+      btn.setAttribute('aria-pressed', String(state.hubFilter === key));
+      btn.textContent = vfxFilterLabel(key);
+      btn.addEventListener('click', () => {
+        state.hubFilter = key;
+        renderHubVfx();
+        drawHubFrame(Date.now());
+      });
+      els.hubVfxFilters.appendChild(btn);
+    }
+    els.hubVfxGrid.replaceChildren();
+    const assets = (VFX_BANK && VFX_BANK.assets) || {};
+    for (const id of Object.keys(assets)) {
+      const asset = assets[id];
+      if (!UI.vfxMatchesFilter(id, asset, state.hubFilter)) continue;
+      const decoded = decodeHubVfx(id);
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'hub-vfx-card';
+      card.setAttribute('data-vfx-id', id);
+      const stage = document.createElement('div');
+      stage.className = 'pxs-stage hub-vfx-stage';
+      stage.setAttribute('data-backdrop', 'darkroom');
+      const canvas = makeCanvas(64, 48);
+      canvas.setAttribute('aria-hidden', 'true');
+      stage.appendChild(canvas);
+      const tag = document.createElement('span');
+      tag.className = 'hub-pill-tag';
+      const dot = document.createElement('i');
+      dot.className = 'hub-dot' + (asset.loop === false ? ' once' : '');
+      tag.appendChild(dot);
+      const tagTxt = document.createElement('span');
+      tagTxt.textContent = asset.loop === false ? t('vfxOnce') : t('vfxLoop');
+      tag.appendChild(tagTxt);
+      stage.appendChild(tag);
+      card.appendChild(stage);
+      const meta = document.createElement('div');
+      meta.className = 'hub-card-meta';
+      const name = document.createElement('span');
+      name.className = 'hub-card-name pxs-truncate';
+      name.textContent = UI.vfxDisplayName(id, asset, i18n.locale);
+      const sub = document.createElement('span');
+      sub.className = 'hub-card-sub pxs-mono';
+      sub.setAttribute('translate', 'no');
+      sub.textContent = decoded ? `${decoded.frameCount}f · ${decoded.frameDuration}ms` : id;
+      meta.appendChild(name);
+      meta.appendChild(sub);
+      card.appendChild(meta);
+      card.addEventListener('click', () => {
+        state.hubTmplId = null;
+        els.tmplModal.hidden = true;
+        state.hubVfxId = id;
+        renderVfxModal();
+        renderOverlays();
+      });
+      els.hubVfxGrid.appendChild(card);
+      if (decoded) hubVfxCanvases.push({ id, decoded, canvas });
+    }
+  }
+
+  function renderHubTemplates() {
+    hubTmplCanvases.clear();
+    els.hubTmplGrid.replaceChildren();
+    const zh = i18n.locale === 'zh-CN';
+    for (const spec of UI.STARTER_TEMPLATE_SPECS) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'hub-tmpl-card';
+      card.setAttribute('data-template-id', spec.id);
+      const stage = document.createElement('div');
+      stage.className = 'pxs-stage hub-tmpl-stage';
+      stage.setAttribute('data-backdrop', 'darkroom');
+      const badge = document.createElement('span');
+      badge.className = 'hub-tmpl-badge';
+      badge.textContent = zh ? UI.PERSPECTIVE_LABELS[spec.persp].zh : UI.PERSPECTIVE_LABELS[spec.persp].en;
+      stage.appendChild(badge);
+      const cached = hubTmplCache.get(spec.id);
+      const canvas = makeCanvas(96, 84);
+      canvas.setAttribute('aria-hidden', 'true');
+      canvas.hidden = !cached;
+      stage.appendChild(canvas);
+      const ph = document.createElement('span');
+      ph.className = 'hub-tmpl-ph pxs-mono';
+      ph.setAttribute('translate', 'no');
+      ph.textContent = `${spec.viewportW}×${spec.viewportH}`;
+      ph.hidden = Boolean(cached);
+      stage.appendChild(ph);
+      const gline = document.createElement('div');
+      gline.className = 'pxs-ground-line';
+      gline.setAttribute('aria-hidden', 'true');
+      stage.appendChild(gline);
+      card.appendChild(stage);
+      const meta = document.createElement('div');
+      meta.className = 'hub-card-meta';
+      const name = document.createElement('span');
+      name.className = 'hub-card-name pxs-truncate';
+      name.textContent = zh ? spec.labelZh : spec.labelEn;
+      const desc = document.createElement('span');
+      desc.className = 'hub-card-sub';
+      desc.textContent = zh ? spec.descZh : spec.descEn;
+      meta.appendChild(name);
+      meta.appendChild(desc);
+      card.appendChild(meta);
+      card.addEventListener('click', () => {
+        state.hubVfxId = null;
+        els.vfxModal.hidden = true;
+        state.hubTmplId = spec.id;
+        renderTmplModal();
+        renderOverlays();
+      });
+      els.hubTmplGrid.appendChild(card);
+      hubTmplCanvases.set(spec.id, { canvas, ph });
+    }
+  }
+
+  function renderHub() {
+    const zh = i18n.locale === 'zh-CN';
+    els.hubTitle.textContent = t('hubTitle');
+    els.hubVersion.textContent = HUB_VERSION;
+    els.hubSubtitle.textContent = t('hubSubtitle');
+    els.hubSkillsTitle.textContent = t('secSkills');
+    els.hubSkillsDesc.textContent = t('secSkillsDesc');
+    els.hubVfxTitle.textContent = t('secVfx');
+    els.hubVfxDesc.textContent = t('secVfxDesc');
+    els.hubTmplTitle.textContent = t('secProfiles');
+    els.hubTmplDesc.textContent = t('secProfilesDesc');
+    els.hubRefTitle.textContent = t('secRef');
+    els.hubActionsTitle.textContent = t('secActions');
+    els.hubLutsTitle.textContent = t('secPalettes');
+
+    els.hubSkillsGrid.replaceChildren();
+    for (const sk of UI.HUB_SKILLS) {
+      const card = document.createElement('div');
+      card.className = 'hub-skill-card';
+      card.setAttribute('data-skill-id', sk.id);
+      const idEl = document.createElement('strong');
+      idEl.className = 'hub-skill-id pxs-mono';
+      idEl.setAttribute('translate', 'no');
+      idEl.textContent = sk.id;
+      const desc = document.createElement('span');
+      desc.className = 'hub-skill-desc';
+      desc.textContent = zh ? sk.descZh : sk.descEn;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pxs-btn hub-copy-sm';
+      btn.textContent = t('copyPrompt');
+      btn.addEventListener('click', () => copyHubText(zh ? sk.promptZh : sk.promptEn, sk.id));
+      card.appendChild(idEl);
+      card.appendChild(desc);
+      card.appendChild(btn);
+      els.hubSkillsGrid.appendChild(card);
+    }
+
+    renderHubVfx();
+    renderHubTemplates();
+
+    els.hubActionsList.replaceChildren();
+    for (const act of UI.ACTION_CATEGORY_SPECS) {
+      const row = document.createElement('div');
+      row.className = 'hub-act-row';
+      row.setAttribute('data-action-cat', act.id);
+      const idEl = document.createElement('span');
+      idEl.className = 'hub-act-id pxs-mono';
+      idEl.setAttribute('translate', 'no');
+      idEl.textContent = act.id;
+      const desc = document.createElement('span');
+      desc.className = 'hub-act-desc';
+      desc.textContent = zh ? act.descZh : act.descEn;
+      row.appendChild(idEl);
+      row.appendChild(desc);
+      els.hubActionsList.appendChild(row);
+    }
+
+    els.hubLutsList.replaceChildren();
+    for (const lut of UI.SHARED_LUT_STRIPS) {
+      const row = document.createElement('div');
+      row.className = 'hub-lut-row';
+      row.setAttribute('data-lut-key', lut.key);
+      const swWrap = document.createElement('span');
+      swWrap.className = 'hub-lut-swatches';
+      for (const hex of lut.swatches) {
+        const i = document.createElement('i');
+        i.style.background = hex;
+        swWrap.appendChild(i);
+      }
+      const meta = document.createElement('div');
+      meta.className = 'hub-lut-meta';
+      const name = document.createElement('span');
+      name.className = 'hub-lut-name';
+      name.textContent = UI.paletteDisplayName(lut.key, i18n.locale);
+      const desc = document.createElement('span');
+      desc.className = 'hub-lut-desc';
+      desc.textContent = zh ? lut.descZh : lut.descEn;
+      meta.appendChild(name);
+      meta.appendChild(desc);
+      row.appendChild(swWrap);
+      row.appendChild(meta);
+      els.hubLutsList.appendChild(row);
+    }
+
+    if (state.hubVfxId) renderVfxModal();
+    if (state.hubTmplId) renderTmplModal();
+    drawHubFrame(Date.now());
+  }
+
+  async function loadHubTemplates() {
+    if (state.hubTemplatesStarted || !state.handshakeDone) return;
+    state.hubTemplatesStarted = true;
+    for (const spec of UI.STARTER_TEMPLATE_SPECS) {
+      if (hubTmplCache.has(spec.id)) continue;
+      try {
+        const res = await bridge.request('tools/call', { name: 'pxs_read_rig', arguments: { rigId: spec.id } });
+        const rig = res && !res.isError && res.structuredContent ? res.structuredContent.rig : null;
+        if (!rig || typeof rig !== 'object' || rig.schemaVersion !== 'pxs-rig-character/1') continue;
+        const plan = UI.buildFramePlan(rig, { actionName: 'idle', directionName: 'S', lutName: 'original' });
+        const frames = UI.renderFramePlan(plan, makeCanvas);
+        if (frames.length > 0) {
+          hubTmplCache.set(spec.id, { frames, duration: plan.frameDuration || 180 });
+          const entry = hubTmplCanvases.get(spec.id);
+          if (entry) {
+            entry.canvas.hidden = false;
+            entry.ph.hidden = true;
+          }
+          drawHubFrame(Date.now());
+        }
+      } catch {
+        // Peer unavailable or template missing: keep graceful spec placeholder.
+      }
+    }
+  }
 
   const thumbRigCache = new Map();
   const thumbCanvases = new Map();
@@ -745,15 +1366,21 @@
   }
 
   function updateChatAvailability() {
+    const prevMode = state.layoutMode;
     state.layoutMode = layoutModeFromContext({ displayMode: state.displayMode }, state.hostCapabilities);
     const isGlobal = state.layoutMode === 'global';
     els.app.setAttribute('data-mode', state.layoutMode);
     if (els.app.dataset) els.app.dataset.mode = state.layoutMode;
-    els.codeToggle.className = isGlobal ? 'pxs-btn pxs-btn-outline header-btn' : 'pxs-btn header-btn';
-    els.library.hidden = !isGlobal;
+    els.hub.hidden = !isGlobal;
+    els.hubBrand.hidden = !isGlobal;
+    els.bodyWrap.hidden = isGlobal;
+    els.library.hidden = true;
     els.auxSwitcher.hidden = isGlobal;
-    els.title.hidden = isGlobal ? false : true;
+    els.title.hidden = true;
     els.copilotFooter.hidden = isGlobal;
+    els.refresh.hidden = isGlobal;
+    els.detailsToggle.hidden = isGlobal;
+    els.codeToggle.hidden = isGlobal;
 
     state.canMessage = UI.canSendChatMessage(state.hostCapabilities, state.displayMode) && !isGlobal;
     const blocked = !state.canMessage || state.sending;
@@ -762,12 +1389,24 @@
     els.refineSend.disabled = blocked;
     els.refineInput.disabled = !state.canMessage;
     if (isGlobal) {
+      if (player) player.pause();
       if (state.switcherMenuOpen) {
         state.switcherMenuOpen = false;
         renderSwitcherMenu();
       }
       composer.close();
       renderRefine();
+      setStatus('', false);
+      if (prevMode !== 'global' || els.hubSkillsGrid.children.length === 0) renderHub();
+      startHubLoop();
+      if (state.handshakeDone) loadHubTemplates();
+    } else {
+      stopHubLoop();
+      closeHubModals();
+      if (prevMode === 'global' && state.handshakeDone) {
+        if (!state.listRequested) refreshListings(false);
+        else if (!state.rig && !state.loading) pickSelection();
+      }
     }
   }
 
@@ -1179,12 +1818,14 @@
   }
 
   function renderOverlays() {
-    const modalOpen = detailsPopover.isOpen || codeDrawer.isOpen;
+    const modalOpen = detailsPopover.isOpen || codeDrawer.isOpen || Boolean(state.hubVfxId) || Boolean(state.hubTmplId);
     els.scrim.hidden = !modalOpen;
     els.detailsPopoverEl.hidden = !detailsPopover.isOpen;
     els.detailsToggle.setAttribute('aria-expanded', String(detailsPopover.isOpen));
     els.codeDrawerEl.hidden = !codeDrawer.isOpen;
     els.codeToggle.setAttribute('aria-expanded', String(codeDrawer.isOpen));
+    els.vfxModal.hidden = !state.hubVfxId;
+    els.tmplModal.hidden = !state.hubTmplId;
     if (detailsPopover.isOpen) renderDetails();
     if (codeDrawer.isOpen) renderCode();
   }
@@ -1200,6 +1841,7 @@
   function closeFloatingPanels() {
     detailsPopover.close();
     codeDrawer.close();
+    closeHubModals();
     closeMenus();
     renderOverlays();
   }
@@ -1258,6 +1900,7 @@
       renderTimelineIfNeeded();
     }
     updateChatAvailability();
+    if (state.layoutMode === 'global') renderHub();
     renderRefine();
     renderCode();
     if (detailsPopover.isOpen) renderDetails();
@@ -1538,7 +2181,7 @@
       state.workspaceRigs = [{ kind: 'path', id: state.focusPath, path: state.focusPath, label, key: 'path:' + state.focusPath }, ...state.workspaceRigs];
     }
     renderLibrary();
-    pickSelection();
+    if (state.layoutMode !== 'global') pickSelection();
   }
 
   function pickSelection() {
@@ -1769,6 +2412,23 @@
     renderOverlays();
   });
   els.codeClose.addEventListener('click', () => { codeDrawer.close(); renderOverlays(); });
+  els.vfxModalClose.addEventListener('click', () => { closeHubModals(); renderOverlays(); });
+  els.tmplModalClose.addEventListener('click', () => { closeHubModals(); renderOverlays(); });
+  els.vfxSpeedToggle.addEventListener('click', () => { state.hubVfxSlow = !state.hubVfxSlow; renderVfxModal(); });
+  els.vfxBdToggle.addEventListener('click', () => { state.hubVfxPaper = !state.hubVfxPaper; renderVfxModal(); });
+  els.vfxCopyId.addEventListener('click', () => { if (state.hubVfxId) copyHubText(state.hubVfxId, state.hubVfxId); });
+  els.vfxCopyBind.addEventListener('click', () => {
+    if (!state.hubVfxId) return;
+    copyHubText(UI.formatJsonCompact(UI.buildVfxBindJson({ vfxId: state.hubVfxId, socket: 'center', layer: 'front', triggerFrame: 0 })), t('vfxCopyBind'));
+  });
+  els.tmplCopyPrompt.addEventListener('click', () => {
+    const spec = UI.STARTER_TEMPLATE_SPECS.find((item) => item.id === state.hubTmplId);
+    if (spec) copyHubText(UI.buildStarterPrompt(spec, i18n.locale), spec.id);
+  });
+  els.tmplCopyCli.addEventListener('click', () => {
+    const spec = UI.STARTER_TEMPLATE_SPECS.find((item) => item.id === state.hubTmplId);
+    if (spec) copyHubText(spec.cliCommand, t('copyCliCmd'));
+  });
   els.scrim.addEventListener('click', () => {
     closeFloatingPanels();
     if (composer.isOpen) composer.close();
@@ -1879,7 +2539,7 @@
     const action = UI.resolveShortcutAction(event);
     if (!action) return;
     if (action === 'close') {
-      if (detailsPopover.isOpen || codeDrawer.isOpen) closeFloatingPanels();
+      if (detailsPopover.isOpen || codeDrawer.isOpen || state.hubVfxId || state.hubTmplId) closeFloatingPanels();
       else if (state.actionMenuOpen || state.switcherMenuOpen) closeMenus();
       else if (composer.isOpen) { composer.close(); renderRefine(); }
       renderOverlays();
@@ -1932,13 +2592,19 @@
     state.handshakeDone = true;
     state.ready = true;
     sendSizeChanged();
-    refreshListings(false);
+    if (state.layoutMode === 'global') {
+      renderHub();
+      startHubLoop();
+      loadHubTemplates();
+    } else {
+      refreshListings(false);
+    }
   }).catch((error) => {
     setStatus('Host bridge unavailable: ' + (error && error.message ? error.message : 'unknown error'), true);
   });
 
   setTimeout(() => {
-    if (state.handshakeDone && !state.rig && !state.loading && state.builtinRigs.length === 0 && state.workspaceRigs.length === 0) {
+    if (state.layoutMode === 'aux_pane' && state.handshakeDone && !state.rig && !state.loading && state.builtinRigs.length === 0 && state.workspaceRigs.length === 0) {
       selectEntry({ kind: 'builtin', id: DEFAULT_RIG_ID, label: DEFAULT_RIG_ID, default: true, key: 'builtin:' + DEFAULT_RIG_ID });
     }
   }, 1500);

@@ -956,8 +956,8 @@ test('preview-card renders defaultOutfit frames, sends size-changed, and posts U
   assert.equal(elements.get('status')!.textContent, '');
   const canvas = elements.get('canvas')!;
   assert.ok(canvas.draws.length > 0, 'expected canvas drawImage calls');
-  assert.equal(canvas.width, 128);
-  assert.equal(canvas.height, 160);
+  assert.equal(canvas.width, 64 * 3);
+  assert.equal(canvas.height, 80 * 3);
   assertOutfitPixels(canvas.lastSource?.imageData || undefined, 'preview-card');
 
   const sizeMessages = harness.posted.filter((entry) => entry.message?.method === 'ui/notifications/size-changed');
@@ -1082,7 +1082,9 @@ test('studio renders defaultOutfit pixels and gates co-pilot actions between aux
   const global = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'global' } });
   assert.equal(global.elements.get('app')!.getAttribute('data-mode'), 'global');
   assert.equal(global.elements.get('copilot-footer')!.hidden, true, 'global shows no chat bar');
-  assert.equal(global.elements.get('library')!.hidden, false);
+  assert.equal(global.elements.get('hub')!.hidden, false, 'global shows Global Hub');
+  assert.equal(global.elements.get('body-wrap')!.hidden, true, 'global hides project stage & library');
+  assert.equal(global.elements.get('library')!.hidden, true);
   global.elements.get('use-in-project')!.dispatch('click');
   await global.flush();
   assert.equal(requestParams(global, 'ui/message').length, 0, 'global never sends chat messages');
@@ -1456,54 +1458,22 @@ test('file-viewer ignores duplicate same-URI notifications while a load is in fl
   assert.equal(specValue(harness, 'id'), 'side_chibi_64_mvp');
 });
 
-test('preview-card exposes outfit, RGB palette dots, zoom, step, and grouped motion controls', async () => {
+test('preview-card pure preview-first inline removes legacy controls, keeps <=6 control groups, and supports action switch + dir cycle', async () => {
+  const views = await loadViews();
+  assert.ok(!views.previewCard.includes('"vfx-bank/1"'), 'preview-card must strictly exclude vfx-bank.json');
+  assert.ok(Buffer.byteLength(views.previewCard, 'utf8') < 140 * 1024, 'preview-card must stay < 140 KB');
+  assert.match(views.previewCard, /\.inline-stage\{height:264px/);
+  assert.match(views.previewCard, /#card\{[^}]*height:346px/);
+
   const harness = await runPreview({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'inline' } });
   const { elements } = harness;
-  const card = elements.get('card')!;
-  const canvas = elements.get('canvas')!;
-  assert.equal(elements.get('outfit')!.value, 'adventurer_tunic', 'outfit select starts on the resolved defaultOutfit');
-  assert.equal(elements.get('outfit')!.disabled, false);
-
-  const originalColors = [...uniqueOpaqueRgb(canvas.lastSource?.imageData || undefined)].sort().join('|');
-  const emberBtn = findInTreeById(card, 'palette-btn-ember');
-  emberBtn.dispatch('click');
-  await harness.flush();
-  const emberColors = [...uniqueOpaqueRgb(canvas.lastSource?.imageData || undefined)].sort().join('|');
-  assert.notEqual(emberColors, originalColors, 'palette switch must alter the rendered colors');
-  assert.equal(findInTreeById(card, 'palette-btn-ember').getAttribute('aria-pressed'), 'true');
-  for (const key of ['original', 'ember', 'frost', 'forest']) {
-    const btn = findInTreeById(card, 'palette-btn-' + key);
-    const dots = findAllInTree(btn, (el) => el.tagName === 'I');
-    assert.equal(dots.length, 3, `${key} has 3 RGB dots`);
-    for (const dot of dots) assert.match(String(dot.style.background), /^rgb\(\d+, \d+, \d+\)$/);
+  for (const removedId of ['palette-group', 'outfit', 'outfit-group', 'weapon-toggle', 'headgear-toggle', 'vfx-toggle', 'zoom-in', 'zoom-out', 'zoom-auto', 'prev-frame', 'step', 'details-toggle', 'details-popover']) {
+    assert.equal(elements.get(removedId), undefined, `removed inline control #${removedId} must not exist`);
   }
-  findInTreeById(card, 'palette-btn-original').dispatch('click');
-  await harness.flush();
-
-  elements.get('outfit')!.value = 'base';
-  elements.get('outfit')!.dispatch('change');
-  await harness.flush();
-  const baseColors = uniqueOpaqueRgb(canvas.lastSource?.imageData || undefined);
-  assert.ok(baseColors.has(BASE_ONLY_RGB.join(',')), 'base outfit shows base strip palette');
-  assert.ok(!baseColors.has(OUTFIT_RGB.join(',')), 'base outfit must not show outfit palette');
-  elements.get('outfit')!.value = 'adventurer_tunic';
-  elements.get('outfit')!.dispatch('change');
-  await harness.flush();
-  assertOutfitPixels(canvas.lastSource?.imageData || undefined, 'preview-card outfit restore');
-
-  const sizesBefore = harness.posted.filter((entry) => entry.message?.method === 'ui/notifications/size-changed').length;
-  elements.get('zoom-in')!.dispatch('click');
-  harness.flushRaf(2);
-  assert.equal(canvas.width, 64 * 3);
-  assert.equal(canvas.height, 80 * 3);
-  assert.equal(elements.get('zoom-label')!.textContent, '3×');
-  assert.ok(harness.posted.filter((entry) => entry.message?.method === 'ui/notifications/size-changed').length > sizesBefore);
-
+  assert.equal(elements.get('dir-cycle')!.hidden, true, 'single-direction rig hides dir cycle pill');
   assert.equal(elements.get('frame-label')!.textContent, 'Frame 1 / 4');
-  elements.get('step')!.dispatch('click');
-  await harness.flush();
+  elements.get('play')!.dispatch('click');
   assert.equal(elements.get('play')!.textContent, 'Play');
-  assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4');
   elements.get('play')!.dispatch('click');
   assert.equal(elements.get('play')!.textContent, 'Pause');
 
@@ -1515,8 +1485,6 @@ test('preview-card exposes outfit, RGB palette dots, zoom, step, and grouped mot
   await harness.flush();
   assert.equal(elements.get('action-menu')!.hidden, true);
   assert.equal(elements.get('action-toggle')!.textContent, 'Run');
-  findInTreeById(card, 'palette-btn-frost').dispatch('click');
-  await harness.flush();
 
   elements.get('use-in-project')!.dispatch('click');
   await harness.flush();
@@ -1525,9 +1493,11 @@ test('preview-card exposes outfit, RGB palette dots, zoom, step, and grouped mot
   assert.ok(Array.isArray(messages[0]!.content));
   const text = String(asRecord((messages[0]!.content as unknown[])[0]).text);
   assert.match(text, /rigId=side_chibi_64_mvp/);
+  assert.match(text, /path=builtin:side_chibi_64_mvp/);
   assert.match(text, /action=run/);
-  assert.match(text, /palette=frost/);
+  assert.match(text, /palette=original/);
   assert.match(text, /outfit=adventurer_tunic/);
+  assert.match(text, /scale=3/);
   assert.doesNotMatch(text, /\bLUT\b|\/api\/rigs\//);
   assert.equal(elements.get('feedback-status')!.textContent, 'Sent to chat.');
 });
@@ -2679,32 +2649,17 @@ test('inline card removes legacy noise, purple hex, raw pre blocks, and ships un
   assert.doesNotMatch(visibleText, /\bLUT\b|Live preview|unavailable in this view|schemaVersion/);
 });
 
-test('inline Details popover is 1-click open/close with technical specs and shortcuts', async () => {
+test('inline omits Details popover while preserving compact 6-control-group structure', async () => {
   const harness = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
   const { elements } = harness;
-  const toggle = elements.get('details-toggle')!;
-  const popover = elements.get('details-popover')!;
-  assert.equal(popover.hidden, true, 'Details popover collapsed by default');
-  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-  assert.match(toggle.textContent, /Details/);
-
-  toggle.dispatch('click');
-  assert.equal(popover.hidden, false, 'one click opens Details');
-  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-  const specItems = findAllInTree(elements.get('details-specs')!, (el) => el.className === 'spec-item');
-  assert.ok(specItems.length >= 6, 'technical specs rendered inside Details');
-  const allText = findAllInTree(popover, (el) => el.textContent.length > 0).map((el) => el.textContent).join('\n');
-  assert.match(allText, /side_chibi_64_mvp/);
-  assert.match(allText, /pxs-rig-character\/1/);
-  assert.match(allText, /Space/);
-  assert.doesNotMatch(allText, /\/api\/rigs\//);
-
-  harness.dispatchKey('Escape');
-  assert.equal(popover.hidden, true, 'Esc closes Details');
-  toggle.dispatch('click');
-  assert.equal(popover.hidden, false);
-  toggle.dispatch('click');
-  assert.equal(popover.hidden, true, 'second click closes Details');
+  assert.equal(elements.get('details-toggle'), undefined, 'Details button removed from pure preview-first inline card');
+  assert.equal(elements.get('details-popover'), undefined, 'Details popover removed from pure preview-first inline card');
+  const controlGroups = ['action-toggle', 'code-toggle', 'backdrop-cycle', 'transport-capsule', 'use-in-project', 'refine-toggle'];
+  assert.equal(controlGroups.length, 6);
+  for (const id of controlGroups) {
+    assert.ok(elements.get(id), `primary control #${id} present`);
+    assert.equal(elements.get(id)!.hidden, false, `primary control #${id} visible on chibi`);
+  }
 });
 
 test('inline Get Code drawer is collapsed by default, relative-path synced across all 3 tabs, and copies', async () => {
@@ -2738,16 +2693,16 @@ test('inline Get Code drawer is collapsed by default, relative-path synced acros
   elements.get('code-tab-react')!.dispatch('click');
   const reactSnippet = elements.get('code-snippet')!.textContent;
   assert.ok(reactSnippet.includes('src="./public/rigs/hero.pxsrig"'), `react uses relative path: ${reactSnippet}`);
+  assert.ok(reactSnippet.includes('scale={3}'), 'react snippet reflects default 3x auto-fit scale');
 
-  // Sync with scale and palette changes.
-  elements.get('zoom-in')!.dispatch('click');
-  findInTreeById(elements.get('card')!, 'palette-btn-ember').dispatch('click');
+  // Sync with action switch.
+  elements.get('action-toggle')!.dispatch('click');
+  findAllInTree(elements.get('action-menu')!, (el) => el.dataset.action === 'run')[0]!.dispatch('click');
   await harness.flush();
-  assert.ok(elements.get('code-snippet')!.textContent.includes('scale={3}'), 'react snippet syncs scale');
-  assert.ok(elements.get('code-snippet')!.textContent.includes('palette="ember"'), 'react snippet syncs palette');
+  assert.ok(elements.get('code-snippet')!.textContent.includes('action="run"'), 'react snippet syncs action');
 
   elements.get('code-tab-html')!.dispatch('click');
-  assert.ok(elements.get('code-snippet')!.textContent.includes('palette="ember"'));
+  assert.ok(elements.get('code-snippet')!.textContent.includes('action="run"'));
   assert.ok(elements.get('code-snippet')!.textContent.includes('scale="3"'));
 
   elements.get('code-copy')!.dispatch('click');
@@ -2759,7 +2714,6 @@ test('inline Get Code drawer is collapsed by default, relative-path synced acros
   harness.dispatchKey('Escape');
   assert.equal(drawer.hidden, true, 'Esc closes Get Code');
 
-  // Builtin demo rigs are labeled as built-in (not a workspace file) instead of a nonexistent ./<id>.pxsrig path.
   const builtin = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline', locale: 'en-US' } });
   builtin.elements.get('code-toggle')!.dispatch('click');
   const builtinPathLabel = builtin.elements.get('code-path')!.textContent;
@@ -2774,10 +2728,7 @@ test('inline Get Code drawer is collapsed by default, relative-path synced acros
   assert.match(builtin.elements.get('code-path')!.textContent, /内置示例（非工作区文件）/);
   assert.doesNotMatch(builtin.elements.get('code-path')!.textContent, /\.\//);
 
-  const fileHarness = await runPreview({
-    hostCapabilities: { message: {} },
-    hostContext: { displayMode: 'inline' },
-  });
+  const fileHarness = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
   fileHarness.deliver({
     jsonrpc: '2.0',
     method: 'ui/notifications/tool-result',
@@ -2788,14 +2739,10 @@ test('inline Get Code drawer is collapsed by default, relative-path synced acros
   assert.equal(fileHarness.elements.get('code-path')!.textContent, './out/hero.pxsrig');
 });
 
-test('inline capability gating matches side_chibi, shiba, and pilot matrices with zero dead controls on chibi', async () => {
-  // side_chibi_64_mvp: no direction, no headgear, grouped 14 actions, weapon + VFX visible.
+test('inline capability gating hides unused controls and keeps dir cycle compact for multi-direction rigs', async () => {
   const chibi = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
   const ce = chibi.elements;
-  assert.equal(ce.get('direction-group')!.hidden, true, 'single-direction hides direction group');
-  assert.equal(ce.get('headgear-toggle')!.hidden, true, 'chibi has no headgear');
-  assert.equal(ce.get('weapon-toggle')!.hidden, false, 'chibi shows weapon');
-  assert.equal(ce.get('vfx-toggle')!.hidden, false, 'chibi shows VFX');
+  assert.equal(ce.get('dir-cycle')!.hidden, true, 'single-direction hides dir cycle');
   assert.equal(ce.get('action-toggle')!.hidden, false);
   assert.equal(ce.get('action-static')!.hidden, true);
   assert.equal(visibleDisabledControls(ce.get('card')!).length, 0, 'side_chibi_64_mvp first paint has 0 disabled controls');
@@ -2809,53 +2756,15 @@ test('inline capability gating matches side_chibi, shiba, and pilot matrices wit
   const actionButtons = findAllInTree(menu, (el) => el.tagName === 'BUTTON' && typeof el.dataset.action === 'string');
   assert.equal(actionButtons.length, 14, 'grouped menu exposes all 14 actions');
 
-  // quad_pet_64_shiba: 1 action static pill, 8-cell compass with 5 available / 3 disabled, no VFX.
   const shiba = await runPreview({ rig: loadRig(SHIBA_RIG_PATH), hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
   const se = shiba.elements;
   assert.equal(se.get('action-static')!.hidden, false, 'shiba shows static action pill');
   assert.equal(se.get('action-static')!.textContent, 'Walk');
   assert.equal(se.get('action-toggle')!.hidden, true);
-  assert.equal(se.get('direction-group')!.hidden, false, 'shiba shows direction compass');
-  const shibaCells = findAllInTree(se.get('compass')!, (el) => el.tagName === 'BUTTON');
-  assert.equal(shibaCells.length, 8);
-  assert.equal(shibaCells.filter((c) => !c.disabled).length, 5);
-  assert.equal(shibaCells.filter((c) => c.disabled).length, 3);
-  assert.equal(se.get('vfx-toggle')!.hidden, true, 'shiba has no VFX');
-  assert.equal(se.get('weapon-toggle')!.hidden, false);
-  assert.equal(se.get('headgear-toggle')!.hidden, false);
-
-  // Compass click switches direction on multi-direction rig.
-  const eastCell = shibaCells.find((c) => c.getAttribute('data-dir') === 'E')!;
-  eastCell.dispatch('click');
-  await shiba.flush();
-  const refreshedEast = findAllInTree(se.get('compass')!, (el) => el.getAttribute('data-dir') === 'E')[0]!;
-  assert.equal(refreshedEast.getAttribute('aria-pressed'), 'true');
-  const missingCell = findAllInTree(se.get('compass')!, (el) => el.tagName === 'BUTTON' && el.disabled)[0]!;
-  assert.equal(missingCell.disabled, true);
-
-  // heroic_128_pilot: static pill, 3 dirs, no weapon/VFX; full-head outfit suppresses headgear with reason.
-  const pilot = await runPreview({ rig: loadRig(PILOT_RIG_PATH), hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
-  const pe = pilot.elements;
-  assert.equal(pe.get('action-static')!.hidden, false);
-  assert.equal(pe.get('weapon-toggle')!.hidden, true, 'pilot has no weapon');
-  assert.equal(pe.get('vfx-toggle')!.hidden, true, 'pilot has no VFX');
-  assert.equal(pe.get('headgear-toggle')!.hidden, false, 'pilot has headgear');
-  assert.equal(pe.get('headgear-toggle')!.disabled, false);
-  assert.equal(pe.get('headgear-reason')!.hidden, true);
-
-  pe.get('outfit')!.value = 'paladin_helm_armor';
-  pe.get('outfit')!.dispatch('change');
-  await pilot.flush();
-  assert.equal(pe.get('headgear-toggle')!.disabled, true, 'full-head outfit disables headgear');
-  assert.equal(pe.get('headgear-reason')!.hidden, false, 'visible reason shown');
-  assert.match(pe.get('headgear-reason')!.textContent, /full-head outfit covers/i);
-  assert.equal(pe.get('headgear-toggle')!.getAttribute('aria-pressed'), 'false');
-
-  pe.get('outfit')!.value = 'paladin_armor';
-  pe.get('outfit')!.dispatch('change');
-  await pilot.flush();
-  assert.equal(pe.get('headgear-toggle')!.disabled, false, 'non-full-head outfit re-enables headgear');
-  assert.equal(pe.get('headgear-reason')!.hidden, true);
+  assert.equal(se.get('dir-cycle')!.hidden, false, 'shiba shows compact dir cycle');
+  const d0 = se.get('dir-cycle')!.textContent;
+  se.get('dir-cycle')!.dispatch('click');
+  assert.notEqual(se.get('dir-cycle')!.textContent, d0, 'dir cycle advances direction');
 });
 
 test('inline Refine composer never sends before user text, then sends exact array ui/message payload', async () => {
@@ -2926,13 +2835,10 @@ test('inline bilingual locale switches from hostContext, navigator fallback, and
   assert.equal(ze.get('use-in-project')!.textContent, '集成到项目');
   assert.equal(ze.get('refine-toggle')!.textContent, '微调…');
   assert.equal(ze.get('code-toggle')!.textContent, '获取代码');
-  assert.match(ze.get('details-toggle')!.textContent, /详情/);
   assert.equal(ze.get('refine-tag-silhouette')!.textContent, '轮廓');
   assert.equal(ze.get('refine-tag-motion')!.textContent, '动作');
   assert.equal(ze.get('refine-tag-colors')!.textContent, '配色');
   assert.equal(ze.get('refine-tag-outfit')!.textContent, '装扮');
-  assert.equal(ze.get('weapon-label')!.textContent, '武器');
-  assert.equal(ze.get('vfx-label')!.textContent, '特效');
   ze.get('action-toggle')!.dispatch('click');
   const zhGroups = findAllInTree(ze.get('action-menu')!, (el) => el.className === 'menu-group-label').map((el) => el.textContent);
   assert.deepEqual(zhGroups, ['移动', '战斗', '防御', '受击']);
@@ -2942,7 +2848,6 @@ test('inline bilingual locale switches from hostContext, navigator fallback, and
   assert.equal(ze.get('use-in-project')!.textContent, 'Use in Project');
   assert.equal(ze.get('refine-toggle')!.textContent, 'Refine…');
   assert.equal(ze.get('refine-tag-silhouette')!.textContent, 'Silhouette');
-  assert.equal(ze.get('weapon-label')!.textContent, 'Weapon');
   const docLike = zh.context.document as { documentElement: StubElement };
   assert.equal(docLike.documentElement.lang, 'en-US');
 
@@ -2962,16 +2867,16 @@ test('inline bilingual locale switches from hostContext, navigator fallback, and
   assert.equal(navLang.elements.get('refine-toggle')!.textContent, '微调…');
 });
 
-test('inline stage materials switch via corner dots and B shortcut with theme defaults and pinning', async () => {
+test('inline stage materials cycle via single backdrop button and B shortcut with theme defaults and pinning', async () => {
   const dark = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline', theme: 'dark' } });
   assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'darkroom', 'Dark theme defaults to darkroom');
-  assert.equal(dark.elements.get('backdrop-darkroom')!.getAttribute('aria-pressed'), 'true');
+  assert.equal(dark.elements.get('backdrop-cycle')!.getAttribute('data-material'), 'darkroom');
   assert.ok(dark.elements.get('stage')!.style['--pxs-ground-top']);
 
-  dark.elements.get('backdrop-paper')!.dispatch('click');
+  dark.elements.get('backdrop-cycle')!.dispatch('click');
   assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'paper');
-  assert.equal(dark.elements.get('backdrop-paper')!.getAttribute('aria-pressed'), 'true');
-  dark.elements.get('backdrop-alpha')!.dispatch('click');
+  assert.equal(dark.elements.get('backdrop-cycle')!.getAttribute('data-material'), 'paper');
+  dark.elements.get('backdrop-cycle')!.dispatch('click');
   assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'alpha');
   // Manual switch is pinned across theme changes.
   dark.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'light' } });
@@ -2994,7 +2899,7 @@ test('inline stage materials switch via corner dots and B shortcut with theme de
   assert.equal(light.elements.get('stage')!.dataset.backdrop, 'darkroom', 'unpinned backdrop follows theme');
 });
 
-test('inline keyboard shortcuts Space/Arrows/F/Esc work and ignore text input focus', async () => {
+test('inline keyboard shortcuts Space/F/B/Esc work and ignore text input focus', async () => {
   const harness = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
   const { elements } = harness;
   assert.equal(elements.get('play')!.textContent, 'Pause');
@@ -3003,12 +2908,6 @@ test('inline keyboard shortcuts Space/Arrows/F/Esc work and ignore text input fo
   harness.dispatchKey('Spacebar');
   assert.equal(elements.get('play')!.textContent, 'Pause');
 
-  harness.dispatchKey('ArrowRight');
-  assert.equal(elements.get('play')!.textContent, 'Play', 'arrow step pauses playback');
-  assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4');
-  harness.dispatchKey('ArrowLeft');
-  assert.equal(elements.get('frame-label')!.textContent, 'Frame 1 / 4');
-
   harness.dispatchKey('f');
   assert.equal(elements.get('flip')!.getAttribute('aria-pressed'), 'true');
   harness.dispatchKey('F');
@@ -3016,17 +2915,12 @@ test('inline keyboard shortcuts Space/Arrows/F/Esc work and ignore text input fo
 
   // Typing Space in the Refine input must not toggle playback.
   elements.get('refine-toggle')!.dispatch('click');
-  assert.equal(elements.get('play')!.textContent, 'Play', 'step left left playback paused');
   harness.dispatchKey(' ', { target: elements.get('refine-input')! });
-  assert.equal(elements.get('play')!.textContent, 'Play', 'Space in text input does not toggle playback');
+  assert.equal(elements.get('play')!.textContent, 'Pause', 'Space in text input does not toggle playback');
   for (const key of ['f', 'F']) {
     harness.dispatchKey(key, { target: elements.get('refine-input')! });
     assert.equal(elements.get('flip')!.getAttribute('aria-pressed'), 'false', `${key} in text input does not flip`);
   }
-  harness.dispatchKey('ArrowRight', { target: elements.get('refine-input')! });
-  assert.equal(elements.get('frame-label')!.textContent, 'Frame 1 / 4', 'ArrowRight in text input does not step frame');
-  harness.dispatchKey('ArrowLeft', { target: elements.get('refine-input')! });
-  assert.equal(elements.get('frame-label')!.textContent, 'Frame 1 / 4', 'ArrowLeft in text input does not step frame');
   const backdropBeforeB = elements.get('stage')!.getAttribute('data-backdrop');
   harness.dispatchKey('b', { target: elements.get('refine-input')! });
   harness.dispatchKey('B', { target: elements.get('refine-input')! });
@@ -3124,58 +3018,94 @@ test('aux_pane top-bar rig switcher shows pixel avatar and popover menu instead 
   assert.equal(elements.get('rig-switcher-btn')!.getAttribute('aria-expanded'), 'false');
 });
 
-test('global composition uses 44px top bar, 204px library (project first, 32x32 thumbs), stage and 92px dock with no chat bar', async () => {
+test('Global Hub (data-mode="global") renders 5 skills, 19 live VFX, 8 templates, 14 actions, 4 LUT strips with zero project stage in empty cwd', async () => {
   const views = await loadViews();
-  assert.ok(views.studio.indexOf('id="workspace-list"') < views.studio.indexOf('id="builtin-list"'), 'project list markup precedes starter demos');
-  assert.match(views.studio, /width:\s*204px/, 'library column is 204px');
-  assert.match(views.studio, /height:\s*44px/, 'top bar is 44px');
-  assert.match(views.studio, /#app\[data-mode="global"\]\s+\.transport-row\s*\{\s*height:\s*44px/);
+  assert.ok(Buffer.byteLength(views.studio, 'utf8') < 250 * 1024, 'studio.html must stay < 250 KB');
+  assert.ok(!/transition\s*:\s*all\b/i.test(views.studio), 'studio.html must not use transition: all');
+  assert.ok(!/#(?:6d28d9|a78bfa|7c3aed|8b5cf6)\b/i.test(views.studio), 'studio.html must not contain purple hexes');
 
-  const workspaceRigs = [
-    { id: 'ws-a', path: 'public/rigs/alpha.pxsrig', label: 'Alpha Project' },
-    { id: 'ws-b', path: 'public/rigs/beta.pxsrig', label: 'Beta Project' },
-  ];
   const harness = await runStudio({
     hostCapabilities: { message: { text: {} } },
-    hostContext: { displayMode: 'global', theme: 'dark' },
-    workspaceRigs,
-    builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true }],
+    hostContext: { displayMode: 'global', theme: 'dark', locale: 'en-US' },
+    workspaceRigs: [],
+    builtinRigs: [],
   });
   await harness.flush();
   const { elements } = harness;
   assert.equal(elements.get('app')!.getAttribute('data-mode'), 'global');
-  assert.equal(isElementShown(elements.get('library')!), true, 'global shows left library');
-  assert.equal(isElementShown(elements.get('aux-switcher')!), false);
-  assert.equal(isElementShown(elements.get('app-title')!), true, 'global top bar shows current rig title');
-  assert.equal(isElementShown(elements.get('transport-row')!), true);
-  assert.equal(isElementShown(elements.get('dock-controls')!), true);
-  assert.equal(isElementShown(elements.get('timeline')!), true);
-  assert.equal(isElementShown(elements.get('copilot-footer')!), false, 'global has no chat bar');
-  assert.equal(isElementShown(elements.get('use-in-project')!), false);
+  assert.equal(elements.get('hub')!.hidden, false, 'Global Hub visible');
+  assert.equal(elements.get('hub-brand')!.hidden, false, 'Hub brand bar visible');
+  assert.equal(elements.get('body-wrap')!.hidden, true, 'project stage/library hidden');
+  assert.equal(elements.get('copilot-footer')!.hidden, true, 'no chat bar in global');
+  assert.equal(elements.get('status')!.textContent, '', 'zero workspace error in empty cwd=/tmp');
+  assert.equal(elements.get('hub-version')!.textContent, SERVER_VERSION);
+  assert.equal(elements.get('hub-skills-grid')!.children.length, 5, '5 skill quick cards');
+  assert.equal(elements.get('hub-vfx-grid')!.children.length, 19, '19 live animated VFX cards');
+  assert.equal(elements.get('hub-tmpl-grid')!.children.length, 8, '8 starter template cards');
+  assert.equal(elements.get('hub-actions-list')!.children.length, 14, '14 action category rows');
+  assert.equal(elements.get('hub-luts-list')!.children.length, 4, '4 shared LUT swatch strips');
+  assert.equal(requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_list_rigs').length, 0, 'global never scans workspace rigs');
+  assert.ok(requestParams(harness, 'tools/call').some((p) => p.name === 'pxs_read_rig'), 'templates load lazily via pxs_read_rig');
 
-  const wsItems = elements.get('workspace-list')!.children.filter((el) => el.tagName === 'BUTTON');
-  assert.equal(wsItems.length, 2, 'workspace rigs render in project section');
-  assert.equal(wsItems[0]!.dataset.rigKey, 'path:public/rigs/alpha.pxsrig');
-  for (const btn of [...wsItems, ...elements.get('builtin-list')!.children.filter((el) => el.tagName === 'BUTTON')]) {
-    const thumb = findAllInTree(btn, (el) => el.tagName === 'CANVAS' && el.className === 'rig-thumb')[0];
-    assert.ok(thumb, 'library row includes a thumbnail canvas');
-    assert.equal(thumb.width, 32);
-    assert.equal(thumb.height, 32);
-    assert.equal(thumb.getAttribute('data-thumb-rendered'), 'true', 'thumbnail painted from real offscreen rig frame');
-    assert.ok(thumb.draws.length > 0, 'thumbnail drew offscreen frame pixels');
-  }
-  assert.equal(visibleDisabledControls(elements.get('app')!).length, 0, 'global first paint has 0 visible disabled controls on chibi');
+  // Copy skill starter prompt
+  const firstSkillCopy = findAllInTree(elements.get('hub-skills-grid')!.children[0]!, (el) => el.tagName === 'BUTTON')[0]!;
+  firstSkillCopy.dispatch('click');
+  await harness.flush();
+  assert.equal(harness.clipboard.length, 1);
+  assert.match(harness.clipboard[0]!, /pxs-create/);
+  assert.equal(elements.get('hub-toast')!.hidden, false);
 
-  // Live displayMode switch moves cleanly between global and aux_pane layouts.
+  // VFX filter + inspector modal + slow-mo + backdrop + copy ID / bind JSON
+  const onceFilter = findAllInTree(elements.get('hub-vfx-filters')!, (el) => el.getAttribute('data-vfx-filter') === 'once')[0]!;
+  onceFilter.dispatch('click');
+  const onceCount = elements.get('hub-vfx-grid')!.children.length;
+  assert.ok(onceCount > 0 && onceCount < 19, `once filter narrows 19 VFX -> ${onceCount}`);
+  const allFilter = findAllInTree(elements.get('hub-vfx-filters')!, (el) => el.getAttribute('data-vfx-filter') === 'all')[0]!;
+  allFilter.dispatch('click');
+  assert.equal(elements.get('hub-vfx-grid')!.children.length, 19);
+
+  elements.get('hub-vfx-grid')!.children[0]!.dispatch('click');
+  assert.equal(elements.get('vfx-modal')!.hidden, false, 'VFX inspector modal opens');
+  elements.get('vfx-speed-toggle')!.dispatch('click');
+  assert.equal(elements.get('vfx-speed-toggle')!.textContent, '0.5×');
+  elements.get('vfx-bd-toggle')!.dispatch('click');
+  assert.equal(elements.get('vfx-modal-stage')!.getAttribute('data-backdrop'), 'paper');
+  elements.get('vfx-copy-id')!.dispatch('click');
+  await harness.flush();
+  elements.get('vfx-copy-bind')!.dispatch('click');
+  await harness.flush();
+  assert.match(harness.clipboard[harness.clipboard.length - 1]!, /"vfxId"/);
+  harness.dispatchKey('Escape');
+  assert.equal(elements.get('vfx-modal')!.hidden, true, 'Esc closes VFX modal');
+
+  // Starter template modal + reference badge + Prompt/CLI copy
+  elements.get('hub-tmpl-grid')!.children[0]!.dispatch('click');
+  assert.equal(elements.get('tmpl-modal')!.hidden, false, 'template preview modal opens');
+  assert.equal(elements.get('tmpl-modal-badge')!.textContent, 'Starter reference');
+  assert.match(elements.get('tmpl-modal-cli')!.textContent, /^npx -y @pxs-gen\/cli rig starter --profile /);
+  elements.get('tmpl-copy-cli')!.dispatch('click');
+  await harness.flush();
+  assert.match(harness.clipboard[harness.clipboard.length - 1]!, /rig starter --profile /);
+  elements.get('tmpl-copy-prompt')!.dispatch('click');
+  await harness.flush();
+  assert.match(harness.clipboard[harness.clipboard.length - 1]!, /pxs-create/);
+  elements.get('overlay-scrim')!.dispatch('click');
+  assert.equal(elements.get('tmpl-modal')!.hidden, true, 'scrim closes template modal');
+
+  // Live bilingual switch + mode switch to aux_pane
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'zh-CN' } });
+  await harness.flush();
+  assert.equal(elements.get('hub-title')!.textContent, 'PXS 全局工具箱');
   harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'aux_pane' } });
   await harness.flush();
   assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane');
-  assert.equal(elements.get('library')!.hidden, true);
+  assert.equal(elements.get('hub')!.hidden, true);
+  assert.equal(elements.get('body-wrap')!.hidden, false);
   assert.equal(elements.get('copilot-footer')!.hidden, false);
   harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'global' } });
   await harness.flush();
   assert.equal(elements.get('app')!.getAttribute('data-mode'), 'global');
-  assert.equal(elements.get('library')!.hidden, false);
+  assert.equal(elements.get('hub')!.hidden, false);
   assert.equal(elements.get('copilot-footer')!.hidden, true);
 });
 
@@ -3265,7 +3195,7 @@ test('studio Get Code drawer is collapsed by default and emits synced ./ relativ
   const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
   const harness = await runStudio({
     hostCapabilities: { message: { text: {} } },
-    hostContext: { displayMode: 'global' },
+    hostContext: { displayMode: 'aux_pane' },
     workspaceRigs: [{ id: 'ws-hero', path: 'public/rigs/hero.pxsrig', label: 'Hero' }],
     builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true }],
     onRequest(method, params) {
@@ -3364,7 +3294,7 @@ test('preview-card size-changed height matches document client height when card 
   const harness = await runPreview({ hostContext: { displayMode: 'inline' } });
   harness.context.document.documentElement.clientHeight = 356;
   harness.context.document.documentElement.scrollHeight = 356;
-  harness.elements.get('backdrop-paper')!.dispatch('click');
+  harness.elements.get('backdrop-cycle')!.dispatch('click');
   harness.flushRaf();
   await harness.flush();
   const sizeMessages = harness.posted.filter((entry) => entry.message?.method === 'ui/notifications/size-changed');
@@ -3374,7 +3304,7 @@ test('preview-card size-changed height matches document client height when card 
 });
 
 test('studio ⓘ Details popover reveals technical specs on 1 click and closes via Esc or scrim', async () => {
-  const harness = await runStudio({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'global' } });
+  const harness = await runStudio({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'aux_pane' } });
   const { elements } = harness;
   const popover = elements.get('details-popover')!;
   assert.equal(popover.hidden, true, 'Details collapsed by default');
@@ -3968,7 +3898,7 @@ test('T6 top bars show friendly labels with raw rig id confined to Details and c
   assert.match(SHARED_TOKENS_CSS, /\.pxs-stage-rig-wrap \{[^}]*position: relative/);
 });
 
-test('T6 inline, global, and workspace top-bar titles are friendly while Details keeps raw id translate=no', async () => {
+test('T6 inline and workspace top-bar titles are friendly while studio Details keeps raw id translate=no', async () => {
   const labeledInline = await runPreview({
     source: { kind: 'builtin', id: 'side_chibi_64_mvp', label: 'Side Chibi 64' },
   });
@@ -3978,20 +3908,19 @@ test('T6 inline, global, and workspace top-bar titles are friendly while Details
   const inlineTitle = fallbackInline.elements.get('rig-title')!.textContent;
   assert.notEqual(inlineTitle, 'side_chibi_64_mvp');
   assert.ok(!inlineTitle.includes('_'), `inline title must not expose raw rig id: ${inlineTitle}`);
-  assert.equal(specValue(fallbackInline, 'id'), 'side_chibi_64_mvp');
-  const inlineIdSpec = findAllInTree(fallbackInline.elements.get('details-specs')!, (el) => el.dataset.spec === 'id');
-  const inlineIdVal = findAllInTree(inlineIdSpec[0]!, (el) => el.className === 'spec-val')[0]!;
-  assert.equal(inlineIdVal.getAttribute('translate'), 'no');
 
-  const globalChibi = await runStudio({
-    hostContext: { displayMode: 'global', theme: 'dark' },
+  const auxChibi = await runStudio({
+    hostContext: { displayMode: 'aux_pane', theme: 'dark' },
     builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true }],
   });
-  assert.equal(globalChibi.elements.get('app-title')!.textContent, 'Side Chibi 64');
-  assert.equal(specValue(globalChibi, 'id'), 'side_chibi_64_mvp');
+  assert.equal(auxChibi.elements.get('app-title')!.textContent, 'Side Chibi 64');
+  assert.equal(specValue(auxChibi, 'id'), 'side_chibi_64_mvp');
+  const auxIdSpec = findAllInTree(auxChibi.elements.get('details-specs')!, (el) => el.dataset.spec === 'id');
+  const auxIdVal = findAllInTree(auxIdSpec[0]!, (el) => el.className === 'spec-val')[0]!;
+  assert.equal(auxIdVal.getAttribute('translate'), 'no');
 
   const workspaceNoLabel = await runStudio({
-    hostContext: { displayMode: 'global', theme: 'dark' },
+    hostContext: { displayMode: 'aux_pane', theme: 'dark' },
     workspaceRigs: [{ id: 'public/rigs/city_ranger.pxsrig', path: 'public/rigs/city_ranger.pxsrig' }],
   });
   const wsTitle = workspaceNoLabel.elements.get('app-title')!.textContent;
@@ -4013,7 +3942,7 @@ test('T7 workspace <dir>/rig.json library rows show distinct friendly labels wit
   assert.equal(names.length, 8);
   const workspaceRigs = names.map((name) => ({ id: name, path: `packages/workspace/rigs/${name}/rig.json` }));
   const harness = await runStudio({
-    hostContext: { displayMode: 'global', theme: 'dark' },
+    hostContext: { displayMode: 'aux_pane', theme: 'dark' },
     builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true }],
     workspaceRigs,
     onRequest(method, params) {
@@ -4261,7 +4190,8 @@ test('T8 inline footer stays single-line and non-overflowing across default, Ref
     assert.ok(match, `CSS rule found for ${selector}`);
     return match[1]!;
   };
-  assert.match(ruleBody('.copilot-actions'), /flex-wrap:\s*nowrap/, 'footer action row never wraps onto a second line');
+  const footerRule = ruleBody('.inline-footer');
+  assert.match(footerRule, /height:\s*44px/, 'footer has fixed 44px height');
   const feedbackRule = ruleBody('#feedback-status');
   assert.match(feedbackRule, /white-space:\s*nowrap/, 'feedback status is single-line non-wrapping');
   assert.match(feedbackRule, /overflow:\s*hidden/, 'feedback status clips overflow instead of wrapping');
@@ -4283,8 +4213,6 @@ test('T8 inline footer stays single-line and non-overflowing across default, Ref
     assert.ok(!/\n/.test(feedback.textContent), `${label}: feedback status has no line break`);
     assert.equal(elements.get('use-in-project')!.hidden, false, `${label}: Use in Project visible`);
     assert.equal(elements.get('refine-toggle')!.hidden, false, `${label}: Refine… visible`);
-    assert.equal(elements.get('weapon-toggle')!.hidden, false, `${label}: Weapon toggle visible`);
-    assert.equal(elements.get('vfx-toggle')!.hidden, false, `${label}: VFX toggle visible`);
   };
 
   assert.equal(composer.hidden, true);
@@ -4373,10 +4301,12 @@ test('T10 builtin demo rigs use identical builtin:<id> across Details path, Get 
         hostContext: { displayMode, locale: 'en-US' },
         source,
       });
-      harness.elements.get('details-toggle')!.dispatch('click');
-      assert.equal(specValue(harness, 'path'), expected, `Details path row must be ${expected} (${displayMode})`);
-      harness.dispatchKey('Escape');
-      await harness.flush();
+      if (run === runStudio) {
+        harness.elements.get('details-toggle')!.dispatch('click');
+        assert.equal(specValue(harness, 'path'), expected, `Details path row must be ${expected} (${displayMode})`);
+        harness.dispatchKey('Escape');
+        await harness.flush();
+      }
 
       harness.elements.get('code-toggle')!.dispatch('click');
       for (const tab of ['html', 'js', 'react'] as const) {
@@ -4400,12 +4330,6 @@ test('T10 builtin demo rigs use identical builtin:<id> across Details path, Get 
       assert.doesNotMatch(text, /\.\/side_chibi_64_mvp\.pxsrig/);
     }
   }
-
-  // Global studio has no chat bar; Details path and Get Code still agree on builtin:<id>.
-  const globalStudio = await runStudio({ hostContext: { displayMode: 'global' }, source });
-  assert.equal(specValue(globalStudio, 'path'), expected);
-  globalStudio.elements.get('code-toggle')!.dispatch('click');
-  assert.equal(snippetSrcOf('html', globalStudio.elements.get('code-snippet')!.textContent), expected);
 });
 
 test('T10 workspace rigs keep identical real ./ paths across Details path, Get Code, and Use in Project', async () => {
@@ -4419,8 +4343,10 @@ test('T10 workspace rigs keep identical real ./ paths across Details path, Get C
       hostContext: { displayMode: 'aux_pane' },
       source,
     });
-    assert.equal(specValue(harness, 'path'), expected);
-    harness.dispatchKey('Escape');
+    if (run === runStudio) {
+      assert.equal(specValue(harness, 'path'), expected);
+      harness.dispatchKey('Escape');
+    }
     harness.elements.get('code-toggle')!.dispatch('click');
     for (const tab of ['html', 'js', 'react'] as const) {
       harness.elements.get(`code-tab-${tab}`)!.dispatch('click');
@@ -4564,21 +4490,19 @@ test('T11 CE-1 .pxs-btn.icon-btn overrides shared button padding and refresh sta
   const refreshTag = views.studio.match(/<button\b[^>]*id="refresh"[^>]*>([\s\S]*?)<\/button>/)?.[0] || '';
   assert.match(refreshTag, /<svg\b[^>]*width="14"[^>]*height="14"/, '#refresh svg is 14x14');
 
-  for (const mode of ['global', 'aux_pane'] as const) {
-    const harness = await runStudio({ hostContext: { displayMode: mode } });
-    const refresh = harness.elements.get('refresh')!;
-    assert.equal(refresh.hidden, false, `${mode}: #refresh visible`);
-    const before = harness.requests.filter((r) => r.method === 'tools/call' && r.params.name === 'pxs_list_rigs').length;
-    refresh.dispatch('click');
-    await harness.flush();
-    const after = harness.requests.filter((r) => r.method === 'tools/call' && r.params.name === 'pxs_list_rigs').length;
-    assert.ok(after > before, `${mode}: clicking #refresh reloads rig listings`);
-  }
+  const harness = await runStudio({ hostContext: { displayMode: 'aux_pane' } });
+  const refresh = harness.elements.get('refresh')!;
+  assert.equal(refresh.hidden, false, 'aux_pane: #refresh visible');
+  const before = harness.requests.filter((r) => r.method === 'tools/call' && r.params.name === 'pxs_list_rigs').length;
+  refresh.dispatch('click');
+  await harness.flush();
+  const after = harness.requests.filter((r) => r.method === 'tools/call' && r.params.name === 'pxs_list_rigs').length;
+  assert.ok(after > before, 'aux_pane: clicking #refresh reloads rig listings');
 });
 
-test('T11 CE-3 Details and Get Code classes match global/file vs aux_pane/inline ruling', async () => {
+test('T11 CE-3 Details and Get Code classes match file vs aux_pane/inline ruling', async () => {
   const views = await loadViews();
-  for (const [label, html] of [['global', views.studio], ['file', views.fileViewer], ['aux_pane', views.studio], ['inline', views.previewCard]] as const) {
+  for (const [label, html] of [['file', views.fileViewer], ['aux_pane', views.studio]] as const) {
     const detailsCls = buttonClassAttr(html, 'details-toggle');
     assert.ok(detailsCls.split(/\s+/).includes('pxs-btn-ghost'), `${label}: Details uses pxs-btn-ghost`);
   }
@@ -4587,27 +4511,20 @@ test('T11 CE-3 Details and Get Code classes match global/file vs aux_pane/inline
   assert.ok(!views.fileViewer.includes('#code-toggle.pxs-btn-outline[aria-expanded="false"]'), 'file: closed Get Code outline is not visually stripped');
 
   const inlineCodeCls = buttonClassAttr(views.previewCard, 'code-toggle').split(/\s+/);
-  assert.ok(inlineCodeCls.includes('pxs-btn') && !inlineCodeCls.includes('pxs-btn-outline') && !inlineCodeCls.includes('pxs-btn-primary'), 'inline: Get Code uses neutral pxs-btn');
+  assert.ok(inlineCodeCls.includes('pxs-btn') && inlineCodeCls.includes('pxs-btn-ghost'), 'inline: Get Code uses quiet pxs-btn-ghost');
 
   const studioDefaultCodeCls = buttonClassAttr(views.studio, 'code-toggle').split(/\s+/);
   assert.ok(studioDefaultCodeCls.includes('pxs-btn') && !studioDefaultCodeCls.includes('pxs-btn-outline'), 'studio default (aux_pane) Get Code uses neutral pxs-btn');
 
   const global = await runStudio({ hostContext: { displayMode: 'global' } });
-  assert.ok(global.elements.get('code-toggle')!.className.split(/\s+/).includes('pxs-btn-outline'), 'runtime global Get Code uses pxs-btn-outline');
+  assert.equal(global.elements.get('code-toggle')!.hidden, true, 'global Hub hides project Get Code button');
+  assert.equal(global.elements.get('details-toggle')!.hidden, true, 'global Hub hides project Details button');
 
   const aux = await runStudio({ hostContext: { displayMode: 'aux_pane' } });
   assert.ok(!aux.elements.get('code-toggle')!.className.split(/\s+/).includes('pxs-btn-outline'), 'runtime aux_pane Get Code stays neutral');
-
-  aux.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'global' } });
-  await aux.flush();
-  assert.ok(aux.elements.get('code-toggle')!.className.split(/\s+/).includes('pxs-btn-outline'), 'aux_pane -> global switch updates Get Code to pxs-btn-outline');
-
-  global.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'aux_pane' } });
-  await global.flush();
-  assert.ok(!global.elements.get('code-toggle')!.className.split(/\s+/).includes('pxs-btn-outline'), 'global -> aux_pane switch removes pxs-btn-outline');
 });
 
-test('T12 preview-card preserves structuredContent.file.name in Get Code, Details, and Use in Project without leaking to later loads', async () => {
+test('T12 preview-card preserves structuredContent.file.name in Get Code and Use in Project without leaking to later loads', async () => {
   const harness = await runPreview({ hostCapabilities: { message: { text: {} } } });
   const rig = loadRig(SIDE_CHIBI_RIG_PATH);
   harness.deliver({
@@ -4621,11 +4538,6 @@ test('T12 preview-card preserves structuredContent.file.name in Get Code, Detail
       },
     },
   });
-  await harness.flush();
-
-  harness.elements.get('details-toggle')!.dispatch('click');
-  assert.equal(specValue(harness, 'path'), './hero.pxsrig');
-  harness.dispatchKey('Escape');
   await harness.flush();
 
   harness.elements.get('code-toggle')!.dispatch('click');
@@ -4651,8 +4563,8 @@ test('T12 preview-card preserves structuredContent.file.name in Get Code, Detail
     params: { structuredContent: { rig, source: { kind: 'builtin', id: 'side_chibi_64_mvp' } } },
   });
   await harness.flush();
-  harness.elements.get('details-toggle')!.dispatch('click');
-  assert.equal(specValue(harness, 'path'), 'builtin:side_chibi_64_mvp');
+  harness.elements.get('code-toggle')!.dispatch('click');
+  assert.match(harness.elements.get('code-path')!.textContent, /builtin:side_chibi_64_mvp/);
 });
 
 test('T12 thumbnail cache key separates explicit base body from default outfit and direction changes', () => {
@@ -4705,12 +4617,14 @@ test('T12 thumbnail cache key separates explicit base body from default outfit a
 function assertStudioGlobalLayout(harness: Harness): void {
   const { elements } = harness;
   assert.equal(elements.get('app')!.getAttribute('data-mode'), 'global');
-  assert.equal(isElementShown(elements.get('library')!), true, 'global shows left library');
+  assert.equal(isElementShown(elements.get('hub')!), true, 'global shows Global Hub');
+  assert.equal(isElementShown(elements.get('hub-brand')!), true, 'global shows Hub brand bar');
+  assert.equal(isElementShown(elements.get('body-wrap')!), false, 'global hides project stage and library');
   assert.equal(isElementShown(elements.get('aux-switcher')!), false, 'global hides compact switcher');
   assert.equal(isElementShown(elements.get('copilot-footer')!), false, 'global has no chat footer');
-  assert.equal(isElementShown(elements.get('app-title')!), true, 'global shows rig title');
-  assert.ok(elements.get('code-toggle')!.className.split(/\s+/).includes('pxs-btn-outline'), 'global Get Code uses pxs-btn-outline');
-  assert.equal(visibleDisabledControls(elements.get('app')!).length, 0, 'global first paint has 0 visible disabled controls on chibi');
+  assert.equal(elements.get('hub-skills-grid')!.children.length, 5);
+  assert.equal(elements.get('hub-vfx-grid')!.children.length, 19);
+  assert.equal(elements.get('hub-tmpl-grid')!.children.length, 8);
 }
 
 test('studio omitted displayMode falls back to global at >=800px viewport', async () => {
