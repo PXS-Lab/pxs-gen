@@ -585,6 +585,7 @@ interface HarnessHostOptions {
   navigatorLanguages?: string[];
   holdRequest?: (method: string, params: Record<string, unknown>) => boolean;
   onRequest?: (method: string, params: Record<string, unknown>) => { result?: unknown; error?: { code: number; message: string } } | undefined;
+  innerWidth?: number;
 }
 
 interface PostedMessage {
@@ -602,6 +603,7 @@ interface Harness {
   scriptStartedAt: number;
   deliver: (data: unknown) => void;
   dispatchKey: (key: string, init?: Record<string, unknown>) => void;
+  dispatchResize: (width?: number) => void;
   flush: () => Promise<void>;
   flushRaf: (steps?: number) => void;
   rafPending: () => number;
@@ -662,6 +664,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
   const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
   const messageListeners: Array<(event: { data: unknown }) => void> = [];
   const keyListeners: Array<(event: Record<string, unknown>) => void> = [];
+  const resizeListeners: Array<() => void> = [];
 
   function deliver(data: unknown): void {
     for (const listener of messageListeners) listener({ data });
@@ -678,6 +681,11 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
       ...init,
     };
     for (const listener of keyListeners) listener(event);
+  }
+
+  function dispatchResize(width?: number): void {
+    if (typeof width === 'number') windowObj.innerWidth = width;
+    for (const listener of resizeListeners) listener();
   }
 
   function hostRespond(method: string, params: Record<string, unknown>): { result?: unknown; error?: { code: number; message: string } } {
@@ -725,6 +733,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
   }
 
   const windowObj = {
+    ...(options.innerWidth !== undefined ? { innerWidth: options.innerWidth } : {}),
     parent: {
       postMessage(message: PostedMessage): void {
         posted.push({ message, at: Date.now() });
@@ -740,6 +749,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
     addEventListener(type: string, listener: (event: { data: unknown }) => void): void {
       if (type === 'message') messageListeners.push(listener);
       else if (type === 'keydown') keyListeners.push(listener as (event: Record<string, unknown>) => void);
+      else if (type === 'resize') resizeListeners.push(listener as () => void);
     },
     removeEventListener(): void {},
   };
@@ -814,6 +824,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
     scriptStartedAt,
     deliver,
     dispatchKey,
+    dispatchResize,
     flush,
     flushRaf,
     rafPending: () => rafQueue.length,
@@ -4687,4 +4698,83 @@ test('T12 thumbnail cache key separates explicit base body from default outfit a
   const callsBeforeRepeat = toDataUrlCalls;
   assert.equal(renderRigThumbnailDataUrl(rig, { document: doc, actionName: 'walk' }), defaultOutfit);
   assert.equal(toDataUrlCalls, callsBeforeRepeat, 'identical options should hit the thumbnail cache');
+});
+
+// --- Wave 15 hotfix: Studio global layout detection ---
+
+function assertStudioGlobalLayout(harness: Harness): void {
+  const { elements } = harness;
+  assert.equal(elements.get('app')!.getAttribute('data-mode'), 'global');
+  assert.equal(isElementShown(elements.get('library')!), true, 'global shows left library');
+  assert.equal(isElementShown(elements.get('aux-switcher')!), false, 'global hides compact switcher');
+  assert.equal(isElementShown(elements.get('copilot-footer')!), false, 'global has no chat footer');
+  assert.equal(isElementShown(elements.get('app-title')!), true, 'global shows rig title');
+  assert.ok(elements.get('code-toggle')!.className.split(/\s+/).includes('pxs-btn-outline'), 'global Get Code uses pxs-btn-outline');
+  assert.equal(visibleDisabledControls(elements.get('app')!).length, 0, 'global first paint has 0 visible disabled controls on chibi');
+}
+
+test('studio omitted displayMode falls back to global at >=800px viewport', async () => {
+  const harness = await runStudio({ hostCapabilities: {}, innerWidth: 1180 });
+  assertStudioGlobalLayout(harness);
+});
+
+test('studio inline displayMode without chat capability uses global at >=800px viewport', async () => {
+  const harness = await runStudio({ hostCapabilities: {}, hostContext: { displayMode: 'inline' }, innerWidth: 1180 });
+  assertStudioGlobalLayout(harness);
+});
+
+test('studio aux_pane displayMode without chat capability uses global at >=800px viewport', async () => {
+  const harness = await runStudio({ hostCapabilities: {}, hostContext: { displayMode: 'aux_pane' }, innerWidth: 1180 });
+  assertStudioGlobalLayout(harness);
+});
+
+test('studio aux_pane and inline with chat capability stay compact and keep chat actions enabled at 480px and 960px', async () => {
+  for (const displayMode of ['aux_pane', 'inline'] as const) {
+    for (const innerWidth of [480, 960]) {
+      const harness = await runStudio({
+        hostCapabilities: { message: { text: {} } },
+        hostContext: { displayMode },
+        innerWidth,
+      });
+      const { elements } = harness;
+      assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane', `${displayMode}@${innerWidth}px stays aux_pane`);
+      assert.equal(isElementShown(elements.get('library')!), false, `${displayMode}@${innerWidth}px hides library`);
+      assert.equal(isElementShown(elements.get('aux-switcher')!), true, `${displayMode}@${innerWidth}px shows switcher`);
+      assert.equal(isElementShown(elements.get('copilot-footer')!), true, `${displayMode}@${innerWidth}px shows chat footer`);
+      const useBtn = elements.get('use-in-project')!;
+      assert.equal(useBtn.disabled, false, `${displayMode}@${innerWidth}px: Use in Project stays enabled`);
+      assert.equal(useBtn.textContent, 'Use in Project');
+      const refineToggle = elements.get('refine-toggle')!;
+      assert.equal(refineToggle.disabled, false, `${displayMode}@${innerWidth}px: Refine stays enabled`);
+      assert.equal(refineToggle.textContent, 'Refine…');
+    }
+  }
+});
+
+test('studio dynamic resize crossing 800px toggles global and aux_pane and closes the switcher menu', async () => {
+  for (const displayMode of ['inline', undefined] as const) {
+    const harness = await runStudio({
+      hostCapabilities: {},
+      hostContext: displayMode ? { displayMode } : {},
+      innerWidth: 480,
+    });
+    const { elements } = harness;
+    assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane', `${displayMode}: starts compact at 480px`);
+    const switcherBtn = elements.get('rig-switcher-btn')!;
+    switcherBtn.dispatch('click');
+    assert.equal(elements.get('rig-switcher-menu')!.hidden, false, 'switcher menu opens in aux_pane');
+    assert.equal(switcherBtn.getAttribute('aria-expanded'), 'true');
+
+    harness.dispatchResize(1180);
+    assertStudioGlobalLayout(harness);
+    assert.equal(elements.get('rig-switcher-menu')!.hidden, true, 'global resize closes switcher menu');
+    assert.equal(switcherBtn.getAttribute('aria-expanded'), 'false');
+
+    harness.dispatchResize(480);
+    assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane', 'shrinking back restores aux_pane');
+    assert.equal(isElementShown(elements.get('library')!), false);
+    assert.equal(isElementShown(elements.get('aux-switcher')!), true);
+    assert.equal(isElementShown(elements.get('copilot-footer')!), true);
+    assert.ok(!elements.get('code-toggle')!.className.split(/\s+/).includes('pxs-btn-outline'), 'aux_pane Get Code stays neutral');
+  }
 });
