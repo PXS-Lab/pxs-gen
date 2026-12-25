@@ -57,7 +57,6 @@
   #status.error { color: var(--danger); }
   .header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
   .header-btn { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; white-space: nowrap; }
-  #code-toggle.pxs-btn-outline[aria-expanded="false"] { background: transparent; border-color: transparent; color: var(--ink-2); }
 
   .inline-stage { height: 228px; flex-shrink: 0; border-bottom: 1px solid var(--line); }
   #canvas {
@@ -241,7 +240,7 @@
     </div>
     <div class="header-actions">
       <button id="details-toggle" type="button" class="pxs-btn pxs-btn-ghost header-btn" aria-expanded="false" aria-controls="details-popover">ⓘ Details</button>
-      <button id="code-toggle" type="button" class="pxs-btn pxs-btn-outline header-btn" aria-expanded="false" aria-controls="code-drawer">Get Code</button>
+      <button id="code-toggle" type="button" class="pxs-btn header-btn" aria-expanded="false" aria-controls="code-drawer">Get Code</button>
     </div>
   </header>
 

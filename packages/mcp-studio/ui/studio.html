@@ -45,6 +45,7 @@
   #status.error { color: var(--danger); }
   .header-btn { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; white-space: nowrap; }
   .icon-btn { width: 26px; height: 26px; padding: 0; }
+  .pxs-btn.icon-btn { width: 26px; height: 26px; padding: 0; flex-shrink: 0; }
   .icon-btn svg, .header-btn svg { display: block; }
 
   .aux-switcher { position: relative; min-width: 0; }
@@ -731,6 +732,7 @@
     const isGlobal = state.layoutMode === 'global';
     els.app.setAttribute('data-mode', state.layoutMode);
     if (els.app.dataset) els.app.dataset.mode = state.layoutMode;
+    els.codeToggle.className = isGlobal ? 'pxs-btn pxs-btn-outline header-btn' : 'pxs-btn header-btn';
     els.library.hidden = !isGlobal;
     els.auxSwitcher.hidden = isGlobal;
     els.title.hidden = isGlobal ? false : true;

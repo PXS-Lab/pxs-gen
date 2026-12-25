@@ -4530,3 +4530,70 @@ test('T10 long-path top bar keeps full friendly title without Varian... truncati
   assert.equal(aux.elements.get('code-path')!.textContent, `./${longRelPath}`);
   assert.equal(specValue(aux, 'path'), `./${longRelPath}`);
 });
+
+function buttonClassAttr(html: string, id: string): string {
+  const tag = html.match(new RegExp(`<button\\b[^>]*id="${id}"[^>]*>`))?.[0];
+  assert.ok(tag, `button #${id} markup exists`);
+  return tag!.match(/\bclass="([^"]*)"/)?.[1] || '';
+}
+
+test('T11 CE-1 .pxs-btn.icon-btn overrides shared button padding and refresh stays clickable in global and aux_pane', async () => {
+  const views = await loadViews();
+  const rule = views.studio.match(/\.pxs-btn\.icon-btn\s*\{([^}]*)\}/);
+  assert.ok(rule, 'studio.html defines higher-specificity .pxs-btn.icon-btn rule');
+  const body = rule![1]!;
+  assert.match(body, /width:\s*26px\b/);
+  assert.match(body, /height:\s*26px\b/);
+  assert.match(body, /padding:\s*0\b/);
+  assert.match(body, /flex-shrink:\s*0\b/);
+  // Shared tokens are injected at the end of <head>, so .pxs-btn (0,1,0) must lose to .pxs-btn.icon-btn (0,2,0).
+  assert.ok(views.studio.indexOf('id="pxs-atelier-shared"') > views.studio.indexOf('.pxs-btn.icon-btn'), 'shared tokens style tag follows view stylesheet');
+  for (const id of ['refresh', 'refine-close']) {
+    const cls = buttonClassAttr(views.studio, id);
+    assert.ok(cls.split(/\s+/).includes('pxs-btn') && cls.split(/\s+/).includes('icon-btn'), `#${id} is covered by .pxs-btn.icon-btn`);
+  }
+  const refreshTag = views.studio.match(/<button\b[^>]*id="refresh"[^>]*>([\s\S]*?)<\/button>/)?.[0] || '';
+  assert.match(refreshTag, /<svg\b[^>]*width="14"[^>]*height="14"/, '#refresh svg is 14x14');
+
+  for (const mode of ['global', 'aux_pane'] as const) {
+    const harness = await runStudio({ hostContext: { displayMode: mode } });
+    const refresh = harness.elements.get('refresh')!;
+    assert.equal(refresh.hidden, false, `${mode}: #refresh visible`);
+    const before = harness.requests.filter((r) => r.method === 'tools/call' && r.params.name === 'pxs_list_rigs').length;
+    refresh.dispatch('click');
+    await harness.flush();
+    const after = harness.requests.filter((r) => r.method === 'tools/call' && r.params.name === 'pxs_list_rigs').length;
+    assert.ok(after > before, `${mode}: clicking #refresh reloads rig listings`);
+  }
+});
+
+test('T11 CE-3 Details and Get Code classes match global/file vs aux_pane/inline ruling', async () => {
+  const views = await loadViews();
+  for (const [label, html] of [['global', views.studio], ['file', views.fileViewer], ['aux_pane', views.studio], ['inline', views.previewCard]] as const) {
+    const detailsCls = buttonClassAttr(html, 'details-toggle');
+    assert.ok(detailsCls.split(/\s+/).includes('pxs-btn-ghost'), `${label}: Details uses pxs-btn-ghost`);
+  }
+  const fileCodeCls = buttonClassAttr(views.fileViewer, 'code-toggle').split(/\s+/);
+  assert.ok(fileCodeCls.includes('pxs-btn') && fileCodeCls.includes('pxs-btn-outline'), 'file: Get Code uses pxs-btn-outline');
+  assert.ok(!views.fileViewer.includes('#code-toggle.pxs-btn-outline[aria-expanded="false"]'), 'file: closed Get Code outline is not visually stripped');
+
+  const inlineCodeCls = buttonClassAttr(views.previewCard, 'code-toggle').split(/\s+/);
+  assert.ok(inlineCodeCls.includes('pxs-btn') && !inlineCodeCls.includes('pxs-btn-outline') && !inlineCodeCls.includes('pxs-btn-primary'), 'inline: Get Code uses neutral pxs-btn');
+
+  const studioDefaultCodeCls = buttonClassAttr(views.studio, 'code-toggle').split(/\s+/);
+  assert.ok(studioDefaultCodeCls.includes('pxs-btn') && !studioDefaultCodeCls.includes('pxs-btn-outline'), 'studio default (aux_pane) Get Code uses neutral pxs-btn');
+
+  const global = await runStudio({ hostContext: { displayMode: 'global' } });
+  assert.ok(global.elements.get('code-toggle')!.className.split(/\s+/).includes('pxs-btn-outline'), 'runtime global Get Code uses pxs-btn-outline');
+
+  const aux = await runStudio({ hostContext: { displayMode: 'aux_pane' } });
+  assert.ok(!aux.elements.get('code-toggle')!.className.split(/\s+/).includes('pxs-btn-outline'), 'runtime aux_pane Get Code stays neutral');
+
+  aux.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'global' } });
+  await aux.flush();
+  assert.ok(aux.elements.get('code-toggle')!.className.split(/\s+/).includes('pxs-btn-outline'), 'aux_pane -> global switch updates Get Code to pxs-btn-outline');
+
+  global.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'aux_pane' } });
+  await global.flush();
+  assert.ok(!global.elements.get('code-toggle')!.className.split(/\s+/).includes('pxs-btn-outline'), 'global -> aux_pane switch removes pxs-btn-outline');
+});

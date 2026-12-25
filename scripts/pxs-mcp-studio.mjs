@@ -56,7 +56,6 @@ var define_PXS_UI_HTML_default = { "file-viewer.html": `<!DOCTYPE html>
   #status.error { color: var(--danger); }
   .header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
   .header-btn { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; white-space: nowrap; }
-  #code-toggle.pxs-btn-outline[aria-expanded="false"] { background: transparent; border-color: transparent; color: var(--ink-2); }
 
   #stage {
     flex: 1 1 auto;
@@ -1763,7 +1762,6 @@ globalThis.PXSPlayer = PXSStudioUI;
   #status.error { color: var(--danger); }
   .header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
   .header-btn { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; white-space: nowrap; }
-  #code-toggle.pxs-btn-outline[aria-expanded="false"] { background: transparent; border-color: transparent; color: var(--ink-2); }
 
   .inline-stage { height: 228px; flex-shrink: 0; border-bottom: 1px solid var(--line); }
   #canvas {
@@ -2112,7 +2110,7 @@ globalThis.PXSPlayer = PXSStudioUI;
     </div>
     <div class="header-actions">
       <button id="details-toggle" type="button" class="pxs-btn pxs-btn-ghost header-btn" aria-expanded="false" aria-controls="details-popover">ⓘ Details</button>
-      <button id="code-toggle" type="button" class="pxs-btn pxs-btn-outline header-btn" aria-expanded="false" aria-controls="code-drawer">Get Code</button>
+      <button id="code-toggle" type="button" class="pxs-btn header-btn" aria-expanded="false" aria-controls="code-drawer">Get Code</button>
     </div>
   </header>
 
@@ -3320,6 +3318,7 @@ globalThis.PXSPlayer = PXSStudioUI;
   #status.error { color: var(--danger); }
   .header-btn { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; white-space: nowrap; }
   .icon-btn { width: 26px; height: 26px; padding: 0; }
+  .pxs-btn.icon-btn { width: 26px; height: 26px; padding: 0; flex-shrink: 0; }
   .icon-btn svg, .header-btn svg { display: block; }
 
   .aux-switcher { position: relative; min-width: 0; }
@@ -4195,6 +4194,7 @@ globalThis.PXSPlayer = PXSStudioUI;
     const isGlobal = state.layoutMode === 'global';
     els.app.setAttribute('data-mode', state.layoutMode);
     if (els.app.dataset) els.app.dataset.mode = state.layoutMode;
+    els.codeToggle.className = isGlobal ? 'pxs-btn pxs-btn-outline header-btn' : 'pxs-btn header-btn';
     els.library.hidden = !isGlobal;
     els.auxSwitcher.hidden = isGlobal;
     els.title.hidden = isGlobal ? false : true;
