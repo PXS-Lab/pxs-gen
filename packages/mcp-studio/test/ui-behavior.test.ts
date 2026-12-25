@@ -4728,24 +4728,26 @@ test('studio aux_pane displayMode without chat capability uses global at >=800px
   assertStudioGlobalLayout(harness);
 });
 
-test('studio aux_pane with chat capability stays compact and keeps chat actions enabled at 480px and 960px', async () => {
-  for (const innerWidth of [480, 960]) {
-    const harness = await runStudio({
-      hostCapabilities: { message: { text: {} } },
-      hostContext: { displayMode: 'aux_pane' },
-      innerWidth,
-    });
-    const { elements } = harness;
-    assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane', `${innerWidth}px stays aux_pane`);
-    assert.equal(isElementShown(elements.get('library')!), false, `${innerWidth}px hides library`);
-    assert.equal(isElementShown(elements.get('aux-switcher')!), true, `${innerWidth}px shows switcher`);
-    assert.equal(isElementShown(elements.get('copilot-footer')!), true, `${innerWidth}px shows chat footer`);
-    const useBtn = elements.get('use-in-project')!;
-    assert.equal(useBtn.disabled, false, `${innerWidth}px: Use in Project stays enabled`);
-    assert.equal(useBtn.textContent, 'Use in Project');
-    const refineToggle = elements.get('refine-toggle')!;
-    assert.equal(refineToggle.disabled, false, `${innerWidth}px: Refine stays enabled`);
-    assert.equal(refineToggle.textContent, 'Refine…');
+test('studio aux_pane and inline with chat capability stay compact and keep chat actions enabled at 480px and 960px', async () => {
+  for (const displayMode of ['aux_pane', 'inline'] as const) {
+    for (const innerWidth of [480, 960]) {
+      const harness = await runStudio({
+        hostCapabilities: { message: { text: {} } },
+        hostContext: { displayMode },
+        innerWidth,
+      });
+      const { elements } = harness;
+      assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane', `${displayMode}@${innerWidth}px stays aux_pane`);
+      assert.equal(isElementShown(elements.get('library')!), false, `${displayMode}@${innerWidth}px hides library`);
+      assert.equal(isElementShown(elements.get('aux-switcher')!), true, `${displayMode}@${innerWidth}px shows switcher`);
+      assert.equal(isElementShown(elements.get('copilot-footer')!), true, `${displayMode}@${innerWidth}px shows chat footer`);
+      const useBtn = elements.get('use-in-project')!;
+      assert.equal(useBtn.disabled, false, `${displayMode}@${innerWidth}px: Use in Project stays enabled`);
+      assert.equal(useBtn.textContent, 'Use in Project');
+      const refineToggle = elements.get('refine-toggle')!;
+      assert.equal(refineToggle.disabled, false, `${displayMode}@${innerWidth}px: Refine stays enabled`);
+      assert.equal(refineToggle.textContent, 'Refine…');
+    }
   }
 });
 

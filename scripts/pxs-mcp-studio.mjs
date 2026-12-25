@@ -4117,7 +4117,7 @@ globalThis.PXSPlayer = PXSStudioUI;
     if (mode === 'pip') return 'aux_pane';
     const width = currentViewportWidth();
     const hasChatMessage = UI.canSendChatMessage(hostCapabilities, 'inline');
-    if (mode === 'aux_pane') {
+    if (mode === 'aux_pane' || mode === 'inline') {
       if (width >= 800 && !hasChatMessage) return 'global';
       return 'aux_pane';
     }
