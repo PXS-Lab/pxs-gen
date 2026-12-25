@@ -434,12 +434,13 @@ test('studio.html and file-viewer.html resources are complete, self-contained, a
   try {
     await initializeClient(client);
     const listed = resultOf<{
-      resources: Array<{ uri: string; mimeType: string; _meta: { ui: { csp: Csp } } }>;
+      resources: Array<{ uri: string; mimeType: string; description: string; _meta: { ui: { csp: Csp } } }>;
     }>(await client.request('resources/list', {}));
     for (const uri of [PREVIEW_CARD_URI, STUDIO_URI, FILE_VIEWER_URI]) {
       const resource = listed.resources.find((candidate) => candidate.uri === uri);
       assert.ok(resource, `resources/list must include ${uri}`);
       assert.equal(resource.mimeType, UI_MIME);
+      assert.doesNotMatch(resource.description, /LUT/, 'resource description must not mention LUT');
       assert.deepEqual(resource._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
     }
 

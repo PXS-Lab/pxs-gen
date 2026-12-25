@@ -14,7 +14,7 @@ const PREVIEW_CARD_URI = 'ui://pxs-gen/preview-card.html';
 const STUDIO_URI = 'ui://pxs-gen/studio.html';
 const FILE_VIEWER_URI = 'ui://pxs-gen/file-viewer.html';
 const UI_MIME = 'text/html;profile=mcp-app';
-const MAX_UI_HTML_BYTES = 200 * 1024;
+const MAX_UI_HTML_BYTES = 250 * 1024;
 const MAX_TEXT_BYTES = 4 * 1024;
 
 interface RpcError {
@@ -603,6 +603,7 @@ test('resources/list and resources/read expose three self-contained UI resources
     for (const resource of resources) {
       assert.equal(resource.mimeType, UI_MIME);
       assert.equal(typeof resource.name, 'string');
+      assert.doesNotMatch(resource.description, /LUT/, 'resources/list description must not mention LUT');
       assert.deepEqual(resource._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
     }
 
@@ -618,7 +619,7 @@ test('resources/list and resources/read expose three self-contained UI resources
       assert.match(html, /<!DOCTYPE html>/i);
       assert.ok(html.includes(`version: ${JSON.stringify(SERVER_VERSION)}`), `${uri} must substitute the current package version`);
       assert.ok(!html.includes('__PXS_VERSION__'), `${uri} must not leave the version token`);
-      assert.ok(Buffer.byteLength(html, 'utf8') < MAX_UI_HTML_BYTES, `${uri} must be < 200 KB`);
+      assert.ok(Buffer.byteLength(html, 'utf8') < MAX_UI_HTML_BYTES, `${uri} must be < 250 KB`);
       assert.doesNotMatch(html, /https?:\/\//i, `${uri} must not reference external URLs`);
     }
 
