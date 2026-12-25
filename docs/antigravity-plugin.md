@@ -1,0 +1,102 @@
+# Antigravity plugin
+
+Use this guide to install the `pxs-gen` Antigravity (AGY) plugin, pick the right skill, preview rigs in the Wave 16 Pixel Atelier v2 PXS Studio MCP App, and fall back to the CLI when no MCP App host is connected.
+
+## Install the plugin
+
+Check these prerequisites before installing.
+
+- Node.js `>= 22.18.0`.
+- The built-in AGY `image-generator` provider if you plan to generate custom characters. You do not need an image provider or API key for `pxs-use`.
+
+Install the single-repo plugin from GitHub.
+
+```bash
+agy plugin install https://github.com/PXS-Lab/pxs-gen
+```
+
+The plugin manifest lives in `.antigravity-plugin/plugin.json` and registers `mcpServers.studio` from root `mcp_config.json` (`command: "node"`, `args: ["${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs"]`). No `sidecars/` directory is declared.
+
+## Choose a skill
+
+The plugin ships 5 skills. Each skill reads and writes the same UTF-8 `pxs-rig-character/1` JSON whether the file ends in `.pxsrig`, `.json`, or `.rig.json`.
+
+| Skill | When to use it |
+| --- | --- |
+| `pxs-create` | Create a custom character from one prompt and integrate it into your project. |
+| `pxs-use` | Integrate an existing `rig.json`, `.rig.json`, or `.pxsrig` bundle, or a zero-image built-in starter, into HTML, React, Next.js, Vue, Node.js, Phaser, PixiJS, or a game loop. |
+| `pxs-character-gen` | Drive the CLI step by step for ref emission, image generation, `rig pack`, `rig compile`, inspection, and calibration. |
+| `pxs-action-create` | Author a custom `pxs-action/1` keyframe spec and merge it with `rig pack` or `rig compile`. |
+| `pxs-character-export` | Export a rig bundle to palette-indexed PNGs, LUTs, sprite sheets, GIFs, frame sequences, Aseprite, TexturePacker, Godot, manifests, or ZIP archives. |
+
+During character generation inside AGY Desktop App, intermediate files stay in `./.pxs-gen/<char-id>/` inside your workspace. Outside AGY, generate images with the `gemini-api` CLI or supply sheets manually through Mode B.
+
+## Use the PXS Studio MCP App
+
+In the AGY Desktop App, `mcpServers.studio` exposes 5 tools and 3 UI resources (`ui://pxs-gen/preview-card.html`, `ui://pxs-gen/studio.html`, and `ui://pxs-gen/file-viewer.html`).
+
+| Tool | Visibility | UI resource | Purpose |
+| --- | --- | --- | --- |
+| `pxs_preview_rig` | User | `ui://pxs-gen/preview-card.html` | Opens the inline preview card inside the conversation. |
+| `pxs_open_studio` | User | `ui://pxs-gen/studio.html` | Routes to Global Hub or Spatial Canvas Workbench based on `displayMode`, `viewportWidth`, and chat availability. |
+| `pxs_view_rig_file` | User | `ui://pxs-gen/file-viewer.html` | Opens `.pxsrig` files with the file viewer workbench (`.pxsrig` only, never `.json`). |
+| `pxs_read_rig` | `visibility: ["app"]` | None | Reads and validates a workspace bundle or `builtin:<id>` reference for the UI. |
+| `pxs_list_rigs` | `visibility: ["app"]` | None | Lists built-in demo rigs and workspace rigs for the studio switcher. |
+
+All Wave 16 Pixel Atelier v2 views follow the host locale automatically (`hostContext.locale`, then `navigator.languages[0]` or `navigator.language`), mapping `zh*` to `zh-CN` and everything else to `en-US`. Updates arrive live on `ui/notifications/host-context-changed`.
+
+### Inline preview card (`pxs_preview_rig`)
+
+The inline card renders a `346px` preview without embedding `vfx-bank.json` and keeps resting controls minimal.
+
+- Hover or focus the stage to reveal **Play** or **Pause** and **Flip**.
+- Click **Use in Project** to send the rig path (`./<path>` or `builtin:<id>`) back to the chat.
+- Click **Refine…** to expand the intent popover with quick tags (**Silhouette**, **Motion**, **Colors**, **Outfit**) and send a non-empty edit request.
+- Expand **Get Code** to copy `<pxs-rig>` HTML, JavaScript, or React snippets synchronized to the current action, direction, palette, outfit, and scale.
+
+### Global Hub (`pxs_open_studio`)
+
+`pxs_open_studio` routes to Global Hub (`data-mode="global"`) when `displayMode` is `global` or `fullscreen`, when `viewportWidth >= 800` and chat messaging is unavailable, or when `displayMode` is omitted and `viewportWidth >= 800`. Global Hub works in empty workspaces and displays:
+
+- The 5 skills with copyable starter prompts.
+- All 19 live VFX previews with filter pills (`all`, `loop`, `once`, `combat`, `move`), a `4x` slow-motion modal, and copy buttons for `vfxId` or bind JSON.
+- All 8 starter templates with lazy animated thumbnails loaded through `pxs_read_rig`, reference modal, and Prompt or CLI copy.
+- Descriptions for 14 action categories and 4 shared RGB palette LUT strips.
+
+### Spatial Canvas Workbench (`pxs_open_studio`)
+
+In side panels (`aux_pane`) or narrow panes, `pxs_open_studio` routes to the Spatial Canvas Workbench (`data-mode="aux_pane"`).
+
+- Zoom from `1x` to `6x` and switch backdrops between **Darkroom**, **Warm Paper**, and **Alpha Grid** (shortcut `B`).
+- Switch actions and directions with the bottom-left action menu and 8-direction compass.
+- Adjust playback speed (`0.25x`, `0.5x`, `1x`, `1.5x`, `2x`), loop mode, and timeline scrubbing.
+- Open the right vertical tool rail for the **VFX Library** drawer (19 overlays with socket, layer, trigger, `dx`, and `dy` controls) or the **Component Tweak** drawer (multi-weapon selector, `±32px` nudge, `back` or `front` layer toggle, `1px` outline presets `auto`, `charcoal`, `umber`, `chalk`, and `hairLayers` status).
+- Toggle **Onion Skin**, open the **Review** inspect overlay (leader-line capsules, pixel grid at `>= 4x`, foot ground line), and export `1x`, `2x`, or `4x` PNG sprite strips.
+
+### `.pxsrig` File Viewer (`pxs_view_rig_file`)
+
+Double-click a `.pxsrig` file in the AGY Desktop App to open `pxs_view_rig_file`. It shares the Spatial Canvas Workbench and adds safe default-outfit saving.
+
+- When you select a named outfit different from `defaultOutfit` and the host grants write access, click **Save as Default Outfit** to update the file.
+- Selecting the base body (`""`) disables saving and displays `Base body cannot be saved as default` so the base sprite is never overwritten as default.
+- If the file changes on disk before you save, the viewer hides the save bar, displays a conflict banner, and offers **Reload File** to recover cleanly.
+
+Keyboard shortcuts work in all MCP App views: `Space` (play or pause), `ArrowLeft` and `ArrowRight` (step frames), `F` (flip), `B` (cycle backdrop), `Esc` (close drawer or popover), and Arrow keys to nudge in Tweak.
+
+## Run the CLI fallback
+
+If no MCP App host is available, preview rigs with the CLI.
+
+Start the loopback Character Studio server with your primary rig and an optional folder of additional rigs.
+
+```bash
+npx -y @pxs-gen/cli@next preview --bundle path/to/rig.json --dir path/to/rigs
+```
+
+Or generate a single self-contained HTML preview with no localhost port and no external network requests.
+
+```bash
+npx -y @pxs-gen/cli@next preview --bundle path/to/rig.json --out-html preview.html --with-default-vfx
+```
+
+Do not mix `--out-html` flags (`--vfx`, `--with-default-vfx`, `--title`) with server flags (`--port`, `--dist`, `--slots-file`, `--dir`). See [Character Studio](./character-studio.md) for all preview options.

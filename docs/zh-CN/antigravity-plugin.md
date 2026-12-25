@@ -1,0 +1,102 @@
+# Antigravity 插件
+
+本指南说明如何安装 `pxs-gen` Antigravity（AGY）插件、选择对应的技能、使用 Wave 16 Pixel Atelier v2 PXS Studio MCP App，以及在没有 MCP App 宿主时改用 CLI 预览。
+
+## 安装插件
+
+安装前确认满足以下条件。
+
+- Node.js `>= 22.18.0`。
+- 如需生成自定义角色，环境需具备 AGY 内置的 `image-generator` 提供方。只使用 `pxs-use` 接入已有角色包时，不需要图像提供方或 API Key。
+
+使用 `agy` CLI 安装该单仓插件。
+
+```bash
+agy plugin install https://github.com/PXS-Lab/pxs-gen
+```
+
+插件清单位于 `.antigravity-plugin/plugin.json`，根目录 `mcp_config.json` 注册了 `mcpServers.studio`（`command: "node"`，`args: ["${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs"]`），不声明 `sidecars/` 目录。
+
+## 选择技能
+
+插件包含 5 个技能。无论扩展名是 `.pxsrig`、`.json` 还是 `.rig.json`，这 5 个技能都读写同一种 UTF-8 编码的 `pxs-rig-character/1` JSON 文件。
+
+| 技能 | 适用场景 |
+| --- | --- |
+| `pxs-create` | 从一句描述完成自定义角色生成并接入项目。 |
+| `pxs-use` | 把已有 `rig.json`、`.rig.json`、`.pxsrig` 或零生图内置模板接入 HTML、React、Next.js、Vue、Node.js、Phaser、PixiJS 或游戏循环。 |
+| `pxs-character-gen` | 分步执行 CLI，完成参考图生成、`rig pack`、`rig compile`、检查与校准。 |
+| `pxs-action-create` | 编写自定义 `pxs-action/1` 关键帧规格，并通过 `rig pack` 或 `rig compile` 合并。 |
+| `pxs-character-export` | 将角色包导出为索引 PNG、LUT、精灵图集、GIF、帧序列、Aseprite、TexturePacker、Godot、清单或 ZIP 归档。 |
+
+在 AGY Desktop App 中生成角色时，中间产物存放在工作区的 `./.pxs-gen/<char-id>/` 下。在 AGY 之外，可以使用 `gemini-api` CLI 生成图片，或通过 Mode B 手动提供原始精灵图。
+
+## 使用 PXS Studio MCP App
+
+在 AGY Desktop App 中，`mcpServers.studio` 声明 5 个工具和 3 个 UI 资源（`ui://pxs-gen/preview-card.html`、`ui://pxs-gen/studio.html` 和 `ui://pxs-gen/file-viewer.html`）。
+
+| 工具 | 可见性 | UI 资源 | 用途 |
+| --- | --- | --- | --- |
+| `pxs_preview_rig` | 用户 | `ui://pxs-gen/preview-card.html` | 在对话内打开精简预览卡片。 |
+| `pxs_open_studio` | 用户 | `ui://pxs-gen/studio.html` | 按 `displayMode`、`viewportWidth` 和聊天能力路由至 Global Hub 或 Spatial Canvas Workbench。 |
+| `pxs_view_rig_file` | 用户 | `ui://pxs-gen/file-viewer.html` | 打开 `.pxsrig` 文件查看器（仅接受 `.pxsrig`，不接受 `.json`）。 |
+| `pxs_read_rig` | `visibility: ["app"]` | 无 | 供 UI 读取并校验工作区角色包或 `builtin:<id>` 引用。 |
+| `pxs_list_rigs` | `visibility: ["app"]` | 无 | 供工作台切换器列出内置角色和工作区角色。 |
+
+所有 Wave 16 Pixel Atelier v2 视图都会自动跟随宿主语言（优先 `hostContext.locale`，其次 `navigator.languages[0]` 或 `navigator.language`），`zh*` 映射为 `zh-CN`，其余映射为 `en-US`，并在 `ui/notifications/host-context-changed` 时实时更新。
+
+### 内嵌预览卡片（`pxs_preview_rig`）
+
+内嵌卡片高度为 `346px`，不包含 `vfx-bank.json`，默认保持界面简洁。
+
+- 悬停或聚焦舞台时显示播放或暂停与翻转按钮。
+- 点击 **Use in Project** 可将角色路径（`./<path>` 或 `builtin:<id>`）发回对话。
+- 点击 **Refine…** 会展开微调输入框，提供 **Silhouette**、**Motion**、**Colors** 和 **Outfit** 快捷标签，仅在提交非空文本时发送请求。
+- 展开 **Get Code** 可复制与当前动作、方向、调色板、装扮和缩放同步的 `<pxs-rig>` HTML、JavaScript 或 React 代码片段。
+
+### Global Hub（`pxs_open_studio`）
+
+当 `displayMode` 为 `global` 或 `fullscreen`，或 `viewportWidth >= 800` 且无聊天能力，或未指定 `displayMode` 且 `viewportWidth >= 800` 时，`pxs_open_studio` 会进入 Global Hub（`data-mode="global"`）。它在空工作区下也可正常使用，展示以下内容。
+
+- 5 个技能及可复制的示例提示词。
+- 19 个实时 VFX 预览，支持 `all`、`loop`、`once`、`combat`、`move` 筛选、`4x` 慢放弹窗，以及复制 `vfxId` 或绑定 JSON。
+- 8 套内置模板，通过 `pxs_read_rig` 按需加载动态缩略图，提供参考弹窗及提示词或 CLI 复制按钮。
+- 14 类动作分类说明和 4 条共享 RGB 调色板 LUT 色带。
+
+### Spatial Canvas Workbench（`pxs_open_studio`）
+
+在侧栏（`aux_pane`）或较窄面板中，`pxs_open_studio` 会进入 Spatial Canvas Workbench（`data-mode="aux_pane"`）。
+
+- 支持 `1x` 至 `6x` 缩放，以及 **Darkroom**、**Warm Paper** 和 **Alpha Grid** 背景切换（快捷键 `B`）。
+- 左下角提供动作菜单和 8 方向罗盘。
+- 底部播放栏支持 `0.25x`、`0.5x`、`1x`、`1.5x`、`2x` 速度切换、循环开关和时间轴拖动。
+- 右侧工具栏提供 **VFX Library** 抽屉（19 个叠加特效，支持插槽、层级、触发条件、`dx` 和 `dy` 控制）和 **Component Tweak** 抽屉（多武器选择、`±32px` 微调、`back` 或 `front` 层切换、`auto` / `charcoal` / `umber` / `chalk` 的 `1px` 轮廓预设以及 `hairLayers` 状态提示）。
+- 支持洋葱皮、检视叠加层（引线标注、`>= 4x` 像素网格和脚底基准线），以及导出 `1x`、`2x`、`4x` PNG 精灵条。
+
+### `.pxsrig` 文件查看器（`pxs_view_rig_file`）
+
+在 AGY Desktop App 中双击 `.pxsrig` 文件会打开 `pxs_view_rig_file`。它复用 Spatial Canvas Workbench，并增加默认装扮保存保护。
+
+- 选中与 `defaultOutfit` 不同的具名装扮且宿主授予写入权限时，可点击 **Save as Default Outfit** 更新文件。
+- 选中基础素体（`""`）时禁用保存并显示「基础素体不可设为默认装扮」，防止基础素体被误设为默认装扮。
+- 如果磁盘上的文件发生并发修改，查看器会隐藏保存栏、显示冲突横幅，并提供 **Reload File** 按钮恢复。
+
+所有 MCP App 视图都支持快捷键：`Space`（播放或暂停）、`ArrowLeft` 与 `ArrowRight`（逐帧切换）、`F`（翻转）、`B`（切换背景）、`Esc`（关闭抽屉或弹窗），以及在 Tweak 中使用方向键微调。
+
+## 使用 CLI 回退
+
+没有 MCP App 宿主时，改用 CLI 预览角色包。
+
+启动包含主角色和可选目录的回环 Character Studio 服务器。
+
+```bash
+npx -y @pxs-gen/cli@next preview --bundle path/to/rig.json --dir path/to/rigs
+```
+
+或者生成不占端口、无外部网络请求的单文件交互式 HTML 预览。
+
+```bash
+npx -y @pxs-gen/cli@next preview --bundle path/to/rig.json --out-html preview.html --with-default-vfx
+```
+
+不要把 `--out-html` 相关参数（`--vfx`、`--with-default-vfx`、`--title`）与服务器参数（`--port`、`--dist`、`--slots-file`、`--dir`）混用。更多预览选项见《[Character Studio](./character-studio.md)》。

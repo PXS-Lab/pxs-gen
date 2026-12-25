@@ -1,8 +1,10 @@
 # PXS-Gen
 
-Single-repo Antigravity plugin for the PXS-Rig pixel character pipeline: generate layered pixel characters, compile rigs, preview them in the native PXS Studio MCP App, export sprite assets, and integrate them with the runtime SDK.
+PXS-Gen is a single-repo Antigravity (AGY) plugin for creating, previewing, exporting, and integrating `PXS-Rig` pixel characters.
 
 ## Installation
+
+Install the plugin from GitHub with the `agy` CLI.
 
 ```bash
 agy plugin install https://github.com/PXS-Lab/pxs-gen
@@ -10,10 +12,10 @@ agy plugin install https://github.com/PXS-Lab/pxs-gen
 
 ## Prerequisites
 
-- Node.js `>= 22.18.0`
-- An Antigravity runtime with the built-in `image-generator` provider (zero configuration; no API key required) for character generation; the `pxs-use` integration path needs no image provider
+- Node.js `>= 22.18.0`.
+- The built-in AGY `image-generator` provider for character generation. The `pxs-use` integration skill needs no image provider and no API key.
 
-## Example Prompts
+## Suggested prompts
 
 - "Create a side-scroller pixel character and integrate it into my game page"
 - "Preview my .pxsrig character in the PXS Studio MCP App"
@@ -21,30 +23,35 @@ agy plugin install https://github.com/PXS-Lab/pxs-gen
 
 ## Skills
 
-- `pxs-create` — end-to-end entry point from a one-line request to a character in the project
-- `pxs-use` — consumer integration for an existing `rig.json`, `.rig.json` or `.pxsrig` bundle, or a 60-second zero-image built-in starter (`pxs-gen rig starter`): `rig inspect`, `<pxs-rig>` with TS/JSX types, `mountRig`, React, Next.js, Vue, Node headless `createRigPlayer`, and game-loop / engine bridges
-- `pxs-character-gen` — build, compile, preview, and calibrate a `pxs-rig-character/1` bundle with the `pxs-gen` CLI, including `rig starter`, `rig inspect`, `rig pack --base`, and the optional `layered` path
-- `pxs-action-create` — author `pxs-action/1` action keyframes and add them to a rig
-- `pxs-character-export` — export rigs to palette-indexed PNGs, sprite sheets, GIFs, and engine metadata
+Five skills cover the full pipeline.
 
-All five skills share one bundle format: `.pxsrig`, `.json` and `.rig.json` are the same UTF-8 `pxs-rig-character/1` JSON and are accepted identically by the CLI, Studio, Export and `loadRig`.
+- `pxs-create` runs one-prompt character creation and project integration.
+- `pxs-use` integrates an existing `rig.json`, `.rig.json`, or `.pxsrig` bundle, or a zero-image starter from `pxs-gen rig starter`, into HTML, React, Next.js, Vue, Node.js, Phaser, PixiJS, or a game loop.
+- `pxs-character-gen` drives the manual CLI pipeline for generating, compiling, inspecting, and calibrating `pxs-rig-character/1` bundles.
+- `pxs-action-create` authors custom `pxs-action/1` keyframe specs and integrates them through `rig pack` or `rig compile`.
+- `pxs-character-export` exports rigs to palette-indexed PNGs, LUTs, sprite sheets, GIFs, frame sequences, Aseprite, TexturePacker, Godot, manifests, and ZIP archives.
 
-## Native PXS Studio MCP App
+All five skills use the same UTF-8 `pxs-rig-character/1` JSON format regardless of whether the file ends in `.pxsrig`, `.json`, or `.rig.json`.
 
-In the AGY Desktop App, the plugin's `studio` MCP server provides a native preview surface:
+## PXS Studio MCP App
 
-- **Inline card** — `pxs_preview_rig` opens a preview card in the conversation with action, direction, LUT, outfit, zoom and play/pause/step controls.
-- **Side panel or full page** — `pxs_open_studio` opens the PXS Studio workbench with the rig library, frame timeline, VFX toggle, loadout controls and a copyable Integration Snippet.
-- **`.pxsrig` file viewer** — `pxs_view_rig_file` opens when double-clicking a `.pxsrig` file, showing the same playback controls, metadata summary and Integration Snippet.
-- **Five-tool server** — the `studio` server declares these three user-facing tools plus the app-only helpers `pxs_read_rig` (bundle reader) and `pxs_list_rigs` (rig lister), both `_meta.ui.visibility: ["app"]`, with three `ui://pxs-gen/*` resources (`preview-card.html`, `studio.html`, `file-viewer.html`).
+In the AGY Desktop App, root `mcp_config.json` registers `mcpServers.studio` (`command: "node"`, `args: ["${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs"]`). It declares 5 tools and 3 UI resources (`ui://pxs-gen/preview-card.html`, `ui://pxs-gen/studio.html`, and `ui://pxs-gen/file-viewer.html`).
 
-## CLI Fallback
+The Wave 16 Pixel Atelier v2 design updates all four host views and follows host locale automatically (`en-US` and `zh-CN`).
 
-When no MCP App host is available, preview with the CLI:
+- **Inline card.** `pxs_preview_rig` renders `ui://pxs-gen/preview-card.html` with a clean preview stage, hover transport controls, **Use in Project**, **Refine…**, and collapsed **Get Code** (HTML, JavaScript, and React tabs with relative paths or `builtin:<id>`).
+- **Global Hub.** `pxs_open_studio` routes `ui://pxs-gen/studio.html` to Global Hub in wide panes without chat or when `displayMode` is `global` or `fullscreen`. It works in empty workspaces and displays 5 skills, 19 live VFX previews, 8 animated starter templates, 14 action category descriptions, and 4 palette strips.
+- **Spatial Canvas Workbench.** `pxs_open_studio` routes `ui://pxs-gen/studio.html` to the workbench in side panels (`aux_pane`). It adds `1x` to `6x` zoom, **Darkroom**, **Warm Paper**, and **Alpha Grid** backdrops, an 8-direction compass, transport speed controls, a VFX Library drawer, a Component Tweak drawer (`dx`/`dy` nudge, layer toggle, outline presets, and `hairLayers` status), onion skin, inspect overlay, and PNG sprite strip export.
+- **`.pxsrig` File Viewer.** `pxs_view_rig_file` renders `ui://pxs-gen/file-viewer.html` when you open a `.pxsrig` file. It shares the Spatial Canvas Workbench, enables **Save as Default Outfit** for named outfits when write access is available, protects the base body from writes, and shows a conflict banner with **Reload File** after concurrent disk changes.
+- **App-only helpers.** `pxs_read_rig` reads and validates a workspace bundle or `builtin:<id>` reference, and `pxs_list_rigs` lists built-in and workspace rigs. Both declare `visibility: ["app"]`.
+
+## CLI fallback
+
+When no MCP App host is available, run the loopback Character Studio or export a portless HTML preview.
 
 ```bash
-pxs-gen preview --bundle <rig.json> --dir <dir>      # live Studio on loopback; --dir scans for rig.json, *.rig.json and *.pxsrig
-pxs-gen preview --bundle <rig.json> --out-html <file.html>   # single self-contained HTML preview, no server
+pxs-gen preview --bundle <rig.json> --dir <dir>
+pxs-gen preview --bundle <rig.json> --out-html <file.html> --with-default-vfx
 ```
 
-`pxs-gen preview --bundle <rig.json> --dir <dir>` loads the primary bundle plus every bundle found under `--dir`; `--out-html` embeds the Canvas 2D player, bundle and optional VFX bank in one file. `pxs-gen preview --bundle <rig.json> --out-html <file.html>` cannot be mixed with the server flags.
+The `--bundle` and `--dir` mode starts a local loopback server that scans for `rig.json`, `*.rig.json`, and `*.pxsrig`. The `--out-html` mode writes one self-contained HTML file with no localhost port and no external requests. HTML flags cannot be mixed with server flags.
