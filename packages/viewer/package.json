@@ -7,7 +7,10 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@pxs-gen/workspace": "0.0.0"
+    "@pxs-gen/workspace": "workspace:*"
+  },
+  "devDependencies": {
+    "@pxs-gen/runtime": "workspace:*"
   },
   "scripts": {
     "test": "node --test test/*.test.ts",

@@ -21,9 +21,9 @@
     "pxs-gen": "./src/bin.ts"
   },
   "dependencies": {
-    "@pxs-gen/runtime": "0.0.0",
-    "@pxs-gen/viewer": "0.0.0",
-    "@pxs-gen/workspace": "0.0.0"
+    "@pxs-gen/runtime": "workspace:*",
+    "@pxs-gen/viewer": "workspace:*",
+    "@pxs-gen/workspace": "workspace:*"
   },
   "scripts": {
     "test": "node --test test/*.test.ts",

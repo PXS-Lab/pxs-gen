@@ -105,11 +105,11 @@ function assertFreshViewerDist(): void {
   for (const artifact of ['index.js', 'index.d.ts']) {
     const path = join(REPO_ROOT, 'dist', artifact);
     if (!existsSync(path)) {
-      throw new Error(`root package artifact is missing at ${path}; run "npm run build" first`);
+      throw new Error(`root package artifact is missing at ${path}; run "pnpm run build" first`);
     }
   }
   if (!existsSync(VIEWER_DIST_DIR)) {
-    throw new Error(`viewer static distribution is missing at ${VIEWER_DIST_DIR}; run "npm run build" first`);
+    throw new Error(`viewer static distribution is missing at ${VIEWER_DIST_DIR}; run "pnpm run build" first`);
   }
   const compareTree = (
     label: string,
@@ -119,17 +119,17 @@ function assertFreshViewerDist(): void {
   ): void => {
     for (const root of [actualRoot, expectedRoot]) {
       if (!existsSync(root)) {
-        throw new Error(`${label}: missing directory ${root}; run "npm run build" first`);
+        throw new Error(`${label}: missing directory ${root}; run "pnpm run build" first`);
       }
     }
     const actualFiles = relativeFiles(actualRoot);
     const expectedFiles = relativeFiles(expectedRoot).filter(filterExpected);
     if (JSON.stringify(actualFiles) !== JSON.stringify(expectedFiles)) {
-      throw new Error(`${label} file set differs; run "npm run build" first`);
+      throw new Error(`${label} file set differs; run "pnpm run build" first`);
     }
     for (const rel of expectedFiles) {
       if (!readFileSync(join(actualRoot, rel)).equals(readFileSync(join(expectedRoot, rel)))) {
-        throw new Error(`${label} bytes differ for ${rel}; run "npm run build" first`);
+        throw new Error(`${label} bytes differ for ${rel}; run "pnpm run build" first`);
       }
     }
   };
@@ -142,11 +142,11 @@ function assertFreshViewerDist(): void {
   const actualIndex = join(VIEWER_DIST_DIR, 'index.html');
   const sourceIndex = join(VIEWER_ASSETS_DIR, 'index.html');
   if (!existsSync(actualIndex) || !readFileSync(actualIndex).equals(readFileSync(sourceIndex))) {
-    throw new Error('Viewer dist index.html bytes differ from source; run "npm run build" first');
+    throw new Error('Viewer dist index.html bytes differ from source; run "pnpm run build" first');
   }
   const viewerVendorDir = join(VIEWER_DIST_DIR, 'vendor');
   if (!existsSync(viewerVendorDir)) {
-    throw new Error(`missing Viewer dist vendor at ${viewerVendorDir}; run "npm run build" first`);
+    throw new Error(`missing Viewer dist vendor at ${viewerVendorDir}; run "pnpm run build" first`);
   }
   const vendorEntries = readdirSync(viewerVendorDir, { withFileTypes: true });
   const vendorRoots = vendorEntries
@@ -162,11 +162,11 @@ function assertFreshViewerDist(): void {
     JSON.stringify(vendorFiles) !== JSON.stringify(['index.js'])
   ) {
     throw new Error(
-      `Viewer dist vendor layout ${JSON.stringify([...vendorFiles, ...vendorRoots])} != root index + two core subpaths; run "npm run build" first`,
+      `Viewer dist vendor layout ${JSON.stringify([...vendorFiles, ...vendorRoots])} != root index + two core subpaths; run "pnpm run build" first`,
     );
   }
   if (!readFileSync(join(viewerVendorDir, 'index.js')).equals(readFileSync(join(REPO_ROOT, 'dist', 'index.js')))) {
-    throw new Error('Viewer dist vendor/index.js differs from root dist/index.js; run "npm run build" first');
+    throw new Error('Viewer dist vendor/index.js differs from root dist/index.js; run "pnpm run build" first');
   }
   for (const name of CORE_SUBPATHS) {
     compareTree(

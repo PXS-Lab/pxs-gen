@@ -36,11 +36,14 @@ jobs:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || 'main' }}
           fetch-depth: 0
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '24'
-          cache: npm
+          cache: pnpm
 
       - name: Read release version and validate merged commit
         id: meta
@@ -80,11 +83,11 @@ jobs:
 
       - name: Install, build, and verify packages
         run: |
-          npm ci
-          npm run typecheck
-          npm run build
-          npm run build:packages
-          npm test
+          pnpm install --frozen-lockfile
+          pnpm run typecheck
+          pnpm run build
+          pnpm run build:packages
+          pnpm test
 
       - name: Generate release notes with git-cliff
         id: notes
