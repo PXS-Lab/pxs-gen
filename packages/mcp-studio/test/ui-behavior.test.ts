@@ -24,6 +24,46 @@ import {
 } from '../src/ui/player.ts';
 import type { CanvasFactory, CanvasLike, RigBundle, VfxAsset, VfxBank } from '../src/ui/player.ts';
 import { SERVER_VERSION } from '../src/version.ts';
+import { DARK_TOKENS, LIGHT_TOKENS, SHARED_TOKENS_CSS } from '../src/ui/tokens.ts';
+import { iconSvg } from '../src/ui/icons.ts';
+import {
+  DICTIONARIES,
+  actionDisplayName,
+  createI18n,
+  markUntranslated,
+  paletteDisplayName,
+  resolveLocale,
+  translate,
+} from '../src/ui/i18n.ts';
+import type { Locale } from '../src/ui/i18n.ts';
+import {
+  JsonRpcBridge,
+  buildUserMessagePayload,
+  canSendChatMessage,
+  isHostWritableContext,
+  sanitizeIdentifier,
+} from '../src/ui/bridge.ts';
+import {
+  STAGE_MATERIALS,
+  applyStageToElement,
+  computeShoeSoleBaseline,
+  createStageModel,
+  defaultStageMaterial,
+  nextStageMaterial,
+} from '../src/ui/stage.ts';
+import { resolveShortcutAction } from '../src/ui/shortcuts.ts';
+import {
+  extractPaletteSwatches,
+  pickSalientIndices,
+  rgbToCss,
+  rgbToHex,
+} from '../src/ui/palette.ts';
+import { buildCompassModel, renderCompassHtml, selectCompassDirection } from '../src/ui/compass.ts';
+import { buildCapabilityGating, buildHeadgearGate } from '../src/ui/gating.ts';
+import { computeThumbnailFit, renderRigThumbnailCanvas, renderRigThumbnailDataUrl } from '../src/ui/thumbs.ts';
+import { buildCodeSnippets, buildRelativeRigPath, createCodeDrawer } from '../src/ui/code-drawer.ts';
+import { buildDetailsModel } from '../src/ui/details.ts';
+import { buildRefineMessage, createRefineComposer } from '../src/ui/refine.ts';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const BUNDLE_PATH = join(REPO_ROOT, 'scripts', 'pxs-mcp-studio.mjs');
@@ -1838,4 +1878,518 @@ test('decodeBase64 helpers round-trip bytes and UTF-8 text with an optional size
   assert.deepEqual([...decodeBase64(base64OfBytes([0, 1, 255]))], [0, 1, 255]);
   assert.equal(decodeBase64Text(base64OfText('pxs-rig')), 'pxs-rig');
   assert.throws(() => decodeBase64Text(base64OfText('too-large'), 3), /exceeding the 3 byte limit/);
+});
+
+// --- Task 1: Shared Pixel Atelier UI foundation, i18n, and build injection ---
+
+const SHIBA_RIG_PATH = join(REPO_ROOT, 'packages', 'viewer', 'assets', 'quadpet64-shiba-data.json');
+const PILOT_RIG_PATH = join(REPO_ROOT, 'packages', 'viewer', 'assets', 'heroic128-pilot-data.json');
+const MVP_ASSET_RIG_PATH = join(REPO_ROOT, 'packages', 'viewer', 'assets', 'mvp-data.json');
+
+test('shared i18n resolves hostContext.locale -> navigator.languages[0]/navigator.language and zh* maps to zh-CN', () => {
+  assert.equal(resolveLocale('zh-CN', { language: 'en-US' }), 'zh-CN');
+  assert.equal(resolveLocale('zh-TW', { language: 'en-US' }), 'zh-CN');
+  assert.equal(resolveLocale('zh-Hans-SG'), 'zh-CN');
+  assert.equal(resolveLocale('en-GB', { language: 'zh-CN' }), 'en-US');
+  assert.equal(resolveLocale('fr-FR', { language: 'zh-CN' }), 'en-US');
+  assert.equal(resolveLocale(undefined, { languages: ['zh-Hans-CN', 'en-US'], language: 'en-US' }), 'zh-CN');
+  assert.equal(resolveLocale(undefined, { languages: [], language: 'zh-CN' }), 'zh-CN');
+  assert.equal(resolveLocale('', { languages: ['ja-JP'], language: 'zh-CN' }), 'en-US');
+  assert.equal(resolveLocale(undefined, { languages: ['en-US', 'zh-CN'] }), 'en-US');
+  assert.equal(resolveLocale(undefined, { languages: undefined, language: undefined }), 'en-US');
+});
+
+test('shared i18n dictionaries stay in key parity and localize primary actions, tags, and variables', () => {
+  assert.deepEqual(Object.keys(DICTIONARIES['zh-CN']).sort(), Object.keys(DICTIONARIES['en-US']).sort());
+  assert.equal(translate('en-US', 'useInProject'), 'Use in Project');
+  assert.equal(translate('zh-CN', 'useInProject'), '集成到项目');
+  assert.equal(translate('en-US', 'refine'), 'Refine…');
+  assert.equal(translate('zh-CN', 'refine'), '微调…');
+  assert.equal(translate('zh-CN', 'saveDefaultOutfit'), '设为默认装扮');
+  assert.equal(translate('zh-CN', 'reloadFile'), '重新加载');
+  assert.equal(translate('en-US', 'chipSilhouette'), 'Silhouette');
+  assert.equal(translate('zh-CN', 'chipColors'), '配色');
+  assert.equal(translate('zh-CN', 'frameOf', { i: 2, n: 8 }), '帧 2 / 8');
+  assert.equal(actionDisplayName('walk', 'zh-CN'), '行走');
+  assert.equal(actionDisplayName('walk', 'en-US'), 'Walk');
+  assert.equal(paletteDisplayName('original', 'zh-CN'), '原色');
+  // Banned engineering noise never enters the shared dictionaries.
+  for (const table of Object.values(DICTIONARIES)) {
+    for (const value of Object.values(table)) {
+      assert.doesNotMatch(value, /Live preview|unavailable in this view|LUT/);
+    }
+  }
+});
+
+test('createI18n switches dynamically and applyToDom leaves translate="no" technical params untouched', () => {
+  const i18n = createI18n({ hostContext: { locale: 'en-US' }, navigatorLike: { language: 'zh-CN' } });
+  assert.equal(i18n.locale, 'en-US');
+  const seen: Locale[] = [];
+  const unsubscribe = i18n.subscribe((locale) => seen.push(locale));
+  i18n.applyHostContext({ locale: 'zh-CN' });
+  assert.equal(i18n.locale, 'zh-CN');
+  assert.deepEqual(seen, ['zh-CN']);
+  unsubscribe();
+
+  function fakeNode(key: string | null, translateAttr?: string) {
+    const attrs: Record<string, string> = {};
+    if (key) attrs['data-i18n'] = key;
+    if (translateAttr) attrs.translate = translateAttr;
+    return {
+      attrs,
+      textContent: 'original',
+      getAttribute(name: string): string | null {
+        return attrs[name] ?? null;
+      },
+      setAttribute(name: string, value: string): void {
+        attrs[name] = String(value);
+      },
+    };
+  }
+  const label = fakeNode('useInProject');
+  const skip = fakeNode('useInProject', 'no');
+  markUntranslated(skip);
+  assert.equal(skip.attrs.translate, 'no');
+  const nodes = [label, skip];
+  const root = {
+    querySelectorAll(selector: string) {
+      return selector === '[data-i18n]' ? nodes : [];
+    },
+  } as unknown as ParentNode;
+  i18n.applyToDom(root);
+  assert.equal(label.textContent, '集成到项目');
+  assert.equal(skip.textContent, 'original');
+  i18n.applyHostContext({ locale: 'en-US' });
+  i18n.applyToDom(root);
+  assert.equal(label.textContent, 'Use in Project');
+});
+
+test('shared JSON-RPC bridge posts JSON-RPC 2.0 envelopes and keeps ui/message payload contract exact', async () => {
+  const posted: Array<Record<string, unknown>> = [];
+  const listeners: Array<(event: { data: unknown }) => void> = [];
+  const fakeWindow = {
+    parent: {
+      postMessage(message: Record<string, unknown>) {
+        posted.push(message);
+      },
+    },
+    addEventListener(type: string, listener: (event: { data: unknown }) => void) {
+      if (type === 'message') listeners.push(listener);
+    },
+    removeEventListener(type: string, listener: (event: { data: unknown }) => void) {
+      if (type !== 'message') return;
+      const index = listeners.indexOf(listener);
+      if (index >= 0) listeners.splice(index, 1);
+    },
+  };
+  const bridge = new JsonRpcBridge({
+    window: fakeWindow,
+    setTimer: () => 1,
+    clearTimer: () => undefined,
+  });
+  const deliver = (data: unknown) => {
+    for (const listener of [...listeners]) listener({ data });
+  };
+
+  const pending = bridge.request<{ ok: boolean }>('tools/call', { name: 'pxs_read_rig', arguments: { rigId: 'side_chibi_64_mvp' } });
+  assert.equal(posted.length, 1);
+  const first = posted[0]!;
+  assert.equal(first.jsonrpc, '2.0');
+  assert.equal(first.method, 'tools/call');
+  assert.ok(first.id !== undefined);
+  deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { id: 999999 } });
+  deliver({ jsonrpc: '2.0', id: first.id, result: { ok: true } });
+  assert.deepEqual(await pending, { ok: true });
+
+  const msgPromise = bridge.sendMessage('Adjust palette contrast');
+  const msgWire = posted[posted.length - 1]!;
+  assert.equal(msgWire.method, 'ui/message');
+  assert.deepEqual(msgWire.params, { role: 'user', content: [{ type: 'text', text: 'Adjust palette contrast' }] });
+  assert.deepEqual(buildUserMessagePayload('x'), { role: 'user', content: [{ type: 'text', text: 'x' }] });
+  deliver({ jsonrpc: '2.0', id: msgWire.id, result: { delivered: true } });
+  assert.deepEqual(await msgPromise, { delivered: true });
+
+  const failPromise = bridge.request('ui/message', buildUserMessagePayload('fail'));
+  const failWire = posted[posted.length - 1]!;
+  deliver({ jsonrpc: '2.0', id: failWire.id, error: { code: -32603, message: 'Host denied message' } });
+  await assert.rejects(failPromise, /Host denied message/);
+
+  assert.equal(canSendChatMessage({ message: { text: {} } }, 'inline'), true);
+  assert.equal(canSendChatMessage({ message: { text: {} } }, 'global'), false);
+  assert.equal(canSendChatMessage({}, 'inline'), false);
+  assert.equal(isHostWritableContext({ 'com.google.antigravity/resources': { write: true } }), true);
+  assert.equal(isHostWritableContext({ 'com.google.antigravity/resources': {} }), false);
+  assert.equal(sanitizeIdentifier('a\u0000b\nc' + 'x'.repeat(100), 12), 'a b cxxxx...');
+  bridge.close();
+  assert.equal(listeners.length, 0);
+});
+
+test('i18n auto-updates on bridge ui/notifications/host-context-changed', () => {
+  const listeners: Array<(event: { data: unknown }) => void> = [];
+  const fakeWindow = {
+    parent: { postMessage() {} },
+    addEventListener(type: string, listener: (event: { data: unknown }) => void) {
+      if (type === 'message') listeners.push(listener);
+    },
+    removeEventListener() {},
+  };
+  const bridge = new JsonRpcBridge({ window: fakeWindow, setTimer: () => 1, clearTimer: () => undefined });
+  const i18n = createI18n({ hostContext: { locale: 'en-US' }, navigatorLike: { languages: ['zh-CN'] } });
+  assert.equal(i18n.t('useInProject'), 'Use in Project');
+  bridge.onHostContextChanged((context) => i18n.applyHostContext(context, { languages: ['zh-CN'] }));
+  for (const listener of listeners) {
+    listener({ data: { jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'zh-Hant-TW' } } });
+  }
+  assert.equal(i18n.locale, 'zh-CN');
+  assert.equal(i18n.t('getCode'), '获取代码');
+  for (const listener of listeners) {
+    listener({ data: { jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'en-US' } } });
+  }
+  assert.equal(i18n.t('useInProject'), 'Use in Project');
+  bridge.close();
+});
+
+test('design tokens keep Light/Dark name parity and CSS passes purple, motion, and focus rules', () => {
+  assert.deepEqual(Object.keys(LIGHT_TOKENS).sort(), Object.keys(DARK_TOKENS).sort());
+  assert.equal(DARK_TOKENS.accent, '#e5a94c');
+  assert.equal(LIGHT_TOKENS.accent, '#b87014');
+  assert.match(SHARED_TOKENS_CSS, /:focus-visible/);
+  assert.match(SHARED_TOKENS_CSS, /outline:\s*2px solid var\(--accent\)/);
+  assert.match(SHARED_TOKENS_CSS, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.doesNotMatch(SHARED_TOKENS_CSS, /transition\s*:\s*all\b/i);
+
+  const hexes = SHARED_TOKENS_CSS.match(/#[0-9a-fA-F]{6}(?![0-9a-fA-F])/g) || [];
+  assert.ok(hexes.length > 10);
+  for (const hex of hexes) {
+    const r = parseInt(hex.slice(1, 3), 16) / 255;
+    const g = parseInt(hex.slice(3, 5), 16) / 255;
+    const b = parseInt(hex.slice(5, 7), 16) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const delta = max - min;
+    let hue = 0;
+    if (delta > 0) {
+      if (max === r) hue = 60 * (((g - b) / delta) % 6);
+      else if (max === g) hue = 60 * ((b - r) / delta + 2);
+      else hue = 60 * ((r - g) / delta + 4);
+    }
+    if (hue < 0) hue += 360;
+    const saturation = max === 0 ? 0 : delta / max;
+    const isPurple = hue >= 255 && hue <= 315 && saturation > 0.25;
+    assert.equal(isPurple, false, `purple tone found in shared CSS: ${hex} (hue ${hue})`);
+  }
+  const icon = iconSvg('info');
+  assert.match(icon, /width="16" height="16"/);
+  assert.match(icon, /stroke-width="1.5"/);
+  assert.match(icon, /aria-hidden="true"/);
+  assert.doesNotMatch(icon, /xmlns|https?:/);
+});
+
+test('stage materials default darkroom/paper, cycle via B order, pin on manual switch, and compute shoe-sole baseline', () => {
+  assert.deepEqual([...STAGE_MATERIALS], ['darkroom', 'paper', 'alpha']);
+  assert.equal(defaultStageMaterial('dark'), 'darkroom');
+  assert.equal(defaultStageMaterial('light'), 'paper');
+  assert.equal(nextStageMaterial('darkroom'), 'paper');
+  assert.equal(nextStageMaterial('paper'), 'alpha');
+  assert.equal(nextStageMaterial('alpha'), 'darkroom');
+
+  const model = createStageModel({ theme: 'dark' });
+  assert.equal(model.material, 'darkroom');
+  model.setTheme('light');
+  assert.equal(model.material, 'paper');
+  assert.equal(model.pinned, false);
+  model.setMaterial('alpha');
+  model.setTheme('dark');
+  assert.equal(model.material, 'alpha');
+  assert.equal(model.pinned, true);
+  assert.equal(model.cycle(), 'darkroom');
+
+  const target: { dataset: Record<string, string>; attrs: Record<string, string>; vars: Record<string, string>; setAttribute(k: string, v: string): void; style: { setProperty(k: string, v: string): void } } = {
+    dataset: {},
+    attrs: {},
+    vars: {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    style: { setProperty(k, v) { target.vars[k] = v; } },
+  };
+  const baseline = computeShoeSoleBaseline(loadRig(MVP_ASSET_RIG_PATH));
+  assert.ok(baseline.footPct >= 40 && baseline.footPct <= 98);
+  applyStageToElement(target, 'paper', baseline);
+  assert.equal(target.dataset.backdrop, 'paper');
+  assert.equal(target.attrs['data-backdrop'], 'paper');
+  assert.match(target.vars['--pxs-ground-top']!, /%$/);
+});
+
+test('shortcut helper maps Space/Arrows/F/B/Esc and ignores text fields and modifiers', () => {
+  assert.equal(resolveShortcutAction({ key: ' ' }), 'play-pause');
+  assert.equal(resolveShortcutAction({ key: 'ArrowLeft' }), 'step-prev');
+  assert.equal(resolveShortcutAction({ key: 'ArrowRight' }), 'step-next');
+  assert.equal(resolveShortcutAction({ key: 'f' }), 'flip');
+  assert.equal(resolveShortcutAction({ key: 'B' }), 'backdrop');
+  assert.equal(resolveShortcutAction({ key: 'Escape' }), 'close');
+  assert.equal(resolveShortcutAction({ key: 'b', metaKey: true }), null);
+  const inputTarget = { tagName: 'INPUT' };
+  assert.equal(resolveShortcutAction({ key: 'Space', target: inputTarget }), null);
+  assert.equal(resolveShortcutAction({ key: ' ', target: inputTarget }), null);
+  assert.equal(resolveShortcutAction({ key: 'B', target: { tagName: 'DIV', isContentEditable: true } }), null);
+  assert.equal(resolveShortcutAction({ key: 'Escape', target: inputTarget }), 'close');
+});
+
+test('RGB palette extraction returns top-3 non-transparent non-outline LUT-mapped colors', () => {
+  for (const path of [MVP_ASSET_RIG_PATH, SHIBA_RIG_PATH, PILOT_RIG_PATH]) {
+    const rig = loadRig(path);
+    const original = extractPaletteSwatches(rig, { lutName: 'original' });
+    assert.equal(original.length, 3);
+    const plan = buildFramePlan(rig, { lutName: 'original' });
+    const frame0 = plan.frames[0]!;
+    const main = frame0.layers.find((layer) => layer.kind === 'outfit') || frame0.layers[0]!;
+    for (const rgb of original) {
+      assert.equal(rgb.length, 3);
+      assert.ok(rgb.every((channel) => channel >= 0 && channel <= 255));
+      const inPalette = main.palette.some((entry) => entry[0] === rgb[0] && entry[1] === rgb[1] && entry[2] === rgb[2]);
+      assert.ok(inPalette, `swatch ${rgb.join(',')} must belong to active LUT palette`);
+    }
+    assert.ok(rgbToCss(original[0]!).startsWith('rgb('));
+    assert.match(rgbToHex(original[0]!), /^#[0-9a-f]{6}$/);
+  }
+  const rig = loadRig(MVP_ASSET_RIG_PATH);
+  const basePlanPalette = extractPaletteSwatches(rig, { lutName: 'original' });
+  const emberSwatches = extractPaletteSwatches(rig, { lutName: 'ember' });
+  assert.notDeepEqual(emberSwatches, basePlanPalette, 'swatches must remap through the active LUT');
+
+  // Pure salient-index selection skips transparent index and dark outline colors first.
+  const syntheticPalette: Array<[number, number, number]> = [[0, 0, 0], [10, 10, 10], [200, 40, 40], [202, 41, 41], [30, 80, 220], [240, 200, 40]];
+  const indices = [0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5];
+  const picked = pickSalientIndices(indices, syntheticPalette, 0, 3);
+  assert.deepEqual(picked, [2, 4, 5], 'expected red, blue, yellow by salience without outline/transparent/near-duplicate');
+});
+
+test('8-direction compass hides for single-direction and keeps missing directions disabled/translucent', () => {
+  assert.equal(buildCompassModel([]).hidden, true);
+  assert.equal(buildCompassModel(['S']).hidden, true);
+  assert.equal(renderCompassHtml(buildCompassModel(['S'])), '');
+
+  const model = buildCompassModel(['S', 'SE', 'E', 'NE', 'N'], 'E');
+  assert.equal(model.hidden, false);
+  assert.deepEqual(model.missing, ['NW', 'W', 'SW']);
+  const cells = model.cells.filter((cell) => cell.key !== null);
+  assert.equal(cells.length, 8);
+  assert.equal(cells.filter((cell) => cell.available && !cell.disabled).length, 5);
+  assert.equal(cells.filter((cell) => !cell.available && cell.disabled && cell.translucent).length, 3);
+  assert.equal(model.cells.find((cell) => cell.key === 'E')!.selected, true);
+  assert.equal(selectCompassDirection(model, 'E'), 'E');
+  assert.equal(selectCompassDirection(model, 'W'), null);
+
+  const html = renderCompassHtml(model, { label: '方向' });
+  assert.equal((html.match(/<button/g) || []).length, 8);
+  assert.equal((html.match(/disabled/g) || []).length, 3);
+  assert.equal((html.match(/translate="no"/g) || []).length, 8);
+  assert.match(html, /aria-label="方向"/);
+});
+
+test('capability gating matches Pixel Atelier sample matrix and helm-over-gear suppression', () => {
+  const chibi = buildCapabilityGating(loadRig(MVP_ASSET_RIG_PATH), { locale: 'zh-CN' });
+  assert.equal(chibi.motion.kind, 'menu');
+  assert.equal(chibi.motion.kind === 'menu' && chibi.motion.grouped, true);
+  if (chibi.motion.kind === 'menu') {
+    assert.deepEqual(chibi.motion.groups.map((group) => group.id), ['locomotion', 'combat', 'defense', 'reaction']);
+    assert.equal(chibi.motion.groups.reduce((sum, group) => sum + group.items.length, 0), 14);
+  }
+  assert.equal(chibi.compass.hidden, true);
+  assert.equal(chibi.outfit.visible, true);
+  assert.equal(chibi.weapon.visible, true);
+  assert.equal(chibi.headgear.visible, false);
+  assert.equal(chibi.vfx.visible, true);
+
+  const shiba = buildCapabilityGating(loadRig(SHIBA_RIG_PATH));
+  assert.deepEqual(shiba.motion, { kind: 'static', visible: true, action: 'walk', label: 'Walk' });
+  assert.equal(shiba.compass.hidden, false);
+  assert.deepEqual(shiba.direction.available, ['S', 'SE', 'E', 'NE', 'N']);
+  assert.equal(shiba.weapon.visible, true);
+  assert.equal(shiba.headgear.visible, true);
+  assert.equal(shiba.headgear.disabled, false);
+  assert.equal(shiba.vfx.visible, false);
+
+  const pilotRig = loadRig(PILOT_RIG_PATH);
+  const pilot = buildCapabilityGating(pilotRig);
+  assert.equal(pilot.motion.kind, 'static');
+  assert.deepEqual(pilot.direction.available, ['S', 'E', 'N']);
+  assert.equal(pilot.weapon.visible, false);
+  assert.equal(pilot.vfx.visible, false);
+  assert.equal(pilot.headgear.visible, true);
+  assert.equal(pilot.headgear.disabled, false);
+
+  const helmGate = buildHeadgearGate(pilotRig, { outfitName: 'paladin_helm_armor', locale: 'zh-CN' });
+  assert.equal(helmGate.visible, true);
+  assert.equal(helmGate.disabled, true);
+  assert.equal(helmGate.forceOff, true);
+  assert.equal(helmGate.suppressedByOutfit, true);
+  assert.ok(helmGate.tip.length > 0 && helmGate.reasonText.length > 0);
+
+  const suppressFlagRig = JSON.parse(JSON.stringify(pilotRig)) as RigBundle;
+  suppressFlagRig.outfits!.paladin_armor!.suppressesHeadgear = true;
+  const flagGate = buildHeadgearGate(suppressFlagRig, { outfitName: 'paladin_armor' });
+  assert.equal(flagGate.disabled, true);
+  assert.equal(flagGate.suppressedByOutfit, true);
+
+  // 2..6 actions use an ungrouped menu.
+  const midRig: RigBundle = { id: 'mid', actions: { idle: {}, walk: {}, run: {} } };
+  const midMotion = buildCapabilityGating(midRig).motion;
+  assert.equal(midMotion.kind === 'menu' && !midMotion.grouped, true);
+});
+
+test('offscreen 32x32 thumbnail helper renders nearest-neighbor frame 0 with bottom alignment', () => {
+  const rig = loadRig(MVP_ASSET_RIG_PATH);
+  const fit = computeThumbnailFit(64, 64, 32, 2);
+  assert.ok(fit.dx >= 0 && fit.dy >= 0 && fit.dx + fit.dw <= 32 && fit.dy + fit.dh <= 32);
+
+  interface DrawCall { source: unknown; dx: number; dy: number; dw: number; dh: number }
+  const allCtx: Array<{ imageSmoothingEnabled: boolean; draws: DrawCall[] }> = [];
+  const makeCanvas = (width: number, height: number) => {
+    const record = { imageSmoothingEnabled: true, draws: [] as DrawCall[] };
+    allCtx.push(record);
+    const canvas = {
+      width,
+      height,
+      toDataURL() {
+        return 'data:image/png;base64,THUMB';
+      },
+      getContext() {
+        return {
+          get imageSmoothingEnabled() { return record.imageSmoothingEnabled; },
+          set imageSmoothingEnabled(v: boolean) { record.imageSmoothingEnabled = v; },
+          clearRect() {},
+          putImageData() {},
+          createImageData(w: number, h: number) {
+            return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) } as ImageData;
+          },
+          drawImage(source: unknown, dx: number, dy: number, dw: number, dh: number) {
+            record.draws.push({ source, dx, dy, dw, dh });
+          },
+        };
+      },
+    };
+    return canvas as unknown as CanvasLike & { __record: typeof record };
+  };
+  const targetCanvas = renderRigThumbnailCanvas(rig, { createCanvas: makeCanvas, size: 32 }) as unknown as { width: number; height: number } | null;
+  assert.ok(targetCanvas, 'thumbnail canvas should render');
+  assert.equal(targetCanvas!.width, 32);
+  assert.equal(targetCanvas!.height, 32);
+  const targetRecord = allCtx[allCtx.length - 1]!;
+  assert.equal(targetRecord.imageSmoothingEnabled, false);
+  assert.equal(targetRecord.draws.length, 1);
+  const draw = targetRecord.draws[0]!;
+  assert.ok(draw.dx >= 0 && draw.dy >= 0 && draw.dx + draw.dw <= 32 && draw.dy + draw.dh <= 32);
+  const url = renderRigThumbnailDataUrl(rig, { createCanvas: makeCanvas, size: 32 });
+  assert.equal(url, 'data:image/png;base64,THUMB');
+});
+
+test('relative path builder and Get Code drawer produce real relative HTML/JS/React snippets in sync', async () => {
+  assert.equal(buildRelativeRigPath({ path: 'public/rigs/hero.pxsrig' }), './public/rigs/hero.pxsrig');
+  assert.equal(buildRelativeRigPath({ path: './.pxs-gen/hero.pxsrig' }), './.pxs-gen/hero.pxsrig');
+  assert.equal(buildRelativeRigPath({ source: { kind: 'path', id: 'rigs/hero.pxsrig', path: 'rigs/hero.pxsrig' } }), './rigs/hero.pxsrig');
+  assert.equal(buildRelativeRigPath({ file: { name: 'sample_hero.pxsrig', resourceUri: 'antigravity-file://id/sample_hero.pxsrig' } }), './sample_hero.pxsrig');
+  assert.equal(buildRelativeRigPath({ path: '../escape/rig.pxsrig' }), './escape/rig.pxsrig');
+  for (const input of [{ path: 'public/rigs/hero.pxsrig' }, { file: { name: 'hero.pxsrig' } }]) {
+    const snippets = buildCodeSnippets({ ...input, id: 'hero', action: 'run', direction: 'E', palette: 'frost', outfit: 'adventurer_tunic', scale: 3 });
+    assert.equal(snippets.html.includes('src="./'), true);
+    assert.equal(snippets.js.includes('"./') || snippets.js.includes("'./"), true);
+    assert.ok(snippets.react.includes('./'));
+    for (const text of [snippets.html, snippets.js, snippets.react]) {
+      assert.ok(!text.includes('/api/rigs/'), 'snippet must never reference /api/rigs/');
+      assert.ok(text.includes('run'));
+      assert.ok(text.includes('frost'));
+      assert.ok(text.includes('adventurer_tunic'));
+      assert.ok(text.includes('E'));
+    }
+    assert.ok(snippets.html.includes('scale="3"'));
+    assert.ok(snippets.react.includes('scale={3}'));
+  }
+
+  const copied: string[] = [];
+  const drawer = createCodeDrawer({ writeText: (text) => { copied.push(text); } });
+  assert.equal(drawer.isOpen, false, 'Get Code drawer must be collapsed by default');
+  drawer.openDrawer();
+  assert.equal(drawer.isOpen, true);
+  assert.deepEqual(drawer.tabs().map((tab) => tab.id), ['html', 'js', 'react']);
+  drawer.setTab('react');
+  const ctx = { path: 'public/rigs/hero.pxsrig', action: 'idle', direction: 'S', palette: 'original', outfit: '', scale: 2 };
+  const copiedText = await drawer.copy(ctx);
+  assert.equal(copied.length, 1);
+  assert.equal(copiedText, drawer.activeSnippet(ctx));
+  assert.ok(copiedText.includes('<pxs-rig'));
+  drawer.close();
+  assert.equal(drawer.isOpen, false);
+});
+
+test('Details model exposes monospace spec table and shortcuts without path leaks', () => {
+  const model = buildDetailsModel({
+    rig: loadRig(MVP_ASSET_RIG_PATH),
+    path: 'packages/workspace/rigs/side_chibi_64_mvp/rig.json',
+    bytes: 20480,
+    locale: 'zh-CN',
+  });
+  assert.equal(model.open, false);
+  assert.equal(model.title, '详情');
+  assert.ok(model.specs.length >= 7);
+  assert.ok(model.specs.every((spec) => spec.translate === 'no' && spec.value.length > 0));
+  assert.ok(model.specs.every((spec) => !spec.value.includes('/api/rigs/')));
+  assert.ok(model.specs.some((spec) => spec.value === './packages/workspace/rigs/side_chibi_64_mvp/rig.json'));
+  assert.deepEqual(model.shortcuts.map((entry) => entry.keys[0]), ['Space', '←', 'F', 'B', 'Esc']);
+});
+
+test('Refine composer sends ui/message only after non-empty user text submission', async () => {
+  const sent: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const composer = createRefineComposer({
+    bridge: {
+      async request(method: string, params?: unknown) {
+        sent.push({ method, params: params as Record<string, unknown> });
+        return { ok: true };
+      },
+    },
+  });
+  composer.open();
+  composer.selectTag('motion');
+  composer.toggleTag('colors');
+  assert.equal(composer.tag, 'colors');
+  assert.equal(composer.isOpen, true);
+  assert.equal(sent.length, 0, 'expanding or choosing a tag must never send ui/message');
+  assert.equal(await composer.submit({ rigId: 'hero' }), null);
+  assert.equal(sent.length, 0, 'submitting without user text must never send ui/message');
+
+  composer.selectTag('silhouette');
+  composer.setText('  Make the boots rounder  ');
+  await composer.submit({ rigLabel: 'hero.pxsrig', action: 'idle', palette: 'original' });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.method, 'ui/message');
+  assert.deepEqual(Object.keys(sent[0]!.params).sort(), ['content', 'role']);
+  assert.equal(sent[0]!.params.role, 'user');
+  const content = sent[0]!.params.content as Array<{ type: string; text: string }>;
+  assert.equal(content.length, 1);
+  assert.equal(content[0]!.type, 'text');
+  assert.ok(content[0]!.text.includes('Make the boots rounder'));
+  assert.ok(content[0]!.text.includes('[Silhouette]'));
+  assert.equal(composer.isOpen, false);
+  assert.equal(composer.text, '');
+  assert.equal(composer.tag, null);
+  assert.equal(buildRefineMessage('   '), null);
+});
+
+test('built ui:// resources inline PXSStudioUI + PXSPlayer globals, shared tokens CSS, and pass vm smoke checks', async () => {
+  const views = await loadViews();
+  for (const [html, label] of [[views.previewCard, 'preview-card'], [views.studio, 'studio'], [views.fileViewer, 'file-viewer']] as const) {
+    assert.match(html, /<style id="pxs-atelier-shared">/);
+    const styleMatch = html.match(/<style id="pxs-atelier-shared">([\s\S]*?)<\/style>/)!;
+    assert.doesNotMatch(styleMatch[1]!, /#6d28d9|#a78bfa|transition\s*:\s*all\b/i);
+    assert.ok(Buffer.byteLength(html, 'utf8') < 250 * 1024);
+    const harness = await runView(html, { hostContext: { locale: 'zh-CN' } });
+    const ctx = harness.context;
+    assert.equal(vm.runInContext('typeof PXSStudioUI', ctx), 'object');
+    assert.equal(vm.runInContext('typeof PXSPlayer.RigPlayer', ctx), 'function');
+    assert.equal(vm.runInContext('typeof PXSStudioUI.RigPlayer', ctx), 'function', `${label} dedupes player into shared bundle`);
+    assert.equal(vm.runInContext('PXSStudioUI.resolveLocale("zh-CN", { language: "en-US" })', ctx), 'zh-CN');
+    assert.equal(vm.runInContext('PXSStudioUI.translate("zh-CN", "useInProject")', ctx), '集成到项目');
+    assert.equal(vm.runInContext('PXSStudioUI.defaultStageMaterial("dark")', ctx), 'darkroom');
+    assert.equal(vm.runInContext('PXSStudioUI.defaultStageMaterial("light")', ctx), 'paper');
+    assert.equal(vm.runInContext('JSON.stringify(PXSStudioUI.buildUserMessagePayload("hi"))', ctx), '{"role":"user","content":[{"type":"text","text":"hi"}]}');
+  }
 });

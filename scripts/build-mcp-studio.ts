@@ -1,18 +1,19 @@
 /**
  * Bundles the MCP Studio server (scripts/pxs-mcp-studio.mjs) and the shared
- * browser player (inlined into every UI HTML view).
+ * browser player + Pixel Atelier UI foundation (inlined into every UI HTML view).
  */
 
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { SHARED_TOKENS_CSS } from '../packages/mcp-studio/src/ui/tokens.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STUDIO_DIR = join(REPO_ROOT, 'packages', 'mcp-studio');
 const UI_DIR = join(STUDIO_DIR, 'ui');
 const SERVER_ENTRY = join(STUDIO_DIR, 'src', 'server.ts');
-const PLAYER_ENTRY = join(STUDIO_DIR, 'src', 'ui', 'player.ts');
+const UI_SRC_DIR = join(STUDIO_DIR, 'src', 'ui');
 const OUT_FILE = join(REPO_ROOT, 'scripts', 'pxs-mcp-studio.mjs');
 const VFX_BANK_PATH = join(REPO_ROOT, 'packages', 'viewer', 'assets', 'vfx-bank.json');
 const PLAYER_PLACEHOLDER = '<!-- __PXS_PLAYER__ -->';
@@ -25,23 +26,33 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-const playerResult = await build({
-  entryPoints: [PLAYER_ENTRY],
+// One IIFE provides both PXSPlayer (legacy/global player namespace) and PXSStudioUI
+// (Pixel Atelier shared helpers) with a single copy of player.ts code.
+const sharedUiResult = await build({
+  stdin: {
+    resolveDir: UI_SRC_DIR,
+    loader: 'ts',
+    contents: "export * from './index.ts';\nexport * from './player.ts';\n",
+  },
   bundle: true,
   platform: 'browser',
   format: 'iife',
-  globalName: 'PXSPlayer',
+  globalName: 'PXSStudioUI',
+  footer: { js: 'globalThis.PXSPlayer = PXSStudioUI;' },
   target: ['es2020'],
   write: false,
   legalComments: 'none',
   charset: 'utf8',
-  minify: false,
+  minify: true,
 });
-const playerBundle = playerResult.outputFiles?.[0]?.text;
-if (typeof playerBundle !== 'string' || playerBundle.length === 0) {
-  fail('player build produced no output');
+const sharedUiBundle = sharedUiResult.outputFiles?.[0]?.text;
+if (typeof sharedUiBundle !== 'string' || sharedUiBundle.length === 0) {
+  fail('shared UI build produced no output');
 }
-const safePlayerBundle = playerBundle.replace(/<\/script/gi, '<\\/script');
+const safeSharedUiBundle = sharedUiBundle.replace(/<\/script/gi, '<\\/script');
+const safeSharedCss = SHARED_TOKENS_CSS.replace(/<\/style/gi, '<\\/style');
+const sharedStyleTag = `<style id="pxs-atelier-shared">\n${safeSharedCss}\n</style>`;
+const sharedScriptTag = `<script>\n${safeSharedUiBundle}\n</script>`;
 
 let vfxBankJson: string | undefined;
 try {
@@ -65,9 +76,16 @@ for (const name of readdirSync(UI_DIR).filter((entry) => entry.endsWith('.html')
   if (!source.includes(PLAYER_PLACEHOLDER)) fail(`${name} is missing the player placeholder`);
   if (!source.includes(VERSION_TOKEN)) fail(`${name} is missing the version token`);
   if (name === 'studio.html' && !source.includes(VFX_BANK_TOKEN)) fail(`${name} is missing the VFX bank token`);
-  uiHtml[name] = source
-    .replace(PLAYER_PLACEHOLDER, () => `<script>\n${safePlayerBundle}\n</script>`)
+  const composed = source
+    .replace(PLAYER_PLACEHOLDER, () => sharedScriptTag)
     .replaceAll(VFX_BANK_TOKEN, () => vfxBankJson);
+  const withSharedStyle = composed.includes('</head>')
+    ? composed.replace('</head>', () => `${sharedStyleTag}\n</head>`)
+    : `${sharedStyleTag}\n${composed}`;
+  const bytes = Buffer.byteLength(withSharedStyle, 'utf8');
+  if (bytes >= 200 * 1024) fail(`${name} exceeds the 200 KB UI resource budget (${bytes} bytes)`);
+  if (/https?:\/\//i.test(withSharedStyle)) fail(`${name} contains an external http(s) URL`);
+  uiHtml[name] = withSharedStyle;
 }
 
 const result = await build({
@@ -107,7 +125,7 @@ if (bareImports.length > 0) {
 const importSummary = [...specifiers].sort().join(', ') || 'none';
 const summary =
   `(${Buffer.byteLength(output, 'utf8')} bytes, ` +
-  `${Object.keys(uiHtml).length} UI asset(s), player ${Buffer.byteLength(playerBundle, 'utf8')} bytes, ` +
+  `${Object.keys(uiHtml).length} UI asset(s), shared UI (incl. player) ${Buffer.byteLength(sharedUiBundle, 'utf8')} bytes, ` +
   `imports: ${importSummary})`;
 if (CHECK) {
   let existing: string | null = null;

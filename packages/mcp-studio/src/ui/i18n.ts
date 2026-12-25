@@ -1,0 +1,385 @@
+/// <reference lib="dom" />
+
+/**
+ * Pixel Atelier bilingual dictionary (zh-CN / en-US), locale detection, and live switching.
+ */
+
+import { isRecord } from './guards.ts';
+
+export type Locale = 'zh-CN' | 'en-US';
+
+export const SUPPORTED_LOCALES: readonly Locale[] = ['zh-CN', 'en-US'];
+export const DEFAULT_LOCALE: Locale = 'en-US';
+
+export interface NavigatorLocaleLike {
+  languages?: readonly unknown[] | null;
+  language?: unknown;
+}
+
+/**
+ * Resolves hostContext.locale -> navigator.languages[0] / navigator.language.
+ * Any zh* tag maps to Simplified Chinese (zh-CN); every other non-empty tag maps to en-US.
+ */
+export function resolveLocale(
+  hostLocale?: unknown,
+  navigatorLike?: NavigatorLocaleLike | null,
+): Locale {
+  const nav = navigatorLike !== undefined
+    ? navigatorLike
+    : (typeof navigator !== 'undefined' ? navigator : undefined);
+  const candidates: unknown[] = [hostLocale];
+  if (nav) {
+    if (Array.isArray(nav.languages) && nav.languages.length > 0) candidates.push(nav.languages[0]);
+    candidates.push(nav.language);
+  }
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string') continue;
+    const trimmed = candidate.trim();
+    if (!trimmed) continue;
+    return /^zh/i.test(trimmed) ? 'zh-CN' : 'en-US';
+  }
+  return DEFAULT_LOCALE;
+}
+
+export function resolveLocaleFromContext(
+  context: unknown,
+  navigatorLike?: NavigatorLocaleLike | null,
+): Locale {
+  const record = isRecord(context) ? context : {};
+  return resolveLocale(record.locale, navigatorLike);
+}
+
+const EN_US = {
+  useInProject: 'Use in Project',
+  refine: 'Refine…',
+  getCode: 'Get Code',
+  details: 'Details',
+  send: 'Send',
+  cancel: 'Cancel',
+  copy: 'Copy',
+  copied: 'Copied',
+  close: 'Close',
+  play: 'Play',
+  pause: 'Pause',
+  prevFrame: 'Previous frame',
+  nextFrame: 'Next frame',
+  flip: 'Flip horizontal',
+  zoomOut: 'Zoom out',
+  zoomIn: 'Zoom in',
+  zoomAuto: 'Auto fit',
+  backdrop: 'Backdrop',
+  bdDarkroom: 'Darkroom backdrop',
+  bdPaper: 'Warm paper backdrop',
+  bdAlpha: 'Alpha grid backdrop',
+  motion: 'Motion',
+  direction: 'Direction',
+  palette: 'Palette',
+  outfit: 'Outfit',
+  baseOutfit: 'Base body',
+  layers: 'Layers',
+  weapon: 'Weapon',
+  headgear: 'Headgear',
+  vfx: 'VFX',
+  vfxHintOn: 'VFX overlay enabled',
+  vfxHintIdle: 'Visible on run, skid, roll, exhaust, attack, cast',
+  fullHeadHint: 'Full-head outfit covers standard headgear slot',
+  frameOf: 'Frame {i} / {n}',
+  defaultOutfitClean: 'Matches saved default outfit',
+  dirtyOutfitLabel: 'Unsaved default outfit change',
+  saveDefaultOutfit: 'Save as Default Outfit',
+  saving: 'Saving…',
+  savedDefaultOutfit: 'Saved as default outfit',
+  conflictTitle: 'File changed on disk since you opened it.',
+  reloadFile: 'Reload File',
+  conflictReloaded: 'Reloaded latest file from disk',
+  emptyTitle: 'No project characters yet',
+  emptyDesc: 'Ask the agent to generate a character, or browse a Starter Demo to test playback right away.',
+  emptyCta: 'Open Starter Demo',
+  refinePlaceholder: 'Describe what to adjust…',
+  chipSilhouette: 'Silhouette',
+  chipMotion: 'Motion',
+  chipColors: 'Colors',
+  chipOutfit: 'Outfit',
+  catLocomotion: 'Locomotion',
+  catCombat: 'Combat',
+  catDefense: 'Defense',
+  catReaction: 'Reaction',
+  catOther: 'Other',
+  palOriginal: 'Original',
+  palEmber: 'Ember',
+  palFrost: 'Frost',
+  palForest: 'Forest',
+  tabHtml: 'HTML <pxs-rig>',
+  tabJs: 'JavaScript',
+  tabReact: 'React',
+  relPathNote: 'Relative path from workspace',
+  specTitle: 'Specs',
+  specId: 'ID',
+  specProfile: 'Profile',
+  specCell: 'Cell',
+  specViewport: 'Viewport',
+  specActions: 'Actions',
+  specOutfits: 'Outfits',
+  specFrameDuration: 'Frame Duration',
+  specSchema: 'Format',
+  specSize: 'File Size',
+  specPath: 'Path',
+  shortcutsTitle: 'Shortcuts',
+  kbSpace: 'Play / Pause',
+  kbArrows: 'Step frames',
+  kbFlip: 'Flip',
+  kbBg: 'Backdrop',
+  kbEsc: 'Close panel',
+  kbEnter: 'Send note',
+  yourProject: 'Your Project',
+  starterDemos: 'Starter Demos',
+  refresh: 'Refresh list',
+  switchChar: 'Switch character',
+  switchAction: 'Switch motion',
+  projectRigs: 'Project Rigs',
+  library: 'Library',
+  open1to1: 'Inspect 1:1',
+} as const;
+
+export type I18nKey = keyof typeof EN_US;
+
+const ZH_CN: Record<I18nKey, string> = {
+  useInProject: '集成到项目',
+  refine: '微调…',
+  getCode: '获取代码',
+  details: '详情',
+  send: '发送',
+  cancel: '取消',
+  copy: '复制',
+  copied: '已复制',
+  close: '关闭',
+  play: '播放',
+  pause: '暂停',
+  prevFrame: '上一帧',
+  nextFrame: '下一帧',
+  flip: '水平翻转',
+  zoomOut: '缩小',
+  zoomIn: '放大',
+  zoomAuto: '自适应',
+  backdrop: '背景',
+  bdDarkroom: '暗房背景',
+  bdPaper: '暖纸草稿背景',
+  bdAlpha: '透明棋盘格',
+  motion: '动作',
+  direction: '方向',
+  palette: '配色',
+  outfit: '装扮',
+  baseOutfit: '基础素体',
+  layers: '图层',
+  weapon: '武器',
+  headgear: '头饰',
+  vfx: '特效',
+  vfxHintOn: '已开启特效叠加',
+  vfxHintIdle: '在奔跑、急停、翻滚、力竭、攻击、施法动作中生效',
+  fullHeadHint: '当前为全头盔装扮，会覆盖常规头饰槽位',
+  frameOf: '帧 {i} / {n}',
+  defaultOutfitClean: '当前与默认装扮一致',
+  dirtyOutfitLabel: '默认装扮尚未保存',
+  saveDefaultOutfit: '设为默认装扮',
+  saving: '保存中…',
+  savedDefaultOutfit: '已设为默认装扮',
+  conflictTitle: '文件在打开后已被磁盘上的其他修改更新。',
+  reloadFile: '重新加载',
+  conflictReloaded: '已重新加载最新文件',
+  emptyTitle: '当前项目还没有角色',
+  emptyDesc: '可以在对话中让 Agent 生成角色，或先打开内置示例体验播放效果。',
+  emptyCta: '打开内置示例',
+  refinePlaceholder: '输入你想调整的细节…',
+  chipSilhouette: '轮廓',
+  chipMotion: '动作',
+  chipColors: '配色',
+  chipOutfit: '装扮',
+  catLocomotion: '移动',
+  catCombat: '战斗',
+  catDefense: '防御',
+  catReaction: '受击',
+  catOther: '其他',
+  palOriginal: '原色',
+  palEmber: '余烬',
+  palFrost: '霜蓝',
+  palForest: '林绿',
+  tabHtml: 'HTML <pxs-rig>',
+  tabJs: 'JavaScript',
+  tabReact: 'React',
+  relPathNote: '相对工作区路径',
+  specTitle: '技术规格',
+  specId: '标识 ID',
+  specProfile: '规格档位',
+  specCell: '单格尺寸',
+  specViewport: '视口尺寸',
+  specActions: '动作数量',
+  specOutfits: '装扮数量',
+  specFrameDuration: '帧间隔',
+  specSchema: '格式版本',
+  specSize: '文件大小',
+  specPath: '文件路径',
+  shortcutsTitle: '键盘快捷键',
+  kbSpace: '播放 / 暂停',
+  kbArrows: '逐帧',
+  kbFlip: '翻转',
+  kbBg: '背景',
+  kbEsc: '关闭浮层',
+  kbEnter: '发送微调',
+  yourProject: '项目角色',
+  starterDemos: '内置示例',
+  refresh: '刷新列表',
+  switchChar: '切换角色',
+  switchAction: '切换动作',
+  projectRigs: '项目角色',
+  library: '角色库',
+  open1to1: '1:1 查看',
+};
+
+export const DICTIONARIES: Record<Locale, Record<I18nKey, string>> = {
+  'en-US': EN_US,
+  'zh-CN': ZH_CN,
+};
+
+export function translate(locale: Locale, key: string, vars?: Record<string, string | number>): string {
+  const table: Record<string, string> = DICTIONARIES[locale] || DICTIONARIES[DEFAULT_LOCALE];
+  const fallback: Record<string, string> = EN_US;
+  let text = table[key] ?? fallback[key] ?? key;
+  if (vars) {
+    for (const name of Object.keys(vars)) {
+      text = text.split(`{${name}}`).join(String(vars[name]));
+    }
+  }
+  return text;
+}
+
+const ACTION_LABELS: Record<string, { en: string; zh: string }> = {
+  idle: { en: 'Idle', zh: '待机' },
+  walk: { en: 'Walk', zh: '行走' },
+  run: { en: 'Run', zh: '奔跑' },
+  walk_exhausted: { en: 'Exhausted Walk', zh: '力竭慢走' },
+  skid: { en: 'Skid', zh: '急停' },
+  jump: { en: 'Jump', zh: '跳跃' },
+  fall: { en: 'Fall', zh: '下落' },
+  roll: { en: 'Roll', zh: '翻滚' },
+  guard: { en: 'Guard', zh: '防御' },
+  parry_recoil: { en: 'Parry Recoil', zh: '格挡后仰' },
+  hit: { en: 'Hit', zh: '受击' },
+  death: { en: 'KO', zh: '倒下' },
+  attack_unarmed: { en: 'Unarmed Strike', zh: '空手攻击' },
+  cast: { en: 'Cast', zh: '施法' },
+};
+
+const OUTFIT_LABELS: Record<string, { en: string; zh: string }> = {
+  adventurer_tunic: { en: 'Adventurer Tunic', zh: '冒险者外衣' },
+  adventure_bandana: { en: 'Adventure Bandana', zh: '冒险头巾' },
+  paladin_armor: { en: 'Paladin Armor', zh: '圣骑士铠甲' },
+  paladin_helm_armor: { en: 'Paladin Helm Armor', zh: '圣骑士全盔甲' },
+};
+
+export function actionDisplayName(name: string, locale: Locale): string {
+  const entry = ACTION_LABELS[name];
+  if (entry) return locale === 'zh-CN' ? entry.zh : entry.en;
+  return String(name).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function outfitDisplayName(
+  id: string | null | undefined,
+  rig?: { outfits?: Record<string, { label?: string } | undefined> } | null,
+  locale: Locale = 'en-US',
+): string {
+  if (!id) return translate(locale, 'baseOutfit');
+  const entry = OUTFIT_LABELS[id];
+  if (entry) return locale === 'zh-CN' ? entry.zh : entry.en;
+  const label = rig?.outfits?.[id]?.label;
+  if (typeof label === 'string' && label.trim()) return label;
+  return id.replace(/_/g, ' ');
+}
+
+export function paletteDisplayName(key: string, locale: Locale): string {
+  const map: Record<string, I18nKey> = { original: 'palOriginal', ember: 'palEmber', frost: 'palFrost', forest: 'palForest' };
+  const mapped = map[key];
+  return mapped ? translate(locale, mapped) : key;
+}
+
+export function markUntranslated(element: unknown): void {
+  if (!element || typeof element !== 'object') return;
+  const el = element as { setAttribute?: (name: string, value: string) => void; translate?: boolean };
+  if (typeof el.setAttribute === 'function') el.setAttribute('translate', 'no');
+  el.translate = false;
+}
+
+export interface I18nController {
+  readonly locale: Locale;
+  readonly t: (key: string, vars?: Record<string, string | number>) => string;
+  setLocale(locale: Locale): void;
+  applyHostContext(context: unknown, navigatorLike?: NavigatorLocaleLike | null): Locale;
+  subscribe(listener: (locale: Locale, t: I18nController['t']) => void): () => void;
+  applyToDom(root?: Document | ParentNode | null): void;
+}
+
+export function createI18n(options: {
+  locale?: Locale;
+  hostContext?: unknown;
+  navigatorLike?: NavigatorLocaleLike | null;
+} = {}): I18nController {
+  const navLike = options.navigatorLike;
+  let current: Locale = options.locale
+    ?? (options.hostContext !== undefined ? resolveLocaleFromContext(options.hostContext, navLike) : resolveLocale(undefined, navLike));
+  const listeners = new Set<(locale: Locale, t: I18nController['t']) => void>();
+
+  const controller: I18nController = {
+    get locale() {
+      return current;
+    },
+    t(key, vars) {
+      return translate(current, key, vars);
+    },
+    setLocale(locale) {
+      if (locale !== 'zh-CN' && locale !== 'en-US') return;
+      const changed = current !== locale;
+      current = locale;
+      if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.lang = locale;
+        document.documentElement.dataset.locale = locale;
+      }
+      if (changed) for (const listener of [...listeners]) listener(current, controller.t);
+    },
+    applyHostContext(context, navOverride) {
+      const next = resolveLocaleFromContext(context, navOverride !== undefined ? navOverride : navLike);
+      controller.setLocale(next);
+      return current;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    applyToDom(root) {
+      const scope: ParentNode | null | undefined = root
+        ?? (typeof document !== 'undefined' ? document : undefined);
+      if (!scope || typeof scope.querySelectorAll !== 'function') return;
+      const applyAttr = (selector: string, attr: string, mode: 'text' | 'attr') => {
+        const nodes = scope.querySelectorAll(selector);
+        for (let i = 0; i < nodes.length; i++) {
+          const node = nodes[i] as Element;
+          if (typeof node.getAttribute === 'function' && node.getAttribute('translate') === 'no') continue;
+          const key = node.getAttribute(attr);
+          if (!key) continue;
+          const value = translate(current, key);
+          if (mode === 'text') node.textContent = value;
+          else if (attr === 'data-i18n-placeholder') node.setAttribute('placeholder', value);
+          else if (attr === 'data-i18n-title') node.setAttribute('title', value);
+          else if (attr === 'data-i18n-aria') node.setAttribute('aria-label', value);
+        }
+      };
+      applyAttr('[data-i18n]', 'data-i18n', 'text');
+      applyAttr('[data-i18n-placeholder]', 'data-i18n-placeholder', 'attr');
+      applyAttr('[data-i18n-title]', 'data-i18n-title', 'attr');
+      applyAttr('[data-i18n-aria]', 'data-i18n-aria', 'attr');
+      if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.lang = current;
+        document.documentElement.dataset.locale = current;
+      }
+    },
+  };
+  return controller;
+}
