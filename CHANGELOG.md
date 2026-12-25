@@ -1,6 +1,20 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.1.0] - 2026-12-25
+
+### Features
+
+- **pipeline,studio,cli:** Unify Pixel Atelier v2, add slotOverrides writeback, retire packages/viewer ([#122](https://github.com/PXS-Lab/pxs-gen/pull/122)) ([`d7e052a`](https://github.com/PXS-Lab/pxs-gen/commit/d7e052a5ab21d7a05568e48912a24fcd8533e0e5))
+
+### Documentation
+
+- **readme:** Dark-theme screenshots, workbench hero, badges, and bottom Global Hub ([#121](https://github.com/PXS-Lab/pxs-gen/pull/121)) ([`7b6b9af`](https://github.com/PXS-Lab/pxs-gen/commit/7b6b9af8d9996404b3ed943de42d4ad97fd49a04))
+
+### Miscellaneous
+
+- Chore(tooling),docs: migrate to pnpm v12 and redesign README + bilingual docs ([#120](https://github.com/PXS-Lab/pxs-gen/pull/120)) ([`74adc9d`](https://github.com/PXS-Lab/pxs-gen/commit/74adc9d7b3f01c1bd477dcb87bf2701bf7cabafd))
+
 ## [0.1.0-rc.4] - 2026-12-25
 
 ### Features
