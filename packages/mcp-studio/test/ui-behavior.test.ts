@@ -1463,7 +1463,19 @@ test('preview-card pure preview-first inline removes legacy controls, keeps <=6 
   assert.ok(!views.previewCard.includes('"vfx-bank/1"'), 'preview-card must strictly exclude vfx-bank.json');
   assert.ok(Buffer.byteLength(views.previewCard, 'utf8') < 140 * 1024, 'preview-card must stay < 140 KB');
   assert.match(views.previewCard, /\.inline-stage\{height:264px/);
+  assert.match(views.previewCard, /\.inline-stage\{[^}]*padding:0 12px 40px/);
+  assert.match(views.previewCard, /#stage-rig-wrap\{[^}]*flex:0 0 auto/);
   assert.match(views.previewCard, /#card\{[^}]*height:346px/);
+  assert.match(views.previewCard, /\.stage-transport\{[^}]*opacity:0;[^}]*pointer-events:none/);
+  assert.match(views.previewCard, /\.inline-stage:hover \.stage-transport,[^}]*\.inline-stage:focus-within \.stage-transport[^{]*\{opacity:1;pointer-events:auto/);
+  assert.match(views.previewCard, /\.stage-transport\{[^}]*transition:opacity\b/);
+  assert.doesNotMatch(views.previewCard, /transition:\s*all\b/);
+  assert.match(views.previewCard, /\.refine-composer\{[^}]*bottom:calc\(100% \+ 6px\);[^}]*padding:6px 8px/);
+  assert.match(views.previewCard, /\.refine-chip\{height:20px/);
+  assert.match(views.previewCard, /#refine-input\{[^}]*height:26px/);
+  assert.match(views.previewCard, /#refine-send\{height:26px/);
+  assert.match(views.previewCard, /#refine-close\{width:24px;height:24px;padding:0/);
+  assert.doesNotMatch(views.previewCard, /\.stage-transport\{[^}]*(?:display:\s*none|visibility:\s*hidden)/);
 
   const harness = await runPreview({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'inline' } });
   const { elements } = harness;

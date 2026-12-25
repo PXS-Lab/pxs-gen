@@ -110,6 +110,10 @@
     height: 264px;
     flex: 0 0 264px;
     position: relative;
+    padding: 0 12px 40px;
+  }
+  #stage-rig-wrap {
+    flex: 0 0 auto;
   }
   #canvas {
     position: relative;
@@ -164,11 +168,17 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    opacity: 0.90;
+    opacity: 0;
+    pointer-events: none;
     transition: opacity var(--dur-btn) var(--ease);
   }
   .inline-stage:hover .stage-transport,
-  .inline-stage:focus-within .stage-transport { opacity: 1; }
+  .inline-stage:focus-within .stage-transport,
+  .inline-stage.is-controls-visible .stage-transport,
+  .stage-transport:focus-within {
+    opacity: 1;
+    pointer-events: auto;
+  }
   .t-btn {
     height: 22px;
     min-width: 24px;
@@ -236,18 +246,20 @@
     position: absolute;
     left: 10px;
     right: 10px;
-    bottom: calc(100% + 8px);
+    bottom: calc(100% + 6px);
     z-index: 20;
-    padding: 8px;
+    padding: 6px 8px;
     display: flex;
     flex-direction: column;
     gap: 6px;
   }
   .refine-chips { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; }
-  .refine-chip { height: 24px; padding: 0 8px; font-size: 11px; }
+  .refine-chip { height: 20px; padding: 0 8px; font-size: 10.5px; line-height: 1; }
   .refine-input-row { display: flex; align-items: center; gap: 4px; }
-  #refine-input { flex: 1 1 auto; min-width: 0; }
+  #refine-input { flex: 1 1 auto; min-width: 0; height: 26px; font-size: 11.5px; }
   #refine-input.invalid { border-color: var(--danger); }
+  #refine-send { height: 26px; padding: 0 10px; font-size: 11.5px; }
+  #refine-close { width: 24px; height: 24px; padding: 0; }
 
   #overlay-scrim { position: absolute; inset: 0; z-index: 18; background: transparent; }
   .code-drawer {
