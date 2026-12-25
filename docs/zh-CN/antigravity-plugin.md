@@ -93,7 +93,7 @@ Create a side-scroller pixel character and integrate it into my game page
 
 在 AGY Desktop App 中双击 `.pxsrig` 文件会打开 `pxs_view_rig_file`。它复用空间画布工作台，并增加默认装扮保存保护。
 
-![文件查看器展示 heroic_128_pilot.pxsrig 与 8 方向罗盘](../assets/studio-file-viewer-en.png)
+![深色中文文件查看器展示 heroic_128_pilot.pxsrig 与 8 方向罗盘](../assets/studio-file-viewer-zh.png)
 
 - 选中与 `defaultOutfit` 不同的具名装扮且宿主授予写入权限时，可点击「设为默认装扮」更新文件。
 - 选中基础素体（`""`）时禁用保存并显示「基础素体不可设为默认装扮」，防止基础素体被误设为默认装扮。

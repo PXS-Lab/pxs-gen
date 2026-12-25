@@ -123,8 +123,6 @@ npx -y @pxs-gen/cli@next preview --bundle public/rigs/side_chibi_64_mvp/rig.json
 
 命令会打印 `http://127.0.0.1:4173/`。在浏览器中打开该地址，你的角色会默认排在 8 套内置示例之前，右侧包含 **Wardrobe**、**Palette** 和 **Slot Editor** 三个标签页。
 
-![深色中文工作台展开公共特效库并实时叠加斩击弧光](../assets/studio-workbench-vfx-zh.png)
-
 ## 后续步骤
 
 - 参考《[项目接入](./integration.md)》将角色接入 React、Next.js、Vue、Node.js 或游戏循环。

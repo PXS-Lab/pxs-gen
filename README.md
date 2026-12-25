@@ -51,9 +51,9 @@ Explore the Wave 16 Pixel Atelier v2 views in PXS Studio alongside the shipped s
 | --- | --- |
 | ![Inline chat preview card in light English mode](./docs/assets/studio-inline-card-en.png) | ![File viewer displaying heroic_128_pilot.pxsrig with 8-direction compass](./docs/assets/studio-file-viewer-en.png) |
 
-| Onion Skin and Inspect overlay | Component Tweak on `quad_pet_64_shiba` |
+| Onion Skin and Inspect overlay (Chinese UI) | Component Tweak on `quad_pet_64_shiba` (Chinese UI) |
 | --- | --- |
-| ![Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid](./docs/assets/studio-workbench-inspect-zh.png) | ![Quadruped Shiba 8-direction compass and Component Tweak drawer with 1px outline](./docs/assets/studio-workbench-tweak-shiba-zh.png) |
+| ![Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid (Chinese UI)](./docs/assets/studio-workbench-inspect-zh.png) | ![Quadruped Shiba 8-direction compass and Component Tweak drawer with 1px outline (Chinese UI)](./docs/assets/studio-workbench-tweak-shiba-zh.png) |
 
 | `side_chibi_64_mvp` 14-action matrix (56 frames) | `quad_pet_64_shiba` 8-direction matrix |
 | --- | --- |

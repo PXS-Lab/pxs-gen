@@ -85,9 +85,9 @@ In side panels (`aux_pane`) or narrow panes, `pxs_open_studio` routes to the Spa
 - Open the right vertical tool rail for the **VFX Library** drawer (19 overlays with socket, layer, trigger, `dx`, and `dy` controls) or the **Component Tweak** drawer (multi-weapon selector, `±32px` nudge, `back` or `front` layer toggle, `1px` outline presets `auto`, `charcoal`, `umber`, `chalk`, and `hairLayers` status).
 - Toggle **Onion Skin**, open the **Review** inspect overlay (leader-line capsules, pixel grid at `>= 4x`, foot ground line), and export `1x`, `2x`, or `4x` PNG sprite strips.
 
-| Onion Skin and Inspect overlay | Component Tweak on `quad_pet_64_shiba` |
+| Onion Skin and Inspect overlay (Chinese UI) | Component Tweak on `quad_pet_64_shiba` (Chinese UI) |
 | --- | --- |
-| ![Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid](./assets/studio-workbench-inspect-zh.png) | ![Quadruped Shiba 8-direction compass and Component Tweak drawer with 1px outline](./assets/studio-workbench-tweak-shiba-zh.png) |
+| ![Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid (Chinese UI)](./assets/studio-workbench-inspect-zh.png) | ![Quadruped Shiba 8-direction compass and Component Tweak drawer with 1px outline (Chinese UI)](./assets/studio-workbench-tweak-shiba-zh.png) |
 
 ### `.pxsrig` File Viewer (`pxs_view_rig_file`)
 

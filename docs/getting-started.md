@@ -125,8 +125,6 @@ npx -y @pxs-gen/cli@next preview --bundle public/rigs/side_chibi_64_mvp/rig.json
 
 The command prints `http://127.0.0.1:4173/`. Open that URL in your browser. You should see your character selected by default ahead of the 8 built-in demos, with the **Wardrobe**, **Palette**, and **Slot Editor** tabs on the side.
 
-![PXS Studio Spatial Canvas Workbench on Warm Paper backdrop](./assets/studio-workbench-en.png)
-
 ## Next steps
 
 - Embed the character inside React, Next.js, Vue, Node.js, or a game loop with [Integration](./integration.md).

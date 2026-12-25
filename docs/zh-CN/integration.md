@@ -41,6 +41,7 @@ import { definePxsRig, loadRig } from 'pxs-gen';
 definePxsRig();
 const bundle = await loadRig('/rigs/side_chibi_64_mvp/rig.json');
 for (const element of document.querySelectorAll('pxs-rig')) {
+	element.removeAttribute('src');
 	element.rig = bundle;
 	element.player.setLoadout({ weapon_float: 'spirit_grimoire' });
 }
