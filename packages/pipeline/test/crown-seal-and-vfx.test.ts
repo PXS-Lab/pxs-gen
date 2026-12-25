@@ -741,10 +741,8 @@ test('shipped multi-direction rigs expose zero back crown pixels, zero introduce
   for (const spec of SHIPPED_RIGS) {
     await t.test(spec.id, async () => {
       const rigPath = join(REPO_ROOT, `packages/pipeline/rigs/${spec.id}/rig.json`);
-      const viewerPath = join(REPO_ROOT, `packages/viewer/assets/${spec.viewer}`);
-      const [rigText, viewerBytes] = await Promise.all([readFile(rigPath, 'utf8'), readFile(viewerPath)]);
+      const rigText = await readFile(rigPath, 'utf8');
       assert.equal(rigText, JSON.stringify(JSON.parse(rigText)), `${spec.id} compact JSON`);
-      assert.equal(Buffer.compare(Buffer.from(rigText), viewerBytes), 0, `${spec.id} Viewer data byte-identical`);
       const bundle = JSON.parse(rigText) as RigCharacterBundle;
       const profile = getRigProfile(bundle.profile);
       const cell = profile.cell;
@@ -1091,7 +1089,7 @@ test('side-chibi VFX taxonomy binds 19 specs and 6 shipped MVP rig actions, reso
   const [rig, bank, specs] = await Promise.all([
     readFile(join(REPO_ROOT, 'packages/pipeline/rigs/side_chibi_64_mvp/rig.json'), 'utf8')
       .then((text) => JSON.parse(text) as RigCharacterBundle),
-    readFile(join(REPO_ROOT, 'packages/viewer/assets/vfx-bank.json'), 'utf8')
+    readFile(join(REPO_ROOT, 'packages/pipeline/vfx/vfx-bank.json'), 'utf8')
       .then((text) => JSON.parse(text) as VfxBank),
     loadSideChibiActions(),
   ]);
@@ -1161,15 +1159,11 @@ test('side-chibi action specs stay unchanged and shipped MVP rig carries 71 rle-
   assert.equal(Object.keys(rig.hats).length, 0, 'MVP ships zero hats');
 });
 
-test('side-chibi VFX metadata keeps compact rle-b64/1 rig and Viewer bytes identical', async () => {
-  const [rigPath, viewerPath] = [
-    join(REPO_ROOT, 'packages/pipeline/rigs/side_chibi_64_mvp/rig.json'),
-    join(REPO_ROOT, 'packages/viewer/assets/mvp-data.json'),
-  ];
-  const [rigText, viewerBytes] = await Promise.all([readFile(rigPath, 'utf8'), readFile(viewerPath)]);
+test('side-chibi VFX metadata keeps compact rle-b64/1 rig bytes', async () => {
+  const rigPath = join(REPO_ROOT, 'packages/pipeline/rigs/side_chibi_64_mvp/rig.json');
+  const rigText = await readFile(rigPath, 'utf8');
   const rig = JSON.parse(rigText) as RigCharacterBundle;
   assert.equal(rigText, JSON.stringify(rig), 'compact rig JSON');
-  assert.equal(Buffer.compare(Buffer.from(rigText), viewerBytes), 0, 'Viewer byte parity');
   const sprites = collectShippedSprites(rig);
   assert.equal(sprites.length, 71);
   for (const sprite of sprites) assert.equal(sprite.codec, 'rle-b64/1');

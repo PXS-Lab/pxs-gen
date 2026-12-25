@@ -104,11 +104,7 @@ function faceBandSkinPixels(frame: RgbaSprite, skinColors: ReadonlySet<string>):
 
 test('shipped chibi_32_iso8 rig matches the iso8 contract, codecs, layers, and gear', async () => {
   const rigText = await readFile(`${REPO_ROOT}${RIG_PATH}`, 'utf8');
-  assert.equal(
-    Buffer.compare(Buffer.from(rigText), await readFile(`${REPO_ROOT}packages/viewer/assets/chibi32-iso8-data.json`)),
-    0,
-    'Viewer chibi_32_iso8 data is byte-identical to rig.json',
-  );
+  assert.equal(rigText, JSON.stringify(JSON.parse(rigText)), 'chibi_32_iso8 rig.json is compact JSON');
 
   const bundle = JSON.parse(rigText) as RigCharacterBundle;
   assert.equal(bundle.schemaVersion, 'pxs-rig-character/1');

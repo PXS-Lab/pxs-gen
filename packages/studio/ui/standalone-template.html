@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>__PXS_TITLE__</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--shell); }
+  body { font-family: var(--font-sans); color: var(--ink); font-size: 12px; line-height: 1.45; }
+  button, select, input { font-family: inherit; }
+  button:disabled, select:disabled { cursor: not-allowed; opacity: 0.42; }
+  #app { position: relative; display: flex; flex-direction: column; width: 100%; height: 100vh; min-height: 0; background: var(--shell); color: var(--ink); overflow: hidden; }
+  .topbar { height: 44px; flex: 0 0 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--shell); }
+  .topbar-left { min-width: 0; flex: 1 1 auto; display: flex; align-items: center; gap: 8px; }
+  .topbar-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  #rig-title { margin: 0; font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #rig-meta { font-size: 11px; color: var(--ink-3); white-space: nowrap; flex-shrink: 0; }
+  #status { font-size: 11px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status.error { color: var(--danger); }
+  .header-btn { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; white-space: nowrap; }
+  .pxs-btn.icon-btn { width: 26px; height: 26px; padding: 0; flex-shrink: 0; }
+  #error-banner { margin: 12px; padding: 10px 12px; border: 1px solid var(--danger); border-radius: var(--r-md); background: var(--danger-soft); color: var(--ink); font-size: 12px; overflow-wrap: anywhere; flex-shrink: 0; }
+  #overlay-scrim { position: fixed; inset: 0; z-index: 18; background: rgba(0, 0, 0, 0.34); }
+  .details-popover, .code-drawer { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 26; display: flex; flex-direction: column; width: min(500px, calc(100% - 32px)); max-height: min(600px, calc(100% - 32px)); overflow: hidden; }
+  #code-drawer { width: min(560px, calc(100% - 32px)); }
+  .code-meta { padding: 8px 16px 0; font-size: 11px; color: var(--ink-3); }
+</style>
+</head>
+<body>
+<main id="app">
+  <header id="topbar" class="topbar">
+    <div class="topbar-left">
+      <h1 id="rig-title">__PXS_TITLE__</h1>
+      <span id="rig-meta" class="pxs-mono" translate="no"></span>
+      <span id="status" role="status" aria-live="polite"></span>
+    </div>
+    <div class="topbar-right">
+      <button id="theme-toggle" type="button" class="pxs-btn pxs-btn-ghost icon-btn" aria-label="Toggle theme" title="Toggle theme">◐</button>
+      <button id="details-toggle" type="button" class="pxs-btn pxs-btn-ghost header-btn" aria-expanded="false">ⓘ Details</button>
+      <button id="code-toggle" type="button" class="pxs-btn header-btn" aria-expanded="false">Get Code</button>
+    </div>
+  </header>
+
+  <div id="error-banner" role="alert" hidden></div>
+
+  <div id="body-wrap" class="wb-main">
+    <div class="wb-stage-col">
+      <div id="stage" class="pxs-stage wb-stage" data-backdrop="darkroom">
+        <div id="stage-rig-wrap" class="pxs-stage-rig-wrap">
+          <canvas id="canvas" class="pxs-canvas" width="192" height="240" aria-label="PXS-Rig character canvas"></canvas>
+          <div class="pxs-ground-line" aria-hidden="true"></div>
+        </div>
+        <canvas id="inspect-canvas" class="wb-inspect-canvas" width="640" height="560" aria-hidden="true" hidden></canvas>
+
+        <div id="appearance-panel" class="pxs-appearance-panel" data-collapsed="false">
+          <button id="appearance-chip" type="button" class="pxs-float-capsule wb-app-chip" aria-expanded="true" hidden><span id="appearance-chip-label">Appearance</span><span id="appearance-chip-swatches" class="pxs-swatch-dots" aria-hidden="true"></span><span aria-hidden="true">▸</span></button>
+          <div id="appearance-body" class="wb-app-body">
+            <div class="wb-app-head"><span id="appearance-title" class="wb-app-title">Appearance</span><button id="appearance-collapse" type="button" class="wb-app-collapse">‹</button></div>
+            <div class="wb-app-row"><span id="palette-label" class="wb-app-label">Palette</span><div id="palette-group" class="wb-pal-grid" role="group"></div></div>
+            <div id="outfit-group" class="wb-app-row" hidden><label id="outfit-label" class="wb-app-label" for="outfit">Outfit</label><select id="outfit" class="wb-app-select"></select></div>
+            <div id="weapon-group" class="wb-app-row" hidden><label id="weapon-label" class="wb-app-label" for="weapon-select">Weapon</label><select id="weapon-select" class="wb-app-select"></select></div>
+            <div id="headgear-group" class="wb-app-row" hidden><label id="headgear-label" class="wb-app-label" for="headgear-select">Headgear</label><select id="headgear-select" class="wb-app-select"></select><span id="headgear-reason" class="wb-headgear-reason" hidden></span></div>
+            <button id="vfx-toggle" type="button" class="pxs-pill wb-vfx-pill" aria-pressed="false" hidden><span id="vfx-label">VFX</span><span class="wb-pill-dot" aria-hidden="true"></span></button>
+          </div>
+        </div>
+
+        <div id="scene-capsule" class="pxs-float wb-scene-capsule">
+          <div id="backdrop-group" class="wb-bd-row" role="group">
+            <button id="backdrop-darkroom" type="button" class="pxs-backdrop-btn" aria-pressed="true"><span class="bd-swatch bd-darkroom"></span></button>
+            <button id="backdrop-paper" type="button" class="pxs-backdrop-btn" aria-pressed="false"><span class="bd-swatch bd-paper"></span></button>
+            <button id="backdrop-alpha" type="button" class="pxs-backdrop-btn" aria-pressed="false"><span class="bd-swatch bd-alpha"></span></button>
+          </div>
+          <span class="wb-sep" aria-hidden="true"></span>
+          <div id="zoom-group" class="wb-zoom-row" role="group">
+            <button id="zoom-out" type="button" class="zoom-btn">−</button>
+            <button id="zoom-auto" type="button" class="zoom-btn zoom-readout"><span id="zoom-label" class="pxs-mono" translate="no">2×</span></button>
+            <button id="zoom-in" type="button" class="zoom-btn">+</button>
+          </div>
+        </div>
+
+        <div id="wb-bottom-stack" class="wb-bottom-stack">
+          <div id="wb-action-compass" class="wb-action-compass">
+            <div id="motion-group" class="wb-motion-item">
+              <button id="action-toggle" type="button" class="pxs-btn wb-action-btn" aria-haspopup="listbox" aria-expanded="false">Idle</button>
+              <span id="action-static" class="pxs-float-capsule" translate="no" hidden></span>
+              <div id="action-menu" class="pxs-popover wb-action-menu" role="listbox" hidden></div>
+            </div>
+            <div id="direction-group" class="wb-motion-item" hidden><div id="compass-wrap" class="wb-compass-wrap"><div id="compass" class="pxs-compass" role="group"></div></div></div>
+          </div>
+          <div id="transport-bar" class="wb-transport" role="group">
+            <div class="wb-t-btns">
+              <button id="play" type="button" class="wb-t-btn">Pause</button>
+              <button id="prev-frame" type="button" class="wb-t-btn">‹</button>
+              <button id="step" type="button" class="wb-t-btn">›</button>
+              <button id="flip" type="button" class="wb-t-btn" aria-pressed="false">⇄</button>
+              <select id="speed-select" class="wb-speed-select"></select>
+              <button id="loop-toggle" type="button" class="wb-t-btn" aria-pressed="false">↻</button>
+            </div>
+            <div class="wb-scrub-wrap">
+              <div id="scrub-bar" class="pxs-scrub-bar wb-scrub-bar" role="slider" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1">
+                <div class="pxs-scrub-track"><div id="scrub-fill" class="pxs-scrub-fill" style="width:0%"></div></div>
+                <span id="scrub-thumb" class="pxs-scrub-thumb" style="left:0%"></span>
+                <div id="timeline" class="wb-scrub-ticks" role="group"></div>
+              </div>
+              <span id="frame-label" class="pxs-mono wb-frame-label" translate="no">Frame 1 / 1</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <aside id="wb-drawer" class="pxs-drawer" data-drawer="none" data-floating="false" hidden>
+      <div class="pxs-drawer-head"><strong id="wb-drawer-title" class="pxs-drawer-title"></strong><button id="wb-drawer-close" type="button" class="pxs-btn pxs-btn-ghost popover-close">×</button></div>
+      <div id="wb-panel-vfx" class="pxs-drawer-body" hidden>
+        <div id="wb-vfx-filters" class="wb-vfx-filters" role="group"></div>
+        <div id="wb-vfx-grid" class="wb-vfx-grid"></div>
+        <div id="wb-vfx-empty" class="wb-hint"></div>
+        <div id="wb-vfx-controls" class="pxs-drawer-sec" hidden>
+          <div class="wb-field-row"><label id="wb-vfx-socket-label" for="wb-vfx-socket">Socket</label><select id="wb-vfx-socket" class="wb-app-select" style="width:120px"></select></div>
+          <div class="wb-field-row"><span id="wb-vfx-layer-label">Layer</span><div class="pxs-seg" style="width:120px"><button id="wb-vfx-layer-back" type="button" aria-pressed="false">Back</button><button id="wb-vfx-layer-front" type="button" aria-pressed="true">Front</button></div></div>
+          <div class="wb-field-row"><span id="wb-vfx-trigger-label">Trigger</span><span id="wb-vfx-trigger-val" class="wb-field-val">0</span></div>
+          <div class="pxs-slider-row"><input id="wb-vfx-trigger" type="range" min="0" max="3" step="1" value="0" /></div>
+          <div class="wb-field-row"><span>dx</span><span id="wb-vfx-dx-val" class="wb-field-val">0px</span></div>
+          <div class="pxs-slider-row"><button id="wb-vfx-dx-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-vfx-dx" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-vfx-dx-plus" type="button" class="pxs-nudge-btn">+</button></div>
+          <div class="wb-field-row"><span>dy</span><span id="wb-vfx-dy-val" class="wb-field-val">0px</span></div>
+          <div class="pxs-slider-row"><button id="wb-vfx-dy-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-vfx-dy" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-vfx-dy-plus" type="button" class="pxs-nudge-btn">+</button></div>
+          <button id="wb-vfx-clear" type="button" class="pxs-btn" style="height:26px;font-size:11px">Clear</button>
+          <code id="wb-vfx-json" class="pxs-json-box" translate="no"></code>
+          <div class="wb-btn-row"><button id="wb-vfx-copy" type="button" class="pxs-btn pxs-btn-outline">Copy JSON</button><button id="wb-vfx-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button><button id="wb-vfx-save" type="button" class="pxs-btn pxs-btn-primary" hidden>Save</button></div>
+          <span id="wb-vfx-send-hint" class="wb-hint"></span>
+        </div>
+      </div>
+      <div id="wb-panel-tweak" class="pxs-drawer-body" hidden>
+        <div id="wb-tweak-empty" class="wb-hint" hidden></div>
+        <div id="wb-tweak-body" style="display:flex;flex-direction:column;gap:8px">
+          <div class="pxs-drawer-sec"><label id="wb-tweak-gear-label" class="wb-app-label" for="wb-tweak-gear">Target gear</label><select id="wb-tweak-gear" class="wb-app-select"></select><span id="wb-tweak-drag-hint" class="wb-hint"></span></div>
+          <div class="pxs-drawer-sec">
+            <div class="wb-field-row"><span>dx</span><span id="wb-tweak-dx-val" class="wb-field-val">0px</span></div>
+            <div class="pxs-slider-row"><button id="wb-tweak-dx-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-tweak-dx" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-tweak-dx-plus" type="button" class="pxs-nudge-btn">+</button></div>
+            <div class="wb-field-row"><span>dy</span><span id="wb-tweak-dy-val" class="wb-field-val">0px</span></div>
+            <div class="pxs-slider-row"><button id="wb-tweak-dy-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-tweak-dy" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-tweak-dy-plus" type="button" class="pxs-nudge-btn">+</button></div>
+            <div class="wb-field-row"><span id="wb-tweak-layer-label">Layer</span><div class="pxs-seg" style="width:120px"><button id="wb-tweak-layer-back" type="button" aria-pressed="false">Back</button><button id="wb-tweak-layer-front" type="button" aria-pressed="false">Front</button></div></div>
+          </div>
+          <div class="pxs-drawer-sec"><div class="wb-field-row"><span id="wb-tweak-outline-title">1px Outline</span><button id="wb-tweak-outline-toggle" type="button" class="pxs-pill" style="height:22px;font-size:10.5px" aria-pressed="false">Off</button></div><div id="wb-tweak-outline-presets" class="wb-outline-grid" role="group"></div></div>
+          <div class="pxs-drawer-sec"><span id="wb-tweak-hair-title" class="wb-app-label">Hair Layers</span><span id="wb-tweak-hair-empty" class="wb-hint"></span><div id="wb-tweak-hair-row" class="wb-hair-row" hidden></div></div>
+          <div class="wb-btn-row"><button id="wb-tweak-compare" type="button" class="pxs-btn" aria-pressed="false">Compare</button><button id="wb-tweak-reset" type="button" class="pxs-btn">Reset</button></div>
+          <code id="wb-tweak-json" class="pxs-json-box" translate="no"></code>
+          <div class="wb-btn-row"><button id="wb-tweak-copy" type="button" class="pxs-btn pxs-btn-outline">Copy Delta</button><button id="wb-tweak-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button><button id="wb-tweak-save" type="button" class="pxs-btn pxs-btn-primary" hidden>Save</button></div>
+          <span id="wb-tweak-send-hint" class="wb-hint"></span>
+        </div>
+      </div>
+    </aside>
+
+    <nav id="wb-rail" class="pxs-rail" aria-label="Workbench tools">
+      <button id="rail-vfx" type="button" class="pxs-rail-btn" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 9.2 6.2 13.2 7.4 9.2 8.6 8 12.6 6.8 8.6 2.8 7.4 6.8 6.2Z"></path><circle cx="12.5" cy="3.5" r="0.7" fill="currentColor" stroke="none"></circle></svg><span id="rail-vfx-dot" class="pxs-rail-dot" hidden></span></button>
+      <button id="rail-tweak" type="button" class="pxs-rail-btn" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2.5" y1="4.5" x2="13.5" y2="4.5"></line><circle cx="6" cy="4.5" r="1.5" fill="var(--shell)"></circle><line x1="2.5" y1="8" x2="13.5" y2="8"></line><circle cx="10.5" cy="8" r="1.5" fill="var(--shell)"></circle><line x1="2.5" y1="11.5" x2="13.5" y2="11.5"></line><circle cx="5" cy="11.5" r="1.5" fill="var(--shell)"></circle></svg><span id="rail-tweak-dot" class="pxs-rail-dot" hidden></span></button>
+      <button id="rail-onion" type="button" class="pxs-rail-btn" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.2" cy="8" r="4"></circle><circle cx="9.8" cy="8" r="4"></circle></svg></button>
+      <button id="rail-inspect" type="button" class="pxs-rail-btn" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="4.5"></circle><line x1="8" y1="1.8" x2="8" y2="4"></line><line x1="8" y1="12" x2="8" y2="14.2"></line><line x1="1.8" y1="8" x2="4" y2="8"></line><line x1="12" y1="8" x2="14.2" y2="8"></line></svg></button>
+      <button id="rail-export" type="button" class="pxs-rail-btn" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5h2l1.2-2h4.6l1.2 2h2a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1Z"></path><circle cx="8" cy="9" r="2.2"></circle></svg></button>
+    </nav>
+  </div>
+
+  <div id="overlay-scrim" hidden></div>
+
+  <div id="export-modal" class="pxs-popover wb-export-modal" role="dialog" hidden>
+    <div class="popover-head"><strong id="export-title" class="popover-title"></strong><button id="export-close" type="button" class="pxs-btn pxs-btn-ghost popover-close">×</button></div>
+    <div class="popover-body">
+      <div class="wb-field-row"><span id="export-scale-label"></span><div class="pxs-seg" style="width:140px"><button id="export-scale-1" type="button" aria-pressed="false">1×</button><button id="export-scale-2" type="button" aria-pressed="true">2×</button><button id="export-scale-4" type="button" aria-pressed="false">4×</button></div></div>
+      <div id="export-stage" class="pxs-stage wb-export-stage" data-backdrop="darkroom"><canvas id="export-canvas" class="pxs-canvas" width="128" height="64"></canvas></div>
+      <div class="wb-field-row"><span id="export-meta" class="pxs-mono" translate="no"></span><button id="export-download" type="button" class="pxs-btn pxs-btn-primary"></button></div>
+    </div>
+  </div>
+
+  <div id="details-popover" class="pxs-popover details-popover" role="dialog" hidden>
+    <div class="popover-head"><strong id="details-title" class="popover-title">Details</strong><button id="details-close" type="button" class="pxs-btn pxs-btn-ghost popover-close">×</button></div>
+    <div class="popover-body"><dl id="details-specs" class="spec-grid"></dl><div id="details-shortcuts"></div></div>
+  </div>
+
+  <div id="code-drawer" class="pxs-popover code-drawer" role="dialog" hidden>
+    <div class="popover-head">
+      <div class="code-tabs" role="tablist">
+        <button id="code-tab-html" type="button" class="code-tab" role="tab" aria-selected="true">HTML &lt;pxs-rig&gt;</button>
+        <button id="code-tab-js" type="button" class="code-tab" role="tab" aria-selected="false">JavaScript</button>
+        <button id="code-tab-react" type="button" class="code-tab" role="tab" aria-selected="false">React</button>
+      </div>
+      <button id="code-close" type="button" class="pxs-btn pxs-btn-ghost popover-close">×</button>
+    </div>
+    <div class="code-meta"><span id="code-path" class="pxs-truncate" translate="no"></span></div>
+    <div class="code-body"><code id="code-snippet" class="pxs-code-block" translate="no"></code></div>
+    <div class="code-foot"><span id="code-status" role="status" aria-live="polite"></span><button id="code-copy" type="button" class="pxs-btn pxs-btn-outline header-btn">Copy</button></div>
+  </div>
+
+  <div id="toast" class="pxs-toast" role="status" aria-live="polite" hidden></div>
+</main>
+<!-- __PXS_PLAYER__ -->
+<script>
+(() => {
+  'use strict';
+
+  var EMBEDDED_BUNDLE = __PXS_BUNDLE_JSON__;
+  var EMBEDDED_VFX_BANK = __PXS_VFX_BANK_JSON__;
+  var UI = PXSStudioUI;
+  var VFX_BANK = EMBEDDED_VFX_BANK && typeof EMBEDDED_VFX_BANK === 'object' && EMBEDDED_VFX_BANK.schemaVersion === 'vfx-bank/1' ? EMBEDDED_VFX_BANK : null;
+  var $ = function (id) { return document.getElementById(id); };
+  var mk = function (tag, cls, txt) { var n = document.createElement(tag); if (cls) n.className = cls; if (txt) n.textContent = txt; return n; };
+  var sa = function (el, k, v) { el.setAttribute(k, String(v)); };
+  var ev = function (el, t, f) { el.addEventListener(t, f); };
+
+  var metaEl = $('rig-meta'), statusEl = $('status'), errorEl = $('error-banner'), themeToggle = $('theme-toggle'), toastEl = $('toast'), scrim = $('overlay-scrim');
+  var detailsToggle = $('details-toggle'), detailsEl = $('details-popover'), detailsTitle = $('details-title'), detailsClose = $('details-close'), detailsSpecs = $('details-specs'), detailsShortcuts = $('details-shortcuts');
+  var codeToggle = $('code-toggle'), codeEl = $('code-drawer'), codeClose = $('code-close'), codePath = $('code-path'), codeSnippet = $('code-snippet'), codeCopy = $('code-copy'), codeStatus = $('code-status');
+  var codeTabs = { html: $('code-tab-html'), js: $('code-tab-js'), react: $('code-tab-react') };
+
+  var i18n = UI.createI18n({ navigatorLike: typeof navigator !== 'undefined' ? navigator : undefined });
+  var t = function (k, v) { return i18n.t(k, v); };
+  var stageModel = UI.createStageModel({ theme: 'dark' });
+  var codeDrawer = UI.createCodeDrawer(), detailsPopover = UI.createDetailsPopover();
+  var toastTimer = 0;
+
+  var showToast = function (msg) {
+    toastEl.textContent = msg; toastEl.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastEl.hidden = true; }, 2000);
+  };
+  var setStatus = function (msg, isErr) {
+    statusEl.textContent = msg || ''; statusEl.classList.toggle('error', Boolean(isErr));
+  };
+  var vpW = function () { return typeof window.innerWidth === 'number' && window.innerWidth > 0 ? window.innerWidth : ((document.documentElement && document.documentElement.clientWidth) || 760); };
+
+  var wb = UI.createWorkbench({
+    doc: document, i18n: i18n, stageModel: stageModel, vfxBank: VFX_BANK,
+    getViewportWidth: vpW,
+    getRigLabel: function () { return (EMBEDDED_BUNDLE && EMBEDDED_BUNDLE.id) || 'rig'; },
+    canSendChat: function () { return false; },
+    onToast: showToast,
+    onError: function (msg) { setStatus(msg, true); },
+    onStateChange: function () { renderCode(); if (detailsPopover.isOpen) renderDetails(); },
+    onOverlayChange: function () { renderOverlays(); },
+  });
+
+  function renderCode() {
+    var tabs = codeDrawer.tabs(i18n.locale);
+    for (var i = 0; i < tabs.length; i++) {
+      var tab = tabs[i], btn = codeTabs[tab.id];
+      if (!btn) continue;
+      btn.textContent = tab.label; sa(btn, 'aria-selected', tab.active);
+    }
+    codeCopy.textContent = t('copy');
+    if (!EMBEDDED_BUNDLE) { codePath.textContent = ''; codeSnippet.textContent = ''; return; }
+    var sn = codeDrawer.snippets({
+      rig: EMBEDDED_BUNDLE,
+      id: UI.sanitizeIdentifier(EMBEDDED_BUNDLE.id || 'rig', 64),
+      action: (wb.player && wb.player.actionName) || 'idle',
+      direction: (wb.player && wb.player.directionKey) || undefined,
+      palette: (wb.player && wb.player.lut) || 'original',
+      outfit: wb.player ? (wb.player.resolvedOutfit() || 'none') : undefined,
+      scale: wb.player ? wb.player.scale : 1,
+      rigId: EMBEDDED_BUNDLE.id || 'rig',
+    });
+    codePath.textContent = sn.src; codeSnippet.textContent = sn[codeDrawer.activeTab];
+  }
+
+  function renderDetails() {
+    detailsTitle.textContent = t('details');
+    detailsSpecs.replaceChildren(); detailsShortcuts.replaceChildren();
+    if (!EMBEDDED_BUNDLE) return;
+    var specs = UI.buildDetailsSpecs({ rig: EMBEDDED_BUNDLE, locale: i18n.locale });
+    for (var i = 0; i < specs.length; i++) {
+      var sp = specs[i], item = mk('div', 'spec-item'); sa(item, 'data-spec', sp.key);
+      var dt = mk('dt', 'spec-key', sp.label), dd = mk('dd', 'spec-val', sp.value);
+      dd.style.margin = '0'; UI.markUntranslated(dd);
+      item.appendChild(dt); item.appendChild(dd); detailsSpecs.appendChild(item);
+    }
+    detailsShortcuts.appendChild(mk('div', 'shortcuts-title', t('shortcutsTitle')));
+    var hints = UI.buildShortcutHints(i18n.locale).concat([{ keys: ['↑↓←→'], label: t('kbNudge') }, { keys: ['Shift', '↑↓←→'], label: t('kbNudgeFast') }]);
+    for (var j = 0; j < hints.length; j++) {
+      var h = hints[j], row = mk('div', 'shortcut-row');
+      var k = mk('span', 'kbd', h.keys.join(' ')); UI.markUntranslated(k);
+      row.appendChild(k); row.appendChild(mk('span', '', h.label)); detailsShortcuts.appendChild(row);
+    }
+  }
+
+  function renderOverlays() {
+    scrim.hidden = !(detailsPopover.isOpen || codeDrawer.isOpen || wb.actionMenuOpen || wb.exportOpen);
+    detailsEl.hidden = !detailsPopover.isOpen; sa(detailsToggle, 'aria-expanded', detailsPopover.isOpen);
+    codeEl.hidden = !codeDrawer.isOpen; sa(codeToggle, 'aria-expanded', codeDrawer.isOpen);
+    if (detailsPopover.isOpen) renderDetails();
+    renderCode();
+  }
+
+  ev(themeToggle, 'click', function () {
+    var next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next;
+    stageModel.setTheme(next);
+    wb.applyStageMaterial();
+  });
+  ev(detailsToggle, 'click', function () { codeDrawer.close(); detailsPopover.toggle(); renderOverlays(); });
+  ev(detailsClose, 'click', function () { detailsPopover.close(); renderOverlays(); });
+  ev(codeToggle, 'click', function () { detailsPopover.close(); codeDrawer.toggle(); renderOverlays(); });
+  ev(codeClose, 'click', function () { codeDrawer.close(); renderOverlays(); });
+  Object.keys(codeTabs).forEach(function (id) { ev(codeTabs[id], 'click', function () { codeDrawer.selectTab(id); renderCode(); }); });
+  ev(codeCopy, 'click', function () {
+    UI.copyTextWithFallback(codeSnippet.textContent || '').then(function (r) {
+      codeStatus.textContent = r === 'unavailable' ? '' : t('copied');
+      showToast(r === 'unavailable' ? t('copy') : t('copied'));
+    });
+  });
+  ev(scrim, 'click', function () { detailsPopover.close(); codeDrawer.close(); wb.closeActionMenu(); wb.closeExport(); renderOverlays(); });
+  ev(window, 'keydown', function (e) {
+    if (e.key === 'Escape' && (detailsPopover.isOpen || codeDrawer.isOpen)) {
+      detailsPopover.close(); codeDrawer.close(); renderOverlays(); return;
+    }
+    wb.handleKeydown(e);
+  });
+  ev(window, 'resize', function () { wb.syncLayout(); });
+
+  detailsToggle.textContent = 'ⓘ ' + t('details');
+  codeToggle.textContent = t('getCode');
+
+  try {
+    if (!EMBEDDED_BUNDLE || EMBEDDED_BUNDLE.schemaVersion !== 'pxs-rig-character/1') {
+      throw new Error('Embedded bundle is not a pxs-rig-character/1 document.');
+    }
+    var parts = [];
+    if (EMBEDDED_BUNDLE.profile) parts.push(EMBEDDED_BUNDLE.profile);
+    if (EMBEDDED_BUNDLE.cell) parts.push(EMBEDDED_BUNDLE.cell + 'px');
+    metaEl.textContent = parts.join(' · ');
+    wb.setRig(EMBEDDED_BUNDLE);
+    renderCode();
+  } catch (e) {
+    errorEl.textContent = 'Failed to render rig: ' + (e && e.message ? e.message : String(e));
+    errorEl.hidden = false;
+  }
+})();
+</script>
+</body>
+</html>

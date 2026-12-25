@@ -171,11 +171,9 @@ function collectIndexedSprites(value: unknown): SerializedIndexedSprite[] {
   return out;
 }
 
-test('shipped heroic_128_pilot bundle identity, viewport, walk strip, and Viewer parity', async () => {
+test('shipped heroic_128_pilot bundle identity, viewport, and walk strip', async () => {
   const rigPath = join(REPO_ROOT, 'packages/pipeline/rigs/heroic_128_pilot/rig.json');
-  const viewerPath = join(REPO_ROOT, 'packages/viewer/assets/heroic128-pilot-data.json');
-  const [rigBytes, viewerBytes] = await Promise.all([readFile(rigPath), readFile(viewerPath)]);
-  assert.equal(Buffer.compare(rigBytes, viewerBytes), 0, 'Viewer data is byte-identical to rig.json');
+  const rigBytes = await readFile(rigPath);
   const bundle = JSON.parse(rigBytes.toString('utf8')) as RigCharacterBundle;
   assert.equal(bundle.schemaVersion, 'pxs-rig-character/1');
   assert.equal(bundle.id, 'heroic_128_pilot');

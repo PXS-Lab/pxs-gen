@@ -23,7 +23,7 @@
   "dependencies": {
     "@pxs-gen/pipeline": "workspace:*",
     "@pxs-gen/runtime": "workspace:*",
-    "@pxs-gen/viewer": "workspace:*"
+    "@pxs-gen/studio": "workspace:*"
   },
   "scripts": {
     "test": "node --test test/*.test.ts",

@@ -9,7 +9,7 @@ function readRootVersion(): string {
     try {
       const parsed: unknown = JSON.parse(readFileSync(candidate, 'utf8'));
       if (parsed !== null && typeof parsed === 'object' && 'name' in parsed && 'version' in parsed) {
-        if (parsed.name === 'pxs-gen' && typeof parsed.version === 'string' && parsed.version.length > 0) {
+        if ((parsed.name === 'pxs-gen' || parsed.name === '@pxs-gen/cli') && typeof parsed.version === 'string' && parsed.version.length > 0) {
           return parsed.version;
         }
       }

@@ -5,7 +5,6 @@ import { dirname, resolve } from 'node:path';
 import type { RigCharacterBundle, VfxBank } from '@pxs-gen/runtime';
 import { canonicalStringify } from '@pxs-gen/pipeline';
 
-import { previewTitle, renderPreviewHtml } from './preview-html.ts';
 import { resolveBundledVfxBankPath } from './vfx-bank-asset.ts';
 import { CliError } from './workspace-commands.ts';
 
@@ -174,6 +173,7 @@ async function runPreviewHtml(args: PreviewArgs): Promise<number> {
   } else if (args.withDefaultVfx) {
     vfxBank = await loadVfxBank(resolveBundledVfxBankPath());
   }
+  const { previewTitle, renderPreviewHtml } = await import('@pxs-gen/studio');
   const title = previewTitle(bundle, args.title);
   const html = renderPreviewHtml({
     bundle,
@@ -204,11 +204,11 @@ export async function runPreview(args: readonly string[], optionDistDir?: string
 
   const { port, distDir, slotsFile, bundle, dir } = parsed;
   const resolvedDistDir = distDir ?? optionDistDir;
-  // Load the Viewer lazily so other CLI commands stay independent.
-  const { createViewerServer } = await import('@pxs-gen/viewer');
+  // Load the Studio server lazily so other CLI commands stay independent.
+  const { createStudioServer } = await import('@pxs-gen/studio');
   let server: PreviewServer;
   try {
-    server = await createViewerServer({
+    server = await createStudioServer({
       port,
       ...(resolvedDistDir === undefined ? {} : { distDir: resolvedDistDir }),
       ...(slotsFile === undefined ? {} : { slotsFile }),

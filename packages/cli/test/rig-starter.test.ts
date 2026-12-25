@@ -1,16 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
-import {
-  copyFileSync,
-  cpSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -21,9 +12,9 @@ import { canonicalStringify, RIG_PROFILES } from '@pxs-gen/pipeline';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');
-const VIEWER_ASSETS = join(REPO_ROOT, 'packages/viewer/assets');
-const RIGS_MANIFEST = join(VIEWER_ASSETS, 'rigs-manifest.json');
-const VFX_BANK_SOURCE = join(VIEWER_ASSETS, 'vfx-bank.json');
+const PIPELINE_RIGS = join(REPO_ROOT, 'packages/pipeline/rigs');
+const RIGS_MANIFEST = join(PIPELINE_RIGS, 'rigs-manifest.json');
+const VFX_BANK_SOURCE = join(REPO_ROOT, 'packages/pipeline/vfx/vfx-bank.json');
 
 type CliChild = SpawnSyncReturns<string>;
 
@@ -79,7 +70,7 @@ interface StarterEntry {
 function expectedStarters(): StarterEntry[] {
   const manifest = JSON.parse(readFileSync(RIGS_MANIFEST, 'utf8')) as { rigs: ManifestRig[] };
   return manifest.rigs.map((rig) => {
-    const dataPath = join(VIEWER_ASSETS, '..', rig.data);
+    const dataPath = join(PIPELINE_RIGS, rig.data.replace(/^\.\//, ''));
     const bundle = JSON.parse(readFileSync(dataPath, 'utf8')) as {
       cell: number;
       actions: Record<string, unknown>;
@@ -121,7 +112,7 @@ test('rig starter --list returns all 8 built-in starters with required fields', 
 
 test('rig starter file mode writes .json and .pxsrig outputs exactly', (t) => {
   const root = makeTemp(t, 'pxs-cli-starter-file-');
-  const source = readFileSync(join(VIEWER_ASSETS, 'mvp-data.json'));
+  const source = readFileSync(join(PIPELINE_RIGS, 'side_chibi_64_mvp', 'rig.json'));
   const outJson = join(root, 'nested', 'starter.json');
   const result = assertSuccess<{ id: string; profile: string; out: string; bytes: number; vfxOut?: string }>(
     runCli(['rig', 'starter', '--id', 'side_chibi_64_mvp', '--out', outJson]),
@@ -147,7 +138,7 @@ test('rig starter file mode writes .json and .pxsrig outputs exactly', (t) => {
 test('rig starter directory mode writes <out>/rig.json', (t) => {
   const root = makeTemp(t, 'pxs-cli-starter-dir-');
   const outDir = join(root, 'starter-out');
-  const source = readFileSync(join(VIEWER_ASSETS, 'studio64-pilot-data.json'));
+  const source = readFileSync(join(PIPELINE_RIGS, 'studio_64_pilot', 'rig.json'));
   const result = assertSuccess<{ id: string; profile: string; out: string; bytes: number; vfxOut?: string }>(
     runCli(['rig', 'starter', '--id', 'studio_64_pilot', '--out', outDir]),
   );
@@ -174,7 +165,7 @@ test('rig starter --with-vfx writes a sibling vfx-bank.json in file and director
     bytes: number;
     vfxOut?: string;
   }>(runCli(['rig', 'starter', '--id', 'cozy_48_pilot', '--out', fileOut, '--with-vfx']));
-  const fileRigSource = readFileSync(join(VIEWER_ASSETS, 'cozy48-pilot-data.json'));
+  const fileRigSource = readFileSync(join(PIPELINE_RIGS, 'cozy_48_pilot', 'rig.json'));
   const fileVfxOut = join(dirname(fileOut), 'vfx-bank.json');
   assert.deepEqual(fileResult, {
     id: 'cozy_48_pilot',
@@ -194,7 +185,7 @@ test('rig starter --with-vfx writes a sibling vfx-bank.json in file and director
     bytes: number;
     vfxOut?: string;
   }>(runCli(['rig', 'starter', '--id', 'quad_pet_64_shiba', '--out', dirOut, '--with-vfx']));
-  const rigSource = readFileSync(join(VIEWER_ASSETS, 'quadpet64-shiba-data.json'));
+  const rigSource = readFileSync(join(PIPELINE_RIGS, 'quad_pet_64_shiba', 'rig.json'));
   assert.deepEqual(dirResult, {
     id: 'quad_pet_64_shiba',
     profile: 'quad_pet_64',
@@ -223,8 +214,9 @@ test('rig starter resolves assets from a staged dist-packages/cli layout', (t) =
   const packageRoot = join(root, 'dist-packages', 'cli');
   const distDir = join(packageRoot, 'dist');
   cpSync(join(REPO_ROOT, 'packages/cli/src'), join(distDir, 'cli', 'src'), { recursive: true });
-  cpSync(VIEWER_ASSETS, join(distDir, 'viewer', 'assets'), { recursive: true });
-  copyFileSync(VFX_BANK_SOURCE, join(distDir, 'vfx-bank.json'));
+  cpSync(PIPELINE_RIGS, join(distDir, 'rigs'), { recursive: true });
+  mkdirSync(join(distDir, 'vfx'), { recursive: true });
+  copyFileSync(VFX_BANK_SOURCE, join(distDir, 'vfx', 'vfx-bank.json'));
   writeFileSync(join(packageRoot, 'package.json'), `${JSON.stringify({ type: 'module' })}\n`);
   symlinkSync(join(REPO_ROOT, 'packages/cli/node_modules'), join(packageRoot, 'node_modules'), 'dir');
   const stagedBin = join(distDir, 'cli', 'src', 'bin.ts');
@@ -234,7 +226,7 @@ test('rig starter resolves assets from a staged dist-packages/cli layout', (t) =
   assert.deepEqual(stagedList, checkoutList);
 
   const outDir = join(root, 'staged-out');
-  const source = readFileSync(join(VIEWER_ASSETS, 'chibi32-iso8-data.json'));
+  const source = readFileSync(join(PIPELINE_RIGS, 'chibi_32_iso8', 'rig.json'));
   const result = assertSuccess<{
     id: string;
     profile: string;

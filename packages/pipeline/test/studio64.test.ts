@@ -492,10 +492,8 @@ test('studio_64 2x4 N contour alignment keeps native robe vs fixed base drift wi
 
 const STUDIO_REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 
-test('shipped studio_64_pilot rig matches Viewer data, manifest, and S/E/N/W exports', async (t) => {
+test('shipped studio_64_pilot rig matches canonical manifest and S/E/N/W exports', async (t) => {
   const rigPath = join(STUDIO_REPO_ROOT, 'packages/pipeline/rigs/studio_64_pilot/rig.json');
-  const viewerDataPath = join(STUDIO_REPO_ROOT, 'packages/viewer/assets/studio64-pilot-data.json');
-  const assetsDir = join(STUDIO_REPO_ROOT, 'packages/viewer/assets');
   const rigsDir = join(STUDIO_REPO_ROOT, 'packages/pipeline/rigs');
   const manifest = JSON.parse(await readFile(join(rigsDir, 'rigs-manifest.json'), 'utf8')) as {
     schemaVersion: string;
@@ -532,23 +530,6 @@ test('shipped studio_64_pilot rig matches Viewer data, manifest, and S/E/N/W exp
   for (const rig of manifest.rigs) {
     await access(join(rigsDir, rig.data.replace(/^\.\//, '')));
   }
-  assert.equal(Buffer.compare(await readFile(rigPath), await readFile(viewerDataPath)), 0, 'Viewer studio_64 data is byte-identical to rig.json');
-  assert.equal(
-    Buffer.compare(
-      await readFile(join(STUDIO_REPO_ROOT, 'packages/pipeline/rigs/side_chibi_64_mvp/rig.json')),
-      await readFile(join(assetsDir, 'mvp-data.json')),
-    ),
-    0,
-    'legacy side_chibi_64 Viewer data stays byte-identical',
-  );
-  assert.equal(
-    Buffer.compare(
-      await readFile(join(STUDIO_REPO_ROOT, 'packages/pipeline/rigs/cozy_48_pilot/rig.json')),
-      await readFile(join(assetsDir, 'cozy48-pilot-data.json')),
-    ),
-    0,
-    'cozy_48 Viewer data stays byte-identical',
-  );
 
   const bundle = JSON.parse(await readFile(rigPath, 'utf8')) as RigCharacterBundle;
   assert.equal(bundle.schemaVersion, 'pxs-rig-character/1');

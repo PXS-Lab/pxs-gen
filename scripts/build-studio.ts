@@ -3,16 +3,18 @@
  * browser player + Pixel Atelier UI foundation (inlined into every UI HTML view).
  */
 
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, transform } from 'esbuild';
 import { SHARED_TOKENS_CSS } from '../packages/studio/src/ui/tokens.ts';
 import { WORKBENCH_CSS } from '../packages/studio/src/ui/workbench-css.ts';
+import { SERVER_VERSION } from '../packages/studio/src/version.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STUDIO_DIR = join(REPO_ROOT, 'packages', 'studio');
 const UI_DIR = join(STUDIO_DIR, 'ui');
+const CLI_DIST_DIR = join(STUDIO_DIR, 'dist');
 const SERVER_ENTRY = join(STUDIO_DIR, 'src', 'server.ts');
 const UI_SRC_DIR = join(STUDIO_DIR, 'src', 'ui');
 const OUT_FILE = join(REPO_ROOT, 'scripts', 'pxs-mcp-studio.mjs');
@@ -20,8 +22,12 @@ const VFX_BANK_PATH = join(REPO_ROOT, 'packages', 'pipeline', 'vfx', 'vfx-bank.j
 const PLAYER_PLACEHOLDER = '<!-- __PXS_PLAYER__ -->';
 const VERSION_TOKEN = '__PXS_VERSION__';
 const VFX_BANK_TOKEN = '__PXS_VFX_BANK__';
-const VFX_BANK_VIEWS = new Set(['studio.html', 'file-viewer.html']);
+const MCP_UI_VIEWS = new Set(['preview-card.html', 'studio.html', 'file-viewer.html']);
+const CLI_UI_VIEWS = new Set(['cli-studio.html', 'standalone-template.html']);
+const VFX_BANK_VIEWS = new Set(['studio.html', 'file-viewer.html', 'cli-studio.html']);
+const STANDALONE_REQUIRED_TOKENS = ['__PXS_TITLE__', '__PXS_BUNDLE_JSON__', '__PXS_VFX_BANK_JSON__'] as const;
 const CHECK = process.argv.includes('--check');
+const CLI_DIST = process.argv.includes('--cli-dist');
 const MAX_PREVIEW_CARD_BYTES = 140 * 1024;
 const MAX_UI_HTML_BYTES = 250 * 1024;
 
@@ -164,10 +170,76 @@ try {
   fail(`unable to read vfx-bank.json: ${error instanceof Error ? error.message : String(error)}`);
 }
 if (vfxBankJson === undefined) fail('vfx-bank.json could not be loaded');
+const loadedVfxBankJson: string = vfxBankJson;
+
+if (CLI_DIST) {
+  const cliSizes: string[] = [];
+  if (!CHECK) mkdirSync(CLI_DIST_DIR, { recursive: true });
+  for (const name of [...CLI_UI_VIEWS].sort()) {
+    const source = readFileSync(join(UI_DIR, name), 'utf8');
+    if (!source.includes(PLAYER_PLACEHOLDER)) fail(`${name} is missing the player placeholder`);
+    const wantsVfxBank = VFX_BANK_VIEWS.has(name);
+    if (wantsVfxBank && !source.includes(VFX_BANK_TOKEN)) fail(`${name} is missing the VFX bank token`);
+    if (name === 'cli-studio.html' && !source.includes(VERSION_TOKEN)) fail(`${name} is missing the version token`);
+    if (name === 'standalone-template.html') {
+      for (const token of STANDALONE_REQUIRED_TOKENS) {
+        if (!source.includes(token)) fail(`${name} is missing required placeholder ${token}`);
+      }
+      if (source.includes('"vfx-bank/1"') || source.includes(VFX_BANK_TOKEN)) {
+        fail(`${name} must not inline canonical vfx-bank/1`);
+      }
+    }
+
+    const rawMinified = await minifyInlineBlocks(source, name);
+    const minifiedSource = minifyHtmlWhitespace(rawMinified);
+    if (!minifiedSource.includes(PLAYER_PLACEHOLDER)) fail(`${name} lost player placeholder during minification`);
+    if (wantsVfxBank && !minifiedSource.includes(VFX_BANK_TOKEN)) fail(`${name} lost VFX bank token during minification`);
+    if (name === 'standalone-template.html') {
+      for (const token of STANDALONE_REQUIRED_TOKENS) {
+        if (!minifiedSource.includes(token)) fail(`${name} lost placeholder ${token} during minification`);
+      }
+    }
+
+    let composed = minifiedSource
+      .replace(PLAYER_PLACEHOLDER, () => sharedScriptTag)
+      .replaceAll(VFX_BANK_TOKEN, () => (wantsVfxBank ? loadedVfxBankJson : 'null'));
+    if (name === 'cli-studio.html') {
+      composed = composed.replaceAll(VERSION_TOKEN, () => JSON.stringify(SERVER_VERSION));
+    }
+    const styleTags = `${sharedStyleTag}\n${workbenchStyleTag}`;
+    const withSharedStyle = composed.includes('</head>')
+      ? composed.replace('</head>', () => `${styleTags}\n</head>`)
+      : `${styleTags}\n${composed}`;
+
+    if (/https?:\/\//i.test(withSharedStyle)) fail(`${name} contains an external http(s) URL`);
+    if (name === 'standalone-template.html' && (withSharedStyle.includes(loadedVfxBankJson) || withSharedStyle.includes('"schemaVersion":"vfx-bank/1"'))) {
+      fail(`${name} output must not inline canonical vfx-bank/1`);
+    }
+
+    const outPath = join(CLI_DIST_DIR, name);
+    const bytes = Buffer.byteLength(withSharedStyle, 'utf8');
+    if (CHECK) {
+      let existing: string | null = null;
+      try {
+        existing = readFileSync(outPath, 'utf8');
+      } catch {
+        existing = null;
+      }
+      if (existing === null) fail(`${relative(REPO_ROOT, outPath)} is missing; run node scripts/build-studio.ts --cli-dist`);
+      if (existing !== withSharedStyle) fail(`${relative(REPO_ROOT, outPath)} is stale; run node scripts/build-studio.ts --cli-dist`);
+    } else {
+      writeFileSync(outPath, withSharedStyle, 'utf8');
+    }
+    cliSizes.push(`${name} ${bytes} B`);
+  }
+  const verb = CHECK ? 'Checked' : 'Built';
+  console.log(`${verb} ${relative(REPO_ROOT, CLI_DIST_DIR)} (${cliSizes.join(', ')})`);
+  process.exit(0);
+}
 
 const uiHtml: Record<string, string> = {};
 const uiSizes: string[] = [];
-for (const name of readdirSync(UI_DIR).filter((entry) => entry.endsWith('.html')).sort()) {
+for (const name of readdirSync(UI_DIR).filter((entry) => entry.endsWith('.html') && MCP_UI_VIEWS.has(entry)).sort()) {
   const source = readFileSync(join(UI_DIR, name), 'utf8');
   if (!source.includes(PLAYER_PLACEHOLDER)) fail(`${name} is missing the player placeholder`);
   if (!source.includes(VERSION_TOKEN)) fail(`${name} is missing the version token`);

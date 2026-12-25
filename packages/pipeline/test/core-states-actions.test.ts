@@ -713,12 +713,9 @@ test('fall f1/f2 preserve a rounded crown below a 2px top margin', async () => {
   }
 });
 
-test('Viewer mvp data is byte-identical to the compiled rig', async () => {
-  const [rig, viewer] = await Promise.all([
-    readFile(new URL('../rigs/side_chibi_64_mvp/rig.json', import.meta.url)),
-    readFile(new URL('../../viewer/assets/mvp-data.json', import.meta.url)),
-  ]);
-  assert.equal(Buffer.compare(rig, viewer), 0);
+test('compiled mvp rig JSON is compact and valid', async () => {
+  const rigText = await readFile(new URL('../rigs/side_chibi_64_mvp/rig.json', import.meta.url), 'utf8');
+  assert.equal(rigText, JSON.stringify(JSON.parse(rigText)));
 });
 
 test('every core-state frame is one 4-connected opaque silhouette', async () => {

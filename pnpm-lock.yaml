@@ -193,9 +193,9 @@ importers:
       '@pxs-gen/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@pxs-gen/viewer':
+      '@pxs-gen/studio':
         specifier: workspace:*
-        version: link:../viewer
+        version: link:../studio
 
   packages/pipeline:
     dependencies:
@@ -216,16 +216,6 @@ importers:
       '@pxs-gen/pipeline':
         specifier: workspace:*
         version: link:../pipeline
-      '@pxs-gen/runtime':
-        specifier: workspace:*
-        version: link:../runtime
-
-  packages/viewer:
-    dependencies:
-      '@pxs-gen/pipeline':
-        specifier: workspace:*
-        version: link:../pipeline
-    devDependencies:
       '@pxs-gen/runtime':
         specifier: workspace:*
         version: link:../runtime

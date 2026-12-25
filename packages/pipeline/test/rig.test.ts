@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 
 import { encodeRigIndices } from '@pxs-gen/runtime';
-import { createViewerServer } from '../../viewer/src/static-server.ts';
+import { createStudioServer } from '../../studio/src/loopback-server.ts';
 import { decodePng, encodePng, type DecodedPng } from '../src/png.ts';
 
 import { ARCH_GRID, ARCH_GRID_2X4, extractNb3 } from '../src/extract.ts';
@@ -505,9 +505,6 @@ test('socket compositor rotates gear at forearm angle, mirrors, and outlines; ri
   assert.deepEqual(Object.keys(bundle.hats), []);
   assert.deepEqual(bundle.weapons.spirit_grimoire!.nativeSize, [42, 26]);
   for (const id of MVP_ACTION_IDS) assert.ok(bundle.telemetry.extraction[id]!.leak_pct < 0.5, `${id} leak_pct`);
-  // Viewer's built-in copy must stay byte-identical to the compiled rig bundle.
-  const viewerCopy = await readFile(join(REPO_ROOT, 'packages/viewer/assets/mvp-data.json'));
-  assert.equal(Buffer.compare(viewerCopy, await readFile(RIG_PATH)), 0);
 
   const manifestOnlyOut = join(root, 'manifest-only');
   const manifestOnly = await exportRigCharacter(RIG_PATH, {
@@ -1242,7 +1239,7 @@ test('preview is read-only by default; --slots-file enables strict validated loo
   await mkdir(join(distDir, 'runtime', 'src'), { recursive: true });
   await writeFile(join(distDir, 'runtime', 'src', 'index.js'), 'export {};\n', 'utf8');
 
-  const readOnly = await createViewerServer({ port: 0, distDir });
+  const readOnly = await createStudioServer({ port: 0, distDir });
   try {
     const get = await fetch(`${readOnly.url}api/slots`);
     assert.equal(get.status, 403);
@@ -1256,7 +1253,7 @@ test('preview is read-only by default; --slots-file enables strict validated loo
   }
 
   const slotsFile = join(root, 'slot-overrides.json');
-  const live = await createViewerServer({ port: 0, distDir, slotsFile });
+  const live = await createStudioServer({ port: 0, distDir, slotsFile });
   try {
     const initial = await fetch(`${live.url}api/slots`);
     assert.equal(initial.status, 200);
@@ -1347,7 +1344,7 @@ test('preview is read-only by default; --slots-file enables strict validated loo
   await writeFile(realFile, '{}', 'utf8');
   const linkFile = join(root, 'link.json');
   await symlink(realFile, linkFile);
-  await assert.rejects(() => createViewerServer({ port: 0, distDir, slotsFile: linkFile }), { code: 'VIEWER_SLOTS_PATH_INVALID' });
+  await assert.rejects(() => createStudioServer({ port: 0, distDir, slotsFile: linkFile }), { code: 'VIEWER_SLOTS_PATH_INVALID' });
 });
 
 test('per-rig /api/slots namespaces overrides per rig, survives reload, and keeps legacy single-rig contract', async (t) => {
@@ -1368,7 +1365,7 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
     vfx: { walk: [{ vfxId: 'dust_puff', layer: 'back', triggerFrame: 1, offset: { x: -1, y: 2 } }] },
   };
 
-  const readOnly = await createViewerServer({ port: 0, distDir });
+  const readOnly = await createStudioServer({ port: 0, distDir });
   try {
     const get = await fetch(`${readOnly.url}api/slots?rig=cozy_48_pilot`);
     assert.equal(get.status, 403);
@@ -1381,7 +1378,7 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
     await readOnly.close();
   }
 
-  const live = await createViewerServer({ port: 0, distDir, slotsFile });
+  const live = await createStudioServer({ port: 0, distDir, slotsFile });
   try {
     for (const reserved of ['__proto__', 'constructor', 'prototype', 'toString']) {
       const getReserved = await fetch(`${live.url}api/slots?rig=${reserved}`);
@@ -1436,7 +1433,7 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
     await live.close();
   }
 
-  const reloaded = await createViewerServer({ port: 0, distDir, slotsFile });
+  const reloaded = await createStudioServer({ port: 0, distDir, slotsFile });
   try {
     assert.deepEqual(await (await fetch(`${reloaded.url}api/slots?rig=cozy_48_pilot`)).json(), payloadA);
     assert.deepEqual(await (await fetch(`${reloaded.url}api/slots?rig=side_chibi_64_mvp`)).json(), payloadB);
@@ -1445,7 +1442,7 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
   }
 
   const legacyFile = join(root, 'legacy-slots.json');
-  const legacy = await createViewerServer({ port: 0, distDir, slotsFile: legacyFile });
+  const legacy = await createStudioServer({ port: 0, distDir, slotsFile: legacyFile });
   try {
     const saved = await fetch(`${legacy.url}api/slots`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadA),
@@ -1459,7 +1456,7 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
 
   const bigFile = join(root, 'big-slots.json');
   await writeFile(bigFile, ' '.repeat(1024 * 1024 + 16), 'utf8');
-  const tooLarge = await createViewerServer({ port: 0, distDir, slotsFile: bigFile });
+  const tooLarge = await createStudioServer({ port: 0, distDir, slotsFile: bigFile });
   try {
     const response = await fetch(`${tooLarge.url}api/slots?rig=cozy_48_pilot`);
     assert.equal(response.status, 413);
@@ -1471,7 +1468,7 @@ test('per-rig /api/slots namespaces overrides per rig, survives reload, and keep
   const reservedStoreFile = join(root, 'reserved-store.json');
   const reservedStore = `{"schemaVersion":"pxs-slot-overrides-store/1","rigs":{"__proto__":${JSON.stringify(payloadA)}}}`;
   await writeFile(reservedStoreFile, reservedStore, 'utf8');
-  const reservedStoreServer = await createViewerServer({ port: 0, distDir, slotsFile: reservedStoreFile });
+  const reservedStoreServer = await createStudioServer({ port: 0, distDir, slotsFile: reservedStoreFile });
   try {
     const response = await fetch(`${reservedStoreServer.url}api/slots?rig=cozy_48_pilot`);
     assert.equal(response.status, 400);
@@ -2035,7 +2032,6 @@ test('rig-export supports direction S/E/N/W on multi-dir bundles and preserves l
 
 test('compiled cozy_48_pilot bundle and S/E/N/W exports preserve the legacy rig contract', async (t) => {
   const pilotPath = join(REPO_ROOT, 'packages/pipeline/rigs/cozy_48_pilot/rig.json');
-  const viewerDataPath = join(REPO_ROOT, 'packages/viewer/assets/cozy48-pilot-data.json');
   const canonicalManifest = JSON.parse(await readFile(join(REPO_ROOT, 'packages/pipeline/rigs/rigs-manifest.json'), 'utf8')) as {
     schemaVersion: string;
     rigs: Array<{ id: string; profile: string; label: string; data: string; default?: boolean }>;
@@ -2049,8 +2045,6 @@ test('compiled cozy_48_pilot bundle and S/E/N/W exports preserve the legacy rig 
   assert.deepEqual(canonicalManifest.rigs.find((rig) => rig.id === 'cozy_48_pilot'), {
     id: 'cozy_48_pilot', profile: 'cozy_48', label: 'Cozy 48', data: './cozy_48_pilot/rig.json',
   });
-  assert.equal(Buffer.compare(await readFile(pilotPath), await readFile(viewerDataPath)), 0, 'Viewer pilot data is byte-identical to rig.json');
-  assert.equal(Buffer.compare(await readFile(RIG_PATH), await readFile(join(REPO_ROOT, 'packages/viewer/assets/mvp-data.json'))), 0, 'legacy Viewer data stays byte-identical');
 
   const bundle = JSON.parse(await readFile(pilotPath, 'utf8')) as RigCharacterBundle;
   assert.equal(bundle.schemaVersion, 'pxs-rig-character/1');

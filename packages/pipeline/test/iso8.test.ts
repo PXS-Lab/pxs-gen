@@ -467,15 +467,13 @@ test('compileRigCharacter aliases cozy_48_iso8 to cozy_48, stores five canonical
   }
 });
 
-test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses gear art, and exports all eight directions', async (t) => {
+test('shipped cozy_48_iso8 rig is compact, reuses gear art, and exports all eight directions', async (t) => {
   const rigPath = join(REPO_ROOT, 'packages/pipeline/rigs/cozy_48_iso8/rig.json');
-  const viewerPath = join(REPO_ROOT, 'packages/viewer/assets/cozy48-iso8-data.json');
   const pilotPath = join(REPO_ROOT, 'packages/pipeline/rigs/cozy_48_pilot/rig.json');
-  const [rigText, viewerBytes, pilotBytes] = await Promise.all([
-    readFile(rigPath, 'utf8'), readFile(viewerPath), readFile(pilotPath),
+  const [rigText, pilotBytes] = await Promise.all([
+    readFile(rigPath, 'utf8'), readFile(pilotPath),
   ]);
   assert.equal(rigText, JSON.stringify(JSON.parse(rigText)), 'compact rig JSON');
-  assert.equal(Buffer.compare(Buffer.from(rigText), viewerBytes), 0, 'Viewer data is byte-identical');
   const bundle = JSON.parse(rigText) as RigCharacterBundle;
   const pilot = JSON.parse(pilotBytes.toString('utf8')) as RigCharacterBundle;
   assert.equal(bundle.id, 'cozy_48_iso8');
@@ -619,15 +617,13 @@ test('shipped cozy_48_iso8 rig is compact, byte-identical to Viewer data, reuses
   }
 });
 
-test('shipped studio_64_iso8 rig is compact, byte-identical to Viewer data, reuses gear art, and exports all eight directions', async (t) => {
+test('shipped studio_64_iso8 rig is compact, reuses gear art, and exports all eight directions', async (t) => {
   const rigPath = join(REPO_ROOT, 'packages/pipeline/rigs/studio_64_iso8/rig.json');
-  const viewerPath = join(REPO_ROOT, 'packages/viewer/assets/studio64-iso8-data.json');
   const pilotPath = join(REPO_ROOT, 'packages/pipeline/rigs/studio_64_pilot/rig.json');
-  const [rigText, viewerBytes, pilotBytes] = await Promise.all([
-    readFile(rigPath, 'utf8'), readFile(viewerPath), readFile(pilotPath),
+  const [rigText, pilotBytes] = await Promise.all([
+    readFile(rigPath, 'utf8'), readFile(pilotPath),
   ]);
   assert.equal(rigText, JSON.stringify(JSON.parse(rigText)), 'compact rig JSON');
-  assert.equal(Buffer.compare(Buffer.from(rigText), viewerBytes), 0, 'Viewer data is byte-identical');
   const bundle = JSON.parse(rigText) as RigCharacterBundle;
   const pilot = JSON.parse(pilotBytes.toString('utf8')) as RigCharacterBundle;
   assert.equal(bundle.id, 'studio_64_iso8');

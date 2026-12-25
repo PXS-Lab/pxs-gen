@@ -244,10 +244,11 @@ test('VFX frames are packed as horizontal row-major cells', async () => {
   }
 });
 
-test('the Viewer bank mirror exposes the same 19 assets as the workspace bank', async () => {
-  const [workspace, viewer] = await Promise.all([
-    readFile(fileURLToPath(new URL('vfx-bank.json', VFX_ROOT)), 'utf8'),
-    readFile(fileURLToPath(new URL('../../viewer/assets/vfx-bank.json', import.meta.url)), 'utf8'),
-  ]);
-  assert.equal(viewer, workspace);
+test('canonical pipeline vfx-bank.json is valid and exposes 19 assets', async () => {
+  const bank = JSON.parse(await readFile(fileURLToPath(new URL('vfx-bank.json', VFX_ROOT)), 'utf8')) as {
+    schemaVersion: string;
+    assets: Record<string, unknown>;
+  };
+  assert.equal(bank.schemaVersion, 'vfx-bank/1');
+  assert.equal(Object.keys(bank.assets).length, 19);
 });

@@ -7,9 +7,7 @@ import { CliError } from './workspace-commands.ts';
 const STARTER_MANIFEST_CANDIDATES = [
   join('rigs', 'rigs-manifest.json'),
   join('packages', 'pipeline', 'rigs', 'rigs-manifest.json'),
-  join('viewer', 'assets', 'rigs-manifest.json'),
   join('assets', 'rigs-manifest.json'),
-  join('packages', 'viewer', 'assets', 'rigs-manifest.json'),
 ];
 
 export interface BundledStarterAsset {

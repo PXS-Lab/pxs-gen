@@ -30,56 +30,48 @@ const RIGS = [
   {
     id: 'side_chibi_64_mvp',
     path: 'packages/pipeline/rigs/side_chibi_64_mvp/rig.json',
-    viewerPath: 'packages/viewer/assets/mvp-data.json',
     layers: 71,
     rawSha256: '4746104e80dc544e6381868739a92378caf5e100ec41fee21998e0f51bd878fe',
   },
   {
     id: 'cozy_48_pilot',
     path: 'packages/pipeline/rigs/cozy_48_pilot/rig.json',
-    viewerPath: 'packages/viewer/assets/cozy48-pilot-data.json',
     layers: 28,
     rawSha256: '79507095708b8e063ca1b115c68df149411b3b06a382a9d02bccc36449bf3385',
   },
   {
     id: 'studio_64_pilot',
     path: 'packages/pipeline/rigs/studio_64_pilot/rig.json',
-    viewerPath: 'packages/viewer/assets/studio64-pilot-data.json',
     layers: 29,
     rawSha256: '41e17bb4f63587dc23451e767e909954d691bfdcc73b4dbb61d6cfaf87a5fed4',
   },
   {
     id: 'cozy_48_iso8',
     path: 'packages/pipeline/rigs/cozy_48_iso8/rig.json',
-    viewerPath: 'packages/viewer/assets/cozy48-iso8-data.json',
     layers: 46,
     rawSha256: '9a4c1c54c2fb77d629e1305655554727496178fe34c2c3cf249fe73a87eabe86',
   },
   {
     id: 'studio_64_iso8',
     path: 'packages/pipeline/rigs/studio_64_iso8/rig.json',
-    viewerPath: 'packages/viewer/assets/studio64-iso8-data.json',
     layers: 47,
     rawSha256: 'ef0a58d48078e000dae785258ca7201e6358485d2df60c59526e15a147ff79b1',
   },
   {
     id: 'chibi_32_iso8',
     path: 'packages/pipeline/rigs/chibi_32_iso8/rig.json',
-    viewerPath: 'packages/viewer/assets/chibi32-iso8-data.json',
     layers: 47,
     rawSha256: '2779d7113fc7ece92e897c9f51741e2c7a190b3c51e908dfa5aa8d039d36be97',
   },
   {
     id: 'heroic_128_pilot',
     path: 'packages/pipeline/rigs/heroic_128_pilot/rig.json',
-    viewerPath: 'packages/viewer/assets/heroic128-pilot-data.json',
     layers: 52,
     rawSha256: '6162f04942fb4892c966927fdc668b5a2b0d4206f2a1ac6d4081921893b43bc9',
   },
   {
     id: 'quad_pet_64_shiba',
     path: 'packages/pipeline/rigs/quad_pet_64_shiba/rig.json',
-    viewerPath: 'packages/viewer/assets/quadpet64-shiba-data.json',
     layers: 48,
     rawSha256: '10269d03486617b6e1ef4e89a19ed4abfae2a9ded500f5f55f2fc42a3526b7b7',
   },
@@ -212,16 +204,6 @@ test('all shipped indexed layers use rle-b64/1 and decode at their declared size
         `${rig.id}:${ref.path}`,
       );
     }
-  }
-});
-
-test('each shipped Viewer copy is byte-identical to its workspace rig', async () => {
-  for (const rig of RIGS) {
-    const [workspace, viewer] = await Promise.all([
-      readFile(join(REPO_ROOT, rig.path)),
-      readFile(join(REPO_ROOT, rig.viewerPath)),
-    ]);
-    assert.equal(Buffer.compare(workspace, viewer), 0, rig.id);
   }
 });
 
