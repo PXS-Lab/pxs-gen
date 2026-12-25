@@ -111,7 +111,7 @@ Double-click a `.pxsrig` file in the AGY Desktop App to open `pxs_view_rig_file`
 - Rejects `builtin:<id>` paths, absolute paths, `..` traversal, control characters, NUL bytes, symlinks on ancestor segments or the target itself (`SYMLINK_ESCAPE`), and post-realpath escapes outside the workspace root (`OUT_OF_BOUNDS`).
 - Enforces strict `validateSlotOverrides` schema checks (including rig `actionIds` and `itemIds` when `target` is `"rig"`).
 - Caps file sizes at `64 KiB` for a single-rig `pxs-slot-overrides/1` file, `1 MiB` for a multi-rig `pxs-slot-overrides-store/1` file (when `rigId` is given), and `10 MiB` for a `pxs-rig-character/1` bundle.
-- Opens files with `O_NOFOLLOW` after realpath re-verification and returns `{ ok: false, error: { code: "CONFLICT", currentSha256 } }` without modifying disk when `expectedSha256` does not match.
+- Opens files with `O_NOFOLLOW` after realpath re-verification and, when `expectedSha256` does not match, returns `isError: true` with `structuredContent.error = { code: "CONFLICT", message, currentSha256 }` without modifying disk.
 
 Keyboard shortcuts work in all MCP App views: `Space` (play or pause), `ArrowLeft` and `ArrowRight` (step frames), `F` (flip), `B` (cycle backdrop), `Esc` (close drawer or popover), and Arrow keys to nudge in Tweak.
 
