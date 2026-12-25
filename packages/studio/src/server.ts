@@ -79,7 +79,7 @@ function handleInitialize(params: unknown): unknown {
     capabilities: serverCapabilities,
     serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
     instructions:
-      'PXS-Rig tools: pxs_preview_rig previews a rig inline in chat, pxs_open_studio opens the side panel or full-page studio, pxs_view_rig_file opens a .pxsrig file in the PXS-Rig viewer, pxs_read_rig (app-only) fetches the rig JSON for UI peers, and pxs_list_rigs (app-only) lists built-in and workspace rigs.',
+      'PXS-Rig tools: pxs_preview_rig previews a rig inline in chat, pxs_open_studio opens the side panel or full-page studio, pxs_view_rig_file opens a .pxsrig file in the PXS-Rig viewer, pxs_read_rig (app-only) fetches the rig JSON for UI peers, pxs_list_rigs (app-only) lists built-in and workspace rigs, and pxs_save_rig_overrides (app-only) validates and writes pxs-slot-overrides/1 to a workspace rig or slots file.',
   };
 }
 

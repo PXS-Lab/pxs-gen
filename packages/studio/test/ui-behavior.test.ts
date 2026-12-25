@@ -5257,3 +5257,197 @@ test('W16 BUG-02: Tweak Reset clears all tweaked gear items and rail-tweak-dot o
   assert.equal(afterBellReset.dy, undefined, 'spirit_bell dy cleared in delta JSON');
   assert.equal(tweakDot.hidden, true, 'rail-tweak-dot remains hidden after switching to spirit_bell');
 });
+
+test('W17 T2 studio aux_pane direct save: built-in read-only, workspace save with expectedSha256, and CONFLICT reload', async () => {
+  const shibaRig = loadRig(SHIBA_RIG_PATH);
+  const sha1 = '1'.repeat(64);
+  const sha2 = '2'.repeat(64);
+  const saveCalls: Array<Record<string, unknown>> = [];
+  let conflictOnce = true;
+
+  // Built-in rig: Save button visible in drawer but disabled with read-only hint.
+  const builtinHarness = await runStudio({
+    rig: shibaRig,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane', locale: 'en-US', theme: 'dark' },
+    innerWidth: 760,
+  });
+  builtinHarness.elements.get('rail-tweak')!.dispatch('click');
+  const bSave = builtinHarness.elements.get('wb-tweak-save')!;
+  assert.equal(bSave.hidden, false, 'Save button shown when onSaveOverrides is wired');
+  assert.equal(bSave.disabled, true, 'built-in rig disables Save button');
+  assert.match(builtinHarness.elements.get('wb-tweak-send-hint')!.textContent, /read-only/i);
+
+  // Workspace path rig: reads sha256, sends expectedSha256, handles CONFLICT -> reload -> saves cleanly.
+  const wsHarness = await runStudio({
+    rig: shibaRig,
+    source: { kind: 'path', id: 'quad_pet_64_shiba', path: 'rigs/shiba.pxsrig' },
+    builtinRigs: [],
+    workspaceRigs: [{ id: 'quad_pet_64_shiba', path: 'rigs/shiba.pxsrig', label: 'Shiba' }],
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane', locale: 'en-US', theme: 'dark' },
+    innerWidth: 760,
+    onRequest(method, params) {
+      if (method !== 'tools/call') return undefined;
+      if (params.name === 'pxs_read_rig') {
+        return {
+          result: {
+            content: [{ type: 'text', text: 'ok' }],
+            structuredContent: {
+              id: 'quad_pet_64_shiba',
+              schemaVersion: 'pxs-rig-character/1',
+              bytes: 100,
+              sha256: conflictOnce ? sha1 : sha2,
+              source: { kind: 'path', id: 'quad_pet_64_shiba', path: 'rigs/shiba.pxsrig' },
+              rig: shibaRig,
+            },
+          },
+        };
+      }
+      if (params.name === 'pxs_save_rig_overrides') {
+        const args = (params.arguments || {}) as Record<string, unknown>;
+        saveCalls.push(args);
+        if (conflictOnce) {
+          return {
+            result: {
+              isError: true,
+              content: [{ type: 'text', text: 'ERROR CONFLICT: rig file changed on disk' }],
+              structuredContent: { error: { code: 'CONFLICT', message: 'rig file changed on disk', currentSha256: sha2 } },
+            },
+          };
+        }
+        return {
+          result: {
+            content: [{ type: 'text', text: 'Saved' }],
+            structuredContent: {
+              ok: true,
+              target: 'rig',
+              path: 'rigs/shiba.pxsrig',
+              sha256: '3'.repeat(64),
+              bytes: 120,
+              slotOverrides: args.overrides,
+            },
+          },
+        };
+      }
+      return undefined;
+    },
+  });
+
+  const el = wsHarness.elements;
+  el.get('rail-tweak')!.dispatch('click');
+  const saveBtn = el.get('wb-tweak-save')!;
+  assert.equal(saveBtn.disabled, false, 'workspace rig enables Save');
+  el.get('wb-tweak-dx')!.value = '4';
+  el.get('wb-tweak-dx')!.dispatch('input');
+  saveBtn.dispatch('click');
+  await wsHarness.flush();
+
+  assert.equal(saveCalls.length, 1);
+  assert.equal(saveCalls[0]!.target, 'rig');
+  assert.equal(saveCalls[0]!.path, 'rigs/shiba.pxsrig');
+  assert.equal(saveCalls[0]!.expectedSha256, sha1);
+  const sentOv = saveCalls[0]!.overrides as { schemaVersion: string; items?: Record<string, { all?: { offset?: { x?: number } } }> };
+  assert.equal(sentOv.schemaVersion, 'pxs-slot-overrides/1');
+  assert.equal(sentOv.items?.mini_pack?.all?.offset?.x, 4);
+  assert.equal(el.get('save-conflict')!.hidden, false, 'CONFLICT displays conflict banner');
+
+  // Reload clears conflict and picks up sha2.
+  conflictOnce = false;
+  el.get('save-conflict-reload')!.dispatch('click');
+  await wsHarness.flush();
+  assert.equal(el.get('save-conflict')!.hidden, true, 'Reload hides conflict banner');
+
+  el.get('wb-tweak-dx')!.value = '2';
+  el.get('wb-tweak-dx')!.dispatch('input');
+  saveBtn.dispatch('click');
+  await wsHarness.flush();
+
+  assert.equal(saveCalls.length, 2);
+  assert.equal(saveCalls[1]!.expectedSha256, sha2, 'second save uses reloaded sha256');
+  assert.equal(el.get('save-conflict')!.hidden, true);
+  assert.equal(el.get('hub-toast')!.textContent, 'Saved overrides');
+});
+
+test('W17 T2 file-viewer saves slotOverrides + named defaultOutfit, protects R2-1 Base body, and recovers on conflict', async () => {
+  const rig = loadRig(SIDE_CHIBI_RIG_PATH);
+  let diskText = JSON.stringify(rig);
+  const writes: Array<Record<string, unknown>> = [];
+  const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
+
+  const harness = await runFileViewer({
+    rig,
+    file,
+    hostContext: { locale: 'en-US', theme: 'dark', 'com.google.antigravity/resources': { write: true } },
+    onRequest(method, params) {
+      if (method === 'resources/read') {
+        return {
+          result: {
+            contents: [{ uri: file.resourceUri, mimeType: 'application/octet-stream', blob: base64OfText(diskText) }],
+          },
+        };
+      }
+      if (method === 'com.google.antigravity/resources/write') {
+        writes.push(params);
+        diskText = String(params.text);
+        return { result: {} };
+      }
+      return undefined;
+    },
+  });
+  const el = harness.elements;
+
+  // Save VFX binding while previewing Base body: defaultOutfit must stay unchanged (R2-1).
+  const outfitSel = el.get('outfit')!;
+  outfitSel.value = 'base';
+  outfitSel.dispatch('change');
+  el.get('rail-vfx')!.dispatch('click');
+  const firstVfx = el.get('wb-vfx-grid')!.children[0];
+  assert.ok(firstVfx, 'expected VFX card in drawer');
+  firstVfx!.dispatch('click');
+  assert.equal(el.get('wb-vfx-save')!.disabled, false, 'writable file-viewer enables VFX Save');
+  el.get('wb-vfx-save')!.dispatch('click');
+  await harness.flush();
+
+  assert.equal(writes.length, 1);
+  const afterBaseSave = JSON.parse(String(writes[0]!.text)) as { defaultOutfit?: string; slotOverrides?: { vfx?: Record<string, Array<{ vfxId: string }>> } };
+  assert.equal(afterBaseSave.defaultOutfit, rig.defaultOutfit, 'R2-1: Base body preview must never overwrite defaultOutfit');
+  assert.equal(afterBaseSave.slotOverrides?.vfx?.idle?.[0]?.vfxId, firstVfx!.getAttribute('data-wb-vfx-id'));
+
+  // Switch to a named outfit, simulate tweak save on disk, and verify conflict banner + Reload File recovery.
+  const altOutfit = Object.keys(rig.outfits || {}).find((id) => id !== rig.defaultOutfit);
+  if (altOutfit) {
+    outfitSel.value = altOutfit;
+    outfitSel.dispatch('change');
+  }
+  const externalRig = JSON.parse(diskText) as Record<string, unknown>;
+  externalRig.note = 'external';
+  diskText = JSON.stringify(externalRig);
+
+  el.get('wb-vfx-save')!.dispatch('click');
+  await harness.flush();
+  assert.equal(writes.length, 1, 'conflict must abort write');
+  assert.equal(el.get('conflict-banner')!.hidden, false, 'conflict banner shown on disk change');
+
+  el.get('reload-file')!.dispatch('click');
+  await harness.flush();
+  assert.equal(el.get('conflict-banner')!.hidden, true, 'Reload File clears conflict banner');
+
+  if (altOutfit) {
+    outfitSel.value = altOutfit;
+    outfitSel.dispatch('change');
+  }
+  el.get('rail-vfx')!.dispatch('click');
+  const vfxCardAfterReload = el.get('wb-vfx-grid')!.children[0];
+  assert.ok(vfxCardAfterReload);
+  vfxCardAfterReload!.dispatch('click');
+  el.get('wb-vfx-save')!.dispatch('click');
+  await harness.flush();
+  assert.equal(writes.length, 2, 'save succeeds after Reload File');
+  const afterReloadSave = JSON.parse(String(writes[1]!.text)) as { defaultOutfit?: string; note?: string; slotOverrides?: { vfx?: Record<string, unknown> } };
+  assert.equal(afterReloadSave.note, 'external', 'reloaded disk fields preserved');
+  assert.ok(afterReloadSave.slotOverrides?.vfx, 'slotOverrides written after reload');
+  if (altOutfit) {
+    assert.equal(afterReloadSave.defaultOutfit, altOutfit, 'named outfit selection persisted alongside slotOverrides');
+  }
+});

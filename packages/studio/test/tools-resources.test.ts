@@ -407,10 +407,12 @@ test('pxs_view_rig_file keeps exact file-entrypoint metadata and returns concise
     );
     assert.deepEqual(
       listed.tools.map((tool) => tool.name).sort(),
-      ['pxs_list_rigs', 'pxs_open_studio', 'pxs_preview_rig', 'pxs_read_rig', 'pxs_view_rig_file'],
+      ['pxs_list_rigs', 'pxs_open_studio', 'pxs_preview_rig', 'pxs_read_rig', 'pxs_save_rig_overrides', 'pxs_view_rig_file'],
     );
     const listRigs = listed.tools.find((tool) => tool.name === 'pxs_list_rigs')!;
     assert.deepEqual(listRigs._meta, { ui: { visibility: ['app'] } });
+    const saveOverrides = listed.tools.find((tool) => tool.name === 'pxs_save_rig_overrides')!;
+    assert.deepEqual(saveOverrides._meta, { ui: { visibility: ['app'] } });
     const viewer = listed.tools.find((tool) => tool.name === 'pxs_view_rig_file')!;
     assert.deepEqual(viewer._meta, {
       ui: { resourceUri: FILE_VIEWER_URI },

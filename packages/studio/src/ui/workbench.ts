@@ -68,6 +68,9 @@ export interface WorkbenchOptions {
   getRigLabel: () => string;
   canSendChat: () => boolean;
   onSendChat?: (message: string) => Promise<void> | void;
+  canSaveOverrides?: () => boolean;
+  onSaveOverrides?: (overrides: Record<string, unknown>) => Promise<void>;
+  getSaveReadOnlyHint?: () => string;
   onToast?: (message: string) => void;
   onError?: (message: string) => void;
   onStateChange?: () => void;
@@ -85,6 +88,7 @@ export interface WorkbenchController {
   readonly tweakDirty: boolean;
   readonly lastInspectLayout: InspectOverlayLayout | null;
   readonly lastFrame: { index: number; count: number };
+  buildSlotOverrides(): Record<string, unknown>;
   setRig(rig: RigBundle, options?: { keepScale?: boolean }): void;
   reloadRig(
     rig: RigBundle,
@@ -161,14 +165,14 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
   const vLayerLbl = g('wb-vfx-layer-label'), vBack = g('wb-vfx-layer-back'), vFront = g('wb-vfx-layer-front');
   const vTrigLbl = g('wb-vfx-trigger-label'), vTrigVal = g('wb-vfx-trigger-val'), vTrigIn = g<HTMLInputElement>('wb-vfx-trigger');
   const vDxVal = g('wb-vfx-dx-val'), vDxIn = g<HTMLInputElement>('wb-vfx-dx'), vDyVal = g('wb-vfx-dy-val'), vDyIn = g<HTMLInputElement>('wb-vfx-dy');
-  const vClear = g('wb-vfx-clear'), vJson = g('wb-vfx-json'), vCopy = g('wb-vfx-copy'), vSend = g<HTMLButtonElement>('wb-vfx-send'), vHint = g('wb-vfx-send-hint');
+  const vClear = g('wb-vfx-clear'), vJson = g('wb-vfx-json'), vCopy = g('wb-vfx-copy'), vSend = g<HTMLButtonElement>('wb-vfx-send'), vSave = g<HTMLButtonElement>('wb-vfx-save'), vHint = g('wb-vfx-send-hint');
   const pTweak = g('wb-panel-tweak'), tEmpty = g('wb-tweak-empty'), tBody = g('wb-tweak-body');
   const tGearLbl = g('wb-tweak-gear-label'), tGearSel = g<HTMLSelectElement>('wb-tweak-gear'), tDragHint = g('wb-tweak-drag-hint');
   const tDxVal = g('wb-tweak-dx-val'), tDxIn = g<HTMLInputElement>('wb-tweak-dx'), tDyVal = g('wb-tweak-dy-val'), tDyIn = g<HTMLInputElement>('wb-tweak-dy');
   const tLayerLbl = g('wb-tweak-layer-label'), tBack = g('wb-tweak-layer-back'), tFront = g('wb-tweak-layer-front');
   const tOutTitle = g('wb-tweak-outline-title'), tOutToggle = g('wb-tweak-outline-toggle'), tOutPresets = g('wb-tweak-outline-presets');
   const tHairTitle = g('wb-tweak-hair-title'), tHairEmpty = g('wb-tweak-hair-empty'), tHairRow = g('wb-tweak-hair-row');
-  const tCmp = g('wb-tweak-compare'), tReset = g('wb-tweak-reset'), tJson = g('wb-tweak-json'), tCopy = g('wb-tweak-copy'), tSend = g<HTMLButtonElement>('wb-tweak-send'), tHint = g('wb-tweak-send-hint');
+  const tCmp = g('wb-tweak-compare'), tReset = g('wb-tweak-reset'), tJson = g('wb-tweak-json'), tCopy = g('wb-tweak-copy'), tSend = g<HTMLButtonElement>('wb-tweak-send'), tSave = g<HTMLButtonElement>('wb-tweak-save'), tHint = g('wb-tweak-send-hint');
   const expModal = g('export-modal'), expTitle = g('export-title'), expClose = g('export-close'), expScaleLbl = g('export-scale-label');
   const expStage = g('export-stage'), expCanvas = g<HTMLCanvasElement>('export-canvas'), expMeta = g('export-meta'), expDl = g('export-download');
 
@@ -191,7 +195,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
   let lastFrame = { index: 0, count: 1 };
   let lastLayout: InspectOverlayLayout | null = null;
   let dragging = false, dStartX = 0, dStartY = 0, dStartDx = 0, dStartDy = 0, scrubbing = false;
-  let sending = false;
+  let sending = false, savingOv = false;
   let vfxRaf = 0;
   const vCache = new Map<string, DecodedVfx | null>();
   const vThumbs: Array<{ d: DecodedVfx; c: HTMLCanvasElement }> = [];
@@ -459,6 +463,67 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     vfxRaf = requestAnimationFrame(tick);
   }
 
+  const clamp128 = (v: number) => Math.max(-128, Math.min(128, Number.isFinite(v) ? Math.round(v) : 0));
+  const cloneObj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? JSON.parse(JSON.stringify(v)) as Record<string, unknown> : {});
+  function buildSlotOverrides(): Record<string, unknown> {
+    const base = rig && rig.slotOverrides && rig.slotOverrides.schemaVersion === 'pxs-slot-overrides/1' ? cloneObj(rig.slotOverrides) : {};
+    const out: Record<string, unknown> = { schemaVersion: 'pxs-slot-overrides/1', slots: cloneObj(base.slots) };
+    const items = cloneObj(base.items);
+    if (player) {
+      for (const [id, tw] of Object.entries(player.gearTweaks)) {
+        if (!tw || (!tw.dx && !tw.dy && !tw.layer)) continue;
+        const item = cloneObj(items[id]), all = cloneObj(item.all), prevOff = cloneObj(all.offset);
+        if (tw.dx || tw.dy) all.offset = { x: clamp128((Number(prevOff.x) || 0) + tw.dx), y: clamp128((Number(prevOff.y) || 0) + tw.dy) };
+        if (tw.layer === 'back' || tw.layer === 'front') all.layer = tw.layer;
+        item.all = all;
+        items[id] = item;
+      }
+    }
+    if (Object.keys(items).length) out.items = items;
+    const vfx = cloneObj(base.vfx);
+    if (vfxId && player) {
+      const act = player.actionName || 'idle';
+      const refs = Array.isArray(vfx[act]) ? [...(vfx[act] as Array<Record<string, unknown>>)].filter((r) => r && r.vfxId !== vfxId) : [];
+      const ref: Record<string, unknown> = { vfxId, layer: vfxLayer === 'back' ? 'back' : 'front', triggerFrame: Math.max(0, Math.floor(vfxTrig)), anchor: vfxSock || 'center' };
+      if (vfxDx || vfxDy) ref.offset = { x: clamp128(vfxDx), y: clamp128(vfxDy) };
+      refs.push(ref);
+      vfx[act] = refs;
+    }
+    if (Object.keys(vfx).length) out.vfx = vfx;
+    return out;
+  }
+  const syncSaveBtn = (btn: HTMLButtonElement | null, activeOk: boolean, hintEl: HTMLElement | null, chatOk: boolean, chatHint: string) => {
+    const hasSave = Boolean(opts.onSaveOverrides);
+    const saveOk = hasSave && (!opts.canSaveOverrides || opts.canSaveOverrides());
+    if (btn) {
+      btn.hidden = !hasSave;
+      btn.disabled = !saveOk || !activeOk || savingOv;
+      btn.textContent = savingOv ? t('saving') : t('saveOverrides');
+    }
+    if (hintEl) {
+      const parts: string[] = [];
+      if (hasSave && !saveOk && opts.getSaveReadOnlyHint) {
+        const h = opts.getSaveReadOnlyHint();
+        if (h) parts.push(h);
+      }
+      if (!chatOk) parts.push(chatHint);
+      hintEl.hidden = parts.length === 0;
+      hintEl.textContent = parts.join(' · ');
+    }
+  };
+  async function saveOverridesAction(): Promise<void> {
+    if (savingOv || !opts.onSaveOverrides || !rig || (opts.canSaveOverrides && !opts.canSaveOverrides())) return;
+    savingOv = true; renderVfxCtrl(); renderTweakPanel();
+    try {
+      await opts.onSaveOverrides(buildSlotOverrides());
+    } catch (e) {
+      const f = e instanceof Error ? e.message : String(e || 'save failed');
+      err(f); toast(f);
+    } finally {
+      savingOv = false; renderVfxCtrl(); renderTweakPanel();
+    }
+  }
+
   function renderVfxCtrl(): void {
     const active = Boolean(vfxId);
     vEmpty.hidden = active; vCtrl.hidden = !active; vEmpty.textContent = t('vfxDrawerEmpty');
@@ -470,8 +535,8 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     vDxVal.textContent = `${vfxDx}px`; vDxIn.value = String(vfxDx); vDyVal.textContent = `${vfxDy}px`; vDyIn.value = String(vfxDy);
     vClear.textContent = t('vfxClear'); vCopy.textContent = t('vfxCopyBind'); vSend.textContent = t('vfxSendBind');
     vJson.textContent = active ? formatJsonCompact(buildVfxBindJson({ vfxId, socket: vfxSock, layer: vfxLayer, triggerFrame: vfxTrig, dx: vfxDx, dy: vfxDy })) : '';
-    const ok = opts.canSendChat(); vSend.hidden = !ok; vSend.disabled = !ok || !active || sending; vHint.hidden = ok;
-    vHint.textContent = zh() ? '可复制 JSON 粘贴到对话中使用。' : 'Copy JSON to paste into chat.';
+    const ok = opts.canSendChat(); vSend.hidden = !ok; vSend.disabled = !ok || !active || sending;
+    syncSaveBtn(vSave, active, vHint, ok, zh() ? '可复制 JSON 粘贴到对话中使用。' : 'Copy JSON to paste into chat.');
   }
   const syncVfx = () => {
     if (player) player.setVfxOverlay(vfxId ? { vfxId, socket: vfxSock, layer: vfxLayer, triggerFrame: vfxTrig, dx: vfxDx, dy: vfxDy } : null);
@@ -564,8 +629,8 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     tCmp.textContent = cmp ? t('tweakComparing') : t('tweakCompare'); attr(tCmp, 'aria-pressed', cmp);
     tReset.textContent = t('tweakReset'); tJson.textContent = formatJsonCompact(deltaJson());
     tCopy.textContent = t('tweakCopyDelta'); tSend.textContent = t('tweakSendDelta');
-    const ok = opts.canSendChat(); tSend.hidden = !ok; tSend.disabled = !ok || sending; tHint.hidden = ok;
-    tHint.textContent = zh() ? '可复制 Delta JSON 粘贴到对话中使用。' : 'Copy Delta JSON to paste into chat.';
+    const ok = opts.canSendChat(); tSend.hidden = !ok; tSend.disabled = !ok || sending;
+    syncSaveBtn(tSave, Boolean(rig), tHint, ok, zh() ? '可复制 Delta JSON 粘贴到对话中使用。' : 'Copy Delta JSON to paste into chat.');
   }
 
   function renderExport(): void {
@@ -747,6 +812,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
   on(vClear, 'click', () => { vfxId = ''; syncVfx(); renderVfxPanel(); });
   on(vCopy, 'click', async () => { if (!vfxId) return; const s = formatJsonCompact(buildVfxBindJson({ vfxId, socket: vfxSock, layer: vfxLayer, triggerFrame: vfxTrig, dx: vfxDx, dy: vfxDy })); const r = await copyTextWithFallback(s); toast(r === 'unavailable' ? s : t('copiedItem', { item: vfxId })); });
   on(vSend, 'click', () => { if (vfxId) void sendChatAction(formatVfxBindMessage({ vfxId, socket: vfxSock, layer: vfxLayer, triggerFrame: vfxTrig, dx: vfxDx, dy: vfxDy }, opts.getRigLabel())); });
+  on(vSave, 'click', () => { void saveOverridesAction(); });
   on(tGearSel, 'change', () => { tweakId = tGearSel.value; equipGear(tweakId); renderAppearance(); renderTweakPanel(); drawInspect(); });
   on(tDxIn, 'input', () => setTw({ dx: Math.round(Number(tDxIn.value) || 0) }));
   on(g('wb-tweak-dx-minus'), 'click', () => nudge(-1, 0));
@@ -763,6 +829,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
   on(tReset, 'click', () => { if (!player) return; player.clearGearTweaks(); outlineOn = false; outlinePreset = 'auto'; player.setOutlinePreset('none', stageModel.material); player.hairVisibility = {}; player.setComparingOriginal(false); player.setVfxOverlay(player.vfxOverlay); drawInspect(); renderTweakPanel(); syncRail(); opts.onStateChange && opts.onStateChange(); });
   on(tCopy, 'click', async () => { const s = formatJsonCompact(deltaJson()); const r = await copyTextWithFallback(s); toast(r === 'unavailable' ? s : t('copiedItem', { item: 'Delta JSON' })); });
   on(tSend, 'click', () => { void sendChatAction(formatTweakDeltaMessage(deltaJson(), opts.getRigLabel())); });
+  on(tSave, 'click', () => { void saveOverridesAction(); });
   on(expClose, 'click', () => { exportOpen = false; renderExport(); syncRail(); opts.onOverlayChange && opts.onOverlayChange(); });
   for (const s of ['1', '2', '4'] as const) on(g(`export-scale-${s}`), 'click', () => { exportScale = Number(s) as 1 | 2 | 4; renderExport(); });
   on(expDl, 'click', () => {
@@ -785,6 +852,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     get tweakDirty() { return tweakDirty(); },
     get lastInspectLayout() { return lastLayout; },
     get lastFrame() { return lastFrame; },
+    buildSlotOverrides,
     setRig,
     reloadRig,
     clearRig: () => {

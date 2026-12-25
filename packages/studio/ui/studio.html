@@ -124,6 +124,7 @@
 
   <div id="body-wrap" class="wb-main">
     <div class="wb-stage-col">
+      <div id="save-conflict" class="pxs-conflict-banner" role="alert" hidden><span id="save-conflict-msg"></span><button id="save-conflict-reload" type="button" class="pxs-btn" style="flex-shrink:0"></button></div>
       <div id="stage" class="pxs-stage wb-stage" data-backdrop="darkroom">
         <div id="stage-rig-wrap" class="pxs-stage-rig-wrap">
           <canvas id="canvas" class="pxs-canvas" width="192" height="240"></canvas>
@@ -226,7 +227,7 @@
           <div class="pxs-slider-row"><button id="wb-vfx-dy-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-vfx-dy" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-vfx-dy-plus" type="button" class="pxs-nudge-btn">+</button></div>
           <button id="wb-vfx-clear" type="button" class="pxs-btn" style="height:26px;font-size:11px">Clear</button>
           <code id="wb-vfx-json" class="pxs-json-box" translate="no"></code>
-          <div class="wb-btn-row"><button id="wb-vfx-copy" type="button" class="pxs-btn pxs-btn-outline">Copy JSON</button><button id="wb-vfx-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button></div>
+          <div class="wb-btn-row"><button id="wb-vfx-copy" type="button" class="pxs-btn pxs-btn-outline">Copy JSON</button><button id="wb-vfx-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button><button id="wb-vfx-save" type="button" class="pxs-btn pxs-btn-primary" hidden>Save</button></div>
           <span id="wb-vfx-send-hint" class="wb-hint"></span>
         </div>
       </div>
@@ -245,7 +246,7 @@
           <div class="pxs-drawer-sec"><span id="wb-tweak-hair-title" class="wb-app-label">Hair Layers</span><span id="wb-tweak-hair-empty" class="wb-hint"></span><div id="wb-tweak-hair-row" class="wb-hair-row" hidden></div></div>
           <div class="wb-btn-row"><button id="wb-tweak-compare" type="button" class="pxs-btn" aria-pressed="false">Compare</button><button id="wb-tweak-reset" type="button" class="pxs-btn">Reset</button></div>
           <code id="wb-tweak-json" class="pxs-json-box" translate="no"></code>
-          <div class="wb-btn-row"><button id="wb-tweak-copy" type="button" class="pxs-btn pxs-btn-outline">Copy Delta</button><button id="wb-tweak-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button></div>
+          <div class="wb-btn-row"><button id="wb-tweak-copy" type="button" class="pxs-btn pxs-btn-outline">Copy Delta</button><button id="wb-tweak-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button><button id="wb-tweak-save" type="button" class="pxs-btn pxs-btn-primary" hidden>Save</button></div>
           <span id="wb-tweak-send-hint" class="wb-hint"></span>
         </div>
       </div>
@@ -358,7 +359,7 @@
   const tmplModal = $('tmpl-modal'), tmplModalTitle = $('tmpl-modal-title'), tmplModalBadge = $('tmpl-modal-badge');
   const tmplModalClose = $('tmpl-modal-close'), tmplModalStage = $('tmpl-modal-stage'), tmplModalCanvas = $('tmpl-modal-canvas');
   const tmplModalCaps = $('tmpl-modal-caps'), tmplModalCli = $('tmpl-modal-cli'), tmplCopyPrompt = $('tmpl-copy-prompt'), tmplCopyCli = $('tmpl-copy-cli');
-  const hubToast = $('hub-toast');
+  const hubToast = $('hub-toast'), conflictBar = $('save-conflict'), conflictMsg = $('save-conflict-msg'), conflictReload = $('save-conflict-reload');
 
   const navLike = typeof navigator !== 'undefined' ? navigator : undefined;
   const i18n = UI.createI18n({ navigatorLike: navLike }), t = (k, v) => i18n.t(k, v);
@@ -374,7 +375,7 @@
     selectedKey: null, builtinRigs: [], workspaceRigs: [],
     dir: null, dirError: null, focusPath: null, listRequested: false,
     hubFilter: 'all', hubVfxId: null, hubVfxSlow: false, hubVfxPaper: false,
-    hubTmplId: null, resumeOnAuxPane: false,
+    hubTmplId: null, resumeOnAuxPane: false, currentRigSha256: null,
   };
 
   const hubVfxCache = new Map(), hubTmplCache = new Map(), hubTmplInflight = new Map(), hubTmplCanvases = new Map();
@@ -388,12 +389,57 @@
   const setStatus = (txt, isErr) => { statusEl.textContent = txt || ''; statusEl.classList.toggle('error', Boolean(isErr)); sa(statusEl, 'data-error', isErr ? 'true' : 'false'); };
   const sendUiMessage = (txt) => bridge.request('ui/message', UI.buildUserMessagePayload(txt));
 
+  const isWorkspaceRig = () => Boolean(state.rig && state.source && state.source.kind === 'path' && currentWorkspacePath() && !String(currentWorkspacePath()).startsWith('builtin:'));
+  const hideConflict = () => { conflictBar.hidden = true; };
+  async function saveRigOverrides(overrides) {
+    const p = currentWorkspacePath();
+    if (!isWorkspaceRig() || !p) return;
+    const args = { target: 'rig', path: p, overrides };
+    if (state.currentRigSha256) args.expectedSha256 = state.currentRigSha256;
+    const res = await bridge.request('tools/call', { name: 'pxs_save_rig_overrides', arguments: args });
+    if (res && res.isError) {
+      const code = res.structuredContent && res.structuredContent.error && res.structuredContent.error.code;
+      if (code === 'CONFLICT') {
+        conflictMsg.textContent = t('saveConflict');
+        conflictReload.textContent = t('reloadFile');
+        conflictBar.hidden = false;
+        setStatus(t('saveConflict'), true);
+        showToast(t('saveConflict'));
+        return;
+      }
+      const msg = (res.content && res.content[0] && res.content[0].text) || 'Save failed';
+      setStatus(msg, true);
+      showToast(msg);
+      return;
+    }
+    const sc = (res && res.structuredContent) || {};
+    state.currentRigSha256 = typeof sc.sha256 === 'string' ? sc.sha256 : null;
+    hideConflict();
+    const prev = wb.player ? { actionName: wb.player.actionName, directionName: wb.player.directionKey, outfitName: currentOutfitId() || (wb.player.requestedOutfit === 'base' ? 'base' : undefined), lutName: wb.player.lut, keepScale: true } : {};
+    const fresh = await bridge.request('tools/call', { name: 'pxs_read_rig', arguments: { path: p } });
+    const fsc = fresh && !fresh.isError && fresh.structuredContent;
+    if (fsc && fsc.rig) {
+      state.rig = fsc.rig;
+      if (typeof fsc.sha256 === 'string') state.currentRigSha256 = fsc.sha256;
+      wb.reloadRig(fsc.rig, prev);
+      renderCode();
+    } else if (state.rig && sc.slotOverrides) {
+      state.rig = Object.assign({}, state.rig, { slotOverrides: sc.slotOverrides });
+      wb.reloadRig(state.rig, prev);
+    }
+    setStatus('', false);
+    showToast(t('savedOverrides'));
+  }
+
   const wb = UI.createWorkbench({
     doc: document, i18n, stageModel, vfxBank: VFX_BANK,
     getViewportWidth: () => vpW() || 760,
     getRigLabel: () => currentRigTitle(),
     canSendChat: () => state.canMessage && !state.sending && state.layoutMode === 'aux_pane',
     onSendChat: async (msg) => { await sendUiMessage(msg); },
+    canSaveOverrides: () => isWorkspaceRig() && !state.loading,
+    getSaveReadOnlyHint: () => t('saveReadOnlyBuiltin'),
+    onSaveOverrides: saveRigOverrides,
     onToast: showToast,
     onError: (msg) => setStatus(msg, true),
     onStateChange: () => { renderCode(); if (detailsPopover.isOpen) renderDetails(); },
@@ -590,7 +636,7 @@
         state.resumeOnAuxPane = false;
       }
       if (state.switcherMenuOpen) { state.switcherMenuOpen = false; renderSwitcherMenu(); }
-      wb.closeDrawer(); wb.closeExport(); composer.close(); renderRefine(); setStatus('', false);
+      hideConflict(); wb.closeDrawer(); wb.closeExport(); composer.close(); renderRefine(); setStatus('', false);
       if (prev !== 'global' || !hubSkillsGrid.children.length) renderHub();
       startHubLoop(); if (state.handshakeDone) loadHubTemplates();
     } else {
@@ -741,15 +787,16 @@
     renderLibrary(); renderRefine(); renderCode(); renderOverlays(); updateChatAvailability(); sendSizeChanged();
   }
   async function loadRig(entry) {
-    const tok = ++state.loadToken; state.loading = true; setStatus(i18n.locale === 'zh-CN' ? '载入角色…' : 'Loading rig…', false);
+    const tok = ++state.loadToken; state.loading = true; state.currentRigSha256 = null; hideConflict(); setStatus(i18n.locale === 'zh-CN' ? '载入角色…' : 'Loading rig…', false);
     try {
       const res = await bridge.request('tools/call', { name: 'pxs_read_rig', arguments: entry.kind === 'builtin' ? { rigId: entry.id } : { path: entry.path } });
       if (tok !== state.loadToken) return;
       if (!res || res.isError) throw new Error((res && res.content && res.content[0] && res.content[0].text) || 'pxs_read_rig failed');
       const rig = res.structuredContent && res.structuredContent.rig;
       if (!rig || rig.schemaVersion !== 'pxs-rig-character/1') throw new Error('Invalid rig payload');
+      state.currentRigSha256 = typeof res.structuredContent.sha256 === 'string' ? res.structuredContent.sha256 : null;
       renderRig(rig, res.structuredContent.source || null, entry);
-    } catch (e) { if (tok !== state.loadToken) return; state.loading = false; state.rig = null; wb.clearRig(); setStatus('Error: ' + (e && e.message ? e.message : 'failed to load rig'), true); }
+    } catch (e) { if (tok !== state.loadToken) return; state.loading = false; state.rig = null; state.currentRigSha256 = null; wb.clearRig(); setStatus('Error: ' + (e && e.message ? e.message : 'failed to load rig'), true); }
   }
   async function refreshListings(force) {
     if (state.listRequested && !force) return; state.listRequested = true;
@@ -796,6 +843,7 @@
   for (const id of ['html', 'js', 'react']) ev(codeTabs[id], 'click', () => { codeDrawer.setTab(id); codeStatus.textContent = ''; renderCode(); });
   ev(codeCopy, 'click', async () => { if (!state.rig) return; try { await codeDrawer.copy(codeInput()); codeCopy.textContent = t('copied'); codeStatus.textContent = ''; } catch (e) { codeStatus.textContent = e && e.message ? e.message : String(e); } });
   ev(switcherBtn, 'click', () => { state.switcherMenuOpen = !state.switcherMenuOpen; if (state.switcherMenuOpen) wb.closeActionMenu(); renderSwitcherMenu(); });
+  ev(conflictReload, 'click', () => { hideConflict(); if (state.activeEntry) loadRig(state.activeEntry); });
   ev(refreshBtn, 'click', () => refreshListings(true));
   ev(useInProject, 'click', () => state.canMessage && !state.sending && state.rig && state.layoutMode === 'aux_pane' && sendPrimaryText(useInProjectMessage()));
   ev(refineToggle, 'click', () => { if (!state.canMessage || state.layoutMode !== 'aux_pane') return; composer.toggle(); renderRefine(); sendSizeChanged(); if (composer.isOpen && refineInput.focus) refineInput.focus(); });

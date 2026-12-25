@@ -108,6 +108,7 @@ export interface RigBundle {
   weapons?: Record<string, GearItem>;
   hats?: Record<string, GearItem>;
   slotSchema?: Record<string, unknown>;
+  slotOverrides?: Record<string, unknown>;
 }
 
 export interface VfxAsset {

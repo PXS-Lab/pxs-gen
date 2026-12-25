@@ -12,6 +12,11 @@ import {
   type RigSourceErrorCode,
 } from './rig-source.ts';
 import { UI_RESOURCE_URIS } from './resources.ts';
+import {
+  writeRigSlotOverrides,
+  writeSlotsFileOverrides,
+  type OverridesIoErrorCode,
+} from './slot-overrides-io.ts';
 
 export interface ToolDescriptor {
   name: string;
@@ -155,17 +160,39 @@ export const TOOLS: ToolDescriptor[] = [
     },
     _meta: { ui: { visibility: ['app'] } },
   },
+  {
+    name: 'pxs_save_rig_overrides',
+    description:
+      'App-only helper that validates and persists pxs-slot-overrides/1 into a workspace rig file (target="rig") or a slots file/store (target="slots_file") with containment, symlink refusal, and optional SHA-256 optimistic concurrency.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: { type: 'string', enum: ['rig', 'slots_file'] },
+        path: { type: 'string' },
+        rigId: { type: 'string' },
+        overrides: { type: 'object' },
+        expectedSha256: { type: 'string' },
+      },
+      required: ['target', 'path', 'overrides'],
+      additionalProperties: false,
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
 ];
 
 function textResult(text: string, structuredContent: Record<string, unknown>): ToolCallResult {
   return { content: [{ type: 'text', text }], structuredContent };
 }
 
-function errorResult(code: RigSourceErrorCode | 'INVALID_INPUT', message: string): ToolCallResult {
+function errorResult(
+  code: RigSourceErrorCode | OverridesIoErrorCode | 'INVALID_INPUT' | 'FORBIDDEN',
+  message: string,
+  extra?: Record<string, unknown>,
+): ToolCallResult {
   return {
     isError: true,
     content: [{ type: 'text', text: `ERROR ${code}: ${message}` }],
-    structuredContent: { error: { code, message } },
+    structuredContent: { error: { code, message, ...(extra ?? {}) } },
   };
 }
 
@@ -311,6 +338,7 @@ function callReadRig(args: Record<string, unknown>, ctx: ToolCallContext): ToolC
     schemaVersion: loaded.schemaVersion,
     bytes: loaded.bytes,
     source: boundSource(loaded.source),
+    ...(loaded.sha256 !== undefined ? { sha256: loaded.sha256 } : {}),
     ...(includeRig ? { rig: loaded.rig } : {}),
   });
 }
@@ -631,6 +659,68 @@ function callViewRigFile(args: Record<string, unknown>): ToolCallResult {
   });
 }
 
+function callSaveRigOverrides(args: Record<string, unknown>, ctx: ToolCallContext): ToolCallResult {
+  if (ctx.uiCapable !== true) {
+    return errorResult('FORBIDDEN', 'pxs_save_rig_overrides requires a UI-capable peer (io.modelcontextprotocol/ui)');
+  }
+  const invalid = rejectUnknownArgs(args, ['target', 'path', 'rigId', 'overrides', 'expectedSha256']);
+  if (invalid) return invalid;
+  const target = args.target;
+  if (target !== 'rig' && target !== 'slots_file') {
+    return errorResult('INVALID_INPUT', 'target must be "rig" or "slots_file"');
+  }
+  const rawPath = args.path;
+  if (typeof rawPath !== 'string' || rawPath.trim().length === 0) {
+    return errorResult('INVALID_INPUT', 'path must be a non-empty string');
+  }
+  if (rawPath.startsWith('builtin:')) {
+    return errorResult('INVALID_INPUT', 'built-in demo rigs are read-only and cannot be saved');
+  }
+  if (args.rigId !== undefined && typeof args.rigId !== 'string') {
+    return errorResult('INVALID_INPUT', 'rigId must be a string');
+  }
+  if (args.expectedSha256 !== undefined && typeof args.expectedSha256 !== 'string') {
+    return errorResult('INVALID_INPUT', 'expectedSha256 must be a string');
+  }
+  if (args.overrides === null || typeof args.overrides !== 'object' || Array.isArray(args.overrides)) {
+    return errorResult('INVALID_INPUT', 'overrides must be a JSON object');
+  }
+  if (target === 'rig' && args.rigId !== undefined) {
+    return errorResult('INVALID_INPUT', 'rigId is only supported when target is "slots_file"');
+  }
+  const outcome = target === 'rig'
+    ? writeRigSlotOverrides({
+        workspaceRoot: ctx.workspaceRoot,
+        path: rawPath,
+        overrides: args.overrides,
+        ...(args.expectedSha256 !== undefined ? { expectedSha256: args.expectedSha256 } : {}),
+      })
+    : writeSlotsFileOverrides({
+        workspaceRoot: ctx.workspaceRoot,
+        path: rawPath,
+        overrides: args.overrides,
+        ...(args.rigId !== undefined ? { rigId: args.rigId } : {}),
+        ...(args.expectedSha256 !== undefined ? { expectedSha256: args.expectedSha256 } : {}),
+      });
+  if (!outcome.ok) {
+    return errorResult(
+      outcome.code,
+      outcome.message,
+      outcome.currentSha256 !== undefined ? { currentSha256: outcome.currentSha256 } : undefined,
+    );
+  }
+  const summary = `Saved slotOverrides to ${boundPath(outcome.path)} (${outcome.target}, ${outcome.bytes} bytes, sha256=${outcome.sha256.slice(0, 12)}).`;
+  return textResult(summary, {
+    ok: true,
+    target: outcome.target,
+    path: exactPath(outcome.path),
+    ...(outcome.rigId !== undefined ? { rigId: boundIdentifier(outcome.rigId) } : {}),
+    sha256: outcome.sha256,
+    bytes: outcome.bytes,
+    slotOverrides: outcome.slotOverrides,
+  });
+}
+
 export function callTool(name: string, rawArgs: unknown, ctx: ToolCallContext): ToolCallResult | null {
   const args = asArgs(rawArgs);
   if (args === null) return errorResult('INVALID_INPUT', 'tool arguments must be an object');
@@ -643,6 +733,8 @@ export function callTool(name: string, rawArgs: unknown, ctx: ToolCallContext): 
       return callOpenStudio(args, ctx);
     case 'pxs_list_rigs':
       return callListRigs(args, ctx);
+    case 'pxs_save_rig_overrides':
+      return callSaveRigOverrides(args, ctx);
     case 'pxs_view_rig_file':
       return callViewRigFile(args);
     default:

@@ -179,7 +179,7 @@
           <div class="pxs-slider-row"><button id="wb-vfx-dy-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-vfx-dy" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-vfx-dy-plus" type="button" class="pxs-nudge-btn">+</button></div>
           <button id="wb-vfx-clear" type="button" class="pxs-btn" style="height:26px;font-size:11px">Clear</button>
           <code id="wb-vfx-json" class="pxs-json-box" translate="no"></code>
-          <div class="wb-btn-row"><button id="wb-vfx-copy" type="button" class="pxs-btn pxs-btn-outline">Copy JSON</button><button id="wb-vfx-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button></div>
+          <div class="wb-btn-row"><button id="wb-vfx-copy" type="button" class="pxs-btn pxs-btn-outline">Copy JSON</button><button id="wb-vfx-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button><button id="wb-vfx-save" type="button" class="pxs-btn pxs-btn-primary" hidden>Save</button></div>
           <span id="wb-vfx-send-hint" class="wb-hint"></span>
         </div>
       </div>
@@ -209,7 +209,7 @@
           </div>
           <div class="wb-btn-row"><button id="wb-tweak-compare" type="button" class="pxs-btn" aria-pressed="false">Compare</button><button id="wb-tweak-reset" type="button" class="pxs-btn">Reset</button></div>
           <code id="wb-tweak-json" class="pxs-json-box" translate="no"></code>
-          <div class="wb-btn-row"><button id="wb-tweak-copy" type="button" class="pxs-btn pxs-btn-outline">Copy Delta</button><button id="wb-tweak-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button></div>
+          <div class="wb-btn-row"><button id="wb-tweak-copy" type="button" class="pxs-btn pxs-btn-outline">Copy Delta</button><button id="wb-tweak-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button><button id="wb-tweak-save" type="button" class="pxs-btn pxs-btn-primary" hidden>Save</button></div>
           <span id="wb-tweak-send-hint" class="wb-hint"></span>
         </div>
       </div>
@@ -373,6 +373,9 @@
     getViewportWidth: viewportWidth,
     getRigLabel: () => (state.pendingFile && state.pendingFile.name) || (state.rig && state.rig.id) || 'PXS-Rig',
     canSendChat: () => false,
+    canSaveOverrides: () => Boolean(state.writeCapable && !state.conflict && !state.saving && state.rig && state.loaded),
+    getSaveReadOnlyHint: () => t('readOnlySaveHint'),
+    onSaveOverrides: (overrides) => saveRigChanges(overrides),
     onToast: showToast,
     onError: (msg) => setStatus(msg, true),
     onStateChange: () => {
@@ -698,10 +701,11 @@
     maybeLoad();
   }
 
-  async function saveDefaultOutfit() {
+  async function saveRigChanges(slotOverrides) {
     if (!state.rig || !wb.player || !state.pendingFile || !state.writeCapable || state.conflict || state.saving) return;
+    const isOverridesSave = slotOverrides !== undefined;
     const chosen = normalizeOutfit(wb.player.resolvedOutfit());
-    if (!chosen || els.save.disabled) return;
+    if (!isOverridesSave && (!chosen || els.save.disabled)) return;
     const file = state.pendingFile;
     state.saving = true;
     renderSaveBar();
@@ -724,7 +728,13 @@
       if (!updated || typeof updated !== 'object' || Array.isArray(updated) || updated.schemaVersion !== RIG_SCHEMA) {
         throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
       }
-      updated.defaultOutfit = chosen;
+      // R2-1: never write Base body (chosen === '') as defaultOutfit.
+      if (chosen && (!isOverridesSave || chosen !== normalizeOutfit(state.rig.defaultOutfit))) {
+        updated.defaultOutfit = chosen;
+      }
+      if (isOverridesSave) {
+        updated.slotOverrides = slotOverrides;
+      }
       const text = JSON.stringify(updated);
       const byteLength = new TextEncoder().encode(text).byteLength;
       if (byteLength > MAX_RIG_BYTES) throw new Error('rig exceeds the 10 MiB limit (' + byteLength + ' bytes).');
@@ -736,22 +746,25 @@
         wb.reloadRig(updated, {
           actionName: wb.player.actionName,
           directionName: wb.player.directionKey,
-          outfitName: chosen,
+          outfitName: chosen || (wb.player.requestedOutfit === 'base' ? 'base' : undefined),
           lutName: wb.player.lut,
           keepScale: true,
         });
       }
-      els.saveStatus.textContent = t('savedDefaultOutfit');
+      els.saveStatus.textContent = isOverridesSave ? t('savedOverrides') : t('savedDefaultOutfit');
+      if (isOverridesSave) showToast(t('savedOverrides'));
       renderCode();
     } catch (error) {
-      els.saveStatus.textContent = (zh() ? '保存默认装扮失败：' : 'Failed to save default outfit: ')
+      els.saveStatus.textContent = (zh() ? '保存失败：' : 'Failed to save: ')
         + (error && error.message ? error.message : String(error || 'unknown error'));
+      if (isOverridesSave) showToast(els.saveStatus.textContent);
     } finally {
       state.saving = false;
       renderSaveBar();
       scheduleSizeChanged();
     }
   }
+  const saveDefaultOutfit = () => saveRigChanges(undefined);
 
   async function reloadFileFromDisk() {
     if (!state.pendingFile || state.reloading) return;

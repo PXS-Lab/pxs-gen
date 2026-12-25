@@ -326,7 +326,7 @@ test('initialize negotiates UI capabilities for UI clients and stays compatible 
   }
 });
 
-test('tools/list exposes the five tools with exact _meta contracts', async () => {
+test('tools/list exposes the six tools with exact _meta contracts', async () => {
   const client = startServer(REPO_ROOT);
   try {
     await initializeClient(client, 'ui');
@@ -334,7 +334,7 @@ test('tools/list exposes the five tools with exact _meta contracts', async () =>
     const tools = listed.tools;
     assert.deepEqual(
       tools.map((tool) => tool.name).sort(),
-      ['pxs_list_rigs', 'pxs_open_studio', 'pxs_preview_rig', 'pxs_read_rig', 'pxs_view_rig_file'],
+      ['pxs_list_rigs', 'pxs_open_studio', 'pxs_preview_rig', 'pxs_read_rig', 'pxs_save_rig_overrides', 'pxs_view_rig_file'],
     );
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
 
@@ -355,6 +355,17 @@ test('tools/list exposes the five tools with exact _meta contracts', async () =>
     assert.equal(listRigs.inputSchema.type, 'object');
     assert.equal(listRigs.inputSchema.properties?.dir?.type, 'string');
     assert.equal(listRigs.inputSchema.additionalProperties, false);
+
+    const saveOverrides = byName.get('pxs_save_rig_overrides')!;
+    assert.deepEqual(saveOverrides._meta, { ui: { visibility: ['app'] } });
+    assert.equal(saveOverrides.inputSchema.type, 'object');
+    assert.deepEqual(saveOverrides.inputSchema.properties?.target, { type: 'string', enum: ['rig', 'slots_file'] });
+    assert.equal(saveOverrides.inputSchema.properties?.path?.type, 'string');
+    assert.equal(saveOverrides.inputSchema.properties?.rigId?.type, 'string');
+    assert.equal(saveOverrides.inputSchema.properties?.overrides?.type, 'object');
+    assert.equal(saveOverrides.inputSchema.properties?.expectedSha256?.type, 'string');
+    assert.deepEqual((saveOverrides.inputSchema as { required?: string[] }).required, ['target', 'path', 'overrides']);
+    assert.equal(saveOverrides.inputSchema.additionalProperties, false);
 
     const studio = byName.get('pxs_open_studio')!;
     assert.deepEqual(studio._meta, {
@@ -431,13 +442,95 @@ test('pxs_preview_rig and pxs_read_rig handle built-in and workspace happy paths
     assert.equal(rig.actions.idle.strip.codec, 'rle-b64/1');
     assert.equal(typeof rig.actions.idle.strip.indices, 'string');
     assert.deepEqual(readStructured.source, { kind: 'builtin', id: 'side_chibi_64_mvp', label: 'Side Chibi 64' });
+    assert.equal(readStructured.sha256, undefined, 'built-in rigs must omit sha256');
 
     const readPath = await callTool(client, 'pxs_read_rig', { path: samplePath });
     assert.equal(readPath.isError, undefined);
     const readPathStructured = structuredOf(readPath);
     assert.deepEqual(readPathStructured.source, { kind: 'path', id: 'side_chibi_64_mvp', path: samplePath });
+    assert.match(String(readPathStructured.sha256), /^[0-9a-f]{64}$/, 'workspace path rigs must return sha256 hex digest');
   } finally {
     await client.close();
+  }
+});
+
+test('pxs_save_rig_overrides enforces UI capability, rejects builtin:, persists overrides, and reports CONFLICT', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'pxs-mcp-save-'));
+  const uiClient = startServer(workspace);
+  const cliClient = startServer(workspace);
+  try {
+    copyFileSync(SAMPLE_RIG_PATH, join(workspace, 'hero.pxsrig'));
+    await initializeClient(uiClient, 'ui');
+    await initializeClient(cliClient, 'cli');
+
+    const overrides = {
+      schemaVersion: 'pxs-slot-overrides/1',
+      slots: { headgear: { all: { offset: { x: 1, y: -2 } } } },
+    };
+
+    const nonUi = await callTool(cliClient, 'pxs_save_rig_overrides', {
+      target: 'rig',
+      path: 'hero.pxsrig',
+      overrides,
+    });
+    assert.equal(nonUi.isError, true);
+    assert.match(textOf(nonUi), /FORBIDDEN/);
+    assert.match(textOf(nonUi), /io\.modelcontextprotocol\/ui/);
+
+    const builtin = await callTool(uiClient, 'pxs_save_rig_overrides', {
+      target: 'rig',
+      path: 'builtin:side_chibi_64_mvp',
+      overrides,
+    });
+    assert.equal(builtin.isError, true);
+    assert.match(textOf(builtin), /INVALID_INPUT/);
+    assert.match(textOf(builtin), /read-only/i);
+
+    const read = await callTool(uiClient, 'pxs_read_rig', { path: 'hero.pxsrig' });
+    const sha256 = String(structuredOf(read).sha256);
+    assert.match(sha256, /^[0-9a-f]{64}$/);
+
+    const conflict = await callTool(uiClient, 'pxs_save_rig_overrides', {
+      target: 'rig',
+      path: 'hero.pxsrig',
+      overrides,
+      expectedSha256: '0'.repeat(64),
+    });
+    assert.equal(conflict.isError, true);
+    assert.equal((structuredOf(conflict).error as { code?: string; currentSha256?: string }).code, 'CONFLICT');
+    assert.equal((structuredOf(conflict).error as { code?: string; currentSha256?: string }).currentSha256, sha256);
+
+    const saved = await callTool(uiClient, 'pxs_save_rig_overrides', {
+      target: 'rig',
+      path: 'hero.pxsrig',
+      overrides,
+      expectedSha256: sha256,
+    });
+    assert.equal(saved.isError, undefined);
+    const savedStructured = structuredOf(saved);
+    assert.equal(savedStructured.ok, true);
+    assert.equal(savedStructured.target, 'rig');
+    assert.equal(savedStructured.path, 'hero.pxsrig');
+    assert.match(String(savedStructured.sha256), /^[0-9a-f]{64}$/);
+    assert.notEqual(savedStructured.sha256, sha256);
+    assert.deepEqual(savedStructured.slotOverrides, overrides);
+
+    const slotFileSaved = await callTool(uiClient, 'pxs_save_rig_overrides', {
+      target: 'slots_file',
+      path: 'slots.json',
+      rigId: 'test_hero',
+      overrides,
+    });
+    assert.equal(slotFileSaved.isError, undefined);
+    assert.equal(structuredOf(slotFileSaved).target, 'slots_file');
+    assert.equal(structuredOf(slotFileSaved).rigId, 'test_hero');
+    const store = JSON.parse(readFileSync(join(workspace, 'slots.json'), 'utf8')) as { schemaVersion: string; rigs: Record<string, unknown> };
+    assert.equal(store.schemaVersion, 'pxs-slot-overrides-store/1');
+    assert.deepEqual(store.rigs.test_hero, overrides);
+  } finally {
+    await uiClient.close();
+    await cliClient.close();
+    rmSync(workspace, { recursive: true, force: true });
   }
 });
 

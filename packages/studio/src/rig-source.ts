@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +33,7 @@ export interface RigLoadSuccess {
   source: RigSourceRef;
   bytes: number;
   schemaVersion: string;
+  sha256?: string;
 }
 
 export interface RigLoadFailure {
@@ -105,12 +107,14 @@ function parseRigFile(absolutePath: string, source: RigSourceRef): RigLoadResult
     return failure('INVALID_SCHEMA', `rig schemaVersion must be "${RIG_SCHEMA}"`);
   }
   const rigId = typeof parsed.id === 'string' && parsed.id.length > 0 ? parsed.id : source.id;
+  const sha256 = source.kind === 'path' ? createHash('sha256').update(buffer).digest('hex') : undefined;
   return {
     ok: true,
     rig: parsed,
     source: { ...source, id: rigId },
     bytes: buffer.byteLength,
     schemaVersion: RIG_SCHEMA,
+    ...(sha256 !== undefined ? { sha256 } : {}),
   };
 }
 
