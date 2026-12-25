@@ -118,6 +118,7 @@ Root `mcp_config.json` declares `mcpServers.studio` with `command: "node"` and `
 - `pxs_list_rigs` is an app-only helper (`visibility: ["app"]`) that lists built-in demo rigs and workspace rigs (optionally scanning a workspace-relative `dir`) for the studio library.
 - All views apply `rig.defaultOutfit` when present, support `composition: 'complete'` and `layered` outfits, optional equipment and VFX, and render without external network requests; the default first screen renders zero raw `<pre>` lines and no legacy `Live preview`, `Chat feedback is unavailable in this view.`, `#metadata` block or `LUT` labels.
 - Each `ui://` HTML resource stays under 250 KB with zero `https?://` external URLs and empty CSP arrays (`connectDomains: []`, `resourceDomains: []`); the root `pxs-gen` tarball stays under 40,000 B with no `mcp-studio` / `pxs-mcp-studio` files.
+- Migration note (removed legacy copy): the Wave 15 Pixel Atelier redesign removed the legacy inline buttons `Request redraw for this action` and `Integrate into project` and the legacy `Save Default Outfit` label; they are replaced by `Use in Project` with the `Refine…` composer and by `Save as Default Outfit`, and no longer appear in any view.
 - Non-UI MCP hosts receive plain-text fallback output; when no MCP App host is available the CLI fallback is the loopback Studio (`pxs-gen preview --bundle <file> [--dir <dir>]`, read-only unless `--slots-file` is passed) or the portless `pxs-gen preview --bundle <file> --out-html <file.html>`.
 
 ## Invariants
