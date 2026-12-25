@@ -455,8 +455,9 @@ A control appears only when the asset gives it something to do. No dead or disab
 ### Dirty state and conflict recovery (`file` view)
 
 - **Clean** (outfit equals `defaultOutfit`): a quiet hint, no save button.
-- **Dirty**: an accent dot lights up beside the status and `Save as Default Outfit` appears enabled as the primary action whenever the host grants write access and `outfit !== defaultOutfit` (including Base body). Selecting Base body immediately shows `Select an outfit first` / `请先选择装扮` in the save bar before any click; clicking Save then writes nothing and stays dirty, while a non-empty outfit saves and returns to clean.
-- **Conflict** (file changed on disk): the `conflict-banner` replaces the save bar. `Reload File` restores the file, clears the banner and shows a toast.
+- **Dirty**: an accent dot lights up beside the status and `Save as Default Outfit` appears enabled as the primary action whenever the host grants write access, `chosen !== ""` and `chosen !== savedDefault` (a different named outfit); clicking Save writes the named outfit and returns to clean.
+- **Base body** (`chosen === ""`): `defaultOutfit` stays a named outfit id and Base body is zero-write protected — `#dirty-dot` stays hidden, `#save-outfit` is hidden and disabled, and the save bar shows only the quiet secondary note `Base body cannot be saved as default` / `基础素体不可设为默认装扮`.
+- **Conflict** (file changed on disk): the `conflict-banner` replaces the save bar and any stale `#save-status` is cleared. `Reload File` restores the file, clears the banner and shows a toast.
 
 ### Co-pilot composer (`inline`, `aux_pane`)
 
