@@ -87,6 +87,10 @@ const EN_US = {
   frameOf: 'Frame {i} / {n}',
   defaultOutfitClean: 'Matches saved default outfit',
   dirtyOutfitLabel: 'Unsaved default outfit change',
+  selectOutfitFirst: 'Select an outfit first',
+  readOnlySaveHint: 'Host is read-only — cannot save',
+  timelineLabel: 'Frame timeline',
+  frameLabel: 'Frame {n}',
   saveDefaultOutfit: 'Save as Default Outfit',
   saving: 'Saving…',
   savedDefaultOutfit: 'Saved as default outfit',
@@ -181,6 +185,10 @@ const ZH_CN: Record<I18nKey, string> = {
   frameOf: '帧 {i} / {n}',
   defaultOutfitClean: '当前与默认装扮一致',
   dirtyOutfitLabel: '默认装扮尚未保存',
+  selectOutfitFirst: '请先选择装扮',
+  readOnlySaveHint: '宿主为只读，无法保存',
+  timelineLabel: '帧时间轴',
+  frameLabel: '第 {n} 帧',
   saveDefaultOutfit: '设为默认装扮',
   saving: '保存中…',
   savedDefaultOutfit: '已设为默认装扮',
@@ -342,7 +350,13 @@ export function rigDisplayTitle(options: {
     if (label && !isRawIdentifierLabel(label, rawRefs)) return label;
   }
   if (rawPath) {
-    const base = rawPath.split(/[\\/]/).pop() || rawPath;
+    const parts = rawPath.split(/[\\/]/).filter(Boolean);
+    const base = parts[parts.length - 1] || rawPath;
+    if (/^rig\.json$/i.test(base)) {
+      const parent = parts.length >= 2 ? parts[parts.length - 2]! : '';
+      const parentPretty = parent && parent !== '.' && parent !== '..' ? humanizeRigName(parent) : '';
+      if (parentPretty) return parentPretty;
+    }
     const pretty = humanizeRigName(base);
     if (pretty) return pretty;
   }

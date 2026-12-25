@@ -597,7 +597,7 @@
   const stageModel = UI.createStageModel({ theme: 'dark' });
   const codeDrawer = UI.createCodeDrawer();
   const detailsPopover = UI.createDetailsPopover();
-  const bridge = UI.createBridge({ idPrefix: 'pxs-studio', window: window });
+  const bridge = UI.createBridge({ window: window });
   let player = null;
   let lastFrame = { index: 0, count: 1 };
 
@@ -713,7 +713,7 @@
   function useInProjectMessage() {
     const input = codeInput();
     const rigId = UI.sanitizeIdentifier(input.id || input.rigId || DEFAULT_RIG_ID, 64) || DEFAULT_RIG_ID;
-    const relPath = UI.sanitizeIdentifier(UI.buildRelativeRigPath(input), 120);
+    const relPath = UI.buildRelativeRigPath(input);
     const action = UI.sanitizeIdentifier(input.action, 64) || 'idle';
     const dirPart = input.direction ? ' direction=' + UI.sanitizeIdentifier(input.direction, 16) : '';
     const palette = UI.sanitizeIdentifier(input.palette, 64) || 'original';
@@ -841,9 +841,10 @@
       button.type = 'button';
       button.className = 'timeline-frame';
       button.setAttribute('data-frame-index', String(index));
+      const frameLabel = t('frameLabel', { n: index + 1 });
       button.textContent = String(index + 1);
-      button.title = String(index + 1);
-      button.setAttribute('aria-label', 'Frame ' + (index + 1));
+      button.title = frameLabel;
+      button.setAttribute('aria-label', frameLabel);
       button.addEventListener('click', () => selectTimelineFrame(index));
       els.timeline.appendChild(button);
     }
@@ -1198,7 +1199,7 @@
     els.switcherBtn.setAttribute('aria-label', t('switchChar'));
     els.useInProject.textContent = t('useInProject');
     els.refineToggle.textContent = t('refine');
-    els.timeline.setAttribute('aria-label', t('frameOf', { i: lastFrame.index + 1, n: lastFrame.count }));
+    els.timeline.setAttribute('aria-label', t('timelineLabel'));
     els.prevFrame.setAttribute('aria-label', t('prevFrame'));
     els.prevFrame.title = t('prevFrame');
     els.step.setAttribute('aria-label', t('nextFrame'));
@@ -1231,6 +1232,13 @@
   function renderTimelineIfNeeded() {
     if (!player) return;
     if (els.timeline.children.length !== player.frameCount()) renderTimeline(player.frameCount());
+    else {
+      for (let index = 0; index < els.timeline.children.length; index++) {
+        const frameLabel = t('frameLabel', { n: index + 1 });
+        els.timeline.children[index].setAttribute('aria-label', frameLabel);
+        els.timeline.children[index].title = frameLabel;
+      }
+    }
     setTimelineActive(player.currentFrameIndex());
     els.frameLabel.textContent = t('frameOf', { i: player.currentFrameIndex() + 1, n: player.frameCount() });
   }
@@ -1357,7 +1365,12 @@
   }
 
   function entryDisplayLabel(entry) {
-    return UI.sanitizeIdentifier(entry.label || entry.id || entry.path, 80);
+    return UI.rigDisplayTitle({
+      entryLabel: entry.label,
+      entryPath: entry.kind === 'path' ? entry.path : undefined,
+      rigId: entry.kind === 'path' ? undefined : entry.id,
+      fallback: 'PXS Rig',
+    });
   }
 
   function currentRigTitle() {
@@ -1473,7 +1486,11 @@
         kind: 'path',
         id: typeof item.id === 'string' && item.id.length > 0 ? item.id : item.path,
         path: item.path,
-        label: typeof item.label === 'string' && item.label.length > 0 ? item.label : baseName,
+        label: UI.rigDisplayTitle({
+          entryLabel: typeof item.label === 'string' ? item.label : undefined,
+          entryPath: item.path,
+          fallback: baseName,
+        }),
         key: 'path:' + item.path,
       });
     }
@@ -1487,7 +1504,8 @@
     if (workspace) state.workspaceRigs = workspace;
     if (state.focusPath && !state.workspaceRigs.some((rig) => rig.path === state.focusPath)) {
       const baseName = state.focusPath.split('/').pop() || state.focusPath;
-      state.workspaceRigs = [{ kind: 'path', id: state.focusPath, path: state.focusPath, label: baseName, key: 'path:' + state.focusPath }, ...state.workspaceRigs];
+      const label = UI.rigDisplayTitle({ entryPath: state.focusPath, fallback: baseName });
+      state.workspaceRigs = [{ kind: 'path', id: state.focusPath, path: state.focusPath, label, key: 'path:' + state.focusPath }, ...state.workspaceRigs];
     }
     renderLibrary();
     pickSelection();
@@ -1881,7 +1899,7 @@
   sendSizeChanged();
 
   const appInfo = { name: 'pxs-studio', version: __PXS_VERSION__ };
-  bridge.initialize(appInfo.name, appInfo.version, ['aux_pane', 'global', 'fullscreen', 'inline', 'pip']).then((result) => {
+  bridge.initialize(appInfo.name, appInfo.version).then((result) => {
     state.hostCapabilities = bridge.hostCapabilities || (result && result.hostCapabilities) || {};
     applyHostContext(bridge.hostContext || {});
     state.handshakeDone = true;

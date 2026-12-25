@@ -451,7 +451,7 @@
     loaded: false,
   };
 
-  const bridge = UI.createBridge({ idPrefix: 'pxs-card', window: window });
+  const bridge = UI.createBridge({ window: window });
 
   function sendSizeChanged() {
     const rect = els.card && typeof els.card.getBoundingClientRect === 'function' ? els.card.getBoundingClientRect() : { width: 420, height: 360 };
@@ -518,7 +518,7 @@
   function useInProjectMessage() {
     const input = codeInput();
     const rigId = UI.sanitizeIdentifier(input.id || input.rigId || DEFAULT_RIG_ID, 64) || DEFAULT_RIG_ID;
-    const relPath = UI.sanitizeIdentifier(UI.buildRelativeRigPath(input), 120);
+    const relPath = UI.buildRelativeRigPath(input);
     const action = UI.sanitizeIdentifier(input.action, 64) || 'idle';
     const dirPart = input.direction ? ' direction=' + UI.sanitizeIdentifier(input.direction, 16) : '';
     const palette = UI.sanitizeIdentifier(input.palette, 64) || 'original';

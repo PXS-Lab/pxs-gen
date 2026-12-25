@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -857,6 +857,13 @@ function requestParams(harness: Harness, method: string): Record<string, unknown
   return harness.requests.filter((entry) => entry.method === method).map((entry) => entry.params);
 }
 
+function assertBoundedMessageIdentifiers(text: string): void {
+  for (const [field, max] of [['rigId', 64], ['action', 64], ['direction', 16], ['palette', 64], ['outfit', 64]] as const) {
+    const match = text.match(new RegExp(`(?:^|\\s)${field}=([^\\s]+)`));
+    if (match) assert.ok(match[1]!.length <= max, `${field} identifier must stay <= ${max} chars, got ${match[1]!.length}`);
+  }
+}
+
 function findHeldRequest(
   harness: Harness,
   method: string,
@@ -1107,15 +1114,19 @@ test('file-viewer reads base64 via resources/read and saves defaultOutfit only w
   const init = requestParams(harness, 'ui/initialize')[0]!;
   assert.equal(asRecord(init.appInfo).version, SERVER_VERSION);
 
-  // Switching back and forth between base and defaultOutfit toggles dirty state without writing.
+  // Selecting Base body is dirty relative to defaultOutfit but never enables an empty-string write.
   const outfitSelect = elements.get('outfit')!;
   outfitSelect.value = 'base';
   outfitSelect.dispatch('change');
   await harness.flush();
-  assert.equal(save.hidden, false, 'dirty writable save becomes visible');
-  assert.equal(save.disabled, false, 'dirty writable save activates');
+  assert.equal(save.hidden, true, 'base body save stays hidden');
+  assert.equal(save.disabled, true, 'base body save stays inactive');
   assert.equal(elements.get('dirty-dot')!.hidden, false);
   assert.equal(elements.get('dirty-label')!.textContent, 'Unsaved default outfit change');
+  save.dispatch('click');
+  await harness.flush();
+  assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0, 'base body click never writes');
+  assert.equal(elements.get('save-status')!.textContent, 'Select an outfit first');
   outfitSelect.value = 'adventurer_tunic';
   outfitSelect.dispatch('change');
   await harness.flush();
@@ -1169,6 +1180,7 @@ test('file-viewer reads base64 via resources/read and saves defaultOutfit only w
     assert.equal(gated.elements.get('dirty-dot')!.hidden, false, 'dirty indicator still shown when read-only');
     assert.equal(gated.elements.get('save-outfit')!.hidden, true);
     assert.equal(gated.elements.get('save-outfit')!.disabled, true);
+    assert.equal(gated.elements.get('save-status')!.textContent, 'Host is read-only — cannot save', 'read-only dirty explains why saving is unavailable');
     gated.elements.get('save-outfit')!.dispatch('click');
     await gated.flush();
     assert.equal(requestParams(gated, 'com.google.antigravity/resources/write').length, 0);
@@ -1239,9 +1251,12 @@ test('file-viewer Save aborts when the file changed on disk and recovers via Rel
   const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
   let reads = 0;
   const externalRig = { ...loadRig(SIDE_CHIBI_RIG_PATH), id: 'external_edit', defaultOutfit: 'adventurer_tunic' };
+  const initialRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  delete initialRig.defaultOutfit;
   const changedBlob = base64OfText(JSON.stringify(externalRig));
   const harness = await runFileViewer({
     hostContext: { 'com.google.antigravity/resources': { write: true } },
+    rig: initialRig,
     file,
     onRequest(method, params) {
       if (method === 'resources/read') {
@@ -1253,7 +1268,7 @@ test('file-viewer Save aborts when the file changed on disk and recovers via Rel
       return undefined;
     },
   });
-  harness.elements.get('outfit')!.value = 'base';
+  harness.elements.get('outfit')!.value = 'adventurer_tunic';
   harness.elements.get('outfit')!.dispatch('change');
   await harness.flush();
   const save = harness.elements.get('save-outfit')!;
@@ -1814,6 +1829,7 @@ test('file-viewer reuses one player when switching files', async () => {
 test('file-viewer ignores superseded read results and errors after rapid file switches', async () => {
   const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
   const cozyRig = loadRig(COZY_PILOT_RIG_PATH);
+  delete cozyRig.defaultOutfit;
   const fileA = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
   const fileB = { name: 'cozy.pxsrig', resourceUri: 'antigravity-file://uuid/cozy.pxsrig' };
   const fileRig = (uri: string): RigBundle => (uri === fileA.resourceUri ? sideRig : cozyRig);
@@ -1845,7 +1861,7 @@ test('file-viewer ignores superseded read results and errors after rapid file sw
 
   holdReads = false;
   assert.equal(harness.elements.get('save-outfit')!.disabled, true, 'cozy default outfit starts clean');
-  harness.elements.get('outfit')!.value = 'base';
+  harness.elements.get('outfit')!.value = 'cozy_tunic';
   harness.elements.get('outfit')!.dispatch('change');
   await harness.flush();
   harness.elements.get('save-outfit')!.dispatch('click');
@@ -1855,7 +1871,7 @@ test('file-viewer ignores superseded read results and errors after rapid file sw
   assert.equal(writes.length, 1);
   const written = JSON.parse(String(writes[0]!.text)) as RigBundle;
   assert.equal(written.id, 'cozy_48_pilot');
-  assert.equal(written.defaultOutfit, '');
+  assert.equal(written.defaultOutfit, 'cozy_tunic');
 
   holdReads = true;
   const errorHarness = await runFileViewer({
@@ -1967,7 +1983,7 @@ test('ui/message payloads bound rig-controlled identifiers and strip control cha
   for (const payload of previewMessages) {
     assert.ok(Array.isArray(payload.content));
     const text = String(asRecord((payload.content as unknown[])[0]).text);
-    assert.ok(text.length < 512, `preview message must stay short, got ${text.length}`);
+    assertBoundedMessageIdentifiers(text);
     assert.doesNotMatch(text, /[\u0000-\u001f]/);
   }
   const integrateText = String(asRecord((previewMessages[0]!.content as unknown[])[0]).text);
@@ -1994,7 +2010,7 @@ test('ui/message payloads bound rig-controlled identifiers and strip control cha
     assert.equal(payload.role, 'user');
     assert.ok(Array.isArray(payload.content));
     const text = String(asRecord((payload.content as unknown[])[0]).text);
-    assert.ok(text.length < 1024, `studio message must stay short, got ${text.length}`);
+    assertBoundedMessageIdentifiers(text);
     assert.doesNotMatch(text, /[\u0000-\u001f]/);
   }
 });
@@ -2203,7 +2219,8 @@ test('shared JSON-RPC bridge posts JSON-RPC 2.0 envelopes and keeps ui/message p
   const first = posted[0]!;
   assert.equal(first.jsonrpc, '2.0');
   assert.equal(first.method, 'tools/call');
-  assert.ok(first.id !== undefined);
+  assert.equal(typeof first.id, 'number', 'bridge request id is numeric');
+  assert.equal(first.id, 1);
   deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { id: 999999 } });
   deliver({ jsonrpc: '2.0', id: first.id, result: { ok: true } });
   assert.deepEqual(await pending, { ok: true });
@@ -2211,6 +2228,7 @@ test('shared JSON-RPC bridge posts JSON-RPC 2.0 envelopes and keeps ui/message p
   const msgPromise = bridge.sendMessage('Adjust palette contrast');
   const msgWire = posted[posted.length - 1]!;
   assert.equal(msgWire.method, 'ui/message');
+  assert.equal(msgWire.id, 2, 'bridge request ids auto-increment numerically');
   assert.deepEqual(msgWire.params, { role: 'user', content: [{ type: 'text', text: 'Adjust palette contrast' }] });
   assert.deepEqual(buildUserMessagePayload('x'), { role: 'user', content: [{ type: 'text', text: 'x' }] });
   deliver({ jsonrpc: '2.0', id: msgWire.id, result: { delivered: true } });
@@ -2218,6 +2236,7 @@ test('shared JSON-RPC bridge posts JSON-RPC 2.0 envelopes and keeps ui/message p
 
   const failPromise = bridge.request('ui/message', buildUserMessagePayload('fail'));
   const failWire = posted[posted.length - 1]!;
+  assert.equal(failWire.id, 3);
   deliver({ jsonrpc: '2.0', id: failWire.id, error: { code: -32603, message: 'Host denied message' } });
   await assert.rejects(failPromise, /Host denied message/);
 
@@ -2584,7 +2603,6 @@ test('Refine composer sends ui/message only after non-empty user text submission
 test('built ui:// resources inline PXSStudioUI + PXSPlayer globals, shared tokens CSS, and pass vm smoke checks', async () => {
   const views = await loadViews();
   for (const [html, label] of [[views.previewCard, 'preview-card'], [views.studio, 'studio'], [views.fileViewer, 'file-viewer']] as const) {
-    assert.match(html, /<style id="pxs-atelier-shared">/);
     const styleMatch = html.match(/<style id="pxs-atelier-shared">([\s\S]*?)<\/style>/)!;
     assert.doesNotMatch(styleMatch[1]!, /#6d28d9|#a78bfa|transition\s*:\s*all\b/i);
     assert.ok(Buffer.byteLength(html, 'utf8') < 250 * 1024);
@@ -2979,7 +2997,6 @@ test('studio.html ships Pixel Atelier noise-free first paint under size and bran
   assert.doesNotMatch(withoutScripts, /\bLUT\b/, 'no LUT label in studio markup or CSS');
   assert.match(html, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(html, /:focus-visible/);
-  assert.match(html, /<style id="pxs-atelier-shared">/);
 
   const harness = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'aux_pane' } });
   const app = harness.elements.get('app')!;
@@ -3513,7 +3530,6 @@ test('file-viewer.html ships Pixel Atelier quick-look without legacy noise, purp
   assert.doesNotMatch(viewScript, /\/api\/rigs\//, 'view script never constructs server API rig paths');
   assert.match(html, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(html, /:focus-visible/);
-  assert.match(html, /<style id="pxs-atelier-shared">/);
 
   const harness = await runFileViewer({
     hostContext: { theme: 'dark', 'com.google.antigravity/resources': { write: true } },
@@ -3616,6 +3632,7 @@ test('file-viewer Reload File surfaces real validation failure text and keeps co
     onRequest(method, params) {
       if (method === 'resources/read') {
         const base = loadRig(SIDE_CHIBI_RIG_PATH);
+        delete base.defaultOutfit;
         const payload = mode === 'bad-schema'
           ? { ...base, schemaVersion: 'corrupted/9' }
           : mode === 'external'
@@ -3627,7 +3644,7 @@ test('file-viewer Reload File surfaces real validation failure text and keeps co
     },
   });
   mode = 'external';
-  harness.elements.get('outfit')!.value = 'base';
+  harness.elements.get('outfit')!.value = 'adventurer_tunic';
   harness.elements.get('outfit')!.dispatch('change');
   await harness.flush();
   harness.elements.get('save-outfit')!.dispatch('click');
@@ -3735,6 +3752,7 @@ test('file-viewer switches zh-CN/en-US from hostContext, navigator, and host-con
       if (method === 'resources/read') {
         diskVersion++;
         const rig = loadRig(SIDE_CHIBI_RIG_PATH);
+        delete rig.defaultOutfit;
         const text = diskVersion === 1 ? JSON.stringify(rig) : JSON.stringify({ ...rig, id: 'external_zh' });
         return { result: { contents: [{ uri: params.uri, mimeType: 'application/octet-stream', blob: base64OfText(text) }] } };
       }
@@ -3742,7 +3760,7 @@ test('file-viewer switches zh-CN/en-US from hostContext, navigator, and host-con
     },
   });
   const ze = zh.elements;
-  ze.get('outfit')!.value = 'base';
+  ze.get('outfit')!.value = 'adventurer_tunic';
   ze.get('outfit')!.dispatch('change');
   await zh.flush();
   assert.equal(ze.get('save-outfit')!.textContent, '设为默认装扮');
@@ -3897,4 +3915,188 @@ test('T6 inline, global, and workspace top-bar titles are friendly while Details
   });
   const wsTitle = workspaceNoLabel.elements.get('app-title')!.textContent;
   assert.ok(!wsTitle.includes('/') && !wsTitle.endsWith('.pxsrig'), `workspace title must be friendly: ${wsTitle}`);
+});
+
+test('T7 workspace <dir>/rig.json library rows show distinct friendly labels with identifying tooltips', async () => {
+  assert.equal(
+    rigDisplayTitle({ entryPath: 'packages/workspace/rigs/side_chibi_64_mvp/rig.json', rigId: 'side_chibi_64_mvp' }),
+    'Side Chibi 64 Mvp',
+  );
+  assert.equal(
+    rigDisplayTitle({ entryLabel: 'Custom Shiba', entryPath: 'packages/workspace/rigs/quad_pet_64_shiba/rig.json', rigId: 'quad_pet_64_shiba' }),
+    'Custom Shiba',
+  );
+
+  const rigRoot = join(REPO_ROOT, 'packages', 'workspace', 'rigs');
+  const names = readdirSync(rigRoot).filter((name) => !name.startsWith('.')).sort();
+  assert.equal(names.length, 8);
+  const workspaceRigs = names.map((name) => ({ id: name, path: `packages/workspace/rigs/${name}/rig.json` }));
+  const harness = await runStudio({
+    hostContext: { displayMode: 'global', theme: 'dark' },
+    builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true }],
+    workspaceRigs,
+    onRequest(method, params) {
+      if (method === 'tools/call' && params.name === 'pxs_read_rig') {
+        const args = asRecord(params.arguments);
+        if (typeof args.path === 'string') {
+          return {
+            result: {
+              content: [{ type: 'text', text: 'ok' }],
+              structuredContent: { rig: loadRig(SIDE_CHIBI_RIG_PATH), source: { kind: 'path', id: args.path, path: args.path } },
+            },
+          };
+        }
+      }
+      return undefined;
+    },
+  });
+
+  const rows = harness.elements.get('workspace-list')!.children.filter((el) => el.tagName === 'BUTTON');
+  assert.equal(rows.length, 8, 'workspace library renders 8 rig rows');
+  const labels = rows.map((btn) => {
+    const nameSpan = btn.children.find((child) => child.className.includes('rig-item-name'))!;
+    return nameSpan.textContent;
+  });
+  assert.equal(new Set(labels).size, 8, `all 8 workspace labels must be distinct, got ${JSON.stringify(labels)}`);
+  for (let i = 0; i < rows.length; i++) {
+    const label = labels[i]!;
+    assert.notEqual(label, 'rig.json');
+    assert.notEqual(label, 'Rig');
+    assert.ok(!label.endsWith('.json'), `label must not be a filename: ${label}`);
+    assert.ok(rows[i]!.title.endsWith(`/rig.json`) && rows[i]!.title.includes(`/${names[i]}/`), `tooltip identifies file: ${rows[i]!.title}`);
+  }
+  assert.ok(labels.includes('Side Chibi 64 Mvp'));
+  assert.ok(labels.includes('Quad Pet 64 Shiba'));
+
+  const shibaIndex = names.indexOf('quad_pet_64_shiba');
+  rows[shibaIndex]!.dispatch('click');
+  await harness.flush();
+  assert.equal(harness.elements.get('app-title')!.textContent, 'Quad Pet 64 Shiba');
+});
+
+test('T7 Use in Project keeps >117-char workspace paths complete and identical to Get Code', async () => {
+  const longRelPath = 'public/rigs/' + 'deep_workspace_character_variants/'.repeat(4) + 'city_ranger_outfit.pxsrig';
+  assert.ok(longRelPath.length > 117, `fixture path must exceed 117 chars, got ${longRelPath.length}`);
+  const expectedPath = './' + longRelPath;
+  const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
+
+  const preview = await runPreview({
+    rig: sideRig,
+    source: { kind: 'path', id: longRelPath, path: longRelPath, label: 'City Ranger' },
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'inline' },
+  });
+  assert.equal(preview.elements.get('code-path')!.textContent, expectedPath);
+  preview.elements.get('use-in-project')!.dispatch('click');
+  await preview.flush();
+  const previewText = String(asRecord((requestParams(preview, 'ui/message')[0]!.content as unknown[])[0]).text);
+  assert.ok(previewText.includes(` path=${expectedPath} `), `preview path= must be complete: ${previewText}`);
+  assert.ok(previewText.includes(`src="${expectedPath}"`), `preview src= must be complete: ${previewText}`);
+
+  const studio = await runStudio({
+    rig: sideRig,
+    workspaceRigs: [{ id: 'city_ranger_long', path: longRelPath }],
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane' },
+    onRequest(method, params) {
+      if (method === 'tools/call' && params.name === 'pxs_read_rig') {
+        const args = asRecord(params.arguments);
+        if (typeof args.path === 'string') {
+          return {
+            result: {
+              content: [{ type: 'text', text: 'ok' }],
+              structuredContent: { rig: sideRig, source: { kind: 'path', id: args.path, path: args.path } },
+            },
+          };
+        }
+      }
+      return undefined;
+    },
+  });
+  const workspaceButton = studio.elements.get('workspace-list')!.children.find((el) => el.tagName === 'BUTTON')!;
+  workspaceButton.dispatch('click');
+  await studio.flush();
+  assert.equal(studio.elements.get('code-path')!.textContent, expectedPath);
+  studio.elements.get('use-in-project')!.dispatch('click');
+  await studio.flush();
+  const studioText = String(asRecord((requestParams(studio, 'ui/message')[0]!.content as unknown[])[0]).text);
+  assert.ok(studioText.includes(` path=${expectedPath} `), `studio path= must be complete: ${studioText}`);
+  assert.ok(studioText.includes(`src="${expectedPath}"`), `studio src= must be complete: ${studioText}`);
+});
+
+test('T7 File Viewer blocks Base body save with localized message and explains read-only dirty state', async () => {
+  const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
+
+  const writableZh = await runFileViewer({
+    hostContext: { locale: 'zh-CN', 'com.google.antigravity/resources': { write: true } },
+    file,
+  });
+  writableZh.elements.get('outfit')!.value = 'base';
+  writableZh.elements.get('outfit')!.dispatch('change');
+  await writableZh.flush();
+  const zhSave = writableZh.elements.get('save-outfit')!;
+  assert.equal(zhSave.hidden, true, 'base body save is hidden');
+  assert.equal(zhSave.disabled, true, 'base body save is disabled');
+  zhSave.dispatch('click');
+  await writableZh.flush();
+  assert.equal(requestParams(writableZh, 'com.google.antigravity/resources/write').length, 0);
+  assert.equal(writableZh.elements.get('save-status')!.textContent, '请先选择装扮');
+
+  const writableEn = await runFileViewer({
+    hostContext: { locale: 'en-US', 'com.google.antigravity/resources': { write: true } },
+    file,
+  });
+  writableEn.elements.get('outfit')!.value = 'base';
+  writableEn.elements.get('outfit')!.dispatch('change');
+  await writableEn.flush();
+  writableEn.elements.get('save-outfit')!.dispatch('click');
+  await writableEn.flush();
+  assert.equal(requestParams(writableEn, 'com.google.antigravity/resources/write').length, 0);
+  assert.equal(writableEn.elements.get('save-status')!.textContent, 'Select an outfit first');
+
+  for (const [locale, expectedHint] of [['en-US', 'Host is read-only — cannot save'], ['zh-CN', '宿主为只读，无法保存']] as const) {
+    const readOnly = await runFileViewer({ hostContext: { locale }, file });
+    readOnly.elements.get('outfit')!.value = 'base';
+    readOnly.elements.get('outfit')!.dispatch('change');
+    await readOnly.flush();
+    assert.equal(readOnly.elements.get('dirty-dot')!.hidden, false);
+    assert.equal(readOnly.elements.get('save-outfit')!.hidden, true);
+    assert.equal(readOnly.elements.get('save-outfit')!.disabled, true);
+    assert.equal(readOnly.elements.get('save-status')!.textContent, expectedHint);
+    readOnly.elements.get('save-outfit')!.dispatch('click');
+    await readOnly.flush();
+    assert.equal(requestParams(readOnly, 'com.google.antigravity/resources/write').length, 0);
+  }
+});
+
+test('T7 views send numeric JSON-RPC ids and baseline availableDisplayModes', async () => {
+  const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
+  const harnesses = [
+    await runPreview({ hostContext: { displayMode: 'inline' } }),
+    await runStudio({ hostContext: { displayMode: 'aux_pane' } }),
+    await runFileViewer({ hostContext: { displayMode: 'inline' }, file }),
+  ];
+  for (const harness of harnesses) {
+    const ids = harness.posted.map((entry) => entry.message.id).filter((id) => id !== undefined);
+    assert.ok(ids.length >= 2);
+    for (const id of ids) assert.equal(typeof id, 'number', `request id must be numeric, got ${String(id)}`);
+    assert.deepEqual(ids, ids.map((_, index) => index + 1), 'request ids auto-increment from 1');
+    const init = requestParams(harness, 'ui/initialize')[0]!;
+    assert.deepEqual(Array.from(asRecord(init.appCapabilities).availableDisplayModes as unknown[]), ['inline', 'fullscreen', 'pip']);
+  }
+});
+
+test('T7 studio timeline aria-label names the timeline and per-frame labels localize', async () => {
+  const harness = await runStudio({ hostContext: { displayMode: 'aux_pane', locale: 'en-US' } });
+  const timeline = harness.elements.get('timeline')!;
+  assert.ok(timeline.children.length > 0);
+  assert.equal(timeline.getAttribute('aria-label'), 'Frame timeline');
+  assert.equal(timeline.children[0]!.getAttribute('aria-label'), 'Frame 1');
+  assert.equal(timeline.children[1]!.getAttribute('aria-label'), 'Frame 2');
+
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'zh-CN' } });
+  await harness.flush();
+  assert.equal(timeline.getAttribute('aria-label'), '帧时间轴');
+  assert.equal(timeline.children[0]!.getAttribute('aria-label'), '第 1 帧');
+  assert.equal(timeline.children[1]!.getAttribute('aria-label'), '第 2 帧');
 });

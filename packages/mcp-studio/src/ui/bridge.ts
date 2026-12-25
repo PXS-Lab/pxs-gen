@@ -54,7 +54,6 @@ export interface BridgeWindowLike {
 export interface JsonRpcBridgeOptions {
   window?: BridgeWindowLike | null;
   postMessage?: (message: Record<string, unknown>) => void;
-  idPrefix?: string;
   timeoutMs?: number;
   setTimer?: (callback: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -67,7 +66,6 @@ export class JsonRpcBridge {
   private readonly handlers = new Map<string, Set<NotificationHandler>>();
   private readonly win: BridgeWindowLike | null;
   private readonly postFn?: (message: Record<string, unknown>) => void;
-  private readonly idPrefix: string;
   private readonly timeoutMs: number;
   private readonly setTimer: (callback: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
@@ -84,7 +82,6 @@ export class JsonRpcBridge {
       ? options.window
       : (typeof window !== 'undefined' ? (window as unknown as BridgeWindowLike) : null);
     this.postFn = options.postMessage;
-    this.idPrefix = options.idPrefix || 'pxs';
     this.timeoutMs = typeof options.timeoutMs === 'number' && options.timeoutMs > 0 ? options.timeoutMs : 15000;
     const globalSetTimeout = typeof setTimeout === 'function' ? setTimeout : undefined;
     const globalClearTimeout = typeof clearTimeout === 'function' ? clearTimeout : undefined;
@@ -145,7 +142,7 @@ export class JsonRpcBridge {
 
   request<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T> {
     if (this.closed) return Promise.reject(new Error('Bridge is closed'));
-    const id = `${this.idPrefix}-${++this.seq}`;
+    const id = ++this.seq;
     return new Promise<T>((resolve, reject) => {
       const timeout = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : this.timeoutMs;
       const timer = this.setTimer(() => {
