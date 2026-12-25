@@ -286,7 +286,7 @@ Level 1 pairs with `rounded.lg`; the toast pairs with `rounded.pill`. The modal 
 
 ## Components
 
-Component tokens are defined in the frontmatter `components:` map. They are the same thirteen components as DESIGN.md and reference the dark `colors.*` values. Sizes, states, focus, capability gating and the dirty-state and conflict flows follow the rules in DESIGN.md.
+Component tokens are defined in the frontmatter `components:` map. They are the same thirteen components as DESIGN.md and reference the dark `colors.*` values. Sizes, states, focus, capability gating and the dirty-state and conflict flows follow the rules in DESIGN.md, including the save-bar rule that any dirty `outfit !== defaultOutfit` (including Base body) shows `Save as Default Outfit` enabled on writable hosts with the immediate `Select an outfit first` / `请先选择装扮` hint on Base body and zero writes on Base body save.
 
 On dark surfaces the `warn` fill equals the accent hue and `accent-soft` is the only selected-state fill; keep the two meanings apart by pairing a warning with its icon.
 

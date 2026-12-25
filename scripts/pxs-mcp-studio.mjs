@@ -777,7 +777,7 @@ globalThis.PXSPlayer = PXSStudioUI;
     els.dirtyDot.hidden = !dirty;
     els.dirtyLabel.textContent = dirty ? t('dirtyOutfitLabel') : t('defaultOutfitClean');
     const chosen = loadedOk && player ? normalizeOutfit(player.resolvedOutfit()) : '';
-    const canSave = loadedOk && !state.conflict && state.writeCapable && dirty && chosen !== '';
+    const canSave = loadedOk && !state.conflict && state.writeCapable && dirty;
     els.save.hidden = !canSave;
     els.save.disabled = !canSave || state.saving;
     els.save.textContent = state.saving ? t('saving') : t('saveDefaultOutfit');
@@ -787,6 +787,13 @@ globalThis.PXSPlayer = PXSStudioUI;
     } else if (els.saveStatus.dataset.readOnlyHint) {
       els.saveStatus.textContent = '';
       delete els.saveStatus.dataset.readOnlyHint;
+    }
+    if (dirty && chosen === '' && state.writeCapable && !state.conflict) {
+      els.saveStatus.textContent = t('selectOutfitFirst');
+      els.saveStatus.dataset.outfitHint = '1';
+    } else if (els.saveStatus.dataset.outfitHint) {
+      els.saveStatus.textContent = '';
+      delete els.saveStatus.dataset.outfitHint;
     }
   }
 
@@ -1866,17 +1873,20 @@ globalThis.PXSPlayer = PXSStudioUI;
   .headgear-reason { flex-basis: 100%; font-size: 11px; color: var(--ink-2); }
 
   .inline-footer {
+    position: relative;
+    flex-shrink: 0;
     padding: 8px 12px;
     display: flex;
     flex-direction: column;
     gap: 8px;
   }
-  .copilot-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .copilot-actions .pxs-btn { height: 28px; }
-  .copilot-actions .layer-row { margin-left: auto; }
-  #feedback-status { font-size: 11px; color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
-  .refine-composer { display: flex; flex-direction: column; gap: 4px; }
-  .refine-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  .copilot-actions { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; min-height: 28px; }
+  .copilot-actions .pxs-btn { height: 28px; flex-shrink: 0; padding: 0 9px; }
+  .copilot-actions .layer-row { margin-left: auto; flex-shrink: 0; flex-wrap: nowrap; gap: 3px; }
+  .copilot-actions .layer-pill { padding: 0 6px; }
+  #feedback-status { font-size: 11px; color: var(--ink-2); min-width: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .refine-composer { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 8px); z-index: 20; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .refine-chips { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; }
   .refine-chip { height: 28px; font-size: 11px; transition: background-color var(--dur-cell) var(--ease), color var(--dur-cell) var(--ease), border-color var(--dur-cell) var(--ease); }
   .refine-input-row { display: flex; align-items: center; gap: 4px; }
   #refine-input { flex: 1 1 auto; min-width: 0; }
@@ -2151,7 +2161,7 @@ globalThis.PXSPlayer = PXSStudioUI;
   </div>
 
   <footer class="inline-footer">
-    <div id="refine-composer" class="refine-composer" hidden>
+    <div id="refine-composer" class="pxs-popover refine-composer" hidden>
       <div id="refine-tags" class="refine-chips" role="group">
         <button id="refine-tag-silhouette" type="button" class="pxs-pill refine-chip" data-tag="silhouette" aria-pressed="false">Silhouette</button>
         <button id="refine-tag-motion" type="button" class="pxs-pill refine-chip" data-tag="motion" aria-pressed="false">Motion</button>
@@ -2391,10 +2401,15 @@ globalThis.PXSPlayer = PXSStudioUI;
 
   function refineContext() {
     const rigId = state.rig && state.rig.id ? UI.sanitizeIdentifier(state.rig.id, 80) : DEFAULT_RIG_ID;
+    const rigLabel = UI.rigDisplayTitle({
+      source: state.source,
+      path: state.source && typeof state.source.path === 'string' ? state.source.path : (state.fileName || undefined),
+      rigId: state.rig && state.rig.id,
+      fallback: rigId,
+    });
     return {
-      rigLabel: state.fileName || rigId,
+      rigLabel: rigLabel || rigId,
       rigId,
-      fileName: state.fileName || undefined,
       action: state.actionName || 'idle',
       direction: state.directionKey || undefined,
       palette: state.lut || 'original',
@@ -2429,6 +2444,11 @@ globalThis.PXSPlayer = PXSStudioUI;
     return bridge.request('ui/message', UI.buildUserMessagePayload(text));
   }
 
+  function setFeedback(text) {
+    els.feedbackStatus.textContent = text;
+    els.feedbackStatus.title = text;
+  }
+
   const sentLabel = () => (i18n.locale === 'zh-CN' ? '已发送到对话' : 'Sent to chat.');
   const sendingLabel = () => (i18n.locale === 'zh-CN' ? '发送中…' : 'Sending…');
   const failLabel = (error) => {
@@ -2440,12 +2460,12 @@ globalThis.PXSPlayer = PXSStudioUI;
     if (!state.canMessage || state.sending || !text) return;
     state.sending = true;
     updateChatAvailability();
-    els.feedbackStatus.textContent = sendingLabel();
+    setFeedback(sendingLabel());
     try {
       await sendUiMessage(text);
-      els.feedbackStatus.textContent = sentLabel();
+      setFeedback(sentLabel());
     } catch (error) {
-      els.feedbackStatus.textContent = failLabel(error);
+      setFeedback(failLabel(error));
     } finally {
       state.sending = false;
       updateChatAvailability();
@@ -2473,12 +2493,12 @@ globalThis.PXSPlayer = PXSStudioUI;
     els.refineInput.classList.toggle('invalid', false);
     state.sending = true;
     updateChatAvailability();
-    els.feedbackStatus.textContent = sendingLabel();
+    setFeedback(sendingLabel());
     try {
       await composer.submit(context);
-      els.feedbackStatus.textContent = sentLabel();
+      setFeedback(sentLabel());
     } catch (error) {
-      els.feedbackStatus.textContent = failLabel(error);
+      setFeedback(failLabel(error));
     } finally {
       state.sending = false;
       updateChatAvailability();
@@ -4136,9 +4156,8 @@ globalThis.PXSPlayer = PXSStudioUI;
   function refineContext() {
     const rigId = state.rig && state.rig.id ? UI.sanitizeIdentifier(state.rig.id, 80) : DEFAULT_RIG_ID;
     return {
-      rigLabel: state.activeEntry && state.activeEntry.label ? state.activeEntry.label : rigId,
+      rigLabel: currentRigTitle(),
       rigId,
-      fileName: state.activeEntry && state.activeEntry.kind === 'path' ? String(state.activeEntry.path).split('/').pop() : undefined,
       action: state.actionName || 'idle',
       direction: state.directionKey || undefined,
       palette: state.lut || 'original',

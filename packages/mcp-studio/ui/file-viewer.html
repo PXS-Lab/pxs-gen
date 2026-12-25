@@ -587,7 +587,7 @@
     els.dirtyDot.hidden = !dirty;
     els.dirtyLabel.textContent = dirty ? t('dirtyOutfitLabel') : t('defaultOutfitClean');
     const chosen = loadedOk && player ? normalizeOutfit(player.resolvedOutfit()) : '';
-    const canSave = loadedOk && !state.conflict && state.writeCapable && dirty && chosen !== '';
+    const canSave = loadedOk && !state.conflict && state.writeCapable && dirty;
     els.save.hidden = !canSave;
     els.save.disabled = !canSave || state.saving;
     els.save.textContent = state.saving ? t('saving') : t('saveDefaultOutfit');
@@ -597,6 +597,13 @@
     } else if (els.saveStatus.dataset.readOnlyHint) {
       els.saveStatus.textContent = '';
       delete els.saveStatus.dataset.readOnlyHint;
+    }
+    if (dirty && chosen === '' && state.writeCapable && !state.conflict) {
+      els.saveStatus.textContent = t('selectOutfitFirst');
+      els.saveStatus.dataset.outfitHint = '1';
+    } else if (els.saveStatus.dataset.outfitHint) {
+      els.saveStatus.textContent = '';
+      delete els.saveStatus.dataset.outfitHint;
     }
   }
 

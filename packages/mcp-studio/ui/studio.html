@@ -700,9 +700,8 @@
   function refineContext() {
     const rigId = state.rig && state.rig.id ? UI.sanitizeIdentifier(state.rig.id, 80) : DEFAULT_RIG_ID;
     return {
-      rigLabel: state.activeEntry && state.activeEntry.label ? state.activeEntry.label : rigId,
+      rigLabel: currentRigTitle(),
       rigId,
-      fileName: state.activeEntry && state.activeEntry.kind === 'path' ? String(state.activeEntry.path).split('/').pop() : undefined,
       action: state.actionName || 'idle',
       direction: state.directionKey || undefined,
       palette: state.lut || 'original',

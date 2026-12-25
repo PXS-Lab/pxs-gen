@@ -1114,24 +1114,27 @@ test('file-viewer reads base64 via resources/read and saves defaultOutfit only w
   const init = requestParams(harness, 'ui/initialize')[0]!;
   assert.equal(asRecord(init.appInfo).version, SERVER_VERSION);
 
-  // Selecting Base body is dirty relative to defaultOutfit but never enables an empty-string write.
+  // Selecting Base body is dirty: save stays visible+active with an immediate hint, and clicking never writes.
   const outfitSelect = elements.get('outfit')!;
   outfitSelect.value = 'base';
   outfitSelect.dispatch('change');
   await harness.flush();
-  assert.equal(save.hidden, true, 'base body save stays hidden');
-  assert.equal(save.disabled, true, 'base body save stays inactive');
+  assert.equal(save.hidden, false, 'base body save button stays visible');
+  assert.equal(save.disabled, false, 'base body save button is active');
+  assert.equal(elements.get('save-status')!.textContent, 'Select an outfit first', 'base body hint appears before click');
   assert.equal(elements.get('dirty-dot')!.hidden, false);
   assert.equal(elements.get('dirty-label')!.textContent, 'Unsaved default outfit change');
   save.dispatch('click');
   await harness.flush();
   assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0, 'base body click never writes');
   assert.equal(elements.get('save-status')!.textContent, 'Select an outfit first');
+  assert.equal(save.disabled, false, 'base body stays dirty and save stays active after blocked click');
   outfitSelect.value = 'adventurer_tunic';
   outfitSelect.dispatch('change');
   await harness.flush();
   assert.equal(save.hidden, true, 'returning to defaultOutfit returns to clean');
   assert.equal(save.disabled, true);
+  assert.equal(elements.get('save-status')!.textContent, '', 'returning to clean clears the outfit hint');
   save.dispatch('click');
   await harness.flush();
   assert.equal(requestParams(harness, 'com.google.antigravity/resources/write').length, 0, 'clean save click never writes');
@@ -2977,6 +2980,18 @@ test('inline keyboard shortcuts Space/Arrows/F/Esc work and ignore text input fo
   assert.equal(elements.get('play')!.textContent, 'Play', 'step left left playback paused');
   harness.dispatchKey(' ', { target: elements.get('refine-input')! });
   assert.equal(elements.get('play')!.textContent, 'Play', 'Space in text input does not toggle playback');
+  for (const key of ['f', 'F']) {
+    harness.dispatchKey(key, { target: elements.get('refine-input')! });
+    assert.equal(elements.get('flip')!.getAttribute('aria-pressed'), 'false', `${key} in text input does not flip`);
+  }
+  harness.dispatchKey('ArrowRight', { target: elements.get('refine-input')! });
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 1 / 4', 'ArrowRight in text input does not step frame');
+  harness.dispatchKey('ArrowLeft', { target: elements.get('refine-input')! });
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 1 / 4', 'ArrowLeft in text input does not step frame');
+  const backdropBeforeB = elements.get('stage')!.getAttribute('data-backdrop');
+  harness.dispatchKey('b', { target: elements.get('refine-input')! });
+  harness.dispatchKey('B', { target: elements.get('refine-input')! });
+  assert.equal(elements.get('stage')!.getAttribute('data-backdrop'), backdropBeforeB, 'B in text input does not change backdrop');
   harness.dispatchKey('Escape', { target: elements.get('refine-input')! });
   assert.equal(elements.get('refine-composer')!.hidden, true);
 });
@@ -4024,35 +4039,74 @@ test('T7 Use in Project keeps >117-char workspace paths complete and identical t
   assert.ok(studioText.includes(`src="${expectedPath}"`), `studio src= must be complete: ${studioText}`);
 });
 
-test('T7 File Viewer blocks Base body save with localized message and explains read-only dirty state', async () => {
+test('T8 File Viewer Base body save is active with immediate localized hint and zero writes; read-only stays gated', async () => {
   const file = { name: 'hero.pxsrig', resourceUri: 'antigravity-file://uuid/hero.pxsrig' };
 
-  const writableZh = await runFileViewer({
-    hostContext: { locale: 'zh-CN', 'com.google.antigravity/resources': { write: true } },
-    file,
-  });
-  writableZh.elements.get('outfit')!.value = 'base';
-  writableZh.elements.get('outfit')!.dispatch('change');
-  await writableZh.flush();
-  const zhSave = writableZh.elements.get('save-outfit')!;
-  assert.equal(zhSave.hidden, true, 'base body save is hidden');
-  assert.equal(zhSave.disabled, true, 'base body save is disabled');
-  zhSave.dispatch('click');
-  await writableZh.flush();
-  assert.equal(requestParams(writableZh, 'com.google.antigravity/resources/write').length, 0);
-  assert.equal(writableZh.elements.get('save-status')!.textContent, '请先选择装扮');
+  for (const [locale, expectedHint] of [['zh-CN', '请先选择装扮'], ['en-US', 'Select an outfit first']] as const) {
+    const writable = await runFileViewer({
+      hostContext: { locale, 'com.google.antigravity/resources': { write: true } },
+      file,
+    });
+    const saveBtn = writable.elements.get('save-outfit')!;
+    assert.equal(saveBtn.hidden, true, 'clean outfit hides save');
+    writable.elements.get('outfit')!.value = 'base';
+    writable.elements.get('outfit')!.dispatch('change');
+    await writable.flush();
+    assert.equal(saveBtn.hidden, false, `${locale} base body save button is visible`);
+    assert.equal(saveBtn.disabled, false, `${locale} base body save button is active`);
+    assert.equal(writable.elements.get('save-status')!.textContent, expectedHint, `${locale} hint appears immediately before click`);
+    assert.equal(writable.elements.get('dirty-dot')!.hidden, false);
+    saveBtn.dispatch('click');
+    await writable.flush();
+    assert.equal(requestParams(writable, 'com.google.antigravity/resources/write').length, 0, `${locale} base body click writes nothing`);
+    assert.equal(writable.elements.get('save-status')!.textContent, expectedHint, `${locale} hint stays after blocked click`);
+    assert.equal(writable.elements.get('dirty-dot')!.hidden, false, `${locale} stays dirty after blocked click`);
+    assert.equal(saveBtn.hidden, false);
+    assert.equal(saveBtn.disabled, false);
 
-  const writableEn = await runFileViewer({
+    // Switching to a non-empty outfit clears the hint and saves normally.
+    writable.elements.get('outfit')!.value = 'adventurer_tunic';
+    writable.elements.get('outfit')!.dispatch('change');
+    await writable.flush();
+    assert.equal(writable.elements.get('save-status')!.textContent, '', 'leaving base body clears outfit hint');
+    assert.equal(saveBtn.hidden, true, 'adventurer_tunic is defaultOutfit so view returns to clean');
+
+    writable.elements.get('outfit')!.value = 'base';
+    writable.elements.get('outfit')!.dispatch('change');
+    await writable.flush();
+    writable.deliver({
+      jsonrpc: '2.0',
+      method: 'ui/notifications/host-context-changed',
+      params: { locale: locale === 'zh-CN' ? 'en-US' : 'zh-CN', 'com.google.antigravity/resources': { write: true } },
+    });
+    await writable.flush();
+    assert.equal(
+      writable.elements.get('save-status')!.textContent,
+      locale === 'zh-CN' ? 'Select an outfit first' : '请先选择装扮',
+      'base body hint re-localizes on host-context-changed',
+    );
+  }
+
+  const rigNoDefault = loadRig(SIDE_CHIBI_RIG_PATH);
+  delete rigNoDefault.defaultOutfit;
+  const noDefault = await runFileViewer({
+    rig: rigNoDefault,
     hostContext: { locale: 'en-US', 'com.google.antigravity/resources': { write: true } },
     file,
   });
-  writableEn.elements.get('outfit')!.value = 'base';
-  writableEn.elements.get('outfit')!.dispatch('change');
-  await writableEn.flush();
-  writableEn.elements.get('save-outfit')!.dispatch('click');
-  await writableEn.flush();
-  assert.equal(requestParams(writableEn, 'com.google.antigravity/resources/write').length, 0);
-  assert.equal(writableEn.elements.get('save-status')!.textContent, 'Select an outfit first');
+  assert.equal(noDefault.elements.get('outfit')!.value, 'base');
+  assert.equal(noDefault.elements.get('save-outfit')!.hidden, true, 'base equals missing defaultOutfit so initial state is clean');
+  noDefault.elements.get('outfit')!.value = 'adventurer_tunic';
+  noDefault.elements.get('outfit')!.dispatch('change');
+  await noDefault.flush();
+  assert.equal(noDefault.elements.get('save-status')!.textContent, '');
+  assert.equal(noDefault.elements.get('save-outfit')!.hidden, false);
+  assert.equal(noDefault.elements.get('save-outfit')!.disabled, false);
+  noDefault.elements.get('save-outfit')!.dispatch('click');
+  await noDefault.flush();
+  const nonEmptyWrites = requestParams(noDefault, 'com.google.antigravity/resources/write');
+  assert.equal(nonEmptyWrites.length, 1, 'non-empty outfit save writes once');
+  assert.equal((JSON.parse(String(nonEmptyWrites[0]!.text)) as RigBundle).defaultOutfit, 'adventurer_tunic');
 
   for (const [locale, expectedHint] of [['en-US', 'Host is read-only — cannot save'], ['zh-CN', '宿主为只读，无法保存']] as const) {
     const readOnly = await runFileViewer({ hostContext: { locale }, file });
@@ -4099,4 +4153,99 @@ test('T7 studio timeline aria-label names the timeline and per-frame labels loca
   assert.equal(timeline.getAttribute('aria-label'), '帧时间轴');
   assert.equal(timeline.children[0]!.getAttribute('aria-label'), '第 1 帧');
   assert.equal(timeline.children[1]!.getAttribute('aria-label'), '第 2 帧');
+});
+
+test('T8 inline footer stays single-line and non-overflowing across default, Refine-open, and sent states', async () => {
+  const views = await loadViews();
+  const styleMatch = views.previewCard.match(/<style>([\s\S]*?)<\/style>/);
+  assert.ok(styleMatch, 'preview-card has inline style block');
+  const css = styleMatch[1]!;
+  const ruleBody = (selector: string): string => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = css.match(new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`));
+    assert.ok(match, `CSS rule found for ${selector}`);
+    return match[1]!;
+  };
+  assert.match(ruleBody('.copilot-actions'), /flex-wrap:\s*nowrap/, 'footer action row never wraps onto a second line');
+  const feedbackRule = ruleBody('#feedback-status');
+  assert.match(feedbackRule, /white-space:\s*nowrap/, 'feedback status is single-line non-wrapping');
+  assert.match(feedbackRule, /overflow:\s*hidden/, 'feedback status clips overflow instead of wrapping');
+  assert.doesNotMatch(feedbackRule, /overflow-wrap/, 'feedback status does not break words onto new lines');
+  const composerRule = ruleBody('.refine-composer');
+  assert.match(composerRule, /position:\s*absolute/, 'Refine composer overlays instead of growing document height');
+
+  const harness = await runPreview({
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'inline', locale: 'en-US' },
+  });
+  const { elements } = harness;
+  const composer = elements.get('refine-composer')!;
+  const feedback = elements.get('feedback-status')!;
+  const assertFooterClean = (label: string) => {
+    for (const el of [composer, feedback, elements.get('use-in-project')!, elements.get('refine-toggle')!]) {
+      assert.ok(!/overflow/.test(el.className), `${label}: no overflow class on ${el.id}`);
+    }
+    assert.ok(!/\n/.test(feedback.textContent), `${label}: feedback status has no line break`);
+    assert.equal(elements.get('use-in-project')!.hidden, false, `${label}: Use in Project visible`);
+    assert.equal(elements.get('refine-toggle')!.hidden, false, `${label}: Refine… visible`);
+    assert.equal(elements.get('weapon-toggle')!.hidden, false, `${label}: Weapon toggle visible`);
+    assert.equal(elements.get('vfx-toggle')!.hidden, false, `${label}: VFX toggle visible`);
+  };
+
+  assert.equal(composer.hidden, true);
+  assertFooterClean('default');
+
+  elements.get('refine-toggle')!.dispatch('click');
+  await harness.flush();
+  assert.equal(composer.hidden, false, 'Refine-open expands composer');
+  assert.equal(elements.get('refine-input')!.hidden, false);
+  assert.equal(elements.get('refine-send')!.hidden, false);
+  for (const tag of ['silhouette', 'motion', 'colors', 'outfit']) {
+    assert.equal(elements.get('refine-tag-' + tag)!.hidden, false, `Refine-open tag ${tag} visible`);
+  }
+  assertFooterClean('refine-open');
+
+  elements.get('refine-tag-colors')!.dispatch('click');
+  elements.get('refine-input')!.value = 'Brighter cape';
+  elements.get('refine-input')!.dispatch('input');
+  elements.get('refine-send')!.dispatch('click');
+  await harness.flush();
+  assert.equal(composer.hidden, true, 'composer closes after send');
+  assert.equal(feedback.textContent, 'Sent to chat.');
+  assertFooterClean('sent-after-refine');
+  const refineMsg = asRecord((requestParams(harness, 'ui/message')[0]!.content as unknown[])[0]);
+  const refineText = String(refineMsg.text);
+  const inlineTitle = elements.get('rig-title')!.textContent;
+  assert.ok(refineText.startsWith(`Refine ${inlineTitle} (`), `inline Refine uses friendly view label: ${refineText}`);
+  assert.match(refineText, /^Refine [^()]+ \(action=[^)]+\): \[Colors\] Brighter cape$/);
+  assert.doesNotMatch(refineText, /^Refine side_chibi_64_mvp\b/, 'inline Refine label is not raw rig id');
+
+  elements.get('use-in-project')!.dispatch('click');
+  await harness.flush();
+  assert.equal(requestParams(harness, 'ui/message').length, 2);
+  assert.equal(feedback.textContent, 'Sent to chat.');
+  assertFooterClean('sent-after-use-in-project');
+
+  // Long-path Use in Project after long failure text still keeps textContent single-line and non-wrapping.
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/host-context-changed',
+    params: { locale: 'zh-CN' },
+  });
+  await harness.flush();
+  elements.get('use-in-project')!.dispatch('click');
+  await harness.flush();
+  assert.equal(feedback.textContent, '已发送到对话');
+  assertFooterClean('zh-sent');
+
+  // P-8: aux_pane uses the same friendly-label Refine prefix format.
+  const aux = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'aux_pane' } });
+  aux.elements.get('refine-toggle')!.dispatch('click');
+  aux.elements.get('refine-input')!.value = 'Brighter cape';
+  aux.elements.get('refine-input')!.dispatch('input');
+  aux.elements.get('refine-send')!.dispatch('click');
+  await aux.flush();
+  const auxRefine = String(asRecord((requestParams(aux, 'ui/message')[0]!.content as unknown[])[0]).text);
+  assert.match(auxRefine, /^Refine [^()]+\(action=[^)]+\): Brighter cape$/, `aux Refine format consistent: ${auxRefine}`);
+  assert.doesNotMatch(auxRefine, /^Refine side_chibi_64_mvp\b/);
 });
