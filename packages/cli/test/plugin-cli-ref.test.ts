@@ -8,11 +8,11 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { canonicalStringify, FACE_BUDGET, PROFILE_ARCHETYPE, RIG_PROFILES } from '@pxs-gen/workspace';
+import { canonicalStringify, FACE_BUDGET, PROFILE_ARCHETYPE, RIG_PROFILES } from '@pxs-gen/pipeline';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');
-const ACTION_DIR = join(REPO_ROOT, 'packages/workspace/actions/side_chibi_64');
+const ACTION_DIR = join(REPO_ROOT, 'packages/pipeline/actions/side_chibi_64');
 
 const PROFILE_IDS = [
   'side_chibi_64',

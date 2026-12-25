@@ -29,7 +29,7 @@ python3 -m http.server 4188 --bind 127.0.0.1
 # http://127.0.0.1:4188/examples/rig-canvas2d/
 ```
 
-The page fetches each shipped rig from `packages/workspace/rigs/<rig-id>/rig.json` with `fetch`, so the server root must be the repository root. The demo assigns the fetched (or transcoded) bundle directly to the element's `rig` property (`stage.rig = ...`); it does not set `src` or `vfx-src` on `#stage`.
+The page fetches each shipped rig from `packages/pipeline/rigs/<rig-id>/rig.json` with `fetch`, so the server root must be the repository root. The demo assigns the fetched (or transcoded) bundle directly to the element's `rig` property (`stage.rig = ...`); it does not set `src` or `vfx-src` on `#stage`.
 
 ## Controls
 

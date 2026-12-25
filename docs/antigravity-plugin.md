@@ -1,6 +1,6 @@
 # Antigravity plugin
 
-Use this guide to install the `pxs-gen` Antigravity (AGY) plugin, pick the right skill, preview rigs in the Wave 16 Pixel Atelier v2 PXS Studio MCP App, and fall back to the CLI when no MCP App host is connected.
+Use this guide to install the `pxs-gen` Antigravity (AGY) plugin, pick the right skill, preview and save rigs in the Pixel Atelier v2 PXS Studio MCP App, and fall back to the CLI when no MCP App host is connected.
 
 ## Install the plugin
 
@@ -39,17 +39,18 @@ During character generation inside AGY Desktop App, intermediate files stay in `
 
 ## Use the PXS Studio MCP App
 
-In the AGY Desktop App, `mcpServers.studio` exposes 5 tools and 3 UI resources (`ui://pxs-gen/preview-card.html`, `ui://pxs-gen/studio.html`, and `ui://pxs-gen/file-viewer.html`).
+In the AGY Desktop App, `mcpServers.studio` exposes 6 tools and 3 UI resources (`ui://pxs-gen/preview-card.html`, `ui://pxs-gen/studio.html`, and `ui://pxs-gen/file-viewer.html`).
 
 | Tool | Visibility | UI resource | Purpose |
 | --- | --- | --- | --- |
 | `pxs_preview_rig` | User | `ui://pxs-gen/preview-card.html` | Opens the inline preview card inside the conversation. |
 | `pxs_open_studio` | User | `ui://pxs-gen/studio.html` | Routes to Global Hub or Spatial Canvas Workbench based on `displayMode`, `viewportWidth`, and chat availability. |
 | `pxs_view_rig_file` | User | `ui://pxs-gen/file-viewer.html` | Opens `.pxsrig` files with the file viewer workbench (`.pxsrig` only, never `.json`). |
-| `pxs_read_rig` | `visibility: ["app"]` | None | Reads and validates a workspace bundle or `builtin:<id>` reference for the UI. |
+| `pxs_read_rig` | `visibility: ["app"]` | None | Reads and validates a workspace bundle (returning `sha256` for workspace paths) or `builtin:<id>` reference for the UI. |
 | `pxs_list_rigs` | `visibility: ["app"]` | None | Lists built-in demo rigs and workspace rigs for the studio switcher. |
+| `pxs_save_rig_overrides` | `visibility: ["app"]` | None | Validates and persists `pxs-slot-overrides/1` to a workspace rig file (`target: "rig"`) or slots file/store (`target: "slots_file"`) with containment, `O_NOFOLLOW`, size caps, and optional SHA-256 optimistic concurrency. |
 
-All Wave 16 Pixel Atelier v2 views follow the host locale automatically (`hostContext.locale`, then `navigator.languages[0]` or `navigator.language`), mapping `zh*` to `zh-CN` and everything else to `en-US`. Updates arrive live on `ui/notifications/host-context-changed`.
+All Pixel Atelier v2 views follow the host locale automatically (`hostContext.locale`, then `navigator.languages[0]` or `navigator.language`), mapping `zh*` to `zh-CN` and everything else to `en-US`. Updates arrive live on `ui/notifications/host-context-changed`.
 
 ### Inline preview card (`pxs_preview_rig`)
 
@@ -83,6 +84,8 @@ In side panels (`aux_pane`) or narrow panes, `pxs_open_studio` routes to the Spa
 - Switch actions and directions with the bottom-left action menu and 8-direction compass.
 - Adjust playback speed (`0.25x`, `0.5x`, `1x`, `1.5x`, `2x`), loop mode, and timeline scrubbing.
 - Open the right vertical tool rail for the **VFX Library** drawer (19 overlays with socket, layer, trigger, `dx`, and `dy` controls) or the **Component Tweak** drawer (multi-weapon selector, `±32px` nudge, `back` or `front` layer toggle, `1px` outline presets `auto`, `charcoal`, `umber`, `chalk`, and `hairLayers` status).
+- Click **Save** inside the **VFX Library** or **Component Tweak** drawer to persist `slotOverrides` directly into a workspace rig file through `pxs_save_rig_overrides` with `expectedSha256` from `pxs_read_rig`. Built-in demo rigs (`builtin:<id>`) are read-only and keep **Save** disabled.
+- If the file changes on disk before you save, `pxs_save_rig_overrides` returns `CONFLICT` with `currentSha256` without modifying disk, and the workbench displays a conflict banner with **Reload File**.
 - Toggle **Onion Skin**, open the **Review** inspect overlay (leader-line capsules, pixel grid at `>= 4x`, foot ground line), and export `1x`, `2x`, or `4x` PNG sprite strips.
 
 | Onion Skin and Inspect overlay | Component Tweak on `quad_pet_64_shiba` |
@@ -91,21 +94,32 @@ In side panels (`aux_pane`) or narrow panes, `pxs_open_studio` routes to the Spa
 
 ### `.pxsrig` File Viewer (`pxs_view_rig_file`)
 
-Double-click a `.pxsrig` file in the AGY Desktop App to open `pxs_view_rig_file`. It shares the Spatial Canvas Workbench and adds safe default-outfit saving.
+Double-click a `.pxsrig` file in the AGY Desktop App to open `pxs_view_rig_file`. It shares the Spatial Canvas Workbench and saves both named `defaultOutfit` values and `slotOverrides` via `resources/write`.
 
 ![Dark-theme file viewer displaying heroic_128_pilot.pxsrig with 8-direction compass](./assets/studio-file-viewer-en.png)
 
 - When you select a named outfit different from `defaultOutfit` and the host grants write access, click **Save as Default Outfit** to update the file.
-- Selecting the base body (`""`) disables saving and displays `Base body cannot be saved as default` so the base sprite is never overwritten as default.
-- If the file changes on disk before you save, the viewer hides the save bar, displays a conflict banner, and offers **Reload File** to recover cleanly.
+- When you adjust gear offsets, layer order, or VFX bindings in the **Component Tweak** or **VFX Library** drawer, click **Save** to write `slotOverrides` back to the `.pxsrig` file through `com.google.antigravity/resources/write`.
+- Selecting the base body (`""`) disables default-outfit saving and displays `Base body cannot be saved as default` so the base sprite is never written as `defaultOutfit` (even during a `slotOverrides` save).
+- If the file changes on disk before you save, the viewer re-reads the file, detects the mismatch, hides the save bar, displays a conflict banner, and offers **Reload File** to recover cleanly.
+
+### Direct writeback security contract (`pxs_save_rig_overrides`)
+
+`pxs_save_rig_overrides` runs as an app-only tool (`_meta.ui.visibility: ["app"]`) for UI-capable peers that negotiate `io.modelcontextprotocol/ui`. Non-UI peers receive `FORBIDDEN`.
+
+- Accepts `target` (`"rig"` or `"slots_file"`), workspace-relative `path`, optional `rigId` (for multi-rig `slots_file` stores only), `overrides` (`pxs-slot-overrides/1` object), and optional `expectedSha256` (64-character hex digest).
+- Rejects `builtin:<id>` paths, absolute paths, `..` traversal, control characters, NUL bytes, symlinks on ancestor segments or the target itself (`SYMLINK_ESCAPE`), and post-realpath escapes outside the workspace root (`OUT_OF_BOUNDS`).
+- Enforces strict `validateSlotOverrides` schema checks (including rig `actionIds` and `itemIds` when `target` is `"rig"`).
+- Caps file sizes at `64 KiB` for a single-rig `pxs-slot-overrides/1` file, `1 MiB` for a multi-rig `pxs-slot-overrides-store/1` file (when `rigId` is given), and `10 MiB` for a `pxs-rig-character/1` bundle.
+- Opens files with `O_NOFOLLOW` after realpath re-verification and, when `expectedSha256` does not match, returns `isError: true` with `structuredContent.error = { code: "CONFLICT", message, currentSha256 }` without modifying disk.
 
 Keyboard shortcuts work in all MCP App views: `Space` (play or pause), `ArrowLeft` and `ArrowRight` (step frames), `F` (flip), `B` (cycle backdrop), `Esc` (close drawer or popover), and Arrow keys to nudge in Tweak.
 
 ## Run the CLI fallback
 
-If no MCP App host is available, preview rigs with the CLI.
+If no MCP App host is available, preview rigs with the unified Pixel Atelier v2 UI built from `packages/studio/`.
 
-Start the loopback Character Studio server with your primary rig and an optional folder of additional rigs.
+Start the loopback PXS Studio server with your primary rig and an optional folder of additional rigs.
 
 ```bash
 npx -y @pxs-gen/cli@next preview --bundle path/to/rig.json --dir path/to/rigs

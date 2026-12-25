@@ -18,9 +18,9 @@ Learn by building one working browser page from scratch without Antigravity.
 
 Solve one specific task with direct steps.
 
-- [Antigravity plugin](./antigravity-plugin.md) covers installing the AGY plugin, choosing among the 5 skills, using the Wave 16 Pixel Atelier v2 PXS Studio MCP App, and running the CLI fallback.
+- [Antigravity plugin](./antigravity-plugin.md) covers installing the AGY plugin, choosing among the 5 skills, using the 6-tool Pixel Atelier v2 PXS Studio MCP App with direct `slotOverrides` writeback, and running the CLI fallback.
 - [Integration](./integration.md) covers embedding `<pxs-rig>`, typing TSX with `pxs-gen/render-canvas2d`, mounting in vanilla JavaScript, React, Next.js, Vue, Node.js, Phaser, PixiJS, and game loops.
-- [Character Studio](./character-studio.md) covers running the loopback preview server, loading local `.pxsrig` files, calibrating slots with `--slots-file`, copying integration snippets, and exporting portless HTML previews.
+- [Character Studio](./character-studio.md) covers running the unified Pixel Atelier v2 loopback preview server (built from `packages/studio/`), loading local `.pxsrig` files, calibrating slots with `--slots-file`, copying integration snippets, and exporting portless HTML previews.
 
 ## Reference
 

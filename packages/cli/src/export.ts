@@ -6,7 +6,7 @@ import {
   type ExportFormat,
   type ExportOptions,
   type RigExportResult,
-} from '@pxs-gen/workspace';
+} from '@pxs-gen/pipeline';
 
 import { CliError, parseCommandArgs } from './workspace-commands.ts';
 

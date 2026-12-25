@@ -129,7 +129,7 @@ const COMBO_CONTRACT = {
 } as const;
 
 const SIDE = JSON.parse(
-  readFileSync(new URL('../../workspace/rigs/side_chibi_64_mvp/rig.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../pipeline/rigs/side_chibi_64_mvp/rig.json', import.meta.url), 'utf8'),
 ) as RigCharacterBundle;
 const ACTION_TEMPLATE = SIDE.actions.idle!;
 

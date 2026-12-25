@@ -1,7 +1,7 @@
 /**
  * Stages the publishable companion package (cli)
  * under dist-packages/<id>/ (or PXS_GEN_PACKAGES_DIR) with compiled ESM, .d.ts
- * declarations, rewritten module specifiers, bundled Viewer assets,
+ * declarations, rewritten module specifiers, bundled Studio CLI HTML and pipeline assets,
  * and lockstep package manifests linked to the root pxs-gen version.
  */
 
@@ -33,10 +33,11 @@ import {
 
 const REPO_ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const BASE_TSCONFIG_PATH = join(REPO_ROOT, 'tsconfig.base.json');
-const VIEWER_ASSETS_DIR = join(REPO_ROOT, 'packages', 'viewer', 'assets');
-const VIEWER_DIST_DIR = join(REPO_ROOT, 'packages', 'viewer', 'dist');
-const WORKSPACE_MANNEQUINS_DIR = join(REPO_ROOT, 'packages', 'workspace', 'mannequins');
-const VFX_BANK_ASSET_PATH = join(VIEWER_ASSETS_DIR, 'vfx-bank.json');
+const STUDIO_DIST_DIR = join(REPO_ROOT, 'packages', 'studio', 'dist');
+const PIPELINE_RIGS_DIR = join(REPO_ROOT, 'packages', 'pipeline', 'rigs');
+const PIPELINE_MANNEQUINS_DIR = join(REPO_ROOT, 'packages', 'pipeline', 'mannequins');
+const VFX_BANK_ASSET_PATH = join(REPO_ROOT, 'packages', 'pipeline', 'vfx', 'vfx-bank.json');
+const STUDIO_CLI_HTML_FILES = ['cli-studio.html', 'standalone-template.html'] as const;
 
 function canonicalPath(path: string): string {
   let existing = path;
@@ -88,92 +89,31 @@ if (
   );
 }
 
-function relativeFiles(root: string): string[] {
-  const out: string[] = [];
-  const walk = (dir: string, prefix: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) walk(join(dir, entry.name), rel);
-      else out.push(rel);
-    }
-  };
-  walk(root, '');
-  return out.sort();
-}
-
-function assertFreshViewerDist(): void {
+function assertFreshStudioDist(): void {
   for (const artifact of ['index.js', 'index.d.ts']) {
     const path = join(REPO_ROOT, 'dist', artifact);
     if (!existsSync(path)) {
       throw new Error(`root package artifact is missing at ${path}; run "pnpm run build" first`);
     }
   }
-  if (!existsSync(VIEWER_DIST_DIR)) {
-    throw new Error(`viewer static distribution is missing at ${VIEWER_DIST_DIR}; run "pnpm run build" first`);
-  }
-  const compareTree = (
-    label: string,
-    actualRoot: string,
-    expectedRoot: string,
-    filterExpected: (rel: string) => boolean = () => true,
-  ): void => {
-    for (const root of [actualRoot, expectedRoot]) {
-      if (!existsSync(root)) {
-        throw new Error(`${label}: missing directory ${root}; run "pnpm run build" first`);
-      }
+  for (const htmlName of STUDIO_CLI_HTML_FILES) {
+    const htmlPath = join(STUDIO_DIST_DIR, htmlName);
+    if (!existsSync(htmlPath)) {
+      throw new Error(`studio CLI artifact is missing at ${htmlPath}; run "pnpm run build" first`);
     }
-    const actualFiles = relativeFiles(actualRoot);
-    const expectedFiles = relativeFiles(expectedRoot).filter(filterExpected);
-    if (JSON.stringify(actualFiles) !== JSON.stringify(expectedFiles)) {
-      throw new Error(`${label} file set differs; run "pnpm run build" first`);
+    const html = readFileSync(htmlPath, 'utf8');
+    if (html.length === 0) {
+      throw new Error(`studio CLI artifact is empty at ${htmlPath}; run "pnpm run build" first`);
     }
-    for (const rel of expectedFiles) {
-      if (!readFileSync(join(actualRoot, rel)).equals(readFileSync(join(expectedRoot, rel)))) {
-        throw new Error(`${label} bytes differ for ${rel}; run "pnpm run build" first`);
-      }
+    if (/https?:\/\//i.test(html)) {
+      throw new Error(`studio CLI artifact ${htmlPath} contains an external http(s) URL`);
     }
-  };
-  compareTree(
-    'Viewer dist assets vs source',
-    join(VIEWER_DIST_DIR, 'assets'),
-    VIEWER_ASSETS_DIR,
-    (rel) => !rel.endsWith('.d.ts'),
-  );
-  const actualIndex = join(VIEWER_DIST_DIR, 'index.html');
-  const sourceIndex = join(VIEWER_ASSETS_DIR, 'index.html');
-  if (!existsSync(actualIndex) || !readFileSync(actualIndex).equals(readFileSync(sourceIndex))) {
-    throw new Error('Viewer dist index.html bytes differ from source; run "pnpm run build" first');
   }
-  const viewerVendorDir = join(VIEWER_DIST_DIR, 'vendor');
-  if (!existsSync(viewerVendorDir)) {
-    throw new Error(`missing Viewer dist vendor at ${viewerVendorDir}; run "pnpm run build" first`);
+  if (!existsSync(join(PIPELINE_RIGS_DIR, 'rigs-manifest.json'))) {
+    throw new Error(`canonical rigs manifest is missing at ${join(PIPELINE_RIGS_DIR, 'rigs-manifest.json')}`);
   }
-  const vendorEntries = readdirSync(viewerVendorDir, { withFileTypes: true });
-  const vendorRoots = vendorEntries
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort();
-  const vendorFiles = vendorEntries
-    .filter((entry) => !entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort();
-  if (
-    JSON.stringify(vendorRoots) !== JSON.stringify([...CORE_SUBPATHS].sort()) ||
-    JSON.stringify(vendorFiles) !== JSON.stringify(['index.js'])
-  ) {
-    throw new Error(
-      `Viewer dist vendor layout ${JSON.stringify([...vendorFiles, ...vendorRoots])} != root index + two core subpaths; run "pnpm run build" first`,
-    );
-  }
-  if (!readFileSync(join(viewerVendorDir, 'index.js')).equals(readFileSync(join(REPO_ROOT, 'dist', 'index.js')))) {
-    throw new Error('Viewer dist vendor/index.js differs from root dist/index.js; run "pnpm run build" first');
-  }
-  for (const name of CORE_SUBPATHS) {
-    compareTree(
-      `Viewer dist vendor/${name} vs core dist`,
-      join(viewerVendorDir, name),
-      join(REPO_ROOT, 'dist', name),
-    );
+  if (!existsSync(VFX_BANK_ASSET_PATH)) {
+    throw new Error(`canonical vfx-bank.json is missing at ${VFX_BANK_ASSET_PATH}`);
   }
 }
 
@@ -214,7 +154,8 @@ interface CompanionBuildSpec {
   readonly files: readonly string[];
   readonly peerDependencies?: Readonly<Record<string, string>>;
   readonly peerDependenciesMeta?: Readonly<Record<string, { readonly optional?: boolean }>>;
-  readonly copyViewerAssets?: boolean;
+  readonly excludeDirs?: ReadonlySet<string>;
+  readonly copyStudioAssets?: boolean;
   readonly copyCliAssets?: boolean;
   readonly readmeBody: (version: string) => string;
 }
@@ -222,7 +163,7 @@ interface CompanionBuildSpec {
 export function readmeBody(): string {
   return `# @pxs-gen/cli
 
-Command-line PXS-Rig workspace tools, deterministic rig runtime, Canvas 2D adapter, exporter and static Viewer for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
+Command-line PXS-Rig pipeline tools, deterministic rig runtime, Canvas 2D adapter, exporter and Pixel Atelier v2 Studio preview for [pxs-gen](https://github.com/PXS-Lab/pxs-gen).
 
 ## Commands
 
@@ -257,23 +198,25 @@ See the [pxs-gen documentation](https://github.com/PXS-Lab/pxs-gen#readme) for f
 const COMPANION_SPECS: readonly CompanionBuildSpec[] = [
   {
     id: 'cli',
-    sourceTrees: ['workspace', 'viewer', 'cli'],
+    sourceTrees: ['pipeline', 'studio', 'cli'],
     rootDir: join(REPO_ROOT, 'packages'),
-    bundledPackages: new Set(['workspace', 'viewer', 'cli']),
+    bundledPackages: new Set(['pipeline', 'studio', 'cli']),
+    excludeDirs: new Set([join(REPO_ROOT, 'packages', 'studio', 'src', 'ui')]),
     bin: { 'pxs-gen': './dist/cli/src/bin.js' },
     exportsTarget: './dist/cli/src/index',
     files: ['dist'],
-    copyViewerAssets: true,
+    copyStudioAssets: true,
     copyCliAssets: true,
     readmeBody,
   },
 ];
 
-function collectTsFiles(dir: string): string[] {
+function collectTsFiles(dir: string, excludeDirs?: ReadonlySet<string>): string[] {
   const out: string[] = [];
+  if (excludeDirs?.has(dir)) return out;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...collectTsFiles(full));
+    if (entry.isDirectory()) out.push(...collectTsFiles(full, excludeDirs));
     else if (entry.isFile() && entry.name.endsWith('.ts')) out.push(full);
   }
   return out.sort();
@@ -417,7 +360,7 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
   mkdirSync(distDir, { recursive: true });
 
   const inputFiles = spec.sourceTrees.flatMap((tree) =>
-    collectTsFiles(join(REPO_ROOT, 'packages', tree, 'src')),
+    collectTsFiles(join(REPO_ROOT, 'packages', tree, 'src'), spec.excludeDirs),
   );
   const compilerOptions = loadCompilerOptions(spec.rootDir, distDir);
   const program = ts.createProgram(inputFiles, compilerOptions);
@@ -448,14 +391,21 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
     }
   }
 
-  if (spec.copyViewerAssets) {
-    cpSync(VIEWER_DIST_DIR, join(distDir, 'viewer'), { recursive: true });
+  if (spec.copyStudioAssets) {
+    const studioStageDir = join(distDir, 'studio');
+    mkdirSync(studioStageDir, { recursive: true });
+    for (const htmlName of STUDIO_CLI_HTML_FILES) {
+      copyFileSync(join(STUDIO_DIST_DIR, htmlName), join(studioStageDir, htmlName));
+    }
   }
 
   // CLI-only runtime assets live under dist/ so the root pxs-gen package stays asset-free.
+  // Ship a single canonical vfx-bank.json under dist/vfx/vfx-bank.json (I-000146).
   if (spec.copyCliAssets) {
-    cpSync(WORKSPACE_MANNEQUINS_DIR, join(distDir, 'mannequins'), { recursive: true });
-    copyFileSync(VFX_BANK_ASSET_PATH, join(distDir, 'vfx-bank.json'));
+    cpSync(PIPELINE_RIGS_DIR, join(distDir, 'rigs'), { recursive: true });
+    mkdirSync(join(distDir, 'vfx'), { recursive: true });
+    copyFileSync(VFX_BANK_ASSET_PATH, join(distDir, 'vfx', 'vfx-bank.json'));
+    cpSync(PIPELINE_MANNEQUINS_DIR, join(distDir, 'mannequins'), { recursive: true });
   }
 
   const manifest: Record<string, unknown> = {
@@ -505,7 +455,7 @@ function isEntrypoint(): boolean {
 }
 
 if (isEntrypoint()) {
-  assertFreshViewerDist();
+  assertFreshStudioDist();
 
   const rootManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as RootManifest;
   if (!rootManifest.version || rootManifest.version === '0.0.0') {

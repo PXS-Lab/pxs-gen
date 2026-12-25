@@ -60,7 +60,7 @@ function gear(sprite: RgbaSprite, mount: GearSprite['mount'], extra: Partial<Gea
 }
 
 function loadRig(name: string): RigCharacterBundle {
-  const url = new URL(`../../workspace/rigs/${name}/rig.json`, import.meta.url);
+  const url = new URL(`../../pipeline/rigs/${name}/rig.json`, import.meta.url);
   return JSON.parse(readFileSync(url, 'utf8')) as RigCharacterBundle;
 }
 

@@ -4,11 +4,8 @@
  */
 
 import {
-  copyFileSync,
-  cpSync,
   existsSync,
   lstatSync,
-  mkdirSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -26,7 +23,6 @@ const REPO_ROOT = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), 
 const CONFIG_PATH = join(REPO_ROOT, 'tsconfig.build.json');
 const APPROVED_REPO_OUTPUTS = new Set([
   join(REPO_ROOT, 'dist'),
-  join(REPO_ROOT, 'packages', 'viewer', 'dist'),
 ]);
 
 function canonicalPath(path: string): string {
@@ -91,20 +87,6 @@ function resolveOutputDir(envName: string, override: string | undefined, default
 
 const DIST_DIR_OVERRIDE = process.env.PXS_GEN_DIST_DIR;
 const DIST_DIR = resolveOutputDir('PXS_GEN_DIST_DIR', DIST_DIR_OVERRIDE, join(REPO_ROOT, 'dist'));
-
-const VIEWER_ASSETS_DIR = join(REPO_ROOT, 'packages', 'viewer', 'assets');
-const VIEWER_DIST_OVERRIDE = process.env.PXS_GEN_VIEWER_DIST_DIR;
-const BUILD_VIEWER_DIST = !DIST_DIR_OVERRIDE || Boolean(VIEWER_DIST_OVERRIDE);
-const VIEWER_DIST_DIR = resolveOutputDir(
-  'PXS_GEN_VIEWER_DIST_DIR',
-  VIEWER_DIST_OVERRIDE,
-  join(REPO_ROOT, 'packages', 'viewer', 'dist'),
-);
-if (isWithin(DIST_DIR, VIEWER_DIST_DIR) || isWithin(VIEWER_DIST_DIR, DIST_DIR)) {
-  throw new Error(
-    `unsafe build output roots: PXS_GEN_DIST_DIR "${DIST_DIR}" and PXS_GEN_VIEWER_DIST_DIR "${VIEWER_DIST_DIR}" must not coincide or be nested`,
-  );
-}
 
 const parsed = ts.getParsedCommandLineOfConfigFile(CONFIG_PATH, {}, {
   ...ts.sys,
@@ -233,21 +215,5 @@ for (const name of CORE_SUBPATHS) {
   for (const suffix of ['index.js', 'index.d.ts']) {
     const expected = join(DIST_DIR, name, 'src', suffix);
     readFileSync(expected, 'utf8');
-  }
-}
-
-if (BUILD_VIEWER_DIST) {
-  rmSync(VIEWER_DIST_DIR, { recursive: true, force: true });
-  mkdirSync(VIEWER_DIST_DIR, { recursive: true });
-  cpSync(VIEWER_ASSETS_DIR, join(VIEWER_DIST_DIR, 'assets'), {
-    recursive: true,
-    filter: (source) => !source.endsWith('.d.ts'),
-  });
-  copyFileSync(join(VIEWER_ASSETS_DIR, 'index.html'), join(VIEWER_DIST_DIR, 'index.html'));
-  const vendorDir = join(VIEWER_DIST_DIR, 'vendor');
-  mkdirSync(vendorDir, { recursive: true });
-  copyFileSync(join(DIST_DIR, 'index.js'), join(vendorDir, 'index.js'));
-  for (const name of CORE_SUBPATHS) {
-    cpSync(join(DIST_DIR, name), join(vendorDir, name), { recursive: true });
   }
 }

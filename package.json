@@ -2,7 +2,7 @@
   "name": "pxs-gen",
   "version": "0.1.0-rc.4",
   "type": "module",
-  "description": "PXS-Rig pixel character pipeline with layered rig runtime, Canvas 2D adapter, CLI, exporter and static Viewer",
+  "description": "PXS-Rig pixel character pipeline with layered rig runtime, Canvas 2D adapter, CLI, exporter and Pixel Atelier v2 Studio assets",
   "license": "MIT",
   "homepage": "https://github.com/PXS-Lab/pxs-gen#readme",
   "bugs": {
@@ -47,13 +47,13 @@
     }
   },
   "scripts": {
-    "test": "node --test \"packages/runtime/test/*.test.ts\" \"packages/render-canvas2d/test/*.test.ts\" \"packages/viewer/test/*.test.ts\" \"packages/workspace/test/*.test.ts\" \"packages/cli/test/*.test.ts\" \"packages/mcp-studio/test/*.test.ts\"",
-    "build": "node scripts/build-package.ts",
+    "test": "node --test \"packages/runtime/test/*.test.ts\" \"packages/render-canvas2d/test/*.test.ts\" \"packages/pipeline/test/*.test.ts\" \"packages/cli/test/*.test.ts\" \"packages/studio/test/*.test.ts\"",
+    "build": "node scripts/build-package.ts && node scripts/build-studio.ts --cli-dist",
     "build:packages": "node scripts/build-release-packages.ts",
-    "build:mcp": "node scripts/build-mcp-studio.ts",
+    "build:studio": "node scripts/build-studio.ts",
     "release:publish": "node scripts/publish-release.ts",
     "release:bootstrap": "node scripts/publish-release.ts --bootstrap",
-    "typecheck": "pnpm --filter \"./packages/*\" --if-present run typecheck && tsc -p tsconfig.json && tsc -p packages/mcp-studio/tsconfig.json && node scripts/build-mcp-studio.ts --check"
+    "typecheck": "pnpm --filter \"./packages/*\" --if-present run typecheck && tsc -p tsconfig.json && node scripts/build-studio.ts --check"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

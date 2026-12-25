@@ -2,7 +2,7 @@
  * Serialized `pxs-rig-character/1` contract mirrored for the zero-dep runtime.
  *
  * Structural copy of the workspace rig pipeline/profile/slot types so the
- * runtime package never imports `@pxs-gen/workspace`. Indexed sprites/layers
+ * runtime package never imports `@pxs-gen/pipeline`. Indexed sprites/layers
  * carry an optional `codec`; omitting it means legacy `raw-b64/1`.
  */
 

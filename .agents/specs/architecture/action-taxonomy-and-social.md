@@ -212,7 +212,7 @@ These fields are optional. When absent, every taxonomy value is inferred from th
 
 ### Viewer action deck
 
-The Viewer does not import the runtime. `packages/viewer/assets/app.js` carries its own copy of alias, category, weapon-class, combo and social tables and its own `inferViewerActionTaxonomy(id, action)`. The copy resolves `canonicalId`, `category`, `weaponClass`, `combo` and `socialGroup` with the runtime rules above. Its returned object has no `styleVariant` or `vfxRefs`, and its built-in `COMBO_BY_ACTION` entries carry only `group` and `step`. The deck always plays an actual bundle key (`button[data-action]` handlers call `selectAction(id)` with that key).
+In Wave 17, the legacy `packages/viewer/` UI is retired; the unified Pixel Atelier v2 Studio (`packages/studio/src/ui/`) groups actions by category and capability gating directly over the runtime bundle metadata.
 
 For slot requirements, `app.js` mirrors the runtime separately from `inferViewerActionTaxonomy` and exports `inferActionRequirements(actionId, taxonomy)` and `evaluateActionAvailability(bundle, loadout)` (using internal `taxonomyForRequirements`, `requirementClauseSatisfied`, `describeRequirementFailure` and `evaluateSlotRequirement`): explicit `spec.requirements` wins, non-combat actions return `undefined`, and the default combat rule table and priority order (`attack_unarmed`, strict `attack_dual`, three-branch `cast`, lantern swing OR branches, sword/heavy/bow prefixes, polearm, staff, rapier, scythe, whip and generic `attack`) match the runtime rules above, including `missingReason` and `matchedBySlots` construction. The Viewer also exports `assignEquipmentSlot(bundle, loadout, slotId, itemId)` and `resolveSlotSchema(bundle)` (see [Character Studio Viewer and slot calibration](viewer-and-slot-calibration.md)).
 
@@ -280,11 +280,9 @@ For the 35 PA plus 14 NB3 action set, `buildActionDeckModel` yields five primary
 - `packages/runtime/src/rig-player.ts` — `RigPlayer.play`, `RigPlayer.playIntent` (unlocked-first pool and preference), `equippedWeaponClass` slot scan, `setSlot`/`setWeapon` loadout state and `slots` passed to `evaluateActionAvailability`, `ACTION_CATEGORIES` and `CANONICAL_INTENTS`.
 - `packages/runtime/src/rig-types.ts` — `SerializedActionCommon.taxonomy`, `SerializedGear.weaponClass` and `SerializedGear.grip`, `EquipmentSlotId` and `EquipmentSlotLoadout`.
 - `packages/runtime/src/index.ts` — public exports of the taxonomy types, `inferActionRequirements`, `evaluateActionAvailability`, `resolveSlotSchema` and the other helpers above (excluding `gearWeaponClass`).
-- `packages/workspace/src/rig-pipeline.ts` — preserves `ActionSpec.taxonomy` (including `requirements`) on `SerializedActionCommon.taxonomy` and serializes `grip`/`weaponClass` on gear.
-- `packages/viewer/assets/app.js` — the mirrored tables and inference (`inferViewerActionTaxonomy`), `inferActionRequirements` and `evaluateActionAvailability`, `assignEquipmentSlot`, `buildActionDeckModel`, `buildCombatActionTree`, `combatActionsForWeapon`, `weaponActionAffordance`, `combatLoadoutModel`, `combatSlotBadge`, `nextActionForLoadout`, `firstUnlockedCombatActionId`, and `buildActions` deck/loadout-bar/locked-drawer rendering and interaction.
-- `packages/viewer/assets/styles.css` — deck layout, `combat-loadout-bar`, `action-tree`, `combat-slot-badge`, `locked-actions-drawer`, `weapon-match` and the sticker badge.
-- `packages/viewer/assets/index.html` — the `#action-tabs` container.
-- `packages/runtime/test/action-taxonomy.test.ts`, `packages/runtime/test/rig-player.test.ts`, `packages/viewer/test/action-taxonomy-ui.test.ts` and `packages/viewer/test/wave10-studio-ux.test.ts` — the acceptance tests for this contract.
+- `packages/pipeline/src/rig-pipeline.ts` — preserves `ActionSpec.taxonomy` (including `requirements`) on `SerializedActionCommon.taxonomy` and serializes `grip`/`weaponClass` on gear.
+- `packages/studio/src/ui/gating.ts` and `packages/studio/src/ui/i18n.ts` — unified Pixel Atelier v2 action category labels, capability gating, and weapon/headgear suppression logic replacing the retired `packages/viewer/`.
+- `packages/runtime/test/action-taxonomy.test.ts`, `packages/runtime/test/rig-player.test.ts`, and `packages/studio/test/ui-behavior.test.ts` — the acceptance tests for this contract.
 
 ## Change obligations
 

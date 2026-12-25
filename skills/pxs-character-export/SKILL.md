@@ -7,7 +7,7 @@ description: Use when exporting an existing PXS-Rig `pxs-rig-character/1` bundle
 
 ## Load Order
 
-Use this skill after a `pxs-rig-character/1` bundle exists: written by `pxs-gen rig pack` (the default 24-color zero-ghosting compiler, `composition: 'complete'` plus `omitHairLayers: true`), by `pxs-gen rig compile` (the `layered` compatibility path with `hairLayers`) or shipped under `packages/workspace/rigs/`. It covers the export formats and the two artifacts downstream tools need, the VFX bank and the self-contained HTML preview.
+Use this skill after a `pxs-rig-character/1` bundle exists: written by `pxs-gen rig pack` (the default 24-color zero-ghosting compiler, `composition: 'complete'` plus `omitHairLayers: true`), by `pxs-gen rig compile` (the `layered` compatibility path with `hairLayers`) or shipped under `packages/pipeline/rigs/`. It covers the export formats and the two artifacts downstream tools need, the VFX bank and the self-contained HTML preview.
 
 Creating the bundle belongs to other skills. `../pxs-create/SKILL.md` is the master entry (brief, `pxs-gen ref --list-profiles` and `--ref1`, `image-generator` generation, integration), `../pxs-character-gen/SKILL.md` the command-by-command pipeline and `../pxs-action-create/SKILL.md` action authoring. The normative export contract is `.agents/specs/architecture/export-adapters-and-release.md`.
 
@@ -39,8 +39,8 @@ Each step ends at a stated criterion; start the next one only when it holds.
    - Stdout is the canonical `pxs-gen/rig-export-manifest/1` manifest for every rig export; format `manifest` also writes `<rig>.export.json`.
    - When slot overrides are active (from `--slots-file` or the bundle), `slot-overrides.json` is written and recorded in the manifest.
 5. **Produce the downstream artifacts.** Done when each requested file exists.
-   - `pxs-gen rig vfx-bank --out <file.json>` writes the bundled `vfx-bank/1` JSON (source `packages/viewer/assets/vfx-bank.json`) to the target path. Serve it next to the exported bundle for consumers whose actions carry `vfxRefs`.
-   - In the AGY Desktop App with the plugin's `studio` MCP server connected, `pxs_preview_rig` previews the same bundle inline and `pxs_open_studio` opens the PXS Studio workbench (side panel or full page); CLI fallback is `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]`, which writes one self-contained HTML file: an embedded Canvas 2D player, the bundle and an optional VFX bank, with no port, server or external request. Controls: action, direction, the 4 LUTs `original`/`ember`/`frost`/`forest`, zoom, play/pause/step, outfit/weapon/headgear toggles and a VFX toggle; the theme follows light/dark.
+   - `pxs-gen rig vfx-bank --out <file.json>` writes the bundled `vfx-bank/1` JSON (source `packages/pipeline/vfx/vfx-bank.json`) to the target path. Serve it next to the exported bundle for consumers whose actions carry `vfxRefs`.
+   - In the AGY Desktop App with the plugin's `studio` MCP server connected, `pxs_preview_rig` previews the same bundle inline and `pxs_open_studio` opens the Pixel Atelier v2 PXS Studio workbench (side panel or Global Hub, with direct `slotOverrides` writeback via `pxs_save_rig_overrides`); CLI fallback is `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]`, which writes one self-contained Pixel Atelier v2 HTML file built from `packages/studio/` with no port, server or external request. Controls follow the workbench UI (action, direction, 4 LUTs, zoom, play/pause/step, outfit/weapon/headgear toggles, VFX toggle, and light/dark theme).
    - `--with-default-vfx` embeds the bundled `vfx-bank/1`; `--vfx` embeds a bank of the user's choosing; the two are mutually exclusive, and the `--out-html` form cannot be mixed with the server flags (`--port`, `--dist`, `--slots-file`, `--dir`).
 
 ## Decision Rules
@@ -71,4 +71,4 @@ Error codes include `INPUT_INVALID`, `WORKSPACE_INVALID`, `PNG_INVALID`, `GIF_PA
 - Exporter and CLI contract: `.agents/specs/architecture/export-adapters-and-release.md`.
 - Rig scheme, layers and slots: `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/architecture/viewer-and-slot-calibration.md`. VFX: `.agents/specs/vfx-layer-protocol.md`.
 - Master entry: `../pxs-create/SKILL.md`. Sibling skills: `../pxs-character-gen/SKILL.md`, `../pxs-action-create/SKILL.md`; consumer integration: `../pxs-use/SKILL.md`.
-- Shipped rigs: `packages/workspace/rigs/`; runtime demo: `examples/rig-canvas2d/`.
+- Shipped rigs: `packages/pipeline/rigs/`; runtime demo: `examples/rig-canvas2d/`.

@@ -40,12 +40,12 @@ Create a side-scroller pixel character and integrate it into my game page
 - `pxs-action-create` 负责编写自定义 `pxs-action/1` 关键帧规格。
 - `pxs-character-export` 负责导出 PNG、GIF、精灵图集与引擎元数据。
 
-在 AGY Desktop App 中，Wave 16 Pixel Atelier v2 PXS Studio MCP App 由 `mcp_config.json` 中的 `mcpServers.studio` 提供。该服务声明 5 个工具和 3 个 UI 资源（`ui://pxs-gen/preview-card.html`、`ui://pxs-gen/studio.html` 和 `ui://pxs-gen/file-viewer.html`）。
+在 AGY Desktop App 中，PXS Studio MCP App（Pixel Atelier v2）由 `mcp_config.json` 中的 `mcpServers.studio` 提供。该服务声明 6 个工具和 3 个 UI 资源（`ui://pxs-gen/preview-card.html`、`ui://pxs-gen/studio.html` 和 `ui://pxs-gen/file-viewer.html`）。
 
 - `pxs_preview_rig` 打开内嵌预览卡片，提供「集成到项目」「微调…」和「获取代码」。
-- `pxs_open_studio` 打开 PXS 全局工具箱或空间画布工作台，支持实时特效、组件微调和精灵导出。
-- `pxs_view_rig_file` 打开 `.pxsrig` 文件，支持「设为默认装扮」和「重新加载」冲突恢复。
-- `pxs_read_rig` 和 `pxs_list_rigs` 是仅限应用内部调用的辅助工具，标记为 `visibility: ["app"]`。
+- `pxs_open_studio` 打开 PXS 全局工具箱或空间画布工作台（`aux_pane`），支持实时特效、组件微调、工作区角色直接写回保存和精灵导出。
+- `pxs_view_rig_file` 打开 `.pxsrig` 文件，通过 `resources/write` 直接保存具名 `defaultOutfit`（禁止写入基础素体）和 `slotOverrides`，并提供「重新加载」冲突恢复。
+- `pxs_read_rig`（对工作区路径角色返回 `sha256`）、`pxs_list_rigs` 和 `pxs_save_rig_overrides` 是仅限应用内部调用的辅助工具，标记为 `visibility: ["app"]`。
 
 详细用法见《[Antigravity 插件](./docs/zh-CN/antigravity-plugin.md)》和 [.antigravity-plugin/README.md](./.antigravity-plugin/README.md)。
 
@@ -102,7 +102,7 @@ const rig = mountRig(document.querySelector('canvas'), bundle, { scale: 4, actio
 rig.player.setLoadout({ weapon_float: 'spirit_grimoire' });
 ```
 
-没有 MCP App 宿主时，可以用 CLI 启动回环 Studio 或生成无端口单文件 HTML 预览。
+没有 MCP App 宿主时，可以用 CLI 启动回环 Pixel Atelier v2 Studio 或生成无端口单文件 HTML 预览，两者均由 `packages/studio/` 统一构建。
 
 ```bash
 npx -y @pxs-gen/cli@next preview --bundle rig.json --dir ./rigs
@@ -129,7 +129,7 @@ npx -y @pxs-gen/cli@next preview --bundle rig.json --out-html preview.html --wit
 | 包名 | 内容 |
 | --- | --- |
 | `pxs-gen` | 核心库，导出 `.`、`./runtime` 和 `./render-canvas2d` |
-| `@pxs-gen/cli` | `pxs-gen` 命令行工具和 Character Studio Viewer 静态资源 |
+| `@pxs-gen/cli` | `pxs-gen` 命令行工具以及编译后的 `@pxs-gen/pipeline` 和统一 `@pxs-gen/studio` 资源 |
 
 `examples/` 下提供两个可运行的浏览器示例。
 
@@ -148,4 +148,4 @@ pnpm install && pnpm run typecheck && pnpm run build && pnpm run build:packages 
 
 ## 许可
 
-代码、工具、Viewer 和文档采用 MIT 许可。原创美术、人偶和示例精灵采用 CC0 1.0 Universal 许可。详见 [LICENSE](./LICENSE)。
+代码、工具、PXS Studio 和文档采用 MIT 许可。原创美术、人偶和示例精灵采用 CC0 1.0 Universal 许可。详见 [LICENSE](./LICENSE)。

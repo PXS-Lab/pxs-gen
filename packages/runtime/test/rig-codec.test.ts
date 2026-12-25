@@ -27,7 +27,7 @@ const ALLOWED_INDEXED_PATHS: readonly RegExp[] = [
 ];
 
 function loadRig(name: string): RigCharacterBundle {
-  const url = new URL(`../../workspace/rigs/${name}/rig.json`, import.meta.url);
+  const url = new URL(`../../pipeline/rigs/${name}/rig.json`, import.meta.url);
   return JSON.parse(readFileSync(url, 'utf8')) as RigCharacterBundle;
 }
 
@@ -241,7 +241,7 @@ test('benchmark shipped rle-b64/1 against raw-base pretty and compact JSON', () 
     const rawBundle = transcodeRigBundle(rig, 'raw-b64/1');
     const rawPrettyBytes = Buffer.byteLength(JSON.stringify(rawBundle, null, 2));
     const rawCompactBytes = Buffer.byteLength(JSON.stringify(rawBundle));
-    const shippedJson = readFileSync(new URL(`../../workspace/rigs/${name}/rig.json`, import.meta.url), 'utf8');
+    const shippedJson = readFileSync(new URL(`../../pipeline/rigs/${name}/rig.json`, import.meta.url), 'utf8');
     assert.equal(shippedJson, JSON.stringify(rig), `${name} shipped compact JSON`);
     const rleCompactBytes = Buffer.byteLength(shippedJson);
     const rleReductionPct = Number((((rawPrettyBytes - rleCompactBytes) / rawPrettyBytes) * 100).toFixed(2));

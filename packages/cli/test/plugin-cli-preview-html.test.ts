@@ -8,11 +8,11 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { canonicalStringify, RIG_PROFILES } from '@pxs-gen/workspace';
+import { canonicalStringify } from '@pxs-gen/pipeline';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');
-const VFX_BANK_SOURCE = join(REPO_ROOT, 'packages/viewer/assets/vfx-bank.json');
+const VFX_BANK_SOURCE = join(REPO_ROOT, 'packages/pipeline/vfx/vfx-bank.json');
 
 type CliChild = SpawnSyncReturns<string>;
 type RgbTuple = readonly [number, number, number];
@@ -150,20 +150,26 @@ function writeJson(path: string, value: unknown): void {
 }
 
 const REQUIRED_CONTROLS = [
-  'id="action-select"',
-  'id="direction-select"',
-  'id="lut-controls"',
-  'data-lut="original"',
-  'data-lut="ember"',
-  'data-lut="frost"',
-  'data-lut="forest"',
-  'id="zoom-input"',
-  'id="play-toggle"',
-  'id="step-btn"',
-  'id="outfit-select"',
+  'id="action-toggle"',
+  'id="compass"',
+  'id="palette-group"',
+  'id="zoom-in"',
+  'id="zoom-out"',
+  'id="zoom-auto"',
+  'id="play"',
+  'id="prev-frame"',
+  'id="step"',
+  'id="outfit"',
   'id="weapon-select"',
-  'id="hat-select"',
+  'id="headgear-select"',
   'id="vfx-toggle"',
+  'id="rail-vfx"',
+  'id="rail-tweak"',
+  'id="rail-onion"',
+  'id="rail-inspect"',
+  'id="rail-export"',
+  'id="details-toggle"',
+  'id="code-toggle"',
 ];
 
 function assertSelfContainedHtml(html: string): void {
@@ -172,17 +178,15 @@ function assertSelfContainedHtml(html: string): void {
   assert.equal(/<link[^>]+\bhref\s*=/i.test(html), false, 'HTML must not reference external stylesheets');
   assert.equal(/@import\b/i.test(html), false, 'CSS must not import external resources');
   assert.match(html, /^<!doctype html>/i);
-  assert.match(html, /<style>/);
+  assert.match(html, /<style\b/);
   assert.match(html, /<script>/);
-  assert.match(html, /@media \(prefers-color-scheme: dark\)/);
-  assert.match(html, /--bg:/);
+  assert.ok(html.includes('PXSStudioUI'), 'must embed unified Pixel Atelier v2 studio UI engine');
+  assert.ok(html.includes('pxs-atelier-shared'), 'must embed shared Pixel Atelier v2 tokens');
+  assert.ok(html.includes('pxs-workbench-css'), 'must embed shared workbench CSS');
   for (const control of REQUIRED_CONTROLS) assert.ok(html.includes(control), `missing control ${control}`);
-  for (const lut of ['original', 'ember', 'frost', 'forest']) {
-    assert.ok(html.includes(`data-lut="${lut}"`), `missing LUT ${lut}`);
-  }
 }
 
-test('preview --out-html writes one self-contained HTML file with controls and embedded bundle', (t) => {
+test('preview --out-html writes one self-contained Pixel Atelier v2 HTML file with embedded bundle', (t) => {
   const root = makeTemp(t, 'pxs-preview-html-');
   const bundlePath = join(root, 'test.rig.json');
   const outPath = join(root, 'nested', 'dir', 'preview.html');
@@ -198,28 +202,15 @@ test('preview --out-html writes one self-contained HTML file with controls and e
   assert.equal(result.bytes, Buffer.byteLength(html, 'utf8'));
   assertSelfContainedHtml(html);
   assert.match(html, /<title>Rig Preview<\/title>/);
-  assert.match(html, /<h1>Rig Preview<\/h1>/);
+  assert.match(html, /<h1[^>]*>Rig Preview<\/h1>/);
   assert.ok(html.includes('test_rig'));
   assert.ok(html.includes('"idle"'));
-  assert.match(html, /var EMBEDDED_VFX_BANK = null;/);
-  assert.match(html, /id="stage-canvas"/);
-  assert.match(html, /createImageData|putImageData/);
-  assert.match(html, />Pause</);
-  assert.match(html, />Step</);
-
-  const directionsMatch = /var PROFILE_DIRECTIONS = (\{[^\n]*\});/.exec(html);
-  assert.ok(directionsMatch, 'preview HTML must embed PROFILE_DIRECTIONS');
-  const expectedDirections = Object.fromEntries(Object.entries(RIG_PROFILES).flatMap(([id, profile]) => (
-    profile === undefined ? [] : [[id, {
-      codes: profile.directions.codes,
-      canonical: profile.directions.canonical,
-      mirror: profile.directions.mirror,
-    }]]
-  )));
-  assert.deepEqual(JSON.parse(directionsMatch[1]!), expectedDirections);
+  assert.equal(/__PXS_(?:TITLE|BUNDLE_JSON|VFX_BANK_JSON)__/.test(html), false, 'all template placeholders must be replaced');
+  assert.equal(html.includes('"schemaVersion":"vfx-bank/1"'), false, 'no VFX bank embedded by default');
+  assert.match(html, /id="canvas"/);
 });
 
-test('preview --out-html defaults the title and escapes script-breaking title text', (t) => {
+test('preview --out-html defaults the title and escapes script-breaking title and bundle text', (t) => {
   const root = makeTemp(t, 'pxs-preview-title-');
   const bundlePath = join(root, 'default.rig.json');
   writeJson(bundlePath, makeBundle('default_rig'));
@@ -232,18 +223,31 @@ test('preview --out-html defaults the title and escapes script-breaking title te
   const defaultHtml = readFileSync(defaultOut, 'utf8');
   assert.match(defaultHtml, /<title>default_rig preview<\/title>/);
 
-  const trickyTitle = 'Preview "A" </script> https://example.test';
+  const trickyBundle = makeBundle('default_rig');
+  trickyBundle.label = '<!-- </script> \u2028 \u2029 __PXS_VFX_BANK_JSON__ https://bundle.example';
+  const trickyBundlePath = join(root, 'tricky.rig.json');
+  writeJson(trickyBundlePath, trickyBundle);
+
+  const trickyTitle = 'Preview "A" </script> <!-- https://example.test';
   const trickyOut = join(root, 'tricky.html');
   const trickyResult = assertSuccess<{ out: string; bytes: number; title: string }>(
-    runCli(['preview', '--bundle', bundlePath, '--out-html', trickyOut, '--title', trickyTitle]),
+    runCli(['preview', '--bundle', trickyBundlePath, '--out-html', trickyOut, '--title', trickyTitle]),
   );
   assert.equal(trickyResult.title, trickyTitle);
   const trickyHtml = readFileSync(trickyOut, 'utf8');
   assertSelfContainedHtml(trickyHtml);
-  assert.equal((trickyHtml.match(/<script\b/gi) ?? []).length, 1);
-  assert.equal((trickyHtml.match(/<\/script>/gi) ?? []).length, 1);
+  assert.equal((trickyHtml.match(/<script\b/gi) ?? []).length, 2, 'shared UI script + standalone bootstrap script');
+  assert.equal((trickyHtml.match(/<\/script>/gi) ?? []).length, 2);
   assert.ok(trickyHtml.includes('&lt;/script&gt;'));
+  assert.ok(trickyHtml.includes('&lt;!--'));
   assert.ok(trickyHtml.includes('https&#58;//example.test'));
+  assert.ok(trickyHtml.includes('\\u003c/script\\u003e'));
+  assert.ok(trickyHtml.includes('\\u003c!--'));
+  assert.ok(trickyHtml.includes('\\u2028'));
+  assert.ok(trickyHtml.includes('\\u2029'));
+  assert.ok(trickyHtml.includes('https\\u003a//bundle.example'));
+  assert.ok(trickyHtml.includes('__PXS_VFX_BANK_JSON__'), 'single-pass replacement keeps literal bundle strings intact without injecting VFX');
+  assert.equal(trickyHtml.includes('"schemaVersion":"vfx-bank/1"'), false);
 });
 
 test('preview --with-default-vfx embeds the bundled vfx-bank asset', (t) => {
@@ -260,7 +264,7 @@ test('preview --with-default-vfx embeds the bundled vfx-bank asset', (t) => {
   assert.equal(result.out, outPath);
   const html = readFileSync(outPath, 'utf8');
   assertSelfContainedHtml(html);
-  assert.equal(/var EMBEDDED_VFX_BANK = null;/.test(html), false);
+  assert.ok(html.includes('"schemaVersion":"vfx-bank/1"'), 'expected embedded vfx-bank/1 payload');
   assert.ok(html.includes(assetId), 'expected bundled VFX asset id in HTML');
 });
 
@@ -279,7 +283,7 @@ test('preview --vfx embeds a user-provided vfx-bank asset', (t) => {
   const html = readFileSync(outPath, 'utf8');
   assertSelfContainedHtml(html);
   assert.ok(html.includes('vfx_custom_test'));
-  assert.equal(/var EMBEDDED_VFX_BANK = null;/.test(html), false);
+  assert.ok(html.includes('"schemaVersion":"vfx-bank/1"'), 'expected embedded vfx-bank/1 payload');
 });
 
 test('preview rejects missing, conflicting, mixed, and invalid HTML flags or inputs', (t) => {

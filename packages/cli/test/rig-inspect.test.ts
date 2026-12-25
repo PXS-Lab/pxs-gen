@@ -8,11 +8,11 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { canonicalStringify } from '@pxs-gen/workspace';
+import { canonicalStringify } from '@pxs-gen/pipeline';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const CLI_BIN = join(REPO_ROOT, 'packages/cli/src/bin.ts');
-const SHIPPED_RIG = join(REPO_ROOT, 'packages/workspace/rigs/side_chibi_64_mvp/rig.json');
+const SHIPPED_RIG = join(REPO_ROOT, 'packages/pipeline/rigs/side_chibi_64_mvp/rig.json');
 
 type CliChild = SpawnSyncReturns<string>;
 

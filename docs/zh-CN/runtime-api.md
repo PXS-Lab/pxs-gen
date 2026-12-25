@@ -10,7 +10,7 @@
 | `pxs-gen/runtime` | `./dist/runtime/src/index.js` | `loadRig`、`loadVfxBank`、`createRigPlayer`、`resolveSlotSchema`、`evaluateActionAvailability`、`inferActionRequirements`、`inferActionTaxonomy`、`resolveActionId`、`listActionsByCategory`、`getComboChain`、`resolveActiveVfx`、合成器函数、编解码函数和运行时类型 | 零 DOM 无头运行时 |
 | `pxs-gen/render-canvas2d` | `./dist/render-canvas2d/src/index.js` | `drawRigFrame`、`mountRig`、`RigController`、`definePxsRig`、Canvas 类型、`PxsRigElement`、`PxsRigElementAttributes` 与 `PxsRigIntrinsicElements`（扩充 `HTMLElementTagNameMap['pxs-rig']`） | 仅限浏览器调用 |
 
-内部工作区包（`packages/workspace`、`packages/viewer`、`packages/cli`、`packages/mcp-studio`）不是 `pxs-gen` 的公开子路径导出。
+内部工作区包（`packages/pipeline`、`packages/studio`、`packages/cli`）不是 `pxs-gen` 的公开子路径导出。
 
 ## 加载器
 

@@ -9,10 +9,10 @@ type Loader<T> = (input: string | URL, init?: RequestInit, fetchImpl?: typeof fe
 type FetchCall = { input: Parameters<typeof fetch>[0]; init: Parameters<typeof fetch>[1] };
 
 const RIG_FIXTURE = JSON.parse(
-  readFileSync(new URL('../../workspace/rigs/cozy_48_pilot/rig.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../pipeline/rigs/cozy_48_pilot/rig.json', import.meta.url), 'utf8'),
 ) as Record<string, unknown>;
 const VFX_FIXTURE = JSON.parse(
-  readFileSync(new URL('../../workspace/vfx/vfx-bank.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../pipeline/vfx/vfx-bank.json', import.meta.url), 'utf8'),
 ) as Record<string, unknown>;
 
 function requireLoader<T>(name: 'loadRig' | 'loadVfxBank'): Loader<T> {

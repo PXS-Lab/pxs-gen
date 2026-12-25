@@ -1,6 +1,6 @@
 # Playable game loop Canvas 2D example
 
-A small browser game-loop prototype built on `<pxs-rig>` and `@pxs-gen/runtime` using the shipped `side_chibi_64_mvp` bundle (`../../packages/workspace/rigs/side_chibi_64_mvp/rig.json`). It demonstrates movement, facing flip, a one-shot combat action that returns to locomotion, LUT palette switching, and slot-aware action availability with `resolveActionId` and `evaluateActionAvailability`.
+A small browser game-loop prototype built on `<pxs-rig>` and `@pxs-gen/runtime` using the shipped `side_chibi_64_mvp` bundle (`../../packages/pipeline/rigs/side_chibi_64_mvp/rig.json`). It demonstrates movement, facing flip, a one-shot combat action that returns to locomotion, LUT palette switching, and slot-aware action availability with `resolveActionId` and `evaluateActionAvailability`.
 
 ## Build and run
 

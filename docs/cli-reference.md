@@ -9,7 +9,7 @@ On success, `preview` writes either the loopback URL (server mode) or `{ out, by
 | Code | Meaning |
 | --- | --- |
 | `0` | Success. |
-| `1` | `USAGE` error (missing command, unknown command or flag, duplicate flag, bad value, or viewer startup error). |
+| `1` | `USAGE` error (missing command, unknown command or flag, duplicate flag, bad value, or Studio startup error). |
 | `2` | `INPUT_INVALID` or input error (`WORKSPACE_INVALID`, `PNG_INVALID`, `TEMPLATE_UNKNOWN`, `EXTENSION_INVALID`, `ACTION_UNKNOWN`, `EXPORT_OUT_NOT_EMPTY`, `GIF_PALETTE_EXCEEDED`, `ZIP_TOO_LARGE`), or `INTERNAL_ERROR`. |
 | `3` | `VALIDATION_FAILED` from workspace validation. |
 | `4` | Any other `WorkspaceError`. |
@@ -18,7 +18,7 @@ On success, `preview` writes either the loopback URL (server mode) or `{ out, by
 
 ### `preview`
 
-Starts the loopback Character Studio server or writes a portless self-contained HTML preview. HTML-only flags (`--out-html`, `--vfx`, `--with-default-vfx`, `--title`) cannot be mixed with server flags (`--port`, `--dist`, `--slots-file`, `--dir`).
+Starts the unified Pixel Atelier v2 PXS Studio loopback server (built from `packages/studio/`) or writes a portless self-contained HTML preview. The legacy standalone viewer app and old CLI HTML renderer are retired. HTML-only flags (`--out-html`, `--vfx`, `--with-default-vfx`, `--title`) cannot be mixed with server flags (`--port`, `--dist`, `--slots-file`, `--dir`).
 
 ```bash
 pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>] [--bundle <file>] [--dir <dir>]
@@ -28,7 +28,7 @@ pxs-gen preview --bundle <rig.json|file.pxsrig> --out-html <file.html> [--vfx <v
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--port <n>` | `4173` | Loopback port integer from `0` to `65535`. |
-| `--dist <dir>` | Auto-resolved | Viewer dist directory containing runtime modules. |
+| `--dist <dir>` | Auto-resolved | Studio dist directory containing the built HTML and runtime assets. |
 | `--slots-file <path>` | Read-only | Enables validated `GET` and `PUT` on `/api/slots`. |
 | `--bundle <file>` | None | Primary user rig (`.json`, `.rig.json`, or `.pxsrig`). Required for `--out-html`. |
 | `--dir <dir>` | None | Scans root and one level down for `rig.json`, `*.rig.json`, and `*.pxsrig`. |

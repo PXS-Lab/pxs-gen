@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { CliError } from './workspace-commands.ts';
 
 const STARTER_MANIFEST_CANDIDATES = [
-  join('viewer', 'assets', 'rigs-manifest.json'),
+  join('rigs', 'rigs-manifest.json'),
+  join('packages', 'pipeline', 'rigs', 'rigs-manifest.json'),
   join('assets', 'rigs-manifest.json'),
-  join('packages', 'viewer', 'assets', 'rigs-manifest.json'),
 ];
 
 export interface BundledStarterAsset {
@@ -30,7 +30,7 @@ function resolveManifestPath(startDir: string): string {
   }
   throw new CliError(
     'INPUT_INVALID',
-    `bundled rigs manifest not found near ${startDir} (expected viewer/assets/rigs-manifest.json)`,
+    `bundled rigs manifest not found near ${startDir} (expected rigs/rigs-manifest.json)`,
   );
 }
 

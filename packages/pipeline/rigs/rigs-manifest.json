@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "pxs-rigs-manifest/1",
+  "rigs": [
+    {
+      "id": "side_chibi_64_mvp",
+      "profile": "side_chibi_64",
+      "label": "Side Chibi 64",
+      "data": "./side_chibi_64_mvp/rig.json",
+      "default": true
+    },
+    {
+      "id": "cozy_48_pilot",
+      "profile": "cozy_48",
+      "label": "Cozy 48",
+      "data": "./cozy_48_pilot/rig.json"
+    },
+    {
+      "id": "studio_64_pilot",
+      "profile": "studio_64",
+      "label": "Studio 64",
+      "data": "./studio_64_pilot/rig.json"
+    },
+    {
+      "id": "cozy_48_iso8",
+      "profile": "cozy_48_iso8",
+      "label": "Cozy 48 Iso8",
+      "data": "./cozy_48_iso8/rig.json"
+    },
+    {
+      "id": "studio_64_iso8",
+      "profile": "studio_64_iso8",
+      "label": "Studio 64 Iso8",
+      "data": "./studio_64_iso8/rig.json"
+    },
+    {
+      "id": "chibi_32_iso8",
+      "profile": "chibi_32_iso8",
+      "label": "Chibi 32 Iso8",
+      "data": "./chibi_32_iso8/rig.json"
+    },
+    {
+      "id": "heroic_128_pilot",
+      "profile": "heroic_128",
+      "label": "Heroic 128",
+      "data": "./heroic_128_pilot/rig.json"
+    },
+    {
+      "id": "quad_pet_64_shiba",
+      "profile": "quad_pet_64",
+      "label": "Quad Pet 64 Shiba",
+      "data": "./quad_pet_64_shiba/rig.json"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { WorkspaceError } from '@pxs-gen/workspace';
+import { WorkspaceError } from '@pxs-gen/pipeline';
 
 export interface CliFailure {
   code: string;

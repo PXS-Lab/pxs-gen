@@ -1,7 +1,7 @@
 /**
  * Zero-DOM, zero-dependency NB3-Rig non-destructive layered compositor.
  *
- * Mirrors `packages/workspace/src/rig-compositor.ts` semantics: Z order is
+ * Mirrors `packages/pipeline/src/rig-compositor.ts` semantics: Z order is
  * back attachments (Z0) -> hair_back (Z1) -> base_body (Z2) -> outfit (Z3)
  * -> hair_bangs (Z4) -> hair_top (Z5) -> front attachments (Z6 headgear,
  * Z7 hand weapon) -> optional unified outer outline (Z8). Base pixels are

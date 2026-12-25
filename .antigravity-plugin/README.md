@@ -35,19 +35,19 @@ All five skills use the same UTF-8 `pxs-rig-character/1` JSON format regardless 
 
 ## PXS Studio MCP App
 
-In the AGY Desktop App, root `mcp_config.json` registers `mcpServers.studio` (`command: "node"`, `args: ["${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs"]`). It declares 5 tools and 3 UI resources (`ui://pxs-gen/preview-card.html`, `ui://pxs-gen/studio.html`, and `ui://pxs-gen/file-viewer.html`).
+In the AGY Desktop App, root `mcp_config.json` registers `mcpServers.studio` (`command: "node"`, `args: ["${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs"]`). It declares 6 tools and 3 UI resources (`ui://pxs-gen/preview-card.html`, `ui://pxs-gen/studio.html`, and `ui://pxs-gen/file-viewer.html`).
 
-The Wave 16 Pixel Atelier v2 design updates all four host views and follows host locale automatically (`en-US` and `zh-CN`).
+The Pixel Atelier v2 design drives all four host views and follows host locale automatically (`en-US` and `zh-CN`).
 
 - **Inline card.** `pxs_preview_rig` renders `ui://pxs-gen/preview-card.html` with a clean preview stage, hover transport controls, **Use in Project**, **Refine…**, and collapsed **Get Code** (HTML, JavaScript, and React tabs with relative paths or `builtin:<id>`).
 - **Global Hub.** `pxs_open_studio` routes `ui://pxs-gen/studio.html` to Global Hub in wide panes without chat or when `displayMode` is `global` or `fullscreen`. It works in empty workspaces and displays 5 skills, 19 live VFX previews, 8 animated starter templates, 14 action category descriptions, and 4 palette strips.
-- **Spatial Canvas Workbench.** `pxs_open_studio` routes `ui://pxs-gen/studio.html` to the workbench in side panels (`aux_pane`). It adds `1x` to `6x` zoom, **Darkroom**, **Warm Paper**, and **Alpha Grid** backdrops, an 8-direction compass, transport speed controls, a VFX Library drawer, a Component Tweak drawer (`dx`/`dy` nudge, layer toggle, outline presets, and `hairLayers` status), onion skin, inspect overlay, and PNG sprite strip export.
-- **`.pxsrig` File Viewer.** `pxs_view_rig_file` renders `ui://pxs-gen/file-viewer.html` when you open a `.pxsrig` file. It shares the Spatial Canvas Workbench, enables **Save as Default Outfit** for named outfits when write access is available, protects the base body from writes, and shows a conflict banner with **Reload File** after concurrent disk changes.
-- **App-only helpers.** `pxs_read_rig` reads and validates a workspace bundle or `builtin:<id>` reference, and `pxs_list_rigs` lists built-in and workspace rigs. Both declare `visibility: ["app"]`.
+- **Spatial Canvas Workbench.** `pxs_open_studio` routes `ui://pxs-gen/studio.html` to the workbench in side panels (`aux_pane`). It adds `1x` to `6x` zoom, **Darkroom**, **Warm Paper**, and **Alpha Grid** backdrops, an 8-direction compass, transport speed controls, a VFX Library drawer, a Component Tweak drawer (`dx`/`dy` nudge, layer toggle, outline presets, and `hairLayers` status), direct **Save** writeback via `pxs_save_rig_overrides` for workspace rigs, onion skin, inspect overlay, and PNG sprite strip export.
+- **`.pxsrig` File Viewer.** `pxs_view_rig_file` renders `ui://pxs-gen/file-viewer.html` when you open a `.pxsrig` file. It shares the Spatial Canvas Workbench, saves both named `defaultOutfit` (never the base body) and `slotOverrides` via `resources/write` when write access is available, and shows a conflict banner with **Reload File** after concurrent disk changes.
+- **App-only helpers.** `pxs_read_rig` reads and validates a workspace bundle (returning `sha256` for workspace paths) or `builtin:<id>` reference, `pxs_list_rigs` lists built-in and workspace rigs, and `pxs_save_rig_overrides` validates and persists `pxs-slot-overrides/1` to a workspace rig or slots file with containment, `O_NOFOLLOW`, size caps, and SHA-256 optimistic concurrency. All three declare `visibility: ["app"]`.
 
 ## CLI fallback
 
-When no MCP App host is available, run the loopback Character Studio or export a portless HTML preview.
+When no MCP App host is available, run the unified Pixel Atelier v2 Studio loopback server or export a portless HTML preview, both built from `packages/studio/`.
 
 ```bash
 pxs-gen preview --bundle <rig.json> --dir <dir>

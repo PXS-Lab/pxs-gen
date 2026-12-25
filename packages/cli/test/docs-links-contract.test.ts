@@ -38,8 +38,21 @@ const RETIRED_TERMS = [
   'starter-humanoid',
 ] as const;
 
+const RETIRED_PATHS = [
+  'packages/viewer',
+  'packages/workspace',
+  'packages/mcp-studio',
+  '@pxs-gen/workspace',
+  '@pxs-gen/mcp-studio',
+  'build-mcp-studio.ts',
+] as const;
+
 function stripFencedCodeBlocks(markdown: string): string {
   return markdown.replace(/```[\s\S]*?```/g, '').replace(/~~~[\s\S]*?~~~/g, '');
+}
+
+function stripInlineCodeSpans(markdown: string): string {
+  return markdown.replace(/(`+)([\s\S]*?)\1/g, '');
 }
 
 function isExternalOrAnchor(target: string): boolean {
@@ -53,7 +66,7 @@ function isExternalOrAnchor(target: string): boolean {
 }
 
 function extractRelativeTargets(markdown: string): string[] {
-  const cleaned = stripFencedCodeBlocks(markdown);
+  const cleaned = stripInlineCodeSpans(stripFencedCodeBlocks(markdown));
   const targets: string[] = [];
 
   for (const match of cleaned.matchAll(/!?\[[^\]]*\]\(([^)]+)\)/g)) {
@@ -62,8 +75,8 @@ function extractRelativeTargets(markdown: string): string[] {
     if (!isExternalOrAnchor(unwrapped)) targets.push(unwrapped);
   }
 
-  for (const match of cleaned.matchAll(/href\s*=\s*"([^"]+)"/gi)) {
-    const raw = match[1]?.trim() ?? '';
+  for (const match of cleaned.matchAll(/\b(?:href|src)\s*=\s*(?:"([^"]+)"|'([^']+)')/gi)) {
+    const raw = (match[1] ?? match[2] ?? '').trim();
     if (!isExternalOrAnchor(raw)) targets.push(raw);
   }
 
@@ -96,7 +109,31 @@ test('all 18 Diátaxis docs omit retired terms', () => {
   }
 });
 
-test('all relative markdown links, image links, and HTML hrefs resolve on disk', () => {
+test('all 18 Diátaxis docs omit retired packages/viewer, packages/workspace, and packages/mcp-studio paths', () => {
+  for (const relPath of ALL_DIATAXIS_DOCS) {
+    const text = readFileSync(join(REPO_ROOT, relPath), 'utf8');
+    for (const retiredPath of RETIRED_PATHS) {
+      assert.equal(text.includes(retiredPath), false, `${relPath} must not mention retired path ${retiredPath}`);
+    }
+  }
+});
+
+test('extractRelativeTargets strips inline code spans and matches single/double-quoted href and src', () => {
+  const sample = [
+    'Ignore `[x](./missing.md)` and `<img src="./missing.png">`.',
+    'Match [doc](./real.md), <a href="./double.md">d</a>, <a href=\'./single.md\'>s</a>,',
+    '<img src="./img-double.png"> and <img src=\'./img-single.png\'>.',
+  ].join('\n');
+  assert.deepEqual(extractRelativeTargets(sample), [
+    './real.md',
+    './double.md',
+    './single.md',
+    './img-double.png',
+    './img-single.png',
+  ]);
+});
+
+test('all relative markdown links, image links, and HTML href/src resolve on disk', () => {
   for (const relPath of ALL_LINK_CHECKED_DOCS) {
     const absPath = join(REPO_ROOT, relPath);
     const text = readFileSync(absPath, 'utf8');

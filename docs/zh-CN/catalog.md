@@ -60,7 +60,7 @@
 
 ## 内置 VFX 库
 
-`packages/viewer/assets/vfx-bank.json` 包含 19 个 `rle-b64/1` VFX 资产，总大小为 50,024 字节。
+`packages/pipeline/vfx/vfx-bank.json` 包含 19 个 `rle-b64/1` VFX 资产，总大小为 50,024 字节。
 
 | 资产 ID | 单元格 | 帧数 | 单帧 ms | 循环 |
 | --- | --- | ---: | ---: | --- |
@@ -113,14 +113,14 @@ const countLayers = (o) => {
 };
 let totalLayers = 0, totalBytes = 0;
 for (const id of rigs) {
-	const buf = fs.readFileSync(path.join("packages/workspace/rigs", id, "rig.json"));
+	const buf = fs.readFileSync(path.join("packages/pipeline/rigs", id, "rig.json"));
 	const j = JSON.parse(buf.toString("utf8"));
 	const layers = countLayers(j.actions) + countLayers(j.weapons) + countLayers(j.hats);
 	totalLayers += layers;
 	totalBytes += buf.byteLength;
 	console.log(`${id}: profile=${j.profile} cell=${j.cell} layers=${layers} bytes=${buf.byteLength} actions=${Object.keys(j.actions).length}`);
 }
-const vfx = fs.readFileSync("packages/viewer/assets/vfx-bank.json");
+const vfx = fs.readFileSync("packages/pipeline/vfx/vfx-bank.json");
 const vj = JSON.parse(vfx.toString("utf8"));
 console.log(`total: layers=${totalLayers} bytes=${totalBytes}`);
 console.log(`vfx-bank: assets=${Object.keys(vj.assets).length} bytes=${vfx.byteLength}`);

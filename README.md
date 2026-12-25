@@ -40,12 +40,12 @@ The plugin includes 5 skills.
 - `pxs-action-create` authors custom `pxs-action/1` keyframe specs.
 - `pxs-character-export` exports PNGs, GIFs, sprite sheets, and engine metadata.
 
-In the AGY Desktop App, the Wave 16 Pixel Atelier v2 PXS Studio MCP App runs from `mcpServers.studio` in `mcp_config.json`. It declares 5 tools and 3 UI resources (`ui://pxs-gen/preview-card.html`, `ui://pxs-gen/studio.html`, and `ui://pxs-gen/file-viewer.html`).
+In the AGY Desktop App, the PXS Studio MCP App (Pixel Atelier v2) runs from `mcpServers.studio` in `mcp_config.json`. It declares 6 tools and 3 UI resources (`ui://pxs-gen/preview-card.html`, `ui://pxs-gen/studio.html`, and `ui://pxs-gen/file-viewer.html`).
 
 - `pxs_preview_rig` opens an inline preview card with **Use in Project**, **Refine…**, and **Get Code**.
-- `pxs_open_studio` opens the Global Hub or the Spatial Canvas Workbench for live VFX, tweaking, and sprite export.
-- `pxs_view_rig_file` opens `.pxsrig` files with **Save as Default Outfit** and **Reload File** conflict recovery.
-- `pxs_read_rig` and `pxs_list_rigs` are app-only helpers with `visibility: ["app"]`.
+- `pxs_open_studio` opens the Global Hub or the Spatial Canvas Workbench (`aux_pane`) with live VFX, component tweaking, direct **Save** writeback for workspace rigs, and sprite export.
+- `pxs_view_rig_file` opens `.pxsrig` files with direct saving for named `defaultOutfit` (never the base body) and `slotOverrides` via `resources/write`, plus **Reload File** conflict recovery.
+- `pxs_read_rig` (returning `sha256` for workspace path rigs), `pxs_list_rigs`, and `pxs_save_rig_overrides` are app-only helpers with `visibility: ["app"]`.
 
 Read the full plugin guide in [Antigravity plugin](./docs/antigravity-plugin.md) and the plugin overview in [.antigravity-plugin/README.md](./.antigravity-plugin/README.md).
 
@@ -102,7 +102,7 @@ const rig = mountRig(document.querySelector('canvas'), bundle, { scale: 4, actio
 rig.player.setLoadout({ weapon_float: 'spirit_grimoire' });
 ```
 
-Without an MCP App host, run the loopback Studio or emit a portless HTML preview.
+Without an MCP App host, run the loopback Pixel Atelier v2 Studio or emit a portless HTML preview, both built from `packages/studio/`.
 
 ```bash
 npx -y @pxs-gen/cli@next preview --bundle rig.json --dir ./rigs
@@ -129,7 +129,7 @@ Two lockstep npm packages ship from this repository.
 | Package | Contents |
 | --- | --- |
 | `pxs-gen` | Root library exporting `.`, `./runtime`, and `./render-canvas2d` |
-| `@pxs-gen/cli` | `pxs-gen` binary and static Character Studio Viewer assets |
+| `@pxs-gen/cli` | `pxs-gen` binary plus compiled `@pxs-gen/pipeline` and unified `@pxs-gen/studio` assets |
 
 Two runnable browser demos live under `examples/`.
 
@@ -148,4 +148,4 @@ Releases publish through `pnpm run release:publish` (OIDC Trusted Publishing) an
 
 ## License
 
-Code, tools, the Viewer, and documentation use the MIT license. Original art, mannequins, and sample sprites use CC0 1.0 Universal. See [LICENSE](./LICENSE).
+Code, tools, PXS Studio, and documentation use the MIT license. Original art, mannequins, and sample sprites use CC0 1.0 Universal. See [LICENSE](./LICENSE).

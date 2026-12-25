@@ -293,36 +293,95 @@ test('AGY plugin manifest and logo satisfy the packaging invariants', () => {
   assert.equal(logoSvg.includes('height="128"'), true, 'logo must be 1:1 with height 128');
 });
 
-test('MCP Studio docs match the merged five-tool surface and root mcp_config.json', () => {
+test('MCP Studio docs match the six-tool writeback surface and root mcp_config.json', () => {
+  const SIX_MCP_TOOLS = [
+    'pxs_preview_rig',
+    'pxs_open_studio',
+    'pxs_view_rig_file',
+    'pxs_read_rig',
+    'pxs_list_rigs',
+    'pxs_save_rig_overrides',
+  ] as const;
+  const STALE_TOOL_COUNTS = [
+    'four tools',
+    'five tools',
+    'five-tool',
+    'five PXS Studio',
+    '5 tools',
+    '5-tool',
+    '五个工具',
+  ] as const;
+  const STALE_UI_COPY = [
+    'Request redraw for this action',
+    'Integrate into project',
+    'Save Default Outfit',
+  ] as const;
+  const RETIRED_PACKAGE_PATHS = [
+    'packages/workspace',
+    '@pxs-gen/workspace',
+    'packages/mcp-studio',
+    '@pxs-gen/mcp-studio',
+    'scripts/build-mcp-studio.ts',
+  ] as const;
+
   const specDocs = [SPECS.export, SPECS.workflow, SPECS.viewer] as const;
   for (const path of specDocs) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
     assert.equal(text.includes('(Track 2 surface)'), false, `${path} must not retain Track 2 surface qualifiers`);
-    assert.equal(text.includes('four tools'), false, `${path} must not claim four tools`);
+    for (const stale of STALE_TOOL_COUNTS) {
+      assert.equal(text.includes(stale), false, `${path} must not retain stale tool count: ${stale}`);
+    }
+    for (const stale of RETIRED_PACKAGE_PATHS) {
+      assert.equal(text.includes(stale), false, `${path} must not retain retired path: ${stale}`);
+    }
     for (const token of [
       'mcp_config.json',
       'mcpServers.studio',
       '${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs',
-      'pxs_preview_rig',
-      'pxs_open_studio',
-      'pxs_view_rig_file',
-      'pxs_read_rig',
-      'pxs_list_rigs',
+      ...SIX_MCP_TOOLS,
       'visibility: ["app"]',
       'sidecars/',
+      'sha256',
     ]) {
       assert.equal(text.includes(token), true, `${path} must mention ${token}`);
     }
   }
+
   const userDocs = [...README_DOCS, SKILLS.use] as const;
   for (const path of userDocs) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
     assert.equal(text.includes('(Track 2 surface)'), false, `${path} must not retain Track 2 surface qualifiers`);
-    assert.equal(text.includes('four tools'), false, `${path} must not claim four tools`);
-    for (const token of ['pxs_preview_rig', 'pxs_open_studio', 'pxs_read_rig', 'pxs_list_rigs']) {
+    for (const stale of STALE_TOOL_COUNTS) {
+      assert.equal(text.includes(stale), false, `${path} must not retain stale tool count: ${stale}`);
+    }
+    for (const stale of STALE_UI_COPY) {
+      assert.equal(text.includes(stale), false, `${path} must not retain stale UI copy: ${stale}`);
+    }
+    for (const stale of RETIRED_PACKAGE_PATHS) {
+      assert.equal(text.includes(stale), false, `${path} must not retain retired path: ${stale}`);
+    }
+    for (const token of SIX_MCP_TOOLS) {
       assert.equal(text.includes(token), true, `${path} must mention ${token}`);
     }
   }
+
+  for (const path of ['README.md', '.antigravity-plugin/README.md', SKILLS.use] as const) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    for (const token of ['Use in Project', 'Refine…', 'Get Code', 'Reload File']) {
+      assert.equal(text.includes(token), true, `${path} must reflect current Pixel Atelier v2 UI copy: ${token}`);
+    }
+  }
+
+  for (const path of Object.values(SKILLS)) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    for (const stale of STALE_UI_COPY) {
+      assert.equal(text.includes(stale), false, `${path} must not retain stale UI copy: ${stale}`);
+    }
+    for (const stale of RETIRED_PACKAGE_PATHS) {
+      assert.equal(text.includes(stale), false, `${path} must not retain retired path: ${stale}`);
+    }
+  }
+
   const viewerSpec = readFileSync(join(REPO_ROOT, SPECS.viewer), 'utf8');
   for (const token of [
     'ui://pxs-gen/preview-card.html',
@@ -332,6 +391,11 @@ test('MCP Studio docs match the merged five-tool surface and root mcp_config.jso
     'Integrate into project',
     'Save Default Outfit',
     '[".pxsrig"]',
+    'slot-overrides-io.ts',
+    'cli-studio.html',
+    'standalone-template.html',
+    'O_NOFOLLOW',
+    'CONFLICT',
   ]) {
     assert.equal(viewerSpec.includes(token), true, `viewer spec must mention ${token}`);
   }

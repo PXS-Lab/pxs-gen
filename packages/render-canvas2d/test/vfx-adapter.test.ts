@@ -36,7 +36,7 @@ function makeVfxBank(cell: number) {
 }
 
 function loadBundleWithVfx(): RigCharacterBundle {
-  const url = new URL('../../workspace/rigs/side_chibi_64_mvp/rig.json', import.meta.url);
+  const url = new URL('../../pipeline/rigs/side_chibi_64_mvp/rig.json', import.meta.url);
   const bundle = JSON.parse(readFileSync(url, 'utf8')) as RigCharacterBundle;
   const idle = bundle.actions.idle!;
   const vfxRef: VfxRef = {

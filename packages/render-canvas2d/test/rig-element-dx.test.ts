@@ -252,7 +252,7 @@ interface MockRigElement extends MockHTMLElement {
 }
 
 function loadRig(name: string): RigCharacterBundle {
-  const url = new URL(`../../workspace/rigs/${name}/rig.json`, import.meta.url);
+  const url = new URL(`../../pipeline/rigs/${name}/rig.json`, import.meta.url);
   return JSON.parse(readFileSync(url, 'utf8')) as RigCharacterBundle;
 }
 
@@ -283,7 +283,7 @@ const sideRigWithHat = (() => {
   return next;
 })();
 const vfxBank = JSON.parse(
-  readFileSync(new URL('../../workspace/vfx/vfx-bank.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../pipeline/vfx/vfx-bank.json', import.meta.url), 'utf8'),
 ) as VfxBank;
 
 function bundleWithVfx(bundle: RigCharacterBundle, actionId = 'idle'): RigCharacterBundle {

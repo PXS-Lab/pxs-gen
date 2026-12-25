@@ -14,7 +14,7 @@ import {
   type RawOutfitInput,
   type RigCharacterBundle as PackRigCharacterBundle,
   type RigProfile,
-} from '@pxs-gen/workspace';
+} from '@pxs-gen/pipeline';
 
 import { resolveBundledVfxBankPath } from './vfx-bank-asset.ts';
 import { loadBundledStarterAssets, type BundledStarterAsset } from './starter-asset.ts';

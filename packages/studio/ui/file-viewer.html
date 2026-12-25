@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>PXS-Rig Viewer</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--shell); }
+  body { font-family: var(--font-sans); color: var(--ink); font-size: 12px; line-height: 1.45; }
+  button, select, input { font-family: inherit; }
+  button:disabled, select:disabled { cursor: not-allowed; opacity: 0.42; }
+  #viewer { position: relative; display: flex; flex-direction: column; width: 100%; height: 100vh; margin: 0; padding: 0; background: var(--shell); color: var(--ink); overflow: hidden; }
+  .file-header { height: 44px; padding: 0 12px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
+  .header-left { min-width: 0; display: flex; align-items: center; gap: 8px; flex: 1 1 auto; }
+  #file-name { font-size: 13px; font-weight: 600; min-width: 0; }
+  #status { font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status.error { color: var(--danger); }
+  .header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .header-btn { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; white-space: nowrap; }
+  #error { margin: 16px; padding: 12px; border: 1px solid var(--danger); border-radius: var(--r-md); background: var(--danger-soft); color: var(--ink); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; flex-shrink: 0; }
+  #conflict-banner { flex-shrink: 0; border-bottom: 1px solid var(--line); }
+  .conflict-copy { display: flex; align-items: flex-start; gap: 8px; min-width: 0; flex: 1 1 auto; }
+  .conflict-copy-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  #conflict-detail { font-size: 11px; color: var(--ink-2); overflow-wrap: anywhere; }
+  .reload-btn { flex-shrink: 0; }
+  .save-bar { min-height: 44px; padding: 6px 12px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; background: var(--shell); }
+  .save-status-group { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; font-size: 12px; color: var(--ink-2); flex-wrap: wrap; }
+  .dirty-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; flex-shrink: 0; }
+  #save-status { font-size: 11px; color: var(--ink-2); overflow-wrap: anywhere; }
+  #save-outfit { flex-shrink: 0; }
+  #overlay-scrim { position: absolute; inset: 0; z-index: 18; background: rgba(0, 0, 0, 0.34); }
+  .details-popover, .code-drawer { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100% - 32px)); z-index: 20; display: flex; flex-direction: column; max-height: calc(100% - 64px); overflow: hidden; }
+  .code-meta { padding: 8px 16px 0; font-size: 11px; color: var(--ink-3); }
+</style>
+</head>
+<body>
+<main id="viewer">
+  <header class="file-header">
+    <div class="header-left">
+      <strong id="file-name" class="pxs-truncate" translate="no">PXS-Rig</strong>
+      <span id="status" role="status" aria-live="polite"></span>
+    </div>
+    <div class="header-actions">
+      <button id="details-toggle" type="button" class="pxs-btn pxs-btn-ghost header-btn" aria-expanded="false" aria-controls="details-popover">ⓘ Details</button>
+      <button id="code-toggle" type="button" class="pxs-btn pxs-btn-outline header-btn" aria-expanded="false" aria-controls="code-drawer">Get Code</button>
+    </div>
+  </header>
+
+  <div id="conflict-banner" class="pxs-conflict-banner" role="alert" hidden>
+    <div class="conflict-copy">
+      <div class="conflict-copy-text">
+        <span id="conflict-title">File changed on disk since you opened it.</span>
+        <span id="conflict-detail"></span>
+      </div>
+    </div>
+    <button id="reload-file" type="button" class="pxs-btn reload-btn">Reload File</button>
+  </div>
+
+  <div id="error" role="alert" hidden></div>
+
+  <div id="wb-main" class="wb-main">
+    <div class="wb-stage-col">
+      <div id="stage" class="pxs-stage wb-stage" data-backdrop="darkroom">
+        <div id="stage-rig-wrap" class="pxs-stage-rig-wrap">
+          <canvas id="canvas" class="pxs-canvas" width="192" height="240" aria-label="PXS-Rig character canvas"></canvas>
+          <div class="pxs-ground-line" aria-hidden="true"></div>
+        </div>
+        <canvas id="inspect-canvas" class="wb-inspect-canvas" width="640" height="560" aria-hidden="true" hidden></canvas>
+
+        <div id="appearance-panel" class="pxs-appearance-panel" data-collapsed="false">
+          <button id="appearance-chip" type="button" class="pxs-float-capsule wb-app-chip" aria-expanded="true" hidden>
+            <span id="appearance-chip-label">Appearance</span>
+            <span id="appearance-chip-swatches" class="pxs-swatch-dots" aria-hidden="true"></span>
+            <span aria-hidden="true">▸</span>
+          </button>
+          <div id="appearance-body" class="wb-app-body">
+            <div class="wb-app-head">
+              <span id="appearance-title" class="wb-app-title">Appearance</span>
+              <button id="appearance-collapse" type="button" class="wb-app-collapse" aria-label="Collapse">‹</button>
+            </div>
+            <div class="wb-app-row">
+              <span id="palette-label" class="wb-app-label">Palette</span>
+              <div id="palette-group" class="wb-pal-grid" role="group"></div>
+            </div>
+            <div id="outfit-group" class="wb-app-row" hidden>
+              <label id="outfit-label" class="wb-app-label" for="outfit">Outfit</label>
+              <select id="outfit" class="wb-app-select" aria-label="Outfit"></select>
+            </div>
+            <div id="weapon-group" class="wb-app-row" hidden>
+              <label id="weapon-label" class="wb-app-label" for="weapon-select">Weapon</label>
+              <select id="weapon-select" class="wb-app-select" aria-label="Weapon"></select>
+            </div>
+            <div id="headgear-group" class="wb-app-row" hidden>
+              <label id="headgear-label" class="wb-app-label" for="headgear-select">Headgear</label>
+              <select id="headgear-select" class="wb-app-select" aria-label="Headgear"></select>
+              <span id="headgear-reason" class="wb-headgear-reason" hidden></span>
+            </div>
+            <button id="vfx-toggle" type="button" class="pxs-pill wb-vfx-pill" aria-pressed="false" hidden><span id="vfx-label">VFX</span><span class="wb-pill-dot" aria-hidden="true"></span></button>
+          </div>
+        </div>
+
+        <div id="scene-capsule" class="pxs-float wb-scene-capsule">
+          <div id="backdrop-group" class="wb-bd-row" role="group" aria-label="Backdrop">
+            <button id="backdrop-darkroom" type="button" class="pxs-backdrop-btn" data-material="darkroom" aria-pressed="true"><span class="bd-swatch bd-darkroom" aria-hidden="true"></span></button>
+            <button id="backdrop-paper" type="button" class="pxs-backdrop-btn" data-material="paper" aria-pressed="false"><span class="bd-swatch bd-paper" aria-hidden="true"></span></button>
+            <button id="backdrop-alpha" type="button" class="pxs-backdrop-btn" data-material="alpha" aria-pressed="false"><span class="bd-swatch bd-alpha" aria-hidden="true"></span></button>
+          </div>
+          <span class="wb-sep" aria-hidden="true"></span>
+          <div id="zoom-group" class="wb-zoom-row" role="group" aria-label="Zoom">
+            <button id="zoom-out" type="button" class="zoom-btn" aria-label="Zoom out">−</button>
+            <button id="zoom-auto" type="button" class="zoom-btn zoom-readout"><span id="zoom-label" class="pxs-mono" translate="no">2×</span></button>
+            <button id="zoom-in" type="button" class="zoom-btn" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+
+        <div id="wb-bottom-stack" class="wb-bottom-stack">
+          <div id="wb-action-compass" class="wb-action-compass">
+            <div id="motion-group" class="wb-motion-item">
+              <button id="action-toggle" type="button" class="pxs-btn wb-action-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="action-menu">Idle</button>
+              <span id="action-static" class="pxs-float-capsule" translate="no" hidden></span>
+              <div id="action-menu" class="pxs-popover wb-action-menu" role="listbox" hidden></div>
+            </div>
+            <div id="direction-group" class="wb-motion-item" hidden>
+              <div id="compass-wrap" class="wb-compass-wrap"><div id="compass" class="pxs-compass" role="group"></div></div>
+            </div>
+          </div>
+
+          <div id="transport-bar" class="wb-transport" role="group" aria-label="Playback">
+            <div class="wb-t-btns">
+              <button id="play" type="button" class="wb-t-btn">Pause</button>
+              <button id="prev-frame" type="button" class="wb-t-btn" aria-label="Previous frame">‹</button>
+              <button id="step" type="button" class="wb-t-btn" aria-label="Next frame">›</button>
+              <button id="flip" type="button" class="wb-t-btn" aria-pressed="false" aria-label="Flip horizontal">⇄</button>
+              <select id="speed-select" class="wb-speed-select" aria-label="Speed"></select>
+              <button id="loop-toggle" type="button" class="wb-t-btn" aria-pressed="false" aria-label="Loop">↻</button>
+            </div>
+            <div class="wb-scrub-wrap">
+              <div id="scrub-bar" class="pxs-scrub-bar wb-scrub-bar" role="slider" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1">
+                <div class="pxs-scrub-track"><div id="scrub-fill" class="pxs-scrub-fill" style="width:0%"></div></div>
+                <span id="scrub-thumb" class="pxs-scrub-thumb" style="left:0%"></span>
+                <div id="timeline" class="wb-scrub-ticks" role="group"></div>
+              </div>
+              <span id="frame-label" class="pxs-mono wb-frame-label" translate="no">Frame 1 / 1</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer id="save-bar" class="save-bar" hidden>
+        <div class="save-status-group">
+          <span id="dirty-dot" class="dirty-dot" aria-hidden="true" hidden></span>
+          <span id="dirty-label">Matches saved default outfit</span>
+          <span id="save-status" role="status" aria-live="polite"></span>
+        </div>
+        <button id="save-outfit" type="button" class="pxs-btn pxs-btn-primary" hidden disabled>Save as Default Outfit</button>
+      </footer>
+    </div>
+
+    <aside id="wb-drawer" class="pxs-drawer" data-drawer="none" data-floating="false" hidden>
+      <div class="pxs-drawer-head">
+        <strong id="wb-drawer-title" class="pxs-drawer-title"></strong>
+        <button id="wb-drawer-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
+      </div>
+      <div id="wb-panel-vfx" class="pxs-drawer-body" hidden>
+        <div id="wb-vfx-filters" class="wb-vfx-filters" role="group"></div>
+        <div id="wb-vfx-grid" class="wb-vfx-grid"></div>
+        <div id="wb-vfx-empty" class="wb-hint"></div>
+        <div id="wb-vfx-controls" class="pxs-drawer-sec" hidden>
+          <div class="wb-field-row"><label id="wb-vfx-socket-label" for="wb-vfx-socket">Socket</label><select id="wb-vfx-socket" class="wb-app-select" style="width:120px"></select></div>
+          <div class="wb-field-row"><span id="wb-vfx-layer-label">Layer</span><div class="pxs-seg" style="width:120px"><button id="wb-vfx-layer-back" type="button" aria-pressed="false">Back</button><button id="wb-vfx-layer-front" type="button" aria-pressed="true">Front</button></div></div>
+          <div class="wb-field-row"><span id="wb-vfx-trigger-label">Trigger</span><span id="wb-vfx-trigger-val" class="wb-field-val">0</span></div>
+          <div class="pxs-slider-row"><input id="wb-vfx-trigger" type="range" min="0" max="3" step="1" value="0" /></div>
+          <div class="wb-field-row"><span>dx</span><span id="wb-vfx-dx-val" class="wb-field-val">0px</span></div>
+          <div class="pxs-slider-row"><button id="wb-vfx-dx-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-vfx-dx" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-vfx-dx-plus" type="button" class="pxs-nudge-btn">+</button></div>
+          <div class="wb-field-row"><span>dy</span><span id="wb-vfx-dy-val" class="wb-field-val">0px</span></div>
+          <div class="pxs-slider-row"><button id="wb-vfx-dy-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-vfx-dy" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-vfx-dy-plus" type="button" class="pxs-nudge-btn">+</button></div>
+          <button id="wb-vfx-clear" type="button" class="pxs-btn" style="height:26px;font-size:11px">Clear</button>
+          <code id="wb-vfx-json" class="pxs-json-box" translate="no"></code>
+          <div class="wb-btn-row"><button id="wb-vfx-copy" type="button" class="pxs-btn pxs-btn-outline">Copy JSON</button><button id="wb-vfx-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button><button id="wb-vfx-save" type="button" class="pxs-btn pxs-btn-primary" hidden>Save</button></div>
+          <span id="wb-vfx-send-hint" class="wb-hint"></span>
+        </div>
+      </div>
+      <div id="wb-panel-tweak" class="pxs-drawer-body" hidden>
+        <div id="wb-tweak-empty" class="wb-hint" hidden></div>
+        <div id="wb-tweak-body" style="display:flex;flex-direction:column;gap:8px">
+          <div class="pxs-drawer-sec">
+            <label id="wb-tweak-gear-label" class="wb-app-label" for="wb-tweak-gear">Target gear</label>
+            <select id="wb-tweak-gear" class="wb-app-select"></select>
+            <span id="wb-tweak-drag-hint" class="wb-hint"></span>
+          </div>
+          <div class="pxs-drawer-sec">
+            <div class="wb-field-row"><span>dx</span><span id="wb-tweak-dx-val" class="wb-field-val">0px</span></div>
+            <div class="pxs-slider-row"><button id="wb-tweak-dx-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-tweak-dx" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-tweak-dx-plus" type="button" class="pxs-nudge-btn">+</button></div>
+            <div class="wb-field-row"><span>dy</span><span id="wb-tweak-dy-val" class="wb-field-val">0px</span></div>
+            <div class="pxs-slider-row"><button id="wb-tweak-dy-minus" type="button" class="pxs-nudge-btn">−</button><input id="wb-tweak-dy" type="range" min="-32" max="32" step="1" value="0" /><button id="wb-tweak-dy-plus" type="button" class="pxs-nudge-btn">+</button></div>
+            <div class="wb-field-row"><span id="wb-tweak-layer-label">Layer</span><div class="pxs-seg" style="width:120px"><button id="wb-tweak-layer-back" type="button" aria-pressed="false">Back</button><button id="wb-tweak-layer-front" type="button" aria-pressed="false">Front</button></div></div>
+          </div>
+          <div class="pxs-drawer-sec">
+            <div class="wb-field-row"><span id="wb-tweak-outline-title">1px Outline</span><button id="wb-tweak-outline-toggle" type="button" class="pxs-pill" style="height:22px;font-size:10.5px" aria-pressed="false">Off</button></div>
+            <div id="wb-tweak-outline-presets" class="wb-outline-grid" role="group"></div>
+          </div>
+          <div class="pxs-drawer-sec">
+            <span id="wb-tweak-hair-title" class="wb-app-label">Hair Layers</span>
+            <span id="wb-tweak-hair-empty" class="wb-hint"></span>
+            <div id="wb-tweak-hair-row" class="wb-hair-row" hidden></div>
+          </div>
+          <div class="wb-btn-row"><button id="wb-tweak-compare" type="button" class="pxs-btn" aria-pressed="false">Compare</button><button id="wb-tweak-reset" type="button" class="pxs-btn">Reset</button></div>
+          <code id="wb-tweak-json" class="pxs-json-box" translate="no"></code>
+          <div class="wb-btn-row"><button id="wb-tweak-copy" type="button" class="pxs-btn pxs-btn-outline">Copy Delta</button><button id="wb-tweak-send" type="button" class="pxs-btn pxs-btn-primary" hidden>Send</button><button id="wb-tweak-save" type="button" class="pxs-btn pxs-btn-primary" hidden>Save</button></div>
+          <span id="wb-tweak-send-hint" class="wb-hint"></span>
+        </div>
+      </div>
+    </aside>
+
+    <nav id="wb-rail" class="pxs-rail" aria-label="Workbench tools">
+      <button id="rail-vfx" type="button" class="pxs-rail-btn" aria-pressed="false" aria-label="Shared VFX Library"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 9.2 6.2 13.2 7.4 9.2 8.6 8 12.6 6.8 8.6 2.8 7.4 6.8 6.2Z"></path><circle cx="12.5" cy="3.5" r="0.7" fill="currentColor" stroke="none"></circle></svg><span id="rail-vfx-dot" class="pxs-rail-dot" hidden></span></button>
+      <button id="rail-tweak" type="button" class="pxs-rail-btn" aria-pressed="false" aria-label="Socket &amp; Layer Tweak"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2.5" y1="4.5" x2="13.5" y2="4.5"></line><circle cx="6" cy="4.5" r="1.5" fill="var(--shell)"></circle><line x1="2.5" y1="8" x2="13.5" y2="8"></line><circle cx="10.5" cy="8" r="1.5" fill="var(--shell)"></circle><line x1="2.5" y1="11.5" x2="13.5" y2="11.5"></line><circle cx="5" cy="11.5" r="1.5" fill="var(--shell)"></circle></svg><span id="rail-tweak-dot" class="pxs-rail-dot" hidden></span></button>
+      <button id="rail-onion" type="button" class="pxs-rail-btn" aria-pressed="false" aria-label="Onion Skin"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.2" cy="8" r="4"></circle><circle cx="9.8" cy="8" r="4"></circle></svg></button>
+      <button id="rail-inspect" type="button" class="pxs-rail-btn" aria-pressed="false" aria-label="Inspect Overlay"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="4.5"></circle><line x1="8" y1="1.8" x2="8" y2="4"></line><line x1="8" y1="12" x2="8" y2="14.2"></line><line x1="1.8" y1="8" x2="4" y2="8"></line><line x1="12" y1="8" x2="14.2" y2="8"></line></svg></button>
+      <button id="rail-export" type="button" class="pxs-rail-btn" aria-pressed="false" aria-label="PNG Export"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 5.5h2l1.2-2h4.6l1.2 2h2a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1Z"></path><circle cx="8" cy="9" r="2.2"></circle></svg></button>
+    </nav>
+  </div>
+
+  <div id="overlay-scrim" hidden></div>
+
+  <div id="export-modal" class="pxs-popover wb-export-modal" role="dialog" aria-labelledby="export-title" hidden>
+    <div class="popover-head">
+      <strong id="export-title" class="popover-title">PNG Snapshot &amp; Sprite Strip</strong>
+      <button id="export-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
+    </div>
+    <div class="popover-body">
+      <div class="wb-field-row"><span id="export-scale-label">Scale</span><div class="pxs-seg" style="width:140px"><button id="export-scale-1" type="button" aria-pressed="false">1×</button><button id="export-scale-2" type="button" aria-pressed="true">2×</button><button id="export-scale-4" type="button" aria-pressed="false">4×</button></div></div>
+      <div id="export-stage" class="pxs-stage wb-export-stage" data-backdrop="darkroom"><canvas id="export-canvas" class="pxs-canvas" width="128" height="64" aria-label="Sprite strip preview"></canvas></div>
+      <div class="wb-field-row"><span id="export-meta" class="pxs-mono" translate="no"></span><button id="export-download" type="button" class="pxs-btn pxs-btn-primary">Download PNG Strip</button></div>
+    </div>
+  </div>
+
+  <div id="details-popover" class="pxs-popover details-popover" role="dialog" aria-labelledby="details-title" hidden>
+    <div class="popover-head">
+      <strong id="details-title" class="popover-title">Details</strong>
+      <button id="details-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
+    </div>
+    <div class="popover-body">
+      <dl id="details-specs" class="spec-grid"></dl>
+      <div id="details-shortcuts"></div>
+    </div>
+  </div>
+
+  <div id="code-drawer" class="pxs-popover code-drawer" role="dialog" aria-label="Get Code" hidden>
+    <div class="popover-head">
+      <div id="code-tabs" class="code-tabs" role="tablist">
+        <button id="code-tab-html" type="button" class="code-tab" role="tab" data-code-tab="html" aria-selected="true">HTML &lt;pxs-rig&gt;</button>
+        <button id="code-tab-js" type="button" class="code-tab" role="tab" data-code-tab="js" aria-selected="false">JavaScript</button>
+        <button id="code-tab-react" type="button" class="code-tab" role="tab" data-code-tab="react" aria-selected="false">React</button>
+      </div>
+      <button id="code-close" type="button" class="pxs-btn pxs-btn-ghost popover-close" aria-label="Close">×</button>
+    </div>
+    <div class="code-meta"><span id="code-path" class="pxs-truncate" translate="no"></span></div>
+    <div class="code-body"><code id="code-snippet" class="pxs-code-block" translate="no"></code></div>
+    <div class="code-foot">
+      <span id="code-status" role="status" aria-live="polite"></span>
+      <button id="code-copy" type="button" class="pxs-btn" style="height:26px;padding:0 8px">Copy</button>
+    </div>
+  </div>
+
+  <div id="toast" class="pxs-toast" role="status" aria-live="polite" hidden></div>
+</main>
+<!-- __PXS_PLAYER__ -->
+<script>
+(() => {
+  'use strict';
+
+  const UI = PXSStudioUI;
+  const RIG_SCHEMA = 'pxs-rig-character/1';
+  const FILE_URI_PREFIX = 'antigravity-file://';
+  const WRITE_METHOD = 'com.google.antigravity/resources/write';
+  const MAX_RIG_BYTES = 10 * 1024 * 1024;
+  const INLINED_VFX_BANK = __PXS_VFX_BANK__;
+  const VFX_BANK = INLINED_VFX_BANK && typeof INLINED_VFX_BANK === 'object' && INLINED_VFX_BANK.schemaVersion === 'vfx-bank/1'
+    ? INLINED_VFX_BANK
+    : null;
+
+  const els = {
+    viewer: document.getElementById('viewer'),
+    wbMain: document.getElementById('wb-main'),
+    fileName: document.getElementById('file-name'),
+    status: document.getElementById('status'),
+    error: document.getElementById('error'),
+    conflictBanner: document.getElementById('conflict-banner'),
+    conflictTitle: document.getElementById('conflict-title'),
+    conflictDetail: document.getElementById('conflict-detail'),
+    reloadFile: document.getElementById('reload-file'),
+    saveBar: document.getElementById('save-bar'),
+    dirtyDot: document.getElementById('dirty-dot'),
+    dirtyLabel: document.getElementById('dirty-label'),
+    save: document.getElementById('save-outfit'),
+    saveStatus: document.getElementById('save-status'),
+    scrim: document.getElementById('overlay-scrim'),
+    detailsToggle: document.getElementById('details-toggle'),
+    detailsPopover: document.getElementById('details-popover'),
+    detailsTitle: document.getElementById('details-title'),
+    detailsClose: document.getElementById('details-close'),
+    detailsSpecs: document.getElementById('details-specs'),
+    detailsShortcuts: document.getElementById('details-shortcuts'),
+    codeToggle: document.getElementById('code-toggle'),
+    codeDrawerEl: document.getElementById('code-drawer'),
+    codeTabs: {
+      html: document.getElementById('code-tab-html'),
+      js: document.getElementById('code-tab-js'),
+      react: document.getElementById('code-tab-react'),
+    },
+    codeClose: document.getElementById('code-close'),
+    codePath: document.getElementById('code-path'),
+    codeSnippet: document.getElementById('code-snippet'),
+    codeStatus: document.getElementById('code-status'),
+    codeCopy: document.getElementById('code-copy'),
+    toast: document.getElementById('toast'),
+  };
+
+  const navLike = typeof navigator !== 'undefined' ? navigator : undefined;
+  const i18n = UI.createI18n({ navigatorLike: navLike });
+  const t = (key, vars) => i18n.t(key, vars);
+  const zh = () => i18n.locale === 'zh-CN';
+  const stageModel = UI.createStageModel({ theme: 'dark' });
+  const codeDrawer = UI.createCodeDrawer();
+  const detailsPopover = UI.createDetailsPopover();
+  const bridge = UI.createBridge({ window: window });
+  let toastTimer = 0;
+
+  const state = {
+    pendingFile: null,
+    loadToken: 0,
+    ready: false,
+    loading: false,
+    loaded: false,
+    errored: false,
+    rig: null,
+    rawText: null,
+    writeCapable: false,
+    fileBytes: 0,
+    conflict: false,
+    saving: false,
+    reloading: false,
+  };
+
+  function viewportWidth() {
+    if (typeof window.innerWidth === 'number' && Number.isFinite(window.innerWidth) && window.innerWidth > 0) return window.innerWidth;
+    const d = document && document.documentElement;
+    if (d && typeof d.clientWidth === 'number' && d.clientWidth > 0) return d.clientWidth;
+    return 720;
+  }
+
+  function showToast(message) {
+    els.toast.textContent = message;
+    els.toast.hidden = false;
+    if (toastTimer && typeof clearTimeout === 'function') clearTimeout(toastTimer);
+    if (typeof setTimeout === 'function') toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2200);
+  }
+
+  function setStatus(text, isError) {
+    els.status.textContent = text || '';
+    els.status.classList.toggle('error', Boolean(isError));
+  }
+
+  const wb = UI.createWorkbench({
+    doc: document,
+    i18n,
+    stageModel,
+    vfxBank: VFX_BANK,
+    getViewportWidth: viewportWidth,
+    getRigLabel: () => (state.pendingFile && state.pendingFile.name) || (state.rig && state.rig.id) || 'PXS-Rig',
+    canSendChat: () => false,
+    canSaveOverrides: () => Boolean(state.writeCapable && !state.conflict && !state.saving && state.rig && state.loaded),
+    getSaveReadOnlyHint: () => t('readOnlySaveHint'),
+    onSaveOverrides: (overrides) => saveRigChanges(overrides),
+    onToast: showToast,
+    onError: (msg) => setStatus(msg, true),
+    onStateChange: () => {
+      renderCode();
+      if (detailsPopover.isOpen) renderDetails();
+      renderSaveBar();
+      scheduleSizeChanged();
+    },
+    onOverlayChange: () => renderOverlays(),
+  });
+
+  function sendSizeChanged() {
+    const rect = els.viewer && typeof els.viewer.getBoundingClientRect === 'function'
+      ? els.viewer.getBoundingClientRect()
+      : { width: 720, height: 760 };
+    bridge.sendSizeChanged(rect.width || 720, rect.height || 760);
+  }
+
+  let sizeRaf = 0;
+  function scheduleSizeChanged() {
+    if (sizeRaf || typeof requestAnimationFrame !== 'function') return;
+    sizeRaf = requestAnimationFrame(() => { sizeRaf = 0; sendSizeChanged(); });
+  }
+
+  function setError(message) {
+    state.errored = true;
+    state.loaded = false;
+    state.conflict = false;
+    els.wbMain.hidden = true;
+    document.getElementById('stage').hidden = true;
+    els.error.hidden = false;
+    els.error.textContent = message;
+    setStatus('', false);
+    renderSaveBar();
+    scheduleSizeChanged();
+  }
+
+  function clearError() {
+    state.errored = false;
+    els.error.hidden = true;
+    els.error.textContent = '';
+    els.wbMain.hidden = false;
+    document.getElementById('stage').hidden = false;
+  }
+
+  function normalizeOutfit(value) {
+    return value && value !== 'base' && value !== 'none' ? String(value) : '';
+  }
+
+  function isDirtyOutfit() {
+    if (!state.rig || !wb.player) return false;
+    const current = normalizeOutfit(wb.player.resolvedOutfit());
+    const savedDefault = normalizeOutfit(typeof state.rig.defaultOutfit === 'string' ? state.rig.defaultOutfit : '');
+    return Boolean(current) && current !== savedDefault;
+  }
+
+  function renderSaveBar() {
+    const loadedOk = Boolean(state.rig && state.loaded && !state.errored);
+    const chosen = loadedOk && wb.player ? normalizeOutfit(wb.player.resolvedOutfit()) : '';
+    const dirty = loadedOk && isDirtyOutfit();
+    const basePreview = loadedOk && chosen === '';
+    els.conflictBanner.hidden = !state.conflict;
+    els.conflictTitle.textContent = t('conflictTitle');
+    els.reloadFile.textContent = t('reloadFile');
+    els.reloadFile.disabled = state.reloading;
+    els.saveBar.hidden = !loadedOk || state.conflict;
+    els.dirtyDot.hidden = !dirty || state.conflict;
+    const canSave = loadedOk && !state.conflict && state.writeCapable && dirty && Boolean(chosen);
+    els.save.hidden = !canSave;
+    els.save.disabled = !canSave || state.saving;
+    els.save.textContent = state.saving ? t('saving') : t('saveDefaultOutfit');
+    if (state.conflict) {
+      els.dirtyLabel.textContent = dirty ? t('dirtyOutfitLabel') : t('defaultOutfitClean');
+      els.saveStatus.textContent = '';
+      delete els.saveStatus.dataset.readOnlyHint;
+    } else if (basePreview) {
+      els.dirtyLabel.textContent = t('baseBodyCannotSave');
+      els.saveStatus.textContent = '';
+      delete els.saveStatus.dataset.readOnlyHint;
+    } else {
+      els.dirtyLabel.textContent = dirty ? t('dirtyOutfitLabel') : t('defaultOutfitClean');
+      if (dirty && !state.writeCapable) {
+        els.saveStatus.textContent = t('readOnlySaveHint');
+        els.saveStatus.dataset.readOnlyHint = '1';
+      } else if (els.saveStatus.dataset.readOnlyHint) {
+        els.saveStatus.textContent = '';
+        delete els.saveStatus.dataset.readOnlyHint;
+      }
+    }
+  }
+
+  function codeInput() {
+    const rig = state.rig;
+    const fileName = state.pendingFile && typeof state.pendingFile.name === 'string' ? state.pendingFile.name : undefined;
+    return {
+      rig,
+      id: rig && rig.id ? UI.sanitizeIdentifier(rig.id, 64) : undefined,
+      action: (wb.player && wb.player.actionName) || 'idle',
+      direction: (wb.player && wb.player.directionKey) || undefined,
+      palette: (wb.player && wb.player.lut) || 'original',
+      outfit: wb.player ? (wb.player.resolvedOutfit() || 'none') : undefined,
+      scale: wb.player && Number.isFinite(Number(wb.player.scale)) ? wb.player.scale : 1,
+      fileName,
+      file: state.pendingFile || undefined,
+      rigId: fileName || (rig && rig.id) || 'rig',
+    };
+  }
+
+  function renderCode() {
+    for (const tab of codeDrawer.tabs(i18n.locale)) {
+      const btn = els.codeTabs[tab.id];
+      if (!btn) continue;
+      btn.textContent = tab.label;
+      btn.setAttribute('aria-selected', String(tab.active));
+    }
+    els.codeCopy.textContent = t('copy');
+    if (!state.rig) {
+      els.codePath.textContent = '';
+      els.codeSnippet.textContent = '';
+      return;
+    }
+    const snippets = codeDrawer.snippets(codeInput());
+    els.codePath.textContent = snippets.src;
+    els.codeSnippet.textContent = snippets[codeDrawer.activeTab];
+  }
+
+  function renderDetails() {
+    els.detailsTitle.textContent = t('details');
+    els.detailsSpecs.replaceChildren();
+    els.detailsShortcuts.replaceChildren();
+    if (!state.rig) return;
+    const specs = UI.buildDetailsSpecs({
+      rig: state.rig,
+      fileName: state.pendingFile ? state.pendingFile.name : undefined,
+      file: state.pendingFile || undefined,
+      bytes: state.fileBytes,
+      locale: i18n.locale,
+    });
+    for (const spec of specs) {
+      const item = document.createElement('div');
+      item.className = 'spec-item';
+      item.setAttribute('data-spec', spec.key);
+      const dt = document.createElement('dt');
+      dt.className = 'spec-key';
+      dt.textContent = spec.label;
+      const dd = document.createElement('dd');
+      dd.className = 'spec-val';
+      dd.style.margin = '0';
+      dd.textContent = spec.value;
+      UI.markUntranslated(dd);
+      item.appendChild(dt);
+      item.appendChild(dd);
+      els.detailsSpecs.appendChild(item);
+    }
+    const title = document.createElement('div');
+    title.className = 'shortcuts-title';
+    title.textContent = t('shortcutsTitle');
+    els.detailsShortcuts.appendChild(title);
+    const hints = [
+      ...UI.buildShortcutHints(i18n.locale),
+      { keys: ['↑↓←→'], label: t('kbNudge') },
+      { keys: ['Shift', '↑↓←→'], label: t('kbNudgeFast') },
+    ];
+    for (const hint of hints) {
+      const row = document.createElement('div');
+      row.className = 'shortcut-row';
+      const keys = document.createElement('span');
+      keys.className = 'kbd';
+      keys.textContent = hint.keys.join(' ');
+      UI.markUntranslated(keys);
+      const label = document.createElement('span');
+      label.textContent = hint.label;
+      row.appendChild(keys);
+      row.appendChild(label);
+      els.detailsShortcuts.appendChild(row);
+    }
+  }
+
+  function renderOverlays() {
+    els.scrim.hidden = !(detailsPopover.isOpen || codeDrawer.isOpen || wb.actionMenuOpen || wb.exportOpen);
+    els.detailsPopover.hidden = !detailsPopover.isOpen;
+    els.detailsToggle.setAttribute('aria-expanded', String(detailsPopover.isOpen));
+    els.codeDrawerEl.hidden = !codeDrawer.isOpen;
+    els.codeToggle.setAttribute('aria-expanded', String(codeDrawer.isOpen));
+    if (detailsPopover.isOpen) renderDetails();
+    renderCode();
+    scheduleSizeChanged();
+  }
+
+  function closeFloatingPanels() {
+    detailsPopover.close();
+    codeDrawer.close();
+    wb.closeActionMenu();
+    wb.closeExport();
+    renderOverlays();
+  }
+
+  function renderText() {
+    document.documentElement.lang = i18n.locale;
+    els.detailsToggle.textContent = 'ⓘ ' + t('details');
+    els.detailsToggle.setAttribute('aria-label', t('details'));
+    els.codeToggle.textContent = t('getCode');
+    els.codeToggle.setAttribute('aria-label', t('getCode'));
+    els.detailsClose.setAttribute('aria-label', t('close'));
+    els.codeClose.setAttribute('aria-label', t('close'));
+    wb.renderAll();
+    renderCode();
+    renderDetails();
+    renderSaveBar();
+    renderOverlays();
+  }
+
+  function renderRig(rig, file) {
+    state.rig = rig;
+    state.loaded = true;
+    state.loading = false;
+    state.conflict = false;
+    clearError();
+    const actions = rig.actions && typeof rig.actions === 'object' ? Object.keys(rig.actions) : [];
+    if (actions.length === 0) {
+      wb.clearRig();
+      state.loaded = false;
+      setError('Invalid rig schema: rig has no actions.');
+      return;
+    }
+    try {
+      wb.setRig(rig);
+    } catch (error) {
+      wb.clearRig();
+      state.loaded = false;
+      setError('Failed to render ' + file.name + ': ' + (error && error.message ? error.message : 'decode failed'));
+      return;
+    }
+    els.fileName.textContent = file.name;
+    setStatus('', false);
+    els.saveStatus.textContent = '';
+    els.conflictDetail.textContent = '';
+    els.toast.hidden = true;
+    renderText();
+    sendSizeChanged();
+    scheduleSizeChanged();
+  }
+
+  async function readFileText(uri) {
+    const result = await bridge.request('resources/read', { uri });
+    const contents = result && Array.isArray(result.contents) ? result.contents : null;
+    if (!contents || contents.length === 0) throw new Error('Missing file contents in resources/read response.');
+    const content = contents[0];
+    if (!content || typeof content !== 'object') throw new Error('Missing file contents in resources/read response.');
+    if (typeof content.mimeType === 'string' && !content.mimeType.toLowerCase().startsWith('application/octet-stream')) {
+      throw new Error('Unsupported file MIME type: ' + content.mimeType);
+    }
+    if (typeof content.blob !== 'string' || content.blob.length === 0) {
+      throw new Error('Missing base64 blob in file resource (expected application/octet-stream).');
+    }
+    try {
+      return PXSPlayer.decodeBase64Text(content.blob, MAX_RIG_BYTES);
+    } catch (error) {
+      throw new Error('Invalid base64 file data: ' + (error && error.message ? error.message : 'decode failed'));
+    }
+  }
+
+  function parseRigText(text) {
+    let rig;
+    try { rig = JSON.parse(text); } catch (error) { throw new Error('Invalid JSON: ' + (error && error.message ? error.message : 'parse failed')); }
+    if (!rig || typeof rig !== 'object' || Array.isArray(rig)) throw new Error('Invalid rig schema: expected a JSON object.');
+    if (rig.schemaVersion !== RIG_SCHEMA) throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
+    return rig;
+  }
+
+  async function maybeLoad() {
+    if (!state.ready || state.loading || state.loaded || !state.pendingFile) return;
+    const file = state.pendingFile;
+    if (!file.resourceUri.startsWith(FILE_URI_PREFIX) || file.resourceUri.length <= FILE_URI_PREFIX.length) {
+      setError('Missing file: invalid ' + FILE_URI_PREFIX + ' resourceUri.');
+      return;
+    }
+    const token = state.loadToken;
+    state.loading = true;
+    clearError();
+    setStatus(zh() ? '载入 ' + file.name + '…' : 'Loading ' + file.name + '…', false);
+    try {
+      const text = await readFileText(file.resourceUri);
+      if (state.loadToken !== token || state.pendingFile !== file) return;
+      const rig = parseRigText(text);
+      state.loading = false;
+      state.rawText = text;
+      state.fileBytes = new TextEncoder().encode(text).byteLength;
+      renderRig(rig, file);
+    } catch (error) {
+      if (state.loadToken !== token || state.pendingFile !== file) return;
+      state.loading = false;
+      setError('Failed to open ' + file.name + ': ' + (error && error.message ? error.message : 'unknown error'));
+    }
+  }
+
+  function adoptFile(raw, kind) {
+    if (!raw || typeof raw !== 'object') return;
+    if (typeof raw.name !== 'string' || raw.name.length === 0 || typeof raw.resourceUri !== 'string' || raw.resourceUri.length === 0) {
+      setError('Missing file: file name and ' + FILE_URI_PREFIX + ' resourceUri are required.');
+      return;
+    }
+    const file = { name: raw.name, resourceUri: raw.resourceUri };
+    if (state.pendingFile && state.pendingFile.resourceUri === file.resourceUri) {
+      if (state.loading) return;
+      if (kind === 'result' && state.loaded && !state.errored && state.rawText !== null) return;
+    }
+    state.loadToken += 1;
+    state.pendingFile = file;
+    state.loading = false;
+    state.loaded = false;
+    state.conflict = false;
+    state.saving = false;
+    state.rig = null;
+    state.rawText = null;
+    state.fileBytes = 0;
+    els.fileName.textContent = file.name;
+    els.saveStatus.textContent = '';
+    els.conflictDetail.textContent = '';
+    els.toast.hidden = true;
+    clearError();
+    renderSaveBar();
+    maybeLoad();
+  }
+
+  async function saveRigChanges(slotOverrides) {
+    if (!state.rig || !wb.player || !state.pendingFile || !state.writeCapable || state.conflict || state.saving) return;
+    const isOverridesSave = slotOverrides !== undefined;
+    const chosen = normalizeOutfit(wb.player.resolvedOutfit());
+    if (!isOverridesSave && (!chosen || els.save.disabled)) return;
+    const file = state.pendingFile;
+    state.saving = true;
+    renderSaveBar();
+    els.saveStatus.textContent = t('saving');
+    try {
+      if (state.rig.schemaVersion !== RIG_SCHEMA) throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
+      let freshText;
+      try { freshText = await readFileText(file.resourceUri); } catch (error) {
+        throw new Error((zh() ? '重新读取文件失败：' : 'unable to re-read file: ') + (error && error.message ? error.message : 'read failed'));
+      }
+      if (state.rawText !== null && freshText !== state.rawText) {
+        state.conflict = true;
+        els.saveStatus.textContent = '';
+        els.conflictDetail.textContent = zh()
+          ? '文件自打开后已在磁盘上更改，请先重新加载再保存。'
+          : 'File changed on disk since it was opened; reload the latest version before saving.';
+        return;
+      }
+      const updated = JSON.parse(JSON.stringify(state.rig));
+      if (!updated || typeof updated !== 'object' || Array.isArray(updated) || updated.schemaVersion !== RIG_SCHEMA) {
+        throw new Error('Invalid rig schema: schemaVersion must be ' + RIG_SCHEMA + '.');
+      }
+      // R2-1: never write Base body (chosen === '') as defaultOutfit.
+      if (chosen && (!isOverridesSave || chosen !== normalizeOutfit(state.rig.defaultOutfit))) {
+        updated.defaultOutfit = chosen;
+      }
+      if (isOverridesSave) {
+        updated.slotOverrides = slotOverrides;
+      }
+      const text = JSON.stringify(updated);
+      const byteLength = new TextEncoder().encode(text).byteLength;
+      if (byteLength > MAX_RIG_BYTES) throw new Error('rig exceeds the 10 MiB limit (' + byteLength + ' bytes).');
+      await bridge.request(WRITE_METHOD, { uri: file.resourceUri, text });
+      state.rig = updated;
+      state.rawText = text;
+      state.fileBytes = byteLength;
+      if (wb.player) {
+        wb.reloadRig(updated, {
+          actionName: wb.player.actionName,
+          directionName: wb.player.directionKey,
+          outfitName: chosen || (wb.player.requestedOutfit === 'base' ? 'base' : undefined),
+          lutName: wb.player.lut,
+          keepScale: true,
+        });
+      }
+      els.saveStatus.textContent = isOverridesSave ? t('savedOverrides') : t('savedDefaultOutfit');
+      if (isOverridesSave) showToast(t('savedOverrides'));
+      renderCode();
+    } catch (error) {
+      els.saveStatus.textContent = (zh() ? '保存失败：' : 'Failed to save: ')
+        + (error && error.message ? error.message : String(error || 'unknown error'));
+      if (isOverridesSave) showToast(els.saveStatus.textContent);
+    } finally {
+      state.saving = false;
+      renderSaveBar();
+      scheduleSizeChanged();
+    }
+  }
+  const saveDefaultOutfit = () => saveRigChanges(undefined);
+
+  async function reloadFileFromDisk() {
+    if (!state.pendingFile || state.reloading) return;
+    const file = state.pendingFile;
+    state.reloading = true;
+    renderSaveBar();
+    try {
+      const text = await readFileText(file.resourceUri);
+      const rig = parseRigText(text);
+      state.rawText = text;
+      state.fileBytes = new TextEncoder().encode(text).byteLength;
+      state.conflict = false;
+      renderRig(rig, file);
+      showToast(t('conflictReloaded'));
+    } catch (error) {
+      const detail = error && error.message ? error.message : String(error);
+      if (state.conflict) els.conflictDetail.textContent = detail;
+      else els.saveStatus.textContent = detail;
+    } finally {
+      state.reloading = false;
+      renderSaveBar();
+      scheduleSizeChanged();
+    }
+  }
+
+  function applyHostContext(context) {
+    if (!context || typeof context !== 'object') return;
+    if (context.theme === 'dark' || context.theme === 'light') {
+      document.documentElement.dataset.theme = context.theme;
+      stageModel.setTheme(context.theme);
+    }
+    const styles = context.styles;
+    const variables = styles && styles.variables && typeof styles.variables === 'object' ? styles.variables : null;
+    if (variables) {
+      for (const key of Object.keys(variables)) {
+        if (key.indexOf('--') === 0) document.documentElement.style.setProperty(key, String(variables[key]));
+      }
+    }
+    state.writeCapable = UI.isHostWritableContext(bridge.hostContext && Object.keys(bridge.hostContext).length > 0 ? bridge.hostContext : context);
+    i18n.applyHostContext(context, navLike);
+    renderText();
+  }
+
+  els.detailsToggle.addEventListener('click', () => {
+    detailsPopover.toggle();
+    if (detailsPopover.isOpen) { codeDrawer.close(); wb.closeActionMenu(); wb.closeExport(); }
+    renderOverlays();
+  });
+  els.detailsClose.addEventListener('click', () => { detailsPopover.close(); renderOverlays(); });
+  els.codeToggle.addEventListener('click', () => {
+    codeDrawer.toggle();
+    if (codeDrawer.isOpen) { detailsPopover.close(); wb.closeActionMenu(); wb.closeExport(); els.codeStatus.textContent = ''; }
+    renderOverlays();
+  });
+  els.codeClose.addEventListener('click', () => { codeDrawer.close(); renderOverlays(); });
+  els.scrim.addEventListener('click', () => closeFloatingPanels());
+  for (const tabId of ['html', 'js', 'react']) {
+    els.codeTabs[tabId].addEventListener('click', () => { codeDrawer.setTab(tabId); els.codeStatus.textContent = ''; renderCode(); });
+  }
+  els.codeCopy.addEventListener('click', async () => {
+    if (!state.rig) return;
+    try { await codeDrawer.copy(codeInput()); els.codeCopy.textContent = t('copied'); els.codeStatus.textContent = ''; }
+    catch (error) { els.codeStatus.textContent = error && error.message ? error.message : String(error); }
+  });
+  els.save.addEventListener('click', () => { saveDefaultOutfit(); });
+  els.reloadFile.addEventListener('click', () => { reloadFileFromDisk(); });
+
+  window.addEventListener('keydown', (event) => {
+    if (event && event.key === 'Escape') {
+      if (detailsPopover.isOpen || codeDrawer.isOpen) { closeFloatingPanels(); return; }
+      if (wb.handleKeydown(event)) { renderOverlays(); return; }
+      return;
+    }
+    wb.handleKeydown(event);
+  });
+
+  bridge.on('ui/notifications/tool-input', (params) => {
+    const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+    adoptFile(args.file, 'input');
+  });
+  bridge.on('ui/notifications/tool-result', (params) => {
+    const sc = params.structuredContent && typeof params.structuredContent === 'object' ? params.structuredContent : {};
+    adoptFile(sc.file, 'result');
+  });
+  bridge.onHostContextChanged((context) => applyHostContext(context));
+  i18n.subscribe(() => renderText());
+
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(() => { wb.syncLayout(); scheduleSizeChanged(); });
+    observer.observe(document.getElementById('stage'));
+  }
+  window.addEventListener('resize', () => { wb.syncLayout(); scheduleSizeChanged(); });
+
+  renderText();
+  sendSizeChanged();
+
+  const appInfo = { name: 'pxs-file-viewer', version: __PXS_VERSION__ };
+  bridge.initialize(appInfo.name, appInfo.version, ['inline', 'fullscreen', 'pip']).then(() => {
+    applyHostContext(bridge.hostContext || {});
+    state.ready = true;
+    sendSizeChanged();
+    maybeLoad();
+  }).catch((error) => {
+    setError('Host bridge unavailable: ' + (error && error.message ? error.message : 'unknown error'));
+  });
+
+  setTimeout(() => {
+    if (state.ready && !state.pendingFile && !state.loading && !state.loaded && !state.errored) {
+      setError(zh() ? '未收到宿主提供的 .pxsrig 文件。' : 'Missing file: no file information was provided by the host.');
+    }
+  }, 1500);
+})();
+</script>
+</body>
+</html>

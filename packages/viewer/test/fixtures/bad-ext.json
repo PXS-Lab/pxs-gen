@@ -1,7 +1,0 @@
-{
-  "schemaVersion": "pxs-action-ext/2.0",
-  "id": "bad_ext",
-  "name": "Bad extension",
-  "loop": false,
-  "frames": []
-}
