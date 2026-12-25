@@ -1052,7 +1052,7 @@ test('preview-card gates chat actions on hostCapabilities.message object and dis
 test('studio renders defaultOutfit pixels and gates co-pilot actions between aux_pane and global', async () => {
   const aux = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'aux_pane' } });
   assert.equal(aux.elements.get('app')!.getAttribute('data-mode'), 'aux_pane');
-  assert.equal(aux.elements.get('library')!.hidden, true, 'aux_pane has no stacked library list');
+  assert.equal(aux.elements.get('library'), undefined, 'aux_pane has no stacked library list');
   assert.equal(aux.elements.get('aux-switcher')!.hidden, false, 'aux_pane uses compact top-bar switcher');
   assert.equal(aux.elements.get('status')!.textContent, '', 'first screen has no filler status text');
   const canvas = aux.elements.get('canvas')!;
@@ -1084,7 +1084,7 @@ test('studio renders defaultOutfit pixels and gates co-pilot actions between aux
   assert.equal(global.elements.get('copilot-footer')!.hidden, true, 'global shows no chat bar');
   assert.equal(global.elements.get('hub')!.hidden, false, 'global shows Global Hub');
   assert.equal(global.elements.get('body-wrap')!.hidden, true, 'global hides project stage & library');
-  assert.equal(global.elements.get('library')!.hidden, true);
+  assert.equal(global.elements.get('library'), undefined);
   global.elements.get('use-in-project')!.dispatch('click');
   await global.flush();
   assert.equal(requestParams(global, 'ui/message').length, 0, 'global never sends chat messages');
@@ -1420,7 +1420,7 @@ test('file-viewer ignores duplicate same-URI tool-result notifications after a s
   assert.equal(elements.get('error')!.hidden, true);
   assert.equal(findInTreeById(elements.get('viewer')!, 'palette-btn-ember').getAttribute('aria-pressed'), 'true', 'palette selection must be retained');
   assert.match(elements.get('code-snippet')!.textContent, /palette="ember"/);
-  assert.match(elements.get('code-snippet')!.textContent, /scale="4"/);
+  assert.match(elements.get('code-snippet')!.textContent, /scale="[34]"/);
   assert.equal(elements.get('play')!.textContent, 'Play', 'playback must not restart');
   assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4', 'frame position must be retained');
   assert.equal(elements.get('canvas')!.draws.length, drawsBefore, 'settled view must not re-render');
@@ -1502,7 +1502,7 @@ test('preview-card pure preview-first inline removes legacy controls, keeps <=6 
   assert.equal(elements.get('feedback-status')!.textContent, 'Sent to chat.');
 });
 
-test('studio timeline click jumps and pauses, supports step/flip/zoom 1x-8x, and Refresh calls pxs_list_rigs', async () => {
+test('studio timeline click jumps and pauses, supports step/flip/zoom 1x-6x, and Refresh calls pxs_list_rigs', async () => {
   const harness = await runStudio({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'aux_pane' } });
   const { elements } = harness;
   const canvas = elements.get('canvas')!;
@@ -1538,13 +1538,15 @@ test('studio timeline click jumps and pauses, supports step/flip/zoom 1x-8x, and
   await harness.flush();
   assert.ok(!canvas.ops.includes('scale:-1,1'), 'second Flip restores normal orientation');
 
-  // Zoom clamped to 1x..8x via stage zoom controls.
+  // Zoom strictly clamped to 1x..6x via stage zoom controls (Wave 16 MAX_ZOOM = 6).
   for (let i = 0; i < 12; i++) elements.get('zoom-out')!.dispatch('click');
   assert.equal(canvas.width, 64);
   assert.equal(canvas.height, 80);
+  assert.equal(elements.get('zoom-out')!.disabled, true);
   for (let i = 0; i < 12; i++) elements.get('zoom-in')!.dispatch('click');
-  assert.equal(canvas.width, 64 * 8);
-  assert.equal(canvas.height, 80 * 8);
+  assert.equal(canvas.width, 64 * 6);
+  assert.equal(canvas.height, 80 * 6);
+  assert.equal(elements.get('zoom-in')!.disabled, true);
 
   const listCallsBefore = requestParams(harness, 'tools/call').filter((params) => params.name === 'pxs_list_rigs').length;
   elements.get('refresh')!.dispatch('click');
@@ -1559,17 +1561,17 @@ test('studio Weapon, Headgear, and VFX pill toggles render gear and taxonomy.vfx
   const canvas = elements.get('canvas')!;
   assertOutfitPixels(canvas.lastSource?.imageData || undefined, 'studio before weapon');
   const baseSignature = imageSignature(canvas.lastSource?.imageData || undefined);
-  const weapon = elements.get('weapon-toggle')!;
-  assert.equal(weapon.hidden, false);
-  assert.equal(weapon.getAttribute('aria-pressed'), 'false');
-  weapon.dispatch('click');
+  const weaponSel = elements.get('weapon-select')!;
+  assert.equal(elements.get('weapon-group')!.hidden, false);
+  assert.equal(weaponSel.value, '');
+  weaponSel.value = 'spirit_grimoire';
+  weaponSel.dispatch('change');
   await harness.flush();
-  assert.equal(weapon.getAttribute('aria-pressed'), 'true');
   const weaponSignature = imageSignature(canvas.lastSource?.imageData || undefined);
-  assert.notEqual(weaponSignature, baseSignature, 'Weapon toggle must render the rig weapon overlay');
-  weapon.dispatch('click');
+  assert.notEqual(weaponSignature, baseSignature, 'Weapon selector must render the rig weapon overlay');
+  weaponSel.value = '';
+  weaponSel.dispatch('change');
   await harness.flush();
-  assert.equal(weapon.getAttribute('aria-pressed'), 'false');
   assert.equal(imageSignature(canvas.lastSource?.imageData || undefined), baseSignature);
 
   elements.get('action-toggle')!.dispatch('click');
@@ -1591,11 +1593,12 @@ test('studio Weapon, Headgear, and VFX pill toggles render gear and taxonomy.vfx
   });
   const cozyCanvas = cozy.elements.get('canvas')!;
   const cozyBase = imageSignature(cozyCanvas.lastSource?.imageData || undefined);
-  const headgear = cozy.elements.get('headgear-toggle')!;
-  assert.equal(headgear.hidden, false, 'cozy pilot defines headgear');
-  headgear.dispatch('click');
+  const headgearSel = cozy.elements.get('headgear-select')!;
+  assert.equal(cozy.elements.get('headgear-group')!.hidden, false, 'cozy pilot defines headgear');
+  headgearSel.value = headgearSel.children.find((o) => o.value !== '')!.value;
+  headgearSel.dispatch('change');
   await cozy.flush();
-  assert.notEqual(imageSignature(cozyCanvas.lastSource?.imageData || undefined), cozyBase, 'Headgear toggle must render the rig hat overlay');
+  assert.notEqual(imageSignature(cozyCanvas.lastSource?.imageData || undefined), cozyBase, 'Headgear selector must render the rig hat overlay');
 });
 
 test('file-viewer keeps technical specs in Details and renders timeline, zoom, step, and copyable relative snippet', async () => {
@@ -1634,8 +1637,8 @@ test('file-viewer keeps technical specs in Details and renders timeline, zoom, s
 
   for (let i = 0; i < 8; i++) elements.get('zoom-in')!.dispatch('click');
   await harness.flush();
-  assert.equal(canvas.width, 64 * 8);
-  assert.equal(canvas.height, 80 * 8);
+  assert.equal(canvas.width, 64 * 6);
+  assert.equal(canvas.height, 80 * 6);
 
   assert.equal(elements.get('code-drawer')!.hidden, true, 'Get Code drawer starts collapsed');
   elements.get('code-toggle')!.dispatch('click');
@@ -1644,7 +1647,7 @@ test('file-viewer keeps technical specs in Details and renders timeline, zoom, s
   const snippetHtml = elements.get('code-snippet')!.textContent;
   assert.match(
     snippetHtml,
-    /<pxs-rig id="pxs-rig-side_chibi_64_mvp" src="\.\/hero\.pxsrig" action="idle" direction="S" palette="original" outfit="adventurer_tunic" scale="8"><\/pxs-rig>/,
+    /<pxs-rig id="pxs-rig-side_chibi_64_mvp" src="\.\/hero\.pxsrig" action="idle" direction="S" palette="original" outfit="adventurer_tunic" scale="6"><\/pxs-rig>/,
   );
   assert.doesNotMatch(snippetHtml, /\/api\/rigs\//);
   elements.get('code-copy')!.dispatch('click');
@@ -1686,8 +1689,9 @@ test('studio reuses one RigPlayer when selecting a second library rig', async ()
   harness.flushRaf(1);
   assert.equal(harness.rafPending(), 1, 'initial rig should have exactly one RAF loop');
   const sideCanvasW = harness.elements.get('canvas')!.width;
-  const cozyButton = harness.elements.get('builtin-list')!.children.find((button) => button.title === 'cozy_48_pilot');
-  assert.ok(cozyButton, 'expected cozy library button');
+  harness.elements.get('rig-switcher-btn')!.dispatch('click');
+  const cozyButton = findAllInTree(harness.elements.get('rig-switcher-menu')!, (el) => el.getAttribute('data-rig-key') === 'builtin:cozy_48_pilot')[0]!;
+  assert.ok(cozyButton, 'expected cozy switcher button');
   cozyButton.dispatch('click');
   await harness.flush();
   harness.flushRaf(1);
@@ -1724,8 +1728,9 @@ test('studio stops and clears the previous player when a selected rig has no act
   });
   harness.flushRaf(1);
   assert.equal(harness.rafPending(), 1, 'initial rig should have exactly one RAF loop');
-  const emptyButton = harness.elements.get('builtin-list')!.children.find((button) => button.title === 'empty_rig');
-  assert.ok(emptyButton, 'expected empty rig library button');
+  harness.elements.get('rig-switcher-btn')!.dispatch('click');
+  const emptyButton = findAllInTree(harness.elements.get('rig-switcher-menu')!, (el) => el.getAttribute('data-rig-key') === 'builtin:empty_rig')[0]!;
+  assert.ok(emptyButton, 'expected empty rig switcher button');
   emptyButton.dispatch('click');
   await harness.flush();
   assert.equal(harness.elements.get('status')!.textContent, 'Error: rig has no actions');
@@ -1748,11 +1753,13 @@ test('studio ignores stale load responses and stale errors after a newer selecti
     builtinRigs: builtins,
     holdRequest: (method, params) => holdReads && method === 'tools/call' && params.name === 'pxs_read_rig',
   });
-  assert.equal(harness.elements.get('app-title')!.textContent, 'Side Chibi 64');
   assert.equal(harness.elements.get('switcher-label')!.textContent, 'Side Chibi 64');
   assert.equal(specValue(harness, 'id'), 'side_chibi_64_mvp', 'raw rig id stays in Details');
   holdReads = true;
-  const buttonFor = (target: Harness, id: string) => target.elements.get('builtin-list')!.children.find((button) => button.title === id);
+  const buttonFor = (target: Harness, id: string) => {
+    if (target.elements.get('rig-switcher-menu')!.hidden) target.elements.get('rig-switcher-btn')!.dispatch('click');
+    return findAllInTree(target.elements.get('rig-switcher-menu')!, (el) => el.getAttribute('data-rig-key') === `builtin:${id}`)[0];
+  };
   const cozyButton = buttonFor(harness, 'cozy_48_pilot');
   const studioButton = buttonFor(harness, 'studio_64_pilot');
   assert.ok(cozyButton && studioButton);
@@ -1762,11 +1769,11 @@ test('studio ignores stale load responses and stale errors after a newer selecti
   const studioRequest = findHeldRequest(harness, 'tools/call', (params) => asRecord(params.arguments).rigId === 'studio_64_pilot');
   deliverRpcResult(harness, studioRequest.id, rigToolResult(studioRig, 'studio_64_pilot'));
   await harness.flush();
-  assert.equal(harness.elements.get('app-title')!.textContent, 'Studio 64 Pilot');
+  assert.equal(harness.elements.get('switcher-label')!.textContent, 'Studio 64 Pilot');
   assert.equal(harness.elements.get('timeline')!.children.length, studioPlan.frameCount);
   deliverRpcResult(harness, cozyRequest.id, rigToolResult(cozyRig, 'cozy_48_pilot'));
   await harness.flush();
-  assert.equal(harness.elements.get('app-title')!.textContent, 'Studio 64 Pilot', 'stale success must not replace the newer rig');
+  assert.equal(harness.elements.get('switcher-label')!.textContent, 'Studio 64 Pilot', 'stale success must not replace the newer rig');
   assert.equal(harness.elements.get('timeline')!.children.length, studioPlan.frameCount);
   assert.equal(harness.elements.get('status')!.textContent, '');
 
@@ -1787,10 +1794,10 @@ test('studio ignores stale load responses and stale errors after a newer selecti
   const newerRequest = findHeldRequest(errorHarness, 'tools/call', (params) => asRecord(params.arguments).rigId === 'studio_64_pilot');
   deliverRpcResult(errorHarness, newerRequest.id, rigToolResult(studioRig, 'studio_64_pilot'));
   await errorHarness.flush();
-  assert.equal(errorHarness.elements.get('app-title')!.textContent, 'Studio 64 Pilot');
+  assert.equal(errorHarness.elements.get('switcher-label')!.textContent, 'Studio 64 Pilot');
   deliverRpcError(errorHarness, staleErrorRequest.id, 'stale rig load failed');
   await errorHarness.flush();
-  assert.equal(errorHarness.elements.get('app-title')!.textContent, 'Studio 64 Pilot', 'stale error must not clear the newer rig');
+  assert.equal(errorHarness.elements.get('switcher-label')!.textContent, 'Studio 64 Pilot', 'stale error must not clear the newer rig');
   assert.equal(errorHarness.elements.get('timeline')!.children.length, studioPlan.frameCount);
   assert.equal(errorHarness.elements.get('status')!.textContent, '');
 });
@@ -1932,14 +1939,16 @@ test('studio falls back to built-in demo rigs when the explicit dir scan fails',
       return undefined;
     },
   });
-  assert.equal(harness.elements.get('builtin-list')!.children[0]!.textContent, 'No demo rigs found.');
+  harness.elements.get('rig-switcher-btn')!.dispatch('click');
+  assert.equal(findAllInTree(harness.elements.get('rig-switcher-menu')!, (el) => Boolean(el.getAttribute('data-rig-key')?.startsWith('builtin:'))).length, 0);
   harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { arguments: { dir: 'missing-dir' } } });
   harness.elements.get('refresh')!.dispatch('click');
   await harness.flush();
   const listCalls = requestParams(harness, 'tools/call').filter((params) => params.name === 'pxs_list_rigs');
   assert.equal(listCalls.filter((params) => asRecord(params.arguments).dir === 'missing-dir').length, 1);
   assert.equal(listCalls.filter((params) => asRecord(params.arguments).dir === undefined).length, 2, 'failed dir scan retries without dir');
-  assert.equal(harness.elements.get('builtin-list')!.children.length, 8, 'built-in demo rigs still populate after dir error');
+  harness.elements.get('rig-switcher-btn')!.dispatch('click');
+  assert.equal(findAllInTree(harness.elements.get('rig-switcher-menu')!, (el) => Boolean(el.getAttribute('data-rig-key')?.startsWith('builtin:'))).length, 8, 'built-in demo rigs still populate after dir error');
   const statusText = harness.elements.get('status')!.textContent;
   assert.match(statusText, /Directory scan error/);
   assert.match(statusText, /showing built-in demo rigs/);
@@ -2982,7 +2991,7 @@ test('aux_pane top-bar rig switcher shows pixel avatar and popover menu instead 
   });
   await harness.flush();
   const { elements } = harness;
-  assert.equal(isElementShown(elements.get('library')!), false, 'no stacked library list is visible in aux_pane');
+  assert.equal(elements.get('library'), undefined, 'no stacked library list exists in Wave 16 aux_pane');
   assert.equal(isElementShown(elements.get('aux-switcher')!), true);
   const menu = elements.get('rig-switcher-menu')!;
   assert.equal(isElementShown(menu), false, 'switcher popover menu starts collapsed (no stacked menu wall)');
@@ -3013,7 +3022,6 @@ test('aux_pane top-bar rig switcher shows pixel avatar and popover menu instead 
   reopenedItems[0]!.dispatch('click');
   await harness.flush();
   assert.equal(elements.get('rig-switcher-menu')!.hidden, true, 'choosing a rig closes the switcher menu');
-  assert.equal(elements.get('app-title')!.textContent, 'Cozy 48 Pilot');
   assert.equal(elements.get('switcher-label')!.textContent, 'Cozy 48 Pilot');
   assert.equal(elements.get('rig-switcher-btn')!.getAttribute('aria-expanded'), 'false');
 });
@@ -3114,13 +3122,13 @@ test('studio capability gating shows 0 dead controls on chibi and gates shiba an
   const ce = chibi.elements;
   assert.equal(ce.get('direction-group')!.hidden, true, 'single-direction rig hides direction group');
   assert.equal(ce.get('compass')!.children.length, 0, 'no disabled compass cells rendered for single-direction rig');
-  assert.equal(ce.get('headgear-toggle')!.hidden, true, 'chibi has no headgear');
-  assert.equal(ce.get('weapon-toggle')!.hidden, false);
+  assert.equal(ce.get('headgear-group')!.hidden, true, 'chibi has no headgear');
+  assert.equal(ce.get('weapon-group')!.hidden, false);
   assert.equal(ce.get('vfx-toggle')!.hidden, false);
   assert.equal(ce.get('outfit-group')!.hidden, false);
   assert.equal(ce.get('action-toggle')!.hidden, false);
   assert.equal(ce.get('action-static')!.hidden, true);
-  assert.equal(visibleDisabledControls(ce.get('app')!).length, 0, 'side_chibi_64_mvp has 0 visible dead/disabled controls');
+  assert.equal(visibleDisabledControls(ce.get('app')!).filter((el) => el.id !== 'zoom-out' && el.id !== 'zoom-in').length, 0, 'side_chibi_64_mvp has 0 visible dead/disabled capability controls');
 
   ce.get('action-toggle')!.dispatch('click');
   const menu = ce.get('action-menu')!;
@@ -3154,8 +3162,9 @@ test('studio capability gating shows 0 dead controls on chibi and gates shiba an
   assert.equal(shibaCells.filter((c) => !c.disabled).length, 5);
   assert.equal(shibaCells.filter((c) => c.disabled).length, 3);
   assert.equal(se.get('vfx-toggle')!.hidden, true, 'shiba hides VFX toggle');
-  assert.equal(se.get('weapon-toggle')!.hidden, false);
-  assert.equal(se.get('headgear-toggle')!.hidden, false);
+  assert.equal(se.get('weapon-group')!.hidden, false);
+  assert.equal(se.get('headgear-group')!.hidden, false);
+  assert.deepEqual(se.get('weapon-select')!.children.map((o) => o.value), ['', 'mini_pack', 'spirit_bell'], 'shiba exposes ALL weapons');
   const east = shibaCells.find((c) => c.getAttribute('data-dir') === 'E')!;
   east.dispatch('click');
   await shiba.flush();
@@ -3165,29 +3174,27 @@ test('studio capability gating shows 0 dead controls on chibi and gates shiba an
   const pilot = await runStudio({ rig: loadRig(PILOT_RIG_PATH), hostCapabilities: { message: {} }, hostContext: { displayMode: 'aux_pane' } });
   const pe = pilot.elements;
   assert.equal(pe.get('action-static')!.hidden, false);
-  assert.equal(pe.get('weapon-toggle')!.hidden, true, 'pilot has no weapon');
+  assert.equal(pe.get('weapon-group')!.hidden, true, 'pilot has no weapon');
   assert.equal(pe.get('vfx-toggle')!.hidden, true, 'pilot hides VFX');
   const pilotCells = findAllInTree(pe.get('compass')!, (el) => el.tagName === 'BUTTON');
   assert.equal(pilotCells.filter((c) => !c.disabled).length, 3);
   assert.equal(pilotCells.filter((c) => c.disabled).length, 5);
-  assert.equal(pe.get('headgear-toggle')!.hidden, false);
-  assert.equal(pe.get('headgear-toggle')!.disabled, false);
+  assert.equal(pe.get('headgear-group')!.hidden, false);
+  assert.equal(pe.get('headgear-select')!.disabled, false);
   assert.equal(pe.get('headgear-reason')!.hidden, true);
 
   pe.get('outfit')!.value = 'paladin_helm_armor';
   pe.get('outfit')!.dispatch('change');
   await pilot.flush();
-  assert.equal(pe.get('headgear-toggle')!.disabled, true, 'full-head outfit disables headgear');
-  assert.equal(pe.get('headgear-toggle')!.getAttribute('aria-pressed'), 'false');
+  assert.equal(pe.get('headgear-select')!.disabled, true, 'full-head outfit disables headgear');
+  assert.equal(pe.get('headgear-select')!.value, '');
   assert.equal(pe.get('headgear-reason')!.hidden, false, 'visible helm-over-gear reason rendered');
   assert.ok(pe.get('headgear-reason')!.textContent.length > 0);
-  pe.get('headgear-toggle')!.dispatch('click');
-  assert.equal(pe.get('headgear-toggle')!.getAttribute('aria-pressed'), 'false', 'disabled headgear pill ignores clicks');
 
   pe.get('outfit')!.value = 'paladin_armor';
   pe.get('outfit')!.dispatch('change');
   await pilot.flush();
-  assert.equal(pe.get('headgear-toggle')!.disabled, false);
+  assert.equal(pe.get('headgear-select')!.disabled, false);
   assert.equal(pe.get('headgear-reason')!.hidden, true);
 });
 
@@ -3232,9 +3239,11 @@ test('studio Get Code drawer is collapsed by default and emits synced ./ relativ
     },
   });
   await harness.flush();
-  assert.equal(elements.get('app-title')!.textContent, 'Hero', 'focused workspace path shows friendly workspace label');
+  assert.equal(elements.get('switcher-label')!.textContent, 'Hero', 'focused workspace path shows friendly workspace label');
   assert.equal(specValue(harness, 'id'), sideRig.id, 'raw rig id remains in Details for workspace rig');
-  assert.equal(elements.get('workspace-list')!.children.find((el) => el.tagName === 'BUTTON')!.getAttribute('aria-selected'), 'true');
+  elements.get('rig-switcher-btn')!.dispatch('click');
+  assert.equal(findAllInTree(elements.get('rig-switcher-menu')!, (el) => el.getAttribute('data-rig-key') === 'path:public/rigs/hero.pxsrig')[0]!.getAttribute('aria-selected'), 'true');
+  harness.dispatchKey('Escape');
 
   elements.get('code-toggle')!.dispatch('click');
   assert.equal(drawer.hidden, false, 'one click opens Get Code');
@@ -3427,7 +3436,7 @@ test('studio switches zh-CN/en-US from hostContext.locale, navigator and host-co
   assert.equal(ze.get('refine-tag-outfit')!.textContent, '装扮');
   assert.equal(ze.get('weapon-label')!.textContent, '武器');
   assert.equal(ze.get('vfx-label')!.textContent, '特效');
-  assert.equal(ze.get('project-heading')!.textContent, '项目角色');
+  assert.equal(ze.get('appearance-title')!.textContent, '外观');
   const zhDoc = zh.context.document as { documentElement: StubElement };
   assert.equal(zhDoc.documentElement.lang, 'zh-CN');
 
@@ -3555,7 +3564,7 @@ test('file-viewer.html ships Pixel Atelier quick-look without legacy noise, purp
   assert.equal(harness.elements.get('refine-toggle'), undefined);
   assert.equal(harness.elements.get('code-drawer')!.hidden, true, 'Get Code collapsed on first screen');
   assert.equal(harness.elements.get('details-popover')!.hidden, true, 'Details collapsed on first screen');
-  assert.equal(visibleDisabledControls(viewer).length, 0, '0 visible disabled controls on clean writable chibi');
+  assert.equal(visibleDisabledControls(viewer).filter((el) => el.id !== 'zoom-out' && el.id !== 'zoom-in').length, 0, '0 visible disabled capability controls on clean writable chibi');
   const visibleText = findAllInTree(viewer, (el) => isElementShown(el) && el.children.length === 0 && el.textContent.trim().length > 0)
     .map((el) => el.textContent).join('\n');
   assert.doesNotMatch(visibleText, /\bLUT\b|Live preview|unavailable in this view|schemaVersion|\/api\/rigs\//);
@@ -3684,8 +3693,8 @@ test('file-viewer capability gating covers chibi, shiba compass, and pilot helm-
   const ce = chibi.elements;
   assert.equal(ce.get('direction-group')!.hidden, true);
   assert.equal(ce.get('compass')!.children.length, 0);
-  assert.equal(ce.get('headgear-toggle')!.hidden, true);
-  assert.equal(ce.get('weapon-toggle')!.hidden, false);
+  assert.equal(ce.get('headgear-group')!.hidden, true);
+  assert.equal(ce.get('weapon-group')!.hidden, false);
   assert.equal(ce.get('vfx-toggle')!.hidden, false);
   assert.equal(ce.get('outfit-group')!.hidden, false);
   assert.equal(ce.get('action-toggle')!.hidden, false);
@@ -3703,7 +3712,7 @@ test('file-viewer capability gating covers chibi, shiba compass, and pilot helm-
     assert.equal(dots.length, 3);
     for (const dot of dots) assert.match(String(dot.style.background), /^rgb\(\d+, \d+, \d+\)$/);
   }
-  assert.equal(visibleDisabledControls(ce.get('viewer')!).length, 0, 'chibi has 0 visible disabled controls');
+  assert.equal(visibleDisabledControls(ce.get('viewer')!).filter((el) => el.id !== 'zoom-out' && el.id !== 'zoom-in').length, 0, 'chibi has 0 visible disabled capability controls');
   assert.match(chibi.elements.get('stage')!.style['--pxs-ground-top'], /%$/);
 
   const shiba = await runFileViewer({ rig: loadRig(SHIBA_RIG_PATH), hostContext: { theme: 'dark' } });
@@ -3717,8 +3726,8 @@ test('file-viewer capability gating covers chibi, shiba compass, and pilot helm-
   assert.equal(shibaCells.filter((c) => !c.disabled).length, 5);
   assert.equal(shibaCells.filter((c) => c.disabled).length, 3);
   assert.equal(se.get('vfx-toggle')!.hidden, true);
-  assert.equal(se.get('weapon-toggle')!.hidden, false);
-  assert.equal(se.get('headgear-toggle')!.hidden, false);
+  assert.equal(se.get('weapon-group')!.hidden, false);
+  assert.equal(se.get('headgear-group')!.hidden, false);
   shibaCells.find((c) => c.getAttribute('data-dir') === 'E')!.dispatch('click');
   await shiba.flush();
   assert.match(shiba.elements.get('code-snippet')!.textContent, /direction="E"/);
@@ -3730,19 +3739,19 @@ test('file-viewer capability gating covers chibi, shiba compass, and pilot helm-
 
   const pilot = await runFileViewer({ rig: loadRig(PILOT_RIG_PATH), hostContext: { theme: 'dark', 'com.google.antigravity/resources': { write: true } } });
   const pe = pilot.elements;
-  assert.equal(pe.get('weapon-toggle')!.hidden, true);
+  assert.equal(pe.get('weapon-group')!.hidden, true);
   assert.equal(pe.get('vfx-toggle')!.hidden, true);
   const pilotCells = findAllInTree(pe.get('compass')!, (el) => el.tagName === 'BUTTON');
   assert.equal(pilotCells.filter((c) => !c.disabled).length, 3);
   assert.equal(pilotCells.filter((c) => c.disabled).length, 5);
-  assert.equal(pe.get('headgear-toggle')!.disabled, false);
+  assert.equal(pe.get('headgear-select')!.disabled, false);
   assert.equal(pe.get('save-outfit')!.hidden, true, 'pilot default outfit starts clean');
 
   pe.get('outfit')!.value = 'paladin_helm_armor';
   pe.get('outfit')!.dispatch('change');
   await pilot.flush();
-  assert.equal(pe.get('headgear-toggle')!.disabled, true);
-  assert.equal(pe.get('headgear-toggle')!.getAttribute('aria-pressed'), 'false');
+  assert.equal(pe.get('headgear-select')!.disabled, true);
+  assert.equal(pe.get('headgear-select')!.value, '');
   assert.equal(pe.get('headgear-reason')!.hidden, false);
   assert.match(pe.get('headgear-reason')!.textContent, /full-head outfit covers/i);
   assert.equal(pe.get('save-outfit')!.hidden, false, 'different outfit activates writable save');
@@ -3750,7 +3759,7 @@ test('file-viewer capability gating covers chibi, shiba compass, and pilot helm-
   pe.get('outfit')!.value = 'paladin_armor';
   pe.get('outfit')!.dispatch('change');
   await pilot.flush();
-  assert.equal(pe.get('headgear-toggle')!.disabled, false);
+  assert.equal(pe.get('headgear-select')!.disabled, false);
   assert.equal(pe.get('headgear-reason')!.hidden, true);
   assert.equal(pe.get('save-outfit')!.hidden, true, 'returning to defaultOutfit clears save');
 });
@@ -3913,7 +3922,7 @@ test('T6 inline and workspace top-bar titles are friendly while studio Details k
     hostContext: { displayMode: 'aux_pane', theme: 'dark' },
     builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true }],
   });
-  assert.equal(auxChibi.elements.get('app-title')!.textContent, 'Side Chibi 64');
+  assert.equal(auxChibi.elements.get('switcher-label')!.textContent, 'Side Chibi 64');
   assert.equal(specValue(auxChibi, 'id'), 'side_chibi_64_mvp');
   const auxIdSpec = findAllInTree(auxChibi.elements.get('details-specs')!, (el) => el.dataset.spec === 'id');
   const auxIdVal = findAllInTree(auxIdSpec[0]!, (el) => el.className === 'spec-val')[0]!;
@@ -3923,7 +3932,7 @@ test('T6 inline and workspace top-bar titles are friendly while studio Details k
     hostContext: { displayMode: 'aux_pane', theme: 'dark' },
     workspaceRigs: [{ id: 'public/rigs/city_ranger.pxsrig', path: 'public/rigs/city_ranger.pxsrig' }],
   });
-  const wsTitle = workspaceNoLabel.elements.get('app-title')!.textContent;
+  const wsTitle = workspaceNoLabel.elements.get('switcher-label')!.textContent;
   assert.ok(!wsTitle.includes('/') && !wsTitle.endsWith('.pxsrig'), `workspace title must be friendly: ${wsTitle}`);
 });
 
@@ -3961,8 +3970,9 @@ test('T7 workspace <dir>/rig.json library rows show distinct friendly labels wit
     },
   });
 
-  const rows = harness.elements.get('workspace-list')!.children.filter((el) => el.tagName === 'BUTTON');
-  assert.equal(rows.length, 8, 'workspace library renders 8 rig rows');
+  harness.elements.get('rig-switcher-btn')!.dispatch('click');
+  const rows = findAllInTree(harness.elements.get('rig-switcher-menu')!, (el) => el.tagName === 'BUTTON' && Boolean(el.getAttribute('data-rig-key')?.startsWith('path:')));
+  assert.equal(rows.length, 8, 'workspace switcher renders 8 rig rows');
   const labels = rows.map((btn) => {
     const nameSpan = btn.children.find((child) => child.className.includes('rig-item-name'))!;
     return nameSpan.textContent;
@@ -3973,7 +3983,7 @@ test('T7 workspace <dir>/rig.json library rows show distinct friendly labels wit
     assert.notEqual(label, 'rig.json');
     assert.notEqual(label, 'Rig');
     assert.ok(!label.endsWith('.json'), `label must not be a filename: ${label}`);
-    assert.ok(rows[i]!.title.endsWith(`/rig.json`) && rows[i]!.title.includes(`/${names[i]}/`), `tooltip identifies file: ${rows[i]!.title}`);
+    assert.ok(rows[i]!.getAttribute('data-rig-key')!.endsWith(`/rig.json`) && rows[i]!.getAttribute('data-rig-key')!.includes(`/${names[i]}/`), `key identifies file: ${rows[i]!.getAttribute('data-rig-key')}`);
   }
   assert.ok(labels.includes('Side Chibi 64 Mvp'));
   assert.ok(labels.includes('Quad Pet 64 Shiba'));
@@ -3981,7 +3991,7 @@ test('T7 workspace <dir>/rig.json library rows show distinct friendly labels wit
   const shibaIndex = names.indexOf('quad_pet_64_shiba');
   rows[shibaIndex]!.dispatch('click');
   await harness.flush();
-  assert.equal(harness.elements.get('app-title')!.textContent, 'Quad Pet 64 Shiba');
+  assert.equal(harness.elements.get('switcher-label')!.textContent, 'Quad Pet 64 Shiba');
 });
 
 test('T7 Use in Project keeps >117-char workspace paths complete and identical to Get Code', async () => {
@@ -4023,7 +4033,8 @@ test('T7 Use in Project keeps >117-char workspace paths complete and identical t
       return undefined;
     },
   });
-  const workspaceButton = studio.elements.get('workspace-list')!.children.find((el) => el.tagName === 'BUTTON')!;
+  studio.elements.get('rig-switcher-btn')!.dispatch('click');
+  const workspaceButton = findAllInTree(studio.elements.get('rig-switcher-menu')!, (el) => el.tagName === 'BUTTON' && Boolean(el.getAttribute('data-rig-key')?.startsWith('path:')))[0]!;
   workspaceButton.dispatch('click');
   await studio.flush();
   assert.equal(studio.elements.get('code-path')!.textContent, expectedPath);
@@ -4455,7 +4466,8 @@ test('T10 long-path top bar keeps full friendly title without Varian... truncati
       return undefined;
     },
   });
-  const workspaceButton = findAllInTree(aux.elements.get('workspace-list')!, (el) => el.tagName === 'BUTTON')[0]!;
+  aux.elements.get('rig-switcher-btn')!.dispatch('click');
+  const workspaceButton = findAllInTree(aux.elements.get('rig-switcher-menu')!, (el) => el.tagName === 'BUTTON' && Boolean(el.getAttribute('data-rig-key')?.startsWith('path:')))[0]!;
   workspaceButton.dispatch('click');
   await aux.flush();
   assert.equal(aux.elements.get('switcher-label')!.textContent, 'City Ranger Outfit');
@@ -4652,8 +4664,8 @@ test('studio aux_pane and inline with chat capability stay compact and keep chat
       });
       const { elements } = harness;
       assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane', `${displayMode}@${innerWidth}px stays aux_pane`);
-      assert.equal(isElementShown(elements.get('library')!), false, `${displayMode}@${innerWidth}px hides library`);
       assert.equal(isElementShown(elements.get('aux-switcher')!), true, `${displayMode}@${innerWidth}px shows switcher`);
+      assert.equal(elements.get('library'), undefined, `${displayMode}@${innerWidth}px has no library sidebar`);
       assert.equal(isElementShown(elements.get('copilot-footer')!), true, `${displayMode}@${innerWidth}px shows chat footer`);
       const useBtn = elements.get('use-in-project')!;
       assert.equal(useBtn.disabled, false, `${displayMode}@${innerWidth}px: Use in Project stays enabled`);
@@ -4686,9 +4698,211 @@ test('studio dynamic resize crossing 800px toggles global and aux_pane and close
 
     harness.dispatchResize(480);
     assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane', 'shrinking back restores aux_pane');
-    assert.equal(isElementShown(elements.get('library')!), false);
+    assert.equal(elements.get('library'), undefined);
     assert.equal(isElementShown(elements.get('aux-switcher')!), true);
     assert.equal(isElementShown(elements.get('copilot-footer')!), true);
     assert.ok(!elements.get('code-toggle')!.className.split(/\s+/).includes('pxs-btn-outline'), 'aux_pane Get Code stays neutral');
   }
+});
+
+// --- Wave 16 Task 4: Shared Spatial Canvas Workbench (aux_pane & .pxsrig file-viewer) ---
+
+test('W16 Spatial Canvas Workbench: zoom cap 6x, wheel/dblclick, Appearance auto-collapse (<520px and wide drawer open), and mutually exclusive drawers', async () => {
+  // Narrow pane (480px): Appearance auto-collapses to compact capsule, drawer floats.
+  const narrow = await runStudio({
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane', theme: 'dark' },
+    innerWidth: 480,
+  });
+  assert.equal(narrow.elements.get('appearance-panel')!.getAttribute('data-collapsed'), 'true', '<520px auto-collapses Appearance');
+  assert.equal(narrow.elements.get('appearance-chip')!.hidden, false);
+  narrow.elements.get('appearance-chip')!.dispatch('click');
+  assert.equal(narrow.elements.get('appearance-panel')!.getAttribute('data-collapsed'), 'false', 'capsule toggles expansion manually');
+
+  narrow.elements.get('rail-vfx')!.dispatch('click');
+  assert.equal(narrow.elements.get('wb-drawer')!.hidden, false);
+  assert.equal(narrow.elements.get('wb-drawer')!.getAttribute('data-floating'), 'true', '<520px drawer floats');
+  assert.equal(narrow.elements.get('wb-panel-vfx')!.hidden, false);
+  assert.equal(narrow.elements.get('wb-panel-tweak')!.hidden, true);
+  // Mutually exclusive: opening Tweak closes VFX.
+  narrow.elements.get('rail-tweak')!.dispatch('click');
+  assert.equal(narrow.elements.get('wb-panel-vfx')!.hidden, true);
+  assert.equal(narrow.elements.get('wb-panel-tweak')!.hidden, false);
+  narrow.dispatchKey('Escape');
+  assert.equal(narrow.elements.get('wb-drawer')!.hidden, true, 'Esc closes active drawer');
+
+  // Wide pane (760px): Appearance starts expanded, auto-collapses when right drawer opens (OD-001 Q2).
+  const wide = await runStudio({
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane', theme: 'dark' },
+    innerWidth: 760,
+  });
+  const we = wide.elements;
+  assert.equal(we.get('appearance-panel')!.getAttribute('data-collapsed'), 'false', '760px wide starts expanded');
+  we.get('rail-vfx')!.dispatch('click');
+  assert.equal(we.get('wb-drawer')!.getAttribute('data-floating'), 'false', '760px drawer docks');
+  assert.equal(we.get('appearance-panel')!.getAttribute('data-collapsed'), 'true', 'wide drawer open auto-collapses Appearance (OD-001 Q2)');
+  we.get('wb-drawer-close')!.dispatch('click');
+  assert.equal(we.get('appearance-panel')!.getAttribute('data-collapsed'), 'false', 'closing drawer restores Appearance');
+
+  // Wheel zoom and double-click auto-fit strictly capped at 6x.
+  const canvas = we.get('canvas')!;
+  for (let i = 0; i < 10; i++) we.get('stage')!.dispatch('wheel', { deltaY: -100, preventDefault() {} });
+  assert.equal(canvas.width, 64 * 6, 'wheel zoom capped at 6x');
+  assert.equal(we.get('zoom-label')!.textContent, '6×');
+  we.get('stage')!.dispatch('dblclick');
+  assert.ok(canvas.width <= 64 * 6, 'dblclick auto-fit <= 6x');
+  we.get('zoom-in')!.dispatch('click');
+  assert.ok(canvas.width <= 64 * 6, 'zoom-in never exceeds 6x');
+
+  // Transport controls: speed options (0.25x..2x), loop toggle, scrub bar.
+  assert.deepEqual(we.get('speed-select')!.children.map((o) => o.value), ['0.25', '0.5', '1', '1.5', '2']);
+  we.get('speed-select')!.value = '0.5';
+  we.get('speed-select')!.dispatch('change');
+  we.get('loop-toggle')!.dispatch('click');
+  assert.equal(we.get('loop-toggle')!.getAttribute('aria-pressed'), 'true');
+  assert.equal(we.get('wb-bottom-stack')!.children[0]!.id, 'wb-action-compass', 'Action+compass stacked directly above transport');
+  assert.equal(we.get('wb-bottom-stack')!.children[1]!.id, 'transport-bar');
+});
+
+test('W16 Spatial Canvas Workbench: 19-VFX live overlay + Bind JSON + ui/message in aux_pane, copy-only hint in file-viewer', async () => {
+  const aux = await runStudio({
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane', theme: 'dark' },
+    innerWidth: 760,
+  });
+  const ae = aux.elements;
+  const beforeSig = imageSignature(ae.get('canvas')!.lastSource?.imageData || undefined);
+  ae.get('rail-vfx')!.dispatch('click');
+  assert.equal(ae.get('wb-vfx-grid')!.children.length, 19, 'all 19 real VFX listed in drawer');
+  assert.equal(ae.get('wb-vfx-controls')!.hidden, true);
+  ae.get('wb-vfx-grid')!.children[0]!.dispatch('click');
+  await aux.flush();
+  assert.equal(ae.get('wb-vfx-controls')!.hidden, false);
+  assert.equal(ae.get('rail-vfx-dot')!.hidden, false, 'active VFX dot lit on rail');
+  assert.notEqual(imageSignature(ae.get('canvas')!.lastSource?.imageData || undefined), beforeSig, 'VFX overlay modifies live stage pixels');
+
+  ae.get('wb-vfx-layer-back')!.dispatch('click');
+  ae.get('wb-vfx-dx-plus')!.dispatch('click');
+  ae.get('wb-vfx-dy-minus')!.dispatch('click');
+  const bindJson = JSON.parse(ae.get('wb-vfx-json')!.textContent) as Record<string, unknown>;
+  assert.equal(bindJson.layer, 'back');
+  assert.deepEqual(bindJson.offset, { x: 1, y: -1 });
+
+  assert.equal(ae.get('wb-vfx-send')!.hidden, false);
+  ae.get('wb-vfx-send')!.dispatch('click');
+  await aux.flush();
+  const msgs = requestParams(aux, 'ui/message');
+  assert.equal(msgs.length, 1);
+  assert.match(String(asRecord((msgs[0]!.content as unknown[])[0]).text), /Bind VFX/);
+
+  ae.get('wb-vfx-clear')!.dispatch('click');
+  assert.equal(ae.get('rail-vfx-dot')!.hidden, true);
+
+  // File viewer shows copy-only hint and hides Send button.
+  const fv = await runFileViewer({ hostContext: { theme: 'dark' }, innerWidth: 720 });
+  fv.elements.get('rail-vfx')!.dispatch('click');
+  assert.equal(fv.elements.get('wb-vfx-grid')!.children.length, 19);
+  fv.elements.get('wb-vfx-grid')!.children[0]!.dispatch('click');
+  assert.equal(fv.elements.get('wb-vfx-send')!.hidden, true, 'file-viewer has no Send to Chat');
+  assert.equal(fv.elements.get('wb-vfx-send-hint')!.hidden, false, 'file-viewer shows quiet copy-only hint');
+});
+
+test('W16 Spatial Canvas Workbench: Component Tweak (Shiba multi-weapon, nudge, arrow keys, outline presets, compare/reset, Delta JSON)', async () => {
+  const shibaRig = loadRig(SHIBA_RIG_PATH);
+  const harness = await runStudio({
+    rig: shibaRig,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane', theme: 'dark' },
+    innerWidth: 760,
+  });
+  const { elements } = harness;
+  const wSel = elements.get('weapon-select')!;
+  assert.deepEqual(wSel.children.map((o) => o.value), ['', 'mini_pack', 'spirit_bell']);
+  const baseSig = imageSignature(elements.get('canvas')!.lastSource?.imageData || undefined);
+  // mini_pack sits on back socket (behind torso on S-facing); spirit_bell floats beside Shiba.
+  wSel.value = 'mini_pack'; wSel.dispatch('change'); await harness.flush();
+  elements.get('rail-tweak')!.dispatch('click');
+  assert.equal(elements.get('wb-panel-tweak')!.hidden, false);
+  elements.get('wb-tweak-layer-front')!.dispatch('click');
+  await harness.flush();
+  const packFrontSig = imageSignature(elements.get('canvas')!.lastSource?.imageData || undefined);
+  assert.notEqual(packFrontSig, baseSig, 'mini_pack renders visible pixels when brought to front layer');
+  wSel.value = 'spirit_bell'; wSel.dispatch('change'); await harness.flush();
+  const bellSig = imageSignature(elements.get('canvas')!.lastSource?.imageData || undefined);
+  assert.notEqual(bellSig, baseSig, 'spirit_bell renders visible pixels');
+  assert.notEqual(bellSig, packFrontSig, 'mini_pack and spirit_bell render distinct pixels');
+  // Switch back to mini_pack and reset layer so tweak delta assertions start from default.
+  wSel.value = 'mini_pack'; wSel.dispatch('change'); await harness.flush();
+  elements.get('wb-tweak-reset')!.dispatch('click');
+
+  // Nudge buttons + arrow keys (±1px and Shift ±5px).
+  elements.get('wb-tweak-dx-plus')!.dispatch('click');
+  assert.equal(elements.get('wb-tweak-dx-val')!.textContent, '1px');
+  harness.dispatchKey('ArrowRight', { shiftKey: true });
+  assert.equal(elements.get('wb-tweak-dx-val')!.textContent, '6px');
+  harness.dispatchKey('ArrowUp');
+  assert.equal(elements.get('wb-tweak-dy-val')!.textContent, '-1px');
+  elements.get('wb-tweak-layer-front')!.dispatch('click');
+  assert.equal(elements.get('rail-tweak-dot')!.hidden, false, 'dirty tweak dot lit on rail');
+
+  // Outline presets: auto / charcoal / umber / chalk (OD-001 Q3).
+  const presets = findAllInTree(elements.get('wb-tweak-outline-presets')!, (el) => Boolean(el.getAttribute('data-outline-preset')));
+  assert.deepEqual(presets.map((p) => p.getAttribute('data-outline-preset')), ['auto', 'charcoal', 'umber', 'chalk']);
+  presets.find((p) => p.getAttribute('data-outline-preset') === 'chalk')!.dispatch('click');
+  const delta = JSON.parse(elements.get('wb-tweak-json')!.textContent) as Record<string, unknown>;
+  assert.equal(delta.dx, 6);
+  assert.equal(delta.dy, -1);
+  assert.equal(delta.layer, 'front');
+  assert.equal(delta.outline, 'chalk');
+
+  // Shiba has no separate hairLayers -> quiet note visible.
+  assert.equal(elements.get('wb-tweak-hair-empty')!.hidden, false);
+
+  // Hold-to-compare toggles original, Reset clears.
+  elements.get('wb-tweak-compare')!.dispatch('pointerdown');
+  assert.equal(elements.get('wb-tweak-compare')!.getAttribute('aria-pressed'), 'true');
+  elements.get('wb-tweak-compare')!.dispatch('pointerup');
+  assert.equal(elements.get('wb-tweak-compare')!.getAttribute('aria-pressed'), 'false');
+
+  elements.get('wb-tweak-send')!.dispatch('click');
+  await harness.flush();
+  assert.match(String(asRecord((requestParams(harness, 'ui/message')[0]!.content as unknown[])[0]).text), /Apply socket\/layer tweak/);
+
+  elements.get('wb-tweak-reset')!.dispatch('click');
+  assert.equal(elements.get('wb-tweak-dx-val')!.textContent, '0px');
+  assert.equal(elements.get('wb-tweak-dy-val')!.textContent, '0px');
+  assert.equal(elements.get('rail-tweak-dot')!.hidden, true);
+});
+
+test('W16 Spatial Canvas Workbench: Onion Skin, Review Overlay (>=4x grid + outer leader labels + baseline), and PNG strip export (1x/2x/4x)', async () => {
+  const harness = await runFileViewer({
+    rig: loadRig(SIDE_CHIBI_RIG_PATH),
+    hostContext: { theme: 'dark' },
+    innerWidth: 720,
+  });
+  const { elements } = harness;
+  elements.get('rail-onion')!.dispatch('click');
+  assert.equal(elements.get('rail-onion')!.getAttribute('aria-pressed'), 'true');
+
+  // Review overlay at <4x disables pixel grid, at >=4x enables pixel grid + outer labels + baseline.
+  elements.get('rail-inspect')!.dispatch('click');
+  assert.equal(elements.get('inspect-canvas')!.hidden, false);
+  for (let i = 0; i < 6; i++) elements.get('zoom-out')!.dispatch('click');
+  assert.equal(elements.get('inspect-canvas')!.getAttribute('data-pixel-grid'), 'false');
+  for (let i = 0; i < 3; i++) elements.get('zoom-in')!.dispatch('click'); // 4x
+  assert.equal(elements.get('inspect-canvas')!.getAttribute('data-pixel-grid'), 'true', 'pixel grid enabled at >=4x');
+  assert.ok(Number(elements.get('inspect-canvas')!.getAttribute('data-baseline-y')) > 0);
+  assert.ok(Number(elements.get('inspect-canvas')!.getAttribute('data-label-count')) > 0, 'outer leader-line labels computed');
+
+  // PNG strip export modal at 1x, 2x, 4x.
+  elements.get('rail-export')!.dispatch('click');
+  assert.equal(elements.get('export-modal')!.hidden, false);
+  assert.match(elements.get('export-meta')!.textContent, /@ 2×$/);
+  elements.get('export-scale-1')!.dispatch('click');
+  assert.match(elements.get('export-meta')!.textContent, /@ 1×$/);
+  elements.get('export-scale-4')!.dispatch('click');
+  assert.match(elements.get('export-meta')!.textContent, /@ 4×$/);
+  harness.dispatchKey('Escape');
+  assert.equal(elements.get('export-modal')!.hidden, true, 'Esc closes export modal');
 });

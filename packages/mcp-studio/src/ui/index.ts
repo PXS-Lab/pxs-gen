@@ -19,3 +19,4 @@ export * from './details.ts';
 export * from './refine.ts';
 export * from './hub-data.ts';
 export * from './atelier.ts';
+export * from './workbench.ts';

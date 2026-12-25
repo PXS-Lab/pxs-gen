@@ -8,6 +8,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, transform } from 'esbuild';
 import { SHARED_TOKENS_CSS } from '../packages/mcp-studio/src/ui/tokens.ts';
+import { WORKBENCH_CSS } from '../packages/mcp-studio/src/ui/workbench-css.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STUDIO_DIR = join(REPO_ROOT, 'packages', 'mcp-studio');
@@ -41,10 +42,19 @@ async function minifyInlineStyle(css: string, compatMode: 'preview' | 'studio' |
   out = out.replace(/@media\s*\(prefers-reduced-motion:\s*reduce\)/g, '@media (prefers-reduced-motion: reduce)');
   if (compatMode === 'preview') {
     out = out.replace(/\}\s*/g, '}\n').trim();
-  } else if (compatMode === 'studio') {
-    out = out.replace(/\[data-mode=global\]/g, '[data-mode="global"]');
   }
   return out.replace(/<\/style/gi, '<\\/style');
+}
+
+function minifyHtmlWhitespace(html: string): string {
+  // Collapse inter-tag whitespace safely outside script/style/code/pre blocks.
+  const preserved: string[] = [];
+  const masked = html.replace(/<(script|style|code|pre)\b[^>]*>[\s\S]*?<\/\1>/gi, (m) => {
+    const idx = preserved.push(m) - 1;
+    return `<!--__PXS_MASK_${idx}__-->`;
+  });
+  const compact = masked.replace(/>\s+</g, '><').replace(/\n[ \t]+/g, ' ').trim();
+  return compact.replace(/<!--__PXS_MASK_(\d+)__-->/g, (_m, i) => preserved[Number(i)]!);
 }
 
 async function minifyInlineScript(code: string): Promise<string> {
@@ -131,11 +141,13 @@ async function buildUiBundle(exportsList: string[], label: string): Promise<stri
 }
 
 const coreUiBundle = await buildUiBundle(CORE_UI_EXPORTS, 'core');
-const sharedUiBundle = await buildUiBundle([...CORE_UI_EXPORTS, "export * from './hub-data.ts';"], 'studio');
+const sharedUiBundle = await buildUiBundle([...CORE_UI_EXPORTS, "export * from './hub-data.ts';", "export * from './workbench.ts';"], 'studio');
 const coreScriptTag = `<script>${coreUiBundle.replace(/<\/script/gi, '<\\/script')}</script>`;
 const sharedScriptTag = `<script>${sharedUiBundle.replace(/<\/script/gi, '<\\/script')}</script>`;
 const safeSharedCss = await minifyInlineStyle(SHARED_TOKENS_CSS, 'none');
+const safeWorkbenchCss = await minifyInlineStyle(WORKBENCH_CSS, 'none');
 const sharedStyleTag = `<style id="pxs-atelier-shared">${safeSharedCss}</style>`;
+const workbenchStyleTag = `<style id="pxs-workbench-css">${safeWorkbenchCss}</style>`;
 
 let vfxBankJson: string | undefined;
 try {
@@ -165,7 +177,9 @@ for (const name of readdirSync(UI_DIR).filter((entry) => entry.endsWith('.html')
     fail(`${name} must not reference ${VFX_BANK_TOKEN} or inline vfx-bank/1`);
   }
 
-  const minifiedSource = await minifyInlineBlocks(source, name);
+  // Keep preview-card.html HTML untouched byte-for-byte.
+  const rawMinified = await minifyInlineBlocks(source, name);
+  const minifiedSource = name === 'preview-card.html' ? rawMinified : minifyHtmlWhitespace(rawMinified);
   if (!minifiedSource.includes(PLAYER_PLACEHOLDER)) fail(`${name} lost player placeholder during minification`);
   if (!minifiedSource.includes(VERSION_TOKEN)) fail(`${name} lost version token during minification`);
   if (wantsVfxBank && !minifiedSource.includes(VFX_BANK_TOKEN)) fail(`${name} lost VFX bank token during minification`);
@@ -174,9 +188,10 @@ for (const name of readdirSync(UI_DIR).filter((entry) => entry.endsWith('.html')
   const composed = minifiedSource
     .replace(PLAYER_PLACEHOLDER, () => scriptTag)
     .replaceAll(VFX_BANK_TOKEN, () => (wantsVfxBank ? vfxBankJson : 'null'));
+  const styleTags = wantsVfxBank ? `${sharedStyleTag}\n${workbenchStyleTag}` : sharedStyleTag;
   const withSharedStyle = composed.includes('</head>')
-    ? composed.replace('</head>', () => `${sharedStyleTag}\n</head>`)
-    : `${sharedStyleTag}\n${composed}`;
+    ? composed.replace('</head>', () => `${styleTags}\n</head>`)
+    : `${styleTags}\n${composed}`;
 
   if (!wantsVfxBank && (withSharedStyle.includes(VFX_BANK_TOKEN) || withSharedStyle.includes('"vfx-bank/1"'))) {
     fail(`${name} output must not contain ${VFX_BANK_TOKEN} or "vfx-bank/1"`);
@@ -230,7 +245,7 @@ const importSummary = [...specifiers].sort().join(', ') || 'none';
 const summary =
   `(${Buffer.byteLength(output, 'utf8')} bytes, ` +
   `${Object.keys(uiHtml).length} UI asset(s): [${uiSizes.join(', ')}], ` +
-  `core UI ${Buffer.byteLength(coreUiBundle, 'utf8')} B, shared UI ${Buffer.byteLength(sharedUiBundle, 'utf8')} B, shared CSS ${Buffer.byteLength(safeSharedCss, 'utf8')} B, ` +
+  `core UI ${Buffer.byteLength(coreUiBundle, 'utf8')} B, shared UI ${Buffer.byteLength(sharedUiBundle, 'utf8')} B, shared CSS ${Buffer.byteLength(safeSharedCss, 'utf8')} B, wb CSS ${Buffer.byteLength(safeWorkbenchCss, 'utf8')} B, ` +
   `imports: ${importSummary})`;
 if (CHECK) {
   let existing: string | null = null;
