@@ -452,10 +452,13 @@ class StubElement {
   width = 0;
   height = 0;
   title = '';
+  lang = '';
+  parentNode: StubElement | null = null;
   className = '';
   type = '';
   dataset: Record<string, string> = {};
-  style = { setProperty(): void {} };
+  attributes: Record<string, string> = {};
+  style: Record<string, string> & { setProperty: (name: string, value: string) => void };
   classList = new StubClassList();
   scrollWidth = 360;
   scrollHeight = 240;
@@ -468,7 +471,33 @@ class StubElement {
   constructor(tag: string, id = '') {
     this.tagName = tag.toUpperCase();
     this.id = id;
+    const store: Record<string, string> = {};
+    this.style = Object.assign(store, {
+      setProperty: (name: string, value: string) => {
+        store[name] = String(value);
+      },
+    });
   }
+
+  setAttribute(name: string, value: string): void {
+    const text = String(value);
+    this.attributes[name] = text;
+    if (name.startsWith('data-')) {
+      const prop = name.slice(5).replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase());
+      this.dataset[prop] = text;
+    }
+    if (name === 'title') this.title = text;
+  }
+
+  getAttribute(name: string): string | null {
+    return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name]! : null;
+  }
+
+  removeAttribute(name: string): void {
+    delete this.attributes[name];
+  }
+
+  focus(): void {}
 
   addEventListener(type: string, listener: (event: unknown) => void): void {
     const list = this.listeners.get(type) || [];
@@ -481,11 +510,24 @@ class StubElement {
   }
 
   appendChild(child: StubElement): StubElement {
+    child.parentNode = this;
     this.children.push(child);
     return child;
   }
 
+  replaceChild(newChild: StubElement, oldChild: StubElement): StubElement {
+    const index = this.children.indexOf(oldChild);
+    if (index !== -1) {
+      this.children[index] = newChild;
+      newChild.parentNode = this;
+      oldChild.parentNode = null;
+    }
+    return oldChild;
+  }
+
   replaceChildren(...nodes: StubElement[]): void {
+    for (const child of this.children) child.parentNode = null;
+    for (const node of nodes) node.parentNode = this;
     this.children = nodes;
   }
 
@@ -535,6 +577,9 @@ interface HarnessHostOptions {
   builtinRigs?: Array<Record<string, unknown>>;
   workspaceRigs?: Array<Record<string, unknown>>;
   fileBlob?: string;
+  source?: Record<string, unknown>;
+  navigatorLanguage?: string;
+  navigatorLanguages?: string[];
   holdRequest?: (method: string, params: Record<string, unknown>) => boolean;
   onRequest?: (method: string, params: Record<string, unknown>) => { result?: unknown; error?: { code: number; message: string } } | undefined;
 }
@@ -553,6 +598,7 @@ interface Harness {
   clipboard: string[];
   scriptStartedAt: number;
   deliver: (data: unknown) => void;
+  dispatchKey: (key: string, init?: Record<string, unknown>) => void;
   flush: () => Promise<void>;
   flushRaf: (steps?: number) => void;
   rafPending: () => number;
@@ -569,16 +615,33 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 async function runView(html: string, options: HarnessHostOptions = {}): Promise<Harness> {
   const elements = new Map<string, StubElement>();
-  const elementRe = /<([a-zA-Z0-9]+)([^>]*)\bid="([^"]+)"([^>]*)>/g;
-  let elementMatch: RegExpExecArray | null;
-  while ((elementMatch = elementRe.exec(html))) {
-    const tag = elementMatch[1]!;
-    const attrs = `${elementMatch[2] || ''} ${elementMatch[4] || ''}`;
-    const id = elementMatch[3]!;
-    const element = new StubElement(tag, id);
-    if (/\bhidden\b/.test(attrs)) element.hidden = true;
-    if (/\bdisabled\b/.test(attrs)) element.disabled = true;
-    elements.set(id, element);
+  const markupOnly = html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '');
+  const voidTags: Record<string, true> = { meta: true, link: true, input: true, br: true, hr: true, img: true, source: true, area: true, base: true, col: true, embed: true, param: true, track: true, wbr: true };
+  const stack: StubElement[] = [new StubElement('root')];
+  const tagRe = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>/g;
+  let tagMatch: RegExpExecArray | null;
+  while ((tagMatch = tagRe.exec(markupOnly))) {
+    const closing = tagMatch[1] === '/';
+    const tag = tagMatch[2]!.toLowerCase();
+    if (closing) {
+      for (let i = stack.length - 1; i >= 1; i--) {
+        if (stack[i]!.tagName === tag.toUpperCase()) {
+          stack.length = i;
+          break;
+        }
+      }
+      continue;
+    }
+    const attrs = tagMatch[3] || '';
+    const idMatch = attrs.match(/\sid="([^"]+)"/);
+    const element = new StubElement(tag, idMatch ? idMatch[1]! : '');
+    if (/\shidden(?:\s|=|\/|$)/.test(attrs)) element.hidden = true;
+    if (/\sdisabled(?:\s|=|\/|$)/.test(attrs)) element.disabled = true;
+    stack[stack.length - 1]!.appendChild(element);
+    if (idMatch) elements.set(idMatch[1]!, element);
+    if (!voidTags[tag] && !attrs.trimEnd().endsWith('/')) stack.push(element);
   }
 
   const document = {
@@ -595,9 +658,23 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
   const posted: Array<{ message: PostedMessage; at: number }> = [];
   const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
   const messageListeners: Array<(event: { data: unknown }) => void> = [];
+  const keyListeners: Array<(event: Record<string, unknown>) => void> = [];
 
   function deliver(data: unknown): void {
     for (const listener of messageListeners) listener({ data });
+  }
+
+  function dispatchKey(key: string, init: Record<string, unknown> = {}): void {
+    const event: Record<string, unknown> = {
+      key,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      target: null,
+      preventDefault() {},
+      ...init,
+    };
+    for (const listener of keyListeners) listener(event);
   }
 
   function hostRespond(method: string, params: Record<string, unknown>): { result?: unknown; error?: { code: number; message: string } } {
@@ -619,7 +696,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
         return {
           result: {
             content: [{ type: 'text', text: 'ok' }],
-            structuredContent: { rig, source: { kind: 'builtin', id: rig.id || 'rig' } },
+            structuredContent: { rig, source: options.source || { kind: 'builtin', id: rig.id || 'rig' } },
           },
         };
       }
@@ -659,6 +736,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
     },
     addEventListener(type: string, listener: (event: { data: unknown }) => void): void {
       if (type === 'message') messageListeners.push(listener);
+      else if (type === 'keydown') keyListeners.push(listener as (event: Record<string, unknown>) => void);
     },
     removeEventListener(): void {},
   };
@@ -692,6 +770,8 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
       disconnect(): void {}
     },
     navigator: {
+      ...(options.navigatorLanguage ? { language: options.navigatorLanguage } : {}),
+      ...(options.navigatorLanguages ? { languages: options.navigatorLanguages } : {}),
       clipboard: {
         writeText: async (text: string) => {
           clipboard.push(String(text));
@@ -730,6 +810,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
     clipboard,
     scriptStartedAt,
     deliver,
+    dispatchKey,
     flush,
     flushRaf,
     rafPending: () => rafQueue.length,
@@ -815,14 +896,47 @@ function rigToolResult(rig: RigBundle, sourceId: string): {
   };
 }
 
-test('preview-card renders defaultOutfit frames, sends size-changed, and posts ui/message content arrays', async () => {
+function findAllInTree(root: StubElement, predicate: (el: StubElement) => boolean): StubElement[] {
+  const result: StubElement[] = [];
+  const visit = (node: StubElement) => {
+    if (predicate(node)) result.push(node);
+    for (const child of node.children) visit(child);
+  };
+  visit(root);
+  return result;
+}
+
+function findInTreeById(root: StubElement, id: string): StubElement {
+  const found = findAllInTree(root, (el) => el.id === id)[0];
+  assert.ok(found, `expected element with id ${id} in card tree`);
+  return found;
+}
+
+function isElementShown(el: StubElement): boolean {
+  let cursor: StubElement | null = el;
+  while (cursor) {
+    if (cursor.hidden) return false;
+    cursor = cursor.parentNode;
+  }
+  return true;
+}
+
+function visibleDisabledControls(card: StubElement): StubElement[] {
+  return findAllInTree(card, (el) =>
+    (el.tagName === 'BUTTON' || el.tagName === 'SELECT' || el.tagName === 'INPUT')
+    && isElementShown(el)
+    && el.disabled,
+  );
+}
+
+test('preview-card renders defaultOutfit frames, sends size-changed, and posts Use in Project array payload', async () => {
   const harness = await runPreview({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'inline' } });
   const { elements } = harness;
-  assert.equal(elements.get('status')!.textContent, 'Live preview');
+  assert.equal(elements.get('status')!.textContent, '');
   const canvas = elements.get('canvas')!;
   assert.ok(canvas.draws.length > 0, 'expected canvas drawImage calls');
-  assert.equal(canvas.width, 192);
-  assert.equal(canvas.height, 240);
+  assert.equal(canvas.width, 128);
+  assert.equal(canvas.height, 160);
   assertOutfitPixels(canvas.lastSource?.imageData || undefined, 'preview-card');
 
   const sizeMessages = harness.posted.filter((entry) => entry.message?.method === 'ui/notifications/size-changed');
@@ -835,29 +949,33 @@ test('preview-card renders defaultOutfit frames, sends size-changed, and posts u
 
   const init = requestParams(harness, 'ui/initialize')[0]!;
   assert.equal(asRecord(init.appInfo).version, SERVER_VERSION);
+  assert.equal(harness.posted.filter((entry) => entry.message?.method === 'ui/notifications/initialized').length, 1);
 
-  const feedback = elements.get('feedback')!;
-  assert.equal(feedback.disabled, false, 'hostCapabilities.message object enables chat feedback');
-  feedback.dispatch('click');
+  const useBtn = elements.get('use-in-project')!;
+  assert.equal(useBtn.disabled, false, 'hostCapabilities.message object enables Use in Project');
+  useBtn.dispatch('click');
   await harness.flush();
   const uiMessages = requestParams(harness, 'ui/message');
   assert.equal(uiMessages.length, 1);
   const payload = uiMessages[0]!;
   assert.equal(payload.role, 'user');
   assert.ok(Array.isArray(payload.content), 'ui/message content must be an array');
-  const content = payload.content;
-  assert.ok(Array.isArray(content) && content.length === 1);
+  const content = payload.content as unknown[];
+  assert.equal(content.length, 1);
   const block = asRecord(content[0]);
   assert.equal(block.type, 'text');
   assert.equal(typeof block.text, 'string');
   const messageText = String(block.text);
+  assert.match(messageText, /Use in Project/);
   assert.match(messageText, /side_chibi_64_mvp/);
   assert.match(messageText, /action=idle/);
+  assert.match(messageText, /palette=original/);
   assert.match(messageText, /outfit=adventurer_tunic/);
+  assert.doesNotMatch(messageText, /\/api\/rigs\/|\bLUT\b/);
   assert.equal(elements.get('feedback-status')!.textContent, 'Sent to chat.');
 });
 
-test('preview-card surfaces real ui/message failure text instead of faking unavailability', async () => {
+test('preview-card surfaces real ui/message failure text and keeps Refine open on failure', async () => {
   const harness = await runPreview({
     hostCapabilities: { message: { text: {} } },
     hostContext: { displayMode: 'inline' },
@@ -866,17 +984,25 @@ test('preview-card surfaces real ui/message failure text instead of faking unava
       return undefined;
     },
   });
-  const feedback = harness.elements.get('feedback')!;
-  assert.equal(feedback.disabled, false);
-  feedback.dispatch('click');
+  const useBtn = harness.elements.get('use-in-project')!;
+  assert.equal(useBtn.disabled, false);
+  useBtn.dispatch('click');
+  await harness.flush();
+  assert.match(harness.elements.get('feedback-status')!.textContent, /host rejected message/);
+  assert.equal(useBtn.disabled, false, 'send failure must not permanently disable Use in Project');
+
+  harness.elements.get('refine-toggle')!.dispatch('click');
+  harness.elements.get('refine-input')!.value = 'Rounder boots';
+  harness.elements.get('refine-send')!.dispatch('click');
   await harness.flush();
   const statusText = harness.elements.get('feedback-status')!.textContent;
   assert.match(statusText, /host rejected message/);
-  assert.notEqual(statusText, 'Chat feedback is unavailable in this view.');
-  assert.equal(feedback.disabled, false, 'send failure must not permanently disable feedback');
+  assert.doesNotMatch(statusText, /unavailable in this view/);
+  assert.equal(harness.elements.get('refine-composer')!.hidden, false, 'failed refine stays open for retry');
+  assert.equal(harness.elements.get('refine-send')!.disabled, false);
 });
 
-test('preview-card gates chat feedback on hostCapabilities.message object and displayMode', async () => {
+test('preview-card gates chat actions on hostCapabilities.message object and displayMode without noise text', async () => {
   const cases: Array<{ hostCapabilities: unknown; displayMode: string; enabled: boolean }> = [
     { hostCapabilities: { message: { text: {} } }, displayMode: 'inline', enabled: true },
     { hostCapabilities: { message: {} }, displayMode: 'inline', enabled: true },
@@ -889,11 +1015,15 @@ test('preview-card gates chat feedback on hostCapabilities.message object and di
       hostCapabilities: entry.hostCapabilities,
       hostContext: { displayMode: entry.displayMode },
     });
-    const feedback = harness.elements.get('feedback')!;
-    assert.equal(feedback.disabled, !entry.enabled, JSON.stringify(entry));
-    assert.equal(harness.elements.get('integrate')!.disabled, !entry.enabled, JSON.stringify(entry));
+    assert.equal(harness.elements.get('use-in-project')!.disabled, !entry.enabled, JSON.stringify(entry));
+    assert.equal(harness.elements.get('refine-toggle')!.disabled, !entry.enabled, JSON.stringify(entry));
+    assert.equal(harness.elements.get('feedback-status')!.textContent, '');
     if (!entry.enabled) {
-      assert.equal(harness.elements.get('feedback-status')!.textContent, 'Chat feedback is unavailable in this view.');
+      harness.elements.get('use-in-project')!.dispatch('click');
+      harness.elements.get('refine-toggle')!.dispatch('click');
+      await harness.flush();
+      assert.equal(requestParams(harness, 'ui/message').length, 0, 'gated buttons must not send ui/message');
+      assert.equal(harness.elements.get('refine-composer')!.hidden, true);
     }
   }
 });
@@ -1202,21 +1332,28 @@ test('file-viewer ignores duplicate same-URI notifications while a load is in fl
   assert.match(harness.elements.get('metadata')!.textContent, /ID: side_chibi_64_mvp/);
 });
 
-test('preview-card exposes outfit, zoom, step controls and both ui/message buttons with current state', async () => {
+test('preview-card exposes outfit, RGB palette dots, zoom, step, and grouped motion controls', async () => {
   const harness = await runPreview({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'inline' } });
   const { elements } = harness;
+  const card = elements.get('card')!;
   const canvas = elements.get('canvas')!;
   assert.equal(elements.get('outfit')!.value, 'adventurer_tunic', 'outfit select starts on the resolved defaultOutfit');
   assert.equal(elements.get('outfit')!.disabled, false);
 
   const originalColors = [...uniqueOpaqueRgb(canvas.lastSource?.imageData || undefined)].sort().join('|');
-  elements.get('lut')!.value = 'ember';
-  elements.get('lut')!.dispatch('change');
+  const emberBtn = findInTreeById(card, 'palette-btn-ember');
+  emberBtn.dispatch('click');
   await harness.flush();
   const emberColors = [...uniqueOpaqueRgb(canvas.lastSource?.imageData || undefined)].sort().join('|');
-  assert.notEqual(emberColors, originalColors, 'LUT change must alter the rendered palette');
-  elements.get('lut')!.value = 'original';
-  elements.get('lut')!.dispatch('change');
+  assert.notEqual(emberColors, originalColors, 'palette switch must alter the rendered colors');
+  assert.equal(findInTreeById(card, 'palette-btn-ember').getAttribute('aria-pressed'), 'true');
+  for (const key of ['original', 'ember', 'frost', 'forest']) {
+    const btn = findInTreeById(card, 'palette-btn-' + key);
+    const dots = findAllInTree(btn, (el) => el.tagName === 'I');
+    assert.equal(dots.length, 3, `${key} has 3 RGB dots`);
+    for (const dot of dots) assert.match(String(dot.style.background), /^rgb\(\d+, \d+, \d+\)$/);
+  }
+  findInTreeById(card, 'palette-btn-original').dispatch('click');
   await harness.flush();
 
   elements.get('outfit')!.value = 'base';
@@ -1231,11 +1368,11 @@ test('preview-card exposes outfit, zoom, step controls and both ui/message butto
   assertOutfitPixels(canvas.lastSource?.imageData || undefined, 'preview-card outfit restore');
 
   const sizesBefore = harness.posted.filter((entry) => entry.message?.method === 'ui/notifications/size-changed').length;
-  elements.get('scale')!.value = '8';
-  elements.get('scale')!.dispatch('change');
-  harness.flushRaf(1);
-  assert.equal(canvas.width, 64 * 8);
-  assert.equal(canvas.height, 80 * 8);
+  elements.get('zoom-in')!.dispatch('click');
+  harness.flushRaf(2);
+  assert.equal(canvas.width, 64 * 3);
+  assert.equal(canvas.height, 80 * 3);
+  assert.equal(elements.get('zoom-label')!.textContent, '3×');
   assert.ok(harness.posted.filter((entry) => entry.message?.method === 'ui/notifications/size-changed').length > sizesBefore);
 
   assert.equal(elements.get('frame-label')!.textContent, 'Frame 1 / 4');
@@ -1246,34 +1383,28 @@ test('preview-card exposes outfit, zoom, step controls and both ui/message butto
   elements.get('play')!.dispatch('click');
   assert.equal(elements.get('play')!.textContent, 'Pause');
 
-  elements.get('action')!.value = 'run';
-  elements.get('action')!.dispatch('change');
+  elements.get('action-toggle')!.dispatch('click');
+  assert.equal(elements.get('action-menu')!.hidden, false);
+  const runItem = findAllInTree(elements.get('action-menu')!, (el) => el.dataset.action === 'run')[0];
+  assert.ok(runItem, 'grouped menu lists run action');
+  runItem!.dispatch('click');
   await harness.flush();
-  elements.get('lut')!.value = 'frost';
-  elements.get('lut')!.dispatch('change');
+  assert.equal(elements.get('action-menu')!.hidden, true);
+  assert.equal(elements.get('action-toggle')!.textContent, 'Run');
+  findInTreeById(card, 'palette-btn-frost').dispatch('click');
   await harness.flush();
-  elements.get('feedback')!.dispatch('click');
+
+  elements.get('use-in-project')!.dispatch('click');
   await harness.flush();
-  let messages = requestParams(harness, 'ui/message');
+  const messages = requestParams(harness, 'ui/message');
   assert.equal(messages.length, 1);
   assert.ok(Array.isArray(messages[0]!.content));
-  const redrawText = String(asRecord((messages[0]!.content as unknown[])[0]).text);
-  assert.match(redrawText, /Request redraw for this action/);
-  assert.match(redrawText, /rigId=side_chibi_64_mvp/);
-  assert.match(redrawText, /action=run/);
-  assert.match(redrawText, /direction=single/);
-  assert.match(redrawText, /LUT=frost/);
-  assert.match(redrawText, /outfit=adventurer_tunic/);
-
-  elements.get('integrate')!.dispatch('click');
-  await harness.flush();
-  messages = requestParams(harness, 'ui/message');
-  assert.equal(messages.length, 2);
-  assert.ok(Array.isArray(messages[1]!.content));
-  const integrateText = String(asRecord((messages[1]!.content as unknown[])[0]).text);
-  assert.match(integrateText, /Integrate into project/);
-  assert.match(integrateText, /rigId=side_chibi_64_mvp/);
-  assert.match(integrateText, /<pxs-rig>|mountRig/);
+  const text = String(asRecord((messages[0]!.content as unknown[])[0]).text);
+  assert.match(text, /rigId=side_chibi_64_mvp/);
+  assert.match(text, /action=run/);
+  assert.match(text, /palette=frost/);
+  assert.match(text, /outfit=adventurer_tunic/);
+  assert.doesNotMatch(text, /\bLUT\b|\/api\/rigs\//);
   assert.equal(elements.get('feedback-status')!.textContent, 'Sent to chat.');
 });
 
@@ -1759,20 +1890,26 @@ test('ui/message payloads bound rig-controlled identifiers and strip control cha
     hostCapabilities: { message: { text: {} } },
     hostContext: { displayMode: 'inline' },
   });
-  preview.elements.get('feedback')!.dispatch('click');
+  preview.elements.get('use-in-project')!.dispatch('click');
   await preview.flush();
-  preview.elements.get('integrate')!.dispatch('click');
+  preview.elements.get('refine-toggle')!.dispatch('click');
+  preview.elements.get('refine-input')!.value = 'Make boots rounder';
+  preview.elements.get('refine-send')!.dispatch('click');
   await preview.flush();
   const previewMessages = requestParams(preview, 'ui/message');
   assert.equal(previewMessages.length, 2);
   for (const payload of previewMessages) {
+    assert.ok(Array.isArray(payload.content));
     const text = String(asRecord((payload.content as unknown[])[0]).text);
     assert.ok(text.length < 512, `preview message must stay short, got ${text.length}`);
     assert.doesNotMatch(text, /[\u0000-\u001f]/);
   }
-  const redrawText = String(asRecord((previewMessages[0]!.content as unknown[])[0]).text);
-  assert.match(redrawText, /rigId=evil x/);
-  assert.match(redrawText, /action=idle a/);
+  const integrateText = String(asRecord((previewMessages[0]!.content as unknown[])[0]).text);
+  assert.match(integrateText, /rigId=evil x/);
+  assert.match(integrateText, /action=idle a/);
+  const refineText = String(asRecord((previewMessages[1]!.content as unknown[])[0]).text);
+  assert.match(refineText, /action=idle a/);
+  assert.match(refineText, /Make boots rounder/);
 
   const studio = await runStudio({
     rig: crafted,
@@ -2392,4 +2529,366 @@ test('built ui:// resources inline PXSStudioUI + PXSPlayer globals, shared token
     assert.equal(vm.runInContext('PXSStudioUI.defaultStageMaterial("light")', ctx), 'paper');
     assert.equal(vm.runInContext('JSON.stringify(PXSStudioUI.buildUserMessagePayload("hi"))', ctx), '{"role":"user","content":[{"type":"text","text":"hi"}]}');
   }
+});
+
+// --- Task 2: Inline preview card Pixel Atelier contract ---
+
+test('inline card removes legacy noise, purple hex, raw pre blocks, and ships under 250 KB', async () => {
+  const views = await loadViews();
+  const html = views.previewCard;
+  assert.ok(Buffer.byteLength(html, 'utf8') < 250 * 1024, 'inline built resource stays below 250 KB');
+  assert.doesNotMatch(html, /https?:\/\//i);
+  assert.doesNotMatch(html, /Live preview|Chat feedback is unavailable in this view\.|id=["']metadata["']|#metadata/i);
+  assert.doesNotMatch(html, /#6d28d9|#a78bfa/i);
+  assert.doesNotMatch(html, /transition\s*:\s*all\b/i);
+  const withoutScripts = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+  assert.doesNotMatch(withoutScripts, /\bLUT\b/, 'no LUT label in view markup or CSS');
+  assert.match(html, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(html, /:focus-visible/);
+
+  const harness = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
+  const card = harness.elements.get('card')!;
+  assert.equal(findAllInTree(card, (el) => el.tagName === 'PRE').length, 0, 'zero <pre> elements in inline card');
+  assert.equal(harness.elements.get('metadata'), undefined);
+  assert.equal(harness.elements.get('lut'), undefined);
+  assert.equal(harness.elements.get('direction'), undefined, 'no legacy direction select');
+  const visibleText = findAllInTree(card, (el) => isElementShown(el) && el.textContent.trim().length > 0)
+    .map((el) => el.textContent)
+    .join('\n');
+  assert.doesNotMatch(visibleText, /\bLUT\b|Live preview|unavailable in this view|schemaVersion/);
+});
+
+test('inline Details popover is 1-click open/close with technical specs and shortcuts', async () => {
+  const harness = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
+  const { elements } = harness;
+  const toggle = elements.get('details-toggle')!;
+  const popover = elements.get('details-popover')!;
+  assert.equal(popover.hidden, true, 'Details popover collapsed by default');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.match(toggle.textContent, /Details/);
+
+  toggle.dispatch('click');
+  assert.equal(popover.hidden, false, 'one click opens Details');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  const specItems = findAllInTree(elements.get('details-specs')!, (el) => el.className === 'spec-item');
+  assert.ok(specItems.length >= 6, 'technical specs rendered inside Details');
+  const allText = findAllInTree(popover, (el) => el.textContent.length > 0).map((el) => el.textContent).join('\n');
+  assert.match(allText, /side_chibi_64_mvp/);
+  assert.match(allText, /pxs-rig-character\/1/);
+  assert.match(allText, /Space/);
+  assert.doesNotMatch(allText, /\/api\/rigs\//);
+
+  harness.dispatchKey('Escape');
+  assert.equal(popover.hidden, true, 'Esc closes Details');
+  toggle.dispatch('click');
+  assert.equal(popover.hidden, false);
+  toggle.dispatch('click');
+  assert.equal(popover.hidden, true, 'second click closes Details');
+});
+
+test('inline Get Code drawer is collapsed by default, relative-path synced across all 3 tabs, and copies', async () => {
+  const harness = await runPreview({
+    hostCapabilities: { message: {} },
+    hostContext: { displayMode: 'inline' },
+    source: { kind: 'path', id: 'public/rigs/hero.pxsrig', path: 'public/rigs/hero.pxsrig' },
+  });
+  const { elements } = harness;
+  const drawer = elements.get('code-drawer')!;
+  assert.equal(drawer.hidden, true, 'Get Code collapsed by default');
+  elements.get('code-toggle')!.dispatch('click');
+  assert.equal(drawer.hidden, false);
+
+  const assertTab = (tabId: string, btnId: string) => {
+    elements.get(btnId)!.dispatch('click');
+    assert.equal(elements.get(btnId)!.getAttribute('aria-selected'), 'true');
+    const text = elements.get('code-snippet')!.textContent;
+    assert.ok(text.length > 0);
+    assert.doesNotMatch(text, /\/api\/rigs\//);
+    return text;
+  };
+  const htmlSnippet = assertTab('html', 'code-tab-html');
+  assert.match(htmlSnippet, /^<pxs-rig /);
+  assert.ok(htmlSnippet.includes('src="./public/rigs/hero.pxsrig"'), `html uses relative path: ${htmlSnippet}`);
+  assert.equal(elements.get('code-path')!.textContent, './public/rigs/hero.pxsrig');
+
+  const jsSnippet = assertTab('js', 'code-tab-js');
+  assert.ok(jsSnippet.includes('./public/rigs/hero.pxsrig'));
+
+  elements.get('code-tab-react')!.dispatch('click');
+  const reactSnippet = elements.get('code-snippet')!.textContent;
+  assert.ok(reactSnippet.includes('src="./public/rigs/hero.pxsrig"'), `react uses relative path: ${reactSnippet}`);
+
+  // Sync with scale and palette changes.
+  elements.get('zoom-in')!.dispatch('click');
+  findInTreeById(elements.get('card')!, 'palette-btn-ember').dispatch('click');
+  await harness.flush();
+  assert.ok(elements.get('code-snippet')!.textContent.includes('scale={3}'), 'react snippet syncs scale');
+  assert.ok(elements.get('code-snippet')!.textContent.includes('palette="ember"'), 'react snippet syncs palette');
+
+  elements.get('code-tab-html')!.dispatch('click');
+  assert.ok(elements.get('code-snippet')!.textContent.includes('palette="ember"'));
+  assert.ok(elements.get('code-snippet')!.textContent.includes('scale="3"'));
+
+  elements.get('code-copy')!.dispatch('click');
+  await harness.flush();
+  assert.equal(harness.clipboard.length, 1);
+  assert.ok(harness.clipboard[0]!.includes('./public/rigs/hero.pxsrig'));
+  assert.equal(elements.get('code-copy')!.textContent, 'Copied');
+
+  harness.dispatchKey('Escape');
+  assert.equal(drawer.hidden, true, 'Esc closes Get Code');
+
+  // Builtin rigs also emit ./ relative paths, and .pxsrig file.name paths resolve to ./<name>.
+  const builtin = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
+  builtin.elements.get('code-toggle')!.dispatch('click');
+  assert.match(builtin.elements.get('code-path')!.textContent, /^\.\/[^/]+$/);
+  assert.doesNotMatch(builtin.elements.get('code-snippet')!.textContent, /\/api\/rigs\//);
+
+  const fileHarness = await runPreview({
+    hostCapabilities: { message: {} },
+    hostContext: { displayMode: 'inline' },
+  });
+  fileHarness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-result',
+    params: { structuredContent: { rig: loadRig(SIDE_CHIBI_RIG_PATH), source: { kind: 'path', path: 'out/hero.pxsrig' }, file: { name: 'hero.pxsrig' } } },
+  });
+  await fileHarness.flush();
+  fileHarness.elements.get('code-toggle')!.dispatch('click');
+  assert.equal(fileHarness.elements.get('code-path')!.textContent, './out/hero.pxsrig');
+});
+
+test('inline capability gating matches side_chibi, shiba, and pilot matrices with zero dead controls on chibi', async () => {
+  // side_chibi_64_mvp: no direction, no headgear, grouped 14 actions, weapon + VFX visible.
+  const chibi = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
+  const ce = chibi.elements;
+  assert.equal(ce.get('direction-group')!.hidden, true, 'single-direction hides direction group');
+  assert.equal(ce.get('headgear-toggle')!.hidden, true, 'chibi has no headgear');
+  assert.equal(ce.get('weapon-toggle')!.hidden, false, 'chibi shows weapon');
+  assert.equal(ce.get('vfx-toggle')!.hidden, false, 'chibi shows VFX');
+  assert.equal(ce.get('action-toggle')!.hidden, false);
+  assert.equal(ce.get('action-static')!.hidden, true);
+  assert.equal(visibleDisabledControls(ce.get('card')!).length, 0, 'side_chibi_64_mvp first paint has 0 disabled controls');
+
+  ce.get('action-toggle')!.dispatch('click');
+  const menu = ce.get('action-menu')!;
+  assert.equal(menu.hidden, false);
+  const groups = findAllInTree(menu, (el) => el.className === 'menu-group-label');
+  assert.deepEqual(groups.map((g) => g.getAttribute('data-group')), ['locomotion', 'combat', 'defense', 'reaction']);
+  assert.deepEqual(groups.map((g) => g.textContent), ['Locomotion', 'Combat', 'Defense', 'Reaction']);
+  const actionButtons = findAllInTree(menu, (el) => el.tagName === 'BUTTON' && typeof el.dataset.action === 'string');
+  assert.equal(actionButtons.length, 14, 'grouped menu exposes all 14 actions');
+
+  // quad_pet_64_shiba: 1 action static pill, 8-cell compass with 5 available / 3 disabled, no VFX.
+  const shiba = await runPreview({ rig: loadRig(SHIBA_RIG_PATH), hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
+  const se = shiba.elements;
+  assert.equal(se.get('action-static')!.hidden, false, 'shiba shows static action pill');
+  assert.equal(se.get('action-static')!.textContent, 'Walk');
+  assert.equal(se.get('action-toggle')!.hidden, true);
+  assert.equal(se.get('direction-group')!.hidden, false, 'shiba shows direction compass');
+  const shibaCells = findAllInTree(se.get('compass')!, (el) => el.tagName === 'BUTTON');
+  assert.equal(shibaCells.length, 8);
+  assert.equal(shibaCells.filter((c) => !c.disabled).length, 5);
+  assert.equal(shibaCells.filter((c) => c.disabled).length, 3);
+  assert.equal(se.get('vfx-toggle')!.hidden, true, 'shiba has no VFX');
+  assert.equal(se.get('weapon-toggle')!.hidden, false);
+  assert.equal(se.get('headgear-toggle')!.hidden, false);
+
+  // Compass click switches direction on multi-direction rig.
+  const eastCell = shibaCells.find((c) => c.getAttribute('data-dir') === 'E')!;
+  eastCell.dispatch('click');
+  await shiba.flush();
+  const refreshedEast = findAllInTree(se.get('compass')!, (el) => el.getAttribute('data-dir') === 'E')[0]!;
+  assert.equal(refreshedEast.getAttribute('aria-pressed'), 'true');
+  const missingCell = findAllInTree(se.get('compass')!, (el) => el.tagName === 'BUTTON' && el.disabled)[0]!;
+  assert.equal(missingCell.disabled, true);
+
+  // heroic_128_pilot: static pill, 3 dirs, no weapon/VFX; full-head outfit suppresses headgear with reason.
+  const pilot = await runPreview({ rig: loadRig(PILOT_RIG_PATH), hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
+  const pe = pilot.elements;
+  assert.equal(pe.get('action-static')!.hidden, false);
+  assert.equal(pe.get('weapon-toggle')!.hidden, true, 'pilot has no weapon');
+  assert.equal(pe.get('vfx-toggle')!.hidden, true, 'pilot has no VFX');
+  assert.equal(pe.get('headgear-toggle')!.hidden, false, 'pilot has headgear');
+  assert.equal(pe.get('headgear-toggle')!.disabled, false);
+  assert.equal(pe.get('headgear-reason')!.hidden, true);
+
+  pe.get('outfit')!.value = 'paladin_helm_armor';
+  pe.get('outfit')!.dispatch('change');
+  await pilot.flush();
+  assert.equal(pe.get('headgear-toggle')!.disabled, true, 'full-head outfit disables headgear');
+  assert.equal(pe.get('headgear-reason')!.hidden, false, 'visible reason shown');
+  assert.match(pe.get('headgear-reason')!.textContent, /full-head outfit covers/i);
+  assert.equal(pe.get('headgear-toggle')!.getAttribute('aria-pressed'), 'false');
+
+  pe.get('outfit')!.value = 'paladin_armor';
+  pe.get('outfit')!.dispatch('change');
+  await pilot.flush();
+  assert.equal(pe.get('headgear-toggle')!.disabled, false, 'non-full-head outfit re-enables headgear');
+  assert.equal(pe.get('headgear-reason')!.hidden, true);
+});
+
+test('inline Refine composer never sends before user text, then sends exact array ui/message payload', async () => {
+  const harness = await runPreview({ hostCapabilities: { message: { text: {} } }, hostContext: { displayMode: 'inline' } });
+  const { elements } = harness;
+  const composer = elements.get('refine-composer')!;
+  assert.equal(composer.hidden, true, 'Refine composer starts collapsed');
+  assert.equal(elements.get('refine-toggle')!.textContent, 'Refine…');
+  assert.equal(elements.get('use-in-project')!.textContent, 'Use in Project');
+
+  elements.get('refine-toggle')!.dispatch('click');
+  assert.equal(composer.hidden, false, 'Refine… expands composer');
+  assert.equal(requestParams(harness, 'ui/message').length, 0, 'opening Refine… sends nothing');
+
+  const tagLabels = ['silhouette', 'motion', 'colors', 'outfit'].map((id) => elements.get('refine-tag-' + id)!.textContent);
+  assert.deepEqual(tagLabels, ['Silhouette', 'Motion', 'Colors', 'Outfit']);
+
+  // Clicking quick tags alone must NOT send ui/message.
+  elements.get('refine-tag-silhouette')!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('refine-tag-silhouette')!.getAttribute('aria-pressed'), 'true');
+  assert.equal(requestParams(harness, 'ui/message').length, 0, 'tag selection alone sends no message');
+
+  // Empty text submission also sends nothing.
+  elements.get('refine-input')!.value = '   ';
+  elements.get('refine-send')!.dispatch('click');
+  await harness.flush();
+  assert.equal(requestParams(harness, 'ui/message').length, 0, 'blank text submission sends no message');
+
+  // Typing user text + clicking Send submits once with array payload.
+  const input = elements.get('refine-input')!;
+  input.value = 'Make the cape shorter';
+  input.dispatch('input');
+  elements.get('refine-send')!.dispatch('click');
+  await harness.flush();
+  let messages = requestParams(harness, 'ui/message');
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0]!.role, 'user');
+  assert.ok(Array.isArray(messages[0]!.content));
+  const block = asRecord((messages[0]!.content as unknown[])[0]);
+  assert.equal(block.type, 'text');
+  assert.ok(String(block.text).includes('Make the cape shorter'));
+  assert.ok(String(block.text).includes('[Silhouette]'));
+  assert.ok(String(block.text).includes('action=idle'));
+  assert.equal(composer.hidden, true, 'composer closes after successful send');
+
+  // Enter key inside input submits text too.
+  elements.get('refine-toggle')!.dispatch('click');
+  elements.get('refine-tag-colors')!.dispatch('click');
+  input.value = 'Try warmer tones';
+  input.dispatch('input');
+  input.dispatch('keydown', { key: 'Enter', preventDefault() {} });
+  await harness.flush();
+  messages = requestParams(harness, 'ui/message');
+  assert.equal(messages.length, 2);
+  const secondText = String(asRecord((messages[1]!.content as unknown[])[0]).text);
+  assert.ok(secondText.includes('Try warmer tones'));
+  assert.ok(secondText.includes('[Colors]'));
+  assert.ok(Array.isArray(messages[1]!.content));
+});
+
+test('inline bilingual locale switches from hostContext, navigator fallback, and host-context-changed', async () => {
+  const zh = await runPreview({
+    hostCapabilities: { message: {} },
+    hostContext: { displayMode: 'inline', locale: 'zh-CN' },
+  });
+  const ze = zh.elements;
+  assert.equal(ze.get('use-in-project')!.textContent, '集成到项目');
+  assert.equal(ze.get('refine-toggle')!.textContent, '微调…');
+  assert.equal(ze.get('code-toggle')!.textContent, '获取代码');
+  assert.match(ze.get('details-toggle')!.textContent, /详情/);
+  assert.equal(ze.get('refine-tag-silhouette')!.textContent, '轮廓');
+  assert.equal(ze.get('refine-tag-motion')!.textContent, '动作');
+  assert.equal(ze.get('refine-tag-colors')!.textContent, '配色');
+  assert.equal(ze.get('refine-tag-outfit')!.textContent, '装扮');
+  assert.equal(ze.get('weapon-label')!.textContent, '武器');
+  assert.equal(ze.get('vfx-label')!.textContent, '特效');
+  ze.get('action-toggle')!.dispatch('click');
+  const zhGroups = findAllInTree(ze.get('action-menu')!, (el) => el.className === 'menu-group-label').map((el) => el.textContent);
+  assert.deepEqual(zhGroups, ['移动', '战斗', '防御', '受击']);
+
+  zh.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { locale: 'en-US' } });
+  await zh.flush();
+  assert.equal(ze.get('use-in-project')!.textContent, 'Use in Project');
+  assert.equal(ze.get('refine-toggle')!.textContent, 'Refine…');
+  assert.equal(ze.get('refine-tag-silhouette')!.textContent, 'Silhouette');
+  assert.equal(ze.get('weapon-label')!.textContent, 'Weapon');
+  const docLike = zh.context.document as { documentElement: StubElement };
+  assert.equal(docLike.documentElement.lang, 'en-US');
+
+  // navigator.languages[0] then navigator.language fallback when host locale is absent.
+  const navZh = await runPreview({
+    hostCapabilities: { message: {} },
+    hostContext: { displayMode: 'inline' },
+    navigatorLanguages: ['zh-Hant', 'en-US'],
+    navigatorLanguage: 'en-US',
+  });
+  assert.equal(navZh.elements.get('use-in-project')!.textContent, '集成到项目');
+  const navLang = await runPreview({
+    hostCapabilities: { message: {} },
+    hostContext: { displayMode: 'inline' },
+    navigatorLanguage: 'zh-CN',
+  });
+  assert.equal(navLang.elements.get('refine-toggle')!.textContent, '微调…');
+});
+
+test('inline stage materials switch via corner dots and B shortcut with theme defaults and pinning', async () => {
+  const dark = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline', theme: 'dark' } });
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'darkroom', 'Dark theme defaults to darkroom');
+  assert.equal(dark.elements.get('backdrop-darkroom')!.getAttribute('aria-pressed'), 'true');
+  assert.ok(dark.elements.get('stage')!.style['--pxs-ground-top']);
+
+  dark.elements.get('backdrop-paper')!.dispatch('click');
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'paper');
+  assert.equal(dark.elements.get('backdrop-paper')!.getAttribute('aria-pressed'), 'true');
+  dark.elements.get('backdrop-alpha')!.dispatch('click');
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'alpha');
+  // Manual switch is pinned across theme changes.
+  dark.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'light' } });
+  await dark.flush();
+  assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'alpha', 'pinned backdrop survives theme change');
+
+  // B cycles darkroom -> paper -> alpha from unpinned state.
+  const fresh = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline', theme: 'dark' } });
+  fresh.dispatchKey('b');
+  assert.equal(fresh.elements.get('stage')!.dataset.backdrop, 'paper');
+  fresh.dispatchKey('B');
+  assert.equal(fresh.elements.get('stage')!.dataset.backdrop, 'alpha');
+  fresh.dispatchKey('b');
+  assert.equal(fresh.elements.get('stage')!.dataset.backdrop, 'darkroom');
+
+  const light = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline', theme: 'light' } });
+  assert.equal(light.elements.get('stage')!.dataset.backdrop, 'paper', 'Light theme defaults to warm paper');
+  light.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'dark' } });
+  await light.flush();
+  assert.equal(light.elements.get('stage')!.dataset.backdrop, 'darkroom', 'unpinned backdrop follows theme');
+});
+
+test('inline keyboard shortcuts Space/Arrows/F/Esc work and ignore text input focus', async () => {
+  const harness = await runPreview({ hostCapabilities: { message: {} }, hostContext: { displayMode: 'inline' } });
+  const { elements } = harness;
+  assert.equal(elements.get('play')!.textContent, 'Pause');
+  harness.dispatchKey(' ');
+  assert.equal(elements.get('play')!.textContent, 'Play');
+  harness.dispatchKey('Spacebar');
+  assert.equal(elements.get('play')!.textContent, 'Pause');
+
+  harness.dispatchKey('ArrowRight');
+  assert.equal(elements.get('play')!.textContent, 'Play', 'arrow step pauses playback');
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 2 / 4');
+  harness.dispatchKey('ArrowLeft');
+  assert.equal(elements.get('frame-label')!.textContent, 'Frame 1 / 4');
+
+  harness.dispatchKey('f');
+  assert.equal(elements.get('flip')!.getAttribute('aria-pressed'), 'true');
+  harness.dispatchKey('F');
+  assert.equal(elements.get('flip')!.getAttribute('aria-pressed'), 'false');
+
+  // Typing Space in the Refine input must not toggle playback.
+  elements.get('refine-toggle')!.dispatch('click');
+  assert.equal(elements.get('play')!.textContent, 'Play', 'step left left playback paused');
+  harness.dispatchKey(' ', { target: elements.get('refine-input')! });
+  assert.equal(elements.get('play')!.textContent, 'Play', 'Space in text input does not toggle playback');
+  harness.dispatchKey('Escape', { target: elements.get('refine-input')! });
+  assert.equal(elements.get('refine-composer')!.hidden, true);
 });
