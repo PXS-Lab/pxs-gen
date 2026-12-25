@@ -353,10 +353,7 @@
 
   const UI = PXSStudioUI;
   const DEFAULT_RIG_ID = 'side_chibi_64_mvp';
-  const INLINED_VFX_BANK = __PXS_VFX_BANK__;
-  const VFX_BANK = INLINED_VFX_BANK && typeof INLINED_VFX_BANK === 'object' && INLINED_VFX_BANK.schemaVersion === 'vfx-bank/1'
-    ? INLINED_VFX_BANK
-    : null;
+  const VFX_BANK = null;
 
   const els = {
     card: document.getElementById('card'),

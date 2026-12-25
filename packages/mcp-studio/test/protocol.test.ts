@@ -14,8 +14,31 @@ const PREVIEW_CARD_URI = 'ui://pxs-gen/preview-card.html';
 const STUDIO_URI = 'ui://pxs-gen/studio.html';
 const FILE_VIEWER_URI = 'ui://pxs-gen/file-viewer.html';
 const UI_MIME = 'text/html;profile=mcp-app';
+const MAX_PREVIEW_CARD_BYTES = 140 * 1024;
 const MAX_UI_HTML_BYTES = 250 * 1024;
 const MAX_TEXT_BYTES = 4 * 1024;
+
+function assertNoPurpleHex(text: string, label: string): void {
+  const hexes = text.match(/#[0-9a-fA-F]{6}(?![0-9a-fA-F])/g) || [];
+  for (const hex of hexes) {
+    const r = parseInt(hex.slice(1, 3), 16) / 255;
+    const g = parseInt(hex.slice(3, 5), 16) / 255;
+    const b = parseInt(hex.slice(5, 7), 16) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const delta = max - min;
+    let hue = 0;
+    if (delta > 0) {
+      if (max === r) hue = 60 * (((g - b) / delta) % 6);
+      else if (max === g) hue = 60 * ((b - r) / delta + 2);
+      else hue = 60 * ((r - g) / delta + 4);
+    }
+    if (hue < 0) hue += 360;
+    const saturation = max === 0 ? 0 : delta / max;
+    const isPurple = hue >= 255 && hue <= 315 && saturation > 0.25;
+    assert.equal(isPurple, false, `${label} must not contain purple hex ${hex} (hue ${hue.toFixed(1)})`);
+  }
+}
 
 interface RpcError {
   code: number;
@@ -617,10 +640,34 @@ test('resources/list and resources/read expose three self-contained UI resources
       assert.equal(typeof content.text, 'string');
       const html = content.text;
       assert.match(html, /<!DOCTYPE html>/i);
-      assert.ok(html.includes(`version: ${JSON.stringify(SERVER_VERSION)}`), `${uri} must substitute the current package version`);
+      const versionRegex = new RegExp(`version:\\s*${JSON.stringify(SERVER_VERSION).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+      assert.match(html, versionRegex, `${uri} must substitute the current package version`);
       assert.ok(!html.includes('__PXS_VERSION__'), `${uri} must not leave the version token`);
-      assert.ok(Buffer.byteLength(html, 'utf8') < MAX_UI_HTML_BYTES, `${uri} must be < 250 KB`);
+      const byteCap = uri === PREVIEW_CARD_URI ? MAX_PREVIEW_CARD_BYTES : MAX_UI_HTML_BYTES;
+      assert.ok(Buffer.byteLength(html, 'utf8') < byteCap, `${uri} must be < ${Math.round(byteCap / 1024)} KB`);
+      if (uri === PREVIEW_CARD_URI) {
+        assert.ok(!html.includes('__PXS_VFX_BANK__'), 'preview-card.html must not contain VFX bank placeholder');
+        assert.ok(!html.includes('"vfx-bank/1"'), 'preview-card.html must exclude vfx-bank.json');
+      } else {
+        assert.ok(html.includes('"vfx-bank/1"'), `${uri} must include vfx-bank.json`);
+      }
       assert.doesNotMatch(html, /https?:\/\//i, `${uri} must not reference external URLs`);
+      assertNoPurpleHex(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ''), `${uri} markup/CSS`);
+    }
+
+    const emptyWorkspace = mkdtempSync(join(tmpdir(), 'pxs-mcp-empty-'));
+    const emptyCli = startServer(emptyWorkspace);
+    try {
+      await initializeClient(emptyCli, 'cli');
+      const openEmpty = await callTool(emptyCli, 'pxs_open_studio', {});
+      assert.equal(openEmpty.isError, undefined, 'pxs_open_studio must succeed in empty workspace');
+      assert.ok(Buffer.byteLength(textOf(openEmpty), 'utf8') < MAX_TEXT_BYTES);
+      const emptyStructured = structuredOf(openEmpty);
+      assert.deepEqual(emptyStructured.workspaceRigs, []);
+      assert.equal((emptyStructured.builtinRigs as unknown[]).length, 8);
+    } finally {
+      await emptyCli.close();
+      rmSync(emptyWorkspace, { recursive: true, force: true });
     }
 
     const missing = await client.request('resources/read', { uri: 'ui://pxs-gen/missing.html' });

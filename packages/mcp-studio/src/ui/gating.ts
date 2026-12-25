@@ -3,8 +3,8 @@
  * Helm-over-gear outfits (coverage: full_head or suppressesHeadgear) disable headgear with a visible reason.
  */
 
-import { actionNames, directionKeys } from './player.ts';
-import type { GearItem, RigBundle } from './player.ts';
+import { actionNames, directionKeys, listHats, listRigHairLayers, listWeapons } from './player.ts';
+import type { GearItem, HairLayerName, RigBundle } from './player.ts';
 import type { Locale } from './i18n.ts';
 import { actionDisplayName, outfitDisplayName, translate } from './i18n.ts';
 import { buildCompassModel } from './compass.ts';
@@ -205,13 +205,81 @@ export function buildOutfitGate(
   return { visible: ids.length > 0, selected, options: ids.length > 0 ? choices : [] };
 }
 
+export interface GearOption {
+  id: string;
+  label: string;
+  socket: string;
+  selected: boolean;
+}
+
+const GEAR_ZH: Record<string, string> = {
+  spirit_grimoire: '灵能法典',
+  mini_pack: '迷你背包',
+  spirit_bell: '灵铃',
+  tiny_crown: '迷你王冠',
+  paladin_circlet: '圣骑头环',
+  jade_sword: '玉剑',
+  jade_crown: '玉冠',
+  chibi_wand: 'Q版法杖',
+  chibi_beret: '贝雷帽',
+  cozy_hat: '暖绒帽',
+};
+
+export function gearLabel(id: string, item?: GearItem | null, locale: Locale = 'en-US'): string {
+  if (locale === 'zh-CN' && GEAR_ZH[id]) return GEAR_ZH[id]!;
+  if (item && typeof item.label === 'string' && item.label.trim().length > 0) return item.label;
+  return id.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function listWeaponOptions(
+  rig: RigBundle | null | undefined,
+  options: { selectedId?: string | null; locale?: Locale } = {},
+): GearOption[] {
+  const locale = options.locale || 'en-US';
+  return listWeapons(rig).map((entry) => ({
+    id: entry.id,
+    label: gearLabel(entry.id, entry.item, locale),
+    socket: entry.socket,
+    selected: options.selectedId === entry.id,
+  }));
+}
+
+export function listHatOptions(
+  rig: RigBundle | null | undefined,
+  options: { selectedId?: string | null; locale?: Locale } = {},
+): GearOption[] {
+  const locale = options.locale || 'en-US';
+  return listHats(rig).map((entry) => ({
+    id: entry.id,
+    label: gearLabel(entry.id, entry.item, locale),
+    socket: entry.socket,
+    selected: options.selectedId === entry.id,
+  }));
+}
+
+export function listHairLayers(
+  rig: RigBundle | null | undefined,
+  actionName?: string | null,
+  directionName?: string | null,
+): HairLayerName[] {
+  return listRigHairLayers(rig, actionName, directionName);
+}
+
+export function hasHairLayers(
+  rig: RigBundle | null | undefined,
+  actionName?: string | null,
+  directionName?: string | null,
+): boolean {
+  return listRigHairLayers(rig, actionName, directionName).length > 0;
+}
+
 export interface CapabilityGating {
   motion: MotionModel;
   direction: { visible: boolean; available: string[] };
   compass: CompassModel;
   palette: { visible: true; keys: string[] };
   outfit: OutfitGate;
-  weapon: { visible: boolean };
+  weapon: { visible: boolean; options: GearOption[]; count: number };
   headgear: HeadgearGate;
   vfx: { visible: boolean; actionHasVfx: boolean; tip: string };
 }
@@ -232,6 +300,7 @@ export function buildCapabilityGating(
   const compass = buildCompassModel(dirs, currentDirection);
   const outfit = buildOutfitGate(rig, { outfitName: options.outfitName, locale });
   const headgear = buildHeadgearGate(rig, { outfitName: outfit.selected || null, locale });
+  const weaponOptions = listWeaponOptions(rig, { locale });
   const hasHere = actionName ? actionHasVfx(rig, actionName) : false;
   return {
     motion: buildMotionModel(rig, { actionName, locale }),
@@ -239,7 +308,7 @@ export function buildCapabilityGating(
     compass,
     palette: { visible: true, keys: availablePaletteKeys(rig) },
     outfit,
-    weapon: { visible: hasRenderableGear(rig?.weapons) },
+    weapon: { visible: weaponOptions.length > 0, options: weaponOptions, count: weaponOptions.length },
     headgear,
     vfx: {
       visible: rigHasAnyVfx(rig),
