@@ -339,7 +339,9 @@ export function rigDisplayTitle(options: {
   path?: unknown;
   fallback?: string;
 }): string {
-  const clean = (value: unknown): string => sanitizeIdentifier(value, 80);
+  // Never ellipsis-truncate paths/labels here: cutting rawPath at 80 chars turned deep paths into "Varian...".
+  const clean = (value: unknown): string =>
+    String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
   const sourceLabel = clean(options.source && options.source.label);
   const entryLabel = clean(options.entryLabel);
   const rigId = clean(options.rigId) || clean(options.source && options.source.id);

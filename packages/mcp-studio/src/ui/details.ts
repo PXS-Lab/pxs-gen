@@ -8,7 +8,7 @@ import type { RigBundle } from './player.ts';
 import type { Locale } from './i18n.ts';
 import { translate } from './i18n.ts';
 import { sanitizeIdentifier } from './bridge.ts';
-import { buildRelativeRigPath } from './code-drawer.ts';
+import { buildRigSourceRef } from './code-drawer.ts';
 import type { RelativePathInput } from './code-drawer.ts';
 
 export interface SpecEntry {
@@ -76,7 +76,7 @@ export function buildDetailsSpecs(input: DetailsInput): SpecEntry[] {
   if (dirs.length > 1) push('directions', translate(locale, 'direction'), dirs.join(' '));
   push('schema', translate(locale, 'specSchema'), sanitizeIdentifier(rig?.schemaVersion || 'pxs-rig-character/1', 64));
   if (typeof input.bytes === 'number' && input.bytes > 0) push('bytes', translate(locale, 'specSize'), formatByteSize(input.bytes));
-  push('path', translate(locale, 'specPath'), buildRelativeRigPath(input));
+  push('path', translate(locale, 'specPath'), buildRigSourceRef({ ...input, rigId: input.rigId || input.rig?.id }));
   return specs;
 }
 

@@ -193,6 +193,16 @@ function loadWorkspacePath(rawPath: string, workspaceRoot: string): RigLoadResul
   return parseRigFile(realTarget, { kind: 'path', id: rawPath, path: rawPath });
 }
 
+export const BUILTIN_RIG_REF_PREFIX = 'builtin:';
+
+/** Parses a `builtin:<id>` reference; returns null when the value is not a well-formed builtin ref. */
+export function parseBuiltinRigRef(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.startsWith(BUILTIN_RIG_REF_PREFIX)) return null;
+  const id = value.slice(BUILTIN_RIG_REF_PREFIX.length).trim();
+  if (!id || /[\\/]/.test(id) || /[\u0000-\u001f\u007f]/.test(id)) return null;
+  return id;
+}
+
 export function loadRigSource(input: LoadRigInput = {}): RigLoadResult {
   const { path: rawPath, rigId: rawRigId } = input;
   if (rawPath !== undefined && typeof rawPath !== 'string') {
@@ -213,6 +223,11 @@ export function loadRigSource(input: LoadRigInput = {}): RigLoadResult {
     return failure('INVALID_INPUT', 'provide either path or rigId, not both');
   }
   const pluginRoot = input.pluginRoot ? resolve(input.pluginRoot) : DEFAULT_PLUGIN_ROOT;
+  if ((hasPath && rawPath.startsWith(BUILTIN_RIG_REF_PREFIX)) || (hasRigId && rawRigId.startsWith(BUILTIN_RIG_REF_PREFIX))) {
+    const builtinId = parseBuiltinRigRef(hasPath ? rawPath : rawRigId);
+    if (!builtinId) return failure('INVALID_INPUT', 'built-in rig reference must be builtin:<id> without path separators');
+    return loadBuiltin(builtinId, pluginRoot);
+  }
   if (hasPath) {
     const workspaceRoot = input.workspaceRoot ? resolve(input.workspaceRoot) : process.cwd();
     return loadWorkspacePath(rawPath, workspaceRoot);

@@ -529,15 +529,15 @@
   function useInProjectMessage() {
     const input = codeInput();
     const rigId = UI.sanitizeIdentifier(input.id || input.rigId || DEFAULT_RIG_ID, 64) || DEFAULT_RIG_ID;
-    const relPath = UI.buildRelativeRigPath(input);
+    const srcRef = UI.buildRigSourceRef(input);
     const action = UI.sanitizeIdentifier(input.action, 64) || 'idle';
     const dirPart = input.direction ? ' direction=' + UI.sanitizeIdentifier(input.direction, 16) : '';
     const palette = UI.sanitizeIdentifier(input.palette, 64) || 'original';
     const outfit = UI.sanitizeIdentifier(currentOutfitId() || 'none', 64) || 'none';
     const scale = Math.max(1, Math.min(8, Math.round(Number(input.scale) || 1)));
-    return 'Use in Project: rigId=' + rigId + ' path=' + relPath
+    return 'Use in Project: rigId=' + rigId + ' path=' + srcRef
       + ' action=' + action + dirPart + ' palette=' + palette + ' outfit=' + outfit + ' scale=' + scale
-      + ' — embed a <pxs-rig> element with src="' + relPath + '" or call mountRig(canvas, bundle, options) with these settings.';
+      + ' — embed a <pxs-rig> element with src="' + srcRef + '" or call mountRig(canvas, bundle, options) with these settings.';
   }
 
   function updateChatAvailability() {
@@ -1085,6 +1085,7 @@
       rigId: rig && rig.id,
       fallback: 'PXS Rig',
     });
+    els.title.setAttribute('title', els.title.textContent);
     setStatus('', false);
     els.feedbackStatus.textContent = '';
     updateChatAvailability();

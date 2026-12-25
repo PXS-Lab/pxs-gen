@@ -78,6 +78,18 @@ export function buildRelativeRigPath(input: RelativePathInput = {}): string {
   return `./${/\.(pxsrig|json)$/i.test(cleanId) ? cleanId : `${cleanId}.pxsrig`}`;
 }
 
+/**
+ * Integration source ref shared by Get Code, Details path row, and Use in Project:
+ * `builtin:<id>` for built-in demo rigs, `./...` relative workspace/file path otherwise.
+ */
+export function buildRigSourceRef(input: RelativePathInput = {}): string {
+  if (isBuiltinRigSource(input)) {
+    const builtinId = sanitizeIdentifier(basename(input.rigId || input.source?.id || 'rig'), 64) || 'rig';
+    return `builtin:${builtinId}`;
+  }
+  return buildRelativeRigPath(input);
+}
+
 export interface CodeSnippetInput extends RelativePathInput {
   rig?: RigBundle | null;
   id?: string;
@@ -96,8 +108,7 @@ export interface CodeSnippets {
 }
 
 export function buildCodeSnippets(input: CodeSnippetInput): CodeSnippets {
-  const builtinId = sanitizeIdentifier(basename(input.rigId || input.source?.id || input.id || 'rig'), 64) || 'rig';
-  const src = isBuiltinRigSource(input) ? `builtin:${builtinId}` : buildRelativeRigPath(input);
+  const src = buildRigSourceRef(input);
   const id = sanitizeIdentifier(input.id || input.rig?.id || 'rig', 64) || 'rig';
   const action = sanitizeIdentifier(input.action || 'idle', 64) || 'idle';
   const direction = input.direction ? sanitizeIdentifier(input.direction, 16) || 'S' : 'S';

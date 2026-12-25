@@ -62,9 +62,11 @@ import {
 import { buildCompassModel, renderCompassHtml, selectCompassDirection } from '../src/ui/compass.ts';
 import { buildCapabilityGating, buildHeadgearGate } from '../src/ui/gating.ts';
 import { computeThumbnailFit, renderRigThumbnailCanvas, renderRigThumbnailDataUrl } from '../src/ui/thumbs.ts';
-import { buildCodeSnippets, buildRelativeRigPath, createCodeDrawer } from '../src/ui/code-drawer.ts';
-import { buildDetailsModel } from '../src/ui/details.ts';
+import { buildCodeSnippets, buildRelativeRigPath, buildRigSourceRef, createCodeDrawer } from '../src/ui/code-drawer.ts';
+import { buildDetailsModel, buildDetailsSpecs } from '../src/ui/details.ts';
 import { buildRefineMessage, createRefineComposer } from '../src/ui/refine.ts';
+import { loadRigSource, parseBuiltinRigRef } from '../src/rig-source.ts';
+import { loadRig as loadRuntimeRig } from '../../runtime/src/loaders.ts';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const BUNDLE_PATH = join(REPO_ROOT, 'scripts', 'pxs-mcp-studio.mjs');
@@ -1062,7 +1064,7 @@ test('studio renders defaultOutfit pixels and gates co-pilot actions between aux
   const auxBlock = asRecord(auxContent[0]);
   assert.equal(auxBlock.type, 'text');
   assert.match(String(auxBlock.text), /outfit=adventurer_tunic/);
-  assert.match(String(auxBlock.text), /path=\.\//);
+  assert.match(String(auxBlock.text), /path=builtin:side_chibi_64_mvp/);
   assert.doesNotMatch(String(auxBlock.text), /\/api\/rigs\//);
   assert.equal(aux.elements.get('feedback-status')!.textContent, 'Sent to chat.');
 
@@ -4332,4 +4334,199 @@ test('T8 inline footer stays single-line and non-overflowing across default, Ref
   const auxRefine = String(asRecord((requestParams(aux, 'ui/message')[0]!.content as unknown[])[0]).text);
   assert.match(auxRefine, /^Refine [^()]+\(action=[^)]+\): Brighter cape$/, `aux Refine format consistent: ${auxRefine}`);
   assert.doesNotMatch(auxRefine, /^Refine side_chibi_64_mvp\b/);
+});
+
+function snippetSrcOf(tab: 'html' | 'js' | 'react', text: string): string {
+  const match = tab === 'js' ? text.match(/loadRig\("([^"]+)"\)/) : text.match(/\bsrc="([^"]+)"/);
+  assert.ok(match, `expected snippet ${tab} to carry a src reference: ${text}`);
+  return match[1]!;
+}
+
+function useInProjectRefs(text: string): { path: string | undefined; src: string | undefined } {
+  return { path: text.match(/\spath=([^\s]+)/)?.[1], src: text.match(/\ssrc="([^"]+)"/)?.[1] };
+}
+
+test('T10 builtin demo rigs use identical builtin:<id> across Details path, Get Code, and Use in Project', async () => {
+  const expected = 'builtin:side_chibi_64_mvp';
+  const source = { kind: 'builtin', id: 'side_chibi_64_mvp', label: 'Side Chibi 64' };
+  const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
+
+  assert.equal(buildRigSourceRef({ source, rigId: 'side_chibi_64_mvp' }), expected);
+  assert.equal(
+    buildDetailsSpecs({ source, rig: sideRig, rigId: 'side_chibi_64_mvp' }).find((s) => s.key === 'path')?.value,
+    expected,
+  );
+
+  for (const run of [runPreview, runStudio]) {
+    for (const displayMode of ['inline', 'aux_pane']) {
+      const harness = await run({
+        hostCapabilities: { message: { text: {} } },
+        hostContext: { displayMode, locale: 'en-US' },
+        source,
+      });
+      harness.elements.get('details-toggle')!.dispatch('click');
+      assert.equal(specValue(harness, 'path'), expected, `Details path row must be ${expected} (${displayMode})`);
+      harness.dispatchKey('Escape');
+      await harness.flush();
+
+      harness.elements.get('code-toggle')!.dispatch('click');
+      for (const tab of ['html', 'js', 'react'] as const) {
+        harness.elements.get(`code-tab-${tab}`)!.dispatch('click');
+        const snippet = harness.elements.get('code-snippet')!.textContent;
+        assert.equal(snippetSrcOf(tab, snippet), expected, `Get Code ${tab} src must match builtin ref`);
+        assert.doesNotMatch(snippet, /\.\/side_chibi_64_mvp\.pxsrig/);
+      }
+      harness.dispatchKey('Escape');
+      await harness.flush();
+
+      harness.elements.get('use-in-project')!.dispatch('click');
+      await harness.flush();
+      const messages = requestParams(harness, 'ui/message');
+      assert.equal(messages.length, 1);
+      assert.equal(messages[0]!.role, 'user');
+      const content = messages[0]!.content as unknown[];
+      assert.equal(content.length, 1);
+      const text = String(asRecord(content[0]).text);
+      assert.deepEqual(useInProjectRefs(text), { path: expected, src: expected }, `Use in Project path/src (${displayMode}): ${text}`);
+      assert.doesNotMatch(text, /\.\/side_chibi_64_mvp\.pxsrig/);
+    }
+  }
+
+  // Global studio has no chat bar; Details path and Get Code still agree on builtin:<id>.
+  const globalStudio = await runStudio({ hostContext: { displayMode: 'global' }, source });
+  assert.equal(specValue(globalStudio, 'path'), expected);
+  globalStudio.elements.get('code-toggle')!.dispatch('click');
+  assert.equal(snippetSrcOf('html', globalStudio.elements.get('code-snippet')!.textContent), expected);
+});
+
+test('T10 workspace rigs keep identical real ./ paths across Details path, Get Code, and Use in Project', async () => {
+  const expected = './public/rigs/hero.pxsrig';
+  const source = { kind: 'path', id: 'public/rigs/hero.pxsrig', path: 'public/rigs/hero.pxsrig' };
+  assert.equal(buildRigSourceRef({ source, path: source.path }), expected);
+
+  for (const run of [runPreview, runStudio]) {
+    const harness = await run({
+      hostCapabilities: { message: { text: {} } },
+      hostContext: { displayMode: 'aux_pane' },
+      source,
+    });
+    assert.equal(specValue(harness, 'path'), expected);
+    harness.dispatchKey('Escape');
+    harness.elements.get('code-toggle')!.dispatch('click');
+    for (const tab of ['html', 'js', 'react'] as const) {
+      harness.elements.get(`code-tab-${tab}`)!.dispatch('click');
+      assert.equal(snippetSrcOf(tab, harness.elements.get('code-snippet')!.textContent), expected);
+    }
+    harness.dispatchKey('Escape');
+    harness.elements.get('use-in-project')!.dispatch('click');
+    await harness.flush();
+    const text = String(asRecord((requestParams(harness, 'ui/message')[0]!.content as unknown[])[0]).text);
+    assert.deepEqual(useInProjectRefs(text), { path: expected, src: expected });
+  }
+});
+
+test('T10 studio rig-source resolver resolves builtin:<id> via loadRigSource, MCP pxs_read_rig, and loadRig transport', async () => {
+  assert.equal(parseBuiltinRigRef('builtin:side_chibi_64_mvp'), 'side_chibi_64_mvp');
+  assert.equal(parseBuiltinRigRef('builtin:'), null);
+  assert.equal(parseBuiltinRigRef('builtin:../escape'), null);
+  assert.equal(parseBuiltinRigRef('builtin:a/b'), null);
+  assert.equal(parseBuiltinRigRef('public/rigs/hero.pxsrig'), null);
+
+  const byRigId = loadRigSource({ rigId: 'side_chibi_64_mvp', pluginRoot: REPO_ROOT });
+  assert.equal(byRigId.ok, true);
+  for (const input of [
+    { path: 'builtin:side_chibi_64_mvp', pluginRoot: REPO_ROOT, workspaceRoot: REPO_ROOT },
+    { rigId: 'builtin:side_chibi_64_mvp', pluginRoot: REPO_ROOT, workspaceRoot: REPO_ROOT },
+  ]) {
+    const resolved = loadRigSource(input);
+    assert.equal(resolved.ok, true, `loadRigSource must resolve builtin:<id>: ${JSON.stringify(resolved)}`);
+    if (!resolved.ok) continue;
+    assert.equal(resolved.source.kind, 'builtin');
+    assert.equal(resolved.source.id, 'side_chibi_64_mvp');
+    assert.equal(resolved.rig.id, 'side_chibi_64_mvp');
+    assert.deepEqual(resolved.rig, byRigId.ok ? byRigId.rig : null);
+  }
+  const missing = loadRigSource({ path: 'builtin:missing_builtin_rig', pluginRoot: REPO_ROOT });
+  assert.deepEqual(missing.ok ? null : missing.code, 'NOT_FOUND');
+  const traversal = loadRigSource({ path: 'builtin:../escape', pluginRoot: REPO_ROOT });
+  assert.deepEqual(traversal.ok ? null : traversal.code, 'INVALID_INPUT');
+
+  // Real rebuilt MCP bundle: pxs_read_rig resolves builtin:<id> end to end.
+  const client = startResourceClient();
+  try {
+    const init = await client.request('initialize', {
+      protocolVersion: '2025-11-25',
+      capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [UI_MIME] } } },
+      clientInfo: { name: 't10-builtin-resolver-test', version: '1.0.0' },
+    });
+    assert.equal(init.error, undefined);
+    for (const args of [{ path: 'builtin:side_chibi_64_mvp' }, { rigId: 'builtin:side_chibi_64_mvp' }]) {
+      const read = await client.request('tools/call', { name: 'pxs_read_rig', arguments: args });
+      assert.equal(read.error, undefined);
+      const result = asRecord(read.result);
+      assert.notEqual(result.isError, true, `pxs_read_rig(${JSON.stringify(args)}) failed: ${JSON.stringify(result)}`);
+      const sc = asRecord(result.structuredContent);
+      assert.equal(asRecord(sc.source).kind, 'builtin');
+      assert.equal(asRecord(sc.source).id, 'side_chibi_64_mvp');
+      assert.equal(asRecord(sc.rig).id, 'side_chibi_64_mvp');
+    }
+  } finally {
+    await client.close();
+  }
+
+  // Runtime loadRig() accepts builtin:<id> through a builtin-aware fetch transport backed by loadRigSource.
+  const builtinFetch: typeof fetch = async (input) => {
+    const loaded = loadRigSource({ path: String(input), pluginRoot: REPO_ROOT, workspaceRoot: REPO_ROOT });
+    if (!loaded.ok) return new Response(loaded.message, { status: 404 });
+    return new Response(JSON.stringify(loaded.rig), { status: 200 });
+  };
+  const loadedViaRuntime = await loadRuntimeRig('builtin:side_chibi_64_mvp', undefined, builtinFetch);
+  assert.equal(loadedViaRuntime.id, 'side_chibi_64_mvp');
+  // Plain loadRig() without a builtin transport rejects explicitly (standard fetch has no builtin: handler).
+  await assert.rejects(loadRuntimeRig('builtin:side_chibi_64_mvp'));
+});
+
+test('T10 long-path top bar keeps full friendly title without Varian... truncation', async () => {
+  const longRelPath = 'public/rigs/deep_workspace_character_variants/variant_alpha_0000000000/variant_beta_00000000000/variant_gamma_0000000000/variant_delta_000000000000/city_ranger_outfit.pxsrig';
+  assert.equal(
+    rigDisplayTitle({ source: { kind: 'path', path: longRelPath }, rigId: 'side_chibi_64_mvp' }),
+    'City Ranger Outfit',
+  );
+
+  const inline = await runPreview({
+    source: { kind: 'path', id: longRelPath, path: longRelPath },
+    hostContext: { displayMode: 'inline' },
+  });
+  assert.equal(inline.elements.get('rig-title')!.textContent, 'City Ranger Outfit');
+  assert.doesNotMatch(inline.elements.get('rig-title')!.textContent, /\.\.\.|Varian/);
+  assert.equal(inline.elements.get('rig-title')!.getAttribute('title'), 'City Ranger Outfit');
+
+  const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  const aux = await runStudio({
+    workspaceRigs: [{ id: 'city_ranger_long', path: longRelPath }],
+    hostContext: { displayMode: 'aux_pane' },
+    onRequest(method, params) {
+      if (method === 'tools/call' && params.name === 'pxs_read_rig') {
+        const args = asRecord(params.arguments);
+        if (typeof args.path === 'string') {
+          return {
+            result: {
+              content: [{ type: 'text', text: 'ok' }],
+              structuredContent: { rig: sideRig, source: { kind: 'path', id: args.path, path: args.path } },
+            },
+          };
+        }
+      }
+      return undefined;
+    },
+  });
+  const workspaceButton = findAllInTree(aux.elements.get('workspace-list')!, (el) => el.tagName === 'BUTTON')[0]!;
+  workspaceButton.dispatch('click');
+  await aux.flush();
+  assert.equal(aux.elements.get('switcher-label')!.textContent, 'City Ranger Outfit');
+  assert.doesNotMatch(aux.elements.get('switcher-label')!.textContent, /\.\.\.|Varian/);
+  assert.equal(aux.elements.get('switcher-label')!.getAttribute('title'), 'City Ranger Outfit');
+  // Full relative path remains unchanged in Get Code and Details for the long-path workspace rig.
+  assert.equal(aux.elements.get('code-path')!.textContent, `./${longRelPath}`);
+  assert.equal(specValue(aux, 'path'), `./${longRelPath}`);
 });
