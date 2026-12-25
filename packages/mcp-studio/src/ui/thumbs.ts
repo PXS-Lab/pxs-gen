@@ -89,7 +89,7 @@ const thumbUrlCache = new Map<string, string>();
 
 export function renderRigThumbnailDataUrl(rig: RigBundle, options: ThumbnailOptions = {}): string {
   const size = options.size || 32;
-  const key = [rig.id || '', size, options.lutName || DEFAULT_LUT, options.outfitName || rig.defaultOutfit || '', options.actionName || ''].join('|');
+  const key = [rig.id || '', size, options.lutName || DEFAULT_LUT, options.outfitName ?? rig.defaultOutfit ?? '', options.actionName || '', options.directionName || 'S'].join('|');
   if (!options.createCanvas && thumbUrlCache.has(key)) return thumbUrlCache.get(key)!;
   const canvas = renderRigThumbnailCanvas(rig, options);
   let url = '';

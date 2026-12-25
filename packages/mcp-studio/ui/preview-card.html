@@ -1039,10 +1039,12 @@
     scheduleSizeChanged();
   }
 
-  function renderRig(rig, source) {
+  function renderRig(rig, source, suppliedFileName) {
     state.rig = rig;
     state.source = source || null;
-    state.fileName = source && typeof source.fileName === 'string' ? source.fileName : null;
+    state.fileName = source && typeof source.fileName === 'string'
+      ? source.fileName
+      : (typeof suppliedFileName === 'string' && suppliedFileName ? suppliedFileName : null);
     try {
       state.bytes = new TextEncoder().encode(JSON.stringify(rig)).length;
     } catch {
@@ -1135,9 +1137,9 @@
     state.pendingResult = params;
     const sc = params.structuredContent && typeof params.structuredContent === 'object' ? params.structuredContent : null;
     if (sc) {
-      if (sc.file && typeof sc.file === 'object' && typeof sc.file.name === 'string') state.fileName = sc.file.name;
+      const fileName = sc.file && typeof sc.file === 'object' && typeof sc.file.name === 'string' ? sc.file.name : null;
       if (sc.rig && typeof sc.rig === 'object') {
-        renderRig(sc.rig, sc.source || state.source || null);
+        renderRig(sc.rig, sc.source || state.source || null, fileName);
         return;
       }
       if (sc.source && typeof sc.source === 'object') {
@@ -1178,10 +1180,10 @@
       if (!rig || typeof rig !== 'object' || rig.schemaVersion !== 'pxs-rig-character/1') {
         throw new Error('Invalid rig payload: schemaVersion pxs-rig-character/1 required');
       }
-      if (result.structuredContent && result.structuredContent.file && typeof result.structuredContent.file.name === 'string') {
-        state.fileName = result.structuredContent.file.name;
-      }
-      renderRig(rig, result.structuredContent && result.structuredContent.source ? result.structuredContent.source : null);
+      const scFileName = result.structuredContent && result.structuredContent.file && typeof result.structuredContent.file.name === 'string'
+        ? result.structuredContent.file.name
+        : null;
+      renderRig(rig, result.structuredContent && result.structuredContent.source ? result.structuredContent.source : null, scFileName);
     } catch (error) {
       state.loadStarted = false;
       setStatus('Error: ' + (error && error.message ? error.message : 'failed to load rig'), true);

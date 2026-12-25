@@ -4597,3 +4597,96 @@ test('T11 CE-3 Details and Get Code classes match global/file vs aux_pane/inline
   await global.flush();
   assert.ok(!global.elements.get('code-toggle')!.className.split(/\s+/).includes('pxs-btn-outline'), 'global -> aux_pane switch removes pxs-btn-outline');
 });
+
+test('T12 preview-card preserves structuredContent.file.name in Get Code, Details, and Use in Project without leaking to later loads', async () => {
+  const harness = await runPreview({ hostCapabilities: { message: { text: {} } } });
+  const rig = loadRig(SIDE_CHIBI_RIG_PATH);
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-result',
+    params: {
+      structuredContent: {
+        rig,
+        source: { kind: 'file', id: 'antigravity-file://uuid/hero' },
+        file: { name: 'hero.pxsrig' },
+      },
+    },
+  });
+  await harness.flush();
+
+  harness.elements.get('details-toggle')!.dispatch('click');
+  assert.equal(specValue(harness, 'path'), './hero.pxsrig');
+  harness.dispatchKey('Escape');
+  await harness.flush();
+
+  harness.elements.get('code-toggle')!.dispatch('click');
+  for (const tab of ['html', 'js', 'react'] as const) {
+    harness.elements.get(`code-tab-${tab}`)!.dispatch('click');
+    assert.equal(snippetSrcOf(tab, harness.elements.get('code-snippet')!.textContent), './hero.pxsrig');
+  }
+  harness.dispatchKey('Escape');
+  await harness.flush();
+
+  harness.elements.get('use-in-project')!.dispatch('click');
+  await harness.flush();
+  const messages = requestParams(harness, 'ui/message');
+  assert.equal(messages.length, 1);
+  const content = messages[0]!.content as unknown[];
+  const text = String(asRecord(content[0]).text);
+  assert.deepEqual(useInProjectRefs(text), { path: './hero.pxsrig', src: './hero.pxsrig' });
+  assert.ok(!text.includes(`./${rig.id}.pxsrig`), 'Use in Project must not fall back to fabricated rigId path');
+
+  harness.deliver({
+    jsonrpc: '2.0',
+    method: 'ui/notifications/tool-result',
+    params: { structuredContent: { rig, source: { kind: 'builtin', id: 'side_chibi_64_mvp' } } },
+  });
+  await harness.flush();
+  harness.elements.get('details-toggle')!.dispatch('click');
+  assert.equal(specValue(harness, 'path'), 'builtin:side_chibi_64_mvp');
+});
+
+test('T12 thumbnail cache key separates explicit base body from default outfit and direction changes', () => {
+  const rig = loadRig(COZY_PILOT_RIG_PATH);
+  let toDataUrlCalls = 0;
+  const makeCanvas = (width: number, height: number): CanvasLike => {
+    let draws = 0;
+    return {
+      width,
+      height,
+      toDataURL() {
+        toDataUrlCalls += 1;
+        return `data:image/png;base64,THUMB_${toDataUrlCalls}_${draws}`;
+      },
+      getContext() {
+        return {
+          imageSmoothingEnabled: false,
+          clearRect() {},
+          putImageData() {},
+          createImageData(w: number, h: number) {
+            return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) } as ImageData;
+          },
+          drawImage() { draws += 1; },
+        };
+      },
+    } as unknown as CanvasLike;
+  };
+  const doc = {
+    createElement(tag: string) {
+      assert.equal(tag, 'canvas');
+      return makeCanvas(32, 32);
+    },
+  } as unknown as Document;
+
+  const baseBody = renderRigThumbnailDataUrl(rig, { document: doc, actionName: 'walk', outfitName: '' });
+  const defaultOutfit = renderRigThumbnailDataUrl(rig, { document: doc, actionName: 'walk' });
+  const dirE = renderRigThumbnailDataUrl(rig, { document: doc, actionName: 'walk', directionName: 'E' });
+  const dirS = renderRigThumbnailDataUrl(rig, { document: doc, actionName: 'walk', directionName: 'S' });
+  for (const url of [baseBody, defaultOutfit, dirE, dirS]) assert.ok(url.startsWith('data:image/png;base64,'));
+  assert.equal(new Set([baseBody, defaultOutfit, dirE]).size, 3, 'base body, default outfit, and direction E must render and cache separately');
+  assert.equal(dirS, defaultOutfit, 'explicit S and omitted direction share the same S render cache entry');
+
+  const callsBeforeRepeat = toDataUrlCalls;
+  assert.equal(renderRigThumbnailDataUrl(rig, { document: doc, actionName: 'walk' }), defaultOutfit);
+  assert.equal(toDataUrlCalls, callsBeforeRepeat, 'identical options should hit the thumbnail cache');
+});

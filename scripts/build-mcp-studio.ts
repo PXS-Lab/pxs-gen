@@ -20,6 +20,8 @@ const PLAYER_PLACEHOLDER = '<!-- __PXS_PLAYER__ -->';
 const VERSION_TOKEN = '__PXS_VERSION__';
 const VFX_BANK_TOKEN = '__PXS_VFX_BANK__';
 const CHECK = process.argv.includes('--check');
+// G6 contract (viewer-and-slot-calibration spec + tools-resources.test.ts): each ui:// HTML stays under 250 KB.
+const MAX_UI_HTML_BYTES = 250 * 1024;
 
 function fail(message: string): never {
   console.error(`build-mcp-studio: ${message}`);
@@ -83,7 +85,7 @@ for (const name of readdirSync(UI_DIR).filter((entry) => entry.endsWith('.html')
     ? composed.replace('</head>', () => `${sharedStyleTag}\n</head>`)
     : `${sharedStyleTag}\n${composed}`;
   const bytes = Buffer.byteLength(withSharedStyle, 'utf8');
-  if (bytes >= 200 * 1024) fail(`${name} exceeds the 200 KB UI resource budget (${bytes} bytes)`);
+  if (bytes >= MAX_UI_HTML_BYTES) fail(`${name} exceeds the 250 KB UI resource budget (${bytes} bytes)`);
   if (/https?:\/\//i.test(withSharedStyle)) fail(`${name} contains an external http(s) URL`);
   uiHtml[name] = withSharedStyle;
 }
