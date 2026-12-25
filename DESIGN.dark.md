@@ -28,10 +28,24 @@ colors:
   danger: #e06c65
   danger-soft: #e06c6521  # p1 rgba(224, 108, 101, 0.13)
 
-  # Floating layer: the corner pills that sit on the stage.
-  float-bg: #101319c7  # p1 rgba(16, 19, 25, 0.78)
-  float-line: #ffffff1c  # p1 rgba(255, 255, 255, 0.11)
+  # Floating layer: translucent corner pills, capsules and Appearance panel that sit on the stage.
+  float-bg: #101319cc  # p1 rgba(16, 19, 25, 0.80)
+  float-line: #ffffff1f  # p1 rgba(255, 255, 255, 0.12)
   float-ink: #eef0f4
+
+  # Review overlay & onion skin tokens (Wave 16 Spatial Canvas Atelier v2).
+  onion-prev: #38bdf8  # p1 cold cyan previous frame
+  onion-next: #f59e0b  # p1 warm amber next frame
+  inspect-cyan: #38bdf8  # p1 socket crosshair & leader cyan
+  inspect-gold: #e5a94c  # p1 socket crosshair & leader gold
+
+  # 1px unified outline presets (OD-001 Q3). outline-auto adapts per active backdrop
+  # (#090b10 on darkroom/alpha, #231a10 on paper); charcoal, umber and chalk are
+  # user-selected physical presets and keep the same values as DESIGN.md.
+  outline-auto: #090b10
+  outline-charcoal: #1c1f26
+  outline-umber: #3b2616
+  outline-chalk: #f1efe9
 
   # Stage materials. These are physical backdrops the user switches by hand, so they keep
   # the same values as DESIGN.md; only alpha-a / alpha-b follow the theme.
@@ -234,9 +248,28 @@ components:
     typography: "{typography.button-12}"
     rounded: "{rounded.pill}"
     padding: 8px 12px
+  rail-button:
+    backgroundColor: transparent
+    textColor: "{colors.ink-2}"
+    rounded: "{rounded.sm}"
+    padding: 0px
+    height: 30px
+    borderColor: transparent
+  float-capsule:
+    backgroundColor: "{colors.float-bg}"
+    textColor: "{colors.float-ink}"
+    typography: "{typography.label-11}"
+    rounded: "{rounded.pill}"
+    padding: 0 8px
+    height: 28px
+    borderColor: "{colors.float-line}"
+  drawer:
+    backgroundColor: "{colors.shell}"
+    textColor: "{colors.ink}"
+    borderColor: "{colors.line}"
 ---
 
-<!-- COMPLETENESS_LEVEL: 1 — dark theme companion to DESIGN.md, last audited 2026-12-25 -->
+<!-- COMPLETENESS_LEVEL: 1 — dark theme companion to DESIGN.md, last audited 2026-12-25 (Wave 16 Spatial Canvas Atelier v2 / p1) -->
 
 # Pixel Atelier — Dark
 
@@ -254,7 +287,8 @@ Token values are defined in the frontmatter `colors:` map. Dark inverts the neut
 
 - Alpha tokens (`line`, `line-strong`, `accent-soft`, `accent-ring`, the `*-soft` feedback fills, `float-*`) are white- or colour-based transparency, written as 8-digit hex.
 - `line` stays a single white hairline; it never becomes an opaque border.
-- The stage materials (`darkroom-*`, `paper-*`) keep their Light values on purpose — they are backdrops the user picks, not theme surfaces. Only `alpha-a` / `alpha-b` follow the theme.
+- The stage materials (`darkroom-*`, `paper-*`) and physical user-selected outline presets (`outline-charcoal`, `outline-umber`, `outline-chalk`) keep their Light values on purpose — they are backdrops or sprite outline presets the user picks, not theme surfaces. Only `alpha-a` / `alpha-b` and the backdrop-default `outline-auto` (`#090b10` on `darkroom`/`alpha`, `#231a10` on `paper`) follow the theme.
+- Onion skin and review overlay accents (`onion-prev`, `onion-next`, `inspect-cyan`, `inspect-gold`) brighten on dark surfaces so cold cyan, warm amber and brass socket leader lines stay readable over `darkroom` and `alpha` backdrops.
 - The scale-step aliases (`background-*`, `gray-*`, `amber-700`, `red-700`) resolve to the same dark semantic tokens. There is no purple token and no derived gray or accent scale, for the reason recorded in DESIGN.md.
 - Zero purple, exactly as in the Light theme.
 
@@ -286,7 +320,7 @@ Level 1 pairs with `rounded.lg`; the toast pairs with `rounded.pill`. The modal 
 
 ## Components
 
-Component tokens are defined in the frontmatter `components:` map. They are the same thirteen components as DESIGN.md and reference the dark `colors.*` values. Sizes, states, focus, capability gating and the dirty-state and conflict flows follow the rules in DESIGN.md, including the save-bar rule `dirty = Boolean(chosen) && chosen !== savedDefault`: Base body (`chosen === ""`) stays zero-write protected with `#dirty-dot` hidden, `#save-outfit` hidden and disabled, and only the quiet secondary note `Base body cannot be saved as default` / `基础素体不可设为默认装扮`; a different named outfit lights the dirty dot and enables `Save as Default Outfit` on writable hosts; conflict hides the save bar and clears any stale status.
+Component tokens are defined in the frontmatter `components:` map. They are the same sixteen components as DESIGN.md (including `rail-button`, `float-capsule` and `drawer` for the Wave 16 Spatial Canvas Workbench) and reference the dark `colors.*` values. Sizes, states, focus, capability gating, spatial canvas HUD/drawer geometry, review overlay, onion skin, 1px unified outline presets, Global Hub layout rhythm, inline preview-first card limits, and the dirty-state and conflict flows follow the rules in DESIGN.md, including the save-bar rule `dirty = Boolean(chosen) && chosen !== savedDefault`: Base body (`chosen === ""`) stays zero-write protected with `#dirty-dot` hidden, `#save-outfit` hidden and disabled, and only the quiet secondary note `Base body cannot be saved as default` / `基础素体不可设为默认装扮`; a different named outfit lights the dirty dot and enables `Save as Default Outfit` on writable hosts; conflict hides the save bar and clears any stale status.
 
 On dark surfaces the `warn` fill equals the accent hue and `accent-soft` is the only selected-state fill; keep the two meanings apart by pairing a warning with its icon.
 
@@ -304,8 +338,8 @@ Same as DESIGN.md — 16×16 linear inline SVG at a 1.5 stroke, `aria-hidden`, n
 
 ## Voice & Content
 
-Same rules as DESIGN.md. The copy follows the host language (`zh-CN` / `en-US`) in both themes.
+Same as DESIGN.md. The copy follows the host language (`zh-CN` / `en-US`) in both themes, including the Wave 16 Spatial Canvas Workbench, outline preset and Global Hub labels.
 
 ## Accessibility
 
-The focus ring is the brass `accent` of this theme with the same 2px outline and offset. Unlike the Light theme, Dark clears WCAG AA for every accent pair (`on-accent` on `accent`, `accent` as text on `shell` and on `accent-soft`). `ink-3` on `shell` still falls below 4.5:1 by prototype decision, exactly as in the Light theme — keep it to short metadata.
+The focus ring is the brass `accent` of this theme with the same 2px outline and offset. Unlike the Light theme, Dark clears WCAG AA for every accent pair (`on-accent` on `accent`, `accent` as text on `shell` and on `accent-soft`). `ink-3` on `shell` still falls below 4.5:1 by prototype decision, exactly as in the Light theme — keep it to short metadata. Keyboard shortcuts (including arrow-key nudge `±1px` / `Shift+Arrow` `±5px` inside Component Tweak and `Esc` closing order `modal → menu → drawer → Refine`) match DESIGN.md.

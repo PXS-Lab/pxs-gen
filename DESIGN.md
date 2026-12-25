@@ -28,10 +28,24 @@ colors:
   danger: #c0392b
   danger-soft: #c0392b17  # p1 rgba(192, 57, 43, 0.09)
 
-  # Floating layer: the corner pills that sit on the stage.
-  float-bg: #ffffffd6  # p1 rgba(255, 255, 255, 0.84)
+  # Floating layer: translucent corner pills, capsules and Appearance panel that sit on the stage.
+  float-bg: #ffffffdb  # p1 rgba(255, 255, 255, 0.86)
   float-line: #14161c1f  # p1 rgba(20, 22, 28, 0.12)
   float-ink: #17191f
+
+  # Review overlay & onion skin tokens (Wave 16 Spatial Canvas Atelier v2).
+  onion-prev: #0284c7  # p1 cold cyan previous frame
+  onion-next: #d97706  # p1 warm amber next frame
+  inspect-cyan: #0284c7  # p1 socket crosshair & leader cyan
+  inspect-gold: #b87014  # p1 socket crosshair & leader gold
+
+  # 1px unified outline presets (OD-001 Q3). outline-auto adapts per active backdrop
+  # (#231a10 on paper, #090b10 on darkroom/alpha); charcoal, umber and chalk are
+  # user-selected physical presets and share values across Light and Dark.
+  outline-auto: #231a10
+  outline-charcoal: #1c1f26
+  outline-umber: #3b2616
+  outline-chalk: #f1efe9
 
   # Stage materials. These are physical backdrops the user switches by hand, so they keep
   # the same values in DESIGN.dark.md; only alpha-a / alpha-b follow the theme.
@@ -234,9 +248,28 @@ components:
     typography: "{typography.button-12}"
     rounded: "{rounded.pill}"
     padding: 8px 12px
+  rail-button:
+    backgroundColor: transparent
+    textColor: "{colors.ink-2}"
+    rounded: "{rounded.sm}"
+    padding: 0px
+    height: 30px
+    borderColor: transparent
+  float-capsule:
+    backgroundColor: "{colors.float-bg}"
+    textColor: "{colors.float-ink}"
+    typography: "{typography.label-11}"
+    rounded: "{rounded.pill}"
+    padding: 0 8px
+    height: 28px
+    borderColor: "{colors.float-line}"
+  drawer:
+    backgroundColor: "{colors.shell}"
+    textColor: "{colors.ink}"
+    borderColor: "{colors.line}"
 ---
 
-<!-- COMPLETENESS_LEVEL: 1 — last audited 2026-12-25 -->
+<!-- COMPLETENESS_LEVEL: 1 — last audited 2026-12-25 (Wave 16 Spatial Canvas Atelier v2 / p1) -->
 <!-- Level 2 (Standard) is not reachable without inventing values. Its frontmatter items
      need a ten-step gray scale, a gray-alpha scale and blue/green/teal/purple/pink accent
      scales (the confirmed prototype p1 defines none of them, and purple is banned by the
@@ -256,7 +289,7 @@ All concrete token values live in the YAML frontmatter above (colors, typography
 
 This is the Light theme. The Dark theme uses the same token names with different values and lives at /DESIGN.dark.md. Dark is the default (`darkroom` backdrop); Light is the warm-paper drafting studio.
 
-This document is a summary of the owner-confirmed prototype `p1`, not a second source. Where the prototype is silent the decision and its reason are recorded here.
+This document is a summary of the owner-confirmed prototypes (`p1` Wave 15 Pixel Atelier and `p1` Wave 16 Spatial Canvas Atelier v2, recorded under OD-001), not a second source. Where the prototype is silent the decision and its reason are recorded here.
 
 ## Colors
 
@@ -278,7 +311,10 @@ Token values are defined in the frontmatter `colors:` map. The semantic names ar
 | `accent-ring` | Soft accent border of a pressed or accent-outlined control |
 | `on-accent` | Text on the accent fill |
 | `ok` / `ok-soft`, `warn` / `warn-soft`, `danger` / `danger-soft` | Success, warning and destructive feedback with their tinted fills. `warn` shares the accent hue by prototype decision; never use `warn` where the brass accent alone already means "selected" |
-| `float-bg` / `float-line` / `float-ink` | Translucent corner pills that float on a stage |
+| `float-bg` / `float-line` / `float-ink` | Translucent glass corner pills, scene capsule, Appearance panel and transport overlays that float on a stage |
+| `onion-prev` / `onion-next` | Onion skin tint colours for the previous frame (cold cyan) and next frame (warm amber), rendered as real frame composites behind the active frame |
+| `inspect-cyan` / `inspect-gold` | Review overlay crosshair and outer leader-line capsule label accents for sprite sockets |
+| `outline-auto` / `outline-charcoal` / `outline-umber` / `outline-chalk` | 1px unified outline presets (OD-001 Q3): `outline-auto` defaults to an adaptive dark stroke per backdrop (`#090b10` on `darkroom`/`alpha`, `#231a10` on `paper`); `charcoal`, `umber` and `chalk` are physical user-selected presets shared across Light and Dark |
 | `alpha-a` / `alpha-b` | The two checker squares of the alpha backdrop; they follow the theme |
 
 Rules:
@@ -335,18 +371,37 @@ Keep a three-step rhythm:
 
 ### Host view layout
 
-The MCP App renders in four host containers. Their widths are the only breakpoints; there are no media-query breakpoints inside a view.
+The MCP App renders in four host surfaces across five reference container widths. Their widths are the only breakpoints; there are no media-query breakpoints inside a view.
 
-| View | Container | Layout | Stage share |
-|------|-----------|--------|-------------|
-| `global` | 1240×760 | 44px header, 204px character library on the left, full-height stage, 92px two-row dock (44px frame strip + 48px controls) | ≥ 65% |
-| `aux_pane` | 480×760 | Compact character switcher in the header, stage at least 442px tall, controls, co-pilot action row | ≥ 55% |
-| `inline` | 420px wide | Minimal header, 228px stage, compact controls, primary and secondary action row | Dominant, no clipping |
-| `file` | 680×760 | QuickLook stage at least 472px tall, frame strip, controls, save bar or conflict banner | ≥ 60% |
+| View | Container | Layout | Stage / Canvas contract |
+|------|-----------|--------|-------------------------|
+| `global` (Global Hub) | `1240×760` | Workspace-independent hub: top brand bar (`0.1.0-rc.3`, zero-workspace note), 5-column skill quick cards, 5-column 19-VFX live grid, 4-column 8-starter-template grid, shared reference (14 action categories + 4 RGB LUT strips) | No project list, no project editor stage; fully usable at `cwd=/tmp` |
+| `aux_pane` (wide) | `760×760` | Spatial Canvas Workbench: top-left glass Appearance panel (auto-collapses to capsule when a right drawer opens, OD-001 Q2), top-right scene capsule (`3` backdrops + `1×–6×` zoom), bottom-left stacked Action + 8-way compass directly above transport bar, `40px` right vertical tool rail + mutually exclusive `248px` docked drawer | Integer zoom cap `1×–6×` (scroll wheel + double-click auto-fit); zero sprite occlusion |
+| `aux_pane` (narrow) | `480×760` | Same Spatial Canvas Workbench; `< 520px` width auto-collapses the top-left Appearance panel to a compact capsule; right drawer floats at `252px` wide anchored at `right: 40px` over the stage | Integer zoom cap `1×–6×`; zero horizontal overflow |
+| `inline` | `420px` wide | Pure preview-first card (`420×346` outer / `344px` inner): `36px` header (friendly name + action switcher capsule + understated `Get Code`), `264px` dominant stage (hover/focus-enhanced `Play/Pause` + `Flip` capsule, single-button backdrop cycle, `frame i/n` badge), `44px` dual-button footer (`Use in Project` + `Refine…` anchored upward) | `<= 6` visible primary controls, `>= 74%` stage height share (`76.7%` in `p1`, default `3×`), `scrollHeight === clientHeight` zero overflow |
+| `file` (`.pxsrig`) | `720×760` | Spatial Canvas Workbench (same HUD, `40px` tool rail and drawers as `aux_pane`) plus bottom smart dirty-state default-outfit save bar (R2-1 protected), read-only host note, or disk conflict `Reload File` banner | Integer zoom cap `1×–6×`; same rail & drawer rules as `aux_pane` |
 
-- The stage leads every view. Controls wrap into the dock instead of taking a side column; no right inspector.
-- `global` has no chat bar. `inline` and `aux_pane` end with the co-pilot action row.
-- The Inline transport overlay stays legible without a pointer (near-opaque at rest, fully opaque on hover or focus-within).
+- **Spatial Canvas HUD & Drawer Geometry (`aux_pane` & `file`)**:
+  - **Zoom cap**: strictly `1×–6×` integer scale (replacing Wave 15's `8×` ceiling). Double-click the stage to auto-fit within the unobstructed viewport; scroll wheel steps integer zoom within `[1, 6]`.
+  - **Top-left Appearance panel**: floating glass surface (`float-bg`, 1px `float-line`, `float-ink`, `backdrop-filter: blur(8px)`). Holds the `2×2` real RGB palette swatches, outfit picker, per-slot real weapon selector (e.g., all weapons on multi-weapon rigs), headgear picker (with visible disable reason on `full_head` coverage), and VFX toggle. Auto-collapses to a compact capsule at `< 520px` viewport width **and** whenever a right drawer opens on `760px` wide panes (OD-001 Q2).
+  - **Top-right scene capsule**: `3` backdrop dots (`darkroom` / `paper` / `alpha`) plus `− N× +` integer zoom stepper capped at `6×`.
+  - **Bottom-left stacked controls**: Action selector (paired beside the 8-way compass on multi-direction rigs) sits **directly above** the transport bar (`Play/Pause · ‹ · › · Flip · 0.25×–2× speed · Loop toggle` + clickable/draggable scrub timeline + `frame i/n`).
+  - **Right vertical tool rail (`40px`) + mutually exclusive slide-out drawers**: one drawer open at a time; `Esc` closes the active drawer. On `760px` / `720px` wide panes the drawer docks at `248px` width beside the stage; on `< 520px` narrow panes it overlays the stage at `252px` width anchored at `right: 40px` with Level 1 elevation.
+    - **Shared VFX Library drawer**: browse/filter all 19 real VFX, click to overlay live on the active character, adjust socket, back/front layer, trigger frame and `dx/dy`, copy or send binding JSON to chat.
+    - **Component Tweak drawer**: select target weapon or headgear, tune `dx/dy` via sliders, `-1/+1` nudge buttons, direct canvas drag, or arrow keys (`±1px` / `Shift+Arrow` `±5px`), toggle `back/front` layer, pick a 1px unified outline preset, toggle `hairLayers` visibility when supported, hold to compare original state, reset, and copy or send structured delta JSON.
+    - **Onion Skin toggle**: real previous-frame (`onion-prev`, cold cyan) and next-frame (`onion-next`, warm amber) tinted composites layered behind the active frame.
+    - **Review Overlay toggle**: pixel grid enabled at zoom `>= 4×`, foot baseline locked to the stage horizon, and outward pill-backed capsule socket labels with hairline leader ticks (`inspect-cyan` / `inspect-gold`) positioned left and right with zero occlusion of sprite pixels and zero label overlap.
+    - **PNG Strip Export**: modal rendering real `1× / 2× / 4×` sprite strips for PNG download.
+- **Global Hub Layout Rhythm (`global`)**:
+  - **Skill quick cards**: 5-column row (`pxs-create`, `pxs-character-gen`, `pxs-action-create`, `pxs-character-export`, `pxs-use`), each with one-click starter prompt copy.
+  - **Public VFX Library (19)**: balanced 5-column grid (`5 + 5 + 5 + 4`, zero orphan tail row) with filters (`All 19`, `Loop`, `Once`, `Combat`, `Move & Env`) and an inspector modal (`4×` live preview, `0.5× / 1×` speed, backdrop switch, copy `vfxId`, copy binding JSON).
+  - **Profiles & Built-in Templates (8)**: 4-column live-animated template grid (`S`-facing real pixel strips). Clicking opens a starter reference modal (clearly marked as reference, not a project editor) with one-click starter prompt copy and `npx -y @pxs-gen/cli rig starter --profile <id>`.
+  - **Shared Reference**: 14 action categories (`pxs-action/1`) and 4 real RGB LUT palette strips (original, ember, frost, forest).
+- **Pure Preview-First Inline Card (`inline`)**:
+  - Explicitly omits palette swatches, outfit dropdown, weapon/headgear/VFX pills, zoom `−/+`, frame-step `‹/›` and the `Details` modal. Production `preview-card.html` excludes `vfx-bank.json` (`< 140 KB` target).
+  - `global` has no chat bar. `inline` and `aux_pane` end with or expose the co-pilot action row.
+  - The Inline transport overlay stays legible without a pointer (near-opaque at rest, fully opaque on hover or focus-within).
+  - `Refine…` on `inline` expands upward over the card anchored to the footer with zero container height jump (`scrollHeight === clientHeight`).
 
 ### Shapes
 
@@ -370,7 +425,8 @@ Hierarchy comes from tonal surfaces and the single hairline first. Shadows exist
 
 - Level 1 pairs with `rounded.lg`; the toast pairs with `rounded.pill`.
 - The modal scrim is `rgba(0, 0, 0, 0.34)`.
-- Stage corner pills use `float-bg`, a 1px `float-line` and `backdrop-filter: blur(8px)`; no shadow.
+- Stage corner pills, the scene capsule, the Appearance panel and the stacked motion/transport overlays use `float-bg`, a 1px `float-line` and `backdrop-filter: blur(8px)`; no shadow.
+- A narrow-mode (`< 520px`) floating slide-out drawer takes Level 1 popover elevation so it separates cleanly from the stage beneath it.
 
 ## Motion
 
@@ -427,6 +483,18 @@ Variants: `button-primary` (accent fill), `button-secondary` (surface fill with 
 - `picker-button` opens a grouped menu (motions, outfit, character switcher). The menu shares the popover surface and lists `menu-item` rows under `heading-11` group labels; the selected row takes `accent-soft` and `accent` text.
 - Swatches are three 8px overlapping RGB dots extracted from the rig — never a dropdown labelled "LUT".
 
+### Spatial canvas rail, float capsule and drawer
+
+- `rail-button` is the 30×30px icon button inside the `40px` right vertical tool rail. Hover → `surface` fill + `ink`; pressed (`aria-pressed="true"`) → `accent-soft` fill, `accent` text and `accent-ring` border. A 5px `accent` indicator dot marks an active try-on VFX or dirty tweak state even when its drawer is closed.
+- `float-capsule` is the translucent pill surface used for the collapsed Appearance trigger, the top-right scene capsule and the inline frame badge. It pairs `float-bg`, 1px `float-line`, `float-ink` and `backdrop-filter: blur(8px)` with no shadow.
+- `drawer` is the mutually exclusive slide-out panel (`248px` docked on wide panes, `252px` floating at `right: 40px` on `< 520px` narrow panes) with a `40px` head, scrolling body and anchored footer for JSON preview and copy/send actions. Inside the drawer, section groups use `surface` fill with a 1px `line` — never nest a second bordered card inside them.
+
+### Review overlay, onion skin and 1px unified outline
+
+- **Onion skin**: renders the previous frame tinted with `onion-prev` (cold cyan) and the next frame tinted with `onion-next` (warm amber) behind the active frame when frame count `> 1` and the surface is not `inline`.
+- **Review overlay**: renders a pixel grid only when integer zoom `>= 4×`, a foot baseline locked to the stage horizon, socket crosshairs in `inspect-cyan` / `inspect-gold`, and outward pill-backed capsule labels joined by subtle hairline leader ticks along the left and right margins so sprite pixels are never occluded.
+- **1px unified outline presets (OD-001 Q3)**: 4-neighbour alpha outline applied as a final composite pass. Presets are `outline-auto` (default adaptive dark per backdrop: `#090b10` on `darkroom`/`alpha`, `#231a10` on `paper`), `outline-charcoal` (charcoal black), `outline-umber` (deep brown) and `outline-chalk` (light chalk).
+
 ### Popover and modal
 
 `popover` is the one floating surface: a 480px card (360px narrow, up to 620px wide) with a 44px head and a scrolling body. Grouped menus and the character switcher open as an anchored popover; `Get Code` and `Details` open as a centred modal over the scrim. One click opens; `Esc` or a backdrop click closes.
@@ -474,7 +542,7 @@ Copy is part of the design. It follows the host language (`zh-CN` / `en-US`, det
 - Empty states describe the first action.
 - In-progress states use the present participle plus the ellipsis character (`Saving…`).
 - Use numerals, curly quotes and the ellipsis character. Skip "please" and marketing superlatives.
-- Fixed bilingual pairs: `Use in Project` / 集成到项目, `Refine…` / 微调…, `Get Code`, `Details`, `Save as Default Outfit` / 设为默认装扮, `Reload File` / 重新加载; intent chips `Silhouette` / 轮廓, `Motion` / 动作, `Colors` / 配色, `Outfit` / 装扮.
+- Fixed bilingual pairs: `Use in Project` / 集成到项目, `Refine…` / 微调…, `Get Code`, `Details`, `Save as Default Outfit` / 设为默认装扮, `Reload File` / 重新加载, `Shared VFX Library` / 公共特效库, `Socket & Layer Tweak` / 组件微调, `Onion Skin` / 洋葱皮, `Inspect Overlay` / 审片辅助, `PNG Snapshot & Sprite Strip` / PNG 快照与精灵条带, `Appearance` / 外观; intent chips `Silhouette` / 轮廓, `Motion` / 动作, `Colors` / 配色, `Outfit` / 装扮; outline presets `Auto` / 自适应深色, `Charcoal` / 炭黑, `Umber` / 深褐, `Chalk` / 浅粉笔色.
 - Banned engineering noise: `Live preview`, the `schemaVersion` badge, `Bytes`, `LUT` (say Palette), raw schema dumps, and `Chat feedback is unavailable in this view.` Technical parameters belong in `Details`.
 
 ## Accessibility
@@ -488,10 +556,12 @@ Copy is part of the design. It follows the host language (`zh-CN` / `en-US`, det
 | Key | Action |
 |-----|--------|
 | `Space` | Play / pause |
-| `←` / `→` | Step one frame back / forward; pauses playback |
+| `←` / `→` | Step one frame back / forward (pauses playback); when the Component Tweak drawer has an active gear target, nudges `dx` by `±1px` |
+| `↑` / `↓` | When the Component Tweak drawer has an active gear target, nudges `dy` by `±1px` |
+| `Shift` + Arrow keys | When the Component Tweak drawer has an active gear target, nudges `dx` / `dy` by `±5px` |
 | `F` | Flip horizontally |
 | `B` | Cycle backdrop `darkroom` → `paper` → `alpha` |
-| `Esc` | Close the modal, then the open menu, then the Refine composer |
+| `Esc` | Close the modal, then the open menu, then the active right drawer, then the Refine composer |
 | `Enter` | Send the Refine composer |
 
 Shortcuts are ignored while focus is in a text field.
@@ -514,8 +584,12 @@ Unchanged: no card inside a card and no extra divider — one surface level per 
 - Do keep one hairline between regions and let tonal steps carry hierarchy.
 - Do hide a control the asset cannot use instead of disabling it.
 - Do switch backdrop instantly and keep the choice pinned.
+- Do cap `aux_pane` and `.pxsrig` `file` zoom at `6×`, auto-collapse the Appearance panel on `< 520px` narrow panes and when a right drawer opens on `760px` wide panes, and place socket review labels outward on hairline leader lines with zero sprite occlusion.
+- Do keep `inline` at `<= 6` visible primary controls, `>= 74%` stage height share, zero overflow, and free of `vfx-bank.json`.
 - Don't use any purple or lavender value, in either theme.
 - Don't nest a bordered or shadowed box inside another, and don't add a frame around the QuickLook preview.
+- Don't let `global` render a project editor stage or fail on an empty workspace (`cwd=/tmp`).
+- Don't allow zoom above `6×` on workbench panes or reintroduce dead controls into `inline`.
 - Don't write `transition: all`, load a web font, or add an external URL to a stylesheet.
 - Don't show raw schema, bytes or a code wall on first paint.
 - Don't swap `accent` for `warn` to mean "selected", or signal state with colour alone.
