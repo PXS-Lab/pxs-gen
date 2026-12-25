@@ -1,12 +1,11 @@
 # pxs-gen
 
-![深色中文空间画布工作台编辑 side_chibi_64_mvp 并叠加公共特效](./docs/assets/studio-workbench-vfx-zh.png)
+![深色中文空间画布工作台展示 heroic_128_pilot 圣骑士铠甲、外观面板与公共特效库](./docs/assets/studio-workbench-vfx-zh.png)
 
 <p align="center">
   <a href="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/PXS-Lab/pxs-gen/ci.yml?branch=main&style=flat-square&label=CI&logo=githubactions&logoColor=white" /></a>
   <a href="https://www.npmjs.com/package/pxs-gen"><img alt="pxs-gen npm next" src="https://img.shields.io/npm/v/pxs-gen/next?style=flat-square&label=pxs-gen&logo=npm&logoColor=white&color=d99b42" /></a>
   <a href="https://www.npmjs.com/package/@pxs-gen/cli"><img alt="@pxs-gen/cli npm next" src="https://img.shields.io/npm/v/%40pxs-gen%2Fcli/next?style=flat-square&label=%40pxs-gen%2Fcli&logo=npm&logoColor=white&color=4f86c6" /></a>
-  <img alt="Node >= 22.18.0" src="https://img.shields.io/badge/node-%3E%3D22.18.0-339933?style=flat-square&logo=node.js&logoColor=white" />
   <img alt="pnpm 12" src="https://img.shields.io/badge/pnpm-12-f69220?style=flat-square&logo=pnpm&logoColor=white" />
   <a href="./LICENSE"><img alt="License MIT / CC0-1.0" src="https://img.shields.io/badge/license-MIT%20%2F%20CC0--1.0-6e7681?style=flat-square" /></a>
 </p>

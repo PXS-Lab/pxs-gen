@@ -77,7 +77,7 @@ The inline card renders a `346px` preview without embedding `vfx-bank.json` and 
 
 In side panels (`aux_pane`) or narrow panes, `pxs_open_studio` routes to the Spatial Canvas Workbench (`data-mode="aux_pane"`).
 
-![PXS Studio dark-theme Spatial Canvas Workbench editing side_chibi_64_mvp with live slash VFX](./assets/studio-workbench-en.png)
+![PXS Studio dark-theme Spatial Canvas Workbench displaying heroic_128_pilot in Paladin Armor with Appearance panel and Shared VFX Library](./assets/studio-workbench-en.png)
 
 - Zoom from `1x` to `6x` and switch backdrops between **Darkroom**, **Warm Paper**, and **Alpha Grid** (shortcut `B`).
 - Switch actions and directions with the bottom-left action menu and 8-direction compass.

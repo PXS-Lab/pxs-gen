@@ -1,12 +1,11 @@
 # pxs-gen
 
-![PXS Studio dark-theme Spatial Canvas Workbench editing side_chibi_64_mvp with live slash VFX](./docs/assets/studio-workbench-en.png)
+![PXS Studio dark-theme Spatial Canvas Workbench displaying heroic_128_pilot in Paladin Armor with Appearance panel and Shared VFX Library](./docs/assets/studio-workbench-en.png)
 
 <p align="center">
   <a href="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/PXS-Lab/pxs-gen/ci.yml?branch=main&style=flat-square&label=CI&logo=githubactions&logoColor=white" /></a>
   <a href="https://www.npmjs.com/package/pxs-gen"><img alt="pxs-gen npm next" src="https://img.shields.io/npm/v/pxs-gen/next?style=flat-square&label=pxs-gen&logo=npm&logoColor=white&color=d99b42" /></a>
   <a href="https://www.npmjs.com/package/@pxs-gen/cli"><img alt="@pxs-gen/cli npm next" src="https://img.shields.io/npm/v/%40pxs-gen%2Fcli/next?style=flat-square&label=%40pxs-gen%2Fcli&logo=npm&logoColor=white&color=4f86c6" /></a>
-  <img alt="Node >= 22.18.0" src="https://img.shields.io/badge/node-%3E%3D22.18.0-339933?style=flat-square&logo=node.js&logoColor=white" />
   <img alt="pnpm 12" src="https://img.shields.io/badge/pnpm-12-f69220?style=flat-square&logo=pnpm&logoColor=white" />
   <a href="./LICENSE"><img alt="License MIT / CC0-1.0" src="https://img.shields.io/badge/license-MIT%20%2F%20CC0--1.0-6e7681?style=flat-square" /></a>
 </p>

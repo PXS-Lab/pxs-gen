@@ -77,7 +77,7 @@ Create a side-scroller pixel character and integrate it into my game page
 
 在侧栏（`aux_pane`）或较窄面板中，`pxs_open_studio` 会进入空间画布工作台（`data-mode="aux_pane"`）。
 
-![深色中文工作台展开公共特效库并实时叠加斩击弧光](../assets/studio-workbench-vfx-zh.png)
+![深色中文空间画布工作台展示 heroic_128_pilot 圣骑士铠甲、外观面板与公共特效库](../assets/studio-workbench-vfx-zh.png)
 
 - 支持 `1x` 至 `6x` 缩放，以及「暗房背景」「暖纸草稿背景」和「透明棋盘格」切换（快捷键 `B`）。
 - 左下角提供动作菜单和 8 方向罗盘。
