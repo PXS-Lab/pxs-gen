@@ -9,7 +9,7 @@
 | 退出码 | 含义 |
 | --- | --- |
 | `0` | 成功。 |
-| `1` | `USAGE` 错误（缺少命令、未知命令或参数、重复参数、参数值非法，或 Viewer 启动失败）。 |
+| `1` | `USAGE` 错误（缺少命令、未知命令或参数、重复参数、参数值非法，或 Studio 启动失败）。 |
 | `2` | `INPUT_INVALID` 或输入错误（`WORKSPACE_INVALID`、`PNG_INVALID`、`TEMPLATE_UNKNOWN`、`EXTENSION_INVALID`、`ACTION_UNKNOWN`、`EXPORT_OUT_NOT_EMPTY`、`GIF_PALETTE_EXCEEDED`、`ZIP_TOO_LARGE`），或 `INTERNAL_ERROR`。 |
 | `3` | 工作区校验返回 `VALIDATION_FAILED`。 |
 | `4` | 其他 `WorkspaceError`。 |
@@ -18,7 +18,7 @@
 
 ### `preview`
 
-启动回环 Character Studio 服务器，或写出无端口单文件 HTML 预览。HTML 参数（`--out-html`、`--vfx`、`--with-default-vfx`、`--title`）不能与服务器参数（`--port`、`--dist`、`--slots-file`、`--dir`）混用。
+启动由 `packages/studio/` 构建的统一 Pixel Atelier v2 PXS Studio 回环服务器，或写出无端口单文件 HTML 预览。旧版独立 Viewer 应用与旧版 CLI HTML 渲染器已退役。HTML 参数（`--out-html`、`--vfx`、`--with-default-vfx`、`--title`）不能与服务器参数（`--port`、`--dist`、`--slots-file`、`--dir`）混用。
 
 ```bash
 pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>] [--bundle <file>] [--dir <dir>]
@@ -28,7 +28,7 @@ pxs-gen preview --bundle <rig.json|file.pxsrig> --out-html <file.html> [--vfx <v
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `--port <n>` | `4173` | 回环端口，范围 `0` 至 `65535`。 |
-| `--dist <dir>` | 自动探测 | 包含运行时模块的 Viewer 构建目录。 |
+| `--dist <dir>` | 自动探测 | 包含已构建 HTML 与运行时资源的 Studio 构建目录。 |
 | `--slots-file <path>` | 只读 | 开启经过校验的 `/api/slots` `GET` 与 `PUT`。 |
 | `--bundle <file>` | 无 | 主用户角色包（`.json`、`.rig.json` 或 `.pxsrig`）；`--out-html` 模式必填。 |
 | `--dir <dir>` | 无 | 扫描目录根层和一级子目录中的 `rig.json`、`*.rig.json` 与 `*.pxsrig`。 |

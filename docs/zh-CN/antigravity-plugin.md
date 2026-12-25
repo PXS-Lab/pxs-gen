@@ -1,6 +1,6 @@
 # Antigravity 插件
 
-本指南说明如何安装 `pxs-gen` Antigravity（AGY）插件、选择对应的技能、使用 Wave 16 Pixel Atelier v2 PXS Studio MCP App，以及在没有 MCP App 宿主时改用 CLI 预览。
+本指南说明如何安装 `pxs-gen` Antigravity（AGY）插件、选择对应的技能、使用 Pixel Atelier v2 PXS Studio MCP App 预览并保存角色，以及在没有 MCP App 宿主时改用 CLI 预览。
 
 ## 安装插件
 
@@ -39,17 +39,18 @@ Create a side-scroller pixel character and integrate it into my game page
 
 ## 使用 PXS Studio MCP App
 
-在 AGY Desktop App 中，`mcpServers.studio` 声明 5 个工具和 3 个 UI 资源（`ui://pxs-gen/preview-card.html`、`ui://pxs-gen/studio.html` 和 `ui://pxs-gen/file-viewer.html`）。
+在 AGY Desktop App 中，`mcpServers.studio` 声明 6 个工具和 3 个 UI 资源（`ui://pxs-gen/preview-card.html`、`ui://pxs-gen/studio.html` 和 `ui://pxs-gen/file-viewer.html`）。
 
 | 工具 | 可见性 | UI 资源 | 用途 |
 | --- | --- | --- | --- |
 | `pxs_preview_rig` | 用户 | `ui://pxs-gen/preview-card.html` | 在对话内打开精简预览卡片。 |
 | `pxs_open_studio` | 用户 | `ui://pxs-gen/studio.html` | 按 `displayMode`、`viewportWidth` 和聊天能力路由至 PXS 全局工具箱或空间画布工作台。 |
 | `pxs_view_rig_file` | 用户 | `ui://pxs-gen/file-viewer.html` | 打开 `.pxsrig` 文件查看器（仅接受 `.pxsrig`，不接受 `.json`）。 |
-| `pxs_read_rig` | `visibility: ["app"]` | 无 | 供 UI 读取并校验工作区角色包或 `builtin:<id>` 引用。 |
+| `pxs_read_rig` | `visibility: ["app"]` | 无 | 供 UI 读取并校验工作区角色包（对工作区路径返回 `sha256`）或 `builtin:<id>` 引用。 |
 | `pxs_list_rigs` | `visibility: ["app"]` | 无 | 供工作台切换器列出内置角色和工作区角色。 |
+| `pxs_save_rig_overrides` | `visibility: ["app"]` | 无 | 校验并将 `pxs-slot-overrides/1` 写入工作区角色文件（`target: "rig"`）或 slots 文件/存储（`target: "slots_file"`），内置路径限制、`O_NOFOLLOW`、大小上限和可选 SHA-256 乐观并发控制。 |
 
-所有 Wave 16 Pixel Atelier v2 视图都会自动跟随宿主语言（优先 `hostContext.locale`，其次 `navigator.languages[0]` 或 `navigator.language`），`zh*` 映射为 `zh-CN`，其余映射为 `en-US`，并在 `ui/notifications/host-context-changed` 时实时更新。
+所有 Pixel Atelier v2 视图都会自动跟随宿主语言（优先 `hostContext.locale`，其次 `navigator.languages[0]` 或 `navigator.language`），`zh*` 映射为 `zh-CN`，其余映射为 `en-US`，并在 `ui/notifications/host-context-changed` 时实时更新。
 
 ### 内嵌预览卡片（`pxs_preview_rig`）
 
@@ -83,6 +84,8 @@ Create a side-scroller pixel character and integrate it into my game page
 - 左下角提供动作菜单和 8 方向罗盘。
 - 底部播放栏支持 `0.25x`、`0.5x`、`1x`、`1.5x`、`2x` 播放倍速、循环播放开关和拖拽搓帧时间轴。
 - 右侧工具栏提供「公共特效库」抽屉（19 个叠加特效，支持挂点、层级、触发帧、`dx` 和 `dy` 控制）和「组件微调」抽屉（目标组件选择、`±32px` 微调、「后层」或「前层」切换、`1px 外描边` 预设「自适应深色」「炭黑」「深褐」「浅粉笔色」以及 `hairLayers` 状态提示）。
+- 点击「公共特效库」或「组件微调」抽屉内的「保存」按钮，可通过 `pxs_save_rig_overrides` 将 `slotOverrides` 直接写回工作区角色文件，并携带 `pxs_read_rig` 返回的 `expectedSha256`。内置示例（`builtin:<id>`）为只读，「保存」保持禁用。
+- 如果文件在保存前已被磁盘上的其他修改更新，`pxs_save_rig_overrides` 不会修改磁盘，而是返回携带 `currentSha256` 的 `CONFLICT`，工作台会显示冲突提示并提供「重新加载」。
 - 支持「洋葱皮」、「审片辅助」叠加层（挂点引线标注、`≥4×` 像素网格和基准线），以及导出 `1x`、`2x`、`4x` PNG 条带。
 
 | 洋葱皮与审片辅助叠加层 | `quad_pet_64_shiba` 组件微调与 8 方向罗盘 |
@@ -91,21 +94,32 @@ Create a side-scroller pixel character and integrate it into my game page
 
 ### `.pxsrig` 文件查看器（`pxs_view_rig_file`）
 
-在 AGY Desktop App 中双击 `.pxsrig` 文件会打开 `pxs_view_rig_file`。它复用空间画布工作台，并增加默认装扮保存保护。
+在 AGY Desktop App 中双击 `.pxsrig` 文件会打开 `pxs_view_rig_file`。它复用空间画布工作台，并通过 `resources/write` 直接保存具名 `defaultOutfit` 与 `slotOverrides`。
 
 ![深色中文文件查看器展示 heroic_128_pilot.pxsrig 与 8 方向罗盘](../assets/studio-file-viewer-zh.png)
 
 - 选中与 `defaultOutfit` 不同的具名装扮且宿主授予写入权限时，可点击「设为默认装扮」更新文件。
-- 选中基础素体（`""`）时禁用保存并显示「基础素体不可设为默认装扮」，防止基础素体被误设为默认装扮。
-- 如果磁盘上的文件发生并发修改，查看器会隐藏保存栏、显示冲突提示，并提供「重新加载」按钮恢复最新文件。
+- 在「组件微调」或「公共特效库」抽屉中调整装备偏移、层级或 VFX 绑定后，点击「保存」即可通过 `com.google.antigravity/resources/write` 将 `slotOverrides` 写回该 `.pxsrig` 文件。
+- 选中基础素体（`""`）时禁用默认装扮保存并显示「基础素体不可设为默认装扮」，防止基础素体被写入 `defaultOutfit`（包括保存 `slotOverrides` 时）。
+- 如果磁盘上的文件在保存前发生并发修改，查看器会重新读取文件并检测冲突，随后隐藏保存栏、显示冲突提示，并提供「重新加载」按钮恢复最新文件。
+
+### 直接写回安全契约（`pxs_save_rig_overrides`）
+
+`pxs_save_rig_overrides` 是仅限应用内部调用的工具（`_meta.ui.visibility: ["app"]`），要求调用方协商 `io.modelcontextprotocol/ui` 扩展，非 UI 调用方会收到 `FORBIDDEN`。
+
+- 接收 `target`（`"rig"` 或 `"slots_file"`）、工作区相对路径 `path`、可选 `rigId`（仅多角色 `slots_file` 存储使用）、`overrides`（`pxs-slot-overrides/1` 对象）和可选 `expectedSha256`（64 位十六进制摘要）。
+- 拒绝 `builtin:<id>` 路径、绝对路径、`..` 穿越、控制字符、NUL 字节、祖先目录或目标文件为符号链接（`SYMLINK_ESCAPE`），以及 `realpath` 后逃逸工作区根目录的路径（`OUT_OF_BOUNDS`）。
+- 严格通过 `validateSlotOverrides` 校验数据（当 `target` 为 `"rig"` 时同时校验角色包的 `actionIds` 与 `itemIds`）。
+- 限制文件大小上限，单角色 `pxs-slot-overrides/1` 文件为 `64 KiB`，多角色 `pxs-slot-overrides-store/1` 文件（传入 `rigId`）为 `1 MiB`，`pxs-rig-character/1` 角色包为 `10 MiB`。
+- 在重新校验 `realpath` 后以 `O_NOFOLLOW` 打开文件。当 `expectedSha256` 不匹配时，不修改磁盘，直接返回 `{ ok: false, error: { code: "CONFLICT", currentSha256 } }`。
 
 所有 MCP App 视图都支持快捷键：`Space`（播放或暂停）、`ArrowLeft` 与 `ArrowRight`（逐帧）、`F`（水平翻转）、`B`（切换背景）、`Esc`（关闭浮层），以及在「组件微调」中使用方向键微调。
 
 ## 使用 CLI 回退
 
-没有 MCP App 宿主时，改用 CLI 预览角色包。
+没有 MCP App 宿主时，改用由 `packages/studio/` 统一构建的 Pixel Atelier v2 CLI 预览。
 
-启动包含主角色和可选目录的回环 Character Studio 服务器。
+启动包含主角色和可选目录的回环 PXS Studio 服务器。
 
 ```bash
 npx -y @pxs-gen/cli@next preview --bundle path/to/rig.json --dir path/to/rigs

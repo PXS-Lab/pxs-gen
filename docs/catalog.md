@@ -60,7 +60,7 @@ Base strips use 24 colors on `side_chibi_64_mvp` and `quad_pet_64_shiba`, and 16
 
 ## Bundled VFX bank
 
-`packages/viewer/assets/vfx-bank.json` contains 19 `rle-b64/1` VFX assets totaling 50,024 bytes.
+`packages/pipeline/vfx/vfx-bank.json` contains 19 `rle-b64/1` VFX assets totaling 50,024 bytes.
 
 | Asset ID | Cell | Frames | Frame ms | Loop |
 | --- | --- | ---: | ---: | --- |
@@ -113,14 +113,14 @@ const countLayers = (o) => {
 };
 let totalLayers = 0, totalBytes = 0;
 for (const id of rigs) {
-	const buf = fs.readFileSync(path.join("packages/workspace/rigs", id, "rig.json"));
+	const buf = fs.readFileSync(path.join("packages/pipeline/rigs", id, "rig.json"));
 	const j = JSON.parse(buf.toString("utf8"));
 	const layers = countLayers(j.actions) + countLayers(j.weapons) + countLayers(j.hats);
 	totalLayers += layers;
 	totalBytes += buf.byteLength;
 	console.log(`${id}: profile=${j.profile} cell=${j.cell} layers=${layers} bytes=${buf.byteLength} actions=${Object.keys(j.actions).length}`);
 }
-const vfx = fs.readFileSync("packages/viewer/assets/vfx-bank.json");
+const vfx = fs.readFileSync("packages/pipeline/vfx/vfx-bank.json");
 const vj = JSON.parse(vfx.toString("utf8"));
 console.log(`total: layers=${totalLayers} bytes=${totalBytes}`);
 console.log(`vfx-bank: assets=${Object.keys(vj.assets).length} bytes=${vfx.byteLength}`);

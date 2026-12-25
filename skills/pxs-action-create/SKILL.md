@@ -28,7 +28,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
 3. **Author the `pxs-action/1` JSON.** Done when it matches the shape of the shipped presets.
    - Fields: `schemaVersion`, `id`, `profile`, optional `direction`, `frameDurationMs`, optional `loop`, optional `weaponSocket`, optional `preserveAirLift`, optional `taxonomy`, and `frames`.
    - Keyframe fields: `bob`, `airLift`, `leanDeg`, `legRFwd`, `legLFwd`, `footRLift`, `footLLift`, `toeRPitch`, `toeLPitch`, `armRSwing`, `armLSwing`, `elbowRBend`, `elbowLBend`, `headYawDeg`, `bodyYawDeg`, optional `headFollow`.
-   - Count: 4 keyframes for a `1x4` profile (`side_chibi_64`, `heroic_128`, `heroic_128_iso8`), 8 for a `2x4` profile (`chibi_32`, `chibi_32_iso8`, `cozy_48`, `cozy_48_iso8`, `studio_64`, `studio_64_iso8`). Start from a shipped preset in `packages/workspace/actions/side_chibi_64/`.
+   - Count: 4 keyframes for a `1x4` profile (`side_chibi_64`, `heroic_128`, `heroic_128_iso8`), 8 for a `2x4` profile (`chibi_32`, `chibi_32_iso8`, `cozy_48`, `cozy_48_iso8`, `studio_64`, `studio_64_iso8`). Start from a shipped preset in `packages/pipeline/actions/side_chibi_64/`.
 4. **Emit the card.** Done when `<out>` holds `ref2.png`, `partIdMask.png`, `sockets.json` and `prompts.json`.
    - `pxs-gen ref --action <file> --profile <id> [--dir <dir>] --out <dir>`. `--profile` defaults to the spec's `profile`; `--dir` defaults to the spec's `direction` or `R` and accepts the profile's direction codes plus legacy `R`/`S`/`E`/`N`.
    - The card is deterministic: `#FF00FF` background, limb color guides, a semantic `partIdMask`, `pxs-sockets/1` sockets and Mode A/B prompts. The emitter rejects `quad_pet_64` (`quad_iso8`); its preset cards come from `pxs-gen ref --id` instead.
@@ -41,8 +41,8 @@ Each step ends at a stated criterion; start the next one only when it holds.
    - Layered path, or any profile other than `side_chibi_64` (the `@` spec form is single-direction `side_chibi_64` only): add an `actions[]` entry to the compile config and run `pxs-gen rig compile --config <file> --out <file>`. A single-direction entry carries `id`, `rawPath`, `baseRawPath` and `keyframes`; a multi-direction entry carries `directions.<dir>` with per-direction `rawPath`, `baseRawPath` and optional `keyframes`. Setting `baseComposition: 'complete'` in the config gives the 24-color zero-ghosting result. Rules: `../pxs-character-gen/SKILL.md` → `layered` compatibility path.
 7. **Verify.** Done when the action plays with the intended socket carry.
    - `pxs-gen rig stats <file>` and `pxs-gen rig inspect <file>` list the action id with `rle-b64/1` in `codecs`; both accept `.json`, `.rig.json` and `.pxsrig`.
-   - In the AGY Desktop App with the plugin's `studio` MCP server connected, `pxs_preview_rig` previews the bundle inline and `pxs_open_studio` opens the PXS Studio workbench (side panel or full page); CLI fallback is `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--title <str>]`, a self-contained HTML preview of the action. When the action carries `vfxRefs`, first write a bank with `pxs-gen rig vfx-bank --out <file.json>` and pass it with `--vfx`, or use `--with-default-vfx`.
-   - Slot calibration the action needs is saved through the local server: `pxs-gen preview --slots-file <path>` (`pxs-slot-overrides/1`).
+   - In the AGY Desktop App with the plugin's `studio` MCP server connected, `pxs_preview_rig` previews the bundle inline and `pxs_open_studio` opens the Pixel Atelier v2 PXS Studio workbench (side panel or Global Hub, with direct `slotOverrides` writeback via `pxs_save_rig_overrides` for workspace rigs); CLI fallback is `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--title <str>]`, a self-contained HTML preview built from `packages/studio/`. When the action carries `vfxRefs`, first write a bank with `pxs-gen rig vfx-bank --out <file.json>` and pass it with `--vfx`, or use `--with-default-vfx`.
+   - Slot calibration the action needs is saved directly via `pxs_save_rig_overrides` in Studio, via `resources/write` in `pxs_view_rig_file`, or through the local server: `pxs-gen preview --slots-file <path>` (`pxs-slot-overrides/1`).
 
 ## Decision Rules
 
@@ -66,5 +66,5 @@ Errors print canonical JSON `{ code, message, details }` to stderr. Exit codes: 
 
 - Master entry: `../pxs-create/SKILL.md`. Sibling skills: `../pxs-character-gen/SKILL.md`, `../pxs-character-export/SKILL.md`; consumer integration: `../pxs-use/SKILL.md`.
 - Specs: `.agents/specs/action-taxonomy-and-social.md`, `.agents/specs/architecture/nb3-production-workflow.md`, `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/vfx-layer-protocol.md`, `.agents/specs/architecture/viewer-and-slot-calibration.md`.
-- Shipped `pxs-action/1` presets: `packages/workspace/actions/side_chibi_64/`; compiled rigs: `packages/workspace/rigs/`.
+- Shipped `pxs-action/1` presets: `packages/pipeline/actions/side_chibi_64/`; compiled rigs: `packages/pipeline/rigs/`.
 - Generation protocol detail for the fallback channels: skill `nb3-pixel-character-craft` → `SKILL.md` (read-only submodule at `skills/nb3-pixel-character-craft`; it is empty in a plugin install, so treat it as optional).

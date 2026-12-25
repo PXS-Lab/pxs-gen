@@ -51,9 +51,14 @@ VFX 叠加层与角色帧解耦。动作通过 `taxonomy.vfxRefs` 引用共享�
 本仓库使用 `pnpm` v12（`pnpm-workspace.yaml` 与 `pnpm-lock.yaml`）管理内部包，并锁步发布两个 npm 包。
 
 - `pxs-gen`（根包）通过 `pnpm run build` 将 `packages/index.ts`、`packages/runtime/src/**/*.ts` 和 `packages/render-canvas2d/src/**/*.ts` 编译到 `dist/`。
-- `@pxs-gen/cli` 通过 `pnpm run build:packages` 将编译后的 `workspace`、`viewer`、`cli` 模块以及 Viewer 静态资源暂存到 `dist-packages/cli`。
+- `@pxs-gen/cli` 通过 `pnpm run build:packages` 将编译后的 `pipeline`、`studio`（排除浏览器 UI 源码以避免进入 Node `tsc` 产物）与 `cli` 模块，以及规范的 `dist/rigs/`、单一 `dist/vfx/vfx-bank.json`、`dist/mannequins/` 和 `dist/studio/` HTML 目标产物暂存到 `dist-packages/cli`。
 
-`scripts/build-mcp-studio.ts` 单独把 `packages/mcp-studio/**` 打包为零运行时依赖的 stdio 服务 `scripts/pxs-mcp-studio.mjs`，仅导入 `node:` 内置模块，确保 AGY 插件无需安装 `node_modules` 即可直接由 Node.js 启动。构建拆分会将工作台代码和 `vfx-bank.json` 从 `preview-card.html` 中剔除。
+`scripts/build-studio.ts` 从 `packages/studio/` 构建两套目标产物。
+
+1. 默认模式（`pnpm run build:studio`）将 `packages/studio/**` 打包为零运行时依赖的 stdio MCP 服务 `scripts/pxs-mcp-studio.mjs`，仅导入 `node:` 内置模块，确保 AGY 插件无需安装 `node_modules` 即可直接由 Node.js 启动。构建拆分会将工作台代码和 `vfx-bank.json` 从 `preview-card.html` 中剔除，不在 `studio.html` 中混入 CLI HTTP 逻辑，并暴露 6 个工具（`pxs_preview_rig`、`pxs_open_studio`、`pxs_view_rig_file`、`pxs_read_rig`、`pxs_list_rigs` 与 `pxs_save_rig_overrides`）。
+2. CLI 产物模式（`node scripts/build-studio.ts --cli-dist`，由 `pnpm run build` 调用）生成被 git 忽略的 `packages/studio/dist/cli-studio.html` 和 `packages/studio/dist/standalone-template.html`。CLI `pxs-gen preview`（包括 `127.0.0.1` 回环 HTTP 服务器与无端口 `--out-html`）均渲染这套统一的 Pixel Atelier v2 界面。
+
+旧版独立 Viewer 包与旧版 CLI HTML 渲染器已退役，去除了重复的角色 JSON 拷贝（8 套内置角色总体积从 `2.22 MB` 降至 `1.11 MB`），并将所有预览入口收敛至 `packages/studio/`。工作区直接写回逻辑位于 `packages/studio/src/slot-overrides-io.ts`，包含工作区路径约束、`O_NOFOLLOW`、大小上限（`64 KiB`、`1 MiB`、`10 MiB`）和 SHA-256 乐观并发控制。
 
 发布脚本 `scripts/release-version.ts` 会锁步更新 `package.json` 和 `.antigravity-plugin/plugin.json`。正式发布使用 `pnpm run release:publish`（基于 npm OIDC Trusted Publishing，先发布 `pxs-gen`，再发布 `@pxs-gen/cli`），本地首次发布使用 `pnpm run release:bootstrap`。
 

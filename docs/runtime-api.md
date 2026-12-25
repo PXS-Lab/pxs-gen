@@ -10,7 +10,7 @@ This reference describes the public exports of `pxs-gen`, `pxs-gen/runtime`, and
 | `pxs-gen/runtime` | `./dist/runtime/src/index.js` | `loadRig`, `loadVfxBank`, `createRigPlayer`, `resolveSlotSchema`, `evaluateActionAvailability`, `inferActionRequirements`, `inferActionTaxonomy`, `resolveActionId`, `listActionsByCategory`, `getComboChain`, `resolveActiveVfx`, compositor helpers, codec helpers, and runtime types | Zero-DOM headless runtime |
 | `pxs-gen/render-canvas2d` | `./dist/render-canvas2d/src/index.js` | `drawRigFrame`, `mountRig`, `RigController`, `definePxsRig`, Canvas types, `PxsRigElement`, `PxsRigElementAttributes`, and `PxsRigIntrinsicElements` (augments `HTMLElementTagNameMap['pxs-rig']`) | Browser-only at call time |
 
-Internal workspace packages (`packages/workspace`, `packages/viewer`, `packages/cli`, `packages/mcp-studio`) are not exported subpaths of `pxs-gen`.
+Internal workspace packages (`packages/pipeline`, `packages/studio`, `packages/cli`) are not exported subpaths of `pxs-gen`.
 
 ## Loaders
 

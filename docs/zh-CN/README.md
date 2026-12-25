@@ -18,9 +18,9 @@
 
 用直接的步骤完成具体任务。
 
-- 《[Antigravity 插件](./antigravity-plugin.md)》说明如何安装 AGY 插件、选择 5 个技能、使用 Wave 16 Pixel Atelier v2 PXS Studio MCP App，以及在无宿主时使用 CLI 回退。
+- 《[Antigravity 插件](./antigravity-plugin.md)》说明如何安装 AGY 插件、选择 5 个技能、使用支持 `slotOverrides` 直接写回的 6 工具 Pixel Atelier v2 PXS Studio MCP App，以及在无宿主时使用 CLI 回退。
 - 《[项目接入](./integration.md)》说明如何嵌入 `<pxs-rig>`、在 TSX 中引入类型定义，以及如何在原生 JavaScript、React、Next.js、Vue、Node.js、Phaser、PixiJS 和游戏循环中挂载角色。
-- 《[Character Studio](./character-studio.md)》说明如何启动回环预览服务器、加载本地 `.pxsrig` 文件、使用 `--slots-file` 校准插槽、复制集成代码片段，以及导出无端口 HTML 预览。
+- 《[Character Studio](./character-studio.md)》说明如何启动由 `packages/studio/` 统一构建的 Pixel Atelier v2 回环预览服务器、加载本地 `.pxsrig` 文件、使用 `--slots-file` 校准插槽、复制集成代码片段，以及导出无端口 HTML 预览。
 
 ## 参考文档
 

@@ -115,15 +115,17 @@ python3 -m http.server 4180 --bind 127.0.0.1
 
 Open `http://127.0.0.1:4180/public/` in your browser. You should see the `side_chibi_64_mvp` character scaled to `256` by `256` pixels, holding the floating `spirit_grimoire` book and playing the `cast` animation with spell VFX. Click **Ember**, **Frost**, or **Forest** to recolor the character through its palette lookup tables, as explained in [Architecture](./architecture.md).
 
-## 5. Open the character in Character Studio
+## 5. Open the character in PXS Studio
 
-Stop the HTTP server with `Ctrl+C`, then open the exported bundle in the loopback Character Studio.
+Stop the HTTP server with `Ctrl+C`, then open the exported bundle in the loopback PXS Studio (Pixel Atelier v2), served from `packages/studio/`.
 
 ```bash
 npx -y @pxs-gen/cli@next preview --bundle public/rigs/side_chibi_64_mvp/rig.json
 ```
 
-The command prints `http://127.0.0.1:4173/`. Open that URL in your browser. You should see your character selected by default ahead of the 8 built-in demos, with the **Wardrobe**, **Palette**, and **Slot Editor** tabs on the side.
+The command prints `http://127.0.0.1:4173/`. Open that URL in your browser. You should see your character selected by default ahead of the 8 built-in demos inside the unified Pixel Atelier v2 Spatial Canvas Workbench, with the **Appearance** panel (palette, outfit, weapon, headgear, VFX), backdrop and zoom controls, playback transport bar, and the right tool rail for **Shared VFX Library**, **Socket & Layer Tweak**, **Onion Skin**, **Inspect Overlay**, and **PNG Export**.
+
+![PXS Studio Spatial Canvas Workbench on Warm Paper backdrop](./assets/studio-workbench-en.png)
 
 ## Next steps
 

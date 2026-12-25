@@ -113,15 +113,17 @@ python3 -m http.server 4180 --bind 127.0.0.1
 
 在浏览器中打开 `http://127.0.0.1:4180/public/`。页面会显示放大到 `256` 乘 `256` 像素的 `side_chibi_64_mvp`，手持悬浮的 `spirit_grimoire` 并播放带 VFX 的 `cast` 动画。点击 **Ember**、**Frost** 或 **Forest** 即可通过调色板查找表换色，具体机制见《[架构说明](./architecture.md)》。
 
-## 5. 在 Character Studio 中打开角色
+## 5. 在 PXS Studio 中打开角色
 
-按 `Ctrl+C` 停止 HTTP 服务，然后在回环 Character Studio 中打开导出的角色包。
+按 `Ctrl+C` 停止 HTTP 服务，然后在由 `packages/studio/` 统一提供的回环 PXS Studio（Pixel Atelier v2）中打开导出的角色包。
 
 ```bash
 npx -y @pxs-gen/cli@next preview --bundle public/rigs/side_chibi_64_mvp/rig.json
 ```
 
-命令会打印 `http://127.0.0.1:4173/`。在浏览器中打开该地址，你的角色会默认排在 8 套内置示例之前，右侧包含 **Wardrobe**、**Palette** 和 **Slot Editor** 三个标签页。
+命令会打印 `http://127.0.0.1:4173/`。在浏览器中打开该地址，你的角色会默认排在 8 套内置示例之前，界面进入统一的 Pixel Atelier v2 空间画布工作台，包含「外观」面板（配色、装扮、武器、头饰、特效）、背景与缩放控制、底部播放栏，以及右侧工具栏的「公共特效库」「组件微调」「洋葱皮」「审片辅助」和「PNG 导出」。
+
+![深色中文工作台展开公共特效库并实时叠加斩击弧光](../assets/studio-workbench-vfx-zh.png)
 
 ## 后续步骤
 

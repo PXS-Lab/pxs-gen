@@ -187,7 +187,7 @@ texture.source.update();
 
 ## Runnable example
 
-`examples/game-loop-canvas2d/` wires all of the above on `packages/workspace/rigs/side_chibi_64_mvp/rig.json`:
+`examples/game-loop-canvas2d/` wires all of the above on `packages/pipeline/rigs/side_chibi_64_mvp/rig.json`:
 
 - `index.html` — import map, arena, HUD, keyboard help, palette buttons and the `pxs-rig#actor` element.
 - `main.js` — `mapActionIntent` (`resolveActionId` + `evaluateActionAvailability`), `oneShotDurationMs`, `bootstrap()`, the `requestAnimationFrame` loop, key handlers and the `window.__gameLoopDemo` test handle.
