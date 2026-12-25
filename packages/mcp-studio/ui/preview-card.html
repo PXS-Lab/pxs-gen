@@ -243,8 +243,10 @@
   </header>
 
   <div id="stage" class="pxs-stage inline-stage" data-backdrop="darkroom">
-    <div class="pxs-ground-line" aria-hidden="true"></div>
-    <canvas id="canvas" class="pxs-canvas" width="128" height="160" aria-label="PXS-Rig character canvas"></canvas>
+    <div id="stage-rig-wrap" class="pxs-stage-rig-wrap">
+      <canvas id="canvas" class="pxs-canvas" width="128" height="160" aria-label="PXS-Rig character canvas"></canvas>
+      <div class="pxs-ground-line" aria-hidden="true"></div>
+    </div>
     <div id="backdrop-group" class="pxs-float stage-tl" role="group">
       <button id="backdrop-darkroom" type="button" class="pxs-backdrop-btn" data-material="darkroom" aria-pressed="true" title="Darkroom"><span class="bd-swatch bd-darkroom" aria-hidden="true"></span></button>
       <button id="backdrop-paper" type="button" class="pxs-backdrop-btn" data-material="paper" aria-pressed="false" title="Warm paper"><span class="bd-swatch bd-paper" aria-hidden="true"></span></button>
@@ -621,7 +623,6 @@
         })
       : undefined;
     UI.applyStageToElement(els.stage, stageModel.material, baseline);
-    positionCanvasOnBaseline(baseline);
     const current = stageModel.material;
     const map = [
       [els.backdropDarkroom, 'darkroom', 'bdDarkroom'],
@@ -1010,20 +1011,6 @@
     }
   }
 
-  // Keep sprite soles on the ground horizon line after material or zoom changes.
-  function positionCanvasOnBaseline(baseline) {
-    if (!els.canvas || !els.canvas.style || !baseline || !player) return;
-    const rect = els.stage && typeof els.stage.getBoundingClientRect === 'function'
-      ? els.stage.getBoundingClientRect()
-      : { height: 0 };
-    els.canvas.style.position = 'absolute';
-    els.canvas.style.left = '50%';
-    els.canvas.style.transform = 'translateX(-50%)';
-    if (rect.height > 0) {
-      const groundY = (baseline.footPct / 100) * rect.height;
-      els.canvas.style.top = Math.round(groundY - baseline.footY * player.scale) + 'px';
-    }
-  }
 
   function applyScale(scale) {
     if (!player) return;
@@ -1073,9 +1060,12 @@
       return;
     }
     syncFromPlayer();
-    els.title.textContent = typeof rig.id === 'string' && rig.id.length > 0
-      ? UI.sanitizeIdentifier(rig.id, 80)
-      : (source && source.id ? UI.sanitizeIdentifier(source.id, 80) : 'PXS Rig');
+    els.title.textContent = UI.rigDisplayTitle({
+      source,
+      path: source && typeof source.path === 'string' ? source.path : (state.fileName || undefined),
+      rigId: rig && rig.id,
+      fallback: 'PXS Rig',
+    });
     setStatus('', false);
     els.feedbackStatus.textContent = '';
     updateChatAvailability();

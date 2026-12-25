@@ -5,6 +5,7 @@
  */
 
 import { isRecord } from './guards.ts';
+import { sanitizeIdentifier } from './bridge.ts';
 
 export type Locale = 'zh-CN' | 'en-US';
 
@@ -299,6 +300,57 @@ export function paletteDisplayName(key: string, locale: Locale): string {
   const map: Record<string, I18nKey> = { original: 'palOriginal', ember: 'palEmber', frost: 'palFrost', forest: 'palForest' };
   const mapped = map[key];
   return mapped ? translate(locale, mapped) : key;
+}
+
+function humanizeRigName(value: string): string {
+  return value
+    .replace(/(?:\.pxsrig|\.rig\.json|\.json)$/i, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isRawIdentifierLabel(label: string, refs: string[]): boolean {
+  if (refs.includes(label)) return true;
+  if (/\.(?:pxsrig|rig\.json|json)$/i.test(label)) return true;
+  return /^[^\s/]+(?:_[^\s/]+)+$/.test(label);
+}
+
+/**
+ * Human-friendly top-bar title: `source.label` or listing label first, then workspace
+ * filename stem, then humanized id. The raw rig id stays in the Details spec popover.
+ */
+export function rigDisplayTitle(options: {
+  source?: { kind?: unknown; label?: unknown; path?: unknown; id?: unknown } | null;
+  entryLabel?: unknown;
+  entryPath?: unknown;
+  rigId?: unknown;
+  path?: unknown;
+  fallback?: string;
+}): string {
+  const clean = (value: unknown): string => sanitizeIdentifier(value, 80);
+  const sourceLabel = clean(options.source && options.source.label);
+  const entryLabel = clean(options.entryLabel);
+  const rigId = clean(options.rigId) || clean(options.source && options.source.id);
+  const sourcePath = clean(options.source && options.source.path);
+  const entryPath = clean(options.entryPath);
+  const rawPath = sourcePath || entryPath || clean(options.path);
+  const rawRefs = [rigId, sourcePath, entryPath].filter((v) => v.length > 0);
+
+  for (const label of [sourceLabel, entryLabel]) {
+    if (label && !isRawIdentifierLabel(label, rawRefs)) return label;
+  }
+  if (rawPath) {
+    const base = rawPath.split(/[\\/]/).pop() || rawPath;
+    const pretty = humanizeRigName(base);
+    if (pretty) return pretty;
+  }
+  if (rigId) {
+    const pretty = humanizeRigName(rigId);
+    if (pretty) return pretty;
+  }
+  return options.fallback || 'PXS Rig';
 }
 
 export function markUntranslated(element: unknown): void {

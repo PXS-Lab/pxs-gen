@@ -64,11 +64,11 @@
     border-bottom: 1px solid var(--line);
   }
   #canvas {
-    position: absolute;
+    position: relative;
     z-index: 2;
-    left: 50%;
-    transform: translateX(-50%);
     display: block;
+    width: auto;
+    height: auto;
     image-rendering: pixelated;
     image-rendering: crisp-edges;
   }
@@ -288,8 +288,10 @@
   </header>
 
   <div id="stage" class="pxs-stage" data-backdrop="darkroom">
-    <div class="pxs-ground-line" aria-hidden="true"></div>
-    <canvas id="canvas" class="pxs-canvas" width="192" height="240" aria-label="PXS-Rig character canvas"></canvas>
+    <div id="stage-rig-wrap" class="pxs-stage-rig-wrap">
+      <canvas id="canvas" class="pxs-canvas" width="192" height="240" aria-label="PXS-Rig character canvas"></canvas>
+      <div class="pxs-ground-line" aria-hidden="true"></div>
+    </div>
     <div id="backdrop-group" class="pxs-float stage-tl" role="group" aria-label="Backdrop">
       <button id="backdrop-darkroom" type="button" class="pxs-backdrop-btn" data-material="darkroom" aria-pressed="true" title="Darkroom"><span class="bd-swatch bd-darkroom" aria-hidden="true"></span></button>
       <button id="backdrop-paper" type="button" class="pxs-backdrop-btn" data-material="paper" aria-pressed="false" title="Warm paper"><span class="bd-swatch bd-paper" aria-hidden="true"></span></button>
@@ -760,21 +762,6 @@
     }
   }
 
-  function positionCanvasOnBaseline(baseline) {
-    if (!els.canvas || !els.canvas.style || !baseline || !player) return;
-    const rect = els.stage && typeof els.stage.getBoundingClientRect === 'function'
-      ? els.stage.getBoundingClientRect()
-      : { height: 0 };
-    els.canvas.style.position = 'absolute';
-    els.canvas.style.left = '50%';
-    els.canvas.style.transform = 'translateX(-50%)';
-    const stageH = els.stage.clientHeight || rect.height;
-    if (stageH > 0) {
-      const groundY = (baseline.footPct / 100) * stageH;
-      els.canvas.style.top = Math.round(groundY - baseline.footY * player.scale) + 'px';
-    }
-  }
-
   function applyStageMaterial() {
     const baseline = state.rig
       ? UI.computeShoeSoleBaseline(state.rig, {
@@ -785,7 +772,6 @@
         })
       : undefined;
     UI.applyStageToElement(els.stage, stageModel.material, baseline);
-    if (baseline) positionCanvasOnBaseline(baseline);
     const current = stageModel.material;
     const map = [
       [els.backdropDarkroom, 'darkroom', 'bdDarkroom'],

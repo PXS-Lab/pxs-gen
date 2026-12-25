@@ -33,6 +33,7 @@ import {
   markUntranslated,
   paletteDisplayName,
   resolveLocale,
+  rigDisplayTitle,
   translate,
 } from '../src/ui/i18n.ts';
 import type { Locale } from '../src/ui/i18n.ts';
@@ -1733,7 +1734,9 @@ test('studio ignores stale load responses and stale errors after a newer selecti
     builtinRigs: builtins,
     holdRequest: (method, params) => holdReads && method === 'tools/call' && params.name === 'pxs_read_rig',
   });
-  assert.equal(harness.elements.get('app-title')!.textContent, 'side_chibi_64_mvp');
+  assert.equal(harness.elements.get('app-title')!.textContent, 'Side Chibi 64');
+  assert.equal(harness.elements.get('switcher-label')!.textContent, 'Side Chibi 64');
+  assert.equal(specValue(harness, 'id'), 'side_chibi_64_mvp', 'raw rig id stays in Details');
   holdReads = true;
   const buttonFor = (target: Harness, id: string) => target.elements.get('builtin-list')!.children.find((button) => button.title === id);
   const cozyButton = buttonFor(harness, 'cozy_48_pilot');
@@ -1745,11 +1748,11 @@ test('studio ignores stale load responses and stale errors after a newer selecti
   const studioRequest = findHeldRequest(harness, 'tools/call', (params) => asRecord(params.arguments).rigId === 'studio_64_pilot');
   deliverRpcResult(harness, studioRequest.id, rigToolResult(studioRig, 'studio_64_pilot'));
   await harness.flush();
-  assert.equal(harness.elements.get('app-title')!.textContent, 'studio_64_pilot');
+  assert.equal(harness.elements.get('app-title')!.textContent, 'Studio 64 Pilot');
   assert.equal(harness.elements.get('timeline')!.children.length, studioPlan.frameCount);
   deliverRpcResult(harness, cozyRequest.id, rigToolResult(cozyRig, 'cozy_48_pilot'));
   await harness.flush();
-  assert.equal(harness.elements.get('app-title')!.textContent, 'studio_64_pilot', 'stale success must not replace the newer rig');
+  assert.equal(harness.elements.get('app-title')!.textContent, 'Studio 64 Pilot', 'stale success must not replace the newer rig');
   assert.equal(harness.elements.get('timeline')!.children.length, studioPlan.frameCount);
   assert.equal(harness.elements.get('status')!.textContent, '');
 
@@ -1770,10 +1773,10 @@ test('studio ignores stale load responses and stale errors after a newer selecti
   const newerRequest = findHeldRequest(errorHarness, 'tools/call', (params) => asRecord(params.arguments).rigId === 'studio_64_pilot');
   deliverRpcResult(errorHarness, newerRequest.id, rigToolResult(studioRig, 'studio_64_pilot'));
   await errorHarness.flush();
-  assert.equal(errorHarness.elements.get('app-title')!.textContent, 'studio_64_pilot');
+  assert.equal(errorHarness.elements.get('app-title')!.textContent, 'Studio 64 Pilot');
   deliverRpcError(errorHarness, staleErrorRequest.id, 'stale rig load failed');
   await errorHarness.flush();
-  assert.equal(errorHarness.elements.get('app-title')!.textContent, 'studio_64_pilot', 'stale error must not clear the newer rig');
+  assert.equal(errorHarness.elements.get('app-title')!.textContent, 'Studio 64 Pilot', 'stale error must not clear the newer rig');
   assert.equal(errorHarness.elements.get('timeline')!.children.length, studioPlan.frameCount);
   assert.equal(errorHarness.elements.get('status')!.textContent, '');
 });
@@ -3046,7 +3049,7 @@ test('aux_pane top-bar rig switcher shows pixel avatar and popover menu instead 
   reopenedItems[0]!.dispatch('click');
   await harness.flush();
   assert.equal(elements.get('rig-switcher-menu')!.hidden, true, 'choosing a rig closes the switcher menu');
-  assert.equal(elements.get('app-title')!.textContent, 'cozy_48_pilot');
+  assert.equal(elements.get('app-title')!.textContent, 'Cozy 48 Pilot');
   assert.equal(elements.get('switcher-label')!.textContent, 'Cozy 48 Pilot');
   assert.equal(elements.get('rig-switcher-btn')!.getAttribute('aria-expanded'), 'false');
 });
@@ -3229,7 +3232,8 @@ test('studio Get Code drawer is collapsed by default and emits synced ./ relativ
     },
   });
   await harness.flush();
-  assert.equal(elements.get('app-title')!.textContent, sideRig.id, 'focused workspace path loaded');
+  assert.equal(elements.get('app-title')!.textContent, 'Hero', 'focused workspace path shows friendly workspace label');
+  assert.equal(specValue(harness, 'id'), sideRig.id, 'raw rig id remains in Details for workspace rig');
   assert.equal(elements.get('workspace-list')!.children.find((el) => el.tagName === 'BUTTON')!.getAttribute('aria-selected'), 'true');
 
   elements.get('code-toggle')!.dispatch('click');
@@ -3783,7 +3787,9 @@ test('file-viewer stage materials switch via corner dots and B with shoe-sole ba
   const dark = await runFileViewer({ hostContext: { theme: 'dark' } });
   assert.equal(dark.elements.get('stage')!.dataset.backdrop, 'darkroom');
   assert.match(dark.elements.get('stage')!.style['--pxs-ground-top'], /%$/);
-  assert.match(String(dark.elements.get('canvas')!.style.top), /px$/);
+  const rigWrap = dark.elements.get('canvas')!.parentNode!;
+  assert.equal(rigWrap.id, 'stage-rig-wrap');
+  assert.equal(rigWrap.children.length, 2, 'canvas and ground line are grouped inside centered rig wrapper');
   assert.equal(dark.elements.get('backdrop-darkroom')!.getAttribute('aria-pressed'), 'true');
 
   dark.elements.get('backdrop-paper')!.dispatch('click');
@@ -3843,4 +3849,52 @@ test('file-viewer keyboard shortcuts Space/Arrows/F/B/Esc work and modal layers 
   elements.get('overlay-scrim')!.dispatch('click');
   assert.equal(elements.get('code-drawer')!.hidden, true, 'scrim click closes Get Code');
   assert.equal(requestParams(harness, 'ui/message').length, 0);
+});
+
+test('T6 top bars show friendly labels with raw rig id confined to Details and circular backdrop dots locked', () => {
+  assert.equal(
+    rigDisplayTitle({ source: { id: 'side_chibi_64_mvp', label: 'Side Chibi 64' }, rigId: 'side_chibi_64_mvp' }),
+    'Side Chibi 64',
+  );
+  assert.equal(
+    rigDisplayTitle({ source: { id: 'quad_pet_64_shiba' }, rigId: 'quad_pet_64_shiba' }),
+    'Quad Pet 64 Shiba',
+  );
+  assert.equal(
+    rigDisplayTitle({ source: { kind: 'path', path: 'public/rigs/my_hero.pxsrig' }, rigId: 'heroic_128_pilot' }),
+    'My Hero',
+  );
+  assert.match(SHARED_TOKENS_CSS, /\.pxs-backdrop-btn \{[^}]*flex: 0 0 22px;[^}]*padding: 0;[^}]*aspect-ratio: 1;[^}]*border-radius: 50%/);
+  assert.match(SHARED_TOKENS_CSS, /\.pxs-backdrop-btn \.bd-swatch \{[^}]*flex: 0 0 14px;[^}]*aspect-ratio: 1/);
+  assert.match(SHARED_TOKENS_CSS, /\.pxs-stage-rig-wrap \{[^}]*position: relative/);
+});
+
+test('T6 inline, global, and workspace top-bar titles are friendly while Details keeps raw id translate=no', async () => {
+  const labeledInline = await runPreview({
+    source: { kind: 'builtin', id: 'side_chibi_64_mvp', label: 'Side Chibi 64' },
+  });
+  assert.equal(labeledInline.elements.get('rig-title')!.textContent, 'Side Chibi 64');
+
+  const fallbackInline = await runPreview();
+  const inlineTitle = fallbackInline.elements.get('rig-title')!.textContent;
+  assert.notEqual(inlineTitle, 'side_chibi_64_mvp');
+  assert.ok(!inlineTitle.includes('_'), `inline title must not expose raw rig id: ${inlineTitle}`);
+  assert.equal(specValue(fallbackInline, 'id'), 'side_chibi_64_mvp');
+  const inlineIdSpec = findAllInTree(fallbackInline.elements.get('details-specs')!, (el) => el.dataset.spec === 'id');
+  const inlineIdVal = findAllInTree(inlineIdSpec[0]!, (el) => el.className === 'spec-val')[0]!;
+  assert.equal(inlineIdVal.getAttribute('translate'), 'no');
+
+  const globalChibi = await runStudio({
+    hostContext: { displayMode: 'global', theme: 'dark' },
+    builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true }],
+  });
+  assert.equal(globalChibi.elements.get('app-title')!.textContent, 'Side Chibi 64');
+  assert.equal(specValue(globalChibi, 'id'), 'side_chibi_64_mvp');
+
+  const workspaceNoLabel = await runStudio({
+    hostContext: { displayMode: 'global', theme: 'dark' },
+    workspaceRigs: [{ id: 'public/rigs/city_ranger.pxsrig', path: 'public/rigs/city_ranger.pxsrig' }],
+  });
+  const wsTitle = workspaceNoLabel.elements.get('app-title')!.textContent;
+  assert.ok(!wsTitle.includes('/') && !wsTitle.endsWith('.pxsrig'), `workspace title must be friendly: ${wsTitle}`);
 });

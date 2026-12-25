@@ -134,8 +134,6 @@
     position: relative;
     z-index: 2;
     display: block;
-    max-width: calc(100% - 24px);
-    max-height: calc(100% - 24px);
     width: auto;
     height: auto;
     image-rendering: pixelated;
@@ -399,8 +397,10 @@
 
     <section id="viewer" class="viewer" aria-label="Character stage">
       <div id="stage" class="pxs-stage stage" data-backdrop="darkroom">
-        <div class="pxs-ground-line" aria-hidden="true"></div>
-        <canvas id="canvas" class="pxs-canvas" width="192" height="240" aria-label="PXS-Rig character canvas"></canvas>
+        <div id="stage-rig-wrap" class="pxs-stage-rig-wrap">
+          <canvas id="canvas" class="pxs-canvas" width="192" height="240" aria-label="PXS-Rig character canvas"></canvas>
+          <div class="pxs-ground-line" aria-hidden="true"></div>
+        </div>
         <div id="backdrop-group" class="pxs-float stage-tl" role="group">
           <button id="backdrop-darkroom" type="button" class="pxs-backdrop-btn" aria-pressed="true"><span class="bd-swatch bd-darkroom"></span></button>
           <button id="backdrop-paper" type="button" class="pxs-backdrop-btn" aria-pressed="false"><span class="bd-swatch bd-paper"></span></button>
@@ -872,7 +872,6 @@
         })
       : undefined;
     UI.applyStageToElement(els.stage, stageModel.material, baseline);
-    positionCanvasOnBaseline(baseline);
     const current = stageModel.material;
     const map = [
       [els.backdropDarkroom, 'darkroom', 'bdDarkroom'],
@@ -1283,20 +1282,6 @@
     }
   }
 
-  // Keep sprite soles on the ground horizon line after material or zoom changes.
-  function positionCanvasOnBaseline(baseline) {
-    if (!els.canvas || !els.canvas.style || !baseline || !player) return;
-    const rect = els.stage && typeof els.stage.getBoundingClientRect === 'function'
-      ? els.stage.getBoundingClientRect()
-      : { height: 0 };
-    els.canvas.style.position = 'absolute';
-    els.canvas.style.left = '50%';
-    els.canvas.style.transform = 'translateX(-50%)';
-    if (rect.height > 0) {
-      const groundY = (baseline.footPct / 100) * rect.height;
-      els.canvas.style.top = Math.round(groundY - baseline.footY * player.scale) + 'px';
-    }
-  }
 
   function applyScale(scale) {
     if (!player) return;
@@ -1375,6 +1360,17 @@
     return UI.sanitizeIdentifier(entry.label || entry.id || entry.path, 80);
   }
 
+  function currentRigTitle() {
+    if (!state.rig) return 'PXS Studio';
+    return UI.rigDisplayTitle({
+      source: state.source,
+      entryLabel: state.activeEntry ? state.activeEntry.label : undefined,
+      entryPath: state.activeEntry && state.activeEntry.path ? state.activeEntry.path : undefined,
+      rigId: state.rig.id,
+      fallback: 'PXS Studio',
+    });
+  }
+
   function buildEntryButton(entry, extraClass) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -1437,10 +1433,10 @@
     thumbCanvases.clear();
     renderListInto(els.workspaceList, state.workspaceRigs, t('emptyTitle'));
     renderListInto(els.builtinList, state.builtinRigs, i18n.locale === 'zh-CN' ? '暂无内置示例' : 'No demo rigs found.');
-    if (state.activeEntry) {
+    if (state.rig) {
+      els.switcherLabel.textContent = currentRigTitle();
+    } else if (state.activeEntry) {
       els.switcherLabel.textContent = entryDisplayLabel(state.activeEntry);
-    } else if (state.rig && state.rig.id) {
-      els.switcherLabel.textContent = UI.sanitizeIdentifier(state.rig.id, 80);
     } else {
       els.switcherLabel.textContent = 'PXS Studio';
     }
@@ -1584,10 +1580,8 @@
     }
     state.loading = false;
     syncFromPlayer();
-    els.title.textContent = typeof rig.id === 'string' && rig.id.length > 0
-      ? UI.sanitizeIdentifier(rig.id, 80)
-      : 'PXS Studio';
-    els.switcherLabel.textContent = state.activeEntry ? entryDisplayLabel(state.activeEntry) : els.title.textContent;
+    els.title.textContent = currentRigTitle();
+    els.switcherLabel.textContent = currentRigTitle();
     setStatus(state.dirError ? dirErrorText(state.dirError) : '', Boolean(state.dirError));
     renderLibrary();
     renderActionControl();
