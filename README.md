@@ -1,12 +1,20 @@
 # pxs-gen
 
+![PXS Studio dark-theme Spatial Canvas Workbench displaying heroic_128_pilot in Paladin Armor with Appearance panel and Shared VFX Library](./docs/assets/studio-workbench-en.png)
+
 <p align="center">
-  <a href="./README.zh-CN.md">简体中文</a> | <strong>English</strong>
+  <a href="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/PXS-Lab/pxs-gen/ci.yml?branch=main&style=flat-square&label=CI&logo=githubactions&logoColor=white" /></a>
+  <a href="https://www.npmjs.com/package/pxs-gen"><img alt="pxs-gen npm next" src="https://img.shields.io/npm/v/pxs-gen/next?style=flat-square&label=pxs-gen&logo=npm&logoColor=white&color=d99b42" /></a>
+  <a href="https://www.npmjs.com/package/@pxs-gen/cli"><img alt="@pxs-gen/cli npm next" src="https://img.shields.io/npm/v/%40pxs-gen%2Fcli/next?style=flat-square&label=%40pxs-gen%2Fcli&logo=npm&logoColor=white&color=4f86c6" /></a>
+  <img alt="pnpm 12" src="https://img.shields.io/badge/pnpm-12-f69220?style=flat-square&logo=pnpm&logoColor=white" />
+  <a href="./LICENSE"><img alt="License MIT / CC0-1.0" src="https://img.shields.io/badge/license-MIT%20%2F%20CC0--1.0-6e7681?style=flat-square" /></a>
+</p>
+
+<p align="center">
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="./docs/antigravity-plugin.md">Antigravity Plugin</a> · <a href="./docs/README.md">Docs</a> · <a href="./docs/catalog.md">Catalog</a>
 </p>
 
 `pxs-gen` provides pixel-art character rigs (`PXS-Rig`) and a runtime for browsers and Node.js. It ships 8 complete-skin 24-color characters with zero-ghosting playback, plus backward-compatible layered compositing, multi-slot gear, palette LUTs, and VFX.
-
-![PXS Studio Global Hub displaying 5 skills and 19 live VFX previews](./docs/assets/studio-global-hub-en.png)
 
 ## Start with the Antigravity plugin
 
@@ -43,21 +51,25 @@ Read the full plugin guide in [Antigravity plugin](./docs/antigravity-plugin.md)
 
 ## PXS Studio and pixel rigs
 
-Explore the Wave 16 Pixel Atelier v2 views in PXS Studio alongside the shipped sprite matrices.
-
-![PXS Studio Spatial Canvas Workbench on Warm Paper backdrop](./docs/assets/studio-workbench-en.png)
+Explore the dark-theme Wave 16 Pixel Atelier v2 views in PXS Studio alongside the shipped sprite matrices.
 
 | Inline preview card (`pxs_preview_rig`) | `.pxsrig` File Viewer (`heroic_128_pilot.pxsrig`) |
 | --- | --- |
-| ![Inline chat preview card in light English mode](./docs/assets/studio-inline-card-en.png) | ![File viewer displaying heroic_128_pilot.pxsrig with 8-direction compass](./docs/assets/studio-file-viewer-en.png) |
+| ![Inline chat preview card in dark English mode](./docs/assets/studio-inline-card-en.png) | ![Dark-theme file viewer displaying heroic_128_pilot.pxsrig with 8-direction compass](./docs/assets/studio-file-viewer-en.png) |
 
-| Onion Skin and Inspect overlay (Chinese UI) | Component Tweak on `quad_pet_64_shiba` (Chinese UI) |
+| Onion Skin and Inspect overlay | Component Tweak on `quad_pet_64_shiba` |
 | --- | --- |
-| ![Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid (Chinese UI)](./docs/assets/studio-workbench-inspect-zh.png) | ![Quadruped Shiba 8-direction compass and Component Tweak drawer with 1px outline (Chinese UI)](./docs/assets/studio-workbench-tweak-shiba-zh.png) |
+| ![Dark-theme Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid](./docs/assets/studio-workbench-inspect-en.png) | ![Dark-theme quadruped Shiba 8-direction compass and Component Tweak drawer with 1px outline](./docs/assets/studio-workbench-tweak-shiba-en.png) |
 
 | `side_chibi_64_mvp` 14-action matrix (56 frames) | `quad_pet_64_shiba` 8-direction matrix |
 | --- | --- |
 | ![side_chibi_64_mvp 14-action matrix](./docs/assets/mvp-14-actions-matrix.png) | ![quad_pet_64_shiba 8-direction matrix](./docs/assets/quadpet-8dir-matrix.png) |
+
+### Global Hub (`pxs_open_studio`)
+
+Open the full-width Global Hub in any workspace to browse all 5 skills, 19 live VFX previews, 8 starter templates, 14 action categories, and 4 palette LUT strips.
+
+![Dark-theme PXS Studio Global Hub displaying 5 skills and 19 live VFX previews](./docs/assets/studio-global-hub-en.png)
 
 ## Standalone SDK and CLI quick start
 
