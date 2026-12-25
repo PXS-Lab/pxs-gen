@@ -15,6 +15,12 @@ Install the single-repo plugin from GitHub.
 agy plugin install https://github.com/PXS-Lab/pxs-gen
 ```
 
+Try this prompt after installing.
+
+```text
+Create a side-scroller pixel character and integrate it into my game page
+```
+
 The plugin manifest lives in `.antigravity-plugin/plugin.json` and registers `mcpServers.studio` from root `mcp_config.json` (`command: "node"`, `args: ["${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs"]`). No `sidecars/` directory is declared.
 
 ## Choose a skill
@@ -49,6 +55,8 @@ All Wave 16 Pixel Atelier v2 views follow the host locale automatically (`hostCo
 
 The inline card renders a `346px` preview without embedding `vfx-bank.json` and keeps resting controls minimal.
 
+![Inline chat preview card in light English mode](./assets/studio-inline-card-en.png)
+
 - Hover or focus the stage to reveal **Play** or **Pause** and **Flip**.
 - Click **Use in Project** to send the rig path (`./<path>` or `builtin:<id>`) back to the chat.
 - Click **Refine…** to expand the intent popover with quick tags (**Silhouette**, **Motion**, **Colors**, **Outfit**) and send a non-empty edit request.
@@ -57,6 +65,8 @@ The inline card renders a `346px` preview without embedding `vfx-bank.json` and 
 ### Global Hub (`pxs_open_studio`)
 
 `pxs_open_studio` routes to Global Hub (`data-mode="global"`) when `displayMode` is `global` or `fullscreen`, when `viewportWidth >= 800` and chat messaging is unavailable, or when `displayMode` is omitted and `viewportWidth >= 800`. Global Hub works in empty workspaces and displays:
+
+![PXS Studio Global Hub displaying 5 skills and 19 live VFX previews](./assets/studio-global-hub-en.png)
 
 - The 5 skills with copyable starter prompts.
 - All 19 live VFX previews with filter pills (`all`, `loop`, `once`, `combat`, `move`), a `4x` slow-motion modal, and copy buttons for `vfxId` or bind JSON.
@@ -67,15 +77,23 @@ The inline card renders a `346px` preview without embedding `vfx-bank.json` and 
 
 In side panels (`aux_pane`) or narrow panes, `pxs_open_studio` routes to the Spatial Canvas Workbench (`data-mode="aux_pane"`).
 
+![PXS Studio Spatial Canvas Workbench on Warm Paper backdrop](./assets/studio-workbench-en.png)
+
 - Zoom from `1x` to `6x` and switch backdrops between **Darkroom**, **Warm Paper**, and **Alpha Grid** (shortcut `B`).
 - Switch actions and directions with the bottom-left action menu and 8-direction compass.
 - Adjust playback speed (`0.25x`, `0.5x`, `1x`, `1.5x`, `2x`), loop mode, and timeline scrubbing.
 - Open the right vertical tool rail for the **VFX Library** drawer (19 overlays with socket, layer, trigger, `dx`, and `dy` controls) or the **Component Tweak** drawer (multi-weapon selector, `±32px` nudge, `back` or `front` layer toggle, `1px` outline presets `auto`, `charcoal`, `umber`, `chalk`, and `hairLayers` status).
 - Toggle **Onion Skin**, open the **Review** inspect overlay (leader-line capsules, pixel grid at `>= 4x`, foot ground line), and export `1x`, `2x`, or `4x` PNG sprite strips.
 
+| Onion Skin and Inspect overlay | Component Tweak on `quad_pet_64_shiba` |
+| --- | --- |
+| ![Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid](./assets/studio-workbench-inspect-zh.png) | ![Quadruped Shiba 8-direction compass and Component Tweak drawer with 1px outline](./assets/studio-workbench-tweak-shiba-zh.png) |
+
 ### `.pxsrig` File Viewer (`pxs_view_rig_file`)
 
 Double-click a `.pxsrig` file in the AGY Desktop App to open `pxs_view_rig_file`. It shares the Spatial Canvas Workbench and adds safe default-outfit saving.
+
+![File viewer displaying heroic_128_pilot.pxsrig with 8-direction compass](./assets/studio-file-viewer-en.png)
 
 - When you select a named outfit different from `defaultOutfit` and the host grants write access, click **Save as Default Outfit** to update the file.
 - Selecting the base body (`""`) disables saving and displays `Base body cannot be saved as default` so the base sprite is never overwritten as default.

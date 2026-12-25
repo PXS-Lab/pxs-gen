@@ -4,9 +4,13 @@ This documentation follows the Diátaxis structure so each page serves one purpo
 
 Read this page in [简体中文](./zh-CN/README.md).
 
+## Fastest start
+
+If you use Antigravity, start with [Antigravity plugin](./antigravity-plugin.md) to install the plugin, create or preview characters in PXS Studio, and integrate rigs with one prompt.
+
 ## Tutorial
 
-Learn by building one working browser page from scratch.
+Learn by building one working browser page from scratch without Antigravity.
 
 - [Getting started](./getting-started.md) walks through installing `pxs-gen`, exporting a starter rig, inspecting it, rendering it with `<pxs-rig>`, switching palettes, and previewing it in Character Studio.
 

@@ -38,7 +38,7 @@ Two-handed (`2h`) weapons follow strict mutual-exclusion rules. Equipping a `2h`
 
 Full-head armor uses the same principle of non-destructive state. An outfit with `coverage: 'full_head'` (such as `paladin_helm_armor` on `heroic_128_pilot`) defaults to `headOcclude: 'full'` and `suppressesHeadgear: true`. The compositor hides the equipped hat and Studio displays a suppression badge, while keeping `loadout.headgear` intact. Switching back to a `body` outfit or `none` restores the hat without forcing the player to re-equip it.
 
-![heroic_128_pilot in Paladin Helm Armor with headgear suppressed](./assets/studio-heroic-full-head.png)
+![File viewer displaying heroic_128_pilot.pxsrig with 8-direction compass](./assets/studio-file-viewer-en.png)
 
 ## `MountKind` and VFX binding
 

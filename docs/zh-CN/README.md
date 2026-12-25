@@ -4,9 +4,13 @@
 
 阅读英文版本：[English](../README.md)。
 
+## 最快上手
+
+如果使用 Antigravity，建议直接阅读《[Antigravity 插件](./antigravity-plugin.md)》，安装插件后即可在 PXS Studio 中创建、预览并通过一句提示词接入角色。
+
 ## 教程
 
-从零搭建一个可运行的浏览器页面。
+不使用 Antigravity，从零搭建一个可运行的浏览器页面。
 
 - 《[快速开始](./getting-started.md)》依次演示安装 `pxs-gen`、导出内置模板、检查角色包、使用 `<pxs-rig>` 渲染、切换调色板以及在 Character Studio 中预览。
 

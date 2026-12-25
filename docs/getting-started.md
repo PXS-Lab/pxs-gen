@@ -1,5 +1,7 @@
 # Getting started
 
+> If you use Antigravity, start with [Antigravity plugin](./antigravity-plugin.md) instead for one-prompt character creation and the native PXS Studio MCP App.
+
 In this tutorial, you build a local web page that renders an animated `side_chibi_64_mvp` character with VFX, switches its outfit palette, and opens it in Character Studio. You do not need an image model or an API key.
 
 ## Prerequisites
@@ -123,7 +125,7 @@ npx -y @pxs-gen/cli@next preview --bundle public/rigs/side_chibi_64_mvp/rig.json
 
 The command prints `http://127.0.0.1:4173/`. Open that URL in your browser. You should see your character selected by default ahead of the 8 built-in demos, with the **Wardrobe**, **Palette**, and **Slot Editor** tabs on the side.
 
-![Character Studio displaying side_chibi_64_mvp casting with Spirit Grimoire and VFX](./assets/studio-complete-showcase.png)
+![PXS Studio Spatial Canvas Workbench on Warm Paper backdrop](./assets/studio-workbench-en.png)
 
 ## Next steps
 

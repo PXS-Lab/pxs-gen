@@ -1,5 +1,7 @@
 # 快速开始
 
+> 如果使用 Antigravity，建议先看《[Antigravity 插件](./antigravity-plugin.md)》，通过一句话生成角色并在原生 PXS Studio MCP App 中预览。
+
 本教程演示如何在本地搭建一个网页，渲染带 VFX 的 `side_chibi_64_mvp` 角色，切换调色板，并在 Character Studio 中查看效果。整个过程不需要图像模型或 API Key。
 
 ## 前置条件
@@ -121,7 +123,7 @@ npx -y @pxs-gen/cli@next preview --bundle public/rigs/side_chibi_64_mvp/rig.json
 
 命令会打印 `http://127.0.0.1:4173/`。在浏览器中打开该地址，你的角色会默认排在 8 套内置示例之前，右侧包含 **Wardrobe**、**Palette** 和 **Slot Editor** 三个标签页。
 
-![Character Studio 展示 side_chibi_64_mvp 施法与 Spirit Grimoire](../assets/studio-complete-showcase.png)
+![深色中文工作台展开公共特效库并实时叠加斩击弧光](../assets/studio-workbench-vfx-zh.png)
 
 ## 后续步骤
 

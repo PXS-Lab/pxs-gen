@@ -38,7 +38,7 @@
 
 全头覆盖盔甲采用非破坏性隐藏策略。声明 `coverage: 'full_head'` 的装扮（例如 `heroic_128_pilot` 的 `paladin_helm_armor`）默认设置 `headOcclude: 'full'` 与 `suppressesHeadgear: true`。合成器会隐藏当前头饰，Studio 显示抑制提示，但不会删除 `loadout.headgear`。切回 `body` 装扮或 `none` 后，原先选中的头饰会自动恢复显示。
 
-![heroic_128_pilot 身穿 Paladin Helm Armor 并抑制头饰](../assets/studio-heroic-full-head.png)
+![文件查看器展示 heroic_128_pilot.pxsrig 与 8 方向罗盘](../assets/studio-file-viewer-en.png)
 
 ## `MountKind` 与 VFX 绑定
 

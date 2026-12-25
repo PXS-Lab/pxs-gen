@@ -15,6 +15,12 @@
 agy plugin install https://github.com/PXS-Lab/pxs-gen
 ```
 
+安装后可以直接在对话中输入以下提示词。
+
+```text
+Create a side-scroller pixel character and integrate it into my game page
+```
+
 插件清单位于 `.antigravity-plugin/plugin.json`，根目录 `mcp_config.json` 注册了 `mcpServers.studio`（`command: "node"`，`args: ["${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs"]`），不声明 `sidecars/` 目录。
 
 ## 选择技能
@@ -38,7 +44,7 @@ agy plugin install https://github.com/PXS-Lab/pxs-gen
 | 工具 | 可见性 | UI 资源 | 用途 |
 | --- | --- | --- | --- |
 | `pxs_preview_rig` | 用户 | `ui://pxs-gen/preview-card.html` | 在对话内打开精简预览卡片。 |
-| `pxs_open_studio` | 用户 | `ui://pxs-gen/studio.html` | 按 `displayMode`、`viewportWidth` 和聊天能力路由至 Global Hub 或 Spatial Canvas Workbench。 |
+| `pxs_open_studio` | 用户 | `ui://pxs-gen/studio.html` | 按 `displayMode`、`viewportWidth` 和聊天能力路由至 PXS 全局工具箱或空间画布工作台。 |
 | `pxs_view_rig_file` | 用户 | `ui://pxs-gen/file-viewer.html` | 打开 `.pxsrig` 文件查看器（仅接受 `.pxsrig`，不接受 `.json`）。 |
 | `pxs_read_rig` | `visibility: ["app"]` | 无 | 供 UI 读取并校验工作区角色包或 `builtin:<id>` 引用。 |
 | `pxs_list_rigs` | `visibility: ["app"]` | 无 | 供工作台切换器列出内置角色和工作区角色。 |
@@ -49,39 +55,51 @@ agy plugin install https://github.com/PXS-Lab/pxs-gen
 
 内嵌卡片高度为 `346px`，不包含 `vfx-bank.json`，默认保持界面简洁。
 
-- 悬停或聚焦舞台时显示播放或暂停与翻转按钮。
-- 点击 **Use in Project** 可将角色路径（`./<path>` 或 `builtin:<id>`）发回对话。
-- 点击 **Refine…** 会展开微调输入框，提供 **Silhouette**、**Motion**、**Colors** 和 **Outfit** 快捷标签，仅在提交非空文本时发送请求。
-- 展开 **Get Code** 可复制与当前动作、方向、调色板、装扮和缩放同步的 `<pxs-rig>` HTML、JavaScript 或 React 代码片段。
+![深色中文内嵌预览卡片](../assets/studio-inline-card-zh.png)
 
-### Global Hub（`pxs_open_studio`）
+- 悬停或聚焦舞台时显示「播放」或「暂停」以及「水平翻转」按钮。
+- 点击「集成到项目」可将角色路径（`./<path>` 或 `builtin:<id>`）发回对话。
+- 点击「微调…」会展开微调输入框，提供「轮廓」「动作」「配色」和「装扮」快捷标签，仅在提交非空文本时发送请求。
+- 展开「获取代码」可复制与当前动作、方向、调色板、装扮和缩放同步的 `HTML <pxs-rig>`、JavaScript 或 React 代码片段。
 
-当 `displayMode` 为 `global` 或 `fullscreen`，或 `viewportWidth >= 800` 且无聊天能力，或未指定 `displayMode` 且 `viewportWidth >= 800` 时，`pxs_open_studio` 会进入 Global Hub（`data-mode="global"`）。它在空工作区下也可正常使用，展示以下内容。
+### PXS 全局工具箱（`pxs_open_studio`）
 
-- 5 个技能及可复制的示例提示词。
-- 19 个实时 VFX 预览，支持 `all`、`loop`、`once`、`combat`、`move` 筛选、`4x` 慢放弹窗，以及复制 `vfxId` 或绑定 JSON。
-- 8 套内置模板，通过 `pxs_read_rig` 按需加载动态缩略图，提供参考弹窗及提示词或 CLI 复制按钮。
-- 14 类动作分类说明和 4 条共享 RGB 调色板 LUT 色带。
+当 `displayMode` 为 `global` 或 `fullscreen`，或 `viewportWidth >= 800` 且无聊天能力，或未指定 `displayMode` 且 `viewportWidth >= 800` 时，`pxs_open_studio` 会进入 PXS 全局工具箱（`data-mode="global"`）。它在空工作区下也可正常使用，展示以下内容。
 
-### Spatial Canvas Workbench（`pxs_open_studio`）
+![AGY Desktop App 中运行的中文版 PXS 全局工具箱](../assets/studio-global-hub-live-zh.png)
 
-在侧栏（`aux_pane`）或较窄面板中，`pxs_open_studio` 会进入 Spatial Canvas Workbench（`data-mode="aux_pane"`）。
+- 5 个技能及可一键复制的起手 Prompt。
+- 19 个公共特效的实时预览，支持「全部」「循环」「单次」「战斗斩击」「移动与环境」筛选、`4x` 慢放弹窗，以及「复制 ID」或「复制绑定 JSON」。
+- 8 套内置模板，通过 `pxs_read_rig` 按需加载动态缩略图，提供选型参考弹窗及 Prompt 或 CLI 命令复制按钮。
+- 14 类动作分类说明和 4 条共享配色 LUT 色带。
 
-- 支持 `1x` 至 `6x` 缩放，以及 **Darkroom**、**Warm Paper** 和 **Alpha Grid** 背景切换（快捷键 `B`）。
+### 空间画布工作台（`pxs_open_studio`）
+
+在侧栏（`aux_pane`）或较窄面板中，`pxs_open_studio` 会进入空间画布工作台（`data-mode="aux_pane"`）。
+
+![深色中文工作台展开公共特效库并实时叠加斩击弧光](../assets/studio-workbench-vfx-zh.png)
+
+- 支持 `1x` 至 `6x` 缩放，以及「暗房背景」「暖纸草稿背景」和「透明棋盘格」切换（快捷键 `B`）。
 - 左下角提供动作菜单和 8 方向罗盘。
-- 底部播放栏支持 `0.25x`、`0.5x`、`1x`、`1.5x`、`2x` 速度切换、循环开关和时间轴拖动。
-- 右侧工具栏提供 **VFX Library** 抽屉（19 个叠加特效，支持插槽、层级、触发条件、`dx` 和 `dy` 控制）和 **Component Tweak** 抽屉（多武器选择、`±32px` 微调、`back` 或 `front` 层切换、`auto` / `charcoal` / `umber` / `chalk` 的 `1px` 轮廓预设以及 `hairLayers` 状态提示）。
-- 支持洋葱皮、检视叠加层（引线标注、`>= 4x` 像素网格和脚底基准线），以及导出 `1x`、`2x`、`4x` PNG 精灵条。
+- 底部播放栏支持 `0.25x`、`0.5x`、`1x`、`1.5x`、`2x` 播放倍速、循环播放开关和拖拽搓帧时间轴。
+- 右侧工具栏提供「公共特效库」抽屉（19 个叠加特效，支持挂点、层级、触发帧、`dx` 和 `dy` 控制）和「组件微调」抽屉（目标组件选择、`±32px` 微调、「后层」或「前层」切换、`1px 外描边` 预设「自适应深色」「炭黑」「深褐」「浅粉笔色」以及 `hairLayers` 状态提示）。
+- 支持「洋葱皮」、「审片辅助」叠加层（挂点引线标注、`≥4×` 像素网格和基准线），以及导出 `1x`、`2x`、`4x` PNG 条带。
+
+| 洋葱皮与审片辅助叠加层 | `quad_pet_64_shiba` 组件微调与 8 方向罗盘 |
+| --- | --- |
+| ![深色中文工作台开启洋葱皮、挂点引线标注与像素网格](../assets/studio-workbench-inspect-zh.png) | ![四足柴犬 8 方向罗盘与组件微调抽屉及 1px 外描边](../assets/studio-workbench-tweak-shiba-zh.png) |
 
 ### `.pxsrig` 文件查看器（`pxs_view_rig_file`）
 
-在 AGY Desktop App 中双击 `.pxsrig` 文件会打开 `pxs_view_rig_file`。它复用 Spatial Canvas Workbench，并增加默认装扮保存保护。
+在 AGY Desktop App 中双击 `.pxsrig` 文件会打开 `pxs_view_rig_file`。它复用空间画布工作台，并增加默认装扮保存保护。
 
-- 选中与 `defaultOutfit` 不同的具名装扮且宿主授予写入权限时，可点击 **Save as Default Outfit** 更新文件。
+![文件查看器展示 heroic_128_pilot.pxsrig 与 8 方向罗盘](../assets/studio-file-viewer-en.png)
+
+- 选中与 `defaultOutfit` 不同的具名装扮且宿主授予写入权限时，可点击「设为默认装扮」更新文件。
 - 选中基础素体（`""`）时禁用保存并显示「基础素体不可设为默认装扮」，防止基础素体被误设为默认装扮。
-- 如果磁盘上的文件发生并发修改，查看器会隐藏保存栏、显示冲突横幅，并提供 **Reload File** 按钮恢复。
+- 如果磁盘上的文件发生并发修改，查看器会隐藏保存栏、显示冲突提示，并提供「重新加载」按钮恢复最新文件。
 
-所有 MCP App 视图都支持快捷键：`Space`（播放或暂停）、`ArrowLeft` 与 `ArrowRight`（逐帧切换）、`F`（翻转）、`B`（切换背景）、`Esc`（关闭抽屉或弹窗），以及在 Tweak 中使用方向键微调。
+所有 MCP App 视图都支持快捷键：`Space`（播放或暂停）、`ArrowLeft` 与 `ArrowRight`（逐帧）、`F`（水平翻转）、`B`（切换背景）、`Esc`（关闭浮层），以及在「组件微调」中使用方向键微调。
 
 ## 使用 CLI 回退
 
