@@ -1473,10 +1473,16 @@
   i18n.subscribe(() => renderText());
 
   if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(() => scheduleSizeChanged());
-    observer.observe(els.viewer);
+    const observer = new ResizeObserver(() => {
+      applyStageMaterial();
+      scheduleSizeChanged();
+    });
+    observer.observe(els.stage);
   }
-  window.addEventListener('resize', scheduleSizeChanged);
+  window.addEventListener('resize', () => {
+    applyStageMaterial();
+    scheduleSizeChanged();
+  });
 
   applyStageMaterial();
   renderText();

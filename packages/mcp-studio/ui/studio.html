@@ -1869,10 +1869,16 @@
   i18n.subscribe(() => renderText());
 
   if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(() => sendSizeChanged());
-    observer.observe(els.app);
+    const observer = new ResizeObserver(() => {
+      applyStageMaterial();
+      sendSizeChanged();
+    });
+    observer.observe(els.stage);
   }
-  window.addEventListener('resize', sendSizeChanged);
+  window.addEventListener('resize', () => {
+    applyStageMaterial();
+    sendSizeChanged();
+  });
 
   // Paint the shell and send initial size before handshake settles.
   applyStageMaterial();

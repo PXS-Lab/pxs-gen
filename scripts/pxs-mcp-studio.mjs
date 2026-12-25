@@ -1661,10 +1661,16 @@ globalThis.PXSPlayer = PXSStudioUI;
   i18n.subscribe(() => renderText());
 
   if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(() => scheduleSizeChanged());
-    observer.observe(els.viewer);
+    const observer = new ResizeObserver(() => {
+      applyStageMaterial();
+      scheduleSizeChanged();
+    });
+    observer.observe(els.stage);
   }
-  window.addEventListener('resize', scheduleSizeChanged);
+  window.addEventListener('resize', () => {
+    applyStageMaterial();
+    scheduleSizeChanged();
+  });
 
   applyStageMaterial();
   renderText();
@@ -1755,8 +1761,6 @@ globalThis.PXSPlayer = PXSStudioUI;
     position: relative;
     z-index: 2;
     display: block;
-    max-width: calc(100% - 24px);
-    max-height: 212px;
     width: auto;
     height: auto;
     image-rendering: pixelated;
@@ -1808,7 +1812,7 @@ globalThis.PXSPlayer = PXSStudioUI;
     border-bottom: 1px solid var(--line);
   }
   .control-item { position: relative; display: inline-flex; align-items: center; }
-  .picker-btn { height: 28px; padding: 0 8px; font-weight: 400; gap: 8px; }
+  .inline-controls .picker-btn { height: 28px; padding: 0 8px; font-weight: 400; gap: 8px; }
   .action-static { cursor: default; height: 28px; color: var(--ink); }
   .action-menu {
     position: absolute;
@@ -1867,6 +1871,8 @@ globalThis.PXSPlayer = PXSStudioUI;
     gap: 8px;
   }
   .copilot-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .copilot-actions .pxs-btn { height: 28px; }
+  .copilot-actions .layer-row { margin-left: auto; }
   #feedback-status { font-size: 11px; color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
   .refine-composer { display: flex; flex-direction: column; gap: 4px; }
   .refine-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
@@ -2137,12 +2143,6 @@ globalThis.PXSPlayer = PXSStudioUI;
       <select id="outfit" class="pxs-select" aria-label="Outfit"></select>
     </div>
 
-    <div id="layer-group" class="layer-row">
-      <button id="weapon-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" hidden><span class="pill-dot" aria-hidden="true"></span><span id="weapon-label">Weapon</span></button>
-      <button id="headgear-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" title="" hidden><span class="pill-dot" aria-hidden="true"></span><span id="headgear-label">Headgear</span></button>
-      <button id="vfx-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" title="" hidden><span class="pill-dot" aria-hidden="true"></span><span id="vfx-label">VFX</span></button>
-    </div>
-    <span id="headgear-reason" class="headgear-reason" hidden></span>
   </div>
 
   <footer class="inline-footer">
@@ -2163,6 +2163,12 @@ globalThis.PXSPlayer = PXSStudioUI;
       <button id="use-in-project" type="button" class="pxs-btn pxs-btn-primary">Use in Project</button>
       <button id="refine-toggle" type="button" class="pxs-btn" aria-expanded="false" aria-controls="refine-composer">Refine…</button>
       <span id="feedback-status" role="status" aria-live="polite"></span>
+      <div id="layer-group" class="layer-row">
+        <button id="weapon-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" hidden><span class="pill-dot" aria-hidden="true"></span><span id="weapon-label">Weapon</span></button>
+        <button id="headgear-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" title="" hidden><span class="pill-dot" aria-hidden="true"></span><span id="headgear-label">Headgear</span></button>
+        <button id="vfx-toggle" type="button" class="pxs-pill layer-pill" aria-pressed="false" title="" hidden><span class="pill-dot" aria-hidden="true"></span><span id="vfx-label">VFX</span></button>
+      </div>
+      <span id="headgear-reason" class="headgear-reason" hidden></span>
     </div>
   </footer>
 
@@ -2499,6 +2505,7 @@ globalThis.PXSPlayer = PXSStudioUI;
         })
       : undefined;
     UI.applyStageToElement(els.stage, stageModel.material, baseline);
+    positionCanvasOnBaseline(baseline);
     const current = stageModel.material;
     const map = [
       [els.backdropDarkroom, 'darkroom', 'bdDarkroom'],
@@ -2887,10 +2894,26 @@ globalThis.PXSPlayer = PXSStudioUI;
     }
   }
 
+  // Keep sprite soles on the ground horizon line after material or zoom changes.
+  function positionCanvasOnBaseline(baseline) {
+    if (!els.canvas || !els.canvas.style || !baseline || !player) return;
+    const rect = els.stage && typeof els.stage.getBoundingClientRect === 'function'
+      ? els.stage.getBoundingClientRect()
+      : { height: 0 };
+    els.canvas.style.position = 'absolute';
+    els.canvas.style.left = '50%';
+    els.canvas.style.transform = 'translateX(-50%)';
+    if (rect.height > 0) {
+      const groundY = (baseline.footPct / 100) * rect.height;
+      els.canvas.style.top = Math.round(groundY - baseline.footY * player.scale) + 'px';
+    }
+  }
+
   function applyScale(scale) {
     if (!player) return;
     player.setScale(scale);
     els.zoomLabel.textContent = String(player.scale) + '×';
+    applyStageMaterial();
     renderCode();
     scheduleSizeChanged();
   }
@@ -5287,10 +5310,16 @@ globalThis.PXSPlayer = PXSStudioUI;
   i18n.subscribe(() => renderText());
 
   if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(() => sendSizeChanged());
-    observer.observe(els.app);
+    const observer = new ResizeObserver(() => {
+      applyStageMaterial();
+      sendSizeChanged();
+    });
+    observer.observe(els.stage);
   }
-  window.addEventListener('resize', sendSizeChanged);
+  window.addEventListener('resize', () => {
+    applyStageMaterial();
+    sendSizeChanged();
+  });
 
   // Paint the shell and send initial size before handshake settles.
   applyStageMaterial();
