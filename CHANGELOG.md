@@ -1,6 +1,17 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.1.0-rc.4] - 2026-12-25
+
+### Features
+
+- **mcp-studio:** Wave 16 Spatial Canvas Workbench & Global Hub ([#118](https://github.com/PXS-Lab/pxs-gen/pull/118)) ([`d7f9050`](https://github.com/PXS-Lab/pxs-gen/commit/d7f905051eebda0fcb2757864fdde95954a7fd92))
+- **mcp-studio:** Pixel Atelier redesign of the four PXS Studio views ([#116](https://github.com/PXS-Lab/pxs-gen/pull/116)) ([`0c18f86`](https://github.com/PXS-Lab/pxs-gen/commit/0c18f86790c21359ab51d56588ddf4ce8dcc978e))
+
+### Bug Fixes
+
+- **mcp-studio:** Detect global layout by viewport when host omits displayMode ([#117](https://github.com/PXS-Lab/pxs-gen/pull/117)) ([`a5f9379`](https://github.com/PXS-Lab/pxs-gen/commit/a5f9379e94ac38e787d0be9afb499b54ebaafa1a))
+
 ## [0.1.0-rc.3] - 2026-12-24
 
 ### Features
