@@ -3095,7 +3095,7 @@ test('aux_pane top-bar rig switcher shows pixel avatar and popover menu instead 
   assert.equal(elements.get('rig-switcher-btn')!.getAttribute('aria-expanded'), 'false');
 });
 
-test('Global Hub (data-mode="global") renders 5 skills, 19 live VFX, 8 templates, 14 actions, 4 LUT strips with zero project stage in empty cwd', async () => {
+test('Global Hub (data-mode="global") renders 4 skills, 19 live VFX, 8 templates, 14 actions, 4 LUT strips with zero project stage in empty cwd', async () => {
   const views = await loadViews();
   assert.ok(Buffer.byteLength(views.studio, 'utf8') < 250 * 1024, 'studio.html must stay < 250 KB');
   assert.ok(!/transition\s*:\s*all\b/i.test(views.studio), 'studio.html must not use transition: all');
@@ -3116,7 +3116,7 @@ test('Global Hub (data-mode="global") renders 5 skills, 19 live VFX, 8 templates
   assert.equal(elements.get('copilot-footer')!.hidden, true, 'no chat bar in global');
   assert.equal(elements.get('status')!.textContent, '', 'zero workspace error in empty cwd=/tmp');
   assert.equal(elements.get('hub-version')!.textContent, SERVER_VERSION);
-  assert.equal(elements.get('hub-skills-grid')!.children.length, 5, '5 skill quick cards');
+  assert.equal(elements.get('hub-skills-grid')!.children.length, 4, '4 skill quick cards');
   assert.equal(elements.get('hub-vfx-grid')!.children.length, 19, '19 live animated VFX cards');
   assert.equal(elements.get('hub-tmpl-grid')!.children.length, 8, '8 starter template cards');
   assert.equal(elements.get('hub-actions-list')!.children.length, 14, '14 action category rows');
@@ -4703,7 +4703,7 @@ function assertStudioGlobalLayout(harness: Harness): void {
   assert.equal(isElementShown(elements.get('body-wrap')!), false, 'global hides project stage and library');
   assert.equal(isElementShown(elements.get('aux-switcher')!), false, 'global hides compact switcher');
   assert.equal(isElementShown(elements.get('copilot-footer')!), false, 'global has no chat footer');
-  assert.equal(elements.get('hub-skills-grid')!.children.length, 5);
+  assert.equal(elements.get('hub-skills-grid')!.children.length, 4);
   assert.equal(elements.get('hub-vfx-grid')!.children.length, 19);
   assert.equal(elements.get('hub-tmpl-grid')!.children.length, 8);
 }

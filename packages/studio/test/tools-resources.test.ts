@@ -626,7 +626,8 @@ test('shared Wave 16 atelier foundation exports player, gating, i18n, and Hub me
   assert.equal(resolveAtelierDrawerMode(760), 'docked');
 
   assert.deepEqual(Object.keys(DICTIONARIES['en-US']).sort(), Object.keys(DICTIONARIES['zh-CN']).sort());
-  assert.equal(HUB_SKILLS.length, 5);
+  assert.equal(HUB_SKILLS.length, 4);
+  assert.deepEqual(HUB_SKILLS.map((s) => s.id), ['pxs-create', 'pxs-action-create', 'pxs-character-export', 'pxs-use']);
   assert.equal(STARTER_TEMPLATE_SPECS.length, 8);
   assert.equal(ACTION_CATEGORY_SPECS.length, 14);
   assert.equal(SHARED_LUT_STRIPS.length, 4);

@@ -1,6 +1,6 @@
 /**
  * Static Global Hub reference metadata (zero bundled rig JSONs).
- * Supports the 5 skills, 19 VFX filters/labels, 8 starter template specs,
+ * Supports the 4 skills, 19 VFX filters/labels, 8 starter template specs,
  * 14 action taxonomy descriptions, and 4 shared RGB LUT swatch strips.
  */
 
@@ -19,17 +19,10 @@ export interface HubSkillSpec {
 export const HUB_SKILLS: readonly HubSkillSpec[] = [
   {
     id: 'pxs-create',
-    descEn: 'End-to-end character creation & app integration from one prompt',
-    descZh: '一句话生成角色并集成进项目',
+    descEn: 'One-prompt creation & app integration, or step-by-step CLI authoring',
+    descZh: '一句话生成并接入项目，也支持分步 CLI 创作',
     promptEn: 'Use pxs-create to generate a 64px side-view adventurer with idle, run and attack actions and wire it into this web app.',
     promptZh: '用 pxs-create 帮我生成一个横版 64px 像素冒险者角色，含待机、跑动、攻击动作并接入当前网页项目。',
-  },
-  {
-    id: 'pxs-character-gen',
-    descEn: 'Step-by-step CLI pipeline for ref cards & rig pack',
-    descZh: '分步调用 CLI 生成参考卡与角色包',
-    promptEn: 'Use pxs-character-gen to build a studio_64_iso8 8-way swordsman via ref cards -> image gen -> rig pack.',
-    promptZh: '用 pxs-character-gen 按参考卡 -> 生图 -> rig pack 流程创建一个 studio_64_iso8 等距 8 向剑士。',
   },
   {
     id: 'pxs-action-create',
