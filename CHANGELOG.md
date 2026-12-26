@@ -1,6 +1,29 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.1.1] - 2026-12-26
+
+### Features
+
+- **pipeline,cli:** Add heroic_128 4K 2x4 opt-in, default transparent ref/nb3, and mixed dual-card telemetry fix ([`b0c34e4`](https://github.com/PXS-Lab/pxs-gen/commit/b0c34e4d0d6568e9f35300bb4b533c9340b840b0))
+- **pipeline,cli:** Add alpha-first NB3 extraction, honest telemetry, 8192px cap, and nb3 prompt settings ([`a5afb94`](https://github.com/PXS-Lab/pxs-gen/commit/a5afb946958bd8813e08ce6081776cdbebb7c713))
+- **studio:** Add transparent animated GIF89a export across workbench views ([#124](https://github.com/PXS-Lab/pxs-gen/pull/124)) ([`a8bb932`](https://github.com/PXS-Lab/pxs-gen/commit/a8bb932742f8dfe6d02d4f87e5dcf75353c46497))
+
+### Bug Fixes
+
+- **pipeline:** Align transparent cliCommand prompt, use -m flag, and round native alpha medians ([`9d4c8f2`](https://github.com/PXS-Lab/pxs-gen/commit/9d4c8f298fd64de37e77f73d6465f5d11555f325))
+- **studio:** Resolve MCP Studio workspace roots via roots/list and env fallback ([`9fcd11e`](https://github.com/PXS-Lab/pxs-gen/commit/9fcd11ee515da026312c0b8d5848da0cfb247159))
+
+### Performance
+
+- **studio:** Restore studio.html budget headroom via named UI exports and lossless inline VFX compaction ([`d20d6a1`](https://github.com/PXS-Lab/pxs-gen/commit/d20d6a19e3095edc4cb8a37145157db4039101ab))
+
+### Documentation
+
+- **skills,specs:** Default AGY image-generator to transparent RGBA PNG and document heroic_128 2x4 4K opt-in ([`769bb07`](https://github.com/PXS-Lab/pxs-gen/commit/769bb0748da72a304e6632d849700109678a3d75))
+- **skills,specs:** Align nb3 cliCommand spec and gemini-api CLI flags ([`65feb55`](https://github.com/PXS-Lab/pxs-gen/commit/65feb55282faee4023b6a6a5178af55bb450b11e))
+- **skills,specs:** Sync NB3 alpha-first extraction, dual-channel routing, and nb3 settings ([`9c0d2ab`](https://github.com/PXS-Lab/pxs-gen/commit/9c0d2ab56f101fe33e34fdc8d83776786c074a36))
+
 ## [0.1.0] - 2026-12-25
 
 ### Features
