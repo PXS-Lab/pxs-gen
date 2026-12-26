@@ -234,10 +234,11 @@ test('encodeTransparentGif emits valid GIF89a with NETSCAPE2.0 loop, GCE 0x09 tr
   assert.deepEqual(inf.gct[inf.frames[1]!.indices[2]!], [255, 0, 0]);
   assert.equal(inf.frames[1]!.indices[3], 0);
 
-  const onceBytes = encodeTransparentGif([{ rgba: f1, delayMs: 80 }], 2, 2, { loop: 'once' });
+  const onceBytes = encodeTransparentGif([{ rgba: f1, delayMs: 80 }, { rgba: f2, delayMs: 9999999 }], 2, 2, { loop: 'once' });
   const once = parseGif(onceBytes);
-  assert.equal(once.loopCount, 1);
+  assert.equal(once.loopCount, null, 'single-play omits NETSCAPE2.0 extension');
   assert.equal(once.frames[0]!.delayCs, 8);
+  assert.equal(once.frames[1]!.delayCs, 65535, 'delayCs clamped to uint16 max 65535');
 });
 
 test('encodeTransparentGif handles >255 opaque colors safely and survives LZW 4096 clear-code reset', () => {
@@ -285,6 +286,7 @@ test('encodeTransparentGif handles >255 opaque colors safely and survives LZW 40
 
 test('renderAnimatedGifBytes applies scale 1|2|4, flip, padding, unified outline, and validates inputs', () => {
   assert.throws(() => renderAnimatedGifBytes([], { frameDurationMs: 100 }), /No frames/);
+  assert.throws(() => renderAnimatedGifBytes([makeStubCanvas(0, 0)], { frameDurationMs: 100 }), /positive/);
   const noGetImageData: CanvasLike = {
     width: 1,
     height: 1,
@@ -292,7 +294,7 @@ test('renderAnimatedGifBytes applies scale 1|2|4, flip, padding, unified outline
   };
   assert.throws(() => renderAnimatedGifBytes([noGetImageData], { frameDurationMs: 100 }), /getImageData/);
 
-  // 2x2 red pixel on left, transparent on right; second frame 1x2 green to test padding
+  // 2x2 red pixel on left, transparent on right; second frame 1x2 green to test padding; third 0x0 frame skipped
   const f1 = makeStubCanvas(2, 2, new Uint8ClampedArray([
     255, 0, 0, 255,  0, 0, 0, 0,
     0, 0, 0, 0,      0, 0, 0, 0,
@@ -301,12 +303,18 @@ test('renderAnimatedGifBytes applies scale 1|2|4, flip, padding, unified outline
     0, 255, 0, 255,
     0, 0, 0, 0,
   ]));
+  const fZero = makeStubCanvas(0, 0);
 
-  const r1 = renderAnimatedGifBytes([f1, f2], { scale: 1, frameDurationMs: 5, createCanvas: (w, h) => makeStubCanvas(w, h) });
+  const r1 = renderAnimatedGifBytes([f1, f2, fZero], { scale: 1, frameDurationMs: 5, createCanvas: (w, h) => makeStubCanvas(w, h) });
   assert.equal(r1.width, 2);
   assert.equal(r1.height, 2);
   assert.equal(r1.delayMs, 20);
-  assert.equal(r1.frameCount, 2);
+  assert.equal(r1.frameCount, 3);
+  const d1 = parseGif(r1.bytes);
+  assert.deepEqual(d1.gct[d1.frames[1]!.indices[0]!], [0, 255, 0], 'padded frame keeps top-left green');
+  assert.equal(d1.frames[1]!.indices[1], 0, 'padded column is transparent index 0');
+  assert.equal(d1.frames[1]!.indices[3], 0, 'padded bottom-right is transparent index 0');
+  assert.ok(d1.frames[2]!.indices.every((idx) => idx === 0), '0x0 frame stays fully transparent');
 
   const r2 = renderAnimatedGifBytes([f1], { scale: 2, frameDurationMs: 100, createCanvas: (w, h) => makeStubCanvas(w, h) });
   const d2 = parseGif(r2.bytes);

@@ -185,16 +185,17 @@ export function encodeTransparentGif(
     out.push(palR[i] ?? 0, palG[i] ?? 0, palB[i] ?? 0);
   }
 
-  const loopCount = options.loop === 'once' ? 1 : 0;
-  // NETSCAPE2.0 application extension
-  out.push(
-    0x21, 0xff, 0x0b,
-    0x4e, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2e, 0x30,
-    0x03, 0x01, loopCount & 255, (loopCount >> 8) & 255, 0x00,
-  );
+  if (options.loop !== 'once') {
+    // NETSCAPE2.0 application extension (omitted for single-play per Netscape spec).
+    out.push(
+      0x21, 0xff, 0x0b,
+      0x4e, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2e, 0x30,
+      0x03, 0x01, 0x00, 0x00, 0x00,
+    );
+  }
 
   for (let fi = 0; fi < frames.length; fi++) {
-    const delayCs = Math.max(2, Math.round(frames[fi]!.delayMs / 10));
+    const delayCs = Math.min(65535, Math.max(2, Math.round(frames[fi]!.delayMs / 10)));
     // GCE: disposal=2 (restore to background) | transparent flag=1 => 0x09, transparent index=0
     out.push(0x21, 0xf9, 0x04, 0x09, delayCs & 255, (delayCs >> 8) & 255, 0x00, 0x00);
     out.push(0x2c, 0, 0, 0, 0, w & 255, (w >> 8) & 255, h & 255, (h >> 8) & 255, 0x00);
@@ -224,20 +225,22 @@ export function renderAnimatedGifBytes(
     : frames;
   const frameW = Math.max(...processed.map((f) => f.width));
   const frameH = Math.max(...processed.map((f) => f.height));
+  if (frameW <= 0 || frameH <= 0) throw new Error('GIF frame dimensions must be positive');
   const outW = frameW * scale;
   const outH = frameH * scale;
   const delayMs = Math.max(20, Math.round(options.frameDurationMs));
   const flipped = Boolean(options.flipped);
 
   const gifFrames: GifFrameInput[] = processed.map((frame) => {
+    const fw = frame.width;
+    const fh = frame.height;
+    const rgba = new Uint8Array(outW * outH * 4);
+    if (fw <= 0 || fh <= 0) return { rgba, delayMs };
     const ctx = frame.getContext('2d');
     if (!ctx || typeof ctx.getImageData !== 'function') {
       throw new Error('2D canvas getImageData is unavailable for GIF export');
     }
-    const fw = frame.width;
-    const fh = frame.height;
     const src = ctx.getImageData(0, 0, fw, fh).data;
-    const rgba = new Uint8Array(outW * outH * 4);
     for (let dy = 0; dy < outH; dy++) {
       const uy = Math.floor(dy / scale);
       if (uy >= fh) continue;

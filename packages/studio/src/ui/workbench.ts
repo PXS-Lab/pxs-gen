@@ -671,11 +671,12 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
         };
         draw(0);
         if (!reduced() && frames.length > 1 && typeof requestAnimationFrame === 'function') {
-          let t0 = 0;
+          let t0 = 0, lastIdx = 0;
           const tick = (ts: number) => {
             if (!exportOpen || exportFormat !== 'gif' || !player) { expRaf = 0; return; }
             if (!t0) t0 = ts;
-            draw(Math.floor(Math.max(0, ts - t0) / delayMs) % frames.length);
+            const idx = Math.floor(Math.max(0, ts - t0) / delayMs) % frames.length;
+            if (idx !== lastIdx) { lastIdx = idx; draw(idx); }
             expRaf = requestAnimationFrame(tick);
           };
           expRaf = requestAnimationFrame(tick);
