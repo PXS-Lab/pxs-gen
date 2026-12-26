@@ -436,6 +436,7 @@ interface StubContext {
   clearRect: () => void;
   drawImage: (source: StubElement, dx: number, dy: number, dw: number, dh: number) => void;
   createImageData: (width: number, height: number) => ImageData;
+  getImageData: (sx: number, sy: number, sw: number, sh: number) => ImageData;
   putImageData: (image: ImageData) => void;
   save: () => void;
   restore: () => void;
@@ -466,10 +467,13 @@ class StubElement {
   classList = new StubClassList();
   scrollWidth = 360;
   scrollHeight = 240;
-  draws: Array<{ source: StubElement; dx: number; dy: number; dw: number; dh: number }> = [];
+  draws: Array<{ source: StubElement; dx: number; dy: number, dw: number; dh: number }> = [];
   ops: string[] = [];
   lastSource: StubElement | null = null;
   imageData: ImageData | null = null;
+  href = '';
+  download = '';
+  onClick: (() => void) | null = null;
   private ctx: StubContext | null = null;
 
   constructor(tag: string, id = '') {
@@ -502,6 +506,19 @@ class StubElement {
   }
 
   focus(): void {}
+
+  click(): void {
+    if (this.onClick) this.onClick();
+    this.dispatch('click', {});
+  }
+
+  remove(): void {
+    if (this.parentNode) {
+      const idx = this.parentNode.children.indexOf(this);
+      if (idx !== -1) this.parentNode.children.splice(idx, 1);
+      this.parentNode = null;
+    }
+  }
 
   addEventListener(type: string, listener: (event: unknown) => void): void {
     const list = this.listeners.get(type) || [];
@@ -553,6 +570,23 @@ class StubElement {
         createImageData(width: number, height: number) {
           return { width, height, data: new Uint8ClampedArray(width * height * 4) } as ImageData;
         },
+        getImageData(sx: number, sy: number, sw: number, sh: number) {
+          const out = new Uint8ClampedArray(sw * sh * 4);
+          const src = canvas.imageData;
+          if (src) {
+            for (let y = 0; y < sh; y++) {
+              for (let x = 0; x < sw; x++) {
+                const sIdx = ((sy + y) * src.width + (sx + x)) * 4;
+                const dIdx = (y * sw + x) * 4;
+                out[dIdx] = src.data[sIdx] ?? 0;
+                out[dIdx + 1] = src.data[sIdx + 1] ?? 0;
+                out[dIdx + 2] = src.data[sIdx + 2] ?? 0;
+                out[dIdx + 3] = src.data[sIdx + 3] ?? 0;
+              }
+            }
+          }
+          return { width: sw, height: sh, data: out } as ImageData;
+        },
         putImageData(image: ImageData) {
           canvas.imageData = image;
         },
@@ -601,6 +635,7 @@ interface Harness {
   posted: Array<{ message: PostedMessage; at: number }>;
   requests: Array<{ method: string; params: Record<string, unknown> }>;
   clipboard: string[];
+  downloads: Array<{ href: string; download: string }>;
   scriptStartedAt: number;
   deliver: (data: unknown) => void;
   dispatchKey: (key: string, init?: Record<string, unknown>) => void;
@@ -651,6 +686,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
     if (!voidTags[tag] && !attrs.trimEnd().endsWith('/')) stack.push(element);
   }
 
+  const downloads: Array<{ href: string; download: string }> = [];
   const document = {
     documentElement: new StubElement('html'),
     body: new StubElement('body'),
@@ -658,7 +694,13 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
       return elements.get(id) || null;
     },
     createElement(tag: string): StubElement {
-      return new StubElement(tag);
+      const el = new StubElement(tag);
+      if (tag.toLowerCase() === 'a') {
+        el.onClick = () => {
+          downloads.push({ href: el.href, download: el.download });
+        };
+      }
+      return el;
     },
   };
 
@@ -834,6 +876,7 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
     posted,
     requests,
     clipboard,
+    downloads,
     scriptStartedAt,
     deliver,
     dispatchKey,
@@ -5561,4 +5604,111 @@ test('L3 QC: player renders persisted rig.slotOverrides (slots, items, vfx) with
   if (!vfxBtn.hidden && wasVfxOn) {
     assert.equal(el.get('vfx-toggle')!.getAttribute('aria-pressed'), 'true', 'reloadRig preserves showVfx');
   }
+});
+
+test('W17 transparent GIF export toggle, preview RAF lifecycle, alpha backdrop, and GIF89a download in studio & file-viewer', async () => {
+  const rig = loadRig(SIDE_CHIBI_RIG_PATH);
+  let returnEmptyRig = false;
+  const runChecks = async (harness: Harness, label: string, testClearRig: boolean) => {
+    const el = harness.elements;
+    const fmtPng = el.get('export-fmt-png')!;
+    const fmtGif = el.get('export-fmt-gif')!;
+    const stage = el.get('export-stage')!;
+    const meta = el.get('export-meta')!;
+    const dl = el.get('export-download')!;
+
+    // Open export modal in default PNG mode.
+    el.get('rail-export')!.dispatch('click');
+    assert.equal(el.get('export-modal')!.hidden, false, `${label}: export modal open`);
+    assert.equal(fmtPng.getAttribute('aria-pressed'), 'true', `${label}: default PNG selected`);
+    assert.equal(fmtGif.getAttribute('aria-pressed'), 'false', `${label}: GIF unselected`);
+    assert.match(meta.textContent, /@ 2×$/, `${label}: PNG meta format`);
+
+    // Pause background rig player so we can isolate GIF preview RAF count cleanly.
+    el.get('play')!.dispatch('click');
+    harness.flushRaf(1);
+    const baseRaf = harness.rafPending();
+
+    // Switch to GIF mode -> alpha backdrop, preview RAF starts, meta shows delay ms.
+    fmtGif.dispatch('click');
+    assert.equal(fmtGif.getAttribute('aria-pressed'), 'true', `${label}: GIF pressed`);
+    assert.equal(fmtPng.getAttribute('aria-pressed'), 'false', `${label}: PNG unpressed`);
+    assert.equal(stage.getAttribute('data-backdrop'), 'alpha', `${label}: alpha checkerboard backdrop in GIF mode`);
+    assert.match(meta.textContent, /@ 2× · \d+ms$/, `${label}: GIF meta shows scale and delay`);
+    assert.ok(harness.rafPending() > baseRaf, `${label}: GIF preview schedules RAF`);
+
+    // Scale 1x / 2x / 4x update GIF dimensions & keep download working.
+    el.get('export-scale-1')!.dispatch('click');
+    assert.match(meta.textContent, /@ 1× · \d+ms$/, `${label}: GIF 1x meta`);
+    dl.dispatch('click');
+    assert.equal(harness.downloads.length, 1, `${label}: GIF download emits anchor click`);
+    const entry = harness.downloads[0]!;
+    assert.ok(entry.download.endsWith('-1x.gif'), `${label}: filename ends with -1x.gif (got ${entry.download})`);
+    assert.ok(entry.href.startsWith('data:image/gif;base64,'), `${label}: data URL mime is image/gif`);
+    const raw = Buffer.from(entry.href.slice('data:image/gif;base64,'.length), 'base64');
+    assert.equal(raw.subarray(0, 6).toString('ascii'), 'GIF89a', `${label}: GIF89a header`);
+    assert.equal(raw[raw.length - 1], 0x3b, `${label}: GIF trailer`);
+    assert.ok(raw.includes(Buffer.from('NETSCAPE2.0', 'ascii')), `${label}: NETSCAPE2.0 extension present`);
+
+    el.get('export-scale-4')!.dispatch('click');
+    assert.match(meta.textContent, /@ 4× · \d+ms$/, `${label}: GIF 4x meta`);
+
+    // Switch back to PNG stops GIF preview RAF and restores stage backdrop.
+    fmtPng.dispatch('click');
+    assert.equal(harness.rafPending(), baseRaf, `${label}: switching to PNG stops GIF preview RAF`);
+    assert.notEqual(stage.getAttribute('data-backdrop'), 'alpha', `${label}: PNG restores non-alpha backdrop`);
+
+    // Re-enter GIF mode, close with Escape -> RAF stops (flush single-shot sizeRaf in file-viewer).
+    const expCanvas = el.get('export-canvas')!;
+    fmtGif.dispatch('click');
+    assert.ok(harness.rafPending() > baseRaf, `${label}: GIF preview RAF restarts`);
+    harness.dispatchKey('Escape');
+    assert.equal(el.get('export-modal')!.hidden, true, `${label}: Escape closes modal`);
+    const drawsAfterEsc = expCanvas.draws.length;
+    harness.flushRaf(2);
+    assert.equal(harness.rafPending(), baseRaf, `${label}: Escape stops GIF preview RAF`);
+    assert.equal(expCanvas.draws.length, drawsAfterEsc, `${label}: Escape stops GIF preview draws`);
+
+    // Re-open (stays in GIF mode) and close via close button -> RAF stops.
+    el.get('rail-export')!.dispatch('click');
+    assert.ok(harness.rafPending() > baseRaf, `${label}: re-open GIF starts RAF`);
+    el.get('export-close')!.dispatch('click');
+    const drawsAfterClose = expCanvas.draws.length;
+    harness.flushRaf(2);
+    assert.equal(harness.rafPending(), baseRaf, `${label}: close button stops GIF preview RAF`);
+    assert.equal(expCanvas.draws.length, drawsAfterClose, `${label}: close button stops GIF preview draws`);
+
+    if (testClearRig) {
+      el.get('rail-export')!.dispatch('click');
+      assert.ok(harness.rafPending() > baseRaf, `${label}: GIF RAF active before clearRig`);
+      returnEmptyRig = true;
+      el.get('rig-switcher-btn')!.dispatch('click');
+      const buttons = el.get('rig-switcher-menu')!.children.filter((c) => c.tagName === 'BUTTON');
+      buttons[buttons.length - 1]!.dispatch('click');
+      await harness.flush();
+      assert.equal(el.get('export-modal')!.hidden, true, `${label}: clearRig closes modal`);
+      const drawsAfterClear = expCanvas.draws.length;
+      harness.flushRaf(2);
+      assert.equal(harness.rafPending(), baseRaf, `${label}: clearRig stops GIF preview RAF`);
+      assert.equal(expCanvas.draws.length, drawsAfterClear, `${label}: clearRig stops GIF preview draws`);
+    }
+  };
+
+  const fv = await runFileViewer({ rig, hostContext: { locale: 'en-US', theme: 'dark' }, innerWidth: 720 });
+  await runChecks(fv, 'file-viewer', false);
+
+  const st = await runStudio({
+    rig,
+    builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi' }, { id: 'bad', label: 'Bad' }],
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane', locale: 'en-US', theme: 'dark' },
+    innerWidth: 760,
+    onRequest: (method, params) => {
+      if (returnEmptyRig && method === 'tools/call' && params.name === 'pxs_read_rig') {
+        return { result: { content: [{ type: 'text', text: 'ok' }], structuredContent: { rig: { schemaVersion: 'pxs-rig-character/1', actions: {} } } } };
+      }
+      return undefined;
+    },
+  });
+  await runChecks(st, 'studio', true);
 });
