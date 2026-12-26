@@ -34,7 +34,7 @@ Your directory now contains `package.json`, `package-lock.json`, and `node_modul
 List the 8 built-in starters.
 
 ```bash
-npx -y @pxs-gen/cli@next rig starter --list
+npx -y @pxs-gen/cli rig starter --list
 ```
 
 You should see a JSON array listing `side_chibi_64_mvp`, `cozy_48_pilot`, `studio_64_pilot`, `cozy_48_iso8`, `studio_64_iso8`, `chibi_32_iso8`, `heroic_128_pilot`, and `quad_pet_64_shiba`.
@@ -42,7 +42,7 @@ You should see a JSON array listing `side_chibi_64_mvp`, `cozy_48_pilot`, `studi
 Export `side_chibi_64_mvp` along with the bundled VFX bank.
 
 ```bash
-npx -y @pxs-gen/cli@next rig starter --id side_chibi_64_mvp --out public/rigs/side_chibi_64_mvp --with-vfx
+npx -y @pxs-gen/cli rig starter --id side_chibi_64_mvp --out public/rigs/side_chibi_64_mvp --with-vfx
 ```
 
 Check the output directory. You should see `public/rigs/side_chibi_64_mvp/rig.json` and `public/rigs/side_chibi_64_mvp/vfx-bank.json`. The starter uses the `pxs-rig-character/1` JSON format, which is identical to `.pxsrig` and `.rig.json`.
@@ -52,7 +52,7 @@ Check the output directory. You should see `public/rigs/side_chibi_64_mvp/rig.js
 Read the bundle inventory before writing HTML so you only reference action and gear names that exist.
 
 ```bash
-npx -y @pxs-gen/cli@next rig inspect public/rigs/side_chibi_64_mvp/rig.json
+npx -y @pxs-gen/cli rig inspect public/rigs/side_chibi_64_mvp/rig.json
 ```
 
 You should see JSON describing `cell: 64`, `defaultOutfit: "adventurer_tunic"`, 14 entries in `actions`, `directions.all: ["R", "L"]`, `weapons: ["spirit_grimoire"]`, `palettes: ["original", "ember", "frost", "forest"]`, and a ready-to-paste `snippet` object.
@@ -120,7 +120,7 @@ Open `http://127.0.0.1:4180/public/` in your browser. You should see the `side_c
 Stop the HTTP server with `Ctrl+C`, then open the exported bundle in the loopback PXS Studio (Pixel Atelier v2), served from `packages/studio/`.
 
 ```bash
-npx -y @pxs-gen/cli@next preview --bundle public/rigs/side_chibi_64_mvp/rig.json
+npx -y @pxs-gen/cli preview --bundle public/rigs/side_chibi_64_mvp/rig.json
 ```
 
 The command prints `http://127.0.0.1:4173/`. Open that URL in your browser. You should see your character selected by default ahead of the 8 built-in demos inside the unified Pixel Atelier v2 Spatial Canvas Workbench, with the **Appearance** panel (palette, outfit, weapon, headgear, VFX), backdrop and zoom controls, playback transport bar, and the right tool rail for **Shared VFX Library**, **Socket & Layer Tweak**, **Onion Skin**, **Inspect Overlay**, and **PNG Export**.

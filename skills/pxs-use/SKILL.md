@@ -15,7 +15,7 @@ Read this file top to bottom, then open a reference only when a step names it:
 - `../pxs-character-export/SKILL.md` — PNG, GIF, sprite-sheet and engine-metadata export of the same bundle.
 - `../pxs-create/references/advanced-cli-and-layered.md` — `pxs-gen rig pack --base` incremental adds and the optional `layered` (`extract` + `rig compile`) path.
 
-Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. The runtime package follows the same rule: `pxs-gen@next` under the `next` dist-tag, `pxs-gen` at GA. Node `>= 22.18.0` is required, and every command runs from the project root.
+Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli`, plain `pxs-gen` when installed globally, or `node packages/cli/src/bin.ts` in a checkout. The runtime package is `pxs-gen`. Node `>= 22.18.0` is required, and every command runs from the project root.
 
 This skill generates no images. There is no image channel and no API key: every input is either an existing bundle or a bundled starter exported by `rig starter`.
 
@@ -41,7 +41,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
    | Node, CLI, server-side renderer | `createRigPlayer(bundle, options?)` | Zero DOM; `step(dtMs)` then `renderFrame()` |
    | Game loop, Phaser, PixiJS | `createRigPlayer` + `drawRigFrame` or `<pxs-rig>` | See `references/game-loop-and-engines.md` |
 
-   - Install once: `npm install pxs-gen@next` (plain `pxs-gen` at GA). Three entry points exist: `pxs-gen` (runtime plus Canvas 2D adapter), `pxs-gen/runtime` (headless), `pxs-gen/render-canvas2d` (browser adapter). All three are Node/SSR import-safe; `mountRig` and `definePxsRig()` need a DOM at call time.
+   - Install once: `npm install pxs-gen`. Three entry points exist: `pxs-gen` (runtime plus Canvas 2D adapter), `pxs-gen/runtime` (headless), `pxs-gen/render-canvas2d` (browser adapter). All three are Node/SSR import-safe; `mountRig` and `definePxsRig()` need a DOM at call time.
    - Static layout: copy the bundle to `public/rigs/<charId>/rig.json` (or `.pxsrig`) and, when the bundle's actions carry `vfxRefs` or VFX is wanted, write the bank with `pxs-gen rig vfx-bank --out public/vfx/vfx-bank.json`. `src`, `vfx-src` and `loadRig` URLs are root-relative and must match.
 4. **Preview.** Done when the user has seen the default outfit animate and every action listed by `rig inspect` play.
    - AGY Desktop App native MCP App (preferred when the plugin's `studio` MCP server is connected):

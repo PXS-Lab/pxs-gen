@@ -7,7 +7,7 @@
 运行 `preview` 启动监听 `127.0.0.1:4173` 的本地 Pixel Atelier v2 服务器。
 
 ```bash
-npx -y @pxs-gen/cli@next preview
+npx -y @pxs-gen/cli preview
 ```
 
 通过 `--port <n>` 修改端口。服务器仅绑定 `127.0.0.1`，对非本地 `Host`、`Origin`、跨站请求、符号链接以及超过 `10 MiB` 的载荷予以拒绝。
@@ -17,7 +17,7 @@ npx -y @pxs-gen/cli@next preview
 通过 `--bundle` 指定主角色包，通过 `--dir` 扫描目录（根目录及其下一级子目录）中的 `rig.json`、`*.rig.json` 和 `*.pxsrig`。
 
 ```bash
-npx -y @pxs-gen/cli@next preview --bundle ./rigs/hero.pxsrig --dir ./rigs
+npx -y @pxs-gen/cli preview --bundle ./rigs/hero.pxsrig --dir ./rigs
 ```
 
 服务器通过 `/api/rigs` 和 `/api/rigs/<id>` 提供用户角色，把主 `--bundle` 默认排在 8 套内置示例之前，并以 `Content-Type: application/json; charset=utf-8` 返回 `.pxsrig` 文件。
@@ -40,7 +40,7 @@ CLI `preview` 渲染与 AGY Desktop App MCP App 相同的空间画布工作台�
 传入 `--slots-file <path>` 即可开启经校验的回环写入。
 
 ```bash
-npx -y @pxs-gen/cli@next preview --bundle ./rigs/hero.pxsrig --slots-file ./rigs/hero.slots.json
+npx -y @pxs-gen/cli preview --bundle ./rigs/hero.pxsrig --slots-file ./rigs/hero.slots.json
 ```
 
 父目录必须已存在，目标路径不能是符号链接或目录。Studio 使用 `?rig=<rig-id>` 在 `/api/slots` 中按角色保存为 `pxs-slot-overrides-store/1`（上限 `1 MiB`）。不带 `?rig=` 时保存为普通 `pxs-slot-overrides/1` JSON（`PUT` 请求体上限 `64 KiB`）。在 AGY Desktop App MCP App 中，点击「保存」会通过 `pxs_save_rig_overrides`（工作台）或 `resources/write`（`.pxsrig` 文件查看器）直接写回工作区文件，并提供 SHA-256 或重读冲突恢复。安全契约详见《[Antigravity 插件](./antigravity-plugin.md)》。
@@ -60,7 +60,7 @@ npx -y @pxs-gen/cli@next preview --bundle ./rigs/hero.pxsrig --slots-file ./rigs
 当环境无法监听本地端口，或需要在 AGY Auxiliary Pane 中预览角色时，可导出单个自包含的 Pixel Atelier v2 HTML 文件。
 
 ```bash
-npx -y @pxs-gen/cli@next preview --bundle ./rigs/hero.pxsrig --out-html ./hero-preview.html --with-default-vfx --title "Hero preview"
+npx -y @pxs-gen/cli preview --bundle ./rigs/hero.pxsrig --out-html ./hero-preview.html --with-default-vfx --title "Hero preview"
 ```
 
 使用 `--vfx <vfx-bank.json>` 代替 `--with-default-vfx` 可嵌入自定义 VFX 库。输出文件基于 `packages/studio/dist/standalone-template.html` 构建，内置 Pixel Atelier v2 播放器、角色包和可选 VFX 库，不发出任何外部请求。不要将 `--out-html`、`--vfx`、`--with-default-vfx` 或 `--title` 与 `--port`、`--dist`、`--slots-file`、`--dir` 混用。

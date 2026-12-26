@@ -8,7 +8,7 @@
 
 ```bash
 npm install pxs-gen
-npx -y @pxs-gen/cli@next rig inspect public/rigs/side_chibi_64_mvp/rig.json
+npx -y @pxs-gen/cli rig inspect public/rigs/side_chibi_64_mvp/rig.json
 ```
 
 `pxs-gen`、`pxs-gen/runtime` 和 `pxs-gen/render-canvas2d` 这 3 个入口都可以在 Node.js 和 SSR 中安全导入，模块求值阶段不会访问 DOM 全局对象。只有调用 `mountRig` 或 `definePxsRig()` 时才需要浏览器 DOM。

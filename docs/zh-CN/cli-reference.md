@@ -1,6 +1,6 @@
 # CLI 参考
 
-本参考文档覆盖 `@pxs-gen/cli` 发布的 `pxs-gen` 命令行工具。可通过 `npx -y @pxs-gen/cli@next <command>` 运行，也可全局安装 `@pxs-gen/cli`。所有加载角色包的命令都等价接受 `.json`、`.rig.json` 和 `.pxsrig` 格式的 UTF-8 `pxs-rig-character/1` JSON。
+本参考文档覆盖 `@pxs-gen/cli` 发布的 `pxs-gen` 命令行工具。可通过 `npx -y @pxs-gen/cli <command>` 运行，也可全局安装 `@pxs-gen/cli`。所有加载角色包的命令都等价接受 `.json`、`.rig.json` 和 `.pxsrig` 格式的 UTF-8 `pxs-rig-character/1` JSON。
 
 执行成功时，`preview` 向 stdout 输出回环 URL（服务器模式）或 `{ out, bytes, title }` JSON（`--out-html` 模式），其余命令输出规范 JSON。执行失败时，CLI 向 stderr 输出 `{ code, message, details }` JSON。
 

@@ -4,8 +4,8 @@
 
 <p align="center">
   <a href="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/PXS-Lab/pxs-gen/ci.yml?branch=main&style=flat-square&label=CI&logo=githubactions&logoColor=white" /></a>
-  <a href="https://www.npmjs.com/package/pxs-gen"><img alt="pxs-gen npm next" src="https://img.shields.io/npm/v/pxs-gen/next?style=flat-square&label=pxs-gen&logo=npm&logoColor=white&color=d99b42" /></a>
-  <a href="https://www.npmjs.com/package/@pxs-gen/cli"><img alt="@pxs-gen/cli npm next" src="https://img.shields.io/npm/v/%40pxs-gen%2Fcli/next?style=flat-square&label=%40pxs-gen%2Fcli&logo=npm&logoColor=white&color=4f86c6" /></a>
+  <a href="https://www.npmjs.com/package/pxs-gen"><img alt="pxs-gen npm" src="https://img.shields.io/npm/v/pxs-gen?style=flat-square&label=pxs-gen&logo=npm&logoColor=white&color=d99b42" /></a>
+  <a href="https://www.npmjs.com/package/@pxs-gen/cli"><img alt="@pxs-gen/cli npm" src="https://img.shields.io/npm/v/%40pxs-gen%2Fcli?style=flat-square&label=%40pxs-gen%2Fcli&logo=npm&logoColor=white&color=4f86c6" /></a>
   <img alt="pnpm 12" src="https://img.shields.io/badge/pnpm-12-f69220?style=flat-square&logo=pnpm&logoColor=white" />
   <a href="./LICENSE"><img alt="License MIT / CC0-1.0" src="https://img.shields.io/badge/license-MIT%20%2F%20CC0--1.0-6e7681?style=flat-square" /></a>
 </p>
@@ -76,9 +76,9 @@ Use the npm packages directly without Antigravity.
 
 ```bash
 npm install pxs-gen
-npx -y @pxs-gen/cli@next rig starter --list
-npx -y @pxs-gen/cli@next rig starter --id side_chibi_64_mvp --out public/rigs/side_chibi_64_mvp --with-vfx
-npx -y @pxs-gen/cli@next rig inspect public/rigs/side_chibi_64_mvp/rig.json
+npx -y @pxs-gen/cli rig starter --list
+npx -y @pxs-gen/cli rig starter --id side_chibi_64_mvp --out public/rigs/side_chibi_64_mvp --with-vfx
+npx -y @pxs-gen/cli rig inspect public/rigs/side_chibi_64_mvp/rig.json
 ```
 
 Render the bundle with `<pxs-rig>` after registering the custom element once.
@@ -104,8 +104,8 @@ rig.player.setLoadout({ weapon_float: 'spirit_grimoire' });
 Without an MCP App host, run the loopback Pixel Atelier v2 Studio or emit a portless HTML preview, both built from `packages/studio/`.
 
 ```bash
-npx -y @pxs-gen/cli@next preview --bundle rig.json --dir ./rigs
-npx -y @pxs-gen/cli@next preview --bundle rig.json --out-html preview.html --with-default-vfx
+npx -y @pxs-gen/cli preview --bundle rig.json --dir ./rigs
+npx -y @pxs-gen/cli preview --bundle rig.json --out-html preview.html --with-default-vfx
 ```
 
 Follow the step-by-step tutorial in [Getting started](./docs/getting-started.md). `.pxsrig`, `.json`, and `.rig.json` files contain the same UTF-8 `pxs-rig-character/1` JSON.

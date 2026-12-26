@@ -8,7 +8,7 @@ Install `pxs-gen` and inspect your bundle to confirm valid action IDs, direction
 
 ```bash
 npm install pxs-gen
-npx -y @pxs-gen/cli@next rig inspect public/rigs/side_chibi_64_mvp/rig.json
+npx -y @pxs-gen/cli rig inspect public/rigs/side_chibi_64_mvp/rig.json
 ```
 
 All three entry points (`pxs-gen`, `pxs-gen/runtime`, and `pxs-gen/render-canvas2d`) are safe to import in Node.js and SSR because module evaluation touches no DOM globals. `mountRig` and `definePxsRig()` require a browser DOM only when called.

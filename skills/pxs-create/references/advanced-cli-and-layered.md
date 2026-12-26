@@ -2,7 +2,7 @@
 
 Open from `../SKILL.md` step 5 when you need incremental bundle updates, codec transcoding, bundle inspection details, transparent gear cutouts, or the optional `layered` (`pxs-gen extract` + `pxs-gen rig compile`) path.
 
-Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. Node `>= 22.18.0` is required; run every command from the project root.
+Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli`, plain `pxs-gen` when installed globally, or `node packages/cli/src/bin.ts` in a checkout. The runtime package is `pxs-gen`. Node `>= 22.18.0` is required; run every command from the project root.
 
 ## Dual compatibility and zero-image starters
 
@@ -23,6 +23,7 @@ Rules:
 - `--id` and `--profile` default to the base bundle's values.
 - The base bundle must use `composition: 'complete'` with zero `hairLayers`.
 - On a multi-outfit base, pass `--outfit-id <id>` to select the target outfit.
+- On a new bundle without `--base`, `--outfit-id` defaults to `outfit`, `--outfit-label` defaults to the id, and omitting both leaves the bundle without an outfit.
 - Adding a new outfit requires an `--action <spec>` for every action already in the bundle.
 - Single-card and dual-card `<spec>` forms cannot be mixed across directions of one action; canonical directions only are accepted (mirrored directions are produced at playback).
 

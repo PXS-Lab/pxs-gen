@@ -121,13 +121,13 @@ Create a side-scroller pixel character and integrate it into my game page
 启动包含主角色和可选目录的回环 PXS Studio 服务器。
 
 ```bash
-npx -y @pxs-gen/cli@next preview --bundle path/to/rig.json --dir path/to/rigs
+npx -y @pxs-gen/cli preview --bundle path/to/rig.json --dir path/to/rigs
 ```
 
 或者生成不占端口、无外部网络请求的单文件交互式 HTML 预览。
 
 ```bash
-npx -y @pxs-gen/cli@next preview --bundle path/to/rig.json --out-html preview.html --with-default-vfx
+npx -y @pxs-gen/cli preview --bundle path/to/rig.json --out-html preview.html --with-default-vfx
 ```
 
 不要把 `--out-html` 相关参数（`--vfx`、`--with-default-vfx`、`--title`）与服务器参数（`--port`、`--dist`、`--slots-file`、`--dir`）混用。更多预览选项见《[Character Studio](./character-studio.md)》。
