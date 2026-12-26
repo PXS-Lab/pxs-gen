@@ -15,7 +15,7 @@ Open `../pxs-action-create/SKILL.md` when an action needs a custom `pxs-action/1
 
 Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. The runtime package follows the same rule: `pxs-gen@next` under the `next` dist-tag, `pxs-gen` at GA. Node `>= 22.18.0` is required; run every command from the project root.
 
-Image channel (dual-channel routing): the AGY built-in `image-generator` (Nano Banana, zero API key, typically ~`1344x756` opaque RGB) is the default. When `gemini-api` CLI (`gemini-nano-banana-3` `v1beta`) is available, run `settings.nb3.cliCommand` inside `prompts.json` for lossless `image/png`, `thinking_level=high` (`medium` for `ref1`), `input_resolution=ultra_high`, `2K`/`4K`, optional `--background transparent`, and pass `previous_interaction_id` for `ref1` iterations. Mode B (the user generates the image in a chat UI and uploads it) is the fallback. Every channel is fed the prompts that `pxs-gen ref` writes to `prompts.json`.
+Image channel (dual-channel routing): the AGY built-in `image-generator` (Nano Banana, zero API key, typically ~`1344x756` opaque RGB) is the default. When `gemini-api` CLI (`gemini-nano-banana-3` `v1beta`) is available, run `settings.nb3.cliCommand` inside `prompts.json` for lossless `image/png`, `--thinking-level high` (`--thinking-level medium` for `ref1`), `--input-resolution ultra_high`, `2K`/`4K`, optional `--background transparent`, and pass `--previous-interaction-id` for `ref1` iterations. Mode B (the user generates the image in a chat UI and uploads it) is the fallback. Every channel is fed the prompts that `pxs-gen ref` writes to `prompts.json`.
 
 ## Workflow
 
