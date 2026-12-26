@@ -538,8 +538,12 @@ test('parseRigPackSpecs and buildRigPack reject malformed specs, unknown actions
       /dual-card action spec .* is only supported for heroic_128 and heroic_128_iso8/,
     );
     assert.throws(
-      () => parseRigPackSpecs(['walk:S=h0.png', 'walk:E=h0.png', 'walk:N=h0.png'], 'heroic_128', resolvePath),
+      () => parseRigPackSpecs(['walk:R=side.png'], 'side_chibi_64', resolvePath),
       /requires a multi-direction 2x4 profile/,
+    );
+    assert.throws(
+      () => parseRigPackSpecs(['walk:S=h0.png', 'walk:E=h0.png,h0.png', 'walk:N=h0.png'], 'heroic_128', resolvePath),
+      /action "walk" mixes single-card and dual-card specs/,
     );
     const validActions = parseRigPackSpecs(['idle=side.png'], 'side_chibi_64', resolvePath);
     await assert.rejects(
@@ -564,5 +568,69 @@ test('parseRigPackSpecs and buildRigPack reject malformed specs, unknown actions
       }),
       /outfit id must be a non-empty string/,
     );
+  });
+});
+
+test('buildRigPack compiles heroic_128 and heroic_128_iso8 single-card 2x4 sheets', async () => {
+  const makeHeroic2x4Sheet = (colors: readonly RgbTuple[]): Buffer => {
+    const cfg = ARCH_GRID_2X4.heroic_128;
+    const [gw, gh] = cfg.grid;
+    const scale = 4;
+    const width = gw * scale;
+    const height = gh * scale;
+    const rgba = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) rgba.set(MAGENTA, i * 4);
+    const fill = (x0: number, y0: number, x1: number, y1: number, color: RgbTuple): void => {
+      for (let vy = y0; vy <= y1; vy += 1) {
+        for (let vx = x0; vx <= x1; vx += 1) {
+          for (let y = vy * scale; y < (vy + 1) * scale; y += 1) {
+            for (let x = vx * scale; x < (vx + 1) * scale; x += 1) {
+              rgba.set([color[0], color[1], color[2], 255], (y * width + x) * 4);
+            }
+          }
+        }
+      }
+    };
+    for (let f = 0; f < 8; f += 1) {
+      const r = Math.floor(f / 4);
+      const c = f % 4;
+      const cx = cfg.centers[c]!;
+      const bottom = cfg.row_base_y[r]!;
+      fill(cx - 8, bottom - 24, cx + 7, bottom - 1, colors[f % colors.length]!);
+    }
+    return Buffer.from(encodePng(width, height, rgba));
+  };
+
+  await withTemp('pxs-rig-pack-heroic-2x4-', async (root) => {
+    const sheetPath = join(root, 'heroic_2x4.png');
+    await writeFile(sheetPath, makeHeroic2x4Sheet([
+      [60, 140, 220], [220, 180, 60], [60, 200, 120], [180, 100, 60],
+      [90, 110, 210], [200, 150, 90], [80, 180, 160], [160, 120, 80],
+    ]));
+    const resolvePath = (path: string): string => join(root, path);
+
+    for (const [profile, canonical] of [
+      ['heroic_128', ['S', 'E', 'N']],
+      ['heroic_128_iso8', ['S', 'SE', 'E', 'NE', 'N']],
+    ] as const) {
+      const specs = canonical.map((dir) => `walk:${dir}=heroic_2x4.png`);
+      const actions = parseRigPackSpecs(specs, profile, resolvePath);
+      const out = join(root, `${profile}.json`);
+      const { summary } = await buildRigPack({ id: `${profile}_single`, profile, actions, out });
+      assert.equal(summary.profile, profile);
+      assert.deepEqual(summary.actions, ['walk']);
+      assert.deepEqual(summary.directions, [...canonical].sort());
+      const bundle = JSON.parse(await readFile(out, 'utf8')) as RigCharacterBundle;
+      assertRleLayers(bundle);
+      const walk = bundle.actions.walk!;
+      assert.ok(walk.directions !== undefined);
+      assert.deepEqual(Object.keys(walk.directions).sort(), [...canonical].sort());
+      for (const dir of canonical) {
+        const view: SerializedActionDirection = walk.directions[dir]!;
+        assert.equal(view.strip.width, 128 * 8);
+        assert.equal(view.strip.height, 128);
+        assert.equal(view.sockets.length, 8);
+      }
+    }
   });
 });

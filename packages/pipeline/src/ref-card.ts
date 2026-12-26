@@ -31,7 +31,7 @@ export const FACE_BUDGET: Record<ArchetypeId, FaceBudget> = {
   chibi_32: { id: 'chibi_32', cell: 32, grid1x4: [96, 54], grid2x4: [104, 78], proportions: '~1.8-head ultra-cute chibi (~23-26 virtual pixel blocks tall, head ~11 blocks wide on a 96x54 1x4 grid or 104x78 2x4 grid)', faceRule: 'Clean 1x2 vertical dark pixel eyes + tiny 1px cheek blush only. NO white sclera, NO eyebrows, NO mouth.' },
   cozy_48: { id: 'cozy_48', cell: 48, grid1x4: [128, 72], grid2x4: [140, 105], proportions: '~2.2-head cozy indie RPG (~34-37 virtual pixel blocks tall, head ~13 blocks wide on a 128x72 1x4 grid or 140x105 2x4 grid)', faceRule: 'Clean 1x2 vertical dark pixel eyes (+ optional 1px blush). NO white sclera, NO thick eyebrows, NO cartoon mouth.' },
   studio_64: { id: 'studio_64', cell: 64, grid1x4: [160, 90], grid2x4: [180, 135], proportions: '~2.7-head lush studio RPG (~54-59 virtual pixel blocks tall, head ~17-19 blocks wide on a 160x90 1x4 grid, 180x135 2x4 grid, or exact 64x64 ref1)', faceRule: 'Expressive jewel 2x3 colored pixel eyes (dark top lash + colored iris + crisp 1px white specular catchlight) framed by cheek side-locks, soft colored closed 1px outline; ZERO cartoon mouth line, ZERO heavy eyebrows, NEVER simplify to 1x2 dot eyes.' },
-  heroic_128: { id: 'heroic_128', cell: 128, grid1x4: [256, 144], proportions: '~3.7-head tall heroic HD tactical pixel (~86-90 virtual pixel blocks tall, head ~21 blocks wide on a 256x144 1x4 grid)', faceRule: 'Clean HD pixel anime eyes, delicate eyebrows, and subtle composed mouth; crisp armor/garment folds.' },
+  heroic_128: { id: 'heroic_128', cell: 128, grid1x4: [256, 144], grid2x4: [320, 240], proportions: '~3.7-head tall heroic HD tactical pixel (~86-90 virtual pixel blocks tall, head ~21 blocks wide on a 256x144 1x4 grid or 320x240 2x4 grid)', faceRule: 'Clean HD pixel anime eyes, delicate eyebrows, and subtle composed mouth; crisp armor/garment folds.' },
   side_chibi_64: { id: 'side_chibi_64', cell: 64, grid1x4: [192, 108], proportions: '~1.8-head super-deformed 2D side-scroller chibi (~54-58 virtual pixel blocks tall, huge wide head = 50% height, slim narrow body, chubby rounded hands, flat horizontal shoes on a 192x108 1x4 grid)', faceRule: 'Bright porcelain skin with soft rosy cheeks, big glossy anime eyes with white specular shine, tiny cute 1-2px neutral closed dot mouth (NO wide teeth grin!), glossy horizontal hair highlight band, crisp 1px PURE SOLID BLACK (#000000) outer outline around all hair, head, hands, body & shoes.' },
   quad_pet_64: { id: 'quad_pet_64', cell: 64, grid1x4: [200, 150], grid2x4: [200, 150], proportions: '~2-head stylized quadruped companion (~30-40 virtual pixel blocks wide, ~24-32 blocks tall on a 200x150 2x4 grid; compact rounded body, snout, four short legs, tail)', faceRule: 'Cute animal face: solid dark pixel eyes with 1px white catchlight, small dark nose, optional rosy cheek blush. NO humanoid face proportions, NO hair.' },
 };
@@ -52,7 +52,7 @@ const CARD_GEOMETRY: Record<ArchetypeId, CardGeometry> = {
   chibi_32: { footY: 27, centers: [13, 36, 59, 82], baseY: 46, centers2x4: [14, 39, 64, 89], rowBaseY: [35, 73] },
   cozy_48: { footY: 40, centers: [17, 48, 79, 110], baseY: 58, centers2x4: [18, 53, 88, 123], rowBaseY: [48, 100] },
   studio_64: { footY: 58, centers: [20, 60, 100, 140], baseY: 75, centers2x4: [23, 68, 113, 158], rowBaseY: [60, 127] },
-  heroic_128: { footY: 110, centers: [33, 96, 160, 223], baseY: 127 },
+  heroic_128: { footY: 110, centers: [33, 96, 160, 223], baseY: 127, centers2x4: [40, 120, 200, 280], rowBaseY: [108, 228] },
   side_chibi_64: { footY: 59, centers: [24, 72, 120, 168], baseY: 92 },
   quad_pet_64: { footY: 51, centers: [25, 75, 125, 175], baseY: 62, centers2x4: [25, 75, 125, 175], rowBaseY: [62, 137] },
 };
@@ -260,7 +260,8 @@ function buildNb3Settings(
   cliPromptText: string,
 ): Nb3Settings {
   const thinkingLevel: 'medium' | 'high' = req.kind === 'ref1' ? 'medium' : 'high';
-  const imageSize: '1K' | '2K' | '4K' = req.kind === 'ref1' ? '1K' : '2K';
+  const isHeroic2x4 = req.kind === 'action' && req.archetype === 'heroic_128' && req.layout === '2x4';
+  const imageSize: '1K' | '2K' | '4K' = req.kind === 'ref1' ? '1K' : isHeroic2x4 ? '4K' : '2K';
   const args = [
     'gemini-api', 'image', shellQuote(cliPromptText),
     '-m', 'gemini-nano-banana-3',
@@ -345,8 +346,9 @@ function renderPromptBody(
     const isQuad = req.archetype === 'quad_pet_64';
     const actionLabel = req.actionLabel ?? actionId;
     title = `ref2 action — ${actionLabel} (${req.archetype}, ${layout})`;
+    const isHeroic2x4 = req.archetype === 'heroic_128' && is2x4;
     baseSettings = {
-      aspectRatio: is2x4 ? '4:3' : '16:9', resolution: '2K', references: ['ref1.png', `ref2_${actionId}_${req.archetype}_${layout}.png`],
+      aspectRatio: is2x4 ? '4:3' : '16:9', resolution: isHeroic2x4 ? '4K' : '2K', references: ['ref1.png', `ref2_${actionId}_${req.archetype}_${layout}.png`],
       output: `gen_ref2_${actionId}_${req.archetype}_${layout}.png`,
     };
     const back = req.backView
@@ -446,9 +448,7 @@ export function buildPrompt(req: PromptRequest): BuiltPrompt {
   const transparentPrompt = req.background === 'transparent';
   const { title, prompt: body, baseSettings } = renderPromptBody(req, transparentPrompt);
   const prompt = formatChannelPrompt(req, body, baseSettings, transparentPrompt);
-  const nb3Background: 'transparent' | 'opaque' = req.kind === 'action'
-    ? (req.background === 'transparent' ? 'transparent' : 'opaque')
-    : (req.background === 'magenta' ? 'opaque' : 'transparent');
+  const nb3Background: 'transparent' | 'opaque' = req.background === 'magenta' ? 'opaque' : 'transparent';
   const cliTransparent = nb3Background === 'transparent';
   const cliPrompt = cliTransparent === transparentPrompt
     ? prompt

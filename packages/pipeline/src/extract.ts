@@ -39,12 +39,13 @@ export const ARCH_GRID: Record<Archetype, GridConfig1x4> = {
   quad_pet_64: { cell: 64, foot_y: 51, grid: [200, 150], centers: [25, 75, 125, 175], base_y: 62 },
 };
 
-/** 2x4 4:3 single-shot virtual-grid layouts (nb3 ARCH_GRID_2X4 + chibi_24). */
-export const ARCH_GRID_2X4: Record<'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'quad_pet_64', GridConfig2x4> = {
+/** 2x4 4:3 single-shot virtual-grid layouts (nb3 ARCH_GRID_2X4 + chibi_24 + heroic_128). */
+export const ARCH_GRID_2X4: Record<'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'quad_pet_64', GridConfig2x4> = {
   chibi_24: { cell: 24, foot_y: 20, grid: [78, 58], centers: [10, 29, 48, 67], row_base_y: [25, 54], x_bounds: [0, 20, 39, 58, 78], y_bounds: [0, 29, 58] },
   chibi_32: { cell: 32, foot_y: 27, grid: [104, 78], centers: [14, 39, 64, 89], row_base_y: [35, 73], x_bounds: [0, 26, 52, 78, 104], y_bounds: [0, 39, 78] },
   cozy_48: { cell: 48, foot_y: 40, grid: [140, 105], centers: [18, 53, 88, 123], row_base_y: [48, 100], x_bounds: [0, 35, 70, 105, 140], y_bounds: [0, 52, 105] },
   studio_64: { cell: 64, foot_y: 58, grid: [180, 135], centers: [23, 68, 113, 158], row_base_y: [60, 127], x_bounds: [0, 45, 90, 135, 180], y_bounds: [0, 67, 135] },
+  heroic_128: { cell: 128, foot_y: 110, grid: [320, 240], centers: [40, 120, 200, 280], row_base_y: [108, 228], x_bounds: [0, 80, 160, 240, 320], y_bounds: [0, 120, 240] },
   quad_pet_64: { cell: 64, foot_y: 51, grid: [200, 150], centers: [25, 75, 125, 175], row_base_y: [62, 137], x_bounds: [0, 50, 100, 150, 200], y_bounds: [0, 75, 150] },
 };
 
@@ -705,7 +706,7 @@ function extract8FramesQuad2x4(img: RgbaImage, alphaMode = false): ExtractResult
   };
 }
 
-function extract8Frames2x4(img: RgbaImage, archetype: 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64', alphaMode = false): ExtractResult {
+function extract8Frames2x4(img: RgbaImage, archetype: Exclude<keyof typeof ARCH_GRID_2X4, 'quad_pet_64'>, alphaMode = false): ExtractResult {
   const cfg = ARCH_GRID_2X4[archetype], { cell } = cfg, [gw, gh] = cfg.grid;
   const sx = img.width / gw, sy = img.height / gh;
   const { gx, gy } = gradientProfiles(img, alphaMode);

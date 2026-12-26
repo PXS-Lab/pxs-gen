@@ -12,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { decodeRigIndices, encodeRigIndices, type ActionTaxonomySpec, type WeaponClass } from '@pxs-gen/runtime';
 
 import { decodePng } from './png.ts';
-import { extractNb3, hasTransparentBackground, removeMagentaAndDefringe, sampleVirtualGrid, sampleVirtualGridRgba, type Archetype, type ExtractTelemetry } from './extract.ts';
+import { ARCH_GRID_2X4, extractNb3, hasTransparentBackground, removeMagentaAndDefringe, sampleVirtualGrid, sampleVirtualGridRgba, type Archetype, type ExtractTelemetry } from './extract.ts';
 import { renderSide2Frame, resolveWeaponFloatSocket, type ActionSpec, type FrameSockets, type SocketPose } from './ik-emitter.ts';
 import {
   buildPaletteLuts,
@@ -1265,7 +1265,7 @@ async function extractAndStitchCards(
       leak_pct: meanScore('leak_pct'),
       var_score: meanScore('var_score'),
       floatingFootAlert: cards.some((card) => card.telemetry.floatingFootAlert),
-      backgroundMode: cards[0]!.telemetry.backgroundMode,
+      backgroundMode: cards.every((card) => card.telemetry.backgroundMode === 'alpha') ? 'alpha' : 'magenta',
       lowPitchAlert: cards.some((card) => card.telemetry.lowPitchAlert),
       frames: cards.flatMap((card, cardIndex) =>
         card.telemetry.frames.map((frame, index) => ({ ...frame, frame: cardIndex * frames + index + 1 }))),
@@ -1303,9 +1303,10 @@ async function extractOutfitRawStrip(
     throw new Error(`outfit ${outfit.id} is missing raw sheet for action ${entry.key}`);
   }
   const layout = entry.multiDir || isQuad ? profile.virtualGrid.layout : '1x4';
+  const useAutoLayout = entry.multiDir && layout === '1x4' && !Array.isArray(rawPathValue) && archetype in ARCH_GRID_2X4;
   const extractedStrip = entry.multiDir && layout === '1x4' && Array.isArray(rawPathValue)
     ? (await extractAndStitchCards(rawPathValue, cell, { archetype, layout: '1x4', autoPitch, preserveAirLift: entry.preserveAirLift }, `outfit ${outfit.id} action ${entry.key}`)).strip
-    : extractNb3(decodePng(await readFile(rawPathValue as string), { maxDimension: 8192 }), { archetype, layout, autoPitch, preserveAirLift: entry.preserveAirLift }).strip;
+    : extractNb3(decodePng(await readFile(rawPathValue as string), { maxDimension: 8192 }), { archetype, layout: useAutoLayout ? 'auto' : layout, autoPitch, preserveAirLift: entry.preserveAirLift }).strip;
   if (extractedStrip.width !== entry.baseStrip.width || extractedStrip.height !== cell) {
     const rawLabel = Array.isArray(rawPathValue) ? rawPathValue.join(', ') : rawPathValue;
     throw new Error(`outfit ${outfit.id} action ${entry.key} raw sheet ${rawLabel} (${extractedStrip.width}x${extractedStrip.height}) does not match base strip (${entry.baseStrip.width}x${cell})`);
@@ -1431,8 +1432,12 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
     const taxonomy = firstKeyframes?.taxonomy;
     const layout = isMulti || isQuad ? profile.virtualGrid.layout : '1x4';
     const firstBaseRawPaths = directionInputs[0]?.baseRawPaths;
-    const expectedFrameCount = isMulti
-      ? layout === '1x4' && firstBaseRawPaths !== undefined ? firstBaseRawPaths.length * 4 : layout === '2x4' ? 8 : 4
+    let expectedFrameCount: number | undefined = isMulti
+      ? layout === '1x4' && firstBaseRawPaths !== undefined
+        ? firstBaseRawPaths.length * 4
+        : layout === '2x4'
+          ? 8
+          : (firstBaseRawPaths === undefined && archetype in ARCH_GRID_2X4 ? undefined : 4)
       : isQuad ? 8 : directionInputs[0]!.keyframes!.frames.length;
 
     for (const directionInput of directionInputs) {
@@ -1447,17 +1452,26 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
         baseStrip = stitched.strip;
         extractedBase = stitched.telemetry;
         const stitchedFrameCount = baseStrip.width / cell;
-        if (stitchedFrameCount !== expectedFrameCount) {
+        if (expectedFrameCount !== undefined && stitchedFrameCount !== expectedFrameCount) {
           throw new Error(`action "${action.id}" direction "${directionInput.direction}" base cards have ${stitchedFrameCount} frames, expected ${expectedFrameCount}`);
         }
+        expectedFrameCount ??= stitchedFrameCount;
       } else {
         const baseRawPath = directionInput.baseRawPath;
         if (!baseRawPath) throw new Error(`action "${action.id}"${directionInput.direction === undefined ? '' : ` direction ${directionInput.direction}`} is missing baseRawPath`);
         const baseRaw = decodePng(await readFile(baseRawPath), { maxDimension: 8192 });
-        const extracted = extractNb3(baseRaw, extractOptions);
+        const useAutoLayout = isMulti && layout === '1x4' && directionInput.baseRawPaths === undefined && archetype in ARCH_GRID_2X4;
+        const extracted = extractNb3(baseRaw, useAutoLayout ? { ...extractOptions, layout: 'auto' } : extractOptions);
         const { strip, ...telemetry } = extracted;
         extractedBase = telemetry;
         baseStrip = strip;
+        if (expectedFrameCount === undefined) {
+          const detectedFrameCount = baseStrip.width / cell;
+          if (!Number.isInteger(detectedFrameCount) || detectedFrameCount < 1 || baseStrip.height !== cell) {
+            throw new Error(`base strip ${baseRawPath} (${baseStrip.width}x${baseStrip.height}) does not match whole ${cell}px frames`);
+          }
+          expectedFrameCount = detectedFrameCount;
+        }
         if (baseStrip.width !== cell * expectedFrameCount || baseStrip.height !== cell) {
           throw new Error(`base strip ${baseRawPath} (${baseStrip.width}x${baseStrip.height}) does not match ${expectedFrameCount}x${cell}`);
         }
@@ -1493,7 +1507,8 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
           const hairRawPath = directionInput.rawPath;
           if (!hairRawPath) throw new Error(`action "${action.id}"${directionInput.direction === undefined ? '' : ` direction ${directionInput.direction}`} is missing rawPath`);
           const hairRaw = decodePng(await readFile(hairRawPath), { maxDimension: 8192 });
-          extractedHair = extractNb3(hairRaw, extractOptions).strip;
+          const useAutoLayout = isMulti && layout === '1x4' && directionInput.rawPaths === undefined && directionInput.baseRawPaths === undefined && archetype in ARCH_GRID_2X4;
+          extractedHair = extractNb3(hairRaw, useAutoLayout ? { ...extractOptions, layout: 'auto' } : extractOptions).strip;
         }
         if (extractedHair.width !== baseStrip.width || extractedHair.height !== cell) {
           throw new Error(`${hairStripLabel} (${extractedHair.width}x${extractedHair.height}) does not match base strip (${baseStrip.width}x${cell})`);

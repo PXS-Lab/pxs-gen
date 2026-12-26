@@ -18,7 +18,8 @@ import {
   type RgbaImage,
 } from '../src/extract.ts';
 import { encodePng } from '../src/png.ts';
-import { buildPrompt } from '../src/ref-card.ts';
+import { buildPrompt, composeActionCard } from '../src/ref-card.ts';
+import { buildRigPack } from '../src/rig-pack.ts';
 import { extractGearSticker } from '../src/rig-pipeline.ts';
 
 type Rgba4 = readonly [number, number, number, number];
@@ -445,12 +446,19 @@ test('buildPrompt populates settings.nb3 metadata and supports explicit transpar
   assert.ok(partMagenta.prompt.includes('#FF00FF'));
 
   const actionDefault = buildPrompt({ channel: 'A', kind: 'action', archetype: 'studio_64', actionId: 'walk', layout: '1x4' });
-  assert.equal(actionDefault.settings.nb3.background, 'opaque');
+  assert.equal(actionDefault.settings.nb3.background, 'transparent');
   assert.equal(actionDefault.settings.nb3.thinkingLevel, 'high');
   assert.equal(actionDefault.settings.nb3.imageSize, '2K');
-  assert.ok(!actionDefault.settings.nb3.cliCommand.includes('--background transparent'));
+  assertTransparentCliPrompt(actionDefault.settings.nb3.cliCommand, 'default action');
   assert.match(actionDefault.settings.nb3.cliCommand, /-i ref1\.png -i ref2_walk_studio_64_1x4\.png/);
   assert.ok(actionDefault.prompt.includes('#FF00FF'));
+
+  const actionMagenta = buildPrompt({ channel: 'A', kind: 'action', archetype: 'studio_64', actionId: 'walk', layout: '1x4', background: 'magenta' });
+  assert.equal(actionMagenta.settings.nb3.background, 'opaque');
+  assert.equal(actionMagenta.settings.nb3.thinkingLevel, 'high');
+  assert.equal(actionMagenta.settings.nb3.imageSize, '2K');
+  assert.ok(!actionMagenta.settings.nb3.cliCommand.includes('--background transparent'));
+  assert.ok(actionMagenta.prompt.includes('#FF00FF'));
 
   for (const req of [
     { channel: 'B' as const, kind: 'ref1' as const, archetype: 'studio_64' as const, background: 'transparent' as const },
@@ -466,6 +474,138 @@ test('buildPrompt populates settings.nb3 metadata and supports explicit transpar
     assert.doesNotMatch(built.prompt, /magenta/i, `${req.kind} transparent prompt omits magenta`);
     assert.doesNotMatch(built.prompt, /white background/i, `${req.kind} transparent prompt omits white background`);
     assert.doesNotMatch(built.prompt, /checkerboard/i, `${req.kind} transparent prompt omits checkerboard`);
+  }
+});
+
+test('heroic_128 2x4 (320x240, 4K) supports composeActionCard, buildPrompt, and alpha/magenta extraction', () => {
+  const cfg = ARCH_GRID_2X4.heroic_128;
+  assert.deepEqual(cfg.grid, [320, 240]);
+  const [gw, gh] = cfg.grid;
+
+  const makeHeroic2x4 = (background: Rgba4, scale: number, bodyFill: Rgba4): RgbaImage => {
+    const img = makeImage(gw * scale, gh * scale, background);
+    const paintBlock = (vx: number, vy: number, color: Rgba4): void => {
+      paintRect(img, vx * scale, vy * scale, (vx + 1) * scale - 1, (vy + 1) * scale - 1, color);
+    };
+    for (let f = 0; f < 8; f += 1) {
+      const r = Math.floor(f / 4);
+      const c = f % 4;
+      const cx = cfg.centers[c]!;
+      const bottom = cfg.row_base_y[r]!;
+      const top = bottom - 59;
+      for (let vy = top; vy <= bottom; vy += 1) {
+        for (let vx = cx - 8; vx <= cx + 8; vx += 1) {
+          const edge = vx === cx - 8 || vx === cx + 8 || vy === top || vy === bottom;
+          const color = edge
+            ? BLACK
+            : (vy < top + 20 ? bodyFill : (vx < cx ? BLUE : SKIN));
+          paintBlock(vx, vy, color);
+        }
+      }
+    }
+    return img;
+  };
+
+  const grid = makeHeroic2x4(TRANSPARENT, 1, BLUE);
+  const composed = composeActionCard({ archetype: 'heroic_128', actionId: 'walk', layout: '2x4', grid, scale: 10 });
+  assert.equal(composed.meta.width, 3200);
+  assert.equal(composed.meta.height, 2400);
+  assert.equal(composed.meta.frames, 8);
+  assert.deepEqual(composed.meta.centers, [40, 120, 200, 280]);
+  assert.deepEqual(composed.meta.rowBaseY, [108, 228]);
+
+  const prompt = buildPrompt({ channel: 'A', kind: 'action', archetype: 'heroic_128', actionId: 'walk', layout: '2x4', background: 'transparent' });
+  assert.equal(prompt.settings.aspectRatio, '4:3');
+  assert.equal(prompt.settings.resolution, '4K');
+  assert.equal(prompt.settings.nb3.imageSize, '4K');
+  assert.equal(prompt.settings.nb3.background, 'transparent');
+  assert.match(prompt.settings.nb3.cliCommand, /--aspect-ratio 4:3/);
+  assert.match(prompt.settings.nb3.cliCommand, /--image-size 4K/);
+  assert.match(prompt.settings.nb3.cliCommand, /--background transparent/);
+  assert.doesNotMatch(prompt.prompt, /#ff00ff/i);
+
+  const alphaCard = makeHeroic2x4(TRANSPARENT, 8, PURE_MAGENTA);
+  for (const layout of ['auto', '2x4'] as const) {
+    const res = extractNb3(alphaCard, { archetype: 'heroic_128', layout });
+    assert.equal(res.layout, '2x4');
+    assert.equal(res.backgroundMode, 'alpha');
+    assert.equal(res.lowPitchAlert, false);
+    assert.equal(res.leak_pct, 0);
+    assert.equal(res.floatingFootAlert, false);
+    assert.deepEqual([res.strip.width, res.strip.height], [1024, 128]);
+    assert.equal(res.frames.length, 8);
+    for (let f = 0; f < 8; f += 1) {
+      assert.equal(countColor(res.strip, PURE_MAGENTA, { cell: 128, index: f }), 15 * 19);
+      assert.equal(countColor(res.strip, BLUE, { cell: 128, index: f }), 7 * 39);
+      assert.equal(countColor(res.strip, SKIN, { cell: 128, index: f }), 8 * 39);
+      assert.equal(countColor(res.strip, BLACK, { cell: 128, index: f }), 17 * 60 - 15 * 58);
+    }
+  }
+
+  const magentaCard = makeHeroic2x4(PURE_MAGENTA, 8, BLUE);
+  for (const layout of ['auto', '2x4'] as const) {
+    const res = extractNb3(magentaCard, { archetype: 'heroic_128', layout });
+    assert.equal(res.layout, '2x4');
+    assert.equal(res.backgroundMode, 'magenta');
+    assert.equal(res.lowPitchAlert, false);
+    assert.deepEqual([res.strip.width, res.strip.height], [1024, 128]);
+    assert.equal(res.frames.length, 8);
+    for (let f = 0; f < 8; f += 1) {
+      assert.ok(countColor(res.strip, BLUE, { cell: 128, index: f }) > 0);
+    }
+  }
+
+  // 16:9 heroic_128 still resolves to 1x4 under auto layout in both alpha and magenta modes.
+  assert.equal(extractNb3(make1x4TransparentCard('heroic_128', { scale: 8, fill: BLUE }), { archetype: 'heroic_128', layout: 'auto' }).layout, '1x4');
+  const mag1x4 = makeImage(ARCH_GRID.heroic_128.grid[0] * 8, ARCH_GRID.heroic_128.grid[1] * 8, PURE_MAGENTA);
+  assert.equal(extractNb3(mag1x4, { archetype: 'heroic_128', layout: 'auto' }).layout, '1x4');
+});
+
+test('buildRigPack reports magenta backgroundMode when dual-card h0 is alpha and h1 is magenta', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pxs-nb3-f3-mixed-'));
+  try {
+    const alphaCard = make1x4TransparentCard('heroic_128', { scale: 4, fill: BLUE, outline: BLACK });
+    const cfg = ARCH_GRID.heroic_128;
+    const scale = 4;
+    const magentaCard = makeImage(cfg.grid[0] * scale, cfg.grid[1] * scale, PURE_MAGENTA);
+    for (let f = 0; f < 4; f += 1) {
+      const cx = cfg.centers[f]!;
+      const bottom = cfg.base_y;
+      const top = bottom - 59;
+      for (let vy = top; vy <= bottom; vy += 1) {
+        for (let vx = cx - 8; vx <= cx + 8; vx += 1) {
+          const color = vx === cx - 8 || vx === cx + 8 || vy === top || vy === bottom ? BLACK : BLUE;
+          paintRect(magentaCard, vx * scale, vy * scale, (vx + 1) * scale - 1, (vy + 1) * scale - 1, color);
+        }
+      }
+    }
+    const h0Path = join(root, 'h0_alpha.png');
+    const h1Path = join(root, 'h1_magenta.png');
+    const outPath = join(root, 'mixed.json');
+    writeFileSync(h0Path, encodePng(alphaCard.width, alphaCard.height, alphaCard.rgba));
+    writeFileSync(h1Path, encodePng(magentaCard.width, magentaCard.height, magentaCard.rgba));
+
+    await buildRigPack({
+      id: 'mixed_hero',
+      profile: 'heroic_128',
+      actions: [{
+        id: 'walk',
+        directions: {
+          S: { baseRawPaths: [h0Path, h1Path] },
+          E: { baseRawPaths: [h0Path, h1Path] },
+          N: { baseRawPaths: [h0Path, h1Path] },
+        },
+      }],
+      out: outPath,
+    });
+    const bundle = JSON.parse(readFileSync(outPath, 'utf8')) as {
+      telemetry: { extraction: Record<string, { backgroundMode?: string }> };
+    };
+    assert.equal(bundle.telemetry.extraction['walk:S']?.backgroundMode, 'magenta');
+    assert.equal(bundle.telemetry.extraction['walk:E']?.backgroundMode, 'magenta');
+    assert.equal(bundle.telemetry.extraction['walk:N']?.backgroundMode, 'magenta');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
