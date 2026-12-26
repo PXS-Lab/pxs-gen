@@ -12,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { decodeRigIndices, encodeRigIndices, type ActionTaxonomySpec, type WeaponClass } from '@pxs-gen/runtime';
 
 import { decodePng } from './png.ts';
-import { extractNb3, removeMagentaAndDefringe, sampleVirtualGrid, type Archetype, type ExtractTelemetry } from './extract.ts';
+import { extractNb3, hasTransparentBackground, removeMagentaAndDefringe, sampleVirtualGrid, sampleVirtualGridRgba, type Archetype, type ExtractTelemetry } from './extract.ts';
 import { renderSide2Frame, resolveWeaponFloatSocket, type ActionSpec, type FrameSockets, type SocketPose } from './ik-emitter.ts';
 import {
   buildPaletteLuts,
@@ -183,6 +183,8 @@ export interface RigTelemetry {
     leak_pct: number;
     var_score: number;
     floatingFootAlert: boolean;
+    backgroundMode?: 'alpha' | 'magenta';
+    lowPitchAlert?: boolean;
     nativePitch?: readonly [number, number];
     frames: Array<{ frame: number; h: number; w: number; y0?: number; y1?: number; footY?: number | null }>;
   }>;
@@ -871,24 +873,28 @@ function trimRgba(img: RgbaSprite): RgbaSprite | null {
 }
 
 /** Detects the native virtual-pixel pitch of a crisp AI sticker image via gradient autocorrelation. */
-function detectStickerStep(img: RgbaSprite): { stepX: number; stepY: number } {
+function detectStickerStep(img: RgbaSprite, alphaMode = false): { stepX: number; stepY: number } {
   const { width: W, height: H, rgba } = img;
   const gx = new Float64Array(W - 1), gy = new Float64Array(H - 1);
+  const ch = alphaMode ? 4 : 3;
   for (let x = 0; x < W - 1; x += 1) {
     let sum = 0;
     for (let y = 0; y < H; y += 1) {
       const i = (y * W + x) * 4;
-      sum += Math.abs(rgba[i] - rgba[i + 4]) + Math.abs(rgba[i + 1] - rgba[i + 5]) + Math.abs(rgba[i + 2] - rgba[i + 6]);
+      sum += Math.abs(rgba[i] - rgba[i + 4]) + Math.abs(rgba[i + 1] - rgba[i + 5]) + Math.abs(rgba[i + 2] - rgba[i + 6])
+        + (alphaMode ? Math.abs(rgba[i + 3] - rgba[i + 7]) : 0);
     }
-    gx[x] = sum / (H * 3);
+    gx[x] = sum / (H * ch);
   }
   for (let y = 0; y < H - 1; y += 1) {
     let sum = 0;
     for (let x = 0; x < W; x += 1) {
       const i = (y * W + x) * 4;
-      sum += Math.abs(rgba[i] - rgba[i + W * 4]) + Math.abs(rgba[i + 1] - rgba[i + W * 4 + 1]) + Math.abs(rgba[i + 2] - rgba[i + W * 4 + 2]);
+      const j = i + W * 4;
+      sum += Math.abs(rgba[i] - rgba[j]) + Math.abs(rgba[i + 1] - rgba[j + 1]) + Math.abs(rgba[i + 2] - rgba[j + 2])
+        + (alphaMode ? Math.abs(rgba[i + 3] - rgba[j + 3]) : 0);
     }
-    gy[y] = sum / (W * 3);
+    gy[y] = sum / (W * ch);
   }
   const best = (profile: Float64Array, maxStep: number): number => {
     let bestP = 1, bestScore = -Infinity;
@@ -909,13 +915,23 @@ export function extractGearSticker(
   img: RgbaSprite,
   target: { width?: number; height?: number },
 ): { native: RgbaSprite; resized: RgbaSprite; step: [number, number]; leak_pct: number; nativeGrid: [number, number] } {
-  const { stepX, stepY } = detectStickerStep(img);
+  const alphaMode = hasTransparentBackground(img);
+  const { stepX, stepY } = detectStickerStep(img, alphaMode);
   const gridW = Math.round(img.width / stepX);
   const gridH = Math.round(img.height / stepY);
-  const { grid, leak_pct } = sampleVirtualGrid(img, gridW, gridH);
-  const nativeFull: RgbaSprite = { width: grid.width, height: grid.height, rgba: removeMagentaAndDefringe(grid) };
+  let nativeFull: RgbaSprite;
+  let leak_pct: number;
+  if (alphaMode) {
+    const sampled = sampleVirtualGridRgba(img, gridW, gridH);
+    nativeFull = sampled.image;
+    leak_pct = sampled.leak_pct;
+  } else {
+    const sampled = sampleVirtualGrid(img, gridW, gridH);
+    nativeFull = { width: sampled.grid.width, height: sampled.grid.height, rgba: removeMagentaAndDefringe(sampled.grid) };
+    leak_pct = sampled.leak_pct;
+  }
   const native = trimRgba(nativeFull);
-  if (!native) throw new Error('gear sticker is empty after chroma key');
+  if (!native) throw new Error(alphaMode ? 'gear sticker is empty after alpha sampling' : 'gear sticker is empty after chroma key');
   const targetW = target.width ?? Math.max(1, Math.round((native.width * (target.height ?? native.height)) / native.height));
   const targetH = target.height ?? Math.max(1, Math.round((native.height * targetW) / native.width));
   const resized = resizeNearest(native, targetW, targetH);
@@ -1249,6 +1265,8 @@ async function extractAndStitchCards(
       leak_pct: meanScore('leak_pct'),
       var_score: meanScore('var_score'),
       floatingFootAlert: cards.some((card) => card.telemetry.floatingFootAlert),
+      backgroundMode: cards[0]!.telemetry.backgroundMode,
+      lowPitchAlert: cards.some((card) => card.telemetry.lowPitchAlert),
       frames: cards.flatMap((card, cardIndex) =>
         card.telemetry.frames.map((frame, index) => ({ ...frame, frame: cardIndex * frames + index + 1 }))),
     },
@@ -1551,6 +1569,8 @@ export async function compileRigCharacter(input: CompileRigInput): Promise<RigCh
           leak_pct: extractedBase.leak_pct,
           var_score: extractedBase.var_score,
           floatingFootAlert: extractedBase.floatingFootAlert,
+          backgroundMode: extractedBase.backgroundMode,
+          lowPitchAlert: extractedBase.lowPitchAlert,
           ...(extractedBase.nativePitch ? { nativePitch: extractedBase.nativePitch } : {}),
           frames: extractedBase.frames,
         },
