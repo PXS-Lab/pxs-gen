@@ -256,16 +256,14 @@ function shellQuote(arg: string): string {
 function buildNb3Settings(
   req: PromptRequest,
   base: { aspectRatio: string; resolution: string; references: string[]; output: string },
-  promptText: string,
+  background: 'transparent' | 'opaque',
+  cliPromptText: string,
 ): Nb3Settings {
-  const background: 'transparent' | 'opaque' = req.kind === 'action'
-    ? (req.background === 'transparent' ? 'transparent' : 'opaque')
-    : (req.background === 'magenta' ? 'opaque' : 'transparent');
   const thinkingLevel: 'medium' | 'high' = req.kind === 'ref1' ? 'medium' : 'high';
   const imageSize: '1K' | '2K' | '4K' = req.kind === 'ref1' ? '1K' : '2K';
   const args = [
-    'gemini-api', 'image', shellQuote(promptText),
-    '--model', 'gemini-nano-banana-3',
+    'gemini-api', 'image', shellQuote(cliPromptText),
+    '-m', 'gemini-nano-banana-3',
     ...base.references.flatMap((ref) => ['-i', shellQuote(ref)]),
     '--aspect-ratio', base.aspectRatio,
     '--image-size', imageSize,
@@ -287,12 +285,12 @@ function buildNb3Settings(
   };
 }
 
-/** Dual-Channel Mode A (API multimodal edit) / Mode B (manual web-chat drop) prompt builder. */
-export function buildPrompt(req: PromptRequest): BuiltPrompt {
+function renderPromptBody(
+  req: PromptRequest,
+  transparentPrompt: boolean,
+): { title: string; prompt: string; baseSettings: { aspectRatio: string; resolution: string; references: string[]; output: string } } {
   const face = FACE_BUDGET[req.archetype];
   const layout = req.layout ?? '1x4';
-  const channelLabel = req.channel === 'A' ? 'Mode A (API channel)' : 'Mode B (manual drop channel)';
-  const transparentPrompt = req.background === 'transparent';
   const bgPhrase = transparentPrompt
     ? 'fully transparent alpha background (RGBA PNG)'
     : '100% flat solid pure magenta (#FF00FF) background';
@@ -413,6 +411,16 @@ export function buildPrompt(req: PromptRequest): BuiltPrompt {
     }
   }
 
+  return { title, prompt, baseSettings };
+}
+
+function formatChannelPrompt(
+  req: PromptRequest,
+  body: string,
+  baseSettings: { aspectRatio: string; resolution: string; references: string[]; output: string },
+  transparentPrompt: boolean,
+): string {
+  const channelLabel = req.channel === 'A' ? 'Mode A (API channel)' : 'Mode B (manual drop channel)';
   const refs = baseSettings.references.length > 0
     ? baseSettings.references.map((r, i) => `Image ${i + 1} = ${r}`).join(', ')
     : 'No reference images required (text-to-image).';
@@ -420,8 +428,8 @@ export function buildPrompt(req: PromptRequest): BuiltPrompt {
     ? `5. Save the returned lossless transparent-background PNG image as ${baseSettings.output}.`
     : `5. Save the returned flat #FF00FF image as ${baseSettings.output}.`;
   if (req.channel === 'B') {
-    prompt = [
-      prompt, '',
+    return [
+      body, '',
       `MODE B MANUAL DROP (${channelLabel}):`,
       `1. Open any multimodal image model UI (e.g. Nano Banana 3 / GPT Image / Qwen-Image).`,
       `2. ${refs}`,
@@ -429,12 +437,25 @@ export function buildPrompt(req: PromptRequest): BuiltPrompt {
       `4. Paste the prompt above verbatim and generate.`,
       saveLine,
     ].join('\n');
-  } else {
-    prompt = `[${channelLabel}] Reference images: ${baseSettings.references.length > 0 ? baseSettings.references.map((r, i) => `Image ${i + 1} = ${r}`).join('; ') : 'none'}. Aspect ratio ${baseSettings.aspectRatio}, resolution ${baseSettings.resolution}.\n\n${prompt}`;
   }
+  return `[${channelLabel}] Reference images: ${baseSettings.references.length > 0 ? baseSettings.references.map((r, i) => `Image ${i + 1} = ${r}`).join('; ') : 'none'}. Aspect ratio ${baseSettings.aspectRatio}, resolution ${baseSettings.resolution}.\n\n${body}`;
+}
+
+/** Dual-Channel Mode A (API multimodal edit) / Mode B (manual web-chat drop) prompt builder. */
+export function buildPrompt(req: PromptRequest): BuiltPrompt {
+  const transparentPrompt = req.background === 'transparent';
+  const { title, prompt: body, baseSettings } = renderPromptBody(req, transparentPrompt);
+  const prompt = formatChannelPrompt(req, body, baseSettings, transparentPrompt);
+  const nb3Background: 'transparent' | 'opaque' = req.kind === 'action'
+    ? (req.background === 'transparent' ? 'transparent' : 'opaque')
+    : (req.background === 'magenta' ? 'opaque' : 'transparent');
+  const cliTransparent = nb3Background === 'transparent';
+  const cliPrompt = cliTransparent === transparentPrompt
+    ? prompt
+    : formatChannelPrompt(req, renderPromptBody(req, cliTransparent).prompt, baseSettings, cliTransparent);
   const settings: BuiltPrompt['settings'] = {
     ...baseSettings,
-    nb3: buildNb3Settings(req, baseSettings, prompt),
+    nb3: buildNb3Settings(req, baseSettings, nb3Background, cliPrompt),
   };
   return { channel: req.channel, kind: req.kind, title, prompt, settings };
 }

@@ -405,6 +405,14 @@ test('lowPitchAlert flags under-sampled heroic_128 sheets and passes >= 6.5x she
 });
 
 test('buildPrompt populates settings.nb3 metadata and supports explicit transparent mode', () => {
+  const assertTransparentCliPrompt = (cliCommand: string, label: string): void => {
+    assert.match(cliCommand, /--background transparent/, `${label} includes --background transparent`);
+    assert.doesNotMatch(cliCommand, /#ff00ff/i, `${label} cliCommand omits #FF00FF`);
+    assert.doesNotMatch(cliCommand, /magenta/i, `${label} cliCommand omits magenta`);
+    assert.doesNotMatch(cliCommand, /white background/i, `${label} cliCommand omits white background`);
+    assert.doesNotMatch(cliCommand, /checkerboard/i, `${label} cliCommand omits checkerboard`);
+  };
+
   const ref1 = buildPrompt({ channel: 'A', kind: 'ref1', archetype: 'studio_64' });
   assert.equal(ref1.settings.nb3.model, 'gemini-nano-banana-3');
   assert.equal(ref1.settings.nb3.apiVersion, 'v1beta');
@@ -414,20 +422,27 @@ test('buildPrompt populates settings.nb3 metadata and supports explicit transpar
   assert.equal(ref1.settings.nb3.inputResolution, 'ultra_high');
   assert.equal(ref1.settings.nb3.imageSize, '1K');
   assert.match(ref1.settings.nb3.cliCommand, /^gemini-api image '/);
-  assert.match(ref1.settings.nb3.cliCommand, /--model gemini-nano-banana-3/);
+  assert.match(ref1.settings.nb3.cliCommand, /-m gemini-nano-banana-3/);
+  assert.doesNotMatch(ref1.settings.nb3.cliCommand, /--model /);
   assert.match(ref1.settings.nb3.cliCommand, /--aspect-ratio 1:1/);
   assert.match(ref1.settings.nb3.cliCommand, /--image-size 1K/);
   assert.match(ref1.settings.nb3.cliCommand, /--output-mime-type image\/png/);
   assert.match(ref1.settings.nb3.cliCommand, /--thinking-level medium/);
   assert.match(ref1.settings.nb3.cliCommand, /--input-resolution ultra_high/);
-  assert.match(ref1.settings.nb3.cliCommand, /--background transparent/);
+  assertTransparentCliPrompt(ref1.settings.nb3.cliCommand, 'default ref1');
   assert.ok(ref1.prompt.includes('#FF00FF'), 'default ref1 prompt text keeps #FF00FF for backward compat');
+
+  const partDefault = buildPrompt({ channel: 'A', kind: 'part', archetype: 'studio_64', part: 'helm' });
+  assert.equal(partDefault.settings.nb3.background, 'transparent');
+  assertTransparentCliPrompt(partDefault.settings.nb3.cliCommand, 'default part');
+  assert.ok(partDefault.prompt.includes('#FF00FF'), 'default part prompt text keeps #FF00FF for backward compat');
 
   const partMagenta = buildPrompt({ channel: 'A', kind: 'part', archetype: 'studio_64', part: 'weapon', background: 'magenta' });
   assert.equal(partMagenta.settings.nb3.background, 'opaque');
   assert.equal(partMagenta.settings.nb3.thinkingLevel, 'high');
   assert.equal(partMagenta.settings.nb3.imageSize, '2K');
   assert.ok(!partMagenta.settings.nb3.cliCommand.includes('--background transparent'));
+  assert.ok(partMagenta.prompt.includes('#FF00FF'));
 
   const actionDefault = buildPrompt({ channel: 'A', kind: 'action', archetype: 'studio_64', actionId: 'walk', layout: '1x4' });
   assert.equal(actionDefault.settings.nb3.background, 'opaque');
@@ -446,7 +461,7 @@ test('buildPrompt populates settings.nb3 metadata and supports explicit transpar
   ]) {
     const built = buildPrompt(req);
     assert.equal(built.settings.nb3.background, 'transparent', `${req.kind} ${req.archetype} nb3.background`);
-    assert.match(built.settings.nb3.cliCommand, /--background transparent/);
+    assertTransparentCliPrompt(built.settings.nb3.cliCommand, `${req.kind} ${req.archetype} transparent`);
     assert.doesNotMatch(built.prompt, /#ff00ff/i, `${req.kind} transparent prompt omits #FF00FF`);
     assert.doesNotMatch(built.prompt, /magenta/i, `${req.kind} transparent prompt omits magenta`);
     assert.doesNotMatch(built.prompt, /white background/i, `${req.kind} transparent prompt omits white background`);

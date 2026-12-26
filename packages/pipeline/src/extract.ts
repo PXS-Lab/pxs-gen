@@ -206,7 +206,7 @@ function sampleNativeCoreRgba(img: RgbaImage, cxp: number, cyp: number, stepX: n
   for (let j = 0; j < 9; j += 1) {
     if (rawA[j]! >= 128) { rs.push(rawR[j]!); gs.push(rawG[j]!); bs.push(rawB[j]!); }
   }
-  const med3: [number, number, number] = [medianOf(rs), medianOf(gs), medianOf(bs)];
+  const med3: [number, number, number] = [Math.round(medianOf(rs)), Math.round(medianOf(gs)), Math.round(medianOf(bs))];
   let madRgb = 0;
   for (let j = 0; j < rs.length; j += 1) {
     madRgb += Math.abs(rs[j]! - med3[0]) + Math.abs(gs[j]! - med3[1]) + Math.abs(bs[j]! - med3[2]);
