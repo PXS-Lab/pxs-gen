@@ -1,24 +1,24 @@
 ---
 name: pxs-create
-description: Use when a user wants a PXS-Rig pixel character created or integrated into a project end-to-end from one prompt in Antigravity (AGY), including the AGY Desktop App — a side-scroller, top-down or isometric hero, a quadruped pet, or an existing rig wired into plain HTML, React, Vue or Node. Not for PNG/GIF export or action keyframe authoring alone.
+description: Use when a user wants a PXS-Rig pixel character created or integrated into a project end-to-end from one prompt in Antigravity (AGY), including the AGY Desktop App, OR driven step-by-step through the pxs-gen CLI (`ref`, `rig pack`, incremental `rig pack --base`, `rig stats`/`transcode`, optional `layered` `extract` + `rig compile`) — side-scroller, top-down or isometric heroes, quadruped pets, or existing rigs wired into plain HTML, React, Vue or Node. Not for existing-rig integration alone (`pxs-use`), custom action authoring alone (`pxs-action-create`), or export formats alone (`pxs-character-export`).
 ---
 
 # pxs-create
 
 ## Load Order
 
-Entry skill for the one-prompt path from a character brief to a rigged `pxs-rig-character/1` character playing inside the user's project. Read this file top to bottom, then open a reference only when its step names it:
+Entry skill for creating a rigged `pxs-rig-character/1` character — run all 7 steps end-to-end from one prompt through project integration, or run the `pxs-gen` CLI step-by-step and stop at `rig.json` / preview. Read this file top to bottom, then open a reference only when its step names it:
 
+- `references/advanced-cli-and-layered.md` — incremental `rig pack --base`, `rig stats`/`transcode`, `rig inspect` details, transparent gear cutouts (`extractGearSticker`), `Z0–Z8` compositing invariants, and the optional `layered` (`pxs-gen extract` + `pxs-gen rig compile`) compatibility path.
 - `references/integration.md` — static-directory layout, package entry points and a post-write checklist; canonical per-project snippets live in `../pxs-use/SKILL.md` step 5.
-- `../pxs-use/SKILL.md` — consumer integration skill: `.pxsrig` / `.json` / `.rig.json` dual compatibility, `rig inspect`, `<pxs-rig>` with TS/JSX types, `mountRig`, React, Next.js, Vue, Node headless `createRigPlayer`, and game-loop / engine bridges.
+- `../pxs-use/SKILL.md` — consumer integration skill: zero-image starters (`rig starter`), `.pxsrig` / `.json` / `.rig.json` dual compatibility, `rig inspect`, `<pxs-rig>` with TS/JSX types, `mountRig`, React, Next.js, Vue, Node headless `createRigPlayer`, and game-loop / engine bridges.
 - `../pxs-action-create/SKILL.md` — authoring a custom `pxs-action/1` spec for an action no preset covers.
 - `../pxs-character-export/SKILL.md` — PNG, GIF, sprite-sheet and engine-metadata export of the finished rig.
-- `../pxs-character-gen/SKILL.md` — the manual extraction and layered compilation path.
 
 Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. The runtime package follows the same rule: `pxs-gen@next` under the `next` dist-tag, `pxs-gen` at GA. Node `>= 22.18.0` is required, and every command runs from the project root.
 
 Image channel (dual-channel routing):
-- Zero-key default: the AGY built-in `image-generator` (`generate_image`, exposing only `AspectRatio`, `ImageName`, `ImagePaths`, `Prompt`; `1K` cap — `1344x756` at `16:9`, `1152x864` at `4:3`, no `image_size`/`background`/`mime_type` args). **Prompt for a native transparent RGBA PNG (omit `#FF00FF` and checkerboard):** it natively returns a lossless `1344x756` 8-bit RGBA PNG (`backgroundMode: 'alpha'`, zero chroma-key leak, pink/magenta art preserved), whereas `#FF00FF` opaque prompts fall back to lossy RGB JPEG. Prefer `studio_64`, `side_chibi_64`, `cozy_48`, or `chibi_32`; warn before picking `heroic_128` or `heroic_128_iso8` (`~5.25x` pitch on `1x4`, triggers `lowPitchAlert: true`).
+- Zero-key default: the AGY built-in `image-generator` (`generate_image`, exposing only `AspectRatio`, `ImageName`, `ImagePaths`, `Prompt`; `1K` cap — `1344x756` at `16:9`, `1152x864` at `4:3`, no `image_size`/`background`/`mime_type` args). **Prompt for a native transparent RGBA PNG (omit `#FF00FF` and checkerboard):** it natively returns a lossless 8-bit RGBA PNG at the requested aspect's `1K` size (`1344x756` at `16:9`, `1152x864` at `4:3`; `backgroundMode: 'alpha'`, zero chroma-key leak, pink/magenta art preserved), whereas `#FF00FF` opaque prompts fall back to lossy RGB JPEG. Prefer `studio_64`, `side_chibi_64`, `cozy_48`, or `chibi_32`; warn before picking `heroic_128` or `heroic_128_iso8` (`~5.25x` pitch on `1x4`, triggers `lowPitchAlert: true`).
 - `gemini-api` CLI (`gemini-nano-banana-3` `v1beta`): when available, run `settings.nb3.cliCommand` from `prompts.json` (defaults to `--background transparent` across `ref1`, `part`, and `action`) for lossless `image/png`, `2K`/`4K` (`4K` `4:3` for `heroic_128*` `--layout 2x4`), `--thinking-level` (`medium` for `ref1`, `high` for `action`/`part`), `--input-resolution ultra_high`, and `--previous-interaction-id` for Pilot Gate `ref1` edits.
 - Fallback: `#FF00FF` (`--background magenta`) strictly for opaque channels or manual Mode B chat-UI uploads.
 
@@ -82,6 +82,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
    - Extraction inside `pxs-gen extract` and `rig pack` auto-detects native transparent RGBA PNGs (`backgroundMode: 'alpha'`) with `#FF00FF` fallback (`backgroundMode: 'magenta'`), tolerates `1px` idle bounce in `floatingFootAlert`, and emits `lowPitchAlert` when native pitch is `< 6.5`.
    - Stdout is the summary JSON `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`. Read `maxLeakPct` and `floatingFootAlerts` before anything else.
    - On a failed check, redraw only the sheet behind each floating-foot alert and the sheet that drives `maxLeakPct`, then run `rig pack` again. Each sheet gets at most 2 redraw retries; a sheet that still fails ends the run, and the reply names its `<spec>` and metrics.
+   - Use `pxs-gen rig pack --base <existing.rig.json|.pxsrig>` for incremental updates, `pxs-gen rig stats <file>` for codec/layer checks, and `references/advanced-cli-and-layered.md` for `rig transcode` and the optional `layered` (`pxs-gen extract` + `pxs-gen rig compile`) path.
 6. **Preview.** Done when the user has the interactive preview open and has seen every action play.
    - Preferred in the AGY Desktop App when the plugin's `studio` MCP server is connected: call `pxs_preview_rig` on `./.pxs-gen/<char-id>/rig.json` for an inline preview card (**Use in Project**, **Refine…**, **Get Code**; accepts `.json`, `.rig.json` and `.pxsrig`), or `pxs_open_studio` for the Pixel Atelier v2 PXS Studio workbench in the side panel or Global Hub (rig library, live VFX and Component Tweak drawers with direct **Save** via `pxs_save_rig_overrides` for workspace rigs, onion skin, inspect overlay, PNG export, and **Get Code**). Double-clicking a `.pxsrig` file opens `pxs_view_rig_file`, saving both named `defaultOutfit` (never Base body) and `slotOverrides` via `resources/write`.
    - CLI fallback when no MCP App host is available (unified Pixel Atelier v2 UI built from `packages/studio/`): `pxs-gen preview --bundle ./.pxs-gen/<char-id>/rig.json --out-html ./.pxs-gen/<char-id>/preview.html [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` writes one self-contained HTML file (embedded Canvas 2D player, bundle and optional VFX bank, no external request); open `preview.html` in the AGY Desktop App Auxiliary Pane. It needs no port or server, so it opens without the sandbox friction a localhost server causes.
@@ -99,7 +100,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
 - `ref1.png` is the single source of identity. Every action sheet is generated against it, and a change to it after the Pilot Gate restarts step 4.
 - Raw sheets default to a native transparent RGBA PNG (`backgroundMode: 'alpha'`, no `#FF00FF` or checkerboard) and keep the card grid; `#FF00FF` (`--background magenta`, `backgroundMode: 'magenta'`) is strictly the opaque / Mode B fallback. Fix a sheet by regenerating it, not by editing its pixels.
 - The default image channel is `image-generator` (`1K` cap, native transparent RGBA PNG via prompt; prefer `studio_64`, `side_chibi_64`, `cozy_48`, or `chibi_32`; warn on `heroic_128*` due to `~5.25x` pitch on `1x4`); when available, `gemini-api` uses `settings.nb3` in `prompts.json` (`cliCommand` defaults to `--background transparent` across `ref1`/`part`/`action`, lossless PNG, `4K` `4:3` for `heroic_128*` `--layout 2x4`, `--previous-interaction-id` for `ref1` edits); Mode B is the final fallback. Name the channel that produced `ref1.png` in the reply.
-- `rig pack` is the default compiler: 24-color zero-ghosting, `composition: 'complete'` + `omitHairLayers: true`. Take the `layered` path (`pxs-gen extract` + `pxs-gen rig compile`, `hairLayers`) only when the user asks for swappable hair layers, and read `../pxs-character-gen/SKILL.md` first.
+- `rig pack` is the default compiler: 24-color zero-ghosting, `composition: 'complete'` + `omitHairLayers: true`. Take the `layered` path (`pxs-gen extract` + `pxs-gen rig compile`, `hairLayers`) only when the user asks for swappable hair layers, and read `references/advanced-cli-and-layered.md` first.
 - Name the system `PXS-Rig` in code, ids and user-facing text.
 
 ### Frozen CLI contract
@@ -110,7 +111,7 @@ This workflow uses exactly these commands and flags; do not add a flag to any of
 |---|---|
 | `pxs-gen ref --list-profiles` | JSON: all ten `RIG_PROFILES` with their preset action ids, and species `["cat_chibi", "dog_shiba", "fox_spirit", "teacup_piggy"]` |
 | `pxs-gen ref --ref1 --profile <id> [--species <species>] [--background <transparent\|magenta>] --out <dir>` | `prompts.json` (`FACE_BUDGET`-based `ref1` prompt; default `transparent`) and `ref1_pose.png` when a pose template exists |
-| `pxs-gen ref --id <actionId> --profile <id> [--dir <dir\|all>] [--species <species>] [--layout <1x4\|2x4>] [--background <transparent\|magenta>] --out <dir>` | Grey-model reference card(s) and `prompts.json`; `--dir all` writes `<out>/<DIR>/`; `heroic_128*` writes `ref2_h0.png` + `ref2_h1.png` by default or single `ref2.png` (`320x240`, `4K`) with `--layout 2x4` |
+| `pxs-gen ref --id <actionId> --profile <id> [--dir <dir\|all>] [--species <species>] [--layout <1x4\|2x4>] [--background <transparent\|magenta>] --out <dir>` | Grey-model reference card(s) and `prompts.json`; `--dir all` writes `<out>/<DIR>/`; `heroic_128*` writes `ref2_h0.png` + `ref2_h1.png` by default or single `ref2.png` (`320x240` virtual grid, `3200x2400` PNG @ `10x`, `4K`) with `--layout 2x4` |
 | `pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>]` | `pxs-rig-character/1` bundle (`rle-b64/1`) and the summary JSON `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }` |
 | `pxs-gen rig vfx-bank --out <file.json>` | The bundled `vfx-bank/1` JSON written to the target path |
 | `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` | One self-contained interactive HTML file |
@@ -124,8 +125,9 @@ Errors print canonical JSON `{ code, message, details }` to stderr; exit codes a
 
 ## References
 
+- `references/advanced-cli-and-layered.md` — incremental `rig pack --base`, `rig stats`/`transcode`, `rig inspect`, gear cutouts, `Z0–Z8` invariants, and the optional `layered` path.
 - `references/integration.md` — static-directory layout, package entry points and post-write checklist.
 - Consumer integration: `../pxs-use/SKILL.md` and `../pxs-use/references/game-loop-and-engines.md`.
-- Sibling skills: `../pxs-action-create/SKILL.md`, `../pxs-character-export/SKILL.md`, `../pxs-character-gen/SKILL.md`.
+- Sibling skills: `../pxs-action-create/SKILL.md`, `../pxs-character-export/SKILL.md`.
 - Specs inside the pxs-gen repository: `.agents/specs/architecture/nb3-production-workflow.md`, `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/architecture/export-adapters-and-release.md`, `.agents/specs/vfx-layer-protocol.md`.
 - Runnable `<pxs-rig>` demo with import map: `examples/rig-canvas2d/index.html`; shipped rigs for comparison: `packages/pipeline/rigs/`.

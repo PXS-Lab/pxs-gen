@@ -10,7 +10,7 @@ import { decodePng, type DecodedPng } from './png.ts';
 import {
   buildPrompt,
   composeActionCard,
-  FACE_BUDGET,
+  HEROIC_128_2X4_SLOTS,
   type ArchetypeId,
   type BuiltPrompt,
   type PromptRequest,
@@ -52,9 +52,9 @@ export interface SynthesizeRefActionOptions {
 }
 
 const HEROIC_2X4_GEOMETRY = {
-  grid: FACE_BUDGET.heroic_128.grid2x4!,
-  centers: [40, 120, 200, 280] as const,
-  rowBaseY: [108, 228] as const,
+  grid: HEROIC_128_2X4_SLOTS.grid,
+  centers: HEROIC_128_2X4_SLOTS.centers,
+  rowBaseY: HEROIC_128_2X4_SLOTS.rowBaseY,
   scale: 10,
 };
 

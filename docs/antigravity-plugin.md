@@ -25,13 +25,12 @@ The plugin manifest lives in `.antigravity-plugin/plugin.json` and registers `mc
 
 ## Choose a skill
 
-The plugin ships 5 skills. Each skill reads and writes the same UTF-8 `pxs-rig-character/1` JSON whether the file ends in `.pxsrig`, `.json`, or `.rig.json`.
+The plugin ships 4 skills. Each skill reads and writes the same UTF-8 `pxs-rig-character/1` JSON whether the file ends in `.pxsrig`, `.json`, or `.rig.json`.
 
 | Skill | When to use it |
 | --- | --- |
-| `pxs-create` | Create a custom character from one prompt and integrate it into your project. |
+| `pxs-create` | Create a custom character from one prompt and integrate it into your project, or drive the step-by-step CLI authoring pipeline (`ref`, `rig pack`, `rig pack --base`, `rig stats`/`transcode`, and optional `layered` `extract` + `rig compile`). |
 | `pxs-use` | Integrate an existing `rig.json`, `.rig.json`, or `.pxsrig` bundle, or a zero-image built-in starter, into HTML, React, Next.js, Vue, Node.js, Phaser, PixiJS, or a game loop. |
-| `pxs-character-gen` | Drive the CLI step by step for ref emission, image generation, `rig pack`, `rig compile`, inspection, and calibration. |
 | `pxs-action-create` | Author a custom `pxs-action/1` keyframe spec and merge it with `rig pack` or `rig compile`. |
 | `pxs-character-export` | Export a rig bundle to palette-indexed PNGs, LUTs, sprite sheets, GIFs, frame sequences, Aseprite, TexturePacker, Godot, manifests, or ZIP archives. |
 
@@ -67,9 +66,9 @@ The inline card renders a `346px` preview without embedding `vfx-bank.json` and 
 
 `pxs_open_studio` routes to Global Hub (`data-mode="global"`) when `displayMode` is `global` or `fullscreen`, when `viewportWidth >= 800` and chat messaging is unavailable, or when `displayMode` is omitted and `viewportWidth >= 800`. Global Hub works in empty workspaces and displays:
 
-![Dark-theme PXS Studio Global Hub displaying 5 skills and 19 live VFX previews](./assets/studio-global-hub-en.png)
+![Dark-theme PXS Studio Global Hub displaying 4 skills and 19 live VFX previews](./assets/studio-global-hub-en.png)
 
-- The 5 skills with copyable starter prompts.
+- The 4 skills with copyable starter prompts.
 - All 19 live VFX previews with filter pills (`all`, `loop`, `once`, `combat`, `move`), a `4x` slow-motion modal, and copy buttons for `vfxId` or bind JSON.
 - All 8 starter templates with lazy animated thumbnails loaded through `pxs_read_rig`, reference modal, and Prompt or CLI copy.
 - Descriptions for 14 action categories and 4 shared RGB palette LUT strips.
