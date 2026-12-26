@@ -99,28 +99,151 @@ async function minifyInlineBlocks(html: string, name: string): Promise<string> {
   return out;
 }
 
-// Browser IIFEs omit tokens.ts (already injected as <style id="pxs-atelier-shared">)
-// to avoid embedding ~15 KB of duplicate CSS strings inside <script>.
-// studio/file-viewer also include hub-data.ts; preview-card excludes it to stay lean (< 140 KB).
-const CORE_UI_EXPORTS = [
-  "export { isRecord } from './guards.ts';",
-  "export * from './icons.ts';",
-  "export * from './i18n.ts';",
-  "export * from './bridge.ts';",
-  "export * from './stage.ts';",
-  "export * from './shortcuts.ts';",
-  "export * from './palette.ts';",
-  "export * from './compass.ts';",
-  "export * from './gating.ts';",
-  "export * from './thumbs.ts';",
-  "export * from './code-drawer.ts';",
-  "export * from './details.ts';",
-  "export * from './refine.ts';",
-  "export { NARROW_PANE_BREAKPOINT, shouldAutoCollapseAppearance, resolveAtelierDrawerMode, formatJsonCompact, formatVfxBindMessage, formatTweakDeltaMessage, copyTextWithFallback, triggerCanvasPngDownload } from './atelier.ts';",
-  "export * from './player.ts';",
-];
+type ExportSpec = Record<string, readonly string[]>;
 
-async function buildUiBundle(exportsList: string[], label: string): Promise<string> {
+function buildExportStatements(spec: ExportSpec): string[] {
+  return Object.entries(spec).map(([modulePath, names]) => {
+    if (modulePath === './index.ts' || modulePath.endsWith('/index.ts')) {
+      fail(`UI export bundle must import directly from source modules, not ${modulePath}`);
+    }
+    if (names.length === 0) fail(`UI export spec for ${modulePath} must list at least one export`);
+    return `export { ${names.join(', ')} } from '${modulePath}';`;
+  });
+}
+
+function exportedNameSet(spec: ExportSpec): Set<string> {
+  const names = new Set<string>();
+  for (const list of Object.values(spec)) {
+    for (const name of list) names.add(name);
+  }
+  return names;
+}
+
+function extractInlineScriptBodies(html: string): string[] {
+  const bodies: string[] = [];
+  for (const match of html.matchAll(/<script(\b[^>]*)>([\s\S]*?)<\/script>/gi)) {
+    const attrs = match[1] ?? '';
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    bodies.push(match[2] ?? '');
+  }
+  return bodies;
+}
+
+function verifyViewGlobalUsage(name: string, source: string, allowedExports: Set<string>): void {
+  const scripts = extractInlineScriptBodies(source);
+  const uncheckedPattern = /(?:UI|PXSStudioUI|PXSPlayer)\[|\{[^}]*\}\s*=\s*(?:UI|PXSStudioUI|PXSPlayer)\b/;
+  const refPattern = /\b(?:UI|PXSStudioUI|PXSPlayer)\.([A-Za-z_$][A-Za-z0-9_$]*)\b/g;
+  const missing = new Set<string>();
+  for (const body of scripts) {
+    const unchecked = body.match(uncheckedPattern);
+    if (unchecked) {
+      fail(`${name} uses unchecked bracket/destructured global access: ${unchecked[0]}`);
+    }
+    for (const match of body.matchAll(refPattern)) {
+      const symbol = match[1]!;
+      if (!allowedExports.has(symbol)) missing.add(symbol);
+    }
+  }
+  if (missing.size > 0) {
+    fail(`${name} references UI global symbol(s) missing from its export bundle: ${[...missing].sort().join(', ')}`);
+  }
+}
+
+function compactInlineVfxBank(bank: Record<string, unknown>): Record<string, unknown> {
+  const rawAssets = bank.assets as Record<string, unknown>;
+  const assets: Record<string, unknown> = {};
+  for (const [assetId, rawAsset] of Object.entries(rawAssets)) {
+    if (rawAsset === null || typeof rawAsset !== 'object' || Array.isArray(rawAsset)) {
+      assets[assetId] = rawAsset;
+      continue;
+    }
+    const asset: Record<string, unknown> = { ...(rawAsset as Record<string, unknown>) };
+    delete asset.schemaVersion;
+    if (asset.strip !== null && typeof asset.strip === 'object' && !Array.isArray(asset.strip)) {
+      const strip: Record<string, unknown> = { ...(asset.strip as Record<string, unknown>) };
+      delete strip.groups;
+      if (strip.luts !== null && typeof strip.luts === 'object' && !Array.isArray(strip.luts)) {
+        const luts: Record<string, unknown> = { ...(strip.luts as Record<string, unknown>) };
+        if (
+          Object.prototype.hasOwnProperty.call(luts, 'original')
+          && Array.isArray(strip.palette)
+          && JSON.stringify(luts.original) === JSON.stringify(strip.palette)
+        ) {
+          delete luts.original;
+        }
+        if (Object.keys(luts).length === 0) {
+          delete strip.luts;
+        } else {
+          strip.luts = luts;
+        }
+      }
+      asset.strip = strip;
+    }
+    assets[assetId] = asset;
+  }
+  return { schemaVersion: 'vfx-bank/1', assets };
+}
+
+// Browser IIFEs import exact named exports directly from source modules
+// (never via ./index.ts) so tokens.ts CSS and unused exports never bloat <script>.
+const CORE_UI_EXPORTS: ExportSpec = {
+  './player.ts': ['MAX_ZOOM', 'RigPlayer', 'clampZoom', 'computeViewport'],
+  './i18n.ts': ['actionDisplayName', 'createI18n', 'resolveLocale', 'rigDisplayTitle', 'translate'],
+  './stage.ts': ['applyStageToElement', 'computeShoeSoleBaseline', 'createStageModel', 'defaultStageMaterial'],
+  './gating.ts': ['buildMotionModel'],
+  './code-drawer.ts': ['buildRigSourceRef', 'createCodeDrawer', 'isBuiltinRigSource'],
+  './bridge.ts': ['buildUserMessagePayload', 'canSendChatMessage', 'createBridge', 'sanitizeIdentifier'],
+  './refine.ts': ['createRefineComposer'],
+  './shortcuts.ts': ['resolveShortcutAction'],
+};
+
+const WORKBENCH_UI_EXPORTS: ExportSpec = {
+  './player.ts': ['RigPlayer', 'decodeBase64Text'],
+  './i18n.ts': ['createI18n', 'markUntranslated', 'resolveLocale', 'translate'],
+  './stage.ts': ['createStageModel', 'defaultStageMaterial'],
+  './code-drawer.ts': ['createCodeDrawer'],
+  './bridge.ts': ['buildUserMessagePayload', 'createBridge', 'isHostWritableContext', 'sanitizeIdentifier'],
+  './details.ts': ['buildDetailsSpecs', 'buildShortcutHints', 'createDetailsPopover'],
+  './atelier.ts': ['copyTextWithFallback'],
+  './thumbs.ts': ['renderRigThumbnailCanvas'],
+  './hub-data.ts': ['STARTER_TEMPLATE_SPECS'],
+  './workbench.ts': ['createWorkbench'],
+};
+
+const STUDIO_UI_EXPORTS: ExportSpec = {
+  './player.ts': ['MAX_ZOOM', 'RigPlayer', 'buildFramePlan', 'buildVfxBindJson', 'clampZoom', 'decodeVfxAsset', 'renderFramePlan'],
+  './i18n.ts': ['createI18n', 'markUntranslated', 'paletteDisplayName', 'resolveLocale', 'rigDisplayTitle', 'translate'],
+  './stage.ts': ['createStageModel', 'defaultStageMaterial'],
+  './code-drawer.ts': ['buildRigSourceRef', 'createCodeDrawer', 'isBuiltinRigSource'],
+  './bridge.ts': ['buildUserMessagePayload', 'canSendChatMessage', 'createBridge', 'sanitizeIdentifier'],
+  './details.ts': ['buildDetailsSpecs', 'buildShortcutHints', 'createDetailsPopover'],
+  './refine.ts': ['createRefineComposer'],
+  './atelier.ts': ['copyTextWithFallback', 'formatJsonCompact'],
+  './thumbs.ts': ['renderRigThumbnailCanvas'],
+  './hub-data.ts': [
+    'ACTION_CATEGORY_SPECS',
+    'HUB_SKILLS',
+    'PERSPECTIVE_LABELS',
+    'SHARED_LUT_STRIPS',
+    'STARTER_TEMPLATE_SPECS',
+    'VFX_FILTER_KEYS',
+    'buildStarterPrompt',
+    'vfxDisplayName',
+    'vfxMatchesFilter',
+  ],
+  './workbench.ts': ['createWorkbench'],
+};
+
+const VIEW_EXPORT_SPECS: Record<string, ExportSpec> = {
+  'preview-card.html': CORE_UI_EXPORTS,
+  'file-viewer.html': WORKBENCH_UI_EXPORTS,
+  'cli-studio.html': WORKBENCH_UI_EXPORTS,
+  'standalone-template.html': WORKBENCH_UI_EXPORTS,
+  'studio.html': STUDIO_UI_EXPORTS,
+};
+
+async function buildUiBundle(spec: ExportSpec, label: string): Promise<string> {
+  const exportsList = buildExportStatements(spec);
   const result = await build({
     stdin: {
       resolveDir: UI_SRC_DIR,
@@ -146,14 +269,24 @@ async function buildUiBundle(exportsList: string[], label: string): Promise<stri
 }
 
 const coreUiBundle = await buildUiBundle(CORE_UI_EXPORTS, 'core');
-const sharedUiBundle = await buildUiBundle([...CORE_UI_EXPORTS, "export { triggerGifDownload } from './atelier.ts';", "export * from './gif-export.ts';", "export * from './hub-data.ts';", "export * from './workbench.ts';"], 'studio');
+const workbenchUiBundle = await buildUiBundle(WORKBENCH_UI_EXPORTS, 'workbench');
+const studioUiBundle = await buildUiBundle(STUDIO_UI_EXPORTS, 'studio');
 const coreScriptTag = `<script>${coreUiBundle.replace(/<\/script/gi, '<\\/script')}</script>`;
-const sharedScriptTag = `<script>${sharedUiBundle.replace(/<\/script/gi, '<\\/script')}</script>`;
+const workbenchScriptTag = `<script>${workbenchUiBundle.replace(/<\/script/gi, '<\\/script')}</script>`;
+const studioScriptTag = `<script>${studioUiBundle.replace(/<\/script/gi, '<\\/script')}</script>`;
+const viewScriptTags: Record<string, string> = {
+  'preview-card.html': coreScriptTag,
+  'file-viewer.html': workbenchScriptTag,
+  'cli-studio.html': workbenchScriptTag,
+  'standalone-template.html': workbenchScriptTag,
+  'studio.html': studioScriptTag,
+};
 const safeSharedCss = await minifyInlineStyle(SHARED_TOKENS_CSS, 'none');
 const safeWorkbenchCss = await minifyInlineStyle(WORKBENCH_CSS, 'none');
 const sharedStyleTag = `<style id="pxs-atelier-shared">${safeSharedCss}</style>`;
 const workbenchStyleTag = `<style id="pxs-workbench-css">${safeWorkbenchCss}</style>`;
 
+let rawVfxBankJson: string | undefined;
 let vfxBankJson: string | undefined;
 try {
   const bank: unknown = JSON.parse(readFileSync(VFX_BANK_PATH, 'utf8'));
@@ -164,11 +297,13 @@ try {
   if (record.schemaVersion !== 'vfx-bank/1' || record.assets === null || typeof record.assets !== 'object' || Array.isArray(record.assets)) {
     fail('vfx-bank.json must use schemaVersion "vfx-bank/1" with an assets object');
   }
-  vfxBankJson = JSON.stringify(bank).replace(/</g, '\\u003c');
+  rawVfxBankJson = JSON.stringify(bank).replace(/</g, '\\u003c');
+  vfxBankJson = JSON.stringify(compactInlineVfxBank(record)).replace(/</g, '\\u003c');
 } catch (error) {
   fail(`unable to read vfx-bank.json: ${error instanceof Error ? error.message : String(error)}`);
 }
-if (vfxBankJson === undefined) fail('vfx-bank.json could not be loaded');
+if (rawVfxBankJson === undefined || vfxBankJson === undefined) fail('vfx-bank.json could not be loaded');
+const loadedRawVfxBankJson: string = rawVfxBankJson;
 const loadedVfxBankJson: string = vfxBankJson;
 
 if (CLI_DIST) {
@@ -177,6 +312,10 @@ if (CLI_DIST) {
   for (const name of [...CLI_UI_VIEWS].sort()) {
     const source = readFileSync(join(UI_DIR, name), 'utf8');
     if (!source.includes(PLAYER_PLACEHOLDER)) fail(`${name} is missing the player placeholder`);
+    const spec = VIEW_EXPORT_SPECS[name];
+    if (!spec) fail(`no UI export bundle configured for ${name}`);
+    verifyViewGlobalUsage(name, source, exportedNameSet(spec));
+    const scriptTag = viewScriptTags[name]!;
     const wantsVfxBank = VFX_BANK_VIEWS.has(name);
     if (wantsVfxBank && !source.includes(VFX_BANK_TOKEN)) fail(`${name} is missing the VFX bank token`);
     if (name === 'cli-studio.html' && !source.includes(VERSION_TOKEN)) fail(`${name} is missing the version token`);
@@ -200,7 +339,7 @@ if (CLI_DIST) {
     }
 
     let composed = minifiedSource
-      .replace(PLAYER_PLACEHOLDER, () => sharedScriptTag)
+      .replace(PLAYER_PLACEHOLDER, () => scriptTag)
       .replaceAll(VFX_BANK_TOKEN, () => (wantsVfxBank ? loadedVfxBankJson : 'null'));
     if (name === 'cli-studio.html') {
       composed = composed.replaceAll(VERSION_TOKEN, () => JSON.stringify(SERVER_VERSION));
@@ -211,7 +350,10 @@ if (CLI_DIST) {
       : `${styleTags}\n${composed}`;
 
     if (/https?:\/\//i.test(withSharedStyle)) fail(`${name} contains an external http(s) URL`);
-    if (name === 'standalone-template.html' && (withSharedStyle.includes(loadedVfxBankJson) || withSharedStyle.includes('"schemaVersion":"vfx-bank/1"'))) {
+    if (
+      name === 'standalone-template.html'
+      && (withSharedStyle.includes(loadedRawVfxBankJson) || withSharedStyle.includes(loadedVfxBankJson) || withSharedStyle.includes('"schemaVersion":"vfx-bank/1"'))
+    ) {
       fail(`${name} output must not inline canonical vfx-bank/1`);
     }
 
@@ -242,6 +384,9 @@ for (const name of readdirSync(UI_DIR).filter((entry) => entry.endsWith('.html')
   const source = readFileSync(join(UI_DIR, name), 'utf8');
   if (!source.includes(PLAYER_PLACEHOLDER)) fail(`${name} is missing the player placeholder`);
   if (!source.includes(VERSION_TOKEN)) fail(`${name} is missing the version token`);
+  const spec = VIEW_EXPORT_SPECS[name];
+  if (!spec) fail(`no UI export bundle configured for ${name}`);
+  verifyViewGlobalUsage(name, source, exportedNameSet(spec));
   const wantsVfxBank = VFX_BANK_VIEWS.has(name);
   if (wantsVfxBank && !source.includes(VFX_BANK_TOKEN)) fail(`${name} is missing the VFX bank token`);
   if (!wantsVfxBank && (source.includes(VFX_BANK_TOKEN) || source.includes('"vfx-bank/1"'))) {
@@ -255,10 +400,10 @@ for (const name of readdirSync(UI_DIR).filter((entry) => entry.endsWith('.html')
   if (!minifiedSource.includes(VERSION_TOKEN)) fail(`${name} lost version token during minification`);
   if (wantsVfxBank && !minifiedSource.includes(VFX_BANK_TOKEN)) fail(`${name} lost VFX bank token during minification`);
 
-  const scriptTag = wantsVfxBank ? sharedScriptTag : coreScriptTag;
+  const scriptTag = viewScriptTags[name]!;
   const composed = minifiedSource
     .replace(PLAYER_PLACEHOLDER, () => scriptTag)
-    .replaceAll(VFX_BANK_TOKEN, () => (wantsVfxBank ? vfxBankJson : 'null'));
+    .replaceAll(VFX_BANK_TOKEN, () => (wantsVfxBank ? loadedVfxBankJson : 'null'));
   const styleTags = wantsVfxBank ? `${sharedStyleTag}\n${workbenchStyleTag}` : sharedStyleTag;
   const withSharedStyle = composed.includes('</head>')
     ? composed.replace('</head>', () => `${styleTags}\n</head>`)
@@ -316,7 +461,8 @@ const importSummary = [...specifiers].sort().join(', ') || 'none';
 const summary =
   `(${Buffer.byteLength(output, 'utf8')} bytes, ` +
   `${Object.keys(uiHtml).length} UI asset(s): [${uiSizes.join(', ')}], ` +
-  `core UI ${Buffer.byteLength(coreUiBundle, 'utf8')} B, shared UI ${Buffer.byteLength(sharedUiBundle, 'utf8')} B, shared CSS ${Buffer.byteLength(safeSharedCss, 'utf8')} B, wb CSS ${Buffer.byteLength(safeWorkbenchCss, 'utf8')} B, ` +
+  `core UI ${Buffer.byteLength(coreUiBundle, 'utf8')} B, wb UI ${Buffer.byteLength(workbenchUiBundle, 'utf8')} B, studio UI ${Buffer.byteLength(studioUiBundle, 'utf8')} B, ` +
+  `vfx ${Buffer.byteLength(loadedVfxBankJson, 'utf8')} B, shared CSS ${Buffer.byteLength(safeSharedCss, 'utf8')} B, wb CSS ${Buffer.byteLength(safeWorkbenchCss, 'utf8')} B, ` +
   `imports: ${importSummary})`;
 if (CHECK) {
   let existing: string | null = null;
