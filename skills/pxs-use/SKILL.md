@@ -1,19 +1,19 @@
 ---
 name: pxs-use
-description: Use when a user already has a PXS-Rig `rig.json` or `.pxsrig` bundle, or wants a 60-second zero-image built-in starter, and needs it inspected, previewed or integrated into plain HTML, React, Next.js, Vue, a Node process, Phaser, PixiJS or a playable game loop. Does not pull in the image-generation flow; use `pxs-create` or `pxs-character-gen` when a character must be generated from scratch.
+description: Use when a user already has a PXS-Rig `rig.json` or `.pxsrig` bundle, or wants a 60-second zero-image built-in starter, and needs it inspected, previewed or integrated into plain HTML, React, Next.js, Vue, a Node process, Phaser, PixiJS or a playable game loop. Does not pull in the image-generation flow; use `pxs-create` when a character must be generated from scratch.
 ---
 
 # pxs-use
 
 ## Load Order
 
-Consumer and SDK integration skill for an existing `pxs-rig-character/1` bundle. Start here when the user already has a `rig.json`, `.rig.json` or `.pxsrig` file, or wants a playable character in under a minute with a built-in starter and zero image generation. This skill never calls an image model and never pulls in the generation workflow: when no bundle exists and the user wants a custom character, hand off to `../pxs-create/SKILL.md` (one prompt) or `../pxs-character-gen/SKILL.md` (manual pipeline).
+Consumer and SDK integration skill for an existing `pxs-rig-character/1` bundle. Start here when the user already has a `rig.json`, `.rig.json` or `.pxsrig` file, or wants a playable character in under a minute with a built-in starter and zero image generation. This skill never calls an image model and never pulls in the generation workflow: when no bundle exists and the user wants a custom character, hand off to `../pxs-create/SKILL.md` (one-prompt or step-by-step CLI pipeline).
 
 Read this file top to bottom, then open a reference only when a step names it:
 
 - `references/game-loop-and-engines.md` — WASD / arrow-key movement, L/R flip, `Space` one-shot, `1-4` LUT switching, intent mapping (`resolveActionId`, `evaluateActionAvailability`, `getComboChain`), multi-rig shared bundles and Phaser / PixiJS offscreen-canvas bridges.
 - `../pxs-character-export/SKILL.md` — PNG, GIF, sprite-sheet and engine-metadata export of the same bundle.
-- `../pxs-character-gen/SKILL.md` — `pxs-gen rig pack --base` incremental adds and the manual `extract` + `rig compile` path.
+- `../pxs-create/references/advanced-cli-and-layered.md` — `pxs-gen rig pack --base` incremental adds and the optional `layered` (`extract` + `rig compile`) path.
 
 Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. The runtime package follows the same rule: `pxs-gen@next` under the `next` dist-tag, `pxs-gen` at GA. Node `>= 22.18.0` is required, and every command runs from the project root.
 
@@ -145,7 +145,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
 
 ## Decision Rules
 
-- This skill is zero-image: never call `image-generator`, `gemini-api`, `pxs-gen ref` or any generation tool. If the user has no bundle and wants a custom character, stop and hand off to `../pxs-create/SKILL.md` or `../pxs-character-gen/SKILL.md`.
+- This skill is zero-image: never call `image-generator`, `gemini-api`, `pxs-gen ref` or any generation tool. If the user has no bundle and wants a custom character, stop and hand off to `../pxs-create/SKILL.md`.
 - Read `rig inspect` before writing integration code; never guess action ids, direction codes, outfit ids, weapon ids or palette names.
 - `palette` is one of the four LUTs `original`, `ember`, `frost`, `forest`. Gear attributes (`outfit`, `weapon`, `hat`, `main-hand`, `off-hand`, `float-weapon`, `back`) only apply when the bundle declares that slot and item; absent slot attributes are skipped so legacy defaults survive.
 - `mountRig`, `definePxsRig()` and `<pxs-rig>` are browser-only at call time (`useEffect`, `onMounted`, `'use client'`). `loadRig`, `loadVfxBank`, `createRigPlayer` and the taxonomy helpers are Node/SSR-safe. Every `mountRig` needs its `destroy()`, and `<pxs-rig>` stops its controller when disconnected.
@@ -163,6 +163,6 @@ Errors print canonical JSON `{ code, message, details }` to stderr; exit codes a
 
 - Game loop, intents and engine bridges: `references/game-loop-and-engines.md`.
 - Runnable `<pxs-rig>` demo: `examples/rig-canvas2d/index.html`; runnable game loop: `examples/game-loop-canvas2d/`.
-- Character creation and generation: `../pxs-create/SKILL.md`, `../pxs-character-gen/SKILL.md`.
+- Character creation and generation: `../pxs-create/SKILL.md` and `../pxs-create/references/advanced-cli-and-layered.md`.
 - Export formats: `../pxs-character-export/SKILL.md`; custom actions: `../pxs-action-create/SKILL.md`.
 - Shipped rigs for comparison: `packages/pipeline/rigs/`.

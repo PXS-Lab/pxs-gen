@@ -1,6 +1,6 @@
 ---
 name: pxs-character-export
-description: Use when exporting an existing PXS-Rig `pxs-rig-character/1` bundle with the pxs-gen CLI to palette-indexed PNGs and LUTs, sprite sheets, GIFs, frame sequences, Aseprite/TexturePacker/Godot metadata, manifests or ZIP archives, or when producing the VFX bank and a self-contained HTML preview for downstream use. Not for creating or compiling a character (`pxs-create`, `pxs-character-gen`), authoring actions (`pxs-action-create`) or embedding a live rig in an app (`pxs-create`).
+description: Use when exporting an existing PXS-Rig `pxs-rig-character/1` bundle with the pxs-gen CLI to palette-indexed PNGs and LUTs, sprite sheets, GIFs, frame sequences, Aseprite/TexturePacker/Godot metadata, manifests or ZIP archives, or when producing the VFX bank and a self-contained HTML preview for downstream use. Not for creating or compiling a character (`pxs-create`), authoring actions (`pxs-action-create`) or embedding a live rig in an app (`pxs-create`).
 ---
 
 # pxs-character-export
@@ -9,7 +9,7 @@ description: Use when exporting an existing PXS-Rig `pxs-rig-character/1` bundle
 
 Use this skill after a `pxs-rig-character/1` bundle exists: written by `pxs-gen rig pack` (the default 24-color zero-ghosting compiler, `composition: 'complete'` plus `omitHairLayers: true`), by `pxs-gen rig compile` (the `layered` compatibility path with `hairLayers`) or shipped under `packages/pipeline/rigs/`. It covers the export formats and the two artifacts downstream tools need, the VFX bank and the self-contained HTML preview.
 
-Creating the bundle belongs to other skills. `../pxs-create/SKILL.md` is the master entry (brief, `pxs-gen ref --list-profiles` and `--ref1`, `image-generator` generation, integration), `../pxs-character-gen/SKILL.md` the command-by-command pipeline and `../pxs-action-create/SKILL.md` action authoring. The normative export contract is `.agents/specs/architecture/export-adapters-and-release.md`.
+Creating the bundle belongs to other skills. `../pxs-create/SKILL.md` is the master entry (one-prompt and step-by-step CLI pipeline: brief, `pxs-gen ref --list-profiles` and `--ref1`, `image-generator` generation, `rig pack`, integration) and `../pxs-action-create/SKILL.md` handles custom action authoring. The normative export contract is `.agents/specs/architecture/export-adapters-and-release.md`.
 
 Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. The runtime package follows the same rule: `pxs-gen@next` under the `next` dist-tag, `pxs-gen` at GA. Run every command from the project root.
 
@@ -70,5 +70,5 @@ Error codes include `INPUT_INVALID`, `WORKSPACE_INVALID`, `PNG_INVALID`, `GIF_PA
 
 - Exporter and CLI contract: `.agents/specs/architecture/export-adapters-and-release.md`.
 - Rig scheme, layers and slots: `.agents/specs/architecture/nb3-rig-protocol-and-layers.md`, `.agents/specs/architecture/viewer-and-slot-calibration.md`. VFX: `.agents/specs/vfx-layer-protocol.md`.
-- Master entry: `../pxs-create/SKILL.md`. Sibling skills: `../pxs-character-gen/SKILL.md`, `../pxs-action-create/SKILL.md`; consumer integration: `../pxs-use/SKILL.md`.
+- Master entry: `../pxs-create/SKILL.md`. Sibling skills: `../pxs-action-create/SKILL.md`; consumer integration: `../pxs-use/SKILL.md`.
 - Shipped rigs: `packages/pipeline/rigs/`; runtime demo: `examples/rig-canvas2d/`.

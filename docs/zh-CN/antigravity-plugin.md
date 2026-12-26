@@ -25,13 +25,12 @@ Create a side-scroller pixel character and integrate it into my game page
 
 ## 选择技能
 
-插件包含 5 个技能。无论扩展名是 `.pxsrig`、`.json` 还是 `.rig.json`，这 5 个技能都读写同一种 UTF-8 编码的 `pxs-rig-character/1` JSON 文件。
+插件包含 4 个技能。无论扩展名是 `.pxsrig`、`.json` 还是 `.rig.json`，这 4 个技能都读写同一种 UTF-8 编码的 `pxs-rig-character/1` JSON 文件。
 
 | 技能 | 适用场景 |
 | --- | --- |
-| `pxs-create` | 从一句描述完成自定义角色生成并接入项目。 |
+| `pxs-create` | 从一句描述完成自定义角色生成并接入项目，也可分步执行 CLI（`ref`、`rig pack`、`rig pack --base`、`rig stats`/`transcode`，以及可选的 `layered` `extract` + `rig compile`）。 |
 | `pxs-use` | 把已有 `rig.json`、`.rig.json`、`.pxsrig` 或零生图内置模板接入 HTML、React、Next.js、Vue、Node.js、Phaser、PixiJS 或游戏循环。 |
-| `pxs-character-gen` | 分步执行 CLI，完成参考图生成、`rig pack`、`rig compile`、检查与校准。 |
 | `pxs-action-create` | 编写自定义 `pxs-action/1` 关键帧规格，并通过 `rig pack` 或 `rig compile` 合并。 |
 | `pxs-character-export` | 将角色包导出为索引 PNG、LUT、精灵图集、GIF、帧序列、Aseprite、TexturePacker、Godot、清单或 ZIP 归档。 |
 
@@ -69,7 +68,7 @@ Create a side-scroller pixel character and integrate it into my game page
 
 ![AGY Desktop App 中运行的中文版 PXS 全局工具箱](../assets/studio-global-hub-live-zh.png)
 
-- 5 个技能及可一键复制的起手 Prompt。
+- 4 个技能及可一键复制的起手 Prompt。
 - 19 个公共特效的实时预览，支持「全部」「循环」「单次」「战斗斩击」「移动与环境」筛选、`4x` 慢放弹窗，以及「复制 ID」或「复制绑定 JSON」。
 - 8 套内置模板，通过 `pxs_read_rig` 按需加载动态缩略图，提供选型参考弹窗及 Prompt 或 CLI 命令复制按钮。
 - 14 类动作分类说明和 4 条共享配色 LUT 色带。

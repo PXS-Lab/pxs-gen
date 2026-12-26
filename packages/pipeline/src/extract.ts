@@ -20,6 +20,7 @@
  */
 
 import { decodePng, encodePng } from './png.ts';
+import { HEROIC_128_2X4_SLOTS } from './ref-card.ts';
 
 export type Archetype = 'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio_64' | 'heroic_128' | 'side_chibi_64' | 'quad_pet_64';
 export type ExtractLayout = 'auto' | '1x4' | '2x4';
@@ -45,7 +46,15 @@ export const ARCH_GRID_2X4: Record<'chibi_24' | 'chibi_32' | 'cozy_48' | 'studio
   chibi_32: { cell: 32, foot_y: 27, grid: [104, 78], centers: [14, 39, 64, 89], row_base_y: [35, 73], x_bounds: [0, 26, 52, 78, 104], y_bounds: [0, 39, 78] },
   cozy_48: { cell: 48, foot_y: 40, grid: [140, 105], centers: [18, 53, 88, 123], row_base_y: [48, 100], x_bounds: [0, 35, 70, 105, 140], y_bounds: [0, 52, 105] },
   studio_64: { cell: 64, foot_y: 58, grid: [180, 135], centers: [23, 68, 113, 158], row_base_y: [60, 127], x_bounds: [0, 45, 90, 135, 180], y_bounds: [0, 67, 135] },
-  heroic_128: { cell: 128, foot_y: 110, grid: [320, 240], centers: [40, 120, 200, 280], row_base_y: [108, 228], x_bounds: [0, 80, 160, 240, 320], y_bounds: [0, 120, 240] },
+  heroic_128: {
+    cell: 128,
+    foot_y: 110,
+    grid: HEROIC_128_2X4_SLOTS.grid,
+    centers: HEROIC_128_2X4_SLOTS.centers,
+    row_base_y: HEROIC_128_2X4_SLOTS.rowBaseY,
+    x_bounds: HEROIC_128_2X4_SLOTS.xBounds,
+    y_bounds: HEROIC_128_2X4_SLOTS.yBounds,
+  },
   quad_pet_64: { cell: 64, foot_y: 51, grid: [200, 150], centers: [25, 75, 125, 175], row_base_y: [62, 137], x_bounds: [0, 50, 100, 150, 200], y_bounds: [0, 75, 150] },
 };
 

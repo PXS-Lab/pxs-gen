@@ -18,7 +18,7 @@ import {
   type RgbaImage,
 } from '../src/extract.ts';
 import { encodePng } from '../src/png.ts';
-import { buildPrompt, composeActionCard } from '../src/ref-card.ts';
+import { buildPrompt, composeActionCard, FACE_BUDGET, HEROIC_128_2X4_SLOTS } from '../src/ref-card.ts';
 import { buildRigPack } from '../src/rig-pack.ts';
 import { extractGearSticker } from '../src/rig-pipeline.ts';
 
@@ -475,6 +475,28 @@ test('buildPrompt populates settings.nb3 metadata and supports explicit transpar
     assert.doesNotMatch(built.prompt, /white background/i, `${req.kind} transparent prompt omits white background`);
     assert.doesNotMatch(built.prompt, /checkerboard/i, `${req.kind} transparent prompt omits checkerboard`);
   }
+});
+
+test('HEROIC_128_2X4_SLOTS stays in lockstep across ref-card, composeActionCard, and ARCH_GRID_2X4', () => {
+  const cfg = ARCH_GRID_2X4.heroic_128;
+  assert.deepEqual(FACE_BUDGET.heroic_128.grid2x4, HEROIC_128_2X4_SLOTS.grid);
+  assert.deepEqual(cfg.grid, HEROIC_128_2X4_SLOTS.grid);
+  assert.deepEqual(cfg.centers, HEROIC_128_2X4_SLOTS.centers);
+  assert.deepEqual(cfg.row_base_y, HEROIC_128_2X4_SLOTS.rowBaseY);
+  assert.deepEqual(cfg.x_bounds, HEROIC_128_2X4_SLOTS.xBounds);
+  assert.deepEqual(cfg.y_bounds, HEROIC_128_2X4_SLOTS.yBounds);
+
+  const [gw, gh] = HEROIC_128_2X4_SLOTS.grid;
+  const composed = composeActionCard({
+    archetype: 'heroic_128',
+    actionId: 'walk',
+    layout: '2x4',
+    grid: makeImage(gw, gh, TRANSPARENT),
+    scale: 1,
+  });
+  assert.deepEqual([composed.meta.grid.width, composed.meta.grid.height], HEROIC_128_2X4_SLOTS.grid);
+  assert.deepEqual(composed.meta.centers, HEROIC_128_2X4_SLOTS.centers);
+  assert.deepEqual(composed.meta.rowBaseY, HEROIC_128_2X4_SLOTS.rowBaseY);
 });
 
 test('heroic_128 2x4 (320x240, 4K) supports composeActionCard, buildPrompt, and alpha/magenta extraction', () => {

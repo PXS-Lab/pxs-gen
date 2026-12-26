@@ -3,7 +3,7 @@
   "name": "pxs-gen",
   "displayName": "PXS-Gen",
   "version": "0.1.1",
-  "description": "PXS-Rig pixel character plugin with five skills, a native PXS Studio MCP App, .pxsrig bundles, and a CLI for authoring, previewing and shipping rigged sprites.",
+  "description": "PXS-Rig pixel character plugin with four skills, a native PXS Studio MCP App, .pxsrig bundles, and a CLI for authoring, previewing and shipping rigged sprites.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Create a side-scroller pixel character and integrate it into my game page",

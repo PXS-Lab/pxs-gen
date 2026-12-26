@@ -32,11 +32,10 @@ Try this prompt in AGY after installing.
 Create a side-scroller pixel character and integrate it into my game page
 ```
 
-The plugin includes 5 skills.
+The plugin includes 4 skills.
 
-- `pxs-create` handles one-prompt character creation and project integration.
+- `pxs-create` handles one-prompt character creation and project integration, plus the step-by-step CLI authoring pipeline.
 - `pxs-use` integrates existing rigs or zero-image starters into web apps and game loops.
-- `pxs-character-gen` runs the step-by-step CLI authoring pipeline.
 - `pxs-action-create` authors custom `pxs-action/1` keyframe specs.
 - `pxs-character-export` exports PNGs, GIFs, sprite sheets, and engine metadata.
 
@@ -67,9 +66,9 @@ Explore the dark-theme Wave 16 Pixel Atelier v2 views in PXS Studio alongside th
 
 ### Global Hub (`pxs_open_studio`)
 
-Open the full-width Global Hub in any workspace to browse all 5 skills, 19 live VFX previews, 8 starter templates, 14 action categories, and 4 palette LUT strips.
+Open the full-width Global Hub in any workspace to browse all 4 skills, 19 live VFX previews, 8 starter templates, 14 action categories, and 4 palette LUT strips.
 
-![Dark-theme PXS Studio Global Hub displaying 5 skills and 19 live VFX previews](./docs/assets/studio-global-hub-en.png)
+![Dark-theme PXS Studio Global Hub displaying 4 skills and 19 live VFX previews](./docs/assets/studio-global-hub-en.png)
 
 ## Standalone SDK and CLI quick start
 

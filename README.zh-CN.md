@@ -32,11 +32,10 @@ agy plugin install https://github.com/PXS-Lab/pxs-gen
 Create a side-scroller pixel character and integrate it into my game page
 ```
 
-插件包含 5 个技能。
+插件包含 4 个技能。
 
-- `pxs-create` 负责从一句描述完成角色创建和项目接入。
+- `pxs-create` 负责从一句描述完成角色创建和项目接入，也支持分步执行 CLI 制作流程。
 - `pxs-use` 负责把已有角色包或零生图模板接入 Web 应用与游戏循环。
-- `pxs-character-gen` 负责分步执行 CLI 制作流程。
 - `pxs-action-create` 负责编写自定义 `pxs-action/1` 关键帧规格。
 - `pxs-character-export` 负责导出 PNG、GIF、精灵图集与引擎元数据。
 
@@ -67,7 +66,7 @@ Create a side-scroller pixel character and integrate it into my game page
 
 ### PXS 全局工具箱（`pxs_open_studio`）
 
-在任意工作区打开全宽 PXS 全局工具箱，即可集中浏览 5 个技能、19 个实时特效预览、8 套内置模板、14 类动作说明和 4 条共享调色板 LUT 色带。
+在任意工作区打开全宽 PXS 全局工具箱，即可集中浏览 4 个技能、19 个实时特效预览、8 套内置模板、14 类动作说明和 4 条共享调色板 LUT 色带。
 
 ![AGY Desktop App 中运行的中文版 PXS 全局工具箱](./docs/assets/studio-global-hub-live-zh.png)
 

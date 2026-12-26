@@ -11,7 +11,6 @@ const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const SKILLS = {
   create: 'skills/pxs-create/SKILL.md',
   use: 'skills/pxs-use/SKILL.md',
-  character: 'skills/pxs-character-gen/SKILL.md',
   action: 'skills/pxs-action-create/SKILL.md',
   export: 'skills/pxs-character-export/SKILL.md',
 } as const;
@@ -23,14 +22,16 @@ const README_DOCS = [
 ] as const;
 
 const PXS_USE_REFERENCE = 'skills/pxs-use/references/game-loop-and-engines.md';
+const PXS_CREATE_ADVANCED_REFERENCE = 'skills/pxs-create/references/advanced-cli-and-layered.md';
 
 const REFERENCE_DOCS = [
   PXS_USE_REFERENCE,
   'skills/pxs-create/references/integration.md',
+  PXS_CREATE_ADVANCED_REFERENCE,
 ] as const;
 
 const REFRESHED_SKILLS = {
-  character: SKILLS.character,
+  create: SKILLS.create,
   action: SKILLS.action,
   export: SKILLS.export,
 } as const;
@@ -61,7 +62,8 @@ const RETIRED_SKILL_GUIDANCE = [
   'starter-humanoid',
 ] as const;
 
-test('all five skills stay under 24000 bytes and exclude retired paper-doll guidance', () => {
+test('all four skills stay under 24000 bytes and exclude retired paper-doll guidance', () => {
+  assert.equal(existsSync(join(REPO_ROOT, 'skills/pxs-character-gen')), false, 'retired pxs-character-gen directory must not exist');
   for (const [name, path] of Object.entries(SKILLS)) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
     const bytes = Buffer.byteLength(text);
@@ -78,7 +80,7 @@ test('all five skills stay under 24000 bytes and exclude retired paper-doll guid
   }
 });
 
-test('all five skills use PXS-Rig terminology with zero NB3-Rig or Live2D-style', () => {
+test('all four skills use PXS-Rig terminology with zero NB3-Rig or Live2D-style', () => {
   for (const [name, path] of Object.entries(SKILLS)) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
     assert.equal(text.includes('NB3-Rig'), false, `${name} skill must not mention NB3-Rig`);
@@ -96,7 +98,7 @@ test('skills, references and READMEs do not hardcode release versions', () => {
   const docs = [...Object.values(SKILLS), ...README_DOCS, ...REFERENCE_DOCS];
   for (const path of docs) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
-    assert.equal(/0\.1\.0(?:-rc\.\d+)?/.test(text), false, `${path} must not hardcode a 0.1.0 version`);
+    assert.equal(/0\.1\.\d+(?:-rc\.\d+)?/.test(text), false, `${path} must not hardcode a 0.1.x release version`);
   }
 });
 
@@ -182,28 +184,59 @@ test('refreshed skills teach the frozen CLI contract', () => {
   }
 });
 
-test('character skill teaches the PXS-Rig pipeline', () => {
-  const text = readFileSync(join(REPO_ROOT, SKILLS.character), 'utf8');
+test('pxs-create and its advanced CLI reference teach the full PXS-Rig pipeline', () => {
+  const createText = readFileSync(join(REPO_ROOT, SKILLS.create), 'utf8');
+  const advancedText = readFileSync(join(REPO_ROOT, PXS_CREATE_ADVANCED_REFERENCE), 'utf8');
+  const combined = `${createText}\n${advancedText}`;
   for (const token of [
     'pxs-rig-character/1',
     'rle-b64/1',
     'pxs-gen ref',
     'pxs-gen extract',
     'rig compile',
+    'rig stats',
+    'rig transcode',
+    'rig pack --base',
     'pxs-gen preview',
     'pxs-gen export',
     'rig starter',
     'pxs-gen rig inspect',
-    '`pxs-gen rig inspect <file>` prints the bundle inventory',
-    '`pxs-gen rig inspect <file>` adds `outfits`',
-    'rig pack --base',
-    'preview --bundle/--dir',
-    'preview --bundle <rig.json> [--dir <dir>]',
     '.pxsrig',
     'pxs_preview_rig',
     'pxs_open_studio',
   ]) {
-    assert.equal(text.includes(token), true, `character skill must mention ${token}`);
+    assert.equal(combined.includes(token), true, `pxs-create + advanced reference must mention ${token}`);
+  }
+});
+
+test('skills state heroic_128 2x4 PNG dimensions and aspect-dependent 1K RGBA sizes (I-000199, I-000200)', () => {
+  const createText = readFileSync(join(REPO_ROOT, SKILLS.create), 'utf8');
+  const frozenRefIdRow = createText
+    .split('\n')
+    .find((line) => line.startsWith('| `pxs-gen ref --id <actionId>'));
+  assert.ok(frozenRefIdRow, 'pxs-create must include the Frozen CLI contract row for ref --id');
+  assert.equal(
+    frozenRefIdRow.includes('3200x2400'),
+    true,
+    'pxs-create Frozen CLI contract row for ref --id must state 3200x2400 PNG dimensions (I-000199)',
+  );
+
+  for (const [name, path] of Object.entries(SKILLS)) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    assert.equal(
+      /returns a lossless `?1344x756`?/.test(text),
+      false,
+      `${name} skill must not unconditionally claim image-generator returns a lossless 1344x756 (I-000200)`,
+    );
+  }
+
+  for (const [name, path] of [['create', SKILLS.create], ['action', SKILLS.action]] as const) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    assert.equal(
+      text.includes('`1344x756` at `16:9`') && text.includes('`1152x864` at `4:3`'),
+      true,
+      `${name} skill must state aspect-dependent 1K RGBA output sizes 1344x756 at 16:9 and 1152x864 at 4:3 (I-000200)`,
+    );
   }
 });
 
