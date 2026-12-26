@@ -5712,3 +5712,137 @@ test('W17 transparent GIF export toggle, preview RAF lifecycle, alpha backdrop, 
   });
   await runChecks(st, 'studio', true);
 });
+
+function extractInlineScriptBodiesFromHtml(html: string): string[] {
+  const bodies: string[] = [];
+  for (const match of html.matchAll(/<script(\b[^>]*)>([\s\S]*?)<\/script>/gi)) {
+    const attrs = match[1] ?? '';
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    bodies.push(match[2] ?? '');
+  }
+  return bodies;
+}
+
+function extractInlinedVfxBankJson(html: string, label: string): VfxBank {
+  const marker = '{"schemaVersion":"vfx-bank/1","assets":{';
+  const start = html.indexOf(marker);
+  assert.notEqual(start, -1, `${label}: expected inlined vfx-bank/1 marker`);
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < html.length; i++) {
+    const ch = html[i]!;
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        return JSON.parse(html.slice(start, i + 1)) as VfxBank;
+      }
+    }
+  }
+  assert.fail(`${label}: unterminated inlined VFX bank JSON`);
+}
+
+test('studio.html keeps at least 8 KiB budget headroom under MAX_UI_HTML_BYTES', async () => {
+  const views = await loadViews();
+  const studioBytes = Buffer.byteLength(views.studio, 'utf8');
+  const limit = 250 * 1024 - 8 * 1024;
+  assert.ok(
+    studioBytes <= limit,
+    `studio.html (${studioBytes} B) must stay <= ${limit} B (>= 8 KiB headroom under 256000 B)`,
+  );
+});
+
+test('inlined VFX bank in studio.html and file-viewer.html is pixel- and LUT-equivalent to canonical vfx-bank.json', async () => {
+  const canonical = JSON.parse(readFileSync(VFX_BANK_PATH, 'utf8')) as VfxBank;
+  const canonicalIds = Object.keys(canonical.assets || {}).sort();
+  assert.equal(canonicalIds.length, 19, 'canonical vfx-bank.json should contain 19 assets');
+  const luts = ['original', 'ember', 'frost', 'forest'] as const;
+  const views = await loadViews();
+
+  for (const [html, label] of [[views.studio, 'studio.html'], [views.fileViewer, 'file-viewer.html']] as const) {
+    const inlined = extractInlinedVfxBankJson(html, label);
+    assert.equal(inlined.schemaVersion, 'vfx-bank/1', `${label}: schemaVersion preserved`);
+    const inlinedIds = Object.keys(inlined.assets || {}).sort();
+    assert.deepEqual(inlinedIds, canonicalIds, `${label}: all 19 canonical VFX assets present`);
+
+    for (const id of canonicalIds) {
+      const expectedAsset = canonical.assets![id]!;
+      const actualAsset = inlined.assets![id]!;
+      for (const lut of luts) {
+        const expectedCanvas = createMemoryCanvasFactory();
+        const actualCanvas = createMemoryCanvasFactory();
+        const expected = decodeVfxAsset(expectedAsset, lut, expectedCanvas.factory);
+        const actual = decodeVfxAsset(actualAsset, lut, actualCanvas.factory);
+        assert.equal(actual.frameCount, expected.frameCount, `${label} ${id}/${lut}: frameCount`);
+        assert.equal(actual.frameDuration, expected.frameDuration, `${label} ${id}/${lut}: frameDuration`);
+        assert.equal(actual.loop, expected.loop, `${label} ${id}/${lut}: loop`);
+        assert.equal(actual.cell, expected.cell, `${label} ${id}/${lut}: cell`);
+        assert.equal(actualCanvas.canvases.length, expectedCanvas.canvases.length, `${label} ${id}/${lut}: rendered frame count`);
+        for (let f = 0; f < expectedCanvas.canvases.length; f++) {
+          assert.deepEqual(
+            actualCanvas.canvases[f]!.imageData!.data,
+            expectedCanvas.canvases[f]!.imageData!.data,
+            `${label} ${id}/${lut} frame ${f}: RGBA pixel data mismatch`,
+          );
+        }
+      }
+    }
+  }
+});
+
+test('all 5 built UI views expose every referenced UI/PXSStudioUI/PXSPlayer symbol on both globals', async () => {
+  const views = await loadViews();
+  const builtViews: Array<[string, string]> = [
+    ['studio.html', views.studio],
+    ['file-viewer.html', views.fileViewer],
+    ['preview-card.html', views.previewCard],
+    ['cli-studio.html', readFileSync(join(REPO_ROOT, 'packages', 'studio', 'dist', 'cli-studio.html'), 'utf8')],
+    ['standalone-template.html', readFileSync(join(REPO_ROOT, 'packages', 'studio', 'dist', 'standalone-template.html'), 'utf8')],
+  ];
+  const refPattern = /\b(?:UI|PXSStudioUI|PXSPlayer)\.([A-Za-z_$][A-Za-z0-9_$]*)\b/g;
+
+  for (const [name, builtHtml] of builtViews) {
+    const sourceHtml = readFileSync(join(REPO_ROOT, 'packages', 'studio', 'ui', name), 'utf8');
+    const referenced = new Set<string>();
+    for (const body of extractInlineScriptBodiesFromHtml(sourceHtml)) {
+      for (const match of body.matchAll(refPattern)) {
+        referenced.add(match[1]!);
+      }
+    }
+    assert.ok(referenced.size > 0, `${name}: expected at least one UI global reference`);
+
+    const bundledScript = extractInlineScriptBodiesFromHtml(builtHtml).find(
+      (body) => body.includes('PXSStudioUI') && body.includes('PXSPlayer'),
+    );
+    assert.ok(bundledScript, `${name}: bundled UI script not found in built HTML`);
+
+    const ctx = vm.createContext({});
+    vm.runInContext(bundledScript, ctx);
+    for (const prop of [...referenced].sort()) {
+      assert.equal(
+        vm.runInContext(`PXSStudioUI[${JSON.stringify(prop)}] !== undefined`, ctx),
+        true,
+        `${name}: PXSStudioUI.${prop} must be defined`,
+      );
+      assert.equal(
+        vm.runInContext(`PXSPlayer[${JSON.stringify(prop)}] !== undefined`, ctx),
+        true,
+        `${name}: PXSPlayer.${prop} must be defined`,
+      );
+    }
+  }
+});
