@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.1.3] - 2026-12-26
+
+### Documentation
+
+- **readme,skills,assets:** Point npm badges & CLI to GA latest and resolve PR #130 residuals ([#132](https://github.com/PXS-Lab/pxs-gen/pull/132)) ([`0f860cf`](https://github.com/PXS-Lab/pxs-gen/commit/0f860cf7e5c70501b12d3470b64f394b5866417d))
+
 ## [0.1.2] - 2026-12-26
 
 ### Refactoring
