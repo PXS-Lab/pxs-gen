@@ -256,9 +256,63 @@ test('ref rejects invalid flags, profiles, actions, directions, species, and mod
     { args: ['ref', '--id', 'idle', '--profile', 'side_chibi_64'], codes: ['USAGE'], message: /--out/ },
     { args: ['ref', '--action', actionPath, '--profile', 'side_chibi_64', '--dir', 'all', '--out', join(root, 'action-dir')], codes: ['INPUT_INVALID'], message: /all/ },
     { args: ['ref', '--action', actionPath, '--profile', 'side_chibi_64', '--species', 'cat_chibi', '--out', join(root, 'action-species')], codes: ['USAGE'], message: /--species/ },
+    { args: ['ref', '--id', 'walk', '--profile', 'side_chibi_64', '--layout', '2x4', '--out', join(root, 'side-layout-2x4')], codes: ['INPUT_INVALID'], message: /layout 2x4 is unsupported for profile side_chibi_64/ },
+    { args: ['ref', '--id', 'walk', '--profile', 'studio_64', '--layout', '1x4', '--out', join(root, 'studio-layout-1x4')], codes: ['INPUT_INVALID'], message: /layout 1x4 is unsupported for profile studio_64/ },
+    { args: ['ref', '--id', 'walk', '--profile', 'heroic_128', '--layout', '3x3', '--out', join(root, 'bad-layout')], codes: ['INPUT_INVALID'], message: /invalid layout "3x3"/ },
+    { args: ['ref', '--ref1', '--profile', 'studio_64', '--layout', '2x4', '--out', join(root, 'ref1-layout')], codes: ['USAGE'], message: /--layout/ },
+    { args: ['ref', '--action', actionPath, '--profile', 'side_chibi_64', '--layout', '1x4', '--out', join(root, 'action-layout')], codes: ['USAGE'], message: /--layout/ },
+    { args: ['ref', '--id', 'walk', '--profile', 'heroic_128', '--background', 'invalid', '--out', join(root, 'bad-bg')], codes: ['INPUT_INVALID'], message: /invalid background "invalid"/ },
   ] as const;
   for (const { args, codes, message } of cases) {
     assertFailure(runCli(args), { codes, message });
   }
   assert.deepEqual(readdirSync(root), [], 'invalid ref invocations write no outputs');
+});
+
+test('ref --id heroic_128 --layout 2x4 writes 3200x2400 single card with 4K transparent prompts and honors --background magenta', (t) => {
+  const root = makeTemp(t, 'pxs-cli-ref-heroic-2x4-');
+  const transparentOut = join(root, 'transparent');
+  const transparent = assertSuccess<{ files: string[]; actionId: string; profile: string }>(
+    runCli(['ref', '--id', 'walk', '--profile', 'heroic_128', '--layout', '2x4', '--out', transparentOut]),
+  );
+  assert.equal(transparent.actionId, 'walk');
+  assert.equal(transparent.profile, 'heroic_128');
+  assert.deepEqual(transparent.files.slice().sort(), ['prompts.json', 'ref2.png']);
+  assert.deepEqual(readdirSync(transparentOut).sort(), ['prompts.json', 'ref2.png']);
+  const ref2Bytes = readFileSync(join(transparentOut, 'ref2.png'));
+  assert.equal(ref2Bytes.readUInt32BE(16), 3200);
+  assert.equal(ref2Bytes.readUInt32BE(20), 2400);
+  const transparentPrompts = readJson<Array<{
+    channel: string;
+    prompt: string;
+    settings: { aspectRatio: string; resolution: string; nb3: { imageSize: string; background: string; cliCommand: string } };
+  }>>(join(transparentOut, 'prompts.json'));
+  for (const entry of transparentPrompts) {
+    assert.equal(entry.settings.aspectRatio, '4:3');
+    assert.equal(entry.settings.resolution, '4K');
+    assert.equal(entry.settings.nb3.imageSize, '4K');
+    assert.equal(entry.settings.nb3.background, 'transparent');
+    assert.match(entry.settings.nb3.cliCommand, /--aspect-ratio 4:3/);
+    assert.match(entry.settings.nb3.cliCommand, /--image-size 4K/);
+    assert.match(entry.settings.nb3.cliCommand, /--background transparent/);
+    assert.doesNotMatch(entry.prompt, /#ff00ff/i);
+  }
+
+  const magentaOut = join(root, 'magenta');
+  assertSuccess(
+    runCli(['ref', '--id', 'walk', '--profile', 'heroic_128', '--layout', '2x4', '--background', 'magenta', '--out', magentaOut]),
+  );
+  const magentaPrompts = readJson<Array<{
+    channel: string;
+    prompt: string;
+    settings: { aspectRatio: string; resolution: string; nb3: { imageSize: string; background: string; cliCommand: string } };
+  }>>(join(magentaOut, 'prompts.json'));
+  for (const entry of magentaPrompts) {
+    assert.equal(entry.settings.aspectRatio, '4:3');
+    assert.equal(entry.settings.resolution, '4K');
+    assert.equal(entry.settings.nb3.imageSize, '4K');
+    assert.equal(entry.settings.nb3.background, 'opaque');
+    assert.ok(!entry.settings.nb3.cliCommand.includes('--background transparent'));
+    assert.ok(entry.prompt.includes('#FF00FF'));
+  }
 });

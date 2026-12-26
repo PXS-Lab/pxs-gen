@@ -237,10 +237,11 @@ function parseDirectionalSpec(
     return { paths, dualCard: true };
   }
 
-  if (profile.virtualGrid.layout !== '2x4' || canonical.length <= 1) {
+  const isHeroic = profile.id === 'heroic_128' || profile.id === 'heroic_128_iso8';
+  if (!isHeroic && (profile.virtualGrid.layout !== '2x4' || canonical.length <= 1)) {
     fail(
       `directional action spec "${spec}" requires a multi-direction 2x4 profile `
-      + `(got ${profile.id}; heroic_128 and heroic_128_iso8 use dual-card "<h0.png>,<h1.png>" specs)`,
+      + `(got ${profile.id}; heroic_128 and heroic_128_iso8 accept single-card 2x4 or dual-card "<h0.png>,<h1.png>" specs)`,
     );
   }
   const resolved = resolveFile(right, resolvePath(right), 'raw sheet');
@@ -310,6 +311,9 @@ export function parseRigPackSpecs(
     const draft: MultiDirectionDraft = existing ?? { kind: 'multi', dualCard: parsed.dualCard, directions: new Map() };
     if (draft.directions.has(direction)) {
       fail(`duplicate action spec for action "${actionId}" direction "${direction}"`);
+    }
+    if (draft.dualCard !== parsed.dualCard) {
+      fail(`action "${actionId}" mixes single-card and dual-card specs`);
     }
     draft.directions.set(direction, parsed.paths);
     if (existing === undefined) drafts.set(actionId, draft);

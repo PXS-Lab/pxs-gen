@@ -10,6 +10,7 @@ import { decodePng, type DecodedPng } from './png.ts';
 import {
   buildPrompt,
   composeActionCard,
+  FACE_BUDGET,
   type ArchetypeId,
   type BuiltPrompt,
   type PromptRequest,
@@ -40,6 +41,22 @@ export interface RefProfileCatalog {
 export interface RefSynthesisResult {
   files: string[];
 }
+
+export interface SynthesizeRef1Options {
+  background?: 'magenta' | 'transparent';
+}
+
+export interface SynthesizeRefActionOptions {
+  layout?: '1x4' | '2x4';
+  background?: 'magenta' | 'transparent';
+}
+
+const HEROIC_2X4_GEOMETRY = {
+  grid: FACE_BUDGET.heroic_128.grid2x4!,
+  centers: [40, 120, 200, 280] as const,
+  rowBaseY: [108, 228] as const,
+  scale: 10,
+};
 
 /** Frozen profile, preset-action and species inventory for `ref --list-profiles`. */
 export function listRefProfiles(): RefProfileCatalog {
@@ -185,13 +202,20 @@ function placeSheetFrame(
   }
 }
 
-/** Composes all 8 strip frames (two same-stride rows) into the profile 2x4 virtual grid. */
-function compose2x4Grid(profile: RigProfile, sheet: DecodedPng, sheetRow: number): RgbaGrid {
-  const virtualGrid = profile.virtualGrid;
-  if (virtualGrid.layout !== '2x4' || virtualGrid.rowBaseY === undefined) {
+/** Composes all 8 strip frames (two same-stride rows) into a 2x4 virtual grid. */
+function compose2x4Grid(
+  profile: RigProfile,
+  sheet: DecodedPng,
+  sheetRow: number,
+  geometry?: { grid: readonly [number, number]; centers: readonly number[]; rowBaseY: readonly number[] },
+): RgbaGrid {
+  const virtualGrid = geometry ?? (profile.virtualGrid.layout === '2x4' && profile.virtualGrid.rowBaseY !== undefined
+    ? { grid: [profile.virtualGrid.width, profile.virtualGrid.height] as const, centers: profile.virtualGrid.centers, rowBaseY: profile.virtualGrid.rowBaseY }
+    : undefined);
+  if (virtualGrid === undefined) {
     throw new Error(`profile ${profile.id} does not declare a 2x4 virtual grid with rowBaseY`);
   }
-  const grid = createMagentaGrid(virtualGrid.width, virtualGrid.height);
+  const grid = createMagentaGrid(virtualGrid.grid[0], virtualGrid.grid[1]);
   for (let frame = 0; frame < 8; frame += 1) {
     const column = frame % 4;
     const row = Math.floor(frame / 4);
@@ -231,8 +255,17 @@ function compose1x4Grid(profile: RigProfile, sheet: DecodedPng, sheetRow: number
   return grid;
 }
 
-async function writeRef1(profile: RigProfile, species: QuadPetSpecies | undefined, outDir: string): Promise<RefSynthesisResult> {
-  const prompts = buildDualPrompts({ kind: 'ref1', archetype: (PROFILE_ARCHETYPE[profile.id] ?? profile.id) as ArchetypeId });
+async function writeRef1(
+  profile: RigProfile,
+  species: QuadPetSpecies | undefined,
+  outDir: string,
+  background: 'magenta' | 'transparent',
+): Promise<RefSynthesisResult> {
+  const prompts = buildDualPrompts({
+    kind: 'ref1',
+    archetype: (PROFILE_ARCHETYPE[profile.id] ?? profile.id) as ArchetypeId,
+    background,
+  });
   await mkdir(outDir, { recursive: true });
   const files = ['prompts.json'];
   const writes = [writeFile(join(outDir, 'prompts.json'), canonicalStringify(prompts))];
@@ -256,10 +289,12 @@ export async function synthesizeRef1(
   profileId: string,
   species: string | undefined,
   outDir: string,
+  options?: SynthesizeRef1Options,
 ): Promise<RefSynthesisResult> {
   const profile = resolveProfile(profileId);
   const requestedSpecies = validateSpecies(species);
-  return writeRef1(profile, requestedSpecies, outDir);
+  const background = options?.background ?? 'transparent';
+  return writeRef1(profile, requestedSpecies, outDir, background);
 }
 
 /**
@@ -273,11 +308,18 @@ export async function synthesizeRefAction(
   direction: string,
   species: string | undefined,
   outDir: string,
+  options?: SynthesizeRefActionOptions,
 ): Promise<RefSynthesisResult> {
   const profile = resolveProfile(profileId);
   const resolvedDirection = resolveDirection(profile, direction);
   const requestedSpecies = validateSpecies(species);
   const archetype = (PROFILE_ARCHETYPE[profile.id] ?? profile.id) as ArchetypeId;
+  const isHeroic = profile.id === 'heroic_128' || profile.id === 'heroic_128_iso8';
+  const background = options?.background ?? 'transparent';
+  if (options?.layout !== undefined && !isHeroic && options.layout !== profile.virtualGrid.layout) {
+    throw new Error(`layout ${options.layout} is unsupported for profile ${profile.id}; expected ${profile.virtualGrid.layout}`);
+  }
+  const layout = isHeroic ? (options?.layout ?? '1x4') : profile.virtualGrid.layout;
 
   if (profile.id === 'side_chibi_64') {
     if (!Object.hasOwn(SIDE_CHIBI_64_ACTION_PRESETS, actionId)) {
@@ -292,6 +334,7 @@ export async function synthesizeRefAction(
       actionId: emitted.actionId,
       layout: emitted.sockets.layout,
       direction: resolvedDirection,
+      background,
     });
     await mkdir(outDir, { recursive: true });
     await Promise.all([
@@ -309,11 +352,24 @@ export async function synthesizeRefAction(
   const sheetSpecies = profile.id === 'quad_pet_64' ? requestedSpecies ?? DEFAULT_QUAD_SPECIES : undefined;
   const sheet = await loadMannequinSheet(profile, actionId, sheetSpecies);
   const sheetRow = profile.directions.codes.indexOf(resolvedDirection);
-  const layout = profile.virtualGrid.layout;
-  const prompts = buildDualPrompts({ kind: 'action', archetype, actionId, layout, direction: resolvedDirection });
+  const prompts = buildDualPrompts({ kind: 'action', archetype, actionId, layout, direction: resolvedDirection, background });
   await mkdir(outDir, { recursive: true });
 
-  if (profile.id === 'heroic_128' || profile.id === 'heroic_128_iso8') {
+  if (isHeroic) {
+    if (layout === '2x4') {
+      const card = composeActionCard({
+        archetype,
+        actionId,
+        layout: '2x4',
+        grid: compose2x4Grid(profile, sheet, sheetRow, HEROIC_2X4_GEOMETRY),
+        scale: HEROIC_2X4_GEOMETRY.scale,
+      });
+      await Promise.all([
+        writeFile(join(outDir, 'ref2.png'), card.png),
+        writeFile(join(outDir, 'prompts.json'), canonicalStringify(prompts)),
+      ]);
+      return { files: ['ref2.png', 'prompts.json'] };
+    }
     const h0 = composeActionCard({ archetype, actionId, layout: '1x4', grid: compose1x4Grid(profile, sheet, sheetRow, 0) });
     const h1 = composeActionCard({ archetype, actionId, layout: '1x4', grid: compose1x4Grid(profile, sheet, sheetRow, 4) });
     await Promise.all([
