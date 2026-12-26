@@ -17,7 +17,10 @@ Entry skill for the one-prompt path from a character brief to a rigged `pxs-rig-
 
 Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. The runtime package follows the same rule: `pxs-gen@next` under the `next` dist-tag, `pxs-gen` at GA. Node `>= 22.18.0` is required, and every command runs from the project root.
 
-Image channel: the AGY built-in `image-generator` (Nano Banana, zero API key) is the default. Without it, fall back to the `gemini-api` CLI, then to Mode B (the user generates the image in a chat UI and uploads it).
+Image channel (dual-channel routing):
+- Zero-key default: the AGY built-in `image-generator` (Nano Banana, typically ~`1344x756` opaque RGB on `#FF00FF`). Prefer `studio_64`, `side_chibi_64`, or `cozy_48`; warn the user before picking `heroic_128` or `heroic_128_iso8` because `1344x756` on a `256x144` grid is only `~5.25x` pitch (`lowPitchAlert: true`).
+- `gemini-api` CLI (`gemini-nano-banana-3` `v1beta`): when available, run `settings.nb3.cliCommand` from `prompts.json` for lossless `image/png`, `thinking_level=high` (`medium` for `ref1`), `input_resolution=ultra_high`, `2K`/`4K`, optional `--background transparent`, and pass `previous_interaction_id` for Pilot Gate `ref1` edits.
+- Fallback: Mode B (the user generates the image in a chat UI and uploads it).
 
 ## Workflow
 
@@ -56,11 +59,11 @@ Each step ends at a stated criterion; start the next one only when it holds.
 3. **Emit the reference card and pass the Pilot Gate.** Done when the user has approved `ref1.png`.
    - `npx -y @pxs-gen/cli@next ref --ref1 --profile <id> [--species <species>] --out ./.pxs-gen/<char-id>/ref1` writes `prompts.json` (the `ref1` prompt derived from `FACE_BUDGET`) and, when the profile or species has a pose template, `ref1_pose.png`. `--species` is accepted only with `quad_pet_64`; any other profile rejects it.
    - Generate the `ref1` portrait with `image-generator`: pass the `ref1` prompt, plus `ref1_pose.png` and the user's reference image as references when present. Save the result as `./.pxs-gen/<char-id>/ref1.png`.
-   - **Pilot Gate — stop here.** Show the portrait (inline in the Chat Canvas, or its path), ask for approval or edits, and wait. No action sheet is generated before this approval, because every sheet inherits `ref1.png` as its identity and style reference. After an edit, regenerate `ref1.png` and ask again.
+   - **Pilot Gate (stop here).** Show the portrait (inline in the Chat Canvas, or its path), ask for approval or edits, and wait. No action sheet is generated before this approval, because every sheet inherits `ref1.png` as its identity and style reference. After an edit, regenerate `ref1.png` (passing `previous_interaction_id` when using `gemini-api`) and ask again.
 4. **Emit action cards and generate the raw sheets.** Done when every approved action has one sheet per canonical direction under `raw/`.
    - Per action: `npx -y @pxs-gen/cli@next ref --id <actionId> --profile <id> [--dir <dir|all>] [--species <species>] --out ./.pxs-gen/<char-id>/cards` emits the grey-model reference card(s) and `prompts.json`. `--dir all` writes each canonical direction to `cards/<DIR>/`; without it only the default direction is emitted.
    - `--species` is accepted only with `quad_pet_64` (which defaults to `dog_shiba`); any other profile rejects it. `heroic_128` and `heroic_128_iso8` emit two cards per direction (`ref2_h0.png`, `ref2_h1.png`) plus `prompts.json`.
-   - Per card, call `image-generator` with the grey-model card, the card's prompt and `ref1.png`. Ask for a rough pixel sheet on a pure `#FF00FF` background that keeps the card's `1x4` or `2x4` grid, pose order and cell size.
+   - Per card, call `image-generator` (or run `settings.nb3.cliCommand` when using `gemini-api`, with optional `--background transparent`) passing the grey-model card, the card's prompt and `ref1.png`. Keep the card's `1x4` or `2x4` grid, pose order and cell size, using either a native transparent RGBA PNG or a pure `#FF00FF` background. For `heroic_128` / `heroic_128_iso8`, warn before using `~1344x756` zero-key outputs (`~5.25x` pitch triggers `lowPitchAlert: true`) and prefer `gemini-api` at `2K`/`4K`.
    - Save as `raw/<actionId>.png` (single direction), `raw/<actionId>_<DIR>.png` (multi-direction) or `raw/<actionId>_<DIR>_h0.png` / `_h1.png` (`heroic_128*`). The look is already approved, so generate the set as one batch and check quality in step 5.
 5. **Compile and check quality.** Done when one `rig pack` run reports zero `floatingFootAlerts` and a `maxLeakPct` within the extraction acceptance threshold.
    - `pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] --out ./.pxs-gen/<char-id>/rig.json`
@@ -74,6 +77,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
      | `<actionId>:<DIR>=<h0.png>,<h1.png>` | `heroic_128` and `heroic_128_iso8` dual-card cycle | `--action walk:S=<ws>/raw/walk_S_h0.png,<ws>/raw/walk_S_h1.png` |
 
    - The output is a `pxs-rig-character/1` bundle with `rle-b64/1` indices, compiled with `baseComposition: 'complete'` and `omitHairLayers: true`: each 24-color outfit carries complete zero-ghosting frames and the bundle reports `composition: 'complete'`.
+   - Extraction inside `pxs-gen extract` and `rig pack` auto-detects native transparent RGBA PNGs (`backgroundMode: 'alpha'`) with `#FF00FF` fallback (`backgroundMode: 'magenta'`), tolerates `1px` idle bounce in `floatingFootAlert`, and emits `lowPitchAlert` when native pitch is `< 6.5`.
    - Stdout is the summary JSON `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }`. Read `maxLeakPct` and `floatingFootAlerts` before anything else.
    - On a failed check, redraw only the sheet behind each floating-foot alert and the sheet that drives `maxLeakPct`, then run `rig pack` again. Each sheet gets at most 2 redraw retries; a sheet that still fails ends the run, and the reply names its `<spec>` and metrics.
 6. **Preview.** Done when the user has the interactive preview open and has seen every action play.
@@ -91,8 +95,8 @@ Each step ends at a stated criterion; start the next one only when it holds.
 
 - Workspace isolation is absolute: write only under `./.pxs-gen/<char-id>/` inside the user's workspace. Nothing goes to `~/.gemini/config/plugins/` or `/tmp` — the Desktop App Terminal Sandbox and workspace file-access policy block them, and the user could not find the files there.
 - `ref1.png` is the single source of identity. Every action sheet is generated against it, and a change to it after the Pilot Gate restarts step 4.
-- Raw sheets keep a pure `#FF00FF` background and the card grid. Fix a sheet by regenerating it, not by editing its pixels.
-- The default image channel is `image-generator`; the fallbacks are the `gemini-api` CLI, then Mode B. Name the channel that produced `ref1.png` in the reply.
+- Raw sheets use either a native transparent RGBA background (`backgroundMode: 'alpha'`) or a pure `#FF00FF` fallback (`backgroundMode: 'magenta'`), and keep the card grid. Fix a sheet by regenerating it, not by editing its pixels.
+- The default image channel is `image-generator` (prefer `studio_64`, `side_chibi_64`, or `cozy_48`; warn on `heroic_128*` due to `~5.25x` pitch); when available, `gemini-api` uses `settings.nb3` in `prompts.json` (`cliCommand`, lossless PNG, optional `--background transparent`, `previous_interaction_id` for `ref1` edits); Mode B is the final fallback. Name the channel that produced `ref1.png` in the reply.
 - `rig pack` is the default compiler: 24-color zero-ghosting, `composition: 'complete'` + `omitHairLayers: true`. Take the `layered` path (`pxs-gen extract` + `pxs-gen rig compile`, `hairLayers`) only when the user asks for swappable hair layers, and read `../pxs-character-gen/SKILL.md` first.
 - Name the system `PXS-Rig` in code, ids and user-facing text.
 
