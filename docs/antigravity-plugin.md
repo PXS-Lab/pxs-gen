@@ -121,13 +121,13 @@ If no MCP App host is available, preview rigs with the unified Pixel Atelier v2 
 Start the loopback PXS Studio server with your primary rig and an optional folder of additional rigs.
 
 ```bash
-npx -y @pxs-gen/cli@next preview --bundle path/to/rig.json --dir path/to/rigs
+npx -y @pxs-gen/cli preview --bundle path/to/rig.json --dir path/to/rigs
 ```
 
 Or generate a single self-contained HTML preview with no localhost port and no external network requests.
 
 ```bash
-npx -y @pxs-gen/cli@next preview --bundle path/to/rig.json --out-html preview.html --with-default-vfx
+npx -y @pxs-gen/cli preview --bundle path/to/rig.json --out-html preview.html --with-default-vfx
 ```
 
 Do not mix `--out-html` flags (`--vfx`, `--with-default-vfx`, `--title`) with server flags (`--port`, `--dist`, `--slots-file`, `--dir`). See [Character Studio](./character-studio.md) for all preview options.

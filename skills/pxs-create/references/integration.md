@@ -4,7 +4,7 @@ Open from `../SKILL.md` step 7. This reference holds the static-directory layout
 
 ## Entry points
 
-Install with `npm install pxs-gen@next` (plain `pxs-gen` after GA). `package.json` `exports` exposes three entry points:
+Install with `npm install pxs-gen`. `package.json` `exports` exposes three entry points:
 
 | Import | Used here | Environment |
 |---|---|---|

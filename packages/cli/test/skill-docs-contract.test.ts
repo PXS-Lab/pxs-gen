@@ -55,11 +55,19 @@ const SPECS = {
 } as const;
 
 const RETIRED_SKILL_GUIDANCE = [
+  'pxs-character-gen',
   'pxs-gen/2.0',
   'pxs-action-ext/2.0',
   'humanoid-64',
   'actionLib',
   'starter-humanoid',
+] as const;
+
+const NEXT_DIST_TAG_PATTERNS = [
+  '/npm/v/pxs-gen/next',
+  '/npm/v/%40pxs-gen%2Fcli/next',
+  '@pxs-gen/cli@next',
+  'pxs-gen@next',
 ] as const;
 
 test('all four skills stay under 24000 bytes and exclude retired paper-doll guidance', () => {
@@ -99,6 +107,23 @@ test('skills, references and READMEs do not hardcode release versions', () => {
   for (const path of docs) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
     assert.equal(/0\.1\.\d+(?:-rc\.\d+)?/.test(text), false, `${path} must not hardcode a 0.1.x release version`);
+  }
+});
+
+test('skills, references, READMEs and specs exclude retired pxs-character-gen and @next dist-tags (I-000201)', () => {
+  for (const path of [...Object.values(SKILLS), ...REFERENCE_DOCS, ...README_DOCS, ...Object.values(SPECS)]) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    assert.equal(text.includes('pxs-character-gen'), false, `${path} must not mention pxs-character-gen`);
+  }
+  for (const path of [...Object.values(SKILLS), ...REFERENCE_DOCS, ...README_DOCS]) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
+    for (const token of NEXT_DIST_TAG_PATTERNS) {
+      assert.equal(text.includes(token), false, `${path} must not mention ${token}`);
+    }
+  }
+  const advancedText = readFileSync(join(REPO_ROOT, PXS_CREATE_ADVANCED_REFERENCE), 'utf8');
+  for (const token of ['outfits', 'weapons', 'hats', 'snippet']) {
+    assert.equal(advancedText.includes(token), true, `${PXS_CREATE_ADVANCED_REFERENCE} must mention ${token}`);
   }
 });
 

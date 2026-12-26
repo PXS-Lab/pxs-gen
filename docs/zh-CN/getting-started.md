@@ -32,7 +32,7 @@ npm install pxs-gen
 列出 8 套内置零生图模板。
 
 ```bash
-npx -y @pxs-gen/cli@next rig starter --list
+npx -y @pxs-gen/cli rig starter --list
 ```
 
 终端会输出 JSON 数组，包含 `side_chibi_64_mvp`、`cozy_48_pilot`、`studio_64_pilot`、`cozy_48_iso8`、`studio_64_iso8`、`chibi_32_iso8`、`heroic_128_pilot` 和 `quad_pet_64_shiba`。
@@ -40,7 +40,7 @@ npx -y @pxs-gen/cli@next rig starter --list
 导出 `side_chibi_64_mvp` 和内置 VFX 库。
 
 ```bash
-npx -y @pxs-gen/cli@next rig starter --id side_chibi_64_mvp --out public/rigs/side_chibi_64_mvp --with-vfx
+npx -y @pxs-gen/cli rig starter --id side_chibi_64_mvp --out public/rigs/side_chibi_64_mvp --with-vfx
 ```
 
 检查输出目录，里面应包含 `public/rigs/side_chibi_64_mvp/rig.json` 和 `public/rigs/side_chibi_64_mvp/vfx-bank.json`。该文件使用 `pxs-rig-character/1` JSON 格式，与 `.pxsrig` 和 `.rig.json` 完全相同。
@@ -50,7 +50,7 @@ npx -y @pxs-gen/cli@next rig starter --id side_chibi_64_mvp --out public/rigs/si
 编写 HTML 前先检查角色包清单，确保只引用真实存在的动作和装备名称。
 
 ```bash
-npx -y @pxs-gen/cli@next rig inspect public/rigs/side_chibi_64_mvp/rig.json
+npx -y @pxs-gen/cli rig inspect public/rigs/side_chibi_64_mvp/rig.json
 ```
 
 输出 JSON 中可以看到 `cell: 64`、`defaultOutfit: "adventurer_tunic"`、14 个 `actions`、`directions.all: ["R", "L"]`、`weapons: ["spirit_grimoire"]`、`palettes: ["original", "ember", "frost", "forest"]`，以及可直接复制的 `snippet` 对象。
@@ -118,7 +118,7 @@ python3 -m http.server 4180 --bind 127.0.0.1
 按 `Ctrl+C` 停止 HTTP 服务，然后在由 `packages/studio/` 统一提供的回环 PXS Studio（Pixel Atelier v2）中打开导出的角色包。
 
 ```bash
-npx -y @pxs-gen/cli@next preview --bundle public/rigs/side_chibi_64_mvp/rig.json
+npx -y @pxs-gen/cli preview --bundle public/rigs/side_chibi_64_mvp/rig.json
 ```
 
 命令会打印 `http://127.0.0.1:4173/`。在浏览器中打开该地址，你的角色会默认排在 8 套内置示例之前，界面进入统一的 Pixel Atelier v2 空间画布工作台，包含「外观」面板（配色、装扮、武器、头饰、特效）、背景与缩放控制、底部播放栏，以及右侧工具栏的「公共特效库」「组件微调」「洋葱皮」「审片辅助」和「PNG 导出」。

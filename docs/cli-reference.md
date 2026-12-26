@@ -1,6 +1,6 @@
 # CLI reference
 
-This reference covers the `pxs-gen` binary published in `@pxs-gen/cli`. Run it with `npx -y @pxs-gen/cli@next <command>` or install `@pxs-gen/cli` globally. Commands accept `.json`, `.rig.json`, and `.pxsrig` interchangeably as UTF-8 `pxs-rig-character/1` JSON.
+This reference covers the `pxs-gen` binary published in `@pxs-gen/cli`. Run it with `npx -y @pxs-gen/cli <command>` or install `@pxs-gen/cli` globally. Commands accept `.json`, `.rig.json`, and `.pxsrig` interchangeably as UTF-8 `pxs-rig-character/1` JSON.
 
 On success, `preview` writes either the loopback URL (server mode) or `{ out, bytes, title }` JSON (`--out-html` mode) to stdout. All other commands write canonical JSON to stdout. On failure, the CLI writes `{ code, message, details }` JSON to stderr.
 

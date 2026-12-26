@@ -7,7 +7,7 @@ Use this guide to run the unified Pixel Atelier v2 PXS Studio CLI preview (built
 Run `preview` to start the local Pixel Atelier v2 server on `127.0.0.1:4173`.
 
 ```bash
-npx -y @pxs-gen/cli@next preview
+npx -y @pxs-gen/cli preview
 ```
 
 Pass `--port <n>` to change the port. The server binds only to `127.0.0.1` and rejects foreign `Host`, `Origin`, cross-site requests, symlinks, and payloads over `10 MiB`.
@@ -17,7 +17,7 @@ Pass `--port <n>` to change the port. The server binds only to `127.0.0.1` and r
 Pass `--bundle` to load a primary user rig and `--dir` to scan a folder (root and one directory level down) for `rig.json`, `*.rig.json`, and `*.pxsrig`.
 
 ```bash
-npx -y @pxs-gen/cli@next preview --bundle ./rigs/hero.pxsrig --dir ./rigs
+npx -y @pxs-gen/cli preview --bundle ./rigs/hero.pxsrig --dir ./rigs
 ```
 
 The server exposes user rigs through `/api/rigs` and `/api/rigs/<id>`, places your primary `--bundle` first as the default selection ahead of the 8 built-in demos, and serves `.pxsrig` with `Content-Type: application/json; charset=utf-8`.
@@ -40,7 +40,7 @@ By default, loopback PXS Studio is read-only. Both `GET /api/slots` and `PUT /ap
 Pass `--slots-file <path>` to enable validated loopback saves.
 
 ```bash
-npx -y @pxs-gen/cli@next preview --bundle ./rigs/hero.pxsrig --slots-file ./rigs/hero.slots.json
+npx -y @pxs-gen/cli preview --bundle ./rigs/hero.pxsrig --slots-file ./rigs/hero.slots.json
 ```
 
 The parent directory must already exist, and the target cannot be a symlink or directory. Studio uses `?rig=<rig-id>` on `/api/slots` to store per-rig entries under `pxs-slot-overrides-store/1` (`1 MiB` cap). Without `?rig=`, the file stores plain `pxs-slot-overrides/1` JSON (`64 KiB` `PUT` body limit). In the AGY Desktop App MCP App, **Save** writes directly to workspace files through `pxs_save_rig_overrides` (Workbench) or `resources/write` (`.pxsrig` File Viewer) with SHA-256 or re-read conflict recovery. See [Antigravity plugin](./antigravity-plugin.md) for the writeback security contract.
@@ -60,7 +60,7 @@ If clipboard access is blocked, Studio prints the text or prompts you to copy it
 Generate one self-contained Pixel Atelier v2 HTML file when you cannot bind a localhost port or want to open the rig in the AGY Auxiliary Pane.
 
 ```bash
-npx -y @pxs-gen/cli@next preview --bundle ./rigs/hero.pxsrig --out-html ./hero-preview.html --with-default-vfx --title "Hero preview"
+npx -y @pxs-gen/cli preview --bundle ./rigs/hero.pxsrig --out-html ./hero-preview.html --with-default-vfx --title "Hero preview"
 ```
 
 Pass `--vfx <vfx-bank.json>` instead of `--with-default-vfx` to embed a custom VFX bank. Built from `packages/studio/dist/standalone-template.html`, the output file embeds the Pixel Atelier v2 player, rig bundle, and optional VFX bank with zero external requests. Do not combine `--out-html`, `--vfx`, `--with-default-vfx`, or `--title` with `--port`, `--dist`, `--slots-file`, or `--dir`.

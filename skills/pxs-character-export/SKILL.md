@@ -1,6 +1,6 @@
 ---
 name: pxs-character-export
-description: Use when exporting an existing PXS-Rig `pxs-rig-character/1` bundle with the pxs-gen CLI to palette-indexed PNGs and LUTs, sprite sheets, GIFs, frame sequences, Aseprite/TexturePacker/Godot metadata, manifests or ZIP archives, or when producing the VFX bank and a self-contained HTML preview for downstream use. Not for creating or compiling a character (`pxs-create`), authoring actions (`pxs-action-create`) or embedding a live rig in an app (`pxs-create`).
+description: Use when exporting an existing PXS-Rig `pxs-rig-character/1` bundle with the pxs-gen CLI to palette-indexed PNGs and LUTs, sprite sheets, GIFs, frame sequences, Aseprite/TexturePacker/Godot metadata, manifests or ZIP archives, or when producing the VFX bank and a self-contained HTML preview for downstream use. Not for creating or compiling a character (`pxs-create`), authoring actions (`pxs-action-create`) or embedding a live rig in an app (`pxs-use`).
 ---
 
 # pxs-character-export
@@ -11,7 +11,7 @@ Use this skill after a `pxs-rig-character/1` bundle exists: written by `pxs-gen 
 
 Creating the bundle belongs to other skills. `../pxs-create/SKILL.md` is the master entry (one-prompt and step-by-step CLI pipeline: brief, `pxs-gen ref --list-profiles` and `--ref1`, `image-generator` generation, `rig pack`, integration) and `../pxs-action-create/SKILL.md` handles custom action authoring. The normative export contract is `.agents/specs/architecture/export-adapters-and-release.md`.
 
-Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. The runtime package follows the same rule: `pxs-gen@next` under the `next` dist-tag, `pxs-gen` at GA. Run every command from the project root.
+Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli`, plain `pxs-gen` when installed globally, or `node packages/cli/src/bin.ts` in a checkout. The runtime package is `pxs-gen`. Run every command from the project root.
 
 Bundle compatibility: `.pxsrig`, `.json` and `.rig.json` are the same UTF-8 `pxs-rig-character/1` JSON and are accepted identically by `pxs-gen export`, `preview --bundle/--dir`, `rig inspect`, `rig stats`, `rig pack --base`, `rig compile` and the Viewer/Studio. `.pxsrig` is only a file extension; serve any of them as JSON.
 

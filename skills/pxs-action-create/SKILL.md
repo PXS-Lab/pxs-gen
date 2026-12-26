@@ -11,7 +11,7 @@ Use this skill when an action no preset covers has to exist on a `pxs-rig-charac
 
 `../pxs-create/SKILL.md` owns character creation and the step-by-step CLI pipeline, including image channels and `ref`/`rig pack` defaults. `../pxs-create/references/advanced-cli-and-layered.md` holds incremental `rig pack --base`, `extract` telemetry and the full `layered` compile-config rules. Open `../pxs-character-export/SKILL.md` for `pxs-gen export`.
 
-Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli@next` while the CLI ships under the `next` dist-tag, plain `pxs-gen` at GA, or `node packages/cli/src/bin.ts` in a checkout. The runtime package follows the same rule: `pxs-gen@next` under the `next` dist-tag, `pxs-gen` at GA. Run every command from the project root.
+Command prefix: `pxs-gen` below means `npx -y @pxs-gen/cli`, plain `pxs-gen` when installed globally, or `node packages/cli/src/bin.ts` in a checkout. The runtime package is `pxs-gen`. Run every command from the project root.
 
 Bundle compatibility: `.pxsrig`, `.json` and `.rig.json` are the same UTF-8 `pxs-rig-character/1` JSON and are accepted identically by `rig pack`, `rig pack --base`, `rig compile`, `rig stats`, `rig inspect`, `rig transcode`, `preview --bundle/--dir`, `pxs-gen export` and the Viewer/Studio. `.pxsrig` is only a file extension; serve any of them as JSON.
 

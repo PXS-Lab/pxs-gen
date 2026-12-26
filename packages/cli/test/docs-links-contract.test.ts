@@ -89,14 +89,22 @@ test('all 9 English and 9 Chinese Diátaxis docs exist', () => {
   }
 });
 
-test('all 18 Diátaxis docs omit hardcoded 0.1.0 versions', () => {
+test('all 18 Diátaxis docs omit hardcoded 0.1.x versions', () => {
   for (const relPath of ALL_DIATAXIS_DOCS) {
     const text = readFileSync(join(REPO_ROOT, relPath), 'utf8');
     assert.equal(
-      /0\.1\.0(?:-rc\.\d+)?/.test(text),
+      /0\.1\.\d+(?:-rc\.\d+)?/.test(text),
       false,
-      `${relPath} must not hardcode a 0.1.0 version`,
+      `${relPath} must not hardcode a 0.1.x version`,
     );
+  }
+});
+
+test('all 18 Diátaxis docs omit @next dist-tags', () => {
+  for (const relPath of ALL_DIATAXIS_DOCS) {
+    const text = readFileSync(join(REPO_ROOT, relPath), 'utf8');
+    assert.equal(text.includes('@pxs-gen/cli@next'), false, `${relPath} must not mention @pxs-gen/cli@next`);
+    assert.equal(text.includes('pxs-gen@next'), false, `${relPath} must not mention pxs-gen@next`);
   }
 });
 
