@@ -6,10 +6,10 @@ export type { ExportFile, ExportFormat, ExportOptions } from './export-types.ts'
 export { WorkspaceError, sha256 } from './errors.ts';
 export type { WorkspaceErrorCode } from './errors.ts';
 export type { GifFrame, GifOptions } from './gif.ts';
-export { extractNb3, extractFromPng, sampleVirtualGrid, removeMagentaAndDefringe, encodeRgbaPng, ARCH_GRID, ARCH_GRID_2X4 } from './extract.ts';
+export { extractNb3, extractFromPng, sampleVirtualGrid, sampleVirtualGridRgba, hasTransparentBackground, removeMagentaAndDefringe, encodeRgbaPng, ARCH_GRID, ARCH_GRID_2X4, LOW_PITCH_THRESHOLD, FLOATING_FOOT_TOLERANCE_PX } from './extract.ts';
 export type { ExtractOptions, ExtractResult, ExtractTelemetry, Archetype, ExtractLayout, FrameStat, RgbaImage } from './extract.ts';
 export { composeRef1Card, composeActionCard, composePartCard, buildPrompt, FACE_BUDGET } from './ref-card.ts';
-export type { RefCardOutput, RefCardMeta, BuiltPrompt, PromptRequest } from './ref-card.ts';
+export type { RefCardOutput, RefCardMeta, BuiltPrompt, PromptRequest, Nb3Settings } from './ref-card.ts';
 export {
   quantizeToIndexed,
   encodeIndexedPng,

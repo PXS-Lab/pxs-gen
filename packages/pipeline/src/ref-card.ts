@@ -202,6 +202,17 @@ export function composePartCard(options: ComposePartOptions): RefCardOutput {
   });
 }
 
+export interface Nb3Settings {
+  model: 'gemini-nano-banana-3';
+  apiVersion: 'v1beta';
+  mimeType: 'image/png';
+  background: 'transparent' | 'opaque';
+  thinkingLevel: 'medium' | 'high';
+  inputResolution: 'ultra_high';
+  imageSize: '1K' | '2K' | '4K';
+  cliCommand: string;
+}
+
 export interface PromptRequest {
   channel: 'A' | 'B';
   kind: 'ref1' | 'action' | 'part';
@@ -214,6 +225,7 @@ export interface PromptRequest {
   part?: PartKind;
   partId?: string;
   actionLabel?: string;
+  background?: 'magenta' | 'transparent';
 }
 
 export interface BuiltPrompt {
@@ -221,54 +233,110 @@ export interface BuiltPrompt {
   kind: 'ref1' | 'action' | 'part';
   title: string;
   prompt: string;
-  settings: { aspectRatio: string; resolution: string; references: string[]; output: string };
+  settings: { aspectRatio: string; resolution: string; references: string[]; output: string; nb3: Nb3Settings };
 }
 
-const STYLE_RULES = [
+const STYLE_RULES_MAGENTA = [
   '100% flat solid pure magenta (#FF00FF) background.',
   'ZERO ground shadow, ZERO anti-aliasing, ZERO blur, ZERO gradients, ZERO text or labels, ZERO grid lines.',
   'Each virtual pixel must be a crisp solid square block with 1px closed dark outline and 3-4 flat shading tones per material, consistent top-left key light.',
 ].join('\n- ');
 
-/** Dual-Channel Mode A (API multimodal edit) / Mode B (manual web-chat drop) prompt builder. */
-export function buildPrompt(req: PromptRequest): BuiltPrompt {
+const STYLE_RULES_TRANSPARENT = [
+  '100% transparent alpha background (RGBA PNG, no solid fill color, no backdrop).',
+  'ZERO ground shadow, ZERO anti-aliasing, ZERO blur, ZERO gradients, ZERO text or labels, ZERO grid lines.',
+  'Each virtual pixel must be a crisp solid square block with 1px closed dark outline and 3-4 flat shading tones per material, consistent top-left key light.',
+].join('\n- ');
+
+function shellQuote(arg: string): string {
+  if (/^[A-Za-z0-9._/:=-]+$/.test(arg)) return arg;
+  return `'${arg.replaceAll("'", "'\\''")}'`;
+}
+
+function buildNb3Settings(
+  req: PromptRequest,
+  base: { aspectRatio: string; resolution: string; references: string[]; output: string },
+  background: 'transparent' | 'opaque',
+  cliPromptText: string,
+): Nb3Settings {
+  const thinkingLevel: 'medium' | 'high' = req.kind === 'ref1' ? 'medium' : 'high';
+  const imageSize: '1K' | '2K' | '4K' = req.kind === 'ref1' ? '1K' : '2K';
+  const args = [
+    'gemini-api', 'image', shellQuote(cliPromptText),
+    '-m', 'gemini-nano-banana-3',
+    ...base.references.flatMap((ref) => ['-i', shellQuote(ref)]),
+    '--aspect-ratio', base.aspectRatio,
+    '--image-size', imageSize,
+    '--output-mime-type', 'image/png',
+    '--thinking-level', thinkingLevel,
+    '--input-resolution', 'ultra_high',
+    ...(background === 'transparent' ? ['--background', 'transparent'] : []),
+    '--out', shellQuote(base.output),
+  ];
+  return {
+    model: 'gemini-nano-banana-3',
+    apiVersion: 'v1beta',
+    mimeType: 'image/png',
+    background,
+    thinkingLevel,
+    inputResolution: 'ultra_high',
+    imageSize,
+    cliCommand: args.join(' '),
+  };
+}
+
+function renderPromptBody(
+  req: PromptRequest,
+  transparentPrompt: boolean,
+): { title: string; prompt: string; baseSettings: { aspectRatio: string; resolution: string; references: string[]; output: string } } {
   const face = FACE_BUDGET[req.archetype];
   const layout = req.layout ?? '1x4';
-  const channelLabel = req.channel === 'A' ? 'Mode A (API channel)' : 'Mode B (manual drop channel)';
+  const bgPhrase = transparentPrompt
+    ? 'fully transparent alpha background (RGBA PNG)'
+    : '100% flat solid pure magenta (#FF00FF) background';
+  const bgShort = transparentPrompt
+    ? 'fully transparent alpha background (RGBA PNG)'
+    : '100% flat solid #FF00FF magenta background';
+  const haloRule = transparentPrompt
+    ? 'ZERO color halo or semi-transparent fringe'
+    : 'ZERO magenta halo';
+  const gapWord = transparentPrompt ? 'transparent' : 'magenta';
   let title: string;
   let prompt: string;
-  let settings: BuiltPrompt['settings'];
+  let baseSettings: { aspectRatio: string; resolution: string; references: string[]; output: string };
 
   if (req.kind === 'ref1') {
     title = `ref1 style master — ${req.archetype}`;
-    settings = { aspectRatio: '1:1', resolution: '1K', references: [], output: `ref1_${req.archetype}_style_master.png` };
+    baseSettings = { aspectRatio: '1:1', resolution: '1K', references: [], output: `ref1_${req.archetype}_style_master.png` };
     prompt = [
-      `Pure 2D retro pixel-art game character sprite, crisp 1:1 hard-edged pixel blocks on a 100% flat solid pure magenta (#FF00FF) background. ZERO anti-aliasing, ZERO blur, ZERO gradients, ZERO drop shadow, ZERO background props or text.`,
+      `Pure 2D retro pixel-art game character sprite, crisp 1:1 hard-edged pixel blocks on a ${bgPhrase}. ZERO anti-aliasing, ZERO blur, ZERO gradients, ZERO drop shadow, ZERO background props or text.`,
       `Character: original commercial-safe fantasy adventurer with clear silhouette, 3-4 signature colors, readable equipment and no third-party IP resemblance.`,
-      `Camera: classic 3/4 hero view, full body, centered with generous magenta margin.`,
+      `Camera: classic 3/4 hero view, full body, centered with generous ${gapWord} margin.`,
       `Proportions: ${face.proportions}.`,
       `Face rule: ${face.faceRule}`,
-      `Pixel craft:\n- ${STYLE_RULES}`,
+      `Pixel craft:\n- ${transparentPrompt ? STYLE_RULES_TRANSPARENT : STYLE_RULES_MAGENTA}`,
     ].join('\n\n');
   } else if (req.kind === 'part') {
     const part = req.part ?? 'generic';
     const partId = req.partId ?? `${part}_sticker`;
     title = `ref2 part sticker — ${part} (${req.archetype})`;
-    settings = {
+    baseSettings = {
       aspectRatio: '16:9', resolution: '2K', references: ['ref1.png', `ref2_part_${partId}_1x4.png`],
       output: `gen_ref2_part_${partId}_1x4.png`,
     };
+    const sepDesc = transparentPrompt ? 'wide transparent separation' : 'wide #FF00FF magenta separation';
+    const gapDesc = transparentPrompt ? 'wide transparent gaps' : 'wide solid magenta gaps';
     prompt = [
       `Redraw the isolated greyscale ${part} sticker shape in Image 2 as an exact pixel-art ${part} for the character in Image 1 (${partId}).`,
-      `The 4 slots in Image 2 are 4 isolated views of the same ${part} with wide #FF00FF magenta separation — keep every view strictly inside its own slot with ZERO occlusion and ZERO overlap.`,
+      `The 4 slots in Image 2 are 4 isolated views of the same ${part} with ${sepDesc} — keep every view strictly inside its own slot with ZERO occlusion and ZERO overlap.`,
       `STRICT GRID & STYLE LOCK:`,
-      `- Output a 16:9 horizontal 4-frame sticker strip (1 row x 4 columns) on a 100% flat solid #FF00FF magenta background.`,
+      `- Output a 16:9 horizontal 4-frame sticker strip (1 row x 4 columns) on a ${bgShort}.`,
       `- Match Image 2's EXACT coarse virtual pixel grid (${face.grid1x4[0]}x${face.grid1x4[1]} blocks: ${face.proportions}).`,
-      `  Each virtual pixel must be a crisp solid square block — ZERO sub-pixel fine lines, ZERO blur, ZERO anti-aliasing, ZERO magenta halo.`,
+      `  Each virtual pixel must be a crisp solid square block — ZERO sub-pixel fine lines, ZERO blur, ZERO anti-aliasing, ${haloRule}.`,
       `- Limb/shape color guide in Image 2: Bright Silver (#e8e8ec) = highlight, Mid Grey (#96969c) = body, Deep Slate (#464e5c) = shadow, 1px PURE BLACK outer outline. Follow Image 2's exact silhouettes pixel-for-pixel.`,
       `- Use ONLY the exact palette, material colors, metal/wood/cloth shading style and outline color of the character in Image 1; preserve identity of the character so the part attaches cleanly without recoloring.`,
       `- RECOLOR EVERY GREY GUIDE PIXEL into the character's actual materials (e.g. steel-blue armor + gold trim for helm, bright silver blade + gold crossguard + brown leather grip for weapon). ZERO neutral grey guide color may remain in the final part.`,
-      `- Keep wide solid magenta gaps (zero-occlusion sticker sheet), ZERO drop shadow, ZERO text, ZERO labels.`,
+      `- Keep ${gapDesc} (zero-occlusion sticker sheet), ZERO drop shadow, ZERO text, ZERO labels.`,
     ].join('\n');
   } else {
     if (req.archetype === 'quad_pet_64' && layout !== '2x4') throw new Error(`layout ${layout} is unsupported for action prompt archetype quad_pet_64 (use 2x4)`);
@@ -277,7 +345,7 @@ export function buildPrompt(req: PromptRequest): BuiltPrompt {
     const isQuad = req.archetype === 'quad_pet_64';
     const actionLabel = req.actionLabel ?? actionId;
     title = `ref2 action — ${actionLabel} (${req.archetype}, ${layout})`;
-    settings = {
+    baseSettings = {
       aspectRatio: is2x4 ? '4:3' : '16:9', resolution: '2K', references: ['ref1.png', `ref2_${actionId}_${req.archetype}_${layout}.png`],
       output: `gen_ref2_${actionId}_${req.archetype}_${layout}.png`,
     };
@@ -292,10 +360,10 @@ export function buildPrompt(req: PromptRequest): BuiltPrompt {
       prompt = [
         `Dress ALL 8 greyscale pixel-art quadruped poses in Image 2 (2 rows x 4 columns: Top row = Frames 1-4, Bottom row = Frames 5-8 opposite gait) as the exact companion animal from Image 1 performing "${actionLabel}", preserving EVERY pixel block position, paw placement, tail position, and body silhouette from Image 2.`,
         `STRICT 2x4 GRID & STYLE LOCK:`,
-        `- Output a 4:3 image (2 rows x 4 columns = 8 frames) on a 100% flat solid #FF00FF magenta background.`,
+        `- Output a 4:3 image (2 rows x 4 columns = 8 frames) on a ${bgShort}.`,
         `- Match Image 2's EXACT coarse virtual pixel grid (${face.grid2x4?.[0] ?? face.grid1x4[0]}x${face.grid2x4?.[1] ?? face.grid1x4[1]} blocks: ${face.proportions}).`,
-        `  Each virtual pixel must be a crisp solid square block — ZERO sub-pixel fine lines, ZERO blur, ZERO anti-aliasing, ZERO magenta halo, ZERO ground shadow, ZERO text, ZERO grid lines.`,
-        `- Keep all 8 frames strictly inside their slots with clean magenta separation between rows and columns (no ears, tail, or paws touching an adjacent frame).`,
+        `  Each virtual pixel must be a crisp solid square block — ZERO sub-pixel fine lines, ZERO blur, ZERO anti-aliasing, ${haloRule}, ZERO ground shadow, ZERO text, ZERO grid lines.`,
+        `- Keep all 8 frames strictly inside their slots with clean ${gapWord} separation between rows and columns (no ears, tail, or paws touching an adjacent frame).`,
         `- Color guide in Image 2: Bright Silver (#e8e8ec) = quadruped body & head highlight; Deep Slate (#464e5c) = far-side legs and shadow; Mid Grey (#96969c) = torso midtone; 1px PURE BLACK outline. Follow the exact far/near leg swap across Top Row (F1-F4) and Bottom Row (F5-F8 opposite gait) pixel-for-pixel.`,
         `- Camera & Facing: ${direction}.`,
         `- NATURAL QUADRUPED MOTION: Keep identity, fur pattern, ears, snout, tail and body proportions 100% consistent across all 8 frames while letting ears, tail and body move naturally following Image 2's gait.`,
@@ -306,10 +374,10 @@ export function buildPrompt(req: PromptRequest): BuiltPrompt {
       prompt = [
         `Dress ALL 8 greyscale pixel-art mannequin poses in Image 2 (2 rows x 4 columns: Top row = Frames 1-4, Bottom row = Frames 5-8 opposite stride) as the exact character from Image 1 performing "${actionLabel}", preserving EVERY pixel block position, limb angle, foot placement, and body silhouette from Image 2.`,
         `STRICT 2x4 GRID & STYLE LOCK:`,
-        `- Output a 4:3 image (2 rows x 4 columns = 8 frames) on a 100% flat solid #FF00FF magenta background.`,
+        `- Output a 4:3 image (2 rows x 4 columns = 8 frames) on a ${bgShort}.`,
         `- Match Image 2's EXACT coarse virtual pixel grid (${face.grid2x4?.[0] ?? face.grid1x4[0]}x${face.grid2x4?.[1] ?? face.grid1x4[1]} blocks: ${face.proportions}).`,
-        `  Each virtual pixel must be a crisp solid square block — ZERO sub-pixel fine lines, ZERO blur, ZERO anti-aliasing, ZERO magenta halo, ZERO ground shadow, ZERO text, ZERO grid lines.`,
-        `- Keep all 8 frames strictly inside their slots with clean magenta separation between rows and columns (no hair, cape, or bag touching an adjacent frame).`,
+        `  Each virtual pixel must be a crisp solid square block — ZERO sub-pixel fine lines, ZERO blur, ZERO anti-aliasing, ${haloRule}, ZERO ground shadow, ZERO text, ZERO grid lines.`,
+        `- Keep all 8 frames strictly inside their slots with clean ${gapWord} separation between rows and columns (no hair, cape, or bag touching an adjacent frame).`,
         `- Limb color guide in Image 2: Bright Silver (#e8e8ec) = character's RIGHT arm/leg & torso (near); Deep Slate (#464e5c) = character's LEFT arm/leg (far); Mid Grey (#96969c) = head & waist; 1px PURE BLACK outline. Follow the exact left/right limb swap across Top Row (F1-F4) and Bottom Row (F5-F8 opposite stride) pixel-for-pixel.`,
         `- Camera & Facing: ${direction}.`,
         `- NATURAL LIVING MOTION (NO ROBOTIC FROZEN HEAD): Keep identity, hair volume, accessories, outfit palette and proportions 100% consistent across all 8 frames while letting head, neck, shoulders, hair tips and coat/robe hem move together naturally following Image 2's gentle weight-transfer bob.`,
@@ -329,10 +397,10 @@ export function buildPrompt(req: PromptRequest): BuiltPrompt {
       prompt = [
         `Dress the 4-frame greyscale pixel-art mannequin poses in Image 2 as the exact character from Image 1 performing "${actionLabel}", preserving EVERY pixel block position, limb angle, foot placement, and body silhouette from Image 2.`,
         `STRICT 1x4 GRID & STYLE LOCK:`,
-        `- Output a 16:9 horizontal 4-frame sprite strip (1 row x 4 columns) on a 100% flat solid #FF00FF magenta background.`,
+        `- Output a 16:9 horizontal 4-frame sprite strip (1 row x 4 columns) on a ${bgShort}.`,
         `- Match Image 2's EXACT coarse virtual pixel grid (${face.grid1x4[0]}x${face.grid1x4[1]} blocks: ${face.proportions}).`,
-        `  Each virtual pixel must be a crisp solid square block — ZERO sub-pixel fine lines, ZERO blur, ZERO anti-aliasing, ZERO magenta halo, ZERO ground shadow, ZERO text or labels.`,
-        `- Keep all 4 frames strictly inside their horizontal slots with clean magenta gap between frames (no hair, cape or sword touching an adjacent frame).`,
+        `  Each virtual pixel must be a crisp solid square block — ZERO sub-pixel fine lines, ZERO blur, ZERO anti-aliasing, ${haloRule}, ZERO ground shadow, ZERO text or labels.`,
+        `- Keep all 4 frames strictly inside their horizontal slots with clean ${gapWord} gap between frames (no hair, cape or sword touching an adjacent frame).`,
         `- Limb color guide in Image 2: Bright Silver (#e8e8ec) = character's RIGHT arm/leg & torso (near); Deep Slate (#464e5c) = character's LEFT arm/leg (far); Mid Grey (#96969c) = head & waist; 1px PURE BLACK outline. Follow the exact pose, limb angle, weapon grip and stride of each frame.`,
         `- Camera & Facing: ${direction}.`,
         `- NATURAL LIVING MOTION: Keep identity, hair volume, palette and outfit 100% consistent across frames while head, neck, shoulders and cloth hem move together naturally with Image 2's posture.`,
@@ -343,21 +411,51 @@ export function buildPrompt(req: PromptRequest): BuiltPrompt {
     }
   }
 
-  const refs = settings.references.length > 0
-    ? settings.references.map((r, i) => `Image ${i + 1} = ${r}`).join(', ')
+  return { title, prompt, baseSettings };
+}
+
+function formatChannelPrompt(
+  req: PromptRequest,
+  body: string,
+  baseSettings: { aspectRatio: string; resolution: string; references: string[]; output: string },
+  transparentPrompt: boolean,
+): string {
+  const channelLabel = req.channel === 'A' ? 'Mode A (API channel)' : 'Mode B (manual drop channel)';
+  const refs = baseSettings.references.length > 0
+    ? baseSettings.references.map((r, i) => `Image ${i + 1} = ${r}`).join(', ')
     : 'No reference images required (text-to-image).';
+  const saveLine = transparentPrompt
+    ? `5. Save the returned lossless transparent-background PNG image as ${baseSettings.output}.`
+    : `5. Save the returned flat #FF00FF image as ${baseSettings.output}.`;
   if (req.channel === 'B') {
-    prompt = [
-      prompt, '',
+    return [
+      body, '',
       `MODE B MANUAL DROP (${channelLabel}):`,
       `1. Open any multimodal image model UI (e.g. Nano Banana 3 / GPT Image / Qwen-Image).`,
       `2. ${refs}`,
-      `3. Aspect ratio = ${settings.aspectRatio}, resolution = ${settings.resolution}.`,
+      `3. Aspect ratio = ${baseSettings.aspectRatio}, resolution = ${baseSettings.resolution}.`,
       `4. Paste the prompt above verbatim and generate.`,
-      `5. Save the returned flat #FF00FF image as ${settings.output}.`,
+      saveLine,
     ].join('\n');
-  } else {
-    prompt = `[${channelLabel}] Reference images: ${settings.references.length > 0 ? settings.references.map((r, i) => `Image ${i + 1} = ${r}`).join('; ') : 'none'}. Aspect ratio ${settings.aspectRatio}, resolution ${settings.resolution}.\n\n${prompt}`;
   }
+  return `[${channelLabel}] Reference images: ${baseSettings.references.length > 0 ? baseSettings.references.map((r, i) => `Image ${i + 1} = ${r}`).join('; ') : 'none'}. Aspect ratio ${baseSettings.aspectRatio}, resolution ${baseSettings.resolution}.\n\n${body}`;
+}
+
+/** Dual-Channel Mode A (API multimodal edit) / Mode B (manual web-chat drop) prompt builder. */
+export function buildPrompt(req: PromptRequest): BuiltPrompt {
+  const transparentPrompt = req.background === 'transparent';
+  const { title, prompt: body, baseSettings } = renderPromptBody(req, transparentPrompt);
+  const prompt = formatChannelPrompt(req, body, baseSettings, transparentPrompt);
+  const nb3Background: 'transparent' | 'opaque' = req.kind === 'action'
+    ? (req.background === 'transparent' ? 'transparent' : 'opaque')
+    : (req.background === 'magenta' ? 'opaque' : 'transparent');
+  const cliTransparent = nb3Background === 'transparent';
+  const cliPrompt = cliTransparent === transparentPrompt
+    ? prompt
+    : formatChannelPrompt(req, renderPromptBody(req, cliTransparent).prompt, baseSettings, cliTransparent);
+  const settings: BuiltPrompt['settings'] = {
+    ...baseSettings,
+    nb3: buildNb3Settings(req, baseSettings, nb3Background, cliPrompt),
+  };
   return { channel: req.channel, kind: req.kind, title, prompt, settings };
 }

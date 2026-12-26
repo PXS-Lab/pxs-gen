@@ -632,16 +632,16 @@ test('AC-5 ref rejects null, array, and non-object action JSON with INPUT_INVALI
   }
 });
 
-test('AC-5 extract rejects a PNG dimension above 4096 and invalid layout, direction, and profile values', (t) => {
+test('AC-5 extract rejects a PNG dimension above 8192 and invalid layout, direction, and profile values', (t) => {
   const root = makeTemp(t, 'pxs-cli-extract-invalid-');
   const oversized = join(root, 'oversized.png');
-  writePng(oversized, { width: 4097, height: 1, rgba: new Uint8Array(4097 * 4).fill(255) });
+  writePng(oversized, { width: 8193, height: 1, rgba: new Uint8Array(8193 * 4).fill(255) });
   const valid = join(root, 'valid.png');
   writeFileSync(valid, syntheticRawCard('1x4'));
   const cases = [
     {
       args: ['extract', '--input', oversized, '--profile', 'studio_64', '--layout', '1x4', '--out', join(root, 'oversized-out')],
-      codes: ['PNG_INVALID'], message: /4096/,
+      codes: ['PNG_INVALID'], message: /8192/,
     },
     {
       args: ['extract', '--input', valid, '--profile', 'studio_64', '--layout', '3x4', '--out', join(root, 'layout-out')],

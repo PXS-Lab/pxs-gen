@@ -70,7 +70,7 @@ export async function runExtract(args: readonly string[]): Promise<WorkspaceComm
   } catch (error) {
     throw new CliError('INPUT_INVALID', `cannot read input "${input}": ${error instanceof Error ? error.message : String(error)}`);
   }
-  const image = decodePng(bytes, { maxDimension: 4096 });
+  const image = decodePng(bytes, { maxDimension: 8192 });
   const extracted = extractNb3(image, {
     archetype,
     layout,

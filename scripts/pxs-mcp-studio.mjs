@@ -427,8 +427,13 @@ var FACE_BUDGET = {
   quad_pet_64: { id: "quad_pet_64", cell: 64, grid1x4: [200, 150], grid2x4: [200, 150], proportions: "~2-head stylized quadruped companion (~30-40 virtual pixel blocks wide, ~24-32 blocks tall on a 200x150 2x4 grid; compact rounded body, snout, four short legs, tail)", faceRule: "Cute animal face: solid dark pixel eyes with 1px white catchlight, small dark nose, optional rosy cheek blush. NO humanoid face proportions, NO hair." }
 };
 var LIMB_COLORS = { rightNear: [232, 232, 236], leftFar: [70, 78, 92], mid: [150, 150, 156], outline: [0, 0, 0], background: [255, 0, 255] };
-var STYLE_RULES = [
+var STYLE_RULES_MAGENTA = [
   "100% flat solid pure magenta (#FF00FF) background.",
+  "ZERO ground shadow, ZERO anti-aliasing, ZERO blur, ZERO gradients, ZERO text or labels, ZERO grid lines.",
+  "Each virtual pixel must be a crisp solid square block with 1px closed dark outline and 3-4 flat shading tones per material, consistent top-left key light."
+].join("\n- ");
+var STYLE_RULES_TRANSPARENT = [
+  "100% transparent alpha background (RGBA PNG, no solid fill color, no backdrop).",
   "ZERO ground shadow, ZERO anti-aliasing, ZERO blur, ZERO gradients, ZERO text or labels, ZERO grid lines.",
   "Each virtual pixel must be a crisp solid square block with 1px closed dark outline and 3-4 flat shading tones per material, consistent top-left key light."
 ].join("\n- ");
