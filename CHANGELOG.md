@@ -1,6 +1,16 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.1.2] - 2026-12-26
+
+### Refactoring
+
+- **pipeline,studio:** Consolidate heroic_128 2x4 geometry and switch Global Hub to 4 skills ([`e4827c5`](https://github.com/PXS-Lab/pxs-gen/commit/e4827c5e6f80fcad8a5d4bd4034333daa7151d83))
+
+### Documentation
+
+- **skills,specs:** Merge pxs-character-gen into pxs-create and fix PR #128 doc findings ([`2fd53c9`](https://github.com/PXS-Lab/pxs-gen/commit/2fd53c93c2f22be1a59e2e75dabdb01009ebbd56))
+
 ## [0.1.1] - 2026-12-26
 
 ### Features
