@@ -6,6 +6,8 @@ import {
   RIG_SCHEMA,
   RIGS_MANIFEST_SCHEMA,
   loadRigSource,
+  normalizeWorkspaceRoots,
+  resolveExistingWorkspaceRoots,
   validateRigSourcePath,
   type RigLoadFailure,
   type RigLoadSuccess,
@@ -27,6 +29,7 @@ export interface ToolDescriptor {
 
 export interface ToolCallContext {
   workspaceRoot: string;
+  workspaceRoots?: readonly string[];
   pluginRoot: string;
   uiCapable?: boolean;
 }
@@ -289,11 +292,27 @@ function summarizeRig(rig: Record<string, unknown>, loaded: RigLoadSuccess): str
   return lines.join('\n');
 }
 
+function activeRootsOf(ctx: ToolCallContext): string[] {
+  return normalizeWorkspaceRoots(ctx.workspaceRoot, ctx.workspaceRoots);
+}
+
+function pluginRootHint(roots: readonly string[], pluginRoot: string): string | null {
+  if (roots.length !== 1) return null;
+  try {
+    if (realpathSync(roots[0]!) !== realpathSync(pluginRoot)) return null;
+  } catch {
+    return null;
+  }
+  return `Note: Resolved workspace root is the plugin directory (${boundPath(roots[0]!)}). To browse another project, advertise MCP roots or set PXS_WORKSPACE_ROOT.`;
+}
+
 function loadRigArgs(args: Record<string, unknown>, ctx: ToolCallContext) {
+  const roots = activeRootsOf(ctx);
   return loadRigSource({
     ...(args.path !== undefined ? { path: args.path as string } : {}),
     ...(args.rigId !== undefined ? { rigId: args.rigId as string } : {}),
-    workspaceRoot: ctx.workspaceRoot,
+    workspaceRoot: roots[0]!,
+    workspaceRoots: roots,
     pluginRoot: ctx.pluginRoot,
   });
 }
@@ -352,13 +371,13 @@ function sourceFailure(code: RigSourceErrorCode, message: string): RigLoadFailur
   return { ok: false, code, message };
 }
 
-function validateStudioArg(value: unknown, key: string, workspaceRoot: string): ToolCallResult | null {
+function validateStudioArg(value: unknown, key: string, workspaceRoots: readonly string[]): ToolCallResult | null {
   if (typeof value !== 'string' || value.trim().length === 0) {
     return errorResult('INVALID_INPUT', `${key} must be a non-empty string`);
   }
   let failure: RigLoadFailure | null;
   try {
-    failure = validateRigSourcePath(value, workspaceRoot);
+    failure = validateRigSourcePath(value, workspaceRoots[0]!, workspaceRoots);
   } catch {
     return errorResult('NOT_FOUND', 'workspace root does not exist');
   }
@@ -393,42 +412,77 @@ function listBuiltinRigs(pluginRoot: string): BuiltinRigSummary[] {
 
 function resolveWorkspaceDir(
   rawDir: string,
-  workspaceRoot: string,
-): { ok: true; root: string; dir: string } | RigLoadFailure {
-  let realRoot: string;
-  try {
-    realRoot = realpathSync(workspaceRoot);
-  } catch {
+  workspaceRoots: readonly string[],
+  primaryOverride?: boolean,
+): { ok: true; root: string; dir: string; isPrimary: boolean } | RigLoadFailure {
+  const roots = resolveExistingWorkspaceRoots(workspaceRoots);
+  if (roots.length === 0) {
     return sourceFailure('NOT_FOUND', 'workspace root does not exist');
   }
-  const lexicalRoot = resolve(workspaceRoot);
-  const lexical = isAbsolute(rawDir) ? resolve(rawDir) : resolve(lexicalRoot, rawDir);
-  if (!existsSync(lexical)) {
-    return sourceFailure('NOT_FOUND', 'workspace rig directory not found');
+  if (isAbsolute(rawDir)) {
+    const lexical = resolve(rawDir);
+    if (!existsSync(lexical)) {
+      return sourceFailure('NOT_FOUND', 'workspace rig directory not found');
+    }
+    let stat: Stats;
+    try {
+      stat = statSync(lexical);
+    } catch {
+      return sourceFailure('NOT_FOUND', 'workspace rig directory not found');
+    }
+    if (!stat.isDirectory()) {
+      return sourceFailure('INVALID_INPUT', 'dir must be a directory');
+    }
+    let realDir: string;
+    try {
+      realDir = realpathSync(lexical);
+    } catch {
+      return sourceFailure('NOT_FOUND', 'workspace rig directory not found');
+    }
+    const matched = roots.find((root) => isWithin(root.realRoot, realDir));
+    if (!matched) {
+      const lexicalInside = roots.some((root) => isWithin(root.realRoot, lexical) || isWithin(root.lexicalRoot, lexical));
+      return sourceFailure(
+        lexicalInside ? 'SYMLINK_ESCAPE' : 'OUT_OF_BOUNDS',
+        lexicalInside ? 'dir symlink escapes the workspace root' : 'dir escapes the workspace root',
+      );
+    }
+    return {
+      ok: true,
+      root: matched.realRoot,
+      dir: realDir,
+      isPrimary: primaryOverride ?? matched.isPrimary,
+    };
   }
-  let stat: Stats;
-  try {
-    stat = statSync(lexical);
-  } catch {
-    return sourceFailure('NOT_FOUND', 'workspace rig directory not found');
+  for (const root of roots) {
+    const lexical = resolve(root.lexicalRoot, rawDir);
+    if (!existsSync(lexical)) continue;
+    let stat: Stats;
+    try {
+      stat = statSync(lexical);
+    } catch {
+      continue;
+    }
+    if (!stat.isDirectory()) {
+      return sourceFailure('INVALID_INPUT', 'dir must be a directory');
+    }
+    let realDir: string;
+    try {
+      realDir = realpathSync(lexical);
+    } catch {
+      continue;
+    }
+    if (!isWithin(root.realRoot, realDir)) {
+      return sourceFailure('SYMLINK_ESCAPE', 'dir symlink escapes the workspace root');
+    }
+    return {
+      ok: true,
+      root: root.realRoot,
+      dir: realDir,
+      isPrimary: primaryOverride ?? root.isPrimary,
+    };
   }
-  if (!stat.isDirectory()) {
-    return sourceFailure('INVALID_INPUT', 'dir must be a directory');
-  }
-  let realDir: string;
-  try {
-    realDir = realpathSync(lexical);
-  } catch {
-    return sourceFailure('NOT_FOUND', 'workspace rig directory not found');
-  }
-  if (!isWithin(realRoot, realDir)) {
-    const lexicalInside = isWithin(realRoot, lexical) || isWithin(lexicalRoot, lexical);
-    return sourceFailure(
-      lexicalInside ? 'SYMLINK_ESCAPE' : 'OUT_OF_BOUNDS',
-      lexicalInside ? 'dir symlink escapes the workspace root' : 'dir escapes the workspace root',
-    );
-  }
-  return { ok: true, root: realRoot, dir: realDir };
+  return sourceFailure('NOT_FOUND', 'workspace rig directory not found');
 }
 
 interface ScanBudget {
@@ -439,12 +493,12 @@ interface ScanBudget {
 }
 
 function scanWorkspaceRigs(
-  scan: { root: string; dir: string },
-  workspaceRoot: string,
-  options: { includePxsGen?: boolean; budget?: ScanBudget } = {},
+  scan: { root: string; dir: string; isPrimary: boolean },
+  options: { includePxsGen?: boolean; budget?: ScanBudget; seenRealPaths?: Set<string> } = {},
 ): WorkspaceRigSummary[] {
   const rigs: WorkspaceRigSummary[] = [];
   const budget: ScanBudget = options.budget || { entries: 0, dirs: 0, files: 0, bytes: 0 };
+  const seenRealPaths = options.seenRealPaths ?? new Set<string>();
   const includePxsGen = options.includePxsGen === true;
   const pending: Array<{ dir: string; depth: number }> = [{ dir: scan.dir, depth: 0 }];
   let capped = false;
@@ -483,11 +537,14 @@ function scanWorkspaceRigs(
         break;
       }
       let fileSize: number;
+      let realFull: string;
       try {
         fileSize = statSync(full).size;
+        realFull = realpathSync(full);
       } catch {
         continue;
       }
+      if (seenRealPaths.has(realFull)) continue;
       if (fileSize > MAX_RIG_BYTES) continue;
       if (budget.bytes + fileSize > MAX_SCAN_BYTES) {
         capped = true;
@@ -495,12 +552,14 @@ function scanWorkspaceRigs(
       }
       budget.files++;
       budget.bytes += fileSize;
-      const loaded = loadRigSource({ path: relPath, workspaceRoot });
+      const loaded = loadRigSource({ path: relPath, workspaceRoot: scan.root });
       // Invalid schema/JSON, oversize files, and escaping symlinks are skipped during scans.
       if (!loaded.ok) continue;
+      seenRealPaths.add(realFull);
+      const displayPath = scan.isPrimary ? relPath : join(scan.root, relPath);
       rigs.push({
         id: boundIdentifier(loaded.source.id),
-        path: exactPath(relPath),
+        path: exactPath(displayPath),
         schemaVersion: loaded.schemaVersion,
         bytes: loaded.bytes,
         ...(loaded.source.label ? { label: boundIdentifier(loaded.source.label) } : {}),
@@ -520,25 +579,34 @@ function summarizeWorkspaceRig(loaded: RigLoadSuccess, path: string): WorkspaceR
   };
 }
 
-function scanDefaultWorkspaceRigs(workspaceRoot: string): WorkspaceRigSummary[] {
+function scanDefaultWorkspaceRigs(workspaceRoots: readonly string[]): WorkspaceRigSummary[] {
   const rigs: WorkspaceRigSummary[] = [];
   const seenPaths = new Set<string>();
+  const seenRealPaths = new Set<string>();
   const seenDirs = new Set<string>();
   const budget: ScanBudget = { entries: 0, dirs: 0, files: 0, bytes: 0 };
-  for (const relDir of DEFAULT_WORKSPACE_SCAN_DIRS) {
-    let resolved: { ok: true; root: string; dir: string } | RigLoadFailure;
-    try {
-      resolved = resolveWorkspaceDir(relDir, workspaceRoot);
-    } catch {
-      continue;
-    }
-    if (!resolved.ok || seenDirs.has(resolved.dir)) continue;
-    seenDirs.add(resolved.dir);
-    for (const rig of scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, workspaceRoot, { budget })) {
-      if (seenPaths.has(rig.path)) continue;
-      seenPaths.add(rig.path);
-      rigs.push(rig);
+  const roots = resolveExistingWorkspaceRoots(workspaceRoots);
+  for (const root of roots) {
+    if (rigs.length >= MAX_WORKSPACE_RIGS) break;
+    for (const relDir of DEFAULT_WORKSPACE_SCAN_DIRS) {
       if (rigs.length >= MAX_WORKSPACE_RIGS) break;
+      let resolved: { ok: true; root: string; dir: string; isPrimary: boolean } | RigLoadFailure;
+      try {
+        resolved = resolveWorkspaceDir(relDir, [root.realRoot], root.isPrimary);
+      } catch {
+        continue;
+      }
+      if (!resolved.ok || seenDirs.has(resolved.dir)) continue;
+      seenDirs.add(resolved.dir);
+      for (const rig of scanWorkspaceRigs(
+        { root: resolved.root, dir: resolved.dir, isPrimary: resolved.isPrimary },
+        { budget, seenRealPaths },
+      )) {
+        if (seenPaths.has(rig.path)) continue;
+        seenPaths.add(rig.path);
+        rigs.push(rig);
+        if (rigs.length >= MAX_WORKSPACE_RIGS) break;
+      }
     }
   }
   rigs.sort((a, b) => a.path.localeCompare(b.path));
@@ -550,24 +618,28 @@ function callOpenStudio(args: Record<string, unknown>, ctx: ToolCallContext): To
   if (invalid) return invalid;
   const typeError = validateStringArgs(args, ['path', 'dir']);
   if (typeError) return typeError;
+  const roots = activeRootsOf(ctx);
   let focus: WorkspaceRigSummary | null = null;
   if (typeof args.path === 'string') {
-    const err = validateStudioArg(args.path, 'path', ctx.workspaceRoot);
+    const err = validateStudioArg(args.path, 'path', roots);
     if (err) return err;
-    const loaded = loadRigSource({ path: args.path, workspaceRoot: ctx.workspaceRoot });
+    const loaded = loadRigSource({ path: args.path, workspaceRoot: roots[0]!, workspaceRoots: roots });
     if (!loaded.ok) return errorResult(loaded.code, loaded.message);
     focus = summarizeWorkspaceRig(loaded, args.path);
   }
   let workspaceRigs: WorkspaceRigSummary[] = [];
   const explicitDir = typeof args.dir === 'string';
   if (explicitDir) {
-    const err = validateStudioArg(args.dir, 'dir', ctx.workspaceRoot);
+    const err = validateStudioArg(args.dir, 'dir', roots);
     if (err) return err;
-    const resolved = resolveWorkspaceDir(args.dir as string, ctx.workspaceRoot);
+    const resolved = resolveWorkspaceDir(args.dir as string, roots);
     if (!resolved.ok) return errorResult(resolved.code, resolved.message);
-    workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot, { includePxsGen: true });
+    workspaceRigs = scanWorkspaceRigs(
+      { root: resolved.root, dir: resolved.dir, isPrimary: resolved.isPrimary },
+      { includePxsGen: true },
+    );
   } else {
-    workspaceRigs = scanDefaultWorkspaceRigs(ctx.workspaceRoot);
+    workspaceRigs = scanDefaultWorkspaceRigs(roots);
   }
   if (focus) {
     const focused = focus;
@@ -590,6 +662,8 @@ function callOpenStudio(args: Record<string, unknown>, ctx: ToolCallContext): To
     const shown = workspaceRigs.slice(0, 12).map((rig) => boundPath(rig.path)).join(', ');
     lines.push(`Workspace rigs: ${shown}${workspaceRigs.length > 12 ? ', ...' : ''}`);
   }
+  const hint = pluginRootHint(roots, ctx.pluginRoot);
+  if (hint) lines.push(hint);
   return textResult(lines.join('\n'), {
     resourceUri: UI_RESOURCE_URIS.studio,
     entrypoints: ['aux_pane', 'global'],
@@ -607,16 +681,20 @@ function callListRigs(args: Record<string, unknown>, ctx: ToolCallContext): Tool
   if (invalid) return invalid;
   const typeError = validateStringArgs(args, ['dir']);
   if (typeError) return typeError;
+  const roots = activeRootsOf(ctx);
   let workspaceRigs: WorkspaceRigSummary[] = [];
   const explicitDir = typeof args.dir === 'string';
   if (explicitDir) {
-    const err = validateStudioArg(args.dir, 'dir', ctx.workspaceRoot);
+    const err = validateStudioArg(args.dir, 'dir', roots);
     if (err) return err;
-    const resolved = resolveWorkspaceDir(args.dir as string, ctx.workspaceRoot);
+    const resolved = resolveWorkspaceDir(args.dir as string, roots);
     if (!resolved.ok) return errorResult(resolved.code, resolved.message);
-    workspaceRigs = scanWorkspaceRigs({ root: resolved.root, dir: resolved.dir }, ctx.workspaceRoot, { includePxsGen: true });
+    workspaceRigs = scanWorkspaceRigs(
+      { root: resolved.root, dir: resolved.dir, isPrimary: resolved.isPrimary },
+      { includePxsGen: true },
+    );
   } else {
-    workspaceRigs = scanDefaultWorkspaceRigs(ctx.workspaceRoot);
+    workspaceRigs = scanDefaultWorkspaceRigs(roots);
   }
   const builtinRigs = listBuiltinRigs(ctx.pluginRoot);
   const builtinShown = builtinRigs.slice(0, 12).map((rig) => rig.id).join(', ') || 'none';
@@ -626,6 +704,8 @@ function callListRigs(args: Record<string, unknown>, ctx: ToolCallContext): Tool
       ? `Workspace rigs (${workspaceRigs.length}) in ${boundPath(args.dir)}.`
       : `Workspace rigs (${workspaceRigs.length}) auto-scanned from ${DEFAULT_WORKSPACE_SCAN_DIRS.join(', ')}.`,
   ];
+  const hint = pluginRootHint(roots, ctx.pluginRoot);
+  if (hint) lines.push(hint);
   return textResult(lines.join('\n'), {
     builtinRigs,
     workspaceRigs,
@@ -688,15 +768,18 @@ function callSaveRigOverrides(args: Record<string, unknown>, ctx: ToolCallContex
   if (target === 'rig' && args.rigId !== undefined) {
     return errorResult('INVALID_INPUT', 'rigId is only supported when target is "slots_file"');
   }
+  const roots = activeRootsOf(ctx);
   const outcome = target === 'rig'
     ? writeRigSlotOverrides({
-        workspaceRoot: ctx.workspaceRoot,
+        workspaceRoot: roots[0]!,
+        workspaceRoots: roots,
         path: rawPath,
         overrides: args.overrides,
         ...(args.expectedSha256 !== undefined ? { expectedSha256: args.expectedSha256 } : {}),
       })
     : writeSlotsFileOverrides({
-        workspaceRoot: ctx.workspaceRoot,
+        workspaceRoot: roots[0]!,
+        workspaceRoots: roots,
         path: rawPath,
         overrides: args.overrides,
         ...(args.rigId !== undefined ? { rigId: args.rigId } : {}),

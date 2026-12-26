@@ -20,7 +20,7 @@ import {
   type SlotValidationOptions,
 } from '@pxs-gen/pipeline';
 
-import { MAX_RIG_BYTES, RIG_SCHEMA } from './rig-source.ts';
+import { MAX_RIG_BYTES, RIG_SCHEMA, resolveExistingWorkspaceRoots } from './rig-source.ts';
 
 export const SLOTS_STORE_SCHEMA = 'pxs-slot-overrides-store/1' as const;
 export const MAX_SINGLE_SLOTS_BYTES = 64 * 1024;
@@ -62,6 +62,7 @@ export type SafeTargetResult = SafeTargetSuccess | OverridesIoFailure;
 
 export interface WriteRigSlotOverridesOptions {
   workspaceRoot: string;
+  workspaceRoots?: readonly string[];
   path: string;
   overrides: unknown;
   expectedSha256?: string;
@@ -69,6 +70,7 @@ export interface WriteRigSlotOverridesOptions {
 
 export interface WriteSlotsFileOverridesOptions {
   workspaceRoot: string;
+  workspaceRoots?: readonly string[];
   path: string;
   rigId?: string;
   overrides: unknown;
@@ -220,14 +222,91 @@ export function resolveWorkspaceSafeTarget(workspaceRoot: string, relPath: strin
   };
 }
 
+/**
+ * Resolves a target inside one of the authorized `workspaceRoots`.
+ * Relative paths are searched in root order (returning SYMLINK_ESCAPE immediately
+ * if an earlier root contains an escaping symlink). Absolute paths are accepted
+ * only when strictly contained within an authorized root (with full ancestor/target
+ * symlink refusal).
+ */
+export function resolveWorkspaceSafeTargetInRoots(
+  workspaceRoots: readonly string[],
+  rawPath: string,
+): SafeTargetResult {
+  if (typeof rawPath !== 'string' || rawPath.trim().length === 0) {
+    return fail('INVALID_INPUT', 'path must be a non-empty string');
+  }
+  if (/[\u0000-\u001f\u007f]/.test(rawPath)) {
+    return fail('INVALID_INPUT', 'path must not contain control characters or NUL bytes');
+  }
+  if (/^[a-zA-Z]:[\\/]/.test(rawPath) && !isAbsolute(rawPath)) {
+    return fail('OUT_OF_BOUNDS', 'absolute paths are not allowed');
+  }
+  const hasTraversal = rawPath.split(/[\\/]+/).some((segment) => segment === '..');
+  if (hasTraversal) {
+    return fail('OUT_OF_BOUNDS', 'path traversal is not allowed');
+  }
+  const roots = resolveExistingWorkspaceRoots(workspaceRoots);
+  if (roots.length === 0) {
+    return fail('NOT_FOUND', 'workspace root does not exist');
+  }
+  if (isAbsolute(rawPath) || rawPath.startsWith('/') || rawPath.startsWith('\\')) {
+    const candidate = resolve(rawPath);
+    for (const root of roots) {
+      const base = isWithin(root.realRoot, candidate)
+        ? root.realRoot
+        : (isWithin(root.lexicalRoot, candidate) ? root.lexicalRoot : null);
+      if (base === null) continue;
+      const rel = relative(base, candidate);
+      return resolveWorkspaceSafeTarget(root.realRoot, rel);
+    }
+    return fail('OUT_OF_BOUNDS', 'absolute path escapes authorized workspace roots');
+  }
+  let firstOk: SafeTargetSuccess | null = null;
+  let firstFailure: OverridesIoFailure | null = null;
+  for (const root of roots) {
+    const resolved = resolveWorkspaceSafeTarget(root.realRoot, rawPath);
+    if (!resolved.ok) {
+      if (resolved.code === 'SYMLINK_ESCAPE') return resolved;
+      if (firstFailure === null) firstFailure = resolved;
+      continue;
+    }
+    try {
+      lstatSync(resolved.targetPath);
+      return resolved;
+    } catch (error) {
+      if (isErrno(error, 'ENOENT')) {
+        if (firstOk === null) firstOk = resolved;
+        continue;
+      }
+      return fail('INVALID_INPUT', 'cannot inspect target path');
+    }
+  }
+  return firstOk ?? firstFailure ?? fail('NOT_FOUND', 'target path could not be resolved');
+}
+
+function hasRigExtension(relPath: string): boolean {
+  const lower = relPath.toLowerCase();
+  return RIG_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
+function formatResultPath(
+  resolved: SafeTargetSuccess,
+  workspaceRoots?: readonly string[],
+): string {
+  if (!workspaceRoots || workspaceRoots.length === 0) return resolved.relPath;
+  const primary = resolveExistingWorkspaceRoots(workspaceRoots)[0];
+  if (primary && resolved.workspaceRoot === primary.realRoot) return resolved.relPath;
+  return resolved.targetPath;
+}
+
 export function validateRigFileTarget(workspaceRoot: string, relPath: string): SafeTargetResult {
   if (typeof relPath === 'string' && relPath.startsWith('builtin:')) {
     return fail('INVALID_INPUT', 'built-in demo rigs are read-only and cannot be saved');
   }
   const resolved = resolveWorkspaceSafeTarget(workspaceRoot, relPath);
   if (!resolved.ok) return resolved;
-  const lower = resolved.relPath.toLowerCase();
-  if (!RIG_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
+  if (!hasRigExtension(resolved.relPath)) {
     return fail('INVALID_INPUT', 'rig path must end with .json, .rig.json, or .pxsrig');
   }
   return resolved;
@@ -431,8 +510,17 @@ function parseSlotsStore(raw: unknown): Record<string, SlotOverrides> {
 
 /** Writes validated `slotOverrides` directly into a workspace `pxs-rig-character/1` bundle. */
 export function writeRigSlotOverrides(options: WriteRigSlotOverridesOptions): WriteOverridesResult {
-  const target = validateRigFileTarget(options.workspaceRoot, options.path);
+  if (typeof options.path === 'string' && options.path.startsWith('builtin:')) {
+    return fail('INVALID_INPUT', 'built-in demo rigs are read-only and cannot be saved');
+  }
+  const useMultiRoot = options.workspaceRoots !== undefined && options.workspaceRoots.length > 0;
+  const target = useMultiRoot
+    ? resolveWorkspaceSafeTargetInRoots(options.workspaceRoots!, options.path)
+    : validateRigFileTarget(options.workspaceRoot, options.path);
   if (!target.ok) return target;
+  if (useMultiRoot && !hasRigExtension(target.relPath)) {
+    return fail('INVALID_INPUT', 'rig path must end with .json, .rig.json, or .pxsrig');
+  }
   const precheck = verifyTargetNoFollow(target, true);
   if (precheck) return precheck;
 
@@ -461,7 +549,7 @@ export function writeRigSlotOverrides(options: WriteRigSlotOverridesOptions): Wr
     return fail('TOO_LARGE', `updated rig is ${payload.byteLength} bytes, exceeding the 10 MiB limit`);
   }
 
-  const recheckTarget = validateRigFileTarget(options.workspaceRoot, options.path);
+  const recheckTarget = validateRigFileTarget(target.workspaceRoot, target.relPath);
   if (!recheckTarget.ok) return recheckTarget;
   if (recheckTarget.targetPath !== target.targetPath || recheckTarget.parentReal !== target.parentReal) {
     return fail('SYMLINK_ESCAPE', 'rig file path identity changed before write');
@@ -479,7 +567,7 @@ export function writeRigSlotOverrides(options: WriteRigSlotOverridesOptions): Wr
   return {
     ok: true,
     target: 'rig',
-    path: recheckTarget.relPath,
+    path: formatResultPath(recheckTarget, options.workspaceRoots),
     sha256: sha256Hex(payload),
     bytes: payload.byteLength,
     slotOverrides: validated.value,
@@ -558,7 +646,10 @@ export function writeSlotsFileOverrides(options: WriteSlotsFileOverridesOptions)
   if (options.rigId !== undefined && (typeof options.rigId !== 'string' || !isValidRigId(options.rigId))) {
     return fail('INVALID_INPUT', 'rigId must be a non-reserved [a-z0-9_]{1,64} identifier');
   }
-  const target = resolveWorkspaceSafeTarget(options.workspaceRoot, options.path);
+  const useMultiRoot = options.workspaceRoots !== undefined && options.workspaceRoots.length > 0;
+  const target = useMultiRoot
+    ? resolveWorkspaceSafeTargetInRoots(options.workspaceRoots!, options.path)
+    : resolveWorkspaceSafeTarget(options.workspaceRoot, options.path);
   if (!target.ok) return target;
   const precheck = verifyTargetNoFollow(target, false);
   if (precheck) return precheck;
@@ -623,7 +714,7 @@ export function writeSlotsFileOverrides(options: WriteSlotsFileOverridesOptions)
     );
   }
 
-  const recheckTarget = resolveWorkspaceSafeTarget(options.workspaceRoot, options.path);
+  const recheckTarget = resolveWorkspaceSafeTarget(target.workspaceRoot, target.relPath);
   if (!recheckTarget.ok) return recheckTarget;
   if (recheckTarget.targetPath !== target.targetPath || recheckTarget.parentReal !== target.parentReal) {
     return fail('SYMLINK_ESCAPE', 'slots file path identity changed before write');
@@ -635,7 +726,7 @@ export function writeSlotsFileOverrides(options: WriteSlotsFileOverridesOptions)
   return {
     ok: true,
     target: 'slots_file',
-    path: recheckTarget.relPath,
+    path: formatResultPath(recheckTarget, options.workspaceRoots),
     ...(options.rigId !== undefined ? { rigId: options.rigId } : {}),
     sha256: sha256Hex(payload),
     bytes: payload.byteLength,
