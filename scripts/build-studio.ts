@@ -116,7 +116,7 @@ const CORE_UI_EXPORTS = [
   "export * from './code-drawer.ts';",
   "export * from './details.ts';",
   "export * from './refine.ts';",
-  "export * from './atelier.ts';",
+  "export { NARROW_PANE_BREAKPOINT, shouldAutoCollapseAppearance, resolveAtelierDrawerMode, formatJsonCompact, formatVfxBindMessage, formatTweakDeltaMessage, copyTextWithFallback, triggerCanvasPngDownload } from './atelier.ts';",
   "export * from './player.ts';",
 ];
 
@@ -146,7 +146,7 @@ async function buildUiBundle(exportsList: string[], label: string): Promise<stri
 }
 
 const coreUiBundle = await buildUiBundle(CORE_UI_EXPORTS, 'core');
-const sharedUiBundle = await buildUiBundle([...CORE_UI_EXPORTS, "export * from './hub-data.ts';", "export * from './workbench.ts';"], 'studio');
+const sharedUiBundle = await buildUiBundle([...CORE_UI_EXPORTS, "export { triggerGifDownload } from './atelier.ts';", "export * from './gif-export.ts';", "export * from './hub-data.ts';", "export * from './workbench.ts';"], 'studio');
 const coreScriptTag = `<script>${coreUiBundle.replace(/<\/script/gi, '<\\/script')}</script>`;
 const sharedScriptTag = `<script>${sharedUiBundle.replace(/<\/script/gi, '<\\/script')}</script>`;
 const safeSharedCss = await minifyInlineStyle(SHARED_TOKENS_CSS, 'none');

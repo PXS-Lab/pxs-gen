@@ -10,6 +10,7 @@ import {
   OUTLINE_PRESETS,
   PLAYBACK_SPEEDS,
   RigPlayer,
+  applyUnifiedOutline,
   buildTweakDeltaJson,
   buildVfxBindJson,
   clampZoom,
@@ -40,7 +41,9 @@ import {
   resolveAtelierDrawerMode,
   shouldAutoCollapseAppearance,
   triggerCanvasPngDownload,
+  triggerGifDownload,
 } from './atelier.ts';
+import { renderAnimatedGifBytes } from './gif-export.ts';
 import { buildCompassModel } from './compass.ts';
 import { buildCapabilityGating, buildMotionModel, buildOutfitGate, gearLabel, listHairLayers } from './gating.ts';
 import { VFX_FILTER_KEYS, vfxDisplayName, vfxMatchesFilter } from './hub-data.ts';
@@ -174,6 +177,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
   const tHairTitle = g('wb-tweak-hair-title'), tHairEmpty = g('wb-tweak-hair-empty'), tHairRow = g('wb-tweak-hair-row');
   const tCmp = g('wb-tweak-compare'), tReset = g('wb-tweak-reset'), tJson = g('wb-tweak-json'), tCopy = g('wb-tweak-copy'), tSend = g<HTMLButtonElement>('wb-tweak-send'), tSave = g<HTMLButtonElement>('wb-tweak-save'), tHint = g('wb-tweak-send-hint');
   const expModal = g('export-modal'), expTitle = g('export-title'), expClose = g('export-close'), expScaleLbl = g('export-scale-label');
+  const expFmtLbl = g('export-format-label'), expFmtPng = g('export-fmt-png'), expFmtGif = g('export-fmt-gif');
   const expStage = g('export-stage'), expCanvas = g<HTMLCanvasElement>('export-canvas'), expMeta = g('export-meta'), expDl = g('export-download');
 
   let player: RigPlayer | null = null;
@@ -181,7 +185,9 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
   let outfitVal = '';
   let drawer: WorkbenchDrawer = 'none';
   let exportOpen = false;
+  let exportFormat: 'png' | 'gif' = 'png';
   let exportScale: 1 | 2 | 4 = 2;
+  let expRaf = 0;
   let actionMenuOpen = false;
   let appManual: boolean | null = null;
   let lastAuto: boolean | null = null;
@@ -633,17 +639,58 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     syncSaveBtn(tSave, Boolean(rig), tHint, ok, zh() ? '可复制 Delta JSON 粘贴到对话中使用。' : 'Copy Delta JSON to paste into chat.');
   }
 
+  const stopExpAnim = () => { if (expRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(expRaf); expRaf = 0; };
+  const expDelayMs = () => (player ? Math.max(20, Math.round(player.frameDuration / Math.max(0.1, player.playbackSpeed))) : 100);
+  const expOutlineHex = () => (player && !player.comparingOriginal ? resolveOutlineHex(player.outlinePreset, stageModel.material) : null);
+
   function renderExport(): void {
+    stopExpAnim();
     expModal.hidden = !exportOpen; if (!exportOpen || !player || !rig) return;
-    expTitle.textContent = t('exportTitle'); expScaleLbl.textContent = t('exportScale'); expDl.textContent = t('exportDownload');
-    attr(expClose, 'aria-label', t('close')); attr(expStage, 'data-backdrop', stageModel.material);
+    expTitle.textContent = t('exportTitle'); expScaleLbl.textContent = t('exportScale');
+    expFmtLbl.textContent = t('exportFormat'); expFmtPng.textContent = t('exportFmtPng'); expFmtGif.textContent = t('exportFmtGif');
+    attr(expFmtPng, 'aria-pressed', exportFormat === 'png'); attr(expFmtGif, 'aria-pressed', exportFormat === 'gif');
+    attr(expClose, 'aria-label', t('close'));
     for (const s of ['1', '2', '4'] as const) attr(g(`export-scale-${s}`), 'aria-pressed', String(exportScale) === s);
     try {
-      const strip = renderSpriteStripCanvas(player.frames, { scale: exportScale, outlineHex: player.comparingOriginal ? null : resolveOutlineHex(player.outlinePreset, stageModel.material), flipped: player.flipped, createCanvas: offscreen as unknown as (w: number, h: number) => CanvasLike });
-      expCanvas.width = strip.width; expCanvas.height = strip.height;
-      const ctx = expCanvas.getContext('2d');
-      if (ctx) { ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, strip.width, strip.height); ctx.drawImage(strip as unknown as CanvasImageSource, 0, 0, strip.width, strip.height); }
-      expMeta.textContent = `${player.frameCount()}f · ${strip.width}×${strip.height} px @ ${exportScale}×`;
+      if (exportFormat === 'gif') {
+        if (!player.frames.length) throw new Error('No frames available to export');
+        expDl.textContent = t('exportDownloadGif');
+        attr(expStage, 'data-backdrop', 'alpha');
+        const outlineHex = expOutlineHex();
+        const frames = outlineHex ? player.frames.map((f) => applyUnifiedOutline(f, outlineHex, offscreen)) : player.frames;
+        const fw = Math.max(...frames.map((f) => f.width)), fh = Math.max(...frames.map((f) => f.height));
+        const cw = fw * exportScale, ch = fh * exportScale, delayMs = expDelayMs(), flipped = player.flipped;
+        expCanvas.width = cw; expCanvas.height = ch;
+        const draw = (idx: number) => {
+          const f = frames[idx]; if (!f) return;
+          const ctx = expCanvas.getContext('2d'); if (!ctx) return;
+          ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, cw, ch);
+          const canFlip = flipped && typeof ctx.save === 'function' && typeof ctx.translate === 'function' && typeof ctx.scale === 'function' && typeof ctx.restore === 'function';
+          if (canFlip) { ctx.save(); ctx.translate(cw, 0); ctx.scale(-1, 1); ctx.drawImage(f as unknown as CanvasImageSource, 0, 0, f.width * exportScale, f.height * exportScale); ctx.restore(); }
+          else ctx.drawImage(f as unknown as CanvasImageSource, 0, 0, f.width * exportScale, f.height * exportScale);
+        };
+        draw(0);
+        if (!reduced() && frames.length > 1 && typeof requestAnimationFrame === 'function') {
+          let t0 = 0, lastIdx = 0;
+          const tick = (ts: number) => {
+            if (!exportOpen || exportFormat !== 'gif' || !player) { expRaf = 0; return; }
+            if (!t0) t0 = ts;
+            const idx = Math.floor(Math.max(0, ts - t0) / delayMs) % frames.length;
+            if (idx !== lastIdx) { lastIdx = idx; draw(idx); }
+            expRaf = requestAnimationFrame(tick);
+          };
+          expRaf = requestAnimationFrame(tick);
+        }
+        expMeta.textContent = `${player.frameCount()}f · ${cw}×${ch} px @ ${exportScale}× · ${delayMs}ms`;
+      } else {
+        expDl.textContent = t('exportDownload');
+        attr(expStage, 'data-backdrop', stageModel.material);
+        const strip = renderSpriteStripCanvas(player.frames, { scale: exportScale, outlineHex: expOutlineHex(), flipped: player.flipped, createCanvas: offscreen as unknown as (w: number, h: number) => CanvasLike });
+        expCanvas.width = strip.width; expCanvas.height = strip.height;
+        const ctx = expCanvas.getContext('2d');
+        if (ctx) { ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, strip.width, strip.height); ctx.drawImage(strip as unknown as CanvasImageSource, 0, 0, strip.width, strip.height); }
+        expMeta.textContent = `${player.frameCount()}f · ${strip.width}×${strip.height} px @ ${exportScale}×`;
+      }
     } catch (e) { expMeta.textContent = e instanceof Error ? e.message : String(e); }
   }
 
@@ -849,13 +896,21 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
   on(tSend, 'click', () => { void sendChatAction(formatTweakDeltaMessage(deltaJson(), opts.getRigLabel())); });
   on(tSave, 'click', () => { void saveOverridesAction(); });
   on(expClose, 'click', () => { exportOpen = false; renderExport(); syncRail(); opts.onOverlayChange && opts.onOverlayChange(); });
+  on(expFmtPng, 'click', () => { if (exportFormat !== 'png') { exportFormat = 'png'; renderExport(); } });
+  on(expFmtGif, 'click', () => { if (exportFormat !== 'gif') { exportFormat = 'gif'; renderExport(); } });
   for (const s of ['1', '2', '4'] as const) on(g(`export-scale-${s}`), 'click', () => { exportScale = Number(s) as 1 | 2 | 4; renderExport(); });
   on(expDl, 'click', () => {
     if (!player || !rig) return;
     try {
-      const strip = renderSpriteStripCanvas(player.frames, { scale: exportScale, outlineHex: player.comparingOriginal ? null : resolveOutlineHex(player.outlinePreset, stageModel.material), flipped: player.flipped, createCanvas: offscreen as unknown as (w: number, h: number) => CanvasLike });
-      const name = `${rig.id || 'rig'}-${player.actionName || 'idle'}-${exportScale}x.png`;
-      toast(triggerCanvasPngDownload(strip, name) ? name : t('copied'));
+      if (exportFormat === 'gif') {
+        const res = renderAnimatedGifBytes(player.frames, { scale: exportScale, frameDurationMs: expDelayMs(), loop: player.effectiveLoop() ? 'infinite' : 'once', outlineHex: expOutlineHex(), flipped: player.flipped, createCanvas: offscreen as unknown as (w: number, h: number) => CanvasLike });
+        const name = `${rig.id || 'rig'}-${player.actionName || 'idle'}${player.directionKey ? '-' + player.directionKey : ''}-${exportScale}x.gif`;
+        toast(triggerGifDownload(res.bytes, name) ? name : t('copied'));
+      } else {
+        const strip = renderSpriteStripCanvas(player.frames, { scale: exportScale, outlineHex: expOutlineHex(), flipped: player.flipped, createCanvas: offscreen as unknown as (w: number, h: number) => CanvasLike });
+        const name = `${rig.id || 'rig'}-${player.actionName || 'idle'}-${exportScale}x.png`;
+        toast(triggerCanvasPngDownload(strip, name) ? name : t('copied'));
+      }
     } catch (e) { err(e instanceof Error ? e.message : String(e)); }
   });
 
@@ -877,6 +932,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
       if (player) { player.pause(); player.stop(); }
       rig = null; dragging = false; scrubbing = false; exportOpen = false; actionMenuOpen = false;
       stopVfxAnim();
+      stopExpAnim();
       if (expModal) expModal.hidden = true;
       if (actMenu) actMenu.hidden = true;
       attr(actToggle, 'aria-expanded', false);
@@ -894,6 +950,6 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     syncPlayback: () => { updatePlay(); },
     renderAll,
     updateChatHint: () => { renderVfxCtrl(); renderTweakPanel(); },
-    stop: () => { stopVfxAnim(); if (player) player.stop(); },
+    stop: () => { stopVfxAnim(); stopExpAnim(); if (player) player.stop(); },
   };
 }

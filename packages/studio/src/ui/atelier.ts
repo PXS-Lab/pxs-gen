@@ -5,6 +5,7 @@
 
 import type { CanvasLike, VfxOverlaySpec } from './player.ts';
 import { buildVfxBindJson } from './player.ts';
+import { gifBytesToDataUrl } from './gif-export.ts';
 
 export const NARROW_PANE_BREAKPOINT = 520;
 
@@ -68,6 +69,23 @@ export function triggerCanvasPngDownload(canvas: CanvasLike, filename: string): 
   const link = document.createElement('a');
   link.href = href;
   link.download = filename.endsWith('.png') ? filename : `${filename}.png`;
+  link.style.display = 'none';
+  if (document.body) {
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    return true;
+  }
+  return false;
+}
+
+export function triggerGifDownload(bytes: Uint8Array, filename: string): boolean {
+  if (typeof document === 'undefined' || !bytes.length) return false;
+  const href = gifBytesToDataUrl(bytes);
+  if (!href) return false;
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = filename.endsWith('.gif') ? filename : `${filename}.gif`;
   link.style.display = 'none';
   if (document.body) {
     document.body.appendChild(link);
