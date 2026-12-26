@@ -231,13 +231,21 @@ test('pxs_open_studio scans workspace rigs for { path } and { dir } and rejects 
     assert.ok(defaultRig && typeof defaultRig === 'object' && !Array.isArray(defaultRig) && 'default' in defaultRig);
     assert.equal(defaultRig.default, true);
     const focusedRigs = workspaceRigsOf(focused);
-    assert.equal(focusedRigs.length, 8);
+    const defaultPrefixes = ['.pxs-gen/', 'public/rigs/', 'packages/pipeline/rigs/'];
+    assert.ok(focusedRigs.every((rig) =>
+      typeof rig.path === 'string' && defaultPrefixes.some((prefix) => (rig.path as string).startsWith(prefix))));
+    const focusedBuiltinDirRigs = focusedRigs.filter((rig) =>
+      typeof rig.path === 'string' && rig.path.startsWith('packages/pipeline/rigs/'));
+    assert.equal(focusedBuiltinDirRigs.length, 8);
     assert.equal(focusedRigs[0]?.path, samplePath);
     assert.equal(focusedRigs[0]?.id, 'side_chibi_64_mvp');
-    assert.ok(focusedRigs.every((rig) => typeof rig.path === 'string' && rig.path.endsWith('/rig.json')));
+    assert.ok(focusedBuiltinDirRigs.every((rig) => typeof rig.path === 'string' && rig.path.endsWith('/rig.json')));
+    assert.deepEqual(focusedBuiltinDirRigs.map((rig) => rig.id).sort(), BUILTIN_RIG_IDS);
     const focusedRig = focusedStructured.focus;
     assert.ok(focusedRig && typeof focusedRig === 'object' && !Array.isArray(focusedRig));
     assert.equal('path' in focusedRig ? focusedRig.path : undefined, samplePath);
+    assert.match(textOf(focused), /PXS_WORKSPACE_ROOT/);
+    assert.match(textOf(focused), /MCP roots/);
 
     const scanned = await callTool(client, 'pxs_open_studio', { dir: 'packages/pipeline/rigs' });
     assert.equal(scanned.isError, undefined);
@@ -258,10 +266,16 @@ test('pxs_open_studio scans workspace rigs for { path } and { dir } and rejects 
     assert.equal(listDefaultBuiltin.length, 8);
     assert.equal(structuredOf(listDefault).dir, undefined);
     const defaultScanned = workspaceRigsOf(listDefault);
-    assert.equal(defaultScanned.length, 8);
     assert.ok(defaultScanned.every((rig) =>
-      typeof rig.path === 'string' && rig.path.startsWith('packages/pipeline/rigs/') && rig.path.endsWith('/rig.json')));
+      typeof rig.path === 'string' && defaultPrefixes.some((prefix) => (rig.path as string).startsWith(prefix))));
+    const defaultBuiltinDirRigs = defaultScanned.filter((rig) =>
+      typeof rig.path === 'string' && rig.path.startsWith('packages/pipeline/rigs/'));
+    assert.equal(defaultBuiltinDirRigs.length, 8);
+    assert.ok(defaultBuiltinDirRigs.every((rig) => typeof rig.path === 'string' && rig.path.endsWith('/rig.json')));
+    assert.deepEqual(defaultBuiltinDirRigs.map((rig) => rig.id).sort(), BUILTIN_RIG_IDS);
     assert.match(textOf(listDefault), /auto-scanned from \.pxs-gen, public\/rigs, packages\/pipeline\/rigs/);
+    assert.match(textOf(listDefault), /PXS_WORKSPACE_ROOT/);
+    assert.match(textOf(listDefault), /MCP roots/);
 
     const listDir = await callTool(client, 'pxs_list_rigs', { dir: 'packages/pipeline/rigs' });
     assert.equal(listDir.isError, undefined);

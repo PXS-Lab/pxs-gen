@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SERVER_VERSION } from '../src/version.ts';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
@@ -57,7 +57,14 @@ interface RpcResponse {
 interface ServerClient {
   request: (method: string, params?: unknown) => Promise<RpcResponse>;
   notify: (method: string, params?: unknown) => void;
+  rawWrite: (message: Record<string, unknown>) => void;
+  unexpectedMessages: RpcResponse[];
   close: () => Promise<void>;
+}
+
+interface StartServerOptions {
+  env?: NodeJS.ProcessEnv;
+  onServerRequest?: (message: { id: string | number; method: string; params?: unknown }) => { result?: unknown; error?: RpcError } | undefined;
 }
 
 interface InitializeResult {
@@ -114,11 +121,13 @@ interface ResourceReadResult {
   }>;
 }
 
-function startServer(cwd: string): ServerClient {
-  const child = spawn(process.execPath, [BUNDLE_PATH], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+function startServer(cwd: string, options: StartServerOptions = {}): ServerClient {
+  const env = options.env ? { ...process.env, ...options.env } : process.env;
+  const child = spawn(process.execPath, [BUNDLE_PATH], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
   let buffer = '';
   let stderr = '';
   let nextId = 1;
+  const unexpectedMessages: RpcResponse[] = [];
   const pending = new Map<number, { resolve: (value: RpcResponse) => void; reject: (error: Error) => void }>();
 
   child.stderr.on('data', (chunk) => {
@@ -138,10 +147,24 @@ function startServer(cwd: string): ServerClient {
         } catch {
           throw new Error(`server wrote non-JSON line: ${line}\nstderr=${stderr}`);
         }
-        if (typeof message.id === 'number' && pending.has(message.id)) {
+        if (typeof message.method === 'string' && (typeof message.id === 'string' || typeof message.id === 'number')) {
+          const reply = options.onServerRequest?.({
+            id: message.id,
+            method: message.method,
+            params: message.params,
+          });
+          if (reply !== undefined) {
+            const payload = reply.error
+              ? { jsonrpc: '2.0', id: message.id, error: reply.error }
+              : { jsonrpc: '2.0', id: message.id, result: reply.result };
+            child.stdin.write(`${JSON.stringify(payload)}\n`);
+          }
+        } else if (typeof message.id === 'number' && pending.has(message.id)) {
           const entry = pending.get(message.id)!;
           pending.delete(message.id);
           entry.resolve(message);
+        } else {
+          unexpectedMessages.push(message);
         }
       }
       newline = buffer.indexOf('\n');
@@ -178,6 +201,10 @@ function startServer(cwd: string): ServerClient {
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`);
   }
 
+  function rawWrite(message: Record<string, unknown>): void {
+    child.stdin.write(`${JSON.stringify(message)}\n`);
+  }
+
   async function close(): Promise<void> {
     child.stdin.end();
     if (child.exitCode === null) {
@@ -186,7 +213,7 @@ function startServer(cwd: string): ServerClient {
     }
   }
 
-  return { request, notify, close };
+  return { request, notify, rawWrite, unexpectedMessages, close };
 }
 
 function resultOf<T>(response: RpcResponse): T {
@@ -827,5 +854,337 @@ test('tool summaries and structured results bound rig-controlled identifiers and
   } finally {
     await client.close();
     rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('MCP roots/list resolves workspace outside server cwd and enforces containment', async () => {
+  const pluginDir = mkdtempSync(join(tmpdir(), 'pxs-mcp-plugin-'));
+  const workspace = mkdtempSync(join(tmpdir(), 'pxs-mcp-root-ws-'));
+  const outside = mkdtempSync(join(tmpdir(), 'pxs-mcp-root-out-'));
+  let rootsRequests = 0;
+  const client = startServer(pluginDir, {
+    onServerRequest: (req) => {
+      if (req.method === 'roots/list') {
+        rootsRequests++;
+        return {
+          result: {
+            roots: [{ uri: pathToFileURL(workspace).href, name: 'demo-ws' }],
+          },
+        };
+      }
+      return undefined;
+    },
+  });
+  try {
+    mkdirSync(join(workspace, '.pxs-gen', 'demo'), { recursive: true });
+    copyFileSync(SAMPLE_RIG_PATH, join(workspace, '.pxs-gen', 'demo', 'rig.json'));
+    const outsideRig = join(outside, 'outside.json');
+    copyFileSync(SAMPLE_RIG_PATH, outsideRig);
+    symlinkSync(outsideRig, join(workspace, '.pxs-gen', 'escape.json'));
+
+    resultOf<InitializeResult>(
+      await client.request('initialize', {
+        protocolVersion: '2025-11-25',
+        capabilities: {
+          roots: { listChanged: true },
+          extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [UI_MIME] } },
+        },
+        clientInfo: { name: 'antigravity-app', version: '2.34.0' },
+      }),
+    );
+    client.notify('notifications/initialized', {});
+
+    const relRig = '.pxs-gen/demo/rig.json';
+    const studio = await callTool(client, 'pxs_open_studio', {});
+    assert.equal(studio.isError, undefined);
+    assert.equal(rootsRequests, 1);
+    const studioRigs = structuredOf(studio).workspaceRigs as Array<Record<string, unknown>>;
+    assert.deepEqual(studioRigs.map((rig) => rig.path), [relRig]);
+
+    const listed = await callTool(client, 'pxs_list_rigs', {});
+    assert.equal(listed.isError, undefined);
+    assert.deepEqual((structuredOf(listed).workspaceRigs as Array<Record<string, unknown>>).map((rig) => rig.path), [relRig]);
+
+    const preview = await callTool(client, 'pxs_preview_rig', { path: relRig });
+    assert.equal(preview.isError, undefined);
+    assert.deepEqual(structuredOf(preview).source, { kind: 'path', id: 'side_chibi_64_mvp', path: relRig });
+
+    const read = await callTool(client, 'pxs_read_rig', { path: relRig });
+    assert.equal(read.isError, undefined);
+    const sha256 = String(structuredOf(read).sha256);
+    assert.match(sha256, /^[0-9a-f]{64}$/);
+
+    const overrides = {
+      schemaVersion: 'pxs-slot-overrides/1',
+      slots: { headgear: { all: { offset: { x: 2, y: -1 } } } },
+    };
+    const saved = await callTool(client, 'pxs_save_rig_overrides', {
+      target: 'rig',
+      path: relRig,
+      overrides,
+      expectedSha256: sha256,
+    });
+    assert.equal(saved.isError, undefined);
+    assert.equal(structuredOf(saved).path, relRig);
+    const updatedDisk = JSON.parse(readFileSync(join(workspace, relRig), 'utf8')) as { slotOverrides?: unknown };
+    assert.deepEqual(updatedDisk.slotOverrides, overrides);
+
+    const outOfBounds = await callTool(client, 'pxs_read_rig', { path: outsideRig });
+    assert.equal(outOfBounds.isError, true);
+    assert.match(textOf(outOfBounds), /OUT_OF_BOUNDS/);
+
+    const saveOutOfBounds = await callTool(client, 'pxs_save_rig_overrides', {
+      target: 'rig',
+      path: outsideRig,
+      overrides,
+    });
+    assert.equal(saveOutOfBounds.isError, true);
+    assert.match(textOf(saveOutOfBounds), /OUT_OF_BOUNDS/);
+
+    const symlinkEscape = await callTool(client, 'pxs_read_rig', { path: '.pxs-gen/escape.json' });
+    assert.equal(symlinkEscape.isError, true);
+    assert.match(textOf(symlinkEscape), /SYMLINK_ESCAPE/);
+
+    const saveSymlinkEscape = await callTool(client, 'pxs_save_rig_overrides', {
+      target: 'rig',
+      path: '.pxs-gen/escape.json',
+      overrides,
+    });
+    assert.equal(saveSymlinkEscape.isError, true);
+    assert.match(textOf(saveSymlinkEscape), /SYMLINK_ESCAPE/);
+
+    // Late or unmatched JSON-RPC responses must be ignored without -32600 errors.
+    client.rawWrite({ jsonrpc: '2.0', id: 'pxs-srv-999', result: { roots: [] } });
+    assert.deepEqual(resultOf(await client.request('ping')), {});
+    assert.deepEqual(client.unexpectedMessages, []);
+  } finally {
+    await client.close();
+    rmSync(pluginDir, { recursive: true, force: true });
+    rmSync(workspace, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('notifications/roots/list_changed refreshes active workspace roots live', async () => {
+  const pluginDir = mkdtempSync(join(tmpdir(), 'pxs-mcp-lc-plugin-'));
+  const rootA = mkdtempSync(join(tmpdir(), 'pxs-mcp-lc-a-'));
+  const rootB = mkdtempSync(join(tmpdir(), 'pxs-mcp-lc-b-'));
+  let activeRoot = rootA;
+  let rootsRequests = 0;
+  const client = startServer(pluginDir, {
+    onServerRequest: (req) => {
+      if (req.method === 'roots/list') {
+        rootsRequests++;
+        return { result: { roots: [{ uri: pathToFileURL(activeRoot).href }] } };
+      }
+      return undefined;
+    },
+  });
+  try {
+    mkdirSync(join(rootA, '.pxs-gen', 'alpha'), { recursive: true });
+    mkdirSync(join(rootB, '.pxs-gen', 'beta'), { recursive: true });
+    copyFileSync(SAMPLE_RIG_PATH, join(rootA, '.pxs-gen', 'alpha', 'rig.json'));
+    copyFileSync(SAMPLE_RIG_PATH, join(rootB, '.pxs-gen', 'beta', 'rig.json'));
+
+    resultOf(
+      await client.request('initialize', {
+        protocolVersion: '2025-11-25',
+        capabilities: { roots: { listChanged: true } },
+        clientInfo: { name: 'test-host', version: '1.0.0' },
+      }),
+    );
+    client.notify('notifications/initialized', {});
+
+    const first = await callTool(client, 'pxs_list_rigs', {});
+    assert.equal(first.isError, undefined);
+    assert.deepEqual(
+      (structuredOf(first).workspaceRigs as Array<Record<string, unknown>>).map((rig) => rig.path),
+      ['.pxs-gen/alpha/rig.json'],
+    );
+    assert.equal(rootsRequests, 1);
+
+    activeRoot = rootB;
+    client.notify('notifications/roots/list_changed', {});
+
+    const second = await callTool(client, 'pxs_list_rigs', {});
+    assert.equal(second.isError, undefined);
+    assert.deepEqual(
+      (structuredOf(second).workspaceRigs as Array<Record<string, unknown>>).map((rig) => rig.path),
+      ['.pxs-gen/beta/rig.json'],
+    );
+    assert.equal(rootsRequests, 2);
+
+    const oldRead = await callTool(client, 'pxs_read_rig', { path: '.pxs-gen/alpha/rig.json' });
+    assert.equal(oldRead.isError, true);
+    assert.match(textOf(oldRead), /NOT_FOUND/);
+  } finally {
+    await client.close();
+    rmSync(pluginDir, { recursive: true, force: true });
+    rmSync(rootA, { recursive: true, force: true });
+    rmSync(rootB, { recursive: true, force: true });
+  }
+});
+
+test('multi-root roots/list scans, reads, and saves across roots with deduplication and containment', async () => {
+  const pluginDir = mkdtempSync(join(tmpdir(), 'pxs-mcp-mr-plugin-'));
+  const rootA = mkdtempSync(join(tmpdir(), 'pxs-mcp-mr-a-'));
+  const rootB = mkdtempSync(join(tmpdir(), 'pxs-mcp-mr-b-'));
+  const outside = mkdtempSync(join(tmpdir(), 'pxs-mcp-mr-out-'));
+  const realRootB = realpathSync(rootB);
+  const client = startServer(pluginDir, {
+    onServerRequest: (req) => {
+      if (req.method === 'roots/list') {
+        return {
+          result: {
+            roots: [
+              { uri: pathToFileURL(rootA).href },
+              { uri: pathToFileURL(rootB).href },
+              { uri: pathToFileURL(rootB).href },
+            ],
+          },
+        };
+      }
+      return undefined;
+    },
+  });
+  try {
+    mkdirSync(join(rootA, '.pxs-gen', 'alpha'), { recursive: true });
+    mkdirSync(join(rootB, '.pxs-gen', 'beta'), { recursive: true });
+    copyFileSync(SAMPLE_RIG_PATH, join(rootA, '.pxs-gen', 'alpha', 'rig.json'));
+    copyFileSync(SAMPLE_RIG_PATH, join(rootB, '.pxs-gen', 'beta', 'rig.json'));
+    const outsideRig = join(outside, 'outside.json');
+    copyFileSync(SAMPLE_RIG_PATH, outsideRig);
+
+    resultOf(
+      await client.request('initialize', {
+        protocolVersion: '2025-11-25',
+        capabilities: {
+          roots: { listChanged: true },
+          extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [UI_MIME] } },
+        },
+        clientInfo: { name: 'antigravity-app', version: '2.34.0' },
+      }),
+    );
+    client.notify('notifications/initialized', {});
+
+    const expectedAlpha = '.pxs-gen/alpha/rig.json';
+    const expectedBetaAbs = join(realRootB, '.pxs-gen', 'beta', 'rig.json');
+
+    const listed = await callTool(client, 'pxs_list_rigs', {});
+    assert.equal(listed.isError, undefined);
+    const paths = (structuredOf(listed).workspaceRigs as Array<Record<string, unknown>>).map((rig) => rig.path);
+    assert.deepEqual(paths.sort(), [expectedAlpha, expectedBetaAbs].sort());
+
+    const readBetaAbs = await callTool(client, 'pxs_read_rig', { path: expectedBetaAbs });
+    assert.equal(readBetaAbs.isError, undefined);
+    const betaSha = String(structuredOf(readBetaAbs).sha256);
+    assert.match(betaSha, /^[0-9a-f]{64}$/);
+
+    const readBetaRel = await callTool(client, 'pxs_read_rig', { path: '.pxs-gen/beta/rig.json' });
+    assert.equal(readBetaRel.isError, undefined);
+
+    const overrides = {
+      schemaVersion: 'pxs-slot-overrides/1',
+      slots: { headgear: { all: { offset: { x: -1, y: 3 } } } },
+    };
+    const saveBeta = await callTool(client, 'pxs_save_rig_overrides', {
+      target: 'rig',
+      path: expectedBetaAbs,
+      overrides,
+      expectedSha256: betaSha,
+    });
+    assert.equal(saveBeta.isError, undefined);
+    assert.equal(structuredOf(saveBeta).path, expectedBetaAbs);
+    const diskBeta = JSON.parse(readFileSync(expectedBetaAbs, 'utf8')) as { slotOverrides?: unknown };
+    assert.deepEqual(diskBeta.slotOverrides, overrides);
+
+    const deniedOutside = await callTool(client, 'pxs_read_rig', { path: outsideRig });
+    assert.equal(deniedOutside.isError, true);
+    assert.match(textOf(deniedOutside), /OUT_OF_BOUNDS/);
+  } finally {
+    await client.close();
+    rmSync(pluginDir, { recursive: true, force: true });
+    rmSync(rootA, { recursive: true, force: true });
+    rmSync(rootB, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('PXS_WORKSPACE_ROOT and PXS_WORKSPACE_ROOTS act as fallbacks when peer does not advertise roots', async () => {
+  const pluginDir = mkdtempSync(join(tmpdir(), 'pxs-mcp-env-plugin-'));
+  const rootA = mkdtempSync(join(tmpdir(), 'pxs-mcp-env-a-'));
+  const rootB = mkdtempSync(join(tmpdir(), 'pxs-mcp-env-b-'));
+  mkdirSync(join(rootA, '.pxs-gen', 'alpha'), { recursive: true });
+  mkdirSync(join(rootB, '.pxs-gen', 'beta'), { recursive: true });
+  copyFileSync(SAMPLE_RIG_PATH, join(rootA, '.pxs-gen', 'alpha', 'rig.json'));
+  copyFileSync(SAMPLE_RIG_PATH, join(rootB, '.pxs-gen', 'beta', 'rig.json'));
+
+  const singleClient = startServer(pluginDir, { env: { PXS_WORKSPACE_ROOT: rootA, PXS_WORKSPACE_ROOTS: '' } });
+  const multiClient = startServer(pluginDir, {
+    env: { PXS_WORKSPACE_ROOTS: `${rootA}${delimiter}${rootB}`, PXS_WORKSPACE_ROOT: '' },
+  });
+  try {
+    await initializeClient(singleClient, 'cli');
+    const singleListed = await callTool(singleClient, 'pxs_list_rigs', {});
+    assert.equal(singleListed.isError, undefined);
+    assert.deepEqual(
+      (structuredOf(singleListed).workspaceRigs as Array<Record<string, unknown>>).map((rig) => rig.path),
+      ['.pxs-gen/alpha/rig.json'],
+    );
+
+    await initializeClient(multiClient, 'cli');
+    const multiListed = await callTool(multiClient, 'pxs_list_rigs', {});
+    assert.equal(multiListed.isError, undefined);
+    const expected = ['.pxs-gen/alpha/rig.json', join(realpathSync(rootB), '.pxs-gen', 'beta', 'rig.json')].sort();
+    assert.deepEqual(
+      (structuredOf(multiListed).workspaceRigs as Array<Record<string, unknown>>).map((rig) => rig.path).sort(),
+      expected,
+    );
+  } finally {
+    await singleClient.close();
+    await multiClient.close();
+    rmSync(pluginDir, { recursive: true, force: true });
+    rmSync(rootA, { recursive: true, force: true });
+    rmSync(rootB, { recursive: true, force: true });
+  }
+});
+
+test('roots/list empty result, error, or timeout fall back cleanly to process.cwd()', async () => {
+  const cwdWorkspace = mkdtempSync(join(tmpdir(), 'pxs-mcp-fb-cwd-'));
+  mkdirSync(join(cwdWorkspace, '.pxs-gen', 'local'), { recursive: true });
+  copyFileSync(SAMPLE_RIG_PATH, join(cwdWorkspace, '.pxs-gen', 'local', 'rig.json'));
+
+  const emptyClient = startServer(cwdWorkspace, {
+    onServerRequest: (req) => (req.method === 'roots/list' ? { result: { roots: [] } } : undefined),
+  });
+  const errorClient = startServer(cwdWorkspace, {
+    onServerRequest: (req) => (req.method === 'roots/list' ? { error: { code: -32601, message: 'Method not found' } } : undefined),
+  });
+  const silentClient = startServer(cwdWorkspace, {
+    onServerRequest: () => undefined,
+  });
+
+  try {
+    for (const c of [emptyClient, errorClient, silentClient]) {
+      resultOf(
+        await c.request('initialize', {
+          protocolVersion: '2025-11-25',
+          capabilities: { roots: { listChanged: true } },
+          clientInfo: { name: 'flaky-host', version: '1.0.0' },
+        }),
+      );
+      c.notify('notifications/initialized', {});
+      const listed = await callTool(c, 'pxs_list_rigs', {});
+      assert.equal(listed.isError, undefined);
+      assert.deepEqual(
+        (structuredOf(listed).workspaceRigs as Array<Record<string, unknown>>).map((rig) => rig.path),
+        ['.pxs-gen/local/rig.json'],
+      );
+    }
+  } finally {
+    await emptyClient.close();
+    await errorClient.close();
+    await silentClient.close();
+    rmSync(cwdWorkspace, { recursive: true, force: true });
   }
 });

@@ -48,6 +48,7 @@ export interface LoadRigInput {
   path?: string;
   rigId?: string;
   workspaceRoot?: string;
+  workspaceRoots?: readonly string[];
   pluginRoot?: string;
 }
 
@@ -74,6 +75,59 @@ function hasTraversalSegment(rawPath: string): boolean {
   if (rawPath.includes('\0')) return true;
   const segments = rawPath.split(/[\\/]+/);
   return segments.some((segment) => segment === '..');
+}
+
+export interface NormalizedWorkspaceRoot {
+  lexicalRoot: string;
+  realRoot: string;
+  isPrimary: boolean;
+}
+
+/** Resolves and deduplicates workspace roots while preserving priority order. */
+export function normalizeWorkspaceRoots(
+  workspaceRoot?: string,
+  workspaceRoots?: readonly string[],
+): string[] {
+  const raw = workspaceRoots && workspaceRoots.length > 0
+    ? workspaceRoots
+    : [workspaceRoot ?? process.cwd()];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (typeof entry !== 'string' || entry.trim().length === 0) continue;
+    if (/[\u0000-\u001f\u007f]/.test(entry)) continue;
+    const lexical = resolve(entry);
+    let key = lexical;
+    try {
+      key = realpathSync(lexical);
+    } catch {
+      key = lexical;
+    }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(lexical);
+  }
+  return out;
+}
+
+/** Resolves existing authorized workspace roots to their lexical and canonical real paths. */
+export function resolveExistingWorkspaceRoots(workspaceRoots: readonly string[]): NormalizedWorkspaceRoot[] {
+  const out: NormalizedWorkspaceRoot[] = [];
+  const seenReal = new Set<string>();
+  for (let i = 0; i < workspaceRoots.length; i++) {
+    const lexicalRoot = resolve(workspaceRoots[i]!);
+    let realRoot: string;
+    try {
+      realRoot = realpathSync(lexicalRoot);
+      if (!statSync(realRoot).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    if (seenReal.has(realRoot)) continue;
+    seenReal.add(realRoot);
+    out.push({ lexicalRoot, realRoot, isPrimary: out.length === 0 });
+  }
+  return out;
 }
 
 function parseRigFile(absolutePath: string, source: RigSourceRef): RigLoadResult {
@@ -159,7 +213,7 @@ function loadBuiltin(rigId: string, pluginRoot: string): RigLoadResult {
   return parseRigFile(realTarget, { kind: 'builtin', id: rigId, label });
 }
 
-function loadWorkspacePath(rawPath: string, workspaceRoot: string): RigLoadResult {
+function loadWorkspacePath(rawPath: string, workspaceRoots: readonly string[]): RigLoadResult {
   if (/[\u0000-\u001f\u007f]/.test(rawPath)) {
     return failure('INVALID_INPUT', 'path must not contain control characters');
   }
@@ -170,31 +224,45 @@ function loadWorkspacePath(rawPath: string, workspaceRoot: string): RigLoadResul
   if (!RIG_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
     return failure('INVALID_INPUT', 'rig path must end with .json, .rig.json, or .pxsrig');
   }
-  let realWorkspaceRoot: string;
-  try {
-    realWorkspaceRoot = realpathSync(workspaceRoot);
-  } catch {
+  const roots = resolveExistingWorkspaceRoots(workspaceRoots);
+  if (roots.length === 0) {
     return failure('NOT_FOUND', 'workspace root does not exist');
   }
-  const lexicalRoot = resolve(workspaceRoot);
-  const candidate = isAbsolute(rawPath) ? resolve(rawPath) : resolve(lexicalRoot, rawPath);
-  if (!existsSync(candidate)) {
-    return failure('NOT_FOUND', 'rig file not found');
+  if (isAbsolute(rawPath)) {
+    const candidate = resolve(rawPath);
+    if (!existsSync(candidate)) {
+      return failure('NOT_FOUND', 'rig file not found');
+    }
+    let realTarget: string;
+    try {
+      realTarget = realpathSync(candidate);
+    } catch {
+      return failure('NOT_FOUND', 'rig file not found');
+    }
+    if (!roots.some((root) => isWithin(root.realRoot, realTarget))) {
+      const lexicalInside = roots.some((root) => isWithin(root.realRoot, candidate) || isWithin(root.lexicalRoot, candidate));
+      return failure(
+        lexicalInside ? 'SYMLINK_ESCAPE' : 'OUT_OF_BOUNDS',
+        lexicalInside ? 'rig path symlink escapes the workspace root' : 'rig path escapes the workspace root',
+      );
+    }
+    return parseRigFile(realTarget, { kind: 'path', id: rawPath, path: rawPath });
   }
-  let realTarget: string;
-  try {
-    realTarget = realpathSync(candidate);
-  } catch {
-    return failure('NOT_FOUND', 'rig file not found');
+  for (const root of roots) {
+    const candidate = resolve(root.lexicalRoot, rawPath);
+    if (!existsSync(candidate)) continue;
+    let realTarget: string;
+    try {
+      realTarget = realpathSync(candidate);
+    } catch {
+      continue;
+    }
+    if (!isWithin(root.realRoot, realTarget)) {
+      return failure('SYMLINK_ESCAPE', 'rig path symlink escapes the workspace root');
+    }
+    return parseRigFile(realTarget, { kind: 'path', id: rawPath, path: rawPath });
   }
-  if (!isWithin(realWorkspaceRoot, realTarget)) {
-    const lexicalInside = isWithin(realWorkspaceRoot, candidate) || isWithin(lexicalRoot, candidate);
-    return failure(
-      lexicalInside ? 'SYMLINK_ESCAPE' : 'OUT_OF_BOUNDS',
-      lexicalInside ? 'rig path symlink escapes the workspace root' : 'rig path escapes the workspace root',
-    );
-  }
-  return parseRigFile(realTarget, { kind: 'path', id: rawPath, path: rawPath });
+  return failure('NOT_FOUND', 'rig file not found');
 }
 
 export const BUILTIN_RIG_REF_PREFIX = 'builtin:';
@@ -233,38 +301,61 @@ export function loadRigSource(input: LoadRigInput = {}): RigLoadResult {
     return loadBuiltin(builtinId, pluginRoot);
   }
   if (hasPath) {
-    const workspaceRoot = input.workspaceRoot ? resolve(input.workspaceRoot) : process.cwd();
-    return loadWorkspacePath(rawPath, workspaceRoot);
+    const workspaceRoots = normalizeWorkspaceRoots(input.workspaceRoot, input.workspaceRoots);
+    return loadWorkspacePath(rawPath, workspaceRoots);
   }
   return loadBuiltin(hasRigId ? rawRigId : DEFAULT_RIG_ID, pluginRoot);
 }
 
-export function validateRigSourcePath(rawPath: string, workspaceRoot: string): RigLoadFailure | null {
+export function validateRigSourcePath(
+  rawPath: string,
+  workspaceRoot: string,
+  workspaceRoots?: readonly string[],
+): RigLoadFailure | null {
   if (/[\u0000-\u001f\u007f]/.test(rawPath)) {
     return failure('INVALID_INPUT', 'path must not contain control characters');
   }
   if (hasTraversalSegment(rawPath)) {
     return failure('OUT_OF_BOUNDS', 'path traversal is not allowed');
   }
-  const realWorkspaceRoot = realpathSync(workspaceRoot);
-  const lexicalRoot = resolve(workspaceRoot);
-  const candidate = isAbsolute(rawPath) ? resolve(rawPath) : resolve(lexicalRoot, rawPath);
-  let realTarget: string | null = null;
-  try {
-    realTarget = realpathSync(candidate);
-  } catch {
-    realTarget = null;
+  const normalized = normalizeWorkspaceRoots(workspaceRoot, workspaceRoots);
+  const roots = resolveExistingWorkspaceRoots(normalized);
+  if (roots.length === 0) {
+    throw new Error('workspace root does not exist');
   }
-  const lexicalInside = isWithin(realWorkspaceRoot, candidate) || isWithin(lexicalRoot, candidate);
-  if (realTarget === null) {
-    if (!lexicalInside) return failure('OUT_OF_BOUNDS', 'path escapes the workspace root');
+  if (isAbsolute(rawPath)) {
+    const candidate = resolve(rawPath);
+    let realTarget: string | null = null;
+    try {
+      realTarget = realpathSync(candidate);
+    } catch {
+      realTarget = null;
+    }
+    const lexicalInside = roots.some((root) => isWithin(root.realRoot, candidate) || isWithin(root.lexicalRoot, candidate));
+    if (realTarget === null) {
+      if (!lexicalInside) return failure('OUT_OF_BOUNDS', 'path escapes the workspace root');
+      return null;
+    }
+    if (!roots.some((root) => isWithin(root.realRoot, realTarget))) {
+      return failure(
+        lexicalInside ? 'SYMLINK_ESCAPE' : 'OUT_OF_BOUNDS',
+        lexicalInside ? 'path symlink escapes the workspace root' : 'path escapes the workspace root',
+      );
+    }
     return null;
   }
-  if (!isWithin(realWorkspaceRoot, realTarget)) {
-    return failure(
-      lexicalInside ? 'SYMLINK_ESCAPE' : 'OUT_OF_BOUNDS',
-      lexicalInside ? 'path symlink escapes the workspace root' : 'path escapes the workspace root',
-    );
+  for (const root of roots) {
+    const candidate = resolve(root.lexicalRoot, rawPath);
+    let realTarget: string;
+    try {
+      realTarget = realpathSync(candidate);
+    } catch {
+      continue;
+    }
+    if (!isWithin(root.realRoot, realTarget)) {
+      return failure('SYMLINK_ESCAPE', 'path symlink escapes the workspace root');
+    }
+    return null;
   }
   return null;
 }
