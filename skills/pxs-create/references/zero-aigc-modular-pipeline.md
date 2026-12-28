@@ -37,8 +37,8 @@ pxs-gen modular compile --recipe <id|path.json> [--assets-dir <dir>] [--id <char
 | `--id <charId>` | Recipe ID | Overrides the output bundle `id`. |
 | `--palette <id>` | Recipe palette | Overrides `recipe.paletteId` (must exist in the merged palette registry). |
 | `--actions <a,b,c>` | Recipe animations | Comma-separated animation ID filter. |
-| `--outfit-id <id>` | None | Registers the compiled sprites under a named outfit ID. |
-| `--outfit-label <label>` | None | Display label for `--outfit-id`. |
+| `--outfit-id <id>` | Auto: `modular_outfit` when any `equipment` slot is set (unless `--hide-equipment`); `none` disables | Registers the compiled sprites under a named outfit ID and sets `defaultOutfit`. |
+| `--outfit-label <label>` | `recipe.name` (when `outfitId` is set) | Display label for `--outfit-id`. |
 | `--hide-equipment` | `false` | Omits equipment layers during compilation. |
 | `--out <file.pxsrig>` | Required | Output `.pxsrig` path. Parent directories are created automatically. |
 
