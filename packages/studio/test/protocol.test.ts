@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadBuiltinVfxBank, resolveModularAssetsRoot } from '../src/rig-source.ts';
 import { SERVER_VERSION } from '../src/version.ts';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
@@ -765,9 +766,9 @@ test('resources/list and resources/read expose three self-contained UI resources
       assert.ok(!html.includes('__PXS_VERSION__'), `${uri} must not leave the version token`);
       const byteCap = uri === PREVIEW_CARD_URI ? MAX_PREVIEW_CARD_BYTES : MAX_UI_HTML_BYTES;
       assert.ok(Buffer.byteLength(html, 'utf8') < byteCap, `${uri} must be < ${Math.round(byteCap / 1024)} KB`);
-      if (uri === PREVIEW_CARD_URI) {
-        assert.ok(!html.includes('__PXS_VFX_BANK__'), 'preview-card.html must not contain VFX bank placeholder');
-        assert.ok(!html.includes('"vfx-bank/1"'), 'preview-card.html must exclude vfx-bank.json');
+      if (uri === PREVIEW_CARD_URI || uri === STUDIO_URI) {
+        assert.ok(!html.includes('__PXS_VFX_BANK__'), `${uri} must not contain VFX bank placeholder`);
+        assert.ok(!html.includes('"vfx-bank/1"'), `${uri} must exclude inline vfx-bank.json`);
       } else {
         assert.ok(html.includes('"vfx-bank/1"'), `${uri} must include vfx-bank.json`);
       }
@@ -1186,5 +1187,170 @@ test('roots/list empty result, error, or timeout fall back cleanly to process.cw
     await errorClient.close();
     await silentClient.close();
     rmSync(cwdWorkspace, { recursive: true, force: true });
+  }
+});
+
+test('pxs_read_rig loads vfx-bank/1 on demand for UI peers and omits payload for non-UI peers', async () => {
+  const canonicalPath = join(REPO_ROOT, 'packages', 'pipeline', 'vfx', 'vfx-bank.json');
+  const canonicalBank = JSON.parse(readFileSync(canonicalPath, 'utf8')) as Record<string, unknown>;
+  const expectedAssetCount = Object.keys(canonicalBank.assets as Record<string, unknown>).length;
+  assert.equal(expectedAssetCount, 19);
+
+  const workspace = mkdtempSync(join(tmpdir(), 'pxs-mcp-vfx-'));
+  const uiClient = startServer(workspace);
+  const cliClient = startServer(workspace);
+  try {
+    await initializeClient(uiClient, 'ui');
+    await initializeClient(cliClient, 'cli');
+
+    // UI peer: includeVfxBank alone returns canonical 19-asset vfx-bank/1.
+    const uiVfx = await callTool(uiClient, 'pxs_read_rig', { includeVfxBank: true });
+    assert.equal(uiVfx.isError, undefined);
+    assert.ok(Buffer.byteLength(textOf(uiVfx), 'utf8') < MAX_TEXT_BYTES);
+    const uiStructured = structuredOf(uiVfx);
+    assert.equal(uiStructured.schemaVersion, 'vfx-bank/1');
+    assert.equal(uiStructured.assetCount, 19);
+    assert.equal(typeof uiStructured.bytes, 'number');
+    assert.deepEqual(uiStructured.vfxBank, canonicalBank);
+
+    // Non-UI peer: summary metadata only, no vfxBank payload.
+    const cliVfx = await callTool(cliClient, 'pxs_read_rig', { includeVfxBank: true });
+    assert.equal(cliVfx.isError, undefined);
+    assert.ok(Buffer.byteLength(textOf(cliVfx), 'utf8') < MAX_TEXT_BYTES);
+    const cliStructured = structuredOf(cliVfx);
+    assert.equal(cliStructured.schemaVersion, 'vfx-bank/1');
+    assert.equal(cliStructured.assetCount, 19);
+    assert.equal(cliStructured.vfxBank, undefined);
+    assert.match(textOf(cliVfx), /omitted for non-UI peers/);
+
+    // Combined rigId + includeVfxBank: UI peer gets both, non-UI peer gets neither.
+    const uiBoth = await callTool(uiClient, 'pxs_read_rig', { rigId: 'side_chibi_64_mvp', includeVfxBank: true });
+    assert.equal(uiBoth.isError, undefined);
+    assert.equal((structuredOf(uiBoth).rig as Record<string, unknown>).schemaVersion, 'pxs-rig-character/1');
+    assert.deepEqual(structuredOf(uiBoth).vfxBank, canonicalBank);
+
+    const cliBoth = await callTool(cliClient, 'pxs_read_rig', { rigId: 'side_chibi_64_mvp', includeVfxBank: true });
+    assert.equal(cliBoth.isError, undefined);
+    assert.equal(structuredOf(cliBoth).rig, undefined);
+    assert.equal(structuredOf(cliBoth).vfxBank, undefined);
+
+    // Non-boolean includeVfxBank fails with INVALID_INPUT.
+    const badFlag = await callTool(uiClient, 'pxs_read_rig', { includeVfxBank: 'yes' });
+    assert.equal(badFlag.isError, true);
+    assert.match(textOf(badFlag), /INVALID_INPUT/);
+  } finally {
+    await uiClient.close();
+    await cliClient.close();
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('modular 64x64 built-in rigs compile live, list separately from builtinRigs, and reject bad ids or saves', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'pxs-mcp-modular-'));
+  const uiClient = startServer(workspace);
+  const cliClient = startServer(workspace);
+  try {
+    await initializeClient(uiClient, 'ui');
+    await initializeClient(cliClient, 'cli');
+
+    // pxs_list_rigs and pxs_open_studio keep builtinRigs length 8 and add modularRigs (2).
+    for (const toolName of ['pxs_list_rigs', 'pxs_open_studio'] as const) {
+      const res = await callTool(uiClient, toolName, {});
+      assert.equal(res.isError, undefined, `${toolName} should succeed`);
+      assert.ok(Buffer.byteLength(textOf(res), 'utf8') < MAX_TEXT_BYTES);
+      const data = structuredOf(res);
+      assert.equal((data.builtinRigs as unknown[]).length, 8);
+      const modularRigs = data.modularRigs as Array<Record<string, unknown>>;
+      assert.ok(Array.isArray(modularRigs));
+      assert.equal(modularRigs.length, 2);
+      assert.deepEqual(
+        modularRigs.map((r) => r.id),
+        ['modular:base_female', 'modular:base_male'],
+      );
+      for (const entry of modularRigs) {
+        assert.equal(entry.profile, 'side_chibi_64');
+        assert.equal(entry.pipeline, 'modular-64');
+        assert.equal(entry.actionCount, 13);
+        assert.equal(typeof entry.paletteId, 'string');
+        assert.equal(typeof entry.label, 'string');
+      }
+    }
+
+    // rigId: 'modular:base_female' compiles live to valid pxs-rig-character/1 with 13 actions.
+    const female = await callTool(uiClient, 'pxs_read_rig', { rigId: 'modular:base_female' });
+    assert.equal(female.isError, undefined);
+    const femaleData = structuredOf(female);
+    assert.equal(femaleData.id, 'modular:base_female');
+    assert.equal((femaleData.source as Record<string, unknown>).kind, 'builtin');
+    const femaleRig = femaleData.rig as Record<string, unknown>;
+    assert.equal(femaleRig.schemaVersion, 'pxs-rig-character/1');
+    assert.equal(femaleRig.id, 'modular:base_female');
+    assert.equal(femaleRig.profile, 'side_chibi_64');
+    assert.equal(Object.keys(femaleRig.actions as Record<string, unknown>).length, 13);
+
+    // path: 'builtin:modular:base_male' flows through parseBuiltinRigRef -> loadBuiltin.
+    const male = await callTool(uiClient, 'pxs_read_rig', { path: 'builtin:modular:base_male' });
+    assert.equal(male.isError, undefined);
+    const maleRig = structuredOf(male).rig as Record<string, unknown>;
+    assert.equal(maleRig.schemaVersion, 'pxs-rig-character/1');
+    assert.equal(maleRig.id, 'modular:base_male');
+    assert.equal(maleRig.profile, 'side_chibi_64');
+    assert.equal(Object.keys(maleRig.actions as Record<string, unknown>).length, 13);
+
+    // Non-UI peer omits full modular rig payload.
+    const cliFemale = await callTool(cliClient, 'pxs_read_rig', { rigId: 'modular:base_female' });
+    assert.equal(cliFemale.isError, undefined);
+    assert.equal(structuredOf(cliFemale).rig, undefined);
+
+    // Traversal, invalid, and unknown modular ids fail cleanly.
+    const escape = await callTool(uiClient, 'pxs_read_rig', { rigId: 'modular:../escape' });
+    assert.equal(escape.isError, true);
+    assert.match(textOf(escape), /INVALID_INPUT/);
+
+    const slashBuiltin = await callTool(uiClient, 'pxs_read_rig', { path: 'builtin:modular:a/b' });
+    assert.equal(slashBuiltin.isError, true);
+    assert.match(textOf(slashBuiltin), /INVALID_INPUT/);
+
+    const unknown = await callTool(uiClient, 'pxs_read_rig', { rigId: 'modular:unknown_recipe' });
+    assert.equal(unknown.isError, true);
+    assert.match(textOf(unknown), /NOT_FOUND/);
+
+    // pxs_save_rig_overrides rejects builtin:modular:base_female as read-only.
+    const saveAttempt = await callTool(uiClient, 'pxs_save_rig_overrides', {
+      target: 'rig',
+      path: 'builtin:modular:base_female',
+      overrides: { schemaVersion: 'pxs-slot-overrides/1', slots: {} },
+    });
+    assert.equal(saveAttempt.isError, true);
+    assert.match(textOf(saveAttempt), /INVALID_INPUT/);
+  } finally {
+    await uiClient.close();
+    await cliClient.close();
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('resolveModularAssetsRoot and loadBuiltinVfxBank enforce realpath containment', () => {
+  const fakePlugin = mkdtempSync(join(tmpdir(), 'pxs-plugin-contain-'));
+  const outside = mkdtempSync(join(tmpdir(), 'pxs-plugin-outside-'));
+  try {
+    mkdirSync(join(fakePlugin, 'packages', 'pipeline', 'vfx'), { recursive: true });
+    mkdirSync(join(outside, 'modular-assets'), { recursive: true });
+    const outsideVfx = join(outside, 'vfx-bank.json');
+    writeFileSync(outsideVfx, JSON.stringify({ schemaVersion: 'vfx-bank/1', assets: {} }));
+
+    symlinkSync(join(outside, 'modular-assets'), join(fakePlugin, 'packages', 'pipeline', 'modular-assets'));
+    symlinkSync(outsideVfx, join(fakePlugin, 'packages', 'pipeline', 'vfx', 'vfx-bank.json'));
+
+    const modRes = resolveModularAssetsRoot(fakePlugin);
+    assert.equal(modRes.ok, false);
+    if (!modRes.ok) assert.equal(modRes.code, 'SYMLINK_ESCAPE');
+
+    const vfxRes = loadBuiltinVfxBank(fakePlugin);
+    assert.equal(vfxRes.ok, false);
+    if (!vfxRes.ok) assert.equal(vfxRes.code, 'SYMLINK_ESCAPE');
+  } finally {
+    rmSync(fakePlugin, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
   }
 });
