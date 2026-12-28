@@ -1,0 +1,60 @@
+{
+  "id": "attack_bow_1",
+  "uid": "AN-021",
+  "name": "Bow Steady Shot",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 100,
+      "layers": {
+        "legs": { "dx": 0, "variant": "default" },
+        "torso": { "dx": 0, "dy": 0 },
+        "bust": { "dx": 0, "dy": 0, "variant": "default" },
+        "head": { "dx": 0, "dy": 0 },
+        "arms": { "dx": 0, "dy": 0, "variant": "windup" },
+        "weapon": { "dx": 1, "dy": -1, "variant": "windup" },
+        "offhand": { "dx": 0, "dy": 0 },
+        "cape": { "dx": 0, "variant": "walk_a" }
+      }
+    },
+    {
+      "durationMs": 110,
+      "layers": {
+        "legs": { "dx": 0, "variant": "default" },
+        "torso": { "dx": -1, "dy": 0 },
+        "bust": { "dx": -1, "dy": 0, "variant": "default" },
+        "head": { "dx": -1, "dy": 0 },
+        "arms": { "dx": -1, "dy": 0, "variant": "strike" },
+        "weapon": { "dx": 1, "dy": -1, "variant": "windup" },
+        "offhand": { "dx": -1, "dy": 0 },
+        "cape": { "dx": -1, "variant": "walk_a" }
+      }
+    },
+    {
+      "durationMs": 85,
+      "layers": {
+        "legs": { "dx": 0, "variant": "default" },
+        "torso": { "dx": -1, "dy": 0 },
+        "bust": { "dx": -1, "dy": 0, "variant": "follow" },
+        "head": { "dx": -1, "dy": 0 },
+        "arms": { "dx": -1, "dy": 0, "variant": "strike" },
+        "weapon": { "dx": 1, "dy": -1, "variant": "strike" },
+        "offhand": { "dx": -1, "dy": 0 },
+        "cape": { "dx": -1, "variant": "strike" }
+      }
+    },
+    {
+      "durationMs": 115,
+      "layers": {
+        "legs": { "dx": 0, "variant": "default" },
+        "torso": { "dx": 0, "dy": 0 },
+        "bust": { "dx": 0, "dy": 0, "variant": "default" },
+        "head": { "dx": 0, "dy": 0 },
+        "arms": { "dx": 0, "dy": 0, "variant": "follow" },
+        "weapon": { "dx": 1, "dy": 0, "variant": "follow" },
+        "offhand": { "dx": 0, "dy": 0 },
+        "cape": { "dx": 0, "variant": "default" }
+      }
+    }
+  ]
+}

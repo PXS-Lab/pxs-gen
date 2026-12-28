@@ -1,0 +1,148 @@
+{
+  "id": "walk",
+  "uid": "AN-003",
+  "name": "Dungeon Walk",
+  "loop": true,
+  "frames": [
+    {
+      "durationMs": 115,
+      "layers": {
+        "legs": {
+          "variant": "walk_a"
+        },
+        "torso": {
+          "dy": 0
+        },
+        "bust": {
+          "dy": 0,
+          "variant": "walk_a"
+        },
+        "head": {
+          "dy": 0
+        },
+        "arms": {
+          "dy": 0,
+          "variant": "walk_a"
+        },
+        "weapon": {
+          "dx": 0,
+          "dy": -1,
+          "variant": "walk_a"
+        },
+        "offhand": {
+          "dx": 0,
+          "dy": 0
+        },
+        "cape": {
+          "dy": 0,
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 115,
+      "layers": {
+        "legs": {
+          "variant": "pass_a"
+        },
+        "torso": {
+          "dy": -1
+        },
+        "bust": {
+          "dy": -1,
+          "variant": "follow"
+        },
+        "head": {
+          "dy": -1
+        },
+        "arms": {
+          "dy": -1,
+          "variant": "default"
+        },
+        "weapon": {
+          "dx": 0,
+          "dy": -1,
+          "variant": "default"
+        },
+        "offhand": {
+          "dx": 0,
+          "dy": -1
+        },
+        "cape": {
+          "dy": -1,
+          "variant": "walk_b"
+        }
+      }
+    },
+    {
+      "durationMs": 115,
+      "layers": {
+        "legs": {
+          "variant": "walk_b"
+        },
+        "torso": {
+          "dy": 0
+        },
+        "bust": {
+          "dy": 0,
+          "variant": "walk_b"
+        },
+        "head": {
+          "dy": 0
+        },
+        "arms": {
+          "dy": 0,
+          "variant": "walk_b"
+        },
+        "weapon": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "walk_b"
+        },
+        "offhand": {
+          "dx": 0,
+          "dy": -1
+        },
+        "cape": {
+          "dy": 0,
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 115,
+      "layers": {
+        "legs": {
+          "variant": "pass_b"
+        },
+        "torso": {
+          "dy": -1
+        },
+        "bust": {
+          "dy": -1,
+          "variant": "follow"
+        },
+        "head": {
+          "dy": -1
+        },
+        "arms": {
+          "dy": -1,
+          "variant": "default"
+        },
+        "weapon": {
+          "dx": 0,
+          "dy": -1,
+          "variant": "default"
+        },
+        "offhand": {
+          "dx": 0,
+          "dy": -1
+        },
+        "cape": {
+          "dy": -1,
+          "variant": "walk_b"
+        }
+      }
+    }
+  ]
+}

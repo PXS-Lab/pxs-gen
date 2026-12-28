@@ -1,0 +1,25 @@
+{
+  "id": "vfx_cast_burst",
+  "uid": "FX-006",
+  "name": "Arcane Energy Blast",
+  "category": "vfx",
+  "role": "vfx",
+  "noOutline": true,
+  "anchor": {
+    "x": 0,
+    "y": 5
+  },
+  "grid": [
+    ".......vV....",
+    ".....vVVZV...",
+    "....vVZZZZV..",
+    "..vVVZZZ.ZZV.",
+    "vVVVZZ....ZZZ",
+    "VVZZZ......ZZ",
+    "vVVVZZ....ZZZ",
+    "..vVVZZZ.ZZV.",
+    "....vVZZZZV..",
+    ".....vVVZV...",
+    ".......vV...."
+  ]
+}

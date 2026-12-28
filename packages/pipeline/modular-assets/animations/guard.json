@@ -1,0 +1,92 @@
+{
+  "id": "guard",
+  "uid": "AN-027",
+  "name": "Guard Stance",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 65,
+      "layers": {
+        "legs": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": 0,
+          "dy": 1
+        },
+        "bust": {
+          "dx": 0,
+          "dy": 1,
+          "variant": "default"
+        },
+        "head": {
+          "dx": 0,
+          "dy": 1
+        },
+        "arms": {
+          "dx": 1,
+          "dy": 0,
+          "variant": "guard_low"
+        },
+        "weapon": {
+          "dx": 2,
+          "dy": 1,
+          "variant": "windup"
+        },
+        "offhand": {
+          "dx": 2,
+          "dy": 0
+        },
+        "cape": {
+          "dx": -1,
+          "dy": 1,
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 140,
+      "layers": {
+        "legs": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": 1,
+          "dy": 1
+        },
+        "bust": {
+          "dx": 1,
+          "dy": 1,
+          "variant": "default"
+        },
+        "head": {
+          "dx": 1,
+          "dy": 1
+        },
+        "arms": {
+          "dx": 2,
+          "dy": 0,
+          "variant": "guard_low"
+        },
+        "weapon": {
+          "dx": 3,
+          "dy": 2,
+          "variant": "windup"
+        },
+        "offhand": {
+          "dx": 3,
+          "dy": 0
+        },
+        "cape": {
+          "dx": 0,
+          "dy": 1,
+          "variant": "default"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "body_torso_male",
+  "uid": "BT-002",
+  "name": "Base Male Torso (Nude)",
+  "category": "body_torso",
+  "role": "body",
+  "anchor": {
+    "x": 6,
+    "y": 2
+  },
+  "grid": [
+    "..swSSSSSw..",
+    "..sSSSSSSS..",
+    "..sSSSSSSS..",
+    "..sSSSSSSS..",
+    "..sSSSSSSS..",
+    "..sSSSSSSS..",
+    "..ssSSSSSs.."
+  ]
+}

@@ -1,0 +1,204 @@
+{
+  "id": "run",
+  "uid": "AN-014",
+  "name": "Sprint Run",
+  "loop": true,
+  "frames": [
+    {
+      "durationMs": 45,
+      "layers": {
+        "legs": {
+          "dx": 1,
+          "dy": 0,
+          "partOverride": "vfx_sprint_legs",
+          "variant": "walk_a"
+        },
+        "torso": {
+          "dx": 1,
+          "dy": 0
+        },
+        "bust": {
+          "dx": 1,
+          "dy": 0,
+          "variant": "walk_a"
+        },
+        "head": {
+          "dx": 1,
+          "dy": 0
+        },
+        "arms": {
+          "dx": 1,
+          "dy": 0,
+          "variant": "walk_a"
+        },
+        "weapon": {
+          "dx": 1,
+          "dy": -1,
+          "variant": "walk_a"
+        },
+        "offhand": {
+          "dx": 1,
+          "dy": 0
+        },
+        "cape": {
+          "dx": -1,
+          "dy": -2,
+          "variant": "strike"
+        },
+        "vfx": {
+          "dx": -19,
+          "dy": 1,
+          "partOverride": "vfx_sprint_wind",
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 45,
+      "layers": {
+        "legs": {
+          "dx": 1,
+          "dy": 0,
+          "partOverride": "vfx_sprint_legs",
+          "variant": "pass_a"
+        },
+        "torso": {
+          "dx": 1,
+          "dy": -1
+        },
+        "bust": {
+          "dx": 1,
+          "dy": -1,
+          "variant": "follow"
+        },
+        "head": {
+          "dx": 1,
+          "dy": -1
+        },
+        "arms": {
+          "dx": 1,
+          "dy": -1,
+          "variant": "default"
+        },
+        "weapon": {
+          "dx": 1,
+          "dy": -1,
+          "variant": "default"
+        },
+        "offhand": {
+          "dx": 1,
+          "dy": -1
+        },
+        "cape": {
+          "dx": -1,
+          "dy": -3,
+          "variant": "strike"
+        },
+        "vfx": {
+          "dx": -20,
+          "dy": 0,
+          "partOverride": "vfx_sprint_wind",
+          "variant": "pass_a"
+        }
+      }
+    },
+    {
+      "durationMs": 45,
+      "layers": {
+        "legs": {
+          "dx": 1,
+          "dy": 0,
+          "partOverride": "vfx_sprint_legs",
+          "variant": "walk_b"
+        },
+        "torso": {
+          "dx": 1,
+          "dy": 0
+        },
+        "bust": {
+          "dx": 1,
+          "dy": 0,
+          "variant": "walk_b"
+        },
+        "head": {
+          "dx": 1,
+          "dy": 0
+        },
+        "arms": {
+          "dx": 1,
+          "dy": 0,
+          "variant": "walk_b"
+        },
+        "weapon": {
+          "dx": 1,
+          "dy": 0,
+          "variant": "walk_b"
+        },
+        "offhand": {
+          "dx": 1,
+          "dy": -1
+        },
+        "cape": {
+          "dx": -1,
+          "dy": -2,
+          "variant": "strike"
+        },
+        "vfx": {
+          "dx": -19,
+          "dy": 1,
+          "partOverride": "vfx_sprint_wind",
+          "variant": "walk_b"
+        }
+      }
+    },
+    {
+      "durationMs": 45,
+      "layers": {
+        "legs": {
+          "dx": 1,
+          "dy": 0,
+          "partOverride": "vfx_sprint_legs",
+          "variant": "pass_b"
+        },
+        "torso": {
+          "dx": 1,
+          "dy": -1
+        },
+        "bust": {
+          "dx": 1,
+          "dy": -1,
+          "variant": "follow"
+        },
+        "head": {
+          "dx": 1,
+          "dy": -1
+        },
+        "arms": {
+          "dx": 1,
+          "dy": -1,
+          "variant": "default"
+        },
+        "weapon": {
+          "dx": 1,
+          "dy": -1,
+          "variant": "default"
+        },
+        "offhand": {
+          "dx": 1,
+          "dy": -1
+        },
+        "cape": {
+          "dx": -1,
+          "dy": -3,
+          "variant": "strike"
+        },
+        "vfx": {
+          "dx": -20,
+          "dy": 0,
+          "partOverride": "vfx_sprint_wind",
+          "variant": "pass_b"
+        }
+      }
+    }
+  ]
+}

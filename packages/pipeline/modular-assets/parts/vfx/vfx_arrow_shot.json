@@ -1,0 +1,21 @@
+{
+  "id": "vfx_arrow_shot",
+  "uid": "FX-004",
+  "name": "Wind Arrow Trail",
+  "category": "vfx",
+  "role": "vfx",
+  "noOutline": true,
+  "anchor": {
+    "x": 0,
+    "y": 3
+  },
+  "grid": [
+    "............vV...",
+    "......vVVZZZ.VZ..",
+    "..vVVVZZZZZZZZZZ.",
+    "vVVVVZZZZZZZZZZZ.",
+    "..vVVVZZZZZZZZZZ.",
+    "......vVVZZZ.VZ..",
+    "............vV..."
+  ]
+}

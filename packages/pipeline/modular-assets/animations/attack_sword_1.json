@@ -1,0 +1,60 @@
+{
+  "id": "attack_sword_1",
+  "uid": "AN-018",
+  "name": "Sword Forward Thrust",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 85,
+      "layers": {
+        "legs": { "dx": -1, "variant": "default" },
+        "torso": { "dx": -2, "dy": 0 },
+        "bust": { "dx": -2, "dy": 0, "variant": "default" },
+        "head": { "dx": -2, "dy": 0 },
+        "arms": { "dx": -3, "dy": 0, "variant": "thrust" },
+        "weapon": { "dx": -4, "dy": 0, "variant": "thrust" },
+        "offhand": { "dx": -2, "dy": 0 },
+        "cape": { "dx": -2, "variant": "walk_a" }
+      }
+    },
+    {
+      "durationMs": 95,
+      "layers": {
+        "legs": { "dx": 2, "variant": "strike" },
+        "torso": { "dx": 4, "dy": 0 },
+        "bust": { "dx": 4, "dy": 0, "variant": "strike" },
+        "head": { "dx": 4, "dy": 0 },
+        "arms": { "dx": 5, "dy": 0, "variant": "thrust" },
+        "weapon": { "dx": 7, "dy": -1, "variant": "thrust" },
+        "offhand": { "dx": 1, "dy": 0 },
+        "cape": { "dx": 2, "variant": "strike" }
+      }
+    },
+    {
+      "durationMs": 90,
+      "layers": {
+        "legs": { "dx": 2, "variant": "strike" },
+        "torso": { "dx": 3, "dy": 0 },
+        "bust": { "dx": 3, "dy": 0, "variant": "strike" },
+        "head": { "dx": 3, "dy": 0 },
+        "arms": { "dx": 4, "dy": 0, "variant": "thrust" },
+        "weapon": { "dx": 5, "dy": -1, "variant": "thrust" },
+        "offhand": { "dx": 1, "dy": 0 },
+        "cape": { "dx": 2, "variant": "strike" }
+      }
+    },
+    {
+      "durationMs": 105,
+      "layers": {
+        "legs": { "dx": 1, "variant": "default" },
+        "torso": { "dx": 1, "dy": 0 },
+        "bust": { "dx": 1, "dy": 0, "variant": "default" },
+        "head": { "dx": 1, "dy": 0 },
+        "arms": { "dx": 1, "dy": 0, "variant": "default" },
+        "weapon": { "dx": 1, "dy": 0, "variant": "default" },
+        "offhand": { "dx": 1, "dy": 0 },
+        "cape": { "dx": 1, "variant": "walk_b" }
+      }
+    }
+  ]
+}

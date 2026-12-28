@@ -1,0 +1,212 @@
+{
+  "id": "attack_sword_3",
+  "uid": "AN-020",
+  "name": "Sword Guard Overhead Chop",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 105,
+      "layers": {
+        "legs": {
+          "dx": 0,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": 0,
+          "dy": 0
+        },
+        "bust": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "default"
+        },
+        "head": {
+          "dx": 0,
+          "dy": 0
+        },
+        "arms": {
+          "dx": 1,
+          "dy": -2,
+          "variant": "guard_low"
+        },
+        "weapon": {
+          "dx": 2,
+          "dy": -3,
+          "variant": "guard_low"
+        },
+        "offhand": {
+          "dx": 0,
+          "dy": 0
+        },
+        "cape": {
+          "dx": 0,
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 115,
+      "layers": {
+        "legs": {
+          "dx": -1,
+          "variant": "walk_a"
+        },
+        "torso": {
+          "dx": -1,
+          "dy": -2
+        },
+        "bust": {
+          "dx": -1,
+          "dy": -2,
+          "variant": "default"
+        },
+        "head": {
+          "dx": -1,
+          "dy": -2
+        },
+        "arms": {
+          "dx": -1,
+          "dy": -4,
+          "variant": "windup"
+        },
+        "weapon": {
+          "dx": -1,
+          "dy": -6,
+          "variant": "windup"
+        },
+        "offhand": {
+          "dx": -1,
+          "dy": -2
+        },
+        "cape": {
+          "dx": -1,
+          "dy": -1,
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 95,
+      "layers": {
+        "legs": {
+          "dx": 2,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": 2,
+          "dy": 1
+        },
+        "bust": {
+          "dx": 2,
+          "dy": 1,
+          "variant": "strike"
+        },
+        "head": {
+          "dx": 2,
+          "dy": 1
+        },
+        "arms": {
+          "dx": 3,
+          "dy": 1,
+          "variant": "follow"
+        },
+        "weapon": {
+          "dx": 4,
+          "dy": 2,
+          "variant": "follow"
+        },
+        "offhand": {
+          "dx": 1,
+          "dy": 1
+        },
+        "cape": {
+          "dx": 2,
+          "variant": "strike"
+        }
+      }
+    },
+    {
+      "durationMs": 110,
+      "layers": {
+        "legs": {
+          "dx": 2,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": 2,
+          "dy": 2
+        },
+        "bust": {
+          "dx": 2,
+          "dy": 2,
+          "variant": "follow"
+        },
+        "head": {
+          "dx": 2,
+          "dy": 2
+        },
+        "arms": {
+          "dx": 3,
+          "dy": 2,
+          "variant": "follow"
+        },
+        "weapon": {
+          "dx": 4,
+          "dy": 3,
+          "variant": "follow"
+        },
+        "offhand": {
+          "dx": 1,
+          "dy": 2
+        },
+        "cape": {
+          "dx": 2,
+          "dy": 1,
+          "variant": "strike"
+        }
+      }
+    },
+    {
+      "durationMs": 120,
+      "layers": {
+        "legs": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "default"
+        },
+        "torso": {
+          "dx": 0,
+          "dy": 0
+        },
+        "bust": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "default"
+        },
+        "head": {
+          "dx": 0,
+          "dy": 0
+        },
+        "arms": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "default"
+        },
+        "weapon": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "default"
+        },
+        "offhand": {
+          "dx": 0,
+          "dy": 0
+        },
+        "cape": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "default"
+        }
+      }
+    }
+  ]
+}

@@ -102,6 +102,11 @@ Each step ends at a stated criterion; start the next one only when it holds.
 - Raw sheets default to a native transparent RGBA PNG (`backgroundMode: 'alpha'`, no `#FF00FF` or checkerboard) and keep the card grid; `#FF00FF` (`--background magenta`, `backgroundMode: 'magenta'`) is strictly the opaque / Mode B fallback. Fix a sheet by regenerating it, not by editing its pixels.
 - The default image channel is `image-generator` (`1K` cap, native transparent RGBA PNG via prompt; prefer `studio_64`, `side_chibi_64`, `cozy_48`, or `chibi_32`; warn on `heroic_128*` due to `~5.25x` pitch on `1x4`); when available, `gemini-api` uses `settings.nb3` in `prompts.json` (`cliCommand` defaults to `--background transparent` across `ref1`/`part`/`action`, lossless PNG, `4K` `4:3` for `heroic_128*` `--layout 2x4`, `--previous-interaction-id` for `ref1` edits); Mode B is the final fallback. Name the channel that produced `ref1.png` in the reply.
 - `rig pack` is the default compiler: 24-color zero-ghosting, `composition: 'complete'` + `omitHairLayers: true`. Take the `layered` path (`pxs-gen extract` + `pxs-gen rig compile`, `hairLayers`) only when the user asks for swappable hair layers, and read `references/advanced-cli-and-layered.md` first.
+- **Zero-AI Base-Body Overlay Pipeline (`base-dress`, fixed pipeline):** When the user wants a zero-image-generation character built on a shipped base body (e.g., `side_chibi_64_mvp` 64×64 Q-version, 14 actions / 56 frames), follow `references/base-body-dress-pipeline.md`:
+  1. **Never alter the original base body (`action.strip`)** — preserve the original face, eyes, cheeks, ears, skin shading, 3/4 stance, and all 14 animations verbatim.
+  2. **Protect eye whites (`y < chinY`)** when recoloring torso/shorts `outfit` pixels into undersuits, and anchor hair/headgear (`head_top`), chestplate/pauldrons (`back` + torso `outfit` bbox), gauntlets (`hand_R`/`hand_L`), greaves (lower-leg `skin` mask), and strike VFX (`hand_R`) per frame from `action.sockets`.
+  3. **Strict Pixel-Perfect Organic Styling Constraints:** Never build hair, bangs, wings, capes, or curved armor by pasting raw sharp triangles or hard geometric ellipses. Use continuous tapered Bezier clumps (`drawOrganicClump`), 1px pixel-perfect arcs with L-corner removal (`stripLCorners` / `drawPixelPerfectArc`), smooth monotonic step-progression (zero jaggies), cohesive cluster shading (`pruneOrphanPixels`), and 1px selective colored outer outlines (`compositeWithSelectiveOutline`) from `packages/pipeline/src/modular/pixel-craft.ts`.
+  4. Pack as a named `composition: 'complete'` outfit inside `.pxsrig` (keeping the untouched base `strip` toggleable) and verify via `pxs-gen preview --bundle ... --out-html ...`.
 - Name the system `PXS-Rig` in code, ids and user-facing text.
 
 ### Frozen CLI contract
@@ -127,6 +132,7 @@ Errors print canonical JSON `{ code, message, details }` to stderr; exit codes a
 ## References
 
 - `references/advanced-cli-and-layered.md` — incremental `rig pack --base`, `rig stats`/`transcode`, `rig inspect`, gear cutouts, `Z0–Z8` invariants, and the optional `layered` path.
+- `references/base-body-dress-pipeline.md` — zero-AI base-body overlay (`base-dress`) pipeline and pixel-perfect organic craft rules.
 - `references/integration.md` — static-directory layout, package entry points and post-write checklist.
 - Consumer integration: `../pxs-use/SKILL.md` and `../pxs-use/references/game-loop-and-engines.md`.
 - Sibling skills: `../pxs-action-create/SKILL.md`, `../pxs-character-export/SKILL.md`.

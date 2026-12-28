@@ -1,0 +1,76 @@
+{
+  "id": "jump",
+  "uid": "AN-010",
+  "name": "Jump Rise",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 70,
+      "layers": {
+        "legs": {
+          "dy": 0,
+          "variant": "strike"
+        },
+        "torso": {
+          "dy": 1
+        },
+        "bust": {
+          "dy": 1,
+          "variant": "default"
+        },
+        "head": {
+          "dy": 1
+        },
+        "arms": {
+          "dy": 1,
+          "variant": "walk_a"
+        },
+        "weapon": {
+          "dy": 1,
+          "variant": "default"
+        },
+        "offhand": {
+          "dy": 1
+        },
+        "cape": {
+          "dy": 1,
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 220,
+      "layers": {
+        "legs": {
+          "dy": -3,
+          "variant": "walk_a"
+        },
+        "torso": {
+          "dy": -3
+        },
+        "bust": {
+          "dy": -3,
+          "variant": "follow"
+        },
+        "head": {
+          "dy": -3
+        },
+        "arms": {
+          "dy": -3,
+          "variant": "windup"
+        },
+        "weapon": {
+          "dy": -4,
+          "variant": "default"
+        },
+        "offhand": {
+          "dy": -3
+        },
+        "cape": {
+          "dy": -2,
+          "variant": "strike"
+        }
+      }
+    }
+  ]
+}

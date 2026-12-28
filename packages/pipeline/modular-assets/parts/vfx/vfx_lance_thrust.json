@@ -1,0 +1,23 @@
+{
+  "id": "vfx_lance_thrust",
+  "uid": "FX-008",
+  "name": "Piercing Lance Spiral",
+  "category": "vfx",
+  "role": "vfx",
+  "noOutline": true,
+  "anchor": {
+    "x": 0,
+    "y": 4
+  },
+  "grid": [
+    ".......vV..........",
+    ".....vVVZZ.........",
+    "..vVVVZZZVVZZ......",
+    "vVVZZZZZZZZZZZZZ...",
+    "VVZZZZZZZZZZZZZZZZZ",
+    "vVVZZZZZZZZZZZZZ...",
+    "..vVVVZZZVVZZ......",
+    ".....vVVZZ.........",
+    ".......vV.........."
+  ]
+}

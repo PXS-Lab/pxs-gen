@@ -36,6 +36,7 @@ const BASE_TSCONFIG_PATH = join(REPO_ROOT, 'tsconfig.base.json');
 const STUDIO_DIST_DIR = join(REPO_ROOT, 'packages', 'studio', 'dist');
 const PIPELINE_RIGS_DIR = join(REPO_ROOT, 'packages', 'pipeline', 'rigs');
 const PIPELINE_MANNEQUINS_DIR = join(REPO_ROOT, 'packages', 'pipeline', 'mannequins');
+const PIPELINE_MODULAR_ASSETS_DIR = join(REPO_ROOT, 'packages', 'pipeline', 'modular-assets');
 const VFX_BANK_ASSET_PATH = join(REPO_ROOT, 'packages', 'pipeline', 'vfx', 'vfx-bank.json');
 const STUDIO_CLI_HTML_FILES = ['cli-studio.html', 'standalone-template.html'] as const;
 
@@ -406,6 +407,7 @@ function buildCompanionPackage(spec: CompanionBuildSpec, rootManifest: RootManif
     mkdirSync(join(distDir, 'vfx'), { recursive: true });
     copyFileSync(VFX_BANK_ASSET_PATH, join(distDir, 'vfx', 'vfx-bank.json'));
     cpSync(PIPELINE_MANNEQUINS_DIR, join(distDir, 'mannequins'), { recursive: true });
+    cpSync(PIPELINE_MODULAR_ASSETS_DIR, join(distDir, 'modular-assets'), { recursive: true });
   }
 
   const manifest: Record<string, unknown> = {

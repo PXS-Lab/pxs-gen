@@ -1,0 +1,25 @@
+{
+  "id": "vfx_dual_cross",
+  "uid": "FX-009",
+  "name": "Twin Cross Slash",
+  "category": "vfx",
+  "role": "vfx",
+  "noOutline": true,
+  "anchor": {
+    "x": 2,
+    "y": 7
+  },
+  "grid": [
+    "..vV........vV..",
+    "...VZZ....ZZV...",
+    "....VZZ..ZZV....",
+    ".....VZZZZV.....",
+    "......ZZZZ......",
+    ".....VZZZZV.....",
+    "....VZZ..ZZV....",
+    "...VZZ....ZZV...",
+    "..vVZ......ZVv..",
+    ".vV..........Vv.",
+    "v..............v"
+  ]
+}

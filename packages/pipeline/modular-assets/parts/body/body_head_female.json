@@ -1,0 +1,23 @@
+{
+  "id": "body_head_female",
+  "uid": "BH-001",
+  "name": "Female Heroine Face",
+  "category": "body_head",
+  "role": "body",
+  "anchor": {
+    "x": 6,
+    "y": 7
+  },
+  "grid": [
+    "..wwSSSSSS..",
+    ".swSSSSSSSS.",
+    ".sSSSSSSSSS.",
+    ".sSSSSSSSSS.",
+    ".sSSSSSSSSS.",
+    ".sSSSS#SS#S.",
+    ".sSSSS#SS#S.",
+    ".sSSSSSSSSS.",
+    "..ssssssss..",
+    "............"
+  ]
+}

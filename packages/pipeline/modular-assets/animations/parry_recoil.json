@@ -1,0 +1,176 @@
+{
+  "id": "parry_recoil",
+  "uid": "AN-028",
+  "name": "Parry Recoil",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 110,
+      "layers": {
+        "legs": {
+          "dx": -1,
+          "dy": 0,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": -3,
+          "dy": -1
+        },
+        "bust": {
+          "dx": -3,
+          "dy": -1,
+          "variant": "follow"
+        },
+        "head": {
+          "dx": -4,
+          "dy": -1
+        },
+        "arms": {
+          "dx": -2,
+          "dy": -3,
+          "variant": "upward"
+        },
+        "weapon": {
+          "dx": -2,
+          "dy": -4,
+          "variant": "windup"
+        },
+        "offhand": {
+          "dx": -3,
+          "dy": -2
+        },
+        "cape": {
+          "dx": -4,
+          "dy": -1,
+          "variant": "strike"
+        }
+      }
+    },
+    {
+      "durationMs": 150,
+      "layers": {
+        "legs": {
+          "dx": -2,
+          "dy": 0,
+          "variant": "walk_b"
+        },
+        "torso": {
+          "dx": -4,
+          "dy": 1
+        },
+        "bust": {
+          "dx": -4,
+          "dy": 1,
+          "variant": "follow"
+        },
+        "head": {
+          "dx": -5,
+          "dy": 1
+        },
+        "arms": {
+          "dx": -3,
+          "dy": -2,
+          "variant": "windup"
+        },
+        "weapon": {
+          "dx": -4,
+          "dy": -3,
+          "variant": "windup"
+        },
+        "offhand": {
+          "dx": -4,
+          "dy": -1
+        },
+        "cape": {
+          "dx": -5,
+          "dy": 0,
+          "variant": "strike"
+        }
+      }
+    },
+    {
+      "durationMs": 150,
+      "layers": {
+        "legs": {
+          "dx": -2,
+          "dy": 0,
+          "variant": "walk_a"
+        },
+        "torso": {
+          "dx": -2,
+          "dy": 1
+        },
+        "bust": {
+          "dx": -2,
+          "dy": 1,
+          "variant": "default"
+        },
+        "head": {
+          "dx": -2,
+          "dy": 1
+        },
+        "arms": {
+          "dx": -2,
+          "dy": 0,
+          "variant": "follow"
+        },
+        "weapon": {
+          "dx": -2,
+          "dy": 1,
+          "variant": "follow"
+        },
+        "offhand": {
+          "dx": -2,
+          "dy": 1
+        },
+        "cape": {
+          "dx": -2,
+          "dy": 1,
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 120,
+      "layers": {
+        "legs": {
+          "dx": -1,
+          "dy": 0,
+          "variant": "default"
+        },
+        "torso": {
+          "dx": -1,
+          "dy": 0
+        },
+        "bust": {
+          "dx": -1,
+          "dy": 0,
+          "variant": "default"
+        },
+        "head": {
+          "dx": -1,
+          "dy": 0
+        },
+        "arms": {
+          "dx": -1,
+          "dy": 0,
+          "variant": "guard_low"
+        },
+        "weapon": {
+          "dx": -1,
+          "dy": 0,
+          "variant": "default"
+        },
+        "offhand": {
+          "dx": -1,
+          "dy": 0
+        },
+        "cape": {
+          "dx": -1,
+          "dy": 0,
+          "variant": "default"
+        }
+      }
+    }
+  ]
+}

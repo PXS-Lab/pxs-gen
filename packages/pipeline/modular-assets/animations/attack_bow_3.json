@@ -1,0 +1,73 @@
+{
+  "id": "attack_bow_3",
+  "uid": "AN-023",
+  "name": "Bow Backhop Aerial Volley",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 65,
+      "layers": {
+        "legs": { "dx": 0, "variant": "strike" },
+        "torso": { "dx": 0, "dy": 2 },
+        "bust": { "dx": 0, "dy": 2, "variant": "default" },
+        "head": { "dx": 0, "dy": 2 },
+        "arms": { "dx": 0, "dy": 2, "variant": "default" },
+        "weapon": { "dx": 0, "dy": 2, "variant": "default" },
+        "offhand": { "dx": 0, "dy": 2 },
+        "cape": { "dx": 0, "dy": 2, "variant": "walk_a" }
+      }
+    },
+    {
+      "durationMs": 90,
+      "layers": {
+        "legs": { "dx": -1, "variant": "walk_a" },
+        "torso": { "dx": -2, "dy": -1 },
+        "bust": { "dx": -2, "dy": -1, "variant": "default" },
+        "head": { "dx": -2, "dy": -1 },
+        "arms": { "dx": -1, "dy": -1, "variant": "windup" },
+        "weapon": { "dx": -1, "dy": -1, "variant": "windup" },
+        "offhand": { "dx": -2, "dy": -1 },
+        "cape": { "dx": -2, "dy": -1, "variant": "strike" }
+      }
+    },
+    {
+      "durationMs": 95,
+      "layers": {
+        "legs": { "dx": -1, "variant": "pass_a" },
+        "torso": { "dx": -3, "dy": 0 },
+        "bust": { "dx": -3, "dy": 0, "variant": "follow" },
+        "head": { "dx": -3, "dy": 0 },
+        "arms": { "dx": -2, "dy": 0, "variant": "strike" },
+        "weapon": { "dx": -1, "dy": -1, "variant": "strike" },
+        "offhand": { "dx": -3, "dy": 0 },
+        "cape": { "dx": -3, "dy": 0, "variant": "strike" }
+      }
+    },
+    {
+      "durationMs": 115,
+      "layers": {
+        "legs": { "dx": 0, "variant": "walk_b" },
+        "torso": { "dx": -1, "dy": 1 },
+        "bust": { "dx": -1, "dy": 1, "variant": "default" },
+        "head": { "dx": -1, "dy": 1 },
+        "arms": { "dx": -1, "dy": 1, "variant": "follow" },
+        "weapon": { "dx": 0, "dy": 1, "variant": "follow" },
+        "offhand": { "dx": -1, "dy": 1 },
+        "cape": { "dx": -1, "dy": 1, "variant": "walk_b" }
+      }
+    },
+    {
+      "durationMs": 125,
+      "layers": {
+        "legs": { "dx": 0, "variant": "strike" },
+        "torso": { "dx": 0, "dy": 2 },
+        "bust": { "dx": 0, "dy": 2, "variant": "default" },
+        "head": { "dx": 0, "dy": 2 },
+        "arms": { "dx": 0, "dy": 2, "variant": "follow" },
+        "weapon": { "dx": 0, "dy": 2, "variant": "follow" },
+        "offhand": { "dx": 0, "dy": 2 },
+        "cape": { "dx": 0, "dy": 2, "variant": "default" }
+      }
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "id": "attack_heavy_1",
+  "uid": "AN-024",
+  "name": "Warhammer Side Sweep",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 115,
+      "layers": {
+        "legs": { "dx": -1, "variant": "default" },
+        "torso": { "dx": -1, "dy": 0 },
+        "bust": { "dx": -1, "dy": 0, "variant": "default" },
+        "head": { "dx": -1, "dy": 0 },
+        "arms": { "dx": -2, "dy": 0, "variant": "windup" },
+        "weapon": { "dx": -3, "dy": 0, "variant": "back_swing" },
+        "offhand": { "dx": -1, "dy": 0 },
+        "cape": { "dx": -1, "variant": "walk_a" }
+      }
+    },
+    {
+      "durationMs": 125,
+      "layers": {
+        "legs": { "dx": -2, "variant": "default" },
+        "torso": { "dx": -2, "dy": 1 },
+        "bust": { "dx": -2, "dy": 1, "variant": "default" },
+        "head": { "dx": -2, "dy": 1 },
+        "arms": { "dx": -3, "dy": 1, "variant": "windup" },
+        "weapon": { "dx": -4, "dy": 1, "variant": "back_swing" },
+        "offhand": { "dx": -2, "dy": 1 },
+        "cape": { "dx": -2, "dy": 1, "variant": "walk_a" }
+      }
+    },
+    {
+      "durationMs": 95,
+      "layers": {
+        "legs": { "dx": 2, "variant": "strike" },
+        "torso": { "dx": 2, "dy": 0 },
+        "bust": { "dx": 2, "dy": 0, "variant": "strike" },
+        "head": { "dx": 2, "dy": 0 },
+        "arms": { "dx": 2, "dy": 0, "variant": "strike" },
+        "weapon": { "dx": 3, "dy": 0, "variant": "strike" },
+        "offhand": { "dx": 0, "dy": 0 },
+        "cape": { "dx": 1, "variant": "strike" }
+      }
+    },
+    {
+      "durationMs": 145,
+      "layers": {
+        "legs": { "dx": 1, "variant": "strike" },
+        "torso": { "dx": 1, "dy": 1 },
+        "bust": { "dx": 1, "dy": 1, "variant": "follow" },
+        "head": { "dx": 1, "dy": 1 },
+        "arms": { "dx": 1, "dy": 1, "variant": "follow" },
+        "weapon": { "dx": 2, "dy": 1, "variant": "follow" },
+        "offhand": { "dx": 0, "dy": 1 },
+        "cape": { "dx": 1, "dy": 1, "variant": "walk_b" }
+      }
+    }
+  ]
+}

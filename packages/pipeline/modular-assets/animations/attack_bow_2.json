@@ -1,0 +1,60 @@
+{
+  "id": "attack_bow_2",
+  "uid": "AN-022",
+  "name": "Bow Crouched Quick Shot",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 75,
+      "layers": {
+        "legs": { "dx": 0, "variant": "strike" },
+        "torso": { "dx": 1, "dy": 1 },
+        "bust": { "dx": 1, "dy": 1, "variant": "default" },
+        "head": { "dx": 1, "dy": 1 },
+        "arms": { "dx": 0, "dy": 1, "variant": "windup" },
+        "weapon": { "dx": 1, "dy": 0, "variant": "windup" },
+        "offhand": { "dx": 0, "dy": 1 },
+        "cape": { "dx": 0, "dy": 1, "variant": "walk_a" }
+      }
+    },
+    {
+      "durationMs": 85,
+      "layers": {
+        "legs": { "dx": 0, "variant": "strike" },
+        "torso": { "dx": 0, "dy": 1 },
+        "bust": { "dx": 0, "dy": 1, "variant": "default" },
+        "head": { "dx": 0, "dy": 1 },
+        "arms": { "dx": 0, "dy": 1, "variant": "strike" },
+        "weapon": { "dx": 1, "dy": 0, "variant": "windup" },
+        "offhand": { "dx": 0, "dy": 1 },
+        "cape": { "dx": 0, "dy": 1, "variant": "walk_a" }
+      }
+    },
+    {
+      "durationMs": 80,
+      "layers": {
+        "legs": { "dx": 0, "variant": "strike" },
+        "torso": { "dx": -1, "dy": 1 },
+        "bust": { "dx": -1, "dy": 1, "variant": "follow" },
+        "head": { "dx": -1, "dy": 1 },
+        "arms": { "dx": -1, "dy": 1, "variant": "strike" },
+        "weapon": { "dx": 1, "dy": 0, "variant": "strike" },
+        "offhand": { "dx": -1, "dy": 1 },
+        "cape": { "dx": -1, "dy": 1, "variant": "strike" }
+      }
+    },
+    {
+      "durationMs": 110,
+      "layers": {
+        "legs": { "dx": 0, "variant": "strike" },
+        "torso": { "dx": 0, "dy": 1 },
+        "bust": { "dx": 0, "dy": 1, "variant": "default" },
+        "head": { "dx": 0, "dy": 1 },
+        "arms": { "dx": 0, "dy": 1, "variant": "follow" },
+        "weapon": { "dx": 1, "dy": 0, "variant": "follow" },
+        "offhand": { "dx": 0, "dy": 1 },
+        "cape": { "dx": 0, "dy": 1, "variant": "default" }
+      }
+    }
+  ]
+}
