@@ -54,7 +54,7 @@ Create a side-scroller pixel character and integrate it into my game page
 
 | 操控模式（`P` / 舞台 HUD） | 透明 GIF89a 与 PNG 导出 |
 | --- | --- |
-| ![深色中文空间画布工作台开启操控模式并显示舞台按键提示栏](./docs/assets/studio-play-mode-zh.png) | ![深色中文工作台导出抽屉选择透明 GIF 并显示 2 倍缩放预览](./docs/assets/studio-export-gif-zh.png) |
+| ![深色中文空间画布工作台开启操控模式并显示舞台按键提示栏](./docs/assets/studio-play-mode-zh.png) | ![深色中文工作台导出 PNG 与透明 GIF 弹窗选择透明 GIF 并显示 2 倍缩放预览](./docs/assets/studio-export-gif-zh.png) |
 
 | 对话内嵌预览卡片（`pxs_preview_rig`） | `.pxsrig` 文件查看器（`pxs_view_rig_file`） |
 | --- | --- |
@@ -84,7 +84,7 @@ Create a side-scroller pixel character and integrate it into my game page
 
 ### 零生图 `64×64` 模块化管线与 `base-dress` 规范
 
-无需调用图像模型，即可在本地编译可玩 `64×64` 角色。内置模块化资源包含 2 套配方（`base_female`、`base_male`）、28 个动作、7 个素体部件、14 个特效部件和 2 套调色板（`crimson_valkyrie`、`dungeon_knight`）。
+无需调用图像模型，即可在本地编译可玩 `64×64` 角色。内置模块化资源包含 2 套配方（`base_female`、`base_male`）、28 个内置动作、7 个素体部件、0 个装备部件、14 个特效部件和 2 套调色板（`crimson_valkyrie`、`dungeon_knight`）。每套内置配方列出 **11** 个动作并编译为 **13** 个动作（存在 `attack` 或 `hit` 时自动追加 `guard` 与 `parry_recoil`）。
 
 ```bash
 pxs-gen modular list

@@ -83,18 +83,18 @@ In side panels (`aux_pane`) or narrow panes, `pxs_open_studio` routes to the Spa
 - Zoom from `1x` to `6x` and switch backdrops between **Darkroom**, **Warm Paper**, and **Alpha Grid** (shortcut `B`).
 - Switch actions and directions with the bottom-left action menu and 8-direction compass.
 - Adjust playback speed (`0.25x`, `0.5x`, `1x`, `1.5x`, `2x`), loop mode, and timeline scrubbing.
-- Open the right vertical tool rail for the **VFX Library** drawer (19 overlays with socket, layer, trigger, `dx`, and `dy` controls) or the **Component Tweak** drawer (multi-weapon selector, `±32px` nudge, `back` or `front` layer toggle, `1px` outline presets `auto`, `charcoal`, `umber`, `chalk`, and `hairLayers` status).
-- Click **Save** inside the **VFX Library** or **Component Tweak** drawer to persist `slotOverrides` directly into a workspace rig file through `pxs_save_rig_overrides` with `expectedSha256` from `pxs_read_rig`. Built-in demo rigs (`builtin:<id>`) are read-only and keep **Save** disabled.
+- Open the right vertical tool rail for the **Shared VFX Library** drawer (19 overlays with socket, layer, trigger, `dx`, and `dy` controls) or the **Socket & Layer Tweak** drawer (multi-weapon selector, `±32px` nudge, `back` or `front` layer toggle, `1px` outline presets `auto`, `charcoal`, `umber`, `chalk`, and `hairLayers` status).
+- Click **Save** inside the **Shared VFX Library** or **Socket & Layer Tweak** drawer to persist `slotOverrides` directly into a workspace rig file through `pxs_save_rig_overrides` with `expectedSha256` from `pxs_read_rig`. Built-in demo rigs (`builtin:<id>`) are read-only and keep **Save** disabled.
 - If the file changes on disk before you save, `pxs_save_rig_overrides` returns `CONFLICT` with `currentSha256` without modifying disk, and the workbench displays a conflict banner with **Reload File**.
-- Toggle **Onion Skin**, open the **Review** inspect overlay (leader-line capsules, pixel grid at `>= 4x`, foot ground line), and open **Export PNG & GIF** to download `1x`, `2x` (default), or `4x` **PNG Strip** or **Transparent GIF** (`GIF89a`, preserving alpha, frame delay, loop mode, `1px` outline preset, and horizontal flip).
+- Toggle **Onion Skin**, open the **Inspect Overlay** (leader-line capsules, pixel grid at `>= 4x`, foot ground line), and open the **Export PNG & GIF** dialog to download `1x`, `2x` (default), or `4x` **PNG Strip** or **Transparent GIF** (`GIF89a`, preserving alpha, frame delay, loop mode, `1px` outline preset, and horizontal flip).
 
 | Interactive Play Mode (`P` / stage HUD) | Transparent GIF89a and PNG export |
 | --- | --- |
-| ![Dark-theme PXS Studio Spatial Canvas Workbench with Interactive Play Mode HUD chips active](./assets/studio-play-mode-en.png) | ![Dark-theme PXS Studio Export drawer set to Transparent GIF with 2x scale preview](./assets/studio-export-gif-en.png) |
+| ![Dark-theme PXS Studio Spatial Canvas Workbench with Interactive Play Mode HUD chips active](./assets/studio-play-mode-en.png) | ![Dark-theme PXS Studio Export PNG & GIF dialog set to Transparent GIF with 2x scale preview](./assets/studio-export-gif-en.png) |
 
-| Onion Skin and Inspect overlay | Component Tweak on `quad_pet_64_shiba` |
+| Onion Skin and **Inspect Overlay** | **Socket & Layer Tweak** on `quad_pet_64_shiba` |
 | --- | --- |
-| ![Dark-theme Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid](./assets/studio-workbench-inspect-en.png) | ![Dark-theme quadruped Shiba 8-direction compass and Component Tweak drawer with 1px outline](./assets/studio-workbench-tweak-shiba-en.png) |
+| ![Dark-theme Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid](./assets/studio-workbench-inspect-en.png) | ![Dark-theme quadruped Shiba 8-direction compass and Socket & Layer Tweak drawer with 1px outline](./assets/studio-workbench-tweak-shiba-en.png) |
 
 ### `.pxsrig` File Viewer (`pxs_view_rig_file`)
 
@@ -103,7 +103,7 @@ Double-click a `.pxsrig` file in the AGY Desktop App to open `pxs_view_rig_file`
 ![Dark-theme file viewer displaying heroic_128_pilot.pxsrig with 8-direction compass](./assets/studio-file-viewer-en.png)
 
 - When you select a named outfit different from `defaultOutfit` and the host grants write access, click **Save as Default Outfit** to update the file.
-- When you adjust gear offsets, layer order, or VFX bindings in the **Component Tweak** or **VFX Library** drawer, click **Save** to write `slotOverrides` back to the `.pxsrig` file through `com.google.antigravity/resources/write`.
+- When you adjust gear offsets, layer order, or VFX bindings in the **Socket & Layer Tweak** or **Shared VFX Library** drawer, click **Save** to write `slotOverrides` back to the `.pxsrig` file through `com.google.antigravity/resources/write`.
 - Selecting the base body (`""`) disables default-outfit saving and displays `Base body cannot be saved as default` so the base sprite is never written as `defaultOutfit` (even during a `slotOverrides` save).
 - If the file changes on disk before you save, the viewer re-reads the file, detects the mismatch, hides the save bar, displays a conflict banner, and offers **Reload File** to recover cleanly.
 
@@ -112,7 +112,7 @@ Double-click a `.pxsrig` file in the AGY Desktop App to open `pxs_view_rig_file`
 `pxs_save_rig_overrides` runs as an app-only tool (`_meta.ui.visibility: ["app"]`) for UI-capable peers that negotiate `io.modelcontextprotocol/ui`. Non-UI peers receive `FORBIDDEN`.
 
 - Accepts `target` (`"rig"` or `"slots_file"`), workspace-relative `path`, optional `rigId` (for multi-rig `slots_file` stores only), `overrides` (`pxs-slot-overrides/1` object), and optional `expectedSha256` (64-character hex digest).
-- Rejects `builtin:<id>` paths, absolute paths, `..` traversal, control characters, NUL bytes, symlinks on ancestor segments or the target itself (`SYMLINK_ESCAPE`), and post-realpath escapes outside the workspace root (`OUT_OF_BOUNDS`).
+- Rejects `builtin:<id>` paths, absolute paths outside authorized workspace roots (callers should pass workspace-relative paths), `..` traversal, control characters, NUL bytes, symlinks on ancestor segments or the target itself (`SYMLINK_ESCAPE`), and post-realpath escapes outside the workspace root (`OUT_OF_BOUNDS`).
 - Enforces strict `validateSlotOverrides` schema checks (including rig `actionIds` and `itemIds` when `target` is `"rig"`).
 - Caps file sizes at `64 KiB` for a single-rig `pxs-slot-overrides/1` file, `1 MiB` for a multi-rig `pxs-slot-overrides-store/1` file (when `rigId` is given), and `10 MiB` for a `pxs-rig-character/1` bundle.
 - Opens files with `O_NOFOLLOW` after realpath re-verification and, when `expectedSha256` does not match, returns `isError: true` with `structuredContent.error = { code: "CONFLICT", message, currentSha256 }` without modifying disk.

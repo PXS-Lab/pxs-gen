@@ -31,7 +31,7 @@ CLI `preview` 渲染与 AGY Desktop App MCP App 相同的空间画布工作台�
 - 动作与播放栏包含动作菜单、多方向角色的 8 方向罗盘、播放倍速（`0.25x` 至 `2x`）、循环开关、水平翻转（`F`）、逐帧步进（`ArrowLeft` 与 `ArrowRight`）及可拖拽时间轴。
 - 右侧工具栏包含「公共特效库」抽屉（19 个叠加特效，支持挂点、层级、触发帧、`dx` 和 `dy` 控制）、「组件微调」抽屉（目标组件选择、`±32px` 拖拽或方向键微调、「后层」或「前层」切换、`1px 外描边` 预设和 `hairLayers` 状态）、「洋葱皮」、「审片辅助」（引线标注、`≥4×` 像素网格和基准线），以及「导出 PNG 与透明 GIF」。
 
-![深色中文工作台展开公共特效库并实时叠加斩击弧光](../assets/studio-workbench-vfx-zh.png)
+![深色中文工作台展示 heroic_128_pilot 圣骑士铠甲、外观面板与公共特效库](../assets/studio-workbench-vfx-zh.png)
 
 ## 操控模式
 
@@ -43,14 +43,14 @@ CLI `preview` 渲染与 AGY Desktop App MCP App 相同的空间画布工作台�
 | --- | --- | --- |
 | `A/D`「移动」 | `A`/`D` 或 `ArrowLeft`/`ArrowRight`（`>= 4` 方向角色同时支持 `W`/`S` 或 `ArrowUp`/`ArrowDown`） | 行走与转向；多方向角色自动切换朝向。 |
 | `Shift`「疾跑」 | 移动时按住 `Shift` | 高速奔跑；持续奔跑 `>= 260 ms` 后松开且存在 `skid` 时触发急停。 |
-| `J`「攻击」 | `J` 或在舞台空白处左键单击 | 播放 `attack`，存在连击时按 `attack_sword_*`、`attack_heavy_*` 或 `attack_bow_*` 顺序连段。 |
+| `J`「攻击」 | `J` 或在舞台空白处左键单击 | 存在多段连击时按 `attack_sword_*`、`attack_heavy_*` 或 `attack_bow_*` 顺序连段；否则回退至 `attack_unarmed`、`attack` 或任意可用的 `attack*` 动作。 |
 | `Space`「翻滚」 | `Space` 或 `L` | 触发 `roll`（无 `roll` 动作时回退为跳跃）。 |
 | `W/K`「跳跃」 | `K`，或在侧视（`< 4` 方向）角色上按 `W`/`ArrowUp` | 带重力弧线跳跃并切换至 `jump` / `fall` 帧。 |
 | `Ctrl`「防御」 | 按住 `Ctrl` 或在舞台空白处右键按住 | 存在 `guard` 动作时保持防御，并可取消当前攻击。 |
 
 ## 导出 PNG 条带与透明动态 GIF89a
 
-点击右侧工具栏的「导出 PNG 与透明 GIF」，即可在浏览器端直接导出当前动作，不依赖外部库（编码器位于 `packages/studio/src/ui/gif-export.ts`，不包含在 `preview-card.html` 中）。
+点击右侧工具栏的「导出 PNG 与透明 GIF」打开弹窗，即可在浏览器端直接导出当前动作，不依赖外部库（编码器位于 `packages/studio/src/ui/gif-export.ts`，不包含在 `preview-card.html` 中）。
 
 - 在「格式」中切换「PNG 条带」和「透明 GIF」（动态 `GIF89a`）。
 - 「导出倍率」支持 `1x`、`2x`（默认）和 `4x`。

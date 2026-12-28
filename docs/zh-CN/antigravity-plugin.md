@@ -47,7 +47,7 @@ Create a side-scroller pixel character and integrate it into my game page
 | `pxs_view_rig_file` | 用户 | `ui://pxs-gen/file-viewer.html` | 打开 `.pxsrig` 文件查看器（仅接受 `.pxsrig`，不接受 `.json`）。 |
 | `pxs_read_rig` | `visibility: ["app"]` | 无 | 供 UI 读取并校验工作区角色包（对工作区路径返回 `sha256`）或 `builtin:<id>` 引用。 |
 | `pxs_list_rigs` | `visibility: ["app"]` | 无 | 供工作台切换器列出内置角色和工作区角色。 |
-| `pxs_save_rig_overrides` | `visibility: ["app"]` | 无 | 校验并将 `pxs-slot-overrides/1` 写入工作区角色文件（`target: "rig"`）或 slots 文件/存储（`target: "slots_file"`），内置路径限制、`O_NOFOLLOW`、大小上限和可选 SHA-256 乐观并发控制。 |
+| `pxs_save_rig_overrides` | `visibility: ["app"]` | 无 | 校验并将 `pxs-slot-overrides/1` 写入工作区角色文件（`target: "rig"`）或 slots 文件或存储（`target: "slots_file"`），并强制执行路径限制、`O_NOFOLLOW`、大小上限和可选 SHA-256 乐观并发控制。 |
 
 所有 Pixel Atelier v2 视图都会自动跟随宿主语言（优先 `hostContext.locale`，其次 `navigator.languages[0]` 或 `navigator.language`），`zh*` 映射为 `zh-CN`，其余映射为 `en-US`，并在 `ui/notifications/host-context-changed` 时实时更新。
 
@@ -86,11 +86,11 @@ Create a side-scroller pixel character and integrate it into my game page
 - 右侧工具栏提供「公共特效库」抽屉（19 个叠加特效，支持挂点、层级、触发帧、`dx` 和 `dy` 控制）和「组件微调」抽屉（目标组件选择、`±32px` 微调、「后层」或「前层」切换、`1px 外描边` 预设「自适应深色」「炭黑」「深褐」「浅粉笔色」以及 `hairLayers` 状态提示）。
 - 点击「公共特效库」或「组件微调」抽屉内的「保存」按钮，可通过 `pxs_save_rig_overrides` 将 `slotOverrides` 直接写回工作区角色文件，并携带 `pxs_read_rig` 返回的 `expectedSha256`。内置示例（`builtin:<id>`）为只读，「保存」保持禁用。
 - 如果文件在保存前已被磁盘上的其他修改更新，`pxs_save_rig_overrides` 不会修改磁盘，而是返回携带 `currentSha256` 的 `CONFLICT`，工作台会显示冲突提示并提供「重新加载」。
-- 支持「洋葱皮」、「审片辅助」叠加层（挂点引线标注、`≥4×` 像素网格和基准线），以及在「导出 PNG 与透明 GIF」抽屉中导出 `1x`、`2x`（默认）或 `4x` 的「PNG 条带」或「透明 GIF」（动态 `GIF89a`，保留透明背景、帧时长、循环模式、`1px` 外描边预设和水平翻转状态）。
+- 支持「洋葱皮」、「审片辅助」叠加层（挂点引线标注、`≥4×` 像素网格和基准线），以及在「导出 PNG 与透明 GIF」弹窗中导出 `1x`、`2x`（默认）或 `4x` 的「PNG 条带」或「透明 GIF」（动态 `GIF89a`，保留透明背景、帧时长、循环模式、`1px` 外描边预设和水平翻转状态）。
 
 | 操控模式（`P` / 舞台 HUD） | 透明 GIF89a 与 PNG 导出 |
 | --- | --- |
-| ![深色中文空间画布工作台开启操控模式并显示舞台按键提示栏](../assets/studio-play-mode-zh.png) | ![深色中文工作台导出抽屉选择透明 GIF 并显示 2 倍缩放预览](../assets/studio-export-gif-zh.png) |
+| ![深色中文空间画布工作台开启操控模式并显示舞台按键提示栏](../assets/studio-play-mode-zh.png) | ![深色中文工作台导出 PNG 与透明 GIF 弹窗选择透明 GIF 并显示 2 倍缩放预览](../assets/studio-export-gif-zh.png) |
 
 | 洋葱皮与审片辅助叠加层 | `quad_pet_64_shiba` 组件微调与 8 方向罗盘 |
 | --- | --- |
@@ -112,10 +112,10 @@ Create a side-scroller pixel character and integrate it into my game page
 `pxs_save_rig_overrides` 是仅限应用内部调用的工具（`_meta.ui.visibility: ["app"]`），要求调用方协商 `io.modelcontextprotocol/ui` 扩展，非 UI 调用方会收到 `FORBIDDEN`。
 
 - 接收 `target`（`"rig"` 或 `"slots_file"`）、工作区相对路径 `path`、可选 `rigId`（仅多角色 `slots_file` 存储使用）、`overrides`（`pxs-slot-overrides/1` 对象）和可选 `expectedSha256`（64 位十六进制摘要）。
-- 拒绝 `builtin:<id>` 路径、绝对路径、`..` 穿越、控制字符、NUL 字节、祖先目录或目标文件为符号链接（`SYMLINK_ESCAPE`），以及 `realpath` 后逃逸工作区根目录的路径（`OUT_OF_BOUNDS`）。
+- 拒绝 `builtin:<id>` 路径、超出已授权工作区根目录的绝对路径（调用方应传入工作区相对路径）、`..` 穿越、控制字符、NUL 字节、祖先目录或目标文件为符号链接（`SYMLINK_ESCAPE`），以及 `realpath` 后逃逸工作区根目录的路径（`OUT_OF_BOUNDS`）。
 - 严格通过 `validateSlotOverrides` 校验数据（当 `target` 为 `"rig"` 时同时校验角色包的 `actionIds` 与 `itemIds`）。
 - 限制文件大小上限，单角色 `pxs-slot-overrides/1` 文件为 `64 KiB`，多角色 `pxs-slot-overrides-store/1` 文件（传入 `rigId`）为 `1 MiB`，`pxs-rig-character/1` 角色包为 `10 MiB`。
-- 在重新校验 `realpath` 后以 `O_NOFOLLOW` 打开文件。当 `expectedSha256` 不匹配时，不修改磁盘，直接返回 `{ ok: false, error: { code: "CONFLICT", currentSha256 } }`。
+- 在重新校验 `realpath` 后以 `O_NOFOLLOW` 打开文件。当 `expectedSha256` 不匹配时，不修改磁盘，直接返回 `isError: true`，并在 `structuredContent.error` 中提供 `{ code: "CONFLICT", message, currentSha256 }`。
 
 ### 快捷键
 

@@ -43,14 +43,14 @@ Up to 6 clickable action chip groups appear in the stage HUD based on the active
 | --- | --- | --- |
 | `A/D` **Move** | `A`/`D` or `ArrowLeft`/`ArrowRight` (plus `W`/`S` or `ArrowUp`/`ArrowDown` on rigs with `>= 4` directions) | Walks and turns; switches facing on 4- or 8-direction rigs. |
 | `Shift` **Run** | Hold `Shift` while moving | Runs at higher speed; releasing after `>= 260 ms` triggers `skid` when present. |
-| `J` **Attack** | `J` or left-click on the empty stage | Plays `attack` or cycles combo steps (`attack_sword_*`, `attack_heavy_*`, `attack_bow_*`). |
+| `J` **Attack** | `J` or left-click on the empty stage | Cycles combo steps (`attack_sword_*`, `attack_heavy_*`, `attack_bow_*`) when multiple steps exist, or falls back to `attack_unarmed`, `attack`, or any available `attack*` action. |
 | `Space` **Roll** | `Space` or `L` | Triggers `roll` (falls back to jump if `roll` is unavailable). |
 | `W/K` **Jump** | `K`, or `W`/`ArrowUp` on side-view (`< 4`-direction) rigs | Jumps with gravity arc and switches to `jump` / `fall` frames. |
 | `Ctrl` **Guard** | Hold `Ctrl` or right-click on the empty stage | Holds `guard` when present and cancels out of an active attack. |
 
 ## Export PNG strips and transparent animated GIF89a
 
-Open **Export PNG & GIF** from the right tool rail to export the active action directly in the browser without external dependencies (`packages/studio/src/ui/gif-export.ts`, excluded from `preview-card.html`).
+Open the **Export PNG & GIF** dialog from the right tool rail to export the active action directly in the browser without external dependencies (`packages/studio/src/ui/gif-export.ts`, excluded from `preview-card.html`).
 
 - Switch **Format** between **PNG Strip** and **Transparent GIF** (animated `GIF89a`).
 - Choose an **Export scale** of `1x`, `2x` (default), or `4x`.

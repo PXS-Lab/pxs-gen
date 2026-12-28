@@ -42,7 +42,7 @@ The plugin includes 4 skills.
 In the AGY Desktop App, the PXS Studio MCP App (Pixel Atelier v2) runs from `mcpServers.studio` in `mcp_config.json`. It declares 6 tools and 3 UI resources (`ui://pxs-gen/preview-card.html`, `ui://pxs-gen/studio.html`, and `ui://pxs-gen/file-viewer.html`).
 
 - `pxs_preview_rig` opens an inline preview card with **Use in Project**, **Refine…**, and **Get Code**.
-- `pxs_open_studio` opens the Global Hub or the Spatial Canvas Workbench (`aux_pane`) with **Interactive Play Mode** (`P` / stage HUD), **transparent animated GIF89a and PNG export**, live VFX, Component Tweak, and direct **Save** writeback for workspace rigs.
+- `pxs_open_studio` opens the Global Hub or the Spatial Canvas Workbench (`aux_pane`) with **Interactive Play Mode** (`P` / stage HUD), **transparent animated GIF89a and PNG export**, live VFX, **Socket & Layer Tweak**, and direct **Save** writeback for workspace rigs.
 - `pxs_view_rig_file` opens `.pxsrig` files with direct saving for named `defaultOutfit` (never the base body) and `slotOverrides` via `resources/write`, plus **Reload File** conflict recovery.
 - `pxs_read_rig` (returning `sha256` for workspace path rigs), `pxs_list_rigs`, and `pxs_save_rig_overrides` are app-only helpers with `visibility: ["app"]`.
 
@@ -54,15 +54,15 @@ Explore the dark-theme Pixel Atelier v2 views in PXS Studio alongside the shippe
 
 | Interactive Play Mode (`P` / stage HUD) | Transparent GIF89a and PNG export |
 | --- | --- |
-| ![Dark-theme PXS Studio Spatial Canvas Workbench with Interactive Play Mode HUD chips active](./docs/assets/studio-play-mode-en.png) | ![Dark-theme PXS Studio Export drawer set to Transparent GIF with 2x scale preview](./docs/assets/studio-export-gif-en.png) |
+| ![Dark-theme PXS Studio Spatial Canvas Workbench with Interactive Play Mode HUD chips active](./docs/assets/studio-play-mode-en.png) | ![Dark-theme PXS Studio Export PNG & GIF dialog set to Transparent GIF with 2x scale preview](./docs/assets/studio-export-gif-en.png) |
 
 | Inline preview card (`pxs_preview_rig`) | `.pxsrig` File Viewer (`pxs_view_rig_file`) |
 | --- | --- |
 | ![Inline chat preview card in dark English mode](./docs/assets/studio-inline-card-en.png) | ![Dark-theme file viewer displaying heroic_128_pilot.pxsrig with 8-direction compass](./docs/assets/studio-file-viewer-en.png) |
 
-| Onion Skin and Inspect overlay | Component Tweak on `quad_pet_64_shiba` |
+| Onion Skin and **Inspect Overlay** | **Socket & Layer Tweak** on `quad_pet_64_shiba` |
 | --- | --- |
-| ![Dark-theme Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid](./docs/assets/studio-workbench-inspect-en.png) | ![Dark-theme quadruped Shiba 8-direction compass and Component Tweak drawer with 1px outline](./docs/assets/studio-workbench-tweak-shiba-en.png) |
+| ![Dark-theme Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid](./docs/assets/studio-workbench-inspect-en.png) | ![Dark-theme quadruped Shiba 8-direction compass and Socket & Layer Tweak drawer with 1px outline](./docs/assets/studio-workbench-tweak-shiba-en.png) |
 
 | `side_chibi_64_mvp` 14-action matrix (56 frames) | `quad_pet_64_shiba` 8-direction matrix |
 | --- | --- |
@@ -84,7 +84,7 @@ Generate deterministic reference cards with `pxs-gen ref` using `--background tr
 
 ### Zero-AI `64×64` modular pipeline and `base-dress` spec
 
-Build playable `64×64` characters locally with zero image generation. The built-in modular library includes 2 recipes (`base_female`, `base_male`), 28 animations, 7 body parts, 14 VFX parts, and 2 palettes (`crimson_valkyrie`, `dungeon_knight`).
+Build playable `64×64` characters locally with zero image generation. The built-in modular library includes 2 recipes (`base_female`, `base_male`), 28 built-in animations, 7 body parts, 0 equipment parts, 14 VFX parts, and 2 palettes (`crimson_valkyrie`, `dungeon_knight`). Each built-in recipe lists **11** animations and compiles to **13** actions (`guard` and `parry_recoil` are auto-appended when `attack` or `hit` is present).
 
 ```bash
 pxs-gen modular list

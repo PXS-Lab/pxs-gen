@@ -144,7 +144,7 @@ pxs-gen rig starter --id <rigId> --out <file-or-dir> [--with-vfx]
 
 ### `modular`
 
-在本地基于模块化配方、部件、动作和调色板生成零生图 `64×64` 角色包。内置库包含 2 套配方（`base_female`、`base_male`）、28 个动作、7 个素体部件、14 个特效部件和 2 套调色板（`crimson_valkyrie`、`dungeon_knight`）。
+在本地基于模块化配方、部件、动作和调色板生成零生图 `64×64` 角色包。内置库包含 2 套配方（`base_female`、`base_male`）、28 个内置动作、7 个素体部件、0 个装备部件、14 个特效部件和 2 套调色板（`crimson_valkyrie`、`dungeon_knight`）。每套内置配方列出 **11** 个动作并编译为 **13** 个动作（存在 `attack` 或 `hit` 时自动追加 `guard` 与 `parry_recoil`）。
 
 ```bash
 pxs-gen modular list [--assets-dir <dir>]

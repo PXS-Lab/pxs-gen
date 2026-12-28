@@ -144,7 +144,7 @@ pxs-gen rig starter --id <rigId> --out <file-or-dir> [--with-vfx]
 
 ### `modular`
 
-Builds zero-AI `64×64` character bundles locally from modular recipes, parts, animations, and palettes. The built-in library ships 2 recipes (`base_female`, `base_male`), 28 animations, 7 body parts, 14 VFX parts, and 2 palettes (`crimson_valkyrie`, `dungeon_knight`).
+Builds zero-AI `64×64` character bundles locally from modular recipes, parts, animations, and palettes. The built-in library ships 2 recipes (`base_female`, `base_male`), 28 built-in animations, 7 body parts, 0 equipment parts, 14 VFX parts, and 2 palettes (`crimson_valkyrie`, `dungeon_knight`). Each built-in recipe lists **11** animations and compiles to **13** actions (`guard` and `parry_recoil` are auto-appended when `attack` or `hit` is present).
 
 ```bash
 pxs-gen modular list [--assets-dir <dir>]
