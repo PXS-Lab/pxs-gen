@@ -1,6 +1,30 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.2.0] - 2026-12-28
+
+### Features
+
+- **skills,studio,docs:** Add Zero-AIGC modular skill guide, unify AIGC terminology, and polish README ([#141](https://github.com/PXS-Lab/pxs-gen/pull/141)) ([`c809fe4`](https://github.com/PXS-Lab/pxs-gen/commit/c809fe4154987f21aed9b5c953055ebda8b923aa))
+- **studio:** Add dual-pipeline Global Hub launchpad, modular builtins, and on-demand VFX bank ([`a7ffc5b`](https://github.com/PXS-Lab/pxs-gen/commit/a7ffc5b8a7620e26788732d7ae1ddb296e0c7a1b))
+- **studio:** Add interactive Play Mode controller and stage HUD ([#135](https://github.com/PXS-Lab/pxs-gen/pull/135)) ([`3a35072`](https://github.com/PXS-Lab/pxs-gen/commit/3a350726a18eabd5ff5b8335287a97714a714c7f))
+- **pipeline,cli,skills:** Add modular 64x64 character pipeline and base-dress craft spec ([#134](https://github.com/PXS-Lab/pxs-gen/pull/134)) ([`35c53e4`](https://github.com/PXS-Lab/pxs-gen/commit/35c53e44c7cf21ea85e5faae7fecfe0b545b578b))
+
+### Bug Fixes
+
+- **studio,docs:** Address L3 QC lifecycle races and spec alignment ([`8551ca9`](https://github.com/PXS-Lab/pxs-gen/commit/8551ca921b2a2da01ddb8fa128c65ca388c06297))
+
+### Documentation
+
+- **readme:** Promote dual-pipeline concept visual to hero image ([#140](https://github.com/PXS-Lab/pxs-gen/pull/140)) ([`ef7f4ab`](https://github.com/PXS-Lab/pxs-gen/commit/ef7f4abe573f121f5d9074903f4f807b8c387b20))
+- **readme:** Redesign human-first README with dual-pipeline concept visual and llms.txt ([`54614a9`](https://github.com/PXS-Lab/pxs-gen/commit/54614a9eb395c3f5bde0842d652b9d071c4cf8fd))
+- **readme,docs,assets:** Restructure README around dual-pipeline hourglass model and refresh screenshots ([`86c94b6`](https://github.com/PXS-Lab/pxs-gen/commit/86c94b629e079ba2f668b025df3df7e7e54beb30))
+- **readme,docs,assets:** Refresh README, docs, and dark-theme Studio/modular screenshots ([#136](https://github.com/PXS-Lab/pxs-gen/pull/136)) ([`06edc1d`](https://github.com/PXS-Lab/pxs-gen/commit/06edc1d5ef49787d8fda42867f410f2cfe56b367))
+
+### Other
+
+- Remove project title from README ([#137](https://github.com/PXS-Lab/pxs-gen/pull/137)) ([`9627c77`](https://github.com/PXS-Lab/pxs-gen/commit/9627c778dc3e7f3a9d319b53f478d16f3209b921))
+
 ## [0.1.3] - 2026-12-26
 
 ### Documentation
