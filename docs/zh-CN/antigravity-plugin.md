@@ -45,8 +45,8 @@ Create a side-scroller pixel character and integrate it into my game page
 | `pxs_preview_rig` | 用户 | `ui://pxs-gen/preview-card.html` | 在对话内打开精简预览卡片。 |
 | `pxs_open_studio` | 用户 | `ui://pxs-gen/studio.html` | 按 `displayMode`、`viewportWidth` 和聊天能力路由至 PXS 全局工具箱或空间画布工作台。 |
 | `pxs_view_rig_file` | 用户 | `ui://pxs-gen/file-viewer.html` | 打开 `.pxsrig` 文件查看器（仅接受 `.pxsrig`，不接受 `.json`）。 |
-| `pxs_read_rig` | `visibility: ["app"]` | 无 | 供 UI 读取并校验工作区角色包（对工作区路径返回 `sha256`）或 `builtin:<id>` 引用。 |
-| `pxs_list_rigs` | `visibility: ["app"]` | 无 | 供工作台切换器列出内置角色和工作区角色。 |
+| `pxs_read_rig` | `visibility: ["app"]` | 无 | 读取并校验工作区角色包（对工作区路径返回 `sha256`）、`builtin:<id>` 或实时编译的 `modular:<recipeId>` / `builtin:modular:<recipeId>` 引用，并可在 `includeVfxBank: true` 时按需返回规范 `vfx-bank/1`（可单独调用或与角色同传；完整 JSON 仅返回给 UI 调用方）。 |
+| `pxs_list_rigs` | `visibility: ["app"]` | 无 | 供工作台切换器列出内置示例角色（`builtinRigs`）、实时模块化配方（`modularRigs`）和工作区角色（`workspaceRigs`）。 |
 | `pxs_save_rig_overrides` | `visibility: ["app"]` | 无 | 校验并将 `pxs-slot-overrides/1` 写入工作区角色文件（`target: "rig"`）或 slots 文件或存储（`target: "slots_file"`），并强制执行路径限制、`O_NOFOLLOW`、大小上限和可选 SHA-256 乐观并发控制。 |
 
 所有 Pixel Atelier v2 视图都会自动跟随宿主语言（优先 `hostContext.locale`，其次 `navigator.languages[0]` 或 `navigator.language`），`zh*` 映射为 `zh-CN`，其余映射为 `en-US`，并在 `ui/notifications/host-context-changed` 时实时更新。
@@ -62,39 +62,48 @@ Create a side-scroller pixel character and integrate it into my game page
 - 点击「微调…」会展开微调输入框，提供「轮廓」「动作」「配色」和「装扮」快捷标签，仅在提交非空文本时发送请求。
 - 展开「获取代码」可复制与当前动作、方向、调色板、装扮和缩放同步的 `HTML <pxs-rig>`、JavaScript 或 React 代码片段。
 
-### PXS 全局工具箱（`pxs_open_studio`）
+### 双管线 PXS 全局工具箱（`pxs_open_studio`）
 
-当 `displayMode` 为 `global` 或 `fullscreen`，或 `viewportWidth >= 800` 且无聊天能力，或未指定 `displayMode` 且 `viewportWidth >= 800` 时，`pxs_open_studio` 会进入 PXS 全局工具箱（`data-mode="global"`）。它在空工作区下也可正常使用，展示以下内容。
+当 `displayMode` 为 `global` 或 `fullscreen`，或 `viewportWidth >= 800` 且无聊天能力，或未指定 `displayMode` 且 `viewportWidth >= 800` 时，`pxs_open_studio` 会进入双管线 PXS 全局工具箱（`data-mode="global"`）。它在空工作区下也可正常使用，展示以下内容。
 
 ![AGY Desktop App 中运行的中文版 PXS 全局工具箱](../assets/studio-global-hub-live-zh.png)
 
+- 两条创作管线并列对比（**AI 原生 NB3** 与**零 AI `64×64` 模块化及 `base-dress`**），附 CLI 命令与起手 Prompt。
+- 2 套通过 `pxs_read_rig` 实时编译的模块化配方（`modular:base_female`、`modular:base_male`，11 项清单 → 编译 13 个动作）。
+- 8 套 AI 原生内置模板，通过 `pxs_read_rig` 按需加载动态缩略图，提供选型参考弹窗、Prompt 或 `--id <id> --out ... --with-vfx` CLI 命令复制按钮，以及一键「在工作台试玩」（`#tmpl-open-wb`）。
 - 4 个技能及可一键复制的起手 Prompt。
-- 19 个公共特效的实时预览，支持「全部」「循环」「单次」「战斗斩击」「移动与环境」筛选、`4x` 慢放弹窗，以及「复制 ID」或「复制绑定 JSON」。
-- 8 套内置模板，通过 `pxs_read_rig` 按需加载动态缩略图，提供选型参考弹窗及 Prompt 或 CLI 命令复制按钮。
+- 19 个通过 `pxs_read_rig({ includeVfxBank: true })` 按需加载的公共特效实时预览，支持「全部」「循环」「单次」「战斗斩击」「移动与环境」筛选、`4x` 慢放弹窗，以及「复制 ID」或「复制绑定 JSON」。
 - 14 类动作分类说明和 4 条共享配色 LUT 色带。
+
+在任意模块化配方或内置模板上点击「在工作台试玩」（`#tmpl-open-wb`），会直接切换到空间画布工作台并开启操控模式，顶部同时显示「← 返回总控台」（`#back-to-hub`）按钮。
 
 ### 空间画布工作台（`pxs_open_studio`）
 
-在侧栏（`aux_pane`）或较窄面板中，`pxs_open_studio` 会进入空间画布工作台（`data-mode="aux_pane"`）。
+在侧栏（`aux_pane`）、较窄面板中，或从 PXS 全局工具箱点选试玩时，`pxs_open_studio` 会进入空间画布工作台（`data-mode="aux_pane"`）。
 
 ![深色中文空间画布工作台展示 heroic_128_pilot 圣骑士铠甲、外观面板与公共特效库](../assets/studio-workbench-vfx-zh.png)
 
+- 「详情」浮层提供「生产管线」行，用于区分「零 AI 模块化 64×64」角色与「PXS-Rig（AI 原生 / 内置模板）」角色，并与「标识 ID」「规格档位」「单格尺寸」「视口尺寸」「动作数量」「装扮数量」「格式版本」「文件路径」并列展示。
 - 按 `P` 或点击舞台 HUD 上的「操控关 (P)」/「操控 (P)」按钮进入操控模式。舞台按需显示最多 6 组可点击按键提示：`A/D`「移动」（`>= 4` 方向角色同时支持 `W`/`S`）、`Shift`「疾跑」（持续 `>= 260 ms` 松开可触发 `skid`）、`J`「攻击」（支持连击与舞台左键点击）、`Space`「翻滚」（`Space` 或 `L`）、`W/K`「跳跃」（`K`，侧视角色也可用 `W`）和 `Ctrl`「防御」（按住 `Ctrl` 或舞台右键按住）。
 - 支持 `1x` 至 `6x` 缩放，以及「暗房背景」「暖纸草稿背景」和「透明棋盘格」切换（快捷键 `B`）。
 - 左下角提供动作菜单和 8 方向罗盘。
 - 底部播放栏支持 `0.25x`、`0.5x`、`1x`、`1.5x`、`2x` 播放倍速、循环播放开关和拖拽搓帧时间轴。
-- 右侧工具栏提供「公共特效库」抽屉（19 个叠加特效，支持挂点、层级、触发帧、`dx` 和 `dy` 控制）和「组件微调」抽屉（目标组件选择、`±32px` 微调、「后层」或「前层」切换、`1px 外描边` 预设「自适应深色」「炭黑」「深褐」「浅粉笔色」以及 `hairLayers` 状态提示）。
-- 点击「公共特效库」或「组件微调」抽屉内的「保存」按钮，可通过 `pxs_save_rig_overrides` 将 `slotOverrides` 直接写回工作区角色文件，并携带 `pxs_read_rig` 返回的 `expectedSha256`。内置示例（`builtin:<id>`）为只读，「保存」保持禁用。
+- 右侧工具栏提供「公共特效库」抽屉（`studio.html` 中通过 `pxs_read_rig({ includeVfxBank: true })` 按需加载 19 个叠加特效，支持挂点、层级、触发帧、`dx` 和 `dy` 控制）和「组件微调」抽屉（目标组件选择、`±32px` 微调、「后层」或「前层」切换、`1px 外描边` 预设「自适应深色」「炭黑」「深褐」「浅粉笔色」以及 `hairLayers` 状态提示）。
+- 点击「公共特效库」或「组件微调」抽屉内的「保存」按钮，可通过 `pxs_save_rig_overrides` 将 `slotOverrides` 直接写回工作区角色文件，并携带 `pxs_read_rig` 返回的 `expectedSha256`。内置示例（`builtin:<id>`）与模块化配方（`modular:<recipeId>`）为只读，「保存」保持禁用。
 - 如果文件在保存前已被磁盘上的其他修改更新，`pxs_save_rig_overrides` 不会修改磁盘，而是返回携带 `currentSha256` 的 `CONFLICT`，工作台会显示冲突提示并提供「重新加载」。
 - 支持「洋葱皮」、「审片辅助」叠加层（挂点引线标注、`≥4×` 像素网格和基准线），以及在「导出 PNG 与透明 GIF」弹窗中导出 `1x`、`2x`（默认）或 `4x` 的「PNG 条带」或「透明 GIF」（动态 `GIF89a`，保留透明背景、帧时长、循环模式、`1px` 外描边预设和水平翻转状态）。
 
-| 操控模式（`P` / 舞台 HUD） | 透明 GIF89a 与 PNG 导出 |
+| 操控模式（`P` / 舞台 HUD） | 一键工作台试玩（`modular:base_female`） |
 | --- | --- |
-| ![深色中文空间画布工作台开启操控模式并显示舞台按键提示栏](../assets/studio-play-mode-zh.png) | ![深色中文工作台导出 PNG 与透明 GIF 弹窗选择透明 GIF 并显示 2 倍缩放预览](../assets/studio-export-gif-zh.png) |
+| ![深色中文空间画布工作台开启操控模式并显示舞台按键提示栏](../assets/studio-play-mode-zh.png) | ![深色中文空间画布工作台对 modular:base_female 开启操控模式并显示返回总控台按钮](../assets/studio-modular-play-zh.png) |
 
-| 洋葱皮与审片辅助叠加层 | `quad_pet_64_shiba` 组件微调与 8 方向罗盘 |
+| 透明 GIF89a 与 PNG 导出 | 洋葱皮与审片辅助叠加层 |
 | --- | --- |
-| ![深色中文工作台开启洋葱皮、挂点引线标注与像素网格](../assets/studio-workbench-inspect-zh.png) | ![四足柴犬 8 方向罗盘与组件微调抽屉及 1px 外描边](../assets/studio-workbench-tweak-shiba-zh.png) |
+| ![深色中文工作台导出 PNG 与透明 GIF 弹窗选择透明 GIF 并显示 2 倍缩放预览](../assets/studio-export-gif-zh.png) | ![深色中文工作台开启洋葱皮、挂点引线标注与像素网格](../assets/studio-workbench-inspect-zh.png) |
+
+**组件微调（`quad_pet_64_shiba`）**——支持在画布上调整已装备组件的偏移、「后层」/「前层」顺序与 `1px` 外描边预设。
+
+![四足柴犬 8 方向罗盘与组件微调抽屉及 1px 外描边](../assets/studio-workbench-tweak-shiba-zh.png)
 
 ### `.pxsrig` 文件查看器（`pxs_view_rig_file`）
 

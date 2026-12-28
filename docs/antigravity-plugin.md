@@ -45,8 +45,8 @@ In the AGY Desktop App, `mcpServers.studio` exposes 6 tools and 3 UI resources (
 | `pxs_preview_rig` | User | `ui://pxs-gen/preview-card.html` | Opens the inline preview card inside the conversation. |
 | `pxs_open_studio` | User | `ui://pxs-gen/studio.html` | Routes to Global Hub or Spatial Canvas Workbench based on `displayMode`, `viewportWidth`, and chat availability. |
 | `pxs_view_rig_file` | User | `ui://pxs-gen/file-viewer.html` | Opens `.pxsrig` files with the file viewer workbench (`.pxsrig` only, never `.json`). |
-| `pxs_read_rig` | `visibility: ["app"]` | None | Reads and validates a workspace bundle (returning `sha256` for workspace paths) or `builtin:<id>` reference for the UI. |
-| `pxs_list_rigs` | `visibility: ["app"]` | None | Lists built-in demo rigs and workspace rigs for the studio switcher. |
+| `pxs_read_rig` | `visibility: ["app"]` | None | Reads and validates a workspace bundle (returning `sha256` for workspace paths), `builtin:<id>`, or live-compiled `modular:<recipeId>` / `builtin:modular:<recipeId>` reference, and loads canonical `vfx-bank/1` on demand when `includeVfxBank: true` (alone or with a rig; full JSON returned to UI peers only). |
+| `pxs_list_rigs` | `visibility: ["app"]` | None | Lists built-in demo rigs (`builtinRigs`), live modular recipes (`modularRigs`), and workspace rigs (`workspaceRigs`) for the studio switcher. |
 | `pxs_save_rig_overrides` | `visibility: ["app"]` | None | Validates and persists `pxs-slot-overrides/1` to a workspace rig file (`target: "rig"`) or slots file/store (`target: "slots_file"`) with containment, `O_NOFOLLOW`, size caps, and optional SHA-256 optimistic concurrency. |
 
 All Pixel Atelier v2 views follow the host locale automatically (`hostContext.locale`, then `navigator.languages[0]` or `navigator.language`), mapping `zh*` to `zh-CN` and everything else to `en-US`. Updates arrive live on `ui/notifications/host-context-changed`.
@@ -62,39 +62,48 @@ The inline card renders a `346px` preview without embedding `vfx-bank.json` or t
 - Click **Refine…** to expand the intent popover with quick tags (**Silhouette**, **Motion**, **Colors**, **Outfit**) and send a non-empty edit request.
 - Expand **Get Code** to copy `<pxs-rig>` HTML, JavaScript, or React snippets synchronized to the current action, direction, palette, outfit, and scale.
 
-### Global Hub (`pxs_open_studio`)
+### Dual-Pipeline Global Hub (`pxs_open_studio`)
 
-`pxs_open_studio` routes to Global Hub (`data-mode="global"`) when `displayMode` is `global` or `fullscreen`, when `viewportWidth >= 800` and chat messaging is unavailable, or when `displayMode` is omitted and `viewportWidth >= 800`. Global Hub works in empty workspaces and displays:
+`pxs_open_studio` routes to the Dual-Pipeline Global Hub (`data-mode="global"`) when `displayMode` is `global` or `fullscreen`, when `viewportWidth >= 800` and chat messaging is unavailable, or when `displayMode` is omitted and `viewportWidth >= 800`. Global Hub works in empty workspaces and displays:
 
 ![Dark-theme PXS Studio Global Hub displaying 4 skills and 19 live VFX previews](./assets/studio-global-hub-en.png)
 
+- Both creation pipelines side-by-side (**AI-Native NB3** and **Zero-AI `64×64` Modular & `base-dress`**) with CLI commands and starter prompts.
+- 2 live-compiled modular recipes (`modular:base_female`, `modular:base_male`, listing 11 animations and compiling to 13 actions) loaded through `pxs_read_rig`.
+- 8 AI-Native starter templates with lazy animated thumbnails loaded through `pxs_read_rig`, reference modal, Prompt or `--id <id> --out ... --with-vfx` CLI copy, and one-click **Playtest in Workbench** (`#tmpl-open-wb`).
 - The 4 skills with copyable starter prompts.
-- All 19 live VFX previews with filter pills (`all`, `loop`, `once`, `combat`, `move`), a `4x` slow-motion modal, and copy buttons for `vfxId` or bind JSON.
-- All 8 starter templates with lazy animated thumbnails loaded through `pxs_read_rig`, reference modal, and Prompt or CLI copy.
+- All 19 live VFX previews loaded on demand via `pxs_read_rig({ includeVfxBank: true })`, with filter pills (`all`, `loop`, `once`, `combat`, `move`), a `4x` slow-motion modal, and copy buttons for `vfxId` or bind JSON.
 - Descriptions for 14 action categories and 4 shared RGB palette LUT strips.
+
+Clicking **Playtest in Workbench** (`#tmpl-open-wb`) on any modular recipe or starter template switches directly into the Spatial Canvas Workbench with Interactive Play Mode enabled and reveals the **← Global Hub** return button (`#back-to-hub`).
 
 ### Spatial Canvas Workbench (`pxs_open_studio`)
 
-In side panels (`aux_pane`) or narrow panes, `pxs_open_studio` routes to the Spatial Canvas Workbench (`data-mode="aux_pane"`).
+In side panels (`aux_pane`), narrow panes, or when launched from the Global Hub, `pxs_open_studio` routes to the Spatial Canvas Workbench (`data-mode="aux_pane"`).
 
 ![PXS Studio dark-theme Spatial Canvas Workbench displaying heroic_128_pilot in Paladin Armor with Appearance panel and Shared VFX Library](./assets/studio-workbench-en.png)
 
+- The **Details** popover displays a `Pipeline` row distinguishing `Zero-AI Modular 64×64` rigs from `PXS-Rig (AI-Native / Starter)` rigs alongside `ID`, `Profile`, `Cell`, `Viewport`, `Actions`, `Outfits`, `Format`, and `Path`.
 - Press `P` or click **Play Off (P)** / **Play (P)** on the stage HUD to enter **Interactive Play Mode**. Up to 6 clickable action chip groups appear conditionally for the active rig: `A/D` **Move** (plus `W`/`S` on `>= 4`-direction rigs), `Shift` **Run** (triggers `skid` on release after `>= 260 ms`), `J` **Attack** (combo cycling and left-click on stage), `Space` **Roll** (`Space` or `L`), `W/K` **Jump** (`K`, or `W` on side-view rigs), and `Ctrl` **Guard** (hold `Ctrl` or right-click on stage).
 - Zoom from `1x` to `6x` and switch backdrops between **Darkroom**, **Warm Paper**, and **Alpha Grid** (shortcut `B`).
 - Switch actions and directions with the bottom-left action menu and 8-direction compass.
 - Adjust playback speed (`0.25x`, `0.5x`, `1x`, `1.5x`, `2x`), loop mode, and timeline scrubbing.
-- Open the right vertical tool rail for the **Shared VFX Library** drawer (19 overlays with socket, layer, trigger, `dx`, and `dy` controls) or the **Socket & Layer Tweak** drawer (multi-weapon selector, `±32px` nudge, `back` or `front` layer toggle, `1px` outline presets `auto`, `charcoal`, `umber`, `chalk`, and `hairLayers` status).
-- Click **Save** inside the **Shared VFX Library** or **Socket & Layer Tweak** drawer to persist `slotOverrides` directly into a workspace rig file through `pxs_save_rig_overrides` with `expectedSha256` from `pxs_read_rig`. Built-in demo rigs (`builtin:<id>`) are read-only and keep **Save** disabled.
+- Open the right vertical tool rail for the **Shared VFX Library** drawer (19 overlays loaded on demand in `studio.html` via `pxs_read_rig({ includeVfxBank: true })`, with socket, layer, trigger, `dx`, and `dy` controls) or the **Socket & Layer Tweak** drawer (multi-weapon selector, `±32px` nudge, `back` or `front` layer toggle, `1px` outline presets `auto`, `charcoal`, `umber`, `chalk`, and `hairLayers` status).
+- Click **Save** inside the **Shared VFX Library** or **Socket & Layer Tweak** drawer to persist `slotOverrides` directly into a workspace rig file through `pxs_save_rig_overrides` with `expectedSha256` from `pxs_read_rig`. Built-in demo rigs (`builtin:<id>`) and modular recipes (`modular:<recipeId>`) are read-only and keep **Save** disabled.
 - If the file changes on disk before you save, `pxs_save_rig_overrides` returns `CONFLICT` with `currentSha256` without modifying disk, and the workbench displays a conflict banner with **Reload File**.
 - Toggle **Onion Skin**, open the **Inspect Overlay** (leader-line capsules, pixel grid at `>= 4x`, foot ground line), and open the **Export PNG & GIF** dialog to download `1x`, `2x` (default), or `4x` **PNG Strip** or **Transparent GIF** (`GIF89a`, preserving alpha, frame delay, loop mode, `1px` outline preset, and horizontal flip).
 
-| Interactive Play Mode (`P` / stage HUD) | Transparent GIF89a and PNG export |
+| Interactive Play Mode (`P` / stage HUD) | One-click Playtest (`modular:base_female`) |
 | --- | --- |
-| ![Dark-theme PXS Studio Spatial Canvas Workbench with Interactive Play Mode HUD chips active](./assets/studio-play-mode-en.png) | ![Dark-theme PXS Studio Export PNG & GIF dialog set to Transparent GIF with 2x scale preview](./assets/studio-export-gif-en.png) |
+| ![Dark-theme PXS Studio Spatial Canvas Workbench with Interactive Play Mode HUD chips active](./assets/studio-play-mode-en.png) | ![Dark-theme PXS Studio Spatial Canvas Workbench running live Play Mode on modular:base_female with back-to-hub button](./assets/studio-modular-play-en.png) |
 
-| Onion Skin and **Inspect Overlay** | **Socket & Layer Tweak** on `quad_pet_64_shiba` |
+| Transparent GIF89a and PNG export | Onion Skin and **Inspect Overlay** |
 | --- | --- |
-| ![Dark-theme Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid](./assets/studio-workbench-inspect-en.png) | ![Dark-theme quadruped Shiba 8-direction compass and Socket & Layer Tweak drawer with 1px outline](./assets/studio-workbench-tweak-shiba-en.png) |
+| ![Dark-theme PXS Studio Export PNG & GIF dialog set to Transparent GIF with 2x scale preview](./assets/studio-export-gif-en.png) | ![Dark-theme Spatial Canvas Workbench showing Onion Skin, leader-line capsules, and pixel grid](./assets/studio-workbench-inspect-en.png) |
+
+**Socket & Layer Tweak (`quad_pet_64_shiba`)** — adjust equipped gear offsets, `back`/`front` layer order, and `1px` outline presets directly on the stage.
+
+![Dark-theme quadruped Shiba 8-direction compass and Socket & Layer Tweak drawer with 1px outline](./assets/studio-workbench-tweak-shiba-en.png)
 
 ### `.pxsrig` File Viewer (`pxs_view_rig_file`)
 
