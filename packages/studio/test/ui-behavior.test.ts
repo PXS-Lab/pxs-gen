@@ -66,6 +66,7 @@ import { computeThumbnailFit, renderRigThumbnailCanvas, renderRigThumbnailDataUr
 import { buildCodeSnippets, buildRelativeRigPath, buildRigSourceRef, createCodeDrawer } from '../src/ui/code-drawer.ts';
 import { buildDetailsModel, buildDetailsSpecs } from '../src/ui/details.ts';
 import { buildRefineMessage, createRefineComposer } from '../src/ui/refine.ts';
+import { createPlayController } from '../src/ui/play-controller.ts';
 import { loadRigSource, parseBuiltinRigRef } from '../src/rig-source.ts';
 import { loadRig as loadRuntimeRig } from '../../runtime/src/loaders.ts';
 
@@ -5193,6 +5194,185 @@ test('W16 QC2-4: pointercancel and non-primary button guards plus clearRig reset
   await harness.flush();
   assert.equal(el.get('export-modal')!.hidden, true, 'clearRig closes export modal on load error');
   assert.equal(el.get('rail-export')!.getAttribute('aria-pressed'), 'false', 'clearRig clears rail-export aria-pressed');
+});
+
+test('PR135 BUG-01: clearRig disables Play mode, hides HUD, clears transform, and stops Play RAF', async () => {
+  const starterRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  let returnEmptyRig = false;
+  const harness = await runStudio({
+    rig: starterRig,
+    builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi 64' }, { id: 'bad', label: 'Bad' }],
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'aux_pane', locale: 'en-US', theme: 'dark' },
+    innerWidth: 760,
+    onRequest: (method, params) => {
+      if (returnEmptyRig && method === 'tools/call' && params.name === 'pxs_read_rig') {
+        return { result: { content: [{ type: 'text', text: 'ok' }], structuredContent: { rig: { schemaVersion: 'pxs-rig-character/1', actions: {} } } } };
+      }
+      return undefined;
+    },
+  });
+  const el = harness.elements;
+  const stage = el.get('stage')!;
+  const canvas = el.get('canvas')!;
+  const hud = stage.children.find((c) => c.className === 'wb-p');
+  assert.ok(hud, 'Play HUD container mounted in stage');
+  assert.equal(hud.hidden, false, 'Play HUD visible for rig with actions');
+  const toggleBtn = hud.children.find((c) => c.className.includes('wb-pt'));
+  assert.ok(toggleBtn, 'Play toggle button present');
+
+  harness.dispatchKey('p');
+  assert.equal(stage.getAttribute('data-play'), 'true', 'Play mode enabled');
+  assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true', 'Play toggle aria-pressed true');
+
+  harness.dispatchKey('d');
+  harness.flushRaf(3);
+  assert.match(canvas.style.transform || '', /^translate3d\(-?[1-9]\d*px,/, 'Play movement applies non-zero transform');
+  assert.ok(harness.rafPending() >= 1, 'Play RAF loop active before clearRig');
+
+  returnEmptyRig = true;
+  el.get('rig-switcher-btn')!.dispatch('click');
+  const buttons = el.get('rig-switcher-menu')!.children.filter((c) => c.tagName === 'BUTTON');
+  assert.ok(buttons.length >= 2, 'switcher menu lists both rig buttons');
+  buttons[buttons.length - 1]!.dispatch('click');
+  await harness.flush();
+
+  assert.equal(stage.getAttribute('data-play'), 'false', 'clearRig clears stage data-play');
+  assert.equal(hud.hidden, true, 'clearRig hides Play HUD for empty-actions rig');
+  assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false', 'clearRig clears Play toggle aria-pressed');
+  assert.equal(canvas.style.transform, '', 'clearRig resets canvas transform');
+  harness.flushRaf(2);
+  assert.equal(harness.rafPending(), 0, 'clearRig stops Play RAF loop from rescheduling');
+});
+
+test('PR135 BUG-02: play controller ignores Ctrl+<key> shortcuts while keeping bare Control Guard', () => {
+  const mkNode = (tag: string) => new StubElement(tag);
+  const doc = { createElement: (tag: string) => mkNode(tag) } as unknown as Document;
+  const stage = mkNode('div');
+  const rigWrap = mkNode('div');
+  const makeAction = (id: string) => ({ id, frameDurationMs: 100, loop: true });
+  const rig = {
+    schemaVersion: 'pxs-rig-character/1',
+    cell: 64,
+    actions: {
+      idle: makeAction('idle'),
+      walk: makeAction('walk'),
+      attack: makeAction('attack'),
+      roll: makeAction('roll'),
+      jump: makeAction('jump'),
+      guard: makeAction('guard'),
+    },
+  } as unknown as RigBundle;
+  const player = {
+    actionName: 'idle',
+    playing: true,
+    flipped: false,
+    directionKey: 'E',
+    selectAction(id: string) { player.actionName = id; },
+    play() { player.playing = true; },
+    setFlip(next: boolean) { player.flipped = next; },
+    selectDirection(dir: string) { player.directionKey = dir; },
+  };
+
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  let rafId = 1;
+  const rafQueue = new Map<number, FrameRequestCallback>();
+  globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
+    const id = rafId++;
+    rafQueue.set(id, cb);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id: number) => {
+    rafQueue.delete(id);
+  };
+  const stepRaf = (ts: number) => {
+    const entries = [...rafQueue.entries()];
+    rafQueue.clear();
+    for (const [, cb] of entries) cb(ts);
+  };
+
+  try {
+    const ctrl = createPlayController({
+      doc,
+      stage: stage as unknown as HTMLElement,
+      rigWrap: rigWrap as unknown as HTMLElement,
+      getPlayer: () => player as unknown as ReturnType<Parameters<typeof createPlayController>[0]['getPlayer']>,
+      getRig: () => rig,
+      isChinese: () => false,
+      isBlocked: () => false,
+      onSyncActionUi: () => {},
+    });
+
+    ctrl.setEnabled(true, true);
+    assert.equal(ctrl.enabled, true);
+
+    const ctrlChords: Array<{ key: string; code: string; ctrlKey: boolean }> = [
+      { key: 's', code: 'KeyS', ctrlKey: true },
+      { key: 'c', code: 'KeyC', ctrlKey: true },
+      { key: 'd', code: 'KeyD', ctrlKey: true },
+      { key: 'a', code: 'KeyA', ctrlKey: true },
+      { key: 'h', code: 'KeyH', ctrlKey: true },
+      { key: 'l', code: 'KeyL', ctrlKey: true },
+      { key: 'w', code: 'KeyW', ctrlKey: true },
+      { key: 'j', code: 'KeyJ', ctrlKey: true },
+      { key: 'k', code: 'KeyK', ctrlKey: true },
+      { key: ' ', code: 'Space', ctrlKey: true },
+      { key: 'p', code: 'KeyP', ctrlKey: true },
+    ];
+    for (const chord of ctrlChords) {
+      let prevented = false;
+      const handled = ctrl.handleKeydown({ ...chord, preventDefault: () => { prevented = true; } });
+      assert.equal(handled, false, `Ctrl+${chord.code} must pass through`);
+      assert.equal(prevented, false, `Ctrl+${chord.code} must not call preventDefault`);
+    }
+    assert.equal(ctrl.enabled, true, 'Ctrl+P must not toggle Play mode');
+
+    let ts = 16;
+    const bareControls: Array<{ key: string; code?: string; ctrlKey: boolean }> = [
+      { key: 'Control', code: 'ControlLeft', ctrlKey: true },
+      { key: 'Control', code: 'ControlRight', ctrlKey: true },
+      { key: 'Control', ctrlKey: true },
+    ];
+    for (const ev of bareControls) {
+      let prevented = false;
+      const handled = ctrl.handleKeydown({ ...ev, preventDefault: () => { prevented = true; } });
+      assert.equal(handled, true, `${ev.code || ev.key} must activate Guard`);
+      assert.equal(prevented, true, `${ev.code || ev.key} must call preventDefault`);
+      stepRaf(ts += 16);
+      assert.equal(player.actionName, 'guard', `${ev.code || ev.key} switches player to guard`);
+      ctrl.handleKeyup(ev);
+      stepRaf(ts += 16);
+      assert.equal(player.actionName, 'idle', `${ev.code || ev.key} keyup releases guard back to idle`);
+    }
+
+    let plainCPrevented = false;
+    assert.equal(
+      ctrl.handleKeydown({ key: 'c', code: 'KeyC', ctrlKey: false, preventDefault: () => { plainCPrevented = true; } }),
+      true,
+      'plain KeyC still activates Guard',
+    );
+    assert.equal(plainCPrevented, true);
+    stepRaf(ts += 16);
+    assert.equal(player.actionName, 'guard');
+    ctrl.handleKeyup({ key: 'c', code: 'KeyC' });
+    stepRaf(ts += 16);
+    assert.equal(player.actionName, 'idle');
+
+    let togglePrevented = false;
+    assert.equal(
+      ctrl.handleKeydown({ key: 'p', code: 'KeyP', ctrlKey: false, preventDefault: () => { togglePrevented = true; } }),
+      true,
+      'plain p still toggles Play mode off',
+    );
+    assert.equal(togglePrevented, true);
+    assert.equal(ctrl.enabled, false);
+
+    ctrl.stop();
+  } finally {
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+  }
 });
 
 test('W16 BUG-01: aux_pane playback resumes after global round-trip and preserves user pause', async () => {

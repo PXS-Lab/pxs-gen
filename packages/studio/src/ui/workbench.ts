@@ -51,6 +51,7 @@ import type { VfxFilterKey } from './hub-data.ts';
 import type { I18nController } from './i18n.ts';
 import { actionDisplayName, markUntranslated, paletteDisplayName } from './i18n.ts';
 import { availablePaletteKeys, extractPaletteSwatches, rgbToCss } from './palette.ts';
+import { createPlayController } from './play-controller.ts';
 import { computeShoeSoleBaseline } from './stage.ts';
 import type { StageModel } from './stage.ts';
 import type { ThemeName } from './tokens.ts';
@@ -734,6 +735,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     const gList = allGear(); tweakId = gList.length ? gList[0]!.id : '';
     applyScale(options.keepScale ? player.scale : computeFitScale(nextRig));
     renderAll(); player.play(); updatePlay();
+    playCtrl.onRigChanged(nextRig);
   }
 
   function reloadRig(
@@ -800,8 +802,20 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     }
   }
 
-  function handleKeydown(ev: { key?: string; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; target?: unknown; preventDefault?: () => void }): boolean {
-    if (!ev || typeof ev.key !== 'string' || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
+  const playCtrl = createPlayController({
+    doc,
+    stage,
+    rigWrap: canvas,
+    getPlayer: () => player,
+    getRig: () => rig,
+    isChinese: zh,
+    isBlocked: () => drawer !== 'none' || exportOpen || actionMenuOpen,
+    onSyncActionUi: () => { renderAction(); updatePlay(); drawInspect(); },
+    onToast: toast,
+  });
+
+  function handleKeydown(ev: { key?: string; code?: string; repeat?: boolean; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; target?: unknown; preventDefault?: () => void }): boolean {
+    if (!ev || typeof ev.key !== 'string' || ev.metaKey || ev.altKey) return false;
     const tgt = ev.target as { tagName?: string; isContentEditable?: boolean } | null;
     const tag = tgt && tgt.tagName ? tgt.tagName.toUpperCase() : '';
     if (ev.key === 'Escape') {
@@ -811,6 +825,8 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
       return false;
     }
     if ((tgt && (tgt.isContentEditable || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) || !player) return false;
+    if (playCtrl.handleKeydown(ev)) return true;
+    if (ev.ctrlKey) return false;
     if (drawer === 'tweak' && tweakId && /^Arrow/.test(ev.key)) {
       ev.preventDefault && ev.preventDefault();
       const s = ev.shiftKey ? 5 : 1;
@@ -931,6 +947,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     clearRig: () => {
       if (player) { player.pause(); player.stop(); }
       rig = null; dragging = false; scrubbing = false; exportOpen = false; actionMenuOpen = false;
+      playCtrl.setEnabled(false, true);
       stopVfxAnim();
       stopExpAnim();
       if (expModal) expModal.hidden = true;
@@ -950,6 +967,6 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     syncPlayback: () => { updatePlay(); },
     renderAll,
     updateChatHint: () => { renderVfxCtrl(); renderTweakPanel(); },
-    stop: () => { stopVfxAnim(); stopExpAnim(); if (player) player.stop(); },
+    stop: () => { playCtrl.stop(); stopVfxAnim(); stopExpAnim(); if (player) player.stop(); },
   };
 }
