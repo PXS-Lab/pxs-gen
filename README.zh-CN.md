@@ -1,4 +1,4 @@
-![深色中文工作台展示 heroic_128_pilot 圣骑士铠甲、外观面板与公共特效库](./docs/assets/studio-workbench-vfx-zh.png)
+![两条创作管线汇聚为统一的 .pxsrig 角色包，在 PXS Studio 中试玩微调后导出并接入网页与游戏引擎](./docs/assets/concept-architecture-zh.png)
 
 <p align="center">
   <a href="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/PXS-Lab/pxs-gen/ci.yml?branch=main&style=flat-square&label=CI&logo=githubactions&logoColor=white" /></a>
@@ -13,8 +13,6 @@
 </p>
 
 告别脆弱的精灵图切片和零散的图层拼接代码。通过一句提示词或本地确定性编译器生成一次像素角色，在 PXS Studio 中试玩微调，再将同一个 `.pxsrig` 文件直接接入任意网页或游戏引擎。
-
-![两条创作管线汇聚为统一的 .pxsrig 角色包，在 PXS Studio 中试玩微调后导出并接入网页与游戏引擎](./docs/assets/concept-architecture-zh.png)
 
 ## 快速开始
 
@@ -56,6 +54,8 @@ npx -y @pxs-gen/cli preview --bundle public/rigs/hero/rig.json
 ### PXS Studio
 
 在 PXS Studio 中打开任意 `.pxsrig` 角色包或内置配方，即可试玩动作、切换调色板、调整装备挂点并导出透明素材。工作台既可在 Antigravity 中运行，也可通过 CLI 在本地启动。
+
+![深色中文工作台展示 heroic_128_pilot 圣骑士铠甲、外观面板与公共特效库](./docs/assets/studio-workbench-vfx-zh.png)
 
 | 操控模式 | 零 AI 模块化试玩 |
 | --- | --- |
