@@ -55,7 +55,7 @@ Production runs follow a pilot-first workflow:
 
 ### Skill submodule and licensing
 
-`skills/nb3-pixel-character-craft` is an optional, read-only git submodule tracking the upstream `nb3-pixel-character-craft` repository, pinned at commit `519beae`. Its `SKILL.md` defines the original NB3 generation protocol (archetypes, perspectives, Pilot Gate, Mode A/B execution, extraction and assembly workflows); the repository's own Skills and ref synthesis do not require it. Bundled CC0 mannequin strips in `packages/pipeline/mannequins/` let all ten `RIG_PROFILES` and four quadruped species synthesize `ref` cards and `ref1` poses without the submodule or Python. Core packages, CLI and tests build without checking out the submodule.
+`skills/nb3-pixel-character-craft` is an optional, read-only git submodule tracking the upstream `nb3-pixel-character-craft` repository, pinned at commit `af3cc9f`. Its `SKILL.md` defines the original NB3 generation protocol (archetypes, perspectives, Pilot Gate, Mode A/B execution, extraction and assembly workflows); the repository's own Skills and ref synthesis do not require it. Bundled CC0 mannequin strips in `packages/pipeline/mannequins/` let all ten `RIG_PROFILES` and four quadruped species synthesize `ref` cards and `ref1` poses without the submodule or Python. Core packages, CLI and tests build without checking out the submodule.
 
 The repository is dual-licensed via `LICENSE`: code, tools, Viewer and documentation are MIT (including NB3-ported code with its upstream copyright notice), while original art assets, mannequins, pose cards and sample sprites are CC0 1.0 Universal.
 
