@@ -7,7 +7,7 @@ Use this guide to install the `pxs-gen` Antigravity (AGY) plugin, pick the right
 Check these prerequisites before installing.
 
 - Node.js `>= 22.18.0`.
-- The built-in AGY `image-generator` provider if you plan to generate custom characters. You do not need an image provider or API key for `pxs-use`.
+- The built-in AGY `image-generator` provider if you plan to generate custom characters (native transparent RGBA PNG output, zero API key required). You do not need an image provider for `pxs-use` or the zero-AI `modular` pipeline.
 
 Install the single-repo plugin from GitHub.
 
@@ -29,7 +29,7 @@ The plugin ships 4 skills. Each skill reads and writes the same UTF-8 `pxs-rig-c
 
 | Skill | When to use it |
 | --- | --- |
-| `pxs-create` | Create a custom character from one prompt and integrate it into your project, or drive the step-by-step CLI authoring pipeline (`ref`, `rig pack`, `rig pack --base`, `rig stats`/`transcode`, and optional `layered` `extract` + `rig compile`). |
+| `pxs-create` | Create a custom character from one prompt and integrate it into your project, or drive the step-by-step CLI authoring pipeline (`ref` with `--background transparent` default, `rig pack`, `rig pack --base`, `rig stats`/`transcode`, zero-AI `modular` recipes, non-destructive `base-dress` overlays, and optional `layered` `extract` + `rig compile`). |
 | `pxs-use` | Integrate an existing `rig.json`, `.rig.json`, or `.pxsrig` bundle, or a zero-image built-in starter, into HTML, React, Next.js, Vue, Node.js, Phaser, PixiJS, or a game loop. |
 | `pxs-action-create` | Author a custom `pxs-action/1` keyframe spec and merge it with `rig pack` or `rig compile`. |
 | `pxs-character-export` | Export a rig bundle to palette-indexed PNGs, LUTs, sprite sheets, GIFs, frame sequences, Aseprite, TexturePacker, Godot, manifests, or ZIP archives. |
@@ -53,7 +53,7 @@ All Pixel Atelier v2 views follow the host locale automatically (`hostContext.lo
 
 ### Inline preview card (`pxs_preview_rig`)
 
-The inline card renders a `346px` preview without embedding `vfx-bank.json` and keeps resting controls minimal.
+The inline card renders a `346px` preview without embedding `vfx-bank.json` or the GIF89a encoder and keeps resting controls minimal.
 
 ![Inline chat preview card in dark English mode](./assets/studio-inline-card-en.png)
 
@@ -79,13 +79,18 @@ In side panels (`aux_pane`) or narrow panes, `pxs_open_studio` routes to the Spa
 
 ![PXS Studio dark-theme Spatial Canvas Workbench displaying heroic_128_pilot in Paladin Armor with Appearance panel and Shared VFX Library](./assets/studio-workbench-en.png)
 
+- Press `P` or click **Play Off (P)** / **Play (P)** on the stage HUD to enter **Interactive Play Mode**. Up to 6 clickable action chip groups appear conditionally for the active rig: `A/D` **Move** (plus `W`/`S` on `>= 4`-direction rigs), `Shift` **Run** (triggers `skid` on release after `>= 260 ms`), `J` **Attack** (combo cycling and left-click on stage), `Space` **Roll** (`Space` or `L`), `W/K` **Jump** (`K`, or `W` on side-view rigs), and `Ctrl` **Guard** (hold `Ctrl` or right-click on stage).
 - Zoom from `1x` to `6x` and switch backdrops between **Darkroom**, **Warm Paper**, and **Alpha Grid** (shortcut `B`).
 - Switch actions and directions with the bottom-left action menu and 8-direction compass.
 - Adjust playback speed (`0.25x`, `0.5x`, `1x`, `1.5x`, `2x`), loop mode, and timeline scrubbing.
 - Open the right vertical tool rail for the **VFX Library** drawer (19 overlays with socket, layer, trigger, `dx`, and `dy` controls) or the **Component Tweak** drawer (multi-weapon selector, `±32px` nudge, `back` or `front` layer toggle, `1px` outline presets `auto`, `charcoal`, `umber`, `chalk`, and `hairLayers` status).
 - Click **Save** inside the **VFX Library** or **Component Tweak** drawer to persist `slotOverrides` directly into a workspace rig file through `pxs_save_rig_overrides` with `expectedSha256` from `pxs_read_rig`. Built-in demo rigs (`builtin:<id>`) are read-only and keep **Save** disabled.
 - If the file changes on disk before you save, `pxs_save_rig_overrides` returns `CONFLICT` with `currentSha256` without modifying disk, and the workbench displays a conflict banner with **Reload File**.
-- Toggle **Onion Skin**, open the **Review** inspect overlay (leader-line capsules, pixel grid at `>= 4x`, foot ground line), and export `1x`, `2x`, or `4x` PNG sprite strips.
+- Toggle **Onion Skin**, open the **Review** inspect overlay (leader-line capsules, pixel grid at `>= 4x`, foot ground line), and open **Export PNG & GIF** to download `1x`, `2x` (default), or `4x` **PNG Strip** or **Transparent GIF** (`GIF89a`, preserving alpha, frame delay, loop mode, `1px` outline preset, and horizontal flip).
+
+| Interactive Play Mode (`P` / stage HUD) | Transparent GIF89a and PNG export |
+| --- | --- |
+| ![Dark-theme PXS Studio Spatial Canvas Workbench with Interactive Play Mode HUD chips active](./assets/studio-play-mode-en.png) | ![Dark-theme PXS Studio Export drawer set to Transparent GIF with 2x scale preview](./assets/studio-export-gif-en.png) |
 
 | Onion Skin and Inspect overlay | Component Tweak on `quad_pet_64_shiba` |
 | --- | --- |
@@ -93,7 +98,7 @@ In side panels (`aux_pane`) or narrow panes, `pxs_open_studio` routes to the Spa
 
 ### `.pxsrig` File Viewer (`pxs_view_rig_file`)
 
-Double-click a `.pxsrig` file in the AGY Desktop App to open `pxs_view_rig_file`. It shares the Spatial Canvas Workbench and saves both named `defaultOutfit` values and `slotOverrides` via `resources/write`.
+Double-click a `.pxsrig` file in the AGY Desktop App to open `pxs_view_rig_file`. It shares the Spatial Canvas Workbench (including Interactive Play Mode and transparent animated GIF89a export) and saves both named `defaultOutfit` values and `slotOverrides` via `resources/write`.
 
 ![Dark-theme file viewer displaying heroic_128_pilot.pxsrig with 8-direction compass](./assets/studio-file-viewer-en.png)
 
@@ -112,7 +117,10 @@ Double-click a `.pxsrig` file in the AGY Desktop App to open `pxs_view_rig_file`
 - Caps file sizes at `64 KiB` for a single-rig `pxs-slot-overrides/1` file, `1 MiB` for a multi-rig `pxs-slot-overrides-store/1` file (when `rigId` is given), and `10 MiB` for a `pxs-rig-character/1` bundle.
 - Opens files with `O_NOFOLLOW` after realpath re-verification and, when `expectedSha256` does not match, returns `isError: true` with `structuredContent.error = { code: "CONFLICT", message, currentSha256 }` without modifying disk.
 
-Keyboard shortcuts work in all MCP App views: `Space` (play or pause), `ArrowLeft` and `ArrowRight` (step frames), `F` (flip), `B` (cycle backdrop), `Esc` (close drawer or popover), and Arrow keys to nudge in Tweak.
+### Keyboard shortcuts
+
+- Global views: `Space` (play or pause), `ArrowLeft` and `ArrowRight` (step frames), `F` (flip), `B` (cycle backdrop), `Esc` (close drawer or popover), and Arrow keys to nudge gear in Tweak.
+- Workbench Play Mode: `P` toggles Play Mode on or off. When active, `A`/`D` or `ArrowLeft`/`ArrowRight` move (plus `W`/`S` or `ArrowUp`/`ArrowDown` on `>= 4`-direction rigs), `Shift` runs, `J` or left-click attacks, `Space` or `L` rolls, `K` (or `W`/`ArrowUp` on side-view rigs) jumps, and `Ctrl` or right-click holds guard.
 
 ## Run the CLI fallback
 

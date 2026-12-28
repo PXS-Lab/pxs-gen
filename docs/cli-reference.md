@@ -18,7 +18,7 @@ On success, `preview` writes either the loopback URL (server mode) or `{ out, by
 
 ### `preview`
 
-Starts the unified Pixel Atelier v2 PXS Studio loopback server (built from `packages/studio/`) or writes a portless self-contained HTML preview. The legacy standalone viewer app and old CLI HTML renderer are retired. HTML-only flags (`--out-html`, `--vfx`, `--with-default-vfx`, `--title`) cannot be mixed with server flags (`--port`, `--dist`, `--slots-file`, `--dir`).
+Starts the unified Pixel Atelier v2 PXS Studio loopback server (built from `packages/studio/`) or writes a portless self-contained HTML preview. HTML-only flags (`--out-html`, `--vfx`, `--with-default-vfx`, `--title`) cannot be mixed with server flags (`--port`, `--dist`, `--slots-file`, `--dir`).
 
 ```bash
 pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>] [--bundle <file>] [--dir <dir>]
@@ -43,19 +43,27 @@ Lists profiles or emits self-contained reference cards and prompts without Pytho
 
 ```bash
 pxs-gen ref --list-profiles
-pxs-gen ref --ref1 --profile <id> [--species <species>] --out <dir>
-pxs-gen ref --id <actionId> --profile <id> [--dir <code|all>] [--species <species>] --out <dir>
-pxs-gen ref --action <file> [--profile <id>] [--dir <dir>] --out <dir>
+pxs-gen ref --ref1 --profile <id> [--species <species>] [--background <transparent|magenta>] --out <dir>
+pxs-gen ref --id <actionId> --profile <id> [--dir <code|all>] [--species <species>] [--layout <1x4|2x4>] [--background <transparent|magenta>] --out <dir>
+pxs-gen ref --action <file> [--profile <id>] [--dir <dir>] [--background <transparent|magenta>] --out <dir>
 ```
 
-- `--list-profiles` prints `{ profiles, actions, species }` for all 10 `RIG_PROFILES` and the 4 quadruped species (`cat_chibi`, `dog_shiba`, `fox_spirit`, `teacup_piggy`).
-- `--ref1` writes `prompts.json` and, when available, `ref1_pose.png`. `--species` applies only to `quad_pet_64` and defaults to `dog_shiba`.
-- `--id` emits reference cards for all 10 profiles (`side_chibi_64` presets plus `attack`; other 9 profiles `idle`, `walk`, `run`). `heroic_128` and `heroic_128_iso8` emit `ref2_h0.png` and `ref2_h1.png`. `--dir all` writes every canonical direction under `<out>/<DIR>/`.
-- `--action` reads a `pxs-action/1` JSON spec for any profile except `quad_pet_64`. `1x4` profiles require 4 keyframes and `2x4` profiles require 8 keyframes.
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--list-profiles` | `false` | Prints `{ profiles, actions, species }` for all 10 `RIG_PROFILES` and 4 quadruped species (`cat_chibi`, `dog_shiba`, `fox_spirit`, `teacup_piggy`). Cannot be combined with other flags. |
+| `--ref1` | `false` | Writes `prompts.json` and, when available, `ref1_pose.png`. Cannot be combined with `--action`, `--id`, `--dir`, or `--layout`. |
+| `--id <actionId>` | None | Emits action reference cards for all 10 profiles (`side_chibi_64` presets plus `attack`; other 9 profiles `idle`, `walk`, `run`). |
+| `--action <file>` | None | Reads a `pxs-action/1` JSON spec for any profile except `quad_pet_64`. `1x4` profiles require 4 keyframes and `2x4` profiles require 8 keyframes. |
+| `--profile <id>` | Required (optional with `--action`) | Any supported `RIG_PROFILES` ID. |
+| `--dir <code\|all>` | Canonical first direction | Direction code from the profile, or `all` with `--id` to write every canonical direction under `<out>/<DIR>/`. With `--action`, defaults to `action.direction` or `R`. |
+| `--species <species>` | `dog_shiba` | Applies only to `quad_pet_64` with `--ref1` or `--id`. |
+| `--layout <1x4\|2x4>` | Profile default | Accepted only with `--id`. `heroic_128` and `heroic_128_iso8` support `2x4`, targeting `4K` `4:3` sprite sheets (`3200x2400` reference cards). Other profiles must match their virtual grid layout. |
+| `--background <transparent\|magenta>` | `transparent` | Sets prompt background mode. `transparent` emits native-alpha RGBA settings (`--background transparent`); `magenta` requests `#FF00FF` chroma-key fallback. |
+| `--out <dir>` | Required | Output directory for reference cards and `prompts.json`. |
 
 ### `extract`
 
-Extracts a raw character sheet into `strip.png` and `telemetry.json`.
+Extracts a raw character sheet into `strip.png` and `telemetry.json`. Automatically detects native transparent RGBA sheets (`backgroundMode: 'alpha'`), falling back to chroma-key removal (`backgroundMode: 'magenta'`) for `#FF00FF` sheets. `telemetry.json` includes `leak_pct`, `var_score`, `floatingFootAlert`, `backgroundMode`, and `lowPitchAlert`.
 
 ```bash
 pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]
@@ -69,7 +77,7 @@ pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [
 | `--out <dir>` | Required | Output directory for `strip.png` and `telemetry.json`. |
 | `--preserve-air-lift` | `false` | Samples each frame inside its own vertical bounding box before a clamped post-sample shift. |
 | `--auto-pitch` | `false` | Enables automatic pitch adjustment. |
-| `--dir <dir>` | `R` | Direction code from the profile or legacy `R`, `S`, `E`, `N`. |
+| `--dir <dir>` | `R` | Direction code from the profile, or compatibility aliases `R`, `S`, `E`, `N`. |
 
 ### `rig compile`
 
@@ -133,6 +141,39 @@ pxs-gen rig starter --id <rigId> --out <file-or-dir> [--with-vfx]
 ```
 
 `--list` cannot be combined with `--id`, `--out`, or `--with-vfx`. When `--out` ends in `.json` or `.pxsrig`, it writes directly to that file; otherwise it writes `<out>/rig.json`.
+
+### `modular`
+
+Builds zero-AI `64×64` character bundles locally from modular recipes, parts, animations, and palettes. The built-in library ships 2 recipes (`base_female`, `base_male`), 28 animations, 7 body parts, 14 VFX parts, and 2 palettes (`crimson_valkyrie`, `dungeon_knight`).
+
+```bash
+pxs-gen modular list [--assets-dir <dir>]
+pxs-gen modular compile --recipe <id|path.json> [--assets-dir <dir>] [--id <charId>] [--palette <id>] [--actions <a,b,c>] [--outfit-id <id>] [--outfit-label <label>] [--hide-equipment] --out <file.pxsrig>
+```
+
+#### `modular list`
+
+Lists available modular assets. Passing `--assets-dir <dir>` overlays custom JSON assets from `<dir>/{palettes,animations,recipes,parts/body,parts/equipment,parts/vfx}` on top of the built-in library.
+
+Stdout reports `{ pipeline: "modular-64", recipes, animations, palettes, parts: { body, equipment, vfx } }`. Each entry in `recipes` contains `{ id, name, cell, groundY, paletteId, animations }`.
+
+#### `modular compile`
+
+Compiles a built-in recipe ID or a JSON file (either a bare `CharacterRecipe` or a bundle object with `{ recipe, palettes?, parts?, animations? }`) into a `pxs-rig-character/1` bundle.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--recipe <id\|path.json>` | Required | Built-in recipe ID (`base_female`, `base_male`) or path to a recipe JSON file. |
+| `--assets-dir <dir>` | Built-in only | Optional external modular-assets directory merged over the built-in database. |
+| `--id <charId>` | Recipe ID | Overrides the output bundle `id`. |
+| `--palette <id>` | Recipe palette | Overrides `recipe.paletteId` (must exist in the merged palette registry). |
+| `--actions <a,b,c>` | Recipe animations | Comma-separated animation ID filter. |
+| `--outfit-id <id>` | None | Registers the compiled sprites under a named outfit ID. |
+| `--outfit-label <label>` | None | Display label for `--outfit-id`. |
+| `--hide-equipment` | `false` | Omits equipment layers during compilation. |
+| `--out <file.pxsrig>` | Required | Destination bundle path. Parent directories are created automatically. |
+
+Stdout reports `{ pipeline: "modular-64", id, profile, out, bytes, actions, directions, paletteId, defaultOutfit, maxLeakPct, floatingFootAlerts }`.
 
 ### `export`
 

@@ -7,7 +7,7 @@
 安装前确认满足以下条件。
 
 - Node.js `>= 22.18.0`。
-- 如需生成自定义角色，环境需具备 AGY 内置的 `image-generator` 提供方。只使用 `pxs-use` 接入已有角色包时，不需要图像提供方或 API Key。
+- 如需生成自定义角色，环境需具备 AGY 内置的 `image-generator` 提供方（原生透明 RGBA PNG 输出，无需配置 API Key）。只使用 `pxs-use` 接入已有角色包或使用零生图 `modular` 管线时，不需要图像提供方。
 
 使用 `agy` CLI 安装该单仓插件。
 
@@ -29,7 +29,7 @@ Create a side-scroller pixel character and integrate it into my game page
 
 | 技能 | 适用场景 |
 | --- | --- |
-| `pxs-create` | 从一句描述完成自定义角色生成并接入项目，也可分步执行 CLI（`ref`、`rig pack`、`rig pack --base`、`rig stats`/`transcode`，以及可选的 `layered` `extract` + `rig compile`）。 |
+| `pxs-create` | 从一句描述完成自定义角色生成并接入项目，也可分步执行 CLI（默认 `--background transparent` 的 `ref`、`rig pack`、`rig pack --base`、`rig stats`/`transcode`、零生图 `modular` 配方、无损 `base-dress` 叠层，以及可选的 `layered` `extract` + `rig compile`）。 |
 | `pxs-use` | 把已有 `rig.json`、`.rig.json`、`.pxsrig` 或零生图内置模板接入 HTML、React、Next.js、Vue、Node.js、Phaser、PixiJS 或游戏循环。 |
 | `pxs-action-create` | 编写自定义 `pxs-action/1` 关键帧规格，并通过 `rig pack` 或 `rig compile` 合并。 |
 | `pxs-character-export` | 将角色包导出为索引 PNG、LUT、精灵图集、GIF、帧序列、Aseprite、TexturePacker、Godot、清单或 ZIP 归档。 |
@@ -53,7 +53,7 @@ Create a side-scroller pixel character and integrate it into my game page
 
 ### 内嵌预览卡片（`pxs_preview_rig`）
 
-内嵌卡片高度为 `346px`，不包含 `vfx-bank.json`，默认保持界面简洁。
+内嵌卡片高度为 `346px`，不包含 `vfx-bank.json` 和 GIF89a 编码器，默认保持界面简洁。
 
 ![深色中文内嵌预览卡片](../assets/studio-inline-card-zh.png)
 
@@ -79,13 +79,18 @@ Create a side-scroller pixel character and integrate it into my game page
 
 ![深色中文空间画布工作台展示 heroic_128_pilot 圣骑士铠甲、外观面板与公共特效库](../assets/studio-workbench-vfx-zh.png)
 
+- 按 `P` 或点击舞台 HUD 上的「操控关 (P)」/「操控 (P)」按钮进入操控模式。舞台按需显示最多 6 组可点击按键提示：`A/D`「移动」（`>= 4` 方向角色同时支持 `W`/`S`）、`Shift`「疾跑」（持续 `>= 260 ms` 松开可触发 `skid`）、`J`「攻击」（支持连击与舞台左键点击）、`Space`「翻滚」（`Space` 或 `L`）、`W/K`「跳跃」（`K`，侧视角色也可用 `W`）和 `Ctrl`「防御」（按住 `Ctrl` 或舞台右键按住）。
 - 支持 `1x` 至 `6x` 缩放，以及「暗房背景」「暖纸草稿背景」和「透明棋盘格」切换（快捷键 `B`）。
 - 左下角提供动作菜单和 8 方向罗盘。
 - 底部播放栏支持 `0.25x`、`0.5x`、`1x`、`1.5x`、`2x` 播放倍速、循环播放开关和拖拽搓帧时间轴。
 - 右侧工具栏提供「公共特效库」抽屉（19 个叠加特效，支持挂点、层级、触发帧、`dx` 和 `dy` 控制）和「组件微调」抽屉（目标组件选择、`±32px` 微调、「后层」或「前层」切换、`1px 外描边` 预设「自适应深色」「炭黑」「深褐」「浅粉笔色」以及 `hairLayers` 状态提示）。
 - 点击「公共特效库」或「组件微调」抽屉内的「保存」按钮，可通过 `pxs_save_rig_overrides` 将 `slotOverrides` 直接写回工作区角色文件，并携带 `pxs_read_rig` 返回的 `expectedSha256`。内置示例（`builtin:<id>`）为只读，「保存」保持禁用。
 - 如果文件在保存前已被磁盘上的其他修改更新，`pxs_save_rig_overrides` 不会修改磁盘，而是返回携带 `currentSha256` 的 `CONFLICT`，工作台会显示冲突提示并提供「重新加载」。
-- 支持「洋葱皮」、「审片辅助」叠加层（挂点引线标注、`≥4×` 像素网格和基准线），以及导出 `1x`、`2x`、`4x` PNG 条带。
+- 支持「洋葱皮」、「审片辅助」叠加层（挂点引线标注、`≥4×` 像素网格和基准线），以及在「导出 PNG 与透明 GIF」抽屉中导出 `1x`、`2x`（默认）或 `4x` 的「PNG 条带」或「透明 GIF」（动态 `GIF89a`，保留透明背景、帧时长、循环模式、`1px` 外描边预设和水平翻转状态）。
+
+| 操控模式（`P` / 舞台 HUD） | 透明 GIF89a 与 PNG 导出 |
+| --- | --- |
+| ![深色中文空间画布工作台开启操控模式并显示舞台按键提示栏](../assets/studio-play-mode-zh.png) | ![深色中文工作台导出抽屉选择透明 GIF 并显示 2 倍缩放预览](../assets/studio-export-gif-zh.png) |
 
 | 洋葱皮与审片辅助叠加层 | `quad_pet_64_shiba` 组件微调与 8 方向罗盘 |
 | --- | --- |
@@ -93,7 +98,7 @@ Create a side-scroller pixel character and integrate it into my game page
 
 ### `.pxsrig` 文件查看器（`pxs_view_rig_file`）
 
-在 AGY Desktop App 中双击 `.pxsrig` 文件会打开 `pxs_view_rig_file`。它复用空间画布工作台，并通过 `resources/write` 直接保存具名 `defaultOutfit` 与 `slotOverrides`。
+在 AGY Desktop App 中双击 `.pxsrig` 文件会打开 `pxs_view_rig_file`。它复用空间画布工作台（包含操控模式与透明动态 GIF89a 导出），并通过 `resources/write` 直接保存具名 `defaultOutfit` 与 `slotOverrides`。
 
 ![深色中文文件查看器展示 heroic_128_pilot.pxsrig 与 8 方向罗盘](../assets/studio-file-viewer-zh.png)
 
@@ -112,7 +117,10 @@ Create a side-scroller pixel character and integrate it into my game page
 - 限制文件大小上限，单角色 `pxs-slot-overrides/1` 文件为 `64 KiB`，多角色 `pxs-slot-overrides-store/1` 文件（传入 `rigId`）为 `1 MiB`，`pxs-rig-character/1` 角色包为 `10 MiB`。
 - 在重新校验 `realpath` 后以 `O_NOFOLLOW` 打开文件。当 `expectedSha256` 不匹配时，不修改磁盘，直接返回 `{ ok: false, error: { code: "CONFLICT", currentSha256 } }`。
 
-所有 MCP App 视图都支持快捷键：`Space`（播放或暂停）、`ArrowLeft` 与 `ArrowRight`（逐帧）、`F`（水平翻转）、`B`（切换背景）、`Esc`（关闭浮层），以及在「组件微调」中使用方向键微调。
+### 快捷键
+
+- 通用视图：`Space`（播放或暂停）、`ArrowLeft` 与 `ArrowRight`（逐帧）、`F`（水平翻转）、`B`（切换背景）、`Esc`（关闭浮层），以及在「组件微调」中使用方向键微调。
+- 工作台操控模式：`P` 开关操控模式。开启后，`A`/`D` 或 `ArrowLeft`/`ArrowRight` 移动（`>= 4` 方向角色同时支持 `W`/`S` 或 `ArrowUp`/`ArrowDown`），`Shift` 疾跑，`J` 或左键点击攻击，`Space` 或 `L` 翻滚，`K`（侧视角色也可用 `W`/`ArrowUp`）跳跃，`Ctrl` 或右键按住防御。
 
 ## 使用 CLI 回退
 
