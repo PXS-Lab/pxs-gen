@@ -253,7 +253,7 @@ export function createPlayController(opts: PlayControllerOptions): PlayControlle
       if (!ev || ev.metaKey || ev.altKey || opts.isBlocked()) return false;
       const c = norm(ev);
       if (c === 'p' && !ev.ctrlKey && !ev.repeat) { ev.preventDefault?.(); setEnabled(!enabled); return true; }
-      if (!enabled || !c || !'adwshc jkl'.includes(c)) return false;
+      if (!enabled || !c || (ev.ctrlKey && !(ev.code || ev.key || '').startsWith('Control')) || !'adwshc jkl'.includes(c)) return false;
       ev.preventDefault?.();
       down.add(c);
       if (!ev.repeat) {

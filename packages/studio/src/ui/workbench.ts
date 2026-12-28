@@ -947,6 +947,7 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     clearRig: () => {
       if (player) { player.pause(); player.stop(); }
       rig = null; dragging = false; scrubbing = false; exportOpen = false; actionMenuOpen = false;
+      playCtrl.setEnabled(false, true);
       stopVfxAnim();
       stopExpAnim();
       if (expModal) expModal.hidden = true;
