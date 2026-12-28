@@ -1,0 +1,60 @@
+{
+  "id": "attack_heavy_spin",
+  "uid": "AN-026",
+  "name": "Warhammer Whirlwind Spin",
+  "loop": true,
+  "frames": [
+    {
+      "durationMs": 55,
+      "layers": {
+        "legs": { "dx": 1, "variant": "strike" },
+        "torso": { "dx": 1, "dy": 0 },
+        "bust": { "dx": 1, "dy": 0, "variant": "strike" },
+        "head": { "dx": 1, "dy": 0 },
+        "arms": { "dx": 1, "dy": 0, "variant": "strike" },
+        "weapon": { "dx": 2, "dy": 0, "variant": "strike" },
+        "offhand": { "dx": 0, "dy": 0 },
+        "cape": { "dx": 1, "variant": "strike" }
+      }
+    },
+    {
+      "durationMs": 55,
+      "layers": {
+        "legs": { "dx": 0, "variant": "walk_a" },
+        "torso": { "dx": 0, "dy": 1 },
+        "bust": { "dx": 0, "dy": 1, "variant": "follow" },
+        "head": { "dx": 0, "dy": 1 },
+        "arms": { "dx": 0, "dy": 1, "variant": "follow" },
+        "weapon": { "dx": 1, "dy": 1, "variant": "follow" },
+        "offhand": { "dx": 0, "dy": 1 },
+        "cape": { "dx": 0, "dy": 1, "variant": "strike" }
+      }
+    },
+    {
+      "durationMs": 55,
+      "layers": {
+        "legs": { "dx": -1, "variant": "pass_a" },
+        "torso": { "dx": -1, "dy": 0 },
+        "bust": { "dx": -1, "dy": 0, "variant": "default" },
+        "head": { "dx": -1, "dy": 0 },
+        "arms": { "dx": -1, "dy": 0, "variant": "windup" },
+        "weapon": { "dx": -2, "dy": 0, "variant": "back_swing" },
+        "offhand": { "dx": -1, "dy": 0 },
+        "cape": { "dx": -1, "variant": "walk_a" }
+      }
+    },
+    {
+      "durationMs": 55,
+      "layers": {
+        "legs": { "dx": 0, "variant": "walk_b" },
+        "torso": { "dx": 0, "dy": -1 },
+        "bust": { "dx": 0, "dy": -1, "variant": "default" },
+        "head": { "dx": 0, "dy": -1 },
+        "arms": { "dx": 0, "dy": -1, "variant": "windup" },
+        "weapon": { "dx": 0, "dy": -2, "variant": "windup" },
+        "offhand": { "dx": 0, "dy": -1 },
+        "cape": { "dx": 0, "dy": -1, "variant": "walk_b" }
+      }
+    }
+  ]
+}

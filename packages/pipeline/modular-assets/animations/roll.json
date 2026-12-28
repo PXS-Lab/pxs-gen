@@ -1,0 +1,227 @@
+{
+  "id": "roll",
+  "uid": "AN-015",
+  "name": "Tactical Roll",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 40,
+      "layers": {
+        "legs": {
+          "dy": 0,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": 1,
+          "dy": 4
+        },
+        "bust": {
+          "dx": 1,
+          "dy": 4
+        },
+        "head": {
+          "dx": 2,
+          "dy": 6
+        },
+        "arms": {
+          "dx": 1,
+          "dy": 4,
+          "variant": "windup"
+        },
+        "weapon": {
+          "hidden": true
+        },
+        "offhand": {
+          "hidden": true
+        },
+        "cape": {
+          "dx": -1,
+          "dy": 2,
+          "variant": "strike"
+        }
+      }
+    },
+    {
+      "durationMs": 48,
+      "layers": {
+        "cape": {
+          "hidden": true
+        },
+        "legs": {
+          "hidden": true
+        },
+        "torso": {
+          "hidden": true
+        },
+        "bust": {
+          "hidden": true
+        },
+        "arms": {
+          "hidden": true
+        },
+        "head": {
+          "hidden": true
+        },
+        "weapon": {
+          "hidden": true
+        },
+        "offhand": {
+          "hidden": true
+        },
+        "vfx": {
+          "dx": -6,
+          "dy": 4,
+          "partOverride": "vfx_roll_ball",
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 48,
+      "layers": {
+        "cape": {
+          "hidden": true
+        },
+        "legs": {
+          "hidden": true
+        },
+        "torso": {
+          "hidden": true
+        },
+        "bust": {
+          "hidden": true
+        },
+        "arms": {
+          "hidden": true
+        },
+        "head": {
+          "hidden": true
+        },
+        "weapon": {
+          "hidden": true
+        },
+        "offhand": {
+          "hidden": true
+        },
+        "vfx": {
+          "dx": -5,
+          "dy": 2,
+          "partOverride": "vfx_roll_ball",
+          "variant": "pass_a"
+        }
+      }
+    },
+    {
+      "durationMs": 48,
+      "layers": {
+        "cape": {
+          "hidden": true
+        },
+        "legs": {
+          "hidden": true
+        },
+        "torso": {
+          "hidden": true
+        },
+        "bust": {
+          "hidden": true
+        },
+        "arms": {
+          "hidden": true
+        },
+        "head": {
+          "hidden": true
+        },
+        "weapon": {
+          "hidden": true
+        },
+        "offhand": {
+          "hidden": true
+        },
+        "vfx": {
+          "dx": -5,
+          "dy": 2,
+          "partOverride": "vfx_roll_ball",
+          "variant": "walk_b"
+        }
+      }
+    },
+    {
+      "durationMs": 48,
+      "layers": {
+        "cape": {
+          "hidden": true
+        },
+        "legs": {
+          "hidden": true
+        },
+        "torso": {
+          "hidden": true
+        },
+        "bust": {
+          "hidden": true
+        },
+        "arms": {
+          "hidden": true
+        },
+        "head": {
+          "hidden": true
+        },
+        "weapon": {
+          "hidden": true
+        },
+        "offhand": {
+          "hidden": true
+        },
+        "vfx": {
+          "dx": -6,
+          "dy": 4,
+          "partOverride": "vfx_roll_ball",
+          "variant": "pass_b"
+        }
+      }
+    },
+    {
+      "durationMs": 68,
+      "layers": {
+        "legs": {
+          "dx": 1,
+          "dy": 0,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": 1,
+          "dy": 1
+        },
+        "bust": {
+          "dx": 1,
+          "dy": 1,
+          "variant": "follow"
+        },
+        "head": {
+          "dx": 2,
+          "dy": 1
+        },
+        "arms": {
+          "dx": 1,
+          "dy": 1,
+          "variant": "follow"
+        },
+        "weapon": {
+          "dx": 1,
+          "dy": 1,
+          "variant": "follow"
+        },
+        "offhand": {
+          "dx": 1,
+          "dy": 1
+        },
+        "cape": {
+          "dx": -2,
+          "dy": -1,
+          "variant": "strike"
+        }
+      }
+    }
+  ]
+}

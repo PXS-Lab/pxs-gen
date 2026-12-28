@@ -1,0 +1,91 @@
+{
+  "id": "body_legs_human",
+  "uid": "BL-001",
+  "name": "Human Bare Legs",
+  "category": "body_legs",
+  "role": "body",
+  "anchor": {
+    "x": 7,
+    "y": 1
+  },
+  "grid": [
+    "...sSS#s#SS...",
+    "...sSSs#sSS...",
+    "...sSSs.sSS...",
+    "...sSSs.sSS...",
+    "...sSws.sSw...",
+    "...ssss.sss..."
+  ],
+  "variants": {
+    "walk_a": {
+      "anchor": {
+        "x": 7,
+        "y": 1
+      },
+      "grid": [
+        "...sSS#s#SS...",
+        "...sSSs#sSS...",
+        "...ssSs.sSS...",
+        "...sss..sSS...",
+        "........sSw...",
+        "........sss..."
+      ]
+    },
+    "pass_a": {
+      "anchor": {
+        "x": 7,
+        "y": 1
+      },
+      "grid": [
+        "...sSSssSSS...",
+        "...sSSs#sSS...",
+        "...sSSs.sSS...",
+        "...sSws.sSS...",
+        "...ssss.sSs...",
+        "........sss..."
+      ]
+    },
+    "walk_b": {
+      "anchor": {
+        "x": 7,
+        "y": 1
+      },
+      "grid": [
+        "...sSS#s#SS...",
+        "...sSSs#sSS...",
+        "...sSSs.ssS...",
+        "...sSSs.sss...",
+        "...sSws.......",
+        "...ssss......."
+      ]
+    },
+    "pass_b": {
+      "anchor": {
+        "x": 7,
+        "y": 1
+      },
+      "grid": [
+        "...sSSssSSS...",
+        "...sSSs#sSS...",
+        "...sSSs.sSS...",
+        "...sSSs.sSw...",
+        "...sSss.sss...",
+        "...ssss......."
+      ]
+    },
+    "strike": {
+      "anchor": {
+        "x": 7,
+        "y": 1
+      },
+      "grid": [
+        "...sSSssSSS...",
+        "...sSSs.sSS...",
+        "..sSSs...sSS..",
+        "..sSSs...sSS..",
+        "..sSws...sSw..",
+        "..ssss...sss.."
+      ]
+    }
+  }
+}

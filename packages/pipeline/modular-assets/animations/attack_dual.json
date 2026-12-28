@@ -1,0 +1,225 @@
+{
+  "id": "attack_dual",
+  "uid": "AN-009",
+  "name": "Twin Flurry",
+  "loop": true,
+  "frames": [
+    {
+      "durationMs": 85,
+      "layers": {
+        "legs": {
+          "dx": -1,
+          "variant": "default"
+        },
+        "torso": {
+          "dx": -1,
+          "dy": 0
+        },
+        "bust": {
+          "dx": -1,
+          "dy": 0,
+          "variant": "default"
+        },
+        "head": {
+          "dx": -1,
+          "dy": 0
+        },
+        "arms": {
+          "dx": -1,
+          "dy": 0,
+          "variant": "windup"
+        },
+        "weapon": {
+          "dx": -1,
+          "dy": 0,
+          "variant": "windup"
+        },
+        "cape": {
+          "dx": -1,
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 70,
+      "layers": {
+        "legs": {
+          "dx": 2,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": 2,
+          "dy": 0
+        },
+        "bust": {
+          "dx": 2,
+          "dy": 0,
+          "variant": "strike"
+        },
+        "head": {
+          "dx": 2,
+          "dy": 0
+        },
+        "arms": {
+          "dx": 2,
+          "dy": 0,
+          "variant": "strike"
+        },
+        "weapon": {
+          "dx": 2,
+          "dy": -1,
+          "variant": "strike"
+        },
+        "cape": {
+          "dx": 1,
+          "variant": "strike"
+        }
+      }
+    },
+    {
+      "durationMs": 75,
+      "layers": {
+        "legs": {
+          "dx": 2,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": 2,
+          "dy": 0
+        },
+        "bust": {
+          "dx": 2,
+          "dy": 0,
+          "variant": "follow"
+        },
+        "head": {
+          "dx": 2,
+          "dy": 0
+        },
+        "arms": {
+          "dx": 2,
+          "dy": 0,
+          "variant": "follow"
+        },
+        "weapon": {
+          "dx": 2,
+          "dy": 0,
+          "variant": "follow"
+        },
+        "cape": {
+          "dx": 1,
+          "variant": "strike"
+        }
+      }
+    },
+    {
+      "durationMs": 85,
+      "layers": {
+        "legs": {
+          "dx": 2,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": 2,
+          "dy": 1
+        },
+        "bust": {
+          "dx": 2,
+          "dy": 1,
+          "variant": "follow"
+        },
+        "head": {
+          "dx": 2,
+          "dy": 1
+        },
+        "arms": {
+          "dx": 2,
+          "dy": 1,
+          "variant": "follow"
+        },
+        "weapon": {
+          "dx": 2,
+          "dy": 1,
+          "variant": "follow"
+        },
+        "cape": {
+          "dx": 1,
+          "dy": 1,
+          "variant": "walk_b"
+        }
+      }
+    },
+    {
+      "durationMs": 95,
+      "layers": {
+        "legs": {
+          "dx": 1,
+          "variant": "default"
+        },
+        "torso": {
+          "dx": 1,
+          "dy": 0
+        },
+        "bust": {
+          "dx": 1,
+          "dy": 0,
+          "variant": "default"
+        },
+        "head": {
+          "dx": 1,
+          "dy": 0
+        },
+        "arms": {
+          "dx": 1,
+          "dy": 0,
+          "variant": "default"
+        },
+        "weapon": {
+          "dx": 1,
+          "dy": 0,
+          "variant": "default"
+        },
+        "cape": {
+          "dx": 1,
+          "variant": "walk_b"
+        }
+      }
+    },
+    {
+      "durationMs": 120,
+      "layers": {
+        "legs": {
+          "dx": 0,
+          "variant": "default"
+        },
+        "torso": {
+          "dx": 0,
+          "dy": 0
+        },
+        "bust": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "default"
+        },
+        "head": {
+          "dx": 0,
+          "dy": 0
+        },
+        "arms": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "default"
+        },
+        "weapon": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "default"
+        },
+        "cape": {
+          "dx": 0,
+          "variant": "default"
+        }
+      }
+    }
+  ]
+}

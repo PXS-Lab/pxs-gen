@@ -2,6 +2,7 @@ import { canonicalStringify } from '@pxs-gen/pipeline';
 
 import { runExtract } from './extract.ts';
 import { parseExportArgs, runExport } from './export.ts';
+import { runModular } from './modular.ts';
 import { runPreview } from './preview.ts';
 import { runRef } from './ref.ts';
 import { runRig } from './rig.ts';
@@ -23,6 +24,8 @@ const USAGE = [
   '       pxs-gen rig vfx-bank --out <file.json>',
   '       pxs-gen rig starter --list',
   '       pxs-gen rig starter --id <rigId> --out <file-or-dir> [--with-vfx]',
+  '       pxs-gen modular list [--assets-dir <dir>]',
+  '       pxs-gen modular compile --recipe <id|path.json> [--assets-dir <dir>] [--id <charId>] [--palette <id>] [--actions <a,b,c>] [--outfit-id <id>] [--outfit-label <label>] [--hide-equipment] --out <file.pxsrig>',
   '       pxs-gen export <dir|rig.json> --out <dir> [...]',
 ].join('\n');
 
@@ -40,6 +43,8 @@ export async function main(args: readonly string[] = process.argv.slice(2), opti
       output = await runExtract(args.slice(1));
     } else if (command === 'rig') {
       output = await runRig(args.slice(1));
+    } else if (command === 'modular') {
+      output = await runModular(args.slice(1));
     } else if (command === 'export') {
       const result = await runExport(parseExportArgs(args.slice(1)));
       output = { result: result.manifest, exitCode: 0 };

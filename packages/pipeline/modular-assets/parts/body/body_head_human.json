@@ -1,0 +1,23 @@
+{
+  "id": "body_head_human",
+  "uid": "BH-003",
+  "name": "Human Face",
+  "category": "body_head",
+  "role": "body",
+  "anchor": {
+    "x": 6,
+    "y": 7
+  },
+  "grid": [
+    "..wwwSSSSS..",
+    ".swSSSSSSSS.",
+    ".sSSSSSSSSS.",
+    ".sSSSSSSSSS.",
+    ".sSSSSSSSSS.",
+    ".sSSSS#SS#S.",
+    ".sSSSS#SS#S.",
+    ".sSSSSSSSSS.",
+    "..ssssssss..",
+    "............"
+  ]
+}

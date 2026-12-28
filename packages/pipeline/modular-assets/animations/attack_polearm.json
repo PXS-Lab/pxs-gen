@@ -1,0 +1,208 @@
+{
+  "id": "attack_polearm",
+  "uid": "AN-008",
+  "name": "Lance Thrust",
+  "loop": true,
+  "frames": [
+    {
+      "durationMs": 125,
+      "layers": {
+        "legs": {
+          "dx": -3,
+          "variant": "default"
+        },
+        "torso": {
+          "dx": -3,
+          "dy": 0
+        },
+        "bust": {
+          "dx": -3,
+          "dy": 0,
+          "variant": "default"
+        },
+        "head": {
+          "dx": -3,
+          "dy": 0
+        },
+        "arms": {
+          "dx": -3,
+          "dy": 0,
+          "variant": "walk_a"
+        },
+        "weapon": {
+          "dx": -3,
+          "dy": -1,
+          "variant": "windup"
+        },
+        "offhand": {
+          "dx": -3,
+          "dy": 0
+        },
+        "cape": {
+          "dx": -3,
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 80,
+      "layers": {
+        "legs": {
+          "dx": 3,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": 3,
+          "dy": 0
+        },
+        "bust": {
+          "dx": 3,
+          "dy": 0,
+          "variant": "strike"
+        },
+        "head": {
+          "dx": 3,
+          "dy": 0
+        },
+        "arms": {
+          "dx": 3,
+          "dy": 0,
+          "variant": "strike"
+        },
+        "weapon": {
+          "dx": 4,
+          "dy": -1,
+          "variant": "strike"
+        },
+        "offhand": {
+          "dx": 1,
+          "dy": 0
+        },
+        "cape": {
+          "dx": 0,
+          "variant": "strike"
+        }
+      }
+    },
+    {
+      "durationMs": 85,
+      "layers": {
+        "legs": {
+          "dx": 2,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": 2,
+          "dy": 0
+        },
+        "bust": {
+          "dx": 2,
+          "dy": 0,
+          "variant": "strike"
+        },
+        "head": {
+          "dx": 2,
+          "dy": 0
+        },
+        "arms": {
+          "dx": 2,
+          "dy": 0,
+          "variant": "strike"
+        },
+        "weapon": {
+          "dx": 3,
+          "dy": -1,
+          "variant": "follow"
+        },
+        "offhand": {
+          "dx": 0,
+          "dy": 0
+        },
+        "cape": {
+          "dx": 0,
+          "variant": "strike"
+        }
+      }
+    },
+    {
+      "durationMs": 105,
+      "layers": {
+        "legs": {
+          "dx": 0,
+          "variant": "default"
+        },
+        "torso": {
+          "dx": 0,
+          "dy": 0
+        },
+        "bust": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "default"
+        },
+        "head": {
+          "dx": 0,
+          "dy": 0
+        },
+        "arms": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "walk_a"
+        },
+        "weapon": {
+          "dx": 0,
+          "dy": -1,
+          "variant": "windup"
+        },
+        "offhand": {
+          "dx": 0,
+          "dy": 0
+        },
+        "cape": {
+          "dx": 0,
+          "variant": "walk_b"
+        }
+      }
+    },
+    {
+      "durationMs": 130,
+      "layers": {
+        "legs": {
+          "dx": 0,
+          "variant": "default"
+        },
+        "torso": {
+          "dx": 0,
+          "dy": 0
+        },
+        "bust": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "default"
+        },
+        "head": {
+          "dx": 0,
+          "dy": 0
+        },
+        "arms": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "default"
+        },
+        "weapon": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "default"
+        },
+        "offhand": {
+          "dx": 0,
+          "dy": 0
+        },
+        "cape": {
+          "dx": 0,
+          "variant": "default"
+        }
+      }
+    }
+  ]
+}

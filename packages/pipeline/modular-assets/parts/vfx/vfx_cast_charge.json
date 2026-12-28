@@ -1,0 +1,25 @@
+{
+  "id": "vfx_cast_charge",
+  "uid": "FX-005",
+  "name": "Arcane Charge Star",
+  "category": "vfx",
+  "role": "vfx",
+  "noOutline": true,
+  "anchor": {
+    "x": 5,
+    "y": 5
+  },
+  "grid": [
+    ".....Z.....",
+    ".....V.....",
+    "..v..Z..v..",
+    "...V.Z.V...",
+    "....ZZZ....",
+    "ZVZZZ.ZZZVZ",
+    "....ZZZ....",
+    "...V.Z.V...",
+    "..v..Z..v..",
+    ".....V.....",
+    ".....Z....."
+  ]
+}

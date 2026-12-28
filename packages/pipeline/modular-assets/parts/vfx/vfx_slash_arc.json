@@ -1,0 +1,30 @@
+{
+  "id": "vfx_slash_arc",
+  "uid": "FX-002",
+  "name": "Crescent Slash Arc",
+  "category": "vfx",
+  "role": "vfx",
+  "noOutline": true,
+  "anchor": {
+    "x": 2,
+    "y": 9
+  },
+  "grid": [
+    "....vVV........",
+    "......vVVZZ....",
+    "........vVVZZ..",
+    ".........vVVZZZ",
+    "..........VVZZZ",
+    "..........VVZZZ",
+    "..........VVZZZ",
+    "..........VVZZZ",
+    ".........vVVZZZ",
+    ".........vVVZZZ",
+    "........vVVZZZ.",
+    ".......vVVZZZ..",
+    ".....vvVVZZZ...",
+    "...vvVVVZZ.....",
+    ".vVVVZZ........",
+    "vVZZ..........."
+  ]
+}

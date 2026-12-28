@@ -1,0 +1,23 @@
+{
+  "id": "vfx_punch_burst",
+  "uid": "FX-007",
+  "name": "Quick Punch Impact",
+  "category": "vfx",
+  "role": "vfx",
+  "noOutline": true,
+  "anchor": {
+    "x": 0,
+    "y": 4
+  },
+  "grid": [
+    "...vV....",
+    "....VZ...",
+    ".vV..ZZ..",
+    "..V...ZZ.",
+    "..Z...ZZZ",
+    "..V...ZZ.",
+    ".vV..ZZ..",
+    "....VZ...",
+    "...vV...."
+  ]
+}

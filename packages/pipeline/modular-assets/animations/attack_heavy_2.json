@@ -1,0 +1,73 @@
+{
+  "id": "attack_heavy_2",
+  "uid": "AN-025",
+  "name": "Warhammer Overhead Ground Slam",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 130,
+      "layers": {
+        "legs": { "dx": -1, "variant": "default" },
+        "torso": { "dx": 0, "dy": -1 },
+        "bust": { "dx": 0, "dy": -1, "variant": "default" },
+        "head": { "dx": 0, "dy": -1 },
+        "arms": { "dx": 0, "dy": -2, "variant": "windup" },
+        "weapon": { "dx": 0, "dy": -4, "variant": "windup" },
+        "offhand": { "dx": 0, "dy": -1 },
+        "cape": { "dx": -1, "dy": -1, "variant": "walk_a" }
+      }
+    },
+    {
+      "durationMs": 150,
+      "layers": {
+        "legs": { "dx": -1, "variant": "default" },
+        "torso": { "dx": -1, "dy": -2 },
+        "bust": { "dx": -1, "dy": -2, "variant": "default" },
+        "head": { "dx": -1, "dy": -2 },
+        "arms": { "dx": -1, "dy": -3, "variant": "windup" },
+        "weapon": { "dx": -1, "dy": -5, "variant": "windup" },
+        "offhand": { "dx": -1, "dy": -2 },
+        "cape": { "dx": -1, "dy": -2, "variant": "walk_a" }
+      }
+    },
+    {
+      "durationMs": 95,
+      "layers": {
+        "legs": { "dx": 2, "variant": "strike" },
+        "torso": { "dx": 3, "dy": 2 },
+        "bust": { "dx": 3, "dy": 2, "variant": "strike" },
+        "head": { "dx": 3, "dy": 2 },
+        "arms": { "dx": 3, "dy": 2, "variant": "follow" },
+        "weapon": { "dx": 4, "dy": 3, "variant": "follow" },
+        "offhand": { "dx": 1, "dy": 2 },
+        "cape": { "dx": 2, "dy": 1, "variant": "strike" }
+      }
+    },
+    {
+      "durationMs": 135,
+      "layers": {
+        "legs": { "dx": 2, "variant": "strike" },
+        "torso": { "dx": 2, "dy": 2 },
+        "bust": { "dx": 2, "dy": 2, "variant": "follow" },
+        "head": { "dx": 2, "dy": 2 },
+        "arms": { "dx": 2, "dy": 2, "variant": "follow" },
+        "weapon": { "dx": 3, "dy": 3, "variant": "follow" },
+        "offhand": { "dx": 1, "dy": 2 },
+        "cape": { "dx": 1, "dy": 1, "variant": "strike" }
+      }
+    },
+    {
+      "durationMs": 130,
+      "layers": {
+        "legs": { "dx": 1, "variant": "default" },
+        "torso": { "dx": 1, "dy": 0 },
+        "bust": { "dx": 1, "dy": 0, "variant": "default" },
+        "head": { "dx": 1, "dy": 0 },
+        "arms": { "dx": 1, "dy": 0, "variant": "default" },
+        "weapon": { "dx": 1, "dy": 0, "variant": "default" },
+        "offhand": { "dx": 1, "dy": 0 },
+        "cape": { "dx": 0, "variant": "default" }
+      }
+    }
+  ]
+}

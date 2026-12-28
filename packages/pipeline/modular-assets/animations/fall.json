@@ -1,0 +1,76 @@
+{
+  "id": "fall",
+  "uid": "AN-011",
+  "name": "Air Fall",
+  "loop": true,
+  "frames": [
+    {
+      "durationMs": 140,
+      "layers": {
+        "legs": {
+          "dy": -2,
+          "variant": "walk_b"
+        },
+        "torso": {
+          "dy": -2
+        },
+        "bust": {
+          "dy": -2,
+          "variant": "default"
+        },
+        "head": {
+          "dy": -2
+        },
+        "arms": {
+          "dy": -2,
+          "variant": "follow"
+        },
+        "weapon": {
+          "dy": -2,
+          "variant": "default"
+        },
+        "offhand": {
+          "dy": -2
+        },
+        "cape": {
+          "dy": -4,
+          "variant": "walk_b"
+        }
+      }
+    },
+    {
+      "durationMs": 140,
+      "layers": {
+        "legs": {
+          "dy": -1,
+          "variant": "pass_b"
+        },
+        "torso": {
+          "dy": -1
+        },
+        "bust": {
+          "dy": -1,
+          "variant": "follow"
+        },
+        "head": {
+          "dy": -1
+        },
+        "arms": {
+          "dy": -1,
+          "variant": "follow"
+        },
+        "weapon": {
+          "dy": -1,
+          "variant": "default"
+        },
+        "offhand": {
+          "dy": -1
+        },
+        "cape": {
+          "dy": -3,
+          "variant": "strike"
+        }
+      }
+    }
+  ]
+}

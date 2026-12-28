@@ -1,0 +1,172 @@
+{
+  "id": "death",
+  "uid": "AN-013",
+  "name": "Defeat Collapse",
+  "loop": false,
+  "frames": [
+    {
+      "durationMs": 100,
+      "layers": {
+        "legs": {
+          "dx": -1,
+          "dy": 0,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": -2,
+          "dy": 1
+        },
+        "bust": {
+          "dx": -2,
+          "dy": 1,
+          "variant": "follow"
+        },
+        "head": {
+          "dx": -3,
+          "dy": 1
+        },
+        "arms": {
+          "dx": -2,
+          "dy": 0,
+          "variant": "windup"
+        },
+        "weapon": {
+          "dx": -3,
+          "dy": 1,
+          "variant": "default"
+        },
+        "offhand": {
+          "dx": -2,
+          "dy": 1
+        },
+        "cape": {
+          "dx": -3,
+          "dy": 0,
+          "variant": "strike"
+        }
+      }
+    },
+    {
+      "durationMs": 130,
+      "layers": {
+        "legs": {
+          "dx": 0,
+          "dy": 3,
+          "variant": "strike"
+        },
+        "torso": {
+          "dx": -2,
+          "dy": 3
+        },
+        "bust": {
+          "dx": -2,
+          "dy": 3,
+          "variant": "default"
+        },
+        "head": {
+          "dx": -3,
+          "dy": 4
+        },
+        "arms": {
+          "dx": -2,
+          "dy": 3,
+          "variant": "follow"
+        },
+        "weapon": {
+          "dx": -1,
+          "dy": 4,
+          "variant": "follow"
+        },
+        "offhand": {
+          "dx": -3,
+          "dy": 4
+        },
+        "cape": {
+          "dx": -3,
+          "dy": 3,
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 150,
+      "layers": {
+        "legs": {
+          "hidden": true
+        },
+        "torso": {
+          "dx": -2,
+          "dy": 4
+        },
+        "bust": {
+          "dx": -2,
+          "dy": 4,
+          "variant": "default"
+        },
+        "head": {
+          "dx": -4,
+          "dy": 6
+        },
+        "arms": {
+          "dx": -3,
+          "dy": 5,
+          "variant": "follow"
+        },
+        "weapon": {
+          "dx": 3,
+          "dy": 4,
+          "variant": "follow"
+        },
+        "offhand": {
+          "dx": -5,
+          "dy": 4
+        },
+        "cape": {
+          "dx": -3,
+          "dy": 4,
+          "variant": "strike"
+        }
+      }
+    },
+    {
+      "durationMs": 360,
+      "layers": {
+        "legs": {
+          "hidden": true
+        },
+        "torso": {
+          "dx": -2,
+          "dy": 5
+        },
+        "bust": {
+          "dx": -2,
+          "dy": 5,
+          "variant": "default"
+        },
+        "head": {
+          "dx": -6,
+          "dy": 7
+        },
+        "arms": {
+          "dx": -3,
+          "dy": 6,
+          "variant": "follow"
+        },
+        "weapon": {
+          "dx": 4,
+          "dy": 5,
+          "variant": "follow"
+        },
+        "offhand": {
+          "dx": -6,
+          "dy": 5
+        },
+        "cape": {
+          "dx": -3,
+          "dy": 5,
+          "variant": "strike"
+        }
+      }
+    }
+  ]
+}

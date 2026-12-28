@@ -1,0 +1,29 @@
+{
+  "id": "vfx_heavy_smash",
+  "uid": "FX-003",
+  "name": "Heavy Cleave Impact",
+  "category": "vfx",
+  "role": "vfx",
+  "noOutline": true,
+  "anchor": {
+    "x": 2,
+    "y": 10
+  },
+  "grid": [
+    "..vVVV...........",
+    "....vVVZZ........",
+    "......vVVZZZ.....",
+    ".......vVVZZZZ...",
+    "........VVZZZZZ..",
+    ".........VVZZZZZ.",
+    ".........VVZZZZZ.",
+    ".........VVZZZZZ.",
+    "........VVZZZZZZ.",
+    ".......vVVZZZZZ..",
+    "......vVVZZZZZ...",
+    "....vvVVZZZZ.....",
+    "..vvVVVZZZ...vV..",
+    ".vVVZZ.....vVZZ..",
+    "vZZ.......VVZ...."
+  ]
+}

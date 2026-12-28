@@ -1,0 +1,93 @@
+{
+  "id": "vfx_sprint_legs",
+  "uid": "FX-010",
+  "name": "Cartoon Speed-Legs Wheel",
+  "category": "vfx",
+  "role": "vfx",
+  "noOutline": true,
+  "anchor": {
+    "x": 10,
+    "y": 3
+  },
+  "grid": [
+    "....###WWWWWW###....",
+    "..##WW#mMM#mmWWW##..",
+    ".#WWm.#mMWm#.mMWWW#.",
+    "#WWm...##mMmM..mWWW#",
+    "#Wmm....mMWWm...mmW#",
+    "#WWm..mMmM##...mWWW#",
+    ".#WWWM.#mMWM#.mWWW#.",
+    "..##WWWmm#MMm#WW##..",
+    "....###WWWWWW###...."
+  ],
+  "variants": {
+    "walk_a": {
+      "anchor": {
+        "x": 10,
+        "y": 3
+      },
+      "grid": [
+        "....###WWWWWW###....",
+        "..##WW#mMM#mmWWW##..",
+        ".#WWm.#mMWm#.mMWWW#.",
+        "#WWm...##mMmM..mWWW#",
+        "#Wmm....mMWWm...mmW#",
+        "#WWm..mMmM##...mWWW#",
+        ".#WWWM.#mMWM#.mWWW#.",
+        "..##WWWmm#MMm#WW##..",
+        "....###WWWWWW###...."
+      ]
+    },
+    "pass_a": {
+      "anchor": {
+        "x": 10,
+        "y": 3
+      },
+      "grid": [
+        "....mm########mm....",
+        "..##WWmmm..#mMM#WW..",
+        ".#WWm...mMW#mMWM#W#.",
+        "#WWWmm..mWMmM##..mW#",
+        "WWm.#mM#.mWWm..mmWWW",
+        "#Wm#mMWm#mMWm..mmWW#",
+        ".#W##mm#mM..mMWWW##.",
+        "..##WWWWmm..mmWW##..",
+        "....mm########mm...."
+      ]
+    },
+    "walk_b": {
+      "anchor": {
+        "x": 10,
+        "y": 3
+      },
+      "grid": [
+        "....###WWWWWW###....",
+        "..##WWWmm..mmWWW##..",
+        ".#WW#mMM#mM..mMWWW#.",
+        "#WWm#mMWm#WMm..mWWW#",
+        "#Wmm..##mMWW#mMW#mW#",
+        "#WWm...mMmM##mMM#WW#",
+        ".#WWWM..mM#mM#.mWW#.",
+        "..##WWWmmmmmmWWW##..",
+        "....###WWWWWW###...."
+      ]
+    },
+    "pass_b": {
+      "anchor": {
+        "x": 10,
+        "y": 3
+      },
+      "grid": [
+        "....mm##mMM###mm....",
+        "..##WWm#mMWm#mWW##..",
+        ".#WWm...#mM#mM..mW#.",
+        "WWWm..mMWWm..mm..WWW",
+        "mWm...WMm..mMWWm..mW",
+        "#WWmm..mm.#mM#..mWW#",
+        ".#WWWM...#mMWM#mWW#.",
+        "..##WWWmm#mMM#WW##..",
+        "....mm########mm...."
+      ]
+    }
+  }
+}

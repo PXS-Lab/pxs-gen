@@ -1,0 +1,29 @@
+{
+  "id": "base_male",
+  "uid": "CH-002",
+  "name": "Base Male",
+  "paletteId": "dungeon_knight",
+  "cellWidth": 64,
+  "cellHeight": 64,
+  "groundY": 50,
+  "body": {
+    "head": "body_head_human",
+    "torso": "body_torso_male",
+    "arms": "body_arms_human",
+    "legs": "body_legs_human"
+  },
+  "equipment": {},
+  "animations": [
+    "idle",
+    "walk",
+    "run",
+    "walk_exhausted",
+    "skid",
+    "attack",
+    "jump",
+    "roll",
+    "fall",
+    "hit",
+    "death"
+  ]
+}

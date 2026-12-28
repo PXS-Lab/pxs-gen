@@ -1,0 +1,128 @@
+{
+  "id": "vfx_roll_ball",
+  "uid": "FX-012",
+  "name": "Comedy Roll Ball",
+  "category": "vfx",
+  "role": "vfx",
+  "noOutline": true,
+  "anchor": {
+    "x": 9,
+    "y": 8
+  },
+  "grid": [
+    "....MMWWWWMM......",
+    "..MMWm............",
+    ".MWm..######......",
+    "mWm.##fFFgwS##....",
+    "Wm.#WMffwSSSSS#...",
+    "m..#WMMsSwSSSS#...",
+    "..#WMMsS#SS#SSs#..",
+    "..#MMmMsSSSSSSs#..",
+    "..#mmuUUUsssssu#M.",
+    "..#UUUUUMMMMuuu#WM",
+    "..#UUuuMMMMmmmM#WM",
+    "..#uUUUUmmmmmmm#M.",
+    "...#uuummmmMMM#...",
+    "...#mmmmMMMMmM#...",
+    "....##mmmmmm##....",
+    "......######......"
+  ],
+  "variants": {
+    "walk_a": {
+      "anchor": {
+        "x": 9,
+        "y": 8
+      },
+      "grid": [
+        "....MMWWWWMM......",
+        "..MMWm............",
+        ".MWm..######......",
+        "mWm.##fFFgwS##....",
+        "Wm.#WMffwSSSSS#...",
+        "m..#WMMsSwSSSS#...",
+        "..#WMMsS#SS#SSs#..",
+        "..#MMmMsSSSSSSs#..",
+        "..#mmuUUUsssssu#M.",
+        "..#UUUUUMMMMuuu#WM",
+        "..#UUuuMMMMmmmM#WM",
+        "..#uUUUUmmmmmmm#M.",
+        "...#uuummmmMMM#...",
+        "...#mmmmMMMMmM#...",
+        "....##mmmmmm##....",
+        "......######......"
+      ]
+    },
+    "pass_a": {
+      "anchor": {
+        "x": 9,
+        "y": 8
+      },
+      "grid": [
+        ".....mmWWWWWWm....",
+        "...MMWWm..........",
+        "..MWm.######......",
+        ".mWm##UUUUUU##....",
+        "mWm#UUuuuuuuUuM#..",
+        "mm.#uuuuuummUUU#..",
+        "..#muuuumMMUUff#..",
+        "..#WMmmuuUMffFF#g.",
+        "..#WMMmmmMswSSS#M.",
+        "..#WMMMmsSwSSSS#WM",
+        "..#MMMmsS#SS#Ss#WM",
+        "..#mmmmssSSSSSs#M.",
+        "...#mmmmssssss#...",
+        "...#mmmmmsssss#...",
+        "....##mmmmss##....",
+        "......######......"
+      ]
+    },
+    "walk_b": {
+      "anchor": {
+        "x": 9,
+        "y": 8
+      },
+      "grid": [
+        "......mmWWWWWM....",
+        "....MMWm..........",
+        "...MWm######......",
+        "..mW##KHHhKH##....",
+        ".m.#uUKHHhKHUu#...",
+        "...#UUuuuuuUUM#...",
+        "..#mMMMMmmmmuuu#M.",
+        "..#WMMMmmUUUuuu#WM",
+        "..#MMsUUUUUMUUu#WM",
+        "..#sSSSSSsMuuUU#M.",
+        "..#sSS#SS#Ssuuu#..",
+        "..#sSSSSwSsuuuu#..",
+        "...#sSSSwffuuu#...",
+        "...#ffFFgffumm#...",
+        "....##fFFmmm##m...",
+        "......######mm...."
+      ]
+    },
+    "pass_b": {
+      "anchor": {
+        "x": 9,
+        "y": 8
+      },
+      "grid": [
+        "....MMWWWWm.......",
+        "..MMWm............",
+        ".MWm..######......",
+        "mWm.##wSSSSs##....",
+        "Wm.#wSSSSSSsUu#...",
+        "m.f#SwS#SS#sUU#...",
+        ".f#SSSSSSsMUUUU#..",
+        "..#gFFssMUUuuUU#M.",
+        "..#ffMUMMuuuuuu#WM",
+        "..#mMMUuuuummMM#WM",
+        "..#WMMmmmmMMMMm#M.",
+        "..#WMMMmmUUuuhH#..",
+        "...#MMMmuUKHHh#...",
+        "...#mmmmmuHHhm#...",
+        "....##mmmmmm##....",
+        "......######......"
+      ]
+    }
+  }
+}

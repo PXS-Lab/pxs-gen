@@ -1,0 +1,72 @@
+{
+  "id": "body_bust_female",
+  "uid": "BB-001",
+  "name": "Female Bust (Dynamic)",
+  "category": "body_bust",
+  "role": "body",
+  "anchor": {
+    "x": 6,
+    "y": 2
+  },
+  "grid": [
+    "............",
+    "..SSSSSSSS..",
+    "..SSwSSwSS..",
+    "..sSSssSSs..",
+    "...ssSSss..."
+  ],
+  "variants": {
+    "follow": {
+      "anchor": {
+        "x": 6,
+        "y": 2
+      },
+      "grid": [
+        "............",
+        "..SSSSSSSS..",
+        "..SSSSSSSS..",
+        "..sSwsswSs..",
+        "...ssSSss..."
+      ]
+    },
+    "walk_a": {
+      "anchor": {
+        "x": 6,
+        "y": 2
+      },
+      "grid": [
+        "............",
+        "..SSSSSSSS..",
+        "..SSwSSSSS..",
+        "..sSSsswSs..",
+        "...ssSSss..."
+      ]
+    },
+    "walk_b": {
+      "anchor": {
+        "x": 6,
+        "y": 2
+      },
+      "grid": [
+        "............",
+        "..SSSSSSSS..",
+        "..SSSSSwSS..",
+        "..sSwssSSs..",
+        "...ssSSss..."
+      ]
+    },
+    "strike": {
+      "anchor": {
+        "x": 6,
+        "y": 2
+      },
+      "grid": [
+        "............",
+        "..SSSSSSSS..",
+        "...SSwSSwS..",
+        "..sSSssSSs..",
+        "...ssSSss..."
+      ]
+    }
+  }
+}

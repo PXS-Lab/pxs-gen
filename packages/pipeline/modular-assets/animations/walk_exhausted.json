@@ -1,0 +1,200 @@
+{
+  "id": "walk_exhausted",
+  "uid": "AN-017",
+  "name": "Exhausted Walk",
+  "loop": true,
+  "frames": [
+    {
+      "durationMs": 190,
+      "layers": {
+        "legs": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "walk_a"
+        },
+        "torso": {
+          "dx": 1,
+          "dy": 2
+        },
+        "bust": {
+          "dx": 1,
+          "dy": 2,
+          "variant": "walk_a"
+        },
+        "head": {
+          "dx": 2,
+          "dy": 3
+        },
+        "arms": {
+          "dx": 1,
+          "dy": 3,
+          "variant": "default"
+        },
+        "weapon": {
+          "dx": 1,
+          "dy": 3,
+          "variant": "follow"
+        },
+        "offhand": {
+          "dx": 1,
+          "dy": 3
+        },
+        "cape": {
+          "dx": 0,
+          "dy": 2,
+          "variant": "walk_a"
+        },
+        "vfx": {
+          "dx": 5,
+          "dy": -5,
+          "partOverride": "vfx_exhaust_sweat",
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 170,
+      "layers": {
+        "legs": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "pass_a"
+        },
+        "torso": {
+          "dx": 1,
+          "dy": 1
+        },
+        "bust": {
+          "dx": 1,
+          "dy": 1,
+          "variant": "follow"
+        },
+        "head": {
+          "dx": 2,
+          "dy": 2
+        },
+        "arms": {
+          "dx": 1,
+          "dy": 2,
+          "variant": "walk_a"
+        },
+        "weapon": {
+          "dx": 1,
+          "dy": 2,
+          "variant": "walk_a"
+        },
+        "offhand": {
+          "dx": 1,
+          "dy": 2
+        },
+        "cape": {
+          "dx": 0,
+          "dy": 1,
+          "variant": "walk_b"
+        },
+        "vfx": {
+          "dx": 5,
+          "dy": -6,
+          "partOverride": "vfx_exhaust_sweat",
+          "variant": "pass_a"
+        }
+      }
+    },
+    {
+      "durationMs": 190,
+      "layers": {
+        "legs": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "walk_b"
+        },
+        "torso": {
+          "dx": 1,
+          "dy": 2
+        },
+        "bust": {
+          "dx": 1,
+          "dy": 2,
+          "variant": "walk_b"
+        },
+        "head": {
+          "dx": 2,
+          "dy": 3
+        },
+        "arms": {
+          "dx": 1,
+          "dy": 3,
+          "variant": "default"
+        },
+        "weapon": {
+          "dx": 1,
+          "dy": 3,
+          "variant": "follow"
+        },
+        "offhand": {
+          "dx": 1,
+          "dy": 3
+        },
+        "cape": {
+          "dx": 0,
+          "dy": 2,
+          "variant": "walk_a"
+        },
+        "vfx": {
+          "dx": 5,
+          "dy": -5,
+          "partOverride": "vfx_exhaust_sweat",
+          "variant": "walk_b"
+        }
+      }
+    },
+    {
+      "durationMs": 170,
+      "layers": {
+        "legs": {
+          "dx": 0,
+          "dy": 0,
+          "variant": "pass_b"
+        },
+        "torso": {
+          "dx": 1,
+          "dy": 1
+        },
+        "bust": {
+          "dx": 1,
+          "dy": 1,
+          "variant": "follow"
+        },
+        "head": {
+          "dx": 2,
+          "dy": 2
+        },
+        "arms": {
+          "dx": 1,
+          "dy": 2,
+          "variant": "walk_b"
+        },
+        "weapon": {
+          "dx": 1,
+          "dy": 2,
+          "variant": "walk_b"
+        },
+        "offhand": {
+          "dx": 1,
+          "dy": 2
+        },
+        "cape": {
+          "dx": 0,
+          "dy": 1,
+          "variant": "walk_b"
+        },
+        "vfx": {
+          "dx": 5,
+          "dy": -6,
+          "partOverride": "vfx_exhaust_sweat",
+          "variant": "pass_b"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+export {
+  resolveBuiltinModularAssetsDir,
+  loadModularAssetDir,
+  loadModularAssetDatabase,
+} from './assets.ts';
+export {
+  resolveColorRamp,
+  resolvePixelTokenRgba,
+  resolveSelOutColor,
+  createDefaultSymbolMap,
+  parsePartSpec,
+  getVariantGrid,
+  STANDARD_LAYER_ANCHORS,
+  LARGE_LAYER_ANCHORS,
+  resolveRecipeLayerAnchors,
+  renderPoseFrame,
+  resolveRecipeWeaponClass,
+  resolveAnimationSpec,
+  compileModularAnimation,
+  compileModularCharacter,
+} from './renderer.ts';
+export type { ModularRenderOptions } from './renderer.ts';
+export { compileModularToRigBundle } from './bridge.ts';
+export type { ModularCompileOptions } from './bridge.ts';
+export {
+  createPixelSurface,
+  tracePixelPerfectLine,
+  stripLCorners,
+  drawOrganicClump,
+  drawPixelPerfectArc,
+  pruneOrphanPixels,
+  compositeWithSelectiveOutline,
+} from './pixel-craft.ts';
+export type { PixelSurface } from './pixel-craft.ts';
+export type {
+  RGBA,
+  ShadeLevel,
+  ColorRamp,
+  ResolvedColorRamp,
+  PaletteSpec,
+  SymbolDef,
+  SymbolMapping,
+  Point2D,
+  PixelToken,
+  ParsedGrid,
+  PartLayerRole,
+  BodySlotId,
+  EquipSlotId,
+  PartCategory,
+  PoseVariant,
+  WeaponClass,
+  PartSpec,
+  ParsedPart,
+  LayerGroupId,
+  LayerFrameTransform,
+  KeyframeSpec,
+  ModularAnimationSpec,
+  CharacterOutlineStyle,
+  CharacterRecipe,
+  ModularAssetRegistry,
+  ModularAssetDatabase,
+  RenderedFrame,
+  CompiledModularAnimation,
+  CompiledModularCharacter,
+} from './types.ts';

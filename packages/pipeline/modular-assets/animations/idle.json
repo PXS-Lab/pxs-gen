@@ -1,0 +1,137 @@
+{
+  "id": "idle",
+  "uid": "AN-002",
+  "name": "Breathing Idle",
+  "loop": true,
+  "frames": [
+    {
+      "durationMs": 300,
+      "layers": {
+        "legs": {
+          "dy": 0
+        },
+        "torso": {
+          "dy": 0
+        },
+        "bust": {
+          "dy": 0,
+          "variant": "follow"
+        },
+        "head": {
+          "dy": 0
+        },
+        "arms": {
+          "dy": 0
+        },
+        "weapon": {
+          "dy": 0
+        },
+        "offhand": {
+          "dy": 0
+        },
+        "cape": {
+          "dy": 0
+        }
+      }
+    },
+    {
+      "durationMs": 180,
+      "layers": {
+        "legs": {
+          "dy": 0,
+          "variant": "idle_a"
+        },
+        "torso": {
+          "dy": -1
+        },
+        "bust": {
+          "dy": -1,
+          "variant": "follow"
+        },
+        "head": {
+          "dy": -1
+        },
+        "arms": {
+          "dy": -1
+        },
+        "weapon": {
+          "dy": -1,
+          "variant": "walk_a"
+        },
+        "offhand": {
+          "dy": -1
+        },
+        "cape": {
+          "dy": 0,
+          "variant": "walk_b"
+        }
+      }
+    },
+    {
+      "durationMs": 300,
+      "layers": {
+        "legs": {
+          "dy": 0,
+          "variant": "idle_b"
+        },
+        "torso": {
+          "dy": -1
+        },
+        "bust": {
+          "dy": -1,
+          "variant": "default"
+        },
+        "head": {
+          "dy": -1
+        },
+        "arms": {
+          "dy": -1
+        },
+        "weapon": {
+          "dy": -1,
+          "variant": "walk_b"
+        },
+        "offhand": {
+          "dy": -1
+        },
+        "cape": {
+          "dy": -1,
+          "variant": "walk_a"
+        }
+      }
+    },
+    {
+      "durationMs": 180,
+      "layers": {
+        "legs": {
+          "dy": 0,
+          "variant": "idle_a"
+        },
+        "torso": {
+          "dy": 0
+        },
+        "bust": {
+          "dy": 0,
+          "variant": "default"
+        },
+        "head": {
+          "dy": 0
+        },
+        "arms": {
+          "dy": 0
+        },
+        "weapon": {
+          "dy": 0,
+          "variant": "walk_a"
+        },
+        "offhand": {
+          "dy": 0
+        },
+        "cape": {
+          "dy": -1,
+          "variant": "walk_b"
+        }
+      }
+    }
+  ]
+}
