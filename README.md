@@ -1,4 +1,4 @@
-![PXS Studio dark-theme workbench displaying heroic_128_pilot in Paladin Armor with Appearance panel and Shared VFX Library](./docs/assets/studio-workbench-en.png)
+![Two creation pipelines converging on one portable .pxsrig bundle, refined in PXS Studio, and shipped to web, game engines, and media exports](./docs/assets/concept-architecture-en.png)
 
 <p align="center">
   <a href="https://github.com/PXS-Lab/pxs-gen/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/PXS-Lab/pxs-gen/ci.yml?branch=main&style=flat-square&label=CI&logo=githubactions&logoColor=white" /></a>
@@ -13,8 +13,6 @@
 </p>
 
 Stop juggling brittle sprite sheets and custom layer glue. Create a pixel-art character once from a prompt or a deterministic local compiler, playtest and tweak it in PXS Studio, and ship the same portable `.pxsrig` file to any web app or game engine.
-
-![Two creation pipelines converging on one portable .pxsrig bundle, refined in PXS Studio, and shipped to web, game engines, and media exports](./docs/assets/concept-architecture-en.png)
 
 ## Quick start
 
@@ -56,6 +54,8 @@ See the [Catalog](./docs/catalog.md) for all shipped rigs and profiles, or read 
 ### PXS Studio
 
 Open any `.pxsrig` bundle or built-in recipe in PXS Studio to test movement, switch palettes, adjust gear sockets, and export transparent assets. The same studio runs inside Antigravity or from the CLI as a local preview server.
+
+![PXS Studio dark-theme workbench displaying heroic_128_pilot in Paladin Armor with Appearance panel and Shared VFX Library](./docs/assets/studio-workbench-en.png)
 
 | Interactive Play Mode | Zero-AI Modular Playtest |
 | --- | --- |
