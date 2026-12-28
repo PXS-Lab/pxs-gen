@@ -1,0 +1,77 @@
+# pxs-gen
+
+> Dual-pipeline pixel-art character rig platform (`PXS-Rig`) that compiles AI-generated sheets and deterministic local modular recipes into one portable UTF-8 `.pxsrig` (`pxs-rig-character/1`) bundle for PXS Studio, Web Component/Canvas 2D runtimes, and 10 export formats.
+
+Requires Node `>= 22.18.0` and `pnpm` v12. Two lockstep npm packages ship from this repository: `pxs-gen` (runtime, types, and Canvas 2D adapter) and `@pxs-gen/cli` (`pxs-gen` CLI, pipeline, and compiled studio assets). Root `mcp_config.json` registers `mcpServers.studio` (`${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs`), exposing 6 MCP tools (`pxs_preview_rig`, `pxs_open_studio`, `pxs_view_rig_file`, `pxs_read_rig`, `pxs_list_rigs`, `pxs_save_rig_overrides`) and 3 UI resources (`ui://pxs-gen/preview-card.html`, `ui://pxs-gen/studio.html`, `ui://pxs-gen/file-viewer.html`).
+
+## Documentation
+
+- [Main README](README.md): Human-first project overview, quick start, PXS Studio visuals, and usage examples.
+- [Documentation index](docs/README.md): Diátaxis index across tutorial, how-to, reference, explanation, and specification pages.
+- [Antigravity plugin](docs/antigravity-plugin.md): Plugin installation, 4 skills, 6-tool PXS Studio MCP App with direct `slotOverrides` writeback, and CLI fallback.
+- [Getting started](docs/getting-started.md): Tutorial that installs `pxs-gen`, exports a starter rig, mounts `<pxs-rig>`, and previews it locally.
+- [Integration](docs/integration.md): How-to guide for HTML, TSX, vanilla JavaScript, React, Next.js, Vue, Node.js, Phaser, PixiJS, and game loops.
+- [Character Studio](docs/character-studio.md): How-to guide for the loopback studio server, `.pxsrig` loading, `--slots-file` calibration, and portless HTML export.
+- [Runtime API](docs/runtime-api.md): Reference for package exports, loaders, `createRigPlayer`, `mountRig`, `<pxs-rig>`, slot schemas, and action availability.
+- [CLI reference](docs/cli-reference.md): Reference for all `@pxs-gen/cli` commands, flags, exit codes, and 10 export formats.
+- [Catalog](docs/catalog.md): Reference for the 8 shipped rigs, 10 `RIG_PROFILES`, 14 actions on `side_chibi_64_mvp`, 19 VFX assets, and 4 quadruped species.
+- [Architecture](docs/architecture.md): Explanation of `complete` versus `layered` `Z0` to `Z8` compositing, codecs, slot suppression, VFX binding, and releases.
+
+## Agent Skills
+
+- [pxs-create](skills/pxs-create/SKILL.md): End-to-end AI-native and zero-AI modular character creation, extraction, compilation, and integration workflow.
+- [pxs-action-create](skills/pxs-action-create/SKILL.md): Custom `pxs-action/1` keyframe authoring, weapon sockets, extraction, and compilation into existing rigs.
+- [pxs-character-export](skills/pxs-character-export/SKILL.md): Export workflows for indexed PNGs, LUTs, sprite sheets, GIFs, frames, engine metadata, manifests, and ZIP archives.
+- [pxs-use](skills/pxs-use/SKILL.md): Existing rig inspection, preview, PXS Studio MCP tool usage, and app integration without image generation.
+- [Base-body dress pipeline](skills/pxs-create/references/base-body-dress-pipeline.md): Non-destructive overlay rules for dressing bare modular base bodies without changing face, eyes, stance, or timing.
+- [Advanced CLI and layered rigs](skills/pxs-create/references/advanced-cli-and-layered.md): Reference for `extract`, `rig compile`, `rig stats`, `rig transcode`, `rig pack --base`, and layered rigs.
+- [Creation integration reference](skills/pxs-create/references/integration.md): Integration snippets and wiring checklist used at the end of `pxs-create`.
+- [Game loop and engines reference](skills/pxs-use/references/game-loop-and-engines.md): Keyboard controls, action intent helpers, and Phaser or PixiJS bridges for `pxs-use`.
+
+## Plugin & MCP Studio
+
+- [Plugin manifest](.antigravity-plugin/plugin.json): Antigravity plugin metadata, lockstep version, logo path, and 3 suggested prompts.
+- [Plugin README](.antigravity-plugin/README.md): Installed plugin summary covering the 4 skills, 6 MCP tools, and Pixel Atelier v2 UI controls.
+- [MCP configuration](mcp_config.json): Root server configuration registering `mcpServers.studio` via `${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs`.
+- [MCP tool definitions](packages/studio/src/tools.ts): Authoritative handlers and schemas for all 6 PXS Studio MCP tools.
+
+## Specifications
+
+- [Specifications index](.agents/specs/README.md): Entry point for current-state engineering specifications.
+- [Action taxonomy and social](.agents/specs/architecture/action-taxonomy-and-social.md): Five action categories, four social groups, alias resolution, combo chains, and DNF slot requirements.
+- [Export adapters and release](.agents/specs/architecture/export-adapters-and-release.md): Export formats, CLI surface, two-package release pipeline, and public runtime and Canvas 2D adapters.
+- [Production workflow](.agents/specs/architecture/nb3-production-workflow.md): Raw card prompts, AGY `image-generator` default channel, extraction, pilot gate, and compilation flow.
+- [Rig protocol and layers](.agents/specs/architecture/nb3-rig-protocol-and-layers.md): `pxs-rig-character/1` schema, `rig-profile/1`, `slotSchema`, `Z0` to `Z8` compositing, and `pxs-slot-overrides/1`.
+- [VFX layer protocol](.agents/specs/architecture/vfx-layer-protocol.md): `vfx-bank/1` and `vfx-asset/1` schemas, trigger refs, `resolveActiveVfx`, and back/front composition.
+- [Viewer and slot calibration](.agents/specs/architecture/viewer-and-slot-calibration.md): Loopback viewer, `/api/rigs` and `/api/slots`, `--slots-file`, `--out-html`, and MCP Studio surfaces.
+
+## Examples
+
+- [Rig Canvas 2D demo README](examples/rig-canvas2d/README.md): Setup, controls, and codec parity hooks for the 8-rig import-map viewer.
+- [Rig Canvas 2D demo page](examples/rig-canvas2d/index.html): Standalone HTML demo mounting `<pxs-rig>` across all 8 shipped rigs.
+- [Game loop Canvas 2D demo README](examples/game-loop-canvas2d/README.md): Key bindings, intent mapping, and one-shot rules for the playable prototype.
+- [Game loop Canvas 2D demo script](examples/game-loop-canvas2d/main.js): Playable loop wiring WASD movement, `Space` one-shots, `1` to `4` LUTs, and `E` weapon toggling.
+
+## Packages & Configuration
+
+- [Root package manifest](package.json): Package exports (`.`, `./runtime`, `./render-canvas2d`), Node engine constraint, `pnpm` pin, and scripts.
+- [Workspace config](pnpm-workspace.yaml): `pnpm` workspace glob covering `packages/*`.
+- [Root barrel](packages/index.ts): Public exports for `pxs-gen` combining runtime and Canvas 2D modules.
+- [Runtime entry](packages/runtime/src/index.ts): Headless `pxs-gen/runtime` exports for decoding, playback, VFX, slots, and action taxonomy.
+- [Canvas 2D entry](packages/render-canvas2d/src/index.ts): Browser `pxs-gen/render-canvas2d` exports for `mountRig`, `RigController`, `drawRigFrame`, and `<pxs-rig>`.
+- [Pipeline entry](packages/pipeline/src/index.ts): Authoring, extraction, modular compilation, PNG/GIF encoding, and export utilities.
+- [CLI entry](packages/cli/src/index.ts): Programmatic exports for the `pxs-gen` CLI (`main`, `runExtract`, `runRef`, `runRig`).
+
+## Optional
+
+- [Chinese README](README.zh-CN.md): Simplified Chinese landing page.
+- [Chinese documentation index](docs/zh-CN/README.md): Simplified Chinese Diátaxis documentation index.
+- [Chinese Antigravity plugin guide](docs/zh-CN/antigravity-plugin.md): Simplified Chinese plugin and MCP Studio guide.
+- [Chinese getting started](docs/zh-CN/getting-started.md): Simplified Chinese browser tutorial.
+- [Chinese integration guide](docs/zh-CN/integration.md): Simplified Chinese web and game-engine integration guide.
+- [Chinese Character Studio guide](docs/zh-CN/character-studio.md): Simplified Chinese local preview and slot calibration guide.
+- [Chinese runtime API](docs/zh-CN/runtime-api.md): Simplified Chinese runtime and `<pxs-rig>` reference.
+- [Chinese CLI reference](docs/zh-CN/cli-reference.md): Simplified Chinese CLI and export format reference.
+- [Chinese catalog](docs/zh-CN/catalog.md): Simplified Chinese shipped rigs and VFX catalog.
+- [Chinese architecture](docs/zh-CN/architecture.md): Simplified Chinese architecture explanation.
+- [License](LICENSE): MIT license for code, tools, PXS Studio, and docs; CC0 1.0 Universal for original art, mannequins, and sample sprites.

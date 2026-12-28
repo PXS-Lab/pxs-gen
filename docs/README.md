@@ -39,3 +39,5 @@ Understand why `pxs-gen` is designed the way it is.
 ## Specifications
 
 Engineering contracts live in [current-state specifications](../.agents/specs/README.md).
+
+For AI agents, use [llms.txt](../llms.txt) for a concise index of docs, skills, specs, and MCP Studio tools.

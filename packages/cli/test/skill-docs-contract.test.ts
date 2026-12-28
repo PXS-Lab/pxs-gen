@@ -103,7 +103,7 @@ test('all four skills use PXS-Rig terminology with zero NB3-Rig or Live2D-style'
 });
 
 test('skills, references and READMEs do not hardcode release versions', () => {
-  const docs = [...Object.values(SKILLS), ...README_DOCS, ...REFERENCE_DOCS];
+  const docs = [...Object.values(SKILLS), ...README_DOCS, 'llms.txt', ...REFERENCE_DOCS];
   for (const path of docs) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
     assert.equal(/0\.1\.\d+(?:-rc\.\d+)?/.test(text), false, `${path} must not hardcode a 0.1.x release version`);
@@ -111,11 +111,11 @@ test('skills, references and READMEs do not hardcode release versions', () => {
 });
 
 test('skills, references, READMEs and specs exclude retired pxs-character-gen and @next dist-tags (I-000201)', () => {
-  for (const path of [...Object.values(SKILLS), ...REFERENCE_DOCS, ...README_DOCS, ...Object.values(SPECS)]) {
+  for (const path of [...Object.values(SKILLS), ...REFERENCE_DOCS, ...README_DOCS, 'llms.txt', ...Object.values(SPECS)]) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
     assert.equal(text.includes('pxs-character-gen'), false, `${path} must not mention pxs-character-gen`);
   }
-  for (const path of [...Object.values(SKILLS), ...REFERENCE_DOCS, ...README_DOCS]) {
+  for (const path of [...Object.values(SKILLS), ...REFERENCE_DOCS, ...README_DOCS, 'llms.txt']) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
     for (const token of NEXT_DIST_TAG_PATTERNS) {
       assert.equal(text.includes(token), false, `${path} must not mention ${token}`);
@@ -405,7 +405,13 @@ test('MCP Studio docs match the six-tool writeback surface and root mcp_config.j
     }
   }
 
-  const userDocs = [...README_DOCS, SKILLS.use] as const;
+  const userDocs = [
+    ...README_DOCS,
+    'docs/antigravity-plugin.md',
+    'docs/zh-CN/antigravity-plugin.md',
+    'llms.txt',
+    SKILLS.use,
+  ] as const;
   for (const path of userDocs) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
     assert.equal(text.includes('(Track 2 surface)'), false, `${path} must not retain Track 2 surface qualifiers`);
@@ -418,12 +424,22 @@ test('MCP Studio docs match the six-tool writeback surface and root mcp_config.j
     for (const stale of RETIRED_PACKAGE_PATHS) {
       assert.equal(text.includes(stale), false, `${path} must not retain retired path: ${stale}`);
     }
+  }
+
+  for (const path of [
+    '.antigravity-plugin/README.md',
+    'docs/antigravity-plugin.md',
+    'docs/zh-CN/antigravity-plugin.md',
+    'llms.txt',
+    SKILLS.use,
+  ] as const) {
+    const text = readFileSync(join(REPO_ROOT, path), 'utf8');
     for (const token of SIX_MCP_TOOLS) {
       assert.equal(text.includes(token), true, `${path} must mention ${token}`);
     }
   }
 
-  for (const path of ['README.md', '.antigravity-plugin/README.md', SKILLS.use] as const) {
+  for (const path of ['.antigravity-plugin/README.md', 'docs/antigravity-plugin.md', SKILLS.use] as const) {
     const text = readFileSync(join(REPO_ROOT, path), 'utf8');
     for (const token of ['Use in Project', 'Refine…', 'Get Code', 'Reload File']) {
       assert.equal(text.includes(token), true, `${path} must reflect current Pixel Atelier v2 UI copy: ${token}`);
@@ -591,4 +607,47 @@ test('release-version --apply updates package.json and plugin.json in lockstep',
   assert.equal(readFileSync(join(REPO_ROOT, '.antigravity-plugin/plugin.json'), 'utf8'), realPluginText);
   const realPkgAfter = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string };
   assert.equal(realPkgAfter.version, realPlugin.version);
+});
+
+test('llms.txt and human-first READMEs resolve every local link and connect to agent references', () => {
+  const llmsPath = join(REPO_ROOT, 'llms.txt');
+  assert.equal(existsSync(llmsPath), true, 'llms.txt must exist at repository root');
+  const llmsText = readFileSync(llmsPath, 'utf8');
+  assert.equal(llmsText.startsWith('# pxs-gen\n'), true, 'llms.txt must begin with H1 "# pxs-gen"');
+  assert.match(llmsText, /^> .+/m, 'llms.txt must include a blockquote summary');
+
+  const mdLinkPattern = /\[[^\]]+\]\(([^)]+)\)/g;
+  for (const match of llmsText.matchAll(mdLinkPattern)) {
+    const rawTarget = match[1].trim();
+    if (/^(?:https?:|mailto:|#)/.test(rawTarget)) continue;
+    const target = rawTarget.split('#')[0];
+    assert.equal(existsSync(join(REPO_ROOT, target)), true, `llms.txt link target must exist: ${target}`);
+  }
+
+  for (const readme of ['README.md', 'README.zh-CN.md', 'docs/README.md', 'docs/zh-CN/README.md'] as const) {
+    const filePath = join(REPO_ROOT, readme);
+    const fileDir = dirname(filePath);
+    const text = readFileSync(filePath, 'utf8');
+    if (readme === 'README.md' || readme === 'README.zh-CN.md') {
+      assert.equal(text.includes('./llms.txt'), true, `${readme} must link to ./llms.txt`);
+      assert.equal(text.includes('```mermaid'), false, `${readme} must not contain Mermaid diagrams`);
+    } else {
+      assert.equal(text.includes('llms.txt'), true, `${readme} must link to llms.txt`);
+    }
+
+    const proseText = text.replace(/```[\s\S]*?```/g, '');
+    const htmlLinkPattern = /(?:href|src)="([^"]+)"/g;
+    for (const match of proseText.matchAll(mdLinkPattern)) {
+      const rawTarget = match[1].trim();
+      if (/^(?:https?:|mailto:|#)/.test(rawTarget)) continue;
+      const target = rawTarget.split('#')[0];
+      assert.equal(existsSync(join(fileDir, target)), true, `${readme} link target must exist: ${target}`);
+    }
+    for (const match of proseText.matchAll(htmlLinkPattern)) {
+      const rawTarget = match[1].trim();
+      if (/^(?:https?:|mailto:|#)/.test(rawTarget)) continue;
+      const target = rawTarget.split('#')[0];
+      assert.equal(existsSync(join(fileDir, target)), true, `${readme} HTML attribute target must exist: ${target}`);
+    }
+  }
 });
