@@ -18,7 +18,7 @@
 
 ### `preview`
 
-启动由 `packages/studio/` 构建的统一 Pixel Atelier v2 PXS Studio 回环服务器，或写出无端口单文件 HTML 预览。旧版独立 Viewer 应用与旧版 CLI HTML 渲染器已退役。HTML 参数（`--out-html`、`--vfx`、`--with-default-vfx`、`--title`）不能与服务器参数（`--port`、`--dist`、`--slots-file`、`--dir`）混用。
+启动由 `packages/studio/` 构建的统一 Pixel Atelier v2 PXS Studio 回环服务器，或写出无端口单文件 HTML 预览。HTML 参数（`--out-html`、`--vfx`、`--with-default-vfx`、`--title`）不能与服务器参数（`--port`、`--dist`、`--slots-file`、`--dir`）混用。
 
 ```bash
 pxs-gen preview [--port <n>] [--dist <dir>] [--slots-file <path>] [--bundle <file>] [--dir <dir>]
@@ -43,19 +43,27 @@ pxs-gen preview --bundle <rig.json|file.pxsrig> --out-html <file.html> [--vfx <v
 
 ```bash
 pxs-gen ref --list-profiles
-pxs-gen ref --ref1 --profile <id> [--species <species>] --out <dir>
-pxs-gen ref --id <actionId> --profile <id> [--dir <code|all>] [--species <species>] --out <dir>
-pxs-gen ref --action <file> [--profile <id>] [--dir <dir>] --out <dir>
+pxs-gen ref --ref1 --profile <id> [--species <species>] [--background <transparent|magenta>] --out <dir>
+pxs-gen ref --id <actionId> --profile <id> [--dir <code|all>] [--species <species>] [--layout <1x4|2x4>] [--background <transparent|magenta>] --out <dir>
+pxs-gen ref --action <file> [--profile <id>] [--dir <dir>] [--background <transparent|magenta>] --out <dir>
 ```
 
-- `--list-profiles` 输出全部 10 个 `RIG_PROFILES` 和 4 种四足物种（`cat_chibi`、`dog_shiba`、`fox_spirit`、`teacup_piggy`）的 `{ profiles, actions, species }`。
-- `--ref1` 写出 `prompts.json`，以及在存在模板时写出 `ref1_pose.png`。`--species` 仅适用于 `quad_pet_64`，默认 `dog_shiba`。
-- `--id` 支持全部 10 个 profile（`side_chibi_64` 为预设动作加 `attack`，其余 9 个为 `idle`、`walk`、`run`）。`heroic_128` 与 `heroic_128_iso8` 输出 `ref2_h0.png` 和 `ref2_h1.png`。`--dir all` 会把所有规范方向输出到 `<out>/<DIR>/`。
-- `--action` 读取 `pxs-action/1` JSON 规格，支持除 `quad_pet_64` 外的所有 profile。`1x4` 需要 4 个关键帧，`2x4` 需要 8 个关键帧。
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--list-profiles` | `false` | 输出全部 10 个 `RIG_PROFILES` 和 4 种四足物种（`cat_chibi`、`dog_shiba`、`fox_spirit`、`teacup_piggy`）的 `{ profiles, actions, species }`。不能与其他参数同用。 |
+| `--ref1` | `false` | 写出 `prompts.json`，存在模板时同时写出 `ref1_pose.png`。不能与 `--action`、`--id`、`--dir` 或 `--layout` 同用。 |
+| `--id <actionId>` | 无 | 为全部 10 个 profile 生成动作参考图（`side_chibi_64` 为预设动作加 `attack`，其余 9 个为 `idle`、`walk`、`run`）。 |
+| `--action <file>` | 无 | 读取 `pxs-action/1` JSON 规格，支持除 `quad_pet_64` 外的所有 profile。`1x4` 需要 4 个关键帧，`2x4` 需要 8 个关键帧。 |
+| `--profile <id>` | 必填（`--action` 时可选） | 任意受支持的 `RIG_PROFILES` ID。 |
+| `--dir <code\|all>` | 首个规范方向 | profile 方向代码；配合 `--id` 传 `all` 时会把所有规范方向输出到 `<out>/<DIR>/`。配合 `--action` 时默认取 `action.direction` 或 `R`。 |
+| `--species <species>` | `dog_shiba` | 仅适用于 `quad_pet_64` 的 `--ref1` 或 `--id`。 |
+| `--layout <1x4\|2x4>` | profile 默认 | 仅接受与 `--id` 同用。`heroic_128` 与 `heroic_128_iso8` 支持 `2x4`，对应 `4K` `4:3` 精灵图（参考图 `3200x2400`）。其余 profile 必须与其虚拟网格布局一致。 |
+| `--background <transparent\|magenta>` | `transparent` | 设置提示词背景模式。`transparent` 输出原生透明 RGBA 设置（`--background transparent`）；`magenta` 切换为 `#FF00FF` 品红底回退。 |
+| `--out <dir>` | 必填 | 参考图与 `prompts.json` 输出目录。 |
 
 ### `extract`
 
-将原始精灵图提取为 `strip.png` 和 `telemetry.json`。
+将原始精灵图提取为 `strip.png` 和 `telemetry.json`。自动识别原生透明 RGBA 图（`backgroundMode: 'alpha'`），遇到 `#FF00FF` 品红底时回退为色键抠图（`backgroundMode: 'magenta'`）。`telemetry.json` 包含 `leak_pct`、`var_score`、`floatingFootAlert`、`backgroundMode` 和 `lowPitchAlert`。
 
 ```bash
 pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [--preserve-air-lift] [--auto-pitch] [--dir <dir>]
@@ -69,7 +77,7 @@ pxs-gen extract --input <file> --profile <id> [--layout <1x4|2x4>] --out <dir> [
 | `--out <dir>` | 必填 | `strip.png` 与 `telemetry.json` 输出目录。 |
 | `--preserve-air-lift` | `false` | 先在每帧自身纵向包围盒内采样，再施加受钳制的采样后偏移。 |
 | `--auto-pitch` | `false` | 开启自动纵移校准。 |
-| `--dir <dir>` | `R` | profile 方向代码或旧版 `R`、`S`、`E`、`N`。 |
+| `--dir <dir>` | `R` | profile 方向代码，或兼容别名 `R`、`S`、`E`、`N`。 |
 
 ### `rig compile`
 
@@ -133,6 +141,39 @@ pxs-gen rig starter --id <rigId> --out <file-or-dir> [--with-vfx]
 ```
 
 `--list` 不能与 `--id`、`--out` 或 `--with-vfx` 同用。当 `--out` 以 `.json` 或 `.pxsrig` 结尾时直接写入该文件，否则写入 `<out>/rig.json`。
+
+### `modular`
+
+在本地基于模块化配方、部件、动作和调色板生成零生图 `64×64` 角色包。内置库包含 2 套配方（`base_female`、`base_male`）、28 个内置动作、7 个素体部件、0 个装备部件、14 个特效部件和 2 套调色板（`crimson_valkyrie`、`dungeon_knight`）。每套内置配方列出 **11** 个动作并编译为 **13** 个动作（存在 `attack` 或 `hit` 时自动追加 `guard` 与 `parry_recoil`）。
+
+```bash
+pxs-gen modular list [--assets-dir <dir>]
+pxs-gen modular compile --recipe <id|path.json> [--assets-dir <dir>] [--id <charId>] [--palette <id>] [--actions <a,b,c>] [--outfit-id <id>] [--outfit-label <label>] [--hide-equipment] --out <file.pxsrig>
+```
+
+#### `modular list`
+
+列出可用的模块化资源。传入 `--assets-dir <dir>` 时，会将 `<dir>/{palettes,animations,recipes,parts/body,parts/equipment,parts/vfx}` 下的自定义 JSON 叠加到内置库之上。
+
+stdout 输出 `{ pipeline: "modular-64", recipes, animations, palettes, parts: { body, equipment, vfx } }`。`recipes` 中的每项包含 `{ id, name, cell, groundY, paletteId, animations }`。
+
+#### `modular compile`
+
+将内置配方 ID 或 JSON 文件（支持裸 `CharacterRecipe`，或包含 `{ recipe, palettes?, parts?, animations? }` 的组合对象）编译为 `pxs-rig-character/1` 角色包。
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--recipe <id\|path.json>` | 必填 | 内置配方 ID（`base_female`、`base_male`）或配方 JSON 文件路径。 |
+| `--assets-dir <dir>` | 仅内置库 | 可选外部模块化资源目录，覆盖合并到内置库上。 |
+| `--id <charId>` | 配方 ID | 覆盖输出角色包的 `id`。 |
+| `--palette <id>` | 配方调色板 | 覆盖 `recipe.paletteId`（必须存在于合并后的调色板注册表中）。 |
+| `--actions <a,b,c>` | 配方动作列表 | 逗号分隔的动作 ID 过滤列表。 |
+| `--outfit-id <id>` | 无 | 将编译结果注册到指定具名装扮 ID 下。 |
+| `--outfit-label <label>` | 无 | `--outfit-id` 的显示名称。 |
+| `--hide-equipment` | `false` | 编译时省略装备图层。 |
+| `--out <file.pxsrig>` | 必填 | 目标角色包路径；父目录会自动创建。 |
+
+stdout 输出 `{ pipeline: "modular-64", id, profile, out, bytes, actions, directions, paletteId, defaultOutfit, maxLeakPct, floatingFootAlerts }`。
 
 ### `export`
 
