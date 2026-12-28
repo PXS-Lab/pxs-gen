@@ -10,8 +10,8 @@ description: Use when a user wants a PXS-Rig pixel character created or integrat
 Dual-pipeline entry skill for creating a rigged `pxs-rig-character/1` character. Pick the track that matches the brief:
 
 - **Track A (AIGC-Native NB3):** follow Steps 1–7 below (`ref`, `image-generator` / `gemini-api`, `rig pack`, preview, integration).
-- **Track B1 (Zero-AIGC `64×64` Modular Compiler):** read `references/zero-aigc-modular-pipeline.md`, compile `<bundle>` to `./.pxs-gen/<char-id>/<char-id>.pxsrig` with `pxs-gen modular compile`, then jump to Steps 6–7.
-- **Track B2 (Zero-AIGC Base-Body Overlay `base-dress`):** read `references/base-body-dress-pipeline.md`, pack `<bundle>` as `./.pxs-gen/<char-id>/<char-id>.pxsrig` over a shipped base body, then jump to Steps 6–7.
+- **Track B1 (Zero-AIGC `64×64` Modular Compiler):** read `references/zero-aigc-modular-pipeline.md`, compile the recipe to `./.pxs-gen/<char-id>/<char-id>.pxsrig` with `pxs-gen modular compile`, then jump to Steps 6–7.
+- **Track B2 (Zero-AIGC Base-Body Overlay `base-dress`):** read `references/base-body-dress-pipeline.md`, pack the dressed frames into `./.pxs-gen/<char-id>/<char-id>.pxsrig` over a shipped base body, then jump to Steps 6–7.
 
 Other references (open only when needed):
 
