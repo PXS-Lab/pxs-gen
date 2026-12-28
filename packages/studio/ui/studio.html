@@ -550,7 +550,10 @@
     if (!found) return;
     const s = found.spec, label = i18n.locale === 'zh-CN' ? s.labelZh : s.labelEn;
     const entry = { kind: 'builtin', id: s.id, label, key: 'builtin:' + s.id };
+    const tok = ++state.loadToken;
     closeHubModals();
+    hideConflict();
+    state.currentRigSha256 = null;
     state.selectedKey = entry.key; state.activeEntry = entry; state.hubInspectMode = true; state.loading = true;
     updateChatAvailability(); renderOverlays();
     const cached = hubTmplCache.get(s.id);
@@ -559,6 +562,7 @@
     } else {
       await loadRig(entry);
     }
+    if (tok !== state.loadToken) return;
     if (state.rig && state.hubInspectMode) wb.setPlayEnabled(true, true);
     renderOverlays();
   }
@@ -855,6 +859,7 @@
     renderLibrary(); if (state.layoutMode !== 'global') pickSelection();
   }
   function pickSelection() {
+    if (state.hubInspectMode) return;
     if (state.focusPath) {
       const e = state.workspaceRigs.find((r) => r.path === state.focusPath);
       if (e && (state.selectedKey !== e.key || (!state.loading && !state.rig))) { selectEntry(e); return; }
@@ -913,7 +918,11 @@
     if (ctx.theme === 'dark' || ctx.theme === 'light') { document.documentElement.dataset.theme = ctx.theme; sa(document.documentElement, 'data-theme', ctx.theme); stageModel.setTheme(ctx.theme); }
     const vars = ctx.styles && ctx.styles.variables;
     if (vars && typeof vars === 'object') for (const k of Object.keys(vars)) if (k.startsWith('--')) document.documentElement.style.setProperty(k, String(vars[k]));
-    if (typeof ctx.displayMode === 'string' && ctx.displayMode !== state.displayMode) { state.displayMode = ctx.displayMode; state.hubInspectMode = false; }
+    if (typeof ctx.displayMode === 'string' && ctx.displayMode !== state.displayMode) {
+      if (state.hubInspectMode) wb.setPlayEnabled(false, true);
+      state.displayMode = ctx.displayMode;
+      state.hubInspectMode = false;
+    }
     i18n.applyHostContext(ctx, navLike); renderText();
   }
 
@@ -928,7 +937,7 @@
   ev(vfxCopyId, 'click', () => state.hubVfxId && copyHubText(state.hubVfxId, state.hubVfxId));
   ev(vfxCopyBind, 'click', () => state.hubVfxId && copyHubText(UI.formatJsonCompact(UI.buildVfxBindJson({ vfxId: state.hubVfxId, socket: 'center', layer: 'front', triggerFrame: 0 })), t('vfxCopyBind')));
   ev(tmplOpenWb, 'click', () => { void openTmplInWorkbench(); });
-  ev(backToHubBtn, 'click', () => { wb.setPlayEnabled(false, true); state.hubInspectMode = false; updateChatAvailability(); renderOverlays(); syncLayoutOnResize(); });
+  ev(backToHubBtn, 'click', () => { state.loadToken++; state.loading = false; wb.setPlayEnabled(false, true); state.hubInspectMode = false; updateChatAvailability(); renderOverlays(); syncLayoutOnResize(); });
   ev(tmplCopyPrompt, 'click', () => { const f = findHubTmplSpec(state.hubTmplId); if (f) copyHubText(f.kind === 'modular' ? UI.buildModularPrompt(f.spec, i18n.locale) : UI.buildStarterPrompt(f.spec, i18n.locale), f.spec.id); });
   ev(tmplCopyCli, 'click', () => { const f = findHubTmplSpec(state.hubTmplId); if (f) copyHubText(f.spec.cliCommand, t('copyCliCmd')); });
   ev(scrim, 'click', () => { closeFloatingPanels(); if (composer.isOpen) composer.close(); renderRefine(); });

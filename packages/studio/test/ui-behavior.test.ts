@@ -6081,6 +6081,57 @@ test('dual-pipeline hub data specs, modular playtest launch, back-to-hub return,
   assert.equal(elements.get('hub')!.hidden, false);
   assert.equal(elements.get('back-to-hub')!.hidden, true);
   assert.equal(elements.get('stage')!.getAttribute('data-play'), 'false');
+
+  // QC-01: host displayMode change while playtesting from Global Hub stops Play Mode.
+  femaleCard.dispatch('click');
+  elements.get('tmpl-open-wb')!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('stage')!.getAttribute('data-play'), 'true');
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { displayMode: 'aux_pane' } });
+  await harness.flush();
+  assert.equal(elements.get('back-to-hub')!.hidden, true);
+  assert.equal(elements.get('stage')!.getAttribute('data-play'), 'false');
+});
+
+test('L3 QC-02/QC-03: Hub playtest resists focusPath override and cancels stale load on back-to-hub', async () => {
+  const starterRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  const harness = await runStudio({
+    rig: starterRig,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'global', theme: 'dark', locale: 'en-US' },
+    innerWidth: 1200,
+    workspaceRigs: [{ id: 'ws_hero', path: 'rigs/ws_hero.pxsrig', label: 'WS Hero' }],
+    holdRequest: (method, params) => method === 'tools/call' && params.name === 'pxs_read_rig' && Boolean(params.arguments && asRecord(params.arguments).rigId === 'modular:base_female'),
+    onRequest: (method, params) => {
+      if (method === 'tools/call' && params.name === 'pxs_read_rig') {
+        const args = asRecord(params.arguments);
+        if (args.includeVfxBank === true) {
+          return { result: { content: [{ type: 'text', text: 'ok' }], structuredContent: { schemaVersion: 'vfx-bank/1', assetCount: 19, bytes: 0, vfxBank: JSON.parse(readFileSync(VFX_BANK_PATH, 'utf8')) } } };
+        }
+        const id = typeof args.rigId === 'string' ? args.rigId : 'ws_hero';
+        return { result: { content: [{ type: 'text', text: 'ok' }], structuredContent: { rig: { ...starterRig, id }, source: { kind: args.path ? 'path' : 'builtin', id } } } };
+      }
+      return undefined;
+    },
+  });
+  await harness.flush();
+  const { elements } = harness;
+  harness.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { arguments: { path: 'rigs/ws_hero.pxsrig' } } });
+  const femaleCard = findAllInTree(elements.get('hub-modular-grid')!, (el) => el.getAttribute('data-modular-id') === 'modular:base_female')[0]!;
+  femaleCard.dispatch('click');
+  elements.get('tmpl-open-wb')!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane');
+  assert.equal(elements.get('switcher-label')!.textContent, 'Base Female', 'QC-03: focusPath must not override Hub playtest selection');
+
+  // QC-02: clicking back-to-hub invalidates the held modular loadRig response.
+  const held = findHeldRequest(harness, 'tools/call', (p) => p.name === 'pxs_read_rig' && asRecord(p.arguments).rigId === 'modular:base_female');
+  elements.get('back-to-hub')!.dispatch('click');
+  await harness.flush();
+  deliverRpcResult(harness, held.id, { content: [{ type: 'text', text: 'ok' }], structuredContent: { rig: { ...starterRig, id: 'modular:base_female' }, source: { kind: 'builtin', id: 'modular:base_female' } } });
+  await harness.flush();
+  assert.equal(elements.get('app')!.getAttribute('data-mode'), 'global');
+  assert.equal(elements.get('stage')!.getAttribute('data-play'), 'false');
 });
 
 test('all 5 built UI views expose every referenced UI/PXSStudioUI/PXSPlayer symbol on both globals', async () => {

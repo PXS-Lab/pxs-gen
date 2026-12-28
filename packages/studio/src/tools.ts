@@ -811,7 +811,7 @@ function callSaveRigOverrides(args: Record<string, unknown>, ctx: ToolCallContex
   if (typeof rawPath !== 'string' || rawPath.trim().length === 0) {
     return errorResult('INVALID_INPUT', 'path must be a non-empty string');
   }
-  if (rawPath.startsWith('builtin:')) {
+  if (rawPath.trimStart().startsWith('builtin:')) {
     return errorResult('INVALID_INPUT', 'built-in demo rigs are read-only and cannot be saved');
   }
   if (args.rigId !== undefined && typeof args.rigId !== 'string') {

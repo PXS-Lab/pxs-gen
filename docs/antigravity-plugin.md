@@ -85,7 +85,7 @@ In side panels (`aux_pane`), narrow panes, or when launched from the Global Hub,
 
 - The **Details** popover displays a `Pipeline` row distinguishing `Zero-AI Modular 64×64` rigs from `PXS-Rig (AI-Native / Starter)` rigs alongside `ID`, `Profile`, `Cell`, `Viewport`, `Actions`, `Outfits`, `Format`, and `Path`.
 - Press `P` or click **Play Off (P)** / **Play (P)** on the stage HUD to enter **Interactive Play Mode**. Up to 6 clickable action chip groups appear conditionally for the active rig: `A/D` **Move** (plus `W`/`S` on `>= 4`-direction rigs), `Shift` **Run** (triggers `skid` on release after `>= 260 ms`), `J` **Attack** (combo cycling and left-click on stage), `Space` **Roll** (`Space` or `L`), `W/K` **Jump** (`K`, or `W` on side-view rigs), and `Ctrl` **Guard** (hold `Ctrl` or right-click on stage).
-- Zoom from `1x` to `6x` and switch backdrops between **Darkroom**, **Warm Paper**, and **Alpha Grid** (shortcut `B`).
+- Zoom from `1×` to `6×` and switch backdrops between **Darkroom**, **Warm Paper**, and **Alpha Grid** (shortcut `B`).
 - Switch actions and directions with the bottom-left action menu and 8-direction compass.
 - Adjust playback speed (`0.25x`, `0.5x`, `1x`, `1.5x`, `2x`), loop mode, and timeline scrubbing.
 - Open the right vertical tool rail for the **Shared VFX Library** drawer (19 overlays loaded on demand in `studio.html` via `pxs_read_rig({ includeVfxBank: true })`, with socket, layer, trigger, `dx`, and `dy` controls) or the **Socket & Layer Tweak** drawer (multi-weapon selector, `±32px` nudge, `back` or `front` layer toggle, `1px` outline presets `auto`, `charcoal`, `umber`, `chalk`, and `hairLayers` status).
