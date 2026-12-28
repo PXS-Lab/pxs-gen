@@ -1,5 +1,3 @@
-# pxs-gen
-
 ![PXS Studio dark-theme Spatial Canvas Workbench displaying heroic_128_pilot in Paladin Armor with Appearance panel and Shared VFX Library](./docs/assets/studio-workbench-en.png)
 
 <p align="center">

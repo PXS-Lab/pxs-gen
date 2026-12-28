@@ -1,5 +1,3 @@
-# pxs-gen
-
 ![深色中文空间画布工作台展示 heroic_128_pilot 圣骑士铠甲、外观面板与公共特效库](./docs/assets/studio-workbench-vfx-zh.png)
 
 <p align="center">
