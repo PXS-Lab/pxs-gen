@@ -7,7 +7,7 @@ Use this guide to install the `pxs-gen` Antigravity (AGY) plugin, pick the right
 Check these prerequisites before installing.
 
 - Node.js `>= 22.18.0`.
-- The built-in AGY `image-generator` provider if you plan to generate custom characters (native transparent RGBA PNG output, zero API key required). You do not need an image provider for `pxs-use` or the zero-AI `modular` pipeline.
+- The built-in AGY `image-generator` provider if you plan to generate custom characters (native transparent RGBA PNG output, zero API key required). You do not need an image provider for `pxs-use` or the Zero-AIGC `modular` pipeline.
 
 Install the single-repo plugin from GitHub.
 
@@ -29,7 +29,7 @@ The plugin ships 4 skills. Each skill reads and writes the same UTF-8 `pxs-rig-c
 
 | Skill | When to use it |
 | --- | --- |
-| `pxs-create` | Create a custom character from one prompt and integrate it into your project, or drive the step-by-step CLI authoring pipeline (`ref` with `--background transparent` default, `rig pack`, `rig pack --base`, `rig stats`/`transcode`, zero-AI `modular` recipes, non-destructive `base-dress` overlays, and optional `layered` `extract` + `rig compile`). |
+| `pxs-create` | Create a custom character from one prompt and integrate it into your project, or drive the step-by-step CLI authoring pipeline (`ref` with `--background transparent` default, `rig pack`, `rig pack --base`, `rig stats`/`transcode`, Zero-AIGC `modular` recipes, non-destructive `base-dress` overlays, and optional `layered` `extract` + `rig compile`). |
 | `pxs-use` | Integrate an existing `rig.json`, `.rig.json`, or `.pxsrig` bundle, or a zero-image built-in starter, into HTML, React, Next.js, Vue, Node.js, Phaser, PixiJS, or a game loop. |
 | `pxs-action-create` | Author a custom `pxs-action/1` keyframe spec and merge it with `rig pack` or `rig compile`. |
 | `pxs-character-export` | Export a rig bundle to palette-indexed PNGs, LUTs, sprite sheets, GIFs, frame sequences, Aseprite, TexturePacker, Godot, manifests, or ZIP archives. |
@@ -68,9 +68,9 @@ The inline card renders a `346px` preview without embedding `vfx-bank.json` or t
 
 ![Dark-theme PXS Studio Global Hub displaying 4 skills and 19 live VFX previews](./assets/studio-global-hub-en.png)
 
-- Both creation pipelines side-by-side (**AI-Native NB3** and **Zero-AI `64×64` Modular & `base-dress`**) with CLI commands and starter prompts.
+- Both creation pipelines side-by-side (**AIGC-Native NB3** and **Zero-AIGC `64×64` Modular & `base-dress`**) with CLI commands and starter prompts.
 - 2 live-compiled modular recipes (`modular:base_female`, `modular:base_male`, listing 11 animations and compiling to 13 actions) loaded through `pxs_read_rig`.
-- 8 AI-Native starter templates with lazy animated thumbnails loaded through `pxs_read_rig`, reference modal, Prompt or `--id <id> --out ... --with-vfx` CLI copy, and one-click **Playtest in Workbench** (`#tmpl-open-wb`).
+- 8 AIGC-Native starter templates with lazy animated thumbnails loaded through `pxs_read_rig`, reference modal, Prompt or `--id <id> --out ... --with-vfx` CLI copy, and one-click **Playtest in Workbench** (`#tmpl-open-wb`).
 - The 4 skills with copyable starter prompts.
 - All 19 live VFX previews loaded on demand via `pxs_read_rig({ includeVfxBank: true })`, with filter pills (`all`, `loop`, `once`, `combat`, `move`), a `4x` slow-motion modal, and copy buttons for `vfxId` or bind JSON.
 - Descriptions for 14 action categories and 4 shared RGB palette LUT strips.
@@ -83,7 +83,7 @@ In side panels (`aux_pane`), narrow panes, or when launched from the Global Hub,
 
 ![PXS Studio dark-theme Spatial Canvas Workbench displaying heroic_128_pilot in Paladin Armor with Appearance panel and Shared VFX Library](./assets/studio-workbench-en.png)
 
-- The **Details** popover displays a `Pipeline` row distinguishing `Zero-AI Modular 64×64` rigs from `PXS-Rig (AI-Native / Starter)` rigs alongside `ID`, `Profile`, `Cell`, `Viewport`, `Actions`, `Outfits`, `Format`, and `Path`.
+- The **Details** popover displays a `Pipeline` row distinguishing `Zero-AIGC Modular 64×64` rigs from `PXS-Rig (AIGC-Native / Starter)` rigs alongside `ID`, `Profile`, `Cell`, `Viewport`, `Actions`, `Outfits`, `Format`, and `Path`.
 - Press `P` or click **Play Off (P)** / **Play (P)** on the stage HUD to enter **Interactive Play Mode**. Up to 6 clickable action chip groups appear conditionally for the active rig: `A/D` **Move** (plus `W`/`S` on `>= 4`-direction rigs), `Shift` **Run** (triggers `skid` on release after `>= 260 ms`), `J` **Attack** (combo cycling and left-click on stage), `Space` **Roll** (`Space` or `L`), `W/K` **Jump** (`K`, or `W` on side-view rigs), and `Ctrl` **Guard** (hold `Ctrl` or right-click on stage).
 - Zoom from `1×` to `6×` and switch backdrops between **Darkroom**, **Warm Paper**, and **Alpha Grid** (shortcut `B`).
 - Switch actions and directions with the bottom-left action menu and 8-direction compass.

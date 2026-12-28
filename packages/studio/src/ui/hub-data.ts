@@ -19,8 +19,8 @@ export interface HubSkillSpec {
 export const HUB_SKILLS: readonly HubSkillSpec[] = [
   {
     id: 'pxs-create',
-    descEn: 'One-prompt creation & app integration, or step-by-step CLI authoring',
-    descZh: '一句话生成并接入项目，也支持分步 CLI 创作',
+    descEn: 'AIGC-Native or Zero-AIGC modular creation, CLI authoring & integration',
+    descZh: 'AIGC 原生与零 AIGC 模块化创作、分步 CLI 及项目接入',
     promptEn: 'Use pxs-create to generate a 64px side-view adventurer with idle, run and attack actions and wire it into this web app.',
     promptZh: '用 pxs-create 帮我生成一个横版 64px 像素冒险者角色，含待机、跑动、攻击动作并接入当前网页项目。',
   },
@@ -328,8 +328,8 @@ export interface PipelineSpec {
 export const PIPELINE_SPECS: readonly PipelineSpec[] = [
   {
     id: 'ai-nb3',
-    badgeEn: 'AI-Native',
-    badgeZh: 'AI 原生',
+    badgeEn: 'AIGC-Native',
+    badgeZh: 'AIGC 原生',
     titleEn: 'NB3 Native-Alpha Pipeline',
     titleZh: 'NB3 原生透明管线',
     descEn: '10 profiles, multi-direction (iso8 / topdown4 / 128px / quadruped), default transparent RGBA cards, Pilot Gate.',
@@ -340,15 +340,15 @@ export const PIPELINE_SPECS: readonly PipelineSpec[] = [
   },
   {
     id: 'modular-64',
-    badgeEn: 'Zero-AI · 64×64',
-    badgeZh: '零 AI · 64×64',
+    badgeEn: 'Zero-AIGC · 64×64',
+    badgeZh: '零 AIGC · 64×64',
     titleEn: 'Modular 64×64 & base-dress',
     titleZh: '64×64 模块化与非破坏叠穿',
-    descEn: 'Deterministic local compiler (28 animations, 2 palettes, zero API calls) plus non-destructive base-dress overlays.',
-    descZh: '确定性本地编译（28 套内置动画、2 套调色板、零 API 调用），支持在素体上非破坏性叠穿换装。',
+    descEn: 'Deterministic local compiler (28 animations, 2 palettes, zero image generation) plus non-destructive base-dress overlays.',
+    descZh: '确定性本地编译（28 套内置动画、2 套调色板、零图像生成调用），支持在素体上非破坏性叠穿换装。',
     cliCommand: 'npx -y @pxs-gen/cli modular compile --recipe base_female --out base_female.pxsrig',
-    promptEn: 'Use pxs-create with the zero-AI base-dress / modular 64x64 pipeline to compile a deterministic character into .pxsrig.',
-    promptZh: '用 pxs-create 走零 AI 的 64×64 模块化 / base-dress 管线编译一个确定性像素角色并输出为 .pxsrig。',
+    promptEn: 'Use pxs-create with the Zero-AIGC base-dress / modular 64x64 pipeline to compile a deterministic character into .pxsrig.',
+    promptZh: '用 pxs-create 走零 AIGC 的 64×64 模块化 / base-dress 管线编译一个确定性像素角色并输出为 .pxsrig。',
   },
 ];
 
@@ -400,8 +400,8 @@ export const MODULAR_RECIPE_SPECS: readonly ModularRecipeSpec[] = [
 
 export function buildModularPrompt(spec: ModularRecipeSpec, locale: Locale = 'en-US'): string {
   return locale === 'zh-CN'
-    ? `用 pxs-create 走零 AI 64×64 模块化管线编译配方 ${spec.recipeId}（${spec.paletteId}，${spec.listedActions}→${spec.actionCount} 动作）为 .pxsrig，或在此素体上执行 base-dress 叠穿换装。`
-    : `Use pxs-create with the zero-AI modular 64x64 pipeline to compile recipe ${spec.recipeId} (${spec.paletteId}, ${spec.listedActions}→${spec.actionCount} actions) to .pxsrig, or layer gear on it with base-dress.`;
+    ? `用 pxs-create 走零 AIGC 64×64 模块化管线编译配方 ${spec.recipeId}（${spec.paletteId}，${spec.listedActions}→${spec.actionCount} 动作）为 .pxsrig，或在此素体上执行 base-dress 叠穿换装。`
+    : `Use pxs-create with the Zero-AIGC modular 64x64 pipeline to compile recipe ${spec.recipeId} (${spec.paletteId}, ${spec.listedActions}→${spec.actionCount} actions) to .pxsrig, or layer gear on it with base-dress.`;
 }
 
 export function buildStarterPrompt(spec: StarterTemplateSpec, locale: Locale = 'en-US'): string {

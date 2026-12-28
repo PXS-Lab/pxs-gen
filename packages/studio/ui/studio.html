@@ -530,7 +530,7 @@
     tmplModalBadge.textContent = found.kind === 'modular' ? t('modularRefBadge') : t('starterRefBadge');
     sa(tmplModalClose, 'aria-label', t('close'));
     if (found.kind === 'modular') {
-      tmplModalCaps.textContent = [zh ? '零 AI' : 'Zero-AI', `${s.viewportW}×${s.viewportH}`, `${s.listedActions}→${s.actionCount} ${zh ? '动作' : 'actions'}`, s.paletteId].join(' · ');
+      tmplModalCaps.textContent = [zh ? '零 AIGC' : 'Zero-AIGC', `${s.viewportW}×${s.viewportH}`, `${s.listedActions}→${s.actionCount} ${zh ? '动作' : 'actions'}`, s.paletteId].join(' · ');
     } else {
       const p = UI.PERSPECTIVE_LABELS[s.persp];
       const parts = [zh ? p.zh : p.en, `${s.viewportW}×${s.viewportH}`, `${s.actionCount} ${zh ? '动作' : 'actions'}`];

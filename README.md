@@ -12,11 +12,13 @@
   <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="#quick-start">Quick Start</a> · <a href="#examples">Examples</a> · <a href="./docs/README.md">Docs</a> · <a href="#for-ai-agents">For AI Agents</a>
 </p>
 
-Stop juggling brittle sprite sheets and custom layer glue. Create a pixel-art character once from a prompt or a deterministic local compiler, playtest and tweak it in PXS Studio, and ship the same portable `.pxsrig` file to any web app or game engine.
+pxs-gen creates, previews, and ships animated pixel-art characters without manual sprite-sheet slicing or fragile layer glue. Build one portable `.pxsrig` bundle with AIGC image generation or the Zero-AIGC local compiler, test it in PXS Studio, and ship it anywhere.
 
 ## Quick start
 
-**Antigravity plugin.** Requires Node `>= 22.18.0`. The built-in AGY image generator needs no API key for AI creation, and it is optional for zero-AI modular builds and integration.
+### Antigravity plugin
+
+Requires Node `>= 22.18.0`. The built-in AGY image generator needs no API key for AIGC-Native creation, and it is optional for Zero-AIGC modular builds and integration.
 
 ```bash
 agy plugin install https://github.com/PXS-Lab/pxs-gen
@@ -24,7 +26,9 @@ agy plugin install https://github.com/PXS-Lab/pxs-gen
 
 Starter prompt: `Create a side-scroller pixel character and integrate it into my game page`
 
-**npm and CLI.** Install `pxs-gen`, generate a starter rig with VFX, and open it in the local preview studio.
+### npm and CLI
+
+Install `pxs-gen`, generate a starter rig with VFX, and open it in the local preview studio.
 
 ```bash
 npm install pxs-gen
@@ -34,12 +38,12 @@ npx -y @pxs-gen/cli preview --bundle public/rigs/hero/rig.json
 
 ## What it gives you
 
-Both creation pipelines produce the same portable `.pxsrig` bundle. Pick AI generation for custom multi-direction art, or pick the local modular compiler for deterministic builds with no API key.
+Both creation pipelines produce the same portable `.pxsrig` bundle. Pick AIGC image generation for custom multi-direction art, or pick the Zero-AIGC local compiler for deterministic builds without image generation.
 
-| Pipeline | Best for | Needs AI? | Starter command |
+| Pipeline | Best for | Image generation | Starter command |
 | --- | --- | --- | --- |
-| AI-Native pipeline | 32px to 128px characters, multi-direction views, quadrupeds, custom outfits | AGY `image-generator` (no API key) or your own sheets | `pxs-gen ref --ref1 --profile side_chibi_64 --out ./.pxs-gen/hero/ref1` |
-| Zero-AI `64x64` modular pipeline | Local deterministic builds, 28 animations, 2 base recipes, non-destructive dressing | None (100% local) | `pxs-gen modular compile --recipe base_female --out hero.pxsrig` |
+| AIGC-Native pipeline | 32px to 128px characters, multi-direction views, quadrupeds, custom outfits | AGY `image-generator` (no API key) or your own sheets | `pxs-gen ref --ref1 --profile side_chibi_64 --out ./.pxs-gen/hero/ref1` |
+| Zero-AIGC `64×64` modular pipeline | Deterministic local builds, 28 animations, 2 base recipes, non-destructive dressing | None (local compiler; LLMs can still author recipes) | `pxs-gen modular compile --recipe base_female --out hero.pxsrig` |
 
 See the [Catalog](./docs/catalog.md) for all shipped rigs and profiles, or read the [base-dress overlay guide](./skills/pxs-create/references/base-body-dress-pipeline.md) to dress base bodies without changing face, eyes, stance, or timing.
 
@@ -47,7 +51,7 @@ See the [Catalog](./docs/catalog.md) for all shipped rigs and profiles, or read 
 | --- | --- |
 | ![side_chibi_64_mvp 14-action matrix](./docs/assets/mvp-14-actions-matrix.png) | ![quad_pet_64_shiba 8-direction matrix](./docs/assets/quadpet-8dir-matrix.png) |
 
-![Zero-AI 64x64 modular base_female and base_male animations](./docs/assets/modular-64-showcase.png)
+![Zero-AIGC 64×64 modular base_female and base_male animations](./docs/assets/modular-64-showcase.png)
 
 *Deterministic `base_female` and `base_male` animations compiled locally with zero image generation.*
 
@@ -57,7 +61,7 @@ Open any `.pxsrig` bundle or built-in recipe in PXS Studio to test movement, swi
 
 ![PXS Studio dark-theme workbench displaying heroic_128_pilot in Paladin Armor with Appearance panel and Shared VFX Library](./docs/assets/studio-workbench-en.png)
 
-| Interactive Play Mode | Zero-AI Modular Playtest |
+| Interactive Play Mode | Zero-AIGC Modular Playtest |
 | --- | --- |
 | ![Dark-theme PXS Studio with Interactive Play Mode active](./docs/assets/studio-play-mode-en.png) | ![Dark-theme PXS Studio running Play Mode on modular:base_female](./docs/assets/studio-modular-play-en.png) |
 
@@ -102,11 +106,11 @@ rig.player.setPalette('frost');
 Run the browser demos after `pnpm run build`:
 
 - [examples/game-loop-canvas2d/](./examples/game-loop-canvas2d/) maps WASD movement, `Space` one-shot cast or attack, `1` to `4` palette switching, and `E` weapon toggling.
-- [examples/rig-canvas2d/](./examples/rig-canvas2d/) gives an 8-rig interactive switcher across all shipped characters and codecs.
+- [examples/rig-canvas2d/](./examples/rig-canvas2d/) provides an interactive switcher across all 8 shipped characters and codecs.
 
-### 4. Compile a zero-AI character locally
+### 4. Compile a Zero-AIGC character locally
 
-Build a deterministic `64x64` character without any API key and inspect it in the preview studio.
+Build a deterministic `64×64` character without image generation and inspect it in the preview studio.
 
 ```bash
 npx -y @pxs-gen/cli modular compile --recipe base_female --out hero.pxsrig
@@ -124,8 +128,8 @@ npx -y @pxs-gen/cli preview --bundle hero.pxsrig --out-html preview.html --with-
 
 ### 6. Drive everything by prompt in Antigravity
 
-- AI creation: `Create a side-scroller pixel character and integrate it into my game page`
-- Zero-AI modular compile: `Compile modular recipe base_female to .pxsrig and preview it in PXS Studio`
+- AIGC-Native creation: `Create a side-scroller pixel character and integrate it into my game page`
+- Zero-AIGC modular compile: `Compile modular recipe base_female to .pxsrig and preview it in PXS Studio`
 - Custom action extension: `Add a charged parry action to hero.pxsrig and recompile it`
 - Export and integration: `Export hero.pxsrig to godot and gif formats and wire it into my React component`
 
@@ -151,4 +155,4 @@ Use these structured references instead of scraping this README:
 
 ## License
 
-Code, tools, PXS Studio, and documentation use the MIT license. Original art, mannequins, and sample sprites use CC0 1.0 Universal; see [LICENSE](./LICENSE).
+Code, tools, PXS Studio, and documentation use the MIT license. Original art, mannequins, and sample sprites use CC0 1.0 Universal. See [LICENSE](./LICENSE).
