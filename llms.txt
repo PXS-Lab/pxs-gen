@@ -1,6 +1,6 @@
 # pxs-gen
 
-> Dual-pipeline pixel-art character rig platform (`PXS-Rig`) that compiles AI-generated sheets and deterministic local modular recipes into one portable UTF-8 `.pxsrig` (`pxs-rig-character/1`) bundle for PXS Studio, Web Component/Canvas 2D runtimes, and 10 export formats.
+> Dual-pipeline pixel-art character rig platform (`PXS-Rig`) that compiles AIGC-generated sheets and deterministic local modular recipes into one portable UTF-8 `.pxsrig` (`pxs-rig-character/1`) bundle for PXS Studio, Web Component/Canvas 2D runtimes, and 10 export formats.
 
 Requires Node `>= 22.18.0` and `pnpm` v12. Two lockstep npm packages ship from this repository: `pxs-gen` (runtime, types, and Canvas 2D adapter) and `@pxs-gen/cli` (`pxs-gen` CLI, pipeline, and compiled studio assets). Root `mcp_config.json` registers `mcpServers.studio` (`${PLUGIN_ROOT}/scripts/pxs-mcp-studio.mjs`), exposing 6 MCP tools (`pxs_preview_rig`, `pxs_open_studio`, `pxs_view_rig_file`, `pxs_read_rig`, `pxs_list_rigs`, `pxs_save_rig_overrides`) and 3 UI resources (`ui://pxs-gen/preview-card.html`, `ui://pxs-gen/studio.html`, `ui://pxs-gen/file-viewer.html`).
 
@@ -19,10 +19,11 @@ Requires Node `>= 22.18.0` and `pnpm` v12. Two lockstep npm packages ship from t
 
 ## Agent Skills
 
-- [pxs-create](skills/pxs-create/SKILL.md): End-to-end AI-native and zero-AI modular character creation, extraction, compilation, and integration workflow.
+- [pxs-create](skills/pxs-create/SKILL.md): End-to-end AIGC-Native and Zero-AIGC modular character creation, extraction, compilation, and integration workflow.
 - [pxs-action-create](skills/pxs-action-create/SKILL.md): Custom `pxs-action/1` keyframe authoring, weapon sockets, extraction, and compilation into existing rigs.
 - [pxs-character-export](skills/pxs-character-export/SKILL.md): Export workflows for indexed PNGs, LUTs, sprite sheets, GIFs, frames, engine metadata, manifests, and ZIP archives.
 - [pxs-use](skills/pxs-use/SKILL.md): Existing rig inspection, preview, PXS Studio MCP tool usage, and app integration without image generation.
+- [Zero-AIGC modular pipeline](skills/pxs-create/references/zero-aigc-modular-pipeline.md): Declarative 64x64 modular compiler workflow, built-in recipes and animations, custom RecipeBundleInput JSON, PartSpec ASCII grids, and anchor table.
 - [Base-body dress pipeline](skills/pxs-create/references/base-body-dress-pipeline.md): Non-destructive overlay rules for dressing bare modular base bodies without changing face, eyes, stance, or timing.
 - [Advanced CLI and layered rigs](skills/pxs-create/references/advanced-cli-and-layered.md): Reference for `extract`, `rig compile`, `rig stats`, `rig transcode`, `rig pack --base`, and layered rigs.
 - [Creation integration reference](skills/pxs-create/references/integration.md): Integration snippets and wiring checklist used at the end of `pxs-create`.

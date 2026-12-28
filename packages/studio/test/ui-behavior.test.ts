@@ -6036,8 +6036,8 @@ test('dual-pipeline hub data specs, modular playtest launch, back-to-hub return,
   const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
   const starterSpecs = buildDetailsSpecs({ rig: sideRig, source: { kind: 'builtin', id: 'side_chibi_64_mvp' }, locale: 'en-US' });
   const modularSpecs = buildDetailsSpecs({ rig: sideRig, source: { kind: 'builtin', id: 'modular:base_female' }, locale: 'en-US' });
-  assert.equal(starterSpecs.find((s) => s.key === 'pipeline')?.value, 'PXS-Rig (AI-Native / Starter)');
-  assert.equal(modularSpecs.find((s) => s.key === 'pipeline')?.value, 'Zero-AI Modular 64×64');
+  assert.equal(starterSpecs.find((s) => s.key === 'pipeline')?.value, 'PXS-Rig (AIGC-Native / Starter)');
+  assert.equal(modularSpecs.find((s) => s.key === 'pipeline')?.value, 'Zero-AIGC Modular 64×64');
 
   const harness = await runStudio({
     rig: sideRig,
@@ -6059,7 +6059,7 @@ test('dual-pipeline hub data specs, modular playtest launch, back-to-hub return,
   )[0]!;
   femaleCard.dispatch('click');
   assert.equal(elements.get('tmpl-modal')!.hidden, false);
-  assert.equal(elements.get('tmpl-modal-badge')!.textContent, 'Zero-AI Modular 64');
+  assert.equal(elements.get('tmpl-modal-badge')!.textContent, 'Zero-AIGC Modular 64');
   assert.equal(elements.get('tmpl-open-wb')!.textContent, 'Playtest in Workbench');
 
   elements.get('tmpl-open-wb')!.dispatch('click');
@@ -6071,7 +6071,7 @@ test('dual-pipeline hub data specs, modular playtest launch, back-to-hub return,
   assert.equal(elements.get('switcher-label')!.textContent, 'Base Female');
 
   elements.get('details-toggle')!.dispatch('click');
-  assert.equal(specValue(harness, 'pipeline'), 'Zero-AI Modular 64×64');
+  assert.equal(specValue(harness, 'pipeline'), 'Zero-AIGC Modular 64×64');
   harness.dispatchKey('Escape');
   await harness.flush();
 

@@ -12,19 +12,23 @@
   <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="#快速开始">快速开始</a> · <a href="#使用示例">使用示例</a> · <a href="./docs/zh-CN/README.md">文档</a> · <a href="#面向-ai-agent">面向 AI Agent</a>
 </p>
 
-告别脆弱的精灵图切片和零散的图层拼接代码。通过一句提示词或本地确定性编译器生成一次像素角色，在 PXS Studio 中试玩微调，再将同一个 `.pxsrig` 文件直接接入任意网页或游戏引擎。
+pxs-gen 用于创作、预览并接入可动画化的像素角色，免去手动切分精灵图和拼凑图层逻辑的麻烦。你可以通过 AIGC 生图或零 AIGC 本地编译产出一个便携的 `.pxsrig` 角色包，在 PXS Studio 中试玩与微调，再直接接入网页或游戏引擎。
 
 ## 快速开始
 
-**Antigravity 插件。** 环境要求为 Node `>= 22.18.0`。AGY 内置图像生成器在 AI 创作时无需 API Key；使用零 AI 模块化管线或接入已有角色包时，图像生成器为可选项。
+### Antigravity 插件
+
+需要 Node `>= 22.18.0`。使用 AIGC 原生管线时可直接调用 AGY 内置图像生成器（免 API Key）；使用零 AIGC 模块化管线或接入已有角色包时，无需图像生成器。
 
 ```bash
 agy plugin install https://github.com/PXS-Lab/pxs-gen
 ```
 
-起手提示词：`Create a side-scroller pixel character and integrate it into my game page`
+起手提示词：`帮我创建一个横版像素冒险者角色并接入当前游戏页面`
 
-**npm 与 CLI。** 安装 `pxs-gen`，导出带特效的内置模板角色，并在本地预览工作台中打开。
+### npm 与 CLI
+
+安装 `pxs-gen`，导出带特效的内置模板角色，并在本地预览工作台中打开。
 
 ```bash
 npm install pxs-gen
@@ -34,12 +38,12 @@ npx -y @pxs-gen/cli preview --bundle public/rigs/hero/rig.json
 
 ## 核心能力
 
-两条创作管线都输出同一个可移植的 `.pxsrig` 角色包。需要定制多视角美术时使用 AI 原生管线；需要零 API Key 的确定性本地编译时使用模块化管线。
+两条创作管线都输出同一个可移植的 `.pxsrig` 角色包。需要定制多视角美术时使用 AIGC 原生管线；需要无需图像生成、结果可复现的本地编译时使用零 AIGC 模块化管线。
 
-| 管线 | 适用场景 | 需要 AI 吗 | 起始命令 |
+| 管线 | 适用场景 | 图像生成方式 | 起始命令 |
 | --- | --- | --- | --- |
-| AI 原生管线 | 32px 至 128px 角色、多视角、四足宠物与定制装扮 | AGY `image-generator`（免 API Key）或自有图稿 | `pxs-gen ref --ref1 --profile side_chibi_64 --out ./.pxs-gen/hero/ref1` |
-| 零 AI `64×64` 模块化管线 | 纯本地确定性构建、28 套动画、2 套素体配方与无损叠层换装 | 否（100% 本地） | `pxs-gen modular compile --recipe base_female --out hero.pxsrig` |
+| AIGC 原生管线 | 32px 至 128px 角色、多视角、四足宠物与定制装扮 | AGY `image-generator`（免 API Key）或自有精灵图 | `pxs-gen ref --ref1 --profile side_chibi_64 --out ./.pxs-gen/hero/ref1` |
+| 零 AIGC `64×64` 模块化管线 | 纯本地确定性构建、28 套动画、2 套素体配方与无损叠层换装 | 无需生图（本地确定性编译，可由大模型编写配方与叠层） | `pxs-gen modular compile --recipe base_female --out hero.pxsrig` |
 
 完整内置角色与规格见《[内置目录](./docs/zh-CN/catalog.md)》；如需在不改动素体面部、眼神、站姿与动作时序的前提下叠层换装，见《[素体叠层指南](./skills/pxs-create/references/base-body-dress-pipeline.md)》。
 
@@ -47,7 +51,7 @@ npx -y @pxs-gen/cli preview --bundle public/rigs/hero/rig.json
 | --- | --- |
 | ![side_chibi_64_mvp 14 动作矩阵](./docs/assets/mvp-14-actions-matrix.png) | ![quad_pet_64_shiba 八方向矩阵](./docs/assets/quadpet-8dir-matrix.png) |
 
-![零生图 64×64 模块化 base_female 与 base_male 动画](./docs/assets/modular-64-showcase.png)
+![零 AIGC 64×64 模块化 base_female 与 base_male 动画](./docs/assets/modular-64-showcase.png)
 
 *本地编译的 `base_female` 与 `base_male` 确定性动画，无需图像生成。*
 
@@ -57,7 +61,7 @@ npx -y @pxs-gen/cli preview --bundle public/rigs/hero/rig.json
 
 ![深色中文工作台展示 heroic_128_pilot 圣骑士铠甲、外观面板与公共特效库](./docs/assets/studio-workbench-vfx-zh.png)
 
-| 操控模式 | 零 AI 模块化试玩 |
+| 操控模式 | 零 AIGC 模块化试玩 |
 | --- | --- |
 | ![深色中文空间画布工作台开启操控模式](./docs/assets/studio-play-mode-zh.png) | ![深色中文工作台试玩 modular:base_female](./docs/assets/studio-modular-play-zh.png) |
 
@@ -104,9 +108,9 @@ rig.player.setPalette('frost');
 - [examples/game-loop-canvas2d/](./examples/game-loop-canvas2d/) 演示 WASD 移动、`Space` 单次施法或攻击、`1` 至 `4` 调色板切换与 `E` 键装备开关。
 - [examples/rig-canvas2d/](./examples/rig-canvas2d/) 提供覆盖全部 8 套内置角色与编解码对比的交互切换器。
 
-### 4. 本地编译零 AI 角色
+### 4. 本地编译零 AIGC 角色
 
-无需任何 API Key，直接编译确定性 `64×64` 角色并在预览工作台中查看。
+无需图像生成，直接编译确定性 `64×64` 角色并在预览工作台中查看。
 
 ```bash
 npx -y @pxs-gen/cli modular compile --recipe base_female --out hero.pxsrig
@@ -124,8 +128,8 @@ npx -y @pxs-gen/cli preview --bundle hero.pxsrig --out-html preview.html --with-
 
 ### 6. 在 Antigravity 中通过提示词驱动全流程
 
-- AI 创作：`Create a side-scroller pixel character and integrate it into my game page`
-- 零 AI 模块化编译：`用 pxs-create 把模块化配方 base_female 编译为 .pxsrig 并在 PXS Studio 中预览`
+- AIGC 原生创作：`帮我创建一个横版像素冒险者角色并接入当前游戏页面`
+- 零 AIGC 模块化编译：`用 pxs-create 把模块化配方 base_female 编译为 .pxsrig 并在 PXS Studio 中预览`
 - 自定义动作扩展：`给 hero.pxsrig 新增一个蓄力格挡动作并重新编译`
 - 导出与接入：`把 hero.pxsrig 导出为 godot 和 gif 格式并接入当前 React 组件`
 
@@ -135,16 +139,16 @@ npx -y @pxs-gen/cli preview --bundle hero.pxsrig --out-html preview.html --with-
 - 《[Antigravity 插件](./docs/zh-CN/antigravity-plugin.md)》：安装插件、技能与 PXS Studio MCP App。
 - 《[项目接入](./docs/zh-CN/integration.md)》：接入 HTML、React、Next.js、Vue、Node.js、Phaser 与 PixiJS。
 - 《[Character Studio](./docs/zh-CN/character-studio.md)》：启动本地预览服务、校准插槽与导出 HTML 预览。
-- 《[运行时 API](./docs/zh-CN/runtime-api.md)》：包入口、`mountRig`、`createRigPlayer` 与 `<pxs-rig>` 参考。
+- 《[运行时 API](./docs/zh-CN/runtime-api.md)》：包入口、`mountRig`、`createRigPlayer` 与 `<pxs-rig>` 接口参考。
 - 《[CLI 参考](./docs/zh-CN/cli-reference.md)》：`@pxs-gen/cli` 全部命令、参数、退出码与 10 种导出格式。
 - 《[内置目录](./docs/zh-CN/catalog.md)》：内置角色、规格、动作、VFX 资产与四足物种。
-- 《[架构说明](./docs/zh-CN/architecture.md)》：图层合成、压缩编码、插槽抑制与发布流程。
+- 《[架构说明](./docs/zh-CN/architecture.md)》：图层合成、压缩编码、头饰覆盖规则与发布流程。
 
 ## 面向 AI Agent
 
-请优先读取以下结构化索引，而非解析本页 README：
+AI Agent 请优先读取以下结构化入口，不必从本页提取细节：
 
-- [llms.txt](./llms.txt)：面向机器可读的仓库索引、不变量、MCP 工具清单与文档映射。
+- [llms.txt](./llms.txt)：机器可读的仓库索引，包含架构约束、MCP 工具清单与文档映射。
 - 《[Antigravity 插件与 MCP Studio 参考](./docs/zh-CN/antigravity-plugin.md)》：完整工具参数、UI 资源与 CLI 回退命令。
 - [Agent 技能目录](./skills/)：覆盖全生命周期的 4 个技能（`pxs-create`、`pxs-action-create`、`pxs-character-export`、`pxs-use`）。
 - [技术规范索引](./.agents/specs/README.md)：现行工程契约。

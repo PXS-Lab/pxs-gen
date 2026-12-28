@@ -1,6 +1,6 @@
 # Base-Body Overlay Pipeline (`base-dress`) & Pixel-Perfect Craft Constraints
 
-Use this fixed production pipeline whenever creating a **zero-AI, non-destructive character outfit** on top of an existing built-in PXS-Rig bare base body (default: `packages/pipeline/rigs/side_chibi_64_mvp/rig.json`, 64×64 Q-version, 14 actions / 56 frames).
+Use this fixed production pipeline whenever creating a **Zero-AIGC, non-destructive character outfit** on top of an existing built-in PXS-Rig bare base body (default: `packages/pipeline/rigs/side_chibi_64_mvp/rig.json`, 64×64 Q-version, 14 actions / 56 frames).
 
 ---
 

@@ -7,7 +7,7 @@
 安装前确认满足以下条件。
 
 - Node.js `>= 22.18.0`。
-- 如需生成自定义角色，环境需具备 AGY 内置的 `image-generator` 提供方（原生透明 RGBA PNG 输出，无需配置 API Key）。只使用 `pxs-use` 接入已有角色包或使用零生图 `modular` 管线时，不需要图像提供方。
+- 如需生成自定义角色，环境需具备 AGY 内置的 `image-generator` 提供方（原生透明 RGBA PNG 输出，无需配置 API Key）。只使用 `pxs-use` 接入已有角色包或使用零 AIGC `modular` 管线时，不需要图像提供方。
 
 使用 `agy` CLI 安装该单仓插件。
 
@@ -29,8 +29,8 @@ Create a side-scroller pixel character and integrate it into my game page
 
 | 技能 | 适用场景 |
 | --- | --- |
-| `pxs-create` | 从一句描述完成自定义角色生成并接入项目，也可分步执行 CLI（默认 `--background transparent` 的 `ref`、`rig pack`、`rig pack --base`、`rig stats`/`transcode`、零生图 `modular` 配方、无损 `base-dress` 叠层，以及可选的 `layered` `extract` + `rig compile`）。 |
-| `pxs-use` | 把已有 `rig.json`、`.rig.json`、`.pxsrig` 或零生图内置模板接入 HTML、React、Next.js、Vue、Node.js、Phaser、PixiJS 或游戏循环。 |
+| `pxs-create` | 从一句描述完成自定义角色生成并接入项目，也可分步执行 CLI（默认 `--background transparent` 的 `ref`、`rig pack`、`rig pack --base`、`rig stats`/`transcode`、零 AIGC `modular` 配方、无损 `base-dress` 叠层，以及可选的 `layered` `extract` + `rig compile`）。 |
+| `pxs-use` | 把已有 `rig.json`、`.rig.json`、`.pxsrig` 或无需生图的内置预构建模板接入 HTML、React、Next.js、Vue、Node.js、Phaser、PixiJS 或游戏循环。 |
 | `pxs-action-create` | 编写自定义 `pxs-action/1` 关键帧规格，并通过 `rig pack` 或 `rig compile` 合并。 |
 | `pxs-character-export` | 将角色包导出为索引 PNG、LUT、精灵图集、GIF、帧序列、Aseprite、TexturePacker、Godot、清单或 ZIP 归档。 |
 
@@ -68,9 +68,9 @@ Create a side-scroller pixel character and integrate it into my game page
 
 ![AGY Desktop App 中运行的中文版 PXS 全局工具箱](../assets/studio-global-hub-live-zh.png)
 
-- 两条创作管线并列对比（**AI 原生 NB3** 与**零 AI `64×64` 模块化及 `base-dress`**），附 CLI 命令与起手 Prompt。
+- 两条创作管线并列对比（**AIGC 原生 NB3** 与**零 AIGC `64×64` 模块化及 `base-dress`**），附 CLI 命令与起手 Prompt。
 - 2 套通过 `pxs_read_rig` 实时编译的模块化配方（`modular:base_female`、`modular:base_male`，11 项清单 → 编译 13 个动作）。
-- 8 套 AI 原生内置模板，通过 `pxs_read_rig` 按需加载动态缩略图，提供选型参考弹窗、Prompt 或 `--id <id> --out ... --with-vfx` CLI 命令复制按钮，以及一键「在工作台试玩」（`#tmpl-open-wb`）。
+- 8 套 AIGC 原生内置模板，通过 `pxs_read_rig` 按需加载动态缩略图，提供选型参考弹窗、Prompt 或 `--id <id> --out ... --with-vfx` CLI 命令复制按钮，以及一键「在工作台试玩」（`#tmpl-open-wb`）。
 - 4 个技能及可一键复制的起手 Prompt。
 - 19 个通过 `pxs_read_rig({ includeVfxBank: true })` 按需加载的公共特效实时预览，支持「全部」「循环」「单次」「战斗斩击」「移动与环境」筛选、`4x` 慢放弹窗，以及「复制 ID」或「复制绑定 JSON」。
 - 14 类动作分类说明和 4 条共享配色 LUT 色带。
@@ -83,7 +83,7 @@ Create a side-scroller pixel character and integrate it into my game page
 
 ![深色中文空间画布工作台展示 heroic_128_pilot 圣骑士铠甲、外观面板与公共特效库](../assets/studio-workbench-vfx-zh.png)
 
-- 「详情」浮层提供「生产管线」行，用于区分「零 AI 模块化 64×64」角色与「PXS-Rig（AI 原生 / 内置模板）」角色，并与「标识 ID」「规格档位」「单格尺寸」「视口尺寸」「动作数量」「装扮数量」「格式版本」「文件路径」并列展示。
+- 「详情」浮层提供「生产管线」行，用于区分「零 AIGC 模块化 64×64」角色与「PXS-Rig（AIGC 原生 / 内置模板）」角色，并与「标识 ID」「规格档位」「单格尺寸」「视口尺寸」「动作数量」「装扮数量」「格式版本」「文件路径」并列展示。
 - 按 `P` 或点击舞台 HUD 上的「操控关 (P)」/「操控 (P)」按钮进入操控模式。舞台按需显示最多 6 组可点击按键提示：`A/D`「移动」（`>= 4` 方向角色同时支持 `W`/`S`）、`Shift`「疾跑」（持续 `>= 260 ms` 松开可触发 `skid`）、`J`「攻击」（支持连击与舞台左键点击）、`Space`「翻滚」（`Space` 或 `L`）、`W/K`「跳跃」（`K`，侧视角色也可用 `W`）和 `Ctrl`「防御」（按住 `Ctrl` 或舞台右键按住）。
 - 支持 `1x` 至 `6x` 缩放，以及「暗房背景」「暖纸草稿背景」和「透明棋盘格」切换（快捷键 `B`）。
 - 左下角提供动作菜单和 8 方向罗盘。
@@ -101,7 +101,7 @@ Create a side-scroller pixel character and integrate it into my game page
 | --- | --- |
 | ![深色中文工作台导出 PNG 与透明 GIF 弹窗选择透明 GIF 并显示 2 倍缩放预览](../assets/studio-export-gif-zh.png) | ![深色中文工作台开启洋葱皮、挂点引线标注与像素网格](../assets/studio-workbench-inspect-zh.png) |
 
-**组件微调（`quad_pet_64_shiba`）**——支持在画布上调整已装备组件的偏移、「后层」/「前层」顺序与 `1px` 外描边预设。
+**组件微调（`quad_pet_64_shiba`）**：支持在画布上调整已装备组件的偏移、「后层」/「前层」顺序与 `1px` 外描边预设。
 
 ![四足柴犬 8 方向罗盘与组件微调抽屉及 1px 外描边](../assets/studio-workbench-tweak-shiba-zh.png)
 

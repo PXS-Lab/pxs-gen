@@ -23,11 +23,13 @@ const README_DOCS = [
 
 const PXS_USE_REFERENCE = 'skills/pxs-use/references/game-loop-and-engines.md';
 const PXS_CREATE_ADVANCED_REFERENCE = 'skills/pxs-create/references/advanced-cli-and-layered.md';
+const PXS_CREATE_MODULAR_REFERENCE = 'skills/pxs-create/references/zero-aigc-modular-pipeline.md';
 
 const REFERENCE_DOCS = [
   PXS_USE_REFERENCE,
   'skills/pxs-create/references/integration.md',
   PXS_CREATE_ADVANCED_REFERENCE,
+  PXS_CREATE_MODULAR_REFERENCE,
 ] as const;
 
 const REFRESHED_SKILLS = {
@@ -231,6 +233,35 @@ test('pxs-create and its advanced CLI reference teach the full PXS-Rig pipeline'
     'pxs_open_studio',
   ]) {
     assert.equal(combined.includes(token), true, `pxs-create + advanced reference must mention ${token}`);
+  }
+});
+
+test('pxs-create skill and Zero-AIGC reference teach the full modular compile workflow', () => {
+  const createText = readFileSync(join(REPO_ROOT, SKILLS.create), 'utf8');
+  const modularText = readFileSync(join(REPO_ROOT, PXS_CREATE_MODULAR_REFERENCE), 'utf8');
+  for (const token of [
+    'Zero-AIGC',
+    'modular list',
+    'modular compile',
+    'references/zero-aigc-modular-pipeline.md',
+    'references/base-body-dress-pipeline.md',
+  ]) {
+    assert.equal(createText.includes(token), true, `pxs-create skill must mention ${token}`);
+  }
+  for (const token of [
+    'pxs-gen modular list',
+    'pxs-gen modular compile',
+    '--recipe',
+    'base_female',
+    'base_male',
+    'RecipeBundleInput',
+    'PartSpec',
+    'PaletteSpec',
+    'STANDARD_LAYER_ANCHORS',
+    'createDefaultSymbolMap',
+    'pxs-rig-character/1',
+  ]) {
+    assert.equal(modularText.includes(token), true, `zero-aigc-modular-pipeline.md must mention ${token}`);
   }
 });
 

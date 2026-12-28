@@ -1,13 +1,19 @@
 ---
 name: pxs-create
-description: Use when a user wants a PXS-Rig pixel character created or integrated into a project end-to-end from one prompt in Antigravity (AGY), including the AGY Desktop App, OR driven step-by-step through the pxs-gen CLI (`ref`, `rig pack`, incremental `rig pack --base`, `rig stats`/`transcode`, optional `layered` `extract` + `rig compile`) — side-scroller, top-down or isometric heroes, quadruped pets, or existing rigs wired into plain HTML, React, Vue or Node. Not for existing-rig integration alone (`pxs-use`), custom action authoring alone (`pxs-action-create`), or export formats alone (`pxs-character-export`).
+description: Use when a user wants a PXS-Rig pixel character created or integrated into a project end-to-end from one prompt in Antigravity (AGY), including the AGY Desktop App, OR driven step-by-step through the pxs-gen CLI — AIGC-Native NB3 (`ref`, `rig pack`, `image-generator`), Zero-AIGC `64×64` modular (`modular list`, `modular compile`, LLM-authored recipes/parts), or non-destructive `base-dress` overlays — for side-scroller, top-down, isometric, or quadruped rigs wired into HTML, React, Vue, or Node. Not for existing-rig integration alone (`pxs-use`), custom action authoring alone (`pxs-action-create`), or export formats alone (`pxs-character-export`).
 ---
 
 # pxs-create
 
 ## Load Order
 
-Entry skill for creating a rigged `pxs-rig-character/1` character — run all 7 steps end-to-end from one prompt through project integration, or run the `pxs-gen` CLI step-by-step and stop at `rig.json` / preview. Read this file top to bottom, then open a reference only when its step names it:
+Dual-pipeline entry skill for creating a rigged `pxs-rig-character/1` character. Pick the track that matches the brief:
+
+- **Track A (AIGC-Native NB3):** follow Steps 1–7 below (`ref`, `image-generator` / `gemini-api`, `rig pack`, preview, integration).
+- **Track B1 (Zero-AIGC `64×64` Modular Compiler):** read `references/zero-aigc-modular-pipeline.md`, compile to `./.pxs-gen/<char-id>/<char-id>.pxsrig` with `pxs-gen modular compile`, then jump to Steps 6–7.
+- **Track B2 (Zero-AIGC Base-Body Overlay `base-dress`):** read `references/base-body-dress-pipeline.md`, pack `.pxsrig` over a shipped base body, then jump to Steps 6–7.
+
+Other references (open only when needed):
 
 - `references/advanced-cli-and-layered.md` — incremental `rig pack --base`, `rig stats`/`transcode`, `rig inspect` details, transparent gear cutouts (`extractGearSticker`), `Z0–Z8` compositing invariants, and the optional `layered` (`pxs-gen extract` + `pxs-gen rig compile`) compatibility path.
 - `references/integration.md` — static-directory layout, package entry points and a post-write checklist; canonical per-project snippets live in `../pxs-use/SKILL.md` step 5.
@@ -85,7 +91,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
    - On a failed check, redraw only the sheet behind each floating-foot alert and the sheet that drives `maxLeakPct`, then run `rig pack` again. Each sheet gets at most 2 redraw retries; a sheet that still fails ends the run, and the reply names its `<spec>` and metrics.
    - Use `pxs-gen rig pack --base <existing.rig.json|.pxsrig>` for incremental updates, `pxs-gen rig stats <file>` for codec/layer checks, and `references/advanced-cli-and-layered.md` for `rig transcode` and the optional `layered` (`pxs-gen extract` + `pxs-gen rig compile`) path.
 6. **Preview.** Done when the user has the interactive preview open and has seen every action play.
-   - Preferred in the AGY Desktop App when the plugin's `studio` MCP server is connected: call `pxs_preview_rig` on `./.pxs-gen/<char-id>/rig.json` for an inline preview card (**Use in Project**, **Refine…**, **Get Code**; accepts `.json`, `.rig.json` and `.pxsrig`), or `pxs_open_studio` for the Pixel Atelier v2 PXS Studio workbench in the side panel or Global Hub (rig library, live VFX and Component Tweak drawers with direct **Save** via `pxs_save_rig_overrides` for workspace rigs, onion skin, inspect overlay, PNG export, and **Get Code**). Double-clicking a `.pxsrig` file opens `pxs_view_rig_file`, saving both named `defaultOutfit` (never Base body) and `slotOverrides` via `resources/write`.
+   - Preferred in the AGY Desktop App when the plugin's `studio` MCP server is connected: call `pxs_preview_rig` on `./.pxs-gen/<char-id>/rig.json` for an inline preview card (**Use in Project**, **Refine…**, **Get Code**; accepts `.json`, `.rig.json` and `.pxsrig`), or `pxs_open_studio` for the Pixel Atelier v2 PXS Studio workbench in the side panel or Global Hub (rig library, live VFX and Socket & Layer Tweak drawers with direct **Save** via `pxs_save_rig_overrides` for workspace rigs, onion skin, inspect overlay, Export PNG & GIF, and **Get Code**). Double-clicking a `.pxsrig` file opens `pxs_view_rig_file`, saving both named `defaultOutfit` (never Base body) and `slotOverrides` via `resources/write`.
    - CLI fallback when no MCP App host is available (unified Pixel Atelier v2 UI built from `packages/studio/`): `pxs-gen preview --bundle ./.pxs-gen/<char-id>/rig.json --out-html ./.pxs-gen/<char-id>/preview.html [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` writes one self-contained HTML file (embedded Canvas 2D player, bundle and optional VFX bank, no external request); open `preview.html` in the AGY Desktop App Auxiliary Pane. It needs no port or server, so it opens without the sandbox friction a localhost server causes.
    - Live Studio with the user rig loaded: `pxs-gen preview --bundle ./.pxs-gen/<char-id>/rig.json [--dir <dir>] [--port <n>] [--dist <dir>] [--slots-file <path>]` runs on loopback `127.0.0.1` (default port `4173`); `--dir` is scanned for `rig.json`, `*.rig.json` and `*.pxsrig`. Read-only unless `--slots-file` is passed.
    - Controls: action, direction, the 4 LUTs `original`/`ember`/`frost`/`forest`, zoom, play/pause/step, outfit/weapon/headgear toggles and a VFX toggle; the theme follows light/dark.
@@ -102,7 +108,7 @@ Each step ends at a stated criterion; start the next one only when it holds.
 - Raw sheets default to a native transparent RGBA PNG (`backgroundMode: 'alpha'`, no `#FF00FF` or checkerboard) and keep the card grid; `#FF00FF` (`--background magenta`, `backgroundMode: 'magenta'`) is strictly the opaque / Mode B fallback. Fix a sheet by regenerating it, not by editing its pixels.
 - The default image channel is `image-generator` (`1K` cap, native transparent RGBA PNG via prompt; prefer `studio_64`, `side_chibi_64`, `cozy_48`, or `chibi_32`; warn on `heroic_128*` due to `~5.25x` pitch on `1x4`); when available, `gemini-api` uses `settings.nb3` in `prompts.json` (`cliCommand` defaults to `--background transparent` across `ref1`/`part`/`action`, lossless PNG, `4K` `4:3` for `heroic_128*` `--layout 2x4`, `--previous-interaction-id` for `ref1` edits); Mode B is the final fallback. Name the channel that produced `ref1.png` in the reply.
 - `rig pack` is the default compiler: 24-color zero-ghosting, `composition: 'complete'` + `omitHairLayers: true`. Take the `layered` path (`pxs-gen extract` + `pxs-gen rig compile`, `hairLayers`) only when the user asks for swappable hair layers, and read `references/advanced-cli-and-layered.md` first.
-- **Zero-AI Base-Body Overlay Pipeline (`base-dress`, fixed pipeline):** When the user wants a zero-image-generation character built on a shipped base body (e.g., `side_chibi_64_mvp` 64×64 Q-version, 14 actions / 56 frames), follow `references/base-body-dress-pipeline.md`:
+- **Zero-AIGC Base-Body Overlay Pipeline (`base-dress`, fixed pipeline):** When the user wants a zero-image-generation character built on a shipped base body (e.g., `side_chibi_64_mvp` 64×64 Q-version, 14 actions / 56 frames), follow `references/base-body-dress-pipeline.md`:
   1. **Never alter the original base body (`action.strip`)** — preserve the original face, eyes, cheeks, ears, skin shading, 3/4 stance, and all 14 animations verbatim.
   2. **Protect eye whites (`y < chinY`)** when recoloring torso/shorts `outfit` pixels into undersuits, and anchor hair/headgear (`head_top`), chestplate/pauldrons (`back` + torso `outfit` bbox), gauntlets (`hand_R`/`hand_L`), greaves (lower-leg `skin` mask), and strike VFX (`hand_R`) per frame from `action.sockets`.
   3. **Strict Pixel-Perfect Organic Styling Constraints:** Never build hair, bangs, wings, capes, or curved armor by pasting raw sharp triangles or hard geometric ellipses. Use continuous tapered Bezier clumps (`drawOrganicClump`), 1px pixel-perfect arcs with L-corner removal (`stripLCorners` / `drawPixelPerfectArc`), smooth monotonic step-progression (zero jaggies), cohesive cluster shading (`pruneOrphanPixels`), and 1px selective colored outer outlines (`compositeWithSelectiveOutline`) from `packages/pipeline/src/modular/pixel-craft.ts`.
@@ -120,6 +126,8 @@ This workflow uses exactly these commands and flags; do not add a flag to any of
 | `pxs-gen ref --id <actionId> --profile <id> [--dir <dir\|all>] [--species <species>] [--layout <1x4\|2x4>] [--background <transparent\|magenta>] --out <dir>` | Grey-model reference card(s) and `prompts.json`; `--dir all` writes `<out>/<DIR>/`; `heroic_128*` writes `ref2_h0.png` + `ref2_h1.png` by default or single `ref2.png` (`320x240` virtual grid, `3200x2400` PNG @ `10x`, `4K`) with `--layout 2x4` |
 | `pxs-gen rig pack --id <charId> --profile <id> --action <spec> [--action <spec> ...] [--outfit-id <id>] [--outfit-label <label>] [--out <rig.json>]` | `pxs-rig-character/1` bundle (`rle-b64/1`) and the summary JSON `{ id, profile, out, bytes, layerCount, actions, directions, maxLeakPct, floatingFootAlerts }` |
 | `pxs-gen rig vfx-bank --out <file.json>` | The bundled `vfx-bank/1` JSON written to the target path |
+| `pxs-gen modular list [--assets-dir <dir>]` | JSON: built-in recipes (`base_female`, `base_male`), 28 animations, 2 palettes, and body/equipment/VFX part IDs |
+| `pxs-gen modular compile --recipe <id\|path.json> [--assets-dir <dir>] [--id <charId>] [--palette <id>] [--actions <a,b,c>] [--outfit-id <id>] [--outfit-label <label>] [--hide-equipment] --out <file.pxsrig>` | `pxs-rig-character/1` bundle (`rle-b64/1`) compiled locally with Zero-AIGC summary JSON |
 | `pxs-gen preview --bundle <rig.json> --out-html <file.html> [--vfx <vfx-bank.json>] [--with-default-vfx] [--title <str>]` | One self-contained interactive HTML file |
 | `pxs-gen preview --bundle <rig.json> [--dir <dir>] [--port <n>] [--dist <dir>] [--slots-file <path>]` | Local PXS Studio server on `127.0.0.1:4173` with the user rig loaded |
 
@@ -132,7 +140,8 @@ Errors print canonical JSON `{ code, message, details }` to stderr; exit codes a
 ## References
 
 - `references/advanced-cli-and-layered.md` — incremental `rig pack --base`, `rig stats`/`transcode`, `rig inspect`, gear cutouts, `Z0–Z8` invariants, and the optional `layered` path.
-- `references/base-body-dress-pipeline.md` — zero-AI base-body overlay (`base-dress`) pipeline and pixel-perfect organic craft rules.
+- `references/zero-aigc-modular-pipeline.md` — Track B1 Zero-AIGC `64×64` modular compiler, built-in inventory, `RecipeBundleInput`, ASCII symbols, and anchors.
+- `references/base-body-dress-pipeline.md` — Track B2 Zero-AIGC base-body overlay (`base-dress`) pipeline and pixel-perfect organic craft rules.
 - `references/integration.md` — static-directory layout, package entry points and post-write checklist.
 - Consumer integration: `../pxs-use/SKILL.md` and `../pxs-use/references/game-loop-and-engines.md`.
 - Sibling skills: `../pxs-action-create/SKILL.md`, `../pxs-character-export/SKILL.md`.
