@@ -5,6 +5,9 @@ import {
   MAX_RIG_BYTES,
   RIG_SCHEMA,
   RIGS_MANIFEST_SCHEMA,
+  VFX_BANK_SCHEMA,
+  listBuiltinModularRigs,
+  loadBuiltinVfxBank,
   loadRigSource,
   normalizeWorkspaceRoots,
   resolveExistingWorkspaceRoots,
@@ -84,6 +87,19 @@ const RIG_SOURCE_INPUT_SCHEMA = {
   additionalProperties: false,
 };
 
+const READ_RIG_INPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    path: RIG_SOURCE_INPUT_SCHEMA.properties.path,
+    rigId: RIG_SOURCE_INPUT_SCHEMA.properties.rigId,
+    includeVfxBank: {
+      type: 'boolean',
+      description: 'When true, UI-capable peers also receive the bundled vfx-bank/1 JSON in structuredContent.vfxBank. May be called alone without path or rigId.',
+    },
+  },
+  additionalProperties: false,
+};
+
 const STUDIO_META = {
   ui: { resourceUri: UI_RESOURCE_URIS.studio },
   'com.google.antigravity/ui': {
@@ -112,8 +128,8 @@ export const TOOLS: ToolDescriptor[] = [
   {
     name: 'pxs_read_rig',
     description:
-      'App-only helper that reads and validates a pxs-rig-character/1 rig bundle from a workspace path (.json, .rig.json, .pxsrig) or a built-in demo rigId. Returns a concise text summary; UI-capable peers (negotiated io.modelcontextprotocol/ui) also receive the full rig JSON in structuredContent.rig, while non-UI peers receive only the summary and lightweight metadata.',
-    inputSchema: RIG_SOURCE_INPUT_SCHEMA,
+      'App-only helper that reads and validates a pxs-rig-character/1 rig bundle from a workspace path (.json, .rig.json, .pxsrig) or a built-in demo rigId, and can optionally return the bundled vfx-bank/1 JSON on demand (includeVfxBank: true, alone or with a rig). Returns a concise text summary; UI-capable peers (negotiated io.modelcontextprotocol/ui) also receive the full rig JSON in structuredContent.rig and/or structuredContent.vfxBank, while non-UI peers receive only the summary and lightweight metadata.',
+    inputSchema: READ_RIG_INPUT_SCHEMA,
     _meta: { ui: { visibility: ['app'] } },
   },
   {
@@ -342,23 +358,53 @@ function callPreviewRig(args: Record<string, unknown>, ctx: ToolCallContext): To
 }
 
 function callReadRig(args: Record<string, unknown>, ctx: ToolCallContext): ToolCallResult {
-  const invalid = rejectUnknownArgs(args, ['path', 'rigId']);
+  const invalid = rejectUnknownArgs(args, ['path', 'rigId', 'includeVfxBank']);
   if (invalid) return invalid;
   const typeError = validateStringArgs(args, ['path', 'rigId']);
   if (typeError) return typeError;
+  if (args.includeVfxBank !== undefined && typeof args.includeVfxBank !== 'boolean') {
+    return errorResult('INVALID_INPUT', 'includeVfxBank must be a boolean');
+  }
+  const wantsVfxBank = args.includeVfxBank === true;
+  const includeFull = ctx.uiCapable === true;
+  if (wantsVfxBank && args.path === undefined && args.rigId === undefined) {
+    const vfxLoaded = loadBuiltinVfxBank(ctx.pluginRoot);
+    if (!vfxLoaded.ok) return errorResult(vfxLoaded.code, vfxLoaded.message);
+    const summary = includeFull
+      ? `VFX bank: ${VFX_BANK_SCHEMA} (${vfxLoaded.assetCount} assets, ${vfxLoaded.bytes} bytes).\nFull VFX bank JSON is in structuredContent.vfxBank.`
+      : `VFX bank: ${VFX_BANK_SCHEMA} (${vfxLoaded.assetCount} assets, ${vfxLoaded.bytes} bytes).\nFull VFX bank JSON is omitted for non-UI peers.`;
+    return textResult(summary, {
+      schemaVersion: VFX_BANK_SCHEMA,
+      assetCount: vfxLoaded.assetCount,
+      bytes: vfxLoaded.bytes,
+      ...(includeFull ? { vfxBank: vfxLoaded.vfxBank } : {}),
+    });
+  }
   const loaded = loadRigArgs(args, ctx);
   if (!loaded.ok) return errorResult(loaded.code, loaded.message);
-  const includeRig = ctx.uiCapable === true;
-  const summary = includeRig
-    ? `${summarizeRig(loaded.rig, loaded)}\nFull rig JSON is in structuredContent.rig.`
-    : `${summarizeRig(loaded.rig, loaded)}\nFull rig JSON is omitted for non-UI peers.`;
-  return textResult(summary, {
+  let vfxBank: Record<string, unknown> | undefined;
+  let vfxSummary: string | undefined;
+  if (wantsVfxBank) {
+    const vfxLoaded = loadBuiltinVfxBank(ctx.pluginRoot);
+    if (!vfxLoaded.ok) return errorResult(vfxLoaded.code, vfxLoaded.message);
+    vfxSummary = includeFull
+      ? `VFX bank: ${VFX_BANK_SCHEMA} (${vfxLoaded.assetCount} assets, ${vfxLoaded.bytes} bytes) in structuredContent.vfxBank.`
+      : `VFX bank: ${VFX_BANK_SCHEMA} (${vfxLoaded.assetCount} assets, ${vfxLoaded.bytes} bytes); full JSON omitted for non-UI peers.`;
+    if (includeFull) vfxBank = vfxLoaded.vfxBank;
+  }
+  const lines = [
+    summarizeRig(loaded.rig, loaded),
+    includeFull ? 'Full rig JSON is in structuredContent.rig.' : 'Full rig JSON is omitted for non-UI peers.',
+  ];
+  if (vfxSummary) lines.push(vfxSummary);
+  return textResult(lines.join('\n'), {
     id: boundIdentifier(loaded.source.id),
     schemaVersion: loaded.schemaVersion,
     bytes: loaded.bytes,
     source: boundSource(loaded.source),
     ...(loaded.sha256 !== undefined ? { sha256: loaded.sha256 } : {}),
-    ...(includeRig ? { rig: loaded.rig } : {}),
+    ...(includeFull ? { rig: loaded.rig } : {}),
+    ...(vfxBank !== undefined ? { vfxBank } : {}),
   });
 }
 
@@ -646,12 +692,17 @@ function callOpenStudio(args: Record<string, unknown>, ctx: ToolCallContext): To
     workspaceRigs = [focused, ...workspaceRigs.filter((rig) => rig.path !== focused.path)];
   }
   const builtinRigs = listBuiltinRigs(ctx.pluginRoot);
+  const modularRigs = listBuiltinModularRigs(ctx.pluginRoot);
   const builtinShown = builtinRigs.slice(0, 12).map((rig) => rig.id).join(', ') || 'none';
   const lines = [
     'PXS Studio is ready in the side panel (aux_pane) and full page (global).',
     `Resource: ${UI_RESOURCE_URIS.studio}`,
     `Built-in demo rigs (${builtinRigs.length}): ${builtinShown}${builtinRigs.length > 12 ? ', ...' : ''} (default ${DEFAULT_RIG_ID}).`,
   ];
+  if (modularRigs.length > 0) {
+    const modularShown = modularRigs.slice(0, 12).map((rig) => rig.id).join(', ');
+    lines.push(`Modular 64x64 built-in rigs (${modularRigs.length}): ${modularShown}${modularRigs.length > 12 ? ', ...' : ''}.`);
+  }
   if (focus) lines.push(`Focused rig: ${boundPath(focus.path)}`);
   if (explicitDir) {
     lines.push(`Workspace rig directory: ${boundPath(args.dir)} (${workspaceRigs.length} rig(s))`);
@@ -668,6 +719,7 @@ function callOpenStudio(args: Record<string, unknown>, ctx: ToolCallContext): To
     resourceUri: UI_RESOURCE_URIS.studio,
     entrypoints: ['aux_pane', 'global'],
     builtinRigs,
+    modularRigs,
     workspaceRigs,
     ...(focus ? { focus } : {}),
     ...(typeof args.path === 'string' ? { path: exactPath(args.path) } : {}),
@@ -697,6 +749,7 @@ function callListRigs(args: Record<string, unknown>, ctx: ToolCallContext): Tool
     workspaceRigs = scanDefaultWorkspaceRigs(roots);
   }
   const builtinRigs = listBuiltinRigs(ctx.pluginRoot);
+  const modularRigs = listBuiltinModularRigs(ctx.pluginRoot);
   const builtinShown = builtinRigs.slice(0, 12).map((rig) => rig.id).join(', ') || 'none';
   const lines = [
     `Built-in demo rigs (${builtinRigs.length}): ${builtinShown}${builtinRigs.length > 12 ? ', ...' : ''}.`,
@@ -704,10 +757,15 @@ function callListRigs(args: Record<string, unknown>, ctx: ToolCallContext): Tool
       ? `Workspace rigs (${workspaceRigs.length}) in ${boundPath(args.dir)}.`
       : `Workspace rigs (${workspaceRigs.length}) auto-scanned from ${DEFAULT_WORKSPACE_SCAN_DIRS.join(', ')}.`,
   ];
+  if (modularRigs.length > 0) {
+    const modularShown = modularRigs.slice(0, 12).map((rig) => rig.id).join(', ');
+    lines.splice(1, 0, `Modular 64x64 built-in rigs (${modularRigs.length}): ${modularShown}${modularRigs.length > 12 ? ', ...' : ''}.`);
+  }
   const hint = pluginRootHint(roots, ctx.pluginRoot);
   if (hint) lines.push(hint);
   return textResult(lines.join('\n'), {
     builtinRigs,
+    modularRigs,
     workspaceRigs,
     ...(typeof args.dir === 'string' ? { dir: exactPath(args.dir) } : {}),
   });

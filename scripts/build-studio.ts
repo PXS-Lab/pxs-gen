@@ -24,7 +24,8 @@ const VERSION_TOKEN = '__PXS_VERSION__';
 const VFX_BANK_TOKEN = '__PXS_VFX_BANK__';
 const MCP_UI_VIEWS = new Set(['preview-card.html', 'studio.html', 'file-viewer.html']);
 const CLI_UI_VIEWS = new Set(['cli-studio.html', 'standalone-template.html']);
-const VFX_BANK_VIEWS = new Set(['studio.html', 'file-viewer.html', 'cli-studio.html']);
+const VFX_BANK_VIEWS = new Set(['file-viewer.html', 'cli-studio.html']);
+const WORKBENCH_STYLE_VIEWS = new Set(['studio.html', 'file-viewer.html', 'cli-studio.html']);
 const STANDALONE_REQUIRED_TOKENS = ['__PXS_TITLE__', '__PXS_BUNDLE_JSON__', '__PXS_VFX_BANK_JSON__'] as const;
 const CHECK = process.argv.includes('--check');
 const CLI_DIST = process.argv.includes('--cli-dist');
@@ -223,10 +224,13 @@ const STUDIO_UI_EXPORTS: ExportSpec = {
   './hub-data.ts': [
     'ACTION_CATEGORY_SPECS',
     'HUB_SKILLS',
+    'MODULAR_RECIPE_SPECS',
     'PERSPECTIVE_LABELS',
+    'PIPELINE_SPECS',
     'SHARED_LUT_STRIPS',
     'STARTER_TEMPLATE_SPECS',
     'VFX_FILTER_KEYS',
+    'buildModularPrompt',
     'buildStarterPrompt',
     'vfxDisplayName',
     'vfxMatchesFilter',
@@ -404,7 +408,7 @@ for (const name of readdirSync(UI_DIR).filter((entry) => entry.endsWith('.html')
   const composed = minifiedSource
     .replace(PLAYER_PLACEHOLDER, () => scriptTag)
     .replaceAll(VFX_BANK_TOKEN, () => (wantsVfxBank ? loadedVfxBankJson : 'null'));
-  const styleTags = wantsVfxBank ? `${sharedStyleTag}\n${workbenchStyleTag}` : sharedStyleTag;
+  const styleTags = WORKBENCH_STYLE_VIEWS.has(name) ? `${sharedStyleTag}\n${workbenchStyleTag}` : sharedStyleTag;
   const withSharedStyle = composed.includes('</head>')
     ? composed.replace('</head>', () => `${styleTags}\n</head>`)
     : `${styleTags}\n${composed}`;

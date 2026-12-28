@@ -63,6 +63,8 @@ export function buildDetailsSpecs(input: DetailsInput): SpecEntry[] {
   const view = rig ? resolveView(rig, null, null) : null;
   const dirs = directionKeys(view?.action || null);
   push('id', translate(locale, 'specId'), sanitizeIdentifier(rig?.id || input.source?.id || input.rigId || 'rig', 80));
+  const isModular = [input.rigId, input.source?.id, rig?.id].some((v) => typeof v === 'string' && v.startsWith('modular:'));
+  push('pipeline', translate(locale, 'specPipeline'), translate(locale, isModular ? 'pipelineModular' : 'pipelineNb3'));
   push('profile', translate(locale, 'specProfile'), sanitizeIdentifier(rig?.profile || '', 64));
   push('cell', translate(locale, 'specCell'), rig?.cell ? `${rig.cell}×${rig.cell}` : '');
   if (rig) {

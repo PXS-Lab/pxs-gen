@@ -93,6 +93,8 @@ export interface WorkbenchController {
   readonly lastInspectLayout: InspectOverlayLayout | null;
   readonly lastFrame: { index: number; count: number };
   buildSlotOverrides(): Record<string, unknown>;
+  setVfxBank(next: VfxBank | null): void;
+  setPlayEnabled(next: boolean, silent?: boolean): void;
   setRig(rig: RigBundle, options?: { keepScale?: boolean }): void;
   reloadRig(
     rig: RigBundle,
@@ -139,7 +141,8 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     return c;
   };
 
-  const { i18n, stageModel, vfxBank } = opts;
+  const { i18n, stageModel } = opts;
+  let vfxBank: VfxBank | null = opts.vfxBank;
   const t = (k: string, v?: Record<string, string | number>) => i18n.t(k, v);
   const zh = () => i18n.locale === 'zh-CN';
   const toast = (m: string) => opts.onToast && opts.onToast(m);
@@ -942,6 +945,16 @@ export function createWorkbench(opts: WorkbenchOptions): WorkbenchController {
     get lastInspectLayout() { return lastLayout; },
     get lastFrame() { return lastFrame; },
     buildSlotOverrides,
+    setVfxBank: (next: VfxBank | null) => {
+      vfxBank = next;
+      vCache.clear();
+      if (player) player.vfxBank = next;
+      if (drawer === 'vfx') renderVfxPanel();
+      renderAppearance();
+    },
+    setPlayEnabled: (next: boolean, silent?: boolean) => {
+      playCtrl.setEnabled(next, silent);
+    },
     setRig,
     reloadRig,
     clearRig: () => {

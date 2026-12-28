@@ -31,7 +31,7 @@
   .rig-thumb { width: 24px; height: 24px; flex-shrink: 0; border-radius: var(--r-xs); background: var(--surface); image-rendering: pixelated; }
   .rig-item-name { min-width: 0; flex: 1 1 auto; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .copilot-footer { flex: 0 0 auto; padding: 8px 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; background: var(--shell); }
-  #app[data-mode="global"] .copilot-footer, #app[data-mode="global"] #body-wrap, #app[data-mode="global"] #aux-switcher, #app[data-mode="global"] #refresh, #app[data-mode="global"] #details-toggle, #app[data-mode="global"] #code-toggle { display: none; }
+  #app[data-mode="global"] .copilot-footer, #app[data-mode="global"] #body-wrap, #app[data-mode="global"] #aux-switcher, #app[data-mode="global"] #refresh, #app[data-mode="global"] #details-toggle, #app[data-mode="global"] #code-toggle, #app[data-mode="global"] #back-to-hub { display: none; }
   .copilot-actions, .refine-chips, .refine-input-row, .hub-filters, .hub-modal-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .refine-chips, .refine-input-row, .hub-filters { gap: 4px; }
   #feedback-status { font-size: 11px; color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
@@ -54,12 +54,22 @@
   .hub-sec-title { display: flex; align-items: baseline; gap: 8px; }
   .hub-sec-title h2 { margin: 0; font-size: 13px; font-weight: 600; }
   .hub-sec-desc { font-size: 11px; color: var(--ink-3); }
+  .hub-pipelines-grid, .hub-modular-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .hub-skills-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
   .hub-vfx-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
   .hub-tmpl-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
   .hub-ref-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; }
-  .hub-skill-card, .hub-vfx-card, .hub-tmpl-card, .hub-ref-card { display: flex; flex-direction: column; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); color: var(--ink); text-align: left; }
-  .hub-skill-card, .hub-vfx-card, .hub-tmpl-card, .switcher-btn { transition: border-color var(--dur-btn) var(--ease), background-color var(--dur-btn) var(--ease); }
+  .hub-pipe-card, .hub-skill-card, .hub-vfx-card, .hub-tmpl-card, .hub-ref-card { display: flex; flex-direction: column; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); color: var(--ink); text-align: left; }
+  .hub-pipe-card, .hub-skill-card, .hub-vfx-card, .hub-tmpl-card, .switcher-btn { transition: border-color var(--dur-btn) var(--ease), background-color var(--dur-btn) var(--ease); }
+  .hub-pipe-card { gap: 8px; padding: 12px 14px; }
+  .hub-pipe-card[data-pipeline-id="modular-64"] { border-color: var(--accent-ring); }
+  .hub-pipe-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .hub-pipe-title { font-size: 13px; font-weight: 600; }
+  .hub-pipe-badge { height: 18px; padding: 0 7px; border-radius: var(--r-pill); font-size: 10px; font-weight: 600; display: inline-flex; align-items: center; background: var(--canvas); border: 1px solid var(--line-strong); color: var(--ink-2); }
+  .hub-pipe-card[data-pipeline-id="modular-64"] .hub-pipe-badge { background: var(--accent-soft); border-color: var(--accent-ring); color: var(--accent); }
+  .hub-pipe-desc { font-size: 11px; color: var(--ink-2); line-height: 1.45; flex: 1 1 auto; }
+  .hub-pipe-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .hub-pipe-actions .pxs-btn { height: 26px; font-size: 11px; padding: 0 10px; }
   .hub-skill-card, .hub-ref-card { gap: 8px; padding: 12px; }
   .hub-vfx-card, .hub-tmpl-card { padding: 0; overflow: hidden; cursor: pointer; }
   .hub-skill-card:hover { border-color: var(--line-strong); background: var(--surface-hover); }
@@ -99,6 +109,7 @@
 <main id="app" data-mode="aux_pane">
   <header id="topbar" class="topbar">
     <div class="topbar-left">
+      <button id="back-to-hub" type="button" class="pxs-btn pxs-btn-ghost header-btn" hidden>← Global Hub</button>
       <div id="aux-switcher" class="aux-switcher">
         <button id="rig-switcher-btn" type="button" class="switcher-btn" aria-haspopup="listbox" aria-expanded="false">
           <canvas id="switcher-avatar" width="24" height="24" aria-hidden="true"></canvas>
@@ -262,9 +273,11 @@
   </div>
 
   <section id="hub" class="hub-view" hidden>
+    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-pipelines-title"></h2><span id="hub-pipelines-desc" class="hub-sec-desc"></span></div></div><div id="hub-pipelines-grid" class="hub-pipelines-grid"></div></div>
+    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-modular-title"></h2><span id="hub-modular-desc" class="hub-sec-desc"></span></div></div><div id="hub-modular-grid" class="hub-modular-grid"></div></div>
+    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-tmpl-title"></h2><span id="hub-tmpl-desc" class="hub-sec-desc"></span></div></div><div id="hub-tmpl-grid" class="hub-tmpl-grid"></div></div>
     <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-skills-title"></h2><span id="hub-skills-desc" class="hub-sec-desc"></span></div></div><div id="hub-skills-grid" class="hub-skills-grid"></div></div>
     <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-vfx-title"></h2><span id="hub-vfx-desc" class="hub-sec-desc"></span></div><div id="hub-vfx-filters" class="hub-filters" role="group"></div></div><div id="hub-vfx-grid" class="hub-vfx-grid"></div></div>
-    <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-tmpl-title"></h2><span id="hub-tmpl-desc" class="hub-sec-desc"></span></div></div><div id="hub-tmpl-grid" class="hub-tmpl-grid"></div></div>
     <div class="hub-sec"><div class="hub-sec-head"><div class="hub-sec-title"><h2 id="hub-ref-title"></h2></div></div><div class="hub-ref-grid"><div class="hub-ref-card"><h3 id="hub-actions-title"></h3><div id="hub-actions-list" class="hub-actions-grid"></div></div><div class="hub-ref-card"><h3 id="hub-luts-title"></h3><div id="hub-luts-list" style="display:flex;flex-direction:column;gap:8px"></div></div></div></div>
   </section>
 
@@ -296,7 +309,7 @@
       <div id="tmpl-modal-stage" class="pxs-stage hub-modal-stage" data-backdrop="darkroom"><canvas id="tmpl-modal-canvas" class="pxs-canvas" width="128" height="148"></canvas><div class="pxs-ground-line" aria-hidden="true"></div></div>
       <div id="tmpl-modal-caps" style="font-size:11.5px;color:var(--ink-2)"></div>
       <code id="tmpl-modal-cli" class="pxs-code-block" translate="no" style="padding:8px;font-size:11px"></code>
-      <div class="hub-modal-actions"><button id="tmpl-copy-prompt" type="button" class="pxs-btn pxs-btn-primary"></button><button id="tmpl-copy-cli" type="button" class="pxs-btn"></button></div>
+      <div class="hub-modal-actions"><button id="tmpl-open-wb" type="button" class="pxs-btn pxs-btn-primary"></button><button id="tmpl-copy-prompt" type="button" class="pxs-btn"></button><button id="tmpl-copy-cli" type="button" class="pxs-btn"></button></div>
     </div>
   </div>
 
@@ -327,8 +340,7 @@
 
   const UI = PXSStudioUI, DEFAULT_RIG_ID = 'side_chibi_64_mvp';
   const appInfo = { name: 'pxs-studio', version: __PXS_VERSION__ };
-  const RAW_VFX = __PXS_VFX_BANK__;
-  const VFX_BANK = RAW_VFX && typeof RAW_VFX === 'object' && RAW_VFX.schemaVersion === 'vfx-bank/1' ? RAW_VFX : null;
+  let VFX_BANK = null, vfxBankInflight = null;
   const $ = (id) => document.getElementById(id);
   const mk = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt) n.textContent = txt; return n; };
   const sa = (el, k, v) => el.setAttribute(k, String(v));
@@ -337,7 +349,7 @@
   const cl = (el) => el.replaceChildren();
   const makeCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
-  const app = $('app'), statusEl = $('status'), auxSwitcher = $('aux-switcher');
+  const app = $('app'), statusEl = $('status'), backToHubBtn = $('back-to-hub'), auxSwitcher = $('aux-switcher');
   const switcherBtn = $('rig-switcher-btn'), switcherAvatar = $('switcher-avatar'), switcherLabel = $('switcher-label'), switcherMenu = $('rig-switcher-menu');
   const refreshBtn = $('refresh'), bodyWrap = $('body-wrap'), copilotFooter = $('copilot-footer');
   const refineComposerEl = $('refine-composer'), refineInput = $('refine-input'), refineSend = $('refine-send'), refineClose = $('refine-close');
@@ -348,6 +360,8 @@
   const codePath = $('code-path'), codeSnippet = $('code-snippet'), codeCopy = $('code-copy'), codeStatus = $('code-status');
   const codeTabs = { html: $('code-tab-html'), js: $('code-tab-js'), react: $('code-tab-react') };
   const hub = $('hub'), hubBrand = $('hub-brand'), hubTitle = $('hub-title'), hubVersion = $('hub-version'), hubSubtitle = $('hub-subtitle');
+  const hubPipelinesTitle = $('hub-pipelines-title'), hubPipelinesDesc = $('hub-pipelines-desc'), hubPipelinesGrid = $('hub-pipelines-grid');
+  const hubModularTitle = $('hub-modular-title'), hubModularDesc = $('hub-modular-desc'), hubModularGrid = $('hub-modular-grid');
   const hubSkillsTitle = $('hub-skills-title'), hubSkillsDesc = $('hub-skills-desc'), hubSkillsGrid = $('hub-skills-grid');
   const hubVfxTitle = $('hub-vfx-title'), hubVfxDesc = $('hub-vfx-desc'), hubVfxFilters = $('hub-vfx-filters'), hubVfxGrid = $('hub-vfx-grid');
   const hubTmplTitle = $('hub-tmpl-title'), hubTmplDesc = $('hub-tmpl-desc'), hubTmplGrid = $('hub-tmpl-grid');
@@ -359,7 +373,7 @@
   const vfxCopyId = $('vfx-copy-id'), vfxCopyBind = $('vfx-copy-bind');
   const tmplModal = $('tmpl-modal'), tmplModalTitle = $('tmpl-modal-title'), tmplModalBadge = $('tmpl-modal-badge');
   const tmplModalClose = $('tmpl-modal-close'), tmplModalStage = $('tmpl-modal-stage'), tmplModalCanvas = $('tmpl-modal-canvas');
-  const tmplModalCaps = $('tmpl-modal-caps'), tmplModalCli = $('tmpl-modal-cli'), tmplCopyPrompt = $('tmpl-copy-prompt'), tmplCopyCli = $('tmpl-copy-cli');
+  const tmplModalCaps = $('tmpl-modal-caps'), tmplModalCli = $('tmpl-modal-cli'), tmplOpenWb = $('tmpl-open-wb'), tmplCopyPrompt = $('tmpl-copy-prompt'), tmplCopyCli = $('tmpl-copy-cli');
   const hubToast = $('hub-toast'), conflictBar = $('save-conflict'), conflictMsg = $('save-conflict-msg'), conflictReload = $('save-conflict-reload');
 
   const navLike = typeof navigator !== 'undefined' ? navigator : undefined;
@@ -373,10 +387,10 @@
     switcherMenuOpen: false, canMessage: false, sending: false,
     hostCapabilities: {}, displayMode: '', layoutMode: 'aux_pane',
     handshakeDone: false, ready: false, loading: false, loadToken: 0,
-    selectedKey: null, builtinRigs: [], workspaceRigs: [],
+    selectedKey: null, builtinRigs: [], workspaceRigs: [], modularRigs: [],
     dir: null, dirError: null, focusPath: null, listRequested: false,
     hubFilter: 'all', hubVfxId: null, hubVfxSlow: false, hubVfxPaper: false,
-    hubTmplId: null, resumeOnAuxPane: false, currentRigSha256: null,
+    hubTmplId: null, hubInspectMode: false, resumeOnAuxPane: false, currentRigSha256: null,
   };
 
   const hubVfxCache = new Map(), hubTmplCache = new Map(), hubTmplInflight = new Map(), hubTmplCanvases = new Map();
@@ -488,20 +502,65 @@
     vfxCopyId.textContent = t('vfxCopyId'); vfxCopyBind.textContent = t('vfxCopyBind');
     vfxModal.hidden = false; drawHubFrame(Date.now());
   }
+  function loadVfxBank() {
+    if (VFX_BANK || vfxBankInflight || !state.handshakeDone) return vfxBankInflight || Promise.resolve();
+    const p = bridge.request('tools/call', { name: 'pxs_read_rig', arguments: { includeVfxBank: true } }).then((res) => {
+      const bank = res && !res.isError && res.structuredContent ? res.structuredContent.vfxBank : null;
+      if (!bank || typeof bank !== 'object' || bank.schemaVersion !== ['vfx-bank', '1'].join('/') || !bank.assets || typeof bank.assets !== 'object' || Array.isArray(bank.assets)) return;
+      VFX_BANK = bank;
+      hubVfxCache.clear();
+      wb.setVfxBank(VFX_BANK);
+      if (state.layoutMode === 'global') { renderHubVfx(); if (state.hubVfxId) renderVfxModal(); drawHubFrame(Date.now()); }
+    }).catch(() => {}).finally(() => { vfxBankInflight = null; });
+    vfxBankInflight = p;
+    return p;
+  }
+  function findHubTmplSpec(id) {
+    if (!id) return null;
+    const mod = UI.MODULAR_RECIPE_SPECS.find((x) => x.id === id);
+    if (mod) return { kind: 'modular', spec: mod };
+    const st = UI.STARTER_TEMPLATE_SPECS.find((x) => x.id === id);
+    return st ? { kind: 'starter', spec: st } : null;
+  }
   function renderTmplModal() {
-    const s = state.hubTmplId ? UI.STARTER_TEMPLATE_SPECS.find((x) => x.id === state.hubTmplId) : null;
-    if (!s) { tmplModal.hidden = true; return; }
-    const zh = i18n.locale === 'zh-CN', p = UI.PERSPECTIVE_LABELS[s.persp];
-    tmplModalTitle.textContent = zh ? s.labelZh : s.labelEn; tmplModalBadge.textContent = t('starterRefBadge');
+    const found = findHubTmplSpec(state.hubTmplId);
+    if (!found) { tmplModal.hidden = true; return; }
+    const zh = i18n.locale === 'zh-CN', s = found.spec;
+    tmplModalTitle.textContent = zh ? s.labelZh : s.labelEn;
+    tmplModalBadge.textContent = found.kind === 'modular' ? t('modularRefBadge') : t('starterRefBadge');
     sa(tmplModalClose, 'aria-label', t('close'));
-    const parts = [zh ? p.zh : p.en, `${s.viewportW}×${s.viewportH}`, `${s.actionCount} ${zh ? '动作' : 'actions'}`];
-    if (s.directions.length) parts.push(s.directions.join('/'));
-    if (s.outfits.length) parts.push(`${s.outfits.length} ${zh ? '装扮' : 'outfits'}`);
-    if (s.weapons.length) parts.push(`${s.weapons.length} ${zh ? '武器' : 'weapons'}`);
-    if (s.hats.length) parts.push(`${s.hats.length} ${zh ? '头饰' : 'hats'}`);
-    tmplModalCaps.textContent = parts.join(' · '); tmplModalCli.textContent = s.cliCommand;
+    if (found.kind === 'modular') {
+      tmplModalCaps.textContent = [zh ? '零 AI' : 'Zero-AI', `${s.viewportW}×${s.viewportH}`, `${s.listedActions}→${s.actionCount} ${zh ? '动作' : 'actions'}`, s.paletteId].join(' · ');
+    } else {
+      const p = UI.PERSPECTIVE_LABELS[s.persp];
+      const parts = [zh ? p.zh : p.en, `${s.viewportW}×${s.viewportH}`, `${s.actionCount} ${zh ? '动作' : 'actions'}`];
+      if (s.directions.length) parts.push(s.directions.join('/'));
+      if (s.outfits.length) parts.push(`${s.outfits.length} ${zh ? '装扮' : 'outfits'}`);
+      if (s.weapons.length) parts.push(`${s.weapons.length} ${zh ? '武器' : 'weapons'}`);
+      if (s.hats.length) parts.push(`${s.hats.length} ${zh ? '头饰' : 'hats'}`);
+      tmplModalCaps.textContent = parts.join(' · ');
+    }
+    tmplModalCli.textContent = s.cliCommand;
+    tmplOpenWb.textContent = t('openInWorkbench');
     tmplCopyPrompt.textContent = t('copyPrompt'); tmplCopyCli.textContent = t('copyCliCmd');
     tmplModal.hidden = false; drawHubFrame(Date.now());
+  }
+  async function openTmplInWorkbench() {
+    const found = findHubTmplSpec(state.hubTmplId);
+    if (!found) return;
+    const s = found.spec, label = i18n.locale === 'zh-CN' ? s.labelZh : s.labelEn;
+    const entry = { kind: 'builtin', id: s.id, label, key: 'builtin:' + s.id };
+    closeHubModals();
+    state.selectedKey = entry.key; state.activeEntry = entry; state.hubInspectMode = true; state.loading = true;
+    updateChatAvailability(); renderOverlays();
+    const cached = hubTmplCache.get(s.id);
+    if (cached && cached.rig) {
+      renderRig(cached.rig, { kind: 'builtin', id: s.id, label }, entry);
+    } else {
+      await loadRig(entry);
+    }
+    if (state.rig && state.hubInspectMode) wb.setPlayEnabled(true, true);
+    renderOverlays();
   }
   const closeHubModals = () => { state.hubVfxId = null; state.hubTmplId = null; vfxModal.hidden = true; tmplModal.hidden = true; };
   function renderHubVfx() {
@@ -528,30 +587,55 @@
       ap(hubVfxGrid, card); if (d) hubVfxCanvases.push({ d, c });
     }
   }
-  function renderHubTemplates() {
-    hubTmplCanvases.clear(); cl(hubTmplGrid);
+  function renderHubPipelines() {
+    cl(hubPipelinesGrid);
     const zh = i18n.locale === 'zh-CN';
+    for (const p of UI.PIPELINE_SPECS) {
+      const card = mk('div', 'hub-pipe-card'); sa(card, 'data-pipeline-id', p.id);
+      const head = mk('div', 'hub-pipe-head');
+      ap(head, mk('strong', 'hub-pipe-title', zh ? p.titleZh : p.titleEn), mk('span', 'hub-pipe-badge', zh ? p.badgeZh : p.badgeEn));
+      const acts = mk('div', 'hub-pipe-actions');
+      const bp = mk('button', 'pxs-btn pxs-btn-primary', t('copyPrompt')); bp.type = 'button'; ev(bp, 'click', () => copyHubText(zh ? p.promptZh : p.promptEn, p.id));
+      const bc = mk('button', 'pxs-btn', t('copyCliCmd')); bc.type = 'button'; ev(bc, 'click', () => copyHubText(p.cliCommand, t('copyCliCmd')));
+      ap(acts, bp, bc);
+      ap(card, head, mk('span', 'hub-pipe-desc', zh ? p.descZh : p.descEn), acts);
+      ap(hubPipelinesGrid, card);
+    }
+  }
+  function makeTmplCard(id, badge, label, subText, vw, vh, attrName) {
+    const card = mk('button', 'hub-tmpl-card'); card.type = 'button'; sa(card, attrName, id);
+    const st = mk('div', 'pxs-stage hub-tmpl-stage'); sa(st, 'data-backdrop', 'darkroom');
+    const cached = hubTmplCache.get(id), c = makeCanvas(96, 84); sa(c, 'aria-hidden', true); c.hidden = !cached;
+    const ph = mk('span', 'hub-tmpl-ph pxs-mono', `${vw}×${vh}`); sa(ph, 'translate', 'no'); ph.hidden = Boolean(cached);
+    const gl = mk('div', 'pxs-ground-line'); sa(gl, 'aria-hidden', true);
+    ap(st, mk('span', 'hub-tmpl-badge', badge), c, ph, gl);
+    const meta = mk('div', 'hub-card-meta'), desc = mk('span', 'hub-card-sub pxs-mono', subText); sa(desc, 'translate', 'no');
+    ap(meta, mk('span', 'hub-card-name pxs-truncate', label), desc);
+    ap(card, st, meta);
+    ev(card, 'click', () => { state.hubVfxId = null; vfxModal.hidden = true; state.hubTmplId = id; renderTmplModal(); renderOverlays(); });
+    hubTmplCanvases.set(id, { c, ph });
+    return card;
+  }
+  function renderHubTemplates() {
+    hubTmplCanvases.clear(); cl(hubModularGrid); cl(hubTmplGrid);
+    const zh = i18n.locale === 'zh-CN';
+    for (const m of UI.MODULAR_RECIPE_SPECS) {
+      ap(hubModularGrid, makeTmplCard(m.id, t('modularRefBadge'), zh ? m.labelZh : m.labelEn, `${m.viewportW}×${m.viewportH} · ${m.listedActions}→${m.actionCount}a · ${m.paletteId}`, m.viewportW, m.viewportH, 'data-modular-id'));
+    }
     for (const s of UI.STARTER_TEMPLATE_SPECS) {
-      const card = mk('button', 'hub-tmpl-card'); card.type = 'button'; sa(card, 'data-template-id', s.id);
-      const st = mk('div', 'pxs-stage hub-tmpl-stage'); sa(st, 'data-backdrop', 'darkroom');
-      const cached = hubTmplCache.get(s.id), c = makeCanvas(96, 84); sa(c, 'aria-hidden', true); c.hidden = !cached;
-      const ph = mk('span', 'hub-tmpl-ph pxs-mono', `${s.viewportW}×${s.viewportH}`); sa(ph, 'translate', 'no'); ph.hidden = Boolean(cached);
-      const gl = mk('div', 'pxs-ground-line'); sa(gl, 'aria-hidden', true);
-      ap(st, mk('span', 'hub-tmpl-badge', zh ? UI.PERSPECTIVE_LABELS[s.persp].zh : UI.PERSPECTIVE_LABELS[s.persp].en), c, ph, gl);
-      const meta = mk('div', 'hub-card-meta'), desc = mk('span', 'hub-card-sub pxs-mono', `${s.viewportW}×${s.viewportH} · ${s.actionCount}a · ${s.id}`); sa(desc, 'translate', 'no');
-      ap(meta, mk('span', 'hub-card-name pxs-truncate', zh ? s.labelZh : s.labelEn), desc);
-      ap(card, st, meta);
-      ev(card, 'click', () => { state.hubVfxId = null; vfxModal.hidden = true; state.hubTmplId = s.id; renderTmplModal(); renderOverlays(); });
-      ap(hubTmplGrid, card); hubTmplCanvases.set(s.id, { c, ph });
+      ap(hubTmplGrid, makeTmplCard(s.id, zh ? UI.PERSPECTIVE_LABELS[s.persp].zh : UI.PERSPECTIVE_LABELS[s.persp].en, zh ? s.labelZh : s.labelEn, `${s.viewportW}×${s.viewportH} · ${s.actionCount}a · ${s.id}`, s.viewportW, s.viewportH, 'data-template-id'));
     }
   }
   function renderHub() {
     const zh = i18n.locale === 'zh-CN';
     hubTitle.textContent = t('hubTitle'); hubVersion.textContent = appInfo.version; hubSubtitle.textContent = t('hubSubtitle');
+    hubPipelinesTitle.textContent = t('secPipelines'); hubPipelinesDesc.textContent = t('secPipelinesDesc');
+    hubModularTitle.textContent = t('secModular'); hubModularDesc.textContent = t('secModularDesc');
     hubSkillsTitle.textContent = t('secSkills'); hubSkillsDesc.textContent = t('secSkillsDesc');
     hubVfxTitle.textContent = t('secVfx'); hubVfxDesc.textContent = t('secVfxDesc');
     hubTmplTitle.textContent = t('secProfiles'); hubTmplDesc.textContent = t('secProfilesDesc');
     hubRefTitle.textContent = t('secRef'); hubActionsTitle.textContent = t('secActions'); hubLutsTitle.textContent = t('secPalettes');
+    renderHubPipelines();
     cl(hubSkillsGrid);
     for (const sk of UI.HUB_SKILLS) {
       const card = mk('div', 'hub-skill-card'); sa(card, 'data-skill-id', sk.id);
@@ -578,7 +662,7 @@
   async function loadHubTemplates() {
     if (!state.handshakeDone || state.layoutMode !== 'global') return;
     const tasks = [];
-    for (const s of UI.STARTER_TEMPLATE_SPECS) {
+    for (const s of [...UI.MODULAR_RECIPE_SPECS, ...UI.STARTER_TEMPLATE_SPECS]) {
       if (hubTmplCache.has(s.id) || hubTmplInflight.has(s.id)) continue;
       const p = bridge.request('tools/call', { name: 'pxs_read_rig', arguments: { rigId: s.id } }).then((res) => {
         const rig = res && !res.isError && res.structuredContent ? res.structuredContent.rig : null;
@@ -586,7 +670,7 @@
         const plan = UI.buildFramePlan(rig, { actionName: 'idle', directionName: 'S', lutName: 'original' });
         const frames = UI.renderFramePlan(plan, makeCanvas);
         if (frames.length) {
-          hubTmplCache.set(s.id, { frames, duration: plan.frameDuration || 180 });
+          hubTmplCache.set(s.id, { rig, frames, duration: plan.frameDuration || 180 });
           const e = hubTmplCanvases.get(s.id); if (e) { e.c.hidden = false; e.ph.hidden = true; }
           if (state.layoutMode === 'global') drawHubFrame(Date.now());
         }
@@ -597,6 +681,7 @@
   }
 
   function layoutMode(ctx, caps) {
+    if (state.hubInspectMode) return 'aux_pane';
     const m = ctx && typeof ctx.displayMode === 'string' ? ctx.displayMode : '';
     if (m === 'global' || m === 'fullscreen') return 'global';
     if (m === 'pip') return 'aux_pane';
@@ -623,6 +708,7 @@
     const isG = state.layoutMode === 'global';
     sa(app, 'data-mode', state.layoutMode); if (app.dataset) app.dataset.mode = state.layoutMode;
     hub.hidden = !isG; hubBrand.hidden = !isG; bodyWrap.hidden = isG; auxSwitcher.hidden = isG; copilotFooter.hidden = isG;
+    backToHubBtn.hidden = isG || !state.hubInspectMode; backToHubBtn.textContent = t('backToHub');
     refreshBtn.hidden = isG; detailsToggle.hidden = isG; codeToggle.hidden = isG;
     state.canMessage = UI.canSendChatMessage(state.hostCapabilities, state.displayMode) && !isG;
     const blocked = !state.canMessage || state.sending;
@@ -639,7 +725,7 @@
       if (state.switcherMenuOpen) { state.switcherMenuOpen = false; renderSwitcherMenu(); }
       hideConflict(); wb.closeDrawer(); wb.closeExport(); composer.close(); renderRefine(); setStatus('', false);
       if (prev !== 'global' || !hubSkillsGrid.children.length) renderHub();
-      startHubLoop(); if (state.handshakeDone) loadHubTemplates();
+      startHubLoop(); if (state.handshakeDone) { loadVfxBank(); loadHubTemplates(); }
     } else {
       stopHubLoop(); closeHubModals();
       if (prev === 'global') {
@@ -717,7 +803,7 @@
   }
   function queueThumbs() {
     if (state.layoutMode === 'global') return;
-    for (const e of [...state.workspaceRigs, ...state.builtinRigs]) if (!thumbRigCache.has(e.key) && !thumbQueue.includes(e.key)) thumbQueue.push(e.key);
+    for (const e of [...state.workspaceRigs, ...state.builtinRigs, ...state.modularRigs]) if (!thumbRigCache.has(e.key) && !thumbQueue.includes(e.key)) thumbQueue.push(e.key);
     if (!thumbPumpRunning && thumbQueue.length) pumpThumbs();
   }
   async function pumpThumbs() {
@@ -725,7 +811,7 @@
     try {
       while (thumbQueue.length) {
         const key = thumbQueue.shift(); if (!key || thumbRigCache.has(key)) continue;
-        const e = [...state.workspaceRigs, ...state.builtinRigs].find((x) => x.key === key); if (!e) continue;
+        const e = [...state.workspaceRigs, ...state.builtinRigs, ...state.modularRigs].find((x) => x.key === key); if (!e) continue;
         try {
           const r = await bridge.request('tools/call', { name: 'pxs_read_rig', arguments: e.kind === 'builtin' ? { rigId: e.id } : { path: e.path } });
           const rig = r && !r.isError && r.structuredContent ? r.structuredContent.rig : null;
@@ -739,7 +825,9 @@
     switcherMenu.hidden = !state.switcherMenuOpen || state.layoutMode !== 'aux_pane';
     sa(switcherBtn, 'aria-expanded', !switcherMenu.hidden); cl(switcherMenu); if (switcherMenu.hidden) return;
     sa(switcherMenu, 'aria-label', t('switchChar'));
-    for (const grp of [{ label: t('yourProject'), items: state.workspaceRigs }, { label: t('starterDemos'), items: state.builtinRigs }]) {
+    const groups = [{ label: t('yourProject'), items: state.workspaceRigs }, { label: t('starterDemos'), items: state.builtinRigs }];
+    if (state.modularRigs.length) groups.push({ label: t('modularGroupLabel'), items: state.modularRigs });
+    for (const grp of groups) {
       ap(switcherMenu, mk('div', 'menu-group-label', grp.label));
       for (const it of grp.items) {
         const b = mk('button', 'menu-item switcher-item'); b.type = 'button'; sa(b, 'data-rig-key', it.key); sa(b, 'aria-selected', state.selectedKey === it.key);
@@ -759,9 +847,10 @@
     if (r) paintThumb(switcherAvatar, r, 24);
     renderSwitcherMenu(); queueThumbs();
   }
-  function applyListings(bRaw, wRaw) {
+  function applyListings(bRaw, wRaw, mRaw) {
     if (Array.isArray(bRaw)) state.builtinRigs = bRaw.filter((x) => x && x.id).map((x) => ({ kind: 'builtin', id: x.id, label: x.label || x.id, default: x.default === true, key: 'builtin:' + x.id }));
     if (Array.isArray(wRaw)) state.workspaceRigs = wRaw.filter((x) => x && x.path).map((x) => ({ kind: 'path', id: x.id || x.path, path: x.path, label: UI.rigDisplayTitle({ entryLabel: x.label, entryPath: x.path, fallback: x.path.split('/').pop() || x.path }), key: 'path:' + x.path }));
+    if (Array.isArray(mRaw)) state.modularRigs = mRaw.filter((x) => x && x.id).map((x) => ({ kind: 'builtin', id: x.id, label: x.label || x.id, pipeline: x.pipeline || 'modular-64', key: 'builtin:' + x.id }));
     if (state.focusPath && !state.workspaceRigs.some((r) => r.path === state.focusPath)) state.workspaceRigs.unshift({ kind: 'path', id: state.focusPath, path: state.focusPath, label: UI.rigDisplayTitle({ entryPath: state.focusPath, fallback: state.focusPath }), key: 'path:' + state.focusPath });
     renderLibrary(); if (state.layoutMode !== 'global') pickSelection();
   }
@@ -807,7 +896,7 @@
       if (res && res.isError && args.dir) { err = (res.content && res.content[0] && res.content[0].text) || 'directory scan failed'; res = await bridge.request('tools/call', { name: 'pxs_list_rigs', arguments: {} }); }
       if (!res || res.isError) return;
       state.dirError = err; if (err) setStatus(dirErrTxt(err), true); else if (!state.loading) setStatus('', false);
-      const sc = res.structuredContent || {}; applyListings(sc.builtinRigs, sc.workspaceRigs);
+      const sc = res.structuredContent || {}; applyListings(sc.builtinRigs, sc.workspaceRigs, sc.modularRigs);
     } catch {}
   }
   function renderText() {
@@ -824,7 +913,7 @@
     if (ctx.theme === 'dark' || ctx.theme === 'light') { document.documentElement.dataset.theme = ctx.theme; sa(document.documentElement, 'data-theme', ctx.theme); stageModel.setTheme(ctx.theme); }
     const vars = ctx.styles && ctx.styles.variables;
     if (vars && typeof vars === 'object') for (const k of Object.keys(vars)) if (k.startsWith('--')) document.documentElement.style.setProperty(k, String(vars[k]));
-    if (typeof ctx.displayMode === 'string') state.displayMode = ctx.displayMode;
+    if (typeof ctx.displayMode === 'string' && ctx.displayMode !== state.displayMode) { state.displayMode = ctx.displayMode; state.hubInspectMode = false; }
     i18n.applyHostContext(ctx, navLike); renderText();
   }
 
@@ -838,8 +927,10 @@
   ev(vfxBdToggle, 'click', () => { state.hubVfxPaper = !state.hubVfxPaper; renderVfxModal(); });
   ev(vfxCopyId, 'click', () => state.hubVfxId && copyHubText(state.hubVfxId, state.hubVfxId));
   ev(vfxCopyBind, 'click', () => state.hubVfxId && copyHubText(UI.formatJsonCompact(UI.buildVfxBindJson({ vfxId: state.hubVfxId, socket: 'center', layer: 'front', triggerFrame: 0 })), t('vfxCopyBind')));
-  ev(tmplCopyPrompt, 'click', () => { const s = UI.STARTER_TEMPLATE_SPECS.find((x) => x.id === state.hubTmplId); if (s) copyHubText(UI.buildStarterPrompt(s, i18n.locale), s.id); });
-  ev(tmplCopyCli, 'click', () => { const s = UI.STARTER_TEMPLATE_SPECS.find((x) => x.id === state.hubTmplId); if (s) copyHubText(s.cliCommand, t('copyCliCmd')); });
+  ev(tmplOpenWb, 'click', () => { void openTmplInWorkbench(); });
+  ev(backToHubBtn, 'click', () => { wb.setPlayEnabled(false, true); state.hubInspectMode = false; updateChatAvailability(); renderOverlays(); syncLayoutOnResize(); });
+  ev(tmplCopyPrompt, 'click', () => { const f = findHubTmplSpec(state.hubTmplId); if (f) copyHubText(f.kind === 'modular' ? UI.buildModularPrompt(f.spec, i18n.locale) : UI.buildStarterPrompt(f.spec, i18n.locale), f.spec.id); });
+  ev(tmplCopyCli, 'click', () => { const f = findHubTmplSpec(state.hubTmplId); if (f) copyHubText(f.spec.cliCommand, t('copyCliCmd')); });
   ev(scrim, 'click', () => { closeFloatingPanels(); if (composer.isOpen) composer.close(); renderRefine(); });
   for (const id of ['html', 'js', 'react']) ev(codeTabs[id], 'click', () => { codeDrawer.setTab(id); codeStatus.textContent = ''; renderCode(); });
   ev(codeCopy, 'click', async () => { if (!state.rig) return; try { await codeDrawer.copy(codeInput()); codeCopy.textContent = t('copied'); codeStatus.textContent = ''; } catch (e) { codeStatus.textContent = e && e.message ? e.message : String(e); } });
@@ -863,8 +954,8 @@
     }
     if (state.layoutMode !== 'global') wb.handleKeydown(e);
   });
-  bridge.on('ui/notifications/tool-input', (p) => { const a = (p && p.arguments) || {}; if (a.dir) state.dir = a.dir; if (a.path) state.focusPath = a.path; if (state.handshakeDone) applyListings(state.builtinRigs, state.workspaceRigs); });
-  bridge.on('ui/notifications/tool-result', (p) => { const s = p && p.structuredContent; if (!s) return; if (s.dir) state.dir = s.dir; if (s.path) state.focusPath = s.path; if (s.focus && s.focus.path) state.focusPath = s.focus.path; applyListings(s.builtinRigs, s.workspaceRigs); });
+  bridge.on('ui/notifications/tool-input', (p) => { const a = (p && p.arguments) || {}; if (a.dir) state.dir = a.dir; if (a.path) state.focusPath = a.path; if (state.handshakeDone) applyListings(state.builtinRigs, state.workspaceRigs, state.modularRigs); });
+  bridge.on('ui/notifications/tool-result', (p) => { const s = p && p.structuredContent; if (!s) return; if (s.dir) state.dir = s.dir; if (s.path) state.focusPath = s.path; if (s.focus && s.focus.path) state.focusPath = s.focus.path; applyListings(s.builtinRigs, s.workspaceRigs, s.modularRigs); });
   bridge.onHostContextChanged(applyHostContext);
   i18n.subscribe(renderText);
   if (typeof ResizeObserver === 'function') new ResizeObserver(syncLayoutOnResize).observe($('stage'));
@@ -875,6 +966,7 @@
     state.hostCapabilities = bridge.hostCapabilities || (res && res.hostCapabilities) || {};
     applyHostContext(bridge.hostContext || {});
     state.handshakeDone = true; state.ready = true; sendSizeChanged();
+    loadVfxBank();
     if (state.layoutMode === 'global') { renderHub(); startHubLoop(); loadHubTemplates(); } else refreshListings(false);
   }).catch((e) => setStatus('Host bridge unavailable: ' + (e && e.message ? e.message : 'unknown error'), true));
   setTimeout(() => { if (state.layoutMode === 'aux_pane' && state.handshakeDone && !state.rig && !state.loading && !state.builtinRigs.length && !state.workspaceRigs.length) selectEntry({ kind: 'builtin', id: DEFAULT_RIG_ID, label: DEFAULT_RIG_ID, default: true, key: 'builtin:' + DEFAULT_RIG_ID }); }, 1500);

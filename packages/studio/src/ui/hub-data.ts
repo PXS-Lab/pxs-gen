@@ -137,7 +137,7 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
     weapons: ['spirit_grimoire'],
     hats: [],
     outfits: ['adventurer_tunic'],
-    cliCommand: 'npx -y @pxs-gen/cli rig starter --profile side_chibi_64',
+    cliCommand: 'npx -y @pxs-gen/cli rig starter --id side_chibi_64_mvp --out public/rigs/side_chibi_64_mvp --with-vfx',
   },
   {
     id: 'cozy_48_pilot',
@@ -155,7 +155,7 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
     weapons: [],
     hats: ['cozy_hat'],
     outfits: ['cozy_tunic'],
-    cliCommand: 'npx -y @pxs-gen/cli rig starter --profile cozy_48',
+    cliCommand: 'npx -y @pxs-gen/cli rig starter --id cozy_48_pilot --out public/rigs/cozy_48_pilot --with-vfx',
   },
   {
     id: 'studio_64_pilot',
@@ -173,7 +173,7 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
     weapons: ['jade_sword'],
     hats: ['jade_crown'],
     outfits: ['xianxia_robe'],
-    cliCommand: 'npx -y @pxs-gen/cli rig starter --profile studio_64',
+    cliCommand: 'npx -y @pxs-gen/cli rig starter --id studio_64_pilot --out public/rigs/studio_64_pilot --with-vfx',
   },
   {
     id: 'cozy_48_iso8',
@@ -191,7 +191,7 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
     weapons: [],
     hats: ['cozy_hat'],
     outfits: ['cozy_tunic'],
-    cliCommand: 'npx -y @pxs-gen/cli rig starter --profile cozy_48_iso8',
+    cliCommand: 'npx -y @pxs-gen/cli rig starter --id cozy_48_iso8 --out public/rigs/cozy_48_iso8 --with-vfx',
   },
   {
     id: 'studio_64_iso8',
@@ -209,7 +209,7 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
     weapons: ['jade_sword'],
     hats: ['jade_crown'],
     outfits: ['xianxia_robe'],
-    cliCommand: 'npx -y @pxs-gen/cli rig starter --profile studio_64_iso8',
+    cliCommand: 'npx -y @pxs-gen/cli rig starter --id studio_64_iso8 --out public/rigs/studio_64_iso8 --with-vfx',
   },
   {
     id: 'chibi_32_iso8',
@@ -227,7 +227,7 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
     weapons: ['chibi_wand'],
     hats: ['chibi_beret'],
     outfits: ['urban_jacket'],
-    cliCommand: 'npx -y @pxs-gen/cli rig starter --profile chibi_32_iso8',
+    cliCommand: 'npx -y @pxs-gen/cli rig starter --id chibi_32_iso8 --out public/rigs/chibi_32_iso8 --with-vfx',
   },
   {
     id: 'heroic_128_pilot',
@@ -245,7 +245,7 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
     weapons: [],
     hats: ['paladin_circlet'],
     outfits: ['paladin_armor', 'paladin_helm_armor'],
-    cliCommand: 'npx -y @pxs-gen/cli rig starter --profile heroic_128',
+    cliCommand: 'npx -y @pxs-gen/cli rig starter --id heroic_128_pilot --out public/rigs/heroic_128_pilot --with-vfx',
   },
   {
     id: 'quad_pet_64_shiba',
@@ -263,7 +263,7 @@ export const STARTER_TEMPLATE_SPECS: readonly StarterTemplateSpec[] = [
     weapons: ['mini_pack', 'spirit_bell'],
     hats: ['tiny_crown'],
     outfits: ['adventure_bandana'],
-    cliCommand: 'npx -y @pxs-gen/cli rig starter --profile quad_pet_64',
+    cliCommand: 'npx -y @pxs-gen/cli rig starter --id quad_pet_64_shiba --out public/rigs/quad_pet_64_shiba --with-vfx',
   },
 ];
 
@@ -311,6 +311,98 @@ export const SHARED_LUT_STRIPS: readonly SharedLutStrip[] = [
   { key: 'frost', swatches: ['#517596', '#e3bab0', '#366da2', '#f5ded4', '#f7e2d8'], descEn: 'Cool slate & glacier', descZh: '清冷霜蓝色阶' },
   { key: 'forest', swatches: ['#5c391c', '#e3b487', '#4a7c41', '#f2d0ae', '#f4d4b3'], descEn: 'Earthy moss & bark', descZh: '自然林绿色阶' },
 ];
+
+export interface PipelineSpec {
+  id: 'ai-nb3' | 'modular-64';
+  badgeEn: string;
+  badgeZh: string;
+  titleEn: string;
+  titleZh: string;
+  descEn: string;
+  descZh: string;
+  cliCommand: string;
+  promptEn: string;
+  promptZh: string;
+}
+
+export const PIPELINE_SPECS: readonly PipelineSpec[] = [
+  {
+    id: 'ai-nb3',
+    badgeEn: 'AI-Native',
+    badgeZh: 'AI 原生',
+    titleEn: 'NB3 Native-Alpha Pipeline',
+    titleZh: 'NB3 原生透明管线',
+    descEn: '10 profiles, multi-direction (iso8 / topdown4 / 128px / quadruped), default transparent RGBA cards, Pilot Gate.',
+    descZh: '10 档规格、多视角（等距 8 向 / 俯视 4 向 / 128px 高精 / 四足）、默认原生透明底卡与 Pilot Gate 审核。',
+    cliCommand: 'npx -y @pxs-gen/cli ref --ref1 --profile side_chibi_64 --out ./.pxs-gen/hero/ref1',
+    promptEn: 'Use pxs-create to generate a custom pixel character via NB3 native-alpha cards and integrate it into this project.',
+    promptZh: '用 pxs-create 走 NB3 原生透明管线生成一个自定义像素角色，并接入当前项目。',
+  },
+  {
+    id: 'modular-64',
+    badgeEn: 'Zero-AI · 64×64',
+    badgeZh: '零 AI · 64×64',
+    titleEn: 'Modular 64×64 & base-dress',
+    titleZh: '64×64 模块化与非破坏叠穿',
+    descEn: 'Deterministic local compiler (28 animations, 2 palettes, zero API calls) plus non-destructive base-dress overlays.',
+    descZh: '确定性本地编译（28 套内置动画、2 套调色板、零 API 调用），支持在素体上非破坏性叠穿换装。',
+    cliCommand: 'npx -y @pxs-gen/cli modular compile --recipe base_female --out base_female.pxsrig',
+    promptEn: 'Use pxs-create with the zero-AI base-dress / modular 64x64 pipeline to compile a deterministic character into .pxsrig.',
+    promptZh: '用 pxs-create 走零 AI 的 64×64 模块化 / base-dress 管线编译一个确定性像素角色并输出为 .pxsrig。',
+  },
+];
+
+export interface ModularRecipeSpec {
+  id: string;
+  recipeId: string;
+  profile: string;
+  paletteId: string;
+  labelEn: string;
+  labelZh: string;
+  cell: number;
+  viewportW: number;
+  viewportH: number;
+  actionCount: number;
+  listedActions: number;
+  cliCommand: string;
+}
+
+export const MODULAR_RECIPE_SPECS: readonly ModularRecipeSpec[] = [
+  {
+    id: 'modular:base_female',
+    recipeId: 'base_female',
+    profile: 'side_chibi_64',
+    paletteId: 'crimson_valkyrie',
+    labelEn: 'Base Female',
+    labelZh: '女性素体',
+    cell: 64,
+    viewportW: 64,
+    viewportH: 80,
+    actionCount: 13,
+    listedActions: 11,
+    cliCommand: 'npx -y @pxs-gen/cli modular compile --recipe base_female --out base_female.pxsrig',
+  },
+  {
+    id: 'modular:base_male',
+    recipeId: 'base_male',
+    profile: 'side_chibi_64',
+    paletteId: 'dungeon_knight',
+    labelEn: 'Base Male',
+    labelZh: '男性素体',
+    cell: 64,
+    viewportW: 64,
+    viewportH: 80,
+    actionCount: 13,
+    listedActions: 11,
+    cliCommand: 'npx -y @pxs-gen/cli modular compile --recipe base_male --out base_male.pxsrig',
+  },
+];
+
+export function buildModularPrompt(spec: ModularRecipeSpec, locale: Locale = 'en-US'): string {
+  return locale === 'zh-CN'
+    ? `用 pxs-create 走零 AI 64×64 模块化管线编译配方 ${spec.recipeId}（${spec.paletteId}，${spec.listedActions}→${spec.actionCount} 动作）为 .pxsrig，或在此素体上执行 base-dress 叠穿换装。`
+    : `Use pxs-create with the zero-AI modular 64x64 pipeline to compile recipe ${spec.recipeId} (${spec.paletteId}, ${spec.listedActions}→${spec.actionCount} actions) to .pxsrig, or layer gear on it with base-dress.`;
+}
 
 export function buildStarterPrompt(spec: StarterTemplateSpec, locale: Locale = 'en-US'): string {
   const persp = PERSPECTIVE_LABELS[spec.persp];

@@ -66,8 +66,9 @@ import { computeThumbnailFit, renderRigThumbnailCanvas, renderRigThumbnailDataUr
 import { buildCodeSnippets, buildRelativeRigPath, buildRigSourceRef, createCodeDrawer } from '../src/ui/code-drawer.ts';
 import { buildDetailsModel, buildDetailsSpecs } from '../src/ui/details.ts';
 import { buildRefineMessage, createRefineComposer } from '../src/ui/refine.ts';
+import { MODULAR_RECIPE_SPECS, PIPELINE_SPECS, STARTER_TEMPLATE_SPECS } from '../src/ui/hub-data.ts';
 import { createPlayController } from '../src/ui/play-controller.ts';
-import { loadRigSource, parseBuiltinRigRef } from '../src/rig-source.ts';
+import { loadBuiltinVfxBank, loadRigSource, parseBuiltinRigRef } from '../src/rig-source.ts';
 import { loadRig as loadRuntimeRig } from '../../runtime/src/loaders.ts';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
@@ -754,11 +755,36 @@ async function runView(html: string, options: HarnessHostOptions = {}): Promise<
     if (method === 'tools/call') {
       const toolName = params.name;
       if (toolName === 'pxs_read_rig') {
+        const args = asRecord(params.arguments);
+        const wantsVfx = args.includeVfxBank === true;
+        const hasRigSelector = typeof args.path === 'string' || typeof args.rigId === 'string';
+        if (wantsVfx && !hasRigSelector) {
+          const rawVfx = readFileSync(VFX_BANK_PATH, 'utf8');
+          const vfxBank = JSON.parse(rawVfx) as VfxBank;
+          return {
+            result: {
+              content: [{ type: 'text', text: 'ok' }],
+              structuredContent: {
+                schemaVersion: 'vfx-bank/1',
+                assetCount: Object.keys(vfxBank.assets || {}).length,
+                bytes: Buffer.byteLength(rawVfx, 'utf8'),
+                vfxBank,
+              },
+            },
+          };
+        }
         const rig = options.rig || loadRig(SIDE_CHIBI_RIG_PATH);
+        const structured: Record<string, unknown> = {
+          rig,
+          source: options.source || { kind: 'builtin', id: (typeof args.rigId === 'string' ? args.rigId : rig.id) || 'rig' },
+        };
+        if (wantsVfx) {
+          structured.vfxBank = JSON.parse(readFileSync(VFX_BANK_PATH, 'utf8')) as VfxBank;
+        }
         return {
           result: {
             content: [{ type: 'text', text: 'ok' }],
-            structuredContent: { rig, source: options.source || { kind: 'builtin', id: rig.id || 'rig' } },
+            structuredContent: structured,
           },
         };
       }
@@ -3117,6 +3143,8 @@ test('Global Hub (data-mode="global") renders 4 skills, 19 live VFX, 8 templates
   assert.equal(elements.get('copilot-footer')!.hidden, true, 'no chat bar in global');
   assert.equal(elements.get('status')!.textContent, '', 'zero workspace error in empty cwd=/tmp');
   assert.equal(elements.get('hub-version')!.textContent, SERVER_VERSION);
+  assert.equal(elements.get('hub-pipelines-grid')!.children.length, 2, '2 creation pipeline cards');
+  assert.equal(elements.get('hub-modular-grid')!.children.length, 2, '2 modular 64x64 recipe cards');
   assert.equal(elements.get('hub-skills-grid')!.children.length, 4, '4 skill quick cards');
   assert.equal(elements.get('hub-vfx-grid')!.children.length, 19, '19 live animated VFX cards');
   assert.equal(elements.get('hub-tmpl-grid')!.children.length, 8, '8 starter template cards');
@@ -3124,6 +3152,7 @@ test('Global Hub (data-mode="global") renders 4 skills, 19 live VFX, 8 templates
   assert.equal(elements.get('hub-luts-list')!.children.length, 4, '4 shared LUT swatch strips');
   assert.equal(requestParams(harness, 'tools/call').filter((p) => p.name === 'pxs_list_rigs').length, 0, 'global never scans workspace rigs');
   assert.ok(requestParams(harness, 'tools/call').some((p) => p.name === 'pxs_read_rig'), 'templates load lazily via pxs_read_rig');
+  assert.ok(requestParams(harness, 'tools/call').some((p) => p.name === 'pxs_read_rig' && asRecord(p.arguments).includeVfxBank === true), 'vfx-bank/1 loads on demand via pxs_read_rig');
 
   // Copy skill starter prompt
   const firstSkillCopy = findAllInTree(elements.get('hub-skills-grid')!.children[0]!, (el) => el.tagName === 'BUTTON')[0]!;
@@ -3160,10 +3189,10 @@ test('Global Hub (data-mode="global") renders 4 skills, 19 live VFX, 8 templates
   elements.get('hub-tmpl-grid')!.children[0]!.dispatch('click');
   assert.equal(elements.get('tmpl-modal')!.hidden, false, 'template preview modal opens');
   assert.equal(elements.get('tmpl-modal-badge')!.textContent, 'Starter reference');
-  assert.match(elements.get('tmpl-modal-cli')!.textContent, /^npx -y @pxs-gen\/cli rig starter --profile /);
+  assert.match(elements.get('tmpl-modal-cli')!.textContent, /^npx -y @pxs-gen\/cli rig starter --id [a-z0-9_]+ --out public\/rigs\/[a-z0-9_]+ --with-vfx$/);
   elements.get('tmpl-copy-cli')!.dispatch('click');
   await harness.flush();
-  assert.match(harness.clipboard[harness.clipboard.length - 1]!, /rig starter --profile /);
+  assert.match(harness.clipboard[harness.clipboard.length - 1]!, /rig starter --id [a-z0-9_]+ --out public\/rigs\/[a-z0-9_]+ --with-vfx/);
   elements.get('tmpl-copy-prompt')!.dispatch('click');
   await harness.flush();
   assert.match(harness.clipboard[harness.clipboard.length - 1]!, /pxs-create/);
@@ -5946,15 +5975,23 @@ test('studio.html keeps at least 8 KiB budget headroom under MAX_UI_HTML_BYTES',
   );
 });
 
-test('inlined VFX bank in studio.html and file-viewer.html is pixel- and LUT-equivalent to canonical vfx-bank.json', async () => {
+test('inlined VFX bank in file-viewer.html and MCP loadBuiltinVfxBank are pixel- and LUT-equivalent to canonical vfx-bank.json', async () => {
   const canonical = JSON.parse(readFileSync(VFX_BANK_PATH, 'utf8')) as VfxBank;
   const canonicalIds = Object.keys(canonical.assets || {}).sort();
   assert.equal(canonicalIds.length, 19, 'canonical vfx-bank.json should contain 19 assets');
   const luts = ['original', 'ember', 'frost', 'forest'] as const;
   const views = await loadViews();
+  assert.ok(!views.studio.includes('"vfx-bank/1"'), 'studio.html must not inline vfx-bank/1');
+  assert.ok(!views.studio.includes('__PXS_VFX_BANK__'), 'studio.html must not contain __PXS_VFX_BANK__');
 
-  for (const [html, label] of [[views.studio, 'studio.html'], [views.fileViewer, 'file-viewer.html']] as const) {
-    const inlined = extractInlinedVfxBankJson(html, label);
+  const mcpVfx = loadBuiltinVfxBank(REPO_ROOT);
+  assert.equal(mcpVfx.ok, true, 'loadBuiltinVfxBank must succeed');
+  if (!mcpVfx.ok) return;
+
+  for (const [inlined, label] of [
+    [extractInlinedVfxBankJson(views.fileViewer, 'file-viewer.html'), 'file-viewer.html'],
+    [mcpVfx.vfxBank as VfxBank, 'MCP loadBuiltinVfxBank'],
+  ] as const) {
     assert.equal(inlined.schemaVersion, 'vfx-bank/1', `${label}: schemaVersion preserved`);
     const inlinedIds = Object.keys(inlined.assets || {}).sort();
     assert.deepEqual(inlinedIds, canonicalIds, `${label}: all 19 canonical VFX assets present`);
@@ -5982,6 +6019,68 @@ test('inlined VFX bank in studio.html and file-viewer.html is pixel- and LUT-equ
       }
     }
   }
+});
+
+test('dual-pipeline hub data specs, modular playtest launch, back-to-hub return, and pipeline details row', async () => {
+  assert.equal(PIPELINE_SPECS.length, 2);
+  assert.equal(MODULAR_RECIPE_SPECS.length, 2);
+  assert.equal(STARTER_TEMPLATE_SPECS.length, 8);
+  for (const spec of STARTER_TEMPLATE_SPECS) {
+    assert.ok(!spec.cliCommand.includes('--profile'), `${spec.id} cliCommand must not use --profile`);
+    assert.equal(
+      spec.cliCommand,
+      `npx -y @pxs-gen/cli rig starter --id ${spec.id} --out public/rigs/${spec.id} --with-vfx`,
+    );
+  }
+
+  const sideRig = loadRig(SIDE_CHIBI_RIG_PATH);
+  const starterSpecs = buildDetailsSpecs({ rig: sideRig, source: { kind: 'builtin', id: 'side_chibi_64_mvp' }, locale: 'en-US' });
+  const modularSpecs = buildDetailsSpecs({ rig: sideRig, source: { kind: 'builtin', id: 'modular:base_female' }, locale: 'en-US' });
+  assert.equal(starterSpecs.find((s) => s.key === 'pipeline')?.value, 'PXS-Rig (AI-Native / Starter)');
+  assert.equal(modularSpecs.find((s) => s.key === 'pipeline')?.value, 'Zero-AI Modular 64×64');
+
+  const harness = await runStudio({
+    rig: sideRig,
+    innerWidth: 1200,
+    hostCapabilities: { message: { text: {} } },
+    hostContext: { displayMode: 'global', theme: 'dark', locale: 'en-US' },
+    workspaceRigs: [],
+    builtinRigs: [{ id: 'side_chibi_64_mvp', label: 'Side Chibi 64', default: true }],
+  });
+  await harness.flush();
+  const { elements } = harness;
+  assert.equal(elements.get('app')!.getAttribute('data-mode'), 'global');
+  assert.equal(elements.get('back-to-hub')!.hidden, true);
+  assert.equal(elements.get('hub-modular-grid')!.children.length, 2);
+
+  const femaleCard = findAllInTree(
+    elements.get('hub-modular-grid')!,
+    (el) => el.getAttribute('data-modular-id') === 'modular:base_female',
+  )[0]!;
+  femaleCard.dispatch('click');
+  assert.equal(elements.get('tmpl-modal')!.hidden, false);
+  assert.equal(elements.get('tmpl-modal-badge')!.textContent, 'Zero-AI Modular 64');
+  assert.equal(elements.get('tmpl-open-wb')!.textContent, 'Playtest in Workbench');
+
+  elements.get('tmpl-open-wb')!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('tmpl-modal')!.hidden, true);
+  assert.equal(elements.get('app')!.getAttribute('data-mode'), 'aux_pane');
+  assert.equal(elements.get('back-to-hub')!.hidden, false);
+  assert.equal(elements.get('stage')!.getAttribute('data-play'), 'true');
+  assert.equal(elements.get('switcher-label')!.textContent, 'Base Female');
+
+  elements.get('details-toggle')!.dispatch('click');
+  assert.equal(specValue(harness, 'pipeline'), 'Zero-AI Modular 64×64');
+  harness.dispatchKey('Escape');
+  await harness.flush();
+
+  elements.get('back-to-hub')!.dispatch('click');
+  await harness.flush();
+  assert.equal(elements.get('app')!.getAttribute('data-mode'), 'global');
+  assert.equal(elements.get('hub')!.hidden, false);
+  assert.equal(elements.get('back-to-hub')!.hidden, true);
+  assert.equal(elements.get('stage')!.getAttribute('data-play'), 'false');
 });
 
 test('all 5 built UI views expose every referenced UI/PXSStudioUI/PXSPlayer symbol on both globals', async () => {
