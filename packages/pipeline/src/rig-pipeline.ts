@@ -1219,11 +1219,18 @@ interface ActionRuntime {
   telemetry: RigTelemetry['extraction'][string];
 }
 
-function stitchedFloatingFootAlert(footYs: Array<number | null>): boolean {
+function stitchedFloatingFootAlert(footYs: Array<number | null>, cardFrameCounts: readonly number[]): boolean {
   if (footYs.some((v) => v === null)) return true;
   const ys = footYs as number[];
-  const tol = -FLOATING_FOOT_TOLERANCE_PX;
-  return ys.length === 8 ? ys[4]! - ys[3]! < tol || ys[0]! - ys[7]! < tol : ys.length === 4 ? ys[0]! - ys[3]! < tol : false;
+  if (ys.length === 0) return false;
+  let cursor = 0;
+  for (let i = 0; i < cardFrameCounts.length - 1; i += 1) {
+    cursor += cardFrameCounts[i]!;
+    if (cursor > 0 && cursor < ys.length && Math.abs(ys[cursor]! - ys[cursor - 1]!) > FLOATING_FOOT_TOLERANCE_PX) {
+      return true;
+    }
+  }
+  return ys[0]! - ys[ys.length - 1]! < -FLOATING_FOOT_TOLERANCE_PX;
 }
 
 /** Extracts one raw card per path and sequentially stitches card strips (1x2 / 1x4) into one strip. */
@@ -1273,7 +1280,7 @@ async function extractAndStitchCards(
       ...cards[0]!.telemetry,
       leak_pct: meanScore('leak_pct'),
       var_score: meanScore('var_score'),
-      floatingFootAlert: cards.some((card) => card.telemetry.floatingFootAlert) || stitchedFloatingFootAlert(stitchedFrames.map((f) => f.footY ?? null)),
+      floatingFootAlert: cards.some((card) => card.telemetry.floatingFootAlert) || stitchedFloatingFootAlert(stitchedFrames.map((f) => f.footY ?? null), cards.map((card) => card.frames)),
       backgroundMode: cards.every((card) => card.telemetry.backgroundMode === 'alpha') ? 'alpha' : 'magenta',
       lowPitchAlert: cards.some((card) => card.telemetry.lowPitchAlert),
       frames: stitchedFrames,

@@ -717,5 +717,28 @@ test('buildRigPack stitches heroic_256 quad-card 1x2 and dual-card 1x4 specs wit
     assert.throws(() => parseRigPackSpecs(['walk:S=q0.png'], 'heroic_256', resolvePath), /single-card action spec .* unsupported/);
     assert.throws(() => parseRigPackSpecs(['walk:S=q0.png,q1.png,q2.png'], 'heroic_256', resolvePath), /malformed action spec/);
     assert.throws(() => parseRigPackSpecs(['walk:S=q0.png,q1.png', 'walk:E=q0.png,q1.png,q2.png,q3.png', 'walk:N=q0.png,q1.png'], 'heroic_256', resolvePath), /mixes 2-card and 4-card specs/);
+
+    // Shifting card 1 (frames 2-3) vertically by 3px must trigger floatingFootAlert at the card seam.
+    const cfg1x2 = ARCH_GRID_1X2.heroic_256;
+    const w = cfg1x2.grid[0] * 2;
+    const h = cfg1x2.grid[1] * 2;
+    const shiftedRgba = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i += 1) shiftedRgba.set(MAGENTA, i * 4);
+    for (let f = 0; f < 2; f += 1) {
+      const cx = cfg1x2.centers[f]!;
+      const bottom = cfg1x2.base_y - 3;
+      const top = bottom - 159;
+      for (let vy = top; vy <= bottom; vy += 1) {
+        for (let vx = cx - 24; vx <= cx + 24; vx += 1) {
+          for (let y = vy * 2; y < (vy + 1) * 2; y += 1) {
+            for (let x = vx * 2; x < (vx + 1) * 2; x += 1) shiftedRgba.set([40, 160, 60, 255], (y * w + x) * 4);
+          }
+        }
+      }
+    }
+    await writeFile(join(root, 'q1_shifted.png'), Buffer.from(encodePng(w, h, shiftedRgba)));
+    const seamActions = parseRigPackSpecs(['S', 'E', 'N'].map((d) => `walk:${d}=q0.png,q1_shifted.png,q2.png,q3.png`), 'heroic_256', resolvePath);
+    const seamRes = await buildRigPack({ id: 'h256_seam', profile: 'heroic_256', actions: seamActions, out: join(root, 'h256-seam.json') });
+    assert.ok(seamRes.summary.floatingFootAlerts > 0, 'vertically shifted card 1 must raise floatingFootAlerts across the 1x2 seam');
   });
 });

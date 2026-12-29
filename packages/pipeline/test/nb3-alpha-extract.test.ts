@@ -731,4 +731,18 @@ test('heroic_256 1x2 (288x216, 4:3) and 1x4 (512x288, 16:9) support composeActio
   assert.equal(res1x4.backgroundMode, 'alpha');
   assert.equal(res1x4.lowPitchAlert, false);
   assert.deepEqual([res1x4.strip.width, res1x4.strip.height], [1024, 256]);
+
+  // 2-frame floatingFootAlert triggers when either frame drifts vertically >1px
+  const lifted1x2 = makeImage(cfg1x2.grid[0] * 4, cfg1x2.grid[1] * 4, TRANSPARENT);
+  for (let f = 0; f < 2; f += 1) {
+    const cx = cfg1x2.centers[f]!;
+    const bottom = cfg1x2.base_y - (f === 1 ? 3 : 0);
+    const top = bottom - 159;
+    for (let vy = top; vy <= bottom; vy += 1) {
+      for (let vx = cx - 20; vx <= cx + 20; vx += 1) {
+        paintRect(lifted1x2, vx * 4, vy * 4, (vx + 1) * 4 - 1, (vy + 1) * 4 - 1, BLUE);
+      }
+    }
+  }
+  assert.equal(extractNb3(lifted1x2, { archetype: 'heroic_256', layout: '1x2' }).floatingFootAlert, true);
 });

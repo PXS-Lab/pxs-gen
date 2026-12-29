@@ -405,7 +405,10 @@ function floatingFootAlert(footYs: Array<number | null>): boolean {
   if (footYs.some((v) => v === null)) return true;
   const ys = footYs as number[];
   const tol = -FLOATING_FOOT_TOLERANCE_PX;
-  return ys.length === 8 ? ys[4] - ys[3] < tol || ys[0] - ys[7] < tol : ys.length === 4 ? ys[0] - ys[3] < tol : false;
+  if (ys.length === 8) return ys[4]! - ys[3]! < tol || ys[0]! - ys[7]! < tol;
+  if (ys.length === 4) return ys[0]! - ys[3]! < tol;
+  if (ys.length === 2) return Math.abs(ys[1]! - ys[0]!) > FLOATING_FOOT_TOLERANCE_PX;
+  return false;
 }
 
 function copyCropIntoCell(dest: Uint8Array, destX0: number, cellW: number, cellH: number, src: Uint8Array, srcW: number, crop: { x0: number; y0: number; w: number; h: number }, dx: number, dy: number): void {
