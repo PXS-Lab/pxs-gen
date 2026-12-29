@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to `pxs-gen` and its companion packages are documented in this file.
+## [0.2.4] - 2026-12-29
+
+### Features
+
+- **pipeline,cli,runtime:** Add heroic_256 and heroic_256_iso8 fine-pixel profiles ([#149](https://github.com/PXS-Lab/pxs-gen/pull/149)) ([`1a34a27`](https://github.com/PXS-Lab/pxs-gen/commit/1a34a2706fce13b6d1139abbd24f9e0729e3c6be))
+
 ## [0.2.3] - 2026-12-29
 
 ### Bug Fixes
